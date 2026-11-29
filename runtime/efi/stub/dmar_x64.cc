@@ -1,0 +1,435 @@
+/*
+ * Kraken EFI stub, x86-64: DMA remapping for the PCI function handed to a
+ * raw unit (see dmar_x64.h). Section numbers are those of the Intel
+ * Virtualization Technology for Directed I/O Architecture Specification,
+ * rev. 4.1 ("VT-d"). Legacy-mode translation only (3.4.2: root table,
+ * context tables, second-stage tables), with register-based invalidation
+ * (6.5.1); no queued invalidation, no interrupt remapping, no scalable mode.
+ */
+#include "dmar_x64.h"
+
+#include "acpi.h"
+#include "debug.h"
+#include "pci.h"
+#include "pci_x64.h"
+#include "stub.h"  // halt_forever
+#include "x64.h"
+#include "x64_mmu.h"
+
+extern DMAR* gDmar;  // stub_x64.cc (GetACPITables)
+
+namespace {
+
+// Registers (11.4), as offsets from the unit's base address.
+constexpr uint64_t kCapReg = 0x08;     // 11.4.2
+constexpr uint64_t kEcapReg = 0x10;    // 11.4.3
+constexpr uint64_t kGcmdReg = 0x18;    // 11.4.4.1
+constexpr uint64_t kGstsReg = 0x1C;    // 11.4.4.2
+constexpr uint64_t kRtaddrReg = 0x20;  // 11.4.5
+constexpr uint64_t kCcmdReg = 0x28;    // 11.4.6.1
+constexpr uint64_t kFstsReg = 0x34;    // 11.4.7.1
+constexpr uint64_t kIqhReg = 0x80;     // 11.4.9.1
+constexpr uint64_t kIqtReg = 0x88;     // 11.4.9.2
+
+// Global Command and Status bits (11.4.4.1, 11.4.4.2): the command bit and
+// the status bit that reports it are at the same position.
+constexpr uint32_t kTranslation = 1u << 31;       // TE / TES
+constexpr uint32_t kSetRootTable = 1u << 30;      // SRTP / RTPS
+constexpr uint32_t kQueuedInvalidation = 1u << 26;  // QIE / QIES
+constexpr uint32_t kInterruptRemapping = 1u << 25;  // IRE / IRES
+// What GSTS is masked with before a command is written to GCMD, so that the
+// one-shot commands (SRTP, SFL, WBF, SIRTP) are not repeated (11.4.4.1).
+constexpr uint32_t kGstsPersistent = 0x96FFFFFF;
+
+// Capability fields (11.4.2).
+constexpr uint64_t kCapCachingMode = 1ull << 7;  // CM
+uint64_t CapSagaw(uint64_t cap) { return (cap >> 8) & 0x1F; }
+uint64_t CapFro(uint64_t cap) { return (cap >> 24) & 0x3FF; }
+uint64_t CapNfr(uint64_t cap) { return ((cap >> 40) & 0xFF) + 1; }
+// Extended capability fields (11.4.3).
+constexpr uint64_t kEcapCoherent = 1;  // C: page walks snoop the caches
+uint64_t EcapIro(uint64_t ecap) { return (ecap >> 8) & 0x3FF; }
+
+// The context-cache and IOTLB invalidation commands, global (11.4.6.1:
+// ICC, CIRG = 01b; 11.4.6.3: IVT, IIRG = 01b, draining reads and writes).
+constexpr uint64_t kCcmdGlobal = (1ull << 63) | (1ull << 61);
+constexpr uint64_t kIotlbGlobal = (1ull << 63) | (1ull << 60) | (1ull << 49) | (1ull << 48);
+
+// Fault Status bits (11.4.7.1): primary fault overflow, primary pending
+// fault, and the RW1C bits written back to clear them.
+constexpr uint32_t kFstsPfo = 1u << 0;
+constexpr uint32_t kFstsPpf = 1u << 1;
+constexpr uint32_t kFstsClear = 0x71;
+// The fault bit of a fault recording register's upper quadword (11.4.7.6).
+constexpr uint64_t kFrcdFault = 1ull << 63;
+
+// The domain of the function handed out. Any non-zero value: with caching
+// mode set, domain 0 is reserved (11.4.2, CM).
+constexpr uint64_t kDomain = 1;
+
+struct Unit {
+  uint64_t base = 0;  // the registers, mapped uncached at their address
+  uint64_t cap = 0, ecap = 0;
+  uint64_t* root = nullptr;  // the root table
+  uint64_t aw = 0;           // the address width of its domains (9.3)
+};
+// The unit SetupDMAR set up, if any.
+Unit gUnit;
+DmarReport gReport;
+
+uint32_t Read32(const Unit& u, uint64_t r) { return *reinterpret_cast<volatile uint32_t*>(u.base + r); }
+uint64_t Read64(const Unit& u, uint64_t r) { return *reinterpret_cast<volatile uint64_t*>(u.base + r); }
+void Write32(const Unit& u, uint64_t r, uint32_t v) { *reinterpret_cast<volatile uint32_t*>(u.base + r) = v; }
+void Write64(const Unit& u, uint64_t r, uint64_t v) { *reinterpret_cast<volatile uint64_t*>(u.base + r) = v; }
+
+// Waits until done() holds. The unit completes every command it accepts;
+// a unit that does not is broken, and the stub stops.
+template <typename F>
+void Await(F done, const char* what) {
+  for (uint64_t i = 0; i < (1ull << 32); ++i) {
+    if (done()) return;
+    cpu_relax();
+  }
+  DisplayString("dmar: the unit never completed: ");
+  DisplayString(what);
+  DisplayString("\n");
+  halt_forever();
+}
+
+// Sets or clears one persistent command bit, or issues SRTP, and waits for
+// the status bit (11.4.4.1, its five steps).
+void Command(const Unit& u, uint32_t bit, bool on, const char* what) {
+  uint32_t status = Read32(u, kGstsReg) & kGstsPersistent;
+  Write32(u, kGcmdReg, on ? status | bit : status & ~bit);
+  Await([&] { return ((Read32(u, kGstsReg) & bit) != 0) == on; }, what);
+}
+
+// Global invalidation of the context cache, then of the IOTLB, each waited
+// for (6.5.1.1, 6.5.1.2; the order 6.6 asks for after SRTP).
+void InvalidateAll(const Unit& u) {
+  Write64(u, kCcmdReg, kCcmdGlobal);
+  Await([&] { return (Read64(u, kCcmdReg) >> 63) == 0; }, "context-cache invalidation");
+  uint64_t iotlb = 16 * EcapIro(u.ecap) + 8;  // 11.4.6.2
+  Write64(u, iotlb, kIotlbGlobal);
+  Await([&] { return (Read64(u, iotlb) >> 63) == 0; }, "IOTLB invalidation");
+}
+
+// Writes a page the unit reads back to memory, if its page walks do not
+// snoop the caches (ECAP.C = 0, 11.4.3): the zeroes AllocatePages wrote and
+// any entry since may still be only in this CPU's caches.
+void Publish(const Unit& u, uint64_t page) {
+  if ((u.ecap & kEcapCoherent) != 0) return;
+  for (uint64_t a = page; a < page + 4096; a += 64) {
+    __asm__ volatile("clflush (%0)" : : "r"(a) : "memory");
+  }
+  __asm__ volatile("mfence" ::: "memory");
+}
+
+// The function's configuration space through ECAM: one byte.
+uint8_t Config8(uint16_t segment, uint8_t bus, uint8_t dev, uint8_t fn, uint32_t offset) {
+  uint64_t page = EcamFunction(segment, bus, dev, fn);
+  return page == 0 ? 0xFF : *reinterpret_cast<volatile uint8_t*>(page + offset);
+}
+
+// Whether the Device Scope entry s (8.3.1) of a structure for `segment`
+// names f: an endpoint that is f, or a bridge (a sub-hierarchy) that is f
+// or whose bus range holds f's bus. The entry's path starts on its start
+// bus and goes through bridges, each (device, function) pair but the last
+// one naming a bridge whose secondary bus the next pair is on.
+bool ScopeNames(uint16_t segment, const DeviceScope* s, const PciFunctionId& f) {
+  if (segment != f.segment) return false;
+  if (s->type != kDRHDDeviceScopeTypePCIEndpoint &&
+      s->type != kDRHDDeviceScopeTypePCISubHierarchy) {
+    return false;
+  }
+  const uint8_t* path = reinterpret_cast<const uint8_t*>(s + 1);
+  uint64_t pairs = (s->length - sizeof(DeviceScope)) / 2;
+  if (pairs == 0) return false;
+  uint8_t bus = s->start_bus_number;
+  for (uint64_t k = 0; k + 1 < pairs; ++k) {
+    bus = Config8(segment, bus, path[2 * k], path[2 * k + 1], kPCIBridgeSecondaryBus);
+  }
+  uint8_t dev = path[2 * pairs - 2], fn = path[2 * pairs - 1];
+  if (bus == f.bus && dev == f.dev && fn == f.fn) return true;
+  if (s->type != kDRHDDeviceScopeTypePCISubHierarchy) return false;
+  uint8_t secondary = Config8(segment, bus, dev, fn, kPCIBridgeSecondaryBus);
+  uint8_t subordinate = Config8(segment, bus, dev, fn, kPCIBridgeSubordinateBus);
+  return secondary <= f.bus && f.bus <= subordinate;
+}
+
+// Whether some Device Scope entry of the structure at r, whose entries
+// start at byte `first`, names f.
+bool AnyScopeNames(const DMARRecordHeader* r, uint64_t first, uint16_t segment,
+                   const PciFunctionId& f) {
+  const uint8_t* p = reinterpret_cast<const uint8_t*>(r);
+  for (uint64_t at = first; at + sizeof(DeviceScope) <= r->length;) {
+    const auto* s = reinterpret_cast<const DeviceScope*>(p + at);
+    if (s->length < sizeof(DeviceScope)) break;
+    if (ScopeNames(segment, s, f)) return true;
+    at += s->length;
+  }
+  return false;
+}
+
+// Gives f a context entry in unit u (a domain whose second-stage table
+// maps nothing), installs the root table, invalidates and turns
+// translation on. Says why and returns false if it cannot.
+bool EnableUnit(Unit& u, const PciFunctionId& f) {
+  u.cap = Read64(u, kCapReg);
+  u.ecap = Read64(u, kEcapReg);
+  DisplayString("dmar: setting up the unit at ");
+  DisplayUint64(u.base);
+  DisplayString(": cap ");
+  DisplayUint64(u.cap);
+  DisplayString(" ecap ");
+  DisplayUint64(u.ecap);
+  DisplayString((u.cap & kCapCachingMode) ? " (caching mode)\n" : "\n");
+  // The address width of f's domain (the context entry's AW, 9.3), one the
+  // unit supports (SAGAW): 39 bits, 3-level tables, else 48 bits, 4-level.
+  uint64_t aw;
+  if (CapSagaw(u.cap) & 2) {
+    aw = 1;
+  } else if (CapSagaw(u.cap) & 4) {
+    aw = 2;
+  } else {
+    DisplayString("dmar: function refused: its unit supports neither 3- nor 4-level tables\n");
+    return false;
+  }
+  // Translation off before the root table changes (6.6: else the new
+  // tables must translate as the old ones), and queued invalidation off,
+  // with its queue drained, so that the registers can invalidate (6.5.1,
+  // 6.5.2). The firmware may have left either on.
+  uint32_t status = Read32(u, kGstsReg);
+  if (status & kTranslation) Command(u, kTranslation, false, "translation off");
+  if (status & kQueuedInvalidation) {
+    Await([&] { return Read64(u, kIqhReg) == Read64(u, kIqtReg); }, "invalidation queue drain");
+    Command(u, kQueuedInvalidation, false, "queued invalidation off");
+  }
+  if (status & kInterruptRemapping) {
+    DisplayString("dmar: interrupt remapping is on (left as found)\n");
+  }
+
+  // The root table, f's bus's context table and f's second-stage table:
+  // fresh zeroed pages. A root entry (9.1) is 16 bytes, one per bus; a
+  // context entry (9.3) 16 bytes, one per device and function. f's
+  // context entry: present, faults recorded (FPD = 0), translation type
+  // 00b (untranslated requests go through the second-stage table, others
+  // are blocked), address width aw, domain kDomain. Every other bus and
+  // function has no entry, so its requests fault and are blocked; the
+  // boot disk's virtio function is one of them (idle since
+  // ExitBootServices, and its bus mastering is off anyway).
+  auto* root = reinterpret_cast<uint64_t*>(AllocatePages(1));
+  auto* context = reinterpret_cast<uint64_t*>(AllocatePages(1));
+  uint64_t second_stage = AllocatePages(1);
+  root[2 * f.bus] = reinterpret_cast<uint64_t>(context) | 1;
+  uint64_t devfn = uint64_t{f.dev} << 3 | f.fn;
+  context[2 * devfn] = second_stage | 1;
+  context[2 * devfn + 1] = aw | kDomain << 8;
+  Publish(u, reinterpret_cast<uint64_t>(root));
+  Publish(u, reinterpret_cast<uint64_t>(context));
+  Publish(u, second_stage);
+  u.root = root;
+  u.aw = aw;
+
+  // Root table pointer (11.4.5, TTM = 00b: legacy mode), SRTP (6.6), then
+  // the global invalidations 6.6 asks for when ESRTPS = 0 (done whatever
+  // ESRTPS says: they are cheap). They also cover what caching mode asks
+  // for (6.1: invalidate after making the context entry present), and they
+  // flush the write buffers that RWBF = 1 hardware has (6.8). Then
+  // translation on (11.4.4.1, TE).
+  Write64(u, kRtaddrReg, reinterpret_cast<uint64_t>(root));
+  Command(u, kSetRootTable, true, "set root table pointer");
+  InvalidateAll(u);
+  Command(u, kTranslation, true, "translation on");
+  DisplayString("dmar: translation on; context entry for ");
+  DisplayUint64(f.bus);
+  DisplayString(":");
+  DisplayUint64(f.dev);
+  DisplayString(".");
+  DisplayUint64(f.fn);
+  DisplayString(" in domain 1, nothing mapped\n");
+  return true;
+}
+
+// The unit that covers f: the one whose Device Scope names it, else the
+// INCLUDE_PCI_ALL unit of its segment (8.3), or null.
+const DMARRecordDRHD* CoveringUnit(const PciFunctionId& f) {
+  const auto* table = reinterpret_cast<const uint8_t*>(gDmar);
+  const DMARRecordDRHD* fallback = nullptr;
+  for (uint64_t at = sizeof(DMAR); at + sizeof(DMARRecordHeader) <= gDmar->header.length;) {
+    const auto* r = reinterpret_cast<const DMARRecordHeader*>(table + at);
+    if (r->length < sizeof(DMARRecordHeader) || at + r->length > gDmar->header.length) break;
+    at += r->length;
+    if (r->type != kDMARTagDRHD) continue;
+    const auto* d = reinterpret_cast<const DMARRecordDRHD*>(r);
+    if (AnyScopeNames(r, sizeof(DMARRecordDRHD), d->segment, f)) return d;
+    if ((d->flags & kDRHDFlagINCLUDE_PCI_ALL) && d->segment == f.segment) fallback = d;
+  }
+  return fallback;
+}
+
+}  // namespace
+
+const DmarReport& DmarResults() { return gReport; }
+
+bool SetupDMAR(const PciFunctionId* f, const PciFunctionId* keep_off) {
+  DmarReport& rep = gReport;
+  // GetACPITables requires the DMAR. Its structures follow its header
+  // (8.1); each starts with its type and length (8.2).
+  const auto* table = reinterpret_cast<const uint8_t*>(gDmar);
+  uint64_t end = gDmar->header.length;
+  bool reserved = false;  // an RMRR names f
+  for (uint64_t at = sizeof(DMAR); at + sizeof(DMARRecordHeader) <= end;) {
+    const auto* r = reinterpret_cast<const DMARRecordHeader*>(table + at);
+    if (r->length < sizeof(DMARRecordHeader) || at + r->length > end) break;
+    at += r->length;
+    if (r->type == kDMARTagDRHD) {  // 8.3
+      const auto* d = reinterpret_cast<const DMARRecordDRHD*>(r);
+      DisplayString("dmar: unit at ");
+      DisplayUint64(d->base_address);
+      DisplayString(" segment ");
+      DisplayUint64(d->segment);
+      DisplayString((d->flags & kDRHDFlagINCLUDE_PCI_ALL) ? " (every other function)\n" : "\n");
+      if (rep.units < 4) {
+        rep.unit_base[rep.units] = d->base_address;
+        rep.unit_all[rep.units] = (d->flags & kDRHDFlagINCLUDE_PCI_ALL) != 0;
+      }
+      ++rep.units;
+    } else if (r->type == kDMARTagRMRR) {  // 8.4
+      // Memory some device keeps using for DMA after boot (3.16). Only
+      // logged: a function that needs one is not handed out, so no
+      // identity mapping is ever made for it.
+      const auto* m = reinterpret_cast<const DMARRecordRMRR*>(r);
+      DisplayString("dmar: reserved memory [");
+      DisplayUint64(m->base_address);
+      DisplayString(", ");
+      DisplayUint64(m->limit_address);
+      DisplayString("] segment ");
+      DisplayUint64(m->segment);
+      DisplayString("\n");
+      ++rep.rmrrs;
+      if (f != nullptr && AnyScopeNames(r, sizeof(DMARRecordRMRR), m->segment, *f)) reserved = true;
+    }
+  }
+  if (f == nullptr) {
+    DisplayString("dmar: no function handed out; every unit left as found\n");
+    return true;
+  }
+  rep.rmrr_names_target = reserved;
+  const DMARRecordDRHD* cover = CoveringUnit(*f);
+  const DMARRecordDRHD* kept = keep_off != nullptr ? CoveringUnit(*keep_off) : nullptr;
+  rep.target_unit = cover != nullptr ? cover->base_address : 0;
+  rep.keep_off_unit = kept != nullptr ? kept->base_address : 0;
+  if (cover == nullptr) {
+    DisplayString("dmar: function refused: no remapping unit covers it\n");
+    return false;
+  }
+  if (reserved) {
+    DisplayString("dmar: function refused: a reserved memory region (RMRR) names it\n");
+    return false;
+  }
+  if (cover == kept) {
+    DisplayString("dmar: function refused: the unit that covers it also covers the display\n");
+    return false;
+  }
+  // The registers: 2^size pages (8.3), uncached. The other units are left
+  // as the firmware left them: they cover no function handed out. I: on the
+  // board the graphics unit translates the framebuffer's scanout for the
+  // firmware, and setting it up here would blank the screen.
+  Unit u;
+  u.base = cover->base_address;
+  MapDeviceRegisters(u.base, u.base + (4096ull << (cover->size & 0xF)));
+  bool enabled = EnableUnit(u, *f);
+  rep.cap = u.cap;
+  rep.ecap = u.ecap;
+  rep.gsts = Read32(u, kGstsReg);
+  if (!enabled) return false;
+  rep.installed = true;
+  gUnit = u;
+  PollDmarFaults("translation on");
+  return true;
+}
+
+bool AddDmarFunction(const PciFunctionId& g) {
+  Unit& u = gUnit;
+  const DMARRecordDRHD* cover = CoveringUnit(g);
+  if (u.base == 0 || cover == nullptr || cover->base_address != u.base) {
+    DisplayString("dmar: no context entry for the second function: not under the unit set up\n");
+    return false;
+  }
+  // Its bus's context table, new if no function of that bus has one yet;
+  // its own domain (2) and an empty second-stage table, as for the first
+  // function (9.1, 9.3). Then the global invalidations: a new present
+  // entry needs none with caching mode clear, and they cover caching mode
+  // set (6.1).
+  uint64_t* context;
+  if (u.root[2 * g.bus] & 1) {
+    context = reinterpret_cast<uint64_t*>(u.root[2 * g.bus] & ~0xFFFull);
+  } else {
+    context = reinterpret_cast<uint64_t*>(AllocatePages(1));
+    u.root[2 * g.bus] = reinterpret_cast<uint64_t>(context) | 1;
+    Publish(u, reinterpret_cast<uint64_t>(u.root));
+  }
+  uint64_t devfn = uint64_t{g.dev} << 3 | g.fn;
+  uint64_t second_stage = AllocatePages(1);
+  Publish(u, second_stage);
+  context[2 * devfn + 1] = u.aw | 2ull << 8;
+  context[2 * devfn] = second_stage | 1;
+  Publish(u, reinterpret_cast<uint64_t>(context));
+  InvalidateAll(u);
+  DisplayString("dmar: context entry for ");
+  DisplayUint64(g.bus);
+  DisplayString(":");
+  DisplayUint64(g.dev);
+  DisplayString(".");
+  DisplayUint64(g.fn);
+  DisplayString(" in domain 2, nothing mapped\n");
+  return true;
+}
+
+uint64_t PollDmarFaults(const char* where) {
+  const Unit& u = gUnit;
+  if (u.base == 0) return 0;
+  // The fault recording registers (11.4.7.6, 16 bytes each, from FRO): a
+  // record is valid while its F bit is set; writing 1 there frees it.
+  uint64_t n = 0;
+  uint32_t status = Read32(u, kFstsReg);
+  gReport.fsts = status;
+  if (status & (kFstsPfo | kFstsPpf)) {
+    for (uint64_t i = 0; i < CapNfr(u.cap); ++i) {
+      uint64_t r = 16 * CapFro(u.cap) + 16 * i;
+      uint64_t hi = Read64(u, r + 8);
+      if ((hi & kFrcdFault) == 0) continue;
+      uint64_t lo = Read64(u, r);
+      if (gReport.faults + n == 0) {
+        gReport.first_fault_hi = hi;
+        gReport.first_fault_lo = lo;
+      }
+      if (gReport.faults + n < 8) {
+        gReport.records[gReport.faults + n][0] = hi;
+        gReport.records[gReport.faults + n][1] = lo;
+      }
+      ++n;
+      DisplayString("dmar: fault: source ");
+      DisplayUint64((hi >> 8) & 0xFF);
+      DisplayString(":");
+      DisplayUint64((hi >> 3) & 0x1F);
+      DisplayString(".");
+      DisplayUint64(hi & 7);
+      DisplayString(" reason ");
+      DisplayUint64((hi >> 32) & 0xFF);
+      DisplayString(((hi >> 62) & 1) ? " read " : " write ");
+      DisplayUint64(lo & ~0xFFFull);
+      DisplayString("\n");
+      Write64(u, r + 8, kFrcdFault);
+    }
+    Write32(u, kFstsReg, status & kFstsClear);
+  }
+  gReport.faults += n;
+  DisplayString("dmar: faults ");
+  DisplayString(where);
+  DisplayString(": ");
+  DisplayUint64(n);
+  DisplayString((status & kFstsPfo) ? " (and more lost: overflow)\n" : "\n");
+  return n;
+}

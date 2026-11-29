@@ -124,6 +124,19 @@ struct DeviceScope {
   uint8_t start_bus_number;
 };
 
+/// A Reserved Memory Region Reporting structure (VT-d specification, 8.4):
+/// memory that the devices of its Device Scope entries, which follow it,
+/// keep using for DMA after boot.
+struct DMARRecordRMRR {
+  DMARRecordHeader header;
+  uint16_t reserved;
+  uint16_t segment;
+  /// The region's first byte, 4 KiB aligned.
+  uint64_t base_address;
+  /// The region's last byte.
+  uint64_t limit_address;
+};
+
 constexpr uint8_t kDMARTagDRHD = 0;
 constexpr uint8_t kDMARTagRMRR = 1;
 constexpr uint8_t kDMARTagATSR = 2;

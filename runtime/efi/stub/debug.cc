@@ -74,6 +74,8 @@ uint32_t video_stride;
 
 uint32_t gCursorX = 0;
 uint32_t gCursorY = 0;
+/* DisplayChars draws each glyph pixel as a gScale x gScale block. */
+static uint32_t gScale = 1;
 
 /* The font tables of generate_font.cc, which build.sh makes from GNU Unifont
    and passes the paths of: the offsets file, then the bitmaps directly after
@@ -136,25 +138,46 @@ static GlyphBits GetBitsForCharacter(uint32_t c) {
   return GetBitsForCharacter('?');
 }
 
-uint32_t PlotCharacter(uint32_t ox, uint32_t oy, uint32_t c, uint32_t fg,
-                       uint32_t bg) {
-  if (oy + 16 > video_vres) return 0;
+/* PlotCharacter with each glyph pixel drawn as an s x s block. */
+static uint32_t PlotScaled(uint32_t ox, uint32_t oy, uint32_t c, uint32_t fg,
+                           uint32_t bg, uint32_t s) {
+  if (oy + 16 * s > video_vres) return 0;
   auto [bp, wide] = GetBitsForCharacter(c);
-  uint32_t width = wide ? 16 : 8;
+  uint32_t width = (wide ? 16 : 8) * s;
   if (ox + width > video_hres) return 0;
   int bit = 0;
   for (uint32_t y = 0; y < 16; ++y) {
-    for (uint32_t x = 0; x < width; ++x) {
+    for (uint32_t x = 0; x < width / s; ++x) {
       if (bit == 8) {
         ++bp;
         bit = 0;
       }
-      video_base[video_stride * (oy + y) + ox + x] =
-          (*bp & (1 << (7 - bit++))) ? fg : bg;
+      uint32_t color = (*bp & (1 << (7 - bit++))) ? fg : bg;
+      for (uint32_t dy = 0; dy < s; ++dy) {
+        for (uint32_t dx = 0; dx < s; ++dx) {
+          video_base[video_stride * (oy + y * s + dy) + ox + x * s + dx] = color;
+        }
+      }
     }
   }
   return width;
 }
+
+uint32_t PlotCharacter(uint32_t ox, uint32_t oy, uint32_t c, uint32_t fg,
+                       uint32_t bg) {
+  return PlotScaled(ox, oy, c, fg, bg, 1);
+}
+
+void DisplayClear(uint32_t scale) {
+  for (uint32_t y = 0; y < video_vres; ++y) {
+    for (uint32_t x = 0; x < video_hres; ++x) video_base[video_stride * y + x] = 0;
+  }
+  gCursorX = 0;
+  gCursorY = 0;
+  gScale = scale == 0 ? 1 : scale;
+}
+
+uint32_t DisplayRows(uint32_t scale) { return video_vres / (16 * (scale == 0 ? 1 : scale)); }
 
 EFI_STATUS InitVideo(EFI_SYSTEM_TABLE* system_table) {
   EFI_STATUS result;
@@ -215,18 +238,20 @@ void DisplayChars(const char* st, uint64_t n) {
   while (st < end) {
     char c = st[0];
     SerialPutc(c);
-    if (c == '\n') {
+    if (c == '\r') {  // back to the start of the line, to overwrite it
       gCursorX = 0;
-      gCursorY += 16;
-      if (gCursorY + 15 > video_vres) {
+    } else if (c == '\n') {
+      gCursorX = 0;
+      gCursorY += 16 * gScale;
+      if (gCursorY + 16 * gScale - 1 > video_vres) {
         gCursorY = 0;
       }
     } else {
-      auto w = PlotCharacter(gCursorX, gCursorY, c, ~0, 0);
+      auto w = PlotScaled(gCursorX, gCursorY, c, ~0, 0, gScale);
       if (w == 0) {
         gCursorX = 0;
-        gCursorY += 16;
-        if (gCursorY + 15 > video_vres) {
+        gCursorY += 16 * gScale;
+        if (gCursorY + 16 * gScale - 1 > video_vres) {
           gCursorY = 0;
         }
         continue;

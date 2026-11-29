@@ -28,6 +28,11 @@ void DisplayString(const char* st);
    to the serial port and the framebuffer. */
 void DisplayChars(const char* st, uint64_t n);
 void DisplayUint64(uint64_t v);
+/* Clears the screen, puts the cursor at the top left, and has DisplayChars
+   draw glyphs `scale` times as large from then on (1 = 8x16 pixels). */
+void DisplayClear(uint32_t scale);
+/* How many text rows fit on the screen at that scale. */
+uint32_t DisplayRows(uint32_t scale);
 extern "C" void DebugSetIdleStatus();
 extern "C" void DebugSetActiveStatus();
 

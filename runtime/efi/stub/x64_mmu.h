@@ -121,6 +121,11 @@ extern uint64_t gApBootstrapAddress;
 uint64_t AllocatePages(uint64_t pages);
 uint64_t AllocateVirtualAddress(uint64_t pages);
 uint64_t Allocate2MVirtualAddress(uint64_t pages);
+/* Virtual addresses in the upper half (bit 47 set), which is not mirrored
+   and never carries colour: for thread-private memory and the device
+   mappings handed to a unit (start.h, "Placement"). AllocateVirtualAddress
+   hands out lower-half addresses, for shared memory and the kernel's own. */
+uint64_t AllocateUpperVirtualAddress(uint64_t pages);
 uint64_t PhysicalAddressForVirtualAddress(uint64_t virtual_address);
 void* Map2MPage(uint64_t virtual_address, uint64_t physical_address,
                 bool cache_disable, bool writethrough, bool remap_ok = false,
@@ -131,5 +136,18 @@ void* Map4kPage(uint64_t virtual_address, uint64_t physical_address,
 /* Clears the writable bit of a page Map4kPage mapped. Supervisor writes
    fault on it only while CR0.WP is set, as the firmware leaves it. */
 void Set4kPageReadOnly(uint64_t virtual_address);
+
+/* The mirrored lower half (x64_mmu.cc): makes PML4 entry i + 32c equal to
+   entry i for i < 32 and c = 0..7, so that the colour bits 46:44 of a
+   lower-half address do not change its translation. Called once, after
+   ExitBootServices and before anything is mapped; refuses to boot, with
+   one line saying why, if the firmware's identity map reaches 2^44 or its
+   PML4 entries 32..255 are not zero or copies already. */
+void MirrorLowerHalf();
+/* Writes a word of heap_page (lower half, below 2^44) through each colour
+   1..7 and reads it back through colour 0 and another colour, and checks
+   that the PML4 is periodic; prints one summary line and restores the
+   word. True if nothing failed. */
+bool MirrorSelfTest(uint64_t heap_page);
 
 #endif  // KRAKEN_EFI_X64_MMU_H_

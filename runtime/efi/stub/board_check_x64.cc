@@ -1,0 +1,680 @@
+/*
+ * Kraken EFI stub, x86-64: the board IOMMU check (build.sh,
+ * BOARD_IOMMU_CHECK=1; see board_check_x64.h). For a machine with no serial
+ * line: it does to one named PCI function what the stub does to the
+ * virtio-net function it hands out, and ends on one summary screen that
+ * stays up, every line numbered (I1, I2, ...) so that it can be read out by
+ * number.
+ */
+#include "board_check_x64.h"
+
+#include "debug.h"
+#include "dmar_x64.h"
+#include "pci.h"
+#include "pci_x64.h"
+#include "stub.h"  // halt_forever
+#include "x64_mmu.h"  // AllocatePages
+
+#if !defined(KRAKEN_BOARD_IOMMU_CHECK) || !defined(KRAKEN_BOARD_IOMMU_VENDOR) || \
+    !defined(KRAKEN_BOARD_IOMMU_DEVICE) || !defined(KRAKEN_BOARD_READOUTS) || \
+    !defined(KRAKEN_BOARD_COUNTDOWN_S) || !defined(KRAKEN_BOARD_DMA_TEST)
+#error "build with runtime/efi/build.sh: it says whether the board IOMMU check is built"
+#endif
+
+void WaitMsec(uint64_t msecs);  // stub_x64.cc
+
+namespace {
+
+// Hex, with leading zeros to `digits` digits.
+void Hex(uint64_t v, int digits) {
+  char s[17];
+  for (int i = 0; i < digits; ++i) s[digits - 1 - i] = "0123456789abcdef"[(v >> (4 * i)) & 0xF];
+  s[digits] = 0;
+  DisplayString(s);
+}
+
+void Bdf(const PciFunctionId& f) {
+  Hex(f.bus, 2);
+  DisplayString(":");
+  Hex(f.dev, 2);
+  DisplayString(".");
+  Hex(f.fn, 1);
+}
+
+// Starts summary line <phase><n> (I for the IOMMU check, A for the
+// read-outs): its code and label.
+void Line(int n, const char* label, const char* phase = "I") {
+  DisplayString("\n");
+  DisplayString(phase);
+  if (n >= 10) DisplayUint64(n / 10);
+  DisplayUint64(n % 10);
+  DisplayString(n < 10 ? "  " : " ");
+  DisplayString(label);
+  DisplayString(" ");
+}
+
+// A progress mark before a step that could hang: the last one on the
+// screen says where.
+void Step(const char* what) {
+  DisplayString("board check: ");
+  DisplayString(what);
+  DisplayString("\n");
+}
+
+// The screen size the summaries use: glyphs twice as large where 25 rows
+// fit, else the usual size.
+uint32_t SummaryScale() { return DisplayRows(2) >= 25 ? 2 : 1; }
+
+// Keeps the screen up for `seconds`, with a countdown on the line below
+// the summary, redrawn in place once a second (the cursor goes back to the
+// start of the line: DisplayChars overwrites what is there).
+void Countdown(uint32_t seconds) {
+  for (uint32_t left = seconds; left > 0; --left) {
+    DisplayString("\r");
+    DisplayString("next screen in ");
+    DisplayUint64(left / 10);
+    DisplayUint64(left % 10);
+    DisplayString(" s ");
+    WaitMsec(1000);
+  }
+  DisplayString("\n");
+}
+
+/* ----------------------------------------------------------------------
+ * Phase A: read-only read-outs, before anything writes a VT-d register or
+ * a device register. Only loads: from configuration space, and from BARs
+ * the firmware assigned (their pages mapped uncached first, as the stub
+ * maps any device registers). No BAR is sized (sizing writes the BAR).
+ * -------------------------------------------------------------------- */
+
+uint32_t Cfg32(const PciFunctionId& f, uint32_t o) {
+  return *reinterpret_cast<volatile uint32_t*>(EcamFunction(f.segment, f.bus, f.dev, f.fn) + o);
+}
+uint16_t Cfg16(const PciFunctionId& f, uint32_t o) {
+  return *reinterpret_cast<volatile uint16_t*>(EcamFunction(f.segment, f.bus, f.dev, f.fn) + o);
+}
+uint8_t Cfg8(const PciFunctionId& f, uint32_t o) {
+  return *reinterpret_cast<volatile uint8_t*>(EcamFunction(f.segment, f.bus, f.dev, f.fn) + o);
+}
+
+// The capability with this ID in f's list, or 0.
+uint8_t FindCap(const PciFunctionId& f, uint8_t id) {
+  if ((Cfg16(f, 0x06) & kPCIStatusCapabilitiesList) == 0) return 0;
+  uint8_t at = Cfg8(f, 0x34) & 0xFC;
+  for (int count = 0; at >= 0x40 && count < 48; ++count, at = Cfg8(f, at + 1) & 0xFC) {
+    if (Cfg8(f, at) == id) return at;
+  }
+  return 0;
+}
+
+// The address of memory BAR `bar` (64-bit or 32-bit, as its type says), or
+// 0 if it is not a memory BAR or has no address.
+uint64_t BarAddress(const PciFunctionId& f, int bar) {
+  uint32_t lo = Cfg32(f, 0x10 + 4 * bar);
+  if (lo & kPCIBARIsIOspace) return 0;
+  uint64_t a = lo & ~0xFull;
+  if ((lo & kPCIBARTypeMask) == kPCIBARType64) a |= uint64_t{Cfg32(f, 0x14 + 4 * bar)} << 32;
+  return a;
+}
+
+// Maps the page of BAR address `a` + offset `o` uncached and reads it.
+template <typename T>
+T Mmio(uint64_t a, uint64_t o) {
+  uint64_t page = (a + o) & ~0xFFFull;
+  MapDeviceRegisters(page, page + 4096);
+  return *reinterpret_cast<volatile T*>(a + o);
+}
+
+// Whether f decodes memory (Memory Space Enable): reading a BAR of a
+// function that does not ends in an Unsupported Request (all ones).
+bool DecodesMemory(const PciFunctionId& f) { return (Cfg16(f, 0x04) & kPCICommandMemoryEnable) != 0; }
+
+void ReadOuts(const PciWalk& w) {
+  Step("A read-outs (read only)");
+  DisplayClear(SummaryScale());
+  DisplayString("KRAKEN BOARD READ-OUTS (nothing written)");
+  const PciFunctionId& f = w.target;
+  Line(1, "function / command:", "A");
+  if (w.found == 0) {
+    DisplayString("NOT FOUND");
+  } else {
+    Hex(Cfg16(f, 0), 4);
+    DisplayString(":");
+    Hex(Cfg16(f, 2), 4);
+    DisplayString(" at ");
+    Bdf(f);
+    DisplayString(" / ");
+    Hex(Cfg16(f, 0x04), 4);
+  }
+  // The Realtek NIC's registers (BAR2; offsets as both of its drivers
+  // use them): only for 10ec:8168 decoding memory.
+  bool rtl = w.found != 0 && Cfg16(f, 0) == 0x10ec && Cfg16(f, 2) == 0x8168;
+  uint64_t bar2 = rtl ? BarAddress(f, 2) : 0;
+  bool regs = rtl && bar2 != 0 && DecodesMemory(f);
+  Line(2, "MAC:", "A");
+  if (regs) {
+    for (int k = 0; k < 6; ++k) {
+      if (k != 0) DisplayString(":");
+      Hex(Mmio<uint8_t>(bar2, k), 2);
+    }
+  } else {
+    DisplayString(!rtl ? "not a 10ec:8168: skipped" : bar2 == 0 ? "BAR2 has no address" : "memory decoding off: skipped");
+  }
+  Line(3, "ChipCmd / IntrMask / IntrStatus:", "A");
+  if (regs) {
+    Hex(Mmio<uint8_t>(bar2, 0x37), 2);
+    DisplayString(" / ");
+    Hex(Mmio<uint16_t>(bar2, 0x3c), 4);
+    DisplayString(" / ");
+    Hex(Mmio<uint16_t>(bar2, 0x3e), 4);
+  }
+  Line(4, "TxConfig / RxConfig:", "A");
+  if (regs) {
+    uint32_t tx = Mmio<uint32_t>(bar2, 0x40);
+    Hex(tx, 8);
+    DisplayString(" (XID ");
+    Hex((tx >> 20) & 0x7FF, 3);
+    DisplayString(") / ");
+    Hex(Mmio<uint32_t>(bar2, 0x44), 8);
+  }
+  Line(5, "PHYstatus:", "A");
+  if (regs) Hex(Mmio<uint8_t>(bar2, 0x6c), 2);
+  // MSI-X (PCI Express 6.0, 7.7.2.2-7.7.2.4) and Link Control (7.5.3.7).
+  Line(6, "MSI-X ctl / table / PBA:", "A");
+  uint8_t msix = w.found != 0 ? FindCap(f, kPCICapabilityMSIX) : 0;
+  if (msix != 0) {
+    uint16_t ctl = Cfg16(f, msix + 2);
+    Hex(ctl, 4);
+    DisplayString(" (size ");
+    DisplayUint64((ctl & 0x7FF) + 1);
+    DisplayString((ctl & 0x8000) ? ", on" : ", off");
+    DisplayString((ctl & 0x4000) ? ", masked) / " : ") / ");
+    Hex(Cfg32(f, msix + 4), 8);
+    DisplayString(" / ");
+    Hex(Cfg32(f, msix + 8), 8);
+  } else {
+    DisplayString("no MSI-X capability");
+  }
+  Line(7, "PCIe link control:", "A");
+  uint8_t pcie = w.found != 0 ? FindCap(f, kPCICapabilityExpress) : 0;
+  if (pcie != 0) {
+    uint16_t lc = Cfg16(f, pcie + 0x10);
+    Hex(lc, 4);
+    DisplayString(" (ASPM ");
+    DisplayUint64(lc & 3);
+    DisplayString(")");
+  } else {
+    DisplayString("no PCIe capability");
+  }
+  // The display engine as the firmware left it (BAR0 of an Intel display
+  // function; offsets from Linux 6.1's i915_reg.h). Display registers need
+  // no forcewake on gen12 (always-on range 0x40000-0x1bffff).
+  const PciFunctionId& g = w.display;
+  bool intel = w.have_display && Cfg16(g, 0) == 0x8086;
+  uint64_t bar0 = intel ? BarAddress(g, 0) : 0;
+  bool gfx = intel && bar0 != 0 && DecodesMemory(g);
+  Line(8, "display:", "A");
+  if (w.have_display) {
+    Hex(Cfg16(g, 0), 4);
+    DisplayString(":");
+    Hex(Cfg16(g, 2), 4);
+    DisplayString(" at ");
+    Bdf(g);
+    if (!gfx) DisplayString(!intel ? " (not Intel: A9-A13 skipped)" : " (BAR0 unusable: skipped)");
+  } else {
+    DisplayString("none");
+  }
+  Line(9, "DBUF_CTL S0 S1 S2 S3:", "A");
+  if (gfx) {
+    const uint32_t dbuf[4] = {0x45008, 0x44FE8, 0x44300, 0x44304};
+    for (int k = 0; k < 4; ++k) {
+      if (k != 0) DisplayString(" ");
+      Hex(Mmio<uint32_t>(bar0, dbuf[k]), 8);
+    }
+  }
+  Line(10, "MBUS_CTL:", "A");
+  if (gfx) Hex(Mmio<uint32_t>(bar0, 0x4438C), 8);
+  Line(11, "PLANE_BUF_CFG_1_A / CUR_BUF_CFG_A:", "A");
+  if (gfx) {
+    Hex(Mmio<uint32_t>(bar0, 0x7027C), 8);
+    DisplayString(" / ");
+    Hex(Mmio<uint32_t>(bar0, 0x7017C), 8);
+  }
+  Line(12, "PLANE_CTL/STRIDE/SURF_1_A:", "A");
+  if (gfx) {
+    Hex(Mmio<uint32_t>(bar0, 0x70180), 8);
+    DisplayString(" ");
+    Hex(Mmio<uint32_t>(bar0, 0x70188), 8);
+    DisplayString(" ");
+    Hex(Mmio<uint32_t>(bar0, 0x7019C), 8);
+  }
+  // Raw values only, no verdict. GUC_STATUS (0xC000) and HUC_KERNEL_LOAD_INFO
+  // (0xC1DC) are in a forcewake (GT) range: without forcewake, which would be
+  // a write, a 0 may only mean the GT is asleep. HUC_STATUS2 (0xD3B0) is in
+  // an always-on range (Linux 6.1 intel_uncore.c, __gen12_fw_ranges). From
+  // graphics version 11 on, Linux judges the HuC by bit 0 of 0xC1DC, not by
+  // bit 7 of HUC_STATUS2 (Linux 6.1 gt/uc/intel_huc.c, intel_huc_init_early).
+  Line(13, "GUC_STATUS / HUC_STATUS2 / HUC_LOAD_INFO:", "A");
+  if (gfx) {
+    uint32_t guc = Mmio<uint32_t>(bar0, 0xC000);
+    uint32_t huc2 = Mmio<uint32_t>(bar0, 0xD3B0);
+    uint32_t hucli = Mmio<uint32_t>(bar0, 0xC1DC);
+    Hex(guc, 8);
+    DisplayString(" / ");
+    Hex(huc2, 8);
+    DisplayString(" / ");
+    Hex(hucli, 8);
+    if (guc == 0 || hucli == 0) DisplayString(" (a 0 in the 1st or 3rd: GT may be asleep)");
+  }
+  Line(14, "phase A:", "A");
+  DisplayString("done, nothing written\n");
+}
+
+/* ----------------------------------------------------------------------
+ * Phase C: is DMA blocked? The xHCI controller is made to read memory
+ * that its (empty) second-stage table does not map; the remapping unit
+ * must record a fault with the controller's source id. Section numbers
+ * are those of the eXtensible Host Controller Interface specification,
+ * rev. 1.2. Nothing is mapped for the controller, so the first fault may
+ * come from any of its first reads (the event ring segment table when its
+ * address is written, the command ring when the doorbell rings): the first
+ * fault from its source id is the result, whichever it is.
+ * -------------------------------------------------------------------- */
+
+struct Xhci {
+  uint64_t base;  // BAR0, mapped uncached
+  uint64_t op, rt, db;
+  uint32_t r32(uint64_t o) const { return *reinterpret_cast<volatile uint32_t*>(base + o); }
+  void w32(uint64_t o, uint32_t v) const { *reinterpret_cast<volatile uint32_t*>(base + o) = v; }
+  void w64(uint64_t o, uint64_t v) const {  // low half first (5.1)
+    w32(o, static_cast<uint32_t>(v));
+    w32(o + 4, static_cast<uint32_t>(v >> 32));
+  }
+};
+
+constexpr uint64_t kXhciWindow = 0x10000;  // the registers used lie in BAR0's first 64 KiB
+constexpr uint32_t kUsbCmdRun = 1u << 0, kUsbCmdReset = 1u << 1;  // 5.4.1
+constexpr uint32_t kUsbStsHalted = 1u << 0, kUsbStsHse = 1u << 2;  // 5.4.2
+constexpr uint32_t kUsbStsNotReady = 1u << 11, kUsbStsHce = 1u << 12;
+
+// Polls for up to `ms` milliseconds; true if done() held.
+template <typename F>
+bool WaitFor(F done, uint64_t ms) {
+  for (uint64_t i = 0; i <= ms; ++i) {
+    if (done()) return true;
+    WaitMsec(1);
+  }
+  return false;
+}
+
+// A 16-bit source id (bus:dev.fn) as the fault records hold it.
+uint64_t SourceId(const PciFunctionId& f) {
+  return uint64_t{f.bus} << 8 | uint64_t{f.dev} << 3 | f.fn;
+}
+
+// What the DMA test did and saw, for its screen.
+struct DmaResult {
+  int failed = 0;  // the first line that failed, or 0
+  const char* why = "";
+  bool entry = false;
+  uint64_t bar = 0;
+  bool decodes = false;
+  const char* handoff = "";
+  const char* reset = "";
+  uint64_t dcbaa = 0, ring = 0, erst = 0, events = 0;
+  bool ran = false;
+  uint32_t usbsts = 0;
+  uint64_t before = 0;
+};
+
+// Runs the test; prints only progress lines (the screen comes after).
+DmaResult RunDmaTest(const PciWalk& w, bool unit_ready) {
+  DmaResult d;
+  auto fail = [&](int n, const char* reason) {
+    if (d.failed == 0) {
+      d.failed = n;
+      d.why = reason;
+    }
+  };
+  const PciFunctionId& x = w.xhci;
+  if (!w.have_xhci) {
+    fail(1, "no xHCI controller");
+    return d;
+  }
+  if (!unit_ready) {
+    fail(2, "the IOMMU check set up no unit");
+    return d;
+  }
+  Step("C1 context entry for the xHCI");
+  d.entry = AddDmarFunction(x);
+  if (!d.entry) {
+    fail(2, "the xHCI is not under the unit set up");
+    return d;
+  }
+  d.bar = BarAddress(x, 0);
+  d.decodes = DecodesMemory(x);
+  if (d.bar == 0 || !d.decodes) {
+    fail(3, "the xHCI's registers are not reachable");
+    return d;
+  }
+  Xhci h = {};
+  MapDeviceRegisters(d.bar, d.bar + kXhciWindow);
+  h.base = d.bar;
+  h.op = h.r32(0x00) & 0xFF;    // CAPLENGTH (5.3.1)
+  h.db = h.r32(0x14) & ~3u;     // DBOFF (5.3.7)
+  h.rt = h.r32(0x18) & ~0x1Fu;  // RTSOFF (5.3.8)
+  if (h.op + 0x40 > kXhciWindow || h.db + 4 > kXhciWindow || h.rt + 0x40 > kXhciWindow) {
+    fail(3, "the xHCI's registers lie beyond 64 KiB of BAR0");
+    return d;
+  }
+  // Pre-OS to OS handoff (4.22.1): the USB Legacy Support capability
+  // (7.1), found through HCCPARAMS1.xECP (5.3.6); set OS Owned, wait for
+  // the firmware to clear BIOS Owned.
+  Step("C2 firmware handoff");
+  uint64_t at = uint64_t{(h.r32(0x10) >> 16)} << 2;
+  uint64_t legacy = 0;
+  for (int n = 0; at != 0 && at + 4 <= kXhciWindow && n < 64; ++n) {
+    uint32_t cap = h.r32(at);
+    if ((cap & 0xFF) == 1) {
+      legacy = at;
+      break;
+    }
+    uint64_t next = (cap >> 8) & 0xFF;
+    at = next == 0 ? 0 : at + 4 * next;
+  }
+  if (legacy == 0) {
+    d.handoff = "no legacy support capability";
+  } else {
+    h.w32(legacy, h.r32(legacy) | (1u << 24));
+    bool released = WaitFor([&] { return (h.r32(legacy) & (1u << 16)) == 0; }, 1000);
+    d.handoff = released ? "released by the firmware" : "FIRMWARE KEEPS IT";
+    if (!released) {
+      fail(4, "the firmware did not release the controller");
+      return d;
+    }
+  }
+  // Halt, then reset (5.4.1: HCRST only while halted), wait until ready.
+  Step("C3 halt and reset");
+  h.w32(h.op, h.r32(h.op) & ~kUsbCmdRun);
+  bool halted = WaitFor([&] { return (h.r32(h.op + 4) & kUsbStsHalted) != 0; }, 100);
+  bool reset = false;
+  if (halted) {
+    h.w32(h.op, kUsbCmdReset);
+    reset = WaitFor([&] {
+      return (h.r32(h.op) & kUsbCmdReset) == 0 && (h.r32(h.op + 4) & kUsbStsNotReady) == 0;
+    }, 1000);
+  }
+  d.reset = !halted ? "DID NOT HALT" : reset ? "done" : "RESET DID NOT COMPLETE";
+  if (!reset) {
+    fail(5, "the controller did not halt and reset");
+    return d;
+  }
+  // The structures (4.2): a device context base address array, a command
+  // ring with one No Op command (6.4.3.1), an event ring segment table
+  // (6.5) and its one segment, in fresh pages that nothing maps for the
+  // controller. No interrupts: polling is allowed (4.2).
+  d.dcbaa = AllocatePages(1);
+  d.ring = AllocatePages(1);
+  d.erst = AllocatePages(1);
+  d.events = AllocatePages(1);
+  reinterpret_cast<volatile uint32_t*>(d.ring)[3] = (23u << 10) | 1;  // No Op, cycle 1
+  reinterpret_cast<volatile uint64_t*>(d.erst)[0] = d.events;
+  reinterpret_cast<volatile uint64_t*>(d.erst)[1] = 16;
+  __asm__ volatile("wbinvd" ::: "memory");  // in memory, for a device that does not snoop
+  d.before = DmarResults().faults;
+  // Bus mastering on for the controller (and the bridges above it): its
+  // context entry exists, so its DMA can only fault.
+  Step("C4 rings, run, doorbell");
+  StartBusMastering(x.segment, x.bus, x.dev, x.fn);
+  h.w32(h.op + 0x38, 0);           // CONFIG: no device slots (5.4.7)
+  h.w64(h.op + 0x30, d.dcbaa);     // DCBAAP (5.4.6)
+  h.w64(h.op + 0x18, d.ring | 1);  // CRCR, ring cycle state 1 (5.4.5)
+  uint64_t ir = h.rt + 0x20;       // interrupter 0 (5.5.2)
+  h.w32(ir + 0x08, 1);             // ERSTSZ
+  h.w64(ir + 0x18, d.events);      // ERDP
+  h.w64(ir + 0x10, d.erst);        // ERSTBA: enables the event ring
+  h.w32(h.op, kUsbCmdRun);         // run (5.4.1.1)
+  WaitFor([&] { return (h.r32(h.op + 4) & kUsbStsHalted) == 0; }, 100);
+  h.w32(h.db, 0);                  // doorbell 0, host controller command (5.6)
+  WaitMsec(100);
+  d.ran = true;
+  d.usbsts = h.r32(h.op + 4);
+  // Leave it quiet: stopped, and no bus mastering.
+  h.w32(h.op, 0);
+  auto* command = reinterpret_cast<volatile uint16_t*>(EcamFunction(x.segment, x.bus, x.dev, x.fn) + 0x04);
+  *command = *command & ~kPCICommandBusMasterEnable;
+  PollDmarFaults("DMA test");
+  return d;
+}
+
+void DmaTest(const PciWalk& w, bool unit_ready) {
+  Step("C DMA test (xHCI)");
+  DmaResult d = RunDmaTest(w, unit_ready);
+  const PciFunctionId& x = w.xhci;
+  DisplayClear(SummaryScale());
+  DisplayString("KRAKEN BOARD DMA TEST (unmapped read must fault)");
+  Line(1, "xHCI:", "C");
+  if (w.have_xhci) {
+    Hex(Cfg16(x, 0), 4);
+    DisplayString(":");
+    Hex(Cfg16(x, 2), 4);
+    DisplayString(" at ");
+    Bdf(x);
+  } else {
+    DisplayString("none found");
+  }
+  Line(2, "context entry (domain 2, empty):", "C");
+  if (d.entry) DisplayString("made");
+  else if (d.failed == 2) DisplayString(unit_ready ? "NOT made: another unit" : "not made: no unit (see I6)");
+  Line(3, "BAR0 / memory decoding:", "C");
+  if (d.entry) {
+    Hex(d.bar, 12);
+    DisplayString(d.decodes ? " / on" : " / OFF");
+  }
+  Line(4, "firmware handoff:", "C");
+  DisplayString(d.handoff);
+  Line(5, "halt + reset:", "C");
+  DisplayString(d.reset);
+  Line(6, "ring / segment table at:", "C");
+  if (d.ran) {
+    Hex(d.ring, 12);
+    DisplayString(" / ");
+    Hex(d.erst, 12);
+  }
+  Line(7, "USBSTS:", "C");
+  if (d.ran) {
+    Hex(d.usbsts, 8);
+    if (d.usbsts & kUsbStsHse) DisplayString(" HSE");
+    if (d.usbsts & kUsbStsHce) DisplayString(" HCE");
+    if (d.usbsts & kUsbStsHalted) DisplayString(" halted");
+  }
+  const DmarReport& r = DmarResults();
+  Line(8, "faults before / after:", "C");
+  if (d.ran) {
+    DisplayUint64(d.before);
+    DisplayString(" / ");
+    DisplayUint64(r.faults);
+  }
+  Line(9, "first xHCI fault:", "C");
+  bool seen = false;
+  for (uint64_t i = d.before; d.ran && i < r.faults && i < 8; ++i) {
+    uint64_t hi = r.records[i][0], lo = r.records[i][1];
+    if ((hi & 0xFFFF) != SourceId(x)) continue;
+    seen = true;
+    uint64_t page = lo & ~0xFFFull;
+    Hex(page, 12);
+    DisplayString(((hi >> 62) & 1) ? " read" : " write");
+    DisplayString(" reason ");
+    Hex((hi >> 32) & 0xFF, 2);
+    DisplayString(page == d.ring ? " (command ring)" : page == d.erst ? " (segment table)" :
+                  page == d.dcbaa ? " (context array)" : page == d.events ? " (event ring)" : "");
+    break;
+  }
+  if (!seen) DisplayString(d.ran ? "NONE" : "not run");
+  Line(10, "C-RESULT:", "C");
+  if (d.failed != 0) {
+    DisplayString("NOT RUN at C");
+    DisplayUint64(d.failed);
+    DisplayString(": ");
+    DisplayString(d.why);
+  } else if (!seen) {
+    DisplayString("INCONCLUSIVE: no fault from the xHCI (did it read?)");
+  } else {
+    DisplayString("PASS: the unmapped read was blocked");
+  }
+  DisplayString("\n");
+}
+
+}  // namespace
+
+void BoardIommuCheck() {
+  constexpr uint16_t kVendor = KRAKEN_BOARD_IOMMU_VENDOR;
+  constexpr uint16_t kDevice = KRAKEN_BOARD_IOMMU_DEVICE;
+  int failed = 0;  // the first failing line's number
+  const char* why = "";
+  auto fail = [&](int n, const char* reason) {
+    if (failed == 0) {
+      failed = n;
+      why = reason;
+    }
+  };
+
+  Step("1 PCI walk (bus mastering off everywhere)");
+  PciWalk w;
+  WalkPci(kVendor, kDevice, &w);
+  if (KRAKEN_BOARD_READOUTS) {
+    ReadOuts(w);
+    Countdown(KRAKEN_BOARD_COUNTDOWN_S);
+    DisplayClear(1);
+  }
+  PcieDeviceControl ctl = {};
+  BusMastering bm = {};
+  bool handed = false;
+  if (w.found == 0) {
+    fail(2, "the function was not found");
+  } else {
+    Step("2 device control");
+    ctl = KeepRequestsOrderedAndSnooped(w.target);
+    Step("3 DMA remapping (DMAR, root table, context entry, translation)");
+    handed = SetupDMAR(&w.target, w.have_display ? &w.display : nullptr);
+    if (handed) {
+      Step("4 bus mastering on");
+      bm = StartBusMastering(w.target.segment, w.target.bus, w.target.dev, w.target.fn);
+      WaitMsec(100);
+      PollDmarFaults("bus mastering on");
+    }
+  }
+  Step("5 summary");
+  const DmarReport& r = DmarResults();
+
+  DisplayClear(SummaryScale());
+  DisplayString("KRAKEN BOARD IOMMU CHECK");
+  Line(1, "PCI functions / bus master was on:");
+  DisplayUint64(w.functions);
+  DisplayString(" / ");
+  DisplayUint64(w.mastering);
+  Line(2, "function");
+  Hex(kVendor, 4);
+  DisplayString(":");
+  Hex(kDevice, 4);
+  if (w.found != 0) {
+    DisplayString(" at ");
+    Bdf(w.target);
+  } else {
+    DisplayString(" NOT FOUND");
+  }
+  Line(3, "display function:");
+  if (w.have_display) {
+    Bdf(w.display);
+  } else {
+    DisplayString("none");
+  }
+  Line(4, "DMAR units:");
+  DisplayUint64(r.units);
+  for (uint64_t i = 0; i < r.units && i < 4; ++i) {
+    DisplayString(i == 0 ? " = " : ", ");
+    Hex(r.unit_base[i], 8);
+    if (r.unit_all[i]) DisplayString(" (all)");
+  }
+  Line(5, "unit of display:");
+  if (r.keep_off_unit != 0) {
+    Hex(r.keep_off_unit, 8);
+    DisplayString(" (left alone)");
+  } else {
+    DisplayString("none");
+  }
+  Line(6, "unit of function:");
+  if (r.target_unit != 0) Hex(r.target_unit, 8); else DisplayString("none");
+  if (w.found != 0 && r.target_unit == 0) fail(6, "no remapping unit covers the function");
+  if (r.target_unit != 0 && r.target_unit == r.keep_off_unit) {
+    DisplayString(" SAME AS DISPLAY: not enabled");
+    fail(6, "the function shares the display's unit");
+  }
+  Line(7, "RMRRs / one names function:");
+  DisplayUint64(r.rmrrs);
+  DisplayString(r.rmrr_names_target ? " / YES" : " / no");
+  if (r.rmrr_names_target) fail(7, "a reserved memory region names the function");
+  Line(8, "CAP:");
+  Hex(r.cap, 16);
+  Line(9, "ECAP:");
+  Hex(r.ecap, 16);
+  DisplayString((r.ecap & 1) ? " (C=1 coherent)" : " (C=0 flushes)");
+  Line(10, "caching mode (CAP.CM):");
+  DisplayUint64((r.cap >> 7) & 1);
+  Line(11, "root table + context entry:");
+  DisplayString(r.installed ? "installed" : "NOT installed");
+  if (w.found != 0 && !r.installed) fail(11, "the context entry was not installed");
+  Line(12, "GSTS (TES = bit 31):");
+  Hex(r.gsts, 8);
+  bool tes = (r.gsts >> 31) & 1;
+  DisplayString(tes ? " translation ON" : " translation off");
+  if (r.installed && !tes) fail(12, "translation did not turn on");
+  Line(13, "bus master on: command / bridges:");
+  if (handed) {
+    Hex(bm.command, 4);
+    DisplayString(" / ");
+    DisplayUint64(bm.bridges);
+    if ((bm.command & 4) == 0) fail(13, "bus mastering did not turn on");
+  } else {
+    DisplayString("not done");
+  }
+  Line(14, "PCIe device control before -> after:");
+  if (ctl.present) {
+    Hex(ctl.before, 4);
+    DisplayString(" -> ");
+    Hex(ctl.after, 4);
+    DisplayString((ctl.before & 0x10) ? " RO was 1," : " RO was 0,");
+    DisplayString((ctl.before & 0x800) ? " NS was 1" : " NS was 0");
+    if ((ctl.after & 0x810) != 0) fail(14, "relaxed ordering or no snoop still on");
+  } else {
+    DisplayString(w.found != 0 ? "no PCIe capability" : "not done");
+  }
+  Line(15, "FSTS:");
+  Hex(r.fsts, 8);
+  Line(16, "faults / first (hi lo):");
+  DisplayUint64(r.faults);
+  if (r.faults != 0) {
+    DisplayString(" / ");
+    Hex(r.first_fault_hi, 16);
+    DisplayString(" ");
+    Hex(r.first_fault_lo, 16);
+    fail(16, "the unit recorded DMA faults");
+  }
+  Line(17, "display still alive:");
+  DisplayString("yes (you are reading this)");
+  Line(18, "RESULT:");
+  if (failed == 0) {
+    DisplayString("PASS");
+  } else {
+    DisplayString("FAIL at I");
+    DisplayUint64(failed);
+    DisplayString(": ");
+    DisplayString(why);
+  }
+  DisplayString("\n");
+  if (KRAKEN_BOARD_DMA_TEST) {
+    Countdown(KRAKEN_BOARD_COUNTDOWN_S);
+    DmaTest(w, r.installed);
+  }
+  halt_forever();
+}

@@ -52,7 +52,7 @@ if [ $gdb = 1 ]; then img=$ROOT/.lake/efi/$isa-debug/esp.img; else img=$ROOT/.la
 # Rebuild the image when it is missing or older than any input of build.sh.
 E=$ROOT/runtime/efi
 if [ ! -f "$img" ] || [ -n "$(find "$E/stub" "$E/build.sh" "$E/mkesp.py" "$E/generate_font.cc" \
-     "$ROOT/third_party/gnu-efi/inc" "$ROOT/Scc/Test/elf/hello1rawx64/hello1" -newer "$img" -print -quit)" ]; then
+     "$ROOT/third_party/gnu-efi/inc" "${RAW_UNIT:-$ROOT/Scc/Test/elf/hello1rawx64/hello1}" -newer "$img" -print -quit)" ]; then
   DEBUG=$gdb "$E/build.sh" "$isa" >&2
 fi
 

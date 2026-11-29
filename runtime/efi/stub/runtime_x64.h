@@ -1,6 +1,6 @@
 /*
  * Kraken EFI stub, x86-64: the host side of scc's raw ABI (`scc --host raw`,
- * Scc/Lower/Raw.lean), which a raw unit such as Hello1Raw (stub_x64.cc)
+ * Scc/Lower/Raw.lean), which a raw unit such as RawUnit (stub_x64.cc)
  * expects of the kernel that enters it.
  *
  * A raw unit reaches its thread control block (TCB) through the %fs base,
@@ -195,7 +195,11 @@ static_assert(sizeof(SccTcb) == 320);
    0xD, subleaf 0, EBX). */
 uint64_t XsaveAreaBytes();
 
-SccTcb* AllocThread(const void* entry);
+struct SccStartBlock;  // start.h
+
+/* A new thread on this CPU that starts at entry (a unit's scc_rt_main) with
+   %rdi = its TCB and %rsi = start, the start block (start.h, Entry). */
+SccTcb* AllocThread(const void* entry, const SccStartBlock* start);
 void EnterThread(SccTcb* tcb);
 
 #endif  // KRAKEN_EFI_RUNTIME_X64_H_

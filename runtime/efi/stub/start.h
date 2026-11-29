@@ -1,15 +1,20 @@
 /*
  * Kraken EFI stub: the start hand-over of scc's raw ABI. What the kernel
  * gives a raw unit when it enters it: the start block, and the function
- * package that describes one PCI function inside the start block's words.
+ * package that describes one PCI function inside the start block's words,
+ * in one of two layouts: windows onto the function's BARs and configuration
+ * space (SccFnPkg, start version 1), or register handles carved out of a
+ * virtio-net function's registers (SccVirtioNetPkg, start version 2,
+ * provisional).
  *
- * The x64 image (runtime_x64.cc) and the a64 image (stub_a64.cc) include
- * this header, so its layouts and offset checks are compiled with each
- * image, but nothing uses the definitions yet. No unit in this
- * repository reads a start block yet either: scc's entry routine
- * (scc_rt_main) takes the thread control block only and ignores the second
- * argument register. The layouts here are the ones the compiler's device
- * start will read, so the kernel side can be written and tested first.
+ * The x64 image (runtime_x64.cc, stub_x64.cc) and the a64 image
+ * (stub_a64.cc) include this header, so its layouts and offset checks are
+ * compiled with each image. The x64 image gives every unit it runs a start
+ * block (stub_x64.cc), with the carved virtio-net package when the image is
+ * built for such a unit (build.sh, RAW_UNIT_START=virtio-net); the windows
+ * layout is not filled in by anything yet. A unit without a start argument,
+ * such as hello1, ignores the second argument register. The layouts here
+ * are the ones the compiler's device start reads.
  *
  * Not in this file, because they are not settled: the layout of a device
  * object (a device handle is its address, and only that is fixed), the way a
@@ -42,10 +47,17 @@
  *   program exits. Compiled code reads the words in place and never writes
  *   the block; the kernel may map it read-only.
  *
- * What a unit with a start argument does with the block: it stops (a trap
- * instruction) if the pointer is null, magic is not kSccStartMagic, version
- * is not kSccStartVersion, or n_words differs from the word count of its
- * compiled start type. It reads nothing else of the header.
+ * What a unit with a start argument does with the block: it stops if the
+ * pointer is null, magic is not kSccStartMagic, version is not the version
+ * of the layout it was compiled for, or n_words differs from the word count
+ * of its compiled start type. It reads nothing else of the header. It stops
+ * by calling scc_rt_abort (kernel routine slot 5, kSccRtAbort) with status
+ * 6, not with a trap instruction, so the kernel fills the unit's routine
+ * table before the unit runs (on x64, LoadRawUnit does).
+ *
+ * A unit's setup routine receives the start words and passes at most 6
+ * words on (scc's maxRets), so a unit's main never sees a whole package,
+ * only what setup passes on.
  * -------------------------------------------------------------------- */
 
 struct SccTcb;  // runtime_x64.h
@@ -64,11 +76,37 @@ struct SccStartBlock;
 typedef void (KRAKEN_SCC_ABI *SccRtMainFn)(SccTcb* self, const SccStartBlock* start);
 
 /* ----------------------------------------------------------------------
+ * Placement (x86-64)
+ *
+ * Heap references carry a colour in bits 46:44. The kernel keeps the lower
+ * half of the address space (bit 47 clear) mirrored with period 2^44
+ * (x64_mmu.h, MirrorLowerHalf): the 8 colourings a | c << 44 of a
+ * lower-half address a < 2^44 are the same memory. The upper half (bit 47
+ * set, 0xFFFF800000000000 and up) is not mirrored and never carries colour.
+ * What the kernel puts where:
+ * - Lower half, below 2^44: ordinary shared memory only. The unit's image
+ *   (its code, its writable segment, the routine table), the heap
+ *   (scc_rt_alloc's slab), and this start block. A coloured reference to
+ *   any of it reaches the same bytes.
+ * - Upper half: thread-private memory, that is each thread's slot (its TCB
+ *   and its stack, so the %fs base, %rdi at entry and every stack address),
+ *   and every device mapping handed to a unit: the register handles of a
+ *   function package point into an upper-half mapping of the BAR. Colour
+ *   bits there would make a non-canonical address, so such an address can
+ *   only be used colour-free, and a device access never goes through a
+ *   colour alias.
+ * Kernel-internal memory the unit is never given an address of (the ISR
+ * stacks, descriptor tables, local APIC windows, the kernel's own mapping
+ * of ECAM and BARs) may lie in the lower half.
+ * -------------------------------------------------------------------- */
+
+/* ----------------------------------------------------------------------
  * The start block
  *
  * A 64-byte header, then the start argument's words. The words follow the
  * start type's layout: a product left to right, the function packages in
- * the order of the start type, each package's words in SccFnPkg's order.
+ * the order of the start type, each package's words in its layout's order
+ * (SccFnPkg's, or SccVirtioNetPkg's), which the version names.
  *
  * Compiled code relies on magic, version, n_words and on the words starting
  * at byte 64, and on nothing else. A change to any of these, or to the order
@@ -77,7 +115,8 @@ typedef void (KRAKEN_SCC_ABI *SccRtMainFn)(SccTcb* self, const SccStartBlock* st
  * -------------------------------------------------------------------- */
 
 constexpr uint64_t kSccStartMagic = 0x3154525453434353ull;  // "SCCSTRT1"
-constexpr uint64_t kSccStartVersion = 1;
+constexpr uint64_t kSccStartVersion = 1;            // windows: SccFnPkg
+constexpr uint64_t kSccStartVersionVirtioNet = 2;  // carved: SccVirtioNetPkg
 constexpr uint64_t kSccStartHeaderBytes = 64;
 
 struct SccStartBlock {
@@ -154,5 +193,81 @@ static_assert(offsetof(SccFnPkg, bar) == 8);
 static_assert(offsetof(SccFnPkg, cfg) == 8 * (1 + 6 * 3 * 3));
 static_assert(sizeof(SccFnPkg) == 8 * kSccFnPkgWords);
 static_assert(alignof(SccFnPkg) == 8);
+
+/* ----------------------------------------------------------------------
+ * The carved virtio-net package: one modern virtio-net function as 9
+ * register handles (start version 2)
+ *
+ * PROVISIONAL until WeakCore answers whether its device-start check accepts
+ * a package of carved register handles (open question W3); the layout or
+ * its version may change with the answer.
+ *
+ * The start type, in the language's notation, with the words in order:
+ *
+ *   exists d. Dev[d]
+ *     * Blk[d, 4, 32, rw, 4]    features:   common + 0x00
+ *     * Blk[d, 2, 16, rw, 2]    msix_num:   common + 0x10
+ *     * Blk[d, 2,  8, rw, 1]    status_gen: common + 0x14
+ *     * Blk[d, 5, 16, rw, 2]    queue:      common + 0x16
+ *     * Blk[d, 6, 32, rw, 4]    queue_addr: common + 0x20
+ *     * Reg[d, 8, ro]           isr:        the ISR status byte
+ *     * Blk[d, 6,  8, ro, 1]    mac:        device configuration + 0
+ *     * Blk[d, 2, 16, wo, 4]    notify:     the notification structure
+ *
+ * "common" is the function's common configuration structure (virtio 1.2,
+ * 4.1.4.3); the blocks cut it at its fields: device_feature_select,
+ * device_feature, driver_feature_select, driver_feature; msix_config,
+ * num_queues; device_status, config_generation; queue_select, queue_size,
+ * queue_msix_vector, queue_enable, queue_notify_off; queue_desc,
+ * queue_driver, queue_device as low and high halves. The MAC address is
+ * the first 6 bytes of device configuration (5.1.4). Queue k's notify
+ * register is at notify + k * 4, which is where the device puts it only if
+ * its queue_notify_off for queue k is k (the driver checks that) and its
+ * notify_off_multiplier is kSccVirtioNetNotifyStride (the kernel refuses
+ * the function otherwise, and starts no unit).
+ *
+ * What a handle word is, as scc's raw ABI reads it (Scc/Lower/Term.lean,
+ * the device register operations mmioRD, mmioWD and regAtD):
+ * - Dev[d]: compiled code never reads it. The kernel puts the address of
+ *   its device object for the function there (SccDevHandle; non-zero, never
+ *   moves, inside [devobj_lo, devobj_hi) of the start block).
+ * - Reg[d, w, acc]: the virtual address of the register. An access is one
+ *   load or store of w bits at that address, nothing else.
+ * - Blk[d, n, w, acc, stride]: the virtual address of register 0 of the
+ *   block; register k (k < n) is at word + k * stride.
+ *
+ * What the kernel fills in, and vouches for (nothing checks it): every
+ * register address lies in the function's memory BAR, mapped uncached,
+ * non-executable (on x64 not yet: the mapping functions have no NX bit),
+ * readable and writable, at the register's natural alignment; the blocks
+ * do not overlap one another; the device decodes memory accesses, and does
+ * not master the bus (no DMA).
+ * -------------------------------------------------------------------- */
+
+constexpr uint64_t kSccVirtioNetNotifyStride = 4;
+
+struct SccVirtioNetPkg {
+  SccDevHandle dev;
+  uint64_t features;    // 4 x 32 bits, stride 4
+  uint64_t msix_num;    // 2 x 16 bits, stride 2
+  uint64_t status_gen;  // 2 x 8 bits, stride 1
+  uint64_t queue;       // 5 x 16 bits, stride 2
+  uint64_t queue_addr;  // 6 x 32 bits, stride 4
+  uint64_t isr;         // 8 bits, read-only (a read clears it)
+  uint64_t mac;         // 6 x 8 bits, stride 1, read-only
+  uint64_t notify;      // 2 x 16 bits, stride kSccVirtioNetNotifyStride,
+                        // write-only
+};
+constexpr uint64_t kSccVirtioNetPkgWords = 9;
+static_assert(sizeof(SccVirtioNetPkg) == 8 * kSccVirtioNetPkgWords);
+static_assert(offsetof(SccVirtioNetPkg, isr) == 8 * 6);
+static_assert(offsetof(SccVirtioNetPkg, notify) == 8 * 8);
+
+// The fields' offsets within common configuration (virtio 1.2, 4.1.4.3).
+constexpr uint64_t kVirtioCommonFeatures = 0x00;
+constexpr uint64_t kVirtioCommonMsixNum = 0x10;
+constexpr uint64_t kVirtioCommonStatusGen = 0x14;
+constexpr uint64_t kVirtioCommonQueue = 0x16;
+constexpr uint64_t kVirtioCommonQueueAddr = 0x20;
 
 #endif  // KRAKEN_EFI_START_H_

@@ -6,9 +6,9 @@
 # are the runtime's assembler routines (stub/runtime.asm).
 # The x64 AP startup code (stub/ap_entry.asm) is a flat binary for address
 # 0x8000 (nasm -f bin: ORG needs it), which stub_x64.cc embeds with .incbin
-# as ApBootstrap..ApBootstrapEnd. The x64 image also embeds
-# Scc/Test/elf/hello1rawx64/hello1 (scc's raw-host hello1) as
-# Hello1Raw..Hello1RawEnd.
+# as ApBootstrap..ApBootstrapEnd. The x64 image also embeds one raw unit,
+# by default Scc/Test/elf/hello1rawx64/hello1 (scc's raw-host hello1), as
+# RawUnit..RawUnitEnd.
 #
 # Usage: runtime/efi/build.sh [x64|a64|all|compdb]   (default all)
 # Output: .lake/efi/<isa>/stub.efi, and .lake/efi/<isa>/esp.img: a raw FAT16
@@ -18,6 +18,32 @@
 #         DWARF kept in the PE (lld-link /debug:dwarf; gdb reads it, a PDB
 #         would not do), and KRAKEN_DEBUG, which makes the stub wait for a
 #         debugger (stub.cc, runtime/efi/gdb/kraken.py).
+# RAW_UNIT=FILE embeds FILE in the x64 image instead of hello1: an x86-64
+#         executable of `scc --host raw`, linked like hello1
+#         (Scc/Test/elf/raw.ld). The image's output path stays the same.
+# RAW_UNIT_START=none|virtio-net says what that unit takes as its start
+#         argument (stub/start.h): none (the default; hello1), or the
+#         carved virtio-net package, which the stub fills in from the
+#         virtio-net function it found; without one it does not start the
+#         unit.
+# GC_DUMP=1 makes the x64 image print a safe-point dump (stub/gctab_x64.h,
+#         SccDumpSafePoint) each time the unit calls scc_rt_alloc or
+#         scc_rt_print, and one synthetic dump at the unit's entry; the
+#         default (0) prints none (qemu_smoke.py --gc-dump checks it).
+# BOARD_IOMMU_CHECK=1 builds the x64 image for the board IOMMU check
+#         (stub/board_check_x64.h): instead of handing out a virtio-net
+#         function and running the unit, it sets up the IOMMU for the
+#         function BOARD_IOMMU_DEVICE (vendor:device in hex, default
+#         10ec:8168, the board's Realtek NIC), shows one summary screen and
+#         halts (qemu_smoke.py --board-check checks it). With it,
+#         BOARD_READOUTS=1 (the default) first shows a screen of read-only
+#         read-outs (the function's and the display engine's registers as
+#         the firmware left them), kept up for BOARD_COUNTDOWN_S seconds
+#         (default 60) with a countdown; BOARD_READOUTS=0 leaves it out.
+#         BOARD_DMA_TEST=1 (the default) adds, after the IOMMU summary and
+#         its countdown, a DMA test: the xHCI controller, given a context
+#         entry that maps nothing, is made to read memory, and the unit
+#         must record a fault from it; BOARD_DMA_TEST=0 leaves it out.
 # The stub is freestanding C++ (stub/stub.cc, ISA-independent, and
 # stub/stub_x64.cc or stub/stub_a64.cc, sharing stub/stub.h): no
 # exceptions, no RTTI, no C++ runtime library linked. The targets are the -windows-gnu (MinGW) ones:
@@ -46,7 +72,32 @@ NASM=${NASM:-nasm}
 HOSTCXX=${HOSTCXX:-clang++}
 DEBUG=${DEBUG:-0}
 FONT=$ROOT/runtime/efi/stub/unifont_all-17.0.05.hex.gz
-HELLO1_RAW=$ROOT/Scc/Test/elf/hello1rawx64/hello1
+RAW_UNIT=${RAW_UNIT:-$ROOT/Scc/Test/elf/hello1rawx64/hello1}
+# .incbin takes the path as written; make it absolute and check it here.
+if [ ! -f "$RAW_UNIT" ]; then echo "RAW_UNIT: no such file: $RAW_UNIT" >&2; exit 2; fi
+RAW_UNIT=$(cd "$(dirname "$RAW_UNIT")" && pwd)/$(basename "$RAW_UNIT")
+RAW_UNIT_START=${RAW_UNIT_START:-none}
+GC_DUMP=${GC_DUMP:-0}
+case "$GC_DUMP" in 0|1) ;; *) echo "GC_DUMP: 0 or 1, not $GC_DUMP" >&2; exit 2 ;; esac
+BOARD_IOMMU_CHECK=${BOARD_IOMMU_CHECK:-0}
+case "$BOARD_IOMMU_CHECK" in 0|1) ;; *) echo "BOARD_IOMMU_CHECK: 0 or 1, not $BOARD_IOMMU_CHECK" >&2; exit 2 ;; esac
+BOARD_IOMMU_DEVICE=${BOARD_IOMMU_DEVICE:-10ec:8168}
+BOARD_READOUTS=${BOARD_READOUTS:-1}
+case "$BOARD_READOUTS" in 0|1) ;; *) echo "BOARD_READOUTS: 0 or 1, not $BOARD_READOUTS" >&2; exit 2 ;; esac
+BOARD_DMA_TEST=${BOARD_DMA_TEST:-1}
+case "$BOARD_DMA_TEST" in 0|1) ;; *) echo "BOARD_DMA_TEST: 0 or 1, not $BOARD_DMA_TEST" >&2; exit 2 ;; esac
+BOARD_COUNTDOWN_S=${BOARD_COUNTDOWN_S:-60}
+if ! [[ "$BOARD_COUNTDOWN_S" =~ ^[0-9]{1,2}$ ]]; then
+  echo "BOARD_COUNTDOWN_S: 0 to 99 seconds, not $BOARD_COUNTDOWN_S" >&2; exit 2
+fi
+if ! [[ "$BOARD_IOMMU_DEVICE" =~ ^[0-9a-fA-F]{4}:[0-9a-fA-F]{4}$ ]]; then
+  echo "BOARD_IOMMU_DEVICE: vendor:device in hex (as 10ec:8168), not $BOARD_IOMMU_DEVICE" >&2; exit 2
+fi
+case "$RAW_UNIT_START" in
+  none) RAW_UNIT_START_VIRTIO_NET=0 ;;
+  virtio-net) RAW_UNIT_START_VIRTIO_NET=1 ;;
+  *) echo "RAW_UNIT_START: none or virtio-net, not $RAW_UNIT_START" >&2; exit 2 ;;
+esac
 
 CFLAGS_COMMON=(
   -std=c++20 -O2 -Wall -Wextra -Werror
@@ -105,13 +156,21 @@ isa_config() {
     cflags+=(-O0 -gdwarf -DKRAKEN_DEBUG)
   fi
   # stub.cc and debug.cc are ISA-independent; stub_<isa>.cc holds the rest,
-  # with x64_mmu.cc and runtime_x64.cc on x64.
+  # with x64_mmu.cc, runtime_x64.cc and pci_x64.cc on x64.
   srcs=(stub debug "stub_$1")
   if [ "$1" = x64 ]; then
-    srcs+=(x64_mmu runtime_x64)
+    srcs+=(x64_mmu runtime_x64 pci_x64 dmar_x64 board_check_x64 gctab_x64)
     cflags+=("-DKRAKEN_AP_ENTRY=\"$d/ap_entry.bin\"")
-    # stub_x64.cc embeds the raw-host hello1 executable (Hello1Raw).
-    cflags+=("-DKRAKEN_HELLO1_RAW=\"$HELLO1_RAW\"")
+    # stub_x64.cc embeds the raw unit (RawUnit).
+    cflags+=("-DKRAKEN_RAW_UNIT=\"$RAW_UNIT\"")
+    cflags+=("-DKRAKEN_RAW_UNIT_START_VIRTIO_NET=$RAW_UNIT_START_VIRTIO_NET")
+    cflags+=("-DKRAKEN_GC_DUMP=$GC_DUMP")
+    cflags+=("-DKRAKEN_BOARD_IOMMU_CHECK=$BOARD_IOMMU_CHECK")
+    cflags+=("-DKRAKEN_BOARD_IOMMU_VENDOR=0x${BOARD_IOMMU_DEVICE%%:*}")
+    cflags+=("-DKRAKEN_BOARD_IOMMU_DEVICE=0x${BOARD_IOMMU_DEVICE##*:}")
+    cflags+=("-DKRAKEN_BOARD_READOUTS=$BOARD_READOUTS")
+    cflags+=("-DKRAKEN_BOARD_COUNTDOWN_S=$BOARD_COUNTDOWN_S")
+    cflags+=("-DKRAKEN_BOARD_DMA_TEST=$BOARD_DMA_TEST")
   fi
 }
 
@@ -151,7 +210,7 @@ build_isa() {
   isa_config "$isa"
   if [ "$DEBUG" = 1 ]; then ldflags=(/debug:dwarf); fi
   # x64: 16 KiB section alignment, so that the firmware loads the image, and
-  # with it Hello1Raw (stub_x64.cc), on a 16 KiB boundary.
+  # with it RawUnit (stub_x64.cc), on a 16 KiB boundary.
   if [ "$isa" = x64 ]; then ldflags+=(/align:16384); fi
   mkdir -p "$d"
   if [ "$isa" = x64 ]; then

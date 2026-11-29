@@ -4,10 +4,15 @@
  */
 #include "acpi.h"
 #include "pci.h"
+#include "pci_x64.h"
+#include "dmar_x64.h"
+#include "board_check_x64.h"
 #include "stub.h"
 #include "x64_mmu.h"
 #include "x64.h"
 #include "runtime_x64.h"
+#include "gctab_x64.h"
+#include "start.h"
 #include "debug.h"
 
 /* entry.asm (NASM): cli, then hlt in a loop. */
@@ -33,32 +38,33 @@ __asm__(
 extern "C" const uint8_t ApBootstrap[];
 extern "C" const uint8_t ApBootstrapEnd[];
 
-/* Scc/Test/elf/hello1rawx64/hello1, the ELF executable of `scc --host raw` for
-   hello1.w (uncertified; see Scc/RELEASE.md), whose path build.sh passes:
-   Hello1Raw to Hello1RawEnd, read-only, the file byte for byte. 16 KiB
-   aligned (kHello1RawAlign), so its segments (at file offsets 0x10000 and
-   0x20000, linked by Scc/Test/elf/raw.ld) stay 16 KiB aligned in the buffer
-   and can be mapped in place. The offset in the image is aligned here; the
-   load address is aligned by linking the x64 image with /align:16384
-   (build.sh), whose section alignment edk2 honours when it places the image,
-   and InitPlatform checks it (CheckHello1RawAligned). As with ApBootstrap,
-   take the length as Hello1RawEnd - Hello1Raw where it is used. */
-#if !defined(KRAKEN_HELLO1_RAW)
-#error "build with runtime/efi/build.sh: it defines the raw hello1 executable's path"
+/* The raw unit, an ELF executable of `scc --host raw`, whose path build.sh
+   passes (RAW_UNIT; by default Scc/Test/elf/hello1rawx64/hello1, the one for
+   hello1.w, uncertified; see Scc/RELEASE.md): RawUnit to RawUnitEnd,
+   read-only, the file byte for byte. 16 KiB aligned (kRawUnitAlign), so its
+   segments (at file offsets 0x10000 and 0x20000, linked by
+   Scc/Test/elf/raw.ld) stay 16 KiB aligned in the buffer and can be mapped
+   in place. The offset in the image is aligned here; the load address is
+   aligned by linking the x64 image with /align:16384 (build.sh), whose
+   section alignment edk2 honours when it places the image, and InitPlatform
+   checks it (CheckRawUnitAligned). As with ApBootstrap, take the length as
+   RawUnitEnd - RawUnit where it is used. */
+#if !defined(KRAKEN_RAW_UNIT)
+#error "build with runtime/efi/build.sh: it defines the raw unit's path"
 #endif
 __asm__(
     ".section .rdata,\"dr\"\n"
-    ".p2align 14\n"  // kHello1RawAlign
-    ".globl Hello1Raw\n"
-    "Hello1Raw:\n"
-    ".incbin \"" KRAKEN_HELLO1_RAW
+    ".p2align 14\n"  // kRawUnitAlign
+    ".globl RawUnit\n"
+    "RawUnit:\n"
+    ".incbin \"" KRAKEN_RAW_UNIT
     "\"\n"
-    ".globl Hello1RawEnd\n"
-    "Hello1RawEnd:\n"
+    ".globl RawUnitEnd\n"
+    "RawUnitEnd:\n"
     ".text\n");
-extern "C" const uint8_t Hello1Raw[];
-extern "C" const uint8_t Hello1RawEnd[];
-constexpr uint64_t kHello1RawAlign = 16384;
+extern "C" const uint8_t RawUnit[];
+extern "C" const uint8_t RawUnitEnd[];
+constexpr uint64_t kRawUnitAlign = 16384;
 
 // Refuses a raw unit (LoadRawUnit): says why, and returns nullptr.
 static const uint8_t* RefuseRawUnit(const char* why) {
@@ -119,6 +125,8 @@ static const uint8_t* LoadRawUnit(const uint8_t* b, uint64_t size) {
   uint64_t lo = ~uint64_t{0}, hi = 0, align = kPage;
   uint64_t kabi_offset = 0, kabi_vaddr = 0;
   bool have_kabi = false, have_entry = false;
+  // The one executable segment (the GC reader records one code range).
+  uint64_t code_vaddr = 0, code_filesz = 0, n_code = 0;
   for (uint16_t i = 0; i < phnum; ++i) {
     if (u32(ph(i)) != kPtLoad) continue;
     uint32_t flags = u32(ph(i) + 4);
@@ -152,6 +160,15 @@ static const uint8_t* LoadRawUnit(const uint8_t* b, uint64_t size) {
     if ((flags & kPfX) != 0 && entry >= vaddr && entry < vaddr + filesz) {
       have_entry = true;
     }
+    if ((flags & kPfX) != 0) {
+      ++n_code;
+      code_vaddr = vaddr;
+      code_filesz = filesz;
+    }
+  }
+  if (n_code != 1) {
+    return RefuseRawUnit("it has not exactly one executable segment (the "
+                         "GC table reader records one code range)");
   }
   if (!have_kabi) return RefuseRawUnit("no writable segment, so no routine table");
   if (!have_entry) return RefuseRawUnit("its entry point is in no executable segment");
@@ -182,14 +199,54 @@ static const uint8_t* LoadRawUnit(const uint8_t* b, uint64_t size) {
       Map4kPage(base + vaddr + p, phys, false, false);
     }
   }
+  // The GC tables (gctab_x64.h): the executable range and the descriptor,
+  // found in the read-only data by SccGcFindDescInSegment, which stands in
+  // for the granule word of the reader spec's section 1 step 1 (raw units
+  // have none yet). Its text range must lie inside the executable range,
+  // and the entry point inside its text. (The segments stay mapped when the
+  // unit is refused here.)
+  uint64_t code_lo = base + code_vaddr, code_hi = code_lo + code_filesz;
+  const SccGcDesc* desc = nullptr;
+  uint64_t n_desc = 0;
+  for (uint16_t i = 0; i < phnum; ++i) {
+    uint32_t flags = u32(ph(i) + 4);
+    if (u32(ph(i)) != kPtLoad || (flags & (kPfW | kPfX)) != 0) continue;
+    n_desc += SccGcFindDescInSegment(base + u64(ph(i) + 16), u64(ph(i) + 32),
+                                     code_lo, code_hi, &desc);
+  }
+  if (n_desc != 1) {
+    return RefuseRawUnit(n_desc == 0
+                             ? "no GC table descriptor (SCCGCDS1, version 1) "
+                               "whose text lies in its executable segment"
+                             : "more than one GC table descriptor");
+  }
+  uint64_t text_start = reinterpret_cast<uint64_t>(&desc->text_start) +
+                        static_cast<uint64_t>(desc->text_start);
+  uint64_t text_end = reinterpret_cast<uint64_t>(&desc->text_end) +
+                      static_cast<uint64_t>(desc->text_end);
+  if (base + entry < text_start || base + entry >= text_end) {
+    return RefuseRawUnit("its entry point is outside its GC tables' text");
+  }
+  gRawUnitCode = {code_lo, code_hi, desc, base + entry};
   FillUnitKabi(reinterpret_cast<SccUnitKabi*>(base + kabi_vaddr));
   Set4kPageReadOnly(base + kabi_vaddr);
   return reinterpret_cast<const uint8_t*>(base + entry);
 }
 
-// Hello1Raw's entry point, as loaded (MapRuntimeStartImage), or nullptr if
+// RawUnit's entry point, as loaded (MapRuntimeStartImage), or nullptr if
 // the loader refused it.
-static const uint8_t* gHello1RawEntry = nullptr;
+static const uint8_t* gRawUnitEntry = nullptr;
+
+// RawUnit's executable range and GC table descriptor, as loaded
+// (LoadRawUnit; gctab_x64.h), or all zero.
+SccUnitCode gRawUnitCode = {0, 0, nullptr, 0};
+
+// From the record only: no read of the unit (gctab_x64.h). The routine
+// trampolines are inside the range but are not drive targets.
+bool SccPcInUnitCode(uint64_t pc) {
+  return gRawUnitCode.desc != nullptr && pc >= gRawUnitCode.code_lo &&
+         pc < gRawUnitCode.code_hi;
+}
 
 // various of methods to read the tsc frequency. we need to know this because
 // we need to be able to pause for precise amounts of time when eg initializing
@@ -385,17 +442,17 @@ static EFI_STATUS CheckLoadedBelow4G(EFI_SYSTEM_TABLE* system_table) {
   return EFI_SUCCESS;
 }
 
-/* The firmware picks the load address; Hello1Raw is aligned only if it kept
-   the image's section alignment (see Hello1Raw). */
+/* The firmware picks the load address; RawUnit is aligned only if it kept
+   the image's section alignment (see RawUnit). */
 // nb: we care that the image is severely aligned because we use that to get
 // access to the descriptor table for the program granule (by stuffing a pointer
 // at the very end). as it turns out we have to break long procedures anyhow,
 // since that would be a way to starve the collector, so everyone wins (loses)!
-static EFI_STATUS CheckHello1RawAligned(EFI_SYSTEM_TABLE* system_table) {
-  uint64_t hello1_raw = reinterpret_cast<uint64_t>(Hello1Raw);
-  DV(hello1_raw);
-  if (hello1_raw % kHello1RawAlign != 0) {
-    EFIConOut(system_table, u"Hello1Raw is not 16 KiB aligned\r\n");
+static EFI_STATUS CheckRawUnitAligned(EFI_SYSTEM_TABLE* system_table) {
+  uint64_t raw_unit = reinterpret_cast<uint64_t>(RawUnit);
+  DV(raw_unit);
+  if (raw_unit % kRawUnitAlign != 0) {
+    EFIConOut(system_table, u"RawUnit is not 16 KiB aligned\r\n");
     return EFI_LOAD_ERROR;
   }
   return EFI_SUCCESS;
@@ -406,7 +463,7 @@ EFI_STATUS InitPlatform(EFI_SYSTEM_TABLE* system_table, uint64_t* bootstrap_leng
   if (EFI_ERROR(s4)) {
     return s4;
   }
-  auto sa = CheckHello1RawAligned(system_table);
+  auto sa = CheckRawUnitAligned(system_table);
   if (EFI_ERROR(sa)) {
     return sa;
   }
@@ -455,10 +512,153 @@ void SetupBootstrap() {
   PANIC("Could not find bootstrap code");
 }
 
-// Loads Hello1Raw (LoadRawUnit) before the APs start, so that nothing else
+// Loads RawUnit (LoadRawUnit) before the APs start, so that nothing else
 // changes the page tables meanwhile; CpuEntryPoint enters it on the BSP.
+// Then checks the unit's GC tables (SccGcSelfCheck, which prints a short
+// summary); a unit that fails the check is not run.
 void MapRuntimeStartImage() {
-  gHello1RawEntry = LoadRawUnit(Hello1Raw, Hello1RawEnd - Hello1Raw);
+  gRawUnitEntry = LoadRawUnit(RawUnit, RawUnitEnd - RawUnit);
+  if (gRawUnitEntry != nullptr && !SccGcSelfCheck()) {
+    DisplayString("raw unit refused: its GC tables fail the self-check\n");
+    gRawUnitEntry = nullptr;
+  }
+}
+
+// The BSP's IA32_PAT (SetPat), before anything is mapped uncached: the
+// LAPIC, the ECAM ranges and device BARs all are.
+static void SetBspPat() {
+  uint64_t old = SetPat();
+  DisplayString("IA32_PAT ");
+  DisplayUint64(old);
+  DisplayString(old == kPatPowerUp ? ": the power-up value\n"
+                                   : ": set to the power-up value\n");
+}
+
+// The virtio-net function a raw unit may drive (FindVirtioNet), if one was
+// found and accepted.
+static VirtioNetFn gVirtioNet;
+static bool gHaveVirtioNet = false;
+
+// The kernel's device object for gVirtioNet: the carved package's device
+// handle is its address (start.h). Its layout is the kernel's own; compiled
+// code never reads it.
+struct DeviceObject {
+  uint64_t cfg;  // the function's ECAM page
+  uint64_t bar;  // its BAR, mapped uncached at this address (the kernel's)
+  uint64_t bar_size;
+  uint64_t unit_bar;  // the BAR's upper-half mapping, which the package uses
+  uint8_t bus, dev, fn;
+};
+static DeviceObject gVirtioNetObject;
+
+// gVirtioNet as the carved virtio-net package (start.h, SccVirtioNetPkg).
+static SccVirtioNetPkg gVirtioNetPkg;
+
+// Maps the BAR's pages a second time, uncached as FindVirtioNet mapped
+// them at their own addresses, in the upper half (start.h, "Placement"),
+// and returns the BAR's address there. A new mapping: nothing to flush.
+static uint64_t MapBarForUnit(uint64_t bar, uint64_t size) {
+  constexpr uint64_t kPage = 4096;
+  uint64_t lo = bar & ~(kPage - 1);
+  uint64_t hi = (bar + size + kPage - 1) & ~(kPage - 1);
+  uint64_t va = AllocateUpperVirtualAddress((hi - lo) / kPage);
+  for (uint64_t a = lo; a < hi; a += kPage) {
+    Map4kPage(va + (a - lo), a, /*cache_disable=*/true, /*writethrough=*/true);
+  }
+  return va + (bar - lo);
+}
+
+// Fills gVirtioNetObject and gVirtioNetPkg from gVirtioNet, and shows the
+// package's words. The register handles point into the BAR's upper-half
+// mapping.
+static void BuildVirtioNetPkg() {
+  const VirtioNetFn& fn = gVirtioNet;
+  uint64_t unit_bar = MapBarForUnit(fn.bar, fn.bar_size);
+  gVirtioNetObject = {fn.cfg, fn.bar, fn.bar_size, unit_bar, fn.bus, fn.dev, fn.fn};
+  DisplayString("virtio-net: BAR 4 mapped for the unit at ");
+  DisplayUint64(unit_bar);
+  DisplayString("\n");
+  uint64_t common = unit_bar + fn.common.offset;
+  SccVirtioNetPkg& pkg = gVirtioNetPkg;
+  pkg.dev = reinterpret_cast<uint64_t>(&gVirtioNetObject);
+  pkg.features = common + kVirtioCommonFeatures;
+  pkg.msix_num = common + kVirtioCommonMsixNum;
+  pkg.status_gen = common + kVirtioCommonStatusGen;
+  pkg.queue = common + kVirtioCommonQueue;
+  pkg.queue_addr = common + kVirtioCommonQueueAddr;
+  pkg.isr = unit_bar + fn.isr.offset;
+  pkg.mac = unit_bar + fn.device.offset;
+  pkg.notify = unit_bar + fn.notify.offset;
+  static const char* const names[kSccVirtioNetPkgWords] = {
+      "dev", "features", "msix_num", "status_gen", "queue",
+      "queue_addr", "isr", "mac", "notify"};
+  const uint64_t* words = reinterpret_cast<const uint64_t*>(&pkg);
+  for (uint64_t i = 0; i < kSccVirtioNetPkgWords; ++i) {
+    DisplayString("virtio-net: package word ");
+    DisplayUint64(i);
+    DisplayString(" ");
+    DisplayString(names[i]);
+    DisplayString(" ");
+    DisplayUint64(words[i]);
+    DisplayString("\n");
+  }
+}
+
+// Finds and sets up the PCI functions raw units may use, before the APs
+// start, as MapRuntimeStartImage. A function is handed out only with the
+// IOMMU translating its DMA (SetupDMAR, which leaves every remapping unit
+// alone when there is no function to hand out).
+static void SetupPciFunctions() {
+  if (kBoardIommuCheck) BoardIommuCheck();
+  gHaveVirtioNet = FindVirtioNet(&gVirtioNet);
+  const VirtioNetFn& fn = gVirtioNet;
+  PciFunctionId id = {fn.segment, fn.bus, fn.dev, fn.fn};
+  gHaveVirtioNet = SetupDMAR(gHaveVirtioNet ? &id : nullptr) && gHaveVirtioNet;
+  if (!gHaveVirtioNet) return;
+  // Its context entry exists and translation is on: its DMA can only reach
+  // what its second-stage table maps.
+  StartBusMastering(fn.segment, fn.bus, fn.dev, fn.fn);
+  PollDmarFaults("bus mastering on");
+  BuildVirtioNetPkg();
+}
+
+/* What the raw unit takes as its start argument (build.sh, RAW_UNIT_START):
+   nothing (0), or the carved virtio-net package (1). */
+#if !defined(KRAKEN_RAW_UNIT_START_VIRTIO_NET)
+#error "build with runtime/efi/build.sh: it says what the raw unit's start argument is"
+#endif
+constexpr bool kRawUnitTakesVirtioNet = KRAKEN_RAW_UNIT_START_VIRTIO_NET;
+
+// The raw unit's start block (start.h), alone in a zeroed page, or nullptr
+// if the unit needs a function the stub did not accept: then it is not run.
+static const SccStartBlock* gStartBlock = nullptr;
+
+// Fills gStartBlock: n_words 0 for a unit without a start argument (hello1),
+// else the carved virtio-net package. Says why if the unit cannot start.
+static void BuildStartBlock() {
+  auto* block = reinterpret_cast<SccStartBlock*>(AllocatePages(1));
+  block->magic = kSccStartMagic;
+  if (!kRawUnitTakesVirtioNet) {
+    block->version = kSccStartVersion;
+    block->n_words = 0;
+  } else if (!gHaveVirtioNet) {
+    DisplayString("raw unit not started: it takes a virtio-net function, and none was accepted\n");
+    return;
+  } else {
+    block->version = kSccStartVersionVirtioNet;
+    block->n_words = kSccVirtioNetPkgWords;
+    block->devobj_lo = reinterpret_cast<uint64_t>(&gVirtioNetObject);
+    block->devobj_hi = reinterpret_cast<uint64_t>(&gVirtioNetObject + 1);
+    memcpy(block->words, &gVirtioNetPkg, sizeof(gVirtioNetPkg));
+  }
+  DisplayString("start block at ");
+  DisplayUint64(reinterpret_cast<uint64_t>(block));
+  DisplayString(": version ");
+  DisplayUint64(block->version);
+  DisplayString(", ");
+  DisplayUint64(block->n_words);
+  DisplayString(" words\n");
+  gStartBlock = block;
 }
 
 uint8_t ConfigureBspLapic() {
@@ -602,8 +802,11 @@ void SetupCommonTables() {
   gLongModeIDT = idt_base;
 }
 
-void AllocEarlySlab(size_t pages, uint8_t** slab, uint8_t** slab_limit) {
-  auto small_alloc_page = AllocateVirtualAddress(16);
+// upper: in the upper half (thread-private memory), else the lower half.
+void AllocEarlySlab(size_t pages, uint8_t** slab, uint8_t** slab_limit,
+                    bool upper) {
+  auto small_alloc_page =
+      upper ? AllocateUpperVirtualAddress(16) : AllocateVirtualAddress(16);
   auto small_alloc_phy = AllocatePages(16);
   for (size_t s = 0; s < pages; ++s) {
     Map4kPage(small_alloc_page + s * 4096, small_alloc_phy + s * 4096, false,
@@ -617,8 +820,12 @@ void SetupStacksAndTables(Cpu& cpu) {
   if (gCurrentGDTSize + 2 > 0x1000 / 8) {
     PANIC("GDT too big.");
   }
+  // The CPU's kernel stack, where CpuEntryPoint and the kernel run, is
+  // thread-private: in the upper half (start.h, "Placement"). The ISR stack
+  // and the descriptor tables are the kernel's alone and stay in the lower
+  // half; no unit is given their addresses.
   constexpr size_t kStackPages = 0x10;
-  auto stack_bottom = AllocateVirtualAddress(kStackPages);
+  auto stack_bottom = AllocateUpperVirtualAddress(kStackPages);
   auto stack_phy = AllocatePages(kStackPages);
   for (size_t s = 0; s < kStackPages; ++s) {
     Map4kPage(stack_bottom + s * 4096, stack_phy + s * 4096, false, false);
@@ -656,8 +863,14 @@ void SetupStacksAndTables(Cpu& cpu) {
   gCurrentGDT[gCurrentGDTSize + 1] = tss_int >> 32;
   gCurrentGDTSize += 2;
 
-  AllocEarlySlab(10, &cpu.small_alloc_slab, &cpu.small_alloc_slab_limit);
-  AllocEarlySlab(10, &cpu.thread_slab, &cpu.thread_slab_limit);
+  // The heap (scc_rt_alloc) is shared memory: lower half, mirrored, so that
+  // coloured references to it work. The thread slab holds TCBs and their
+  // stacks (AllocThread), which are thread-private: upper half.
+  AllocEarlySlab(10, &cpu.small_alloc_slab, &cpu.small_alloc_slab_limit,
+                 /*upper=*/false);
+  cpu.small_alloc_slab_start = cpu.small_alloc_slab;
+  AllocEarlySlab(10, &cpu.thread_slab, &cpu.thread_slab_limit,
+                 /*upper=*/true);
 }
 
 void SetupApLapics() {
@@ -698,10 +911,6 @@ void FinishCommonTables() {
   uint64_t* idt_ptr = (uint64_t*)(idt_limit + 1);
   *idt_ptr = (uint64_t)&gLongModeIDT[0];
   gLongModeIDTP = (uint64_t*)idt_limit;
-}
-
-void SetupDMAR() {
-
 }
 
 /// Wait for at least `usecs` usecs.
@@ -812,14 +1021,20 @@ void WakeupAPs(uint8_t bsp_id) {
 
 void Handoff() {
   memset(&gCpus, 0, sizeof(Cpu) * 256);
+  // Before anything is mapped (x64_mmu.h).
+  MirrorLowerHalf();
+  SetBspPat();
   SetupBootstrap();
   MapRuntimeStartImage();
+  SetupPciFunctions();
+  BuildStartBlock();
   _wbinvd();
   auto bsp_id = ConfigureBspLapic();
   SetupCommonTables();
   SetupApLapics();
+  MirrorSelfTest(reinterpret_cast<uint64_t>(gCpus[bsp_id].small_alloc_slab_start));
   FinishCommonTables();
-  SetupDMAR();
+  PollDmarFaults("before the unit runs");
   WakeupAPs(bsp_id);
   DisplayString("EnterRuntime() on BSP\n");
   EnterRuntime((uint64_t)&gCpus[0], &gCpus[1] - &gCpus[0]);
@@ -864,6 +1079,8 @@ extern "C" void CpuEntryPoint(Cpu* self) {
   wrmsr(kFsBaseMSR, 0);  // FS is the TCB
   
   if (!self->is_bsp) {
+    // Before the LAPIC's uncached mapping below is used.
+    SetPat();
     //bfi::DisplayString(">>>>>>>>>>>>>>>> ap entry point ");
     //DV(self);
     // On the off chance that the local apic is at a different physical address,
@@ -886,12 +1103,12 @@ extern "C" void CpuEntryPoint(Cpu* self) {
   }
   DebugSetActiveStatus();
   if (self->is_bsp) {
-    if (gHello1RawEntry == nullptr) {
-      // The loader said why; go idle without running it.
-      DisplayString("Hello1Raw not run\n");
+    if (gRawUnitEntry == nullptr || gStartBlock == nullptr) {
+      // The loader or BuildStartBlock said why; go idle without running it.
+      DisplayString("RawUnit not run\n");
       return;
     }
-    auto* tcb = AllocThread(gHello1RawEntry);
+    auto* tcb = AllocThread(gRawUnitEntry, gStartBlock);
     EnterThread(tcb);
   }
 }

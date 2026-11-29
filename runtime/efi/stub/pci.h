@@ -18,7 +18,17 @@ constexpr uint32_t kPCIBARTypeLegacy = (0x1 << 1);
 constexpr uint32_t kPCIBARType32 = 0;
 
 constexpr uint8_t kPCICapabilityMSI = 0x5;
+/// Vendor specific; virtio's structure capabilities are these.
+constexpr uint8_t kPCICapabilityVendor = 0x9;
 constexpr uint8_t kPCICapabilityMSIX = 0x11;
+/// The PCI Express capability (PCI Express Base Specification 6.0, 7.5.3).
+constexpr uint8_t kPCICapabilityExpress = 0x10;
+/// Its Device Control register (7.5.3.4), at this offset in the capability,
+/// and two of its bits: the function may set the Relaxed Ordering
+/// attribute (bit 4), the No Snoop attribute (bit 11), on its requests.
+constexpr uint32_t kPCIExpressDeviceControl = 0x08;
+constexpr uint16_t kPCIExpressEnableRelaxedOrdering = (1 << 4);
+constexpr uint16_t kPCIExpressEnableNoSnoop = (1 << 11);
 constexpr uint16_t kPCIMSI64BitCapable = 0x80;
 
 struct PCICapabilityHeader {
@@ -131,6 +141,11 @@ struct PCIConfig {
 
   uint8_t device_specific[0];
 };
+
+/// Type 1 (bridge) header: the bus right below the bridge, and the highest
+/// bus below it (PCI Express Base Specification 6.0, 7.5.1.3.3, 7.5.1.3.4).
+constexpr uint32_t kPCIBridgeSecondaryBus = 0x19;
+constexpr uint32_t kPCIBridgeSubordinateBus = 0x1A;
 
 struct MCFGRecord {
   uint64_t base_address;

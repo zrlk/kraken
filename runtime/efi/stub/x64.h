@@ -2,8 +2,8 @@
  * x86-64 helpers for the Kraken EFI stub (stub_x64.cc and any other x64
  * code): port I/O, the time-stamp counter, and CPUID (clang's <cpuid.h>:
  * __cpuid). Inline asm and builtins, since the stub has no MSVC intrinsics
- * (__inbyte, __outbyte, __rdtsc, __readcr0, __writecr0, __readcr3, __readmsr,
- * __writemsr).
+ * (__inbyte, __outbyte, __rdtsc, __readcr0, __writecr0, __readcr3, __writecr3,
+ * __readcr4, __writecr4, __readmsr, __writemsr).
  */
 #ifndef KRAKEN_EFI_X64_H_
 #define KRAKEN_EFI_X64_H_
@@ -25,9 +25,10 @@ static inline void outb(uint16_t port, uint8_t v) {
 
 static inline uint64_t rdtsc() { return __builtin_ia32_rdtsc(); }
 
-// Control registers (MSVC: __readcr0, __writecr0, __readcr3). volatile: they
-// change behind the compiler's back. Writing CR0 changes how memory behaves
-// (paging, caching, write protection), hence the memory clobber.
+// Control registers (MSVC: __readcr0, __writecr0, __readcr3, __writecr3,
+// __readcr4, __writecr4). volatile: they change behind the compiler's back.
+// Writing one changes how memory behaves (paging, caching, write protection,
+// the TLB), hence the memory clobber.
 static inline uint64_t readcr0() {
   uint64_t v;
   __asm__ volatile("mov %%cr0, %0" : "=r"(v));
@@ -47,6 +48,21 @@ static inline uint64_t readcr3() {
   uint64_t v;
   __asm__ volatile("mov %%cr3, %0" : "=r"(v));
   return v;
+}
+
+// Writing CR3 also flushes the TLB entries that are not global.
+static inline void writecr3(uint64_t v) {
+  __asm__ volatile("mov %0, %%cr3" : : "r"(v) : "memory");
+}
+
+static inline uint64_t readcr4() {
+  uint64_t v;
+  __asm__ volatile("mov %%cr4, %0" : "=r"(v));
+  return v;
+}
+
+static inline void writecr4(uint64_t v) {
+  __asm__ volatile("mov %0, %%cr4" : : "r"(v) : "memory");
 }
 
 // Model-specific registers (MSVC: __readmsr, __writemsr): the MSR number in
@@ -199,6 +215,10 @@ struct Cpu {
   uint8_t* thread_slab;
   /// One past the end of the thread slab.
   uint8_t* thread_slab_limit;
+  /// The first byte of the small alloc slab: what the allocator has handed
+  /// out is [small_alloc_slab_start, small_alloc_slab) (the GC dump's heap
+  /// range, gctab_x64.cc).
+  uint8_t* small_alloc_slab_start;
 };
 
 #endif  // KRAKEN_EFI_X64_H_

@@ -2,10 +2,13 @@
  * Kraken EFI stub, x86-64: the host side of scc's raw ABI (runtime_x64.h).
  */
 #include "runtime_x64.h"
-#include "start.h"  // compiled for its layout checks; not used yet
+#include "start.h"  // SccStartBlock, and its layout checks
 #include "x64.h"
 #include "debug.h"
 #include "stub.h"  // halt_forever
+#if KRAKEN_GC_DUMP
+#include "gctab_x64.h"
+#endif
 
 /* scc's object header (Scc/Config.lean, ObjLayout; Scc/Lower/Obj.lean): the
    kind and the collector's bits, then the scalar word count n, the trace word
@@ -111,17 +114,103 @@ KRAKEN_SCC_ABI void SccRtSpawn() {
   PANIC("SccRtSpawn");
 }
 
+#define KABI(f) reinterpret_cast<const void*>(&f)
+
+#if KRAKEN_GC_DUMP
+/* GC_DUMP=1 (build.sh): a safe-point dump (SccDumpSafePoint, gctab_x64.h)
+   each time the unit calls scc_rt_alloc or scc_rt_print. Their table slots
+   hold a thunk instead of the routine: it saves the argument registers, so
+   that the block of words at saved is r9, r8, rcx, rdx, rsi, rdi and then
+   the routine's return address (the unit's call pushed it; the trampoline
+   jumped), calls SccGcDumpAtRoutine(saved, %rbp, which), restores the
+   registers and jumps to the routine. At the routine's entry %rbp is still
+   the calling scc function's frame pointer, and the thread is blocked in a
+   routine at that return address (reader spec section 3.3 case 2). */
+extern "C" KRAKEN_SCC_ABI void SccGcDumpAtRoutine(const uint64_t* saved,
+                                                  uint64_t fp, uint64_t which);
+extern "C" void SccGcDumpThunkAlloc();
+extern "C" void SccGcDumpThunkPrint();
+extern "C" const void* const gSccGcDumpNext[2];
+const void* const gSccGcDumpNext[2] = {KABI(SccRtAlloc), KABI(SccRtPrint)};
+#define KRAKEN_GC_DUMP_THUNK(name, which, next)                            \
+  ".globl " name "\n" name ":\n"                                           \
+  "  pushq %rdi\n  pushq %rsi\n  pushq %rdx\n"                             \
+  "  pushq %rcx\n  pushq %r8\n  pushq %r9\n"                               \
+  "  movq %rsp, %rdi\n  movq %rbp, %rsi\n  movl $" which ", %edx\n"        \
+  "  subq $8, %rsp\n  call SccGcDumpAtRoutine\n  addq $8, %rsp\n"          \
+  "  popq %r9\n  popq %r8\n  popq %rcx\n"                                  \
+  "  popq %rdx\n  popq %rsi\n  popq %rdi\n"                                \
+  "  jmpq *" next "(%rip)\n"
+__asm__(".text\n"
+        KRAKEN_GC_DUMP_THUNK("SccGcDumpThunkAlloc", "0", "gSccGcDumpNext")
+        KRAKEN_GC_DUMP_THUNK("SccGcDumpThunkPrint", "1", "gSccGcDumpNext+8"));
+#undef KRAKEN_GC_DUMP_THUNK
+
+extern "C" KRAKEN_SCC_ABI void SccGcDumpAtRoutine(const uint64_t* saved,
+                                                  uint64_t fp, uint64_t which) {
+  struct Routine {
+    const char* name;
+    int slot;
+    int args;  // runtime_x64.h: alloc (h, k, u), print (pointer, length)
+  };
+  static const Routine kRoutines[2] = {{"scc_rt_alloc", kSccRtAlloc, 3},
+                                       {"scc_rt_print", kSccRtPrint, 2}};
+  const Routine& rt = kRoutines[which];
+  uint64_t self;
+  __asm__ volatile("movq %%fs:0, %0" : "=r"(self));  // SccTcb::self
+  const SccTcb* tcb = reinterpret_cast<const SccTcb*>(self);
+  static bool entry_done = false;
+  if (!entry_done) {
+    // Once: the state the kernel enters the unit with (AllocThread: rdi =
+    // the TCB, rsp = stack_top, rbp = 0), a thread running at the entry's
+    // frameless block entry (spec 3.3 case 1, 3.4 step 1).
+    entry_done = true;
+    SccGcThreadRegs e = {};
+    e.gpr[7] = self;
+    e.gpr[4] = tcb->stack_top;
+    e.pc = gRawUnitCode.entry;
+    DisplayString("gcdump: synthetic: the unit's entry, as the kernel enters "
+                  "it\n");
+    SccDumpSafePoint(tcb, &e);
+  }
+  SccGcThreadRegs r = {};
+  r.gpr[9] = saved[0];
+  r.gpr[8] = saved[1];
+  r.gpr[1] = saved[2];
+  r.gpr[2] = saved[3];
+  r.gpr[6] = saved[4];
+  r.gpr[7] = saved[5];
+  r.pc = saved[6];
+  r.gpr[4] = reinterpret_cast<uint64_t>(saved + 7);  // sp after the return
+  r.gpr[5] = fp;
+  r.blocked = true;
+  r.routine = rt.name;
+  r.routine_slot = rt.slot;
+  r.routine_args = rt.args;
+  DisplayString("gcdump: the unit called ");
+  DisplayString(rt.name);
+  DisplayString("\n");
+  SccDumpSafePoint(tcb, &r);
+}
+#define KABI_ALLOC KABI(SccGcDumpThunkAlloc)
+#define KABI_PRINT KABI(SccGcDumpThunkPrint)
+#else
+#define KABI_ALLOC KABI(SccRtAlloc)
+#define KABI_PRINT KABI(SccRtPrint)
+#endif  // KRAKEN_GC_DUMP
+
 /* The kernel's routines, in SccKabiSlot order: what FillUnitKabi copies
    into each unit's table. */
-#define KABI(f) reinterpret_cast<const void*>(&f)
 const SccKabi gKabi = {{
-    KABI(SccRtAlloc),        KABI(SccRtAllocTcb),     KABI(SccRtPrint),
+    KABI_ALLOC,              KABI(SccRtAllocTcb),     KABI_PRINT,
     KABI(SccRtPark),         KABI(SccRtUnpark),       KABI(SccRtAbort),
     KABI(SccRtExitThread),   KABI(SccRtExitProcess),  KABI(SccRtStackTake),
     KABI(SccRtStackRelease), KABI(SccRtGrow),         KABI(SccRtThreadReserve),
     KABI(SccRtThreadInit),   KABI(SccRtSpawn),
 }};
 #undef KABI
+#undef KABI_ALLOC
+#undef KABI_PRINT
 
 bool CheckUnitKabi(const SccUnitKabi* table) {
   if (table->magic != kSccUnitKabiMagic) {
@@ -180,10 +269,11 @@ static void InitXsave(uint8_t* area, uint64_t bytes) {
   *reinterpret_cast<uint32_t*>(area + kXsaveMxcsrOffset) = kXsaveMxcsrDefault;
 }
 
-SccTcb* AllocThread(const void* entry) {
+SccTcb* AllocThread(const void* entry, const SccStartBlock* start) {
   // Each thread takes one slot of the CPU's thread slab: its TCB (with its
   // XSAVE area) at the bottom, then its stack, growing down from the top of
-  // the slot.
+  // the slot. The slab is in the upper half (SetupStacksAndTables; start.h,
+  // "Placement"), so the TCB and every stack address are above 2^47.
   constexpr uint64_t kThreadSlotBytes = 0x4000;
   uint64_t xsave_bytes = XsaveAreaBytes();
   if (xsave_bytes < kXsaveLegacyAndHeaderBytes) {
@@ -216,6 +306,9 @@ SccTcb* AllocThread(const void* entry) {
   new_thread->index = 0;
   new_thread->kabi = nullptr;  // reserved (SccUnitKabi)
   new_thread->rip = reinterpret_cast<uint64_t>(entry);
+  // scc_rt_main's arguments (start.h, Entry).
+  new_thread->gprs.rdi = reinterpret_cast<uint64_t>(new_thread);
+  new_thread->gprs.rsi = reinterpret_cast<uint64_t>(start);
   InitXsave(new_thread->xsave, xsave_bytes);
   return new_thread;
 }
