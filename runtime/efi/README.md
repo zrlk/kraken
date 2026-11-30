@@ -1,11 +1,30 @@
 # EFI runtime (manual path)
 
+<p align="center">
+  <img src="fred.png" width="128" height="144"
+    alt="a stuffed possum on a desk in a cardboard box"><br>
+  <sub>project mascot fred. they live in the cardboard box of free
+    e-waste outside the sysadmin's office. don't touch their garbage!</sub>
+</p>
+
 The starting point for Kraken's raw runtime as a UEFI application on x86-64
 and AArch64. On x86-64 the stub exits boot services, sets up paging, its
 descriptor tables and the local APICs, starts the other CPUs, and runs scc's
 raw-host `hello1` (`Scc/Test/elf/hello1rawx64/hello1`, embedded in the image)
 on one thread on the boot CPU, which prints `Hello, world` and halts. On
 AArch64 it prints its banner, exits boot services and halts.
+
+The general goals here are:
+  * Investigate interoperability between managed and unmanaged languages and
+    systems at a foundational level; develop techniques for system-level
+    interop between languages like Rust and traditional high-trust but
+    unsafe contexts like kernel code and device drivers
+  * Build infrastructure for testing memory models, including weak memory,
+    *and* special flavors of memory that are not well explored (such as
+    the kind used to interact with hardware devices)
+  * Explore programming language-level features that can be used to safely
+    reason about weak and device memory on today's hardware, treating
+    shared memory (between many kinds of participants) as a first-class feature
 
 **Status: an unverified preview.** Nothing here is covered by any
 correctness statements; it is ordinary C++ and assembly, tested only by
