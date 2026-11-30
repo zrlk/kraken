@@ -251,8 +251,9 @@ static_assert(alignof(SccFnPkg) == 8);
  * register address lies in the function's memory BAR, mapped uncached,
  * non-executable (on x64 not yet: the mapping functions have no NX bit),
  * readable and writable, at the register's natural alignment; the blocks
- * do not overlap one another; the device decodes memory accesses, and does
- * not master the bus (no DMA).
+ * do not overlap one another; the device decodes memory accesses. The
+ * device may master the bus, but only through the IOMMU, whose domain for
+ * it maps nothing but the device memory the unit maps (devmem_x64.h).
  * -------------------------------------------------------------------- */
 
 constexpr uint64_t kSccVirtioNetNotifyStride = 4;
