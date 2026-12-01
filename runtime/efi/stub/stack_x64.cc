@@ -129,7 +129,7 @@ bool StackPoolSelfTest() {
 }
 
 KRAKEN_SCC_ABI uint64_t SccRtStackTake(uint64_t size) {
-  uint64_t ret = reinterpret_cast<uint64_t>(__builtin_return_address(0));
+  uint64_t ret = UnitReturnAddress();
   if (ClassOf(size) < 0) UnitFault(kSccRtStackTake, ret, "not a tier-1 stack size class");
   uint64_t base = StackPoolTake(size);
   if (base == 0) UnitAbort(kAbortStack, ret);  // as scc's exhausted pool
@@ -138,7 +138,7 @@ KRAKEN_SCC_ABI uint64_t SccRtStackTake(uint64_t size) {
 
 KRAKEN_SCC_ABI void SccRtStackRelease(uint64_t base, uint64_t size) {
   if (!StackPoolRelease(base, size)) {
-    UnitFault(kSccRtStackRelease, reinterpret_cast<uint64_t>(__builtin_return_address(0)),
+    UnitFault(kSccRtStackRelease, UnitReturnAddress(),
               "not a range the kernel handed out with that size");
   }
 }
