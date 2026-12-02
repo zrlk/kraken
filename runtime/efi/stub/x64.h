@@ -44,6 +44,14 @@ static inline void invlpg(void* p) {
   __asm__ volatile("invlpg (%0)" : : "r"(p) : "memory");
 }
 
+// RFLAGS; IF is bit 9 (SDM 2.3).
+static inline uint64_t readrflags() {
+  uint64_t v;
+  __asm__ volatile("pushfq; popq %0" : "=r"(v) : : "memory");
+  return v;
+}
+constexpr uint64_t kRflagsIf = 1ULL << 9;
+
 static inline uint64_t readcr3() {
   uint64_t v;
   __asm__ volatile("mov %%cr3, %0" : "=r"(v));
@@ -64,6 +72,12 @@ static inline uint64_t readcr4() {
 static inline void writecr4(uint64_t v) {
   __asm__ volatile("mov %0, %%cr4" : : "r"(v) : "memory");
 }
+
+constexpr uint64_t kCr0Nw = 1ULL << 29;  // not write-through
+constexpr uint64_t kCr0Cd = 1ULL << 30;  // cache disable
+constexpr uint64_t kCr4Pge = 1ULL << 7;     // global pages
+constexpr uint64_t kCr4La57 = 1ULL << 12;   // 5-level paging
+constexpr uint64_t kCr4Pcide = 1ULL << 17;  // process-context identifiers
 
 // Model-specific registers (MSVC: __readmsr, __writemsr): the MSR number in
 // ECX, the value split across EDX:EAX. volatile, and a memory clobber on the
@@ -112,6 +126,30 @@ static inline void writegsqword(uint32_t offset, uint64_t value) {
 }
 
 constexpr int kApicBaseMsr = 0x1B;
+
+// IA32_PAT (SDM 14.12.2): eight memory types, entry i in byte i. The value
+// every CPU runs with is the power-up value (SDM Table 14-12: WB WT UC- UC
+// WB WT UC- UC) with entry 5 changed from WT (0x04) to WC (0x01): a leaf
+// entry with PAT=1, PCD=0, PWT=1 maps write-combining. The firmware may
+// have loaded another value: ProgramPat (stub_x64.cc) reads it and refuses
+// if a live mapping selects any entry whose type would change, so no
+// existing mapping changes type. Entry 5 rather than Linux's WC entry 1:
+// with the power-up layout, entries 0 to 3 are what the firmware's page
+// tables (PAT bits clear) and Map4kPage and Map2MPage (PCD and PWT only;
+// PageType offers entries 0 and 3) select, so changing entry 1 would refuse to start, or, without the
+// check, silently change the type of those mappings. ap_entry.asm loads
+// the same value on each AP.
+constexpr uint32_t kPatMsr = 0x277;
+// The values of IA32_PAT after power-up or reset (SDM Table 14-12): PA0..PA7
+// = WB, WT, UC-, UC, WB, WT, UC-, UC. The stub maps device registers with
+// PCD = 1, PWT = 1 and PAT = 0, which selects PA3: UC, whatever the MTRRs
+// say for the range (14.12.3, Table 14-7); kKrakenPat keeps PA3.
+constexpr uint64_t kPatPowerUp = 0x0007040600070406ULL;
+constexpr uint64_t kKrakenPat = 0x0007010600070406ULL;
+// The BSP's IA32_PAT as the firmware left it, read by ProgramPat before it
+// loads kKrakenPat (0 before then); the board check shows it.
+extern uint64_t gFirmwarePat;
+constexpr unsigned kPatWcIndex = 5;
 constexpr uint64_t kApicBaseMsrEnable = 0x800;
 constexpr uint32_t kLapicVersion = ((0x0030) >> 2);
 constexpr uint32_t kLapicErrorStatus = ((0x280) >> 2);

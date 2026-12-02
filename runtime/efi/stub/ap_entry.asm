@@ -61,6 +61,12 @@ Bootstrap32:
   lock add dword [BootstrapDebugCounter], 0x1000
   mov eax, 10100000b
   mov cr4, eax
+  ; IA32_PAT = kKrakenPat (x64.h), the BSP's value, before paging is on:
+  ; no translation on this CPU uses any other PAT.
+  mov ecx, 0x277
+  mov eax, 0x00070406
+  mov edx, 0x00070106
+  wrmsr
   mov edx, [BootstrapPagetableAddress]
   mov cr3, edx
   mov ecx, 0xC0000080  ; efer
@@ -68,8 +74,15 @@ Bootstrap32:
   or eax, 0x100  ; write LME
   wrmsr
   lock add dword [BootstrapDebugCounter], 0x10000
+  ; CD and NW are whatever INIT left (on QEMU both set): clear them, so
+  ; that this CPU caches as the BSP does, and set WP as the BSP has it.
+  ; INIT leaves the caches' contents as they were (SDM Table 12-1), and
+  ; with CD and NW set they may hold lines that memory does not: write
+  ; them back and invalidate them first.
+  wbinvd
   mov ebx, cr0
-  or ebx, 0x80000001  ; paging + protection
+  and ebx, 0x9FFFFFFF  ; clear CD (bit 30) and NW (bit 29)
+  or ebx, 0x80010001  ; paging + write protect + protection
   mov cr0, ebx
   lock add dword [BootstrapDebugCounter], 0x100000
   lgdt [BootstrapLongModeGDTP]

@@ -3,7 +3,7 @@
 
 Usage: runtime/efi/qemu_smoke.py [x64|a64|all] [--wait SECONDS]
                                  [--nic | --nic-page-per-vq | --nic-root-port]
-                                 [--gc-dump] [--board-check]
+                                 [--gc-dump] [--board-check] [--devmem]
 
 Boots .lake/efi/<isa>/esp.img (built by build.sh) as a virtio-blk disk with
 QEMU's bundled edk2 firmware, which finds /EFI/BOOT/BOOT*.EFI by the
@@ -51,13 +51,29 @@ it (no netdev, which QEMU only warns about):
   function for it, to read no MAC address and to build no package, and to
   set up no remapping unit.
 Either way hello1 must still run as without the device.
-Not tested yet: DMA through a mapping, and its fault after an unmap (the
-map and unmap routines do not exist yet).
+
+x64 only, --devmem: for the image DEVMEM_SELFTEST=1 build.sh x64 builds
+(.lake/efi/x64-devmem/), whose stub drives the virtio-net function through
+device memory before the unit runs (stub/devmem_selftest_x64.h). The
+function's network side is a hub port on a hub whose only other port is
+unattached (no host network; the run stays inside unshare -rn), with a
+filter-dump that
+writes what the function sends to a capture file; a qemu-xhci controller on
+the root bus is the second device the buffer is mapped for. PASS needs all
+DEVMEM_CHECKS of the self-test's lines ok and its last line "failures 0":
+frames 1 and 2 sent from mapped memory (the used ring written), the
+refusals, the second device's unmap leaving the first's mapping, and after
+the buffer's unmap a DMA read fault from the function at the buffer's
+address; and in the capture frames 1 and 2 with their markers (the device
+read the buffer's bytes) and no frame 3 (QEMU completes the blocked request
+with other bytes, so a third frame without the marker may appear, as may
+frames the firmware sent during boot). Run with caching-mode=on
+and caching-mode=off; hello1 must still run.
 
 x64 only, --board-check: for an image built with BOARD_IOMMU_CHECK=1,
 BOARD_IOMMU_DEVICE=1af4:1041 and BOARD_COUNTDOWN_S=2 (build.sh), whose
-read-outs screen (A1-A14) must come first, with its countdown, and whose
-DMA test screen (C1-C10) must come last; it checks the IOMMU setup on
+read-outs screen (A1-A18) must come first, with its countdown, and whose
+DMA test screen (C1-C14) must come last; it checks the IOMMU setup on
 the virtio-net function, shows the summary screen and halts instead of
 running the unit. Two machines: (1) q35 as above with the device behind a
 pcie-root-port, where QEMU's one remapping unit covers the display too, so
@@ -68,7 +84,10 @@ unit: PASS needs the summary's RESULT: PASS, run in both caching modes.
 Both machines have a qemu-xhci controller (on the second, behind another
 root port of the pxb-pcie, so the same unit covers it): on the first the
 DMA test must say it did not run (no unit set up), on the second it must
-find a read fault from the controller's source id at one of its rings.
+find a read fault from the controller's source id at one of its rings
+(C1-C10); then, with its structures in device memory created and mapped
+by the kernel routines (C11-C14), its No Op must complete with no fault,
+and after the command ring's unmap its next read must fault at the ring.
 The summary lines are printed. The mirrored lower half's self-test is not
 required: the check halts before it runs.
 
@@ -77,7 +96,9 @@ the unit's GC tables (stub/gctab_x64.h, SccGcSelfCheck, the "gc tables: "
 lines) ending in 0 failures; the summary is printed. It also needs the
 lines of the mirrored lower half (stub/x64_mmu.h, MirrorLowerHalf and
 MirrorSelfTest): the highest physical address, the table made periodic,
-and the self-test's summary with 0 failures; they are printed.
+and the self-test's summary with 0 failures; they are printed. And, but
+for --board-check (which halts first), the line of the device-memory pool
+(stub/devmem_x64.h): 4 MiB, page aligned, below 2^39; it is printed.
 
 x64 only, --gc-dump: for an image built with GC_DUMP=1 (build.sh), whose
 "gcdump: " lines (SccDumpSafePoint) are taken out before the output is
@@ -128,7 +149,15 @@ BANNER = "kraken efi stub: exiting boot services"
 X64_CPUS = 4
 NIC_MAC = "52:54:00:12:34:56"
 NIC_DEVICE = ("virtio-net-pci,disable-legacy=on,iommu_platform=on,romfile=,mac=" + NIC_MAC)
+# The device-memory self-test (--devmem): the ok lines it prints when
+# nothing fails, and the marker its frames carry, then a digit.
+DEVMEM_CHECKS = 41
+DEVMEM_MARKER = b"kraken devmem selftest frame "
 GC_LINE = r"^gc tables: text \[[^\n]*(\ngc tables: [^\n]*)*self-check failures 0$"
+# The device-memory pool (stub/devmem_x64.h, DevMemReservePool), reserved on
+# every x64 boot but the board check's, 4 MiB by default (DEVMEM_POOL_MB).
+DEVMEM_POOL = r"^devmem: pool ([0-9a-fA-F]+) - ([0-9a-fA-F]+), identity-mapped write-back$"
+DEVMEM_POOL_BYTES = 4 << 20
 MIRROR_LINES = (r"^lower half: highest physical address in the memory map [0-9a-f]+\n"
                 r"lower half: mirrored with period 2\^44 [^\n]*$(.|\n)*"
                 r"^lower-half mirror self-test: [^\n]*failures 0$")
@@ -136,10 +165,15 @@ AFTER_BANNER = {"x64": r"\b%d total CPUs online\s+EnterRuntime\(\) on BSP\s*BSP 
            r"Hello, world\s+scc_rt_exit_process: status 0$" % X64_CPUS, "a64": r"^$"}
 
 
+def image_dir(isa, nic):
+    """The directory of the image a run boots: --devmem's own, else the ISA's."""
+    return os.path.join(EFI, isa + ("-devmem" if nic == "devmem" else ""))
+
+
 def cmdline(isa, tmp, mon, nic=None, cm=None):
-    """nic: None, "plain", "page-per-vq", "root-port", or for --board-check
-    "board-shared" or "board-separate"."""
-    img = os.path.join(EFI, isa, "esp.img")
+    """nic: None, "plain", "page-per-vq", "root-port", "devmem", or for
+    --board-check "board-shared" or "board-separate"."""
+    img = os.path.join(image_dir(isa, nic), "esp.img")
     # Linux: QEMU's data directory for option ROMs (macOS: QEMU's own default).
     roms = [] if MACOS else ["-L", os.path.join(QDIR, "fw")]
     common = roms + ["-nodefaults", "-nic", "none", "-accel", "tcg", "-display", "none",
@@ -170,6 +204,14 @@ def cmdline(isa, tmp, mon, nic=None, cm=None):
                      "-device", NIC_DEVICE + ",bus=rp1",
                      "-device", "pcie-root-port,id=rp2,bus=pxb1,chassis=2,slot=2",
                      "-device", "qemu-xhci,bus=rp2"] if nic == "board-separate" else
+                    # A second, unattached port: a hub accepts a frame only if
+                    # some other port can take it (net/hub.c), and one with
+                    # no peer drops it.
+                    ["-netdev", "hubport,id=h0,hubid=0", "-netdev", "hubport,id=h1,hubid=0",
+                     "-object", "filter-dump,id=d0,netdev=h0,file=" +
+                     os.path.join(tmp, "tx.pcap"),
+                     "-device", NIC_DEVICE + ",netdev=h0", "-device", "qemu-xhci"]
+                    if nic == "devmem" else
                     ["-device", NIC_DEVICE + (",page-per-vq=on" if nic == "page-per-vq" else "")])
     return [os.path.join(QDIR, "qemu-system-aarch64"), "-M", "virt", "-cpu", "max",
             "-bios", os.path.join(FW_A64, "edk2-aarch64-code.fd"), "-device", "ramfb"] + common
@@ -202,13 +244,13 @@ def pc_of(regs, isa):
     return int(m.group(1), 16) if m else None
 
 
-def image_range(serial):
+def image_range(serial, nic=None):
     """The x64 stub's [base, end) at run time: the load address it prints
     (CheckLoadedBelow4G) and SizeOfImage from its PE optional header."""
     m = re.search(r"the stub is loaded at ([0-9a-fA-F]+)", serial)
     if not m:
         return None
-    pe = open(os.path.join(EFI, "x64", "stub.efi"), "rb").read()
+    pe = open(os.path.join(image_dir("x64", nic), "stub.efi"), "rb").read()
     e = int.from_bytes(pe[0x3C:0x40], "little")
     size = int.from_bytes(pe[e + 24 + 56:e + 24 + 60], "little")
     base = int(m.group(1), 16)
@@ -311,27 +353,34 @@ def board_check(serial, nic):
     codes = [int(l.split()[0][1:]) for l in lines if l.startswith("I")]
     reads = [int(l.split()[0][1:]) for l in lines if l.startswith("A")]
     text = "\n".join(lines)
-    # The read-outs screen (A1-A14), then the IOMMU summary (I1-I18). Under
+    # The read-outs screen (A1-A18), then the IOMMU summary (I1-I18). Under
     # QEMU the function is virtio-net and the display is not Intel's, so
     # the Realtek and display registers are skipped; the screen, the
     # configuration-space read-outs and the countdown are what is checked.
-    ok = (codes == list(range(1, 19)) and reads == list(range(1, 15)) and
+    # A15-A18 come between A13 and A14, which stays the screen's last line.
+    ok = (codes == list(range(1, 19)) and reads == list(range(1, 14)) + [15, 16, 17, 18, 14] and
+          # Counts are decimal (the machine has more than 9 functions).
+          re.search(r"^I1  PCI functions / bus master was on: \d+ / \d+$", text, re.M) is not None and
           re.search(r"^A1  function / command: 1af4:1041 at [0-9a-f:.]+ / [0-9a-f]{4}$",
                     text, re.M) is not None and
           re.search(r"^A2  MAC: not a 10ec:8168: skipped$", text, re.M) is not None and
           re.search(r"^A6  MSI-X ctl / table / PBA: [0-9a-f]{4} \(size \d+", text, re.M) is not None and
-          re.search(r"^A8  display: 1234:1111 at [0-9a-f:.]+ \(not Intel: A9-A13 skipped\)$",
+          re.search(r"^A8  display: 1234:1111 at [0-9a-f:.]+ \(not Intel: A9-A13, A15-A18 skipped\)$",
                     text, re.M) is not None and
           re.search(r"^A14 phase A: done, nothing written$", text, re.M) is not None and
-          re.search(r"next screen in 01 s", serial) is not None and dma == list(range(1, 11)))
+          re.search(r"^KRAKEN BOARD IOMMU CHECK  firmware IA32_PAT [0-9a-f]{16}$", text, re.M) is not None and
+          re.search(r"next screen in 01 s", serial) is not None and dma == list(range(1, 15)))
     if nic == "board-shared":
         ok = ok and "SAME AS DISPLAY: not enabled" in text and \
             re.search(r"^I12 .* translation off$", text, re.M) is not None and \
             re.search(r"^I18 RESULT: FAIL at I6: the function shares the display's unit$",
                       text, re.M) is not None and \
             re.search(r"^C10 C-RESULT: NOT RUN at C2: the IOMMU check set up no unit$",
-                      text, re.M) is not None
+                      text, re.M) is not None and \
+            re.search(r"^C14 M-RESULT: NOT RUN: the first part did not run$", text, re.M) is not None
     else:
+        # C12's numbers are decimal: type 33, a Command Completion Event
+        # (xHCI 6.4.2.2), code 1 success.
         ok = ok and re.search(r"^I12 .* translation ON$", text, re.M) is not None and \
             re.search(r"^I13 .*: 0007 / 1$", text, re.M) is not None and \
             re.search(r"^I16 faults / first \(hi lo\): 0$", text, re.M) is not None and \
@@ -339,8 +388,47 @@ def board_check(serial, nic):
             re.search(r"^C2  context entry \(domain 2, empty\): made$", text, re.M) is not None and \
             re.search(r"^C9  first xHCI fault: [0-9a-f]{12} read reason [0-9a-f]{2} \((?:segment table|"
                       r"command ring|context array|event ring)\)$", text, re.M) is not None and \
-            re.search(r"^C10 C-RESULT: PASS: the unmapped read was blocked$", text, re.M) is not None
+            re.search(r"^C10 C-RESULT: PASS: the unmapped read was blocked$", text, re.M) is not None and \
+            re.search(r"^C11 device memory: ring / events / scratchpads: [0-9a-f]{12} / [0-9a-f]{12} / \d+$",
+                      text, re.M) is not None and \
+            re.search(r"^C12 mapped No Op: event type / code / faults: 33 / 1 / 0 \(completed\)$",
+                      text, re.M) is not None and \
+            re.search(r"^C13 after the ring's unmap, first xHCI fault: [0-9a-f]{12} read \(command ring\)$",
+                      text, re.M) is not None and \
+            re.search(r"^C14 M-RESULT: PASS: mapped DMA worked, and the unmap blocked it$",
+                      text, re.M) is not None
     return ok, lines
+
+
+def pcap_frames(path):
+    """The frames of a classic pcap file (24-byte header, then a 16-byte
+    header before each frame, its captured length at byte 8)."""
+    try:
+        data = open(path, "rb").read()
+    except OSError:
+        return []
+    frames, at = [], 24
+    while at + 16 <= len(data):
+        n = int.from_bytes(data[at + 8:at + 12], "little")
+        frames.append(data[at + 16:at + 16 + n])
+        at += 16 + n
+    return frames
+
+
+def devmem_check(serial, pcap):
+    """--devmem: the self-test's lines and the frames captured: returns
+    (ok, lines)."""
+    lines = re.findall(r"^devmem selftest: .*$", serial, re.M)
+    oks = [l for l in lines if l.endswith(": ok")]
+    marked = [f[f.find(DEVMEM_MARKER) + len(DEVMEM_MARKER):][:1] for f in pcap_frames(pcap)
+              if DEVMEM_MARKER in f]
+    ok = (len(oks) == DEVMEM_CHECKS and not any(l.endswith("FAILED") for l in lines) and
+          "devmem selftest: done, failures 0" in lines and marked == [b"1", b"2"])
+    frames = pcap_frames(pcap)
+    return ok, lines + ["capture: %d frames, %d with the marker, numbered %s" % (
+        len(frames), len(marked), ",".join(m.decode(errors="replace") for m in marked)),
+        "capture: (length, source, EtherType): " + ", ".join(
+            "(%d, %s, %s)" % (len(f), f[6:12].hex(":"), f[12:14].hex()) for f in frames)]
 
 
 def gc_dump_check(serial):
@@ -398,7 +486,7 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None):
     if gc_dump:
         after = "\n".join(l for l in after.splitlines() if not l.startswith("gcdump: "))
     stable = None not in pcs and max(pcs) - min(pcs) <= 8
-    rng = image_range(serial) if isa == "x64" else None
+    rng = image_range(serial, nic) if isa == "x64" else None
     in_image = rng is not None and None not in pcs and all(rng[0] <= pc < rng[1] for pc in pcs)
     # QEMU here has no disassembler: look for the instruction bytes just
     # before the PC (x86 `hlt` = f4 at pc-1; AArch64 `wfi` = d503207f at pc-4
@@ -420,11 +508,14 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None):
         state = "halt insn " + ("seen" if at_halt else "NOT seen")
         cpu_ok = stable and at_halt
     board = nic is not None and nic.startswith("board-")
-    expected = r"\nC10 C-RESULT: [^\n]*$" if board else AFTER_BANNER[isa]
+    expected = r"\nC14 M-RESULT: [^\n]*$" if board else AFTER_BANNER[isa]
     ok = i >= 0 and re.search(expected, after) is not None and cpu_ok
     nic_lines = []
     if board:
         nic_ok, nic_lines = board_check(serial, nic)
+        ok = ok and nic_ok
+    elif nic == "devmem":
+        nic_ok, nic_lines = devmem_check(serial, os.path.join(tmp, "tx.pcap"))
         ok = ok and nic_ok
     elif nic is not None:
         nic_ok, nic_lines = nic_check(serial, nic, cm)
@@ -440,6 +531,14 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None):
         # The board check halts before the self-test (it runs after the CPUs
         # are set up); it still needs the gc tables line above.
         ok = ok and (mm is not None or board)
+        pool_line = None
+        if not board:
+            pm = re.search(DEVMEM_POOL, serial, re.M)
+            lo, hi = (int(pm.group(1), 16), int(pm.group(2), 16)) if pm else (0, 0)
+            pool_ok = (pm is not None and hi - lo == DEVMEM_POOL_BYTES and lo % 4096 == 0 and
+                       hi <= 1 << 39)
+            pool_line = pm.group(0) if pool_ok else "device-memory pool line MISSING or wrong"
+            ok = ok and pool_ok
     dump_lines = []
     if gc_dump:
         dump_ok, dump_lines = gc_dump_check(serial)
@@ -451,8 +550,11 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None):
     if gc_line:
         print("--- gc tables ---\n" + gc_line)
         print("--- mirrored lower half ---\n" + mirror_lines)
+        if pool_line:
+            print("--- device memory ---\n" + pool_line)
     if nic_lines:
-        print(("--- board check ---\n" if board else "--- virtio-net ---\n") + "\n".join(nic_lines))
+        print(("--- board check ---\n" if board else "--- device memory self-test ---\n"
+               if nic == "devmem" else "--- virtio-net ---\n") + "\n".join(nic_lines))
     if gc_dump:
         print("--- gc dump (%s) ---\n" % ("ok" if dump_ok else "BAD SHAPE") + "\n".join(dump_lines))
     if not cpu_ok and dis:
@@ -487,13 +589,19 @@ def main():
         args.remove("--board-check")
         if nic is not None or gc_dump:
             sys.exit("qemu_smoke: --board-check brings its own devices; no --nic* or --gc-dump")
+    if "--devmem" in args:
+        args.remove("--devmem")
+        if nic is not None or gc_dump or board:
+            sys.exit("qemu_smoke: --devmem brings its own devices; no --nic*, --gc-dump or "
+                     "--board-check")
+        nic = "devmem"
     which = args[0] if args else "all"
     isas = ["x64", "a64"] if which == "all" else [which]
     if (nic is not None or gc_dump or board) and isas != ["x64"]:
-        sys.exit("qemu_smoke: --nic, --nic-page-per-vq, --nic-root-port, --gc-dump and "
-                 "--board-check are for x64 only")
+        sys.exit("qemu_smoke: --nic, --nic-page-per-vq, --nic-root-port, --gc-dump, "
+                 "--board-check and --devmem are for x64 only")
     # A function handed out is run under both of intel-iommu's caching modes.
-    cms = ["on", "off"] if nic in ("plain", "root-port") else [None]
+    cms = ["on", "off"] if nic in ("plain", "root-port", "devmem") else [None]
     runs = [(nic, cm) for cm in cms]
     if board:
         runs = [("board-shared", None), ("board-separate", "on"), ("board-separate", "off")]

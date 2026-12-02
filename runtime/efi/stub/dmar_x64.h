@@ -42,6 +42,9 @@ struct DmarReport {
   uint64_t faults;           // faults recorded, all polls
   uint64_t first_fault_hi, first_fault_lo;  // the first fault record
   uint64_t records[8][2];  // the first 8 fault records (hi, lo), all polls
+  // IOTLB invalidations by DmarMapIdentity and DmarUnmap, by the granularity
+  // the unit reports it used: page-selective, or coarser (domain or global).
+  uint64_t iotlb_page_selective, iotlb_coarser;
 };
 const DmarReport& DmarResults();
 
@@ -50,6 +53,42 @@ const DmarReport& DmarResults();
 // nothing, then invalidates the context cache and the IOTLB. False, after
 // saying why, if no unit was set up or g is not covered by that unit.
 bool AddDmarFunction(const PciFunctionId& g);
+
+// A translation domain SetupDMAR or AddDmarFunction made: its unit, its
+// domain id and its second-stage table (dmar_x64.cc).
+struct DmarDomain;
+
+// The domain of f, if SetupDMAR or AddDmarFunction gave f one; else null.
+DmarDomain* DmarDomainOf(const PciFunctionId& f);
+
+// Whether [lo, hi) overlaps a reserved memory region (RMRR) of the DMAR.
+bool DmarReservedOverlaps(uint64_t lo, uint64_t hi);
+
+// Builds d's second-stage tables down to the leaf tables for [lo, hi)
+// (whole pages), once per domain, at boot (they come from AllocatePages):
+// every table on the way present, every leaf entry not present, so that
+// DmarMapIdentity and DmarUnmap only write leaf entries and never allocate.
+// Returns false, after saying why, if the range is not below the domain's
+// address width and the unit's MGAW.
+bool DmarPrepareRange(DmarDomain* d, uint64_t lo, uint64_t hi);
+
+// Maps [lo, hi) (whole pages, inside the prepared range) for d's device at
+// the same addresses (bus address = physical address), readable and
+// writable: writes the leaf entries, writes them back to memory if the
+// unit does not snoop, flushes its write buffers if it has to, and with
+// caching mode invalidates the IOTLB for the range (VT-d 6.1), as DmarUnmap
+// does. Returns false,
+// changing nothing, if the range is not inside the prepared range.
+bool DmarMapIdentity(DmarDomain* d, uint64_t lo, uint64_t hi);
+
+// Ends d's device's access to [lo, hi): clears the leaf entries, writes them
+// back, flushes write buffers, then invalidates the IOTLB with draining and
+// waits for it: page-selective within the domain over the smallest
+// size-aligned block of pages holding the range if the unit supports it
+// (CAP.PSI) for a block that size (CAP.MAMV), else the whole domain. On
+// return the device can no longer reach the range. Halts the stub if the
+// unit does not invalidate.
+void DmarUnmap(DmarDomain* d, uint64_t lo, uint64_t hi);
 
 // Prints the faults the unit SetupDMAR set up has recorded since the last
 // call, with `where` (a short phrase: when the check is made), and clears

@@ -1,6 +1,6 @@
 /*
  * Kraken EFI stub, x86-64: IA32_PAT, PCI configuration space through ECAM,
- * and the virtio-net function raw units drive (see pci_x64.h).
+ * and the virtio-net and RTL8168 functions raw units drive (see pci_x64.h).
  */
 #include "pci_x64.h"
 
@@ -12,49 +12,18 @@
 
 extern MCFG* gMcfg;  // stub_x64.cc (GetACPITables)
 
-constexpr uint32_t kPatMsr = 0x277;  // IA32_PAT
 constexpr uint64_t kPage = 4096;
 constexpr uint64_t k2M = 1ull << 21;
-
-// Writes v as `digits` hex digits, leading zeros included (DisplayUint64
-// drops them).
-static void DisplayHex(uint64_t v, int digits) {
-  char s[17];
-  for (int i = 0; i < digits; ++i) {
-    s[digits - 1 - i] = "0123456789abcdef"[(v >> (4 * i)) & 0xF];
-  }
-  s[digits] = 0;
-  DisplayString(s);
-}
 
 // Flushes this CPU's TLBs, global entries and every PCID included (a write
 // to CR4 that changes PGE does that, Intel SDM vol. 3A, 5.10.4.1), and
 // writes back and invalidates its caches. Needed after a change of memory
 // type, from cacheable to UC in particular (14.12.4).
 static void FlushTlbAndCaches() {
-  constexpr uint64_t kCr4Pge = 1ull << 7;
   uint64_t cr4 = readcr4();
   writecr4(cr4 ^ kCr4Pge);
   writecr4(cr4);
   _wbinvd();
-}
-
-// Programs the power-up value rather than trusting what the firmware left:
-// a mapping with PCD = PWT = 1 is UC only while PA3 is UC. edk2 (OvmfPkg,
-// UefiCpuPkg) never writes IA32_PAT, so under QEMU's edk2 this finds the
-// power-up value already, and the write is skipped. The procedure is
-// 14.12.4's: write the MSR, then flush the TLBs and the caches. CPUs without
-// PAT (CPUID.01H:EDX.PAT[16] = 0) select UC from PCD alone; nothing to do.
-uint64_t SetPat() {
-  uint32_t eax, ebx, ecx, edx;
-  __cpuid(1, eax, ebx, ecx, edx);
-  if ((edx & (1u << 16)) == 0) return 0;
-  uint64_t old = rdmsr(kPatMsr);
-  if (old != kPatPowerUp) {
-    wrmsr(kPatMsr, kPatPowerUp);
-    FlushTlbAndCaches();
-  }
-  return old;
 }
 
 /* ----------------------------------------------------------------------
@@ -90,7 +59,7 @@ static_assert(kCfgCommand == 0x04 && kCfgStatus == 0x06 && kCfgHeaderType == 0x0
 static_assert(kCfgBar0 == 0x10 && kCfgCapPtr == 0x34);
 
 // Maps [lo, hi) uncached at its own addresses (PCD = PWT = 1, PAT = 0: PA3,
-// UC; see kPatPowerUp), replacing the firmware's identity mapping in place,
+// UC; see kKrakenPat in x64.h), replacing the firmware's identity mapping in place,
 // so that no second mapping of the range with another memory type exists.
 // 2 MiB pages where the range allows, 4 KiB pages elsewhere. Map4kPage and
 // Map2MPage split the firmware's larger pages on the way; the rest of a
@@ -102,10 +71,10 @@ static_assert(kCfgBar0 == 0x10 && kCfgCapPtr == 0x34);
 static void MapUncached(uint64_t lo, uint64_t hi) {
   for (uint64_t a = lo; a < hi;) {
     if (a % k2M == 0 && hi - a >= k2M) {
-      Map2MPage(a, a, true, true, /*remap_ok=*/true);
+      Map2MPage(a, a, PageType::kUncacheable, /*remap_ok=*/true);
       a += k2M;
     } else {
-      Map4kPage(a, a, true, true, /*remap_ok=*/true);
+      Map4kPage(a, a, PageType::kUncacheable, /*remap_ok=*/true);
       a += kPage;
     }
   }
@@ -143,14 +112,115 @@ uint64_t EcamFunction(uint16_t segment, uint8_t bus, uint8_t dev, uint8_t fn) {
 }
 
 /* ----------------------------------------------------------------------
+ * A function handed to a unit: its memory BAR, sized and mapped
+ * -------------------------------------------------------------------- */
+
+// Larger BARs are refused rather than mapped page by page.
+constexpr uint64_t kMaxUnitBar = 16ull << 20;
+
+static void DisplayBdf(uint8_t bus, uint8_t dev, uint8_t fn) {
+  DisplayHex(bus, 2);
+  DisplayString(":");
+  DisplayHex(dev, 2);
+  DisplayString(".");
+  DisplayHex(fn, 1);
+}
+
+// Says why the function `name` (virtio-net, rtl8168) is refused; returns
+// false.
+static bool Refuse(const char* name, const char* why) {
+  DisplayString(name);
+  DisplayString(": function refused: ");
+  DisplayString(why);
+  DisplayString("\n");
+  return false;
+}
+
+static bool RefuseBar(const char* name, uint32_t index, const char* why) {
+  DisplayString(name);
+  DisplayString(": function refused: BAR ");
+  DisplayUint64(index);
+  DisplayString(" ");
+  DisplayString(why);
+  DisplayString("\n");
+  return false;
+}
+
+// Sizes memory BAR `index` of the function at c, which must be a 64-bit
+// memory BAR, and says where it lies; or refuses the function. Its address
+// and the command register are put back as they were. Accepted: a BAR the
+// firmware assigned, a power of two from a page to kMaxUnitBar in size,
+// aligned to its size.
+static bool SizeMemoryBar(ConfigSpace c, uint32_t index, const char* name, uint64_t* bar_out,
+                          uint64_t* size_out) {
+  const uint32_t bar_lo_at = kCfgBar0 + 4 * index;
+  const uint32_t bar_hi_at = bar_lo_at + 4;
+  uint32_t lo = c.r32(bar_lo_at), hi = c.r32(bar_hi_at);
+  if ((lo & (kPCIBARIsIOspace | kPCIBARTypeMask)) != kPCIBARType64) {
+    return RefuseBar(name, index, "is not a 64-bit memory BAR");
+  }
+  // Size the BAR with memory decoding off, so that the device never decodes
+  // the all-ones address: write all ones, read back the bits that stick (the
+  // address bits the device implements), put the address back.
+  uint16_t command = c.r16(kCfgCommand);
+  c.w16(kCfgCommand, command & ~(kPCICommandMemoryEnable | kPCICommandIOEnable));
+  c.w32(bar_lo_at, 0xFFFFFFFF);
+  c.w32(bar_hi_at, 0xFFFFFFFF);
+  uint64_t mask = (uint64_t{c.r32(bar_hi_at)} << 32) | (c.r32(bar_lo_at) & ~0xFu);
+  c.w32(bar_lo_at, lo);
+  c.w32(bar_hi_at, hi);
+  c.w16(kCfgCommand, command);
+  uint64_t bar = (uint64_t{hi} << 32) | (lo & ~0xFu);
+  uint64_t size = ~mask + 1;
+  if (mask == 0 || (size & (size - 1)) != 0) return RefuseBar(name, index, "has no valid size");
+  DisplayString(name);
+  DisplayString(": BAR ");
+  DisplayUint64(index);
+  DisplayString(" at ");
+  DisplayUint64(bar);
+  DisplayString(" size ");
+  DisplayUint64(size);
+  DisplayString("\n");
+  if (bar == 0) return RefuseBar(name, index, "has no address (the firmware assigned none)");
+  if (size < kPage) return RefuseBar(name, index, "is smaller than a page");
+  if (size > kMaxUnitBar) return RefuseBar(name, index, "is larger than 16 MiB");
+  if (bar % size != 0) return RefuseBar(name, index, "is not aligned to its size");
+  *bar_out = bar;
+  *size_out = size;
+  return true;
+}
+
+// Maps the BAR's registers [bar, bar + size) uncached at their own
+// addresses; then the device decodes memory, with the command bits `off`
+// (Bus Master Enable, and maybe I/O Space Enable) clear. Says what the
+// command register was (`command`) and is. Bus mastering stays off until
+// the IOMMU translates the function's DMA (StartBusMastering, after
+// SetupDMAR).
+static void EnableMemoryDecoding(ConfigSpace c, uint64_t bar, uint64_t size, uint16_t command,
+                                 uint16_t off, const char* name) {
+  MapUncached(bar, bar + size);
+  FlushTlbAndCaches();
+  uint16_t on = (command | kPCICommandMemoryEnable) & ~off;
+  c.w16(kCfgCommand, on);
+  // A read completes only after the write before it (7.2.2's ordering note).
+  on = c.r16(kCfgCommand);
+  DisplayString(name);
+  DisplayString(": command ");
+  DisplayHex(on, 4);
+  DisplayString(" (was ");
+  DisplayHex(command, 4);
+  DisplayString("): memory decoding on, ");
+  if (off & kPCICommandIOEnable) DisplayString("I/O decoding off, ");
+  DisplayString("bus mastering off\n");
+}
+
+/* ----------------------------------------------------------------------
  * virtio-net
  * -------------------------------------------------------------------- */
 
 constexpr uint16_t kVirtioVendor = 0x1AF4;
 constexpr uint16_t kVirtioNetModern = 0x1041;  // 0x1040 + device ID 1
 constexpr uint32_t kVirtioNetBar = 4;
-// Larger BARs are refused rather than mapped page by page.
-constexpr uint64_t kVirtioNetMaxBar = 16ull << 20;
 
 // The capability's cfg_type (virtio 1.2, 4.1.4), indices into the arrays
 // below.
@@ -164,21 +234,6 @@ constexpr uint32_t kCommonConfigGeneration = 0x15;
 // The fields up to queue_device (0x30, 8 bytes), the ones a driver needs.
 constexpr uint64_t kCommonMinBytes = 0x38;
 constexpr uint32_t kVirtioNetFMac = 5;  // VIRTIO_NET_F_MAC (virtio 1.2, 5.1.3)
-
-static void DisplayBdf(uint8_t bus, uint8_t dev, uint8_t fn) {
-  DisplayHex(bus, 2);
-  DisplayString(":");
-  DisplayHex(dev, 2);
-  DisplayString(".");
-  DisplayHex(fn, 1);
-}
-
-static bool Refuse(const char* why) {
-  DisplayString("virtio-net: function refused: ");
-  DisplayString(why);
-  DisplayString("\n");
-  return false;
-}
 
 // Clears Enable Relaxed Ordering and Enable No Snoop in the function's PCI
 // Express Device Control register (PCIe 6.0, 7.5.3.4, pp. 958-961), so that
@@ -229,42 +284,16 @@ PcieDeviceControl KeepRequestsOrderedAndSnooped(const PciFunctionId& f) {
 // Sets up the function at c (FindVirtioNet), or refuses it: says why and
 // returns false, with its command register as the firmware left it.
 static bool SetupVirtioNet(ConfigSpace c, VirtioNetFn* out) {
-  if ((c.r8(kCfgHeaderType) & 0x7F) != 0) return Refuse("not a type 0 header");
-  constexpr uint32_t bar_lo_at = kCfgBar0 + 4 * kVirtioNetBar;
-  constexpr uint32_t bar_hi_at = bar_lo_at + 4;
-  uint32_t lo = c.r32(bar_lo_at), hi = c.r32(bar_hi_at);
-  if ((lo & (kPCIBARIsIOspace | kPCIBARTypeMask)) != kPCIBARType64) {
-    return Refuse("BAR 4 is not a 64-bit memory BAR");
-  }
-  // Size BAR 4 with memory decoding off, so that the device never decodes
-  // the all-ones address: write all ones, read back the bits that stick (the
-  // address bits the device implements), put the address back.
+  if ((c.r8(kCfgHeaderType) & 0x7F) != 0) return Refuse("virtio-net", "not a type 0 header");
+  uint64_t bar, size;
+  if (!SizeMemoryBar(c, kVirtioNetBar, "virtio-net", &bar, &size)) return false;
   uint16_t command = c.r16(kCfgCommand);
-  c.w16(kCfgCommand, command & ~(kPCICommandMemoryEnable | kPCICommandIOEnable));
-  c.w32(bar_lo_at, 0xFFFFFFFF);
-  c.w32(bar_hi_at, 0xFFFFFFFF);
-  uint64_t mask = (uint64_t{c.r32(bar_hi_at)} << 32) | (c.r32(bar_lo_at) & ~0xFu);
-  c.w32(bar_lo_at, lo);
-  c.w32(bar_hi_at, hi);
-  c.w16(kCfgCommand, command);
-  uint64_t bar = (uint64_t{hi} << 32) | (lo & ~0xFu);
-  uint64_t size = ~mask + 1;
-  if (mask == 0 || (size & (size - 1)) != 0) return Refuse("BAR 4 has no valid size");
-  DisplayString("virtio-net: BAR 4 at ");
-  DisplayUint64(bar);
-  DisplayString(" size ");
-  DisplayUint64(size);
-  DisplayString("\n");
-  if (bar == 0) return Refuse("BAR 4 has no address (the firmware assigned none)");
-  if (size < kPage) return Refuse("BAR 4 is smaller than a page");
-  if (size > kVirtioNetMaxBar) return Refuse("BAR 4 is larger than 16 MiB");
-  if (bar % size != 0) return Refuse("BAR 4 is not aligned to its size");
 
   // The virtio structures: the first vendor capability (0x09) of each
   // cfg_type 1-4, as the driver should take them (virtio 1.2, 4.1.4.1);
   // other cfg_types are not used (5, PCI configuration access, for one).
   if ((c.r16(kCfgStatus) & kPCIStatusCapabilitiesList) == 0) {
-    return Refuse("no capability list");
+    return Refuse("virtio-net", "no capability list");
   }
   VirtioPciRegion region[5] = {};
   bool have[5] = {};
@@ -272,7 +301,7 @@ static bool SetupVirtioNet(ConfigSpace c, VirtioNetFn* out) {
   uint8_t at = c.r8(kCfgCapPtr) & 0xFC;
   // At most 48 capabilities fit in 0x40-0xFF; more means a loop.
   for (int count = 0; at >= 0x40; at = c.r8(at + 1) & 0xFC) {
-    if (++count > 48) return Refuse("the capability list loops");
+    if (++count > 48) return Refuse("virtio-net", "the capability list loops");
     if (c.r8(at) != kPCICapabilityVendor) continue;
     uint8_t cap_len = c.r8(at + 2), type = c.r8(at + 3), cap_bar = c.r8(at + 4);
     if (type < kCapCommon || type > kCapDevice || have[type]) continue;
@@ -290,7 +319,7 @@ static bool SetupVirtioNet(ConfigSpace c, VirtioNetFn* out) {
     // notify_off_multiplier (4.1.4.4).
     if (cap_len < (type == kCapNotify ? 20 : 16)) {
       DisplayString("\n");
-      return Refuse("a virtio capability is shorter than its structure");
+      return Refuse("virtio-net", "a virtio capability is shorter than its structure");
     }
     if (type == kCapNotify) {
       multiplier = c.r32(at + 16);
@@ -298,12 +327,12 @@ static bool SetupVirtioNet(ConfigSpace c, VirtioNetFn* out) {
       DisplayUint64(multiplier);
     }
     DisplayString("\n");
-    if (cap_bar != kVirtioNetBar) return Refuse("a virtio structure is not in BAR 4");
+    if (cap_bar != kVirtioNetBar) return Refuse("virtio-net", "a virtio structure is not in BAR 4");
   }
   for (uint8_t t = kCapCommon; t <= kCapDevice; ++t) {
-    if (!have[t]) return Refuse("a virtio structure is missing (common, notify, isr, device)");
+    if (!have[t]) return Refuse("virtio-net", "a virtio structure is missing (common, notify, isr, device)");
     if (region[t].offset + region[t].length > size) {
-      return Refuse("a virtio structure extends past BAR 4");
+      return Refuse("virtio-net", "a virtio structure extends past BAR 4");
     }
   }
   if (multiplier != kVirtioNetNotifyStride) {
@@ -321,27 +350,14 @@ static bool SetupVirtioNet(ConfigSpace c, VirtioNetFn* out) {
   if (region[kCapCommon].length < kCommonMinBytes || region[kCapIsr].length < 1 ||
       region[kCapDevice].length < 6 ||
       region[kCapNotify].length < uint64_t{kVirtioNetNotifyStride} + 2) {
-    return Refuse("a virtio structure is too short");
+    return Refuse("virtio-net", "a virtio structure is too short");
   }
   if (region[kCapCommon].offset % 4 != 0 || region[kCapDevice].offset % 4 != 0 ||
       region[kCapNotify].offset % 2 != 0) {
-    return Refuse("a virtio structure is misaligned");
+    return Refuse("virtio-net", "a virtio structure is misaligned");
   }
 
-  // The BAR's registers, uncached at their own addresses; then the device
-  // decodes memory. Bus mastering stays off until the IOMMU translates the
-  // function's DMA (StartBusMastering, after SetupDMAR).
-  MapUncached(bar, bar + size);
-  FlushTlbAndCaches();
-  uint16_t on = (command | kPCICommandMemoryEnable) & ~kPCICommandBusMasterEnable;
-  c.w16(kCfgCommand, on);
-  // A read completes only after the write before it (7.2.2's ordering note).
-  on = c.r16(kCfgCommand);
-  DisplayString("virtio-net: command ");
-  DisplayHex(on, 4);
-  DisplayString(" (was ");
-  DisplayHex(command, 4);
-  DisplayString("): memory decoding on, bus mastering off\n");
+  EnableMemoryDecoding(c, bar, size, command, kPCICommandBusMasterEnable, "virtio-net");
 
   // The MAC address, if the device offers one (VIRTIO_NET_F_MAC, in feature
   // word 0), read until config_generation is the same before and after
@@ -353,14 +369,14 @@ static bool SetupVirtioNet(ConfigSpace c, VirtioNetFn* out) {
   uint32_t features = *reinterpret_cast<volatile uint32_t*>(common + kCommonDeviceFeature);
   if ((features & (1u << kVirtioNetFMac)) == 0) {
     c.w16(kCfgCommand, command);
-    return Refuse("the device offers no MAC address (VIRTIO_NET_F_MAC)");
+    return Refuse("virtio-net", "the device offers no MAC address (VIRTIO_NET_F_MAC)");
   }
   uint8_t generation;
   int tries = 0;
   do {
     if (++tries > 100) {
       c.w16(kCfgCommand, command);
-      return Refuse("its config_generation keeps changing");
+      return Refuse("virtio-net", "its config_generation keeps changing");
     }
     generation = common[kCommonConfigGeneration];
     for (int k = 0; k < 6; ++k) out->mac[k] = device[k];
@@ -384,7 +400,7 @@ static bool SetupVirtioNet(ConfigSpace c, VirtioNetFn* out) {
   return true;
 }
 
-void WalkPci(uint16_t vendor, uint16_t device, PciWalk* w) {
+void WalkPci(uint16_t vendor, uint16_t device, PciWalk* w, const PciFunctionId* select) {
   // GetACPITables requires the MCFG. Its records follow its header, one per
   // range of buses of a segment group.
   uint64_t records = (gMcfg->header.length - sizeof(MCFG)) / sizeof(MCFGRecord);
@@ -398,10 +414,12 @@ void WalkPci(uint16_t vendor, uint16_t device, PciWalk* w) {
   }
   FlushTlbAndCaches();
 
-  // Every function of every bus of every record: the first match is used,
-  // later ones only counted. Every function found has bus mastering turned
-  // off on the way (StopBusMastering).
+  // Every function of every bus of every record: the first match (or the
+  // selected function) is the target, the matches are counted. Every
+  // function found has bus mastering turned off on the way
+  // (StopBusMastering).
   *w = {};
+  if (select != nullptr) w->target = *select;
   for (uint64_t i = 0; i < records; ++i) {
     for (uint64_t bus = record[i].start_bus_number; bus <= record[i].end_bus_number; ++bus) {
       for (uint64_t dev = 0; dev < 32; ++dev) {
@@ -415,8 +433,14 @@ void WalkPci(uint16_t vendor, uint16_t device, PciWalk* w) {
           if (StopBusMastering(c)) ++w->mastering;
           PciFunctionId id = {record[i].pci_segment_group, static_cast<uint8_t>(bus),
                               static_cast<uint8_t>(dev), static_cast<uint8_t>(fn)};
-          if (c.r16(kCfgVendor) == vendor && c.r16(kCfgDevice) == device && w->found++ == 0) {
+          bool match = c.r16(kCfgVendor) == vendor && c.r16(kCfgDevice) == device;
+          if (match) ++w->found;
+          if (select == nullptr ? match && w->found == 1
+                                : id.segment == select->segment && id.bus == select->bus &&
+                                      id.dev == select->dev && id.fn == select->fn) {
             w->target = id;
+            w->have_target = true;
+            w->target_matches = match;
           }
           // The first display controller (base class 03h).
           if (c.r8(offsetof(PCIConfig, baseclass)) == 0x03 && !w->have_display) {
@@ -465,6 +489,75 @@ bool FindVirtioNet(VirtioNetFn* out) {
   DisplayString("\n");
   ConfigSpace c = {EcamFunction(out->segment, out->bus, out->dev, out->fn)};
   return SetupVirtioNet(c, out);
+}
+
+/* ----------------------------------------------------------------------
+ * RTL8168
+ * -------------------------------------------------------------------- */
+
+constexpr uint16_t kRealtekVendor = 0x10EC;
+constexpr uint16_t kRtl8168Device = 0x8168;
+constexpr uint32_t kRtl8168Bar = 2;  // its registers (BAR 0: port I/O, BAR 4: MSI-X)
+
+#if !defined(KRAKEN_RTL_FUNCTION) || !defined(KRAKEN_RTL_FUNCTION_BUS) || \
+    !defined(KRAKEN_RTL_FUNCTION_DEV) || !defined(KRAKEN_RTL_FUNCTION_FN)
+#error "build with runtime/efi/build.sh: it says which function is the RTL8168 (RTL_FUNCTION)"
+#endif
+constexpr PciFunctionId kRtlFunction = {0, KRAKEN_RTL_FUNCTION_BUS, KRAKEN_RTL_FUNCTION_DEV,
+                                        KRAKEN_RTL_FUNCTION_FN};
+
+const PciFunctionId* RtlFunctionSelector() { return KRAKEN_RTL_FUNCTION ? &kRtlFunction : nullptr; }
+
+// Sets up the function at c (FindRtl8168), or refuses it: says why and
+// returns false, with its command register as the firmware left it. No
+// register of the chip is read or written: the unit resets and initialises
+// it.
+static bool SetupRtl8168(ConfigSpace c, Rtl8168Fn* out) {
+  if ((c.r8(kCfgHeaderType) & 0x7F) != 0) return Refuse("rtl8168", "not a type 0 header");
+  uint64_t bar, size;
+  if (!SizeMemoryBar(c, kRtl8168Bar, "rtl8168", &bar, &size)) return false;
+  // Port I/O decoding off as well: the unit uses BAR 2 only.
+  EnableMemoryDecoding(c, bar, size, c.r16(kCfgCommand),
+                       kPCICommandIOEnable | kPCICommandBusMasterEnable, "rtl8168");
+  KeepRequestsOrderedAndSnooped(c);
+  out->cfg = c.base;
+  out->bar = bar;
+  out->bar_size = size;
+  return true;
+}
+
+bool FindRtl8168(const PciFunctionId* select, Rtl8168Fn* out) {
+  PciWalk w;
+  WalkPci(kRealtekVendor, kRtl8168Device, &w, select);
+  if (!w.have_target && select == nullptr) {
+    DisplayString("rtl8168: no function 10ec:8168 found\n");
+    return false;
+  }
+  out->segment = w.target.segment;
+  out->bus = w.target.bus;
+  out->dev = w.target.dev;
+  out->fn = w.target.fn;
+  DisplayString("rtl8168: function ");
+  DisplayBdf(out->bus, out->dev, out->fn);
+  ConfigSpace c = {EcamFunction(out->segment, out->bus, out->dev, out->fn)};
+  if (w.have_target) {
+    DisplayString(" (");
+    DisplayHex(c.r16(kCfgVendor), 4);
+    DisplayString(":");
+    DisplayHex(c.r16(kCfgDevice), 4);
+    DisplayString(")");
+  }
+  if (select != nullptr) DisplayString(", selected (RTL_FUNCTION)");
+  uint64_t others = w.found - (w.target_matches ? 1 : 0);
+  if (others > 0) {
+    DisplayString(", ");
+    DisplayUint64(others);
+    DisplayString(" other 10ec:8168 seen and not used");
+  }
+  DisplayString("\n");
+  if (!w.have_target) return Refuse("rtl8168", "there is no function at the selected address");
+  if (!w.target_matches) return Refuse("rtl8168", "the selected function is not a 10ec:8168");
+  return SetupRtl8168(c, out);
 }
 
 BusMastering StartBusMastering(uint16_t segment, uint8_t bus, uint8_t dev, uint8_t fn) {

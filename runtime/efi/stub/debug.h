@@ -19,6 +19,10 @@ void Panic(const char* msg);
 #define KRAKEN_STR(x) KRAKEN_STR_(x) /* expands x first: the line number */
 #define PANIC(msg) Panic(__FILE__ ":" KRAKEN_STR(__LINE__) ": " msg "\n")
 EFI_STATUS InitVideo(EFI_SYSTEM_TABLE* system_table);
+/* The firmware framebuffer InitVideo found: video_size bytes from
+   video_base (physical, identity-mapped). */
+extern uint32_t* video_base;
+extern uint64_t video_size;
 /* Draws code point c at (ox, oy); returns its width in pixels (8 or 16),
    or 0 if it does not fit on the screen. */
 uint32_t PlotCharacter(uint32_t ox, uint32_t oy, uint32_t c, uint32_t fg,
@@ -28,11 +32,25 @@ void DisplayString(const char* st);
    to the serial port and the framebuffer. */
 void DisplayChars(const char* st, uint64_t n);
 void DisplayUint64(uint64_t v);
+/* Writes v as `digits` (at most 16) hex digits, leading zeros included
+   (DisplayUint64 drops them). */
+void DisplayHex(uint64_t v, int digits);
 /* Clears the screen, puts the cursor at the top left, and has DisplayChars
    draw glyphs `scale` times as large from then on (1 = 8x16 pixels). */
 void DisplayClear(uint32_t scale);
 /* How many text rows fit on the screen at that scale. */
 uint32_t DisplayRows(uint32_t scale);
+#ifdef KRAKEN_FB_SELFTEST
+/* The framebuffer self-test (debug.cc). BeginSelfTest stops all other
+   drawing (text goes to the serial port only), so that nothing overwrites
+   the pattern; DrawSelfTestRows(k, n) draws rows y with y % n == k, so
+   that n CPUs can share the work; EndSelfTest prints
+   "fbtest done WxH stride S rgb|bgr base B size N pat P" (hex) on the
+   serial port, P being the IA32_PAT read back on the CPU that prints. */
+void BeginSelfTest();
+void DrawSelfTestRows(uint32_t k, uint32_t n);
+void EndSelfTest();
+#endif
 extern "C" void DebugSetIdleStatus();
 extern "C" void DebugSetActiveStatus();
 
@@ -67,6 +85,22 @@ __attribute__((always_inline)) static inline void disable_interrupts() {
   __asm__ volatile("cli" ::: "memory");
 #elif defined(__aarch64__)
   __asm__ volatile("msr daifset, #0xf" ::: "memory");
+#else
+#error "unsupported architecture"
+#endif
+}
+
+/* Ends a routine that wrote the write-combining framebuffer: its stores
+   have arrived in framebuffer memory before anything this CPU does
+   afterwards (x64: SFENCE drains the write-combining buffers, SDM 14.3.1;
+   AArch64: DSB ST completes them. DMB ST would only order them before later
+   stores and does not ensure their completion, Arm ARM B2.6.2; DSB does,
+   B2.6.9). */
+__attribute__((always_inline)) static inline void write_combining_fence() {
+#if defined(__x86_64__)
+  __asm__ volatile("sfence" ::: "memory");
+#elif defined(__aarch64__)
+  __asm__ volatile("dsb st" ::: "memory");
 #else
 #error "unsupported architecture"
 #endif

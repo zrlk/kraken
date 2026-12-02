@@ -37,13 +37,24 @@ constexpr uint32_t kTranslation = 1u << 31;       // TE / TES
 constexpr uint32_t kSetRootTable = 1u << 30;      // SRTP / RTPS
 constexpr uint32_t kQueuedInvalidation = 1u << 26;  // QIE / QIES
 constexpr uint32_t kInterruptRemapping = 1u << 25;  // IRE / IRES
+constexpr uint32_t kWriteBufferFlush = 1u << 27;    // WBF / WBFS
 // What GSTS is masked with before a command is written to GCMD, so that the
 // one-shot commands (SRTP, SFL, WBF, SIRTP) are not repeated (11.4.4.1).
 constexpr uint32_t kGstsPersistent = 0x96FFFFFF;
 
 // Capability fields (11.4.2).
+constexpr uint64_t kCapRwbf = 1ull << 4;         // RWBF: write buffers to flush
 constexpr uint64_t kCapCachingMode = 1ull << 7;  // CM
+constexpr uint64_t kCapPsi = 1ull << 39;         // PSI: page-selective invalidation
+constexpr uint64_t kCapDwd = 1ull << 54;         // DWD: write draining
+constexpr uint64_t kCapDrd = 1ull << 55;         // DRD: read draining
+// MAMV: the largest address mask a page-selective invalidation may give
+// (valid if PSI is set).
+uint64_t CapMamv(uint64_t cap) { return (cap >> 48) & 0x3F; }
 uint64_t CapSagaw(uint64_t cap) { return (cap >> 8) & 0x1F; }
+// MGAW: the unit translates addresses of this many bits; it blocks
+// untranslated requests above (11.4.2).
+uint64_t CapMgaw(uint64_t cap) { return ((cap >> 16) & 0x3F) + 1; }
 uint64_t CapFro(uint64_t cap) { return (cap >> 24) & 0x3FF; }
 uint64_t CapNfr(uint64_t cap) { return ((cap >> 40) & 0xFF) + 1; }
 // Extended capability fields (11.4.3).
@@ -54,6 +65,29 @@ uint64_t EcapIro(uint64_t ecap) { return (ecap >> 8) & 0x3FF; }
 // ICC, CIRG = 01b; 11.4.6.3: IVT, IIRG = 01b, draining reads and writes).
 constexpr uint64_t kCcmdGlobal = (1ull << 63) | (1ull << 61);
 constexpr uint64_t kIotlbGlobal = (1ull << 63) | (1ull << 60) | (1ull << 49) | (1ull << 48);
+// The parts of a domain-selective or page-selective-within-domain IOTLB
+// invalidation (11.4.6.3): IVT, IIRG = 10b or 11b, the domain id at 47:32,
+// DR and DW (drain reads and writes, each set only if the unit can: CAP.DRD,
+// CAP.DWD), and IAIG at 58:57, the granularity the unit used (01b global,
+// 10b domain, 11b page), 0 if it did not invalidate. A page-selective one
+// takes its range from the Invalidate Address register (11.4.6.4), at the
+// IOTLB register's offset - 8: the address in 63:12, the address mask AM in
+// 5:0 (2^AM pages, size-aligned), the hint IH in bit 6.
+constexpr uint64_t kIotlbIvt = 1ull << 63;
+constexpr uint64_t kIotlbDomain = 2ull << 60;
+constexpr uint64_t kIotlbPage = 3ull << 60;
+constexpr uint64_t kIotlbDrainReads = 1ull << 49;
+constexpr uint64_t kIotlbDrainWrites = 1ull << 48;
+uint64_t IotlbIaig(uint64_t r) { return (r >> 57) & 3; }
+
+// Second-stage paging entries (9.8, legacy mode): read and write
+// permission. A non-leaf entry needs both for the pages below it to be
+// readable and writable. The other bits stay 0: no superpages, memory type
+// from the unit (no EMT), snoop behaviour as the request asks (SNP 0;
+// No Snoop is off on the functions handed out, pci_x64.cc).
+constexpr uint64_t kSlRead = 1ull << 0;
+constexpr uint64_t kSlWrite = 1ull << 1;
+constexpr uint64_t kSlAddress = 0x000FFFFFFFFFF000ull;
 
 // Fault Status bits (11.4.7.1): primary fault overflow, primary pending
 // fault, and the RW1C bits written back to clear them.
@@ -72,10 +106,29 @@ struct Unit {
   uint64_t cap = 0, ecap = 0;
   uint64_t* root = nullptr;  // the root table
   uint64_t aw = 0;           // the address width of its domains (9.3)
+  uint64_t first_sl = 0;     // the second-stage table of domain kDomain
 };
 // The unit SetupDMAR set up, if any.
 Unit gUnit;
 DmarReport gReport;
+
+}  // namespace
+
+// A translation domain of gUnit: the one SetupDMAR made for the function
+// handed out (domain id 1) or the one AddDmarFunction made (2).
+struct DmarDomain {
+  Unit* unit = nullptr;  // null: no such domain
+  uint64_t did = 0;
+  PciFunctionId f = {};
+  uint64_t* sl = nullptr;  // its second-stage table (top level)
+  uint64_t levels = 0;     // 3 or 4 (the context entry's AW + 2)
+  // [lo, hi): the range DmarPrepareRange built the tables for; 0, 0 before.
+  uint64_t lo = 0, hi = 0;
+};
+
+namespace {
+
+DmarDomain gDomains[2];
 
 uint32_t Read32(const Unit& u, uint64_t r) { return *reinterpret_cast<volatile uint32_t*>(u.base + r); }
 uint64_t Read64(const Unit& u, uint64_t r) { return *reinterpret_cast<volatile uint64_t*>(u.base + r); }
@@ -123,6 +176,95 @@ void Publish(const Unit& u, uint64_t page) {
     __asm__ volatile("clflush (%0)" : : "r"(a) : "memory");
   }
   __asm__ volatile("mfence" ::: "memory");
+}
+
+// Writes the cache line of one entry the unit reads to memory, if its page
+// walks do not snoop the caches (as Publish does for a page); Fence orders
+// such flushes before what follows.
+void FlushEntry(const Unit& u, const volatile uint64_t* e) {
+  if ((u.ecap & kEcapCoherent) != 0) return;
+  __asm__ volatile("clflush (%0)" : : "r"(e) : "memory");
+}
+void Fence(const Unit& u) {
+  if ((u.ecap & kEcapCoherent) != 0) return;
+  __asm__ volatile("mfence" ::: "memory");
+}
+
+// Flushes the unit's write buffers, if it has any to flush (CAP.RWBF, 6.8):
+// after a change to the tables, before anything relies on it.
+void FlushWriteBuffers(const Unit& u) {
+  if ((u.cap & kCapRwbf) == 0) return;
+  uint32_t status = Read32(u, kGstsReg) & kGstsPersistent;
+  Write32(u, kGcmdReg, status | kWriteBufferFlush);
+  Await([&] { return (Read32(u, kGstsReg) & kWriteBufferFlush) == 0; }, "write buffer flush");
+}
+
+// The address mask of the smallest size-aligned block of pages that holds
+// the pages of [lo, hi) (hi > lo): the low bits in which the first and the
+// last page number differ.
+uint64_t AddressMask(uint64_t lo, uint64_t hi) {
+  uint64_t first = lo >> 12, last = (hi - 1) >> 12, am = 0;
+  while ((first >> am) != (last >> am)) ++am;
+  return am;
+}
+
+// Invalidates the IOTLB entries of domain did for [lo, hi) (whole pages),
+// draining the requests already translated where the unit can (6.5.1.2,
+// 6.5.5), and waits until it is done. Page-selective within the domain
+// (IIRG 11b) over the smallest size-aligned block holding the range, if the
+// unit can (CAP.PSI) and that block's mask is at most CAP.MAMV; otherwise
+// domain-selective (IIRG 10b). IH is 0: the unit drops its cached
+// paging-structure entries for the block too, although only leaf entries
+// change here. The unit may invalidate more than asked (IAIG). A unit that
+// reports it did not invalidate stops the stub: a device might still reach
+// memory that was unmapped.
+void InvalidateIotlb(const Unit& u, uint64_t did, uint64_t lo, uint64_t hi) {
+  uint64_t iva = 16 * EcapIro(u.ecap);  // 11.4.6.2
+  uint64_t iotlb = iva + 8;
+  uint64_t am = AddressMask(lo, hi);
+  uint64_t cmd = kIotlbIvt | kIotlbDomain | did << 32;
+  if ((u.cap & kCapPsi) != 0 && am <= CapMamv(u.cap)) {
+    cmd = kIotlbIvt | kIotlbPage | did << 32;
+    // Written only here, under the caller's lock and with no invalidation
+    // pending (the last one was waited for), as 11.4.6.3 asks.
+    Write64(u, iva, ((lo >> (12 + am)) << (12 + am)) | am);
+  }
+  if (u.cap & kCapDrd) cmd |= kIotlbDrainReads;
+  if (u.cap & kCapDwd) cmd |= kIotlbDrainWrites;
+  Write64(u, iotlb, cmd);
+  Await([&] { return (Read64(u, iotlb) & kIotlbIvt) == 0; }, "IOTLB invalidation");
+  uint64_t iaig = IotlbIaig(Read64(u, iotlb));
+  if (iaig == 0) {
+    DisplayString("dmar: the unit did not invalidate the IOTLB of domain ");
+    DisplayUint64(did);
+    DisplayString("\n");
+    halt_forever();
+  }
+  if (iaig == 3) {
+    ++gReport.iotlb_page_selective;
+  } else {
+    ++gReport.iotlb_coarser;
+  }
+}
+
+// The leaf entry (level 1) of iova in domain d. With build set, makes the
+// missing tables on the way (fresh zeroed pages, published, linked read and
+// write); without, every table on the way must exist.
+volatile uint64_t* LeafEntry(const DmarDomain& d, uint64_t iova, bool build) {
+  const Unit& u = *d.unit;
+  uint64_t* table = d.sl;
+  for (uint64_t level = d.levels; level > 1; --level) {
+    volatile uint64_t* e = &table[(iova >> (12 + 9 * (level - 1))) & 511];
+    if ((*e & (kSlRead | kSlWrite)) == 0) {
+      if (!build) PANIC("dmar: no second-stage table on the way to a leaf");
+      uint64_t page = AllocatePages(1);
+      Publish(u, page);
+      *e = page | kSlRead | kSlWrite;
+      FlushEntry(u, e);
+    }
+    table = reinterpret_cast<uint64_t*>(*e & kSlAddress);
+  }
+  return &table[(iova >> 12) & 511];
 }
 
 // The function's configuration space through ECAM: one byte.
@@ -184,6 +326,14 @@ bool EnableUnit(Unit& u, const PciFunctionId& f) {
   DisplayString(" ecap ");
   DisplayUint64(u.ecap);
   DisplayString((u.cap & kCapCachingMode) ? " (caching mode)\n" : "\n");
+  if (u.cap & kCapPsi) {
+    DisplayString("dmar: IOTLB invalidation after a change: page-selective (CAP.PSI 1) "
+                  "over blocks of up to 2^MAMV pages, MAMV ");
+    DisplayUint64(CapMamv(u.cap));
+    DisplayString(" (hex); domain-selective for larger blocks\n");
+  } else {
+    DisplayString("dmar: IOTLB invalidation after a change: domain-selective (CAP.PSI 0)\n");
+  }
   // The address width of f's domain (the context entry's AW, 9.3), one the
   // unit supports (SAGAW): 39 bits, 3-level tables, else 48 bits, 4-level.
   uint64_t aw;
@@ -230,6 +380,7 @@ bool EnableUnit(Unit& u, const PciFunctionId& f) {
   Publish(u, second_stage);
   u.root = root;
   u.aw = aw;
+  u.first_sl = second_stage;
 
   // Root table pointer (11.4.5, TTM = 00b: legacy mode), SRTP (6.6), then
   // the global invalidations 6.6 asks for when ESRTPS = 0 (done whatever
@@ -346,6 +497,7 @@ bool SetupDMAR(const PciFunctionId* f, const PciFunctionId* keep_off) {
   if (!enabled) return false;
   rep.installed = true;
   gUnit = u;
+  gDomains[0] = {&gUnit, kDomain, *f, reinterpret_cast<uint64_t*>(u.first_sl), u.aw + 2};
   PollDmarFaults("translation on");
   return true;
 }
@@ -377,6 +529,7 @@ bool AddDmarFunction(const PciFunctionId& g) {
   context[2 * devfn] = second_stage | 1;
   Publish(u, reinterpret_cast<uint64_t>(context));
   InvalidateAll(u);
+  gDomains[1] = {&gUnit, 2, g, reinterpret_cast<uint64_t*>(second_stage), u.aw + 2};
   DisplayString("dmar: context entry for ");
   DisplayUint64(g.bus);
   DisplayString(":");
@@ -432,4 +585,90 @@ uint64_t PollDmarFaults(const char* where) {
   DisplayUint64(n);
   DisplayString((status & kFstsPfo) ? " (and more lost: overflow)\n" : "\n");
   return n;
+}
+
+DmarDomain* DmarDomainOf(const PciFunctionId& f) {
+  for (DmarDomain& d : gDomains) {
+    if (d.unit != nullptr && d.f.segment == f.segment && d.f.bus == f.bus &&
+        d.f.dev == f.dev && d.f.fn == f.fn) {
+      return &d;
+    }
+  }
+  return nullptr;
+}
+
+bool DmarReservedOverlaps(uint64_t lo, uint64_t hi) {
+  const auto* table = reinterpret_cast<const uint8_t*>(gDmar);
+  uint64_t end = gDmar->header.length;
+  for (uint64_t at = sizeof(DMAR); at + sizeof(DMARRecordHeader) <= end;) {
+    const auto* r = reinterpret_cast<const DMARRecordHeader*>(table + at);
+    if (r->length < sizeof(DMARRecordHeader) || at + r->length > end) break;
+    at += r->length;
+    if (r->type != kDMARTagRMRR) continue;
+    const auto* m = reinterpret_cast<const DMARRecordRMRR*>(r);
+    // [base_address, limit_address], both inclusive (8.4).
+    if (m->base_address < hi && lo <= m->limit_address) return true;
+  }
+  return false;
+}
+
+bool DmarPrepareRange(DmarDomain* d, uint64_t lo, uint64_t hi) {
+  if (d == nullptr || d->unit == nullptr || d->hi != 0) {
+    PANIC("DmarPrepareRange: no such domain, or prepared already");
+  }
+  const Unit& u = *d->unit;
+  // The domain's width (3 levels: 39 bits, 4 levels: 48) and the unit's
+  // MGAW, which may be narrower (the board's is 39 bits).
+  uint64_t width = 12 + 9 * d->levels;
+  if (CapMgaw(u.cap) < width) width = CapMgaw(u.cap);
+  if (lo % 4096 != 0 || hi % 4096 != 0 || lo >= hi || hi > (1ull << width)) {
+    DisplayString("dmar: range refused: not whole pages below 2^");
+    DisplayUint64(width);
+    DisplayString("\n");
+    return false;
+  }
+  for (uint64_t a = lo; a < hi; a += 4096) LeafEntry(*d, a, true);
+  Fence(u);
+  FlushWriteBuffers(u);
+  d->lo = lo;
+  d->hi = hi;
+  return true;
+}
+
+bool DmarMapIdentity(DmarDomain* d, uint64_t lo, uint64_t hi) {
+  if (d == nullptr || d->unit == nullptr || lo < d->lo || hi > d->hi || lo >= hi ||
+      lo % 4096 != 0 || hi % 4096 != 0) {
+    return false;
+  }
+  const Unit& u = *d->unit;
+  for (uint64_t a = lo; a < hi; a += 4096) {
+    volatile uint64_t* e = LeafEntry(*d, a, false);
+    *e = a | kSlRead | kSlWrite;
+    FlushEntry(u, e);
+  }
+  Fence(u);
+  FlushWriteBuffers(u);
+  // Not present to present: a unit without caching mode caches no
+  // not-present entry, so nothing to invalidate; with caching mode it may
+  // have, and must be told (6.1).
+  if (u.cap & kCapCachingMode) InvalidateIotlb(u, d->did, lo, hi);
+  return true;
+}
+
+void DmarUnmap(DmarDomain* d, uint64_t lo, uint64_t hi) {
+  if (d == nullptr || d->unit == nullptr || lo < d->lo || hi > d->hi || lo >= hi ||
+      lo % 4096 != 0 || hi % 4096 != 0) {
+    PANIC("DmarUnmap: outside the domain's prepared range");
+  }
+  const Unit& u = *d->unit;
+  for (uint64_t a = lo; a < hi; a += 4096) {
+    volatile uint64_t* e = LeafEntry(*d, a, false);
+    *e = 0;
+    FlushEntry(u, e);
+  }
+  Fence(u);
+  FlushWriteBuffers(u);
+  // The unit may hold the old translations in its IOTLB until told (6.5),
+  // with or without caching mode; the invalidation waits for them to go.
+  InvalidateIotlb(u, d->did, lo, hi);
 }

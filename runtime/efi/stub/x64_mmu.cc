@@ -11,6 +11,8 @@
 namespace {
 uint64_t gFreeVirtualAddress = 0;
 uint64_t gAllocBase = 0;
+// One past the last byte of the block AllocatePages takes pages from.
+uint64_t gAllocLimit = 0;
 // One past the highest physical address in the EFI memory map (InitMMU).
 uint64_t gPhysicalTop = 0;
 // Set by MirrorLowerHalf; no mapping is made before.
@@ -19,6 +21,11 @@ bool gLowerHalfMirrored = false;
 // first canonical address with bit 47 set (PML4 entry 256).
 constexpr uint64_t kUpperHalfStart = 0xFFFF800000000000ULL;
 uint64_t gFreeUpperVirtualAddress = kUpperHalfStart;
+// The memory map InitMMU last saw (the one ExitBootServices accepted), for
+// CheckMtrrs. The buffer is loader data, which the stub never reuses.
+EFI_MEMORY_DESCRIPTOR* gMemoryMap = nullptr;
+UINTN gMemoryMapSize = 0;
+UINTN gDescriptorSize = 0;
 }  // anonymous namespace
 
 uint64_t gApBootstrapAddress = 0;
@@ -31,6 +38,9 @@ EFI_STATUS InitMMU(EFI_MEMORY_DESCRIPTOR* map, UINTN memory_map_size, UINTN desc
   uint64_t largest_low_block_start = 0;
   uint64_t largest_low_block_size = 0;
   gPhysicalTop = 0;
+  gMemoryMap = map;
+  gMemoryMapSize = memory_map_size;
+  gDescriptorSize = descriptor_size;
 
   // PrintString("EFI memory map\n");
   // PrintString("Type PhysicalStart VirtualStart NumberOfPages Attribute\n");
@@ -102,12 +112,18 @@ EFI_STATUS InitMMU(EFI_MEMORY_DESCRIPTOR* map, UINTN memory_map_size, UINTN desc
   DisplayString("\n");
 
   gAllocBase = largest_block_start;
+  gAllocLimit = largest_block_start + largest_block_size * 4096;
   gFreeVirtualAddress = 0xB0000000000ULL;
 
   return EFI_SUCCESS;
 }
 
 uint64_t AllocatePages(uint64_t pages) {
+  // The block InitMMU chose is all there is: past it lies memory the
+  // firmware or someone else owns.
+  if (pages > (gAllocLimit - gAllocBase) / 0x1000) {
+    PANIC("AllocatePages: the block of free memory is exhausted");
+  }
   auto allocated_base = gAllocBase;
   gAllocBase += pages * 0x1000;
   char* bp = (char*)allocated_base;
@@ -334,6 +350,171 @@ static void SplitLargePage(uint64_t* entry, bool one_gb,
   FlushPage(virtual_address);
 }
 
+// MTRRs (SDM 14.11.2): capabilities, default type, the fixed ranges below
+// 1 MB and the variable ranges (base and mask MSR pairs).
+constexpr uint32_t kMtrrCapMsr = 0xFE;
+constexpr uint32_t kMtrrDefTypeMsr = 0x2FF;
+constexpr uint32_t kMtrrPhysBase0Msr = 0x200;
+constexpr uint64_t kMtrrTypeWc = 1;
+
+// Whether [base, end) overlaps a range of the memory map (RAM, used write-
+// back through the firmware's tables, and the firmware's MMIO ranges) or the
+// local APIC's page.
+static bool OverlapsUsedMemory(uint64_t base, uint64_t end) {
+  char* p = reinterpret_cast<char*>(gMemoryMap);
+  for (char* limit = p + gMemoryMapSize; p < limit; p += gDescriptorSize) {
+    auto* md = reinterpret_cast<EFI_MEMORY_DESCRIPTOR*>(p);
+    uint64_t s = md->PhysicalStart, e = s + md->NumberOfPages * 4096;
+    if (base < e && s < end) return true;
+  }
+  uint64_t lapic = rdmsr(kApicBaseMsr) & kAddressMask;
+  return base < lapic + 4096 && lapic < end;
+}
+
+static void RefuseWcRange(uint64_t base, uint64_t end) {
+  if (!OverlapsUsedMemory(base, end)) return;
+  DisplayString("write-combining MTRR range ");
+  DisplayUint64(base);
+  DisplayString("-");
+  DisplayUint64(end);
+  DisplayString("\n");
+  PANIC("a WC MTRR covers memory the stub uses as WB or UC");
+}
+
+void CheckMtrrs() {
+  uint32_t eax, ebx, ecx, edx;
+  __cpuid(1, eax, ebx, ecx, edx);
+  if ((edx & (1u << 12)) == 0) return;  // no MTRRs: the PAT decides alone
+  uint64_t def_type = rdmsr(kMtrrDefTypeMsr);
+  if ((def_type & (1ULL << 11)) == 0) return;  // MTRRs disabled: all UC
+  if ((def_type & 0xFF) == kMtrrTypeWc) PANIC("the default MTRR type is WC");
+  uint64_t cap = rdmsr(kMtrrCapMsr);
+  if ((def_type & (1ULL << 10)) && (cap & (1ULL << 8))) {
+    // The fixed-range MSRs: eight ranges each, one type byte per range.
+    static const struct {
+      uint32_t msr;
+      uint64_t base, size;
+    } kFixed[] = {{0x250, 0x00000, 0x10000}, {0x258, 0x80000, 0x4000},
+                  {0x259, 0xA0000, 0x4000},  {0x268, 0xC0000, 0x1000},
+                  {0x269, 0xC8000, 0x1000},  {0x26A, 0xD0000, 0x1000},
+                  {0x26B, 0xD8000, 0x1000},  {0x26C, 0xE0000, 0x1000},
+                  {0x26D, 0xE8000, 0x1000},  {0x26E, 0xF0000, 0x1000},
+                  {0x26F, 0xF8000, 0x1000}};
+    for (const auto& f : kFixed) {
+      uint64_t types = rdmsr(f.msr);
+      for (uint64_t i = 0; i < 8; ++i) {
+        if (((types >> (8 * i)) & 0xFF) == kMtrrTypeWc) {
+          RefuseWcRange(f.base + i * f.size, f.base + (i + 1) * f.size);
+        }
+      }
+    }
+  }
+  // Physical address width (CPUID.80000008H:EAX[7:0]; 36 without the leaf).
+  uint64_t max_phys_bits = 36;
+  __cpuid(0x80000000, eax, ebx, ecx, edx);
+  if (eax >= 0x80000008) {
+    __cpuid(0x80000008, eax, ebx, ecx, edx);
+    max_phys_bits = eax & 0xFF;
+  }
+  uint64_t phys_mask = ((1ULL << max_phys_bits) - 1) & ~0xFFFULL;
+  for (uint32_t n = 0; n < (cap & 0xFF); ++n) {
+    uint64_t base = rdmsr(kMtrrPhysBase0Msr + 2 * n);
+    uint64_t mask = rdmsr(kMtrrPhysBase0Msr + 2 * n + 1);
+    if ((mask & (1ULL << 11)) == 0 || (base & 0xFF) != kMtrrTypeWc) continue;
+    // A range is the addresses a with a & mask == base & mask (SDM
+    // 14.11.2.3): base bits below the mask do not take part. It is
+    // contiguous, and size-aligned, when the mask's set bits are contiguous.
+    uint64_t size = (~mask & phys_mask) + 0x1000;
+    uint64_t start = base & mask & phys_mask;
+    if ((size & (size - 1)) != 0) {
+      PANIC("a WC MTRR with a non-contiguous mask");
+    }
+    RefuseWcRange(start, start + size);
+  }
+}
+
+// The PAT entry a leaf entry selects: 4*PAT + 2*PCD + PWT, PAT being bit 7
+// in a 4 KB page's entry and bit 12 in a 2 MB or 1 GB page's (SDM 14.12.3).
+static unsigned PatIndex(uint64_t e, bool large_page) {
+  bool pat = (e & (large_page ? kLargePagePat : kPageSizeBit)) != 0;
+  return (pat ? 4 : 0) | (((e >> 4) & 1) << 1) | ((e >> 3) & 1);
+}
+
+bool FindPatIndexUser(uint8_t index_mask, uint64_t* virtual_address,
+                      uint64_t* entry, unsigned* index) {
+  auto* pt4 = reinterpret_cast<uint64_t*>(GetRootPageTable());
+  auto selected = [&](uint64_t e, bool large_page) {
+    return ((index_mask >> PatIndex(e, large_page)) & 1) != 0;
+  };
+  auto found = [&](uint64_t va, uint64_t e, bool large_page) {
+    // Canonical form: bits 63:48 copy bit 47.
+    if (va & (1ULL << 47)) va |= 0xFFFF000000000000ULL;
+    *virtual_address = va;
+    *entry = e;
+    *index = PatIndex(e, large_page);
+    return true;
+  };
+  for (uint64_t i4 = 0; i4 < 512; ++i4) {
+    if ((pt4[i4] & 1) == 0) continue;
+    auto* pt3 = reinterpret_cast<uint64_t*>(pt4[i4] & kAddressMask);
+    for (uint64_t i3 = 0; i3 < 512; ++i3) {
+      uint64_t e3 = pt3[i3];
+      uint64_t va3 = (i4 << 39) | (i3 << 30);
+      if ((e3 & 1) == 0) continue;
+      if (e3 & kPageSizeBit) {
+        if (selected(e3, true)) return found(va3, e3, true);
+        continue;
+      }
+      auto* pt2 = reinterpret_cast<uint64_t*>(e3 & kAddressMask);
+      for (uint64_t i2 = 0; i2 < 512; ++i2) {
+        uint64_t e2 = pt2[i2];
+        uint64_t va2 = va3 | (i2 << 21);
+        if ((e2 & 1) == 0) continue;
+        if (e2 & kPageSizeBit) {
+          if (selected(e2, true)) return found(va2, e2, true);
+          continue;
+        }
+        auto* pt1 = reinterpret_cast<uint64_t*>(e2 & kAddressMask);
+        for (uint64_t i1 = 0; i1 < 512; ++i1) {
+          uint64_t e1 = pt1[i1];
+          if ((e1 & 1) != 0 && selected(e1, false)) {
+            return found(va2 | (i1 << 12), e1, false);
+          }
+        }
+      }
+    }
+  }
+  return false;
+}
+
+bool IdentityMappedWriteBack(uint64_t lo, uint64_t hi) {
+  auto* pt4 = reinterpret_cast<uint64_t*>(GetRootPageTable());
+  for (uint64_t va = lo; va < hi; va += 4096) {
+    uint64_t e = pt4[(va >> 39) & 0x1FF];
+    if ((e & 1) == 0) return false;
+    e = reinterpret_cast<uint64_t*>(e & kAddressMask)[(va >> 30) & 0x1FF];
+    if ((e & 1) == 0) return false;
+    uint64_t pa;
+    bool large = true;
+    if (e & kPageSizeBit) {  // a 1 GB page
+      pa = (e & kAddressMask & ~(k1G - 1)) | (va & (k1G - 1));
+    } else {
+      e = reinterpret_cast<uint64_t*>(e & kAddressMask)[(va >> 21) & 0x1FF];
+      if ((e & 1) == 0) return false;
+      if (e & kPageSizeBit) {  // a 2 MB page
+        pa = (e & kAddressMask & ~(k2M - 1)) | (va & (k2M - 1));
+      } else {
+        e = reinterpret_cast<uint64_t*>(e & kAddressMask)[(va >> 12) & 0x1FF];
+        if ((e & 1) == 0) return false;
+        large = false;
+        pa = (e & kAddressMask) | (va & 0xFFF);
+      }
+    }
+    if (pa != va || (e & 2) == 0 || PatIndex(e, large) != 0) return false;
+  }
+  return true;
+}
+
 uint64_t PhysicalAddressForVirtualAddress(uint64_t virtual_address) {
   auto pt4 = GetRootPageTable();
   auto pt4_ofs = (virtual_address >> (uint64_t)(12 + 9 * 3)) & 0x1FFULL;
@@ -356,8 +537,7 @@ uint64_t PhysicalAddressForVirtualAddress(uint64_t virtual_address) {
 }
 
 void* Map2MPage(uint64_t virtual_address, uint64_t physical_address,
-                bool cache_disable, bool writethrough, bool remap_ok,
-                bool no_alloc) {
+                PageType type, bool remap_ok, bool no_alloc) {
   if (virtual_address % 0x200000 != 0 || physical_address % 0x200000 != 0) {
     // PrintString("unaligned Map2MPage");
     for (;;);
@@ -392,8 +572,10 @@ void* Map2MPage(uint64_t virtual_address, uint64_t physical_address,
   // any, is dropped (not freed).
   bool was_present = (pt2_2mb[pt2_ofs].raw & kPresentBit) != 0;
   pt2_2mb[pt2_ofs].raw = physical_address | kPageSizeBit | 3;
-  pt2_2mb[pt2_ofs].page_level_cache_disable = cache_disable ? 1 : 0;
-  pt2_2mb[pt2_ofs].page_level_writethrough = writethrough ? 1 : 0;
+  // PAT entry 0 or 3: PCD and PWT both clear or both set (PageType).
+  const unsigned uc = type == PageType::kUncacheable ? 1 : 0;
+  pt2_2mb[pt2_ofs].page_level_cache_disable = uc;
+  pt2_2mb[pt2_ofs].page_level_writethrough = uc;
 
   // LOAD_BEARING_PRINT(PrintString("mapped 2M page "));
   // LOAD_BEARING_PRINT(PrintUint64(virtual_address));
@@ -406,8 +588,7 @@ void* Map2MPage(uint64_t virtual_address, uint64_t physical_address,
 }
 
 void* Map4kPage(uint64_t virtual_address, uint64_t physical_address,
-                bool cache_disable, bool writethrough, bool remap_ok,
-                bool no_alloc) {
+                PageType type, bool remap_ok, bool no_alloc) {
   auto pt4 = GetRootPageTable();
   DisableWriteProtection dwp;
   auto pt3 = Pdpt(pt4, virtual_address, no_alloc);
@@ -443,8 +624,10 @@ void* Map4kPage(uint64_t virtual_address, uint64_t physical_address,
   }
   bool was_present = (pt1[pt1_ofs].raw & kPresentBit) != 0;
   pt1[pt1_ofs].raw = physical_address | 3;
-  pt1[pt1_ofs].page_level_cache_disable = cache_disable ? 1 : 0;
-  pt1[pt1_ofs].page_level_writethrough = writethrough ? 1 : 0;
+  // PAT entry 0 or 3: PCD and PWT both clear or both set (PageType).
+  const unsigned uc = type == PageType::kUncacheable ? 1 : 0;
+  pt1[pt1_ofs].page_level_cache_disable = uc;
+  pt1[pt1_ofs].page_level_writethrough = uc;
   // LOAD_BEARING_PRINT(PrintString("mapped "));
   // LOAD_BEARING_PRINT(PrintUint64(virtual_address));
   // LOAD_BEARING_PRINT(PrintString(" to "));
@@ -453,6 +636,50 @@ void* Map4kPage(uint64_t virtual_address, uint64_t physical_address,
   // A changed entry (a remap) in every alias; a new one needs nothing.
   if (was_present) FlushPage(virtual_address);
   return (void*)(virtual_address);
+}
+
+// The 4 KB entry for virtual_address, after splitting the 1 GB or 2 MB page
+// that maps it, if one does; panics if no table leads to it. The entry
+// itself may be not present.
+static uint64_t* Leaf4kEntry(uint64_t virtual_address) {
+  auto* pt4 = reinterpret_cast<uint64_t*>(GetRootPageTable());
+  uint64_t* e = &pt4[(virtual_address >> 39) & 0x1FF];
+  if ((*e & 1) == 0) PANIC("Leaf4kEntry: not mapped");
+  e = &reinterpret_cast<uint64_t*>(*e & kAddressMask)[(virtual_address >> 30) & 0x1FF];
+  if ((*e & 1) == 0) PANIC("Leaf4kEntry: not mapped");
+  if (*e & kPageSizeBit) SplitLargePage(e, true, virtual_address);
+  e = &reinterpret_cast<uint64_t*>(*e & kAddressMask)[(virtual_address >> 21) & 0x1FF];
+  if ((*e & 1) == 0) PANIC("Leaf4kEntry: not mapped");
+  if (*e & kPageSizeBit) SplitLargePage(e, false, virtual_address);
+  return &reinterpret_cast<uint64_t*>(*e & kAddressMask)[(virtual_address >> 12) & 0x1FF];
+}
+
+void MapWriteCombining(uint64_t address, uint64_t size) {
+  constexpr uint64_t kPresent = 1, kPwt = 1ULL << 3, kPcd = 1ULL << 4;
+  constexpr uint64_t kPat4k = kPageSizeBit;  // bit 7 in a 4 KB entry
+  uint64_t first = address & ~0xFFFULL;
+  uint64_t end = (address + size + 0xFFF) & ~0xFFFULL;
+  // No interrupt handler may touch the range while its pages are not
+  // present. ProgramPat masks interrupts and does not unmask them; this
+  // keeps a reordering of Handoff from silently breaking that.
+  if (readrflags() & kRflagsIf) PANIC("MapWriteCombining: interrupts enabled");
+  DisableWriteProtection dwp;
+  // Every page must be mapped: checked before any entry changes, so that the
+  // panic message can still be drawn.
+  for (uint64_t p = first; p < end; p += 4096) {
+    if ((*Leaf4kEntry(p) & kPresent) == 0) PANIC("framebuffer page not mapped");
+  }
+  // 1. The old mappings, not present.
+  for (uint64_t p = first; p < end; p += 4096) *Leaf4kEntry(p) &= ~kPresent;
+  // 2. Out of the TLB (this CPU is the only one running).
+  for (uint64_t p = first; p < end; p += 4096) invlpg(reinterpret_cast<void*>(p));
+  // 3. The same translations, PAT entry kPatWcIndex: PAT=1, PCD=0, PWT=1.
+  for (uint64_t p = first; p < end; p += 4096) {
+    uint64_t* e = Leaf4kEntry(p);
+    *e = (*e & ~kPcd) | kPat4k | kPwt | kPresent;
+  }
+  // 4. No line of the old mappings left in the caches.
+  _wbinvd();
 }
 
 void Set4kPageReadOnly(uint64_t virtual_address) {

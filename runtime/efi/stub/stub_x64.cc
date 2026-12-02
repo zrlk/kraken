@@ -6,6 +6,10 @@
 #include "pci.h"
 #include "pci_x64.h"
 #include "dmar_x64.h"
+#include "devmem_x64.h"
+#if KRAKEN_DEVMEM_SELFTEST
+#include "devmem_selftest_x64.h"
+#endif
 #include "board_check_x64.h"
 #include "stub.h"
 #include "x64_mmu.h"
@@ -196,34 +200,53 @@ static const uint8_t* LoadRawUnit(const uint8_t* b, uint64_t size) {
         phys = PhysicalAddressForVirtualAddress(
             reinterpret_cast<uint64_t>(b + offset + p));
       }
-      Map4kPage(base + vaddr + p, phys, false, false);
+      Map4kPage(base + vaddr + p, phys, PageType::kWriteBack);
     }
   }
   // The GC tables (gctab_x64.h): the executable range and the descriptor,
-  // found in the read-only data by SccGcFindDescInSegment, which stands in
-  // for the granule word of the reader spec's section 1 step 1 (raw units
-  // have none yet). Its text range must lie inside the executable range,
+  // named by the granule word at the end of the range's first granule (the
+  // reader spec's section 1 step 1; `scc --host raw` always runs the
+  // granule pass, so the text is whole granules, each ending in its word).
+  // The descriptor must lie in a read-only, non-executable segment, have
+  // the magic and version 1, its text range inside the executable range,
   // and the entry point inside its text. (The segments stay mapped when the
   // unit is refused here.)
   uint64_t code_lo = base + code_vaddr, code_hi = code_lo + code_filesz;
-  const SccGcDesc* desc = nullptr;
-  uint64_t n_desc = 0;
+  if (code_lo % kSccGcGranule != 0 || code_filesz == 0 ||
+      code_filesz % kSccGcGranule != 0) {
+    return RefuseRawUnit("its executable segment is not whole 64 KiB granules "
+                         "(no granule words: not scc --host raw output)");
+  }
+  const int64_t* word =
+      reinterpret_cast<const int64_t*>(code_lo + kSccGcGranule - 8);
+  uint64_t d = reinterpret_cast<uint64_t>(word) + static_cast<uint64_t>(*word);
+  bool in_ro = false;
   for (uint16_t i = 0; i < phnum; ++i) {
     uint32_t flags = u32(ph(i) + 4);
     if (u32(ph(i)) != kPtLoad || (flags & (kPfW | kPfX)) != 0) continue;
-    n_desc += SccGcFindDescInSegment(base + u64(ph(i) + 16), u64(ph(i) + 32),
-                                     code_lo, code_hi, &desc);
+    uint64_t seg = base + u64(ph(i) + 16), len = u64(ph(i) + 32);
+    if (d % 8 == 0 && d >= seg && len >= sizeof(SccGcDesc) &&
+        d - seg <= len - sizeof(SccGcDesc)) {
+      in_ro = true;
+    }
   }
-  if (n_desc != 1) {
-    return RefuseRawUnit(n_desc == 0
-                             ? "no GC table descriptor (SCCGCDS1, version 1) "
-                               "whose text lies in its executable segment"
-                             : "more than one GC table descriptor");
+  if (!in_ro) {
+    return RefuseRawUnit("its first granule word names no place in its "
+                         "read-only data");
+  }
+  const SccGcDesc* desc = reinterpret_cast<const SccGcDesc*>(d);
+  if (desc->magic != kSccGcMagic || desc->version != 1) {
+    return RefuseRawUnit("its first granule word names no GC table "
+                         "descriptor (SCCGCDS1, version 1)");
   }
   uint64_t text_start = reinterpret_cast<uint64_t>(&desc->text_start) +
                         static_cast<uint64_t>(desc->text_start);
   uint64_t text_end = reinterpret_cast<uint64_t>(&desc->text_end) +
                       static_cast<uint64_t>(desc->text_end);
+  if (text_start < code_lo || text_start >= text_end || text_end > code_hi) {
+    return RefuseRawUnit("its GC tables' text is not inside its executable "
+                         "segment");
+  }
   if (base + entry < text_start || base + entry >= text_end) {
     return RefuseRawUnit("its entry point is outside its GC tables' text");
   }
@@ -524,38 +547,49 @@ void MapRuntimeStartImage() {
   }
 }
 
-// The BSP's IA32_PAT (SetPat), before anything is mapped uncached: the
-// LAPIC, the ECAM ranges and device BARs all are.
-static void SetBspPat() {
-  uint64_t old = SetPat();
-  DisplayString("IA32_PAT ");
-  DisplayUint64(old);
-  DisplayString(old == kPatPowerUp ? ": the power-up value\n"
-                                   : ": set to the power-up value\n");
-}
+/* What the raw unit takes as its start argument (build.sh, RAW_UNIT_START):
+   nothing (0), the carved virtio-net package (1) or the carved RTL8168
+   package (2). */
+#if !defined(KRAKEN_RAW_UNIT_START)
+#error "build with runtime/efi/build.sh: it says what the raw unit's start argument is"
+#endif
+enum class RawUnitStart { kNone = 0, kVirtioNet = 1, kRtl8168 = 2 };
+constexpr RawUnitStart kRawUnitStart = static_cast<RawUnitStart>(KRAKEN_RAW_UNIT_START);
+static_assert(KRAKEN_RAW_UNIT_START >= 0 && KRAKEN_RAW_UNIT_START <= 2);
 
 // The virtio-net function a raw unit may drive (FindVirtioNet), if one was
 // found and accepted.
 static VirtioNetFn gVirtioNet;
 static bool gHaveVirtioNet = false;
 
-// The kernel's device object for gVirtioNet: the carved package's device
-// handle is its address (start.h). Its layout is the kernel's own; compiled
-// code never reads it.
+// The RTL8168 function a raw unit may drive (FindRtl8168), if the unit takes
+// one and it was found and accepted.
+static Rtl8168Fn gRtl8168;
+static bool gHaveRtl8168 = false;
+
+// The kernel's device object for a function handed to the unit (gVirtioNet
+// or gRtl8168): the carved package's device handle is its address
+// (start.h). Its layout is the kernel's own; compiled code never reads it.
 struct DeviceObject {
-  uint64_t cfg;  // the function's ECAM page
+  uint64_t magic;  // kDeviceObjectMagic (devmem_x64.h)
+  uint64_t cfg;    // the function's ECAM page
   uint64_t bar;  // its BAR, mapped uncached at this address (the kernel's)
   uint64_t bar_size;
   uint64_t unit_bar;  // the BAR's upper-half mapping, which the package uses
   uint8_t bus, dev, fn;
 };
 static DeviceObject gVirtioNetObject;
+static DeviceObject gRtl8168Object;
+static_assert(offsetof(DeviceObject, magic) == 0);
 
 // gVirtioNet as the carved virtio-net package (start.h, SccVirtioNetPkg).
 static SccVirtioNetPkg gVirtioNetPkg;
 
-// Maps the BAR's pages a second time, uncached as FindVirtioNet mapped
-// them at their own addresses, in the upper half (start.h, "Placement"),
+// gRtl8168 as the carved RTL8168 package (start.h, SccRtl8168Pkg).
+static SccRtl8168Pkg gRtl8168Pkg;
+
+// Maps the BAR's pages a second time, uncached as FindVirtioNet and
+// FindRtl8168 mapped them at their own addresses, in the upper half (start.h, "Placement"),
 // and returns the BAR's address there. A new mapping: nothing to flush.
 static uint64_t MapBarForUnit(uint64_t bar, uint64_t size) {
   constexpr uint64_t kPage = 4096;
@@ -563,7 +597,7 @@ static uint64_t MapBarForUnit(uint64_t bar, uint64_t size) {
   uint64_t hi = (bar + size + kPage - 1) & ~(kPage - 1);
   uint64_t va = AllocateUpperVirtualAddress((hi - lo) / kPage);
   for (uint64_t a = lo; a < hi; a += kPage) {
-    Map4kPage(va + (a - lo), a, /*cache_disable=*/true, /*writethrough=*/true);
+    Map4kPage(va + (a - lo), a, PageType::kUncacheable);
   }
   return va + (bar - lo);
 }
@@ -574,7 +608,8 @@ static uint64_t MapBarForUnit(uint64_t bar, uint64_t size) {
 static void BuildVirtioNetPkg() {
   const VirtioNetFn& fn = gVirtioNet;
   uint64_t unit_bar = MapBarForUnit(fn.bar, fn.bar_size);
-  gVirtioNetObject = {fn.cfg, fn.bar, fn.bar_size, unit_bar, fn.bus, fn.dev, fn.fn};
+  gVirtioNetObject = {kDeviceObjectMagic, fn.cfg, fn.bar, fn.bar_size, unit_bar,
+                      fn.bus, fn.dev, fn.fn};
   DisplayString("virtio-net: BAR 4 mapped for the unit at ");
   DisplayUint64(unit_bar);
   DisplayString("\n");
@@ -604,52 +639,155 @@ static void BuildVirtioNetPkg() {
   }
 }
 
+// Fills gRtl8168Object and gRtl8168Pkg from gRtl8168, and shows the
+// package's words, as BuildVirtioNetPkg.
+static void BuildRtl8168Pkg() {
+  const Rtl8168Fn& fn = gRtl8168;
+  uint64_t unit_bar = MapBarForUnit(fn.bar, fn.bar_size);
+  gRtl8168Object = {kDeviceObjectMagic, fn.cfg, fn.bar, fn.bar_size, unit_bar,
+                    fn.bus, fn.dev, fn.fn};
+  DisplayString("rtl8168: BAR 2 mapped for the unit at ");
+  DisplayUint64(unit_bar);
+  DisplayString("\n");
+  SccRtl8168Pkg& pkg = gRtl8168Pkg;
+  pkg.dev = reinterpret_cast<uint64_t>(&gRtl8168Object);
+  pkg.mac_mar = unit_bar + kRtl8168RegMacMar;
+  pkg.tx_desc = unit_bar + kRtl8168RegTxDesc;
+  pkg.chip_cmd = unit_bar + kRtl8168RegChipCmd;
+  pkg.intr = unit_bar + kRtl8168RegIntr;
+  pkg.tx_rx_config = unit_bar + kRtl8168RegTxRxConfig;
+  pkg.cfg9346 = unit_bar + kRtl8168RegCfg9346;
+  pkg.phy_status = unit_bar + kRtl8168RegPhyStatus;
+  pkg.eri = unit_bar + kRtl8168RegEri;
+  pkg.ephyar = unit_bar + kRtl8168RegEphyar;
+  pkg.ocpdr = unit_bar + kRtl8168RegOcpdr;
+  pkg.gphy_ocp = unit_bar + kRtl8168RegGphyOcp;
+  pkg.rx_max_size = unit_bar + kRtl8168RegRxMaxSize;
+  pkg.cplus_cmd = unit_bar + kRtl8168RegCplusCmd;
+  pkg.rx_desc = unit_bar + kRtl8168RegRxDesc;
+  pkg.max_tx_packet = unit_bar + kRtl8168RegMaxTxPacket;
+  pkg.misc = unit_bar + kRtl8168RegMisc;
+  pkg.ticks_per_second = gTicksPerSecond;
+  static const char* const names[kSccRtl8168PkgWords] = {
+      "dev", "mac_mar", "tx_desc", "chip_cmd", "intr", "tx_rx_config",
+      "cfg9346", "phy_status", "eri", "ephyar", "ocpdr", "gphy_ocp",
+      "rx_max_size", "cplus_cmd", "rx_desc", "max_tx_packet", "misc",
+      "ticks_per_second"};
+  const uint64_t* words = reinterpret_cast<const uint64_t*>(&pkg);
+  for (uint64_t i = 0; i < kSccRtl8168PkgWords; ++i) {
+    DisplayString("rtl8168: package word ");
+    DisplayUint64(i);
+    DisplayString(" ");
+    DisplayString(names[i]);
+    DisplayString(" ");
+    DisplayUint64(words[i]);
+    DisplayString("\n");
+  }
+}
+
+// Sets up the IOMMU for the function `name` at id, if `have` (FindVirtioNet
+// or FindRtl8168 accepted it), and turns its bus mastering on; returns
+// whether it may be handed out, with its DMA domain in *domain (nullptr if
+// no device memory can be mapped for it). SetupDMAR runs either way: it
+// leaves every remapping unit alone when there is no function to hand out.
+// The function's domain gets tables for the device-memory pool's range,
+// with nothing mapped, before its bus mastering is turned on.
+static bool HandOutFunction(bool have, const PciFunctionId& id, const char* name,
+                            DmarDomain** domain) {
+  if (!SetupDMAR(have ? &id : nullptr) || !have) return false;
+  *domain = DmarDomainOf(id);
+  uint64_t pool_lo, pool_hi;
+  DevMemPoolRange(&pool_lo, &pool_hi);
+  if (pool_lo == pool_hi || !DmarPrepareRange(*domain, pool_lo, pool_hi)) {
+    DisplayString(name);
+    DisplayString(": no device memory can be mapped for it\n");
+    *domain = nullptr;
+  }
+  // Its context entry exists and translation is on: its DMA can only reach
+  // what its second-stage table maps.
+  StartBusMastering(id.segment, id.bus, id.dev, id.fn);
+  PollDmarFaults("bus mastering on");
+  return true;
+}
+
 // Finds and sets up the PCI functions raw units may use, before the APs
-// start, as MapRuntimeStartImage. A function is handed out only with the
-// IOMMU translating its DMA (SetupDMAR, which leaves every remapping unit
-// alone when there is no function to hand out).
+// start, as MapRuntimeStartImage: the RTL8168 for a unit that takes one,
+// else the virtio-net function (also for a unit without a start argument:
+// the device-memory self-test uses it). A function is handed out only with
+// the IOMMU translating its DMA (HandOutFunction). The device-memory pool
+// is reserved first.
 static void SetupPciFunctions() {
   if (kBoardIommuCheck) BoardIommuCheck();
+  DevMemReservePool(KRAKEN_DEVMEM_POOL_MB << 20);
+  DmarDomain* domain = nullptr;
+  if (kRawUnitStart == RawUnitStart::kRtl8168) {
+    gHaveRtl8168 = FindRtl8168(RtlFunctionSelector(), &gRtl8168);
+    const Rtl8168Fn& fn = gRtl8168;
+    PciFunctionId id = {fn.segment, fn.bus, fn.dev, fn.fn};
+    gHaveRtl8168 = HandOutFunction(gHaveRtl8168, id, "rtl8168", &domain);
+    if (!gHaveRtl8168) return;
+    BuildRtl8168Pkg();
+    DevMemAddDevice(reinterpret_cast<uint64_t>(&gRtl8168Object), domain);
+    return;
+  }
   gHaveVirtioNet = FindVirtioNet(&gVirtioNet);
   const VirtioNetFn& fn = gVirtioNet;
   PciFunctionId id = {fn.segment, fn.bus, fn.dev, fn.fn};
-  gHaveVirtioNet = SetupDMAR(gHaveVirtioNet ? &id : nullptr) && gHaveVirtioNet;
+  gHaveVirtioNet = HandOutFunction(gHaveVirtioNet, id, "virtio-net", &domain);
   if (!gHaveVirtioNet) return;
-  // Its context entry exists and translation is on: its DMA can only reach
-  // what its second-stage table maps.
-  StartBusMastering(fn.segment, fn.bus, fn.dev, fn.fn);
-  PollDmarFaults("bus mastering on");
   BuildVirtioNetPkg();
+  DevMemAddDevice(reinterpret_cast<uint64_t>(&gVirtioNetObject), domain);
 }
 
-/* What the raw unit takes as its start argument (build.sh, RAW_UNIT_START):
-   nothing (0), or the carved virtio-net package (1). */
-#if !defined(KRAKEN_RAW_UNIT_START_VIRTIO_NET)
-#error "build with runtime/efi/build.sh: it says what the raw unit's start argument is"
+/* The size of the device-memory pool in MiB (build.sh, DEVMEM_POOL_MB). */
+#if !defined(KRAKEN_DEVMEM_POOL_MB)
+#error "build with runtime/efi/build.sh: it says how large the device-memory pool is"
 #endif
-constexpr bool kRawUnitTakesVirtioNet = KRAKEN_RAW_UNIT_START_VIRTIO_NET;
+static_assert(KRAKEN_DEVMEM_POOL_MB >= 1 && KRAKEN_DEVMEM_POOL_MB <= 64);
 
 // The raw unit's start block (start.h), alone in a zeroed page, or nullptr
 // if the unit needs a function the stub did not accept: then it is not run.
 static const SccStartBlock* gStartBlock = nullptr;
 
 // Fills gStartBlock: n_words 0 for a unit without a start argument (hello1),
-// else the carved virtio-net package. Says why if the unit cannot start.
+// else the carved virtio-net or RTL8168 package. Says why if the unit
+// cannot start.
 static void BuildStartBlock() {
   auto* block = reinterpret_cast<SccStartBlock*>(AllocatePages(1));
   block->magic = kSccStartMagic;
-  if (!kRawUnitTakesVirtioNet) {
-    block->version = kSccStartVersion;
-    block->n_words = 0;
-  } else if (!gHaveVirtioNet) {
-    DisplayString("raw unit not started: it takes a virtio-net function, and none was accepted\n");
-    return;
-  } else {
-    block->version = kSccStartVersionVirtioNet;
-    block->n_words = kSccVirtioNetPkgWords;
-    block->devobj_lo = reinterpret_cast<uint64_t>(&gVirtioNetObject);
-    block->devobj_hi = reinterpret_cast<uint64_t>(&gVirtioNetObject + 1);
-    memcpy(block->words, &gVirtioNetPkg, sizeof(gVirtioNetPkg));
+  switch (kRawUnitStart) {
+    case RawUnitStart::kNone:
+      block->version = kSccStartVersion;
+      block->n_words = 0;
+      break;
+    case RawUnitStart::kVirtioNet:
+      if (!gHaveVirtioNet) {
+        DisplayString(
+            "raw unit not started: it takes a virtio-net function, and none was accepted\n");
+        return;
+      }
+      block->version = kSccStartVersionVirtioNet;
+      block->n_words = kSccVirtioNetPkgWords;
+      block->devobj_lo = reinterpret_cast<uint64_t>(&gVirtioNetObject);
+      block->devobj_hi = reinterpret_cast<uint64_t>(&gVirtioNetObject + 1);
+      memcpy(block->words, &gVirtioNetPkg, sizeof(gVirtioNetPkg));
+      break;
+    case RawUnitStart::kRtl8168:
+      if (!gHaveRtl8168) {
+        DisplayString(
+            "raw unit not started: it takes a 10ec:8168 function, and none was accepted\n");
+        return;
+      }
+      if (gRtl8168Pkg.ticks_per_second == 0) {
+        DisplayString("raw unit not started: the TSC rate is not known\n");
+        return;
+      }
+      block->version = kSccStartVersionRtl8168;
+      block->n_words = kSccRtl8168PkgWords;
+      block->devobj_lo = reinterpret_cast<uint64_t>(&gRtl8168Object);
+      block->devobj_hi = reinterpret_cast<uint64_t>(&gRtl8168Object + 1);
+      memcpy(block->words, &gRtl8168Pkg, sizeof(gRtl8168Pkg));
+      break;
   }
   DisplayString("start block at ");
   DisplayUint64(reinterpret_cast<uint64_t>(block));
@@ -665,8 +803,8 @@ uint8_t ConfigureBspLapic() {
   uint64_t lapic_base_phy = rdmsr(kApicBaseMsr);
   wrmsr(kApicBaseMsr, (lapic_base_phy & ~0xFFFFULL) | kApicBaseMsrEnable);
   auto lapic_vaddr = AllocateVirtualAddress(1);
-  auto lapic_base =
-      (volatile uint32_t*)Map4kPage(lapic_vaddr, lapic_base_phy, true, true);
+  auto lapic_base = (volatile uint32_t*)Map4kPage(lapic_vaddr, lapic_base_phy,
+                                                  PageType::kUncacheable);
   // auto lapic_version = lapic_base[kLapicVersion];
   // auto lapic_version_s = (LocalApicVersion*)&lapic_version;
   uint8_t bsp_id;
@@ -779,7 +917,7 @@ extern "C" void InterruptStub(uint64_t vector) {
 void SetupCommonTables() {
   auto table_page = AllocateVirtualAddress(1);
   auto table_phy = AllocatePages(1);
-  void* tables = Map4kPage(table_page, table_phy, false, false);
+  void* tables = Map4kPage(table_page, table_phy, PageType::kWriteBack);
   gCurrentGDT = (uint64_t*)tables;
   gCurrentGDT[0] = 0;
   gCurrentGDT[1] = 0x00209A0000000000ULL;
@@ -788,8 +926,8 @@ void SetupCommonTables() {
 
   auto idt_page = AllocateVirtualAddress(1);
   auto idt_phy = AllocatePages(1);
-  auto* idt_base =
-      (InterruptDescriptor64*)Map4kPage(idt_page, idt_phy, false, false);
+  auto* idt_base = (InterruptDescriptor64*)Map4kPage(idt_page, idt_phy,
+                                                     PageType::kWriteBack);
   void* all_isrs[] = {ISR_ALL(ISR_MKARR)};
   for (size_t i = 0; i < 256; ++i) {
     idt_base[i].offset_1 = (uint64_t)all_isrs[i] & 0xFFFF;
@@ -809,8 +947,8 @@ void AllocEarlySlab(size_t pages, uint8_t** slab, uint8_t** slab_limit,
       upper ? AllocateUpperVirtualAddress(16) : AllocateVirtualAddress(16);
   auto small_alloc_phy = AllocatePages(16);
   for (size_t s = 0; s < pages; ++s) {
-    Map4kPage(small_alloc_page + s * 4096, small_alloc_phy + s * 4096, false,
-              false);
+    Map4kPage(small_alloc_page + s * 4096, small_alloc_phy + s * 4096,
+              PageType::kWriteBack);
   }
   *slab = (uint8_t*)small_alloc_page;
   *slab_limit = *slab + pages * 4096;
@@ -828,7 +966,8 @@ void SetupStacksAndTables(Cpu& cpu) {
   auto stack_bottom = AllocateUpperVirtualAddress(kStackPages);
   auto stack_phy = AllocatePages(kStackPages);
   for (size_t s = 0; s < kStackPages; ++s) {
-    Map4kPage(stack_bottom + s * 4096, stack_phy + s * 4096, false, false);
+    Map4kPage(stack_bottom + s * 4096, stack_phy + s * 4096,
+              PageType::kWriteBack);
   }
   cpu.stack_top = stack_bottom + kStackPages * 4096;
 
@@ -836,14 +975,14 @@ void SetupStacksAndTables(Cpu& cpu) {
   auto isr_stack_bottom = AllocateVirtualAddress(kIsrStackPages);
   auto isr_stack_phy = AllocatePages(kIsrStackPages);
   for (size_t s = 0; s < kIsrStackPages; ++s) {
-    Map4kPage(isr_stack_bottom + s * 4096, isr_stack_phy + s * 4096, false,
-              false);
+    Map4kPage(isr_stack_bottom + s * 4096, isr_stack_phy + s * 4096,
+              PageType::kWriteBack);
   }
   cpu.isr_stack_top = isr_stack_bottom + kIsrStackPages * 4096;
 
   auto table_page = AllocateVirtualAddress(1);
   auto table_phy = AllocatePages(1);
-  void* tables = Map4kPage(table_page, table_phy, false, false);
+  void* tables = Map4kPage(table_page, table_phy, PageType::kWriteBack);
   auto* tss = (TaskStateSegment*)tables;
   tss->iopb = sizeof(TaskStateSegment);
   tss->rsp[0].low = cpu.stack_top;
@@ -888,8 +1027,8 @@ void SetupApLapics() {
       cpu.cpu_id = record->lapic.processor_id;
       if (!cpu.lapic) {
         auto ap_lapic_vaddr = AllocateVirtualAddress(1);
-        cpu.lapic =
-            (volatile uint32_t*)Map4kPage(ap_lapic_vaddr, 0, true, true);
+        cpu.lapic = (volatile uint32_t*)Map4kPage(ap_lapic_vaddr, 0,
+                                                  PageType::kUncacheable);
       }
       SetupStacksAndTables(cpu);
     }
@@ -1019,14 +1158,147 @@ void WakeupAPs(uint8_t bsp_id) {
   DisplayString(" total CPUs online\n");
 }
 
+// Flushes the whole TLB, global entries included: by clearing and setting
+// CR4.PGE if it is set, else by reloading CR3 (SDM 14.11.8 steps 6 and 7),
+// which flushes everything only because CR4.PCIDE is clear
+// (CheckPagingMode).
+static void FlushTlb() {
+  uint64_t cr4 = readcr4();
+  if (cr4 & kCr4Pge) {
+    writecr4(cr4 & ~kCr4Pge);
+    writecr4(cr4);
+  } else {
+    writecr3(readcr3());
+  }
+}
+
+// Loads kKrakenPat (x64.h) into the BSP's IA32_PAT; the APs load it in
+// ap_entry.asm before they enable paging, and check it in CpuEntryPoint.
+// Reads the firmware's value first and prints it, before any check, so that
+// a refusal always shows it; refuses if it holds a reserved type, or if a
+// live mapping selects an entry whose type would change (entry 5 at least,
+// unless the firmware already made it WC).
+// SDM 14.12.4 asks for the invalidation of every affected TLB entry and
+// paging-structure cache, and cache flushes where needed, for example by
+// the procedure of SDM 14.11.8; this is that procedure on one CPU without
+// the MTRR steps: interrupts masked, no-fill cache mode (CR0.CD=1, NW=0),
+// WBINVD, TLB flush, the write, WBINVD and TLB flush again, then normal
+// cache mode.
+uint64_t gFirmwarePat = 0;
+
+void ProgramPat() {
+  uint32_t eax, ebx, ecx, edx;
+  __cpuid(1, eax, ebx, ecx, edx);
+  if ((edx & (1u << 16)) == 0) PANIC("no PAT (CPUID.01H:EDX[16] clear)");
+  uint64_t old_pat = rdmsr(kPatMsr);
+  gFirmwarePat = old_pat;
+  uint8_t changed = 0;  // bit i: entry i gets another type
+  for (unsigned i = 0; i < 8; ++i) {
+    if (((old_pat ^ kKrakenPat) >> (8 * i)) & 0xFF) changed |= 1u << i;
+  }
+  DisplayString("IA32_PAT ");
+  DisplayHex(old_pat, 16);
+  DisplayString(old_pat == kPatPowerUp ? ": the power-up value" : ": the firmware's value");
+  DisplayString(", entries changed (bit mask) ");
+  DisplayUint64(changed);
+  DisplayString("\n");
+  for (unsigned i = 0; i < 8; ++i) {
+    uint64_t t = (old_pat >> (8 * i)) & 0xFF;
+    // Valid types: 0 UC, 1 WC, 4 WT, 5 WP, 6 WB, 7 UC- (SDM Table 14-10).
+    if (t == 2 || t == 3 || t > 7) PANIC("the firmware's IA32_PAT holds a reserved type");
+  }
+  uint64_t va, entry;
+  unsigned index;
+  if (changed != 0 && FindPatIndexUser(changed, &va, &entry, &index)) {
+    DisplayString("page ");
+    DisplayUint64(va);
+    DisplayString(" entry ");
+    DisplayUint64(entry);
+    DisplayString(" selects PAT entry ");
+    DisplayUint64(index);
+    DisplayString(": type ");
+    DisplayUint64((old_pat >> (8 * index)) & 0xFF);
+    DisplayString(" would become ");
+    DisplayUint64((kKrakenPat >> (8 * index)) & 0xFF);
+    DisplayString("\n");
+    if (index == kPatWcIndex) {
+      PANIC("a mapping selects PAT entry 5, which would become WC");
+    }
+    PANIC("a mapping selects a PAT entry whose type would change");
+  }
+  disable_interrupts();
+  uint64_t cr0 = readcr0();
+  writecr0((cr0 | kCr0Cd) & ~kCr0Nw);
+  _wbinvd();
+  FlushTlb();
+  wrmsr(kPatMsr, kKrakenPat);
+  _wbinvd();
+  FlushTlb();
+  writecr0(cr0 & ~(kCr0Cd | kCr0Nw));
+  if (rdmsr(kPatMsr) != kKrakenPat) PANIC("IA32_PAT did not take the value");
+}
+
+#ifdef KRAKEN_FB_SELFTEST
+// The framebuffer self-test on every CPU: once the BSP sets
+// gFbSelfTestCpus (the number of CPUs), each CPU takes a ticket k and draws
+// the rows y % n == k through its own write-combining mapping, then counts
+// itself done; the BSP waits for all of them and reports.
+volatile uint32_t gFbSelfTestCpus;
+uint32_t gFbSelfTestTicket;
+uint32_t gFbSelfTestDone;
+
+static void FbSelfTestOnThisCpu(bool is_bsp) {
+  uint32_t n;
+  while ((n = gFbSelfTestCpus) == 0) cpu_relax();
+  uint32_t k = __atomic_fetch_add(&gFbSelfTestTicket, 1, __ATOMIC_ACQ_REL);
+  DrawSelfTestRows(k, n);  // ends with SFENCE
+  __atomic_fetch_add(&gFbSelfTestDone, 1, __ATOMIC_RELEASE);
+  if (is_bsp) {
+    while (__atomic_load_n(&gFbSelfTestDone, __ATOMIC_ACQUIRE) != n) {
+      cpu_relax();
+    }
+    DisplayString("fbtest drawn by ");
+    DisplayUint64(n);
+    DisplayString(" CPUs\n");
+    EndSelfTest();
+  }
+}
+#endif
+
+// Refuses the paging modes the stub's page-table code does not handle.
+// Map4kPage, Map2MPage, FindPatIndexUser, Leaf4kEntry and
+// MapWriteCombining walk four levels from CR3: with CR4.LA57 set the root
+// is a fifth level (SDM 2.5, 5.5). FlushTlb reloads CR3 when CR4.PGE is
+// clear, which with CR4.PCIDE set invalidates only the current PCID's
+// entries (SDM 5.10.4.1).
+static void CheckPagingMode() {
+  uint64_t cr4 = readcr4();
+  if (cr4 & kCr4La57) PANIC("5-level paging (CR4.LA57) is not supported");
+  if (cr4 & kCr4Pcide) PANIC("PCIDs (CR4.PCIDE) are not supported");
+}
+
 void Handoff() {
   memset(&gCpus, 0, sizeof(Cpu) * 256);
+  CheckPagingMode();
+  CheckMtrrs();
   // Before anything is mapped (x64_mmu.h).
   MirrorLowerHalf();
-  SetBspPat();
+  // Before anything is mapped uncached: the LAPIC, the ECAM ranges and
+  // device BARs all are.
+  ProgramPat();
+  MapWriteCombining(reinterpret_cast<uint64_t>(video_base), video_size);
   SetupBootstrap();
   MapRuntimeStartImage();
   SetupPciFunctions();
+#if KRAKEN_DEVMEM_SELFTEST
+  // DEVMEM_SELFTEST=1 (build.sh): the device-memory self-test, on the
+  // virtio-net function; the unit then runs as usual.
+  if (gHaveVirtioNet) {
+    DevMemSelfTest(gVirtioNet, reinterpret_cast<uint64_t>(&gVirtioNetObject));
+  } else {
+    DisplayString("devmem selftest: no virtio-net function; done, failures 1\n");
+  }
+#endif
   BuildStartBlock();
   _wbinvd();
   auto bsp_id = ConfigureBspLapic();
@@ -1037,6 +1309,10 @@ void Handoff() {
   PollDmarFaults("before the unit runs");
   WakeupAPs(bsp_id);
   DisplayString("EnterRuntime() on BSP\n");
+#ifdef KRAKEN_FB_SELFTEST
+  BeginSelfTest();
+  gFbSelfTestCpus = static_cast<uint32_t>(gAwakeCpus);
+#endif
   EnterRuntime((uint64_t)&gCpus[0], &gCpus[1] - &gCpus[0]);
   halt_forever();
 }
@@ -1077,10 +1353,18 @@ extern "C" void CpuEntryPoint(Cpu* self) {
   wrmsr(kGsBaseMSR, (uint64_t)self);
   wrmsr(kKernelGsBaseMSR, (uint64_t)self);
   wrmsr(kFsBaseMSR, 0);  // FS is the TCB
+  // ap_entry.asm loaded it before paging. Checked before this CPU draws on
+  // the framebuffer, whose write-combining mapping selects PAT entry 5 of
+  // this value; the LAPIC's uncached mapping below relies on it too.
+  if (!self->is_bsp && rdmsr(kPatMsr) != kKrakenPat) {
+    PANIC("an AP's IA32_PAT differs");
+  }
+#ifdef KRAKEN_FB_SELFTEST
+  // First, before this CPU draws anything else.
+  FbSelfTestOnThisCpu(self->is_bsp);
+#endif
   
   if (!self->is_bsp) {
-    // Before the LAPIC's uncached mapping below is used.
-    SetPat();
     //bfi::DisplayString(">>>>>>>>>>>>>>>> ap entry point ");
     //DV(self);
     // On the off chance that the local apic is at a different physical address,
@@ -1090,8 +1374,8 @@ extern "C" void CpuEntryPoint(Cpu* self) {
                (lapic_base_phy & ~0xFFFFULL) | kApicBaseMsrEnable);
     // This is safe as long as no_alloc is true.
     self->lapic = (uint32_t* volatile)Map4kPage(
-        (uint64_t)self->lapic, lapic_base_phy, true, true, /*remap_ok=*/true,
-        /*no_alloc=*/true);
+        (uint64_t)self->lapic, lapic_base_phy, PageType::kUncacheable,
+        /*remap_ok=*/true, /*no_alloc=*/true);
     ResetApic(self);
     self->lapic[kLapicTimerInitialCount] = 1;  // arm timer
   } else {

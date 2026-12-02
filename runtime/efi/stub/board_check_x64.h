@@ -9,7 +9,7 @@
 constexpr bool kBoardIommuCheck = KRAKEN_BOARD_IOMMU_CHECK;
 
 // Does to the function BOARD_IOMMU_DEVICE (build.sh; default the Realtek
-// 10ec:8168) what the stub does to the virtio-net function it hands out:
+// 10ec:8168; the first one, or the one RTL_FUNCTION names) what the stub does to the virtio-net function it hands out:
 // bus mastering off on every function, relaxed ordering and no snoop off,
 // its remapping unit set up with an empty second-stage table (unless that
 // unit also covers the display, which must stay as the firmware left it),

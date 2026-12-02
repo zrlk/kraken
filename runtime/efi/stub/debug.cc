@@ -68,9 +68,12 @@ __attribute__((noinline)) void debug_wait() {
 #endif
 
 uint32_t* video_base;
+uint64_t video_size;
 uint32_t video_hres;
 uint32_t video_vres;
 uint32_t video_stride;
+/* GOP's PixelRedGreenBlueReserved8BitPerColor: red in the low byte. */
+static bool video_rgb;
 
 uint32_t gCursorX = 0;
 uint32_t gCursorY = 0;
@@ -138,6 +141,10 @@ static GlyphBits GetBitsForCharacter(uint32_t c) {
   return GetBitsForCharacter('?');
 }
 
+#ifdef KRAKEN_FB_SELFTEST
+static volatile bool fb_selftest_started = false;
+#endif
+
 /* PlotCharacter with each glyph pixel drawn as an s x s block. */
 static uint32_t PlotScaled(uint32_t ox, uint32_t oy, uint32_t c, uint32_t fg,
                            uint32_t bg, uint32_t s) {
@@ -145,6 +152,9 @@ static uint32_t PlotScaled(uint32_t ox, uint32_t oy, uint32_t c, uint32_t fg,
   auto [bp, wide] = GetBitsForCharacter(c);
   uint32_t width = (wide ? 16 : 8) * s;
   if (ox + width > video_hres) return 0;
+#ifdef KRAKEN_FB_SELFTEST
+  if (fb_selftest_started) return width;
+#endif
   int bit = 0;
   for (uint32_t y = 0; y < 16; ++y) {
     for (uint32_t x = 0; x < width / s; ++x) {
@@ -160,6 +170,7 @@ static uint32_t PlotScaled(uint32_t ox, uint32_t oy, uint32_t c, uint32_t fg,
       }
     }
   }
+  write_combining_fence();
   return width;
 }
 
@@ -169,6 +180,9 @@ uint32_t PlotCharacter(uint32_t ox, uint32_t oy, uint32_t c, uint32_t fg,
 }
 
 void DisplayClear(uint32_t scale) {
+#ifdef KRAKEN_FB_SELFTEST
+  if (!fb_selftest_started)
+#endif
   for (uint32_t y = 0; y < video_vres; ++y) {
     for (uint32_t x = 0; x < video_hres; ++x) video_base[video_stride * y + x] = 0;
   }
@@ -214,18 +228,73 @@ EFI_STATUS InitVideo(EFI_SYSTEM_TABLE* system_table) {
                                        (CHAR16*)L"Invalid pixel format.\r\n");
     return EFI_INVALID_PARAMETER;
   }
-  bool video_rgb =
+  video_rgb =
       gop->Mode->Info->PixelFormat == PixelRedGreenBlueReserved8BitPerColor;
-  (void)video_rgb;
   video_base = (UINT32*)gop->Mode->FrameBufferBase;
-  auto video_size = gop->Mode->FrameBufferSize;
-  (void)video_size;
+  video_size = gop->Mode->FrameBufferSize;
   video_hres = gop->Mode->Info->HorizontalResolution;
   video_vres = gop->Mode->Info->VerticalResolution;
   video_stride = gop->Mode->Info->PixelsPerScanLine;
 
   return EFI_SUCCESS;
 }
+
+#ifdef KRAKEN_FB_SELFTEST
+/* The pattern's colour at (x, y), as 0xRRGGBB: red = x mod 256, green =
+   y mod 256, blue = the high bits of x and y (x / 256 + 16 * (y / 256),
+   which tells apart the 256-pixel tiles) xor 0x5A; white on the outermost
+   rows and columns, so that a lost edge shows. runtime/efi/qemu_fbtest.py
+   computes the same function. */
+static uint32_t SelfTestColor(uint32_t x, uint32_t y) {
+  if (x == 0 || y == 0 || x + 1 == video_hres || y + 1 == video_vres)
+    return 0xFFFFFF;
+  uint32_t blue = ((x >> 8) | ((y >> 8) << 4)) ^ 0x5A;
+  return ((x & 0xFF) << 16) | ((y & 0xFF) << 8) | (blue & 0xFF);
+}
+
+void BeginSelfTest() { fb_selftest_started = true; }
+
+void DrawSelfTestRows(uint32_t k, uint32_t n) {
+  for (uint32_t y = k; y < video_vres; y += n) {
+    uint32_t* row = video_base + static_cast<uint64_t>(video_stride) * y;
+    /* Odd columns first, then even ones: every 64-byte line of the row is
+       written partially, twice, which a write-combining buffer must merge
+       or flush in pieces. */
+    for (uint32_t pass = 1; pass <= 2; ++pass) {
+      for (uint32_t x = pass & 1; x < video_hres; x += 2) {
+        uint32_t c = SelfTestColor(x, y);
+        /* GOP's BGR format holds 0xRRGGBB as is; RGB swaps red and blue. */
+        if (video_rgb)
+          c = ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF);
+        row[x] = c;
+      }
+    }
+  }
+  write_combining_fence();
+}
+
+void EndSelfTest() {
+  DisplayString("fbtest done ");
+  DisplayUint64(video_hres);
+  DisplayString("x");
+  DisplayUint64(video_vres);
+  DisplayString(" stride ");
+  DisplayUint64(video_stride);
+  DisplayString(video_rgb ? " rgb" : " bgr");
+  DisplayString(" base ");
+  DisplayUint64(reinterpret_cast<uint64_t>(video_base));
+  DisplayString(" size ");
+  DisplayUint64(video_size);
+#if defined(__x86_64__)
+  /* The IA32_PAT this CPU runs with (SDM 14.12.2), read back rather than
+     taken from kKrakenPat, so that qemu_fbtest.py checks the type the
+     framebuffer's PAT entry 5 really selects. */
+  DisplayString(" pat ");
+  DisplayUint64(rdmsr(kPatMsr));
+#endif
+  DisplayString("\n");
+}
+#endif
 
 void DisplayString(const char* st) {
   uint64_t n = 0;
@@ -237,7 +306,6 @@ void DisplayChars(const char* st, uint64_t n) {
   const char* end = st + n;
   while (st < end) {
     char c = st[0];
-    SerialPutc(c);
     if (c == '\r') {  // back to the start of the line, to overwrite it
       gCursorX = 0;
     } else if (c == '\n') {
@@ -254,10 +322,13 @@ void DisplayChars(const char* st, uint64_t n) {
         if (gCursorY + 16 * gScale - 1 > video_vres) {
           gCursorY = 0;
         }
-        continue;
+        continue;  // the same character again, on the new line
       }
       gCursorX += w;
     }
+    // Once per character, when it is consumed: a glyph that does not fit
+    // goes round the loop again (above), and must not reach the port twice.
+    SerialPutc(c);
     ++st;
   }
 }
@@ -274,6 +345,15 @@ void DisplayUint64(uint64_t v) {
     st[15 - i] = hexdigits[s];
   }
   DisplayString(nonzero);
+}
+
+void DisplayHex(uint64_t v, int digits) {
+  char s[17];
+  for (int i = 0; i < digits; ++i) {
+    s[digits - 1 - i] = "0123456789abcdef"[(v >> (4 * i)) & 0xF];
+  }
+  s[digits] = 0;
+  DisplayString(s);
 }
 
 void Panic(const char* msg) {

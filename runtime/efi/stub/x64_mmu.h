@@ -127,12 +127,45 @@ uint64_t Allocate2MVirtualAddress(uint64_t pages);
    hands out lower-half addresses, for shared memory and the kernel's own. */
 uint64_t AllocateUpperVirtualAddress(uint64_t pages);
 uint64_t PhysicalAddressForVirtualAddress(uint64_t virtual_address);
+/* The memory type of a page Map4kPage or Map2MPage maps. The entry's PAT
+   bit stays clear, and PCD and PWT select (SDM Table 14-11) PAT entry 0,
+   write-back, or entry 3, strong uncacheable, under kKrakenPat (x64.h).
+   Entries 1 (WT) and 2 (UC-) cannot be asked for: UC- is not a type the
+   MTRRs leave alone (an MTRR WC or WP range makes it WC, SDM Table 14-7),
+   so a register window mapped with it could become write-combining. */
+enum class PageType {
+  kWriteBack,    // PCD=0 PWT=0: PAT entry 0, WB
+  kUncacheable,  // PCD=1 PWT=1: PAT entry 3, UC
+};
 void* Map2MPage(uint64_t virtual_address, uint64_t physical_address,
-                bool cache_disable, bool writethrough, bool remap_ok = false,
-                bool no_alloc = false);
+                PageType type, bool remap_ok = false, bool no_alloc = false);
 void* Map4kPage(uint64_t virtual_address, uint64_t physical_address,
-                bool cache_disable, bool writethrough, bool remap_ok = false,
-                bool no_alloc = false);
+                PageType type, bool remap_ok = false, bool no_alloc = false);
+/* Reads the MTRRs (SDM 14.11) and refuses (panics) if a write-combining
+   range overlaps the memory map InitMMU saw or the local APIC's page: MTRR
+   WC turns the WB of the firmware's tables, and UC-, into WC (SDM Table
+   14-7). The framebuffer needs no check: PAT WC is WC under every MTRR
+   type. */
+void CheckMtrrs();
+/* Finds a present leaf entry (a 4 KB, 2 MB or 1 GB page) in the live page
+   tables that selects one of the PAT entries in index_mask (bit i: entry
+   i; SDM 14.12.3); on success sets the page's address, the entry and the
+   PAT entry it selects, and returns true. */
+bool FindPatIndexUser(uint8_t index_mask, uint64_t* virtual_address,
+                      uint64_t* entry, unsigned* index);
+/* Remaps the identity-mapped [address, address + size), rounded out to
+   whole pages, write-combining (PAT entry kPatWcIndex), in place: the pages
+   keep their virtual addresses, so no second mapping of them exists. 1 GB
+   and 2 MB pages around the range are split. The order is the one SDM
+   14.12.4 gives for turning a cacheable mapping into WC: the old entries
+   not present, their TLB entries flushed, the new entries, then WBINVD.
+   Call with interrupts masked, before the APs start, with IA32_PAT already
+   holding kKrakenPat; nothing may touch the range meanwhile. */
+void MapWriteCombining(uint64_t address, uint64_t size);
+/* Whether every page of [lo, hi) (whole pages) is mapped at its own
+   address (virtual = physical), writable, with PAT entry 0 (write-back
+   under kKrakenPat), in the live page tables. */
+bool IdentityMappedWriteBack(uint64_t lo, uint64_t hi);
 /* Clears the writable bit of a page Map4kPage mapped. Supervisor writes
    fault on it only while CR0.WP is set, as the firmware leaves it. */
 void Set4kPageReadOnly(uint64_t virtual_address);

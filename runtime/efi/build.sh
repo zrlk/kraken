@@ -14,6 +14,16 @@
 # Output: .lake/efi/<isa>/stub.efi, and .lake/efi/<isa>/esp.img: a raw FAT16
 #         image with /EFI/BOOT/BOOT{X64,AA64}.EFI (runtime/efi/mkesp.py) to
 #         attach to QEMU or write to a USB stick.
+# FB_SELFTEST=1 builds the framebuffer self-test images, into
+#         .lake/efi/<isa>-fbtest/ (<isa>-debug-fbtest/ with DEBUG=1):
+#         KRAKEN_FB_SELFTEST, which makes the stub draw a test pattern once
+#         the framebuffer is mapped write-combining (DrawSelfTestPattern,
+#         stub/debug.cc), for runtime/efi/qemu_fbtest.py to check.
+# DEVMEM_SELFTEST=1 (x64 only) builds the device-memory self-test image, into
+#         .lake/efi/x64-devmem/: KRAKEN_DEVMEM_SELFTEST, which makes the stub
+#         drive the virtio-net function through device memory it creates
+#         and maps with kernel routines 14-16, before the unit runs
+#         (stub/devmem_selftest_x64.h), for qemu_smoke.py --devmem to check.
 # DEBUG=1 builds the debug images instead, into .lake/efi/<isa>-debug/: -O0,
 #         DWARF kept in the PE (lld-link /debug:dwarf; gdb reads it, a PDB
 #         would not do), and KRAKEN_DEBUG, which makes the stub wait for a
@@ -21,15 +31,29 @@
 # RAW_UNIT=FILE embeds FILE in the x64 image instead of hello1: an x86-64
 #         executable of `scc --host raw`, linked like hello1
 #         (Scc/Test/elf/raw.ld). The image's output path stays the same.
-# RAW_UNIT_START=none|virtio-net says what that unit takes as its start
-#         argument (stub/start.h): none (the default; hello1), or the
+# RAW_UNIT_START=none|virtio-net|rtl8168 says what that unit takes as its
+#         start argument (stub/start.h): none (the default; hello1), the
 #         carved virtio-net package, which the stub fills in from the
-#         virtio-net function it found; without one it does not start the
-#         unit.
+#         virtio-net function it found, or (x64 only) the carved RTL8168
+#         package, filled in from a Realtek 10ec:8168 function; without the
+#         function it does not start the unit.
+# RTL_FUNCTION=BB:DD.F (hex bus, device and function numbers, as 02:00.0)
+#         names the 10ec:8168 function that RAW_UNIT_START=rtl8168 and the
+#         board IOMMU check (BOARD_IOMMU_CHECK=1) take; a function that is
+#         not the one asked for there is refused. The default (empty) is the
+#         first 10ec:8168 (BOARD_IOMMU_DEVICE) found. Only with one of the
+#         two.
 # GC_DUMP=1 makes the x64 image print a safe-point dump (stub/gctab_x64.h,
 #         SccDumpSafePoint) each time the unit calls scc_rt_alloc or
 #         scc_rt_print, and one synthetic dump at the unit's entry; the
 #         default (0) prints none (qemu_smoke.py --gc-dump checks it).
+# DEVMEM_POOL_MB=N (1 to 64, default 4) sets the size of the x64 image's
+#         device-memory pool (stub/devmem_x64.h), reserved at boot, from
+#         which units create the memory they hand to devices.
+# HEAP_MB=N (1 to 4095, default 64, scc's default heapBytes) sets the x64
+#         image's heap budget (stub/runtime_x64.h, the heap counter): what
+#         scc_rt_alloc and device-memory creation may take together. Give
+#         the unit's heapBytes (scc's --layout) in MiB.
 # BOARD_IOMMU_CHECK=1 builds the x64 image for the board IOMMU check
 #         (stub/board_check_x64.h): instead of handing out a virtio-net
 #         function and running the unit, it sets up the IOMMU for the
@@ -71,6 +95,7 @@ LLDLINK=${LLDLINK:-lld-link}
 NASM=${NASM:-nasm}
 HOSTCXX=${HOSTCXX:-clang++}
 DEBUG=${DEBUG:-0}
+FB_SELFTEST=${FB_SELFTEST:-0}
 FONT=$ROOT/runtime/efi/stub/unifont_all-17.0.05.hex.gz
 RAW_UNIT=${RAW_UNIT:-$ROOT/Scc/Test/elf/hello1rawx64/hello1}
 # .incbin takes the path as written; make it absolute and check it here.
@@ -85,6 +110,18 @@ BOARD_IOMMU_DEVICE=${BOARD_IOMMU_DEVICE:-10ec:8168}
 BOARD_READOUTS=${BOARD_READOUTS:-1}
 case "$BOARD_READOUTS" in 0|1) ;; *) echo "BOARD_READOUTS: 0 or 1, not $BOARD_READOUTS" >&2; exit 2 ;; esac
 BOARD_DMA_TEST=${BOARD_DMA_TEST:-1}
+DEVMEM_POOL_MB=${DEVMEM_POOL_MB:-4}
+HEAP_MB=${HEAP_MB:-64}
+case "$HEAP_MB" in
+  [1-9]|[1-9][0-9]|[1-9][0-9][0-9]|[1-3][0-9][0-9][0-9]|40[0-8][0-9]|409[0-5]) ;;
+  *) echo "HEAP_MB: 1 to 4095, not $HEAP_MB" >&2; exit 2 ;;
+esac
+DEVMEM_SELFTEST=${DEVMEM_SELFTEST:-0}
+case "$DEVMEM_SELFTEST" in 0|1) ;; *) echo "DEVMEM_SELFTEST: 0 or 1, not $DEVMEM_SELFTEST" >&2; exit 2 ;; esac
+case "$DEVMEM_POOL_MB" in
+  [1-9]|[1-5][0-9]|6[0-4]) ;;
+  *) echo "DEVMEM_POOL_MB: 1 to 64, not $DEVMEM_POOL_MB" >&2; exit 2 ;;
+esac
 case "$BOARD_DMA_TEST" in 0|1) ;; *) echo "BOARD_DMA_TEST: 0 or 1, not $BOARD_DMA_TEST" >&2; exit 2 ;; esac
 BOARD_COUNTDOWN_S=${BOARD_COUNTDOWN_S:-60}
 if ! [[ "$BOARD_COUNTDOWN_S" =~ ^[0-9]{1,2}$ ]]; then
@@ -94,10 +131,27 @@ if ! [[ "$BOARD_IOMMU_DEVICE" =~ ^[0-9a-fA-F]{4}:[0-9a-fA-F]{4}$ ]]; then
   echo "BOARD_IOMMU_DEVICE: vendor:device in hex (as 10ec:8168), not $BOARD_IOMMU_DEVICE" >&2; exit 2
 fi
 case "$RAW_UNIT_START" in
-  none) RAW_UNIT_START_VIRTIO_NET=0 ;;
-  virtio-net) RAW_UNIT_START_VIRTIO_NET=1 ;;
-  *) echo "RAW_UNIT_START: none or virtio-net, not $RAW_UNIT_START" >&2; exit 2 ;;
+  none) RAW_UNIT_START_KIND=0 ;;
+  virtio-net) RAW_UNIT_START_KIND=1 ;;
+  rtl8168) RAW_UNIT_START_KIND=2 ;;
+  *) echo "RAW_UNIT_START: none, virtio-net or rtl8168, not $RAW_UNIT_START" >&2; exit 2 ;;
 esac
+RTL_FUNCTION=${RTL_FUNCTION:-}
+RTL_FUNCTION_FLAGS=(-DKRAKEN_RTL_FUNCTION=0 -DKRAKEN_RTL_FUNCTION_BUS=0
+                    -DKRAKEN_RTL_FUNCTION_DEV=0 -DKRAKEN_RTL_FUNCTION_FN=0)
+if [ -n "$RTL_FUNCTION" ]; then
+  if ! [[ "$RTL_FUNCTION" =~ ^([0-9a-fA-F]{2}):([01][0-9a-fA-F])\.([0-7])$ ]]; then
+    echo "RTL_FUNCTION: bus:device.function in hex (as 02:00.0; device at most 1f), not $RTL_FUNCTION" >&2
+    exit 2
+  fi
+  if [ "$RAW_UNIT_START" != rtl8168 ] && [ "$BOARD_IOMMU_CHECK" != 1 ]; then
+    echo "RTL_FUNCTION: only with RAW_UNIT_START=rtl8168 or BOARD_IOMMU_CHECK=1" >&2
+    exit 2
+  fi
+  RTL_FUNCTION_FLAGS=(-DKRAKEN_RTL_FUNCTION=1 "-DKRAKEN_RTL_FUNCTION_BUS=0x${BASH_REMATCH[1]}"
+                      "-DKRAKEN_RTL_FUNCTION_DEV=0x${BASH_REMATCH[2]}"
+                      "-DKRAKEN_RTL_FUNCTION_FN=${BASH_REMATCH[3]}")
+fi
 
 CFLAGS_COMMON=(
   -std=c++20 -O2 -Wall -Wextra -Werror
@@ -155,16 +209,27 @@ isa_config() {
     d=$OUT/$1-debug
     cflags+=(-O0 -gdwarf -DKRAKEN_DEBUG)
   fi
+  if [ "$FB_SELFTEST" = 1 ]; then
+    d=$d-fbtest
+    cflags+=(-DKRAKEN_FB_SELFTEST)
+  fi
   # stub.cc and debug.cc are ISA-independent; stub_<isa>.cc holds the rest,
   # with x64_mmu.cc, runtime_x64.cc and pci_x64.cc on x64.
   srcs=(stub debug "stub_$1")
   if [ "$1" = x64 ]; then
-    srcs+=(x64_mmu runtime_x64 pci_x64 dmar_x64 board_check_x64 gctab_x64)
+    srcs+=(x64_mmu runtime_x64 pci_x64 dmar_x64 devmem_x64 board_check_x64 gctab_x64)
+    if [ "$DEVMEM_SELFTEST" = 1 ]; then
+      d=$d-devmem
+      srcs+=(devmem_selftest_x64)
+    fi
+    cflags+=("-DKRAKEN_DEVMEM_SELFTEST=$DEVMEM_SELFTEST")
     cflags+=("-DKRAKEN_AP_ENTRY=\"$d/ap_entry.bin\"")
     # stub_x64.cc embeds the raw unit (RawUnit).
     cflags+=("-DKRAKEN_RAW_UNIT=\"$RAW_UNIT\"")
-    cflags+=("-DKRAKEN_RAW_UNIT_START_VIRTIO_NET=$RAW_UNIT_START_VIRTIO_NET")
+    cflags+=("-DKRAKEN_RAW_UNIT_START=$RAW_UNIT_START_KIND" "${RTL_FUNCTION_FLAGS[@]}")
     cflags+=("-DKRAKEN_GC_DUMP=$GC_DUMP")
+    cflags+=("-DKRAKEN_DEVMEM_POOL_MB=$DEVMEM_POOL_MB")
+    cflags+=("-DKRAKEN_HEAP_MB=$HEAP_MB")
     cflags+=("-DKRAKEN_BOARD_IOMMU_CHECK=$BOARD_IOMMU_CHECK")
     cflags+=("-DKRAKEN_BOARD_IOMMU_VENDOR=0x${BOARD_IOMMU_DEVICE%%:*}")
     cflags+=("-DKRAKEN_BOARD_IOMMU_DEVICE=0x${BOARD_IOMMU_DEVICE##*:}")
@@ -189,7 +254,7 @@ compdb_entry() {  # FILE COMMAND...
 # The release images' flags, whatever $DEBUG says. The ISA-independent files
 # appear once, with x64's flags; a64 adds only its own file.
 write_compdb() {
-  local DEBUG=0 isa src target arch boot d cflags srcs cmd
+  local DEBUG=0 FB_SELFTEST=0 isa src target arch boot d cflags srcs cmd
   mkdir -p "$OUT"
   {
     for isa in x64 a64; do
@@ -237,6 +302,14 @@ build_isa() {
   echo "built $d/stub.efi ($(wc -c <"$d/stub.efi" | tr -d ' ') bytes; sha256 $(sha256sum "$d/stub.efi" | cut -c1-16))"
 }
 
+if [ "$DEVMEM_SELFTEST" = 1 ] && [ "${1:-all}" != x64 ]; then
+  echo "DEVMEM_SELFTEST=1: x64 only (build.sh x64)" >&2
+  exit 2
+fi
+if [ "$RAW_UNIT_START" = rtl8168 ] && [ "${1:-all}" != x64 ]; then
+  echo "RAW_UNIT_START=rtl8168: x64 only (build.sh x64)" >&2
+  exit 2
+fi
 write_compdb
 if [ "${1:-}" = compdb ]; then exit 0; fi
 build_font

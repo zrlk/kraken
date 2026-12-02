@@ -42,7 +42,16 @@ enum SccKabiSlot : uint32_t {
   kSccRtThreadInit = 12,
   kSccRtSpawn = 13,          // (child TCB, stack top, entry, arg, words...)
                              // -> negative if the thread was not created
-  kSccKabiSlotCount = 14,
+  // Device memory (devmem_x64.h). Slots 14-16 are these three: the next
+  // free slots after spawn. Interrupt-line binding, planned but not
+  // scheduled, will take the next free slots after them.
+  kSccRtDevmemCreate = 14,   // (device handle, bytes, alignment) -> the
+                             // memory's address, 0 on failure
+  kSccRtDevmemMap = 15,      // (device handle, address) -> bus word, 0 on
+                             // failure
+  kSccRtDevmemUnmap = 16,    // (device handle, bus word); a pair that names
+                             // no live mapping changes nothing
+  kSccKabiSlotCount = 17,
 };
 
 /* The kernel's routines in slot order (scc: `struct scc_kabi`): one
@@ -69,7 +78,9 @@ static_assert(sizeof(SccKabi) == 8 * kSccKabiSlotCount);
    What the kernel does with a unit in this form: it finds the table at the
    start of the unit's writable segment; it refuses the unit unless word 0
    is the magic, word 1 is at least 1 and at most the number of slots it
-   implements, and those slots' routine words are zero (CheckUnitKabi); it
+   implements, and those slots' routine words are zero (CheckUnitKabi), so a
+   unit that uses fewer slots than the kernel has (14, from before the
+   device-memory slots) loads unchanged; it
    writes routine[0 .. slot_count) before the unit's
    first instruction (FillUnitKabi); it may then map the table's page
    read-only. Compiled code never writes the table. The TCB's kabi word is
@@ -95,6 +106,22 @@ bool CheckUnitKabi(const SccUnitKabi* table);
 /* Writes the kernel's routines into a table CheckUnitKabi accepted:
    routine[0 .. slot_count). */
 void FillUnitKabi(SccUnitKabi* table);
+
+/* The heap counter (R6.8): one per image, in scc's 16-byte cells, shared by
+   scc_rt_alloc and device-memory creation. In a raw unit the counter is the
+   kernel's: scc drops its own runtime data, scc_rt_heap_use with it, and
+   calls the kernel's scc_rt_alloc. The budget is HEAP_MB MiB (build.sh) as
+   cells, scc's heapCells = heapBytes / 16. scc_rt_alloc adds its source
+   units u, as scc's allocator does, and stops the stub (scc's heap abort) if
+   that crosses the budget. HeapCharge is creation's: it adds `cells` only if
+   the total stays within the budget, and otherwise adds nothing and returns
+   false, so a refused creation charges nothing. Any CPU; atomic. */
+bool HeapCharge(uint64_t cells);
+uint64_t HeapUse();     // cells charged so far
+uint64_t HeapBudget();  // the budget in cells
+// Sets the budget, for the device-memory self-test, which lowers it to just
+// above the use and then puts it back.
+void HeapSetBudget(uint64_t cells);
 
 /* Bytes of stack below stack_limit for the paths that run without a stack
    check (the abort routine; the grow routine and what it calls), scc's

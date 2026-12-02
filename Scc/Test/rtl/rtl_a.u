@@ -1,0 +1,367 @@
+-- Realtek RTL8168 bring-up, stage R-a (untrusted test program, `scc --host raw` only,
+-- compiled with `-I Scc/Test/ping` for Out.u): find, reset, MAC, PHY and link, polled,
+-- no DMA and no interrupts.  A device start on the carved 18-word RTL8168 package
+-- (runtime/efi/stub/start.h, SccRtl8168Pkg, start version 3): the device handle, 16
+-- register handles out of BAR 2 and the time-stamp counter's rate.  Run under QEMU with
+-- the rtldev model by Scc/Test/rtl/run_qemu.sh.
+--
+-- setup: ChipCmd reset (bit 4, polled until clear); the XID (TxConfig bits 31:20 masked
+-- with 0xfcf must be 0x541); IntrMask := 0 and IntrStatus acknowledged; the MAC from
+-- MAC0/MAC4 (32-bit reads) and from ERI 0xe0/0xe4 (EXGMAC reads, ERIAR flag polled),
+-- which must be equal, non-zero, not all ones and unicast; the PHY id through GPHY_OCP
+-- 0xa404/0xa406 (0x001c and 0xc80x); BMCR (0xa400): power up and restart negotiation;
+-- IntrMask := LinkChg.  setup's result is 6 words (a block returns at most 6): the device
+-- handle, TxPoll, IntrMask, IntrStatus, GPHY_OCP and a status; the device thread's part
+-- is Unit.  The other registers stay with setup (no full re-init from main).
+--
+-- main: polls IntrStatus for LinkChg (acknowledged by writing it back) and, on LinkChg
+-- and every 256 polls, BMSR (0xa402) bit 2; with the link up, PHYSR (0xa434) gives the
+-- speed (bits 5:4) and the duplex (bit 3).  At most linkPolls() polls of IntrStatus.
+--
+-- Every loop is bounded by a count: waits are counted until the language gives units a
+-- counter read (decided); word 17, the TSC rate, is carried in the package and not used
+-- by this stage.  Every value read back is checked.
+--
+-- Output lines: "xid <3 hex digits>", "mac <12 hex digits>" (MAC0-5), "eri <12 hex
+-- digits>" (ERI 0xe0/0xe4), "phy <id1> <id2>", "link up <10|100|1000> <full|half>";
+-- "timeout link" or "err <hex byte>" on a failure.
+--
+-- Result (the exit status): 0 after "link up"; 1 the reset did not complete, 2 ChipCmd or
+-- TxConfig reads all ones, 3 a wrong XID, 4 an ERI read never completed, 5 the two MACs
+-- differ, 6 the MAC is zero, all ones or multicast, 7 a PHY read never completed or
+-- answered another address, 8 a wrong PHY id, 9 a PHY write never completed, 10 BMCR
+-- reads all ones, 16 no link within the polls, 17 PHYSR inconsistent with BMSR, 18
+-- IntrStatus reads all ones.  The exit status is printed by the runtime in hex.
+
+import Out
+import RtlDec
+
+-- main's share of the package.
+type CA = exists e. Dev[e] * Reg[e, 8, rw] * Reg[e, 16, rw] * Reg[e, 16, rw] * Reg[e, 32, rw] * Int
+
+-- ---------------------------------------------------------------- output
+
+-- Append the ASCII bytes of t, lowest byte first, up to its first zero byte.
+def oTag(a : Frm * Int * Int) : Frm * Int =
+  let (o, k, t) = a
+  if t = 0 then
+    ret (o, k)
+  else
+    let (o1, k1) = oPut(o, k, bits and t 255)
+    tail oTag(o1, k1, bits shr t 8)
+
+-- The lower-case hex digit of d < 16.
+def hexDigit(d : Int) : Int =
+  if below(d, 10) = 1 then
+    ret (d + 48)
+  else
+    ret (d + 87)
+
+-- The low n hex digits of v, most significant first.
+def oNib(a : Frm * Int * Int * Int) : Frm * Int =
+  let (o, k, v, n) = a
+  if n = 0 then
+    ret (o, k)
+  else
+    let m = bits wsub n 1
+    let (o1, k1) = oPut(o, k, hexDigit(bits and (bits shr v (bits shl m 2)) 15))
+    tail oNib(o1, k1, v, m)
+
+-- A space and n hex digits of v, or nothing when n is 0.
+def oField(a : Frm * Int * Int * Int) : Frm * Int =
+  let (o, k, v, n) = a
+  if n = 0 then
+    ret (o, k)
+  else
+    let (o1, k1) = oPut(o, k, 32)
+    tail oNib(o1, k1, v, n)
+
+-- Print a line: the tag t, then n1 hex digits of v1 and n2 of v2 (each after a space,
+-- left out when its count is 0).
+def pLine(a : Int * Int * Int * Int * Int) : Unit =
+  let (t, v1, n1, v2, n2) = a
+  let (o, k) = oTag(newOut(48), 1, t)
+  let (o1, k1) = oField(o, k, v1, n1)
+  let (o2, k2) = oField(o1, k1, v2, n2)
+  let (o3, k3) = oPut(o2, k2, 10)
+  tail flushK(o3, k3)
+
+-- Print a line of three tags.
+def pText(a : Int * Int * Int) : Unit =
+  let (t1, t2, t3) = a
+  let (o, k) = oTag(newOut(32), 1, t1)
+  let (o1, k1) = oTag(o, k, t2)
+  let (o2, k2) = oTag(o1, k1, t3)
+  let (o3, k3) = oPut(o2, k2, 10)
+  tail flushK(o3, k3)
+
+-- "err <code>", and the code (the exit status).
+def fail(c : Int) : Int =
+  let _ = pLine(7500389, c, 2, 0, 0)
+  ret c
+
+-- ---------------------------------------------------------------- indirect access
+
+-- Polls an indirect command register until bit 31 equals want, at most n + 1 reads: the
+-- register, the last value read and 1, or 0 on a timeout.
+def flagWait{d}(a : Dev[d] * Reg[d, 32, rw] * Int * Int) : Reg[d, 32, rw] * Int * Int =
+  let (dv, r, want, n) = a
+  let rr1 = mmioReadD[d, 32, rw, acq] (dv, r)
+  let (r1, x) = rr1
+  let v = toInt x
+  if (bits shr v 31) = want then
+    ret (r1, v, 1)
+  else
+    if n = 0 then
+      ret (r1, v, 0)
+    else
+      tail flagWait{d}(dv, r1, want, bits wsub n 1)
+
+-- An ERI (EXGMAC) read of the 4 bytes at addr: the command (byte mask 0xf, read) to
+-- ERIAR, the flag polled high, ERIDR read: ERIDR, ERIAR, the value and 1, or 0.
+def eriRead{d}(a : Dev[d] * Reg[d, 32, rw] * Reg[d, 32, rw] * Int) : Reg[d, 32, rw] * Reg[d, 32, rw] * Int * Int =
+  let (dv, dr, ar, addr) = a
+  let ar1 = mmioWriteD[d, 32, rw, rel] (dv, (ar, cvt U32 (bits or 61440 addr)))
+  let (ar2, v, ok) = flagWait{d}(dv, ar1, 1, 1000)
+  if ok = 1 then
+    let rr2 = mmioReadD[d, 32, rw, acq] (dv, dr)
+    let (dr1, x) = rr2
+    ret (dr1, ar2, toInt x, 1)
+  else
+    ret (dr, ar2, 0, 0)
+
+-- A PHY OCP read of the word at reg (even, 0xa400 and up): the command reg << 15 to
+-- GPHY_OCP, the flag polled high; the answer must name the same address.  GPHY_OCP, the
+-- 16-bit value and 1, or 0.
+def phyRead{d}(a : Dev[d] * Reg[d, 32, rw] * Int) : Reg[d, 32, rw] * Int * Int =
+  let (dv, g, reg) = a
+  let cmd = bits shl reg 15
+  let g1 = mmioWriteD[d, 32, rw, rel] (dv, (g, cvt U32 cmd))
+  let (g2, v, ok) = flagWait{d}(dv, g1, 1, 1000)
+  if ok = 1 then
+    if (bits and v 2147418112) = cmd then
+      ret (g2, bits and v 65535, 1)
+    else
+      ret (g2, 0, 0)
+  else
+    ret (g2, 0, 0)
+
+-- A PHY OCP write of the 16-bit value x to reg, the flag polled low: GPHY_OCP and 1, or 0.
+def phyWrite{d}(a : Dev[d] * Reg[d, 32, rw] * Int * Int) : Reg[d, 32, rw] * Int =
+  let (dv, g, reg, x) = a
+  let g1 = mmioWriteD[d, 32, rw, rel] (dv, (g, cvt U32 (bits or 2147483648 (bits or (bits shl reg 15) x))))
+  let (g2, v, ok) = flagWait{d}(dv, g1, 0, 1000)
+  ret (g2, ok)
+
+-- ---------------------------------------------------------------- bring-up (setup)
+
+-- setup's result, through one block.
+def sOut(a : CA * Unit) : CA * Unit =
+  ret a
+
+def sFail{d}(a : Dev[d] * Reg[d, 8, rw] * Reg[d, 16, rw] * Reg[d, 16, rw] * Reg[d, 32, rw] * Int) : CA * Unit =
+  let (dv, tp, im, is, g, c) = a
+  tail sOut(pack (dv, tp, im, is, g, c) at d : CA, ())
+
+-- Reads ChipCmd until bit 4 (reset) is clear, at most n + 1 times: the register and 1,
+-- 0 on a timeout, or 2 when it reads all ones.
+def waitReset{d}(a : Dev[d] * Reg[d, 8, rw] * Int) : Reg[d, 8, rw] * Int =
+  let (dv, c, n) = a
+  let rr3 = mmioReadD[d, 8, rw, acq] (dv, c)
+  let (c1, x) = rr3
+  let v = toInt x
+  if v = 255 then
+    ret (c1, 2)
+  else
+    if (bits and v 16) = 0 then
+      ret (c1, 1)
+    else
+      if n = 0 then
+        ret (c1, 0)
+      else
+        tail waitReset{d}(dv, c1, bits wsub n 1)
+
+-- BMCR: read (not all ones), power-down and isolate cleared, auto-negotiation enabled
+-- and restarted; then IntrMask := LinkChg.
+def phyUp{d}(a : Dev[d] * Reg[d, 8, rw] * Reg[d, 16, rw] * Reg[d, 16, rw] * Reg[d, 32, rw]) : CA * Unit =
+  let (dv, tp, im, is, g) = a
+  let (g1, bmcr, ok) = phyRead{d}(dv, g, 41984)
+  if ok = 0 then
+    tail sFail{d}(dv, tp, im, is, g1, 7)
+  else
+    if bmcr = 65535 then
+      tail sFail{d}(dv, tp, im, is, g1, 10)
+    else
+      let nb = bits or (bits and bmcr 62463) 4608
+      let (g2, wok) = phyWrite{d}(dv, g1, 41984, nb)
+      if wok = 0 then
+        tail sFail{d}(dv, tp, im, is, g2, 9)
+      else
+        let im1 = mmioWriteD[d, 16, rw, rel] (dv, (im, cvt U16 32))
+        tail sOut(pack (dv, tp, im1, is, g2, 0) at d : CA, ())
+
+-- The PHY id (0xa404, 0xa406), printed and checked, then phyUp.
+def phyId{d}(a : Dev[d] * Reg[d, 8, rw] * Reg[d, 16, rw] * Reg[d, 16, rw] * Reg[d, 32, rw]) : CA * Unit =
+  let (dv, tp, im, is, g) = a
+  let (g1, i1, ok1) = phyRead{d}(dv, g, 41988)
+  let (g2, i2, ok2) = phyRead{d}(dv, g1, 41990)
+  if (bits and ok1 ok2) = 0 then
+    tail sFail{d}(dv, tp, im, is, g2, 7)
+  else
+    let _ = pLine(7956592, i1, 4, i2, 4)
+    if phyIdOk(i1, i2) = 1 then
+      tail phyUp{d}(dv, tp, im, is, g2)
+    else
+      tail sFail{d}(dv, tp, im, is, g2, 8)
+
+-- The MAC both ways: MAC0/MAC4 as 32-bit reads, ERI 0xe0/0xe4; printed, compared and
+-- checked, then phyId.
+def macs{d}(a : Dev[d] * Reg[d, 8, rw] * Reg[d, 16, rw] * Reg[d, 16, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw]) : CA * Unit =
+  let (dv, tp, im, is, g, m0, m4, dr, ar) = a
+  let rr4 = mmioReadD[d, 32, rw, acq] (dv, m0)
+  let (m0a, x0) = rr4
+  let rr5 = mmioReadD[d, 32, rw, acq] (dv, m4)
+  let (m4a, x4) = rr5
+  let mac = macOf(toInt x0, toInt x4)
+  let _ = pLine(6513005, mac, 12, 0, 0)
+  let (dr1, ar1, e0, ok0) = eriRead{d}(dv, dr, ar, 224)
+  let (dr2, ar2, e4, ok4) = eriRead{d}(dv, dr1, ar1, 228)
+  if (bits and ok0 ok4) = 0 then
+    tail sFail{d}(dv, tp, im, is, g, 4)
+  else
+    let em = macOf(e0, e4)
+    let _ = pLine(6910565, em, 12, 0, 0)
+    if em = mac then
+      if macOk(mac) = 1 then
+        tail phyId{d}(dv, tp, im, is, g)
+      else
+        tail sFail{d}(dv, tp, im, is, g, 6)
+    else
+      tail sFail{d}(dv, tp, im, is, g, 5)
+
+-- Reset, wait, XID; IntrMask := 0 and IntrStatus acknowledged; then macs.
+def chip{d}(a : Dev[d] * Reg[d, 8, rw] * Reg[d, 8, rw] * Reg[d, 16, rw] * Reg[d, 16, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw]) : CA * Unit =
+  let (dv, cmd, tp, im, is, txc, m0, m4, dr, ar, g) = a
+  let cmd1 = mmioWriteD[d, 8, rw, rel] (dv, (cmd, cvt U8 16))
+  let (cmd2, rs) = waitReset{d}(dv, cmd1, 1000)
+  if rs = 1 then
+    let rr6 = mmioReadD[d, 32, rw, acq] (dv, txc)
+    let (txc1, x) = rr6
+    let tc = toInt x
+    if tc = 4294967295 then
+      tail sFail{d}(dv, tp, im, is, g, 2)
+    else
+      let xid = xidOf(tc)
+      let _ = pLine(6580600, xid, 3, 0, 0)
+      if xid = 1345 then
+        let im1 = mmioWriteD[d, 16, rw, rel] (dv, (im, cvt U16 0))
+        let is1 = mmioWriteD[d, 16, rw, rel] (dv, (is, cvt U16 65535))
+        tail macs{d}(dv, tp, im1, is1, g, m0, m4, dr, ar)
+      else
+        tail sFail{d}(dv, tp, im, is, g, 3)
+  else
+    if rs = 2 then
+      tail sFail{d}(dv, tp, im, is, g, 2)
+    else
+      tail sFail{d}(dv, tp, im, is, g, 1)
+
+def setup(a : exists d. Dev[d] * Blk[d, 6, 32, rw] * Blk[d, 2, 32, rw] * Blk[d, 2, 8, rw] * Blk[d, 2, 16, rw] * Blk[d, 2, 32, rw] * Reg[d, 8, rw] * Reg[d, 8, ro] * Blk[d, 2, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 16, rw] * Blk[d, 2, 16, rw] * Blk[d, 2, 32, rw] * Reg[d, 8, rw] * Reg[d, 32, rw] * Int) : CA * Unit =
+  let <d, p> = unpack a
+  let (dv, macb, txd, cmdb, intrb, trc, cfg, phs, erib, ephy, ocp, g, rxm, cpc, rxd, mtx, misc, tps) = p
+  let rr7 = regAtD[0 of Blk[d, 6, 32, rw]] macb
+  let (m0, mb1) = rr7
+  let rr8 = regAtD[1 of Blk[d, 6, 32, rw; 0]] mb1
+  let (m4, mb2) = rr8
+  let rr9 = regAtD[0 of Blk[d, 2, 8, rw]] cmdb
+  let (cmd, cb1) = rr9
+  let rr10 = regAtD[1 of Blk[d, 2, 8, rw; 0]] cb1
+  let (tp, cb2) = rr10
+  let rr11 = regAtD[0 of Blk[d, 2, 16, rw]] intrb
+  let (im, ib1) = rr11
+  let rr12 = regAtD[1 of Blk[d, 2, 16, rw; 0]] ib1
+  let (is, ib2) = rr12
+  let rr13 = regAtD[0 of Blk[d, 2, 32, rw]] trc
+  let (txc, tb1) = rr13
+  let rr14 = regAtD[0 of Blk[d, 2, 32, rw]] erib
+  let (dr, eb1) = rr14
+  let rr15 = regAtD[1 of Blk[d, 2, 32, rw; 0]] eb1
+  let (ar, eb2) = rr15
+  tail chip{d}(dv, cmd, tp, im, is, txc, m0, m4, dr, ar, g)
+
+device def nic(x : Unit) : Unit =
+  ret ()
+
+-- ---------------------------------------------------------------- link (main)
+
+-- The bound on main's polls of IntrStatus (one uncached read each; BMSR every 256).
+-- Sized for the board: at about 1 us per read, the board's 2.6 s from PHY attach to
+-- link-up needs at least about 2.6 M reads; 30 M leaves room and gives up after about
+-- 30 s if there is no link.  A counted wait until the language gives units a counter
+-- read, then a time bound from word 17.  Under QEMU a read goes through vfio-user and
+-- takes about 72 us (5 M polls took 360 s), so the no-partner case takes about 36 min.
+def linkPolls(u : Unit) : Int =
+  ret 30000000
+
+-- The link is up (BMSR bit 2): PHYSR gives the speed and duplex.
+def linkUp{e}(a : Dev[e] * Reg[e, 32, rw]) : Int =
+  let (dv, g) = a
+  let (g1, s, ok) = phyRead{e}(dv, g, 42036)
+  if ok = 0 then
+    tail fail(7)
+  else
+    let sp = speedOf(s)
+    if (bits and s 4) = 0 then
+      tail fail(17)
+    else
+      if sp = 0 then
+        tail fail(17)
+      else
+        let _ = pText(2337496988707088748, speedText(sp), duplexText(s))
+        ret 0
+
+-- Poll IntrStatus, at most n more times; BMSR on LinkChg and when k reaches 0.
+def loop{e}(a : Dev[e] * Reg[e, 16, rw] * Reg[e, 32, rw] * Int * Int) : Int =
+  let (dv, is, g, n, k) = a
+  let rr16 = mmioReadD[e, 16, rw, acq] (dv, is)
+  let (is1, x) = rr16
+  let v = toInt x
+  if v = 65535 then
+    tail fail(18)
+  else
+    if (bits and v 32) = 0 then
+      if k = 0 then
+        tail bmsr{e}(dv, is1, g, n)
+      else
+        if n = 0 then
+          let _ = pText(2338623227815618932, 1802398060, 0)
+          ret 16
+        else
+          tail loop{e}(dv, is1, g, bits wsub n 1, bits wsub k 1)
+    else
+      let is2 = mmioWriteD[e, 16, rw, rel] (dv, (is1, cvt U16 32))
+      tail bmsr{e}(dv, is2, g, n)
+
+-- BMSR: the link is up (bit 2), or back to polling.
+def bmsr{e}(a : Dev[e] * Reg[e, 16, rw] * Reg[e, 32, rw] * Int) : Int =
+  let (dv, is, g, n) = a
+  let (g1, b, ok) = phyRead{e}(dv, g, 41986)
+  if ok = 0 then
+    tail fail(7)
+  else
+    if (bits and b 4) = 0 then
+      if n = 0 then
+        let _ = pText(2338623227815618932, 1802398060, 0)
+        ret 16
+      else
+        tail loop{e}(dv, is, g1, bits wsub n 1, 255)
+    else
+      tail linkUp{e}(dv, g1)
+
+def main(m : CA * ThreadId) : Int =
+  let (ca, t) = m
+  let <e, p> = unpack ca
+  let (dv, tp, im, is, g, s) = p
+  if s = 0 then
+    tail loop{e}(dv, is, g, linkPolls(()), 0)
+  else
+    tail fail(s)

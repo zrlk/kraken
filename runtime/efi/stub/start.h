@@ -2,23 +2,27 @@
  * Kraken EFI stub: the start hand-over of scc's raw ABI. What the kernel
  * gives a raw unit when it enters it: the start block, and the function
  * package that describes one PCI function inside the start block's words,
- * in one of two layouts: windows onto the function's BARs and configuration
- * space (SccFnPkg, start version 1), or register handles carved out of a
- * virtio-net function's registers (SccVirtioNetPkg, start version 2,
- * provisional).
+ * in one of three layouts: windows onto the function's BARs and
+ * configuration space (SccFnPkg, start version 1), or register handles
+ * carved out of a virtio-net function's registers (SccVirtioNetPkg, start
+ * version 2, provisional) or out of a Realtek RTL8168 function's registers
+ * (SccRtl8168Pkg, start version 3, provisional).
  *
  * The x64 image (runtime_x64.cc, stub_x64.cc) and the a64 image
  * (stub_a64.cc) include this header, so its layouts and offset checks are
  * compiled with each image. The x64 image gives every unit it runs a start
- * block (stub_x64.cc), with the carved virtio-net package when the image is
- * built for such a unit (build.sh, RAW_UNIT_START=virtio-net); the windows
- * layout is not filled in by anything yet. A unit without a start argument,
+ * block (stub_x64.cc), with the carved virtio-net or RTL8168 package when
+ * the image is built for such a unit (build.sh, RAW_UNIT_START=virtio-net or
+ * rtl8168); the windows layout is not filled in by anything yet. A unit without a start argument,
  * such as hello1, ignores the second argument register. The layouts here
  * are the ones the compiler's device start reads.
  *
  * Not in this file, because they are not settled: the layout of a device
  * object (a device handle is its address, and only that is fixed), the way a
- * unit names the PCI functions it wants, interrupt lines, and device memory.
+ * unit names the PCI functions it wants, and interrupt lines. Device memory
+ * is not part of the start either: a unit creates and maps it through
+ * kernel routines (x64: devmem_x64.h, slots 14-16), and it is ordinary
+ * shared memory in the lower half (see "Placement").
  *
  * Little-endian, 8-byte words. The layouts are the same on x86-64 and
  * AArch64; only the entry registers differ.
@@ -86,7 +90,8 @@ typedef void (KRAKEN_SCC_ABI *SccRtMainFn)(SccTcb* self, const SccStartBlock* st
  * What the kernel puts where:
  * - Lower half, below 2^44: ordinary shared memory only. The unit's image
  *   (its code, its writable segment, the routine table), the heap
- *   (scc_rt_alloc's slab), and this start block. A coloured reference to
+ *   (scc_rt_alloc's slab), this start block, and device memory (at its
+ *   identity addresses, below 2^39, so that its address is its bus word). A coloured reference to
  *   any of it reaches the same bytes.
  * - Upper half: thread-private memory, that is each thread's slot (its TCB
  *   and its stack, so the %fs base, %rdi at entry and every stack address),
@@ -106,7 +111,8 @@ typedef void (KRAKEN_SCC_ABI *SccRtMainFn)(SccTcb* self, const SccStartBlock* st
  * A 64-byte header, then the start argument's words. The words follow the
  * start type's layout: a product left to right, the function packages in
  * the order of the start type, each package's words in its layout's order
- * (SccFnPkg's, or SccVirtioNetPkg's), which the version names.
+ * (SccFnPkg's, SccVirtioNetPkg's or SccRtl8168Pkg's), which the version
+ * names.
  *
  * Compiled code relies on magic, version, n_words and on the words starting
  * at byte 64, and on nothing else. A change to any of these, or to the order
@@ -117,6 +123,7 @@ typedef void (KRAKEN_SCC_ABI *SccRtMainFn)(SccTcb* self, const SccStartBlock* st
 constexpr uint64_t kSccStartMagic = 0x3154525453434353ull;  // "SCCSTRT1"
 constexpr uint64_t kSccStartVersion = 1;            // windows: SccFnPkg
 constexpr uint64_t kSccStartVersionVirtioNet = 2;  // carved: SccVirtioNetPkg
+constexpr uint64_t kSccStartVersionRtl8168 = 3;    // carved: SccRtl8168Pkg
 constexpr uint64_t kSccStartHeaderBytes = 64;
 
 struct SccStartBlock {
@@ -269,5 +276,103 @@ constexpr uint64_t kVirtioCommonMsixNum = 0x10;
 constexpr uint64_t kVirtioCommonStatusGen = 0x14;
 constexpr uint64_t kVirtioCommonQueue = 0x16;
 constexpr uint64_t kVirtioCommonQueueAddr = 0x20;
+
+/* ----------------------------------------------------------------------
+ * The carved RTL8168 package: one Realtek RTL8168 function (10ec:8168) as
+ * 17 register handles and the time-stamp counter's rate (start version 3)
+ *
+ * PROVISIONAL, as the virtio-net package (W3), and also until the windows
+ * layout replaces both; the layout or its version may change.
+ *
+ * The start type, in the language's notation, with the words in order
+ * (offsets within the function's register BAR, BAR 2):
+ *
+ *   exists d. Dev[d]
+ *     * Blk[d, 6, 32, rw, 4]    mac_mar:       0x00  MAC0, MAC4, MAR0, MAR4,
+ *                                                     CounterAddr low, high
+ *     * Blk[d, 2, 32, rw, 4]    tx_desc:       0x20  TxDescStartAddr low, high
+ *     * Blk[d, 2,  8, rw, 1]    chip_cmd:      0x37  ChipCmd, TxPoll
+ *     * Blk[d, 2, 16, rw, 2]    intr:          0x3c  IntrMask, IntrStatus
+ *     * Blk[d, 2, 32, rw, 4]    tx_rx_config:  0x40  TxConfig, RxConfig
+ *     * Reg[d,  8, rw]          cfg9346:       0x50
+ *     * Reg[d,  8, ro]          phy_status:    0x6c
+ *     * Blk[d, 2, 32, rw, 4]    eri:           0x70  ERIDR, ERIAR
+ *     * Reg[d, 32, rw]          ephyar:        0x80
+ *     * Reg[d, 32, rw]          ocpdr:         0xb0  MAC OCP data
+ *     * Reg[d, 32, rw]          gphy_ocp:      0xb8  PHY OCP
+ *     * Reg[d, 16, rw]          rx_max_size:   0xda
+ *     * Blk[d, 2, 16, rw, 2]    cplus_cmd:     0xe0  CPlusCmd, IntrMitigate
+ *     * Blk[d, 2, 32, rw, 4]    rx_desc:       0xe4  RxDescAddr low, high
+ *     * Reg[d,  8, rw]          max_tx_packet: 0xec  MaxTxPacketSize
+ *     * Reg[d, 32, rw]          misc:          0xf0  MISC
+ *     * Int                     ticks_per_second
+ *
+ * The handle words are as in the virtio-net package (above), and so is
+ * what the kernel vouches for, with BAR 2 as the memory BAR; the blocks are
+ * disjoint and name every register once. ticks_per_second is an ordinary
+ * integer: the rate of the time-stamp counter (x64: rdtsc) in ticks per
+ * second, as the kernel measured it at boot; non-zero. The kernel writes no
+ * device register before the unit runs (no reset, no ERI, EPHY or OCP
+ * access); the unit initialises the chip.
+ * -------------------------------------------------------------------- */
+
+struct SccRtl8168Pkg {
+  SccDevHandle dev;
+  uint64_t mac_mar;           // 6 x 32 bits, stride 4
+  uint64_t tx_desc;           // 2 x 32 bits, stride 4
+  uint64_t chip_cmd;          // 2 x 8 bits, stride 1
+  uint64_t intr;              // 2 x 16 bits, stride 2
+  uint64_t tx_rx_config;      // 2 x 32 bits, stride 4
+  uint64_t cfg9346;           // 8 bits
+  uint64_t phy_status;        // 8 bits, read-only
+  uint64_t eri;               // 2 x 32 bits, stride 4
+  uint64_t ephyar;            // 32 bits
+  uint64_t ocpdr;             // 32 bits
+  uint64_t gphy_ocp;          // 32 bits
+  uint64_t rx_max_size;       // 16 bits
+  uint64_t cplus_cmd;         // 2 x 16 bits, stride 2
+  uint64_t rx_desc;           // 2 x 32 bits, stride 4
+  uint64_t max_tx_packet;     // 8 bits
+  uint64_t misc;              // 32 bits
+  uint64_t ticks_per_second;  // an integer, not a handle
+};
+constexpr uint64_t kSccRtl8168PkgWords = 18;
+static_assert(sizeof(SccRtl8168Pkg) == 8 * kSccRtl8168PkgWords);
+static_assert(offsetof(SccRtl8168Pkg, dev) == 8 * 0);
+static_assert(offsetof(SccRtl8168Pkg, mac_mar) == 8 * 1);
+static_assert(offsetof(SccRtl8168Pkg, tx_desc) == 8 * 2);
+static_assert(offsetof(SccRtl8168Pkg, chip_cmd) == 8 * 3);
+static_assert(offsetof(SccRtl8168Pkg, intr) == 8 * 4);
+static_assert(offsetof(SccRtl8168Pkg, tx_rx_config) == 8 * 5);
+static_assert(offsetof(SccRtl8168Pkg, cfg9346) == 8 * 6);
+static_assert(offsetof(SccRtl8168Pkg, phy_status) == 8 * 7);
+static_assert(offsetof(SccRtl8168Pkg, eri) == 8 * 8);
+static_assert(offsetof(SccRtl8168Pkg, ephyar) == 8 * 9);
+static_assert(offsetof(SccRtl8168Pkg, ocpdr) == 8 * 10);
+static_assert(offsetof(SccRtl8168Pkg, gphy_ocp) == 8 * 11);
+static_assert(offsetof(SccRtl8168Pkg, rx_max_size) == 8 * 12);
+static_assert(offsetof(SccRtl8168Pkg, cplus_cmd) == 8 * 13);
+static_assert(offsetof(SccRtl8168Pkg, rx_desc) == 8 * 14);
+static_assert(offsetof(SccRtl8168Pkg, max_tx_packet) == 8 * 15);
+static_assert(offsetof(SccRtl8168Pkg, misc) == 8 * 16);
+static_assert(offsetof(SccRtl8168Pkg, ticks_per_second) == 8 * 17);
+
+// The registers' offsets within BAR 2, in the package's order.
+constexpr uint64_t kRtl8168RegMacMar = 0x00;
+constexpr uint64_t kRtl8168RegTxDesc = 0x20;
+constexpr uint64_t kRtl8168RegChipCmd = 0x37;
+constexpr uint64_t kRtl8168RegIntr = 0x3c;
+constexpr uint64_t kRtl8168RegTxRxConfig = 0x40;
+constexpr uint64_t kRtl8168RegCfg9346 = 0x50;
+constexpr uint64_t kRtl8168RegPhyStatus = 0x6c;
+constexpr uint64_t kRtl8168RegEri = 0x70;
+constexpr uint64_t kRtl8168RegEphyar = 0x80;
+constexpr uint64_t kRtl8168RegOcpdr = 0xb0;
+constexpr uint64_t kRtl8168RegGphyOcp = 0xb8;
+constexpr uint64_t kRtl8168RegRxMaxSize = 0xda;
+constexpr uint64_t kRtl8168RegCplusCmd = 0xe0;
+constexpr uint64_t kRtl8168RegRxDesc = 0xe4;
+constexpr uint64_t kRtl8168RegMaxTxPacket = 0xec;
+constexpr uint64_t kRtl8168RegMisc = 0xf0;
 
 #endif  // KRAKEN_EFI_START_H_

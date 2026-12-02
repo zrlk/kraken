@@ -9,6 +9,7 @@
 #include "board_check_x64.h"
 
 #include "debug.h"
+#include "devmem_x64.h"
 #include "dmar_x64.h"
 #include "pci.h"
 #include "pci_x64.h"
@@ -22,6 +23,7 @@
 #endif
 
 void WaitMsec(uint64_t msecs);  // stub_x64.cc
+extern uint64_t gTicksPerSecond;  // stub_x64.cc (CalibrateTicks)
 
 namespace {
 
@@ -31,6 +33,19 @@ void Hex(uint64_t v, int digits) {
   for (int i = 0; i < digits; ++i) s[digits - 1 - i] = "0123456789abcdef"[(v >> (4 * i)) & 0xF];
   s[digits] = 0;
   DisplayString(s);
+}
+
+// Decimal, for counts and numbers; register values, addresses and IDs are
+// printed in hex with a fixed number of digits (Hex above).
+void Dec(uint64_t v) {
+  char s[21];
+  int i = 20;
+  s[i] = 0;
+  do {
+    s[--i] = static_cast<char>('0' + v % 10);
+    v /= 10;
+  } while (v != 0);
+  DisplayString(s + i);
 }
 
 void Bdf(const PciFunctionId& f) {
@@ -46,8 +61,7 @@ void Bdf(const PciFunctionId& f) {
 void Line(int n, const char* label, const char* phase = "I") {
   DisplayString("\n");
   DisplayString(phase);
-  if (n >= 10) DisplayUint64(n / 10);
-  DisplayUint64(n % 10);
+  Dec(n);
   DisplayString(n < 10 ? "  " : " ");
   DisplayString(label);
   DisplayString(" ");
@@ -72,8 +86,8 @@ void Countdown(uint32_t seconds) {
   for (uint32_t left = seconds; left > 0; --left) {
     DisplayString("\r");
     DisplayString("next screen in ");
-    DisplayUint64(left / 10);
-    DisplayUint64(left % 10);
+    Dec(left / 10);
+    Dec(left % 10);
     DisplayString(" s ");
     WaitMsec(1000);
   }
@@ -85,6 +99,9 @@ void Countdown(uint32_t seconds) {
  * a device register. Only loads: from configuration space, and from BARs
  * the firmware assigned (their pages mapped uncached first, as the stub
  * maps any device registers). No BAR is sized (sizing writes the BAR).
+ * One exception: a 10ec:8168 whose memory decoding the firmware left off
+ * gets it turned on for its read-outs (A2-A5), and its command register is
+ * then put back as it was (ReadOuts).
  * -------------------------------------------------------------------- */
 
 uint32_t Cfg32(const PciFunctionId& f, uint32_t o) {
@@ -95,6 +112,9 @@ uint16_t Cfg16(const PciFunctionId& f, uint32_t o) {
 }
 uint8_t Cfg8(const PciFunctionId& f, uint32_t o) {
   return *reinterpret_cast<volatile uint8_t*>(EcamFunction(f.segment, f.bus, f.dev, f.fn) + o);
+}
+void SetCfg16(const PciFunctionId& f, uint32_t o, uint16_t v) {
+  *reinterpret_cast<volatile uint16_t*>(EcamFunction(f.segment, f.bus, f.dev, f.fn) + o) = v;
 }
 
 // The capability with this ID in f's list, or 0.
@@ -132,10 +152,25 @@ bool DecodesMemory(const PciFunctionId& f) { return (Cfg16(f, 0x04) & kPCIComman
 void ReadOuts(const PciWalk& w) {
   Step("A read-outs (read only)");
   DisplayClear(SummaryScale());
-  DisplayString("KRAKEN BOARD READ-OUTS (nothing written)");
   const PciFunctionId& f = w.target;
+  // The Realtek NIC's registers (BAR2; offsets as both of its drivers
+  // use them): only for 10ec:8168. If the firmware left its memory decoding
+  // off (and BAR2 has an address), Memory Space Enable is turned on for
+  // A2-A5, with bus mastering off (WalkPci turned it off), and the command
+  // register is put back to its exact value afterwards; A14 shows the
+  // values. Only loads reach the NIC's registers.
+  bool rtl = w.have_target && Cfg16(f, 0) == 0x10ec && Cfg16(f, 2) == 0x8168;
+  uint64_t bar2 = rtl ? BarAddress(f, 2) : 0;
+  uint16_t command = w.have_target ? Cfg16(f, 0x04) : 0;
+  bool decode = rtl && bar2 != 0 && (command & kPCICommandMemoryEnable) == 0;
+  DisplayString(decode ? "KRAKEN BOARD READ-OUTS (only the NIC's memory decoding turned on)"
+                       : "KRAKEN BOARD READ-OUTS (nothing written)");
+  // Display only: the TSC rate, as the RTL8168 package gives it to a unit.
+  DisplayString("  TSC ");
+  Dec(gTicksPerSecond);
+  DisplayString(" ticks/s");
   Line(1, "function / command:", "A");
-  if (w.found == 0) {
+  if (!w.have_target) {
     DisplayString("NOT FOUND");
   } else {
     Hex(Cfg16(f, 0), 4);
@@ -144,12 +179,13 @@ void ReadOuts(const PciWalk& w) {
     DisplayString(" at ");
     Bdf(f);
     DisplayString(" / ");
-    Hex(Cfg16(f, 0x04), 4);
+    Hex(command, 4);
   }
-  // The Realtek NIC's registers (BAR2; offsets as both of its drivers
-  // use them): only for 10ec:8168 decoding memory.
-  bool rtl = w.found != 0 && Cfg16(f, 0) == 0x10ec && Cfg16(f, 2) == 0x8168;
-  uint64_t bar2 = rtl ? BarAddress(f, 2) : 0;
+  uint16_t decoding = command;
+  if (decode) {
+    SetCfg16(f, 0x04, (command | kPCICommandMemoryEnable) & ~kPCICommandBusMasterEnable);
+    decoding = Cfg16(f, 0x04);  // completes the write
+  }
   bool regs = rtl && bar2 != 0 && DecodesMemory(f);
   Line(2, "MAC:", "A");
   if (regs) {
@@ -179,14 +215,19 @@ void ReadOuts(const PciWalk& w) {
   }
   Line(5, "PHYstatus:", "A");
   if (regs) Hex(Mmio<uint8_t>(bar2, 0x6c), 2);
+  uint16_t restored = command;
+  if (decode) {
+    SetCfg16(f, 0x04, command);
+    restored = Cfg16(f, 0x04);
+  }
   // MSI-X (PCI Express 6.0, 7.7.2.2-7.7.2.4) and Link Control (7.5.3.7).
   Line(6, "MSI-X ctl / table / PBA:", "A");
-  uint8_t msix = w.found != 0 ? FindCap(f, kPCICapabilityMSIX) : 0;
+  uint8_t msix = w.have_target ? FindCap(f, kPCICapabilityMSIX) : 0;
   if (msix != 0) {
     uint16_t ctl = Cfg16(f, msix + 2);
     Hex(ctl, 4);
     DisplayString(" (size ");
-    DisplayUint64((ctl & 0x7FF) + 1);
+    Dec((ctl & 0x7FF) + 1);
     DisplayString((ctl & 0x8000) ? ", on" : ", off");
     DisplayString((ctl & 0x4000) ? ", masked) / " : ") / ");
     Hex(Cfg32(f, msix + 4), 8);
@@ -196,12 +237,12 @@ void ReadOuts(const PciWalk& w) {
     DisplayString("no MSI-X capability");
   }
   Line(7, "PCIe link control:", "A");
-  uint8_t pcie = w.found != 0 ? FindCap(f, kPCICapabilityExpress) : 0;
+  uint8_t pcie = w.have_target ? FindCap(f, kPCICapabilityExpress) : 0;
   if (pcie != 0) {
     uint16_t lc = Cfg16(f, pcie + 0x10);
     Hex(lc, 4);
     DisplayString(" (ASPM ");
-    DisplayUint64(lc & 3);
+    Dec(lc & 3);
     DisplayString(")");
   } else {
     DisplayString("no PCIe capability");
@@ -220,7 +261,7 @@ void ReadOuts(const PciWalk& w) {
     Hex(Cfg16(g, 2), 4);
     DisplayString(" at ");
     Bdf(g);
-    if (!gfx) DisplayString(!intel ? " (not Intel: A9-A13 skipped)" : " (BAR0 unusable: skipped)");
+    if (!gfx) DisplayString(!intel ? " (not Intel: A9-A13, A15-A18 skipped)" : " (BAR0 unusable: skipped)");
   } else {
     DisplayString("none");
   }
@@ -266,8 +307,58 @@ void ReadOuts(const PciWalk& w) {
     Hex(hucli, 8);
     if (guc == 0 || hucli == 0) DisplayString(" (a 0 in the 1st or 3rd: GT may be asleep)");
   }
+  // Plane 1 of pipe A as it scans out, added after A13 (A14 stays the last
+  // line, so these come before it). Offsets and fields from the Tiger Lake
+  // PRM, vol. 2c (IHD-OS-TGL-Vol 2c-12.21): PLANE_SURFLIVE_1_A 701ACh
+  // (p. 845; live surface base, 31:12, p. 848), PLANE_WM_0_1_A 70240h
+  // (p. 869; Linux's PLANE_WM(PIPE_A, PLANE_1, 0); enable 31, lines 18:14,
+  // blocks 10:0, p. 881-882), PLANE_SIZE_1_A 70190h (p. 828; height - 1 in
+  // 28:16, width - 1 in 12:0, p. 830), DOUBLE_BUFFER_CTL 44500h (p. 599;
+  // bit 0 disables double-buffered updates globally). The Alchemist PRM,
+  // vol. 2c (IHD-OS-ACM-Vol 2c-3.23) gives the same offsets (p. 1212, 1231,
+  // 1198, 704). The board's ADL-N has display version 13, as ACM does
+  // (TGL: 12); its offsets are taken from these by analogy. All four lie in
+  // the display's always-on range: loads only, no forcewake.
+  Line(15, "PLANE_SURFLIVE_1_A:", "A");
+  if (gfx) Hex(Mmio<uint32_t>(bar0, 0x701AC), 8);
+  Line(16, "PLANE_WM_1_A_0:", "A");
+  if (gfx) {
+    uint32_t wm = Mmio<uint32_t>(bar0, 0x70240);
+    Hex(wm, 8);
+    DisplayString((wm >> 31) ? " (on, lines " : " (off, lines ");
+    Dec((wm >> 14) & 0x1F);
+    DisplayString(", blocks ");
+    Dec(wm & 0x7FF);
+    DisplayString(")");
+  }
+  Line(17, "PLANE_SIZE_1_A:", "A");
+  if (gfx) {
+    uint32_t size = Mmio<uint32_t>(bar0, 0x70190);
+    Hex(size, 8);
+    DisplayString(" (");
+    Dec((size & 0x1FFF) + 1);
+    DisplayString(" x ");
+    Dec(((size >> 16) & 0x1FFF) + 1);
+    DisplayString(")");
+  }
+  Line(18, "DOUBLE_BUFFER_CTL:", "A");
+  if (gfx) {
+    uint32_t dbc = Mmio<uint32_t>(bar0, 0x44500);
+    Hex(dbc, 8);
+    DisplayString((dbc & 1) ? " (updates held)" : " (not disabled)");
+  }
   Line(14, "phase A:", "A");
-  DisplayString("done, nothing written\n");
+  if (!decode) {
+    DisplayString("done, nothing written\n");
+  } else {
+    DisplayString("done, NIC command ");
+    Hex(command, 4);
+    DisplayString(" -> ");
+    Hex(decoding, 4);
+    DisplayString(" for A2-A5, put back: ");
+    Hex(restored, 4);
+    DisplayString(restored == command ? "\n" : " (NOT the value before)\n");
+  }
 }
 
 /* ----------------------------------------------------------------------
@@ -325,7 +416,118 @@ struct DmaResult {
   bool ran = false;
   uint32_t usbsts = 0;
   uint64_t before = 0;
+  // C11-C14: the same controller through device memory.
+  const char* m_why = nullptr;  // why the mapped run did not run, if not
+  uint64_t m_ring = 0, m_events = 0, m_scratch = 0;
+  bool m_ran = false;
+  uint32_t m_type = 0, m_code = 0;  // of the first event (6.4.2.2)
+  uint64_t m_trb = 0;               // the command TRB it completes
+  uint64_t m_faults = 0;            // faults during the mapped run
+  uint64_t m_before = 0;            // faults before the run after the unmap
 };
+
+// The xHCI's device object, for the device-memory routines (its first word
+// is the magic they check; the rest is unused).
+alignas(64) uint64_t gXhciObject[8] = {kDeviceObjectMagic};
+
+// Halts and resets the controller (5.4.1: HCRST only while halted) and
+// waits until it is ready; false if it does not.
+bool HaltAndReset(const Xhci& h) {
+  h.w32(h.op, h.r32(h.op) & ~kUsbCmdRun);
+  if (!WaitFor([&] { return (h.r32(h.op + 4) & kUsbStsHalted) != 0; }, 100)) return false;
+  h.w32(h.op, kUsbCmdReset);
+  return WaitFor([&] {
+    return (h.r32(h.op) & kUsbCmdReset) == 0 && (h.r32(h.op + 4) & kUsbStsNotReady) == 0;
+  }, 1000);
+}
+
+// C11-C14: the controller again, its structures now in device memory that
+// the kernel routines of slots 14-16 (devmem_x64.h) create and map for it,
+// as a unit's driver would. With them mapped, the No Op must complete with
+// no fault; after the command ring's unmap, the controller's next read of
+// the ring must fault. The pages are not flushed from the caches: device
+// memory is write-back and its DMA coherent, which this checks too.
+void RunMappedTest(const PciFunctionId& x, const Xhci& h, DmaResult& d) {
+  Step("C11 device memory for the xHCI");
+  DevMemReservePool(uint64_t{KRAKEN_DEVMEM_POOL_MB} << 20);
+  uint64_t lo, hi;
+  DevMemPoolRange(&lo, &hi);
+  DmarDomain* dom = DmarDomainOf(x);
+  if (lo == hi || dom == nullptr || !DmarPrepareRange(dom, lo, hi)) {
+    d.m_why = "no pool, or no domain for it";
+    return;
+  }
+  uint64_t dev = reinterpret_cast<uint64_t>(gXhciObject);
+  DevMemAddDevice(dev, dom);
+  if ((h.r32(h.op + 0x08) & 1) == 0) {  // PAGESIZE (5.4.3): 4 KiB pages
+    d.m_why = "the controller does not take 4 KiB pages";
+    return;
+  }
+  bool ok = true;
+  auto make = [&](uint64_t bytes) {
+    uint64_t a = SccRtDevmemCreate(dev, bytes, 4096);
+    if (a == 0 || SccRtDevmemMap(dev, a) != a) ok = false;
+    return a;
+  };
+  uint64_t dcbaa = make(4096), ring = make(4096), erst = make(4096), events = make(4096);
+  // The scratchpad buffers the controller asks for (HCSPARAMS2, 5.3.4),
+  // their addresses in an array that DCBAA entry 0 names (4.20, 6.6).
+  uint32_t p2 = h.r32(0x08);
+  d.m_scratch = ((p2 >> 21) & 0x1F) << 5 | ((p2 >> 27) & 0x1F);
+  if (ok && d.m_scratch != 0) {
+    uint64_t array = make(4096), pages = make(4096 * d.m_scratch);
+    for (uint64_t i = 0; ok && i < d.m_scratch; ++i) {
+      reinterpret_cast<volatile uint64_t*>(array)[i] = pages + 4096 * i;
+    }
+    reinterpret_cast<volatile uint64_t*>(dcbaa)[0] = array;
+  }
+  if (!ok) {
+    d.m_why = "create or map failed";
+    return;
+  }
+  d.m_ring = ring;
+  d.m_events = events;
+  auto* ring32 = reinterpret_cast<volatile uint32_t*>(ring);
+  auto* ev32 = reinterpret_cast<volatile uint32_t*>(events);
+  ring32[3] = (23u << 10) | 1;  // No Op, cycle 1
+  reinterpret_cast<volatile uint64_t*>(erst)[0] = events;
+  reinterpret_cast<volatile uint64_t*>(erst)[1] = 16;
+
+  Step("C12 halt, reset, run, No Op (mapped)");
+  if (!HaltAndReset(h)) {
+    d.m_why = "the controller did not halt and reset";
+    return;
+  }
+  StartBusMastering(x.segment, x.bus, x.dev, x.fn);
+  h.w32(h.op + 0x38, 0);         // CONFIG: no device slots
+  h.w64(h.op + 0x30, dcbaa);     // DCBAAP
+  h.w64(h.op + 0x18, ring | 1);  // CRCR, ring cycle state 1
+  uint64_t ir = h.rt + 0x20;     // interrupter 0
+  h.w32(ir + 0x08, 1);           // ERSTSZ
+  h.w64(ir + 0x18, events);      // ERDP
+  h.w64(ir + 0x10, erst);        // ERSTBA
+  h.w32(h.op, kUsbCmdRun);
+  WaitFor([&] { return (h.r32(h.op + 4) & kUsbStsHalted) == 0; }, 100);
+  h.w32(h.db, 0);
+  // The event (6.4.2.2): its cycle bit set once the controller wrote it.
+  WaitFor([&] { return (ev32[3] & 1) != 0; }, 100);
+  d.m_type = (ev32[3] >> 10) & 0x3F;
+  d.m_code = ev32[2] >> 24;
+  d.m_trb = ev32[0] | uint64_t{ev32[1]} << 32;
+  d.m_faults = PollDmarFaults("mapped run");
+
+  Step("C13 unmap the command ring, No Op again");
+  SccRtDevmemUnmap(dev, ring);
+  ring32[7] = (23u << 10) | 1;  // the next TRB: No Op, cycle 1
+  d.m_before = DmarResults().faults;
+  h.w32(h.db, 0);
+  WaitMsec(100);
+  h.w32(h.op, 0);
+  auto* command = reinterpret_cast<volatile uint16_t*>(EcamFunction(x.segment, x.bus, x.dev, x.fn) + 0x04);
+  *command = *command & ~kPCICommandBusMasterEnable;
+  PollDmarFaults("after the unmap");
+  d.m_ran = true;
+}
 
 // Runs the test; prints only progress lines (the screen comes after).
 DmaResult RunDmaTest(const PciWalk& w, bool unit_ready) {
@@ -444,6 +646,7 @@ DmaResult RunDmaTest(const PciWalk& w, bool unit_ready) {
   auto* command = reinterpret_cast<volatile uint16_t*>(EcamFunction(x.segment, x.bus, x.dev, x.fn) + 0x04);
   *command = *command & ~kPCICommandBusMasterEnable;
   PollDmarFaults("DMA test");
+  RunMappedTest(x, h, d);
   return d;
 }
 
@@ -452,7 +655,7 @@ void DmaTest(const PciWalk& w, bool unit_ready) {
   DmaResult d = RunDmaTest(w, unit_ready);
   const PciFunctionId& x = w.xhci;
   DisplayClear(SummaryScale());
-  DisplayString("KRAKEN BOARD DMA TEST (unmapped read must fault)");
+  DisplayString("KRAKEN BOARD DMA TEST (unmapped read must fault; mapped must work)");
   Line(1, "xHCI:", "C");
   if (w.have_xhci) {
     Hex(Cfg16(x, 0), 4);
@@ -491,9 +694,9 @@ void DmaTest(const PciWalk& w, bool unit_ready) {
   const DmarReport& r = DmarResults();
   Line(8, "faults before / after:", "C");
   if (d.ran) {
-    DisplayUint64(d.before);
+    Dec(d.before);
     DisplayString(" / ");
-    DisplayUint64(r.faults);
+    Dec(r.faults);
   }
   Line(9, "first xHCI fault:", "C");
   bool seen = false;
@@ -514,13 +717,59 @@ void DmaTest(const PciWalk& w, bool unit_ready) {
   Line(10, "C-RESULT:", "C");
   if (d.failed != 0) {
     DisplayString("NOT RUN at C");
-    DisplayUint64(d.failed);
+    Dec(d.failed);
     DisplayString(": ");
     DisplayString(d.why);
   } else if (!seen) {
     DisplayString("INCONCLUSIVE: no fault from the xHCI (did it read?)");
   } else {
     DisplayString("PASS: the unmapped read was blocked");
+  }
+  Line(11, "device memory: ring / events / scratchpads:", "C");
+  if (d.m_ring != 0) {
+    Hex(d.m_ring, 12);
+    DisplayString(" / ");
+    Hex(d.m_events, 12);
+    DisplayString(" / ");
+    Dec(d.m_scratch);
+  } else {
+    DisplayString(d.m_why != nullptr ? d.m_why : "not run");
+  }
+  Line(12, "mapped No Op: event type / code / faults:", "C");
+  bool completed = d.m_ran && d.m_type == 33 && d.m_code == 1 && d.m_trb == d.m_ring;
+  if (d.m_ran) {
+    Dec(d.m_type);
+    DisplayString(" / ");
+    Dec(d.m_code);
+    DisplayString(" / ");
+    Dec(d.m_faults);
+    DisplayString(completed ? " (completed)" : " (NOT COMPLETED)");
+  } else {
+    DisplayString(d.m_why != nullptr ? d.m_why : "not run");
+  }
+  Line(13, "after the ring's unmap, first xHCI fault:", "C");
+  bool blocked = false;
+  for (uint64_t i = d.m_before; d.m_ran && i < r.faults && i < 8; ++i) {
+    uint64_t hi = r.records[i][0], lo = r.records[i][1];
+    if ((hi & 0xFFFF) != SourceId(x)) continue;
+    blocked = (lo & ~0xFFFull) == d.m_ring && ((hi >> 62) & 1) == 1;
+    Hex(lo & ~0xFFFull, 12);
+    DisplayString(((hi >> 62) & 1) ? " read" : " write");
+    DisplayString(blocked ? " (command ring)" : "");
+    break;
+  }
+  if (!d.m_ran) DisplayString("not run");
+  else if (d.m_before == r.faults || d.m_before >= 8) DisplayString("NONE");
+  Line(14, "M-RESULT:", "C");
+  if (!d.m_ran) {
+    DisplayString("NOT RUN: ");
+    DisplayString(d.m_why != nullptr ? d.m_why : "the first part did not run");
+  } else if (!completed || d.m_faults != 0) {
+    DisplayString("FAIL: the mapped No Op did not complete cleanly");
+  } else if (!blocked) {
+    DisplayString("FAIL: no read fault at the command ring after its unmap");
+  } else {
+    DisplayString("PASS: mapped DMA worked, and the unmap blocked it");
   }
   DisplayString("\n");
 }
@@ -541,7 +790,7 @@ void BoardIommuCheck() {
 
   Step("1 PCI walk (bus mastering off everywhere)");
   PciWalk w;
-  WalkPci(kVendor, kDevice, &w);
+  WalkPci(kVendor, kDevice, &w, RtlFunctionSelector());
   if (KRAKEN_BOARD_READOUTS) {
     ReadOuts(w);
     Countdown(KRAKEN_BOARD_COUNTDOWN_S);
@@ -550,8 +799,10 @@ void BoardIommuCheck() {
   PcieDeviceControl ctl = {};
   BusMastering bm = {};
   bool handed = false;
-  if (w.found == 0) {
-    fail(2, "the function was not found");
+  if (!w.target_matches) {
+    fail(2, w.have_target            ? "the selected function is not BOARD_IOMMU_DEVICE"
+            : RtlFunctionSelector() ? "there is no function at the selected address"
+                                    : "the function was not found");
   } else {
     Step("2 device control");
     ctl = KeepRequestsOrderedAndSnooped(w.target);
@@ -569,17 +820,33 @@ void BoardIommuCheck() {
 
   DisplayClear(SummaryScale());
   DisplayString("KRAKEN BOARD IOMMU CHECK");
+  // Display only: the firmware's IA32_PAT, which ProgramPat replaced.
+  DisplayString("  firmware IA32_PAT ");
+  Hex(gFirmwarePat, 16);
   Line(1, "PCI functions / bus master was on:");
-  DisplayUint64(w.functions);
+  Dec(w.functions);
   DisplayString(" / ");
-  DisplayUint64(w.mastering);
+  Dec(w.mastering);
   Line(2, "function");
   Hex(kVendor, 4);
   DisplayString(":");
   Hex(kDevice, 4);
-  if (w.found != 0) {
+  if (w.target_matches) {
     DisplayString(" at ");
     Bdf(w.target);
+    if (RtlFunctionSelector()) DisplayString(" (selected)");
+  } else if (w.have_target) {
+    DisplayString(" NOT AT ");
+    Bdf(w.target);
+    DisplayString(" (selected; ");
+    Hex(Cfg16(w.target, 0), 4);
+    DisplayString(":");
+    Hex(Cfg16(w.target, 2), 4);
+    DisplayString(" there)");
+  } else if (RtlFunctionSelector()) {
+    DisplayString(" NOT FOUND at ");
+    Bdf(w.target);
+    DisplayString(" (selected)");
   } else {
     DisplayString(" NOT FOUND");
   }
@@ -590,7 +857,7 @@ void BoardIommuCheck() {
     DisplayString("none");
   }
   Line(4, "DMAR units:");
-  DisplayUint64(r.units);
+  Dec(r.units);
   for (uint64_t i = 0; i < r.units && i < 4; ++i) {
     DisplayString(i == 0 ? " = " : ", ");
     Hex(r.unit_base[i], 8);
@@ -605,13 +872,13 @@ void BoardIommuCheck() {
   }
   Line(6, "unit of function:");
   if (r.target_unit != 0) Hex(r.target_unit, 8); else DisplayString("none");
-  if (w.found != 0 && r.target_unit == 0) fail(6, "no remapping unit covers the function");
+  if (w.target_matches && r.target_unit == 0) fail(6, "no remapping unit covers the function");
   if (r.target_unit != 0 && r.target_unit == r.keep_off_unit) {
     DisplayString(" SAME AS DISPLAY: not enabled");
     fail(6, "the function shares the display's unit");
   }
   Line(7, "RMRRs / one names function:");
-  DisplayUint64(r.rmrrs);
+  Dec(r.rmrrs);
   DisplayString(r.rmrr_names_target ? " / YES" : " / no");
   if (r.rmrr_names_target) fail(7, "a reserved memory region names the function");
   Line(8, "CAP:");
@@ -620,10 +887,10 @@ void BoardIommuCheck() {
   Hex(r.ecap, 16);
   DisplayString((r.ecap & 1) ? " (C=1 coherent)" : " (C=0 flushes)");
   Line(10, "caching mode (CAP.CM):");
-  DisplayUint64((r.cap >> 7) & 1);
+  Dec((r.cap >> 7) & 1);
   Line(11, "root table + context entry:");
   DisplayString(r.installed ? "installed" : "NOT installed");
-  if (w.found != 0 && !r.installed) fail(11, "the context entry was not installed");
+  if (w.target_matches && !r.installed) fail(11, "the context entry was not installed");
   Line(12, "GSTS (TES = bit 31):");
   Hex(r.gsts, 8);
   bool tes = (r.gsts >> 31) & 1;
@@ -633,7 +900,7 @@ void BoardIommuCheck() {
   if (handed) {
     Hex(bm.command, 4);
     DisplayString(" / ");
-    DisplayUint64(bm.bridges);
+    Dec(bm.bridges);
     if ((bm.command & 4) == 0) fail(13, "bus mastering did not turn on");
   } else {
     DisplayString("not done");
@@ -647,12 +914,12 @@ void BoardIommuCheck() {
     DisplayString((ctl.before & 0x800) ? " NS was 1" : " NS was 0");
     if ((ctl.after & 0x810) != 0) fail(14, "relaxed ordering or no snoop still on");
   } else {
-    DisplayString(w.found != 0 ? "no PCIe capability" : "not done");
+    DisplayString(w.target_matches ? "no PCIe capability" : "not done");
   }
   Line(15, "FSTS:");
   Hex(r.fsts, 8);
   Line(16, "faults / first (hi lo):");
-  DisplayUint64(r.faults);
+  Dec(r.faults);
   if (r.faults != 0) {
     DisplayString(" / ");
     Hex(r.first_fault_hi, 16);
@@ -667,7 +934,7 @@ void BoardIommuCheck() {
     DisplayString("PASS");
   } else {
     DisplayString("FAIL at I");
-    DisplayUint64(failed);
+    Dec(failed);
     DisplayString(": ");
     DisplayString(why);
   }

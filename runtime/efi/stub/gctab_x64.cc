@@ -36,9 +36,8 @@ static bool RegOk(int64_t n) {
 }
 
 /* ---------------------------------------------------------------------- */
-/* Output helpers. Every line printed here stays under about 120 characters:
-   DisplayChars (debug.cc) sends a character to the serial port twice where
-   the line wraps on the screen. */
+/* Output helpers. Every line printed here stays under about 120 characters,
+   so that it fits on one line of the screen. */
 
 static void Hex(uint64_t v) {
   DisplayString("0x");
@@ -67,41 +66,19 @@ static void SignedHex(int64_t v) {
 }
 
 /* ---------------------------------------------------------------------- */
-/* The loaded unit (the record and SccPcInUnitCode: stub_x64.cc). */
-
-uint64_t SccGcFindDescInSegment(uint64_t seg, uint64_t len, uint64_t code_lo,
-                                uint64_t code_hi, const SccGcDesc** found) {
-  uint64_t n = 0;
-  uint64_t a = (seg + 7) & ~uint64_t{7};
-  for (; a + sizeof(SccGcDesc) <= seg + len; a += 8) {
-    const SccGcDesc* d = reinterpret_cast<const SccGcDesc*>(a);
-    if (d->magic != kSccGcMagic || d->version != 1) continue;
-    uint64_t ts = Rel(&d->text_start), te = Rel(&d->text_end);
-    if (ts < code_lo || ts >= te || te > code_hi) continue;
-    *found = d;
-    ++n;
-  }
-  return n;
-}
-
-/* ---------------------------------------------------------------------- */
 /* The reader. */
 
-/* Spec section 1 steps 2-4 and scc_gc_find_desc (section 3.6), on the
-   descriptor the loader recorded. Difference from the spec's C: step 1 (the
-   granule word) is the loader's scan (SccGcFindDescInSegment) for a text
-   that is not whole granules, which is every raw unit today; for a text of
-   whole granules the granule word is read and must name the recorded
-   descriptor. Nothing is read before the SccPcInUnitCode guard. */
+/* Spec section 1 steps 1-4 and scc_gc_find_desc (section 3.6): step 1 reads
+   the granule word at the end of pc's granule, which must name the
+   descriptor the loader recorded (the loader refuses a unit whose
+   executable range is not whole granules, so the word is in the range).
+   Nothing is read before the SccPcInUnitCode guard. */
 int SccGcFindUnit(uint64_t pc, SccGcUnit* u) {
   if (!SccPcInUnitCode(pc)) return kSccGcNotInUnit;
   const SccGcDesc* d = gRawUnitCode.desc;
-  uint64_t lo = gRawUnitCode.code_lo, hi = gRawUnitCode.code_hi;
-  if (lo % kSccGcGranule == 0 && (hi - lo) % kSccGcGranule == 0) {
-    const int64_t* w =
-        reinterpret_cast<const int64_t*>((pc | (kSccGcGranule - 1)) - 7);
-    if (Rel(w) != reinterpret_cast<uint64_t>(d)) return kSccGcRefused;
-  }
+  const int64_t* w =
+      reinterpret_cast<const int64_t*>((pc | (kSccGcGranule - 1)) - 7);
+  if (Rel(w) != reinterpret_cast<uint64_t>(d)) return kSccGcRefused;
   if (d->magic != kSccGcMagic || d->version != 1) return kSccGcRefused;
   u->desc = d;
   u->text_start = Rel(&d->text_start);
@@ -140,22 +117,16 @@ bool SccGcIsMapKey(const SccGcUnit* u, uint64_t addr) {
 
 enum class Ctx { kOwnPc, kBlockedInRoutine, kCallerFrame };
 
-/* Morestack's ret label carries no map entry in the tables scc emits today
-   (hello1: none at .Lscc_rt_morestack.ret), although spec sections 7 (step
-   3) and 10.6 give it a rootless, frameless kind-2 entry. This reader uses
-   that entry when the table has none. */
-static const SccGcMapEntry kMsRetEntry = {0, kSccGcRet | kSccGcFramelessBit,
-                                          0, 0, 0};
-
 /* The entry that applies at pc in context ctx (scc_gc_choose, section 3.3):
-   1 with *e set (and *slots_only for a call entry, *synth for kMsRetEntry),
-   0 when there is none (kOwnPc: not a safe point, drive; otherwise refuse),
-   kSccGcRefused on a refusal of section 3.5. Difference from the spec's C:
-   refusal is told apart from "none", and kMsRetEntry. */
+   1 with *e set (and *slots_only for a call entry), 0 when there is none
+   (kOwnPc: not a safe point, drive; otherwise refuse), kSccGcRefused on a
+   refusal of section 3.5. Difference from the spec's C: refusal is told
+   apart from "none". Morestack's ret label has its own rootless, frameless
+   kind-2 entry in the tables (spec sections 7 step 3 and 10.6), like every
+   other safe point; a unit without one has no safe point there. */
 static int Choose(const SccGcUnit* u, uint64_t pc, Ctx ctx,
-                  const SccGcMapEntry** e, bool* slots_only, bool* synth) {
+                  const SccGcMapEntry** e, bool* slots_only) {
   const SccGcMaps* m = u->maps;
-  *synth = false;
   if (pc < u->text_start || pc >= u->text_end) return 0;
   uint64_t lo, hi;
   Lookup(u, pc, &lo, &hi);
@@ -179,12 +150,6 @@ static int Choose(const SccGcUnit* u, uint64_t pc, Ctx ctx,
       return 1;
     }
   }
-  if (ctx == Ctx::kOwnPc && hi == lo && u->ms_ret != 0 && pc == u->ms_ret) {
-    *e = &kMsRetEntry;
-    *slots_only = false;
-    *synth = true;
-    return 1;
-  }
   return 0;
 }
 
@@ -201,8 +166,8 @@ static int InMorestack(const SccGcUnit* u, uint64_t pc, uint64_t fp,
   if (u->ms_start == 0) return 0;
   if (InMsBody(u, pc)) return 1;  // (a)
   const SccGcMapEntry* e;
-  bool slots_only, synth;
-  int c = Choose(u, pc, Ctx::kOwnPc, &e, &slots_only, &synth);
+  bool slots_only;
+  int c = Choose(u, pc, Ctx::kOwnPc, &e, &slots_only);
   if (c < 0) return c;
   if (c == 1 && (e->kind & kSccGcFramelessBit) != 0) {  // (b): only here
     uint64_t ra0 = *reinterpret_cast<const uint64_t*>(sp);
@@ -225,8 +190,8 @@ static int Drive(const SccGcUnit* u, uint64_t pc, bool in_ms, uint64_t* out,
     return 1;
   }
   const SccGcMapEntry* e;
-  bool slots_only, synth;
-  int c = Choose(u, pc, Ctx::kOwnPc, &e, &slots_only, &synth);
+  bool slots_only;
+  int c = Choose(u, pc, Ctx::kOwnPc, &e, &slots_only);
   if (c < 0) return c;
   if (c == 1) {  // a safe point for a thread running at pc: stop here
     if (cap < 1) return kSccGcCapTooSmall;
@@ -448,8 +413,7 @@ static bool DumpRoots(DumpCx* cx, const SccGcUnit* u, const SccGcMapEntry* e,
 }
 
 static void Frame(const DumpCx* cx, int n, uint64_t pc,
-                  const SccGcMapEntry* e, bool slots_only, bool synth,
-                  uint64_t fp) {
+                  const SccGcMapEntry* e, bool slots_only, uint64_t fp) {
   static const char* const kKind[3] = {"block entry (0)", "call (1)",
                                        "ret (2)"};
   DisplayString("gcdump: frame ");
@@ -464,10 +428,6 @@ static void Frame(const DumpCx* cx, int n, uint64_t pc,
   DisplayString(" roots ");
   Dec(e->n_roots);
   if (slots_only) DisplayString(" (slots only, spec 3.3)");
-  if (synth) {
-    DisplayString("\ngcdump:   (morestack's ret label: no table entry; "
-                  "spec 7 gives it a rootless frameless kind 2)");
-  }
   DisplayString("\n");
 }
 
@@ -507,7 +467,7 @@ int SccDumpSafePoint(const SccTcb* tcb, const SccGcThreadRegs* r) {
   }
   cx.text_start = u.text_start;
   const SccGcMapEntry* e;
-  bool slots_only = false, synth = false;
+  bool slots_only = false;
   int frames = 0;
   uint64_t ra = pc;
   if (!r->blocked) {
@@ -518,7 +478,7 @@ int SccDumpSafePoint(const SccTcb* tcb, const SccGcThreadRegs* r) {
                                 "extent; drive it to ms_ret first (spec 7)\n");
       return -1;
     }
-    int c = Choose(&u, pc, Ctx::kOwnPc, &e, &slots_only, &synth);
+    int c = Choose(&u, pc, Ctx::kOwnPc, &e, &slots_only);
     if (c != 1) {
       DisplayString(c < 0 ? "gcdump: REFUSED: the tables (spec 3.5)\n"
                           : "gcdump: REFUSED: pc is not a safe point for a "
@@ -526,7 +486,7 @@ int SccDumpSafePoint(const SccTcb* tcb, const SccGcThreadRegs* r) {
       return -1;
     }
     bool frameless = (e->kind & kSccGcFramelessBit) != 0;
-    Frame(&cx, frames, pc, e, slots_only, synth, fp);
+    Frame(&cx, frames, pc, e, slots_only, fp);
     if (!DumpRoots(&cx, &u, e, slots_only, fp, r)) return -1;
     ++frames;
     if (frameless) {
@@ -558,7 +518,7 @@ int SccDumpSafePoint(const SccTcb* tcb, const SccGcThreadRegs* r) {
     int c = SccPcInUnitCode(ra)
                 ? Choose(&u, ra, blocked ? Ctx::kBlockedInRoutine
                                          : Ctx::kCallerFrame,
-                         &e, &slots_only, &synth)
+                         &e, &slots_only)
                 : 0;
     if (c != 1) {
       DisplayString("gcdump: REFUSED: return address ");
@@ -567,7 +527,7 @@ int SccDumpSafePoint(const SccTcb* tcb, const SccGcThreadRegs* r) {
                           : " has no call entry (spec 3.4 step 2)\n");
       return -1;
     }
-    Frame(&cx, frames, ra, e, slots_only, synth, fp);
+    Frame(&cx, frames, ra, e, slots_only, fp);
     if (!DumpRoots(&cx, &u, e, slots_only, fp, r)) return -1;
     ++frames;
     blocked = false;
@@ -624,7 +584,7 @@ bool SccGcSelfCheck() {
   static bool seen[kMaxSeen];
   uint64_t n_entries = u.maps->n_entries;
   uint64_t pcs = 0, trampolines = 0, here = 0, driven = 0, to_ms = 0,
-           dead = 0, returned = 0, ms_ret_nokey = 0, distinct = 0;
+           dead = 0, returned = 0, distinct = 0;
   for (uint64_t pc = u.text_start; pc < u.text_end; ++pc) {
     ++pcs;
     if (!SccPcInUnitCode(pc)) ++fails;
@@ -653,7 +613,7 @@ bool SccGcSelfCheck() {
       if (a < u.text_start || a >= u.text_end) {
         ++fails;
       } else if (!SccGcIsMapKey(&u, a)) {
-        if (a == u.ms_ret) ++ms_ret_nokey; else ++fails;
+        ++fails;
       } else {
         uint64_t l, h;
         Lookup(&u, a, &l, &h);
@@ -696,10 +656,7 @@ bool SccGcSelfCheck() {
   Dec(returned);
   DisplayString(" safe points returned, ");
   Dec(distinct);
-  DisplayString(" distinct map keys,\ngc tables: ");
-  Dec(ms_ret_nokey);
-  DisplayString(" times ms_ret, which has no map entry; self-check "
-                "failures ");
+  DisplayString(" distinct map keys,\ngc tables: self-check failures ");
   Dec(fails);
   DisplayString("\n");
   return fails == 0;

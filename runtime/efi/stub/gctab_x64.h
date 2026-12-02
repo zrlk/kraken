@@ -13,14 +13,13 @@
  * scc_text_start; nothing here is relocated.
  *
  * What finds the tables. The spec's step 1 (section 1) reads the granule
- * word at the end of the pc's 64 KiB granule. Raw units have no granule
- * words today: scc refuses --granule with --host raw (Scc/Cli.lean), and a
- * .text under one granule has none (hello1's is 0x24f bytes). So the loader
- * finds the descriptor once, by a scan of the unit's read-only data
- * (SccGcFindDescInSegment), records it with the unit's executable range
- * (SccUnitCode), and the reader uses the record. The granule word is read
- * only for a text of whole granules (the granule pass's layout), and must
- * then name the recorded descriptor.
+ * word at the end of the pc's 64 KiB granule. Every raw unit has them:
+ * `scc --host raw` always runs the granule pass, so the text is whole
+ * granules with a word at the end of each. The loader refuses a unit whose
+ * executable range is not whole granules, reads the descriptor from the
+ * first granule's word and records it with the range (SccUnitCode); the
+ * reader reads the word at pc's granule, which must name the recorded
+ * descriptor.
  *
  * x86-64 only: the raw runtime runs x86-64 units only.
  */
@@ -118,9 +117,9 @@ struct SccGcUnit {
 
 /* What the loader records about the raw unit it mapped: the executable
    range [code_lo, code_hi) (base + p_vaddr to base + p_vaddr + p_filesz of
-   its one PF_X segment) and its descriptor, found by
-   SccGcFindDescInSegment, and its entry point. desc is null when no unit
-   is loaded. */
+   its one PF_X segment; whole granules), its descriptor, named by the
+   first granule's word, and its entry point. desc is null when no unit is
+   loaded. */
 struct SccUnitCode {
   uint64_t code_lo, code_hi;
   const SccGcDesc* desc;
@@ -136,16 +135,6 @@ extern SccUnitCode gRawUnitCode;
    trampolines (scc_kabi_start .. scc_kabi_end) lie inside the executable
    range but are not drive targets (spec v2.4 section 4.1). */
 bool SccPcInUnitCode(uint64_t pc);
-
-/* Stands in for spec section 1 step 1 (the granule word) until raw units
-   get the granule pass: finds the descriptor in the read-only segment
-   [seg, seg + len) of a unit as mapped. Scans the 8-aligned words for
-   kSccGcMagic followed by version 1, and accepts one whose text range
-   [text_start, text_end) is non-empty and lies inside [code_lo, code_hi).
-   Returns how many it accepted, and sets *found to the last one. The
-   loader requires exactly one over all the unit's read-only segments. */
-uint64_t SccGcFindDescInSegment(uint64_t seg, uint64_t len, uint64_t code_lo,
-                                uint64_t code_hi, const SccGcDesc** found);
 
 /* ----------------------------------------------------------------------
  * The reader
@@ -177,7 +166,7 @@ bool SccGcIsMapKey(const SccGcUnit* u, uint64_t addr);
  *    refused (section 3.5): kSccGcNotInUnit / kSccGcRefused.
  * 2. pc in morestack's body [ms_start, ms_ret): {ms_ret}, the one
  *    breakpoint of the two-step rule (section 7, test (a)). pc == ms_ret:
- *    {ms_ret}, a safe point (see SccGcChoose for the missing table entry).
+ *    {ms_ret}, a safe point (its rootless, frameless ret entry).
  * 3. pc is a safe point for a thread running at pc (a block-entry or ret
  *    entry at pc, section 3.3 case 1): {pc}. The thread can be traced where
  *    it stands.

@@ -1,0 +1,104 @@
+/*
+ * Kraken EFI stub, x86-64: device memory, the memory a raw unit creates for
+ * a device it holds and hands to that device by DMA, and the mapping that
+ * lets a device reach it through the IOMMU. Implementation in
+ * devmem_x64.cc; the three routines are kernel routine slots 14-16
+ * (runtime_x64.h).
+ *
+ * Where device memory comes from: one pool, physically contiguous, reserved
+ * at boot (DevMemReservePool) from the block AllocatePages takes pages from,
+ * before the IOMMU is set up and before any function masters the bus. Its
+ * pages are at their identity addresses (virtual = physical), in the lower
+ * half below 2^39, write-back: ordinary shared memory (start.h,
+ * "Placement"), which the device reads and writes coherently (PCIe DMA
+ * snoops; No Snoop is turned off on the functions handed out).
+ *
+ * What a creation is: whole pages (one IOMMU range each, no packing),
+ * physically contiguous, aligned to at least 4096 bytes, zeroed, never moved,
+ * never freed and never reused, also after an unmap. Its bookkeeping lives
+ * out of line, in a fixed table here: nothing is stored in the memory itself.
+ * Creation can fail (null); it never aborts.
+ *
+ * What a bus word is: the address of the memory it maps (bus address =
+ * virtual address = physical address), so a device's second-stage table maps
+ * device memory at the same addresses. One allocation may be mapped for up
+ * to kDevMemMapsPerAlloc devices at a time, at most once for each.
+ *
+ * The heap budget (R6.8): a creation is charged to the heap counter
+ * scc_rt_alloc uses (runtime_x64.h, HeapCharge), its bytes as 16-byte
+ * cells, and fails, charging nothing, if that would cross the budget.
+ */
+#ifndef KRAKEN_EFI_DEVMEM_X64_H_
+#define KRAKEN_EFI_DEVMEM_X64_H_
+
+#include <stdint.h>  // clang's own header
+
+#include "dmar_x64.h"     // DmarDomain
+#include "runtime_x64.h"  // KRAKEN_SCC_ABI
+
+// The first word of every device object (the word a device handle points
+// to): create, map and unmap check it after finding the handle in the
+// kernel's list of device objects. "SCCDEVOB" in memory order.
+constexpr uint64_t kDeviceObjectMagic = 0x424f564544434353ull;
+
+// The largest alignment a creation may ask for (a power of two).
+constexpr uint64_t kDevMemMaxAlign = uint64_t{1} << 21;
+// Creations the out-of-line table records; one more fails.
+constexpr uint64_t kDevMemRecords = 256;
+// Devices one allocation may be mapped for at a time.
+constexpr uint64_t kDevMemMapsPerAlloc = 4;
+// Device objects the routines accept.
+constexpr uint64_t kDevMemDevices = 4;
+
+// Reserves the pool: `bytes` (whole pages) from AllocatePages, zeroed. Checks
+// that every page is identity-mapped, writable and write-back, lies below
+// 2^39 and outside the interrupt range 0xFEE00000-0xFEEFFFFF and every
+// reserved memory region of the DMAR (RMRR). Says what it reserved, or why
+// there is no pool; without one every creation fails. Call it once, on the
+// BSP, before SetupDMAR.
+void DevMemReservePool(uint64_t bytes);
+
+// The pool's range [*lo, *hi); *lo == *hi if there is none.
+void DevMemPoolRange(uint64_t* lo, uint64_t* hi);
+
+// Accepts `handle`, the address of a device object whose first word is
+// kDeviceObjectMagic, as a device handle for the routines. `domain` is the
+// device's translation domain, with the pool's range prepared
+// (DmarPrepareRange), or null if it has none: then map fails for it. Call it
+// at boot, before the unit runs.
+void DevMemAddDevice(uint64_t handle, DmarDomain* domain);
+
+/* scc_rt_devmem_create (slot 14): `bytes` of zeroed device memory, aligned
+   to `align`, created for the device `dev`. Returns the memory's address, or
+   0, creating nothing, if dev is not a device handle, bytes is 0, align is
+   not a power of two of at most kDevMemMaxAlign, the pool cannot serve it,
+   the record table is full, or the charge would cross the heap budget. */
+KRAKEN_SCC_ABI uint64_t SccRtDevmemCreate(uint64_t dev, uint64_t bytes, uint64_t align);
+
+/* scc_rt_devmem_map (slot 15): maps the whole allocation that starts at
+   `base` for the device `dev` and returns its bus word (= base). Returns 0,
+   mapping nothing, if dev is not a device handle or has no translation
+   domain, base is not exactly the start of an allocation, the allocation is
+   mapped for dev already, or for kDevMemMapsPerAlloc devices. Any device may
+   map any allocation, whichever device it was created for. */
+KRAKEN_SCC_ABI uint64_t SccRtDevmemMap(uint64_t dev, uint64_t base);
+
+/* scc_rt_devmem_unmap (slot 16): ends the mapping of bus word `bus` for the
+   device `dev`. On return the device can no longer reach the memory (the
+   entries are cleared and the IOTLB invalidated, with draining, and waited
+   for); its mappings for other devices stay. If (dev, bus) names no live
+   mapping (a word map did not hand out for dev, an unmap repeated, a handle
+   that is not a device's), it changes nothing: it says so in one line and
+   counts it (DevMemRefusedUnmaps). */
+KRAKEN_SCC_ABI void SccRtDevmemUnmap(uint64_t dev, uint64_t bus);
+
+// For the self-test: makes the record table hold only n records (at least
+// the records made, at most kDevMemRecords), so that it can be filled
+// without the pool; and the records made so far.
+void DevMemSetRecordLimit(uint64_t n);
+uint64_t DevMemRecordCount();
+
+// The unmaps that changed nothing so far.
+uint64_t DevMemRefusedUnmaps();
+
+#endif  // KRAKEN_EFI_DEVMEM_X64_H_

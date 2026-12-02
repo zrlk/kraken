@@ -2,6 +2,7 @@
  * Kraken EFI stub, x86-64: the host side of scc's raw ABI (runtime_x64.h).
  */
 #include "runtime_x64.h"
+#include "devmem_x64.h"  // SccRtDevmemCreate, SccRtDevmemMap, SccRtDevmemUnmap
 #include "start.h"  // SccStartBlock, and its layout checks
 #include "x64.h"
 #include "debug.h"
@@ -21,20 +22,49 @@ constexpr unsigned kHeaderMBits = 14;
 constexpr unsigned kHeaderLenShift = kHeaderMShift + kHeaderMBits;
 constexpr unsigned kHeaderLenBits = 28;
 
+/* The heap budget in MiB (build.sh, HEAP_MB): below 4 GiB, as scc requires
+   of heapBytes. */
+#if !defined(KRAKEN_HEAP_MB)
+#error "build with runtime/efi/build.sh: it says what the heap budget is"
+#endif
+static_assert(KRAKEN_HEAP_MB >= 1 && KRAKEN_HEAP_MB < 4096);
+
+namespace {
+uint64_t gHeapUse = 0;  // cells
+uint64_t gHeapCells = (uint64_t{KRAKEN_HEAP_MB} << 20) / 16;
+}  // namespace
+
+bool HeapCharge(uint64_t cells) {
+  uint64_t budget = __atomic_load_n(&gHeapCells, __ATOMIC_RELAXED);
+  uint64_t old = __atomic_load_n(&gHeapUse, __ATOMIC_RELAXED);
+  do {
+    if (old > budget || cells > budget - old) return false;
+  } while (!__atomic_compare_exchange_n(&gHeapUse, &old, old + cells, true, __ATOMIC_RELAXED,
+                                        __ATOMIC_RELAXED));
+  return true;
+}
+
+uint64_t HeapUse() { return __atomic_load_n(&gHeapUse, __ATOMIC_RELAXED); }
+uint64_t HeapBudget() { return __atomic_load_n(&gHeapCells, __ATOMIC_RELAXED); }
+void HeapSetBudget(uint64_t cells) { __atomic_store_n(&gHeapCells, cells, __ATOMIC_RELAXED); }
+
 /* scc_rt_alloc(h, k, u): an object of k elements with header h (length 0),
    as scc's allocator lays it out (Scc/Lower/Runtime.lean, allocF): the k*m
    trace words, the header h | k << len, then the k*n scalar words; the
    result is the base, the first scalar word. Bump-allocated from the current
    CPU's small_alloc_slab, never freed, and zeroed, as scc requires. Each
    object takes a multiple of 16 bytes, as scc's 16-byte cells do. u is the
-   allocation's source units, which only scc's heap limit counts; the slab's
-   limit is the limit here. Per CPU and not atomic: nothing else allocates
+   allocation's source units, added to the heap counter (HeapCharge) as
+   scc's allocator adds them; crossing the budget stops the stub, as scc's
+   heap abort does. The slab's limit is a second limit. Per CPU and not atomic: nothing else allocates
    from this CPU's slab. */
 KRAKEN_SCC_ABI uint64_t SccRtAlloc(uint64_t h, uint64_t k, uint64_t u) {
   // TODO: small_alloc_slab is probably not right here.
-  (void)u;
   if (k >= (uint64_t{1} << kHeaderLenBits)) {
     PANIC("scc_rt_alloc: too many elements");
+  }
+  if (!HeapCharge(u)) {
+    PANIC("scc_rt_alloc: the heap budget is exhausted");
   }
   uint64_t n = (h >> kHeaderNShift) & ((uint64_t{1} << kHeaderNBits) - 1);
   uint64_t m = (h >> kHeaderMShift) & ((uint64_t{1} << kHeaderMBits) - 1);
@@ -206,7 +236,8 @@ const SccKabi gKabi = {{
     KABI(SccRtPark),         KABI(SccRtUnpark),       KABI(SccRtAbort),
     KABI(SccRtExitThread),   KABI(SccRtExitProcess),  KABI(SccRtStackTake),
     KABI(SccRtStackRelease), KABI(SccRtGrow),         KABI(SccRtThreadReserve),
-    KABI(SccRtThreadInit),   KABI(SccRtSpawn),
+    KABI(SccRtThreadInit),   KABI(SccRtSpawn),        KABI(SccRtDevmemCreate),
+    KABI(SccRtDevmemMap),    KABI(SccRtDevmemUnmap),
 }};
 #undef KABI
 #undef KABI_ALLOC
