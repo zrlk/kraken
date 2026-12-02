@@ -1,0 +1,52 @@
+/* Helpers of the gfxdev test guest shared by its parts (main.c defines them). */
+#ifndef GFXTEST_HW_H
+#define GFXTEST_HW_H
+
+#include <stdint.h>
+
+#include "coh.h"
+
+#define HW_GGTT_OFF 0x800000u
+#define HW_R_GFX_FLSH_CNTL 0x101008u
+#define HW_R_GFX_MSTR_INTR 0x190010u
+#define HW_R_PLANE_SURF_1_A 0x7019cu
+#define HW_SURF_GGTT 0x01000000u
+#define HW_SURF_PA 0x02000000u
+
+uint32_t hw_rd(uint32_t off);
+void hw_wr(uint32_t off, uint32_t v);
+void hw_wr64(uint32_t off, uint64_t v);
+void hw_check(const char *what, uint32_t got, uint32_t want);
+void hw_puts(const char *s);
+uint32_t hw_msis(void);
+uint32_t hw_iir_seen(void);
+void hw_clear_iir_seen(void);
+void hw_spin(uint32_t n);
+/*
+ * Platform hooks for the board image (test/board/efi.c); the QEMU guest's
+ * (main.c) are trivial. hw_inval: make the CPU see what the device wrote to
+ * [a, a + bytes) (guest: nothing to do). hw_guc_blob: the GuC blob to load,
+ * its size in bytes and its address in *at; 0 means the guest builds its
+ * fake blob.
+ */
+void hw_inval(uint32_t a, uint32_t bytes);
+uint32_t hw_guc_blob(uint32_t *at);
+
+/* bcs.c: copy engine tests (mode=bcs*), and its part of the MSI handler. */
+void bcs_test(const char *cmd, const struct coh_mode *cm);
+void bcs_isr(void);
+/* bcs.c helpers for the GuC tests: engine and PPGTT setup, ring context, vector. */
+void bcs_guc_setup(void);
+void bcs_lrc(uint32_t lrca, uint32_t ring, uint32_t tail);
+uint32_t bcs_vec(void);
+void bcs_vec_clear(void);
+
+/*
+ * guc.c: GuC tests (mode=guc*), and its part of the MSI handler. guc_test
+ * returns the number of lines in which the message trace differs from the
+ * expected one (mode=guc; 0 in the other modes, ~0 if the GuC did not boot).
+ */
+uint32_t guc_test(const char *cmd, const struct coh_mode *cm);
+void guc_isr(void);
+
+#endif
