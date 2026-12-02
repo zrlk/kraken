@@ -338,6 +338,38 @@ void DisplayString(const char* st) {
   DisplayChars(st, n);
 }
 
+/* Fills the text line at pixel row y (16 * gScale rows, the full width)
+   with the background colour, so that what is drawn on it does not mix with
+   what an older, longer line left there. Writes only: the framebuffer is
+   write-combining on x64 and Normal Non-cacheable on AArch64, where a read
+   is uncached and very slow, so the line is overwritten blindly rather than
+   read to find what needs clearing. */
+static void ClearTextLine(uint32_t y) {
+#ifdef KRAKEN_FB_SELFTEST
+  if (fb_selftest_started) return;
+#endif
+  uint32_t end = y + 16 * gScale;
+  if (end > video_vres) end = video_vres;
+  for (; y < end; ++y) {
+    uint32_t* row = video_base + static_cast<uint64_t>(video_stride) * y;
+    for (uint32_t x = 0; x < video_hres; ++x) row[x] = 0;
+  }
+  write_combining_fence();
+}
+
+/* Moves the cursor to the start of the next text line, or of the top one
+   when the next does not fit, and clears that line (once per line: the
+   characters drawn on it then only paint their own cells). A '\r' does not
+   come here: it redraws the same line in place. */
+static void NewLine() {
+  gCursorX = 0;
+  gCursorY += 16 * gScale;
+  if (gCursorY + 16 * gScale - 1 > video_vres) {
+    gCursorY = 0;
+  }
+  ClearTextLine(gCursorY);
+}
+
 void DisplayChars(const char* st, uint64_t n) {
   ScreenChars(st, n);
 #if defined(__x86_64__)
@@ -354,19 +386,11 @@ void ScreenChars(const char* st, uint64_t n) {
     if (c == '\r') {  // back to the start of the line, to overwrite it
       gCursorX = 0;
     } else if (c == '\n') {
-      gCursorX = 0;
-      gCursorY += 16 * gScale;
-      if (gCursorY + 16 * gScale - 1 > video_vres) {
-        gCursorY = 0;
-      }
+      NewLine();
     } else {
       auto w = PlotScaled(gCursorX, gCursorY, c, ~0, 0, gScale);
       if (w == 0) {
-        gCursorX = 0;
-        gCursorY += 16 * gScale;
-        if (gCursorY + 16 * gScale - 1 > video_vres) {
-          gCursorY = 0;
-        }
+        NewLine();
         continue;  // the same character again, on the new line
       }
       gCursorX += w;
