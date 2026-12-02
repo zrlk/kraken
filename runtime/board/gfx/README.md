@@ -14,6 +14,7 @@ Files:
 | `gtcoh.c` | the coherence test, an ordinary DRM client of i915 (C) |
 | `run_all.sh` | runs both, and the read-only NIC facts of `../nic/facts.sh` (see `../nic/README.md`), in a safe order and writes `gfx-board-<date>.tar.gz` |
 | `Makefile` | builds `gtcoh` (dynamic or static) |
+| `hg17.sh` | HG-17: stock IGT render-engine tests, GuC versus execlists; writes `hg17-<mode>-<date>.tar.gz` |
 
 ## What each experiment shows
 
@@ -92,6 +93,22 @@ parameters; do this by hand:
 i915 marks `enable_guc` as an unsafe parameter and taints the kernel when it
 is set; that is expected. If i915 fails to bind with it, the facts still
 record the dmesg output; reboot without the parameter.
+
+### HG-17 (render engine under execlists)
+
+HG-17 asks whether render-engine (RCS0) work completes with correct data
+with the GuC disabled. `hg17.sh` installs the stock IGT tests (lost at every
+reboot; needs network for apt), records the GuC and engine state, runs
+`gem_gpgpu_fill` (`basic`, `offset-16x16`) and `gem_render_copy -a`
+(`linear`), records any GPU hang or reset, and prints a verdict.
+
+1. Default boot (the control): copy `hg17.sh` to your home directory and
+   run `sudo sh hg17.sh` from there.
+2. Reboot, press `e` in GRUB, append ` i915.enable_guc=0` to the `linux`
+   line, press F10, and run `sudo sh hg17.sh` again.
+3. Reboot normally to revert.
+
+Send back both `hg17-<mode>-<date>.tar.gz` files (`default` and `execlists`).
 
 ## Building
 
