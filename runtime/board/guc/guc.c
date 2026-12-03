@@ -1170,8 +1170,8 @@ static void first_fill(uint32_t color)
     hw_check("GuC fill: breadcrumb", m32(HWSP + 0x100), 0xc0ffeeu);
     hw_check("GuC fill: head written back", m32(LRCA + 4096 + 5 * 4), t);
     hw_spin(2000);
-    hw_check("GuC fill: BCS user+flush, no context switch",
-             bcs_vec() & ((1u << 0) | (1u << 4) | (1u << 8)), (1u << 0) | (1u << 4));
+    hw_check("GuC fill: BCS user interrupt only",
+             bcs_vec() & ((1u << 0) | (1u << 4) | (1u << 8)), 1u << 0);
     hw_check("GuC G2H interrupt: identity class 4, vector bit 15",
              guc_id_seen & 0x800fffffu, 0x80048000u);
 }

@@ -466,6 +466,14 @@ void bcs_guc_setup(void)
 {
     engine_init();
     ppgtt_init();
+    /*
+     * Under GuC submission Linux enables and unmasks only the user
+     * interrupt (gt/intel_gt_irq.c:263-304). I: the engine IMR, which Linux
+     * does not write under GuC, unmasks the same bit only.
+     */
+    hw_wr(R_RCS_BCS_EN, EV_USER << 16 | EV_USER);
+    hw_wr(R_BCS_MASK, ~(EV_USER << 16));
+    hw_wr(R_IMR, ~EV_USER);
 }
 
 void bcs_lrc(uint32_t lrca, uint32_t ring, uint32_t tail) { lrc_init(lrca, ring, tail); }
