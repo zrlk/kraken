@@ -887,6 +887,7 @@ static void h2g(uint32_t f, const uint32_t *hxg, uint32_t n)
 /* ---- fault report: a CAT error or a context that does not complete ---- */
 
 static int ctx_trouble;
+static int cat_seen;              /* a G2H NOTIFY_MEMORY_CAT_ERROR was read */
 
 /*
  * gen8_check_faults and gen8_report_fault for graphics 12 (gt/intel_gt.c:
@@ -959,6 +960,7 @@ static void cat_report(const uint32_t *m, uint32_t n)
     }
     hw_puts("\n");
     ctx_trouble = 1;
+    cat_seen = 1;
     fault_dump("after the CAT error");
 }
 
@@ -1203,6 +1205,64 @@ static void teardown(void)
     event2(A_DEREG, CTX_ID);
     hw_check("GuC MODE_DONE(disable)", g2h_is(A_MODE_DONE, CTX_ID, 0, 4), 1);
     hw_check("GuC DEREGISTER_DONE", g2h_is(A_DEREG_DONE, CTX_ID, 0, 3), 1);
+}
+
+/*
+ * Board image drawing, after guc_test (hw.h). XY_COLOR_BLT in the 7-dword
+ * form Linux emits on graphics 8 and later: 32 bpp with both byte-mask bits,
+ * ROP 0xF0, linear pitch in bytes, 48-bit base (Linux 7.4
+ * gt/intel_migrate.c:962-969, gt/intel_gpu_commands.h:240, 274-280; T2i:
+ * 55730-55803). The breadcrumb store, flush and notify are fill()'s.
+ */
+int guc_blit(uint32_t id, uint32_t va, uint32_t pitch, const struct hw_rect *r, uint32_t n)
+{
+    const uint32_t bc = 0x00d4a3u + id;
+    uint32_t i, t, m[8];
+    int on, off, ret;
+
+    rp = RING;
+    zero(RING, 4096);
+    zero(HWSP + 0x100, 4);
+    fl(HWSP + 0x100, 4);
+    for (i = 0; i < n; i++) {
+        emit((2u << 29) | (0x50u << 22) | (3u << 20) | 5);
+        emit((3u << 24) | (0xf0u << 16) | pitch);
+        emit(r[i].y << 16 | r[i].x);
+        emit((r[i].y + r[i].h) << 16 | (r[i].x + r[i].w));
+        emit(va);
+        emit(0);
+        emit(r[i].color);
+    }
+    emit((0x26u << 23) | (1u << 21) | (1u << 14) | (1u << 8) | 2);  /* flush, store idx, notify */
+    emit(0x100 | 4);
+    emit(0);
+    emit(bc);
+    emit(0x02u << 23);                              /* MI_USER_INTERRUPT */
+    t = tail();
+    fl(RING, t);
+    bcs_lrc(LRCA, RING, t);
+    fl(LRCA, 2 * 4096);
+    ctx_trouble = 0;
+    cat_seen = 0;
+    reg(id);
+    event3(A_MODE_SET, id, 1);
+    on = g2h_is(A_MODE_DONE, id, 1, 4);
+    wait_bc(bc);
+    hw_spin(2000);
+    if (!cat_seen && m32(G2H_D + 4) != g2h_head)
+        (void)g2h(m);                               /* a CAT error after the breadcrumb */
+    ret = cat_seen ? 1 : !on || m32(HWSP + 0x100) != bc ? 2 : 0;
+    event3(A_MODE_SET, id, 0);
+    event2(A_DEREG, id);
+    off = g2h_is(A_MODE_DONE, id, 0, 4);
+    off = g2h_is(A_DEREG_DONE, id, 0, 3) && off;
+    hw_puts("GUCDRAW context ");
+    gt_putd(id);
+    hw_puts(on ? ": enabled" : ": no MODE_DONE(enable)");
+    hw_puts(m32(HWSP + 0x100) == bc ? ", breadcrumb landed" : ", no breadcrumb");
+    hw_puts(cat_seen ? ", CAT error" : "");
+    hw_puts(off ? ", disabled and deregistered\n" : ", disable/deregister not confirmed\n");
+    return ret;
 }
 
 /* t8g/t8h: refused programming. Strict mode stops the run (exit 3); lax mode goes on. */

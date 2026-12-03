@@ -50,6 +50,21 @@ void bcs_guc_setup(void);
 void bcs_lrc(uint32_t lrca, uint32_t ring, uint32_t tail);
 uint32_t bcs_vec(void);
 void bcs_vec_clear(void);
+/*
+ * Board image drawing (test/board/efi.c): bcs_map_ggtt maps the pages behind
+ * bytes at GGTT address ggtt into the copy engine's PPGTT at HW_DRAW_VA and
+ * returns the page count (0: a GGTT entry is not present or the range is
+ * larger than HW_DRAW_MAX); it reports the first GGTT entry and whether the
+ * pages are physically contiguous. bcs_ggtt_pa: the physical address behind
+ * a GGTT address (~0 if not present).
+ */
+#define HW_DRAW_VA  0x30000000u
+#define HW_DRAW_MAX 0x02000000u
+#define HW_FILL_VA  0x10000000u     /* ordinary memory, 2 MiB, at HW_FILL_PA */
+#define HW_FILL_PA  0x04200000u
+struct hw_map_info { uint64_t first_pte; uint32_t pages, contiguous; };
+uint32_t bcs_map_ggtt(uint32_t ggtt, uint32_t bytes, struct hw_map_info *mi);
+uint64_t bcs_ggtt_pa(uint32_t ggtt);
 
 /*
  * guc.c: GuC tests (mode=guc*), and its part of the MSI handler. guc_test
@@ -57,6 +72,17 @@ void bcs_vec_clear(void);
  * expected one (mode=guc; 0 in the other modes, ~0 if the GuC did not boot).
  */
 uint32_t guc_test(const char *cmd, const struct coh_mode *cm);
+/*
+ * guc.c, board image only, after guc_test with the GuC running: one
+ * XY_COLOR_BLT per rectangle into the surface at PPGTT address va (pitch in
+ * bytes), submitted with a new GuC context id, then a flush, a breadcrumb
+ * store and a user interrupt; the context is disabled and deregistered
+ * afterwards. Returns 0 when the breadcrumb landed and no CAT error came,
+ * 1 on a CAT error (G2H NOTIFY_MEMORY_CAT_ERROR; the fault registers are
+ * printed), 2 on any other failure.
+ */
+struct hw_rect { uint32_t x, y, w, h, color; };
+int guc_blit(uint32_t id, uint32_t va, uint32_t pitch, const struct hw_rect *r, uint32_t n);
 void guc_isr(void);
 
 #endif

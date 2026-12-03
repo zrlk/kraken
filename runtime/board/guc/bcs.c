@@ -476,6 +476,59 @@ void bcs_guc_setup(void)
     hw_wr(R_IMR, ~EV_USER);
 }
 
+/*
+ * GGTT entries: 64 bits at BAR0 + 8 MiB, bit 0 present, address bits 45:12
+ * (Linux 7.4 gt/intel_ggtt.c:281-299, gt/intel_gtt.h:100, 152).
+ */
+static uint64_t ggtt_pte(uint32_t ggtt)
+{
+    uint32_t o = HW_GGTT_OFF + (ggtt >> 12) * 8;
+
+    return (uint64_t)hw_rd(o + 4) << 32 | hw_rd(o);
+}
+
+uint64_t bcs_ggtt_pa(uint32_t ggtt)
+{
+    uint64_t e = ggtt_pte(ggtt);
+
+    return (e & 1) ? (e & 0x3ffffffff000ull) | (ggtt & 0xfffu) : ~0ull;
+}
+
+/*
+ * The surface's pages at HW_DRAW_VA, 4 KiB PTEs as Linux encodes a scanout
+ * buffer: present | RW | PAT index 3 (gt/gen8_ppgtt.c:61-85, PAT0 bit 3 and
+ * PAT1 bit 4, gt/intel_gtt.h:93-95). A display surface is I915_CACHE_NONE
+ * without eDRAM (gem/i915_gem_domain.c:446-447, i915_drv.h:560), PAT
+ * index 3 on graphics 12 (i915_pci.c:58-64), uncached (gt/intel_gtt.c:
+ * 540-551); all Linux 7.4. The page tables follow the PML4's.
+ */
+uint32_t bcs_map_ggtt(uint32_t ggtt, uint32_t bytes, struct hw_map_info *mi)
+{
+    uint32_t pd = PML4 + 0x2000, pt0 = PML4 + 0x4000, i, n = (bytes + 4095u) >> 12;
+    uint64_t prev = 0;
+
+    mi->first_pte = ggtt_pte(ggtt & ~0xfffu);
+    mi->pages = 0;
+    mi->contiguous = 1;
+    if (n == 0 || bytes > HW_DRAW_MAX)
+        return 0;
+    zero(pt0, ((n + 511u) / 512u) * 4096u);
+    for (i = 0; i < (n + 511u) / 512u; i++)
+        s64(pd + 8 * ((HW_DRAW_VA >> 21) + i), (uint64_t)(pt0 + i * 4096u) | 3);
+    for (i = 0; i < n; i++) {
+        uint64_t pa = bcs_ggtt_pa((ggtt & ~0xfffu) + i * 4096u);
+
+        if (pa == ~0ull)
+            return 0;
+        if (i != 0 && pa != prev + 4096u)
+            mi->contiguous = 0;
+        prev = pa;
+        s64(pt0 + 8 * i, pa | 0x18u | 3u);
+    }
+    mi->pages = n;
+    return n;
+}
+
 void bcs_lrc(uint32_t lrca, uint32_t ring, uint32_t tail) { lrc_init(lrca, ring, tail); }
 uint32_t bcs_vec(void) { return vec_seen; }
 void bcs_vec_clear(void) { vec_seen = 0; }

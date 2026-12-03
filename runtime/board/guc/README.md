@@ -9,7 +9,7 @@ The load follows Linux 7.4 for this device: RP0 requested for the load (GUCFREQ)
 with the firmware's private data (GUCADS), the six GuC parameters (GUCPARAM), a wait of up to 20 s that prints
 every GUC_STATUS change with the time (GUCWAIT) and Linux's load-failure lines (GUCLOAD).
 
-It writes no display register, no disk and no NVRAM. Before any GT write it prints BAR0, the GOP framebuffer,
+It writes no display register, no GGTT entry outside its own range, no disk and no NVRAM. Before any GT write it prints BAR0, the GOP framebuffer,
 plane 1A and the GuC/HuC/WOPCM status and waits for a key; it stops (`STOP ...`, nothing written) if the blob
 is missing, if 0x04000000-0x051fffff or 0x05200000-0x05bfffff cannot be allocated, or if the GuC WOPCM is
 already locked. At the end
@@ -24,7 +24,13 @@ stick, `mkdir kraken`, copy /lib/firmware/i915/tgl_guc_70.bin (or `zstd -d` its 
 optionally also the HuC, uncompressed: `zstd -d /lib/firmware/i915/tgl_huc.bin.zst -o kraken/huc.bin` (the
 image uploads it before each GuC load, as Linux does; without it the run is the same as before);
 `sudo poweroff`. (3) Wait 10 s, power on, boot the stick from the firmware boot menu; photograph the screen,
-press a key; photograph all lines at the end, press a key, power off fully.
+press a key; photograph all lines at the end; at "Press D to draw" press D (any other key skips), then
+photograph the screen (blocks and the GUCDRAW legend) and press a key; press a key, power off fully.
+**Drawing.** After the comparison the copy engine fills nine 160x160 px blocks (red, green, blue / white,
+yellow, cyan / magenta, orange, grey, 32 px black gaps) in the middle of plane 1A through the GuC, writing
+into the plane's pages through its own PPGTT mapping; `GUCDRAW` lines give the plane format, the byte order,
+and per block x, y, w, h, the dword and the colour expected on screen. A CAT error prints the fault registers
+and falls back to a CPU copy into the GOP framebuffer (`GUCDRAW FALLBACK`).
 Pass line: `GUCBOARD GuC back in reset: GUC_STATUS ...` then `GUCBOARD DONE`. Differences and FAIL lines are
 the result, not a failed run.
 

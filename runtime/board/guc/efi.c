@@ -35,6 +35,16 @@
  * locked WOPCM); otherwise it waits for a key before the first GT
  * write (the screen then shows everything read so far) and at the end.
  *
+ * Drawing: after the comparison, if the GuC booted, the image offers to
+ * draw (key D; under autoexit only if \kraken\draw exists): nine solid
+ * blocks on a black square in the middle of plane 1A, filled by the copy
+ * engine through the GuC, with a legend on the console (draw()). The
+ * plane's pages are read from its GGTT entries and mapped into the copy
+ * engine's PPGTT; no plane, pipe or GGTT entry is written. On a CAT error
+ * the blocks are filled into ordinary memory and the CPU copies them to the
+ * GOP framebuffer (or, with no GOP, to the plane's pages). \kraken\drawfault
+ * (smoke test) aims the blits at an unmapped PPGTT address to force that.
+ *
  * Register facts: README.md of tools/gfxdev, src/guc.h, src/bcs.h.
  */
 #include <efi.h>
@@ -78,6 +88,9 @@
 
 static EFI_SYSTEM_TABLE *st;
 static int autoexit;
+static int draw_req, draw_fault;            /* \kraken\draw, \kraken\drawfault */
+static EFI_GRAPHICS_OUTPUT_PROTOCOL *gop_seen;
+static uint32_t pl_ctl, pl_surf, pl_stride, pl_rows, pl_width;
 static EFI_BOOT_SERVICES *bs;
 static volatile uint8_t *bar0;
 static const uint8_t *blob_buf, *huc_buf;
@@ -426,6 +439,257 @@ static void key_wait(void)
     rows_used = 0;
 }
 
+static uint16_t key_get(void)
+{
+    EFI_INPUT_KEY key;
+    UINTN idx;
+
+    st->ConIn->Reset(st->ConIn, FALSE);
+    bs->WaitForEvent(1, &st->ConIn->WaitForKey, &idx);
+    key.UnicodeChar = 0;
+    st->ConIn->ReadKeyStroke(st->ConIn, &key);
+    rows_used = 0;
+    return key.UnicodeChar;
+}
+
+/* ---- drawing (after the comparison) ---- */
+
+/*
+ * Nine blocks of 160x160 px in three rows, 32 px black gaps, on a black
+ * square of 608x608 px in the middle of the screen: colours whose channel
+ * swaps all differ, to check the byte order through a capture.
+ */
+#define DRAW_BLOCK  160u
+#define DRAW_GAP    32u
+#define DRAW_SIZE   (3u * DRAW_BLOCK + 4u * DRAW_GAP)
+
+static const struct {
+    uint32_t color;
+    const char *name, *swapped;     /* on screen as XRGB8888 / with R and B swapped */
+} draw_col[9] = {
+    { 0x00ff0000u, "red", "blue" },
+    { 0x0000ff00u, "green", "green" },
+    { 0x000000ffu, "blue", "red" },
+    { 0x00ffffffu, "white", "white" },
+    { 0x00ffff00u, "yellow", "cyan" },
+    { 0x0000ffffu, "cyan", "yellow" },
+    { 0x00ff00ffu, "magenta", "magenta" },
+    { 0x00ff8000u, "orange", "azure 0x0080ff" },
+    { 0x00808080u, "grey 50%", "grey 50%" },
+};
+
+static void draw_layout(struct hw_rect *r, uint32_t ox, uint32_t oy)
+{
+    uint32_t i;
+
+    r[0].x = ox;
+    r[0].y = oy;
+    r[0].w = r[0].h = DRAW_SIZE;
+    r[0].color = 0;
+    for (i = 0; i < 9; i++) {
+        r[1 + i].x = ox + DRAW_GAP + (i % 3) * (DRAW_BLOCK + DRAW_GAP);
+        r[1 + i].y = oy + DRAW_GAP + (i / 3) * (DRAW_BLOCK + DRAW_GAP);
+        r[1 + i].w = r[1 + i].h = DRAW_BLOCK;
+        r[1 + i].color = draw_col[i].color;
+    }
+}
+
+/* Copy row by row through the plane's GGTT entries (pages need not be contiguous). */
+static void plane_copy(uint32_t ox, uint32_t oy, const uint8_t *src, uint32_t pitch)
+{
+    uint32_t y, done;
+
+    for (y = 0; y < DRAW_SIZE; y++) {
+        uint32_t g = pl_surf + (oy + y) * pl_stride + ox * 4;
+
+        for (done = 0; done < pitch;) {
+            uint32_t chunk = 4096u - ((g + done) & 0xfffu);
+            uint64_t pa = bcs_ggtt_pa(g + done);
+
+            if (chunk > pitch - done)
+                chunk = pitch - done;
+            if (pa != ~0ull)
+                memcpy((void *)(uintptr_t)pa, src + y * pitch + done, chunk);
+            done += chunk;
+        }
+    }
+    wbinvd();
+}
+
+/* The copy engine fills ordinary memory; the CPU copies it to the screen. */
+static void draw_fallback(const struct hw_rect *r, uint32_t ox, uint32_t oy)
+{
+    EFI_GRAPHICS_OUTPUT_PROTOCOL *gop = gop_seen;
+    const uint32_t pitch = DRAW_SIZE * 4;
+    const uint8_t *src = (const uint8_t *)(uintptr_t)HW_FILL_PA;
+    struct hw_rect f[10];
+    uint32_t i, y;
+
+    hw_puts("GUCDRAW FALLBACK: the copy engine fills ordinary memory at ");
+    gt_putx(HW_FILL_PA);
+    hw_puts(" and the CPU copies it to the screen\n");
+    for (i = 0; i < 10; i++) {
+        f[i] = r[i];
+        f[i].x -= ox;
+        f[i].y -= oy;
+    }
+    wbinvd();
+    if (guc_blit(6, HW_FILL_VA, pitch, f, 10) != 0) {
+        hw_puts("GUCDRAW FALLBACK: the blit into ordinary memory failed too; nothing drawn\n");
+        return;
+    }
+    hw_inval(HW_FILL_PA, pitch * DRAW_SIZE);
+    if (gop != NULL && gop->Mode->FrameBufferBase != 0 &&
+        (gop->Mode->Info->PixelFormat == PixelBlueGreenRedReserved8BitPerColor ||
+         gop->Mode->Info->PixelFormat == PixelRedGreenBlueReserved8BitPerColor) &&
+        gop->Mode->Info->HorizontalResolution >= DRAW_SIZE &&
+        gop->Mode->Info->VerticalResolution >= DRAW_SIZE) {
+        uint32_t gx = (gop->Mode->Info->HorizontalResolution - DRAW_SIZE) / 2;
+        uint32_t gy = (gop->Mode->Info->VerticalResolution - DRAW_SIZE) / 2;
+        uint32_t ppsl = gop->Mode->Info->PixelsPerScanLine;
+        int swap = gop->Mode->Info->PixelFormat == PixelRedGreenBlueReserved8BitPerColor;
+        volatile uint32_t *fb = (volatile uint32_t *)(uintptr_t)gop->Mode->FrameBufferBase;
+
+        for (y = 0; y < DRAW_SIZE; y++) {
+            const uint32_t *s = (const uint32_t *)(src + y * pitch);
+
+            for (i = 0; i < DRAW_SIZE; i++) {
+                uint32_t v = s[i];
+
+                if (swap)
+                    v = (v & 0xff00ff00u) | (v >> 16 & 0xffu) | (v & 0xffu) << 16;
+                fb[(gy + y) * ppsl + gx + i] = v;
+            }
+        }
+        wbinvd();
+        hw_puts("GUCDRAW FALLBACK: copied into the GOP framebuffer at (");
+        gt_putd(gx);
+        hw_puts(",");
+        gt_putd(gy);
+        hw_puts(swap ? "), R and B swapped for its RGBX format\n" : ")\n");
+        return;
+    }
+    plane_copy(ox, oy, src, pitch);
+    hw_puts("GUCDRAW FALLBACK: no usable GOP framebuffer; copied into plane 1A's pages "
+            "(physical addresses from its GGTT entries)\n");
+}
+
+/*
+ * PLANE_CTL (Linux 7.4 display/skl_universal_plane_regs.h:49, 54, 71,
+ * 83-84): format bits 27:23 (8 = XRGB8888 in the graphics 11+ field), bit
+ * 20 RGBX order, tiling bits 12:10 (0 linear); XRGB8888 without RGBX order
+ * is DRM_FORMAT_XRGB8888, with it XBGR8888 (display/
+ * skl_universal_plane.c:202-211).
+ */
+static void draw(void)
+{
+    struct hw_rect r[10];
+    struct hw_map_info mi;
+    uint32_t fmt = pl_ctl >> 23 & 0x1fu, rgbx = pl_ctl >> 20 & 1u, tiling = pl_ctl >> 10 & 7u;
+    uint32_t ox, oy, i;
+    int res = -1;
+
+    if (!autoexit) {
+        uint16_t k;
+
+        hw_puts("Press D to draw on the screen with the copy engine, any other key to skip.\n");
+        k = key_get();
+        if (k != 'd' && k != 'D') {
+            hw_puts("GUCDRAW skipped\n");
+            return;
+        }
+    } else if (!draw_req) {
+        return;
+    }
+    hw_puts("GUCDRAW plane 1A control ");
+    gt_putx(pl_ctl);
+    hw_puts(" format ");
+    gt_putd(fmt);
+    hw_puts(" (bits 27:23) RGBX order ");
+    gt_putd(rgbx);
+    hw_puts(" tiling ");
+    gt_putd(tiling);
+    hw_puts(" size ");
+    gt_putd(pl_width);
+    hw_puts("x");
+    gt_putd(pl_rows);
+    hw_puts(" stride ");
+    gt_putd(pl_stride);
+    hw_puts("\n");
+    if (fmt == 8 && !rgbx)
+        hw_puts("GUCDRAW format 8, RGBX order 0: XRGB8888, dword 0x00RRGGBB, bytes in memory "
+                "B G R X\n");
+    else if (fmt == 8)
+        hw_puts("GUCDRAW format 8, RGBX order 1: XBGR8888, dword 0x00BBGGRR, bytes in memory "
+                "R G B X: red and blue swap on screen\n");
+    else
+        hw_puts("GUCDRAW format is not XRGB8888 or XBGR8888: the colours below assume XRGB8888\n");
+    if (!(pl_ctl & (1u << 31)) || pl_width < DRAW_SIZE + 64 || pl_rows < DRAW_SIZE + 64) {
+        hw_puts("GUCDRAW plane 1A is disabled or smaller than 672x672: nothing drawn\n");
+        return;
+    }
+    ox = ((pl_width - DRAW_SIZE) / 2) & ~15u;
+    oy = (pl_rows - DRAW_SIZE) / 2;
+    draw_layout(r, ox, oy);
+    hw_puts("GUCDRAW legend: rect 0 is the black square, 1-9 the blocks, left to right, "
+            "top to bottom\n");
+    for (i = 0; i < 10; i++) {
+        hw_puts("GUCDRAW rect ");
+        gt_putd(i);
+        hw_puts(" x ");
+        gt_putd(r[i].x);
+        hw_puts(" y ");
+        gt_putd(r[i].y);
+        hw_puts(" w ");
+        gt_putd(r[i].w);
+        hw_puts(" h ");
+        gt_putd(r[i].h);
+        hw_puts(" dword ");
+        gt_putx(r[i].color);
+        hw_puts(" ");
+        hw_puts(i == 0 ? "black" : rgbx ? draw_col[i - 1].swapped : draw_col[i - 1].name);
+        hw_puts("\n");
+    }
+    if (fmt == 8 && tiling == 0) {
+        bcs_map_ggtt(pl_surf, pl_stride * pl_rows, &mi);
+        hw_puts("GUCDRAW plane 1A GGTT ");
+        gt_putx(pl_surf);
+        hw_puts(" first PTE ");
+        put64(mi.first_pte);
+        hw_puts(" pages ");
+        gt_putd(mi.pages);
+        hw_puts(mi.pages == 0 ? "" : mi.contiguous ? " physically contiguous" :
+                " not physically contiguous");
+        hw_puts("\n");
+        if (mi.pages == 0) {
+            hw_puts("GUCDRAW a GGTT entry of the surface is not present (or it exceeds 32 MiB): "
+                    "no PPGTT mapping\n");
+        } else {
+            hw_puts("GUCDRAW PPGTT ");
+            gt_putx(HW_DRAW_VA);
+            hw_puts(draw_fault ? " mapped, but the blits aim past it (\\kraken\\drawfault)\n" :
+                    " -> the surface's pages, 4 KiB PTEs present | RW | PAT 3 (uncached)\n");
+            wbinvd();
+            res = guc_blit(5, draw_fault ? HW_DRAW_VA + HW_DRAW_MAX : HW_DRAW_VA, pl_stride, r, 10);
+            wbinvd();
+            if (res == 0)
+                hw_puts("GUCDRAW drawn: 10 XY_COLOR_BLT into plane 1A's surface through the GuC\n");
+            else if (res == 1)
+                hw_puts("GUCDRAW the copy engine cannot reach the surface through PPGTT\n");
+            else
+                hw_puts("GUCDRAW the blits into the surface did not complete\n");
+        }
+    } else {
+        hw_puts("GUCDRAW plane 1A is not linear 32 bpp: not drawn through the PPGTT\n");
+    }
+    if (res != 0)
+        draw_fallback(r, ox, oy);
+    if (!autoexit) {
+        hw_puts("Photograph the screen, then press a key.\n");
+        key_wait();
+    }
+}
+
 /* ---- the run ---- */
 
 struct saved {
@@ -446,6 +710,7 @@ static int look(struct saved *sv)
     uint32_t id = cfg_rd(0x00), lo = cfg_rd(0x10), hi = 0, ctl, stride, rows, surf, wsize, woff;
     uint64_t base, bar2, fb;
 
+    gop_seen = NULL;
     sv->cmd = cfg_rd(0x04) & 0xffff;
     say("GUCBOARD 00:02.0 id ", id);
     if ((id & 0xffff) != 0x8086 || cfg_rd(0x08) >> 24 != 0x03) {
@@ -471,6 +736,7 @@ static int look(struct saved *sv)
     lo = cfg_rd(0x18);
     bar2 = (uint64_t)((lo >> 1 & 3) == 2 ? cfg_rd(0x1c) : 0) << 32 | (lo & ~0xfu);
     if (!EFI_ERROR(bs->LocateProtocol(&gop_guid, NULL, (void **)&gop)) && gop != NULL) {
+        gop_seen = gop;
         fb = gop->Mode->FrameBufferBase;
         hw_puts("GUCBOARD GOP framebuffer ");
         put64(fb);
@@ -497,6 +763,11 @@ static int look(struct saved *sv)
     surf = hw_rd(R_PLANE_SURF_1_A) & ~0xfffu;
     stride = (hw_rd(R_PLANE_STRIDE_1_A) & 0xfffu) * ((ctl >> 10 & 7) ? 512u : 64u);
     rows = (hw_rd(R_PLANE_SIZE_1_A) >> 16 & 0x1fffu) + 1;
+    pl_ctl = ctl;
+    pl_surf = surf;
+    pl_stride = stride;
+    pl_rows = rows;
+    pl_width = (hw_rd(R_PLANE_SIZE_1_A) & 0x1fffu) + 1;
     say("GUCBOARD plane 1A control ", ctl);
     hw_puts("GUCBOARD plane 1A GGTT ");
     gt_putx(surf);
@@ -654,6 +925,8 @@ static void run(EFI_HANDLE image)
     coh_parse("", &cm);
     cm.flush = COH_CLFLUSH;
     d = guc_test("mode=guc", &cm);
+    if (d != ~0u)
+        draw();
     restore(&sv);
     bs->FreePool(sv.pte);
     bs->FreePages(ADS_BASE, ADS_PAGES);
@@ -681,6 +954,12 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *systab)
     bs->SetWatchdogTimer(0, 0, 0, NULL);
     autoexit = !EFI_ERROR(open_file(image, L"\\kraken\\autoexit", &f));
     if (autoexit)
+        f->Close(f);
+    draw_req = !EFI_ERROR(open_file(image, L"\\kraken\\draw", &f));
+    if (draw_req)
+        f->Close(f);
+    draw_fault = !EFI_ERROR(open_file(image, L"\\kraken\\drawfault", &f));
+    if (draw_fault)
         f->Close(f);
     pick_mode();
     hw_puts("\nGUCBOARD gfxdev GuC board run\n");
