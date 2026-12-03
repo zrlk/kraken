@@ -107,7 +107,7 @@
 #define WOPCM_SIZE  0x00100000u
 #define WOPCM_OFF   0x00080000u
 #define UCODE       0x4000u     /* bytes after the CSS header */
-#define ST_READY    0x8000f0ecu
+#define ST_READY    0x8002f0ecu
 #define ST_BADVER   0x800070ecu
 
 /* HXG (uc/abi/guc_messages_abi.h:9-219) and actions (uc/abi/guc_actions_abi.h). */
@@ -1118,7 +1118,8 @@ static void services(void)
 
     slpc_reset_data();
     usage_reset();
-    hw_check("GuC AUTHENTICATE_HUC: NOT_SUPPORTED", request(huc, 2), FAIL(0x20));
+    /* No HuC uploaded: the board's firmware answers error 0x70 (run 3). */
+    hw_check("GuC AUTHENTICATE_HUC without a HuC: error 0x70", request(huc, 2), FAIL(0x70));
     hw_check("GuC SET_ENG_UTIL_BUFF", request(util, 3), OK(0));
     hw_check("GuC SLPC reset", request(slpc, 4), OK(0));
     hw_check("GuC SLPC global_state RUNNING", m32(SLPC + 4), 3);
