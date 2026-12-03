@@ -516,62 +516,44 @@ static void plane_copy(uint32_t ox, uint32_t oy, const uint8_t *src, uint32_t pi
     wbinvd();
 }
 
-/* The copy engine fills ordinary memory; the CPU copies it to the screen. */
-static void draw_fallback(const struct hw_rect *r, uint32_t ox, uint32_t oy)
+/*
+ * CPU copy of the filled square to the screen: the GOP framebuffer when it
+ * is 32 bpp and holds the square at the same place, else the plane's pages.
+ * Prints nothing (the console must not scroll over the square).
+ */
+static int draw_copy(uint32_t ox, uint32_t oy)
 {
     EFI_GRAPHICS_OUTPUT_PROTOCOL *gop = gop_seen;
     const uint32_t pitch = DRAW_SIZE * 4;
     const uint8_t *src = (const uint8_t *)(uintptr_t)HW_FILL_PA;
-    struct hw_rect f[10];
     uint32_t i, y;
 
-    hw_puts("GUCDRAW FALLBACK: the copy engine fills ordinary memory at ");
-    gt_putx(HW_FILL_PA);
-    hw_puts(" and the CPU copies it to the screen\n");
-    for (i = 0; i < 10; i++) {
-        f[i] = r[i];
-        f[i].x -= ox;
-        f[i].y -= oy;
-    }
-    wbinvd();
-    if (guc_blit(6, HW_FILL_VA, pitch, f, 10) != 0) {
-        hw_puts("GUCDRAW FALLBACK: the blit into ordinary memory failed too; nothing drawn\n");
-        return;
-    }
     hw_inval(HW_FILL_PA, pitch * DRAW_SIZE);
     if (gop != NULL && gop->Mode->FrameBufferBase != 0 &&
         (gop->Mode->Info->PixelFormat == PixelBlueGreenRedReserved8BitPerColor ||
          gop->Mode->Info->PixelFormat == PixelRedGreenBlueReserved8BitPerColor) &&
-        gop->Mode->Info->HorizontalResolution >= DRAW_SIZE &&
-        gop->Mode->Info->VerticalResolution >= DRAW_SIZE) {
-        uint32_t gx = (gop->Mode->Info->HorizontalResolution - DRAW_SIZE) / 2;
-        uint32_t gy = (gop->Mode->Info->VerticalResolution - DRAW_SIZE) / 2;
+        gop->Mode->Info->HorizontalResolution >= ox + DRAW_SIZE &&
+        gop->Mode->Info->VerticalResolution >= oy + DRAW_SIZE) {
         uint32_t ppsl = gop->Mode->Info->PixelsPerScanLine;
         int swap = gop->Mode->Info->PixelFormat == PixelRedGreenBlueReserved8BitPerColor;
         volatile uint32_t *fb = (volatile uint32_t *)(uintptr_t)gop->Mode->FrameBufferBase;
 
         for (y = 0; y < DRAW_SIZE; y++) {
-            const uint32_t *s = (const uint32_t *)(src + y * pitch);
+            const uint32_t *sp = (const uint32_t *)(src + y * pitch);
 
             for (i = 0; i < DRAW_SIZE; i++) {
-                uint32_t v = s[i];
+                uint32_t v = sp[i];
 
                 if (swap)
                     v = (v & 0xff00ff00u) | (v >> 16 & 0xffu) | (v & 0xffu) << 16;
-                fb[(gy + y) * ppsl + gx + i] = v;
+                fb[(oy + y) * ppsl + ox + i] = v;
             }
         }
         wbinvd();
-        hw_puts("GUCDRAW FALLBACK: copied into the GOP framebuffer at (");
-        gt_putd(gx);
-        hw_puts(",");
-        gt_putd(gy);
-        hw_puts(swap ? "), R and B swapped for its RGBX format\n" : ")\n");
-        return;
+        return swap ? 2 : 1;
     }
     plane_copy(ox, oy, src, pitch);
-    hw_puts("GUCDRAW FALLBACK: no usable GOP framebuffer; copied into plane 1A's pages "
-            "(physical addresses from its GGTT entries)\n");
+    return 0;
 }
 
 /*
@@ -580,14 +562,20 @@ static void draw_fallback(const struct hw_rect *r, uint32_t ox, uint32_t oy)
  * 20 RGBX order, tiling bits 12:10 (0 linear); XRGB8888 without RGBX order
  * is DRM_FORMAT_XRGB8888, with it XBGR8888 (display/
  * skl_universal_plane.c:202-211).
+ *
+ * Plane 1A is the firmware's console, and the firmware scrolls it by
+ * copying the framebuffer with the CPU: the screen is cleared, every line
+ * is printed (the text stays above the square, which sits at the bottom),
+ * and nothing is printed between the blits and the key unless they fail;
+ * the fallback prints first and copies last.
  */
 static void draw(void)
 {
-    struct hw_rect r[10];
+    struct hw_rect r[10], f[10];
     struct hw_map_info mi;
     uint32_t fmt = pl_ctl >> 23 & 0x1fu, rgbx = pl_ctl >> 20 & 1u, tiling = pl_ctl >> 10 & 7u;
-    uint32_t ox, oy, i;
-    int res = -1;
+    uint32_t ox, oy, i, row_px;
+    int res = -1, ppgtt, copied = -1;
 
     if (!autoexit) {
         uint16_t k;
@@ -601,6 +589,8 @@ static void draw(void)
     } else if (!draw_req) {
         return;
     }
+    st->ConOut->ClearScreen(st->ConOut);
+    rows_used = 0;
     hw_puts("GUCDRAW plane 1A control ");
     gt_putx(pl_ctl);
     hw_puts(" format ");
@@ -624,13 +614,30 @@ static void draw(void)
                 "R G B X: red and blue swap on screen\n");
     else
         hw_puts("GUCDRAW format is not XRGB8888 or XBGR8888: the colours below assume XRGB8888\n");
-    if (!(pl_ctl & (1u << 31)) || pl_width < DRAW_SIZE + 64 || pl_rows < DRAW_SIZE + 64) {
-        hw_puts("GUCDRAW plane 1A is disabled or smaller than 672x672: nothing drawn\n");
+    if (!(pl_ctl & (1u << 31)) || pl_width < DRAW_SIZE + 96 || pl_rows < DRAW_SIZE + 96) {
+        hw_puts("GUCDRAW plane 1A is disabled or smaller than 704x704: nothing drawn\n");
         return;
     }
+    /* At the bottom, 48 px from the edge: the text above it never reaches it. */
     ox = ((pl_width - DRAW_SIZE) / 2) & ~15u;
-    oy = (pl_rows - DRAW_SIZE) / 2;
+    oy = pl_rows - DRAW_SIZE - 48;
     draw_layout(r, ox, oy);
+    row_px = con_rows ? pl_rows / con_rows : 0;
+    hw_puts("GUCDRAW square rows ");
+    gt_putd(oy);
+    hw_puts("-");
+    gt_putd(oy + DRAW_SIZE - 1);
+    hw_puts(", columns ");
+    gt_putd(ox);
+    hw_puts("-");
+    gt_putd(ox + DRAW_SIZE - 1);
+    hw_puts("; console ");
+    gt_putd(con_rows);
+    hw_puts(" rows of about ");
+    gt_putd(row_px);
+    hw_puts(" px, these 17 lines end near row ");
+    gt_putd(17 * row_px);
+    hw_puts("\n");
     hw_puts("GUCDRAW legend: rect 0 is the black square, 1-9 the blocks, left to right, "
             "top to bottom\n");
     for (i = 0; i < 10; i++) {
@@ -650,7 +657,8 @@ static void draw(void)
         hw_puts(i == 0 ? "black" : rgbx ? draw_col[i - 1].swapped : draw_col[i - 1].name);
         hw_puts("\n");
     }
-    if (fmt == 8 && tiling == 0) {
+    ppgtt = fmt == 8 && tiling == 0;
+    if (ppgtt) {
         bcs_map_ggtt(pl_surf, pl_stride * pl_rows, &mi);
         hw_puts("GUCDRAW plane 1A GGTT ");
         gt_putx(pl_surf);
@@ -658,35 +666,64 @@ static void draw(void)
         put64(mi.first_pte);
         hw_puts(" pages ");
         gt_putd(mi.pages);
-        hw_puts(mi.pages == 0 ? "" : mi.contiguous ? " physically contiguous" :
-                " not physically contiguous");
+        hw_puts(mi.pages == 0 ? ": an entry is not present (or over 32 MiB), no PPGTT mapping" :
+                mi.contiguous ? " physically contiguous" : " not physically contiguous");
         hw_puts("\n");
-        if (mi.pages == 0) {
-            hw_puts("GUCDRAW a GGTT entry of the surface is not present (or it exceeds 32 MiB): "
-                    "no PPGTT mapping\n");
-        } else {
-            hw_puts("GUCDRAW PPGTT ");
-            gt_putx(HW_DRAW_VA);
-            hw_puts(draw_fault ? " mapped, but the blits aim past it (\\kraken\\drawfault)\n" :
-                    " -> the surface's pages, 4 KiB PTEs present | RW | PAT 3 (uncached)\n");
-            wbinvd();
-            res = guc_blit(5, draw_fault ? HW_DRAW_VA + HW_DRAW_MAX : HW_DRAW_VA, pl_stride, r, 10);
-            wbinvd();
-            if (res == 0)
-                hw_puts("GUCDRAW drawn: 10 XY_COLOR_BLT into plane 1A's surface through the GuC\n");
-            else if (res == 1)
-                hw_puts("GUCDRAW the copy engine cannot reach the surface through PPGTT\n");
-            else
-                hw_puts("GUCDRAW the blits into the surface did not complete\n");
-        }
+        ppgtt = mi.pages != 0;
     } else {
         hw_puts("GUCDRAW plane 1A is not linear 32 bpp: not drawn through the PPGTT\n");
     }
-    if (res != 0)
-        draw_fallback(r, ox, oy);
-    if (!autoexit) {
+    if (ppgtt) {
+        hw_puts("GUCDRAW PPGTT ");
+        gt_putx(HW_DRAW_VA);
+        hw_puts(draw_fault ? " mapped, but the blits aim past it (\\kraken\\drawfault)\n" :
+                " -> the surface's pages, 4 KiB PTEs present | RW | PAT 3 (uncached); "
+                "10 XY_COLOR_BLT through the GuC\n");
+    } else {
+        hw_puts("GUCDRAW the copy engine fills ordinary memory, the CPU copies it to the screen\n");
+    }
+    if (!autoexit)
         hw_puts("Photograph the screen, then press a key.\n");
+    if (ppgtt) {
+        wbinvd();
+        res = guc_blit(5, draw_fault ? HW_DRAW_VA + HW_DRAW_MAX : HW_DRAW_VA, pl_stride, r, 10);
+        wbinvd();
+        if (res != 0) {
+            guc_blit_print();
+            hw_puts(res == 1 ? "GUCDRAW the copy engine cannot reach the surface through PPGTT\n" :
+                    "GUCDRAW the blits into the surface did not complete\n");
+        }
+    }
+    if (res != 0) {
+        hw_puts("GUCDRAW FALLBACK: the copy engine fills ordinary memory at ");
+        gt_putx(HW_FILL_PA);
+        hw_puts(", then the CPU copies it to the screen\n");
+        for (i = 0; i < 10; i++) {
+            f[i] = r[i];
+            f[i].x -= ox;
+            f[i].y -= oy;
+        }
+        wbinvd();
+        if (guc_blit(6, HW_FILL_VA, DRAW_SIZE * 4, f, 10) != 0) {
+            guc_blit_print();
+            hw_puts("GUCDRAW FALLBACK: the blit into ordinary memory failed too; nothing drawn\n");
+        } else {
+            copied = draw_copy(ox, oy);         /* last: nothing printed after it */
+        }
+    }
+    if (!autoexit)
         key_wait();
+    /* After the key (or at once under autoexit): what happened. */
+    if (res == 0) {
+        guc_blit_print();
+        hw_puts("GUCDRAW drawn: 10 XY_COLOR_BLT into plane 1A's surface through the GuC\n");
+    } else if (copied >= 0) {
+        guc_blit_print();
+        hw_puts(copied == 0 ? "GUCDRAW FALLBACK: no usable GOP framebuffer; copied into plane 1A's "
+                              "pages (physical addresses from its GGTT entries)\n" :
+                copied == 1 ? "GUCDRAW FALLBACK: copied into the GOP framebuffer\n" :
+                              "GUCDRAW FALLBACK: copied into the GOP framebuffer, R and B swapped "
+                              "for its RGBX format\n");
     }
 }
 

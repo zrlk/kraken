@@ -1212,8 +1212,12 @@ static void teardown(void)
  * form Linux emits on graphics 8 and later: 32 bpp with both byte-mask bits,
  * ROP 0xF0, linear pitch in bytes, 48-bit base (Linux 7.4
  * gt/intel_migrate.c:962-969, gt/intel_gpu_commands.h:240, 274-280; T2i:
- * 55730-55803). The breadcrumb store, flush and notify are fill()'s.
+ * 55730-55803). The breadcrumb store, flush and notify are fill()'s. It
+ * prints only a CAT error's report; guc_blit_print gives the outcome.
  */
+static uint32_t blit_id;
+static int blit_on, blit_bc, blit_cat, blit_off;
+
 int guc_blit(uint32_t id, uint32_t va, uint32_t pitch, const struct hw_rect *r, uint32_t n)
 {
     const uint32_t bc = 0x00d4a3u + id;
@@ -1256,13 +1260,23 @@ int guc_blit(uint32_t id, uint32_t va, uint32_t pitch, const struct hw_rect *r, 
     event2(A_DEREG, id);
     off = g2h_is(A_MODE_DONE, id, 0, 4);
     off = g2h_is(A_DEREG_DONE, id, 0, 3) && off;
-    hw_puts("GUCDRAW context ");
-    gt_putd(id);
-    hw_puts(on ? ": enabled" : ": no MODE_DONE(enable)");
-    hw_puts(m32(HWSP + 0x100) == bc ? ", breadcrumb landed" : ", no breadcrumb");
-    hw_puts(cat_seen ? ", CAT error" : "");
-    hw_puts(off ? ", disabled and deregistered\n" : ", disable/deregister not confirmed\n");
+    blit_id = id;
+    blit_on = on;
+    blit_bc = m32(HWSP + 0x100) == bc;
+    blit_cat = cat_seen;
+    blit_off = off;
     return ret;
+}
+
+/* What the last guc_blit saw (printed later: the console must not scroll over the screen). */
+void guc_blit_print(void)
+{
+    hw_puts("GUCDRAW context ");
+    gt_putd(blit_id);
+    hw_puts(blit_on ? ": enabled" : ": no MODE_DONE(enable)");
+    hw_puts(blit_bc ? ", breadcrumb landed" : ", no breadcrumb");
+    hw_puts(blit_cat ? ", CAT error" : "");
+    hw_puts(blit_off ? ", disabled and deregistered\n" : ", disable/deregister not confirmed\n");
 }
 
 /* t8g/t8h: refused programming. Strict mode stops the run (exit 3); lax mode goes on. */

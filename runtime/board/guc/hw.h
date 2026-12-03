@@ -79,10 +79,12 @@ uint32_t guc_test(const char *cmd, const struct coh_mode *cm);
  * store and a user interrupt; the context is disabled and deregistered
  * afterwards. Returns 0 when the breadcrumb landed and no CAT error came,
  * 1 on a CAT error (G2H NOTIFY_MEMORY_CAT_ERROR; the fault registers are
- * printed), 2 on any other failure.
+ * printed), 2 on any other failure. guc_blit_print prints what the last
+ * one saw (context, breadcrumb, CAT error, deregistration).
  */
 struct hw_rect { uint32_t x, y, w, h, color; };
 int guc_blit(uint32_t id, uint32_t va, uint32_t pitch, const struct hw_rect *r, uint32_t n);
+void guc_blit_print(void);
 void guc_isr(void);
 
 #endif
