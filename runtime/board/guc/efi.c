@@ -10,11 +10,16 @@
  * status are printed before any GT write, and the image stops if the WOPCM
  * registers are already locked. Then \kraken\guc.bin is read from
  * the boot volume (at most 1 MiB; the user copies the board's own blob
- * there), and 0x04000000-0x051fffff is allocated with AllocateAddress, so
- * the fixed memory layout of test/guest/bcs.c and guc.c applies unchanged
- * (UEFI maps memory 1:1); if the firmware cannot give that range the image
- * stops, it does not move. The blob goes to 0x05100000. guc_test() then
- * runs mode=guc, with interrupts polled (no MSI) and every flush a WBINVD.
+ * there), and 0x04000000-0x051fffff and 0x05200000-0x05bfffff (the ADS
+ * with the firmware's private data, and the HuC blob) are allocated with
+ * AllocateAddress, so the fixed memory layout of test/guest/bcs.c and
+ * guc.c applies unchanged (UEFI maps memory 1:1); if the firmware cannot
+ * give a range the image stops, it does not move. The blob goes to
+ * 0x05100000. If \kraken\huc.bin exists (uncompressed), it goes to
+ * 0x05b00000 and guc.c uploads it before each GuC load, as Linux does.
+ * guc_test() then runs mode=guc, with interrupts polled (no MSI) and every
+ * flush a WBINVD; the GuC load wait uses the TSC, calibrated with the UEFI
+ * Stall service.
  *
  * The display is never written: no plane, pipe, power-well or DMC
  * register. Plane 1A and the GOP framebuffer are only read, to make sure
@@ -43,8 +48,14 @@
 #define MEM_BASE    0x04000000ull
 #define MEM_END     0x05200000ull
 #define MEM_PAGES   ((MEM_END - MEM_BASE) >> 12)
+#define ADS_BASE    0x05200000ull
+#define ADS_LIM     0x05c00000ull
+#define ADS_PAGES   ((ADS_LIM - ADS_BASE) >> 12)
+/* GGTT entries saved and restored: both ranges, which are adjacent. */
+#define PTE_PAGES   ((ADS_LIM - MEM_BASE) >> 12)
 #define BLOB_AT     0x05100000u
 #define BLOB_MAX    0x00100000u
+#define HUC_AT      0x05b00000u
 
 #define R_GUC_STATUS        0xc000u
 #define R_WOPCM_SIZE        0xc050u
@@ -69,8 +80,9 @@ static EFI_SYSTEM_TABLE *st;
 static int autoexit;
 static EFI_BOOT_SERVICES *bs;
 static volatile uint8_t *bar0;
-static const uint8_t *blob_buf;
-static uint32_t blob_len, checks, fails;
+static const uint8_t *blob_buf, *huc_buf;
+static uint32_t blob_len, huc_len, checks, fails;
+static uint64_t tsc0, tsc_per_ms;
 
 /* ---- freestanding helpers ---- */
 
@@ -98,6 +110,13 @@ static inline uint8_t inb(uint16_t p) { uint8_t v; __asm__ volatile("inb %1,%0" 
 static inline void outl(uint16_t p, uint32_t v) { __asm__ volatile("outl %0,%1" :: "a"(v), "Nd"(p)); }
 static inline uint32_t inl(uint16_t p) { uint32_t v; __asm__ volatile("inl %1,%0" : "=a"(v) : "Nd"(p)); return v; }
 static inline void wbinvd(void) { __asm__ volatile("wbinvd" ::: "memory"); }
+static inline uint64_t rdtsc(void)
+{
+    uint32_t lo, hi;
+
+    __asm__ volatile("lfence; rdtsc" : "=a"(lo), "=d"(hi) :: "memory");
+    return (uint64_t)hi << 32 | lo;
+}
 
 /* COM1 as the firmware left it; bounded wait, so a board without a UART does not hang. */
 static void com1(char c)
@@ -230,6 +249,32 @@ uint32_t hw_guc_blob(uint32_t *at)
     return blob_len;
 }
 
+/* guc.c's hw_huc_blob, set only if \kraken\huc.bin was read. */
+static uint32_t huc_blob(uint32_t *at)
+{
+    memcpy((void *)(uintptr_t)HUC_AT, huc_buf, huc_len);
+    wbinvd();
+    *at = HUC_AT;
+    return huc_len;
+}
+
+/* guc.c's hw_ms: milliseconds by the TSC, calibrated against Stall (calibrate). */
+static uint32_t efi_ms(void)
+{
+    return (uint32_t)((rdtsc() - tsc0) / tsc_per_ms);
+}
+
+static void calibrate(void)
+{
+    uint64_t t;
+
+    tsc0 = rdtsc();
+    bs->Stall(20000);
+    t = rdtsc() - tsc0;
+    tsc_per_ms = t / 20 != 0 ? t / 20 : 1;
+    say("GUCBOARD TSC ticks per ms (20 ms Stall) ", (uint32_t)tsc_per_ms);
+}
+
 /*
  * Every flush is a WBINVD: guc.c flushes what the GuC reads, but the rings,
  * context images and page tables bcs.c and guc.c write are not flushed one
@@ -292,7 +337,9 @@ static EFI_STATUS open_file(EFI_HANDLE image, CHAR16 *path, EFI_FILE_HANDLE *f)
     return s;
 }
 
-static EFI_STATUS load_blob(EFI_HANDLE image)
+/* Read path (128 bytes to 1 MiB) into pool memory; a bad size is reported with what. */
+static EFI_STATUS load_file(EFI_HANDLE image, CHAR16 *path, const char *what,
+                            const uint8_t **out, uint32_t *len)
 {
     EFI_FILE_HANDLE f;
     EFI_STATUS s;
@@ -300,7 +347,7 @@ static EFI_STATUS load_blob(EFI_HANDLE image)
     UINTN n;
     void *buf;
 
-    s = open_file(image, L"\\kraken\\guc.bin", &f);
+    s = open_file(image, path, &f);
     if (EFI_ERROR(s))
         return s;
     f->SetPosition(f, ~0ull);
@@ -308,7 +355,7 @@ static EFI_STATUS load_blob(EFI_HANDLE image)
     f->SetPosition(f, 0);
     if (size < 128 || size > BLOB_MAX) {
         f->Close(f);
-        say("STOP \\kraken\\guc.bin size is not 128 bytes to 1 MiB: ", (uint32_t)size);
+        say(what, (uint32_t)size);
         return EFI_BAD_BUFFER_SIZE;
     }
     s = bs->AllocatePool(EfiLoaderData, size, &buf);
@@ -319,9 +366,15 @@ static EFI_STATUS load_blob(EFI_HANDLE image)
             s = EFI_END_OF_FILE;
     }
     f->Close(f);
-    blob_buf = buf;
-    blob_len = (uint32_t)size;
+    *out = buf;
+    *len = (uint32_t)size;
     return s;
+}
+
+static EFI_STATUS load_blob(EFI_HANDLE image)
+{
+    return load_file(image, L"\\kraken\\guc.bin",
+                     "STOP \\kraken\\guc.bin size is not 128 bytes to 1 MiB: ", &blob_buf, &blob_len);
 }
 
 static void key_wait(void)
@@ -343,7 +396,7 @@ struct saved {
 
 static int overlaps(uint64_t a, uint64_t e)
 {
-    return a < MEM_END && e > MEM_BASE;
+    return a < ADS_LIM && e > MEM_BASE;
 }
 
 /* Reads only: device, BAR0, GOP framebuffer, plane 1A, GuC/HuC status. */
@@ -391,7 +444,7 @@ static int look(struct saved *sv)
         hw_puts("\n");
         /* Through the aperture (BAR2) the framebuffer's GGTT offset is fb - BAR2. */
         if (fb >= bar2 && overlaps(fb - bar2, fb - bar2 + gop->Mode->FrameBufferSize)) {
-            hw_puts("STOP the GOP framebuffer's GGTT range overlaps 0x04000000-0x051fffff\n");
+            hw_puts("STOP the GOP framebuffer's GGTT range overlaps 0x04000000-0x05bfffff\n");
             return 0;
         }
     } else {
@@ -410,7 +463,7 @@ static int look(struct saved *sv)
     gt_putx(surf);
     say(" bytes ", stride * rows);
     if ((ctl & (1u << 31)) && overlaps(surf, (uint64_t)surf + (uint64_t)stride * rows)) {
-        hw_puts("STOP plane 1A's GGTT range overlaps 0x04000000-0x051fffff\n");
+        hw_puts("STOP plane 1A's GGTT range overlaps 0x04000000-0x05bfffff\n");
         return 0;
     }
     hw_puts("GUCBOARD before any GT write (no forcewake held):\n");
@@ -457,7 +510,7 @@ static void save(struct saved *sv)
     sv->guc_en = hw_rd(R_GUC_INTR_EN);
     sv->guc_mask = hw_rd(R_GUC_INTR_MASK);
     sv->hws_pga = hw_rd(R_BCS_HWS_PGA);
-    for (i = 0; i < MEM_PAGES; i++) {
+    for (i = 0; i < PTE_PAGES; i++) {
         sv->pte[i] = hw_rd64(HW_GGTT_OFF + (uint32_t)((MEM_BASE >> 12) + i) * 8);
         valid += sv->pte[i] & 1;
     }
@@ -484,7 +537,7 @@ static void restore(const struct saved *sv)
     hw_wr(R_RCS_BCS_EN, sv->rcs_bcs_en);
     hw_wr(R_BCS_MASK, sv->bcs_mask);
     hw_wr(R_BCS_HWS_PGA, sv->hws_pga);
-    for (i = 0; i < MEM_PAGES; i++)
+    for (i = 0; i < PTE_PAGES; i++)
         hw_wr64(HW_GGTT_OFF + (uint32_t)((MEM_BASE >> 12) + i) * 8, sv->pte[i]);
     hw_wr(HW_R_GFX_FLSH_CNTL, 1);
     say("GUCBOARD GuC back in reset: GUC_STATUS ", hw_rd(R_GUC_STATUS));
@@ -497,7 +550,7 @@ static void run(EFI_HANDLE image)
 {
     struct saved sv;
     struct coh_mode cm;
-    EFI_PHYSICAL_ADDRESS mem = MEM_BASE;
+    EFI_PHYSICAL_ADDRESS mem = MEM_BASE, ads = ADS_BASE;
     EFI_STATUS s;
     uint32_t d;
 
@@ -511,6 +564,15 @@ static void run(EFI_HANDLE image)
         return;
     }
     say("GUCBOARD \\kraken\\guc.bin bytes ", blob_len);
+    s = load_file(image, L"\\kraken\\huc.bin",
+                  "GUCBOARD HuC: \\kraken\\huc.bin size is not 128 bytes to 1 MiB, skipped: ",
+                  &huc_buf, &huc_len);
+    if (s == EFI_NOT_FOUND)
+        hw_puts("GUCBOARD HuC: no huc.bin, skipped\n");
+    else if (EFI_ERROR(s) && s != EFI_BAD_BUFFER_SIZE)
+        say("GUCBOARD HuC: cannot read \\kraken\\huc.bin, skipped: status ", (uint32_t)s);
+    if (EFI_ERROR(s))
+        huc_len = 0;
     if (!autoexit) {
         hw_puts("Nothing written yet. Photograph this, then press a key to start\n"
                 "(or power off to abort).\n");
@@ -523,12 +585,28 @@ static void run(EFI_HANDLE image)
         hw_puts("; nothing was written to the GPU\n");
         return;
     }
-    s = bs->AllocatePool(EfiLoaderData, MEM_PAGES * 8, (void **)&sv.pte);
+    s = bs->AllocatePages(AllocateAddress, EfiLoaderData, ADS_PAGES, &ads);
     if (EFI_ERROR(s)) {
-        hw_puts("STOP AllocatePool failed; nothing was written to the GPU\n");
+        hw_puts("STOP AllocateAddress 0x05200000-0x05bfffff failed: status ");
+        put64(s);
+        hw_puts("; nothing was written to the GPU\n");
         bs->FreePages(MEM_BASE, MEM_PAGES);
         return;
     }
+    s = bs->AllocatePool(EfiLoaderData, PTE_PAGES * 8, (void **)&sv.pte);
+    if (EFI_ERROR(s)) {
+        hw_puts("STOP AllocatePool failed; nothing was written to the GPU\n");
+        bs->FreePages(ADS_BASE, ADS_PAGES);
+        bs->FreePages(MEM_BASE, MEM_PAGES);
+        return;
+    }
+    calibrate();
+    hw_ms = efi_ms;
+    /* GUC_CTL_DEVID: device id << 16 | PCI revision (Linux uc/intel_guc.c:348-353). */
+    hw_pci_id_rev = (cfg_rd(0x00) >> 16) << 16 | (cfg_rd(0x08) & 0xffu);
+    say("GUCBOARD PCI device id << 16 | revision ", hw_pci_id_rev);
+    if (huc_len != 0)
+        hw_huc_blob = huc_blob;
     hw_puts("GUCBOARD GT writes start\n");
     forcewake(1);
     save(&sv);
@@ -539,6 +617,7 @@ static void run(EFI_HANDLE image)
     d = guc_test("mode=guc", &cm);
     restore(&sv);
     bs->FreePool(sv.pte);
+    bs->FreePages(ADS_BASE, ADS_PAGES);
     bs->FreePages(MEM_BASE, MEM_PAGES);
     hw_puts("GUCBOARD checks ");
     gt_putd(checks);

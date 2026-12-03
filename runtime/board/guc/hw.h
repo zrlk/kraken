@@ -31,6 +31,16 @@ void hw_spin(uint32_t n);
  */
 void hw_inval(uint32_t a, uint32_t bytes);
 uint32_t hw_guc_blob(uint32_t *at);
+/*
+ * Optional board facts, defined in guc.c and set by the board image before
+ * guc_test (the QEMU guest leaves them 0): hw_ms, a millisecond clock for
+ * the GuC load wait (0: the wait counts polls); hw_pci_id_rev, the PCI
+ * device id << 16 | revision for GUC_CTL_DEVID (0: 0x46d0 << 16, revision
+ * 0); hw_huc_blob, like hw_guc_blob for a HuC blob (0: no HuC upload).
+ */
+extern uint32_t (*hw_ms)(void);
+extern uint32_t hw_pci_id_rev;
+extern uint32_t (*hw_huc_blob)(uint32_t *at);
 
 /* bcs.c: copy engine tests (mode=bcs*), and its part of the MSI handler. */
 void bcs_test(const char *cmd, const struct coh_mode *cm);

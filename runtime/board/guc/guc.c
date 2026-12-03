@@ -13,11 +13,16 @@
  * code runs on the board (test/board/efi.c supplies the real blob there).
  *
  * Memory (guest physical; the GGTT maps it 1:1), besides bcs.c's:
- *   0x05000000 fake blob       0x05010000 ADS (policies at +0x2000)
+ *   0x05000000 fake blob
  *   0x05020000 CT: H2G descriptor, G2H descriptor (+0x800), H2G ring
  *              (+0x1000, 4 KiB), G2H ring (+0x2000, 16 KiB), as Linux lays
  *              them out (uc/intel_guc_ct.c:218-260)
  *   0x05030000 SLPC shared data 0x05031000 engine usage buffer
+ *   0x05200000-0x05afffff the ADS blob, laid out as Linux builds it
+ *              (uc/intel_guc_ads.c:22-69): guc_ads, policies, system
+ *              info, engine usage, register lists, then 4 KiB aligned the
+ *              golden contexts, the w/a KLVs, the capture lists and the
+ *              firmware's private data (8 MiB + 4 KiB for 70.49.4)
  * With coh=flush the guest flushes everything the GuC model reads (t8k).
  * Every MMIO message, H2G and G2H message and the boot status are recorded
  * (guctrace.h); mode=guc compares the trace with guc_trace.exp, the trace
@@ -30,6 +35,7 @@
 #include "hw.h"
 
 #define R_GUC_STATUS    0xc000u
+#define R_GUC_HEADER_INFO 0xc014u
 #define R_WOPCM_SIZE    0xc050u
 #define R_SOFT_SCRATCH  0xc180u
 #define R_DMA_ADDR0_LO  0xc300u
@@ -52,10 +58,23 @@
 #define R_MMIO_SCRATCH  0x190240u
 #define R_BCS_EL_STATUS 0x22234u
 #define R_BCS_EL_CONTROL 0x22550u
+/* GT frequency (gt/intel_gt_regs.h:773-816, :1555-1557; drm/intel/mchbar_regs.h:228). */
+#define R_RPNSWREQ      0xa008u
+#define R_RP_CONTROL    0xa024u
+#define R_RP_STATE_CAP  0x145998u
+#define R_RPSTAT1       0x1381b4u
+/* Media fuses and doorbells (gt/intel_gt_regs.h:633-635; uc/intel_guc_reg.h). */
+#define R_MEDIA_FUSE    0x9140u
+#define R_DIST_DBS      0x0d08u
 
 #define FW      0x05000000u
-#define ADS     0x05010000u
-#define POL     (ADS + 0x2000u)
+#define ADS     0x05200000u
+#define ADS_END 0x05b00000u     /* the board image puts huc.bin there */
+/* struct __guc_ads_blob (uc/intel_guc_ads.c:61-68; uc/intel_guc_fwif.h:351-452). */
+#define POL     (ADS + 4572u)                   /* after sizeof(struct guc_ads) */
+#define SYSINFO (POL + 96u)
+#define USAGE   (SYSINFO + 640u)
+#define REGSET  (USAGE + 16384u)
 #define CTB     0x05020000u
 #define H2G_D   CTB
 #define G2H_D   (CTB + 0x800u)
@@ -255,17 +274,437 @@ static void status_print(uint32_t st)
     hw_puts("\n");
 }
 
+/*
+ * Optional platform facts (hw.h): the board image sets them before
+ * guc_test, the QEMU guest leaves them.
+ */
+uint32_t (*hw_ms)(void);
+uint32_t hw_pci_id_rev;
+uint32_t (*hw_huc_blob)(uint32_t *at);
+
+static uint32_t now_ms(void) { return hw_ms != 0 ? hw_ms() : 0; }
+
+static void s8(uint32_t a, uint8_t v) { *(volatile uint8_t *)(uintptr_t)a = v; }
+
+static uint32_t page_align(uint32_t v) { return (v + 4095u) & ~4095u; }
+
+/* ---- GT frequency for the load (uc/intel_uc.c:476-480) ---- */
+
+static uint32_t old_swreq, old_rpctl;
+static int freq_raised;
+
+/* The actual frequency: CAGF, RPSTAT1 bits 19:11, in units of 50/3 MHz (gt/intel_rps.c:2114-2143, :2091-2099, :1657-1663). */
+static uint32_t freq_mhz(void)
+{
+    return ((hw_rd(R_RPSTAT1) >> 11 & 0x1ffu) * 50u + 1u) / 3u;
+}
+
+/*
+ * The SLPC path of intel_rps_raise_unslice (gt/intel_rps.c:2661-2684): RP0
+ * from RP_STATE_CAP bits 7:0 (RPn bits 23:16) in 50 MHz units, times 3 for
+ * the 16.67 MHz ratio unit (:1108-1117, :1137-1170), requested in RPNSWREQ
+ * bits 31:23 with software control enabled around the write (:2652-2659).
+ */
+static void freq_raise(void)
+{
+    uint32_t cap = hw_rd(R_RP_STATE_CAP), rp0 = (cap & 0xffu) * 3u, rpn = (cap >> 16 & 0xffu) * 3u;
+
+    old_swreq = hw_rd(R_RPNSWREQ);
+    old_rpctl = hw_rd(R_RP_CONTROL);
+    hw_puts("GUCFREQ RP_STATE_CAP ");
+    gt_putx(cap);
+    hw_puts(" RP0 ratio ");
+    gt_putd(rp0);
+    hw_puts(" (");
+    gt_putd((rp0 * 50u + 1u) / 3u);
+    hw_puts(" MHz) RPn ratio ");
+    gt_putd(rpn);
+    hw_puts(" actual ");
+    gt_putd(freq_mhz());
+    hw_puts(" MHz\n");
+    freq_raised = 0;
+    if (rp0 == 0) {
+        hw_puts("GUCFREQ RP0 reads 0: no frequency request\n");
+        return;
+    }
+    hw_wr(R_RP_CONTROL, 2u << 9);
+    hw_wr(R_RPNSWREQ, rp0 << 23);
+    hw_wr(R_RP_CONTROL, 0);
+    freq_raised = 1;
+    hw_puts("GUCFREQ requested RPNSWREQ ");
+    gt_putx(rp0 << 23);
+    hw_puts(" (was ");
+    gt_putx(old_swreq);
+    hw_puts(", RP_CONTROL was ");
+    gt_putx(old_rpctl);
+    hw_puts(")\n");
+}
+
+/* Put the request back as it was (Linux lowers it again, gt/intel_rps.c:2686-2709). */
+static void freq_restore(void)
+{
+    if (!freq_raised)
+        return;
+    hw_wr(R_RP_CONTROL, 2u << 9);
+    hw_wr(R_RPNSWREQ, old_swreq);
+    hw_wr(R_RP_CONTROL, old_rpctl);
+    freq_raised = 0;
+    hw_puts("GUCFREQ request restored: RPNSWREQ ");
+    gt_putx(hw_rd(R_RPNSWREQ));
+    hw_puts(" actual ");
+    gt_putd(freq_mhz());
+    hw_puts(" MHz\n");
+}
+
+/* ---- the ADS (uc/intel_guc_ads.c:885-947, intel_uc.c:492 intel_guc_ads_reset) ---- */
+
+/*
+ * The engines of this GT in intel_engine_id order (gt/intel_engine_types.h):
+ * the ADL-P/N platform_engine_mask (i915_pci.c:683-690), VCS and VECS as
+ * the media fuse leaves them (gt/intel_engine_cs.c:752-815). GuC class
+ * (uc/intel_guc_fwif.h:39-44), engine class (render 0, video 1, video
+ * enhancement 2, copy 3), instance, MMIO base (i915_reg.h:240-262).
+ */
+struct eng {
+    uint8_t gclass, inst;
+    uint32_t base;
+};
+static const struct eng engs[5] = {
+    { 0, 0, 0x002000u }, { 3, 0, 0x022000u }, { 1, 0, 0x1c0000u },
+    { 1, 2, 0x1d0000u }, { 2, 0, 0x1c8000u },
+};
+
+/*
+ * One engine's save/restore list, sorted by offset as guc_mmio_reg_add
+ * keeps it (uc/intel_guc_ads.c:301-335, :375-431): RING_MODE (masked),
+ * HWS_PGA, IMR, the 12 FORCE_TO_NONPRIV slots, the 32 LNCFCMOCS. Not
+ * here: the engine's workaround list and EU_PERF_CNTL0-6, which need MCR
+ * steering (:337-360) and the per-platform workaround tables.
+ */
+static uint32_t regset(uint32_t at, uint32_t base)
+{
+    uint32_t r[47], n = 0, i, j, t;
+
+    r[n++] = base + 0x29cu;
+    r[n++] = base + 0x80u;
+    r[n++] = base + 0xa8u;
+    for (i = 0; i < 12; i++)
+        r[n++] = base + 0x4d0u + 4 * i;
+    for (i = 0; i < 32; i++)
+        r[n++] = 0xb020u + 4 * i;
+    for (i = 1; i < n; i++)
+        for (j = i; j > 0 && r[j - 1] > r[j]; j--) {
+            t = r[j];
+            r[j] = r[j - 1];
+            r[j - 1] = t;
+        }
+    for (i = 0; i < n; i++) {
+        /* struct guc_mmio_reg { offset, value, flags, mask } (uc/intel_guc_fwif.h:370-381) */
+        s32(at + 16 * i, r[i]);
+        s32(at + 16 * i + 8, r[i] == base + 0x29cu ? 1u : 0u);  /* GUC_REGSET_MASKED */
+    }
+    return n;
+}
+
+/*
+ * Build the ADS as Linux does before each load: zeroed, then policies,
+ * system info, golden context slots (left empty at load time, filled only
+ * later by Linux, :606-668), the register lists, the capture lists, the
+ * private data pointer. Returns 0 if it does not fit the window.
+ */
+static uint32_t ads_build(uint32_t fw)
+{
+    uint32_t fuse = ~hw_rd(R_MEDIA_FUSE), vdbox = fuse & 0x05u, vebox = fuse >> 16 & 0x01u;
+    uint32_t present[5], mask[4], i, k, n, a, nreg = 0, golden, gsize = 0, waklv, cap, priv, psize, end;
+
+    present[0] = present[1] = 1;
+    present[2] = vdbox & 1u;
+    present[3] = vdbox >> 2 & 1u;
+    present[4] = vebox & 1u;
+    /* engine_enabled_masks per GuC class (:508-521): render, video, video enhancement, copy */
+    mask[0] = 1;
+    mask[1] = vdbox;
+    mask[2] = vebox;
+    mask[3] = 1;
+    for (i = 0; i < 5; i++)
+        nreg += present[i] ? 47u : 0u;
+    golden = page_align(REGSET + 16 * nreg);
+    /* Context sizes (gt/intel_engine_cs.c:274-341): render 14 pages, the others 2. */
+    for (k = 0; k < 4; k++)
+        gsize += mask[k] ? (k == 0 ? 14u : 2u) * 4096u : 0u;
+    waklv = golden + gsize;
+    cap = waklv + 4096u;                    /* guc_prep_waklv: one page (:879-883) */
+    priv = cap + 4096u;                     /* the null capture list only, see below */
+    psize = page_align(m32(fw + 4 * 30));   /* guc_ads_private_data_size (:103-106) */
+    end = priv + psize;
+    hw_puts("GUCADS base ");
+    gt_putx(ADS);
+    hw_puts(" size ");
+    gt_putx(end - ADS);
+    hw_puts(" regs ");
+    gt_putd(nreg);
+    hw_puts(" golden ");
+    gt_putx(golden);
+    hw_puts(" capture ");
+    gt_putx(cap);
+    hw_puts(" private ");
+    gt_putx(priv);
+    hw_puts(" bytes ");
+    gt_putx(psize);
+    hw_puts("\n");
+    if (end > ADS_END) {
+        hw_puts("GUCADS does not fit below ");
+        gt_putx(ADS_END);
+        hw_puts("; no load\n");
+        return 0;
+    }
+    zero(ADS, end - ADS);
+    /* Policies (:161-178): DPC promote time, max work items, engine reset on, valid. */
+    s32(POL + 64, 500000);
+    s32(POL + 72, 15);
+    s32(POL + 76, 0);
+    s32(POL + 68, 1);
+    /* System info (:885-912): mapping table, engine masks, slices, SFC, doorbells. */
+    for (i = 0; i < 512; i++)
+        s8(SYSINFO + i, 32);                /* GUC_MAX_INSTANCES_PER_CLASS: unused */
+    for (i = 0, n = 0; i < 5; i++) {
+        /* logical instance (gt/intel_engine_cs.c:905-946): VCS in the order 0, 2, ... */
+        uint32_t logical = i == 3 ? present[2] : 0;
+
+        if (present[i])
+            s8(SYSINFO + engs[i].gclass * 32u + logical, engs[i].inst);
+    }
+    for (k = 0; k < 4; k++)
+        s32(SYSINFO + 512 + 4 * k, mask[k]);
+    s32(SYSINFO + 576 + 0, 1);              /* one slice (gen12 slice_mask 1) */
+    s32(SYSINFO + 576 + 4, vdbox);          /* SFC: even VDBOX instances (gt/intel_engine_cs.c:725-750) */
+    s32(SYSINFO + 576 + 8, (hw_rd(R_DIST_DBS) >> 16 & 0xffu) + 1);
+    /* Golden context slots in engine class order (:529-604): LRCA, engine state size. */
+    for (k = 0, a = golden; k < 4; k++) {
+        /* engine classes 0-3 map to GuC classes 0, 1, 2, 3 (uc/intel_guc_fwif.h:165-172) */
+        uint32_t size = (k == 0 ? 14u : 2u) * 4096u;
+
+        if (!mask[k])
+            continue;
+        s32(ADS + 4180 + 4 * k, size - (4096u + 80u * 4u));     /* LRC_SKIP_SIZE (:523-528) */
+        s32(ADS + 4116 + 4 * k, a);
+        a += size;
+    }
+    /*
+     * Capture lists (:702-818): the first page holds a list with zero
+     * descriptors (16 zero bytes, intel_guc_capture.c getnullheader); here
+     * every class, instance and global list points at it.
+     */
+    for (i = 0; i < 2; i++) {
+        for (k = 0; k < 16; k++) {
+            s32(ADS + 4252 + 4 * (16 * i + k), cap);
+            s32(ADS + 4380 + 4 * (16 * i + k), cap);
+        }
+        s32(ADS + 4508 + 4 * i, cap);
+    }
+    s32(ADS + 4100, POL);
+    s32(ADS + 4104, SYSINFO);
+    /* Register lists (:465-506) in engine id order. */
+    for (i = 0, a = REGSET; i < 5; i++) {
+        if (!present[i])
+            continue;
+        n = regset(a, engs[i].base);
+        s32(ADS + (engs[i].gclass * 32u + engs[i].inst) * 8u, a);
+        s32(ADS + (engs[i].gclass * 32u + engs[i].inst) * 8u + 4, n);
+        a += 16 * n;
+    }
+    /* No w/a KLVs apply to graphics 12.0 (:836-877). Private data last (:941-943). */
+    s32(ADS + 4244, priv);
+    fl(ADS, end - ADS);
+    hw_puts("GUCADS engines vcs ");
+    gt_putx(vdbox);
+    hw_puts(" vecs ");
+    gt_putx(vebox);
+    hw_puts(" (media fuse ");
+    gt_putx(~fuse);
+    hw_puts(") doorbells per sqidi ");
+    gt_putd(m32(SYSINFO + 584));
+    hw_puts("\n");
+    return ADS;
+}
+
+/* ---- the load wait (uc/intel_guc_fw.c:100-284) ---- */
+
+/* guc_load_done (:106-150): 1 READY, -1 a failure code, 0 still loading. */
+static int load_done(uint32_t st)
+{
+    switch (st_ukernel(st)) {
+    case 0xf0:
+        return 1;
+    case 0x02: case 0x03: case 0x04: case 0x07: case 0x60:
+    case 0x70: case 0x71: case 0x73: case 0x74: case 0x75:
+        return -1;
+    }
+    switch (st_bootrom(st)) {
+    case 0x13: case 0x50: case 0x73: case 0x74: case 0x75:
+    case 0x77: case 0x79: case 0x7a: case 0x7e: case 0x2b:
+        return -1;
+    }
+    return 0;
+}
+
+/* GUC_LOAD_RETRY_LIMIT (debug builds) times 1000 ms (:160-164, :200-209). */
+#define LOAD_MS 20000u
+#define LOAD_SHOWN 48u
+
+static void st_line(const char *what, uint32_t t, uint32_t st)
+{
+    hw_puts(what);
+    gt_putd(t);
+    hw_puts(" ms GUC_STATUS ");
+    gt_putx(st);
+    hw_puts(" bootrom ");
+    gt_putx(st_bootrom(st));
+    hw_puts(" ukernel ");
+    gt_putx(st_ukernel(st));
+    hw_puts("\n");
+}
+
+static uint32_t load_wait(void)
+{
+    uint32_t st, last = ~0u, t0 = now_ms(), t = 0, n, shown = 0, f0 = freq_mhz(), uk, br;
+    int done;
+
+    for (n = 0;; n++) {
+        st = hw_rd(R_GUC_STATUS);
+        t = now_ms() - t0;
+        if (st != last) {
+            if (shown < LOAD_SHOWN)
+                st_line("GUCWAIT +", t, st);
+            else if (shown == LOAD_SHOWN)
+                hw_puts("GUCWAIT later changes not printed\n");
+            shown++;
+            last = st;
+        }
+        done = load_done(st);
+        if (done != 0)
+            break;
+        if (hw_ms != 0 ? t >= LOAD_MS || n >= 400000000u : n >= 4000000u)
+            break;
+    }
+    if (done == 1) {
+        hw_puts("GUCLOAD ready after ");
+        gt_putd(t);
+        hw_puts(" ms, freq ");
+        gt_putd(f0);
+        hw_puts(" -> ");
+        gt_putd(freq_mhz());
+        hw_puts(" MHz\n");
+        return st;
+    }
+    /* What Linux prints on a failed load (:212-268). */
+    uk = st_ukernel(st);
+    br = st_bootrom(st);
+    hw_puts(done == 0 ? "GUCLOAD failed (timeout): status " : "GUCLOAD failed: status ");
+    gt_putx(st);
+    hw_puts(" time ");
+    gt_putd(t);
+    hw_puts(" ms freq ");
+    gt_putd(freq_mhz());
+    hw_puts(" MHz status changes ");
+    gt_putd(shown);
+    hw_puts("\nGUCLOAD status: reset ");
+    gt_putd(st & 1u);
+    hw_puts(" bootrom ");
+    gt_putx(br);
+    hw_puts(" ukernel ");
+    gt_putx(uk);
+    hw_puts(" mia ");
+    gt_putx(st >> 16 & 7u);
+    hw_puts(" auth ");
+    gt_putx(st >> 30);
+    hw_puts("\n");
+    if (br == 0x13) {
+        hw_puts("GUCLOAD invalid key requested, header ");
+        gt_putx(hw_rd(R_GUC_HEADER_INFO));
+        hw_puts("\n");
+    } else if (br == 0x50) {
+        hw_puts("GUCLOAD firmware signature verification failed\n");
+    } else if (br == 0x2b) {
+        hw_puts("GUCLOAD firmware production part check failure\n");
+    }
+    if (uk == 0x70) {
+        hw_puts("GUCLOAD firmware exception, EIP ");
+        gt_putx(hw_rd(R_SOFT_SCRATCH + 4 * 13));
+        hw_puts("\n");
+    } else if (uk == 0x74) {
+        hw_puts("GUCLOAD illegal register in save/restore workaround list\n");
+    } else if (uk == 0x75) {
+        hw_puts("GUCLOAD invalid w/a KLV entry\n");
+    } else if (uk == 0x05) {
+        hw_puts("GUCLOAD still extracting hwconfig table\n");
+    }
+    return st;
+}
+
+/*
+ * Optional HuC upload where Linux does it, after the reset and before the
+ * ADS and the parameters (uc/intel_uc.c:485-494): intel_huc_fw_upload
+ * (uc/intel_huc_fw.c:277-284) DMAs the CSS header and uCode with
+ * HUC_UKERNEL to destination 0 (uc/intel_uc_fw.c:1041-1084, sizes
+ * :599-604 as for the GuC). No authentication is requested.
+ */
+static void huc_upload(void)
+{
+    uint32_t at = 0, bytes = hw_huc_blob(&at), a, i, hdr, ucode;
+
+    hdr = m32(at + 4 * 1);
+    ucode = (m32(at + 4 * 6) - hdr) * 4;
+    hw_puts("GUCBOARD HuC: \\kraken\\huc.bin bytes ");
+    gt_putd(bytes);
+    hw_puts(", CSS version ");
+    put_ver(m32(at + 4 * 16));
+    if (m32(at + 4 * 6) < hdr || 128u + ucode > bytes) {
+        hw_puts(", CSS sizes do not fit the file: skipped\n");
+        return;
+    }
+    for (a = at; a < at + bytes; a += 4096)
+        hw_wr64(HW_GGTT_OFF + (a >> 12) * 8, (uint64_t)a | 1);
+    hw_wr(HW_R_GFX_FLSH_CNTL, 1);
+    hw_wr(R_DMA_ADDR0_LO, at);
+    hw_wr(R_DMA_ADDR0_HI, 0);
+    hw_wr(R_DMA_ADDR1_LO, 0);
+    hw_wr(R_DMA_ADDR1_HI, 7u << 16);        /* WOPCM space */
+    hw_wr(R_DMA_SIZE, 128 + ucode);
+    hw_wr(R_DMA_CTRL, 0x02010201u);         /* masked: HUC_UKERNEL | START */
+    for (i = 0; i < 4000000u && (hw_rd(R_DMA_CTRL) & 1); i++) { }
+    hw_puts(hw_rd(R_DMA_CTRL) & 1 ? ", DMA timeout\n" : ", DMA done\n");
+    hw_wr(R_DMA_CTRL, 0x02000000u);
+}
+
 static uint32_t boot(uint32_t major, uint32_t minor)
 {
-    uint32_t a, i, st, fw = FW, bytes, hdr, ucode, key;
+    uint32_t a, i, st, fw = FW, bytes, hdr, ucode, key, ads, sw, p[6];
 
     /* The board image supplies the real blob; the guest builds the fake one. */
     bytes = hw_guc_blob(&fw);
+    if (bytes == 0) {
+        blob(major, minor, 1);
+        fw = FW;
+    }
     for (a = FW; a < GUC_END; a += 4096)
+        hw_wr64(HW_GGTT_OFF + (a >> 12) * 8, (uint64_t)a | 1);
+    for (a = ADS; a < ADS_END; a += 4096)
         hw_wr64(HW_GGTT_OFF + (a >> 12) * 8, (uint64_t)a | 1);
     for (a = fw; bytes != 0 && a < fw + bytes; a += 4096)
         hw_wr64(HW_GGTT_OFF + (a >> 12) * 8, (uint64_t)a | 1);
     hw_wr(HW_R_GFX_FLSH_CNTL, 1);
+    if (!css_shown) {
+        css_print(fw);
+        css_shown = 1;
+    }
+    /* Sizes from the CSS header (Linux v6.1 uc/intel_uc_fw.c:501-504). */
+    hdr = m32(fw + 4 * 1);
+    ucode = (m32(fw + 4 * 6) - hdr) * 4;
+    key = m32(fw + 4 * 7);
+    sw = m32(fw + 4 * 16) & 0xffffffu;
+    /* RP0 for the load, before the GuC reset (uc/intel_uc.c:476-480). */
+    freq_raise();
     /* GuC domain reset, polled as Linux does (gt/intel_reset.c:278, :720-733). */
     hw_wr(R_GDRST, 1u << 3);
     for (i = 0; i < 4000000u && (hw_rd(R_GDRST) & 8); i++) { }
@@ -275,31 +714,52 @@ static uint32_t boot(uint32_t major, uint32_t minor)
     hw_wr(R_WOPCM_OFFSET, WOPCM_OFF);
     hw_check("GuC WOPCM size locked", hw_rd(R_WOPCM_SIZE), WOPCM_SIZE | 1);
     hw_check("GuC WOPCM offset valid", hw_rd(R_WOPCM_OFFSET), WOPCM_OFF | 1);
-    /* ADS with valid policies, engine reset on (uc/intel_guc_ads.c:140-156). */
-    zero(ADS, 0x3000);
-    s32(ADS + 4100, POL);
-    s32(POL + 68, 1);
-    fl(ADS + 4100, 4);
-    fl(POL, 80);
-    /* Parameters (uc/intel_guc.c:341-359): SLPC feature, ADS page, device id. */
+    if (hw_huc_blob != 0)
+        huc_upload();
+    ads = ads_build(fw);
+    if (ads == 0) {
+        freq_restore();
+        return 0;
+    }
+    /*
+     * Parameters as guc_init_params builds them (uc/intel_guc.c:360-376),
+     * written to SOFT_SCRATCH(1 + i) after SOFT_SCRATCH(0) = 0 (:383-401;
+     * indices uc/intel_guc_fwif.h:82-132):
+     * LOG_PARAMS 0: no log buffer, so not GUC_LOG_VALID (:263-282).
+     * WA: POLLCS for graphics 11 to 12.50 (:297-300), PRE_PARSER for
+     * graphics 12.0 (:327-329, gt/intel_reset.c:1711-1723), TSC check on
+     * RC6 for firmware 70.7.0 and later (:338-343); the others are DG2,
+     * 12.70+ or CCS only.
+     * FEATURE: SLPC; GuC submission is used, so not DISABLE_SCHEDULER; no
+     * PXP control (CONFIG_DRM_I915_PXP is default n, Kconfig) (:242-261).
+     * DEBUG: GUC_LOG_DISABLED, logging off (:228-240, fwif.h:123).
+     * ADS: its page in bits 20:1 (:284-290). DEVID: device id << 16 |
+     * PCI revision (:348-353).
+     */
+    p[0] = 0;
+    p[1] = 1u << 18 | 1u << 14;
+    if (sw >= (70u << 16 | 7u << 8))
+        p[1] |= 1u << 22;
+    p[2] = 1u << 2;
+    p[3] = 1u << 6;
+    p[4] = (ads >> 12) << 1;
+    p[5] = hw_pci_id_rev != 0 ? hw_pci_id_rev : 0x46d0u << 16;
     hw_wr(R_SOFT_SCRATCH, 0);
-    for (i = 1; i < 15; i++)
-        hw_wr(R_SOFT_SCRATCH + 4 * i, 0);
-    hw_wr(R_SOFT_SCRATCH + 4 * 2, 1u << 2);
-    hw_wr(R_SOFT_SCRATCH + 4 * 4, (ADS >> 12) << 1);
-    hw_wr(R_SOFT_SCRATCH + 4 * 5, 0x46d0u << 16);
-    if (bytes == 0) {
-        blob(major, minor, 1);
-        fw = FW;
-    }
-    if (!css_shown) {
-        css_print(fw);
-        css_shown = 1;
-    }
-    /* Sizes from the CSS header (Linux v6.1 uc/intel_uc_fw.c:501-504). */
-    hdr = m32(fw + 4 * 1);
-    ucode = (m32(fw + 4 * 6) - hdr) * 4;
-    key = m32(fw + 4 * 7);
+    for (i = 0; i < 14; i++)
+        hw_wr(R_SOFT_SCRATCH + 4 * (1 + i), i < 6 ? p[i] : 0);
+    hw_puts("GUCPARAM log ");
+    gt_putx(p[0]);
+    hw_puts(" wa ");
+    gt_putx(p[1]);
+    hw_puts(" feature ");
+    gt_putx(p[2]);
+    hw_puts(" debug ");
+    gt_putx(p[3]);
+    hw_puts(" ads ");
+    gt_putx(p[4]);
+    hw_puts(" devid ");
+    gt_putx(p[5]);
+    hw_puts("\n");
     /*
      * Before the DMA, as Linux v6.1 uc/intel_guc_fw.c:17-37 does for graphics
      * 12.0: SHIM_CONTROL (read caches, MIA clock gating, SRAM not zeroed, MIA
@@ -328,15 +788,12 @@ static uint32_t boot(uint32_t major, uint32_t minor)
     for (i = 0; i < 4000000u && (hw_rd(R_DMA_CTRL) & 1); i++) { }
     hw_wr(R_DMA_CTRL, 0x00100000u);
     /*
-     * Linux polls until the uKernel reports READY (uc/intel_guc_fw.c:89-99,
-     * :124); it reports an EXCEPTION or a boot ROM RSA failure on the way
-     * out (:138-147). Stop at any of the three.
+     * Wait as Linux does for READY or one of the failure codes
+     * (uc/intel_guc_fw.c:106-150, :170-284), up to 20 s by the platform
+     * clock, printing every change of the status with the time.
      */
-    for (i = 0, st = 1; i < 4000000u; i++) {
-        st = hw_rd(R_GUC_STATUS);
-        if (st_ukernel(st) == 0xf0 || st_ukernel(st) == 0x70 || st_bootrom(st) == 0x50)
-            break;
-    }
+    st = load_wait();
+    freq_restore();
     gt_rec("boot status", &st, 1, 0, 0);
     status_print(st);
     return st;
