@@ -547,6 +547,20 @@ static void services(void)
     hw_check("GuC policy event consumed", m32(H2G_D + 8) | (m32(H2G_D) ^ h2g_tail), 0);
 }
 
+/*
+ * Wait for the batch's breadcrumb (written after its fill and flush): the
+ * G2H reply of the enable comes before the engine runs, so the guest may
+ * see it while the device is still executing (bounded; the checks then
+ * report a timeout).
+ */
+static void wait_bc(uint32_t v)
+{
+    uint32_t n;
+
+    for (n = 0; n < 4000000u && m32(HWSP + 0x100) != v; n++)
+        (void)hw_rd(R_GUC_STATUS);
+}
+
 /* t8c: register, enable (the first submission), fill + store + user interrupt. */
 static void first_fill(uint32_t color)
 {
@@ -565,6 +579,7 @@ static void first_fill(uint32_t color)
     reg(CTX_ID);
     event3(A_MODE_SET, CTX_ID, 1);
     hw_check("GuC MODE_DONE(enable)", g2h_is(A_MODE_DONE, CTX_ID, 1, 4), 1);
+    wait_bc(0xc0ffeeu);
     hw_check("GuC fill: pixels", row_is(8, 24, color, 0, 0, 0), 1);
     hw_check("GuC fill: breadcrumb", m32(HWSP + 0x100), 0xc0ffeeu);
     hw_check("GuC fill: head written back", m32(LRCA + 4096 + 5 * 4), t);
@@ -588,6 +603,7 @@ static void resubmit(void)
     event2(A_SCHED, CTX_ID);                        /* nothing new to run */
     h2g_drain();
     hw_spin(2000);
+    wait_bc(0xbeefu);
     hw_check("GuC resubmit: pixels", row_is(8, 24, 0x00336699u, 32, 40, 0x00ff00ffu), 1);
     hw_check("GuC resubmit: breadcrumb", m32(HWSP + 0x100), 0xbeefu);
     hw_check("GuC resubmit: head written back", m32(LRCA + 4096 + 5 * 4), t);
