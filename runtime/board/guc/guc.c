@@ -17,7 +17,8 @@
  *   0x05020000 CT: H2G descriptor, G2H descriptor (+0x800), H2G ring
  *              (+0x1000, 4 KiB), G2H ring (+0x2000, 16 KiB), as Linux lays
  *              them out (uc/intel_guc_ct.c:218-260)
- *   0x05030000 SLPC shared data 0x05031000 engine usage buffer
+ *   0x05030000 SLPC shared data (2 pages, struct slpc_shared_data,
+ *              uc/abi/guc_actions_slpc_abi.h)
  *   0x05200000-0x05afffff the ADS blob, laid out as Linux builds it
  *              (uc/intel_guc_ads.c:22-69): guc_ads, policies, system
  *              info, engine usage, register lists, then 4 KiB aligned the
@@ -58,6 +59,10 @@
 #define R_MMIO_SCRATCH  0x190240u
 #define R_BCS_EL_STATUS 0x22234u
 #define R_BCS_EL_CONTROL 0x22550u
+/* Fault report (gt/intel_gt_regs.h:328-332, :392-393, :1035-1041; gt/intel_gt.c:329-389). */
+#define R_RING_FAULT    0xcec4u
+#define R_FAULT_DATA0   0xceb8u
+#define R_FAULT_DATA1   0xcebcu
 /* GT frequency (gt/intel_gt_regs.h:773-816, :1555-1557; drm/intel/mchbar_regs.h:228). */
 #define R_RPNSWREQ      0xa008u
 #define R_RP_CONTROL    0xa024u
@@ -75,6 +80,8 @@
 #define SYSINFO (POL + 96u)
 #define USAGE   (SYSINFO + 640u)
 #define REGSET  (USAGE + 16384u)
+/* SET_ENG_UTIL_BUFF names the ADS engine usage records (uc/intel_guc_submission.c:1585-1601, intel_guc_ads.c:1052-1056). */
+#define UTIL    USAGE
 #define CTB     0x05020000u
 #define H2G_D   CTB
 #define G2H_D   (CTB + 0x800u)
@@ -83,7 +90,7 @@
 #define G2H_R   (CTB + 0x2000u)
 #define G2H_DW  4096u
 #define SLPC    0x05030000u
-#define UTIL    0x05031000u
+#define SLPC_BYTES 8192u        /* SLPC_SHARED_DATA_SIZE_BYTE_MAX (uc/abi/guc_actions_slpc_abi.h:58) */
 #define GUC_END 0x05040000u
 /* Where the board image puts the real blob (hw_guc_blob); at most 1 MiB. */
 #define BLOB_MAX 0x00100000u
@@ -373,6 +380,10 @@ static const struct eng engs[5] = {
     { 0, 0, 0x002000u }, { 3, 0, 0x022000u }, { 1, 0, 0x1c0000u },
     { 1, 2, 0x1d0000u }, { 2, 0, 0x1c8000u },
 };
+static uint32_t eng_present[5];
+
+/* Logical instance (gt/intel_engine_cs.c:905-946): VCS in the order 0, 2, ... */
+static uint32_t eng_logical(uint32_t i) { return i == 3 ? eng_present[2] : 0; }
 
 /*
  * One engine's save/restore list, sorted by offset as guc_mmio_reg_add
@@ -415,7 +426,7 @@ static uint32_t regset(uint32_t at, uint32_t base)
 static uint32_t ads_build(uint32_t fw)
 {
     uint32_t fuse = ~hw_rd(R_MEDIA_FUSE), vdbox = fuse & 0x05u, vebox = fuse >> 16 & 0x01u;
-    uint32_t present[5], mask[4], i, k, n, a, nreg = 0, golden, gsize = 0, waklv, cap, priv, psize, end;
+    uint32_t *present = eng_present, mask[4], i, k, n, a, nreg = 0, golden, gsize = 0, waklv, cap, priv, psize, end;
 
     present[0] = present[1] = 1;
     present[2] = vdbox & 1u;
@@ -467,13 +478,9 @@ static uint32_t ads_build(uint32_t fw)
     /* System info (:885-912): mapping table, engine masks, slices, SFC, doorbells. */
     for (i = 0; i < 512; i++)
         s8(SYSINFO + i, 32);                /* GUC_MAX_INSTANCES_PER_CLASS: unused */
-    for (i = 0, n = 0; i < 5; i++) {
-        /* logical instance (gt/intel_engine_cs.c:905-946): VCS in the order 0, 2, ... */
-        uint32_t logical = i == 3 ? present[2] : 0;
-
+    for (i = 0; i < 5; i++)
         if (present[i])
-            s8(SYSINFO + engs[i].gclass * 32u + logical, engs[i].inst);
-    }
+            s8(SYSINFO + engs[i].gclass * 32u + eng_logical(i), engs[i].inst);
     for (k = 0; k < 4; k++)
         s32(SYSINFO + 512 + 4 * k, mask[k]);
     s32(SYSINFO + 576 + 0, 1);              /* one slice (gen12 slice_mask 1) */
@@ -877,6 +884,84 @@ static void h2g(uint32_t f, const uint32_t *hxg, uint32_t n)
 }
 
 /* Wait for one G2H message (header first); returns its dword count or 0. */
+/* ---- fault report: a CAT error or a context that does not complete ---- */
+
+static int ctx_trouble;
+
+/*
+ * gen8_check_faults and gen8_report_fault for graphics 12 (gt/intel_gt.c:
+ * 329-389): RING_FAULT valid, engine, source, type; the address from
+ * FAULT_TLB_DATA0/1 and GGTT or PPGTT. Then the copy engine's error and
+ * position registers (gt/intel_engine_regs.h:12-209).
+ */
+static void fault_dump(const char *when)
+{
+    static const struct { uint16_t off; const char *name; } r[] = {
+        { 0x0b8, " ESR " }, { 0x0b0, " EIR " }, { 0x0b4, " EMR " }, { 0x064, " IPEIR " },
+        { 0x068, " IPEHR " }, { 0x06c, " INSTDONE " }, { 0x074, " ACTHD " }, { 0x05c, " ACTHD_UDW " },
+        { 0x078, " DMA_FADD " }, { 0x060, " DMA_FADD_UDW " }, { 0x140, " BBADDR " }, { 0x168, " BBADDR_UDW " },
+        { 0x110, " BBSTATE " }, { 0x034, " HEAD " }, { 0x030, " TAIL " }, { 0x038, " START " },
+        { 0x03c, " CTL " }, { 0x180, " CCID " }, { 0x234, " EXECLIST_STATUS_LO " },
+        { 0x238, " EXECLIST_STATUS_HI " }, { 0x3a0, " CONTEXT_STATUS_PTR " },
+    };
+    uint32_t f = hw_rd(R_RING_FAULT), d0 = hw_rd(R_FAULT_DATA0), d1 = hw_rd(R_FAULT_DATA1), i;
+
+    hw_puts("GUCFAULT ");
+    hw_puts(when);
+    hw_puts(": RING_FAULT ");
+    gt_putx(f);
+    hw_puts(f & 1u ? " valid engine " : " not valid engine ");
+    gt_putd(f >> 12 & 0x1fu);
+    hw_puts(" source ");
+    gt_putd(f >> 3 & 0xffu);
+    hw_puts(" type ");
+    gt_putd(f >> 1 & 3u);
+    hw_puts("\nGUCFAULT TLB_DATA0 ");
+    gt_putx(d0);
+    hw_puts(" DATA1 ");
+    gt_putx(d1);
+    hw_puts(" address ");
+    gt_putx((d1 & 0xfu) << 12 | d0 >> 20);
+    hw_puts("_");
+    gt_putx(d0 << 12);
+    hw_puts(d1 & 0x10u ? " GGTT\n" : " PPGTT\n");
+    for (i = 0; i < sizeof(r) / sizeof(r[0]); i++) {
+        if (i % 4 == 0)
+            hw_puts("GUCFAULT BCS");
+        hw_puts(r[i].name);
+        gt_putx(hw_rd(0x22000u + r[i].off));
+        if (i % 4 == 3 || i + 1 == sizeof(r) / sizeof(r[0]))
+            hw_puts("\n");
+    }
+    hw_puts("GUCFAULT LRC head ");
+    gt_putx(m32(LRCA + 4096 + 5 * 4));
+    hw_puts(" tail ");
+    gt_putx(m32(LRCA + 4096 + 7 * 4));
+    hw_puts(" breadcrumb ");
+    gt_putx(m32(HWSP + 0x100));
+    hw_puts("\n");
+}
+
+/*
+ * G2H NOTIFY_MEMORY_CAT_ERROR 0x6000: the GuC context id, then (newer
+ * firmware) a type dword (xe/xe_guc_submit.c:3546-3560;
+ * xe/abi/guc_actions_abi.h:151).
+ */
+static void cat_report(const uint32_t *m, uint32_t n)
+{
+    hw_puts("GUCCAT G2H NOTIFY_MEMORY_CAT_ERROR context ");
+    gt_putd(m[2]);
+    if (n >= 4) {
+        hw_puts(" type ");
+        gt_putx(m[3]);
+    } else {
+        hw_puts(" (no type dword)");
+    }
+    hw_puts("\n");
+    ctx_trouble = 1;
+    fault_dump("after the CAT error");
+}
+
 static uint32_t g2h(uint32_t *m)
 {
     uint32_t n, i;
@@ -885,6 +970,7 @@ static uint32_t g2h(uint32_t *m)
         (void)hw_rd(R_GUC_STATUS);
     if (m32(G2H_D + 4) == g2h_head) {
         gt_rec("g2h timeout", m, 0, 0, 0);
+        ctx_trouble = 1;
         return 0;
     }
     n = (m32(G2H_R + 4 * g2h_head) & 0xff) + 1;
@@ -894,6 +980,8 @@ static uint32_t g2h(uint32_t *m)
     g2h_head = (g2h_head + n) % G2H_DW;
     s32(G2H_D, g2h_head);
     fl(G2H_D, 4);
+    if (i >= 3 && (m[1] & 0xffffu) == 0x6000u)
+        cat_report(m, i);
     return n;
 }
 
@@ -982,6 +1070,42 @@ static void reg(uint32_t id)
     h2g(0, pol, 8);
 }
 
+/*
+ * slpc_shared_data_reset (uc/intel_guc_slpc.c:392-415, :86-117): zeroed,
+ * header.size, GTPERF task enabled, BALANCER and DCC disabled (graphics
+ * below 12.70). override_params at byte 192, after the header, platform
+ * info and task state cache lines; values after its 8 bit-words
+ * (uc/abi/guc_actions_slpc_abi.h:48-72, struct slpc_shared_data).
+ */
+static void slpc_reset_data(void)
+{
+    static const uint8_t val[6] = { 1, 0, 0, 1, 0, 1 };   /* ids 0-5: GTPERF on, BALANCER off, DCC off */
+    uint32_t i;
+
+    zero(SLPC, SLPC_BYTES);
+    s32(SLPC, SLPC_BYTES);
+    s32(SLPC + 192, 0x3fu);
+    for (i = 0; i < 6; i++)
+        s32(SLPC + 224 + 4 * i, val[i]);
+    fl(SLPC, SLPC_BYTES);
+}
+
+/* guc_action_enable_usage_stats: each engine's record gets context index ~0 (uc/intel_guc_submission.c:1585-1601). */
+static void usage_reset(void)
+{
+    uint32_t i, r;
+
+    for (i = 0; i < 5; i++) {
+        if (!eng_present[i])
+            continue;
+        r = USAGE + (engs[i].gclass * 32u + eng_logical(i)) * 32u;
+        s32(r, 0xffffffffu);
+        s32(r + 4, 0);
+        s32(r + 12, 0);
+        fl(r, 32);
+    }
+}
+
 /* t8b: what Linux sends after CT enable (uc/intel_uc.c:517-532). */
 static void services(void)
 {
@@ -992,7 +1116,8 @@ static void services(void)
     uint32_t rc[2] = { A_GUCRC, 1 };
     uint32_t huc[2] = { A_HUC, 0x1000 };
 
-    zero(SLPC, 4096);
+    slpc_reset_data();
+    usage_reset();
     hw_check("GuC AUTHENTICATE_HUC: NOT_SUPPORTED", request(huc, 2), FAIL(0x20));
     hw_check("GuC SET_ENG_UTIL_BUFF", request(util, 3), OK(0));
     hw_check("GuC SLPC reset", request(slpc, 4), OK(0));
@@ -1016,6 +1141,10 @@ static void wait_bc(uint32_t v)
 
     for (n = 0; n < 4000000u && m32(HWSP + 0x100) != v; n++)
         (void)hw_rd(R_GUC_STATUS);
+    if (m32(HWSP + 0x100) != v) {
+        ctx_trouble = 1;
+        fault_dump("breadcrumb timeout");
+    }
 }
 
 /* t8c: register, enable (the first submission), fill + store + user interrupt. */
@@ -1159,7 +1288,7 @@ static int reset_reload(void)
 {
     uint32_t st = boot(70, 1);
 
-    hw_check("GuC second boot", st, ST_READY);
+    hw_check("GuC second boot: uKernel READY", st_ukernel(st), 0xf0);
     if (!booted(st))
         return 0;
     ct_enable();
@@ -1181,6 +1310,7 @@ uint32_t guc_test(const char *cmd, const struct coh_mode *cm)
     gcm = cm;
     gt_clear();
     css_shown = 0;
+    ctx_trouble = 0;
     fake_vf = 0;
     bcs_guc_setup();
     if (has(cmd, "mode=guc-v69")) {
@@ -1190,11 +1320,12 @@ uint32_t guc_test(const char *cmd, const struct coh_mode *cm)
     if (has(cmd, "mode=guc-css706")) {
         /* A 70.6 header carries the submission version in vf_version. */
         fake_vf = 1u << 16 | 2u << 8 | 3u;
-        hw_check("GuC 70.6.1 boots (NOTE: not the pinned 70.1.x)", boot(70, 6), ST_READY);
+        hw_check("GuC 70.6.1 boots (NOTE: not the pinned 70.1.x)", st_ukernel(boot(70, 6)), 0xf0);
         return 0;
     }
     st = boot(70, 1);
-    hw_check("GuC boot: status READY", st, ST_READY);
+    /* Linux checks only the uKernel field (uc/intel_guc_fw.c:106-116); MIA varies. */
+    hw_check("GuC boot: uKernel READY", st_ukernel(st), 0xf0);
     if (!booted(st))
         return ~0u;
     ct_enable();
@@ -1210,8 +1341,13 @@ uint32_t guc_test(const char *cmd, const struct coh_mode *cm)
     first_fill(0x00336699u);
     resubmit();
     teardown();
-    if (!reset_reload())
+    if (!reset_reload()) {
+        if (ctx_trouble)
+            fault_dump("at the end");
         return ~0u;
+    }
+    if (ctx_trouble)
+        fault_dump("at the end");
     if (has(cmd, "trace=dump"))
         gt_dump();
     d = gt_compare(guc_trace_exp, 40);

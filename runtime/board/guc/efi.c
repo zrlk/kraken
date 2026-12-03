@@ -134,11 +134,15 @@ static void com1(char c)
  */
 static char line[200];
 static uint32_t line_n;
+/* ConOut size (pick_mode) and the screen rows written since the last key (0 rows: no paging). */
+static uint32_t con_cols = 80, con_rows, rows_used;
+
+static void key_wait(void);
 
 static void flush_line(void)
 {
     CHAR16 w[sizeof(line) + 1];
-    uint32_t i;
+    uint32_t i, n = line_n;
 
     for (i = 0; i < line_n; i++)
         com1(line[i]);
@@ -147,6 +151,40 @@ static void flush_line(void)
     w[line_n] = 0;
     st->ConOut->OutputString(st->ConOut, w);
     line_n = 0;
+    if (autoexit || con_rows < 3)
+        return;
+    /* Page: a full screen since the last key waits for one, so nothing scrolls off unseen. */
+    while (n > 0 && (line[n - 1] == '\n' || line[n - 1] == '\r'))
+        n--;
+    rows_used += n > con_cols ? (n + con_cols - 1) / con_cols : 1;
+    if (rows_used >= con_rows - 1) {
+        st->ConOut->OutputString(st->ConOut, L"-- more (press a key) --");
+        key_wait();
+        st->ConOut->OutputString(st->ConOut, L"\r\n");
+    }
+}
+
+/* The ConOut text mode with the most rows (then columns); set it and page by its size. */
+static void pick_mode(void)
+{
+    UINTN c, r, bc = 0, br = 0;
+    INT32 m, best = -1;
+
+    for (m = 0; m < st->ConOut->Mode->MaxMode; m++) {
+        if (EFI_ERROR(st->ConOut->QueryMode(st->ConOut, (UINTN)m, &c, &r)))
+            continue;
+        if (r > br || (r == br && c > bc)) {
+            best = m;
+            bc = c;
+            br = r;
+        }
+    }
+    if (best >= 0 && best != st->ConOut->Mode->Mode)
+        st->ConOut->SetMode(st->ConOut, (UINTN)best);
+    if (best >= 0) {
+        con_cols = (uint32_t)bc;
+        con_rows = (uint32_t)br;
+    }
 }
 
 void hw_puts(const char *s)
@@ -385,6 +423,7 @@ static void key_wait(void)
     st->ConIn->Reset(st->ConIn, FALSE);
     bs->WaitForEvent(1, &st->ConIn->WaitForKey, &idx);
     st->ConIn->ReadKeyStroke(st->ConIn, &key);
+    rows_used = 0;
 }
 
 /* ---- the run ---- */
@@ -640,10 +679,16 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *systab)
     st = systab;
     bs = st->BootServices;
     bs->SetWatchdogTimer(0, 0, 0, NULL);
-    hw_puts("\nGUCBOARD gfxdev GuC board run\n");
     autoexit = !EFI_ERROR(open_file(image, L"\\kraken\\autoexit", &f));
     if (autoexit)
         f->Close(f);
+    pick_mode();
+    hw_puts("\nGUCBOARD gfxdev GuC board run\n");
+    hw_puts("GUCBOARD console ");
+    gt_putd(con_cols);
+    hw_puts("x");
+    gt_putd(con_rows);
+    hw_puts(autoexit ? "\n" : ", a key after each screenful\n");
     run(image);
     if (autoexit && !EFI_ERROR(open_file(image, L"\\kraken\\again", &f))) {
         /* Smoke test only: the checks before any GT write, after our own load. */

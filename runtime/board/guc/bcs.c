@@ -132,23 +132,35 @@ static void ppgtt_init(void)
         s64(pd + 8 * ((SCR_VA >> 21) + i), (uint64_t)(HW_SURF_PA + i * 0x200000u) | 0x83);
 }
 
-/* Logical ring context: CSFE execlist layout (README References T8). */
+/*
+ * Logical ring context: CSFE execlist layout (README References T8), as
+ * Linux builds a first context (no default state) for a graphics 12 copy
+ * engine: the state page zeroed, gen12_xcs_offsets (gt/intel_lrc.c:
+ * 227-257) as two MI_LOAD_REGISTER_IMM blocks (13 and 9 registers, posted,
+ * CS MMIO; set_offsets :49-106), closed with MI_BATCH_BUFFER_END | 1; the
+ * context control inhibits the engine state restore (init_common_regs
+ * :841-866, __lrc_init_regs :924-951). The MI_MODE name at dword 0x60
+ * (lrc_ring_mi_mode) lies past the end and is not executed.
+ */
 static void lrc_init(uint32_t lrca, uint32_t ring, uint32_t tail)
 {
     static const uint16_t names[][2] = {
         { 2, 0x244 }, { 4, 0x034 }, { 6, 0x030 }, { 8, 0x038 }, { 0xa, 0x03c },
         { 0xc, 0x168 }, { 0xe, 0x140 }, { 0x10, 0x110 }, { 0x12, 0x1c0 },
-        { 0x14, 0x1c4 }, { 0x16, 0x1c8 }, { 0x24, 0x28c }, { 0x26, 0x288 },
+        { 0x14, 0x1c4 }, { 0x16, 0x1c8 }, { 0x18, 0x180 }, { 0x1a, 0x2b4 },
+        { 0x22, 0x3a8 }, { 0x24, 0x28c }, { 0x26, 0x288 },
         { 0x28, 0x284 }, { 0x2a, 0x280 }, { 0x2c, 0x27c }, { 0x2e, 0x278 },
         { 0x30, 0x274 }, { 0x32, 0x270 }, { 0x60, 0x09c },
     };
     uint32_t s = lrca + 4096, i;
 
-    zero(lrca, 4096 + 0x500);
-    s32(s + 4, 0x11081019u);
+    zero(lrca, 2 * 4096);                           /* PPHWSP and the state page */
+    s32(s + 4 * 0x01, 0x11081019u);                 /* LRI(13) | CS MMIO | FORCE_POSTED */
+    s32(s + 4 * 0x21, 0x11081011u);                 /* LRI(9) | CS MMIO | FORCE_POSTED */
     for (i = 0; i < sizeof(names) / sizeof(names[0]); i++)
         s32(s + 4 * names[i][0], 0x22000u + names[i][1]);
-    s32(s + 4 * 0x03, 0x00080008u);                 /* inhibit sync switch */
+    s32(s + 4 * 0x34, (0x0au << 23) | 1u);          /* MI_BATCH_BUFFER_END | 1 */
+    s32(s + 4 * 0x03, 0x00090009u);                 /* inhibit sync switch, engine restore */
     s32(s + 4 * 0x05, 0);                           /* head */
     s32(s + 4 * 0x07, tail);
     s32(s + 4 * 0x09, ring);
