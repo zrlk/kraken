@@ -28,9 +28,12 @@ setting, HWCAPs) into its tarball; the asm kit records every CPU part and adds
 Weak-memory litmus tests: `litmus/` holds litmus7's C output for Kraken's
 corpora and WeakCore's suites (x86-64: 291 tests; AArch64: 1417), `litmus-extra/` a small harness for
 the 25 x86 tests litmus7 cannot parse (lock cmpxchg, cmpxchg16b, movdqa), 5
-controls and 21 misaligned-access tests on x86-64, and 24 misaligned-access tests
+controls and 21 misaligned-access tests on x86-64, and 27 misaligned-access tests
 on AArch64 (plain, acquire/release, atomics, exclusives), with Kraken's rule-H
-verdict for each (`litmus-extra/README.md`). Test threads are pinned to distinct physical
+verdict for each (`litmus-extra/README.md`; `run_pairs.sh` runs the rule-H tests
+on every ordered pair of cores). `litmus/stress/` adds the barrier tests and the
+AArch64 probes on every ordered pair of CPUs, and a harder second pass of the
+corpus (`litmus/stress/README.md`). Test threads are pinned to distinct physical
 cores (SMT siblings idle; `KIT_SMT=1` uses them); the topology and the CPU flags
 are recorded. Comparison at home: `python3 litmus/home/compare.py RESULTS.tar.gz`.
 See `litmus/README.md`, `litmus-extra/README.md` and each kit's README.
