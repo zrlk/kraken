@@ -1,0 +1,10 @@
+X86_64 U4o2+2W
+"two 4-byte stores to a location at byte 2 of its cache line (unaligned, within one line: atomic per the SDM, Vol. 3A 11.1.1): the final value is one of the two stores, unless the stores tear"
+{
+uint32_t x;
+0:rax=0x11111111; 1:rax=0x22222222;
+}
+ P0              | P1              ;
+ movl %eax,(x) | movl %eax,(x) ;
+locations [x;]
+exists (not (x=0x11111111 \/ x=0x22222222))

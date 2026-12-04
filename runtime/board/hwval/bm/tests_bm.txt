@@ -1,0 +1,258 @@
+# The bare-metal kit's tests: a litmus file, its memory types, options (gen/gen_bm.py).
+# m1 marks the M1 set (menu 1 and 2); everything runs with menu 3-5.
+# corpus/... generated/...: ../litmus/inputs (Kraken/Litmus at f676c1f2); split/...:
+# ../litmus-extra/inputs/split; bm/...: inputs/ here. corpus/x86 (the 32-bit Intel
+# dialect, 21 tests) is not translated: the same shapes are in corpus/x86_64 and generated/x86_64.
+
+# M1: SB, SB+mfences, MP and the two SFENCE tests on every type; LB, R, 2+2W, IRIW on WB
+corpus/x86_64/SB.litmus                      wb wt uc wc m1
+corpus/x86_64/SB+mfences.litmus              wb wt uc wc m1
+corpus/x86_64/MP.litmus                      wb wt uc wc m1
+bm/x86_64/MP+sfence+po.litmus                wb wt uc wc m1
+bm/x86_64/MP+sfence+lfence.litmus            wb wt uc wc m1
+
+# WB: every x86-64 test the Linux kits run (litmus kit, extra kit); WT and UC also for the
+# shapes whose UC/WT ordering the SDM states (14.3, Table 14-2); x86_64-nt (movnti) also on UC and WC
+corpus/lowering/x64/2+2W+cmpxchgs.litmus     wb
+corpus/lowering/x64/2+2W.litmus              wb
+corpus/lowering/x64/CAS16+cmpxchg16bs.litmus wb
+corpus/lowering/x64/CoRR+cmpxchg.litmus      wb
+corpus/lowering/x64/CoRR16+movdqa.litmus     wb
+corpus/lowering/x64/CoWW+movdqa+cmpxchg16b.litmus wb
+corpus/lowering/x64/IRIW+cmpxchgs.litmus     wb
+corpus/lowering/x64/IRIW.litmus              wb
+corpus/lowering/x64/ISA2.litmus              wb
+corpus/lowering/x64/LB+cmpxchgs.litmus       wb
+corpus/lowering/x64/LB.litmus                wb
+corpus/lowering/x64/MP+cmpxchg+po.litmus     wb
+corpus/lowering/x64/MP+po+cmpxchg-fail.litmus wb
+corpus/lowering/x64/MP+po+cmpxchg.litmus     wb
+corpus/lowering/x64/MP+po+cmpxchg16b.litmus  wb
+corpus/lowering/x64/MP+po+movdqa-flag.litmus wb
+corpus/lowering/x64/MP.litmus                wb
+corpus/lowering/x64/MP16+cmpxchg16b+movdqa.litmus wb
+corpus/lowering/x64/MP16+movdqa+po.litmus    wb
+corpus/lowering/x64/R+po+cmpxchg.litmus      wb
+corpus/lowering/x64/R+po+mfence.litmus       wb
+corpus/lowering/x64/R+po+poana.litmus        wb
+corpus/lowering/x64/R.litmus                 wb
+corpus/lowering/x64/RWC+po+mfence.litmus     wb
+corpus/lowering/x64/RWC.litmus               wb
+corpus/lowering/x64/S.litmus                 wb
+corpus/lowering/x64/SB+cmpxchg-fail+mfence.litmus wb
+corpus/lowering/x64/SB+cmpxchg-fails.litmus  wb
+corpus/lowering/x64/SB+cmpxchg16b+mfence.litmus wb
+corpus/lowering/x64/SB+cmpxchg16b-fail+mfence.litmus wb
+corpus/lowering/x64/SB+cmpxchgs.litmus       wb
+corpus/lowering/x64/SB+mfence+po.litmus      wb
+corpus/lowering/x64/SB+mfence+poana.litmus   wb
+corpus/lowering/x64/SB+mfences.litmus        wb
+corpus/lowering/x64/SB+po+mfence.litmus      wb
+corpus/lowering/x64/SB+po+poana.litmus       wb
+corpus/lowering/x64/SB+poanas.litmus         wb
+corpus/lowering/x64/SB.litmus                wb
+corpus/lowering/x64/SB16+mfences.litmus      wb
+corpus/lowering/x64/SB16+movdqas.litmus      wb
+corpus/lowering/x64/Treiber+cmpxchg+mov-addr.litmus wb
+corpus/lowering/x64/Treiber+cmpxchg+mov-po.litmus wb
+corpus/lowering/x64/TreiberPop+cmpxchg+mov-addr-cmpxchg.litmus wb
+corpus/lowering/x64/WRC.litmus               wb
+corpus/x86_64-nt/2+2W+lfence+ponant.litmus   wb uc wc
+corpus/x86_64-nt/2+2W+lfence+pontna.litmus   wb uc wc
+corpus/x86_64-nt/2+2W+mfence+ponant.litmus   wb uc wc
+corpus/x86_64-nt/2+2W+mfence+pontna.litmus   wb uc wc
+corpus/x86_64-nt/2+2W+po+ponant.litmus       wb uc wc
+corpus/x86_64-nt/2+2W+po+pontna.litmus       wb uc wc
+corpus/x86_64-nt/2+2W+poaa+pontna.litmus     wb uc wc
+corpus/x86_64-nt/2+2W+poana+pontna.litmus    wb uc wc
+corpus/x86_64-nt/2+2W+ponaa+ponant.litmus    wb uc wc
+corpus/x86_64-nt/2+2W+ponaa+pontna.litmus    wb uc wc
+corpus/x86_64-nt/2+2W+ponant+poaa.litmus     wb uc wc
+corpus/x86_64-nt/2+2W+ponant+poana.litmus    wb uc wc
+corpus/x86_64-nt/2+2W+ponant+pontna.litmus   wb uc wc
+corpus/x86_64-nt/2+2W+ponants.litmus         wb uc wc
+corpus/x86_64-nt/2+2W+pontnas.litmus         wb uc wc
+corpus/x86_64-nt/2+2W+sfence+ponant.litmus   wb uc wc
+corpus/x86_64-nt/2+2W+sfence+pontna.litmus   wb uc wc
+corpus/x86_64-nt/LB+lfence+ponant.litmus     wb uc wc
+corpus/x86_64-nt/LB+mfence+ponant.litmus     wb uc wc
+corpus/x86_64-nt/LB+po+ponant.litmus         wb uc wc
+corpus/x86_64-nt/LB+ponaa+ponant.litmus      wb uc wc
+corpus/x86_64-nt/LB+ponants.litmus           wb uc wc
+corpus/x86_64-nt/LB+sfence+ponant.litmus     wb uc wc
+corpus/x86_64-nt/MP+ponant+lfence.litmus     wb uc wc
+corpus/x86_64-nt/MP+ponant+mfence.litmus     wb uc wc
+corpus/x86_64-nt/MP+ponant+po.litmus         wb uc wc
+corpus/x86_64-nt/MP+ponant+sfence.litmus     wb uc wc
+corpus/x86_64-nt/MP+pontna+lfence.litmus     wb uc wc
+corpus/x86_64-nt/MP+pontna+mfence.litmus     wb uc wc
+corpus/x86_64-nt/MP+pontna+po.litmus         wb uc wc
+corpus/x86_64-nt/MP+pontna+sfence.litmus     wb uc wc
+corpus/x86_64-nt/MP-xchg+ponant+rmw-lfence.litmus wb uc wc
+corpus/x86_64-nt/MP-xchg+ponant+rmw-mfence.litmus wb uc wc
+corpus/x86_64-nt/MP-xchg+ponant+rmw-po.litmus wb uc wc
+corpus/x86_64-nt/MP-xchg+ponant+rmw-sfence.litmus wb uc wc
+corpus/x86_64-nt/MP-xchg+ponant+rmwnaa-poana.litmus wb uc wc
+corpus/x86_64-nt/MP-xchg+ponant+rmwnant-pontna.litmus wb uc wc
+corpus/x86_64-nt/MP-xchg+pontna+rmw-lfence.litmus wb uc wc
+corpus/x86_64-nt/MP-xchg+pontna+rmw-mfence.litmus wb uc wc
+corpus/x86_64-nt/MP-xchg+pontna+rmw-po.litmus wb uc wc
+corpus/x86_64-nt/MP-xchg+pontna+rmw-sfence.litmus wb uc wc
+corpus/x86_64-nt/MP-xchg+pontna+rmwnaa-poana.litmus wb uc wc
+corpus/x86_64-nt/MP-xchg+pontna+rmwnant-pontna.litmus wb uc wc
+corpus/x86_64-nt/R+lfence+pontna.litmus      wb uc wc
+corpus/x86_64-nt/R+mfence+pontna.litmus      wb uc wc
+corpus/x86_64-nt/R+po+pontna.litmus          wb uc wc
+corpus/x86_64-nt/R+poaa+pontna.litmus        wb uc wc
+corpus/x86_64-nt/R+poana+pontna.litmus       wb uc wc
+corpus/x86_64-nt/R+ponaa+pontna.litmus       wb uc wc
+corpus/x86_64-nt/R+ponant+lfence.litmus      wb uc wc
+corpus/x86_64-nt/R+ponant+mfence.litmus      wb uc wc
+corpus/x86_64-nt/R+ponant+po.litmus          wb uc wc
+corpus/x86_64-nt/R+ponant+poana.litmus       wb uc wc
+corpus/x86_64-nt/R+ponant+pontna.litmus      wb uc wc
+corpus/x86_64-nt/R+ponant+sfence.litmus      wb uc wc
+corpus/x86_64-nt/R+pontna+lfence.litmus      wb uc wc
+corpus/x86_64-nt/R+pontna+mfence.litmus      wb uc wc
+corpus/x86_64-nt/R+pontna+po.litmus          wb uc wc
+corpus/x86_64-nt/R+pontna+poana.litmus       wb uc wc
+corpus/x86_64-nt/R+pontna+sfence.litmus      wb uc wc
+corpus/x86_64-nt/R+pontnas.litmus            wb uc wc
+corpus/x86_64-nt/R+sfence+pontna.litmus      wb uc wc
+corpus/x86_64-nt/RWC+lfence+pontna.litmus    wb uc wc
+corpus/x86_64-nt/RWC+mfence+pontna.litmus    wb uc wc
+corpus/x86_64-nt/RWC+po+pontna.litmus        wb uc wc
+corpus/x86_64-nt/RWC+sfence+pontna.litmus    wb uc wc
+corpus/x86_64-nt/S+lfence+ponant.litmus      wb uc wc
+corpus/x86_64-nt/S+mfence+ponant.litmus      wb uc wc
+corpus/x86_64-nt/S+po+ponant.litmus          wb uc wc
+corpus/x86_64-nt/S+poaa+ponant.litmus        wb uc wc
+corpus/x86_64-nt/S+poana+ponant.litmus       wb uc wc
+corpus/x86_64-nt/S+ponaa+ponant.litmus       wb uc wc
+corpus/x86_64-nt/S+ponant+lfence.litmus      wb uc wc
+corpus/x86_64-nt/S+ponant+mfence.litmus      wb uc wc
+corpus/x86_64-nt/S+ponant+po.litmus          wb uc wc
+corpus/x86_64-nt/S+ponant+ponaa.litmus       wb uc wc
+corpus/x86_64-nt/S+ponant+sfence.litmus      wb uc wc
+corpus/x86_64-nt/S+ponants.litmus            wb uc wc
+corpus/x86_64-nt/S+pontna+lfence.litmus      wb uc wc
+corpus/x86_64-nt/S+pontna+mfence.litmus      wb uc wc
+corpus/x86_64-nt/S+pontna+po.litmus          wb uc wc
+corpus/x86_64-nt/S+pontna+ponaa.litmus       wb uc wc
+corpus/x86_64-nt/S+pontna+ponant.litmus      wb uc wc
+corpus/x86_64-nt/S+pontna+sfence.litmus      wb uc wc
+corpus/x86_64-nt/S+sfence+ponant.litmus      wb uc wc
+corpus/x86_64-nt/SB+lfence+pontna.litmus     wb uc wc
+corpus/x86_64-nt/SB+mfence+pontna.litmus     wb uc wc
+corpus/x86_64-nt/SB+po+pontna.litmus         wb uc wc
+corpus/x86_64-nt/SB+poana+pontna.litmus      wb uc wc
+corpus/x86_64-nt/SB+pontnas.litmus           wb uc wc
+corpus/x86_64-nt/SB+sfence+pontna.litmus     wb uc wc
+corpus/x86_64-nt/WRC+ponant+lfence.litmus    wb uc wc
+corpus/x86_64-nt/WRC+ponant+mfence.litmus    wb uc wc
+corpus/x86_64-nt/WRC+ponant+po.litmus        wb uc wc
+corpus/x86_64-nt/WRC+ponant+sfence.litmus    wb uc wc
+corpus/x86_64-nt/hand/2+2W+nt-sfences.litmus wb uc wc
+corpus/x86_64-nt/hand/CoRR+nt.litmus         wb uc wc
+corpus/x86_64-nt/hand/CoWR+nt.litmus         wb uc wc
+corpus/x86_64-nt/hand/CoWW+nt.litmus         wb uc wc
+corpus/x86_64-nt/hand/MP+nt-lfence+po.litmus wb uc wc
+corpus/x86_64-nt/hand/MP+nt-mfence+po.litmus wb uc wc
+corpus/x86_64-nt/hand/MP+nt-sfence+po.litmus wb uc wc
+corpus/x86_64-nt/hand/MP+nt-sfence-nt+po.litmus wb uc wc
+corpus/x86_64-nt/hand/MP+nt-xchg+po.litmus   wb uc wc
+corpus/x86_64-nt/hand/SB+nt-mfences.litmus   wb uc wc
+corpus/x86_64-nt/hand/SB+nt-sfences.litmus   wb uc wc
+corpus/x86_64-nt/hand/movntiq.litmus         wb uc wc
+corpus/x86_64/2+2W.litmus                    wb wt uc wc m1
+corpus/x86_64/LB.litmus                      wb wt uc wc m1
+corpus/x86_64/MP+po+po-rfi-po.litmus         wb
+corpus/x86_64/R+po+mfence.litmus             wb
+corpus/x86_64/R+po+po-rfi-po.litmus          wb
+corpus/x86_64/R+po+rfi-po.litmus             wb
+corpus/x86_64/R.litmus                       wb wt uc wc m1
+corpus/x86_64/RWC+po+mfence.litmus           wb
+corpus/x86_64/RWC+po+rfi-po.litmus           wb
+corpus/x86_64/RWC.litmus                     wb
+corpus/x86_64/S.litmus                       wb
+corpus/x86_64/SB+mfence+po-rfi-po.litmus     wb
+corpus/x86_64/SB+mfence+po.litmus            wb
+corpus/x86_64/SB+mfence+rfi-po.litmus        wb
+corpus/x86_64/SB+po+po-rfi-po.litmus         wb
+corpus/x86_64/SB+po+rfi-po.litmus            wb
+corpus/x86_64/SB+rfi-po+po-rfi-po.litmus     wb
+corpus/x86_64/SB+rfi-pos.litmus              wb
+corpus/x86_64/WRC.litmus                     wb
+corpus/x86_64/WRR+2W.litmus                  wb
+corpus/x86_64/WRW+2W.litmus                  wb
+corpus/x86_64/WRW+WR+po+mfence.litmus        wb
+corpus/x86_64/WRW+WR+po+rfi-po.litmus        wb
+corpus/x86_64/WRW+WR.litmus                  wb
+corpus/x86_64/WWC.litmus                     wb
+generated/x86_64/2+2W+mfence+po.litmus       wb
+generated/x86_64/2+2W+mfences.litmus         wb
+generated/x86_64/2+2W.litmus                 wb
+generated/x86_64/IRIW+mfence+po.litmus       wb
+generated/x86_64/IRIW+mfences.litmus         wb
+generated/x86_64/IRIW.litmus                 wb wt uc wc m1
+generated/x86_64/LB+mfence+po.litmus         wb
+generated/x86_64/LB+mfences.litmus           wb
+generated/x86_64/LB.litmus                   wb
+generated/x86_64/MP+mfence+po.litmus         wb
+generated/x86_64/MP+mfences.litmus           wb
+generated/x86_64/MP+po+mfence.litmus         wb
+generated/x86_64/MP.litmus                   wb
+generated/x86_64/R+mfence+po.litmus          wb
+generated/x86_64/R+mfences.litmus            wb
+generated/x86_64/R+po+mfence.litmus          wb
+generated/x86_64/R.litmus                    wb
+generated/x86_64/RWC+mfence+po.litmus        wb
+generated/x86_64/RWC+mfences.litmus          wb
+generated/x86_64/RWC+po+mfence.litmus        wb
+generated/x86_64/RWC.litmus                  wb
+generated/x86_64/S+mfence+po.litmus          wb
+generated/x86_64/S+mfences.litmus            wb
+generated/x86_64/S+po+mfence.litmus          wb
+generated/x86_64/S.litmus                    wb
+generated/x86_64/SB+mfence+po.litmus         wb
+generated/x86_64/SB+mfences.litmus           wb
+generated/x86_64/SB+rfi+rfi-mfence+rfi-po.litmus wb
+generated/x86_64/SB+rfi+rfi-mfences.litmus   wb
+generated/x86_64/SB+rfi+rfi-pos.litmus       wb
+generated/x86_64/SB.litmus                   wb
+generated/x86_64/WRC+mfence+po.litmus        wb
+generated/x86_64/WRC+mfences.litmus          wb
+generated/x86_64/WRC+po+mfence.litmus        wb
+generated/x86_64/WRC.litmus                  wb
+generated/x86_64/WWC+mfence+po.litmus        wb
+generated/x86_64/WWC+mfences.litmus          wb
+generated/x86_64/WWC+po+mfence.litmus        wb
+generated/x86_64/WWC.litmus                  wb
+
+# misaligned and split accesses (litmus-extra's offsets and caps); the plain splits also on UC and WC
+split/Split8+movs.litmus                     wb uc wc
+split/Split8+2W.litmus                       wb uc wc
+split/Split8+cmpxchg+mov.litmus              wb
+split/Split8+xchg+mov.litmus                 wb
+split/U8o1+movs.litmus                       wb
+split/U8o1+2W.litmus                         wb
+split/U8o4+movs.litmus                       wb
+split/U8o4+2W.litmus                         wb
+split/U4o2+movs.litmus                       wb
+split/U4o2+2W.litmus                         wb
+split/U2o1+movs.litmus                       wb
+split/U2o1+2W.litmus                         wb
+split/Page8+movs.litmus                      wb uc wc
+split/Page8+2W.litmus                        wb
+
+# WC: MP with x and y in one line, different 8-byte chunks (14.3.1: partial writes unordered)
+corpus/x86_64/MP.litmus                      wb wt uc wc off:y=-120 label:sameline
+bm/x86_64/MP+sfence+po.litmus                wc off:y=-120 label:sameline
+
+# mixed types in one test: the D16 shape (UC store, WB load), and WC data with a WB flag
+corpus/x86_64/SB.litmus                      wb loctype:x=uc
+corpus/x86_64/MP.litmus                      wb loctype:x=uc
+corpus/x86_64/MP.litmus                      wb loctype:y=uc
+corpus/x86_64/MP.litmus                      wb loctype:x=wc
+bm/x86_64/MP+sfence+po.litmus                wb loctype:x=wc
+bm/x86_64/MP+sfence+lfence.litmus            wb loctype:x=wc

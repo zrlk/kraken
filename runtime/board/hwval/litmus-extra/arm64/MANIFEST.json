@@ -1,0 +1,22 @@
+{
+ "corpora": {
+  "misalign_a64": {
+   "dir": "misalign_a64",
+   "refused": {},
+   "tests": [
+    "misalign-a64/U8o1+str+ldr.litmus",
+    "misalign-a64/U8o1+2W.litmus",
+    "misalign-a64/U8o4+str+ldr.litmus",
+    "misalign-a64/U8o4+2W.litmus",
+    "misalign-a64/U8o60+str+ldr.litmus",
+    "misalign-a64/U8o60+2W.litmus",
+    "misalign-a64/U4o2+str+ldr.litmus",
+    "misalign-a64/U4o2+2W.litmus"
+   ],
+   "warnings": []
+  }
+ },
+ "kit": "arm64-extra",
+ "kraken_rev": "f676c1f2da991380b7b997cee2fcbe91874c5ac3",
+ "title": "AArch64 Linux: misaligned plain accesses"
+}

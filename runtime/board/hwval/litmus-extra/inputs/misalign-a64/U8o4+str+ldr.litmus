@@ -1,0 +1,10 @@
+AArch64 U8o4+str+ldr
+"plain 8-byte STR and LDR of a location at byte 4 of a 64-byte-aligned block: the Arm ARM makes an unaligned access single-copy atomic only per byte, Kraken makes it one event, so a torn value would be a finding"
+{
+uint64_t x;
+0:X1=x; 0:X0=0xffffffffffffffff;
+1:X1=x;
+}
+ P0           | P1           ;
+ STR X0,[X1] | LDR X2,[X1] ;
+exists (not (1:X2=0 \/ 1:X2=0xffffffffffffffff))

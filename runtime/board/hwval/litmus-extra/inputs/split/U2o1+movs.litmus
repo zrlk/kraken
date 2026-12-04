@@ -1,0 +1,9 @@
+X86_64 U2o1+movs
+"2-byte store and load of a location at byte 1 of its cache line (unaligned, within one line: atomic per the SDM, Vol. 3A 11.1.1): a torn value (neither 0 nor all ones) would be a finding"
+{
+uint16_t x;
+0:rax=0xffff;
+}
+ P0              | P1              ;
+ movw %ax,(x) | movw (x),%bx ;
+exists (not (1:rbx=0 \/ 1:rbx=0xffff))

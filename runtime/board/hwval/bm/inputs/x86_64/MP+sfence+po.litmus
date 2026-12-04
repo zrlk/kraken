@@ -1,0 +1,9 @@
+X86_64 MP+sfence+po
+"Written for the bare-metal kit: MP with SFENCE between the writer's stores"
+{
+}
+ P0          | P1            ;
+ movl $1,(x) | movl (y),%eax ;
+ sfence      | movl (x),%ebx ;
+ movl $1,(y) |               ;
+exists (1:rax=1 /\ 1:rbx=0)

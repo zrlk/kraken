@@ -1,0 +1,11 @@
+AArch64 U8o4+2W
+"two plain 8-byte STRs to a location at byte 4 of a 64-byte-aligned block: the final value is one of the two stores in Kraken; mixed bytes would be a finding"
+{
+uint64_t x;
+0:X1=x; 0:X0=0x1111111111111111;
+1:X1=x; 1:X0=0x2222222222222222;
+}
+ P0           | P1           ;
+ STR X0,[X1] | STR X0,[X1] ;
+locations [x;]
+exists (not (x=0x1111111111111111 \/ x=0x2222222222222222))

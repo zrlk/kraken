@@ -1,0 +1,56 @@
+{
+ "meta": {
+  "generator": "runtime/board/hwval/bm/gen/kraken_bm.py",
+  "kraken": "krakenlitmus_x64 of the build that wrote ../../litmus/home/kraken_states.json"
+ },
+ "tests": {
+  "bm/x86_64/MP+sfence+lfence.litmus": {
+   "kraken_cmd": [
+    "krakenlitmus_x64",
+    "-fuel",
+    "64",
+    "bm/x86_64/MP+sfence+lfence.litmus"
+   ],
+   "name": "MP+sfence+lfence",
+   "states": [
+    [
+     "1:rax=0",
+     "1:rbx=0"
+    ],
+    [
+     "1:rax=0",
+     "1:rbx=1"
+    ],
+    [
+     "1:rax=1",
+     "1:rbx=1"
+    ]
+   ],
+   "verdict": "Never"
+  },
+  "bm/x86_64/MP+sfence+po.litmus": {
+   "kraken_cmd": [
+    "krakenlitmus_x64",
+    "-fuel",
+    "64",
+    "bm/x86_64/MP+sfence+po.litmus"
+   ],
+   "name": "MP+sfence+po",
+   "states": [
+    [
+     "1:rax=0",
+     "1:rbx=0"
+    ],
+    [
+     "1:rax=0",
+     "1:rbx=1"
+    ],
+    [
+     "1:rax=1",
+     "1:rbx=1"
+    ]
+   ],
+   "verdict": "Never"
+  }
+ }
+}

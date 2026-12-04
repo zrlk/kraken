@@ -1,0 +1,9 @@
+X86_64 Split8+xchg+mov
+"xchg (implicitly locked) of all ones into a location that straddles a cache line (a split lock; x at byte 60), plain 8-byte load: a torn value is a finding. split_lock_detect may stop the writer with SIGBUS"
+{
+uint64_t x;
+0:rax=0xffffffffffffffff;
+}
+ P0             | P1           ;
+ xchgq %rax,(x) | movq (x),%rcx ;
+exists (not (1:rcx=0 \/ 1:rcx=0xffffffffffffffff))

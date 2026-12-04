@@ -1,0 +1,10 @@
+X86_64 Page8+2W
+"two 8-byte stores to a location at byte 4092 of a 4 KiB page (it straddles two pages and two cache lines; Kraken makes the access one event): the final value is one of the two stores, unless the stores tear"
+{
+uint64_t x;
+0:rax=0x1111111111111111; 1:rax=0x2222222222222222;
+}
+ P0              | P1              ;
+ movq %rax,(x) | movq %rax,(x) ;
+locations [x;]
+exists (not (x=0x1111111111111111 \/ x=0x2222222222222222))

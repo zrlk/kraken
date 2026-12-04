@@ -1,0 +1,15 @@
+X86_64 R+po+poana
+Generator=diycross7 (version 7.58+1)
+Prefetch=0:x=F,0:y=W,1:y=F,1:x=T
+Com=Co Fr
+Orig=PodWW Coe PodWR Fre
+Cycle=PodWW CoeNaA PodWRANa Fre
+"PodWW Coe PodWR Fre"
+{
+}
+ P0          | P1             ;
+ movl $1,(x) | movl $2,%eax   ;
+ movl $1,(y) | xchgl (y),%eax ;
+             | movl (x),%ebx  ;
+
+exists ([y]=2 /\ 1:rax=1 /\ 1:rbx=0)

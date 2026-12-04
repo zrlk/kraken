@@ -1,0 +1,481 @@
+#!/usr/bin/env python3
+"""Generates the x86_64-linux "extra" kit: an x86-64 hardware harness for the litmus
+tests litmus7 7.58 cannot parse (lock cmpxchg, cmpxchg16b, movdqa/%xmm).
+
+Usage:
+  gen_extra.py [--litmus7 PATH] [--kraken KRAKENLITMUS_X64] [--kraken-a64 KRAKENLITMUS_AARCH64]
+
+For each test, writes a C file in which every thread's code is the test's
+instructions verbatim, in one asm block (`harness.h` is the runtime: pinned
+threads, per-iteration TSC barrier, litmus7's output format). Locations named
+in the code, `(x)`, become `off(%[blk])` (each location in its own 64-byte
+line of the iteration's block); `%reg` becomes `%%reg`; nothing else changes.
+The tests: every test of corpus/lowering/x64 that litmus7 refuses (asked of
+litmus7 again here), litmus7-parsable controls run by both kits (inputs: the
+copies in ../../litmus/inputs/), and the split-access tests in ../inputs/split/.
+The observables of each test are checked against Kraken's states
+(../../litmus/home/kraken_states*.json). With --kraken, Kraken's states for the
+split tests are computed again (krakenlitmus_x64 of a Kraken build) and written
+to ../../litmus/home/kraken_states_split.json. The kit is written to ../x86_64-linux/.
+
+A second, small kit, ../arm64/, runs the misaligned-access tests of
+../inputs/misalign-a64/ on AArch64 with the same harness (its AArch64 branch:
+cntvct_el0 deadline); --kraken-a64 recomputes their Kraken states.
+"""
+import argparse
+import hashlib
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+
+HERE = pathlib.Path(__file__).resolve().parent
+BASE = HERE.parent
+LITGEN = BASE.parent / "litmus" / "gen"
+LITMUS = BASE.parent / "litmus" / "inputs"
+HOME = BASE.parent / "litmus" / "home"
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(LITGEN))
+import gen_kits  # noqa: E402
+
+# misaligned-access tests (../inputs/split/, valid litmus that Kraken runs): the
+# location's byte offset in its line (Split8: the access straddles two lines; U*: an
+# unaligned access within one line; Page8: offset 4092 of a 4 KiB page, so it
+# straddles two pages), an iteration cap (SIZE_CAP x RUNS_CAP) for the locked ones,
+# and the layout: None = 128 bytes per location, 64-byte aligned; PAGE = 8192 per
+# location, 4096-aligned
+PAGE = (8192, 4096)
+SPLIT = {
+    "Split8+movs": ({"x": 60}, None, None),
+    "Split8+2W": ({"x": 60}, None, None),
+    "Split8+cmpxchg+mov": ({"x": 60}, (200, 5), None),
+    "Split8+xchg+mov": ({"x": 60}, (200, 5), None),
+    "U8o1+movs": ({"x": 1}, None, None),
+    "U8o1+2W": ({"x": 1}, None, None),
+    "U8o4+movs": ({"x": 4}, None, None),
+    "U8o4+2W": ({"x": 4}, None, None),
+    "U4o2+movs": ({"x": 2}, None, None),
+    "U4o2+2W": ({"x": 2}, None, None),
+    "U2o1+movs": ({"x": 1}, None, None),
+    "U2o1+2W": ({"x": 1}, None, None),
+    "Page8+movs": ({"x": 4092}, None, PAGE),
+    "Page8+2W": ({"x": 4092}, None, PAGE),
+}
+# AArch64 misaligned plain accesses (../inputs/misalign-a64/): offset in a 64-byte-aligned block
+MISALIGN_A64 = {
+    "U8o1+str+ldr": {"x": 1}, "U8o1+2W": {"x": 1},
+    "U8o4+str+ldr": {"x": 4}, "U8o4+2W": {"x": 4},
+    "U8o60+str+ldr": {"x": 60}, "U8o60+2W": {"x": 60},
+    "U4o2+str+ldr": {"x": 2}, "U4o2+2W": {"x": 2},
+}
+CONTROLS = ["corpus/x86_64/SB.litmus", "corpus/x86_64/SB+mfences.litmus", "corpus/x86_64/MP.litmus",
+            "corpus/x86_64/R.litmus", "corpus/x86_64/2+2W.litmus"]
+
+GPR = ["rax", "rbx", "rcx", "rdx", "rsi", "rdi", "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15"]
+ALIAS = {}
+for r, e, w, b in [("rax", "eax", "ax", "al"), ("rbx", "ebx", "bx", "bl"), ("rcx", "ecx", "cx", "cl"),
+                   ("rdx", "edx", "dx", "dl"), ("rsi", "esi", "si", "sil"), ("rdi", "edi", "di", "dil")]:
+    for a in (r, e, w, b):
+        ALIAS[a] = r
+for n in range(8, 16):
+    for suf in ("", "d", "w", "b"):
+        ALIAS[f"r{n}{suf}"] = f"r{n}"
+for n in range(16):
+    ALIAS[f"xmm{n}"] = f"xmm{n}"
+SIZES = {"uint8_t": 1, "int8_t": 1, "uint16_t": 2, "int16_t": 2, "int": 4, "uint32_t": 4, "int32_t": 4,
+         "uint64_t": 8, "int64_t": 8, "long": 8, "__int128": 16, "unsigned __int128": 16}
+
+
+def canon_reg(r):
+    r = r.lower().lstrip("%")
+    m = re.match(r"^[xw](\d+)$", r)
+    if m and r not in ALIAS:
+        return f"x{int(m.group(1))}"          # AArch64
+    if r not in ALIAS:
+        raise ValueError(f"unknown register {r}")
+    return ALIAS[r]
+
+
+def parse_litmus(path):
+    text = path.read_text()
+    lines = text.split("\n")
+    arch, name = lines[0].split()[:2]
+    if arch not in ("X86_64", "AArch64"):
+        raise ValueError(f"{path}: not X86_64 or AArch64")
+    body = "\n".join(lines[1:])
+    i0, i1 = body.index("{"), body.index("}")
+    init_text = body[i0 + 1:i1]
+    rest = body[i1 + 1:].strip("\n").split("\n")
+    prog, tail = [], []
+    for l in rest:
+        (prog if "|" in l or (l.strip().endswith(";") and not tail and not l.strip().startswith(("exists", "locations", "~exists", "forall"))) else tail).append(l)
+    header = [c.strip() for c in prog[0].rstrip().rstrip(";").split("|")]
+    if header != [f"P{k}" for k in range(len(header))]:
+        raise ValueError(f"{path}: bad thread header {header}")
+    code = [[] for _ in header]
+    for l in prog[1:]:
+        cells = [c.strip() for c in l.rstrip().rstrip(";").split("|")]
+        for k, c in enumerate(cells):
+            if c:
+                code[k].append(c)
+    tail_text = " ".join(tail)
+    m = re.search(r"locations\s*\[([^\]]*)\]", tail_text)
+    locations = [x.strip() for x in m.group(1).split(";") if x.strip()] if m else []
+    m = re.search(r"exists\s*(.*)$", tail_text)
+    if not m or re.search(r"~exists|forall", tail_text):
+        raise ValueError(f"{path}: needs an exists condition")
+    cond = m.group(1).strip()
+    return {"name": name, "init": init_text, "code": code, "locations": locations, "cond": cond, "text": text,
+            "arch": "a64" if arch == "AArch64" else "x86"}
+
+
+def parse_init(init_text):
+    """-> (locs {name: (size, count, init)}, regs {(t, reg): init}) ; init is int or location name."""
+    locs, regs = {}, {}
+    for item in [x.strip() for x in init_text.replace("\n", " ").split(";") if x.strip()]:
+        m = re.match(r"^(\d+):(\w+)\s*=\s*(\S+)$", item)
+        if m:
+            v = m.group(3)
+            regs[(int(m.group(1)), canon_reg(m.group(2)))] = int(v, 0) if re.match(r"^-?(0x[0-9a-fA-F]+|\d+)$", v) else v
+            continue
+        m = re.match(r"^((?:unsigned\s+)?\w+)\s+(\w+)(?:\[(\d+)\])?(?:\s*=\s*(\S+))?$", item)
+        if m and m.group(1) in SIZES:
+            v = m.group(4)
+            locs[m.group(2)] = (SIZES[m.group(1)], int(m.group(3) or 1),
+                                (int(v, 0) if v and re.match(r"^-?(0x[0-9a-fA-F]+|\d+)$", v) else (v or 0)))
+            continue
+        m = re.match(r"^(\w+)\s*=\s*(\S+)$", item)
+        if m:
+            v = m.group(2)
+            locs[m.group(1)] = (4, 1, int(v, 0) if re.match(r"^-?(0x[0-9a-fA-F]+|\d+)$", v) else v)
+            continue
+        raise ValueError(f"init item not understood: {item}")
+    return locs, regs
+
+
+def c128(v):
+    v &= (1 << 128) - 1
+    return f"(((u128)0x{v >> 64:x}ull << 64) | (u128)0x{v & ((1 << 64) - 1):x}ull)"
+
+
+def gen_test(t):
+    """-> (C source, observable names). t["arch"] == "a64" for an AArch64 test (registers
+    Xn/Wn, addresses in registers: the instructions need no rewriting at all)."""
+    a64 = t.get("arch") == "a64"
+    locs, regs = parse_init(t["init"])
+    code = t["code"]
+
+    def obsname(k, r):
+        return f"{int(k)}:X{canon_reg(r)[1:]}" if a64 else f"{int(k)}:{canon_reg(r)}"
+    nthreads = len(code)
+    # locations named in the code and the condition
+    mem_refs = set()
+    for th in code:
+        for ins in th:
+            for m in re.finditer(r"(?<![\w%])\((\w+)\)", ins):
+                mem_refs.add(m.group(1))
+    atoms = re.findall(r"(\[?[\w:]+\]?)\s*=\s*([\w]+)", t["cond"])
+    for a, _ in atoms:
+        if ":" not in a:
+            mem_refs.add(a.strip("[]"))
+    for l in t["locations"]:
+        if ":" not in l:
+            mem_refs.add(l.strip("[]"))
+    for (_, _), v in regs.items():
+        if isinstance(v, str):
+            mem_refs.add(v)
+    for n, (_, _, v) in list(locs.items()):
+        if isinstance(v, str):
+            mem_refs.add(v)
+    for n in sorted(mem_refs):
+        locs.setdefault(n, (4, 1, 0))
+    loc_names = sorted(locs)
+    li = {n: k for k, n in enumerate(loc_names)}
+    for n in loc_names:
+        sz, cnt, _ = locs[n]
+        if sz * cnt > 64:
+            raise ValueError(f"location {n} larger than a line")
+    # registers per thread
+    treg = [[] for _ in range(nthreads)]
+
+    def use(k, r):
+        if r not in treg[k]:
+            treg[k].append(r)
+    for (k, r) in regs:
+        use(k, r)
+    for k, th in enumerate(code):
+        for ins in th:
+            if a64:
+                for m in re.finditer(r"\b[XWxw](\d+)\b", ins):
+                    if int(m.group(1)) in (18, 29, 30) or int(m.group(1)) > 30:
+                        raise ValueError(f"register {m.group(0)} is reserved in the harness")
+                    use(k, f"x{int(m.group(1))}")
+                continue
+            for m in re.finditer(r"%(\w+)", ins):
+                use(k, canon_reg(m.group(1)))
+            if re.match(r"^\s*(lock\s+)?cmpxchg16b\b", ins):
+                for r in ("rax", "rbx", "rcx", "rdx"):
+                    use(k, r)
+            elif re.match(r"^\s*(lock\s+)?cmpxchg", ins):
+                use(k, "rax")
+    # observables: condition atoms then locations, in order of appearance
+    obs = []
+    for a in [a for a, _ in atoms] + t["locations"]:
+        if ":" in a:
+            k, r = a.split(":")
+            name = obsname(k, r)
+            use(int(k), canon_reg(r))
+        else:
+            name = f"[{a.strip('[]')}]"
+        if name not in obs:
+            obs.append(name)
+    for k in range(nthreads):
+        treg[k].sort(key=lambda r: (int(r[1:]),) if a64 else (r.startswith("xmm"), GPR.index(r) if r in GPR else int(r[3:])))
+    nregs = max(1, max(len(x) for x in treg))
+    out = []
+    w = out.append
+    w(f"/* {t['path']}: generated by litmus-extra/gen/gen_extra.py. The asm blocks hold the")
+    w("   test's instructions verbatim; (loc) is the location's line in the iteration's block. */")
+    w(f"#define TEST_NAME \"{t['name']}\"")
+    w(f"#define COND_TEXT \"{t['cond'].replace(chr(92), chr(92) * 2)}\"")
+    w(f"#define NTHREADS {nthreads}")
+    w(f"#define NLOCS {len(loc_names)}")
+    stride, align = t.get("layout") or (128, 64)
+    w(f"#define LOCSTRIDE {stride}")
+    w(f"#define BLKALIGN {align}")
+    w(f"#define BLK ({len(loc_names)} * LOCSTRIDE)")
+    if t.get("cap"):
+        w(f"#define SIZE_CAP {t['cap'][0]}")
+        w(f"#define RUNS_CAP {t['cap'][1]}")
+    w(f"#define IOSZ ({nregs} * 16)")
+    w(f"#define NOBS {len(obs)}")
+    w("static const char *loc_name[NLOCS] = {" + ", ".join(f'"{n}"' for n in loc_names) + "};")
+    w("static const int loc_size[NLOCS] = {" + ", ".join(str(locs[n][0]) for n in loc_names) + "};")
+    offs = t.get("offsets", {})
+    w("static const int loc_off[NLOCS] = {" + ", ".join(str(offs.get(n, 0)) for n in loc_names) + "};")
+    inits = []
+    for n in loc_names:
+        v = locs[n][2]
+        inits.append(str(-1 - li[v]) if isinstance(v, str) else str(v))
+    w("static const long long loc_init[NLOCS] = {" + ", ".join(inits) + "};")
+    w("static const char *obs_name[NOBS] = {" + ", ".join(f'"{o}"' for o in obs) + "};")
+    ob_bytes = []
+    for o in obs:
+        if o.startswith("["):
+            ob_bytes.append(locs[o[1:-1]][0])
+        else:
+            ob_bytes.append(16 if o.split(":")[1].startswith("xmm") else 8)
+    w("static const int obs_bytes[NOBS] = {" + ", ".join(map(str, ob_bytes)) + "};")
+    w('#include "harness.h"')
+    w("")
+    w("static void run_thread(int t, unsigned char *io, unsigned char *blk) {")
+    w("  switch (t) {")
+    for k, th in enumerate(code):
+        w(f"  case {k}:")
+        w("    __asm__ __volatile__(")
+        for j, r in enumerate(treg[k]):
+            if a64:
+                w(f'      "ldr {r}, [%[io], #{16 * j}]\\n\\t"')
+            else:
+                w(f'      "{"movdqu" if r.startswith("xmm") else "movq"} {16 * j}(%[io]), %%{r}\\n\\t"')
+        w(f'      "#START {t["name"]} P{k}\\n\\t"')
+        for ins in th:
+            if a64:
+                w(f'      "{ins.replace("%", "%%")}\\n\\t"')
+                continue
+
+            def mem(m):
+                return f"{stride * li[m.group(1)] + offs.get(m.group(1), 0)}(%[blk])"
+            s = re.sub(r"%(\w+)", r"%%\1", ins)
+            s = re.sub(r"(?<![\w%])\((\w+)\)", mem, s)
+            operands = re.sub(r"^\s*(lock\s+)?\S+", "", s)
+            operands = re.sub(r"%%\w+|%\[\w+\]|\$-?\w+", "", operands)
+            if re.search(r"\b(" + "|".join(map(re.escape, loc_names)) + r")\b", operands):
+                raise ValueError(f"bare location name in {ins!r}")
+            w(f'      "{s}\\n\\t"')
+        w(f'      "#END {t["name"]} P{k}\\n\\t"')
+        for j, r in enumerate(treg[k]):
+            if a64:
+                w(f'      "str {r}, [%[io], #{16 * j}]\\n\\t"')
+            else:
+                w(f'      "{"movdqu" if r.startswith("xmm") else "movq"} %%{r}, {16 * j}(%[io])\\n\\t"')
+        clob = ", ".join(f'"{r}"' for r in treg[k])
+        w(f'      : : [io] "r"(io), [blk] "r"(blk) : {clob + ", " if clob else ""}"cc", "memory");')
+        w("    break;")
+    w("  }")
+    w("}")
+    w("")
+    w("static void init_regs(int t, u128 *io, uint64_t (*addr)(ctx_t *, int, int), ctx_t *c, int i) {")
+    w("  memset(io, 0, IOSZ);")
+    w("  (void)addr; (void)c; (void)i;")
+    for k in range(nthreads):
+        for j, r in enumerate(treg[k]):
+            if (k, r) in regs:
+                v = regs[(k, r)]
+                val = f"(u128)addr(c, i, {li[v]})" if isinstance(v, str) else c128(v)
+                w(f"  if (t == {k}) io[{j}] = {val};")
+    w("}")
+    w("")
+    w("static void read_obs(u128 *v, ctx_t *c, int i) {")
+    w("  unsigned char *b = c->mem + (size_t)i * BLK;")
+    w("  (void)b;")
+    for oi, o in enumerate(obs):
+        if o.startswith("["):
+            n = o[1:-1]
+            w(f"  {{ u128 x = 0; memcpy(&x, b + {stride * li[n] + offs.get(n, 0)}, {locs[n][0]}); v[{oi}] = x; }}")
+        else:
+            k, r = o.split(":")
+            r = canon_reg(r)
+            j = treg[int(k)].index(r)
+            if r.startswith("xmm"):
+                w(f"  memcpy(&v[{oi}], c->io[{k}] + (size_t)i * IOSZ + {16 * j}, 16);")
+            else:
+                w(f"  {{ uint64_t x; memcpy(&x, c->io[{k}] + (size_t)i * IOSZ + {16 * j}, 8); v[{oi}] = x; }}")
+    w("}")
+    w("")
+    # condition -> C
+    def atom(m):
+        a, val = m.group(1), m.group(2)
+        if ":" in a:
+            k, r = a.split(":")
+            name = obsname(k, r)
+        else:
+            name = f"[{a.strip('[]')}]"
+        oi = obs.index(name)
+        if re.match(r"^-?(0x[0-9a-fA-F]+|\d+)$", val):
+            v = int(val, 0)
+            if ob_bytes[oi] == 4:
+                v &= 0xffffffff
+            elif ob_bytes[oi] == 8:
+                v &= (1 << 64) - 1
+            rhs = c128(v)
+        else:
+            rhs = f"SYM({li[val]})"
+        return f"(v[{oi}] == {rhs})"
+    cexpr = re.sub(r"(\[?[\w:]+\]?)\s*=\s*(\w+)", atom, t["cond"])
+    cexpr = cexpr.replace("/\\", "&&").replace("\\/", "||")
+    cexpr = re.sub(r"\bnot\b", "!", cexpr)
+    if re.search(r"[^\s()&|!v\[\]0-9a-fA-Fx=u128<SYM,.]", cexpr.replace("(u128)", "").replace("ull", "")):
+        raise ValueError(f"condition not translated: {cexpr}")
+    w('#pragma GCC diagnostic ignored "-Wparentheses"')
+    w(f"static int cond_holds(const u128 *v) {{ return {cexpr}; }}")
+    return "\n".join(out) + "\n", obs
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--litmus7", default=shutil.which("litmus7") or os.path.expanduser("~/.opam/default/bin/litmus7"))
+    ap.add_argument("--kraken", help="krakenlitmus_x64 binary, to recompute the split tests' Kraken states")
+    ap.add_argument("--kraken-a64", help="krakenlitmus_aarch64 binary, to recompute the AArch64 misaligned tests' states")
+    args = ap.parse_args()
+    litmus7 = args.litmus7
+    # the tests litmus7 refuses: ask litmus7 again (gen_kits' check), so the list is not hand-kept
+    refused = {}
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        inc, refused, _, _ = gen_kits.gen_corpus(litmus7, LITGEN / "cfg/x86_64-linux.cfg", "corpus/lowering/x64",
+                                                 pathlib.Path(td) / "probe")
+    version = subprocess.run([litmus7, "-version"], capture_output=True, text=True).stdout.strip()
+    split_tests = [f"split/{n}.litmus" for n in SPLIT]
+    a64_tests = [f"misalign-a64/{n}.litmus" for n in MISALIGN_A64]
+    corpora = {"corpus_lowering_x64_extra": sorted(refused), "controls_x86_64": CONTROLS, "split_x86_64": split_tests}
+    # Kraken's states for the misaligned-access tests (Kraken runs them as written: it has
+    # no cache lines or alignment), kept in ../../litmus/home/kraken_states_split.json
+    split_json = HOME / "kraken_states_split.json"
+    split_states = json.loads(split_json.read_text())["tests"] if split_json.exists() else {}
+    for binary, tests, row, opts in ((args.kraken, split_tests, "split_x86_64", ["--isa", "x64"]),
+                                     (args.kraken_a64, a64_tests, "misalign_a64", ["--isa", "aarch64"])):
+        if not binary:
+            continue
+        for f in tests:
+            rep = subprocess.run([binary, "-fuel", "64", str(BASE / "inputs" / f)],
+                                 capture_output=True, text=True, timeout=600).stdout
+            lines = rep.split("\n")
+            k = next(n for n, l in enumerate(lines) if l.startswith("States "))
+            sts = lines[k + 1:k + 1 + int(lines[k].split()[1])]
+            split_states[f] = {"name": lines[0].split()[1], "verdict": re.search(r"^Observation \S+ (\S+)", rep, re.M).group(1),
+                               "states": sorted(sorted(e.strip() for e in l.strip().rstrip(";").split(";") if e.strip()) for l in sts),
+                               "status": "kraken only (no herd oracle)", "row": row, "options": opts}
+    if args.kraken or args.kraken_a64:
+        split_json.write_text(json.dumps({"meta": {"kraken_rev": gen_kits.git_rev(), "fuel": 64,
+            "generated_by": "litmus-extra/gen/gen_extra.py --kraken/--kraken-a64", "states_format": "as kraken_states.json"},
+            "tests": dict(sorted(split_states.items()))}, indent=1, sort_keys=True) + "\n")
+    states = json.loads((HOME / "kraken_states.json").read_text())["tests"]
+    states.update(split_states)
+    write_kit("x86_64-linux", "x86_64-linux-extra", "x86-64 Linux: harness for tests litmus7 cannot parse, and misaligned accesses",
+              corpora, states, "README.kit.md", "-D_GNU_SOURCE -Wall -std=gnu99 -O2 -pthread",
+              {"litmus7_version_refusing": version})
+    write_kit("arm64", "arm64-extra", "AArch64 Linux: misaligned plain accesses",
+              {"misalign_a64": a64_tests}, states, "README.kit-a64.md",
+              "-D_GNU_SOURCE -Wall -std=gnu99 -O2 -march=armv8.4-a -pthread", {})
+
+
+def write_kit(dirname, kitname, title, corpora, states, readme, gccopts, extra_manifest):
+    kit = BASE / dirname
+    if kit.exists():
+        shutil.rmtree(kit)
+    manifest = dict({"kit": kitname, "title": title, "kraken_rev": gen_kits.git_rev(), "corpora": {}}, **extra_manifest)
+    for cid, tests in corpora.items():
+        d = kit / "src" / cid
+        d.mkdir(parents=True)
+        shutil.copy2(HERE / "harness.h", d / "harness.h")
+        run = ["#!/bin/sh", "# litmus7-style driver: ./tests.sh [options for every test]",
+               'LITMUSOPTS="${@:-$LITMUSOPTS}"', "date",
+               "# CPU flags a test needs (a test is skipped, and says so, if one is absent)",
+               "kit_flags=\" $(awk -F: '/^flags/ {print $2; exit}' /proc/cpuinfo) \"",
+               'kit_has() { case "$kit_flags" in *" $1 "*) return 0;; *) return 1;; esac; }']
+        names = []
+        for f in tests:
+            t = parse_litmus(BASE / "inputs" / f if f.startswith(("split/", "misalign-a64/")) else LITMUS / f)
+            t["path"] = f
+            base = pathlib.Path(f).stem
+            if f.startswith("split/"):
+                t["offsets"], t["cap"], t["layout"] = SPLIT[base]
+            if f.startswith("misalign-a64/"):
+                t["offsets"] = MISALIGN_A64[base]
+            src, obs = gen_test(t)
+            (d / f"{base}.c").write_text(src)
+            names.append(base)
+            k = states.get(f)
+            if k and k.get("states"):
+                kobs = sorted(e.split("=")[0] for e in k["states"][0])
+                if kobs != sorted(obs):
+                    raise SystemExit(f"gen_extra.py: {f}: observables {sorted(obs)} differ from Kraken's {kobs}")
+            elif f.startswith(("split/", "misalign-a64/")):
+                raise SystemExit(f"gen_extra.py: {f}: no Kraken states (run with --kraken/--kraken-a64)")
+            hdr = f"% Results for {f} %"
+            cmd = f'$KIT_WRAP ./{base}.exe -q $LITMUSOPTS || echo "KIT: {base}.exe exit status $?"'
+            if "cmpxchg16b" in t["text"]:
+                cmd = f'if kit_has cx16; then {cmd}; else echo "KIT: {base}.exe skipped: the CPU lacks cx16 (cmpxchg16b)"; fi'
+            run += ["", f"cat <<'EOF'", "%" * len(hdr), hdr, "%" * len(hdr), t["text"].rstrip(), "EOF", cmd]
+        run += ["date", ""]
+        # named tests.sh: a file named run.sh is in the repository's trusted filter
+        (d / "tests.sh").write_text("\n".join(run))
+        (d / "tests.sh").chmod(0o755)
+        mk = ["GCC=gcc", f"GCCOPTS={gccopts}", "",
+              "EXE=" + " ".join(f"{n}.exe" for n in names), "", "all: $(EXE)", "",
+              "%.exe: %.c harness.h", "\t$(GCC) $(GCCOPTS) -o $@ $<", "",
+              "%.s: %.c harness.h", "\t$(GCC) $(GCCOPTS) -S -o $@ $<", "", "clean:", "\trm -f *.exe *.s", ""]
+        (d / "Makefile").write_text("\n".join(mk))
+        manifest["corpora"][cid] = {"dir": cid, "tests": list(tests), "refused": {}, "warnings": []}
+        print(f"{kitname}: {cid}: {len(tests)} tests")
+    for f in sorted((LITGEN / "kit").iterdir()):
+        s = f.read_text()
+        if f.name == "run_kit.sh":
+            s = s.replace("TARGET_MIN=${TARGET_MIN:-90}", "TARGET_MIN=${TARGET_MIN:-30}").replace("(default 90)", "(default 30)")
+        (kit / f.name).write_text(s)
+        (kit / f.name).chmod(0o755)
+    shutil.copy2(HERE / readme, kit / "README.md")
+    (kit / ".gitignore").write_text("build/\nresults/\n*.exe\n*.o\n*.s\n*.t\n")
+    (kit / "KIT").write_text(kitname + "\n")
+    (kit / "corpora.txt").write_text("".join(c + "\n" for c in corpora))
+    (kit / "REFUSED.txt").write_text("# none: this harness runs the tests litmus7 refuses\n")
+    (kit / "MANIFEST.json").write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n")
+    print(f"{kitname}: {sum(len(v) for v in corpora.values())} tests; written to {kit}")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,73 @@
+{
+ "corpora": {
+  "controls_x86_64": {
+   "dir": "controls_x86_64",
+   "refused": {},
+   "tests": [
+    "corpus/x86_64/SB.litmus",
+    "corpus/x86_64/SB+mfences.litmus",
+    "corpus/x86_64/MP.litmus",
+    "corpus/x86_64/R.litmus",
+    "corpus/x86_64/2+2W.litmus"
+   ],
+   "warnings": []
+  },
+  "corpus_lowering_x64_extra": {
+   "dir": "corpus_lowering_x64_extra",
+   "refused": {},
+   "tests": [
+    "corpus/lowering/x64/2+2W+cmpxchgs.litmus",
+    "corpus/lowering/x64/CAS16+cmpxchg16bs.litmus",
+    "corpus/lowering/x64/CoRR+cmpxchg.litmus",
+    "corpus/lowering/x64/CoRR16+movdqa.litmus",
+    "corpus/lowering/x64/CoWW+movdqa+cmpxchg16b.litmus",
+    "corpus/lowering/x64/IRIW+cmpxchgs.litmus",
+    "corpus/lowering/x64/LB+cmpxchgs.litmus",
+    "corpus/lowering/x64/MP+cmpxchg+po.litmus",
+    "corpus/lowering/x64/MP+po+cmpxchg-fail.litmus",
+    "corpus/lowering/x64/MP+po+cmpxchg.litmus",
+    "corpus/lowering/x64/MP+po+cmpxchg16b.litmus",
+    "corpus/lowering/x64/MP+po+movdqa-flag.litmus",
+    "corpus/lowering/x64/MP16+cmpxchg16b+movdqa.litmus",
+    "corpus/lowering/x64/MP16+movdqa+po.litmus",
+    "corpus/lowering/x64/R+po+cmpxchg.litmus",
+    "corpus/lowering/x64/SB+cmpxchg-fail+mfence.litmus",
+    "corpus/lowering/x64/SB+cmpxchg-fails.litmus",
+    "corpus/lowering/x64/SB+cmpxchg16b+mfence.litmus",
+    "corpus/lowering/x64/SB+cmpxchg16b-fail+mfence.litmus",
+    "corpus/lowering/x64/SB+cmpxchgs.litmus",
+    "corpus/lowering/x64/SB16+mfences.litmus",
+    "corpus/lowering/x64/SB16+movdqas.litmus",
+    "corpus/lowering/x64/Treiber+cmpxchg+mov-addr.litmus",
+    "corpus/lowering/x64/Treiber+cmpxchg+mov-po.litmus",
+    "corpus/lowering/x64/TreiberPop+cmpxchg+mov-addr-cmpxchg.litmus"
+   ],
+   "warnings": []
+  },
+  "split_x86_64": {
+   "dir": "split_x86_64",
+   "refused": {},
+   "tests": [
+    "split/Split8+movs.litmus",
+    "split/Split8+2W.litmus",
+    "split/Split8+cmpxchg+mov.litmus",
+    "split/Split8+xchg+mov.litmus",
+    "split/U8o1+movs.litmus",
+    "split/U8o1+2W.litmus",
+    "split/U8o4+movs.litmus",
+    "split/U8o4+2W.litmus",
+    "split/U4o2+movs.litmus",
+    "split/U4o2+2W.litmus",
+    "split/U2o1+movs.litmus",
+    "split/U2o1+2W.litmus",
+    "split/Page8+movs.litmus",
+    "split/Page8+2W.litmus"
+   ],
+   "warnings": []
+  }
+ },
+ "kit": "x86_64-linux-extra",
+ "kraken_rev": "f676c1f2da991380b7b997cee2fcbe91874c5ac3",
+ "litmus7_version_refusing": "7.58",
+ "title": "x86-64 Linux: harness for tests litmus7 cannot parse, and misaligned accesses"
+}

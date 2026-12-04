@@ -1,0 +1,9 @@
+X86_64 Split8+movs
+"8-byte store and load of a location that straddles a cache line (gen_extra.py places x at byte 60 of its line): Kraken makes each one access; the SDM does not promise atomicity, so a torn value is a finding against Kraken"
+{
+uint64_t x;
+0:rax=0xffffffffffffffff;
+}
+ P0           | P1           ;
+ movq %rax,(x) | movq (x),%rbx ;
+exists (not (1:rbx=0 \/ 1:rbx=0xffffffffffffffff))

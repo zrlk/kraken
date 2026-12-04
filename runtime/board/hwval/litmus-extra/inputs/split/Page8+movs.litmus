@@ -1,0 +1,9 @@
+X86_64 Page8+movs
+"8-byte store and load of a location at byte 4092 of a 4 KiB page (it straddles two pages and two cache lines; Kraken makes the access one event): a torn value (neither 0 nor all ones) would be a finding"
+{
+uint64_t x;
+0:rax=0xffffffffffffffff;
+}
+ P0              | P1              ;
+ movq %rax,(x) | movq (x),%rbx ;
+exists (not (1:rbx=0 \/ 1:rbx=0xffffffffffffffff))

@@ -1,0 +1,5 @@
+The .litmus files of the corpora the kits use, copied unchanged from Kraken/Litmus/
+at revision f676c1f2da991380b7b997cee2fcbe91874c5ac3 (Kraken/Litmus tree 457220a165f0b6f3e1eca684fcddc8195da3b77c),
+the revision whose Kraken states are in ../home/kraken_states.json.
+The catalogue tests (corpus/x86_64, corpus/x86, corpus/aarch64) come from herdtools7:
+see corpus/LICENSE-herdtools7.txt.

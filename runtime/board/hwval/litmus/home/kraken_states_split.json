@@ -1,0 +1,406 @@
+{
+ "meta": {
+  "fuel": 64,
+  "generated_by": "litmus-extra/gen/gen_extra.py --kraken/--kraken-a64",
+  "kraken_rev": "f676c1f2da991380b7b997cee2fcbe91874c5ac3",
+  "states_format": "as kraken_states.json"
+ },
+ "tests": {
+  "misalign-a64/U4o2+2W.litmus": {
+   "name": "U4o2+2W",
+   "options": [
+    "--isa",
+    "aarch64"
+   ],
+   "row": "misalign_a64",
+   "states": [
+    [
+     "[x]=286331153"
+    ],
+    [
+     "[x]=572662306"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
+  },
+  "misalign-a64/U4o2+str+ldr.litmus": {
+   "name": "U4o2+str+ldr",
+   "options": [
+    "--isa",
+    "aarch64"
+   ],
+   "row": "misalign_a64",
+   "states": [
+    [
+     "1:X2=-1"
+    ],
+    [
+     "1:X2=0"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
+  },
+  "misalign-a64/U8o1+2W.litmus": {
+   "name": "U8o1+2W",
+   "options": [
+    "--isa",
+    "aarch64"
+   ],
+   "row": "misalign_a64",
+   "states": [
+    [
+     "[x]=1229782938247303441"
+    ],
+    [
+     "[x]=2459565876494606882"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
+  },
+  "misalign-a64/U8o1+str+ldr.litmus": {
+   "name": "U8o1+str+ldr",
+   "options": [
+    "--isa",
+    "aarch64"
+   ],
+   "row": "misalign_a64",
+   "states": [
+    [
+     "1:X2=-1"
+    ],
+    [
+     "1:X2=0"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
+  },
+  "misalign-a64/U8o4+2W.litmus": {
+   "name": "U8o4+2W",
+   "options": [
+    "--isa",
+    "aarch64"
+   ],
+   "row": "misalign_a64",
+   "states": [
+    [
+     "[x]=1229782938247303441"
+    ],
+    [
+     "[x]=2459565876494606882"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
+  },
+  "misalign-a64/U8o4+str+ldr.litmus": {
+   "name": "U8o4+str+ldr",
+   "options": [
+    "--isa",
+    "aarch64"
+   ],
+   "row": "misalign_a64",
+   "states": [
+    [
+     "1:X2=-1"
+    ],
+    [
+     "1:X2=0"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
+  },
+  "misalign-a64/U8o60+2W.litmus": {
+   "name": "U8o60+2W",
+   "options": [
+    "--isa",
+    "aarch64"
+   ],
+   "row": "misalign_a64",
+   "states": [
+    [
+     "[x]=1229782938247303441"
+    ],
+    [
+     "[x]=2459565876494606882"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
+  },
+  "misalign-a64/U8o60+str+ldr.litmus": {
+   "name": "U8o60+str+ldr",
+   "options": [
+    "--isa",
+    "aarch64"
+   ],
+   "row": "misalign_a64",
+   "states": [
+    [
+     "1:X2=-1"
+    ],
+    [
+     "1:X2=0"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
+  },
+  "split/Page8+2W.litmus": {
+   "name": "Page8+2W",
+   "options": [
+    "--isa",
+    "x64"
+   ],
+   "row": "split_x86_64",
+   "states": [
+    [
+     "[x]=1229782938247303441"
+    ],
+    [
+     "[x]=2459565876494606882"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
+  },
+  "split/Page8+movs.litmus": {
+   "name": "Page8+movs",
+   "options": [
+    "--isa",
+    "x64"
+   ],
+   "row": "split_x86_64",
+   "states": [
+    [
+     "1:rbx=-1"
+    ],
+    [
+     "1:rbx=0"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
+  },
+  "split/Split8+2W.litmus": {
+   "name": "Split8+2W",
+   "options": [
+    "--isa",
+    "x64"
+   ],
+   "row": "split_x86_64",
+   "states": [
+    [
+     "[x]=1229782938247303441"
+    ],
+    [
+     "[x]=2459565876494606882"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
+  },
+  "split/Split8+cmpxchg+mov.litmus": {
+   "name": "Split8+cmpxchg+mov",
+   "options": [
+    "--isa",
+    "x64"
+   ],
+   "row": "split_x86_64",
+   "states": [
+    [
+     "1:rcx=-1"
+    ],
+    [
+     "1:rcx=0"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
+  },
+  "split/Split8+movs.litmus": {
+   "name": "Split8+movs",
+   "options": [
+    "--isa",
+    "x64"
+   ],
+   "row": "split_x86_64",
+   "states": [
+    [
+     "1:rbx=-1"
+    ],
+    [
+     "1:rbx=0"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
+  },
+  "split/Split8+xchg+mov.litmus": {
+   "name": "Split8+xchg+mov",
+   "options": [
+    "--isa",
+    "x64"
+   ],
+   "row": "split_x86_64",
+   "states": [
+    [
+     "1:rcx=-1"
+    ],
+    [
+     "1:rcx=0"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
+  },
+  "split/U2o1+2W.litmus": {
+   "name": "U2o1+2W",
+   "options": [
+    "--isa",
+    "x64"
+   ],
+   "row": "split_x86_64",
+   "states": [
+    [
+     "[x]=4369"
+    ],
+    [
+     "[x]=8738"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
+  },
+  "split/U2o1+movs.litmus": {
+   "name": "U2o1+movs",
+   "options": [
+    "--isa",
+    "x64"
+   ],
+   "row": "split_x86_64",
+   "states": [
+    [
+     "1:rbx=0"
+    ],
+    [
+     "1:rbx=65535"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
+  },
+  "split/U4o2+2W.litmus": {
+   "name": "U4o2+2W",
+   "options": [
+    "--isa",
+    "x64"
+   ],
+   "row": "split_x86_64",
+   "states": [
+    [
+     "[x]=286331153"
+    ],
+    [
+     "[x]=572662306"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
+  },
+  "split/U4o2+movs.litmus": {
+   "name": "U4o2+movs",
+   "options": [
+    "--isa",
+    "x64"
+   ],
+   "row": "split_x86_64",
+   "states": [
+    [
+     "1:rbx=0"
+    ],
+    [
+     "1:rbx=4294967295"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
+  },
+  "split/U8o1+2W.litmus": {
+   "name": "U8o1+2W",
+   "options": [
+    "--isa",
+    "x64"
+   ],
+   "row": "split_x86_64",
+   "states": [
+    [
+     "[x]=1229782938247303441"
+    ],
+    [
+     "[x]=2459565876494606882"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
+  },
+  "split/U8o1+movs.litmus": {
+   "name": "U8o1+movs",
+   "options": [
+    "--isa",
+    "x64"
+   ],
+   "row": "split_x86_64",
+   "states": [
+    [
+     "1:rbx=-1"
+    ],
+    [
+     "1:rbx=0"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
+  },
+  "split/U8o4+2W.litmus": {
+   "name": "U8o4+2W",
+   "options": [
+    "--isa",
+    "x64"
+   ],
+   "row": "split_x86_64",
+   "states": [
+    [
+     "[x]=1229782938247303441"
+    ],
+    [
+     "[x]=2459565876494606882"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
+  },
+  "split/U8o4+movs.litmus": {
+   "name": "U8o4+movs",
+   "options": [
+    "--isa",
+    "x64"
+   ],
+   "row": "split_x86_64",
+   "states": [
+    [
+     "1:rbx=-1"
+    ],
+    [
+     "1:rbx=0"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
+  }
+ }
+}

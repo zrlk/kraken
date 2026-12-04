@@ -1,0 +1,4 @@
+Litmus tests written for the bare-metal kit (not in Kraken/Litmus). Their
+Kraken states are in ../home/kraken_states_bm.json (gen/kraken_bm.py).
+The other tests the kit runs are the copies in ../../litmus/inputs/ (Kraken/Litmus
+at f676c1f2), whose states are in ../../litmus/home/kraken_states.json.

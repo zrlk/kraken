@@ -1,0 +1,298 @@
+#!/usr/bin/env python3
+"""Compares litmus7 results from a target machine with Kraken's allowed states.
+
+Usage:
+  compare.py [--states FILE] RESULTS...
+  compare.py --selftest [--states FILE]
+
+RESULTS are what a kit's run_kit.sh produced: a results tarball
+(`results/<host>-<mode>-<date>.tar.gz`), its directory, or single litmus7 log
+files. FILE is Kraken's states (default: kraken_states.json and
+kraken_states_split.json next to this script; kraken_states.json comes from
+Kraken's litmus_tests.py run at the inputs' revision, ../inputs/SOURCE.txt).
+
+Prints three lists:
+ (1) OBSERVED BUT KRAKEN FORBIDS: test, state and count. These are findings:
+     the hardware produced a final state that Kraken's model does not allow
+     (Kraken stricter than hardware). Tests Kraken has no prediction for
+     (unsupported by Kraken) are listed after them, with what was observed.
+ (2) Kraken allows, never observed: counts only (expected; per corpus).
+ (3) Tests that did not run: refused by litmus7, failed to build, crashed,
+     timed out, or missing from the logs.
+Exit status: 1 if list (1) has a finding, else 0.
+
+States are compared as sets of `location=value` entries, as litmus_tests.py
+compares Kraken with herd: litmus7's `[x]` is read as `x`, values as integers
+(decimal or 0x hex; a negative value as 64-bit two's complement; 128-bit
+values are kept whole). A hardware state that misses only
+because of a value's width (equal modulo 2^32) or whose locations differ from
+Kraken's is still listed in (1), with a note, never dropped.
+"""
+import argparse
+import collections
+import json
+import os
+import pathlib
+import re
+import sys
+import tarfile
+import tempfile
+
+HERE = pathlib.Path(__file__).resolve().parent
+DEFAULT_STATES = HERE / "kraken_states.json"
+
+HEADER_RE = re.compile(r"^% Results for (\S+\.litmus) %$")
+STATE_RE = re.compile(r"^(\d+)\s*[*:]>(.*)$")
+KIT_EXIT_RE = re.compile(r"^KIT: (\S+)\.exe exit status (\d+)")
+KIT_SKIP_RE = re.compile(r"^KIT: (\S+)\.exe skipped: (.*)$")
+EXIT_NOTES = {"124": " (watchdog timeout)", "77": " (SIGBUS: split lock stopped by the kernel)"}
+
+
+def norm_entry(e):
+    """'[x] = 0x2' -> ('x', 2); non-integer values stay strings."""
+    e = e.strip()
+    if "=" not in e:
+        return (e, None)
+    k, v = e.split("=", 1)
+    k = k.strip()
+    if k.startswith("[") and k.endswith("]"):
+        k = k[1:-1].strip()
+    v = v.strip()
+    try:
+        v = int(v, 0)
+        # a negative value is its two's complement in 64 bits; 128-bit values
+        # (xmm registers, __int128 locations) keep their high half
+        if v < 0:
+            v %= 1 << 64
+    except ValueError:
+        v = re.sub(r"\s+", "", v)
+    return (k, v)
+
+
+def norm_state(entries):
+    return frozenset(norm_entry(e) for e in entries if e.strip())
+
+
+def parse_state_text(text):
+    return norm_state(text.strip().rstrip(";").split(";"))
+
+
+def show(state):
+    return "; ".join(f"{k}={v}" for k, v in sorted(state, key=lambda kv: kv[0])) + ";"
+
+
+def parse_log(text, source):
+    """-> {test path: {"name", "states": {state: count}, "observation", "error"}}."""
+    out = {}
+    cur = None
+    in_hist = False
+    for line in text.splitlines():
+        m = HEADER_RE.match(line)
+        if m:
+            cur = {"name": None, "states": collections.Counter(), "observation": None, "error": None,
+                   "source": source, "histogram": False}
+            out[m.group(1)] = cur
+            in_hist = False
+            continue
+        if cur is None:
+            continue
+        if line.startswith("Test ") and cur["name"] is None:
+            cur["name"] = line.split()[1]
+        elif line.startswith("Histogram"):
+            in_hist = True
+            cur["histogram"] = True
+        elif in_hist and STATE_RE.match(line):
+            c, st = STATE_RE.match(line).groups()
+            cur["states"][parse_state_text(st)] += int(c)
+        else:
+            in_hist = False
+            if line.startswith("Observation "):
+                cur["observation"] = line.split()[2] if len(line.split()) > 2 else "?"
+            km = KIT_EXIT_RE.match(line)
+            if km:
+                cur["error"] = f"exit status {km.group(2)}" + EXIT_NOTES.get(km.group(2), "")
+            ks = KIT_SKIP_RE.match(line)
+            if ks:
+                cur["error"] = "skipped: " + ks.group(2)
+    return out
+
+
+def load_results(paths, tmp):
+    """-> (logs {test: result}, expected tests or None, refused {test: reason}, build failures [corpus/test])."""
+    logs = {}
+    expected = None
+    refused = {}
+    failed = []
+    for p in map(pathlib.Path, paths):
+        if p.is_file() and p.name.endswith((".tar.gz", ".tgz")):
+            d = pathlib.Path(tempfile.mkdtemp(dir=tmp))
+            with tarfile.open(p) as t:
+                t.extractall(d, filter="data") if hasattr(tarfile, "data_filter") else t.extractall(d)
+            p = next((c for c in d.iterdir() if c.is_dir()), d)
+        if p.is_dir():
+            man = p / "MANIFEST.json"
+            if man.exists():
+                m = json.loads(man.read_text())
+                expected = set(expected or set())
+                for c in m["corpora"].values():
+                    expected |= set(c["tests"])
+                    refused.update(c["refused"])
+            for f in ("build_FAILED.txt", "FAILED.txt"):
+                if (p / f).exists():
+                    failed = [l.strip() for l in (p / f).read_text().splitlines() if l.strip()]
+                    break
+            for f in sorted((p / "logs").glob("*.log") if (p / "logs").is_dir() else p.glob("*.log")):
+                logs.update(parse_log(f.read_text(errors="replace"), str(f.name)))
+        else:
+            logs.update(parse_log(p.read_text(errors="replace"), p.name))
+    return logs, expected, refused, failed
+
+
+def compare(states_json, logs, expected, refused, failed, out=sys.stdout):
+    """Prints the three lists; -> number of findings."""
+    kraken = states_json["tests"]
+    findings = []
+    no_pred = []
+    allowed_unseen = collections.Counter()
+    allowed_unseen_tests = collections.Counter()
+    allowed_total = collections.Counter()
+    not_run = []
+    compared = 0
+    for test in sorted(set(logs) | (expected or set())):
+        res = logs.get(test)
+        corpus = os.path.dirname(test)
+        if res is None or not res["histogram"]:
+            if test in refused:
+                why = "refused by litmus7: " + refused[test]
+            elif res is None:
+                why = "no result in the logs"
+            else:
+                why = res["error"] or "no histogram in the log (crashed or not built?)"
+            not_run.append((test, why))
+            continue
+        k = kraken.get(test)
+        if k is None or not k.get("states"):
+            reason = "not in the Kraken states file" if k is None else \
+                f"Kraken {k.get('status')}: {k.get('kraken_error', 'no states')}"
+            no_pred.append((test, reason, res["states"]))
+            continue
+        compared += 1
+        allowed = {norm_state(s) for s in k["states"]}
+        # the width note is for 64-bit values only (a 128-bit value's halves are not a width issue)
+        mod32 = lambda s: frozenset((a, v % (1 << 32) if isinstance(v, int) and v < 1 << 64 else v) for a, v in s)
+        allowed32 = {mod32(s) for s in allowed}
+        keysets = {frozenset(a for a, _ in s) for s in allowed}
+        seen = set()
+        for st, count in sorted(res["states"].items(), key=lambda sc: show(sc[0])):
+            if st in allowed:
+                seen.add(st)
+                continue
+            note = ""
+            if frozenset(a for a, _ in st) not in keysets:
+                note = "locations differ from Kraken's states (format?)"
+            elif mod32(st) in allowed32:
+                note = "equal to a Kraken state in the low 32 bits: a torn access, or a value-width issue"
+            findings.append((test, st, count, k.get("verdict"), len(allowed), note))
+        unseen = allowed - seen
+        allowed_total[corpus] += len(allowed)
+        allowed_unseen[corpus] += len(unseen)
+        allowed_unseen_tests[corpus] += 1 if unseen else 0
+    for test, reason in sorted(refused.items()):
+        if test not in logs and (expected is None or test not in expected) and (test, "refused by litmus7: " + reason) not in not_run:
+            not_run.append((test, "refused by litmus7: " + reason))
+    for f in failed:
+        not_run.append((f, "failed to build (build/FAILED.txt)"))
+    p = lambda s="": print(s, file=out)
+    p(f"compared {compared} tests ({sum(len(r['states']) for r in logs.values())} observed states)")
+    p()
+    p(f"(1) OBSERVED BUT KRAKEN FORBIDS: {len(findings)}")
+    for test, st, count, verdict, n, note in findings:
+        p(f"  FINDING {test}: {show(st)} observed {count} times; Kraken allows {n} states (verdict {verdict})"
+          + (f" [{note}]" if note else ""))
+    if no_pred:
+        p(f"  no Kraken prediction ({len(no_pred)} tests; observed states listed):")
+        for test, reason, sts in no_pred:
+            p(f"    {test}: {reason}: " + " | ".join(f"{show(s)} x{c}" for s, c in sorted(sts.items(), key=lambda sc: show(sc[0]))))
+    p()
+    p(f"(2) Kraken allows, never observed: {sum(allowed_unseen.values())} of {sum(allowed_total.values())} allowed states, "
+      f"in {sum(allowed_unseen_tests.values())} tests")
+    for c in sorted(allowed_total):
+        p(f"  {c}: {allowed_unseen[c]} of {allowed_total[c]} states, {allowed_unseen_tests[c]} tests")
+    p()
+    p(f"(3) tests that did not run: {len(not_run)}")
+    for test, why in sorted(not_run):
+        p(f"  {test}: {why}")
+    return len(findings)
+
+
+def selftest(states_json):
+    """A synthetic result from Kraken's own states for both kits' main corpora,
+    one test left out, and one forbidden state injected for each ISA: compare
+    must report exactly these two."""
+    kraken = states_json["tests"]
+    tests = sorted(t for t, r in kraken.items() if r.get("states") and (
+        t.startswith(("corpus/x86_64/", "generated/x86_64/", "corpus/x86_64-nt/", "corpus/aarch64/",
+                      "generated/aarch64/", "corpus/lowering/aarch64/"))))
+    victim = "corpus/x86_64/SB+mfences.litmus"
+    # both the CASPAL and the CASAL succeed: Kraken (and herd) forbid it
+    victim2 = "corpus/lowering/aarch64/lse2/CAS+caspal-arr+casal.litmus"
+    dropped = "corpus/x86_64/MP.litmus"
+    assert victim in tests and victim2 in tests and dropped in tests, "self-test needs its three tests in the states file"
+    lines = []
+    for t in tests:
+        if t == dropped:
+            continue
+        r = kraken[t]
+        lines += [f"% Results for {t} %", f"Test {r['name']} Allowed", f"Histogram ({len(r['states'])} states)"]
+        for i, s in enumerate(r["states"]):
+            # litmus7's spelling: `[x]` for memory, and counts
+            ents = [("[" + e.split("=")[0] + "]=" + e.split("=")[1])
+                    if ":" not in e.split("=")[0] and not e.startswith("[") else e for e in s]
+            lines.append(f"{1000 + i:<6}:>" + "; ".join(ents) + ";")
+        if t == victim:
+            lines.append("7     *>0:rax=0; 1:rax=0;")
+        if t == victim2:
+            lines.append("3     *>0:X0=0; 1:X5=0; t={1,2};")
+        lines += ["Ok", "", f"Observation {r['name']} Sometimes 1 1", ""]
+    with tempfile.TemporaryDirectory() as tmp:
+        d = pathlib.Path(tmp)
+        (d / "logs").mkdir()
+        (d / "logs/synthetic.log").write_text("\n".join(lines) + "\n")
+        man = {"corpora": {"x": {"tests": tests, "refused": {"corpus/lowering/x64/CAS16+cmpxchg16bs.litmus": "unexpected 'cmpxchg16b' (in prog)"}}}}
+        (d / "MANIFEST.json").write_text(json.dumps(man))
+        logs, expected, refused, failed = load_results([str(d)], tmp)
+        buf = __import__("io").StringIO()
+        n = compare(states_json, logs, expected, refused, failed, out=buf)
+    text = buf.getvalue()
+    print(text)
+    want = f"FINDING {victim}: 0:rax=0; 1:rax=0; observed 7 times"
+    want2 = f"FINDING {victim2}: 0:X0=0; 1:X5=0; t={{1,2}}; observed 3 times"
+    ok = n == 2 and want in text and want2 in text and f"{dropped}: no result in the logs" in text and "CAS16+cmpxchg16bs" in text
+    print(f"SELFTEST {'PASS' if ok else 'FAIL'}: {len(tests) - 1} synthetic tests (x86-64 and AArch64), "
+          "2 injected forbidden states, 1 test left out")
+    return 0 if ok else 1
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("results", nargs="*")
+    ap.add_argument("--states", action="append",
+                    help="Kraken states (repeatable); default kraken_states.json and, if present, kraken_states_split.json")
+    ap.add_argument("--selftest", action="store_true")
+    args = ap.parse_args()
+    paths = args.states or [str(DEFAULT_STATES)] + [str(q) for q in [DEFAULT_STATES.with_name("kraken_states_split.json")] if q.exists()]
+    states_json = {"tests": {}}
+    for sp in paths:
+        states_json["tests"].update(json.loads(pathlib.Path(sp).read_text())["tests"])
+    if args.selftest:
+        return selftest(states_json)
+    if not args.results:
+        ap.error("no results given")
+    with tempfile.TemporaryDirectory() as tmp:
+        logs, expected, refused, failed = load_results(args.results, tmp)
+        n = compare(states_json, logs, expected, refused, failed)
+    return 1 if n else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

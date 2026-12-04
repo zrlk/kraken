@@ -1,0 +1,19 @@
+AArch64 MPcw+po-amo.caspl+addr
+Generator=diycross7 (version 7.58+1)
+Prefetch=0:x=F,0:y=W,1:y=F,1:x=T
+Com=Rf Fr
+Orig=PodWR Amo.Cas L Rfe DpAddrdR Fre
+Cycle=PodWR Amo.CasPL RfeLP DpAddrdR Fre
+"PodWR Amo.Cas L Rfe DpAddrdR Fre"
+{
+ 0:X1=x; 0:X2=y;
+ 1:X1=x; 1:X2=y;
+}
+ P0              | P1                  ;
+ MOV W0,#1       | LDR W0,[X2]         ;
+ STR W0,[X1]     | EOR W3,W0,W0        ;
+ MOV W3,#0       | LDR W4,[X1,W3,SXTW] ;
+ MOV W4,#1       |                     ;
+ CASL W3,W4,[X2] |                     ;
+
+exists (0:X3=0 /\ 1:X0=1 /\ 1:X4=0)
