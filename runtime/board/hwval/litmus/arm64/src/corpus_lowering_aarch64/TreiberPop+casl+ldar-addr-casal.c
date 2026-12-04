@@ -109,18 +109,18 @@ typedef uint64_t d_t[2];
 
 typedef struct {
 /* Shared variables */
-  uint64_t *top;
+  uint64_t* *top;
   n_t *malloc_n;
   n_t *n;
   d_t *malloc_d;
   d_t *d;
 /* Final content of observed  registers */
-  int* *out_1_x5;
-  int *out_1_x6;
+  uint64_t* *out_1_x5;
+  uint64_t* *out_1_x6;
 /* Check data */
   pb_t *fst_barrier;
   po_t *s_or;
-  uint64_t* cpy_top[N] ;
+  uint64_t** cpy_top[N] ;
 /* Barrier for litmus loop */
   int volatile *barrier;
 /* Instance seed */
@@ -129,7 +129,7 @@ typedef struct {
   param_t *_p;
 } ctx_t;
 
-inline static int final_cond(int* _out_1_x5,int _out_1_x6,void *n) {
+inline static int final_cond(uint64_t* _out_1_x5,uint64_t* _out_1_x6,void *n) {
   return (_out_1_x5 == n) && (_out_1_x6 == 0);
 }
 
@@ -142,10 +142,10 @@ static int idx_addr(ctx_t *_a,int _i,void *v_addr) {
   else if (v_addr == (void *)&(_a->top[_i])) return 1;
   else if (v_addr == (void *)&(_a->n[_i])) return 2;
   else if (v_addr == (void *)&(_a->d[_i])) return 3;
-  else { fatal("TreiberPop+casl+ldar-addr-casal, ???"); return -1;}
+  else return 4;
 }
 
-static char *pretty_addr[4] = {"0","top","n","d",};
+static char *pretty_addr[5] = {"0","top","n","d","?unmapped",};
 
 /**********************/
 /* Outcome collection */
@@ -187,7 +187,7 @@ static void merge_hists(hist_t *h0, hist_t *h1) {
 
 
 static void do_dump_outcome(FILE *fhist, intmax_t *o, count_t c, int show) {
-  fprintf(fhist,"%-6"PCTR"%c>1:X5=%s; 1:X6=%d; [top]=%"PRIu64";\n",c,show ? '*' : ':',pretty_addr[o[out_1_x5_f]],(int)o[out_1_x6_f],(uint64_t)o[top_f]);
+  fprintf(fhist,"%-6"PCTR"%c>1:X5=%s; 1:X6=%s; [top]=%s;\n",c,show ? '*' : ':',pretty_addr[o[out_1_x5_f]],pretty_addr[o[out_1_x6_f]],pretty_addr[o[top_f]]);
 }
 
 static void just_dump_outcomes(FILE *fhist, hist_t *h) {
@@ -200,7 +200,7 @@ static void just_dump_outcomes(FILE *fhist, hist_t *h) {
 /**************************************/
 
 static void check_globals(ctx_t *_a) {
-  uint64_t *top = _a->top;
+  uint64_t* *top = _a->top;
   n_t *n = _a->n;
   d_t *d = _a->d;
   for (int _i = _a->_p->size_of_test-1 ; _i >= 0 ; _i--) {
@@ -221,8 +221,8 @@ static void check_globals(ctx_t *_a) {
 static void stabilize_globals(int _id, ctx_t *_a) {
   int size_of_test = _a->_p->size_of_test;
 
-  uint64_t *top = _a->top;
-  uint64_t **cpy_top = _a->cpy_top;
+  uint64_t* *top = _a->top;
+  uint64_t* **cpy_top = _a->cpy_top;
 
   pb_wait(_a->fst_barrier);
   for ( ; ; ) {
@@ -374,7 +374,7 @@ static void reinit(ctx_t *_a) {
     d_t d_values = {0,0,};
     for (int _j = 0 ; _j < 2; _j++) (_a->d[_i])[_j] = d_values[_j];
     _a->out_1_x5[_i] = NULL;
-    _a->out_1_x6[_i] = -239487;
+    _a->out_1_x6[_i] = NULL;
     _a->barrier[_i] = 0;
   }
 }
@@ -425,9 +425,9 @@ static void *zyva(void *_va) {
     }
     /* Log final states */
     for (int _i = _b->size_of_test-1 ; _i >= 0 ; _i--) {
-      int* _out_1_x5_i = ctx.out_1_x5[_i];
-      int _out_1_x6_i = ctx.out_1_x6[_i];
-      uint64_t _top_i = ctx.top[_i];
+      uint64_t* _out_1_x5_i = ctx.out_1_x5[_i];
+      uint64_t* _out_1_x6_i = ctx.out_1_x6[_i];
+      uint64_t* _top_i = ctx.top[_i];
       outcome_t o;
       int cond;
 
@@ -436,8 +436,8 @@ static void *zyva(void *_va) {
       }
       cond = final_ok(final_cond(_out_1_x5_i,_out_1_x6_i,&(ctx.n[_i])));
       o[out_1_x5_f] = idx_addr(&ctx,_i,_out_1_x5_i);
-      o[out_1_x6_f] = _out_1_x6_i;
-      o[top_f] = _top_i;
+      o[out_1_x6_f] = idx_addr(&ctx,_i,_out_1_x6_i);
+      o[top_f] = idx_addr(&ctx,_i,_top_i);
       add_outcome(hist,1,o,cond);
       if (cond) { hist->n_pos++; } else { hist->n_neg++; }
     }
@@ -458,7 +458,7 @@ static void postlude(FILE *out,cmd_t *cmd,hist_t *hist,count_t p_true,count_t p_
   fprintf(out,"\nWitnesses\n");
   fprintf(out,"Positive: %" PCTR ", Negative: %" PCTR "\n",p_true,p_false);
   fprintf(out,"Condition %s is %svalidated\n","exists (1:X5=n /\\ 1:X6=0)",cond ? "" : "NOT ");
-  fprintf(out,"Hash=3136e596fff99f52ed3cd4e455346c0c\n");
+  fprintf(out,"Hash=75025b0f225677ec1ac076d5e0de3aca\n");
   count_t cond_true = p_true;
   count_t cond_false = p_false;
   fprintf(out,"Observation TreiberPop+casl+ldar-addr-casal %s %" PCTR " %" PCTR "\n",!cond_true ? "Never" : !cond_false ? "Always" : "Sometimes",cond_true,cond_false);

@@ -44,6 +44,20 @@ compares Kraken with herd: litmus7's `[x]` is read as `x`, values as integers
 values are kept whole). A hardware state that misses only
 because of a value's width (equal modulo 2^32) or whose locations differ from
 Kraken's is still listed in (1), with a note, never dropped.
+
+Address-valued observables (Kraken's states name a location, e.g. `[top]=n`) are
+compared by name: the kit prints them by location name (litmus7's pretty_addr). A
+value that is no location's start (the kit prints `?unmapped`; older kits printed
+a raw number) cannot be compared: such a state is listed as "unmapped address",
+counted, and is not a finding. An __int128 location printed by a kit that keeps
+only its low 64 bits (a litmus7 7.58 kit without gen_kits.py's int128 fix: its
+MANIFEST.json does not list the test in "int128_full") is compared modulo 2^64,
+with a note.
+
+A test whose entry has "kraken_alt" (the kit-local probes, gen/probe_states.py: the
+states of a second Kraken build, such as one with a pending model change) is compared
+with the first build's states as usual; each of its findings is noted with whether
+the second build allows that state.
 """
 import argparse
 import collections
@@ -266,12 +280,57 @@ def ruleh_outcome(test, k, res, widths):
     return ("finding" if bad else "info"), verdict, line, (torn if torn else ({frozenset([("SIGBUS", 1)]): 1} if sigbus else {}))
 
 
+UNMAPPED = "?unmapped"
+
+
+def observed_for(test, res, state_lists, extra):
+    """The observed states of a test result, normalized for comparison with the
+    states in state_lists (Kraken's, a model's). -> (widths, Counter of states).
+    States with an address value that names no location go to extra["unmapped"]
+    (not compared); a result whose __int128 values hold only their low 64 bits
+    (res["low64"]) is compared modulo 2^64 and noted in extra["low64"]."""
+    widths = obs_widths(test)
+    shown = {o for st in res["states"] for o, _ in st}
+    if res.get("low64") and any(widths.get(o) == 16 for o in shown):
+        widths = {o: 8 if b == 16 else b for o, b in widths.items()}
+        extra["low64"].append(test)
+    # observables that some allowed state gives an address (a location name): the
+    # integers (0 = null) they may hold besides names
+    allowed = [norm_state(s) for states in state_lists for s in states]
+    addr = {o for st in allowed for o, v in st if isinstance(v, str)}
+    sym = {o: {v for st in allowed for a, v in st if a == o and isinstance(v, int)} for o in addr}
+    observed, unmapped = collections.Counter(), collections.Counter()
+    for st, n in res["states"].items():
+        st = renorm(st, widths)
+        bad = any(v == UNMAPPED or (o in sym and isinstance(v, int) and v not in sym[o]) for o, v in st)
+        (unmapped if bad else observed)[st] += n
+    if unmapped:
+        extra["unmapped"].append((test, unmapped))
+    return widths, observed
+
+
+def print_extra(extra, p):
+    """The unmapped-address and low-64-bit lines of observed_for's extra."""
+    um = extra["unmapped"]
+    if um:
+        p(f"  unmapped address (not findings: a value that is no location's start, so not comparable): "
+          f"{sum(len(c) for _, c in um)} states, {sum(sum(c.values()) for _, c in um)} times, in {len(um)} tests")
+        for test, c in um:
+            ex = max(c.items(), key=lambda sc: sc[1])
+            p(f"    {test}: {len(c)} states, {sum(c.values())} times; most frequent: {show(ex[0])} x{ex[1]}")
+    for test in sorted(set(extra["low64"])):
+        p(f"  low 64 bits only: {test}: this kit printed only the low 64 bits of its __int128 values "
+          "(litmus7's 64-bit outcomes), so its states are compared modulo 2^64")
+
+
 def load_results(paths, tmp):
     """-> (logs {test: result}, expected tests or None, refused {test: reason}, build failures [corpus/test])."""
     logs = {}
     expected = None
     refused = {}
     failed = []
+    full128 = set()
+    litmus7_kit = False   # a gen_kits.py kit: litmus7 7.58 prints __int128 values' low half
     for p in map(pathlib.Path, paths):
         if p.is_file() and p.name.endswith((".tar.gz", ".tgz")):
             d = pathlib.Path(tempfile.mkdtemp(dir=tmp))
@@ -283,34 +342,35 @@ def load_results(paths, tmp):
             if man.exists():
                 m = json.loads(man.read_text())
                 expected = set(expected or set())
+                litmus7_kit = "litmus7_version" in m
                 for c in m["corpora"].values():
                     expected |= set(c["tests"])
                     refused.update(c["refused"])
+                    full128 |= set(c.get("int128_full", []))
             for f in ("build_FAILED.txt", "FAILED.txt"):
                 if (p / f).exists():
-                    failed = [l.strip() for l in (p / f).read_text().splitlines() if l.strip()]
+                    failed = [l.split()[0] for l in (p / f).read_text().splitlines() if l.strip()]
                     break
             feats = machine_features(p)
             for f in sorted((p / "logs").glob("*.log") if (p / "logs").is_dir() else p.glob("*.log")):
                 got = parse_log(f.read_text(errors="replace"), str(f.name))
-                for r in got.values():
+                for t, r in got.items():
                     r["features"] = feats
+                    r["low64"] = litmus7_kit and t not in full128
                 logs.update(got)
         else:
             logs.update(parse_log(p.read_text(errors="replace"), p.name))
     return logs, expected, refused, failed
 
 
-def compare_with_cat(test, k, cat, res, widths, findings, counters):
+def compare_with_cat(test, k, cat, res, findings, counters, extra):
     """One test with both Kraken's states (possibly none) and a .cat model's: appends a
     finding for every observed state that either forbids, saying which; counts the
     states that both allow and were never observed."""
     allowed_total, allowed_unseen, allowed_unseen_tests, corpus = counters
+    widths, observed = observed_for(test, res, [k.get("states") or [], cat.get("states") or []], extra)
     kr = {renorm(norm_state(s), widths) for s in k["states"]} if k.get("states") else None
     ca = {renorm(norm_state(s), widths) for s in cat["states"]} if cat.get("states") else None
-    observed = collections.Counter()
-    for st, n in res["states"].items():
-        observed[renorm(st, widths)] += n
     for st, count in sorted(observed.items(), key=lambda sc: show(sc[0])):
         kf = kr is not None and st not in kr
         cf = ca is not None and st not in ca
@@ -338,6 +398,7 @@ def compare(states_json, logs, expected, refused, failed, out=sys.stdout):
     allowed_total = collections.Counter()
     not_run = []
     ruleh = []
+    extra = {"unmapped": [], "low64": []}
     compared = 0
     for test in sorted(set(logs) | (expected or set())):
         res = logs.get(test)
@@ -372,15 +433,12 @@ def compare(states_json, logs, expected, refused, failed, out=sys.stdout):
             no_pred.append((test, reason, res["states"]))
             continue
         compared += 1
-        widths = obs_widths(test)
         if cat is not None:
-            compare_with_cat(test, k, cat, res, widths, findings,
-                             (allowed_total, allowed_unseen, allowed_unseen_tests, corpus))
+            compare_with_cat(test, k, cat, res, findings,
+                             (allowed_total, allowed_unseen, allowed_unseen_tests, corpus), extra)
             continue
+        widths, observed = observed_for(test, res, [k["states"]], extra)
         allowed = {renorm(norm_state(s), widths) for s in k["states"]}
-        observed = collections.Counter()
-        for st, n in res["states"].items():
-            observed[renorm(st, widths)] += n
         # the width note is for 64-bit values only (a 128-bit value's halves are not a width issue)
         mod32 = lambda s: frozenset((a, v % (1 << 32) if isinstance(v, int) and v < 1 << 64 else v) for a, v in s)
         allowed32 = {mod32(s) for s in allowed}
@@ -395,6 +453,10 @@ def compare(states_json, logs, expected, refused, failed, out=sys.stdout):
                 note = "locations differ from Kraken's states (format?)"
             elif mod32(st) in allowed32:
                 note = "equal to a Kraken state in the low 32 bits: a torn access, or a value-width issue"
+            alt = k.get("kraken_alt")
+            if alt and alt.get("verdict"):
+                ok = st in {renorm(norm_state(s), widths) for s in alt["states"]}
+                note = "; ".join(x for x in (note, f"{'allowed' if ok else 'also forbidden'} by {alt['label']}") if x)
             findings.append((test, st, count, k.get("verdict"), len(allowed), note))
         unseen = allowed - seen
         allowed_total[corpus] += len(allowed)
@@ -420,6 +482,7 @@ def compare(states_json, logs, expected, refused, failed, out=sys.stdout):
         p(f"  no Kraken prediction ({len(no_pred)} tests; observed states listed):")
         for test, reason, sts in no_pred:
             p(f"    {test}: {reason}: " + " | ".join(f"{show(s)} x{c}" for s, c in sorted(sts.items(), key=lambda sc: show(sc[0]))))
+    print_extra(extra, p)
     p()
     p(f"(2) Kraken allows, never observed: {sum(allowed_unseen.values())} of {sum(allowed_total.values())} allowed states, "
       f"in {sum(allowed_unseen_tests.values())} tests")
@@ -447,7 +510,7 @@ def selftest(states_json):
     kraken = states_json["tests"]
     tests = sorted(t for t, r in kraken.items() if r.get("states") and (
         t.startswith(("corpus/x86_64/", "generated/x86_64/", "corpus/x86_64-nt/", "corpus/aarch64/",
-                      "generated/aarch64/", "corpus/lowering/aarch64/", "weakcore/"))))
+                      "generated/aarch64/", "corpus/lowering/aarch64/", "weakcore/", "probe/"))))
     # a torn CASP read: Kraken allows it, aarch64-pair.cat forbids it
     victim3 = "weakcore/aarch64-pair/CASPReadTear.litmus"
     # Kraken rejects this test (mixed-size); the model forbids the injected state
@@ -458,7 +521,10 @@ def selftest(states_json):
     # both the CASPAL and the CASAL succeed: Kraken (and herd) forbid it
     victim2 = "corpus/lowering/aarch64/lse2/CAS+caspal-arr+casal.litmus"
     dropped = "corpus/x86_64/MP.litmus"
-    assert victim in tests and victim2 in tests and dropped in tests, "self-test needs its three tests in the states file"
+    # probes with a second Kraken build ("kraken_alt"): it allows the first state, forbids the second
+    victim5 = "probe/wb/MP+dmb.st+wb.litmus"
+    victim6 = "probe/dsbst/SB+dsb.sts.litmus"
+    assert all(t in tests for t in (victim, victim2, dropped, victim5, victim6)), "self-test needs its tests in the states file"
     lines = []
     for t in tests:
         if t == dropped:
@@ -483,6 +549,10 @@ def selftest(states_json):
             lines.append("5     *>0:X2=2; 0:X3=0;")
         if t == victim4:
             lines.append("4     *>" + "; ".join(e.split("=")[0] + "=77" for e in sts[0]) + ";")
+        if t == victim5:
+            lines.append("6     *>1:X0=1; 1:X5=0;")
+        if t == victim6:
+            lines.append("2     *>0:X3=0; 1:X3=0;")
         lines += ["Ok", "", f"Observation {r.get('name') or pathlib.Path(t).stem} Sometimes 1 1", ""]
     with tempfile.TemporaryDirectory() as tmp:
         d = pathlib.Path(tmp)
@@ -499,10 +569,15 @@ def selftest(states_json):
     want2 = f"FINDING {victim2}: 0:X0=0; 1:X5=0; t={{1,2}}; observed 3 times"
     want3 = f"FINDING {victim3}: 0:X2=2; 0:X3=0; observed 5 times; Kraken allows; aarch64-pair forbids"
     want4 = f"FINDING {victim4}: "
-    ok = (n == 4 and want in text and want2 in text and want3 in text and want4 in text and "Kraken no prediction" in text
+    alt = kraken[victim5]["kraken_alt"]["label"]
+    want5 = f"FINDING {victim5}: 1:X0=1; 1:X5=0; observed 6 times; Kraken allows 3 states (verdict Never) [allowed by {alt}]"
+    want6 = f"FINDING {victim6}: 0:X3=0; 1:X3=0; observed 2 times; Kraken allows 3 states (verdict Never) [also forbidden by {alt}]"
+    ok = (n == 6 and want in text and want2 in text and want3 in text and want4 in text and want5 in text and want6 in text
+          and "Kraken no prediction" in text
           and f"{dropped}: no result in the logs" in text and "CAS16+cmpxchg16bs" in text)
     print(f"SELFTEST {'PASS' if ok else 'FAIL'}: {len(tests) - 1} synthetic tests (x86-64 and AArch64, WeakCore's "
-          "suites included), 4 injected forbidden states (2 Kraken, 1 .cat only, 1 in a test Kraken rejects), 1 test left out")
+          "suites and the probes included), 6 injected forbidden states (2 Kraken, 1 .cat only, 1 in a test Kraken rejects, "
+          "2 in probes with a second Kraken build: one it allows, one it forbids), 1 test left out")
     ok2 = selftest_ruleh(states_json)
     return 0 if ok and ok2 else 1
 

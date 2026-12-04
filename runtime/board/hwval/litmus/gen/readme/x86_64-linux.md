@@ -34,7 +34,9 @@ only one). It holds:
   or absent), and `topology.txt` (every CPU's package, core and SMT siblings, the
   CPU order given to the tests, and which test threads shared a core)
 - `run_info.txt` (options, per-corpus times and exit codes), `calibration.txt`
-  (full mode), `MANIFEST.json`, `REFUSED.txt`, `build_FAILED.txt`
+  (full mode), `MANIFEST.json`, `REFUSED.txt`, `build_FAILED.txt` and
+  `build_FAILED_errors.txt` (the compiler's messages for each test that did not
+  build)
 
 To choose the length: `TARGET_MIN=180 ./run_kit.sh full` (minutes), or fix the
 litmus options yourself: `./run_kit.sh full -s 5000 -r 2000`.

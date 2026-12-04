@@ -40620,6 +40620,282 @@
     "verdict": "Never"
    }
   },
+  "probe/dsbst/MP+dmb.st+dsb.ld.litmus": {
+   "aarch64-pair": {
+    "loop": false,
+    "states": [
+     [
+      "1:X0=0",
+      "1:X2=0"
+     ],
+     [
+      "1:X0=0",
+      "1:X2=1"
+     ],
+     [
+      "1:X0=1",
+      "1:X2=1"
+     ]
+    ],
+    "verdict": "Never"
+   }
+  },
+  "probe/dsbst/MP+dmb.st+wb.litmus": {
+   "aarch64-pair": {
+    "loop": false,
+    "states": [
+     [
+      "1:X0=0",
+      "1:X5=0"
+     ],
+     [
+      "1:X0=0",
+      "1:X5=1"
+     ],
+     [
+      "1:X0=1",
+      "1:X5=1"
+     ]
+    ],
+    "verdict": "Never"
+   }
+  },
+  "probe/dsbst/R+dmb.st+dsb.st.litmus": {
+   "aarch64-pair": {
+    "loop": false,
+    "states": [
+     [
+      "1:X2=0",
+      "[y]=1"
+     ],
+     [
+      "1:X2=1",
+      "[y]=1"
+     ],
+     [
+      "1:X2=1",
+      "[y]=2"
+     ]
+    ],
+    "verdict": "Never"
+   }
+  },
+  "probe/dsbst/R+dsb.sts.litmus": {
+   "aarch64-pair": {
+    "loop": false,
+    "states": [
+     [
+      "1:X2=0",
+      "[y]=1"
+     ],
+     [
+      "1:X2=1",
+      "[y]=1"
+     ],
+     [
+      "1:X2=1",
+      "[y]=2"
+     ]
+    ],
+    "verdict": "Never"
+   }
+  },
+  "probe/dsbst/SB+dsb.lds.litmus": {
+   "aarch64-pair": {
+    "loop": false,
+    "states": [
+     [
+      "0:X3=0",
+      "1:X3=0"
+     ],
+     [
+      "0:X3=0",
+      "1:X3=1"
+     ],
+     [
+      "0:X3=1",
+      "1:X3=0"
+     ],
+     [
+      "0:X3=1",
+      "1:X3=1"
+     ]
+    ],
+    "verdict": "Sometimes"
+   }
+  },
+  "probe/dsbst/SB+dsb.st+dsb.sy.litmus": {
+   "aarch64-pair": {
+    "loop": false,
+    "states": [
+     [
+      "0:X3=0",
+      "1:X3=1"
+     ],
+     [
+      "0:X3=1",
+      "1:X3=0"
+     ],
+     [
+      "0:X3=1",
+      "1:X3=1"
+     ]
+    ],
+    "verdict": "Never"
+   }
+  },
+  "probe/dsbst/SB+dsb.sts.litmus": {
+   "aarch64-pair": {
+    "loop": false,
+    "states": [
+     [
+      "0:X3=0",
+      "1:X3=1"
+     ],
+     [
+      "0:X3=1",
+      "1:X3=0"
+     ],
+     [
+      "0:X3=1",
+      "1:X3=1"
+     ]
+    ],
+    "verdict": "Never"
+   }
+  },
+  "probe/wb/MP+dmb.st+addr.litmus": {
+   "aarch64-pair": {
+    "loop": false,
+    "states": [
+     [
+      "1:X0=0",
+      "1:X4=0"
+     ],
+     [
+      "1:X0=0",
+      "1:X4=1"
+     ],
+     [
+      "1:X0=1",
+      "1:X4=1"
+     ]
+    ],
+    "verdict": "Never"
+   }
+  },
+  "probe/wb/MP+dmb.st+ldr-wb.litmus": {
+   "aarch64-pair": {
+    "loop": false,
+    "states": [
+     [
+      "1:X0=0",
+      "1:X5=0"
+     ],
+     [
+      "1:X0=0",
+      "1:X5=1"
+     ],
+     [
+      "1:X0=1",
+      "1:X5=0"
+     ],
+     [
+      "1:X0=1",
+      "1:X5=1"
+     ]
+    ],
+    "verdict": "Sometimes"
+   }
+  },
+  "probe/wb/MP+dmb.st+str-po.litmus": {
+   "aarch64-pair": {
+    "loop": false,
+    "states": [
+     [
+      "1:X0=0",
+      "1:X5=0"
+     ],
+     [
+      "1:X0=0",
+      "1:X5=1"
+     ],
+     [
+      "1:X0=1",
+      "1:X5=0"
+     ],
+     [
+      "1:X0=1",
+      "1:X5=1"
+     ]
+    ],
+    "verdict": "Sometimes"
+   }
+  },
+  "probe/wb/MP+dmb.st+wb.litmus": {
+   "aarch64-pair": {
+    "loop": false,
+    "states": [
+     [
+      "1:X0=0",
+      "1:X5=0"
+     ],
+     [
+      "1:X0=0",
+      "1:X5=1"
+     ],
+     [
+      "1:X0=1",
+      "1:X5=1"
+     ]
+    ],
+    "verdict": "Never"
+   }
+  },
+  "probe/wb/MP+dmb.st+wb8.litmus": {
+   "aarch64-pair": {
+    "loop": false,
+    "states": [
+     [
+      "1:X0=0",
+      "1:X5=0"
+     ],
+     [
+      "1:X0=0",
+      "1:X5=1"
+     ],
+     [
+      "1:X0=1",
+      "1:X5=1"
+     ]
+    ],
+    "verdict": "Never"
+   }
+  },
+  "probe/wb/MP+dmb.st+wbpre.litmus": {
+   "aarch64-pair": {
+    "loop": false,
+    "states": [
+     [
+      "1:X0=0",
+      "1:X5=0"
+     ],
+     [
+      "1:X0=0",
+      "1:X5=1"
+     ],
+     [
+      "1:X0=1",
+      "1:X5=0"
+     ],
+     [
+      "1:X0=1",
+      "1:X5=1"
+     ]
+    ],
+    "verdict": "Sometimes"
+   }
+  },
   "split/Page8+2W.litmus": {
    "x86tso-mixed-rmw": {
     "loop": false,

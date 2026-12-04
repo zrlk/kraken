@@ -108,6 +108,7 @@ def observed_report(cat, logs, out):
     """(a); -> number of findings."""
     p = lambda s="": print(s, file=out)
     findings = []
+    extra = {"unmapped": [], "low64": []}
     checked = collections.Counter()
     for t, res in sorted(logs.items()):
         if not res["histogram"] or t not in cat:
@@ -116,11 +117,8 @@ def observed_report(cat, logs, out):
             if "states" not in r:
                 continue
             checked[m] += 1
-            allowed = norm_set(r["states"], t)
-            w = compare.obs_widths(t)
-            observed = collections.Counter()
-            for st, n in res["states"].items():
-                observed[compare.renorm(st, w)] += n
+            w, observed = compare.observed_for(t, res, [r["states"]], extra)
+            allowed = {compare.renorm(compare.norm_state(s), w) for s in r["states"]}
             for st, n in sorted(observed.items(), key=lambda sc: compare.show(sc[0])):
                 if st not in allowed:
                     findings.append((t, st, n, m))
@@ -130,6 +128,7 @@ def observed_report(cat, logs, out):
     p(f"  of which with no known cause: {unexplained}")
     for t, st, n, m in findings:
         p(f"  FINDING {t}: {compare.show(st)} observed {n} times; forbidden by {m}{known_note(t)}")
+    compare.print_extra(extra, p)
     not_in_cat = sorted(t for t, r in logs.items() if r["histogram"] and t not in cat)
     if not_in_cat:
         p(f"  observed tests with no model states: {len(not_in_cat)}: " + ", ".join(not_in_cat[:10])

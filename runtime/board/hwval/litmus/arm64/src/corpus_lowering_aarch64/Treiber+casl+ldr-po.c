@@ -136,10 +136,10 @@ static int idx_addr(ctx_t *_a,int _i,void *v_addr) {
   else if (v_addr == (void *)&(_a->top[_i])) return 1;
   else if (v_addr == (void *)&(_a->n[_i])) return 2;
   else if (v_addr == (void *)&(_a->d[_i])) return 3;
-  else { fatal("Treiber+casl+ldr-po, ???"); return -1;}
+  else return 4;
 }
 
-static char *pretty_addr[4] = {"0","top","n","d",};
+static char *pretty_addr[5] = {"0","top","n","d","?unmapped",};
 
 /**********************/
 /* Outcome collection */

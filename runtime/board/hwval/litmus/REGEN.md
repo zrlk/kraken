@@ -24,7 +24,25 @@ What the generator does besides running litmus7 (`gen_kits.py`):
 - lists the tests litmus7 refuses in `REFUSED.txt` (x86: 25 tests of
   `corpus/lowering/x64` that use `cmpxchg`, `cmpxchg16b` or `%xmm`; they run in
   `../litmus-extra/`);
+- runs litmus7 on rewritten copies of a few inputs (`INPUT_FIXES`; Kraken's
+  inputs and the test paths are unchanged, `MANIFEST.json`, `input_fixes`): the
+  location `f` of `corpus/aarch64-pairs/LB+fdata-{stp,stxp}-arr` is renamed
+  `fa` (litmus7's type `f_t` would clash with its `utils.h`; no observable names
+  it), and the `TreiberPop+casl+*-addr-casal` tests declare `top`, `1:X5` and
+  `1:X6` as pointers, so litmus7 prints their values as location names;
+- prints an address-valued observable that is no location's start as
+  `?unmapped` (litmus7 stops the test with `fatal`), and prints an `__int128`
+  location's whole value (litmus7 7.58 keeps 64 bits; `int128_full`);
 - copies the kit scripts (`gen/kit/`), the cfg and the README into the kit.
+
+The kit's own probes (`inputs/probe/`, AArch64; `--refresh-inputs` leaves them
+alone) take their Kraken states from `gen/probe_states.py`:
+
+    python3 gen/probe_states.py --kraken-a64 <krakenlitmus_aarch64> \
+        [--alt-a64 <second build> --alt-label "<what it is>"]
+
+and their .cat states from `home/catcheck/herd_states.py --only probe/` (merged
+into `cat_states.json`).
 
 To take the inputs from another Kraken revision:
 

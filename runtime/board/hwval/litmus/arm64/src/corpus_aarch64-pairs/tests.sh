@@ -497,10 +497,10 @@ AArch64 LB+fdata-stp-arr
 "Control for LB+fdata-stxp-arr: STP keeps the false data dependency"
 
 {
- uint64_t f[2]={0,0};
+ uint64_t fa[2]={0,0};
  uint64_t x=0;
- 0:X5=f; 0:X1=x; uint64_t 0:X0=0;
- 1:X5=f; 1:X1=x; uint64_t 1:X2=0;
+ 0:X5=fa; 0:X1=x; uint64_t 0:X0=0;
+ 1:X5=fa; 1:X1=x; uint64_t 1:X2=0;
 }
  P0             | P1          ;
  LDR X0,[X1]    | LDR X2,[X5] ;
@@ -555,10 +555,10 @@ AArch64 LB+fdata-stxp-arr
 "STXP of a value with a false data dependency on the earlier load (array halves): no dependency, LB allowed"
 
 {
- uint64_t f[2]={0,0};
+ uint64_t fa[2]={0,0};
  uint64_t x=0;
- 0:X5=f; 0:X1=x; uint64_t 0:X0=0;
- 1:X5=f; 1:X1=x; uint64_t 1:X2=0;
+ 0:X5=fa; 0:X1=x; uint64_t 0:X0=0;
+ 1:X5=fa; 1:X1=x; uint64_t 1:X2=0;
 }
  P0                 | P1          ;
  LDR X0,[X1]        | LDR X2,[X5] ;

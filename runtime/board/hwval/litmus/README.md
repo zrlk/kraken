@@ -8,7 +8,7 @@ final state the hardware produces that Kraken forbids is a finding.
 | Directory | Machine | Tests |
 |---|---|---|
 | `x86_64-linux/` | any x86-64 Linux (Intel N200, older Intel, AMD) | 291 |
-| `arm64/` | AArch64 Linux user mode with FEAT_LSE2 | 1404 |
+| `arm64/` | AArch64 Linux user mode with FEAT_LSE2 | 1417 |
 
 Each kit has a README with the commands (`./preflight.sh`, `./build.sh`,
 `./run_kit.sh quick`, `./run_kit.sh full`), the expected run time and the file
@@ -18,7 +18,10 @@ Other directories:
 
 - `inputs/`: the `.litmus` files the kits were generated from, copied unchanged
   from Kraken at the revision in `inputs/SOURCE.txt` (`inputs/weakcore/`: WeakCore's
-  litmus suites with their `expected.txt`, `inputs/weakcore/SOURCE.txt`).
+  litmus suites with their `expected.txt`, `inputs/weakcore/SOURCE.txt`), and
+  `inputs/probe/`: the kit's own AArch64 probes (not from Kraken; DSB ST/LD
+  ordering and DMB ST with register write-back), with Kraken's states from
+  `gen/probe_states.py`.
 - `gen/`: the generator (`gen_kits.py`), the litmus7 configurations (`cfg/`),
   the kit scripts (`kit/`) and the kit READMEs (`readme/`). See `REGEN.md`.
 - `home/`: for the comparison at home: `compare.py`, Kraken's final states per

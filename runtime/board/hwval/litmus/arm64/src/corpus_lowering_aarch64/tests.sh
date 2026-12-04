@@ -3803,11 +3803,11 @@ AArch64 TreiberPop+casl+ldapr-addr-casal
 "Treiber pop vs push: push writes n.next then CASL top; pop LDAPR top, address-dependent LDR of next, CASAL top"
 
 {
- uint64_t top=d;
+ uint64_t *top=d;
  uint64_t n[2]={0,0};
  uint64_t d[2]={0,0};
  0:X1=n; 0:X3=top; 0:X4=d;
- 1:X3=top;
+ 1:X3=top; uint64_t *1:X5=0; uint64_t *1:X6=0;
 }
  P0              | P1               ;
  STR X4,[X1,#8]  | LDAPR X5,[X3]    ;
@@ -3833,11 +3833,11 @@ AArch64 TreiberPop+casl+ldar-addr-casal
 "Treiber pop vs push: push writes n.next then CASL top; pop LDAR top, address-dependent LDR of next, CASAL top"
 
 {
- uint64_t top=d;
+ uint64_t *top=d;
  uint64_t n[2]={0,0};
  uint64_t d[2]={0,0};
  0:X1=n; 0:X3=top; 0:X4=d;
- 1:X3=top;
+ 1:X3=top; uint64_t *1:X5=0; uint64_t *1:X6=0;
 }
  P0              | P1               ;
  STR X4,[X1,#8]  | LDAR X5,[X3]     ;
@@ -3863,11 +3863,11 @@ AArch64 TreiberPop+casl+ldr-addr-casal
 "Treiber pop vs push: push writes n.next then CASL top; pop LDR top, address-dependent LDR of next, CASAL top"
 
 {
- uint64_t top=d;
+ uint64_t *top=d;
  uint64_t n[2]={0,0};
  uint64_t d[2]={0,0};
  0:X1=n; 0:X3=top; 0:X4=d;
- 1:X3=top;
+ 1:X3=top; uint64_t *1:X5=0; uint64_t *1:X6=0;
 }
  P0              | P1               ;
  STR X4,[X1,#8]  | LDR X5,[X3]      ;

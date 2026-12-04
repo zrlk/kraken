@@ -10,7 +10,7 @@ python).
 
     cd runtime/board/hwval/litmus/arm64            # or: tar xzf hwval-litmus.tar.gz && cd litmus/arm64
     ./preflight.sh             # checks the tools, gcc -march=armv8.4-a, LSE/RCpc/LSE2
-    ./build.sh                 # compiles 1404 tests (about 4-12 min, depends on cores)
+    ./build.sh                 # compiles 1417 tests (about 4-12 min, depends on cores)
     ./run_kit.sh quick         # about 2-5 min: checks that everything runs
     ./run_kit.sh full          # the measurement: about 90 min (calibrated, see below)
 
@@ -26,11 +26,20 @@ only one). It holds:
   (gcc/as/make versions), `system.txt` (online CPUs, governor, MIDR_EL1 of
   each CPU, os-release), `auxv.txt` (HWCAPs)
 - `run_info.txt` (options, per-corpus times and exit codes), `calibration.txt`
-  (full mode), `MANIFEST.json`, `REFUSED.txt`, `build_FAILED.txt`
+  (full mode), `MANIFEST.json`, `REFUSED.txt`, `build_FAILED.txt` and
+  `build_FAILED_errors.txt` (the compiler's messages for each test that did not
+  build)
 
 To choose the length: `TARGET_MIN=180 ./run_kit.sh full` (minutes), or fix the
 litmus options yourself: `./run_kit.sh full -s 5000 -r 500`.
 Nothing needs root. Close other heavy programs during the full run.
+
+One CPU type at a time: `KIT_PART=0xd81 ./run_kit.sh full` uses only the CPUs
+whose `CPU part` in /proc/cpuinfo (the MIDR part number) is 0xd81, so every
+test thread runs on a core of that type (on a machine with several core types,
+run it once per part; `machine/topology.txt` lists the part of every CPU).
+`run_info.txt` records the part. To run tests on every ordered pair of CPUs
+with each CPU's MIDR in the log, use the pairs kit (`../stress/`).
 
 If preflight warns that a CPU feature is absent from /proc/cpuinfo
 (`atomics` = LSE, `lrcpc` = LDAPR, `ilrcpc` = LDAPUR, `uscat` = LSE2), the
@@ -39,7 +48,7 @@ the `lse2/` tests are not meaningful; the rest still runs.
 
 ## Contents
 
-1404 tests in 16 corpora (`corpora.txt`; `src/<corpus>/` holds litmus7's
+1417 tests in 18 corpora (`corpora.txt`; `src/<corpus>/` holds litmus7's
 output for each: C files, Makefile, tests.sh): `corpus/aarch64` (52),
 `generated/aarch64` (304), `corpus/aarch64-views` (97),
 `corpus/aarch64-noret` (465), `corpus/aarch64-pairs` (76), its `lse2/` (3)
@@ -47,7 +56,12 @@ and `open/` (5), `corpus/lowering/aarch64` (159), its `lse2/` (18) and
 `lse2/open/` (2), and WeakCore's suites (`inputs/weakcore/`, 223 tests):
 `weakcore/aarch64` (51), `weakcore/aarch64-acq` (7), `weakcore/aarch64-lse2`
 (4), `weakcore/aarch64-pair` (12), `weakcore/aarch64-wide` (19),
-`weakcore/gen` (130). litmus7 refused none. (The `hand/` directories are not
+`weakcore/gen` (130), and the kit's own probes (`inputs/probe/`, 13 tests,
+written for the kit, not from Kraken): `probe/dsbst` (7: DSB ST between a store
+and a later load or store, SB/R/MP with DSB LD) and `probe/wb` (6: MP+dmb.st
+with the reader's STR writing back its base register, post-index #0 and #8 and
+pre-index, the reader's LDR writing back, the same store without write-back,
+and the address-dependency control). litmus7 refused none. (The `hand/` directories are not
 included: their files are copies of files in the parent directories.)
 For WeakCore's tests the states file also holds our .cat model's states
 (`aarch64-pair.cat`, or `aarch64-lse2.cat` for the lse2 and wide suites) and
@@ -58,11 +72,20 @@ These cover the acquire/release and LSE forms: LDAR, LDAPR, STLR, CAS*,
 CASP*, SWP*, LD<op>*, ST<op>*, LDXR/STXR/LDXP/STXP, DMB/DSB variants, and the
 16-byte LDP/STP of FEAT_LSE2 (`lse2/`).
 
-Two tests are expected to fail to build, `corpus/aarch64-pairs/LB+fdata-stp-arr`
-and `LB+fdata-stxp-arr`: their location `f` gives a type `f_t` that clashes
-with litmus7's own `f_t`. They are listed in `build/FAILED.txt` and the
-comparison reports them as not run. Every other test compiles (checked here
-with clang for aarch64-linux-gnu, `-march=armv8.4-a`).
+In `corpus/aarch64-pairs/LB+fdata-stp-arr` and `LB+fdata-stxp-arr` the kit
+renames the location `f` to `fa` (litmus7 would name its type `f_t`, which
+clashes with the `f_t` of litmus7's `utils.h`; no observable names it), and in
+the three `TreiberPop+casl+*-addr-casal` tests it declares `top`, `1:X5` and
+`1:X6` as pointers, so litmus7 prints them as location names; Kraken's inputs
+are unchanged (`MANIFEST.json`, `input_fixes`). Every test compiles (checked
+here with clang for aarch64-linux-gnu, `-march=armv8.4-a`).
+
+Address values: an address-valued observable is printed by its location name;
+a value that is no location's start is printed `?unmapped` (litmus7 would stop
+the test) and the comparison counts it as "unmapped address", not a finding.
+128-bit values: litmus7 7.58 prints an `__int128` location's low 64 bits only;
+the kit keeps the high half too and prints the whole unsigned value
+(`MANIFEST.json`, `int128_full`).
 
 CASP register pairs: CASP needs an even/odd pair of consecutive registers,
 but litmus7 7.58 lets the compiler choose the registers, which the assembler
