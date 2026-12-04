@@ -4,6 +4,8 @@
   "corpus_aarch64": {
    "casp_or_mvn_fix": [],
    "dir": "corpus/aarch64",
+   "input_fixes": {},
+   "int128_full": [],
    "refused": {},
    "tests": [
     "corpus/aarch64/2+2W+dmb.sy+po.litmus",
@@ -64,6 +66,8 @@
   "corpus_aarch64-noret": {
    "casp_or_mvn_fix": [],
    "dir": "corpus/aarch64-noret",
+   "input_fixes": {},
+   "int128_full": [],
    "refused": {},
    "tests": [
     "corpus/aarch64-noret/2+2W+cas.zr-dmb.ld+dmb.sy.litmus",
@@ -559,6 +563,11 @@
     "MP+dmb.sy+caspl-rd10.c"
    ],
    "dir": "corpus/aarch64-pairs",
+   "input_fixes": {
+    "corpus/aarch64-pairs/LB+fdata-stp-arr.litmus": "location f renamed fa: litmus7 names its type f_t, which clashes with the f_t of its utils.h (the observables do not name it)",
+    "corpus/aarch64-pairs/LB+fdata-stxp-arr.litmus": "location f renamed fa: litmus7 names its type f_t, which clashes with the f_t of its utils.h (the observables do not name it)"
+   },
+   "int128_full": [],
    "refused": {},
    "tests": [
     "corpus/aarch64-pairs/2+2Wpa+dmb.sy+dmb.syppa.litmus",
@@ -646,6 +655,8 @@
   "corpus_aarch64-pairs_lse2": {
    "casp_or_mvn_fix": [],
    "dir": "corpus/aarch64-pairs/lse2",
+   "input_fixes": {},
+   "int128_full": [],
    "refused": {},
    "tests": [
     "corpus/aarch64-pairs/lse2/CoRR+stp-i128.litmus",
@@ -657,6 +668,8 @@
   "corpus_aarch64-pairs_open": {
    "casp_or_mvn_fix": [],
    "dir": "corpus/aarch64-pairs/open",
+   "input_fixes": {},
+   "int128_full": [],
    "refused": {},
    "tests": [
     "corpus/aarch64-pairs/open/LB+data-stxp-arr.litmus",
@@ -670,6 +683,8 @@
   "corpus_aarch64-views": {
    "casp_or_mvn_fix": [],
    "dir": "corpus/aarch64-views",
+   "input_fixes": {},
+   "int128_full": [],
    "refused": {},
    "tests": [
     "corpus/aarch64-views/2+2W+dmb.st+dsb.st.litmus",
@@ -799,8 +814,31 @@
    ]
   },
   "corpus_lowering_aarch64": {
-   "casp_or_mvn_fix": [],
+   "casp_or_mvn_fix": [
+    "Treiber+cas+ldapr-po.c",
+    "Treiber+cas+ldar-addr.c",
+    "Treiber+casal+ldapr-addr.c",
+    "Treiber+casal+ldapr-po.c",
+    "Treiber+casl+ldapr-addr.c",
+    "Treiber+casl+ldapr-po.c",
+    "Treiber+casl+ldar-addr.c",
+    "Treiber+casl+ldar-po.c",
+    "Treiber+casl+ldr-addr.c",
+    "Treiber+casl+ldr-po.c",
+    "Treiber+dmb.st-cas+ldapr-po.c",
+    "Treiber+dmb.st-cas+ldr-addr.c",
+    "Treiber+stlr-cas+ldar-addr.c",
+    "TreiberPop+casl+ldapr-addr-casal.c",
+    "TreiberPop+casl+ldar-addr-casal.c",
+    "TreiberPop+casl+ldr-addr-casal.c"
+   ],
    "dir": "corpus/lowering/aarch64",
+   "input_fixes": {
+    "corpus/lowering/aarch64/TreiberPop+casl+ldapr-addr-casal.litmus": "pointer types for top, 1:X5 and 1:X6, so litmus7 prints them as addresses (n, d) rather than as numbers",
+    "corpus/lowering/aarch64/TreiberPop+casl+ldar-addr-casal.litmus": "pointer types for top, 1:X5 and 1:X6, so litmus7 prints them as addresses (n, d) rather than as numbers",
+    "corpus/lowering/aarch64/TreiberPop+casl+ldr-addr-casal.litmus": "pointer types for top, 1:X5 and 1:X6, so litmus7 prints them as addresses (n, d) rather than as numbers"
+   },
+   "int128_full": [],
    "refused": {},
    "tests": [
     "corpus/lowering/aarch64/2+2W+dmb.st+dmb.sy.litmus",
@@ -976,19 +1014,21 @@
     "Warning: File \"corpus/lowering/aarch64/Treiber+casl+ldr-po.litmus\" Register x6 has different types: <int> and <int64_t>",
     "Warning: File \"corpus/lowering/aarch64/Treiber+dmb.st-cas+ldapr-po.litmus\" Register x6 has different types: <int> and <int64_t>",
     "Warning: File \"corpus/lowering/aarch64/Treiber+dmb.st-cas+ldr-addr.litmus\" Register x6 has different types: <int> and <int64_t>",
-    "Warning: File \"corpus/lowering/aarch64/Treiber+stlr-cas+ldar-addr.litmus\" Register x6 has different types: <int> and <int64_t>",
-    "Warning: File \"corpus/lowering/aarch64/TreiberPop+casl+ldapr-addr-casal.litmus\" Register x6 has different types: <int> and <int64_t>",
-    "Warning: File \"corpus/lowering/aarch64/TreiberPop+casl+ldar-addr-casal.litmus\" Register x6 has different types: <int> and <int64_t>",
-    "Warning: File \"corpus/lowering/aarch64/TreiberPop+casl+ldr-addr-casal.litmus\" Register x6 has different types: <int> and <int64_t>"
+    "Warning: File \"corpus/lowering/aarch64/Treiber+stlr-cas+ldar-addr.litmus\" Register x6 has different types: <int> and <int64_t>"
    ]
   },
   "corpus_lowering_aarch64_lse2": {
    "casp_or_mvn_fix": [
     "CAS+caspal-arr+casal.c",
     "CoWW+stp+caspal-i128.c",
-    "MP+caspal-i128+ldp.c"
+    "MP+caspal-i128+ldp.c",
+    "CoWW+stp+caspal-i128.c"
    ],
    "dir": "corpus/lowering/aarch64/lse2",
+   "input_fixes": {},
+   "int128_full": [
+    "corpus/lowering/aarch64/lse2/CoWW+stp+caspal-i128.litmus"
+   ],
    "refused": {},
    "tests": [
     "corpus/lowering/aarch64/lse2/CAS+caspal-arr+casal.litmus",
@@ -1028,6 +1068,8 @@
     "MP+caspal-arr+ldp.c"
    ],
    "dir": "corpus/lowering/aarch64/lse2/open",
+   "input_fixes": {},
+   "int128_full": [],
    "refused": {},
    "tests": [
     "corpus/lowering/aarch64/lse2/open/MP+caspal-arr+caspal-rd.litmus",
@@ -1038,6 +1080,8 @@
   "generated_aarch64": {
    "casp_or_mvn_fix": [],
    "dir": "generated/aarch64",
+   "input_fixes": {},
+   "int128_full": [],
    "refused": {},
    "tests": [
     "generated/aarch64/2+2W+dmb.ld+dmb.st.litmus",
@@ -1347,11 +1391,60 @@
    ],
    "warnings": []
   },
+  "probe_dsbst": {
+   "casp_or_mvn_fix": [],
+   "dir": "probe/dsbst",
+   "input_fixes": {},
+   "int128_full": [],
+   "refused": {},
+   "tests": [
+    "probe/dsbst/MP+dmb.st+dsb.ld.litmus",
+    "probe/dsbst/MP+dmb.st+wb.litmus",
+    "probe/dsbst/R+dmb.st+dsb.st.litmus",
+    "probe/dsbst/R+dsb.sts.litmus",
+    "probe/dsbst/SB+dsb.lds.litmus",
+    "probe/dsbst/SB+dsb.st+dsb.sy.litmus",
+    "probe/dsbst/SB+dsb.sts.litmus"
+   ],
+   "warnings": [
+    "Warning: File \"probe/dsbst/MP+dmb.st+wb.litmus\" Register x0 has different types: <int> and <int64_t>",
+    "Warning: File \"probe/dsbst/MP+dmb.st+wb.litmus\" Register x5 has different types: <int> and <int64_t>"
+   ]
+  },
+  "probe_wb": {
+   "casp_or_mvn_fix": [],
+   "dir": "probe/wb",
+   "input_fixes": {},
+   "int128_full": [],
+   "refused": {},
+   "tests": [
+    "probe/wb/MP+dmb.st+addr.litmus",
+    "probe/wb/MP+dmb.st+ldr-wb.litmus",
+    "probe/wb/MP+dmb.st+str-po.litmus",
+    "probe/wb/MP+dmb.st+wb.litmus",
+    "probe/wb/MP+dmb.st+wb8.litmus",
+    "probe/wb/MP+dmb.st+wbpre.litmus"
+   ],
+   "warnings": [
+    "Warning: File \"probe/wb/MP+dmb.st+ldr-wb.litmus\" Register x0 has different types: <int> and <int64_t>",
+    "Warning: File \"probe/wb/MP+dmb.st+ldr-wb.litmus\" Register x5 has different types: <int> and <int64_t>",
+    "Warning: File \"probe/wb/MP+dmb.st+str-po.litmus\" Register x0 has different types: <int> and <int64_t>",
+    "Warning: File \"probe/wb/MP+dmb.st+str-po.litmus\" Register x5 has different types: <int> and <int64_t>",
+    "Warning: File \"probe/wb/MP+dmb.st+wb.litmus\" Register x0 has different types: <int> and <int64_t>",
+    "Warning: File \"probe/wb/MP+dmb.st+wb.litmus\" Register x5 has different types: <int> and <int64_t>",
+    "Warning: File \"probe/wb/MP+dmb.st+wb8.litmus\" Register x0 has different types: <int> and <int64_t>",
+    "Warning: File \"probe/wb/MP+dmb.st+wb8.litmus\" Register x5 has different types: <int> and <int64_t>",
+    "Warning: File \"probe/wb/MP+dmb.st+wbpre.litmus\" Register x0 has different types: <int> and <int64_t>",
+    "Warning: File \"probe/wb/MP+dmb.st+wbpre.litmus\" Register x5 has different types: <int> and <int64_t>"
+   ]
+  },
   "weakcore_aarch64": {
    "casp_or_mvn_fix": [
     "BitOpsValue.c"
    ],
    "dir": "weakcore/aarch64",
+   "input_fixes": {},
+   "int128_full": [],
    "refused": {},
    "tests": [
     "weakcore/aarch64/BitOpsValue.litmus",
@@ -1411,6 +1504,8 @@
   "weakcore_aarch64-acq": {
    "casp_or_mvn_fix": [],
    "dir": "weakcore/aarch64-acq",
+   "input_fixes": {},
+   "int128_full": [],
    "refused": {},
    "tests": [
     "weakcore/aarch64-acq/MP+dmb+rfi-acq.litmus",
@@ -1426,6 +1521,8 @@
   "weakcore_aarch64-lse2": {
    "casp_or_mvn_fix": [],
    "dir": "weakcore/aarch64-lse2",
+   "input_fixes": {},
+   "int128_full": [],
    "refused": {},
    "tests": [
     "weakcore/aarch64-lse2/I-ldp-stp-swapped.litmus",
@@ -1460,6 +1557,8 @@
     "WRC+caspdata+po.c"
    ],
    "dir": "weakcore/aarch64-pair",
+   "input_fixes": {},
+   "int128_full": [],
    "refused": {},
    "tests": [
     "weakcore/aarch64-pair/CASPAtomic.litmus",
@@ -1496,6 +1595,8 @@
     "MPcaspdmbldstp.c"
    ],
    "dir": "weakcore/aarch64-wide",
+   "input_fixes": {},
+   "int128_full": [],
    "refused": {},
    "tests": [
     "weakcore/aarch64-wide/GOneCaspSingle.litmus",
@@ -1542,6 +1643,8 @@
   "weakcore_gen": {
    "casp_or_mvn_fix": [],
    "dir": "weakcore/gen",
+   "input_fixes": {},
+   "int128_full": [],
    "refused": {},
    "tests": [
     "weakcore/gen/2+2W+dmb.st+dmb.sy.litmus",

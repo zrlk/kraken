@@ -11,8 +11,9 @@ Usage:
 Kits (each a directory here, laid out like ../arm64/: src/<corpus>/, corpora.txt, KIT,
 MANIFEST.json, REFUSED.txt and the scripts):
 
-  arm64-pairs          the barrier tests (../inputs/barrier-a64/), AArch64, run on every
-                       ordered pair of CPUs (run_pairs.sh)
+  arm64-pairs          the barrier tests (../inputs/barrier-a64/) and the kit's probes
+                       (../inputs/probe/: DSB ST/LD ordering, DMB ST with register write-back),
+                       AArch64, run on every ordered pair of CPUs (run_pairs.sh)
   x86_64-linux-pairs   the fence tests (../inputs/barrier-x86/), x86-64, likewise
   arm64-second         the whole corpus of ../arm64/ again, generated with litmus7's
                        indirect memory mode, run with a larger stride, random or scan
@@ -230,8 +231,8 @@ def write_states(args):
 # ---- the kits ------------------------------------------------------------------------
 
 KITS = {
-    "arm64-pairs": {"title": "AArch64 barriers on every ordered CPU pair", "cfg": "arm64-pairs.cfg",
-                    "corpora": ["barrier-a64"], "run": "run_pairs.sh"},
+    "arm64-pairs": {"title": "AArch64 barriers and the kit's probes on every ordered CPU pair", "cfg": "arm64-pairs.cfg",
+                    "corpora": ["barrier-a64", "probe/dsbst", "probe/wb"], "run": "run_pairs.sh"},
     "x86_64-linux-pairs": {"title": "x86-64 fences on every ordered CPU pair", "cfg": "x86_64-linux-pairs.cfg",
                            "corpora": ["barrier-x86"], "run": "run_pairs.sh"},
     "arm64-second": {"title": "AArch64 corpus, second pass (indirect memory, stride, affinity, interference)",
@@ -259,8 +260,12 @@ def write_kits(names, litmus7):
         n_in = 0
         for d in kit["corpora"]:
             inc, ref, warn, patched = gen_kits.gen_corpus(litmus7, cfg, d, kit_dir / "src" / gen_kits.corpus_id(d))
+            dest = kit_dir / "src" / gen_kits.corpus_id(d)
             manifest["corpora"][gen_kits.corpus_id(d)] = {"dir": d, "tests": inc, "refused": ref, "warnings": warn,
-                                                          "casp_or_mvn_fix": patched}
+                                                          "casp_or_mvn_fix": patched,
+                                                          "input_fixes": {f: gen_kits.INPUT_FIXES[f][0] for f in inc
+                                                                          if f in gen_kits.INPUT_FIXES},
+                                                          "int128_full": gen_kits.int128_full(inc, dest)}
             n_in += len(inc)
             refused_lines += [f"{f}\t{r}" for f, r in sorted(ref.items())]
             print(f"{name}: {d}: {len(inc)} generated, {len(ref)} refused")

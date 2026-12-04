@@ -105,14 +105,14 @@ inline static void barrier_wait(unsigned int id, unsigned int k, int volatile *b
 /* Context definition */
 /**********************/
 
-typedef uint64_t f_t[2];
+typedef uint64_t fa_t[2];
 
 typedef struct {
 /* Shared variables */
   uint64_t* *x;
-  f_t* *f;
-  f_t *malloc_mem_f;
-  f_t *mem_f;
+  fa_t* *fa;
+  fa_t *malloc_mem_fa;
+  fa_t *mem_fa;
   uint64_t *mem_x;
   int *_idx;
 /* Final content of observed  registers */
@@ -199,12 +199,12 @@ static void just_dump_outcomes(FILE *fhist, hist_t *h) {
 
 static void check_globals(ctx_t *_a) {
   uint64_t *mem_x = _a->mem_x;
-  f_t *mem_f = _a->mem_f;
+  fa_t *mem_fa = _a->mem_fa;
   for (int _i = _a->_p->size_of_test-1 ; _i >= 0 ; _i--) {
     if (rand_bit(&(_a->seed)) && mem_x[_i] != 0) fatal("LB+fdata-stxp-arr, check_globals failed");
-    f_t f_values = {0,0,};
+    fa_t fa_values = {0,0,};
     for (int _j = 0 ; _j < 2 ; _j++) {
-      if (rand_bit(&(_a->seed)) && (mem_f[_i])[_j] != f_values[_j]) fatal("LB+fdata-stxp-arr, check_globals failed");
+      if (rand_bit(&(_a->seed)) && (mem_fa[_i])[_j] != fa_values[_j]) fatal("LB+fdata-stxp-arr, check_globals failed");
     }
   }
   pb_wait(_a->fst_barrier);
@@ -253,7 +253,7 @@ asm __volatile__ (
 "stxp %w[x8],%[x9],%[x9],[%[x5]]\n"
 "#END _litmus_P0\n"
 :[x0] "=&r" (_a->out_0_x0[_i]),[x9] "=&r" (trashed_x9),[x8] "=&r" (trashed_x8),[x7] "=&r" (trashed_x7),[x6] "=&r" (trashed_x6)
-:[x1] "r" (_a->x[_i]),[x5] "r" (_a->f[_i])
+:[x1] "r" (_a->x[_i]),[x5] "r" (_a->fa[_i])
 :"cc","memory"
 );
     }
@@ -290,7 +290,7 @@ asm __volatile__ (
 "str %[x4],[%[x1]]\n"
 "#END _litmus_P1\n"
 :[x2] "=&r" (_a->out_1_x2[_i]),[x4] "=&r" (trashed_x4)
-:[x1] "r" (_a->x[_i]),[x5] "r" (_a->f[_i])
+:[x1] "r" (_a->x[_i]),[x5] "r" (_a->fa[_i])
 :"cc","memory"
 );
     }
@@ -312,7 +312,7 @@ static void shuffle(ctx_t *_a) {
   }
   perm_ints(&(_a->seed),_a->_idx,size_of_test);
   for (int _i = size_of_test-1 ; _i >= 0 ; _i--) {
-    _a->f[_i] = &(_a->mem_f[_a->_idx[_i]]);
+    _a->fa[_i] = &(_a->mem_fa[_a->_idx[_i]]);
   }
 }
 
@@ -327,11 +327,11 @@ static void init(ctx_t *_a) {
   _a->out_0_x0 = malloc_check(size_of_test*sizeof(*(_a->out_0_x0)));
   _a->out_1_x2 = malloc_check(size_of_test*sizeof(*(_a->out_1_x2)));
   _a->x = malloc_check(size_of_test*sizeof(*(_a->x)));
-  _a->f = malloc_check(size_of_test*sizeof(*(_a->f)));
+  _a->fa = malloc_check(size_of_test*sizeof(*(_a->fa)));
   _a->mem_x = malloc_check(size_of_test*sizeof(*(_a->mem_x)));
-  _a->mem_f = malloc_check((size_of_test+1)*sizeof(*(_a->mem_f)));
-  _a->malloc_mem_f = _a->mem_f;
-  _a->mem_f = do_align(_a->mem_f,sizeof(*_a->mem_f));
+  _a->mem_fa = malloc_check((size_of_test+1)*sizeof(*(_a->mem_fa)));
+  _a->malloc_mem_fa = _a->mem_fa;
+  _a->mem_fa = do_align(_a->mem_fa,sizeof(*_a->mem_fa));
   if (_a->_p->do_shuffle) {
     _a->_idx = malloc_check(size_of_test*sizeof(*(_a->_idx)));
     for (int _i = size_of_test-1 ; _i >= 0 ; _i--) {
@@ -340,7 +340,7 @@ static void init(ctx_t *_a) {
   }
   for (int _i = size_of_test-1 ; _i >= 0 ; _i--) {
     _a->x[_i] = &(_a->mem_x[_i]);
-    _a->f[_i] = &(_a->mem_f[_i]);
+    _a->fa[_i] = &(_a->mem_fa[_i]);
   }
   _a->fst_barrier = pb_create(N);
   _a->barrier = malloc_check(size_of_test*sizeof(*(_a->barrier)));
@@ -348,9 +348,9 @@ static void init(ctx_t *_a) {
 
 static void finalize(ctx_t *_a) {
   free((void *)_a->mem_x);
-  free((void *)_a->malloc_mem_f);
+  free((void *)_a->malloc_mem_fa);
   free((void *)_a->x);
-  free((void *)_a->f);
+  free((void *)_a->fa);
   if (_a->_p->do_shuffle) {
     free((void *)_a->_idx);
   }
@@ -364,8 +364,8 @@ static void reinit(ctx_t *_a) {
   if (_a->_p->do_shuffle) shuffle(_a);
   for (int _i = _a->_p->size_of_test-1 ; _i >= 0 ; _i--) {
     *(_a->x[_i]) = 0;
-    f_t f_values = {0,0,};
-    for (int _j = 0 ; _j < 2; _j++) (_a->mem_f[_i])[_j] = f_values[_j];
+    fa_t fa_values = {0,0,};
+    for (int _j = 0 ; _j < 2; _j++) (_a->mem_fa[_i])[_j] = fa_values[_j];
     _a->out_0_x0[_i] = -239487;
     _a->out_1_x2[_i] = -239487;
     _a->barrier[_i] = 0;
@@ -446,7 +446,7 @@ static void postlude(FILE *out,cmd_t *cmd,hist_t *hist,count_t p_true,count_t p_
   fprintf(out,"\nWitnesses\n");
   fprintf(out,"Positive: %" PCTR ", Negative: %" PCTR "\n",p_true,p_false);
   fprintf(out,"Condition %s is %svalidated\n","exists (0:X0=1 /\\ 1:X2=1)",cond ? "" : "NOT ");
-  fprintf(out,"Hash=705e68ede5e5993b9ee21eee7506328b\n");
+  fprintf(out,"Hash=8bc762b7230eae4677ca108a2f64f9c6\n");
   count_t cond_true = p_true;
   count_t cond_false = p_false;
   fprintf(out,"Observation LB+fdata-stxp-arr %s %" PCTR " %" PCTR "\n",!cond_true ? "Never" : !cond_false ? "Always" : "Sometimes",cond_true,cond_false);

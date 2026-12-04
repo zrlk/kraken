@@ -13,6 +13,10 @@
 # ordered pairs. For a pair (I,J), every test runs as ONE instance (-n 1) with thread P0 on
 # CPU I and thread P1 on CPU J (-p I,J, and +fix: litmus7 otherwise permutes which thread
 # function runs on which CPU at every run), under `taskset -c I,J` when taskset exists.
+# Corpora: those of pairs_corpora.txt if the kit has one (the extra kits: their rule-H and
+# misaligned-access tests), else corpora.txt; KIT_CORPORA="probe_dsbst probe_wb" runs only
+# those (src/<corpus>/). The extra kits (../../litmus-extra/*) default to TARGET_MIN 50
+# (AArch64) / 40 (x86-64) and no CAS stress.
 # Results: results/<host>-<cpu model>-<kit>-<mode>-<date>/logs/pair-I-J.log (litmus7's output
 # for every test, after a `KIT-PAIR I J` line and the two CPUs' identity), machine/cpus.txt
 # (MIDR_EL1 and part of every AArch64 CPU; core type of every x86 CPU), and the same name .tar.gz.
@@ -21,6 +25,8 @@ KIT=$(cat KIT)
 MODE=${1:-quick}; [ $# -gt 0 ] && shift
 SIZE=5000; QUICK="-s 1000 -r 1"
 case "$KIT" in
+arm64-extra) TARGET_MIN=${TARGET_MIN:-50}; KIT_CAS=${KIT_CAS:-0}; CAS_MIN=${CAS_MIN:-8}; CASV="casal cas caspal casp"; CASCC="-march=armv8.4-a" ;;
+x86_64-linux-extra) TARGET_MIN=${TARGET_MIN:-40}; KIT_CAS=${KIT_CAS:-0}; CAS_MIN=${CAS_MIN:-3}; CASV="cmpxchg cmpxchg16b"; CASCC="" ;;
 arm64*) TARGET_MIN=${TARGET_MIN:-47}; CAS_MIN=${CAS_MIN:-8}; CASV="casal cas caspal casp"; CASCC="-march=armv8.4-a" ;;
 *)      TARGET_MIN=${TARGET_MIN:-15}; CAS_MIN=${CAS_MIN:-3}; CASV="cmpxchg cmpxchg16b"; CASCC="" ;;
 esac
@@ -29,7 +35,11 @@ model=$(awk -F: '/^model name/ {print $2; exit}' /proc/cpuinfo 2>/dev/null)
 [ -n "$model" ] || model=$(awk -F: '/^CPU part/ {print "part" $2; exit}' /proc/cpuinfo 2>/dev/null)
 model=$(echo "${model:-cpu}" | sed 's/[^A-Za-z0-9][^A-Za-z0-9]*/-/g; s/^-//; s/-$//' | cut -c1-40)
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
-out=results/$host-$model-$KIT-$MODE-$stamp
+case "$KIT" in *-pairs) RUN=$MODE ;; *) RUN=pairs-$MODE ;; esac
+out=results/$host-$model-$KIT-$RUN-$stamp
+if [ -n "${KIT_CORPORA:-}" ]; then CORPORA=$KIT_CORPORA
+elif [ -f pairs_corpora.txt ]; then CORPORA=$(cat pairs_corpora.txt)
+else CORPORA=$(cat corpora.txt); fi
 mkdir -p "$out/logs"
 [ -f build/FAILED.txt ] || { echo "run ./build.sh first"; exit 1; }
 ./machine_info.sh "$out/machine" > /dev/null
@@ -59,8 +69,9 @@ np=$(echo $PL | wc -w)
 [ "$np" -gt 0 ] || { echo "no CPU pairs (one CPU usable?)"; exit 1; }
 TS=""; command -v taskset > /dev/null 2>&1 && TS=yes
 cp KIT MANIFEST.json REFUSED.txt litmus7.cfg "$out/" 2>/dev/null
+echo "$CORPORA" | tr ' ' '\n' | awk 'NF' > "$out/corpora_run.txt"
 cp build/FAILED.txt "$out/build_FAILED.txt" 2>/dev/null
-exes=$(for id in $(cat corpora.txt); do ls src/"$id"/*.exe 2>/dev/null; done)
+exes=$(for id in $CORPORA; do ls src/"$id"/*.exe 2>/dev/null; done)
 n=$(echo "$exes" | awk 'NF' | wc -l)
 first=$(echo $PL | cut -d' ' -f1)
 case "$MODE" in
@@ -92,14 +103,14 @@ command -v timeout > /dev/null 2>&1 && WRAP="timeout $PERTEST"
 { echo "kit: $KIT"; echo "mode: $MODE"; echo "host: $host"; echo "cpu model: $model"
   echo "cpus: $CPUS (KIT_SMT=${KIT_SMT:-0})"; echo "pairs: $np ordered pairs"
   echo "litmus options per pair: -n 1 -p I,J +fix $OPTS"; echo "taskset: ${TS:-absent (litmus7's own affinity only)}"
-  echo "per-test watchdog: ${WRAP:-none}"; echo "tests: $n"; echo "start: $(date -u)"; } > "$out/run_info.txt"
+  echo "per-test watchdog: ${WRAP:-none}"; echo "corpora: $(echo $CORPORA)"; echo "tests: $n"; echo "start: $(date -u)"; } > "$out/run_info.txt"
 cat "$out/run_info.txt"
 t0=$(date +%s); k=0
 for p in $PL; do
   i=${p%,*}; j=${p#*,}; k=$((k + 1))
   log="$out/logs/pair-$i-$j.log"
   { echo "KIT-PAIR $i $j"; echo "KIT-CPU P0 cpu $i $(cpu_id "$i")"; echo "KIT-CPU P1 cpu $j $(cpu_id "$j")"; } > "$log"
-  for id in $(cat corpora.txt); do
+  for id in $CORPORA; do
     if [ -n "$TS" ]; then KIT_WRAP="taskset -c $i,$j $WRAP"; else KIT_WRAP="$WRAP"; fi
     export KIT_WRAP
     (cd "src/$id" && sh ./tests.sh -n 1 -p "$i,$j" +fix $OPTS) >> "$log" 2>> "$out/logs/pair-$i-$j.err"
@@ -108,7 +119,7 @@ for p in $PL; do
 done
 # CAS-counter stress
 part() { cpu_id "$1" | awk '{for (i = 1; i < NF; i++) if ($i == "part" || $i == "type") {print $(i + 1); exit}}'; }
-if [ "${KIT_CAS:-1}" != 0 ]; then
+if [ "${KIT_CAS:-1}" != 0 ] && [ -f casstress.c ]; then
   if gcc -O2 -Wall -pthread $CASCC -o casstress casstress.c > "$out/casstress_build.txt" 2>&1; then
     nv=$(echo $CASV | wc -w); nc=$(echo $CPUS | wc -w)
     runs=$(( (np * 2 + nc) * nv ))

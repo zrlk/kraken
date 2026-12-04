@@ -66,3 +66,28 @@ the results' machine record (`uscat`).
 Kraken's states today come from base (f676c1f2), which makes every access one
 event, so a torn value on a fault row is counted as a finding until `kraken_h`
 is filled in; compare.py says so on the line.
+
+### Every ordered pair of CPUs
+
+The exit condition for loosening a strict-until-tested row is "no tear on any
+core pair". Each extra kit has `run_pairs.sh` (the pairs kits' script,
+`../litmus/stress/kit/`): it runs the rule-H and misaligned-access tests
+(`pairs_corpora.txt`: AArch64 `misalign_a64`, `ruleh_a64`; x86 `split_x86_64`,
+`ruleh_x86_64`) on every ordered pair (I, J) of physical cores, thread P0 on I
+and P1 on J, with each CPU's MIDR part (AArch64) or core type (x86 hybrid) in
+the log:
+
+    ./build.sh && ./run_pairs.sh quick      # a minute: 1000 iterations per test and pair
+    ./run_pairs.sh full                     # calibrated: TARGET_MIN 50 (AArch64), 40 (x86)
+
+Iterations: full mode times a few tests and sets `-s 5000 -r R` so that the
+whole run takes TARGET_MIN minutes. The harness runs about 0.7 million
+iterations a second (measured on an x86-64 development machine), so on an 8-CPU
+Arm machine (56 ordered pairs, 27 tests) each test gets about 2 s, of the
+order of a million iterations, on every pair; on a 4-core x86 (12 pairs, 21
+tests) about 9 s per test and pair. The default `run_kit.sh full` gives each test about 1 million
+iterations in total, on one pair. The split-lock tests stay capped at 200 x 5
+iterations per run (split locks are slow, and the kernel may delay them).
+Compare with `../litmus/stress/home/stress_compare.py RESULTS.tar.gz`: its
+section (4b) lists, per rule-H test, the pairs where it tore, raised SIGBUS or
+completed untorn, and says "no tear on any pair" where none tore.

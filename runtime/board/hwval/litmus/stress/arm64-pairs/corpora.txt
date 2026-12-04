@@ -1,1 +1,3 @@
 barrier-a64
+probe_dsbst
+probe_wb

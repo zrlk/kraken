@@ -4,6 +4,8 @@
   "barrier-a64": {
    "casp_or_mvn_fix": [],
    "dir": "barrier-a64",
+   "input_fixes": {},
+   "int128_full": [],
    "refused": {},
    "tests": [
     "barrier-a64/2+2W+dmb.ish+dmb.sy.litmus",
@@ -330,10 +332,57 @@
     "barrier-a64/SB+pos.litmus"
    ],
    "warnings": []
+  },
+  "probe_dsbst": {
+   "casp_or_mvn_fix": [],
+   "dir": "probe/dsbst",
+   "input_fixes": {},
+   "int128_full": [],
+   "refused": {},
+   "tests": [
+    "probe/dsbst/MP+dmb.st+dsb.ld.litmus",
+    "probe/dsbst/MP+dmb.st+wb.litmus",
+    "probe/dsbst/R+dmb.st+dsb.st.litmus",
+    "probe/dsbst/R+dsb.sts.litmus",
+    "probe/dsbst/SB+dsb.lds.litmus",
+    "probe/dsbst/SB+dsb.st+dsb.sy.litmus",
+    "probe/dsbst/SB+dsb.sts.litmus"
+   ],
+   "warnings": [
+    "Warning: File \"probe/dsbst/MP+dmb.st+wb.litmus\" Register x0 has different types: <int> and <int64_t>",
+    "Warning: File \"probe/dsbst/MP+dmb.st+wb.litmus\" Register x5 has different types: <int> and <int64_t>"
+   ]
+  },
+  "probe_wb": {
+   "casp_or_mvn_fix": [],
+   "dir": "probe/wb",
+   "input_fixes": {},
+   "int128_full": [],
+   "refused": {},
+   "tests": [
+    "probe/wb/MP+dmb.st+addr.litmus",
+    "probe/wb/MP+dmb.st+ldr-wb.litmus",
+    "probe/wb/MP+dmb.st+str-po.litmus",
+    "probe/wb/MP+dmb.st+wb.litmus",
+    "probe/wb/MP+dmb.st+wb8.litmus",
+    "probe/wb/MP+dmb.st+wbpre.litmus"
+   ],
+   "warnings": [
+    "Warning: File \"probe/wb/MP+dmb.st+ldr-wb.litmus\" Register x0 has different types: <int> and <int64_t>",
+    "Warning: File \"probe/wb/MP+dmb.st+ldr-wb.litmus\" Register x5 has different types: <int> and <int64_t>",
+    "Warning: File \"probe/wb/MP+dmb.st+str-po.litmus\" Register x0 has different types: <int> and <int64_t>",
+    "Warning: File \"probe/wb/MP+dmb.st+str-po.litmus\" Register x5 has different types: <int> and <int64_t>",
+    "Warning: File \"probe/wb/MP+dmb.st+wb.litmus\" Register x0 has different types: <int> and <int64_t>",
+    "Warning: File \"probe/wb/MP+dmb.st+wb.litmus\" Register x5 has different types: <int> and <int64_t>",
+    "Warning: File \"probe/wb/MP+dmb.st+wb8.litmus\" Register x0 has different types: <int> and <int64_t>",
+    "Warning: File \"probe/wb/MP+dmb.st+wb8.litmus\" Register x5 has different types: <int> and <int64_t>",
+    "Warning: File \"probe/wb/MP+dmb.st+wbpre.litmus\" Register x0 has different types: <int> and <int64_t>",
+    "Warning: File \"probe/wb/MP+dmb.st+wbpre.litmus\" Register x5 has different types: <int> and <int64_t>"
+   ]
   }
  },
  "kit": "arm64-pairs",
  "kraken_rev": "f676c1f2da991380b7b997cee2fcbe91874c5ac3",
  "litmus7_version": "7.58",
- "title": "AArch64 barriers on every ordered CPU pair"
+ "title": "AArch64 barriers and the kit's probes on every ordered CPU pair"
 }

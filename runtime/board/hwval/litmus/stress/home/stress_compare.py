@@ -7,10 +7,13 @@ Usage:
 
 RESULTS are results tarballs (or their directories) of the kits here:
 
-* a per-pair kit (arm64-pairs, x86_64-linux-pairs; logs/pair-I-J.log): every observed state
-  of every test on every ordered CPU pair is checked against Kraken's states
-  (kraken_states_stress.json, next to this script) and our .cat model's (the same file's
-  "cat" record). Prints:
+* a per-pair run (run_pairs.sh of arm64-pairs, x86_64-linux-pairs, or of the extra kits
+  ../../../litmus-extra/*; logs/pair-I-J.log): every observed state of every test on every
+  ordered CPU pair is checked against Kraken's states (kraken_states_stress.json, next to
+  this script, and ../../home/kraken_states.json and kraken_states_split.json for the
+  probes and the extra kits' tests) and our .cat model's (the same files' "cat" record).
+  A rule-H separating test (a "ruleh" record) is judged per pair as ../../home/compare.py
+  judges it (torn, SIGBUS or completed; finding or information by its row). Prints:
   (1) FINDING: a state Kraken forbids, with the pairs (CPU numbers and parts) and counts;
   (2) CAT-FINDING: a state Kraken allows and our .cat model forbids (a finding against the
       model, not against Kraken);
@@ -18,6 +21,9 @@ RESULTS are results tarballs (or their directories) of the kits here:
       Kraken-allowed states observed (over all pairs), and the count of the test's
       `exists` state (litmus7's positive count) per pair of CPU parts, e.g. 0xd81>0xd81;
   (4) pairs or tests that did not run;
+  (4b) RULE-H PER PAIR: per rule-H test, the pairs where it tore, raised SIGBUS or
+      completed untorn, the iterations, and whether it tore on no pair (the condition
+      for loosening a strict-until-tested row);
   (5) the CAS-counter stress (logs/cas.log): FINDING for every run whose counter is short
       of its successful CASes (a successful CAS that did not write; Kraken forbids it),
       then runs and successful CASes per mode, variant and pair of CPU parts.
@@ -101,11 +107,16 @@ def compare_pairs(dirs, states, out):
     failed = set()
     pairs = set()
     problems = []
+    ruleh = collections.defaultdict(list)                # test -> [(pair, parts, kind, outcome, iterations)]
     for d in dirs:
+        feats = compare.machine_features(d)
         man = d / "MANIFEST.json"
+        run = d / "corpora_run.txt"   # the corpora run_pairs.sh ran (pairs_corpora.txt, KIT_CORPORA)
+        only = set(run.read_text().split()) if run.is_file() else None
         if man.is_file():
-            for c in json.loads(man.read_text())["corpora"].values():
-                expected |= set(c["tests"])
+            for cid, c in json.loads(man.read_text())["corpora"].items():
+                if only is None or cid in only:
+                    expected |= set(c["tests"])
         for f in ("build_FAILED.txt",):
             if (d / f).is_file():
                 failed |= {l.strip() for l in (d / f).read_text().splitlines() if l.strip()}
@@ -120,11 +131,24 @@ def compare_pairs(dirs, states, out):
             parts = f"{part_of(ids.get('P0', ''))}>{part_of(ids.get('P1', ''))}"
             obs = positives(text)
             for test, res in compare.parse_log(text, f.name).items():
+                rec = tests.get(test)
+                if rec and rec.get("ruleh") and rec.get("states") and (
+                        res["histogram"] or (res.get("error") or "").startswith("exit status 77")):
+                    res["features"] = feats
+                    w = compare.obs_widths(test)
+                    kind, verdict, line, bad = compare.ruleh_outcome(test, rec, res, w)
+                    ran[test].add(pair)
+                    for st, n in (bad.items() if kind == "finding" else ()):
+                        findings[(test, st)].append((pair, parts, n))
+                    for st, n in res["states"].items():
+                        seen[test][compare.renorm(st, w)] += n
+                    outcome = line.split(": ", 1)[1].split("; row ")[0]
+                    ruleh[test].append((pair, parts, kind, outcome, sum(res["states"].values()), verdict))
+                    continue
                 if not res["histogram"]:
                     problems.append(f"{test} on pair {pair[0]},{pair[1]}: {res.get('error') or 'no histogram'}")
                     continue
                 ran[test].add(pair)
-                rec = tests.get(test)
                 if rec is None:
                     problems.append(f"{test}: no Kraken states")
                     continue
@@ -184,6 +208,22 @@ def compare_pairs(dirs, states, out):
         p(f"  {t}: {len(ran[t])} of {len(pairs)} pairs")
     for x in sorted(set(problems))[:50]:
         p(f"  {x}")
+    if ruleh:
+        p(f"(4b) RULE-H PER PAIR: {len(ruleh)} tests (a tear is a finding on a one-event or strict-until-tested "
+          "row, and on every row while Kraken H is pending; see ../../home/compare.py)")
+        for test in sorted(ruleh):
+            lst = ruleh[test]
+            torn = [x for x in lst if x[3].startswith("torn")]
+            sig = [x for x in lst if x[3].startswith("SIGBUS")]
+            ok = [x for x in lst if x[3].startswith("completed")]
+            its = sum(x[4] for x in lst)
+            verdict = lst[0][5]
+            tag = "FINDING " if any(x[2] == "finding" for x in lst) else ""
+            p(f"  {tag}{test}: {verdict} under H; {len(lst)} pairs, {its} iterations: torn on {len(torn)}, SIGBUS on "
+              f"{len(sig)}, completed untorn on {len(ok)}"
+              + ("; no tear on any pair" if not torn else "; torn on " + where([(a, b, 1) for a, b, *_ in torn]))
+              + ("; Kraken stricter, evidence for loosening" if not torn and not sig and ok
+                 and "strict until tested" in verdict else ""))
     return len(findings) + compare_cas(dirs, out)
 
 
@@ -382,8 +422,65 @@ def selftest():
         good = n == 1 and all(w in text for w in want)
         print(f"SELFTEST second {'PASS' if good else 'FAIL'}: 1 injected Kraken-forbidden state, coverage vs a first pass")
         ok &= good
+    ok &= selftest_extra_pairs()
     print(f"SELFTEST {'PASS' if ok else 'FAIL'}")
     return 0 if ok else 1
+
+
+def selftest_extra_pairs():
+    """A per-pair run of the AArch64 extra kit's rule-H tests and of the probes (states from
+    ../../home/): on 3 ordered pairs of an LSE2 machine, a tear injected on one pair of a
+    strict-until-tested test, a SIGBUS on one pair of another, and a Kraken-forbidden state
+    on one pair of a probe. While Kraken H is pending all three are findings; the other
+    strict-until-tested tests tore on no pair."""
+    states = load_states(main_states() + [STATES])
+    rh = sorted(t for t, r in states["tests"].items() if t.startswith("ruleh-a64/") and r.get("states"))
+    probes = sorted(t for t, r in states["tests"].items() if t.startswith("probe/") and r.get("states"))
+    tear, sig, probe = ("ruleh-a64/H-a64-LDAR8o4+stlr+ldar.litmus", "ruleh-a64/H-a64-SWP8o4+2W.litmus",
+                        "probe/wb/MP+dmb.st+wb.litmus")
+    if not (tear in rh and sig in rh and probe in probes):
+        print("SELFTEST pairs (rule-H, probes) FAIL: tests missing from the states files")
+        return False
+    with tempfile.TemporaryDirectory() as tmp:
+        d = pathlib.Path(tmp) / "extra"
+        (d / "logs").mkdir(parents=True)
+        (d / "machine").mkdir()
+        (d / "machine/cpuinfo.txt").write_text("Features\t: fp asimd atomics lrcpc uscat\n")
+        (d / "KIT").write_text("arm64-extra\n")
+        (d / "MANIFEST.json").write_text(json.dumps({"corpora": {"ruleh_a64": {"tests": rh, "refused": {}},
+                                                                 "probe": {"tests": probes, "refused": {}}}}))
+        midr = {0: "midr 0x00000000410fd801 part 0xd80", 1: "midr 0x00000000410fd811 part 0xd81",
+                2: "midr 0x00000000410fd821 part 0xd82"}
+        for i, j in ((0, 1), (1, 0), (0, 2)):
+            inj = {tear: "1:X2=4660;"} if (i, j) == (1, 0) else ({probe: "1:X0=1; 1:X5=0;"} if (i, j) == (0, 2) else {})
+            text = synth_log(rh + probes, states, inj)
+            if (i, j) == (0, 1):
+                name = pathlib.Path(sig).stem
+                text = re.sub(rf"(Observation {re.escape(name)} [^\n]*\n)",
+                              rf"\1Harness: SIGBUS (AArch64: an alignment fault)\nKIT: {name}.exe exit status 77\n", text)
+            head = f"KIT-PAIR {i} {j}\nKIT-CPU P0 cpu {i} {midr[i]}\nKIT-CPU P1 cpu {j} {midr[j]}\n"
+            (d / "logs" / f"pair-{i}-{j}.log").write_text(head + text)
+        buf = io.StringIO()
+        n = compare_pairs([d], states, buf)
+    text = buf.getvalue()
+    print(text)
+    want = [f"FINDING {probe}: 1:X0=1; 1:X5=0; observed 9 times on 1 pairs; no cat states; pairs: 0,2 (0xd80>0xd82) x9",
+            f"FINDING {tear}: 1:X2=4660; observed 9 times on 1 pairs",
+            f"FINDING {sig}: SIGBUS=1; observed 1 times on 1 pairs",
+            f"FINDING {tear}: fault (strict until tested) under H; 3 pairs",
+            "torn on 1, SIGBUS on 0, completed untorn on 2; torn on 1,0 (0xd81>0xd80)",
+            f"FINDING {sig}: fault (strict until tested) under H; 3 pairs",
+            "torn on 0, SIGBUS on 1, completed untorn on 2; no tear on any pair\n",
+            "ruleh-a64/H-a64-CASAL8o4+2W.litmus: fault (strict until tested) under H; 3 pairs",
+            "completed untorn on 3; no tear on any pair; Kraken stricter, evidence for loosening"]
+    good = n == 3 and all(w in text for w in want)
+    for w in want:
+        if w not in text:
+            print(f"  missing: {w}")
+    print(f"SELFTEST pairs (rule-H, probes) {'PASS' if good else 'FAIL'}: on 3 pairs, 1 tear and 1 SIGBUS injected "
+          "in strict-until-tested rule-H tests and 1 Kraken-forbidden state in a probe: 3 findings (Kraken H pending); "
+          "the untorn strict-until-tested tests reported as evidence for loosening")
+    return good
 
 
 def main():
@@ -399,10 +496,10 @@ def main():
     n = 0
     with tempfile.TemporaryDirectory() as tmp:
         dirs = [unpack(r, tmp) for r in args.results]
-        pairs = [d for d in dirs if kit_of(d).endswith("-pairs")]
+        pairs = [d for d in dirs if kit_of(d).endswith("-pairs") or any((d / "logs").glob("pair-*.log"))]
         second = [d for d in dirs if d not in pairs]
         if pairs:
-            n += compare_pairs(pairs, load_states([STATES]), sys.stdout)
+            n += compare_pairs(pairs, load_states(main_states() + [STATES]), sys.stdout)
         if second:
             n += compare_second([str(d) for d in second], args.first, load_states(main_states()), sys.stdout, tmp)
     return 1 if n else 0

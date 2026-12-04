@@ -154,12 +154,24 @@ inline static int final_ok(int cond) {
 /**********************/
 /* Outcome collection */
 /**********************/
-#define NOUTS 3
+#define NOUTS 4
 typedef intmax_t outcome_t[NOUTS];
 
 static const int out_1_x0_f = 0 ;
 static const int out_1_x1_f = 1 ;
 static const int x_f = 2 ;
+static const int x_hi_f = 3 ;
+
+/* decimal of the unsigned 128-bit value lo + 2^64 hi (gen_kits.py fix_i128) */
+static char *u128_str(intmax_t lo, intmax_t hi, char *buf) {
+  unsigned __int128 v = ((unsigned __int128)(uint64_t)hi << 64) | (uint64_t)lo;
+  char t[40]; int n = 0;
+  do { t[n++] = '0' + (int)(v % 10); v /= 10; } while (v);
+  for (int i = 0; i < n; i++) buf[i] = t[n - 1 - i];
+  buf[n] = 0;
+  return buf;
+}
+
 
 
 typedef struct hist_t {
@@ -191,7 +203,8 @@ static void merge_hists(hist_t *h0, hist_t *h1) {
 
 
 static void do_dump_outcome(FILE *fhist, intmax_t *o, count_t c, int show) {
-  fprintf(fhist,"%-6"PCTR"%c>1:X0=%"PRIu64"; 1:X1=%"PRIu64"; [x]=%lld;\n",c,show ? '*' : ':',(uint64_t)o[out_1_x0_f],(uint64_t)o[out_1_x1_f],(__int128)o[x_f]);
+  char _b[8][40];
+  fprintf(fhist,"%-6"PCTR"%c>1:X0=%"PRIu64"; 1:X1=%"PRIu64"; [x]=%s;\n",c,show ? '*' : ':',(uint64_t)o[out_1_x0_f],(uint64_t)o[out_1_x1_f],u128_str(o[x_f],o[x_hi_f],_b[0]));
 }
 
 static void just_dump_outcomes(FILE *fhist, hist_t *h) {
@@ -461,6 +474,7 @@ static void *zyva(void *_va) {
       o[out_1_x0_f] = _out_1_x0_i;
       o[out_1_x1_f] = _out_1_x1_i;
       o[x_f] = _x_i;
+      o[x_hi_f] = (intmax_t)((unsigned __int128)_x_i >> 64);
       add_outcome(hist,1,o,cond);
       if (cond) { hist->n_pos++; } else { hist->n_neg++; }
     }

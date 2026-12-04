@@ -502,6 +502,9 @@ def main():
               "-D_GNU_SOURCE -Wall -std=gnu99 -O2 -march=armv8.4-a -pthread", {})
 
 
+# the corpora run_pairs.sh runs on every ordered pair of CPUs (every rule-H separating test)
+PAIRS_CORPORA = ("split_", "ruleh_", "misalign_")
+
 # test paths whose .litmus files are in ../inputs/
 OWN_INPUTS = ("split/", "misalign-a64/", "ruleh-x86/", "ruleh-a64/")
 
@@ -582,6 +585,11 @@ def write_kit(dirname, kitname, title, corpora, states, readme, gccopts, extra_m
     (kit / ".gitignore").write_text("build/\nresults/\n*.exe\n*.o\n*.s\n*.t\n")
     (kit / "KIT").write_text(kitname + "\n")
     (kit / "corpora.txt").write_text("".join(c + "\n" for c in corpora))
+    # every ordered pair of CPUs, for the rule-H and misaligned-access tests: the pairs
+    # kits' run_pairs.sh (../../litmus/stress/kit/), on the corpora of pairs_corpora.txt
+    shutil.copy2(LITGEN.parent / "stress" / "kit" / "run_pairs.sh", kit / "run_pairs.sh")
+    (kit / "run_pairs.sh").chmod(0o755)
+    (kit / "pairs_corpora.txt").write_text("".join(c + "\n" for c in corpora if c.startswith(PAIRS_CORPORA)))
     (kit / "REFUSED.txt").write_text("# none: this harness runs the tests litmus7 refuses\n")
     (kit / "MANIFEST.json").write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n")
     print(f"{kitname}: {sum(len(v) for v in corpora.values())} tests; written to {kit}")

@@ -4,6 +4,8 @@
   "corpus_lowering_x64": {
    "casp_or_mvn_fix": [],
    "dir": "corpus/lowering/x64",
+   "input_fixes": {},
+   "int128_full": [],
    "refused": {
     "corpus/lowering/x64/2+2W+cmpxchgs.litmus": "line 8, characters 20-21: unexpected '(' (in prog)",
     "corpus/lowering/x64/CAS16+cmpxchg16bs.litmus": "line 9, characters 6-16: unexpected 'cmpxchg16b' (in prog)",
@@ -57,6 +59,8 @@
   "corpus_x86": {
    "casp_or_mvn_fix": [],
    "dir": "corpus/x86",
+   "input_fixes": {},
+   "int128_full": [],
    "refused": {},
    "tests": [
     "corpus/x86/2+2W+mfence+po.litmus",
@@ -86,6 +90,8 @@
   "corpus_x86_64": {
    "casp_or_mvn_fix": [],
    "dir": "corpus/x86_64",
+   "input_fixes": {},
+   "int128_full": [],
    "refused": {},
    "tests": [
     "corpus/x86_64/2+2W.litmus",
@@ -122,6 +128,8 @@
   "corpus_x86_64-nt": {
    "casp_or_mvn_fix": [],
    "dir": "corpus/x86_64-nt",
+   "input_fixes": {},
+   "int128_full": [],
    "refused": {},
    "tests": [
     "corpus/x86_64-nt/2+2W+lfence+ponant.litmus",
@@ -225,6 +233,8 @@
   "corpus_x86_64-nt_hand": {
    "casp_or_mvn_fix": [],
    "dir": "corpus/x86_64-nt/hand",
+   "input_fixes": {},
+   "int128_full": [],
    "refused": {},
    "tests": [
     "corpus/x86_64-nt/hand/2+2W+nt-sfences.litmus",
@@ -245,6 +255,8 @@
   "generated_x86_64": {
    "casp_or_mvn_fix": [],
    "dir": "generated/x86_64",
+   "input_fixes": {},
+   "int128_full": [],
    "refused": {},
    "tests": [
     "generated/x86_64/2+2W+mfence+po.litmus",
@@ -292,6 +304,8 @@
   "weakcore_gen-x86": {
    "casp_or_mvn_fix": [],
    "dir": "weakcore/gen-x86",
+   "input_fixes": {},
+   "int128_full": [],
    "refused": {},
    "tests": [
     "weakcore/gen-x86/2+2W+mfence+po.litmus",
@@ -357,6 +371,8 @@
   "weakcore_x86_64": {
    "casp_or_mvn_fix": [],
    "dir": "weakcore/x86_64",
+   "input_fixes": {},
+   "int128_full": [],
    "refused": {},
    "tests": [
     "weakcore/x86_64/CASAtomic.litmus",

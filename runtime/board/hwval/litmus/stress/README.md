@@ -5,9 +5,9 @@ python, no root), each for AArch64 and x86-64 Linux:
 
 | Kit | What it runs | Tests | Time |
 |---|---|---|---|
-| `arm64-pairs/` | every AArch64 barrier in five shapes, on every ordered CPU pair; CAS-counter stress | 322 | full 47 + 8 min, quick about 6 min |
+| `arm64-pairs/` | every AArch64 barrier in five shapes, and the kit's 13 probes, on every ordered CPU pair; CAS-counter stress | 335 | full 47 + 8 min, quick about 6 min |
 | `x86_64-linux-pairs/` | the x86 fences in the same shapes, on every ordered CPU pair; CAS-counter stress | 36 | full 15 + 3 min, quick 2-5 min |
-| `arm64-second/` | the corpus of `../arm64/` again, under harder conditions | 1404 | full 110 min, quick 10 min |
+| `arm64-second/` | the corpus of `../arm64/` again, under harder conditions | 1417 | full 110 min, quick 10 min |
 | `x86_64-linux-second/` | the corpus of `../x86_64-linux/` likewise | 291 | full 110 min, quick 10 min |
 
 Full-mode times are calibrated on the machine (`TARGET_MIN=...` changes them; the CAS stress:
@@ -29,6 +29,13 @@ tarball has the layout of the main kits' (`machine/`, `run_info.txt`, `MANIFEST.
 `KIT-CPU P0|P1 cpu N <identity>`), and `machine/cpus.txt`: the identity of every CPU used
 (AArch64: `midr <MIDR_EL1> part <part>`, from sysfs; x86: `type core|atom` on a hybrid,
 else the model name).
+
+The probes (`../inputs/probe/`: DSB ST/LD ordering, `probe_dsbst`; DMB ST with register
+write-back, `probe_wb`) run in `arm64-pairs/` with the barrier tests. To run only them, with
+more time per pair: `KIT_CORPORA="probe_dsbst probe_wb" TARGET_MIN=20 KIT_CAS=0 ./run_pairs.sh full`.
+The extra kits (`../../litmus-extra/arm64/`, `x86_64-linux/`) have `run_pairs.sh` too: it runs
+their rule-H and misaligned-access tests (`pairs_corpora.txt`) on every ordered pair, see
+`../../litmus-extra/README.md`.
 
 Back home:
 

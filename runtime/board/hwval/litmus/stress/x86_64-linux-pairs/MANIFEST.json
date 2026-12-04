@@ -4,6 +4,8 @@
   "barrier-x86": {
    "casp_or_mvn_fix": [],
    "dir": "barrier-x86",
+   "input_fixes": {},
+   "int128_full": [],
    "refused": {},
    "tests": [
     "barrier-x86/2+2W+lfence+mfence.litmus",
