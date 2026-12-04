@@ -1,0 +1,943 @@
+/*
+ * Kraken EFI stub, x86-64: mark-and-verify at scc_rt_alloc and scc_rt_print
+ * (gcmark_x64.h).
+ */
+#include "gcmark_x64.h"
+
+#include "debug.h"
+#include "devmem_x64.h"  // DevMemPoolRange
+#include "gcroots_x64.h"
+#include "runtime_x64.h"  // SccTcb, KRAKEN_SCC_ABI
+#include "start.h"        // SccStartBlock
+#include "windows_x64.h"  // kTcbWindowBase, kTcbWindowLimit
+#include "x64.h"          // Cpu, readgsqword
+#include "x64_mmu.h"      // AllocatePages
+
+#if !KRAKEN_GC_VERIFY
+#error "gcmark_x64.cc is built only with GC_VERIFY=1 to 5 (build.sh)"
+#endif
+
+// The unit's start block (stub_x64.cc).
+const SccStartBlock* SccGcStartBlock();
+
+// The routines the wrappers run after verifying (runtime_x64.cc).
+KRAKEN_SCC_ABI uint64_t SccRtAlloc(uint64_t h, uint64_t k, uint64_t u);
+KRAKEN_SCC_ABI void SccRtPrint(const uint8_t* p, uint64_t n);
+
+
+/* ----------------------------------------------------------------------
+ * The heap and the side bitmaps
+ * -------------------------------------------------------------------- */
+
+/* scc's object header (Scc/LAYOUT.md section 2; the same constants as
+   runtime_x64.cc's): tag 3 bits (all ones), kind 2, gc 3, n 14, m 14,
+   len 28. */
+constexpr unsigned kHeaderNShift = 8, kHeaderMShift = 22, kHeaderLenShift = 36;
+constexpr uint64_t kHeaderField14 = (uint64_t{1} << 14) - 1;
+constexpr uint64_t kHeaderField28 = (uint64_t{1} << 28) - 1;
+
+/* The header test (Scc/LAYOUT.md section 2, Scc.Obj.isHeader): a word is a
+   header iff its low 3 bits are 111 and it is at least 2^8. No trace word
+   passes it (section 8): references and pinned addresses are 8-aligned or
+   0, a niche slot is at most 6, a niche arm's index is below 256. O(1); it
+   checks the word at base - 8 before the masks below read it. */
+constexpr uint64_t kHeaderTag = 7, kHeaderFloor = uint64_t{1} << kHeaderNShift;
+static bool IsHeader(uint64_t w) {
+  return (w & kHeaderTag) == kHeaderTag && w >= kHeaderFloor;
+}
+
+/* The heap is what SccRtAlloc hands out: this CPU's small_alloc_slab,
+   [small_alloc_slab_start, small_alloc_slab_limit), of which
+   [start, small_alloc_slab) is allocated. A bitmap has one bit per word:
+   bit i stands for the object whose header is the word at start + 8i
+   (its base is start + 8i + 8). Keyed by the header, not the base: an
+   object with no scalar words has its base one past its last word, which
+   may be the end of the slab. The bitmaps are sized from the slab at the
+   first call (the slab holds the whole heap budget, HEAP_MB) and taken from
+   AllocatePages, zeroed. */
+static uint64_t* gBases;  // set: scc_rt_alloc returned this base
+static uint64_t* gMarks;  // set: marked in this collection
+static uint64_t gMapWords;  // words in each bitmap
+static uint64_t gHeapLo;  // 0 until the first call
+
+static void HeapInit() {
+  if (gHeapLo != 0) return;
+  uint64_t lo = readgsqword(offsetof(Cpu, small_alloc_slab_start));
+  uint64_t limit = readgsqword(offsetof(Cpu, small_alloc_slab_limit));
+  gMapWords = ((limit - lo) / 8 + 63) / 64;
+  uint64_t pages = (gMapWords * 8 + 4095) / 4096;
+  gBases = reinterpret_cast<uint64_t*>(AllocatePages(pages));
+  gMarks = reinterpret_cast<uint64_t*>(AllocatePages(pages));
+  gHeapLo = lo;
+}
+
+static uint64_t HeapHi() {
+  return readgsqword(offsetof(Cpu, small_alloc_slab));
+}
+
+static bool TestBit(const uint64_t* map, uint64_t base) {
+  uint64_t i = (base - 8 - gHeapLo) / 8;
+  return (map[i / 64] >> (i % 64)) & 1;
+}
+
+static void SetBit(uint64_t* map, uint64_t base) {
+  uint64_t i = (base - 8 - gHeapLo) / 8;
+  map[i / 64] |= uint64_t{1} << (i % 64);
+}
+
+/* Whether v is a base that scc_rt_alloc returned. */
+static bool IsBase(uint64_t v) {
+  return v % 8 == 0 && v >= gHeapLo + 8 && v <= HeapHi() && TestBit(gBases, v);
+}
+
+static void NoteAlloc(uint64_t base) {
+  if (base % 8 != 0 || base < gHeapLo + 8 || base > HeapHi()) {
+    PANIC("gcverify: scc_rt_alloc returned a base outside the slab");
+  }
+  SetBit(gBases, base);
+}
+
+/* ----------------------------------------------------------------------
+ * Output
+ * -------------------------------------------------------------------- */
+
+static void Hex(uint64_t v) {
+  DisplayString("0x");
+  DisplayUint64(v);
+}
+
+static void Dec(uint64_t v) {
+  char buf[21];
+  int i = 20;
+  buf[i] = 0;
+  do {
+    buf[--i] = static_cast<char>('0' + v % 10);
+    v /= 10;
+  } while (v != 0);
+  DisplayString(buf + i);
+}
+
+static void SignedHex(int64_t v) {
+  DisplayString(v < 0 ? "-" : "+");
+  Hex(v < 0 ? uint64_t{0} - static_cast<uint64_t>(v) : static_cast<uint64_t>(v));
+}
+
+static const char* const kRegNames[16] = {
+    "rax", "rcx", "rdx", "rbx", "rsp", "rbp", "rsi", "rdi",
+    "r8",  "r9",  "r10", "r11", "r12", "r13", "r14", "r15"};
+
+/* At most this many failure and candidate lines per collection; the counts
+   are always complete. */
+constexpr uint64_t kMaxLines = 6;
+
+struct Collection {
+  uint64_t text_start;
+  uint64_t errors, candidates;
+  uint64_t roots, null_roots, heap_roots, stack_roots, runtime_roots, dropped;
+  uint64_t devmem_roots, devmem_trace;  // into the device-memory pool
+  uint64_t interior_args;
+  uint64_t reg_roots, saved_reg_roots, pairs;
+  uint64_t objects, bytes;
+  uint64_t words, hits;
+  uint64_t sp;
+  uint64_t lines;
+};
+
+static bool Line(Collection* c) { return c->lines++ < kMaxLines; }
+
+static void Where(const Collection* c, const SccGcRootLoc& l) {
+  if (l.kind == kSccGcRootRoutineArg) {
+    DisplayString(" routine argument reg ");
+    DisplayString(kRegNames[l.reg]);
+    DisplayString(" at return address ");
+    Hex(l.pc);
+    return;
+  }
+  DisplayString(" frame ");
+  Dec(static_cast<uint64_t>(l.frame));
+  DisplayString(" pc ");
+  Hex(l.pc);
+  DisplayString(" (text+");
+  Hex(l.pc - c->text_start);
+  DisplayString(")");
+  if (l.kind == kSccGcRootSlot || (l.kind == kSccGcRootDerived && l.reg < 0)) {
+    DisplayString(l.frameless ? " slot sp-8" : " slot fp");
+    SignedHex(l.off);
+  } else if (l.reg >= 0 && l.reg < 16) {
+    DisplayString(" reg ");
+    DisplayString(kRegNames[l.reg]);
+  } else {
+    DisplayString(" reg ");
+    Dec(static_cast<uint64_t>(l.reg));
+  }
+}
+
+static void Report(Collection* c, const char* level, const SccGcRootLoc* l,
+                   const char* what, uint64_t v) {
+  if (!Line(c)) return;
+  DisplayString("gcverify:   ");
+  DisplayString(level);
+  DisplayString(" ");
+  DisplayString(what);
+  DisplayString(" ");
+  Hex(v);
+  if (l != nullptr) Where(c, *l);
+  DisplayString("\n");
+}
+
+static void Fail(Collection* c, const SccGcRootLoc* l, const char* what,
+                 uint64_t v) {
+  ++c->errors;
+  Report(c, "ERROR", l, what, v);
+}
+
+/* What a heap-tagged root that is not a recorded base may point at
+   legitimately: memory the runtime owns and never moves or frees, which a
+   collector does not trace (pinned). Returns its name, or nullptr. */
+static const char* RuntimeBlock(const SccTcb* tcb, uint64_t v) {
+  // A TCB, a pinned runtime block (Scc/LAYOUT.md section 7; ThreadId is
+  // its address): TCBs live in their own window (windows_x64.h).
+  (void)tcb;
+  if (v >= kTcbWindowBase && v < kTcbWindowLimit) return "a TCB";
+  // The start block and the kernel's device objects (start.h).
+  const SccStartBlock* sb = SccGcStartBlock();
+  uint64_t s = reinterpret_cast<uint64_t>(sb);
+  if (sb != nullptr && v >= s && v < s + 4096) return "the start block";
+  if (sb != nullptr && v >= sb->devobj_lo && v < sb->devobj_hi) {
+    return "a device object";
+  }
+  return nullptr;
+}
+
+/* Whether v lies in the device-memory pool (devmem_x64.h): memory a unit
+   creates with scc_rt_devmem_create and hands to devices. It is pinned and
+   never collected, and its address may sit in a root or in a trace word (a
+   `Ptr dev`): valid, not traced. */
+static bool InDevMem(uint64_t v) {
+  uint64_t plo, phi;
+  DevMemPoolRange(&plo, &phi);
+  return v >= plo && v < phi;
+}
+
+/* ----------------------------------------------------------------------
+ * Mark
+ * -------------------------------------------------------------------- */
+
+/* The mark stack: bases marked but not yet scanned. When it is full, a
+   newly marked base is not pushed; gOverflow says so, and Drain then
+   rescans every marked object until no push was lost. */
+constexpr uint64_t kMarkStackEntries = 4096;
+static uint64_t gMarkStack[kMarkStackEntries];
+static uint64_t gStackTop;  // entries in gMarkStack
+static bool gOverflow;
+
+static void Mark(uint64_t b) {
+  if (TestBit(gMarks, b)) return;
+  SetBit(gMarks, b);
+  if (gStackTop == kMarkStackEntries) {
+    gOverflow = true;
+    return;
+  }
+  gMarkStack[gStackTop++] = b;
+}
+
+/* Scans the object at base b: counts it, and marks what its trace words
+   refer to. */
+static void Scan(Collection* c, uint64_t b) {
+  uint64_t h = reinterpret_cast<const uint64_t*>(b)[-1];
+  if (!IsHeader(h)) {
+    // A root's object is checked where the root is read (with its frame);
+    // here the base came from a trace word.
+    Fail(c, nullptr, "the word at base - 8 is not a header: object", b);
+    return;
+  }
+  uint64_t n = (h >> kHeaderNShift) & kHeaderField14;
+  uint64_t m = (h >> kHeaderMShift) & kHeaderField14;
+  uint64_t len = (h >> kHeaderLenShift) & kHeaderField28;
+  uint64_t trace = len * m;
+  uint64_t lo = b - 8 - 8 * trace, hi = b + 8 * len * n;
+  if (lo < gHeapLo || hi > HeapHi()) {
+    Fail(c, nullptr, "object extends outside the heap: base", b);
+    return;
+  }
+  ++c->objects;
+  c->bytes += (hi - lo + 15) & ~uint64_t{15};
+  for (uint64_t j = 0; j < trace; ++j) {
+    uint64_t t = reinterpret_cast<const uint64_t*>(b - 16)[-static_cast<int64_t>(j)];
+    if (t == 0) continue;
+    if (!IsBase(t) && InDevMem(t)) {
+      ++c->devmem_trace;
+      continue;
+    }
+    if (!IsBase(t)) {
+      Fail(c, nullptr, "trace word is not a recorded base: object", b);
+      continue;
+    }
+    Mark(t);
+  }
+}
+
+/* Marks everything reachable from the marked objects: drains the mark
+   stack, and while a push was lost to a full stack, rescans every marked
+   object (marking twice is harmless; the object and byte counts are redone
+   from scratch, an error found again in a rescan is counted again). */
+static void Drain(Collection* c) {
+  for (;;) {
+    while (gStackTop != 0) Scan(c, gMarkStack[--gStackTop]);
+    if (!gOverflow) return;
+    gOverflow = false;
+    c->objects = 0;
+    c->bytes = 0;
+    c->devmem_trace = 0;
+    for (uint64_t w = 0; w < gMapWords; ++w) {
+      for (uint64_t m = gMarks[w]; m != 0; m &= m - 1) {
+        Scan(c, gHeapLo + 8 * (64 * w + __builtin_ctzll(m)) + 8);
+        while (gStackTop != 0) Scan(c, gMarkStack[--gStackTop]);
+      }
+    }
+    if (!gOverflow) return;
+  }
+}
+
+/* ----------------------------------------------------------------------
+ * The collection
+ * -------------------------------------------------------------------- */
+
+static uint64_t gCollections, gTotalErrors, gTotalCandidates;
+static SccGcRootIter gIter, gPieceIter;
+
+/* The frame that a stack word at a lies in, found up the frame-pointer
+   chain from the thread's registers (the walk keeps no frame list): the
+   innermost frame i with a < fp_i + 16 (its slots are below its saved fp
+   and return address), its pc and fp; -1 above the outermost frame or if
+   the chain leaves the stack. Frame 0 is at regs->pc with the thread's fp
+   (the thread is blocked in a routine, spec 3.3 case 2); frame i + 1 is at
+   [fp_i + 8] with fp [fp_i]. The chain rises, so it ends. */
+static int64_t FrameOf(const SccTcb* tcb, const SccGcThreadRegs* regs, uint64_t a,
+                       uint64_t* pc, uint64_t* fp) {
+  uint64_t f = regs->gpr[5], p = regs->pc;
+  for (int64_t i = 0;; ++i) {
+    if (f % 8 != 0 || f < tcb->stack_base || f > tcb->stack_top - 16) return -1;
+    if (a < f + 16) {
+      *pc = p;
+      *fp = f;
+      return i;
+    }
+    uint64_t up = reinterpret_cast<const uint64_t*>(f)[0];
+    p = reinterpret_cast<const uint64_t*>(f)[1];
+    if (up <= f) return -1;
+    f = up;
+  }
+}
+
+static void Candidate(Collection* c, const SccGcRootIter* it, uint64_t a,
+                      int reg, uint64_t v) {
+  ++c->candidates;
+  if (!Line(c)) return;
+  DisplayString("gcverify:   WARN candidate: unmarked base ");
+  Hex(v);
+  if (reg >= 0) {
+    DisplayString(" in saved reg ");
+    DisplayString(kRegNames[reg]);
+  } else {
+    DisplayString(" at ");
+    Hex(a);
+    uint64_t pc = 0, fp = 0;
+    int64_t f = FrameOf(it->tcb, it->regs, a, &pc, &fp);
+    if (f < 0) {
+      DisplayString(" above the outermost frame");
+    } else {
+      DisplayString(" frame ");
+      Dec(static_cast<uint64_t>(f));
+      DisplayString(" pc ");
+      Hex(pc);
+      DisplayString(" (text+");
+      Hex(pc - c->text_start);
+      DisplayString(") slot fp");
+      SignedHex(static_cast<int64_t>(a - fp));
+    }
+  }
+  DisplayString("\n");
+}
+
+/* A derived pair (maps version 2): its base must be a recorded base (it is
+   also one of the frame's heap roots, which marks it), and the derived
+   address must lie in the base's object, from its first trace word to one
+   past its last scalar word: [base - 8 - 8*len*m, base + 8*len*n]. */
+static void CheckDerived(Collection* c, const SccGcRootLoc& l) {
+  ++c->pairs;
+  uint64_t b = *l.base_where, d = *l.where;
+  if (!IsBase(b)) {
+    Fail(c, &l, "derived pair: its base is not a recorded base:", b);
+    return;
+  }
+  uint64_t h = reinterpret_cast<const uint64_t*>(b)[-1];
+  if (!IsHeader(h)) {
+    Fail(c, &l, "derived pair: the word at its base - 8 is not a header:", h);
+    return;
+  }
+  uint64_t n = (h >> kHeaderNShift) & kHeaderField14;
+  uint64_t m = (h >> kHeaderMShift) & kHeaderField14;
+  uint64_t len = (h >> kHeaderLenShift) & kHeaderField28;
+  if (d < b - 8 - 8 * len * m || d > b + 8 * len * n) {
+    Fail(c, &l, "derived pair: the derived address is outside its base's object:", d);
+  }
+}
+
+/* The time-stamp counter, ordered after earlier instructions (lfence). Under
+   QEMU's TCG it counts emulated time, so only ratios and orders of
+   magnitude mean anything there. */
+static uint64_t Cycles() {
+  __asm__ volatile("lfence" ::: "memory");
+  return __builtin_ia32_rdtsc();
+}
+
+/* A walk that only visits the roots (it reads each root word), for timing
+   the walk alone: its cycles, and the frames it walked in *frames. With
+   cache set the iterator's one-entry return-address cache is on. */
+static uint64_t TimedWalk(const SccTcb* tcb, SccGcThreadRegs* regs, bool cache,
+                          int64_t* frames) {
+  SccGcRootIter* it = &gIter;
+  it->ignore_saves = KRAKEN_GC_VERIFY == 3;
+  it->pc_cache = cache;
+  uint64_t t0 = Cycles(), sum = 0;
+  int r = SccGcRootsBegin(it, tcb, regs);
+  SccGcRootLoc l;
+  while (r >= 0 && (r = SccGcRootsNext(it, &l)) > 0) {
+    if (r == 1 && l.where != nullptr) sum += *l.where;
+  }
+  uint64_t t1 = Cycles();
+  __asm__ volatile("" : : "r"(sum));  // keep the reads
+  *frames = it->n_frames;
+  return t1 - t0;
+}
+
+/* Whether the thread's frame-pointer chain, from its registers, has more
+   than limit frames (or leaves the stack). Only for the timing below. */
+static bool DeeperThan(const SccTcb* tcb, const SccGcThreadRegs* regs, int64_t limit) {
+  uint64_t f = regs->gpr[5];
+  for (int64_t i = 0; f != 0; ++i) {
+    if (i >= limit || f % 8 != 0 || f < tcb->stack_base || f > tcb->stack_top - 16) return true;
+    uint64_t up = reinterpret_cast<const uint64_t*>(f)[0];
+    if (up != 0 && up <= f) return true;
+    f = up;
+  }
+  return false;
+}
+
+static void PerFrame(uint64_t cycles, int64_t frames) {
+  Dec(cycles);
+  DisplayString(" (");
+  Dec(frames > 0 ? cycles / static_cast<uint64_t>(frames) : 0);
+  DisplayString("/frame)");
+}
+
+/* A root location's fingerprint for the multiset compare of GC_VERIFY=4:
+   its frame, kind, places and the words they hold, mixed (splitmix64). */
+static uint64_t Mix(uint64_t h, uint64_t v) {
+  h += v + 0x9e3779b97f4a7c15ull;
+  h = (h ^ (h >> 30)) * 0xbf58476d1ce4e5b9ull;
+  h = (h ^ (h >> 27)) * 0x94d049bb133111ebull;
+  return h ^ (h >> 31);
+}
+
+static uint64_t Fingerprint(const SccGcRootLoc& l) {
+  uint64_t h = Mix(0, static_cast<uint64_t>(l.frame));
+  h = Mix(h, static_cast<uint64_t>(l.kind) | static_cast<uint64_t>(l.tag) << 8 |
+                 static_cast<uint64_t>(l.rl_done) << 9);
+  h = Mix(h, static_cast<uint64_t>(l.reg));
+  h = Mix(h, static_cast<uint64_t>(l.off));
+  h = Mix(h, reinterpret_cast<uint64_t>(l.where));
+  h = Mix(h, l.where != nullptr ? *l.where : 0);
+  if (l.kind == kSccGcRootDerived) {
+    h = Mix(h, reinterpret_cast<uint64_t>(l.base_where));
+    h = Mix(h, l.base_where != nullptr ? *l.base_where : 0);
+  }
+  return h;
+}
+
+/* The multiset of a walk's root locations: their number, and the sum and
+   xor of their fingerprints; and the frames walked. */
+struct RootSet {
+  uint64_t n, sum, x;
+  int64_t frames;
+  bool refused;
+};
+
+static void Add(RootSet* s, const SccGcRootLoc& l) {
+  uint64_t h = Fingerprint(l);
+  ++s->n;
+  s->sum += h;
+  s->x ^= h;
+}
+
+/* GC_VERIFY=4: the whole walk, then the same walk in pieces of 1 to 7
+   frames (the size cycles from piece to piece and from collection to
+   collection), each piece a new iterator started at the last one's resume
+   point (SccGcRootsBeginAt). The two root multisets must be equal, else an
+   ERROR. GC_VERIFY=5, its negative control: each piece starts with rl[]
+   reset to the register block, as if the resume point had lost where the
+   callee-saved registers were saved, so a walk with save words must then
+   differ. */
+static void CompareChunked(Collection* c, const SccTcb* tcb, SccGcThreadRegs* regs) {
+  RootSet whole = {}, pieces = {};
+  SccGcRootLoc l;
+  SccGcRootIter* it = &gPieceIter;
+  it->ignore_saves = false;
+  it->pc_cache = false;
+  int r = SccGcRootsBegin(it, tcb, regs);
+  while (r >= 0 && (r = SccGcRootsNext(it, &l)) > 0) {
+    if (r == 1) Add(&whole, l);
+  }
+  whole.frames = it->n_frames;
+  whole.refused = r < 0;
+  uint64_t size = gCollections % 7;
+  uint64_t n_pieces = 1;
+  r = SccGcRootsBegin(it, tcb, regs);
+  it->budget = static_cast<int64_t>(size + 1);
+  for (;;) {
+    while (r >= 0 && (r = SccGcRootsNext(it, &l)) > 0 && r != kSccGcRootsPaused) {
+      if (r == 1) Add(&pieces, l);
+    }
+    if (r != kSccGcRootsPaused) break;
+    SccGcResume at;
+    SccGcRootsResumePoint(it, &at);
+    if (KRAKEN_GC_VERIFY == 5) {
+      for (int n = 0; n < 16; ++n) at.rl[n] = &regs->gpr[n];
+    }
+    size = (size + 1) % 7;
+    ++n_pieces;
+    r = SccGcRootsBeginAt(it, tcb, regs, &at);
+    it->budget = static_cast<int64_t>(size + 1);
+  }
+  pieces.frames = it->n_frames;
+  pieces.refused = r < 0;
+  if (whole.n == pieces.n && whole.sum == pieces.sum && whole.x == pieces.x &&
+      whole.frames == pieces.frames && whole.refused == pieces.refused) {
+    return;
+  }
+  ++c->errors;
+  DisplayString("gcverify:   ERROR the walk in ");
+  Dec(n_pieces);
+  DisplayString(" pieces differs from the whole walk: roots ");
+  Dec(pieces.n);
+  DisplayString(" vs ");
+  Dec(whole.n);
+  DisplayString(", frames ");
+  Dec(static_cast<uint64_t>(pieces.frames));
+  DisplayString(" vs ");
+  Dec(static_cast<uint64_t>(whole.frames));
+  DisplayString(whole.sum == pieces.sum && whole.x == pieces.x
+                    ? ", same fingerprints\n"
+                    : ", fingerprints differ\n");
+}
+
+static void Collect(const SccTcb* tcb, SccGcThreadRegs* regs) {
+  Collection c = {};
+  c.sp = regs->gpr[4];
+  for (uint64_t i = 0; i < gMapWords; ++i) gMarks[i] = 0;
+  gStackTop = 0;
+  gOverflow = false;
+  ++gCollections;
+  // 0. The walk alone, timed, without and with the return-address cache.
+  // The minimum of 5 alternating runs of each, since a single run under TCG
+  // depends on what ran before it. Only for stacks of at most 256 frames:
+  // deeper ones would take 10 more walks of the whole stack per collection.
+  int64_t walk_frames = 0, cached_frames = 0;
+  uint64_t walk_cycles = ~0ull, cached_cycles = ~0ull;
+  bool timed = !DeeperThan(tcb, regs, 256);
+  for (int k = 0; timed && k < 5; ++k) {
+    uint64_t w = TimedWalk(tcb, regs, false, &walk_frames);
+    uint64_t wc = TimedWalk(tcb, regs, true, &cached_frames);
+    if (w < walk_cycles) walk_cycles = w;
+    if (wc < cached_cycles) cached_cycles = wc;
+  }
+  // 1. The exact roots.
+  uint64_t t_exact = Cycles();
+  SccGcRootIter* it = &gIter;
+  it->ignore_saves = KRAKEN_GC_VERIFY == 3;  // the second negative control
+  it->pc_cache = false;
+  int r = SccGcRootsBegin(it, tcb, regs);
+  c.text_start = it->unit.text_start;
+  SccGcRootLoc l;
+  while (r >= 0 && (r = SccGcRootsNext(it, &l)) > 0) {
+    if (r == kSccGcRootsFrame) continue;  // a frame begins
+    if (KRAKEN_GC_VERIFY == 2 && l.frame == 0) {  // the negative control
+      ++c.dropped;
+      continue;
+    }
+    if (l.kind == kSccGcRootVector) {
+      Fail(&c, &l, "vector-register root (no vector registers are saved):", 0);
+      continue;
+    }
+    if (l.rl_done) {
+      // Dealt with by whoever started a partial walk (never here: this
+      // walk starts at the thread's own registers).
+      Fail(&c, &l, "a register root already dealt with, in a whole walk:", 0);
+      continue;
+    }
+    if (l.kind == kSccGcRootDerived) {
+      CheckDerived(&c, l);
+      continue;
+    }
+    if (l.kind == kSccGcRootReg) {
+      ++c.reg_roots;
+      if (l.where < &regs->gpr[0] || l.where >= &regs->gpr[16]) ++c.saved_reg_roots;
+    }
+    ++c.roots;
+    uint64_t v = *l.where;
+    if (l.tag == 1) {
+      ++c.stack_roots;
+      if (v < tcb->stack_base || v >= tcb->stack_top) {
+        Fail(&c, &l, "stack-address root outside the stack:", v);
+      }
+    } else if (v == 0) {
+      ++c.null_roots;
+    } else if (IsBase(v)) {
+      ++c.heap_roots;
+      uint64_t h = reinterpret_cast<const uint64_t*>(v)[-1];
+      if (!IsHeader(h)) {
+        Fail(&c, &l, "heap root's word at base - 8 is not a header:", h);
+        continue;
+      }
+      Mark(v);
+    } else if (InDevMem(v)) {
+      ++c.devmem_roots;
+    } else if (RuntimeBlock(tcb, v) != nullptr) {
+      // Pinned runtime memory (main's ThreadId, for one): valid, not
+      // traced; counted only.
+      ++c.runtime_roots;
+    } else if (l.kind == kSccGcRootRoutineArg && v >= gHeapLo && v < HeapHi()) {
+      // A slice handed to a routine: an address inside an object. Format 1
+      // cannot say which object; the routine holds it only for the call.
+      ++c.interior_args;
+      Report(&c, "NOTE", &l, "routine argument inside an object, base unknown:", v);
+    } else {
+      Fail(&c, &l,
+           v >= gHeapLo && v < HeapHi() ? "heap root inside the heap, not a base:"
+                                        : "heap root outside the heap and runtime blocks:",
+           v);
+    }
+  }
+  if (r < 0) {
+    ++c.errors;
+    DisplayString("gcverify:   ERROR walk refused: ");
+    DisplayString(it->error);
+    DisplayString("\n");
+  }
+  int64_t n_frames = it->n_frames;
+  if (KRAKEN_GC_VERIFY >= 4) CompareChunked(&c, tcb, regs);
+  // 2. Mark.
+  uint64_t t_mark = Cycles();
+  Drain(&c);
+  uint64_t t_scan = Cycles();
+  // 3. The conservative scan: the unit's stack from its sp, and its
+  // registers.
+  for (uint64_t a = c.sp; a < tcb->stack_top; a += 8) {
+    uint64_t v = *reinterpret_cast<const uint64_t*>(a);
+    ++c.words;
+    if (!IsBase(v)) continue;
+    ++c.hits;
+    if (!TestBit(gMarks, v)) Candidate(&c, it, a, -1, v);
+  }
+  for (int n = 0; n < 16; ++n) {  // the saved ones (SccGcVerifyAt)
+    uint64_t v = regs->gpr[n];
+    if (n == 4 || !IsBase(v)) continue;
+    ++c.hits;
+    if (!TestBit(gMarks, v)) Candidate(&c, it, 0, n, v);
+  }
+  uint64_t t_end = Cycles();
+  gTotalErrors += c.errors;
+  gTotalCandidates += c.candidates;
+  // TCG's cycle counts depend on the image's layout (its softmmu TLB), so
+  // they are not comparable across builds; under -icount shift=0 they
+  // count guest instructions and are.
+  DisplayString("gcverify:   cycles (TCG: not comparable across builds): walk ");
+  if (timed) {
+    PerFrame(walk_cycles, walk_frames);
+    DisplayString(", walk with the pc cache ");
+    PerFrame(cached_cycles, cached_frames);
+  } else {
+    DisplayString("not timed (more than 256 frames)");
+  }
+  DisplayString(", roots checked ");
+  Dec(t_mark - t_exact);
+  DisplayString(", mark ");
+  Dec(t_scan - t_mark);
+  DisplayString(", scan ");
+  Dec(t_end - t_scan);
+  DisplayString("\n");
+  DisplayString("gcverify: #");
+  Dec(gCollections);
+  DisplayString(" pc +");
+  Hex(regs->pc - c.text_start);
+  DisplayString(" frames ");
+  Dec(static_cast<uint64_t>(n_frames));
+  DisplayString(" roots ");
+  Dec(c.roots);
+  DisplayString(" (heap ");
+  Dec(c.heap_roots);
+  DisplayString(", null ");
+  Dec(c.null_roots);
+  DisplayString(", stack ");
+  Dec(c.stack_roots);
+  DisplayString(", runtime ");
+  Dec(c.runtime_roots);
+  if (c.devmem_roots != 0) {
+    DisplayString(", devmem ");
+    Dec(c.devmem_roots);
+  }
+  if (c.interior_args != 0) {
+    DisplayString(", interior args ");
+    Dec(c.interior_args);
+  }
+  if (c.reg_roots != 0) {
+    DisplayString(", regs ");
+    Dec(c.reg_roots);
+    DisplayString(" (");
+    Dec(c.saved_reg_roots);
+    DisplayString(" in save slots)");
+  }
+  if (c.pairs != 0) {
+    DisplayString(", derived pairs ");
+    Dec(c.pairs);
+  }
+  if (KRAKEN_GC_VERIFY == 2) {
+    DisplayString(", dropped ");
+    Dec(c.dropped);
+  }
+  DisplayString(") marked ");
+  Dec(c.objects);
+  DisplayString(" objects ");
+  Dec(c.bytes);
+  if (c.devmem_trace != 0) {
+    DisplayString(" (devmem trace words ");
+    Dec(c.devmem_trace);
+    DisplayString(")");
+  }
+  DisplayString(" of ");
+  Dec(HeapHi() - gHeapLo);
+  DisplayString(" bytes; scan ");
+  Dec(c.words);
+  DisplayString(" words, hits ");
+  Dec(c.hits);
+  DisplayString(", candidates ");
+  Dec(c.candidates);
+  DisplayString("; errors ");
+  Dec(c.errors);
+  DisplayString("; totals: errors ");
+  Dec(gTotalErrors);
+  DisplayString(", candidates ");
+  Dec(gTotalCandidates);
+  DisplayString("\n");
+}
+
+/* A collection for the unit's call of the routine in slot `slot`, from
+   the slot entry's record (tcb->gprs: the unit's callee-saved registers and
+   its rsp, where [rsp] is its return address) and the routine's arguments.
+   The walk's register block holds those registers and the arguments; the
+   other caller-saved registers are dead across a call and stay 0. A
+   collector that moved objects would rewrite register roots in the block;
+   the callee-saved ones are copied back to tcb->gprs, which the slot entry
+   reloads. */
+static void SccGcVerifyAt(int slot, int nargs, const uint64_t* args) {
+  HeapInit();
+  // GC_VERIFY_EVERY=N (build.sh): collect at every Nth call only.
+  static uint64_t calls;
+  if (++calls % KRAKEN_GC_VERIFY_EVERY != 0) return;
+  uint64_t self;
+  __asm__ volatile("movq %%fs:0, %0" : "=r"(self));  // SccTcb::self
+  SccTcb* tcb = reinterpret_cast<SccTcb*>(self);
+  GprBlock& g = tcb->gprs;
+  static SccGcThreadRegs regs;
+  regs = {};
+  regs.gpr[3] = g.rbx;
+  regs.gpr[5] = g.rbp;
+  regs.gpr[12] = g.r12;
+  regs.gpr[13] = g.r13;
+  regs.gpr[14] = g.r14;
+  regs.gpr[15] = g.r15;
+  regs.pc = *reinterpret_cast<const uint64_t*>(g.rsp);
+  regs.gpr[4] = g.rsp + 8;  // sp after the return
+  static const int kArgRegs[6] = {7, 6, 2, 1, 8, 9};  // rdi rsi rdx rcx r8 r9
+  for (int i = 0; i < nargs; ++i) regs.gpr[kArgRegs[i]] = args[i];
+  regs.blocked = true;
+  regs.routine = slot == kSccRtAlloc ? "scc_rt_alloc" : "scc_rt_print";
+  regs.routine_slot = slot;
+  regs.routine_args = nargs;
+  Collect(tcb, &regs);
+  g.rbx = regs.gpr[3];
+  g.rbp = regs.gpr[5];
+  g.r12 = regs.gpr[12];
+  g.r13 = regs.gpr[13];
+  g.r14 = regs.gpr[14];
+  g.r15 = regs.gpr[15];
+}
+
+KRAKEN_SCC_ABI uint64_t SccGcVerifyAlloc(uint64_t h, uint64_t k, uint64_t u) {
+  const uint64_t args[3] = {h, k, u};
+  SccGcVerifyAt(kSccRtAlloc, 3, args);
+  uint64_t base = SccRtAlloc(h, k, u);
+  NoteAlloc(base);
+  return base;
+}
+
+KRAKEN_SCC_ABI void SccGcVerifyPrint(const uint8_t* p, uint64_t n) {
+  const uint64_t args[2] = {reinterpret_cast<uint64_t>(p), n};
+  SccGcVerifyAt(kSccRtPrint, 2, args);
+  SccRtPrint(p, n);
+}
+
+/* A collection at morestack's call of scc_rt_grow(fp, need) (gcmark_x64.h):
+   fp is morestack's frame pointer, whose record holds the grow stub's frame
+   pointer and the return address into the stub (scc_rt_morestack: pushq
+   %rbp; movq %rsp, %rbp; ...; call scc_rt_grow). The thread counts as
+   blocked in a routine called from the stub: the walk's first frame is the
+   stub's call entry at that return address, with the stub's fp (spec 3.3
+   case 2, 7). Morestack itself has no root. Called by SccGcVerifyGrowEntry
+   on the kernel stack, with the unit's callee-saved registers in tcb->gprs. */
+extern "C" KRAKEN_SCC_ABI void SccGcVerifyGrow(uint64_t fp) {
+  HeapInit();
+  uint64_t self;
+  __asm__ volatile("movq %%fs:0, %0" : "=r"(self));  // SccTcb::self
+  SccTcb* tcb = reinterpret_cast<SccTcb*>(self);
+  GprBlock& g = tcb->gprs;
+  static SccGcThreadRegs regs;
+  regs = {};
+  regs.gpr[3] = g.rbx;
+  regs.gpr[12] = g.r12;
+  regs.gpr[13] = g.r13;
+  regs.gpr[14] = g.r14;
+  regs.gpr[15] = g.r15;
+  const uint64_t* rec = reinterpret_cast<const uint64_t*>(fp);
+  regs.gpr[5] = rec[0];   // the stub's fp
+  regs.pc = rec[1];       // the return address into the stub
+  regs.gpr[4] = fp + 16;  // sp in the stub after morestack returns
+  regs.blocked = true;
+  regs.routine = "scc_rt_morestack (scc_rt_grow)";
+  regs.routine_slot = kSccRtGrow;
+  regs.routine_args = 0;  // morestack's arguments are no roots
+  Collect(tcb, &regs);
+  g.rbx = regs.gpr[3];
+  g.r12 = regs.gpr[12];
+  g.r13 = regs.gpr[13];
+  g.r14 = regs.gpr[14];
+  g.r15 = regs.gpr[15];
+}
+
+/* Breakpoint collections (gcmark_x64.h): GC_VERIFY_BP (build.sh) lists text
+   offsets of the unit, KRAKEN_GC_BP_SITES. SccGcBpInstall puts an int3 at
+   each before the unit runs (its text is mapped writable, stub_x64.cc,
+   LoadRawUnit) and points the IDT's vector 3 at SccGcBpEntry. A hit
+   collects for the thread running at the site's pc (spec 3.3 case 1: not
+   blocked, the trap frame's registers, sp and pc), on the interrupt stack
+   (IST 1), then puts the byte back and resumes at the site: each site fires
+   once. */
+#ifndef KRAKEN_GC_BP_SITES
+#define KRAKEN_GC_BP_SITES
+#endif
+static const uint64_t kBpSites[] = {KRAKEN_GC_BP_SITES};
+static constexpr int kBpN = sizeof(kBpSites) / sizeof(kBpSites[0]);
+static uint64_t gBpAddr[kBpN > 0 ? kBpN : 1];
+static uint8_t gBpByte[kBpN > 0 ? kBpN : 1];
+
+extern InterruptDescriptor64* gLongModeIDT;  // stub_x64.cc
+extern "C" void SccGcBpEntry();
+
+extern "C" void SccGcBpInstall() {
+  if (kBpN == 0) return;
+  SccGcUnit u;
+  if (SccGcFindUnit(gRawUnitCode.code_lo, &u) != 0) {
+    DisplayString("gcverify: breakpoints: the unit's tables are refused; none planted\n");
+    return;
+  }
+  for (int i = 0; i < kBpN; ++i) {
+    uint8_t* a = reinterpret_cast<uint8_t*>(u.text_start + kBpSites[i]);
+    gBpAddr[i] = reinterpret_cast<uint64_t>(a);
+    gBpByte[i] = *a;
+    *reinterpret_cast<volatile uint8_t*>(a) = 0xcc;  // int3
+    DisplayString("gcverify: breakpoint planted at text+");
+    Hex(kBpSites[i]);
+    DisplayString("\n");
+  }
+  uint64_t h = reinterpret_cast<uint64_t>(&SccGcBpEntry);
+  InterruptDescriptor64& d = gLongModeIDT[3];
+  d.offset_1 = h & 0xffff;
+  d.offset_2 = (h >> 16) & 0xffff;
+  d.offset_3 = static_cast<uint32_t>(h >> 32);
+}
+
+/* A breakpoint hit (SccGcBpEntry): g holds the 16 general registers in
+   their numbering (g[4] unused), frame the CPU's frame (rip after the int3,
+   cs, rflags, rsp, ss). Collects at the site, puts its byte back and moves
+   rip back onto it. An int3 at no site halts. */
+extern "C" KRAKEN_SCC_ABI void SccGcBpHit(uint64_t* g, uint64_t* frame) {
+  uint64_t pc = frame[0] - 1;
+  int i = 0;
+  while (i < kBpN && gBpAddr[i] != pc) ++i;
+  if (i == kBpN) {
+    DisplayString("gcverify: int3 at no breakpoint site: ");
+    Hex(pc);
+    DisplayString("\n");
+    for (;;) __asm__ volatile("cli; hlt");
+  }
+  *reinterpret_cast<volatile uint8_t*>(pc) = gBpByte[i];
+  frame[0] = pc;
+  HeapInit();
+  uint64_t self;
+  __asm__ volatile("movq %%fs:0, %0" : "=r"(self));  // SccTcb::self
+  SccTcb* tcb = reinterpret_cast<SccTcb*>(self);
+  static SccGcThreadRegs regs;
+  regs = {};
+  for (int n = 0; n < 16; ++n) regs.gpr[n] = g[n];
+  regs.gpr[4] = frame[3];
+  regs.pc = pc;
+  regs.blocked = false;
+  DisplayString("gcverify: breakpoint at text+");
+  Hex(kBpSites[i]);
+  DisplayString(" sp ");
+  Hex(frame[3]);
+  DisplayString(" fp ");
+  Hex(g[5]);
+  DisplayString("\n");
+  Collect(tcb, &regs);
+  for (int n = 0; n < 16; ++n) {
+    if (n != 4) g[n] = regs.gpr[n];
+  }
+}
+
+/* Vector 3 under GC_VERIFY_BP, on IST 1 (interrupts off): the general
+   registers pushed in reverse numbering so that rsp points at g[0], then
+   SccGcBpHit(g, frame) on a 16-aligned stack, and back with iretq. */
+__asm__(".text\n"
+        ".globl SccGcBpEntry\nSccGcBpEntry:\n"
+        "  pushq %r15\n  pushq %r14\n  pushq %r13\n  pushq %r12\n"
+        "  pushq %r11\n  pushq %r10\n  pushq %r9\n  pushq %r8\n"
+        "  pushq %rdi\n  pushq %rsi\n  pushq %rbp\n  pushq $0\n"
+        "  pushq %rbx\n  pushq %rdx\n  pushq %rcx\n  pushq %rax\n"
+        "  movq %rsp, %rdi\n  leaq 128(%rsp), %rsi\n"
+        "  movq %rsp, %rbx\n  andq $-16, %rsp\n"
+        "  callq SccGcBpHit\n"
+        "  movq %rbx, %rsp\n"
+        "  popq %rax\n  popq %rcx\n  popq %rdx\n  popq %rbx\n  addq $8, %rsp\n"
+        "  popq %rbp\n  popq %rsi\n  popq %rdi\n  popq %r8\n  popq %r9\n"
+        "  popq %r10\n  popq %r11\n  popq %r12\n  popq %r13\n  popq %r14\n  popq %r15\n"
+        "  iretq\n");
+
+/* Slot 10's table word under GC_VERIFY: as a slot entry (runtime_x64.cc,
+   SccKabiEntry<n>), store the unit's callee-saved registers and rsp in the
+   TCB's block and call SccGcVerifyGrow(fp) from the kernel stack's top,
+   keeping fp and need; then go back to the unit's stack, reload the
+   registers and jump to SccRtGrow with the unit's arguments as they were. */
+__asm__(".text\n"
+        ".globl SccGcVerifyGrowEntry\nSccGcVerifyGrowEntry:\n"
+        "  movq %rbx, %fs:184\n  movq %rbp, %fs:208\n  movq %r12, %fs:256\n"
+        "  movq %r13, %fs:264\n  movq %r14, %fs:272\n  movq %r15, %fs:280\n"
+        "  movq %rsp, %fs:216\n  movq %gs:0, %rsp\n"
+        "  pushq %rdi\n  pushq %rsi\n"
+        "  callq SccGcVerifyGrow\n"
+        "  popq %rsi\n  popq %rdi\n"
+        "  movq %fs:216, %rsp\n"
+        "  movq %fs:184, %rbx\n  movq %fs:208, %rbp\n  movq %fs:256, %r12\n"
+        "  movq %fs:264, %r13\n  movq %fs:272, %r14\n  movq %fs:280, %r15\n"
+        "  jmp SccRtGrow\n");

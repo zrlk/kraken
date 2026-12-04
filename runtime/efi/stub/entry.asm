@@ -141,15 +141,20 @@ IdleLoopEnd:
   ; RIP           <- Top of stack for iretq.
   ; Error code
   ; Vector number <- RSP
+; A CPU exception (vectors 0-31), on the IST 1 stack: [rsp] the vector,
+; [rsp + 8] the error code (0 for the vectors without one), then the CPU's
+; frame, rip first. TrapStub (stub_x64.cc; Microsoft convention) reports it
+; in a trap frame and halts this CPU; it does not return.
+        extern TrapStub
 isr_stub:
-  ; int 3
-  mov rax, [rsp]
-  mov rbx, [rsp + 8]
-  mov rcx, 0xCAFEF00D
-  mov rdx, cr2
+  mov rcx, [rsp]       ; vector
+  mov rdx, [rsp + 8]   ; error code
+  mov r8, [rsp + 16]   ; rip
+  mov r9, cr2
+  and rsp, -16
+  sub rsp, 32          ; the callee's shadow space
+  call TrapStub
   jmp $
-  ; add rsp, 0x10
-  ; iretq
 
 extern InterruptStub
 
@@ -187,6 +192,54 @@ isr_standard_stub:
   pop rcx
   pop rax
   add rsp, 0x10 ; pop vector qword
+  iretq
+
+; A page fault (vector 14), on the IST 1 stack: [rsp] 14, [rsp + 8] the
+; error code, [rsp + 16] rip. StackPageFault (stack_x64.cc; Microsoft
+; convention) maps the page if it is an uncommitted page of the running
+; thread's tier-2 stack, and then the faulting instruction runs again;
+; anything else goes to isr_stub, a trap frame and a halt. The registers the
+; convention lets StackPageFault change (rax, rcx, rdx, r8-r11, xmm0-xmm5)
+; are saved around it.
+        extern StackPageFault
+isr_page_fault:
+  push rax
+  push rcx
+  push rdx
+  push r8
+  push r9
+  push r10
+  push r11             ; rsp = 0 (mod 16): the CPU's frame, the error code,
+  sub rsp, 0x60        ; the vector and 7 registers
+  movdqa [rsp], xmm0
+  movdqa [rsp + 0x10], xmm1
+  movdqa [rsp + 0x20], xmm2
+  movdqa [rsp + 0x30], xmm3
+  movdqa [rsp + 0x40], xmm4
+  movdqa [rsp + 0x50], xmm5
+  mov rcx, cr2
+  mov rdx, [rsp + 0x60 + 64]  ; the error code
+  mov r8, [rsp + 0x60 + 72]   ; rip
+  sub rsp, 32          ; the callee's shadow space
+  call StackPageFault
+  add rsp, 32
+  movdqa xmm0, [rsp]
+  movdqa xmm1, [rsp + 0x10]
+  movdqa xmm2, [rsp + 0x20]
+  movdqa xmm3, [rsp + 0x30]
+  movdqa xmm4, [rsp + 0x40]
+  movdqa xmm5, [rsp + 0x50]
+  add rsp, 0x60
+  test al, al
+  pop r11
+  pop r10
+  pop r9
+  pop r8
+  pop rdx
+  pop rcx
+  pop rax              ; pop leaves the flags as test set them
+  jz isr_stub          ; not a stack page: [rsp] is the vector, as isr_stub wants
+  add rsp, 16          ; the vector and the error code
   iretq
 
 %macro ISR_STANDARD 1
@@ -236,7 +289,11 @@ isr_standard_stub:
   ISR_ERR 11       ; #NP Segment not present - Fault
   ISR_ERR 12       ; #SS Stack segment fault - Fault
   ISR_ERR 13       ; #GP General protection fault - Fault
-  ISR_ERR 14       ; #PF Page fault - Fault
+  ; 14 #PF Page fault - Fault: isr_page_fault (below)
+  global InitIsr14
+  InitIsr14:
+    push qword 14
+    jmp isr_page_fault
   ISR_NOERR 15     ;     Mystery
   ISR_NOERR 16     ; #MF Math fault x87 - Fault
   ISR_ERR 17       ; #AC Alignment check - Fault (arr: 0)

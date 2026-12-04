@@ -165,15 +165,22 @@ alignas(64) uint64_t gSecondObject[8] = {kDeviceObjectMagic};
 void DevMemSelfTest(const VirtioNetFn& fn, uint64_t dev) {
   DisplayString("devmem selftest: start\n");
   // The routines as a unit gets them: a routine table of 17 slots,
-  // checked and filled by the loader's own functions.
+  // checked and filled by the loader's own functions. The table's words are
+  // the slot entries (runtime_x64.cc, SccKabiEntry), which need a unit
+  // thread; with none yet, the test calls the routine each slot's entry
+  // calls (KabiRoutine), after checking the table holds the entries.
   auto* table = reinterpret_cast<SccUnitKabi*>(AllocatePages(1));
   table->magic = kSccUnitKabiMagic;
   table->slot_count = kSccKabiSlotCount;
   bool table_ok = CheckUnitKabi(table);
   if (table_ok) FillUnitKabi(table);
-  Check(table_ok && table->slot_count == 17, "a routine table of 17 slots is accepted and filled");
+  bool filled = table_ok;
+  for (uint64_t n = 0; filled && n < kSccKabiSlotCount; ++n) {
+    filled = table->routine[n] == gKabi.routine[n];
+  }
+  Check(filled && table->slot_count == 17, "a routine table of 17 slots is accepted and filled");
   if (!table_ok) return;
-  auto slot = [&](SccKabiSlot n) { return reinterpret_cast<uint64_t>(table->routine[n]); };
+  auto slot = [&](SccKabiSlot n) { return reinterpret_cast<uint64_t>(KabiRoutine(n)); };
   Create = reinterpret_cast<CreateFn>(slot(kSccRtDevmemCreate));
   Map = reinterpret_cast<MapFn>(slot(kSccRtDevmemMap));
   Unmap = reinterpret_cast<UnmapFn>(slot(kSccRtDevmemUnmap));

@@ -47,6 +47,28 @@
 #         SccDumpSafePoint) each time the unit calls scc_rt_alloc or
 #         scc_rt_print, and one synthetic dump at the unit's entry; the
 #         default (0) prints none (qemu_smoke.py --gc-dump checks it).
+# RAW_UNIT_RELOAD_TEST=1 (x64) makes the stub load the raw unit a second
+#         time after the first, which the loader must refuse: there is one
+#         unit window (stub/windows_x64.h); qemu_smoke.py --reload-test
+#         checks the refusal. The default (0) loads it once.
+# GC_VERIFY=1 makes the x64 image mark and verify at each call of
+#         scc_rt_alloc and scc_rt_print (stub/gcmark_x64.h): it walks the
+#         thread's roots from the unit's GC tables, marks what they reach,
+#         and checks the marks against a conservative scan of the stack;
+#         lines start "gcverify: ". GC_VERIFY=2 and 3 are its negative
+#         controls: the walk leaves out the innermost frame's map entry (2),
+#         or ignores the save words of maps version 2 (3). GC_VERIFY=4 also
+#         walks the roots in pieces of 1 to 7 frames and checks that the
+#         pieces give the same roots as the whole walk; 5 is its negative
+#         control (each piece forgets where registers were saved). The default
+#         (0) builds neither, and the image is the same as without the flag.
+#         Not with GC_DUMP=1 (qemu_smoke.py --gc-verify checks it).
+#         GC_VERIFY_EVERY=N (default 1) collects at every Nth call only.
+#         It also collects at each call of scc_rt_grow (from morestack,
+#         walking from the grow stub's call). GC_VERIFY_BP="off ..." (hex
+#         or decimal text offsets of the unit, with GC_VERIFY) also plants a
+#         one-shot breakpoint at each and collects there for the thread
+#         running at that pc (stub/gcmark_x64.h).
 # DEVMEM_POOL_MB=N (1 to 64, default 4) sets the size of the x64 image's
 #         device-memory pool (stub/devmem_x64.h), reserved at boot, from
 #         which units create the memory they hand to devices.
@@ -103,7 +125,25 @@ if [ ! -f "$RAW_UNIT" ]; then echo "RAW_UNIT: no such file: $RAW_UNIT" >&2; exit
 RAW_UNIT=$(cd "$(dirname "$RAW_UNIT")" && pwd)/$(basename "$RAW_UNIT")
 RAW_UNIT_START=${RAW_UNIT_START:-none}
 GC_DUMP=${GC_DUMP:-0}
+RAW_UNIT_RELOAD_TEST=${RAW_UNIT_RELOAD_TEST:-0}
+case "$RAW_UNIT_RELOAD_TEST" in 0|1) ;; *) echo "RAW_UNIT_RELOAD_TEST: 0 or 1, not $RAW_UNIT_RELOAD_TEST" >&2; exit 2 ;; esac
 case "$GC_DUMP" in 0|1) ;; *) echo "GC_DUMP: 0 or 1, not $GC_DUMP" >&2; exit 2 ;; esac
+GC_VERIFY=${GC_VERIFY:-0}
+case "$GC_VERIFY" in 0|1|2|3|4|5) ;; *) echo "GC_VERIFY: 0 to 5, not $GC_VERIFY" >&2; exit 2 ;; esac
+GC_VERIFY_EVERY=${GC_VERIFY_EVERY:-1}
+if ! [[ "$GC_VERIFY_EVERY" =~ ^[1-9][0-9]{0,5}$ ]]; then
+  echo "GC_VERIFY_EVERY: 1 to 999999, not $GC_VERIFY_EVERY" >&2; exit 2
+fi
+GC_VERIFY_BP=${GC_VERIFY_BP:-}
+for o in $GC_VERIFY_BP; do
+  [[ "$o" =~ ^(0x[0-9a-fA-F]{1,8}|[0-9]{1,9})$ ]] || { echo "GC_VERIFY_BP: text offsets, not $o" >&2; exit 2; }
+done
+if [ -n "$GC_VERIFY_BP" ] && [ "$GC_VERIFY" = 0 ]; then
+  echo "GC_VERIFY_BP needs GC_VERIFY" >&2; exit 2
+fi
+if [ "$GC_VERIFY" != 0 ] && [ "$GC_DUMP" != 0 ]; then
+  echo "GC_VERIFY and GC_DUMP both take the alloc and print slots: set one" >&2; exit 2
+fi
 BOARD_IOMMU_CHECK=${BOARD_IOMMU_CHECK:-0}
 case "$BOARD_IOMMU_CHECK" in 0|1) ;; *) echo "BOARD_IOMMU_CHECK: 0 or 1, not $BOARD_IOMMU_CHECK" >&2; exit 2 ;; esac
 BOARD_IOMMU_DEVICE=${BOARD_IOMMU_DEVICE:-10ec:8168}
@@ -217,7 +257,10 @@ isa_config() {
   # with x64_mmu.cc, runtime_x64.cc and pci_x64.cc on x64.
   srcs=(stub debug "stub_$1")
   if [ "$1" = x64 ]; then
-    srcs+=(x64_mmu runtime_x64 pci_x64 dmar_x64 devmem_x64 board_check_x64 gctab_x64)
+    srcs+=(x64_mmu runtime_x64 stack_x64 pci_x64 dmar_x64 devmem_x64 board_check_x64 gctab_x64 gcroots_x64)
+    if [ "$GC_VERIFY" != 0 ]; then
+      srcs+=(gcmark_x64)
+    fi
     if [ "$DEVMEM_SELFTEST" = 1 ]; then
       d=$d-devmem
       srcs+=(devmem_selftest_x64)
@@ -228,6 +271,12 @@ isa_config() {
     cflags+=("-DKRAKEN_RAW_UNIT=\"$RAW_UNIT\"")
     cflags+=("-DKRAKEN_RAW_UNIT_START=$RAW_UNIT_START_KIND" "${RTL_FUNCTION_FLAGS[@]}")
     cflags+=("-DKRAKEN_GC_DUMP=$GC_DUMP")
+    cflags+=("-DKRAKEN_RAW_UNIT_RELOAD_TEST=$RAW_UNIT_RELOAD_TEST")
+    cflags+=("-DKRAKEN_GC_VERIFY=$GC_VERIFY")
+    cflags+=("-DKRAKEN_GC_VERIFY_EVERY=$GC_VERIFY_EVERY")
+    if [ -n "$GC_VERIFY_BP" ]; then
+      cflags+=("-DKRAKEN_GC_BP_SITES=$(echo $GC_VERIFY_BP | tr ' ' ',')")
+    fi
     cflags+=("-DKRAKEN_DEVMEM_POOL_MB=$DEVMEM_POOL_MB")
     cflags+=("-DKRAKEN_HEAP_MB=$HEAP_MB")
     cflags+=("-DKRAKEN_BOARD_IOMMU_CHECK=$BOARD_IOMMU_CHECK")

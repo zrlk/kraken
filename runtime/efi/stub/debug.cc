@@ -7,21 +7,57 @@
 #include "x64.h"
 #endif
 
+#if defined(__x86_64__)
+/* One byte to COM1, as it is. */
+static void SerialPutByte(uint8_t b) {
+  while ((inb(0x3f8 + 5) & 0x20) == 0) {
+  }
+  outb(0x3f8, b);
+}
+
+/* The serial port's owner: 0 when free, else the owning CPU's initial APIC
+   ID plus one (CPUID leaf 1, so that it works before the per-CPU records
+   exist). Held for a frame and for each DisplayChars call's bytes, with
+   interrupts masked, so that a frame is never split. A CPU that already
+   owns it (a fault or PANIC while it sends) goes on without waiting. */
+static volatile uint32_t gSerialOwner = 0;
+struct SerialHold {
+  bool taken;
+  bool interrupts_were_on;
+};
+static SerialHold SerialAcquire() {
+  bool on = (readrflags() & 0x200) != 0;
+  disable_interrupts();
+  uint32_t a, b, c, d;
+  __cpuid(1, a, b, c, d);
+  uint32_t me = (b >> 24) + 1;
+  if (__atomic_load_n(&gSerialOwner, __ATOMIC_RELAXED) == me) return {false, on};
+  uint32_t free = 0;
+  while (!__atomic_compare_exchange_n(&gSerialOwner, &free, me, false, __ATOMIC_ACQUIRE,
+                                      __ATOMIC_RELAXED)) {
+    free = 0;
+    cpu_relax();
+  }
+  return {true, on};
+}
+static void SerialRelease(SerialHold h) {
+  if (h.taken) __atomic_store_n(&gSerialOwner, 0, __ATOMIC_RELEASE);
+  if (h.interrupts_were_on) __asm__ volatile("sti" ::: "memory");
+}
+#endif
+
 /* Echoes the framebuffer's text to COM1 (x64 only): ASCII as is, '?' for
    other code points (the port takes bytes; a code point's low byte would be
-   garbage), and "\r\n" for a newline, as a serial terminal needs. */
+   garbage), and "\r\n" for a newline, as a serial terminal needs. So the
+   kernel's text never puts a byte of 0x80 or more on the port (see
+   "Serial frames", debug.h). */
 static void SerialPutc(uint32_t c) {
 #if defined(__x86_64__)
-  auto put = [](uint8_t b) {
-    while ((inb(0x3f8 + 5) & 0x20) == 0) {
-    }
-    outb(0x3f8, b);
-  };
   if (c == '\n') {
-    put('\r');
-    put('\n');
+    SerialPutByte('\r');
+    SerialPutByte('\n');
   } else {
-    put(c < 0x80 ? static_cast<uint8_t>(c) : '?');
+    SerialPutByte(c < 0x80 ? static_cast<uint8_t>(c) : '?');
   }
 #else
   (void)c;
@@ -303,6 +339,15 @@ void DisplayString(const char* st) {
 }
 
 void DisplayChars(const char* st, uint64_t n) {
+  ScreenChars(st, n);
+#if defined(__x86_64__)
+  SerialHold h = SerialAcquire();
+  for (uint64_t i = 0; i < n; ++i) SerialPutc(st[i]);
+  SerialRelease(h);
+#endif
+}
+
+void ScreenChars(const char* st, uint64_t n) {
   const char* end = st + n;
   while (st < end) {
     char c = st[0];
@@ -326,12 +371,47 @@ void DisplayChars(const char* st, uint64_t n) {
       }
       gCursorX += w;
     }
-    // Once per character, when it is consumed: a glyph that does not fit
-    // goes round the loop again (above), and must not reach the port twice.
-    SerialPutc(c);
     ++st;
   }
 }
+
+#if defined(__x86_64__)
+/* The CRC-32 of zlib (reflected polynomial 0xEDB88320), one byte at a time:
+   crc starts at 0xFFFFFFFF and the result is its complement. */
+static uint32_t Crc32Byte(uint32_t crc, uint8_t b) {
+  crc ^= b;
+  for (int i = 0; i < 8; ++i) crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1)));
+  return crc;
+}
+
+static uint32_t gSerialFrameSeq = 0;  // the next frame's seq; under the port
+
+void SerialFrame(SerialFrameKind kind, const void* p, uint64_t n) {
+  SerialHold h = SerialAcquire();
+  uint8_t head[1 + 4 + 8];
+  head[0] = kind;
+  for (int i = 0; i < 4; ++i) head[1 + i] = static_cast<uint8_t>(gSerialFrameSeq >> (8 * i));
+  for (int i = 0; i < 8; ++i) head[5 + i] = static_cast<uint8_t>(n >> (8 * i));
+  ++gSerialFrameSeq;
+  uint32_t crc = 0xFFFFFFFFu;
+  SerialPutByte(kSerialFrameStart);
+  for (uint8_t b : head) {
+    SerialPutByte(b);
+    crc = Crc32Byte(crc, b);
+  }
+  const uint8_t* bytes = static_cast<const uint8_t*>(p);
+  for (uint64_t i = 0; i < n; ++i) {
+    SerialPutByte(bytes[i]);
+    crc = Crc32Byte(crc, bytes[i]);
+  }
+  crc = ~crc;
+  for (int i = 0; i < 4; ++i) SerialPutByte(static_cast<uint8_t>(crc >> (8 * i)));
+  SerialPutByte(kSerialFrameEnd);
+  SerialRelease(h);
+}
+#else
+void SerialFrame(SerialFrameKind, const void*, uint64_t) {}
+#endif
 
 void DisplayUint64(uint64_t v) {
   char st[17];

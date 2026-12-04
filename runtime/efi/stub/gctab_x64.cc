@@ -5,6 +5,7 @@
 #include "gctab_x64.h"
 
 #include "debug.h"
+#include "gcroots_x64.h"
 #include "runtime_x64.h"  // SccTcb
 #include "x64.h"          // Cpu, readgsqword
 
@@ -14,8 +15,12 @@ static uint64_t Rel(const int64_t* word) {
   return reinterpret_cast<uint64_t>(word) + static_cast<uint64_t>(*word);
 }
 
-static const int64_t* Roots(const SccGcMaps* m) {
-  return reinterpret_cast<const int64_t*>(&m->entries[m->n_entries]);
+static const SccGcMapEntry* Entry(const SccGcUnit* u, uint64_t i) {
+  return &u->maps->entries[i];
+}
+
+static const int64_t* Roots(const SccGcUnit* u) {
+  return reinterpret_cast<const int64_t*>(Entry(u, u->maps->n_entries));
 }
 
 static const uint64_t* Nexts(const SccGcSuccs* s) {
@@ -34,6 +39,10 @@ constexpr int64_t kVregBase = 64, kVlanes = 8;
 static bool RegOk(int64_t n) {
   return (n >= 0 && n < 32) || (n >= kVregBase && n < kVregBase + kVlanes * 32);
 }
+static bool CalleeSaved(int64_t n) { return n == 3 || (n >= 12 && n <= 15); }
+/* Save words (version 2): w = 64*off + n, n = w mod 64 (Euclidean). */
+static int64_t SaveReg(int64_t w) { return ((w % 64) + 64) % 64; }
+static int64_t SaveOff(int64_t w) { return (w - SaveReg(w)) / 64; }
 
 /* ---------------------------------------------------------------------- */
 /* Output helpers. Every line printed here stays under about 120 characters,
@@ -79,14 +88,16 @@ int SccGcFindUnit(uint64_t pc, SccGcUnit* u) {
   const int64_t* w =
       reinterpret_cast<const int64_t*>((pc | (kSccGcGranule - 1)) - 7);
   if (Rel(w) != reinterpret_cast<uint64_t>(d)) return kSccGcRefused;
-  if (d->magic != kSccGcMagic || d->version != 1) return kSccGcRefused;
+  if (d->magic != kSccGcMagic) return kSccGcRefused;
+  if (d->version == 1) return kSccGcOldTables;
+  if (d->version != kSccGcDescVersion) return kSccGcRefused;
   u->desc = d;
   u->text_start = Rel(&d->text_start);
   u->text_end = Rel(&d->text_end);
   if (pc < u->text_start || pc >= u->text_end) return kSccGcRefused;
   u->maps = reinterpret_cast<const SccGcMaps*>(Rel(&d->maps));
   u->succs = reinterpret_cast<const SccGcSuccs*>(Rel(&d->succs));
-  if (u->maps->version != 1) return kSccGcRefused;
+  if (u->maps->version != 2) return kSccGcOldTables;
   u->ms_start = d->ms_start != 0 ? Rel(&d->ms_start) : 0;
   u->ms_ret = d->ms_ret != 0 ? Rel(&d->ms_ret) : 0;
   return 0;
@@ -101,10 +112,10 @@ static void Lookup(const SccGcUnit* u, uint64_t pc, uint64_t* lo,
   uint64_t a = 0, b = m->n_entries;
   while (a < b) {
     uint64_t mid = a + (b - a) / 2;
-    if (m->entries[mid].pt < off) a = mid + 1; else b = mid;
+    if (Entry(u, mid)->pt < off) a = mid + 1; else b = mid;
   }
   *lo = a;
-  while (b < m->n_entries && m->entries[b].pt == off && b - a < 2) b++;
+  while (b < m->n_entries && Entry(u, b)->pt == off && b - a < 2) b++;
   *hi = b;
 }
 
@@ -117,6 +128,50 @@ bool SccGcIsMapKey(const SccGcUnit* u, uint64_t addr) {
 
 enum class Ctx { kOwnPc, kBlockedInRoutine, kCallerFrame };
 
+/* Whether entry x is well formed (section 3.5, and the checks in
+   SccGcChooseEntry's comment, gctab_x64.h). */
+static bool EntryOk(const SccGcUnit* u, const SccGcMapEntry* x) {
+  const SccGcMaps* m = u->maps;
+  uint64_t k = x->kind & kSccGcKindMask;
+  if ((x->kind & ~(kSccGcKindMask | kSccGcFramelessBit)) != 0 ||
+      k > kSccGcRet || x->first_root > m->n_roots ||
+      x->n_roots > m->n_roots - x->first_root) {
+    return false;
+  }
+  uint64_t n_saves = x->n_saves;
+  uint64_t left = m->n_roots - x->first_root - x->n_roots;
+  if (x->n_derived > left / 2 || n_saves > left - 2 * x->n_derived ||
+      n_saves > kSccGcMaxSaves ||
+      (n_saves != 0 && (x->kind & kSccGcFramelessBit) != 0)) {
+    return false;
+  }
+  const int64_t* w = Roots(u) + x->first_root;
+  if (k == kSccGcCall) {  // U5: no stack address in a register across a call
+    for (uint64_t i = 0; i < x->n_roots; ++i) {
+      if (!RootIsSlot(w[i]) && RootTag(w[i]) == 1 && CalleeSaved(RootReg(w[i]))) {
+        return false;
+      }
+    }
+  }
+  for (uint64_t i = 0; i < x->n_derived; ++i) {
+    int64_t d = w[x->n_roots + 2 * i], b = w[x->n_roots + 2 * i + 1];
+    if (RootTag(d) != 0 || RootTag(b) != 0) return false;
+    bool listed = false;
+    for (uint64_t j = 0; j < x->n_roots && !listed; ++j) listed = w[j] == b;
+    if (!listed) return false;
+  }
+  uint64_t seen = 0;
+  for (uint64_t i = 0; i < n_saves; ++i) {
+    int64_t s = w[x->n_roots + 2 * x->n_derived + i];
+    int64_t n = SaveReg(s);
+    if (!CalleeSaved(n) || (seen >> n & 1) != 0 || SaveOff(s) % 8 != 0) {
+      return false;
+    }
+    seen |= uint64_t{1} << n;
+  }
+  return true;
+}
+
 /* The entry that applies at pc in context ctx (scc_gc_choose, section 3.3):
    1 with *e set (and *slots_only for a call entry), 0 when there is none
    (kOwnPc: not a safe point, drive; otherwise refuse), kSccGcRefused on a
@@ -126,18 +181,13 @@ enum class Ctx { kOwnPc, kBlockedInRoutine, kCallerFrame };
    other safe point; a unit without one has no safe point there. */
 static int Choose(const SccGcUnit* u, uint64_t pc, Ctx ctx,
                   const SccGcMapEntry** e, bool* slots_only) {
-  const SccGcMaps* m = u->maps;
   if (pc < u->text_start || pc >= u->text_end) return 0;
   uint64_t lo, hi;
   Lookup(u, pc, &lo, &hi);
   for (uint64_t i = lo; i < hi; i++) {
-    const SccGcMapEntry* x = &m->entries[i];
+    const SccGcMapEntry* x = Entry(u, i);
     uint64_t k = x->kind & kSccGcKindMask;
-    if ((x->kind & ~(kSccGcKindMask | kSccGcFramelessBit)) != 0 ||
-        k > kSccGcRet || x->n_derived != 0 || x->first_root > m->n_roots ||
-        x->n_roots > m->n_roots - x->first_root) {
-      return kSccGcRefused;
-    }
+    if (!EntryOk(u, x)) return kSccGcRefused;
     if (ctx == Ctx::kOwnPc && (k == kSccGcBlockEntry || k == kSccGcRet)) {
       *e = x;
       *slots_only = false;
@@ -274,32 +324,6 @@ static void Pc(const DumpCx* cx, uint64_t pc) {
   DisplayString(")");
 }
 
-/* The caller of the frame whose record is at fp (spec 3.4): *fp_out =
-   [fp], and *ra = [fp + 8] unless [fp] is 0, where the chain ends and the
-   word above the record is not read (the entry frame's record may be the
-   stack's top word: AllocThread starts a thread at rsp = stack_top, with no
-   return address above it). False, after printing why, if a word read is
-   outside the thread's stack. */
-static bool Caller(const DumpCx* cx, uint64_t fp, uint64_t* fp_out,
-                   uint64_t* ra) {
-  if (!InStack(cx, fp, 8)) {
-    DisplayString("gcdump: REFUSED: fp ");
-    Hex(fp);
-    DisplayString(" outside this thread's stack\n");
-    return false;
-  }
-  *fp_out = reinterpret_cast<const uint64_t*>(fp)[0];
-  if (*fp_out == 0) return true;
-  if (!InStack(cx, fp, 16)) {
-    DisplayString("gcdump: REFUSED: the return address above fp ");
-    Hex(fp);
-    DisplayString(" is outside this thread's stack\n");
-    return false;
-  }
-  *ra = reinterpret_cast<const uint64_t*>(fp)[1];
-  return true;
-}
-
 /* One root's value: its tag, and what it points into. */
 static void Value(const DumpCx* cx, uint64_t v, int tag) {
   Hex(v);
@@ -358,60 +382,6 @@ static void Target(const DumpCx* cx, uint64_t v) {
   }
 }
 
-static bool DumpRoots(DumpCx* cx, const SccGcUnit* u, const SccGcMapEntry* e,
-                      bool slots_only, uint64_t fp, const SccGcThreadRegs* r) {
-  const int64_t* roots = Roots(u->maps);
-  for (uint64_t i = 0; i < e->n_roots; i++) {
-    int64_t w = roots[e->first_root + i];
-    int tag = RootTag(w);
-    if (RootIsSlot(w)) {
-      int64_t off = RootOff(w);
-      uint64_t a = fp + static_cast<uint64_t>(off);
-      DisplayString("gcdump:   slot fp");
-      SignedHex(off);
-      DisplayString(" @");
-      Hex(a);
-      if (!InStack(cx, a, 8)) {
-        DisplayString(" REFUSED: outside this thread's stack\n");
-        return false;
-      }
-      DisplayString(" = ");
-      Value(cx, *reinterpret_cast<const uint64_t*>(a), tag);
-      DisplayString("\n");
-      ++cx->roots;
-      continue;
-    }
-    int64_t n = RootReg(w);
-    if (!RegOk(n)) {
-      DisplayString("gcdump:   REFUSED: register number ");
-      Dec(static_cast<uint64_t>(n));
-      DisplayString(" (spec 3.5)\n");
-      return false;
-    }
-    if (slots_only) continue;  // a call entry's registers are not read (3.3)
-    DisplayString("gcdump:   reg ");
-    if (n < 16) {
-      DisplayString(kRegNames[n]);
-      DisplayString(" = ");
-      Value(cx, r->gpr[n], tag);
-    } else if (n < 32) {
-      Dec(static_cast<uint64_t>(n));
-      DisplayString(" REFUSED: not an x86-64 register\n");
-      return false;
-    } else {
-      DisplayString("xmm");
-      Dec(static_cast<uint64_t>((n - kVregBase) / kVlanes));
-      DisplayString(" lane ");
-      Dec(static_cast<uint64_t>((n - kVregBase) % kVlanes));
-      DisplayString(tag ? " (stack address)" : " (heap reference)");
-      DisplayString(": vector registers are not passed to this dump");
-    }
-    DisplayString("\n");
-    ++cx->roots;
-  }
-  return true;
-}
-
 static void Frame(const DumpCx* cx, int n, uint64_t pc,
                   const SccGcMapEntry* e, bool slots_only, uint64_t fp) {
   static const char* const kKind[3] = {"block entry (0)", "call (1)",
@@ -431,6 +401,24 @@ static void Frame(const DumpCx* cx, int n, uint64_t pc,
   DisplayString("\n");
 }
 
+/* Where a root word of a frame is, for the dump: a slot as fp+off (at a
+   frameless entry sp-8+off, SccGcFrame::base), a register by name. */
+static void Place(bool is_slot, int64_t reg, int64_t off, bool frameless) {
+  if (is_slot) {
+    DisplayString(frameless ? "slot sp-8" : "slot fp");
+    SignedHex(off);
+  } else if (reg >= 0 && reg < 16) {
+    DisplayString("reg ");
+    DisplayString(kRegNames[reg]);
+  } else {
+    DisplayString("reg ");
+    Dec(static_cast<uint64_t>(reg));
+  }
+}
+
+/* The dump is a walk of the root iterator (gcroots_x64.h), so that it
+   lists exactly what a collector visits; refusals print the iterator's
+   reason. */
 int SccDumpSafePoint(const SccTcb* tcb, const SccGcThreadRegs* r) {
   DumpCx cx;
   cx.tcb = tcb;
@@ -457,97 +445,109 @@ int SccDumpSafePoint(const SccTcb* tcb, const SccGcThreadRegs* r) {
   DisplayString(r->blocked ? "blocked in a routine at return address pc "
                              "(spec 3.3 case 2)\n"
                            : "running at pc (spec 3.3 case 1)\n");
-  SccGcUnit u;
-  int f = SccGcFindUnit(pc, &u);
-  if (f < 0) {
-    DisplayString(f == kSccGcNotInUnit
-                      ? "gcdump: REFUSED: pc is not in the loaded unit's code\n"
-                      : "gcdump: REFUSED: the unit's tables (spec 1, 3.5)\n");
+  // Static: the dump runs on the unit's stack. One thread at a time
+  // (debug).
+  static SccGcRootIter it;
+  static SccGcThreadRegs regs;
+  regs = *r;
+  int k = SccGcRootsBegin(&it, tcb, &regs);
+  cx.text_start = it.unit.text_start;
+  uint64_t pairs = 0, saves = 0;
+  SccGcRootLoc l;
+  while (k == 0 || k == 1 || k == kSccGcRootsFrame) {
+    k = SccGcRootsNext(&it, &l);
+    if (k == kSccGcRootsFrame) {
+      const SccGcFrame& f = it.cur;
+      Frame(&cx, static_cast<int>(it.n_frames - 1), f.pc, f.entry, f.slots_only, f.fp);
+      uint64_t ns = f.entry->n_saves;
+      const int64_t* w = SccGcRootWords(&it.unit) + f.entry->first_root +
+                         f.entry->n_roots + 2 * f.entry->n_derived;
+      for (uint64_t j = 0; j < ns; ++j) {
+        int64_t reg, off;
+        SccGcDecodeSave(w[j], &reg, &off);
+        DisplayString("gcdump:   save: the caller's ");
+        DisplayString(kRegNames[reg]);
+        DisplayString(" is in slot fp");
+        SignedHex(off);
+        DisplayString("\n");
+        ++saves;
+      }
+      continue;
+    }
+    if (k != 1) break;
+    switch (l.kind) {
+      case kSccGcRootRoutineArg:
+        continue;  // printed after the frames, from r
+      case kSccGcRootSlot:
+        DisplayString(l.frameless ? "gcdump:   slot (frameless) sp-8" : "gcdump:   slot fp");
+        SignedHex(l.off);
+        DisplayString(" @");
+        Hex(reinterpret_cast<uint64_t>(l.where));
+        DisplayString(" = ");
+        Value(&cx, *l.where, l.tag);
+        break;
+      case kSccGcRootReg:
+        DisplayString("gcdump:   reg ");
+        DisplayString(kRegNames[l.reg]);
+        if (l.where < &regs.gpr[0] || l.where >= &regs.gpr[16]) {
+          DisplayString(" (in a callee's save slot @");
+          Hex(reinterpret_cast<uint64_t>(l.where));
+          DisplayString(")");
+        }
+        DisplayString(" = ");
+        Value(&cx, *l.where, l.tag);
+        break;
+      case kSccGcRootVector:
+        DisplayString("gcdump:   reg xmm");
+        Dec(static_cast<uint64_t>((l.reg - kVregBase) / kVlanes));
+        DisplayString(" lane ");
+        Dec(static_cast<uint64_t>((l.reg - kVregBase) % kVlanes));
+        DisplayString(l.tag ? " (stack address)" : " (heap reference)");
+        DisplayString(": vector registers are not passed to this dump");
+        break;
+      case kSccGcRootDerived:
+        DisplayString("gcdump:   derived ");
+        Place(l.reg < 0, l.reg, l.off, l.frameless);
+        DisplayString(" = ");
+        Hex(*l.where);
+        DisplayString(", base ");
+        Place(l.base_is_slot, l.base_reg, l.base_off, l.frameless);
+        DisplayString(" = ");
+        Hex(*l.base_where);
+        DisplayString(", offset ");
+        SignedHex(static_cast<int64_t>(*l.where - *l.base_where));
+        DisplayString("\n");
+        ++pairs;
+        continue;  // a pair is not counted as a root
+    }
+    DisplayString("\n");
+    ++cx.roots;
+  }
+  if (k < 0) {
+    DisplayString("gcdump: REFUSED: ");
+    DisplayString(it.error);
+    DisplayString("\n");
     return -1;
   }
-  cx.text_start = u.text_start;
-  const SccGcMapEntry* e;
-  bool slots_only = false;
-  int frames = 0;
-  uint64_t ra = pc;
-  if (!r->blocked) {
-    int in_ms = InMorestack(&u, pc, fp, sp);
-    if (in_ms != 0 && pc != u.ms_ret) {
-      DisplayString(in_ms < 0 ? "gcdump: REFUSED: the tables (spec 3.5)\n"
-                              : "gcdump: REFUSED: inside morestack's dynamic "
-                                "extent; drive it to ms_ret first (spec 7)\n");
-      return -1;
-    }
-    int c = Choose(&u, pc, Ctx::kOwnPc, &e, &slots_only);
-    if (c != 1) {
-      DisplayString(c < 0 ? "gcdump: REFUSED: the tables (spec 3.5)\n"
-                          : "gcdump: REFUSED: pc is not a safe point for a "
-                            "running thread; drive it (spec 4.2)\n");
-      return -1;
-    }
-    bool frameless = (e->kind & kSccGcFramelessBit) != 0;
-    Frame(&cx, frames, pc, e, slots_only, fp);
-    if (!DumpRoots(&cx, &u, e, slots_only, fp, r)) return -1;
-    ++frames;
-    if (frameless) {
-      // ra at [sp], fp unchanged (spec 3.4 step 1). Read only if there is a
-      // caller frame to look up.
-      if (fp != 0) {
-        if (!InStack(&cx, sp, 8)) {
-          DisplayString("gcdump: REFUSED: sp outside this thread's stack\n");
-          return -1;
-        }
-        ra = *reinterpret_cast<const uint64_t*>(sp);
-      }
-    } else if (!Caller(&cx, fp, &fp, &ra)) {
-      return -1;
-    }
-  }
-  bool blocked = r->blocked;
-  while (fp != 0) {  // spec 3.4 step 2: caller frames, slots only
-    if (!InStack(&cx, fp, 8)) {
-      DisplayString("gcdump: REFUSED: fp ");
-      Hex(fp);
-      DisplayString(" outside this thread's stack\n");
-      return -1;
-    }
-    if (frames >= 256) {
-      DisplayString("gcdump: REFUSED: more than 256 frames\n");
-      return -1;
-    }
-    int c = SccPcInUnitCode(ra)
-                ? Choose(&u, ra, blocked ? Ctx::kBlockedInRoutine
-                                         : Ctx::kCallerFrame,
-                         &e, &slots_only)
-                : 0;
-    if (c != 1) {
-      DisplayString("gcdump: REFUSED: return address ");
-      Hex(ra);
-      DisplayString(c < 0 ? ": the tables (spec 3.5)\n"
-                          : " has no call entry (spec 3.4 step 2)\n");
-      return -1;
-    }
-    Frame(&cx, frames, ra, e, slots_only, fp);
-    if (!DumpRoots(&cx, &u, e, slots_only, fp, r)) return -1;
-    ++frames;
-    blocked = false;
-    if (!Caller(&cx, fp, &fp, &ra)) return -1;
-  }
+  int64_t frames = it.n_frames;
   DisplayString("gcdump: end of chain (fp = 0): frames ");
   Dec(static_cast<uint64_t>(frames));
   DisplayString(", roots ");
   Dec(cx.roots);
-  DisplayString("\ngcdump: format 1 has no derived pairs (n_derived = 0): "
-                "no root is known to be derived from a base\n");
+  DisplayString("\ngcdump: maps version 2: derived pairs ");
+  Dec(pairs);
+  DisplayString(", save words ");
+  Dec(saves);
+  DisplayString("\n");
   if (r->blocked) {
     DisplayString("gcdump: blocked in routine ");
     DisplayString(r->routine != nullptr ? r->routine : "(unknown)");
     DisplayString(" (slot ");
     Dec(static_cast<uint64_t>(r->routine_slot));
-    DisplayString("): the caller's live values are all in the frame slots\n"
-                  "gcdump:   listed above (scc keeps no register live across "
-                  "a call, IR/StackMap.lean \"Safepoints\");\n"
-                  "gcdump:   the routine's own references are kernel-held "
+    DisplayString("): the caller's live values are in the frame slots and\n"
+                  "gcdump:   callee-saved registers listed above (maps "
+                  "version 2);\n");
+    DisplayString("gcdump:   the routine's own references are kernel-held "
                   "(platform 3.3)\n");
     static const int kArgRegs[6] = {7, 6, 2, 1, 8, 9};  // rdi rsi rdx rcx r8 r9
     DisplayString("gcdump: routine arguments (kernel-held, not in the "
@@ -576,7 +576,13 @@ bool SccGcSelfCheck() {
   SccGcUnit u;
   uint64_t lo = gRawUnitCode.code_lo, hi = gRawUnitCode.code_hi;
   uint64_t fails = 0;
-  if (SccGcFindUnit(Rel(&gRawUnitCode.desc->text_start), &u) != 0) {
+  int f = SccGcFindUnit(Rel(&gRawUnitCode.desc->text_start), &u);
+  if (f == kSccGcOldTables) {
+    DisplayString("gc tables: self-check FAILED: tables from an older "
+                  "compiler: recompile the unit\n");
+    return false;
+  }
+  if (f != 0) {
     DisplayString("gc tables: self-check FAILED: the descriptor is refused\n");
     return false;
   }
@@ -660,4 +666,38 @@ bool SccGcSelfCheck() {
   Dec(fails);
   DisplayString("\n");
   return fails == 0;
+}
+
+/* ---------------------------------------------------------------------- */
+/* The reader's internals, for the root iterator (gcroots_x64.h): thin
+   wrappers over the static functions above. */
+
+int SccGcChooseEntry(const SccGcUnit* u, uint64_t pc, SccGcChooseCtx ctx,
+                     const SccGcMapEntry** e, bool* slots_only) {
+  Ctx c = ctx == kSccGcAtOwnPc            ? Ctx::kOwnPc
+          : ctx == kSccGcBlockedInRoutine ? Ctx::kBlockedInRoutine
+                                          : Ctx::kCallerFrame;
+  return Choose(u, pc, c, e, slots_only);
+}
+
+int SccGcInMorestack(const SccGcUnit* u, uint64_t pc, uint64_t fp,
+                     uint64_t sp) {
+  return InMorestack(u, pc, fp, sp);
+}
+
+const int64_t* SccGcRootWords(const SccGcUnit* u) { return Roots(u); }
+
+bool SccGcCalleeSaved(int64_t n) { return CalleeSaved(n); }
+
+void SccGcDecodeSave(int64_t w, int64_t* reg, int64_t* off) {
+  *reg = SaveReg(w);
+  *off = SaveOff(w);
+}
+
+void SccGcDecodeRoot(int64_t w, SccGcRootWord* out) {
+  out->is_slot = RootIsSlot(w);
+  out->tag = RootTag(w);
+  out->reg = out->is_slot ? -1 : RootReg(w);
+  out->off = out->is_slot ? RootOff(w) : 0;
+  out->reg_ok = out->is_slot || RegOk(out->reg);
 }

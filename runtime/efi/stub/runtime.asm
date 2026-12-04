@@ -19,6 +19,9 @@
 
         section .text
         global RuntimeEnterThread
+        global RuntimeOnKernelStack
+        global SccRtGrow
+        extern GrowOnKernelStack
         extern DebugSetActiveStatus
 
 thread_gpr_block equ 160
@@ -74,3 +77,53 @@ RuntimeEnterThread:
   push qword 0x08  ; CS
   push qword fs:[thread_rip]
   iretq
+
+; RuntimeOnKernelStack(a0: rdi, a1: rsi, a2: rdx, fn: rcx), System V, never
+; returns: calls fn(a0, a1, a2) on this CPU's kernel stack (Cpu.stack_top,
+; the record's first word, at gs:0), from its top. For the paths that end
+; the unit (runtime_x64.cc): whatever they call runs on the kernel's stack,
+; not in the unit's stack headroom, and the unit's stack is left as it was.
+; Nothing returns to the kernel stack's earlier frames (the CPU left them for
+; the unit at EnterThread), and interrupts run on their own stack (IST 1),
+; so its whole length is free. fn must not return.
+RuntimeOnKernelStack:
+  mov rsp, [gs:0]  ; page aligned: rsp = 8 (mod 16) at fn's entry
+  xor ebp, ebp     ; the end of the frame chain
+  call rcx
+  ud2
+
+; scc_rt_grow(fp: rdi, need: rsi), System V, the unit's routine (slot 10;
+; stack_x64.h): returns (delta, old base, old bytes) in (rax, rdx, rcx), as
+; scc's growF does, which a C function cannot. On this CPU's kernel stack
+; (gs:0, as RuntimeOnKernelStack; free while the unit runs): it calls
+; GrowOnKernelStack(fp, need, out, ret) with out = three words on the
+; kernel stack and ret = the unit's return address (the trampoline jumped,
+; so it is the word at the unit's rsp), then loads the three words and goes
+; back to the unit's stack. Like every slot entry it keeps the unit's
+; callee-saved registers and rsp in the TCB's register block; the unit's
+; stack is not touched here.
+SccRtGrow:
+  mov fs:[thread_rbx], rbx  ; as the slot entries (runtime_x64.cc,
+  mov fs:[thread_rbp], rbp  ; SccKabiEntry): the unit's callee-saved
+  mov fs:[thread_r12], r12  ; registers and rsp in the TCB's block
+  mov fs:[thread_r13], r13
+  mov fs:[thread_r14], r14
+  mov fs:[thread_r15], r15
+  mov fs:[thread_rsp], rsp
+  mov rsp, [gs:0]       ; the kernel stack's top, page aligned
+  sub rsp, 32           ; out[0..2] at [rsp]; rsp = 0 (mod 16) at the call
+  mov rdx, rsp
+  mov rax, fs:[thread_rsp]
+  mov rcx, [rax]        ; the unit's return address
+  call GrowOnKernelStack
+  mov rax, [rsp]
+  mov rdx, [rsp + 8]
+  mov rcx, [rsp + 16]
+  mov rsp, fs:[thread_rsp]
+  mov rbx, fs:[thread_rbx]
+  mov rbp, fs:[thread_rbp]
+  mov r12, fs:[thread_r12]
+  mov r13, fs:[thread_r13]
+  mov r14, fs:[thread_r14]
+  mov r15, fs:[thread_r15]
+  ret

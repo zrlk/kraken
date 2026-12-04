@@ -4,6 +4,10 @@
 Usage: runtime/efi/qemu_smoke.py [x64|a64|all] [--wait SECONDS]
                                  [--nic | --nic-page-per-vq | --nic-root-port]
                                  [--gc-dump] [--board-check] [--devmem]
+                                 [--unit-out REGEX] [--unit-end KIND:N]
+                                 [--reload-test]
+                                 [--gc-verify | --gc-verify-strict | --gc-verify-neg]
+       runtime/efi/qemu_smoke.py --self-test
 
 Boots .lake/efi/<isa>/esp.img (built by build.sh) as a virtio-blk disk with
 QEMU's bundled edk2 firmware, which finds /EFI/BOOT/BOOT*.EFI by the
@@ -14,15 +18,17 @@ After the wait it samples the boot CPU's program counter through the QEMU
 monitor. PASS means: the stub's banner appeared on the serial console, what
 followed it is what the stub prints after boot services are gone (a64:
 nothing; x64: the APs' startup, ending with all CPUs online, EnterRuntime,
-CpuEntryPoint's "BSP entry point", then hello1's "Hello, world" and its exit
-status 0), and the CPU is where the stub leaves it:
+CpuEntryPoint's "BSP entry point", then the unit's exit line), what the unit
+did is what it must do (below), and the CPU is where the stub leaves it:
 - a64: in the halt loop (PC stable across samples, at a `wfi`);
 - x64: idle, with the APIC timer re-armed on every interrupt, so a sample
   may land in the idle loop's `hlt` or in the interrupt path. Every sample
   must be inside the stub's image (the load address the stub prints, and
   SizeOfImage from stub.efi), and the CPU must not be stuck: samples all at
-  one PC must be at a `hlt`. A fault parks it on `jmp $` in isr_stub
-  (entry.asm), and a return to the firmware leaves the image; both FAIL.
+  one PC must be at a `hlt`. A CPU exception sends a trap frame and halts
+  (entry.asm isr_stub, stub_x64.cc TrapStub), which FAILs unless
+  --unit-end expects it; a return to the firmware leaves the image and
+  FAILs.
 
 x64 only, a modern virtio-net function for the stub to find (pci_x64.cc),
 with a fixed MAC address, no option ROM (romfile=) and no network behind
@@ -91,10 +97,32 @@ and after the command ring's unmap its next read must fault at the ring.
 The summary lines are printed. The mirrored lower half's self-test is not
 required: the check halts before it runs.
 
+x64, the unit (every mode but --board-check, which does not run it): what
+the unit does reaches the serial port in frames (stub/debug.h, "Serial
+frames"), taken out of the text before anything else is matched. PASS needs
+the frames well formed (start and end bytes, consecutive sequence numbers,
+CRC-32, no byte of 0x80 or more outside a frame), the unit's output (the
+payloads of its out frames, joined) to match --unit-out (a Python regex over
+the bytes, with backslash escapes; default hello1's "Hello, world\n"), and
+exactly one terminal frame, the last, of the kind and first word --unit-end
+gives (exit:N, abort:K, fault:SLOT or trap:VECTOR; default exit:0). The
+kernel's line after it says the same; it is matched but never trusted for
+the verdict. The unit's frames are printed.
+`--self-test` checks the frame reader on made-up captures, without QEMU.
+
 x64, every mode: PASS also needs the summary of the stub's self-check of
 the unit's GC tables (stub/gctab_x64.h, SccGcSelfCheck, the "gc tables: "
 lines) ending in 0 failures; the summary is printed. It also needs the
-lines of the mirrored lower half (stub/x64_mmu.h, MirrorLowerHalf and
+stack pool's lines (stub/stack_x64.h, StackPoolInit): its range and its
+self-test with 0 failures, printed; the unit's thread's line (AllocThread):
+its TCB in the TCB window and its stack, like the pool, in the stack window
+(stub/windows_x64.h); the lower-half bump allocator's line, its bound
+2^44 - 4096 checked at its edges and its cursor below it; the start
+block's address, neither page 0 nor at or above that bound; the unit's line
+from the loader: mapped at the unit window's base (stub/windows_x64.h),
+and within the window; with --reload-test (an image built with
+RAW_UNIT_RELOAD_TEST=1) the loader's refusal of the second load, and
+without it no second load; and the lines of the mirrored lower half (stub/x64_mmu.h, MirrorLowerHalf and
 MirrorSelfTest): the highest physical address, the table made periodic,
 and the self-test's summary with 0 failures; they are printed. And, but
 for --board-check (which halts first), the line of the device-memory pool
@@ -107,6 +135,16 @@ unit's entry and one dump per call of scc_rt_alloc and scc_rt_print, each
 ending its walk at fp = 0 with at least one frame, a blocked-in-routine
 line and the routine's argument lines for each call, and no refusal. The
 lines are printed.
+
+x64 only, --gc-verify, --gc-verify-strict, --gc-verify-neg: for an image
+built with GC_VERIFY=1 or 4 (the first two) or GC_VERIFY=2 or 3 (the last), whose
+"gcverify: " lines (stub/gcmark_x64.h) are taken out before the output is
+matched as above. PASS also needs at least one collection and no ERROR line
+(no root or trace word that is not null or a recorded base, no refused
+walk); --gc-verify-strict also needs no candidate (an unmarked base found by
+the conservative scan), for a unit whose every stack reference is live at
+each allocation; --gc-verify-neg needs at least one candidate (the negative
+controls leave out a map entry, or a frame's save words). The summary lines and warnings are printed.
 
 Not part of the Lean build, the merge gates or Scc/Test: a manual check.
 Policy: `-accel tcg`
@@ -124,6 +162,7 @@ configured prefix. On macOS, $KRAKEN_QEMU_DIR defaults to where the PATH finds
 QEMU (brew install qemu), both firmwares come from share/qemu next to it, and
 QEMU finds its ROMs itself.
 """
+import codecs
 import os
 import re
 import shutil
@@ -132,6 +171,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 MACOS = sys.platform == "darwin"
@@ -158,11 +198,155 @@ GC_LINE = r"^gc tables: text \[[^\n]*(\ngc tables: [^\n]*)*self-check failures 0
 # every x64 boot but the board check's, 4 MiB by default (DEVMEM_POOL_MB).
 DEVMEM_POOL = r"^devmem: pool ([0-9a-fA-F]+) - ([0-9a-fA-F]+), identity-mapped write-back$"
 DEVMEM_POOL_BYTES = 4 << 20
+LOWER_BUMP_LINE = r"^lower half: bump allocator at ([0-9a-f]+), bounded by ffffffff000: ok$"
+START_BLOCK_LINE = r"^start block at ([0-9a-f]+): version"
+STACK_POOL_LINES = (r"^stack pool: [0-9a-f]+ - [0-9a-f]+, tier-1 classes 16 to 128 KiB\n"
+                    r"stack pool self-test: failures 0$")
 MIRROR_LINES = (r"^lower half: highest physical address in the memory map [0-9a-f]+\n"
                 r"lower half: mirrored with period 2\^44 [^\n]*$(.|\n)*"
                 r"^lower-half mirror self-test: [^\n]*failures 0$")
+# The kernel's text (frames taken out) from the APs' startup to the unit's
+# start; then the unit's terminal line (TERMINAL_LINE) must end it.
 AFTER_BANNER = {"x64": r"\b%d total CPUs online\s+EnterRuntime\(\) on BSP\s*BSP entry point\s+"
-           r"Hello, world\s+scc_rt_exit_process: status 0$" % X64_CPUS, "a64": r"^$"}
+                r"thread: TCB [0-9a-f]+, stack [0-9a-f]+ - [0-9a-f]+\s+"
+                r"(?:stack(?: grow(?: \(tier 2\))?)?: [^\n]*\s+)*" % X64_CPUS, "a64": r"^$"}
+# The windows of thread-private memory (stub/windows_x64.h): the unit's
+# thread's TCB in the TCB window, its stack and the stack pool in the stack
+# window.
+# The unit window (stub/windows_x64.h): the unit is mapped from its base.
+UNIT_WINDOW_LINE = r"^raw unit mapped at a0000000000 - ([0-9a-f]+) \(unit window\)$"
+UNIT_WINDOW_END = 0xA0000000000 + (1 << 33)
+RELOAD_LINES = (r"^reload test: loading the unit again\n"
+                r"raw unit refused: one unit window; a unit is loaded already$")
+TCB_WINDOW = (0xFFFF810000000000, 0xFFFF810000000000 + (1 << 30))
+STACK_WINDOW = (0xFFFF820000000000, 0xFFFF820000000000 + (1 << 39))
+# What the unit must do: its output (a regex over the joined payloads of its
+# out frames, matched whole) and its terminal frame (kind, value). Set by
+# --unit-out / --unit-exit, or by a wrapper (Scc/Test/virtio/run_qemu.py).
+UNIT = {"out": rb"Hello, world\n", "end": ("exit", 0)}
+
+# The serial frames (stub/debug.h, "Serial frames").
+FRAME_START, FRAME_END = 0xF5, 0xF6
+FRAME_KINDS = {1: "out", 2: "exit", 3: "abort", 4: "fault", 5: "trap"}
+TERMINAL = ("exit", "abort", "fault", "trap")
+# A terminal frame's payload length, by kind (stub/debug.h, SerialFrameKind).
+TERMINAL_BYTES = {"exit": 8, "abort": 8, "fault": 16, "trap": 32}
+# The kernel's line after a terminal frame, by kind, as a regex of its value.
+TERMINAL_LINE = {"exit": lambda v: r"scc_rt_exit_process: status %x" % v,
+                 "abort": lambda v: r"scc_rt_abort: code %x: [^\n]*" % v,
+                 "fault": lambda v: r"scc_rt_fault: slot %x from [0-9a-f]+: [^\n]*" % v,
+                 "trap": lambda v: r"cpu exception: vector %x error [0-9a-f]+ rip [0-9a-f]+ "
+                                   r"cr2 [0-9a-f]+" % v}
+
+
+def parse_frames(data):
+    """Splits the serial bytes after the banner into the kernel's text and
+    the frames. Returns (text, frames, errors): text is the bytes outside
+    frames, as a string; frames a list of (kind, payload) with kind a
+    FRAME_KINDS name (or "?"); errors what broke the format."""
+    text, frames, errors = bytearray(), [], []
+    at, seq = 0, 0
+    while at < len(data):
+        b = data[at]
+        if b != FRAME_START:
+            if b >= 0x80:
+                errors.append("byte %#x outside a frame at offset %d" % (b, at))
+            text.append(b)
+            at += 1
+            continue
+        head = data[at + 1:at + 14]
+        if len(head) < 13:
+            errors.append("frame at offset %d cut short in its header" % at)
+            break
+        kind, fseq = head[0], int.from_bytes(head[1:5], "little")
+        n = int.from_bytes(head[5:13], "little")
+        end = at + 14 + n + 5
+        if end > len(data):
+            errors.append("frame at offset %d cut short (payload of %d bytes)" % (at, n))
+            break
+        payload = data[at + 14:at + 14 + n]
+        crc = int.from_bytes(data[at + 14 + n:at + 18 + n], "little")
+        if data[end - 1] != FRAME_END:
+            errors.append("frame at offset %d: no end byte" % at)
+        if crc != zlib.crc32(head + payload):
+            errors.append("frame at offset %d: bad CRC" % at)
+        if fseq != seq:
+            errors.append("frame at offset %d: seq %d, expected %d" % (at, fseq, seq))
+        seq = fseq + 1
+        name = FRAME_KINDS.get(kind, "?")
+        if name == "?":
+            errors.append("frame at offset %d: unknown kind %d" % (at, kind))
+        if frames and frames[-1][0] in TERMINAL:
+            errors.append("frame at offset %d (%s) after the terminal frame" % (at, name))
+        frames.append((name, bytes(payload)))
+        at = end
+    return text.decode("ascii", errors="replace"), frames, errors
+
+
+def frame_value(payload, i=0):
+    """Word i (8 bytes, little-endian) of a payload, or None."""
+    w = payload[8 * i:8 * i + 8]
+    return int.from_bytes(w, "little") if len(w) == 8 else None
+
+
+def unit_check(frames, errors, unit):
+    """The unit's frames against `unit` (UNIT's shape): (ok, lines)."""
+    out = b"".join(p for k, p in frames if k == "out")
+    ends = [(k, p) for k, p in frames if k in TERMINAL]
+    kind, value = unit["end"]
+    end_ok = (len(ends) == 1 and frames[-1] == ends[0] and ends[0][0] == kind and
+              frame_value(ends[0][1]) == value and len(ends[0][1]) == TERMINAL_BYTES[kind])
+    out_ok = re.fullmatch(unit["out"], out, re.S) is not None
+    lines = ["frames: %d (%s)" % (len(frames), ", ".join(k for k, _ in frames)),
+             "output: %r %s" % (out[:200], "ok" if out_ok else "!= %r" % unit["out"]),
+             "end: %s %s" % (" ".join("%s %s" % (k, p.hex()) for k, p in ends) or "NONE",
+                             "ok" if end_ok else "!= %s %d" % (kind, value))]
+    lines += ["frame error: " + e for e in errors]
+    return out_ok and end_ok and not errors, lines
+
+
+def frame(kind, payload, seq):
+    """A frame as the stub sends it (for --self-test)."""
+    head = bytes([kind]) + seq.to_bytes(4, "little") + len(payload).to_bytes(8, "little")
+    return (bytes([FRAME_START]) + head + payload +
+            zlib.crc32(head + payload).to_bytes(4, "little") + bytes([FRAME_END]))
+
+
+def self_test():
+    """The frame reader on made-up captures: each must be accepted or
+    refused as stated."""
+    hello = frame(1, b"Hello, world\n", 0)
+    exit0 = frame(2, (0).to_bytes(8, "little"), 1)
+    forged = frame(2, (0).to_bytes(8, "little"), 0)
+    good = b"BSP entry point\r\n" + hello + exit0 + b"scc_rt_exit_process: status 0\r\n"
+    bad_crc = bytearray(good)
+    bad_crc[good.index(b"Hello") + 1] ^= 1
+    cases = [
+        ("well formed", good, True),
+        ("a printed exit frame is output", frame(1, forged, 0) + frame(2, bytes(8), 1), None),
+        ("bad CRC", bytes(bad_crc), False),
+        ("seq gap", hello + frame(2, bytes(8), 2), False),
+        ("stray byte >= 0x80", b"\x9c" + hello + exit0, False),
+        ("frame after the exit", frame(2, bytes(8), 0) + frame(1, b"x", 1), False),
+        ("two exits", frame(2, bytes(8), 0) + frame(2, bytes(8), 1), False),
+        ("no exit", hello, False),
+        ("cut short", good[:len(good) // 2], False),
+        ("exit 1 against 0", hello + frame(2, (1).to_bytes(8, "little"), 1), False),
+        ("output differs", frame(1, b"Hello, World\n", 0) + frame(2, bytes(8), 1), False),
+    ]
+    ok = True
+    for name, data, want in cases:
+        text, frames, errors = parse_frames(data)
+        if want is None:  # the forged exit stays the unit's output
+            unit = {"out": re.escape(forged), "end": ("exit", 0)}
+            got, _ = unit_check(frames, errors, unit)
+            want = True
+        else:
+            got, _ = unit_check(frames, errors, UNIT)
+        print("self-test: %s: %s" % (name, "ok" if got == want else "WRONG"))
+        ok = ok and got == want
+    print("self-test: %s" % ("PASS" if ok else "FAIL"))
+    return ok
 
 
 def image_dir(isa, nic):
@@ -455,7 +639,25 @@ def gc_dump_check(serial):
     return ok, lines
 
 
-def run(isa, wait, nic=None, gc_dump=False, cm=None):
+# Set by --gc-verify*: "any", "strict" or "neg" (gc_verify_check).
+GC_VERIFY = None
+
+
+def gc_verify_check(serial, mode):
+    """The GC_VERIFY image's lines: (ok, the gcverify lines)."""
+    lines = [l for l in serial.splitlines() if l.startswith("gcverify: ")]
+    sums = [re.match(r"^gcverify: #\d+ .*candidates (\d+); errors (\d+); totals: "
+                     r"errors (\d+), candidates (\d+)$", l) for l in lines
+            if l.startswith("gcverify: #")]
+    ok = (len(sums) >= 1 and None not in sums and not any(" ERROR " in l for l in lines) and
+          int(sums[-1].group(3)) == 0)
+    if ok:
+        total = int(sums[-1].group(4))
+        ok = total == 0 if mode == "strict" else total > 0 if mode == "neg" else True
+    return ok, lines
+
+
+def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
     tmp = tempfile.mkdtemp(prefix="kraken-efi-")
     mon = os.path.join(tmp, "mon.sock")
     argv = ([] if MACOS else ["unshare", "-rn"]) + cmdline(isa, tmp, mon, nic, cm)
@@ -476,15 +678,23 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None):
         dis = ""
         if None not in pcs:
             dis = monitor(mon, ["x /8xb 0x%x" % (min(pcs) - 4)])[0]
-        serial = open(os.path.join(tmp, "serial.txt"), errors="replace").read()
+        raw = open(os.path.join(tmp, "serial.txt"), "rb").read()
     finally:
         if p.poll() is None:
             p.kill()
         p.wait()
+    # Frames only after the banner; before it, the firmware's text, any bytes.
+    bi = raw.find(BANNER.encode())
+    head, tail = (raw, b"") if bi < 0 else (raw[:bi], raw[bi:])
+    text, frames, frame_errors = parse_frames(tail)
+    # Newlines as a text-mode read gives them ("\r\n" and "\r" become "\n").
+    serial = re.sub(r"\r\n?", "\n", head.decode(errors="replace") + text)
     i = serial.find(BANNER)
     after = serial[i + len(BANNER):].strip() if i >= 0 else ""
     if gc_dump:
         after = "\n".join(l for l in after.splitlines() if not l.startswith("gcdump: "))
+    if GC_VERIFY:
+        after = "\n".join(l for l in after.splitlines() if not l.startswith("gcverify: "))
     stable = None not in pcs and max(pcs) - min(pcs) <= 8
     rng = image_range(serial, nic) if isa == "x64" else None
     in_image = rng is not None and None not in pcs and all(rng[0] <= pc < rng[1] for pc in pcs)
@@ -508,8 +718,16 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None):
         state = "halt insn " + ("seen" if at_halt else "NOT seen")
         cpu_ok = stable and at_halt
     board = nic is not None and nic.startswith("board-")
-    expected = r"\nC14 M-RESULT: [^\n]*$" if board else AFTER_BANNER[isa]
-    ok = i >= 0 and re.search(expected, after) is not None and cpu_ok
+    unit_ok, unit_lines = True, []
+    if board:
+        expected = r"\nC14 M-RESULT: [^\n]*$"
+    elif isa == "x64":
+        kind, value = UNIT["end"]
+        expected = AFTER_BANNER[isa] + TERMINAL_LINE[kind](value) + "$"
+        unit_ok, unit_lines = unit_check(frames, frame_errors, UNIT)
+    else:
+        expected = AFTER_BANNER[isa]
+    ok = i >= 0 and re.search(expected, after) is not None and cpu_ok and unit_ok
     nic_lines = []
     if board:
         nic_ok, nic_lines = board_check(serial, nic)
@@ -531,6 +749,38 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None):
         # The board check halts before the self-test (it runs after the CPUs
         # are set up); it still needs the gc tables line above.
         ok = ok and (mm is not None or board)
+        sm = re.search(STACK_POOL_LINES, serial, re.M)
+        stack_lines = sm.group(0) if sm else "stack pool lines MISSING or failures != 0"
+        ok = ok and (sm is not None or board)
+        if not board:
+            def inside(w, *xs):
+                return all(w[0] <= x < w[1] for x in xs)
+            pm = re.search(r"^stack pool: ([0-9a-f]+) - ([0-9a-f]+),", serial, re.M)
+            tm = re.search(r"^thread: TCB ([0-9a-f]+), stack ([0-9a-f]+) - ([0-9a-f]+)$", serial, re.M)
+            win_ok = (pm is not None and tm is not None and
+                      inside(STACK_WINDOW, int(pm.group(1), 16), int(pm.group(2), 16) - 1) and
+                      inside(TCB_WINDOW, int(tm.group(1), 16)) and
+                      inside(STACK_WINDOW, int(tm.group(2), 16), int(tm.group(3), 16) - 1))
+            stack_lines += "\n" + (tm.group(0) if tm else "thread line MISSING") + (
+                "" if win_ok else "\nWRONG: the TCB or a stack is outside its window")
+            ok = ok and win_ok
+            bm = re.search(LOWER_BUMP_LINE, serial, re.M)
+            sb = re.search(START_BLOCK_LINE, serial, re.M)
+            bound_ok = (bm is not None and int(bm.group(1), 16) < (1 << 44) - 4096 and
+                        sb is not None and 0x1000 <= int(sb.group(1), 16) < (1 << 44) - 4096)
+            stack_lines += "\n" + (sb.group(0) if sb else "start block line MISSING")
+            if sb is None or not 0x1000 <= int(sb.group(1), 16) < (1 << 44) - 4096:
+                stack_lines += "\nWRONG: the start block is page 0 or out of bounds"
+            stack_lines += "\n" + (bm.group(0) if bm else "lower bump line MISSING or FAILED")
+            ok = ok and bound_ok
+            um = re.search(UNIT_WINDOW_LINE, serial, re.M)
+            unit_ok = um is not None and int(um.group(1), 16) <= UNIT_WINDOW_END
+            stack_lines += "\n" + (um.group(0) if unit_ok else "unit window line MISSING or wrong")
+            ok = ok and unit_ok
+            rm = re.search(RELOAD_LINES, serial, re.M)
+            if reload_test:
+                stack_lines += "\n" + (rm.group(0) if rm else "reload refusal MISSING")
+            ok = ok and (rm is not None) == reload_test
         pool_line = None
         if not board:
             pm = re.search(DEVMEM_POOL, serial, re.M)
@@ -543,13 +793,21 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None):
     if gc_dump:
         dump_ok, dump_lines = gc_dump_check(serial)
         ok = ok and dump_ok
+    if GC_VERIFY:
+        verify_ok, verify_lines = gc_verify_check(serial, GC_VERIFY)
+        ok = ok and verify_ok
     print("%s%s%s: %s (banner %s; output after banner ends %r; pc samples %s; %s)" % (
         isa, " " + nic if board else "", "" if cm is None else " caching-mode=" + cm,
         "PASS" if ok else "FAIL", "seen" if i >= 0 else "MISSING", after[-60:],
         ",".join("?" if p is None else hex(p) for p in pcs), state))
+    if unit_lines:
+        grow = re.findall(r"^stack(?: grow(?: \(tier 2\))?)?: [^\n]*$", serial, re.M)
+        print("--- the unit (%s) ---\n" % ("ok" if unit_ok else "WRONG") +
+              "\n".join(unit_lines + grow + re.findall(r"^scc_rt_fault: [^\n]*$", serial, re.M)))
     if gc_line:
         print("--- gc tables ---\n" + gc_line)
         print("--- mirrored lower half ---\n" + mirror_lines)
+        print("--- stack pool ---\n" + stack_lines)
         if pool_line:
             print("--- device memory ---\n" + pool_line)
     if nic_lines:
@@ -557,6 +815,9 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None):
                if nic == "devmem" else "--- virtio-net ---\n") + "\n".join(nic_lines))
     if gc_dump:
         print("--- gc dump (%s) ---\n" % ("ok" if dump_ok else "BAD SHAPE") + "\n".join(dump_lines))
+    if GC_VERIFY:
+        print("--- gc verify, %s (%s) ---\n" % (GC_VERIFY, "ok" if verify_ok else "FAILED") +
+              "\n".join(verify_lines))
     if not cpu_ok and dis:
         print("--- bytes from pc-4 ---\n" + dis)
     if not ok:
@@ -566,10 +827,23 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None):
 
 
 def main():
+    if sys.argv[1:] == ["--self-test"]:
+        sys.exit(0 if self_test() else 1)
     if not QDIR:
         sys.exit("qemu_smoke: set KRAKEN_QEMU_DIR to the directory holding "
                  "qemu-system-x86_64, qemu-system-aarch64 and fw/edk2-aarch64-code.fd")
     args = sys.argv[1:]
+    if "--unit-out" in args:
+        k = args.index("--unit-out")
+        UNIT["out"] = codecs.escape_decode(args[k + 1].encode())[0]
+        del args[k:k + 2]
+    if "--unit-end" in args:
+        k = args.index("--unit-end")
+        kind, _, value = args[k + 1].partition(":")
+        if kind not in TERMINAL_LINE:
+            sys.exit("qemu_smoke: --unit-end KIND:N, KIND one of " + ", ".join(TERMINAL_LINE))
+        UNIT["end"] = (kind, int(value, 0))
+        del args[k:k + 2]
     wait = 20.0
     if "--wait" in args:
         k = args.index("--wait")
@@ -581,9 +855,20 @@ def main():
         if flag in args:
             nic = kind
             args.remove(flag)
+    reload_test = "--reload-test" in args
+    if reload_test:
+        args.remove("--reload-test")
     gc_dump = "--gc-dump" in args
     if gc_dump:
         args.remove("--gc-dump")
+    global GC_VERIFY
+    for flag, mode in (("--gc-verify", "any"), ("--gc-verify-strict", "strict"),
+                       ("--gc-verify-neg", "neg")):
+        if flag in args:
+            GC_VERIFY = mode
+            args.remove(flag)
+    if GC_VERIFY and gc_dump:
+        sys.exit("qemu_smoke: --gc-verify* and --gc-dump need different images")
     board = "--board-check" in args
     if board:
         args.remove("--board-check")
@@ -597,15 +882,15 @@ def main():
         nic = "devmem"
     which = args[0] if args else "all"
     isas = ["x64", "a64"] if which == "all" else [which]
-    if (nic is not None or gc_dump or board) and isas != ["x64"]:
-        sys.exit("qemu_smoke: --nic, --nic-page-per-vq, --nic-root-port, --gc-dump, "
+    if (nic is not None or gc_dump or GC_VERIFY or board) and isas != ["x64"]:
+        sys.exit("qemu_smoke: --nic, --nic-page-per-vq, --nic-root-port, --gc-dump, --gc-verify*, "
                  "--board-check and --devmem are for x64 only")
     # A function handed out is run under both of intel-iommu's caching modes.
     cms = ["on", "off"] if nic in ("plain", "root-port", "devmem") else [None]
     runs = [(nic, cm) for cm in cms]
     if board:
         runs = [("board-shared", None), ("board-separate", "on"), ("board-separate", "off")]
-    ok = all([run(i, wait, n, gc_dump, cm) for i in isas for n, cm in runs])
+    ok = all([run(i, wait, n, gc_dump, cm, reload_test) for i in isas for n, cm in runs])
     sys.exit(0 if ok else 1)
 
 

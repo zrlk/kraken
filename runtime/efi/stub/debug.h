@@ -31,6 +31,50 @@ void DisplayString(const char* st);
 /* The n bytes from st (NULs included), as DisplayString writes a string:
    to the serial port and the framebuffer. */
 void DisplayChars(const char* st, uint64_t n);
+/* The n bytes from st on the framebuffer only (DisplayChars without the
+   serial port). */
+void ScreenChars(const char* st, uint64_t n);
+
+/* ----------------------------------------------------------------------
+ * Serial frames (x64; on AArch64 SerialFrame sends nothing)
+ *
+ * What a raw unit observably does goes to the serial port in frames, so
+ * that a harness can tell it apart from the kernel's own text on the same
+ * port and so that nothing the unit prints can pass for its exit:
+ *
+ *   frame   = SOF kind seq len payload crc EOF
+ *   SOF     = 0xF5
+ *   kind    = one byte, SerialFrameKind
+ *   seq     = 4 bytes, little-endian: 0 for the boot's first frame, then
+ *             one more per frame
+ *   len     = 8 bytes, little-endian: the payload's length
+ *   payload = len bytes, sent as they are (no newline translation)
+ *   crc     = 4 bytes, little-endian: CRC-32 (IEEE 802.3, the zlib one) of
+ *             kind, seq, len and payload
+ *   EOF     = 0xF6
+ *
+ * Outside frames the port carries only the kernel's text, which never holds
+ * a byte of 0x80 or more (SerialPutc sends '?' for those), so SOF always
+ * starts a frame, and a reader that starts in step (after the stub's banner;
+ * the firmware's output before it may hold any byte) stays in step: the
+ * unit's bytes only ever travel inside a payload whose length the kernel
+ * wrote. A frame is sent whole: no other text or frame, from this or any
+ * other CPU, comes between its SOF and its EOF.
+ * -------------------------------------------------------------------- */
+enum SerialFrameKind : uint8_t {
+  kSerialFrameOut = 1,    // the bytes of one scc_rt_print call
+  kSerialFrameExit = 2,   // scc_rt_exit_process: the status, 8 bytes
+  kSerialFrameAbort = 3,  // scc_rt_abort: the abort code, 8 bytes
+  kSerialFrameFault = 4,  // a routine the kernel does not provide or a broken
+                          // routine contract: the slot, then the unit's
+                          // return address, 8 bytes each
+  kSerialFrameTrap = 5,   // a CPU exception: vector, error code, rip, cr2,
+                          // 8 bytes each
+};
+constexpr uint8_t kSerialFrameStart = 0xF5;
+constexpr uint8_t kSerialFrameEnd = 0xF6;
+/* Sends one frame of kind `kind` whose payload is the n bytes from p. */
+void SerialFrame(SerialFrameKind kind, const void* p, uint64_t n);
 void DisplayUint64(uint64_t v);
 /* Writes v as `digits` (at most 16) hex digits, leading zeros included
    (DisplayUint64 drops them). */

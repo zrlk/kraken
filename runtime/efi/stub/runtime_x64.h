@@ -77,10 +77,10 @@ static_assert(sizeof(SccKabi) == 8 * kSccKabiSlotCount);
 
    What the kernel does with a unit in this form: it finds the table at the
    start of the unit's writable segment; it refuses the unit unless word 0
-   is the magic, word 1 is at least 1 and at most the number of slots it
-   implements, and those slots' routine words are zero (CheckUnitKabi), so a
-   unit that uses fewer slots than the kernel has (14, from before the
-   device-memory slots) loads unchanged; it
+   is the magic, word 1 is exactly the number of slots it has (scc gives
+   every x86-64 unit all of them, Tcb.kabiSlotsX64), and those slots'
+   routine words are zero (CheckUnitKabi), so a unit from an older compiler
+   (14 slots, from before the device-memory slots) is refused; it
    writes routine[0 .. slot_count) before the unit's
    first instruction (FillUnitKabi); it may then map the table's page
    read-only. Compiled code never writes the table. The TCB's kabi word is
@@ -91,7 +91,7 @@ constexpr uint64_t kSccUnitKabiMagic = 0x314942414b434353ull;  // "SCCKABI1"
 constexpr uint64_t kSccUnitKabiAlign = 4096;
 struct SccUnitKabi {
   uint64_t magic;       // kSccUnitKabiMagic
-  uint64_t slot_count;  // slots the unit uses, at most kSccKabiSlotCount
+  uint64_t slot_count;  // kSccKabiSlotCount
   const void* routine[];
 };
 static_assert(offsetof(SccUnitKabi, slot_count) == 8);
@@ -100,7 +100,7 @@ static_assert(16 + 8 * kSccKabiSlotCount <= kSccUnitKabiAlign);
 
 /* Whether `table`, the first kSccUnitKabiAlign bytes of a unit's writable
    segment as in the file, is a routine table this kernel can fill: the
-   magic, 1 to kSccKabiSlotCount slots, and those slots' routine words zero.
+   magic, kSccKabiSlotCount slots, and those slots' routine words zero.
    If not, says why (DisplayString) and returns false. */
 bool CheckUnitKabi(const SccUnitKabi* table);
 /* Writes the kernel's routines into a table CheckUnitKabi accepted:
@@ -122,6 +122,32 @@ uint64_t HeapBudget();  // the budget in cells
 // Sets the budget, for the device-memory self-test, which lowers it to just
 // above the use and then puts it back.
 void HeapSetBudget(uint64_t cells);
+
+/* scc's abort codes the kernel itself takes (Scc/IR/Core.lean,
+   AbortKind.code). */
+constexpr uint64_t kAbortHeap = 2;
+constexpr uint64_t kAbortStack = 3;
+/* The abort outcome with scc's abort code k, for a routine the unit called
+   from return address ret: an abort frame, scc's message, and the unit ends
+   (on the kernel stack). */
+[[noreturn]] void UnitAbort(uint64_t k, uint64_t ret);
+/* A broken routine contract or a routine this kernel does not provide, at
+   `slot`, called from the unit's return address ret: a fault frame, a line
+   saying why, and the unit ends (on the kernel stack). */
+[[noreturn]] void UnitFault(uint64_t slot, uint64_t ret, const char* why);
+
+/* The unit's return address of the routine call in progress: every
+   routine is entered through its slot's entry (runtime_x64.cc,
+   SccKabiEntry), which stores the unit's rsp at the call in
+   tcb->gprs.rsp, and the word there is the return address (the
+   trampoline jumps). Only for routines the unit called. */
+uint64_t UnitReturnAddress();
+
+/* The routine slot n's entry calls (runtime_x64.cc, gSccKabiTarget): for
+   the kernel's own tests, which call routines without a unit thread. */
+const void* KabiRoutine(uint64_t n);
+/* The kernel's routine table (runtime_x64.cc): the slot entries. */
+extern const SccKabi gKabi;
 
 /* Bytes of stack below stack_limit for the paths that run without a stack
    check (the abort routine; the grow routine and what it calls), scc's
@@ -209,6 +235,12 @@ static_assert(offsetof(SccTcb, kernel_reserved) >= kSccTcbCompilerBytes);
 
 // runtime.asm's thread_gpr_block, thread_rip, thread_rflags, thread_xsave.
 static_assert(offsetof(SccTcb, gpr) == 160);
+// The slot entries (runtime_x64.cc, SccKabiEntry) and SccRtGrow
+// (runtime.asm) store these at %fs offsets.
+static_assert(offsetof(SccTcb, gprs.rbx) == 184 && offsetof(SccTcb, gprs.rbp) == 208 &&
+              offsetof(SccTcb, gprs.rsp) == 216 && offsetof(SccTcb, gprs.r12) == 256 &&
+              offsetof(SccTcb, gprs.r13) == 264 && offsetof(SccTcb, gprs.r14) == 272 &&
+              offsetof(SccTcb, gprs.r15) == 280);
 static_assert(offsetof(SccTcb, rip) == 288);
 static_assert(offsetof(SccTcb, rflags) == 296);
 static_assert(offsetof(SccTcb, xsave) == 320);

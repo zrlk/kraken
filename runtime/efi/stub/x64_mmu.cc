@@ -7,9 +7,12 @@
 
 #include "debug.h"
 #include "stub.h"  // memset
+#include "windows_x64.h"  // AllocateTcbWindow, AllocateStackWindow
 
 namespace {
 uint64_t gFreeVirtualAddress = 0;
+// Where AllocateVirtualAddress starts (InitMMU).
+constexpr uint64_t kLowerBumpStart = 0xB0000000000ULL;
 uint64_t gAllocBase = 0;
 // One past the last byte of the block AllocatePages takes pages from.
 uint64_t gAllocLimit = 0;
@@ -113,12 +116,29 @@ EFI_STATUS InitMMU(EFI_MEMORY_DESCRIPTOR* map, UINTN memory_map_size, UINTN desc
 
   gAllocBase = largest_block_start;
   gAllocLimit = largest_block_start + largest_block_size * 4096;
-  gFreeVirtualAddress = 0xB0000000000ULL;
+  gFreeVirtualAddress = kLowerBumpStart;
+  // The firmware identity-maps physical memory, so the unit window
+  // (windows_x64.h) must lie above all of it.
+  if (gPhysicalTop > kUnitWindowBase) PANIC("physical memory reaches the unit window");
 
   return EFI_SUCCESS;
 }
 
+namespace {
+// Nonzero while AllocatePages or Map4kPage runs on any CPU: neither is
+// reentrant, and the page-fault handler that commits stack pages
+// (stack_x64.cc, StackPageFault) calls both.
+volatile uint32_t gMmuBusy = 0;
+struct MmuBusyScope {
+  MmuBusyScope() { __atomic_add_fetch(&gMmuBusy, 1, __ATOMIC_ACQUIRE); }
+  ~MmuBusyScope() { __atomic_sub_fetch(&gMmuBusy, 1, __ATOMIC_RELEASE); }
+};
+}  // anonymous namespace
+
+bool PageAllocatorBusy() { return __atomic_load_n(&gMmuBusy, __ATOMIC_ACQUIRE) != 0; }
+
 uint64_t AllocatePages(uint64_t pages) {
+  MmuBusyScope busy;
   // The block InitMMU chose is all there is: past it lies memory the
   // firmware or someone else owns.
   if (pages > (gAllocLimit - gAllocBase) / 0x1000) {
@@ -132,8 +152,20 @@ uint64_t AllocatePages(uint64_t pages) {
   return allocated_base;
 }
 
+// The end of what AllocateVirtualAddress may hand out: shared memory stays
+// below 2^44 - 4096, clear of the colour aliases and of the page below their
+// boundary (start.h, "Placement").
+constexpr uint64_t kLowerBumpEnd = (1ULL << 44) - 0x1000;  // 44: kColourShift, below
+
+bool LowerBumpFits(uint64_t from, uint64_t bytes) {
+  return from <= kLowerBumpEnd && bytes <= kLowerBumpEnd - from;
+}
+
 uint64_t AllocateVirtualAddress(uint64_t pages) {
   auto base = gFreeVirtualAddress;
+  if (pages > (1ULL << 52) / 0x1000 || !LowerBumpFits(base, pages * 0x1000)) {
+    PANIC("AllocateVirtualAddress: past 2^44 - 4096, where shared memory must end");
+  }
   gFreeVirtualAddress += pages * 0x1000;
   return base;
 }
@@ -148,13 +180,59 @@ uint64_t AllocateUpperVirtualAddress(uint64_t pages) {
   return base;
 }
 
+namespace {
+uint64_t gFreeTcbWindow = kTcbWindowBase;
+// The lower-half bump allocator only grows up from here, so it never hands
+// out an address of the unit window.
+static_assert(kUnitWindowBase + kUnitWindowBytes <= kLowerBumpStart);
+uint64_t gFreeStackWindow = kStackWindowBase;
+// The upper-half bump allocator's range (PML4 entry 256) must not reach
+// the windows.
+static_assert(kUpperHalfStart + (1ULL << 39) <= kTcbWindowBase);
+static_assert(kTcbWindowLimit <= kStackWindowBase);
+}  // anonymous namespace
+
+uint64_t AllocateTcbWindow(uint64_t pages) {
+  uint64_t base = gFreeTcbWindow;
+  if (pages > (kTcbWindowLimit - base) / 0x1000) PANIC("AllocateTcbWindow: the TCB window is full");
+  gFreeTcbWindow += pages * 0x1000;
+  return base;
+}
+
+uint64_t AllocateStackWindow(uint64_t pages) {
+  uint64_t base = gFreeStackWindow;
+  if (pages > (kStackWindowLimit - base) / 0x1000) {
+    PANIC("AllocateStackWindow: the stack window is full");
+  }
+  gFreeStackWindow += pages * 0x1000;
+  return base;
+}
+
 uint64_t Allocate2MVirtualAddress(uint64_t pages) {
   if ((gFreeVirtualAddress % 0x200000) != 0) {
     gFreeVirtualAddress += (0x200000 - (gFreeVirtualAddress % 0x200000));
   }
   auto base = gFreeVirtualAddress;
+  if (pages > (1ULL << 52) / 0x200000 || !LowerBumpFits(base, pages * 0x200000)) {
+    PANIC("Allocate2MVirtualAddress: past 2^44 - 4096, where shared memory must end");
+  }
   gFreeVirtualAddress += pages * 0x200000;
   return base;
+}
+
+void LowerBumpSelfTest() {
+  // The bound's edges, without moving the allocator.
+  bool ok = LowerBumpFits(kLowerBumpStart, 0x1000) &&
+            LowerBumpFits(kLowerBumpEnd - 0x1000, 0x1000) &&
+            !LowerBumpFits(kLowerBumpEnd - 0x1000, 0x2000) &&
+            !LowerBumpFits(kLowerBumpEnd, 0x1000) &&
+            !LowerBumpFits(1ULL << 44, 0) &&
+            LowerBumpFits(gFreeVirtualAddress, 0);
+  DisplayString("lower half: bump allocator at ");
+  DisplayUint64(gFreeVirtualAddress);
+  DisplayString(", bounded by ");
+  DisplayUint64(kLowerBumpEnd);
+  DisplayString(ok ? ": ok\n" : ": FAILED\n");
 }
 
 constexpr uint64_t k2M = 1ULL << 21;
@@ -589,6 +667,7 @@ void* Map2MPage(uint64_t virtual_address, uint64_t physical_address,
 
 void* Map4kPage(uint64_t virtual_address, uint64_t physical_address,
                 PageType type, bool remap_ok, bool no_alloc) {
+  MmuBusyScope busy;
   auto pt4 = GetRootPageTable();
   DisableWriteProtection dwp;
   auto pt3 = Pdpt(pt4, virtual_address, no_alloc);

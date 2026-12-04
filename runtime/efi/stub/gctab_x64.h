@@ -1,6 +1,7 @@
 /*
- * Kraken EFI stub, x86-64: a reader of scc's GC tables (format version 1) in
- * the raw unit the stub loads, and two functions built on it: the next safe
+ * Kraken EFI stub, x86-64: a reader of scc's GC tables (maps format version
+ * 2, with save words and derived pairs; older tables are refused) in the
+ * raw unit the stub loads, and two functions built on it: the next safe
  * points from a pc, and a debug dump of a stopped thread's roots.
  *
  * The format is the one scc serialises (Scc/Cert/MapsSer.lean) and the
@@ -37,12 +38,20 @@ struct SccTcb;  // runtime_x64.h
 
 constexpr uint64_t kSccGcGranule = 0x10000;               // G, 64 KiB
 constexpr uint64_t kSccGcMagic = 0x3153444347434353ull;   // "SCCGCDS1"
+/* The descriptor version this reader reads (scc's Scc.Cert.Maps.descVersion).
+   Version 2: the maps at a function's symbol and stack check list every
+   tagged parameter, the stack parameters as slots 16 + 8j from the frame
+   record (at the frameless symbol, from the record the prologue will build,
+   sp - 8), and the grow stub's call lists the same parameters. Version 1
+   tables listed no stack parameter at the symbol and only the parameters
+   live on entry at the grow stub's call: refused (kSccGcOldTables). */
+constexpr uint64_t kSccGcDescVersion = 2;
 
 /* scc_gc_desc (section 2): words 2-9 are relative to the word's own
    address; 0 in words 7-9 means absent. */
 struct SccGcDesc {
   uint64_t magic;       // kSccGcMagic
-  uint64_t version;     // 1
+  uint64_t version;     // kSccGcDescVersion
   int64_t text_start;   // scc_text_start - &text_start
   int64_t text_end;     // scc_text_end - &text_end
   int64_t maps;         // scc_gc_maps - &maps
@@ -64,21 +73,37 @@ enum SccGcKind : uint64_t {
 constexpr uint64_t kSccGcKindMask = 0xff;
 constexpr uint64_t kSccGcFramelessBit = uint64_t{1} << 8;
 
-/* One root map entry (section 3). */
+/* One root map entry (section 3, and the sixth word of maps version 2). */
 struct SccGcMapEntry {
   uint64_t pt;          // the safe point minus scc_text_start
   uint64_t kind;        // SccGcKind, plus kSccGcFramelessBit
   uint64_t n_roots;
   uint64_t first_root;  // index into the root words
-  uint64_t n_derived;   // 0 in version 1; refused otherwise (B7)
+  uint64_t n_derived;   // derived pairs
+  uint64_t n_saves;     // save words
 };
-static_assert(sizeof(SccGcMapEntry) == 40);
+static_assert(sizeof(SccGcMapEntry) == 48);
+
+/* Maps version 2 (the register-roots design, format v2): the same header
+   and root words, 6-word entries. An entry's words, from first_root, are
+   its n_roots root words (section 3.2), then n_derived derived pairs (two
+   root words each: where the derived address is, where its base is; both
+   heap-tagged, and the base word equal to one of the entry's heap root
+   words), then n_saves save words. A save word 64*off + n says that this
+   frame's prologue saved callee-saved register n (rbx 3, r12-r15 12-15) in
+   the slot at byte offset off from fp, so that slot holds the caller's
+   value of n. At a call entry (kind 1) of a suspended frame the register
+   roots whose register is callee-saved apply, read where the walk says the
+   caller's register is (gcroots_x64.h); the other register roots name
+   caller-saved registers, which hold the call's results and nothing the
+   frame keeps across the call: ignored. */
+constexpr uint64_t kSccGcMaxSaves = 5;
 
 /* scc_gc_maps: the header, n_entries entries sorted by pt (non-strictly:
    a call's return address carries a call and a block-entry entry, section
    3.1), then n_roots root words. */
 struct SccGcMaps {
-  uint64_t version;    // 1
+  uint64_t version;    // 2
   uint64_t n_entries;  // N
   uint64_t n_roots;    // R
   SccGcMapEntry entries[];
@@ -143,12 +168,16 @@ bool SccPcInUnitCode(uint64_t pc);
 /* Fills u for a pc in the loaded unit (spec section 1 steps 2-4 and
    scc_gc_find_desc, section 3.6). Returns 0, or:
    kSccGcNotInUnit: SccPcInUnitCode(pc) is false (nothing was read);
-   kSccGcRefused: a wrong magic or version, a granule word that does not
+   kSccGcOldTables: tables from an older compiler: the descriptor's version
+   is 1 (kSccGcDescVersion), or the maps' version is not 2;
+   kSccGcRefused: a wrong magic or descriptor version (it must be
+   kSccGcDescVersion), a granule word that does not
    name the recorded descriptor, or pc outside the descriptor's text. */
 constexpr int kSccGcNotInUnit = -1;
 constexpr int kSccGcRefused = -2;
 constexpr int kSccGcNoBlock = -3;
 constexpr int kSccGcCapTooSmall = -4;
+constexpr int kSccGcOldTables = -5;
 int SccGcFindUnit(uint64_t pc, SccGcUnit* u);
 
 /* Whether addr is the key (pt) of some root map entry, of any kind. */
@@ -239,26 +268,26 @@ void SccGcRegsFromTcb(const SccTcb* tcb, SccGcThreadRegs* r);
 
 /* Prints, on lines starting "gcdump: ", the roots of the thread whose TCB is
    tcb and whose registers are r, if it is at a safe point: for this frame
-   and then each caller frame up the walk of sections 3.4 and 3.7, until the
-   chain ends (fp = 0), the frame's pc (absolute, and as an offset in the
-   text), the map entry's kind and frameless bit, and every root: the
-   register or frame slot, its address, its value, and its tag (heap
-   reference or stack address). For a stack address, where in the thread's
-   stack [stack_base, stack_top) it points and the word there; for a heap
-   reference, the object header (at the reference minus 8) when the
-   reference lies in what this CPU's allocator has handed out. Format 1 has
-   no derived pairs (n_derived is 0 in every entry, and the reader refuses
-   others), so the tables cannot say that a value is an address derived from
-   a base reference; the dump says so rather than guess.
-   Refuses (prints why, returns -1) a pc that is not a safe point, a thread
-   inside morestack's dynamic extent (section 7: drive it to ms_ret first),
-   a frame pointer outside the thread's stack, and every refusal of section
-   3.5. Returns the number of frames printed otherwise.
-   For a thread blocked in a routine (section 3.3 case 2) the caller's live
-   values are all in the frame slots it lists (scc keeps no register live
-   across a call), and the routine's own references are the kernel's
-   (platform section 3.3); r->routine_args argument registers are printed
-   after the frames, as values the tables do not describe. */
+   and then each caller frame up the walk of the root iterator
+   (gcroots_x64.h; sections 3.4 and 3.7), until the chain ends (fp = 0),
+   the frame's pc (absolute, and as an offset in the text), the map entry's
+   kind and frameless bit, and every root: the register or frame slot, its
+   address, its value, and its tag (heap reference or stack address). For a
+   stack address, where in the thread's stack [stack_base, stack_top) it
+   points and the word there; for a heap reference, the object header (at
+   the reference minus 8) when the reference lies in what this CPU's
+   allocator has handed out. It also prints each
+   frame's save words, a callee-saved register root found in a callee's
+   save slot, and each derived pair (with its offset from its base).
+   Refuses (prints the iterator's reason, returns -1) what the iterator
+   refuses: a pc that is not a safe point, a thread inside morestack's
+   dynamic extent (section 7: drive it to ms_ret first), a frame pointer
+   outside the thread's stack, and every refusal of section 3.5. Returns the
+   number of frames printed otherwise.
+   For a thread blocked in a routine (section 3.3 case 2) the routine's own
+   references are the kernel's (platform section 3.3); r->routine_args
+   argument registers are printed after the frames, as values the tables do
+   not describe. */
 int SccDumpSafePoint(const SccTcb* tcb, const SccGcThreadRegs* r);
 
 /* The boot self-check of the tables and the functions above, for the loaded
@@ -269,5 +298,54 @@ int SccDumpSafePoint(const SccTcb* tcb, const SccGcThreadRegs* r);
    summary on lines starting "gc tables: " (kept under 120 characters each,
    so four lines); returns whether it passed. */
 bool SccGcSelfCheck();
+
+/* ----------------------------------------------------------------------
+ * The reader's internals, for the root walk (gcroots_x64.h)
+ * -------------------------------------------------------------------- */
+
+/* Which entry applies at a pc (spec section 3.3): the thread's own pc when
+   it runs there (case 1), the return address of a thread blocked in a
+   routine (case 2), or a caller frame's return address (section 3.4). */
+enum SccGcChooseCtx { kSccGcAtOwnPc, kSccGcBlockedInRoutine, kSccGcCallerFrame };
+
+/* scc_gc_choose (section 3.3): 1 with *e set (*slots_only for a call
+   entry: its slot roots apply and, in version 2, its callee-saved register
+   roots; its other register roots are not read), 0 if there is none, or
+   kSccGcRefused (section 3.5, and for version 2 the checks of
+   SccGcMapEntry's comment: the words fit in the root words, at most
+   kSccGcMaxSaves save words, each of a distinct callee-saved register at an
+   8-aligned offset, none in a frameless entry; each derived pair heap-tagged
+   with its base among the entry's heap roots; no stack-tagged callee-saved
+   register root in a call entry). */
+int SccGcChooseEntry(const SccGcUnit* u, uint64_t pc, SccGcChooseCtx ctx,
+                     const SccGcMapEntry** e, bool* slots_only);
+
+/* Morestack's tests (a)-(c) of section 7: 1 inside its dynamic extent, 0
+   not, kSccGcRefused. */
+int SccGcInMorestack(const SccGcUnit* u, uint64_t pc, uint64_t fp, uint64_t sp);
+
+/* The root words of the unit's maps (section 3.2); an entry's roots are
+   [first_root, first_root + n_roots), then its derived pairs and its save
+   words. */
+const int64_t* SccGcRootWords(const SccGcUnit* u);
+
+/* Whether root-word register n is callee-saved (rbx, r12-r15). */
+bool SccGcCalleeSaved(int64_t n);
+
+/* A save word 64*off + n decoded. */
+void SccGcDecodeSave(int64_t w, int64_t* reg, int64_t* off);
+
+/* One root word decoded (section 3.2): a frame slot at byte offset off
+   from the frame pointer, or register reg (root-word numbering; reg_ok
+   false for a number the spec does not define); tag 0 a heap reference,
+   1 a stack address. */
+struct SccGcRootWord {
+  bool is_slot;
+  int tag;
+  int64_t reg;
+  int64_t off;
+  bool reg_ok;
+};
+void SccGcDecodeRoot(int64_t w, SccGcRootWord* out);
 
 #endif  // KRAKEN_EFI_GCTAB_X64_H_

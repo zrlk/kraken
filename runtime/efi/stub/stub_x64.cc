@@ -15,6 +15,8 @@
 #include "x64_mmu.h"
 #include "x64.h"
 #include "runtime_x64.h"
+#include "stack_x64.h"  // StackPoolInit
+#include "windows_x64.h"  // AllocateTcbWindow
 #include "gctab_x64.h"
 #include "start.h"
 #include "debug.h"
@@ -83,9 +85,10 @@ static const uint8_t* RefuseRawUnit(const char* why) {
 // point (e_entry: scc_rt_main, raw.ld's ENTRY), or refuses it (says why and
 // returns nullptr).
 //
-// The unit is mapped at fresh virtual addresses, aligned to its largest
-// segment alignment, with its segments' relative layout, so that its code
-// reaches the rest of the unit, its routine table included, RIP-relative.
+// The unit is mapped in the unit window (windows_x64.h), from its base,
+// with its segments' relative layout, so that its code reaches the rest of
+// the unit, its routine table included, RIP-relative. There is one unit
+// window, so a second unit is refused.
 // Each read-only segment is mapped onto the buffer's own pages, in place;
 // the writable segment is copied into fresh zeroed pages, since its first
 // 4 KiB are the unit's routine table (SccUnitKabi), which the kernel fills.
@@ -103,7 +106,9 @@ static const uint8_t* RefuseRawUnit(const char* why) {
 // fresh page's identity mapping stays writable, as all the kernel's memory
 // does, and every other page of the unit is mapped writable and executable
 // (Map4kPage has no other permissions yet).
+static bool gRawUnitLoaded = false;  // the unit window is taken
 static const uint8_t* LoadRawUnit(const uint8_t* b, uint64_t size) {
+  if (gRawUnitLoaded) return RefuseRawUnit("one unit window; a unit is loaded already");
   auto u16 = [&](uint64_t o) { return *reinterpret_cast<const uint16_t*>(b + o); };
   auto u32 = [&](uint64_t o) { return *reinterpret_cast<const uint32_t*>(b + o); };
   auto u64 = [&](uint64_t o) { return *reinterpret_cast<const uint64_t*>(b + o); };
@@ -179,10 +184,20 @@ static const uint8_t* LoadRawUnit(const uint8_t* b, uint64_t size) {
   if (!CheckUnitKabi(reinterpret_cast<const SccUnitKabi*>(b + kabi_offset))) {
     return nullptr;  // CheckUnitKabi said why
   }
-  // The unit's vaddr v is at base + v; base + lo is `align` aligned.
+  // The unit's vaddr v is at base + v, with base + lo the unit window's
+  // base (windows_x64.h), which is `align` aligned.
   lo &= ~(align - 1);
-  uint64_t va = AllocateVirtualAddress((hi - lo + align) / kPage);
-  uint64_t base = ((va + align - 1) & ~(align - 1)) - lo;
+  if (hi - lo > kUnitWindowBytes) return RefuseRawUnit("it does not fit in the unit window");
+  if (kUnitWindowBase % align != 0) {
+    return RefuseRawUnit("its alignment is larger than the unit window's");
+  }
+  uint64_t base = kUnitWindowBase - lo;
+  gRawUnitLoaded = true;
+  DisplayString("raw unit mapped at ");
+  DisplayUint64(kUnitWindowBase);
+  DisplayString(" - ");
+  DisplayUint64(kUnitWindowBase + (hi - lo));
+  DisplayString(" (unit window)\n");
   for (uint16_t i = 0; i < phnum; ++i) {
     if (u32(ph(i)) != kPtLoad) continue;
     bool writable = (u32(ph(i) + 4) & kPfW) != 0;
@@ -208,7 +223,9 @@ static const uint8_t* LoadRawUnit(const uint8_t* b, uint64_t size) {
   // reader spec's section 1 step 1; `scc --host raw` always runs the
   // granule pass, so the text is whole granules, each ending in its word).
   // The descriptor must lie in a read-only, non-executable segment, have
-  // the magic and version 1, its text range inside the executable range,
+  // the magic and version kSccGcDescVersion (a version 1 descriptor is
+  // refused by name: tables from an older compiler), its text range
+  // inside the executable range,
   // and the entry point inside its text. (The segments stay mapped when the
   // unit is refused here.)
   uint64_t code_lo = base + code_vaddr, code_hi = code_lo + code_filesz;
@@ -235,9 +252,13 @@ static const uint8_t* LoadRawUnit(const uint8_t* b, uint64_t size) {
                          "read-only data");
   }
   const SccGcDesc* desc = reinterpret_cast<const SccGcDesc*>(d);
-  if (desc->magic != kSccGcMagic || desc->version != 1) {
+  if (desc->magic == kSccGcMagic && desc->version == 1) {
+    return RefuseRawUnit("its GC tables are from an older compiler: "
+                         "recompile the unit");
+  }
+  if (desc->magic != kSccGcMagic || desc->version != kSccGcDescVersion) {
     return RefuseRawUnit("its first granule word names no GC table "
-                         "descriptor (SCCGCDS1, version 1)");
+                         "descriptor (SCCGCDS1, version 2)");
   }
   uint64_t text_start = reinterpret_cast<uint64_t>(&desc->text_start) +
                         static_cast<uint64_t>(desc->text_start);
@@ -545,6 +566,14 @@ void MapRuntimeStartImage() {
     DisplayString("raw unit refused: its GC tables fail the self-check\n");
     gRawUnitEntry = nullptr;
   }
+#if KRAKEN_RAW_UNIT_RELOAD_TEST
+  // RAW_UNIT_RELOAD_TEST=1 (build.sh): the same unit a second time, which
+  // the loader must refuse (one unit window); the first stays as it is.
+  DisplayString("reload test: loading the unit again\n");
+  if (LoadRawUnit(RawUnit, RawUnitEnd - RawUnit) != nullptr) {
+    PANIC("reload test: a second unit was loaded");
+  }
+#endif
 }
 
 /* What the raw unit takes as its start argument (build.sh, RAW_UNIT_START):
@@ -754,6 +783,14 @@ static const SccStartBlock* gStartBlock = nullptr;
 // cannot start.
 static void BuildStartBlock() {
   auto* block = reinterpret_cast<SccStartBlock*>(AllocatePages(1));
+  // Identity-mapped: its address is a physical one. Not page 0 (a null
+  // start block is a refused one, start.h) and, as shared memory, below
+  // 2^44 - 4096 (start.h, "Placement"); MirrorLowerHalf refuses physical
+  // memory at or above 2^44, so this holds but for the top page; checked.
+  uint64_t at = reinterpret_cast<uint64_t>(block);
+  if (at < 0x1000 || at + 0x1000 > (1ULL << 44) - 0x1000) {
+    PANIC("BuildStartBlock: the start block is page 0 or not below 2^44 - 4096");
+  }
   block->magic = kSccStartMagic;
   switch (kRawUnitStart) {
     case RawUnitStart::kNone:
@@ -876,6 +913,28 @@ ISR_ALL(ISR_DECL)
 
 uint64_t trips = 0;
 
+/* A CPU exception (vectors 0-31; entry.asm, isr_stub), on any CPU, in the
+   unit or in the kernel: a trap frame with the vector, the error code (0
+   for a vector without one), the faulting rip and CR2 (debug.h, "Serial
+   frames"), the same in text, and this CPU halts with interrupts masked.
+   Before, the CPU spun at a `jmp $` and said nothing. */
+extern "C" [[noreturn]] void TrapStub(uint64_t vector, uint64_t error, uint64_t rip,
+                                      uint64_t cr2) {
+  disable_interrupts();
+  uint64_t payload[4] = {vector, error, rip, cr2};
+  SerialFrame(kSerialFrameTrap, payload, sizeof payload);
+  DisplayString("cpu exception: vector ");
+  DisplayUint64(vector);
+  DisplayString(" error ");
+  DisplayUint64(error);
+  DisplayString(" rip ");
+  DisplayUint64(rip);
+  DisplayString(" cr2 ");
+  DisplayUint64(cr2);
+  DisplayString("\n");
+  halt_forever();
+}
+
 extern "C" void InterruptStub(uint64_t vector) {
   if (vector == 32) {
     // lapic timer vector
@@ -940,12 +999,18 @@ void SetupCommonTables() {
   gLongModeIDT = idt_base;
 }
 
-// upper: in the upper half (thread-private memory), else the lower half.
+// Where AllocEarlySlab takes its addresses.
+enum class SlabWindow { kLower, kTcb };
+
+// lower: the lower half (shared memory); tcb: the TCB window
+// (windows_x64.h). Takes at least 16 pages of addresses and memory, of which
+// `pages` are mapped.
 void AllocEarlySlab(size_t pages, uint8_t** slab, uint8_t** slab_limit,
-                    bool upper) {
+                    SlabWindow window) {
+  size_t taken = pages < 16 ? 16 : pages;
   auto small_alloc_page =
-      upper ? AllocateUpperVirtualAddress(16) : AllocateVirtualAddress(16);
-  auto small_alloc_phy = AllocatePages(16);
+      window == SlabWindow::kTcb ? AllocateTcbWindow(taken) : AllocateVirtualAddress(taken);
+  auto small_alloc_phy = AllocatePages(taken);
   for (size_t s = 0; s < pages; ++s) {
     Map4kPage(small_alloc_page + s * 4096, small_alloc_phy + s * 4096,
               PageType::kWriteBack);
@@ -1003,13 +1068,18 @@ void SetupStacksAndTables(Cpu& cpu) {
   gCurrentGDTSize += 2;
 
   // The heap (scc_rt_alloc) is shared memory: lower half, mirrored, so that
-  // coloured references to it work. The thread slab holds TCBs and their
-  // stacks (AllocThread), which are thread-private: upper half.
-  AllocEarlySlab(10, &cpu.small_alloc_slab, &cpu.small_alloc_slab_limit,
-                 /*upper=*/false);
+  // coloured references to it work. The thread slab holds TCBs
+  // (AllocThread), which are thread-private: the TCB window, upper half.
+  // The BSP runs the unit, so its heap slab is the whole heap budget
+  // (HEAP_MB): scc_rt_alloc charges every object to the budget with at least
+  // one cell (16 bytes) per 16 bytes it takes, so the budget's heap abort
+  // always comes before the slab runs out. The other CPUs run no unit; their
+  // slabs stay small.
+  constexpr size_t kHeapPages = (size_t{KRAKEN_HEAP_MB} << 20) / 4096;
+  AllocEarlySlab(cpu.is_bsp ? kHeapPages : 10, &cpu.small_alloc_slab,
+                 &cpu.small_alloc_slab_limit, SlabWindow::kLower);
   cpu.small_alloc_slab_start = cpu.small_alloc_slab;
-  AllocEarlySlab(10, &cpu.thread_slab, &cpu.thread_slab_limit,
-                 /*upper=*/true);
+  AllocEarlySlab(10, &cpu.thread_slab, &cpu.thread_slab_limit, SlabWindow::kTcb);
 }
 
 void SetupApLapics() {
@@ -1305,6 +1375,8 @@ void Handoff() {
   SetupCommonTables();
   SetupApLapics();
   MirrorSelfTest(reinterpret_cast<uint64_t>(gCpus[bsp_id].small_alloc_slab_start));
+  StackPoolInit();  // before AllocThread takes the unit's first stack
+  LowerBumpSelfTest();
   FinishCommonTables();
   PollDmarFaults("before the unit runs");
   WakeupAPs(bsp_id);
@@ -1393,6 +1465,16 @@ extern "C" void CpuEntryPoint(Cpu* self) {
       return;
     }
     auto* tcb = AllocThread(gRawUnitEntry, gStartBlock);
+#if KRAKEN_GC_VERIFY
+    void SccGcBpInstall();  // gcmark_x64.h (C linkage, as here): GC_VERIFY_BP
+    SccGcBpInstall();
+#endif
     EnterThread(tcb);
   }
 }
+
+#if KRAKEN_GC_VERIFY
+// For the collector's check of roots that point at runtime blocks
+// (gcmark_x64.cc).
+const SccStartBlock* SccGcStartBlock() { return gStartBlock; }
+#endif

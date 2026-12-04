@@ -119,7 +119,17 @@ extern uint64_t gApBootstrapAddress;
 
 // Expensive and cheerful memory management.
 uint64_t AllocatePages(uint64_t pages);
+/* Whether AllocatePages or Map4kPage is running (on any CPU): the stack
+   page-fault handler refuses to commit a page then. */
+bool PageAllocatorBusy();
+/* Lower-half addresses from a bump allocator that never goes past 2^44 -
+   4096 (a PANIC): shared memory ends there (start.h, "Placement"). */
 uint64_t AllocateVirtualAddress(uint64_t pages);
+/* Whether `bytes` from `from` stay below the lower-half bound. */
+bool LowerBumpFits(uint64_t from, uint64_t bytes);
+/* Checks LowerBumpFits at the bound's edges and prints "lower half: bump
+   allocator at A, bounded by B: ok" (or FAILED). */
+void LowerBumpSelfTest();
 uint64_t Allocate2MVirtualAddress(uint64_t pages);
 /* Virtual addresses in the upper half (bit 47 set), which is not mirrored
    and never carries colour: for thread-private memory and the device
