@@ -1,0 +1,13 @@
+AArch64 2+2W+dsb.nshsts
+"barrier test: 2+2W, P0 dsb.nshst, P1 dsb.nshst"
+{
+ 0:X1=x; 0:X2=y;
+ 1:X1=y; 1:X2=x;
+}
+ P0          | P1          ;
+ MOV W0,#1   | MOV W0,#1   ;
+ MOV W4,#2   | MOV W4,#2   ;
+ STR W0,[X1] | STR W0,[X1] ;
+ DSB NSHST   | DSB NSHST   ;
+ STR W4,[X2] | STR W4,[X2] ;
+exists ([x]=1 /\ [y]=1)

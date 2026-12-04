@@ -1,0 +1,343 @@
+GCC=gcc
+GCCOPTS=-D_GNU_SOURCE -Wall -std=gnu99 -O2 -march=armv8.4-a -Wno-error=int-conversion -Wno-error=incompatible-pointer-types -pthread
+LINKOPTS=
+SRC=\
+ 2+2W+dmb.ld+dmb.st.c\
+ 2+2W+dmb.ld+dmb.sy.c\
+ 2+2W+dmb.ld+po.c\
+ 2+2W+dmb.ld+popl.c\
+ 2+2W+dmb.lds.c\
+ 2+2W+dmb.st+dmb.sy.c\
+ 2+2W+dmb.st+po.c\
+ 2+2W+dmb.st+popl.c\
+ 2+2W+dmb.sts.c\
+ 2+2W+dmb.sy+po.c\
+ 2+2W+dmb.sy+popl.c\
+ 2+2W+dmb.sys.c\
+ 2+2W+po+popl.c\
+ 2+2W+popls.c\
+ 2+2W.c\
+ IRIW+addr+po.c\
+ IRIW+addr+poap.c\
+ IRIW+addrs.c\
+ IRIW+dmb.sy+addr.c\
+ IRIW+dmb.sy+po.c\
+ IRIW+dmb.sy+poap.c\
+ IRIW+dmb.sys.c\
+ IRIW+po+poap.c\
+ IRIW+poaps.c\
+ IRIW.c\
+ ISA2+dmb.sy+data+addr.c\
+ ISA2+dmb.sy+data+po.c\
+ ISA2+dmb.sy+data+poap.c\
+ ISA2+dmb.sy+po+addr.c\
+ ISA2+dmb.sy+po+po.c\
+ ISA2+dmb.sy+po+poap.c\
+ ISA2+dmb.sy+poap+addr.c\
+ ISA2+dmb.sy+poap+po.c\
+ ISA2+dmb.sy+poap+poap.c\
+ ISA2+po+data+addr.c\
+ ISA2+po+data+po.c\
+ ISA2+po+data+poap.c\
+ ISA2+po+po+addr.c\
+ ISA2+po+po+poap.c\
+ ISA2+po+poap+addr.c\
+ ISA2+po+poap+po.c\
+ ISA2+po+poap+poap.c\
+ ISA2+popl+data+addr.c\
+ ISA2+popl+data+po.c\
+ ISA2+popl+data+poap.c\
+ ISA2+popl+po+addr.c\
+ ISA2+popl+po+po.c\
+ ISA2+popl+po+poap.c\
+ ISA2+popl+poap+addr.c\
+ ISA2+popl+poap+po.c\
+ ISA2+popl+poap+poap.c\
+ ISA2.c\
+ LB+addr+ctrl.c\
+ LB+addr+data.c\
+ LB+addr+po.c\
+ LB+addr+poal.c\
+ LB+addr+poap.c\
+ LB+addr+popl.c\
+ LB+addrs.c\
+ LB+ctrl+po.c\
+ LB+ctrl+poal.c\
+ LB+ctrl+poap.c\
+ LB+ctrl+popl.c\
+ LB+ctrls.c\
+ LB+data+ctrl.c\
+ LB+data+po.c\
+ LB+data+poal.c\
+ LB+data+poap.c\
+ LB+data+popl.c\
+ LB+datas.c\
+ LB+dmb.ld+addr.c\
+ LB+dmb.ld+ctrl.c\
+ LB+dmb.ld+data.c\
+ LB+dmb.ld+dmb.sy.c\
+ LB+dmb.ld+po.c\
+ LB+dmb.ld+poal.c\
+ LB+dmb.ld+poap.c\
+ LB+dmb.ld+popl.c\
+ LB+dmb.lds.c\
+ LB+dmb.sy+addr.c\
+ LB+dmb.sy+ctrl.c\
+ LB+dmb.sy+data.c\
+ LB+dmb.sy+po.c\
+ LB+dmb.sy+poal.c\
+ LB+dmb.sy+poap.c\
+ LB+dmb.sy+popl.c\
+ LB+dmb.sys.c\
+ LB+po+poal.c\
+ LB+po+poap.c\
+ LB+po+popl.c\
+ LB+poals.c\
+ LB+poap+poal.c\
+ LB+poaps.c\
+ LB+popl+poal.c\
+ LB+popl+poap.c\
+ LB+popls.c\
+ LB+rel+ctrl+ctrl+popl.c\
+ LB+rel+ctrl+ctrls.c\
+ LB+rel+ctrl+popls.c\
+ LB.c\
+ MP+dmb.ld+addr.c\
+ MP+dmb.ld+ctrl.c\
+ MP+dmb.ld+ctrlisb.c\
+ MP+dmb.ld+dmb.st.c\
+ MP+dmb.ld+dmb.sy.c\
+ MP+dmb.ld+po.c\
+ MP+dmb.ld+poap.c\
+ MP+dmb.ld+poqp.c\
+ MP+dmb.lds.c\
+ MP+dmb.st+addr.c\
+ MP+dmb.st+ctrl.c\
+ MP+dmb.st+ctrlisb.c\
+ MP+dmb.st+dmb.ld.c\
+ MP+dmb.st+dmb.sy.c\
+ MP+dmb.st+po.c\
+ MP+dmb.st+poap.c\
+ MP+dmb.st+poqp.c\
+ MP+dmb.sts.c\
+ MP+dmb.sy+addr.c\
+ MP+dmb.sy+ctrl.c\
+ MP+dmb.sy+ctrlisb.c\
+ MP+dmb.sy+dmb.ld.c\
+ MP+dmb.sy+dmb.st.c\
+ MP+dmb.sy+po.c\
+ MP+dmb.sy+poap.c\
+ MP+dmb.sy+poqp.c\
+ MP+dmb.sys.c\
+ MP+po+addr.c\
+ MP+po+ctrl.c\
+ MP+po+ctrlisb.c\
+ MP+po+dmb.ld.c\
+ MP+po+dmb.st.c\
+ MP+po+dmb.sy.c\
+ MP+po+poap.c\
+ MP+po+poqp.c\
+ MP+popl+addr.c\
+ MP+popl+ctrl.c\
+ MP+popl+ctrlisb.c\
+ MP+popl+dmb.ld.c\
+ MP+popl+dmb.st.c\
+ MP+popl+dmb.sy.c\
+ MP+popl+po.c\
+ MP+popl+poap.c\
+ MP+popl+poqp.c\
+ MP.c\
+ R+dmb.ld+dmb.st.c\
+ R+dmb.ld+dmb.sy.c\
+ R+dmb.ld+po.c\
+ R+dmb.ld+pola.c\
+ R+dmb.ld+polp.c\
+ R+dmb.ld+polq.c\
+ R+dmb.ld+popa.c\
+ R+dmb.lds.c\
+ R+dmb.st+dmb.ld.c\
+ R+dmb.st+dmb.sy.c\
+ R+dmb.st+po.c\
+ R+dmb.st+pola.c\
+ R+dmb.st+polp.c\
+ R+dmb.st+polq.c\
+ R+dmb.st+popa.c\
+ R+dmb.sts.c\
+ R+dmb.sy+dmb.ld.c\
+ R+dmb.sy+dmb.st.c\
+ R+dmb.sy+po.c\
+ R+dmb.sy+pola.c\
+ R+dmb.sy+polp.c\
+ R+dmb.sy+polq.c\
+ R+dmb.sy+popa.c\
+ R+dmb.sys.c\
+ R+po+dmb.ld.c\
+ R+po+dmb.st.c\
+ R+po+dmb.sy.c\
+ R+po+pola.c\
+ R+po+polp.c\
+ R+po+polq.c\
+ R+po+popa.c\
+ R+popl+dmb.ld.c\
+ R+popl+dmb.st.c\
+ R+popl+dmb.sy.c\
+ R+popl+po.c\
+ R+popl+pola.c\
+ R+popl+polp.c\
+ R+popl+polq.c\
+ R+popl+popa.c\
+ R.c\
+ RWC+addr+dmb.sy.c\
+ RWC+addr+po.c\
+ RWC+dmb.sy+po.c\
+ RWC+dmb.sys.c\
+ RWC+po+dmb.sy.c\
+ RWC.c\
+ S+dmb.ld+addr.c\
+ S+dmb.ld+ctrl.c\
+ S+dmb.ld+data.c\
+ S+dmb.ld+dmb.sy.c\
+ S+dmb.ld+po.c\
+ S+dmb.ld+poal.c\
+ S+dmb.ld+poap.c\
+ S+dmb.ld+popl.c\
+ S+dmb.lds.c\
+ S+dmb.st+addr.c\
+ S+dmb.st+ctrl.c\
+ S+dmb.st+data.c\
+ S+dmb.st+dmb.ld.c\
+ S+dmb.st+dmb.sy.c\
+ S+dmb.st+po.c\
+ S+dmb.st+poal.c\
+ S+dmb.st+poap.c\
+ S+dmb.st+popl.c\
+ S+dmb.sy+addr.c\
+ S+dmb.sy+ctrl.c\
+ S+dmb.sy+data.c\
+ S+dmb.sy+dmb.ld.c\
+ S+dmb.sy+po.c\
+ S+dmb.sy+poal.c\
+ S+dmb.sy+poap.c\
+ S+dmb.sy+popl.c\
+ S+dmb.sys.c\
+ S+po+addr.c\
+ S+po+ctrl.c\
+ S+po+data.c\
+ S+po+dmb.ld.c\
+ S+po+dmb.sy.c\
+ S+po+poal.c\
+ S+po+poap.c\
+ S+po+popl.c\
+ S+popl+addr.c\
+ S+popl+ctrl.c\
+ S+popl+data.c\
+ S+popl+dmb.ld.c\
+ S+popl+dmb.sy.c\
+ S+popl+po.c\
+ S+popl+poal.c\
+ S+popl+poap.c\
+ S+popls.c\
+ S.c\
+ SB+dmb.ld+dmb.st.c\
+ SB+dmb.ld+dmb.sy.c\
+ SB+dmb.ld+po.c\
+ SB+dmb.ld+pola.c\
+ SB+dmb.ld+polp.c\
+ SB+dmb.ld+polq.c\
+ SB+dmb.ld+popa.c\
+ SB+dmb.lds.c\
+ SB+dmb.st+dmb.sy.c\
+ SB+dmb.st+po.c\
+ SB+dmb.st+pola.c\
+ SB+dmb.st+polp.c\
+ SB+dmb.st+polq.c\
+ SB+dmb.st+popa.c\
+ SB+dmb.sts.c\
+ SB+dmb.sy+po.c\
+ SB+dmb.sy+pola.c\
+ SB+dmb.sy+polp.c\
+ SB+dmb.sy+polq.c\
+ SB+dmb.sy+popa.c\
+ SB+dmb.sys.c\
+ SB+po+pola.c\
+ SB+po+polp.c\
+ SB+po+polq.c\
+ SB+po+popa.c\
+ SB+pola+polq.c\
+ SB+polas.c\
+ SB+polp+pola.c\
+ SB+polp+polq.c\
+ SB+polps.c\
+ SB+polqs.c\
+ SB+popa+pola.c\
+ SB+popa+polp.c\
+ SB+popa+polq.c\
+ SB+popas.c\
+ SB+rfi+rfi-addr+rfi-po.c\
+ SB+rfi+rfi-addrs.c\
+ SB+rfi+rfi-dmb.sy+rfi-addr.c\
+ SB+rfi+rfi-dmb.sy+rfi-po.c\
+ SB+rfi+rfi-dmb.sys.c\
+ SB+rfi+rfi-pos.c\
+ SB.c\
+ WRC+addr+dmb.sy.c\
+ WRC+addr+po.c\
+ WRC+addr+poap.c\
+ WRC+addrs.c\
+ WRC+data+addr.c\
+ WRC+data+dmb.sy.c\
+ WRC+data+po.c\
+ WRC+data+poap.c\
+ WRC+dmb.sy+addr.c\
+ WRC+dmb.sy+po.c\
+ WRC+dmb.sy+poap.c\
+ WRC+dmb.sys.c\
+ WRC+po+addr.c\
+ WRC+po+dmb.sy.c\
+ WRC+po+poap.c\
+ WRC+poap+addr.c\
+ WRC+poap+dmb.sy.c\
+ WRC+poap+po.c\
+ WRC+poaps.c\
+ WRC.c\
+ WWC+data+dmb.sy.c\
+ WWC+data+po.c\
+ WWC+dmb.sy+po.c\
+ WWC+dmb.sys.c\
+ WWC+po+dmb.sy.c\
+ WWC.c\
+
+EXE=$(SRC:.c=.exe)
+T=$(SRC:.c=.t)
+
+all: $(EXE) $(T)
+
+clean:
+	/bin/rm -f *.o *.s *.t *.exe *~
+
+cleansource:
+	/bin/rm -f *.o *.c *.h *.s *~
+
+affinity.o: affinity.c
+	$(GCC) $(GCCOPTS) -O2 -c affinity.c
+
+outs.o: outs.c
+	$(GCC) $(GCCOPTS) -O2 -c outs.c
+
+utils.o: utils.c
+	$(GCC) $(GCCOPTS) -O2 -c utils.c
+
+litmus_rand.o: litmus_rand.c
+	$(GCC) $(GCCOPTS) -O2 -c litmus_rand.c
+
+UTILS=affinity.o outs.o utils.o litmus_rand.o
+
+%.exe:%.s $(UTILS)
+	$(GCC) $(GCCOPTS) $(LINKOPTS) -o $@ $(UTILS) $<
+
+%.s:%.c
+	$(GCC) $(GCCOPTS) -S $<
+
+%.t:%.s
+	awk -f show.awk $< > $@
+

@@ -1,0 +1,8 @@
+build/
+results/
+*.exe
+*.o
+*.s
+*.t
+stressor
+casstress
