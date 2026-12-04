@@ -6,6 +6,7 @@
 #           (default 45 for this kit). Explicit litmus options (e.g. -r 500) skip the calibration.
 # CPUs: test threads are pinned to distinct physical cores (the first SMT sibling of
 # each core; machine/topology.txt). KIT_SMT=1 also uses the other siblings.
+# KIT_PART=<MIDR part, e.g. 0xd81> uses only the cores of that CPU part (AArch64).
 # Results: results/<host>-<cpu model>-<kit>-<mode>-<date>/ and the same name .tar.gz
 cd "$(dirname "$0")" || exit 1
 KIT=$(cat KIT)
@@ -40,6 +41,7 @@ TOPO="-a $AVAIL -p $KIT_ORDER"
 cp KIT MANIFEST.json REFUSED.txt "$out/" 2>/dev/null
 [ -f litmus7.cfg ] && cp litmus7.cfg "$out/"
 cp build/FAILED.txt "$out/build_FAILED.txt" 2>/dev/null
+cp build/FAILED_errors.txt "$out/build_FAILED_errors.txt" 2>/dev/null
 exes=$(for id in $(cat corpora.txt); do ls src/"$id"/*.exe 2>/dev/null; done)
 n=$(echo "$exes" | awk 'NF' | wc -l)
 case "$MODE" in
@@ -69,6 +71,7 @@ command -v timeout > /dev/null 2>&1 && WRAP="timeout $PERTEST"
 export KIT_WRAP="$WRAP"
 { echo "kit: $KIT"; echo "mode: $MODE"; echo "host: $host"; echo "cpu model: $model"
   echo "cpus: $KIT_NLOG logical, $KIT_NPHYS physical cores; $POLICY"
+  [ -n "${KIT_PART:-}" ] && echo "cpu part: $KIT_PART (KIT_PART)"
   echo "litmus options: $OPTS"; echo "per-test watchdog: ${WRAP:-none}"
   echo "tests: $n"; echo "start: $(date -u)"; } > "$out/run_info.txt"
 cat "$out/run_info.txt"
