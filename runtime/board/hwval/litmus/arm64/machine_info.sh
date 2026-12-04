@@ -27,4 +27,7 @@ if awk '/^flags/ {f = 1} END {exit !f}' /proc/cpuinfo 2>/dev/null; then
 fi
 [ -r /sys/devices/system/cpu/smt/active ] && echo "smt active: $(cat /sys/devices/system/cpu/smt/active)" >> "$d/system.txt"
 (lscpu -e || true) > "$d/lscpu_e.txt" 2>&1
+# the machine record shared by all kits (CPUID / MRS ID registers per CPU, microcode,
+# vulnerabilities, errata messages, split-lock setting, HWCAPs): $d/sysinfo/
+sh "$(dirname "$0")/sysinfo_collect.sh" "$d/sysinfo" > /dev/null 2>&1 || echo "sysinfo_collect.sh failed (exit $?)" >> "$d/system.txt"
 echo "machine record in $d"

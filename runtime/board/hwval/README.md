@@ -18,6 +18,11 @@ first in each kit: it says what is missing and what will be skipped (CPU flags).
 Result names carry the host name and the CPU model, so the tarballs from
 different machines do not collide.
 
+Every Linux kit also writes a machine record (`sysinfo/`: CPUID or MIDR/ID
+registers per CPU, microcode, vulnerabilities, errata messages, split-lock
+setting, HWCAPs) into its tarball; the asm kit records every CPU part and adds
+1000-input breadth runs (`asm/README.md`).
+
 ## litmus/ and litmus-extra/
 
 Weak-memory litmus tests: `litmus/` holds litmus7's C output for Kraken's

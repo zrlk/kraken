@@ -22,7 +22,13 @@ The tests are single-threaded. The process pins itself (sched_setaffinity, no
 root) to the first logical CPU of the first physical core it may run on, or to
 KIT_CPU if set, and records the CPU and the topology.
 
-Usage: python3 record.py [--only SUBSTRING] [--runner 'qemu-aarch64 -cpu max']
+With --all-parts (run_all.sh uses it) it runs once per CPU part (kit_cpus.py:
+each distinct MIDR part on AArch64, each core type of an x86-64 hybrid),
+pinned to that part's first CPU: results/results.json (--out) is the first
+part, results/cpu<N>/results.json (next to --out) the others; each records
+its "part".
+
+Usage: python3 record.py [--all-parts] [--only SUBSTRING] [--runner 'qemu-aarch64 -cpu max']
 Environment: AS, LD override the assembler and linker commands; KIT_CPU pins
 to that CPU; KIT_FORCE_SSE=1 uses the no-AVX dump even if AVX is present;
 KIT_FEATURES="a b" replaces the detected CPU features (for testing).
@@ -67,11 +73,16 @@ def load_boilerplate():
 
 def no_core():
     """No core dumps, for this process and the tests it starts (the extras
-    that must trap would leave one per run)."""
-    try:
-        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-    except (ValueError, OSError):
-        pass
+    that must trap would leave one per run). The limit is 1 byte, not 0: with
+    a piped core_pattern (systemd-coredump) the kernel ignores a limit of 0 and
+    still hands every trap to the handler (about 0.25 s each), while a limit of
+    1 skips pipes and is below the smallest core file."""
+    for lim in ((1, 1), (0, 0)):
+        try:
+            resource.setrlimit(resource.RLIMIT_CORE, lim)
+            return
+        except (ValueError, OSError):
+            pass
 
 
 def cpu_features():
@@ -160,12 +171,46 @@ def pin(topo):
         return None, "pinning failed: %s" % e
 
 
+def run_all_parts(args):
+    """Runs this script once per CPU part, pinned to the part's representative
+    CPU (KIT_CPU); returns the worst exit status."""
+    spec = importlib.util.spec_from_file_location("kit_cpus", os.path.join(HERE, "kit_cpus.py"))
+    kc = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(kc)
+    plist = kc.parts()
+    print("CPU parts: " + "; ".join("cpu %s (%s, %d CPUs)" % (p["cpu"], p["label"], len(p["members"]))
+                                    for p in plist))
+    worst = 0
+    for i, p in enumerate(plist):
+        out = args.out if i == 0 else os.path.join(os.path.dirname(os.path.abspath(args.out)),
+                                                   "cpu%s" % p["cpu"], "results.json")
+        cmd = [sys.executable, os.path.abspath(__file__), "--out", out]
+        if args.only:
+            cmd += ["--only", args.only]
+        if args.runner:
+            cmd += ["--runner", args.runner]
+        env = dict(os.environ)
+        if p["cpu"] is not None:
+            env["KIT_CPU"] = str(p["cpu"])
+        env["KIT_PART_JSON"] = json.dumps(p, sort_keys=True)
+        print("== part %d of %d: CPU %s (%s) -> %s" % (i + 1, len(plist), p["cpu"], p["label"],
+                                                       os.path.relpath(out, HERE)))
+        sys.stdout.flush()
+        worst = max(worst, subprocess.call(cmd, env=env))
+    return worst
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", default=None, help="run only entries whose id contains this")
     ap.add_argument("--runner", default="", help="prefix command (for example qemu-aarch64 -cpu max)")
     ap.add_argument("--out", default=os.path.join(HERE, "results", "results.json"))
+    ap.add_argument("--all-parts", action="store_true",
+                    help="one pinned run per CPU part (kit_cpus.py): the first part writes --out, "
+                         "the others results/cpu<N>/results.json")
     args = ap.parse_args()
+    if args.all_parts:
+        sys.exit(run_all_parts(args))
 
     with open(os.path.join(HERE, "kit.json")) as f:
         kit = json.load(f)
@@ -279,6 +324,7 @@ def main():
         "dump": "sse" if gen_dir == "gen_sse" else "full",
         "cpu_features": sorted(feats), "cpu_features_source": feat_src,
         "pinned_cpu": cpu, "pinning": pin_why, "topology": {str(k): v for k, v in topo.items()},
+        "part": json.loads(os.environ.get("KIT_PART_JSON", "null")),
         "results": results,
     }
     with open(args.out, "w") as f:
