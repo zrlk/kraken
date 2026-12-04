@@ -1,0 +1,9 @@
+X86_64 2+2W+sfences
+"barrier test: 2+2W, P0 sfence, P1 sfence"
+{
+}
+ P0          | P1          ;
+ movl $1,(x) | movl $1,(y) ;
+ sfence      | sfence      ;
+ movl $2,(y) | movl $2,(x) ;
+exists ([x]=1 /\ [y]=1)

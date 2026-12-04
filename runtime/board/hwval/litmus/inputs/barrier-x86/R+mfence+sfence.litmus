@@ -1,0 +1,9 @@
+X86_64 R+mfence+sfence
+"barrier test: R, P0 mfence, P1 sfence"
+{
+}
+ P0          | P1            ;
+ movl $1,(x) | movl $2,(y)   ;
+ mfence      | sfence        ;
+ movl $1,(y) | movl (x),%eax ;
+exists ([y]=2 /\ 1:rax=0)

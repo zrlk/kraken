@@ -1,0 +1,13 @@
+AArch64 S+dmb.nshld+dmb.sy
+"barrier test: S, P0 dmb.nshld, P1 dmb.sy"
+{
+ 0:X1=x; 0:X2=y;
+ 1:X1=y; 1:X2=x;
+}
+ P0          | P1          ;
+ MOV W0,#2   | LDR W0,[X1] ;
+ MOV W4,#1   | DMB SY      ;
+ STR W0,[X1] | MOV W4,#1   ;
+ DMB NSHLD   | STR W4,[X2] ;
+ STR W4,[X2] |             ;
+exists ([x]=2 /\ 1:X0=1)

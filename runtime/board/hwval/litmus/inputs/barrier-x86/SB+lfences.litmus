@@ -1,0 +1,9 @@
+X86_64 SB+lfences
+"barrier test: SB, P0 lfence, P1 lfence"
+{
+}
+ P0            | P1            ;
+ movl $1,(x)   | movl $1,(y)   ;
+ lfence        | lfence        ;
+ movl (y),%eax | movl (x),%eax ;
+exists (0:rax=0 /\ 1:rax=0)

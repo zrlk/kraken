@@ -1,0 +1,12 @@
+AArch64 R+dmb.lds
+"barrier test: R, P0 dmb.ld, P1 dmb.ld"
+{
+ 0:X1=x; 0:X2=y;
+ 1:X1=y; 1:X2=x;
+}
+ P0          | P1          ;
+ MOV W0,#1   | MOV W0,#2   ;
+ STR W0,[X1] | STR W0,[X1] ;
+ DMB LD      | DMB LD      ;
+ STR W0,[X2] | LDR W3,[X2] ;
+exists ([y]=2 /\ 1:X3=0)

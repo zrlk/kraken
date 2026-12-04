@@ -29,6 +29,12 @@ Other directories:
     python3 home/compare.py --selftest
     python3 home/catcheck/catcompare.py RESULTS.tar.gz   # the same results against our .cat models
 
+`stress/` (see its README): the barrier tests of `inputs/barrier-a64/` and
+`inputs/barrier-x86/` (every DMB/DSB option and ISB; MFENCE/LFENCE/SFENCE; in SB, MP, R, S
+and 2+2W) run on every ordered CPU pair, with a CAS-counter stress, and a second pass of the
+whole corpus with litmus7's indirect memory mode, a larger stride, random affinity and a
+memory-interference process; `stress/home/stress_compare.py` compares them.
+
 `home/catcheck/` (see its README) holds the three herd models of WeakCore
 (`aarch64-pair.cat`, `aarch64-lse2.cat`, `x86tso-mixed-rmw.cat`), the pinned-herd
 states of every kit test under them (`cat_states.json`, from `herd_states.py`),
