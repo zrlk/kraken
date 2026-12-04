@@ -24,12 +24,12 @@ Checks, each printed as `ok`, `FAIL` or `skip`:
 * routine table (`Scc.Emit.Kabi`), required: a `.scc_kabi` section, the
   first section of the first writable `PT_LOAD`, 4 KiB aligned and 4 KiB
   long; `scc_kabi` at its start holds the magic `"SCCKABI1"`, the slot count
-  (`len(SLOTS)`, 14; 17 with `SLOTS_DEV` in a unit that creates device memory) and one zero
+  (`len(SLOTS)`: 17 with `SLOTS_DEV` on x86-64, 14 on AArch64) and one zero
   word per slot; slot `n`'s word is labelled `scc_kabi_<n>` =
   `scc_kabi + 16 + 8n`; and trampoline `n` is the pc-relative jump through it
   (x86-64 `jmp *scc_kabi_<n>(%rip)`; AArch64 `adrp`/`add`/`ldr`/`br x16`);
   no trampoline reads the TCB;
-* descriptor: `scc_gc_desc` has the magic and version 1, and its next five
+* descriptor: `scc_gc_desc` has the magic and version 2 (`Scc.Cert.Maps.descVersion`), and its next five
   self-relative words resolve to `scc_text_start`, `scc_text_end`,
   `scc_gc_maps`, `scc_gc_succs` and `scc_gc_rseq`; `skip` when the unit has no
   `scc_gc_desc`. Every raw unit goes through the granule pass (`--host raw`
@@ -83,11 +83,12 @@ SLOTS = ["scc_rt_alloc", "scc_rt_alloc_tcb", "scc_rt_print", "scc_rt_park",
          "scc_rt_exit_process", "scc_rt_stack_take", "scc_rt_stack_release",
          "scc_rt_grow", "scc_rt_thread_reserve", "scc_rt_thread_init",
          "scc_rt_spawn"]
-# The device-memory slots (14-16) after them: a copy of `Tcb.kabiSlotsDev`. Only a unit that
-# creates device memory has them (`Tcb.kabiSlotsOf`); the fixtures this script checks do not.
+# The device-memory slots (14-16) after them: a copy of `Tcb.kabiSlotsDev`. Every x86-64 unit
+# has them (`Tcb.kabiSlotsX64`); AArch64 units do not.
 SLOTS_DEV = ["scc_rt_devmem_create", "scc_rt_devmem_map", "scc_rt_devmem_unmap"]
 GRANULE = 65536
 MAGIC = 0x3153444347434353
+DESC_VERSION = 2  # `Scc.Cert.Maps.descVersion`
 KABI_SECTION = ".scc_kabi"
 KABI_MAGIC = 0x314942414b434353  # "SCCKABI1", `Scc.Emit.Kabi.magic`
 KABI_SIZE = 4096
@@ -388,9 +389,9 @@ def main(argv):
     raw = Elf(rawp)
     lin = None if linp == "-" else Elf(linp)
     results = []
-    # a unit that creates device memory has the device-memory slots too (`Tcb.kabiSlotsOf`)
+    # every x86-64 unit has the device-memory slots too (`Tcb.kabiSlotsX64`): per ISA
     global SLOTS, SLOT_COUNT
-    if raw.sym(SLOTS_DEV[0]) is not None:
+    if arch == "x64":
         SLOTS = SLOTS + SLOTS_DEV
         SLOT_COUNT = len(SLOTS)
 
@@ -451,7 +452,7 @@ def main(argv):
     # the routine table (required)
     kabi_table(raw, arch, tr, check)
 
-    # descriptor: at scc_gc_desc, magic and version 1, then self-relative words that must
+    # descriptor: at scc_gc_desc, magic and version 2, then self-relative words that must
     # resolve to scc_text_start, scc_text_end, scc_gc_maps, scc_gc_succs, scc_gc_rseq; the
     # granule words (the last 8 bytes of every granule of the text, `scc_gc_desc - .`):
     # required, every raw unit goes through the granule pass
@@ -461,7 +462,7 @@ def main(argv):
         check("descriptor", None, "no scc_gc_desc in this unit")
     else:
         hdr = raw.read(da, 16)
-        ok = hdr is not None and struct.unpack("<QQ", hdr) == (MAGIC, 1)
+        ok = hdr is not None and struct.unpack("<QQ", hdr) == (MAGIC, DESC_VERSION)
         want = ["scc_text_start", "scc_text_end", "scc_gc_maps", "scc_gc_succs", "scc_gc_rseq"]
         bad = []
         for k, n in enumerate(want):
@@ -469,7 +470,7 @@ def main(argv):
             w = raw.read(a, 8)
             if w is None or raw.sym(n) is None or a + struct.unpack("<q", w)[0] != raw.sym(n):
                 bad.append(n)
-        check("descriptor: magic, version 1, self-relative words resolve", ok and not bad,
+        check("descriptor: magic, version %d, self-relative words resolve" % DESC_VERSION, ok and not bad,
               f"at {da:#x}" + (f"; wrong: {', '.join(bad)}" if bad else ""))
         ts = raw.sym("scc_text_start")
         whole = te is not None and ts is not None and te > ts and (te - ts) % GRANULE == 0 \
