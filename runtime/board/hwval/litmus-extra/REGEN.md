@@ -23,3 +23,15 @@ with and without `-lse2`) in place of "pending H".
 Versions of the committed sources: litmus7 7.58, python3 3.13; Kraken states
 for the misaligned tests from krakenlitmus_x64 and krakenlitmus_aarch64 at
 Kraken f676c1f2.
+
+Dependency-edge tests (`gen/deps_gen.py`; litmus7 7.58, the pinned herd for the states):
+
+    python3 deps_gen.py tests                  # inputs/deps-a64/*.litmus and EDGES.json
+    python3 deps_gen.py states --kraken /path/to/krakenlitmus_aarch64 \
+        [--kraken-alt LABEL=/path/to/other/krakenlitmus_aarch64] \
+        --herd-root /path/to/herd-9574394f --herdpin /path/to/Kraken/Litmus/herdpin.sh
+                                               # ../litmus/home/kraken_states_deps.json
+    python3 deps_gen.py kit                    # arm64-deps/ (reuses ../litmus/gen/gen_kits.py)
+
+The committed states: krakenlitmus_aarch64 at Kraken f676c1f2 (base and `-lse2`),
+`alt` "wb-fix" (the same Kraken with the store write-back fix), herd 7.58+1 9574394f.
