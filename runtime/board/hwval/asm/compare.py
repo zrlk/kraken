@@ -5,7 +5,8 @@
                     [--inject] [--json OUT]
 
 RESULTS is results/results.json or the results tarball brought back from the
-target. The kit directory defaults to <this directory>/<kit named in the
+target; a tarball holds one results.json per CPU part (results/results.json
+and results/cpu<N>/results.json) and every one is compared in turn. The kit directory defaults to <this directory>/<kit named in the
 results>. --kraken-bin (or $KRAKEN_BIN) is the .lake/build/bin directory of a
 Kraken build with krakenrunner_x64 / krakenrunner_aarch64 (the kits were made
 from Kraken f676c1f2). For every entry, the runner runs the SAME test text with
@@ -31,7 +32,8 @@ is the CPU executing a different instruction, which the report must say.
 With "dump": "sse" (x86-64 without AVX) only the low 128 bits of each vector
 register are compared.
 Exit status 1 when there is at least one finding.
---inject flips one bit of one recorded register (self-test: it must be found).
+--inject flips one bit of one recorded register of the first part (self-test:
+it must be found). The breadth runs are compared by compare_breadth.py.
 """
 import argparse
 import sys as _sys
@@ -62,13 +64,20 @@ def load_harness(kitdir, isa, bindir):
 
 
 def load_results(path):
+    """[(name, results)]: every results.json of the tarball (results/results.json,
+    the first CPU part, then results/cpu<N>/results.json, one per other part),
+    or the one file given."""
     if str(path).endswith((".tar.gz", ".tgz")):
+        out = []
         with tarfile.open(path) as t:
             for m in t.getmembers():
-                if m.name.endswith("results/results.json"):
-                    return json.load(io.TextIOWrapper(t.extractfile(m)))
-        sys.exit("no results/results.json in " + str(path))
-    return json.loads(Path(path).read_text())
+                if m.name.endswith("results.json") and "/results/" in "/" + m.name \
+                        and "/breadth/" not in m.name:
+                    out.append((m.name, json.load(io.TextIOWrapper(t.extractfile(m)))))
+        if not out:
+            sys.exit("no results/results.json in " + str(path))
+        return sorted(out, key=lambda x: (not x[0].endswith("results/results.json"), x[0]))
+    return [(str(path), json.loads(Path(path).read_text()))]
 
 
 def main():
@@ -81,8 +90,20 @@ def main():
     ap.add_argument("--inject", action="store_true")
     ap.add_argument("--json", default=None, help="write the classified result here")
     args = ap.parse_args()
+    allres = load_results(args.results)
+    found = False
+    for i, (name, res) in enumerate(allres):
+        if len(allres) > 1:
+            p = res.get("part") or {}
+            print("\n######## %s: CPU %s (%s; MIDR %s)" % (name, res.get("pinned_cpu"), p.get("label"), p.get("midr")))
+        found = compare(res, args, i, len(allres)) or found
+    if len(allres) > 1:
+        print("\n%d CPU part(s) compared; findings in at least one: %s" % (len(allres), "YES" if found else "no"))
+    sys.exit(1 if found else 0)
 
-    res = load_results(args.results)
+
+def compare(res, args, index=0, nparts=1):
+    """Compares one results.json; returns True if there is a finding."""
     isa = res["isa"]
     kitdir = Path(args.kit) if args.kit else HERE / res["kit"]
     if not args.kraken_bin:
@@ -100,7 +121,7 @@ def main():
 
     entries = [e for e in kit["entries"] if not args.only or args.only in e["id"]]
     recs = res["results"]
-    if args.inject:
+    if args.inject and index == 0:
         for e in entries:
             r = recs.get(e["id"])
             if r and "error" not in r:
@@ -193,8 +214,9 @@ def main():
     print("Target: dump %s, pinned CPU %s, features from %s" % (res.get("dump", "full"), res.get("pinned_cpu"),
                                                           res.get("cpu_features_source", "?")))
     if args.json:
-        Path(args.json).write_text(json.dumps({"hw": hw_name, "entries": outs}, indent=1))
-    sys.exit(1 if by.get("finding") else 0)
+        jp = args.json if nparts == 1 else "%s.part%d.json" % (args.json, index)
+        Path(jp).write_text(json.dumps({"hw": hw_name, "part": res.get("part"), "entries": outs}, indent=1))
+    return bool(by.get("finding"))
 
 
 if __name__ == "__main__":

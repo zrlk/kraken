@@ -36,3 +36,6 @@ mkdir -p results
   echo "== /proc/cpuinfo (full)"; cat /proc/cpuinfo
 } > results/sysinfo.txt 2>&1
 echo "wrote results/sysinfo.txt"
+# the machine record shared by all kits (CPUID / MRS ID registers per CPU, microcode,
+# vulnerabilities, errata messages, split-lock setting, HWCAPs)
+sh ./sysinfo_collect.sh results/sysinfo

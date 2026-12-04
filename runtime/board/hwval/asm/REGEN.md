@@ -24,6 +24,12 @@ Tools used here: Python 3.13.18; GNU as 2.47 (x86-64 and aarch64-linux-gnu);
 qemu-aarch64 for the local AArch64 check. The target needs only python3 >= 3.6,
 as and ld.
 
+Then add the breadth runs (breadth.json, tests/breadth/ from breadth_x64/ or
+breadth_a64/; the form list is FORMS in gen_breadth.py):
+
+    python3 gen_breadth.py x86_64-linux
+    python3 gen_breadth.py aarch64-linux
+
 Compare at home (needs a Kraken build with krakenrunner_x64/_aarch64):
 
     python3 compare.py RESULTS.tar.gz --kraken-bin /path/to/kraken/.lake/build/bin

@@ -1,0 +1,67 @@
+{
+ "count": 1000,
+ "forms": [
+  {
+   "md5": "52c68f2bcaff592552cb1e5c10329091",
+   "name": "ldar_stlr_all_widths",
+   "needs": [
+    "lrcpc"
+   ],
+   "test": "test_ldar_stlr.S"
+  },
+  {
+   "md5": "0ba44340c97094d69c8ed047877d8fdc",
+   "name": "swp_all_orders",
+   "needs": [
+    "atomics"
+   ],
+   "test": "test_swp.S"
+  },
+  {
+   "md5": "7cdeafb6e359b895c3277177cfb6afbc",
+   "name": "ldadd_all_orders",
+   "needs": [
+    "atomics"
+   ],
+   "test": "test_ldadd.S"
+  },
+  {
+   "md5": "1995ac0961d320730b6a9f40fa602303",
+   "name": "dmb_dsb_isb",
+   "needs": [],
+   "test": "test_barriers.S"
+  },
+  {
+   "md5": "07d51fbdf45134abcb453e10b0b12a0b",
+   "name": "tpidr_el0",
+   "needs": [],
+   "test": "test_tpidr.S"
+  },
+  {
+   "md5": "cf0ec933dd04be84c276ebd7b6a7689e",
+   "name": "strb_ldrb",
+   "needs": [],
+   "test": "test_ldrb_strb.S"
+  },
+  {
+   "md5": "cd7d03649d03eca5d0dd62915afa949c",
+   "name": "strh_ldrh",
+   "needs": [],
+   "test": "test_ldrh_strh.S"
+  },
+  {
+   "md5": "fc221e4e784c0cc88bdf620c769f5f24",
+   "name": "narrow_rel_atomics_dsbld",
+   "needs": [
+    "atomics"
+   ],
+   "test": "breadth/ba_narrow.S"
+  }
+ ],
+ "generated_from": {
+  "breadth_tests_md5": "ef0d68bc24621dbdf70b28d074a18fd4",
+  "inputs_module_md5": "74591e257f0959de82b87c12a7c1e03a",
+  "kit": "4c36a4aa38f026d60607d28c7de083e66103bc95"
+ },
+ "isa": "a64"
+}

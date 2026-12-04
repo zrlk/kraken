@@ -76,3 +76,26 @@ values are in kit.json.
 
 Nothing in the kit needs root. KIT_CPU=n pins to logical CPU n instead. To rerun part of it: python3 record.py --only test_tzcnt
 (writes a partial results file; the full run is what is needed).
+
+## Every CPU part, and the breadth runs
+
+run_all.sh runs record.py once per CPU part, pinned to the part's first CPU:
+on AArch64 each distinct MIDR_EL1 implementer/part (a big.LITTLE SoC gives one
+run per core type), on an x86-64 hybrid each core type (the kernel's cpu_core
+and cpu_atom lists), otherwise one run. results/results.json is the first part,
+results/cpu<N>/results.json the others; each records its part and MIDR.
+`python3 kit_cpus.py` lists the parts. KIT_PARTS=first restores the single run.
+
+Then breadth.py runs the instruction forms the compiler emits (breadth.json;
+the tests are in tests/breadth/ and some gate tests) with 1000 register inputs
+each, generated from fixed seeds by breadth_inputs.py, on every part, into
+results/breadth/cpu<N>.json. Divide errors, the non-zero %fs base (x86-64) and
+SIGBUS/SIGILL are recorded as data. KIT_BREADTH_N=100 shortens it;
+KIT_BREADTH=0 skips it. Measured: x86-64 14 forms x 1000 inputs in 53 s per
+part on an x86-64 server; AArch64 8 forms in about 0.03 s per input natively
+(estimate; 18 s for 100 inputs per form under qemu). Budget: under 30 minutes
+per machine with 3 parts.
+
+results/sysinfo/ is the machine record (../../sysinfo/README.md): CPUID or
+MIDR/ID registers per CPU, microcode, vulnerabilities, errata messages,
+split-lock setting, HWCAPs.

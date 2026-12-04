@@ -1,0 +1,114 @@
+{
+ "count": 1000,
+ "forms": [
+  {
+   "md5_template": "c9da858a6030fec573e61340f37fd02b",
+   "md5_template_sse": "e1e6e62af76ccbdcd1ab53337d079667",
+   "name": "xchg",
+   "needs": [],
+   "test": "breadth/bx_xchg.S"
+  },
+  {
+   "md5_template": "b2ff8b2e6fc11c082be39ddd69d05b7e",
+   "md5_template_sse": "d3506f18d1340348fd084f3dcc13c545",
+   "name": "lock_xadd",
+   "needs": [],
+   "test": "breadth/bx_lock_xadd.S"
+  },
+  {
+   "md5_template": "acc090c8b129d1e7d03afe847d64179d",
+   "md5_template_sse": "60f9090f4be4e96d4685f96dc6a2283a",
+   "name": "lock_narrow_b_w",
+   "needs": [],
+   "test": "breadth/bx_lock_narrow.S"
+  },
+  {
+   "md5_template": "22175735f458870e9d41a7624cee45be",
+   "md5_template_sse": "6192e23acf42c9b686a745be7bb61eb0",
+   "name": "div",
+   "needs": [],
+   "test": "test_div.S"
+  },
+  {
+   "md5_template": "a3679a59024f6630ce65c28bdbfc8df1",
+   "md5_template_sse": "1fc0d6185f8ac39576642b8f20bf8d0a",
+   "name": "idiv_cqo",
+   "needs": [],
+   "test": "test_idiv.S"
+  },
+  {
+   "md5_template": "88efec6286a9e1668127797e4122dad4",
+   "md5_template_sse": "5a00b4ac0eafbd00cdbfa4b6936af721",
+   "name": "divq_traps",
+   "needs": [],
+   "test": "breadth/bx_divq_mix.S"
+  },
+  {
+   "md5_template": "fc4d0cf69e70339b618a435a3eecd1b4",
+   "md5_template_sse": "a49173bac66b92fc397759c95dce9195",
+   "name": "idivq_traps",
+   "needs": [],
+   "test": "breadth/bx_idivq_mix.S"
+  },
+  {
+   "md5_template": "09c0c8e8c7e34a9b7eb65a830e678182",
+   "md5_template_sse": "e12f2cfd42a477cf587952533038a679",
+   "name": "divb_traps",
+   "needs": [],
+   "test": "breadth/bx_divb_raw.S"
+  },
+  {
+   "md5_template": "3bf0953d2313bfb50040668d85ffbe43",
+   "md5_template_sse": "3515644798b95c555a832988eb5e0845",
+   "name": "idivb_traps",
+   "needs": [],
+   "test": "breadth/bx_idivb_raw.S"
+  },
+  {
+   "md5_template": "184202c36698d758ad6abd24afb616e4",
+   "md5_template_sse": "41242321c2ad2f00b7c9748174f28692",
+   "name": "cqo_popcnt",
+   "needs": [
+    "popcnt"
+   ],
+   "test": "test_cqto_popcnt.S"
+  },
+  {
+   "md5_template": "e7fcf2b56e439371e5c4d8e3899821fe",
+   "md5_template_sse": "6a4682bb2f3964c54bb8604d9919f298",
+   "name": "tzcnt",
+   "needs": [
+    "bmi1"
+   ],
+   "test": "breadth/bx_tzcnt.S"
+  },
+  {
+   "md5_template": "a117a6ae44c179880fc0a8e920fde957",
+   "md5_template_sse": "af45499ad38e5ded3c3bb0676e90cdb5",
+   "name": "movfs_base0",
+   "needs": [],
+   "test": "breadth/bx_movfs.S"
+  },
+  {
+   "md5_template": "4c5e7d2d0f35b5e1cdf0a89f1104228d",
+   "md5_template_sse": "bd9b60697380deaba823d4ce76982c28",
+   "name": "movfs_base_nonzero",
+   "native_only": "fsbase",
+   "needs": [],
+   "test": "breadth/bx_fsbase.S"
+  },
+  {
+   "md5_template": "e458dfb46e6ca934ccf93958ebfe4682",
+   "md5_template_sse": "f9273f5ab575dd9918340519aee1c6eb",
+   "name": "fences",
+   "needs": [],
+   "test": "breadth/bx_fences.S"
+  }
+ ],
+ "generated_from": {
+  "breadth_tests_md5": "bc3ffdccb493bac3cb62e0b3d0257770",
+  "inputs_module_md5": "74591e257f0959de82b87c12a7c1e03a",
+  "kit": "4c36a4aa38f026d60607d28c7de083e66103bc95"
+ },
+ "isa": "x64"
+}
