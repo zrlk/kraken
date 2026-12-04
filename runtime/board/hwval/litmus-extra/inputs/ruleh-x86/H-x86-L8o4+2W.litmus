@@ -1,0 +1,9 @@
+X86_64 H-x86-L8o4+2W
+"two lock cmpxchg 0 -> value, 8 bytes at byte 4 of a line (inside the line); the outcomes of one event each are listed in the condition; a torn value satisfies it"
+{
+uint64_t z;
+0:rsi=x; 1:rsi=x; 0:rax=0; 0:rbx=0x1111111111111111; 1:rax=0; 1:rbx=0x2222222222222222;
+}
+ P0                         | P1                         ;
+ lock cmpxchgq %rbx,4(%rsi) | lock cmpxchgq %rbx,4(%rsi) ;
+exists (not ((0:rax=0 /\ 1:rax=0x1111111111111111) \/ (0:rax=0x2222222222222222 /\ 1:rax=0)))

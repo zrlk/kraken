@@ -11,14 +11,14 @@ parser has no `cmpxchg` (16 tests), no `cmpxchg16b` (4) and no `%xmm`
 registers (5). Locked RMWs are the least-covered part of Kraken's x86 model,
 so this kit runs those 25 tests with a small harness of its own, built in the
 litmus7 style, plus 5 controls that litmus7 also runs (the main x86_64-linux
-kit), to compare the two harnesses, plus 14 misaligned-access tests (below). Needs only `sh`, `gcc`, `make` and coreutils;
+kit), to compare the two harnesses, plus 21 misaligned-access tests (below). Needs only `sh`, `gcc`, `make` and coreutils;
 no network, no root.
 
 ## Commands
 
     cd runtime/board/hwval/litmus-extra/x86_64-linux   # or: tar xzf hwval-litmus-extra.tar.gz && cd litmus-extra/x86_64-linux
     ./preflight.sh             # checks the tools and CPU flags (cx16); prints what is missing
-    ./build.sh                 # compiles the 44 tests (seconds)
+    ./build.sh                 # compiles the 51 tests (seconds)
     ./run_kit.sh quick         # under a minute: checks that everything runs
     ./run_kit.sh full          # the measurement: about 30 min (calibrated)
 
@@ -60,6 +60,15 @@ one or stop the process with SIGBUS, which the harness records
 that reason). Measured on an AMD EPYC (Zen 3) virtual machine: the plain line-split and
 page-split accesses tear (Split8 0.1-1%, Page8 2-8% of iterations); the locked
 ones and all the within-line ones did not.
+`src/ruleh_x86_64/` (7, `../inputs/ruleh-x86/`), tests that separate Kraken's
+rule H from natural alignment and from the Intel-only P6 rule:
+H-x86-U4o6+movs/+2W (plain 4-byte at byte 6: crosses a quadword inside a line),
+H-x86-L8o4+xchg+xadd/+2W (locked 8-byte at byte 4: xchg and lock xadd; two lock
+cmpxchg), H-x86-L4o2+cmpxchg+xadd/+2W (locked 4-byte at byte 2), and
+H-x86-L8o60+2W (two lock xadd at byte 60: a split lock, 200 x 5 iterations,
+SIGBUS possible). Kraken's verdict under rule H for each misaligned test, and
+what compare.py does with a tear or a SIGBUS: `../README.md` (Rule-H
+separating tests).
 IRIW+cmpxchgs has 4 threads.
 
 CPU flags: the 4 cmpxchg16b tests need `cx16`; without it they are skipped and

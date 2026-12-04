@@ -13,6 +13,15 @@
     "aarch64"
    ],
    "row": "misalign_a64",
+   "ruleh": {
+    "h": {
+     "base": "fault",
+     "lse2": "one event"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "inside a 16-byte block: LSE2 vs base"
+   },
    "states": [
     [
      "[x]=286331153"
@@ -31,6 +40,15 @@
     "aarch64"
    ],
    "row": "misalign_a64",
+   "ruleh": {
+    "h": {
+     "base": "fault",
+     "lse2": "one event"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "inside a 16-byte block: LSE2 vs base"
+   },
    "states": [
     [
      "1:X2=-1"
@@ -49,6 +67,15 @@
     "aarch64"
    ],
    "row": "misalign_a64",
+   "ruleh": {
+    "h": {
+     "base": "fault",
+     "lse2": "one event"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "inside a 16-byte block: LSE2 vs base"
+   },
    "states": [
     [
      "[x]=1229782938247303441"
@@ -67,6 +94,15 @@
     "aarch64"
    ],
    "row": "misalign_a64",
+   "ruleh": {
+    "h": {
+     "base": "fault",
+     "lse2": "one event"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "inside a 16-byte block: LSE2 vs base"
+   },
    "states": [
     [
      "1:X2=-1"
@@ -85,6 +121,15 @@
     "aarch64"
    ],
    "row": "misalign_a64",
+   "ruleh": {
+    "h": {
+     "base": "fault",
+     "lse2": "one event"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "inside a 16-byte block: LSE2 vs base"
+   },
    "states": [
     [
      "[x]=1229782938247303441"
@@ -103,6 +148,15 @@
     "aarch64"
    ],
    "row": "misalign_a64",
+   "ruleh": {
+    "h": {
+     "base": "fault",
+     "lse2": "one event"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "inside a 16-byte block: LSE2 vs base"
+   },
    "states": [
     [
      "1:X2=-1"
@@ -121,6 +175,15 @@
     "aarch64"
    ],
    "row": "misalign_a64",
+   "ruleh": {
+    "h": {
+     "base": "fault",
+     "lse2": "fault"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "across a line"
+   },
    "states": [
     [
      "[x]=1229782938247303441"
@@ -139,12 +202,703 @@
     "aarch64"
    ],
    "row": "misalign_a64",
+   "ruleh": {
+    "h": {
+     "base": "fault",
+     "lse2": "fault"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "across a line"
+   },
    "states": [
     [
      "1:X2=-1"
     ],
     [
      "1:X2=0"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
+  },
+  "ruleh-a64/H-a64-CASAL8o12+2W.litmus": {
+   "name": "H-a64-CASAL8o12+2W",
+   "options": [
+    "--isa",
+    "aarch64"
+   ],
+   "row": "ruleh_a64",
+   "ruleh": {
+    "h": {
+     "base": "fault",
+     "lse2": "fault"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "crosses a 16-byte block inside a line: LSE2 block rule vs within a line"
+   },
+   "states": [
+    [
+     "0:X3=0",
+     "1:X3=1229782938247303441"
+    ],
+    [
+     "0:X3=2459565876494606882",
+     "1:X3=0"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
+  },
+  "ruleh-a64/H-a64-CASAL8o12+casal+ldr.litmus": {
+   "name": "H-a64-CASAL8o12+casal+ldr",
+   "options": [
+    "--isa",
+    "aarch64"
+   ],
+   "row": "ruleh_a64",
+   "ruleh": {
+    "h": {
+     "base": "fault",
+     "lse2": "fault"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "crosses a 16-byte block inside a line: LSE2 block rule vs within a line"
+   },
+   "states": [
+    [
+     "1:X2=-1"
+    ],
+    [
+     "1:X2=0"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
+  },
+  "ruleh-a64/H-a64-CASAL8o4+2W.litmus": {
+   "name": "H-a64-CASAL8o4+2W",
+   "options": [
+    "--isa",
+    "aarch64"
+   ],
+   "row": "ruleh_a64",
+   "ruleh": {
+    "h": {
+     "base": "fault",
+     "lse2": "one event"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "atomic inside a 16-byte block: LSE2 vs base"
+   },
+   "states": [
+    [
+     "0:X3=0",
+     "1:X3=1229782938247303441"
+    ],
+    [
+     "0:X3=2459565876494606882",
+     "1:X3=0"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
+  },
+  "ruleh-a64/H-a64-CASAL8o4+casal+ldr.litmus": {
+   "name": "H-a64-CASAL8o4+casal+ldr",
+   "options": [
+    "--isa",
+    "aarch64"
+   ],
+   "row": "ruleh_a64",
+   "ruleh": {
+    "h": {
+     "base": "fault",
+     "lse2": "one event"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "atomic inside a 16-byte block: LSE2 vs base"
+   },
+   "states": [
+    [
+     "1:X2=-1"
+    ],
+    [
+     "1:X2=0"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
+  },
+  "ruleh-a64/H-a64-CASP16o8+casp+ldr.litmus": {
+   "name": "H-a64-CASP16o8+casp+ldr",
+   "options": [
+    "--isa",
+    "aarch64"
+   ],
+   "row": "ruleh_a64",
+   "ruleh": {
+    "h": {
+     "base": "fault",
+     "lse2": "fault"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "CASP of X registers: total-size alignment"
+   },
+   "states": [
+    [
+     "1:X6=-1"
+    ],
+    [
+     "1:X6=0"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
+  },
+  "ruleh-a64/H-a64-CASPW4+2W.litmus": {
+   "name": "H-a64-CASPW4+2W",
+   "options": [
+    "--isa",
+    "aarch64"
+   ],
+   "row": "ruleh_a64",
+   "ruleh": {
+    "h": {
+     "base": "fault",
+     "lse2": "fault"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "CASP of W registers: total-size alignment, strict until tested"
+   },
+   "states": [
+    [
+     "0:X0=0",
+     "0:X1=0",
+     "1:X0=0",
+     "1:X1=286331153"
+    ],
+    [
+     "0:X0=0",
+     "0:X1=0",
+     "1:X0=286331153",
+     "1:X1=0"
+    ],
+    [
+     "0:X0=0",
+     "0:X1=0",
+     "1:X0=286331153",
+     "1:X1=286331153"
+    ],
+    [
+     "0:X0=0",
+     "0:X1=572662306",
+     "1:X0=0",
+     "1:X1=0"
+    ],
+    [
+     "0:X0=572662306",
+     "0:X1=0",
+     "1:X0=0",
+     "1:X1=0"
+    ],
+    [
+     "0:X0=572662306",
+     "0:X1=572662306",
+     "1:X0=0",
+     "1:X1=0"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Sometimes"
+  },
+  "ruleh-a64/H-a64-LDAR8o12+2W.litmus": {
+   "name": "H-a64-LDAR8o12+2W",
+   "options": [
+    "--isa",
+    "aarch64"
+   ],
+   "row": "ruleh_a64",
+   "ruleh": {
+    "h": {
+     "base": "fault",
+     "lse2": "fault"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "crosses a 16-byte block inside a line: LSE2 block rule vs within a line"
+   },
+   "states": [
+    [
+     "0:X2=1229782938247303441",
+     "1:X2=1229782938247303441"
+    ],
+    [
+     "0:X2=1229782938247303441",
+     "1:X2=2459565876494606882"
+    ],
+    [
+     "0:X2=2459565876494606882",
+     "1:X2=2459565876494606882"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
+  },
+  "ruleh-a64/H-a64-LDAR8o12+stlr+ldar.litmus": {
+   "name": "H-a64-LDAR8o12+stlr+ldar",
+   "options": [
+    "--isa",
+    "aarch64"
+   ],
+   "row": "ruleh_a64",
+   "ruleh": {
+    "h": {
+     "base": "fault",
+     "lse2": "fault"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "crosses a 16-byte block inside a line: LSE2 block rule vs within a line"
+   },
+   "states": [
+    [
+     "1:X2=-1"
+    ],
+    [
+     "1:X2=0"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
+  },
+  "ruleh-a64/H-a64-LDAR8o4+2W.litmus": {
+   "name": "H-a64-LDAR8o4+2W",
+   "options": [
+    "--isa",
+    "aarch64"
+   ],
+   "row": "ruleh_a64",
+   "ruleh": {
+    "h": {
+     "base": "fault",
+     "lse2": "one event"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "acquire/release inside a 16-byte block: LSE2 vs base"
+   },
+   "states": [
+    [
+     "0:X2=1229782938247303441",
+     "1:X2=1229782938247303441"
+    ],
+    [
+     "0:X2=1229782938247303441",
+     "1:X2=2459565876494606882"
+    ],
+    [
+     "0:X2=2459565876494606882",
+     "1:X2=2459565876494606882"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
+  },
+  "ruleh-a64/H-a64-LDAR8o4+stlr+ldar.litmus": {
+   "name": "H-a64-LDAR8o4+stlr+ldar",
+   "options": [
+    "--isa",
+    "aarch64"
+   ],
+   "row": "ruleh_a64",
+   "ruleh": {
+    "h": {
+     "base": "fault",
+     "lse2": "one event"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "acquire/release inside a 16-byte block: LSE2 vs base"
+   },
+   "states": [
+    [
+     "1:X2=-1"
+    ],
+    [
+     "1:X2=0"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
+  },
+  "ruleh-a64/H-a64-LDXR8o4+loop.litmus": {
+   "name": "H-a64-LDXR8o4+loop",
+   "options": [
+    "--isa",
+    "aarch64"
+   ],
+   "row": "ruleh_a64",
+   "ruleh": {
+    "h": {
+     "base": "fault",
+     "lse2": "fault"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "exclusive inside a 16-byte block: Kraken stays naturally aligned until tested"
+   },
+   "states": [
+    [
+     "0:X3=0",
+     "1:X3=1229782938247303441"
+    ],
+    [
+     "0:X3=2459565876494606882",
+     "1:X3=0"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
+  },
+  "ruleh-a64/H-a64-LDXR8o4+str+ldxr.litmus": {
+   "name": "H-a64-LDXR8o4+str+ldxr",
+   "options": [
+    "--isa",
+    "aarch64"
+   ],
+   "row": "ruleh_a64",
+   "ruleh": {
+    "h": {
+     "base": "fault",
+     "lse2": "fault"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "exclusive inside a 16-byte block: Kraken stays naturally aligned until tested"
+   },
+   "states": [
+    [
+     "1:X2=-1"
+    ],
+    [
+     "1:X2=0"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
+  },
+  "ruleh-a64/H-a64-SWP8o4+2W.litmus": {
+   "name": "H-a64-SWP8o4+2W",
+   "options": [
+    "--isa",
+    "aarch64"
+   ],
+   "row": "ruleh_a64",
+   "ruleh": {
+    "h": {
+     "base": "fault",
+     "lse2": "one event"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "atomic inside a 16-byte block: LSE2 vs base"
+   },
+   "states": [
+    [
+     "0:X3=0",
+     "1:X3=1229782938247303441"
+    ],
+    [
+     "0:X3=2459565876494606882",
+     "1:X3=0"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
+  },
+  "ruleh-a64/H-a64-SWP8o4+swp+ldr.litmus": {
+   "name": "H-a64-SWP8o4+swp+ldr",
+   "options": [
+    "--isa",
+    "aarch64"
+   ],
+   "row": "ruleh_a64",
+   "ruleh": {
+    "h": {
+     "base": "fault",
+     "lse2": "one event"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "atomic inside a 16-byte block: LSE2 vs base"
+   },
+   "states": [
+    [
+     "1:X2=-1"
+    ],
+    [
+     "1:X2=0"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
+  },
+  "ruleh-a64/H-a64-U8o12+2W.litmus": {
+   "name": "H-a64-U8o12+2W",
+   "options": [
+    "--isa",
+    "aarch64"
+   ],
+   "row": "ruleh_a64",
+   "ruleh": {
+    "h": {
+     "base": "fault",
+     "lse2": "fault"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "crosses a 16-byte block inside a line: LSE2 block rule vs within a line"
+   },
+   "states": [
+    [
+     "0:X2=1229782938247303441",
+     "1:X2=1229782938247303441"
+    ],
+    [
+     "0:X2=1229782938247303441",
+     "1:X2=2459565876494606882"
+    ],
+    [
+     "0:X2=2459565876494606882",
+     "1:X2=2459565876494606882"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
+  },
+  "ruleh-a64/H-a64-U8o12+str+ldr.litmus": {
+   "name": "H-a64-U8o12+str+ldr",
+   "options": [
+    "--isa",
+    "aarch64"
+   ],
+   "row": "ruleh_a64",
+   "ruleh": {
+    "h": {
+     "base": "fault",
+     "lse2": "fault"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "crosses a 16-byte block inside a line: LSE2 block rule vs within a line"
+   },
+   "states": [
+    [
+     "1:X2=-1"
+    ],
+    [
+     "1:X2=0"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
+  },
+  "ruleh-x86/H-x86-L4o2+2W.litmus": {
+   "name": "H-x86-L4o2+2W",
+   "options": [
+    "--isa",
+    "x64"
+   ],
+   "row": "ruleh_x86_64",
+   "ruleh": {
+    "h": {
+     "x86": "one event"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "locked inside a line: H vs natural"
+   },
+   "states": [
+    [
+     "0:rax=0",
+     "1:rax=286331153"
+    ],
+    [
+     "0:rax=572662306",
+     "1:rax=0"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
+  },
+  "ruleh-x86/H-x86-L4o2+cmpxchg+xadd.litmus": {
+   "name": "H-x86-L4o2+cmpxchg+xadd",
+   "options": [
+    "--isa",
+    "x64"
+   ],
+   "row": "ruleh_x86_64",
+   "ruleh": {
+    "h": {
+     "x86": "one event"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "locked inside a line: H vs natural"
+   },
+   "states": [
+    [
+     "1:rcx=0"
+    ],
+    [
+     "1:rcx=4294967295"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
+  },
+  "ruleh-x86/H-x86-L8o4+2W.litmus": {
+   "name": "H-x86-L8o4+2W",
+   "options": [
+    "--isa",
+    "x64"
+   ],
+   "row": "ruleh_x86_64",
+   "ruleh": {
+    "h": {
+     "x86": "one event"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "locked inside a line: H vs natural"
+   },
+   "states": [
+    [
+     "0:rax=0",
+     "1:rax=1229782938247303441"
+    ],
+    [
+     "0:rax=2459565876494606882",
+     "1:rax=0"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
+  },
+  "ruleh-x86/H-x86-L8o4+xchg+xadd.litmus": {
+   "name": "H-x86-L8o4+xchg+xadd",
+   "options": [
+    "--isa",
+    "x64"
+   ],
+   "row": "ruleh_x86_64",
+   "ruleh": {
+    "h": {
+     "x86": "one event"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "locked inside a line: H vs natural"
+   },
+   "states": [
+    [
+     "1:rcx=-1"
+    ],
+    [
+     "1:rcx=0"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
+  },
+  "ruleh-x86/H-x86-L8o60+2W.litmus": {
+   "name": "H-x86-L8o60+2W",
+   "options": [
+    "--isa",
+    "x64"
+   ],
+   "row": "ruleh_x86_64",
+   "ruleh": {
+    "h": {
+     "x86": "fault"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "split lock: Kraken refuses (sound)"
+   },
+   "states": [
+    [
+     "0:rcx=0",
+     "1:rcx=1229782938247303441"
+    ],
+    [
+     "0:rcx=2459565876494606882",
+     "1:rcx=0"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
+  },
+  "ruleh-x86/H-x86-U4o6+2W.litmus": {
+   "name": "H-x86-U4o6+2W",
+   "options": [
+    "--isa",
+    "x64"
+   ],
+   "row": "ruleh_x86_64",
+   "ruleh": {
+    "h": {
+     "x86": "fault"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "crosses a quadword inside a line: H (Intel+AMD rule) vs Intel-only P6 rule"
+   },
+   "states": [
+    [
+     "0:rbx=286331153",
+     "1:rbx=286331153"
+    ],
+    [
+     "0:rbx=286331153",
+     "1:rbx=572662306"
+    ],
+    [
+     "0:rbx=572662306",
+     "1:rbx=572662306"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
+  },
+  "ruleh-x86/H-x86-U4o6+movs.litmus": {
+   "name": "H-x86-U4o6+movs",
+   "options": [
+    "--isa",
+    "x64"
+   ],
+   "row": "ruleh_x86_64",
+   "ruleh": {
+    "h": {
+     "x86": "fault"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "crosses a quadword inside a line: H (Intel+AMD rule) vs Intel-only P6 rule"
+   },
+   "states": [
+    [
+     "1:rbx=0"
+    ],
+    [
+     "1:rbx=4294967295"
     ]
    ],
    "status": "kraken only (no herd oracle)",
@@ -157,6 +911,14 @@
     "x64"
    ],
    "row": "split_x86_64",
+   "ruleh": {
+    "h": {
+     "x86": "fault"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "plain 8-byte across a page"
+   },
    "states": [
     [
      "[x]=1229782938247303441"
@@ -175,6 +937,14 @@
     "x64"
    ],
    "row": "split_x86_64",
+   "ruleh": {
+    "h": {
+     "x86": "fault"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "plain 8-byte across a page"
+   },
    "states": [
     [
      "1:rbx=-1"
@@ -193,6 +963,14 @@
     "x64"
    ],
    "row": "split_x86_64",
+   "ruleh": {
+    "h": {
+     "x86": "fault"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "plain 8-byte across a line"
+   },
    "states": [
     [
      "[x]=1229782938247303441"
@@ -211,6 +989,14 @@
     "x64"
    ],
    "row": "split_x86_64",
+   "ruleh": {
+    "h": {
+     "x86": "fault"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "split lock: Kraken refuses (sound)"
+   },
    "states": [
     [
      "1:rcx=-1"
@@ -229,6 +1015,14 @@
     "x64"
    ],
    "row": "split_x86_64",
+   "ruleh": {
+    "h": {
+     "x86": "fault"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "plain 8-byte across a line"
+   },
    "states": [
     [
      "1:rbx=-1"
@@ -247,6 +1041,14 @@
     "x64"
    ],
    "row": "split_x86_64",
+   "ruleh": {
+    "h": {
+     "x86": "fault"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "split lock: Kraken refuses (sound)"
+   },
    "states": [
     [
      "1:rcx=-1"
@@ -265,6 +1067,14 @@
     "x64"
    ],
    "row": "split_x86_64",
+   "ruleh": {
+    "h": {
+     "x86": "one event"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "inside a quadword: H vs natural"
+   },
    "states": [
     [
      "[x]=4369"
@@ -283,6 +1093,14 @@
     "x64"
    ],
    "row": "split_x86_64",
+   "ruleh": {
+    "h": {
+     "x86": "one event"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "inside a quadword: H vs natural"
+   },
    "states": [
     [
      "1:rbx=0"
@@ -301,6 +1119,14 @@
     "x64"
    ],
    "row": "split_x86_64",
+   "ruleh": {
+    "h": {
+     "x86": "one event"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "inside a quadword: H vs natural"
+   },
    "states": [
     [
      "[x]=286331153"
@@ -319,6 +1145,14 @@
     "x64"
    ],
    "row": "split_x86_64",
+   "ruleh": {
+    "h": {
+     "x86": "one event"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "inside a quadword: H vs natural"
+   },
    "states": [
     [
      "1:rbx=0"
@@ -337,6 +1171,14 @@
     "x64"
    ],
    "row": "split_x86_64",
+   "ruleh": {
+    "h": {
+     "x86": "fault"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "8-byte, not 8-aligned, inside a line: H (Intel+AMD rule) vs Intel-only P6 rule"
+   },
    "states": [
     [
      "[x]=1229782938247303441"
@@ -355,6 +1197,14 @@
     "x64"
    ],
    "row": "split_x86_64",
+   "ruleh": {
+    "h": {
+     "x86": "fault"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "8-byte, not 8-aligned, inside a line: H (Intel+AMD rule) vs Intel-only P6 rule"
+   },
    "states": [
     [
      "1:rbx=-1"
@@ -373,6 +1223,14 @@
     "x64"
    ],
    "row": "split_x86_64",
+   "ruleh": {
+    "h": {
+     "x86": "fault"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "8-byte, not 8-aligned, inside a line: H (Intel+AMD rule) vs Intel-only P6 rule"
+   },
    "states": [
     [
      "[x]=1229782938247303441"
@@ -391,6 +1249,14 @@
     "x64"
    ],
    "row": "split_x86_64",
+   "ruleh": {
+    "h": {
+     "x86": "fault"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "8-byte, not 8-aligned, inside a line: H (Intel+AMD rule) vs Intel-only P6 rule"
+   },
    "states": [
     [
      "1:rbx=-1"

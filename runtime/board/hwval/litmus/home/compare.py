@@ -24,6 +24,20 @@ Prints three lists:
      timed out, or missing from the logs.
 Exit status: 1 if list (1) has a finding, else 0.
 
+Rule-H separating tests (the misaligned-access tests of ../../litmus-extra, whose
+entries in kraken_states_split.json carry a "ruleh" record) are labelled "rule-H
+separating" and listed in (4) with the hardware's outcome: completed, torn (a state
+Kraken's one-event states do not have) or SIGBUS. Under rule H (Kraken's single-copy
+atomicity shaped per ISA) each test is either "one event" on this machine's row, where a
+torn value or a SIGBUS is a finding, or "fault", where Kraken stops the program and
+claims nothing, so a torn value or a SIGBUS is information, not a finding. The row is
+x86 for x86-64, and lse2 or base for AArch64, read from the results' machine record
+(the cpuinfo feature uscat = FEAT_LSE2). Kraken's own verdicts from a rule-H build are
+used when the record has them ("kraken_h"); until then it says "pending H", and a
+torn value or SIGBUS is a finding on every row (against the Kraken binary that
+produced the states, which makes every access one event): it becomes information
+only when Kraken H's recorded verdict for the row is a fault.
+
 States are compared as sets of `location=value` entries, as litmus_tests.py
 compares Kraken with herd: litmus7's `[x]` is read as `x`, values as integers
 (decimal or 0x hex; a negative value as 64-bit two's complement; 128-bit
@@ -111,7 +125,8 @@ HEADER_RE = re.compile(r"^% Results for (\S+\.litmus) %$")
 STATE_RE = re.compile(r"^(\d+)\s*[*:]>(.*)$")
 KIT_EXIT_RE = re.compile(r"^KIT: (\S+)\.exe exit status (\d+)")
 KIT_SKIP_RE = re.compile(r"^KIT: (\S+)\.exe skipped: (.*)$")
-EXIT_NOTES = {"124": " (watchdog timeout)", "77": " (SIGBUS: split lock stopped by the kernel)"}
+EXIT_NOTES = {"124": " (watchdog timeout)",
+              "77": " (SIGBUS: x86-64 split lock stopped by the kernel, or an AArch64 alignment fault)"}
 
 
 def norm_entry(e):
@@ -183,6 +198,74 @@ def parse_log(text, source):
     return out
 
 
+def machine_features(d):
+    """-> the CPU feature names of a results directory's machine record (AArch64
+    "Features", x86 "flags"), or None if it has none."""
+    for f in (d / "machine" / "cpuinfo.txt", d / "machine" / "cpuinfo_model_flags.txt"):
+        if f.is_file():
+            for line in f.read_text(errors="replace").splitlines():
+                m = re.match(r"^\s*(?:\d+\s+)?(Features|flags)\s*:(.*)$", line)
+                if m:
+                    return set(m.group(2).split())
+    return None
+
+
+def ruleh_row(test, res):
+    """-> (the rule-H row of this machine for a test, why); AArch64: lse2 if the machine
+    has uscat (FEAT_LSE2), base if its features lack it, unknown without a machine record."""
+    if test.startswith(("split/", "ruleh-x86/")):
+        return "x86", "x86-64"
+    feats = res.get("features")
+    if feats is None:
+        return None, "no machine record: FEAT_LSE2 unknown"
+    return ("lse2", "uscat in cpuinfo") if "uscat" in feats else ("base", "no uscat in cpuinfo")
+
+
+def ruleh_outcome(test, k, res, widths):
+    """One rule-H separating test -> (kind, verdict, line, finding states): kind is
+    "finding" or "info"; the states are the torn ones (for a finding)."""
+    rh = k["ruleh"]
+    row, why = ruleh_row(test, res)
+    rows = [row] if row else sorted(rh["h"])
+    verdicts = {rh["h"][r] for r in rows}
+    verdict = verdicts.pop() if len(verdicts) == 1 else "one event or fault (row unknown)"
+    kh = rh.get("kraken_h", "pending H")
+    h_known = isinstance(kh, dict) and row in kh
+    if h_known:
+        got = "fault" if "fault" in kh[row] else "one event"
+        kh_text = f"Kraken H ({kh.get('kraken_rev', '?')[:8]}): {got}" + ("" if got == verdict else f" (the spec says {verdict})")
+        verdict = got
+        allowed_src = kh[row].get("states") or k["states"]
+    else:
+        kh_text = "Kraken H: pending H"
+        allowed_src = k["states"]
+    allowed = {renorm(norm_state(s), widths) for s in allowed_src}
+    sigbus = bool(res.get("error") and res["error"].startswith("exit status 77"))
+    observed = collections.Counter()
+    for st, n in res["states"].items():
+        observed[renorm(st, widths)] += n
+    torn = {st: n for st, n in observed.items() if st not in allowed}
+    if sigbus:
+        outcome = "SIGBUS" + (f" after {sum(observed.values())} iterations" if observed else "")
+    elif torn:
+        outcome = f"torn ({sum(torn.values())} of {sum(observed.values())}: " + " | ".join(
+            f"{show(st)} x{n}" for st, n in sorted(torn.items(), key=lambda sc: show(sc[0]))[:4]) + ")"
+    elif observed:
+        outcome = f"completed, never torn ({sum(observed.values())} iterations)"
+    else:
+        outcome = "no histogram: " + (res.get("error") or "did not run")
+    # until a rule-H build's verdict is recorded, the states are those of the Kraken binary
+    # that produced them (base: every access one event), so a tear or SIGBUS is a finding
+    # against it on every row; with Kraken H's verdict, only on a one-event row
+    bad = bool(sigbus or torn) and (verdict == "one event" or not h_known)
+    line = (f"{test}: {outcome}; row {row or '?'} ({why}): {verdict} under H; {kh_text}; "
+            f"natural: {rh.get('natural', '?')}; Kraken today (base): one event"
+            + ("; a finding against the Kraken that produced the states (base), information once Kraken H "
+               "(a rule-H build) says fault" if bad and verdict != "one event" else "")
+            + f"; separates: {rh.get('separates', '')}")
+    return ("finding" if bad else "info"), verdict, line, (torn if torn else ({frozenset([("SIGBUS", 1)]): 1} if sigbus else {}))
+
+
 def load_results(paths, tmp):
     """-> (logs {test: result}, expected tests or None, refused {test: reason}, build failures [corpus/test])."""
     logs = {}
@@ -207,8 +290,12 @@ def load_results(paths, tmp):
                 if (p / f).exists():
                     failed = [l.strip() for l in (p / f).read_text().splitlines() if l.strip()]
                     break
+            feats = machine_features(p)
             for f in sorted((p / "logs").glob("*.log") if (p / "logs").is_dir() else p.glob("*.log")):
-                logs.update(parse_log(f.read_text(errors="replace"), str(f.name)))
+                got = parse_log(f.read_text(errors="replace"), str(f.name))
+                for r in got.values():
+                    r["features"] = feats
+                logs.update(got)
         else:
             logs.update(parse_log(p.read_text(errors="replace"), p.name))
     return logs, expected, refused, failed
@@ -250,10 +337,22 @@ def compare(states_json, logs, expected, refused, failed, out=sys.stdout):
     allowed_unseen_tests = collections.Counter()
     allowed_total = collections.Counter()
     not_run = []
+    ruleh = []
     compared = 0
     for test in sorted(set(logs) | (expected or set())):
         res = logs.get(test)
         corpus = os.path.dirname(test)
+        k = kraken.get(test)
+        if k and k.get("ruleh") and k.get("states") and res is not None and (
+                res["histogram"] or (res.get("error") or "").startswith("exit status 77")):
+            compared += 1
+            kind, verdict, line, bad = ruleh_outcome(test, k, res, obs_widths(test))
+            ruleh.append((kind, line))
+            for st, n in bad.items() if kind == "finding" else ():
+                findings.append((test, st, n, k.get("verdict"), len(k["states"]),
+                                 f"rule-H separating: {verdict} under H on this machine's row"
+                                 + ("" if verdict == "one event" else "; Kraken H pending, so a finding against base")))
+            continue
         if res is None or not res["histogram"]:
             if test in refused:
                 why = "refused by litmus7: " + refused[test]
@@ -263,7 +362,6 @@ def compare(states_json, logs, expected, refused, failed, out=sys.stdout):
                 why = res["error"] or "no histogram in the log (crashed or not built?)"
             not_run.append((test, why))
             continue
-        k = kraken.get(test)
         # WeakCore's tests also carry the .cat model's states ("cat"); a finding is a state
         # that Kraken or the model forbids (Kraken may have no states for a test it rejects)
         cat = (k or {}).get("cat")
@@ -331,6 +429,13 @@ def compare(states_json, logs, expected, refused, failed, out=sys.stdout):
     p(f"(3) tests that did not run: {len(not_run)}")
     for test, why in sorted(not_run):
         p(f"  {test}: {why}")
+    if ruleh:
+        p()
+        p(f"(4) RULE-H SEPARATING TESTS: {len(ruleh)} ({sum(k == 'finding' for k, _ in ruleh)} with findings, listed in (1) "
+          "too; while Kraken H is pending every tear or SIGBUS is a finding against base; once a rule-H build "
+          "says fault for the row, it is information)")
+        for kind, line in ruleh:
+            p(f"  {'FINDING ' if kind == 'finding' else ''}rule-H separating {line}")
     return len(findings)
 
 
@@ -398,7 +503,90 @@ def selftest(states_json):
           and f"{dropped}: no result in the logs" in text and "CAS16+cmpxchg16bs" in text)
     print(f"SELFTEST {'PASS' if ok else 'FAIL'}: {len(tests) - 1} synthetic tests (x86-64 and AArch64, WeakCore's "
           "suites included), 4 injected forbidden states (2 Kraken, 1 .cat only, 1 in a test Kraken rejects), 1 test left out")
-    return 0 if ok else 1
+    ok2 = selftest_ruleh(states_json)
+    return 0 if ok and ok2 else 1
+
+
+def selftest_ruleh(states_json):
+    """The rule-H separating tests, on a synthetic AArch64 machine with FEAT_LSE2 and an x86
+    one: Kraken's states for each, plus a torn value or a SIGBUS injected on one-event and on
+    fault rows. Only the injections on one-event rows may be findings."""
+    kraken = states_json["tests"]
+    rh = sorted(t for t, r in kraken.items() if r.get("ruleh") and r.get("states"))
+    if not rh:
+        print("SELFTEST rule-H: no rule-H tests in the states files")
+        return False
+    ok_pending = selftest_ruleh_phase(states_json, rh, pending=True)
+    # the same with Kraken H filled in from the spec (fault rows fault, one-event rows keep the states)
+    filled = {"tests": {}}
+    for t, r in kraken.items():
+        r = dict(r)
+        if r.get("ruleh"):
+            r["ruleh"] = dict(r["ruleh"], kraken_h=dict(
+                {row: ({"fault": "synthetic"} if v == "fault" else {"states": r["states"], "verdict": r.get("verdict")})
+                 for row, v in r["ruleh"]["h"].items()}, kraken_rev="selftest"))
+        filled["tests"][t] = r
+    ok_filled = selftest_ruleh_phase(filled, rh, pending=False)
+    print(f"SELFTEST rule-H {'PASS' if ok_pending and ok_filled else 'FAIL'}: {len(rh)} rule-H separating tests on an x86 "
+          "and an LSE2 AArch64 machine, 7 torn/SIGBUS injections: Kraken H pending, all 7 are findings (against base); "
+          "Kraken H recorded, the 3 on one-event rows are findings and the 4 on fault rows information")
+    return ok_pending and ok_filled
+
+
+def selftest_ruleh_phase(states_json, rh, pending):
+    kraken = states_json["tests"]
+    inject = {   # test -> (injection, finding expected once Kraken H is recorded)
+        "split/U4o2+movs.litmus": ("torn", True),                       # x86 one event
+        "ruleh-x86/H-x86-U4o6+movs.litmus": ("torn", False),           # x86 fault
+        "ruleh-x86/H-x86-L8o60+2W.litmus": ("sigbus", False),          # split lock: fault
+        "ruleh-a64/H-a64-LDAR8o4+stlr+ldar.litmus": ("torn", True),    # lse2 one event
+        "ruleh-a64/H-a64-SWP8o4+2W.litmus": ("sigbus", True),          # lse2 one event
+        "ruleh-a64/H-a64-LDXR8o4+loop.litmus": ("sigbus", False),      # exclusive: fault
+        "ruleh-a64/H-a64-U8o12+str+ldr.litmus": ("torn", False),       # crosses 16: fault
+    }
+    if not all(t in rh for t in inject):
+        print(f"SELFTEST rule-H FAIL: missing {[t for t in inject if t not in rh]}")
+        return False
+    with tempfile.TemporaryDirectory() as tmp:
+        dirs = []
+        for arch, feats in (("x86", "flags\t\t: fpu sse2 cx16"), ("a64", "Features\t: fp asimd atomics lrcpc uscat")):
+            d = pathlib.Path(tmp) / arch
+            (d / "logs").mkdir(parents=True)
+            (d / "machine").mkdir()
+            (d / "machine/cpuinfo.txt").write_text(feats + "\n")
+            mine = [t for t in rh if t.startswith(("split/", "ruleh-x86/")) == (arch == "x86")]
+            lines = []
+            for t in mine:
+                r = kraken[t]
+                lines += [f"% Results for {t} %", f"Test {r['name']} Allowed", f"Histogram ({len(r['states'])} states)"]
+                for i, st in enumerate(r["states"]):
+                    lines.append(f"{1000 + i:<6}:>" + "; ".join(
+                        ("[" + e.split("=")[0] + "]=" + e.split("=")[1])
+                        if ":" not in e.split("=")[0] and not e.startswith("[") else e for e in st) + ";")
+                how = inject.get(t, (None,))[0]
+                if how == "torn":
+                    lines.append("9     *>" + "; ".join(e.split("=")[0] + "=0x1234" for e in r["states"][0]) + ";")
+                lines += ["Ok", "", f"Observation {r['name']} Sometimes 1 1", ""]
+                if how == "sigbus":
+                    lines += ["Harness: SIGBUS (x86-64: split_lock_detect stopped a split lock; AArch64: an alignment fault)",
+                              f"KIT: {r['name']}.exe exit status 77"]
+            (d / "logs/synthetic.log").write_text("\n".join(lines) + "\n")
+            (d / "MANIFEST.json").write_text(json.dumps({"corpora": {"x": {"tests": mine, "refused": {}}}}))
+            dirs.append(str(d))
+        logs, expected, refused, failed = load_results(dirs, tmp)
+        buf = __import__("io").StringIO()
+        n = compare(states_json, logs, expected, refused, failed, out=buf)
+    text = buf.getvalue()
+    print(text[text.index("(4) RULE-H"):] if "(4) RULE-H" in text else text)
+    want_find = list(inject) if pending else [t for t, (_, f) in inject.items() if f]
+    ok = (all(f"FINDING rule-H separating {t}:" in text for t in want_find)
+          and not any(f"FINDING rule-H separating {t}:" in text for t in inject if t not in want_find)
+          and text.count("FINDING rule-H separating") == len(want_find)
+          and n == sum(1 for t in want_find) and "(3) tests that did not run: 0" in text
+          and all(f"rule-H separating {t}: SIGBUS" in text for t, (h, _) in inject.items() if h == "sigbus"))
+    print(f"  phase {'Kraken H pending' if pending else 'Kraken H recorded'}: {'ok' if ok else 'FAIL'} "
+          f"({len(want_find)} findings expected, {n} reported)")
+    return ok
 
 
 def main():

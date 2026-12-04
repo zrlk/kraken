@@ -44,6 +44,20 @@
    ],
    "warnings": []
   },
+  "ruleh_x86_64": {
+   "dir": "ruleh_x86_64",
+   "refused": {},
+   "tests": [
+    "ruleh-x86/H-x86-L4o2+2W.litmus",
+    "ruleh-x86/H-x86-L4o2+cmpxchg+xadd.litmus",
+    "ruleh-x86/H-x86-L8o4+2W.litmus",
+    "ruleh-x86/H-x86-L8o4+xchg+xadd.litmus",
+    "ruleh-x86/H-x86-L8o60+2W.litmus",
+    "ruleh-x86/H-x86-U4o6+2W.litmus",
+    "ruleh-x86/H-x86-U4o6+movs.litmus"
+   ],
+   "warnings": []
+  },
   "split_x86_64": {
    "dir": "split_x86_64",
    "refused": {},

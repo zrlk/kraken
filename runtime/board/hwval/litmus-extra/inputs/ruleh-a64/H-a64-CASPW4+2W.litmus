@@ -1,0 +1,10 @@
+AArch64 H-a64-CASPW4+2W
+"two CASPs of W registers 0,0 -> value,value at byte 4 of a line (inside a 16-byte block, not 8-aligned); the outcomes of one event each are listed in the condition; a torn value satisfies it"
+{
+uint64_t z;
+0:X4=x; 1:X4=x; 0:X0=0; 0:X1=0; 0:X2=0x11111111; 0:X3=0x11111111; 1:X0=0; 1:X1=0; 1:X2=0x22222222; 1:X3=0x22222222;
+}
+P0                    | P1                    ;
+ADD X5,X4,#4          | ADD X5,X4,#4          ;
+CASP W0,W1,W2,W3,[X5] | CASP W0,W1,W2,W3,[X5] ;
+exists (not ((0:X0=0 /\ 0:X1=0 /\ 1:X0=0x11111111 /\ 1:X1=0x11111111) \/ (0:X0=0x22222222 /\ 0:X1=0x22222222 /\ 1:X0=0 /\ 1:X1=0)))

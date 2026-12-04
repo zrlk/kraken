@@ -14,9 +14,32 @@
     "misalign-a64/U4o2+2W.litmus"
    ],
    "warnings": []
+  },
+  "ruleh_a64": {
+   "dir": "ruleh_a64",
+   "refused": {},
+   "tests": [
+    "ruleh-a64/H-a64-CASAL8o12+2W.litmus",
+    "ruleh-a64/H-a64-CASAL8o12+casal+ldr.litmus",
+    "ruleh-a64/H-a64-CASAL8o4+2W.litmus",
+    "ruleh-a64/H-a64-CASAL8o4+casal+ldr.litmus",
+    "ruleh-a64/H-a64-CASP16o8+casp+ldr.litmus",
+    "ruleh-a64/H-a64-CASPW4+2W.litmus",
+    "ruleh-a64/H-a64-LDAR8o12+2W.litmus",
+    "ruleh-a64/H-a64-LDAR8o12+stlr+ldar.litmus",
+    "ruleh-a64/H-a64-LDAR8o4+2W.litmus",
+    "ruleh-a64/H-a64-LDAR8o4+stlr+ldar.litmus",
+    "ruleh-a64/H-a64-LDXR8o4+loop.litmus",
+    "ruleh-a64/H-a64-LDXR8o4+str+ldxr.litmus",
+    "ruleh-a64/H-a64-SWP8o4+2W.litmus",
+    "ruleh-a64/H-a64-SWP8o4+swp+ldr.litmus",
+    "ruleh-a64/H-a64-U8o12+2W.litmus",
+    "ruleh-a64/H-a64-U8o12+str+ldr.litmus"
+   ],
+   "warnings": []
   }
  },
  "kit": "arm64-extra",
  "kraken_rev": "f676c1f2da991380b7b997cee2fcbe91874c5ac3",
- "title": "AArch64 Linux: misaligned plain accesses"
+ "title": "AArch64 Linux: misaligned accesses (plain, acquire/release, atomics, exclusives)"
 }

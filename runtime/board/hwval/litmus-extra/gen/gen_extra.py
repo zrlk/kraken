@@ -71,6 +71,59 @@ MISALIGN_A64 = {
     "U8o60+str+ldr": {"x": 60}, "U8o60+2W": {"x": 60},
     "U4o2+str+ldr": {"x": 2}, "U4o2+2W": {"x": 2},
 }
+# rule-H separating tests (../inputs/ruleh-x86/, ../inputs/ruleh-a64/): the byte offset is in
+# the instructions (x is at the start of its 64-byte-aligned line), so no location offset
+RULEH_X86 = sorted(q.stem for q in (BASE / "inputs" / "ruleh-x86").glob("*.litmus"))
+RULEH_A64 = sorted(q.stem for q in (BASE / "inputs" / "ruleh-a64").glob("*.litmus"))
+# Kraken's verdict under rule H (single-copy atomicity shaped per ISA: x86 plain = naturally
+# aligned, or size < 8 inside one 8-byte-aligned quadword; x86 locked = inside a line; AArch64
+# with FEAT_LSE2 = inside a 16-byte block, but exclusives and CASP keep natural / total-size
+# alignment; AArch64 base = naturally aligned), for every misaligned test of this kit: "one
+# event" (a torn value is a finding) or "fault" (Kraken stops the program, so the hardware's
+# outcome, torn or SIGBUS, is information). Rows: x86, and lse2/base for AArch64. Natural
+# alignment (the earlier proposal) faults on all of them; Kraken today (base) makes each one
+# event. Written into ../../litmus/home/kraken_states_split.json ("ruleh") for compare.py.
+ONE, FAULT = "one event", "fault"
+RULEH_SPEC = [
+    ("split/Split8+movs", {"x86": FAULT}, "plain 8-byte across a line"),
+    ("split/Split8+2W", {"x86": FAULT}, "plain 8-byte across a line"),
+    ("split/Split8+cmpxchg+mov", {"x86": FAULT}, "split lock: Kraken refuses (sound)"),
+    ("split/Split8+xchg+mov", {"x86": FAULT}, "split lock: Kraken refuses (sound)"),
+    ("split/Page8+", {"x86": FAULT}, "plain 8-byte across a page"),
+    ("split/U8o1+", {"x86": FAULT}, "8-byte, not 8-aligned, inside a line: H (Intel+AMD rule) vs Intel-only P6 rule"),
+    ("split/U8o4+", {"x86": FAULT}, "8-byte, not 8-aligned, inside a line: H (Intel+AMD rule) vs Intel-only P6 rule"),
+    ("split/U4o2+", {"x86": ONE}, "inside a quadword: H vs natural"),
+    ("split/U2o1+", {"x86": ONE}, "inside a quadword: H vs natural"),
+    ("ruleh-x86/H-x86-U4o6+", {"x86": FAULT}, "crosses a quadword inside a line: H (Intel+AMD rule) vs Intel-only P6 rule"),
+    ("ruleh-x86/H-x86-L8o4+", {"x86": ONE}, "locked inside a line: H vs natural"),
+    ("ruleh-x86/H-x86-L4o2+", {"x86": ONE}, "locked inside a line: H vs natural"),
+    ("ruleh-x86/H-x86-L8o60+", {"x86": FAULT}, "split lock: Kraken refuses (sound)"),
+    ("misalign-a64/U8o1+", {"lse2": ONE, "base": FAULT}, "inside a 16-byte block: LSE2 vs base"),
+    ("misalign-a64/U8o4+", {"lse2": ONE, "base": FAULT}, "inside a 16-byte block: LSE2 vs base"),
+    ("misalign-a64/U4o2+", {"lse2": ONE, "base": FAULT}, "inside a 16-byte block: LSE2 vs base"),
+    ("misalign-a64/U8o60+", {"lse2": FAULT, "base": FAULT}, "across a line"),
+    ("ruleh-a64/H-a64-U8o12+", {"lse2": FAULT, "base": FAULT}, "crosses a 16-byte block inside a line: LSE2 block rule vs within a line"),
+    ("ruleh-a64/H-a64-LDAR8o12+", {"lse2": FAULT, "base": FAULT}, "crosses a 16-byte block inside a line: LSE2 block rule vs within a line"),
+    ("ruleh-a64/H-a64-CASAL8o12+", {"lse2": FAULT, "base": FAULT}, "crosses a 16-byte block inside a line: LSE2 block rule vs within a line"),
+    ("ruleh-a64/H-a64-LDAR8o4+", {"lse2": ONE, "base": FAULT}, "acquire/release inside a 16-byte block: LSE2 vs base"),
+    ("ruleh-a64/H-a64-CASAL8o4+", {"lse2": ONE, "base": FAULT}, "atomic inside a 16-byte block: LSE2 vs base"),
+    ("ruleh-a64/H-a64-SWP8o4+", {"lse2": ONE, "base": FAULT}, "atomic inside a 16-byte block: LSE2 vs base"),
+    ("ruleh-a64/H-a64-LDXR8o4+", {"lse2": FAULT, "base": FAULT}, "exclusive inside a 16-byte block: Kraken stays naturally aligned until tested"),
+    ("ruleh-a64/H-a64-CASPW4+", {"lse2": FAULT, "base": FAULT}, "CASP of W registers: total-size alignment, strict until tested"),
+    ("ruleh-a64/H-a64-CASP16o8+", {"lse2": FAULT, "base": FAULT}, "CASP of X registers: total-size alignment"),
+]
+
+
+def ruleh_of(f):
+    """-> the "ruleh" record of a test path (or None): Kraken's verdict per machine row under rule H."""
+    hits = [(h, why) for pre, h, why in RULEH_SPEC if f == pre + ".litmus" or (pre.endswith("+") and f.startswith(pre))]
+    if not hits:
+        return None
+    assert len(hits) == 1, f
+    h, why = hits[0]
+    return {"h": dict(h), "natural": FAULT, "separates": why}
+
+
 CONTROLS = ["corpus/x86_64/SB.litmus", "corpus/x86_64/SB+mfences.litmus", "corpus/x86_64/MP.litmus",
             "corpus/x86_64/R.litmus", "corpus/x86_64/2+2W.litmus"]
 
@@ -284,7 +337,9 @@ def gen_test(t):
         w(f'      "#START {t["name"]} P{k}\\n\\t"')
         for ins in th:
             if a64:
-                w(f'      "{ins.replace("%", "%%")}\\n\\t"')
+                # a label (LC00:) gets %= (unique per asm instance), in case the compiler copies the block
+                lab = re.sub(r"\b(LC\d+)\b", r"\1_%=", ins.replace("%", "%%"))
+                w(f'      "{lab}\\n\\t"')
                 continue
 
             def mem(m):
@@ -370,6 +425,9 @@ def main():
     ap.add_argument("--litmus7", default=shutil.which("litmus7") or os.path.expanduser("~/.opam/default/bin/litmus7"))
     ap.add_argument("--kraken", help="krakenlitmus_x64 binary, to recompute the split tests' Kraken states")
     ap.add_argument("--kraken-a64", help="krakenlitmus_aarch64 binary, to recompute the AArch64 misaligned tests' states")
+    ap.add_argument("--kraken-h", help="krakenlitmus_x64 of a rule-H Kraken build: its verdicts for the rule-H rows")
+    ap.add_argument("--kraken-h-a64", help="krakenlitmus_aarch64 of a rule-H Kraken build (run with and without -lse2)")
+    ap.add_argument("--kraken-h-rev", default="unknown", help="the Kraken revision of the rule-H build (recorded)")
     args = ap.parse_args()
     litmus7 = args.litmus7
     # the tests litmus7 refuses: ask litmus7 again (gen_kits' check), so the list is not hand-kept
@@ -381,25 +439,48 @@ def main():
     version = subprocess.run([litmus7, "-version"], capture_output=True, text=True).stdout.strip()
     split_tests = [f"split/{n}.litmus" for n in SPLIT]
     a64_tests = [f"misalign-a64/{n}.litmus" for n in MISALIGN_A64]
-    corpora = {"corpus_lowering_x64_extra": sorted(refused), "controls_x86_64": CONTROLS, "split_x86_64": split_tests}
+    ruleh_x86 = [f"ruleh-x86/{n}.litmus" for n in RULEH_X86]
+    ruleh_a64 = [f"ruleh-a64/{n}.litmus" for n in RULEH_A64]
+    corpora = {"corpus_lowering_x64_extra": sorted(refused), "controls_x86_64": CONTROLS, "split_x86_64": split_tests,
+               "ruleh_x86_64": ruleh_x86}
     # Kraken's states for the misaligned-access tests (Kraken runs them as written: it has
     # no cache lines or alignment), kept in ../../litmus/home/kraken_states_split.json
     split_json = HOME / "kraken_states_split.json"
     split_states = json.loads(split_json.read_text())["tests"] if split_json.exists() else {}
-    for binary, tests, row, opts in ((args.kraken, split_tests, "split_x86_64", ["--isa", "x64"]),
-                                     (args.kraken_a64, a64_tests, "misalign_a64", ["--isa", "aarch64"])):
+    for binary, tests, opts in ((args.kraken, [(f, "split_x86_64") for f in split_tests]
+                                 + [(f, "ruleh_x86_64") for f in ruleh_x86], ["--isa", "x64"]),
+                                (args.kraken_a64, [(f, "misalign_a64") for f in a64_tests]
+                                 + [(f, "ruleh_a64") for f in ruleh_a64], ["--isa", "aarch64"])):
         if not binary:
             continue
-        for f in tests:
-            rep = subprocess.run([binary, "-fuel", "64", str(BASE / "inputs" / f)],
-                                 capture_output=True, text=True, timeout=600).stdout
-            lines = rep.split("\n")
-            k = next(n for n, l in enumerate(lines) if l.startswith("States "))
-            sts = lines[k + 1:k + 1 + int(lines[k].split()[1])]
-            split_states[f] = {"name": lines[0].split()[1], "verdict": re.search(r"^Observation \S+ (\S+)", rep, re.M).group(1),
-                               "states": sorted(sorted(e.strip() for e in l.strip().rstrip(";").split(";") if e.strip()) for l in sts),
+        for f, row in tests:
+            rep, r = kraken_run(binary, [], BASE / "inputs" / f)
+            if "fault" in r:
+                raise SystemExit(f"gen_extra.py: {f}: Kraken faults: {r['fault']}")
+            old = split_states.get(f, {})
+            split_states[f] = {"name": rep.split("\n")[0].split()[1], "verdict": r["verdict"], "states": r["states"],
                                "status": "kraken only (no herd oracle)", "row": row, "options": opts}
-    if args.kraken or args.kraken_a64:
+            if "ruleh" in old:
+                split_states[f]["ruleh"] = old["ruleh"]
+    # rule H: the verdict per machine row; Kraken's own (a rule-H build) when given, else "pending H"
+    for f, r in split_states.items():
+        spec = ruleh_of(f)
+        if spec is None:
+            continue
+        spec["kraken_h"] = r.get("ruleh", {}).get("kraken_h", "pending H")
+        binary = args.kraken_h if "x86" in spec["h"] else args.kraken_h_a64
+        if binary:
+            got = {}
+            for row in spec["h"]:
+                got[row] = kraken_run(binary, ["-lse2"] if row == "lse2" else [], BASE / "inputs" / f)[1]
+            got["kraken_rev"] = args.kraken_h_rev
+            got["binary_md5"] = hashlib.md5(pathlib.Path(binary).read_bytes()).hexdigest()
+            spec["kraken_h"] = got
+        r["ruleh"] = spec
+    missing = [f for f in split_tests + a64_tests + ruleh_x86 + ruleh_a64 if f in split_states and "ruleh" not in split_states[f]]
+    if missing:
+        raise SystemExit(f"gen_extra.py: no rule-H verdict for {missing} (RULEH_SPEC)")
+    if args.kraken or args.kraken_a64 or args.kraken_h or args.kraken_h_a64 or split_json.exists():
         split_json.write_text(json.dumps({"meta": {"kraken_rev": gen_kits.git_rev(), "fuel": 64,
             "generated_by": "litmus-extra/gen/gen_extra.py --kraken/--kraken-a64", "states_format": "as kraken_states.json"},
             "tests": dict(sorted(split_states.items()))}, indent=1, sort_keys=True) + "\n")
@@ -408,9 +489,26 @@ def main():
     write_kit("x86_64-linux", "x86_64-linux-extra", "x86-64 Linux: harness for tests litmus7 cannot parse, and misaligned accesses",
               corpora, states, "README.kit.md", "-D_GNU_SOURCE -Wall -std=gnu99 -O2 -pthread",
               {"litmus7_version_refusing": version})
-    write_kit("arm64", "arm64-extra", "AArch64 Linux: misaligned plain accesses",
-              {"misalign_a64": a64_tests}, states, "README.kit-a64.md",
+    write_kit("arm64", "arm64-extra", "AArch64 Linux: misaligned accesses (plain, acquire/release, atomics, exclusives)",
+              {"misalign_a64": a64_tests, "ruleh_a64": ruleh_a64}, states, "README.kit-a64.md",
               "-D_GNU_SOURCE -Wall -std=gnu99 -O2 -march=armv8.4-a -pthread", {})
+
+
+# test paths whose .litmus files are in ../inputs/
+OWN_INPUTS = ("split/", "misalign-a64/", "ruleh-x86/", "ruleh-a64/")
+
+
+def kraken_run(binary, opts, path):
+    """-> (report text, {"states": [...], "verdict"} or {"fault": message}) of one krakenlitmus run."""
+    rep = subprocess.run([binary] + opts + ["-fuel", "64", str(path)], capture_output=True, text=True, timeout=600).stdout
+    faults = [l for l in rep.split("\n") if l.startswith("Fault ")]
+    if faults:
+        return rep, {"fault": faults[0].split(": ", 1)[-1]}
+    lines = rep.split("\n")
+    k = next(n for n, l in enumerate(lines) if l.startswith("States "))
+    sts = lines[k + 1:k + 1 + int(lines[k].split()[1])]
+    return rep, {"verdict": re.search(r"^Observation \S+ (\S+)", rep, re.M).group(1),
+                 "states": sorted(sorted(e.strip() for e in l.strip().rstrip(";").split(";") if e.strip()) for l in sts)}
 
 
 def write_kit(dirname, kitname, title, corpora, states, readme, gccopts, extra_manifest):
@@ -429,13 +527,17 @@ def write_kit(dirname, kitname, title, corpora, states, readme, gccopts, extra_m
                'kit_has() { case "$kit_flags" in *" $1 "*) return 0;; *) return 1;; esac; }']
         names = []
         for f in tests:
-            t = parse_litmus(BASE / "inputs" / f if f.startswith(("split/", "misalign-a64/")) else LITMUS / f)
+            t = parse_litmus(BASE / "inputs" / f if f.startswith(OWN_INPUTS) else LITMUS / f)
             t["path"] = f
             base = pathlib.Path(f).stem
             if f.startswith("split/"):
                 t["offsets"], t["cap"], t["layout"] = SPLIT[base]
             if f.startswith("misalign-a64/"):
                 t["offsets"] = MISALIGN_A64[base]
+            if f.startswith(("ruleh-x86/", "ruleh-a64/")):
+                t["offsets"] = {}
+                if "L8o60" in base:   # a split lock: slow, as Split8+cmpxchg+mov
+                    t["cap"] = (200, 5)
             src, obs = gen_test(t)
             (d / f"{base}.c").write_text(src)
             names.append(base)
@@ -444,7 +546,7 @@ def write_kit(dirname, kitname, title, corpora, states, readme, gccopts, extra_m
                 kobs = sorted(e.split("=")[0] for e in k["states"][0])
                 if kobs != sorted(obs):
                     raise SystemExit(f"gen_extra.py: {f}: observables {sorted(obs)} differ from Kraken's {kobs}")
-            elif f.startswith(("split/", "misalign-a64/")):
+            elif f.startswith(OWN_INPUTS):
                 raise SystemExit(f"gen_extra.py: {f}: no Kraken states (run with --kraken/--kraken-a64)")
             hdr = f"% Results for {f} %"
             cmd = f'$KIT_WRAP ./{base}.exe -q $LITMUSOPTS || echo "KIT: {base}.exe exit status $?"'

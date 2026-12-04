@@ -1,4 +1,4 @@
-# Extra kit: AArch64 Linux, misaligned plain accesses
+# Extra kit: AArch64 Linux, misaligned accesses
 
 This directory is `runtime/board/hwval/litmus-extra/arm64/` of the repository.
 Get it from a checkout of the branch, or from `hwval-litmus-extra.tar.gz` (a
@@ -8,14 +8,16 @@ Get it from a checkout of the branch, or from `hwval-litmus-extra.tar.gz` (a
 The Arm ARM makes an unaligned access single-copy atomic only per byte; Kraken
 treats every access as one event. These 8 tests check whether plain unaligned
 `STR`/`LDR` tear on this machine: a torn value (bytes of two values) is a
-finding against Kraken. Unaligned accesses to normal memory are allowed in
+finding against Kraken. 16 more (`src/ruleh_a64/`) separate Kraken's rule H:
+acquire/release, atomics, exclusives and CASP at unaligned offsets, some of
+which the hardware may stop with SIGBUS (recorded, exit status 77). Unaligned accesses to normal memory are allowed in
 Linux user mode, so the tests run without root.
 
 ## Commands
 
     cd runtime/board/hwval/litmus-extra/arm64     # or: tar xzf hwval-litmus-extra.tar.gz && cd litmus-extra/arm64
     ./preflight.sh             # checks the tools and gcc -march=armv8.4-a
-    ./build.sh                 # compiles the 8 tests (seconds)
+    ./build.sh                 # compiles the 24 tests (seconds)
     ./run_kit.sh quick         # under a minute
     ./run_kit.sh full          # about 30 min (calibrated; TARGET_MIN=<minutes> to change)
 
@@ -33,7 +35,27 @@ format, machine record with `topology.txt`, run_info, calibration).
 | U4o2+str+ldr, U4o2+2W | 4-byte `STR W`/`LDR W` | byte 2 |
 
 `+str+ldr`: P0 stores all ones, P1 loads (Kraken: 0 or all ones). `+2W`: two
-stores of 0x11.. and 0x22.. (Kraken: one of the two). Kraken's states:
+stores of 0x11.. and 0x22.. (Kraken: one of the two).
+
+## Tests (`src/ruleh_a64/`, inputs in `../inputs/ruleh-a64/`)
+
+The location is 64-byte aligned; the offset is added in the test (`ADD X5,X4,#o`).
+
+| Test | Access | Offset |
+|---|---|---|
+| H-a64-U8o12+str+ldr, +2W | plain 8-byte `STR`/`LDR` | 12 (crosses a 16-byte block) |
+| H-a64-LDAR8o4+stlr+ldar, +2W; H-a64-LDAR8o12+... | 8-byte `STLR`/`LDAR` | 4; 12 |
+| H-a64-CASAL8o4+casal+ldr, +2W; H-a64-CASAL8o12+... | 8-byte `CASAL` (and a plain `LDR`) | 4; 12 |
+| H-a64-SWP8o4+swp+ldr, +2W | 8-byte `SWP` | 4 |
+| H-a64-LDXR8o4+str+ldxr | `STR` and `LDXR` | 4 |
+| H-a64-LDXR8o4+loop | two `LDXR`/`STXR` swap loops | 4 |
+| H-a64-CASPW4+2W | two `CASP` of W registers (8 bytes) | 4 (in a 16-byte block, not 8-aligned) |
+| H-a64-CASP16o8+casp+ldr | `CASP` of X registers (16 bytes) and an `LDR` | 8 |
+
+`+2W` tests read back or return the old value, so a torn value shows in a
+register. Kraken's verdict under rule H for each (with and without FEAT_LSE2)
+and what compare.py does with a tear or a SIGBUS: `../README.md` (Rule-H
+separating tests). Kraken's states:
 `../../litmus/home/kraken_states_split.json` (krakenlitmus_aarch64 at the
 inputs' revision).
 

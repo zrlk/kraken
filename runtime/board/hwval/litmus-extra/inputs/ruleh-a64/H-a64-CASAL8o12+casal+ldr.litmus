@@ -1,0 +1,10 @@
+AArch64 H-a64-CASAL8o12+casal+ldr
+"8-byte CASAL 0 -> all ones and plain LDR at byte 12 of a line (crosses a 16-byte block inside a line); the outcomes of one event each are listed in the condition; a torn value satisfies it"
+{
+uint64_t z;
+0:X4=x; 1:X4=x; 0:X0=0; 0:X1=0xffffffffffffffff;
+}
+P0               | P1            ;
+ADD X5,X4,#12    | ADD X5,X4,#12 ;
+CASAL X0,X1,[X5] | LDR X2,[X5]   ;
+exists (not (1:X2=0 \/ 1:X2=0xffffffffffffffff))

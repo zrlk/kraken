@@ -1,0 +1,9 @@
+X86_64 H-x86-L8o4+xchg+xadd
+"xchg (locked) of all ones and lock xadd of 0, 8 bytes at byte 4 of a line (inside the line); the outcomes of one event each are listed in the condition; a torn value satisfies it"
+{
+uint64_t z;
+0:rsi=x; 1:rsi=x; 0:rax=0xffffffffffffffff; 1:rcx=0;
+}
+ P0                 | P1                      ;
+ xchgq %rax,4(%rsi) | lock xaddq %rcx,4(%rsi) ;
+exists (not (1:rcx=0 \/ 1:rcx=0xffffffffffffffff))

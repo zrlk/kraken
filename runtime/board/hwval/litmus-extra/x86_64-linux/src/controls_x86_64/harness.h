@@ -149,9 +149,11 @@ static uint64_t loc_addr(ctx_t *c, int i, int l) {
 }
 
 #include <signal.h>
-/* a split lock stopped by the kernel (split_lock_detect=fatal sends SIGBUS) */
+/* SIGBUS: on x86-64 a split lock stopped by the kernel (split_lock_detect=fatal); on
+   AArch64 an alignment fault (an unaligned exclusive or atomic, or one that crosses a
+   16-byte block even with FEAT_LSE2). The test stops: compare.py records the outcome. */
 static void on_sigbus(int sig) {
-  static const char msg[] = "\nHarness: SIGBUS (split_lock_detect? a locked access straddling a cache line was stopped)\n";
+  static const char msg[] = "\nHarness: SIGBUS (x86-64: split_lock_detect stopped a split lock; AArch64: an alignment fault)\n";
   (void)sig;
   if (write(1, msg, sizeof msg - 1) < 0) { }
   _exit(77);

@@ -1,0 +1,10 @@
+X86_64 H-x86-U4o6+2W
+"two plain 4-byte stores at byte 6 of a line (crosses a quadword inside a line), each read back; the outcomes of one event each are listed in the condition; a torn value satisfies it"
+{
+uint64_t z;
+0:rsi=x; 1:rsi=x; 0:rax=0x11111111; 1:rax=0x22222222;
+}
+ P0                | P1                ;
+ movl %eax,6(%rsi) | movl %eax,6(%rsi) ;
+ movl 6(%rsi),%ebx | movl 6(%rsi),%ebx ;
+exists (not ((0:rbx=0x11111111 \/ 0:rbx=0x22222222) /\ (1:rbx=0x11111111 \/ 1:rbx=0x22222222)))

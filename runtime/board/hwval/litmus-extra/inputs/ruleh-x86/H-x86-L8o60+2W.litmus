@@ -1,0 +1,9 @@
+X86_64 H-x86-L8o60+2W
+"two lock xadd, 8 bytes at byte 60 (a split lock across two lines; split_lock_detect may send SIGBUS); the outcomes of one event each are listed in the condition; a torn value satisfies it"
+{
+uint64_t z;
+0:rsi=x; 1:rsi=x; 0:rcx=0x1111111111111111; 1:rcx=0x2222222222222222;
+}
+ P0                       | P1                       ;
+ lock xaddq %rcx,60(%rsi) | lock xaddq %rcx,60(%rsi) ;
+exists (not ((0:rcx=0 /\ 1:rcx=0x1111111111111111) \/ (0:rcx=0x2222222222222222 /\ 1:rcx=0)))

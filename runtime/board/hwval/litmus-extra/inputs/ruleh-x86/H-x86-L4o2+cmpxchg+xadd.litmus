@@ -1,0 +1,9 @@
+X86_64 H-x86-L4o2+cmpxchg+xadd
+"lock cmpxchg 0 -> all ones and lock xadd of 0, 4 bytes at byte 2 of a line; the outcomes of one event each are listed in the condition; a torn value satisfies it"
+{
+uint64_t z;
+0:rsi=x; 1:rsi=x; 0:rax=0; 0:rbx=0xffffffff; 1:rcx=0;
+}
+ P0                         | P1                      ;
+ lock cmpxchgl %ebx,2(%rsi) | lock xaddl %ecx,2(%rsi) ;
+exists (not (1:rcx=0 \/ 1:rcx=0xffffffff))
