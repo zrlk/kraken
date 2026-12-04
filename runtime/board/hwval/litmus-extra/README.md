@@ -3,14 +3,14 @@
 | Directory | Machine | Tests |
 |---|---|---|
 | `x86_64-linux/` | any x86-64 Linux (Intel N200, older Intel, AMD) | 51 |
-| `arm64/` | AArch64 Linux user mode | 24 |
+| `arm64/` | AArch64 Linux user mode | 27 |
 
 The 25 tests of `corpus/lowering/x64` that litmus7 7.58 refuses (`lock
 cmpxchg`, `cmpxchg16b`, `movdqa`), 5 controls that the litmus7 kit runs too, and
 14 misaligned-access tests (line split, page split, and unaligned within a line;
 Kraken makes every access atomic, so a torn value is a finding). `arm64/`: the
 same kind of tests for plain unaligned AArch64 accesses (8). Both kits also run
-the rule-H separating tests (x86 7, AArch64 16; below). A small generated
+the rule-H separating tests (x86 7, AArch64 19; below). A small generated
 harness runs them in the litmus7 style; see each kit's README.
 
 - `gen/`: `gen_extra.py` (the generator), `harness.h` (the runtime copied into
@@ -29,9 +29,10 @@ misaligned access either one event or a fault, per machine row:
 - x86 plain: naturally aligned, or size < 8 inside one 8-byte-aligned quadword
   (the rule common to Intel and AMD);
 - x86 locked: inside one cache line;
-- AArch64 with FEAT_LSE2 (`uscat`): inside one 16-byte block, including
-  acquire/release and atomics; exclusives and CASP keep natural (total-size)
-  alignment, stricter than the Arm ARM until hardware is tested;
+- AArch64 with FEAT_LSE2 (`uscat`): plain accesses inside one 16-byte block
+  are one event; acquire/release, atomics, exclusives and CASP keep natural
+  (total-size) alignment: "fault (strict until tested)", stricter than the Arm
+  ARM until hardware shows them single-copy atomic;
 - AArch64 base: naturally aligned.
 
 Every misaligned test of this directory has a `ruleh` record in
@@ -43,8 +44,11 @@ each with the hardware's outcome (completed, torn, or SIGBUS) in its section
 (1) too), against the Kraken binary that produced the states (base, which makes
 every access one event). Once a rule-H build's verdicts are recorded, it stays a
 finding on a "one event" row and becomes information on a "fault" row, where
-Kraken stops the program and claims nothing. The AArch64 row comes from the
-results' machine record (`uscat`).
+Kraken stops the program and claims nothing. On a "fault (strict until tested)"
+row a torn value stays a finding (it would rule out loosening the rule), a
+SIGBUS is information, and a test that completes untorn is reported as "Kraken
+stricter, evidence for loosening" (not a finding). The AArch64 row comes from
+the results' machine record (`uscat`).
 
 | Test (`+movs`/`+str+ldr` and `+2W` unless named) | Row | Under H | Separates |
 |---|---|---|---|
@@ -54,9 +58,10 @@ results' machine record (`uscat`).
 | x86 `ruleh-x86/H-x86-L8o4` (xchg+xadd, 2W cmpxchg), `H-x86-L4o2` (cmpxchg+xadd, 2W xchg) | x86 | one event | locked inside a line: H vs natural |
 | x86 `split/Split8+cmpxchg+mov`, `Split8+xchg+mov`, `ruleh-x86/H-x86-L8o60+2W` (lock xadd) | x86 | fault | split lock: Kraken refuses (SIGBUS possible) |
 | AArch64 `misalign-a64/U8o1`, `U8o4`, `U4o2` | lse2 / base | one event / fault | LSE2 vs base |
-| AArch64 `ruleh-a64/H-a64-LDAR8o4` (STLR/LDAR), `H-a64-SWP8o4`, `H-a64-CASAL8o4` | lse2 / base | one event / fault | acquire/release and atomics inside a 16-byte block |
+| AArch64 `ruleh-a64/H-a64-LDAR8o4` (STLR/LDAR), `H-a64-LDAPR8o4+stlr+ldapr`, `H-a64-STLR4o2+2W` (4-byte STLR/LDAR), `H-a64-SWP8o4`, `H-a64-CASAL8o4`, `H-a64-LDADD8o4+2W` (two LDADDAL, read back: the sum) | lse2 / base | fault (strict until tested) / fault | acquire/release and atomics inside a 16-byte block |
 | AArch64 `misalign-a64/U8o60`, `ruleh-a64/H-a64-U8o12`, `H-a64-LDAR8o12`, `H-a64-CASAL8o12` | both | fault | across a line; across a 16-byte block inside a line |
-| AArch64 `ruleh-a64/H-a64-LDXR8o4` (STR+LDXR, LDXR/STXR loops), `H-a64-CASPW4+2W`, `H-a64-CASP16o8` | both | fault | exclusives and CASP: strict until tested (SIGBUS expected) |
+| AArch64 `ruleh-a64/H-a64-LDXR8o4` (STR+LDXR, LDXR/STXR loops), `H-a64-CASPW4+2W` | lse2 / base | fault (strict until tested) / fault | exclusives and W-register CASP inside a 16-byte block (SIGBUS expected) |
+| AArch64 `ruleh-a64/H-a64-CASP16o8` | both | fault | CASP of X registers: total-size alignment |
 
 Kraken's states today come from base (f676c1f2), which makes every access one
 event, so a torn value on a fault row is counted as a finding until `kraken_h`

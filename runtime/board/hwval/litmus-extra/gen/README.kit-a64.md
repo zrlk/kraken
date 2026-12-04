@@ -8,7 +8,7 @@ Get it from a checkout of the branch, or from `hwval-litmus-extra.tar.gz` (a
 The Arm ARM makes an unaligned access single-copy atomic only per byte; Kraken
 treats every access as one event. These 8 tests check whether plain unaligned
 `STR`/`LDR` tear on this machine: a torn value (bytes of two values) is a
-finding against Kraken. 16 more (`src/ruleh_a64/`) separate Kraken's rule H:
+finding against Kraken. 19 more (`src/ruleh_a64/`) separate Kraken's rule H:
 acquire/release, atomics, exclusives and CASP at unaligned offsets, some of
 which the hardware may stop with SIGBUS (recorded, exit status 77). Unaligned accesses to normal memory are allowed in
 Linux user mode, so the tests run without root.
@@ -17,7 +17,7 @@ Linux user mode, so the tests run without root.
 
     cd runtime/board/hwval/litmus-extra/arm64     # or: tar xzf hwval-litmus-extra.tar.gz && cd litmus-extra/arm64
     ./preflight.sh             # checks the tools and gcc -march=armv8.4-a
-    ./build.sh                 # compiles the 24 tests (seconds)
+    ./build.sh                 # compiles the 27 tests (seconds)
     ./run_kit.sh quick         # under a minute
     ./run_kit.sh full          # about 30 min (calibrated; TARGET_MIN=<minutes> to change)
 
@@ -45,6 +45,9 @@ The location is 64-byte aligned; the offset is added in the test (`ADD X5,X4,#o`
 |---|---|---|
 | H-a64-U8o12+str+ldr, +2W | plain 8-byte `STR`/`LDR` | 12 (crosses a 16-byte block) |
 | H-a64-LDAR8o4+stlr+ldar, +2W; H-a64-LDAR8o12+... | 8-byte `STLR`/`LDAR` | 4; 12 |
+| H-a64-LDAPR8o4+stlr+ldapr | 8-byte `STLR`/`LDAPR` | 4 |
+| H-a64-STLR4o2+2W | two 4-byte `STLR`s, read back with `LDAR` | 2 |
+| H-a64-LDADD8o4+2W | two 8-byte `LDADDAL`s, read back with `LDR` (the sum) | 4 |
 | H-a64-CASAL8o4+casal+ldr, +2W; H-a64-CASAL8o12+... | 8-byte `CASAL` (and a plain `LDR`) | 4; 12 |
 | H-a64-SWP8o4+swp+ldr, +2W | 8-byte `SWP` | 4 |
 | H-a64-LDXR8o4+str+ldxr | `STR` and `LDXR` | 4 |

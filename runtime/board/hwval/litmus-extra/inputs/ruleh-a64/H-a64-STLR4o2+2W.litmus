@@ -1,0 +1,11 @@
+AArch64 H-a64-STLR4o2+2W
+"two 4-byte STLRs at byte 2 of a line (inside a 16-byte block, not 4-aligned), each read back with LDAR; the outcomes of one event each are listed in the condition; a torn value satisfies it"
+{
+uint64_t z;
+0:X4=x; 1:X4=x; 0:X1=0x11111111; 1:X1=0x22222222;
+}
+P0           | P1           ;
+ADD X5,X4,#2 | ADD X5,X4,#2 ;
+STLR W1,[X5] | STLR W1,[X5] ;
+LDAR W2,[X5] | LDAR W2,[X5] ;
+exists (not ((0:X2=0x11111111 \/ 0:X2=0x22222222) /\ (1:X2=0x11111111 \/ 1:X2=0x22222222)))

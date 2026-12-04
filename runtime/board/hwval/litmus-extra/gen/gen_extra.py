@@ -77,13 +77,18 @@ RULEH_X86 = sorted(q.stem for q in (BASE / "inputs" / "ruleh-x86").glob("*.litmu
 RULEH_A64 = sorted(q.stem for q in (BASE / "inputs" / "ruleh-a64").glob("*.litmus"))
 # Kraken's verdict under rule H (single-copy atomicity shaped per ISA: x86 plain = naturally
 # aligned, or size < 8 inside one 8-byte-aligned quadword; x86 locked = inside a line; AArch64
-# with FEAT_LSE2 = inside a 16-byte block, but exclusives and CASP keep natural / total-size
-# alignment; AArch64 base = naturally aligned), for every misaligned test of this kit: "one
-# event" (a torn value is a finding) or "fault" (Kraken stops the program, so the hardware's
-# outcome, torn or SIGBUS, is information). Rows: x86, and lse2/base for AArch64. Natural
+# with FEAT_LSE2 = plain accesses inside a 16-byte block; acquire/release, atomics, exclusives
+# and CASP keep natural / total-size alignment until tested; AArch64 base = naturally aligned),
+# for every misaligned test of this kit: "one event" (a torn value is a finding), "fault"
+# (Kraken stops the program, so the hardware's outcome, torn or SIGBUS, is information) or
+# STU below. Rows: x86, and lse2/base for AArch64. Natural
 # alignment (the earlier proposal) faults on all of them; Kraken today (base) makes each one
 # event. Written into ../../litmus/home/kraken_states_split.json ("ruleh") for compare.py.
 ONE, FAULT = "one event", "fault"
+# in-block unaligned acquire/release, atomics, exclusives and W-register CASP under LSE2:
+# Kraken refuses them until hardware shows them single-copy atomic (the owner's decision).
+# A torn value is still a finding; completing untorn is evidence for loosening, not a finding.
+STU = "fault (strict until tested)"
 RULEH_SPEC = [
     ("split/Split8+movs", {"x86": FAULT}, "plain 8-byte across a line"),
     ("split/Split8+2W", {"x86": FAULT}, "plain 8-byte across a line"),
@@ -105,11 +110,14 @@ RULEH_SPEC = [
     ("ruleh-a64/H-a64-U8o12+", {"lse2": FAULT, "base": FAULT}, "crosses a 16-byte block inside a line: LSE2 block rule vs within a line"),
     ("ruleh-a64/H-a64-LDAR8o12+", {"lse2": FAULT, "base": FAULT}, "crosses a 16-byte block inside a line: LSE2 block rule vs within a line"),
     ("ruleh-a64/H-a64-CASAL8o12+", {"lse2": FAULT, "base": FAULT}, "crosses a 16-byte block inside a line: LSE2 block rule vs within a line"),
-    ("ruleh-a64/H-a64-LDAR8o4+", {"lse2": ONE, "base": FAULT}, "acquire/release inside a 16-byte block: LSE2 vs base"),
-    ("ruleh-a64/H-a64-CASAL8o4+", {"lse2": ONE, "base": FAULT}, "atomic inside a 16-byte block: LSE2 vs base"),
-    ("ruleh-a64/H-a64-SWP8o4+", {"lse2": ONE, "base": FAULT}, "atomic inside a 16-byte block: LSE2 vs base"),
-    ("ruleh-a64/H-a64-LDXR8o4+", {"lse2": FAULT, "base": FAULT}, "exclusive inside a 16-byte block: Kraken stays naturally aligned until tested"),
-    ("ruleh-a64/H-a64-CASPW4+", {"lse2": FAULT, "base": FAULT}, "CASP of W registers: total-size alignment, strict until tested"),
+    ("ruleh-a64/H-a64-LDAR8o4+", {"lse2": STU, "base": FAULT}, "acquire/release inside a 16-byte block: strict until tested vs LSE2 one event"),
+    ("ruleh-a64/H-a64-LDAPR8o4+", {"lse2": STU, "base": FAULT}, "RCpc acquire inside a 16-byte block: strict until tested vs LSE2 one event"),
+    ("ruleh-a64/H-a64-STLR4o2+", {"lse2": STU, "base": FAULT}, "4-byte release inside a 16-byte block: strict until tested vs LSE2 one event"),
+    ("ruleh-a64/H-a64-CASAL8o4+", {"lse2": STU, "base": FAULT}, "atomic inside a 16-byte block: strict until tested vs LSE2 one event"),
+    ("ruleh-a64/H-a64-SWP8o4+", {"lse2": STU, "base": FAULT}, "atomic inside a 16-byte block: strict until tested vs LSE2 one event"),
+    ("ruleh-a64/H-a64-LDADD8o4+", {"lse2": STU, "base": FAULT}, "atomic add inside a 16-byte block: strict until tested vs LSE2 one event"),
+    ("ruleh-a64/H-a64-LDXR8o4+", {"lse2": STU, "base": FAULT}, "exclusive inside a 16-byte block: Kraken stays naturally aligned until tested"),
+    ("ruleh-a64/H-a64-CASPW4+", {"lse2": STU, "base": FAULT}, "CASP of W registers: total-size alignment, strict until tested"),
     ("ruleh-a64/H-a64-CASP16o8+", {"lse2": FAULT, "base": FAULT}, "CASP of X registers: total-size alignment"),
 ]
 

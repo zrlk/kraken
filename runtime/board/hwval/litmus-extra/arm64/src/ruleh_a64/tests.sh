@@ -110,6 +110,41 @@ $KIT_WRAP ./H-a64-CASPW4+2W.exe -q $LITMUSOPTS || echo "KIT: H-a64-CASPW4+2W.exe
 
 cat <<'EOF'
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% Results for ruleh-a64/H-a64-LDADD8o4+2W.litmus %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+AArch64 H-a64-LDADD8o4+2W
+"two 8-byte LDADDALs of distinct values at byte 4 of a line (inside a 16-byte block), each read back with LDR; one event each: one add reads 0 and the other the first value, and the value after both is their sum; the outcomes of one event each are listed in the condition; a torn value satisfies it"
+{
+uint64_t z;
+0:X4=x; 1:X4=x; 0:X1=0x1111111111111111; 1:X1=0x2222222222222222;
+}
+P0                | P1                ;
+ADD X5,X4,#4      | ADD X5,X4,#4      ;
+LDADDAL X1,X3,[X5] | LDADDAL X1,X3,[X5] ;
+LDR X2,[X5]       | LDR X2,[X5]       ;
+exists (not ((0:X3=0 /\ 1:X3=0x1111111111111111 /\ (0:X2=0x1111111111111111 \/ 0:X2=0x3333333333333333) /\ 1:X2=0x3333333333333333) \/ (1:X3=0 /\ 0:X3=0x2222222222222222 /\ (1:X2=0x2222222222222222 \/ 1:X2=0x3333333333333333) /\ 0:X2=0x3333333333333333)))
+EOF
+$KIT_WRAP ./H-a64-LDADD8o4+2W.exe -q $LITMUSOPTS || echo "KIT: H-a64-LDADD8o4+2W.exe exit status $?"
+
+cat <<'EOF'
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% Results for ruleh-a64/H-a64-LDAPR8o4+stlr+ldapr.litmus %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+AArch64 H-a64-LDAPR8o4+stlr+ldapr
+"8-byte STLR and LDAPR at byte 4 of a line (inside a 16-byte block); the outcomes of one event each are listed in the condition; a torn value satisfies it"
+{
+uint64_t z;
+0:X4=x; 1:X4=x; 0:X1=0xffffffffffffffff;
+}
+P0           | P1            ;
+ADD X5,X4,#4 | ADD X5,X4,#4  ;
+STLR X1,[X5] | LDAPR X2,[X5] ;
+exists (not (1:X2=0 \/ 1:X2=0xffffffffffffffff))
+EOF
+$KIT_WRAP ./H-a64-LDAPR8o4+stlr+ldapr.exe -q $LITMUSOPTS || echo "KIT: H-a64-LDAPR8o4+stlr+ldapr.exe exit status $?"
+
+cat <<'EOF'
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 % Results for ruleh-a64/H-a64-LDAR8o12+2W.litmus %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 AArch64 H-a64-LDAR8o12+2W
@@ -214,6 +249,24 @@ STR X1,[X5]  | LDXR X2,[X5] ;
 exists (not (1:X2=0 \/ 1:X2=0xffffffffffffffff))
 EOF
 $KIT_WRAP ./H-a64-LDXR8o4+str+ldxr.exe -q $LITMUSOPTS || echo "KIT: H-a64-LDXR8o4+str+ldxr.exe exit status $?"
+
+cat <<'EOF'
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% Results for ruleh-a64/H-a64-STLR4o2+2W.litmus %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+AArch64 H-a64-STLR4o2+2W
+"two 4-byte STLRs at byte 2 of a line (inside a 16-byte block, not 4-aligned), each read back with LDAR; the outcomes of one event each are listed in the condition; a torn value satisfies it"
+{
+uint64_t z;
+0:X4=x; 1:X4=x; 0:X1=0x11111111; 1:X1=0x22222222;
+}
+P0           | P1           ;
+ADD X5,X4,#2 | ADD X5,X4,#2 ;
+STLR W1,[X5] | STLR W1,[X5] ;
+LDAR W2,[X5] | LDAR W2,[X5] ;
+exists (not ((0:X2=0x11111111 \/ 0:X2=0x22222222) /\ (1:X2=0x11111111 \/ 1:X2=0x22222222)))
+EOF
+$KIT_WRAP ./H-a64-STLR4o2+2W.exe -q $LITMUSOPTS || echo "KIT: H-a64-STLR4o2+2W.exe exit status $?"
 
 cat <<'EOF'
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%

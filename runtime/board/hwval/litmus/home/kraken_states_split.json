@@ -288,11 +288,11 @@
    "ruleh": {
     "h": {
      "base": "fault",
-     "lse2": "one event"
+     "lse2": "fault (strict until tested)"
     },
     "kraken_h": "pending H",
     "natural": "fault",
-    "separates": "atomic inside a 16-byte block: LSE2 vs base"
+    "separates": "atomic inside a 16-byte block: strict until tested vs LSE2 one event"
    },
    "states": [
     [
@@ -317,11 +317,11 @@
    "ruleh": {
     "h": {
      "base": "fault",
-     "lse2": "one event"
+     "lse2": "fault (strict until tested)"
     },
     "kraken_h": "pending H",
     "natural": "fault",
-    "separates": "atomic inside a 16-byte block: LSE2 vs base"
+    "separates": "atomic inside a 16-byte block: strict until tested vs LSE2 one event"
    },
    "states": [
     [
@@ -371,7 +371,7 @@
    "ruleh": {
     "h": {
      "base": "fault",
-     "lse2": "fault"
+     "lse2": "fault (strict until tested)"
     },
     "kraken_h": "pending H",
     "natural": "fault",
@@ -417,6 +417,78 @@
    ],
    "status": "kraken only (no herd oracle)",
    "verdict": "Sometimes"
+  },
+  "ruleh-a64/H-a64-LDADD8o4+2W.litmus": {
+   "name": "H-a64-LDADD8o4+2W",
+   "options": [
+    "--isa",
+    "aarch64"
+   ],
+   "row": "ruleh_a64",
+   "ruleh": {
+    "h": {
+     "base": "fault",
+     "lse2": "fault (strict until tested)"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "atomic add inside a 16-byte block: strict until tested vs LSE2 one event"
+   },
+   "states": [
+    [
+     "0:X2=1229782938247303441",
+     "0:X3=0",
+     "1:X2=3689348814741910323",
+     "1:X3=1229782938247303441"
+    ],
+    [
+     "0:X2=3689348814741910323",
+     "0:X3=0",
+     "1:X2=3689348814741910323",
+     "1:X3=1229782938247303441"
+    ],
+    [
+     "0:X2=3689348814741910323",
+     "0:X3=2459565876494606882",
+     "1:X2=2459565876494606882",
+     "1:X3=0"
+    ],
+    [
+     "0:X2=3689348814741910323",
+     "0:X3=2459565876494606882",
+     "1:X2=3689348814741910323",
+     "1:X3=0"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
+  },
+  "ruleh-a64/H-a64-LDAPR8o4+stlr+ldapr.litmus": {
+   "name": "H-a64-LDAPR8o4+stlr+ldapr",
+   "options": [
+    "--isa",
+    "aarch64"
+   ],
+   "row": "ruleh_a64",
+   "ruleh": {
+    "h": {
+     "base": "fault",
+     "lse2": "fault (strict until tested)"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "RCpc acquire inside a 16-byte block: strict until tested vs LSE2 one event"
+   },
+   "states": [
+    [
+     "1:X2=-1"
+    ],
+    [
+     "1:X2=0"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
   },
   "ruleh-a64/H-a64-LDAR8o12+2W.litmus": {
    "name": "H-a64-LDAR8o12+2W",
@@ -488,11 +560,11 @@
    "ruleh": {
     "h": {
      "base": "fault",
-     "lse2": "one event"
+     "lse2": "fault (strict until tested)"
     },
     "kraken_h": "pending H",
     "natural": "fault",
-    "separates": "acquire/release inside a 16-byte block: LSE2 vs base"
+    "separates": "acquire/release inside a 16-byte block: strict until tested vs LSE2 one event"
    },
    "states": [
     [
@@ -521,11 +593,11 @@
    "ruleh": {
     "h": {
      "base": "fault",
-     "lse2": "one event"
+     "lse2": "fault (strict until tested)"
     },
     "kraken_h": "pending H",
     "natural": "fault",
-    "separates": "acquire/release inside a 16-byte block: LSE2 vs base"
+    "separates": "acquire/release inside a 16-byte block: strict until tested vs LSE2 one event"
    },
    "states": [
     [
@@ -548,7 +620,7 @@
    "ruleh": {
     "h": {
      "base": "fault",
-     "lse2": "fault"
+     "lse2": "fault (strict until tested)"
     },
     "kraken_h": "pending H",
     "natural": "fault",
@@ -577,7 +649,7 @@
    "ruleh": {
     "h": {
      "base": "fault",
-     "lse2": "fault"
+     "lse2": "fault (strict until tested)"
     },
     "kraken_h": "pending H",
     "natural": "fault",
@@ -594,6 +666,39 @@
    "status": "kraken only (no herd oracle)",
    "verdict": "Never"
   },
+  "ruleh-a64/H-a64-STLR4o2+2W.litmus": {
+   "name": "H-a64-STLR4o2+2W",
+   "options": [
+    "--isa",
+    "aarch64"
+   ],
+   "row": "ruleh_a64",
+   "ruleh": {
+    "h": {
+     "base": "fault",
+     "lse2": "fault (strict until tested)"
+    },
+    "kraken_h": "pending H",
+    "natural": "fault",
+    "separates": "4-byte release inside a 16-byte block: strict until tested vs LSE2 one event"
+   },
+   "states": [
+    [
+     "0:X2=286331153",
+     "1:X2=286331153"
+    ],
+    [
+     "0:X2=286331153",
+     "1:X2=572662306"
+    ],
+    [
+     "0:X2=572662306",
+     "1:X2=572662306"
+    ]
+   ],
+   "status": "kraken only (no herd oracle)",
+   "verdict": "Never"
+  },
   "ruleh-a64/H-a64-SWP8o4+2W.litmus": {
    "name": "H-a64-SWP8o4+2W",
    "options": [
@@ -604,11 +709,11 @@
    "ruleh": {
     "h": {
      "base": "fault",
-     "lse2": "one event"
+     "lse2": "fault (strict until tested)"
     },
     "kraken_h": "pending H",
     "natural": "fault",
-    "separates": "atomic inside a 16-byte block: LSE2 vs base"
+    "separates": "atomic inside a 16-byte block: strict until tested vs LSE2 one event"
    },
    "states": [
     [
@@ -633,11 +738,11 @@
    "ruleh": {
     "h": {
      "base": "fault",
-     "lse2": "one event"
+     "lse2": "fault (strict until tested)"
     },
     "kraken_h": "pending H",
     "natural": "fault",
-    "separates": "atomic inside a 16-byte block: LSE2 vs base"
+    "separates": "atomic inside a 16-byte block: strict until tested vs LSE2 one event"
    },
    "states": [
     [

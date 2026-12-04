@@ -235,6 +235,9 @@ def ruleh_row(test, res):
     return ("lse2", "uscat in cpuinfo") if "uscat" in feats else ("base", "no uscat in cpuinfo")
 
 
+STU = "fault (strict until tested)"   # as litmus-extra/gen/gen_extra.py
+
+
 def ruleh_outcome(test, k, res, widths):
     """One rule-H separating test -> (kind, verdict, line, finding states): kind is
     "finding" or "info"; the states are the torn ones (for a finding)."""
@@ -247,6 +250,8 @@ def ruleh_outcome(test, k, res, widths):
     h_known = isinstance(kh, dict) and row in kh
     if h_known:
         got = "fault" if "fault" in kh[row] else "one event"
+        if got == "fault" and verdict == STU:
+            got = STU
         kh_text = f"Kraken H ({kh.get('kraken_rev', '?')[:8]}): {got}" + ("" if got == verdict else f" (the spec says {verdict})")
         verdict = got
         allowed_src = kh[row].get("states") or k["states"]
@@ -266,16 +271,24 @@ def ruleh_outcome(test, k, res, widths):
             f"{show(st)} x{n}" for st, n in sorted(torn.items(), key=lambda sc: show(sc[0]))[:4]) + ")"
     elif observed:
         outcome = f"completed, never torn ({sum(observed.values())} iterations)"
+        if verdict == STU:
+            outcome += "; Kraken stricter, evidence for loosening"
     else:
         outcome = "no histogram: " + (res.get("error") or "did not run")
     # until a rule-H build's verdict is recorded, the states are those of the Kraken binary
     # that produced them (base: every access one event), so a tear or SIGBUS is a finding
     # against it on every row; with Kraken H's verdict, only on a one-event row
-    bad = bool(sigbus or torn) and (verdict == "one event" or not h_known)
+    # on a strict-until-tested row a torn value is a finding even under H (it would rule
+    # out loosening); a SIGBUS or an untorn completion is information
+    bad = (bool(sigbus or torn) and (verdict == "one event" or not h_known)) or (bool(torn) and verdict == STU)
     line = (f"{test}: {outcome}; row {row or '?'} ({why}): {verdict} under H; {kh_text}; "
             f"natural: {rh.get('natural', '?')}; Kraken today (base): one event"
             + ("; a finding against the Kraken that produced the states (base), information once Kraken H "
-               "(a rule-H build) says fault" if bad and verdict != "one event" else "")
+               "(a rule-H build) says fault" if bad and verdict == "fault" else "")
+            + ("; a torn value on a strict-until-tested row: a finding (against base now, and against "
+               "loosening the rule)" if torn and verdict == STU else "")
+            + ("; a finding against the Kraken that produced the states (base), information once Kraken H "
+               "(a rule-H build) says fault" if sigbus and verdict == STU and not h_known else "")
             + f"; separates: {rh.get('separates', '')}")
     return ("finding" if bad else "info"), verdict, line, (torn if torn else ({frozenset([("SIGBUS", 1)]): 1} if sigbus else {}))
 
@@ -412,7 +425,8 @@ def compare(states_json, logs, expected, refused, failed, out=sys.stdout):
             for st, n in bad.items() if kind == "finding" else ():
                 findings.append((test, st, n, k.get("verdict"), len(k["states"]),
                                  f"rule-H separating: {verdict} under H on this machine's row"
-                                 + ("" if verdict == "one event" else "; Kraken H pending, so a finding against base")))
+                                 + ("; Kraken H pending, so a finding against base"
+                                    if verdict != "one event" and "Kraken H: pending H" in line else "")))
             continue
         if res is None or not res["histogram"]:
             if test in refused:
@@ -584,8 +598,9 @@ def selftest(states_json):
 
 def selftest_ruleh(states_json):
     """The rule-H separating tests, on a synthetic AArch64 machine with FEAT_LSE2 and an x86
-    one: Kraken's states for each, plus a torn value or a SIGBUS injected on one-event and on
-    fault rows. Only the injections on one-event rows may be findings."""
+    one: Kraken's states for each, plus a torn value or a SIGBUS injected on one-event, fault
+    and strict-until-tested rows. Once Kraken H is recorded, only a tear or SIGBUS on a
+    one-event row and a tear on a strict-until-tested row may be findings."""
     kraken = states_json["tests"]
     rh = sorted(t for t, r in kraken.items() if r.get("ruleh") and r.get("states"))
     if not rh:
@@ -598,13 +613,15 @@ def selftest_ruleh(states_json):
         r = dict(r)
         if r.get("ruleh"):
             r["ruleh"] = dict(r["ruleh"], kraken_h=dict(
-                {row: ({"fault": "synthetic"} if v == "fault" else {"states": r["states"], "verdict": r.get("verdict")})
+                {row: ({"fault": "synthetic"} if "fault" in v else {"states": r["states"], "verdict": r.get("verdict")})
                  for row, v in r["ruleh"]["h"].items()}, kraken_rev="selftest"))
         filled["tests"][t] = r
     ok_filled = selftest_ruleh_phase(filled, rh, pending=False)
     print(f"SELFTEST rule-H {'PASS' if ok_pending and ok_filled else 'FAIL'}: {len(rh)} rule-H separating tests on an x86 "
-          "and an LSE2 AArch64 machine, 7 torn/SIGBUS injections: Kraken H pending, all 7 are findings (against base); "
-          "Kraken H recorded, the 3 on one-event rows are findings and the 4 on fault rows information")
+          "and an LSE2 AArch64 machine, 8 torn/SIGBUS injections: Kraken H pending, all 8 are findings (against base); "
+          "Kraken H recorded, 3 are findings (a tear on a one-event row, two tears on strict-until-tested rows) and "
+          "5 information (on fault rows, and SIGBUS on strict-until-tested rows); an untorn strict-until-tested "
+          "test is reported as evidence for loosening")
     return ok_pending and ok_filled
 
 
@@ -614,8 +631,9 @@ def selftest_ruleh_phase(states_json, rh, pending):
         "split/U4o2+movs.litmus": ("torn", True),                       # x86 one event
         "ruleh-x86/H-x86-U4o6+movs.litmus": ("torn", False),           # x86 fault
         "ruleh-x86/H-x86-L8o60+2W.litmus": ("sigbus", False),          # split lock: fault
-        "ruleh-a64/H-a64-LDAR8o4+stlr+ldar.litmus": ("torn", True),    # lse2 one event
-        "ruleh-a64/H-a64-SWP8o4+2W.litmus": ("sigbus", True),          # lse2 one event
+        "ruleh-a64/H-a64-LDAR8o4+stlr+ldar.litmus": ("torn", True),    # lse2 strict until tested: a tear
+        "ruleh-a64/H-a64-LDADD8o4+2W.litmus": ("torn", True),          # lse2 strict until tested: a tear
+        "ruleh-a64/H-a64-SWP8o4+2W.litmus": ("sigbus", False),         # lse2 strict until tested: SIGBUS
         "ruleh-a64/H-a64-LDXR8o4+loop.litmus": ("sigbus", False),      # exclusive: fault
         "ruleh-a64/H-a64-U8o12+str+ldr.litmus": ("torn", False),       # crosses 16: fault
     }
@@ -658,7 +676,9 @@ def selftest_ruleh_phase(states_json, rh, pending):
           and not any(f"FINDING rule-H separating {t}:" in text for t in inject if t not in want_find)
           and text.count("FINDING rule-H separating") == len(want_find)
           and n == sum(1 for t in want_find) and "(3) tests that did not run: 0" in text
-          and all(f"rule-H separating {t}: SIGBUS" in text for t, (h, _) in inject.items() if h == "sigbus"))
+          and all(f"rule-H separating {t}: SIGBUS" in text for t, (h, _) in inject.items() if h == "sigbus")
+          and (pending or "rule-H separating ruleh-a64/H-a64-CASAL8o4+2W.litmus: completed, never torn "
+               in text and "Kraken stricter, evidence for loosening" in text))
     print(f"  phase {'Kraken H pending' if pending else 'Kraken H recorded'}: {'ok' if ok else 'FAIL'} "
           f"({len(want_find)} findings expected, {n} reported)")
     return ok
