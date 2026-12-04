@@ -40,6 +40,69 @@ import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 DEFAULT_STATES = HERE / "kraken_states.json"
+# where the tests' .litmus sources are (a test key is a path under one of them)
+INPUT_DIRS = [HERE.parent / "inputs", HERE.parent.parent / "litmus-extra" / "inputs"]
+C_SIZES = {"int8_t": 1, "uint8_t": 1, "char": 1, "int16_t": 2, "uint16_t": 2, "short": 2, "int": 4, "int32_t": 4,
+           "uint32_t": 4, "long": 8, "int64_t": 8, "uint64_t": 8, "intptr_t": 8, "__int128": 16, "unsigned __int128": 16}
+X86_64BIT = {"rax", "rbx", "rcx", "rdx", "rsi", "rdi", "rbp", "rsp"} | {f"r{n}" for n in range(8, 16)}
+X86_32BIT = {"eax", "ebx", "ecx", "edx", "esi", "edi", "ebp", "esp"} | {f"r{n}d" for n in range(8, 16)}
+X86_FULL = {"eax": "rax", "ebx": "rbx", "ecx": "rcx", "edx": "rdx", "esi": "rsi", "edi": "rdi", "ebp": "rbp", "esp": "rsp"}
+_WIDTHS = {}
+
+
+def obs_widths(test):
+    """-> {observable: bytes} for a test, read from its .litmus source: a location's
+    declared C type (undeclared: unknown); an AArch64 register Xn that its thread uses
+    only as Wn: 4; an x86 register that its thread uses only by its 32-bit name: 4;
+    other registers 8; a declared register type wins. Unknown test or observable: absent.
+    Values are compared modulo 2^(8 * bytes), so a signed -1 and an unsigned 0xffffffff
+    of a 32-bit observable are the same value."""
+    if test in _WIDTHS:
+        return _WIDTHS[test]
+    w = {}
+    src = next((d / test for d in INPUT_DIRS if (d / test).is_file()), None)
+    if src is not None:
+        text = src.read_text()
+        arch = text.split(None, 1)[0]
+        body = text[text.index("{") + 1:]
+        init, rest = body.split("}", 1)
+        for item in [x.strip() for x in init.replace("\n", " ").split(";") if x.strip()]:
+            m = re.match(r"^((?:unsigned\s+)?[A-Za-z_]\w*)\s+(\d+:)?(\w+)(\[\d+\])?(\s*=.*)?$", item)
+            if m and m.group(1) in C_SIZES and not m.group(4):
+                name = (m.group(2) or "") + m.group(3)
+                if m.group(2) and arch != "AArch64":
+                    name = m.group(2) + X86_FULL.get(m.group(3).lower(), m.group(3).lower())
+                elif m.group(2):
+                    name = m.group(2) + "X" + m.group(3)[1:]
+                w[name] = C_SIZES[m.group(1)]
+        rows = [l for l in rest.split("\n") if "|" in l or l.strip().endswith(";")]
+        cols = {}
+        for l in rows:
+            for k, cell in enumerate(l.rstrip().rstrip(";").split("|")):
+                cols.setdefault(k, []).append(cell)
+        for k, cells in cols.items():
+            code = " ".join(cells)
+            if arch == "AArch64":
+                xs = {int(n) for n in re.findall(r"\b[Xx](\d+)\b", code)}
+                for n in {int(n) for n in re.findall(r"\b[Ww](\d+)\b", code)} - xs:
+                    w.setdefault(f"{k}:X{n}", 4)
+            else:
+                names = {r.lower() for r in re.findall(r"%(\w+)", code)}
+                for r in names & X86_32BIT:
+                    full = X86_FULL.get(r, r[:-1])
+                    if full not in names:
+                        w.setdefault(f"{k}:{full}", 4)
+    _WIDTHS[test] = w
+    return w
+
+
+def renorm(state, widths):
+    """A normalized state with each integer value taken modulo its observable's width
+    (128-bit and unknown-width observables unchanged)."""
+    if not widths:
+        return state
+    return frozenset((k, v % (1 << (8 * widths[k])) if isinstance(v, int) and widths.get(k, 16) < 16 else v)
+                     for k, v in state)
 
 HEADER_RE = re.compile(r"^% Results for (\S+\.litmus) %$")
 STATE_RE = re.compile(r"^(\d+)\s*[*:]>(.*)$")
@@ -177,13 +240,17 @@ def compare(states_json, logs, expected, refused, failed, out=sys.stdout):
             no_pred.append((test, reason, res["states"]))
             continue
         compared += 1
-        allowed = {norm_state(s) for s in k["states"]}
+        widths = obs_widths(test)
+        allowed = {renorm(norm_state(s), widths) for s in k["states"]}
+        observed = collections.Counter()
+        for st, n in res["states"].items():
+            observed[renorm(st, widths)] += n
         # the width note is for 64-bit values only (a 128-bit value's halves are not a width issue)
         mod32 = lambda s: frozenset((a, v % (1 << 32) if isinstance(v, int) and v < 1 << 64 else v) for a, v in s)
         allowed32 = {mod32(s) for s in allowed}
         keysets = {frozenset(a for a, _ in s) for s in allowed}
         seen = set()
-        for st, count in sorted(res["states"].items(), key=lambda sc: show(sc[0])):
+        for st, count in sorted(observed.items(), key=lambda sc: show(sc[0])):
             if st in allowed:
                 seen.add(st)
                 continue
