@@ -6,11 +6,13 @@ Usage:
   mcompare_check.py --selftest [--mcompare7 PATH]
 
 RESULTS are results tarballs (or their directories) of the litmus kits (../arm64/,
-../x86_64-linux/, the extra kits ../../litmus-extra/*, the second-pass kits ../stress/*-second/;
+../x86_64-linux/, the extra kits ../../litmus-extra/* including arm64-deps, the second-pass
+kits ../stress/*-second/;
 not the per-pair logs). For every log in logs/ (one per corpus, litmus7's format), this
 script writes the same tests' predicted final states as a herd-style log (Test / States /
 Observation, the format herd7 and krakenlitmus print): once from Kraken's states
-(../home/kraken_states.json, kraken_states_split.json, ../stress/home/kraken_states_stress.json)
+(../home/kraken_states.json, kraken_states_split.json, kraken_states_deps.json,
+../stress/home/kraken_states_stress.json)
 and once per .cat model from ../home/catcheck/cat_states.json. It then runs
 
   mcompare7 -nohash -int32 false PREDICTED.log HARDWARE.log
@@ -60,7 +62,7 @@ sys.path.insert(0, str(HOME / "catcheck"))
 import compare  # noqa: E402
 import catcompare  # noqa: E402
 
-STATE_FILES = [HOME / "kraken_states.json", HOME / "kraken_states_split.json",
+STATE_FILES = [HOME / "kraken_states.json", HOME / "kraken_states_split.json", HOME / "kraken_states_deps.json",
                HERE.parent / "stress" / "home" / "kraken_states_stress.json"]
 CAT_STATES = HOME / "catcheck" / "cat_states.json"
 RESULTS_RE = re.compile(r"^% Results for (\S+\.litmus) %$", re.M)
