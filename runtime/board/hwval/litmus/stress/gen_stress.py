@@ -242,7 +242,7 @@ KITS = {
                             "run": "run_second.sh"},
 }
 # scripts every kit gets: the main kits' helpers, then this directory's
-MAIN_SCRIPTS = ["build.sh", "machine_info.sh", "preflight.sh", "topology.sh"]
+MAIN_SCRIPTS = ["build.sh", "machine_info.sh", "preflight.sh", "sysinfo_collect.sh", "topology.sh"]
 
 
 def write_kits(names, litmus7):
