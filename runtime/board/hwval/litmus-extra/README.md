@@ -4,6 +4,7 @@
 |---|---|---|
 | `x86_64-linux/` | any x86-64 Linux (Intel N200, older Intel, AMD) | 51 |
 | `arm64/` | AArch64 Linux user mode | 24 |
+| `arm64-deps/` | AArch64 Linux user mode (dependency edges, litmus7) | 395 |
 
 The 25 tests of `corpus/lowering/x64` that litmus7 7.58 refuses (`lock
 cmpxchg`, `cmpxchg16b`, `movdqa`), 5 controls that the litmus7 kit runs too, and
@@ -61,3 +62,57 @@ results' machine record (`uscat`).
 Kraken's states today come from base (f676c1f2), which makes every access one
 event, so a torn value on a fault row is counted as a finding until `kraken_h`
 is filled in; compare.py says so on the line.
+
+## Dependency-edge tests (`arm64-deps/`, `inputs/deps-a64/`)
+
+`gen/deps_gen.py` writes one AArch64 litmus test per register dependency that
+Kraken's table claims, or claims is absent: `Operation.deps`
+(`Kraken/AArch64/Deps.lean`), refined per state by `deps`/`depsLSE2`
+(`Kraken/Promising/AArch64.lean`) and turned into views by
+`instrViews`/`finishInstr` (`Kraken/Promising/Machine.lean`), at f676c1f2. An MP
+test (P0: write x, DMB ST, write y; P1: read y, edge, read x) checks an edge that
+should order two reads; an LB test (P0: read x, edge, write y; P1: read y, DMB SY,
+write x) checks an edge that should order a read before a write. The edge is the
+only thing that can forbid the `exists` outcome. Every location is accessed in one
+width (Kraken refuses mixed-size accesses), and acquire/release forms that would
+order the accesses by themselves are left out (`EDGES.json`, "excluded").
+
+| Class | Tests | What carries the dependency |
+|---|---|---|
+| `addr` | 98 | address of a read: every load form and addressing mode (register offset, LSL, SXTW, UXTW, pre/post-index), LDP/LDPSW, LDAR/LDAPR/LDXR/LDXP, the read of SWP/LD<op>/CAS/CASP |
+| `src` | 38 | the register a load form writes: W/B/H/signed loads, LDUR, LDP/LDXP destination 1 and 2, SWP/LD<op> Rt, CAS Rs on a failed compare, CASP Rs pair |
+| `alu` | 85 | one ALU or flag operation between the read and an address (ADD/SUB/logical/shift/extract/multiply/divide, BFI/MOVK reading their destination, flags through CMP/TST/CCMP into ADC/SBC) |
+| `wb` | 25 | the written-back base of a pre/post-indexed access (store data -> base: the hardware-found case; base address -> base); 5 of them are negative: STP data -> base (per-store data) |
+| `data` | 60 | data of a write: STR/STRB/STRH/STUR all modes, each STP slot, SWP/LD<op> Rs, CAS Rt, CASP data pair |
+| `addr-st` | 44 | address of a write, all store forms and modes, LDXR/STXR, SWP/LD<op>/CAS/CASP |
+| `ctrl` | 25 | CBZ/CBNZ/TBZ/TBNZ, CMP/CMN/TST/SUBS/ADDS/ANDS + B.cond, CCMP/CCMN chains -> write; control + ISB -> read |
+| `pick` | 18 | CSEL/CSINC/CSINV/CSNEG (and CINC/CINV/CNEG): the selected source -> read address; the condition -> write data/address |
+| `cas` | 7 | CAS/CASP comparand -> the write |
+| `none` | 50 | negative controls, where the table claims no edge: STXR/STXP data, unselected CSEL source, CSEL condition -> read, control -> read without ISB, the loaded value -> a load's written-back base, CAS Rs after the CAS, MOVZ/MOVN, killed registers and flags, the STP slot that does not depend |
+
+`../litmus/home/kraken_states_deps.json` holds, per test, the table's verdict,
+Kraken's states (krakenlitmus_aarch64 at f676c1f2, fuel 64, and with `-lse2`),
+the states of a second Kraken binary when given (`alt`; recorded: the build with
+the store write-back fix) and the pinned herd's (7.58+1 9574394f, Arm ARM M.d,
+`-variant mixed`). Kraken agrees with the table on 448 of 450 tests. Kraken and
+herd differ on 8: herd allows the pre-indexed `STR` data -> written-back base
+tests (6; it forbids only the post-indexed ones), and Kraken allows a failed
+CASP's Rs pair as an address source where herd and the table forbid it (2).
+litmus7 7.58 and herd refuse the same 55 tests (forms their AArch64 parser lacks:
+ADC/SBC, CCMP/CCMN, CMN, CLZ/CLS, SBFX/UBFX/BFXIL/BFI, SXTB/UXTB..., SDIV/UDIV,
+SMULH/UMULH, CINV/CNEG, LDUR narrow/signed forms, STUR); they stay in the Kraken
+and table columns. The kit fixes three misprints of litmus7's AArch64 back end in
+the generated C (`MANIFEST.json`, `litmus7_misprint_fix`): store `lsl,#n`,
+post-indexed LDP without a comma, EON printed as EOR.
+
+The kit runs like the arm64 kit (`./build.sh`, `./run_kit.sh quick|full`;
+`full` is calibrated to `TARGET_MIN`, 45 minutes by default for this kit). At home:
+
+    python3 gen/deps_compare.py RESULTS.tar.gz
+
+prints, per test, FINDING (a hardware state Kraken forbids), information (a state
+herd forbids but Kraken allows, an `exists` outcome observed where Kraken allows it,
+or a test that did not run) or agree, a table per edge class, and the
+Kraken/herd/table disagreements. `python3 gen/deps_compare.py --selftest` injects a
+forbidden state, a herd-only state and a missing test; `python3 gen/deps_gen.py
+--selftest` checks the generator. Regenerating: `REGEN.md`.

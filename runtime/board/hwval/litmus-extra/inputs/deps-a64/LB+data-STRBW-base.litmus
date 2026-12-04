@@ -1,0 +1,12 @@
+AArch64 LB+data-STRBW-base
+{
+ int64_t x; int8_t y; int64_t z[2];
+ int64_t 0:X0; 0:X1=x; 0:X2=y; 0:X3=z; int64_t 0:X7; int64_t 0:X8; int64_t 0:X10=0;
+ int32_t 1:X0; 1:X1=x; 1:X2=y; int64_t 1:X9;
+}
+ P0           | P1           ;
+ LDR X0,[X1]  | LDRB W0,[X2] ;
+ EOR X7,X0,X0 | DMB SY       ;
+ ADD X8,X7,#1 | MOV X9,#1    ;
+ STRB W8,[X2] | STR X9,[X1]  ;
+exists (0:X0=1 /\ 1:X0=1)

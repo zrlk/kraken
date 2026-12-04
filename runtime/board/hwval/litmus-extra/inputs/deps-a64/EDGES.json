@@ -1,0 +1,3203 @@
+{
+ "about": "one record per test: the edge class, the instruction form, the shape, the table's verdict (forbid: the table claims the edge; allow: it claims none) and the clause it comes from",
+ "excluded": [
+  {
+   "what": "LDAR/LDAPR/LDAXR/SWPA... as the first read of an MP test",
+   "why": "acquire orders the later read by itself"
+  },
+  {
+   "what": "STLR/STLXR/CASL/CASAL/SWPL... as the write of an LB test",
+   "why": "release orders the write after the earlier read by itself"
+  },
+  {
+   "what": "BR/BLR/RET (indirect branches: condRegs = target)",
+   "why": "litmus7 and herd do not run computed branch targets"
+  },
+  {
+   "what": "MRS/MSR TPIDR_EL0",
+   "why": "not modelled by herd; Kraken drops the dependency (weaker only)"
+  },
+  {
+   "what": "LDR (literal)",
+   "why": "no address register"
+  },
+  {
+   "what": "STXR status register (statusDefs)",
+   "why": "the status register's view is the success view, not a register dependency"
+  },
+  {
+   "what": "DMB/DSB/ISB/NOP/SVC",
+   "why": "no register dependencies"
+  },
+  {
+   "what": "STP to one 16-byte location under FEAT_LSE2 (depsLSE2: no per-store data split)",
+   "why": "observing one half of a 16-byte location is a mixed-size access, which Kraken refuses; the STP tests here write two 8-byte (or 4-byte) locations, where depsLSE2 keeps the split (corpus/aarch64-pairs/lse2 covers the 16-byte case)"
+  }
+ ],
+ "kraken_rev": "f676c1f2",
+ "tests": {
+  "deps-a64/LB+addr-CAS.litmus": {
+   "class": "addr-st",
+   "clause": "Deps.lean store/storeU/STP/STXR/SWP/LDOP/CAS/CASP: addrRegs = base ++ offset register",
+   "form": "CAS X (write)",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+addr-CASP.litmus": {
+   "class": "addr-st",
+   "clause": "Deps.lean store/storeU/STP/STXR/SWP/LDOP/CAS/CASP: addrRegs = base ++ offset register",
+   "form": "CASP X (write)",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+addr-LDADD.litmus": {
+   "class": "addr-st",
+   "clause": "Deps.lean store/storeU/STP/STXR/SWP/LDOP/CAS/CASP: addrRegs = base ++ offset register",
+   "form": "LDADD X (write)",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+addr-LDSET.litmus": {
+   "class": "addr-st",
+   "clause": "Deps.lean store/storeU/STP/STXR/SWP/LDOP/CAS/CASP: addrRegs = base ++ offset register",
+   "form": "LDSET X (write)",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+addr-STPW-base.litmus": {
+   "class": "addr-st",
+   "clause": "Deps.lean store/storeU/STP/STXR/SWP/LDOP/CAS/CASP: addrRegs = base ++ offset register",
+   "form": "STP W base",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+addr-STPW-post.litmus": {
+   "class": "addr-st",
+   "clause": "Deps.lean store/storeU/STP/STXR/SWP/LDOP/CAS/CASP: addrRegs = base ++ offset register",
+   "form": "STP W post",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+addr-STPW-pre.litmus": {
+   "class": "addr-st",
+   "clause": "Deps.lean store/storeU/STP/STXR/SWP/LDOP/CAS/CASP: addrRegs = base ++ offset register",
+   "form": "STP W pre",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+addr-STPX-base.litmus": {
+   "class": "addr-st",
+   "clause": "Deps.lean store/storeU/STP/STXR/SWP/LDOP/CAS/CASP: addrRegs = base ++ offset register",
+   "form": "STP X base",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+addr-STPX-post.litmus": {
+   "class": "addr-st",
+   "clause": "Deps.lean store/storeU/STP/STXR/SWP/LDOP/CAS/CASP: addrRegs = base ++ offset register",
+   "form": "STP X post",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+addr-STPX-pre.litmus": {
+   "class": "addr-st",
+   "clause": "Deps.lean store/storeU/STP/STXR/SWP/LDOP/CAS/CASP: addrRegs = base ++ offset register",
+   "form": "STP X pre",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+addr-STRBW-base.litmus": {
+   "class": "addr-st",
+   "clause": "Deps.lean store/storeU/STP/STXR/SWP/LDOP/CAS/CASP: addrRegs = base ++ offset register",
+   "form": "STRB W base",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+addr-STRBW-lsl.litmus": {
+   "class": "addr-st",
+   "clause": "Deps.lean store/storeU/STP/STXR/SWP/LDOP/CAS/CASP: addrRegs = base ++ offset register",
+   "form": "STRB W lsl",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+addr-STRBW-post.litmus": {
+   "class": "addr-st",
+   "clause": "Deps.lean store/storeU/STP/STXR/SWP/LDOP/CAS/CASP: addrRegs = base ++ offset register",
+   "form": "STRB W post",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+addr-STRBW-pre.litmus": {
+   "class": "addr-st",
+   "clause": "Deps.lean store/storeU/STP/STXR/SWP/LDOP/CAS/CASP: addrRegs = base ++ offset register",
+   "form": "STRB W pre",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+addr-STRBW-reg.litmus": {
+   "class": "addr-st",
+   "clause": "Deps.lean store/storeU/STP/STXR/SWP/LDOP/CAS/CASP: addrRegs = base ++ offset register",
+   "form": "STRB W reg",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+addr-STRBW-sxtw.litmus": {
+   "class": "addr-st",
+   "clause": "Deps.lean store/storeU/STP/STXR/SWP/LDOP/CAS/CASP: addrRegs = base ++ offset register",
+   "form": "STRB W sxtw",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+addr-STRBW-uxtw.litmus": {
+   "class": "addr-st",
+   "clause": "Deps.lean store/storeU/STP/STXR/SWP/LDOP/CAS/CASP: addrRegs = base ++ offset register",
+   "form": "STRB W uxtw",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+addr-STRHW-base.litmus": {
+   "class": "addr-st",
+   "clause": "Deps.lean store/storeU/STP/STXR/SWP/LDOP/CAS/CASP: addrRegs = base ++ offset register",
+   "form": "STRH W base",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+addr-STRHW-lsl.litmus": {
+   "class": "addr-st",
+   "clause": "Deps.lean store/storeU/STP/STXR/SWP/LDOP/CAS/CASP: addrRegs = base ++ offset register",
+   "form": "STRH W lsl",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+addr-STRHW-post.litmus": {
+   "class": "addr-st",
+   "clause": "Deps.lean store/storeU/STP/STXR/SWP/LDOP/CAS/CASP: addrRegs = base ++ offset register",
+   "form": "STRH W post",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+addr-STRHW-pre.litmus": {
+   "class": "addr-st",
+   "clause": "Deps.lean store/storeU/STP/STXR/SWP/LDOP/CAS/CASP: addrRegs = base ++ offset register",
+   "form": "STRH W pre",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+addr-STRHW-reg.litmus": {
+   "class": "addr-st",
+   "clause": "Deps.lean store/storeU/STP/STXR/SWP/LDOP/CAS/CASP: addrRegs = base ++ offset register",
+   "form": "STRH W reg",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+addr-STRHW-sxtw.litmus": {
+   "class": "addr-st",
+   "clause": "Deps.lean store/storeU/STP/STXR/SWP/LDOP/CAS/CASP: addrRegs = base ++ offset register",
+   "form": "STRH W sxtw",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+addr-STRHW-uxtw.litmus": {
+   "class": "addr-st",
+   "clause": "Deps.lean store/storeU/STP/STXR/SWP/LDOP/CAS/CASP: addrRegs = base ++ offset register",
+   "form": "STRH W uxtw",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+addr-STRW-base.litmus": {
+   "class": "addr-st",
+   "clause": "Deps.lean store/storeU/STP/STXR/SWP/LDOP/CAS/CASP: addrRegs = base ++ offset register",
+   "form": "STR W base",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+addr-STRW-lsl.litmus": {
+   "class": "addr-st",
+   "clause": "Deps.lean store/storeU/STP/STXR/SWP/LDOP/CAS/CASP: addrRegs = base ++ offset register",
+   "form": "STR W lsl",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+addr-STRW-post.litmus": {
+   "class": "addr-st",
+   "clause": "Deps.lean store/storeU/STP/STXR/SWP/LDOP/CAS/CASP: addrRegs = base ++ offset register",
+   "form": "STR W post",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+addr-STRW-pre.litmus": {
+   "class": "addr-st",
+   "clause": "Deps.lean store/storeU/STP/STXR/SWP/LDOP/CAS/CASP: addrRegs = base ++ offset register",
+   "form": "STR W pre",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+addr-STRW-reg.litmus": {
+   "class": "addr-st",
+   "clause": "Deps.lean store/storeU/STP/STXR/SWP/LDOP/CAS/CASP: addrRegs = base ++ offset register",
+   "form": "STR W reg",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+addr-STRW-sxtw.litmus": {
+   "class": "addr-st",
+   "clause": "Deps.lean store/storeU/STP/STXR/SWP/LDOP/CAS/CASP: addrRegs = base ++ offset register",
+   "form": "STR W sxtw",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+addr-STRW-uxtw.litmus": {
+   "class": "addr-st",
+   "clause": "Deps.lean store/storeU/STP/STXR/SWP/LDOP/CAS/CASP: addrRegs = base ++ offset register",
+   "form": "STR W uxtw",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+addr-STRX-base.litmus": {
+   "class": "addr-st",
+   "clause": "Deps.lean store/storeU/STP/STXR/SWP/LDOP/CAS/CASP: addrRegs = base ++ offset register",
+   "form": "STR X base",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+addr-STRX-lsl.litmus": {
+   "class": "addr-st",
+   "clause": "Deps.lean store/storeU/STP/STXR/SWP/LDOP/CAS/CASP: addrRegs = base ++ offset register",
+   "form": "STR X lsl",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+addr-STRX-post.litmus": {
+   "class": "addr-st",
+   "clause": "Deps.lean store/storeU/STP/STXR/SWP/LDOP/CAS/CASP: addrRegs = base ++ offset register",
+   "form": "STR X post",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+addr-STRX-pre.litmus": {
+   "class": "addr-st",
+   "clause": "Deps.lean store/storeU/STP/STXR/SWP/LDOP/CAS/CASP: addrRegs = base ++ offset register",
+   "form": "STR X pre",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+addr-STRX-reg.litmus": {
+   "class": "addr-st",
+   "clause": "Deps.lean store/storeU/STP/STXR/SWP/LDOP/CAS/CASP: addrRegs = base ++ offset register",
+   "form": "STR X reg",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+addr-STRX-sxtw.litmus": {
+   "class": "addr-st",
+   "clause": "Deps.lean store/storeU/STP/STXR/SWP/LDOP/CAS/CASP: addrRegs = base ++ offset register",
+   "form": "STR X sxtw",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+addr-STRX-uxtw.litmus": {
+   "class": "addr-st",
+   "clause": "Deps.lean store/storeU/STP/STXR/SWP/LDOP/CAS/CASP: addrRegs = base ++ offset register",
+   "form": "STR X uxtw",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+addr-STURBW.litmus": {
+   "class": "addr-st",
+   "clause": "Deps.lean store/storeU/STP/STXR/SWP/LDOP/CAS/CASP: addrRegs = base ++ offset register",
+   "form": "STURB W",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+addr-STURHW.litmus": {
+   "class": "addr-st",
+   "clause": "Deps.lean store/storeU/STP/STXR/SWP/LDOP/CAS/CASP: addrRegs = base ++ offset register",
+   "form": "STURH W",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+addr-STURW.litmus": {
+   "class": "addr-st",
+   "clause": "Deps.lean store/storeU/STP/STXR/SWP/LDOP/CAS/CASP: addrRegs = base ++ offset register",
+   "form": "STUR W",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+addr-STURX.litmus": {
+   "class": "addr-st",
+   "clause": "Deps.lean store/storeU/STP/STXR/SWP/LDOP/CAS/CASP: addrRegs = base ++ offset register",
+   "form": "STUR X",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+addr-STXR.litmus": {
+   "class": "addr-st",
+   "clause": "Deps.lean store/storeU/STP/STXR/SWP/LDOP/CAS/CASP: addrRegs = base ++ offset register",
+   "form": "LDXR/STXR X",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+addr-SWP.litmus": {
+   "class": "addr-st",
+   "clause": "Deps.lean store/storeU/STP/STXR/SWP/LDOP/CAS/CASP: addrRegs = base ++ offset register",
+   "form": "SWP X (write)",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+cas-cmp-CASAX.litmus": {
+   "class": "cas",
+   "clause": "Deps.lean CAS/CASP: condRegs = Rs (comparand orders the write), casLike; Machine.lean finishInstr: after a successful CAS, Rs depends on its old value OR on the read (both executions)",
+   "form": "CASA X: comparand -> write",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+cas-cmp-CASBW.litmus": {
+   "class": "cas",
+   "clause": "Deps.lean CAS/CASP: condRegs = Rs (comparand orders the write), casLike; Machine.lean finishInstr: after a successful CAS, Rs depends on its old value OR on the read (both executions)",
+   "form": "CASB W: comparand -> write",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+cas-cmp-CASHW.litmus": {
+   "class": "cas",
+   "clause": "Deps.lean CAS/CASP: condRegs = Rs (comparand orders the write), casLike; Machine.lean finishInstr: after a successful CAS, Rs depends on its old value OR on the read (both executions)",
+   "form": "CASH W: comparand -> write",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+cas-cmp-CASP1.litmus": {
+   "class": "cas",
+   "clause": "Deps.lean CAS/CASP: condRegs = Rs (comparand orders the write), casLike; Machine.lean finishInstr: after a successful CAS, Rs depends on its old value OR on the read (both executions)",
+   "form": "CASP X: comparand register 1 -> write",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+cas-cmp-CASP2.litmus": {
+   "class": "cas",
+   "clause": "Deps.lean CAS/CASP: condRegs = Rs (comparand orders the write), casLike; Machine.lean finishInstr: after a successful CAS, Rs depends on its old value OR on the read (both executions)",
+   "form": "CASP X: comparand register 2 -> write",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+cas-cmp-CASW.litmus": {
+   "class": "cas",
+   "clause": "Deps.lean CAS/CASP: condRegs = Rs (comparand orders the write), casLike; Machine.lean finishInstr: after a successful CAS, Rs depends on its old value OR on the read (both executions)",
+   "form": "CAS W: comparand -> write",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+cas-cmp-CASX.litmus": {
+   "class": "cas",
+   "clause": "Deps.lean CAS/CASP: condRegs = Rs (comparand orders the write), casLike; Machine.lean finishInstr: after a successful CAS, Rs depends on its old value OR on the read (both executions)",
+   "form": "CAS X: comparand -> write",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+ctrl-ADDS-BEQ.litmus": {
+   "class": "ctrl",
+   "clause": "Deps.lean condBranch: CBZ/CBNZ/TBZ/TBNZ condRegs = tested register, B.cond condRegs = nzcv, isBranch; Machine.lean: vCAP joins the condition's write view (orders later writes only)",
+   "form": "ADDS X11,X0,#1 ; B.EQ LC00 -> write",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+ctrl-ANDS-BEQ.litmus": {
+   "class": "ctrl",
+   "clause": "Deps.lean condBranch: CBZ/CBNZ/TBZ/TBNZ condRegs = tested register, B.cond condRegs = nzcv, isBranch; Machine.lean: vCAP joins the condition's write view (orders later writes only)",
+   "form": "ANDS X11,X0,#1 ; B.EQ LC00 -> write",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+ctrl-CBNZ-W.litmus": {
+   "class": "ctrl",
+   "clause": "Deps.lean condBranch: CBZ/CBNZ/TBZ/TBNZ condRegs = tested register, B.cond condRegs = nzcv, isBranch; Machine.lean: vCAP joins the condition's write view (orders later writes only)",
+   "form": "CBNZ W0,LC00 -> write",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+ctrl-CBNZ-X.litmus": {
+   "class": "ctrl",
+   "clause": "Deps.lean condBranch: CBZ/CBNZ/TBZ/TBNZ condRegs = tested register, B.cond condRegs = nzcv, isBranch; Machine.lean: vCAP joins the condition's write view (orders later writes only)",
+   "form": "CBNZ X0,LC00 -> write",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+ctrl-CBZ-W.litmus": {
+   "class": "ctrl",
+   "clause": "Deps.lean condBranch: CBZ/CBNZ/TBZ/TBNZ condRegs = tested register, B.cond condRegs = nzcv, isBranch; Machine.lean: vCAP joins the condition's write view (orders later writes only)",
+   "form": "CBZ W0,LC00 -> write",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+ctrl-CBZ-X.litmus": {
+   "class": "ctrl",
+   "clause": "Deps.lean condBranch: CBZ/CBNZ/TBZ/TBNZ condRegs = tested register, B.cond condRegs = nzcv, isBranch; Machine.lean: vCAP joins the condition's write view (orders later writes only)",
+   "form": "CBZ X0,LC00 -> write",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+ctrl-CCMN-src.litmus": {
+   "class": "ctrl",
+   "clause": "Deps.lean condBranch: CBZ/CBNZ/TBZ/TBNZ condRegs = tested register, B.cond condRegs = nzcv, isBranch; Machine.lean: vCAP joins the condition's write view (orders later writes only)",
+   "form": "CMP X10,#0 ; CCMN X0,#1,#0,EQ ; B.EQ LC00 -> write",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+ctrl-CCMP-cond.litmus": {
+   "class": "ctrl",
+   "clause": "Deps.lean condBranch: CBZ/CBNZ/TBZ/TBNZ condRegs = tested register, B.cond condRegs = nzcv, isBranch; Machine.lean: vCAP joins the condition's write view (orders later writes only)",
+   "form": "CMP X0,#1 ; CCMP X10,#0,#0,EQ ; B.EQ LC00 -> write",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+ctrl-CCMP-src.litmus": {
+   "class": "ctrl",
+   "clause": "Deps.lean condBranch: CBZ/CBNZ/TBZ/TBNZ condRegs = tested register, B.cond condRegs = nzcv, isBranch; Machine.lean: vCAP joins the condition's write view (orders later writes only)",
+   "form": "CMP X10,#0 ; CCMP X0,#1,#0,EQ ; B.EQ LC00 -> write",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+ctrl-CCMPreg-src.litmus": {
+   "class": "ctrl",
+   "clause": "Deps.lean condBranch: CBZ/CBNZ/TBZ/TBNZ condRegs = tested register, B.cond condRegs = nzcv, isBranch; Machine.lean: vCAP joins the condition's write view (orders later writes only)",
+   "form": "CMP X10,#0 ; CCMP X0,X10,#0,EQ ; B.EQ LC00 -> write",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+ctrl-CMN-BEQ.litmus": {
+   "class": "ctrl",
+   "clause": "Deps.lean condBranch: CBZ/CBNZ/TBZ/TBNZ condRegs = tested register, B.cond condRegs = nzcv, isBranch; Machine.lean: vCAP joins the condition's write view (orders later writes only)",
+   "form": "CMN X0,#1 ; B.EQ LC00 -> write",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+ctrl-CMP-BEQ.litmus": {
+   "class": "ctrl",
+   "clause": "Deps.lean condBranch: CBZ/CBNZ/TBZ/TBNZ condRegs = tested register, B.cond condRegs = nzcv, isBranch; Machine.lean: vCAP joins the condition's write view (orders later writes only)",
+   "form": "CMP X0,#1 ; B.EQ LC00 -> write",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+ctrl-CMP-BNE.litmus": {
+   "class": "ctrl",
+   "clause": "Deps.lean condBranch: CBZ/CBNZ/TBZ/TBNZ condRegs = tested register, B.cond condRegs = nzcv, isBranch; Machine.lean: vCAP joins the condition's write view (orders later writes only)",
+   "form": "CMP X0,#1 ; B.NE LC00 -> write",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+ctrl-CMPW-BGE.litmus": {
+   "class": "ctrl",
+   "clause": "Deps.lean condBranch: CBZ/CBNZ/TBZ/TBNZ condRegs = tested register, B.cond condRegs = nzcv, isBranch; Machine.lean: vCAP joins the condition's write view (orders later writes only)",
+   "form": "CMP W0,#1 ; B.GE LC00 -> write",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+ctrl-CMPreg-BNE.litmus": {
+   "class": "ctrl",
+   "clause": "Deps.lean condBranch: CBZ/CBNZ/TBZ/TBNZ condRegs = tested register, B.cond condRegs = nzcv, isBranch; Machine.lean: vCAP joins the condition's write view (orders later writes only)",
+   "form": "CMP X0,X10 ; B.NE LC00 -> write",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+ctrl-EOR-CBNZ.litmus": {
+   "class": "ctrl",
+   "clause": "Deps.lean condBranch: CBZ/CBNZ/TBZ/TBNZ condRegs = tested register, B.cond condRegs = nzcv, isBranch; Machine.lean: vCAP joins the condition's write view (orders later writes only)",
+   "form": "EOR X7,X0,X0 ; CBNZ X7,LC00 -> write",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+ctrl-SUBS-BEQ.litmus": {
+   "class": "ctrl",
+   "clause": "Deps.lean condBranch: CBZ/CBNZ/TBZ/TBNZ condRegs = tested register, B.cond condRegs = nzcv, isBranch; Machine.lean: vCAP joins the condition's write view (orders later writes only)",
+   "form": "SUBS X11,X0,#1 ; B.EQ LC00 -> write",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+ctrl-TBNZ-X.litmus": {
+   "class": "ctrl",
+   "clause": "Deps.lean condBranch: CBZ/CBNZ/TBZ/TBNZ condRegs = tested register, B.cond condRegs = nzcv, isBranch; Machine.lean: vCAP joins the condition's write view (orders later writes only)",
+   "form": "TBNZ X0,#0,LC00 -> write",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+ctrl-TBZ-W.litmus": {
+   "class": "ctrl",
+   "clause": "Deps.lean condBranch: CBZ/CBNZ/TBZ/TBNZ condRegs = tested register, B.cond condRegs = nzcv, isBranch; Machine.lean: vCAP joins the condition's write view (orders later writes only)",
+   "form": "TBZ W0,#3,LC00 -> write",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+ctrl-TBZ-X.litmus": {
+   "class": "ctrl",
+   "clause": "Deps.lean condBranch: CBZ/CBNZ/TBZ/TBNZ condRegs = tested register, B.cond condRegs = nzcv, isBranch; Machine.lean: vCAP joins the condition's write view (orders later writes only)",
+   "form": "TBZ X0,#0,LC00 -> write",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+ctrl-TST-BNE.litmus": {
+   "class": "ctrl",
+   "clause": "Deps.lean condBranch: CBZ/CBNZ/TBZ/TBNZ condRegs = tested register, B.cond condRegs = nzcv, isBranch; Machine.lean: vCAP joins the condition's write view (orders later writes only)",
+   "form": "TST X0,#1 ; B.NE LC00 -> write",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+ctrl-none-B.litmus": {
+   "class": "none",
+   "clause": "Deps.lean: MOVZ/MOVN (alu dst []), B (no registers), a redefinition kills the old dependency",
+   "form": "B LC00 -> write",
+   "shape": "LB",
+   "table": "allow"
+  },
+  "deps-a64/LB+ctrl-none-flags-kill.litmus": {
+   "class": "none",
+   "clause": "Deps.lean: MOVZ/MOVN (alu dst []), B (no registers), a redefinition kills the old dependency",
+   "form": "CMP X0,#1 ; CMP X10,#0 ; B.EQ LC00 -> write",
+   "shape": "LB",
+   "table": "allow"
+  },
+  "deps-a64/LB+data-CASBW.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "CASB W Rt (written value)",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-CASHW.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "CASH W Rt (written value)",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-CASP-read1.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store) (CASP: no per-store split)",
+   "form": "CASP X data pair (X8 dependent), observed store 1",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-CASP-read2.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store) (CASP: no per-store split)",
+   "form": "CASP X data pair (X8 dependent), observed store 2",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-CASW.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "CAS W Rt (written value)",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-CASX.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "CAS X Rt (written value)",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-LDADDBW.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "LDADDB W Rs (written value)",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-LDADDX.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "LDADD X Rs (written value)",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-LDEORX.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "LDEOR X Rs (written value)",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-LDSETX.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "LDSET X Rs (written value)",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-LDSMAXX.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "LDSMAX X Rs (written value)",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-LDUMAXX.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "LDUMAX X Rs (written value)",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-STPW-base-dep1-read1.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STP W base: data of store 1, observed store 1",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-STPW-base-dep1-read2.litmus": {
+   "class": "none",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STP W base: data of store 1, observed store 2",
+   "shape": "LB",
+   "table": "allow"
+  },
+  "deps-a64/LB+data-STPW-base-dep2-read1.litmus": {
+   "class": "none",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STP W base: data of store 2, observed store 1",
+   "shape": "LB",
+   "table": "allow"
+  },
+  "deps-a64/LB+data-STPW-base-dep2-read2.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STP W base: data of store 2, observed store 2",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-STPW-post-dep1-read1.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STP W post: data of store 1, observed store 1",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-STPW-post-dep1-read2.litmus": {
+   "class": "none",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STP W post: data of store 1, observed store 2",
+   "shape": "LB",
+   "table": "allow"
+  },
+  "deps-a64/LB+data-STPW-post-dep2-read1.litmus": {
+   "class": "none",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STP W post: data of store 2, observed store 1",
+   "shape": "LB",
+   "table": "allow"
+  },
+  "deps-a64/LB+data-STPW-post-dep2-read2.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STP W post: data of store 2, observed store 2",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-STPW-pre-dep1-read1.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STP W pre: data of store 1, observed store 1",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-STPW-pre-dep1-read2.litmus": {
+   "class": "none",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STP W pre: data of store 1, observed store 2",
+   "shape": "LB",
+   "table": "allow"
+  },
+  "deps-a64/LB+data-STPW-pre-dep2-read1.litmus": {
+   "class": "none",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STP W pre: data of store 2, observed store 1",
+   "shape": "LB",
+   "table": "allow"
+  },
+  "deps-a64/LB+data-STPW-pre-dep2-read2.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STP W pre: data of store 2, observed store 2",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-STPX-base-dep1-read1.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STP X base: data of store 1, observed store 1",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-STPX-base-dep1-read2.litmus": {
+   "class": "none",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STP X base: data of store 1, observed store 2",
+   "shape": "LB",
+   "table": "allow"
+  },
+  "deps-a64/LB+data-STPX-base-dep2-read1.litmus": {
+   "class": "none",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STP X base: data of store 2, observed store 1",
+   "shape": "LB",
+   "table": "allow"
+  },
+  "deps-a64/LB+data-STPX-base-dep2-read2.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STP X base: data of store 2, observed store 2",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-STPX-post-dep1-read1.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STP X post: data of store 1, observed store 1",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-STPX-post-dep1-read2.litmus": {
+   "class": "none",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STP X post: data of store 1, observed store 2",
+   "shape": "LB",
+   "table": "allow"
+  },
+  "deps-a64/LB+data-STPX-post-dep2-read1.litmus": {
+   "class": "none",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STP X post: data of store 2, observed store 1",
+   "shape": "LB",
+   "table": "allow"
+  },
+  "deps-a64/LB+data-STPX-post-dep2-read2.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STP X post: data of store 2, observed store 2",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-STPX-pre-dep1-read1.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STP X pre: data of store 1, observed store 1",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-STPX-pre-dep1-read2.litmus": {
+   "class": "none",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STP X pre: data of store 1, observed store 2",
+   "shape": "LB",
+   "table": "allow"
+  },
+  "deps-a64/LB+data-STPX-pre-dep2-read1.litmus": {
+   "class": "none",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STP X pre: data of store 2, observed store 1",
+   "shape": "LB",
+   "table": "allow"
+  },
+  "deps-a64/LB+data-STPX-pre-dep2-read2.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STP X pre: data of store 2, observed store 2",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-STRBW-base.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STRB W base",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-STRBW-lsl.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STRB W lsl",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-STRBW-post.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STRB W post",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-STRBW-pre.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STRB W pre",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-STRBW-reg.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STRB W reg",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-STRBW-sxtw.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STRB W sxtw",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-STRBW-uxtw.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STRB W uxtw",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-STRHW-base.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STRH W base",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-STRHW-lsl.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STRH W lsl",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-STRHW-post.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STRH W post",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-STRHW-pre.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STRH W pre",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-STRHW-reg.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STRH W reg",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-STRHW-sxtw.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STRH W sxtw",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-STRHW-uxtw.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STRH W uxtw",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-STRW-base.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STR W base",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-STRW-lsl.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STR W lsl",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-STRW-post.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STR W post",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-STRW-pre.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STR W pre",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-STRW-reg.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STR W reg",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-STRW-sxtw.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STR W sxtw",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-STRW-uxtw.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STR W uxtw",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-STRX-base.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STR X base",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-STRX-lsl.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STR X lsl",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-STRX-post.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STR X post",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-STRX-pre.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STR X pre",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-STRX-reg.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STR X reg",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-STRX-sxtw.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STR X sxtw",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-STRX-uxtw.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STR X uxtw",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-STURBW.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STURB W",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-STURHW.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STURH W",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-STURW.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STUR W",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-STURX.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "STUR X",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-STXP.litmus": {
+   "class": "none",
+   "clause": "Promising/AArch64.lean deps: STXR/STXP dataRegs := [] (herd reads them with read_reg_ord)",
+   "form": "STXP X data (store 1 observed)",
+   "shape": "LB",
+   "table": "allow"
+  },
+  "deps-a64/LB+data-STXRBW.litmus": {
+   "class": "none",
+   "clause": "Promising/AArch64.lean deps: STXR/STXP dataRegs := [] (herd reads them with read_reg_ord)",
+   "form": "STXRB W data",
+   "shape": "LB",
+   "table": "allow"
+  },
+  "deps-a64/LB+data-STXRHW.litmus": {
+   "class": "none",
+   "clause": "Promising/AArch64.lean deps: STXR/STXP dataRegs := [] (herd reads them with read_reg_ord)",
+   "form": "STXRH W data",
+   "shape": "LB",
+   "table": "allow"
+  },
+  "deps-a64/LB+data-STXRW.litmus": {
+   "class": "none",
+   "clause": "Promising/AArch64.lean deps: STXR/STXP dataRegs := [] (herd reads them with read_reg_ord)",
+   "form": "STXR W data",
+   "shape": "LB",
+   "table": "allow"
+  },
+  "deps-a64/LB+data-STXRX.litmus": {
+   "class": "none",
+   "clause": "Promising/AArch64.lean deps: STXR/STXP dataRegs := [] (herd reads them with read_reg_ord)",
+   "form": "STXR X data",
+   "shape": "LB",
+   "table": "allow"
+  },
+  "deps-a64/LB+data-SWPBW.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "SWPB W Rs (written value)",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-SWPHW.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "SWPH W Rs (written value)",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-SWPW.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "SWP W Rs (written value)",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+data-SWPX.litmus": {
+   "class": "data",
+   "clause": "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)",
+   "form": "SWP X Rs (written value)",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+pick-CSEL-src1-sel-data.litmus": {
+   "class": "pick",
+   "clause": "Promising/AArch64.lean deps: CSEL family dataRegs := the selected source only; Deps.lean pick: condRegs = nzcv, isPick (Machine.lean: the condition joins the write view only)",
+   "form": "CSEL EQ (true): dependent source 1 -> write data",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+pick-CSEL-src2-unsel-data.litmus": {
+   "class": "none",
+   "clause": "Promising/AArch64.lean deps: CSEL family dataRegs := the selected source only; Deps.lean pick: condRegs = nzcv, isPick (Machine.lean: the condition joins the write view only)",
+   "form": "CSEL EQ (true): dependent source 2 -> write data",
+   "shape": "LB",
+   "table": "allow"
+  },
+  "deps-a64/LB+pick-cond-CSEL-addr.litmus": {
+   "class": "pick",
+   "clause": "Promising/AArch64.lean deps: CSEL family dataRegs := the selected source only; Deps.lean pick: condRegs = nzcv, isPick (Machine.lean: the condition joins the write view only)",
+   "form": "CMP ; CSEL X8,XZR,XZR,EQ: condition only -> write address",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+pick-cond-CSEL-data.litmus": {
+   "class": "pick",
+   "clause": "Promising/AArch64.lean deps: CSEL family dataRegs := the selected source only; Deps.lean pick: condRegs = nzcv, isPick (Machine.lean: the condition joins the write view only)",
+   "form": "CMP ; CSEL X8,X10,X10,EQ: condition only -> write data",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+pick-cond-CSET-addr.litmus": {
+   "class": "pick",
+   "clause": "Promising/AArch64.lean deps: CSEL family dataRegs := the selected source only; Deps.lean pick: condRegs = nzcv, isPick (Machine.lean: the condition joins the write view only)",
+   "form": "CMP ; CSET ; EOR: condition only -> write address",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+pick-cond-CSINC-data.litmus": {
+   "class": "pick",
+   "clause": "Promising/AArch64.lean deps: CSEL family dataRegs := the selected source only; Deps.lean pick: condRegs = nzcv, isPick (Machine.lean: the condition joins the write view only)",
+   "form": "CMP ; CSINC X8,X10,XZR,EQ: condition only -> write data",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+pick-cond-CSINV-data.litmus": {
+   "class": "pick",
+   "clause": "Promising/AArch64.lean deps: CSEL family dataRegs := the selected source only; Deps.lean pick: condRegs = nzcv, isPick (Machine.lean: the condition joins the write view only)",
+   "form": "CMP ; CSINV X8,X10,X14,EQ: condition only -> write data",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+pick-cond-CSNEG-data.litmus": {
+   "class": "pick",
+   "clause": "Promising/AArch64.lean deps: CSEL family dataRegs := the selected source only; Deps.lean pick: condRegs = nzcv, isPick (Machine.lean: the condition joins the write view only)",
+   "form": "CMP ; CSNEG X8,X10,X13,EQ: condition only -> write data",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+wb-data-STPX-post.litmus": {
+   "class": "wb",
+   "clause": "Deps.lean STP: dataRegsPer = [src1, src2]; Machine.lean instrViews: per-store data feeds the stores only, not the written-back base",
+   "form": "STP X post: data -> written-back base -> write address",
+   "shape": "LB",
+   "table": "allow"
+  },
+  "deps-a64/LB+wb-data-STRBW-post.litmus": {
+   "class": "wb",
+   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base); Machine.lean finishInstr: defs get the join of address AND data views",
+   "form": "STRB W post: data -> written-back base -> write address",
+   "note": "the pending write-back dependency fix (a store's written-back base depends on the base only) drops this edge",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+wb-data-STRBW-pre.litmus": {
+   "class": "wb",
+   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base); Machine.lean finishInstr: defs get the join of address AND data views",
+   "form": "STRB W pre: data -> written-back base -> write address",
+   "note": "the pending write-back dependency fix (a store's written-back base depends on the base only) drops this edge",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+wb-data-STRX-post.litmus": {
+   "class": "wb",
+   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base); Machine.lean finishInstr: defs get the join of address AND data views",
+   "form": "STR X post: data -> written-back base -> write address",
+   "note": "the pending write-back dependency fix (a store's written-back base depends on the base only) drops this edge",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/LB+wb-data-STRX-pre.litmus": {
+   "class": "wb",
+   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base); Machine.lean finishInstr: defs get the join of address AND data views",
+   "form": "STR X pre: data -> written-back base -> write address",
+   "note": "the pending write-back dependency fix (a store's written-back base depends on the base only) drops this edge",
+   "shape": "LB",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-CASAX.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "CASA X (read)",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-CASBW.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "CASB W (read)",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-CASHW.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "CASH W (read)",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-CASPW.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "CASP W (read)",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-CASPX.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "CASP X (read)",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-CASW.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "CAS W (read)",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-CASX.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "CAS X (read)",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDADDAX.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDADDA X (read)",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDADDBW.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDADDB W (read)",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDADDHW.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDADDH W (read)",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDADDW.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDADD W (read)",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDADDX.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDADD X (read)",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDAPRBW.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDAPRB W",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDAPRHW.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDAPRH W",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDAPRW.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDAPR W",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDAPRX.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDAPR X",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDARBW.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDARB W",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDARHW.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDARH W",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDARW.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDAR W",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDARX.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDAR X",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDAXP.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDAXP X",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDAXRX.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDAXR X",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDCLRX.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDCLR X (read)",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDEORX.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDEOR X (read)",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDPSWX-base.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDPSW X base",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDPSWX-post.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDPSW X post",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDPSWX-pre.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDPSW X pre",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDPW-base.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDP W base",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDPW-post.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDP W post",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDPW-pre.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDP W pre",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDPX-base.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDP X base",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDPX-post.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDP X post",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDPX-pre.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDP X pre",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDRBW-base.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDRB W base",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDRBW-lsl.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDRB W lsl",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDRBW-post.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDRB W post",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDRBW-pre.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDRB W pre",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDRBW-reg.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDRB W reg",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDRBW-sxtw.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDRB W sxtw",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDRBW-uxtw.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDRB W uxtw",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDRHW-base.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDRH W base",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDRHW-lsl.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDRH W lsl",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDRHW-post.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDRH W post",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDRHW-pre.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDRH W pre",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDRHW-reg.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDRH W reg",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDRHW-sxtw.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDRH W sxtw",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDRHW-uxtw.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDRH W uxtw",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDRSBW-base.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDRSB W base",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDRSBW-post.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDRSB W post",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDRSBW-reg.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDRSB W reg",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDRSBX-base.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDRSB X base",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDRSBX-post.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDRSB X post",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDRSBX-reg.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDRSB X reg",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDRSHW-base.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDRSH W base",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDRSHW-post.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDRSH W post",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDRSHW-reg.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDRSH W reg",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDRSHX-base.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDRSH X base",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDRSHX-post.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDRSH X post",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDRSHX-reg.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDRSH X reg",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDRSWX-base.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDRSW X base",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDRSWX-post.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDRSW X post",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDRSWX-reg.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDRSW X reg",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDRW-base.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDR W base",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDRW-lsl.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDR W lsl",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDRW-post.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDR W post",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDRW-pre.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDR W pre",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDRW-reg.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDR W reg",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDRW-sxtw.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDR W sxtw",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDRW-uxtw.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDR W uxtw",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDRX-base.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDR X base",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDRX-lsl.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDR X lsl",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDRX-post.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDR X post",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDRX-pre.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDR X pre",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDRX-reg.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDR X reg",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDRX-sxtw.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDR X sxtw",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDRX-uxtw.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDR X uxtw",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDSETX.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDSET X (read)",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDSMAXX.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDSMAX X (read)",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDSMINX.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDSMIN X (read)",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDUMAXX.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDUMAX X (read)",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDUMINX.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDUMIN X (read)",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDURBW.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDURB W imm",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDURHW.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDURH W imm",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDURSBX.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDURSB X imm",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDURSHX.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDURSH X imm",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDURSWX.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDURSW X imm",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDURW.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDUR W imm",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDURX.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDUR X imm",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDXP.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDXP X",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDXRBW.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDXRB W",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDXRHW.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDXRH W",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDXRW.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDXR W",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-LDXRX.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "LDXR X",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-SWPAX.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "SWPA X (read)",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-SWPBW.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "SWPB W (read)",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-SWPHW.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "SWPH W (read)",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-SWPW.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "SWP W (read)",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+addr-SWPX.litmus": {
+   "class": "addr",
+   "clause": "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs = base ++ offset register (AddrExpr.addrRegs)",
+   "form": "SWP X (read)",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-ADC.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "ADC X8,X0,XZR",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-ADCS.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "ADCS X8,XZR,X0",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-ADD-imm.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "ADD X8,X0,#1",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-ADD-lsl.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "ADD X8,X10,X0,LSL #2",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-ADD-reg1.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "ADD X8,X0,X10",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-ADD-reg2.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "ADD X8,X10,X0",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-ADD-sxtw.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "ADD X8,X10,W0,SXTW",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-ADD-uxtw.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "ADD X8,X10,W0,UXTW",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-ADDS.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "ADDS X8,X0,#1",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-AND-imm.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "AND X8,X0,#1",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-AND-reg.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "AND X8,X11,X0",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-ANDS.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "ANDS X8,X0,#1",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-ASR-imm.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "ASR X8,X0,#1",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-ASRV.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "ASR X8,X0,X10",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-BFI-dst.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "BFI X0,X10,#8,#8",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-BFI-src.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "BFI X8,X0,#0,#8",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-BFXIL-src.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "BFXIL X8,X0,#0,#8",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-BIC.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "BIC X8,X10,X0",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-BICS.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "BICS X8,X0,X10",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-CLS.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "CLS X8,X0",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-CLZ.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "CLZ X8,X0",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-EON.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "EON X8,X10,X0",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-EOR-imm.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "EOR X8,X0,#1",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-EOR-reg.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "EOR X8,X10,X0",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-EOR-self.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "EOR X8,X0,X0",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-EXTR-1.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "EXTR X8,X0,X10,#4",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-EXTR-2.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "EXTR X8,X10,X0,#4",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-LSL-imm.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "LSL X8,X0,#1",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-LSLV-amount.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "LSL X8,X11,X0",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-LSLV.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "LSL X8,X0,X10",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-LSR-imm.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "LSR X8,X0,#1",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-LSRV.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "LSR X8,X0,X10",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-MADD-1.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "MADD X8,X0,X11,X10",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-MADD-acc.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "MADD X8,X10,X11,X0",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-MNEG.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "MNEG X8,X11,X0",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-MOV-reg.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "MOV X8,X0",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-MOVK-dst.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "MOVK X0,#0,LSL #16",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-MSUB.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "MSUB X8,X0,X11,X10",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-MUL.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "MUL X8,X0,X11",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-MVN.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "MVN X8,X0",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-NEG.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "NEG X8,X0",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-ORN.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "ORN X8,X10,X0",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-ORR-imm.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "ORR X8,X0,#2",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-ORR-reg.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "ORR X8,X10,X0",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-RBIT.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "RBIT X8,X0",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-REV.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "REV X8,X0",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-REV16.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "REV16 X8,X0",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-REV32.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "REV32 X8,X0",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-ROR-imm.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "ROR X8,X0,#4",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-RORV.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "ROR X8,X11,X0",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-SBC.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "SBC X8,X0,XZR",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-SBCS.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "SBCS X8,XZR,X0",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-SBFX.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "SBFX X8,X0,#0,#8",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-SDIV-divisor.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "SDIV X8,X11,X0",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-SDIV.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "SDIV X8,X0,X11",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-SMADDL.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "SMADDL X8,W0,W11,X10",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-SMSUBL.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "SMSUBL X8,W0,W11,X10",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-SMULH.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "SMULH X8,X0,X11",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-SMULL.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "SMULL X8,W0,W11",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-SUB-imm.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "SUB X8,X0,#1",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-SUB-reg.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "SUB X8,X10,X0",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-SUBS.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "SUBS X8,X0,X10",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-SXTB.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "SXTB X8,W0",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-SXTH.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "SXTH X8,W0",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-SXTW.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "SXTW X8,W0",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-UBFX.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "UBFX X8,X0,#0,#8",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-UDIV.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "UDIV X8,X0,X11",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-UMADDL.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "UMADDL X8,W11,W0,X10",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-UMSUBL.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "UMSUBL X8,W11,W10,X0",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-UMULH.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "UMULH X8,X11,X0",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-UMULL.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "UMULL X8,W11,W0",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-UXTB.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "UXTB W8,W0",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-UXTH.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "UXTH W8,W0",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-W-ADD.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "ADD W8,W0,#1",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-W-EOR.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)",
+   "form": "EOR W8,W0,W0",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-flags-ADDS-ADC.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu ... true: flag-setting ops define nzcv; ADC/SBC read nzcv as data; CCMP/CCMN: dataRegs = sources, condRegs = nzcv, defs = nzcv",
+   "form": "ADDS X12,X0,#0 ; ADC X8,XZR,XZR",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-flags-CCMN-src.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu ... true: flag-setting ops define nzcv; ADC/SBC read nzcv as data; CCMP/CCMN: dataRegs = sources, condRegs = nzcv, defs = nzcv",
+   "form": "CMP X10,#0 ; CCMN X0,#1,#0,EQ ; ADC X8,XZR,XZR",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-flags-CCMP-cond.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu ... true: flag-setting ops define nzcv; ADC/SBC read nzcv as data; CCMP/CCMN: dataRegs = sources, condRegs = nzcv, defs = nzcv",
+   "form": "CMP X0,#1 ; CCMP X10,#0,#0,EQ ; ADC X8,XZR,XZR",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-flags-CCMP-src.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu ... true: flag-setting ops define nzcv; ADC/SBC read nzcv as data; CCMP/CCMN: dataRegs = sources, condRegs = nzcv, defs = nzcv",
+   "form": "CMP X10,#0 ; CCMP X0,#1,#0,EQ ; ADC X8,XZR,XZR",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-flags-CCMPreg-src.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu ... true: flag-setting ops define nzcv; ADC/SBC read nzcv as data; CCMP/CCMN: dataRegs = sources, condRegs = nzcv, defs = nzcv",
+   "form": "CMP X10,#0 ; CCMP X10,X0,#0,EQ ; ADC X8,XZR,XZR",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-flags-CMN-ADC.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu ... true: flag-setting ops define nzcv; ADC/SBC read nzcv as data; CCMP/CCMN: dataRegs = sources, condRegs = nzcv, defs = nzcv",
+   "form": "CMN X0,#1 ; ADC X8,XZR,XZR",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-flags-CMP-ADC.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu ... true: flag-setting ops define nzcv; ADC/SBC read nzcv as data; CCMP/CCMN: dataRegs = sources, condRegs = nzcv, defs = nzcv",
+   "form": "CMP X0,#1 ; ADC X8,XZR,XZR",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-flags-CMP-SBC.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu ... true: flag-setting ops define nzcv; ADC/SBC read nzcv as data; CCMP/CCMN: dataRegs = sources, condRegs = nzcv, defs = nzcv",
+   "form": "CMP X0,#1 ; SBC X8,XZR,XZR",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-flags-CMPreg-ADC.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu ... true: flag-setting ops define nzcv; ADC/SBC read nzcv as data; CCMP/CCMN: dataRegs = sources, condRegs = nzcv, defs = nzcv",
+   "form": "CMP X10,X0 ; ADC X8,XZR,XZR",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-flags-TST-ADC.litmus": {
+   "class": "alu",
+   "clause": "Deps.lean alu ... true: flag-setting ops define nzcv; ADC/SBC read nzcv as data; CCMP/CCMN: dataRegs = sources, condRegs = nzcv, defs = nzcv",
+   "form": "TST X0,#1 ; ADC X8,XZR,XZR",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+alu-none-MOVN.litmus": {
+   "class": "none",
+   "clause": "Deps.lean: MOVZ/MOVN (alu dst []), B (no registers), a redefinition kills the old dependency",
+   "form": "MOVN X8,#0",
+   "shape": "MP",
+   "table": "allow"
+  },
+  "deps-a64/MP+alu-none-MOVZ-lsl.litmus": {
+   "class": "none",
+   "clause": "Deps.lean: MOVZ/MOVN (alu dst []), B (no registers), a redefinition kills the old dependency",
+   "form": "MOVZ X8,#1,LSL #16",
+   "shape": "MP",
+   "table": "allow"
+  },
+  "deps-a64/MP+alu-none-MOVZ.litmus": {
+   "class": "none",
+   "clause": "Deps.lean: MOVZ/MOVN (alu dst []), B (no registers), a redefinition kills the old dependency",
+   "form": "MOV X8,#0",
+   "shape": "MP",
+   "table": "allow"
+  },
+  "deps-a64/MP+alu-none-flags-kill.litmus": {
+   "class": "none",
+   "clause": "Deps.lean: MOVZ/MOVN (alu dst []), B (no registers), a redefinition kills the old dependency",
+   "form": "CMP X0,#1 ; CMP X10,#0 ; ADC X8,XZR,XZR",
+   "shape": "MP",
+   "table": "allow"
+  },
+  "deps-a64/MP+alu-none-kill.litmus": {
+   "class": "none",
+   "clause": "Deps.lean: MOVZ/MOVN (alu dst []), B (no registers), a redefinition kills the old dependency",
+   "form": "MOV X8,X0 ; MOV X8,#0",
+   "shape": "MP",
+   "table": "allow"
+  },
+  "deps-a64/MP+cas-rs-fail.litmus": {
+   "class": "none",
+   "clause": "Deps.lean CAS/CASP: condRegs = Rs (comparand orders the write), casLike; Machine.lean finishInstr: after a successful CAS, Rs depends on its old value OR on the read (both executions)",
+   "form": "CAS fails: Rs := value read -> read address",
+   "shape": "MP",
+   "table": "allow"
+  },
+  "deps-a64/MP+cas-rs-ok.litmus": {
+   "class": "none",
+   "clause": "Deps.lean CAS/CASP: condRegs = Rs (comparand orders the write), casLike; Machine.lean finishInstr: after a successful CAS, Rs depends on its old value OR on the read (both executions)",
+   "form": "CAS succeeds: Rs (dependent comparand) after the CAS -> read address",
+   "note": "Kraken returns both executions; in one Rs depends on the read of z only",
+   "shape": "MP",
+   "table": "allow"
+  },
+  "deps-a64/MP+ctrl-CBNZ-X.litmus": {
+   "class": "none",
+   "clause": "Deps.lean condBranch: CBZ/CBNZ/TBZ/TBNZ condRegs = tested register, B.cond condRegs = nzcv, isBranch; Machine.lean: vCAP joins the condition's write view (orders later writes only)",
+   "form": "CBNZ X0,LC00 -> read",
+   "shape": "MP",
+   "table": "allow"
+  },
+  "deps-a64/MP+ctrl-CCMP-src.litmus": {
+   "class": "none",
+   "clause": "Deps.lean condBranch: CBZ/CBNZ/TBZ/TBNZ condRegs = tested register, B.cond condRegs = nzcv, isBranch; Machine.lean: vCAP joins the condition's write view (orders later writes only)",
+   "form": "CMP X10,#0 ; CCMP X0,#1,#0,EQ ; B.EQ LC00 -> read",
+   "shape": "MP",
+   "table": "allow"
+  },
+  "deps-a64/MP+ctrl-CMP-BEQ.litmus": {
+   "class": "none",
+   "clause": "Deps.lean condBranch: CBZ/CBNZ/TBZ/TBNZ condRegs = tested register, B.cond condRegs = nzcv, isBranch; Machine.lean: vCAP joins the condition's write view (orders later writes only)",
+   "form": "CMP X0,#1 ; B.EQ LC00 -> read",
+   "shape": "MP",
+   "table": "allow"
+  },
+  "deps-a64/MP+ctrl-TBZ-X.litmus": {
+   "class": "none",
+   "clause": "Deps.lean condBranch: CBZ/CBNZ/TBZ/TBNZ condRegs = tested register, B.cond condRegs = nzcv, isBranch; Machine.lean: vCAP joins the condition's write view (orders later writes only)",
+   "form": "TBZ X0,#0,LC00 -> read",
+   "shape": "MP",
+   "table": "allow"
+  },
+  "deps-a64/MP+ctrlisb-CBNZ-X.litmus": {
+   "class": "ctrl",
+   "clause": "Deps.lean condBranch (isBranch, vCAP) and the ISB step of Promising/AArch64.lean: control dependency followed by ISB orders later reads",
+   "form": "CBNZ X0,LC00 ; ISB -> read",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+ctrlisb-CCMP-src.litmus": {
+   "class": "ctrl",
+   "clause": "Deps.lean condBranch (isBranch, vCAP) and the ISB step of Promising/AArch64.lean: control dependency followed by ISB orders later reads",
+   "form": "CMP X10,#0 ; CCMP X0,#1,#0,EQ ; B.EQ LC00 ; ISB -> read",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+ctrlisb-CMP-BEQ.litmus": {
+   "class": "ctrl",
+   "clause": "Deps.lean condBranch (isBranch, vCAP) and the ISB step of Promising/AArch64.lean: control dependency followed by ISB orders later reads",
+   "form": "CMP X0,#1 ; B.EQ LC00 ; ISB -> read",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+ctrlisb-TBZ-X.litmus": {
+   "class": "ctrl",
+   "clause": "Deps.lean condBranch (isBranch, vCAP) and the ISB step of Promising/AArch64.lean: control dependency followed by ISB orders later reads",
+   "form": "TBZ X0,#0,LC00 ; ISB -> read",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+pick-CINC.litmus": {
+   "class": "pick",
+   "clause": "Promising/AArch64.lean deps: CSEL family dataRegs := the selected source only; Deps.lean pick: condRegs = nzcv, isPick (Machine.lean: the condition joins the write view only)",
+   "form": "CINC X8,X7,EQ (both sources dependent) -> read address",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+pick-CINV.litmus": {
+   "class": "pick",
+   "clause": "Promising/AArch64.lean deps: CSEL family dataRegs := the selected source only; Deps.lean pick: condRegs = nzcv, isPick (Machine.lean: the condition joins the write view only)",
+   "form": "CINV X8,X7,NE (both sources dependent) -> read address",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+pick-CNEG.litmus": {
+   "class": "pick",
+   "clause": "Promising/AArch64.lean deps: CSEL family dataRegs := the selected source only; Deps.lean pick: condRegs = nzcv, isPick (Machine.lean: the condition joins the write view only)",
+   "form": "CNEG X8,X7,EQ (both sources dependent) -> read address",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+pick-CSEL-src1-sel.litmus": {
+   "class": "pick",
+   "clause": "Promising/AArch64.lean deps: CSEL family dataRegs := the selected source only; Deps.lean pick: condRegs = nzcv, isPick (Machine.lean: the condition joins the write view only)",
+   "form": "CSEL: dependent source 1, selected -> read address",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+pick-CSEL-src1-unsel.litmus": {
+   "class": "none",
+   "clause": "Promising/AArch64.lean deps: CSEL family dataRegs := the selected source only; Deps.lean pick: condRegs = nzcv, isPick (Machine.lean: the condition joins the write view only)",
+   "form": "CSEL: dependent source 1, not selected -> read address",
+   "shape": "MP",
+   "table": "allow"
+  },
+  "deps-a64/MP+pick-CSEL-src2-sel.litmus": {
+   "class": "pick",
+   "clause": "Promising/AArch64.lean deps: CSEL family dataRegs := the selected source only; Deps.lean pick: condRegs = nzcv, isPick (Machine.lean: the condition joins the write view only)",
+   "form": "CSEL: dependent source 2, selected -> read address",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+pick-CSEL-src2-unsel.litmus": {
+   "class": "none",
+   "clause": "Promising/AArch64.lean deps: CSEL family dataRegs := the selected source only; Deps.lean pick: condRegs = nzcv, isPick (Machine.lean: the condition joins the write view only)",
+   "form": "CSEL: dependent source 2, not selected -> read address",
+   "shape": "MP",
+   "table": "allow"
+  },
+  "deps-a64/MP+pick-CSINC-src1-sel.litmus": {
+   "class": "pick",
+   "clause": "Promising/AArch64.lean deps: CSEL family dataRegs := the selected source only; Deps.lean pick: condRegs = nzcv, isPick (Machine.lean: the condition joins the write view only)",
+   "form": "CSINC: dependent source 1, selected -> read address",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+pick-CSINC-src1-unsel.litmus": {
+   "class": "none",
+   "clause": "Promising/AArch64.lean deps: CSEL family dataRegs := the selected source only; Deps.lean pick: condRegs = nzcv, isPick (Machine.lean: the condition joins the write view only)",
+   "form": "CSINC: dependent source 1, not selected -> read address",
+   "shape": "MP",
+   "table": "allow"
+  },
+  "deps-a64/MP+pick-CSINC-src2-sel.litmus": {
+   "class": "pick",
+   "clause": "Promising/AArch64.lean deps: CSEL family dataRegs := the selected source only; Deps.lean pick: condRegs = nzcv, isPick (Machine.lean: the condition joins the write view only)",
+   "form": "CSINC: dependent source 2, selected -> read address",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+pick-CSINC-src2-unsel.litmus": {
+   "class": "none",
+   "clause": "Promising/AArch64.lean deps: CSEL family dataRegs := the selected source only; Deps.lean pick: condRegs = nzcv, isPick (Machine.lean: the condition joins the write view only)",
+   "form": "CSINC: dependent source 2, not selected -> read address",
+   "shape": "MP",
+   "table": "allow"
+  },
+  "deps-a64/MP+pick-CSINV-src1-sel.litmus": {
+   "class": "pick",
+   "clause": "Promising/AArch64.lean deps: CSEL family dataRegs := the selected source only; Deps.lean pick: condRegs = nzcv, isPick (Machine.lean: the condition joins the write view only)",
+   "form": "CSINV: dependent source 1, selected -> read address",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+pick-CSINV-src1-unsel.litmus": {
+   "class": "none",
+   "clause": "Promising/AArch64.lean deps: CSEL family dataRegs := the selected source only; Deps.lean pick: condRegs = nzcv, isPick (Machine.lean: the condition joins the write view only)",
+   "form": "CSINV: dependent source 1, not selected -> read address",
+   "shape": "MP",
+   "table": "allow"
+  },
+  "deps-a64/MP+pick-CSINV-src2-sel.litmus": {
+   "class": "pick",
+   "clause": "Promising/AArch64.lean deps: CSEL family dataRegs := the selected source only; Deps.lean pick: condRegs = nzcv, isPick (Machine.lean: the condition joins the write view only)",
+   "form": "CSINV: dependent source 2, selected -> read address",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+pick-CSINV-src2-unsel.litmus": {
+   "class": "none",
+   "clause": "Promising/AArch64.lean deps: CSEL family dataRegs := the selected source only; Deps.lean pick: condRegs = nzcv, isPick (Machine.lean: the condition joins the write view only)",
+   "form": "CSINV: dependent source 2, not selected -> read address",
+   "shape": "MP",
+   "table": "allow"
+  },
+  "deps-a64/MP+pick-CSNEG-src1-sel.litmus": {
+   "class": "pick",
+   "clause": "Promising/AArch64.lean deps: CSEL family dataRegs := the selected source only; Deps.lean pick: condRegs = nzcv, isPick (Machine.lean: the condition joins the write view only)",
+   "form": "CSNEG: dependent source 1, selected -> read address",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+pick-CSNEG-src1-unsel.litmus": {
+   "class": "none",
+   "clause": "Promising/AArch64.lean deps: CSEL family dataRegs := the selected source only; Deps.lean pick: condRegs = nzcv, isPick (Machine.lean: the condition joins the write view only)",
+   "form": "CSNEG: dependent source 1, not selected -> read address",
+   "shape": "MP",
+   "table": "allow"
+  },
+  "deps-a64/MP+pick-CSNEG-src2-sel.litmus": {
+   "class": "pick",
+   "clause": "Promising/AArch64.lean deps: CSEL family dataRegs := the selected source only; Deps.lean pick: condRegs = nzcv, isPick (Machine.lean: the condition joins the write view only)",
+   "form": "CSNEG: dependent source 2, selected -> read address",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+pick-CSNEG-src2-unsel.litmus": {
+   "class": "none",
+   "clause": "Promising/AArch64.lean deps: CSEL family dataRegs := the selected source only; Deps.lean pick: condRegs = nzcv, isPick (Machine.lean: the condition joins the write view only)",
+   "form": "CSNEG: dependent source 2, not selected -> read address",
+   "shape": "MP",
+   "table": "allow"
+  },
+  "deps-a64/MP+pick-cond-CSEL.litmus": {
+   "class": "none",
+   "clause": "Promising/AArch64.lean deps: CSEL family dataRegs := the selected source only; Deps.lean pick: condRegs = nzcv, isPick (Machine.lean: the condition joins the write view only)",
+   "form": "CMP ; CSEL X8,X10,X11,EQ: condition only -> read address",
+   "shape": "MP",
+   "table": "allow"
+  },
+  "deps-a64/MP+pick-cond-CSET.litmus": {
+   "class": "none",
+   "clause": "Promising/AArch64.lean deps: CSEL family dataRegs := the selected source only; Deps.lean pick: condRegs = nzcv, isPick (Machine.lean: the condition joins the write view only)",
+   "form": "CMP ; CSET X8,EQ: condition only -> read address",
+   "shape": "MP",
+   "table": "allow"
+  },
+  "deps-a64/MP+pick-cond-CSETM.litmus": {
+   "class": "none",
+   "clause": "Promising/AArch64.lean deps: CSEL family dataRegs := the selected source only; Deps.lean pick: condRegs = nzcv, isPick (Machine.lean: the condition joins the write view only)",
+   "form": "CMP ; CSETM X8,EQ: condition only -> read address",
+   "shape": "MP",
+   "table": "allow"
+  },
+  "deps-a64/MP+pick-cond-CSINC.litmus": {
+   "class": "none",
+   "clause": "Promising/AArch64.lean deps: CSEL family dataRegs := the selected source only; Deps.lean pick: condRegs = nzcv, isPick (Machine.lean: the condition joins the write view only)",
+   "form": "CMP ; CSINC X8,X10,X11,EQ: condition only -> read address",
+   "shape": "MP",
+   "table": "allow"
+  },
+  "deps-a64/MP+pick-cond-CSINV.litmus": {
+   "class": "none",
+   "clause": "Promising/AArch64.lean deps: CSEL family dataRegs := the selected source only; Deps.lean pick: condRegs = nzcv, isPick (Machine.lean: the condition joins the write view only)",
+   "form": "CMP ; CSINV X8,X10,X11,EQ: condition only -> read address",
+   "shape": "MP",
+   "table": "allow"
+  },
+  "deps-a64/MP+pick-cond-CSNEG.litmus": {
+   "class": "none",
+   "clause": "Promising/AArch64.lean deps: CSEL family dataRegs := the selected source only; Deps.lean pick: condRegs = nzcv, isPick (Machine.lean: the condition joins the write view only)",
+   "form": "CMP ; CSNEG X8,X10,X11,EQ: condition only -> read address",
+   "shape": "MP",
+   "table": "allow"
+  },
+  "deps-a64/MP+src-CASBW.litmus": {
+   "class": "src",
+   "clause": "Deps.lean: loads put their destinations in loadDefs (LDP/LDXP/CASP: both; CAS: Rs; SWP/LDOP: Rt); Machine.lean finishInstr: fromLoads",
+   "form": "CASB W Rs (failed compare: the value read)",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+src-CASP-rs1.litmus": {
+   "class": "src",
+   "clause": "Deps.lean: loads put their destinations in loadDefs (LDP/LDXP/CASP: both; CAS: Rs; SWP/LDOP: Rt); Machine.lean finishInstr: fromLoads",
+   "form": "CASP X Rs pair register 1",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+src-CASP-rs2.litmus": {
+   "class": "src",
+   "clause": "Deps.lean: loads put their destinations in loadDefs (LDP/LDXP/CASP: both; CAS: Rs; SWP/LDOP: Rt); Machine.lean finishInstr: fromLoads",
+   "form": "CASP X Rs pair register 2",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+src-CASW.litmus": {
+   "class": "src",
+   "clause": "Deps.lean: loads put their destinations in loadDefs (LDP/LDXP/CASP: both; CAS: Rs; SWP/LDOP: Rt); Machine.lean finishInstr: fromLoads",
+   "form": "CAS W Rs (failed compare: the value read)",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+src-CASX.litmus": {
+   "class": "src",
+   "clause": "Deps.lean: loads put their destinations in loadDefs (LDP/LDXP/CASP: both; CAS: Rs; SWP/LDOP: Rt); Machine.lean finishInstr: fromLoads",
+   "form": "CAS X Rs (failed compare: the value read)",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+src-LDADDHW.litmus": {
+   "class": "src",
+   "clause": "Deps.lean: loads put their destinations in loadDefs (LDP/LDXP/CASP: both; CAS: Rs; SWP/LDOP: Rt); Machine.lean finishInstr: fromLoads",
+   "form": "LDADDH W Rt",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+src-LDADDX.litmus": {
+   "class": "src",
+   "clause": "Deps.lean: loads put their destinations in loadDefs (LDP/LDXP/CASP: both; CAS: Rs; SWP/LDOP: Rt); Machine.lean finishInstr: fromLoads",
+   "form": "LDADD X Rt",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+src-LDCLRX.litmus": {
+   "class": "src",
+   "clause": "Deps.lean: loads put their destinations in loadDefs (LDP/LDXP/CASP: both; CAS: Rs; SWP/LDOP: Rt); Machine.lean finishInstr: fromLoads",
+   "form": "LDCLR X Rt",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+src-LDEORX.litmus": {
+   "class": "src",
+   "clause": "Deps.lean: loads put their destinations in loadDefs (LDP/LDXP/CASP: both; CAS: Rs; SWP/LDOP: Rt); Machine.lean finishInstr: fromLoads",
+   "form": "LDEOR X Rt",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+src-LDPSWX-dst1.litmus": {
+   "class": "src",
+   "clause": "Deps.lean: loads put their destinations in loadDefs (LDP/LDXP/CASP: both; CAS: Rs; SWP/LDOP: Rt); Machine.lean finishInstr: fromLoads",
+   "form": "LDPSW X destination 1",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+src-LDPSWX-dst2.litmus": {
+   "class": "src",
+   "clause": "Deps.lean: loads put their destinations in loadDefs (LDP/LDXP/CASP: both; CAS: Rs; SWP/LDOP: Rt); Machine.lean finishInstr: fromLoads",
+   "form": "LDPSW X destination 2",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+src-LDPW-dst1.litmus": {
+   "class": "src",
+   "clause": "Deps.lean: loads put their destinations in loadDefs (LDP/LDXP/CASP: both; CAS: Rs; SWP/LDOP: Rt); Machine.lean finishInstr: fromLoads",
+   "form": "LDP W destination 1",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+src-LDPW-dst2.litmus": {
+   "class": "src",
+   "clause": "Deps.lean: loads put their destinations in loadDefs (LDP/LDXP/CASP: both; CAS: Rs; SWP/LDOP: Rt); Machine.lean finishInstr: fromLoads",
+   "form": "LDP W destination 2",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+src-LDPX-dst1.litmus": {
+   "class": "src",
+   "clause": "Deps.lean: loads put their destinations in loadDefs (LDP/LDXP/CASP: both; CAS: Rs; SWP/LDOP: Rt); Machine.lean finishInstr: fromLoads",
+   "form": "LDP X destination 1",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+src-LDPX-dst2.litmus": {
+   "class": "src",
+   "clause": "Deps.lean: loads put their destinations in loadDefs (LDP/LDXP/CASP: both; CAS: Rs; SWP/LDOP: Rt); Machine.lean finishInstr: fromLoads",
+   "form": "LDP X destination 2",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+src-LDRBW.litmus": {
+   "class": "src",
+   "clause": "Deps.lean: loads put their destinations in loadDefs (LDP/LDXP/CASP: both; CAS: Rs; SWP/LDOP: Rt); Machine.lean finishInstr: fromLoads",
+   "form": "LDRB W",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+src-LDRHW.litmus": {
+   "class": "src",
+   "clause": "Deps.lean: loads put their destinations in loadDefs (LDP/LDXP/CASP: both; CAS: Rs; SWP/LDOP: Rt); Machine.lean finishInstr: fromLoads",
+   "form": "LDRH W",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+src-LDRSBW.litmus": {
+   "class": "src",
+   "clause": "Deps.lean: loads put their destinations in loadDefs (LDP/LDXP/CASP: both; CAS: Rs; SWP/LDOP: Rt); Machine.lean finishInstr: fromLoads",
+   "form": "LDRSB W",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+src-LDRSBX.litmus": {
+   "class": "src",
+   "clause": "Deps.lean: loads put their destinations in loadDefs (LDP/LDXP/CASP: both; CAS: Rs; SWP/LDOP: Rt); Machine.lean finishInstr: fromLoads",
+   "form": "LDRSB X",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+src-LDRSHX.litmus": {
+   "class": "src",
+   "clause": "Deps.lean: loads put their destinations in loadDefs (LDP/LDXP/CASP: both; CAS: Rs; SWP/LDOP: Rt); Machine.lean finishInstr: fromLoads",
+   "form": "LDRSH X",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+src-LDRSWX.litmus": {
+   "class": "src",
+   "clause": "Deps.lean: loads put their destinations in loadDefs (LDP/LDXP/CASP: both; CAS: Rs; SWP/LDOP: Rt); Machine.lean finishInstr: fromLoads",
+   "form": "LDRSW X",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+src-LDRW.litmus": {
+   "class": "src",
+   "clause": "Deps.lean: loads put their destinations in loadDefs (LDP/LDXP/CASP: both; CAS: Rs; SWP/LDOP: Rt); Machine.lean finishInstr: fromLoads",
+   "form": "LDR W",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+src-LDRX-post.litmus": {
+   "class": "src",
+   "clause": "Deps.lean: loads put their destinations in loadDefs (LDP/LDXP/CASP: both; CAS: Rs; SWP/LDOP: Rt); Machine.lean finishInstr: fromLoads",
+   "form": "LDR X-post",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+src-LDRX-pre.litmus": {
+   "class": "src",
+   "clause": "Deps.lean: loads put their destinations in loadDefs (LDP/LDXP/CASP: both; CAS: Rs; SWP/LDOP: Rt); Machine.lean finishInstr: fromLoads",
+   "form": "LDR X-pre",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+src-LDRX-reg.litmus": {
+   "class": "src",
+   "clause": "Deps.lean: loads put their destinations in loadDefs (LDP/LDXP/CASP: both; CAS: Rs; SWP/LDOP: Rt); Machine.lean finishInstr: fromLoads",
+   "form": "LDR X-reg",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+src-LDSETX.litmus": {
+   "class": "src",
+   "clause": "Deps.lean: loads put their destinations in loadDefs (LDP/LDXP/CASP: both; CAS: Rs; SWP/LDOP: Rt); Machine.lean finishInstr: fromLoads",
+   "form": "LDSET X Rt",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+src-LDSMAXX.litmus": {
+   "class": "src",
+   "clause": "Deps.lean: loads put their destinations in loadDefs (LDP/LDXP/CASP: both; CAS: Rs; SWP/LDOP: Rt); Machine.lean finishInstr: fromLoads",
+   "form": "LDSMAX X Rt",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+src-LDUMINX.litmus": {
+   "class": "src",
+   "clause": "Deps.lean: loads put their destinations in loadDefs (LDP/LDXP/CASP: both; CAS: Rs; SWP/LDOP: Rt); Machine.lean finishInstr: fromLoads",
+   "form": "LDUMIN X Rt",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+src-LDURBW.litmus": {
+   "class": "src",
+   "clause": "Deps.lean: loads put their destinations in loadDefs (LDP/LDXP/CASP: both; CAS: Rs; SWP/LDOP: Rt); Machine.lean finishInstr: fromLoads",
+   "form": "LDURB W",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+src-LDURSWX.litmus": {
+   "class": "src",
+   "clause": "Deps.lean: loads put their destinations in loadDefs (LDP/LDXP/CASP: both; CAS: Rs; SWP/LDOP: Rt); Machine.lean finishInstr: fromLoads",
+   "form": "LDURSW X",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+src-LDURX.litmus": {
+   "class": "src",
+   "clause": "Deps.lean: loads put their destinations in loadDefs (LDP/LDXP/CASP: both; CAS: Rs; SWP/LDOP: Rt); Machine.lean finishInstr: fromLoads",
+   "form": "LDUR X",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+src-LDXPX-dst1.litmus": {
+   "class": "src",
+   "clause": "Deps.lean: loads put their destinations in loadDefs (LDP/LDXP/CASP: both; CAS: Rs; SWP/LDOP: Rt); Machine.lean finishInstr: fromLoads",
+   "form": "LDXP X destination 1",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+src-LDXPX-dst2.litmus": {
+   "class": "src",
+   "clause": "Deps.lean: loads put their destinations in loadDefs (LDP/LDXP/CASP: both; CAS: Rs; SWP/LDOP: Rt); Machine.lean finishInstr: fromLoads",
+   "form": "LDXP X destination 2",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+src-LDXRBW.litmus": {
+   "class": "src",
+   "clause": "Deps.lean: loads put their destinations in loadDefs (LDP/LDXP/CASP: both; CAS: Rs; SWP/LDOP: Rt); Machine.lean finishInstr: fromLoads",
+   "form": "LDXRB W",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+src-LDXRW.litmus": {
+   "class": "src",
+   "clause": "Deps.lean: loads put their destinations in loadDefs (LDP/LDXP/CASP: both; CAS: Rs; SWP/LDOP: Rt); Machine.lean finishInstr: fromLoads",
+   "form": "LDXR W",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+src-LDXRX.litmus": {
+   "class": "src",
+   "clause": "Deps.lean: loads put their destinations in loadDefs (LDP/LDXP/CASP: both; CAS: Rs; SWP/LDOP: Rt); Machine.lean finishInstr: fromLoads",
+   "form": "LDXR X",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+src-SWPBW.litmus": {
+   "class": "src",
+   "clause": "Deps.lean: loads put their destinations in loadDefs (LDP/LDXP/CASP: both; CAS: Rs; SWP/LDOP: Rt); Machine.lean finishInstr: fromLoads",
+   "form": "SWPB W Rt",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+src-SWPX.litmus": {
+   "class": "src",
+   "clause": "Deps.lean: loads put their destinations in loadDefs (LDP/LDXP/CASP: both; CAS: Rs; SWP/LDOP: Rt); Machine.lean finishInstr: fromLoads",
+   "form": "SWP X Rt",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+wb-addr-LDP-post.litmus": {
+   "class": "wb",
+   "clause": "Deps.lean load: defs = wbDefs; the written-back base gets the address views only (the loaded value is in loadDefs)",
+   "form": "LDP post: base address -> written-back base",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+wb-addr-LDP-pre.litmus": {
+   "class": "wb",
+   "clause": "Deps.lean load: defs = wbDefs; the written-back base gets the address views only (the loaded value is in loadDefs)",
+   "form": "LDP pre: base address -> written-back base",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+wb-addr-LDR-post.litmus": {
+   "class": "wb",
+   "clause": "Deps.lean load: defs = wbDefs; the written-back base gets the address views only (the loaded value is in loadDefs)",
+   "form": "LDR post: base address -> written-back base",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+wb-addr-LDR-pre.litmus": {
+   "class": "wb",
+   "clause": "Deps.lean load: defs = wbDefs; the written-back base gets the address views only (the loaded value is in loadDefs)",
+   "form": "LDR pre: base address -> written-back base",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+wb-addr-STP-post.litmus": {
+   "class": "wb",
+   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base); Machine.lean finishInstr: defs get the join of address AND data views",
+   "form": "STP post: base address -> written-back base",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+wb-addr-STP-pre.litmus": {
+   "class": "wb",
+   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base); Machine.lean finishInstr: defs get the join of address AND data views",
+   "form": "STP pre: base address -> written-back base",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+wb-addr-STR-post.litmus": {
+   "class": "wb",
+   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base); Machine.lean finishInstr: defs get the join of address AND data views",
+   "form": "STR post: base address -> written-back base",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+wb-addr-STR-pre.litmus": {
+   "class": "wb",
+   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base); Machine.lean finishInstr: defs get the join of address AND data views",
+   "form": "STR pre: base address -> written-back base",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+wb-data-STPW-post.litmus": {
+   "class": "wb",
+   "clause": "Deps.lean STP: dataRegsPer = [src1, src2]; Machine.lean instrViews: per-store data feeds the stores only, not the written-back base",
+   "form": "STP W post: data -> written-back base",
+   "shape": "MP",
+   "table": "allow"
+  },
+  "deps-a64/MP+wb-data-STPW-pre.litmus": {
+   "class": "wb",
+   "clause": "Deps.lean STP: dataRegsPer = [src1, src2]; Machine.lean instrViews: per-store data feeds the stores only, not the written-back base",
+   "form": "STP W pre: data -> written-back base",
+   "shape": "MP",
+   "table": "allow"
+  },
+  "deps-a64/MP+wb-data-STPX-post.litmus": {
+   "class": "wb",
+   "clause": "Deps.lean STP: dataRegsPer = [src1, src2]; Machine.lean instrViews: per-store data feeds the stores only, not the written-back base",
+   "form": "STP X post: data -> written-back base",
+   "shape": "MP",
+   "table": "allow"
+  },
+  "deps-a64/MP+wb-data-STPX-pre.litmus": {
+   "class": "wb",
+   "clause": "Deps.lean STP: dataRegsPer = [src1, src2]; Machine.lean instrViews: per-store data feeds the stores only, not the written-back base",
+   "form": "STP X pre: data -> written-back base",
+   "shape": "MP",
+   "table": "allow"
+  },
+  "deps-a64/MP+wb-data-STRBW-post.litmus": {
+   "class": "wb",
+   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base); Machine.lean finishInstr: defs get the join of address AND data views",
+   "form": "STRB W post: data -> written-back base",
+   "note": "the pending write-back dependency fix (a store's written-back base depends on the base only) drops this edge",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+wb-data-STRBW-pre.litmus": {
+   "class": "wb",
+   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base); Machine.lean finishInstr: defs get the join of address AND data views",
+   "form": "STRB W pre: data -> written-back base",
+   "note": "the pending write-back dependency fix (a store's written-back base depends on the base only) drops this edge",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+wb-data-STRHW-post.litmus": {
+   "class": "wb",
+   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base); Machine.lean finishInstr: defs get the join of address AND data views",
+   "form": "STRH W post: data -> written-back base",
+   "note": "the pending write-back dependency fix (a store's written-back base depends on the base only) drops this edge",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+wb-data-STRHW-pre.litmus": {
+   "class": "wb",
+   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base); Machine.lean finishInstr: defs get the join of address AND data views",
+   "form": "STRH W pre: data -> written-back base",
+   "note": "the pending write-back dependency fix (a store's written-back base depends on the base only) drops this edge",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+wb-data-STRW-post.litmus": {
+   "class": "wb",
+   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base); Machine.lean finishInstr: defs get the join of address AND data views",
+   "form": "STR W post: data -> written-back base",
+   "note": "the pending write-back dependency fix (a store's written-back base depends on the base only) drops this edge",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+wb-data-STRW-pre.litmus": {
+   "class": "wb",
+   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base); Machine.lean finishInstr: defs get the join of address AND data views",
+   "form": "STR W pre: data -> written-back base",
+   "note": "the pending write-back dependency fix (a store's written-back base depends on the base only) drops this edge",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+wb-data-STRX-post.litmus": {
+   "class": "wb",
+   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base); Machine.lean finishInstr: defs get the join of address AND data views",
+   "form": "STR X post: data -> written-back base",
+   "note": "the pending write-back dependency fix (a store's written-back base depends on the base only) drops this edge",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+wb-data-STRX-pre.litmus": {
+   "class": "wb",
+   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base); Machine.lean finishInstr: defs get the join of address AND data views",
+   "form": "STR X pre: data -> written-back base",
+   "note": "the pending write-back dependency fix (a store's written-back base depends on the base only) drops this edge",
+   "shape": "MP",
+   "table": "forbid"
+  },
+  "deps-a64/MP+wb-ldval-LDPX-post.litmus": {
+   "class": "none",
+   "clause": "Deps.lean load: defs = wbDefs; the written-back base gets the address views only (the loaded value is in loadDefs)",
+   "form": "LDP X post: loaded value -/-> written-back base",
+   "shape": "MP",
+   "table": "allow"
+  },
+  "deps-a64/MP+wb-ldval-LDRBW-post.litmus": {
+   "class": "none",
+   "clause": "Deps.lean load: defs = wbDefs; the written-back base gets the address views only (the loaded value is in loadDefs)",
+   "form": "LDRB W post: loaded value -/-> written-back base",
+   "shape": "MP",
+   "table": "allow"
+  },
+  "deps-a64/MP+wb-ldval-LDRSWX-post.litmus": {
+   "class": "none",
+   "clause": "Deps.lean load: defs = wbDefs; the written-back base gets the address views only (the loaded value is in loadDefs)",
+   "form": "LDRSW X post: loaded value -/-> written-back base",
+   "shape": "MP",
+   "table": "allow"
+  },
+  "deps-a64/MP+wb-ldval-LDRX-post.litmus": {
+   "class": "none",
+   "clause": "Deps.lean load: defs = wbDefs; the written-back base gets the address views only (the loaded value is in loadDefs)",
+   "form": "LDR X post: loaded value -/-> written-back base",
+   "shape": "MP",
+   "table": "allow"
+  },
+  "deps-a64/MP+wb-ldval-LDRX-pre.litmus": {
+   "class": "none",
+   "clause": "Deps.lean load: defs = wbDefs; the written-back base gets the address views only (the loaded value is in loadDefs)",
+   "form": "LDR X pre: loaded value -/-> written-back base",
+   "shape": "MP",
+   "table": "allow"
+  }
+ }
+}

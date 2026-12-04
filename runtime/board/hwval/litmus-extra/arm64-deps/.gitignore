@@ -1,0 +1,6 @@
+build/
+results/
+*.exe
+*.o
+*.s
+*.t

@@ -1,0 +1,14 @@
+AArch64 MP+alu-flags-CCMPreg-src
+{
+ int64_t x; int64_t y; int64_t z[2];
+ 0:X1=x; 0:X2=y; int64_t 0:X9;
+ int64_t 1:X0; 1:X2=y; 1:X3=z; int64_t 1:X5; 1:X6=x; int64_t 1:X7; int64_t 1:X8; int64_t 1:X10=0; int64_t 1:X11=1;
+}
+ P0          | P1                ;
+ MOV X9,#1   | LDR X0,[X2]       ;
+ STR X9,[X1] | CMP X10,#0        ;
+ DMB ST      | CCMP X10,X0,#0,EQ ;
+ STR X9,[X2] | ADC X8,XZR,XZR    ;
+             | EOR X7,X8,X8      ;
+             | LDR X5,[X6,X7]    ;
+exists (1:X0=1 /\ 1:X5=0)

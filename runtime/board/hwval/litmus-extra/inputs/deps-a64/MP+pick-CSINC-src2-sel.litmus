@@ -1,0 +1,14 @@
+AArch64 MP+pick-CSINC-src2-sel
+{
+ int64_t x; int64_t y; int64_t z[2];
+ 0:X1=x; 0:X2=y; int64_t 0:X9;
+ int64_t 1:X0; 1:X2=y; 1:X3=z; int64_t 1:X5; 1:X6=x; int64_t 1:X7; int64_t 1:X8; int64_t 1:X10=0; int64_t 1:X11=0; int64_t 1:X12;
+}
+ P0          | P1                 ;
+ MOV X9,#1   | LDR X0,[X2]        ;
+ STR X9,[X1] | EOR X7,X0,X0       ;
+ DMB ST      | CMP X10,#0         ;
+ STR X9,[X2] | CSINC X8,X11,X7,NE ;
+             | EOR X12,X8,X8      ;
+             | LDR X5,[X6,X12]    ;
+exists (1:X0=1 /\ 1:X5=0)
