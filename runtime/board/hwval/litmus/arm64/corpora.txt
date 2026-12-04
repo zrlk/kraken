@@ -8,3 +8,9 @@ corpus_aarch64-pairs_open
 corpus_lowering_aarch64
 corpus_lowering_aarch64_lse2
 corpus_lowering_aarch64_lse2_open
+weakcore_aarch64
+weakcore_aarch64-acq
+weakcore_aarch64-lse2
+weakcore_aarch64-pair
+weakcore_aarch64-wide
+weakcore_gen

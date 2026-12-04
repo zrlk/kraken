@@ -2,7 +2,7 @@
  "cfg": "# litmus7 configuration for an AArch64 Linux machine with FEAT_LSE2.\n# Compiled-in defaults; run.sh overrides -s/-r at run time (QUICK/FULL).\nsize_of_test = 5000\nnumber_of_run = 200\n# 0: use every online core, detected at run time\navail = 0\nlimit = true\nmemory = direct\nstride = 1\naffinity = incr1\nsmt = 1\n# litmus7 7.58 has no timebase barrier for AArch64 (it falls back to the\n# polling barrier); userfence is the polling barrier with fences, as in\n# herdtools7's own AArch64 configurations (aarch64.cfg, armv8.1.cfg)\nbarrier = userfence\ncarch = AArch64\n# LSE (CAS, SWP, LD<op>), RCpc (LDAPR), RCpc2 (LDAPUR) and the LSE2 era; litmus7\n# assigns addresses to some uint64_t register variables (its \"Register xN has\n# different types\" warnings), an error by default since gcc 14: keep it a warning\nccopts = -O2 -march=armv8.4-a -Wno-error=int-conversion -Wno-error=incompatible-pointer-types\n",
  "corpora": {
   "corpus_aarch64": {
-   "casp_register_fix": [],
+   "casp_or_mvn_fix": [],
    "dir": "corpus/aarch64",
    "refused": {},
    "tests": [
@@ -62,7 +62,7 @@
    "warnings": []
   },
   "corpus_aarch64-noret": {
-   "casp_register_fix": [],
+   "casp_or_mvn_fix": [],
    "dir": "corpus/aarch64-noret",
    "refused": {},
    "tests": [
@@ -535,7 +535,7 @@
    "warnings": []
   },
   "corpus_aarch64-pairs": {
-   "casp_register_fix": [
+   "casp_or_mvn_fix": [
     "CASP-fail-W.c",
     "CASP-fail-wb-co.c",
     "CASP-i128.c",
@@ -644,7 +644,7 @@
    ]
   },
   "corpus_aarch64-pairs_lse2": {
-   "casp_register_fix": [],
+   "casp_or_mvn_fix": [],
    "dir": "corpus/aarch64-pairs/lse2",
    "refused": {},
    "tests": [
@@ -655,7 +655,7 @@
    "warnings": []
   },
   "corpus_aarch64-pairs_open": {
-   "casp_register_fix": [],
+   "casp_or_mvn_fix": [],
    "dir": "corpus/aarch64-pairs/open",
    "refused": {},
    "tests": [
@@ -668,7 +668,7 @@
    "warnings": []
   },
   "corpus_aarch64-views": {
-   "casp_register_fix": [],
+   "casp_or_mvn_fix": [],
    "dir": "corpus/aarch64-views",
    "refused": {},
    "tests": [
@@ -799,7 +799,7 @@
    ]
   },
   "corpus_lowering_aarch64": {
-   "casp_register_fix": [],
+   "casp_or_mvn_fix": [],
    "dir": "corpus/lowering/aarch64",
    "refused": {},
    "tests": [
@@ -983,7 +983,7 @@
    ]
   },
   "corpus_lowering_aarch64_lse2": {
-   "casp_register_fix": [
+   "casp_or_mvn_fix": [
     "CAS+caspal-arr+casal.c",
     "CoWW+stp+caspal-i128.c",
     "MP+caspal-i128+ldp.c"
@@ -1023,7 +1023,7 @@
    ]
   },
   "corpus_lowering_aarch64_lse2_open": {
-   "casp_register_fix": [
+   "casp_or_mvn_fix": [
     "MP+caspal-arr+caspal-rd.c",
     "MP+caspal-arr+ldp.c"
    ],
@@ -1036,7 +1036,7 @@
    "warnings": []
   },
   "generated_aarch64": {
-   "casp_register_fix": [],
+   "casp_or_mvn_fix": [],
    "dir": "generated/aarch64",
    "refused": {},
    "tests": [
@@ -1344,6 +1344,336 @@
     "generated/aarch64/WWC+dmb.sys.litmus",
     "generated/aarch64/WWC+po+dmb.sy.litmus",
     "generated/aarch64/WWC.litmus"
+   ],
+   "warnings": []
+  },
+  "weakcore_aarch64": {
+   "casp_or_mvn_fix": [
+    "BitOpsValue.c"
+   ],
+   "dir": "weakcore/aarch64",
+   "refused": {},
+   "tests": [
+    "weakcore/aarch64/BitOpsValue.litmus",
+    "weakcore/aarch64/CASAtomic.litmus",
+    "weakcore/aarch64/CoRR.litmus",
+    "weakcore/aarch64/CoRW1.litmus",
+    "weakcore/aarch64/CoRW1b.litmus",
+    "weakcore/aarch64/IRIW+dmb.sy.litmus",
+    "weakcore/aarch64/IRIW.litmus",
+    "weakcore/aarch64/LB+cas.litmus",
+    "weakcore/aarch64/LB+ctrl.litmus",
+    "weakcore/aarch64/LB+data.litmus",
+    "weakcore/aarch64/LB+xadd.litmus",
+    "weakcore/aarch64/LB.litmus",
+    "weakcore/aarch64/MP+cas+po.litmus",
+    "weakcore/aarch64/MP+casl+ldar.litmus",
+    "weakcore/aarch64/MP+dmb.st+addr.litmus",
+    "weakcore/aarch64/MP+dmb.st+ctrl.litmus",
+    "weakcore/aarch64/MP+dmb.st+ctrlisb.litmus",
+    "weakcore/aarch64/MP+dmb.st+dmb.ld.litmus",
+    "weakcore/aarch64/MP+dmb.st+po.litmus",
+    "weakcore/aarch64/MP+dmb.sy+cas-addrRs.litmus",
+    "weakcore/aarch64/MP+dmb.sy+casa-addrRs.litmus",
+    "weakcore/aarch64/MP+dmb.sy+casal-addrRs.litmus",
+    "weakcore/aarch64/MP+dmb.sy+casl-addrRs.litmus",
+    "weakcore/aarch64/MP+dmb.sy+data-rfi-ldar.litmus",
+    "weakcore/aarch64/MP+dmb.sy+data-rfi-ldr.litmus",
+    "weakcore/aarch64/MP+dmb.sy+ldr-addr.litmus",
+    "weakcore/aarch64/MP+po+addr.litmus",
+    "weakcore/aarch64/MP+po+dmb.ld.litmus",
+    "weakcore/aarch64/MP+stlr+ldar.litmus",
+    "weakcore/aarch64/MP+stlr+ldr-str-rfi-ldar.litmus",
+    "weakcore/aarch64/MP+stlr+swp-rfi-ldar.litmus",
+    "weakcore/aarch64/MP+xadd+po.litmus",
+    "weakcore/aarch64/MP+xaddl+ldar.litmus",
+    "weakcore/aarch64/SB+cas.litmus",
+    "weakcore/aarch64/SB+dmb.st-rfi-ldar+dmb.sy.litmus",
+    "weakcore/aarch64/SB+dmb.sy.litmus",
+    "weakcore/aarch64/SB+rfi-dmb.ld.litmus",
+    "weakcore/aarch64/SB+swp-rfi-ldar+dmb.sy.litmus",
+    "weakcore/aarch64/SB+xadd.litmus",
+    "weakcore/aarch64/SB.litmus",
+    "weakcore/aarch64/SWPAtomic.litmus",
+    "weakcore/aarch64/WRC+casdata+addr.litmus",
+    "weakcore/aarch64/WRC+ctrl+ctrlisb.litmus",
+    "weakcore/aarch64/WRC+ctrl+po.litmus",
+    "weakcore/aarch64/WRC+data+addr.litmus",
+    "weakcore/aarch64/WRC+stlr+swp+ldar.litmus",
+    "weakcore/aarch64/WRC+swpdata+addr.litmus",
+    "weakcore/aarch64/WRC+swpdata+po.litmus",
+    "weakcore/aarch64/WRC+xadddata+addr.litmus",
+    "weakcore/aarch64/XADDAtomic.litmus",
+    "weakcore/aarch64/XADDValue.litmus"
+   ],
+   "warnings": []
+  },
+  "weakcore_aarch64-acq": {
+   "casp_or_mvn_fix": [],
+   "dir": "weakcore/aarch64-acq",
+   "refused": {},
+   "tests": [
+    "weakcore/aarch64-acq/MP+dmb+rfi-acq.litmus",
+    "weakcore/aarch64-acq/SB+rfi-acq+dmb.litmus",
+    "weakcore/aarch64-acq/WRC+rel+cas+acq.litmus",
+    "weakcore/aarch64-acq/WRC+rel+casa+acq.litmus",
+    "weakcore/aarch64-acq/WRC+rel+casal+acq.litmus",
+    "weakcore/aarch64-acq/WRC+rel+ldst+acq.litmus",
+    "weakcore/aarch64-acq/WRC+rel+st+acq.litmus"
+   ],
+   "warnings": []
+  },
+  "weakcore_aarch64-lse2": {
+   "casp_or_mvn_fix": [],
+   "dir": "weakcore/aarch64-lse2",
+   "refused": {},
+   "tests": [
+    "weakcore/aarch64-lse2/I-ldp-stp-swapped.litmus",
+    "weakcore/aarch64-lse2/I-ldp-stp.litmus",
+    "weakcore/aarch64-lse2/J-plain-str-tear.litmus",
+    "weakcore/aarch64-lse2/K-ldp-stp-sep.litmus"
+   ],
+   "warnings": [
+    "Warning: File \"weakcore/aarch64-lse2/I-ldp-stp-swapped.litmus\" Register x4 has different types: <int> and <int64_t>",
+    "Warning: File \"weakcore/aarch64-lse2/I-ldp-stp-swapped.litmus\" Register x5 has different types: <int> and <int64_t>",
+    "Warning: File \"weakcore/aarch64-lse2/I-ldp-stp.litmus\" Register x4 has different types: <int> and <int64_t>",
+    "Warning: File \"weakcore/aarch64-lse2/I-ldp-stp.litmus\" Register x5 has different types: <int> and <int64_t>",
+    "Warning: File \"weakcore/aarch64-lse2/J-plain-str-tear.litmus\" Register x4 has different types: <int> and <int64_t>",
+    "Warning: File \"weakcore/aarch64-lse2/J-plain-str-tear.litmus\" Register x5 has different types: <int> and <int64_t>",
+    "Warning: File \"weakcore/aarch64-lse2/K-ldp-stp-sep.litmus\" Register x4 has different types: <int> and <int64_t>",
+    "Warning: File \"weakcore/aarch64-lse2/K-ldp-stp-sep.litmus\" Register x5 has different types: <int> and <int64_t>"
+   ]
+  },
+  "weakcore_aarch64-pair": {
+   "casp_or_mvn_fix": [
+    "CASPAtomic.c",
+    "CASPFulfilSingles.c",
+    "CASPOrderedRead.c",
+    "CASPOrderedReadSwapped.c",
+    "CASPReadTear.c",
+    "CASPSolo.c",
+    "CASPWritePartial.c",
+    "CASPWriteSolo.c",
+    "CASPWriteTear.c",
+    "LB+casp.c",
+    "WRC+caspdata+addr.c",
+    "WRC+caspdata+po.c"
+   ],
+   "dir": "weakcore/aarch64-pair",
+   "refused": {},
+   "tests": [
+    "weakcore/aarch64-pair/CASPAtomic.litmus",
+    "weakcore/aarch64-pair/CASPFulfilSingles.litmus",
+    "weakcore/aarch64-pair/CASPOrderedRead.litmus",
+    "weakcore/aarch64-pair/CASPOrderedReadSwapped.litmus",
+    "weakcore/aarch64-pair/CASPReadTear.litmus",
+    "weakcore/aarch64-pair/CASPSolo.litmus",
+    "weakcore/aarch64-pair/CASPWritePartial.litmus",
+    "weakcore/aarch64-pair/CASPWriteSolo.litmus",
+    "weakcore/aarch64-pair/CASPWriteTear.litmus",
+    "weakcore/aarch64-pair/LB+casp.litmus",
+    "weakcore/aarch64-pair/WRC+caspdata+addr.litmus",
+    "weakcore/aarch64-pair/WRC+caspdata+po.litmus"
+   ],
+   "warnings": [
+    "Warning: File \"weakcore/aarch64-pair/CASPAtomic.litmus\" Register x2 has different types: <int> and <int64_t>",
+    "Warning: File \"weakcore/aarch64-pair/CASPAtomic.litmus\" Register x3 has different types: <int> and <int64_t>",
+    "Warning: File \"weakcore/aarch64-pair/CASPAtomic.litmus\" Register x2 has different types: <int> and <int64_t>",
+    "Warning: File \"weakcore/aarch64-pair/CASPAtomic.litmus\" Register x3 has different types: <int> and <int64_t>",
+    "Warning: File \"weakcore/aarch64-pair/CASPFulfilSingles.litmus\" Register x2 has different types: <int> and <int64_t>",
+    "Warning: File \"weakcore/aarch64-pair/CASPFulfilSingles.litmus\" Register x3 has different types: <int> and <int64_t>",
+    "Warning: File \"weakcore/aarch64-pair/CASPReadTear.litmus\" Register x2 has different types: <int> and <int64_t>",
+    "Warning: File \"weakcore/aarch64-pair/CASPReadTear.litmus\" Register x3 has different types: <int> and <int64_t>",
+    "Warning: File \"weakcore/aarch64-pair/CASPSolo.litmus\" Register x2 has different types: <int> and <int64_t>",
+    "Warning: File \"weakcore/aarch64-pair/CASPSolo.litmus\" Register x3 has different types: <int> and <int64_t>",
+    "Warning: File \"weakcore/aarch64-pair/WRC+caspdata+addr.litmus\" Register x4 has different types: <int> and <int64_t>",
+    "Warning: File \"weakcore/aarch64-pair/WRC+caspdata+po.litmus\" Register x4 has different types: <int> and <int64_t>"
+   ]
+  },
+  "weakcore_aarch64-wide": {
+   "casp_or_mvn_fix": [
+    "GOneCaspSingle.c",
+    "MPcaspdmbldstp.c"
+   ],
+   "dir": "weakcore/aarch64-wide",
+   "refused": {},
+   "tests": [
+    "weakcore/aarch64-wide/GOneCaspSingle.litmus",
+    "weakcore/aarch64-wide/LBdmbldstp.litmus",
+    "weakcore/aarch64-wide/LBdmbldstpone.litmus",
+    "weakcore/aarch64-wide/LBdmbldstpstr.litmus",
+    "weakcore/aarch64-wide/LBldpstp.litmus",
+    "weakcore/aarch64-wide/LBldrstp.litmus",
+    "weakcore/aarch64-wide/LBldrstpstr.litmus",
+    "weakcore/aarch64-wide/MPcaspdmbldstp.litmus",
+    "weakcore/aarch64-wide/MPstrdmbldstp.litmus",
+    "weakcore/aarch64-wide/MPstrdmbldstr.litmus",
+    "weakcore/aarch64-wide/MPstrisbstr.litmus",
+    "weakcore/aarch64-wide/MPstrstp.litmus",
+    "weakcore/aarch64-wide/MPswpdmbldstr.litmus",
+    "weakcore/aarch64-wide/WideOrderedRead.litmus",
+    "weakcore/aarch64-wide/WideOrderedReadSwapped.litmus",
+    "weakcore/aarch64-wide/WidePairRead.litmus",
+    "weakcore/aarch64-wide/WidePairReadSwapped.litmus",
+    "weakcore/aarch64-wide/WidePlainPairRead.litmus",
+    "weakcore/aarch64-wide/WideStoreSolo.litmus"
+   ],
+   "warnings": [
+    "Warning: File \"weakcore/aarch64-wide/GOneCaspSingle.litmus\" Register x6 has different types: <int> and <int64_t>",
+    "Warning: File \"weakcore/aarch64-wide/GOneCaspSingle.litmus\" Register x7 has different types: <int> and <int64_t>",
+    "Warning: File \"weakcore/aarch64-wide/LBdmbldstp.litmus\" Register x6 has different types: <int> and <int64_t>",
+    "Warning: File \"weakcore/aarch64-wide/LBdmbldstp.litmus\" Register x6 has different types: <int> and <int64_t>",
+    "Warning: File \"weakcore/aarch64-wide/LBdmbldstpone.litmus\" Register x6 has different types: <int> and <int64_t>",
+    "Warning: File \"weakcore/aarch64-wide/LBdmbldstpone.litmus\" Register x6 has different types: <int> and <int64_t>",
+    "Warning: File \"weakcore/aarch64-wide/LBdmbldstpstr.litmus\" Register x6 has different types: <int> and <int64_t>",
+    "Warning: File \"weakcore/aarch64-wide/LBldpstp.litmus\" Register x6 has different types: <int> and <int64_t>",
+    "Warning: File \"weakcore/aarch64-wide/LBldpstp.litmus\" Register x6 has different types: <int> and <int64_t>",
+    "Warning: File \"weakcore/aarch64-wide/MPcaspdmbldstp.litmus\" Register x6 has different types: <int> and <int64_t>",
+    "Warning: File \"weakcore/aarch64-wide/MPstrdmbldstp.litmus\" Register x6 has different types: <int> and <int64_t>",
+    "Warning: File \"weakcore/aarch64-wide/MPstrstp.litmus\" Register x6 has different types: <int> and <int64_t>",
+    "Warning: File \"weakcore/aarch64-wide/WidePairRead.litmus\" Register x4 has different types: <int> and <int64_t>",
+    "Warning: File \"weakcore/aarch64-wide/WidePairRead.litmus\" Register x5 has different types: <int> and <int64_t>",
+    "Warning: File \"weakcore/aarch64-wide/WidePairReadSwapped.litmus\" Register x4 has different types: <int> and <int64_t>",
+    "Warning: File \"weakcore/aarch64-wide/WidePairReadSwapped.litmus\" Register x5 has different types: <int> and <int64_t>",
+    "Warning: File \"weakcore/aarch64-wide/WidePlainPairRead.litmus\" Register x4 has different types: <int> and <int64_t>",
+    "Warning: File \"weakcore/aarch64-wide/WidePlainPairRead.litmus\" Register x5 has different types: <int> and <int64_t>"
+   ]
+  },
+  "weakcore_gen": {
+   "casp_or_mvn_fix": [],
+   "dir": "weakcore/gen",
+   "refused": {},
+   "tests": [
+    "weakcore/gen/2+2W+dmb.st+dmb.sy.litmus",
+    "weakcore/gen/2+2W+dmb.st+po.litmus",
+    "weakcore/gen/2+2W+dmb.sts.litmus",
+    "weakcore/gen/2+2W+dmb.sy+po.litmus",
+    "weakcore/gen/2+2W+dmb.sys.litmus",
+    "weakcore/gen/2+2W.litmus",
+    "weakcore/gen/Cas+amo.cas-dmb.sy+amo.cas-po.litmus",
+    "weakcore/gen/Cas+amo.cas-dmb.sys.litmus",
+    "weakcore/gen/Cas+amo.cas-pos.litmus",
+    "weakcore/gen/CasMP+amo.cas-dmb.sy+dmb.sy.litmus",
+    "weakcore/gen/CasMP+amo.cas-dmb.sy+po.litmus",
+    "weakcore/gen/CasMP+amo.cas-po+dmb.sy.litmus",
+    "weakcore/gen/CasMP+amo.cas-po+po.litmus",
+    "weakcore/gen/CoRR+addrs.litmus",
+    "weakcore/gen/CoRR+dmb.sys.litmus",
+    "weakcore/gen/CoRR.litmus",
+    "weakcore/gen/CoRW1+addrs.litmus",
+    "weakcore/gen/CoRW1+dmb.sys.litmus",
+    "weakcore/gen/CoRW1.litmus",
+    "weakcore/gen/CoRW2+dmb.sys.litmus",
+    "weakcore/gen/CoRW2.litmus",
+    "weakcore/gen/CoWR+dmb.sys.litmus",
+    "weakcore/gen/CoWR.litmus",
+    "weakcore/gen/CoWW+dmb.sys.litmus",
+    "weakcore/gen/CoWW.litmus",
+    "weakcore/gen/IRIW+addr+po.litmus",
+    "weakcore/gen/IRIW+addrs.litmus",
+    "weakcore/gen/IRIW+dmb.sy+addr.litmus",
+    "weakcore/gen/IRIW+dmb.sy+po.litmus",
+    "weakcore/gen/IRIW+dmb.sys.litmus",
+    "weakcore/gen/IRIW.litmus",
+    "weakcore/gen/ISA2+dmb.st+data+addr.litmus",
+    "weakcore/gen/ISA2+dmb.st+data+dmb.ld.litmus",
+    "weakcore/gen/ISA2+dmb.st+data+po.litmus",
+    "weakcore/gen/ISA2+dmb.st+dmb.sy+addr.litmus",
+    "weakcore/gen/ISA2+dmb.st+dmb.sy+dmb.ld.litmus",
+    "weakcore/gen/ISA2+dmb.st+dmb.sy+po.litmus",
+    "weakcore/gen/ISA2+dmb.st+po+addr.litmus",
+    "weakcore/gen/ISA2+dmb.st+po+dmb.ld.litmus",
+    "weakcore/gen/ISA2+dmb.st+po+po.litmus",
+    "weakcore/gen/ISA2+po+data+addr.litmus",
+    "weakcore/gen/ISA2+po+data+dmb.ld.litmus",
+    "weakcore/gen/ISA2+po+data+po.litmus",
+    "weakcore/gen/ISA2+po+dmb.sy+addr.litmus",
+    "weakcore/gen/ISA2+po+dmb.sy+dmb.ld.litmus",
+    "weakcore/gen/ISA2+po+dmb.sy+po.litmus",
+    "weakcore/gen/ISA2+po+po+addr.litmus",
+    "weakcore/gen/ISA2+po+po+dmb.ld.litmus",
+    "weakcore/gen/ISA2.litmus",
+    "weakcore/gen/LB+addr+ctrl.litmus",
+    "weakcore/gen/LB+addr+data.litmus",
+    "weakcore/gen/LB+addr+po.litmus",
+    "weakcore/gen/LB+addrs.litmus",
+    "weakcore/gen/LB+ctrl+po.litmus",
+    "weakcore/gen/LB+ctrls.litmus",
+    "weakcore/gen/LB+data+ctrl.litmus",
+    "weakcore/gen/LB+data+po.litmus",
+    "weakcore/gen/LB+datas.litmus",
+    "weakcore/gen/LB+dmb.sy+addr.litmus",
+    "weakcore/gen/LB+dmb.sy+ctrl.litmus",
+    "weakcore/gen/LB+dmb.sy+data.litmus",
+    "weakcore/gen/LB+dmb.sy+po.litmus",
+    "weakcore/gen/LB+dmb.sys.litmus",
+    "weakcore/gen/LB.litmus",
+    "weakcore/gen/MP+dmb.st+addr.litmus",
+    "weakcore/gen/MP+dmb.st+ctrl.litmus",
+    "weakcore/gen/MP+dmb.st+ctrlisb.litmus",
+    "weakcore/gen/MP+dmb.st+dmb.ld.litmus",
+    "weakcore/gen/MP+dmb.st+dmb.sy.litmus",
+    "weakcore/gen/MP+dmb.st+po.litmus",
+    "weakcore/gen/MP+dmb.sy+addr.litmus",
+    "weakcore/gen/MP+dmb.sy+ctrl.litmus",
+    "weakcore/gen/MP+dmb.sy+ctrlisb.litmus",
+    "weakcore/gen/MP+dmb.sy+dmb.ld.litmus",
+    "weakcore/gen/MP+dmb.sy+po.litmus",
+    "weakcore/gen/MP+dmb.sys.litmus",
+    "weakcore/gen/MP+po+addr.litmus",
+    "weakcore/gen/MP+po+ctrl.litmus",
+    "weakcore/gen/MP+po+ctrlisb.litmus",
+    "weakcore/gen/MP+po+dmb.ld.litmus",
+    "weakcore/gen/MP+po+dmb.sy.litmus",
+    "weakcore/gen/MP.litmus",
+    "weakcore/gen/R+dmb.st+dmb.sy.litmus",
+    "weakcore/gen/R+dmb.st+po.litmus",
+    "weakcore/gen/R+dmb.sy+po.litmus",
+    "weakcore/gen/R+dmb.sys.litmus",
+    "weakcore/gen/R+po+dmb.sy.litmus",
+    "weakcore/gen/R.litmus",
+    "weakcore/gen/S+dmb.st+addr.litmus",
+    "weakcore/gen/S+dmb.st+data.litmus",
+    "weakcore/gen/S+dmb.st+dmb.sy.litmus",
+    "weakcore/gen/S+dmb.st+po.litmus",
+    "weakcore/gen/S+dmb.sy+addr.litmus",
+    "weakcore/gen/S+dmb.sy+data.litmus",
+    "weakcore/gen/S+dmb.sy+po.litmus",
+    "weakcore/gen/S+dmb.sys.litmus",
+    "weakcore/gen/S+po+addr.litmus",
+    "weakcore/gen/S+po+data.litmus",
+    "weakcore/gen/S+po+dmb.sy.litmus",
+    "weakcore/gen/S.litmus",
+    "weakcore/gen/SB+dmb.sy+po.litmus",
+    "weakcore/gen/SB+dmb.sys.litmus",
+    "weakcore/gen/SB.litmus",
+    "weakcore/gen/Swp+amo.swp-dmb.sy+amo.swp-po.litmus",
+    "weakcore/gen/Swp+amo.swp-dmb.sys.litmus",
+    "weakcore/gen/Swp+amo.swp-pos.litmus",
+    "weakcore/gen/SwpMP+amo.swp-dmb.sy+dmb.sy.litmus",
+    "weakcore/gen/SwpMP+amo.swp-dmb.sy+po.litmus",
+    "weakcore/gen/SwpMP+amo.swp-po+dmb.sy.litmus",
+    "weakcore/gen/SwpMP+amo.swp-po+po.litmus",
+    "weakcore/gen/WRC+addr+ctrlisb.litmus",
+    "weakcore/gen/WRC+addr+dmb.ld.litmus",
+    "weakcore/gen/WRC+addr+po.litmus",
+    "weakcore/gen/WRC+addrs.litmus",
+    "weakcore/gen/WRC+ctrl+addr.litmus",
+    "weakcore/gen/WRC+ctrl+ctrlisb.litmus",
+    "weakcore/gen/WRC+ctrl+dmb.ld.litmus",
+    "weakcore/gen/WRC+ctrl+po.litmus",
+    "weakcore/gen/WRC+data+addr.litmus",
+    "weakcore/gen/WRC+data+ctrlisb.litmus",
+    "weakcore/gen/WRC+data+dmb.ld.litmus",
+    "weakcore/gen/WRC+data+po.litmus",
+    "weakcore/gen/WRC+dmb.sy+addr.litmus",
+    "weakcore/gen/WRC+dmb.sy+ctrlisb.litmus",
+    "weakcore/gen/WRC+dmb.sy+dmb.ld.litmus",
+    "weakcore/gen/WRC+dmb.sy+po.litmus",
+    "weakcore/gen/WRC+po+addr.litmus",
+    "weakcore/gen/WRC+po+ctrlisb.litmus",
+    "weakcore/gen/WRC+po+dmb.ld.litmus",
+    "weakcore/gen/WRC.litmus"
    ],
    "warnings": []
   }

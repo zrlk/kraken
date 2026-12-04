@@ -1,0 +1,6 @@
+WeakCore's litmus suites, copied unchanged from WeakCore/litmus/ at Kraken revision
+f676c1f2da991380b7b997cee2fcbe91874c5ac3 (WeakCore/litmus tree 7dff862a8c4054bdcd373b743c9dcee177318997).
+Each directory's expected.txt is WeakCore's claim (test, allowed/forbidden, state count):
+for aarch64, aarch64-pair, aarch64-wide and x86_64 the model's own prediction, checked
+against herd7 by WeakCore/check-herd.sh; for gen, gen-x86, aarch64-lse2 and aarch64-acq
+herd7's answer. The models: ../../home/catcheck/cats/.

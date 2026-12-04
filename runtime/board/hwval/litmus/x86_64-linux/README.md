@@ -57,13 +57,17 @@ timebase barrier then lines threads up less well; results stay valid).
 
 ## Contents
 
-214 tests in 6 corpora (`corpora.txt`; `src/<corpus>/` holds litmus7's
-output for each: C files, Makefile, run.sh):
+291 tests in 8 corpora (`corpora.txt`; `src/<corpus>/` holds litmus7's
+output for each: C files, Makefile, tests.sh):
 `corpus/x86_64` (28), `generated/x86_64` (39), `corpus/lowering/x64` (19
 of 44), `corpus/x86_64-nt` (95), `corpus/x86_64-nt/hand` (12), `corpus/x86`
 (21, the 32-bit dialect: litmus7 compiles it for x86-64 with 32-bit registers
-and accesses). (`corpus/lowering/x64/hand/` is not included: its files are
-copies of files in `corpus/lowering/x64`.)
+and accesses), and WeakCore's suites (`inputs/weakcore/`): `weakcore/x86_64`
+(20) and `weakcore/gen-x86` (57). (`corpus/lowering/x64/hand/` is not
+included: its files are copies of files in `corpus/lowering/x64`.) For
+WeakCore's tests the states file also holds the states of our model
+`x86tso-mixed-rmw.cat` and WeakCore's `expected.txt` claim; compare.py reports a
+state that Kraken or the model forbids.
 25 tests are left out because litmus7 7.58 cannot parse them (`REFUSED.txt`):
 its X86_64 parser has no `cmpxchg` (every `lock cmpxchg` test), no
 `cmpxchg16b` and no `%xmm` registers (the vector tests).

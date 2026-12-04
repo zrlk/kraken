@@ -19,6 +19,8 @@ What the generator does besides running litmus7 (`gen_kits.py`):
 - rewrites the asm blocks with a CASP (AArch64) to use the test's own
   registers, since litmus7 7.58 lets the compiler choose CASP's even/odd pair,
   which the assembler rejects (`MANIFEST.json`, `casp_register_fix`);
+- rewrites litmus7's `movn Wd,Wm` (its spelling of the register form of AArch64
+  `MVN`, which the assembler rejects) as `mvn Wd,Wm` (`weakcore/aarch64/BitOpsValue`);
 - lists the tests litmus7 refuses in `REFUSED.txt` (x86: 25 tests of
   `corpus/lowering/x64` that use `cmpxchg`, `cmpxchg16b` or `%xmm`; they run in
   `../litmus-extra/`);
@@ -31,4 +33,10 @@ To take the inputs from another Kraken revision:
     # with Kraken's litmus_tests.py at that revision
 
 Inputs revision of the committed sources: Kraken f676c1f2
-(`inputs/SOURCE.txt`).
+(`inputs/SOURCE.txt`, `inputs/weakcore/SOURCE.txt`).
+
+`home/kraken_states.json`: Kraken's `litmus_tests.py` run at that revision; the
+`weakcore/` entries add Kraken's states for WeakCore's suites (krakenlitmus_* of the
+same revision, named in each entry) and a `cat` record: the states of our .cat
+model from `home/catcheck/cat_states.json` (`python3 home/catcheck/herd_states.py
+--herd <herd7 7.58+1 9574394f>`) and the suite's `expected.txt` claim.

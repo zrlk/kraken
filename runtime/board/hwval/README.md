@@ -21,7 +21,7 @@ different machines do not collide.
 ## litmus/ and litmus-extra/
 
 Weak-memory litmus tests: `litmus/` holds litmus7's C output for Kraken's
-corpora (x86-64: 214 tests; AArch64: 1181), `litmus-extra/` a small harness for
+corpora and WeakCore's suites (x86-64: 291 tests; AArch64: 1404), `litmus-extra/` a small harness for
 the 25 x86 tests litmus7 cannot parse (lock cmpxchg, cmpxchg16b, movdqa), 5
 controls and 14 misaligned-access tests on x86-64, and 8 misaligned-access tests
 on AArch64. Test threads are pinned to distinct physical

@@ -2,7 +2,7 @@
  "cfg": "# litmus7 configuration for x86-64 Linux machines (first target: the Intel N200,\n# Alder Lake-N, 4 E-cores, no SMT). Compiled-in defaults: run_kit.sh passes, at\n# run time, -s/-r (QUICK/FULL) and the CPUs from the machine's topology:\n# -a <physical cores> -p <first SMT sibling of each core, then the others>.\nsize_of_test = 5000\nnumber_of_run = 200\n# 0: every online CPU (run_kit.sh passes -a with the physical core count)\navail = 0\nlimit = true\nmemory = direct\nstride = 1\n# one thread per CPU, in the order of the -p list (run_kit.sh: distinct physical\n# cores first). smt only matters for litmus7's scan/custom affinity, unused here.\naffinity = incr1\nsmt = 1\n# threads start each iteration on a common TSC deadline (rdtsc is user mode)\nbarrier = timebase\nascall = true\ncarch = X86_64\n",
  "corpora": {
   "corpus_lowering_x64": {
-   "casp_register_fix": [],
+   "casp_or_mvn_fix": [],
    "dir": "corpus/lowering/x64",
    "refused": {
     "corpus/lowering/x64/2+2W+cmpxchgs.litmus": "line 8, characters 20-21: unexpected '(' (in prog)",
@@ -55,7 +55,7 @@
    "warnings": []
   },
   "corpus_x86": {
-   "casp_register_fix": [],
+   "casp_or_mvn_fix": [],
    "dir": "corpus/x86",
    "refused": {},
    "tests": [
@@ -84,7 +84,7 @@
    "warnings": []
   },
   "corpus_x86_64": {
-   "casp_register_fix": [],
+   "casp_or_mvn_fix": [],
    "dir": "corpus/x86_64",
    "refused": {},
    "tests": [
@@ -120,7 +120,7 @@
    "warnings": []
   },
   "corpus_x86_64-nt": {
-   "casp_register_fix": [],
+   "casp_or_mvn_fix": [],
    "dir": "corpus/x86_64-nt",
    "refused": {},
    "tests": [
@@ -223,7 +223,7 @@
    "warnings": []
   },
   "corpus_x86_64-nt_hand": {
-   "casp_register_fix": [],
+   "casp_or_mvn_fix": [],
    "dir": "corpus/x86_64-nt/hand",
    "refused": {},
    "tests": [
@@ -243,7 +243,7 @@
    "warnings": []
   },
   "generated_x86_64": {
-   "casp_register_fix": [],
+   "casp_or_mvn_fix": [],
    "dir": "generated/x86_64",
    "refused": {},
    "tests": [
@@ -286,6 +286,99 @@
     "generated/x86_64/WWC+mfences.litmus",
     "generated/x86_64/WWC+po+mfence.litmus",
     "generated/x86_64/WWC.litmus"
+   ],
+   "warnings": []
+  },
+  "weakcore_gen-x86": {
+   "casp_or_mvn_fix": [],
+   "dir": "weakcore/gen-x86",
+   "refused": {},
+   "tests": [
+    "weakcore/gen-x86/2+2W+mfence+po.litmus",
+    "weakcore/gen-x86/2+2W+mfences.litmus",
+    "weakcore/gen-x86/2+2W.litmus",
+    "weakcore/gen-x86/CoRR+mfences.litmus",
+    "weakcore/gen-x86/CoRR.litmus",
+    "weakcore/gen-x86/CoRW1+mfences.litmus",
+    "weakcore/gen-x86/CoRW1.litmus",
+    "weakcore/gen-x86/CoRW2+mfences.litmus",
+    "weakcore/gen-x86/CoRW2.litmus",
+    "weakcore/gen-x86/CoWR+mfences.litmus",
+    "weakcore/gen-x86/CoWR.litmus",
+    "weakcore/gen-x86/CoWW+mfences.litmus",
+    "weakcore/gen-x86/CoWW.litmus",
+    "weakcore/gen-x86/Exch+rmw-mfence+rmw-po.litmus",
+    "weakcore/gen-x86/Exch+rmw-mfences.litmus",
+    "weakcore/gen-x86/Exch+rmw-pos.litmus",
+    "weakcore/gen-x86/ExchMP+rmw-mfence+mfence.litmus",
+    "weakcore/gen-x86/ExchMP+rmw-mfence+po.litmus",
+    "weakcore/gen-x86/ExchMP+rmw-po+mfence.litmus",
+    "weakcore/gen-x86/ExchMP+rmw-po+po.litmus",
+    "weakcore/gen-x86/ExchS+mfence+rmw-mfence.litmus",
+    "weakcore/gen-x86/ExchS+mfence+rmw-po.litmus",
+    "weakcore/gen-x86/ExchS+po+rmw-mfence.litmus",
+    "weakcore/gen-x86/ExchS+po+rmw-po.litmus",
+    "weakcore/gen-x86/IRIW+mfence+po.litmus",
+    "weakcore/gen-x86/IRIW+mfences.litmus",
+    "weakcore/gen-x86/IRIW.litmus",
+    "weakcore/gen-x86/ISA2+mfence+mfence+po.litmus",
+    "weakcore/gen-x86/ISA2+mfence+po+mfence.litmus",
+    "weakcore/gen-x86/ISA2+mfence+po+po.litmus",
+    "weakcore/gen-x86/ISA2+mfences.litmus",
+    "weakcore/gen-x86/ISA2+po+mfence+mfence.litmus",
+    "weakcore/gen-x86/ISA2+po+mfence+po.litmus",
+    "weakcore/gen-x86/ISA2+po+po+mfence.litmus",
+    "weakcore/gen-x86/ISA2.litmus",
+    "weakcore/gen-x86/LB+mfence+po.litmus",
+    "weakcore/gen-x86/LB+mfences.litmus",
+    "weakcore/gen-x86/LB.litmus",
+    "weakcore/gen-x86/MP+mfence+po.litmus",
+    "weakcore/gen-x86/MP+mfences.litmus",
+    "weakcore/gen-x86/MP+po+mfence.litmus",
+    "weakcore/gen-x86/MP.litmus",
+    "weakcore/gen-x86/R+mfence+po.litmus",
+    "weakcore/gen-x86/R+mfences.litmus",
+    "weakcore/gen-x86/R+po+mfence.litmus",
+    "weakcore/gen-x86/R.litmus",
+    "weakcore/gen-x86/S+mfence+po.litmus",
+    "weakcore/gen-x86/S+mfences.litmus",
+    "weakcore/gen-x86/S+po+mfence.litmus",
+    "weakcore/gen-x86/S.litmus",
+    "weakcore/gen-x86/SB+mfence+po.litmus",
+    "weakcore/gen-x86/SB+mfences.litmus",
+    "weakcore/gen-x86/SB.litmus",
+    "weakcore/gen-x86/WRC+mfence+po.litmus",
+    "weakcore/gen-x86/WRC+mfences.litmus",
+    "weakcore/gen-x86/WRC+po+mfence.litmus",
+    "weakcore/gen-x86/WRC.litmus"
+   ],
+   "warnings": []
+  },
+  "weakcore_x86_64": {
+   "casp_or_mvn_fix": [],
+   "dir": "weakcore/x86_64",
+   "refused": {},
+   "tests": [
+    "weakcore/x86_64/CASAtomic.litmus",
+    "weakcore/x86_64/CoRR.litmus",
+    "weakcore/x86_64/IRIW+mfence.litmus",
+    "weakcore/x86_64/IRIW.litmus",
+    "weakcore/x86_64/LB+cas.litmus",
+    "weakcore/x86_64/LB+xadd.litmus",
+    "weakcore/x86_64/LB.litmus",
+    "weakcore/x86_64/MP+cas+po.litmus",
+    "weakcore/x86_64/MP+xadd+po.litmus",
+    "weakcore/x86_64/MP.litmus",
+    "weakcore/x86_64/SB+cas.litmus",
+    "weakcore/x86_64/SB+cmpxchg-fails.litmus",
+    "weakcore/x86_64/SB+mfence.litmus",
+    "weakcore/x86_64/SB+rfi-pos.litmus",
+    "weakcore/x86_64/SB+xadd.litmus",
+    "weakcore/x86_64/SB.litmus",
+    "weakcore/x86_64/SWPAtomic.litmus",
+    "weakcore/x86_64/WRC+cmpxchgdata.litmus",
+    "weakcore/x86_64/WRC+xchgdata.litmus",
+    "weakcore/x86_64/XADDValue.litmus"
    ],
    "warnings": []
   }

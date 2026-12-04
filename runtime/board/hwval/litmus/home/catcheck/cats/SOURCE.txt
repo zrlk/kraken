@@ -1,0 +1,4 @@
+aarch64-pair.cat, aarch64-lse2.cat and x86tso-mixed-rmw.cat, copied unchanged from
+Kraken's WeakCore/cats/ at revision f676c1f2da991380b7b997cee2fcbe91874c5ac3. They
+include herd7's Arm ARM M.d aarch64.cat and x86tso-mixed.cat by `include` only; herd
+finds those through `-I` (herd_states.py).

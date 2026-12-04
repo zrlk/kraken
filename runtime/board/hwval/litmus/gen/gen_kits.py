@@ -45,6 +45,9 @@ KITS = {
             # the 32-bit dialect: litmus7 compiles it for x86-64 (32-bit
             # registers and accesses in 64-bit mode)
             "corpus/x86",
+            # WeakCore's suites (inputs/weakcore/SOURCE.txt)
+            "weakcore/x86_64",
+            "weakcore/gen-x86",
         ],
     },
     "arm64": {
@@ -61,6 +64,13 @@ KITS = {
             "corpus/lowering/aarch64",
             "corpus/lowering/aarch64/lse2",
             "corpus/lowering/aarch64/lse2/open",
+            # WeakCore's suites (inputs/weakcore/SOURCE.txt)
+            "weakcore/aarch64",
+            "weakcore/aarch64-acq",
+            "weakcore/aarch64-lse2",
+            "weakcore/aarch64-pair",
+            "weakcore/aarch64-wide",
+            "weakcore/gen",
         ],
     },
 }
@@ -118,6 +128,20 @@ def fix_casp(c_file):
 
     new, n = ASM_RE.subn(rewrite, text)
     n = new.count("CASP register pairs: operands bound")
+    if n:
+        c_file.write_text(new)
+    return n
+
+
+MOVN_REG_RE = re.compile(r'"movn (%w?\[x\d+\]),(%w?\[x\d+\])\\n"')
+
+
+def fix_mvn(c_file):
+    """litmus7 7.58 prints AArch64 `MVN Wd,Wm` (register) as `movn Wd,Wm`, which the
+    assembler rejects (MOVN takes an immediate). Write it as `mvn` (the assembler's
+    alias of ORN Wd,WZR,Wm, the instruction the test means). -> number of rewrites."""
+    text = c_file.read_text()
+    new, n = MOVN_REG_RE.subn(r'"mvn \1,\2\\n"', text)
     if n:
         c_file.write_text(new)
     return n
@@ -182,6 +206,7 @@ def gen_corpus(litmus7, cfg, d, dest):
         if f not in included and f not in refused:
             refused[f] = "not generated (no message)"
     patched = sorted(c.name for c in dest.glob("*.c") if fix_casp(c))
+    patched += sorted(c.name for c in dest.glob("*.c") if fix_mvn(c))
     return included, refused, warnings, patched
 
 
@@ -211,12 +236,12 @@ def main():
         for d in kit["corpora"]:
             inc, ref, warn, patched = gen_corpus(args.litmus7, cfg, d, kit_dir / "src" / corpus_id(d))
             manifest["corpora"][corpus_id(d)] = {"dir": d, "tests": inc, "refused": ref, "warnings": warn,
-                                                 "casp_register_fix": patched}
+                                                 "casp_or_mvn_fix": patched}
             n_in += len(inc)
             n_ref += len(ref)
             refused_lines += [f"{f}\t{r}" for f, r in sorted(ref.items())]
             print(f"{name}: {d}: {len(inc)} generated, {len(ref)} refused, {len(warn)} warnings, "
-                  f"{len(patched)} CASP register fixes")
+                  f"{len(patched)} CASP/MVN fixes")
         for f in sorted((HERE / "kit").iterdir()):
             shutil.copy2(f, kit_dir / f.name)
         shutil.copy2(cfg, kit_dir / "litmus7.cfg")

@@ -10,7 +10,7 @@ python).
 
     cd runtime/board/hwval/litmus/arm64            # or: tar xzf hwval-litmus.tar.gz && cd litmus/arm64
     ./preflight.sh             # checks the tools, gcc -march=armv8.4-a, LSE/RCpc/LSE2
-    ./build.sh                 # compiles 1181 tests (about 3-10 min, depends on cores)
+    ./build.sh                 # compiles 1404 tests (about 4-12 min, depends on cores)
     ./run_kit.sh quick         # about 2-5 min: checks that everything runs
     ./run_kit.sh full          # the measurement: about 90 min (calibrated, see below)
 
@@ -39,13 +39,21 @@ the `lse2/` tests are not meaningful; the rest still runs.
 
 ## Contents
 
-1181 tests in 10 corpora (`corpora.txt`; `src/<corpus>/` holds litmus7's
-output for each: C files, Makefile, run.sh): `corpus/aarch64` (52),
+1404 tests in 16 corpora (`corpora.txt`; `src/<corpus>/` holds litmus7's
+output for each: C files, Makefile, tests.sh): `corpus/aarch64` (52),
 `generated/aarch64` (304), `corpus/aarch64-views` (97),
 `corpus/aarch64-noret` (465), `corpus/aarch64-pairs` (76), its `lse2/` (3)
 and `open/` (5), `corpus/lowering/aarch64` (159), its `lse2/` (18) and
-`lse2/open/` (2). litmus7 refused none. (The `hand/` directories are not
+`lse2/open/` (2), and WeakCore's suites (`inputs/weakcore/`, 223 tests):
+`weakcore/aarch64` (51), `weakcore/aarch64-acq` (7), `weakcore/aarch64-lse2`
+(4), `weakcore/aarch64-pair` (12), `weakcore/aarch64-wide` (19),
+`weakcore/gen` (130). litmus7 refused none. (The `hand/` directories are not
 included: their files are copies of files in the parent directories.)
+For WeakCore's tests the states file also holds our .cat model's states
+(`aarch64-pair.cat`, or `aarch64-lse2.cat` for the lse2 and wide suites) and
+WeakCore's `expected.txt` claim; compare.py reports a state that Kraken or the
+model forbids. Kraken rejects 14 of them (mixed-size pair accesses); those are
+compared with the model only.
 These cover the acquire/release and LSE forms: LDAR, LDAPR, STLR, CAS*,
 CASP*, SWP*, LD<op>*, ST<op>*, LDXR/STXR/LDXP/STXP, DMB/DSB variants, and the
 16-byte LDP/STP of FEAT_LSE2 (`lse2/`).

@@ -13,6 +13,9 @@ Kraken's litmus_tests.py run at the inputs' revision, ../inputs/SOURCE.txt).
 
 Prints three lists:
  (1) OBSERVED BUT KRAKEN FORBIDS: test, state and count. These are findings:
+     (for WeakCore's tests, weakcore/..., the entry also holds our .cat model's
+     states: a state that Kraken OR the model forbids is a finding, and the line
+     says which, with WeakCore's expected.txt claim)
      the hardware produced a final state that Kraken's model does not allow
      (Kraken stricter than hardware). Tests Kraken has no prediction for
      (unsupported by Kraken) are listed after them, with what was observed.
@@ -211,6 +214,33 @@ def load_results(paths, tmp):
     return logs, expected, refused, failed
 
 
+def compare_with_cat(test, k, cat, res, widths, findings, counters):
+    """One test with both Kraken's states (possibly none) and a .cat model's: appends a
+    finding for every observed state that either forbids, saying which; counts the
+    states that both allow and were never observed."""
+    allowed_total, allowed_unseen, allowed_unseen_tests, corpus = counters
+    kr = {renorm(norm_state(s), widths) for s in k["states"]} if k.get("states") else None
+    ca = {renorm(norm_state(s), widths) for s in cat["states"]} if cat.get("states") else None
+    observed = collections.Counter()
+    for st, n in res["states"].items():
+        observed[renorm(st, widths)] += n
+    for st, count in sorted(observed.items(), key=lambda sc: show(sc[0])):
+        kf = kr is not None and st not in kr
+        cf = ca is not None and st not in ca
+        if kf or cf:
+            v = {"kraken": "no prediction (" + k.get("kraken_error", "no states")[:60] + ")" if kr is None
+                 else ("forbids" if kf else "allows"),
+                 "model": cat.get("model", "model"),
+                 "cat": "no states (" + cat.get("error", "")[:60] + ")" if ca is None else ("forbids" if cf else "allows"),
+                 "expected": cat.get("expected", "none")}
+            findings.append((test, st, count, v, len(kr or ca), ""))
+    both = (kr & ca) if kr is not None and ca is not None else (kr if kr is not None else ca)
+    unseen = both - set(observed)
+    allowed_total[corpus] += len(both)
+    allowed_unseen[corpus] += len(unseen)
+    allowed_unseen_tests[corpus] += 1 if unseen else 0
+
+
 def compare(states_json, logs, expected, refused, failed, out=sys.stdout):
     """Prints the three lists; -> number of findings."""
     kraken = states_json["tests"]
@@ -234,13 +264,21 @@ def compare(states_json, logs, expected, refused, failed, out=sys.stdout):
             not_run.append((test, why))
             continue
         k = kraken.get(test)
-        if k is None or not k.get("states"):
+        # WeakCore's tests also carry the .cat model's states ("cat"); a finding is a state
+        # that Kraken or the model forbids (Kraken may have no states for a test it rejects)
+        cat = (k or {}).get("cat")
+        cat_ok = bool(cat and cat.get("states"))
+        if (k is None or not k.get("states")) and not cat_ok:
             reason = "not in the Kraken states file" if k is None else \
                 f"Kraken {k.get('status')}: {k.get('kraken_error', 'no states')}"
             no_pred.append((test, reason, res["states"]))
             continue
         compared += 1
         widths = obs_widths(test)
+        if cat is not None:
+            compare_with_cat(test, k, cat, res, widths, findings,
+                             (allowed_total, allowed_unseen, allowed_unseen_tests, corpus))
+            continue
         allowed = {renorm(norm_state(s), widths) for s in k["states"]}
         observed = collections.Counter()
         for st, n in res["states"].items():
@@ -274,6 +312,10 @@ def compare(states_json, logs, expected, refused, failed, out=sys.stdout):
     p()
     p(f"(1) OBSERVED BUT KRAKEN FORBIDS: {len(findings)}")
     for test, st, count, verdict, n, note in findings:
+        if isinstance(verdict, dict):   # a test with a .cat verdict too
+            p(f"  FINDING {test}: {show(st)} observed {count} times; Kraken {verdict['kraken']}; "
+              f"{verdict['model']} {verdict['cat']} (expected.txt: {verdict['expected']})" + (f" [{note}]" if note else ""))
+            continue
         p(f"  FINDING {test}: {show(st)} observed {count} times; Kraken allows {n} states (verdict {verdict})"
           + (f" [{note}]" if note else ""))
     if no_pred:
@@ -293,13 +335,20 @@ def compare(states_json, logs, expected, refused, failed, out=sys.stdout):
 
 
 def selftest(states_json):
-    """A synthetic result from Kraken's own states for both kits' main corpora,
-    one test left out, and one forbidden state injected for each ISA: compare
-    must report exactly these two."""
+    """A synthetic result from Kraken's own states for both kits' main corpora and
+    WeakCore's suites, one test left out, one forbidden state injected for each ISA,
+    and, in WeakCore's tests, one state only the .cat model forbids and one in a test
+    Kraken rejects: compare must report exactly these four."""
     kraken = states_json["tests"]
     tests = sorted(t for t, r in kraken.items() if r.get("states") and (
         t.startswith(("corpus/x86_64/", "generated/x86_64/", "corpus/x86_64-nt/", "corpus/aarch64/",
-                      "generated/aarch64/", "corpus/lowering/aarch64/"))))
+                      "generated/aarch64/", "corpus/lowering/aarch64/", "weakcore/"))))
+    # a torn CASP read: Kraken allows it, aarch64-pair.cat forbids it
+    victim3 = "weakcore/aarch64-pair/CASPReadTear.litmus"
+    # Kraken rejects this test (mixed-size); the model forbids the injected state
+    victim4 = "weakcore/aarch64-wide/WideOrderedRead.litmus"
+    tests.append(victim4)
+    tests.sort()
     victim = "corpus/x86_64/SB+mfences.litmus"
     # both the CASPAL and the CASAL succeed: Kraken (and herd) forbid it
     victim2 = "corpus/lowering/aarch64/lse2/CAS+caspal-arr+casal.litmus"
@@ -310,8 +359,13 @@ def selftest(states_json):
         if t == dropped:
             continue
         r = kraken[t]
-        lines += [f"% Results for {t} %", f"Test {r['name']} Allowed", f"Histogram ({len(r['states'])} states)"]
-        for i, s in enumerate(r["states"]):
+        sts = r["states"] or r["cat"]["states"]
+        if r.get("cat", {}).get("states") and r["states"]:
+            # the states both Kraken and the model allow
+            cs = {norm_state(x) for x in r["cat"]["states"]}
+            sts = [x for x in r["states"] if norm_state(x) in cs]
+        lines += [f"% Results for {t} %", f"Test {r.get('name') or pathlib.Path(t).stem} Allowed", f"Histogram ({len(sts)} states)"]
+        for i, s in enumerate(sts):
             # litmus7's spelling: `[x]` for memory, and counts
             ents = [("[" + e.split("=")[0] + "]=" + e.split("=")[1])
                     if ":" not in e.split("=")[0] and not e.startswith("[") else e for e in s]
@@ -320,7 +374,11 @@ def selftest(states_json):
             lines.append("7     *>0:rax=0; 1:rax=0;")
         if t == victim2:
             lines.append("3     *>0:X0=0; 1:X5=0; t={1,2};")
-        lines += ["Ok", "", f"Observation {r['name']} Sometimes 1 1", ""]
+        if t == victim3:
+            lines.append("5     *>0:X2=2; 0:X3=0;")
+        if t == victim4:
+            lines.append("4     *>" + "; ".join(e.split("=")[0] + "=77" for e in sts[0]) + ";")
+        lines += ["Ok", "", f"Observation {r.get('name') or pathlib.Path(t).stem} Sometimes 1 1", ""]
     with tempfile.TemporaryDirectory() as tmp:
         d = pathlib.Path(tmp)
         (d / "logs").mkdir()
@@ -334,9 +392,12 @@ def selftest(states_json):
     print(text)
     want = f"FINDING {victim}: 0:rax=0; 1:rax=0; observed 7 times"
     want2 = f"FINDING {victim2}: 0:X0=0; 1:X5=0; t={{1,2}}; observed 3 times"
-    ok = n == 2 and want in text and want2 in text and f"{dropped}: no result in the logs" in text and "CAS16+cmpxchg16bs" in text
-    print(f"SELFTEST {'PASS' if ok else 'FAIL'}: {len(tests) - 1} synthetic tests (x86-64 and AArch64), "
-          "2 injected forbidden states, 1 test left out")
+    want3 = f"FINDING {victim3}: 0:X2=2; 0:X3=0; observed 5 times; Kraken allows; aarch64-pair forbids"
+    want4 = f"FINDING {victim4}: "
+    ok = (n == 4 and want in text and want2 in text and want3 in text and want4 in text and "Kraken no prediction" in text
+          and f"{dropped}: no result in the logs" in text and "CAS16+cmpxchg16bs" in text)
+    print(f"SELFTEST {'PASS' if ok else 'FAIL'}: {len(tests) - 1} synthetic tests (x86-64 and AArch64, WeakCore's "
+          "suites included), 4 injected forbidden states (2 Kraken, 1 .cat only, 1 in a test Kraken rejects), 1 test left out")
     return 0 if ok else 1
 
 
