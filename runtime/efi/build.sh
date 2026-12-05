@@ -28,6 +28,9 @@
 #         .lake/efi/x64-irqtest/: KRAKEN_IRQ_SELFTEST, which makes the stub
 #         send itself interrupts before the unit runs (stub_x64.cc,
 #         IrqSelfTest), for qemu_smoke.py --irq-test to check.
+#         IRQ_SELFTEST=2, into .lake/efi/x64-irqpf/, ends that self-test
+#         with a page fault in an interrupt handler, for qemu_smoke.py
+#         --irq-test-pf.
 # DEBUG=1 builds the debug images instead, into .lake/efi/<isa>-debug/: -O0,
 #         DWARF kept in the PE (lld-link /debug:dwarf; gdb reads it, a PDB
 #         would not do), and KRAKEN_DEBUG, which makes the stub wait for a
@@ -163,7 +166,7 @@ esac
 DEVMEM_SELFTEST=${DEVMEM_SELFTEST:-0}
 case "$DEVMEM_SELFTEST" in 0|1) ;; *) echo "DEVMEM_SELFTEST: 0 or 1, not $DEVMEM_SELFTEST" >&2; exit 2 ;; esac
 IRQ_SELFTEST=${IRQ_SELFTEST:-0}
-case "$IRQ_SELFTEST" in 0|1) ;; *) echo "IRQ_SELFTEST: 0 or 1, not $IRQ_SELFTEST" >&2; exit 2 ;; esac
+case "$IRQ_SELFTEST" in 0|1|2) ;; *) echo "IRQ_SELFTEST: 0, 1 or 2, not $IRQ_SELFTEST" >&2; exit 2 ;; esac
 case "$DEVMEM_POOL_MB" in
   [1-9]|[1-5][0-9]|6[0-4]) ;;
   *) echo "DEVMEM_POOL_MB: 1 to 64, not $DEVMEM_POOL_MB" >&2; exit 2 ;;
@@ -274,6 +277,8 @@ isa_config() {
     cflags+=("-DKRAKEN_DEVMEM_SELFTEST=$DEVMEM_SELFTEST")
     if [ "$IRQ_SELFTEST" = 1 ]; then
       d=$d-irqtest
+    elif [ "$IRQ_SELFTEST" = 2 ]; then
+      d=$d-irqpf
     fi
     cflags+=("-DKRAKEN_IRQ_SELFTEST=$IRQ_SELFTEST")
     cflags+=("-DKRAKEN_AP_ENTRY=\"$d/ap_entry.bin\"")
@@ -365,8 +370,8 @@ if [ "$DEVMEM_SELFTEST" = 1 ] && [ "${1:-all}" != x64 ]; then
   echo "DEVMEM_SELFTEST=1: x64 only (build.sh x64)" >&2
   exit 2
 fi
-if [ "$IRQ_SELFTEST" = 1 ] && [ "${1:-all}" != x64 ]; then
-  echo "IRQ_SELFTEST=1: x64 only (build.sh x64)" >&2
+if [ "$IRQ_SELFTEST" != 0 ] && [ "${1:-all}" != x64 ]; then
+  echo "IRQ_SELFTEST=$IRQ_SELFTEST: x64 only (build.sh x64)" >&2
   exit 2
 fi
 if [ "$RAW_UNIT_START" = rtl8168 ] && [ "${1:-all}" != x64 ]; then
