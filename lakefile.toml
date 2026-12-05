@@ -14,6 +14,16 @@ globs = ["Kraken.*"]  # TODO: move the tests out of `Kraken`
 [[lean_lib]]
 name = "KrakenAArch64"
 
+# Optional: validation of the x64 semantics against Intel's spec. Needs generated code; see
+# `KrakenSDM/README.md`.
+[[lean_lib]]
+name = "KrakenSDM"
+globs = ["KrakenSDM.+"]
+
+[[lean_exe]]
+name = "kraken_sdm_diff"
+root = "KrakenSDM.DiffMain"
+
 [[lean_exe]]
 name = "krakenrunner_x64"
 root = "KrakenRunnerX64"

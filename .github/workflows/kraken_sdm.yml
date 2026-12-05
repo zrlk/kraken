@@ -1,0 +1,30 @@
+name: KrakenSDM
+
+# Validation of Kraken's x64 semantics against Intel's executable spec (`KrakenSDM/README.md`).
+# Fixed seeds, so a run is reproducible.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  kraken-sdm:
+    name: KrakenSDM proofs, differential test and encoder check (Ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: tool/get-sdm.sh
+      - run: python3 KrakenSDM/translate/generate.py
+      - name: Translator unit tests
+        working-directory: KrakenSDM/translate
+        run: python3 -m unittest test_lowering test_translate
+      - uses: leanprover/lean-action@v1
+        with:
+          build-args: "KrakenSDM kraken_sdm_diff"
+      - name: Differential test against the spec model
+        run: LEAN_ABORT_ON_PANIC=1 lake exe kraken_sdm_diff 1 2000
+      - name: Encoder against as/objdump/ld
+        run: python3 tool/check-encodings.py 1 500
+      - name: The generator is deterministic
+        run: python3 KrakenSDM/translate/generate.py --check
