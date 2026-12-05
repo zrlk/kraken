@@ -1,6 +1,8 @@
 # Board images for the RTL8168 raw units (untrusted, manual): stage R-a (rtl_a.u: find,
 # reset, MAC, PHY, link), stage R-b (rtl_b.u: R-a, then one ARP request sent by DMA, polled)
-# and stage R-c (rtl_c.u: R-b's send ten times, the tally counters dumped before and after).
+# stage R-c (rtl_c.u: R-b's send ten times, the tally counters dumped before and after)
+# and stage R-d (rtl_d.u: R-c with the start state printed, numbered frames, counted waits
+# and optional PHY/chip resets; three images rtl_d0, rtl_d and rtl_ds from the one file).
 #
 #   make -C Scc/Test/rtl board        builds .lake/efi/x64/esp.img (and stub.efi) at the
 #                                     repository root: the runtime with $(UNIT).u as its
@@ -13,7 +15,10 @@
 #   make -C Scc/Test/rtl sums         SHA-256 of the unit and the two image files.
 #
 # Variables:
-#   UNIT          rtl_a (default), rtl_b or rtl_c: `make -C Scc/Test/rtl board UNIT=rtl_c`.
+#   UNIT          rtl_a (default), rtl_b, rtl_c, rtl_d0, rtl_d or rtl_ds:
+#                 `make -C Scc/Test/rtl board UNIT=rtl_d`. rtl_d0 and rtl_ds are rtl_d.u
+#                 with startReset()/endReset() replaced (0/0 and 1/0; rtl_d.u is 0/1),
+#                 committed as board/rtl_d0_x64.s and board/rtl_ds_x64.s.
 #   RTL_FUNCTION  the NIC's bus:device.function (default 02:00.0, the board's port with the
 #                 cable; the PCI walk would take 01:00.0 first). Empty: the first 10ec:8168.
 #   SCC           a compiler with --start (optional). Unset: the committed text
@@ -54,10 +59,22 @@ unit: $(UNIT_ELF)
 	  board/raw.ld > $(OUT)/rawcheck.txt
 	@echo "rawcheck: ok ($(OUT)/rawcheck.txt)"
 
+# The source of a unit: rtl_d0 and rtl_ds are rtl_d.u with its two reset constants set.
+RESETS_rtl_d0 := 0 0
+RESETS_rtl_ds := 1 0
+SRC := $(if $(RESETS_$(UNIT)),$(OUT)/$(UNIT).u,$(UNIT).u)
+
+$(OUT)/$(UNIT).u: rtl_d.u FORCE
+	mkdir -p $(OUT)
+	set -- $(RESETS_$(UNIT)); awk -v S=$$1 -v E=$$2 \
+	  '/^def startReset/ { print; getline; print "  ret " S; next } \
+	   /^def endReset/ { print; getline; print "  ret " E; next } { print }' rtl_d.u > $@
+
 $(OUT)/$(UNIT).s: board/$(UNIT)_x64.s FORCE
 	mkdir -p $(OUT)
 	if [ -n "$(SCC)" ]; then \
-	  $(SCC) --host raw --start rtl8168 --arch x64 -I ../ping -I . -o $@ $(UNIT).u && \
+	  $(MAKE) --no-print-directory $(SRC) && \
+	  $(SCC) --host raw --start rtl8168 --arch x64 -I ../ping -I . -o $@ $(SRC) && \
 	  { cmp -s $@ board/$(UNIT)_x64.s || echo "note: $(SCC) gives a text other than board/$(UNIT)_x64.s; using it"; }; \
 	else cp board/$(UNIT)_x64.s $@; fi
 
