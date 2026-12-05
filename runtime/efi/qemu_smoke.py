@@ -5,7 +5,7 @@ Usage: runtime/efi/qemu_smoke.py [x64|a64|all] [--wait SECONDS]
                                  [--nic | --nic-page-per-vq | --nic-root-port]
                                  [--gc-dump] [--board-check] [--devmem]
                                  [--unit-out REGEX] [--unit-end KIND:N]
-                                 [--reload-test]
+                                 [--reload-test] [--irq-test]
                                  [--gc-verify | --gc-verify-strict | --gc-verify-neg]
        runtime/efi/qemu_smoke.py --self-test
 
@@ -75,6 +75,13 @@ read the buffer's bytes) and no frame 3 (QEMU completes the blocked request
 with other bytes, so a third frame without the marker may appear, as may
 frames the firmware sent during boot). Run with caching-mode=on
 and caching-mode=off; hello1 must still run.
+
+x64 only, --irq-test: for the image IRQ_SELFTEST=1 build.sh x64 builds
+(.lake/efi/x64-irqtest/), whose stub sends itself interrupts on a vector
+that nothing handles before the unit runs (stub_x64.cc, IrqSelfTest). PASS
+also needs each of them counted and out of service, the self-test's last line
+"failures 0", and the stub's one line for the unhandled vector; the lines
+are printed. hello1 must still run.
 
 x64 only, --board-check: for an image built with BOARD_IOMMU_CHECK=1,
 BOARD_IOMMU_DEVICE=1af4:1041 and BOARD_COUNTDOWN_S=2 (build.sh), whose
@@ -198,6 +205,10 @@ GC_LINE = r"^gc tables: text \[[^\n]*(\ngc tables: [^\n]*)*self-check failures 0
 # every x64 boot but the board check's, 4 MiB by default (DEVMEM_POOL_MB).
 DEVMEM_POOL = r"^devmem: pool ([0-9a-fA-F]+) - ([0-9a-fA-F]+), identity-mapped write-back$"
 DEVMEM_POOL_BYTES = 4 << 20
+# The interrupt self-test (--irq-test, stub_x64.cc IrqSelfTest): its vector
+# and the interrupts it sends.
+IRQ_TEST_VECTOR = 0x50
+IRQ_TEST_SENDS = 3
 LOWER_BUMP_LINE = r"^lower half: bump allocator at ([0-9a-f]+), bounded by ffffffff000: ok$"
 START_BLOCK_LINE = r"^start block at ([0-9a-f]+): version"
 STACK_POOL_LINES = (r"^stack pool: [0-9a-f]+ - [0-9a-f]+, tier-1 classes 16 to 128 KiB\n"
@@ -351,7 +362,8 @@ def self_test():
 
 def image_dir(isa, nic):
     """The directory of the image a run boots: --devmem's own, else the ISA's."""
-    return os.path.join(EFI, isa + ("-devmem" if nic == "devmem" else ""))
+    return os.path.join(EFI, isa + ("-devmem" if nic == "devmem" else "") +
+                        ("-irqtest" if IRQ_TEST else ""))
 
 
 def cmdline(isa, tmp, mon, nic=None, cm=None):
@@ -657,6 +669,21 @@ def gc_verify_check(serial, mode):
     return ok, lines
 
 
+# Set by --irq-test.
+IRQ_TEST = False
+
+
+def irq_test_check(serial):
+    """The IRQ_SELFTEST image's lines: (ok, the lines)."""
+    lines = re.findall(r"^irq(?: selftest)?: [^\n]*$", serial, re.M)
+    want = ["irq selftest: sent %x, counted %x, not in service" % (i, i)
+            for i in range(1, IRQ_TEST_SENDS + 1)] + ["irq selftest: done, failures 0"]
+    once = [l for l in lines if l.startswith("irq: ")]
+    ok = ([l for l in lines if l.startswith("irq selftest: ")] == want and
+          len(once) == 1 and once[0].startswith("irq: vector %x on lapic " % IRQ_TEST_VECTOR))
+    return ok, lines
+
+
 def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
     tmp = tempfile.mkdtemp(prefix="kraken-efi-")
     mon = os.path.join(tmp, "mon.sock")
@@ -695,6 +722,8 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
         after = "\n".join(l for l in after.splitlines() if not l.startswith("gcdump: "))
     if GC_VERIFY:
         after = "\n".join(l for l in after.splitlines() if not l.startswith("gcverify: "))
+    if IRQ_TEST:
+        after = "\n".join(l for l in after.splitlines() if not l.startswith("irq"))
     stable = None not in pcs and max(pcs) - min(pcs) <= 8
     rng = image_range(serial, nic) if isa == "x64" else None
     in_image = rng is not None and None not in pcs and all(rng[0] <= pc < rng[1] for pc in pcs)
@@ -796,6 +825,9 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
     if GC_VERIFY:
         verify_ok, verify_lines = gc_verify_check(serial, GC_VERIFY)
         ok = ok and verify_ok
+    if IRQ_TEST:
+        irq_ok, irq_lines = irq_test_check(serial)
+        ok = ok and irq_ok
     print("%s%s%s: %s (banner %s; output after banner ends %r; pc samples %s; %s)" % (
         isa, " " + nic if board else "", "" if cm is None else " caching-mode=" + cm,
         "PASS" if ok else "FAIL", "seen" if i >= 0 else "MISSING", after[-60:],
@@ -818,6 +850,9 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
     if GC_VERIFY:
         print("--- gc verify, %s (%s) ---\n" % (GC_VERIFY, "ok" if verify_ok else "FAILED") +
               "\n".join(verify_lines))
+    if IRQ_TEST:
+        print("--- interrupt self-test (%s) ---\n" % ("ok" if irq_ok else "FAILED") +
+              "\n".join(irq_lines))
     if not cpu_ok and dis:
         print("--- bytes from pc-4 ---\n" + dis)
     if not ok:
@@ -880,11 +915,18 @@ def main():
             sys.exit("qemu_smoke: --devmem brings its own devices; no --nic*, --gc-dump or "
                      "--board-check")
         nic = "devmem"
+    global IRQ_TEST
+    IRQ_TEST = "--irq-test" in args
+    if IRQ_TEST:
+        args.remove("--irq-test")
+        if nic == "devmem" or board or gc_dump or GC_VERIFY:
+            sys.exit("qemu_smoke: --irq-test has its own image; no --devmem, --board-check, "
+                     "--gc-dump or --gc-verify*")
     which = args[0] if args else "all"
     isas = ["x64", "a64"] if which == "all" else [which]
-    if (nic is not None or gc_dump or GC_VERIFY or board) and isas != ["x64"]:
+    if (nic is not None or gc_dump or GC_VERIFY or board or IRQ_TEST) and isas != ["x64"]:
         sys.exit("qemu_smoke: --nic, --nic-page-per-vq, --nic-root-port, --gc-dump, --gc-verify*, "
-                 "--board-check and --devmem are for x64 only")
+                 "--board-check, --devmem and --irq-test are for x64 only")
     # A function handed out is run under both of intel-iommu's caching modes.
     cms = ["on", "off"] if nic in ("plain", "root-port", "devmem") else [None]
     runs = [(nic, cm) for cm in cms]

@@ -935,7 +935,22 @@ extern "C" [[noreturn]] void TrapStub(uint64_t vector, uint64_t error, uint64_t 
   halt_forever();
 }
 
+// The spurious-interrupt vector (ResetApic). On P6 family and Pentium
+// processors bits 0-3 of the field are hardwired to ones (SDM Vol. 3A 13.9,
+// p. 13-33); a vector whose low nibble is all ones arrives as written on
+// every processor.
+constexpr uint64_t kSpuriousVector = 0xFF;
+
+// Interrupts taken on a vector that nothing handles (InterruptStub), on all
+// CPUs.
+uint64_t gStrayInterrupts = 0;
+
 extern "C" void InterruptStub(uint64_t vector) {
+  if (vector == kSpuriousVector) {
+    // A spurious interrupt sets no in-service bit: return without an EOI
+    // (SDM Vol. 3A 13.9, p. 13-33).
+    return;
+  }
   if (vector == 32) {
     // lapic timer vector
     auto lapic_id = readgsqword(offsetof(Cpu, lapic_id));
@@ -955,6 +970,8 @@ extern "C" void InterruptStub(uint64_t vector) {
     lapic[kLapicTimerInitialCount] = 1;
     lapic[kLapicEndOfInterrupt] = 0;
   } else if (vector > 32) {
+#if defined(KRAKEN_DEBUG) && !KRAKEN_IRQ_SELFTEST
+    // Debug images stop here, for a debugger to look.
     for (;;) {
       auto lapic_id = readgsqword(offsetof(Cpu, lapic_id));
       DisplayString("Unexpected vector ");
@@ -963,6 +980,20 @@ extern "C" void InterruptStub(uint64_t vector) {
       DisplayUint64(lapic_id);
       DisplayString("\n");
     }
+#else
+    // Count it, end it and go on. The EOI clears its in-service bit, which
+    // would otherwise hold off this priority class and those below it, the
+    // timer's included (SDM Vol. 3A 13.8.5, p. 13-31). Said once.
+    auto lapic = (uint32_t* volatile)readgsqword(offsetof(Cpu, lapic));
+    if (__atomic_fetch_add(&gStrayInterrupts, 1, __ATOMIC_RELAXED) == 0) {
+      DisplayString("irq: vector ");
+      DisplayUint64(vector);
+      DisplayString(" on lapic ");
+      DisplayUint64(readgsqword(offsetof(Cpu, lapic_id)));
+      DisplayString(" has no handler: counted and ended (said once)\n");
+    }
+    lapic[kLapicEndOfInterrupt] = 0;
+#endif
   } else {
     for (;;) {
       //SV(vector);
@@ -1403,7 +1434,7 @@ void ResetApic(Cpu* self) {
   wrmsr(kApicBaseMsr, rdmsr(kApicBaseMsr) | (1 << 11));
   // Software enable (shared with the spurious vector register). Map spurious
   // interrupt to dummy isr.
-  self->lapic[kLapicSpuriousVector] = 39 | kLapicSwEnable;
+  self->lapic[kLapicSpuriousVector] = kSpuriousVector | kLapicSwEnable;
   // Map timer to an interrupt, enabling one-shot mode.
   self->lapic[kLapicTimerInitialCount] =
       0;  // cancel (TODO: check this; on vbox we get a timer interrupt a couple
@@ -1418,6 +1449,45 @@ void ResetApic(Cpu* self) {
   // TODO: set up stack switching
   // TODO: make sure the stack is aligned
 }
+
+#if KRAKEN_IRQ_SELFTEST
+/* The interrupt self-test (IRQ_SELFTEST=1, build.sh), on the BSP before the
+   unit runs. It sends itself interrupts (ICR: destination shorthand Self,
+   fixed, edge; SDM Vol. 3A 13.6.1, p. 13-19) on a vector that nothing
+   handles, one at a time, each with interrupts enabled until it is taken.
+   Each must be counted, and its in-service bit (ISR, 0x100 + 0x10 * (v / 32),
+   bit v % 32) clear afterwards. A missing EOI would leave the bit set and
+   hold the next one off, so the count would stop. Lines start
+   "irq selftest: ". */
+static void IrqSelfTest(Cpu* self) {
+  constexpr uint32_t kVector = 0x50;
+  constexpr uint64_t kSends = 3;
+  constexpr uint32_t kLapicInService = 0x100 >> 2;
+  uint32_t failures = 0;
+  uint64_t before = __atomic_load_n(&gStrayInterrupts, __ATOMIC_RELAXED);
+  for (uint64_t i = 1; i <= kSends; ++i) {
+    self->lapic[kLapicInterruptCommand0] = kVector | (1 << 14) | (1 << 18);
+    __asm__ volatile("sti" ::: "memory");
+    for (uint64_t spin = 0; spin < 100000000 &&
+                            __atomic_load_n(&gStrayInterrupts, __ATOMIC_RELAXED) < before + i;
+         ++spin) {
+      _mm_pause();
+    }
+    disable_interrupts();
+    uint64_t got = __atomic_load_n(&gStrayInterrupts, __ATOMIC_RELAXED) - before;
+    bool in_service = (self->lapic[kLapicInService + 4 * (kVector / 32)] >> (kVector % 32)) & 1;
+    DisplayString("irq selftest: sent ");
+    DisplayUint64(i);
+    DisplayString(", counted ");
+    DisplayUint64(got);
+    DisplayString(in_service ? ", in service: BAD\n" : ", not in service\n");
+    if (got != i || in_service) ++failures;
+  }
+  DisplayString("irq selftest: done, failures ");
+  DisplayUint64(failures);
+  DisplayString("\n");
+}
+#endif
 
 // CpuEntryPoint starts with interrupts off.
 // If CpuEntryPoint exits, we turn interrupts on and enter the idle loop.
@@ -1456,6 +1526,9 @@ extern "C" void CpuEntryPoint(Cpu* self) {
     DisplayString("BSP entry point\n");
     ResetApic(self);
     self->lapic[kLapicTimerInitialCount] = 1;  // arm timer
+#if KRAKEN_IRQ_SELFTEST
+    IrqSelfTest(self);
+#endif
   }
   DebugSetActiveStatus();
   if (self->is_bsp) {
