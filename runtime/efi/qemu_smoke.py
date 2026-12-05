@@ -6,6 +6,7 @@ Usage: runtime/efi/qemu_smoke.py [x64|a64|all] [--wait SECONDS]
                                  [--gc-dump] [--board-check] [--devmem]
                                  [--unit-out REGEX] [--unit-end KIND:N]
                                  [--reload-test] [--irq-test | --irq-test-pf]
+                                 [--park-calls N]
                                  [--gc-verify | --gc-verify-strict | --gc-verify-neg]
        runtime/efi/qemu_smoke.py --self-test
 
@@ -30,7 +31,10 @@ did is what it must do (below), and the CPU is where the stub leaves it:
   --unit-end expects it; a return to the firmware leaves the image and
   FAILs.
 x64 also needs the stub's line saying whether the CPU has AVX (irq_x64.h),
-which it prints.
+which it prints. --park-calls N (x64), for an image built with
+PARK_TEST_TICKS and a unit that parks: the stub's line at the unit's exit
+must say the unit called scc_rt_park N times; it is printed, with the
+spurious wakes.
 
 x64 only, a modern virtio-net function for the stub to find (pci_x64.cc),
 with a fixed MAC address, no option ROM (romfile=) and no network behind
@@ -229,7 +233,8 @@ MIRROR_LINES = (r"^lower half: highest physical address in the memory map [0-9a-
 # start; then the unit's terminal line (TERMINAL_LINE) must end it.
 AFTER_BANNER = {"x64": r"\b%d total CPUs online\s+EnterRuntime\(\) on BSP\s*BSP entry point\s+"
                 r"thread: TCB [0-9a-f]+, stack [0-9a-f]+ - [0-9a-f]+\s+"
-                r"(?:stack(?: grow(?: \(tier 2\))?)?: [^\n]*\s+)*" % X64_CPUS, "a64": r"^$"}
+                r"(?:stack(?: grow(?: \(tier 2\))?)?: [^\n]*\s+)*(?:park: [^\n]*\s+)?" % X64_CPUS,
+                "a64": r"^$"}
 # The windows of thread-private memory (stub/windows_x64.h): the unit's
 # thread's TCB in the TCB window, its stack and the stack pool in the stack
 # window.
@@ -678,6 +683,9 @@ def gc_verify_check(serial, mode):
     return ok, lines
 
 
+# Set by --park-calls.
+PARK_CALLS = None
+
 # Set by --irq-test ("plain") and --irq-test-pf ("pf").
 IRQ_TEST = None
 
@@ -857,6 +865,13 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
     if IRQ_TEST:
         irq_ok, irq_lines = irq_test_check(serial)
         ok = ok and irq_ok
+    park_line = None
+    if PARK_CALLS is not None:
+        pk = re.search(r"^park: calls ([0-9a-f]+), spurious wakes [0-9a-f]+$", serial, re.M)
+        park_line = pk.group(0) if pk else "park line MISSING"
+        if pk is None or int(pk.group(1), 16) != PARK_CALLS:
+            park_line += "\nWRONG: expected %d calls" % PARK_CALLS
+            ok = False
     print("%s%s%s: %s (banner %s; output after banner ends %r; pc samples %s; %s)" % (
         isa, " " + nic if board else "", "" if cm is None else " caching-mode=" + cm,
         "PASS" if ok else "FAIL", "seen" if i >= 0 else "MISSING", after[-60:],
@@ -883,6 +898,8 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
     if IRQ_TEST:
         print("--- interrupt self-test (%s) ---\n" % ("ok" if irq_ok else "FAILED") +
               "\n".join(irq_lines))
+    if park_line:
+        print("--- park ---\n" + park_line)
     if not cpu_ok and dis:
         print("--- bytes from pc-4 ---\n" + dis)
     if not ok:
@@ -945,7 +962,11 @@ def main():
             sys.exit("qemu_smoke: --devmem brings its own devices; no --nic*, --gc-dump or "
                      "--board-check")
         nic = "devmem"
-    global IRQ_TEST
+    global IRQ_TEST, PARK_CALLS
+    if "--park-calls" in args:
+        k = args.index("--park-calls")
+        PARK_CALLS = int(args[k + 1], 0)
+        del args[k:k + 2]
     for flag, mode in (("--irq-test", "plain"), ("--irq-test-pf", "pf")):
         if flag in args:
             IRQ_TEST = mode

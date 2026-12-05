@@ -31,6 +31,10 @@
 #         IRQ_SELFTEST=2, into .lake/efi/x64-irqpf/, ends that self-test
 #         with a page fault in an interrupt handler, for qemu_smoke.py
 #         --irq-test-pf.
+# PARK_TEST_TICKS=K (x64; default 0, off) makes the BSP's timer interrupt
+#         unpark the unit's main thread every K ticks, for a unit that parks
+#         (scc_rt_park); with RAW_UNIT, the image's output path stays the
+#         same.
 # DEBUG=1 builds the debug images instead, into .lake/efi/<isa>-debug/: -O0,
 #         DWARF kept in the PE (lld-link /debug:dwarf; gdb reads it, a PDB
 #         would not do), and KRAKEN_DEBUG, which makes the stub wait for a
@@ -166,6 +170,10 @@ esac
 DEVMEM_SELFTEST=${DEVMEM_SELFTEST:-0}
 case "$DEVMEM_SELFTEST" in 0|1) ;; *) echo "DEVMEM_SELFTEST: 0 or 1, not $DEVMEM_SELFTEST" >&2; exit 2 ;; esac
 IRQ_SELFTEST=${IRQ_SELFTEST:-0}
+PARK_TEST_TICKS=${PARK_TEST_TICKS:-0}
+if ! [[ "$PARK_TEST_TICKS" =~ ^[0-9]{1,6}$ ]]; then
+  echo "PARK_TEST_TICKS: 0 to 999999, not $PARK_TEST_TICKS" >&2; exit 2
+fi
 case "$IRQ_SELFTEST" in 0|1|2) ;; *) echo "IRQ_SELFTEST: 0, 1 or 2, not $IRQ_SELFTEST" >&2; exit 2 ;; esac
 case "$DEVMEM_POOL_MB" in
   [1-9]|[1-5][0-9]|6[0-4]) ;;
@@ -281,6 +289,7 @@ isa_config() {
       d=$d-irqpf
     fi
     cflags+=("-DKRAKEN_IRQ_SELFTEST=$IRQ_SELFTEST")
+    cflags+=("-DKRAKEN_PARK_TEST_TICKS=$((10#$PARK_TEST_TICKS))")
     cflags+=("-DKRAKEN_AP_ENTRY=\"$d/ap_entry.bin\"")
     # stub_x64.cc embeds the raw unit (RawUnit).
     cflags+=("-DKRAKEN_RAW_UNIT=\"$RAW_UNIT\"")

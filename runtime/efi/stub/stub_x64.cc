@@ -991,6 +991,14 @@ static __attribute__((noinline)) uint64_t DeepFrame(uint64_t floor) {
 }
 #endif
 
+#if KRAKEN_PARK_TEST_TICKS
+// PARK_TEST_TICKS=k (build.sh): the BSP's timer interrupt unparks the unit's
+// main thread every k ticks, as a device's handler would (scc_rt_unpark,
+// runtime_x64.cc).
+SccTcb* gParkTestThread = nullptr;
+uint64_t gParkTestTicks = 0;
+#endif
+
 extern "C" void InterruptStub(uint64_t vector) {
 #if KRAKEN_IRQ_SELFTEST
   if (vector == 0x51 || vector == 0x52) {
@@ -1031,6 +1039,12 @@ extern "C" void InterruptStub(uint64_t vector) {
       // DV(ever_tripped);
       // DV(((uint64_t*)bfi::video_base)[318]);
     }
+#if KRAKEN_PARK_TEST_TICKS
+    if (lapic_id == gCpus[0].lapic_id && gParkTestThread != nullptr &&
+        ++gParkTestTicks % KRAKEN_PARK_TEST_TICKS == 0) {
+      SccRtUnpark(gParkTestThread);
+    }
+#endif
     lapic[kLapicTimerInitialCount] = 1;
     lapic[kLapicEndOfInterrupt] = 0;
   } else if (vector > 32 && IrqDispatch(vector)) {
@@ -1675,6 +1689,9 @@ extern "C" void CpuEntryPoint(Cpu* self) {
       return;
     }
     auto* tcb = AllocThread(gRawUnitEntry, gStartBlock);
+#if KRAKEN_PARK_TEST_TICKS
+    gParkTestThread = tcb;
+#endif
 #if KRAKEN_IRQ_SELFTEST
     // After the thread's line, so that IRQ_SELFTEST=2's trap ends the run
     // as a unit's would.

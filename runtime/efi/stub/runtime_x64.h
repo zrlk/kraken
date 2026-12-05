@@ -261,4 +261,8 @@ struct SccStartBlock;  // start.h
 SccTcb* AllocThread(const void* entry, const SccStartBlock* start);
 void EnterThread(SccTcb* tcb);
 
+/* scc_rt_unpark(t) (slot 4, runtime_x64.cc): sets t's park permit with a
+   release store; the kernel may call it from an interrupt handler. */
+KRAKEN_SCC_ABI void SccRtUnpark(SccTcb* t);
+
 #endif  // KRAKEN_EFI_RUNTIME_X64_H_
