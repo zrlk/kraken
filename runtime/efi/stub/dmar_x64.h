@@ -73,13 +73,29 @@ bool DmarReservedOverlaps(uint64_t lo, uint64_t hi);
 bool DmarPrepareRange(DmarDomain* d, uint64_t lo, uint64_t hi);
 
 // Maps [lo, hi) (whole pages, inside the prepared range) for d's device at
-// the same addresses (bus address = physical address), readable and
-// writable: writes the leaf entries, writes them back to memory if the
-// unit does not snoop, flushes its write buffers if it has to, and with
-// caching mode invalidates the IOTLB for the range (VT-d 6.1), as DmarUnmap
-// does. Returns false,
-// changing nothing, if the range is not inside the prepared range.
-bool DmarMapIdentity(DmarDomain* d, uint64_t lo, uint64_t hi);
+// the same addresses (bus address = physical address), readable, and
+// writable if `writable`: writes the leaf entries (R, or R and W; the
+// tables above them stay readable and writable, so the leaf alone decides,
+// VT-d 3.7.1), writes them back to memory if the unit does not snoop,
+// flushes its write buffers if it has to, then invalidates the IOTLB for
+// the range as DmarUnmap does, with draining, and waits:
+// - always, if any page of the range was mapped already with the other
+//   permission. Taking W away needs it to take effect (VT-d 11.4.2, CAP.CM:
+//   decreasing the effective permissions requires an invalidation); with
+//   draining, a write the unit had already translated has landed when this
+//   returns. Giving W back needs it too, or a stale read-only translation
+//   may block a write. VT-d 6.5.3.4 (Optional Invalidation) lets software
+//   skip that one where every request using the entry can recover from the
+//   fault; it is written for first-level entries and applies here only by
+//   analogy, and the devices here cannot recover, so it is not skipped;
+// - with caching mode, always: the unit may cache not-present entries
+//   (VT-d 6.1);
+// - else (not present to present without caching mode) never.
+// A device write to a page mapped without W is blocked and recorded as a
+// fault with reason 5h (VT-d 7.1.3, LGN.2); PollDmarFaults prints it.
+// Returns false, changing nothing, if the range is not inside the prepared
+// range.
+bool DmarMapIdentity(DmarDomain* d, uint64_t lo, uint64_t hi, bool writable);
 
 // Ends d's device's access to [lo, hi): clears the leaf entries, writes them
 // back, flushes write buffers, then invalidates the IOTLB with draining and

@@ -70,16 +70,18 @@ DEVMEM_CHECKS of the self-test's lines ok and its last line "failures 0":
 frames 1 and 2 sent from mapped memory (the used ring written), the
 refusals, the second device's unmap leaving the first's mapping, and after
 the buffer's unmap a DMA read fault from the function at the buffer's
-address; and in the capture frames 1 and 2 with their markers (the device
-read the buffer's bytes) and no frame 3 (QEMU completes the blocked request
-with other bytes, so a third frame without the marker may appear, as may
-frames the firmware sent during boot). Run with caching-mode=on
+address; then, the buffer mapped again read-only, frame 4 sent with no
+fault, and a second map of it refused, also through another handle with
+the function's domain; and in the capture frames 1, 2 and 4 with their
+markers (the device read the buffer's bytes) and no frame 3 (QEMU completes
+the blocked request with other bytes, so a frame without the marker may
+appear, as may frames the firmware sent during boot). Run with caching-mode=on
 and caching-mode=off; hello1 must still run.
 
 x64 only, --board-check: for an image built with BOARD_IOMMU_CHECK=1,
 BOARD_IOMMU_DEVICE=1af4:1041 and BOARD_COUNTDOWN_S=2 (build.sh), whose
 read-outs screen (A1-A18) must come first, with its countdown, and whose
-DMA test screen (C1-C14) must come last; it checks the IOMMU setup on
+DMA test screen (C1-C17) must come last; it checks the IOMMU setup on
 the virtio-net function, shows the summary screen and halts instead of
 running the unit. Two machines: (1) q35 as above with the device behind a
 pcie-root-port, where QEMU's one remapping unit covers the display too, so
@@ -93,7 +95,11 @@ DMA test must say it did not run (no unit set up), on the second it must
 find a read fault from the controller's source id at one of its rings
 (C1-C10); then, with its structures in device memory created and mapped
 by the kernel routines (C11-C14), its No Op must complete with no fault,
-and after the command ring's unmap its next read must fault at the ring.
+and after the command ring's unmap its next read must fault at the ring;
+then on a fresh run (C15-C17), with the command ring mapped read-only its
+No Op must complete with no fault, and with the event ring mapped read-only
+the next event's write must fault (reason 05, a write, at the event ring)
+and leave the event unwritten.
 The summary lines are printed. The mirrored lower half's self-test is not
 required: the check halts before it runs.
 
@@ -191,7 +197,7 @@ NIC_MAC = "52:54:00:12:34:56"
 NIC_DEVICE = ("virtio-net-pci,disable-legacy=on,iommu_platform=on,romfile=,mac=" + NIC_MAC)
 # The device-memory self-test (--devmem): the ok lines it prints when
 # nothing fails, and the marker its frames carry, then a digit.
-DEVMEM_CHECKS = 41
+DEVMEM_CHECKS = 49
 DEVMEM_MARKER = b"kraken devmem selftest frame "
 GC_LINE = r"^gc tables: text \[[^\n]*(\ngc tables: [^\n]*)*self-check failures 0$"
 # The device-memory pool (stub/devmem_x64.h, DevMemReservePool), reserved on
@@ -553,7 +559,7 @@ def board_check(serial, nic):
                     text, re.M) is not None and
           re.search(r"^A14 phase A: done, nothing written$", text, re.M) is not None and
           re.search(r"^KRAKEN BOARD IOMMU CHECK  firmware IA32_PAT [0-9a-f]{16}$", text, re.M) is not None and
-          re.search(r"next screen in 01 s", serial) is not None and dma == list(range(1, 15)))
+          re.search(r"next screen in 01 s", serial) is not None and dma == list(range(1, 18)))
     if nic == "board-shared":
         ok = ok and "SAME AS DISPLAY: not enabled" in text and \
             re.search(r"^I12 .* translation off$", text, re.M) is not None and \
@@ -561,7 +567,8 @@ def board_check(serial, nic):
                       text, re.M) is not None and \
             re.search(r"^C10 C-RESULT: NOT RUN at C2: the IOMMU check set up no unit$",
                       text, re.M) is not None and \
-            re.search(r"^C14 M-RESULT: NOT RUN: the first part did not run$", text, re.M) is not None
+            re.search(r"^C14 M-RESULT: NOT RUN: the first part did not run$", text, re.M) is not None and \
+            re.search(r"^C17 R-RESULT: NOT RUN: the parts before did not run$", text, re.M) is not None
     else:
         # C12's numbers are decimal: type 33, a Command Completion Event
         # (xHCI 6.4.2.2), code 1 success.
@@ -580,6 +587,12 @@ def board_check(serial, nic):
             re.search(r"^C13 after the ring's unmap, first xHCI fault: [0-9a-f]{12} read \(command ring\)$",
                       text, re.M) is not None and \
             re.search(r"^C14 M-RESULT: PASS: mapped DMA worked, and the unmap blocked it$",
+                      text, re.M) is not None and \
+            re.search(r"^C15 command ring read-only: event type / code / faults: 33 / 1 / 0 "
+                      r"\(completed\)$", text, re.M) is not None and \
+            re.search(r"^C16 event ring read-only: first xHCI fault / event: [0-9a-f]{12} write "
+                      r"reason 05 \(event ring\) / not written$", text, re.M) is not None and \
+            re.search(r"^C17 R-RESULT: PASS: read-only DMA worked, and a write to it was blocked$",
                       text, re.M) is not None
     return ok, lines
 
@@ -607,7 +620,7 @@ def devmem_check(serial, pcap):
     marked = [f[f.find(DEVMEM_MARKER) + len(DEVMEM_MARKER):][:1] for f in pcap_frames(pcap)
               if DEVMEM_MARKER in f]
     ok = (len(oks) == DEVMEM_CHECKS and not any(l.endswith("FAILED") for l in lines) and
-          "devmem selftest: done, failures 0" in lines and marked == [b"1", b"2"])
+          "devmem selftest: done, failures 0" in lines and marked == [b"1", b"2", b"4"])
     frames = pcap_frames(pcap)
     return ok, lines + ["capture: %d frames, %d with the marker, numbered %s" % (
         len(frames), len(marked), ",".join(m.decode(errors="replace") for m in marked)),
@@ -720,10 +733,15 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
     board = nic is not None and nic.startswith("board-")
     unit_ok, unit_lines = True, []
     if board:
-        expected = r"\nC14 M-RESULT: [^\n]*$"
+        expected = r"\nC17 R-RESULT: [^\n]*$"
     elif isa == "x64":
         kind, value = UNIT["end"]
-        expected = AFTER_BANNER[isa] + TERMINAL_LINE[kind](value) + "$"
+        # With a remapping unit set up (its poll before the unit runs is
+        # printed), the unit's end polls it again (runtime_x64.cc, HaltUnit),
+        # after the terminal line: no fault.
+        end_poll = (r"\s+dmar: faults at the unit's end: 0" if re.search(
+            r"^dmar: faults before the unit runs: ", serial, re.M) else "")
+        expected = AFTER_BANNER[isa] + TERMINAL_LINE[kind](value) + end_poll + "$"
         unit_ok, unit_lines = unit_check(frames, frame_errors, UNIT)
     else:
         expected = AFTER_BANNER[isa]

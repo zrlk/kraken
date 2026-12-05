@@ -159,6 +159,9 @@ bool FindXhci(PciFunctionId* x) {
 // A second device object, for a function the test never drives: only its
 // domain matters.
 alignas(64) uint64_t gSecondObject[8] = {kDeviceObjectMagic};
+// A third, given the virtio-net function's own domain: a second handle for
+// the function, for the same-domain refusal.
+alignas(64) uint64_t gThirdObject[8] = {kDeviceObjectMagic};
 
 }  // namespace
 
@@ -323,6 +326,32 @@ void DevMemSelfTest(const VirtioNetFn& fn, uint64_t dev) {
   DisplayString("devmem selftest: frame 3: used index now ");
   DisplayUint64(nic.used->idx);
   DisplayString("\n");
+
+  // (c) The buffer mapped again, read-only (DevMemMapFor, which slot 15
+  // calls with writable set). The device only reads a buffer it sends, so
+  // frame 4 goes out with no fault. The unmap above invalidated the IOTLB,
+  // so the device's first access walks the read-only entry.
+  Check(DevMemMapFor(dev, buf, false) == buf, "map of the buffer read-only");
+  uint16_t used_before = nic.used->idx;
+  Send(nic, 4);
+  sent = WaitFor([&] { return nic.used->idx == static_cast<uint16_t>(used_before + 1); }, 2000);
+  Check(sent, "frame 4: sent from the read-only buffer (the device only reads it)");
+  Check(PollDmarFaults("devmem selftest: frame 4, buffer read-only") == 0,
+        "frame 4: no DMA fault");
+  Check(DevMemMapFor(dev, buf, true) == 0 && Map(dev, buf) == 0,
+        "map of the read-only buffer again for the device, writable or by slot 15: 0");
+  // A third handle with the function's own domain: the two would share its
+  // entries, so the buffer, live there through dev, is refused through it.
+  DmarDomain* own = DmarDomainOf({fn.segment, fn.bus, fn.dev, fn.fn});
+  uint64_t third = reinterpret_cast<uint64_t>(gThirdObject);
+  if (own != nullptr) DevMemAddDevice(third, own);
+  Check(own != nullptr && DevMemMapFor(third, buf, false) == 0 && Map(third, buf) == 0,
+        "map of it through another handle with the function's domain: 0");
+  Unmap(dev, buf);
+  Check(DevMemRefusedUnmaps() == refused + 3, "unmap of the read-only buffer");
+  Check(own != nullptr && Map(third, buf) == buf, "after that unmap, the other handle maps it");
+  if (own != nullptr) Unmap(third, buf);
+  Check(DevMemRefusedUnmaps() == refused + 3, "and unmaps it");
 
   // The heap budget (R6.8): lowered to the use plus two pages' worth of
   // cells. A page then a page fit; two pages after the first, or a page

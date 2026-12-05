@@ -22,7 +22,8 @@
  * What a bus word is: the address of the memory it maps (bus address =
  * virtual address = physical address), so a device's second-stage table maps
  * device memory at the same addresses. One allocation may be mapped for up
- * to kDevMemMapsPerAlloc devices at a time, at most once for each.
+ * to kDevMemMapsPerAlloc devices at a time, at most once for each and once
+ * per translation domain, each mapping writable by its device or read-only.
  *
  * The heap budget (R6.8): a creation is charged to the heap counter
  * scc_rt_alloc uses (runtime_x64.h, HeapCharge), its bytes as 16-byte
@@ -79,9 +80,21 @@ KRAKEN_SCC_ABI uint64_t SccRtDevmemCreate(uint64_t dev, uint64_t bytes, uint64_t
    `base` for the device `dev` and returns its bus word (= base). Returns 0,
    mapping nothing, if dev is not a device handle or has no translation
    domain, base is not exactly the start of an allocation, the allocation is
-   mapped for dev already, or for kDevMemMapsPerAlloc devices. Any device may
-   map any allocation, whichever device it was created for. */
+   mapped for dev already, for kDevMemMapsPerAlloc devices, or through
+   another device handle with the same translation domain. Any device may
+   map any allocation, whichever device it was created for. The device may
+   read and write it: DevMemMapFor(dev, base, true). */
 KRAKEN_SCC_ABI uint64_t SccRtDevmemMap(uint64_t dev, uint64_t base);
+
+// What slot 15 does, with the direction given: the device may read the
+// allocation, and write it only if `writable`. A device write to an
+// allocation mapped without it is blocked by the IOMMU and recorded as a
+// DMA fault (dmar_x64.h, DmarMapIdentity); reads work either way. The
+// direction belongs to this mapping: unmap ends it whatever it is, and a
+// later map chooses again. Two handles with one translation domain share
+// its entries, so an allocation live in a domain through one handle is
+// refused through another.
+uint64_t DevMemMapFor(uint64_t dev, uint64_t base, bool writable);
 
 /* scc_rt_devmem_unmap (slot 16): ends the mapping of bus word `bus` for the
    device `dev`. On return the device can no longer reach the memory (the

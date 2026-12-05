@@ -424,6 +424,14 @@ struct DmaResult {
   uint64_t m_trb = 0;               // the command TRB it completes
   uint64_t m_faults = 0;            // faults during the mapped run
   uint64_t m_before = 0;            // faults before the run after the unmap
+  // C15-C17: read-only mappings.
+  const char* r_why = nullptr;      // why they did not run, if not
+  bool r_ran = false;
+  uint32_t r_type = 0, r_code = 0;  // of the event for the C15 No Op
+  uint64_t r_trb = 0;
+  uint64_t r_faults = 0;            // faults during the C15 run
+  uint64_t r_before = 0;            // faults before the C16 No Op
+  bool r_cycle = false;             // the C16 event's cycle bit
 };
 
 // The xHCI's device object, for the device-memory routines (its first word
@@ -439,6 +447,34 @@ bool HaltAndReset(const Xhci& h) {
   return WaitFor([&] {
     return (h.r32(h.op) & kUsbCmdReset) == 0 && (h.r32(h.op + 4) & kUsbStsNotReady) == 0;
   }, 1000);
+}
+
+// After a reset: bus mastering on, the structures in device memory given
+// to the controller, run, and the doorbell for the command ring's first
+// TRB; waits up to 100 ms for the first event's cycle bit (6.4.2.2), set
+// once the controller wrote it.
+void StartMappedRun(const PciFunctionId& x, const Xhci& h, uint64_t dcbaa, uint64_t ring,
+                    uint64_t erst, uint64_t events) {
+  StartBusMastering(x.segment, x.bus, x.dev, x.fn);
+  h.w32(h.op + 0x38, 0);         // CONFIG: no device slots
+  h.w64(h.op + 0x30, dcbaa);     // DCBAAP
+  h.w64(h.op + 0x18, ring | 1);  // CRCR, ring cycle state 1
+  uint64_t ir = h.rt + 0x20;     // interrupter 0
+  h.w32(ir + 0x08, 1);           // ERSTSZ
+  h.w64(ir + 0x18, events);      // ERDP
+  h.w64(ir + 0x10, erst);        // ERSTBA
+  h.w32(h.op, kUsbCmdRun);
+  WaitFor([&] { return (h.r32(h.op + 4) & kUsbStsHalted) == 0; }, 100);
+  h.w32(h.db, 0);
+  auto* ev32 = reinterpret_cast<volatile uint32_t*>(events);
+  WaitFor([&] { return (ev32[3] & 1) != 0; }, 100);
+}
+
+// Stops the controller and turns its bus mastering off.
+void StopController(const PciFunctionId& x, const Xhci& h) {
+  h.w32(h.op, 0);
+  auto* command = reinterpret_cast<volatile uint16_t*>(EcamFunction(x.segment, x.bus, x.dev, x.fn) + 0x04);
+  *command = *command & ~kPCICommandBusMasterEnable;
 }
 
 // C11-C14: the controller again, its structures now in device memory that
@@ -498,19 +534,7 @@ void RunMappedTest(const PciFunctionId& x, const Xhci& h, DmaResult& d) {
     d.m_why = "the controller did not halt and reset";
     return;
   }
-  StartBusMastering(x.segment, x.bus, x.dev, x.fn);
-  h.w32(h.op + 0x38, 0);         // CONFIG: no device slots
-  h.w64(h.op + 0x30, dcbaa);     // DCBAAP
-  h.w64(h.op + 0x18, ring | 1);  // CRCR, ring cycle state 1
-  uint64_t ir = h.rt + 0x20;     // interrupter 0
-  h.w32(ir + 0x08, 1);           // ERSTSZ
-  h.w64(ir + 0x18, events);      // ERDP
-  h.w64(ir + 0x10, erst);        // ERSTBA
-  h.w32(h.op, kUsbCmdRun);
-  WaitFor([&] { return (h.r32(h.op + 4) & kUsbStsHalted) == 0; }, 100);
-  h.w32(h.db, 0);
-  // The event (6.4.2.2): its cycle bit set once the controller wrote it.
-  WaitFor([&] { return (ev32[3] & 1) != 0; }, 100);
+  StartMappedRun(x, h, dcbaa, ring, erst, events);
   d.m_type = (ev32[3] >> 10) & 0x3F;
   d.m_code = ev32[2] >> 24;
   d.m_trb = ev32[0] | uint64_t{ev32[1]} << 32;
@@ -522,11 +546,51 @@ void RunMappedTest(const PciFunctionId& x, const Xhci& h, DmaResult& d) {
   d.m_before = DmarResults().faults;
   h.w32(h.db, 0);
   WaitMsec(100);
-  h.w32(h.op, 0);
-  auto* command = reinterpret_cast<volatile uint16_t*>(EcamFunction(x.segment, x.bus, x.dev, x.fn) + 0x04);
-  *command = *command & ~kPCICommandBusMasterEnable;
+  StopController(x, h);
   PollDmarFaults("after the unmap");
   d.m_ran = true;
+
+  // C15-C17: read-only mappings (DevMemMapFor without writable), on a
+  // fresh run. The controller only reads its command ring, so with the
+  // ring read-only its No Op must complete with no fault. It writes its
+  // event ring: with that read-only, the event write must fault (reason
+  // 5h, a write, VT-d 7.1.3) and the event must not land. The controller
+  // wrote the event ring's page in C12 and C15, so the unit may hold a
+  // writable translation of it: the unmap before the read-only map must
+  // have invalidated it, or the write would pass.
+  Step("C15 command ring read-only, reset, run, No Op");
+  if (DevMemMapFor(dev, ring, false) != ring) {
+    d.r_why = "the command ring's read-only map failed";
+    return;
+  }
+  for (int i = 0; i < 1024; ++i) ring32[i] = 0;
+  for (int i = 0; i < 1024; ++i) ev32[i] = 0;
+  ring32[3] = (23u << 10) | 1;  // No Op, cycle 1
+  if (!HaltAndReset(h)) {
+    d.r_why = "the controller did not halt and reset";
+    return;
+  }
+  StartMappedRun(x, h, dcbaa, ring, erst, events);
+  d.r_type = (ev32[3] >> 10) & 0x3F;
+  d.r_code = ev32[2] >> 24;
+  d.r_trb = ev32[0] | uint64_t{ev32[1]} << 32;
+  d.r_faults = PollDmarFaults("command ring read-only");
+
+  Step("C16 event ring read-only, No Op");
+  SccRtDevmemUnmap(dev, events);
+  if (DevMemMapFor(dev, events, false) != events) {
+    StopController(x, h);
+    d.r_why = "the event ring's read-only map failed";
+    return;
+  }
+  ring32[7] = (23u << 10) | 1;  // the next TRB: No Op, cycle 1
+  d.r_before = DmarResults().faults;
+  h.w32(h.db, 0);
+  WaitMsec(100);
+  d.r_cycle = (ev32[7] & 1) != 0;  // the second event's cycle bit
+  StopController(x, h);
+  PollDmarFaults("event ring read-only");
+  d.r_ran = true;
 }
 
 // Runs the test; prints only progress lines (the screen comes after).
@@ -770,6 +834,50 @@ void DmaTest(const PciWalk& w, bool unit_ready) {
     DisplayString("FAIL: no read fault at the command ring after its unmap");
   } else {
     DisplayString("PASS: mapped DMA worked, and the unmap blocked it");
+  }
+  Line(15, "command ring read-only: event type / code / faults:", "C");
+  bool r_completed = d.r_ran && d.r_type == 33 && d.r_code == 1 && d.r_trb == d.m_ring;
+  if (d.r_ran) {
+    Dec(d.r_type);
+    DisplayString(" / ");
+    Dec(d.r_code);
+    DisplayString(" / ");
+    Dec(d.r_faults);
+    DisplayString(r_completed ? " (completed)" : " (NOT COMPLETED)");
+  } else {
+    DisplayString(d.r_why != nullptr ? d.r_why : "not run");
+  }
+  Line(16, "event ring read-only: first xHCI fault / event:", "C");
+  bool r_blocked = false;
+  for (uint64_t i = d.r_before; d.r_ran && i < r.faults && i < 8; ++i) {
+    uint64_t hi = r.records[i][0], lo = r.records[i][1];
+    if ((hi & 0xFFFF) != SourceId(x)) continue;
+    uint64_t reason = (hi >> 32) & 0xFF;
+    bool write = ((hi >> 62) & 1) == 0;
+    r_blocked = (lo & ~0xFFFull) == d.m_events && write && reason == 5;
+    Hex(lo & ~0xFFFull, 12);
+    DisplayString(write ? " write" : " read");
+    DisplayString(" reason ");
+    Hex(reason, 2);
+    DisplayString((lo & ~0xFFFull) == d.m_events ? " (event ring)" : "");
+    break;
+  }
+  if (!d.r_ran) {
+    DisplayString(d.r_why != nullptr ? d.r_why : "not run");
+  } else {
+    if (d.r_before == r.faults || d.r_before >= 8) DisplayString("NONE");
+    DisplayString(d.r_cycle ? " / LANDED" : " / not written");
+  }
+  Line(17, "R-RESULT:", "C");
+  if (!d.r_ran) {
+    DisplayString("NOT RUN: ");
+    DisplayString(d.r_why != nullptr ? d.r_why : "the parts before did not run");
+  } else if (!r_completed || d.r_faults != 0) {
+    DisplayString("FAIL: the No Op with a read-only command ring did not complete cleanly");
+  } else if (!r_blocked || d.r_cycle) {
+    DisplayString("FAIL: the event write to the read-only event ring was not blocked");
+  } else {
+    DisplayString("PASS: read-only DMA worked, and a write to it was blocked");
   }
   DisplayString("\n");
 }
