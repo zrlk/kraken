@@ -152,6 +152,7 @@ isr_stub:
   mov r8, [rsp + 16]   ; rip
   mov r9, cr2
   and rsp, -16
+  cld                  ; the convention wants DF clear (isr_standard_stub)
   sub rsp, 32          ; the callee's shadow space
   call TrapStub
   jmp $
@@ -234,6 +235,7 @@ isr_page_fault:
   mov rcx, cr2
   mov rdx, [rsp + 0x60 + 64]  ; the error code
   mov r8, [rsp + 0x60 + 72]   ; rip
+  cld                  ; the convention wants DF clear; iretq restores RFLAGS
   sub rsp, 32          ; the callee's shadow space
   call StackPageFault
   add rsp, 32
