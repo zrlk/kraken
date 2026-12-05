@@ -266,7 +266,7 @@ isa_config() {
   # with x64_mmu.cc, runtime_x64.cc and pci_x64.cc on x64.
   srcs=(stub debug "stub_$1")
   if [ "$1" = x64 ]; then
-    srcs+=(x64_mmu runtime_x64 stack_x64 pci_x64 dmar_x64 devmem_x64 board_check_x64 gctab_x64 gcroots_x64)
+    srcs+=(x64_mmu runtime_x64 stack_x64 pci_x64 dmar_x64 devmem_x64 board_check_x64 gctab_x64 gcroots_x64 irq_x64)
     if [ "$GC_VERIFY" != 0 ]; then
       srcs+=(gcmark_x64)
     fi

@@ -29,6 +29,8 @@ did is what it must do (below), and the CPU is where the stub leaves it:
   (entry.asm isr_stub, stub_x64.cc TrapStub), which FAILs unless
   --unit-end expects it; a return to the firmware leaves the image and
   FAILs.
+x64 also needs the stub's line saying whether the CPU has AVX (irq_x64.h),
+which it prints.
 
 x64 only, a modern virtio-net function for the stub to find (pci_x64.cc),
 with a fixed MAC address, no option ROM (romfile=) and no network behind
@@ -80,7 +82,9 @@ x64 only, --irq-test: for the image IRQ_SELFTEST=1 build.sh x64 builds
 (.lake/efi/x64-irqtest/), whose stub sends itself interrupts on a vector
 that nothing handles before the unit runs (stub_x64.cc, IrqSelfTest). PASS
 also needs each of them counted and out of service, a handler that used the
-interrupt stack to within a page of its bottom (128 KiB) and returned, the
+interrupt stack to within a page of its bottom (128 KiB) and returned, a
+handler registered on vector 0x40 run once per interrupt sent to it (and
+the vector registers it changes restored), the
 self-test's last line "failures 0", and the stub's one line for the
 unhandled vector; the lines are printed. hello1 must still run.
 --irq-test-pf: the same for the image of IRQ_SELFTEST=2 (.lake/efi/x64-irqpf/),
@@ -684,7 +688,10 @@ def irq_test_check(serial):
     want = ["irq selftest: sent %x, counted %x, not in service" % (i, i)
             for i in range(1, IRQ_TEST_SENDS + 1)]
     want += [r"irq selftest: deep handler used [0-9a-f]+ of 20000 bytes of the interrupt stack "
-             r"in [0-9a-f]+ frames and returned", "irq selftest: done, failures 0"]
+             r"in [0-9a-f]+ frames and returned"]
+    want += ["irq selftest: registered vector 40: sent %x, ran %x, counted %x, its word and vector "
+             "given, xmm6 and xmm15 kept" % (i, i, i) for i in range(1, IRQ_TEST_SENDS + 1)]
+    want.append("irq selftest: done, failures 0")
     if IRQ_TEST == "pf":
         want.append(r"irq selftest: reading ([0-9a-f]+), under the interrupt stack, from a handler")
     once = [l for l in lines if l.startswith("irq: ")]
@@ -789,6 +796,11 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
         m = re.search(GC_LINE, serial, re.M)
         gc_line = m.group(0) if m else "gc tables self-check line MISSING or failures != 0"
         ok = ok and m is not None
+        # The CPU feature line (irq_x64.h, IrqPrintCpuFeatures); the board
+        # check halts before it.
+        am = re.search(r"^cpu: AVX (?:yes|no): [^\n]*$", serial, re.M)
+        cpu_line = am.group(0) if am else "cpu: AVX line MISSING"
+        ok = ok and (am is not None or board)
         mm = re.search(MIRROR_LINES, serial, re.M)
         mirror_lines = ("\n".join(l for l in mm.group(0).splitlines() if l.startswith("lower"))
                         if mm else "mirrored lower half lines MISSING or failures != 0")
@@ -855,6 +867,7 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
               "\n".join(unit_lines + grow + re.findall(r"^scc_rt_fault: [^\n]*$", serial, re.M)))
     if gc_line:
         print("--- gc tables ---\n" + gc_line)
+        print("--- cpu features ---\n" + cpu_line)
         print("--- mirrored lower half ---\n" + mirror_lines)
         print("--- stack pool ---\n" + stack_lines)
         if pool_line:

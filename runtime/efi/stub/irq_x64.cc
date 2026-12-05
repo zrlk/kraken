@@ -1,0 +1,42 @@
+// Kraken EFI stub, x86-64: the interrupt vector registry (irq_x64.h).
+
+#include "irq_x64.h"
+
+#include "debug.h"
+#include "x64.h"
+
+IrqVector gIrqVectors[256];
+
+// entry.asm: calls handler(env, vector), saving the registers the System V
+// convention lets it change and the Microsoft one does not.
+extern "C" void IrqCallHandler(IrqHandler handler, uint64_t env, uint64_t vector);
+
+// The next vector IrqAllocate hands out.
+static uint32_t gIrqNextVector = kIrqFirstDeviceVector;
+
+uint32_t IrqAllocate(IrqHandler handler, uint64_t env) {
+  uint32_t vector = __atomic_fetch_add(&gIrqNextVector, 1, __ATOMIC_RELAXED);
+  if (vector > kIrqLastDeviceVector) return 0;
+  IrqVector& v = gIrqVectors[vector];
+  v.env = env;
+  v.count = 0;
+  // Published last: IrqDispatch reads env only after it sees the handler.
+  __atomic_store_n(&v.handler, handler, __ATOMIC_RELEASE);
+  return vector;
+}
+
+bool IrqDispatch(uint64_t vector) {
+  IrqVector& v = gIrqVectors[vector & 0xFF];
+  IrqHandler handler = __atomic_load_n(&v.handler, __ATOMIC_ACQUIRE);
+  if (handler == nullptr) return false;
+  __atomic_fetch_add(&v.count, 1, __ATOMIC_RELAXED);
+  IrqCallHandler(handler, v.env, vector);
+  return true;
+}
+
+void IrqPrintCpuFeatures() {
+  uint32_t a, b, c, d;
+  __cpuid(1, a, b, c, d);
+  DisplayString((c >> 28) & 1 ? "cpu: AVX yes: aligned 16-byte loads and stores are atomic\n"
+                              : "cpu: AVX no: aligned 16-byte loads and stores may tear\n");
+}

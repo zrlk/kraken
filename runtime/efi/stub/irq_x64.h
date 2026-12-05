@@ -1,0 +1,61 @@
+/*
+ * Kraken EFI stub, x86-64: the interrupt vector registry.
+ *
+ * One entry per vector: a handler, the word it is given, and how many times
+ * it ran. InterruptStub (stub_x64.cc) runs the handler of a registered
+ * vector, then sends the EOI, before its iretq (SDM Vol. 3A 13.8.5,
+ * p. 13-31). The timer's vector (32) and the spurious vector stay
+ * InterruptStub's own; a vector with no handler is counted there and
+ * ignored.
+ *
+ * Device vectors are handed out from 0x40 up: the LAPIC ranks an interrupt
+ * by its vector's upper four bits (its priority class, SDM Vol. 3A
+ * 13.8.3.1, p. 13-29), so a device vector outranks the timer's (class 2).
+ *
+ * A handler is called with the System V convention (KRAKEN_SCC_ABI), as
+ * scc-compiled code will be, with interrupts masked, on the interrupt
+ * stack (IST 1, 128 KiB), and on the CPU that took the interrupt.
+ */
+#ifndef KRAKEN_EFI_IRQ_X64_H_
+#define KRAKEN_EFI_IRQ_X64_H_
+
+#include <stdint.h>  // clang's own header
+
+#include "runtime_x64.h"  // KRAKEN_SCC_ABI
+
+/* A handler: (its registered word, the vector). It may change any register
+   the System V convention lets a callee change, xmm0-xmm15 included:
+   IrqDispatch calls it through IrqCallHandler (entry.asm), which saves the
+   ones isr_standard_stub does not (rdi, rsi, xmm6-xmm15). */
+using IrqHandler = KRAKEN_SCC_ABI void (*)(uint64_t env, uint64_t vector);
+
+struct IrqVector {
+  IrqHandler handler;  // null: not registered
+  uint64_t env;
+  uint64_t count;      // the handler's runs
+};
+
+/* The first and the last vector IrqAllocate hands out (0xFF is the
+   spurious vector, stub_x64.cc). */
+constexpr uint32_t kIrqFirstDeviceVector = 0x40;
+constexpr uint32_t kIrqLastDeviceVector = 0xFE;
+
+/* The registry, indexed by vector. */
+extern IrqVector gIrqVectors[256];
+
+/* Registers `handler` with `env` on the next free device vector and
+   returns the vector, or 0 when none is left. Any CPU, any time. */
+uint32_t IrqAllocate(IrqHandler handler, uint64_t env);
+
+/* InterruptStub's part: runs the handler registered on `vector` and counts
+   the run; false (and nothing run) if there is none. The caller sends the
+   EOI. */
+bool IrqDispatch(uint64_t vector);
+
+/* Prints whether the CPU has AVX (CPUID.01H:ECX[28]): with it, aligned
+   16-byte loads and stores of SSE/AVX registers are single-copy atomic on
+   both vendors (SDM Vol. 3A 11.1.1, p. 11-2; AMD64 APM vol. 2, 7.3.2,
+   p. 197), which later work relies on. It only prints. */
+void IrqPrintCpuFeatures();
+
+#endif  // KRAKEN_EFI_IRQ_X64_H_
