@@ -1,5 +1,6 @@
 # Board images for the RTL8168 raw units (untrusted, manual): stage R-a (rtl_a.u: find,
-# reset, MAC, PHY, link) and stage R-b (rtl_b.u: R-a, then one ARP request sent by DMA, polled).
+# reset, MAC, PHY, link), stage R-b (rtl_b.u: R-a, then one ARP request sent by DMA, polled)
+# and stage R-c (rtl_c.u: R-b's send ten times, the tally counters dumped before and after).
 #
 #   make -C Scc/Test/rtl board        builds .lake/efi/x64/esp.img (and stub.efi) at the
 #                                     repository root: the runtime with $(UNIT).u as its
@@ -12,7 +13,7 @@
 #   make -C Scc/Test/rtl sums         SHA-256 of the unit and the two image files.
 #
 # Variables:
-#   UNIT          rtl_a (default) or rtl_b: `make -C Scc/Test/rtl board UNIT=rtl_b`.
+#   UNIT          rtl_a (default), rtl_b or rtl_c: `make -C Scc/Test/rtl board UNIT=rtl_c`.
 #   RTL_FUNCTION  the NIC's bus:device.function (default 02:00.0, the board's port with the
 #                 cable; the PCI walk would take 01:00.0 first). Empty: the first 10ec:8168.
 #   SCC           a compiler with --start (optional). Unset: the committed text
@@ -27,9 +28,11 @@
 # The units print to the serial port and the screen: xid, mac, eri, phy, then
 # "link up <speed> <duplex>" and status 0, or "timeout link" and status 10 (hex) after
 # at most linkPolls() polls (~30 s on the board with no link). rtl_b.u then prints
-# "tx ok <IntrStatus>" and status 0, or its own line and status per failed step.
-# Exit codes: the unit's header. rtl_b.u writes no ERI, EPHY or MAC OCP words and loads
-# no PHY firmware.
+# "tx ok <IntrStatus>" and status 0, or its own line and status per failed step. rtl_c.u
+# prints MISC, CPlusCmd, RxConfig and TxConfig before the link wait; after it "tally0", ten
+# "tx <i> <opts1>", IntrStatus, TxConfig, ChipCmd, "tx ok 3c" and "tally1" (its header).
+# Exit codes: the unit's header. rtl_b.u and rtl_c.u write no ERI, EPHY or MAC OCP words
+# and load no PHY firmware.
 
 ROOT := $(abspath ../../..)
 OUT := $(ROOT)/.lake/board-rtl
