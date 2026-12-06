@@ -1102,6 +1102,9 @@ uint64_t gStrayInterrupts = 0;
 // the handler's frames; TrapStub halts, so its report is still whole.
 constexpr size_t kIsrStackPages = 0x20;      // 128 KiB
 constexpr size_t kIsrSmallStackPages = 0x4;  // NMI, #DF, #MC
+// IST 1's size, for the handler-context test (runtime_x64.h,
+// KRAKEN_KABI_GUARD).
+extern "C" const uint64_t gIsrStackBytes = kIsrStackPages * 4096;
 
 #if KRAKEN_IRQ_SELFTEST
 // The self-test's handlers (IrqSelfTest): vector 0x51 recurses on the

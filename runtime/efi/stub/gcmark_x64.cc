@@ -931,6 +931,7 @@ __asm__(".text\n"
    registers and jump to SccRtGrow with the unit's arguments as they were. */
 __asm__(".text\n"
         ".globl SccGcVerifyGrowEntry\nSccGcVerifyGrowEntry:\n"
+        KRAKEN_KABI_GUARD(10)
         "  movq %rbx, %fs:184\n  movq %rbp, %fs:208\n  movq %r12, %fs:256\n"
         "  movq %r13, %fs:264\n  movq %r14, %fs:272\n  movq %r15, %fs:280\n"
         "  movq %rsp, %fs:216\n  movq %gs:0, %rsp\n"

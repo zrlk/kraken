@@ -310,8 +310,9 @@ extern "C" const void* const gSccGcDumpNext[2];
 extern "C" void SccKabiEntry0();
 extern "C" void SccKabiEntry2();
 const void* const gSccGcDumpNext[2] = {KABI(SccKabiEntry0), KABI(SccKabiEntry2)};
-#define KRAKEN_GC_DUMP_THUNK(name, which, next)                            \
+#define KRAKEN_GC_DUMP_THUNK(name, which, slot, next)                      \
   ".globl " name "\n" name ":\n"                                           \
+  KRAKEN_KABI_GUARD(slot)                                                  \
   "  pushq %rdi\n  pushq %rsi\n  pushq %rdx\n"                             \
   "  pushq %rcx\n  pushq %r8\n  pushq %r9\n"                               \
   "  pushq %rbx\n  pushq %rbp\n  pushq %r12\n"                             \
@@ -324,8 +325,8 @@ const void* const gSccGcDumpNext[2] = {KABI(SccKabiEntry0), KABI(SccKabiEntry2)}
   "  popq %rdx\n  popq %rsi\n  popq %rdi\n"                                \
   "  jmpq *" next "(%rip)\n"
 __asm__(".text\n"
-        KRAKEN_GC_DUMP_THUNK("SccGcDumpThunkAlloc", "0", "gSccGcDumpNext")
-        KRAKEN_GC_DUMP_THUNK("SccGcDumpThunkPrint", "1", "gSccGcDumpNext+8"));
+        KRAKEN_GC_DUMP_THUNK("SccGcDumpThunkAlloc", "0", 0, "gSccGcDumpNext")
+        KRAKEN_GC_DUMP_THUNK("SccGcDumpThunkPrint", "1", 2, "gSccGcDumpNext+8"));
 #undef KRAKEN_GC_DUMP_THUNK
 
 extern "C" KRAKEN_SCC_ABI void SccGcDumpAtRoutine(const uint64_t* saved,
@@ -436,6 +437,7 @@ const void* const gSccKabiTarget[kSccKabiSlotCount] = {
    has its own entry (runtime.asm, SccRtGrow), which does the same. */
 #define KRAKEN_KABI_ENTRY(n)                                                  \
   ".globl SccKabiEntry" #n "\nSccKabiEntry" #n ":\n"                          \
+  KRAKEN_KABI_GUARD(n)                                                        \
   "  movq %rbx, %fs:184\n  movq %rbp, %fs:208\n  movq %r12, %fs:256\n"        \
   "  movq %r13, %fs:264\n  movq %r14, %fs:272\n  movq %r15, %fs:280\n"        \
   "  movq %rsp, %fs:216\n  movq %gs:0, %rsp\n"                                \
@@ -444,15 +446,49 @@ const void* const gSccKabiTarget[kSccKabiSlotCount] = {
   "  movq %fs:184, %rbx\n  movq %fs:208, %rbp\n  movq %fs:256, %r12\n"        \
   "  movq %fs:264, %r13\n  movq %fs:272, %r14\n  movq %fs:280, %r15\n"        \
   "  ret\n"
+// Slot 5 (abort) keeps the standard entry without the guard: it never
+// returns, so its stores to the TCB and its use of the kernel stack harm
+// nothing even in handler context. Slot 4 (unpark) has its own entry below.
+#define KRAKEN_KABI_ENTRY_UNGUARDED(n)                                        \
+  ".globl SccKabiEntry" #n "\nSccKabiEntry" #n ":\n"                          \
+  "  movq %rbx, %fs:184\n  movq %rbp, %fs:208\n  movq %r12, %fs:256\n"        \
+  "  movq %r13, %fs:264\n  movq %r14, %fs:272\n  movq %r15, %fs:280\n"        \
+  "  movq %rsp, %fs:216\n  movq %gs:0, %rsp\n"                                \
+  "  callq *gSccKabiTarget+8*" #n "(%rip)\n"                                  \
+  "  ud2\n"
 __asm__(".text\n" KRAKEN_KABI_ENTRY(0) KRAKEN_KABI_ENTRY(1) KRAKEN_KABI_ENTRY(2)
-        KRAKEN_KABI_ENTRY(3) KRAKEN_KABI_ENTRY(4) KRAKEN_KABI_ENTRY(5) KRAKEN_KABI_ENTRY(6)
+        KRAKEN_KABI_ENTRY(3) KRAKEN_KABI_ENTRY_UNGUARDED(5) KRAKEN_KABI_ENTRY(6)
         KRAKEN_KABI_ENTRY(7) KRAKEN_KABI_ENTRY(8) KRAKEN_KABI_ENTRY(9) KRAKEN_KABI_ENTRY(11)
         KRAKEN_KABI_ENTRY(12) KRAKEN_KABI_ENTRY(13) KRAKEN_KABI_ENTRY(14)
         KRAKEN_KABI_ENTRY(15) KRAKEN_KABI_ENTRY(16) KRAKEN_KABI_ENTRY(17)
         KRAKEN_KABI_ENTRY(18) KRAKEN_KABI_ENTRY(19) KRAKEN_KABI_ENTRY(20)
         KRAKEN_KABI_ENTRY(21) KRAKEN_KABI_ENTRY(22) KRAKEN_KABI_ENTRY(23));
 #undef KRAKEN_KABI_ENTRY
+#undef KRAKEN_KABI_ENTRY_UNGUARDED
 static_assert(offsetof(Cpu, stack_top) == 0, "the slot entries read it at gs:0");
+static_assert(offsetof(Cpu, isr_stack_top) == 16, "KRAKEN_KABI_GUARD reads it at gs:16");
+
+/* Slot 4's entry (scc_rt_unpark), for thread and handler context alike: no
+   access to %fs, no stack switch, nothing on any stack but the caller's
+   return address. It checks that t (rdi) is an 8-aligned address in the TCB
+   window, as SccRtUnpark does, and stores 1 into t's permit (a plain store
+   is a release store on x86-64); else SccRtUnparkRefused ends the unit. */
+extern "C" const uint64_t gTcbWindowBounds[2];
+const uint64_t gTcbWindowBounds[2] = {kTcbWindowBase, kTcbWindowLimit};
+extern "C" [[noreturn]] KRAKEN_SCC_ABI void SccRtUnparkRefused(uint64_t, uint64_t ret) {
+  UnitFault(kSccRtUnpark, ret, "the thread is not a TCB");
+}
+static_assert(offsetof(SccTcb, permit) == 16, "SccKabiEntry4 stores at 16(%rdi)");
+__asm__(".text\n.globl SccKabiEntry4\nSccKabiEntry4:\n"
+        "  cmpq gTcbWindowBounds(%rip), %rdi\n  jb 1f\n"
+        "  cmpq gTcbWindowBounds+8(%rip), %rdi\n  jae 1f\n"
+        "  testq $7, %rdi\n  jnz 1f\n"
+        "  movq $1, 16(%rdi)\n  ret\n"
+        "1:\n  movq (%rsp), %rsi\n  jmp SccRtUnparkRefused\n");
+
+extern "C" [[noreturn]] KRAKEN_SCC_ABI void SccKabiFromHandler(uint64_t slot, uint64_t ret) {
+  UnitFault(slot, ret, "called from an interrupt handler (only unpark and abort may be)");
+}
 extern "C" void SccKabiEntry0(), SccKabiEntry1(), SccKabiEntry2(), SccKabiEntry3(), SccKabiEntry4(), SccKabiEntry5(),
     SccKabiEntry6(), SccKabiEntry7(), SccKabiEntry8(), SccKabiEntry9(), SccKabiEntry11(),
     SccKabiEntry12(), SccKabiEntry13(), SccKabiEntry14(), SccKabiEntry15(), SccKabiEntry16(),

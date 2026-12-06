@@ -287,4 +287,27 @@ void EnterThread(SccTcb* tcb);
    release store; the kernel may call it from an interrupt handler. */
 KRAKEN_SCC_ABI void SccRtUnpark(SccTcb* t);
 
+/* Handler context: a unit's code running as an interrupt handler (an scc
+   handler bound to a line), on this CPU's interrupt stack (IST 1). Its rsp
+   lies in [isr_stack_top - gIsrStackBytes, isr_stack_top), read through
+   %gs (Cpu::isr_stack_top); thread code never runs there. In handler
+   context the interrupted thread's TCB (%fs) and the CPU's kernel stack
+   (gs:0) may be in use (the thread may be parked inside scc_rt_park on that
+   stack), so a routine must neither store to the TCB nor switch to the
+   kernel stack. Slot 4 (unpark) has an entry that does neither; slot 5
+   (abort) ends the unit and never returns, so it may. Every other slot's
+   entry starts with KRAKEN_KABI_GUARD(n): in handler context it ends the
+   unit with a fault frame naming slot n (SccKabiFromHandler), before any
+   store and before any stack switch. It uses only r11 (no argument
+   register, and free at a call under System V). */
+extern "C" const uint64_t gIsrStackBytes;  // stub_x64.cc: IST 1's size
+#define KRAKEN_KABI_GUARD(n)                                            \
+  "  movq %gs:16, %r11\n  cmpq %r11, %rsp\n  jae 1f\n"                  \
+  "  subq gIsrStackBytes(%rip), %r11\n  cmpq %r11, %rsp\n  jb 1f\n"     \
+  "  movl $" #n ", %edi\n  movq (%rsp), %rsi\n  jmp SccKabiFromHandler\n" \
+  "1:\n"
+/* The guard's fault: slot n was called from handler context, at the
+   unit's return address ret. Never returns. */
+extern "C" [[noreturn]] KRAKEN_SCC_ABI void SccKabiFromHandler(uint64_t slot, uint64_t ret);
+
 #endif  // KRAKEN_EFI_RUNTIME_X64_H_

@@ -22,6 +22,8 @@
         global RuntimeOnKernelStack
         global SccRtGrow
         extern GrowOnKernelStack
+        extern gIsrStackBytes
+        extern SccKabiFromHandler
         extern DebugSetActiveStatus
 
 thread_gpr_block equ 160
@@ -103,6 +105,16 @@ RuntimeOnKernelStack:
 ; callee-saved registers and rsp in the TCB's register block; the unit's
 ; stack is not touched here.
 SccRtGrow:
+  mov r11, [gs:16]      ; KRAKEN_KABI_GUARD(10) (runtime_x64.h): in handler
+  cmp rsp, r11          ; context (rsp inside IST 1: Cpu::isr_stack_top,
+  jae .not_handler      ; gIsrStackBytes) end the unit, before any store
+  sub r11, [rel gIsrStackBytes]
+  cmp rsp, r11
+  jb .not_handler
+  mov edi, 10
+  mov rsi, [rsp]
+  jmp SccKabiFromHandler
+.not_handler:
   mov fs:[thread_rbx], rbx  ; as the slot entries (runtime_x64.cc,
   mov fs:[thread_rbp], rbp  ; SccKabiEntry): the unit's callee-saved
   mov fs:[thread_r12], r12  ; registers and rsp in the TCB's block
