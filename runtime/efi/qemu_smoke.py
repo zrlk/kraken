@@ -78,10 +78,13 @@ refusals, the second device's unmap leaving the first's mapping, and after
 the buffer's unmap a DMA read fault from the function at the buffer's
 address; then, the buffer mapped again read-only, frame 4 sent with no
 fault, and a second map of it refused, also through another handle with
-the function's domain; and in the capture frames 1, 2 and 4 with their
-markers (the device read the buffer's bytes) and no frame 3 (QEMU completes
-the blocked request with other bytes, so a frame without the marker may
-appear, as may frames the firmware sent during boot). Run with caching-mode=on
+the function's domain; then the lendable buffers (slots 18-23): frame 5 sent
+from a lent buffer, frame 6 after its take-back faulting at its cells, frame 7
+sent from the taken-back buffer mapped read-only; and in the capture frames
+1, 2, 4, 5 and 7 with their markers (the device read the buffer's bytes) and
+no frame 3 or 6 (QEMU completes the blocked request with other bytes, so a
+frame without the marker may appear, as may frames the firmware sent during
+boot). Run with caching-mode=on
 and caching-mode=off; hello1 must still run.
 
 x64 only, --irq-test: for the image IRQ_SELFTEST=1 build.sh x64 builds
@@ -217,7 +220,7 @@ NIC_MAC = "52:54:00:12:34:56"
 NIC_DEVICE = ("virtio-net-pci,disable-legacy=on,iommu_platform=on,romfile=,mac=" + NIC_MAC)
 # The device-memory self-test (--devmem): the ok lines it prints when
 # nothing fails, and the marker its frames carry, then a digit.
-DEVMEM_CHECKS = 50
+DEVMEM_CHECKS = 70
 DEVMEM_MARKER = b"kraken devmem selftest frame "
 GC_LINE = r"^gc tables: text \[[^\n]*(\ngc tables: [^\n]*)*self-check failures 0$"
 # The device-memory pool (stub/devmem_x64.h, DevMemReservePool), reserved on
@@ -647,7 +650,8 @@ def devmem_check(serial, pcap):
     marked = [f[f.find(DEVMEM_MARKER) + len(DEVMEM_MARKER):][:1] for f in pcap_frames(pcap)
               if DEVMEM_MARKER in f]
     ok = (len(oks) == DEVMEM_CHECKS and not any(l.endswith("FAILED") for l in lines) and
-          "devmem selftest: done, failures 0" in lines and marked == [b"1", b"2", b"4"])
+          "devmem selftest: done, failures 0" in lines and
+          marked == [b"1", b"2", b"4", b"5", b"7"])
     frames = pcap_frames(pcap)
     return ok, lines + ["capture: %d frames, %d with the marker, numbered %s" % (
         len(frames), len(marked), ",".join(m.decode(errors="replace") for m in marked)),

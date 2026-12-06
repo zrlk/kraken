@@ -163,6 +163,88 @@ alignas(64) uint64_t gSecondObject[8] = {kDeviceObjectMagic};
 // the function, for the same-domain refusal.
 alignas(64) uint64_t gThirdObject[8] = {kDeviceObjectMagic};
 
+using LendFn = uint64_t(KRAKEN_SCC_ABI*)(uint64_t, uint64_t);
+
+// The lendable buffers, through slots 18-23 (devmem_x64.h): reservation
+// and creation, the refusals that return 0, a lend that the device sends
+// from (frame 5), the take-back that ends the device's access (frame 6
+// faults), the taken-back buffer mapped read-only and sent from (frame 7,
+// DEC4 c), a lend over that read-only mapping, and slot 16 ending a
+// read-only mapping. The refusals that end the unit (a lend of memory
+// ln_new did not make, a take-back with the wrong count, ln_new without a
+// reservation) are not run here.
+void LendSelfTest(Nic& nic, uint64_t dev, uint64_t buf, uint64_t source, uint64_t xdev) {
+  auto slot = [](SccKabiSlot n) -> LendFn {
+    return reinterpret_cast<LendFn>(const_cast<void*>(KabiRoutine(n)));
+  };
+  LendFn ln_try = slot(kSccRtLnTry), ln_new = slot(kSccRtLnNew), lend = slot(kSccRtLend);
+  LendFn lend_try = slot(kSccRtLendTry), take_back = slot(kSccRtTakeBack);
+  LendFn devmap_o = slot(kSccRtDevmapO);
+  constexpr uint64_t kNotAHandle = 0x1000, kK = 512;  // 512 cells: one page
+  uint64_t pool_lo, pool_hi;
+  DevMemPoolRange(&pool_lo, &pool_hi);
+  uint64_t use = HeapUse();
+  Check(ln_try(kNotAHandle, kK) == 0 && ln_try(dev, 0) == 0 &&
+            ln_try(dev, (pool_hi - pool_lo) / 8) == 0 && HeapUse() == use,
+        "ln_try: not a handle, 0 cells, the whole pool: 0, nothing charged");
+  Check(ln_try(dev, kK) == 1 && HeapUse() == use + 2 * 4096 / 16,
+        "ln_try of 512 cells: 1, two pages charged (the header's and the cells')");
+  uint64_t q = ln_new(dev, kK);
+  bool zero = q != 0;
+  for (uint64_t i = 0; zero && i < 8 * kK; ++i) zero = reinterpret_cast<volatile uint8_t*>(q)[i] == 0;
+  Check(q % 4096 == 0 && pool_lo + 4096 <= q && q + 8 * kK <= pool_hi && zero &&
+            HeapUse() == use + 2 * 4096 / 16,
+        "ln_new: page-aligned zeroed cells in the pool, the header word below them free, "
+        "nothing more charged");
+  Check(devmap_o(dev, buf) == 0 && devmap_o(kNotAHandle, q) == 0 && devmap_o(dev, q + 8) == 0,
+        "devmap_o of a plain creation, with no handle, inside the cells: 0");
+  Check(Map(dev, q) == 0 && Map(dev, q - 4096) == 0, "slot 15 maps no lendable buffer: 0");
+  Check(lend_try(dev, kK) == 1 && lend_try(kNotAHandle, kK) == 0 && lend_try(dev, 0) == 0,
+        "lend_try: 1 for the device, 0 without a handle or for 0 cells");
+  uint64_t bus = lend(dev, q);
+  Check(bus == q, "lend: the bus word is the cells' address");
+  Check(devmap_o(dev, q) == 0 && devmap_o(xdev, q) == 0, "devmap_o of a lent buffer: 0");
+  uint64_t refused = DevMemRefusedUnmaps();
+  Unmap(dev, q);
+  Check(DevMemRefusedUnmaps() == refused + 1, "slot 16 does not end a lend: refused");
+  volatile uint8_t* saved_buf = nic.buf;
+  uint64_t saved_bus = nic.buf_bus;
+  nic.buf = reinterpret_cast<volatile uint8_t*>(q);
+  nic.buf_bus = bus;
+  uint16_t used_before = nic.used->idx;
+  Send(nic, 5);
+  bool sent = WaitFor([&] { return nic.used->idx == static_cast<uint16_t>(used_before + 1); }, 2000);
+  Check(sent && PollDmarFaults("devmem selftest: frame 5, lent buffer") == 0,
+        "frame 5: sent from the lent buffer, no DMA fault");
+  use = HeapUse();
+  Check(take_back(q, kK) == q && HeapUse() == use, "take_back: the same cells, nothing charged");
+  Check(nic.buf[kNetHdr + 12] == 0x88 && nic.buf[kNetHdr + 13] == 0xB5,
+        "the taken-back cells keep their contents");
+  uint64_t before = DmarResults().faults;
+  Send(nic, 6);
+  WaitMsec(500);
+  uint64_t n = PollDmarFaults("devmem selftest: frame 6, buffer taken back");
+  Check(n >= 1 && FaultAt(before, source, q), "frame 6: after take_back the device's read "
+        "faulted at the cells");
+  Check(devmap_o(dev, q) == q, "devmap_o of the taken-back buffer: its bus word");
+  Check(devmap_o(dev, q) == 0, "devmap_o of it again for the device: 0");
+  used_before = nic.used->idx;
+  Send(nic, 7);
+  sent = WaitFor([&] { return nic.used->idx == static_cast<uint16_t>(used_before + 1); }, 2000);
+  Check(sent && PollDmarFaults("devmem selftest: frame 7, read-only") == 0,
+        "frame 7: sent from the taken-back buffer mapped read-only (DEC4 c), no DMA fault");
+  Check(lend(dev, q) == q, "lend over the read-only mapping: writable, the same bus word");
+  Check(take_back(q, kK) == q, "take_back of that lend");
+  Check(devmap_o(dev, q) == q, "devmap_o again");
+  refused = DevMemRefusedUnmaps();
+  Unmap(dev, q);
+  Check(DevMemRefusedUnmaps() == refused && devmap_o(dev, q) == q,
+        "slot 16 ends the read-only mapping, and devmap_o maps it again");
+  Unmap(dev, q);
+  nic.buf = saved_buf;
+  nic.buf_bus = saved_bus;
+}
+
 }  // namespace
 
 void DevMemSelfTest(const VirtioNetFn& fn, uint64_t dev) {
@@ -418,6 +500,10 @@ void DevMemSelfTest(const VirtioNetFn& fn, uint64_t dev) {
     Check(all && next == p[2] + 4096, "record table: the limit restored, the next creation "
           "right after the last (the refusal took no pool)");
   }
+
+  // Before exhaustion, which needs the pool; after the checks that count
+  // refused unmaps from `refused` (this test refuses one more).
+  LendSelfTest(nic, dev, buf, source, xdev);
 
   // Exhaustion: creations until one fails; the last one handed out ends
   // at the end of the pool.
