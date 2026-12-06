@@ -152,15 +152,27 @@ isr_stub:
   mov r8, [rsp + 16]   ; rip
   mov r9, cr2
   and rsp, -16
+  cld                  ; the convention wants DF clear (isr_standard_stub)
   sub rsp, 32          ; the callee's shadow space
   call TrapStub
   jmp $
 
 extern InterruptStub
 
+; An interrupt (vectors 32-255), on the IST 1 stack: [rsp] the vector, then
+; the CPU's frame, rip first. InterruptStub (stub_x64.cc; Microsoft
+; convention) handles it and returns here; the registers the convention lets
+; it change (rax, rcx, rdx, r8-r11, xmm0-xmm5) are saved around it.
+; The stack at the call: in 64-bit mode the CPU aligns rsp to 16 bytes before
+; it pushes its frame of 5 qwords (SDM Vol. 3A 7.14.2, p. 7-21), so rsp = 8
+; (mod 16) at the entry stub and 0 after its vector push. The 8-byte pad
+; below makes it 8, the 7 register pushes 0, the xmm area (0x60) and the
+; callee's shadow space (32) keep it 0, and the call leaves 8 (mod 16) at the
+; callee's entry, as the convention wants.
+; DF: an interrupt gate does not clear it, and the convention wants it clear
+; on entry to a function; iretq restores the interrupted code's RFLAGS.
 isr_standard_stub:
-  ; my alignment calculation is off???
-  sub rsp, 8
+  sub rsp, 8           ; the pad
   push rax
   push rcx
   mov rcx, [rsp + 0x18] ; vector
@@ -176,7 +188,10 @@ isr_standard_stub:
   movdqa [rsp + 0x30], xmm3
   movdqa [rsp + 0x40], xmm4
   movdqa [rsp + 0x50], xmm5
+  cld
+  sub rsp, 32          ; the callee's shadow space
   call InterruptStub
+  add rsp, 32
   movdqa xmm0, [rsp]
   movdqa xmm1, [rsp + 0x10]
   movdqa xmm2, [rsp + 0x20]
@@ -220,6 +235,7 @@ isr_page_fault:
   mov rcx, cr2
   mov rdx, [rsp + 0x60 + 64]  ; the error code
   mov r8, [rsp + 0x60 + 72]   ; rip
+  cld                  ; the convention wants DF clear; iretq restores RFLAGS
   sub rsp, 32          ; the callee's shadow space
   call StackPageFault
   add rsp, 32
@@ -241,6 +257,46 @@ isr_page_fault:
   jz isr_stub          ; not a stack page: [rsp] is the vector, as isr_stub wants
   add rsp, 16          ; the vector and the error code
   iretq
+
+; IrqCallHandler(rcx: handler, rdx: env, r8: vector), Microsoft convention:
+; calls handler(env, vector) with the System V convention (irq_x64.h). Under
+; Microsoft rdi, rsi and xmm6-xmm15 belong to the caller, under System V to
+; the callee; clang would save the two integer registers around a sysv_abi
+; call, but this stub is built -mgeneral-regs-only, so the vector registers
+; are saved here. The ymm and zmm upper halves are not saved (neither are
+; they for any interrupt today).
+        global IrqCallHandler
+IrqCallHandler:
+  push rdi
+  push rsi             ; rsp = 8 (mod 16): the return address and 2 pushes
+  sub rsp, 0xa8        ; 10 xmm registers and 8 bytes: rsp = 0 (mod 16)
+  movdqa [rsp], xmm6
+  movdqa [rsp + 0x10], xmm7
+  movdqa [rsp + 0x20], xmm8
+  movdqa [rsp + 0x30], xmm9
+  movdqa [rsp + 0x40], xmm10
+  movdqa [rsp + 0x50], xmm11
+  movdqa [rsp + 0x60], xmm12
+  movdqa [rsp + 0x70], xmm13
+  movdqa [rsp + 0x80], xmm14
+  movdqa [rsp + 0x90], xmm15
+  mov rdi, rdx
+  mov rsi, r8
+  call rcx             ; System V wants rsp = 0 (mod 16) at the call
+  movdqa xmm6, [rsp]
+  movdqa xmm7, [rsp + 0x10]
+  movdqa xmm8, [rsp + 0x20]
+  movdqa xmm9, [rsp + 0x30]
+  movdqa xmm10, [rsp + 0x40]
+  movdqa xmm11, [rsp + 0x50]
+  movdqa xmm12, [rsp + 0x60]
+  movdqa xmm13, [rsp + 0x70]
+  movdqa xmm14, [rsp + 0x80]
+  movdqa xmm15, [rsp + 0x90]
+  add rsp, 0xa8
+  pop rsi
+  pop rdi
+  ret
 
 %macro ISR_STANDARD 1
   global InitIsr%1

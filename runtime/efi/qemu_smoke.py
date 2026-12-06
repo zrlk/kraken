@@ -5,7 +5,8 @@ Usage: runtime/efi/qemu_smoke.py [x64|a64|all] [--wait SECONDS]
                                  [--nic | --nic-page-per-vq | --nic-root-port]
                                  [--gc-dump] [--board-check] [--devmem]
                                  [--unit-out REGEX] [--unit-end KIND:N]
-                                 [--reload-test]
+                                 [--reload-test] [--irq-test | --irq-test-pf]
+                                 [--park-calls N]
                                  [--gc-verify | --gc-verify-strict | --gc-verify-neg]
        runtime/efi/qemu_smoke.py --self-test
 
@@ -29,6 +30,11 @@ did is what it must do (below), and the CPU is where the stub leaves it:
   (entry.asm isr_stub, stub_x64.cc TrapStub), which FAILs unless
   --unit-end expects it; a return to the firmware leaves the image and
   FAILs.
+x64 also needs the stub's line saying whether the CPU has AVX (irq_x64.h),
+which it prints. --park-calls N (x64), for an image built with
+PARK_TEST_TICKS and a unit that parks: the stub's line at the unit's exit
+must say the unit called scc_rt_park N times; it is printed, with the
+spurious wakes.
 
 x64 only, a modern virtio-net function for the stub to find (pci_x64.cc),
 with a fixed MAC address, no option ROM (romfile=) and no network behind
@@ -75,6 +81,20 @@ read the buffer's bytes) and no frame 3 (QEMU completes the blocked request
 with other bytes, so a third frame without the marker may appear, as may
 frames the firmware sent during boot). Run with caching-mode=on
 and caching-mode=off; hello1 must still run.
+
+x64 only, --irq-test: for the image IRQ_SELFTEST=1 build.sh x64 builds
+(.lake/efi/x64-irqtest/), whose stub sends itself interrupts on a vector
+that nothing handles before the unit runs (stub_x64.cc, IrqSelfTest). PASS
+also needs each of them counted and out of service, a handler that used the
+interrupt stack to within a page of its bottom (128 KiB) and returned, a
+handler registered on vector 0x40 run once per interrupt sent to it (and
+the vector registers it changes restored), the
+self-test's last line "failures 0", and the stub's one line for the
+unhandled vector; the lines are printed. hello1 must still run.
+--irq-test-pf: the same for the image of IRQ_SELFTEST=2 (.lake/efi/x64-irqpf/),
+which then reads the unmapped page under the interrupt stack from a
+handler: instead of hello1's run, the trap frame of that page fault (vector
+14, CR2 the address the self-test printed) must end it.
 
 x64 only, --board-check: for an image built with BOARD_IOMMU_CHECK=1,
 BOARD_IOMMU_DEVICE=1af4:1041 and BOARD_COUNTDOWN_S=2 (build.sh), whose
@@ -198,6 +218,10 @@ GC_LINE = r"^gc tables: text \[[^\n]*(\ngc tables: [^\n]*)*self-check failures 0
 # every x64 boot but the board check's, 4 MiB by default (DEVMEM_POOL_MB).
 DEVMEM_POOL = r"^devmem: pool ([0-9a-fA-F]+) - ([0-9a-fA-F]+), identity-mapped write-back$"
 DEVMEM_POOL_BYTES = 4 << 20
+# The interrupt self-test (--irq-test, stub_x64.cc IrqSelfTest): its vector
+# and the interrupts it sends.
+IRQ_TEST_VECTOR = 0x50
+IRQ_TEST_SENDS = 3
 LOWER_BUMP_LINE = r"^lower half: bump allocator at ([0-9a-f]+), bounded by ffffffff000: ok$"
 START_BLOCK_LINE = r"^start block at ([0-9a-f]+): version"
 STACK_POOL_LINES = (r"^stack pool: [0-9a-f]+ - [0-9a-f]+, tier-1 classes 16 to 128 KiB\n"
@@ -209,7 +233,8 @@ MIRROR_LINES = (r"^lower half: highest physical address in the memory map [0-9a-
 # start; then the unit's terminal line (TERMINAL_LINE) must end it.
 AFTER_BANNER = {"x64": r"\b%d total CPUs online\s+EnterRuntime\(\) on BSP\s*BSP entry point\s+"
                 r"thread: TCB [0-9a-f]+, stack [0-9a-f]+ - [0-9a-f]+\s+"
-                r"(?:stack(?: grow(?: \(tier 2\))?)?: [^\n]*\s+)*" % X64_CPUS, "a64": r"^$"}
+                r"(?:stack(?: grow(?: \(tier 2\))?)?: [^\n]*\s+)*(?:park: [^\n]*\s+)?" % X64_CPUS,
+                "a64": r"^$"}
 # The windows of thread-private memory (stub/windows_x64.h): the unit's
 # thread's TCB in the TCB window, its stack and the stack pool in the stack
 # window.
@@ -351,7 +376,8 @@ def self_test():
 
 def image_dir(isa, nic):
     """The directory of the image a run boots: --devmem's own, else the ISA's."""
-    return os.path.join(EFI, isa + ("-devmem" if nic == "devmem" else ""))
+    return os.path.join(EFI, isa + ("-devmem" if nic == "devmem" else "") +
+                        {None: "", "plain": "-irqtest", "pf": "-irqpf"}[IRQ_TEST])
 
 
 def cmdline(isa, tmp, mon, nic=None, cm=None):
@@ -657,6 +683,39 @@ def gc_verify_check(serial, mode):
     return ok, lines
 
 
+# Set by --park-calls.
+PARK_CALLS = None
+
+# Set by --irq-test ("plain") and --irq-test-pf ("pf").
+IRQ_TEST = None
+
+
+def irq_test_check(serial):
+    """The IRQ_SELFTEST image's lines: (ok, the lines)."""
+    lines = re.findall(r"^irq(?: selftest)?: [^\n]*$", serial, re.M)
+    want = ["irq selftest: sent %x, counted %x, not in service" % (i, i)
+            for i in range(1, IRQ_TEST_SENDS + 1)]
+    want += [r"irq selftest: deep handler used [0-9a-f]+ of 20000 bytes of the interrupt stack "
+             r"in [0-9a-f]+ frames and returned"]
+    want += ["irq selftest: registered vector 40: sent %x, ran %x, counted %x, its word and vector "
+             "given, xmm6 and xmm15 kept" % (i, i, i) for i in range(1, IRQ_TEST_SENDS + 1)]
+    want.append("irq selftest: done, failures 0")
+    if IRQ_TEST == "pf":
+        want.append(r"irq selftest: reading ([0-9a-f]+), under the interrupt stack, from a handler")
+    once = [l for l in lines if l.startswith("irq: ")]
+    tests = [l for l in lines if l.startswith("irq selftest: ")]
+    ok = (len(tests) == len(want) and
+          all(re.fullmatch(w if "[" in w else re.escape(w), l) for w, l in zip(want, tests)) and
+          len(once) == 1 and once[0].startswith("irq: vector %x on lapic " % IRQ_TEST_VECTOR))
+    if ok and IRQ_TEST == "pf":
+        address = re.fullmatch(want[-1], tests[-1]).group(1)
+        trap = re.search(r"^cpu exception: vector e error [0-9a-f]+ rip [0-9a-f]+ cr2 ([0-9a-f]+)$",
+                         serial, re.M)
+        ok = trap is not None and trap.group(1) == address
+        lines.append(trap.group(0) if trap else "trap line MISSING")
+    return ok, lines
+
+
 def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
     tmp = tempfile.mkdtemp(prefix="kraken-efi-")
     mon = os.path.join(tmp, "mon.sock")
@@ -695,6 +754,8 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
         after = "\n".join(l for l in after.splitlines() if not l.startswith("gcdump: "))
     if GC_VERIFY:
         after = "\n".join(l for l in after.splitlines() if not l.startswith("gcverify: "))
+    if IRQ_TEST:
+        after = "\n".join(l for l in after.splitlines() if not l.startswith("irq"))
     stable = None not in pcs and max(pcs) - min(pcs) <= 8
     rng = image_range(serial, nic) if isa == "x64" else None
     in_image = rng is not None and None not in pcs and all(rng[0] <= pc < rng[1] for pc in pcs)
@@ -743,6 +804,11 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
         m = re.search(GC_LINE, serial, re.M)
         gc_line = m.group(0) if m else "gc tables self-check line MISSING or failures != 0"
         ok = ok and m is not None
+        # The CPU feature line (irq_x64.h, IrqPrintCpuFeatures); the board
+        # check halts before it.
+        am = re.search(r"^cpu: AVX (?:yes|no): [^\n]*$", serial, re.M)
+        cpu_line = am.group(0) if am else "cpu: AVX line MISSING"
+        ok = ok and (am is not None or board)
         mm = re.search(MIRROR_LINES, serial, re.M)
         mirror_lines = ("\n".join(l for l in mm.group(0).splitlines() if l.startswith("lower"))
                         if mm else "mirrored lower half lines MISSING or failures != 0")
@@ -796,6 +862,16 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
     if GC_VERIFY:
         verify_ok, verify_lines = gc_verify_check(serial, GC_VERIFY)
         ok = ok and verify_ok
+    if IRQ_TEST:
+        irq_ok, irq_lines = irq_test_check(serial)
+        ok = ok and irq_ok
+    park_line = None
+    if PARK_CALLS is not None:
+        pk = re.search(r"^park: calls ([0-9a-f]+), spurious wakes [0-9a-f]+$", serial, re.M)
+        park_line = pk.group(0) if pk else "park line MISSING"
+        if pk is None or int(pk.group(1), 16) != PARK_CALLS:
+            park_line += "\nWRONG: expected %d calls" % PARK_CALLS
+            ok = False
     print("%s%s%s: %s (banner %s; output after banner ends %r; pc samples %s; %s)" % (
         isa, " " + nic if board else "", "" if cm is None else " caching-mode=" + cm,
         "PASS" if ok else "FAIL", "seen" if i >= 0 else "MISSING", after[-60:],
@@ -806,6 +882,7 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
               "\n".join(unit_lines + grow + re.findall(r"^scc_rt_fault: [^\n]*$", serial, re.M)))
     if gc_line:
         print("--- gc tables ---\n" + gc_line)
+        print("--- cpu features ---\n" + cpu_line)
         print("--- mirrored lower half ---\n" + mirror_lines)
         print("--- stack pool ---\n" + stack_lines)
         if pool_line:
@@ -818,6 +895,11 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
     if GC_VERIFY:
         print("--- gc verify, %s (%s) ---\n" % (GC_VERIFY, "ok" if verify_ok else "FAILED") +
               "\n".join(verify_lines))
+    if IRQ_TEST:
+        print("--- interrupt self-test (%s) ---\n" % ("ok" if irq_ok else "FAILED") +
+              "\n".join(irq_lines))
+    if park_line:
+        print("--- park ---\n" + park_line)
     if not cpu_ok and dis:
         print("--- bytes from pc-4 ---\n" + dis)
     if not ok:
@@ -880,11 +962,26 @@ def main():
             sys.exit("qemu_smoke: --devmem brings its own devices; no --nic*, --gc-dump or "
                      "--board-check")
         nic = "devmem"
+    global IRQ_TEST, PARK_CALLS
+    if "--park-calls" in args:
+        k = args.index("--park-calls")
+        PARK_CALLS = int(args[k + 1], 0)
+        del args[k:k + 2]
+    for flag, mode in (("--irq-test", "plain"), ("--irq-test-pf", "pf")):
+        if flag in args:
+            IRQ_TEST = mode
+            args.remove(flag)
+    if IRQ_TEST == "pf":
+        UNIT["out"], UNIT["end"] = b"", ("trap", 14)
+    if IRQ_TEST:
+        if nic == "devmem" or board or gc_dump or GC_VERIFY:
+            sys.exit("qemu_smoke: --irq-test* has its own image; no --devmem, --board-check, "
+                     "--gc-dump or --gc-verify*")
     which = args[0] if args else "all"
     isas = ["x64", "a64"] if which == "all" else [which]
-    if (nic is not None or gc_dump or GC_VERIFY or board) and isas != ["x64"]:
+    if (nic is not None or gc_dump or GC_VERIFY or board or IRQ_TEST) and isas != ["x64"]:
         sys.exit("qemu_smoke: --nic, --nic-page-per-vq, --nic-root-port, --gc-dump, --gc-verify*, "
-                 "--board-check and --devmem are for x64 only")
+                 "--board-check, --devmem and --irq-test* are for x64 only")
     # A function handed out is run under both of intel-iommu's caching modes.
     cms = ["on", "off"] if nic in ("plain", "root-port", "devmem") else [None]
     runs = [(nic, cm) for cm in cms]

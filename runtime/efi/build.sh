@@ -24,6 +24,17 @@
 #         drive the virtio-net function through device memory it creates
 #         and maps with kernel routines 14-16, before the unit runs
 #         (stub/devmem_selftest_x64.h), for qemu_smoke.py --devmem to check.
+# IRQ_SELFTEST=1 (x64 only) builds the interrupt self-test image, into
+#         .lake/efi/x64-irqtest/: KRAKEN_IRQ_SELFTEST, which makes the stub
+#         send itself interrupts before the unit runs (stub_x64.cc,
+#         IrqSelfTest), for qemu_smoke.py --irq-test to check.
+#         IRQ_SELFTEST=2, into .lake/efi/x64-irqpf/, ends that self-test
+#         with a page fault in an interrupt handler, for qemu_smoke.py
+#         --irq-test-pf.
+# PARK_TEST_TICKS=K (x64; default 0, off) makes the BSP's timer interrupt
+#         unpark the unit's main thread every K ticks, for a unit that parks
+#         (scc_rt_park); with RAW_UNIT, the image's output path stays the
+#         same.
 # DEBUG=1 builds the debug images instead, into .lake/efi/<isa>-debug/: -O0,
 #         DWARF kept in the PE (lld-link /debug:dwarf; gdb reads it, a PDB
 #         would not do), and KRAKEN_DEBUG, which makes the stub wait for a
@@ -158,6 +169,12 @@ case "$HEAP_MB" in
 esac
 DEVMEM_SELFTEST=${DEVMEM_SELFTEST:-0}
 case "$DEVMEM_SELFTEST" in 0|1) ;; *) echo "DEVMEM_SELFTEST: 0 or 1, not $DEVMEM_SELFTEST" >&2; exit 2 ;; esac
+IRQ_SELFTEST=${IRQ_SELFTEST:-0}
+PARK_TEST_TICKS=${PARK_TEST_TICKS:-0}
+if ! [[ "$PARK_TEST_TICKS" =~ ^[0-9]{1,6}$ ]]; then
+  echo "PARK_TEST_TICKS: 0 to 999999, not $PARK_TEST_TICKS" >&2; exit 2
+fi
+case "$IRQ_SELFTEST" in 0|1|2) ;; *) echo "IRQ_SELFTEST: 0, 1 or 2, not $IRQ_SELFTEST" >&2; exit 2 ;; esac
 case "$DEVMEM_POOL_MB" in
   [1-9]|[1-5][0-9]|6[0-4]) ;;
   *) echo "DEVMEM_POOL_MB: 1 to 64, not $DEVMEM_POOL_MB" >&2; exit 2 ;;
@@ -257,7 +274,7 @@ isa_config() {
   # with x64_mmu.cc, runtime_x64.cc and pci_x64.cc on x64.
   srcs=(stub debug "stub_$1")
   if [ "$1" = x64 ]; then
-    srcs+=(x64_mmu runtime_x64 stack_x64 pci_x64 dmar_x64 devmem_x64 board_check_x64 gctab_x64 gcroots_x64)
+    srcs+=(x64_mmu runtime_x64 stack_x64 pci_x64 dmar_x64 devmem_x64 board_check_x64 gctab_x64 gcroots_x64 irq_x64)
     if [ "$GC_VERIFY" != 0 ]; then
       srcs+=(gcmark_x64)
     fi
@@ -266,6 +283,13 @@ isa_config() {
       srcs+=(devmem_selftest_x64)
     fi
     cflags+=("-DKRAKEN_DEVMEM_SELFTEST=$DEVMEM_SELFTEST")
+    if [ "$IRQ_SELFTEST" = 1 ]; then
+      d=$d-irqtest
+    elif [ "$IRQ_SELFTEST" = 2 ]; then
+      d=$d-irqpf
+    fi
+    cflags+=("-DKRAKEN_IRQ_SELFTEST=$IRQ_SELFTEST")
+    cflags+=("-DKRAKEN_PARK_TEST_TICKS=$((10#$PARK_TEST_TICKS))")
     cflags+=("-DKRAKEN_AP_ENTRY=\"$d/ap_entry.bin\"")
     # stub_x64.cc embeds the raw unit (RawUnit).
     cflags+=("-DKRAKEN_RAW_UNIT=\"$RAW_UNIT\"")
@@ -353,6 +377,10 @@ build_isa() {
 
 if [ "$DEVMEM_SELFTEST" = 1 ] && [ "${1:-all}" != x64 ]; then
   echo "DEVMEM_SELFTEST=1: x64 only (build.sh x64)" >&2
+  exit 2
+fi
+if [ "$IRQ_SELFTEST" != 0 ] && [ "${1:-all}" != x64 ]; then
+  echo "IRQ_SELFTEST=$IRQ_SELFTEST: x64 only (build.sh x64)" >&2
   exit 2
 fi
 if [ "$RAW_UNIT_START" = rtl8168 ] && [ "${1:-all}" != x64 ]; then

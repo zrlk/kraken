@@ -8,6 +8,7 @@
 #include "x64.h"
 #include "debug.h"
 #include "stub.h"  // halt_forever
+#include "windows_x64.h"  // kTcbWindowBase, kTcbWindowLimit
 #if KRAKEN_GC_DUMP
 #include "gctab_x64.h"
 #endif
@@ -187,9 +188,42 @@ KRAKEN_SCC_ABI void SccRtPrint(const uint8_t* p, uint64_t n) {
   ScreenChars(reinterpret_cast<const char*>(p), n);
 }
 
-[[noreturn]] KRAKEN_SCC_ABI void SccRtPark() { NotProvided(kSccRtPark); }
+/* scc_rt_park() and scc_rt_unpark(t), for threads on one CPU: the TCB's
+   permit word (SccTcb::permit, 0 or 1) is the whole state, as on Linux,
+   where it is also the futex word (scc's parkF and unparkF,
+   Scc/Lower/Runtime.lean). park takes the permit if it is set (exchange
+   with 0) and returns; else this CPU halts with interrupts enabled until
+   an interrupt, and tries again. The test and the halt run with interrupts
+   masked, and STI holds off interrupts until after the instruction that
+   follows it (SDM Vol. 2B STI, p. 4-674), so `sti; hlt` cannot lose an
+   unpark made by an interrupt handler between them: that interrupt ends
+   the HLT. unpark is a release store of 1 into t's permit, so it may run
+   in an interrupt handler (irq_x64.h). A wake that finds no permit is a
+   spurious wake (the timer interrupts often); they are counted.
+   An unpark from another CPU is seen at this CPU's next interrupt. */
+uint64_t gParkCalls = 0;
+uint64_t gParkSpuriousWakes = 0;
 
-[[noreturn]] KRAKEN_SCC_ABI void SccRtUnpark() { NotProvided(kSccRtUnpark); }
+KRAKEN_SCC_ABI void SccRtPark() {
+  SccTcb* self;
+  __asm__ volatile("movq %%fs:0, %0" : "=r"(self));  // SccTcb::self
+  uint64_t rflags;
+  __asm__ volatile("pushfq; popq %0; cli" : "=r"(rflags)::"memory");
+  ++gParkCalls;
+  while (__atomic_exchange_n(&self->permit, 0, __ATOMIC_ACQUIRE) == 0) {
+    __asm__ volatile("sti; hlt; cli" ::: "memory");
+    if (__atomic_load_n(&self->permit, __ATOMIC_RELAXED) == 0) ++gParkSpuriousWakes;
+  }
+  if (rflags & 0x200) __asm__ volatile("sti" ::: "memory");
+}
+
+KRAKEN_SCC_ABI void SccRtUnpark(SccTcb* t) {
+  uint64_t a = reinterpret_cast<uint64_t>(t);
+  if (a < kTcbWindowBase || a >= kTcbWindowLimit || a % 8 != 0) {
+    UnitFault(kSccRtUnpark, UnitReturnAddress(), "the thread is not a TCB");
+  }
+  __atomic_store_n(&t->permit, 1, __ATOMIC_RELEASE);
+}
 
 /* scc_rt_abort(k): the abort outcome, with scc's abort code k (on Linux,
    the kind's message on standard error and exit status 101): UnitAbort, on
@@ -208,6 +242,13 @@ KRAKEN_SCC_ABI void SccRtPrint(const uint8_t* p, uint64_t n) {
 [[noreturn]] KRAKEN_SCC_ABI static void ExitOnKernelStack(uint64_t status, uint64_t, uint64_t) {
   disable_interrupts();
   StackReport();
+  if (gParkCalls != 0) {
+    DisplayString("park: calls ");
+    DisplayUint64(gParkCalls);
+    DisplayString(", spurious wakes ");
+    DisplayUint64(gParkSpuriousWakes);
+    DisplayString("\n");
+  }
   SerialFrame(kSerialFrameExit, &status, sizeof status);
   DisplayString("scc_rt_exit_process: status ");
   DisplayUint64(status);

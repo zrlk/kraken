@@ -18,6 +18,7 @@
 #include "stack_x64.h"  // StackPoolInit
 #include "windows_x64.h"  // AllocateTcbWindow
 #include "gctab_x64.h"
+#include "irq_x64.h"
 #include "start.h"
 #include "debug.h"
 
@@ -935,7 +936,93 @@ extern "C" [[noreturn]] void TrapStub(uint64_t vector, uint64_t error, uint64_t 
   halt_forever();
 }
 
+// The spurious-interrupt vector (ResetApic). On P6 family and Pentium
+// processors bits 0-3 of the field are hardwired to ones (SDM Vol. 3A 13.9,
+// p. 13-33); a vector whose low nibble is all ones arrives as written on
+// every processor.
+constexpr uint64_t kSpuriousVector = 0xFF;
+
+// Interrupts taken on a vector that nothing handles (InterruptStub), on all
+// CPUs.
+uint64_t gStrayInterrupts = 0;
+
+// Each CPU's interrupt stacks (SetupStacksAndTables): IST 1, for the
+// interrupts and the exceptions but three, and one each for NMI, #DF and #MC
+// (IST 2-4), so that those three start on a good stack whatever they
+// interrupt. The IST switch is unconditional (SDM Vol. 3A 7.14.5, p. 7-23):
+// an exception on IST 1 inside a handler on IST 1 restarts at its top over
+// the handler's frames; TrapStub halts, so its report is still whole.
+constexpr size_t kIsrStackPages = 0x20;      // 128 KiB
+constexpr size_t kIsrSmallStackPages = 0x4;  // NMI, #DF, #MC
+
+#if KRAKEN_IRQ_SELFTEST
+// The self-test's handlers (IrqSelfTest): vector 0x51 recurses on the
+// interrupt stack until it is within kDeepMargin bytes of its bottom and
+// keeps the lowest rsp it saw; vector 0x52 reads the page under IST 1, which
+// is never mapped.
+constexpr uint64_t kDeepMargin = 0x1000;
+uint64_t gDeepLowestRsp = 0;
+uint64_t gDeepCalls = 0;
+uint64_t gSelfTestTaken = 0;  // interrupts taken on 0x51 and 0x52
+// The registered handler's runs, and the last (env, vector) it was given.
+uint64_t gSelfTestHandlerRuns = 0;
+uint64_t gSelfTestHandlerArgs[2] = {};
+
+static KRAKEN_SCC_ABI void SelfTestHandler(uint64_t env, uint64_t vector) {
+  // System V lets a handler change every vector register; the interrupted
+  // code must find xmm6 and xmm15 as it left them (IrqCallHandler). This
+  // stub's C++ uses no vector registers, so naming them clobbered is moot.
+  __asm__ volatile("pxor %%xmm6, %%xmm6\n\tpxor %%xmm15, %%xmm15" ::: "memory");
+  gSelfTestHandlerArgs[0] = env;
+  gSelfTestHandlerArgs[1] = vector;
+  __atomic_fetch_add(&gSelfTestHandlerRuns, 1, __ATOMIC_RELAXED);
+}
+
+static __attribute__((noinline)) uint64_t DeepFrame(uint64_t floor) {
+  volatile uint8_t buf[1024];
+  uint64_t rsp;
+  __asm__ volatile("mov %%rsp, %0" : "=r"(rsp));
+  buf[0] = static_cast<uint8_t>(rsp);
+  buf[sizeof buf - 1] = buf[0];
+  ++gDeepCalls;
+  if (rsp < gDeepLowestRsp) gDeepLowestRsp = rsp;
+  if (rsp - sizeof buf - 0x100 > floor) return buf[0] + DeepFrame(floor);
+  return buf[sizeof buf - 1];
+}
+#endif
+
+#if KRAKEN_PARK_TEST_TICKS
+// PARK_TEST_TICKS=k (build.sh): the BSP's timer interrupt unparks the unit's
+// main thread every k ticks, as a device's handler would (scc_rt_unpark,
+// runtime_x64.cc).
+SccTcb* gParkTestThread = nullptr;
+uint64_t gParkTestTicks = 0;
+#endif
+
 extern "C" void InterruptStub(uint64_t vector) {
+#if KRAKEN_IRQ_SELFTEST
+  if (vector == 0x51 || vector == 0x52) {
+    auto lapic = (uint32_t* volatile)readgsqword(offsetof(Cpu, lapic));
+    uint64_t bottom = readgsqword(offsetof(Cpu, isr_stack_top)) - kIsrStackPages * 4096;
+    if (vector == 0x51) {
+      gDeepLowestRsp = ~uint64_t{0};
+      DeepFrame(bottom + kDeepMargin);
+    } else {
+      DisplayString("irq selftest: reading ");
+      DisplayUint64(bottom - 8);
+      DisplayString(", under the interrupt stack, from a handler\n");
+      (void)*reinterpret_cast<volatile uint64_t*>(bottom - 8);
+    }
+    lapic[kLapicEndOfInterrupt] = 0;
+    __atomic_fetch_add(&gSelfTestTaken, 1, __ATOMIC_RELAXED);
+    return;
+  }
+#endif
+  if (vector == kSpuriousVector) {
+    // A spurious interrupt sets no in-service bit: return without an EOI
+    // (SDM Vol. 3A 13.9, p. 13-33).
+    return;
+  }
   if (vector == 32) {
     // lapic timer vector
     auto lapic_id = readgsqword(offsetof(Cpu, lapic_id));
@@ -952,9 +1039,21 @@ extern "C" void InterruptStub(uint64_t vector) {
       // DV(ever_tripped);
       // DV(((uint64_t*)bfi::video_base)[318]);
     }
+#if KRAKEN_PARK_TEST_TICKS
+    if (lapic_id == gCpus[0].lapic_id && gParkTestThread != nullptr &&
+        ++gParkTestTicks % KRAKEN_PARK_TEST_TICKS == 0) {
+      SccRtUnpark(gParkTestThread);
+    }
+#endif
     lapic[kLapicTimerInitialCount] = 1;
     lapic[kLapicEndOfInterrupt] = 0;
+  } else if (vector > 32 && IrqDispatch(vector)) {
+    // A registered vector (irq_x64.h): the EOI after its handler.
+    auto lapic = (uint32_t* volatile)readgsqword(offsetof(Cpu, lapic));
+    lapic[kLapicEndOfInterrupt] = 0;
   } else if (vector > 32) {
+#if defined(KRAKEN_DEBUG) && !KRAKEN_IRQ_SELFTEST
+    // Debug images stop here, for a debugger to look.
     for (;;) {
       auto lapic_id = readgsqword(offsetof(Cpu, lapic_id));
       DisplayString("Unexpected vector ");
@@ -963,6 +1062,20 @@ extern "C" void InterruptStub(uint64_t vector) {
       DisplayUint64(lapic_id);
       DisplayString("\n");
     }
+#else
+    // Count it, end it and go on. The EOI clears its in-service bit, which
+    // would otherwise hold off this priority class and those below it, the
+    // timer's included (SDM Vol. 3A 13.8.5, p. 13-31). Said once.
+    auto lapic = (uint32_t* volatile)readgsqword(offsetof(Cpu, lapic));
+    if (__atomic_fetch_add(&gStrayInterrupts, 1, __ATOMIC_RELAXED) == 0) {
+      DisplayString("irq: vector ");
+      DisplayUint64(vector);
+      DisplayString(" on lapic ");
+      DisplayUint64(readgsqword(offsetof(Cpu, lapic_id)));
+      DisplayString(" has no handler: counted and ended (said once)\n");
+    }
+    lapic[kLapicEndOfInterrupt] = 0;
+#endif
   } else {
     for (;;) {
       //SV(vector);
@@ -992,7 +1105,8 @@ void SetupCommonTables() {
     idt_base[i].offset_1 = (uint64_t)all_isrs[i] & 0xFFFF;
     idt_base[i].offset_2 = ((uint64_t)all_isrs[i] >> 16) & 0xFFFF;
     idt_base[i].offset_3 = ((uint64_t)all_isrs[i] >> 32);
-    idt_base[i].ist = 1;                 // ist in tss
+    // ist in tss (kIsrStackPages): NMI, #DF and #MC have their own.
+    idt_base[i].ist = i == 2 ? 2 : i == 8 ? 3 : i == 18 ? 4 : 1;
     idt_base[i].selector = 0x8;          // cs
     idt_base[i].type_attributes = 0x8E;  // present | interrupt gate
   }
@@ -1036,14 +1150,20 @@ void SetupStacksAndTables(Cpu& cpu) {
   }
   cpu.stack_top = stack_bottom + kStackPages * 4096;
 
-  constexpr size_t kIsrStackPages = 0x10;
-  auto isr_stack_bottom = AllocateVirtualAddress(kIsrStackPages);
-  auto isr_stack_phy = AllocatePages(kIsrStackPages);
-  for (size_t s = 0; s < kIsrStackPages; ++s) {
-    Map4kPage(isr_stack_bottom + s * 4096, isr_stack_phy + s * 4096,
-              PageType::kWriteBack);
-  }
-  cpu.isr_stack_top = isr_stack_bottom + kIsrStackPages * 4096;
+  // Each interrupt stack (kIsrStackPages) sits above a page that is never
+  // mapped, so that running off its bottom faults instead of writing what
+  // lies below.
+  auto interrupt_stack = [](size_t pages) {
+    auto bottom = AllocateVirtualAddress(pages + 1) + 4096;
+    auto phy = AllocatePages(pages);
+    for (size_t s = 0; s < pages; ++s) {
+      Map4kPage(bottom + s * 4096, phy + s * 4096, PageType::kWriteBack);
+    }
+    return bottom + pages * 4096;
+  };
+  cpu.isr_stack_top = interrupt_stack(kIsrStackPages);
+  uint64_t small_isr_stack_tops[3];
+  for (auto& top : small_isr_stack_tops) top = interrupt_stack(kIsrSmallStackPages);
 
   auto table_page = AllocateVirtualAddress(1);
   auto table_phy = AllocatePages(1);
@@ -1054,6 +1174,10 @@ void SetupStacksAndTables(Cpu& cpu) {
   tss->rsp[0].high = cpu.stack_top >> 32;
   tss->ist[0].low = cpu.isr_stack_top;
   tss->ist[0].high = cpu.isr_stack_top >> 32;
+  for (size_t k = 0; k < 3; ++k) {
+    tss->ist[k + 1].low = small_isr_stack_tops[k];
+    tss->ist[k + 1].high = small_isr_stack_tops[k] >> 32;
+  }
   cpu.tss = gCurrentGDTSize * 8;
   auto tss_int = (uint64_t)tss;
   static_assert(sizeof(TaskStateSegment) - 1 < 0xFFFF);
@@ -1379,6 +1503,7 @@ void Handoff() {
   LowerBumpSelfTest();
   FinishCommonTables();
   PollDmarFaults("before the unit runs");
+  IrqPrintCpuFeatures();
   WakeupAPs(bsp_id);
   DisplayString("EnterRuntime() on BSP\n");
 #ifdef KRAKEN_FB_SELFTEST
@@ -1403,7 +1528,7 @@ void ResetApic(Cpu* self) {
   wrmsr(kApicBaseMsr, rdmsr(kApicBaseMsr) | (1 << 11));
   // Software enable (shared with the spurious vector register). Map spurious
   // interrupt to dummy isr.
-  self->lapic[kLapicSpuriousVector] = 39 | kLapicSwEnable;
+  self->lapic[kLapicSpuriousVector] = kSpuriousVector | kLapicSwEnable;
   // Map timer to an interrupt, enabling one-shot mode.
   self->lapic[kLapicTimerInitialCount] =
       0;  // cancel (TODO: check this; on vbox we get a timer interrupt a couple
@@ -1418,6 +1543,105 @@ void ResetApic(Cpu* self) {
   // TODO: set up stack switching
   // TODO: make sure the stack is aligned
 }
+
+#if KRAKEN_IRQ_SELFTEST
+/* The interrupt self-test (IRQ_SELFTEST=1, build.sh), on the BSP before the
+   unit runs. It sends itself interrupts (ICR: destination shorthand Self,
+   fixed, edge; SDM Vol. 3A 13.6.1, p. 13-19) on a vector that nothing
+   handles, one at a time, each with interrupts enabled until it is taken.
+   Each must be counted, and its in-service bit (ISR, 0x100 + 0x10 * (v / 32),
+   bit v % 32) clear afterwards. A missing EOI would leave the bit set and
+   hold the next one off, so the count would stop. Then vector 0x51, whose
+   handler must get within a page of the bottom of the 128 KiB interrupt
+   stack and return. With IRQ_SELFTEST=2 last vector 0x52, whose handler
+   reads the unmapped page under that stack: a trap frame for the page fault
+   (vector 14, CR2 the address printed) must end the run. Before that, a
+   handler registered on the first device vector (irq_x64.h) must run once
+   for each of three interrupts sent to it, with its word. Lines start
+   "irq selftest: ". */
+static void IrqSelfTest(Cpu* self) {
+  constexpr uint32_t kVector = 0x50;
+  constexpr uint64_t kSends = 3;
+  constexpr uint32_t kLapicInService = 0x100 >> 2;
+  uint32_t failures = 0;
+  uint64_t before = __atomic_load_n(&gStrayInterrupts, __ATOMIC_RELAXED);
+  for (uint64_t i = 1; i <= kSends; ++i) {
+    self->lapic[kLapicInterruptCommand0] = kVector | (1 << 14) | (1 << 18);
+    __asm__ volatile("sti" ::: "memory");
+    for (uint64_t spin = 0; spin < 100000000 &&
+                            __atomic_load_n(&gStrayInterrupts, __ATOMIC_RELAXED) < before + i;
+         ++spin) {
+      _mm_pause();
+    }
+    disable_interrupts();
+    uint64_t got = __atomic_load_n(&gStrayInterrupts, __ATOMIC_RELAXED) - before;
+    bool in_service = (self->lapic[kLapicInService + 4 * (kVector / 32)] >> (kVector % 32)) & 1;
+    DisplayString("irq selftest: sent ");
+    DisplayUint64(i);
+    DisplayString(", counted ");
+    DisplayUint64(got);
+    DisplayString(in_service ? ", in service: BAD\n" : ", not in service\n");
+    if (got != i || in_service) ++failures;
+  }
+  // Sends `vector` and waits, interrupts enabled, until *counter moves.
+  auto send_and_take = [self](uint32_t vector, uint64_t* counter = &gSelfTestTaken) {
+    uint64_t taken = __atomic_load_n(counter, __ATOMIC_RELAXED);
+    self->lapic[kLapicInterruptCommand0] = vector | (1 << 14) | (1 << 18);
+    __asm__ volatile("sti" ::: "memory");
+    for (uint64_t spin = 0;
+         spin < 100000000 && __atomic_load_n(counter, __ATOMIC_RELAXED) == taken; ++spin) {
+      _mm_pause();
+    }
+    disable_interrupts();
+  };
+  send_and_take(0x51);
+  uint64_t top = self->isr_stack_top;
+  uint64_t bottom = top - kIsrStackPages * 4096;
+  bool deep_ok = __atomic_load_n(&gSelfTestTaken, __ATOMIC_RELAXED) == 1 &&
+                 bottom <= gDeepLowestRsp && gDeepLowestRsp < bottom + kDeepMargin + 0x800;
+  DisplayString("irq selftest: deep handler used ");
+  DisplayUint64(top - gDeepLowestRsp);
+  DisplayString(" of ");
+  DisplayUint64(top - bottom);
+  DisplayString(" bytes of the interrupt stack in ");
+  DisplayUint64(gDeepCalls);
+  DisplayString(deep_ok ? " frames and returned\n" : " frames: BAD\n");
+  if (!deep_ok) ++failures;
+  constexpr uint64_t kEnv = 0x5eed;
+  uint32_t registered = IrqAllocate(&SelfTestHandler, kEnv);
+  for (uint64_t i = 1; i <= kSends; ++i) {
+    constexpr uint64_t kPattern = 0x0123456789abcdefULL;
+    uint64_t xmm6 = 0, xmm15 = 0;
+    __asm__ volatile("movq %0, %%xmm6\n\tmovq %0, %%xmm15" ::"r"(kPattern + i) : "memory");
+    send_and_take(registered, &gSelfTestHandlerRuns);
+    __asm__ volatile("movq %%xmm6, %0\n\tmovq %%xmm15, %1" : "=r"(xmm6), "=r"(xmm15)::"memory");
+    bool kept = xmm6 == kPattern + i && xmm15 == kPattern + i;
+    uint64_t runs = __atomic_load_n(&gSelfTestHandlerRuns, __ATOMIC_RELAXED);
+    uint64_t counted = gIrqVectors[registered].count;
+    bool args_ok = gSelfTestHandlerArgs[0] == kEnv && gSelfTestHandlerArgs[1] == registered;
+    DisplayString("irq selftest: registered vector ");
+    DisplayUint64(registered);
+    DisplayString(": sent ");
+    DisplayUint64(i);
+    DisplayString(", ran ");
+    DisplayUint64(runs);
+    DisplayString(", counted ");
+    DisplayUint64(counted);
+    DisplayString(args_ok ? ", its word and vector given" : ", wrong arguments: BAD");
+    DisplayString(kept ? ", xmm6 and xmm15 kept\n" : ", xmm6 or xmm15 changed: BAD\n");
+    if (registered != kIrqFirstDeviceVector || runs != i || counted != i || !args_ok || !kept) {
+      ++failures;
+    }
+  }
+  DisplayString("irq selftest: done, failures ");
+  DisplayUint64(failures);
+  DisplayString("\n");
+#if KRAKEN_IRQ_SELFTEST == 2
+  send_and_take(0x52);
+  DisplayString("irq selftest: the read did not fault: BAD\n");
+#endif
+}
+#endif
 
 // CpuEntryPoint starts with interrupts off.
 // If CpuEntryPoint exits, we turn interrupts on and enter the idle loop.
@@ -1465,6 +1689,14 @@ extern "C" void CpuEntryPoint(Cpu* self) {
       return;
     }
     auto* tcb = AllocThread(gRawUnitEntry, gStartBlock);
+#if KRAKEN_PARK_TEST_TICKS
+    gParkTestThread = tcb;
+#endif
+#if KRAKEN_IRQ_SELFTEST
+    // After the thread's line, so that IRQ_SELFTEST=2's trap ends the run
+    // as a unit's would.
+    IrqSelfTest(self);
+#endif
 #if KRAKEN_GC_VERIFY
     void SccGcBpInstall();  // gcmark_x64.h (C linkage, as here): GC_VERIFY_BP
     SccGcBpInstall();
