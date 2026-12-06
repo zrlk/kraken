@@ -106,6 +106,16 @@ bool DmarMapIdentity(DmarDomain* d, uint64_t lo, uint64_t hi, bool writable);
 // unit does not invalidate.
 void DmarUnmap(DmarDomain* d, uint64_t lo, uint64_t hi);
 
+// Before the function SetupDMAR set up sends message interrupts: reads its
+// remapping unit's global status and says whether interrupt remapping is
+// on (IRES) and whether compatibility-format interrupts are allowed (CFIS)
+// (VT-d 11.4.4.2). If remapping is on, turns it off and says so: with it
+// off, interrupt requests are not remapped (VT-d 5.1.4, p. 5-5), so the
+// function's MSI, a compatibility-format request, reaches the local APIC.
+// A bring-up exception: interrupt remapping proper comes later. Returns
+// false, reading nothing, if no unit was set up.
+bool DmarAllowCompatibilityInterrupts();
+
 // Prints the faults the unit SetupDMAR set up has recorded since the last
 // call, with `where` (a short phrase: when the check is made), and clears
 // them. There is no fault interrupt: this is called at fixed points.

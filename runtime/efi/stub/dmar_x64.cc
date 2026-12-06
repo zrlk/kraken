@@ -38,6 +38,9 @@ constexpr uint32_t kSetRootTable = 1u << 30;      // SRTP / RTPS
 constexpr uint32_t kQueuedInvalidation = 1u << 26;  // QIE / QIES
 constexpr uint32_t kInterruptRemapping = 1u << 25;  // IRE / IRES
 constexpr uint32_t kWriteBufferFlush = 1u << 27;    // WBF / WBFS
+// Compatibility Format Interrupt Status (CFIS, 11.4.4.2): with interrupt
+// remapping on, compatibility-format interrupts pass only if it is set.
+constexpr uint32_t kCompatibilityFormat = 1u << 23;
 // What GSTS is masked with before a command is written to GCMD, so that the
 // one-shot commands (SRTP, SFL, WBF, SIRTP) are not repeated (11.4.4.1).
 constexpr uint32_t kGstsPersistent = 0x96FFFFFF;
@@ -357,7 +360,8 @@ bool EnableUnit(Unit& u, const PciFunctionId& f) {
     Command(u, kQueuedInvalidation, false, "queued invalidation off");
   }
   if (status & kInterruptRemapping) {
-    DisplayString("dmar: interrupt remapping is on (left as found)\n");
+    DisplayString("dmar: interrupt remapping is on (left as found here; see "
+                  "DmarAllowCompatibilityInterrupts)\n");
   }
 
   // The root table, f's bus's context table and f's second-stage table:
@@ -680,4 +684,26 @@ void DmarUnmap(DmarDomain* d, uint64_t lo, uint64_t hi) {
   // The unit may hold the old translations in its IOTLB until told (6.5),
   // with or without caching mode; the invalidation waits for them to go.
   InvalidateIotlb(u, d->did, lo, hi);
+}
+
+bool DmarAllowCompatibilityInterrupts() {
+  if (gUnit.base == 0) {
+    DisplayString("dmar: no remapping unit set up: interrupt remapping not read\n");
+    return false;
+  }
+  uint32_t status = Read32(gUnit, kGstsReg);
+  DisplayString("dmar: GSTS ");
+  DisplayHex(status, 8);
+  DisplayString(": interrupt remapping (IRES) ");
+  DisplayString((status & kInterruptRemapping) ? "on" : "off");
+  DisplayString(", compatibility-format interrupts (CFIS) ");
+  DisplayString((status & kCompatibilityFormat) ? "allowed\n" : "not allowed\n");
+  if (status & kInterruptRemapping) {
+    Command(gUnit, kInterruptRemapping, false, "interrupt remapping off");
+    DisplayString("dmar: interrupt remapping was on at hand-over: turned off for MSI "
+                  "(bring-up exception), GSTS now ");
+    DisplayHex(Read32(gUnit, kGstsReg), 8);
+    DisplayString("\n");
+  }
+  return true;
 }
