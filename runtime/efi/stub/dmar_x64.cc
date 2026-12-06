@@ -82,7 +82,8 @@ uint64_t IotlbIaig(uint64_t r) { return (r >> 57) & 3; }
 
 // Second-stage paging entries (9.8, legacy mode): read and write
 // permission. A non-leaf entry needs both for the pages below it to be
-// readable and writable. The other bits stay 0: no superpages, memory type
+// readable and writable; a leaf with R alone maps a read-only page
+// (DmarMapIdentity). The other bits stay 0: no superpages, memory type
 // from the unit (no EMT), snoop behaviour as the request asks (SNP 0;
 // No Snoop is off on the functions handed out, pci_x64.cc).
 constexpr uint64_t kSlRead = 1ull << 0;
@@ -635,23 +636,31 @@ bool DmarPrepareRange(DmarDomain* d, uint64_t lo, uint64_t hi) {
   return true;
 }
 
-bool DmarMapIdentity(DmarDomain* d, uint64_t lo, uint64_t hi) {
+bool DmarMapIdentity(DmarDomain* d, uint64_t lo, uint64_t hi, bool writable) {
   if (d == nullptr || d->unit == nullptr || lo < d->lo || hi > d->hi || lo >= hi ||
       lo % 4096 != 0 || hi % 4096 != 0) {
     return false;
   }
   const Unit& u = *d->unit;
+  const uint64_t access = kSlRead | (writable ? kSlWrite : 0);
+  bool changed = false;  // a present entry's permissions changed
   for (uint64_t a = lo; a < hi; a += 4096) {
     volatile uint64_t* e = LeafEntry(*d, a, false);
-    *e = a | kSlRead | kSlWrite;
+    uint64_t old = *e;
+    if ((old & (kSlRead | kSlWrite)) != 0 && (old & (kSlRead | kSlWrite)) != access) {
+      changed = true;
+    }
+    *e = a | access;
     FlushEntry(u, e);
   }
   Fence(u);
   FlushWriteBuffers(u);
   // Not present to present: a unit without caching mode caches no
   // not-present entry, so nothing to invalidate; with caching mode it may
-  // have, and must be told (6.1).
-  if (u.cap & kCapCachingMode) InvalidateIotlb(u, d->did, lo, hi);
+  // have, and must be told (6.1). A present entry whose permissions
+  // changed: the unit may hold the old ones, R and W or R alone, until
+  // told, with or without caching mode (dmar_x64.h).
+  if (changed || (u.cap & kCapCachingMode)) InvalidateIotlb(u, d->did, lo, hi);
   return true;
 }
 

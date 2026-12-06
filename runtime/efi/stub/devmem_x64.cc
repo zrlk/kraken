@@ -22,6 +22,8 @@ constexpr uint64_t kInterruptLo = 0xFEE00000, kInterruptHi = 0xFEF00000;
 struct Mapping {
   uint64_t dev;  // the device handle
   bool live;
+  bool writable;  // the direction it was mapped with (DevMemMapFor); recorded,
+                  // not read yet
 };
 
 // One creation: [base, base + bytes), whole pages. Never removed.
@@ -76,6 +78,15 @@ const Device* FindDevice(uint64_t h) {
     if (gDevices[i].handle == h) {
       return *reinterpret_cast<const uint64_t*>(h) == kDeviceObjectMagic ? &gDevices[i] : nullptr;
     }
+  }
+  return nullptr;
+}
+
+// The translation domain of the accepted handle h (a live mapping's), or
+// null.
+DmarDomain* DomainOf(uint64_t h) {
+  for (uint64_t i = 0; i < gDeviceCount; ++i) {
+    if (gDevices[i].handle == h) return gDevices[i].domain;
   }
   return nullptr;
 }
@@ -173,7 +184,7 @@ KRAKEN_SCC_ABI uint64_t SccRtDevmemCreate(uint64_t dev, uint64_t bytes, uint64_t
   return base;
 }
 
-KRAKEN_SCC_ABI uint64_t SccRtDevmemMap(uint64_t dev, uint64_t base) {
+uint64_t DevMemMapFor(uint64_t dev, uint64_t base, bool writable) {
   Locked lock;
   const Device* d = FindDevice(dev);
   if (d == nullptr) {
@@ -197,12 +208,25 @@ KRAKEN_SCC_ABI uint64_t SccRtDevmemMap(uint64_t dev, uint64_t base) {
     Say("map", "mapped for 4 devices already");
     return 0;
   }
-  if (d->domain == nullptr || !DmarMapIdentity(d->domain, r->base, r->base + r->bytes)) {
+  // Two handles with one domain share its leaf entries: a second map would
+  // rewrite the first's (and its permissions), and either unmap would end
+  // both. A handle with no domain is refused below.
+  for (const Mapping& m : r->map) {
+    if (m.live && d->domain != nullptr && DomainOf(m.dev) == d->domain) {
+      Say("map", "mapped in this device's translation domain through another handle");
+      return 0;
+    }
+  }
+  if (d->domain == nullptr || !DmarMapIdentity(d->domain, r->base, r->base + r->bytes, writable)) {
     Say("map", "the device has no translation domain for device memory");
     return 0;
   }
-  *free_slot = {dev, true};
+  *free_slot = {dev, true, writable};
   return r->base;
+}
+
+KRAKEN_SCC_ABI uint64_t SccRtDevmemMap(uint64_t dev, uint64_t base) {
+  return DevMemMapFor(dev, base, true);
 }
 
 KRAKEN_SCC_ABI void SccRtDevmemUnmap(uint64_t dev, uint64_t bus) {
