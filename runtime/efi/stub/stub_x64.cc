@@ -744,6 +744,108 @@ static bool HandOutFunction(bool have, const PciFunctionId& id, const char* name
 // runs; it does nothing else yet: the unit polls the chip's IntrStatus.
 KRAKEN_SCC_ABI static void Rtl8168Interrupt(uint64_t, uint64_t) {}
 
+#if !defined(KRAKEN_RTL_MSIX)
+#error "build with runtime/efi/build.sh: it says how the RTL8168 interrupts (RTL_IRQ)"
+#endif
+
+// With RTL_IRQ=msix (build.sh): the RTL8168's MSI-X table (FindMsixTable),
+// checked by CheckRtl8168MsixTable.
+static MsixTable gRtl8168Msix;
+
+// RTL_IRQ=msix: finds the function's MSI-X table and refuses the function
+// (false, after saying why) unless the table's BAR lies outside every
+// window the unit is handed: the function's registers (BAR 2, whose pages
+// the unit maps) and the device-memory pool. The unit must not be able to
+// write the table: an entry's address and data would let its device write
+// any interrupt message, or any memory below the interrupt range.
+static bool CheckRtl8168MsixTable(const PciFunctionId& id, const Rtl8168Fn& fn) {
+  if (!FindMsixTable(id, "rtl8168", &gRtl8168Msix)) return false;
+  const MsixTable& t = gRtl8168Msix;
+  constexpr uint64_t kPage = 4096;
+  auto overlaps = [&](uint64_t lo, uint64_t hi) {
+    uint64_t tlo = t.bar & ~(kPage - 1), thi = (t.bar + t.bar_size + kPage - 1) & ~(kPage - 1);
+    lo &= ~(kPage - 1);
+    hi = (hi + kPage - 1) & ~(kPage - 1);
+    return tlo < hi && lo < thi;
+  };
+  uint64_t pool_lo, pool_hi;
+  DevMemPoolRange(&pool_lo, &pool_hi);
+  DisplayString("rtl8168: MSI-X table in BAR ");
+  DisplayUint64(t.bir);
+  DisplayString(" at ");
+  DisplayUint64(t.bar);
+  DisplayString(" size ");
+  DisplayUint64(t.bar_size);
+  if (overlaps(fn.bar, fn.bar + fn.bar_size)) {
+    DisplayString(": overlaps the registers' pages\nrtl8168: function refused: its MSI-X table "
+                  "is in a window the unit is handed\n");
+    return false;
+  }
+  if (pool_lo != pool_hi && overlaps(pool_lo, pool_hi)) {
+    DisplayString(": overlaps the device-memory pool\nrtl8168: function refused: its MSI-X table "
+                  "is in a window the unit is handed\n");
+    return false;
+  }
+  DisplayString(": outside the unit's windows (registers ");
+  DisplayUint64(fn.bar);
+  DisplayString(" - ");
+  DisplayUint64(fn.bar + fn.bar_size);
+  DisplayString(", device memory ");
+  DisplayUint64(pool_lo);
+  DisplayString(" - ");
+  DisplayUint64(pool_hi);
+  DisplayString(")\n");
+  return true;
+}
+
+// RTL_IRQ=msix: the MSI-X counterpart of StartRtl8168Msi, through table
+// entry 0 (EnableMsix); the other entries stay masked.
+static void StartRtl8168Msix(const PciFunctionId& id) {
+  uint32_t vector = IrqAllocate(&Rtl8168Interrupt, 0, "rtl8168 MSI-X");
+  if (vector == 0) PANIC("rtl8168: no device vector left for its MSI-X");
+  DmarAllowCompatibilityInterrupts();
+  uint32_t eax, ebx, ecx, edx;
+  __cpuid(1, eax, ebx, ecx, edx);
+  uint8_t bsp_apic_id = ebx >> 24;  // initial APIC ID: EBX bits 31:24
+  const MsixTable& t = gRtl8168Msix;
+  MsixState s = EnableMsix(id, t, bsp_apic_id, vector);
+  DisplayString("rtl8168: MSI-X capability at ");
+  DisplayUint64(t.cap);
+  DisplayString(": control ");
+  DisplayHex(s.control, 4);
+  DisplayString((s.control & kPCIMSIXEnable) ? " (on" : " (OFF");
+  DisplayString((s.control & kPCIMSIXFunctionMask) ? ", function MASKED" : ", function unmasked");
+  DisplayString(", ");
+  DisplayUint64(t.entries);
+  DisplayString(" entries), table BAR ");
+  DisplayUint64(t.bir);
+  DisplayString(" + ");
+  DisplayUint64(t.offset);
+  DisplayString(", PBA BAR ");
+  DisplayUint64(t.pba_bir);
+  DisplayString(" + ");
+  DisplayUint64(t.pba_offset);
+  DisplayString("\nrtl8168: MSI-X entry 0: address ");
+  DisplayHex(s.address, 16);
+  DisplayString(", data ");
+  DisplayHex(s.data, 8);
+  DisplayString(" (vector ");
+  DisplayUint64(vector);
+  DisplayString(", fixed, edge, to APIC id ");
+  DisplayUint64(bsp_apic_id);
+  DisplayString("), vector control ");
+  DisplayHex(s.vector_control, 8);
+  DisplayString((s.vector_control & kPCIMSIXVectorMasked) ? " (MASKED)" : " (unmasked)");
+  DisplayString("; other entries masked ");
+  DisplayUint64(s.masked);
+  DisplayString(" of ");
+  DisplayUint64(t.entries - 1);
+  DisplayString("; command ");
+  DisplayHex(s.command, 4);
+  DisplayString((s.command & kPCICommandInterruptDisable) ? " (INTx off)" : " (INTx ON)");
+  DisplayString(s.msi_was_on ? ", MSI was on: turned off\n" : ", MSI off\n");
+}
+
 // Turns the RTL8168's MSI on, once its bus mastering is (an MSI is a memory
 // write): a device vector for it (Rtl8168Interrupt), compatibility-format
 // interrupts let through its remapping unit
@@ -794,9 +896,14 @@ static void SetupPciFunctions() {
     gHaveRtl8168 = FindRtl8168(RtlFunctionSelector(), &gRtl8168);
     const Rtl8168Fn& fn = gRtl8168;
     PciFunctionId id = {fn.segment, fn.bus, fn.dev, fn.fn};
+    if (KRAKEN_RTL_MSIX && gHaveRtl8168) gHaveRtl8168 = CheckRtl8168MsixTable(id, fn);
     gHaveRtl8168 = HandOutFunction(gHaveRtl8168, id, "rtl8168", &domain);
     if (!gHaveRtl8168) return;
-    StartRtl8168Msi(id);
+    if (KRAKEN_RTL_MSIX) {
+      StartRtl8168Msix(id);
+    } else {
+      StartRtl8168Msi(id);
+    }
     BuildRtl8168Pkg();
     DevMemAddDevice(reinterpret_cast<uint64_t>(&gRtl8168Object), domain);
     return;
