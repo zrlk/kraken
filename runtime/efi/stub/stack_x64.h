@@ -125,7 +125,7 @@ extern "C" KRAKEN_SCC_ABI void GrowOnKernelStack(uint64_t fp, uint64_t need, uin
    zeroed page there and returns true, and the instruction runs again.
    Otherwise (a page that is there, the guard page, any other address, or
    the page allocator busy) false: a trap. */
-extern "C" bool StackPageFault(uint64_t cr2, uint64_t error, uint64_t rip);
+extern "C" bool StackPageFault(uint64_t cr2, uint64_t error, uint64_t rip, uint64_t rsp);
 
 /* Prints the running thread's stack summary, if it ever moved: moves,
    pages committed on touch, the reservation (stack_x64.cc). For the paths

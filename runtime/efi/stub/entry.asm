@@ -235,6 +235,7 @@ isr_page_fault:
   mov rcx, cr2
   mov rdx, [rsp + 0x60 + 64]  ; the error code
   mov r8, [rsp + 0x60 + 72]   ; rip
+  mov r9, [rsp + 0x60 + 96]   ; the interrupted rsp
   cld                  ; the convention wants DF clear; iretq restores RFLAGS
   sub rsp, 32          ; the callee's shadow space
   call StackPageFault

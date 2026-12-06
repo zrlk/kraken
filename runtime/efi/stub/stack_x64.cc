@@ -353,8 +353,14 @@ extern "C" KRAKEN_SCC_ABI void GrowOnKernelStack(uint64_t fp, uint64_t need, uin
   DisplayString("\n");
 }
 
-extern "C" bool StackPageFault(uint64_t cr2, uint64_t error, uint64_t rip) {
+extern "C" bool StackPageFault(uint64_t cr2, uint64_t error, uint64_t rip, uint64_t rsp) {
   (void)rip;
+  // A fault on IST 1 itself (in an interrupt handler, the kernel's or a
+  // unit's bound to a line): the CPU restarted IST 1 at its top, over the
+  // interrupted handler's frames, so returning would resume on a clobbered
+  // stack. Every such exception ends the unit (TrapStub), never returns.
+  uint64_t ist_top = readgsqword(offsetof(Cpu, isr_stack_top));
+  if (rsp < ist_top && rsp >= ist_top - gIsrStackBytes) return false;
   if ((error & 1) != 0) return false;  // the page is there: a protection fault
   uint64_t fs = rdmsr(kFsBaseMSR);
   if (fs == 0) return false;  // no thread on this CPU
