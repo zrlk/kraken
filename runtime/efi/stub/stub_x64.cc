@@ -20,6 +20,9 @@
 #include "gctab_x64.h"
 #include "irq_x64.h"
 #include "line_x64.h"
+#if KRAKEN_LINE_SELFTEST
+#include "line_selftest_x64.h"
+#endif
 #include "start.h"
 #include "debug.h"
 
@@ -1225,6 +1228,9 @@ extern "C" void InterruptStub(uint64_t vector) {
       // DV(ever_tripped);
       // DV(((uint64_t*)bfi::video_base)[318]);
     }
+#if KRAKEN_LINE_SELFTEST
+    if (lapic_id == gCpus[0].lapic_id) LineSelfTestTick(lapic);
+#endif
 #if KRAKEN_PARK_TEST_TICKS
     if (lapic_id == gCpus[0].lapic_id && gParkTestThread != nullptr &&
         ++gParkTestTicks % KRAKEN_PARK_TEST_TICKS == 0) {
@@ -1874,7 +1880,14 @@ extern "C" void CpuEntryPoint(Cpu* self) {
       DisplayString("RawUnit not run\n");
       return;
     }
+#if KRAKEN_LINE_SELFTEST
+    // LINE_SELFTEST (build.sh): the line self-test's thread instead of
+    // the raw unit's (which is loaded all the same).
+    LineSelfTestSetup(static_cast<uint32_t>(self->lapic_id));
+    auto* tcb = AllocThread(reinterpret_cast<const void*>(&LineSelfTestMain), gStartBlock);
+#else
     auto* tcb = AllocThread(gRawUnitEntry, gStartBlock);
+#endif
 #if KRAKEN_PARK_TEST_TICKS
     gParkTestThread = tcb;
 #endif

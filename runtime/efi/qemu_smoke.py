@@ -383,7 +383,8 @@ def self_test():
 def image_dir(isa, nic):
     """The directory of the image a run boots: --devmem's own, else the ISA's."""
     return os.path.join(EFI, isa + ("-devmem" if nic == "devmem" else "") +
-                        {None: "", "plain": "-irqtest", "pf": "-irqpf"}[IRQ_TEST])
+                        {None: "", "plain": "-irqtest", "pf": "-irqpf"}[IRQ_TEST] +
+                        ("-line%d" % LINE_TEST if LINE_TEST else ""))
 
 
 def cmdline(isa, tmp, mon, nic=None, cm=None):
@@ -729,6 +730,50 @@ def irq_test_check(serial):
     return ok, lines
 
 
+# Set by --line-test N (1-4): the LINE_SELFTEST=N image (build.sh).
+LINE_TEST = None
+# How each line self-test image ends (stub/line_selftest_x64.h).
+LINE_TEST_END = {1: ("exit", 0), 2: ("fault", 2), 3: ("trap", 14), 4: ("fault", 17)}
+
+
+def line_test_check(serial):
+    """The LINE_SELFTEST image's lines: (ok, the lines)."""
+    lines = re.findall(r"^line(?: selftest)?: [^\n]*$", serial, re.M)
+    made = [l for l in lines if re.fullmatch(
+        r"line: line selftest, vector [0-9a-f]+, slot [0-9a-f]+, CPU [0-9a-f]+", l)]
+    tests = [l for l in lines if l.startswith("line selftest: ")]
+    ok = len(made) == 1
+    if LINE_TEST == 1:
+        oks = [l for l in tests if l.endswith(": ok")]
+        masks = [l for l in tests if "changed-register mask" in l]
+        # Taken: the two binds' runs, the busy run and the parked run.
+        count = re.search(r"^irq: line selftest, vector [0-9a-f]+: interrupts taken 4$", serial,
+                          re.M)
+        lines.append(count.group(0) if count else "count line MISSING or not 4")
+        ok = (ok and len(oks) == 7 and not any("BAD" in l for l in tests) and
+              len(masks) == 2 and all(l.endswith("mask 0") for l in masks) and
+              tests[-1:] == ["line selftest: done, failures 0"] and count is not None)
+    elif LINE_TEST == 2:
+        fault = re.search(r"^scc_rt_fault: slot 2 from [0-9a-f]+: called from an interrupt "
+                          r"handler \(only unpark and abort may be\)$", serial, re.M)
+        ok = ok and tests == ["line selftest: the handler calls print"] and fault is not None
+        lines.append(fault.group(0) if fault else "fault line MISSING")
+    elif LINE_TEST == 3:
+        m = [re.fullmatch(r"line selftest: the handler reads ([0-9a-f]+), under the interrupt "
+                          r"stack", l) for l in tests]
+        trap = re.search(r"^cpu exception: vector e error [0-9a-f]+ rip [0-9a-f]+ cr2 ([0-9a-f]+)$",
+                         serial, re.M)
+        ok = (ok and len(tests) == 1 and m[0] is not None and trap is not None and
+              trap.group(1) == m[0].group(1))
+        lines.append(trap.group(0) if trap else "trap line MISSING")
+    elif LINE_TEST == 4:
+        fault = re.search(r"^scc_rt_fault: slot 11 from [0-9a-f]+: the line is not the slot's "
+                          r"line$", serial, re.M)
+        ok = ok and tests == ["line selftest: rebind with a wrong line word"] and fault is not None
+        lines.append(fault.group(0) if fault else "fault line MISSING")
+    return ok, lines
+
+
 def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
     tmp = tempfile.mkdtemp(prefix="kraken-efi-")
     mon = os.path.join(tmp, "mon.sock")
@@ -769,6 +814,9 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
         after = "\n".join(l for l in after.splitlines() if not l.startswith("gcverify: "))
     if IRQ_TEST:
         after = "\n".join(l for l in after.splitlines() if not l.startswith("irq"))
+    if LINE_TEST:
+        after = "\n".join(l for l in after.splitlines()
+                          if not l.startswith(("line", "irq: line selftest")))
     stable = None not in pcs and max(pcs) - min(pcs) <= 8
     rng = image_range(serial, nic) if isa == "x64" else None
     in_image = rng is not None and None not in pcs and all(rng[0] <= pc < rng[1] for pc in pcs)
@@ -883,6 +931,9 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
     if IRQ_TEST:
         irq_ok, irq_lines = irq_test_check(serial)
         ok = ok and irq_ok
+    if LINE_TEST:
+        line_ok, line_lines = line_test_check(serial)
+        ok = ok and line_ok
     park_line = None
     if PARK_CALLS is not None:
         pk = re.search(r"^park: calls ([0-9a-f]+), spurious wakes [0-9a-f]+$", serial, re.M)
@@ -916,6 +967,9 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
     if IRQ_TEST:
         print("--- interrupt self-test (%s) ---\n" % ("ok" if irq_ok else "FAILED") +
               "\n".join(irq_lines))
+    if LINE_TEST:
+        print("--- line self-test %d (%s) ---\n" % (LINE_TEST, "ok" if line_ok else "FAILED") +
+              "\n".join(line_lines))
     if park_line:
         print("--- park ---\n" + park_line)
     if not cpu_ok and dis:
@@ -980,7 +1034,17 @@ def main():
             sys.exit("qemu_smoke: --devmem brings its own devices; no --nic*, --gc-dump or "
                      "--board-check")
         nic = "devmem"
-    global IRQ_TEST, PARK_CALLS
+    global IRQ_TEST, PARK_CALLS, LINE_TEST
+    if "--line-test" in args:
+        k = args.index("--line-test")
+        LINE_TEST = int(args[k + 1], 0)
+        if LINE_TEST not in LINE_TEST_END:
+            sys.exit("qemu_smoke: --line-test 1, 2, 3 or 4")
+        del args[k:k + 2]
+        UNIT["out"], UNIT["end"] = b"", LINE_TEST_END[LINE_TEST]
+        if nic is not None or gc_dump or board:
+            sys.exit("qemu_smoke: --line-test has its own image; no --nic*, --devmem, "
+                     "--gc-dump or --board-check")
     if "--park-calls" in args:
         k = args.index("--park-calls")
         PARK_CALLS = int(args[k + 1], 0)
@@ -997,7 +1061,8 @@ def main():
                      "--gc-dump or --gc-verify*")
     which = args[0] if args else "all"
     isas = ["x64", "a64"] if which == "all" else [which]
-    if (nic is not None or gc_dump or GC_VERIFY or board or IRQ_TEST) and isas != ["x64"]:
+    if (nic is not None or gc_dump or GC_VERIFY or board or IRQ_TEST or LINE_TEST) and \
+            isas != ["x64"]:
         sys.exit("qemu_smoke: --nic, --nic-page-per-vq, --nic-root-port, --gc-dump, --gc-verify*, "
                  "--board-check, --devmem and --irq-test* are for x64 only")
     # A function handed out is run under both of intel-iommu's caching modes.

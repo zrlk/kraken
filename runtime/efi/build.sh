@@ -31,6 +31,10 @@
 #         IRQ_SELFTEST=2, into .lake/efi/x64-irqpf/, ends that self-test
 #         with a page fault in an interrupt handler, for qemu_smoke.py
 #         --irq-test-pf.
+# LINE_SELFTEST=1..4 (x64 only) builds a line self-test image, into
+#         .lake/efi/x64-line<N>/: KRAKEN_LINE_SELFTEST, which runs the
+#         line self-test (stub/line_selftest_x64.h) as the unit's thread
+#         instead of the raw unit, for qemu_smoke.py --line-test N to check.
 # PARK_TEST_TICKS=K (x64; default 0, off) makes the BSP's timer interrupt
 #         unpark the unit's main thread every K ticks, for a unit that parks
 #         (scc_rt_park); with RAW_UNIT, the image's output path stays the
@@ -178,6 +182,10 @@ esac
 DEVMEM_SELFTEST=${DEVMEM_SELFTEST:-0}
 case "$DEVMEM_SELFTEST" in 0|1) ;; *) echo "DEVMEM_SELFTEST: 0 or 1, not $DEVMEM_SELFTEST" >&2; exit 2 ;; esac
 IRQ_SELFTEST=${IRQ_SELFTEST:-0}
+LINE_SELFTEST=${LINE_SELFTEST:-0}
+if ! [[ "$LINE_SELFTEST" =~ ^[0-4]$ ]]; then
+  echo "LINE_SELFTEST: 0 to 4, not $LINE_SELFTEST" >&2; exit 2
+fi
 PARK_TEST_TICKS=${PARK_TEST_TICKS:-0}
 if ! [[ "$PARK_TEST_TICKS" =~ ^[0-9]{1,6}$ ]]; then
   echo "PARK_TEST_TICKS: 0 to 999999, not $PARK_TEST_TICKS" >&2; exit 2
@@ -316,6 +324,11 @@ isa_config() {
       d=$d-irqpf
     fi
     cflags+=("-DKRAKEN_IRQ_SELFTEST=$IRQ_SELFTEST")
+    if [ "$LINE_SELFTEST" != 0 ]; then
+      d=$d-line$LINE_SELFTEST
+      srcs+=(line_selftest_x64)
+    fi
+    cflags+=("-DKRAKEN_LINE_SELFTEST=$LINE_SELFTEST")
     cflags+=("-DKRAKEN_PARK_TEST_TICKS=$((10#$PARK_TEST_TICKS))")
     cflags+=("-DKRAKEN_AP_ENTRY=\"$d/ap_entry.bin\"")
     # stub_x64.cc embeds the raw unit (RawUnit).
@@ -384,6 +397,10 @@ build_isa() {
     objs+=("$d/entry.obj")
     "$NASM" -f win64 -o "$d/runtime.obj" "$ROOT/runtime/efi/stub/runtime.asm"
     objs+=("$d/runtime.obj")
+    if [ "$LINE_SELFTEST" != 0 ]; then
+      "$NASM" -f win64 -o "$d/line_selftest.obj" "$ROOT/runtime/efi/stub/line_selftest.asm"
+      objs+=("$d/line_selftest.obj")
+    fi
     "$NASM" -f bin -o "$d/ap_entry.bin" "$ROOT/runtime/efi/stub/ap_entry.asm"
   fi
   for src in "${srcs[@]}"; do
