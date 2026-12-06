@@ -623,3 +623,48 @@ BusMastering StartBusMastering(uint16_t segment, uint8_t bus, uint8_t dev, uint8
   DisplayString(" bridges above it\n");
   return {command, bridges};
 }
+
+static uint8_t FindCapability(ConfigSpace c, uint8_t id) {
+  if ((c.r16(kCfgStatus) & kPCIStatusCapabilitiesList) == 0) return 0;
+  uint8_t at = c.r8(kCfgCapPtr) & 0xFC;
+  for (int count = 0; at >= 0x40 && count < 48; ++count, at = c.r8(at + 1) & 0xFC) {
+    if (c.r8(at) == id) return at;
+  }
+  return 0;
+}
+
+uint8_t FindCapability(const PciFunctionId& f, uint8_t id) {
+  return FindCapability(ConfigSpace{EcamFunction(f.segment, f.bus, f.dev, f.fn)}, id);
+}
+
+MsiState EnableMsi(const PciFunctionId& f, uint8_t apic_id, uint8_t vector) {
+  ConfigSpace c = {EcamFunction(f.segment, f.bus, f.dev, f.fn)};
+  MsiState s = {};
+  s.cap = FindCapability(c, kPCICapabilityMSI);
+  if (s.cap == 0) return s;
+  uint8_t msix = FindCapability(c, kPCICapabilityMSIX);
+  if (msix != 0) {
+    uint16_t mc = c.r16(msix + 2);
+    if (mc & kPCIMSIXEnable) {
+      c.w16(msix + 2, mc & ~kPCIMSIXEnable);
+      s.msix_was_on = true;
+    }
+  }
+  c.w16(kCfgCommand, c.r16(kCfgCommand) | kPCICommandInterruptDisable);
+  uint16_t control = c.r16(s.cap + 2);
+  c.w16(s.cap + 2, control & ~kPCIMSIEnable);
+  // Message Address: 0xFEE in bits 31:20, the destination APIC ID in bits
+  // 19:12, RH = 0 and DM = 0 (bits 3 and 2). Message Data: the vector in
+  // bits 7:0, delivery mode 000b (fixed), trigger mode 0 (edge).
+  const bool wide = (control & kPCIMSI64BitCapable) != 0;
+  const uint32_t data_at = s.cap + (wide ? 0xC : 0x8);
+  c.w32(s.cap + 4, 0xFEE00000u | (uint32_t{apic_id} << 12));
+  if (wide) c.w32(s.cap + 8, 0);
+  c.w16(data_at, vector);
+  c.w16(s.cap + 2, (control & ~kPCIMSIMultipleMessageEnable) | kPCIMSIEnable);
+  s.control = c.r16(s.cap + 2);
+  s.address = c.r32(s.cap + 4) | (wide ? uint64_t{c.r32(s.cap + 8)} << 32 : 0);
+  s.data = c.r16(data_at);
+  s.command = c.r16(kCfgCommand);  // completes the writes (7.2.2)
+  return s;
+}

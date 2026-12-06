@@ -136,6 +136,31 @@ struct BusMastering {
 };
 BusMastering StartBusMastering(uint16_t segment, uint8_t bus, uint8_t dev, uint8_t fn);
 
+// The offset of the capability `id` in f's capability list, or 0 if f has
+// none. Valid after WalkPci.
+uint8_t FindCapability(const PciFunctionId& f, uint8_t id);
+
+// f's MSI as EnableMsi left it (PCI Express Base Specification 6.0, 7.7.1).
+struct MsiState {
+  uint8_t cap;       // the MSI capability's offset; 0: f has none (nothing done)
+  uint16_t control;  // Message Control afterwards
+  uint64_t address;  // Message Address (the upper half 0)
+  uint16_t data;     // Message Data
+  uint16_t command;  // f's command register afterwards
+  bool msix_was_on;  // MSI-X was enabled, and was turned off
+};
+
+// Makes f signal its interrupts as one MSI message: a write of `vector`
+// (fixed delivery, edge) to the local APIC whose ID is `apic_id`, in
+// physical destination mode (SDM Vol. 3A 13.11.1-13.11.2, p. 13-35). In
+// order: MSI-X off (a function must not have both on, 6.1.4.3), INTx off
+// (Interrupt Disable, 7.5.1.1.3), MSI off while its address and data are
+// written, then MSI on with one message (Multiple Message Enable 0). A
+// function with per-vector masking keeps its mask bits as they are (0
+// after reset: unmasked). Call it once f's bus mastering is on (an MSI is
+// a memory write). Returns what it read back.
+MsiState EnableMsi(const PciFunctionId& f, uint8_t apic_id, uint8_t vector);
+
 // Maps device registers [lo, hi) uncached at their own addresses, as
 // FindVirtioNet maps a BAR, and flushes the TLBs and caches.
 void MapDeviceRegisters(uint64_t lo, uint64_t hi);

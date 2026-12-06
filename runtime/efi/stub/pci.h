@@ -30,6 +30,14 @@ constexpr uint32_t kPCIExpressDeviceControl = 0x08;
 constexpr uint16_t kPCIExpressEnableRelaxedOrdering = (1 << 4);
 constexpr uint16_t kPCIExpressEnableNoSnoop = (1 << 11);
 constexpr uint16_t kPCIMSI64BitCapable = 0x80;
+/// MSI Message Control (PCI Express Base Specification 6.0, 7.7.1.2): MSI
+/// Enable (bit 0), Multiple Message Enable (bits 6:4), Per-Vector Masking
+/// Capable (bit 8).
+constexpr uint16_t kPCIMSIEnable = 1;
+constexpr uint16_t kPCIMSIMultipleMessageEnable = 0x70;
+constexpr uint16_t kPCIMSIPerVectorMasking = 0x100;
+/// MSI-X Message Control (7.7.2.2): MSI-X Enable (bit 15).
+constexpr uint16_t kPCIMSIXEnable = 0x8000;
 
 struct PCICapabilityHeader {
   uint8_t cap_id;
