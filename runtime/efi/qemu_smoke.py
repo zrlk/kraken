@@ -217,7 +217,7 @@ NIC_MAC = "52:54:00:12:34:56"
 NIC_DEVICE = ("virtio-net-pci,disable-legacy=on,iommu_platform=on,romfile=,mac=" + NIC_MAC)
 # The device-memory self-test (--devmem): the ok lines it prints when
 # nothing fails, and the marker its frames carry, then a digit.
-DEVMEM_CHECKS = 49
+DEVMEM_CHECKS = 50
 DEVMEM_MARKER = b"kraken devmem selftest frame "
 GC_LINE = r"^gc tables: text \[[^\n]*(\ngc tables: [^\n]*)*self-check failures 0$"
 # The device-memory pool (stub/devmem_x64.h, DevMemReservePool), reserved on

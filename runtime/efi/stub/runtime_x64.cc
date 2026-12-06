@@ -277,6 +277,16 @@ KRAKEN_SCC_ABI void SccRtUnpark(SccTcb* t) {
 
 [[noreturn]] KRAKEN_SCC_ABI void SccRtSpawn() { NotProvided(kSccRtSpawn); }
 
+// Slots 17-23: numbered now, provided later (17: line slots; 18-23:
+// lendable buffers).
+[[noreturn]] KRAKEN_SCC_ABI void SccRtRebind() { NotProvided(kSccRtRebind); }
+[[noreturn]] KRAKEN_SCC_ABI void SccRtLnTry() { NotProvided(kSccRtLnTry); }
+[[noreturn]] KRAKEN_SCC_ABI void SccRtLnNew() { NotProvided(kSccRtLnNew); }
+[[noreturn]] KRAKEN_SCC_ABI void SccRtLend() { NotProvided(kSccRtLend); }
+[[noreturn]] KRAKEN_SCC_ABI void SccRtLendTry() { NotProvided(kSccRtLendTry); }
+[[noreturn]] KRAKEN_SCC_ABI void SccRtTakeBack() { NotProvided(kSccRtTakeBack); }
+[[noreturn]] KRAKEN_SCC_ABI void SccRtDevmapO() { NotProvided(kSccRtDevmapO); }
+
 #define KABI(f) reinterpret_cast<const void*>(&f)
 
 #if KRAKEN_GC_DUMP
@@ -401,7 +411,9 @@ const void* const gSccKabiTarget[kSccKabiSlotCount] = {
     KABI(SccRtExitThread),   KABI(SccRtExitProcess),  KABI(SccRtStackTake),
     KABI(SccRtStackRelease), KABI(SccRtGrow),         KABI(SccRtThreadReserve),
     KABI(SccRtThreadInit),   KABI(SccRtSpawn),        KABI(SccRtDevmemCreate),
-    KABI(SccRtDevmemMap),    KABI(SccRtDevmemUnmap),
+    KABI(SccRtDevmemMap),    KABI(SccRtDevmemUnmap),  KABI(SccRtRebind),
+    KABI(SccRtLnTry),        KABI(SccRtLnNew),        KABI(SccRtLend),
+    KABI(SccRtLendTry),      KABI(SccRtTakeBack),     KABI(SccRtDevmapO),
 };
 
 /* The slot entries: what the unit's routine table holds. A routine runs on
@@ -436,12 +448,16 @@ __asm__(".text\n" KRAKEN_KABI_ENTRY(0) KRAKEN_KABI_ENTRY(1) KRAKEN_KABI_ENTRY(2)
         KRAKEN_KABI_ENTRY(3) KRAKEN_KABI_ENTRY(4) KRAKEN_KABI_ENTRY(5) KRAKEN_KABI_ENTRY(6)
         KRAKEN_KABI_ENTRY(7) KRAKEN_KABI_ENTRY(8) KRAKEN_KABI_ENTRY(9) KRAKEN_KABI_ENTRY(11)
         KRAKEN_KABI_ENTRY(12) KRAKEN_KABI_ENTRY(13) KRAKEN_KABI_ENTRY(14)
-        KRAKEN_KABI_ENTRY(15) KRAKEN_KABI_ENTRY(16));
+        KRAKEN_KABI_ENTRY(15) KRAKEN_KABI_ENTRY(16) KRAKEN_KABI_ENTRY(17)
+        KRAKEN_KABI_ENTRY(18) KRAKEN_KABI_ENTRY(19) KRAKEN_KABI_ENTRY(20)
+        KRAKEN_KABI_ENTRY(21) KRAKEN_KABI_ENTRY(22) KRAKEN_KABI_ENTRY(23));
 #undef KRAKEN_KABI_ENTRY
 static_assert(offsetof(Cpu, stack_top) == 0, "the slot entries read it at gs:0");
 extern "C" void SccKabiEntry0(), SccKabiEntry1(), SccKabiEntry2(), SccKabiEntry3(), SccKabiEntry4(), SccKabiEntry5(),
     SccKabiEntry6(), SccKabiEntry7(), SccKabiEntry8(), SccKabiEntry9(), SccKabiEntry11(),
-    SccKabiEntry12(), SccKabiEntry13(), SccKabiEntry14(), SccKabiEntry15(), SccKabiEntry16();
+    SccKabiEntry12(), SccKabiEntry13(), SccKabiEntry14(), SccKabiEntry15(), SccKabiEntry16(),
+    SccKabiEntry17(), SccKabiEntry18(), SccKabiEntry19(), SccKabiEntry20(), SccKabiEntry21(),
+    SccKabiEntry22(), SccKabiEntry23();
 
 const void* KabiRoutine(uint64_t n) { return gSccKabiTarget[n]; }
 
@@ -459,7 +475,9 @@ const SccKabi gKabi = {{
     KABI(SccKabiEntry6),     KABI(SccKabiEntry7),     KABI(SccKabiEntry8),
     KABI(SccKabiEntry9),     KABI_GROW,               KABI(SccKabiEntry11),
     KABI(SccKabiEntry12),    KABI(SccKabiEntry13),    KABI(SccKabiEntry14),
-    KABI(SccKabiEntry15),    KABI(SccKabiEntry16),
+    KABI(SccKabiEntry15),    KABI(SccKabiEntry16),    KABI(SccKabiEntry17),
+    KABI(SccKabiEntry18),    KABI(SccKabiEntry19),    KABI(SccKabiEntry20),
+    KABI(SccKabiEntry21),    KABI(SccKabiEntry22),    KABI(SccKabiEntry23),
 }};
 #undef KABI
 #undef KABI_ALLOC
@@ -471,11 +489,13 @@ bool CheckUnitKabi(const SccUnitKabi* table) {
                   "start of its writable segment\n");
     return false;
   }
-  if (table->slot_count != kSccKabiSlotCount) {
+  if (table->slot_count != kSccKabiSlotCount && table->slot_count != kSccKabiSlotCountDevmem) {
     DisplayString("raw unit refused: its routine table uses 0x");
     DisplayUint64(table->slot_count);
-    DisplayString(" slots; this kernel needs exactly 0x");
+    DisplayString(" slots; this kernel needs 0x");
     DisplayUint64(kSccKabiSlotCount);
+    DisplayString(" or 0x");
+    DisplayUint64(kSccKabiSlotCountDevmem);
     DisplayString(": recompile the unit\n");
     return false;
   }

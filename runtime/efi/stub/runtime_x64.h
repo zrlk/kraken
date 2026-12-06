@@ -43,16 +43,36 @@ enum SccKabiSlot : uint32_t {
   kSccRtSpawn = 13,          // (child TCB, stack top, entry, arg, words...)
                              // -> negative if the thread was not created
   // Device memory (devmem_x64.h). Slots 14-16 are these three: the next
-  // free slots after spawn. Interrupt-line binding, planned but not
-  // scheduled, will take the next free slots after them.
+  // free slots after spawn.
   kSccRtDevmemCreate = 14,   // (device handle, bytes, alignment) -> the
                              // memory's address, 0 on failure
   kSccRtDevmemMap = 15,      // (device handle, address) -> bus word, 0 on
                              // failure
   kSccRtDevmemUnmap = 16,    // (device handle, bus word); a pair that names
                              // no live mapping changes nothing
-  kSccKabiSlotCount = 17,
+  // Interrupt-line binding: one slot.
+  kSccRtRebind = 17,         // (slot, line, code, env) -> the old (code, env)
+  // Lendable device buffers (WeakCore's lend routines). k is a cell count
+  // (8-byte cells); the runtime knows each buffer's length.
+  kSccRtLnTry = 18,          // (device handle, k) -> status: 0 = refused
+  kSccRtLnNew = 19,          // (device handle, k) -> the cells' address,
+                             // zeroed, the word below it left for scc's
+                             // array header; never 0 (aborts instead)
+  kSccRtLend = 20,           // (device handle, cells' address) -> bus word;
+                             // aborts unless the address starts a buffer
+                             // ln_new made
+  kSccRtLendTry = 21,        // (device handle, k) -> status: 0 = refused
+  kSccRtTakeBack = 22,       // (token, k) -> the cells' address
+  kSccRtDevmapO = 23,        // (device handle, cells' address) -> read-only
+                             // bus word, or 0
+  kSccKabiSlotCount = 24,
 };
+
+/* The slot count of the units made before slots 17-23 (14-16 the last):
+   the loader accepts it too, and fills only those 17 slots, so such a unit
+   cannot reach the later routines. Numbering is append-only: a slot's
+   meaning never changes. */
+constexpr uint64_t kSccKabiSlotCountDevmem = 17;
 
 /* The kernel's routines in slot order (scc: `struct scc_kabi`): one
    KRAKEN_SCC_ABI routine per slot, which the loader copies into each unit's
@@ -77,10 +97,11 @@ static_assert(sizeof(SccKabi) == 8 * kSccKabiSlotCount);
 
    What the kernel does with a unit in this form: it finds the table at the
    start of the unit's writable segment; it refuses the unit unless word 0
-   is the magic, word 1 is exactly the number of slots it has (scc gives
-   every x86-64 unit all of them, Tcb.kabiSlotsX64), and those slots'
-   routine words are zero (CheckUnitKabi), so a unit from an older compiler
-   (14 slots, from before the device-memory slots) is refused; it
+   is the magic, word 1 is the number of slots it has (scc gives every
+   x86-64 unit all of them, Tcb.kabiSlotsX64): 24, or 17 for a unit from
+   before slots 17-23; and those slots' routine words are zero
+   (CheckUnitKabi). So a unit from an older compiler (14 slots, from before
+   the device-memory slots) is refused; it
    writes routine[0 .. slot_count) before the unit's
    first instruction (FillUnitKabi); it may then map the table's page
    read-only. Compiled code never writes the table. The TCB's kabi word is
@@ -91,7 +112,7 @@ constexpr uint64_t kSccUnitKabiMagic = 0x314942414b434353ull;  // "SCCKABI1"
 constexpr uint64_t kSccUnitKabiAlign = 4096;
 struct SccUnitKabi {
   uint64_t magic;       // kSccUnitKabiMagic
-  uint64_t slot_count;  // kSccKabiSlotCount
+  uint64_t slot_count;  // kSccKabiSlotCount, or kSccKabiSlotCountDevmem
   const void* routine[];
 };
 static_assert(offsetof(SccUnitKabi, slot_count) == 8);
@@ -100,7 +121,8 @@ static_assert(16 + 8 * kSccKabiSlotCount <= kSccUnitKabiAlign);
 
 /* Whether `table`, the first kSccUnitKabiAlign bytes of a unit's writable
    segment as in the file, is a routine table this kernel can fill: the
-   magic, kSccKabiSlotCount slots, and those slots' routine words zero.
+   magic, kSccKabiSlotCount or kSccKabiSlotCountDevmem slots, and those
+   slots' routine words zero.
    If not, says why (DisplayString) and returns false. */
 bool CheckUnitKabi(const SccUnitKabi* table);
 /* Writes the kernel's routines into a table CheckUnitKabi accepted:
