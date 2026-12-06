@@ -18,6 +18,7 @@ CoreLang.KEnv.ask : CoreLang.KEnv → Nat → Bool → (CoreLang.Kind → Bool) 
 CoreLang.Kind : Type
 CoreLang.Kind.zero : CoreLang.Kind → Bool
 CoreLang.Mode : Type
+CoreLang.Mode.dev : CoreLang.Mode
 CoreLang.Mode.own : CoreLang.Mode
 CoreLang.Mode.pub : CoreLang.Mode
 CoreLang.Mode.rgn : CoreLang.Idx → CoreLang.Mode
@@ -128,6 +129,7 @@ CoreTerm.Fence : Type
 CoreTerm.FetchOp : Type
 CoreTerm.FetchOp.kind : CoreTerm.FetchOp → WeakMem.RmwKind
 CoreTerm.Op : Type
+CoreTerm.Trusted : Type
 CoreTerm.cellOf : CoreLang.Ty → Option (CoreLang.Mode × CoreLang.Ty)
 CoreTerm.fixOf : CoreLang.Ty → Option (Bool × CoreLang.Wd)
 CoreTerm.lanesOf : CoreLang.Ty → Option (Bool × CoreLang.Wd)
@@ -289,6 +291,30 @@ TermRun.evalOp : TermRun.G →
               | x => pure (s, CoreLang.Ty.ptrOpt CoreLang.Mode.pub τ', [TermRun.cst WeakMem.Val.null])
             | x => pure (s, CoreLang.Ty.ptrOpt CoreLang.Mode.pub τ', [TermRun.cst WeakMem.Val.null])
   | CoreTerm.Op.null μ τ => [(s, CoreLang.Ty.ptrOpt μ (TermRun.close σs τ), [TermRun.cst WeakMem.Val.null])]
+  | CoreTerm.Op.devNew hd none τ =>
+    match TermRun.accs τ, TermRun.zeroWords τ with
+    | some us, some zs =>
+      have lbl := TermRun.freshLabel g.lbase g.n g.i s.nalloc;
+      (s, CoreLang.Ty.ptrOpt CoreLang.Mode.dev τ, [TermRun.cst WeakMem.Val.null]) ::
+        List.map
+          (fun x =>
+            match x with
+            | (s', pw) => (TermRun.fenceS s' WeakMem.Fence.st, CoreLang.Ty.ptrOpt CoreLang.Mode.dev τ, [pw]))
+          (TermRun.alloc g.k g.arch lbl us (List.map TermRun.cst zs) s)
+    | x, x_1 => []
+  | CoreTerm.Op.devNew hd (some len) τ =>
+    match TermRun.evalAt env len with
+    | some (fst, ws) =>
+      match TermRun.numOf ws, TermRun.accs τ, TermRun.zeroWords τ with
+      | some k, some us, some zs =>
+        have lbl := TermRun.freshLabel g.lbase g.n g.i s.nalloc;
+        [(s, CoreLang.Ty.ptrOpt CoreLang.Mode.dev (CoreLang.Ty.array (CoreLang.Idx.lit k) τ),
+            [TermRun.cst WeakMem.Val.null]),
+          (TermRun.fenceS (TermRun.allocBuf lbl (k * TermRun.nWords us) (some zs) s).fst WeakMem.Fence.st,
+            CoreLang.Ty.ptrOpt CoreLang.Mode.dev (CoreLang.Ty.array (CoreLang.Idx.lit k) τ),
+            [(TermRun.allocBuf lbl (k * TermRun.nWords us) (some zs) s).snd])]
+      | x, x_1, x_2 => []
+    | none => []
   | CoreTerm.Op.fold a τ =>
     TermRun.ol
       (Option.map
@@ -484,8 +510,7 @@ TermRun.evalOp : TermRun.G →
           | (t, ws) => (s, t, ws))
         (TermRun.lookupE env y))
   | CoreTerm.Op.call f is a ts => []
-  | CoreTerm.Op.spawn f a T ts => []
-  | CoreTerm.Op.spawnI f is a T ts => []
+  | CoreTerm.Op.tcall t f is a T ts => []
   | CoreTerm.Op.ext n a => []
   | CoreTerm.Op.borrow c t => [(s, CoreLang.Ty.cap c (CoreLang.Idx.lit 0), [])]
   | CoreTerm.Op.freeze t => [(s, CoreLang.Ty.cap CoreLang.Cap.frz (CoreLang.Idx.lit 0), [])]
@@ -671,7 +696,7 @@ TermRun.evalOp : TermRun.G →
             (match d.kind with
             | CoreTerm.DeclKind.restricted f s ro loop => CoreLang.CodeKind.restricted f s ro
             | x => CoreLang.CodeKind.plain),
-          [TermRun.cst (WeakMem.Val.num i)])]
+          [TermRun.cst (WeakMem.Val.loc { label := i, offset := 0 } 0)])]
     | x, x_1 => []
   | CoreTerm.Op.callc f a => []
   | CoreTerm.Op.rem a n =>
@@ -886,6 +911,7 @@ WeakMem.Address.label : WeakMem.Address → WeakMem.AllocLabel
 WeakMem.AllocLabel : Type
 WeakMem.Fence.st : WeakMem.Fence
 WeakMem.Memory : Type
+WeakMem.Offset : Type
 WeakMem.Reg : Type
 WeakMem.Val : Type
 WeakMem.Val.loc : WeakMem.Address → Nat → WeakMem.Val

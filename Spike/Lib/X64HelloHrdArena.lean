@@ -35,6 +35,8 @@ import Spike.Lib.X64HelloOInit
 import Spike.Lib.X64HelloFrameD
 import Spike.Lib.LowerX64.ArCallMs
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.HrdArena
 
 variable {asm : Scc.Sem.X64.Asm}
@@ -78,7 +80,7 @@ local notation "AX" => (Ly).lab Spike.Lib.X64.Flow.Ret0.StackTake.siteL
 
 set_option hygiene false in
 /-- The root's memory side at the frames `fs`. -/
-local notation "MSU" => msUH (asm := asm) hpw i0 E rd I ls fs
+local notation "MSU" => msUH lbs (asm := asm) hpw i0 E rd I ls fs
 
 section Arena
 

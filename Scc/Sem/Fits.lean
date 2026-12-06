@@ -107,6 +107,17 @@ theorem fits_read {iv : InstrViews} {c : Ctx} {k : LoadKind} {xcl : Bool} {l : L
   obtain ⟨-, -, -, he⟩ := readSuccs_shape A iv hx
   rw [he]; exact hf
 
+/-- A device access keeps `Fits` when its arrivals do: a fulfilment leaves
+memory alone, an arrival now appends its message, of a value in `vals`. -/
+theorem fits_dev {iv : InstrViews} {c c' : Ctx} {op : DevOp} {pr : BitVec 64} {dl : Loc} {vals : List Val}
+    {v : Val} (hv : ∀ v ∈ vals, Fit64 dl v) (h : (v, c') ∈ devSuccs A tid iv c op pr dl vals)
+    (hf : Fits c.mem) : Fits c'.mem := by
+  obtain ⟨hm, h⟩ := (mem_devSuccs_iff A tid iv).mp h
+  rcases h with ⟨t, -, -, -, rfl⟩ | ⟨-, rfl⟩
+  · exact hf
+  · simp only [afterDev_mem, devNowCtx_mem]
+    exact fits_append hf (hv v hm)
+
 theorem fits_fenceOpt {c : Ctx} (b : Bool) (hf : Fits c.mem) : Fits (if b then fenceStep c .sy else c).mem := by
   cases b
   · exact hf
@@ -170,6 +181,18 @@ theorem fits_runTree (iv : InstrViews) {σ : Type} (tree : EvTree σ) (hW : Fit6
         (if A.rmwFence then fenceStep (rmwPost A k noRet l c3) .sy else rmwPost A k noRet l c3) (ret old) at h
       exact ih old (hW old) _ s c' h
         (fits_fenceOpt A.rmwFence (fits_rmwPost A k noRet l (fits_write A tid (hl old new hnew) hc3 h12)))
+  | devRead k pr l vals ret ih =>
+    intro c s c' h hf
+    obtain ⟨hl, hW⟩ := hW
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨x, hx, h⟩ := h
+    exact ih x.1 (hW x.1) x.2 s c' h (fits_dev A tid hl hx hf)
+  | devWrite k pr l v ret ih =>
+    intro c s c' h hf
+    obtain ⟨hl, hW⟩ := hW
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨x, hx, h⟩ := h
+    exact ih () (hW ()) x.2 s c' h (fits_dev A tid (fun _ h => (List.mem_singleton.mp h) ▸ hl) hx hf)
 
 end Rules
 

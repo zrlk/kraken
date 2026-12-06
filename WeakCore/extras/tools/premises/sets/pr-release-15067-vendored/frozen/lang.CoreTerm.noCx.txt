@@ -1,0 +1,18 @@
+CoreTerm.Cx : Type
+CoreTerm.Lin : Type
+CoreTerm.Lin.ofConst : Nat → CoreTerm.Lin
+CoreTerm.Lin.single? : CoreTerm.Lin → Option (Nat × Nat)
+CoreTerm.instDecidableEqLin : DecidableEq CoreTerm.Lin
+CoreTerm.noCx : CoreTerm.Cx → CoreTerm.Lin → CoreTerm.Lin → CoreTerm.Cx
+  := fun cx ni nj =>
+  if (nj == CoreTerm.Lin.ofConst 0) = true then
+    match ni.single? with
+    | some (u, snd) => CoreTerm.nzCx cx u
+    | none => cx
+  else
+    if (ni == CoreTerm.Lin.ofConst 0) = true then
+      match nj.single? with
+      | some (u, snd) => CoreTerm.nzCx cx u
+      | none => cx
+    else cx
+CoreTerm.nzCx : CoreTerm.Cx → Nat → CoreTerm.Cx

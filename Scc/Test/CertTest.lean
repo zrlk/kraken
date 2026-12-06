@@ -150,6 +150,24 @@ info: "\
   (c.splitOn "theorem sizes_offs_").length == 3 &&
   (c.splitOn "Scc.Cert.X64.offsAll_drop 64 sizes_offs_1 <|\n    by decide +kernel").length == 2 &&
   (c.splitOn "Scc.Cert.X64.sizesOkFast_of_chunks walk_eq sizes_end sizes_offs").length == 2
+-- The fail-fast check (`failFastGuard`): once, before `out_eq` (and so before the decisions),
+-- the statement the file makes evaluated on `outLit`: `placeOK`'s components (`placeOK2`'s with
+-- `spawn`), or the failing component's (`fails`); none with `granule` (no `outLit`).
+#guard
+  let ff := "#eval show IO Unit from do\n  if let some n := Scc.Cert.PlaceOK.Checks.firstFail (Scc.Cert.PlaceOK.A64.checks placeCfg) (Scc.Cert.PlaceOK.A64.tablesOf placeCfg) outLit then\n    let msg := s!\"scc certificate: placeOK fails on outLit at A{n}"
+  let c := render { arch := .arm } "t.w" "" "" none [] { accepted := true, hasNeed := true }
+  (c.splitOn ff).length == 2 && (((c.splitOn "theorem out_eq").headD "").splitOn ff).length == 2 &&
+  (c.splitOn "    IO.Process.exit 1\n").length == 2 &&
+  (c.splitOn "    let child ← IO.Process.spawn\n      { cmd := \"sh\", args := #[\"-c\", \"printf '%s\\\\n' \\\"$1\\\" >&2\", \"sh\", msg], stdout := .null }\n    let _ ← child.wait\n    IO.Process.exit 1\n").length == 2
+#guard
+  let c := render { arch := .x64 } "t.w" "" "" (some ([], [])) [] { hasNeed := true, spawn := true }
+  (c.splitOn "firstFail (Scc.Cert.Spawn.X64.checks2 placeCfg) (Scc.Cert.PlaceOK.X64.tablesOf placeCfg) outLit then").length == 2
+#guard
+  let c := render { arch := .x64 } "t.w" "" "" (some ([], [])) [] { hasNeed := true, fails := some 4 }
+  (c.splitOn "  if Scc.Cert.PlaceOK.X64.a4 placeCfg outLit (Scc.Cert.PlaceOK.X64.tablesOf placeCfg outLit) then\n    let msg := \"scc certificate: A4 holds of outLit").length == 2 &&
+  (c.splitOn "firstFail").length == 1
+#guard ((render { arch := .arm } "t.w" "" "" none [] { hasNeed := true, granule := true }).splitOn
+  "#eval show IO Unit").length == 1
 -- With a failing component (`scc --cert-fails 11`) the file proves `placeOK`
 -- false at it, and states neither `prog_placeOK` nor `prog_cert_ready`.
 #guard

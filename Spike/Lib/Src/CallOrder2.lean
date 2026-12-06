@@ -27,7 +27,7 @@ open Scc.Lower (Cx2 body2 callee2 decl2 decls2 main2 setup2 plain2 reserved hasP
 
 /-- **`t` is a term still to lower at a point of `e`**: `e` itself, or one
 at the body of its `let`, pair split or unpack, or at a branch of its
-`if` (the points `lowerEnvs2` passes, `lowerEnvs2_tail`). -/
+`if` or `iflt` (the points `lowerEnvs2` passes, `lowerEnvs2_tail`). -/
 inductive TailOf : Expr → Expr → Prop
   | refl (e : Expr) : TailOf e e
   | let_ {t : Expr} (x : String) (op : Op) {e : Expr} : TailOf t e → TailOf t (.let_ x op e)
@@ -36,6 +36,16 @@ inductive TailOf : Expr → Expr → Prop
   | unpackT {t : Expr} (a : At) (α x : String) {e : Expr} : TailOf t e → TailOf t (.unpackT a α x e)
   | yes {t : Expr} (a b : At) {yes : Expr} (no : Expr) : TailOf t yes → TailOf t (.ifeq a b yes no)
   | no {t : Expr} (a b : At) (yes : Expr) {no : Expr} : TailOf t no → TailOf t (.ifeq a b yes no)
+  | lt {t : Expr} (a b : At) (x : String) {lt : Expr} (ge : Expr) : TailOf t lt → TailOf t (.iflt a b x lt ge)
+  | ge {t : Expr} (a b : At) (x : String) (lt : Expr) {ge : Expr} : TailOf t ge → TailOf t (.iflt a b x lt ge)
+  | null {t : Expr} (a : At) {isNull : Expr} (y : String) (nonNull : Expr) :
+      TailOf t isNull → TailOf t (.ifnull a isNull y nonNull)
+  | nonnull {t : Expr} (a : At) (isNull : Expr) (y : String) {nonNull : Expr} :
+      TailOf t nonNull → TailOf t (.ifnull a isNull y nonNull)
+  | casOk {t : Expr} (acq rel : Bool) (w e v : At) (x : String) {ok : Expr} (fail : Expr) :
+      TailOf t ok → TailOf t (.cas acq rel w e v x ok fail)
+  | casFail {t : Expr} (acq rel : Bool) (w e v : At) (x : String) (ok : Expr) {fail : Expr} :
+      TailOf t fail → TailOf t (.cas acq rel w e v x ok fail)
 
 /-- **Every point of the lowering walk is a `TailOf` the body.** -/
 theorem lowerEnvs2_tail {cx : Scc.Lower.Ctx} :
@@ -87,6 +97,45 @@ theorem lowerEnvs2_tail {cx : Scc.Lower.Ctx} :
           · intro hq; exact .no _ _ _ (ihn _ _ q hq)
           · simp
       · simp
+  | iflt a b x lt ge ihy ihn =>
+    intro env n q hq
+    simp only [lowerEnvs2, List.mem_cons] at hq
+    rcases hq with rfl | hq
+    · exact .refl _
+    · revert hq; split
+      · intro hq
+        rcases List.mem_append.1 hq with hq | hq
+        · exact .lt _ _ _ _ (ihy _ _ q hq)
+        · revert hq; split
+          · intro hq; exact .ge _ _ _ _ (ihn _ _ q hq)
+          · simp
+      · simp
+  | ifnull a isNull y nonNull ihy ihn =>
+    intro env n q hq
+    simp only [lowerEnvs2, List.mem_cons] at hq
+    rcases hq with rfl | hq
+    · exact .refl _
+    · revert hq; split
+      · intro hq
+        rcases List.mem_append.1 hq with hq | hq
+        · exact .null _ _ _ (ihy _ _ q hq)
+        · revert hq; split
+          · intro hq; exact .nonnull _ _ _ (ihn _ _ q hq)
+          · simp
+      · simp
+  | cas acq rel w e v x ok fail ihy ihn =>
+    intro env n q hq
+    simp only [lowerEnvs2, List.mem_cons] at hq
+    rcases hq with rfl | hq
+    · exact .refl _
+    · revert hq; split
+      · intro hq
+        rcases List.mem_append.1 hq with hq | hq
+        · exact .casOk _ _ _ _ _ _ _ (ihy _ _ q hq)
+        · revert hq; split
+          · intro hq; exact .casFail _ _ _ _ _ _ _ (ihn _ _ q hq)
+          · simp
+      · simp
   | _ =>
     intro env n q hq
     simp only [lowerEnvs2, List.mem_singleton] at hq
@@ -136,6 +185,12 @@ theorem body2_tail {c2 : Cx2} {t e : Expr} (ht : TailOf t e) :
     intro cs bufs scope h; simp only [body2, Bool.and_eq_true] at h; exact ih h.1.2
   | no a b yes _ ih =>
     intro cs bufs scope h; simp only [body2, Bool.and_eq_true] at h; exact ih h.2
+  | lt => intro cs bufs scope h; simp [body2] at h
+  | ge => intro cs bufs scope h; simp [body2] at h
+  | null => intro cs bufs scope h; simp [body2] at h
+  | nonnull => intro cs bufs scope h; simp [body2] at h
+  | casOk => intro cs bufs scope h; simp [body2] at h
+  | casFail => intro cs bufs scope h; simp [body2] at h
 
 /-- **A call at a `TailOf` an `Accepted2` body passes `body2`'s call
 check**: the output extern's name with the extern, or an ordinary callee
@@ -213,6 +268,15 @@ theorem body2_call {cx : Scc.Lower.Ctx} {c2 : Cx2} :
           · intro hq; exact ihn _ _ _ _ _ hb.2 q hq x g is a' ts e' hq1
           · simp
       · simp
+  | iflt =>
+    intro env n cs bufs scope hb
+    simp [body2] at hb
+  | ifnull =>
+    intro env n cs bufs scope hb
+    simp [body2] at hb
+  | cas =>
+    intro env n cs bufs scope hb
+    simp [body2] at hb
   | _ =>
     intro env n cs bufs scope _ q hq x g is a ts e' hq1
     simp only [lowerEnvs2, List.mem_singleton] at hq

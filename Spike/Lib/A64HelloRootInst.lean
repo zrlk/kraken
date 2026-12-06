@@ -33,6 +33,8 @@ import Spike.Lib.A64HelloH2Inv
 import Spike.Lib.A64HelloH2Rt
 import Scc.Cert.Elf
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh
 
 variable {asm : String}
@@ -61,10 +63,11 @@ abbrev W2I (L : RuntimeLayout) (ar : Spike.Lib.Arena) (Dt : State → Prop) (Ctx
     Spike.Lib.HelloSrc.helloSrc Dt (Spike.Lib.A64.WriteAb.Ab L.lab) (ClH L)
     (Spike.Lib.A64.HelloWf.AcH L.lab Spike.Lib.A64.Flow.Worker.Hello.Child.pfxM) Ctx lbl lsize l b n l' b' n' s c fs
 
+variable (lbs) in
 /-- **The fence's extra fact** at the box's labels: `X2H` at the take site, `lbl2H` and the level's sizes. -/
 abbrev X2I (L : RuntimeLayout) (lbl : Lbl) (lsize : Spike.Lib.A64Consumer.Lsize) (l : WeakMem.AllocLabel) (b n : Nat)
     (l' : WeakMem.AllocLabel) (b' n' : Nat) : Spike.Lib.FragS isaLSE2 :=
-  Spike.Lib.HelloH2Inv.X2H L (L.lab Spike.Lib.A64.Flow.Ret0.StackTake.siteL) L.endPc (lbl2H lbl l b l' b')
+  Spike.Lib.HelloH2Inv.X2H lbs L (L.lab Spike.Lib.A64.Flow.Ret0.StackTake.siteL) L.endPc (lbl2H lbl l b l' b')
     (Spike.Lib.A64ConsumerA.updN (Spike.Lib.A64ConsumerA.updN lsize l n) l' n')
 
 /-- **The level's extra fact at the clone**: the child's stack private. -/
@@ -76,12 +79,12 @@ arena, is the third level (`HelloW2.w2H_of_wsh`), and `X0TH` at the take site th
 theorem hWX_I {L : RuntimeLayout} {ar : Spike.Lib.Arena} {Dt : State → Prop} {Ctx : Spike.Lib.FragS isaLSE2}
     {lbl : Lbl} {lsize : Spike.Lib.A64Consumer.Lsize} {frM : Spike.Lib.Ctl → TermRun.Frame} {l : WeakMem.AllocLabel}
     {b n : Nat} {l' : WeakMem.AllocLabel} {b' n' : Nat} :
-    ∀ c0 cA, Spike.Lib.A64.Flow.WakeWc.MidG (Spike.Lib.HelloHMid.SBH l' b' (slWsH l)) c0 cA → ∀ s c,
+    ∀ c0 cA, Spike.Lib.A64.Flow.WakeWc.MidG (Spike.Lib.HelloHMid.SBH lbs l' b' (slWsH l)) c0 cA → ∀ s c,
       Spike.Lib.A64.HelloPh.StartWf.WSH L (Spike.Lib.A64.Rt.Reserve.ntA L.lab) ar Spike.Lib.HelloSrc.helloSrc Dt
         (ClH L) Ctx (lbl2H lbl l b l' b') lsize (frM c0)
         (Spike.Lib.A64.HelloPh.Ti2.X0TH L (L.lab Spike.Lib.A64.Flow.Ret0.StackTake.siteL)) s c →
       Spike.Lib.A64.HelloW2.OffW ar s →
-      W2I L ar Dt Ctx lbl lsize l b n l' b' n' s c [] ∧ X2I L lbl lsize l b n l' b' n' s c [] :=
+      W2I L ar Dt Ctx lbl lsize l b n l' b' n' s c [] ∧ X2I lbs L lbl lsize l b n l' b' n' s c [] :=
   fun c0 cA hM s c h hoff => ⟨⟨rfl, Spike.Lib.A64.HelloW2.w2H_of_wsh h hoff⟩,
     (Spike.Lib.A64.HelloPh.RootWX.hWX_W2H (Ctx := Ctx) L.endPc _ _ c0 cA hM s c h).2⟩
 
@@ -188,7 +191,7 @@ set_option hygiene false in
 local notation "Ly" => RuntimeLayout.ofPlaceW hpw IH
 
 set_option hygiene false in
-local notation "LB" => Spike.Lib.WakeLoadT.L0T (Ly).Λ
+local notation "LB" => Spike.Lib.WakeLoadT.L0T lbs (Ly).Λ
 
 set_option hygiene false in
 local notation "AW" => Spike.Lib.WakeOD.arW hpw IH
@@ -208,10 +211,10 @@ theorem wn_GJ1RH {lbl1 : Lbl} {lr : WeakMem.AllocLabel} {R : Spike.Lib.Region} {
 /-- **`C0S.c0S`'s placement, control shape and consumer facts** (`C0S`, at the root's immediates `immsH`,
 whose `me` is `tcb0`: `immsH_start`; wake's `hc0`, `hctl`, `hC0` at `c0W`). -/
 theorem c0S_I :
-    (∀ s, Spike.Lib.A64ConsumerS.PlacedSE (Ly).Λ (LB) s Spike.Lib.A64.HelloPh.C0S.c0S []) ∧
-      ((∀ a, Spike.Lib.A64.HelloPh.C0S.c0S.term ≠ .ret a) ∧
-        Spike.Lib.A64.WakeWf.RunWf Spike.Lib.HelloSrc.helloSrc Spike.Lib.A64.HelloPh.C0S.c0S []) ∧
-      Spike.Lib.A64Consumer.CFacts (Ly).Λ (LB) Spike.Lib.A64.HelloPh.C0S.c0S :=
+    (∀ s, Spike.Lib.A64ConsumerS.PlacedSE (Ly).Λ (LB) s (Spike.Lib.A64.HelloPh.C0S.c0S lbs) []) ∧
+      ((∀ a, (Spike.Lib.A64.HelloPh.C0S.c0S lbs).term ≠ .ret a) ∧
+        Spike.Lib.A64.WakeWf.RunWf Spike.Lib.HelloSrc.helloSrc (Spike.Lib.A64.HelloPh.C0S.c0S lbs) []) ∧
+      Spike.Lib.A64Consumer.CFacts (Ly).Λ (LB) (Spike.Lib.A64.HelloPh.C0S.c0S lbs) :=
   ⟨Spike.Lib.A64.HelloPh.C0S.placedSE_c0S (Spike.Lib.A64.HelloPh.C0S.immsH_start Λ0 i0),
     Spike.Lib.A64.HelloPh.C0S.c0S_ctl,
     Spike.Lib.A64.HelloPh.C0S.cfacts_c0S (Spike.Lib.A64.HelloPh.C0S.immsH_start Λ0 i0)⟩

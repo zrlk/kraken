@@ -17,6 +17,8 @@ import Spike.Lib.HelloEmitSrc
 import Spike.Lib.HelloEmitPh
 import Spike.Lib.HelloW1Print
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloEmitPost
 
 open CoreLang CoreTerm
@@ -34,6 +36,7 @@ open Scc.Sem.MemRel (SLatest)
 
 /-! ## The common parts -/
 
+variable (lbs) in
 /-- **`Post`'s parts in the print phase, but the worker's invariant**: the
 parts of `PartsH` (in the print phase) and of `PartsE`. -/
 structure PartsC (Q : WakeRel) (D : WSideH Q.ι) (Λ : Scc.Sem.Layout) (w : Q.ι) (t : Cfg) (s : TermRun.Cfg)
@@ -49,10 +52,10 @@ structure PartsC (Q : WakeRel) (D : WSideH Q.ι) (Λ : Scc.Sem.Layout) (w : Q.ι
   prot : CProt (Q.SR w) (Q.C w) oc t.1.mem t1 s.mem s1 ts tp sp
   kr : Q.KR w t s
   σs : s1.σs = []
-  ph : PrintPh (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1
+  ph : PrintPh lbs (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1
   bufV : BufV (D.bufL w) (D.mB w) (D.S w) (D.cw w) s.mem
   term : PTermH s1
-  noEm : s1.promises = [] ∨ HelloW1.NoEmit (D.cw w) s1
+  noEm : s1.promises = [] ∨ HelloW1.NoEmit lbs (D.cw w) s1
   plen : s1.promises.length ≤ 1
   pprom : ∀ k ∈ s1.promises, D.S w ≤ k ∧ ∃ m : WeakMem.Msg, s.mem[k]? = some m ∧ (D.cw w).val = .loc m.loc 0
   nodup : t1.prom.Nodup
@@ -63,29 +66,29 @@ variable {Q : WakeRel} {D : WSideH Q.ι} {μ : Marks} {Λ : Scc.Sem.Layout} {arc
   {ts : Nat → Option Nat} {tp sp : List Nat} {oc : Option (Nat × Nat)}
 
 /-- **`PartsH` in the print phase gives the common parts.** -/
-theorem PartsH.toC (hC : WCompatH Q D μ Λ arch AbW) (h : PartsH Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
-    (hP : PrintPh (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1) : PartsC Q D Λ w t s t0 t1 s0 s1 ts tp sp oc := by
+theorem PartsH.toC (hC : WCompatH lbs Q D μ Λ arch AbW) (h : PartsH lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
+    (hP : PrintPh lbs (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1) : PartsC lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc := by
   obtain ⟨-, hσ, hph, hl, hk, hn⟩ := h.pt1
-  obtain ⟨-, hB, hT, hN⟩ : PrintPh (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1 ∧
+  obtain ⟨-, hB, hT, hN⟩ : PrintPh lbs (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1 ∧
       BufV (D.bufL w) (D.mB w) (D.S w) (D.cw w) s.mem ∧ PTermH s1 ∧
-      (s1.promises = [] ∨ HelloW1.NoEmit (D.cw w) s1) := by
+      (s1.promises = [] ∨ HelloW1.NoEmit lbs (D.cw w) s1) := by
     rcases hph with h' | hS
     · exact h'
     · exact absurd hP (storePh_not_printPh hS (hC.cwv w))
   exact ⟨h.th, h.ths, h.core, h.preC, h.pt0, h.prot, h.kr, hσ, hP, hB, hT, hN, hl, hk, hn⟩
 
 /-- **`PartsE` gives the common parts.** -/
-theorem PartsE.toC (h : PartsE Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) : PartsC Q D Λ w t s t0 t1 s0 s1 ts tp sp oc := by
+theorem PartsE.toC (h : PartsE lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) : PartsC lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc := by
   obtain ⟨-, -, -, hσ, ⟨hP, hB, hT, hN⟩, hl, hk, hn, -, -⟩ := h.pt1
   exact ⟨h.th, h.ths, h.core, h.preC, h.pt0, h.prot, h.kr, hσ, hP, hB, hT, hN, hl, hk, hn⟩
 
 /-- `helloC`'s store view at a source thread. -/
-theorem mviewS_eq (hC : WCompatH Q D μ Λ arch AbW) (x : TermRun.TTh) :
+theorem mviewS_eq (hC : WCompatH lbs Q D μ Λ arch AbW) (x : TermRun.TTh) :
     (Q.C w).mviewS x = Promises.storeMview (wTh x.vs (D.cw w)) (TermRun.dataE 1 one) [0] true := by
   rw [hC.C w]; rfl
 
 /-- `helloC`'s ordering bound at a source thread. -/
-theorem obS_eq (hC : WCompatH Q D μ Λ arch AbW) (x : TermRun.TTh) :
+theorem obS_eq (hC : WCompatH lbs Q D μ Λ arch AbW) (x : TermRun.TTh) :
     (Q.C w).obS x = Promises.storeOb Promises.Knobs.all arch (wTh x.vs (D.cw w)) (Q.C w).cS (TermRun.dataE 1 one)
       [0] := by
   rw [hC.C w]; rfl
@@ -95,7 +98,7 @@ theorem obS_eq (hC : WCompatH Q D μ Λ arch AbW) (x : TermRun.TTh) :
 with no promise trivially; with the flag's promise by the frame run to
 `print`'s return (`certified_printPh` on `noEm`: no `emit` ahead), then the
 store, G1–G3 from `CProtS` at the worker (`fulfil_ok`). -/
-theorem PartsC.certified (hC : WCompatH Q D μ Λ arch AbW) (h : PartsC Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) :
+theorem PartsC.certified (hC : WCompatH lbs Q D μ Λ arch AbW) (h : PartsC lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) :
     TermRun.Certified helloSrc Promises.Knobs.all arch s 1 := by
   have hi : s.ths[1]? = some s1 := by rw [h.ths]; rfl
   have hcw := hC.cwv w
@@ -137,18 +140,18 @@ byte's certification, `HelloNoCert`), the byte appended to the source
 trace, memory kept on both sides, the kernel relation given; the source
 frames `EmitFrS` (kept by the byte) and the landing at a term of `print`'s
 or `printL`'s body (`PTermE`). -/
-theorem partsE_byte (hC : WCompatH Q D μ Λ arch AbW) (h : PartsC Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
+theorem partsE_byte (hC : WCompatH lbs Q D μ Λ arch AbW) (h : PartsC lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
     (hW : ∃ c fs, D.Wi w t1.st c fs) (hat : abi.atSys t1.st = true)
     (hd : ∃ buf n, decode abi.nrs (abi.nr t1.st) (abi.arg t1.st) = some (.write 1 buf n))
     {t1' : Thread isaLSE2} (hst : t1'.st = t1.st) (hp : t1'.prom = t1.prom) (hb : t1'.Bnd t.1.mem.last)
     (hcov : CohCoversL t1'.views t1'.prom t.1.mem ((Q.P w).cov 1))
     {k jm : Nat} {msg : WeakMem.Msg} {c2 : Ctl} {bt : Nat} (hk8 : k / 8 < D.mB w)
     (hcell : SLatest s.mem ⟨D.bufL w, k / 8⟩ jm) (hm : s.mem[jm]? = some msg)
-    (hP' : PrintPh (D.bufL w) (D.nB w) (D.mB w) (D.cw w) (emitTh s1 s.pairs (D.bufL w) k jm msg c2))
+    (hP' : PrintPh lbs (D.bufL w) (D.nB w) (D.mB w) (D.cw w) (emitTh s1 s.pairs (D.bufL w) k jm msg c2))
     (hT' : PTermH (emitTh s1 s.pairs (D.bufL w) k jm msg c2)) (hpr : s1.promises = [])
     (hF : HelloEmitPh.EmitFrS D w t1.st s1.stack) (hTE : HelloEmitPh.PTermE c2.term) {k' : KState}
     (hkr : Q.KR w (t.1.withThread 1 t1' t.1.mem, k') (emitCfg s (emitTh s1 s.pairs (D.bufL w) k jm msg c2) bt)) :
-    PartsE Q D Λ w (t.1.withThread 1 t1' t.1.mem, k') (emitCfg s (emitTh s1 s.pairs (D.bufL w) k jm msg c2) bt)
+    PartsE lbs Q D Λ w (t.1.withThread 1 t1' t.1.mem, k') (emitCfg s (emitTh s1 s.pairs (D.bufL w) k jm msg c2) bt)
       t0 t1' s0 (emitTh s1 s.pairs (D.bufL w) k jm msg c2) ts tp sp oc := by
   obtain ⟨-, -, hRd, hne⟩ := vbuf_of_bufV h.bufV (hC.cwv w)
   obtain ⟨hpair, hview⟩ := hRd (k / 8) hk8 jm msg hcell hm

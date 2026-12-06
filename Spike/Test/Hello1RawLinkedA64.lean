@@ -1,5 +1,6 @@
 import Scc.Lower.Raw
 import Scc.Lower.SpecA64
+import Scc.Lower.KabiA64
 import Scc.Frontend
 import Scc.Cert.Elf
 import Scc.Test.ElfTest
@@ -10,15 +11,16 @@ import Scc.Test.Src
 
 `Scc/Test/elf/hello1rawa64/hello1.s` is `scc --host raw -S` of `hello1.w`
 (checked below against the raw pipeline, `Lower.lowerIRHost` with
-`host := .raw`, then `Lower.A64.emitAll` and its listing), assembled and
+`host := .raw`, then `Lower.A64.KabiUnit.emitAllUnit`, the unit routine table, and its listing with the granule pass, which `--host raw` implies), assembled and
 linked by `clang -fuse-ld=lld -static` with `Scc/Test/elf/raw.ld`
 (`Scc/Test/elf.sh`): the text at address 0, `.rodata` and the data each from
 the next 64 KiB granule, entry `scc_rt_main`. It is not a certificate's text
 and no placement check runs on it.
 
-The layout reader (`Scc.Cert.Elf.elfParts`) refuses the file: its entry is
-`scc_rt_main`, after the kernel routine trampolines, not the start of
-`.text` (the reader's `_start` rule). The refusal is pinned below and is
+The layout reader (`Scc.Cert.Elf.elfParts`) refuses the file: it maps a
+section it does not know, the unit's routine table `.scc_kabi` (and its entry
+is `scc_rt_main`, after the kernel routine trampolines, not the start of
+`.text`, against the reader's `_start` rule). The refusal is pinned below and is
 expected to change when the reader learns raw units. The file is read here
 with the reader's parts (`header`, `sections`, `symTable`) instead, and
 pinned by its SHA-256. `Scc/Test/elf.sh --raw-check` compares it with the Linux
@@ -38,8 +40,8 @@ def rawText : Except String String := do
     | .ok c => pure c
     | .error _ => throw "frontend error"
   let l ← Scc.Lower.lowerIRHost { arch := .arm, host := .raw } c.prog
-  let e ← Scc.Lower.A64.emitAll l
-  return (← e.listing).text
+  let e ← Scc.Lower.A64.KabiUnit.emitAllUnit l
+  return (← e.listing (granule := true)).text
 
 -- The text linked is the raw listing, verbatim (evaluation).
 /-- info: true -/
@@ -47,7 +49,7 @@ def rawText : Except String String := do
 #eval do IO.println (some (← IO.FS.readFile "Scc/Test/elf/hello1rawa64/hello1.s") == rawText.toOption)
 
 -- The file read is the executable linked (evaluation, not a proof).
-/-- info: ea0c601347f2ba601a799934256bb7b1a0d2c09eeb3b8e3b9606d952e8064946 -/
+/-- info: 3fce2ff7b2575bb242b54746e7b346d2c29b8d35814bfed9a4f0a3e0cf3a43aa -/
 #guard_msgs in
 #eval do IO.println (Scc.Cert.Sha256.ofBytes (← IO.FS.readBinFile path))
 
@@ -74,9 +76,9 @@ def facts (b : ByteArray) (names : List String) :
   | .ok r => IO.println s!"missing symbol: {repr r.2.2.2}"
   | .error m => IO.println m
 
--- The layout reader refuses the file (its `_start` rule), as documented above;
+-- The layout reader refuses the file (an unknown mapped section), as documented above;
 -- expected to change when the reader learns raw units.
-/-- info: the entry point 224 is not the start of .text (0) -/
+/-- info: unexpected mapped section .scc_kabi -/
 #guard_msgs in
 #eval Scc.Test.Elf.verdict path pure
 

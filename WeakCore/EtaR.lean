@@ -50,15 +50,15 @@ theorem ThInvEBN_ext {p : Prog} {E : TEnv} {th : TTh} {x : String} {n : ExtName}
   | let_ hop he =>
   obtain ⟨c', -, hop, he, hck, -⟩ := TermA4.CkW_let hCk
   cases hop with
-  | ext hu _ hsub hb =>
+  | ext hu hok hsub hb =>
     have hret : c'.ret = cx.ret := (bind_ret hb).trans (use_ret hu)
     have htv1 := use_TvOK hu htv
     have htv' := (bind_TvOK hb htv1.1 (TermTv.extSig_tb _ _) (TermTv.extSig_mg _)).1
     obtain ⟨hi1, rt1, ws1, hev1, hvr1, hl1⟩ := use_FInvB (bkG := False) hu hi
     rw [hev] at hev1; cases hev1
-    obtain ⟨hz, hl⟩ := ext_resB (bkG := False) (σs := th.σs) hn (VR_subB (bkG := False) hi1.1 hsub _ _ hvr1)
+    obtain ⟨hz, hl⟩ := ext_resB (bkG := False) (σs := th.σs) hn hok (VR_subB (bkG := False) hi1.1 hsub _ _ hvr1)
       hl1.2.2.1 hrs
-    refine ⟨ρ, η, c', hCE, hE, ⟨he, hck⟩, htv', bind_FInvB hb hi1 (VRR_VRB _ (RLink_ofB hE.2.1 hE.2.2) hz) hl, ?_, hDy.letW hterm rfl⟩
+    refine ⟨ρ, η, c', hCE, hE, ⟨he, hck⟩, htv', bind_FInvB hb hi1 (VRR_VRB _ (RLink_ofB hE.2.1 hE.2.2.1) hz) hl, ?_, hDy.letW hterm rfl⟩
     show RetPwN th.σs th.stack c'.ret
     rw [hret]; exact hpw
 
@@ -99,6 +99,19 @@ theorem eta_ext {p : Prog} {k : Promises.Knobs} {arch : Arch} {E0 : TEnv} {i : N
     exact ⟨_, E, set_self (tr := c.trace) hth, (by rw [extSteps_n hs]; exact ThInvEBN_cur hterm hbs hbp hT), by rw [gOf_ext hs]; exact hm,
       by rw [gOf_ext hs]; exact hb, hx, h4, h5, by rw [gOf_ext hs]; exact hTy, by rw [gOf_ext hs]; exact hRc⟩
 
+/-! ### (Dev) havoc moves (a typed thread's havoc move is a `.dev` load: `TermTyped.havoc_shapeT`) -/
+
+theorem eta_havoc {p : Prog} {k : Promises.Knobs} {arch : Arch} {E0 : TEnv} {i : Nat} {x : AllocLabel}
+    {c c' : Cfg} (hI : EtaInv p k arch E0 i x c) (hs : HavocStep k arch c i c') : EtaInv p k arch E0 i x c' := by
+  obtain ⟨th, E, hth, hT, hm, hb, hx, h4, h5, hTy, hRc⟩ := hI
+  obtain ⟨ρ, η, cx, -, -, hT0, -, hi, -, -⟩ := id hT
+  obtain ⟨xv, acq, a, e, t, u, pw, ws, hterm, hea, hcell, hok, hW, rfl⟩ :=
+    TermTyped.havoc_shapeT hth hT0.1 (fun hp hea => TermTyped.keyB hi.2.1 hp hea) hs
+  obtain ⟨hth', hg⟩ := TermTyped.havocLoad_frame (p := p) (k := k) (arch := arch)
+    (th' := { th with term := e, env := (xv, u, ws) :: th.env }) hth rfl
+  exact ⟨_, E, hth', TermTyped.ThInvEBN_havocLoad hT hterm hea hcell hok hW, by rw [hg]; exact hm,
+    by rw [hg]; exact hb, hx, h4, h5, by rw [hg]; exact hTy, by rw [hg]; exact hRc⟩
+
 /-! ### (L4) thread steps -/
 
 theorem eta_step {p : Prog} [ProgRetIall p] [TermA4.ProgCkWC p] (hP : ProgT p) (hPS : PwSkel) (hSub : PwSubS) (hSig : PwSig)
@@ -112,7 +125,7 @@ theorem eta_step {p : Prog} [ProgRetIall p] [TermA4.ProgCkWC p] (hP : ProgT p) (
   rw [hth] at hth'
   cases hth'
   have hg := TermTyped.gOf_thread hs
-  have hn : 0 < (gOf p k arch c i).n := Nat.lt_of_le_of_lt (Nat.zero_le _) (Cfg.lt_n (arr_lt hth))
+  have hn : 0 < (gOf p k arch c i).n := Nat.one_pos
   have hsxE : (CE η).sto x ≠ none := fun h0 => by
     cases hc0 : E0.sto x with
     | none => exact hsx hc0
@@ -153,7 +166,7 @@ theorem eta_step {p : Prog} [ProgRetIall p] [TermA4.ProgCkWC p] (hP : ProgT p) (
       (hnew_none hr hRc (fun _ _ _ _ h => by rw [hterm] at h; cases h))
     rcases h3 with rfl | ⟨lab, V, hl, rfl⟩
     · exact fin _ h1 h2 (Ext_reflB (Coh_CEB η) (CohR_CEB η)) (Nat.le_refl _) (Nat.le_refl _) hk.1 hk.2
-    · exact fin _ h1 h2 (ext_shE η lab V) (Nat.le_refl _) (Nat.le_refl _) (TyOKE_stoD (shE_sto η lab V) hk.1) hk.2
+    · exact fin _ h1 h2 (ext_shE η lab V hl) (Nat.le_refl _) (Nat.le_refl _) (TyOKE_stoD (shE_sto η lab V) hk.1) hk.2
   · have hnp : ∀ y a e, th.term ≠ .let_ y (.publish a) e := fun y a e h => hpub ⟨y, a, e, h⟩
     rcases hsD with hst | ⟨-, hcap⟩
     · cases hrB : isRgnB th.term
@@ -167,7 +180,7 @@ theorem eta_step {p : Prog} [ProgRetIall p] [TermA4.ProgCkWC p] (hP : ProgT p) (
           (hnew_none hr hRc (fun _ _ _ _ h => by rw [hterm] at h; cases h))
         rcases h3 with rfl | ⟨lab, V, hl, rfl⟩
         · exact fin _ h1 h2 (Ext_reflB (Coh_CEB η) (CohR_CEB η)) (Nat.le_refl _) (Nat.le_refl _) hk.1 hk.2
-        · exact fin _ h1 h2 (ext_shE η lab V) (Nat.le_refl _) (Nat.le_refl _) (TyOKE_stoD (shE_sto η lab V) hk.1) hk.2
+        · exact fin _ h1 h2 (ext_shE η lab V hl) (Nat.le_refl _) (Nat.le_refl _) (TyOKE_stoD (shE_sto η lab V) hk.1) hk.2
       cases hiB : isIntoB th.term
       case true =>
         obtain ⟨x0, rn, a, e, hterm⟩ := isIntoB_true hiB
@@ -179,7 +192,7 @@ theorem eta_step {p : Prog} [ProgRetIall p] [TermA4.ProgCkWC p] (hP : ProgT p) (
           (hnew_none hr hRc (fun _ _ _ _ h => by rw [hterm] at h; cases h))
         rcases h3 with rfl | ⟨lab, V, hl, rfl⟩
         · exact fin _ h1 h2 (Ext_reflB (Coh_CEB η) (CohR_CEB η)) (Nat.le_refl _) (Nat.le_refl _) hk.1 hk.2
-        · exact fin _ h1 h2 (ext_shE η lab V) (Nat.le_refl _) (Nat.le_refl _) (TyOKE_stoD (shE_sto η lab V) hk.1) hk.2
+        · exact fin _ h1 h2 (ext_shE η lab V hl) (Nat.le_refl _) (Nat.le_refl _) (TyOKE_stoD (shE_sto η lab V) hk.1) hk.2
       by_cases hnw : ∃ x a T e, th.term = .let_ x (.new a T) e
       · obtain ⟨x1, a, T, e, hterm⟩ := hnw
         obtain ⟨-, hR⟩ := tstepM_newNCN (g := gOf p k arch c i) (mem := c.mem) (pairs := c.pairs) hterm
@@ -240,5 +253,9 @@ theorem eta_solo {p : Prog} [ProgRetIall p] [TermA4.ProgCkWC p] (hP : ProgT p) (
     intro hc2 hrs hTA hO hI
     exact ih hc2 (TermCertScope.drf_ext hrs hs) (TermTyped.tidAt_solo (p := p) (k := k) (arch := arch) (.ext hs (.refl _)) hTA)
       (fun c0 h3 => hO c0 (.ext hs h3)) (eta_ext hI hs hTA)
+  | havoc hs hrest ih =>
+    intro hc2 hrs hTA hO hI
+    exact ih hc2 (TermScope.drf_havoc hrs hs) (TermTyped.tidAt_solo (p := p) (k := k) (arch := arch) (.havoc hs (.refl _)) hTA)
+      (fun c0 h3 => hO c0 (.havoc hs h3)) (eta_havoc hI hs)
 
 end CertWinProof

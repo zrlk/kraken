@@ -116,9 +116,9 @@ def FreshX (Eg : GEnv) (c : Cfg) (x : AllocLabel) : Prop :=
 def OwnZ (c : Cfg) (Tot HP : Nat → Res) (HS : Res) (cr : Nat → Ts → Res) (x : AllocLabel) : Prop :=
   (∀ n, n < c.ths.size → (Tot n + HP n + pSumAt c n (cr n)) (.own x) = 0) ∧ HS (.own x) = 0
 
-/-- (2b, freshU) The unborn stripes `[ths.size, N)` are fresh and unowned. -/
+/-- (2b, freshU) Every unborn index `q ≥ ths.size` is fresh and unowned. -/
 def FreshU (N : Nat) (Eg : GEnv) (c : Cfg) (Tot HP : Nat → Res) (HS : Res) (cr : Nat → Ts → Res) : Prop :=
-  ∀ q j, c.ths.size ≤ q → q < N →
+  ∀ q j, c.ths.size ≤ q →
     FreshX Eg c (freshLabel c.lbase N q j) ∧ OwnZ c Tot HP HS cr (freshLabel c.lbase N q j)
 
 /-- (S7h) A sum over the threads `0..N-1`. -/
@@ -144,6 +144,29 @@ theorem GStoMg.elem {Eg : GEnv} (h : GStoMg Eg) {l : AllocLabel} {c : Cell} {N :
 
 #print axioms GStoMg_empty
 #print axioms GStoMg.elem
+
+/-- **No cell or box at a code label**: the labels below `p.length` are the code labels
+(code values are `.loc ⟨i, 0⟩ 0` with `i < p.length`), and the label base is at or above them. -/
+def CodeFree (p : Prog) (Eg : GEnv) (c : Cfg) : Prop :=
+  p.length ≤ c.lbase ∧ ∀ l, l < p.length → Eg.sto l = none ∧ Eg.box l = none
+
+/-- `CodeFree` reads only `lbase` and `Eg`'s cells and boxes. -/
+theorem CodeFree.mono {p : Prog} {Eg Eg' : GEnv} {c c' : Cfg} (h : CodeFree p Eg c) (hl : c.lbase ≤ c'.lbase)
+    (hs : ∀ l, l < p.length → Eg'.sto l = Eg.sto l) (hb : ∀ l, l < p.length → Eg'.box l = Eg.box l) :
+    CodeFree p Eg' c' :=
+  ⟨Nat.le_trans h.1 hl, fun l hl' => ⟨(hs l hl').trans (h.2 l hl').1, (hb l hl').trans (h.2 l hl').2⟩⟩
+
+/-- A thread's fresh label is not a code label. -/
+theorem freshIn_ge {g : G} {n n' : Nat} {l : AllocLabel} (h : FreshIn g n n' l) : g.lbase ≤ l := by
+  obtain ⟨j, -, -, rfl⟩ := h
+  exact Nat.le_trans (Nat.le_add_right _ _) (le_freshLabel g.lbase g.n g.i j)
+
+/-- **`CodeFree` after a thread step's environment update** (`GEnv.post`: new cells and boxes only at fresh labels). -/
+theorem CodeFree.post {p : Prog} {Eg : GEnv} {c c' : Cfg} {g : G} {n n' : Nat} {E' : TEnv} (h : CodeFree p Eg c)
+    (hg : g.lbase = c.lbase) (hl : c'.lbase = c.lbase) : CodeFree p (Eg.post g n n' E') c' := by
+  have nf : ∀ l, l < p.length → ¬ FreshIn g n n' l := fun l hl' hf => by
+    have := freshIn_ge hf; rw [hg] at this; have := h.1; omega
+  exact h.mono (Nat.le_of_eq hl.symm) (fun l hl' => post_sto_old (nf l hl')) (fun l hl' => post_box_old (nf l hl'))
 
 /-- (S7h) **`SysInv` with its witnesses**: `E_g`, the frame totals `Tot i`,
 private holdings `HP i`, the shared holding `HS`, the credits and debits
@@ -196,8 +219,33 @@ structure SysInvW (p : Prog) (k : Promises.Knobs) (arch : Arch) (Init : Res) (Mi
   /-- (U3) Box payloads name allocated labels (`GBoxNamed`);
   thread-step preservation open. -/
   bnamed : GBoxNamed Eg
-  /-- (2b, freshU) unborn stripes are fresh and unowned (`TermFreshU`); vacuous when `n ≤ ths.size`. -/
+  /-- (2b, freshU) unborn stripes are fresh and unowned (`TermFreshU`); vacuous when `n ≤ ths.size`, so always
+  once a thread exists (`n` is the retired constant 1; no bound on threads or labels). -/
   freshU : FreshU c.n Eg c Tot HP HS cr
+  /-- no cell or box at a code label. -/
+  codeFree : CodeFree p Eg c
+  /-- (Dev) the type-level device range is the configuration's (copied, fixed for the run). -/
+  devEq : Eg.devLo = c.devLo ∧ Eg.nDev = c.nDev
+  /-- (Dev, R1) every register's device lies in the device range. -/
+  devIn : ∀ r v, Eg.devOf r = some v → Eg.devLo ≤ v ∧ v < Eg.devLo + Eg.nDev
+  /-- (Dev) a device label carries nothing: no cell, box, count or frontier. -/
+  devFree : ∀ l, Eg.devLo ≤ l ∧ l < Eg.devLo + Eg.nDev →
+    Eg.sto l = none ∧ Eg.box l = none ∧ Eg.ini l = 0 ∧ Eg.pfr l = none
+
+/-- (Dev) A cut of a device-free global environment carries nothing at a device label. -/
+theorem devFree_cut {Eg : GEnv}
+    (hf : ∀ l, Eg.devLo ≤ l ∧ l < Eg.devLo + Eg.nDev → Eg.sto l = none ∧ Eg.box l = none ∧ Eg.ini l = 0 ∧ Eg.pfr l = none)
+    (i : Nat) (S : AllocLabel → Prop) : TermSound.DevFree (Cut Eg i S) where
+  box l B hB hl := by
+    have h := (hf l hl).2.1
+    have : (Cut Eg i S).box l = Eg.box l := rfl
+    rw [this, h] at hB; cases hB
+  sto l hl := by
+    have h := (hf l hl).1
+    show cutSto Eg i l = none
+    unfold cutSto; split <;> simp [h]
+  ini l hl := (hf l hl).2.2.1
+  pfr l hl := (hf l hl).2.2.2
 
 /-- **(S7h) The system invariant** (A-strict). -/
 def SysInv (p : Prog) (k : Promises.Knobs) (arch : Arch) (Init : Res) (MintOK : Res → Prop) (c : Cfg) : Prop :=

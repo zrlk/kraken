@@ -1,0 +1,9 @@
+CoreLang.Ty : Type
+CoreTerm.compTy : CoreLang.Ty → List Nat → Option CoreLang.Ty
+  eq_def ∀ (x : CoreLang.Ty) (x_1 : List Nat),
+  CoreTerm.compTy x x_1 =
+    match x, x_1 with
+    | t, [] => some t
+    | a.prod τ, 0 :: p => CoreTerm.compTy a p
+    | σ.prod b, 1 :: p => CoreTerm.compTy b p
+    | x, x_2 => none

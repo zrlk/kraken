@@ -127,7 +127,7 @@ theorem w3K_T {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {MintOK
     {c1 : Cfg} {th1 : TTh} {E1 : TEnv}
     (hc1 : Certified p k arch c1 i) (hth1 : c1.ths[i]? = some th1) (hext : Ext E' E1)
     (hmi : MemInv (gOf p k arch c1 i) E1 (stOf c1.mem c1.pairs th1))
-    (hIL : IniLoc (IniZTK Eg Tot HP i th) E' E1)
+    (hIL : IniLoc (fun l => IniZTK Eg Tot HP i th l ∨ DevArrT (gOf p k arch c i) th r E' l) E' E1)
     (hIH : IniHeld (WitP c'.mem r.2.2.promises) E' E1 th1.vs.vWr)
     (hPO : TermK5O.PfrProvO p k arch i (WitP c'.mem r.2.2.promises) E' c' c1 E1) :
     TermRunLoc.RunAgreeW3Z (IniZT Eg i th) E' E' (fun _ => False) E1 := by
@@ -136,11 +136,37 @@ theorem w3K_T {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {MintOK
   have hnz : ¬ IniZT Eg i th l := hz.resolve_right (by rw [hf]; exact fun e => by cases e)
   have htid : E'.tid = i := by rw [hF.2.1, hCE]; rfl
   have hoi : cl.owner = some i := by rw [ho, htid]
+  by_cases hfr4 : FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc l
+  · -- (Dev) a cell `devNew` created and published in this step: a device type, so no array, and
+    -- `IniHeld` bounds its count by its real count, at most its count (`RiniW`)
+    have hdv0 : cl.ty.devMemCellOK = true ∨
+        ∃ K e, cl.ty = .array (.lit K) e ∧ e.devMemCellOK = true ∧ K ≤ E'.ini l ∧ K ≤ E'.rini l := by
+      rcases TermBufPubT.post_pfr_sto X hCE hF hPfrP hcl hf with ⟨-, hfg⟩ | hps | ⟨-, h⟩
+      · have h := (X.inv.gfresh X.hth r.2.2.nalloc l hfr4).2.2
+        rw [hfg] at h
+        cases h
+      · exact absurd (.inr hps) hnz
+      · exact h
+    rcases hdv0 with hdv | hda
+    · have hna : ¬ ∃ N e us, cl.ty = .array (.lit N) e ∧ accs e = some us :=
+        fun ⟨N, e, _, h, _⟩ => devZ_notArr hdv _ _ h
+      have hrl' : ∀ l, E'.rini l ≤ E'.ini l := hF.2.2.2.2.2.2.2.2.2.2.1 (fun l => by rw [hCE]; exact X.inv.rle l)
+      have h1 := (hIH hrl').2.2.1 l cl hcl
+      have h2 := (hIH hrl').2.2.2 l cl hcl hna
+      have h3 := hrl' l
+      omega
+    · -- (R4b-A) OPEN-1, closed by the widened `IniLoc` (C-2): the array is in the run's locality set (`DevArrT`)
+      obtain ⟨K, e, hT, hd, -, -⟩ := hda
+      rw [(hIL l cl f (.inr ⟨hfr4, by rw [hf]; exact Option.some_ne_none _, cl, K, e, hcl, hT, hd⟩) hcl hf).1]
+      exact Nat.le_refl _
   obtain ⟨hEg, hfg⟩ : Eg.sto l = some cl ∧ Eg.pfr l = some f :=
-    (TermBufPubT.post_pfr_sto X hCE hF hPfrP hcl hf).resolve_right (fun h => hnz (.inr h))
+    match TermBufPubT.post_pfr_sto X hCE hF hPfrP hcl hf with
+    | .inl h => h
+    | .inr (.inl h) => absurd (.inr h) hnz
+    | .inr (.inr h) => absurd h.1 hfr4
   have hnpub : ¬ TermOwnG0Defs.PubAt th l := fun hp => hnz (.inr (TermBufPubT.pubStep_of hp hEg hoi))
   by_cases hk0 : (Tot i + HP i) (.own l) = 0
-  · rw [(hIL l cl f (.inr ⟨cl, hEg, hoi, hk0⟩) hcl hf).1]
+  · rw [(hIL l cl f (.inl (.inr ⟨cl, hEg, hoi, hk0⟩)) hcl hf).1]
     exact Nat.le_refl _
   have hKey : TermPlantAtT.KeyG Tot HP i l := Nat.pos_of_ne_zero hk0
   obtain ⟨t, mP, htm, hmP, htP, -, -, -⟩ :=

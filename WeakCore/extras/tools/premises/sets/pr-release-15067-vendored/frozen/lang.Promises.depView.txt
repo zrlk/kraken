@@ -1,0 +1,6 @@
+Promises.TVal : Type
+Promises.TVal.view : Promises.TVal → WeakMem.Ts
+Promises.depView : (WeakMem.Reg → Promises.TVal) → List WeakMem.Reg → WeakMem.Ts
+  := fun regs deps => List.foldl (fun acc r => max acc (regs r).view) 0 deps
+WeakMem.Reg : Type
+WeakMem.Ts : Type

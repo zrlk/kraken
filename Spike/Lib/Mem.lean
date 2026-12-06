@@ -67,8 +67,8 @@ theorem k_store_out {tid : Nat} {t : Thread I} {mem : Memory} {q : Thread I × M
     {L : Loc} {V : Val} {s' : I.State} (hex : I.exec t.st = some (.store kr false L V fun _ => .done s'))
     (h : ThreadStep A tid (t, mem) q) :
     q.1.st = s' ∧
-      ((q.2 = (mem.append ⟨L, V, tid⟩).1 ∧ q.1.prom = (t.prom ++ [mem.last + 1]).erase (mem.last + 1)) ∨
-       (∃ ts ∈ t.prom, mem.get? ts = some ⟨L, V, tid⟩ ∧ q.2 = mem ∧ q.1.prom = t.prom.erase ts)) := by
+      ((q.2 = (mem.append ⟨L, V, tid, none⟩).1 ∧ q.1.prom = (t.prom ++ [mem.last + 1]).erase (mem.last + 1)) ∨
+       (∃ ts ∈ t.prom, mem.get? ts = some ⟨L, V, tid, none⟩ ∧ q.2 = mem ∧ q.1.prom = t.prom.erase ts)) := by
   obtain ⟨outs, o, hs, ho, rfl⟩ := h
   obtain ⟨st, c', hrun, hth, hm⟩ := (stepOne_ok_iff A tid hex).mp ⟨outs, o, hs, ho, rfl, rfl⟩
   rw [run_store_iff] at hrun
@@ -84,7 +84,7 @@ keeps no promise. -/
 theorem k_store_append {tid : Nat} {t : Thread I} {mem : Memory} {q : Thread I × Memory} {kr : Kraken.StoreKind}
     {L : Loc} {V : Val} {s' : I.State} (hex : I.exec t.st = some (.store kr false L V fun _ => .done s'))
     (h : ThreadStep A tid (t, mem) q) (hp : t.prom = []) :
-    q.1.st = s' ∧ q.2 = (mem.append ⟨L, V, tid⟩).1 ∧ q.1.prom = [] := by
+    q.1.st = s' ∧ q.2 = (mem.append ⟨L, V, tid, none⟩).1 ∧ q.1.prom = [] := by
   obtain ⟨hst, ⟨hm, hq⟩ | ⟨ts, hts, -⟩⟩ := k_store_out A hex h
   · rw [hp] at hq
     exact ⟨hst, hm, by simpa using hq⟩

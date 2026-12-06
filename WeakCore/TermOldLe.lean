@@ -360,7 +360,14 @@ theorem projM_old {g : G} {s : St} {ty : Ty} {ws : List Word} {t : Ts}
 
 theorem evalOp_old {g : G} {env : Env} {σs : List Ty} {s : St} {op : Op} {t : Ts}
     {r : St × Ty × List Word} (h : r ∈ evalOp g env σs s op) (hd : OldP s t) : OldP r.1 t := by
-  cases op <;> simp only [evalOp] at h
+  cases op
+  case devNew =>
+    rcases evalOp_devNew h with rfl | ⟨_, _, _, _, -, -, -, hx, rfl⟩ | ⟨_, _, _, -, -, -, rfl | rfl⟩
+    · exact hd
+    · exact fenceS_old (alloc_preso hx hd)
+    · exact hd
+    · exact fenceS_old (allocBuf_preso hd)
+  all_goals simp only [evalOp] at h
   all_goals (try simp only [ol, bind, Option.bind, pure, Option.map] at h)
   all_goals (repeat' (first | (split at h) | (dsimp only at h; split at h)))
   all_goals first

@@ -32,6 +32,8 @@ import Spike.Lib.A64WakeRefuse
 import Spike.Lib.A64AbortHeapS
 import Spike.Lib.HelloSrc
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.RefH
 
 open Kraken Kraken.Promising Kraken.Promising.AArch64 Kraken.Promising.Lower.A64
@@ -102,11 +104,13 @@ variable (L : RuntimeLayout) (F0 : MachineData → Prop)
   (G : Region → (MachineData → Prop) → (Spike.Lib.A64.Flow.AS → Ctl → Prop) → UInt64 → Prop) (W : FragS isaLSE2)
   (Wc : Frag isaLSE2) (l : WeakMem.AllocLabel) (b : Nat) (ws : List TermRun.Word) (n : Nat)
 
+variable (lbs) in
 /-- **The refusal's returns** (wake's `RefB`): no frames, `abi.ret s0 r` of
 a state `s0` of `CloneMidH` at the same control for a refusal `r`. -/
 def RefH : FragS isaLSE2 := fun s c fs =>
-  fs = [] ∧ ∃ s0 r, s = abi.ret s0 r ∧ CloneRef r ∧ CloneMidH L F0 G W Wc l b ws n s0 c []
+  fs = [] ∧ ∃ s0 r, s = abi.ret s0 r ∧ CloneRef r ∧ CloneMidH lbs L F0 G W Wc l b ws n s0 c []
 
+variable (lbs) in
 /-- **`CloneMidH`'s facts that the refusal path uses**: in region `R`,
 `BoxPureH` and `G` at some ghosts, the caller's saves `FrMGH` with the slice
 `sl` and `me`, the source control `cP` at `SpawnSrcH l ws` (`CloneMidH`'s slice
@@ -114,11 +118,12 @@ words `ws`), the box word `cA` at `b`. -/
 def RefPreH (R : Region) (cP : Ctl) (sl : BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64) (cA me : BitVec 64) :
     Prop :=
   (∃ (F : MachineData → Prop) (J1 : Spike.Lib.A64.Flow.AS → Ctl → Prop) (t : UInt64) (fr : BitVec 64 × BitVec 64),
-      BoxPureH L F0 n R F J1 t ∧ G R F J1 t ∧ FrMGH J1 fr sl me ∧ SpawnSrcH l ws cP) ∧ cA.toNat = b
+      BoxPureH L F0 n R F J1 t ∧ G R F J1 t ∧ FrMGH J1 fr sl me ∧ SpawnSrcH lbs l ws cP) ∧ cA.toNat = b
 
 variable (Ws : FragS isaLSE2) (K : State → State → Prop) (lbl : WeakMem.AllocLabel → Option Nat)
   (ms : List TermRun.Frame → MemSide isaLSE2)
 
+variable (lbs) in
 /-- **The refusal path's obligations inside `Ws` at no frames** (wake's
 `RefObl`), for every region `R`, frame condition `DFrame R m0`, source
 control `cP` and slot words `sl`, `cA`, `me` of `RefPreH`'s: the refusal path's
@@ -127,7 +132,7 @@ main's frame (`StubTW` in `R.callee (-144) (-48) 0` at the return address
 `raT`) for every caller's state and control of the call (`SpawnFail.fES`). -/
 def RefOblH : Prop :=
   ∀ (R : Region) (m0 : MachineData) (cP : Ctl) (sl : BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64)
-    (cA me : BitVec 64), RefPreH L F0 G l b ws n R cP sl cA me →
+    (cA me : BitVec 64), RefPreH lbs L F0 G l b ws n R cP sl cA me →
     BlkW (fun s c => Ws s c []) K L.exe L.endPc R (Spike.Lib.A64.Flow.DFrame R m0)
         (fNS pfxM L.lab cP sl cA me .cb) (cb pfxM) ∧
       BlkW (fun s c => Ws s c []) K L.exe L.endPc R (Spike.Lib.A64.Flow.DFrame R m0)
@@ -146,9 +151,9 @@ variable {L F0 G W Wc l b ws n}
 /-- **`h2Stmt_box`'s `hret` at `RefH`**: a refusal's return from
 `CloneMidH` is in `RefH` at the same control and no frames, by no source
 step. -/
-theorem hret_H {s : State} {c : Ctl} {fs : List TermRun.Frame} (h : CloneMidH L F0 G W Wc l b ws n s c fs)
+theorem hret_H {s : State} {c : Ctl} {fs : List TermRun.Frame} (h : CloneMidH lbs L F0 G W Wc l b ws n s c fs)
     (r : BitVec 64) (hr : r = Kernel.neg Kernel.eagain ∨ r = Kernel.neg Kernel.enomem) :
-    ∃ c' fs', FrameRun helloSrc (c, fs) (c', fs') ∧ RefH L F0 G W Wc l b ws n (abi.ret s r) c' fs' := by
+    ∃ c' fs', FrameRun helloSrc (c, fs) (c', fs') ∧ RefH lbs L F0 G W Wc l b ws n (abi.ret s r) c' fs' := by
   obtain rfl := h.1
   exact ⟨c, [], .refl _, rfl, s, r, rfl, hr, h⟩
 
@@ -159,19 +164,19 @@ variable {Ws K lbl ms}
 into nothing, given hello's program as the layout's (`hp`), the kernel at no
 frames (`hK`) and the path's obligations (`hobl`). -/
 theorem seg_refH (hp : L.prog = helloProg) (hK : (ms []).K = some abi)
-    (hobl : RefOblH L F0 G l b ws n Ws K lbl ms) :
-    SegWS Ws K helloSrc lbl ms (RefH L F0 G W Wc l b ws n) (fun _ _ _ => False) := by
+    (hobl : RefOblH lbs L F0 G l b ws n Ws K lbl ms) :
+    SegWS Ws K helloSrc lbl ms (RefH lbs L F0 G W Wc l b ws n) (fun _ _ _ => False) := by
   have hpS : Lays L.exe helloProg L.pfx := hp ▸ L.lays
   have hendS : L.endPc = endOf L.exe helloProg L.pfx := by
     show endOf L.exe L.prog L.pfx = _; rw [hp]
   have hcode := Spike.Lib.A64.Flow.code_of hpS hendS hello_svcIn (q := cloneAtH pfxM L.exe) rfl
   let P : Region × MachineData × Ctl × (BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64) × BitVec 64 × BitVec 64 →
       FragS isaLSE2 := fun g s c fs =>
-    RefPreH L F0 G l b ws n g.1 g.2.2.1 g.2.2.2.1 g.2.2.2.2.1 g.2.2.2.2.2 ∧
+    RefPreH lbs L F0 G l b ws n g.1 g.2.2.1 g.2.2.2.1 g.2.2.2.2.1 g.2.2.2.2.2 ∧
       (At L.exe L.endPc g.1 (Spike.Lib.A64.Flow.DFrame g.1 g.2.1)
         (fNS pfxM L.lab g.2.2.1 g.2.2.2.1 g.2.2.2.2.1 g.2.2.2.2.2 .cb)).at [] s c fs
   refine (SegWS.exists_pre (P := P) fun g => ?_).mono_pre ?_
-  · by_cases hg : RefPreH L F0 G l b ws n g.1 g.2.2.1 g.2.2.2.1 g.2.2.2.2.1 g.2.2.2.2.2
+  · by_cases hg : RefPreH lbs L F0 G l b ws n g.1 g.2.2.1 g.2.2.2.1 g.2.2.2.2.1 g.2.2.2.2.2
     · obtain ⟨hcb, hcl, hfl, hstub⟩ := hobl g.1 g.2.1 g.2.2.1 g.2.2.2.1 g.2.2.2.2.1 g.2.2.2.2.2 hg
       obtain ⟨⟨F, J1, t, fr, ⟨hR, hal, -, hlo, hhi, -⟩, -⟩, -⟩ := hg
       refine (SegWS.liftS_noret [] (seg_spawnFailWS_hello hpS hendS (Q := fun _ _ => False)

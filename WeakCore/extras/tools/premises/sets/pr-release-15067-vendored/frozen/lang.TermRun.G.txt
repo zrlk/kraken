@@ -1,0 +1,16 @@
+CoreLang.Ty : Type
+CoreTerm.Prog : Type
+Promises.Knobs : Type
+TermRun.G : Type
+  | TermRun.G.mk : CoreTerm.Prog →
+  Promises.Knobs →
+    WeakMem.Arch →
+      Nat →
+        Nat →
+          Nat →
+            Bool →
+              (WeakMem.AllocLabel → Prop) →
+                (WeakMem.AllocLabel → Prop) → (WeakMem.AllocLabel → Option (CoreLang.Ty × Bool)) → TermRun.G
+  fields #[p, k, arch, n, i, lbase, boxFence, zf, pf, tys]
+WeakMem.AllocLabel : Type
+WeakMem.Arch : Type

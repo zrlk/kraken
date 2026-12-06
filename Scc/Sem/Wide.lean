@@ -47,6 +47,10 @@ def Wide8Tree {σ : Type} : EvTree σ → Prop
   | .store _ _ l _ ret => l.bytes = 8 ∧ ∀ b, Wide8Tree (ret b)
   | .rmw _ _ l _ ret => l.bytes = 8 ∧ ∀ v, Wide8Tree (ret v)
   | .fence _ ret => ∀ u, Wide8Tree (ret u)
+  -- a device access writes its arrival message at its register, as a store
+  -- does (`devSuccs`), so the register is constrained like a store's location
+  | .devRead _ _ l _ ret => l.bytes = 8 ∧ ∀ v, Wide8Tree (ret v)
+  | .devWrite _ _ l _ ret => l.bytes = 8 ∧ ∀ u, Wide8Tree (ret u)
 
 /-- **Every tree the code yields writes words only.** -/
 def Wide8Code {I : ISA} (cexec : I.State → Option (EvTree I.State)) : Prop :=
@@ -88,6 +92,26 @@ theorem write_hasWide {xr : View} {p : Time} {c c' : Ctx} {iv' : InstrViews} {k 
     (h : c' ∈ writeSuccs A tid iv' c k xcl l v tr extra xr) (hw : Ctx.HasWide p c) : Ctx.HasWide p c' := by
   obtain ⟨hp, w, hg, hb⟩ := hw
   rcases (Lower.mem_writeSuccs_iff A tid iv').mp h with ⟨t, -, hgt, -, rfl⟩ | ⟨-, rfl⟩
+  · have hne : p ≠ t := by
+      rintro rfl; rw [hg] at hgt; cases hgt; exact hb hl
+    exact ⟨(List.mem_erase_of_ne hne).mpr hp, w, hg, hb⟩
+  · have hle := Scc.Sem.Memory.le_last_of_get? hg
+    have hle' : @LE.le Nat instLENat p c.mem.last := hle
+    have hne : p ≠ c.mem.last + 1 := fun he => by rw [he] at hle'; exact Nat.not_succ_le_self _ hle'
+    refine ⟨?_, w, ?_, hb⟩
+    · show p ∈ (c.prom ++ [c.mem.last + 1]).erase (c.mem.last + 1)
+      exact (List.mem_erase_of_ne hne).mpr (List.mem_append_left _ hp)
+    · show (c.mem.append _).1.get? p = some w
+      rw [Scc.Sem.Memory.get?_append_le hle]; exact hg
+
+/-- **A device access to an 8-byte register keeps a wide promise outstanding**:
+it fulfils only a promise of its own arrival message, at its register, and an
+arrival now appends above every promise. -/
+theorem dev_hasWide {iv : InstrViews} {p : Time} {c c' : Ctx} {op : DevOp} {pr : BitVec 64} {dl : Loc}
+    {vals : List Val} {v : Val} (hl : dl.bytes = 8)
+    (h : (v, c') ∈ devSuccs A tid iv c op pr dl vals) (hw : Ctx.HasWide p c) : Ctx.HasWide p c' := by
+  obtain ⟨hp, w, hg, hb⟩ := hw
+  rcases ((mem_devSuccs_iff A tid iv).mp h).2 with ⟨t, -, hgt, -, rfl⟩ | ⟨-, rfl⟩
   · have hne : p ≠ t := by
       rintro rfl; rw [hg] at hgt; cases hgt; exact hb hl
     exact ⟨(List.mem_erase_of_ne hne).mpr hp, w, hg, hb⟩
@@ -157,6 +181,18 @@ theorem runTree_hasWide (iv : InstrViews) {σ : Type} (tree : EvTree σ) (hW : W
         (if A.rmwFence then fenceStep (rmwPost A k noRet l c3) .sy else rmwPost A k noRet l c3) (ret old) at h
       exact ih old (hW old) _ s c' h p
         (fenceOpt_hasWide A.rmwFence (rmwPost_hasWide A k noRet l (write_hasWide A tid hl hc3 h12)))
+  | devRead k pr l vals ret ih =>
+    intro c s c' h p hp
+    obtain ⟨hl, hW⟩ := hW
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨x, hx, h⟩ := h
+    exact ih x.1 (hW x.1) x.2 s c' h p (dev_hasWide A tid hl hx hp)
+  | devWrite k pr l v ret ih =>
+    intro c s c' h p hp
+    obtain ⟨hl, hW⟩ := hW
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨x, hx, h⟩ := h
+    exact ih () (hW ()) x.2 s c' h p (dev_hasWide A tid hl hx hp)
 
 end Rules
 
@@ -230,6 +266,9 @@ def TreeLeaf {σ : Type} : EvTree σ → σ → Prop
   | .store _ _ _ _ ret, s => ∃ b, TreeLeaf (ret b) s
   | .rmw _ _ _ _ ret, s => ∃ v, TreeLeaf (ret v) s
   | .fence _ ret, s => ∃ u, TreeLeaf (ret u) s
+  -- a device access: any answer, as a load or a fence
+  | .devRead _ _ _ _ ret, s => ∃ v, TreeLeaf (ret v) s
+  | .devWrite _ _ _ _ ret, s => ∃ u, TreeLeaf (ret u) s
 
 /-- **Every tree `cexec` yields from a `P` state writes words only.** -/
 def Wide8CodeOn {I : ISA} (P : I.State → Prop) (cexec : I.State → Option (EvTree I.State)) : Prop :=
@@ -288,6 +327,16 @@ theorem runTree_treeLeaf (A : Arch) (tid : Nat) (iv : InstrViews) {σ : Type} (t
     · rw [List.mem_flatMap] at h
       obtain ⟨c3, -, h⟩ := h
       exact ⟨old, ih old _ s c' h⟩
+  | devRead k pr l vals ret ih =>
+    intro c s c' h
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨x, -, h⟩ := h
+    exact ⟨x.1, ih x.1 _ s c' h⟩
+  | devWrite k pr l v ret ih =>
+    intro c s c' h
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨x, -, h⟩ := h
+    exact ⟨(), ih () _ s c' h⟩
 
 /-- **One instruction under `cexec` keeps `P`** and, from a `P` state,
 keeps a wide promise outstanding. -/
@@ -370,6 +419,10 @@ def WriteTree (G : Loc → Val → Prop) {σ : Type} : EvTree σ → Prop
   | .store _ _ l v ret => G l v ∧ ∀ b, WriteTree G (ret b)
   | .rmw _ _ l op ret => (∀ old v, op old = some v → G l v) ∧ ∀ v, WriteTree G (ret v)
   | .fence _ ret => ∀ u, WriteTree G (ret u)
+  -- a device access writes its arrival message (register, value) as a store
+  -- does (`devSuccs`): a read's possible values, a write's value
+  | .devRead _ _ l vals ret => (∀ v ∈ vals, G l v) ∧ ∀ v, WriteTree G (ret v)
+  | .devWrite _ _ l v ret => G l v ∧ ∀ u, WriteTree G (ret u)
 
 /-- **Every tree the code yields writes as `G` says.** -/
 def WriteCode {I : ISA} (G : Loc → Val → Prop) (cexec : I.State → Option (EvTree I.State)) : Prop :=
@@ -394,6 +447,8 @@ theorem Wide8Tree.writeTree {σ : Type} : ∀ {t : EvTree σ}, Wide8Tree t → W
   | .store _ _ _ _ _, h => ⟨h.1, fun b => (h.2 b).writeTree⟩
   | .rmw _ _ _ _ _, h => ⟨fun _ _ _ => h.1, fun v => (h.2 v).writeTree⟩
   | .fence _ _, h => fun u => (h u).writeTree
+  | .devRead _ _ _ _ _, h => ⟨fun _ _ => h.1, fun v => (h.2 v).writeTree⟩
+  | .devWrite _ _ _ _ _, h => ⟨h.1, fun u => (h.2 u).writeTree⟩
 
 /-- Promise `p` is outstanding in `c`, of a message that does not satisfy
 `G`. -/
@@ -433,6 +488,27 @@ theorem write_hasBad {xr : View} {p : Time} {c c' : Ctx} {iv' : InstrViews} {k :
   rcases (Lower.mem_writeSuccs_iff A tid iv').mp h with ⟨t, -, hgt, -, rfl⟩ | ⟨-, rfl⟩
   · have hne : p ≠ t := by
       rintro rfl; rw [hg] at hgt; cases hgt; exact hb hl
+    exact ⟨(List.mem_erase_of_ne hne).mpr hp, w, hg, hb⟩
+  · have hle := Scc.Sem.Memory.le_last_of_get? hg
+    have hle' : @LE.le Nat instLENat p c.mem.last := hle
+    have hne : p ≠ c.mem.last + 1 := fun he => by rw [he] at hle'; exact Nat.not_succ_le_self _ hle'
+    refine ⟨?_, w, ?_, hb⟩
+    · show p ∈ (c.prom ++ [c.mem.last + 1]).erase (c.mem.last + 1)
+      exact (List.mem_erase_of_ne hne).mpr (List.mem_append_left _ hp)
+    · show (c.mem.append _).1.get? p = some w
+      rw [Scc.Sem.Memory.get?_append_le hle]; exact hg
+
+/-- **A device access whose arrivals satisfy `G` keeps a bad promise
+outstanding**: it fulfils only a promise of its own arrival message, and an
+arrival now appends above every promise. -/
+theorem dev_hasBad {iv : InstrViews} {p : Time} {c c' : Ctx} {op : DevOp} {pr : BitVec 64} {dl : Loc}
+    {vals : List Val} {v : Val} (hl : ∀ v ∈ vals, G dl v)
+    (h : (v, c') ∈ devSuccs A tid iv c op pr dl vals) (hw : Ctx.HasBad G p c) : Ctx.HasBad G p c' := by
+  obtain ⟨hp, w, hg, hb⟩ := hw
+  obtain ⟨hv, h⟩ := (mem_devSuccs_iff A tid iv).mp h
+  rcases h with ⟨t, -, hgt, -, rfl⟩ | ⟨-, rfl⟩
+  · have hne : p ≠ t := by
+      rintro rfl; rw [hg] at hgt; cases hgt; exact hb (hl v hv)
     exact ⟨(List.mem_erase_of_ne hne).mpr hp, w, hg, hb⟩
   · have hle := Scc.Sem.Memory.le_last_of_get? hg
     have hle' : @LE.le Nat instLENat p c.mem.last := hle
@@ -502,6 +578,19 @@ theorem runTree_hasBad (iv : InstrViews) {σ : Type} (tree : EvTree σ) (hW : Wr
         (if A.rmwFence then fenceStep (rmwPost A k noRet l c3) .sy else rmwPost A k noRet l c3) (ret old) at h
       exact ih old (hW old) _ s c' h p
         (fenceOpt_hasBad A.rmwFence (rmwPost_hasBad A k noRet l (write_hasBad A tid (hl old new hnew) hc3 h12)))
+  | devRead k pr l vals ret ih =>
+    intro c s c' h p hp
+    obtain ⟨hl, hW⟩ := hW
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨x, hx, h⟩ := h
+    exact ih x.1 (hW x.1) x.2 s c' h p (dev_hasBad A tid hl hx hp)
+  | devWrite k pr l v ret ih =>
+    intro c s c' h p hp
+    obtain ⟨hl, hW⟩ := hW
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨x, hx, h⟩ := h
+    exact ih () (hW ()) x.2 s c' h p
+      (dev_hasBad A tid (fun _ h => (List.mem_singleton.mp h) ▸ hl) hx hp)
 
 end RulesG
 

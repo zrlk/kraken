@@ -1,0 +1,6 @@
+WeakMem.Address : Type
+WeakMem.Address.label : WeakMem.Address → WeakMem.AllocLabel
+WeakMem.Address.next : WeakMem.Address → WeakMem.Address
+  := fun a => { label := a.label, offset := a.offset + 1 }
+WeakMem.Address.offset : WeakMem.Address → WeakMem.Offset
+WeakMem.Offset : Type

@@ -31,7 +31,7 @@ landing `bXRH` on `R` is carried there by `At.rebase` (`bXRH_rebase`): this is t
 ## Differences from the AArch64 version
 
 - No fence node: hello's x86-64 listing has no instruction for the box's `publish` here (`# fence st` emits no
-  code under TSO), so the reserve's segment takes no source step and has no `S`/`hfr` (AArch64: the `dmb ishst`
+  code under TSO), so the reserve's segment takes no source step and has no `S`/`hfr` (AArch64: the `dmb st`
   node `.f`, `FenceRun.pub` to `S l A`). The source's publication and its run to the spawn
   (`X64HelloMainPreSrc.src_spawnH`) are taken at `wc_main`'s `mfence` (`.x25 + 44`, `X64HelloWcSp6.wcN6fH`), as
   in x86-64 wake (`X64WakeWcRes`'s docstring). `WcResWH` has `X64WakeWcRes.WcResW`'s fields (`bl`, `res`; no `f`).

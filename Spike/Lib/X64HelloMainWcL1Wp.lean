@@ -30,6 +30,8 @@ import Spike.Lib.X64WakeStartGlue
 import Spike.Lib.X64WakeHClC
 import Spike.Lib.X64HelloClH
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.MainWcL1Wp
 
 variable {asm : Scc.Sem.X64.Asm}
@@ -71,7 +73,7 @@ set_option hygiene false in
 local notation "RS0" => Spike.Lib.X64.Rt.rS0 (Ly)
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
 
 set_option hygiene false in
 /-- main's thread pointer. -/
@@ -98,11 +100,11 @@ set_option hygiene false in
 local notation "MS" => tpXa (Spike.Lib.X64ConsumerA.msOfA (Ly).Λ μ rd
   (Spike.Lib.X64HelloGOf2H.gWH hpw IH (Spike.Lib.X64WakeHG.cTW hpw IH))
   (fun s _ => Spike.Lib.X64.HelloPh.ownGH (Ly) (NT) s)
-  (AR) I (Spike.Lib.X64ConsumerA.upd (LB) l b) (Spike.Lib.X64ConsumerA.updN (ls0T ls) l n) []) (TV)
+  (AR) I (Spike.Lib.X64ConsumerA.upd (LB) l b) (Spike.Lib.X64ConsumerA.updN (ls0T lbs ls) l n) []) (TV)
 
 set_option hygiene false in
 /-- `wc_main`'s caller's invariant at the box's `new` (`Land.Jr1LH`). -/
-local notation "J1" => wcJ0 (mWC (Ly).lab σC (Spike.Lib.X64.HelloPh.Land.Jr1LH hpw i0 l b)).J σ1
+local notation "J1" => wcJ0 (mWC (Ly).lab σC (Spike.Lib.X64.HelloPh.Land.Jr1LH lbs hpw i0 l b)).J σ1
 
 variable {μ : Scc.Sem.Marks} {rd : TermRun.Word → Prop} {I : Spike.Lib.X64ConsumerS.InvS} {ls lsW : Lsize}
   {l : WeakMem.AllocLabel} {b n : Nat} {Ctx1 : WeakMem.AllocLabel → Nat → Nat → FragS isa}

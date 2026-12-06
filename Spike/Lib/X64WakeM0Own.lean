@@ -18,6 +18,8 @@ import Spike.Lib.X64WakeM0Compat
 import Spike.Lib.Inv2CohL
 import Scc.Sem.CertStep
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64WakeM0
 
 open Kraken Kraken.Promising Kraken.Promising.X64 Scc.Sem Scc.Sem.X64 Scc.Sem.Kernel
@@ -87,8 +89,8 @@ variable {Q : WakeRel} {D : WSide Q.ι} {M : MSide Q.ι} {μ : Marks} {Λ : Scc.
 
 /-- **main's owned words do not depend on its state** (`ownConst0`, main's
 source stack empty by `PT0`). -/
-theorem _root_.Spike.Lib.X64WakeW1.Parts.own0_const (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 M)
-    (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (st : isa.State) :
+theorem _root_.Spike.Lib.X64WakeW1.Parts.own0_const (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 lbs M)
+    (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (st : isa.State) :
     Q.own w 0 st s0.stack = Q.own w 0 t0.st s0.stack := by
   have hpt0 := h.pt0
   rw [hPT0] at hpt0
@@ -96,15 +98,15 @@ theorem _root_.Spike.Lib.X64WakeW1.Parts.own0_const (hC0 : WCompat0 Q M μ Λ) (
 
 /-- **main's owned words read as their values** at any new state of main, at
 the same memory and promises. -/
-theorem _root_.Spike.Lib.X64WakeW1.Parts.ownOk0 (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 M)
-    (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (st : isa.State) :
+theorem _root_.Spike.Lib.X64WakeW1.Parts.ownOk0 (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 lbs M)
+    (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (st : isa.State) :
     ExtRows.OwnOk (Q.own w 0 st s0.stack) t.1.mem t0.prom := by
   rw [h.own0_const hC0 hPT0 st]; exact h.core.own0
 
 /-- **main's owned words read as their values**, at main's empty source
 stack (`PT0`). -/
-theorem _root_.Spike.Lib.X64WakeW1.Parts.own0 (hPT0 : Q.PT0 = PT0 M)
-    (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) :
+theorem _root_.Spike.Lib.X64WakeW1.Parts.own0 (hPT0 : Q.PT0 = PT0 lbs M)
+    (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) :
     ExtRows.OwnOk (Q.own w 0 t0.st []) t.1.mem t0.prom := by
   have hpt0 := h.pt0
   rw [hPT0] at hpt0
@@ -114,22 +116,22 @@ theorem _root_.Spike.Lib.X64WakeW1.Parts.own0 (hPT0 : Q.PT0 = PT0 M)
   exact this
 
 /-- **main's owned words are not the worker's**, at any new state of main. -/
-theorem _root_.Spike.Lib.X64WakeW1.Parts.ownDisj0 (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 M)
-    (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (st : isa.State) :
+theorem _root_.Spike.Lib.X64WakeW1.Parts.ownDisj0 (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 lbs M)
+    (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (st : isa.State) :
     ∀ L v v', (L, v) ∈ Q.own w 0 st s0.stack → (L, v') ∈ Q.own w 1 t1.st s1.stack → False := by
   rw [h.own0_const hC0 hPT0 st]; exact h.core.own_disj
 
 /-- **main's owned words are in its cover set** (`ownCov0`). -/
-theorem _root_.Spike.Lib.X64WakeW1.Parts.ownCov0 (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 M)
-    (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (st : isa.State) :
+theorem _root_.Spike.Lib.X64WakeW1.Parts.ownCov0 (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 lbs M)
+    (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (st : isa.State) :
     ∀ L v, (L, v) ∈ Q.own w 0 st s0.stack → (Q.P w).cov 0 L := by
   have hpt0 := h.pt0
   rw [hPT0] at hpt0
   rw [hpt0.2.1]; exact hC0.ownCov0 w st
 
 /-- **A runtime write of main is to none of its owned words** (`ownMp0`). -/
-theorem _root_.Spike.Lib.X64WakeW1.Parts.ownMp0 (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 M)
-    (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (st : isa.State) {l : Loc} (hmp : (M.ms w).mp l true) :
+theorem _root_.Spike.Lib.X64WakeW1.Parts.ownMp0 (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 lbs M)
+    (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (st : isa.State) {l : Loc} (hmp : (M.ms w).mp l true) :
     ∀ L v, (L, v) ∈ Q.own w 0 st s0.stack → l ≠ L := by
   have hpt0 := h.pt0
   rw [hPT0] at hpt0

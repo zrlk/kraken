@@ -1,207 +1,379 @@
-# scc release note: `wake.w` and `hello.w` certified on AArch64 and x86-64 at their executables; `hello1.w` and `ret0.w` on AArch64 and x86-64; `--granule` certificates for `Accepted0`/`Accepted1` programs
+# scc release note: `wake.w` and `hello.w` certified on AArch64 and x86-64 at their executables; `hello1.w` and `ret0.w` on AArch64 and x86-64; `--granule` certificates for `Accepted0`/`Accepted1` programs; sources at the program's label base
 
 This note states what this release of `scc` proves, what it trusts, and what
 it does not cover. Statements are quoted from the source tree.
 
-## New in this release: the granule pass (`--granule`), its certificates and byte check, WeakCore release 7, faster certificates, and an EFI preview
+## New in this release: label bases, the morestack return map, self-identifying object headers, parameter roots and GC maps format version 2, WeakCore's creation release and later releases, device accesses, device memory, device arrays and the `.u` front end (uncertified), the import check of the trusted files, address aliases in the Promising model, a Wi-Fi library, compare-and-swap (uncertified), WeakCore's windows release, an optional quality back end (untrusted), and the AArch64 written-back base fix in Kraken's model
 
-The statements of the final theorems in §1 are those of the previous
-release, word for word, and so are their axioms (`#print axioms` of
-48 names from §1, in 32 modules: `propext`, `Classical.choice` and
-`Quot.sound`, as in the previous release; `ret0_codeEnd` on each ISA depends
-on no axiom).
-Every statement the previous release quoted in §1 was compared with its text
-in this tree: none changed. The new statements are quoted in §1 with
-their differences from the theorems they mirror: the three `_final`
-theorems of the granule pass (*The compiler theorems on the post-pass
-text*), the `Accepted2` statements at the header bound (*The `Accepted2`
-statements, proved at the header bound*), and the theorems at the linked
-post-pass executables (*The granule instances at the linked post-pass
-executables*).
-WeakCore moves to release 7 (next section).
-The executables checked in by the previous release are unchanged, and so
-are their SHA-256 pins and the layouts quoted in §1 and §2.
+The certified programs, ISAs and `certify.sh` paths are those of the
+previous release. Every statement the previous release quoted in §1 was
+compared with its text in this tree; the changed ones are quoted in §1 as
+they now read. The only changes are these:
 
-- **The granule pass, behind `--granule` (default off).** `scc --granule`
-  passes the emitter's items through the granule pass before the GC tables
-  are appended: `.text` is laid out in 64 KiB granules, with a descriptor
-  word (`.quad scc_gc_desc - .`) in the last 8 bytes of every granule
-  (`Scc/README.md`). Without the flag scc's output is unchanged. `--host
-  raw`, `--blocks` and `--code` refuse the flag.
-- **What it certifies.** With `--granule`, `--cert` writes a certificate
-  about the output after the pass, and `Scc/Test/certify.sh --granule
-  --instantiate` instantiates the `_final` twin of the theorem it would
-  instantiate without the flag (`Spike.Lib.Lower{X64,A64}.CorrectFinal`):
-  `a64_scc_correctE_text_closedAt1_final` on AArch64,
-  `x64_scc_correctE_text_closedAt1_final` on x86-64, or
-  `x64_scc_correctE_text_closedAt_final` for an `Accepted0` program whose
-  `main` frame exceeds 4096 bytes (or with `CERTIFY_X64_FRAGMENT=0`). These
-  are the `closedAt1` finals for the simple fragments: the programs
-  `certify.sh` certifies without the flag. `Scc/Test/certify_test.sh`
-  certifies `ret0` on both ISAs, `ifsub1` on x86-64, `ret0` on x86-64 over
-  `Accepted0`, and `ret0`'s post-pass listing linked by x86-64 `ld.lld`.
-- **What answers exit 3.** A registry program (`hello1`, `wake`, `hello`)
-  with `--granule` is not certifiable: "no proved theorem for the post-pass
-  text (--granule; the registry's theorems are about the text without the
-  granule pass)". `certify_test.sh` checks this for `hello1.w` on both ISAs.
-- **The byte check (P6).** `T.post.lean` of a `--granule` certificate runs
-  `Scc.Cert.ElfBytes.{X64,A64}.check` on the executable (an `#eval` that
-  throws on a mismatch). It compares the executable's whole `.rodata` with
-  the image the loader lays out from the text, and checks that a `.text` of a
-  granule or more is whole granules on a granule boundary, ends at the
-  text's `scc_text_end`, and has in the last 8 bytes of every granule the
-  word `scc_gc_desc - .` (modulo `2 ^ 64`), with the executable's own
-  `scc_gc_desc` symbol at the loader's address. The loader's cell of a
-  descriptor word is empty, so these bytes are checked here and nowhere
-  else (§3, item 18).
-- **Granule executables.** Eight post-pass executables are checked in and
-  pinned: `ret0` (x86-64 with GNU `ld`, x86-64 with `ld.lld`, AArch64),
-  `call1` (x86-64, AArch64), `frame0` (x86-64) and `hello1` (x86-64,
-  AArch64), under `Scc/Test/elf/*g/`. `Scc/Test/elf.sh --relink-check`
-  reproduces them byte for byte.
-- **Theorems at the post-pass executables.** At the layout of each
-  checked-in post-pass executable, given the loader's parse of its text:
-  `hello1` is correct on AArch64 (`hello1_finalCAG`) and x86-64
-  (`hello1_finalCF`), and `ret0` on AArch64 and x86-64 with GNU `ld`
-  (`ret0_linked_correctG`) and with `ld.lld` (`lld_linked_correctG`). For
-  `call1` (both ISAs) and `frame0` (x86-64) only the placement check is
-  proved there (`call1G_placeOKAt`, `frame0G_placeOKAt`), as for their
-  pre-pass executables. `certify.sh --granule` still answers exit 3 for
-  `hello1.w` (above): these are checked-in theorems about the checked-in
-  texts, not a `certify.sh` path.
-- **The `Accepted2` statements are proved** at every configuration with
-  the header bound (`Scc.Obj.nShift cfg.layout.obj < 22`):
-  `closed2StmtAH_final : Closed2StmtAH` on AArch64 and
-  `closed2Stmt_x64_final : Closed2StmtH` on x86-64. The previous release
-  stated `Closed2StmtA`/`Closed2Stmt` and proved them only from open
-  segment obligations. `certify.sh` does not use them.
-- **`hello` on x86-64: a closed run at the current layout.**
-  `ctxU_OX_closed` and `landRdUg_OX_closed`
-  (`Spike/Test/HelloRootL0XClosed.lean`) show, from the loader's parse
-  alone, that a run of the checked-in `hello` text from the load at `Λe`
-  reaches, after 283 instructions of thread 0, a state in the root's
-  level-0 context, and that the counter add there lands in the antecedent
-  of the root's landing obligation. These are non-vacuity results about
-  the root's premises; they add no correctness statement.
-- **Faster certificate checks (the generator's arithmetic rounds).**
-  `Scc/Cert/MapsFast.lean` gives structural forms of the GC table
-  computation (leaders, successors, maps, tables, stubs, liveness, least
-  fixpoint) and proves each equal to the original for all inputs. Generated
-  certificates still state their theorems about the originals and prove them
-  through these equalities, so the kernel evaluates only the structural form;
-  the originals stay the specification. Round 1 covers the per-function
-  maps, successors and tables; round 2 the remaining table checks. The 12
-  checked-in certificates are regenerated. Timings and memory: §4.
-- **Refused programs.** scc refuses a `device` declaration and an
-  index-parameter spawn (`spawnI`) as outside the accepted fragment, and
-  WeakCore's checker refuses a device extern called outside a device
-  function (`Scc/Test/reject_{device,spawni,devext}.w`).
-- `runtime/efi/`: an unverified preview of the raw runtime as a UEFI application. On x86-64 it
-  boots, starts the other CPUs and runs the raw-host `hello1` on one thread (`Hello, world`); on
-  AArch64 it prints a banner and halts. It is outside every statement in this note.
-## WeakCore release 7 (47e9c32c)
+- **The source machine starts at the program's label base.** WeakCore
+  release 11 reserves the allocation labels below a configuration's label
+  base for code labels (`TermInit.InitShape`). Every start of the source
+  semantics takes the base as an argument, and a program's starts are at
+  `labelBase p` (`Scc/Sem/SrcExt.lean`), the number of its declarations.
+  The single-thread source parameters take it too (`Spike.Lib.srcP1 arch
+  b`). The generic compiler theorems and the `ret0` theorems now hold at
+  every base: they gain an implicit `{lbs : Nat}` and state the source as
+  `srcP1 arch lbs` (`a64_scc_correctE_text_closedAt1`,
+  `x64_scc_correctE_text_closedAt1`, the `_final` and `_tail` forms,
+  `ret0_correct`, `ret0_linked_correct`, `ret0_linked_correctG`,
+  `lld_linked_correctG`, `ret0_correctG`). The `wake` and `hello` root
+  statements name the program's base (`wakeLbs`, `helloLbs`, defined as
+  `labelBase` of the program and kept folded). The final `wake`, `hello`
+  and `hello1` statements read as before; their source semantics now start
+  at the program's base. `certify.sh`'s generated `prog_correct_linked`
+  states the source at `srcP1 arch (labelBase prog_src)`.
+- **Every unit's GC tables carry the morestack return map.** All checked-in
+  executables under `Scc/Test/elf/` are relinked; their SHA-256 pins and
+  the layouts derived from them change (§2). `Scc/Test/elf.sh
+  --relink-check` reproduces them byte for byte. The x86-64 `ld.lld` test
+  executable is linked with `-z separate-code`.
+- **A root-map slot read before it is written is refused.** In every mode,
+  scc refuses (status 2) a program in which a GC root map lists a heap slot
+  that is not written on every path to the map's safe point
+  (`Scc/Cert/DefAssign.lean`, untrusted); stack slots are not refused. The
+  survey compilers `scc_da_x64` and `scc_da_arm` (new lake executables, not
+  default targets) list every such slot.
+- **Certificates fail fast** when their placement statement is false, and
+  the AArch64 frame-map check classifies frame allocations over 4 KiB (the
+  whole `x16` run) and the epilogue's frame-record reloads.
+- **Trusted definitions that changed.** `tools/trusted_check.sh 236ebedf`
+  lists the trusted files that differ from the previous release (§3). Those
+  under the quoted statements:
+  - *Value representations* (`Scc/Sem/Correct.lean`). `ValRep` and
+    `LocRep`, which `Correct`'s register and memory clauses use, are now
+    `ValRepT Tint.exact` and `LocRepT Tint.exact`, defined over the
+    reference representations `RefRep` and `RefBase`. A tint relates a
+    reference to the target words that may represent it; `Tint.exact`
+    admits only the word itself. At the exact tint both relations are the
+    previous ones by definition: two `example … := Iff.rfl` in the file
+    state it, so `Correct` means what it meant. `RefRep` and `RefBase` are
+    sealed (`irreducible`), and `tools/refrep_gate.py` refuses unfolding
+    them outside `Correct.lean`.
+  - *Device events* (`Scc/Sem/Kernel.lean`, `Wide.lean`, `Fits.lean`,
+    `Coh.lean`, `OwnWord.lean`, `CertProm.lean`, `ViewCut.lean`). Kraken's
+    device observer adds device reads and writes to its instruction trees
+    and a device field to memory messages; the kernel model's `Touches`
+    treats a device read as a load and a device write as a store, and the
+    run invariants prove their device cases. scc's target model uses
+    Kraken's semantics without device windows, which is the previous
+    semantics (`toEvD [] = toEv`, `toEvD_nil`), so these cases do not arise
+    for scc's output.
+  - *The source machine* (`Scc/Sem/SrcExt.lean`, `SrcExtStep.lean`,
+    `SrcStart.lean`, `SrcOut.lean`, `Target.lean`, `PubFree.lean`): the
+    label base (above); WeakCore's `TrustedStep` in place of `Spawn`, with
+    scc's own thread bound `SrcParams.cap` kept in `SpawnBy`, which only
+    narrows the source's runs; `SrcParams.init` has no default. WeakCore's
+    `TermRun.Step` has a third case, a havoc move on device memory
+    (`TermRun.HavocStep`), which is not a `StepBy` step, and
+    `StepBy.of_step` takes as a hypothesis that the step is not a havoc
+    move. The certified fragments (`Accepted0`, `Accepted1`, `Accepted2`)
+    list the operations they admit, and `devNew`, which creates device
+    memory, is not among them, so no certified program has device memory.
+    This holds by the fragments' definitions; no theorem states it. `pf_havoc` shows a havoc move keeps `RunPF`.
+  - *The front end* (`Scc/Frontend.lean`): the forms accepted below
+    (uncertified). It now admits WeakCore's mode `dev` and `devNew`; the
+    lowering accepts device memory only for `--host raw` on x86-64 (below).
+  - *The certificate specification* (`Scc/Lower/SpecA64.lean`,
+    `SpecX64.lean`, `Spec1.lean`, `Spec2.lean`): `framesOf` computes the
+    argument areas once per program and `framesOf_eq_ctxOf` (`rfl`) equates
+    it with the previous definition; under `--host raw` the listing re-runs
+    `kabiFirst` after the granule pass; the fragment walkers refuse `iflt`.
+  - *The GC tables* (`Scc/Cert/Maps*.lean`): every unit's tables carry a
+    rootless, frameless map entry (kind word 258, `msRetKindWord`) at
+    morestack's return, `readTables` reads it back and `checkTablesWith`
+    refuses tables without it; the AArch64 frame-map classification of
+    frames over 4 KiB and of the epilogue's frame-record reloads.
+  - *The driver* (`Scc/Cli.lean`): `--host raw` always runs the granule
+    pass; `.u` and `.unit` inputs, and `--check-only` on programs that are
+    not whole; `--gc lvb`; the device refusals of `--cert`,
+    `--blocks`, `--code` and `--granule`.
+  - *Certificates and drivers* (`Scc/Cert/Gen.lean`, `Spike/Test/Cert/*`,
+    `Scc/Test/certify.sh`): fail-fast certificates; the 12 checked-in
+    certificates regenerated for the new tables; `prog_correct_linked` at
+    the program's label base. `Spike/Test/HelloLinkedX64.lean`'s concrete
+    layout has `.data` at `0x407a30`.
+  - *Kraken*: device windows and the device observer, address aliases (new
+    modules), barrier domains (`DMB NSH`/`ISH`/`OSH` read as `SY`), and the
+    opt-in AArch64 pair flag `Decls.pairUndeclOne` (off by default; off, the
+    pair predicates equal their previous definitions,
+    `pairIsOneLoc_of_flag_false`, `caspIsOneLoc_of_flag_false`).
+  - *Statement-level definitions moved into trusted files.* The loader's
+    parse checks `Link.X64.parsesTo` and `Link.A64.parsesTo` (now in
+    `Scc/Sem/LoadX64.lean` and `Scc/Sem/LoadA64.lean`) and the allocator
+    arena size `PlaceOK.allocCells` (now in `Scc/Cert/Link.lean`), with their
+    names and bodies unchanged. `Spike/Test/HelloLinkedX64.lean` gains a
+    `#guard` tying `helloAsm.text` byte for byte to
+    `Scc/Test/elf/hellox64/hello.s`. The trusted filter now also covers
+    `Scc/Cert/SrcTerm.lean`, `Scc/Test/Src.lean`, `Scc/Test/hello.w`,
+    `Kraken.lean`, `Scc.lean`, `Scc/MainX64.lean`, `Scc/MainArm.lean`,
+    `Scc/Cli.lean` (exactly) and the check's own two files.
+- **Imports from trusted files are checked.** `tools/trusted_check.sh` also
+  lists every import from a trusted `.lean` file to an untrusted module and
+  compares the list with `tools/trusted_imports.txt`, where each such edge
+  (129) has a class and the evidence for it; a new, removed or unreviewed
+  edge is a difference. The WeakCore release is pinned by the `@weakcore`
+  line (the git tree of `WeakCore/` and the md5 of `WeakCore.lean`), and the
+  file of every module that a class-C edge imports (a trusted meaning
+  depends on it) by an `@pin` line. A pin covers the module's own file only,
+  not the modules it imports; the C edges remain open gaps, listed in
+  `tools/trusted_imports.txt`. The release redacts comments in some WeakCore
+  files; the `@weakcore` pin in trusted_imports.txt therefore names the
+  redacted tree, not WeakCore's published release. Likewise, the `@pin`
+  lines of the pinned modules whose comments the release redacts name the
+  files as released. WeakCore's own release 4eb9d4e0 and its follow-up is the `WeakCore/` tree
+  08f7d8896eb6c76df202dfb1b88228015886fbd3 with `WeakCore.lean` md5
+  e869078ef163a5c69478b567202f0451; the released files differ from it only in the
+  redacted comments and README text, which `git diff` between the two trees
+  shows.
+- **WeakCore** moves from release 7 through its creation release, release
+  7630fcf5 (whose bounds test learns in the "not less" branch of `iflt`) and
+  the device-arrays release to release 4eb9d4e0 (device windows, code
+  values as code labels, handler binding) and its follow-up (next section).
+- **Accepted, lowered, uncertified.** These are outside every certified
+  fragment: `certify.sh` answers exit 3 for programs that use them, and
+  `--cert`, `--blocks`, `--code` and `--granule` refuse programs with device
+  accesses.
+  - device registers and device declarations, indexed device registers,
+    device starts (`EntryArg.board`) and device loads that wait for their
+    value (`dsb ld` on AArch64, `lfence` on x86-64); exact-width device
+    stores; device-memory cells in the IR;
+  - nullable references (`Ptr?`, `null`, `ifnull`), restricted functions,
+    index `mod` and `&`, the comparison form `iflt`, and fence spellings
+    `sy`/`ld`/`st` with the device barriers;
+  - `spawnI`, lowered as `spawn` (no compiler theorem covers it);
+  - the `.u` front end (`Scc/UFront.lean`): `scc prog.u` elaborates a unit
+    file to core text and checks it with the frontend; interface files
+    (`.i`), byte-string and constant-array literals;
+  - `--gc lvb`: a loaded-value barrier in a temporary IR form;
+  - device memory (`devNew`, `Ptr dev` and `Loc dev` cells), for `--host
+    raw` on x86-64 only (`Scc/Lower/DevMem.lean`; `--host linux` and AArch64
+    are refused): creation is a call of kernel routine slot 14, and each
+    integer cell is accessed at its exact width. Every x86-64 raw unit has
+    the 17-slot routine table (the 14 base slots and the three device-memory
+    slots 14-16), whether or not it uses device memory; AArch64 units keep
+    the 14 base slots. Nothing frees device memory (there is no collector).
+    Tests: `Scc/Test/devmem/`;
+  - device arrays (`devNew[t] h n`: `n` zero-filled slots of a fixed-width
+    integer type or a record of them; `ifnull` binds the device buffer, and
+    `b[i]` adds `i` times the stride to the locative's byte offset), and
+    `devMap`/`devUnmap`, lowered to kernel routine slots 15 and 16 (refused
+    in restricted functions). `xchg`, `cas`, `loadAt`, `xchgAt` and
+    `bufInit` are refused on device memory, as are element types other than
+    fixed-width integers and records of them, and indexing before the null
+    test (fixtures
+    `Scc/Test/reject_devarr_*.w`, `reject_devmap_restricted.w`);
+  - `.unit` inputs (WeakCore's unit elaborator) and `--check-only` on
+    programs that are not whole (`Scc/Test/units.sh`), and an implicit unit
+    for a plain `.u` root (`SCC_IMPLICIT_UNIT`; a prototype, off by
+    default). The names the literal pass generates are now plain
+    identifiers (`lit_L_C_...`), so the core text of a program with
+    byte-string or constant-array literals changes in those names.
+- **`--host raw`** always emits the unit routine table, and its output goes
+  through the granule pass.
+- **Kraken.** Address aliases as an event-tree transformation on both ISAs
+  (`Kraken/Promising/Alias*.lean`, `ALIAS.md`), device windows and a device
+  observer, barrier domain options following the Arm ARM M.d edition, and a
+  pinned herd7 oracle (binary, models and run directory) with the lowering
+  litmus corpus regenerated under it (`Kraken/Litmus/corpus/ORACLE.txt`).
+- **`wifi/`**: a WPA2-PSK station library in the `.u` surface language
+  (SHA-1, HMAC, PBKDF2, the 802.11 PRF, AES-128, AES key wrap, AES-CMAC,
+  802.11 frames, the supplicant and station state machine) with tests
+  against the published vectors (`wifi/README.md`). Nothing in it is
+  certified.
+- `Scc/Test/ping/`: Ethernet, ARP, ICMP and a split virtqueue in the
+  surface language, tested against an independent reference
+  (`Scc/Test/ping/ref.py`). Uncertified.
+- **Self-identifying object headers.** The header word now starts with
+  three tag bits, all ones (`ObjLayout`: tag 3, kind 2, gc 3, then `n`,
+  `m` and `len` at their previous shifts). The header test
+  (`Scc.Obj.isHeader`: low bits `111` and at least `2^8`) separates every
+  header from every trace word, kernel-checked against WeakCore's niche
+  encoding (`Scc/Lower/HeaderTag.lean`). The front end and the lowering
+  refuse the two shapes that would break it: a niche sum of 256 or more
+  arms and an array of zero-width elements (`Scc/Test/reject_nichearms.w`,
+  `reject_zerowidth.w`). `Scc/LAYOUT.md` §2 and §8 state the encoding and
+  the reservation. Every header immediate changes, so the certificates and
+  the ELF fixtures are regenerated (§2).
+- **Parameter roots at a function's entry.** The root maps at a function's
+  own entry list exactly its tagged parameters: the register parameters,
+  and every tagged stack parameter in place at `16 + 8j` above the frame
+  record. Before, a collection at the entry of a function whose parameters
+  arrive on the stack could miss those words, and one taken in the grow
+  stub could keep stale words alive. The table checker cross-checks the
+  grow stub's call map against the parameters (`growOk`). The GC
+  descriptor's version is 2, and version-1 tables are refused.
+- **GC maps format version 2** on both ISAs: six-word entries, whose sixth
+  word `n_saves` is always 0, as `n_derived` is. scc's reader refuses other
+  versions and a non-zero `n_saves`.
+- **`--gc lvb`**: every function, restricted ones included, reads the
+  barrier mask from the TCB (`Tcb.badMask`); no unit has a mask data word.
+- **More untrusted checks of the GC tables** over scc's assembler text:
+  `Scc/Test/derivchk.py` (no derived address live at a safe point; the grow
+  stubs' entries; tagged stack parameters), `mapsv2check.py` (a static
+  check of the version-2 maps), `stackparam2.py` (tagged stack parameters
+  without the grow stub), and `plantcheck.py`, their negative controls
+  (planted defects must fail them). `Scc/Test/kabislots.py` checks scc's
+  x86-64 routine count against the runtime's.
+- **`wifi/`**: aborting writes (`putBx`, `put2x`, `put4x`) for the PRF label
+  and the AES test fixtures, and an untrusted lint (`tools/z5_lint.py`,
+  with a fixture test) that refuses a dropped status of a checked writer;
+  `wifi/run_tests.sh` runs it first.
+- `runtime/efi/` loads raw units with their own routine table (x86-64). It
+  remains an unverified preview outside every statement. Its loader
+  accepts 14 kernel routine slots, fewer than the 17 that this scc emits
+  for x86-64 (see "Known issues").
+- **Compare-and-swap.** The IR has a compare-and-swap instruction, `cas`,
+  lowered on `pub` cells on both ISAs, with defensive refusals in the
+  lowerings. The front end accepts it outside the certified fragment:
+  `certify.sh` answers exit 3 for a program that uses it
+  (`Scc/Test/cas_lock.w`). The Spike inductions and lowering lemmas gain
+  its arms; run, reject and coverage tests (`Scc/Test/cas_*.w`).
+- **An optional quality back end** (`Scc/Be/`, untrusted): register
+  allocation and inlining for x86-64, in three executables that are not
+  default targets and that `scc` does not run (`scc-be-x64`,
+  `scc-be-lean`, `scc-be-check`), with comparison and inspection scripts
+  (`tools/be_*`) and fixtures. Nothing it emits is certified, and it
+  refuses `cas`.
+- **A parser comparison harness** (`Scc/Test/ParserEquiv.lean`): it runs
+  two parser and printer pairs on every core text the repository holds and
+  compares the parses, the printed programs and the round trips; both
+  sides are WeakCore's core parser and printer for now. It also records
+  the core text scc prints for every `.u` and `.unit` program
+  (`Scc/Test/parser_equiv_golden/`) and checks it byte for byte.
+- **Device starts and windows.** scc's device-start checks follow
+  WeakCore's windows release: an argument type that holds a window, a
+  shared window or a shared register is refused, as are window handles and
+  line tokens; no window operation is lowered.
+- **Kraken: the AArch64 written-back base.** A pre- or post-indexed `STR`,
+  `STRB` or `STRH` no longer makes its written-back base register depend
+  on the stored data: the data feeds the store only. This makes Kraken
+  weaker than herd7 on `MP+dmb.st+wb`, which herd7 forbids and hardware
+  shows; the litmus corpus records that test with an Arm ARM oracle, and
+  `Kraken/Litmus/KNOWN_GAPS.md` lists the difference. Every other verdict
+  in the five AArch64 corpora is unchanged.
+- **Kraken: `MemFair` is an assumption about the platform.** The liveness
+  theorems' fairness premise `MemFair` is documented as an assumption, not
+  a fact of the hardware: the Arm ARM text supports it, but Cortex-A720
+  erratum 2659723 can break it, and on x86 it is a modelling assumption
+  (`Kraken/Promising/LiveTrace.lean`). The liveness theorems apply to a
+  machine only if its runs meet `MemFair`.
 
-The vendored WeakCore (`WeakCore/`) is upstream release 7, commit 47e9c32c
-(parent 621ec97a, the previous release's). It changes only `WeakCore/` and
-`WeakCore.lean`; the lakefile and toolchain are unchanged. scc and its
-proofs are adapted to it.
+The trusted files that changed since the previous release are listed by
+`tools/trusted_check.sh 236ebedf` against this release's
+`tools/trusted_paths.md5` (§3).
 
-What changes for users (`WeakCore/README.md` has what is proved, open and
-assumed):
+## Known issues
 
-- **Region code in the scope check.** `TermScope.ProgScopeOK` (with the
-  checks of `TermScope.ProgScopeOKW`) admits region types in signatures and
-  annotations, live region binders over a reference, `intoRgn` of an owned
-  reference to a coupled payload, and access to region payloads, as the type
-  checker permits, with the exceptions listed in `WeakCore/README.md`. Two
-  new refusals: the payload of a region binder must be coupled, even when
-  the binder's pointer is unused; `endBorrow` is refused while a variable it
-  would sweep away still holds a linear token.
-- **`spawnI`.** A new operation starts a thread at the parent's index
-  parameters on a copy of its argument: affine values move to the child, and
-  the second-class capabilities in the argument's type end in the parent
-  (`CoreTerm.handOff`, `CoreTerm.handOffR`). New definitions
-  `CoreTerm.keyFreeTE` and `CoreTerm.keyFreeT` (a type carries no key).
-  `spawnI` and `isTy` are new keywords. scc's frontend refuses `spawnI`
-  (above), and `Scc/Sem/Correct.lean`'s `opAts` gives its argument atom, as
-  for `spawn`; this matters only outside the fragment.
-- **The device cell rule is dropped.** The checker no longer restricts the
-  cells a `device def` function's argument points to; `CoreTerm.devCellOK`
-  remains as an unused definition. The other device rules stay. scc refuses
-  device declarations (above).
-- **Obligations.** `ObligationsF` and `ObligationsFX` take `typed`
-  (`CoreTyping.ProgT`) and `dyClean` (`TermSound.DyClean`) in place of
-  `checked`; `TermSound.typed_dy_of_checked` derives both from acceptance.
-  On the scc side `Scc/Sem/PubFree.lean` builds them so. Its `pubFree` now
-  also refuses a region binder and `intoRgn`, so `ProgPubFree p` means no
-  `publish`, no region binder and no `intoRgn` in any code block, as its
-  docstring and that of `SrcChecks` (`Scc/Sem/SrcStart.lean`) say. This is
-  forced: release 7's `PubWinTN` also constrains a thread at a region binder
-  and at `intoRgn`. It strengthens a premise, and scc's frontend refuses
-  both constructs (`region` is not in the accepted fragment; `intoRgn` is
-  refused as an operation), so every program scc accepts gets the same
-  verdict, and no scc statement changes. `Decl.swapIdx` is a new field that
-  no check reads yet, so the semantics ignore it; scc's `declIs` compares
-  it, so it is still equality of declarations, and the `print` extern's
-  model has `swapIdx = []`. With `Op.spawnI`, it is the only new
-  source-language construct of release 7.
-- **Memory model.** No change (`WeakCore/README.md`).
+- **Split and mixed-size accesses are unsound against observed hardware.**
+  Kraken's rules for accesses split across a cache line and for mixed-size
+  accesses do not match tearing observed on real machines: on x86-64, an
+  access split across a cache line; on AArch64, an 8-byte access that
+  crosses byte 60 of a 64-byte line. Kraken's model treats such an access
+  as if it could not tear, so a statement that depends on such an access
+  may not hold on that hardware. A repair is pending, and a follow-up
+  release will carry it.
+- **x86-64 raw units need a newer runtime.** For x86-64, this scc emits a
+  kernel routine table of 17 slots: the 14 base slots and the three
+  device-memory slots. The EFI runtime in this release (`runtime/efi/`)
+  accepts only 14, so its loader refuses every x86-64 raw unit that this
+  scc builds. Such units need the runtime of the published `rt-unitkabi`
+  branch at commit a7dcc820, which accepts 17 slots; the follow-up release
+  will carry that runtime. This release makes no claim about running
+  x86-64 raw units with the runtime it contains.
+- **An x86 platform erratum.** Intel documents erratum 018 of the Alder
+  Lake-N and Twin Lake processors (stepping N0), "CPU May Not Load The
+  Most Recent Data": a read on one logical processor may not receive the
+  most recent store of another. Intel gives no further detail, so we
+  cannot tell whether this stays inside x86-TSO; we treat it as a possible
+  departure from the model, which would affect every x86 theorem. Intel
+  lists the erratum as fixed, and the BIOS may contain a workaround; the
+  theorems apply to such a machine only if its firmware carries the fix,
+  and we have not verified that for any board (`Kraken/Litmus/KNOWN_GAPS.md`,
+  "Platform errata (x86)").
 
-**The premise guard.** WeakCore's guard,
-`WeakCore/extras/tools/premises/guard.sh`, freezes the meaning of the
-statements of WeakCore's final theorems: the transitive closure of the
-definitions each statement mentions, and the full text of a list of language
-definitions (`CheckPremises.langRoots`, `forceBody`). Release 7 ships 143
-frozen texts (59 for the final theorems, 84 language definitions) and the
-set `sets/pr-release-15067-vendored`. Run with this repository's toolchain
-on a cold build of `WeakCore`, including the 14 modules the guard's
-`CheckPremises` imports (`TermSpawnMain`,
-`SpawnFinalX`, `SpawnArmZ`, `SpawnNoSpawn`, `ExtArmZ`, `TermProgress`, `TermLiveL3`,
-`TermLiveCertRun`, `TermLiveCertScen`, `TermLiveC`, `TermLiveG3`, `SceProof`,
-`TermStartD`, `DmaRing`):
+## WeakCore release 4eb9d4e0 and its follow-up
 
-```
-cd WeakCore/extras
-WM_BUILD=<repository>/.lake/build/lib/lean WM_LEAN=<lean> tools/premises/guard.sh
-```
+The vendored WeakCore (`WeakCore/`) moves from release 7 (47e9c32c) through
+release 8 (d2caa4fb) and release 11 (d0cc3e02) to the creation release
+(aebda51f), with the follow-up on release 11 (6a2c2d9f, on d0cc3e02), on
+to release 7630fcf5, which includes the three follow-ups since the creation
+release,
+the device-arrays release, and release 4eb9d4e0 (device windows, code
+values as code labels, handler binding) and its follow-up (the window
+syntax in the sce front end).
+`WeakCore/README.md` has
+what is proved, open and assumed. What changes for scc:
 
-Its last lines:
+- **Release 8** replaces `Op.spawn` and `Op.spawnI` by one trusted-call form
+  `Op.tcall` and the step `Spawn` by `TrustedStep`. Its checker no longer
+  refuses device externs in plain blocks; scc's fragment check refuses them.
+- **Release 11** removes the thread maximum from `TrustedStep` and `StepsX`
+  (scc's `SpawnBy` keeps its own thread bound `SrcParams.cap`), adds the
+  code-label fields of `InitShape` (the label base above), and adds the
+  comparison form `iflt`.
+- **The follow-up on release 11** (6a2c2d9f): literals, shadowing, `const`,
+  indexed stores and scaled `let`.
+- **The creation release**: device-memory creation (`devNew`, mode `dev`;
+  a read of device memory returns an arbitrary value of the cell's type),
+  and the unit-file front end (units, interfaces, conformance). scc lowers
+  device memory only for uncertified `--host raw` output on x86-64 (above). `check-herd.sh` pins the
+  herd7 version and, for AArch64, the Arm ARM M.d model by digest.
+- **Release 7630fcf5**: in `iflt a < b as x then e1 else e2` the second
+  branch learns `x >= b`, so `x - b` is accepted there. Because `x`'s index
+  is then fixed in that branch, some uses accepted before are refused: some
+  equality tests, a further `iflt` bound, the modulus of `mod`, the mask of
+  `&`, and parity (WeakCore's release notice lists them exactly). The
+  checker reads the branch context through a new helper, `CoreTerm.geCx?`,
+  and the typing rule `CoreTyping.Typed` changes the same way.
+- **The device-arrays release**: `devNew[t] h n` creates `n` zero-filled
+  slots of device memory, published like one cell; its null test gives a
+  device buffer with every slot initialised, accessed through `b[i]` with
+  the existing load and store rules. The own-buffer forms, `xchg`, `cas` and
+  `fetch` are refused on device memory, and `ifnull` on a device pointer
+  whose target holds an array but is not one is refused. The new externs
+  `devMap` and `devUnmap` map a whole creation result for a device and
+  unmap it (external steps that write no memory, refused in restricted
+  functions). Six theorem statements that the premise check names change
+  in wording.
+- **Release 4eb9d4e0**: device windows. Three handle types,
+  `Win[d, n, align al, rw|ro, mw]` for `n` bytes of device `d`'s register
+  space and the copyable shared forms `SWin` and `SReg` (whose meaning is
+  not yet fixed), with nine trusted extern operations on them, and a
+  device start `TermStartP.startDP` that hands the program a generated
+  package of windows for its PCI functions. The device starts `BoardOK`
+  and `BoardOKI` gain the condition that no window type occurs in their
+  argument type. A code value is now a constant reference to its
+  declaration's code label. Handler binding adds the slot rule for
+  references to a cell that holds a line, a device thread-id rule and a
+  binding start. Now refused: reading, writing, opening or folding through
+  a reference to a cell that holds a line outside the six binding
+  routines, a thread id leaving device code other than to device code or
+  `unpark`, and `Line` used as a type, a type argument or (in a unit's
+  `.u` file) a protocol state label or constant. No frozen theorem
+  statement changes in wording. scc lowers no window operation and its
+  device-start checks refuse windows (above). WeakCore's `README.md` is
+  not yet updated for the windows, code-value and binding changes.
+- **The follow-up on 4eb9d4e0**: the module `SceSyntax`, the core parser and
+  printer with the window arms, so that `.u` source and the sce front end
+  read and print the window types and operations. The core parser and
+  printer are unchanged and still refuse window programs; `WeakCore.lean`
+  is unchanged.
+- **Memory model.** See `WeakCore/README.md`.
 
-```
-premise set: sets/pr-release-15067-vendored (b4f242a84cfb41595d1985a33c1200b0; lean: Lean (version 4.35.0-pre, x86_64-unknown-linux-gnu, commit d0d716161618bd9fbd0bf2d9b8bbb9b48cccd7dd, Release); layout: vendored)
-premises: meaning unchanged (143 finals/premises; set sets/pr-release-15067-vendored b4f242a84cfb41595d1985a33c1200b0)
-```
+**The premise guard.** `WeakCore/extras/tools/premises/guard.sh` freezes
+the meaning of the statements of WeakCore's final theorems, as in the
+previous release. It ships 682 frozen texts in each set (650 in the
+device-arrays release; release 4eb9d4e0 changes 92 and adds 32, 9 of them
+language definitions), and its signature-only census runs, with its tool
+and an allowed list of 58 names. On this release's build, with this
+repository's toolchain and the set `sets/pr-release-15067-vendored`, the
+guard reports the meaning of all 682 finals and premises unchanged.
 
-**What the guard does not cover.** The closure stops at WeakCore's machine
-and language layer (`CheckPremises.stopModules`, which includes `CoreTerm`,
-`CoreTyping` and `TermRun`). Definitions there are listed by signature only,
-unless they are language roots or forced; their bodies are otherwise not
-frozen. The release depends on these bodies, none of which is a language
-root or forced:
-- `TermRun.tstep`, one step of one thread (its `new` step records the
-  allocation's type, and whether it is a type-test target, in the thread's
-  `tys`); `TermRun.threadSteps` is frozen, and shows `tstep` by signature
-  only;
-- `CoreTerm.scan`, `CoreTerm.annNew`, `CoreTerm.progTgts` and
-  `CoreTerm.scopeAllocOK`: the walk of the opened-scope check, the
-  allocation annotation, and the program's type-test targets;
-- `TermRun.tysOf`, the type recorded for an allocation label in a
-  configuration;
-- new in release 7: `CoreTerm.keyFreeTE`/`CoreTerm.keyFreeT` and
-  `CoreTerm.handOff`/`CoreTerm.handOffR`, the key-free test and the
-  capability hand-off of `spawnI` and of a call that may reach it. The
-  hand-off at a call applies only to a callee that may reach `spawnI`; scc
-  refuses `spawnI` in every code block, so no program scc accepts has such
-  a callee, and neither form applies to one (without `spawnI` the set of
-  such callees is empty: `CoreTerm.spawnSet_nil_of_noSpawnI`).
-
-The guard would not report a change to these bodies. They are part of the
-specification (§3, item 15).
-
-**Reproducing the WeakCore build.** `LEAN_NUM_THREADS=1 lake build WeakCore`
-(the modules of §4's WeakCore table alone first), then the guard as above.
-A cold build of `WeakCore` with the guard's modules took 52
-minutes on 64 cores.
 ## 0. The claim
 
 ### `wake.w`
@@ -421,7 +593,7 @@ theorem wake_finalCA_genWP (hp : PlaceW pcfg Λ0 SccCertificate.outLit)
     (hsub1 : (WakeOSide.r1W hp i).Sub (Ly).Λ.stackPool) (hc : Spike.Lib.A64.Rt.CtrZ SccCertificate.outLit)
     (hnz : WakeOInit.NtZ Λ0 SccCertificate.outLit = true) (hB : B.cells = Scc.Cert.PlaceOK.allocCells)
     /- OPEN: the pre-spawn premises at `DW` -/
-    (hO : ∀ E : Entry, E.Ok (Ly).Λ → OpenW hp i cT ls0 Ctx frM inv0 inv1 arch
+    (hO : ∀ E : Entry, E.Ok (Ly).Λ → OpenW Spike.Lib.WakeT1.wakeLbs hp i cT ls0 Ctx frM inv0 inv1 arch
       (WakeAssemblyR.MR hp i (WakeSpawnRP.parsed_outLit hP).1) r0 r1 E)
     /- the root's choices -/
     (hcT : ∀ E, cT E = WakeHG.cTW hp i) (hr0 : ∀ w, r0 w = WakeOSide.r0W hp i)
@@ -488,14 +660,14 @@ theorem wake_finalX_land {arch : WeakMem.Arch} {B : Budget}
       ⟨Spike.Lib.X64WakeGOf2.lim2A (Ly), 8⟩ = 0)
     (hsub1 : (Spike.Lib.X64WakeOSide.r1W hp i).Sub (Ly).Λ.stackPool) (hc : Spike.Lib.X64.Rt.CtrZ outLit)
     (hnz : Spike.Lib.X64WakeOInit.NtZ Λ0 outLit = true)
-    (hpl0 : ∀ s, PlacedSE (Ly).Λ (L0T (Ly).Λ) s c0W [])
+    (hpl0 : ∀ s, PlacedSE (Ly).Λ (L0T Spike.Lib.X64WakeT1.wakeLbs (Ly).Λ) s (c0W Spike.Lib.X64WakeT1.wakeLbs) [])
     (hlft : Spike.Lib.X64.WakePh.StartH0C.HabLft (Ly)) {F0 : MachineData → Prop}
-    (hB1 : ∀ E : Entry, E.Ok (Ly).Λ → HB1) (hF0 : HF0)
+    (hB1 : ∀ E : Entry, E.Ok (Ly).Λ → HB1ₛ) (hF0 : HF0)
     (hst : ∀ E : Entry, E.Ok (Ly).Λ →
-      inv0G hp i (cTR) ls0 (CtxRU hp i c0W ls0) frM E
+      inv0G Spike.Lib.X64WakeT1.wakeLbs hp i (cTR) ls0 (CtxRU Spike.Lib.X64WakeT1.wakeLbs hp i (c0W Spike.Lib.X64WakeT1.wakeLbs) ls0) frM E
         (threadAt E (Ly).Λ.code.lo outLit.prog (loadSyms (Ly).Λ outLit.secs.rodata))
-        ⟨Spike.Lib.X64WakePreAsm.wakeTh0.term, Spike.Lib.X64WakePreAsm.wakeTh0.env, none⟩
-        Spike.Lib.X64WakePreAsm.wakeTh0.stack) :
+        ⟨(Spike.Lib.X64WakePreAsm.wakeTh0 Spike.Lib.X64WakeT1.wakeLbs).term, (Spike.Lib.X64WakePreAsm.wakeTh0 Spike.Lib.X64WakeT1.wakeLbs).env, none⟩
+        (Spike.Lib.X64WakePreAsm.wakeTh0 Spike.Lib.X64WakeT1.wakeLbs).stack) :
     CorrectE 2 (wakeS arch) (Ly).Λ B certAsm
 ```
 
@@ -538,7 +710,7 @@ theorem hello_root_final {Λ0 : Scc.Sem.Layout} (F : LayoutE Λ0) {arch : WeakMe
     (hparse : parsesTo SccCode.helloAsm SccCode.helloProg SccCode.helloSecs = true)
     (hB : B.cells = Scc.Cert.PlaceOK.allocCells) (hE : E.Ok (RuntimeLayout.ofPlaceW F.hp (iRdM Λ0)).Λ) :
     WakeObligationsR arch (RuntimeLayout.ofPlaceW F.hp (iRdM Λ0)).Λ B SccCode.helloAsm
-      (RootLit.QRoot (arch := arch) (E := E) (ls := ls) F.hp (i0M Λ0) hparse F.hlo (ImmsMe.immsKid_root F.hp)) E
+      (RootLit.QRoot Spike.Lib.HelloSrc.helloLbs (arch := arch) (E := E) (ls := ls) F.hp (i0M Λ0) hparse F.hlo (ImmsMe.immsKid_root F.hp)) E
       (fun t tr => TiPre (AbH F.hp (iRdM Λ0)) (AcH F.hp (iRdM Λ0)) t tr ∧
         TwH (RuntimeLayout.ofPlaceW F.hp (iRdM Λ0)).Λ E (AbH F.hp (iRdM Λ0)) t tr)
       helloSrc
@@ -619,7 +791,7 @@ theorem hello_root_final {Λ0 : Scc.Sem.Layout} (F : LayoutEX Λ0) {arch : WeakM
     (hparse : parsesTo SccCode.helloAsm SccCode.helloCells SccCode.helloSecs = true)
     (hB : B.cells = Scc.Cert.PlaceOK.allocCells) (hE : E.Ok (RuntimeLayout.ofPlaceWX F.hp (iRdM Λ0)).Λ) :
     WakeObligationsR arch (RuntimeLayout.ofPlaceWX F.hp (iRdM Λ0)).Λ B SccCode.helloAsm
-      (RootLit.QRoot (arch := arch) (E := E) (ls := ls) F.hp (i0M Λ0) hparse F.hlo
+      (RootLit.QRoot Spike.Lib.X64HelloSrc.helloLbs (arch := arch) (E := E) (ls := ls) F.hp (i0M Λ0) hparse F.hlo
         ⟨Spike.Lib.X64.HelloImms.kid_root F.hp, Spike.Lib.X64.HelloImms.wcall_root F.hp⟩) E
       (fun t tr => TiPre (AbH F.hp (iRdM Λ0)) (AcH F.hp (iRdM Λ0)) t tr ∧
         TwH (RuntimeLayout.ofPlaceWX F.hp (iRdM Λ0)).Λ E (AbH F.hp (iRdM Λ0)) t tr)
@@ -837,10 +1009,10 @@ Without the header bound, what the tree proves about them is conditional:
 `Spike/Test/Ret0ReleaseA64.lean`:
 
 ```lean
-theorem ret0_correct (Λ : Scc.Sem.Layout) (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
+theorem ret0_correct {lbs : Nat} (Λ : Scc.Sem.Layout) (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
     (h : Scc.Cert.PlaceOK.A64.placeOKAt placeCfg Λ out = true)
     (hpa : Scc.Cert.Link.A64.parsesTo asm out.prog out.secs = true) :
-    Scc.Sem.A64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) prog_src)
+    Scc.Sem.A64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) prog_src)
       { Λ with static := fun _ => none, imms := Spike.Lib.LowerNode.immsOf main } B asm
 
 theorem ok_witness_of_placeOKAt {Λ : Scc.Sem.Layout}
@@ -859,9 +1031,9 @@ and `abbrev Λe : Scc.Sem.Layout := elf.1`:
 ```lean
 theorem ret0_codeEnd : Scc.Sem.A64.codeEnd Λe.code.lo outLit.prog = Λe.code.lo + Λe.code.size
 theorem ret0_placeOKAt : A64.placeOKAt placeCfg Λe out = true
-theorem ret0_linked_correct (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
+theorem ret0_linked_correct {lbs : Nat} (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
     (hpa : Scc.Cert.Link.A64.parsesTo asm out.prog out.secs = true) :
-    Scc.Sem.A64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) SccCertificate.prog_src)
+    Scc.Sem.A64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) SccCertificate.prog_src)
       { Λe with static := fun _ => none, imms := Spike.Lib.LowerNode.immsOf Spike.Test.Ret0ReleaseA64.main } B
       asm
 theorem ret0_linked_witness :
@@ -874,10 +1046,10 @@ theorem ret0_linked_witness :
 `Spike/Test/Ret0ReleaseX64.lean`:
 
 ```lean
-theorem ret0_correct (Λ : Scc.Sem.Layout) (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
+theorem ret0_correct {lbs : Nat} (Λ : Scc.Sem.Layout) (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
     (h : Scc.Cert.PlaceOK.X64.placeOKAt placeCfg Λ out = true)
     (hpa : Scc.Cert.Link.X64.parsesTo ⟨asm, sizes, labelOffs⟩ out.prog out.secs = true) :
-    Scc.Sem.X64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) prog_src)
+    Scc.Sem.X64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) prog_src)
       { Λ with static := fun _ => none, imms := Spike.Lib.LowerNode.immsOf main } B ⟨asm, sizes, labelOffs⟩
 ```
 
@@ -892,9 +1064,9 @@ fixture:
 ```lean
 theorem ret0_codeEnd : Scc.Sem.X64.codeEnd Λe.code.lo outLit.prog = Λe.code.lo + Λe.code.size
 theorem ret0_placeOKAt : X64.placeOKAt placeCfg Λe out = true
-theorem ret0_linked_correct (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
+theorem ret0_linked_correct {lbs : Nat} (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
     (hpa : Scc.Cert.Link.X64.parsesTo ⟨asm, sizes, labelOffs⟩ out.prog out.secs = true) :
-    Scc.Sem.X64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) SccCertificate.prog_src)
+    Scc.Sem.X64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) SccCertificate.prog_src)
       { Λe with static := fun _ => none, imms := Spike.Lib.LowerNode.immsOf Spike.Test.Ret0ReleaseX64.main } B
       ⟨asm, sizes, labelOffs⟩
 theorem ret0_linked_witness :
@@ -909,23 +1081,23 @@ theorem ret0_linked_witness :
 
 `a64_scc_correctE_text_closedAt` and `x64_scc_correctE_text_closedAt`
 (`Spike/Lib/Lower{A64,X64}/Correct.lean`) are the `Accepted0` theorems of the
-previous release, unchanged: hypothesis `hd : Scc.Lower.Accepted0 [d] =
+previous release with the label base `{lbs : Nat}` added, as below: hypothesis `hd : Scc.Lower.Accepted0 [d] =
 true`, immediates `immsOf d`, otherwise as below. For the `Accepted1`
 fragment (`Scc/Lower/Spec1.lean`: non-recursive calls to earlier code
 blocks, integer `if` and `-`), `Spike/Lib/Lower{A64,X64}/Correct1.lean`:
 
 ```lean
-theorem a64_scc_correctE_text_closedAt1 (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted1 [d] = true)
+theorem a64_scc_correctE_text_closedAt1 {lbs : Nat} (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted1 [d] = true)
     (h : placeOKAt pcfg Λ (O) = true) {asm : String}
     (hpa : Scc.Cert.Link.A64.parsesTo asm (O).prog (O).secs = true) {B : Scc.Sem.Budget} {arch : WeakMem.Arch} :
-    Scc.Sem.A64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) [d])
+    Scc.Sem.A64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) [d])
       { Λ with static := fun _ => none, imms := Scc.Lower.imms1Of [d] } B asm
 
-theorem x64_scc_correctE_text_closedAt1 (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted1 [d] = true)
+theorem x64_scc_correctE_text_closedAt1 {lbs : Nat} (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted1 [d] = true)
     (h : placeOKAt pcfg Λ (O) = true) (hfr : MainFrame1Ok cfg d = true) {text : String}
     (hpa : Scc.Cert.Link.X64.parsesTo ⟨text, sizes, labelOffs⟩ (O).prog (O).secs = true)
     {B : Scc.Sem.Budget} {arch : WeakMem.Arch} :
-    Scc.Sem.X64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) [d])
+    Scc.Sem.X64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) [d])
       { Λ with static := fun _ => none, imms := Scc.Lower.imms1Of [d] } B ⟨text, sizes, labelOffs⟩
 ```
 
@@ -934,7 +1106,7 @@ there is no `sizes`/`labelOffs` table.
 
 ### The compiler theorems on the post-pass text (`--granule`)
 
-New in this release. `Spike/Lib/Lower{A64,X64}/CorrectFinal.lean` state the
+Introduced in the previous release. `Spike/Lib/Lower{A64,X64}/CorrectFinal.lean` state the
 twins of the theorems above for the output after the granule pass, `F`
 (local notation: `Scc.Cert.Granule.{X64,A64}.ofFinal … final`, the
 lowering's stage with the pass's items `final`). In place of `placeOKAt` and
@@ -948,7 +1120,7 @@ transferred. The conclusion is the same as the twin's.
 `a64_scc_correctE_text_closedAt1_final` (`Spike/Lib/LowerA64/CorrectFinal.lean`):
 
 ```lean
-theorem a64_scc_correctE_text_closedAt1_final (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted1 [d] = true)
+theorem a64_scc_correctE_text_closedAt1_final {lbs : Nat} (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted1 [d] = true)
     {ir : Scc.IR.Program} {setup : Bool} {items final tits : List Scc.Emit.A64.Item}
     {sps : List Scc.Emit.A64.Safepoint} {blks : List Scc.Cert.Rt.A64.OGrp} {tbl : List Kraken.DataImage.Item}
     (h1 : lowered1 cfg [d] = some (ir, setup)) (h2 : Scc.Emit.A64.emitItemsMaps ir = .ok (items, sps))
@@ -957,20 +1129,20 @@ theorem a64_scc_correctE_text_closedAt1_final (Λ : Scc.Sem.Layout) (hd : Scc.Lo
     (hb : Scc.Cert.Granule.A64.blocksOfFinal ir final = some blks)
     (h : placeOKAt pcfg Λ (F) = true) {asm : String}
     (hpa : Scc.Cert.Link.A64.parsesTo asm (F).prog (F).secs = true) {B : Scc.Sem.Budget} {arch : WeakMem.Arch} :
-    Scc.Sem.A64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) [d])
+    Scc.Sem.A64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) [d])
       { Λ with static := fun _ => none, imms := Scc.Lower.imms1Of [d] } B asm
 ```
 
-Against `a64_scc_correctE_text_closedAt1` (as quoted in the previous release's note):
+Against `a64_scc_correctE_text_closedAt1` (as quoted above):
 
 ```diff
---- previous a64_scc_correctE_text_closedAt1
-+++ this release a64_scc_correctE_text_closedAt1_final
+--- a64_scc_correctE_text_closedAt1
++++ a64_scc_correctE_text_closedAt1_final
 @@ -1,4 +1,10 @@
--theorem a64_scc_correctE_text_closedAt1 (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted1 [d] = true)
+-theorem a64_scc_correctE_text_closedAt1 {lbs : Nat} (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted1 [d] = true)
 -    (h : placeOKAt pcfg Λ (O) = true) {asm : String}
 -    (hpa : Scc.Cert.Link.A64.parsesTo asm (O).prog (O).secs = true) {B : Scc.Sem.Budget} {arch : WeakMem.Arch} :
-+theorem a64_scc_correctE_text_closedAt1_final (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted1 [d] = true)
++theorem a64_scc_correctE_text_closedAt1_final {lbs : Nat} (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted1 [d] = true)
 +    {ir : Scc.IR.Program} {setup : Bool} {items final tits : List Scc.Emit.A64.Item}
 +    {sps : List Scc.Emit.A64.Safepoint} {blks : List Scc.Cert.Rt.A64.OGrp} {tbl : List Kraken.DataImage.Item}
 +    (h1 : lowered1 cfg [d] = some (ir, setup)) (h2 : Scc.Emit.A64.emitItemsMaps ir = .ok (items, sps))
@@ -979,13 +1151,13 @@ Against `a64_scc_correctE_text_closedAt1` (as quoted in the previous release's n
 +    (hb : Scc.Cert.Granule.A64.blocksOfFinal ir final = some blks)
 +    (h : placeOKAt pcfg Λ (F) = true) {asm : String}
 +    (hpa : Scc.Cert.Link.A64.parsesTo asm (F).prog (F).secs = true) {B : Scc.Sem.Budget} {arch : WeakMem.Arch} :
-     Scc.Sem.A64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) [d])
+     Scc.Sem.A64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) [d])
 ```
 
 `x64_scc_correctE_text_closedAt1_final` (`Spike/Lib/LowerX64/CorrectFinal.lean`):
 
 ```lean
-theorem x64_scc_correctE_text_closedAt1_final (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted1 [d] = true)
+theorem x64_scc_correctE_text_closedAt1_final {lbs : Nat} (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted1 [d] = true)
     (hfr : MainFrame1Ok cfg d = true) {ir : Scc.IR.Program} {setup : Bool}
     {items final tits : List Scc.Emit.X64.Item} {sps : List (String × List Int × List Int)}
     {tbl : List Kraken.DataImage.Item}
@@ -998,20 +1170,20 @@ theorem x64_scc_correctE_text_closedAt1_final (Λ : Scc.Sem.Layout) (hd : Scc.Lo
     (h : placeOKAt pcfg Λ (F) = true) {text : String}
     (hpa : Scc.Cert.Link.X64.parsesTo ⟨text, sizes, labelOffs⟩ (F).prog (F).secs = true)
     {B : Scc.Sem.Budget} {arch : WeakMem.Arch} :
-    Scc.Sem.X64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) [d])
+    Scc.Sem.X64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) [d])
       { Λ with static := fun _ => none, imms := Scc.Lower.imms1Of [d] } B ⟨text, sizes, labelOffs⟩
 ```
 
-Against `x64_scc_correctE_text_closedAt1` (as quoted in the previous release's note):
+Against `x64_scc_correctE_text_closedAt1` (as quoted above):
 
 ```diff
---- previous x64_scc_correctE_text_closedAt1
-+++ this release x64_scc_correctE_text_closedAt1_final
+--- x64_scc_correctE_text_closedAt1
++++ x64_scc_correctE_text_closedAt1_final
 @@ -1,4 +1,13 @@
--theorem x64_scc_correctE_text_closedAt1 (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted1 [d] = true)
+-theorem x64_scc_correctE_text_closedAt1 {lbs : Nat} (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted1 [d] = true)
 -    (h : placeOKAt pcfg Λ (O) = true) (hfr : MainFrame1Ok cfg d = true) {text : String}
 -    (hpa : Scc.Cert.Link.X64.parsesTo ⟨text, sizes, labelOffs⟩ (O).prog (O).secs = true)
-+theorem x64_scc_correctE_text_closedAt1_final (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted1 [d] = true)
++theorem x64_scc_correctE_text_closedAt1_final {lbs : Nat} (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted1 [d] = true)
 +    (hfr : MainFrame1Ok cfg d = true) {ir : Scc.IR.Program} {setup : Bool}
 +    {items final tits : List Scc.Emit.X64.Item} {sps : List (String × List Int × List Int)}
 +    {tbl : List Kraken.DataImage.Item}
@@ -1029,7 +1201,7 @@ Against `x64_scc_correctE_text_closedAt1` (as quoted in the previous release's n
 `x64_scc_correctE_text_closedAt_final` (`Spike/Lib/LowerX64/CorrectFinal.lean`):
 
 ```lean
-theorem x64_scc_correctE_text_closedAt_final (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted0 [d] = true)
+theorem x64_scc_correctE_text_closedAt_final {lbs : Nat} (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted0 [d] = true)
     {ir : Scc.IR.Program} {setup : Bool}
     {items final tits : List Scc.Emit.X64.Item} {sps : List (String × List Int × List Int)}
     {tbl : List Kraken.DataImage.Item}
@@ -1042,20 +1214,20 @@ theorem x64_scc_correctE_text_closedAt_final (Λ : Scc.Sem.Layout) (hd : Scc.Low
     (h : placeOKAt pcfg Λ (F) = true) {text : String}
     (hpa : Scc.Cert.Link.X64.parsesTo ⟨text, sizes, labelOffs⟩ (F).prog (F).secs = true)
     {B : Scc.Sem.Budget} {arch : WeakMem.Arch} :
-    Scc.Sem.X64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) [d])
+    Scc.Sem.X64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) [d])
       { Λ with static := fun _ => none, imms := immsOf d } B ⟨text, sizes, labelOffs⟩
 ```
 
-Against `x64_scc_correctE_text_closedAt` (at the previous release, `Spike/Lib/LowerX64/Correct.lean`):
+Against `x64_scc_correctE_text_closedAt` (`Spike/Lib/LowerX64/Correct.lean`):
 
 ```diff
---- previous x64_scc_correctE_text_closedAt
-+++ this release x64_scc_correctE_text_closedAt_final
+--- x64_scc_correctE_text_closedAt
++++ x64_scc_correctE_text_closedAt_final
 @@ -1,4 +1,13 @@
--theorem x64_scc_correctE_text_closedAt (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted0 [d] = true)
+-theorem x64_scc_correctE_text_closedAt {lbs : Nat} (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted0 [d] = true)
 -    (h : placeOKAt pcfg Λ (O) = true) {text : String}
 -    (hpa : Scc.Cert.Link.X64.parsesTo ⟨text, sizes, labelOffs⟩ (O).prog (O).secs = true)
-+theorem x64_scc_correctE_text_closedAt_final (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted0 [d] = true)
++theorem x64_scc_correctE_text_closedAt_final {lbs : Nat} (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted0 [d] = true)
 +    {ir : Scc.IR.Program} {setup : Bool}
 +    {items final tits : List Scc.Emit.X64.Item} {sps : List (String × List Int × List Int)}
 +    {tbl : List Kraken.DataImage.Item}
@@ -1072,7 +1244,7 @@ Against `x64_scc_correctE_text_closedAt` (at the previous release, `Spike/Lib/Lo
 
 ### The `Accepted2` statements, proved at the header bound
 
-New in this release. `Closed2StmtA` and `Closed2Stmt` (above) are proved at
+Introduced in the previous release. `Closed2StmtA` and `Closed2Stmt` (above) are proved at
 every configuration whose object layout's header scalar count starts below
 bit 22 (`Scc.Obj.nShift cfg.layout.obj < 22`), the configuration premise of
 the theorems. The statements are `Closed2StmtA`/`Closed2Stmt` with that
@@ -1121,7 +1293,7 @@ and `closed2Stmt_x64_final : Closed2StmtH`
 
 ### The granule instances at the linked post-pass executables
 
-New in this release. The granule pass leaves the compiler's cells with the
+Introduced in the previous release. The granule pass leaves the compiler's cells with the
 end label `scc_text_end` replaced by a tail (a `.zero` filler, `.Lgw0:`, the
 descriptor word and `scc_text_end`) and the data sections unchanged. The
 theorems below are about the post-pass text at the layout of the checked-in
@@ -1140,31 +1312,31 @@ and the post-pass output, `hF`):
 `a64_scc_correctE_text_closedAt1_tail` (`Spike/Lib/LowerA64/Correct1Tail.lean`):
 
 ```lean
-theorem a64_scc_correctE_text_closedAt1_tail (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted1 [d] = true)
+theorem a64_scc_correctE_text_closedAt1_tail {lbs : Nat} (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted1 [d] = true)
     (hlow : ∃ em, Scc.Lower.A64.lowerAll? cfg [d] = .ok em) {T : Program}
     (h : placeOKAt pcfg Λ (withTail (O) T) = true) {asm : String}
     (hpa : Scc.Cert.Link.A64.parsesTo asm (withTail (O) T).prog (withTail (O) T).secs = true)
     {B : Scc.Sem.Budget} {arch : WeakMem.Arch} :
-    Scc.Sem.A64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) [d])
+    Scc.Sem.A64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) [d])
       { Λ with static := fun _ => none, imms := Scc.Lower.imms1Of [d] } B asm := by
   have h' : placeOKAt pcfg { Λ with static := fun _ => none } (withTail (O) T) = true
 ```
 
-Against `a64_scc_correctE_text_closedAt1` (`Spike/Lib/LowerA64/Correct1.lean`, the previous release):
+Against `a64_scc_correctE_text_closedAt1` (`Spike/Lib/LowerA64/Correct1.lean`):
 
 ```diff
---- previous a64_scc_correctE_text_closedAt1
-+++ this release a64_scc_correctE_text_closedAt1_tail
+--- a64_scc_correctE_text_closedAt1
++++ a64_scc_correctE_text_closedAt1_tail
 @@ -1,5 +1,8 @@
--theorem a64_scc_correctE_text_closedAt1 (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted1 [d] = true)
+-theorem a64_scc_correctE_text_closedAt1 {lbs : Nat} (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted1 [d] = true)
 -    (h : placeOKAt pcfg Λ (O) = true) {asm : String}
 -    (hpa : Scc.Cert.Link.A64.parsesTo asm (O).prog (O).secs = true) {B : Scc.Sem.Budget} {arch : WeakMem.Arch} :
-+theorem a64_scc_correctE_text_closedAt1_tail (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted1 [d] = true)
++theorem a64_scc_correctE_text_closedAt1_tail {lbs : Nat} (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted1 [d] = true)
 +    (hlow : ∃ em, Scc.Lower.A64.lowerAll? cfg [d] = .ok em) {T : Program}
 +    (h : placeOKAt pcfg Λ (withTail (O) T) = true) {asm : String}
 +    (hpa : Scc.Cert.Link.A64.parsesTo asm (withTail (O) T).prog (withTail (O) T).secs = true)
 +    {B : Scc.Sem.Budget} {arch : WeakMem.Arch} :
-     Scc.Sem.A64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) [d])
+     Scc.Sem.A64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) [d])
 -      { Λ with static := fun _ => none, imms := Scc.Lower.imms1Of [d] } B asm
 +      { Λ with static := fun _ => none, imms := Scc.Lower.imms1Of [d] } B asm := by
 +  have h' : placeOKAt pcfg { Λ with static := fun _ => none } (withTail (O) T) = true
@@ -1173,12 +1345,12 @@ Against `a64_scc_correctE_text_closedAt1` (`Spike/Lib/LowerA64/Correct1.lean`, t
 `a64_scc_correctE_text_closedAt_tail` (`Spike/Lib/LowerA64/Correct1Tail.lean`):
 
 ```lean
-theorem a64_scc_correctE_text_closedAt_tail (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted0 [d] = true)
+theorem a64_scc_correctE_text_closedAt_tail {lbs : Nat} (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted0 [d] = true)
     (hlow : ∃ em, Scc.Lower.A64.lowerAll? cfg [d] = .ok em) {T : Program}
     (h : placeOKAt pcfg Λ (withTail (O) T) = true) {asm : String}
     (hpa : Scc.Cert.Link.A64.parsesTo asm (withTail (O) T).prog (withTail (O) T).secs = true)
     {B : Scc.Sem.Budget} {arch : WeakMem.Arch} :
-    Scc.Sem.A64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) [d])
+    Scc.Sem.A64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) [d])
       { Λ with static := fun _ => none, imms := Spike.Lib.LowerNode.immsOf d } B asm
 ```
 
@@ -1268,11 +1440,11 @@ theorem hello1_finalCAG (hpa : Scc.Cert.Link.A64.parsesTo asmG outF.prog outF.se
       (Scc.Lower.A64.lowerAll SccCertificate.config Spike.Test.Hello1MainSrc.hello1o)) = true
 ```
 
-Against `hello1_finalCA` (`Spike/Test/A64Hello1FinalCA.lean`, the previous release):
+Against `hello1_finalCA` (`Spike/Test/A64Hello1FinalCA.lean`):
 
 ```diff
---- previous hello1_finalCA
-+++ this release hello1_finalCAG
+--- hello1_finalCA
++++ hello1_finalCAG
 @@ -1,6 +1,7 @@
 -theorem hello1_finalCA
 -    (hpa : Scc.Cert.Link.A64.parsesTo SccCertificate.asm SccCertificate.outLit.prog
@@ -1298,11 +1470,11 @@ theorem hello1_finalCF
       ⟨textF, sizesFLit, offsFLit⟩
 ```
 
-Against `hello1_finalC` (`Spike/Test/X64Hello1FinalC.lean`, the previous release):
+Against `hello1_finalC` (`Spike/Test/X64Hello1FinalC.lean`):
 
 ```diff
---- previous hello1_finalC
-+++ this release hello1_finalCF
+--- hello1_finalC
++++ hello1_finalCF
 @@ -1,6 +1,5 @@
 -theorem hello1_finalC
 -    (hpa : Scc.Cert.Link.X64.parsesTo ⟨SccCertificate.asm, SccCertificate.sizes, SccCertificate.labelOffs⟩
@@ -1320,24 +1492,24 @@ Against `hello1_finalC` (`Spike/Test/X64Hello1FinalC.lean`, the previous release
 `ret0_linked_correctG` (`Spike/Test/Ret0LinkedA64G.lean`):
 
 ```lean
-theorem ret0_linked_correctG (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
+theorem ret0_linked_correctG {lbs : Nat} (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
     (hpa : Scc.Cert.Link.A64.parsesTo asmG (withTail out tailG).prog (withTail out tailG).secs = true) :
-    Scc.Sem.A64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) SccCertificate.prog_src)
+    Scc.Sem.A64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) SccCertificate.prog_src)
       { ΛG with static := fun _ => none, imms := Spike.Lib.LowerNode.immsOf Spike.Test.Ret0ReleaseA64.main } B
       asmG
 ```
 
-Against `ret0_linked_correct` (`Spike/Test/Ret0LinkedA64.lean`, the previous release):
+Against `ret0_linked_correct` (`Spike/Test/Ret0LinkedA64.lean`):
 
 ```diff
---- previous ret0_linked_correct
-+++ this release ret0_linked_correctG
+--- ret0_linked_correct
++++ ret0_linked_correctG
 @@ -1,5 +1,5 @@
--theorem ret0_linked_correct (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
+-theorem ret0_linked_correct {lbs : Nat} (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
 -    (hpa : Scc.Cert.Link.A64.parsesTo asm out.prog out.secs = true) :
-+theorem ret0_linked_correctG (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
++theorem ret0_linked_correctG {lbs : Nat} (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
 +    (hpa : Scc.Cert.Link.A64.parsesTo asmG (withTail out tailG).prog (withTail out tailG).secs = true) :
-     Scc.Sem.A64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) SccCertificate.prog_src)
+     Scc.Sem.A64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) SccCertificate.prog_src)
 -      { Λe with static := fun _ => none, imms := Spike.Lib.LowerNode.immsOf Spike.Test.Ret0ReleaseA64.main } B
 -      asm
 +      { ΛG with static := fun _ => none, imms := Spike.Lib.LowerNode.immsOf Spike.Test.Ret0ReleaseA64.main } B
@@ -1347,27 +1519,27 @@ Against `ret0_linked_correct` (`Spike/Test/Ret0LinkedA64.lean`, the previous rel
 `ret0_linked_correctG` (`Spike/Test/Ret0LinkedX64G.lean`):
 
 ```lean
-theorem ret0_linked_correctG (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
+theorem ret0_linked_correctG {lbs : Nat} (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
     (hpa : Scc.Cert.Link.X64.parsesTo ⟨textF, sizesFLit, offsFLit⟩ oFLit.prog oFLit.secs = true) :
-    Scc.Sem.X64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) prog_src)
+    Scc.Sem.X64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) prog_src)
       { ΛF with static := fun _ => none, imms := Spike.Lib.LowerNode.immsOf Spike.Test.Ret0ReleaseX64.main }
       B ⟨textF, sizesFLit, offsFLit⟩
 ```
 
-Against `ret0_linked_correct` (`Spike/Test/Ret0LinkedX64.lean`, the previous release):
+Against `ret0_linked_correct` (`Spike/Test/Ret0LinkedX64.lean`):
 
 ```diff
---- previous ret0_linked_correct
-+++ this release ret0_linked_correctG
+--- ret0_linked_correct
++++ ret0_linked_correctG
 @@ -1,5 +1,5 @@
--theorem ret0_linked_correct (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
+-theorem ret0_linked_correct {lbs : Nat} (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
 -    (hpa : Scc.Cert.Link.X64.parsesTo ⟨asm, sizes, labelOffs⟩ out.prog out.secs = true) :
--    Scc.Sem.X64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) SccCertificate.prog_src)
+-    Scc.Sem.X64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) SccCertificate.prog_src)
 -      { Λe with static := fun _ => none, imms := Spike.Lib.LowerNode.immsOf Spike.Test.Ret0ReleaseX64.main } B
 -      ⟨asm, sizes, labelOffs⟩
-+theorem ret0_linked_correctG (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
++theorem ret0_linked_correctG {lbs : Nat} (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
 +    (hpa : Scc.Cert.Link.X64.parsesTo ⟨textF, sizesFLit, offsFLit⟩ oFLit.prog oFLit.secs = true) :
-+    Scc.Sem.X64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) prog_src)
++    Scc.Sem.X64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) prog_src)
 +      { ΛF with static := fun _ => none, imms := Spike.Lib.LowerNode.immsOf Spike.Test.Ret0ReleaseX64.main }
 +      B ⟨textF, sizesFLit, offsFLit⟩
 ```
@@ -1375,27 +1547,27 @@ Against `ret0_linked_correct` (`Spike/Test/Ret0LinkedX64.lean`, the previous rel
 `lld_linked_correctG` (`Spike/Test/Ret0LldX64G.lean`):
 
 ```lean
-theorem lld_linked_correctG (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
+theorem lld_linked_correctG {lbs : Nat} (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
     (hpa : Scc.Cert.Link.X64.parsesTo ⟨textF, sizesFLit, offsFLit⟩ oFLit.prog oFLit.secs = true) :
-    Scc.Sem.X64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) prog_src)
+    Scc.Sem.X64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) prog_src)
       { ΛF with static := fun _ => none, imms := Spike.Lib.LowerNode.immsOf Spike.Test.Ret0ReleaseX64.main }
       B ⟨textF, sizesFLit, offsFLit⟩
 ```
 
-Against `lld_linked_correct` (`Spike/Test/Ret0LldX64.lean`, the previous release):
+Against `lld_linked_correct` (`Spike/Test/Ret0LldX64.lean`):
 
 ```diff
---- previous lld_linked_correct
-+++ this release lld_linked_correctG
+--- lld_linked_correct
++++ lld_linked_correctG
 @@ -1,5 +1,5 @@
--theorem lld_linked_correct (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
+-theorem lld_linked_correct {lbs : Nat} (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
 -    (hpa : Scc.Cert.Link.X64.parsesTo ⟨asm, sizes, labelOffs⟩ out.prog out.secs = true) :
--    Scc.Sem.X64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) SccCertificate.prog_src)
+-    Scc.Sem.X64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) SccCertificate.prog_src)
 -      { Λe with static := fun _ => none, imms := Spike.Lib.LowerNode.immsOf Spike.Test.Ret0ReleaseX64.main } B
 -      ⟨asm, sizes, labelOffs⟩
-+theorem lld_linked_correctG (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
++theorem lld_linked_correctG {lbs : Nat} (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
 +    (hpa : Scc.Cert.Link.X64.parsesTo ⟨textF, sizesFLit, offsFLit⟩ oFLit.prog oFLit.secs = true) :
-+    Scc.Sem.X64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) prog_src)
++    Scc.Sem.X64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) prog_src)
 +      { ΛF with static := fun _ => none, imms := Spike.Lib.LowerNode.immsOf Spike.Test.Ret0ReleaseX64.main }
 +      B ⟨textF, sizesFLit, offsFLit⟩
 ```
@@ -1403,10 +1575,10 @@ Against `lld_linked_correct` (`Spike/Test/Ret0LldX64.lean`, the previous release
 `ret0_correctG` (`Spike/Test/X64Ret0GOut.lean`):
 
 ```lean
-theorem ret0_correctG (Λ : Scc.Sem.Layout) (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
+theorem ret0_correctG {lbs : Nat} (Λ : Scc.Sem.Layout) (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
     (h : placeOKAt SccCertificate.placeCfg Λ oFLit = true)
     (hpa : Scc.Cert.Link.X64.parsesTo ⟨textF, sizesFLit, offsFLit⟩ oFLit.prog oFLit.secs = true) :
-    Scc.Sem.X64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) SccCertificate.prog_src)
+    Scc.Sem.X64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) SccCertificate.prog_src)
       { Λ with static := fun _ => none, imms := Spike.Lib.LowerNode.immsOf Spike.Test.Ret0ReleaseX64.main }
       B ⟨textF, sizesFLit, offsFLit⟩ := by
   have hF : placeOKAt SccCertificate.placeCfg Λ oF = true := oF_eq ▸ h
@@ -1530,9 +1702,9 @@ decided at the layout of the binary actually linked.
    natively, AArch64 under `qemu-aarch64`).
 3. The ELF reader reads `Λe` off the file (`scc_elf_layout%`, fail closed)
    and accepts it (`#eval` verdict guard); a `#guard elf.2 == …` pins the
-   file's SHA-256: `hello1` AArch64 `fba4fbc8…`, `hello1` x86-64
-   `98182ede…`; `ret0` AArch64 `d0cb524c…`, x86-64 GNU `ld` `79c52e1a…`,
-   x86-64 `ld.lld` `482d4f0f…`. Guarded about the `hello1` layouts:
+   file's SHA-256: `hello1` AArch64 `dc875226…`, `hello1` x86-64
+   `69833f1b…`; `ret0` AArch64 `d251328e…`, x86-64 GNU `ld` `5b769f45…`,
+   x86-64 `ld.lld` `4ce48d67…`. Guarded about the `hello1` layouts:
    - x86-64: `Λe.code.lo == 0x401000`, `.rodata` at or above the code's end,
      and every `.rodata` symbol at or above the code's start;
    - AArch64: `.rodata` ends at or below the code's start, the code's start
@@ -1540,7 +1712,7 @@ decided at the layout of the binary actually linked.
      labels, the stack map `scc_stackmap` at `.rodata`'s start and then the
      GC tables `scc_gc_maps`, `scc_gc_succs`, `scc_gc_rseq` and
      `scc_gc_desc` at their offsets. (The module doc gives `.text` at
-     `0x213080`; that address is not guarded.) The same module checks, at
+     `0x2130a0`; that address is not guarded.) The same module checks, at
      the static link with `.rodata` moved below the code (`Λlo`, `.rodata`
      of `0x3000` bytes), that A2 accepts the output.
 4. The kernel decides `placeOKAt placeCfg Λe out` component by component
@@ -1582,7 +1754,7 @@ What this chain still trusts is in §3.
    above. The executable runs under `qemu-aarch64`, prints nothing and
    exits 0.
 3. The ELF reader reads `Λe` off the file (`scc_elf_layout%`, fail closed);
-   a guard pins its SHA-256, `7843e1f7…` (`WakeLinkedA64Elf`).
+   a guard pins its SHA-256, `b7c063b7…` (`WakeLinkedA64Elf`).
 4. The kernel decides the placement facts the proof uses at `Λe`, one
    `decide +kernel` per component (`PlaceW`: A1, A2, A4, A6, A8 in
    `WakeLinkedA64A1` … `A8`; the thread counter, the pinned region and the
@@ -1609,7 +1781,7 @@ What this chain still trusts is in §3.
    `elf.sh --relink-check` reproduces it byte for byte with the toolchain
    above. The executable runs, prints nothing and exits 0.
 3. The ELF reader reads `Λe` off the file (`scc_elf_layout%`, fail closed);
-   a guard pins its SHA-256, `672d383f…` (`WakeLinkedX64Elf`). `.text` is at
+   a guard pins its SHA-256, `d2ca519c…` (`WakeLinkedX64Elf`). `.text` is at
    `0x401000` (`#guard`).
 4. The kernel decides the placement facts at `Λe`, one `decide +kernel` per
    component: **all** of `placeOK2`'s components, A1–A9, A11′, A12′ (code
@@ -1646,7 +1818,7 @@ What this chain still trusts is in §3.
    above. Under `qemu-aarch64` the executable prints `Hello, world` and
    exits 0.
 3. The ELF reader reads `Λe` off the file (`scc_elf_layout%`, fail closed);
-   a guard pins its SHA-256, `c9f1ff20…` (`HelloLinkedA64Elf`). Guarded:
+   a guard pins its SHA-256, `aa9e825c…` (`HelloLinkedA64Elf`). Guarded:
    `.text` at `0x210550`, `.rodata` ending at or below it.
 4. The kernel decides the layout facts at `Λe` (`HelloLinkedA64`): `PlaceW`
    from A1, A2, A4, A6, A8 (`HelloLinkedA64A1` … `A8`, one `decide +kernel`
@@ -1680,7 +1852,7 @@ What this chain still trusts is in §3.
    `elf.sh --relink-check` reproduces it byte for byte with the toolchain
    above. The executable prints `Hello, world` and exits 0.
 3. The ELF reader reads `Λe` off the file (`scc_elf_layout%`, fail closed);
-   a guard pins its SHA-256, `8fb245f0…` (`HelloLinkedX64Elf`). Guarded:
+   a guard pins its SHA-256, `e02558f0…` (`HelloLinkedX64Elf`). Guarded:
    `.text` at `0x401000`, 16-aligned, `.rodata` above the code.
 4. The kernel decides the layout facts at `Λe` (`HelloLinkedX64Le`):
    `placeOK2At` from its components (`HelloLinkedX64A1` … `A13`, one
@@ -1786,7 +1958,7 @@ specification. In addition:
 7. **AArch64 `.text` alignment** (scc-side, untrusted). `wfB` requires every
    region, the code included, to be 16-aligned. The emitter opens `.text`
    with `.p2align 4`, so `ld.lld` aligns the code whatever precedes it.
-   Regression test `Scc/Test/textalign.sh`, with `hello1` and `tailwide`
+   Regression test `Scc/Test/textalign.sh`, with `indexops` and `nameint`
    pinned as programs whose `.rodata` ends 8 mod 16.
 8. **The target model's entry**: `target (kernel 1) E` for each admissible
    `E`, not only `Entry.linux`.
@@ -1852,11 +2024,13 @@ specification. In addition:
     are part of the specification.
 15. **WeakCore's machine and language layer.** The bodies of `TermRun.tstep`
     (with `new`), `CoreTerm.scan`, `CoreTerm.annNew`, `CoreTerm.progTgts`,
-    `CoreTerm.scopeAllocOK`, `TermRun.tysOf`, and, new in release 7,
-    `CoreTerm.keyFreeTE`, `CoreTerm.keyFreeT`, `CoreTerm.handOff` and
-    `CoreTerm.handOffR` are part of the source semantics and are not covered
-    by WeakCore's premise guard (see "WeakCore release 7 (47e9c32c)"). This
-    is the definition text of WeakCore 47e9c32c as vendored.
+    `TermRun.tysOf`, `CoreTerm.keyFreeTE`, `CoreTerm.keyFreeT`,
+    `CoreTerm.Cx.handOff` and `CoreTerm.Cx.handOffR` are part of the source
+    semantics; WeakCore's premise guard freezes their text as language
+    definitions, so a change to them is a change the guard reports. The body
+    of `CoreTerm.scopeAllocOK` is part of the source semantics too and is
+    not frozen by the guard. This is the definition text of WeakCore
+    4eb9d4e0 and its follow-up as vendored.
 16. **The AArch64 link of `wake` and `hello`** (`Scc/Test/a64link.sh`,
     sourced by `run.sh`, `certify.sh` and `elf.sh`). Their proofs are stated
     with `.text` at `0x210550`, so their executables are linked with the
@@ -1888,13 +2062,13 @@ quantifier) and its notes on AArch64 alignment.
     `blocksOfFinal`, `textCells` and `ofFinal` appear in the `_final`
     statements' premises, and the MapsFast equalities are proved for all
     inputs; the trusted files that changed are listed by
-    `tools/trusted_check.sh` (against the previous release, 5e8882c5: 20
-    added, 0 removed, 57 changed).
+    `tools/trusted_check.sh` (against the previous release, 236ebedf:
+    169 added, 142 removed, 550 changed).
 
 ## 4. Reproducing
 
-**Building.** `lake build Kraken KrakenAArch64 WeakCore Scc Spike scc`
-(6227 jobs), then `lake build scc_x64 scc_arm` and the test modules.
+**Building.** `lake build Kraken KrakenAArch64 WeakCore Scc Spike scc`,
+then `lake build scc_x64 scc_arm` and the test modules.
 
 **Memory.** Build with `LEAN_NUM_THREADS=1`: Lake may run several `lean`
 processes at once, each single-threaded, and the figures below are per
@@ -1906,7 +2080,7 @@ WeakCore.TermStep`, with about 20 GB of memory free and nothing else
 heavy running. No module outside the tables below needs more than
 3.5 GiB of anonymous memory.
 
-WeakCore release 7 (peak anonymous memory / peak resident size):
+WeakCore release 7630fcf5 (peak anonymous memory / peak resident size; measured for the previous release, not re-measured for this one):
 
 | Module | Anonymous | Resident |
 |---|---|---|
@@ -1917,7 +2091,7 @@ WeakCore release 7 (peak anonymous memory / peak resident size):
 
 Certificate modules (each built alone with `LEAN_NUM_THREADS=1` once its
 imports are built), the 12 regenerated certificates and the granule
-certificates and packages:
+certificates and packages (measured for the previous release, not re-measured for this one):
 
 | Certificate module | Peak anonymous memory | Time |
 |---|---|---|
@@ -1948,7 +2122,7 @@ certificates and packages:
 | `Spike.Test.X64Frame0GOut` | 1.1 GiB (1135 MB) | 18 s |
 
 These other modules need more than 3.5 GiB each (peak anonymous
-memory per process in the release build):
+memory per process; measured for the previous release, not re-measured for this one):
 
 | Module | Peak anonymous memory |
 |---|---|
@@ -2017,7 +2191,7 @@ builds `wake_linkedU` with its `#print axioms` guard, the linked layout
 (`Spike.Test.WakeLinkedA64Elf`, which reads the checked-in executable and
 checks its SHA-256) and the certificate. A cold build time was not measured for this release. Its
 largest module is the certificate `Spike.Test.Cert.A64WakeCert` (table
-above), and no other module it builds needs more than 3.8 GiB RssAnon.
+above), and no other module it builds needs more than 3.8 GiB RssAnon (measured for the previous release, not re-measured for this one).
 
 ```
 LEAN_NUM_THREADS=1 lake build Spike.Test.WakeLinkedX64Root
@@ -2028,7 +2202,7 @@ builds `wake_linkedX` with its `#print axioms` guard, the linked layout
 checks its SHA-256) and the certificate. A cold build time was not measured for this release. Its
 largest modules are `Spike.Test.WakeLinkedX64A2` and the certificate
 `Spike.Test.Cert.X64WakeCert` (tables above), and no other module it builds
-needs more than 3.2 GiB.
+needs more than 3.2 GiB (measured for the previous release, not re-measured for this one).
 
 **Checking the `hello` theorem (AArch64).**
 
@@ -2041,9 +2215,9 @@ builds `hello_linkedA` with its `#print axioms` guard, the linked layout
 checks its SHA-256) and the listing, and the certificate module
 `Spike.Test.Cert.A64WakeCert` it depends on (table above). A cold build time was not measured for this release. The
 placement modules `HelloLinkedA64A1` … `A8` each stay at or under about
-1.4 GiB RssAnon; A2's loader check is split into one module
+1.4 GiB RssAnon (measured for the previous release, not re-measured for this one); A2's loader check is split into one module
 per conjunct, `Spike.Test.HelloLinkedA64A2{load,abort,image}`,
-each under 1 GB in our build. No other module it builds needs more than 3.9 GiB
+each under 1 GB in our build (measured for the previous release, not re-measured for this one). No other module it builds needs more than 3.9 GiB
 (`Spike.Lib.A64HelloCode`, table above).
 
 **Checking the x86-64 `hello` theorem.**
@@ -2055,38 +2229,38 @@ LEAN_NUM_THREADS=1 lake build Spike.Test.HelloLinkedX64Root
 builds `hello_linkedX` and `hello_linkedX_linux` with their `#print axioms`
 guards, the linked layout (`Spike.Test.HelloLinkedX64Elf`, which reads the
 checked-in executable and checks its SHA-256) and the listing. The x86-64
-`hello` development's modules are listed in `Spike/HelloTargetsX64.txt` (557
+`hello` development's modules are listed in `Spike/HelloTargetsX64.txt` (570
 modules, some of them outside this root's import closure). It depends on
 the certificate module `Spike.Test.Cert.X64WakeCert` (table above). A cold build time was not measured for this release. A2's loader
 checks at `Λe` and at `Λ1` are split into one module per conjunct,
 `Spike.Test.HelloLinkedX64A2{size,nodup,quad,rest,abort,image}` and
 `Spike.Test.HelloLinkedX64L1A2{size,nodup,quad,rest,abort,image}`, each
-under 1 GB in our build. No other module it builds needs more than 3.2 GiB.
+under 1 GB in our build. No other module it builds needs more than 3.2 GiB (measured for the previous release, not re-measured for this one).
 
 **Certifying a fresh build** (`Accepted0`/`Accepted1` programs,
 `hello1.w`, and `wake.w` and `hello.w` on both ISAs at their checked-in executables). The last line is the verdict, followed by time and peak RssAnon
-of the checking Lean process:
+of the checking Lean process (from this release's `Scc/Test/certify_test.sh` run; the two `frame0.w` rows were measured for the previous release, not re-measured for this one):
 
 | Command | Verdict |
 |---|---|
-| `Scc/Test/certify.sh --arch arm --instantiate Scc/Test/ret0.w` | **certified** (379 s, 2383 MB) |
-| `Scc/Test/certify.sh --arch x64 --instantiate Scc/Test/ret0.w` | **certified** (294 s, 2103 MB) |
+| `Scc/Test/certify.sh --arch arm --instantiate Scc/Test/ret0.w` | **certified** (426 s, 2374 MB) |
+| `Scc/Test/certify.sh --arch x64 --instantiate Scc/Test/ret0.w` | **certified** (360 s, 2101 MB) |
 | `Scc/Test/certify.sh --arch arm --instantiate Spike/Gen/frame0.w` | **certified** (382 s, 2359 MB) |
 | `Scc/Test/certify.sh --arch x64 --instantiate Spike/Gen/frame0.w` | **certified** (289 s, 2085 MB) |
-| `Scc/Test/certify.sh --arch arm --instantiate Scc/Test/hello1.w` | **certified** (54 s, 1377 MB) |
-| `Scc/Test/certify.sh --arch x64 --instantiate Scc/Test/hello1.w` | **certified** (49 s, 1382 MB) |
-| `Scc/Test/certify.sh --arch arm --instantiate Scc/Test/wake.w` | **certified** (3 s, 154 MB) |
-| `Scc/Test/certify.sh --arch x64 --instantiate Scc/Test/wake.w` | **certified** (3 s, 145 MB) |
-| `Scc/Test/certify.sh --arch arm --instantiate Scc/Test/hello.w` | **certified** (3 s, 153 MB) |
-| `Scc/Test/certify.sh --arch x64 --instantiate Scc/Test/hello.w` | **certified** (3 s, 155 MB) |
-| `Scc/Test/certify.sh --arch arm --granule --instantiate Scc/Test/ret0.w` | **certified** (387 s, 2336 MB) |
-| `Scc/Test/certify.sh --arch x64 --granule --instantiate Scc/Test/ret0.w` | **certified** (285 s, 2042 MB) |
-| `Scc/Test/certify.sh --arch x64 --granule --instantiate Scc/Test/ifsub1.w` | **certified** (291 s, 2042 MB) |
+| `Scc/Test/certify.sh --arch arm --instantiate Scc/Test/hello1.w` | **certified** (57 s, 1385 MB) |
+| `Scc/Test/certify.sh --arch x64 --instantiate Scc/Test/hello1.w` | **certified** (61 s, 1378 MB) |
+| `Scc/Test/certify.sh --arch arm --instantiate Scc/Test/wake.w` | **certified** (7 s, 155 MB) |
+| `Scc/Test/certify.sh --arch x64 --instantiate Scc/Test/wake.w` | **certified** (8 s, 147 MB) |
+| `Scc/Test/certify.sh --arch arm --instantiate Scc/Test/hello.w` | **certified** (6 s, 161 MB) |
+| `Scc/Test/certify.sh --arch x64 --instantiate Scc/Test/hello.w` | **certified** (7 s, 165 MB) |
+| `Scc/Test/certify.sh --arch arm --granule --instantiate Scc/Test/ret0.w` | **certified** (440 s, 2329 MB) |
+| `Scc/Test/certify.sh --arch x64 --granule --instantiate Scc/Test/ret0.w` | **certified** (342 s, 2037 MB) |
+| `Scc/Test/certify.sh --arch x64 --granule --instantiate Scc/Test/ifsub1.w` | **certified** (345 s, 2051 MB) |
 | `Scc/Test/certify.sh --arch arm --granule --instantiate Scc/Test/hello1.w` | **not certifiable, exit 3** (1 s, no Lean check) |
 | `Scc/Test/certify.sh --arch x64 --granule --instantiate Scc/Test/hello1.w` | **not certifiable, exit 3** (1 s, no Lean check) |
 
 For `hello1.w`, the first run builds `Spike.Test.X64Hello1FinalC` /
-`Spike.Test.A64Hello1FinalCA` if they are not built (peak 3.4 GiB RssAnon,
+`Spike.Test.A64Hello1FinalCA` if they are not built (peak 3.4 GiB RssAnon (measured for the previous release, not re-measured for this one),
 `Spike.Test.A64Hello1TgOk`; the cold build time was not measured for this
 release).
 
@@ -2101,41 +2275,42 @@ times in the table are with it built.
 **Tests.**
 
 - Every `#print axioms` of a §1 final: `propext`, `Classical.choice` and
-  `Quot.sound` (48 names in 32 modules; `ret0_codeEnd` on each ISA depends on
-  no axiom); `#print axioms` over every non-test module (3627 modules)
-  reports no other axiom.
-- `Scc/Test/run.sh`, both ISAs: 85 checks, 79 passed, 0 failed,
-  6 not certifiable; certificates 15 certified, 6 not certifiable
-  (`deeprec`, `growmany`, `spill`, `stackcap` and `stackdepth` without a
-  stack need table, `tailwide` refused by A12). The checks include a
-  `--granule` run of each of the 21 programs (all ok); `run.sh` checks no
+  `Quot.sound` (88 names in 35 modules; of the other names this note lists, `hlo`, `ret0_codeEnd` and `wakeSrc_eq` depend on no axiom, `hnz` and `hz_H` on `propext` only, and the definitions `codeEnd` and `Λe` on none);
+  `#print axioms` over every theorem of the 12 certificate modules `Spike/Test/Cert/*.lean` (4112 names) and over the 600 Kraken theorems that `Kraken/Examples/LockFree/THEOREMS.md` names reports no other axiom, except that the 13 Stage 1 instances of `Theorems{AArch64,X64}.lean` also depend on the compiled explorer through `native_decide`, as that file states.
+- `Scc/Test/run.sh`, both ISAs: 159 checks, 152 passed, 0 failed,
+  7 not certifiable; certificates 28 certified, 7 not certifiable
+  (`deeprec`, `growmany`, `spill`, `stackcap`, `stackdepth` and
+  `stackparams` without a stack need table, `tailwide` refused by A12).
+  The checks include a `--granule` run of each of the 35 programs; `run.sh` checks no
   granule certificate.
-- `Scc/Test/blocks.sh --check`: 42 passed; `Spike/Gen/drift.sh`: clean;
+- `Scc/Test/blocks.sh --check`: 70 passed; `Spike/Gen/drift.sh`: clean;
   `Scc/Test/elf.sh`: ok; `Scc/Test/elf.sh --relink-check`: ok
   (including the eight `*g/` executables); `Scc/Test/elf.sh --raw-check`:
-  ok; `Scc/Test/textalign.sh`: ok (21 programs).
-- `Scc/Test/certify_test.sh`: 126 ok, 0 failed, 0 skipped, with `lake env`
+  ok; `Scc/Test/textalign.sh`: ok (35 programs).
+- `Scc/Test/certify_test.sh`: 132 ok, 0 failed, 0 skipped, with `lake env`
   processes allowed 6 GiB (`KRAKEN_ENV_MAX=6G`, as in `tools/quick_gate.sh`),
   without
   `CERTIFY_TEST_SKIP_MISSING` (including the `--granule` cases: `ret0` on
   both ISAs, `ifsub1` on x86-64, `ret0` with `CERTIFY_X64_FRAGMENT=0`,
   `ret0`'s post-pass listing linked by `ld.lld`, and exit 3 for `hello1.w`
-  with `--granule` on both ISAs; and the refusals of `reject_device.w`,
-  `reject_devext.w` and `reject_spawni.w`). Tool versions of the linker
+  with `--granule` on both ISAs; and the refusals of `reject_devext.w` and
+  `reject_spawnidx.w`). Tool versions of the linker
   matrix: GNU ld 2.47, gold 1.16, LLD 21.1.8 and clang 21.1.8.
 - `tools/diff_place.sh`: ok on both ISAs (wide: 0 certifiable, 19 refused by
   A12, 11 without a stack need table; narrow: 21 certifiable, 9 without a
-  stack need table; 0 failed). The AArch64 runs took 75 minutes and were
-  run separately from the rest of the release run.
+  stack need table; 0 failed). The placement diagnostics took 2855 s
+  (wide) and 2040 s (narrow) on AArch64 and 2751 s and 1976 s on x86-64,
+  with both ISAs and the other check groups of `tools/quick_gate.sh`
+  running at the same time.
 - `Kraken/AArch64/Test/asm_tests.py`: 66/66; `Kraken/X64/Test/asm_tests.py`:
   63/63.
-- `Scc/Test/diff.sh -n 300`, each ISA: 300/300 agree with the reference
-  interpreter, 0 mismatches; a placement sample of 30 generated programs:
-  0 certifiable, 30 refused (19 by A12, 11 without a stack need table),
-  0 failed.
+- `tools/diff_place.sh`'s differential runs, each ISA (its fixed sample of
+  300 generated programs): 300/300 agree with the reference interpreter
+  (39 overflow aborts), 0 mismatches; for the narrow programs 299 agree
+  and 1 has no reference verdict, 0 mismatches.
 - `tools/trusted_check.sh` at the release commit: no difference from
-  `tools/trusted_paths.md5` (5826 trusted files); against the previous
-  release, 20 added, 0 removed, 57 changed.
+  `tools/trusted_paths.md5` (5860 trusted files, 129 import edges); against the
+  previous release, 169 added, 142 removed, 550 changed.
 ## 5. Scope and caveats
 
 In this release `ret0.w` is certified at linked binaries and by `certify.sh
@@ -2171,8 +2346,8 @@ files byte for byte; and, with `--granule`, `Accepted0`/`Accepted1` programs by 
 - **The GC tables have no consumer.** The tables in `.rodata` (call maps at
   return addresses, successors, the descriptor) are proved equal to what
   scc's reference tables stage (`emitTables`) computes for the program
-  (next item); this is not a claim about any collector's correctness. Nothing in this release
-  reads them at run time, and no statement is about a collector.
+  (next item); this is not a claim about any collector's correctness. Nothing that a
+  statement covers reads them at run time, and no statement is about a collector.
 - **GC tables.** A certificate does not run the reference liveness
   iteration. It checks a ranked witness per function
   (`Scc.Cert.Maps.leastOk`: a post-fixpoint whose every slot is justified at
@@ -2186,6 +2361,31 @@ files byte for byte; and, with `--granule`, `Accepted0`/`Accepted1` programs by 
     at scc's configuration.
   - The witness is untrusted: a wrong one makes the stage fail, and the
     certificate does not check.
+- **Two known errors in the GC root maps, latent in this release.** The
+  maps disagree with each other at the start of a function:
+  - *A stale root at the grow stub's return.* A reference parameter that
+    the body never reads is listed as a register root at the function's
+    symbol and at its stack check. The grow stub saves that register and
+    reloads it, but the stub's return entry does not list the saved word.
+    A collector that stops a thread inside the stub would therefore not
+    keep the object alive. After the reload, the stack check's entry would
+    list it again, now possibly freed or moved.
+  - *A missing root at the function entry and the stack check.* A live,
+    tagged parameter passed on the stack (past the 6 register parameters on
+    x86-64, the 8 on AArch64) is a root that no map lists at the function's
+    symbol or at its stack check. Only the grow stub's return entry lists it,
+    with its tag. A collector that stops a thread at either point would
+    therefore not keep that object alive.
+
+  Both entries are emitted. A certificate checks the tables in `.rodata`
+  against the tables scc's reference stage recomputes. That stage follows
+  the same rules (symbol and stack check by signature, grow stub entry from
+  the emitter's `scc_stackmap`), so the check does not detect these errors.
+  At run time nothing in this release reads the GC root maps
+  (`scc_gc_maps`, `scc_gc_succs`, `scc_gc_rseq`, `scc_gc_desc`), and no
+  statement is about a collector. The grow routine reads only the
+  stack-address lists of `scc_stackmap`, at call returns, and neither error
+  affects them. A collector must not use these tables until they are fixed.
 - **Raw-host executables are not certified.**
   `Scc/Test/elf/hello1rawx64/hello1` and `Scc/Test/elf/hello1rawa64/hello1`
   (`scc --host raw`, linked with `Scc/Test/elf/raw.ld`) are only:
@@ -2263,12 +2463,12 @@ files byte for byte; and, with `--granule`, `Accepted0`/`Accepted1` programs by 
 - **`print` is specified by its model.** The `hello1` theorem is about
   `hello1o`, with `print`'s WeakCore model linked; `hello`'s `print` is the
   model text written in `hello.w` (§3 item 9).
-- **`emit` with outstanding promises.** Under WeakCore release 7 a thread
+- **`emit` with outstanding promises.** Under the vendored WeakCore release a thread
   cannot `emit` while it has outstanding promises; executions that need this
   (a store after an `emit`, promised before that `emit` runs,
   `TermRun.LBE`) are not part of the source semantics, and WeakCore lists
   them as not covered.
-- **`write` and promises.** On AArch64, hello's print routine issues a full barrier (`dmb ish`) before its `write` system call, and only one thread prints a buffer that no thread writes after publishing it. So, for hello, the model's rule that no promise is outstanding across `write` rests on the same argued hardware facts as for `clone`, plus one model lemma about promises after a full barrier that is not yet proved.
+- **`write` and promises.** On AArch64, hello's print routine issues a full barrier (`dmb sy`) before its `write` system call, and only one thread prints a buffer that no thread writes after publishing it. So, for hello, the model's rule that no promise is outstanding across `write` rests on the same argued hardware facts as for `clone`, plus one model lemma about promises after a full barrier that is not yet proved.
 
   The argument and its known remaining points are in `Scc/DESIGN.md` §4 (*No promise across `clone`*, the
   paragraph on `write`), its trusted-base table, and §6 item 44.

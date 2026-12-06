@@ -35,6 +35,8 @@ import Spike.Lib.X64HelloWcClonePc
 import Spike.Lib.X64WakeHClC
 import Spike.Lib.X64HelloHfp
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.H2Root
 
 open CoreLang CoreTerm
@@ -85,7 +87,7 @@ set_option hygiene false in
 local notation "Ly" => RuntimeLayout.ofPlaceWX hpw IH
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
 
 set_option hygiene false in
 /-- The take site. -/
@@ -98,32 +100,32 @@ local notation "S2" => fun (l : WeakMem.AllocLabel) (n : Nat) (l' : WeakMem.Allo
 
 /-- **`H2StmtH` at hello's root at any start level** (see the module doc), given `hmid`
 (`HelloRootPremX.hmid`). -/
-theorem h2Stmt_rootG {WS} (P : HelloRootPremG WS (Ly) (LB)) {ls0 : Lsize}
+theorem h2Stmt_rootG {WS} (P : HelloRootPremG lbs WS (Ly) (LB)) {ls0 : Lsize}
     (hmid : ∀ l b n l' b' n', Spike.Lib.X64.HelloPh.Fresh2H P.ar (LB) l b n l' b' n' →
       SegWS (fun s c fs => P.W2 l b n l' b' n' s c fs ∧ P.X2 l b n l' b' n' s c fs) (TakeCKS (AT) (ClH (Ly)))
         Spike.Lib.X64HelloSrc.helloSrc (lbl2H (LB) l b l' b') (P.ms2 l b n l' b' n')
-        (fun s c fs => BoxMH (Ly) (P.msB l b n) P.F0 (P.G l b n l' b' n') l' b' (slWsH l) n' s c ∧
+        (fun s c fs => BoxMH lbs (Ly) (P.msB l b n) P.F0 (P.G l b n l' b' n') l' b' (slWsH l) n' s c ∧
           Spike.Lib.X64.KeepUn.U (r1Of (Ly).lab) s ∧ fs = [])
-        (CloneMidH (Ly) P.F0 (P.G l b n l' b' n') (P.W2 l b n l' b' n') (P.Wc l b n l' b' n') l' b' (slWsH l) n'))
+        (CloneMidH lbs (Ly) P.F0 (P.G l b n l' b' n') (P.W2 l b n l' b' n') (P.Wc l b n l' b' n') l' b' (slWsH l) n'))
     /- the fence's extra fact is `X2H` at the level's placement and sizes -/
-    (hX2 : P.X2 = fun l b n l' b' n' => X2H (Ly) (AT) (Ly).endPc (lbl2H (LB) l b l' b') ((S2) l n l' n'))
+    (hX2 : P.X2 = fun l b n l' b' n' => X2H lbs (Ly) (AT) (Ly).endPc (lbl2H (LB) l b l' b') ((S2) l n l' n'))
     /- the root's ghosts are `GJ1RH` (`GsH1`'s pin, the region and frame condition the real run's) -/
     (hG : P.G = fun l b _ _ _ _ => GJ1RH (Ly) (Spike.Lib.X64ConsumerA.upd (LB) l b) l)
     /- the level's extra fact at the clone: the child's stack private -/
     (hWc : ∀ l b n l' b' n' s c, P.Wc l b n l' b' n' s c → Spike.Lib.X64.Flow.Ret0.StackM (r1Of (Ly).lab) s.st.1)
     /- the refusal path's obligations inside the level -/
     (hobl : ∀ l b n l' b' n', Spike.Lib.X64.HelloPh.Fresh2H P.ar (LB) l b n l' b' n' →
-      RefOblH (Ly) P.F0 (P.G l b n l' b' n') l' b' (slWsH l) n'
+      RefOblH lbs (Ly) P.F0 (P.G l b n l' b' n') l' b' (slWsH l) n'
         (fun s c fs => P.W2 l b n l' b' n' s c fs ∧ P.X2 l b n l' b' n' s c fs) (TakeCKS (AT) (ClH (Ly)))
         (lbl2H (LB) l b l' b') (P.ms2 l b n l' b' n')) :
-    H2StmtH P.W2 (TakeCKS (AT) (ClH (Ly))) P.ar (LB) P.ms2 (Ly) (Ly).endPc
-      (fun l b n l' b' n' s c => BoxMH (Ly) (P.msB l b n) P.F0 (P.G l b n l' b' n') l' b' (slWsH l) n' s c ∧
+    H2StmtH lbs P.W2 (TakeCKS (AT) (ClH (Ly))) P.ar (LB) P.ms2 (Ly) (Ly).endPc
+      (fun l b n l' b' n' s c => BoxMH lbs (Ly) (P.msB l b n) P.F0 (P.G l b n l' b' n') l' b' (slWsH l) n' s c ∧
         Spike.Lib.X64.KeepUn.U (r1Of (Ly).lab) s)
-      (inv2H P.W2 (TakeCKS (AT) (ClH (Ly))) P.ms2 (Ly) (AT) (Ly).endPc (LB) ls0) := by
+      (inv2H lbs P.W2 (TakeCKS (AT) (ClH (Ly))) P.ms2 (Ly) (AT) (Ly).endPc (LB) ls0) := by
   refine Spike.Lib.X64HelloH2Box.h2Stmt_box (ls0 := ls0) P.ar
-    (CP := fun l b n l' b' n' => CloneMidH (Ly) P.F0 (P.G l b n l' b' n') (P.W2 l b n l' b' n') (P.Wc l b n l' b' n')
+    (CP := fun l b n l' b' n' => CloneMidH lbs (Ly) P.F0 (P.G l b n l' b' n') (P.W2 l b n l' b' n') (P.Wc l b n l' b' n')
       l' b' (slWsH l) n')
-    (Ref := fun l b n l' b' n' => RefH (Ly) P.F0 (P.G l b n l' b' n') (P.W2 l b n l' b' n') (P.Wc l b n l' b' n')
+    (Ref := fun l b n l' b' n' => RefH lbs (Ly) P.F0 (P.G l b n l' b' n') (P.W2 l b n l' b' n') (P.Wc l b n l' b' n')
       l' b' (slWsH l) n')
     (fun l b n l' b' n' hl hb hl' hb' => ?_) (fun l b n l' b' n' hl hb hl' hb' => ?_)
     (fun l b n l' b' n' _ _ _ _ s c fs h r hr => Spike.Lib.X64.HelloPh.RefH.hret_H h r hr)
@@ -150,20 +152,20 @@ theorem h2Stmt_rootG {WS} (P : HelloRootPremG WS (Ly) (LB)) {ls0 : Lsize}
 
 /-- **`H2StmtH` at hello's root at the self words** (`h2Stmt_rootG` at `HelloRootPremX.hmid`, given the worker's
 TCB word off the counters and `ntA`). -/
-theorem h2Stmt_rootX (P : Spike.Lib.X64.HelloPh.HelloRootPremX (Ly) (LB)) {ls0 : Lsize}
+theorem h2Stmt_rootX (P : Spike.Lib.X64.HelloPh.HelloRootPremX lbs (Ly) (LB)) {ls0 : Lsize}
     (hW : Spike.Lib.X64HelloOwnLift.tcbWH (Ly) ∉
       [(Ly).pnA, (Ly).lockA, (Ly).freeNA, (Ly).nextA, Spike.Lib.X64.Rt.Reserve.ntA (Ly).lab])
-    (hX2 : P.X2 = fun l b n l' b' n' => X2H (Ly) (AT) (Ly).endPc (lbl2H (LB) l b l' b') ((S2) l n l' n'))
+    (hX2 : P.X2 = fun l b n l' b' n' => X2H lbs (Ly) (AT) (Ly).endPc (lbl2H (LB) l b l' b') ((S2) l n l' n'))
     (hG : P.G = fun l b _ _ _ _ => GJ1RH (Ly) (Spike.Lib.X64ConsumerA.upd (LB) l b) l)
     (hWc : ∀ l b n l' b' n' s c, P.Wc l b n l' b' n' s c → Spike.Lib.X64.Flow.Ret0.StackM (r1Of (Ly).lab) s.st.1)
     (hobl : ∀ l b n l' b' n', Spike.Lib.X64.HelloPh.Fresh2H P.ar (LB) l b n l' b' n' →
-      RefOblH (Ly) P.F0 (P.G l b n l' b' n') l' b' (slWsH l) n'
+      RefOblH lbs (Ly) P.F0 (P.G l b n l' b' n') l' b' (slWsH l) n'
         (fun s c fs => P.W2 l b n l' b' n' s c fs ∧ P.X2 l b n l' b' n' s c fs) (TakeCKS (AT) (ClH (Ly)))
         (lbl2H (LB) l b l' b') (P.ms2 l b n l' b' n')) :
-    H2StmtH P.W2 (TakeCKS (AT) (ClH (Ly))) P.ar (LB) P.ms2 (Ly) (Ly).endPc
-      (fun l b n l' b' n' s c => BoxMH (Ly) (P.msB l b n) P.F0 (P.G l b n l' b' n') l' b' (slWsH l) n' s c ∧
+    H2StmtH lbs P.W2 (TakeCKS (AT) (ClH (Ly))) P.ar (LB) P.ms2 (Ly) (Ly).endPc
+      (fun l b n l' b' n' s c => BoxMH lbs (Ly) (P.msB l b n) P.F0 (P.G l b n l' b' n') l' b' (slWsH l) n' s c ∧
         Spike.Lib.X64.KeepUn.U (r1Of (Ly).lab) s)
-      (inv2H P.W2 (TakeCKS (AT) (ClH (Ly))) P.ms2 (Ly) (AT) (Ly).endPc (LB) ls0) :=
+      (inv2H lbs P.W2 (TakeCKS (AT) (ClH (Ly))) P.ms2 (Ly) (AT) (Ly).endPc (LB) ls0) :=
   h2Stmt_rootG hpw i0 P (fun _ _ _ _ _ _ hf => Spike.Lib.X64.HelloPh.HelloRootPremX.hmid P hW hf) hX2 hG hWc hobl
 
 end Spike.Lib.X64.HelloPh.H2Root

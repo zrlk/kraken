@@ -1,0 +1,53 @@
+CoreLang.Ty : Type
+Promises.TVal.val : Promises.TVal → WeakMem.Val
+TermRun.Acc : Type
+TermRun.Acc.one : TermRun.Acc
+TermRun.G : Type
+TermRun.G.arch : TermRun.G → WeakMem.Arch
+TermRun.St : Type
+TermRun.Word : Type
+TermRun.accs : CoreLang.Ty → Option (List TermRun.Acc)
+TermRun.addrOf : TermRun.Word → Option WeakMem.Address
+TermRun.armsOf : CoreLang.Ty → List CoreLang.Ty
+TermRun.asArm : CoreLang.Ty → List TermRun.Word → Option (Nat × List TermRun.Word)
+TermRun.isBoxed : CoreLang.Ty → Bool
+TermRun.loadUnits : WeakMem.Arch →
+  TermRun.Word → WeakMem.Address → Bool → List TermRun.Acc → Nat → TermRun.St → List (TermRun.St × List TermRun.Word)
+TermRun.ol : {α : Type} → Option α → List α
+TermRun.projM : TermRun.G → TermRun.St → CoreLang.Ty → List TermRun.Word → List (TermRun.St × Nat × List TermRun.Word)
+  := fun g s t ws =>
+  if TermRun.isBoxed t = true then
+    match ws with
+    | [pw] =>
+      match TermRun.addrOf pw with
+      | some b =>
+        List.flatMap
+          (fun x =>
+            match x with
+            | (s1, tw) =>
+              match tw with
+              | [tag] =>
+                match tag.val with
+                | WeakMem.Val.num j =>
+                  match (TermRun.armsOf t)[j]?.bind TermRun.accs with
+                  | some us =>
+                    List.map
+                      (fun x =>
+                        match x with
+                        | (s2, p) => (s2, j, p))
+                      (TermRun.loadUnits g.arch pw b false us 1 s1)
+                  | none => []
+                | x => []
+              | x => [])
+          (TermRun.loadUnits g.arch pw b false [TermRun.Acc.one] 0 s)
+      | none => []
+    | x => []
+  else
+    TermRun.ol
+      (Option.map
+        (fun x =>
+          match x with
+          | (j, p) => (s, j, p))
+        (TermRun.asArm t ws))
+WeakMem.Address : Type
+WeakMem.Val : Type

@@ -26,7 +26,7 @@ abort) a `write` to fd 2 or `exit_group(101)`, or neither). Inside `print` the c
 - `nn_of_cellP`, `blkW_nnzP`, `nodeW_nnzP`, `nodeW_nnzPSvc`: a node's states
   are `NNZP Sy` (no `nop`, no `svc`; an `svc` whose call is in `Sy`).
 - `seg_ndNNP`, `dmb_ndNNP`, `step_ndNNP`: the leaves over
-  `SegTC (NNZP Sy exe endPc Z)`: a block, a fence (`print`'s `dmb ish`), any
+  `SegTC (NNZP Sy exe endPc Z)`: a block, a fence (`print`'s `dmb sy`), any
   node given row by row (`print`'s `write`, `PrintF.FA.hsvc_of_emitT`'s
   row).
 -/
@@ -217,7 +217,7 @@ theorem step_ndNNP {n : ND} {Q : Frag isaLSE2} (hW : NodeW (NNZP Sy exe endPc Z)
     SegTC (NNZP Sy exe endPc Z) p lbl ms (At exe endPc R F n) Q :=
   SegTC.step (fun s c hs => (hW s c hs).1) h
 
-/-- **A fence's node inside `NNZP Sy`** (`dmb_nd`; `print`'s `dmb ish`):
+/-- **A fence's node inside `NNZP Sy`** (`dmb_nd`; `print`'s `dmb sy`):
 the source stutters (`OutT.fnc`). -/
 theorem dmb_ndNNP {n : ND} {k : FenceKind}
     (hcode : ∀ s : State, s.exe = exe → s.endPc = endPc → CodeAt s n.pc [.instr ⟨.W64, .DMB k⟩])

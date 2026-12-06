@@ -65,10 +65,10 @@ section
 variable {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {MintOK : Res → Prop} {c0 : Cfg}
 variable {Sp : TermRun.Cfg → TermRun.Cfg → Prop}
 
-/-- **Case C** (`CaseCCov`). -/
-theorem caseC_of (hRd : TermReadCls.ReadClsFE p k arch Sp Init MintOK c0)
+/-- `caseC_of` at any guard `G` with `GuardOK G` (`caseC_of` is its `WinG` instance). -/
+theorem caseC_ofG {Gu : TermGuardG.Guard} (hGd : TermGuardG.GuardOK Gu) (hRd : TermReadCls.ReadClsFE p k arch Sp Init MintOK c0)
     (hPR : PredRdF p k arch Sp Init MintOK c0) :
-    TermOwnCTop.CaseCCov p k arch Sp Init MintOK c0 := by
+    TermOwnCTop.CaseCCovG p k arch Sp Init MintOK c0 Gu := by
   intro c c' Eg Tot HP HS cr db i th r S ρ η cx Rf Rs X Y hPA E' hF hMI l cl hold ho hpf0 hs1 hpe o tw hPD
     hgt hlt hKn0
   -- the unit is no word unit
@@ -128,7 +128,7 @@ theorem caseC_of (hRd : TermReadCls.ReadClsFE p k arch Sp Init MintOK c0)
       PredAt (stOf r.1 r.2.1 r.2.2).mem ⟨l, o⟩ tw' w) ∧ WordOK E' cl.ty o w := by
     rcases hPD.1 with hI | hPU
     · obtain ⟨v, hv⟩ := vals_at hc hP.1 hU hq hqo
-      exact TermOwnCPin.pin_of_winG hlo hPA hPD.2.2.2.1 hc hI hv (hL o v hv)
+      exact TermOwnCPin.pin_of_winAU hlo hPA (hGd.winA hPD.2.2.2.1) hc hI hv (hL o v hv)
     · -- the coherence message (`CohAt` afterwards)
       obtain ⟨m', hm', hml'⟩ := TermRiseLoc.tstep_riseLoc X.hr hgt
       have hm'r : r.1[r.2.2.vs.coh ⟨l, o⟩]? = some m' := hm'
@@ -164,12 +164,20 @@ theorem caseC_of (hRd : TermReadCls.ReadClsFE p k arch Sp Init MintOK c0)
         · have hoff : m'.loc.offset = o := by rw [hml']
           rw [hoff] at hw
           exact hw
-      exact ⟨mw m', TermOwnCPin.predAt_coh hlo (TermOwnCPin.coh_lt_of_promAbove hPA hlo) hm' hml' hPD.2.2.2.1,
+      exact ⟨mw m', TermOwnCPin.predAt_cohA hlo (TermOwnCPin.coh_lt_of_promAbove hPA hlo) hm' hml' (hGd.winA hPD.2.2.2.1),
         hok⟩
   obtain ⟨w, hpin, hok⟩ := key
   obtain ⟨x, hx⟩ := TermFreeQW.freeQW_exists hs1 hlo hP hU hq hqo hsing (TermOwnCLoad.atOff_tb hP.1 hclo) ha
     hnwE' hpin hok
   exact ⟨x, TermOwnCOld.zeroIt_of_freeQW hx⟩
+
+#print axioms caseC_ofG
+
+/-- **Case C** (`CaseCCov`). -/
+theorem caseC_of (hRd : TermReadCls.ReadClsFE p k arch Sp Init MintOK c0)
+    (hPR : PredRdF p k arch Sp Init MintOK c0) :
+    TermOwnCTop.CaseCCov p k arch Sp Init MintOK c0 :=
+  caseC_ofG TermGuardG.guardOK_winG hRd hPR
 
 #print axioms caseC_of
 
@@ -182,6 +190,15 @@ theorem openOverCrOwnC_of2 (hsc : StepScopeF p k arch Sp Init MintOK c0)
     (caseC_of (TermReadCls.tctx_readCls hsc) (TermPredRd.tctx_predRd hsc))
 
 #print axioms openOverCrOwnC_of2
+
+/-- **The ownC member at guard `Gu`** (`openOverCrOwnC_of2` at `winGg`). -/
+theorem openOverCrOwnC_of2G {Gu : TermGuardG.Guard} (hGd : TermGuardG.GuardOK Gu)
+    (hsc : StepScopeF p k arch Sp Init MintOK c0) (hNC : TermReadClsDefs.NewCohF p k arch Sp Init MintOK c0) :
+    OpenOverCrOwnKG p k arch Sp Init MintOK c0 Gu KindC :=
+  TermOwnCTop.openOverCrOwnC_ofG hGd hsc hNC (TermOwnCFul.caseB_ofG hGd hsc)
+    (caseC_ofG hGd (TermReadCls.tctx_readCls hsc) (TermPredRd.tctx_predRd hsc))
+
+#print axioms openOverCrOwnC_of2G
 
 end
 

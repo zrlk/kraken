@@ -1,6 +1,6 @@
 TermRun.Cfg : Type
-  | TermRun.Cfg.mk : WeakMem.Memory → List WeakMem.Ts → Array TermRun.TTh → Nat → Bool → Nat → List TermRun.Event → TermRun.Cfg
-  fields #[mem, pairs, ths, lbase, boxFence, cap, trace]
+  | TermRun.Cfg.mk : WeakMem.Memory → List WeakMem.Ts → Array TermRun.TTh → Nat → Nat → Nat → Bool → List TermRun.Event → TermRun.Cfg
+  fields #[mem, pairs, ths, lbase, devLo, nDev, boxFence, trace]
 TermRun.Event : Type
 TermRun.TTh : Type
 WeakMem.Memory : Type

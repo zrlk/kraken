@@ -24,6 +24,8 @@ globally the instance's `hprog`, `hw`, `hpv`, `htop` and `hMi`.
 import Spike.Lib.HelloMainInstD
 import Spike.Lib.HelloGOf2H
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloMainHRI
 
 open CoreLang CoreTerm
@@ -73,10 +75,10 @@ theorem hMainRH_ofI {Fr : HelloSpawnR.FrP}
     (htop : ∀ w, (r1 w).lo + (r1 w).size ≤ 2 ^ 64)
     /- OPEN (per clone): the segment end -/
     (hpc : ∀ d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ l,
-      SpawnPrem (helloQ arch R1 ι SR cT cS pT Pa G passT M D r0 r1) (RuntimeLayout.ofPlaceW hp i).Λ asm E 0
+      SpawnPrem (helloQ lbs arch R1 ι SR cT cS pT Pa G passT M D r0 r1) (RuntimeLayout.ofPlaceW hp i).Λ asm E 0
         d s th stack tls r →
       (helloS arch).Run s [] s' →
-      PreRH arch R1 SR cT cS pT Pa G passT M D r0 r1 (RuntimeLayout.ofPlaceW hp i).Λ w d th stack s s' s0 s1
+      PreRH lbs arch R1 SR cT cS pT Pa G passT M D r0 r1 (RuntimeLayout.ofPlaceW hp i).Λ w d th stack s s' s0 s1
         lbl lsize ts j own₀ l →
       Fr lbl lsize th s →
       ∃ c Rm F₂ cA x29 ra tp, MainSegH (RuntimeLayout.ofPlaceW hp i).exe
@@ -84,7 +86,7 @@ theorem hMainRH_ofI {Fr : HelloSpawnR.FrP}
           th c Rm F₂ cA x29 ra tp ∧
         lbl l = some cA.toNat ∧ tp = (RuntimeLayout.ofPlaceW hp i).pinA + 0#64 + 8#64 ∧
         (RuntimeLayout.ofPlaceW hp i).stacksA.toNat + 4096 ≤ ((⟨Rm.base, -144, 48⟩ : Region).addr (-32)).toNat) :
-    HMainRH arch R1 SR cT cS pT Pa G passT M D r0 r1 (RuntimeLayout.ofPlaceW hp i).Λ asm E Fr := by
+    HMainRH lbs arch R1 SR cT cS pT Pa G passT M D r0 r1 (RuntimeLayout.ofPlaceW hp i).Λ asm E Fr := by
   have hl : Lays (RuntimeLayout.ofPlaceW hp i).exe helloProg (RuntimeLayout.ofPlaceW hp i).pfx := by
     rw [← hprog]; exact (RuntimeLayout.ofPlaceW hp i).lays
   have hwf : (RuntimeLayout.ofPlaceW hp i).Λ.WF := PlaceW.wf_link_of_placeW i hp

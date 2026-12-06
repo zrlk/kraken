@@ -9,6 +9,8 @@ fits `wc_worker`'s signed bound.
 -/
 import Spike.Lib.A64HelloClonePreH
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloPreA
 
 open Kraken Kraken.Promising Kraken.Promising.AArch64 Scc.Sem
@@ -18,7 +20,7 @@ variable {pfx : String} {Λ : Scc.Sem.Layout} {r0 r1 : Range} {X : State → Pro
   {lbl : WeakMem.AllocLabel → Option Nat} {t : Cfg} {s : TermRun.Cfg}
 
 /-- **main's `x11` at the clone is the slice's word count `2`** (`SlRep`). -/
-theorem x11_clone (h : ClonePreH pfx Λ r0 r1 X lbl t s) {th : Thread isaLSE2} (hth : t.1.threads = #[th]) :
+theorem x11_clone (h : ClonePreH lbs pfx Λ r0 r1 X lbl t s) {th : Thread isaLSE2} (hth : t.1.threads = #[th]) :
     th.st.st.1.regs.X11.toBitVec.toNat = 2 := by
   obtain ⟨th', _, _, _, _, _, _, _, sl2, _, _, _, hth', -, -, -, -, -, -, -, -, -, h11,
     -, -, -, -, -, -, -, -, -, -, -, -, -, -, hsl, -, -, -⟩ := h
@@ -30,7 +32,7 @@ theorem x11_clone (h : ClonePreH pfx Λ r0 r1 X lbl t s) {th : Thread isaLSE2} (
 
 /-- **`ChildPrem.hm` at the clone's words**: the slice's byte count `8 · x11 = 16` is below
 `2 ^ 63`. -/
-theorem hm_clone (h : ClonePreH pfx Λ r0 r1 X lbl t s) {th : Thread isaLSE2} (hth : t.1.threads = #[th]) :
+theorem hm_clone (h : ClonePreH lbs pfx Λ r0 r1 X lbl t s) {th : Thread isaLSE2} (hth : t.1.threads = #[th]) :
     th.st.st.1.regs.X11.toBitVec.toNat * 8 < 2 ^ 63 := by
   rw [x11_clone h hth]; decide
 

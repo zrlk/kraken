@@ -25,6 +25,8 @@ import Spike.Lib.WakeM0Rt
 import Spike.Lib.WakeM0Rows
 import Spike.Lib.WakeW1Prom
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeM0
 
 open CoreLang CoreTerm
@@ -91,24 +93,24 @@ theorem cstep0_shape (hC0 : WCompat0 Q M μ Λ)
     (hq : CInv0 Q M w x) (hs : ThreadStepC Arch.armv8 (certSem abi Arch.armv8 μ k 0) 0 x y) :
     ∃ c', M.Mi w y.1.st c' ∧ MCtl (M.cw w) c' ∧
       ((y.2 = x.2 ∧ y.1.prom = x.1.prom) ∨
-       ∃ L V, Good0 Q Λ w ⟨L, V, 0⟩ ∧
-         ((y.2 = (x.2.append ⟨L, V, 0⟩).1 ∧ y.1.prom = x.1.prom) ∨
-          (∃ q ∈ x.1.prom, x.2.get? q = some ⟨L, V, 0⟩ ∧ y.2 = x.2 ∧ y.1.prom = x.1.prom.erase q))) := by
+       ∃ L V, Good0 Q Λ w ⟨L, V, 0, none⟩ ∧
+         ((y.2 = (x.2.append ⟨L, V, 0, none⟩).1 ∧ y.1.prom = x.1.prom) ∨
+          (∃ q ∈ x.1.prom, x.2.get? q = some ⟨L, V, 0, none⟩ ∧ y.2 = x.2 ∧ y.1.prom = x.1.prom.erase q))) := by
   obtain ⟨c, hmi, hctl⟩ := hq.mi
   obtain ⟨outs, o, hso, ho, rfl⟩ := hs
   have hsite := hC0.noSite0 w _ _ hmi
   have hown : ∀ s, (M.ms w).own s = [] := hC0.own0 w
   have hmpG : ∀ a V, (M.ms w).mp (wordLoc a) true → Q.G w (wordLoc a) V → V.toNat < 2 ^ 64 →
-      Good0 Q Λ w ⟨wordLoc a, V, 0⟩ := by
+      Good0 Q Λ w ⟨wordLoc a, V, 0, none⟩ := by
     intro a V hmp hG hf
     obtain ⟨hf1, hout, hin⟩ := hC0.mpW0 w _ hmp
     exact ⟨hf1, hin, hG, rfl, hf, hout⟩
   have hkeep : ∀ {c'}, LocalRun M.p c c' → M.Mi w o.thread.st c' → o.mem = x.2 → o.thread.prom = x.1.prom →
       ∃ c', M.Mi w (o.thread, o.mem).1.st c' ∧ MCtl (M.cw w) c' ∧
         (((o.thread, o.mem).2 = x.2 ∧ (o.thread, o.mem).1.prom = x.1.prom) ∨
-         ∃ L V, Good0 Q Λ w ⟨L, V, 0⟩ ∧
-           (((o.thread, o.mem).2 = (x.2.append ⟨L, V, 0⟩).1 ∧ (o.thread, o.mem).1.prom = x.1.prom) ∨
-            (∃ q ∈ x.1.prom, x.2.get? q = some ⟨L, V, 0⟩ ∧ (o.thread, o.mem).2 = x.2 ∧
+         ∃ L V, Good0 Q Λ w ⟨L, V, 0, none⟩ ∧
+           (((o.thread, o.mem).2 = (x.2.append ⟨L, V, 0, none⟩).1 ∧ (o.thread, o.mem).1.prom = x.1.prom) ∨
+            (∃ q ∈ x.1.prom, x.2.get? q = some ⟨L, V, 0, none⟩ ∧ (o.thread, o.mem).2 = x.2 ∧
               (o.thread, o.mem).1.prom = x.1.prom.erase q))) :=
     fun hr hX hm hp => ⟨_, hX, localRun_mCtl hr hctl M.wl, .inl ⟨hm, hp⟩⟩
   -- the flag load (an `Out.load` or `OutL.ldSt` row, at `wlBody` by `mterm_load`)
@@ -119,9 +121,9 @@ theorem cstep0_shape (hC0 : WCompat0 Q M μ Λ)
       ValRep (M.lbl w) wd.val A.toNat →
       ∃ c', M.Mi w (o.thread, o.mem).1.st c' ∧ MCtl (M.cw w) c' ∧
         (((o.thread, o.mem).2 = x.2 ∧ (o.thread, o.mem).1.prom = x.1.prom) ∨
-         ∃ L V, Good0 Q Λ w ⟨L, V, 0⟩ ∧
-           (((o.thread, o.mem).2 = (x.2.append ⟨L, V, 0⟩).1 ∧ (o.thread, o.mem).1.prom = x.1.prom) ∨
-            (∃ q ∈ x.1.prom, x.2.get? q = some ⟨L, V, 0⟩ ∧ (o.thread, o.mem).2 = x.2 ∧
+         ∃ L V, Good0 Q Λ w ⟨L, V, 0, none⟩ ∧
+           (((o.thread, o.mem).2 = (x.2.append ⟨L, V, 0, none⟩).1 ∧ (o.thread, o.mem).1.prom = x.1.prom) ∨
+            (∃ q ∈ x.1.prom, x.2.get? q = some ⟨L, V, 0, none⟩ ∧ (o.thread, o.mem).2 = x.2 ∧
               (o.thread, o.mem).1.prom = x.1.prom.erase q))) := by
     intro kl A g x' a e ty wd he ht hev hv
     obtain ⟨hb, -, -, ha, -⟩ := mterm_load hctl.term ht
@@ -258,8 +260,8 @@ variable {t : Cfg} {s : TermRun.Cfg} {t0 t1 : Thread isaLSE2} {s0 s1 : TermRun.T
 
 /-- **A certified promise of main is `Good0`**: from `CInv0` at the
 promising configuration, `cstep0` gives `StepG` (`certOkC_prom_good_cfg`). -/
-theorem prom_good0 (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 M)
-    (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hmi : M.Mi w t0.st (Ctl.of s0)) {m : Msg}
+theorem prom_good0 (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 lbs M)
+    (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hmi : M.Mi w t0.st (Ctl.of s0)) {m : Msg}
     (hc : CertOkC Arch.armv8 (certSem abi Arch.armv8 μ t.2 0) 0 (Live.Sem.promThread t0 t.1.mem m)
       (t.1.mem.append m).1) :
     Good0 Q Λ w m := by
@@ -283,9 +285,9 @@ theorem prom_good0 (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 M)
 /-- **main's certified promise keeps `Post`**: the promised message is
 `Good0` (`prom_good0`), out of every placed label, so off `cT`; the source
 stutters (`post_local0`). -/
-theorem post_prom0 (hC : WCompat Q D μ Λ arch) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 M)
+theorem post_prom0 (hC : WCompat lbs Q D μ Λ arch) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 lbs M)
     (hKR : Q.KR = WakeKR.KR r0 r1) (hown : Q.own = WakeOwn.wakeOwn) (hwf : Λ.WF)
-    (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hx : t.2.exited = none) {m : Msg} (hwt : m.tid = 0)
+    (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hx : t.2.exited = none) {m : Msg} (hwt : m.tid = 0)
     (hc : CertOkC Arch.armv8 (certSem abi Arch.armv8 μ t.2 0) 0 (Live.Sem.promThread t0 t.1.mem m)
       (t.1.mem.append m).1) :
     ∃ s', (srcS M.p arch).Run s [] s' ∧

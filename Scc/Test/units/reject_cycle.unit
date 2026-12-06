@@ -1,0 +1,5 @@
+-- A unit that uses a unit that uses it: refused.
+unit cyc
+uses "cycle_b.unit"
+module "Main.u"
+root Main

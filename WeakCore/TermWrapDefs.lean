@@ -2,7 +2,8 @@ import WeakCore.CoreTerm
 
 /-! # TermWrapDefs: the A1 checker's definitions (moved, A1 checker invariant)
 
-The interim scope rule A1's type tests and its typing-aware pass `checkW`, moved verbatim from
+A1 is the wrap scope rule: no key-carrying wrapper type, type argument or `packT` witness (its refusal
+messages start with `A1:`).  Its type tests and its typing-aware pass `checkW`, moved verbatim from
 `TermScopeW` (and `opTys` from `TermScope`) so that the thread invariant (`TermSound`) can pin a
 frame's context by `checkW`.  `ProgScopeOKW` stays in `TermScopeW`.
 -/
@@ -87,16 +88,16 @@ def opTys : Op → List Ty
   | .inl τ _ | .inr τ _ | .null _ τ | .fold _ τ | .newBuf _ τ | .pack _ _ τ | .zero τ => [τ]
   | .packT _ σ τ => [σ, τ]
   | .call _ _ _ ts => ts
-  | .spawn _ _ T ts => T :: ts
-  | .spawnI _ _ _ _ ts => ts
+  | .tcall .spawn _ _ _ T ts => T :: ts
+  | .tcall .spawnI _ _ _ _ ts => ts
   | .isTy _ τ => [τ]
+  | .devNew _ _ τ => [τ]
   | _ => []
 
 /-- (A1) `call`'s type arguments and `packT`'s witness are `argOK`; every annotation `wrapOK`. -/
 def opArgOK : Op → Bool
   | .call _ _ _ ts => ts.all argOK
-  | .spawn _ _ T ts => wrapOK T && ts.all argOK
-  | .spawnI _ _ _ T ts => wrapOK T && ts.all argOK
+  | .tcall _ _ _ _ T ts => wrapOK T && ts.all argOK
   | .packT _ σ τ => argOK σ && wrapOK τ
   | op => (opTys op).all wrapOK
 
@@ -115,6 +116,7 @@ def opAts : Op → List At
   | .sub a b => [a, b]
   | .new a _ => [a]
   | .null _ _ => []
+  | .devNew hd len _ => hd :: len.toList
   | .fold a _ => [a]
   | .publish a => [a]
   | .intoRgn _ a => [a]
@@ -130,8 +132,7 @@ def opAts : Op → List At
   | .packT a _ _ => [a]
   | .validate y => [.var y]
   | .call _ _ a _ => [a]
-  | .spawn _ a _ _ => [a]
-  | .spawnI _ _ a _ _ => [a]
+  | .tcall _ _ _ a _ _ => [a]
   | .ext _ a => [a]
   | .borrow _ t => [t]
   | .endBorrow t => [t]
@@ -184,6 +185,7 @@ def freeB (x : String) : Expr → Bool
   | .ifnull a e₁ y e₂ => freeA x a || freeB x e₁ || (x != y && freeB x e₂)
   | .parity a _ e₁ e₂ => freeA x a || freeB x e₁ || freeB x e₂
   | .ifeq a b e₁ e₂ => freeA x a || freeA x b || freeB x e₁ || freeB x e₂
+  | .iflt a b y e₁ e₂ => freeA x a || freeA x b || (x != y && freeB x e₁) || (x != y && freeB x e₂)
   | .cas _ _ w e v t ok fail => freeA x w || freeA x e || freeA x v || (x != t && freeB x ok) || freeB x fail
   | .casp _ _ w e0 e1 v0 v1 t ok fail => freeA x w || freeA x e0 || freeA x e1 || freeA x v0 || freeA x v1 ||
       (x != t && freeB x ok) || freeB x fail
@@ -306,8 +308,15 @@ def checkW (p : Prog) (cx : Cx) : Expr → M Unit
       let (t, cx) ← cx.use a
       match t with
       | .ptrOpt μ u => do
-          checkW p cx e₁
-          checkW p (← cx.bind y (.ptr μ u)) e₂
+          match μ, u with
+          | .dev, .array n τ => do
+              -- (arrays) as `checkBinders`: a device array's non-null branch holds `Buf .dev τ n n`
+              checkW p cx e₁
+              checkW p (← cx.bind y (.refine (.loc .dev (.array n τ)) (.ini n))) e₂
+          | _, _ => do
+              if μ == .dev && !u.arrFree then throw "ifnull: a device pointer whose target holds an array"
+              checkW p cx e₁
+              checkW p (← cx.bind y (.ptr μ u)) e₂
       | _ => throw "ifnull needs a nullable reference"
   | .parity a k ev od => do
       let i ← intIdx cx a
@@ -339,6 +348,15 @@ def checkW (p : Prog) (cx : Cx) : Expr → M Unit
                 | none => throw "ifeq: cannot record the equality"
           checkW p (noCx cx ni nj) no
       | _, _ => throw "ifeq: index outside the decidable fragment"
+  | .iflt a b x lt ge => do
+      let ta ← cx.peek a
+      if (intOf ta).isNone then throw "iflt needs an integer"
+      let j ← intIdx cx b
+      match (cx.norm j).bind ltBound? with
+      | none => throw "iflt: the bound must be v or v + 1 for an undetermined index variable v"
+      | some (v, k) => do
+          checkW p (← (ltCx cx x v k).bind x (.intS (.var 0))) lt
+          checkW p (← (geCx? cx x j).bind x (.intS (.var 0))) ge
   | .cas acq rel w e v t ok fail => do
       let tw ← cx.peek w
       match wordOf tw with

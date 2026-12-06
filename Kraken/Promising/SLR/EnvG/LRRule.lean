@@ -217,6 +217,8 @@ theorem storeOkLR_walk {A : Arch} {tid : Nat} {pl : Plan} {iv : InstrViews} {rF 
       exact ⟨s, Qc, k, rfl, hN, hok⟩
     · exact (AccessFree.not_relFulfilsLive (ret true) _ (hs.2 true) h).elim
     · exact (AccessFree.not_relFulfilsLive (ret false) _ (hs.2 false) h).elim
+  | .devRead .., _, _, _, _, _, _, _, _, hs, _, _ => hs.elim
+  | .devWrite .., _, _, _, _, _, _, _, _, hs, _, _ => hs.elim
 
 /-! ## The invariant core -/
 
@@ -234,7 +236,7 @@ structure CoreAtLR (A : Arch) (tid : Nat) (pl : Plan) (cl : Prop) (c : Config I)
     (σ : State I) (t : Thread I) : Prop where
   rel : EnvRel tid pl σ c t r g cl
   pendLe : ∀ ts ∈ g.pend, ts ≤ c.mem.last
-  infl : ∀ ts l v, ts ∈ t.prom → ts ∈ g.pend → c.mem.get? ts = some ⟨l, v, tid⟩ → InflFactLR A c t r l v ts
+  infl : ∀ ts l v, ts ∈ t.prom → ts ∈ g.pend → c.mem.get? ts = some ⟨l, v, tid, Option.none⟩ → InflFactLR A c t r l v ts
 
 section Core
 
@@ -261,7 +263,7 @@ theorem CoreAtLR.transport (h : CoreAtLR A tid pl cl c₀ r g₀ σ t₀) (he : 
     · exact h'
     · have := hps ts h'; have := h.pendLe ts hpd; omega_t
   have h1 := h.rel.ext ⟨hinit, hmsgs, hth⟩ ht hnp₀
-  have hinfl : ∀ ts l v, ts ∈ t₀.prom ++ ps → ts ∈ g₀.pend → c.mem.get? ts = some ⟨l, v, tid⟩ →
+  have hinfl : ∀ ts l v, ts ∈ t₀.prom ++ ps → ts ∈ g₀.pend → c.mem.get? ts = some ⟨l, v, tid, Option.none⟩ →
       InflFactLR A c { t₀ with prom := t₀.prom ++ ps } r l v ts := by
     intro ts l v hts hpd hget
     have hts₀ := hnp₀ ts hts hpd
@@ -401,6 +403,11 @@ theorem InvGLR.prepay (H : LinkHypsLR A tid pl Q) {cl : Prop} {c₀ c : Config I
       (∀ b, b ≤ c.mem.last → ∀ ρ x, reachB ρ g' x b → reachB ρ g x b) ∧
       (∀ b, b ≤ c.mem.last → (∀ t, c.threads[tid]? = some t → max t.views.vwNew t.views.vCAP ≤ b) →
         ∀ x, reachB r' g' x b → reachB r g x b) := by
+  have hwd : w.dev = none := Thread.RelFulfilsLive.dev_none (m := { w with tid }) hrel (Memory.get?_append_last _ _)
+  obtain ⟨wl, wv, wt, wd⟩ := w
+  simp only at hwd
+  subst hwd
+  let w : Msg := ⟨wl, wv, wt, none⟩
   obtain ⟨tree, hex, hrfl⟩ := hrel
   obtain ⟨σ, t₀, hC₀, hQ₀⟩ := h
   obtain ⟨hst, hC⟩ := hC₀.transport he hg ht hnp E
@@ -493,7 +500,7 @@ theorem InvGLR.prepay (H : LinkHypsLR A tid pl Q) {cl : Prop} {c₀ c : Config I
     · have := E.pend_le h'; omega_t
     · rw [h', hts_eq]; exact Nat.le_refl _
   · obtain rfl := huniq ts hts hpd
-    have e : (⟨l', v', tid⟩ : Msg) = { w with tid } := Option.some.inj (hget'.symm.trans hget)
+    have e : (⟨l', v', tid, Option.none⟩ : Msg) = { w with tid } := Option.some.inj (hget'.symm.trans hget)
     simp only [Msg.mk.injEq] at e
     obtain ⟨rfl, rfl, -⟩ := e
     refine ⟨fun tree' hex' => ?_, habove, ?_⟩

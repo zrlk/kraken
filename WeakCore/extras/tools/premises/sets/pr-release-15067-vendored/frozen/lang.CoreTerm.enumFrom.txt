@@ -1,0 +1,6 @@
+CoreTerm.enumFrom : {α : Type} → List α → Nat → List (Nat × α)
+  eq_def ∀ {α : Type} (x : List α) (x_1 : Nat),
+  CoreTerm.enumFrom x x_1 =
+    match x, x_1 with
+    | [], x => []
+    | a :: as, i => (i, a) :: CoreTerm.enumFrom as (i + 1)

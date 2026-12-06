@@ -32,6 +32,8 @@ import Spike.Lib.X64WakePreA
 import Spike.Lib.Rt.X64Layout
 import Spike.Lib.X64AtWiden
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64WakeMainHRD
 
 open Kraken Kraken.Promising Kraken.Promising.X64
@@ -108,7 +110,7 @@ wide region not wrapping (`hok`), main's stack `r0` owned with `%rsp` 128
 below its top (`ClonePre`). -/
 theorem hat_wide {Λ : Scc.Sem.Layout} {r0 r1 : Scc.Sem.Range} {X : State → Prop}
     {lbl : WeakMem.AllocLabel → Option Nat} {t : Spike.Lib.X64WakeA64.Cfg} {s : TermRun.Cfg}
-    (h : Spike.Lib.X64WakePreA.ClonePre Λ r0 r1 X lbl t s) {th : Thread isa} (hth : t.1.threads = #[th])
+    (h : Spike.Lib.X64WakePreA.ClonePre lbs Λ r0 r1 X lbl t s) {th : Thread isa} (hth : t.1.threads = #[th])
     {exe : _root_.Executable} {endPc : Int64} {b : BitVec 64} {F : MachineData → Prop} {c : Ctl}
     {A fp ra tp : BitVec 64}
     (hat : At exe endPc ⟨b, -64, 16⟩ F ⟨cloneAt exe, oW, JS c A fp ra tp⟩ th.st c)
@@ -132,7 +134,7 @@ theorem MainSeg.hat {L : RuntimeLayout} {endPc : Int64} {th : Thread isa} {c : C
     {F₂ : MachineData → Prop} {cA fp ra tp : BitVec 64} (hM : MainSeg L endPc th c Rm F₂ cA fp ra tp)
     {Λ : Scc.Sem.Layout} {r0 r1 : Scc.Sem.Range} {X : State → Prop}
     {lbl : WeakMem.AllocLabel → Option Nat} {t : Spike.Lib.X64WakeA64.Cfg} {s : TermRun.Cfg}
-    (h : Spike.Lib.X64WakePreA.ClonePre Λ r0 r1 X lbl t s) (hth : t.1.threads = #[th]) :
+    (h : Spike.Lib.X64WakePreA.ClonePre lbs Λ r0 r1 X lbl t s) (hth : t.1.threads = #[th]) :
     At L.exe endPc ⟨Rm.base, -80, 40⟩ F₂ ⟨cloneAt L.exe, oW, JS c cA fp ra tp⟩ th.st c :=
   hat_wide h hth hM.hhat hM.hRb hM.base8 hM.wideOK
 

@@ -1,0 +1,22 @@
+# Must-use functions for tools/z5_lint.py: their status (0 written, nonzero refused) must reach a
+# branch condition, a `ret`, a `tail` argument or a call argument.  `F` means the whole result is
+# the status; `F.K` means component K (from 0) of a tuple result.
+putBc        # wifi/crypto/Bytes.u:96
+put2c        # wifi/crypto/Bytes.u:105
+put4c        # wifi/crypto/Bytes.u:116
+fillBc       # wifi/crypto/Bytes.u:125
+copyBc       # wifi/crypto/Bytes.u:136
+put4Oc.1     # wifi/crypto/OBytes.u:102
+fillOc.1     # wifi/crypto/OBytes.u:110
+putOc.1      # wifi/crypto/OBytes.u:120
+put4P        # wifi/crypto/TestAes.u:8
+set4P        # wifi/crypto/TestAes.u:20
+ramp         # wifi/crypto/TestLib.u:28
+fPutc        # wifi/frame/Fb.u:84
+fPutLe16c    # wifi/frame/Fb.u:89
+fBcastc      # wifi/frame/Fb.u:98
+mHdr         # wifi/frame/Mgmt.u:47
+mSsidRates.1 # wifi/frame/Mgmt.u:62
+stSet        # wifi/sta/Sta.u:91
+seen         # wifi/sta/Supp.u:88
+nonce        # wifi/sta/Supp.u:129

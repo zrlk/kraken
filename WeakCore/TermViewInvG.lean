@@ -21,11 +21,33 @@ theorem eo_isTy {g : G} {env : Env} {σs : List Ty} {s s' : St} {t : Ty} {ws : L
   all_goals (simp only [pure, Option.some.injEq, Prod.mk.injEq] at h; obtain ⟨rfl, -, rfl⟩ := h)
   all_goals first | exact concl_same hs (WsV_single hw) | exact concl_same hs (WsV_single (WV_cst _ _))
 
+theorem eo_devNew {g : G} {env : Env} {σs : List Ty} {s s' : St} {t : Ty} {ws : List Word} {hd : At}
+    {l : Option At} {τ : Ty}
+    (h : (s', t, ws) ∈ evalOp g env σs s (.devNew hd l τ)) (hs : StV s) (he : EnvV s.mem.size env) :
+    Concl s s' ws := by
+  rcases evalOp_devNew h with h1 | ⟨us, zs, s1, pw, -, -, -, h1, h2⟩ | ⟨k, us', zs', -, -, -, h3 | h3⟩
+  · simp only [Prod.mk.injEq] at h1
+    obtain ⟨rfl, -, rfl⟩ := h1
+    exact concl_same hs (WsV_single (WV_cst _ _))
+  · simp only [Prod.mk.injEq] at h2
+    obtain ⟨rfl, -, rfl⟩ := h2
+    obtain ⟨a1, a2, a3⟩ := alloc_V h1 hs (WsV_map_cst _)
+    obtain ⟨b1, b2⟩ := fenceS_V a1 .st
+    exact ⟨b1, by rw [b2]; exact a2, by rw [b2]; exact WsV_single a3⟩
+  · simp only [Prod.mk.injEq] at h3
+    obtain ⟨rfl, -, rfl⟩ := h3
+    exact concl_same hs (WsV_single (WV_cst _ _))
+  · simp only [Prod.mk.injEq] at h3
+    obtain ⟨rfl, -, rfl⟩ := h3
+    obtain ⟨a1, a2, a3⟩ := allocBuf_V (lbl := freshLabel g.lbase g.n g.i s.nalloc) (n := k * nWords us')
+      (z := some zs') hs
+    obtain ⟨b1, b2⟩ := fenceS_V a1 .st
+    exact ⟨b1, by rw [b2]; exact a2, by rw [b2]; exact WsV_single a3⟩
+
 theorem evalOp_V : OpV := by
   intro g env σs s s' t ws op h hs he
   cases op
-  case spawn => simp [evalOp] at h
-  case spawnI => simp [evalOp] at h
+  case tcall => simp [evalOp] at h
   case ext => simp [evalOp] at h
   case atom => exact eo_atom h hs he
   case pair => exact eo_pair h hs he
@@ -33,6 +55,7 @@ theorem evalOp_V : OpV := by
   case sub => exact eo_sub h hs he
   case null => exact eo_null h hs he
   case isTy => exact eo_isTy h hs he
+  case devNew => exact eo_devNew h hs he
   case fold => exact eo_fold h hs he
   case fld => exact eo_fld h hs he
   case mkWord => exact eo_mkWord h hs he

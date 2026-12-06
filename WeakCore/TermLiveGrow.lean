@@ -9,23 +9,23 @@ machine is not `Sound`.  This module adds the growing version **beside** the
 existing one: every statement of `TermLiveMach`/`TermLiveProps` over `Step`
 and `LSys.Sound` is unchanged, and the `X` vocabulary below is new.
 
-* **`SoundX sys p k arch G cap`.**  Memory only grows; `CfgCoh` is kept
+* **`SoundX sys p k arch G`.**  Memory only grows; `CfgCoh` is kept
   and no existing thread's view goes down (`CohLeX`: `CohLe` with `≤` on the
-  thread count); the thread count never shrinks, and a step that grows it
-  ends at most at the capacity `cap c'`, which no step changes (a field of
-  the configuration after M0, a constant before); the thread label `thr i` is the machine's certified
+  thread count); the thread count never shrinks (there is no thread maximum,
+  so it need not be bounded); the thread label `thr i` is the machine's certified
   thread step **or** a growing step `G c i c'` of thread `i` (a spawn of
   parent `i`, so F4 treats a spawn as a move of its parent).
 * **No copied proofs: `restrict` and `shift`.**  `restrict sys` keeps only
   the steps that keep the thread count; `restrict_sound` shows it is `Sound`.
-  The thread count of a run is monotone and bounded (`runX_size_mono`,
-  `runX_size_le`), hence eventually constant (`runX_stable`, by
-  `TermLiveMach.ev_const`); from there the run is a `restrict` run
-  (`eventually_restrict`), i.e. **every infinite run is eventually free of
-  growing steps** (`ev_noGrow`).  Each run lemma of `TermLiveMach` is then
+  The thread count of a run is monotone (`runX_size_mono`).  On a run with
+  **finitely many spawns** (`FinGrow`: the thread count is bounded; an explicit
+  hypothesis, as there is no thread maximum) it is eventually constant
+  (`runX_stable`, by `TermLiveMach.ev_const`); from there the run is a
+  `restrict` run (`eventually_restrict`), i.e. it is eventually free of
+  growing steps (`ev_noGrow`).  Each run lemma of `TermLiveMach` is then
   applied, unchanged, to the shifted suffix (`runX_freeze_or_grow`,
   `frozenX_noraise`, `frozenX_views_const`, `frozenX_stale_cas`,
-  `frozenX_load_stale`).
+  `frozenX_load_stale`), each under `FinGrow`.
 * **Fairness.**  `LiveX`: present at some point (not necessarily at the start)
   and never crashed; `FairX` is F4 with `LiveX`.  On a suffix where the size
   is constant a `FairX` run is `Fair` for `restrict` (`fair_shift`).
@@ -73,12 +73,10 @@ theorem CohLeX.trans {c1 c2 c3 : Cfg} (a : CohLeX c1 c2) (b : CohLeX c2 c3) : Co
 is a growing step of thread `i` (a spawn by parent `i`); it is part of thread
 `i`'s label. -/
 structure SoundX (sys : LSys) (p : Prog) (k : Promises.Knobs) (arch : Arch)
-    (G : Cfg → Nat → Cfg → Prop) (capOf : Cfg → Nat) : Prop where
+    (G : Cfg → Nat → Cfg → Prop) : Prop where
   mem : ∀ c l c', sys.S c l c' → MemExt c.mem c'.mem
   coh : ∀ c l c', sys.S c l c' → CfgCoh c → CfgCoh c' ∧ CohLeX c c'
   mono : ∀ c l c', sys.S c l c' → c.ths.size ≤ c'.ths.size
-  cap : ∀ c l c', sys.S c l c' → c.ths.size < c'.ths.size → c'.ths.size ≤ capOf c'
-  capInv : ∀ c l c', sys.S c l c' → capOf c' = capOf c
   thr : ∀ c i c', sys.S c (sys.thr i) c' ↔
     ((c' ∈ threadSteps p k arch c i ∧ Certified p k arch c' i) ∨ G c i c')
   grow : ∀ c i c', G c i c' → c.ths.size < c'.ths.size
@@ -93,22 +91,20 @@ def restrict (sys : LSys) : LSys where
 
 /-- A sound system is a growing sound system with no growing step. -/
 theorem soundX_of_sound {sys : LSys} {p : Prog} {k : Promises.Knobs} {arch : Arch}
-    (hs : sys.Sound p k arch) (cap : Nat) : SoundX sys p k arch (fun _ _ _ => False) (fun _ => cap) where
+    (hs : sys.Sound p k arch) : SoundX sys p k arch (fun _ _ _ => False) where
   mem := hs.mem
   coh c l c' h hc := let h' := hs.coh c l c' h hc; ⟨h'.1, CohLeX.ofCohLe h'.2⟩
   mono c l c' h := Nat.le_of_eq (hs.size c l c' h).symm
-  cap c l c' h hlt := absurd (hs.size c l c' h) (Nat.ne_of_gt hlt)
-  capInv _ _ _ _ := rfl
   thr c i c' := (hs.thr c i c').trans (or_iff_left id).symm
   grow _ _ _ h := h.elim
   actor_thr := hs.actor_thr
 
 section Grow
 variable {sys : LSys} {p : Prog} {k : Promises.Knobs} {arch : Arch}
-  {G : Cfg → Nat → Cfg → Prop} {cap : Cfg → Nat}
+  {G : Cfg → Nat → Cfg → Prop}
 
 /-- **The size-preserving part is `Sound`.** -/
-theorem restrict_sound (hs : SoundX sys p k arch G cap) : (restrict sys).Sound p k arch where
+theorem restrict_sound (hs : SoundX sys p k arch G) : (restrict sys).Sound p k arch where
   mem c l c' h := hs.mem c l c' h.1
   coh c l c' h hc := let h' := hs.coh c l c' h.1 hc; ⟨h'.1, h'.2.toCohLe h.2⟩
   size _ _ _ h := h.2
@@ -125,24 +121,23 @@ theorem restrict_sound (hs : SoundX sys p k arch G cap) : (restrict sys).Sound p
 
 theorem restrict_S {c c' : Cfg} {l : sys.L} (h : (restrict sys).S c l c') : sys.S c l c' := h.1
 
-theorem moveX_mem (hs : SoundX sys p k arch G cap) {c c' : Cfg} {o : Option sys.L}
+theorem moveX_mem (hs : SoundX sys p k arch G) {c c' : Cfg} {o : Option sys.L}
     (h : sys.Move c o c') : MemExt c.mem c'.mem := by
   cases o with
   | none => cases h; exact Promises.Sim.MemExt.refl _
   | some l => exact hs.mem _ _ _ h
 
-theorem moveX_coh (hs : SoundX sys p k arch G cap) {c c' : Cfg} {o : Option sys.L}
+theorem moveX_coh (hs : SoundX sys p k arch G) {c c' : Cfg} {o : Option sys.L}
     (h : sys.Move c o c') (hc : CfgCoh c) : CfgCoh c' ∧ CohLeX c c' := by
   cases o with
   | none => cases h; exact ⟨hc, CohLeX.refl _⟩
   | some l => exact hs.coh _ _ _ h hc
 
-theorem moveX_size (hs : SoundX sys p k arch G cap) {c c' : Cfg} {o : Option sys.L}
-    (h : sys.Move c o c') :
-    c.ths.size ≤ c'.ths.size ∧ (c.ths.size < c'.ths.size → c'.ths.size ≤ cap c') ∧ cap c' = cap c := by
+theorem moveX_size (hs : SoundX sys p k arch G) {c c' : Cfg} {o : Option sys.L}
+    (h : sys.Move c o c') : c.ths.size ≤ c'.ths.size := by
   cases o with
-  | none => cases h; exact ⟨Nat.le_refl _, fun h => absurd h (Nat.lt_irrefl _), rfl⟩
-  | some l => exact ⟨hs.mono _ _ _ h, hs.cap _ _ _ h, hs.capInv _ _ _ h⟩
+  | none => cases h; exact Nat.le_refl _
+  | some l => exact hs.mono _ _ _ h
 
 /-- A `restrict` run is a run. -/
 theorem run_of_restrict {r : LRun sys.L} (hr : (restrict sys).Run r) : sys.Run r := fun n => by
@@ -154,54 +149,34 @@ theorem run_of_restrict {r : LRun sys.L} (hr : (restrict sys).Run r) : sys.Run r
 /-! ## §2 Runs: the thread count is monotone, bounded, eventually constant -/
 
 /-- **A1 along a run.**  Memory only grows. -/
-theorem runX_mem (hs : SoundX sys p k arch G cap) {r : LRun sys.L} (hr : sys.Run r) {n m : Nat}
+theorem runX_mem (hs : SoundX sys p k arch G) {r : LRun sys.L} (hr : sys.Run r) {n m : Nat}
     (h : n ≤ m) : MemExt (r.cfg n).mem (r.cfg m).mem := by
   induction h with
   | refl => exact Promises.Sim.MemExt.refl _
   | step _ ih => exact Promises.Sim.MemExt.trans ih (moveX_mem hs (hr _))
 
-theorem runX_coh (hs : SoundX sys p k arch G cap) {r : LRun sys.L} (hr : sys.Run r)
+theorem runX_coh (hs : SoundX sys p k arch G) {r : LRun sys.L} (hr : sys.Run r)
     (hc : CfgCoh (r.cfg 0)) : ∀ n, CfgCoh (r.cfg n)
   | 0 => hc
   | n + 1 => (moveX_coh hs (hr n) (runX_coh hs hr hc n)).1
 
 /-- **`Run_size` becomes monotone.** -/
-theorem runX_size_mono (hs : SoundX sys p k arch G cap) {r : LRun sys.L} (hr : sys.Run r)
+theorem runX_size_mono (hs : SoundX sys p k arch G) {r : LRun sys.L} (hr : sys.Run r)
     {n m : Nat} (h : n ≤ m) : (r.cfg n).ths.size ≤ (r.cfg m).ths.size := by
   induction h with
   | refl => exact Nat.le_refl _
-  | step _ ih => exact Nat.le_trans ih (moveX_size hs (hr _)).1
+  | step _ ih => exact Nat.le_trans ih (moveX_size hs (hr _))
 
-/-- The capacity is constant along a run. -/
-theorem runX_cap (hs : SoundX sys p k arch G cap) {r : LRun sys.L} (hr : sys.Run r) :
-    ∀ n, cap (r.cfg n) = cap (r.cfg 0)
-  | 0 => rfl
-  | n + 1 => ((moveX_size hs (hr n)).2.2).trans (runX_cap hs hr n)
-
-/-- **… and bounded by the capacity** (or the start, if it is above). -/
-theorem runX_size_le (hs : SoundX sys p k arch G cap) {r : LRun sys.L} (hr : sys.Run r) :
-    ∀ n, (r.cfg n).ths.size ≤ max (cap (r.cfg 0)) (r.cfg 0).ths.size
-  | 0 => Nat.le_max_right _ _
-  | n + 1 => by
-      have ih := runX_size_le hs hr n
-      have h := moveX_size hs (hr n)
-      by_cases hlt : (r.cfg n).ths.size < (r.cfg (n + 1)).ths.size
-      · have h2 := h.2.1 hlt
-        rw [runX_cap hs hr (n + 1)] at h2
-        exact Nat.le_trans h2 (Nat.le_max_left _ _)
-      · omega
-
-/-- With the start within capacity, every configuration is. -/
-theorem runX_size_cap (hs : SoundX sys p k arch G cap) {r : LRun sys.L} (hr : sys.Run r)
-    (h0 : (r.cfg 0).ths.size ≤ cap (r.cfg 0)) (n : Nat) : (r.cfg n).ths.size ≤ cap (r.cfg 0) := by
-  have := runX_size_le hs hr n
-  omega
+/-- **Finitely many spawns**: the thread count of the run is bounded.  Not implied by the machine (there is no
+thread maximum); the eventual-constancy lemmas below take it as a hypothesis. -/
+def FinGrow {L : Type} (r : LRun L) : Prop := ∃ B, ∀ n, (r.cfg n).ths.size ≤ B
 
 /-- **The thread count is eventually constant.** -/
-theorem runX_stable (hs : SoundX sys p k arch G cap) {r : LRun sys.L} (hr : sys.Run r) :
+theorem runX_stable (hs : SoundX sys p k arch G) {r : LRun sys.L} (hr : sys.Run r) (hG : FinGrow r) :
     ∃ n₀, ∀ m, n₀ ≤ m → (r.cfg m).ths.size = (r.cfg n₀).ths.size := by
-  obtain ⟨n₁, -, h⟩ := ev_const (fun m => (r.cfg m).ths.size) (max (cap (r.cfg 0)) (r.cfg 0).ths.size) _ 0 rfl
-    (fun m _ => runX_size_mono hs hr (Nat.le_succ m)) (fun m _ => runX_size_le hs hr m)
+  obtain ⟨B, hB⟩ := hG
+  obtain ⟨n₁, -, h⟩ := ev_const (fun m => (r.cfg m).ths.size) B _ 0 rfl
+    (fun m _ => runX_size_mono hs hr (Nat.le_succ m)) (fun m _ => hB m)
   exact ⟨n₁, h⟩
 
 /-- The suffix of a run from `n₀`. -/
@@ -223,17 +198,17 @@ theorem shift_run {r : LRun sys.L} (hr : sys.Run r) {n₀ : Nat}
   | none => rw [o] at h; exact h
   | some l => rw [o] at h; exact ⟨h, e⟩
 
-/-- **Every infinite run is eventually a run of the size-preserving part.** -/
-theorem eventually_restrict (hs : SoundX sys p k arch G cap) {r : LRun sys.L} (hr : sys.Run r) :
+/-- **A run with finitely many spawns is eventually a run of the size-preserving part.** -/
+theorem eventually_restrict (hs : SoundX sys p k arch G) {r : LRun sys.L} (hr : sys.Run r) (hG : FinGrow r) :
     ∃ n₀, (restrict sys).Run (shift r n₀) ∧
       ∀ m, n₀ ≤ m → (r.cfg m).ths.size = (r.cfg n₀).ths.size := by
-  obtain ⟨n₀, h⟩ := runX_stable hs hr
+  obtain ⟨n₀, h⟩ := runX_stable hs hr hG
   exact ⟨n₀, shift_run hr h, h⟩
 
-/-- **Every infinite run is eventually free of growing steps** (spawn-free). -/
-theorem ev_noGrow (hs : SoundX sys p k arch G cap) {r : LRun sys.L} (hr : sys.Run r) :
+/-- **A run with finitely many spawns is eventually free of growing steps** (spawn-free). -/
+theorem ev_noGrow (hs : SoundX sys p k arch G) {r : LRun sys.L} (hr : sys.Run r) (hG : FinGrow r) :
     Ev (fun n => ∀ i, ¬ G (r.cfg n) i (r.cfg (n + 1))) := by
-  obtain ⟨n₀, h⟩ := runX_stable hs hr
+  obtain ⟨n₀, h⟩ := runX_stable hs hr hG
   refine ⟨n₀, fun m hm i hg => ?_⟩
   have := hs.grow _ _ _ hg
   rw [h m hm, h (m + 1) (by omega)] at this
@@ -313,7 +288,7 @@ theorem fair_shift {r : LRun sys.L} {D : Nat → Option Nat} {RF : LRun sys.L �
   ext := hF.ext
 
 /-- A thread live in the run is present on a suffix of constant size. -/
-theorem live_shift (hs : SoundX sys p k arch G cap) {r : LRun sys.L} (hr : sys.Run r)
+theorem live_shift (hs : SoundX sys p k arch G) {r : LRun sys.L} (hr : sys.Run r)
     {D : Nat → Option Nat} {i n₀ : Nat}
     (hst : ∀ m, n₀ ≤ m → (r.cfg m).ths.size = (r.cfg n₀).ths.size) (hi : LiveX r D i) :
     Live (shift r n₀) D i := by
@@ -328,26 +303,26 @@ theorem live_shift (hs : SoundX sys p k arch G cap) {r : LRun sys.L} (hr : sys.R
 /-! ## §5 The run lemmas of `TermLiveMach`, lifted -/
 
 /-- A suffix point past both `n₀` and the stabilisation point. -/
-theorem stable_past (hs : SoundX sys p k arch G cap) {r : LRun sys.L} (hr : sys.Run r) (n₀ : Nat) :
+theorem stable_past (hs : SoundX sys p k arch G) {r : LRun sys.L} (hr : sys.Run r) (hG : FinGrow r) (n₀ : Nat) :
     ∃ m, n₀ ≤ m ∧ ∀ m', m ≤ m' → (r.cfg m').ths.size = (r.cfg m).ths.size := by
-  obtain ⟨n₁, h⟩ := runX_stable hs hr
+  obtain ⟨n₁, h⟩ := runX_stable hs hr hG
   refine ⟨max n₀ n₁, Nat.le_max_left _ _, fun m' hm' => ?_⟩
   rw [h m' (by omega), h (max n₀ n₁) (Nat.le_max_right _ _)]
 
-/-- **A run appends infinitely often or freezes.** -/
-theorem runX_freeze_or_grow (hs : SoundX sys p k arch G cap) {r : LRun sys.L} (hr : sys.Run r) :
+/-- **A run with finitely many spawns appends infinitely often or freezes.** -/
+theorem runX_freeze_or_grow (hs : SoundX sys p k arch G) {r : LRun sys.L} (hr : sys.Run r) (hG : FinGrow r) :
     (∃ n₀, Frozen r n₀) ∨ Often (fun n => (r.cfg n).mem.size < (r.cfg (n + 1)).mem.size) := by
-  obtain ⟨n₀, hr', -⟩ := eventually_restrict hs hr
+  obtain ⟨n₀, hr', -⟩ := eventually_restrict hs hr hG
   rcases run_freeze_or_grow (restrict_sound hs) hr' with ⟨n₁, h⟩ | h
   · exact Or.inl ⟨_, frozen_unshift h⟩
   · exact Or.inr (often_unshift
       (P := fun n => (r.cfg n).mem.size < (r.cfg (n + 1)).mem.size) h)
 
 /-- **Views settle on a frozen suffix.** -/
-theorem frozenX_noraise (hs : SoundX sys p k arch G cap) {r : LRun sys.L} (hr : sys.Run r)
+theorem frozenX_noraise (hs : SoundX sys p k arch G) {r : LRun sys.L} (hr : sys.Run r) (hG : FinGrow r)
     (hc : CfgCoh (r.cfg 0)) {n₀ : Nat} (hfz : Frozen r n₀) (i : Nat) :
     ∃ n₁, n₀ ≤ n₁ ∧ ∀ m, n₁ ≤ m → ∀ b, cohOf (r.cfg (m + 1)) i b ≤ cohOf (r.cfg m) i b := by
-  obtain ⟨m₀, hm₀, hst⟩ := stable_past hs hr n₀
+  obtain ⟨m₀, hm₀, hst⟩ := stable_past hs hr hG n₀
   obtain ⟨n₁, -, h⟩ := frozen_noraise (restrict_sound hs) (shift_run hr hst)
     (runX_coh hs hr hc (m₀ + 0)) (frozen_shift hfz hm₀) i
   refine ⟨m₀ + n₁, by omega, fun m hm b => ?_⟩
@@ -355,10 +330,10 @@ theorem frozenX_noraise (hs : SoundX sys p k arch G cap) {r : LRun sys.L} (hr : 
   exact h d (by omega) b
 
 /-- Each thread's coherence views are eventually constant on a frozen suffix. -/
-theorem frozenX_views_const (hs : SoundX sys p k arch G cap) {r : LRun sys.L} (hr : sys.Run r)
+theorem frozenX_views_const (hs : SoundX sys p k arch G) {r : LRun sys.L} (hr : sys.Run r) (hG : FinGrow r)
     (hc : CfgCoh (r.cfg 0)) {n₀ : Nat} (hfz : Frozen r n₀) (i : Nat) :
     ∃ n₁, n₀ ≤ n₁ ∧ ∀ m, n₁ ≤ m → ∀ b, cohOf (r.cfg m) i b = cohOf (r.cfg n₁) i b := by
-  obtain ⟨m₀, hm₀, hst⟩ := stable_past hs hr n₀
+  obtain ⟨m₀, hm₀, hst⟩ := stable_past hs hr hG n₀
   obtain ⟨n₁, -, h⟩ := frozen_views_const (restrict_sound hs) (shift_run hr hst)
     (runX_coh hs hr hc (m₀ + 0)) (frozen_shift hfz hm₀) i
   refine ⟨m₀ + n₁, by omega, fun m hm b => ?_⟩
@@ -366,17 +341,17 @@ theorem frozenX_views_const (hs : SoundX sys p k arch G cap) {r : LRun sys.L} (h
   exact h d (by omega) b
 
 /-- **A3 on a frozen suffix of a fair run.** -/
-theorem frozenX_stale_cas (hs : SoundX sys p k arch G cap) {r : LRun sys.L} (hr : sys.Run r)
+theorem frozenX_stale_cas (hs : SoundX sys p k arch G) {r : LRun sys.L} (hr : sys.Run r) (hG : FinGrow r)
     (hc : CfgCoh (r.cfg 0)) {D : Nat → Option Nat} {RF : LRun sys.L → Prop}
     (hF : FairX sys r D RF) {i : Nat} (hi : LiveX r D i) {n₀ : Nat} (hfz : Frozen r n₀) :
     Ev (fun n => ¬ FreshCas (r.cfg n) i) := by
-  obtain ⟨m₀, hm₀, hst⟩ := stable_past hs hr n₀
+  obtain ⟨m₀, hm₀, hst⟩ := stable_past hs hr hG n₀
   exact ev_unshift (P := fun n => ¬ FreshCas (r.cfg n) i)
     (frozen_stale_cas (restrict_sound hs) (shift_run hr hst) (runX_coh hs hr hc (m₀ + 0))
       (fair_shift hF m₀) (live_shift hs hr hst hi) (frozen_shift hfz hm₀))
 
 /-- **A4 on a frozen suffix.** -/
-theorem frozenX_load_stale (hs : SoundX sys p k arch G cap) {r : LRun sys.L} (hr : sys.Run r)
+theorem frozenX_load_stale (hs : SoundX sys p k arch G) {r : LRun sys.L} (hr : sys.Run r) (hG : FinGrow r)
     (hc : CfgCoh (r.cfg 0)) {n₀ : Nat} (hfz : Frozen r n₀) (i : Nat) :
     ∃ n₁, n₀ ≤ n₁ ∧ ∀ m, n₁ ≤ m → r.lbl m = some (sys.thr i) →
       ∀ (th : TTh) (x : String) (acq : Bool) (a : At) (e : Expr) (t : Ty) (pw : Word) (μ : Mode)
@@ -386,7 +361,7 @@ theorem frozenX_load_stale (hs : SoundX sys p k arch G cap) {r : LRun sys.L} (hr
       accs u = some [.one] →
       ∃ th1 t' w, (r.cfg (m + 1)).ths[i]? = some th1 ∧ th1.env.head? = some (x, t', [w]) ∧
         w.rts ≤ th.vs.coh b := by
-  obtain ⟨m₀, hm₀, hst⟩ := stable_past hs hr n₀
+  obtain ⟨m₀, hm₀, hst⟩ := stable_past hs hr hG n₀
   obtain ⟨n₁, -, h⟩ := frozen_load_stale (restrict_sound hs) (shift_run hr hst)
     (runX_coh hs hr hc (m₀ + 0)) (frozen_shift hfz hm₀) i
   refine ⟨m₀ + n₁, by omega, fun m hm => ?_⟩
@@ -396,7 +371,7 @@ theorem frozenX_load_stale (hs : SoundX sys p k arch G cap) {r : LRun sys.L} (hr
 /-! ## §6 The explorer bridge for a growing system -/
 
 /-- Along a walk of steps of `sys` the thread count does not go down. -/
-theorem chain_size (hs : SoundX sys p k arch G cap) {E : List Edge}
+theorem chain_size (hs : SoundX sys p k arch G) {E : List Edge}
     (hE : ∀ e ∈ E, sys.S e.2.1 (sys.thr e.1) e.2.2) {c d : Cfg} {L : List Edge}
     (h : Chain E c L d) : c.ths.size ≤ d.ths.size := by
   induction h with
@@ -407,7 +382,7 @@ theorem chain_size (hs : SoundX sys p k arch G cap) {E : List Edge}
 
 /-- A class of `sys` (closed under every thread label, growing steps
 included) is a class of `restrict`: none of its edges grows. -/
-theorem classHyp_restrict (hs : SoundX sys p k arch G cap) {C : List Cfg} {E : List Edge}
+theorem classHyp_restrict (hs : SoundX sys p k arch G) {C : List Cfg} {E : List Edge}
     {c₀ : Cfg} {i : Nat} (h : ClassHyp sys C E c₀ i) : ClassHyp (restrict sys) C E c₀ i where
   edge e he := by
     obtain ⟨hS, h1, h2, hne⟩ := h.edge e he
@@ -422,7 +397,7 @@ theorem classHyp_restrict (hs : SoundX sys p k arch G cap) {C : List Cfg} {E : L
   guard := h.guard
 
 /-- **The explorer's class is a fair run** of the growing system. -/
-theorem class_runX (hs : SoundX sys p k arch G cap) {C : List Cfg} {E : List Edge} {c₀ : Cfg}
+theorem class_runX (hs : SoundX sys p k arch G) {C : List Cfg} {E : List Edge} {c₀ : Cfg}
     {i : Nat} (h : ClassHyp sys C E c₀ i) :
     ∃ r : LRun sys.L, sys.Run r ∧ r.cfg 0 = c₀ ∧ (∀ n, r.cfg n ∈ C) ∧
       CrashOK sys r (crashAt i) ∧ FairX sys r (crashAt i) (fun _ => True) ∧
@@ -454,19 +429,19 @@ inductive ReachS (sys : LSys) : Cfg → Cfg → Prop
   | refl (c : Cfg) : ReachS sys c c
   | step {c c' c'' : Cfg} (l : sys.L) : sys.S c l c' → ReachS sys c' c'' → ReachS sys c c''
 
-theorem reachS_mem (hs : SoundX sys p k arch G cap) {c c' : Cfg} (h : ReachS sys c c') :
+theorem reachS_mem (hs : SoundX sys p k arch G) {c c' : Cfg} (h : ReachS sys c c') :
     MemExt c.mem c'.mem := by
   induction h with
   | refl => exact Promises.Sim.MemExt.refl _
   | step l hS _ ih => exact Promises.Sim.MemExt.trans (hs.mem _ _ _ hS) ih
 
-theorem reachS_size (hs : SoundX sys p k arch G cap) {c c' : Cfg} (h : ReachS sys c c') :
+theorem reachS_size (hs : SoundX sys p k arch G) {c c' : Cfg} (h : ReachS sys c c') :
     c.ths.size ≤ c'.ths.size := by
   induction h with
   | refl => exact Nat.le_refl _
   | step l hS _ ih => exact Nat.le_trans (hs.mono _ _ _ hS) ih
 
-theorem reachS_coh (hs : SoundX sys p k arch G cap) {c c' : Cfg} (h : ReachS sys c c')
+theorem reachS_coh (hs : SoundX sys p k arch G) {c c' : Cfg} (h : ReachS sys c c')
     (hc : CfgCoh c) : CfgCoh c' ∧ CohLeX c c' := by
   induction h with
   | refl => exact ⟨hc, CohLeX.refl _⟩
@@ -476,18 +451,18 @@ theorem reachS_coh (hs : SoundX sys p k arch G cap) {c c' : Cfg} (h : ReachS sys
       exact ⟨h2, l1.trans l2⟩
 
 /-- **A2.**  Two configurations that reach each other have the same memory. -/
-theorem reachS_mem_eq (hs : SoundX sys p k arch G cap) {c c' : Cfg} (h : ReachS sys c c')
+theorem reachS_mem_eq (hs : SoundX sys p k arch G) {c c' : Cfg} (h : ReachS sys c c')
     (h' : ReachS sys c' c) : c'.mem = c.mem :=
   (memExt_antisymm (reachS_mem hs h) (reachS_mem hs h')).symm
 
 /-- … and the same thread count: no growing step inside a class. -/
-theorem reachS_size_eq (hs : SoundX sys p k arch G cap) {c c' : Cfg} (h : ReachS sys c c')
+theorem reachS_size_eq (hs : SoundX sys p k arch G) {c c' : Cfg} (h : ReachS sys c c')
     (h' : ReachS sys c' c) : c'.ths.size = c.ths.size :=
   Nat.le_antisymm (reachS_size hs h') (reachS_size hs h)
 
 /-- Views are constant on a class (`TermLiveProps.class_coh_eq` for a growing
 system). -/
-theorem classS_coh_eq (hs : SoundX sys p k arch G cap) {c c' : Cfg} (h : ReachS sys c c')
+theorem classS_coh_eq (hs : SoundX sys p k arch G) {c c' : Cfg} (h : ReachS sys c c')
     (h' : ReachS sys c' c) (hc : CfgCoh c) :
     c.ths.size = c'.ths.size ∧ ∀ (i : Nat) (th th' : TTh), c.ths[i]? = some th →
       c'.ths[i]? = some th' → ∀ b, th.vs.coh b = th'.vs.coh b := by
@@ -518,7 +493,7 @@ theorem livelockX_of_livelock {r : LRun sys.L} {D : Nat → Option Nat} (h : Liv
   ⟨n₀, hf, i, liveX_of_live hi, ho⟩
 
 /-- **An induced livelock lives on the constant-size suffix.** -/
-theorem inducedX_iff_shift (hs : SoundX sys p k arch G cap) {r : LRun sys.L} (hr : sys.Run r)
+theorem inducedX_iff_shift (hs : SoundX sys p k arch G) {r : LRun sys.L} (hr : sys.Run r)
     {hv : HoldView} {D : Nat → Option Nat} {n₀ : Nat}
     (hst : ∀ m, n₀ ≤ m → (r.cfg m).ths.size = (r.cfg n₀).ths.size) :
     InducedX sys hv r D ↔ Induced (restrict sys) hv (shift r n₀) D := by
@@ -572,8 +547,6 @@ end Grow
 #print axioms restrict_sound
 #print axioms soundX_of_sound
 #print axioms runX_size_mono
-#print axioms runX_cap
-#print axioms runX_size_le
 #print axioms runX_stable
 #print axioms eventually_restrict
 #print axioms ev_noGrow
@@ -602,7 +575,6 @@ end TermLiveGrow
 #print axioms TermLiveGrow.run_of_restrict
 #print axioms TermLiveGrow.runX_mem
 #print axioms TermLiveGrow.runX_coh
-#print axioms TermLiveGrow.runX_size_cap
 #print axioms TermLiveGrow.shift_run
 #print axioms TermLiveGrow.ev_unshift
 #print axioms TermLiveGrow.ev_shift

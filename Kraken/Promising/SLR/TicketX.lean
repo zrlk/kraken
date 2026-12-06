@@ -268,7 +268,7 @@ below `D.N` and the write is `XFresh`. -/
 theorem CountInv.xFresh_of_atomic {c : Config I} (h : D.CountInv c) {tid : Nat} {tr : Time} {old new : Val}
     (hrd : c.mem.read? D.x tr = some old) (hat : c.mem.atomic D.x tid tr (c.mem.last + 1) = true)
     (hown : ∀ ts w, c.mem.get? ts = some w → w.loc = D.x → w.tid ≠ tid) (hj : tid < c.threads.size)
-    (hnew : new.toNat = old.toNat + 1) : old.toNat < D.N ∧ D.XFresh c.mem ⟨D.x, new, tid⟩ := by
+    (hnew : new.toNat = old.toNat + 1) : old.toNat < D.N ∧ D.XFresh c.mem ⟨D.x, new, tid, none⟩ := by
   obtain ⟨hlt, hr⟩ := h.old_lt hrd hj fun ts w _ hw hl => hown ts w hw hl
   refine ⟨hlt, fun _ => ⟨?_, fun ts w hw hl => hown ts w hw hl⟩⟩
   have htr := lc_read?_le_last hrd
@@ -286,10 +286,10 @@ theorem CountInv.xFresh_of_atomic {c : Config I} (h : D.CountInv c) {tid : Nat} 
 message to `x` of thread `tid`, so its only one): the read `tr < tw` is
 below `D.N`. -/
 theorem CountInv.old_lt_fulfil {c : Config I} (h : D.CountInv c) {tid : Nat} {tr tw : Time} {old new : Val}
-    (hrd : c.mem.read? D.x tr = some old) (htr : tr < tw) (hget : c.mem.get? tw = some ⟨D.x, new, tid⟩)
+    (hrd : c.mem.read? D.x tr = some old) (htr : tr < tw) (hget : c.mem.get? tw = some ⟨D.x, new, tid, none⟩)
     (hj : tid < c.threads.size) : old.toNat < D.N :=
   (h.old_lt hrd hj fun ts w hle hw hl he => by
-    have := h.wdist ts tw w ⟨D.x, new, tid⟩ hw hget hl rfl he
+    have := h.wdist ts tw w ⟨D.x, new, tid, none⟩ hw hget hl rfl he
     omega_t).1
 
 /-! ## The dispenser invariant across ghost steps -/

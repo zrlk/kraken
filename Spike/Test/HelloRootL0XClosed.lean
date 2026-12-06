@@ -14,7 +14,7 @@ The one hypothesis is the loader's parse `hparse` (`Parse`). The run, its state 
 283 instructions of thread 0 (`HelloRootL0XClosedC1` … `C8`), the shared memory the write chain `M233` (the
 `lock xadd` at step 64, the header store at 103, the stack lock's `xchg`/load/store at 160–177, the pool's `xadd`
 at 182, the take at 202, the TCB stores at 218–233) and the kernel state `X1` (the take's range held). The state
-`s283` is `scc_rt_alloc`'s `lock xaddq %rax, (%rcx)` on the counter `scc_rt_heap_use` (`4225760`) for
+`s283` is `scc_rt_alloc`'s `lock xaddq %rax, (%rcx)` on the counter `scc_rt_heap_use` (`4227344`) for
 `wc_rodata`'s buffer.
 
 **How the context is derived** (not assumed): `hello_root_final` (the root's obligations at `layoutEX_e`) gives
@@ -40,12 +40,14 @@ The names `s283`, `run283`, `M233`, … are the step and write indices of the re
 shared write at step 233); they hold at the current hello layout too.
 
 **Regeneration**: the run chunks are generated (`Spike/Tools/fwdgen/`); the numerals here (`s283`'s address and
-registers, the return-address slot `72039096` and its value `4203222`, the counter `4225760`, `.Lwc_main.x0`'s
+registers, the return-address slot `72040680` and its value `4203222`, the counter `4227344`, `.Lwc_main.x0`'s
 address) are the reference run's and move with the layout.
 -/
 import Spike.Test.HelloRootL0XClosedC8
 import Spike.Test.HelloRootL0XInh
 import Spike.Lib.X64HelloRootFinal
+
+variable {lbs : Nat}
 
 namespace Spike.Test.HelloRootL0XClosed
 
@@ -77,17 +79,17 @@ local notation "OX" => Spike.Lib.X64.HelloPh.ownGHXW (Ly) (Spike.Lib.X64.Rt.Rese
 
 set_option hygiene false in
 /-- main's frame. -/
-local notation "FR" => Spike.Lib.X64HelloRdCf.frH Spike.Lib.X64.HelloPh.C0S.c0S.env
+local notation "FR" => Spike.Lib.X64HelloRdCf.frH (Spike.Lib.X64.HelloPh.C0S.c0S Spike.Lib.X64HelloSrc.helloLbs).env
 
 set_option hygiene false in
 /-- The root's reference memory side at `OX`. -/
-local notation "REF" => Spike.Lib.X64.HelloPh.LandRU.refHg (asm := SccCode.helloAsm) HP I0 Entry.linux
+local notation "REF" => Spike.Lib.X64.HelloPh.LandRU.refHg Spike.Lib.X64HelloSrc.helloLbs (asm := SccCode.helloAsm) HP I0 Entry.linux
   (fun _ => True) (fun _ => 0) (OX)
 
 set_option hygiene false in
 /-- The root's level-0 context at `OX` (`RootLit`'s `CR`). -/
 local notation "CTX" => Spike.Lib.X64.HelloPh.RootUL.CtxU HP I0
-  (Spike.Lib.X64.HelloPh.LandRU.CtxRdHg (asm := SccCode.helloAsm) HP I0 Entry.linux (fun _ => True) (fun _ => 0)
+  (Spike.Lib.X64.HelloPh.LandRU.CtxRdHg Spike.Lib.X64HelloSrc.helloLbs (asm := SccCode.helloAsm) HP I0 Entry.linux (fun _ => True) (fun _ => 0)
     (OX))
 
 /-- A budget with the allocator's cells (`hello_root_final`'s `hB`, by `rfl`). -/
@@ -109,25 +111,25 @@ theorem run283 (hparse : Parse) :
   exact ⟨d, hr, hs, hm, hx⟩
 
 /-- **`s283`'s instruction**: `lock xaddq %rax, (%rcx)`, a locked read-modify-write of the counter word
-`⟨4225760, 8⟩` (`%rcx = 4225760`, unmapped in private memory). -/
+`⟨4227344, 8⟩` (`%rcx = 4227344`, unmapped in private memory). -/
 theorem exec283 : ∃ (k : Kraken.RmwKind) (op : Val → Option Val) (g : Val → State),
-    isa.exec s283 = some (.rmw k false ⟨4225760#64, 8⟩ op fun v => .done (g v)) := by
+    isa.exec s283 = some (.rmw k false ⟨4227344#64, 8⟩ op fun v => .done (g v)) := by
   have he := exec_xadd (cellM 104 4198726 rfl rfl (by decide +kernel) R283 F_100010 (stores B2 N280))
-    (a := 4225760#64) ((eaddr_reg_disp _ _ _ _).trans (by decide))
-    ((loadInt_look_none (B := B2) (L := N280) (b := 4225760#64) (by decide) (by decide) (by decide)).trans
+    (a := 4227344#64) ((eaddr_reg_disp _ _ _ _).trans (by decide))
+    ((loadInt_look_none (B := B2) (L := N280) (b := 4227344#64) (by decide) (by decide) (by decide)).trans
       ((copy_out (by decide) (by decide) (by decide)).trans
-        ((loadInt_look_none (B := Ent) (L := Llast) (b := 4225760#64) (by decide) (by decide)
+        ((loadInt_look_none (B := Ent) (L := Llast) (b := 4227344#64) (by decide) (by decide)
           (by decide)).trans (ent_none (by decide)))))
   rw [access_agrees (Spike.Lib.X64.agrees_of_decls (decls_mk _ _ _ _) _ 8)] at he
   exact ⟨_, _, _, he⟩
 
 /-- **`s283` writes the counter word.** -/
-theorem wrAt283 : WrAt s283 ⟨4225760#64, 8⟩ :=
+theorem wrAt283 : WrAt s283 ⟨4227344#64, 8⟩ :=
   let ⟨_, _, _, he⟩ := exec283
   .inr ⟨_, _, _, he⟩
 
 /-- `s283`'s return-address slot (`%rbp + 8`) holds `.Lwc_rodata.x0` (`4203222`). -/
-theorem ra283 : Mem.loadInt (stores B2 N280) 72039096#64 8 = some ((4203222#64).toNat : Int) :=
+theorem ra283 : Mem.loadInt (stores B2 N280) 72040680#64 8 = some ((4203222#64).toNat : Int) :=
   loadInt_look (by decide) (by decide) (by decide)
 
 /-- `.Lwc_main.x0`, `wc_main`'s return from its box allocation. -/
@@ -135,9 +137,9 @@ theorem lab__Lwc_main_x0 :
     (_root_.Executable.labels st0.exe).label ".Lwc_main.x0" = Int64.ofNat 4203741 :=
   Scc.Cert.Rt.X64.label_threadAt_of_codeLabel habove (by decide +kernel)
 
-/-- The arena's counter word is `scc_rt_heap_use`'s (`4225760`). -/
+/-- The arena's counter word is `scc_rt_heap_use`'s (`4227344`). -/
 theorem ctrLoc_eq : (Spike.Lib.X64.WakeOD.arW HP (Spike.Lib.X64.HelloImms.immsH Λe I0)).ctrLoc =
-    ⟨4225760#64, 8⟩ := by
+    ⟨4227344#64, 8⟩ := by
   decide +kernel
 
 /-- The load and the marks do not read the layout's immediates. -/
@@ -196,16 +198,16 @@ theorem reach283 (hparse : Parse) :
           ⟨⟨ms0, R, F, q, -, ⟨-, -, σC, m1, σ1, -, hR, -, hra⟩, -, hAt⟩, -⟩ |
             ⟨-, Lnd, -, kr, A, V, s', x, a, ty, e, w, wold, old, -, hex, -⟩
         · obtain ⟨hexe, -, -, -, σ, hA, -, ⟨-, ⟨hs0, -⟩, -⟩, -⟩ := hAt
-          have hrbp : R.addr (-8) = 72039088#64 := by
+          have hrbp : R.addr (-8) = 72040672#64 := by
             rw [← hA.so .rbp (-8) rfl, ← hA.regs]; rfl
-          have h8 : R.addr 0 = 72039096#64 := by
+          have h8 : R.addr 0 = 72040680#64 := by
             have := Spike.Lib.Region.addr_add8 R (-8)
             rw [hrbp] at this
             exact this.symm.trans (by decide)
           have hoff : R.Off 0 := by subst hR; exact ⟨rfl, by decide, by decide⟩
           obtain ⟨j, hj, hjv⟩ := hA.slot 0 hoff
           rw [h8] at hj
-          change Mem.loadInt (stores B2 N280) 72039096#64 8 = some j at hj
+          change Mem.loadInt (stores B2 N280) 72040680#64 8 = some j at hj
           rw [ra283] at hj
           cases hj
           have hexe' : st0.exe = (Ly).exe := hexe
@@ -252,8 +254,8 @@ set_option hygiene false in
 /-- `HLandRdUg … OX`'s antecedent at the frames `fs` (`HelloRootL0XInh`'s `ANT`). -/
 local notation "ANT" => fun (fs : List TermRun.Frame) (s : State) (c : Spike.Lib.Ctl) =>
   ∃ (ms0 : Spike.Lib.MemSide isa) (R : Spike.Lib.Region) (F : MachineData → Prop) (q : Spike.Lib.X64.Alloc.Call),
-    ms0 = { Spike.Lib.X64.HelloPh.LandRU.refHg (asm := SccCode.helloAsm) HP I0 Entry.linux (fun _ => True)
-      (fun _ => 0) (OX) fs with xa := ms0.xa } ∧ Spike.Lib.X64.HelloPh.Land.GcRdH HP I0 fs ms0 R F q ∧
+    ms0 = { Spike.Lib.X64.HelloPh.LandRU.refHg Spike.Lib.X64HelloSrc.helloLbs (asm := SccCode.helloAsm) HP I0 Entry.linux (fun _ => True)
+      (fun _ => 0) (OX) fs with xa := ms0.xa } ∧ Spike.Lib.X64.HelloPh.Land.GcRdH Spike.Lib.X64HelloSrc.helloLbs HP I0 fs ms0 R F q ∧
       Spike.Lib.X64.HelloPh.Land.CtrOkS ms0 (_root_.Executable.labels (Ly).exe).label R F q ∧
       Spike.Lib.X64.At (Ly).exe (Ly).endPc R F
         (Spike.Lib.X64.Alloc.N (_root_.Executable.labels (Ly).exe).label ms0 q .c2) s c ∧
@@ -270,7 +272,7 @@ theorem landRdUg_OX_closed (hparse : Parse) :
       Spike.Lib.X64ConsumerA.CtrRow (REF [FR])
         (fun s' c' => Spike.Lib.X64ConsumerA.PendA Spike.Lib.X64HelloSrc.helloSrc
           (fun _ _ s c fs => (ANT) fs s c)
-          (Spike.Lib.X64WakeLoadT.L0T (Ly).Λ) (Spike.Lib.X64WakeLoadT.ls0T (fun _ => 0)) s' c' [FR]) s c := by
+          (Spike.Lib.X64WakeLoadT.L0T Spike.Lib.X64HelloSrc.helloLbs (Ly).Λ) (Spike.Lib.X64WakeLoadT.ls0T Spike.Lib.X64HelloSrc.helloLbs (fun _ => 0)) s' c' [FR]) s c := by
   obtain ⟨t0', tr, t, s, c, hl, hr, ht, hs, hm, hx, ⟨hC, htp⟩, hu⟩ := ctxU_OX_closed hparse
   have hpa := (Scc.Cert.Link.X64.parsed_of_parsesTo hparse).1
   exact ⟨t0', tr, t, s, c, hl, hr, ht, hs, hm, hx,

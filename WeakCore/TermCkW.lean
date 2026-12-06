@@ -111,14 +111,31 @@ theorem checkW_sound (p : Prog) : ∀ (e : Expr) (cx : Cx), checkW p cx e = .ok 
       try dsimp only at h
       split at h
       · rename_i μ u
-        simp only [bind_ok_iff] at h
-        obtain ⟨_, h2, c₂, h3, h4⟩ := h
-        exact .ifnull h1 (ih₁ c₁ h2) h3 (ih₂ c₂ h4)
+        split at h
+        · rename_i n τ
+          simp only [bind_ok_iff] at h
+          obtain ⟨_, h2, c₂, h3, h4⟩ := h
+          exact .ifnullDevArr h1 (ih₁ c₁ h2) h3 (ih₂ c₂ h4)
+        · rename_i hnd
+          -- the plain arm's refusal of a dev target that is not arrFree
+          split at h
+          · simp at h
+          · rename_i hdv
+            simp only [bind_ok_iff] at h
+            first
+            | (obtain ⟨_, h2, c₂, h3, h4⟩ := h
+               exact .ifnull h1 (fun hd => by subst hd; first | simpa using hdv | (cases hA : u.arrFree <;> simp_all)) (ih₁ c₁ h2) h3 (ih₂ c₂ h4))
+            | (obtain ⟨_, -, _, h2, c₂, h3, h4⟩ := h
+               exact .ifnull h1 (fun hd => by subst hd; first | simpa using hdv | (cases hA : u.arrFree <;> simp_all)) (ih₁ c₁ h2) h3 (ih₂ c₂ h4))
       · simp at h
   | parity a k ev od ihe iho =>
     intro cx h
     cases checkW_inv_parity h with
     | parity h1 h2 h3 h4 => exact .parity h1 h2 (ihe _ h3) (iho _ h4)
+  | iflt a b x lt ge ihl ihg =>
+    intro cx h
+    cases checkW_inv_iflt h with
+    | iflt h1 h2 h3 h4 h5 h6 h7 h8 h9 => exact .iflt h1 h2 h3 h4 h5 h6 (ihl _ h7) h8 (ihg _ h9)
   | ifeq a b yes no ihy ihn =>
     intro cx h
     cases checkW_inv_ifeq h with

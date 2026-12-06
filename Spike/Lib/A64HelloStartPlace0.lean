@@ -138,7 +138,7 @@ theorem hello_rd_place0 {E : Scc.Sem.Entry} (hE : E.Ok (Ly).Λ)
       (mF (swR v (-Lsw) 0) (FS (Ly) RS Lsw 0#64 v) m0 σC) ((MSF) [fr]) (mRdJ0 J' σC) (J1 σC))
     (hloc : ∀ σC σ c, mRdJ0 J' σC σ c → ∃ c', LocalRun pS c c' ∧ J1 σC σ c')
     (hq : ∀ σC σ c, J1 σC σ c → ∃ q : Call, q.OK ((MSF) [fr]) (Ly).lab ∧ q.c0 = c ∧
-      q.h = 257#64 ∧ q.k = 2#64 ∧ q.u ((MSF) [fr]) = 3#64)
+      q.h = 271#64 ∧ q.k = 2#64 ∧ q.u ((MSF) [fr]) = 3#64)
     (hxa : ∀ v m0 σC, ∀ q : AG ((MSF) [fr]) (Ly).lab, ∀ F' : MachineData → Prop,
       (∀ m, F' m → mF (swR v (-Lsw) 0) (FS (Ly) RS Lsw 0#64 v) m0 σC m) →
       (∀ m, F' m → ∃ mC σ c, Spike.Lib.A64.Flow.Abs (mR (swR v (-Lsw) 0)) ⟨-48, []⟩ mC σ ∧

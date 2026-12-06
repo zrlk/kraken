@@ -25,6 +25,8 @@ import Spike.Lib.X64HelloWorkerRR
 import Spike.Lib.X64WakeAbOffW
 import Spike.Lib.X64SiteOfPlaceW
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloCompatI
 
 open CoreLang CoreTerm
@@ -101,13 +103,13 @@ variable {ι : Type} (endPc : Int64) (SR : ι → SpawnRec)
 theorem hC_IP (ho : o.prog = SccCode.helloCells) (hpa : Scc.Sem.X64.cellsOf asm = some o.prog)
     (hend : endPc = endOf (RuntimeLayout.ofPlaceWX hp i).exe SccCode.helloCells (RuntimeLayout.ofPlaceWX hp i).pfx)
     (cwv : ∀ w, (cw w).val = .loc (cS w) 0)
-    (pass : X64HelloW1.PassH
+    (pass : X64HelloW1.PassH lbs
       (X64HelloWorkerRR.helloDR (RuntimeLayout.ofPlaceWX hp i).exe endPc SR lbl ms P Z X hK hseg cw bufL nB mB)
       passT)
     (hcov1 : ∀ w s fs L v, (L, v) ∈ (ms w fs).own s → (Pa w).cov 1 L)
     (hdisj : ∀ w s0 s fs L v v', (L, v) ∈ (M.ms w).own s0 → (L, v') ∈ (ms w fs).own s → False) :
-    X64HelloW1.WCompatH
-      (X64HelloWorkerRR.QIR (RuntimeLayout.ofPlaceWX hp i).exe endPc SR lbl ms P Z X hK hseg cw bufL nB mB arch R1
+    X64HelloW1.WCompatH lbs
+      (X64HelloWorkerRR.QIR lbs (RuntimeLayout.ofPlaceWX hp i).exe endPc SR lbl ms P Z X hK hseg cw bufL nB mB arch R1
         cT cS pT Pa G passT M r0 r1)
       (X64HelloWorkerRR.helloDR (RuntimeLayout.ofPlaceWX hp i).exe endPc SR lbl ms P Z X hK hseg cw bufL nB mB)
       (μP hp i H E asm) (RuntimeLayout.ofPlaceWX hp i).Λ arch
@@ -145,7 +147,7 @@ theorem hC0P (hpa : Scc.Sem.X64.cellsOf asm = some o.prog)
     (hnp : ∀ w x (t : Thread isa) mem, (Pa w).noProm t.st →
       CertOkC Arch.tso (certSem abi Arch.tso (μP hp i H E asm) x 0) 0 t mem → t.prom = []) :
     X64WakeM0.WCompat0
-      (helloQ arch R1 ι SR cT cS pT Pa G passT
+      (helloQ lbs arch R1 ι SR cT cS pT Pa G passT
         (helloM (fun w => (SR w).lbl) (fun w => (SR w).lsize) ms cw (RuntimeLayout.ofPlaceWX hp i).lab
           (RuntimeLayout.ofPlaceWX hp i).exe (RuntimeLayout.ofPlaceWX hp i).Λ (μP hp i H E asm) (hoffP hp i hpa))
         D r0 r1)

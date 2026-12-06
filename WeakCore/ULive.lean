@@ -212,20 +212,20 @@ def umstep (U : UProg) (k : Promises.Knobs) (arch : Arch) (u : UCfg) : Nat × Bo
       UCertified U k arch (uPromise u i a v w) i ∧ u' = uPromise u i a v w
 
 /-- Thread `i` of `u` spawns (`SpawnBy` over U configurations). -/
-def USpawnBy (_U : UProg) (_k : Promises.Knobs) (_arch : Arch) (cap : Nat) (u : UCfg) (i : Nat) (u' : UCfg) :
+def USpawnBy (_U : UProg) (_k : Promises.Knobs) (_arch : Arch) (u : UCfg) (i : Nat) (u' : UCfg) :
     Prop :=
   (∃ (x f : String) (a : At) (T : Ty) (ts : List Ty) (j : Nat) (e : UExpr) (th : UTTh) (rt : Ty) (ws : List Word),
-    u.ths[i]? = some th ∧ layer th.ctr th.term = .letOp x (.spawn f a T ts) j e ∧ th.promises = [] ∧
-    u.ths.size < cap ∧ evalAt th.env a = some (rt, ws) ∧ u' = uSpawnCfg u i th x e j f ts T ws) ∨
+    u.ths[i]? = some th ∧ layer th.ctr th.term = .letOp x (.tcall .spawn f [] a T ts) j e ∧ th.promises = [] ∧
+    evalAt th.env a = some (rt, ws) ∧ u' = uSpawnCfg u i th x e j f ts T ws) ∨
   ∃ (x f : String) (is : List String) (a : At) (T : Ty) (ts : List Ty) (j : Nat) (e : UExpr) (th : UTTh)
     (d : Decl) (rt : Ty) (ws : List Word),
-    u.ths[i]? = some th ∧ layer th.ctr th.term = .letOp x (.spawnI f is a T ts) j e ∧ th.promises = [] ∧
-    u.ths.size < cap ∧ (elabProg _U).find? (·.name == f) = some d ∧ evalAt th.env a = some (rt, ws) ∧
+    u.ths[i]? = some th ∧ layer th.ctr th.term = .letOp x (.tcall .spawnI f is a T ts) j e ∧ th.promises = [] ∧
+    (elabProg _U).find? (·.name == f) = some d ∧ evalAt th.env a = some (rt, ws) ∧
     u' = uSpawnCfgI u i th x e j d ts ws
 
 /-- `mstepX` over U configurations. -/
-def umstepX (U : UProg) (k : Promises.Knobs) (arch : Arch) (cap : Nat) (u : UCfg) : Nat × Bool → UCfg → Prop
-  | (i, true), u' => umstep U k arch u (i, true) u' ∨ USpawnBy U k arch cap u i u'
+def umstepX (U : UProg) (k : Promises.Knobs) (arch : Arch) (u : UCfg) : Nat × Bool → UCfg → Prop
+  | (i, true), u' => umstep U k arch u (i, true) u' ∨ USpawnBy U k arch u i u'
   | (i, false), u' => umstep U k arch u (i, false) u'
 
 /-- The core configurations that are images of hygienic U configurations. -/
@@ -239,17 +239,17 @@ def machineU (U : UProg) (k : Promises.Knobs) (arch : Arch) : LSys where
   actor l := some l.1
   thr i := (i, true)
 
-/-- The U spawn machine at capacity `cap`. -/
-def machineXU (U : UProg) (k : Promises.Knobs) (arch : Arch) (cap : Nat) : LSys where
+/-- The U spawn machine (no thread maximum). -/
+def machineXU (U : UProg) (k : Promises.Knobs) (arch : Arch) : LSys where
   L := Nat × Bool
-  S c l c' := ∃ u u', UInv U u ∧ c = toCoreCfg u ∧ c' = toCoreCfg u' ∧ umstepX U k arch cap u l u'
+  S c l c' := ∃ u u', UInv U u ∧ c = toCoreCfg u ∧ c' = toCoreCfg u' ∧ umstepX U k arch u l u'
   actor l := some l.1
   thr i := (i, true)
 
-/-- The U spawn machine at the source configuration's own capacity (`machineXC`). -/
+/-- The U spawn machine of `machineXC`: the same machine as `machineXU`, with no thread maximum. -/
 def machineXCU (U : UProg) (k : Promises.Knobs) (arch : Arch) : LSys where
   L := Nat × Bool
-  S c l c' := ∃ u u', UInv U u ∧ c = toCoreCfg u ∧ c' = toCoreCfg u' ∧ umstepX U k arch u.cap u l u'
+  S c l c' := ∃ u u', UInv U u ∧ c = toCoreCfg u ∧ c' = toCoreCfg u' ∧ umstepX U k arch u l u'
   actor l := some l.1
   thr i := (i, true)
 
@@ -281,23 +281,21 @@ theorem umstep.ofCore {u : UCfg} {l : Nat × Bool} {d : Cfg} (h : mstep (elabPro
     refine ⟨uPromise u i a v w, ⟨a, v, w, by simpa using hi, by simpa using hw, ?_, rfl⟩, promise_elab u i a v w⟩
     rw [uCertified_iff, ← promise_elab]; exact hc
 
-theorem USpawnBy.toCore {cap : Nat} {u u' : UCfg} {i : Nat} (h : USpawnBy U k arch cap u i u') :
-    SpawnBy (elabProg U) k arch cap (toCoreCfg u) i (toCoreCfg u') := by
-  rcases h with ⟨x, f, a, T, ts, j, e, th, rt, ws, hth, hl, hp, hcap, hev, rfl⟩ |
-    ⟨x, f, is, a, T, ts, j, e, th, d, rt, ws, hth, hl, hp, hcap, hfd, hev, rfl⟩
-  · refine .inl ⟨x, f, a, T, ts, elabT j e, toCoreTh th, rt, ws, by rw [toCoreCfg_get, hth]; rfl, ?_, hp,
-      by simpa using hcap, hev, spawnCfg_elab u i th x e j f ts T ws⟩
+theorem USpawnBy.toCore {u u' : UCfg} {i : Nat} (h : USpawnBy U k arch u i u') :
+    SpawnBy (elabProg U) k arch (toCoreCfg u) i (toCoreCfg u') := by
+  rcases h with ⟨x, f, a, T, ts, j, e, th, rt, ws, hth, hl, hp, hev, rfl⟩ |
+    ⟨x, f, is, a, T, ts, j, e, th, d, rt, ws, hth, hl, hp, hfd, hev, rfl⟩
+  · refine .inl ⟨x, f, a, T, ts, elabT j e, toCoreTh th, rt, ws, by rw [toCoreCfg_get, hth]; rfl, ?_, hp, hev, spawnCfg_elab u i th x e j f ts T ws⟩
     show elabT th.ctr th.term = _
     rw [elab_layer, hl]; rfl
-  · refine .inr ⟨x, f, is, a, T, ts, elabT j e, toCoreTh th, d, rt, ws, by rw [toCoreCfg_get, hth]; rfl, ?_, hp,
-      by simpa using hcap, hfd, hev, spawnCfgI_elab u i th x e j d ts ws⟩
+  · refine .inr ⟨x, f, is, a, T, ts, elabT j e, toCoreTh th, d, rt, ws, by rw [toCoreCfg_get, hth]; rfl, ?_, hp, hfd, hev, spawnCfgI_elab u i th x e j d ts ws⟩
     show elabT th.ctr th.term = _
     rw [elab_layer, hl]; rfl
 
-theorem USpawnBy.ofCore {cap : Nat} {u : UCfg} {i : Nat} {d : Cfg}
-    (h : SpawnBy (elabProg U) k arch cap (toCoreCfg u) i d) : ∃ u', USpawnBy U k arch cap u i u' ∧ d = toCoreCfg u' := by
-  rcases h with ⟨x, f, a, T, ts, e, th0, rt, ws, hth, hterm, hp, hcap, hev, rfl⟩ |
-    ⟨x, f, is, a, T, ts, e, th0, d0, rt, ws, hth, hterm, hp, hcap, hfd, hev, rfl⟩
+theorem USpawnBy.ofCore {u : UCfg} {i : Nat} {d : Cfg}
+    (h : SpawnBy (elabProg U) k arch (toCoreCfg u) i d) : ∃ u', USpawnBy U k arch u i u' ∧ d = toCoreCfg u' := by
+  rcases h with ⟨x, f, a, T, ts, e, th0, rt, ws, hth, hterm, hp, hev, rfl⟩ |
+    ⟨x, f, is, a, T, ts, e, th0, d0, rt, ws, hth, hterm, hp, hfd, hev, rfl⟩
   · rw [toCoreCfg_get] at hth
     cases hc : u.ths[i]? with
     | none => rw [hc] at hth; simp at hth
@@ -306,7 +304,7 @@ theorem USpawnBy.ofCore {cap : Nat} {u : UCfg} {i : Nat} {d : Cfg}
       simp only [Option.map_some, Option.some.injEq] at hth
       subst hth
       obtain ⟨j, e1, hl, rfl⟩ := layer_let_inv hterm
-      exact ⟨_, .inl ⟨x, f, a, T, ts, j, e1, th, rt, ws, hc, hl, hp, by simpa using hcap, hev, rfl⟩,
+      exact ⟨_, .inl ⟨x, f, a, T, ts, j, e1, th, rt, ws, hc, hl, hp, hev, rfl⟩,
         (spawnCfg_elab u i th x e1 j f ts T ws).symm⟩
   · rw [toCoreCfg_get] at hth
     cases hc : u.ths[i]? with
@@ -316,11 +314,11 @@ theorem USpawnBy.ofCore {cap : Nat} {u : UCfg} {i : Nat} {d : Cfg}
       simp only [Option.map_some, Option.some.injEq] at hth
       subst hth
       obtain ⟨j, e1, hl, rfl⟩ := layer_let_inv hterm
-      exact ⟨_, .inr ⟨x, f, is, a, T, ts, j, e1, th, d0, rt, ws, hc, hl, hp, by simpa using hcap, hfd, hev, rfl⟩,
+      exact ⟨_, .inr ⟨x, f, is, a, T, ts, j, e1, th, d0, rt, ws, hc, hl, hp, hfd, hev, rfl⟩,
         (spawnCfgI_elab u i th x e1 j d0 ts ws).symm⟩
 
-theorem umstepX.toCore {cap : Nat} {u u' : UCfg} {l : Nat × Bool} (h : umstepX U k arch cap u l u') :
-    mstepX (elabProg U) k arch cap (toCoreCfg u) l (toCoreCfg u') := by
+theorem umstepX.toCore {u u' : UCfg} {l : Nat × Bool} (h : umstepX U k arch u l u') :
+    mstepX (elabProg U) k arch (toCoreCfg u) l (toCoreCfg u') := by
   obtain ⟨i, b⟩ := l
   cases b with
   | true =>
@@ -329,8 +327,8 @@ theorem umstepX.toCore {cap : Nat} {u u' : UCfg} {l : Nat × Bool} (h : umstepX 
     · exact Or.inr h.toCore
   | false => exact umstep.toCore (l := (i, false)) h
 
-theorem umstepX.ofCore {cap : Nat} {u : UCfg} {l : Nat × Bool} {d : Cfg}
-    (h : mstepX (elabProg U) k arch cap (toCoreCfg u) l d) : ∃ u', umstepX U k arch cap u l u' ∧ d = toCoreCfg u' := by
+theorem umstepX.ofCore {u : UCfg} {l : Nat × Bool} {d : Cfg}
+    (h : mstepX (elabProg U) k arch (toCoreCfg u) l d) : ∃ u', umstepX U k arch u l u' ∧ d = toCoreCfg u' := by
   obtain ⟨i, b⟩ := l
   cases b with
   | true =>
@@ -349,14 +347,14 @@ theorem umstep.inv {u u' : UCfg} {l : Nat × Bool} (h : umstep U k arch u l u') 
     obtain ⟨a, v, w, -, -, -, rfl⟩ := h
     exact uPromise_inv a v w hu
 
-theorem USpawnBy.inv {cap : Nat} {u u' : UCfg} {i : Nat} (h : USpawnBy U k arch cap u i u') (hu : UInv U u) :
+theorem USpawnBy.inv {u u' : UCfg} {i : Nat} (h : USpawnBy U k arch u i u') (hu : UInv U u) :
     UInv U u' := by
-  rcases h with ⟨x, f, a, T, ts, j, e, th, rt, ws, hth, hl, -, -, -, rfl⟩ |
-    ⟨x, f, is, a, T, ts, j, e, th, d, rt, ws, hth, hl, -, -, -, -, rfl⟩
+  rcases h with ⟨x, f, a, T, ts, j, e, th, rt, ws, hth, hl, -, -, rfl⟩ |
+    ⟨x, f, is, a, T, ts, j, e, th, d, rt, ws, hth, hl, -, -, -, rfl⟩
   · exact uSpawnCfg_inv f ts T ws hu hth hl
   · exact uSpawnCfgI_inv d ts ws hu hth hl
 
-theorem umstepX.inv {cap : Nat} {u u' : UCfg} {l : Nat × Bool} (h : umstepX U k arch cap u l u')
+theorem umstepX.inv {u u' : UCfg} {l : Nat × Bool} (h : umstepX U k arch u l u')
     (hu : UInv U u) : UInv U u' := by
   obtain ⟨i, b⟩ := l
   cases b with
@@ -386,8 +384,8 @@ theorem imgU_closed {c : Cfg} {l : Nat × Bool} {c' : Cfg} (hc : ImgU U c)
   obtain ⟨u', h', rfl⟩ := umstep.ofCore h
   exact ⟨u', h'.inv hu, rfl⟩
 
-theorem machineXU_S_iff {cap : Nat} {c : Cfg} (hc : ImgU U c) (l : Nat × Bool) (c' : Cfg) :
-    (machineXU U k arch cap).S c l c' ↔ (machineX (elabProg U) k arch cap).S c l c' := by
+theorem machineXU_S_iff {c : Cfg} (hc : ImgU U c) (l : Nat × Bool) (c' : Cfg) :
+    (machineXU U k arch).S c l c' ↔ (machineX (elabProg U) k arch).S c l c' := by
   constructor
   · rintro ⟨u, u', -, rfl, rfl, h⟩
     exact h.toCore
@@ -396,8 +394,8 @@ theorem machineXU_S_iff {cap : Nat} {c : Cfg} (hc : ImgU U c) (l : Nat × Bool) 
     obtain ⟨u', h', rfl⟩ := umstepX.ofCore h
     exact ⟨u, u', hu, rfl, rfl, h'⟩
 
-theorem imgU_closedX {cap : Nat} {c : Cfg} {l : Nat × Bool} {c' : Cfg} (hc : ImgU U c)
-    (h : (machineX (elabProg U) k arch cap).S c l c') : ImgU U c' := by
+theorem imgU_closedX {c : Cfg} {l : Nat × Bool} {c' : Cfg} (hc : ImgU U c)
+    (h : (machineX (elabProg U) k arch).S c l c') : ImgU U c' := by
   obtain ⟨u, hu, rfl⟩ := hc
   obtain ⟨u', h', rfl⟩ := umstepX.ofCore h
   exact ⟨u', h'.inv hu, rfl⟩
@@ -421,16 +419,16 @@ theorem imgU_closedXC {c : Cfg} {l : Nat × Bool} {c' : Cfg} (hc : ImgU U c)
 theorem agree_machine : Agree (machineU U k arch).S (machine (elabProg U) k arch).S (ImgU U) :=
   ⟨fun _ hc => machineU_S_iff hc, fun _ _ _ hc h => imgU_closed hc h⟩
 
-theorem agree_machineX (cap : Nat) :
-    Agree (machineXU U k arch cap).S (machineX (elabProg U) k arch cap).S (ImgU U) :=
+theorem agree_machineX :
+    Agree (machineXU U k arch).S (machineX (elabProg U) k arch).S (ImgU U) :=
   ⟨fun _ hc => machineXU_S_iff hc, fun _ _ _ hc h => imgU_closedX hc h⟩
 
 theorem agree_machineXC : Agree (machineXCU U k arch).S (machineXC (elabProg U) k arch).S (ImgU U) :=
   ⟨fun _ hc => machineXCU_S_iff hc, fun _ _ _ hc h => imgU_closedXC hc h⟩
 
 /-- The wrapper start of a program with no reserved user name is an image. -/
-theorem imgU_startW (hU : noReserved U = true) (cap : Nat) : ImgU U (startW (elabProg U) cap) :=
-  ⟨startU U cap, uInv_start hU cap, (toCoreCfg_startU U cap).symm⟩
+theorem imgU_startW (hU : noReserved U = true) : ImgU U (startW (elabProg U)) :=
+  ⟨startU U, uInv_start hU, (toCoreCfg_startU U).symm⟩
 
 end Lifts
 
@@ -524,42 +522,42 @@ theorem livelock_transfer {S : Cfg → Prop} (Mentioned Reclaimed : Proto → Pr
     no_induced_livelock (machineU U k arch) (fun c => S c ∧ ImgU U c) Mentioned Reclaimed hv RF ReclaimerOK :=
   (liveness_iff_livelock S Mentioned Reclaimed hv RF ReclaimerOK).mpr (livelock_anti (machine (elabProg U) k arch) (fun _ hc => hc.1) Mentioned Reclaimed hv RF ReclaimerOK h)
 
-/-- **T3 (no_induced_livelock_robustX, spawn machine at capacity `cap`)**: the U system and the core system agree on image starts. -/
-theorem liveness_iff_robustX {cap : Nat} (S : Cfg → Prop) (Mentioned : Proto → Prop) (hv : HoldView) :
-    no_induced_livelock_robustX (machineXU U k arch cap) (fun c => S c ∧ ImgU U c) Mentioned hv ↔
-      no_induced_livelock_robustX (machineX (elabProg U) k arch cap) (fun c => S c ∧ ImgU U c) Mentioned hv :=
-  (agree_machineX cap).robustX_iff (fun _ h => h.2) Mentioned hv
+/-- **T3 (no_induced_livelock_robustX, spawn machine)**: the U system and the core system agree on image starts. -/
+theorem liveness_iff_robustX (S : Cfg → Prop) (Mentioned : Proto → Prop) (hv : HoldView) :
+    no_induced_livelock_robustX (machineXU U k arch) (fun c => S c ∧ ImgU U c) Mentioned hv ↔
+      no_induced_livelock_robustX (machineX (elabProg U) k arch) (fun c => S c ∧ ImgU U c) Mentioned hv :=
+  (agree_machineX).robustX_iff (fun _ h => h.2) Mentioned hv
 
-theorem robustX_transfer {cap : Nat} {S : Cfg → Prop} (Mentioned : Proto → Prop) (hv : HoldView)
-    (h : no_induced_livelock_robustX (machineX (elabProg U) k arch cap) S Mentioned hv) :
-    no_induced_livelock_robustX (machineXU U k arch cap) (fun c => S c ∧ ImgU U c) Mentioned hv :=
+theorem robustX_transfer {S : Cfg → Prop} (Mentioned : Proto → Prop) (hv : HoldView)
+    (h : no_induced_livelock_robustX (machineX (elabProg U) k arch) S Mentioned hv) :
+    no_induced_livelock_robustX (machineXU U k arch) (fun c => S c ∧ ImgU U c) Mentioned hv :=
   (liveness_iff_robustX S Mentioned hv).mpr (robustX_anti _ (fun _ hc => hc.1) Mentioned hv h)
 
-/-- **T3 (forced_wait_is_livelockX, spawn machine at capacity `cap`)**: the U system and the core system agree on image starts. -/
-theorem liveness_iff_forcedX {cap : Nat} (S : Cfg → Prop) (hv : HoldView) :
-    forced_wait_is_livelockX (machineXU U k arch cap) (fun c => S c ∧ ImgU U c) hv ↔
-      forced_wait_is_livelockX (machineX (elabProg U) k arch cap) (fun c => S c ∧ ImgU U c) hv :=
-  (agree_machineX cap).forcedX_iff (fun _ h => h.2) hv
+/-- **T3 (forced_wait_is_livelockX, spawn machine)**: the U system and the core system agree on image starts. -/
+theorem liveness_iff_forcedX (S : Cfg → Prop) (hv : HoldView) :
+    forced_wait_is_livelockX (machineXU U k arch) (fun c => S c ∧ ImgU U c) hv ↔
+      forced_wait_is_livelockX (machineX (elabProg U) k arch) (fun c => S c ∧ ImgU U c) hv :=
+  (agree_machineX).forcedX_iff (fun _ h => h.2) hv
 
-theorem forcedX_transfer {cap : Nat} {S : Cfg → Prop} (hv : HoldView)
-    (h : forced_wait_is_livelockX (machineX (elabProg U) k arch cap) S hv) :
-    forced_wait_is_livelockX (machineXU U k arch cap) (fun c => S c ∧ ImgU U c) hv :=
+theorem forcedX_transfer {S : Cfg → Prop} (hv : HoldView)
+    (h : forced_wait_is_livelockX (machineX (elabProg U) k arch) S hv) :
+    forced_wait_is_livelockX (machineXU U k arch) (fun c => S c ∧ ImgU U c) hv :=
   (liveness_iff_forcedX S hv).mpr (forcedX_anti _ (fun _ hc => hc.1) hv h)
 
-/-- **T3 (no_induced_livelockX, spawn machine at capacity `cap`)**: the U system and the core system agree on image starts. -/
-theorem liveness_iff_livelockX {cap : Nat} (S : Cfg → Prop) (Mentioned Reclaimed : Proto → Prop) (hv : HoldView) (RF : LRun (Nat × Bool) → Prop)
+/-- **T3 (no_induced_livelockX, spawn machine)**: the U system and the core system agree on image starts. -/
+theorem liveness_iff_livelockX (S : Cfg → Prop) (Mentioned Reclaimed : Proto → Prop) (hv : HoldView) (RF : LRun (Nat × Bool) → Prop)
     (ReclaimerOK : LRun (Nat × Bool) → (Nat → Option Nat) → Prop) :
-    no_induced_livelockX (machineXU U k arch cap) (fun c => S c ∧ ImgU U c) Mentioned Reclaimed hv RF ReclaimerOK ↔
-      no_induced_livelockX (machineX (elabProg U) k arch cap) (fun c => S c ∧ ImgU U c) Mentioned Reclaimed hv RF ReclaimerOK :=
-  (agree_machineX cap).livelockX_iff (fun _ h => h.2) Mentioned Reclaimed hv RF ReclaimerOK
+    no_induced_livelockX (machineXU U k arch) (fun c => S c ∧ ImgU U c) Mentioned Reclaimed hv RF ReclaimerOK ↔
+      no_induced_livelockX (machineX (elabProg U) k arch) (fun c => S c ∧ ImgU U c) Mentioned Reclaimed hv RF ReclaimerOK :=
+  (agree_machineX).livelockX_iff (fun _ h => h.2) Mentioned Reclaimed hv RF ReclaimerOK
 
-theorem livelockX_transfer {cap : Nat} {S : Cfg → Prop} (Mentioned Reclaimed : Proto → Prop) (hv : HoldView) (RF : LRun (Nat × Bool) → Prop)
+theorem livelockX_transfer {S : Cfg → Prop} (Mentioned Reclaimed : Proto → Prop) (hv : HoldView) (RF : LRun (Nat × Bool) → Prop)
     (ReclaimerOK : LRun (Nat × Bool) → (Nat → Option Nat) → Prop)
-    (h : no_induced_livelockX (machineX (elabProg U) k arch cap) S Mentioned Reclaimed hv RF ReclaimerOK) :
-    no_induced_livelockX (machineXU U k arch cap) (fun c => S c ∧ ImgU U c) Mentioned Reclaimed hv RF ReclaimerOK :=
-  (liveness_iff_livelockX S Mentioned Reclaimed hv RF ReclaimerOK).mpr (livelockX_anti (machineX (elabProg U) k arch cap) (fun _ hc => hc.1) Mentioned Reclaimed hv RF ReclaimerOK h)
+    (h : no_induced_livelockX (machineX (elabProg U) k arch) S Mentioned Reclaimed hv RF ReclaimerOK) :
+    no_induced_livelockX (machineXU U k arch) (fun c => S c ∧ ImgU U c) Mentioned Reclaimed hv RF ReclaimerOK :=
+  (liveness_iff_livelockX S Mentioned Reclaimed hv RF ReclaimerOK).mpr (livelockX_anti (machineX (elabProg U) k arch) (fun _ hc => hc.1) Mentioned Reclaimed hv RF ReclaimerOK h)
 
-/-- **T3 (no_induced_livelock_robustX, spawn machine at the configuration's capacity)**: the U system and the core system agree on image starts. -/
+/-- **T3 (no_induced_livelock_robustX, spawn machine `machineXC`)**: the U system and the core system agree on image starts. -/
 theorem liveness_iff_robustXC (S : Cfg → Prop) (Mentioned : Proto → Prop) (hv : HoldView) :
     no_induced_livelock_robustX (machineXCU U k arch) (fun c => S c ∧ ImgU U c) Mentioned hv ↔
       no_induced_livelock_robustX (machineXC (elabProg U) k arch) (fun c => S c ∧ ImgU U c) Mentioned hv :=
@@ -570,7 +568,7 @@ theorem robustXC_transfer {S : Cfg → Prop} (Mentioned : Proto → Prop) (hv : 
     no_induced_livelock_robustX (machineXCU U k arch) (fun c => S c ∧ ImgU U c) Mentioned hv :=
   (liveness_iff_robustXC S Mentioned hv).mpr (robustX_anti _ (fun _ hc => hc.1) Mentioned hv h)
 
-/-- **T3 (forced_wait_is_livelockX, spawn machine at the configuration's capacity)**: the U system and the core system agree on image starts. -/
+/-- **T3 (forced_wait_is_livelockX, spawn machine `machineXC`)**: the U system and the core system agree on image starts. -/
 theorem liveness_iff_forcedXC (S : Cfg → Prop) (hv : HoldView) :
     forced_wait_is_livelockX (machineXCU U k arch) (fun c => S c ∧ ImgU U c) hv ↔
       forced_wait_is_livelockX (machineXC (elabProg U) k arch) (fun c => S c ∧ ImgU U c) hv :=
@@ -581,7 +579,7 @@ theorem forcedXC_transfer {S : Cfg → Prop} (hv : HoldView)
     forced_wait_is_livelockX (machineXCU U k arch) (fun c => S c ∧ ImgU U c) hv :=
   (liveness_iff_forcedXC S hv).mpr (forcedX_anti _ (fun _ hc => hc.1) hv h)
 
-/-- **T3 (no_induced_livelockX, spawn machine at the configuration's capacity)**: the U system and the core system agree on image starts. -/
+/-- **T3 (no_induced_livelockX, spawn machine `machineXC`)**: the U system and the core system agree on image starts. -/
 theorem liveness_iff_livelockXC (S : Cfg → Prop) (Mentioned Reclaimed : Proto → Prop) (hv : HoldView) (RF : LRun (Nat × Bool) → Prop)
     (ReclaimerOK : LRun (Nat × Bool) → (Nat → Option Nat) → Prop) :
     no_induced_livelockX (machineXCU U k arch) (fun c => S c ∧ ImgU U c) Mentioned Reclaimed hv RF ReclaimerOK ↔

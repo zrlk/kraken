@@ -15,21 +15,22 @@ theorem kid_both {p : Prog} {Eg Eg2 : GEnv} {S S2 : AllocLabel → Prop} {j : Na
     (hR : ThInvRE p (Cut Eg 0 S) (app (f0 R0) th) T0) (hS : SeenLE (Cut Eg 0 S) th.vs.vRelSt)
     (hstk : th.stack = []) (hret : th.term = .ret a) (hev : evalAt th.env a = some (rt, res))
     (hR0 : R0.wf 0 0 = true) (hI : InclS (Cut Eg 0 (fun _ => False)) (Cut Eg2 j S2)) (hp2 : Eg2.prog = Eg.prog)
-    (hok : KidOK p R0 kd) (T : Res) :
+    (hok : KidOK p R0 kd) (T : Res) (hDF : DevFree (Cut Eg2 j S2)) :
     ThInvRE p (Cut Eg2 j S2) (kidTh th.vs res kd) T ∧ ThInvE p (Cut Eg2 j S2) (kidTh th.vs res kd) := by
   have hp : Eg.prog = p := by
     obtain ⟨_, η, _, _, _, hCE, hE, -⟩ := hR
     exact (congrArg TEnv.prog hCE).symm.trans hE.1
   have kv := kid_val (hp2.trans hp) hI hS (vr_of_ret hR hstk hret hev hR0) hok
   obtain ⟨-, -, -, -, hts, hwt, ⟨r, hchk, htv⟩, -⟩ := hok
-  exact entryR_of T (hp2.trans hp) rfl rfl rfl rfl hchk htv kv.1 kv.2 hts hwt
+  exact entryR_of T (hp2.trans hp) rfl rfl rfl rfl hchk htv kv.1 kv.2 hts hwt hDF
 
 theorem kid_lbl {p : Prog} {Eg : GEnv} {S : AllocLabel → Prop} {th : TTh} {res : List Word}
     {kd : Kid} {R0 : Ty} {T0 : Res} {a : At} {rt : Ty}
     (hR : ThInvRE p (Cut Eg 0 S) (app (f0 R0) th) T0) (hS : SeenLE (Cut Eg 0 S) th.vs.vRelSt)
     (hstk : th.stack = []) (hret : th.term = .ret a) (hev : evalAt th.env a = some (rt, res))
-    (hR0 : R0.wf 0 0 = true) (hok : KidOK p R0 kd) :
-    TermPtrRts.EnvLbl (EgS Eg) (kidTh th.vs res kd).env := by
+    (hR0 : R0.wf 0 0 = true) (hok : KidOK p R0 kd) {D : AllocLabel → Prop}
+    (hD : ∀ l, (Eg.devLo ≤ l ∧ l < Eg.devLo + Eg.nDev) ∨ l < Eg.prog.length → D l) :
+    TermPtrRts.EnvLbl (EgS Eg) (kidTh th.vs res kd).env D := by
   have hp : Eg.prog = p := by
     obtain ⟨_, η, _, _, _, hCE, hE, -⟩ := hR
     exact (congrArg TEnv.prog hCE).symm.trans hE.1
@@ -44,10 +45,11 @@ theorem kid_lbl {p : Prog} {Eg : GEnv} {S : AllocLabel → Prop} {th : TTh} {res
     cases hu : accs kd.ty with
     | none => simp [wc, hu] at h1
     | some us => simp only [wc, hu, Option.map_some]; rw [hL.1 us hu]
-  have hl := TermPtrRts.labsIn_pubVR (G := fun l => (EgS Eg).pfr l ≠ none ∨ (EgS Eg).box l ≠ none)
+  have hl := TermPtrRts.labsIn_pubVR (G := fun l => (EgS Eg).pfr l ≠ none ∨ (EgS Eg).box l ≠ none ∨ D l)
     kd.ty (fun _ => 0) (Cut (EgS Eg) 0 (fun _ => False)) kd.ty _ (fun _ _ _ h => h)
     (fun l f h => Or.inl (by intro h2; change Eg.pfr l = some f at h; change Eg.pfr l = none at h2; rw [h] at h2; cases h2))
-    (fun l B h => Or.inr (by intro h2; change Eg.box l = some B at h; change Eg.box l = none at h2; rw [h] at h2; cases h2))
+    (fun l B h => Or.inr (.inl (by intro h2; change Eg.box l = some B at h; change Eg.box l = none at h2; rw [h] at h2; cases h2)))
+    (fun l hl => Or.inr (.inr (hD l hl)))
     rfl hwc hL.2.2.2.1 hv
   intro x rt0 ws hm w hw l hn
   simp only [kidTh, List.mem_singleton, Prod.mk.injEq] at hm
@@ -142,10 +144,14 @@ theorem spawnS_sysInvN_witness {p : Prog} {k : Promises.Knobs} {arch : Arch} {In
   have H := sysInvN_spawnS (res := res) hN hnp' hsz' hth' hkids hOL
     (fun j hj => hOb j (by rw [hsz']; omega))
     (fun kd hkd S hM hR => kid_both hR hM.2.2.2.2.1 hstk hret hev hR0 (InclS_cut Eg 0 0 _ S) rfl
-      (hok kd (List.mem_of_getElem? hkd)) _)
+      (hok kd (List.mem_of_getElem? hkd)) _ (devFree_cut hN.devFree 0 S))
     (fun j kd _ hkd => kid_both hR1 hM1.2.2.2.2.1 hstk hret hev hR0 (InclS_cut_EgS Eg 0 j _ _) rfl
-      (hok kd (List.mem_of_getElem? hkd)) _)
-    (fun j kd hkd => kid_lbl (th := th) hR1 hM1.2.2.2.2.1 hstk hret hev hR0 (hok kd (List.mem_of_getElem? hkd)))
+      (hok kd (List.mem_of_getElem? hkd)) _ (devFree_cut (Eg := EgS Eg) hN.devFree j _))
+    (fun j kd hkd => kid_lbl (th := th) hR1 hM1.2.2.2.2.1 hstk hret hev hR0 (hok kd (List.mem_of_getElem? hkd))
+      (fun l hl => by
+        refine hl.imp (fun hl => ?_) (fun h => h)
+        rw [spawnS_eq hth']; unfold TermPtrRts.DevR; simp only [phantC_devLo, phantC_nDev]
+        obtain ⟨e1, e2⟩ := hN.devEq; simp only [phantC_devLo, phantC_nDev] at e1 e2; rw [← e1, ← e2]; exact hl))
   rw [spawnS_phantC hth] at H
   refine ⟨Eg, Tot, HP, HS, H, ⟨fun l cl i hs ho => ?_, fun l B hB => ?_⟩, fun j hj => hOb j ?_⟩
   · have := hOL.1 l cl i hs ho; rwa [phantC_size] at this

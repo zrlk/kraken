@@ -1,0 +1,4 @@
+TermRun.Acc : Type
+TermRun.Acc.size : TermRun.Acc → Nat
+TermRun.nWords : List TermRun.Acc → Nat
+  := fun us => (List.map TermRun.Acc.size us).sum

@@ -1,0 +1,10 @@
+\documentclass{article}
+\begin{document}
+\begin{cl}[check, threads={mkMutex}{.int}{[0]}{[("useMutex", mutex .int, []), ("useMutex", mutex .int, [])]}, cert=5, show=results]
+mutexLib
+\end{cl}
+\end{document}
+% EXPECT 3: certificate not produced (more than 5 configurations)
+% A cldoc negative test: a certificate budget of 5 configurations is too small for the
+% two-mutex start, so it is not produced; the document fails at the block.  Run by check-promises.sh after SceCert is built
+% (tools/test-cldoc.sh runs before it).

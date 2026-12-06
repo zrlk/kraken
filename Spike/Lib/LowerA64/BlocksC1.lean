@@ -273,11 +273,19 @@ theorem inst_allIns {k : Nat} {i : Scc.IR.Inst} (hi : InstC i) (hc : Spike.Lib.L
   | load d a =>
     simp only [FnCtx.inst] at h
     obtain ⟨lb, hb, h⟩ := bind_eq_ok h
-    obtain ⟨body, hbody, h⟩ := bind_eq_ok h
-    obtain ⟨ls, hs, h⟩ := bind_eq_ok h
-    cases ok_inj h
-    cases ok_inj hbody
-    exact allIns_append (allIns_append (allIns_getReg hb) (allIns_ldrOff _ _ _ _)) (allIns_setReg hs)
+    split at h
+    · -- a device register: the load, then `dsb ld`
+      obtain ⟨body, hbody, h⟩ := bind_eq_ok h
+      obtain ⟨ls, hs, h⟩ := bind_eq_ok h
+      cases ok_inj h
+      cases ok_inj hbody
+      exact allIns_append (allIns_append (allIns_getReg hb)
+        (allIns_append (allIns_ldrOff _ _ _ _) (allIns_ins _))) (allIns_setReg hs)
+    · obtain ⟨body, hbody, h⟩ := bind_eq_ok h
+      obtain ⟨ls, hs, h⟩ := bind_eq_ok h
+      cases ok_inj h
+      cases ok_inj hbody
+      exact allIns_append (allIns_append (allIns_getReg hb) (allIns_ldrOff _ _ _ _)) (allIns_setReg hs)
   | store a v =>
     simp only [FnCtx.inst] at h
     obtain ⟨lv, hv, h⟩ := bind_eq_ok h

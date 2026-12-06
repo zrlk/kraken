@@ -428,15 +428,15 @@ theorem form_prov (hL : QLocs P) {tid : Nat} {σ : State isa} {c : Config isa} {
     (hanc : AnchorOk tid σ c g) {l x : Loc} (hl : l = P.head ∨ l = P.tail) (hx : x = P.head ∨ x = P.tail)
     {a b : Time} {y y' : Val} (h1 : σ.snap.mem.read? x a = some y)
     (h2 : σ.snap.mem.read? ⟨BitVec.setWidth 64 y + 8, 8⟩ b = some y') (hnz : BitVec.setWidth 64 y' ≠ 0) (R : Res) :
-    (form P).P (BitVec.setWidth 128 (BitVec.setWidth 64 y')) (c.mem.append ⟨l, BitVec.setWidth 128 (BitVec.setWidth 64 y'), tid⟩).1
+    (form P).P (BitVec.setWidth 128 (BitVec.setWidth 64 y')) (c.mem.append ⟨l, BitVec.setWidth 128 (BitVec.setWidth 64 y'), tid, Option.none⟩).1
       (c.mem.last + 1) R := by
   intro _
   have hn : ¬ P.IsN l := by
     rcases hl with rfl | rfl
     · exact hL.not_isN_head
     · exact hL.not_isN_tail
-  obtain ⟨ha, h1'⟩ := read_at_append hanc h1 ⟨l, BitVec.setWidth 128 (BitVec.setWidth 64 y'), tid⟩
-  obtain ⟨hb, h2'⟩ := read_at_append hanc h2 ⟨l, BitVec.setWidth 128 (BitVec.setWidth 64 y'), tid⟩
+  obtain ⟨ha, h1'⟩ := read_at_append hanc h1 ⟨l, BitVec.setWidth 128 (BitVec.setWidth 64 y'), tid, Option.none⟩
+  obtain ⟨hb, h2'⟩ := read_at_append hanc h2 ⟨l, BitVec.setWidth 128 (BitVec.setWidth 64 y'), tid, Option.none⟩
   refine ⟨l, tid, Memory.get?_append_last _ _, fun h => absurd h hn, fun _ => .inr ⟨?_, x, a, y, b, y', hx, ha, h1',
     hb, h2', ?_⟩⟩
   · simpa using hnz
@@ -444,7 +444,7 @@ theorem form_prov (hL : QLocs P) {tid : Nat} {σ : State isa} {c : Config isa} {
 
 /-- **`form` of `n1`** at `head`/`tail`. -/
 theorem form_n1 {tid : Nat} (m : Memory) {l : Loc} (hl : ¬ P.IsN l) (R : Res) :
-    (form P).P (BitVec.setWidth 128 P.n1) (m.append ⟨l, BitVec.setWidth 128 P.n1, tid⟩).1 (m.last + 1) R := by
+    (form P).P (BitVec.setWidth 128 P.n1) (m.append ⟨l, BitVec.setWidth 128 P.n1, tid, Option.none⟩).1 (m.last + 1) R := by
   intro _
   exact ⟨l, tid, Memory.get?_append_last _ _, fun h => absurd h hl, fun _ => .inl (by simp)⟩
 

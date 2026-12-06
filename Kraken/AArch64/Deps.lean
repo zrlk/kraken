@@ -15,7 +15,10 @@ Conventions (from the `InstrDeps` field docstrings):
 - Loads put destinations in `loadDefs`, address registers in `addrRegs`, and a
   written-back base in `defs`; stores put their data in `dataRegs`. `STP` also
   lists each store's data separately in `dataRegsPer` (per-access data
-  dependencies, as herd has them).
+  dependencies, as herd has them), and so does a single store with pre- or
+  post-index write-back (`STR`, `STRB`, `STRH`): a written-back base depends on
+  the base only, never on the stored data (Arm ARM B2.3.2; herd's `stp_wback`
+  for `STP`, while herd makes a written-back `STR` base depend on the data).
 - `STXR`'s status register is in `statusDefs`. RMWs: `Rs` in `dataRegs`, `Rt` in
   `loadDefs`. For `CAS` (`casLike`), the comparand `Rs` is in `condRegs` (it
   orders the write without being its data) and in `loadDefs`; `Rt` is the data.
@@ -94,8 +97,13 @@ private def loadA {w} (dst : RegOrZr w) (src : AddrExpr) : InstrDeps RegId :=
   { loadDefs := dst.regs, addrRegs := src.addrRegs, defs := src.wbDefs }
 private def loadU {w} (dst : RegOrZr w) (src : UnscaledAddrExpr) : InstrDeps RegId :=
   { loadDefs := dst.regs, addrRegs := src.addrRegs }
+/-- A single-register store. With write-back its data is also listed per store
+(`dataRegsPer`), so that the data feeds the store only and the written-back
+base depends on the base alone: the `STR` (immediate) pseudocode computes the
+new base as base plus offset and never reads `Rt` (Arm ARM B2.3.2). -/
 private def store {w} (src : RegOrZr w) (dst : AddrExpr) : InstrDeps RegId :=
-  { dataRegs := src.regs, addrRegs := dst.addrRegs, defs := dst.wbDefs }
+  { dataRegs := src.regs, dataRegsPer := if dst.wbDefs.isEmpty then [] else [src.regs],
+    addrRegs := dst.addrRegs, defs := dst.wbDefs }
 private def storeU {w} (src : RegOrZr w) (dst : UnscaledAddrExpr) : InstrDeps RegId :=
   { dataRegs := src.regs, addrRegs := dst.addrRegs }
 /-- An ALU operation: `dst := f srcs`, optionally setting the flags. -/
@@ -267,11 +275,12 @@ info: { addrRegs := [RegId.x 1, RegId.x 2],
   let addr : AddrExpr := { base := .X1, off := .reg { reg := ⟨.W32, .W2⟩, ext := { type := .SXTW, amount := .E0 } } }
   (Operation.LDR .W0 (.addr addr)).deps
 
--- Pre-indexed store: the base is both an address input and written back.
+-- Pre-indexed store: the base is both an address input and written back; the
+-- data feeds the store only (`dataRegsPer`), not the written-back base.
 /--
 info: { addrRegs := [RegId.sp],
   dataRegs := [RegId.x 3],
-  dataRegsPer := [],
+  dataRegsPer := [[RegId.x 3]],
   condRegs := [],
   loadDefs := [],
   statusDefs := [],
@@ -282,6 +291,18 @@ info: { addrRegs := [RegId.sp],
 -/
 #guard_msgs in
 #eval (Operation.STR .X3 { base := .SP, off := .imm { imm := .int64 (-16), index := some .Pre } }).deps
+
+-- Post-indexed `STR`, `STRB` and `STRH` alike (`XZR` data names no register); without
+-- write-back a store keeps `dataRegsPer` empty.
+/-- info: ([[RegId.x 0]], [[RegId.x 0]], [RegId.x 3], [[]], [RegId.x 3], []) -/
+#guard_msgs in
+#eval
+  let post : AddrExpr := { base := .X3, off := .imm { imm := .int64 1, index := some .Post } }
+  let str := (Operation.STR .X0 post).deps
+  let strb := (Operation.STRB .W0 post).deps
+  let strh := (Operation.STRH .WZR post).deps
+  (str.dataRegsPer, strb.dataRegsPer, strb.defs, strh.dataRegsPer, strh.defs,
+    (Operation.STRH .W0 { base := .X3, off := .imm { imm := .int64 0, index := none } }).deps.dataRegsPer)
 
 -- `EOR W2, W0, W0` keeps the dependency on `W0`; `CMP` (SUBS to WZR) defines only the flags.
 /-- info: ([RegId.x 0, RegId.x 0], [RegId.x 2], [RegId.x 0], [RegId.nzcv]) -/

@@ -196,7 +196,7 @@ def TailLoc (P : Params) (m : Memory) (V : View) (x : Loc) : Prop :=
 /-- **A message of value `n` below `V` at a `TailLoc` address** (the
 address's `tail` read is below `V`). -/
 def LinkMsg (P : Params) (m : Memory) (V : View) (n : BitVec 64) : Prop :=
-  ∃ V' x' v' w', V' < V ∧ m.get? V' = some ⟨x', v', w'⟩ ∧ BitVec.setWidth 64 v' = n ∧ TailLoc P m V x'
+  ∃ V' x' v' w', V' < V ∧ m.get? V' = some ⟨x', v', w', Option.none⟩ ∧ BitVec.setWidth 64 v' = n ∧ TailLoc P m V x'
 
 /-- **No message of `x` strictly between `a` and `b`.** -/
 def NoMsgIn (m : Memory) (x : Loc) (a b : Time) : Prop :=
@@ -269,7 +269,7 @@ def LinkF (P : Params) (m : Memory) (V : View) (R : Res) (x : Loc) (v : Val) : P
 
 /-- **The predicate of the queue words.** -/
 def form (P : Params) : Pred where
-  P v m V R := V ≠ 0 → ∃ x w, m.get? V = some ⟨x, v, w⟩ ∧ (P.IsL x → LinkF P m V R x v) ∧
+  P v m V R := V ≠ 0 → ∃ x w, m.get? V = some ⟨x, v, w, Option.none⟩ ∧ (P.IsL x → LinkF P m V R x v) ∧
     (x = P.head → HeadF P m V v ∨ TailLoc P m V x) ∧
     (x = P.tail → TailF P m V v ∨ TailLoc P m V x) ∧
     (x = P.head → TailLoc P m V x ∨ P.HW w R)

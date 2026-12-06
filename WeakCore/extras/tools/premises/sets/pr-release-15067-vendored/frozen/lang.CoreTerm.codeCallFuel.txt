@@ -1,0 +1,8 @@
+CoreLang.Ty : Type
+CoreTerm.At : Type
+CoreTerm.codeCallFuel : List (String × CoreLang.Ty) → CoreTerm.At → Nat
+  := fun tbl x =>
+  match x with
+  | CoreTerm.At.var y => List.foldl max 0 (List.map (fun x => x.getD 0) (CoreTerm.codeEntries tbl y))
+  | x => 0
+CoreTerm.codeEntries : List (String × CoreLang.Ty) → String → List (Option Nat)

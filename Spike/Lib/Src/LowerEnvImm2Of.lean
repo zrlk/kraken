@@ -80,6 +80,28 @@ def ifStep (env : Env) (a b : At) : B Unit := do
   let _ ← freshLabel "else"
   pure ()
 
+/-- The steps of `lowerExpr` on `iflt a < b as x` before its `lt` branch: `a`'s
+type and word (bound to `x` in both branches), `b`'s word and the two labels. -/
+def ifltStep (env : Env) (a b : At) : B (Ty × Scc.IR.Operand) := do
+  let (t, aw) ← evalAt env a
+  let p ← Scc.Lower.one aw "iflt"
+  let _ ← evalOne env b "iflt"
+  let _ ← freshLabel "lt"
+  let _ ← freshLabel "ge"
+  pure (t, p)
+
+/-- The steps of `lowerExpr` on `ifnull a then e₁ else y => e₂` before its
+`null` branch: the mode and target type of `a`'s nullable reference type
+(`y` gets the reference type on the other branch), `a`'s word and the two
+labels. -/
+def ifnullStep (env : Env) (a : At) : B ((Ty × List Scc.IR.Operand) × Scc.IR.Operand) := do
+  let (t, aw) ← evalAt env a
+  let p ← Scc.Lower.one aw "ifnull"
+  let yb ← Scc.Lower.ifnullBind t p
+  let _ ← freshLabel "null"
+  let _ ← freshLabel "nonnull"
+  pure (yb, p)
+
 /-- **The lowering's walk** over `e` from `env` and `n`, from the
 lowering's own steps: at each point, the term still to lower, the
 environment and the counter (`lowerExpr cx`). -/
@@ -111,6 +133,33 @@ def lowerEnvs2 (cx : Scc.Lower.Ctx) (env : Env) (n : Nat) : Expr → List (Expr 
             lowerEnvs2 cx env n' yes ++
               match runB (lowerExpr cx env yes) n' with
               | some (_, m) => lowerEnvs2 cx env m no
+              | none => []
+        | none => []
+  | .iflt a b x lt ge =>
+      (.iflt a b x lt ge, env, n) ::
+        match runB (ifltStep env a b) n with
+        | some ((t, p), n') =>
+            lowerEnvs2 cx ((x, t, [p]) :: env) n' lt ++
+              match runB (lowerExpr cx ((x, t, [p]) :: env) lt) n' with
+              | some (_, m) => lowerEnvs2 cx ((x, t, [p]) :: env) m ge
+              | none => []
+        | none => []
+  | .ifnull a isNull y nonNull =>
+      (.ifnull a isNull y nonNull, env, n) ::
+        match runB (ifnullStep env a) n with
+        | some (((yt, yw), _), n') =>
+            lowerEnvs2 cx env n' isNull ++
+              match runB (lowerExpr cx env isNull) n' with
+              | some (_, m) => lowerEnvs2 cx ((y, yt, yw) :: env) m nonNull
+              | none => []
+        | none => []
+  | .cas acq rel w e v t ok fail =>
+      (.cas acq rel w e v t ok fail, env, n) ::
+        match runB (Scc.Lower.casHead cx env w e v) n with
+        | some (_, n') =>
+            lowerEnvs2 cx ((t, .unit, []) :: env) n' ok ++
+              match runB (lowerExpr cx ((t, .unit, []) :: env) ok) n' with
+              | some (_, m) => lowerEnvs2 cx env m fail
               | none => []
         | none => []
   | e => [(e, env, n)]
@@ -310,6 +359,14 @@ theorem resp_markScalar (r : Reg) : Resp (markScalar r) :=
   resp_keep () fun s => by
     unfold markScalar; rw [Scc.Lower.Inv.modify_eq]; split <;> exact ⟨_, rfl, rfl, rfl⟩
 
+theorem resp_markDev (r : Reg) : Resp (markDev r) :=
+  resp_keep () fun s => by
+    unfold markDev; rw [Scc.Lower.Inv.modify_eq]; split <;> exact ⟨_, rfl, rfl, rfl⟩
+
+theorem resp_markCell (r : Reg) : Resp (markCell r) :=
+  resp_keep () fun s => by
+    unfold markCell; rw [Scc.Lower.Inv.modify_eq]; split <;> exact ⟨_, rfl, rfl, rfl⟩
+
 theorem resp_fresh (hint : String) : Resp (fresh hint) :=
   resp_of_fn (fun n _ => Scc.Lower.Inv.regName hint n) (fun n _ => n + 1) (fun _ c => c) fun s =>
     ⟨_, Scc.Lower.Inv.fresh_eq hint s, rfl, rfl⟩
@@ -409,6 +466,8 @@ macro_rules
         | exact resp_setHere _
         | exact resp_markHeap _
         | exact resp_markScalar _
+        | exact resp_markDev _
+        | exact resp_markCell _
         | exact resp_fresh _
         | exact resp_freshLabel _
         | exact resp_terminate _
@@ -542,14 +601,127 @@ theorem resp_spawn (o : Scc.ObjLayout) (f : String) (T : Ty) (args : List Operan
   unfold spawn; resp
 macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_spawn)
 
-set_option maxHeartbeats 1000000 in
+theorem resp_devReg (r : Operand) : Resp (devReg r) := by
+  unfold devReg; resp
+macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_devReg)
+
+theorem resp_cellReg (base : Operand) (off : Option Operand) : Resp (cellReg base off) := by
+  unfold cellReg; resp
+macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_cellReg)
+
+theorem resp_devCells (base off : Operand) (u : Ty) (what : String) :
+    Resp (Scc.Lower.devCells base off u what) := by
+  unfold Scc.Lower.devCells; resp
+macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_devCells)
+
+theorem resp_devLoad (o : Order) (base off : Operand) (u : Ty) (hint : String) :
+    Resp (devLoad o base off u hint) := by
+  unfold devLoad; resp
+macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_devLoad)
+
+theorem resp_devStore (o : Order) (base off : Operand) (u : Ty) (vs : List Operand) :
+    Resp (devStore o base off u vs) := by
+  unfold devStore; resp
+macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_devStore)
+
+theorem resp_devSlot (base off i : Operand) (u : Ty) : Resp (devSlot base off i u) := by
+  unfold devSlot; resp
+macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_devSlot)
+
+theorem resp_devFld (i : Nat) (base off : Operand) (c1 c2 : Ty) : Resp (devFld i base off c1 c2) := by
+  unfold devFld; resp
+macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_devFld)
+
+theorem resp_ifnullBind (t : Ty) (p : Operand) : Resp (ifnullBind t p) := by
+  unfold ifnullBind; resp
+macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_ifnullBind)
+
+theorem resp_casPlain (o : Scc.ObjLayout) (base off : Operand) (u : Ty) (e n : Operand) :
+    Resp (casPlain o base off u e n) := by
+  unfold casPlain; resp
+macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_casPlain)
+
+theorem resp_casHead (cx : Scc.Lower.Ctx) (env : Env) (w e v : At) : Resp (Scc.Lower.casHead cx env w e v) := by
+  unfold Scc.Lower.casHead; resp
+macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_casHead)
+
+/-- Which part of `resp_lowerOp`, `kc_lowerOp` and `hm_lowerOp` an operation's arm is proved in: 0 for the arms
+proved on their own (`tcall`, the cell accesses, `devNew`, `xchg`, `ext`); 1, 2 and 3 for the
+others, in declaration order. Each part is a separate declaration with its own heartbeat budget. -/
+def opPart : Op → Nat
+  | .tcall .. | .fld .. | .load .. | .store .. | .devNew .. | .xchg .. | .ext .. => 0
+  | .atom .. | .pair .. | .inl .. | .inr .. | .add .. | .sub .. | .new .. | .null .. | .fold ..
+  | .publish .. | .intoRgn .. | .newBuf .. | .idx .. | .bufInit .. => 1
+  | .fence .. | .mkWord .. | .pack .. | .packT .. | .validate .. | .call .. | .borrow ..
+  | .endBorrow .. | .fnptr .. | .callc .. | .rem .. | .nameI .. | .xchgAt .. | .loadAt .. => 2
+  | _ => 3
+
+-- The arms of `opPart` 0, proved one by one.
+theorem resp_lowerOp_fld (cx : Scc.Lower.Ctx) (env : Env) (x : String) (i : Nat) (a : At) :
+    Resp (lowerOp cx env x (.fld i a)) := by
+  simp only [lowerOp]; resp
+
+theorem resp_lowerOp_load (cx : Scc.Lower.Ctx) (env : Env) (x : String) (acq : Bool) (a : At) :
+    Resp (lowerOp cx env x (.load acq a)) := by
+  simp only [lowerOp]; resp
+
+theorem resp_lowerOp_store (cx : Scc.Lower.Ctx) (env : Env) (x : String) (rel : Bool) (a v : At)
+    (tok : Option At) : Resp (lowerOp cx env x (.store rel a v tok)) := by
+  simp only [lowerOp]; resp
+
+theorem resp_lowerOp_devNew (cx : Scc.Lower.Ctx) (env : Env) (x : String) (hd : At) (n : Option At)
+    (τ : Ty) : Resp (lowerOp cx env x (.devNew hd n τ)) := by
+  cases n <;> simp only [lowerOp] <;> resp
+
+theorem resp_lowerOp_ext (cx : Scc.Lower.Ctx) (env : Env) (x : String) (n : ExtName) (a : At) :
+    Resp (lowerOp cx env x (.ext n a)) := by
+  cases n <;> simp only [lowerOp] <;> resp
+
+theorem resp_lowerOp_xchg (cx : Scc.Lower.Ctx) (env : Env) (x : String) (a v : At) :
+    Resp (lowerOp cx env x (.xchg a v)) := by
+  simp only [lowerOp]; resp
+
+theorem resp_lowerOp_1 (cx : Scc.Lower.Ctx) (env : Env) (x : String) (op : Op) (h : opPart op = 1) :
+    Resp (lowerOp cx env x op) := by
+  cases op <;> simp [opPart] at h <;> simp only [lowerOp] <;> resp
+
+theorem resp_lowerOp_2 (cx : Scc.Lower.Ctx) (env : Env) (x : String) (op : Op) (h : opPart op = 2) :
+    Resp (lowerOp cx env x op) := by
+  cases op <;> simp [opPart] at h <;> simp only [lowerOp] <;> resp
+
+theorem resp_lowerOp_3 (cx : Scc.Lower.Ctx) (env : Env) (x : String) (op : Op) (h : opPart op = 3) :
+    Resp (lowerOp cx env x op) := by
+  cases op <;> simp [opPart] at h <;> simp only [lowerOp] <;> resp
+
 theorem resp_lowerOp (cx : Scc.Lower.Ctx) (env : Env) (x : String) (op : Op) : Resp (lowerOp cx env x op) := by
-  cases op <;> simp only [lowerOp] <;> resp
+  cases op with
+  | tcall t f is a T ts => cases t <;> simp only [lowerOp] <;> resp
+  | fld i a => exact resp_lowerOp_fld cx env x i a
+  | load acq a => exact resp_lowerOp_load cx env x acq a
+  | store rel a v tok => exact resp_lowerOp_store cx env x rel a v tok
+  | devNew hd n τ => exact resp_lowerOp_devNew cx env x hd n τ
+  | xchg a v => exact resp_lowerOp_xchg cx env x a v
+  | ext n a => exact resp_lowerOp_ext cx env x n a
+  | _ =>
+    first
+      | exact resp_lowerOp_1 cx env x _ rfl
+      | exact resp_lowerOp_2 cx env x _ rfl
+      | exact resp_lowerOp_3 cx env x _ rfl
 macro_rules | `(tactic| resp_leaf) => `(tactic| apply resp_lowerOp)
 
+/-- The `cas` arm of `resp_lowerExpr`, on its own. -/
+theorem resp_lowerExpr_cas (cx : Scc.Lower.Ctx) (acq rel : Bool) (w e v : At) (t : String)
+    (ok fail : Expr) (hok : ∀ env, Resp (lowerExpr cx env ok))
+    (hfail : ∀ env, Resp (lowerExpr cx env fail)) (env : Env) :
+    Resp (lowerExpr cx env (.cas acq rel w e v t ok fail)) := by
+  rw [lowerExpr]; (try dsimp only); resp <;> first | exact hok _ | exact hfail _ | contradiction | skip
+
 theorem resp_lowerExpr (cx : Scc.Lower.Ctx) (ex : Expr) : ∀ env, Resp (lowerExpr cx env ex) := by
-  induction ex <;> intro env <;> rw [lowerExpr] <;> (try dsimp only) <;> resp <;>
-    first | (exact ‹∀ env, Resp (lowerExpr cx env _)› _) | contradiction | skip
+  induction ex with
+  | cas acq rel w e v t ok fail hok hfail => exact resp_lowerExpr_cas cx acq rel w e v t ok fail hok hfail
+  | _ =>
+    all_goals (intro env; rw [lowerExpr]; (try dsimp only); resp)
+    all_goals first | (exact ‹∀ env, Resp (lowerExpr cx env _)› _) | contradiction | skip
 
 
 /-! ## An open block stays open
@@ -629,6 +801,14 @@ theorem kc_markScalar (r : Reg) : KC (markScalar r) :=
   kc_keep () fun s => by
     unfold markScalar; rw [Scc.Lower.Inv.modify_eq]; split <;> exact ⟨_, rfl, rfl, rfl⟩
 
+theorem kc_markDev (r : Reg) : KC (markDev r) :=
+  kc_keep () fun s => by
+    unfold markDev; rw [Scc.Lower.Inv.modify_eq]; split <;> exact ⟨_, rfl, rfl, rfl⟩
+
+theorem kc_markCell (r : Reg) : KC (markCell r) :=
+  kc_keep () fun s => by
+    unfold markCell; rw [Scc.Lower.Inv.modify_eq]; split <;> exact ⟨_, rfl, rfl, rfl⟩
+
 theorem kc_fresh (hint : String) : KC (fresh hint) := by
   intro s a s' hs h; rw [Scc.Lower.Inv.fresh_eq] at h; cases h; exact hs
 
@@ -681,6 +861,8 @@ macro_rules
         | exact kc_setHere _
         | exact kc_markHeap _
         | exact kc_markScalar _
+        | exact kc_markDev _
+        | exact kc_markCell _
         | exact kc_fresh _
         | exact kc_freshLabel _
         | exact kc_emit _
@@ -813,8 +995,92 @@ theorem kc_spawn (o : Scc.ObjLayout) (f : String) (T : Ty) (args : List Operand)
   unfold spawn; kc
 macro_rules | `(tactic| kc_leaf) => `(tactic| apply kc_spawn)
 
+theorem kc_devReg (r : Operand) : KC (devReg r) := by
+  unfold devReg; kc
+macro_rules | `(tactic| kc_leaf) => `(tactic| apply kc_devReg)
+
+theorem kc_cellReg (base : Operand) (off : Option Operand) : KC (cellReg base off) := by
+  unfold cellReg; kc
+macro_rules | `(tactic| kc_leaf) => `(tactic| apply kc_cellReg)
+
+theorem kc_devCells (base off : Operand) (u : Ty) (what : String) :
+    KC (Scc.Lower.devCells base off u what) := by
+  unfold Scc.Lower.devCells; kc
+macro_rules | `(tactic| kc_leaf) => `(tactic| apply kc_devCells)
+
+theorem kc_devLoad (o : Order) (base off : Operand) (u : Ty) (hint : String) :
+    KC (devLoad o base off u hint) := by
+  unfold devLoad; kc
+macro_rules | `(tactic| kc_leaf) => `(tactic| apply kc_devLoad)
+
+theorem kc_devStore (o : Order) (base off : Operand) (u : Ty) (vs : List Operand) :
+    KC (devStore o base off u vs) := by
+  unfold devStore; kc
+macro_rules | `(tactic| kc_leaf) => `(tactic| apply kc_devStore)
+
+theorem kc_devSlot (base off i : Operand) (u : Ty) : KC (devSlot base off i u) := by
+  unfold devSlot; kc
+macro_rules | `(tactic| kc_leaf) => `(tactic| apply kc_devSlot)
+
+theorem kc_devFld (i : Nat) (base off : Operand) (c1 c2 : Ty) : KC (devFld i base off c1 c2) := by
+  unfold devFld; kc
+macro_rules | `(tactic| kc_leaf) => `(tactic| apply kc_devFld)
+
+theorem kc_ifnullBind (t : Ty) (p : Operand) : KC (ifnullBind t p) := by
+  unfold ifnullBind; kc
+macro_rules | `(tactic| kc_leaf) => `(tactic| apply kc_ifnullBind)
+
+-- The arms of `opPart` 0, proved one by one.
+theorem kc_lowerOp_fld (cx : Scc.Lower.Ctx) (env : Env) (x : String) (i : Nat) (a : At) :
+    KC (lowerOp cx env x (.fld i a)) := by
+  simp only [lowerOp]; kc
+
+theorem kc_lowerOp_load (cx : Scc.Lower.Ctx) (env : Env) (x : String) (acq : Bool) (a : At) :
+    KC (lowerOp cx env x (.load acq a)) := by
+  simp only [lowerOp]; kc
+
+theorem kc_lowerOp_store (cx : Scc.Lower.Ctx) (env : Env) (x : String) (rel : Bool) (a v : At)
+    (tok : Option At) : KC (lowerOp cx env x (.store rel a v tok)) := by
+  simp only [lowerOp]; kc
+
+theorem kc_lowerOp_devNew (cx : Scc.Lower.Ctx) (env : Env) (x : String) (hd : At) (n : Option At)
+    (τ : Ty) : KC (lowerOp cx env x (.devNew hd n τ)) := by
+  cases n <;> simp only [lowerOp] <;> kc
+
+theorem kc_lowerOp_ext (cx : Scc.Lower.Ctx) (env : Env) (x : String) (n : ExtName) (a : At) :
+    KC (lowerOp cx env x (.ext n a)) := by
+  cases n <;> simp only [lowerOp] <;> kc
+
+theorem kc_lowerOp_xchg (cx : Scc.Lower.Ctx) (env : Env) (x : String) (a v : At) :
+    KC (lowerOp cx env x (.xchg a v)) := by
+  simp only [lowerOp]; kc
+
+theorem kc_lowerOp_1 (cx : Scc.Lower.Ctx) (env : Env) (x : String) (op : Op) (h : opPart op = 1) :
+    KC (lowerOp cx env x op) := by
+  cases op <;> simp [opPart] at h <;> simp only [lowerOp] <;> kc
+
+theorem kc_lowerOp_2 (cx : Scc.Lower.Ctx) (env : Env) (x : String) (op : Op) (h : opPart op = 2) :
+    KC (lowerOp cx env x op) := by
+  cases op <;> simp [opPart] at h <;> simp only [lowerOp] <;> kc
+
+theorem kc_lowerOp_3 (cx : Scc.Lower.Ctx) (env : Env) (x : String) (op : Op) (h : opPart op = 3) :
+    KC (lowerOp cx env x op) := by
+  cases op <;> simp [opPart] at h <;> simp only [lowerOp] <;> kc
+
 theorem kc_lowerOp (cx : Scc.Lower.Ctx) (env : Env) (x : String) (op : Op) : KC (lowerOp cx env x op) := by
-  cases op <;> simp only [lowerOp] <;> kc
+  cases op with
+  | tcall t f is a T ts => cases t <;> simp only [lowerOp] <;> kc
+  | fld i a => exact kc_lowerOp_fld cx env x i a
+  | load acq a => exact kc_lowerOp_load cx env x acq a
+  | store rel a v tok => exact kc_lowerOp_store cx env x rel a v tok
+  | devNew hd n τ => exact kc_lowerOp_devNew cx env x hd n τ
+  | xchg a v => exact kc_lowerOp_xchg cx env x a v
+  | ext n a => exact kc_lowerOp_ext cx env x n a
+  | _ =>
+    first
+      | exact kc_lowerOp_1 cx env x _ rfl
+      | exact kc_lowerOp_2 cx env x _ rfl
+      | exact kc_lowerOp_3 cx env x _ rfl
 macro_rules | `(tactic| kc_leaf) => `(tactic| apply kc_lowerOp)
 
 
@@ -839,6 +1105,18 @@ theorem kc_splitStep (env : Env) (a : At) : KC (splitStep env a) := by
 
 theorem kc_ifStep (env : Env) (a b : At) : KC (ifStep env a b) := by
   unfold ifStep; kc
+
+theorem resp_ifltStep (env : Env) (a b : At) : Resp (ifltStep env a b) := by
+  unfold ifltStep; resp
+
+theorem kc_ifltStep (env : Env) (a b : At) : KC (ifltStep env a b) := by
+  unfold ifltStep; kc
+
+theorem resp_ifnullStep (env : Env) (a : At) : Resp (ifnullStep env a) := by
+  unfold ifnullStep; resp
+
+theorem kc_ifnullStep (env : Env) (a : At) : KC (ifnullStep env a) := by
+  unfold ifnullStep; kc
 
 /-! ## `runB` from any state with an open block -/
 

@@ -247,7 +247,7 @@ theorem store (h : MemRel Λ lbl lsize ts tm sm pairs) {a : Nat} {v : Val} {tid 
     (ha : wordAddr lbl m.loc = some a) (ho : m.loc.offset < lsize m.loc.label) (hv : ValRep lbl m.val v.toNat)
     (hts : ∀ k, sm.size ≤ k → ts k = none) :
     MemRel Λ lbl lsize (fun k => if k = sm.size then some (tm.last + 1) else ts k)
-      (tm.append ⟨wordLoc a, v, tid⟩).1 (sm.push m) pairs := by
+      (tm.append ⟨wordLoc a, v, tid, none⟩).1 (sm.push m) pairs := by
   have hlast : ∀ k k', k < sm.size → ts k = some k' → k' ≤ tm.last := fun k k' hk ht => h.ts_le_last hk ht
   have pushGet : ∀ k m', (sm.push m)[k]? = some m' → (k < sm.size ∧ sm[k]? = some m') ∨ (k = sm.size ∧ m' = m) := by
     intro k m' hk
@@ -557,12 +557,7 @@ theorem runtime_write (h : MemRel Λ lbl lsize ts tm sm pairs) {w : Msg}
 theorem valRep_mono {lbl lbl' : WeakMem.AllocLabel → Option Nat} (hl : ∀ l b, lbl l = some b → lbl' l = some b)
     {x : WeakMem.Val} {v : Nat} (h : ValRep lbl x v) : ValRep lbl' x v := by
   cases x with
-  | loc a g =>
-    obtain ⟨hg, y, hy, rfl⟩ := h
-    refine ⟨hg, y, ?_, rfl⟩
-    simp only [wordAddr, Option.map_eq_some_iff] at hy ⊢
-    obtain ⟨b, hb, rfl⟩ := hy
-    exact ⟨b, hl _ _ hb, rfl⟩
+  | loc a g => exact RefRep.mono hl h
   | _ => exact h
 
 /-- **An allocation** (`Scc/DESIGN.md` §8, item 5): the source allocates the
@@ -706,16 +701,16 @@ def toyStore : WeakMem.Msg := ⟨⟨0, 0⟩, .num 7, default⟩
 stored `7` (mapped to the target's one message). -/
 theorem toy : MemRel trivLayout (fun l => if l = 0 then some 64 else none) (fun l => if l = 0 then 1 else 0)
     (fun k => if k = 1 then some 1 else if 0 ≤ k ∧ k < 0 + 1 then some 0 else none)
-    (({ init := [], msgs := #[] } : Memory).append ⟨wordLoc 64, 7, 0⟩).1 #[toyCell, toyStore] [] := by
+    (({ init := [], msgs := #[] } : Memory).append ⟨wordLoc 64, 7, 0, none⟩).1 #[toyCell, toyStore] [] := by
   have h0 := MemRel.empty (Λ := trivLayout) (fun _ => rfl) (fun _ => 0) { init := [], msgs := #[] } []
   have h1 := h0.alloc (l := 0) (n := 1) (b := 64) rfl rfl
     (by simp [Range.Sub, trivLayout]) (fun _ _ h => by cases h)
     (fun k w hw => by simp [Memory.get?] at hw) (fun i hi => by simp [Memory.initVal])
     (sm' := #[toyCell]) rfl (fun k hk => by simp at hk)
-    (fun i hi => ⟨toyCell, by simp at hi ⊢; subst hi; rfl, by simp at hi ⊢; subst hi; rfl, by simp [toyCell, ValRep]⟩)
+    (fun i hi => ⟨toyCell, by simp at hi ⊢; subst hi; rfl, by simp at hi ⊢; subst hi; rfl, by simp [toyCell, ValRep, ValRepT]⟩)
     (fun _ _ => rfl)
   have h2 := h1.store (a := 64) (v := 7) (tid := 0) (m := toyStore) (by simp [toyStore, wordAddr]) (by simp [toyStore])
-    (by simp [toyStore, ValRep]) (fun k hk => by simp at hk ⊢; omega)
+    (by simp [toyStore, ValRep, ValRepT]) (fun k hk => by simp at hk ⊢; omega)
   simpa [Memory.last] using h2
 
 end MemRel

@@ -54,8 +54,9 @@ theorem enter_nallocF {g : G} {th th' : TTh} {f : String} {ts : List Ty} {a : At
 theorem evalOp_nallocEq {g : G} {env : Env} {σs : List Ty} {s : St} {op : Op}
     {r : St × Ty × List Word} (h : r ∈ evalOp g env σs s op)
     (h1 : ∀ a T, op ≠ .new a T) (h2 : ∀ n τ, op ≠ .newBuf n τ) (h3 : ∀ τ a, op ≠ .inl τ a)
-    (h4 : ∀ τ a, op ≠ .inr τ a) : r.1.nalloc = s.nalloc := by
+    (h4 : ∀ τ a, op ≠ .inr τ a) (h5 : ∀ hd l τ, op ≠ .devNew hd l τ) : r.1.nalloc = s.nalloc := by
   cases op
+  case devNew hd l τ => exact absurd rfl (h5 hd l τ)
   case new a T => exact absurd rfl (h1 a T)
   case newBuf n τ => exact absurd rfl (h2 n τ)
   case inl τ a => exact absurd rfl (h3 τ a)
@@ -96,16 +97,17 @@ theorem evalOp_nallocEq {g : G} {env : Env} {σs : List Ty} {s : St} {op : Op}
 def NotAllocT (t : Expr) : Prop :=
   (∀ x a T e, t ≠ .let_ x (.new a T) e) ∧ (∀ x n τ e, t ≠ .let_ x (.newBuf n τ) e) ∧
   (∀ x τ a e, t ≠ .let_ x (.inl τ a) e) ∧ (∀ x τ a e, t ≠ .let_ x (.inr τ a) e) ∧
-  (∀ a x e₁ y e₂, t ≠ .case a x e₁ y e₂)
+  (∀ a x e₁ y e₂, t ≠ .case a x e₁ y e₂) ∧ (∀ x hd l τ e, t ≠ .let_ x (.devNew hd l τ) e)
 
 /-- **A step that is not an allocation keeps the allocation count.** -/
 theorem tstep_nallocEq {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
     {r : Memory × List Ts × TTh} (h : r ∈ tstep g mem pairs th) (hne : NotAllocT th.term) :
     r.2.2.nalloc = th.nalloc := by
-  obtain ⟨n1, n2, n3, n4, n5⟩ := hne
+  obtain ⟨n1, n2, n3, n4, n5, n6⟩ := hne
   cases ht : th.term with
   | let_ x op e =>
       cases op with
+      | devNew hd l τ => exact absurd ht (n6 x hd l τ e)
       | new a T => exact absurd ht (n1 x a T e)
       | newBuf n τ => exact absurd ht (n2 x n τ e)
       | inl τ a => exact absurd ht (n3 x τ a e)
@@ -128,7 +130,7 @@ theorem tstep_nallocEq {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
           simp only [tstep, ht, List.mem_map] at h
           obtain ⟨⟨s', t, ws⟩, hy, rfl⟩ := h
           exact evalOp_nallocEq hy (fun _ _ h => nomatch h) (fun _ _ h => nomatch h)
-            (fun _ _ h => nomatch h) (fun _ _ h => nomatch h)
+            (fun _ _ h => nomatch h) (fun _ _ h => nomatch h) (fun _ _ _ h => nomatch h)
   | case a x e₁ y e₂ => exact absurd ht (n5 a x e₁ y e₂)
   | _ =>
       simp only [tstep, ht] at h
@@ -145,6 +147,8 @@ theorem tstep_nallocEq {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
            rfl)
 
 /-! ### Every step: the allocation count does not drop; the allocation records only grow -/
+
+theorem fenceS_nallocF (s : St) (f : WeakMem.Fence) : (fenceS s f).nalloc = s.nalloc := rfl
 
 /-- An allocation raises the allocation count by one. -/
 theorem alloc_nallocF {k : Promises.Knobs} {arch : Arch} {lbl : AllocLabel} {us : List Acc}
@@ -201,7 +205,15 @@ theorem projM_nallocF {g : G} {s : St} {ty : Ty} {ws : List Word} {r : St × Nat
 
 theorem evalOp_nallocLe {g : G} {env : Env} {σs : List Ty} {s : St} {op : Op}
     {r : St × Ty × List Word} (h : r ∈ evalOp g env σs s op) : s.nalloc ≤ r.1.nalloc := by
-  cases op <;> simp only [evalOp] at h
+  cases op
+  case devNew hd l τ =>
+    rcases evalOp_devNew h with rfl | ⟨us, zs, s', pw, -, -, -, hx, rfl⟩ | ⟨_, _, _, -, -, -, rfl | rfl⟩
+    · exact Nat.le_refl _
+    · have h1 := alloc_nallocF hx; dsimp only at h1 ⊢; rw [fenceS_nallocF]; omega
+    · exact Nat.le_refl _
+    · show s.nalloc ≤ s.nalloc + 1
+      exact Nat.le_succ _
+  all_goals simp only [evalOp] at h
   all_goals (try simp only [ol, bind, Option.bind, pure, Option.map] at h)
   all_goals (repeat' (first | (split at h) | (dsimp only at h; split at h)))
   all_goals first

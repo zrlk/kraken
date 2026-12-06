@@ -23,7 +23,7 @@ x86-64 twin of `Spike/Lib/A64WakeHClW.lean`'s `clone_args`/`hCl_of`/`hCl_W`.
 **Unlike AArch64**:
 - the call's arguments are `%rsi`, `%r8` (A64 `x1`, `x3`);
 - `ClonePre` reads `%r12`/`%rbx` as the label words, which `CloneInv` states
-  directly (`lbl l`, `lbl (mainTidLbl 2)`), so no `hme` premise and no `X10`
+  directly (`lbl l`, `lbl (mainTidLbl lbs)`), so no `hme` premise and no `X10`
   conjunct;
 - `hown1` is stated at `r1Of` (`own1_of`'s range), and `hbd` needs no
   `hsub1`.
@@ -33,6 +33,8 @@ import Spike.Lib.X64WakeTcb2Call
 import Spike.Lib.X64WakeTcbArea
 import Spike.Lib.X64WakeOSplit
 import Spike.Lib.Src.X64MainTidLbl
+
+variable {lbs : Nat}
 
 namespace Spike.Lib.X64WakeHClC
 
@@ -98,7 +100,7 @@ theorem hCl_of (hR1 : ∀ d s, R1 d s → X64WakeO.R1O arch (Ly).Λ μ' D d s)
     (hT : TakeSiteS wakeSrc μ' (I2 D.ar D.L0 D.ls0 D.inv0 D.inv1))
     (hCl : ∀ s, D.Cl s → pcOf s = clonePc (Ly)) (hnc0 : ∀ s c fs, D.inv0 s c fs → pcOf s ≠ clonePc (Ly))
     (hcl1 : ∀ l b n s c fs, D.inv1 l b n s c fs → pcOf s = clonePc (Ly) →
-      CloneInv (Ly) (X64WakeAssemblyR.endR hp i) (X64ConsumerA.upd D.L0 l b) s c fs)
+      CloneInv Spike.Lib.X64WakeT1.wakeLbs (Ly) (X64WakeAssemblyR.endR hp i) (X64ConsumerA.upd D.L0 l b) s c fs)
     (hr0 : D.r0 = r0Of (Ly).lab) (hr1 : D.r1 = r1Of (Ly).lab)
     (hbd : (Spike.Lib.X64.Flow.Ret0.stacksA (Ly).lab).toNat + 32768 < 2 ^ 64)
     (hown1 : ∀ l b n s c fs, D.inv1 l b n s c fs → pcOf s = clonePc (Ly) → Owned (Ly).Λ (r1Of (Ly).lab) s)
@@ -107,11 +109,11 @@ theorem hCl_of (hR1 : ∀ d s, R1 d s → X64WakeO.R1O arch (Ly).Λ μ' D d s)
       0 < X64ConsumerA.updN D.ls0 l n l') :
     ∀ d s th stack tls r (th0 : TermRun.TTh) (lbl : Lbl) (lsize : Lsize) (ts : Nat → Option Nat)
       (hd : Option (Nat × TermRun.Word)),
-      SpawnPrem (QG hp i arch R1 μ M r0 r1) (Ly).Λ asm E 0 d s th stack tls r →
+      SpawnPrem (QG Spike.Lib.X64WakeT1.wakeLbs hp i arch R1 μ M r0 r1) (Ly).Λ asm E 0 d s th stack tls r →
       d.1.threads = #[th] → s.ths = #[th0] → th0.σs = [] → th0.promises = [] →
       I2 D.ar D.L0 D.ls0 D.inv0 D.inv1 lbl lsize th.st ⟨th0.term, th0.env, hd⟩ th0.stack →
       HeldOk2 (Ly).Λ D.r0 D.r1 th.st d.2.held → Inv1 (Ly).Λ lbl lsize ts th d.1.mem s.mem →
-      ∃ (X : State → Prop) (q : TcbGG), ClonePre (Ly).Λ D.r0 (r1Of (Ly).lab) X lbl d s ∧
+      ∃ (X : State → Prop) (q : TcbGG), ClonePre Spike.Lib.X64WakeT1.wakeLbs (Ly).Λ D.r0 (r1Of (Ly).lab) X lbl d s ∧
         (∀ st, X st → st.exe = (Ly).exe ∧ st.endPc = X64WakeAssemblyR.endR hp i ∧ st.decls = {}) ∧
         (∀ st, X st → st.st.2 = cloneAt (Ly).exe ∧ st.st.1.regs.get64 .r8 = tcbOf (Ly).lab q) ∧
         Q2 q ∧ th0.stack = [] ∧
@@ -124,7 +126,7 @@ theorem hCl_of (hR1 : ∀ d s, R1 d s → X64WakeO.R1O arch (Ly).Λ μ' D d s)
   case inr => rw [hk] at h6; cases h6
   obtain ⟨thm, th0', _, _, _, _, _, _, _, hthm, -, -, -, -, hcert, hs', -, -, -, -, -, -, -, -, -, -, -, -, -, -, -,
     ⟨_, hreach⟩⟩ := hPre
-  have htid0 : th0.tidLbl = some (mainTidLbl 2) := by
+  have htid0 : th0.tidLbl = some (mainTidLbl Spike.Lib.X64WakeT1.wakeLbs) := by
     rw [hs] at hs'
     obtain rfl : th0 = th0' := List.singleton_inj.mp (congrArg Array.toList hs')
     exact Spike.Lib.X64MainTidLbl.mainTidLbl_of_reach hreach hs
@@ -169,8 +171,8 @@ theorem hCl_of (hR1 : ∀ d s, R1 d s → X64WakeO.R1O arch (Ly).Λ μ' D d s)
     (th.st.st.1.regs.get64 .rbx).toNat, lc, hth, hs, by rw [hexe]; exact hpcS, h4, hprom, hcall, e1, htl.symm,
     rfl, rfl, by rw [hheld, hr1], by rw [hr0]; exact Spike.Lib.X64.Rt.Ti2.r01_disj hbd, hO0, hO1, rfl,
     by omega, by omega, by omega, hr0'.2, hterm, hc, hmev, htid0,
-    ⟨by decide, _, by simp [Scc.Sem.wordAddr, h12l], rfl⟩,
-    ⟨by decide, _, by simp [Scc.Sem.wordAddr, hbxl], rfl⟩⟩,
+    Scc.Sem.RefRep.intro (by decide) (by simp [Scc.Sem.wordAddr, h12l]) rfl,
+    Scc.Sem.RefRep.intro (by decide) (by simp [Scc.Sem.wordAddr, hbxl]) rfl⟩,
     fun st hst => by subst hst; exact ⟨hexe, hend, hdecl⟩,
     fun st hst => by subst hst; exact ⟨hpcS, h8'⟩, ⟨rfl, rfl⟩, hstk, fun l' hl' => hlz l' hl'⟩
 
@@ -180,8 +182,8 @@ variable {B : Budget} {Ab Ac : State → Prop} (cT : Loc) (Dt : State → Prop) 
 set_option hygiene false in
 /-- `wakeD` at the levels `W0W`, `W1W` and `h1`'s invariant `inv1W`. -/
 local notation "DH" =>
-  X64.WakeOD.wakeD hp i E cT Dt ls0 (X64.WakeOPremW.W0W asm hp i E Dt Ctx ls0 frM) inv0
-    (X64.WakeOPremW.W1W asm hp i E Dt Ctx ls0) (X64.WakeH1Inv.inv1W asm hp i E cT Dt Ctx ls0)
+  X64.WakeOD.wakeD Spike.Lib.X64WakeT1.wakeLbs hp i E cT Dt ls0 (X64.WakeOPremW.W0W Spike.Lib.X64WakeT1.wakeLbs asm hp i E Dt Ctx ls0 frM) inv0
+    (X64.WakeOPremW.W1W Spike.Lib.X64WakeT1.wakeLbs asm hp i E Dt Ctx ls0) (X64.WakeH1Inv.inv1W Spike.Lib.X64WakeT1.wakeLbs asm hp i E cT Dt Ctx ls0)
 
 /-- **`OpenX.hCl` at `wakeD` with `inv1W`**, from `OPrem` there (`c`'s
 label sized by `X64.WakeH1Inv.lsize_of`, the child's stack owned at
@@ -190,11 +192,11 @@ theorem hCl_W (hR1 : ∀ d s, R1 d s → X64WakeO.R1O arch (Ly).Λ ((target (ker
     (hO : X64WakeO.OPrem arch (Ly).Λ B asm E Ab Ac DH) :
     ∀ d s th stack tls r (th0 : TermRun.TTh) (lbl : Lbl) (lsize : Lsize) (ts : Nat → Option Nat)
       (hd : Option (Nat × TermRun.Word)),
-      SpawnPrem (QG hp i arch R1 μ M r0 r1) (Ly).Λ asm E 0 d s th stack tls r →
+      SpawnPrem (QG Spike.Lib.X64WakeT1.wakeLbs hp i arch R1 μ M r0 r1) (Ly).Λ asm E 0 d s th stack tls r →
       d.1.threads = #[th] → s.ths = #[th0] → th0.σs = [] → th0.promises = [] →
       I2 (DH).ar (DH).L0 (DH).ls0 (DH).inv0 (DH).inv1 lbl lsize th.st ⟨th0.term, th0.env, hd⟩ th0.stack →
       HeldOk2 (Ly).Λ (DH).r0 (DH).r1 th.st d.2.held → Inv1 (Ly).Λ lbl lsize ts th d.1.mem s.mem →
-      ∃ (X : State → Prop) (q : TcbGG), ClonePre (Ly).Λ (DH).r0 (r1Of (Ly).lab) X lbl d s ∧
+      ∃ (X : State → Prop) (q : TcbGG), ClonePre Spike.Lib.X64WakeT1.wakeLbs (Ly).Λ (DH).r0 (r1Of (Ly).lab) X lbl d s ∧
         (∀ st, X st → st.exe = (Ly).exe ∧ st.endPc = X64WakeAssemblyR.endR hp i ∧ st.decls = {}) ∧
         (∀ st, X st → st.st.2 = cloneAt (Ly).exe ∧ st.st.1.regs.get64 .r8 = tcbOf (Ly).lab q) ∧
         Q2 q ∧ th0.stack = [] ∧

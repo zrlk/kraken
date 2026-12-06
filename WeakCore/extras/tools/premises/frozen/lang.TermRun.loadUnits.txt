@@ -1,0 +1,56 @@
+Promises.Thread : Type
+Promises.Thread.regs : Promises.Thread → WeakMem.Reg → Promises.TVal
+Promises.Thread.vs : Promises.Thread → WeakMem.VState
+Promises.stepLoad : WeakMem.Arch →
+  WeakMem.Memory →
+    List WeakMem.Ts → Promises.Thread → WeakMem.Reg → WeakMem.Address → List WeakMem.Reg → Bool → List Promises.Thread
+Promises.stepLoadPair : WeakMem.Arch →
+  WeakMem.Memory →
+    List WeakMem.Ts →
+      Promises.Thread → WeakMem.Reg → WeakMem.Reg → WeakMem.Address → List WeakMem.Reg → Bool → List Promises.Thread
+TermRun.Acc : Type
+TermRun.St : Type
+TermRun.St.mem : TermRun.St → WeakMem.Memory
+TermRun.St.nalloc : TermRun.St → Nat
+TermRun.St.pairs : TermRun.St → List WeakMem.Ts
+TermRun.St.promises : TermRun.St → List WeakMem.Ts
+TermRun.St.undefs : TermRun.St → Nat
+TermRun.Word : Type
+TermRun.countUndef : List TermRun.Word → Nat
+TermRun.loadUnits : WeakMem.Arch →
+  TermRun.Word → WeakMem.Address → Bool → List TermRun.Acc → Nat → TermRun.St → List (TermRun.St × List TermRun.Word)
+  eq_def ∀ (arch : WeakMem.Arch) (pw : TermRun.Word) (a : WeakMem.Address) (acq : Bool) (x : List TermRun.Acc) (x_1 : Nat)
+  (x_2 : TermRun.St),
+  TermRun.loadUnits arch pw a acq x x_1 x_2 =
+    match x, x_1, x_2 with
+    | [], x, s => [(s, [])]
+    | TermRun.Acc.one :: us, k, s =>
+      List.flatMap
+        (fun th =>
+          have w := th.regs 1;
+          List.map
+            (fun x =>
+              match x with
+              | (s', ws) => (s', w :: ws))
+            (TermRun.loadUnits arch pw a acq us (k + 1)
+              { mem := s.mem, pairs := s.pairs, vs := th.vs, promises := s.promises, nalloc := s.nalloc,
+                undefs := s.undefs + TermRun.countUndef [w] }))
+        (Promises.stepLoad arch s.mem s.pairs (TermRun.mth s pw pw pw) 1 (TermRun.offs a k) [0] acq)
+    | TermRun.Acc.two :: us, k, s =>
+      List.flatMap
+        (fun th =>
+          have w0 := th.regs 1;
+          have w1 := th.regs 2;
+          List.map
+            (fun x =>
+              match x with
+              | (s', ws) => (s', w0 :: w1 :: ws))
+            (TermRun.loadUnits arch pw a acq us (k + 2)
+              { mem := s.mem, pairs := s.pairs, vs := th.vs, promises := s.promises, nalloc := s.nalloc,
+                undefs := s.undefs + TermRun.countUndef [w0, w1] }))
+        (Promises.stepLoadPair arch s.mem s.pairs (TermRun.mth s pw pw pw) 1 2 (TermRun.offs a k) [0] acq)
+TermRun.mth : TermRun.St → TermRun.Word → TermRun.Word → TermRun.Word → Promises.Thread
+TermRun.offs : WeakMem.Address → Nat → WeakMem.Address
+WeakMem.Address : Type
+WeakMem.Arch : Type
+WeakMem.Reg : Type

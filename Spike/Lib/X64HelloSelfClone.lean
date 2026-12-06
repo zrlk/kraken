@@ -19,6 +19,8 @@ two words in the own list.
 import Spike.Lib.X64HelloOwnSX
 import Spike.Lib.X64HelloClonePreH
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh
 
 open Kraken Kraken.Promising Kraken.Promising.X64 Scc.Sem Scc.Sem.X64
@@ -44,7 +46,7 @@ theorem spPool_of_ownedH {L : RuntimeLayout} {r0 : Range} {st : State} (hO : X64
 theorem selfWords_clonePre {L : RuntimeLayout} {a : BitVec 64}
     (hlab : ∀ l x, codeLabel lo helloCells l = some x → L.lab l = Int64.ofNat x)
     {r0 r1 : Range} {X : State → Prop} {lbl : WeakMem.AllocLabel → Option Nat} {d : Spike.Lib.X64WakeA64.Cfg}
-    {s : TermRun.Cfg} (h : ClonePreH L.Λ r0 r1 X lbl d s) (hX : ∀ st, X st → st.exe = L.exe)
+    {s : TermRun.Cfg} (h : ClonePreH lbs L.Λ r0 r1 X lbl d s) (hX : ∀ st, X st → st.exe = L.exe)
     (hown : ∀ th : Thread isa, d.1.threads = #[th] → Spike.Lib.ExtRows.OwnOk (ownGHXW L a th.st) d.1.mem th.prom) :
     ∃ th : Thread isa, d.1.threads = #[th] ∧ SelfWordsAtClone d.1.mem th.prom (tcbM L) (tcbWH L) := by
   obtain ⟨th, -, -, -, -, -, -, -, -, -, -, -, hth, -, hpc, -, -, -, -, -, -, -, -, -, -, -, -, -, hO, -, hXs, -, -,

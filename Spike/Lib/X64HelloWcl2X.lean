@@ -25,6 +25,8 @@ import Spike.Lib.X64HelloWcl2
 import Spike.Lib.X64HelloOwnCstX
 import Spike.Lib.X64WakeOwnWfApp
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.Wcl2X
 
 open CoreLang CoreTerm
@@ -108,12 +110,12 @@ include hp hlo hΛ hlab hsite hs ha hW hb
 set_option maxHeartbeats 1600000 in
 /-- **`H1GAHX.wcl` at `W2HX`**: `Wcl2.wcl_W2H` lifted by `cstOk_wcNSH`. -/
 theorem wcl_W2HX (hRlo : R.lo ≤ -48) (hhi : 0 ≤ R.hi)
-    (Hs : ∀ c0 sl me cA fr, MidG (SBH l b ws) c0 cA ∧ FrMGH J1 fr sl me → ∀ s : State,
+    (Hs : ∀ c0 sl me cA fr, MidG (SBH lbs l b ws) c0 cA ∧ FrMGH J1 fr sl me → ∀ s : State,
       SlotPH R b me.toNat s.st.1 ∧ SlotSlH R sl.1.toNat sl.2.2.1.toNat sl.2.2.2.toNat s.st.1 →
       PlacedSE L.Λ lbl s c0 [])
     {t k : BitVec 64} :
     ∀ s c sl me cA fr, At L.exe L.endPc R F (wcNSH L.lab c t k sl me cA fr) s c →
-      SpawnSrcH l ws c → cA.toNat = b → FrMGH J1 fr sl me → StackM (r1Of L.lab) s.st.1 →
+      SpawnSrcH lbs l ws c → cA.toNat = b → FrMGH J1 fr sl me → StackM (r1Of L.lab) s.st.1 →
       W2HX L (ntA L.lab) ar helloSrc Dt (Spike.Lib.X64.HelloPh.ClH L) Ctx lbl lsize s c [] ∧
         StackM (r1Of L.lab) s.st.1 := by
   intro s c sl me cA fr hA hsrc hcA hFr hSM
@@ -125,10 +127,10 @@ theorem wcl_W2HX (hRlo : R.lo ≤ -48) (hhi : 0 ≤ R.hi)
 /-- **`H1GAHX.wcl` at a ghost of `GJ1H`, at `W2HX`** (`Wcl2.wcl_W2GJ1H`'s placement). -/
 theorem wcl_W2GJ1HX (hRlo : R.lo ≤ -48) (hhi : 0 ≤ R.hi) {lbl1 : Lbl} {lr l' : WeakMem.AllocLabel} {b' : Nat}
     {F' : MachineData → Prop} {tp : UInt64} (hl' : lbl1 l' = none)
-    (hmt : lbl1 (Spike.Lib.X64WakeSrcDefs.mainTidLbl 2) = some (L.pinA.toNat + 8))
+    (hmt : lbl1 (Spike.Lib.X64WakeSrcDefs.mainTidLbl lbs) = some (L.pinA.toNat + 8))
     (hG : Spike.Lib.X64HelloH2G.GJ1H L lbl1 lr R F' J1 tp) {t k : BitVec 64} :
     ∀ s c sl me cA fr, At L.exe L.endPc R F (wcNSH L.lab c t k sl me cA fr) s c →
-      SpawnSrcH l' (slWsH lr) c → cA.toNat = b' → FrMGH J1 fr sl me → StackM (r1Of L.lab) s.st.1 →
+      SpawnSrcH lbs l' (slWsH lr) c → cA.toNat = b' → FrMGH J1 fr sl me → StackM (r1Of L.lab) s.st.1 →
       W2HX L (ntA L.lab) ar helloSrc Dt (Spike.Lib.X64.HelloPh.ClH L) Ctx (Spike.Lib.X64ConsumerA.upd lbl1 l' b')
         lsize s c [] ∧ StackM (r1Of L.lab) s.st.1 :=
   wcl_W2HX hp hlo hΛ hlab hsite hs ha hW hb hRlo hhi (Spike.Lib.X64.HelloPh.SpawnPl.hpl_GJ1H hl' hmt hG)

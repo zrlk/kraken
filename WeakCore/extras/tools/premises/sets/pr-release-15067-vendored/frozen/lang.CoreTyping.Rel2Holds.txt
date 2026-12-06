@@ -1,0 +1,8 @@
+CoreLang.Rel2 : Type
+CoreTyping.Rel2Holds : CoreLang.Rel2 → Nat → Nat → Prop
+  := fun x x_1 x_2 =>
+  match x, x_1, x_2 with
+  | CoreLang.Rel2.free, x, x_3 => True
+  | CoreLang.Rel2.eq d, k0, k1 => ↑k1 = ↑k0 + d
+  | CoreLang.Rel2.le d, k0, k1 => ↑k1 ≤ ↑k0 + d
+  | CoreLang.Rel2.ge d, k0, k1 => ↑k1 ≥ ↑k0 + d

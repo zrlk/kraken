@@ -17,6 +17,8 @@ relation `KRH`; the twin of `WakeM0Rt`, `WakeM0Prom`, `WakeM0Flag` and
 import Spike.Lib.HelloM0Keep
 import Spike.Lib.HelloAssembly
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloM0
 
 open CoreLang CoreTerm
@@ -38,17 +40,17 @@ variable {Q : WakeRel} {D : WSideH Q.ι} {M : MSide Q.ι} {r0 r1 : Q.ι → Rang
 
 /-- **`Post` after a step of main**, the protocol given at the new target
 memory and mirrored promises (`post_frame0H'` with `hprot` and `hm` in one). -/
-theorem post_frame0H (hC : MainCompatH Q D) (hPT0 : Q.PT0 = PT0 M) (hKR : Q.KR = KRHE D r0 r1)
+theorem post_frame0H (hC : MainCompatH lbs Q D) (hPT0 : Q.PT0 = PT0 lbs M) (hKR : Q.KR = KRHE D r0 r1)
     {s' : TermRun.Cfg} {t0' : Thread isaLSE2} {s0' : TermRun.TTh} {mem' : Memory} {tp' : List Nat}
     (hth : t.1.threads = #[t0, t1]) (hs' : s'.ths = #[s0', s1]) (hs1 : s.ths[1]? = some s1)
     (hsm : s'.mem = s.mem) (hstr : s'.trace = s.trace)
-    (hpt1 : HelloEmitPh.PT1hE D w t.1.mem s.mem t1 s1)
+    (hpt1 : HelloEmitPh.PT1hE lbs D w t.1.mem s.mem t1 s1)
     (hprot : CProt (Q.SR w) (Q.C w) oc mem' t1 s.mem s1 ts tp' sp)
     (hkr : Q.KR w t s)
     (hcore : Inv2Core Λ (Q.SR w) (Q.P w) (Q.G w)
       (fun i => if i = 0 then Q.own w 0 t0'.st s0'.stack else Q.own w 1 t1.st s1.stack)
       mem' t0' t1 s'.mem s0' s1 ts tp' sp)
-    (hpre : PreC (Q.SR w) (Q.C w).cT mem' t0'.views) (hpt0 : PT0 M w mem' s'.mem t0' s0')
+    (hpre : PreC (Q.SR w) (Q.C w).cT mem' t0'.views) (hpt0 : PT0 lbs M w mem' s'.mem t0' s0')
     (hlive : s0'.term ≠ wlRet) :
     Q.Post Λ (t.1.withThread 0 t0' mem', t.2) s' := by
   have hth' := withThread0 (t0' := t0') (mem := mem') hth
@@ -74,8 +76,8 @@ theorem post_frame0H (hC : MainCompatH Q D) (hPT0 : Q.PT0 = PT0 M) (hKR : Q.KR =
 the protocol and `PreC` at the new target state (main's old source
 thread), main's source after a local run from its control to `c'` with
 `Mi w t0'.st c'`. -/
-theorem post_local0H (hC : MainCompatH Q D) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 M)
-    (hKR : Q.KR = KRHE D r0 r1) (h : PartsM Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
+theorem post_local0H (hC : MainCompatH lbs Q D) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 lbs M)
+    (hKR : Q.KR = KRHE D r0 r1) (h : PartsM lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
     {t0' : Thread isaLSE2} {mem' : Memory} {tp' : List Nat} {c' : Ctl}
     (hcore : Inv2Core Λ (Q.SR w) (Q.P w) (Q.G w)
       (fun i => if i = 0 then Q.own w 0 t0'.st s0.stack else Q.own w 1 t1.st s1.stack) mem' t0' t1 s.mem s0 s1
@@ -106,7 +108,7 @@ theorem post_local0H (hC : MainCompatH Q D) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q
   · exact ⟨.inl (hc'eq ▸ hmi), hpt0.2.1, hpt0.2.2.1, hctl'.term, hctl'.env, hpt0.2.2.2.2.2.1, hpt0.2.2.2.2.2.2⟩
 
 /-- main's promises are at most the memory's last timestamp. -/
-theorem PartsM.prom_le0 (h : PartsM Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) : ∀ p ∈ t0.prom, p ≤ t.1.mem.last := by
+theorem PartsM.prom_le0 (h : PartsM lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) : ∀ p ∈ t0.prom, p ≤ t.1.mem.last := by
   intro p hp
   obtain ⟨-, m, hg, -⟩ := h.core.prom0 p hp
   exact Scc.Sem.Memory.le_last_of_get? hg
@@ -118,13 +120,13 @@ theorem PartsM.prom_le0 (h : PartsM Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) : ∀ 
 outside every label; `V` a 64-bit `G` value) appended, or one of main's
 promises of it fulfilled; the new thread's bound, cover, no-promise fact and
 `PreC` at the new memory; main's source after a local run into `Mi`. -/
-theorem post_rtw0H (hC : MainCompatH Q D) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 M)
+theorem post_rtw0H (hC : MainCompatH lbs Q D) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 lbs M)
     (hKR : Q.KR = KRHE D r0 r1) (hown : Q.own = WakeOwn.wakeOwn) (hwf : Λ.WF)
-    (h : PartsM Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
+    (h : PartsM lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
     {t0' : Thread isaLSE2} {mem' : Memory} {a : Nat} {V : Val} {c' : Ctl}
     (hmp : (M.ms w).mp (wordLoc a) true) (hfit : V.toNat < 2 ^ 64) (hG : Q.G w (wordLoc a) V)
-    (hcase : (mem' = (t.1.mem.append ⟨wordLoc a, V, 0⟩).1 ∧ t0'.prom = t0.prom) ∨
-      (∃ q ∈ t0.prom, t.1.mem.get? q = some ⟨wordLoc a, V, 0⟩ ∧ mem' = t.1.mem ∧ t0'.prom = t0.prom.erase q))
+    (hcase : (mem' = (t.1.mem.append ⟨wordLoc a, V, 0, none⟩).1 ∧ t0'.prom = t0.prom) ∨
+      (∃ q ∈ t0.prom, t.1.mem.get? q = some ⟨wordLoc a, V, 0, none⟩ ∧ mem' = t.1.mem ∧ t0'.prom = t0.prom.erase q))
     (hb : t0'.Bnd mem'.last) (hcov : CohCoversL t0'.views t0'.prom mem' ((Q.P w).cov 0))
     (hnp : (Q.P w).noProm t0'.st → t0'.prom = [])
     (hpre : PreC (Q.SR w) (Q.C w).cT t.1.mem t0'.views)
@@ -150,7 +152,7 @@ theorem post_rtw0H (hC : MainCompatH Q D) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.P
     have hpl := h.prom_le0
     have hcore := core0_append h.core
       (own' := fun i => if i = 0 then Q.own w 0 t0'.st s0.stack else Q.own w 1 t1.st s1.stack)
-      (w := ⟨wordLoc a, V, 0⟩) (t0' := t0') (sm' := s.mem) (s0' := s0) (ts' := ts) (tp' := tp) (sp' := sp)
+      (w := ⟨wordLoc a, V, 0, none⟩) (t0' := t0') (sm' := s.mem) (s0' := s0) (ts' := ts) (tp' := tp) (sp' := sp)
       (by simp) rfl hf (.inl rfl) (h.core.mem.runtime_write hout)
       (fun k hk => by rw [hp]; exact h.core.tp_prom k hk)
       (fun k w' hk hg' hin' => by
@@ -188,9 +190,9 @@ theorem post_rtw0H (hC : MainCompatH Q D) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.P
 
 section Rows
 
-variable (hC : MainCompatH Q D) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 M)
+variable (hC : MainCompatH lbs Q D) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 lbs M)
   (hKR : Q.KR = KRHE D r0 r1) (hown : Q.own = WakeOwn.wakeOwn) (hwf : Λ.WF)
-  (h : PartsM Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
+  (h : PartsM lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
   {outs : List (Except String (Outcome isaLSE2))} {o : Outcome isaLSE2}
   (hso : stepOne Arch.armv8 t0 0 t.1.mem = some outs) (ho : .ok o ∈ outs)
   (hco : CertOkC Arch.armv8 (certSem abi Arch.armv8 μ t.2 0) 0 o.thread o.mem)
@@ -264,8 +266,8 @@ variable {t : Cfg} {s : TermRun.Cfg} {t0 t1 : Thread isaLSE2} {s0 s1 : TermRun.T
 
 /-- **A certified promise of main is `Good0`**: from `CInv0` at the
 promising configuration, `cstep0` gives `StepG` (`certOkC_prom_good_cfg`). -/
-theorem prom_good0H (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 M)
-    (h : PartsM Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hmi : M.Mi w t0.st (Ctl.of s0)) {m : Msg}
+theorem prom_good0H (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 lbs M)
+    (h : PartsM lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hmi : M.Mi w t0.st (Ctl.of s0)) {m : Msg}
     (hc : CertOkC Arch.armv8 (certSem abi Arch.armv8 μ t.2 0) 0 (Live.Sem.promThread t0 t.1.mem m)
       (t.1.mem.append m).1) :
     Good0 Q Λ w m := by
@@ -289,9 +291,9 @@ theorem prom_good0H (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 M)
 /-- **main's certified promise keeps `Post`**: the promised message is
 `Good0` (`prom_good0H`), out of every placed label, so off `cT`; the source
 stutters (`post_local0H`). -/
-theorem post_prom0H (hC : MainCompatH Q D) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 M)
+theorem post_prom0H (hC : MainCompatH lbs Q D) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 lbs M)
     (hKR : Q.KR = KRHE D r0 r1) (hown : Q.own = WakeOwn.wakeOwn) (hwf : Λ.WF)
-    (h : PartsM Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hx : t.2.exited = none) {m : Msg} (hwt : m.tid = 0)
+    (h : PartsM lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hx : t.2.exited = none) {m : Msg} (hwt : m.tid = 0)
     (hc : CertOkC Arch.armv8 (certSem abi Arch.armv8 μ t.2 0) 0 (Live.Sem.promThread t0 t.1.mem m)
       (t.1.mem.append m).1) :
     ∃ s', (srcS M.p arch).Run s [] s' ∧
@@ -365,9 +367,9 @@ variable {Q : WakeRel} {D : WSideH Q.ι} {M : MSide Q.ι} {r0 r1 : Q.ι → Rang
 `A` the word `c`'s pointer represents (the row's data: `Out.load`,
 `OutL.ldSt`). A pre-spawn `0` stutters; the worker's `1` is matched by the
 source's load of `kc`. -/
-theorem post_flag0H (hC : MainCompatH Q D) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 M)
+theorem post_flag0H (hC : MainCompatH lbs Q D) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 lbs M)
     (hKR : Q.KR = KRHE D r0 r1) (hown : Q.own = WakeOwn.wakeOwn)
-    (h : PartsM Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
+    (h : PartsM lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
     {outs : List (Except String (Outcome isaLSE2))} {o : Outcome isaLSE2}
     (hso : stepOne Arch.armv8 t0 0 t.1.mem = some outs) (ho : .ok o ∈ outs)
     (hco : CertOkC Arch.armv8 (certSem abi Arch.armv8 μ t.2 0) 0 o.thread o.mem)
@@ -391,7 +393,7 @@ theorem post_flag0H (hC : MainCompatH Q D) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.
   obtain ⟨a', hcT, hcTa, hcTo⟩ := hC.cT w
   have hv' := hv
   rw [hC0.cw0 w, hC0.lbl0 w] at hv'
-  obtain ⟨-, x0, hx0, hA⟩ := hv'
+  obtain ⟨-, x0, hx0, hA⟩ := Scc.Sem.RefRep.exact_iff.mp hv'
   rw [hcTa] at hx0; cases hx0
   have hA' : A = BitVec.ofNat 64 a' := by
     apply BitVec.eq_of_toNat_eq
@@ -466,7 +468,7 @@ variable {Q : WakeRel} {D : WSideH Q.ι} {M : MSide Q.ι} {r0 r1 : Q.ι → Rang
 /-- **`post_step0`**: a step of main keeps `Post`, matched by a source run
 with its observable events (main's exit at its `exit_group`, none
 otherwise). -/
-theorem post_step0H_of (hC : MainCompatH Q D) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 M)
+theorem post_step0H_of (hC : MainCompatH lbs Q D) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 lbs M)
     (hKR : Q.KR = KRHE D r0 r1) (hown : Q.own = WakeOwn.wakeOwn) (hwf : Λ.WF) {t t' : Cfg}
     {s : TermRun.Cfg} {es : List Ev} (hpost : Q.Post Λ t s) (hs : (machine (kernel 2)).Step μ 0 t es t') :
     ∃ s', (srcS M.p arch).Run s (obs es) s' ∧ Q.Post Λ t' s' := by
@@ -569,18 +571,18 @@ open Spike.Lib.HelloAssembly (HelloCompat)
 
 variable {Q : WakeRel} {D : WSideH Q.ι} {M : MSide Q.ι} {r0 r1 : Q.ι → Range} {μ : Marks}
   {Λ : Scc.Sem.Layout} {arch : WeakMem.Arch} {AbW : isaLSE2.State → Prop}
-  {hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0} {hem : NoWrite D}
+  {hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0} {hem : NoWrite lbs D}
 
 /-- **`MainCompatH` from `HelloCompat`**: `WCompatH.pt1`, and wake's
 `WCompat.cT` at `relW` (whose `C` and `SR` are `Q`'s). -/
-theorem mainCompatH (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) : MainCompatH Q D :=
+theorem mainCompatH (hC : HelloCompat lbs Q D M μ Λ arch AbW hcw hem) : MainCompatH lbs Q D :=
   ⟨hC.1.pt1, hC.2.1.cT⟩
 
 /-- **`post_step0`** (`HelloAssembly.HelloRows.post_step0`): a step of main
 keeps `Post`, matched by a source run with its observable events. -/
-theorem post_step0H (hPT0 : Q.PT0 = PT0 M) (hKR : Q.KR = KRHE D r0 r1) (hown : Q.own = WakeOwn.wakeOwn)
+theorem post_step0H (hPT0 : Q.PT0 = PT0 lbs M) (hKR : Q.KR = KRHE D r0 r1) (hown : Q.own = WakeOwn.wakeOwn)
     (hwf : Λ.WF) (hp : M.p = helloSrc) :
-    HelloCompat Q D M μ Λ arch AbW hcw hem →
+    HelloCompat lbs Q D M μ Λ arch AbW hcw hem →
       ∀ t es t' s, Q.Post Λ t s → (machine (kernel 2)).Step μ 0 t es t' →
         ∃ s', (srcS helloSrc arch).Run s (obs es) s' ∧ Q.Post Λ t' s' := by
   intro hC t es t' s hpost hs

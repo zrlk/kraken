@@ -164,7 +164,7 @@ naming `a` whose view reaches `a`'s frontier (`a` not a box, `VR` read unseen), 
 word's slot at an index `≤` the counted word's `rts`. -/
 theorem boxLW_arm {ρ : Nat → Nat} {η : TEnv} {uu ty : Ty} {jP : Nat} {B0 : Box} {q p1 q1 : List Word}
     {x0 : Address} {mem : Memory} {ga : AllocLabel}
-    (hc : Coh η) (hgb : η.box ga = none) (hsg : sig ty = sig (TermClose.cl ρ η.wit 0 0 uu))
+    (hc : Coh η) (hgb : η.box ga = none) (hgd : ¬ η.DevL ga) (hgc : ¬ ga < η.prog.length) (hsg : sig ty = sig (TermClose.cl ρ η.wit 0 0 uu))
     (hq : ofArm (lnorm ty) jP B0.pay = some q) (hsq : ShapeC (lnorm ty) q) (hwq : wc (lnorm ty) ≠ none)
     (hvd : Valid (lnorm ty) q) (hvr : VR ρ η.unsee uu (shp ty) q)
     (hWp : WLe B0.pay p1) (hq1 : ofArm ty jP p1 = some q1) (hB0 : η.box x0.label = some B0)
@@ -200,10 +200,12 @@ theorem boxLW_arm {ρ : Nat → Nat} {η : TEnv} {uu ty : Ty} {jP : Nat} {B0 : B
   have hQ := TermK2aLabsV.labsV_cnt (η := CE η.unsee) (fun _ _ _ h => h) hsg hwc hVr hvT i hiP w0q a1 g1 hw0q
     (hval.trans hv1)
   obtain ⟨f, hf, hle⟩ : ∃ f, η.pfr ga = some f ∧ f ≤ w0q.view := by
-    rcases hQ with ⟨f, hf, hs | hle⟩ | ⟨B, hB⟩
+    rcases hQ with ⟨f, hf, hs | hle⟩ | ⟨B, hB⟩ | hd | hcd
     · exact (hs : False).elim
     · rw [hl1] at hf; exact ⟨f, hf, hle⟩
     · rw [hl1] at hB; exact absurd (hgb ▸ hB : (none : Option Box) = some B) (by simp)
+    · rw [hl1] at hd; exact absurd hd hgd
+    · rw [hl1] at hcd; exact absurd hcd hgc
   -- positions
   obtain ⟨w0, hp0, hv0, -, g0, hl0⟩ := ofArm_pos hq hw0q (hval.trans hv1)
   obtain ⟨w1P, hp1, -, hr1P, -, -⟩ := ofArm_pos hq1l hq1i hv1
@@ -244,8 +246,8 @@ theorem sum_caseBX {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh
     (hS : (Ty.sum ra rb).tier = .boxed) (hsg : sig (.sum ra rb) = sig (TermClose.cl ρ η.wit 0 0 (.sum u v)))
     (hE : EnvOK p η) (hm : MemInv g (CE η) (stOf mem pairs th))
     (sto : Sto) {Gl : AllocLabel → Prop} {ga : AllocLabel} {N : AllocLabel → Prop}
-    (hPf : ∀ l f, η.pfr l = some f → Gl l) (hBx : ∀ l B, η.box l = some B → Gl l)
-    (hgb : η.box ga = none)
+    (hPf : ∀ l f, η.pfr l = some f → Gl l) (hBx : ∀ l B, η.box l = some B → Gl l) (hDv : ∀ l, η.DevL l ∨ l < η.prog.length → Gl l)
+    (hgb : η.box ga = none) (hgd : ¬ η.DevL ga) (hgc : ¬ ga < η.prog.length)
     {r : Memory × List Ts × TTh} (hr : r ∈ tstep g mem pairs th) (hpa : PromAbove (stOf r.1 r.2.1 r.2.2))
     (hfa : ∀ l, FreshIn g th.nalloc r.2.2.nalloc l → l ≠ ga)
     (hNf : ∀ l, FreshIn g th.nalloc r.2.2.nalloc l → (∃ b ∈ r.2.2.env, ∃ w ∈ pubWords b.2.1 b.2.2, Names l w) → N l)
@@ -319,8 +321,8 @@ theorem sum_caseBX {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh
         cases hu : accs ty with
         | none => simp [wc, hu] at hw1
         | some us => simp only [wc, hu, Option.map_some]; rw [hs1 us hu]
-      have hBL := boxLW_arm hE.2.1 hgb hsgT hq hsq hwq hvd hvr hWp hq1 hB0 hpos
-      have hLb := TermK2aLd.lbl_load (G := Gl) hE.2.1 hPf hBx hsgT hvr1 hwc1 hv1
+      have hBL := boxLW_arm hE.2.1 hgb hgd hgc hsgT hq hsq hwq hvd hvr hWp hq1 hB0 hpos
+      have hLb := TermK2aLd.lbl_load (G := Gl) hE.2.1 hPf hBx hDv hsgT hvr1 hwc1 hv1
       exact stepOKX_new rfl rfl hBL fun w hw l hn => .inl (hLb w hw l hn)
   by_cases hj : B0.tag < (armsOf ra).length
   · simp only [hj, ite_true, List.mem_map] at h2
@@ -339,8 +341,8 @@ theorem sum_caseTX {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh
     (hT : Typed p cx th.term) (hi : FInv ρ η th.σs (Resume p th.stack) cx th.env) (htv : TvOK cx)
     (hE : EnvOK p η) (hm : MemInv g (CE η) (stOf mem pairs th))
     (sto : Sto) {Gl : AllocLabel → Prop} {ga : AllocLabel} {N : AllocLabel → Prop}
-    (hPf : ∀ l f, η.pfr l = some f → Gl l) (hBx : ∀ l B, η.box l = some B → Gl l)
-    (hgb : η.box ga = none)
+    (hPf : ∀ l f, η.pfr l = some f → Gl l) (hBx : ∀ l B, η.box l = some B → Gl l) (hDv : ∀ l, η.DevL l ∨ l < η.prog.length → Gl l)
+    (hgb : η.box ga = none) (hgd : ¬ η.DevL ga) (hgc : ¬ ga < η.prog.length)
     {r : Memory × List Ts × TTh} (hr : r ∈ tstep g mem pairs th) (hpa : PromAbove (stOf r.1 r.2.1 r.2.2))
     (hfa : ∀ l, FreshIn g th.nalloc r.2.2.nalloc l → l ≠ ga)
     (hNf : ∀ l, FreshIn g th.nalloc r.2.2.nalloc l → (∃ b ∈ r.2.2.env, ∃ w ∈ pubWords b.2.1 b.2.2, Names l w) → N l)
@@ -359,7 +361,7 @@ theorem sum_caseTX {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh
         peek_opaqueOK htv (use_inv (ρ := ρ) (η := η) (σs := th.σs) (env := th.env) hu).1
       have htb := (use_TvOK hu htv).2.1
       have hsg := lay_closed (ρ := ρ) hi.2.2.2.1 hi.2.2.2.2.1 ho htb hl
-      exact sum_caseBX hterm hea hv hS hsg hE hm sto hPf hBx hgb hr hpa hfa hNf hGf
+      exact sum_caseBX hterm hea hv hS hsg hE hm sto hPf hBx hDv hgb hgd hgc hr hpa hfa hNf hGf
     · refine stepOKX_of_stepOK (sum_case hterm (fun tP c₁P huP => ?_) hT hi htv sto Gl ga N r hr)
       rw [hu, Except.ok.injEq, Prod.mk.injEq] at huP; obtain ⟨rfl, rfl⟩ := huP
       rw [← tier_of_eskel hl.2.1]; exact hS

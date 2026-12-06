@@ -107,7 +107,9 @@ Not in the fragment: allocation or buffer stores outside the setup block;
 out-of-bounds index; `loadAt`, `lane`, `emit` and `tail` outside the
 extern's loop; the other buffer operations; `new`, `publish`, `intoRgn`,
 regions, protocol words, atomics; `spawn`, `park`/`unpark`; `case`,
-`ifnull`, `parity`, `cas`; literals at or above `2 ^ 63`; output in the setup
+`ifnull`, `parity`, `cas`, the comparison form `iflt` (scc lowers it, but no
+compiler theorem covers it: `body2` refuses it, so the other walkers here never meet it
+in an accepted program); literals at or above `2 ^ 63`; output in the setup
 block; the `print` extern with the public-slice signature or any other body;
 a slice whose count is not its buffer's; any use of `main`'s thread word.
 -/
@@ -201,6 +203,7 @@ def body2 (cx : Cx2) (cs bufs : List (String × Nat)) (scope : List String) : Ex
       atom1 scope a && body2 cx (unbuf x (unbuf i cs)) (unbuf x (unbuf i bufs)) (x :: scope) e
   | .ifeq a b yes no =>
       atom1 scope a && atom1 scope b && body2 cx cs bufs scope yes && body2 cx cs bufs scope no
+  | .iflt .. => false
   | .ret a => atom1 scope a
   | _ => false
 

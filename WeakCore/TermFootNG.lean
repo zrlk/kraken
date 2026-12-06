@@ -1,4 +1,5 @@
 import WeakCore.TermFootNF
+import WeakCore.TermFootDevA
 
 /-! # TermFootNG ((X) FootNC): the footprint with `FootNCE` on the witness
 
@@ -9,7 +10,7 @@ added to its `∃ E'`.  Off `AllocT`, from `tstep_footprintK` and `tstep_nalloc`
 
 namespace TermFootNG
 open CoreLang CoreTerm CoreTyping TermRun TermClose TermTv TermCert TermSound TermMem TermStep TermCut TermSys
-open TermStepper TermTyped TermGlob TermOwnG0Defs TermK5Defs TermK5P TermFootNC TermFootNP TermFootNF
+open TermStepper TermTyped TermGlob TermOwnG0Defs TermK5Defs TermK5P TermFootNC TermFootNP TermFootNF TermFootDevA
 open WeakMem (Val Msg Memory Address VState Ts Arch AllocLabel)
 
 /-- **(X) `tstepMF_step` with `FootNCE (CE η) E' r` on the witness.** -/
@@ -51,6 +52,12 @@ theorem tstepMF_stepN {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : 
       exact ⟨h.1, fun r hr hpa => hmS (h.2 r hr hpa)⟩
     case new => exact paW <| tstepM_newN (hDy := hDy) (hPS := hPS) ht hsc hP hn hT hi hE htv hm hRP
     case newBuf => exact paW <| tstepM_newBufN (hDy := hDy) (hPS := hPS) ht hsc hP hn hT hi hE htv hm hRP
+    case devNew =>
+      have h := tstepM_devNewF (hDy := hDy) (hPS := hPS) ht hP hn hT hi hE htv hm hRP
+      exact ⟨h.1, fun r hr _ => ThInvMFQ.mono (fun _ hq => hq.1) (h.2 r hr)⟩
+    case devNewArr =>
+      have h := tstepM_devNewF (hDy := hDy) (hPS := hPS) ht hP hn hT hi hE htv hm hRP
+      exact ⟨h.1, fun r hr _ => ThInvMFQ.mono (fun _ hq => hq.1) (h.2 r hr)⟩
     all_goals exact hAl.elim
   | case =>
     have h := tstepM_caseTN (hDy := hDy) (hPS := hPS) (hbf := hbf) ht hn hT hi hE htv hm hpx hRP

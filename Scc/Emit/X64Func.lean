@@ -65,6 +65,9 @@ structure Frame where
   inArea : Nat := 0
   /-- Record safepoints (the program has `Program.growth`). -/
   maps : Bool := false
+  /-- The function's device registers (`IR.Func.devRegs`): each load through one is followed by
+  `lfence` (`emitInst`). -/
+  devRegs : List IR.Reg := []
 
 /-- The offset of a register's slot from the frame record. -/
 def Frame.slotOff (f : Frame) (r : IR.Reg) : E Int :=
@@ -106,6 +109,7 @@ def instRegs : Inst → List IR.Reg
   | .load _ _ d a => [d, a.base]
   | .store _ _ a v => a.base :: opRegs v
   | .rmw _ d a v => [d, a.base] ++ opRegs v
+  | .cas d a e n => [d, a.base] ++ opRegs e ++ opRegs n
   | .fence _ => []
   | .call ds _ args => ds ++ args.flatMap opRegs
   | .syscall d _ args _ => d :: args.flatMap opRegs
@@ -138,7 +142,16 @@ def frameOf (areas : List (Sym × Nat)) (f : Func) : Frame :=
   let regs := all.eraseDups
   let n := regs.length
   { fn := f.name, slots := regs.zipIdx, size := (8 * n + 15) / 16 * 16 + 8 * outWords areas f,
-    inArea := ((areas.find? (·.1 == f.name)).map (·.2)).getD 0 }
+    inArea := ((areas.find? (·.1 == f.name)).map (·.2)).getD 0, devRegs := f.devRegs }
+
+/-- The load instruction `d` of a `load`, then, when its base is a device register (`dev`;
+`Scc.Lower.Device`), `lfence`: the thread waits for the value before its next instruction. A load
+before an LFENCE receives its data before the LFENCE completes, and no later instruction begins
+execution until it completes (Intel SDM, LFENCE). TSO keeps the program order of the accesses, but
+not their arrival at a device behind PCIe, where a read may pass a read. Plain and acquire device
+loads alike. -/
+def loadIns (dev : Bool) (d : Directive) : E Unit :=
+  if dev then do ins d; ins (i64 .lfence) else ins d
 
 /-- `movq r, s` (64-bit register to register). -/
 def movRR (d s : Reg64) : E Unit := ins (i64 (.mov (xr d) (or_ s)))
@@ -322,14 +335,15 @@ def emitInst (fr : Frame) (sm : Option StackMap.Entry) : Inst → E Unit
   | .load _ w d a => do
       ld fr (.reg a.base) .rcx
       let m := mem .rcx a.disp
+      let dev := fr.devRegs.contains a.base
       match w with
-      | .w64 => ins (i64 (.mov (xr .rax) (om m)))
-      | .w32 => ins (i32 (.mov (xr .rax) (om m)))
+      | .w64 => loadIns dev (i64 (.mov (xr .rax) (om m)))
+      | .w32 => loadIns dev (i32 (.mov (xr .rax) (om m)))
       | .w16 => do
-          ins (i16 (.mov (xr .rax) (om m)))
+          loadIns dev (i16 (.mov (xr .rax) (om m)))
           ins (i32 (.movzx (xr .rax) (xr (w := .W16) .rax)))
       | .w8 => do
-          ins (i8 (.mov (xr .rax) (om m)))
+          loadIns dev (i8 (.mov (xr .rax) (om m)))
           ins (i32 (.movzx (xr .rax) (xr (w := .W8) .rax)))
       st fr .rax d
   | .store _ w a v => do
@@ -348,6 +362,14 @@ def emitInst (fr : Frame) (sm : Option StackMap.Entry) : Inst → E Unit
       match op with
       | .xchg => ins (i64 (.xchg rax64 (xm m)))
       | .add => ins (i64 (.xadd true (xm m) rax64))
+      st fr .rax d
+  | .cas d a e n => do
+      -- `lock cmpxchgq %rdx, D(%rcx)`: `rax` holds the expected value and receives the
+      -- old one, whether or not the exchange happens
+      ld fr (.reg a.base) .rcx
+      ld fr n .rdx
+      ld fr e .rax
+      ins (i64 (.cmpxchg true (xm (mem .rcx a.disp)) (lw .rdx .W64)))
       st fr .rax d
   | .fence f =>
       match f with

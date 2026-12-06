@@ -65,6 +65,46 @@ theorem _root_.Kraken.Promising.Ctx.Overtaken.dord {cx cx' : Ctx} (h : cx.Overta
   exact ⟨p, hp', w, by rw [hd.mem.get? (cx.mem.last_le_of_get?_eq_some hw)]; exact hw,
     Nat.le_trans hle (hd.coh _)⟩
 
+/-- A device access keeps an overtaken promise overtaken: it only raises `coh`,
+and fulfils only above `coh` of its register. -/
+theorem _root_.Kraken.Promising.Ctx.Overtaken.devRead {A : Arch} {tid : Nat} {iv : InstrViews} {cx cx' : Ctx}
+    (h : cx.Overtaken) {op : DevOp} {pr : BitVec 64} {dl : Loc} {vals : List Val} {v : Val}
+    (hx : (v, cx') ∈ devSuccs A tid iv cx op pr dl vals) : cx'.Overtaken := by
+  obtain ⟨p, hp, w, hw, hle⟩ := h
+  have hcoh : ∀ (c0 : Ctx) (t : Time) (ful : Bool), c0.views = cx.views →
+      cx.views.getCoh w.loc ≤ (afterDev iv c0 (op.prof A) pr dl v t ful).views.getCoh w.loc := by
+    intro c0 t ful h0
+    rw [← h0]; exact (afterDev_grow iv c0 (op.prof A) pr dl v t ful).1 _
+  rcases ((mem_devSuccs_iff A tid iv).mp hx).2 with ⟨t, -, ht, hb, rfl⟩ | ⟨-, rfl⟩
+  · refine ⟨p, ?_, w, hw, Nat.le_trans hle (hcoh cx t true rfl)⟩
+    show p ∈ cx.prom.erase t
+    by_cases hpt : p = t
+    · exfalso
+      subst hpt
+      rw [hw] at ht; cases ht
+      have : cx.views.getCoh dl ≤ devBound iv cx (op.prof A) pr dl := Nat.le_max_right _ _
+      simp only [devMsg] at hle; omega_t
+    · exact (List.mem_erase_of_ne hpt).mpr hp
+  · refine ⟨p, ?_, w, ?_, Nat.le_trans hle (hcoh _ _ false rfl)⟩
+    · show p ∈ (cx.prom ++ [cx.mem.last + 1]).erase (cx.mem.last + 1)
+      have hpl := cx.mem.last_le_of_get?_eq_some hw
+      exact (List.mem_erase_of_ne (by omega_t)).mpr (List.mem_append_left _ hp)
+    · show (cx.mem.append _).1.get? p = some w
+      rw [Memory.get?_append_of_le _ _ _ (cx.mem.last_le_of_get?_eq_some hw)]; exact hw
+
+/-- An overtaken promise stays overtaken along every run of an event tree,
+device reads included. -/
+theorem runTree_overtaken {A : Arch} {tid : Nat} {iv : InstrViews} {σ : Type} (tree : EvTree σ) :
+    ∀ (cx : Ctx) (s : σ) (cx' : Ctx), .ok (s, cx') ∈ runTree A tid iv cx tree → cx.Overtaken → cx'.Overtaken :=
+  runTree_preservesD A tid iv (fun c c' => c.Overtaken → c'.Overtaken) (fun _ h => h)
+    (fun _ _ _ h₁ h₂ h => h₂ (h₁ h))
+    (fun _ _ _ _ _ _ hx h => h.dord (readSuccs_dord A iv hx))
+    (fun _ _ _ _ _ _ _ _ _ _ h ho => ho.dord (writeSuccs_dord A tid _ h))
+    (fun c k h => h.dord (Ctx.DOrd.fenceStep c k))
+    (fun _ _ h => h.dord (.of_eq (Nat.le_refl _) (fun _ => Nat.le_refl _) rfl rfl))
+    (fun c k noRet l h => h.dord (Ctx.DOrd.rmwPost A c k noRet l))
+    (fun _ _ _ _ _ _ _ hx h => h.devRead hx) tree
+
 /-- **A thread finishing an instruction from an overtaken context has a dead
 promise** (`finishInstr` keeps the promises and every view but `vCAP`). -/
 theorem _root_.Kraken.Promising.Ctx.Overtaken.finish {cx : Ctx} (h : cx.Overtaken) {t : Thread I} {d : InstrDeps I.RegId}
@@ -80,7 +120,7 @@ theorem _root_.Kraken.Promising.Ctx.Overtaken.finish {cx : Ctx} (h : cx.Overtake
   rw [List.any_eq_true]
   refine ⟨p, hpr ▸ hp, ?_⟩
   rw [hw]
-  simp only [decide_eq_true_eq, hcoh]
+  simp only [decide_eq_true_eq, Views.deadBound, hcoh]
   omega_t
 
 /-! ## The erasure WP with dead branches -/
@@ -105,6 +145,16 @@ def _root_.Kraken.Promising.EvTree.EraseWPRD (A : Arch) (tid : Nat) (iv : InstrV
           EvTree.EraseWPRD A tid iv rF T c t Post (ret true) r' g' cx') ∧
       (xcl = true → EvTree.EraseWPRD A tid iv rF T c t Post (ret false) r g (xclFailCtx cx l))
   | .fence k ret, r, g, cx => EvTree.EraseWPRD A tid iv rF T c t Post (ret ()) r g (fenceStep cx k)
+  | .devRead k pr dl vals ret, r, g, cx =>
+      ∀ x ∈ devSuccs A tid iv cx (.rd k) pr dl vals,
+        ErAt rF T c t tid r g cx → cx.Inv tid → c.mem.last ≤ cx.mem.last →
+        ∃ r' g', ErAt rF T c t tid r' g' x.2 ∧ RStep c.mem.last r g r' g' x.2 ∧
+          EvTree.EraseWPRD A tid iv rF T c t Post (ret x.1) r' g' x.2
+  | .devWrite k pr dl wv ret, r, g, cx =>
+      ∀ x ∈ devSuccs A tid iv cx (.wr k) pr dl [wv],
+        ErAt rF T c t tid r g cx → cx.Inv tid → c.mem.last ≤ cx.mem.last →
+        ∃ r' g', ErAt rF T c t tid r' g' x.2 ∧ RStep c.mem.last r g r' g' x.2 ∧
+          EvTree.EraseWPRD A tid iv rF T c t Post (ret ()) r' g' x.2
   | .rmw k noRet l op ret, r, g, cx =>
       ∀ x ∈ readSuccs A iv (fenceOptCtx A cx) (if noRet then .plain else (A.rmwKind k).loadKind) false l noRet,
         (op x.2.1 = none → EvTree.EraseWPRD A tid iv rF T c t Post (ret x.2.1) r g (fenceOptCtx A x.2.2)) ∧
@@ -134,6 +184,14 @@ theorem _root_.Kraken.Promising.EvTree.EraseWPR.toD {Post Q : σ → Res → Gho
     obtain ⟨r', g', E', hR, hw⟩ := h.1 cx' hc E hi hm
     exact .inr ⟨r', g', E', hR, ih true r' g' cx' hw⟩
   | fence k ret ih => exact fun r g cx h => ih () r g _ h
+  | devRead k pr dl vals ret ih =>
+    refine fun r g cx h x hx E hi hm => ?_
+    obtain ⟨r', g', E', hR, hw⟩ := h x hx E hi hm
+    exact ⟨r', g', E', hR, ih x.1 r' g' _ hw⟩
+  | devWrite k pr dl wv ret ih =>
+    refine fun r g cx h x hx E hi hm => ?_
+    obtain ⟨r', g', E', hR, hw⟩ := h x hx E hi hm
+    exact ⟨r', g', E', hR, ih () r' g' _ hw⟩
   | rmw k noRet l op ret ih =>
     refine fun r g cx h x hx => ⟨fun hop => ih x.2.1 r g _ ((h x hx).1 hop), fun new hop cx' hc E hi hm => ?_⟩
     obtain ⟨r', g', E', hR, hw⟩ := (h x hx).2 new hop cx' hc E hi hm
@@ -154,6 +212,14 @@ theorem _root_.Kraken.Promising.EvTree.EraseWPRD.mono {Post Q : σ → Res → G
     · exact .inl ho
     · exact .inr ⟨r', g', E', hR, ih true r' g' cx' hw⟩
   | fence k ret ih => exact fun r g cx h => ih () r g _ h
+  | devRead k pr dl vals ret ih =>
+    refine fun r g cx h x hx E hi hm => ?_
+    obtain ⟨r', g', E', hR, hw⟩ := h x hx E hi hm
+    exact ⟨r', g', E', hR, ih x.1 r' g' _ hw⟩
+  | devWrite k pr dl wv ret ih =>
+    refine fun r g cx h x hx E hi hm => ?_
+    obtain ⟨r', g', E', hR, hw⟩ := h x hx E hi hm
+    exact ⟨r', g', E', hR, ih () r' g' _ hw⟩
   | rmw k noRet l op ret ih =>
     refine fun r g cx h x hx => ⟨fun hop => ih x.2.1 r g _ ((h x hx).1 hop), fun new hop cx' hc E hi hm => ?_⟩
     rcases (h x hx).2 new hop cx' hc E hi hm with ho | ⟨r', g', E', hR, hw⟩
@@ -189,6 +255,30 @@ theorem runTree_eraseWPRD {Post : σ → Res → Ghost → Ctx → Prop} (r₀ :
     obtain ⟨hm, hp⟩ := readSuccs_memProm A iv hx
     exact ih x.2.1 r g x.2.2 s cx' h (E.congr hm hp) (readSuccs_inv A tid iv hx hi).1 (hw x hx)
       (hk.move (by rw [hm]; exact Nat.le_refl _) (readSuccs_vmono A iv hx))
+  | devRead k pr dl vals ret ih =>
+    intro r g cx s cx' h E hi hw hk
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨x, hx, h⟩ := h
+    obtain ⟨r', g', E', hR, hw'⟩ := hw x hx E hi hk.1
+    have hv := devSuccs_vmono A tid iv hx
+    have hl : cx.mem.last ≤ x.2.mem.last := by
+      rcases devSuccs_mem A tid iv hx with h0 | h0
+      · rw [h0]; exact Nat.le_refl _
+      · rw [h0, Memory.last_append]; exact Nat.le_succ _
+    exact ih x.1 r' g' x.2 s cx' h E' (devSuccs_inv A tid iv hx hi).1 hw'
+      ⟨Nat.le_trans hk.1 hl, hk.2.trans hR hv.wfloor⟩
+  | devWrite k pr dl wv ret ih =>
+    intro r g cx s cx' h E hi hw hk
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨x, hx, h⟩ := h
+    obtain ⟨r', g', E', hR, hw'⟩ := hw x hx E hi hk.1
+    have hv := devSuccs_vmono A tid iv hx
+    have hl : cx.mem.last ≤ x.2.mem.last := by
+      rcases devSuccs_mem A tid iv hx with h0 | h0
+      · rw [h0]; exact Nat.le_refl _
+      · rw [h0, Memory.last_append]; exact Nat.le_succ _
+    exact ih () r' g' x.2 s cx' h E' (devSuccs_inv A tid iv hx hi).1 hw'
+      ⟨Nat.le_trans hk.1 hl, hk.2.trans hR hv.wfloor⟩
   | store k xcl l v ret ih =>
     intro r g cx s cx' h E hi hw hk
     simp only [runTree, List.mem_append] at h
@@ -196,7 +286,7 @@ theorem runTree_eraseWPRD {Post : σ → Res → Ghost → Ctx → Prop} (r₀ :
     · rw [List.mem_ite_nil_left, List.mem_flatMap] at h
       obtain ⟨-, c0, hc0, h⟩ := h
       rcases hw.1 c0 hc0 E hi hk.1 with ho | ⟨r', g', E', hR, hw'⟩
-      · exact .inr (ho.dord (runTree_dord A tid iv _ c0 s cx' h))
+      · exact .inr (runTree_overtaken _ c0 s cx' h ho)
       · obtain ⟨tw, hev⟩ := writeSuccs_writeEv A tid _ hc0 hi
         have hv := writeSuccs_vmono A tid hc0
         exact ih true r' g' c0 s cx' h E' (writeSuccs_inv A tid _ hc0 hi).1 hw'
@@ -237,8 +327,7 @@ theorem runTree_eraseWPRD {Post : σ → Res → Ghost → Ctx → Prop} (r₀ :
       obtain ⟨c3, hc3, h⟩ := h
       change Except.ok (s, cx') ∈ runTree A tid iv (rmwAfter A k noRet l c3) (ret old) at h
       rcases hws new hop c3 hc3 E2 hi hk.1 with ho | ⟨r', g', E3, hR, hw3⟩
-      · refine .inr (ho.dord ?_)
-        refine Ctx.DOrd.trans ?_ (runTree_dord A tid iv _ _ s cx' h)
+      · refine .inr (runTree_overtaken _ _ s cx' h (ho.dord ?_))
         unfold rmwAfter
         exact (Ctx.DOrd.rmwPost A c3 k noRet l).trans (Ctx.DOrd.fenceOpt _ A.rmwFence .sy)
       · obtain ⟨hm4, hp4⟩ := rmwAfter_memProm A k noRet l c3

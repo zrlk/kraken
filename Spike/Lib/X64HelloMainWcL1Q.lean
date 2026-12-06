@@ -27,6 +27,8 @@ import Spike.Lib.X64HelloLand1
 import Spike.Lib.X64HelloGOf2H
 import Spike.Lib.X64WakeStartPlaceLy
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.MainWcL1Q
 
 open CoreLang CoreTerm
@@ -94,7 +96,7 @@ theorem rtWords_offArW : ∀ a ∈ (Ly).rtWords, ¬ ((AR).heap ≤ a.toNat ∧ a
 no static label); `l`'s `n` words at `b` lie in the arena (`AllocLand`), off the runtime's words. -/
 theorem rtFree_L1 (hstat : Λ0.static = fun _ => none) (ls : Lsize) {l : WeakMem.AllocLabel} {b n : Nat}
     (hb : AllocLand (AR).heap (AR).cells b n) :
-    RtFree (Ly) (Spike.Lib.X64ConsumerA.upd (L0T (Ly).Λ) l b) (Spike.Lib.X64ConsumerA.updN (ls0T ls) l n) := by
+    RtFree (Ly) (Spike.Lib.X64ConsumerA.upd (L0T lbs (Ly).Λ) l b) (Spike.Lib.X64ConsumerA.updN (ls0T lbs ls) l n) := by
   rintro a ha ⟨l', b', h1, h2⟩
   by_cases e : l' = l
   · subst e

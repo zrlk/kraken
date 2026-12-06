@@ -1,5 +1,5 @@
 /-
-**Item 3 (b): the x64 ticket link with a
+**The x64 ticket link with a
 release-kind ticket RMW** (`lock xadd`), `ThreadRuleRXGSXE.ofSafelyEnvGTDRX`:
 `EnvG/TicketRA64Link.lean` for x64, built as `EnvG/TakeX64Link.lean` builds
 `ofSafelyEnvGTX` (all unchanged).

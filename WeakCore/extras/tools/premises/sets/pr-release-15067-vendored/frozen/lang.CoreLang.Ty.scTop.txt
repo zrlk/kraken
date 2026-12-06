@@ -1,0 +1,18 @@
+CoreLang.Cap : Type
+CoreLang.Idx : Type
+CoreLang.Kind : Type
+CoreLang.Pred : Type
+CoreLang.Ty : Type
+CoreLang.Ty.scTop : CoreLang.Ty → Bool
+  eq_def ∀ (x : CoreLang.Ty),
+  x.scTop =
+    match x with
+    | CoreLang.Ty.cap s r => true
+    | a.prod b => a.scTop && b.scTop
+    | a.sum b => a.scTop && b.scTop
+    | t.refine ψ => t.scTop
+    | t.iex => t.scTop
+    | t.iall => t.scTop
+    | CoreLang.Ty.tex κ t => t.scTop
+    | t => !t.secondClass
+CoreLang.Ty.secondClass : CoreLang.Ty → Bool

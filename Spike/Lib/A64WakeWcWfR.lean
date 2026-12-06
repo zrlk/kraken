@@ -42,6 +42,8 @@ import Spike.Lib.WakeAWSite
 import Spike.Lib.A64WakeStartPlaceLy
 import Spike.Lib.A64WakeWcPl
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.WakePh.WcWfR
 
 open CoreLang CoreTerm
@@ -366,10 +368,10 @@ local notation "MSG" => tpXa (Spike.Lib.A64ConsumerA.msOfA (Ly).Λ μ rd G own (
 set_option hygiene false in
 /-- The start's fragment, generic in `Dt`, `Ctx`, `lsize`, `frM`. -/
 local notation "WSE" => WS (Ly) (Spike.Lib.A64.Rt.Reserve.ntA (Ly).lab) (Spike.Lib.WakeOD.arW hp IW) wakeSrc Dt
-  (Spike.Lib.WakeOD.ClW hp IW) Ctx (L0T (Ly).Λ) lsize frM (X0W (Ly) (Spike.Lib.WakeOSide.aW hp IW E))
+  (Spike.Lib.WakeOD.ClW hp IW) Ctx (L0T lbs (Ly).Λ) lsize frM (X0W (Ly) (Spike.Lib.WakeOSide.aW hp IW E))
 
 set_option hygiene false in
-local notation "JW" => fun σC => wJ0 (wNC (Ly).lab (JS (Ly) 0#64 c0W)).J σC
+local notation "JW" => fun σC => wJ0 (wNC (Ly).lab (JS (Ly) 0#64 (c0W lbs))).J σC
 
 set_option hygiene false in
 local notation "RW" => fun v => wR (swR v (-384) 0) 336
@@ -450,13 +452,13 @@ local notation "MI" => Spike.Lib.A64ConsumerA.msOfA (Ly).Λ
   ((Scc.Sem.A64.target (Scc.Sem.A64.kernel 2) E).marks SccCertificate.asm (Ly).Λ) (fun _ => True)
   (Spike.Lib.WakeOG.gW hp IW (Spike.Lib.WakeHG.cTW hp IW))
   (fun s _ => Spike.Lib.A64.WakePh.ownG (Ly) (Spike.Lib.A64.Rt.Reserve.ntA (Ly).lab) s) (Spike.Lib.WakeOD.arW hp IW)
-  I (L0T (Ly).Λ) (Spike.Lib.WakeLoadT.ls0T (ls0 E)) []
+  I (L0T lbs (Ly).Λ) (Spike.Lib.WakeLoadT.ls0T lbs (ls0 E)) []
 
 set_option hygiene false in
 /-- The start's fragment at the root's context `Land.CtxR`. -/
 local notation "WSR" => WS (Ly) (Spike.Lib.A64.Rt.Reserve.ntA (Ly).lab) (Spike.Lib.WakeOD.arW hp IW) wakeSrc
-  Spike.Lib.A64.WakeWf.DtW (Spike.Lib.WakeOD.ClW hp IW) (Land.CtxR hp IW ls0 E) (L0T (Ly).Λ)
-  (Spike.Lib.WakeLoadT.ls0T (ls0 E)) frM (X0W (Ly) (Spike.Lib.WakeOSide.aW hp IW E))
+  Spike.Lib.A64.WakeWf.DtW (Spike.Lib.WakeOD.ClW hp IW) (Land.CtxR lbs hp IW ls0 E) (L0T lbs (Ly).Λ)
+  (Spike.Lib.WakeLoadT.ls0T lbs (ls0 E)) frM (X0W (Ly) (Spike.Lib.WakeOSide.aW hp IW E))
 
 /-- **A word off the arena's cells and its counter is owned at no phase**
 of `ownW`: given the four counters and `a` off them, neither the counter
@@ -531,7 +533,7 @@ theorem hTopP_Rpl (ls0 : Entry → Lsize) (hpa : textProgram SccCertificate.asm 
     (hc : Spike.Lib.A64.Rt.CtrZ o) (hA13 : Scc.Cert.Spawn.A64.a13data (Ly).Λ o.prog o.secs = true)
     (E : Entry) (I : Spike.Lib.A64ConsumerS.InvS) {frM : TermRun.Frame} (m0 : MachineData)
     (σC : Spike.Lib.A64.Flow.AS)
-    (hpl : WcPreW (fun s c => Spike.Lib.A64ConsumerS.PlacedSE (Ly).Λ (L0T (Ly).Λ) s c []) (fun _ _ => False)
+    (hpl : WcPreW (fun s c => Spike.Lib.A64ConsumerS.PlacedSE (Ly).Λ (L0T lbs (Ly).Λ) s c []) (fun _ _ => False)
       (Ly).exe (Ly).endPc ((RW) (TOP)) ((FW) (TOP) m0 σC) (tpXa (MI) (TW)) ((JW) σC) ((JW) σC)) :
     WcPreW (Spike.Lib.A64.Flow.NoMsrW (tpG (TW) (WSR)) (KW)) (KW) (Ly).exe (Ly).endPc ((RW) (TOP))
       ((FW) (TOP) m0 σC) (tpXa (MI) (TW)) ((JW) σC) ((JW) σC) := by
@@ -570,7 +572,7 @@ theorem hTopP_Rpl (ls0 : Entry → Lsize) (hpa : textProgram SccCertificate.asm 
       (fun _ _ _ => Spike.Lib.A64.AllocG.AllocW.imp (allocW_free hlab) (Spike.Lib.A64.Alloc.AllocW.triv _ _)
         (fun s _ h _ => hX0 s h))
       (Land.hctx_R hp ls0 hc E (ms := tpXa (MI) (TW)) rfl (TOP) m0 σC) rfl rfl (fun _ _ => rfl) id
-      (Land.hlt_R hp IW ls0 hc E) (by show Scc.Cert.PlaceOK.heapUseOf (Ly).Λ < 2 ^ 64; omega))
+      (Land.hlt_R (lbs := lbs) hp IW ls0 hc E) (by show Scc.Cert.PlaceOK.heapUseOf (Ly).Λ < 2 ^ 64; omega))
   case hpool => have := (Ly).pool_fit; omega
   case hmr =>
     rw [Spike.Lib.A64.Rt.pinA_lab0, Spike.Lib.A64.Rt.limA_tcb0]
@@ -609,7 +611,7 @@ theorem hTopP_Rpl (ls0 : Entry → Lsize) (hpa : textProgram SccCertificate.asm 
 /-- **The box at `c0W`** (`WakeC0.c0W_box`): an allocator ghost at `c0W`
 boxes an `int` word. -/
 theorem tau_c0W {ms : Spike.Lib.MemSide isaLSE2} {lab : Label → Int64} (q : Spike.Lib.A64.Flow.WakeWc.AGB ms lab)
-    (hc0 : q.1.c0 = c0W) : q.1.τ = .int := by
+    (hc0 : q.1.c0 = c0W lbs) : q.1.τ = .int := by
   obtain ⟨e0, he0⟩ := Spike.Lib.WakeC0.c0W_box.term
   obtain ⟨w, hw, -⟩ := Spike.Lib.WakeC0.c0W_box.ev
   obtain ⟨_, ht⟩ := q.2.term; rw [hc0, he0] at ht
@@ -627,7 +629,7 @@ theorem hTopS_Rpl (ls0 : Entry → Lsize) (hpa : textProgram SccCertificate.asm 
     (hc : Spike.Lib.A64.Rt.CtrZ o) (hA13 : Scc.Cert.Spawn.A64.a13data (Ly).Λ o.prog o.secs = true)
     (E : Entry) (I : Spike.Lib.A64ConsumerS.InvS) {frM : TermRun.Frame} (m0 : MachineData)
     (σC : Spike.Lib.A64.Flow.AS)
-    (hpl : WcSp0W (fun s c => Spike.Lib.A64ConsumerS.PlacedSE (Ly).Λ (L0T (Ly).Λ) s c []) (fun _ _ => False)
+    (hpl : WcSp0W (fun s c => Spike.Lib.A64ConsumerS.PlacedSE (Ly).Λ (L0T lbs (Ly).Λ) s c []) (fun _ _ => False)
       (Ly).exe (Ly).endPc ((RW) (TOP)) ((FW) (TOP) m0 σC) (tpXa (MI) (TW)) ((JW) σC)) :
     WcSp0W (Spike.Lib.A64.Flow.NoMsrW (tpG (TW) (WSR)) (KW)) (KW) (Ly).exe (Ly).endPc ((RW) (TOP))
       ((FW) (TOP) m0 σC) (tpXa (MI) (TW)) ((JW) σC) := by
@@ -661,10 +663,10 @@ theorem hTopS_Rpl (ls0 : Entry → Lsize) (hpa : textProgram SccCertificate.asm 
       (Land.hwr_R hp ls0 hpa hwp hc E (ms := tpXa (MI) (TW)) rfl (TOP) m0 σC))
   case hbox =>
     intro q o' ⟨σ, hJ⟩ hlo' hle
-    have hc0 : q.1.c0 = c0W := (Spike.Lib.A64.WakePh.WcWfS.wJ0_wNC_JS hJ).1
+    have hc0 : q.1.c0 = c0W lbs := (Spike.Lib.A64.WakePh.WcWfS.wJ0_wNC_JS hJ).1
     have hτ := tau_c0W q hc0
     obtain ⟨hmp, hun⟩ := Spike.Lib.A64.WakePh.StartGlue.hcellB_of_wordsNone
-      (F := (FW) (TOP) m0 σC) (P := fun q => q.c0 = c0W) (ms := tpXa (MI) (TW))
+      (F := (FW) (TOP) m0 σC) (P := fun q => q.c0 = c0W lbs) (ms := tpXa (MI) (TW))
       (fun _ h => h.1.1.wn) (by rw [hh]; exact Nat.le_refl _) (by rw [hh, hcl]; omega) (by rw [hh, hcl]; omega)
       (fun q hq => by rw [tau_c0W q hq, hf1, hu2]; omega)
       (fun q _ o h1 h2 => Spike.Lib.A64.WakePh.StartH0.mp_cellW hp IW
@@ -710,14 +712,14 @@ example (ls0 : Entry → Lsize) (frM : Entry → TermRun.Frame) (E : Entry)
     (hA13 : Scc.Cert.Spawn.A64.a13data (Ly).Λ o.prog o.secs = true) :
     (∀ v m0 σC, WcPreW (Spike.Lib.A64.Flow.NoMsrW (tpG (TW) (WS (Ly) (Spike.Lib.A64.Rt.Reserve.ntA (Ly).lab)
         (Spike.Lib.WakeOD.arW hp IW) wakeSrc Spike.Lib.A64.WakeWf.DtW (Spike.Lib.WakeOD.ClW hp IW)
-        (Land.CtxR hp IW ls0 E) (L0T (Ly).Λ) (Spike.Lib.WakeLoadT.ls0T (ls0 E)) (frM E)
+        (Land.CtxR lbs hp IW ls0 E) (L0T lbs (Ly).Λ) (Spike.Lib.WakeLoadT.ls0T lbs (ls0 E)) (frM E)
         (X0W (Ly) (Spike.Lib.WakeOSide.aW hp IW E)))) (KW)) (KW) (Ly).exe (Ly).endPc ((RW) v) ((FW) v m0 σC)
-      (tpXa (Spike.Lib.WakeRoot.msBot hp IW ls0 (Land.CtxR hp IW ls0) E []) (TW)) ((JW) σC) ((JW) σC)) ∧
+      (tpXa (Spike.Lib.WakeRoot.msBot lbs hp IW ls0 (Land.CtxR lbs hp IW ls0) E []) (TW)) ((JW) σC) ((JW) σC)) ∧
     (∀ v m0 σC, WcSp0W (Spike.Lib.A64.Flow.NoMsrW (tpG (TW) (WS (Ly) (Spike.Lib.A64.Rt.Reserve.ntA (Ly).lab)
         (Spike.Lib.WakeOD.arW hp IW) wakeSrc Spike.Lib.A64.WakeWf.DtW (Spike.Lib.WakeOD.ClW hp IW)
-        (Land.CtxR hp IW ls0 E) (L0T (Ly).Λ) (Spike.Lib.WakeLoadT.ls0T (ls0 E)) (frM E)
+        (Land.CtxR lbs hp IW ls0 E) (L0T lbs (Ly).Λ) (Spike.Lib.WakeLoadT.ls0T lbs (ls0 E)) (frM E)
         (X0W (Ly) (Spike.Lib.WakeOSide.aW hp IW E)))) (KW)) (KW) (Ly).exe (Ly).endPc ((RW) v) ((FW) v m0 σC)
-      (tpXa (Spike.Lib.WakeRoot.msBot hp IW ls0 (Land.CtxR hp IW ls0) E []) (TW)) ((JW) σC)) :=
+      (tpXa (Spike.Lib.WakeRoot.msBot lbs hp IW ls0 (Land.CtxR lbs hp IW ls0) E []) (TW)) ((JW) σC)) :=
   ⟨hWp_W hp E fun m0 σC => hTopP_R hp ls0 hpa hwp hlo0 hc hA13 E _ m0 σC,
     hWs_W hp E fun m0 σC => hTopS_R hp ls0 hpa hwp hlo0 hc hA13 E _ m0 σC⟩
 
@@ -728,14 +730,14 @@ example (ls0 : Entry → Lsize) (frM : Entry → TermRun.Frame) (E : Entry)
     (hpa : textProgram SccCertificate.asm = .ok o.prog) (hwp : textProgram SccCertificate.asm = .ok wakeProg)
     (hlo0 : Λ0.code.lo = lo) (hc : Spike.Lib.A64.Rt.CtrZ o)
     (hA13 : Scc.Cert.Spawn.A64.a13data (Ly).Λ o.prog o.secs = true)
-    (hpl : ∀ m0 σC, WcPreW (fun s c => Spike.Lib.A64ConsumerS.PlacedSE (Ly).Λ (L0T (Ly).Λ) s c [])
+    (hpl : ∀ m0 σC, WcPreW (fun s c => Spike.Lib.A64ConsumerS.PlacedSE (Ly).Λ (L0T lbs (Ly).Λ) s c [])
       (fun _ _ => False) (Ly).exe (Ly).endPc ((RW) (TOP)) ((FW) (TOP) m0 σC)
-      (tpXa (Spike.Lib.WakeRoot.msBot hp IW ls0 (Land.CtxR hp IW ls0) E []) (TW)) ((JW) σC) ((JW) σC)) :
+      (tpXa (Spike.Lib.WakeRoot.msBot lbs hp IW ls0 (Land.CtxR lbs hp IW ls0) E []) (TW)) ((JW) σC) ((JW) σC)) :
     ∀ v m0 σC, WcPreW (Spike.Lib.A64.Flow.NoMsrW (tpG (TW) (WS (Ly) (Spike.Lib.A64.Rt.Reserve.ntA (Ly).lab)
         (Spike.Lib.WakeOD.arW hp IW) wakeSrc Spike.Lib.A64.WakeWf.DtW (Spike.Lib.WakeOD.ClW hp IW)
-        (Land.CtxR hp IW ls0 E) (L0T (Ly).Λ) (Spike.Lib.WakeLoadT.ls0T (ls0 E)) (frM E)
+        (Land.CtxR lbs hp IW ls0 E) (L0T lbs (Ly).Λ) (Spike.Lib.WakeLoadT.ls0T lbs (ls0 E)) (frM E)
         (X0W (Ly) (Spike.Lib.WakeOSide.aW hp IW E)))) (KW)) (KW) (Ly).exe (Ly).endPc ((RW) v) ((FW) v m0 σC)
-      (tpXa (Spike.Lib.WakeRoot.msBot hp IW ls0 (Land.CtxR hp IW ls0) E []) (TW)) ((JW) σC) ((JW) σC) :=
+      (tpXa (Spike.Lib.WakeRoot.msBot lbs hp IW ls0 (Land.CtxR lbs hp IW ls0) E []) (TW)) ((JW) σC) ((JW) σC) :=
   hWp_W hp E fun m0 σC => hTopP_Rpl hp ls0 hpa hwp hlo0 hc hA13 E _ m0 σC (hpl m0 σC)
 
 /-- **Fit**: `hWp_W` and `hWs_W` are `StartH0R.hst0_ofW`'s
@@ -743,24 +745,24 @@ example (ls0 : Entry → Lsize) (frM : Entry → TermRun.Frame) (E : Entry)
 example (ls0 : Entry → Lsize) (Ctx : Entry → FragS isaLSE2) (frM : Entry → TermRun.Frame) (E : Entry)
     (hTp : ∀ m0 σC, WcPreW (Spike.Lib.A64.Flow.NoMsrW (tpG (TW) (WS (Ly) (Spike.Lib.A64.Rt.Reserve.ntA (Ly).lab)
         (Spike.Lib.WakeOD.arW hp IW) wakeSrc Spike.Lib.A64.WakeWf.DtW (Spike.Lib.WakeOD.ClW hp IW) (Ctx E)
-        (L0T (Ly).Λ) (Spike.Lib.WakeLoadT.ls0T (ls0 E)) (frM E) (X0W (Ly) (Spike.Lib.WakeOSide.aW hp IW E))))
+        (L0T lbs (Ly).Λ) (Spike.Lib.WakeLoadT.ls0T lbs (ls0 E)) (frM E) (X0W (Ly) (Spike.Lib.WakeOSide.aW hp IW E))))
         (KW)) (KW) (Ly).exe (Ly).endPc ((RW) (TOP)) ((FW) (TOP) m0 σC)
-      (tpXa (Spike.Lib.WakeRoot.msBot hp IW ls0 Ctx E []) (TW)) ((JW) σC) ((JW) σC))
+      (tpXa (Spike.Lib.WakeRoot.msBot lbs hp IW ls0 Ctx E []) (TW)) ((JW) σC) ((JW) σC))
     (hTs : ∀ m0 σC, WcSp0W (Spike.Lib.A64.Flow.NoMsrW (tpG (TW) (WS (Ly) (Spike.Lib.A64.Rt.Reserve.ntA (Ly).lab)
         (Spike.Lib.WakeOD.arW hp IW) wakeSrc Spike.Lib.A64.WakeWf.DtW (Spike.Lib.WakeOD.ClW hp IW) (Ctx E)
-        (L0T (Ly).Λ) (Spike.Lib.WakeLoadT.ls0T (ls0 E)) (frM E) (X0W (Ly) (Spike.Lib.WakeOSide.aW hp IW E))))
+        (L0T lbs (Ly).Λ) (Spike.Lib.WakeLoadT.ls0T lbs (ls0 E)) (frM E) (X0W (Ly) (Spike.Lib.WakeOSide.aW hp IW E))))
         (KW)) (KW) (Ly).exe (Ly).endPc ((RW) (TOP)) ((FW) (TOP) m0 σC)
-      (tpXa (Spike.Lib.WakeRoot.msBot hp IW ls0 Ctx E []) (TW)) ((JW) σC)) :
+      (tpXa (Spike.Lib.WakeRoot.msBot lbs hp IW ls0 Ctx E []) (TW)) ((JW) σC)) :
     (∀ v m0 σC, WcPreW (Spike.Lib.A64.Flow.NoMsrW (tpG (TW) (WS (Ly) (Spike.Lib.A64.Rt.Reserve.ntA (Ly).lab)
         (Spike.Lib.WakeOD.arW hp IW) wakeSrc Spike.Lib.A64.WakeWf.DtW (Spike.Lib.WakeOD.ClW hp IW) (Ctx E)
-        (L0T (Ly).Λ) (Spike.Lib.WakeLoadT.ls0T (ls0 E)) (frM E) (X0W (Ly) (Spike.Lib.WakeOSide.aW hp IW E))))
+        (L0T lbs (Ly).Λ) (Spike.Lib.WakeLoadT.ls0T lbs (ls0 E)) (frM E) (X0W (Ly) (Spike.Lib.WakeOSide.aW hp IW E))))
         (KW)) (KW) (Ly).exe (Ly).endPc ((RW) v) ((FW) v m0 σC)
-      (tpXa (Spike.Lib.WakeRoot.msBot hp IW ls0 Ctx E []) (TW)) ((JW) σC) ((JW) σC)) ∧
+      (tpXa (Spike.Lib.WakeRoot.msBot lbs hp IW ls0 Ctx E []) (TW)) ((JW) σC) ((JW) σC)) ∧
     (∀ v m0 σC, WcSp0W (Spike.Lib.A64.Flow.NoMsrW (tpG (TW) (WS (Ly) (Spike.Lib.A64.Rt.Reserve.ntA (Ly).lab)
         (Spike.Lib.WakeOD.arW hp IW) wakeSrc Spike.Lib.A64.WakeWf.DtW (Spike.Lib.WakeOD.ClW hp IW) (Ctx E)
-        (L0T (Ly).Λ) (Spike.Lib.WakeLoadT.ls0T (ls0 E)) (frM E) (X0W (Ly) (Spike.Lib.WakeOSide.aW hp IW E))))
+        (L0T lbs (Ly).Λ) (Spike.Lib.WakeLoadT.ls0T lbs (ls0 E)) (frM E) (X0W (Ly) (Spike.Lib.WakeOSide.aW hp IW E))))
         (KW)) (KW) (Ly).exe (Ly).endPc ((RW) v) ((FW) v m0 σC)
-      (tpXa (Spike.Lib.WakeRoot.msBot hp IW ls0 Ctx E []) (TW)) ((JW) σC)) :=
+      (tpXa (Spike.Lib.WakeRoot.msBot lbs hp IW ls0 Ctx E []) (TW)) ((JW) σC)) :=
   ⟨fun v m0 σC => hWp_W hp E hTp v m0 σC, hWs_W hp E hTs⟩
 
 end Spike.Lib.A64.WakePh.WcWfR

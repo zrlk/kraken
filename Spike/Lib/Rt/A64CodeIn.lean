@@ -404,7 +404,7 @@ abbrev sp3L : Label := ".L0_scc_rt_start.sp3"
 
 /-- `scc_rt_start`'s call of `scc_rt_alloc_tcb` with the header and `k = 1`. -/
 def startCall : List Directive := parseAArch64("str x0, [sp, #8]
-movz x0, #3331
+movz x0, #3359
 movz x1, #1
 bl scc_rt_alloc_tcb")
 

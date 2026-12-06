@@ -1,0 +1,44 @@
+CoreLang.CodeKind : Type
+CoreLang.Idx : Type
+CoreLang.Kind : Type
+CoreLang.Mode : Type
+CoreLang.Pred : Type
+CoreLang.Ty : Type
+CoreLang.Ty.array : CoreLang.Idx → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.code : CoreLang.Ty → CoreLang.Ty → CoreLang.CodeKind → CoreLang.Ty
+CoreLang.Ty.iall : CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.iex : CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.loc : CoreLang.Mode → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.mu : CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.prod : CoreLang.Ty → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.ptr : CoreLang.Mode → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.ptrOpt : CoreLang.Mode → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.refine : CoreLang.Ty → CoreLang.Pred → CoreLang.Ty
+CoreLang.Ty.sum : CoreLang.Ty → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.tex : CoreLang.Kind → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.tvar : Nat → CoreLang.Ty
+CoreTerm.shiftIN : Nat → CoreLang.Ty → CoreLang.Ty
+CoreTerm.shiftTN : Nat → CoreLang.Ty → CoreLang.Ty
+CoreTerm.substTs : List CoreLang.Ty → Nat → Nat → CoreLang.Ty → CoreLang.Ty
+  eq_def ∀ (σs : List CoreLang.Ty) (c d : Nat) (x : CoreLang.Ty),
+  CoreTerm.substTs σs c d x =
+    match x with
+    | CoreLang.Ty.tvar k =>
+      if k < c then CoreLang.Ty.tvar k
+      else
+        match σs[k - c]? with
+        | some σ => CoreTerm.shiftIN d (CoreTerm.shiftTN c σ)
+        | none => CoreLang.Ty.tvar (k - σs.length)
+    | a.prod b => (CoreTerm.substTs σs c d a).prod (CoreTerm.substTs σs c d b)
+    | a.sum b => (CoreTerm.substTs σs c d a).sum (CoreTerm.substTs σs c d b)
+    | a.code b k => (CoreTerm.substTs σs c d a).code (CoreTerm.substTs σs c d b) k
+    | CoreLang.Ty.array i t => CoreLang.Ty.array i (CoreTerm.substTs σs c d t)
+    | CoreLang.Ty.ptr μ t => CoreLang.Ty.ptr μ (CoreTerm.substTs σs c d t)
+    | CoreLang.Ty.ptrOpt μ t => CoreLang.Ty.ptrOpt μ (CoreTerm.substTs σs c d t)
+    | CoreLang.Ty.loc μ t => CoreLang.Ty.loc μ (CoreTerm.substTs σs c d t)
+    | t.mu => (CoreTerm.substTs σs (c + 1) d t).mu
+    | CoreLang.Ty.tex κ t => CoreLang.Ty.tex κ (CoreTerm.substTs σs (c + 1) d t)
+    | t.iall => (CoreTerm.substTs σs c (d + 1) t).iall
+    | t.iex => (CoreTerm.substTs σs c (d + 1) t).iex
+    | t.refine ψ => (CoreTerm.substTs σs c d t).refine ψ
+    | t => t

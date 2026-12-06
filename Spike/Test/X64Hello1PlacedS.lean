@@ -113,7 +113,7 @@ theorem placed_rdN {c : Ctl} (ht : c.term = eB) (he : c.env = envN) : Placed hel
       obtain ⟨-, rfl⟩ := hx
       simp only [List.getElem?_cons_zero, Option.some.injEq] at hwd
       subst hwd
-      simp [WordPlaceRep, ValRep, TermRun.cst, Promises.TVal.mk0]
+      simp [WordPlaceRep, ValRep, ValRepT, TermRun.cst, Promises.TVal.mk0]
     · cases hwp
   · intro x hx ty ws hl k hk
     rw [ht] at hx

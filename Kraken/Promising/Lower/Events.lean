@@ -80,7 +80,7 @@ def promiseNowCtx (c : Ctx) (k : StoreKind) (l : Loc) (v : Val) (extra : View) :
              [({ loc := l, val := v, tid }, max (writePre iv c k extra) (c.views.getCoh l))] }
 
 private theorem msg_beq_iff {w : Msg} {l : Loc} {v : Val} :
-    (w.loc == l && w.val == v && w.tid == tid) = true ↔ w = { loc := l, val := v, tid } := by
+    (w.loc == l && w.val == v && w.tid == tid && w.dev.isNone) = true ↔ w = { loc := l, val := v, tid } := by
   refine ⟨SemShape.msg_eq_of_beq, fun h => ?_⟩
   subst h; simp
 

@@ -159,14 +159,14 @@ section Prepay
 
 variable {rF : Nat → Res} {g : Ghost} {T : Nat → Prop} {c : Config I} {tid : Nat} {t : Thread I} {w : Msg}
 
-private theorem msg_with_tid (w : Msg) (tid : Nat) : ({ w with tid } : Msg) = ⟨w.loc, w.val, tid⟩ := by
+private theorem msg_with_tid (w : Msg) (tid : Nat) : ({ w with tid } : Msg) = ⟨w.loc, w.val, tid, w.dev⟩ := by
   cases w; rfl
 
 /-- The promised message, appended as a write event of `tid` that leaves its
 promise set as it is (the promise step seen as "promise and fulfil at
 once"). -/
 theorem writeAt_promised (E : Erase rF g T c) (ht : c.threads[tid]? = some t) :
-    WriteAt c tid t t (c.mem.append { w with tid }).1 (c.mem.last + 1) ⟨w.loc, w.val, tid⟩ where
+    WriteAt c tid t t (c.mem.append { w with tid }).1 (c.mem.last + 1) ⟨w.loc, w.val, tid, w.dev⟩ where
   sub _ h := h
   gone h := by
     obtain ⟨w', hw', -⟩ := E.promWf tid t ht _ h
@@ -336,7 +336,7 @@ theorem ErAt.fulfilPend (E : ErAt rF T c t tid r g cx) (hn : tid < c.threads.siz
     {l : Loc} {v : Val} {trOpt : Option Time} {tw : Time} (hev : WriteEv tid cx cx' l v trOpt tw)
     (hpend : tw ∈ g.pend) : ErAt rF T c t tid r (unpend g tw) cx' := by
   have hmemC : (c.withThread tid { t with prom := cx.prom } cx.mem).mem = cx.mem := rfl
-  obtain ⟨hm, htp, hget⟩ : cx'.mem = cx.mem ∧ tw ∈ cx.prom ∧ cx.mem.get? tw = some ⟨l, v, tid⟩ := by
+  obtain ⟨hm, htp, hget⟩ : cx'.mem = cx.mem ∧ tw ∈ cx.prom ∧ cx.mem.get? tw = some ⟨l, v, tid, none⟩ := by
     rcases hev.cases with h | ⟨-, rfl⟩
     · exact h
     · have := E.pend_le hpend; rw [hmemC] at this; omega_t

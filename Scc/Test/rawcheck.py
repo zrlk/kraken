@@ -4,7 +4,9 @@
 Usage: Scc/Test/rawcheck.py x64|arm RAW_ELF LINUX_ELF [RAW_S RAW_LD]
 
 RAW_ELF is `scc --host raw` output linked with `Scc/Test/elf/raw.ld`;
-LINUX_ELF is the same program's `scc --host linux` output, linked as usual.
+LINUX_ELF is the same program's `scc --host linux` output, linked as usual,
+or `-` for a program without a Linux twin (a device start, which scc lowers
+for `--host raw` only): the user-code comparison is then skipped.
 Checks, each printed as `ok`, `FAIL` or `skip`:
 
 * header: a 64-bit little-endian static executable of the ISA, entry at
@@ -19,17 +21,28 @@ Checks, each printed as `ok`, `FAIL` or `skip`:
 * no block entry below `scc_kabi_end`: every text symbol there (but the
   AArch64 mapping symbols) is `scc_text_start`, `scc_kabi_start` or a
   trampoline (the tables reader's rule for the trampolines needs it);
-* descriptor: `scc_gc_desc` has the magic and version 1, and its next five
+* routine table (`Scc.Emit.Kabi`), required: a `.scc_kabi` section, the
+  first section of the first writable `PT_LOAD`, 4 KiB aligned and 4 KiB
+  long; `scc_kabi` at its start holds the magic `"SCCKABI1"`, the slot count
+  (`len(SLOTS)`: 17 with `SLOTS_DEV` on x86-64, 14 on AArch64) and one zero
+  word per slot; slot `n`'s word is labelled `scc_kabi_<n>` =
+  `scc_kabi + 16 + 8n`; and trampoline `n` is the pc-relative jump through it
+  (x86-64 `jmp *scc_kabi_<n>(%rip)`; AArch64 `adrp`/`add`/`ldr`/`br x16`);
+  no trampoline reads the TCB;
+* descriptor: `scc_gc_desc` has the magic and version 2 (`Scc.Cert.Maps.descVersion`), and its next five
   self-relative words resolve to `scc_text_start`, `scc_text_end`,
   `scc_gc_maps`, `scc_gc_succs` and `scc_gc_rseq`; `skip` when the unit has no
-  `scc_gc_desc`. The granule word (the 8 bytes before `scc_text_end`,
-  `scc_gc_desc - .`) must point at it when the text ends on a granule
-  boundary; `skip` otherwise;
+  `scc_gc_desc`. Every raw unit goes through the granule pass (`--host raw`
+  implies `--granule`), so the text must end on a granule boundary and every
+  granule's word (its last 8 bytes, `scc_gc_desc - .`) must point at the
+  descriptor;
 * user code: every `wc_*` function and `scc_rt_morestack` is the Linux one,
   instruction by instruction: equal bytes, except a pc-relative reference
   out of the function, whose target must instead lie in the same function at
   the same offset (by address: objdump's chosen name is ambiguous where
-  several symbols share an address).
+  several symbols share an address). A function without a `.size` (AArch64)
+  runs to the next symbol; behind the last one the granule pass's padding
+  (zero bytes and granule words) may follow, which is not compared.
   On AArch64 the assembler text's local labels carry the function's index
   (`.L<n>_<f>`), which differs between the two (the raw program has fewer
   functions); the labels place no bytes, so the bytes are compared as on x64.
@@ -63,13 +76,22 @@ import subprocess
 import sys
 import tempfile
 
+# The kernel routine slots scc uses, in slot order: a copy of `Tcb.kabiSlots`
+# (Scc/IR/Core.lean); Scc/Test/kabislots.py checks it against scc and the runtime.
 SLOTS = ["scc_rt_alloc", "scc_rt_alloc_tcb", "scc_rt_print", "scc_rt_park",
          "scc_rt_unpark", "scc_rt_abort", "scc_rt_exit_thread",
          "scc_rt_exit_process", "scc_rt_stack_take", "scc_rt_stack_release",
          "scc_rt_grow", "scc_rt_thread_reserve", "scc_rt_thread_init",
          "scc_rt_spawn"]
+# The device-memory slots (14-16) after them: a copy of `Tcb.kabiSlotsDev`. Every x86-64 unit
+# has them (`Tcb.kabiSlotsX64`); AArch64 units do not.
+SLOTS_DEV = ["scc_rt_devmem_create", "scc_rt_devmem_map", "scc_rt_devmem_unmap"]
 GRANULE = 65536
 MAGIC = 0x3153444347434353
+DESC_VERSION = 2  # `Scc.Cert.Maps.descVersion`
+KABI_SECTION = ".scc_kabi"
+KABI_MAGIC = 0x314942414b434353  # "SCCKABI1", `Scc.Emit.Kabi.magic`
+KABI_SIZE = 4096
 MACHINE = {"x64": 62, "arm": 183}
 
 
@@ -223,13 +245,155 @@ def where(fns, addr):
     return (n, addr - s)
 
 
+def sext(v, bits):
+    return v - (1 << bits) if v & (1 << (bits - 1)) else v
+
+
+def tramp_target(raw, arch, lo, hi):
+    """The address of the routine word a unit-form trampoline [lo, hi) jumps through, or None
+    when it is not in the unit form: x86-64 `jmp *d(%rip)` (`ff 25 <rel32>`, the whole
+    trampoline); AArch64 `adrp x16, P; add x16, x16, #o; ldr x16, [x16]; br x16`."""
+    bs = raw.read(lo, hi - lo)
+    if bs is None:
+        return None
+    if arch == "x64":
+        if len(bs) != 6 or bs[:2] != b"\xff\x25":
+            return None
+        return hi + struct.unpack("<i", bs[2:6])[0]
+    if len(bs) != 16:
+        return None
+    adrp, add, ldr, br = struct.unpack("<IIII", bs)
+    if adrp & 0x9f00001f != 0x90000010 or add & 0xffc003ff != 0x91000210 \
+            or ldr != 0xf9400210 or br != 0xd61f0200:
+        return None
+    imm = sext(((adrp >> 5) & 0x7ffff) << 2 | (adrp >> 29) & 3, 21)
+    return (lo & ~0xfff) + (imm << 12) + ((add >> 10) & 0xfff)
+
+
+SLOT_COUNT = 14
+
+
+def tramp_tcb(raw, arch, lo, hi):
+    """Whether a trampoline [lo, hi) is in the TCB form: x86-64 `movq %fs:96, %r11` first
+    (`64 4c 8b 1c 25 60 00 00 00`); AArch64 `mrs x16, tpidr_el0` first."""
+    bs = raw.read(lo, hi - lo)
+    if bs is None:
+        return False
+    if arch == "x64":
+        return bs[:9] == bytes.fromhex("644c8b1c2560000000")
+    return len(bs) >= 4 and struct.unpack_from("<I", bs)[0] == 0xd53bd050
+
+
+def kabi_table(raw, arch, tr, check):
+    """The routine table (`Scc.Emit.Kabi`), required: the `.scc_kabi` section is first in the
+    writable segment, 4 KiB aligned and 4 KiB long, holds the magic "SCCKABI1", the slot count
+    14 and one zero word per slot at `scc_kabi_<n>` = `scc_kabi + 16 + 8n`, and trampoline `n`
+    jumps through `scc_kabi_<n>` (no trampoline reads the TCB)."""
+    sec = raw.sections.get(KABI_SECTION)
+    if None in tr:
+        check("routine table", False, "trampolines missing")
+        return
+    if sec is None:
+        check("routine table: a .scc_kabi section", False, "no .scc_kabi section")
+        return
+    tcb = [SLOTS[k] for k, (lo, hi) in enumerate(tr) if tramp_tcb(raw, arch, lo, hi)]
+    check("routine table: no trampoline reads the TCB", not tcb, ", ".join(tcb))
+    _, typ, flags, addr, off, size, _, _, _, _ = sec
+    # SHT_PROGBITS, SHF_WRITE | SHF_ALLOC
+    shape = typ == 1 and flags & 3 == 3 and addr % KABI_SIZE == 0 and size == KABI_SIZE
+    wl = sorted((p[3], p[2]) for p in raw.phdrs if p[0] == 1 and p[1] & 2)  # writable PT_LOADs
+    ws = sorted(s[3] for s in raw.sections.values() if s[2] & 3 == 3 and s[5] > 0)
+    first = bool(wl) and wl[0] == (addr, off) and bool(ws) and ws[0] == addr
+    check("routine table: .scc_kabi first in the writable segment, 4 KiB aligned and long",
+          shape and first, f"at {addr:#x}, size {size:#x}, flags {flags:#x}; "
+          f"first writable PT_LOAD {(hex(wl[0][0]) if wl else None)}")
+    body = raw.read(addr, size)
+    n = len(SLOTS)
+    words = struct.unpack_from(f"<{2 + n}Q", body) if body and len(body) >= 16 + 8 * n else None
+    check(f'routine table: magic "SCCKABI1" and slot count {SLOT_COUNT}',
+          words is not None and words[0].to_bytes(8, "little") == b"SCCKABI1" and
+          words[1] == SLOT_COUNT == n,
+          f"words {[hex(w) for w in words[:2]] if words else None}")
+    ok = words is not None and words[0] == KABI_MAGIC and words[1] == n and \
+        all(w == 0 for w in words[2:]) and all(b == 0 for b in body[16 + 8 * n:]) and \
+        raw.sym("scc_kabi") == addr
+    check(f"routine table: scc_kabi, magic SCCKABI1, {n} slots, routine words zero in the file",
+          ok, f"words {[hex(w) for w in words[:2]] if words else None}")
+    bad = [k for k in range(n) if raw.sym(f"scc_kabi_{k}") != addr + 16 + 8 * k]
+    check("routine table: scc_kabi_<n> = scc_kabi + 16 + 8n", not bad,
+          ", ".join(f"scc_kabi_{k}" for k in bad))
+    bad = [SLOTS[k] for k, (lo, hi) in enumerate(tr)
+           if tramp_target(raw, arch, lo, hi) != addr + 16 + 8 * k]
+    check("routine table: trampoline n jumps through scc_kabi_<n> (pc-relative)", not bad,
+          ", ".join(bad))
+
+
+def granule_padding(raw, lo, hi):
+    """Whether [lo, hi) is the granule pass's padding: zero bytes, but for the granule
+    words (the last 8 bytes of each granule)."""
+    body = raw.read(lo, hi - lo)
+    if body is None:
+        return False
+    return all(b == 0 or (lo + i) % GRANULE >= GRANULE - 8 for i, b in enumerate(body))
+
+
+def user_code(check, arch, linp, lin, fns, ins, raw):
+    """Every `wc_*` function and `scc_rt_morestack` is the Linux one (see the module
+    docstring)."""
+    lins = disasm(linp, arch)
+    lfns = functions(lin)
+    names = sorted(n for n in fns if n.startswith("wc_") or n == "scc_rt_morestack")
+    bad = []
+    for n in names:
+        if n not in lfns:
+            bad.append(f"{n}: not in the Linux text")
+            continue
+        (rs, re_), (ls, le) = fns[n], lfns[n]
+        if re_ - rs > le - ls and granule_padding(raw, rs + (le - ls), re_):
+            re_ = rs + (le - ls)  # the granule pass's padding behind a function without .size
+        if re_ - rs != le - ls:
+            bad.append(f"{n}: size {re_ - rs} vs {le - ls}")
+            continue
+        for off in range(0, re_ - rs):
+            r, l = ins.get(rs + off), lins.get(ls + off)
+            if r is None and l is None:
+                continue
+            if r is None or l is None:
+                bad.append(f"{n}+{off:#x}: instruction boundary differs")
+                break
+            rout = r[2] is not None and not (rs <= r[2] < re_)
+            lout = l[2] is not None and not (ls <= l[2] < le)
+            if rout or lout:
+                # compare targets by the function containing them, not by the
+                # name objdump picks (several symbols may share address 0)
+                rt = where(fns, r[2]) if rout else None
+                lt = where(lfns, l[2]) if lout else None
+                if not (rout and lout and rt is not None and rt == lt
+                        and len(r[0]) == len(l[0])):
+                    bad.append(f"{n}+{off:#x}: {r[1]} vs {l[1]}")
+                    break
+            elif r[0] != l[0]:
+                bad.append(f"{n}+{off:#x}: {r[0].hex()} vs {l[0].hex()}")
+                break
+    note = " (AArch64: local label names differ by the function index; bytes equal)" \
+        if arch == "arm" else ""
+    check(f"user code: {len(names)} functions equal to Linux{note}", not bad and bool(names),
+          "; ".join(bad) or ", ".join(names))
+
+
 def main(argv):
     if len(argv) not in (4, 6) or argv[1] not in MACHINE:
         print(__doc__.split("\n\n")[1])
         return 2
     arch, rawp, linp = argv[1], argv[2], argv[3]
-    raw, lin = Elf(rawp), Elf(linp)
+    raw = Elf(rawp)
+    lin = None if linp == "-" else Elf(linp)
     results = []
+    # every x86-64 unit has the device-memory slots too (`Tcb.kabiSlotsX64`): per ISA
+    global SLOTS, SLOT_COUNT
+    if arch == "x64":
+        SLOTS = SLOTS + SLOTS_DEV
+        SLOT_COUNT = len(SLOTS)
 
     def check(name, ok, detail=""):
         results.append(ok)
@@ -285,17 +449,20 @@ def main(argv):
     check("symbols: no block entry below scc_kabi_end", ke is not None and not below,
           ", ".join(below))
 
-    # descriptor: at scc_gc_desc, magic and version 1, then self-relative words that must
+    # the routine table (required)
+    kabi_table(raw, arch, tr, check)
+
+    # descriptor: at scc_gc_desc, magic and version 2, then self-relative words that must
     # resolve to scc_text_start, scc_text_end, scc_gc_maps, scc_gc_succs, scc_gc_rseq; the
-    # granule word (8 bytes before scc_text_end, `scc_gc_desc - .`) only once the granule
-    # pass has run (its `wordPrefix` labels), else skip
+    # granule words (the last 8 bytes of every granule of the text, `scc_gc_desc - .`):
+    # required, every raw unit goes through the granule pass
     te = raw.sym("scc_text_end")
     da = raw.sym("scc_gc_desc")
     if da is None:
         check("descriptor", None, "no scc_gc_desc in this unit")
     else:
         hdr = raw.read(da, 16)
-        ok = hdr is not None and struct.unpack("<QQ", hdr) == (MAGIC, 1)
+        ok = hdr is not None and struct.unpack("<QQ", hdr) == (MAGIC, DESC_VERSION)
         want = ["scc_text_start", "scc_text_end", "scc_gc_maps", "scc_gc_succs", "scc_gc_rseq"]
         bad = []
         for k, n in enumerate(want):
@@ -303,54 +470,26 @@ def main(argv):
             w = raw.read(a, 8)
             if w is None or raw.sym(n) is None or a + struct.unpack("<q", w)[0] != raw.sym(n):
                 bad.append(n)
-        check("descriptor: magic, version 1, self-relative words resolve", ok and not bad,
+        check("descriptor: magic, version %d, self-relative words resolve" % DESC_VERSION, ok and not bad,
               f"at {da:#x}" + (f"; wrong: {', '.join(bad)}" if bad else ""))
-        granule = te is not None and te % GRANULE == 0  # the granule pass ends the text on a boundary
-        if not granule:
-            check("descriptor: granule word", None, "no granule pass in this unit")
-        else:
-            gw = raw.read(te - 8, 8) if te else None
-            check("descriptor: granule word points at it", gw is not None and
-                  te - 8 + struct.unpack("<q", gw)[0] == da, "")
+        ts = raw.sym("scc_text_start")
+        whole = te is not None and ts is not None and te > ts and (te - ts) % GRANULE == 0 \
+            and ts % GRANULE == 0  # the granule pass ends the text on a boundary
+        bad = []
+        if whole:
+            for g in range(ts, te, GRANULE):
+                gw = raw.read(g + GRANULE - 8, 8)
+                if gw is None or g + GRANULE - 8 + struct.unpack("<q", gw)[0] != da:
+                    bad.append(f"{g:#x}")
+        check("descriptor: the text is whole granules, each granule's word points at it",
+              whole and not bad,
+              f"text [{ts}, {te})" + (f"; wrong word in the granule at {', '.join(bad)}" if bad else ""))
 
     # user code against Linux
-    lins = disasm(linp, arch)
-    lfns = functions(lin)
-    names = sorted(n for n in fns if n.startswith("wc_") or n == "scc_rt_morestack")
-    bad = []
-    for n in names:
-        if n not in lfns:
-            bad.append(f"{n}: not in the Linux text")
-            continue
-        (rs, re_), (ls, le) = fns[n], lfns[n]
-        if re_ - rs != le - ls:
-            bad.append(f"{n}: size {re_ - rs} vs {le - ls}")
-            continue
-        for off in range(0, re_ - rs):
-            r, l = ins.get(rs + off), lins.get(ls + off)
-            if r is None and l is None:
-                continue
-            if r is None or l is None:
-                bad.append(f"{n}+{off:#x}: instruction boundary differs")
-                break
-            rout = r[2] is not None and not (rs <= r[2] < re_)
-            lout = l[2] is not None and not (ls <= l[2] < le)
-            if rout or lout:
-                # compare targets by the function containing them, not by the
-                # name objdump picks (several symbols may share address 0)
-                rt = where(fns, r[2]) if rout else None
-                lt = where(lfns, l[2]) if lout else None
-                if not (rout and lout and rt is not None and rt == lt
-                        and len(r[0]) == len(l[0])):
-                    bad.append(f"{n}+{off:#x}: {r[1]} vs {l[1]}")
-                    break
-            elif r[0] != l[0]:
-                bad.append(f"{n}+{off:#x}: {r[0].hex()} vs {l[0].hex()}")
-                break
-    note = " (AArch64: local label names differ by the function index; bytes equal)" \
-        if arch == "arm" else ""
-    check(f"user code: {len(names)} functions equal to Linux{note}", not bad and bool(names),
-          "; ".join(bad) or ", ".join(names))
+    if lin is None:
+        check("user code: no Linux twin (LINUX_ELF is -)", None, "")
+    else:
+        user_code(check, arch, linp, lin, fns, ins, raw)
 
     if len(argv) == 6:
         srcp, ldp = argv[4], argv[5]

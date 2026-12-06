@@ -1,7 +1,25 @@
 # Known gaps between Kraken's weak-memory model and herd7
 
-Status (herd7 master `7.58+1`, rev `9574394`). Numbers are
-from `litmus_tests.py` over the frozen and generated corpora.
+Status (herd7 master `7.58+1`, rev `9574394`, AArch64 model
+`aarch64/ArmARM-M.d`, i.e. Arm ARM M.d: `DMB ISH/OSH/NSH` = `SY`). Every
+AArch64 herd call of the gen scripts (`corpus/refresh.sh`,
+`corpus/aarch64-{noret,views,pairs}/gen.sh`, `corpus/sweep/gen.sh`,
+`corpus/lowering/gen.sh`, `generated/gen.sh`) pins that model by content
+(`herdpin.sh`: `aarch64fences.cat` md5 192516e3... and a manifest digest
+over all its `.cat` files; each `ORACLE.txt` names it). Every x86 herd call
+(`corpus/refresh.sh`, `corpus/sweep/gen.sh`, `corpus/x86_64-nt/gen.sh`,
+`corpus/lowering/gen.sh`, `generated/gen.sh`) is pinned the same way: X86_64
+tests to the install's `x86tso-mixed.cat` (md5 79d9937d..., with `amo` in its
+`internal` axiom, which opam 7.58's lacked), X86 (32-bit) tests to its
+`x86tso.cat` (md5 34b82820...), each with every `.cat` file it reads (herd's
+compiled-in defaults for the two dialects, read off under strace; opam
+7.58's files differ, e.g. `corpus/x86_64-instructions/A011` is Never under
+the pinned model and Sometimes under opam's). The binary is pinned as well
+(its `-version` must be exactly `7.58+1, Rev: 9574394f...`), and herd runs
+in a fresh empty directory, because it reads a model's `include`s from its
+current directory before `-I`. `litmus_tests.py --herd` uses the same pins.
+Numbers are from `litmus_tests.py` over the frozen and
+generated corpora.
 
 | Corpus | Agree | Mismatch | Unsupported |
 |---|---|---|---|
@@ -14,10 +32,13 @@ from `litmus_tests.py` over the frozen and generated corpora.
 | `corpus/aarch64-instructions` (L058 with `--slow`) | 207 | 7 | 95 |
 | `corpus/x86_64-vector` (hand-argued oracles) | 2 | 0 | 0 |
 | `corpus/x86_64-nt` (sweep `NT` + hand-written, `movnti`; 59 SDM oracles) | 107 | 0 | 0 |
-| `corpus/aarch64-views` (diycross7 + hand-written, view rules, pair stores) | 77 | 0 | 0 |
+| `corpus/aarch64-views` (diycross7 + hand-written, view rules, pair stores; 1 hand-argued Arm ARM oracle, weaker than herd) | 97 | 0 | 0 |
 | `corpus/aarch64-noret` (diycross7 + gen_zr.py + hand-written, `NoRet` atomics) | 465 | 0 | 0 |
 | `corpus/aarch64-pairs` (diycross7 `Pa` + hand-written, `LDXP`/`STXP`/`CASP`) | 71 | 2 | 3 |
 | `corpus/aarch64-pairs/lse2` (`--lse2`, hand-argued oracles) | 3 | 0 | 0 |
+| `corpus/lowering/aarch64` (diycross7 + hand-written, WeakCore lowering table) | 159 | 0 | 0 |
+| `corpus/lowering/x64` (diycross7 + hand-written `lock cmpxchg`; 11 hand-argued vector oracles) | 44 | 0 | 0 |
+| `corpus/lowering/aarch64/lse2` (`--lse2`, hand-argued oracles) | 18 | 0 | 0 |
 
 The two instruction suites are mostly single-thread ISA checks; their gaps
 are in Kraken's sequential front-end, not in the memory model. L058 (two
@@ -56,11 +77,12 @@ threads, `STP`/`LDP`) takes minutes and is listed in
   depends only on its own data register (`InstrDeps.dataRegsPer`, consumed
   per store by `runTree` through `InstrViews.forStore`), as in herd's
   `AArch64Sem.ml`, and a written-back base does not depend on the data at
-  all (herd's `stp_wback`; a post-indexed `STR`'s base does, in herd as in
-  Kraken). L058, `corpus/aarch64-views/LB+datapair*`, `MP+dmb.st+stp-wb`
-  and its `STR` control `MP+dmb.st+wb`. No x86 instruction needs
-  this: TSO orders every store anyway, and `cmpxchg16b`/vector stores are
-  one event or pieces of one register.
+  all (herd's `stp_wback`). L058, `corpus/aarch64-views/LB+datapair*` and
+  `MP+dmb.st+stp-wb`. A pre- or post-indexed `STR`'s written-back base does
+  not depend on the data either, which herd does not do: see "Kraken weaker
+  than herd in `corpus/aarch64-views`" below (`MP+dmb.st+wb`). No x86
+  instruction needs this: TSO orders every store anyway, and
+  `cmpxchg16b`/vector stores are one event or pieces of one register.
 - **Store-exclusive data** (`STXR`, `STLXR` in every width, `STXP`,
   `STLXP`): the data registers are no dependency of the write, as herd reads
   them with `read_reg_ord` (`AArch64Sem.ml` `stxr`/`stxp`, since herdtools7
@@ -95,9 +117,12 @@ threads, `STP`/`LDP`) takes minutes and is listed in
   Side notes: a failed `cmpxchg` on a read-only page faults on hardware
   (Kraken does not distinguish read and write permission); 32-bit register
   destinations match hardware (destination untouched, `rax` zero-extended);
-  herd's `x86tso-mixed` allows a locked RMW whose write is co-before the
-  write it read from (CoRR+casf with `lock addl $0`), which Kraken forbids
-  (hardware also forbids it).
+  herd 7.58's `x86tso-mixed` allowed a locked RMW whose write is co-before
+  the write it read from (CoRR+casf with `lock addl $0`: `Sometimes 1 99`),
+  which Kraken forbids (hardware also forbids it). The pinned model (herd
+  7.58+1 rev 9574394, `amo` in its `internal` axiom) forbids it too
+  (`Never 0 60`, the same 18 states as Kraken), as for
+  `corpus/lowering/x64/R+po+poana`.
 - **`CASP`** (all kinds, W and X): herd combines the halves with `>>|`, so
   they are not single-copy atomic and the two reads (and the two writes) are
   unordered. Kraken emits two `rmw` events (`caspTree`), choosing success or
@@ -116,7 +141,9 @@ threads, `STP`/`LDP`) takes minutes and is listed in
   16-byte location are mixed-size).
   **One-event `CASP` under `isaLSE2`** (a Kraken modelling choice, not an
   architectural FEAT_LSE2 requirement): an `X`-register `CASP` whose address
-  is 16-aligned and is a declared 16-byte location (`caspIsOneLoc`) is one
+  is 16-aligned and is a declared 16-byte location, or (with
+  `Decls.pairUndeclOne`) an undeclared 16-aligned granule no declaration
+  touches (`caspIsOneLoc`), is one
   16-byte `rmw` (`toEvCASP`, `Kraken/Promising/AArch64.lean`; `exec_casp16`,
   `instrSemInf_casp16`). It writes `new2:new1` iff both halves match and
   writes nothing otherwise, like a failed single-word `CAS`. It is gated on
@@ -125,7 +152,9 @@ threads, `STP`/`LDP`) takes minutes and is listed in
   `LDP`/`STP` share a 16-byte cell: `lowering/aarch64/lse2/MP+caspal-i128+ldp`
   and `CoWW+stp+caspal-i128` match their hardware oracles under `--lse2`.
   Statements that gained a hypothesis with this change: `exec_casp`
-  (`caspIsOneLoc … = false`), `execLSE2_of_cellAt` and `execLSE2_of_codeAt`
+  (`caspIsOneLoc … = false`), `instrSemInf_casp` and
+  `caspIsOneLoc_false_of_agreesAt` (`pairUndeclOneAt … = false`: not a granule
+  of the opt-in pair flag), `execLSE2_of_cellAt` and `execLSE2_of_codeAt`
   (`d.isCaspX = false`; the `CASP` forms are `execLSE2_of_cellAt_casp` and
   `execLSE2_of_codeAt_casp`); `Directive.LSE2Free` now also excludes an
   `X`-register `CASP`, so the `hfree` of the `_lse2` headlines rules it out.
@@ -188,6 +217,12 @@ threads, `STP`/`LDP`) takes minutes and is listed in
   litmus corpus and tests. Kept as scope; revisit only for a target program
   with `movnti` under a promised release.
 
+## Platform errata (x86)
+
+Processor errata can take a machine outside this model. This section is not a survey and makes no claim about processors it does not name.
+
+Intel, "Intel Processor and Intel Core i3 and Intel Core 3 N-Series Specification Update" (document 764616-004, January 2025; Alder Lake-N and Twin Lake, stepping N0), erratum 018, "CPU May Not Load The Most Recent Data": "Under complex microarchitectural conditions, a read on one logical processor may not receive the most recently stored data by another logical processor." Implication: "unpredictable system behavior or a system hang may occur. Intel has only observed this behavior in a synthetic test environment." Intel gives no further detail, so we cannot tell whether the behaviour stays inside x86-TSO; we treat it as a possible departure from the model, which would affect every x86 theorem here. Intel lists it as "Fixed" ("previously fixed in Intel hardware, firmware, or software") and says "It is possible for the BIOS to contain a workaround for this erratum." The theorems apply to such a machine only if its firmware carries the fix. We have not verified that for any board.
+
 ## Vector accesses and widths
 
 Vector loads and stores reach the memory model:
@@ -247,6 +282,147 @@ ISA variant (`isaLSE2`, `-lse2`, `--lse2`), off by default, stronger than
 herd's model, which has no FEAT_LSE2; it is checked against hand-argued
 oracles in `corpus/aarch64-pairs/lse2/` and no regression corpus uses it.
 
+## Address wrap-around (64-bit)
+
+`Decls.resolve` and `Decls.overlaps` compute footprints in `Nat`, without wrap,
+while the adapters place the pieces of a multi-piece access (the halves of a
+pair, the 8-byte pieces of a vector access) at `addr + off` in `BitVec 64`, i.e.
+modulo 2^64. An access that crosses the top of the address space is not
+modelled faithfully:
+
+- A single access is one location `[addr, addr + n)` in `Nat`: it is not checked
+  against the low addresses it would wrap into. With a 4-byte location declared
+  at `0`, an 8-byte access at `2^64 - 4` resolves (to a new location), while an
+  8-byte access at `0` is refused as mixed-size.
+- A multi-piece access wraps piece by piece: a piece past the top lands at a low
+  address and is resolved there.
+- Arm ARM (DDI 0487 M.d) K1.2.9: such an access is CONSTRAINED UNPREDICTABLE;
+  the wrapped bytes are accessed at an UNKNOWN address.
+- Intel SDM: no rule found for a 64-bit access crossing the top.
+
+So the model is sound for a single access that crosses the top only if the
+hardware faults, and for a multi-piece one only if it wraps or faults.
+
+Device windows: `DevWin.WF.below` keeps every window below the top, and
+`DevWin.WF.noLow` keeps it out of `[0, 64)`, where the wrapped pieces of an
+access land. This keeps wrapping accesses out of the windows only if the
+hardware wraps or faults. Under K1.2.9 (UNKNOWN address) a wrapping access may
+reach a window, and that case is not covered.
+
+A fault in the base model on wrap is a candidate fix, not yet measured.
+
+## Barrier shareability domains (AArch64)
+
+Kraken does not model the shareability domain of a barrier. `DMB ISH`,
+`DMB OSH` and `DMB NSH` are `DMB SY`; `ISHLD`/`OSHLD`/`NSHLD` are `LD`;
+`ISHST`/`OSHST`/`NSHST` are `ST`.
+
+- Basis: Arm ARM (DDI 0487 M.d) C6.2.150 (DMB): each of the ISH, OSH and NSH
+  options "has the same behavior as SY and is deprecated" (likewise for the LD
+  and ST forms). Under M.d a DMB has no domain.
+- Assumption (Arm ARM M.d B2.3, pp. B2-256 to B2-257): all PEs are part of the
+  same Inner Shareable domain, and memory is Inner or Outer Shareable. The
+  formal model then covers every barrier option, since Kraken has no TLB
+  invalidation.
+- herd: its M.b, M.c and M.d models and its default model put all four in one
+  relation (`dmb.full = DMB.NSH | DMB.ISH | DMB.OSH | DMB.SY`) and flag the
+  domain options as deprecated. Its L.b and M.a models treat ISH, OSH and SY
+  alike, under the flag "Assuming-common-inner-shareable-domain"; they do not
+  mention NSH, so an NSH barrier orders nothing there.
+- Not covered: a core that follows an earlier revision of the Arm ARM and
+  gives `DMB NSH` a narrower scope than the full system; there, ordering
+  between CPUs could differ. The earlier text has not been checked for this
+  document.
+- scc is not affected: it emits only `dmb sy`, `dmb ld`, `dmb st` and `dsb ld`,
+  none with a domain option.
+- DSB: the domain option of a DSB is the scope of maintenance operations
+  (C6.2.152; B2.6.9.1: TLBI, TLBIP, IC). Kraken models no maintenance
+  operation, so `DSB ISH`/`DSB OSH`/`DSB NSH` are `DSB SY` (and their `LD`/`ST`
+  forms are `LD`/`ST`).
+
+Device windows (delta to the above). The same identification holds for the
+arrival order of accesses at a device: an ISH or OSH barrier orders device
+accesses as `DMB SY` does. Device memory is Outer Shareable (Arm ARM M.d
+Table D7-1), so under the assumption above it is inside every barrier domain.
+
+- Not covered: on a core that gives `DMB ISH`/`DMB OSH` a narrower scope than
+  the full system, a peripheral may be outside the barrier's domain, and the
+  device ordering Kraken derives from an ISH or OSH barrier may not hold.
+- scc is not affected (it emits only `dmb sy`, `dmb ld`, `dmb st` and `dsb ld`,
+  none with a domain option); the gap
+  concerns hand-written or third-party assembly that uses a domain option in a
+  program with device windows.
+- Options not taken, kept on file: refusing domain options in device programs;
+  a semantics in which ISH/OSH barriers order CPU accesses only.
+
+## Device windows (device observer)
+
+- **Program-order arrival at a peripheral is assumed of the hardware.** In
+  the model every access of a thread to one peripheral arrives there in
+  program order (`Views.pcoh`, `Promising/Thread.lean`), reads included, on
+  both ISAs. Hardware gives this only under the conditions below; none is
+  checked.
+  - The window is mapped Device-nGnRE (AArch64) or with the effective memory
+    type UC (x86-64: a PAT entry of UC, not UC-, which an MTRR of type WC
+    or WP turns into WC; Intel SDM Vol. 3A Table 14-7). The runtime does not
+    map device windows yet. The Intel SDM citations in this section are to
+    order number 325462-093US (September 2026).
+  - A window lies within one peripheral in the Arm sense, whose size is
+    IMPLEMENTATION DEFINED and set by the peripheral (Arm ARM M.d B2.10.2.2,
+    p. B2-327); the model orders all accesses to a window's `periph`.
+  - A read followed by a later access: scc follows every device load (plain
+    or acquire) by `dsb ld` on AArch64 and by `lfence` on x86-64
+    (`Scc.Lower.Device`), so that no later instruction of the thread starts
+    before the read is complete. Kraken models both only as fences: `DSB LD`
+    as `DMB LD` (`fence .ld`; DSB completion is not modelled,
+    `Promising/Basic.lean`) and `lfence` as `fence .ld`, a no-op under TSO
+    ("Model decisions that are weaker than herd (x86)"). The wait rests on
+    the manuals, outside the proof:
+    - AArch64: Arm ARM (DDI 0487 M.d) B2.6.9 (pp. B2-302 to B2-303): a DSB
+      for reads completes when all earlier Explicit Memory Read Effects are
+      complete, and no later instruction performs any part of its
+      functionality until the DSB completes. Trusted reading: a read of a
+      Device-nGnRE register is complete only once it has reached the
+      peripheral and its value has returned. B2.4.1 ties completion to the
+      peripheral only for Device-nGnRnE locations with side effects; for
+      other locations it defines completion through coherence order.
+    - x86-64: Intel SDM Vol. 2A, LFENCE (p. 3-552): a load before an LFENCE
+      receives its data before the LFENCE completes, and no later
+      instruction begins execution until the LFENCE completes. Not covered:
+      AMD processors. On some families LFENCE is serializing only with bit 1
+      of MSR C001_1029 set (Linux sets it: practice); whether LFENCE
+      otherwise waits for an earlier load's data is not checked against
+      AMD's manual. Planned: the runtime sets the bit or refuses to start;
+      not done.
+  - A write followed by a later access: the path from the processor to the
+    peripheral is assumed to keep a thread's writes to it in order and to let
+    no later read pass them. Neither architecture promises this. The x86-64
+    chipset may post writes to uncacheable memory, which can lead to
+    out-of-order execution of memory accesses (Intel SDM Vol. 1 §20.6,
+    p. 20-5). Arm notes that some interconnect fabrics, such as PCIe,
+    perform very limited reordering, and that prohibiting a non-Reordering
+    memory type with them is outside the scope of the architecture (Arm ARM
+    M.d B2.10.2.2, note, p. B2-327); we read this as leaving such
+    interconnects outside Peripheral arrival order. PCIe
+    orders write-write and write-then-read (PCIe 6.0 §2.4.1, Table 2-42,
+    A2a, B2a) only within one Traffic Class; Relaxed Ordering may let a write
+    pass a write, and ID-Based Ordering may let a write or read pass a write
+    from another Requester ID or PASID (A2b, B2b).
+  - The thread stays on one CPU between two accesses to the peripheral.
+    Migration is not addressed.
+- x86 UC ordering is weaker than the SDM. The model lets a later WB load pass
+  an earlier UC store (litmus D16, `DevLitmusX64.lean`). Intel SDM Vol. 3A
+  §11.2.5 (p. 11-18) says "The strong uncached (UC) memory type forces a
+  strong-ordering model on memory accesses". The model admits more behaviours
+  than the hardware: sound, but weaker.
+- An unaligned access to a device window faults, on both ISAs (`devLoad`,
+  `devStore`). Arm ARM M.d B2.8.2 (p. B2-312): an unaligned access to Device
+  memory gives an Alignment fault, or, where the location supports unaligned
+  accesses, an IMPLEMENTATION DEFINED choice of fault. Intel SDM Vol. 3A
+  §11.1.1: only aligned accesses (and unaligned ones to cached memory within a
+  cache line) are guaranteed atomic, so an unaligned UC access may be several
+  bus accesses. Kraken refuses such a program rather than model it.
+
 ## Gaps of `Reachable` (theorems), not of the explorer
 
 These do not affect the litmus comparison (the explorer handles them), but
@@ -274,6 +450,18 @@ they bound what a theorem about `Reachable`/`Config.final` says.
   hardware. Dropping or faulting overlapping successors in `succs` would
   make theorems vacuous on such programs; the real fix is a byte-level
   (mixed-size) memory.
+- **The opt-in pair flag adds no mixed-size semantics**
+  (`Decls.pairUndeclOne`, off by default; no program, runner, certificate or
+  semantics instance in the tree sets it; `Spike/Lib/A64PairFlag.lean` states
+  lemmas about declarations that have it). With
+  it, an `X`-register `LDP`/`STP`/`LDXP`/`STXP`/`CASP` at an undeclared
+  16-aligned granule no declaration touches (`pairUndeclOneAt`) is one access
+  of the footprint `⟨a, 16⟩`, as an aligned 16-byte x86-64 access is at
+  `decls = {}`. An 8-byte access to either half of such a granule is still
+  its own footprint `⟨a, 8⟩` or `⟨a + 8, 8⟩`: an independent location, with
+  no fault (the case above). A client that sets the flag must keep each
+  granule at one footprint over the whole run, initial memory included
+  (footprint stability); nothing may set the flag until scc proves that.
 - **Faults and wild jumps are invisible to theorems**.
   `succsL` drops `.error` outcomes into its fault list
   (`Promising/Machine.lean:261`), so a faulting run has no successor: it
@@ -825,7 +1013,9 @@ AArch64 whole-image theorems (`EnvG/A64Whole*.lean`) started from
   against `ds` (`EvTree.reresolve`). A mixed-size access becomes a fault.
   - Side condition: `Executable.noPairs e` (no `LDXP`/`STXP`), decided.
     A pair effect is one `2w`-byte access when the pair is a declared
-    location (`pairIsOneLoc`) and two `w`-byte accesses at `decls = {}`, so
+    location, or (with `Decls.pairUndeclOne`) an `X` pair at an undeclared
+    16-aligned granule no declaration touches (`pairIsOneLoc`), and two
+    `w`-byte accesses at `decls = {}`, so
     it does not re-resolve node by node. `LDP`/`STP` are two plain accesses
     and `CASP` resolves each half, so neither needs the condition. No LockFree
     example uses `LDXP`/`STXP`; a program that does is not covered.
@@ -964,9 +1154,9 @@ Ticket-lock liveness (Stage 3, `Promising/LiveTicket.lean`):
   fall-through address wrap back to the `LDAR`, so the thread never reaches
   the critical section whatever `owner` holds. `TicketLivePF` quantifies over all layouts, so it is
   proved here only under the hypothesis (option (a)).
-- **Hardware basis for `MemFair`:** Arm ARM (DDI 0487) B2.7.1 "Normal memory": "A write to a memory location with the Normal attribute completes in finite time" (verbatim in issues C.a and G.a; C.a adds that it "is globally observed for the shareability domain … in finite time", a sentence removed in later issues with the axiomatic memory model). (Verified
+- **`MemFair` is an assumption about the platform:** the architecture text supports it: Arm ARM (DDI 0487) B2.7.1 "Normal memory": "A write to a memory location with the Normal attribute completes in finite time" (verbatim in issues C.a and G.a; C.a adds that it "is globally observed for the shareability domain … in finite time", a sentence removed in later issues with the axiomatic memory model). It can fail on a real core: Cortex-A720 erratum 2659723, "A continuous flow of snoops and other instructions might prevent a store from becoming visible in finite time" (present in r0p0, r0p1 and r0p2, Open, no workaround from Arm). The liveness theorems apply to a machine only if its runs meet `MemFair` (see the `MemFair` docstring in `Promising/LiveTrace.lean`). (Verified
   against both PDFs. An earlier version of this entry attached an unverified
-  "Arm ARM B2" citation to the invalid-layout sentence by mistake.) x86: no SDM sentence guarantees eventual visibility (checked: Intel SDM Vol. 3A, order no. 253668-090US, Feb 2026); `MemFair` is a modelling assumption (store buffers drain in finite time, as in x86-TSO). Qualitative support, same revision: §14.10 "Store Buffer" (§11.10 in older revisions): processors "temporarily store each write (store) to memory in a store buffer" and "the existence of the store buffer is transparent to software, even in systems that use multiple processors"; it lists only the events that always drain the buffer (exceptions/interrupts, serializing and I/O instructions, LOCK, BINIT, SFENCE, MFENCE), not a finite-time bound. §11.2.3.5: a store is "temporarily held in a processor's store buffer".
+  "Arm ARM B2" citation to the invalid-layout sentence by mistake.) x86: no SDM sentence guarantees eventual visibility (checked: Intel SDM Vol. 3A, order no. 253668-090US, Feb 2026); `MemFair` is a modelling assumption (store buffers drain in finite time, as in x86-TSO). See also "Platform errata (x86)" in `Litmus/KNOWN_GAPS.md`. Qualitative support, same revision: §14.10 "Store Buffer" (§11.10 in older revisions): processors "temporarily store each write (store) to memory in a store buffer" and "the existence of the store buffer is transparent to software, even in systems that use multiple processors"; it lists only the events that always drain the buffer (exceptions/interrupts, serializing and I/O instructions, LOCK, BINIT, SFENCE, MFENCE), not a finite-time bound. §11.2.3.5: a store is "temporarily held in a processor's store buffer".
 - **Weak fairness alone is not enough:** `Live.TicketCexG.ticketLiveWF_false`
   (`Promising/LiveTicketCexG.lean`, generic lasso `lasso_not_live`) and
   `Live.TicketCex.ticket_not_live_weakFair`.
@@ -1851,7 +2041,7 @@ a read followed by a separate, non-atomic write-back of the old value, so a
 concurrent store between them could be lost. Kraken (`rmwPlain`: a plain load,
 a store only on success) and herd model it as a read with no write, so the
 lost update is forbidden: Kraken is stricter than the SDM text, equal to herd.
-A hardware probe (AMD EPYC 7B13, Zen 3) saw 0 lost updates in 20M rounds. No
+A hardware probe (an AMD Zen 3 server) saw 0 lost updates in 20M rounds. No
 `.kl` file or proof uses unlocked `cmpxchg` on shared memory. Also, on the
 failure path Kraken checks only read access (relevant only if read-only
 memory is ever modelled). Parked with the other herd-comparison items.
@@ -1891,6 +2081,30 @@ memory is ever modelled). Parked with the other herd-comparison items.
 | L032 | `LDXP`/`STXP` on two array elements: two accesses, weaker than herd's single-copy-atomic pair (see Pair accesses) |
 
 Only L032 is a memory-model disagreement, and it is weaker than herd.
+
+## Kraken weaker than herd in `corpus/aarch64-views` (1)
+
+| Test | herd | Kraken | Cause |
+|---|---|---|---|
+| `MP+dmb.st+wb` | Never | Sometimes | weaker than herd; matches the architecture and the hardware |
+
+P1 is `LDR X0,[X2]; STR X0,[X3],#0; SUB X7,X3,X3; LDR X5,[X6,X7]`: the last
+load's address depends on `X3` as the post-indexed `STR` wrote it back. herd
+makes that written-back base depend on the stored data `X0`, hence on the
+first load, and forbids `1:X0=1 /\ 1:X5=0`. Kraken does not: the `STR`
+(immediate) pseudocode computes the new base as base plus offset and never
+reads `Rt`. Arm ARM B2.3.2 ("Intrinsic Data Dependency") makes a dependency
+only through a value the later effect consumes, so the write-back depends on
+the base and not on the data, and B2.3.6 ("Data dependency") lets the data
+feed only the value the store writes (as herd already has it for `STP`,
+`stp_wback`).
+`Operation.deps` lists a single store's data in `dataRegsPer` when it writes
+back its base, which keeps the data out of the base's view. The outcome has
+been observed on an SoC with Cortex-A520, A720 and X4 cores: thousands of
+times in over a hundred million runs, and again in a rerun. The test keeps herd's
+`.herd` output and is compared with the hand-argued
+`MP+dmb.st+wb.litmus.arm` oracle (`litmus_tests.py`; it contains every herd
+state), so the corpus row above counts it as agreeing.
 
 ## Audit scope: demo files
 

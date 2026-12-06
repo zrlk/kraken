@@ -115,7 +115,7 @@ program (`ISA.NoNTInv A P`, with all initial states in `P`) at whose states
 every fulfilment is a release fulfilment (`FulfilIsRel A P`), then
 `PromisePure` holds for every choice of release predicates: every promise on
 a path to a final configuration is `RelFulfilled`. -/
-theorem promisePure_of_fulfilIsRel {A : Arch} [I.LawfulState] {fuel : Nat} {P : I.State → Prop}
+theorem promisePure_of_fulfilIsRel {A : Arch} [I.LawfulState] [I.NoDev] {fuel : Nat} {P : I.State → Prop}
     (hP : I.NoNTInv A P) (hF : FulfilIsRel I A P) {states : List I.State} {initMem : List (Loc × Val)}
     (hs : ∀ s ∈ states, P s) (rel : Loc → Pred) : PromisePure A fuel states initMem rel := by
   intro π h0 hfin J hJ j t pw ht _ hstep hnot
@@ -171,39 +171,40 @@ write either (`Ctx.NoDead.back`), so the fulfilment is `RelFulfilsLive`. -/
 theorem runTree_relFulfils (A : Arch) (hA : A.RelStores) (tid : Nat) (iv : InstrViews) {σ : Type}
     {ts : Time} :
     ∀ (tree : EvTree σ) (c : Ctx) (s : σ) (c' : Ctx), .ok (s, c') ∈ runTree A tid iv c tree →
-      tree.NoNT A → ts ∈ c.prom → ts ∉ c'.prom → c'.NoDead → EvTree.RelFulfilsLive A tid iv ts c tree
-  | .done _, c, s, c', h, _, hin, hout, _ => by
+      tree.NoNT A → ts ∈ c.prom → ts ∉ c'.prom → c'.NoDead → tree.NoDev →
+      EvTree.RelFulfilsLive A tid iv ts c tree
+  | .done _, c, s, c', h, _, hin, hout, _, _ => by
     simp only [runTree, List.mem_singleton, Except.ok.injEq, Prod.mk.injEq] at h
     obtain ⟨-, rfl⟩ := h
     exact absurd hin hout
-  | .fault _, c, s, c', h, _, _, _, _ => by simp [runTree] at h
-  | .choose _ k, c, s, c', h, hno, hin, hout, hnd => by
+  | .fault _, c, s, c', h, _, _, _, _, _ => by simp [runTree] at h
+  | .choose _ k, c, s, c', h, hno, hin, hout, hnd, hD => by
     simp only [runTree, List.mem_flatMap] at h
     obtain ⟨i, -, h⟩ := h
-    exact ⟨i, runTree_relFulfils A hA tid iv (k i) c s c' h (hno i) hin hout hnd⟩
-  | .load _ _ _ ret, c, s, c', h, hno, hin, hout, hnd => by
+    exact ⟨i, runTree_relFulfils A hA tid iv (k i) c s c' h (hno i) hin hout hnd (hD i)⟩
+  | .load _ _ _ ret, c, s, c', h, hno, hin, hout, hnd, hD => by
     simp only [runTree, List.mem_flatMap] at h
     obtain ⟨x, hx, h⟩ := h
     obtain ⟨-, hp⟩ := readSuccs_memProm A iv hx
-    exact ⟨x, hx, runTree_relFulfils A hA tid iv _ _ s c' h (hno _) (hp ▸ hin) hout hnd⟩
-  | .store k xcl l v ret, c, s, c', h, hno, hin, hout, hnd => by
+    exact ⟨x, hx, runTree_relFulfils A hA tid iv _ _ s c' h (hno _) (hp ▸ hin) hout hnd (hD _)⟩
+  | .store k xcl l v ret, c, s, c', h, hno, hin, hout, hnd, hD => by
     rw [runTree, List.mem_append] at h
     rcases h with h | h
     · have h := mem_of_ite_nil h
       rw [List.mem_flatMap] at h
       obtain ⟨c'', hc'', h⟩ := h
       by_cases hk : ts ∈ c''.prom
-      · exact .inl ⟨c'', hc'', .inr (runTree_relFulfils A hA tid iv _ c'' s c' h (hno.2 true) hk hout hnd)⟩
+      · exact .inl ⟨c'', hc'', .inr (runTree_relFulfils A hA tid iv _ c'' s c' h (hno.2 true) hk hout hnd (hD true))⟩
       · exact .inl ⟨c'', hc'', .inl ⟨⟨hA k hno.1, hin, hk⟩,
-          hnd.back (runTree_dord A tid iv _ _ s c' h) (runTree_word A tid iv _ _ s c' h)⟩⟩
+          hnd.back (runTree_dord A tid iv _ _ s c' h (hD true)) (runTree_word A tid iv _ _ s c' h (hD true))⟩⟩
     · split at h
-      · exact .inr (runTree_relFulfils A hA tid iv _ _ s c' h (hno.2 false) hin hout hnd)
+      · exact .inr (runTree_relFulfils A hA tid iv _ _ s c' h (hno.2 false) hin hout hnd (hD false))
       · simp at h
-  | .fence k ret, c, s, c', h, hno, hin, hout, hnd => by
+  | .fence k ret, c, s, c', h, hno, hin, hout, hnd, hD => by
     simp only [runTree] at h
     obtain ⟨-, hp⟩ := fenceStep_mem_prom c k
-    exact runTree_relFulfils A hA tid iv (ret ()) _ s c' h hno (hp ▸ hin) hout hnd
-  | .rmw k noRet l op ret, c, s, c', h, hno, hin, hout, hnd => by
+    exact runTree_relFulfils A hA tid iv (ret ()) _ s c' h hno (hp ▸ hin) hout hnd (hD ())
+  | .rmw k noRet l op ret, c, s, c', h, hno, hin, hout, hnd, hD => by
     simp only [runTree, List.mem_flatMap] at h
     obtain ⟨x, hx, h⟩ := h
     have hfp : ∀ c0 : Ctx, (if A.rmwFence then fenceStep c0 .sy else c0).prom = c0.prom := fun c0 => by
@@ -215,25 +216,27 @@ theorem runTree_relFulfils (A : Arch) (hA : A.RelStores) (tid : Nat) (iv : Instr
     have hin' : ts ∈ x.2.2.prom := by rw [hp]; exact hin
     refine ⟨x, hx, ?_⟩
     split at h
-    · exact .inl (runTree_relFulfils A hA tid iv _ _ s c' h (hno.2 _) (by rw [hfp]; exact hin') hout hnd)
+    · exact .inl (runTree_relFulfils A hA tid iv _ _ s c' h (hno.2 _) (by rw [hfp]; exact hin') hout hnd (hD _))
     · rename_i new hnew
       rw [List.mem_flatMap] at h
       obtain ⟨c'', hc'', h⟩ := h
       refine .inr ⟨new, hnew, c'', hc'', ?_⟩
       by_cases hk : ts ∈ c''.prom
-      · refine .inr (runTree_relFulfils A hA tid iv _ _ s c' h (hno.2 _) ?_ hout hnd)
+      · refine .inr (runTree_relFulfils A hA tid iv _ _ s c' h (hno.2 _) ?_ hout hnd (hD _))
         rw [hfp, rmwPost_prom]
         exact hk
       · refine .inl ⟨⟨hA _ hno.1, hin', hk⟩, hnd.back ?_ ?_⟩
         · exact ((Ctx.DOrd.rmwPost A c'' k noRet l).trans (Ctx.DOrd.fenceOpt _ A.rmwFence .sy)).trans
-            (runTree_dord A tid iv _ _ s c' h)
+            (runTree_dord A tid iv _ _ s c' h (hD _))
         · exact ((Ctx.WOrd.rmwPost A c'' k noRet l).trans (Ctx.WOrd.fenceOpt _ A.rmwFence .sy)).trans
-            (runTree_word A tid iv _ _ s c' h)
+            (runTree_word A tid iv _ _ s c' h (hD _))
+  | .devRead .., _, _, _, _, _, _, _, _, hD => hD.elim
+  | .devWrite .., _, _, _, _, _, _, _, _, hD => hD.elim
 
 /-- **Every fulfilment is a release fulfilment** for a program without
 non-temporal stores, under an architecture whose other stores are all
 releases (`Arch.tso`). -/
-theorem fulfilIsRel_of_noNT {A : Arch} (hA : A.RelStores) {P : I.State → Prop} (hP : I.NoNTInv A P) :
+theorem fulfilIsRel_of_noNT {A : Arch} [hI : I.NoDev] (hA : A.RelStores) {P : I.State → Prop} (hP : I.NoNTInv A P) :
     FulfilIsRel I A P := by
   intro t j mem outs o ts hPt hstep ho hin hout hlive
   unfold stepOne at hstep
@@ -254,11 +257,11 @@ theorem fulfilIsRel_of_noNT {A : Arch} (hA : A.RelStores) {P : I.State → Prop}
       obtain ⟨th, hth, rfl⟩ := ho
       rw [(finishInstr_relKey hth).1] at hout
       exact runTree_relFulfils A hA j _ tree _ st c' hr (hP.noNT _ hPt tree hex) hin hout
-        (Ctx.noDead_of_finish hth hlive)
+        (Ctx.noDead_of_finish hth hlive) (hI.noDev _ _ hex)
 
 /-- **(O5) under TSO for every NT-free program**: `PromisePure` holds for
 every choice of release predicates. -/
-theorem promisePure_tso [I.LawfulState] {fuel : Nat} {P : I.State → Prop} (hP : I.NoNTInv Arch.tso P)
+theorem promisePure_tso [I.LawfulState] [I.NoDev] {fuel : Nat} {P : I.State → Prop} (hP : I.NoNTInv Arch.tso P)
     {states : List I.State} {initMem : List (Loc × Val)} (hs : ∀ s ∈ states, P s) (rel : Loc → Pred) :
     PromisePure Arch.tso fuel states initMem rel :=
   promisePure_of_fulfilIsRel hP (fulfilIsRel_of_noNT tso_storeKind_rel hP) hs rel

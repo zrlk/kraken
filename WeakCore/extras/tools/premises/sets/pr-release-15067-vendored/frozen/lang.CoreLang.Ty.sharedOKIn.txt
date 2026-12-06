@@ -1,0 +1,40 @@
+CoreLang.CodeKind : Type
+CoreLang.Idx : Type
+CoreLang.KEnv : Type
+CoreLang.Kind : Type
+CoreLang.Pred : Type
+CoreLang.Ty : Type
+CoreLang.Ty.coupledOKIn : CoreLang.KEnv → CoreLang.Ty → Bool
+CoreLang.Ty.noOwnIn : CoreLang.KEnv → CoreLang.Ty → Bool
+CoreLang.Ty.sharedOKIn : CoreLang.KEnv → CoreLang.Ty → Bool
+  eq_def ∀ (ke : CoreLang.KEnv) (x : CoreLang.Ty),
+  CoreLang.Ty.sharedOKIn ke x =
+    match x with
+    | CoreLang.Ty.ptr CoreLang.Mode.pub t =>
+      CoreLang.Ty.coupledOKIn ke t && CoreLang.Ty.noOwnIn ke t && CoreLang.Ty.sharedOKIn ke t
+    | CoreLang.Ty.ptrOpt CoreLang.Mode.pub t =>
+      CoreLang.Ty.coupledOKIn ke t && CoreLang.Ty.noOwnIn ke t && CoreLang.Ty.sharedOKIn ke t
+    | CoreLang.Ty.loc CoreLang.Mode.pub t =>
+      CoreLang.Ty.coupledOKIn ke t && CoreLang.Ty.noOwnIn ke t && CoreLang.Ty.sharedOKIn ke t
+    | CoreLang.Ty.ptr CoreLang.Mode.dev t =>
+      CoreLang.Ty.coupledOKIn ke t && CoreLang.Ty.noOwnIn ke t && CoreLang.Ty.sharedOKIn ke t
+    | CoreLang.Ty.ptrOpt CoreLang.Mode.dev t =>
+      CoreLang.Ty.coupledOKIn ke t && CoreLang.Ty.noOwnIn ke t && CoreLang.Ty.sharedOKIn ke t
+    | CoreLang.Ty.loc CoreLang.Mode.dev t =>
+      CoreLang.Ty.coupledOKIn ke t && CoreLang.Ty.noOwnIn ke t && CoreLang.Ty.sharedOKIn ke t
+    | CoreLang.Ty.ptr CoreLang.Mode.own t => CoreLang.Ty.sharedOKIn ke t
+    | CoreLang.Ty.ptrOpt CoreLang.Mode.own t => CoreLang.Ty.sharedOKIn ke t
+    | CoreLang.Ty.loc CoreLang.Mode.own t => CoreLang.Ty.sharedOKIn ke t
+    | CoreLang.Ty.ptr (CoreLang.Mode.rgn r) t => CoreLang.Ty.sharedOKIn ke t
+    | CoreLang.Ty.ptrOpt (CoreLang.Mode.rgn r) t => CoreLang.Ty.sharedOKIn ke t
+    | CoreLang.Ty.loc (CoreLang.Mode.rgn r) t => CoreLang.Ty.sharedOKIn ke t
+    | a.prod b => CoreLang.Ty.sharedOKIn ke a && CoreLang.Ty.sharedOKIn ke b
+    | a.sum b => CoreLang.Ty.sharedOKIn ke a && CoreLang.Ty.sharedOKIn ke b
+    | a.code b k => CoreLang.Ty.sharedOKIn ke a && CoreLang.Ty.sharedOKIn ke b
+    | CoreLang.Ty.array i t => CoreLang.Ty.sharedOKIn ke t
+    | t.mu => CoreLang.Ty.sharedOKIn (none :: ke) t
+    | CoreLang.Ty.tex κ t => CoreLang.Ty.sharedOKIn (some κ :: ke) t
+    | t.iall => CoreLang.Ty.sharedOKIn ke t
+    | t.iex => CoreLang.Ty.sharedOKIn ke t
+    | t.refine ψ => CoreLang.Ty.sharedOKIn ke t
+    | x => true

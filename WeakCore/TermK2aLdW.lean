@@ -69,7 +69,7 @@ theorem ld_wordOwn {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh
     (hE : EnvOK p η) (htv : TvOK cx) (hm : MemInv g (CE η) (stOf mem pairs th))
     {sto : Sto} (_hsto1 : ∀ l c, η.sto l = some c → sto l = some c) (_hLay : ∀ l c, sto l = some c → LayT c.ty)
     (_hG : GranuleWP sto mem pairs th.promises) {Gl : AllocLabel → Prop}
-    (_hPf : ∀ l f, η.pfr l = some f → Gl l) (_hBx : ∀ l B, η.box l = some B → Gl l)
+    (_hPf : ∀ l f, η.pfr l = some f → Gl l) (_hBx : ∀ l B, η.box l = some B → Gl l) (_hDv : ∀ l, η.DevL l ∨ l < η.prog.length → Gl l)
     (ga : AllocLabel) (N : AllocLabel → Prop) :
     ∀ r ∈ tstep g mem pairs th, PromAbove (stOf r.1 r.2.1 r.2.2) →
       LdOK sto (stOf mem pairs th) ga N Gl th r.2.2 := by
@@ -77,7 +77,7 @@ theorem ld_wordOwn {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh
   cases hT with
   | let_ hop he =>
   cases hop with
-  | loadOwn hp hnw _ _ _ | loadPub hp hnw _ _ _ _ | loadRgn hp hnw _ _ _ _ | loadCap hp hnw _ _ _ _ _
+  | loadDev hp hnw _ _ _ _ | loadOwn hp hnw _ _ _ | loadPub hp hnw _ _ _ _ | loadRgn hp hnw _ _ _ _ | loadCap hp hnw _ _ _ _ _
   | loadTorn hp hnw _ _ _ _ => exfalso; rw [hpk] at hp; cases hp; simp [wordOf] at hnw
   | loadWord hp hw hg hb =>
   rw [hpk] at hp; cases hp
@@ -112,7 +112,7 @@ theorem ld_wordPub {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh
     (hE : EnvOK p η) (htv : TvOK cx) (hm : MemInv g (CE η) (stOf mem pairs th))
     {sto : Sto} (_hsto1 : ∀ l c, η.sto l = some c → sto l = some c) (_hLay : ∀ l c, sto l = some c → LayT c.ty)
     (_hG : GranuleWP sto mem pairs th.promises) {Gl : AllocLabel → Prop}
-    (_hPf : ∀ l f, η.pfr l = some f → Gl l) (_hBx : ∀ l B, η.box l = some B → Gl l)
+    (_hPf : ∀ l f, η.pfr l = some f → Gl l) (_hBx : ∀ l B, η.box l = some B → Gl l) (_hDv : ∀ l, η.DevL l ∨ l < η.prog.length → Gl l)
     (ga : AllocLabel) (N : AllocLabel → Prop) :
     ∀ r ∈ tstep g mem pairs th, PromAbove (stOf r.1 r.2.1 r.2.2) →
       LdOK sto (stOf mem pairs th) ga N Gl th r.2.2 := by
@@ -120,7 +120,7 @@ theorem ld_wordPub {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh
   cases hT with
   | let_ hop he =>
   cases hop with
-  | loadOwn hp hnw _ _ _ | loadPub hp hnw _ _ _ _ | loadRgn hp hnw _ _ _ _ | loadCap hp hnw _ _ _ _ _
+  | loadDev hp hnw _ _ _ _ | loadOwn hp hnw _ _ _ | loadPub hp hnw _ _ _ _ | loadRgn hp hnw _ _ _ _ | loadCap hp hnw _ _ _ _ _
   | loadTorn hp hnw _ _ _ _ => exfalso; rw [hpk] at hp; cases hp; simp [wordOf] at hnw
   | loadWord hp hw hg hb =>
   rw [hpk] at hp; cases hp
@@ -150,7 +150,7 @@ theorem ld_wordLoc {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh
     (hE : EnvOK p η) (htv : TvOK cx) (hm : MemInv g (CE η) (stOf mem pairs th))
     {sto : Sto} (_hsto1 : ∀ l c, η.sto l = some c → sto l = some c) (_hLay : ∀ l c, sto l = some c → LayT c.ty)
     (_hG : GranuleWP sto mem pairs th.promises) {Gl : AllocLabel → Prop}
-    (_hPf : ∀ l f, η.pfr l = some f → Gl l) (_hBx : ∀ l B, η.box l = some B → Gl l)
+    (_hPf : ∀ l f, η.pfr l = some f → Gl l) (_hBx : ∀ l B, η.box l = some B → Gl l) (_hDv : ∀ l, η.DevL l ∨ l < η.prog.length → Gl l)
     (ga : AllocLabel) (N : AllocLabel → Prop) :
     ∀ r ∈ tstep g mem pairs th, PromAbove (stOf r.1 r.2.1 r.2.2) →
       LdOK sto (stOf mem pairs th) ga N Gl th r.2.2 := by
@@ -158,7 +158,7 @@ theorem ld_wordLoc {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh
   cases hT with
   | let_ hop he =>
   cases hop with
-  | loadOwn hp hnw _ _ _ | loadPub hp hnw _ _ _ _ | loadRgn hp hnw _ _ _ _ | loadCap hp hnw _ _ _ _ _
+  | loadDev hp hnw _ _ _ _ | loadOwn hp hnw _ _ _ | loadPub hp hnw _ _ _ _ | loadRgn hp hnw _ _ _ _ | loadCap hp hnw _ _ _ _ _
   | loadTorn hp hnw _ _ _ _ => exfalso; rw [hpk] at hp; cases hp; simp [wordOf] at hnw
   | loadWord hp hw hg hb =>
   rw [hpk] at hp; cases hp
@@ -193,7 +193,7 @@ theorem ld_pOwn {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
     (hE : EnvOK p η) (htv : TvOK cx) (hm : MemInv g (CE η) (stOf mem pairs th))
     {sto : Sto} (_hsto1 : ∀ l c, η.sto l = some c → sto l = some c) (_hLay : ∀ l c, sto l = some c → LayT c.ty)
     (_hG : GranuleWP sto mem pairs th.promises) {Gl : AllocLabel → Prop}
-    (_hPf : ∀ l f, η.pfr l = some f → Gl l) (_hBx : ∀ l B, η.box l = some B → Gl l)
+    (_hPf : ∀ l f, η.pfr l = some f → Gl l) (_hBx : ∀ l B, η.box l = some B → Gl l) (_hDv : ∀ l, η.DevL l ∨ l < η.prog.length → Gl l)
     (ga : AllocLabel) (N : AllocLabel → Prop) :
     ∀ r ∈ tstep g mem pairs th, PromAbove (stOf r.1 r.2.1 r.2.2) →
       LdOK sto (stOf mem pairs th) ga N Gl th r.2.2 := by
@@ -235,7 +235,7 @@ theorem ld_pPub {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
     (hE : EnvOK p η) (htv : TvOK cx) (hm : MemInv g (CE η) (stOf mem pairs th))
     {sto : Sto} (_hsto1 : ∀ l c, η.sto l = some c → sto l = some c) (_hLay : ∀ l c, sto l = some c → LayT c.ty)
     (_hG : GranuleWP sto mem pairs th.promises) {Gl : AllocLabel → Prop}
-    (_hPf : ∀ l f, η.pfr l = some f → Gl l) (_hBx : ∀ l B, η.box l = some B → Gl l)
+    (_hPf : ∀ l f, η.pfr l = some f → Gl l) (_hBx : ∀ l B, η.box l = some B → Gl l) (_hDv : ∀ l, η.DevL l ∨ l < η.prog.length → Gl l)
     (ga : AllocLabel) (N : AllocLabel → Prop) :
     ∀ r ∈ tstep g mem pairs th, PromAbove (stOf r.1 r.2.1 r.2.2) →
       LdOK sto (stOf mem pairs th) ga N Gl th r.2.2 := by
@@ -272,7 +272,7 @@ theorem ld_pLoc {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
     (hE : EnvOK p η) (htv : TvOK cx) (hm : MemInv g (CE η) (stOf mem pairs th))
     {sto : Sto} (_hsto1 : ∀ l c, η.sto l = some c → sto l = some c) (_hLay : ∀ l c, sto l = some c → LayT c.ty)
     (_hG : GranuleWP sto mem pairs th.promises) {Gl : AllocLabel → Prop}
-    (_hPf : ∀ l f, η.pfr l = some f → Gl l) (_hBx : ∀ l B, η.box l = some B → Gl l)
+    (_hPf : ∀ l f, η.pfr l = some f → Gl l) (_hBx : ∀ l B, η.box l = some B → Gl l) (_hDv : ∀ l, η.DevL l ∨ l < η.prog.length → Gl l)
     (ga : AllocLabel) (N : AllocLabel → Prop) :
     ∀ r ∈ tstep g mem pairs th, PromAbove (stOf r.1 r.2.1 r.2.2) →
       LdOK sto (stOf mem pairs th) ga N Gl th r.2.2 := by
@@ -309,7 +309,7 @@ theorem ld_lw {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
     (_hE : EnvOK p η) (htv : TvOK cx) (_hm : MemInv g (CE η) (stOf mem pairs th))
     {sto : Sto} (_hsto1 : ∀ l c, η.sto l = some c → sto l = some c) (_hLay : ∀ l c, sto l = some c → LayT c.ty)
     (_hG : GranuleWP sto mem pairs th.promises) {Gl : AllocLabel → Prop}
-    (_hPf : ∀ l f, η.pfr l = some f → Gl l) (_hBx : ∀ l B, η.box l = some B → Gl l)
+    (_hPf : ∀ l f, η.pfr l = some f → Gl l) (_hBx : ∀ l B, η.box l = some B → Gl l) (_hDv : ∀ l, η.DevL l ∨ l < η.prog.length → Gl l)
     (ga : AllocLabel) (N : AllocLabel → Prop) :
     ∀ r ∈ tstep g mem pairs th, PromAbove (stOf r.1 r.2.1 r.2.2) →
       LdOK sto (stOf mem pairs th) ga N Gl th r.2.2 := by
@@ -368,7 +368,7 @@ theorem ld_l {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
     (_hE : EnvOK p η) (htv : TvOK cx) (_hm : MemInv g (CE η) (stOf mem pairs th))
     {sto : Sto} (_hsto1 : ∀ l c, η.sto l = some c → sto l = some c) (_hLay : ∀ l c, sto l = some c → LayT c.ty)
     (_hG : GranuleWP sto mem pairs th.promises) {Gl : AllocLabel → Prop}
-    (_hPf : ∀ l f, η.pfr l = some f → Gl l) (_hBx : ∀ l B, η.box l = some B → Gl l)
+    (_hPf : ∀ l f, η.pfr l = some f → Gl l) (_hBx : ∀ l B, η.box l = some B → Gl l) (_hDv : ∀ l, η.DevL l ∨ l < η.prog.length → Gl l)
     (ga : AllocLabel) (N : AllocLabel → Prop) :
     ∀ r ∈ tstep g mem pairs th, PromAbove (stOf r.1 r.2.1 r.2.2) →
       LdOK sto (stOf mem pairs th) ga N Gl th r.2.2 := by
@@ -429,7 +429,7 @@ theorem ld_at {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
     (hE : EnvOK p η) (htv : TvOK cx) (hm : MemInv g (CE η) (stOf mem pairs th))
     {sto : Sto} (hsto1 : ∀ l c, η.sto l = some c → sto l = some c) (hLay : ∀ l c, sto l = some c → LayT c.ty)
     (hG : GranuleWP sto mem pairs th.promises) {Gl : AllocLabel → Prop}
-    (hPf : ∀ l f, η.pfr l = some f → Gl l) (hBx : ∀ l B, η.box l = some B → Gl l)
+    (hPf : ∀ l f, η.pfr l = some f → Gl l) (hBx : ∀ l B, η.box l = some B → Gl l) (hDv : ∀ l, η.DevL l ∨ l < η.prog.length → Gl l)
     (ga : AllocLabel) (N : AllocLabel → Prop) :
     ∀ r ∈ tstep g mem pairs th, PromAbove (stOf r.1 r.2.1 r.2.2) →
       LdOK sto (stOf mem pairs th) ga N Gl th r.2.2 := by
@@ -465,7 +465,7 @@ theorem ld_at {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
   have hUa : accs (cl ρ η.wit 0 0 u) = some us := by rw [← hacr]; exact hus
   have hc1 := hsto1 _ _ hsto
   obtain ⟨hwc, hval⟩ := wc_valid_of_lay hlay
-  refine ⟨x, ur, wsr, rfl, rfl, ?_, lbl_load hE.2.1 hPf hBx hsig hvr hwc hval⟩
+  refine ⟨x, ur, wsr, rfl, rfl, ?_, lbl_load hE.2.1 hPf hBx hDv hsig hvr hwc hval⟩
   exact valB_load (ad := offs ad (ev ρ j * nWords us)) hc1 (hLay _ _ hc1) hat hini hna hUa hG hsig hl' hpr0 ga N
 
 /-- **`loadAtF`**: a load at field path `q` of slot `j` of an own buffer. -/
@@ -476,7 +476,7 @@ theorem ld_atF {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
     (hE : EnvOK p η) (htv : TvOK cx) (hm : MemInv g (CE η) (stOf mem pairs th))
     {sto : Sto} (hsto1 : ∀ l c, η.sto l = some c → sto l = some c) (hLay : ∀ l c, sto l = some c → LayT c.ty)
     (hG : GranuleWP sto mem pairs th.promises) {Gl : AllocLabel → Prop}
-    (hPf : ∀ l f, η.pfr l = some f → Gl l) (hBx : ∀ l B, η.box l = some B → Gl l)
+    (hPf : ∀ l f, η.pfr l = some f → Gl l) (hBx : ∀ l B, η.box l = some B → Gl l) (hDv : ∀ l, η.DevL l ∨ l < η.prog.length → Gl l)
     (ga : AllocLabel) (N : AllocLabel → Prop) :
     ∀ r ∈ tstep g mem pairs th, PromAbove (stOf r.1 r.2.1 r.2.2) →
       LdOK sto (stOf mem pairs th) ga N Gl th r.2.2 := by
@@ -518,7 +518,7 @@ theorem ld_atF {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
   have hUa : accs (cl ρ η.wit 0 0 c) = some cs := by rw [← hacr]; exact hcs
   have hc1 := hsto1 _ _ hsto
   obtain ⟨hwc, hval⟩ := wc_valid_of_lay hlay
-  refine ⟨x, cR, wsr, rfl, rfl, ?_, lbl_load hE.2.1 hPf hBx hsgc hvr hwc hval⟩
+  refine ⟨x, cR, wsr, rfl, rfl, ?_, lbl_load hE.2.1 hPf hBx hDv hsgc hvr hwc hval⟩
   exact valB_load (ad := offs ad (ev ρ j * nWords us + o)) hc1 (hLay _ _ hc1) hat' hiniC hna hUa hG hsgc hl' hpr0 ga N
 
 end TermK2aLdW

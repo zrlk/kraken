@@ -12,8 +12,8 @@ The program (prelude: `EM0Prelude`):
   then `ret 0`;
 * `worker` prints the slice (`print`, one `emit` per byte), release-stores 1 to `c` and `unpark`s `main`.
 
-It runs from the wrapper start `TermStartW.startW em0 2` (thread 0 calls `main`, then `exitEv r`; capacity
-2 for the one spawn).  `TermScopeEM0` proves the program-side obligations and instantiates the EM0 finals.
+It runs from the wrapper start `TermStartW.startW em0` (thread 0 calls `main`, then `exitEv r`; there is no
+thread maximum).  `TermScopeEM0` proves the program-side obligations and instantiates the EM0 finals.
 
 **What is and is not established about the output.**  An
 `emit` is an `ExtNeedsNoProm` call: it runs only with no promise outstanding, and a certificate never
@@ -234,8 +234,9 @@ def progDecls : Prog := [
               (CoreTerm.Op.pair (CoreTerm.At.var "p0") (CoreTerm.At.var "me"))
               (CoreTerm.Expr.let_
                 "t"
-                (CoreTerm.Op.spawn
+                (CoreTerm.Op.tcall CoreTerm.Trusted.spawn
                   "worker"
+                  []
                   (CoreTerm.At.var "p")
                   (CoreLang.Ty.prod
                     (CoreLang.Ty.prod
@@ -313,8 +314,8 @@ def main(u : Unit) : Unit =
 "
 
 /-- The traces of the finals of the full search from the wrapper start. -/
-def tracesW (p : Prog) (k : Promises.Knobs) (arch : WeakMem.Arch) (cap fuel : Nat) : List (List Event) × Bool :=
-  let r := exploreMS p k arch {} fuel (startW p cap)
+def tracesW (p : Prog) (k : Promises.Knobs) (arch : WeakMem.Arch) (fuel : Nat) : List (List Event) × Bool :=
+  let r := exploreMS p k arch {} fuel (startW p)
   (r.finals.map (·.trace), r.cut)
 
 #guard progU.length == 1 && progS.length == 1 && progV.length == 1
@@ -324,9 +325,9 @@ def tracesW (p : Prog) (k : Promises.Knobs) (arch : WeakMem.Arch) (cap fuel : Na
 #guard accepts (check progV wcx (wrapTerm (mainRet progV)))
 #guard wrapTerm (mainRet progU) matches .let_ "r" (.call "main" [] (.var "a") _)
   (.let_ "v" (.cvt false .w64 (.var "r")) (.let_ "n" (.toInt (.var "v")) (.let_ "u" (.ext .exitEv (.var "n")) (.ret .unit))))
-#guard tracesW progU {} .arm 1 50 == ([[.exit 44]], false)
-#guard tracesW progS {} .arm 1 50 == ([[.exit 255]], false)
-#guard tracesW progV {} .arm 1 50 == ([[.exit 0]], false)
+#guard tracesW progU {} .arm 50 == ([[.exit 44]], false)
+#guard tracesW progS {} .arm 50 == ([[.exit 255]], false)
+#guard tracesW progV {} .arm 50 == ([[.exit 0]], false)
 
 /-! ## Runs of EM0 (bounded search, `exploreMS`) -/
 
@@ -337,18 +338,18 @@ def helloTrace : List Event := ([72, 101, 108, 108, 111, 44, 32, 119, 111, 114, 
 def kOff : Promises.Knobs := { (default : Promises.Knobs) with promises := false }
 
 -- promises off: the only run prints "Hello, world\n", then exits 0 (arm and tso)
-#guard (tracesW em0 kOff .arm 2 600).1.eraseDups == [helloTrace] && !(tracesW em0 kOff .arm 2 600).2
-#guard (tracesW em0 kOff .tso 2 600).1.eraseDups == [helloTrace] && !(tracesW em0 kOff .tso 2 600).2
+#guard (tracesW em0 kOff .arm 600).1.eraseDups == [helloTrace] && !(tracesW em0 kOff .arm 600).2
+#guard (tracesW em0 kOff .tso 600).1.eraseDups == [helloTrace] && !(tracesW em0 kOff .tso 600).2
 -- two finals, same trace: they differ only in main's leftover permit (worker's unpark after main's park returned; T5)
-#guard (tracesW em0 kOff .arm 2 600).1.length == 2
-#guard (tracesW em0 kOff .tso 2 600).1.length == 2
+#guard (tracesW em0 kOff .arm 600).1.length == 2
+#guard (tracesW em0 kOff .tso 600).1.length == 2
 -- the single-thread test, promises on and off: always "Hello, world\n", then exit 0.  With promises
 -- on the search is cut (certification and promise-candidate fuel: `TermRun.Trunc`)
-#guard (tracesW em0T {} .arm 1 600).1.all (· == helloTrace) && (tracesW em0T {} .arm 1 600).2
-#guard tracesW em0T kOff .arm 1 600 == ([helloTrace], false)
+#guard (tracesW em0T {} .arm 600).1.all (· == helloTrace) && (tracesW em0T {} .arm 600).2
+#guard tracesW em0T kOff .arm 600 == ([helloTrace], false)
 -- promises on (default bounds): the search is not cut, and every complete run found prints all of
 -- "Hello, world\n" before `exit 0` (no promise spans an `emit`).  A bounded statement.
-#guard let r := tracesW em0 {} .arm 2 600; !r.2 && !r.1.isEmpty && r.1.all (· == helloTrace)
-#guard let r := tracesW em0 {} .tso 2 600; !r.2 && !r.1.isEmpty && r.1.all (· == helloTrace)
+#guard let r := tracesW em0 {} .arm 600; !r.2 && !r.1.isEmpty && r.1.all (· == helloTrace)
+#guard let r := tracesW em0 {} .tso 600; !r.2 && !r.1.isEmpty && r.1.all (· == helloTrace)
 
 end EM0

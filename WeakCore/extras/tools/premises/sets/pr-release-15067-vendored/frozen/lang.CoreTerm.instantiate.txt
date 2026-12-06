@@ -1,0 +1,45 @@
+CoreLang.Idx : Type
+CoreLang.Kind : Type
+CoreLang.Ty : Type
+CoreTerm.Cx : Type
+CoreTerm.Cx.idx : CoreTerm.Cx → String → CoreTerm.M CoreLang.Idx
+CoreTerm.Cx.opaqueOK : CoreTerm.Cx → CoreLang.Ty → Bool
+CoreTerm.Decl : Type
+CoreTerm.Decl.argTy : CoreTerm.Decl → CoreLang.Ty
+CoreTerm.Decl.idx : CoreTerm.Decl → List String
+CoreTerm.Decl.name : CoreTerm.Decl → String
+CoreTerm.Decl.retTy : CoreTerm.Decl → CoreLang.Ty
+CoreTerm.Decl.tparams : CoreTerm.Decl → List CoreLang.Kind
+CoreTerm.M : Type u_1 → Type u_1
+CoreTerm.admitsIn : CoreTerm.Cx → CoreLang.Kind → CoreLang.Ty → Bool
+CoreTerm.instT : List CoreLang.Idx → Nat → CoreLang.Ty → CoreLang.Ty
+CoreTerm.instantiate : CoreTerm.Cx → CoreTerm.Decl → List String → optParam (List CoreLang.Ty) [] → CoreTerm.M (CoreLang.Ty × CoreLang.Ty)
+  := fun cx d is ts =>
+  have __do_jp := fun __r =>
+    have __do_jp := fun __r => do
+      forIn (d.tparams.zip ts) PUnit.unit fun x __s =>
+          match x with
+          | (κ, σ) =>
+            have __do_jp := fun __r =>
+              if (!cx.opaqueOK σ) = true then do
+                throw (toString d.name ++ toString ": a type argument exposes an unpacked type")
+                pure (ForInStep.yield PUnit.unit)
+              else pure (ForInStep.yield PUnit.unit);
+            if (!CoreTerm.admitsIn cx κ σ) = true then do
+              let __r ← throw (toString d.name ++ toString ": a type argument does not have its parameter's kind")
+              __do_jp __r
+            else __do_jp ()
+      let us ← List.mapM cx.idx is
+      have σs : List CoreLang.Ty := ts.reverse
+      pure
+          (CoreTerm.substTs σs 0 0 (CoreTerm.instT us.reverse 0 d.argTy),
+            CoreTerm.substTs σs 0 0 (CoreTerm.instT us.reverse 0 d.retTy));
+    if (ts.length != d.tparams.length) = true then do
+      let __r ← throw (toString d.name ++ toString ": wrong number of type arguments")
+      __do_jp __r
+    else __do_jp ();
+  if (is.length != d.idx.length) = true then do
+    let __r ← throw (toString d.name ++ toString ": wrong number of index arguments")
+    __do_jp __r
+  else __do_jp ()
+CoreTerm.substTs : List CoreLang.Ty → Nat → Nat → CoreLang.Ty → CoreLang.Ty

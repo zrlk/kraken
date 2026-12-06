@@ -1,0 +1,16 @@
+CoreLang.Idx.lit : Nat → CoreLang.Idx
+CoreLang.Ty : Type
+CoreLang.Ty.intS : CoreLang.Idx → CoreLang.Ty
+CoreLang.Ty.unit : CoreLang.Ty
+CoreTerm.At : Type
+TermRun.Env : Type
+TermRun.Word : Type
+TermRun.cst : WeakMem.Val → TermRun.Word
+TermRun.evalAt : TermRun.Env → CoreTerm.At → Option (CoreLang.Ty × List TermRun.Word)
+  := fun env x =>
+  match x with
+  | CoreTerm.At.var x => TermRun.lookupE env x
+  | CoreTerm.At.lit n => some (CoreLang.Ty.intS (CoreLang.Idx.lit n), [TermRun.cst (WeakMem.Val.num n)])
+  | CoreTerm.At.unit => some (CoreLang.Ty.unit, [])
+TermRun.lookupE : TermRun.Env → String → Option (CoreLang.Ty × List TermRun.Word)
+WeakMem.Val.num : Nat → WeakMem.Val

@@ -22,6 +22,8 @@ or its exit call (`scc_rt_abort_write_exit`).
 import Spike.Lib.HelloStep1Sys
 import Spike.Lib.HelloCompatI
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloAbExit
 
 open Kraken Kraken.Promising Kraken.Promising.AArch64 Scc.Sem Scc.Sem.A64 Scc.Sem.Kernel
@@ -85,14 +87,14 @@ section Step
 
 variable {arch : WeakMem.Arch} {Λ : Scc.Sem.Layout} {Q : WakeRel} {μ : Marks} {D : WSideH Q.ι}
   {M : WakeM0.MSide Q.ι} {exe : _root_.Executable} {hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0}
-  {hem : HelloW1Store.NoWrite D} {r0 r1 : Q.ι → Range}
+  {hem : HelloW1Store.NoWrite lbs D} {r0 r1 : Q.ι → Range}
 
 /-- **`sysStepP_of` at the abort phase `AbW exe`**, `AbExit` by `abExit_of`. -/
-theorem sysStepP_ofX (hC : HelloAssembly.HelloCompat Q D M μ Λ arch (AbW exe) hcw hem)
+theorem sysStepP_ofX (hC : HelloAssembly.HelloCompat lbs Q D M μ Λ arch (AbW exe) hcw hem)
     (hms : ∀ w fs, D.ms w fs = D.ms w []) (hown : Q.own = WakeOwn.wakeOwn)
     (hKR : Q.KR = HelloKRE.KRHE D r0 r1) (hx : ExitSite exe μ)
-    (hsvc : SvcNoExit D exe) (hw1 : HelloStep1Sys.Write1StepP Q D μ Λ arch) :
-    HelloStep1D.SysStepP Q D μ Λ arch :=
+    (hsvc : SvcNoExit D exe) (hw1 : HelloStep1Sys.Write1StepP lbs Q D μ Λ arch) :
+    HelloStep1D.SysStepP lbs Q D μ Λ arch :=
   HelloStep1Sys.sysStepP_of hC hms hown hKR (abExit_of hx hsvc) hw1
 
 end Step

@@ -24,6 +24,8 @@ import Spike.Lib.X64HelloSplit
 import Spike.Lib.X64WakeSrcDefs
 import Spike.Lib.Form
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloMainPreSrc
 
 open CoreLang CoreTerm TermRun
@@ -41,7 +43,7 @@ abbrev mainArgTy : Ty := .prod slTy .tid
 
 /-- **main's term at the `spawn`**: `let t = spawn worker p in tail waitLoop c`. -/
 def spawnTermH : Expr :=
-  .let_ "t" (.spawn "worker" (.var "p") pktTy []) (.tail "waitLoop" [] (.var "c") [])
+  .let_ "t" (.tcall .spawn "worker" [] (.var "p") pktTy []) (.tail "waitLoop" [] (.var "c") [])
 
 def pTerm : Expr := .let_ "p" (.pair (.var "p0") (.var "me")) spawnTermH
 def p0Term : Expr := .let_ "p0" (.pair (.var "sl") (.var "c")) pTerm
@@ -78,7 +80,7 @@ theorem SlRep.valRep {lbl : WeakMem.AllocLabel → Option Nat} {ws : List Word} 
     (h : SlRep lbl ws w0 w1 w2 w3) :
     ∃ b m n, ws = [b, m, n] ∧ ValRep lbl b.val w0 ∧ ValRep lbl m.val w2 ∧ ValRep lbl n.val w3 := by
   obtain ⟨l, rfl, hl, -, rfl, rfl⟩ := h
-  refine ⟨_, _, _, rfl, ⟨by decide, w0, ?_, rfl⟩, ⟨by decide, rfl⟩, ⟨by decide, rfl⟩⟩
+  refine ⟨_, _, _, rfl, Scc.Sem.RefRep.intro (by decide) ?_ rfl, ⟨by decide, rfl⟩, ⟨by decide, rfl⟩⟩
   simp [Scc.Sem.wordAddr, hl]
 
 /-! ## From `main`'s entry to the `new` -/
@@ -135,15 +137,16 @@ theorem boxPubH {c : Ctl} {ty : Ty} {l : WeakMem.AllocLabel} (ht : c.term = boxT
     PubStep .st c (boxPubCtlH c ty l) :=
   ⟨.inl rfl, hh, "c", .var "o", _, .ptr .own ty, .ptr .pub ty, _, .inl ⟨ht, rfl⟩, ho, rfl⟩
 
+variable (lbs) in
 /-- **main's source at the `spawn`**: `c` the box's published locative, `me`
 main's `ThreadId`, `sl` the slice's words `ws` and the packet `p` their
 concatenation. -/
 def SpawnSrcH (l : WeakMem.AllocLabel) (ws : List Word) (c : Ctl) : Prop :=
   c.term = spawnTermH ∧ c.hold = none ∧
     evalAt c.env (.var "c") = some (.ptr .pub .int, [cst (.loc ⟨l, 0⟩ 0)]) ∧
-    evalAt c.env (.var "me") = some (.tid, [cst (.loc ⟨mainTidLbl 2, 0⟩ 0)]) ∧
+    evalAt c.env (.var "me") = some (.tid, [cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)]) ∧
     evalAt c.env (.var "sl") = some (slTy, ws) ∧
-    evalAt c.env (.var "p") = some (pktTy, ws ++ [cst (.loc ⟨l, 0⟩ 0), cst (.loc ⟨mainTidLbl 2, 0⟩ 0)])
+    evalAt c.env (.var "p") = some (pktTy, ws ++ [cst (.loc ⟨l, 0⟩ 0), cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)])
 
 /-- **main's source from the box to the `spawn`**: at `boxTermH` with `o`
 bound to `l`'s owned locative, `me` to main's id and `sl` to the slice's
@@ -152,21 +155,21 @@ words, the fence's publication (`c = publish o`) and the two pairs reach
 theorem src_spawnH {p : Prog} {P : Prop} (hP : P) {c : Ctl} {l : WeakMem.AllocLabel} {ws : List Word}
     (ht : c.term = boxTermH) (hh : c.hold = none)
     (ho : evalAt c.env (.var "o") = some (.ptr .own .int, [cst (.loc ⟨l, 0⟩ 0)]))
-    (hme : evalAt c.env (.var "me") = some (.tid, [cst (.loc ⟨mainTidLbl 2, 0⟩ 0)]))
+    (hme : evalAt c.env (.var "me") = some (.tid, [cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)]))
     (hsl : evalAt c.env (.var "sl") = some (slTy, ws)) :
-    ∃ c', FenceRun p P .st c c' ∧ SpawnSrcH l ws c' := by
+    ∃ c', FenceRun p P .st c c' ∧ SpawnSrcH lbs l ws c' := by
   have hc : evalAt (boxPubCtlH c .int l).env (.var "c") = some (.ptr .pub .int, [cst (.loc ⟨l, 0⟩ 0)]) := by
     simp [boxPubCtlH, evalAt, lookupE]
   have hs1 : evalAt (boxPubCtlH c .int l).env (.var "sl") = some (slTy, ws) := by
     simpa [boxPubCtlH, evalAt, lookupE] using hsl
-  have hm1 : evalAt (boxPubCtlH c .int l).env (.var "me") = some (.tid, [cst (.loc ⟨mainTidLbl 2, 0⟩ 0)]) := by
+  have hm1 : evalAt (boxPubCtlH c .int l).env (.var "me") = some (.tid, [cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)]) := by
     simpa [boxPubCtlH, evalAt, lookupE] using hme
   have s1 := Spike.Lib.Form.localStep_pair (p := p) (c := boxPubCtlH c .int l) rfl hs1 hc
   have hp0 : evalAt (("p0", .prod slTy (.ptr .pub .int), ws ++ [cst (.loc ⟨l, 0⟩ 0)]) ::
       (boxPubCtlH c .int l).env) (.var "p0") = some (.prod slTy (.ptr .pub .int), ws ++ [cst (.loc ⟨l, 0⟩ 0)]) := by
     simp [evalAt, lookupE]
   have hm2 : evalAt (("p0", .prod slTy (.ptr .pub .int), ws ++ [cst (.loc ⟨l, 0⟩ 0)]) ::
-      (boxPubCtlH c .int l).env) (.var "me") = some (.tid, [cst (.loc ⟨mainTidLbl 2, 0⟩ 0)]) := by
+      (boxPubCtlH c .int l).env) (.var "me") = some (.tid, [cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)]) := by
     simpa [evalAt, lookupE] using hm1
   have s2 := Spike.Lib.Form.localStep_pair (p := p) (c := ⟨pTerm, ("p0", .prod slTy (.ptr .pub .int),
     ws ++ [cst (.loc ⟨l, 0⟩ 0)]) :: (boxPubCtlH c .int l).env, none⟩) rfl hp0 hm2

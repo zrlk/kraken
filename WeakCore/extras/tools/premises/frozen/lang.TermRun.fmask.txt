@@ -1,0 +1,4 @@
+CoreLang.Wd : Type
+TermRun.fmask : CoreLang.Wd → Nat → Nat
+  := fun w x => x % TermRun.pw2 w
+TermRun.pw2 : CoreLang.Wd → Nat

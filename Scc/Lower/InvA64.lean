@@ -230,7 +230,7 @@ def mainR (e : Frontend.Entry) (sw : Nat) : Reg :=
 /-- The registers among `main`'s arguments in the main-thread runtime function. -/
 def mainArgRegs (e : Frontend.Entry) (sw : Nat) : List Reg :=
   match e.arg with
-  | .unit => []
+  | .unit | .board => []
   | .tid => ["tcb"]
   | .setupTid => mainDs e sw ++ ["tcb"]
 
@@ -245,11 +245,12 @@ theorem funcRegs_mainThread0_foldl (e : Frontend.Entry) (sw : Nat) :
   have e1 : (Frontend.EntryArg.unit == .setupTid) = false := rfl
   have e2 : (Frontend.EntryArg.tid == .setupTid) = false := rfl
   have e3 : (Frontend.EntryArg.setupTid == .setupTid) = true := rfl
+  have e4 : (Frontend.EntryArg.board == .setupTid) = false := rfl
   have hfm : ∀ l : List Nat, l.flatMap (fun a => [Inv.regName "s" a]) = l.map (Inv.regName "s") := by
     intro l; induction l <;> simp_all
   cases arg <;> cases ret <;>
     simp [mainThread0, mainInsts, mainArgs, mainArgRegs, mainVs, mainR, mainDs, mainSetup,
-      e1, e2, e3, List.flatMap_map, imm, hfm]
+      e1, e2, e3, e4, List.flatMap_map, imm, hfm]
 
 theorem foldl_dstep_sub : ∀ (l acc : List Reg), (∀ x ∈ l, x ∈ acc) → l.foldl dstep acc = acc
   | [], _, _ => rfl
@@ -336,6 +337,7 @@ theorem funcRegs_mainThread0 (e : Frontend.Entry) (sw : Nat) :
   · intro x hx
     simp only [mainArgRegs] at hx
     split at hx
+    · simp at hx
     · simp at hx
     · simp at hx; simp [hx]
     · simp at hx; rcases hx with h | h <;> simp [h]

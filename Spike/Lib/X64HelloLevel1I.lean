@@ -26,6 +26,8 @@ import Spike.Lib.X64HelloStartH0H1
 import Spike.Lib.X64HelloStartGlue
 import Spike.Lib.X64HelloClH
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.Level1I
 
 variable {asm : Scc.Sem.X64.Asm}
@@ -63,27 +65,28 @@ set_option hygiene false in
 local notation "AR" => Spike.Lib.X64.WakeOD.arW hpw IH
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
 
 set_option hygiene false in
 /-- The take site's label. -/
 local notation "AX" => (Ly).lab Spike.Lib.X64.Flow.Ret0.StackTake.siteL
 
 set_option hygiene false in
-local notation "FR" => Spike.Lib.X64HelloRdCf.frH c0S.env
+local notation "FR" => Spike.Lib.X64HelloRdCf.frH (c0S lbs).env
 
+variable (lbs) in
 /-- **The level at the root's choices at the owned words `own`**: `W1Hg own` with the context `CtxR1H`, the
 frame `FR`, the start's facts. -/
 abbrev W1Rg (own : Spike.Lib.X64Consumer.Own) : WeakMem.AllocLabel → Nat → Nat → FragS isa :=
   Spike.Lib.X64.HelloWf.W1Hg own (Ly) (AR) helloSrc DtW (Spike.Lib.X64.HelloPh.ClH (Ly))
-    (Spike.Lib.X64.HelloPh.Land.CtxR1H (asm := asm) hpw i0 E rd ls) (LB) (ls0T ls) (FR) (X0WH (Ly) (AX))
+    (Spike.Lib.X64.HelloPh.Land.CtxR1H lbs (asm := asm) hpw i0 E rd ls) (LB) (ls0T lbs ls) (FR) (X0WH (Ly) (AX))
 
 /-- **The level's per-state facts** (`h1StmtHF_of_segWS`'s `X`): the start's `X0WH`. -/
 abbrev XR : WeakMem.AllocLabel → Nat → Nat → FragS isa := fun _ _ _ s _ _ => X0WH (Ly) (AX) s
 
 /-- **The landing's `hJ1` at rodata's entry `J1 := mRdJ0 J'`**: the caller `σC` at `wc_rodata`'s call is at `mNC`,
 whose slot `-16` holds the entry's `%rdi`, main's TCB `pinA + 8` (`JS`, `StartE.mainE0`). -/
-theorem slot16_rdJ (R : Spike.Lib.Region) : ∀ σC σ c, mRdJ0 (rdJH (Ly).lab R (JS (Ly) 0#64 c0S)) σC σ c →
+theorem slot16_rdJ (R : Spike.Lib.Region) : ∀ σC σ c, mRdJ0 (rdJH (Ly).lab R (JS (Ly) 0#64 (c0S lbs))) σC σ c →
     σC.slot (-16) = Spike.Lib.X64.Flow.Ret0.pinA (Ly).lab + 0#64 + 8#64 := by
   rintro σC σ c ⟨-, -, c', σe, ⟨-, hx0⟩, -, -, h16, -⟩
   rw [h16, hx0]

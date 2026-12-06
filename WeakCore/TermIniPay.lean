@@ -41,7 +41,7 @@ theorem runAgree_payW {E0 E2 : TEnv} {Lp : AllocLabel → Prop} {n v0 : Nat}
     (hL3 : ∀ l B, E0.box l = some B → ∀ w ∈ B.pay, ∀ (a' : Address) (g : Nat), w.val = .loc a' g →
       ∀ c, E0.sto a'.label = some c → E0.pfr a'.label = none → c.owner = some B.own) :
     ∀ a B, PlantG E0 Lp a → E2.box a = some B → ∀ w ∈ B.pay, ∀ (a' : Address) (g : Nat),
-      w.val = .loc a' g → InspM E2 a'.label w.view → PlantG E0 Lp a'.label := by
+      w.val = .loc a' g → InspM E2 a'.label w.view → PlantG E0 Lp a'.label ∨ (E2.DevL a'.label ∨ a'.label < E2.prog.length) := by
   intro a B hG hB w hw a' g hv hi
   -- the outer label is a start box
   have hB0 : E0.box a = some B := by
@@ -53,20 +53,21 @@ theorem runAgree_payW {E0 E2 : TEnv} {Lp : AllocLabel → Prop} {n v0 : Nat}
     · rw [hbox a B0 hB0] at hB; cases hB; exact hB0
   have h1 := hL1 a B hB0 w hw a' g hv
   have hlt : w.view < n := Nat.lt_of_lt_of_le h1 (hLn a B hB0)
-  rcases FrBound_inspM hfb hi hlt with ⟨c0, hc0⟩ | ⟨B1, hB1⟩
+  rcases FrBound_inspM hfb hi hlt with (⟨c0, hc0⟩ | ⟨B1, hB1⟩) | hd
   · rcases hpf : E0.pfr a'.label with _ | f0
     · -- a private start cell: own, so the box is own; no inspection
       have ho := hL3 a B hB0 w hw a' g hv c0 hc0 hpf
       rw [hfp _ c0 hc0 hpf] at ho
       have hown : B.own = E0.tid := (Option.some.inj ho).symm
       have h2 := hL2 a B hB0 hown
-      exfalso
-      rcases hi with ⟨c, f, hc, hf, hle⟩ | ⟨B', hB', -⟩
+      rcases hi with ⟨c, f, hc, hf, hle⟩ | ⟨B', hB', -⟩ | hd
       · have h3 := hfb.1 a'.label c f hpf hc hf
-        exact Nat.lt_irrefl _ (Nat.lt_of_le_of_lt (Nat.le_trans h3 hle) (Nat.lt_of_lt_of_le h1 h2))
+        exact absurd (Nat.lt_of_le_of_lt (Nat.le_trans h3 hle) (Nat.lt_of_lt_of_le h1 h2)) (Nat.lt_irrefl _)
       · have e := hsto _ c0 hc0; rw [hdisj _ B' hB'] at e; cases e
-    · exact .inl ⟨c0, f0, hc0, hpf⟩
-  · exact .inr (.inr ⟨B1, hB1⟩)
+      · exact .inr hd
+    · exact .inl (.inl ⟨c0, f0, hc0, hpf⟩)
+  · exact .inl (.inr (.inr ⟨B1, hB1⟩))
+  · exact .inr hd
 
 end TermIni
 

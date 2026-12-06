@@ -280,7 +280,8 @@ theorem InvGR.prepayTR (H : LinkHypsTR A tid pl Q) {cl : Prop} {c₀ c : Config 
     (fun st σ tree hQ hex =>
       ⟨H.link (TreeJLive.storeOkT A tid pl I.State) st σ tree hQ hex (fun _ _ _ => trivial),
         H.link (TreeJLive.rmwOkT A tid pl I.State) st σ tree hQ hex (fun _ _ _ => trivial)⟩)
-    rF t₁ w h he hg ht E hm hnp hrel
+    rF t₁ w (Thread.RelFulfilsLive.dev_none (m := { w with tid }) hrel (Memory.get?_append_last _ _))
+    h he hg ht E hm hnp hrel
 
 end RuleTR
 

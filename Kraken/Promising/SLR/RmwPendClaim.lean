@@ -158,7 +158,7 @@ messages (`promWf`), while `tw` is `tid`'s. -/
 theorem ErAt.not_outstanding_fulfilled {T : Nat → Prop} {t : Thread I} {r : Res} {cx cx' : Ctx}
     (E : ErAt rF T c t tid r g cx) (hn : tid < c.threads.size) (hi : cx.Inv tid)
     {l : Loc} {v : Val} {trOpt : Option Time} {tw : Time} (hev : WriteEv tid cx cx' l v trOpt tw)
-    (hget : cx.mem.get? tw = some ⟨l, v, tid⟩) :
+    (hget : cx.mem.get? tw = some ⟨l, v, tid, none⟩) :
     ¬ Outstanding (c.withThread tid { t with prom := cx'.prom } cx'.mem) tw := by
   rw [outstanding_withThread hn, hev.prom]
   rintro (h | ⟨i, t', hne, hi', h⟩)
@@ -227,7 +227,7 @@ theorem _root_.Kraken.Promising.EvTree.eraseWPR_rmw_pendClaim (hn : tid < c.thre
     Erase.not_claimed_noclaim E (ErAt.get? hn) (hev.writeAt hi2) rfl htr hrd hat hnp hseen
   by_cases hpd : tw ∈ g.pend
   · obtain ⟨hpos, htr', hk⟩ := hp x hx new hop cx' tw hc hev hpd hrd hun'
-    have hwm : x.2.2.mem.get? tw = some ⟨l, new, tid⟩ := by
+    have hwm : x.2.2.mem.get? tw = some ⟨l, new, tid, none⟩ := by
       rcases hev.cases with ⟨-, -, hg⟩ | ⟨-, rfl⟩
       · exact hg
       · obtain ⟨⟨w, hw⟩, -⟩ := E.pend _ hpd
@@ -244,7 +244,7 @@ theorem _root_.Kraken.Promising.EvTree.eraseWPR_rmw_pendClaim (hn : tid < c.thre
     have E1 : ErAt rF (fun _ => True) c t tid r (unpend g tw) cx' := ErAt.fulfilPend E hn hi2 hev hpd
     have hno := ErAt.not_outstanding_fulfilled E hn hi2 hev hwm
     have E2 := Erase.claimPend (tid := tid) (g := unpend g tw) E1 (by rw [Config.withThread_size]; exact hn) htr
-      (show cx'.mem.get? tw = some ⟨l, new, tid⟩ by rw [hm']; exact hwm) rfl hno
+      (show cx'.mem.get? tw = some ⟨l, new, tid, none⟩ by rw [hm']; exact hwm) rfl hno
       (fun ts w' h1 h2 hw' hl' => atomic_between hat hrd h1 h2 (by rw [← hm']; exact hw') hl') hun'
       (by rw [setRes_self]; exact hpos)
     simp only [setRes_setRes, setRes_self] at E2

@@ -1,0 +1,5 @@
+-- An import that is not found: sce's diagnostics, exit 1.
+import Missing
+
+def main(u : Unit) : Int =
+  tail inc(41)

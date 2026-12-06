@@ -271,7 +271,14 @@ theorem projM_appAll {g : G} {s : St} {ty : Ty} {ws : List Word}
 
 theorem evalOp_appAll {g : G} {env : Env} {σs : List Ty} {s : St} {op : Op}
     {r : St × Ty × List Word} (h : r ∈ evalOp g env σs s op) : AppAll s r.1 := by
-  cases op <;> simp only [evalOp] at h
+  cases op
+  case devNew =>
+    rcases evalOp_devNew h with rfl | ⟨_, _, _, _, -, -, -, hx, rfl⟩ | ⟨_, _, _, -, -, -, rfl | rfl⟩
+    · exact AppAllM.refl' _ _
+    · exact AppAll.trans (alloc_appAll hx) (fenceS_appAll _ _)
+    · exact AppAllM.refl' _ _
+    · exact AppAll.trans (allocBuf_appAll _ _ _ _) (fenceS_appAll _ _)
+  all_goals simp only [evalOp] at h
   all_goals (try simp only [ol, bind, Option.bind, pure, Option.map] at h)
   all_goals (repeat' (first | (split at h) | (dsimp only at h; split at h)))
   all_goals first
@@ -444,8 +451,9 @@ theorem ownCohInv_step {g : G} {E E0 E' : TEnv} {mem : Memory} {pairs : List Ts}
     (hpost : OwnOKPF E' r.1 r.2.1 r.2.2.vs r.2.2.promises) : OwnCohInv E' (stOf r.1 r.2.1 r.2.2) := by
   intro l c hsl ho hpn o hin
   have hpE : E.pfr l = none := by
-    rcases hfoot.2.2.2.2.2.1 l with e | ⟨h, -⟩ | ⟨-, h, -⟩
+    rcases hfoot.2.2.2.2.2.1 l with e | ⟨h, -⟩ | ⟨-, h, -⟩ | ⟨-, -, h, -⟩
     · rw [← e]; exact hpn
+    · exact h
     · exact h
     · exact h
   exact cohLe_core hr hm0 hs0 hp0 ht0 hinv hfoot hpost l c hsl ho hpE o hin
@@ -486,13 +494,14 @@ theorem ownCohLe_of (hinv : OwnCohInvT p k arch Sp Init MintOK c0) : OwnCohLeN p
   obtain ⟨S0, -, -, hm0, -⟩ := X.inv.thr i th X.hth
   have hfoot := Z.1
   have hown : cl.owner = some E'.tid := by
-    rcases hfoot.2.2.2.2.2.1 l with e | ⟨-, F, hF, -, -, ⟨c1, hc1, hown1⟩, -⟩ | ⟨-, -, hn⟩
+    rcases hfoot.2.2.2.2.2.1 l with e | ⟨-, F, hF, -, -, ⟨c1, hc1, hown1⟩, -⟩ | ⟨-, -, hn⟩ | ⟨-, -, -, F, -, ⟨c1, hc1, hown1⟩, -⟩
     · rw [e] at hfne; exact absurd hp0 hfne
     · rw [hfoot.2.1]
       rcases hfoot.2.2.1 l with e2 | ⟨-, T, eT, -⟩
       · rw [e2, hc1] at hs'; cases hs'; exact hown1
       · rw [eT] at hs'; cases hs'; rfl
     · rw [hn] at hs'; cases hs'
+    · rw [hc1] at hs'; cases hs'; exact hown1
   exact cohLe_core X.hr hm0 (by rw [Y.1]; rfl) (by rw [Y.1]; rfl) (by rw [Y.1]; rfl) (hinv X Y) hfoot
     Z.2.2.1.2.1 l cl hs' hown hp0 o ⟨E', _, vals, hcv, hlt⟩
 
@@ -701,7 +710,7 @@ theorem rmwS_core {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
     cases hT0 with
     | let_ hop _ =>
     cases hop with
-    | fetchCell hp _ hc =>
+    | fetchCell hp _ hc | fetchFix hp _ hc =>
       rcases hc with hc | ⟨r, hc, -⟩
       · exact refIniWr hi.1 hp hc (accs_cl_one (by rfl)) (hR _ _ _ hp hc) hea had
       · exact hR _ _ _ hp hc (fun h => by cases h) (.inl fun h => by cases h)

@@ -1,0 +1,23 @@
+CoreLang.Idx : Type
+CoreLang.Idx.lower : Nat → CoreLang.Idx → CoreLang.Idx
+CoreLang.Idx.mentions : Nat → CoreLang.Idx → Bool
+CoreLang.Kind : Type
+CoreLang.Pred : Type
+CoreLang.Proto : Type
+CoreLang.Ty : Type
+CoreTerm.takenOf : Nat → CoreLang.Ty → List (CoreLang.Proto × Option CoreLang.Idx)
+  eq_def ∀ (d : Nat) (x : CoreLang.Ty),
+  CoreTerm.takenOf d x =
+    match x with
+    | CoreLang.Ty.tok r (some (P, i)) =>
+      [(P,
+          if ((List.range d).any fun k => CoreLang.Idx.mentions k i) = true then none
+          else some (List.foldl (fun j x => CoreLang.Idx.lower 0 j) i (List.range d)))]
+    | a.prod b => CoreTerm.takenOf d a ++ CoreTerm.takenOf d b
+    | a.sum b => CoreTerm.takenOf d a ++ CoreTerm.takenOf d b
+    | t.refine ψ => CoreTerm.takenOf d t
+    | t.mu => CoreTerm.takenOf d t
+    | CoreLang.Ty.tex κ t => CoreTerm.takenOf d t
+    | t.iall => CoreTerm.takenOf (d + 1) t
+    | t.iex => CoreTerm.takenOf (d + 1) t
+    | x => []

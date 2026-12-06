@@ -1,11 +1,15 @@
 WeakCore/extras: standalone files not built as part of the WeakCore library.
 
 These are the non-library files of the WeakCore development: the run-only demo and benchmark
-files, the probes, the premise guard (tools/premises) and the check script check-promises.sh.
+files, the probes, the premise guard (tools/premises), the check script check-promises.sh and the
+document tool (tools/cldoc.py, with its test script tools/test-cldoc.sh and tools/cldoc-tests/).
 Every Lean file is stored as `.lean.txt` so that lake does not glob or build it as part of
-the library; its `import` lines name the `WeakCore.*` modules.
+the library; its `import` lines name the `WeakCore.*` modules.  The document tool runs here: give it
+`--module-prefix WeakCore` (`WeakCore.` is accepted too; for tools/test-cldoc.sh:
+WM_MODULE_PREFIX=WeakCore, with WM_BUILD set to
+the LEAN_PATH of the built library and WM_LEAN to its lean).
 
-Files (348):
+Files (1442):
   FlatHashMapSlow.lean.txt
   HashMapLFSlow.lean.txt
   RWLockSlow.lean.txt
@@ -19,6 +23,19 @@ Files (348):
   check-promises.sh
   probes/TraitObject.lean.txt
   probes/Upcast.lean.txt
+  tools/cldoc-template.html
+  tools/cldoc-tests/bad-env.tex
+  tools/cldoc-tests/bad-final.tex
+  tools/cldoc-tests/bad-html.tex
+  tools/cldoc-tests/bad-parse.tex
+  tools/cldoc-tests/bad-u-check.tex
+  tools/cldoc-tests/bad-u-parse.tex
+  tools/cldoc-tests/cert/bad.tex
+  tools/cldoc-tests/cert/pass.tex
+  tools/cldoc-tests/pass/u-show.tex
+  tools/cldoc.css
+  tools/cldoc.py
+  tools/cldoc_html.py
   tools/premises/CheckPremises.lean.txt
   tools/premises/bodyloss.py
   tools/premises/bodyloss_allow.spawn.txt
@@ -63,15 +80,33 @@ Files (348):
   tools/premises/frozen/A9NoSpawn.stepsX_iff_steps_of_noSpawn.txt
   tools/premises/frozen/A9SpawnFinal.startOKX_of_initOK.txt
   tools/premises/frozen/A9SpawnFinal.startOKX_spawnS.txt
+  tools/premises/frozen/DevOwn.mmioD_own_device.txt
+  tools/premises/frozen/DevOwn.mmioD_own_deviceI.txt
+  tools/premises/frozen/DevOwn.mmioD_own_device_of_init.txt
   tools/premises/frozen/DmaRing.dma_ring_tokens_unique_net.txt
+  tools/premises/frozen/DmaRingI.dma_ring_tokens_unique_netI.txt
+  tools/premises/frozen/DmaRingIL.dma_ring_tokens_unique_netI_lit.txt
+  tools/premises/frozen/DmaRingZ2.ringLit_boardOKI.txt
   tools/premises/frozen/ExtArmZ.machine_tokens_main_em0.txt
   tools/premises/frozen/ExtArmZ.reachable_typed_em0.txt
   tools/premises/frozen/ExtArmZ.token_unique_final_em0.txt
   tools/premises/frozen/ExtArmZ.token_unique_net_em0.txt
+  tools/premises/frozen/HandlerS4.handler_completes.txt
+  tools/premises/frozen/HandlerS4.handler_completes_H.txt
+  tools/premises/frozen/HandlerS4.handler_completes_of_check.txt
+  tools/premises/frozen/HandlerS4.handler_completes_of_check_H.txt
+  tools/premises/frozen/HandlerS4.handler_fuel.txt
+  tools/premises/frozen/HandlerS4.handler_fuel_H.txt
+  tools/premises/frozen/HandlerS4.handler_fuel_of_check.txt
+  tools/premises/frozen/HandlerS4.handler_fuel_of_check_H.txt
   tools/premises/frozen/SceProof.MainInst.txt
+  tools/premises/frozen/SceProof.MainInst_H.txt
   tools/premises/frozen/SceProof.ScenInst.txt
+  tools/premises/frozen/SceProof.ScenInst_H.txt
   tools/premises/frozen/SceProof.mainInst.txt
+  tools/premises/frozen/SceProof.mainInst_H.txt
   tools/premises/frozen/SceProof.scenInst.txt
+  tools/premises/frozen/SceProof.scenInst_H.txt
   tools/premises/frozen/SpawnArmZ.machine_tokens_main_spawn.txt
   tools/premises/frozen/SpawnArmZ.machine_tokens_main_spawn_init.txt
   tools/premises/frozen/SpawnArmZ.reachable_typed_spawn.txt
@@ -82,14 +117,20 @@ Files (348):
   tools/premises/frozen/TermLiveC.TokPathCall.txt
   tools/premises/frozen/TermLiveC.callEnd.txt
   tools/premises/frozen/TermLiveC.forced_wait_held_thm.txt
+  tools/premises/frozen/TermLiveC.forced_wait_held_thm_H.txt
   tools/premises/frozen/TermLiveC.forced_wait_in_critical_section.txt
+  tools/premises/frozen/TermLiveC.forced_wait_in_critical_section_H.txt
   tools/premises/frozen/TermLiveC.forced_wait_in_critical_section_call.txt
+  tools/premises/frozen/TermLiveC.forced_wait_in_critical_section_call_H.txt
   tools/premises/frozen/TermLiveC.mutex_forced_wait_in_critical_section.txt
+  tools/premises/frozen/TermLiveC.mutex_forced_wait_in_critical_section_H.txt
   tools/premises/frozen/TermLiveC.mutex_incr_forced_wait_in_critical_section.txt
+  tools/premises/frozen/TermLiveC.mutex_incr_forced_wait_in_critical_section_H.txt
   tools/premises/frozen/TermLiveC.noUseOf.txt
   tools/premises/frozen/TermLiveC.opSafe.txt
   tools/premises/frozen/TermLiveC.pathStep.txt
   tools/premises/frozen/TermLiveC.seqlock_forced_wait_in_critical_section.txt
+  tools/premises/frozen/TermLiveC.seqlock_forced_wait_in_critical_section_H.txt
   tools/premises/frozen/TermLiveC.tokEnd.txt
   tools/premises/frozen/TermLiveCert.cfgCoh_scenario.txt
   tools/premises/frozen/TermLiveCert.no_livelock_of_check.txt
@@ -98,8 +139,11 @@ Files (348):
   tools/premises/frozen/TermLiveCert.reach_of_check.txt
   tools/premises/frozen/TermLiveCert.terminates_of_check.txt
   tools/premises/frozen/TermLiveL3.no_induced_livelock_robust2_scenario.txt
+  tools/premises/frozen/TermLiveL3.no_induced_livelock_robust2_scenario_H.txt
   tools/premises/frozen/TermLiveL3.no_induced_livelock_robust2_thm.txt
+  tools/premises/frozen/TermLiveL3.no_induced_livelock_robust2_thm_H.txt
   tools/premises/frozen/TermLiveL3.robust_touchedFree_thm.txt
+  tools/premises/frozen/TermLiveL3.robust_touchedFree_thm_H.txt
   tools/premises/frozen/TermMain.InitOK.txt
   tools/premises/frozen/TermMain.ObligationsF.txt
   tools/premises/frozen/TermMain.initOK_of.txt
@@ -119,90 +163,602 @@ Files (348):
   tools/premises/frozen/TermStartD.reachable_typed_board.txt
   tools/premises/frozen/TermStartD.token_unique_final_board.txt
   tools/premises/frozen/TermStartD.token_unique_net_board.txt
+  tools/premises/frozen/TermStartDI.machine_tokens_main_boardI.txt
+  tools/premises/frozen/TermStartDI.reachable_typed_boardI.txt
+  tools/premises/frozen/TermStartDI.token_unique_final_boardI.txt
+  tools/premises/frozen/TermStartDI.token_unique_net_boardI.txt
+  tools/premises/frozen/TermStartLThm.machine_tokens_main_boardL.txt
+  tools/premises/frozen/TermStartLThm.reachable_typed_boardL.txt
+  tools/premises/frozen/TermStartLThm.token_unique_final_boardL.txt
+  tools/premises/frozen/TermStartLThm.token_unique_net_boardL.txt
+  tools/premises/frozen/TermStartP.mmioD_alignedP.txt
+  tools/premises/frozen/TermStartP.mmioD_cfgP.txt
+  tools/premises/frozen/TermStartP.mmioS_alignedP.txt
+  tools/premises/frozen/TermStartP.winReadS_alignedP.txt
+  tools/premises/frozen/TermStartP.winRead_alignedP.txt
+  tools/premises/frozen/TermStartP.winRead_cfgP.txt
+  tools/premises/frozen/TermStartP.winRead_own_deviceP.txt
+  tools/premises/frozen/WinCarve.winReg_within.txt
+  tools/premises/frozen/WinCarve.winSplitD_disjoint_cover.txt
+  tools/premises/frozen/WinCarve.winSplit_disjoint_cover.txt
+  tools/premises/frozen/WinOwn52.winReadS_own52P.txt
+  tools/premises/frozen/WinOwn52.winRead_own52P.txt
+  tools/premises/frozen/WinShareOwn.mmioS_own_deviceP.txt
+  tools/premises/frozen/WinShareOwn.winReadS_own_deviceP.txt
+  tools/premises/frozen/WinTokensP.machine_tokens_main_boardP.txt
+  tools/premises/frozen/WinTokensP.mmioD_own_deviceP.txt
+  tools/premises/frozen/WinTokensP.reachable_typed_boardP.txt
+  tools/premises/frozen/WinTokensP.token_unique_final_boardP.txt
+  tools/premises/frozen/WinTokensP.token_unique_net_boardP.txt
+  tools/premises/frozen/lang.CoreLang.Arms.combine.txt
+  tools/premises/frozen/lang.CoreLang.Arms.empty.txt
+  tools/premises/frozen/lang.CoreLang.Arms.leaf.txt
+  tools/premises/frozen/lang.CoreLang.Arms.optArm.txt
+  tools/premises/frozen/lang.CoreLang.Arms.ptrArm.txt
+  tools/premises/frozen/lang.CoreLang.Arms.slots.txt
+  tools/premises/frozen/lang.CoreLang.Arms.tier.txt
+  tools/premises/frozen/lang.CoreLang.Arms.txt
+  tools/premises/frozen/lang.CoreLang.Atom.holds.txt
+  tools/premises/frozen/lang.CoreLang.Atom.implies.txt
+  tools/premises/frozen/lang.CoreLang.Atom.txt
+  tools/premises/frozen/lang.CoreLang.Cap.txt
+  tools/premises/frozen/lang.CoreLang.Cap.writes.txt
+  tools/premises/frozen/lang.CoreLang.Clause.txt
+  tools/premises/frozen/lang.CoreLang.Clause2.txt
+  tools/premises/frozen/lang.CoreLang.CodeKind.txt
+  tools/premises/frozen/lang.CoreLang.Ctx.cons.txt
+  tools/premises/frozen/lang.CoreLang.Ctx.shiftI.txt
+  tools/premises/frozen/lang.CoreLang.Ctx.txt
+  tools/premises/frozen/lang.CoreLang.ECounter.txt
+  tools/premises/frozen/lang.CoreLang.IEnv.txt
+  tools/premises/frozen/lang.CoreLang.Idx.closed.txt
+  tools/premises/frozen/lang.CoreLang.Idx.evalIn.txt
+  tools/premises/frozen/lang.CoreLang.Idx.inScope.txt
+  tools/premises/frozen/lang.CoreLang.Idx.lower.txt
+  tools/premises/frozen/lang.CoreLang.Idx.mentions.txt
+  tools/premises/frozen/lang.CoreLang.Idx.shift.txt
+  tools/premises/frozen/lang.CoreLang.Idx.txt
+  tools/premises/frozen/lang.CoreLang.Info.leaf.txt
+  tools/premises/frozen/lang.CoreLang.Info.txt
+  tools/premises/frozen/lang.CoreLang.KEnv.ask.txt
+  tools/premises/frozen/lang.CoreLang.KEnv.txt
+  tools/premises/frozen/lang.CoreLang.Kind.top.txt
+  tools/premises/frozen/lang.CoreLang.Kind.txt
+  tools/premises/frozen/lang.CoreLang.Mo.txt
+  tools/premises/frozen/lang.CoreLang.Mode.inScope.txt
+  tools/premises/frozen/lang.CoreLang.Mode.mentions.txt
+  tools/premises/frozen/lang.CoreLang.Mode.shift.txt
+  tools/premises/frozen/lang.CoreLang.Mode.txt
+  tools/premises/frozen/lang.CoreLang.Opq.copyable.txt
+  tools/premises/frozen/lang.CoreLang.Opq.idx.txt
+  tools/premises/frozen/lang.CoreLang.Opq.idx2.txt
+  tools/premises/frozen/lang.CoreLang.Opq.mapI.txt
+  tools/premises/frozen/lang.CoreLang.Opq.txt
+  tools/premises/frozen/lang.CoreLang.Pred.inScope.txt
+  tools/premises/frozen/lang.CoreLang.Pred.mentions.txt
+  tools/premises/frozen/lang.CoreLang.Pred.shift.txt
+  tools/premises/frozen/lang.CoreLang.Pred.txt
+  tools/premises/frozen/lang.CoreLang.Pred.zeroHolds.txt
+  tools/premises/frozen/lang.CoreLang.Proto.txt
+  tools/premises/frozen/lang.CoreLang.Proto2.txt
+  tools/premises/frozen/lang.CoreLang.RegAcc.canRead.txt
+  tools/premises/frozen/lang.CoreLang.RegAcc.canWrite.txt
+  tools/premises/frozen/lang.CoreLang.RegAcc.txt
+  tools/premises/frozen/lang.CoreLang.Rel2.txt
+  tools/premises/frozen/lang.CoreLang.Tier.txt
+  tools/premises/frozen/lang.CoreLang.Ty.affine.txt
+  tools/premises/frozen/lang.CoreLang.Ty.affineIn.txt
+  tools/premises/frozen/lang.CoreLang.Ty.arrFree.txt
+  tools/premises/frozen/lang.CoreLang.Ty.countI.txt
+  tools/premises/frozen/lang.CoreLang.Ty.countT.txt
+  tools/premises/frozen/lang.CoreLang.Ty.coupledOK.txt
+  tools/premises/frozen/lang.CoreLang.Ty.coupledOKIn.txt
+  tools/premises/frozen/lang.CoreLang.Ty.devMemCellOK.txt
+  tools/premises/frozen/lang.CoreLang.Ty.guardT.txt
+  tools/premises/frozen/lang.CoreLang.Ty.idxMentions.txt
+  tools/premises/frozen/lang.CoreLang.Ty.noOwn.txt
+  tools/premises/frozen/lang.CoreLang.Ty.noOwnIn.txt
+  tools/premises/frozen/lang.CoreLang.Ty.rawWords.txt
+  tools/premises/frozen/lang.CoreLang.Ty.scTop.txt
+  tools/premises/frozen/lang.CoreLang.Ty.secondClass.txt
+  tools/premises/frozen/lang.CoreLang.Ty.sensitiveIn.txt
+  tools/premises/frozen/lang.CoreLang.Ty.sharedOKIn.txt
+  tools/premises/frozen/lang.CoreLang.Ty.shiftI.txt
+  tools/premises/frozen/lang.CoreLang.Ty.shiftT.txt
+  tools/premises/frozen/lang.CoreLang.Ty.substT.txt
+  tools/premises/frozen/lang.CoreLang.Ty.tier.txt
+  tools/premises/frozen/lang.CoreLang.Ty.top.txt
+  tools/premises/frozen/lang.CoreLang.Ty.txt
+  tools/premises/frozen/lang.CoreLang.Ty.tyMentions.txt
+  tools/premises/frozen/lang.CoreLang.Ty.unguarded.txt
+  tools/premises/frozen/lang.CoreLang.Ty.wf.txt
+  tools/premises/frozen/lang.CoreLang.Ty.width.txt
+  tools/premises/frozen/lang.CoreLang.Ty.wordFree.txt
+  tools/premises/frozen/lang.CoreLang.Ty.wordFreeIn.txt
+  tools/premises/frozen/lang.CoreLang.Wd.bits.txt
+  tools/premises/frozen/lang.CoreLang.Wd.lanes.txt
+  tools/premises/frozen/lang.CoreLang.Wd.txt
+  tools/premises/frozen/lang.CoreLang.Wd.wide32.txt
+  tools/premises/frozen/lang.CoreLang.arrowRgn.txt
+  tools/premises/frozen/lang.CoreLang.bitsIn.txt
+  tools/premises/frozen/lang.CoreLang.info.txt
+  tools/premises/frozen/lang.CoreLang.lowerW.txt
+  tools/premises/frozen/lang.CoreLang.mutex.txt
+  tools/premises/frozen/lang.CoreLang.mutexP.txt
+  tools/premises/frozen/lang.CoreLang.seqLock.txt
+  tools/premises/frozen/lang.CoreLang.seqP.txt
+  tools/premises/frozen/lang.CoreLang.tagSlots.txt
+  tools/premises/frozen/lang.CoreTerm.At.names.txt
+  tools/premises/frozen/lang.CoreTerm.At.txt
+  tools/premises/frozen/lang.CoreTerm.BitOp.txt
+  tools/premises/frozen/lang.CoreTerm.BitOp1.txt
+  tools/premises/frozen/lang.CoreTerm.Cx.bind.txt
+  tools/premises/frozen/lang.CoreTerm.Cx.capRgnsD.txt
+  tools/premises/frozen/lang.CoreTerm.Cx.constIdx.txt
+  tools/premises/frozen/lang.CoreTerm.Cx.endCx.txt
+  tools/premises/frozen/lang.CoreTerm.Cx.eqI.txt
+  tools/premises/frozen/lang.CoreTerm.Cx.find.txt
+  tools/premises/frozen/lang.CoreTerm.Cx.firstKeep.txt
+  tools/premises/frozen/lang.CoreTerm.Cx.firstOK.txt
+  tools/premises/frozen/lang.CoreTerm.Cx.handOff.txt
+  tools/premises/frozen/lang.CoreTerm.Cx.handOffR.txt
+  tools/premises/frozen/lang.CoreTerm.Cx.hasBor.txt
+  tools/premises/frozen/lang.CoreTerm.Cx.hasCap.txt
+  tools/premises/frozen/lang.CoreTerm.Cx.hasShare.txt
+  tools/premises/frozen/lang.CoreTerm.Cx.hasTok.txt
+  tools/premises/frozen/lang.CoreTerm.Cx.hasTokE.txt
+  tools/premises/frozen/lang.CoreTerm.Cx.idx.txt
+  tools/premises/frozen/lang.CoreTerm.Cx.isBorOf.txt
+  tools/premises/frozen/lang.CoreTerm.Cx.isCapOf.txt
+  tools/premises/frozen/lang.CoreTerm.Cx.isShareOf.txt
+  tools/premises/frozen/lang.CoreTerm.Cx.keepR.txt
+  tools/premises/frozen/lang.CoreTerm.Cx.lowN.txt
+  tools/premises/frozen/lang.CoreTerm.Cx.ltI.txt
+  tools/premises/frozen/lang.CoreTerm.Cx.norm.txt
+  tools/premises/frozen/lang.CoreTerm.Cx.opaqueOK.txt
+  tools/premises/frozen/lang.CoreTerm.Cx.owners.txt
+  tools/premises/frozen/lang.CoreTerm.Cx.peek.txt
+  tools/premises/frozen/lang.CoreTerm.Cx.posOf.txt
+  tools/premises/frozen/lang.CoreTerm.Cx.push.txt
+  tools/premises/frozen/lang.CoreTerm.Cx.pushT.txt
+  tools/premises/frozen/lang.CoreTerm.Cx.sealedR.txt
+  tools/premises/frozen/lang.CoreTerm.Cx.txt
+  tools/premises/frozen/lang.CoreTerm.Cx.use.txt
   tools/premises/frozen/lang.CoreTerm.Decl.allNames.txt
+  tools/premises/frozen/lang.CoreTerm.Decl.txt
+  tools/premises/frozen/lang.CoreTerm.DeclKind.txt
   tools/premises/frozen/lang.CoreTerm.Expr.binders.txt
+  tools/premises/frozen/lang.CoreTerm.Expr.callsS.txt
+  tools/premises/frozen/lang.CoreTerm.Expr.freeVars.txt
   tools/premises/frozen/lang.CoreTerm.Expr.idxBinders.txt
+  tools/premises/frozen/lang.CoreTerm.Expr.txt
   tools/premises/frozen/lang.CoreTerm.ExtName.Admits.txt
+  tools/premises/frozen/lang.CoreTerm.ExtName.devIndexed.txt
   tools/premises/frozen/lang.CoreTerm.ExtName.deviceOnly.txt
   tools/premises/frozen/lang.CoreTerm.ExtName.events.txt
   tools/premises/frozen/lang.CoreTerm.ExtName.isChoice.txt
+  tools/premises/frozen/lang.CoreTerm.ExtName.isMapping.txt
   tools/premises/frozen/lang.CoreTerm.ExtName.ok.txt
   tools/premises/frozen/lang.CoreTerm.ExtName.pure.txt
   tools/premises/frozen/lang.CoreTerm.ExtName.res.txt
   tools/premises/frozen/lang.CoreTerm.ExtName.resultsL.txt
   tools/premises/frozen/lang.CoreTerm.ExtName.sig.txt
+  tools/premises/frozen/lang.CoreTerm.ExtName.txt
+  tools/premises/frozen/lang.CoreTerm.FCmp.txt
+  tools/premises/frozen/lang.CoreTerm.FOp.txt
+  tools/premises/frozen/lang.CoreTerm.FOp1.txt
+  tools/premises/frozen/lang.CoreTerm.Fence.txt
+  tools/premises/frozen/lang.CoreTerm.FetchOp.fixOK.txt
+  tools/premises/frozen/lang.CoreTerm.FetchOp.intOK.txt
+  tools/premises/frozen/lang.CoreTerm.FetchOp.kind.txt
+  tools/premises/frozen/lang.CoreTerm.FetchOp.txt
+  tools/premises/frozen/lang.CoreTerm.Lin.add.txt
+  tools/premises/frozen/lang.CoreTerm.Lin.asVar?.txt
+  tools/premises/frozen/lang.CoreTerm.Lin.diff.txt
+  tools/premises/frozen/lang.CoreTerm.Lin.ins.txt
+  tools/premises/frozen/lang.CoreTerm.Lin.leB.txt
+  tools/premises/frozen/lang.CoreTerm.Lin.mentions.txt
+  tools/premises/frozen/lang.CoreTerm.Lin.succVar?.txt
+  tools/premises/frozen/lang.CoreTerm.Lin.toIdx.txt
+  tools/premises/frozen/lang.CoreTerm.Lin.txt
+  tools/premises/frozen/lang.CoreTerm.M.txt
+  tools/premises/frozen/lang.CoreTerm.Op.names.txt
   tools/premises/frozen/lang.CoreTerm.Op.txt
+  tools/premises/frozen/lang.CoreTerm.Phase.txt
+  tools/premises/frozen/lang.CoreTerm.Pos.txt
+  tools/premises/frozen/lang.CoreTerm.Prog.find.txt
+  tools/premises/frozen/lang.CoreTerm.Prog.txt
+  tools/premises/frozen/lang.CoreTerm.Prs.txt
+  tools/premises/frozen/lang.CoreTerm.RestrictedCoreProg.txt
   tools/premises/frozen/lang.CoreTerm.RestrictedProg.txt
   tools/premises/frozen/lang.CoreTerm.Tail.merge.txt
   tools/premises/frozen/lang.CoreTerm.Tail.txt
+  tools/premises/frozen/lang.CoreTerm.Torn.txt
+  tools/premises/frozen/lang.CoreTerm.Trusted.check.txt
+  tools/premises/frozen/lang.CoreTerm.Trusted.effectful.txt
+  tools/premises/frozen/lang.CoreTerm.Trusted.txt
+  tools/premises/frozen/lang.CoreTerm.Ty.wordsClosed.txt
+  tools/premises/frozen/lang.CoreTerm.adapt.txt
+  tools/premises/frozen/lang.CoreTerm.admitsIn.txt
+  tools/premises/frozen/lang.CoreTerm.affine.txt
+  tools/premises/frozen/lang.CoreTerm.annNew.txt
+  tools/premises/frozen/lang.CoreTerm.argBad.txt
   tools/premises/frozen/lang.CoreTerm.argFuelOf.txt
+  tools/premises/frozen/lang.CoreTerm.argLeN.txt
   tools/premises/frozen/lang.CoreTerm.argPosOf.txt
+  tools/premises/frozen/lang.CoreTerm.armOK.txt
+  tools/premises/frozen/lang.CoreTerm.bindersOf.txt
+  tools/premises/frozen/lang.CoreTerm.bufOf.txt
+  tools/premises/frozen/lang.CoreTerm.bump2.txt
   tools/premises/frozen/lang.CoreTerm.callBad.txt
+  tools/premises/frozen/lang.CoreTerm.casCellTy.txt
+  tools/premises/frozen/lang.CoreTerm.cell.txt
+  tools/premises/frozen/lang.CoreTerm.cellOf.txt
+  tools/premises/frozen/lang.CoreTerm.cellsDecl.txt
+  tools/premises/frozen/lang.CoreTerm.check.txt
+  tools/premises/frozen/lang.CoreTerm.checkBinders.txt
   tools/premises/frozen/lang.CoreTerm.checkOp.txt
+  tools/premises/frozen/lang.CoreTerm.checkProg.txt
   tools/premises/frozen/lang.CoreTerm.checkerIdxNames.txt
+  tools/premises/frozen/lang.CoreTerm.claimP.txt
+  tools/premises/frozen/lang.CoreTerm.classify2M.txt
+  tools/premises/frozen/lang.CoreTerm.classifyM.txt
+  tools/premises/frozen/lang.CoreTerm.clause2M.txt
+  tools/premises/frozen/lang.CoreTerm.clauseM.txt
+  tools/premises/frozen/lang.CoreTerm.codeCallFuel.txt
+  tools/premises/frozen/lang.CoreTerm.codeCallOK.txt
+  tools/premises/frozen/lang.CoreTerm.codeCellsOf.txt
+  tools/premises/frozen/lang.CoreTerm.codeEntries.txt
+  tools/premises/frozen/lang.CoreTerm.codeFuel.txt
+  tools/premises/frozen/lang.CoreTerm.codeMaySpawnI.txt
+  tools/premises/frozen/lang.CoreTerm.codeOf.txt
+  tools/premises/frozen/lang.CoreTerm.compTy.txt
+  tools/premises/frozen/lang.CoreTerm.cvtSrc.txt
+  tools/premises/frozen/lang.CoreTerm.declCells.txt
   tools/premises/frozen/lang.CoreTerm.declFuel.txt
+  tools/premises/frozen/lang.CoreTerm.declTbl.txt
   tools/premises/frozen/lang.CoreTerm.devCellOK.txt
   tools/premises/frozen/lang.CoreTerm.devCells.txt
+  tools/premises/frozen/lang.CoreTerm.entriesOK.txt
+  tools/premises/frozen/lang.CoreTerm.enumFrom.txt
+  tools/premises/frozen/lang.CoreTerm.epairOf.txt
+  tools/premises/frozen/lang.CoreTerm.epochP.txt
+  tools/premises/frozen/lang.CoreTerm.exits.txt
+  tools/premises/frozen/lang.CoreTerm.exits2.txt
   tools/premises/frozen/lang.CoreTerm.exprNoDevFnptr.txt
   tools/premises/frozen/lang.CoreTerm.exprNoDevOnly.txt
+  tools/premises/frozen/lang.CoreTerm.fetchCellTy.txt
+  tools/premises/frozen/lang.CoreTerm.fetchEpochTy.txt
+  tools/premises/frozen/lang.CoreTerm.fetchOK.txt
+  tools/premises/frozen/lang.CoreTerm.firstOk.txt
+  tools/premises/frozen/lang.CoreTerm.fixOf.txt
+  tools/premises/frozen/lang.CoreTerm.foldOk.txt
+  tools/premises/frozen/lang.CoreTerm.frameCells.txt
   tools/premises/frozen/lang.CoreTerm.fuelDecl.txt
   tools/premises/frozen/lang.CoreTerm.fuelOf.txt
+  tools/premises/frozen/lang.CoreTerm.geCx.txt
+  tools/premises/frozen/lang.CoreTerm.geCx?.txt
+  tools/premises/frozen/lang.CoreTerm.headSV.txt
   tools/premises/frozen/lang.CoreTerm.idxArgOf.txt
+  tools/premises/frozen/lang.CoreTerm.ieqD.txt
+  tools/premises/frozen/lang.CoreTerm.iniEq.txt
+  tools/premises/frozen/lang.CoreTerm.instI.txt
+  tools/premises/frozen/lang.CoreTerm.instM.txt
+  tools/premises/frozen/lang.CoreTerm.instP.txt
+  tools/premises/frozen/lang.CoreTerm.instT.txt
+  tools/premises/frozen/lang.CoreTerm.instantiate.txt
+  tools/premises/frozen/lang.CoreTerm.intIdx.txt
+  tools/premises/frozen/lang.CoreTerm.intOf.txt
+  tools/premises/frozen/lang.CoreTerm.keyFreeT.txt
+  tools/premises/frozen/lang.CoreTerm.keyFreeTE.txt
+  tools/premises/frozen/lang.CoreTerm.lanesOf.txt
+  tools/premises/frozen/lang.CoreTerm.lendCx.txt
+  tools/premises/frozen/lang.CoreTerm.lendOf.txt
+  tools/premises/frozen/lang.CoreTerm.licenceOf.txt
+  tools/premises/frozen/lang.CoreTerm.linear.txt
+  tools/premises/frozen/lang.CoreTerm.linear2.txt
+  tools/premises/frozen/lang.CoreTerm.liveWords.txt
+  tools/premises/frozen/lang.CoreTerm.loopArgBad.txt
   tools/premises/frozen/lang.CoreTerm.loopBound.txt
   tools/premises/frozen/lang.CoreTerm.loopCallBad.txt
   tools/premises/frozen/lang.CoreTerm.loopCallsOK.txt
+  tools/premises/frozen/lang.CoreTerm.ltBound?.txt
+  tools/premises/frozen/lang.CoreTerm.ltCx.txt
+  tools/premises/frozen/lang.CoreTerm.maySpawnI.txt
+  tools/premises/frozen/lang.CoreTerm.meqD.txt
+  tools/premises/frozen/lang.CoreTerm.monotone.txt
+  tools/premises/frozen/lang.CoreTerm.noCx.txt
+  tools/premises/frozen/lang.CoreTerm.noDrop.txt
+  tools/premises/frozen/lang.CoreTerm.noLeak.txt
   tools/premises/frozen/lang.CoreTerm.noShadow.txt
   tools/premises/frozen/lang.CoreTerm.opAllocates.txt
   tools/premises/frozen/lang.CoreTerm.opWrites.txt
+  tools/premises/frozen/lang.CoreTerm.pairRef.txt
+  tools/premises/frozen/lang.CoreTerm.phaseFence.txt
+  tools/premises/frozen/lang.CoreTerm.plainEq.txt
+  tools/premises/frozen/lang.CoreTerm.progTgts.txt
+  tools/premises/frozen/lang.CoreTerm.progTgtsP.txt
+  tools/premises/frozen/lang.CoreTerm.pstep.txt
+  tools/premises/frozen/lang.CoreTerm.pstep2.txt
+  tools/premises/frozen/lang.CoreTerm.pwf.txt
+  tools/premises/frozen/lang.CoreTerm.pwf2.txt
+  tools/premises/frozen/lang.CoreTerm.pwfE.txt
+  tools/premises/frozen/lang.CoreTerm.restrictedCoreDeclOK.txt
+  tools/premises/frozen/lang.CoreTerm.restrictedCoreOK.txt
   tools/premises/frozen/lang.CoreTerm.restrictedDeclOK.txt
+  tools/premises/frozen/lang.CoreTerm.restrictedLowerDeclOK.txt
+  tools/premises/frozen/lang.CoreTerm.restrictedLowerOK.txt
   tools/premises/frozen/lang.CoreTerm.restrictedOK.txt
+  tools/premises/frozen/lang.CoreTerm.rgnCellOK.txt
+  tools/premises/frozen/lang.CoreTerm.sawFor.txt
+  tools/premises/frozen/lang.CoreTerm.scan.txt
   tools/premises/frozen/lang.CoreTerm.selfBound.txt
   tools/premises/frozen/lang.CoreTerm.selfBoundW.txt
+  tools/premises/frozen/lang.CoreTerm.shareMove.txt
+  tools/premises/frozen/lang.CoreTerm.shiftIN.txt
+  tools/premises/frozen/lang.CoreTerm.shiftN.txt
+  tools/premises/frozen/lang.CoreTerm.shiftTN.txt
+  tools/premises/frozen/lang.CoreTerm.slotOK.txt
+  tools/premises/frozen/lang.CoreTerm.spawnSet.txt
+  tools/premises/frozen/lang.CoreTerm.splitAl.txt
+  tools/premises/frozen/lang.CoreTerm.sub.txt
+  tools/premises/frozen/lang.CoreTerm.substTs.txt
+  tools/premises/frozen/lang.CoreTerm.sweptDrop.txt
   tools/premises/frozen/lang.CoreTerm.tailCheck.txt
+  tools/premises/frozen/lang.CoreTerm.taken2Of.txt
+  tools/premises/frozen/lang.CoreTerm.takenOf.txt
+  tools/premises/frozen/lang.CoreTerm.tgtOK.txt
+  tools/premises/frozen/lang.CoreTerm.tgtScan.txt
+  tools/premises/frozen/lang.CoreTerm.ticketP.txt
+  tools/premises/frozen/lang.CoreTerm.toIntSrc.txt
+  tools/premises/frozen/lang.CoreTerm.tokRgn.txt
+  tools/premises/frozen/lang.CoreTerm.tornLicence.txt
   tools/premises/frozen/lang.CoreTerm.tyAt.txt
+  tools/premises/frozen/lang.CoreTerm.tyEq.txt
+  tools/premises/frozen/lang.CoreTerm.tzN.txt
+  tools/premises/frozen/lang.CoreTerm.unfold1.txt
+  tools/premises/frozen/lang.CoreTerm.unlockD.txt
+  tools/premises/frozen/lang.CoreTerm.v.txt
+  tools/premises/frozen/lang.CoreTerm.varOf.txt
+  tools/premises/frozen/lang.CoreTerm.word2Of.txt
+  tools/premises/frozen/lang.CoreTerm.wordCellMsg.txt
+  tools/premises/frozen/lang.CoreTerm.wordOf.txt
+  tools/premises/frozen/lang.CoreTerm.xchgCell.txt
+  tools/premises/frozen/lang.CoreTerm.zeroVar.txt
+  tools/premises/frozen/lang.CoreTyping.DeclT.txt
+  tools/premises/frozen/lang.CoreTyping.Ent.txt
+  tools/premises/frozen/lang.CoreTyping.EqI.txt
+  tools/premises/frozen/lang.CoreTyping.FoldOK.txt
+  tools/premises/frozen/lang.CoreTyping.HalfStep.txt
+  tools/premises/frozen/lang.CoreTyping.HasBor.txt
+  tools/premises/frozen/lang.CoreTyping.HasCap.txt
+  tools/premises/frozen/lang.CoreTyping.HasShare.txt
+  tools/premises/frozen/lang.CoreTyping.HasTok.txt
+  tools/premises/frozen/lang.CoreTyping.Holds.txt
+  tools/premises/frozen/lang.CoreTyping.HoldsSealed.txt
+  tools/premises/frozen/lang.CoreTyping.IEq.txt
+  tools/premises/frozen/lang.CoreTyping.InState.txt
+  tools/premises/frozen/lang.CoreTyping.InState2.txt
+  tools/premises/frozen/lang.CoreTyping.IntIdx.txt
+  tools/premises/frozen/lang.CoreTyping.LeI.txt
+  tools/premises/frozen/lang.CoreTyping.LtI.txt
+  tools/premises/frozen/lang.CoreTyping.MEq.txt
+  tools/premises/frozen/lang.CoreTyping.NoLeak.txt
   tools/premises/frozen/lang.CoreTyping.OpT.txt
+  tools/premises/frozen/lang.CoreTyping.ProgT.txt
+  tools/premises/frozen/lang.CoreTyping.Rel2Holds.txt
+  tools/premises/frozen/lang.CoreTyping.Sat.txt
+  tools/premises/frozen/lang.CoreTyping.Step.txt
+  tools/premises/frozen/lang.CoreTyping.Step2.txt
+  tools/premises/frozen/lang.CoreTyping.SubS.txt
+  tools/premises/frozen/lang.CoreTyping.TornLic.txt
+  tools/premises/frozen/lang.CoreTyping.Trusted.CheckT.txt
+  tools/premises/frozen/lang.CoreTyping.TyEqS.txt
+  tools/premises/frozen/lang.CoreTyping.Typed.txt
+  tools/premises/frozen/lang.CoreTyping.Val.txt
+  tools/premises/frozen/lang.CoreTyping.XchgCell.txt
+  tools/premises/frozen/lang.CoreTyping.declCx.txt
+  tools/premises/frozen/lang.CoreTyping.ev.txt
+  tools/premises/frozen/lang.CoreTyping.fenceCx.txt
+  tools/premises/frozen/lang.CoreTyping.observeCx.txt
+  tools/premises/frozen/lang.Promises.Knobs.all.txt
+  tools/premises/frozen/lang.Promises.Knobs.txt
+  tools/premises/frozen/lang.Promises.LatestIs.txt
+  tools/premises/frozen/lang.Promises.TVal.mk0.txt
+  tools/premises/frozen/lang.Promises.TVal.txt
+  tools/premises/frozen/lang.Promises.Thread.txt
+  tools/premises/frozen/lang.Promises.acqV.txt
+  tools/premises/frozen/lang.Promises.depBound.txt
+  tools/premises/frozen/lang.Promises.depRts.txt
+  tools/premises/frozen/lang.Promises.depView.txt
+  tools/premises/frozen/lang.Promises.fwdOf.txt
+  tools/premises/frozen/lang.Promises.pairFwdOf.txt
+  tools/premises/frozen/lang.Promises.pairTop.txt
+  tools/premises/frozen/lang.Promises.rdV.txt
+  tools/premises/frozen/lang.Promises.readBoundOf.txt
+  tools/premises/frozen/lang.Promises.rmwDst.txt
+  tools/premises/frozen/lang.Promises.rmwNewVal.txt
+  tools/premises/frozen/lang.Promises.stepFence.txt
+  tools/premises/frozen/lang.Promises.stepLoad.txt
+  tools/premises/frozen/lang.Promises.stepLoadPair.txt
+  tools/premises/frozen/lang.Promises.stepRmw.txt
+  tools/premises/frozen/lang.Promises.stepRmwAt.txt
+  tools/premises/frozen/lang.Promises.stepRmwPair.txt
+  tools/premises/frozen/lang.Promises.stepRmwPairAt.txt
+  tools/premises/frozen/lang.Promises.stepStore.txt
+  tools/premises/frozen/lang.Promises.stepStorePair.txt
+  tools/premises/frozen/lang.Promises.storeMview.txt
+  tools/premises/frozen/lang.Promises.storeOb.txt
+  tools/premises/frozen/lang.Syntax.Err.txt
+  tools/premises/frozen/lang.Syntax.parseProg.txt
   tools/premises/frozen/lang.TermLiveCert.ScriptedRun.txt
   tools/premises/frozen/lang.TermLiveL3.SpuriousWake.txt
   tools/premises/frozen/lang.TermProgress.ExtBy.txt
+  tools/premises/frozen/lang.TermRun.Acc.size.txt
+  tools/premises/frozen/lang.TermRun.Acc.txt
+  tools/premises/frozen/lang.TermRun.ArmK.txt
+  tools/premises/frozen/lang.TermRun.Bounds.txt
   tools/premises/frozen/lang.TermRun.Certified.txt
+  tools/premises/frozen/lang.TermRun.Cfg.InDev.txt
+  tools/premises/frozen/lang.TermRun.Cfg.final.txt
   tools/premises/frozen/lang.TermRun.Cfg.n.txt
   tools/premises/frozen/lang.TermRun.Cfg.txt
+  tools/premises/frozen/lang.TermRun.CfgKey.txt
+  tools/premises/frozen/lang.TermRun.Env.txt
   tools/premises/frozen/lang.TermRun.Event.observable.txt
   tools/premises/frozen/lang.TermRun.Event.txt
   tools/premises/frozen/lang.TermRun.ExtEnabled.txt
   tools/premises/frozen/lang.TermRun.ExtNeedsNoProm.txt
+  tools/premises/frozen/lang.TermRun.Frame.txt
+  tools/premises/frozen/lang.TermRun.G.txt
+  tools/premises/frozen/lang.TermRun.HavocStep.txt
+  tools/premises/frozen/lang.TermRun.HavocW.txt
   tools/premises/frozen/lang.TermRun.Solo.txt
+  tools/premises/frozen/lang.TermRun.St.txt
   tools/premises/frozen/lang.TermRun.Step.txt
+  tools/premises/frozen/lang.TermRun.TTh.txt
+  tools/premises/frozen/lang.TermRun.ThKey.txt
+  tools/premises/frozen/lang.TermRun.Trunc.txt
+  tools/premises/frozen/lang.TermRun.W64.txt
+  tools/premises/frozen/lang.TermRun.Word.txt
+  tools/premises/frozen/lang.TermRun.accs.txt
+  tools/premises/frozen/lang.TermRun.addW.txt
+  tools/premises/frozen/lang.TermRun.addrOf.txt
+  tools/premises/frozen/lang.TermRun.alloc.txt
+  tools/premises/frozen/lang.TermRun.allocBuf.txt
+  tools/premises/frozen/lang.TermRun.armK.txt
+  tools/premises/frozen/lang.TermRun.armsOf.txt
+  tools/premises/frozen/lang.TermRun.asArm.txt
   tools/premises/frozen/lang.TermRun.atChoiceCutB.txt
+  tools/premises/frozen/lang.TermRun.atSpawnB.txt
+  tools/premises/frozen/lang.TermRun.bit1N.txt
+  tools/premises/frozen/lang.TermRun.bitN.txt
+  tools/premises/frozen/lang.TermRun.bufElem.txt
+  tools/premises/frozen/lang.TermRun.byteAt.txt
+  tools/premises/frozen/lang.TermRun.callFrame.txt
   tools/premises/frozen/lang.TermRun.certB.txt
   tools/premises/frozen/lang.TermRun.certCut.txt
+  tools/premises/frozen/lang.TermRun.cfgKey.txt
+  tools/premises/frozen/lang.TermRun.close.txt
+  tools/premises/frozen/lang.TermRun.compOff.txt
+  tools/premises/frozen/lang.TermRun.countUndef.txt
+  tools/premises/frozen/lang.TermRun.cst.txt
+  tools/premises/frozen/lang.TermRun.ctz64.txt
   tools/premises/frozen/lang.TermRun.curCfg.txt
+  tools/premises/frozen/lang.TermRun.cvtN.txt
+  tools/premises/frozen/lang.TermRun.dataE.txt
+  tools/premises/frozen/lang.TermRun.decodeArm.txt
+  tools/premises/frozen/lang.TermRun.encodeArm.txt
+  tools/premises/frozen/lang.TermRun.enter.txt
+  tools/premises/frozen/lang.TermRun.eq8.txt
+  tools/premises/frozen/lang.TermRun.evalAt.txt
   tools/premises/frozen/lang.TermRun.evalOp.txt
   tools/premises/frozen/lang.TermRun.exitCode.txt
   tools/premises/frozen/lang.TermRun.extCfg.txt
   tools/premises/frozen/lang.TermRun.extCut.txt
   tools/premises/frozen/lang.TermRun.extRs.txt
   tools/premises/frozen/lang.TermRun.extSteps.txt
+  tools/premises/frozen/lang.TermRun.extStepsX.txt
   tools/premises/frozen/lang.TermRun.extSuccs.txt
+  tools/premises/frozen/lang.TermRun.fcmpN.txt
+  tools/premises/frozen/lang.TermRun.fenc.txt
+  tools/premises/frozen/lang.TermRun.fenceS.txt
+  tools/premises/frozen/lang.TermRun.fetchCellRt.txt
+  tools/premises/frozen/lang.TermRun.fetchRtTy.txt
+  tools/premises/frozen/lang.TermRun.fmask.txt
+  tools/premises/frozen/lang.TermRun.fop1N.txt
+  tools/premises/frozen/lang.TermRun.fopN.txt
+  tools/premises/frozen/lang.TermRun.fopRaw.txt
+  tools/premises/frozen/lang.TermRun.fourthNum.txt
   tools/premises/frozen/lang.TermRun.freshLabel.txt
+  tools/premises/frozen/lang.TermRun.fval.txt
   tools/premises/frozen/lang.TermRun.gOf.txt
+  tools/premises/frozen/lang.TermRun.injM.txt
+  tools/premises/frozen/lang.TermRun.isBoxed.txt
+  tools/premises/frozen/lang.TermRun.isDone.txt
+  tools/premises/frozen/lang.TermRun.isPtrish.txt
+  tools/premises/frozen/lang.TermRun.laneN.txt
   tools/premises/frozen/lang.TermRun.lastDevWrite.txt
   tools/premises/frozen/lang.TermRun.lastMmioW.txt
+  tools/premises/frozen/lang.TermRun.loadUnits.txt
+  tools/premises/frozen/lang.TermRun.lookupE.txt
+  tools/premises/frozen/lang.TermRun.mmioWCount.txt
+  tools/premises/frozen/lang.TermRun.msb8.txt
+  tools/premises/frozen/lang.TermRun.mth.txt
+  tools/premises/frozen/lang.TermRun.nWords.txt
   tools/premises/frozen/lang.TermRun.noPromises.txt
   tools/premises/frozen/lang.TermRun.nodeTrunc.txt
+  tools/premises/frozen/lang.TermRun.numOf.txt
   tools/premises/frozen/lang.TermRun.obsTrace.txt
+  tools/premises/frozen/lang.TermRun.ofArm.txt
+  tools/premises/frozen/lang.TermRun.offs.txt
+  tools/premises/frozen/lang.TermRun.ol.txt
   tools/premises/frozen/lang.TermRun.parkVs.txt
+  tools/premises/frozen/lang.TermRun.popcnt64.txt
+  tools/premises/frozen/lang.TermRun.projM.txt
   tools/premises/frozen/lang.TermRun.promise.txt
+  tools/premises/frozen/lang.TermRun.pw2.txt
+  tools/premises/frozen/lang.TermRun.regsOf.txt
   tools/premises/frozen/lang.TermRun.relView.txt
+  tools/premises/frozen/lang.TermRun.retOf.txt
+  tools/premises/frozen/lang.TermRun.secondNum.txt
+  tools/premises/frozen/lang.TermRun.setLaneN.txt
   tools/premises/frozen/lang.TermRun.setPermit.txt
+  tools/premises/frozen/lang.TermRun.soloOpen.txt
+  tools/premises/frozen/lang.TermRun.soloWrites.txt
+  tools/premises/frozen/lang.TermRun.splitPt.txt
+  tools/premises/frozen/lang.TermRun.srcVal.txt
+  tools/premises/frozen/lang.TermRun.stOf.txt
+  tools/premises/frozen/lang.TermRun.storeUnits.txt
+  tools/premises/frozen/lang.TermRun.subW.txt
   tools/premises/frozen/lang.TermRun.successorsAll.txt
+  tools/premises/frozen/lang.TermRun.sumHead.txt
+  tools/premises/frozen/lang.TermRun.thKey.txt
   tools/premises/frozen/lang.TermRun.thrOfTid.txt
   tools/premises/frozen/lang.TermRun.threadSteps.txt
+  tools/premises/frozen/lang.TermRun.toWFence.txt
   tools/premises/frozen/lang.TermRun.touchesMem.txt
+  tools/premises/frozen/lang.TermRun.tstep.txt
+  tools/premises/frozen/lang.TermRun.tysOf.txt
+  tools/premises/frozen/lang.TermRun.vmatchN.txt
   tools/premises/frozen/lang.TermRun.wake.txt
   tools/premises/frozen/lang.TermRun.wakeCut.txt
   tools/premises/frozen/lang.TermRun.wakeSuccs.txt
+  tools/premises/frozen/lang.TermRun.winFlag.txt
+  tools/premises/frozen/lang.TermRun.winOk.txt
+  tools/premises/frozen/lang.TermRun.winRd.txt
+  tools/premises/frozen/lang.TermRun.withS.txt
   tools/premises/frozen/lang.TermRun.wordNum.txt
+  tools/premises/frozen/lang.TermRun.zeroIdx.txt
+  tools/premises/frozen/lang.TermRun.zeroWords.txt
+  tools/premises/frozen/lang.WeakMem.Address.next.txt
+  tools/premises/frozen/lang.WeakMem.Address.txt
+  tools/premises/frozen/lang.WeakMem.AllocLabel.txt
+  tools/premises/frozen/lang.WeakMem.Arch.txt
+  tools/premises/frozen/lang.WeakMem.Expr.txt
+  tools/premises/frozen/lang.WeakMem.Expr.writeDeps.txt
+  tools/premises/frozen/lang.WeakMem.Fence.txt
+  tools/premises/frozen/lang.WeakMem.Instr.txt
+  tools/premises/frozen/lang.WeakMem.Memory.txt
+  tools/premises/frozen/lang.WeakMem.Msg.txt
+  tools/premises/frozen/lang.WeakMem.Offset.txt
+  tools/premises/frozen/lang.WeakMem.Reg.txt
+  tools/premises/frozen/lang.WeakMem.RmwKind.apply.txt
+  tools/premises/frozen/lang.WeakMem.RmwKind.succeeds.txt
+  tools/premises/frozen/lang.WeakMem.RmwKind.txt
+  tools/premises/frozen/lang.WeakMem.Ts.txt
+  tools/premises/frozen/lang.WeakMem.VState.init.txt
+  tools/premises/frozen/lang.WeakMem.VState.txt
+  tools/premises/frozen/lang.WeakMem.Val.txt
+  tools/premises/frozen/lang.WeakMem.betweenAt.txt
+  tools/premises/frozen/lang.WeakMem.extTs.txt
+  tools/premises/frozen/lang.WeakMem.hiddenFrom.txt
+  tools/premises/frozen/lang.WeakMem.ownFwd.txt
+  tools/premises/frozen/lang.WeakMem.pairStraddles.txt
+  tools/premises/frozen/lang.WeakMem.pairTop.txt
+  tools/premises/frozen/lang.WeakMem.readable.txt
+  tools/premises/frozen/lang.WeakMem.rmwAdjacent.txt
+  tools/premises/frozen/lang.WeakMem.rmwSucceeds.txt
   tools/premises/guard.sh
   tools/premises/lang_absent_ok.txt
   tools/premises/premises.md5
@@ -210,15 +766,33 @@ Files (348):
   tools/premises/sets/pr-release-15067-vendored/frozen/A9NoSpawn.stepsX_iff_steps_of_noSpawn.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/A9SpawnFinal.startOKX_of_initOK.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/A9SpawnFinal.startOKX_spawnS.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/DevOwn.mmioD_own_device.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/DevOwn.mmioD_own_deviceI.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/DevOwn.mmioD_own_device_of_init.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/DmaRing.dma_ring_tokens_unique_net.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/DmaRingI.dma_ring_tokens_unique_netI.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/DmaRingIL.dma_ring_tokens_unique_netI_lit.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/DmaRingZ2.ringLit_boardOKI.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/ExtArmZ.machine_tokens_main_em0.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/ExtArmZ.reachable_typed_em0.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/ExtArmZ.token_unique_final_em0.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/ExtArmZ.token_unique_net_em0.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/HandlerS4.handler_completes.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/HandlerS4.handler_completes_H.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/HandlerS4.handler_completes_of_check.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/HandlerS4.handler_completes_of_check_H.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/HandlerS4.handler_fuel.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/HandlerS4.handler_fuel_H.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/HandlerS4.handler_fuel_of_check.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/HandlerS4.handler_fuel_of_check_H.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/SceProof.MainInst.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/SceProof.MainInst_H.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/SceProof.ScenInst.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/SceProof.ScenInst_H.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/SceProof.mainInst.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/SceProof.mainInst_H.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/SceProof.scenInst.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/SceProof.scenInst_H.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/SpawnArmZ.machine_tokens_main_spawn.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/SpawnArmZ.machine_tokens_main_spawn_init.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/SpawnArmZ.reachable_typed_spawn.txt
@@ -229,14 +803,20 @@ Files (348):
   tools/premises/sets/pr-release-15067-vendored/frozen/TermLiveC.TokPathCall.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/TermLiveC.callEnd.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/TermLiveC.forced_wait_held_thm.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/TermLiveC.forced_wait_held_thm_H.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/TermLiveC.forced_wait_in_critical_section.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/TermLiveC.forced_wait_in_critical_section_H.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/TermLiveC.forced_wait_in_critical_section_call.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/TermLiveC.forced_wait_in_critical_section_call_H.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/TermLiveC.mutex_forced_wait_in_critical_section.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/TermLiveC.mutex_forced_wait_in_critical_section_H.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/TermLiveC.mutex_incr_forced_wait_in_critical_section.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/TermLiveC.mutex_incr_forced_wait_in_critical_section_H.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/TermLiveC.noUseOf.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/TermLiveC.opSafe.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/TermLiveC.pathStep.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/TermLiveC.seqlock_forced_wait_in_critical_section.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/TermLiveC.seqlock_forced_wait_in_critical_section_H.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/TermLiveC.tokEnd.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/TermLiveCert.cfgCoh_scenario.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/TermLiveCert.no_livelock_of_check.txt
@@ -245,8 +825,11 @@ Files (348):
   tools/premises/sets/pr-release-15067-vendored/frozen/TermLiveCert.reach_of_check.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/TermLiveCert.terminates_of_check.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/TermLiveL3.no_induced_livelock_robust2_scenario.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/TermLiveL3.no_induced_livelock_robust2_scenario_H.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/TermLiveL3.no_induced_livelock_robust2_thm.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/TermLiveL3.no_induced_livelock_robust2_thm_H.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/TermLiveL3.robust_touchedFree_thm.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/TermLiveL3.robust_touchedFree_thm_H.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/TermMain.InitOK.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/TermMain.ObligationsF.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/TermMain.initOK_of.txt
@@ -266,91 +849,606 @@ Files (348):
   tools/premises/sets/pr-release-15067-vendored/frozen/TermStartD.reachable_typed_board.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/TermStartD.token_unique_final_board.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/TermStartD.token_unique_net_board.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/TermStartDI.machine_tokens_main_boardI.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/TermStartDI.reachable_typed_boardI.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/TermStartDI.token_unique_final_boardI.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/TermStartDI.token_unique_net_boardI.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/TermStartLThm.machine_tokens_main_boardL.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/TermStartLThm.reachable_typed_boardL.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/TermStartLThm.token_unique_final_boardL.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/TermStartLThm.token_unique_net_boardL.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/TermStartP.mmioD_alignedP.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/TermStartP.mmioD_cfgP.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/TermStartP.mmioS_alignedP.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/TermStartP.winReadS_alignedP.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/TermStartP.winRead_alignedP.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/TermStartP.winRead_cfgP.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/TermStartP.winRead_own_deviceP.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/WinCarve.winReg_within.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/WinCarve.winSplitD_disjoint_cover.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/WinCarve.winSplit_disjoint_cover.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/WinOwn52.winReadS_own52P.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/WinOwn52.winRead_own52P.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/WinShareOwn.mmioS_own_deviceP.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/WinShareOwn.winReadS_own_deviceP.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/WinTokensP.machine_tokens_main_boardP.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/WinTokensP.mmioD_own_deviceP.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/WinTokensP.reachable_typed_boardP.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/WinTokensP.token_unique_final_boardP.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/WinTokensP.token_unique_net_boardP.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Arms.combine.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Arms.empty.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Arms.leaf.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Arms.optArm.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Arms.ptrArm.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Arms.slots.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Arms.tier.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Arms.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Atom.holds.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Atom.implies.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Atom.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Cap.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Cap.writes.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Clause.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Clause2.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.CodeKind.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Ctx.cons.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Ctx.shiftI.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Ctx.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.ECounter.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.IEnv.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Idx.closed.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Idx.evalIn.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Idx.inScope.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Idx.lower.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Idx.mentions.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Idx.shift.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Idx.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Info.leaf.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Info.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.KEnv.ask.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.KEnv.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Kind.top.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Kind.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Mo.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Mode.inScope.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Mode.mentions.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Mode.shift.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Mode.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Opq.copyable.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Opq.idx.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Opq.idx2.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Opq.mapI.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Opq.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Pred.inScope.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Pred.mentions.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Pred.shift.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Pred.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Pred.zeroHolds.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Proto.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Proto2.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.RegAcc.canRead.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.RegAcc.canWrite.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.RegAcc.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Rel2.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Tier.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Ty.affine.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Ty.affineIn.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Ty.arrFree.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Ty.countI.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Ty.countT.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Ty.coupledOK.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Ty.coupledOKIn.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Ty.devMemCellOK.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Ty.guardT.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Ty.idxMentions.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Ty.noOwn.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Ty.noOwnIn.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Ty.rawWords.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Ty.scTop.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Ty.secondClass.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Ty.sensitiveIn.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Ty.sharedOKIn.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Ty.shiftI.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Ty.shiftT.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Ty.substT.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Ty.tier.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Ty.top.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Ty.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Ty.tyMentions.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Ty.unguarded.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Ty.wf.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Ty.width.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Ty.wordFree.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Ty.wordFreeIn.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Wd.bits.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Wd.lanes.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Wd.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.Wd.wide32.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.arrowRgn.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.bitsIn.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.info.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.lowerW.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.mutex.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.mutexP.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.seqLock.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.seqP.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreLang.tagSlots.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.At.names.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.At.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.BitOp.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.BitOp1.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Cx.bind.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Cx.capRgnsD.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Cx.constIdx.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Cx.endCx.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Cx.eqI.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Cx.find.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Cx.firstKeep.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Cx.firstOK.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Cx.handOff.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Cx.handOffR.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Cx.hasBor.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Cx.hasCap.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Cx.hasShare.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Cx.hasTok.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Cx.hasTokE.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Cx.idx.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Cx.isBorOf.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Cx.isCapOf.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Cx.isShareOf.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Cx.keepR.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Cx.lowN.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Cx.ltI.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Cx.norm.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Cx.opaqueOK.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Cx.owners.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Cx.peek.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Cx.posOf.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Cx.push.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Cx.pushT.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Cx.sealedR.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Cx.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Cx.use.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Decl.allNames.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Decl.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.DeclKind.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Expr.binders.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Expr.callsS.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Expr.freeVars.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Expr.idxBinders.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Expr.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.ExtName.Admits.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.ExtName.devIndexed.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.ExtName.deviceOnly.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.ExtName.events.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.ExtName.isChoice.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.ExtName.isMapping.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.ExtName.ok.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.ExtName.pure.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.ExtName.res.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.ExtName.resultsL.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.ExtName.sig.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.ExtName.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.FCmp.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.FOp.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.FOp1.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Fence.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.FetchOp.fixOK.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.FetchOp.intOK.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.FetchOp.kind.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.FetchOp.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Lin.add.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Lin.asVar?.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Lin.diff.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Lin.ins.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Lin.leB.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Lin.mentions.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Lin.succVar?.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Lin.toIdx.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Lin.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.M.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Op.names.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Op.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Phase.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Pos.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Prog.find.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Prog.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Prs.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.RestrictedCoreProg.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.RestrictedProg.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Tail.merge.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Tail.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Torn.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Trusted.check.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Trusted.effectful.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Trusted.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.Ty.wordsClosed.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.adapt.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.admitsIn.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.affine.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.annNew.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.argBad.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.argFuelOf.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.argLeN.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.argPosOf.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.armOK.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.bindersOf.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.bufOf.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.bump2.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.callBad.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.casCellTy.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.cell.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.cellOf.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.cellsDecl.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.check.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.checkBinders.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.checkOp.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.checkProg.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.checkerIdxNames.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.claimP.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.classify2M.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.classifyM.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.clause2M.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.clauseM.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.codeCallFuel.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.codeCallOK.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.codeCellsOf.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.codeEntries.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.codeFuel.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.codeMaySpawnI.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.codeOf.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.compTy.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.cvtSrc.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.declCells.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.declFuel.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.declTbl.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.devCellOK.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.devCells.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.entriesOK.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.enumFrom.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.epairOf.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.epochP.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.exits.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.exits2.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.exprNoDevFnptr.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.exprNoDevOnly.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.fetchCellTy.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.fetchEpochTy.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.fetchOK.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.firstOk.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.fixOf.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.foldOk.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.frameCells.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.fuelDecl.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.fuelOf.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.geCx.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.geCx?.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.headSV.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.idxArgOf.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.ieqD.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.iniEq.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.instI.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.instM.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.instP.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.instT.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.instantiate.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.intIdx.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.intOf.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.keyFreeT.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.keyFreeTE.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.lanesOf.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.lendCx.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.lendOf.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.licenceOf.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.linear.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.linear2.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.liveWords.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.loopArgBad.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.loopBound.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.loopCallBad.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.loopCallsOK.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.ltBound?.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.ltCx.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.maySpawnI.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.meqD.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.monotone.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.noCx.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.noDrop.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.noLeak.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.noShadow.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.opAllocates.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.opWrites.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.pairRef.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.phaseFence.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.plainEq.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.progTgts.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.progTgtsP.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.pstep.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.pstep2.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.pwf.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.pwf2.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.pwfE.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.restrictedCoreDeclOK.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.restrictedCoreOK.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.restrictedDeclOK.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.restrictedLowerDeclOK.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.restrictedLowerOK.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.restrictedOK.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.rgnCellOK.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.sawFor.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.scan.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.selfBound.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.selfBoundW.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.shareMove.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.shiftIN.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.shiftN.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.shiftTN.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.slotOK.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.spawnSet.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.splitAl.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.sub.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.substTs.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.sweptDrop.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.tailCheck.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.taken2Of.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.takenOf.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.tgtOK.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.tgtScan.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.ticketP.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.toIntSrc.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.tokRgn.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.tornLicence.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.tyAt.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.tyEq.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.tzN.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.unfold1.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.unlockD.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.v.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.varOf.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.word2Of.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.wordCellMsg.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.wordOf.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.xchgCell.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTerm.zeroVar.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTyping.DeclT.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTyping.Ent.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTyping.EqI.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTyping.FoldOK.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTyping.HalfStep.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTyping.HasBor.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTyping.HasCap.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTyping.HasShare.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTyping.HasTok.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTyping.Holds.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTyping.HoldsSealed.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTyping.IEq.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTyping.InState.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTyping.InState2.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTyping.IntIdx.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTyping.LeI.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTyping.LtI.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTyping.MEq.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTyping.NoLeak.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTyping.OpT.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTyping.ProgT.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTyping.Rel2Holds.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTyping.Sat.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTyping.Step.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTyping.Step2.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTyping.SubS.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTyping.TornLic.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTyping.Trusted.CheckT.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTyping.TyEqS.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTyping.Typed.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTyping.Val.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTyping.XchgCell.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTyping.declCx.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTyping.ev.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTyping.fenceCx.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.CoreTyping.observeCx.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.Promises.Knobs.all.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.Promises.Knobs.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.Promises.LatestIs.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.Promises.TVal.mk0.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.Promises.TVal.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.Promises.Thread.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.Promises.acqV.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.Promises.depBound.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.Promises.depRts.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.Promises.depView.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.Promises.fwdOf.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.Promises.pairFwdOf.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.Promises.pairTop.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.Promises.rdV.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.Promises.readBoundOf.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.Promises.rmwDst.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.Promises.rmwNewVal.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.Promises.stepFence.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.Promises.stepLoad.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.Promises.stepLoadPair.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.Promises.stepRmw.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.Promises.stepRmwAt.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.Promises.stepRmwPair.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.Promises.stepRmwPairAt.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.Promises.stepStore.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.Promises.stepStorePair.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.Promises.storeMview.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.Promises.storeOb.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.Syntax.Err.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.Syntax.parseProg.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermLiveCert.ScriptedRun.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermLiveL3.SpuriousWake.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermProgress.ExtBy.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.Acc.size.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.Acc.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.ArmK.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.Bounds.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.Certified.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.Cfg.InDev.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.Cfg.final.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.Cfg.n.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.Cfg.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.CfgKey.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.Env.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.Event.observable.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.Event.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.ExtEnabled.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.ExtNeedsNoProm.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.Frame.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.G.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.HavocStep.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.HavocW.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.Solo.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.St.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.Step.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.TTh.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.ThKey.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.Trunc.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.W64.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.Word.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.accs.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.addW.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.addrOf.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.alloc.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.allocBuf.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.armK.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.armsOf.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.asArm.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.atChoiceCutB.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.atSpawnB.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.bit1N.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.bitN.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.bufElem.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.byteAt.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.callFrame.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.certB.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.certCut.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.cfgKey.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.close.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.compOff.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.countUndef.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.cst.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.ctz64.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.curCfg.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.cvtN.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.dataE.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.decodeArm.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.encodeArm.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.enter.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.eq8.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.evalAt.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.evalOp.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.exitCode.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.extCfg.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.extCut.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.extRs.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.extSteps.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.extStepsX.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.extSuccs.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.fcmpN.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.fenc.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.fenceS.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.fetchCellRt.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.fetchRtTy.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.fmask.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.fop1N.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.fopN.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.fopRaw.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.fourthNum.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.freshLabel.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.fval.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.gOf.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.injM.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.isBoxed.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.isDone.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.isPtrish.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.laneN.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.lastDevWrite.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.lastMmioW.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.loadUnits.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.lookupE.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.mmioWCount.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.msb8.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.mth.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.nWords.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.noPromises.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.nodeTrunc.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.numOf.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.obsTrace.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.ofArm.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.offs.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.ol.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.parkVs.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.popcnt64.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.projM.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.promise.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.pw2.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.regsOf.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.relView.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.retOf.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.secondNum.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.setLaneN.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.setPermit.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.soloOpen.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.soloWrites.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.splitPt.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.srcVal.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.stOf.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.storeUnits.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.subW.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.successorsAll.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.sumHead.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.thKey.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.thrOfTid.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.threadSteps.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.toWFence.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.touchesMem.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.tstep.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.tysOf.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.vmatchN.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.wake.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.wakeCut.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.wakeSuccs.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.winFlag.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.winOk.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.winRd.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.withS.txt
   tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.wordNum.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.zeroIdx.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.TermRun.zeroWords.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.WeakMem.Address.next.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.WeakMem.Address.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.WeakMem.AllocLabel.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.WeakMem.Arch.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.WeakMem.Expr.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.WeakMem.Expr.writeDeps.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.WeakMem.Fence.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.WeakMem.Instr.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.WeakMem.Memory.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.WeakMem.Msg.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.WeakMem.Offset.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.WeakMem.Reg.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.WeakMem.RmwKind.apply.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.WeakMem.RmwKind.succeeds.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.WeakMem.RmwKind.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.WeakMem.Ts.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.WeakMem.VState.init.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.WeakMem.VState.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.WeakMem.Val.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.WeakMem.betweenAt.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.WeakMem.extTs.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.WeakMem.hiddenFrom.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.WeakMem.ownFwd.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.WeakMem.pairStraddles.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.WeakMem.pairTop.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.WeakMem.readable.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.WeakMem.rmwAdjacent.txt
+  tools/premises/sets/pr-release-15067-vendored/frozen/lang.WeakMem.rmwSucceeds.txt
   tools/premises/sets/pr-release-15067-vendored/premises.md5
   tools/premises/sets/toolchains.txt
+  tools/premises/sigonly.py
+  tools/premises/sigonly_allow.txt
   tools/sce
+  tools/test-cldoc.sh
   tools/test-sce.sh

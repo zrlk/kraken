@@ -36,7 +36,7 @@ open Scc.Cert.PlaceOK
 open SccCertificate (asm out outLit out_eq placeCfg)
 
 -- The executable is the one linked (evaluation, not a proof).
-/-- info: e8e08ee8ee5e0dca5cd0a1f5cf4f6399cbd76f3b614ddbb9212b55e7be37e357 -/
+/-- info: e7953745230ef7c886fea84b2a7846efd1b93d49415115a0ba64733ac66811ba -/
 #guard_msgs in
 #eval do IO.println (Scc.Cert.Sha256.ofBytes (← IO.FS.readBinFile "Scc/Test/elf/call1x64/call1"))
 
@@ -49,7 +49,7 @@ open SccCertificate (asm out outLit out_eq placeCfg)
 def elf : Scc.Sem.Layout × String := scc_elf_layout% "Scc/Test/elf/call1x64/call1"
 
 -- The file read is the executable linked (evaluation, not a proof).
-#guard elf.2 == "e8e08ee8ee5e0dca5cd0a1f5cf4f6399cbd76f3b614ddbb9212b55e7be37e357"
+#guard elf.2 == "e7953745230ef7c886fea84b2a7846efd1b93d49415115a0ba64733ac66811ba"
 
 /-- The linked executable's layout. -/
 abbrev Λe : Scc.Sem.Layout := elf.1

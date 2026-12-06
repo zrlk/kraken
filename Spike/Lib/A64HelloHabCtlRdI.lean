@@ -20,6 +20,8 @@ immediate, `rdCN`'s `m` at `eB` (`helloImms`'s `helloImm_t2`) and the frame's `m
 import Spike.Lib.A64HelloHabCtlRd
 import Spike.Lib.A64HelloC0S
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.HabCtlRdI
 
 open CoreLang CoreTerm
@@ -39,7 +41,7 @@ open Spike.Lib.A64.HelloPh.HabCtlRd (HabCtlRdH)
 `SrcCalls.setupCont` (`hme`). -/
 theorem placedS_rdCN {Λ : Scc.Sem.Layout} (hm : Λ.imms eB "m" 0 = some 2)
     (hme : Λ.imms Spike.Lib.SrcCalls.setupCont "me" 0 = some (tcb0 Λ)) (s : State) :
-    PlacedS Λ (L0T Λ) s rdCN [frH c0S.env] := by
+    PlacedS Λ (L0T lbs Λ) s rdCN [frH (c0S lbs).env] := by
   refine ⟨fun d x k => if d = 0 ∧ x = "m" ∧ k = 0 then some (.imm 2)
     else if d = 1 ∧ x = "me" ∧ k = 0 then some (.imm (tcb0 Λ)) else none, ?_, ?_, ?_⟩
   · intro d env hd x ty ws hx k wd wp hwd hwp
@@ -88,7 +90,7 @@ theorem placedS_rdCN {Λ : Scc.Sem.Layout} (hm : Λ.imms eB "m" 0 = some 2)
       simp only [fvOf, List.map_cons, List.map_nil, List.getElem?_cons_succ, List.getElem?_cons_zero,
         Option.some.injEq] at hxs
       subst hd hxs
-      have hfv : (exprFv (frH c0S.env).body).filter (· != (frH c0S.env).x) = ["me"] := by decide
+      have hfv : (exprFv (frH (c0S lbs).env).body).filter (· != (frH (c0S lbs).env).x) = ["me"] := by rfl
       rw [hfv] at hx
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
       subst hx
@@ -128,8 +130,8 @@ the held count (the memory side's counter and cells the arena's, `hctr`, `hcells
 theorem habCtlRdH_rdCN {ms : Spike.Lib.MemSide isaLSE2} {lab : String → Int64} {Λ : Scc.Sem.Layout}
     {ar : Arena} {env : TermRun.Env} {J1 : Spike.Lib.A64.Flow.AS → Spike.Lib.Ctl → Prop}
     (hJ1 : ∀ σ c, J1 σ c → c = rdCN) (hctr : ms.ctr = ar.ctr) (hcells : ms.cells = ar.cells)
-    (hu : ms.units 2 τ8 = 3) (hpl : ∀ s, PlacedSE Λ (L0T Λ) s rdCN [frH env]) :
-    HabCtlRdH ms lab Spike.Lib.HelloSrc.helloSrc Λ (L0T Λ) ar [frH env] J1 := by
+    (hu : ms.units 2 τ8 = 3) (hpl : ∀ s, PlacedSE Λ (L0T lbs Λ) s rdCN [frH env]) :
+    HabCtlRdH ms lab Spike.Lib.HelloSrc.helloSrc Λ (L0T lbs Λ) ar [frH env] J1 := by
   rintro σ c0 ⟨-, -, q, hfull, σe, hJ⟩
   have hq : q.1.c0 = rdCN := hJ1 σe _ hJ
   obtain ⟨h1, h2, h3, -, -⟩ := Spike.Lib.HelloRodataSrc.rdCN_newBuf
@@ -162,7 +164,7 @@ example {ms : Spike.Lib.MemSide isaLSE2} {lab : String → Int64} {Λ : Scc.Sem.
     {J1 : Spike.Lib.A64.Flow.AS → Spike.Lib.Ctl → Prop} (hJ1 : ∀ σ c, J1 σ c → c = rdCN)
     (hctr : ms.ctr = ar.ctr) (hcells : ms.cells = ar.cells) (hu : ms.units 2 τ8 = 3)
     (hm : Λ.imms eB "m" 0 = some 2) (hme : Λ.imms Spike.Lib.SrcCalls.setupCont "me" 0 = some (tcb0 Λ)) :
-    HabCtlRdH ms lab Spike.Lib.HelloSrc.helloSrc Λ (L0T Λ) ar [frH c0S.env] J1 :=
+    HabCtlRdH ms lab Spike.Lib.HelloSrc.helloSrc Λ (L0T lbs Λ) ar [frH (c0S lbs).env] J1 :=
   habCtlRdH_rdCN hJ1 hctr hcells hu fun s => .inl (placedS_rdCN hm hme s)
 
 end Spike.Lib.A64.HelloPh.HabCtlRdI

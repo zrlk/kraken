@@ -36,6 +36,8 @@ import Spike.Lib.Rt.X64StartEF
 import Spike.Lib.X64HelloStartWcS
 import Spike.Lib.X64HelloC0S
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.Land
 
 variable {asm : Scc.Sem.X64.Asm}
@@ -96,21 +98,23 @@ local notation "Ly" => RuntimeLayout.ofPlaceWX hpw IH
 set_option hygiene false in
 local notation "RS0" => Spike.Lib.X64.Rt.rS0 (Ly)
 
+variable (lbs) in
 /-- **The reference memory side at the frames `fs`**: the root's memory side `msUH` with no allocation fragment
 (wake's `refW`; `msUH`'s fragment enters only `xa`). -/
 noncomputable abbrev refH (fs : List TermRun.Frame) : MemSide isa :=
-  msUH (asm := asm) hpw i0 E rd (fun _ _ _ _ _ => False) ls fs
+  msUH lbs (asm := asm) hpw i0 E rd (fun _ _ _ _ _ => False) ls fs
 
 set_option hygiene false in
 /-- `wc_rodata`'s caller's entry invariant at the root, at `scc_rt_main`'s region `RS helloLsw v` (x86-64's `mNC`
 reads it). -/
 local notation "J'" => fun v : BitVec 64 =>
-  Spike.Lib.X64.HelloPh.StartWcS.rdJH (Ly).lab (RS helloLsw v) (JS (Ly) 0#64 Spike.Lib.X64.HelloPh.C0S.c0S)
+  Spike.Lib.X64.HelloPh.StartWcS.rdJH (Ly).lab (RS helloLsw v) (JS (Ly) 0#64 (Spike.Lib.X64.HelloPh.C0S.c0S lbs))
 
 set_option hygiene false in
 /-- main's frame at the root. -/
-local notation "FR" => Spike.Lib.X64HelloRdCf.frH Spike.Lib.X64.HelloPh.C0S.c0S.env
+local notation "FR" => Spike.Lib.X64HelloRdCf.frH (Spike.Lib.X64.HelloPh.C0S.c0S lbs).env
 
+variable (lbs) in
 /-- **`wc_rodata`'s buffer call**: under main's frame, a buffer allocation (`Call.OK`) returning to
 `.Lwc_rodata.x0`, in the region `aR (mR (RS helloLsw v))` with `wc_rodata`'s frame condition at the start's `FS`
 and the caller's entry invariant `J' v`. -/
@@ -126,7 +130,7 @@ def GcRdH (fs : List TermRun.Frame) (ms0 : MemSide isa) (R : Region) (F : Machin
 counter inside `.data`). -/
 theorem ctr_none_FS (hc : Spike.Lib.X64.Rt.CtrZ o) {fs : List TermRun.Frame} {X} {k0 v : BitVec 64} :
     ∀ m, FS (Ly) (RS0) helloLsw k0 v m →
-      Mem.loadInt m.dmem (BitVec.ofNat 64 ({ refH (asm := asm) hpw i0 E rd ls fs with xa := X } : MemSide
+      Mem.loadInt m.dmem (BitVec.ofNat 64 ({ refH lbs (asm := asm) hpw i0 E rd ls fs with xa := X } : MemSide
           isa).ctr) 8 =
         none := by
   intro m hm

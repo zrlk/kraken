@@ -1,0 +1,11 @@
+CoreTerm.BitOp1 : Type
+TermRun.W64 : Nat
+TermRun.bit1N : CoreTerm.BitOp1 → Nat → Nat
+  := fun o a =>
+  have a := a % TermRun.W64;
+  match o with
+  | CoreTerm.BitOp1.not => TermRun.W64 - 1 - a
+  | CoreTerm.BitOp1.ctz => TermRun.ctz64 a
+  | CoreTerm.BitOp1.popcnt => TermRun.popcnt64 a
+TermRun.ctz64 : Nat → Nat
+TermRun.popcnt64 : Nat → Nat

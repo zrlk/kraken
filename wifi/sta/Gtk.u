@@ -1,0 +1,162 @@
+-- The group keys from message 3 or group message 1 (after supp answered 2 or 3): unwrap the key
+-- data with the KEK and find the GTK KDE and the IGTK KDE (IEEE 802.11, key data encapsulation:
+-- type 0xdd, length, OUI 00-0F-AC, data type; GTK data type 1: key id (bits 0-1) and Tx (bit 2),
+-- a reserved byte, the GTK; IGTK data type 9: key id (2 bytes), IPN (6 bytes), the IGTK (16)).
+-- Other elements (the AP's RSN element, other KDEs) are skipped; an element 0xdd of length 0
+-- starts the padding and ends the walk.
+--
+--   gtkFrom{q, r, g}(keys, ql, rx, rl, gk, gl) -> (keys, gk, code)
+--       keys as in Supp.u (KEK at keys[48..64)); rx the frame supp accepted; gk own, gl >= 60.
+--   gtkParse{p, g}(pt, pl, len, gk, gl) -> (pt, gk, code)
+--       the same on unwrapped key data pt[0..len).
+-- gk: gk[0..32) the GTK, gk[32] its length, gk[33] its key id, gk[34] its Tx bit, gk[35] 1 when
+-- an IGTK KDE was found, gk[36..38) its key id (as sent, little-endian), gk[38..44) its IPN,
+-- gk[44..60) the IGTK.
+-- code 0 a GTK found; 1 no GTK KDE; 2 an element runs past the key data; 3 GTK length 0 or above
+-- 32; 5 unwrap integrity check failed; 6 key data length not a valid wrap; 7 unwrap not
+-- available; 8 gl < 60 (nothing written).  The unwrapped copy and the KEK copy are zeroed after
+-- use.  With gl >= 60 every write into gk lands in gk[0..60) (GTK at most 32 bytes).
+
+import Bytes
+import OBytes
+import Fb
+import Aes
+import KeyWrap
+
+-- 1 when (x, y, z) = 00-0F-AC.
+def ouiOk(a : Int * Int * Int) : Int =
+  let (x, y, z) = a
+  if x = 0 then
+    if y = 15 then
+      if z = 172 then
+        ret 1
+      else
+        ret 0
+    else
+      ret 0
+  else
+    ret 0
+
+-- t when ok = 1, else 0.
+def typeIf(a : Int * Int) : Int =
+  let (ok, t) = a
+  if ok = 1 then
+    ret t
+  else
+    ret 0
+
+-- The GTK KDE at pt[e..e+2+l) (l >= 6).
+def gtkKde{p, g}(a : {Loc own Array[p] U8 | ini >= p} * Int[p] * Int * Int * {Loc own Array[g] U8 | ini >= g} * Int[g]) : {Loc own Array[p] U8 | ini >= p} * {Loc own Array[g] U8 | ini >= g} * Int =
+  let (pt, pl, e, l, gk, gl) = a
+  let n = aesSub(l, 6)
+  if (fLe(n, 32)) = 1 then
+    if n = 0 then
+      ret (pt, gk, 3)
+    else
+      let (pt1, kb) = byteO{p}(pt, pl, (e + 6))
+      let (pt2, gk1) = copyOO{p, g}(pt1, pl, (e + 8), gk, gl, 0, n)
+      let gk2 = putO{g}(gk1, gl, 32, (cvt U8 n))
+      let x = cvt U64 kb
+      let gk3 = putO{g}(gk2, gl, 33, (cvt U8 (fop and x (cvt U64 3))))
+      let gk4 = putO{g}(gk3, gl, 34, (cvt U8 (fop and (fop shr x (cvt U64 2)) (cvt U64 1))))
+      ret (pt2, gk4, 0)
+  else
+    ret (pt, gk, 3)
+
+-- The IGTK KDE at pt[e..e+30).
+def igtkKde{p, g}(a : {Loc own Array[p] U8 | ini >= p} * Int[p] * Int * {Loc own Array[g] U8 | ini >= g} * Int[g]) : {Loc own Array[p] U8 | ini >= p} * {Loc own Array[g] U8 | ini >= g} =
+  let (pt, pl, e, gk, gl) = a
+  let gk1 = putO{g}(gk, gl, 35, (cvt U8 1))
+  tail copyOO{p, g}(pt, pl, (e + 6), gk1, gl, 36, 24)
+
+-- One element at pt[e..e+2+l) with id i, inside the key data; f = 1 once a GTK is found.
+def kdeOne{p, g}(a : {Loc own Array[p] U8 | ini >= p} * Int[p] * Int * Int * Int * Int * {Loc own Array[g] U8 | ini >= g} * Int[g] * Int) : {Loc own Array[p] U8 | ini >= p} * {Loc own Array[g] U8 | ini >= g} * Int =
+  let (pt, pl, e, i, l, len, gk, gl, f) = a
+  if i = 221 then
+    if (fLe(4, l)) = 1 then
+      let (pt1, o1) = byteO{p}(pt, pl, (e + 2))
+      let (pt2, o2) = byteO{p}(pt1, pl, (e + 3))
+      let (pt3, o3) = byteO{p}(pt2, pl, (e + 4))
+      let (pt4, dt) = byteO{p}(pt3, pl, (e + 5))
+      tail kdeOui{p, g}(pt4, pl, e, (typeIf((ouiOk(o1, o2, o3)), dt)), l, len, gk, gl, f)
+    else
+      tail kdeWalk{p, g}(pt, pl, (e + (2 + l)), len, gk, gl, f)
+  else
+    tail kdeWalk{p, g}(pt, pl, (e + (2 + l)), len, gk, gl, f)
+
+-- A KDE at pt[e..e+2+l) with data type dt (0 when its OUI is not 00-0F-AC).
+def kdeOui{p, g}(a : {Loc own Array[p] U8 | ini >= p} * Int[p] * Int * Int * Int * Int * {Loc own Array[g] U8 | ini >= g} * Int[g] * Int) : {Loc own Array[p] U8 | ini >= p} * {Loc own Array[g] U8 | ini >= g} * Int =
+  let (pt, pl, e, dt, l, len, gk, gl, f) = a
+  if dt = 1 then
+    if (fLe(6, l)) = 1 then
+      let (pt1, gk1, gc) = gtkKde{p, g}(pt, pl, e, l, gk, gl)
+      if gc = 0 then
+        tail kdeWalk{p, g}(pt1, pl, (e + (2 + l)), len, gk1, gl, 1)
+      else
+        ret (pt1, gk1, gc)
+    else
+      ret (pt, gk, 2)
+  else if dt = 9 then
+    if l = 28 then
+      let (pt2, gk2) = igtkKde{p, g}(pt, pl, e, gk, gl)
+      tail kdeWalk{p, g}(pt2, pl, (e + 30), len, gk2, gl, f)
+    else
+      ret (pt, gk, 2)
+  else
+    tail kdeWalk{p, g}(pt, pl, (e + (2 + l)), len, gk, gl, f)
+
+-- Walk the elements from pt[e] on.
+def kdeWalk{p, g}(a : {Loc own Array[p] U8 | ini >= p} * Int[p] * Int * Int * {Loc own Array[g] U8 | ini >= g} * Int[g] * Int) : {Loc own Array[p] U8 | ini >= p} * {Loc own Array[g] U8 | ini >= g} * Int =
+  let (pt, pl, e, len, gk, gl, f) = a
+  if (fLe((e + 2), len)) = 1 then
+    let (pt1, i) = byteO{p}(pt, pl, e)
+    let (pt2, l) = byteO{p}(pt1, pl, (e + 1))
+    if i = 221 then
+      if l = 0 then
+        tail kdeEnd{p, g}(pt2, gk, f)
+      else
+        tail kdeNext{p, g}(pt2, pl, e, i, l, len, gk, gl, f)
+    else
+      tail kdeNext{p, g}(pt2, pl, e, i, l, len, gk, gl, f)
+  else
+    tail kdeEnd{p, g}(pt, gk, f)
+
+def kdeNext{p, g}(a : {Loc own Array[p] U8 | ini >= p} * Int[p] * Int * Int * Int * Int * {Loc own Array[g] U8 | ini >= g} * Int[g] * Int) : {Loc own Array[p] U8 | ini >= p} * {Loc own Array[g] U8 | ini >= g} * Int =
+  let (pt, pl, e, i, l, len, gk, gl, f) = a
+  if (fLe((e + (2 + l)), len)) = 1 then
+    tail kdeOne{p, g}(pt, pl, e, i, l, len, gk, gl, f)
+  else
+    ret (pt, gk, 2)
+
+def kdeEnd{p, g}(a : {Loc own Array[p] U8 | ini >= p} * {Loc own Array[g] U8 | ini >= g} * Int) : {Loc own Array[p] U8 | ini >= p} * {Loc own Array[g] U8 | ini >= g} * Int =
+  let (pt, gk, f) = a
+  if f = 1 then
+    ret (pt, gk, 0)
+  else
+    ret (pt, gk, 1)
+
+def gtkParse{p, g}(a : {Loc own Array[p] U8 | ini >= p} * Int[p] * Int * {Loc own Array[g] U8 | ini >= g} * Int[g]) : {Loc own Array[p] U8 | ini >= p} * {Loc own Array[g] U8 | ini >= g} * Int =
+  let (pt, pl, len, gk, gl) = a
+  if (fLe(60, gl)) = 1 then
+    tail kdeWalk{p, g}(pt, pl, 0, len, gk, gl, 0)
+  else
+    ret (pt, gk, 8)
+
+def gtkFrom{q, r, g}(a : {Loc own Array[q] U8 | ini >= q} * Int[q] * {Loc pub Array[r] U8 | ini >= r} * Int[r] * {Loc own Array[g] U8 | ini >= g} * Int[g]) : {Loc own Array[q] U8 | ini >= q} * {Loc own Array[g] U8 | ini >= g} * Int =
+  let (keys, ql, rx, rl, gk, gl) = a
+  let kdl = fBe16{r}(rx, rl, 97)
+  if (fLe(24, kdl)) = 1 then
+    let kl = nameI 16
+    let (keys1, kek) = copyOO{q, kl}(keys, ql, 48, (newBuf[U8] kl), kl, 0, 16)
+    let ptl = nameI (aesSub(kdl, 8))
+    let (kek1, pt, uc) = aesUnwrap{kl, r, ptl}(kek, kl, rx, rl, 99, kdl, (newBuf[U8] ptl), ptl)
+    let kek2 = fillO{kl}(kek1, kl, 0, 16, (cvt U8 0))
+    if uc = 0 then
+      let (pt1, gk1, pc) = gtkParse{ptl, g}(pt, ptl, ptl, gk, gl)
+      let pt2 = fillO{ptl}(pt1, ptl, 0, ptl, (cvt U8 0))
+      ret (keys1, gk1, pc)
+    else
+      let pt3 = fillO{ptl}(pt, ptl, 0, ptl, (cvt U8 0))
+      ret (keys1, gk, (4 + uc))
+  else
+    ret (keys, gk, 6)

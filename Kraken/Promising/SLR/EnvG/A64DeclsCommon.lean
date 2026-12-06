@@ -84,6 +84,8 @@ def reresolve {σ : Type} (ds : Decls) : EvTree σ → EvTree σ
   | .store k x l v ret => .access ds l.addr l.bytes fun l' => .store k x l' v fun b => reresolve ds (ret b)
   | .rmw k nr l op ret => .access ds l.addr l.bytes fun l' => .rmw k nr l' op fun v => reresolve ds (ret v)
   | .fence k ret => .fence k fun u => reresolve ds (ret u)
+  | .devRead k p e vs ret => .devRead k p e vs fun v => reresolve ds (ret v)
+  | .devWrite k p e v ret => .devWrite k p e v fun u => reresolve ds (ret u)
 
 theorem map_access_reresolve {σ τ : Type} (f : σ → τ) (ds : Decls) (a : BitVec 64) (n : Nat)
     (k : Loc → EvTree σ) : (EvTree.access ds a n k).map f = EvTree.access ds a n fun l => (k l).map f := by
@@ -106,6 +108,10 @@ theorem map_reresolve {σ τ : Type} (f : σ → τ) (ds : Decls) :
     simp only [reresolve, map, map_access_reresolve]; congr 1; funext l; congr 1; funext v
     exact map_reresolve f ds (ret v)
   | .fence _ ret => by
+    simp only [reresolve, map]; congr 1; funext u; exact map_reresolve f ds (ret u)
+  | .devRead _ _ _ _ ret => by
+    simp only [reresolve, map]; congr 1; funext v; exact map_reresolve f ds (ret v)
+  | .devWrite _ _ _ _ ret => by
     simp only [reresolve, map]; congr 1; funext u; exact map_reresolve f ds (ret u)
 
 end EvTree
@@ -193,6 +199,8 @@ theorem accessFree_reresolve (ds : Decls) : ∀ t : EvTree σ, AccessFree t → 
   | .load .., h => h.elim
   | .store .., h => h.elim
   | .rmw .., h => h.elim
+  | .devRead .., h => h.elim
+  | .devWrite .., h => h.elim
 
 /-- `reresolve` keeps deterministic access. -/
 theorem detAccess_reresolve (ds : Decls) : ∀ t : EvTree σ, DetAccess t → DetAccess (t.reresolve ds)
@@ -209,6 +217,8 @@ theorem detAccess_reresolve (ds : Decls) : ∀ t : EvTree σ, DetAccess t → De
   | .rmw _ _ l _ _, _ => by
     show DetAccess (EvTree.access ds l.addr l.bytes _)
     unfold EvTree.access; split <;> trivial
+  | .devRead .., _ => trivial
+  | .devWrite .., _ => trivial
 
 /-- `reresolve` keeps the unconstrained single-access shape (any
 declarations). -/
@@ -234,6 +244,8 @@ theorem singleAccessS2_reresolve (ds : Decls) :
     unfold EvTree.access; split
     · exact ⟨trivial, fun v => accessFree_reresolve ds (ret v) (h.2 v)⟩
     · trivial
+  | .devRead .., h => h.elim
+  | .devWrite .., h => h.elim
 
 /-- `reresolve` keeps the `F` phase-1 shape (any declarations). -/
 theorem phase1ShapeF_reresolve (ds : Decls) (t : EvTree σ) (h : Phase1ShapeF t) :
@@ -275,6 +287,8 @@ theorem singleAccessS_reresolveS (hs : ds.StrictSized) {Lok : Prop} {Sok : Loc �
       rw [h']
     · exact ⟨h.1, fun v => accessFree_reresolve ds _ (h.2 v)⟩
     · trivial
+  | .devRead .., h => h.elim
+  | .devWrite .., h => h.elim
 
 theorem singleAccessS2_reresolveS (hs : ds.StrictSized) {Lok : Prop} {Sok : Loc → Val → Prop}
     {Rok : RmwKind → Loc → (Val → Option Val) → Prop} {D : Prop} :
@@ -301,6 +315,8 @@ theorem singleAccessS2_reresolveS (hs : ds.StrictSized) {Lok : Prop} {Sok : Loc 
       rw [h']
     · exact ⟨h.1, fun v => accessFree_reresolve ds _ (h.2 v)⟩
     · trivial
+  | .devRead .., h => h.elim
+  | .devWrite .., h => h.elim
 
 theorem phase1Shape_reresolve (hs : ds.StrictSized) {A : Arch} {t : EvTree σ} (h : Phase1Shape A t) :
     Phase1Shape A (t.reresolve ds) :=

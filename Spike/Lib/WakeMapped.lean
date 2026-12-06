@@ -26,6 +26,8 @@ import Spike.Lib.WakeKR
 import Spike.Lib.WakeM0
 import Spike.Lib.WakeW1
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeMapped
 
 open Kraken Kraken.Promising Kraken.Promising.AArch64 Scc.Sem Scc.Sem.A64 Scc.Sem.Kernel
@@ -64,7 +66,7 @@ theorem noTouch_of_K0 {Λ : Scc.Sem.Layout} {E : Entry} {t : Config isaLSE2 × K
 only locations `K0` maps off a system call; at wake's per-thread relations
 (`hPT0`, `hPT1`) and kernel relation (`hKR`), while the process runs. -/
 theorem hmapped_of {Q : WakeRel} {M : WakeM0.MSide Q.ι} {D : WakeW1.WSide Q.ι} {r0 r1 : Q.ι → Range}
-    (hPT0 : Q.PT0 = WakeM0.PT0 M) (hPT1 : Q.PT1 = WakeW1.PT1 D) (hKR : Q.KR = WakeKR.KR r0 r1)
+    (hPT0 : Q.PT0 = WakeM0.PT0 lbs M) (hPT1 : Q.PT1 = WakeW1.PT1 lbs D) (hKR : Q.KR = WakeKR.KR r0 r1)
     {Λ : Scc.Sem.Layout} {E : Entry}
     (hM : ∀ w s c, M.Mi w s c → abi.atSys s = false → ∀ e, isaLSE2.exec s = some e →
       ¬ Touches (fun l w => Kernel.mapped (K0 Λ) w l = false) e)

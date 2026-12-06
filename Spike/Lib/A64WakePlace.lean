@@ -168,7 +168,7 @@ def wc_main_rs : Scc.IR.Reg → Option Int
   | _ => none
 
 def wc_main_t0 : CoreTerm.Expr :=
-  (CoreTerm.Expr.let_ "t" (CoreTerm.Op.spawn "worker" (CoreTerm.At.var "p") (CoreLang.Ty.prod (CoreLang.Ty.ptr (CoreLang.Mode.pub) (CoreLang.Ty.int)) (CoreLang.Ty.tid)) []) (CoreTerm.Expr.tail "waitLoop" [] (CoreTerm.At.var "c") []))
+  (CoreTerm.Expr.let_ "t" (CoreTerm.Op.tcall (CoreTerm.Trusted.spawn) "worker" [] (CoreTerm.At.var "p") (CoreLang.Ty.prod (CoreLang.Ty.ptr (CoreLang.Mode.pub) (CoreLang.Ty.int)) (CoreLang.Ty.tid)) []) (CoreTerm.Expr.tail "waitLoop" [] (CoreTerm.At.var "c") []))
 
 def wc_main_t1 : CoreTerm.Expr :=
   (CoreTerm.Expr.let_ "o" (CoreTerm.Op.new (CoreTerm.At.var "z") (some (CoreLang.Ty.int))) (CoreTerm.Expr.let_ "c" (CoreTerm.Op.publish (CoreTerm.At.var "o")) (CoreTerm.Expr.let_ "p" (CoreTerm.Op.pair (CoreTerm.At.var "c") (CoreTerm.At.var "me")) wc_main_t0)))

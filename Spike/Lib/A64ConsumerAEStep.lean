@@ -181,7 +181,7 @@ theorem emit_stepAE {ab : Option (State → Prop)} (hP : HookOK P p) (hW : SrcOu
       · rw [Spike.Lib.HeapPres.heapUse_set (s' := { s with ths := s.ths.set! 0 th', trace := s.trace ++ [.out b.val] })
           h0 rfl rfl hna htl]
         exact allocInvAt_prom (allocInvAt_hold hai rfl rfl) (Kernel.readByte_prom hrb)
-      · rw [hna]; unfold TermRun.Cfg.n at hfr ⊢; rw [hs0] at hfr; simp only [set_one hs0]; exact hfr
+      · rw [hna]; exact hfr
     · -- a return: the row's return clause, its frame run
       obtain ⟨hok, hres, ht'⟩ := sysStep_write_retOk ht1 hcall (hwr' 1 buf n hcall) hsy
       obtain rfl : u = Kernel.retThread abi th r := Option.some.inj (hu.symm.trans ht')

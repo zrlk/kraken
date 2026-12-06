@@ -27,7 +27,7 @@ values and buffers `cs`, `bufs` move as `countsB` moves them (`csAfter`,
   by each construct (`NJB` carries it).
 
 Not here: the steps of `newBuf` and `xchgAt` (not local steps; their nodes
-use `EnvB.newBuf`, `EnvB.xchgAt` on the source step's environment and
+use `EnvB.newBufG`, `EnvB.xchgAt` on the source step's environment and
 memory), and calls (`EnvB.call`, `EnvB.ret` on the frames).
 -/
 
@@ -140,45 +140,6 @@ theorem ret {lc : List (String × LitV)} {fr : TermRun.Frame} {a : At} {t : Ty} 
     (hret : (litAt lc a).erase = shapeOf fr.ty) (hf : EnvB lits cs bufs L sm lsize fr.env) :
     EnvB ((fr.x, shapeOf fr.ty) :: lits) (unbuf fr.x cs) (unbuf fr.x bufs) L sm lsize ((fr.x, fr.ty, ws) :: fr.env) :=
   ⟨envSl_ret h he hret hf.1, hf.2.1.cons _ _ _, hf.2.2.cons _ _ _⟩
-
-/-- **`let x = newBuf n τ`** of an `elem2` element (`src_newBuf_stepZ`'s
-binding and memory), one thread's `k`-th label: the buffer joins `bufs` with
-its known count, its label joins `L`, the bound moves to `b + (k + 1)`; the
-sizes `lsize'` no smaller at `L`'s labels, holding the count at the new
-label. -/
-theorem newBuf {s : TermRun.St} {b k : Nat} (h : EnvB lits cs bufs L s.mem lsize env) (hm : MemB L s.mem (b + k))
-    {x : String} {n : At} {τ : Ty} {σs : List Ty} {ta : Ty} {ws : List TermRun.Word} {kk : Nat}
-    {us : List TermRun.Acc} (hn : TermRun.evalAt env n = some (ta, ws)) (hk : TermRun.numOf ws = some kk)
-    (he2 : elem2 τ = true) (hus : TermRun.accs (TermRun.close σs τ) = some us) (ini : Nat)
-    {lsize' : WeakMem.AllocLabel → Nat} (hz : ∀ l, L l → lsize l ≤ lsize' l)
-    (hkz : kk ≤ lsize' (TermRun.freshLabel b 1 0 k)) :
-    EnvB ((x, .loc) :: lits) (csAfter x cs (.newBuf n τ)) (bufsAfter x cs bufs (.newBuf n τ))
-        (fun l => L l ∨ l = TermRun.freshLabel b 1 0 k)
-        (TermRun.allocBuf (TermRun.freshLabel b 1 0 k) (kk * TermRun.nWords us)
-          (AllocSrc.newBufZero (TermRun.close σs τ)) s).1.mem lsize'
-        ((x, .refine (.loc .own (.array (.lit kk) (TermRun.close σs τ))) (.ini (.lit ini)),
-          [TermRun.cst (.loc ⟨TermRun.freshLabel b 1 0 k, 0⟩ 0)]) :: env) ∧
-      MemB (fun l => L l ∨ l = TermRun.freshLabel b 1 0 k)
-        (TermRun.allocBuf (TermRun.freshLabel b 1 0 k) (kk * TermRun.nWords us)
-          (AllocSrc.newBufZero (TermRun.close σs τ)) s).1.mem (b + (k + 1)) := by
-  obtain ⟨hF, -⟩ := hm.2.fresh
-  have hcm : ∀ sa, HasCell s.mem sa → HasCell (TermRun.allocBuf (TermRun.freshLabel b 1 0 k)
-      (kk * TermRun.nWords us) (AllocSrc.newBufZero (TermRun.close σs τ)) s).1.mem sa :=
-    fun sa hc => hc.allocBuf _ _ _
-  have hL : ∀ l, L l → L l ∨ l = TermRun.freshLabel b 1 0 k := fun _ hl => Or.inl hl
-  have hH := heapLit_allocBuf_elem2 (n := kk * TermRun.nWords us) hm.1 hF (elem2_close (σs := σs) he2)
-  refine ⟨⟨(h.1.mono fun _ _ => SlP.mono hL hcm).cons (SliceL.loc _), ?_, h.2.2.cons x _ _⟩,
-    hH, hm.2.allocBuf _ _⟩
-  cases hc : constOf cs n with
-  | none =>
-    simp only [bufsAfter, hc]
-    exact (h.2.1.mono hL hcm hz).cons x _ _
-  | some k' =>
-    obtain ⟨w, rfl, hw⟩ := h.2.2.constOf hc hn
-    simp only [TermRun.numOf, hw, Option.some.injEq] at hk
-    subst hk
-    simp only [bufsAfter, hc]
-    exact sBufs_newBuf h.2.1 x he2 hus _ hz hkz
 
 /-- **`let x = xchgAt b i v`** (`src_xchgAt_step`'s binding and memory): the
 old word at `.leaf none`, the stored number pushed at a label of `L`. -/
@@ -406,7 +367,7 @@ theorem NJB.asLanes {x : String} {sg : Bool} {w : Wd} {n : Nat} {e : Expr} {s : 
   have hw : WordsRep lbl (opdVal rs sl) [TermRun.cst (.num (n % TermRun.W64))] [.one (.imm (UInt64.ofNat n))] := by
     refine ⟨⟨n, ?_, ?_⟩, trivial⟩
     · rw [Spike.Lib.Form.opdVal_imm]; simp [Nat.mod_eq_of_lt hn]
-    · simp [TermRun.cst, Promises.TVal.mk0, ValRep, TermRun.W64, Nat.mod_eq_of_lt hn, hn]
+    · simp [TermRun.cst, Promises.TVal.mk0, ValRep, Scc.Sem.ValRepT, TermRun.W64, Nat.mod_eq_of_lt hn, hn]
   obtain ⟨hr3, hj3⟩ := hj.step hst rfl hw (fun _ _ _ _ _ _ => rfl)
   refine ⟨_, hr.trans hr3, hj3, hnum.cons rfl (NumL.of_all fun w' hw' => ?_),
     hb.cons (SliceL.leaf _ _) (by rintro _ (h | h) <;> cases h) (by intro _ _ h; cases h), hm,

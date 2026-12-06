@@ -50,24 +50,64 @@ theorem firstBad_none (ms : List Proto) (h : firstBad ms = none) : robustOK ms =
   have := List.find?_eq_none.mp h P hP
   simpa using this
 
-/-- `main`'s start (`TermStartW.startW p cap`), for every architecture, initial resources and thread capacity, on
+/-- The companion of `MainInst` over `machineH` runs (`machineE` plus havoc moves of device cells). -/
+def MainInst_H (p : Prog) : Prop :=
+  ∀ (arch : Arch) (Init : TermSound.Res),
+    TermMain.ObligationsFX p Promises.Knobs.all arch
+      (fun c c' => TrustedStep p Promises.Knobs.all arch c c' ∨ Ext p Promises.Knobs.all arch c c') Init
+      (fun _ => True) (TermStartW.startW p) →
+    TermMain.InitOK p Promises.Knobs.all arch Init (fun _ => True) (TermStartW.startW p) →
+    (∀ (r : LRun (TermLiveCert.machineH p Promises.Knobs.all arch).L), (TermLiveCert.machineH p Promises.Knobs.all arch).Run r →
+      r.cfg 0 = TermStartW.startW p →
+      ∀ m i b n P, TouchesW (r.cfg m) i b → ¬ (hvI p Promises.Knobs.all arch Init).heldAt (r.cfg m) b n P) ∧
+    (∀ (r : LRun (TermLiveCert.machineH p Promises.Knobs.all arch).L) (D : Nat → Option Nat),
+      (TermLiveCert.machineH p Promises.Knobs.all arch).Run r → r.cfg 0 = TermStartW.startW p →
+      ¬ InducedW (TermLiveCert.machineH p Promises.Knobs.all arch) (hvI p Promises.Knobs.all arch Init) r D)
+
+theorem mainInst_H (p : Prog) (h : robustOK (protosOf p) = true) : MainInst_H p := by
+  intro arch Init O h0
+  have S := setting_of_startW (k := Promises.Knobs.all) O rfl h0
+  have R := progRobustPwf_of_robustOK _ h
+  exact ⟨robust_touchedFree_thm_H p _ arch Init _ S R, no_induced_livelock_robust2_thm_H p _ arch Init _ S R⟩
+
+/-- The companion of `ScenInst` over `machineH` runs (`machineE` plus havoc moves of device cells). -/
+def ScenInst_H (p : Prog) (kids : List TermSpawn.Kid) : Prop :=
+  ∀ (arch : Arch) (Init : TermSound.Res) (c0 : Cfg),
+    TermMain.ObligationsFX p Promises.Knobs.all arch
+      (fun c c' => TrustedStep p Promises.Knobs.all arch c c' ∨ Ext p Promises.Knobs.all arch c c') Init
+      (fun _ => True) c0 →
+    ScenarioStartK p Promises.Knobs.all arch Init kids c0 →
+    ∀ (r : LRun (TermLiveCert.machineH p Promises.Knobs.all arch).L) (D : Nat → Option Nat),
+      (TermLiveCert.machineH p Promises.Knobs.all arch).Run r → r.cfg 0 = c0 →
+      ¬ InducedW (TermLiveCert.machineH p Promises.Knobs.all arch) (hvI p Promises.Knobs.all arch Init) r D
+
+theorem scenInst_H (p : Prog) (kids : List TermSpawn.Kid) (h : robustOK (protosOf p ++ kidProtos kids) = true) :
+    ScenInst_H p kids := by
+  intro arch Init c0 O hS
+  exact no_induced_livelock_robust2_scenario_H p _ arch Init kids c0 ⟨O, hS⟩ (progRobustPwf_of_robustOK _ h)
+
+#guard robustChk mutexP == false
+#guard robustChk seqP == false
+
+
+/-- `main`'s start (`TermStartW.startW p`), for every architecture and initial resources, on
 the default machine, under the standard obligations: (1) no thread ever accesses a protocol word in a held state;
 (2) no held-word-induced livelock. -/
 def MainInst (p : Prog) : Prop :=
-  ∀ (arch : Arch) (Init : TermSound.Res) (cap : Nat),
+  ∀ (arch : Arch) (Init : TermSound.Res),
     TermMain.ObligationsFX p Promises.Knobs.all arch
-      (fun c c' => Spawn p Promises.Knobs.all arch cap c c' ∨ Ext p Promises.Knobs.all arch c c') Init
-      (fun _ => True) (TermStartW.startW p cap) →
-    TermMain.InitOK p Promises.Knobs.all arch Init (fun _ => True) (TermStartW.startW p cap) →
+      (fun c c' => TrustedStep p Promises.Knobs.all arch c c' ∨ Ext p Promises.Knobs.all arch c c') Init
+      (fun _ => True) (TermStartW.startW p) →
+    TermMain.InitOK p Promises.Knobs.all arch Init (fun _ => True) (TermStartW.startW p) →
     (∀ (r : LRun (machineE p Promises.Knobs.all arch).L), (machineE p Promises.Knobs.all arch).Run r →
-      r.cfg 0 = TermStartW.startW p cap →
+      r.cfg 0 = TermStartW.startW p →
       ∀ m i b n P, TouchesW (r.cfg m) i b → ¬ (hvI p Promises.Knobs.all arch Init).heldAt (r.cfg m) b n P) ∧
     (∀ (r : LRun (machineE p Promises.Knobs.all arch).L) (D : Nat → Option Nat),
-      (machineE p Promises.Knobs.all arch).Run r → r.cfg 0 = TermStartW.startW p cap →
+      (machineE p Promises.Knobs.all arch).Run r → r.cfg 0 = TermStartW.startW p →
       ¬ InducedW (machineE p Promises.Knobs.all arch) (hvI p Promises.Knobs.all arch Init) r D)
 
 theorem mainInst (p : Prog) (h : robustOK (protosOf p) = true) : MainInst p := by
-  intro arch Init cap O h0
+  intro arch Init O h0
   have S := setting_of_startW (k := Promises.Knobs.all) O rfl h0
   have R := progRobustPwf_of_robustOK _ h
   exact ⟨robust_touchedFree_thm p _ arch Init _ S R, no_induced_livelock_robust2_thm p _ arch Init _ S R⟩
@@ -77,7 +117,7 @@ on the default machine, under the standard obligations: no held-word-induced liv
 def ScenInst (p : Prog) (kids : List TermSpawn.Kid) : Prop :=
   ∀ (arch : Arch) (Init : TermSound.Res) (c0 : Cfg),
     TermMain.ObligationsFX p Promises.Knobs.all arch
-      (fun c c' => Spawn p Promises.Knobs.all arch c0.cap c c' ∨ Ext p Promises.Knobs.all arch c c') Init
+      (fun c c' => TrustedStep p Promises.Knobs.all arch c c' ∨ Ext p Promises.Knobs.all arch c c') Init
       (fun _ => True) c0 →
     ScenarioStartK p Promises.Knobs.all arch Init kids c0 →
     ∀ (r : LRun (machineE p Promises.Knobs.all arch).L) (D : Nat → Option Nat),
@@ -89,12 +129,11 @@ theorem scenInst (p : Prog) (kids : List TermSpawn.Kid) (h : robustOK (protosOf 
   intro arch Init c0 O hS
   exact no_induced_livelock_robust2_scenario p _ arch Init kids c0 ⟨O, hS⟩ (progRobustPwf_of_robustOK _ h)
 
-#guard robustChk mutexP == false
-#guard robustChk seqP == false
-
 end SceProof
 
 #print axioms SceProof.progRobustPwf_of_robustOK
 #print axioms SceProof.firstBad_none
 #print axioms SceProof.mainInst
 #print axioms SceProof.scenInst
+#print axioms SceProof.mainInst_H
+#print axioms SceProof.scenInst_H

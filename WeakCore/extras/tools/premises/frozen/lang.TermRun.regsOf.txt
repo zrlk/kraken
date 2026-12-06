@@ -1,0 +1,6 @@
+TermRun.Word : Type
+TermRun.cst : WeakMem.Val → TermRun.Word
+TermRun.regsOf : TermRun.Word → TermRun.Word → TermRun.Word → WeakMem.Reg → TermRun.Word
+  := fun r0 r1 r2 r => if r = 0 then r0 else if r = 1 then r1 else if r = 2 then r2 else TermRun.cst (WeakMem.Val.num 0)
+WeakMem.Reg : Type
+WeakMem.Val.num : Nat → WeakMem.Val

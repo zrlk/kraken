@@ -1,0 +1,23 @@
+CoreLang.Clause2 : Type
+CoreLang.Proto2 : Type
+CoreLang.Proto2.clauses : CoreLang.Proto2 → List CoreLang.Clause2
+CoreLang.Proto2.epoch : CoreLang.Proto2 → Bool
+CoreLang.Proto2.robust : CoreLang.Proto2 → Bool
+CoreLang.Proto2.trans : CoreLang.Proto2 → List (Nat × Nat × Option Int × Option Int)
+CoreTerm.enumFrom : {α : Type} → List α → Nat → List (Nat × α)
+CoreTerm.epochOK2 : CoreLang.Proto2 → Bool
+CoreTerm.heldStates2 : CoreLang.Proto2 → List Nat
+CoreTerm.overlap2 : CoreLang.Clause2 → CoreLang.Clause2 → Bool
+CoreTerm.pwf2 : CoreLang.Proto2 → Bool
+  := fun P =>
+  (((CoreTerm.enumFrom P.clauses 0).all fun x =>
+          match x with
+          | (i, a) =>
+            (CoreTerm.enumFrom P.clauses 0).all fun x =>
+              match x with
+              | (j, b) => decide (j ≤ i) || !CoreTerm.overlap2 a b) &&
+        P.trans.all fun x =>
+          match x with
+          | (a, b, fst, snd) => decide (a < P.clauses.length) && decide (b < P.clauses.length)) &&
+      (!P.robust || (CoreTerm.heldStates2 P).isEmpty) &&
+    (!P.epoch || CoreTerm.epochOK2 P)

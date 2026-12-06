@@ -16,6 +16,8 @@ No new invariant is introduced here. No absolute address appears in a statement 
 -/
 import Spike.Lib.A64HelloMainWcL1P
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.JpInh
 
 variable {asm : String}
@@ -87,7 +89,7 @@ set_option hygiene false in
 local notation "Ly" => RuntimeLayout.ofPlaceW hpw IH
 
 set_option hygiene false in
-local notation "FR" => Spike.Lib.HelloRdCf.frH c0S.env
+local notation "FR" => Spike.Lib.HelloRdCf.frH (c0S lbs).env
 
 set_option hygiene false in
 local notation "TOP" => Spike.Lib.A64.Flow.Ret0.stacksA (Ly).lab + 0#64 + 16384#64
@@ -96,26 +98,26 @@ set_option hygiene false in
 local notation "TV" => UInt64.ofBitVec (Spike.Lib.A64.Flow.Ret0.pinA (Ly).lab + 0#64 + 8#64)
 
 set_option hygiene false in
-local notation "J'" => rdJH (Ly).lab (JS (Ly) 0#64 c0S)
+local notation "J'" => rdJH (Ly).lab (JS (Ly) 0#64 (c0S lbs))
 
 set_option hygiene false in
-local notation "MSU" => msUH (asm := asm) hpw i0 E rd I ls [FR]
+local notation "MSU" => msUH lbs (asm := asm) hpw i0 E rd I ls [FR]
 
 set_option hygiene false in
-local notation "LBL" => Spike.Lib.A64ConsumerA.upd (Spike.Lib.WakeLoadT.L0T (Ly).Λ) l b
+local notation "LBL" => Spike.Lib.A64ConsumerA.upd (Spike.Lib.WakeLoadT.L0T lbs (Ly).Λ) l b
 
 /-- **Level 1's `wc_rodata` invariants inhabited at every landing it starts from** (module doc): at the root's
 choices (`Level1I`'s `.sp0` invariant, `hW_L1`'s `jP'` … `jRet` at `upd (L0T Λ) l b`), chained by the source's
 steps from `.sp0`. -/
 theorem chain_of_rdLandH {p : Prog} {P : Prop} (hP : P) {l : WeakMem.AllocLabel} {b n : Nat} {s : State} {c : Ctl}
-    (h : RdLandH (asm := asm) hpw i0 E rd I ls (fun σC => mRdJ0 (J') σC) l b n s c) :
+    (h : RdLandH lbs (asm := asm) hpw i0 E rd I ls (fun σC => mRdJ0 (J') σC) l b n s c) :
     ∃ (σC σ : FAS) (c0 c1 c2 c3 c4 c5 c6 c7 : Ctl),
       JpT (JpL (R := swR (TOP) (-helloLsw) 0) (MSU) (Ly).lab (mRdJ0 (J') σC) (mRdJ0 (J') σC) l b n) (TV) σ c0 ∧
       LocalRun p c0 c1 ∧ jP' (LBL) l σ c1 ∧ jX1 (LBL) l σ c2 ∧ jC2 (LBL) l σ c3 ∧ LocalRun p c3 c4 ∧
       jC2' (LBL) l σ c4 ∧ jX3 (LBL) l σ c5 ∧ jC4 (LBL) l σ c6 ∧ FenceRun p P .st c6 c7 ∧ jRet (LBL) l σ c7 := by
   obtain ⟨σC, σ, c0, hj⟩ := Spike.Lib.A64.HelloPh.MainWcL1P.jpT_of_rdLandH hpw i0 h
   obtain ⟨c1, c2, c3, c4, c5, c6, c7, h⟩ :=
-    chain_of_jpT (p := p) (L0 := Spike.Lib.WakeLoadT.L0T (Ly).Λ) hP
+    chain_of_jpT (p := p) (L0 := Spike.Lib.WakeLoadT.L0T lbs (Ly).Λ) hP
       Spike.Lib.A64.HelloPh.RdJpL.rdJH_rdCN hj
   exact ⟨σC, σ, c0, c1, c2, c3, c4, c5, c6, c7, hj, h⟩
 

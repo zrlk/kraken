@@ -25,9 +25,13 @@
 # `md5sum < crossset.spec`).  The draft's .version and .layout (written by every run) must be the set's line in
 # sets/toolchains.txt.  python3 is required on every run once a non-default set is listed.
 set -u
+# locale: every checksum list below follows the glob order, and no comparison may depend on the caller's
+# locale; C = byte order.  PYTHONUTF8 keeps the python helpers on UTF-8 under C.
+export LC_ALL=C PYTHONUTF8=1
+unset LANGUAGE
 # (guard tool fix) tool errors: rc 2, never reported as unchanged or as a meaning change
 gerr() { echo "GUARD ERROR: $*"; echo "GUARD ERROR: the premise check did not complete; a premise meaning change cannot be excluded"; exit 2; }
-# (M0) strict lang roots: an absent root fails unless listed in lang_absent_ok.txt
+# strict lang roots: an absent root fails unless listed in lang_absent_ok.txt
 export WM_GUARD_STRICT=1
 # (per-toolchain sets) the non-default sets listed in sets/toolchains.txt
 other_sets() { [ -f sets/toolchains.txt ] && awk -F'\t' '!/^#/ && NF == 3 && $1 != "." { print $1 }' sets/toolchains.txt; }
@@ -51,7 +55,7 @@ sets_approve_pre() {
     [ -f "$d/.layout" ] && [ -n "$tl" ] && [ "$(cat "$d/.layout")" = "$tl" ] \
       || { echo "FAIL: not approved: the $n draft was not rendered in the layout listed for $s (.layout)"; return 1; }
     [ -f "$d/crossset.spec" ] || { echo "FAIL: not approved: the $n draft has no crossset.spec (put the set's spec next to the draft)"; return 1; }
-    got=$(cd "$d" && md5sum *.txt | md5sum | cut -c1-32):$(md5sum < "$d/crossset.spec" | cut -c1-32)
+    got=$(cd "$d" && md5sum -- *.txt | md5sum | cut -c1-32):$(md5sum < "$d/crossset.spec" | cut -c1-32)
     want=$(printf '%s\n' ${WM_EXPECT_SETS:-} | awk -F= -v n="$n" '$1 == n { print $2 }')
     echo "set $n: expected ${want:-<unset>}, draft $got"
     [ -n "$want" ] && [ "$want" = "$got" ] || { echo "FAIL: not approved: WM_EXPECT_SETS has no matching <texts>:<spec> checksum for $n"; return 1; }
@@ -71,13 +75,13 @@ sets_freeze() {
     n=$(basename "$s"); d=$WM_APPROVE_SETS_DIR/$n
     rm -rf "$s/frozen"; mkdir -p "$s/frozen"; cp "$d"/*.txt "$s/frozen/"
     cp "$d/crossset.spec" "$s/crossset.spec"
-    (cd "$s/frozen" && md5sum *.txt) > "$s/premises.md5"
+    (cd "$s/frozen" && md5sum -- *.txt) > "$s/premises.md5"
     m=$(md5sum < "$s/premises.md5" | cut -c1-32):$(md5sum < "$s/crossset.spec" | cut -c1-32)
     echo "$(date -u +%FT%TZ) SET $s $m ($WM_APPROVE_PREMISES)" >> approvals.log
     echo "froze set $s: $m"
   done
 }
-# (M0) approval preconditions: bodyloss vs the pre-M0 baseline, and the expected new-set md5
+# approval preconditions: bodyloss vs the pre-striping baseline, and the expected new-set md5
 m0_approve_pre() {
   for f in bodyloss.py bodyloss_allow.txt bodyloss_base/premises.md5; do
     if [ ! -f "$f" ]; then echo "FAIL: not approved: tools/premises/$f is missing (approval precondition)"; return 1; fi
@@ -98,7 +102,7 @@ m0_approve_pre() {
   fi
   sets_approve_pre
 }
-# (M0) keep the precondition output: every approval attempt -> approvals_detail/<UTC>.txt (also printed)
+# keep the precondition output: every approval attempt -> approvals_detail/<UTC>.txt (also printed)
 m0_approve_logged() {
   local det rc
   mkdir -p approvals_detail
@@ -118,7 +122,7 @@ OLEANS=$(cd "$OLEANS" && pwd)
 LEAN=${WM_LEAN:-$HOME/.elan/bin/lean}
 cd "$(dirname "$0")"
 OUT=${OLEANS}/premises.out
-rm -rf "$OUT" "$OLEANS/premises.new.md5"
+rm -rf "$OUT" "$OLEANS/premises.new.md5" "$OUT.sigonly"   # a fresh census per run (CheckPremises writes $OUT.sigonly)
 # (per-toolchain sets) the frozen set is selected by the full `lean --version` line (exact match, commit hash included)
 # and the layout of the run (premises.out/.layout), after the elaboration; the toolchain is checked here already
 SD=.
@@ -180,7 +184,25 @@ fi
 while IFS= read -r f; do [ -s "$OUT/$f" ] || gerr "$OUT/$f (listed in .expected) is missing or empty"; done < "$OUT/.expected"
 X=$(ls "$OUT" | grep '\.txt$' | grep -vxF -f "$OUT/.expected" | head -1)
 [ -z "$X" ] || gerr "$OUT/$X is not listed in $OUT/.expected"
-( cd "$OUT" && md5sum *.txt ) > "$OLEANS/premises.new.md5" || gerr "md5sum over $OUT failed"
+( cd "$OUT" && md5sum -- *.txt ) > "$OLEANS/premises.new.md5" || gerr "md5sum over $OUT failed"
+# census of the constants that the texts print by signature only (CheckPremises writes $OUT.sigonly with each
+# constant's kind from the environment; sigonly.py compares it): a definition not
+# listed in sigonly_allow.txt fails (rc 1) until it gets a language root or a line there, in the same change and
+# under its approval token; skipped where the census files are absent (an exported tree does not carry them)
+if [ -f sigonly.py ] && [ -f sigonly_allow.txt ]; then
+  [ -s "$OUT.sigonly" ] || gerr "$CP wrote no signature-only census $OUT.sigonly (or an empty one): the census check did not run"
+  SL=$OLEANS/sigonly.log
+  python3 sigonly.py "$OUT.sigonly" sigonly_allow.txt --write "$OLEANS/sigonly.census.txt" > "$SL" 2>&1; rc=$?
+  case $rc in
+    0) tail -1 "$SL" ;;
+    1) grep -v ' listed, not in this census' "$SL" | tail -12
+       echo "FAIL: a stop-module definition is printed by signature only and is not in sigonly_allow.txt (census of this run: $OLEANS/sigonly.census.txt); give it a language root or list it"
+       exit 1 ;;
+    *) tail -4 "$SL"; gerr "sigonly.py could not take the census (rc $rc)" ;;
+  esac
+else
+  echo "signature-only census: skipped (no sigonly.py and sigonly_allow.txt here)"
+fi
 printf '%s\n' "$V" > "$OUT/.version" || gerr "cannot write $OUT/.version"
 # (per-toolchain sets) the layout of this run (written by CheckPremises.freeze) and the set of (toolchain, layout)
 L=$(cat "$OUT/.layout" 2>/dev/null)
@@ -192,7 +214,7 @@ if [ -f sets/toolchains.txt ]; then
   echo "premise set: $SD ($( [ -f "$SD/premises.md5" ] && md5sum < "$SD/premises.md5" | cut -c1-32 || echo 'no premises.md5'); lean: $V; layout: $L)"
 fi
 if [ ! -f premises.md5 ]; then
-  # (M0) freezing a baseline is a re-freeze: token + expected md5 + bodyloss, logged
+  # freezing a baseline is a re-freeze: token + expected md5 + bodyloss, logged
   if [ -z "${WM_APPROVE_PREMISES:-}" ] || [ -z "${WM_EXPECT_PREMISES:-}" ]; then
     echo "FAIL: no premises.md5: freezing a baseline needs WM_APPROVE_PREMISES and WM_EXPECT_PREMISES"; exit 1
   fi
@@ -202,7 +224,9 @@ if [ ! -f premises.md5 ]; then
   echo "no premises.md5: freezing baseline"; cp "$OLEANS/premises.new.md5" premises.md5
   rm -rf frozen; cp -r "$OUT" frozen; rm -f frozen/.expected frozen/.version frozen/.layout; sets_freeze; exit 0
 fi
-if diff -q "$SD/premises.md5" "$OLEANS/premises.new.md5" > /dev/null; then
+# compare the lists sorted by name: the stored order (e.g. an older locale's glob order) carries no meaning
+srt() { LC_ALL=C sort -k2,2 "$1"; }
+if diff -q <(srt "$SD/premises.md5") <(srt "$OLEANS/premises.new.md5") > /dev/null; then
   if [ "$SD" = . ] && [ -n "${WM_APPROVE_PREMISES:-}" ] && [ -n "${WM_APPROVE_SETS_DIR:-}" ]; then
     # (per-toolchain sets) the default text is unchanged; freeze the other sets' drafts (the first freeze of a set, or a re-render)
     m0_approve_logged sets_approve_pre || exit 1
@@ -211,8 +235,8 @@ if diff -q "$SD/premises.md5" "$OLEANS/premises.new.md5" > /dev/null; then
   fi
   echo "premises: meaning unchanged ($(wc -l < "$SD/premises.md5") finals/premises; set $SD $(md5sum < "$SD/premises.md5" | cut -c1-32))"; exit 0
 fi
-echo "PREMISE MEANING CHANGED:"; diff "$SD/premises.md5" "$OLEANS/premises.new.md5" | awk '/^[<>]/{print "  "$0}'
-for f in $(diff "$SD/premises.md5" "$OLEANS/premises.new.md5" | awk '/^>/{print $3}'); do
+echo "PREMISE MEANING CHANGED:"; diff <(srt "$SD/premises.md5") <(srt "$OLEANS/premises.new.md5") | awk '/^[<>]/{print "  "$0}'
+for f in $(diff <(srt "$SD/premises.md5") <(srt "$OLEANS/premises.new.md5") | awk '/^>/{print $3}'); do
   echo "--- $f"; diff "$SD/frozen/$f" "$OUT/$f" | head -40
 done
 if [ -n "${WM_APPROVE_PREMISES:-}" ]; then

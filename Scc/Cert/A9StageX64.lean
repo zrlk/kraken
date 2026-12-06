@@ -276,7 +276,7 @@ def frameOfK (areas : List (Scc.IR.Sym × Nat)) (f : Scc.IR.Func) : Frame :=
   let regs := dedupK (regsAll f) [] []
   let n := regs.length
   { fn := f.name, slots := regs.zipIdx, size := (8 * n + 15) / 16 * 16 + 8 * outWords areas f,
-    inArea := ((areas.find? (·.1 == f.name)).map (·.2)).getD 0 }
+    inArea := ((areas.find? (·.1 == f.name)).map (·.2)).getD 0, devRegs := f.devRegs }
 
 theorem frameOfK_eq (areas : List (Scc.IR.Sym × Nat)) (f : Scc.IR.Func) : frameOfK areas f = frameOf areas f := by
   simp only [frameOfK, frameOf, regsAll, dedupK_nil]

@@ -1,6 +1,8 @@
 -- Conditional form: both results hold given the run's facts at the node; the invariant is proved, not assumed.
 import Spike.Lib.X64HelloRootL0X
 
+variable {lbs : Nat}
+
 /-!
 # `hello.w` on x86-64: level 0's context and counter-add landing at the self words are inhabited
 
@@ -74,11 +76,11 @@ set_option hygiene false in
 local notation "LBL" => (_root_.Executable.labels (Ly).exe).label
 
 set_option hygiene false in
-local notation "FR" => Spike.Lib.X64HelloRdCf.frH c0S.env
+local notation "FR" => Spike.Lib.X64HelloRdCf.frH (c0S lbs).env
 
 set_option hygiene false in
 /-- `wc_rodata`'s caller's entry invariant at `scc_rt_main`'s region `RS helloLsw v`. -/
-local notation "J'" => fun v : BitVec 64 => rdJH (Ly).lab (RS helloLsw v) (JS (Ly) 0#64 c0S)
+local notation "J'" => fun v : BitVec 64 => rdJH (Ly).lab (RS helloLsw v) (JS (Ly) 0#64 (c0S lbs))
 
 set_option hygiene false in
 /-- main's thread pointer. -/
@@ -89,16 +91,16 @@ local notation "TV" => tpOf (tcbS (Ly))
 at the memory side `refHg … OX [FR]`, with main's thread pointer and the child's stack unmapped, is in
 `CtxU (CtxRdHg … OX)` at the frames `[FR]`. -/
 theorem ctxU_OX_inh (hc : Spike.Lib.X64.Rt.CtrZ o) (v : BitVec 64) (m0 : MachineData) (σC : FAS) (q : Call)
-    (hq : q.OK (refHg (asm := asm) hpw i0 E rd ls (OX) [FR]) (Ly).lab)
+    (hq : q.OK (refHg lbs (asm := asm) hpw i0 E rd ls (OX) [FR]) (Ly).lab)
     (hra : q.ra = ((Ly).lab ".Lwc_rodata.x0").toBitVec) (s : State) (c : Spike.Lib.Ctl)
     (hAt : At (Ly).exe (Ly).endPc (aR (mR (RS helloLsw v)))
       (fun m => mF (RS helloLsw v) (FS (Ly) (RS0) helloLsw 0#64 v) m0 σC m ∧
         CallerCells (mR (RS helloLsw v)) (-48) (-160) 8 m ∧
-        RdCtx (refHg (asm := asm) hpw i0 E rd ls (OX) [FR]) (Ly).lab (mR (RS helloLsw v))
+        RdCtx (refHg lbs (asm := asm) hpw i0 E rd ls (OX) [FR]) (Ly).lab (mR (RS helloLsw v))
           (mRdJ0 ((J') v) σC) (mRdJ0 ((J') v) σC) q m)
-      (N (Ly).lab (refHg (asm := asm) hpw i0 E rd ls (OX) [FR]) q .rmw) s c)
+      (N (Ly).lab (refHg lbs (asm := asm) hpw i0 E rd ls (OX) [FR]) q .rmw) s c)
     (htp : TP (TV) s) (hu : U (R1) s) :
-    CtxU hpw i0 (CtxRdHg (asm := asm) hpw i0 E rd ls (OX)) s c [FR] :=
+    CtxU hpw i0 (CtxRdHg lbs (asm := asm) hpw i0 E rd ls (OX)) s c [FR] :=
   ⟨Spike.Lib.X64.HelloPh.LandRU.hctx_rdRHg hpw i0 E rd ls (OX) hc rfl v m0 σC q hq hra s c hAt htp, hu⟩
 
 set_option hygiene false in
@@ -107,7 +109,7 @@ set_option hygiene false in
 `U r1Of` and main's thread pointer. -/
 local notation "ANT" => fun (fs : List TermRun.Frame) (s : State) (c : Spike.Lib.Ctl) =>
   ∃ (ms0 : MemSide isa) (R : Spike.Lib.Region) (F : MachineData → Prop) (q : Call),
-    ms0 = { refHg (asm := asm) hpw i0 E rd ls (OX) fs with xa := ms0.xa } ∧ GcRdH hpw i0 fs ms0 R F q ∧
+    ms0 = { refHg lbs (asm := asm) hpw i0 E rd ls (OX) fs with xa := ms0.xa } ∧ GcRdH lbs hpw i0 fs ms0 R F q ∧
       CtrOkS ms0 (LBL) R F q ∧ At (Ly).exe (Ly).endPc R F (N (LBL) ms0 q .c2) s c ∧ U (R1) s ∧ TP (TV) s
 
 /-- **Non-vacuity: the antecedent of `HLandRdUg … OX` is reached**: from every state of the root's level-0 context
@@ -116,11 +118,11 @@ add's row (`RootUL.ctrRow_ofFTU`, the landing clause the antecedent itself) land
 theorem landRdUg_OX_inh (hpa : Scc.Sem.X64.cellsOf asm = some o.prog)
     (hhp : Scc.Sem.X64.cellsOf asm = some SccCode.helloCells)
     {s : State} {c : Spike.Lib.Ctl} {fs : List TermRun.Frame}
-    (hC : CtrAtF (refHg (asm := asm) hpw i0 E rd ls (OX)) (Ly).exe (Ly).endPc (GcRdH hpw i0) s c fs)
+    (hC : CtrAtF (refHg lbs (asm := asm) hpw i0 E rd ls (OX)) (Ly).exe (Ly).endPc (GcRdH lbs hpw i0) s c fs)
     (htp : TP (TV) s) (hu : U (R1) s) :
-    Spike.Lib.X64ConsumerA.CtrRow (refHg (asm := asm) hpw i0 E rd ls (OX) fs)
+    Spike.Lib.X64ConsumerA.CtrRow (refHg lbs (asm := asm) hpw i0 E rd ls (OX) fs)
       (fun s' c' => Spike.Lib.X64ConsumerA.PendA helloSrc (fun _ _ s c fs => (ANT) fs s c)
-        (Spike.Lib.X64WakeLoadT.L0T (Ly).Λ) (Spike.Lib.X64WakeLoadT.ls0T ls) s' c' fs) s c := by
+        (Spike.Lib.X64WakeLoadT.L0T lbs (Ly).Λ) (Spike.Lib.X64WakeLoadT.ls0T lbs ls) s' c' fs) s c := by
   haveI := (Ly).valid
   obtain ⟨hp, hend, hin⟩ := Spike.Lib.X64.HelloPh.LandR.hcode_H hpw i0 hpa hhp
   exact Spike.Lib.X64.HelloPh.RootUL.ctrRow_ofFTU hp hend hin (fun _ => rfl)

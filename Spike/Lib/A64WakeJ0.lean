@@ -109,7 +109,7 @@ theorem wake_wc_entry_segJm {p : Prog} {lbl : WeakMem.AllocLabel → Option Nat}
       (wJ0 (wNC (_root_.Executable.labels exe).label Jm).J σC))
     (hlim : ∀ σ c, Jm σ c → LimOk ms F0 exe endPc (tcbA σ.regs 8) (σ.regs.SP.toBitVec - (128 : Int64).toBitVec))
     (hq : ∀ σ c, Jm σ c → ∃ q : Call, q.OKB ms (_root_.Executable.labels exe).label ∧ q.c0 = c ∧
-      q.h = 256#64 ∧ q.k = 1#64 ∧ q.u ms = 2#64)
+      q.h = 263#64 ∧ q.k = 1#64 ∧ q.u ms = 2#64)
     (hmem0 : ∀ q : Call, q.OKB ms (_root_.Executable.labels exe).label → ∀ a : BitVec 64,
       (a = BitVec.ofNat 64 ms.ctr ∨ ∃ o, o + ms.units q.n q.τ ≤ ms.cells ∧ a.toNat = q.hdrAt ms o) →
       ∀ m, F0 m → Mem.loadInt m.dmem a 8 = none)

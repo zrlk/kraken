@@ -1,7 +1,7 @@
 /-
 **hello.w's buffer label** (x86-64; the twin of `Spike/Lib/HelloOkW.lean`, its live part).
 
-- `lBH := freshLabel 0 2 0 1` (`= 2`): rodata runs on thread 0 of `setupStartT 2` (`lbase = 0`, stripe `n = 2`,
+- `lBH lbs := freshLabel lbs 1 0 1`: rodata runs on thread 0 of `setupStartT lbs` (`lbase = lbs`, stripe width `n = 1`,
   one allocation made, the `ThreadId` box), and its `newBuf` is the thread's first allocation after the box.
 
 **Where this differs from AArch64**: only `lBH` is restated. A64's `okH` record facts (`okH_okW`, `okH_buf`,
@@ -13,8 +13,8 @@ import WeakCore.TermRun
 namespace Spike.Lib.X64HelloOkW
 
 /-- **rodata's buffer label**: thread 0's allocation `1` (the first after
-the `ThreadId` box) in stripe `2`, base `0`. -/
-def lBH : WeakMem.AllocLabel := TermRun.freshLabel 0 2 0 1
+the `ThreadId` box) at label base `lbs`. -/
+def lBH (lbs : Nat) : WeakMem.AllocLabel := TermRun.freshLabel lbs 1 0 1
 
 end Spike.Lib.X64HelloOkW
 

@@ -31,6 +31,8 @@ import WeakCore.CoreUtils
 import WeakCore.Syntax
 import WeakCore.Robust
 import WeakCore.TermSpawnDefs
+import WeakCore.TermStartD
+import WeakCore.TermSpawnSuccs
 open CoreLang CoreTerm TermRun TermSmoke TermLive CoreUtils
 open WeakMem (Val)
 
@@ -506,12 +508,13 @@ def exploreCrash (p : Prog) (k : Promises.Knobs) (arch : WeakMem.Arch) (b : Boun
   (exploreCrashT p k arch b fuel c crash).1
 
 /-- The distinct final outcomes of an exploration: each thread's result, then
-the coherence-last value at each watched address `(name, label, offset)`. -/
-def finalOutcomes (ex : Explored) (n : Nat) (watch : List (String × Nat × Nat)) :
+the coherence-last value at each watched address `(name, l, offset)`: the setup thread's `l`-th allocation, label
+`freshLabel base 1 0 l` (`base`: the setup start's label base). -/
+def finalOutcomes (ex : Explored) (n : Nat) (watch : List (String × Nat × Nat)) (base : Nat) :
     List (List (Option (List Val)) × List (Option Val)) :=
   (ex.finals.map fun c =>
     ((List.range n).map fun i => (c.ths[i]?).bind resWs,
-     watch.map fun (_, l, o) => lastAt c ⟨l, o⟩)).eraseDups
+     watch.map fun (_, l, o) => lastAt c ⟨freshLabel base 1 0 l, o⟩)).eraseDups
 
 /-- An outcome as one list of numbers (results, then memory), for `expectFinal`.
 A thread that may have stopped (`crash`) contributes nothing when it did. -/
@@ -596,7 +599,7 @@ def threads (p : Prog) (f : String) (argTy : Ty) (args : List Nat)
         "\\clthread{$" ++ fn (esc g) ++ (if xs.isEmpty then "" else "(\\ldots, " ++ commas (xs.map toString) ++ ")") ++
         "$}{$" ++ (if outs.isEmpty then "\\text{none}" else "\\{" ++ commas (outs.map fmtVals) ++ "\\}") ++ "$}") ++
       "\n\\end{clthreads}"
-    let fins := finalOutcomes ex thr.length watch
+    let fins := finalOutcomes ex thr.length watch p.length
     let tex := if watch.isEmpty then tex else tex ++ "\n" ++ finalsTable thr watch fins
     let errs := (if ex.cut then ["the search was cut off (" ++ ", ".intercalate why.reasons ++ ")"] else []) ++
       (if undef then ["a load returned undef"] else []) ++
@@ -651,5 +654,70 @@ call's `m`), and a refused-for-scope variable would show as `\\clnotip`. -/
 #guard (sourceTips "x -- x\ny" [("x", "T1"), ("y", "T2")]) ==
   ("\\cltip{x}{T1} -- x\n\\cltip{y}{T2}", true)
 #guard (sourceTips "x" [("x", "T1"), ("y", "T2")]).2 == false
+
+/-! ## Device starts (`board=`): the start checks, a bounded run, and the device traces -/
+
+/-- The start checks of a device start: the decidable fields of `TermStartD.BoardOK` (the checker, the scope check,
+the device declaration's kind, the start wrapper's two checks and its scope, the start argument's type). Not checked:
+`BoardOK.arg` (`BoardArgOK`: the start words form a resource-free value of the argument type). -/
+def boardChecks (p : Prog) (b : TermStartD.Board) : List String :=
+  let w := TermStartD.boardTerm b.dev b.devTy (TermStartW.mainRet p)
+  let r (what : String) (x : Except String Unit) := match x with | .ok _ => [] | .error e => [what ++ ": " ++ e]
+  r "checker" (checkProg p) ++ (if TermScope.ProgScopeOKW p then [] else ["outside the scope check"]) ++
+  (if ((p.find? (·.name == b.dev)).map (·.kind == .device)).getD false then [] else [b.dev ++ " is not a device"]) ++
+  r "start wrapper" (CoreTerm.check p (TermStartD.bcx b) w) ++ r "start wrapper (W)" (TermScope.checkW p (TermStartD.bcx b) w) ++
+  (if TermScope.allOK w then [] else ["start wrapper outside the scope"]) ++
+  (if TermScope.drf b.argTy && TermClose.tb 0 b.argTy && TermTv.mg b.argTy && TermScope.wrapOK b.argTy then []
+   else ["start argument type"])
+
+/-- One trace event, typeset (math mode). -/
+def eventTex : Event → String
+  | .out b => "\\mathsf{out}(" ++ toString b ++ ")"
+  | .exit n => "\\mathsf{exit}(" ++ toString n ++ ")"
+  | .mmioR r w mo v => "\\mathsf{read}_{" ++ w.name ++ "," ++ moName mo ++ "}(" ++ toString r ++ ")=" ++ toString v
+  | .mmioW r w mo v => "\\mathsf{write}_{" ++ w.name ++ "," ++ moName mo ++ "}(" ++ toString r ++ "," ++ toString v ++ ")"
+  | .devWrite r w v => "\\mathsf{devWrite}_{" ++ w.name ++ "}(" ++ toString r ++ "," ++ toString v ++ ")"
+  | .irq l => "\\mathsf{irq}(" ++ toString l ++ ")"
+  | .devOut w v => "\\mathsf{devOut}_{" ++ w.name ++ "}(" ++ toString v ++ ")"
+where moName : CoreLang.Mo → String
+  | .plain => "\\mathrm{plain}" | .acq => "\\mathrm{acq}" | .rel => "\\mathrm{rel}"
+
+#guard eventTex (.mmioR 4096 .w32 .acq 1) == "\\mathsf{read}_{32,\\mathrm{acq}}(4096)=1"
+
+/-- A device start `dev` (argument type `argTy`, start words `args`): run the start checks, then explore from the
+device start (`TermStartD.startD`; the machine has no thread maximum, and the search knob `maxThreads` stops offering
+spawns at that many threads and reports the search CUT OFF) with the device value set `io`, without promise steps
+(`maxP` must be 0: a board run is a bounded, promise-free search), and show the distinct event sequences of the final states (at most `traces` of them). `expectTraces`:
+the exact number of distinct sequences. -/
+def board (p : Prog) (dev : String) (argTy : Ty) (args : List Nat) (maxThreads : Nat := 4) (io : List Nat := [0, 1])
+    (maxP : Nat := 0) (depth : Nat := 400) (traces : Nat := 8) (expectTraces : Option Nat := none) : Out :=
+  let devTy := match p.find? (·.name == dev) with | some d => d.argTy | none => .unit
+  let b : TermStartD.Board := { dev := dev, devTy := devTy, argTy := argTy, args := args.map fun n => cst (.num n) }
+  if maxP > 0 then fail "board runs are promise-free: promises= is not allowed with board=" else
+  match boardChecks p b with
+  | e :: es => fail ("start checks: " ++ "; ".intercalate (e :: es))
+  | [] =>
+    let succ (c : Cfg) : List Cfg × Trunc :=
+      let r := successorsT p Promises.Knobs.all WeakMem.Arch.arm { io := io, maxP := maxP } false c
+      let sp := TermSpawnSuccs.spawnSuccs p c
+      if c.ths.size < maxThreads then (r.1 ++ sp, r.2) else (r.1, r.2.or { spawn := !sp.isEmpty })
+    let (ex, why) := exploreMT succ depth (TermStartD.startD p b)
+    let seqs := ((ex.finals.map (·.trace)).eraseDups.map fun t => ", ".intercalate (t.map eventTex)).mergeSort
+    let status := s!"start checks passed (the start words' layout, BoardArgOK, is not checked); {ex.finals.length} final states, " ++
+      s!"{ex.seen} configurations, {seqs.length} distinct traces" ++
+      ", bounded search (depth " ++ toString depth ++ ")" ++
+      (if ex.cut then ", CUT OFF (" ++ ", ".intercalate why.reasons ++ ")" else ", complete within the bound") ++
+      ", device values $\\{" ++ commas (io.map toString) ++ "\\}$, promise-free runs only"
+    let rows := (seqs.take traces).map fun s => "\\clthread{}{$" ++ s ++ "$}"
+    let more := if seqs.length > traces then ["\\clthread{}{\\ldots\\ " ++ toString (seqs.length - traces) ++ " more}"] else []
+    let tex := "\\begin{clthreads}{\\mathsf{start}_{" ++ fn (esc dev) ++ "}(" ++ commas (args.map toString) ++ ")}{" ++
+      status ++ "}\n" ++
+      "\n".intercalate (rows ++ more) ++ "\n\\end{clthreads}"
+    let errs := (if ex.cut then ["the search was cut off (" ++ ", ".intercalate why.reasons ++ ")"] else []) ++
+      (if ex.finals.isEmpty then ["no final state"] else []) ++
+      (match expectTraces with
+       | some n => if n == seqs.length then [] else [s!"{seqs.length} distinct traces, expected {n}"]
+       | none => [])
+    { tex := tex, err := match errs with | [] => none | es => some ("; ".intercalate es) }
 
 end Doc

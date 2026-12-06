@@ -1,0 +1,26 @@
+CoreLang.Cap : Type
+CoreLang.Cap.second : CoreLang.Cap → Bool
+CoreLang.CodeKind : Type
+CoreLang.Idx : Type
+CoreLang.Kind : Type
+CoreLang.Mode : Type
+CoreLang.Pred : Type
+CoreLang.Ty : Type
+CoreLang.Ty.secondClass : CoreLang.Ty → Bool
+  eq_def ∀ (x : CoreLang.Ty),
+  x.secondClass =
+    match x with
+    | CoreLang.Ty.cap s r => s.second
+    | a.prod b => a.secondClass || b.secondClass
+    | a.sum b => a.secondClass || b.secondClass
+    | σ.code b k => b.secondClass
+    | CoreLang.Ty.array i t => t.secondClass
+    | CoreLang.Ty.ptr μ t => t.secondClass
+    | CoreLang.Ty.ptrOpt μ t => t.secondClass
+    | CoreLang.Ty.loc μ t => t.secondClass
+    | t.mu => t.secondClass
+    | t.iall => t.secondClass
+    | t.iex => t.secondClass
+    | CoreLang.Ty.tex κ t => t.secondClass
+    | t.refine ψ => t.secondClass
+    | x => false

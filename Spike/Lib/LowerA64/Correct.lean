@@ -16,7 +16,7 @@ facts), `a64_start_segW` (the loaded thread's run as one segment inside
 `WrIn`), `tailNoFul_ovf` and `writeNoProm_of_tail` (`WriteNoProm`), and
 `correctA64P'`.
 
-The source parameters are `srcP1 arch` (`Spike/Lib/SrcP1.lean`): one thread
+The source parameters are `srcP1 arch b` (`Spike/Lib/SrcP1.lean`): one thread
 (`cap 1`) starting at `main` (`mainInit 1`), no hooks. They restrict the
 source semantics to the single-threaded, hook-free programs `Accepted0`
 admits.
@@ -201,7 +201,7 @@ local notation "G0o" h:max o:max =>
 /-- **The AArch64 compiler theorem at an admissible entry state, for any output
 naming the lowering's IR** (`hir`) **with a bare tail** (`htl`):
 `a64_lower_correctE`'s proof, over any output `o` passing `placeOKAt`. -/
-theorem a64_lower_correctE_of (hd : Scc.Lower.Accepted0 [d] = true) {em : Scc.Lower.A64.Emitted}
+theorem a64_lower_correctE_of {lbs : Nat} (hd : Scc.Lower.Accepted0 [d] = true) {em : Scc.Lower.A64.Emitted}
     (hlow : Scc.Lower.A64.lowerAll? cfg [d] = .ok em) {Λ : Scc.Sem.Layout}
     {o : Scc.Cert.PlaceOK.A64.Out} (h : placeOKAt pcfg Λ o = true)
     (hir : o.place.ir = some (Scc.Lower.A64.lowerAll cfg [d]).low.ir) (htl : o.place.tail = .bare)
@@ -218,7 +218,7 @@ theorem a64_lower_correctE_of (hd : Scc.Lower.Accepted0 [d] = true) {em : Scc.Lo
         (Ly h).exe (Ly h).endPc (entryR E) (rtF (Ly h)) (MS h (G0o h o) (Ly h).Λ.static (fun _ => 0))
         (Spike.Lib.A64.Rt.rS0 (Ly h)) 0#64 0#64 Spike.Lib.A64Consumer.c0 (cx.frame + 96) bareMC
         (cx.frame + 48) (Int64.ofInt cx.frame) (UPost [d] (Ly h).Λ.static Spike.Lib.A64Consumer.c0)) :
-    Scc.Sem.Correct (TParE E) (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) [d]) (Ly h).Λ B
+    Scc.Sem.Correct (TParE E) (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) [d]) (Ly h).Λ B
       (o.prog, o.secs) := by
   have hload : ∃ t0, (TParE E).load (o.prog, o.secs) (Ly h).Λ = some t0 :=
     ⟨_, Scc.Cert.Link.A64.loadParsed_of_loadOk (loadOk_link_of_placeOKAt (i := immsOf d) h) hE.1⟩
@@ -248,8 +248,8 @@ theorem a64_lower_correctE_of (hd : Scc.Lower.Accepted0 [d] = true) {em : Scc.Lo
   have hI := Spike.Lib.A64.PhRec.instOk_ofPlaceOK h (immsOf d) (rS := Spike.Lib.A64.Rt.rS0 (Ly h))
   exact Spike.Lib.A64Consumer.correctA64PE' (lsize := fun _ => 0) (name := fun _ => "") hss0 hss
     (wideIn_of_placeOKAt h) ⟨rfl, rfl, hP _ _ (entry_atE h _ hE (Spike.Lib.A64.PhRec.hpc_ofPlaceOKE h _ E))⟩
-    hload (.none (Spike.Lib.srcP1_hooks arch))
-    (Spike.Lib.srcP1_init arch) hN (Spike.Lib.A64Consumer.safe_of_accepted0 hd arch _) hT
+    hload (.none (Spike.Lib.srcP1_hooks arch lbs))
+    (Spike.Lib.srcP1_init arch lbs) hN (Spike.Lib.A64Consumer.safe_of_accepted0 hd arch _) hT
     (Spike.Lib.A64.PhRec.htk0_of_pc h _ (Spike.Lib.A64.PhRec.hpc_ofPlaceOKE h _ E))
     (Spike.Lib.A64.PhRec.hown0_of_pcE h _ hE.1 (Spike.Lib.A64.PhRec.hpc_ofPlaceOKE h _ E))
     (Spike.Lib.A64Consumer.writeNoProm_of_tail (tailNoFul_ovf hI (abortIn_of_placeOKAt h)
@@ -262,7 +262,7 @@ theorem a64_lower_correctE_of (hd : Scc.Lower.Accepted0 [d] = true) {em : Scc.Lo
 (`hE`), with the runtime's start as a hypothesis (`hgen`) and no static
 label (`hs`): `Correct` over the target on
 parsed texts at `E`. -/
-theorem a64_lower_correctE (hd : Scc.Lower.Accepted0 [d] = true) {em : Scc.Lower.A64.Emitted}
+theorem a64_lower_correctE {lbs : Nat} (hd : Scc.Lower.Accepted0 [d] = true) {em : Scc.Lower.A64.Emitted}
     (hlow : Scc.Lower.A64.lowerAll? cfg [d] = .ok em) {Λ : Scc.Sem.Layout} (h : placeOKAt pcfg Λ (O) = true)
     (hs : ∀ l, Λ.static l = none) {B : Scc.Sem.Budget} {arch : WeakMem.Arch} {E : Entry} (hE : E.Ok (Ly h).Λ)
     -- Runtime: `startAllUW_gen`'s conclusion
@@ -277,12 +277,12 @@ theorem a64_lower_correctE (hd : Scc.Lower.Accepted0 [d] = true) {em : Scc.Lower
         (Ly h).exe (Ly h).endPc (entryR E) (rtF (Ly h)) (MS h (G0 h) (Ly h).Λ.static (fun _ => 0))
         (Spike.Lib.A64.Rt.rS0 (Ly h)) 0#64 0#64 Spike.Lib.A64Consumer.c0 (cx.frame + 96) bareMC
         (cx.frame + 48) (Int64.ofInt cx.frame) (UPost [d] (Ly h).Λ.static Spike.Lib.A64Consumer.c0)) :
-    Scc.Sem.Correct (TParE E) (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) [d]) (Ly h).Λ B
+    Scc.Sem.Correct (TParE E) (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) [d]) (Ly h).Λ B
       ((O).prog, (O).secs) :=
   a64_lower_correctE_of hd hlow h (lowerAll_place_ir cfg [d]) (tail_bare_of_accepted0 hd hlow) hs hE hgen
 
 /-- **The AArch64 compiler theorem, with the runtime's start as a hypothesis** (`hgen`). -/
-theorem a64_lower_correct (hd : Scc.Lower.Accepted0 [d] = true) {em : Scc.Lower.A64.Emitted}
+theorem a64_lower_correct {lbs : Nat} (hd : Scc.Lower.Accepted0 [d] = true) {em : Scc.Lower.A64.Emitted}
     (hlow : Scc.Lower.A64.lowerAll? cfg [d] = .ok em) (h : placeOK pcfg (O) = true)
     {B : Scc.Sem.Budget} {arch : WeakMem.Arch}
     -- Runtime: `startAllUW_gen`'s conclusion
@@ -302,7 +302,7 @@ theorem a64_lower_correct (hd : Scc.Lower.Accepted0 [d] = true) {em : Scc.Lower.
             (atTables h) (G0 (atTables h)) (Ly (atTables h)).Λ.static (fun _ => 0))
         (Spike.Lib.A64.Rt.rS0 (Ly (atTables h))) 0#64 0#64 Spike.Lib.A64Consumer.c0 (cx.frame + 96) bareMC
         (cx.frame + 48) (Int64.ofInt cx.frame) (UPost [d] (Ly (atTables h)).Λ.static Spike.Lib.A64Consumer.c0)) :
-    Scc.Sem.Correct TPar (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) [d]) (Ly (atTables h)).Λ B
+    Scc.Sem.Correct TPar (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) [d]) (Ly (atTables h)).Λ B
       ((O).prog, (O).secs) :=
   a64_lower_correctE hd hlow (atTables h) (fun _ => rfl) (RuntimeLayout.linux_ok_ofPlaceOK (atTables h) (immsOf d)) hgen
 
@@ -327,7 +327,7 @@ and whose output passes the placement check (`h`, its `prog_placeOK`), the
 output is `Correct` over the canonical target, at the static link of the
 output with the lowering's immediates, for every budget and architecture.
 Its `hgen` premise is discharged by `hgen_ofPlaceOK` (`a64_scc_correctE_closed`). -/
-theorem a64_scc_correct (hd : Scc.Lower.Accepted0 [d] = true) (h : placeOK pcfg (O) = true)
+theorem a64_scc_correct {lbs : Nat} (hd : Scc.Lower.Accepted0 [d] = true) (h : placeOK pcfg (O) = true)
     {B : Scc.Sem.Budget} {arch : WeakMem.Arch}
     -- Runtime: `startAllUW_gen`'s conclusion
     (hgen : ∀ cx : FnCtx, cx.frame ≤ 4095 →
@@ -346,7 +346,7 @@ theorem a64_scc_correct (hd : Scc.Lower.Accepted0 [d] = true) (h : placeOK pcfg 
             (atTables h) (G0 (atTables h)) (Ly (atTables h)).Λ.static (fun _ => 0))
         (Spike.Lib.A64.Rt.rS0 (Ly (atTables h))) 0#64 0#64 Spike.Lib.A64Consumer.c0 (cx.frame + 96) bareMC
         (cx.frame + 48) (Int64.ofInt cx.frame) (UPost [d] (Ly (atTables h)).Λ.static Spike.Lib.A64Consumer.c0)) :
-    Scc.Sem.Correct TPar (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) [d])
+    Scc.Sem.Correct TPar (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) [d])
       { (tablesOf pcfg (O)).Λ with imms := immsOf d } B ((O).prog, (O).secs) :=
   have ⟨_, hlow⟩ := lowerAll?_ok_of_placeOK (atTables h)
   a64_lower_correct hd hlow h hgen
@@ -359,7 +359,7 @@ compiler, not checked by the kernel: the trust boundary.
 The placement premise `h` is at any configuration `pcfg` (the
 certificate's `placeCfg`), the layout its link. Its `hgen` premise is discharged by `hgen_ofPlaceOK`
 (`a64_scc_correctE_text_closed`). -/
-theorem a64_scc_correct_text (hd : Scc.Lower.Accepted0 [d] = true) (h : placeOK pcfg (O) = true)
+theorem a64_scc_correct_text {lbs : Nat} (hd : Scc.Lower.Accepted0 [d] = true) (h : placeOK pcfg (O) = true)
     {asm : String} (hpa : Scc.Cert.Link.A64.parsesTo asm (O).prog (O).secs = true)
     {B : Scc.Sem.Budget} {arch : WeakMem.Arch}
     -- Runtime: `startAllUW_gen`'s conclusion
@@ -379,7 +379,7 @@ theorem a64_scc_correct_text (hd : Scc.Lower.Accepted0 [d] = true) (h : placeOK 
             (atTables h) (G0 (atTables h)) (Ly (atTables h)).Λ.static (fun _ => 0))
         (Spike.Lib.A64.Rt.rS0 (Ly (atTables h))) 0#64 0#64 Spike.Lib.A64Consumer.c0 (cx.frame + 96) bareMC
         (cx.frame + 48) (Int64.ofInt cx.frame) (UPost [d] (Ly (atTables h)).Λ.static Spike.Lib.A64Consumer.c0)) :
-    Scc.Sem.Correct Spike.Lib.A64Consumer.T (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) [d])
+    Scc.Sem.Correct Spike.Lib.A64Consumer.T (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) [d])
       { (tablesOf pcfg (O)).Λ with imms := immsOf d } B asm :=
   let ⟨h1, h2⟩ := Scc.Cert.Link.A64.parsed_of_parsesTo hpa
   Scc.Sem.A64.correct_of_parsed _ _ h1 h2 (a64_scc_correct hd h hgen)
@@ -390,7 +390,7 @@ placement check (`h`), the output is `Correct` over the target on parsed
 texts at every entry state `E` that `Entry.Ok` admits for the output's
 static link. Its `hgen` premise is discharged by `hgen_ofPlaceOK`
 (`a64_scc_correctE_closed`). -/
-theorem a64_scc_correctE (hd : Scc.Lower.Accepted0 [d] = true) (h : placeOK pcfg (O) = true)
+theorem a64_scc_correctE {lbs : Nat} (hd : Scc.Lower.Accepted0 [d] = true) (h : placeOK pcfg (O) = true)
     {B : Scc.Sem.Budget} {arch : WeakMem.Arch}
     -- Runtime: `startAllUW_gen`'s conclusion, at every admissible entry state
     (hgen : ∀ E : Entry, E.Ok (Ly (atTables h)).Λ → ∀ cx : FnCtx, cx.frame ≤ 4095 →
@@ -410,7 +410,7 @@ theorem a64_scc_correctE (hd : Scc.Lower.Accepted0 [d] = true) (h : placeOK pcfg
         (Spike.Lib.A64.Rt.rS0 (Ly (atTables h))) 0#64 0#64 Spike.Lib.A64Consumer.c0 (cx.frame + 96) bareMC
         (cx.frame + 48) (Int64.ofInt cx.frame) (UPost [d] (Ly (atTables h)).Λ.static Spike.Lib.A64Consumer.c0)) :
     ∀ E : Entry, E.Ok { (tablesOf pcfg (O)).Λ with imms := immsOf d } →
-      Scc.Sem.Correct (TParE E) (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) [d])
+      Scc.Sem.Correct (TParE E) (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) [d])
         { (tablesOf pcfg (O)).Λ with imms := immsOf d } B ((O).prog, (O).secs) :=
   fun E hE =>
     have ⟨_, hlow⟩ := lowerAll?_ok_of_placeOK (atTables h)
@@ -422,7 +422,7 @@ pair to the assembler text `asm` by the parse check `hpa`
 (`correct_of_parsed` at each `E`). `hpa` is the certificate's compiled
 `#guard`, the trust boundary. Its `hgen` premise is discharged by
 `hgen_ofPlaceOK` (`a64_scc_correctE_text_closed`). -/
-theorem a64_scc_correctE_text (hd : Scc.Lower.Accepted0 [d] = true) (h : placeOK pcfg (O) = true)
+theorem a64_scc_correctE_text {lbs : Nat} (hd : Scc.Lower.Accepted0 [d] = true) (h : placeOK pcfg (O) = true)
     {asm : String} (hpa : Scc.Cert.Link.A64.parsesTo asm (O).prog (O).secs = true)
     {B : Scc.Sem.Budget} {arch : WeakMem.Arch}
     -- Runtime: `startAllUW_gen`'s conclusion, at every admissible entry state
@@ -442,7 +442,7 @@ theorem a64_scc_correctE_text (hd : Scc.Lower.Accepted0 [d] = true) (h : placeOK
             (atTables h)) (Ly (atTables h)).Λ.static (fun _ => 0))
         (Spike.Lib.A64.Rt.rS0 (Ly (atTables h))) 0#64 0#64 Spike.Lib.A64Consumer.c0 (cx.frame + 96) bareMC
         (cx.frame + 48) (Int64.ofInt cx.frame) (UPost [d] (Ly (atTables h)).Λ.static Spike.Lib.A64Consumer.c0)) :
-    Scc.Sem.A64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) [d])
+    Scc.Sem.A64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) [d])
       { (tablesOf pcfg (O)).Λ with imms := immsOf d } B asm :=
   fun E hE =>
     let ⟨h1, h2⟩ := Scc.Cert.Link.A64.parsed_of_parsesTo hpa
@@ -492,10 +492,10 @@ theorem hgen_ofPlaceOK {Λ : Scc.Sem.Layout} (h : placeOKAt pcfg Λ (O) = true) 
 program `[d]` that `scc` accepts (`hd`) and whose output passes the
 placement check (`h`), the output is `Correct` over the target on parsed
 texts at every entry state `E` that `Entry.Ok` admits. -/
-theorem a64_scc_correctE_closed (hd : Scc.Lower.Accepted0 [d] = true) (h : placeOK pcfg (O) = true)
+theorem a64_scc_correctE_closed {lbs : Nat} (hd : Scc.Lower.Accepted0 [d] = true) (h : placeOK pcfg (O) = true)
     {B : Scc.Sem.Budget} {arch : WeakMem.Arch} :
     ∀ E : Entry, E.Ok { (tablesOf pcfg (O)).Λ with imms := immsOf d } →
-      Scc.Sem.Correct (TParE E) (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) [d])
+      Scc.Sem.Correct (TParE E) (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) [d])
         { (tablesOf pcfg (O)).Λ with imms := immsOf d } B ((O).prog, (O).secs) :=
   a64_scc_correctE hd h (hgen_ofPlaceOK (atTables h))
 
@@ -503,10 +503,10 @@ theorem a64_scc_correctE_closed (hd : Scc.Lower.Accepted0 [d] = true) (h : place
 state, closed** (`Scc.Sem.A64.CorrectE`): `a64_scc_correctE_text` with its
 `hgen` discharged (`hgen_ofPlaceOK`); its only premises are `Accepted0`, the
 placement check and the parse check `hpa`. -/
-theorem a64_scc_correctE_text_closed (hd : Scc.Lower.Accepted0 [d] = true) (h : placeOK pcfg (O) = true)
+theorem a64_scc_correctE_text_closed {lbs : Nat} (hd : Scc.Lower.Accepted0 [d] = true) (h : placeOK pcfg (O) = true)
     {asm : String} (hpa : Scc.Cert.Link.A64.parsesTo asm (O).prog (O).secs = true)
     {B : Scc.Sem.Budget} {arch : WeakMem.Arch} :
-    Scc.Sem.A64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) [d])
+    Scc.Sem.A64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) [d])
       { (tablesOf pcfg (O)).Λ with imms := immsOf d } B asm :=
   a64_scc_correctE_text hd h hpa (hgen_ofPlaceOK (atTables h))
 
@@ -520,10 +520,10 @@ immediates. The placement check reads neither field (`placeOKAt_static`); a
 program in the fragment (`Accepted0`) allocates no static label, and `imms`
 is the proof's table of constants folded into instructions, not an input of the loader
 nor of anything `Correct` fixes outside the witness. -/
-theorem a64_scc_correctE_closedAt (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted0 [d] = true)
+theorem a64_scc_correctE_closedAt {lbs : Nat} (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted0 [d] = true)
     (h : placeOKAt pcfg Λ (O) = true) {B : Scc.Sem.Budget} {arch : WeakMem.Arch} :
     ∀ E : Entry, E.Ok { Λ with static := fun _ => none, imms := immsOf d } →
-      Scc.Sem.Correct (TParE E) (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) [d])
+      Scc.Sem.Correct (TParE E) (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) [d])
         { Λ with static := fun _ => none, imms := immsOf d } B ((O).prog, (O).secs) :=
   have h' : placeOKAt pcfg { Λ with static := fun _ => none } (O) = true :=
     (Scc.Cert.PlaceOK.A64.placeOKAt_static pcfg Λ (O) (fun _ => none) Λ.imms).trans h
@@ -548,10 +548,10 @@ promise that it exits. `Correct` is a safety and refinement statement:
 every finite observable trace of the target, including one that ends in
 exit, is a trace of the source; a target that diverges or blocks before
 exiting satisfies it. -/
-theorem a64_scc_correctE_text_closedAt (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted0 [d] = true)
+theorem a64_scc_correctE_text_closedAt {lbs : Nat} (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted0 [d] = true)
     (h : placeOKAt pcfg Λ (O) = true) {asm : String}
     (hpa : Scc.Cert.Link.A64.parsesTo asm (O).prog (O).secs = true) {B : Scc.Sem.Budget} {arch : WeakMem.Arch} :
-    Scc.Sem.A64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) [d])
+    Scc.Sem.A64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) [d])
       { Λ with static := fun _ => none, imms := immsOf d } B asm :=
   fun E hE =>
     let ⟨h1, h2⟩ := Scc.Cert.Link.A64.parsed_of_parsesTo hpa

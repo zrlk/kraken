@@ -1,0 +1,54 @@
+-- PBKDF2 with HMAC-SHA1 (RFC 8018 section 5.2; test vectors RFC 6070), and the WPA2 pre-shared key
+-- from a passphrase: PMK = PBKDF2(passphrase, SSID, 4096, 32 bytes) (IEEE 802.11, the
+-- passphrase-to-PSK mapping of its RSNA annex).
+--
+--   pbkdf2{p, s, o}(pw, pl, salt, sl, c, out, ol)   out[0..ol) := PBKDF2(pw, salt, c, ol), c >= 1
+--   wpaPmk{p, s, o}(pw, pl, ssid, sl, out, ol)       the same with c = 4096 (ol = 32)
+--
+-- The password and the output are own buffers (returned, in that order); the salt is published.
+-- The running values U_j and T live in the SHA-1 context (slots 95 and 100); iterations after the
+-- first hash 20-byte values only, so the loop allocates nothing.
+
+import Bytes
+import OBytes
+import Sha1
+import Hmac
+
+-- T ^= U_{j+1}, ... up to U_c, with U_j in slot 95 and T in slot 100.
+def pbIter{k}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * Int * Int) : {Loc own Array[k] U32 | ini >= k} =
+  let (c, kv, j, cnt) = a
+  if j = cnt then
+    ret c
+  else
+    let c1 = hmac20{k}(c, kv)
+    let c2 = mov5{k}(c1, kv, 80, 95, 0)
+    let c3 = mov5{k}(c2, kv, 80, 100, 1)
+    tail pbIter{k}(c3, kv, (j + 1), cnt)
+
+-- Output blocks i.. from byte off on; msg holds the salt and four bytes after it (at sl).
+def pbOut{m, o, k}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * {Loc pub Array[m] U8 | ini >= m} * Int[m] * Int * {Loc own Array[o] U8 | ini >= o} * Int[o] * Int * Int * Int) : {Loc own Array[k] U32 | ini >= k} * {Loc own Array[o] U8 | ini >= o} =
+  let (c, kv, msg, ml, sl, out, ol, i, off, cnt) = a
+  iflt off < ol as q then
+    let u = put4{m}(msg, ml, sl, (cvt U32 i))
+    let c1 = hmacP{m, k}(c, kv, msg, ml)
+    let c2 = mov5{k}(c1, kv, 80, 95, 0)
+    let c3 = mov5{k}(c2, kv, 80, 100, 0)
+    let c4 = pbIter{k}(c3, kv, 1, cnt)
+    let (c5, out1) = outSt{o, k}(c4, kv, 100, out, ol, off, 20)
+    tail pbOut{m, o, k}(c5, kv, msg, ml, sl, out1, ol, (i + 1), (off + 20), cnt)
+  else
+    ret (c, out)
+
+def pbkdf2{p, s, o}(a : {Loc own Array[p] U8 | ini >= p} * Int[p] * {Loc pub Array[s] U8 | ini >= s} * Int[s] * Int * {Loc own Array[o] U8 | ini >= o} * Int[o]) : {Loc own Array[p] U8 | ini >= p} * {Loc own Array[o] U8 | ini >= o} =
+  let (pw, pl, salt, sl, cnt, out, ol) = a
+  let kv = nameI 105
+  let (c, pw1) = hmacKey{p, kv}((newBuf[U32] kv), kv, pw, pl)
+  let ml = nameI (sl + 4)
+  let msg = publish (newBuf[U8] ml)
+  let u = copyB{s, ml}(salt, sl, 0, msg, ml, 0, sl)
+  let (c1, out1) = pbOut{ml, o, kv}(c, kv, msg, ml, sl, out, ol, 1, 0, cnt)
+  ret (pw1, out1)
+
+def wpaPmk{p, s, o}(a : {Loc own Array[p] U8 | ini >= p} * Int[p] * {Loc pub Array[s] U8 | ini >= s} * Int[s] * {Loc own Array[o] U8 | ini >= o} * Int[o]) : {Loc own Array[p] U8 | ini >= p} * {Loc own Array[o] U8 | ini >= o} =
+  let (pw, pl, ssid, sl, out, ol) = a
+  tail pbkdf2{p, s, o}(pw, pl, ssid, sl, 4096, out, ol)

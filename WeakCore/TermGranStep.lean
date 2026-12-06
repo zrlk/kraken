@@ -157,7 +157,16 @@ theorem evalOp_gran {g : G} {env : Env} {σs : List Ty} {s : St} {op : Op} {r : 
     (hW : ∀ b us, OpNewR g env s op b us → WT sto b us)
     (hF : s.nalloc < r.1.nalloc → FreshOK g sto s.mem s.pairs s.nalloc) (hG : GranuleWP sto s.mem s.pairs P) :
     GranuleWP sto r.1.mem r.1.pairs P := by
-  cases op <;> simp only [evalOp] at h
+  cases op
+  case devNew =>
+    rcases evalOp_devNew h with rfl | ⟨_, _, _, _, -, -, -, hx, rfl⟩ | ⟨_, _, _, -, -, -, rfl | rfl⟩
+    · exact hG
+    · exact alloc_gran hx (hF (by have e := alloc_nallocE hx; simp only [fenceS] at e ⊢; omega)) hG
+    · exact hG
+    · first
+        | (dsimp only [fenceS] at hF ⊢; exact allocBuf_gran hF hG)
+        | exact allocBuf_gran hF hG
+  all_goals simp only [evalOp] at h
   all_goals (try simp only [ol, bind, Option.bind, pure, Option.map] at h)
   all_goals (repeat' (first | (split at h) | (dsimp only at h; split at h)))
   all_goals first

@@ -265,6 +265,7 @@ theorem CkW_case {p : Prog} {ω : Nat → Ty} {cx c₁ c₂ c₃ : Cx} {a : At} 
 
 theorem CkW_ifnull {p : Prog} {ω : Nat → Ty} {cx c₁ c₂ : Cx} {a : At} {y : String} {e₁ e₂ : Expr} {μ : Mode} {u : Ty}
     (h : CkW p ω cx (.ifnull a e₁ y e₂)) (hu : cx.use a = .ok (.ptrOpt μ u, c₁))
+    (hnd : μ = .dev → u.arrFree = true)
     (hb : c₁.bind y (.ptr μ u) = .ok c₂) : CkW p ω c₁ e₁ ∧ CkW p ω c₂ e₂ := by
   obtain ⟨hW, hV, hA⟩ := h
   obtain ⟨ht, hV1⟩ := VarsW_use hV hu
@@ -274,10 +275,20 @@ theorem CkW_ifnull {p : Prog} {ω : Nat → Ty} {cx c₁ c₂ : Cx} {a : At} {y 
   obtain ⟨⟨t, c₁'⟩, hu', hW⟩ := hW
   rw [hu] at hu'; simp only [Except.ok.injEq, Prod.mk.injEq] at hu'
   obtain ⟨rfl, rfl⟩ := hu'
-  simp only [bind_ok_iff] at hW
-  obtain ⟨_, hW1, c₂', hb', hW2⟩ := hW
-  rw [hb] at hb'; cases hb'
-  exact ⟨⟨hW1, hV1, WitA_of_eq k1 o1 hA⟩, ⟨hW2, VarsW_bind hV1 hp hb, WitA_of_eq (k2.trans k1) (o2.trans o1) hA⟩⟩
+  simp only at hW
+  first
+  | (split at hW
+     · first | exact absurd (hnd rfl) (by simp [Ty.arrFree]) | (exfalso; simp_all [Ty.arrFree])
+     · split at hW
+       · first | simp at hW | simp [throw, throwThe, MonadExceptOf.throw] at hW
+       · simp only [bind_ok_iff] at hW
+         obtain ⟨_, hW1, c₂', hb', hW2⟩ := hW
+         rw [hb] at hb'; cases hb'
+         exact ⟨⟨hW1, hV1, WitA_of_eq k1 o1 hA⟩, ⟨hW2, VarsW_bind hV1 hp hb, WitA_of_eq (k2.trans k1) (o2.trans o1) hA⟩⟩)
+  | (simp only [bind_ok_iff] at hW
+     obtain ⟨_, hW1, c₂', hb', hW2⟩ := hW
+     rw [hb] at hb'; cases hb'
+     exact ⟨⟨hW1, hV1, WitA_of_eq k1 o1 hA⟩, ⟨hW2, VarsW_bind hV1 hp hb, WitA_of_eq (k2.trans k1) (o2.trans o1) hA⟩⟩)
 
 end TermA4
 

@@ -1,0 +1,125 @@
+-- Own byte buffers, for key material: `{Loc own Array[n] U8 | ini >= n}` with its length index.
+-- An own buffer is never published, so no other thread can reach it; it is affine, so every
+-- helper returns it (the caller rebinds it).  Accesses are tested against the length; out of
+-- range, a read gives 0 and a write does nothing.  Public data stays in published buffers
+-- (`Bytes.u`).
+
+import Bytes
+
+-- (b, b[p]).
+def getO{n}(a : {Loc own Array[n] U8 | ini >= n} * Int[n] * Int) : {Loc own Array[n] U8 | ini >= n} * U8 =
+  let (b, nv, p) = a
+  iflt p < nv as i then
+    let v = load b[i]
+    ret (b, v)
+  else
+    ret (b, (cvt U8 0))
+
+-- (b, b[p] as an Int).
+def byteO{n}(a : {Loc own Array[n] U8 | ini >= n} * Int[n] * Int) : {Loc own Array[n] U8 | ini >= n} * Int =
+  let (b, nv, p) = a
+  let (b1, x) = getO{n}(b, nv, p)
+  ret (b1, (toInt (cvt U64 x)))
+
+-- b[p] := v.
+def putO{n}(a : {Loc own Array[n] U8 | ini >= n} * Int[n] * Int * U8) : {Loc own Array[n] U8 | ini >= n} =
+  let (b, nv, p, v) = a
+  iflt p < nv as i then
+    let o = xchg b[i] v
+    ret b
+  else
+    ret b
+
+-- b[p..p+3] := the big-endian bytes of x.
+def put4O{n}(a : {Loc own Array[n] U8 | ini >= n} * Int[n] * Int * U32) : {Loc own Array[n] U8 | ini >= n} =
+  let (b, nv, p, x) = a
+  let b1 = putO{n}(b, nv, p, (cvt U8 (fop shr x (cvt U32 24))))
+  let b2 = putO{n}(b1, nv, (p + 1), (cvt U8 (fop shr x (cvt U32 16))))
+  let b3 = putO{n}(b2, nv, (p + 2), (cvt U8 (fop shr x (cvt U32 8))))
+  tail putO{n}(b3, nv, (p + 3), (cvt U8 x))
+
+-- (b, the big-endian word at b[p..p+3]).
+def get4O{n}(a : {Loc own Array[n] U8 | ini >= n} * Int[n] * Int) : {Loc own Array[n] U8 | ini >= n} * U32 =
+  let (b, nv, p) = a
+  let (b1, x0) = getO{n}(b, nv, p)
+  let (b2, x1) = getO{n}(b1, nv, (p + 1))
+  let (b3, x2) = getO{n}(b2, nv, (p + 2))
+  let (b4, x3) = getO{n}(b3, nv, (p + 3))
+  ret (b4, (fop or (fop or (fop shl (cvt U32 x0) (cvt U32 24)) (fop shl (cvt U32 x1) (cvt U32 16))) (fop or (fop shl (cvt U32 x2) (cvt U32 8)) (cvt U32 x3))))
+
+-- b[p..e) := v.
+def fillO{n}(a : {Loc own Array[n] U8 | ini >= n} * Int[n] * Int * Int * U8) : {Loc own Array[n] U8 | ini >= n} =
+  let (b, nv, p, e, v) = a
+  if p = e then
+    ret b
+  else
+    let b1 = putO{n}(b, nv, p, v)
+    tail fillO{n}(b1, nv, (p + 1), e, v)
+
+-- d[q + j] := s[p + j] for j < c, from an own source to an own destination; returns both.
+def copyOO{m, n}(a : {Loc own Array[m] U8 | ini >= m} * Int[m] * Int * {Loc own Array[n] U8 | ini >= n} * Int[n] * Int * Int) : {Loc own Array[m] U8 | ini >= m} * {Loc own Array[n] U8 | ini >= n} =
+  let (s, sv, p, d, dv, q, c) = a
+  if c = 0 then
+    ret (s, d)
+  else
+    let (s1, x) = getO{m}(s, sv, p)
+    let d1 = putO{n}(d, dv, q, x)
+    tail copyOO{m, n}(s1, sv, (p + 1), d1, dv, (q + 1), (toInt (fop sub (cvt U64 c) (cvt U64 1))))
+
+-- 0 when the c bytes of the own buffer at p equal those of the published buffer at q, else 1;
+-- all c bytes are compared before the one branch on the result.
+def diffOP{m, n}(a : {Loc own Array[m] U8 | ini >= m} * Int[m] * Int * {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int) : {Loc own Array[m] U8 | ini >= m} * Int =
+  let (s, sv, p, d, dv, q, c) = a
+  let (s1, acc) = diffAcc{m, n}(s, sv, p, d, dv, q, c, (cvt U8 0))
+  if (fcmp eq acc (cvt U8 0)) = 1 then
+    ret (s1, 0)
+  else
+    ret (s1, 1)
+
+def diffAcc{m, n}(a : {Loc own Array[m] U8 | ini >= m} * Int[m] * Int * {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int * U8) : {Loc own Array[m] U8 | ini >= m} * U8 =
+  let (s, sv, p, d, dv, q, c, acc) = a
+  if c = 0 then
+    ret (s, acc)
+  else
+    let (s1, x) = getO{m}(s, sv, p)
+    let y = getB{n}(d, dv, q)
+    tail diffAcc{m, n}(s1, sv, (p + 1), d, dv, (q + 1), (toInt (fop sub (cvt U64 c) (cvt U64 1))), (fop or acc (fop xor x y)))
+
+-- b[q + j] := b[p + j] for j in [0, c), in increasing j (q <= p or q >= p + c).
+def copyO{n}(a : {Loc own Array[n] U8 | ini >= n} * Int[n] * Int * Int * Int) : {Loc own Array[n] U8 | ini >= n} =
+  let (b, nv, p, q, c) = a
+  if c = 0 then
+    ret b
+  else
+    let (b1, x) = getO{n}(b, nv, p)
+    let b2 = putO{n}(b1, nv, q, x)
+    tail copyO{n}(b2, nv, (p + 1), (q + 1), (toInt (fop sub (cvt U64 c) (cvt U64 1))))
+
+-- Checked writes on own buffers (Bytes.u's convention): (b, 0) when every byte lies inside the
+-- buffer, and then they are written; else (b, 1) and nothing is written.
+
+-- b[p..p+4) := the big-endian bytes of x.
+def put4Oc{n}(a : {Loc own Array[n] U8 | ini >= n} * Int[n] * Int * U32) : {Loc own Array[n] U8 | ini >= n} * Int =
+  let (b, nv, p, x) = a
+  if (bFits(p, 4, nv)) = 1 then
+    ret ((put4O{n}(b, nv, p, x)), 0)
+  else
+    ret (b, 1)
+
+-- b[p..e) := v (p <= e).
+def fillOc{n}(a : {Loc own Array[n] U8 | ini >= n} * Int[n] * Int * Int * U8) : {Loc own Array[n] U8 | ini >= n} * Int =
+  let (b, nv, p, e, v) = a
+  if (fcmp lt (cvt U64 e) (cvt U64 p)) = 1 then
+    ret (b, 1)
+  else if (bFits(e, 0, nv)) = 1 then
+    ret ((fillO{n}(b, nv, p, e, v)), 0)
+  else
+    ret (b, 1)
+
+-- b[p] := v.
+def putOc{n}(a : {Loc own Array[n] U8 | ini >= n} * Int[n] * Int * U8) : {Loc own Array[n] U8 | ini >= n} * Int =
+  let (b, nv, p, v) = a
+  if (bFits(p, 1, nv)) = 1 then
+    ret ((putO{n}(b, nv, p, v)), 0)
+  else
+    ret (b, 1)

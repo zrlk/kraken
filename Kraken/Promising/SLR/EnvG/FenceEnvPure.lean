@@ -103,6 +103,8 @@ def RunsF {σ : Type} (Post : σ → Bool → Prop) : Bool → EvTree σ → Pro
   | _, .store _ _ _ _ ret => ∀ r, RunsF Post false (ret r)
   | _, .rmw _ _ _ _ ret => ∀ v, RunsF Post false (ret v)
   | b, .fence k ret => RunsF Post (b || decide (k = .sy)) (ret ())
+  | _, .devRead _ _ _ _ ret => ∀ v, RunsF Post false (ret v)
+  | _, .devWrite _ _ _ _ ret => ∀ v, RunsF Post false (ret v)
 
 /-- **`RelWritesF` as a tree judgment of `relPureFQ`**: the tree's writes
 that are neither release nor fence-released satisfy `Q`, and every leaf
@@ -173,6 +175,14 @@ theorem runTree_runsF (A : Arch) (tid : Nat) (iv : InstrViews) {σ : Type} {Post
     rcases (Bool.or_eq_true_iff.mp hb).imp id of_decide_eq_true with hb | rfl
     · exact fenceStep_fenceRel (hF hb) k
     · exact fenceStep_sy_fenceRel c
+  | .devRead .., _, _, s, c', h, hR, _ => by
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨x, -, h⟩ := h
+    exact runTree_runsF A tid iv _ false _ s c' h (hR _) (fun e => absurd e (by simp))
+  | .devWrite .., _, _, s, c', h, hR, _ => by
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨x, -, h⟩ := h
+    exact runTree_runsF A tid iv _ false _ s c' h (hR _) (fun e => absurd e (by simp))
   | .rmw k noRet l op ret, _, c, s, c', h, hR, _ => by
     simp only [runTree, List.mem_flatMap] at h
     obtain ⟨x, -, h⟩ := h
@@ -231,7 +241,7 @@ theorem relWritesF_reach [I.LawfulState] {A : Arch} {fuel : Nat} {states : List 
 /-- **`final_of_relWritesF` from a per-thread step property**
 (`relWritesF_reach`): `Jinv tid t := ∃ b, J tid t.st b ∧ (b → FenceRel)`,
 its reachability and the cell condition all come from `hstep` and `h0`. -/
-theorem final_of_relWritesFJ [I.LawfulState] (A : Arch) (fuel : Nat) {states : List I.State}
+theorem final_of_relWritesFJ [I.LawfulState] [I.NoDev] (A : Arch) (fuel : Nat) {states : List I.State}
     {initMem : List (Loc × Val)} {rF : Nat → Res} {g₀ : Ghost} {B : Config I → Res → Ghost → Prop}
     {Φ : Config I → Prop}
     (hH : ∀ c, Reachable A fuel (Config.init states initMem) c → c.NTFree A)

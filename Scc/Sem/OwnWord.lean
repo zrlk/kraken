@@ -192,6 +192,54 @@ theorem writeSuccs_ownStep {a : Nat} {v₀ : Val} {xr : View} {c c' : Ctx} {iv' 
     · show (c.mem.append { loc := l, val := v, tid }).1.read? (wordLoc a) k' = some v₀
       rw [read?_append_le hk'le]; exact hv
 
+/-- **A device access elsewhere keeps the word's value**, as a write does
+(`writeSuccs_ownStep`): a fulfilment removes a timestamp of its register from
+the promises, an arrival now adds a message at its register. -/
+theorem devSuccs_ownStep {a : Nat} {v₀ : Val} {c c' : Ctx} {op : DevOp} {pr : BitVec 64} {l : Loc}
+    {vals : List Val} {v : Val} (h : (v, c') ∈ devSuccs A tid iv c op pr l vals)
+    (hl' : ∀ v ∈ vals, l ≠ wordLoc a) : OwnStep a v₀ c c' := by
+  intro ⟨h₁, h₂, h₃, ⟨k', ⟨hk1, hk2⟩, hv⟩⟩
+  have hc := devSuccs_cohP A tid iv h h₁
+  obtain ⟨hvm, hd⟩ := (mem_devSuccs_iff A tid iv).mp h
+  have hl := hl' v hvm
+  rcases hd with ⟨t, -, hg, -, rfl⟩ | ⟨-, rfl⟩
+  · refine ⟨hc, ?_, ?_, k', ⟨?_, fun k'' w hlt hg' hla => ?_⟩, hv⟩
+    · show (c.prom.erase t).Nodup
+      exact h₂.erase t
+    · show ∀ p ∈ c.prom.erase t, p ≤ c.mem.last
+      exact fun p hp => h₃ p (List.mem_of_mem_erase hp)
+    · rcases hk1 with h0 | ⟨w, hw, hwl, hp⟩
+      · exact .inl h0
+      · exact .inr ⟨w, hw, hwl, fun hm => hp (List.mem_of_mem_erase hm)⟩
+    · have hg'' : c.mem.get? k'' = some w := hg'
+      have hne : k'' ≠ t := by
+        rintro rfl; rw [hg] at hg''; cases hg''; exact hl hla
+      show k'' ∈ c.prom.erase t
+      exact (List.mem_erase_of_ne hne).mpr (hk2 k'' w hlt hg'' hla)
+  · have hn : c.mem.last + 1 ∉ c.prom := fun hm => Nat.not_succ_le_self _ (h₃ _ hm)
+    have hk'le : k' ≤ c.mem.last := by
+      rcases hk1 with h0 | ⟨w, hw, -, -⟩
+      · rw [h0]; exact Nat.zero_le _
+      · exact Memory.le_last_of_get? hw
+    have ep : ((c.prom ++ [c.mem.last + 1]).erase (c.mem.last + 1)) = c.prom := erase_append_new hn
+    refine ⟨hc, ?_, ?_, k', ⟨?_, fun k'' w hlt hg' hla => ?_⟩, ?_⟩
+    · show ((c.prom ++ [c.mem.last + 1]).erase (c.mem.last + 1)).Nodup
+      rw [ep]; exact h₂
+    · show ∀ p ∈ (c.prom ++ [c.mem.last + 1]).erase (c.mem.last + 1),
+        p ≤ (c.mem.append (devMsg tid (op.prof A) pr l v)).1.last
+      rw [ep, Memory.last_append]; exact fun p hp => Nat.le_succ_of_le (h₃ p hp)
+    · show k' = 0 ∨ ∃ w, (c.mem.append (devMsg tid (op.prof A) pr l v)).1.get? k' = some w ∧ w.loc = wordLoc a ∧
+        k' ∉ (c.prom ++ [c.mem.last + 1]).erase (c.mem.last + 1)
+      rw [ep, Memory.get?_append_le hk'le]; exact hk1
+    · have hg'' : (c.mem.append (devMsg tid (op.prof A) pr l v)).1.get? k'' = some w := hg'
+      show k'' ∈ (c.prom ++ [c.mem.last + 1]).erase (c.mem.last + 1)
+      rw [ep]
+      by_cases he : k'' = c.mem.last + 1
+      · subst he; rw [Memory.get?_append_new] at hg''; cases hg''; exact absurd hla hl
+      · exact hk2 k'' w hlt (CohCoversP.get?_append_ne hg'' he) hla
+    · show (c.mem.append (devMsg tid (op.prof A) pr l v)).1.read? (wordLoc a) k' = some v₀
+      rw [read?_append_le hk'le]; exact hv
+
 /-- **A write of `v` to the word makes it read as `v`**, whatever it read
 as before (only the cover, the promises distinct and at most `last`): a
 fulfilment's timestamp is above the coherence view of the word, so every
@@ -319,6 +367,19 @@ theorem runTree_ownStep {a : Nat} {v₀ : Val} {σ : Type} (tree : EvTree σ)
         (if A.rmwFence then fenceStep (rmwPost A k noRet l c3) .sy else rmwPost A k noRet l c3) (ret old) at h
       exact (((h12.trans (writeSuccs_ownStep A tid hc3 (hl old new hnew))).trans
         (rmwPost_ownStep A c3 k noRet l)).trans (fenceOpt_ownStep _ A.rmwFence)).trans (ih old (hW old) _ s c' h)
+  | devRead k pr l vals ret ih =>
+    intro c s c' h
+    obtain ⟨hl, hW⟩ := hW
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨x, hx, h⟩ := h
+    exact (devSuccs_ownStep A tid iv hx hl).trans (ih x.1 (hW x.1) x.2 s c' h)
+  | devWrite k pr l v ret ih =>
+    intro c s c' h
+    obtain ⟨hl, hW⟩ := hW
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨x, hx, h⟩ := h
+    exact (devSuccs_ownStep A tid iv hx (fun _ _ => hl)).trans
+      (ih () (hW ()) x.2 s c' h)
 
 end Rules
 

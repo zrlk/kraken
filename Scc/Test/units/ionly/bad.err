@@ -1,0 +1,3 @@
+Scc/Test/units/ionly/bad.u:6:3: in main: tail call inc: argument type mismatch
+6 |   tail inc(())
+  |   ^~~~~~~~~~~~

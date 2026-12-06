@@ -172,6 +172,7 @@ theorem foot_ptr {ρ : Nat → Nat} {η : TEnv} {σs : List Ty} {cx : Cx} {env :
     rw [ModeOK_eq_pubG hne] at hmo
     rw [modeIni_eq_pubG hne] at hini
     exact foot_mk hsto hat ((Fd_accs hFd).trans hus) hj hb (.inr ⟨rfl, hrd⟩) hmo hini
+  | dev => exact foot_mk hsto hat ((Fd_accs hFd).trans hus) hj hb (.inr ⟨rfl, hrd⟩) hmo hini
 
 theorem accs_word {ρ : Nat → Nat} {W : Nat → Ty} {r : Idx} {P : Proto} (hg : P.ghost = false) :
     accs (cl ρ W 0 0 (.word r P)) = some [.one] := by simp [cl, accs, hg]
@@ -206,6 +207,7 @@ theorem load_foot {p : Prog} {g : G} {ρ : Nat → Nat} {η : TEnv} {σs : List 
   cases hop with
   | loadOwn hp _ hc _ hbind => exact go hp hc (bind_opaqueOK hbind)
   | loadPub hp _ hc _ _ hbind => exact go hp hc (bind_opaqueOK hbind)
+  | loadDev hp _ hc _ _ hbind => exact go hp hc (bind_opaqueOK hbind)
   -- a region-cell load reads its cell (payload `opaqueOK` through `adapt`)
   | loadRgn hp _ hc _ _ hbind =>
       exact go hp hc (by have h2 := bind_opaqueOK hbind; rwa [opaqueOK_adaptT] at h2)
@@ -406,6 +408,14 @@ theorem fetch_foot {p : Prog} {g : G} {mem0 : Memory} {pairs : List Ts} {th : TT
         · exact ⟨_, hc0⟩
       obtain ⟨-, rfl⟩ := cell_eq (cell_cases hc0) ht'
       exact foot_ptr hi.2.1 hp ht' hea hb accs_int one_lt hb' hrd
+  | @fetchFix _ _ _ _ _ _ _ _ tw _ w hp _ hc =>
+      obtain ⟨μ', u', ht'⟩ := hsc _ hp
+      obtain ⟨μ, hc0⟩ : ∃ μ, cellOf tw = some (μ, Ty.fix false w) := by
+        rcases hc with hc0 | ⟨r, hc0, -⟩
+        · exact ⟨_, hc0⟩
+        · exact ⟨_, hc0⟩
+      obtain ⟨-, rfl⟩ := cell_eq (cell_cases hc0) ht'
+      exact foot_ptr hi.2.1 hp ht' hea hb (by cases w <;> rfl) one_lt hb' hrd
   | fetchEpoch hp hw hep =>
       obtain ⟨μ', u', ht'⟩ := hsc _ hp
       obtain ⟨μ, ht⟩ := wordOf_cases hw
@@ -510,6 +520,10 @@ theorem op_foot {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh} {
     have hf : b.label = _ := hrd
     rw [hf]; exact (hm.2.2.2.1.1 _ (Nat.le_refl _)).1
   case newBuf n τ =>
+    refine .inr ?_
+    have hf : b.label = _ := hrd
+    rw [hf]; exact (hm.2.2.2.1.1 _ (Nat.le_refl _)).1
+  case devNew hd len τ =>
     refine .inr ?_
     have hf : b.label = _ := hrd
     rw [hf]; exact (hm.2.2.2.1.1 _ (Nat.le_refl _)).1

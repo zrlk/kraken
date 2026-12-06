@@ -43,6 +43,7 @@ def Fresh : Nat → Expr → Prop
   | k, .ifnull _ e₁ x e₂ => Fresh k e₁ ∧ FreshB k x (fun k' => Fresh k' e₂)
   | k, .parity _ n ev od => reserved n = false ∧ Fresh k ev ∧ Fresh k od
   | k, .ifeq _ _ yes no => Fresh k yes ∧ Fresh k no
+  | k, .iflt _ _ x lt ge => FreshB k x (fun k' => Fresh k' lt) ∧ FreshB k x (fun k' => Fresh k' ge)
   | k, .cas _ _ _ _ _ t ok fail => FreshB k t (fun k' => Fresh k' ok) ∧ FreshB k t (fun k' => Fresh k' fail)
   | k, .casp _ _ _ _ _ _ _ t ok fail =>
       FreshB k t (fun k' => Fresh k' ok) ∧ FreshB k t (fun k' => Fresh k' fail)
@@ -93,6 +94,10 @@ theorem fresh_mono : ∀ (e : Expr) {k k' : Nat}, k' ≤ k → Fresh k e → Fre
   | .ifeq _ _ yes no, k, k', hk, h => by
       simp only [Fresh] at *
       exact ⟨fresh_mono yes hk h.1, fresh_mono no hk h.2⟩
+  | .iflt _ _ x lt ge, k, k', hk, h => by
+      simp only [Fresh] at *
+      exact ⟨FreshB_mono (fun a b hab => fresh_mono lt hab) hk h.1,
+             FreshB_mono (fun a b hab => fresh_mono ge hab) hk h.2⟩
   | .cas _ _ _ _ _ t ok fail, k, k', hk, h => by
       simp only [Fresh] at *
       exact ⟨FreshB_mono (fun a b hab => fresh_mono ok hab) hk h.1,
@@ -254,6 +259,13 @@ theorem elabT_fresh : ∀ (e : UExpr) (k : Nat), noReservedE e = true → Fresh 
       refine (elabArgs_fresh k [a, b] (noResArgs_two ha hb)).2 _ ?_
       simp only [Fresh]
       exact ⟨elabT_fresh yes _ h1, elabT_fresh no _ h2⟩
+  | .iflt a b x lt ge, k, hn => by
+      simp only [noReservedE, Bool.and_eq_true, Bool.not_eq_true', and_assoc] at hn
+      obtain ⟨ha, hb, hx, h1, h2⟩ := hn
+      simp only [elabT]
+      refine (elabArgs_fresh k [a, b] (noResArgs_two ha hb)).2 _ ?_
+      simp only [Fresh]
+      exact ⟨FreshB_user hx (elabT_fresh lt _ h1), FreshB_user hx (elabT_fresh ge _ h2)⟩
   | .cas acq rel w e v t ok fail, k, hn => by
       simp only [noReservedE, Bool.and_eq_true, Bool.not_eq_true', and_assoc] at hn
       obtain ⟨ha, ht, h1, h2⟩ := hn

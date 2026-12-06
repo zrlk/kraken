@@ -1,0 +1,22 @@
+CoreLang.Arms : Type
+CoreLang.Arms.optArm : CoreLang.Arms
+CoreLang.Arms.ptrArm : CoreLang.Arms
+CoreLang.Arms.ptrs : CoreLang.Arms → Nat
+CoreLang.Arms.wide : CoreLang.Arms → Nat
+CoreLang.Info.arms : CoreLang.Info → CoreLang.Arms
+CoreLang.Ty : Type
+CoreLang.Ty.top : CoreLang.Ctx
+CoreLang.info : CoreLang.Ctx → CoreLang.Ty → CoreLang.Info
+CoreLang.instDecidableEqArms : DecidableEq CoreLang.Arms
+TermRun.ArmK : Type
+TermRun.ArmK.nil : TermRun.ArmK
+TermRun.ArmK.opt : TermRun.ArmK
+TermRun.ArmK.ptr : TermRun.ArmK
+TermRun.ArmK.wide : TermRun.ArmK
+TermRun.armK : CoreLang.Ty → TermRun.ArmK
+  := fun t =>
+  have a := (CoreLang.info CoreLang.Ty.top t).arms;
+  if a = CoreLang.Arms.ptrArm then TermRun.ArmK.ptr
+  else
+    if a = CoreLang.Arms.optArm then TermRun.ArmK.opt
+    else if a.wide = 0 ∧ a.ptrs = 0 then TermRun.ArmK.nil else TermRun.ArmK.wide

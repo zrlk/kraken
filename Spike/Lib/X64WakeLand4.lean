@@ -47,6 +47,8 @@ x86-64 twin of `Spike/Lib/A64WakeLand4.lean` (namespace
 import Spike.Lib.X64WakeStartH0X
 import Spike.Lib.X64WakeWcN4
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.WakePh.Land
 
 open CoreLang CoreTerm
@@ -108,7 +110,7 @@ set_option hygiene false in
 local notation "TOP" => topS (Ly) 0#64
 
 set_option hygiene false in
-local notation "JW" => fun σC => wJ0 (wNC (Ly).lab (JS (Ly) 0#64 c0W)).J σC
+local notation "JW" => fun σC => wJ0 (wNC (Ly).lab (JS (Ly) 0#64 (c0W lbs))).J σC
 
 set_option hygiene false in
 local notation "μE" => (Scc.Sem.X64.target (Scc.Sem.X64.kernel 2) E).marks asm (Ly).Λ
@@ -122,19 +124,19 @@ local notation "OWN" => fun s (_ : List TermRun.Frame) => Spike.Lib.X64.WakePh.o
 set_option hygiene false in
 /-- The memory side: `refW`'s, with `I2`'s fragment. -/
 local notation "MS" => msOfA (Ly).Λ (μE) (fun _ => True) (GW) (OWN) (AR)
-  (I2 (AR) (L0T (Ly).Λ) (ls0T (ls0 E)) inv0 inv1) (L0T (Ly).Λ) (ls0T (ls0 E)) []
+  (I2 (AR) (L0T lbs (Ly).Λ) (ls0T lbs (ls0 E)) inv0 inv1) (L0T lbs (Ly).Λ) (ls0T lbs (ls0 E)) []
 
 set_option hygiene false in
-local notation "MU" => Spike.Lib.X64.WakePh.StartH0X.msU asm hpw i ls0 inv0 inv1 E
+local notation "MU" => Spike.Lib.X64.WakePh.StartH0X.msU lbs asm hpw i ls0 inv0 inv1 E
 
 set_option hygiene false in
 /-- The root's reference side. -/
-local notation "REF" => refW asm hpw i ls0 E
+local notation "REF" => refW lbs asm hpw i ls0 E
 
 set_option hygiene false in
 /-- The start's level at `ownGXW` at the root's context at `c0W`. -/
 local notation "WSR" => Spike.Lib.X64.WakePh.WSX (Ly) (ntA (Ly).lab) (AR) wakeSrc Dt (Spike.Lib.X64.WakeOD.ClW hpw i)
-  (CtxR (Ly) c0W (REF)) (L0T (Ly).Λ) (ls0T (ls0 E)) frM (Spike.Lib.X64.WakeWf.X0W (Ly) ax)
+  (CtxR lbs (Ly) (c0W lbs) (REF)) (L0T lbs (Ly).Λ) (ls0T lbs (ls0 E)) frM (Spike.Lib.X64.WakeWf.X0W (Ly) ax)
 
 set_option linter.unusedSimpArgs false in
 set_option maxHeartbeats 1600000 in
@@ -149,13 +151,13 @@ theorem hland_seg {E : Entry} {Dt : State → Prop} {frM : TermRun.Frame} {ax : 
     (hA13 : Scc.Cert.Spawn.X64.a13data (Ly).Λ o.prog o.secs = true)
     (hax : ax.toBitVec.toNat = ((Ly).lab Spike.Lib.X64.Flow.Ret0.StackTake.siteL).toBitVec.toNat)
     /- `c0W`'s placement (no x86-64 producer) -/
-    (hpl0 : ∀ s, Spike.Lib.X64ConsumerS.PlacedSE (Ly).Λ (L0T (Ly).Λ) s c0W [])
+    (hpl0 : ∀ s, Spike.Lib.X64ConsumerS.PlacedSE (Ly).Λ (L0T lbs (Ly).Λ) s (c0W lbs) [])
     {ms : MemSide isa} (hms : ms = { REF with xa := ms.xa })
-    (hxa : ∀ v m0 σC l A s c, L0T (Ly).Λ l = none →
+    (hxa : ∀ v m0 σC l A s c, L0T lbs (Ly).Λ l = none →
       At (Ly).exe (Ly).endPc ((wR (RS wcLsw v) wcD).fp (-8)) (wF (RS wcLsw v) wcD (FS (Ly) (RS0) wcLsw 0#64 v) m0 σC)
         (bX ms (Ly).lab ((JW) σC) l A) s c → TP (TV) s → ms.xa l A 1 s c) :
     ∀ v m0 σC (q : Call), q.OKB ms (Ly).lab → q.ra = ((Ly).lab ".Lwc_main.x0").toBitVec →
-    SegW (WSR) (KW) wakeSrc (L0T (Ly).Λ) ms
+    SegW (WSR) (KW) wakeSrc (L0T lbs (Ly).Λ) ms
       (fun s c => At (Ly).exe (Ly).endPc (wAR (wR (RS wcLsw v) wcD))
         (fun m => wF (RS wcLsw v) wcD (FS (Ly) (RS0) wcLsw 0#64 v) m0 σC m ∧
           CallerCells (wR (RS wcLsw v) wcD) (-80) (-160) 8 m ∧
@@ -221,7 +223,7 @@ theorem hland_seg {E : Entry} {Dt : State → Prop} {frM : TermRun.Frame} {ax : 
     (by show (Ly).Λ.heap.lo + 16 * 4194304 ≤ _; omega)
     (.inr (by rw [hct]; unfold Spike.Lib.DmemPriv.WordIn Scc.Sem.Range.contains; omega)) hoff
   have hcell := Spike.Lib.X64.WakePh.StartGlue.hcellB_of_wordsNone
-    (F := wF (RS wcLsw (TOP)) wcD (FS (Ly) (RS0) wcLsw 0#64 (TOP)) m0 σC) (P := fun q => q.c0 = c0W)
+    (F := wF (RS wcLsw (TOP)) wcD (FS (Ly) (RS0) wcLsw 0#64 (TOP)) m0 σC) (P := fun q => q.c0 = c0W lbs)
     (ms := { REF with xa := X }) (lab := (Ly).lab)
     (fun _ h => h.1.1.1.wn) (Nat.le_refl _)
     (by show (Ly).Λ.heap.lo + 16 * 4194304 ≤ _; omega)
@@ -235,14 +237,14 @@ theorem hland_seg {E : Entry} {Dt : State → Prop} {frM : TermRun.Frame} {ax : 
       (⟨q.1, { q.2 with toS := { q.2.toS with } }⟩ : AGB (REF) (Ly).lab) o h1 h2)
   -- `hWp`/`hWs` at `refW`, moved to `ms`
   have hWp := Spike.Lib.X64.WakePh.StartH0X.wcPreW_xa (X := (tpXa { REF with xa := X } (TV)).xa)
-    (Spike.Lib.X64.WakePh.WcWfR.hWp_R asm hpw i c0W ls0 hpo hlo hc hA13 (Dt := Dt)
+    (Spike.Lib.X64.WakePh.WcWfR.hWp_R asm hpw i (c0W lbs) ls0 hpo hlo hc hA13 (Dt := Dt)
       (Cl := Spike.Lib.X64.WakeOD.ClW hpw i) (frM := frM) (fun _ h => h.2) hax Spike.Lib.X64.WakeC0.c0W_ctl hpl0
       E (TOP) m0 σC)
   have hWs := Spike.Lib.X64.WakePh.StartH0X.wcSp0W_xa (X := (tpXa { REF with xa := X } (TV)).xa)
-    (Spike.Lib.X64.WakePh.WcWfR.hWs_R asm hpw i c0W ls0 hpo hlo hc hA13 Spike.Lib.X64.WakeC0.c0W_box
+    (Spike.Lib.X64.WakePh.WcWfR.hWs_R asm hpw i (c0W lbs) ls0 hpo hlo hc hA13 Spike.Lib.X64.WakeC0.c0W_box
       (Dt := Dt) (Cl := Spike.Lib.X64.WakeOD.ClW hpw i) (frM := frM) (fun _ h => h.2) hax
       Spike.Lib.X64.WakeC0.c0W_ctl hpl0 E (TOP) m0 σC)
-  exact Spike.Lib.X64.Flow.WakeWc.wake_wc_c2_segW (p := wakeSrc) (lbl := L0T (Ly).Λ) (ms := { REF with xa := X })
+  exact Spike.Lib.X64.Flow.WakeWc.wake_wc_c2_segW (p := wakeSrc) (lbl := L0T lbs (Ly).Λ) (ms := { REF with xa := X })
     rfl hpS hendS hF hR (by show -wcD ≤ -240; decide) (by show (8 : Int) ≤ 8; decide) hWp hWs hq hra (hmem q hq)
     (fun q ⟨_, h⟩ => by
       obtain ⟨w, hτ, hws, hw0⟩ := box_c0 Spike.Lib.X64.WakeC0.c0W_box q (Spike.Lib.X64.WakePh.WcPl.c0_wJ0 h)
@@ -261,13 +263,13 @@ theorem hland_segU {E : Entry} {Dt : State → Prop} {frM : TermRun.Frame} {ax :
     (hA13 : Scc.Cert.Spawn.X64.a13data (Ly).Λ o.prog o.secs = true)
     (hax : ax.toBitVec.toNat = ((Ly).lab Spike.Lib.X64.Flow.Ret0.StackTake.siteL).toBitVec.toNat)
     /- `c0W`'s placement (no x86-64 producer) -/
-    (hpl0 : ∀ s, Spike.Lib.X64ConsumerS.PlacedSE (Ly).Λ (L0T (Ly).Λ) s c0W [])
+    (hpl0 : ∀ s, Spike.Lib.X64ConsumerS.PlacedSE (Ly).Λ (L0T lbs (Ly).Λ) s (c0W lbs) [])
     /- `h1`'s `Box ⊆ inv1` clause and `wc_main`'s frame inside `F0` -/
-    (hB1 : ∀ l b n, L0T (Ly).Λ l = none → Spike.Lib.HeapLand.AllocLand (AR).heap (AR).cells b n →
-      ∀ s c, Spike.Lib.X64.Flow.WakeWc.Box (Ly) (MS) F0 l b n s c → inv1 l b n s c [])
+    (hB1 : ∀ l b n, L0T lbs (Ly).Λ l = none → Spike.Lib.HeapLand.AllocLand (AR).heap (AR).cells b n →
+      ∀ s c, Spike.Lib.X64.Flow.WakeWc.Box lbs (Ly) (MS) F0 l b n s c → inv1 l b n s c [])
     (hF0 : ∀ v m0 σC m, wF (RS wcLsw v) wcD (FS (Ly) (RS0) wcLsw 0#64 v) m0 σC m → F0 m) :
     ∀ v m0 σC (q : Call), q.OKB (MS) (Ly).lab → q.ra = ((Ly).lab ".Lwc_main.x0").toBitVec →
-    SegW (WSR) (KW) wakeSrc (L0T (Ly).Λ) (MS)
+    SegW (WSR) (KW) wakeSrc (L0T lbs (Ly).Λ) (MS)
       (fun s c => (At (Ly).exe (Ly).endPc (wAR (wR (RS wcLsw v) wcD))
         (fun m => wF (RS wcLsw v) wcD (FS (Ly) (RS0) wcLsw 0#64 v) m0 σC m ∧
           CallerCells (wR (RS wcLsw v) wcD) (-80) (-160) 8 m ∧
@@ -286,7 +288,7 @@ theorem hland_segU {E : Entry} {Dt : State → Prop} {frM : TermRun.Frame} {ax :
   have hwS : (RS0).lo + (RS0).size ≤ 2 ^ 64 := by
     have := hwS0; simp only [Spike.Lib.X64WakeOSide.r0W, hr0] at this; exact this
   -- `hxa` at `msU`: the landing is a `Box` given `U r1Of`
-  have hxa : ∀ v m0 σC l A s c, L0T (Ly).Λ l = none →
+  have hxa : ∀ v m0 σC l A s c, L0T lbs (Ly).Λ l = none →
       At (Ly).exe (Ly).endPc ((wR (RS wcLsw v) wcD).fp (-8)) (wF (RS wcLsw v) wcD (FS (Ly) (RS0) wcLsw 0#64 v) m0 σC)
         (bX (MU) (Ly).lab ((JW) σC) l A) s c → TP (TV) s → (MU).xa l A 1 s c := by
     intro v m0 σC l A s c hl hA htp
@@ -323,10 +325,10 @@ theorem hland1_U {E : Entry} {inv0 : FragS isa} {inv1 : WeakMem.AllocLabel → N
     {F0 : MachineData → Prop}
     (hA13 : Scc.Cert.Spawn.X64.a13data (Ly).Λ o.prog o.secs = true)
     /- `h1`'s `Box ⊆ inv1` clause and `wc_main`'s frame inside `F0` -/
-    (hB1 : ∀ l b n, L0T (Ly).Λ l = none → Spike.Lib.HeapLand.AllocLand (AR).heap (AR).cells b n →
-      ∀ s c, Spike.Lib.X64.Flow.WakeWc.Box (Ly) (MS) F0 l b n s c → inv1 l b n s c [])
+    (hB1 : ∀ l b n, L0T lbs (Ly).Λ l = none → Spike.Lib.HeapLand.AllocLand (AR).heap (AR).cells b n →
+      ∀ s c, Spike.Lib.X64.Flow.WakeWc.Box lbs (Ly) (MS) F0 l b n s c → inv1 l b n s c [])
     (hF0 : ∀ v m0 σC m, wF (RS wcLsw v) wcD (FS (Ly) (RS0) wcLsw 0#64 v) m0 σC m → F0 m) :
-    ∀ Lnd, GsW (Ly) c0W (REF) Lnd → ∀ l A s' c', L0T (Ly).Λ l = none → Lnd l A 1 s' c' → U R1 s' →
+    ∀ Lnd, GsW (Ly) (c0W lbs) (REF) Lnd → ∀ l A s' c', L0T lbs (Ly).Λ l = none → Lnd l A 1 s' c' → U R1 s' →
       (MS).xa l A 1 s' c' := by
   rintro Lnd ⟨v, m0, σC, rfl⟩ l A s c hl ⟨-, hA, htp⟩ hU
   have hA' : At (Ly).exe (Ly).endPc ((wR (RS wcLsw v) wcD).fp (-8))

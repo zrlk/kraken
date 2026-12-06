@@ -1,0 +1,13 @@
+CoreLang.Ty : Type
+CoreLang.Ty.fix : Bool → CoreLang.Wd → CoreLang.Ty
+CoreLang.Ty.int : CoreLang.Ty
+CoreLang.Wd : Type
+CoreTerm.FetchOp : Type
+CoreTerm.FetchOp.fixOK : CoreTerm.FetchOp → CoreLang.Wd → Bool
+CoreTerm.FetchOp.intOK : CoreTerm.FetchOp → Bool
+CoreTerm.fetchCellTy : CoreTerm.FetchOp → CoreLang.Ty → Option CoreLang.Ty
+  := fun o x =>
+  match x with
+  | CoreLang.Ty.int => if o.intOK = true then some CoreLang.Ty.int else none
+  | CoreLang.Ty.fix false w => if o.fixOK w = true then some (CoreLang.Ty.fix false w) else none
+  | x => none

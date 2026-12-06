@@ -11,9 +11,10 @@ system call or owns a shared resource: the allocators, `print`, `park` / `unpark
 routine, the stack pool and `grow`, the thread start, and thread and process exit. There is no
 `_start`, no `rt_sigaction` and no `arch_prctl`, and no system call instruction anywhere.
 
-The routines are reached through the TCB: `Tcb.kabi` holds the address of the kernel's routine
-table, and the emitters write one local trampoline per routine (`Scc.Emit.X64.emitKabi`,
-`Scc.Emit.A64.kabiItems`) that jumps through its slot (`slots`). Compiled code keeps calling the
+The routines are reached through the unit's own routine table (`Scc.Emit.Kabi`): one local
+trampoline per routine jumps through its slot's word (`slots`) pc-relatively (the emitters'
+trampolines, `Scc.Emit.X64.emitKabi` and `Scc.Emit.A64.kabiItems`, rewritten by
+`Scc.Lower.X64.KabiUnit` and `Scc.Lower.A64.KabiUnit`). Compiled code keeps calling the
 routine's symbol, exactly as on Linux.
 
 `rawIR` builds the raw program from the Linux lowering (`lowerWithMarks`, unchanged):
@@ -23,7 +24,7 @@ routine's symbol, exactly as on Linux.
   `scc_rt_main` becomes `scc_rt_exit_process(c)`, and `exit(0)` in a thread entry becomes
   `scc_rt_exit_thread()`; any other system call is refused;
 * a spawn's `clone` becomes a call of `scc_rt_spawn` (`spawnCall`). Its arguments are
-  `Inst.clone`'s operands in the order of the routine's C prototype (platform §2):
+  `Inst.clone`'s operands in the order of the routine's C prototype:
   - the child's TCB (`tls`);
   - the top of its stack (`stack`);
   - the entry (the address of `scc_rt_thr_<f>`);
@@ -63,8 +64,8 @@ end Names
 namespace Raw
 
 /-- **The kernel routine table's slots** (C name `enum scc_kabi_slot`): the
-routine at slot `n` is called through the word at byte `8·n` of the table that the TCB's
-`kabi` word points to. The order never changes. The list is `Tcb.kabiSlots` (which the
+routine at slot `n` is called through the unit routine table's word for slot `n`
+(`Scc.Emit.Kabi.slotSym`). The order never changes. The list is `Tcb.kabiSlots` (which the
 emitters read); `slots_names` checks its symbols against the runtime's names. -/
 def slots : List (Sym × Nat) := Tcb.kabiSlots
 
@@ -74,6 +75,17 @@ theorem slots_names : slots =
      (Names.unpark, 4), (Names.abort, 5), (Names.exitThread, 6), (Names.exitProcess, 7),
      (Names.stackTake, 8), (Names.stackRelease, 9), (Names.grow, 10),
      (Names.threadReserve, 11), (Names.threadInit, 12), (Names.spawn, 13)] := rfl
+
+/-- **The device-memory slots** (`Tcb.kabiSlotsDev`), after `slots`: every x86-64 unit has them
+(`Tcb.kabiSlotsX64`, `Scc.Lower.X64.KabiUnit`); AArch64 units do not. -/
+def slotsDev : List (Sym × Nat) := Tcb.kabiSlotsDev
+
+/-- The device-memory slots' symbols are the runtime's routine names. -/
+theorem slotsDev_names : slotsDev =
+    [(Names.devmemCreate, 14), (Names.devmemMap, 15), (Names.devmemUnmap, 16)] := rfl
+
+/-- The creation routine's symbol is `IR.Tcb.devmemCreateSym`. -/
+theorem devmemCreate_name : Names.devmemCreate = Tcb.devmemCreateSym := rfl
 
 /-- The spawn routine's symbol is `IR.Tcb.spawnSym`. -/
 theorem spawn_name : Names.spawn = "scc_rt_spawn" := rfl
@@ -184,6 +196,84 @@ def lowerIRHost (cfg : Config) (p : Prog) : Except String Lowered := do
     let ir ← Raw.rawIR l.ir
     let budget ← Raw.rawBudget cfg l.checked ir
     pure { l with ir, budget }
+
+namespace Raw
+
+/-! ## A device start (`Frontend.EntryArg.board`)
+
+WeakCore's device start (`TermStartD.boardTerm`) calls `setup(a)` on the start argument, spawns
+the device declaration on `da`, and calls `main(ca, d)` with `d` the device thread's id. scc
+spawns no device thread: the hardware stands for the device. So `d` names no thread, and the
+lowering refuses a `main` that uses it (`boardMainOK`), passing the word 0 in its place. Refusing
+programs is always sound for the lowering; WeakCore is not asked anything. Without the use of
+`d`, a CPU-side run cannot tell whether the device thread exists: `d` differs from every CPU
+thread's id, and `unpark(d)`, the only operation that acts on it, changes the device thread's
+permit only.
+
+A device start is lowered for `--host raw` only: the kernel passes the start block
+(`Runtime.boardMainF`). `--host linux` has no start block and no device to run it on. -/
+
+/-- **`main` does not use its device thread id** (`d` in `main(m : CA * ThreadId)`): either `m`
+is not free in `main`'s body, or the body is `split m (ca, d) e` with neither `d` nor `m` free
+in `e`. Passing `d` on (to a call, a spawn, a pair or a return) is a use too. -/
+def boardMainOK (main : CoreTerm.Decl) : Except String Unit := do
+  let m := main.arg
+  let ok := match main.body with
+    | .split (.var a) _ y e => a == m && !(e.freeVars.contains y) && !(e.freeVars.contains m)
+    | b => !(b.freeVars.contains m)
+  unless ok do
+    throw s!"a device start's 'main' may not use its device thread id yet: there is no device thread (the hardware stands for the device); write 'main({m} : CA * ThreadId)' as 'let (ca, d) = {m}' and do not use 'd' or '{m}' after it"
+
+/-- The types of a device start: `setup(a : A) : S`, with `S = CA * DA`, and
+`main(m : CA * ThreadId)`. Refuses a shape the frontend would not classify so (`Frontend.entryOf`,
+`Frontend.boardDiags`), and a `CA` whose layout differs between the two. -/
+def boardTypes (c : Frontend.Checked) : Except String (CoreLang.Ty × CoreLang.Ty × CoreLang.Ty × CoreTerm.Decl) := do
+  let some s := c.prog.find? (·.name == "setup") | throw "a device start needs a block 'setup'"
+  let some mn := c.prog.find? (·.name == "main") | throw "no block named 'main'"
+  let .prod CA _ := s.retTy | throw "a device start's block 'setup' must return a pair 'CA * DA'"
+  let .prod CA' .tid := mn.argTy | throw "a device start's 'main' must take 'CA * ThreadId'"
+  if Obj.traceMask CA != Obj.traceMask CA' then
+    throw "a device start: the package 'CA' of setup's result and of main's argument have different layouts"
+  pure (s.argTy, s.retTy, CA, mn)
+
+end Raw
+
+/-- **The lowering of a device start** (`Frontend.EntryArg.board`) for `--host raw` (see
+`Raw`'s section "A device start"): the Linux lowering of the program (`lowerWithMarks`, whose
+`scc_rt_main` takes a device start as `.unit`) with `scc_rt_main` replaced by
+`Runtime.boardMainF`, then the raw rewrite (`Raw.rawIR`) and the raw budget. The start type's
+word count (`n_words`, `Obj.valWords`) must be `Frontend.words`' and fit one call. -/
+def lowerBoard (cfg : Config) (c : Frontend.Checked) : Except String Lowered := do
+  unless cfg.host == .raw do
+    throw "a device start ('main(m : CA * ThreadId)' with the block 'setup' and a device declaration) needs --host raw: it reads the kernel's start block, and --host linux has no start block and no device"
+  let (A, S, CA, mn) ← Raw.boardTypes c
+  Raw.boardMainOK mn
+  let some aw := Obj.valWords A | throw "a device start: the start argument has no runtime layout"
+  if Frontend.words A != some aw then
+    throw s!"a device start: the start argument's runtime words ({aw}) differ from its source words ({Frontend.words A})"
+  if aw > maxArgs then
+    throw s!"a device start: the start argument has {aw} words, more than a call takes ({maxArgs})"
+  let (ir0, marks) ← lowerWithMarks cfg c
+  let f ← Runtime.boardMainF c.entry.retInt A S CA
+  let ir ← Raw.rawIR { ir0 with funcs := ir0.funcs.map fun g => if g.name == Names.mainThread then f else g }
+  let budget ← Raw.rawBudget cfg c ir
+  pure { checked := c, budget, ir, marks }
+
+/-- **The lowering of a program that passed the frontend** (what `scc` compiles): the dispatch
+on the entry point. A device start (`Frontend.EntryArg.board`) is lowered by `lowerBoard`
+(`--host raw` only); every other program is lowered by `lowerIRHost` from its compiled program
+(`lowerChecked_eq`), which re-derives the entry point there (`checkedOf`). The dispatch sits
+above `lowerIR`: the program alone, without its device declarations, does not tell a device
+start (`Frontend.entryOf`). -/
+def lowerChecked (cfg : Config) (c : Frontend.Checked) : Except String Lowered :=
+  if c.entry.arg == .board then lowerBoard cfg c
+  else lowerIRHost cfg c.prog
+
+/-- **Every program but a device start is lowered from its program**: `lowerChecked` is
+`lowerIRHost` there. -/
+theorem lowerChecked_eq {cfg : Config} {c : Frontend.Checked} (h : (c.entry.arg == .board) = false) :
+    lowerChecked cfg c = lowerIRHost cfg c.prog := by
+  simp [lowerChecked, h]
 
 /-- **`--host linux` is the Linux lowering**: `lowerIRHost` is `lowerIR` there. -/
 theorem lowerIRHost_linux {cfg : Config} {p : Prog} (h : cfg.host = .linux) :

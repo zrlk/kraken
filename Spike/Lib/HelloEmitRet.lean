@@ -22,6 +22,8 @@ import Spike.Lib.HelloStep1P
 import Spike.Lib.HelloPostAb
 import Spike.Lib.HelloEmitShapeF
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloEmitRet
 
 open CoreLang CoreTerm
@@ -44,8 +46,8 @@ variable {Q : WakeRel} {D : WSideH Q.ι} {μ : Marks} {Λ : Scc.Sem.Layout} {arc
   {ts : Nat → Option Nat} {tp sp : List Nat} {oc : Option (Nat × Nat)} {r0 r1 : Q.ι → Range}
 
 /-- **The common parts with `D.Wi` at the source worker's control are `PartsH`.** -/
-theorem PartsC.toH (h : PartsC Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hwi : D.Wi w t1.st (Ctl.of s1) s1.stack) :
-    PartsH Q D Λ w t s t0 t1 s0 s1 ts tp sp oc :=
+theorem PartsC.toH (h : PartsC lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hwi : D.Wi w t1.st (Ctl.of s1) s1.stack) :
+    PartsH lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc :=
   ⟨h.th, h.ths, h.core, h.preC, h.pt0, ⟨hwi, h.σs, .inl ⟨h.ph, h.bufV, h.term, h.noEm⟩, h.plen, h.pprom, h.nodup⟩,
     h.prot, h.kr⟩
 
@@ -67,7 +69,7 @@ theorem krW_run0 (hKR : Q.KR = KRHE D r0 r1) (hk0 : Q.KR w t s) (hth : t.1.threa
 /-- **The source stuttering, thread 1 replaced keeps `Post`** (from the common parts): `t1'` with `t1`'s
 promises, its bound, cover and no-promise fact at the memory, in `D.Wi` at the unchanged source worker (so before
 the store point, as the print phase is: `WCompatH.pass`), the kernel relation by `hkr`. -/
-theorem post_stutC (hC : WCompatH Q D μ Λ arch AbW) (h : PartsC Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
+theorem post_stutC (hC : WCompatH lbs Q D μ Λ arch AbW) (h : PartsC lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
     (hown : Q.own = wakeOwn) {t1' : Thread isaLSE2} {k' : KState} (hkr : KrW Q D w t s t1' t.1.mem s1 k')
     (hp : t1'.prom = t1.prom) (hb : t1'.Bnd t.1.mem.last)
     (hcov : CohCoversL t1'.views t1'.prom t.1.mem ((Q.P w).cov 1))
@@ -100,11 +102,11 @@ link's `EmitR` at `Pw j` and its return clause, the source stuttering, the slot 
 `krW_run0`); with none (`-EINTR`, `-EAGAIN` or a refusal, `WriteRetOk 0`), the emit row's frame run into `Pw 0`
 (`EmitShapeF`, at `D.Wi` by `hWi0`) and its return clause at the frames reached (`post_frameRunH`). `hNP` is
 `WakeW1.WCompat.noProm` (`HelloCompat`'s second part). -/
-theorem post_retC (hC : WCompatH Q D μ Λ arch AbW) (hKR : Q.KR = KRHE D r0 r1) (_hpt1 : Q.PT1 = PT1hE D)
+theorem post_retC (hC : WCompatH lbs Q D μ Λ arch AbW) (hKR : Q.KR = KRHE D r0 r1) (_hpt1 : Q.PT1 = PT1hE lbs D)
     (hES : HelloEmitShapeF.EmitShapeF D) (hown : Q.own = wakeOwn)
     (hNP : ∀ w x (t : Thread isaLSE2) mem, (Q.P w).noProm t.st →
       CertOkC Arch.armv8 (certSem abi Arch.armv8 μ x 1) 1 t mem → t.prom = [])
-    (h : PartsC Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hex : SrcSem.mainExit s = [])
+    (h : PartsC lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hex : SrcSem.mainExit s = [])
     (_hW : ∃ c fs, D.Wi w t1.st c fs) (hat : abi.atSys t1.st = true)
     (hWi0 : t.2.wr 1 = 0 → D.Wi w t1.st (Ctl.of s1) s1.stack)
     {buf n : Nat} (hd : decode abi.nrs (abi.nr t1.st) (abi.arg t1.st) = some (.write 1 buf n))

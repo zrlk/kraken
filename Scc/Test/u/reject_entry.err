@@ -1,0 +1,1 @@
+Scc/Test/u/reject_entry.u:3:5: error: 'main' must return Int (the exit status) or Unit

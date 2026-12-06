@@ -1,0 +1,5 @@
+CoreTerm.FCmp : Type
+  | CoreTerm.FCmp.eq : CoreTerm.FCmp
+  | CoreTerm.FCmp.ne : CoreTerm.FCmp
+  | CoreTerm.FCmp.lt : CoreTerm.FCmp
+  | CoreTerm.FCmp.le : CoreTerm.FCmp

@@ -16,14 +16,14 @@ def reB (ηf η : TEnv) : TEnv :=
     seen := η.seen, box := η.box, rid := η.rid
     rrs := fun k S ws R => VRRB (fun _ => 0) (CE η) (ηf.wit k) S ws R
     urrs := fun k S ws R => VRRB (fun _ => 0) (CE η.unsee) (ηf.wit k) S ws R
-    fp := η.fp }
+    fp := η.fp, devOf := η.devOf, devLo := η.devLo, nDev := η.nDev, wal := η.wal }
 
 theorem CE_reB (ηf η : TEnv) : CE (reB ηf η) = CE η := rfl
 theorem CE_reB_unsee (ηf η : TEnv) : CE (reB ηf η).unsee = CE η.unsee := rfl
 
-theorem EnvOKB_reB {p : Prog} {ηf η : TEnv} (hc : Coh ηf) (hp : η.prog = p) : EnvOKB p (reB ηf η) := by
-  refine ⟨hp, fun k => ⟨(hc k).1, fun ρ' S ws => ?_, fun ρ' S ws => ?_⟩, fun k => ⟨fun ρ' S ws X => ?_,
-    fun ρ' S ws X => ?_⟩⟩
+theorem EnvOKB_reB {p : Prog} {ηf η : TEnv} (hc : Coh ηf) (hp : η.prog = p) (hD : DevFree η) : EnvOKB p (reB ηf η) := by
+  refine ⟨hp, fun k => ⟨(hc k).1, fun ρ' S ws => ?_, fun ρ' S ws => ?_⟩, ⟨fun k => ⟨fun ρ' S ws X => ?_,
+    fun ρ' S ws X => ?_⟩, hD.transport rfl rfl rfl⟩⟩
   · exact VR_cloB (hc k).1 _ _ S ws
   · exact VR_cloB (η := η.unsee) (hc k).1 _ _ S ws
   · exact VRR_cloB (hc k).1 _ _ S ws X
@@ -157,6 +157,14 @@ theorem relW_nextR (hr : RelW L ηW ηB) (he : ExtB ηB η) (hs : FreshSup P b �
   have eprog : ηf.prog = ηW.prog := by have h := congrArg TEnv.prog hCE; exact h
   have etid : ηf.tid = ηW.tid := by have h := congrArg TEnv.tid hCE; exact h
   have hmg : MergeOKQ (L.cpM b η ηW) (L.mg b) (L.σ' b) (CE ηf) (CE η) := hCE ▸ merge_okCE hM hbb hr he hs
+  have hfLo : ηf.devLo = ηW.devLo := (congrArg TEnv.devLo hCE : (CE ηf).devLo = (CE (L.etaW b η ηW)).devLo)
+  have hfN : ηf.nDev = ηW.nDev := (congrArg TEnv.nDev hCE : (CE ηf).nDev = (CE (L.etaW b η ηW)).nDev)
+  have hLo : η.devLo = ηW.devLo := (ExtB.devLo he).trans hr.devOf.2.1
+  have hN : η.nDev = ηW.nDev := (ExtB.nDev he).trans hr.devOf.nDev
+  have hfWl : ηf.wal = ηW.wal := (congrArg TEnv.wal hCE : (CE ηf).wal = (CE (L.etaW b η ηW)).wal)
+  have hWl : η.wal = ηW.wal := (ExtB.wal he).trans hr.devOf.wal
+  have hfW : ∀ l, ηf.DevL l → ηW.DevL l := fun l hl => by
+    unfold TEnv.DevL at hl ⊢; rw [← hfLo, ← hfN]; exact hl
   have hEp : η.prog = ηB.prog := he.2.2.1
   have hEt : η.tid = ηB.tid := he.2.2.2.1
   have ncp : ∀ m, ηf.sto m = none → ¬ L.cpM b η ηW m := fun m hn ⟨_, c, hc'⟩ => by
@@ -183,7 +191,26 @@ theorem relW_nextR (hr : RelW L ηW ηB) (he : ExtB ηB η) (hs : FreshSup P b �
       opfr := fun m q ho hn h => hmg.pfr m q (ncp m hn) h
       oseen := fun m ho hn h => hmg.seen m (ncp m hn) h
       obox := fun m B ho h => hmg.box m B h
-      opay := fun m B ho h w hw a g hv => ?_ }
+      opay := fun m B ho h w hw a g hv => ?_
+      devOf := ⟨fun r v h => by
+        show ηf.devOf r = some v
+        rw [show ηf.devOf = ηW.devOf from (congrArg TEnv.devOf hCE : (CE ηf).devOf = (CE (L.etaW b η ηW)).devOf)]
+        exact hr.devOf.1 r v (by rw [← ExtB.devOf he]; exact h),
+        show η.devLo = ηf.devLo by rw [hfLo]; exact hLo, show (η.nDev, η.wal) = (ηf.nDev, ηf.wal) by rw [hfN, hfWl, hN, hWl]⟩
+      devOfB := ⟨fun r v h => by
+        show η.devOf r = some v
+        rw [show ηf.devOf = ηW.devOf from (congrArg TEnv.devOf hCE : (CE ηf).devOf = (CE (L.etaW b η ηW)).devOf)] at h
+        rw [ExtB.devOf he]; exact hr.devOfB.1 r v h,
+        show ηf.devLo = η.devLo by rw [hfLo]; exact hLo.symm, show (ηf.nDev, ηf.wal) = (η.nDev, η.wal) by rw [hfN, hfWl, hN, hWl]⟩
+      dfix := fun l hl => by
+        have hu := hr.dlow l (hfW l hl)
+        have hU3 : ¬ P.Used (L.c₀ + 3) l := fun ⟨k, hk, _, e⟩ => hu ⟨k, hk, e⟩
+        obtain ⟨h0, h1, h2⟩ := fr_gen hM hbb hU3
+        show L.mg b l = l
+        rw [mg_gen hM hbb h0 h1 h2]; exact «τ'_fix» hM hb hU3
+      dlow := fun l hl => hr.dlow l (hfW l hl)
+      clow := fun l hl => hr.clow l (by rw [← eprog]; exact hl)
+      dfree := (hr.dfree.extB he).transport rfl rfl rfl }
   -- the untouched columns of the next level
   · have hg := fr_gen hM hbb (Plan.not_Used_of_Fresh hf)
     rw [esto]; unfold stoE; rw [cls_gen' hM hbb hg, «τ'_fix» hM hb (Plan.not_Used_of_Fresh hf)]

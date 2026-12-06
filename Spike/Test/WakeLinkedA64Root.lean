@@ -20,6 +20,8 @@ import Spike.Lib.A64WakeRefBlk
 import Spike.Lib.A64WakeLandU
 import Spike.Lib.WakeSrc
 
+variable {lbs : Nat}
+
 /-!
 # `wake.w` on AArch64 at `Λe`: the root `wake_rootU`'s assembly
 
@@ -71,7 +73,7 @@ open Spike.Lib.HeapLand (AllocLand)
 
 set_option hygiene false in
 /-- The root's context at `Λe`. -/
-local notation "CR" => Spike.Lib.A64.WakePh.Land.CtxR placeW_e ie ls0
+local notation "CR" => Spike.Lib.A64.WakePh.Land.CtxR Spike.Lib.WakeT1.wakeLbs placeW_e ie ls0
 
 set_option hygiene false in
 local notation "RS" => Spike.Lib.A64.Rt.rS0 Le
@@ -87,16 +89,16 @@ set_option hygiene false in
 local notation "TOP" => Spike.Lib.A64.Flow.Ret0.stacksA Le.lab + 0#64 + 16384#64
 
 set_option hygiene false in
-local notation "JW" => fun σC => wJ0 (wNC Le.lab (JS Le 0#64 c0W)).J σC
+local notation "JW" => fun σC => wJ0 (wNC Le.lab (JS Le 0#64 (c0W lbs))).J σC
 
 set_option hygiene false in
 /-- The start's fragment (`hst0_ofU`'s `WSE`) at `Ctx := CtxR`. -/
 local notation "WSE" => Spike.Lib.A64.WakePh.StartWf.WS Le (Spike.Lib.A64.Rt.Reserve.ntA Le.lab)
-  (WakeOD.arW placeW_e ie) wakeSrc Spike.Lib.A64.WakeWf.DtW (WakeOD.ClW placeW_e ie) (CR E) (L0T Le.Λ)
-  (ls0T (ls0 E)) (frM E) (Spike.Lib.A64.WakeWf.X0W Le (WakeOSide.aW placeW_e ie E))
+  (WakeOD.arW placeW_e ie) wakeSrc Spike.Lib.A64.WakeWf.DtW (WakeOD.ClW placeW_e ie) (CR E) (L0T lbs Le.Λ)
+  (ls0T lbs (ls0 E)) (frM E) (Spike.Lib.A64.WakeWf.X0W Le (WakeOSide.aW placeW_e ie E))
 
 set_option hygiene false in
-local notation "MU" => Spike.Lib.A64.WakePh.StartH0U.msU placeW_e ls0 CR E []
+local notation "MU" => Spike.Lib.A64.WakePh.StartH0U.msU lbs placeW_e ls0 CR E []
 
 set_option hygiene false in
 /-- The start's memory side at any fragment `I` (`msU`'s and `msBot`'s). -/
@@ -104,13 +106,14 @@ local notation "MI" I => Spike.Lib.A64ConsumerA.msOfA Le.Λ
   ((Scc.Sem.A64.target (Scc.Sem.A64.kernel 2) E).marks asm Le.Λ) (fun _ => True)
   (WakeOG.gW placeW_e ie (WakeHG.cTW placeW_e ie))
   (fun s _ => Spike.Lib.A64.WakePh.ownG Le (Spike.Lib.A64.Rt.Reserve.ntA Le.lab) s) (WakeOD.arW placeW_e ie) I
-  (L0T Le.Λ) (ls0T (ls0 E)) []
+  (L0T lbs Le.Λ) (ls0T lbs (ls0 E)) []
 
+variable (lbs) in
 /-- **Per ghost of `Box`** at `Λe`: `P` at every entry, fresh label `l` of `n` bytes at `b` and
 `BoxPure` ghost `R`, `F`, `J0`, `t` (`wake_rootPA`'s `hG` binders). -/
 abbrev PerG (P : Entry → WeakMem.AllocLabel → Nat → Nat → Spike.Lib.Region → (MachineData → Prop) →
     (Spike.Lib.A64.Flow.AS → Ctl → Prop) → UInt64 → Prop) : Prop :=
-  ∀ E : Entry, E.Ok Le.Λ → ∀ l b n, L0T Le.Λ l = none →
+  ∀ E : Entry, E.Ok Le.Λ → ∀ l b n, L0T lbs Le.Λ l = none →
     AllocLand (WakeOD.arW placeW_e ie).heap (WakeOD.arW placeW_e ie).cells b n →
     ∀ R F J0 t, WakeHMid.BoxPure Le (Spike.Lib.A64.WakePh.RootU.wFU placeW_e) n R F J0 t → P E l b n R F J0 t
 
@@ -127,7 +130,7 @@ theorem wake_linkedU {arch : WeakMem.Arch} {B : Budget} (ls0 : Entry → Lsize) 
   have hwp := (WakeSpawnRP.parsed_outLit hP).2.1
   have hF0 : ∀ v m0 σC m, wF (swR v (-384) 0) 336 (FS Le RS 384 0#64 v) m0 σC m → Spike.Lib.A64.WakePh.RootU.wFU placeW_e m :=
     fun v m0 σC _ h => ⟨v, m0, σC, h⟩
-  refine WakeRootA.wake_rootPA ie ls0 (Spike.Lib.A64.WakePh.RootUL.CtxRU placeW_e ls0) frM placeW_e (fun _ => []) (fun _ => Spike.Lib.A64.WakePh.RootU.wFU placeW_e) hP hlo hstat
+  refine WakeRootA.wake_rootPA ie ls0 (Spike.Lib.A64.WakePh.RootUL.CtxRU Spike.Lib.WakeT1.wakeLbs placeW_e ls0) frM placeW_e (fun _ => []) (fun _ => Spike.Lib.A64.WakePh.RootU.wFU placeW_e) hP hlo hstat
     hA13_e hpin2 hinit2 hwide hnz hB
     (fun E hE l b n hl hA R F J0 t hBx =>
       have hF : ∀ {a : BitVec 64}, (∀ v m0 σC m, wF (swR v (-384) 0) 336 (FS Le RS 384 0#64 v) m0 σC m →

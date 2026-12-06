@@ -23,6 +23,8 @@ import Spike.Lib.X64WakeSpawnLt
 import Spike.Lib.X64HelloMainPreSrc
 import Spike.Lib.X64HelloQ
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloSpawnLt
 
 open CoreLang CoreTerm
@@ -90,10 +92,10 @@ theorem hview_RH {arch : WeakMem.Arch} {R1 : Spike.Lib.X64WakeA64.Cfg → TermRu
     {s s' : TermRun.Cfg} {s0 s1 : TermRun.TTh} {l : WeakMem.AllocLabel} {T T' : Ty} {wsK : List TermRun.Word}
     (hS : (SR w).S = s'.mem.size) (hcS : cS w = ⟨l, 0⟩) (hths : s'.ths = #[s0, s1])
     (env1 : s1.env = [("a", T', wsK)]) (hcw : D.cw w ∈ wsK) (hlt : LtPre s s' l T) :
-    ((helloQ arch R1 ι SR cT cS pT P G passT M D r0 r1).C w).mviewS s1 <
-        ((helloQ arch R1 ι SR cT cS pT P G passT M D r0 r1).SR w).S ∧
-      ((helloQ arch R1 ι SR cT cS pT P G passT M D r0 r1).C w).obS s1 <
-        ((helloQ arch R1 ι SR cT cS pT P G passT M D r0 r1).SR w).S := by
+    ((helloQ lbs arch R1 ι SR cT cS pT P G passT M D r0 r1).C w).mviewS s1 <
+        ((helloQ lbs arch R1 ι SR cT cS pT P G passT M D r0 r1).SR w).S ∧
+      ((helloQ lbs arch R1 ι SR cT cS pT P G passT M D r0 r1).C w).obS s1 <
+        ((helloQ lbs arch R1 ι SR cT cS pT P G passT M D r0 r1).SR w).S := by
   obtain ⟨th0, x, e, f, ts, ws, hs0, rfl, hv, hws⟩ := hlt
   have hs1 : (TermSpawnStep.spawnCfg s 0 th0 x e f ts T ws).ths[s.ths.size]? = some s1 := by
     rw [hths, hs0]; rfl
@@ -105,7 +107,7 @@ theorem hview_RH {arch : WeakMem.Arch} {R1 : Spike.Lib.X64WakeA64.Cfg → TermRu
     simp only [TermSpawnStep.spawnKid, List.cons.injEq, Prod.mk.injEq, and_true] at env1
     exact env1.2.2.symm
   subst hwsK
-  rw [show (helloQ arch R1 ι SR cT cS pT P G passT M D r0 r1).SR w = SR w from rfl, hS, hm]
+  rw [show (helloQ lbs arch R1 ι SR cT cS pT P G passT M D r0 r1).SR w = SR w from rfl, hS, hm]
   simp only [helloQ, WorkerSrc.helloC, hcS]
   exact spawn_view_lt_mem hv hws hcw Promises.Knobs.all arch
 

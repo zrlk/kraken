@@ -64,6 +64,7 @@ the form, (c) out of scope for the fragment.
 | `movw d(%rcx), %ax; movzwl %ax, %eax`, `movb d(%rcx), %al; movzbl %al, %eax` (`load` 16/8) | Kraken | yes | – |
 | `xchgq %rax, d(%rcx)` (`rmw xchg`) | Kraken | yes | – |
 | `lock xaddq %rax, d(%rcx)` (`rmw add`) | Kraken | yes | – |
+| `lock cmpxchgq %rdx, d(%rcx)` (`cas`) | Kraken | yes | – |
 | `mfence` (`fence full`) | Kraken | yes | – |
 | `# fence ld: …` (`fence ld`/`st`), `# …` (`comment`) | comment | – | – |
 | `call f`, `jmp f`, `ret`, `pushq`/`popq %r`, `movq %rbp, %rsp` | Kraken | yes | – |
@@ -164,6 +165,7 @@ movq (%rcx), %rax
 movb %al, 1(%rcx)
 xchgq %rax, 16(%rcx)
 lock xaddq %rax, 8(%rcx)
+lock cmpxchgq %rdx, 8(%rcx)
 call callee
 cmovb %rdx, %rax
 tzcntq %rax, %rax
@@ -186,7 +188,8 @@ popcntq %rax, %rax
     i64 (.imul none (xr .rax) (or_ .rcx)), i64 (.shl (xr .rax) .cl),
     i64 (.lea (lw .rax .W64) (ripSym "some_symbol")), i64 (.mov (xr .rax) (om (mem .rcx))),
     i8 (.mov (xm (mem .rcx 1)) (or_ .rax)), i64 (.xchg (lw .rax .W64) (xm (mem .rcx 16))),
-    i64 (.xadd true (xm (mem .rcx 8)) (lw .rax .W64)), i64 (.call (rel "callee")),
+    i64 (.xadd true (xm (mem .rcx 8)) (lw .rax .W64)),
+    i64 (.cmpxchg true (xm (mem .rcx 8)) (lw .rdx .W64)), i64 (.call (rel "callee")),
     i64 (.cmovcc .c (lw .rax .W64) (xr .rdx)), i64 (.tzcnt (lw .rax .W64) (xr .rax)),
     i32 (.movzx (xr .rax) (xr (w := .W8) .rax)), i64 (.jcc .z ".Lf.x0")] ++ fsForms do
   IO.println ((ppDirective d).getD "?")
@@ -432,6 +435,7 @@ def allOpsIR : IR.Program where
           .store .rel .w32 ⟨"m", 4⟩ (r "x"), .store .rel .w64 ⟨"m", 8⟩ (r "x"),
           .rmw .xchg "z" ⟨"m", 0⟩ (r "x"), .rmw .add "z" ⟨"m", 8⟩ (k 1),
           .rmw .xchg "z" ⟨"m", 16⟩ (k 1), .rmw .add "z" ⟨"m", 0⟩ (r "x"),
+          .cas "z" ⟨"m", 8⟩ (r "x") (k 1), .cas "z" ⟨"m", 16⟩ (k 0x123456789abcdef0) (r "y"),
           .fence .ld, .fence .st, .fence .full,
           .comment "calls",
           .call ["p", "q", "g", "h", "i", "j"] "t_callee" [r "a", r "b", r "c", r "d", r "e", k 6],
@@ -472,7 +476,7 @@ def byPlacement (before after : String) : String :=
 -- `Scc/Test/arith.w`
 #guard summary arithItems == byPlacement
   "items 2187: instr 1735, label 266, directive 163, comment 1, blank 22, raw 0\n  round trip: ok\n  meaning: ok"
-  "items 2195: instr 1743, label 266, directive 163, comment 1, blank 22, raw 0\n  round trip: ok\n  meaning: ok"
+  "items 2196: instr 1743, label 266, directive 164, comment 1, blank 22, raw 0\n  round trip: ok\n  meaning: ok"
 
 -- `Scc/Test/hello.w`
 #guard summary helloItems == byPlacement
@@ -487,12 +491,12 @@ def byPlacement (before after : String) : String :=
 -- `Scc/Test/overflow.w`
 #guard summary overflowItems == byPlacement
   "items 1451: instr 1096, label 169, directive 163, comment 1, blank 22, raw 0\n  round trip: ok\n  meaning: ok"
-  "items 1459: instr 1104, label 169, directive 163, comment 1, blank 22, raw 0\n  round trip: ok\n  meaning: ok"
+  "items 1460: instr 1104, label 169, directive 164, comment 1, blank 22, raw 0\n  round trip: ok\n  meaning: ok"
 
 -- `Scc/Test/tailloop.w`
 #guard summary tailloopItems == byPlacement
   "items 1518: instr 1148, label 178, directive 168, comment 1, blank 23, raw 0\n  round trip: ok\n  meaning: ok"
-  "items 1526: instr 1156, label 178, directive 168, comment 1, blank 23, raw 0\n  round trip: ok\n  meaning: ok"
+  "items 1527: instr 1156, label 178, directive 169, comment 1, blank 23, raw 0\n  round trip: ok\n  meaning: ok"
 
 -- `helloIR`
 /--
@@ -505,7 +509,7 @@ info: items 139: instr 84, label 16, directive 33, comment 1, blank 5, raw 0
 
 -- `allOpsIR` (one of its functions has a zero-byte frame: its `subq $0, %rsp` is counted)
 /--
-info: items 651: instr 540, label 49, directive 47, comment 7, blank 8, raw 0
+info: items 661: instr 550, label 49, directive 47, comment 7, blank 8, raw 0
   round trip: ok
   meaning: ok
 -/

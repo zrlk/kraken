@@ -15,6 +15,8 @@ AArch64 has no counterpart: main owns no TCB word there, so its level is at `own
 -/
 import Spike.Lib.X64HelloMainWcL1A
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.MainWcL1X
 
 variable {asm : Scc.Sem.X64.Asm}
@@ -64,7 +66,7 @@ set_option hygiene false in
 local notation "AR" => Spike.Lib.X64.WakeOD.arW hpw TI
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
 
 set_option hygiene false in
 /-- The level's labels. -/
@@ -84,7 +86,7 @@ local notation "MSX" => Spike.Lib.X64ConsumerA.msOfA (Ly).Λ
   ((Scc.Sem.X64.target (Scc.Sem.X64.kernel 2) E).marks asm (Ly).Λ) rd
   (Spike.Lib.X64HelloGOf2H.gWH hpw TI (Spike.Lib.X64WakeHG.cTW hpw TI))
   (fun s _ => Spike.Lib.X64.HelloPh.ownGHXW (Ly) (Spike.Lib.X64.Rt.Reserve.ntA (Ly).lab) s)
-  (AR) I (L1) (Spike.Lib.X64ConsumerA.updN (ls0T ls) l n) []
+  (AR) I (L1) (Spike.Lib.X64ConsumerA.updN (ls0T lbs ls) l n) []
 
 variable {I : InvS} {σC : FAS}
 
@@ -95,13 +97,13 @@ local notation "R1" => Spike.Lib.X64.Rt.PreChild.r1Of (Ly).lab
 /-- **`MainWcPS.hxa` at level 1 at `ownGHXW`** (`hxa_L1` at the memory side owning `ownGHXW`'s words): from
 `HLand2U` at the level's `xa` (`hX`), the caller's slot `-16` main's TCB (`hslot`). -/
 theorem hxa_L1X
-    (hX : Spike.Lib.X64.HelloPh.LandR1U.HLand2U (asm := asm) hpw i0 E rd ls l b n (MSX).xa)
+    (hX : Spike.Lib.X64.HelloPh.LandR1U.HLand2U lbs (asm := asm) hpw i0 E rd ls l b n (MSX).xa)
     (hslot : σC.slot (-16) = pinA (Ly).lab + 0#64 + 8#64) :
     ∀ (m1 : MachineData) (σ1 : FAS) l' A s c, (L1) l' = none →
       At (Ly).exe (Ly).endPc ((wcR (RS helloLsw (TOP)) helloD).fp (-8))
         (wcF (RS helloLsw (TOP)) helloD (FS (Ly) (Spike.Lib.X64.Rt.rS0 (Ly)) helloLsw 0#64 (TOP)) m1 σ1)
         (bXH (Spike.Lib.X64.KeepUn.unXa (MSX) (R1)) (_root_.Executable.labels (Ly).exe).label
-          (wcJ0 (mWC (_root_.Executable.labels (Ly).exe).label σC (Spike.Lib.X64.HelloPh.Land.Jr1LH hpw i0 l b)).J σ1)
+          (wcJ0 (mWC (_root_.Executable.labels (Ly).exe).label σC (Spike.Lib.X64.HelloPh.Land.Jr1LH lbs hpw i0 l b)).J σ1)
           l' A) s c →
       TP (TV) s → (Spike.Lib.X64.KeepUn.unXa (MSX) (R1)).xa l' A 1 s c :=
   fun m1 σ1 l' A s c hl h ht hu => hX _ ⟨TOP, σC, m1, σ1, hslot, rfl⟩ l' A s c hl
@@ -151,7 +153,7 @@ set_option hygiene false in
 local notation "RS0" => Spike.Lib.X64.Rt.rS0 (Ly)
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
 
 set_option hygiene false in
 /-- The child's stack. -/
@@ -182,19 +184,19 @@ local notation "MS1X" => fun (J : Spike.Lib.X64ConsumerS.InvS) (l : WeakMem.Allo
     ((Scc.Sem.X64.target (Scc.Sem.X64.kernel 2) E).marks asm (Ly).Λ) rd
     (Spike.Lib.X64HelloGOf2H.gWH hpw IH (Spike.Lib.X64WakeHG.cTW hpw IH))
     (fun s _ => Spike.Lib.X64.HelloPh.ownGHXW (Ly) (Spike.Lib.X64.Rt.Reserve.ntA (Ly).lab) s)
-    (AR) J (Spike.Lib.X64ConsumerA.upd (LB) l b) (Spike.Lib.X64ConsumerA.updN (ls0T ls) l n) fs
+    (AR) J (Spike.Lib.X64ConsumerA.upd (LB) l b) (Spike.Lib.X64ConsumerA.updN (ls0T lbs ls) l n) fs
 
 /-- **`MainWcPS.hxa` at `invUH I` at `ownGHXW`** (`hxa_IU` at the level's memory side owning `ownGHXW`'s words):
 the landing's arena cell is the arena's, and with `r1Of` unmapped `I`'s, from `MainWcL1X.hxa_L1X` at
 `LandR1U.HLand2U`. -/
 theorem hxa_IUX {l : WeakMem.AllocLabel} {b n : Nat} {σC : FAS}
-    (hX : Spike.Lib.X64.HelloPh.LandR1U.HLand2U (asm := asm) hpw i0 E rd ls l b n ((MS1X) I l b n []).xa)
+    (hX : Spike.Lib.X64.HelloPh.LandR1U.HLand2U lbs (asm := asm) hpw i0 E rd ls l b n ((MS1X) I l b n []).xa)
     (hslot : σC.slot (-16) = Spike.Lib.X64.Flow.Ret0.pinA (Ly).lab + 0#64 + 8#64) :
     ∀ (m1 : MachineData) (σ1 : FAS) l' A s c, Spike.Lib.X64ConsumerA.upd (LB) l b l' = none →
       At (Ly).exe (Ly).endPc ((wcR (RM) helloD).fp (-8))
         (wcF (RM) helloD (FS (Ly) (RS0) helloLsw 0#64 (TOP)) m1 σ1)
         (bXH ((MS1X) (IU) l b n []) (_root_.Executable.labels (Ly).exe).label
-          (wcJ0 (mWC (_root_.Executable.labels (Ly).exe).label σC (Spike.Lib.X64.HelloPh.Land.Jr1LH hpw i0 l b)).J σ1)
+          (wcJ0 (mWC (_root_.Executable.labels (Ly).exe).label σC (Spike.Lib.X64.HelloPh.Land.Jr1LH lbs hpw i0 l b)).J σ1)
           l' A) s c →
       TP (TV) s → ((MS1X) (IU) l b n []).xa l' A 1 s c := by
   intro m1 σ1 l' A s c hl h ht

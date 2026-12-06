@@ -25,6 +25,8 @@ import Spike.Lib.A64HelloH2G
 import Spike.Lib.A64HelloH1A
 import Spike.Lib.A64WakeSrcCtl
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.SpawnPl
 
 open CoreLang CoreTerm
@@ -48,12 +50,12 @@ slice's words `w0`, `w1`, `w2`), `pc` and `pm`, given each place represents
 its word (`lbl` puts `l` at `pc`'s word and main's id at `pm`'s). -/
 theorem placedSE_spawnAtH {Λ : Scc.Sem.Layout} {lbl : Lbl} {s : State} {c : Ctl} {l : WeakMem.AllocLabel}
     {w0 w1 w2 : TermRun.Word} (pb p2 p3 pc pm : Place (machine (kernel 1)).I.RegId)
-    (hsrc : SpawnSrcH l [w0, w1, w2] c)
+    (hsrc : SpawnSrcH lbs l [w0, w1, w2] c)
     (h0 : ∃ v, placeVal (machine (kernel 1)) s pb = some v ∧ ValRep lbl w0.val v)
     (h1 : ∃ v, placeVal (machine (kernel 1)) s p2 = some v ∧ ValRep lbl w1.val v)
     (h2 : ∃ v, placeVal (machine (kernel 1)) s p3 = some v ∧ ValRep lbl w2.val v)
     (hc : ∃ v, placeVal (machine (kernel 1)) s pc = some v ∧ lbl l = some v)
-    (hm : ∃ v, placeVal (machine (kernel 1)) s pm = some v ∧ lbl (mainTidLbl 2) = some v) :
+    (hm : ∃ v, placeVal (machine (kernel 1)) s pm = some v ∧ lbl (mainTidLbl lbs) = some v) :
     PlacedSE Λ lbl s c [] := by
   obtain ⟨ht, -, hcc, -, -, hpp⟩ := hsrc
   simp only [TermRun.evalAt] at hcc hpp
@@ -98,14 +100,14 @@ theorem placedSE_spawnAtH {Λ : Scc.Sem.Layout} {lbl : Lbl} {s : State} {c : Ctl
 (`SlRep` at `w0`, `w2`, `w3`) at `-144`, `-128`, `-120`, the box's cell `b`
 at `-104` and main's id `t0` at `-112`. -/
 theorem placedSE_slotsH {Λ : Scc.Sem.Layout} {lbl : Lbl} {s : State} {c : Ctl} {l : WeakMem.AllocLabel}
-    {ws : List TermRun.Word} {w0 w1 w2 w3 b t0 : Nat} (hsrc : SpawnSrcH l ws c) (hsl : SlRep lbl ws w0 w1 w2 w3)
-    (hb : lbl l = some b) (ht : lbl (mainTidLbl 2) = some t0) (hP : SlotPH R b t0 s.st.1)
+    {ws : List TermRun.Word} {w0 w1 w2 w3 b t0 : Nat} (hsrc : SpawnSrcH lbs l ws c) (hsl : SlRep lbl ws w0 w1 w2 w3)
+    (hb : lbl l = some b) (ht : lbl (mainTidLbl lbs) = some t0) (hP : SlotPH R b t0 s.st.1)
     (hS : SlotSlH R w0 w2 w3 s.st.1) : PlacedSE Λ lbl s c [] := by
   obtain ⟨lr, rfl, hl, -, rfl, rfl⟩ := hsl
   obtain ⟨p104, p112⟩ := Ti2.slotPH_place hP
   obtain ⟨s0, s2, s3⟩ := hS
   exact placedSE_spawnAtH _ _ _ _ _ hsrc
-    ⟨_, slotRdH_place s0, by decide, w0, by simp [Scc.Sem.wordAddr, hl], by simp⟩
+    ⟨_, slotRdH_place s0, Scc.Sem.RefRep.intro (x := w0) (by decide) (by simp [Scc.Sem.wordAddr, hl]) (by simp)⟩
     ⟨_, slotRdH_place s2, by decide, rfl⟩ ⟨_, slotRdH_place s3, by decide, rfl⟩ ⟨_, p104, hb⟩ ⟨_, p112, ht⟩
 
 /-- **`H1GAH.hpl` at `SlotPH ∧ SlotSlH`**, at a ghost of `GJ1H` (rodata's
@@ -116,9 +118,9 @@ wherever the slots read `b'`, `me` and `sl` (wake's
 `WakePlacedCal.hti_placed`). -/
 theorem hpl_GJ1H {lbl1 : Lbl} {lr l' : WeakMem.AllocLabel} {b' : Nat} {F : MachineData → Prop}
     {J1 : Spike.Lib.A64.Flow.AS → Ctl → Prop} {t : UInt64}
-    (hl' : lbl1 l' = none) (hmt : lbl1 (mainTidLbl 2) = some (L.pinA.toNat + 8))
+    (hl' : lbl1 l' = none) (hmt : lbl1 (mainTidLbl lbs) = some (L.pinA.toNat + 8))
     (hG : Spike.Lib.HelloH2G.GJ1H L lbl1 lr R F J1 t) :
-    ∀ c0 sl me cA fr, MidG (SBH l' b' (slWsH lr)) c0 cA ∧ FrMGH J1 fr sl me → ∀ s : State,
+    ∀ c0 sl me cA fr, MidG (SBH lbs l' b' (slWsH lr)) c0 cA ∧ FrMGH J1 fr sl me → ∀ s : State,
       SlotPH R b' me.toNat s.st.1 ∧ SlotSlH R sl.1.toNat sl.2.2.1.toNat sl.2.2.2.toNat s.st.1 →
       PlacedSE L.Λ (Spike.Lib.A64ConsumerA.upd lbl1 l' b') s c0 [] := by
   rintro c0 sl me cA fr ⟨⟨_, _, ⟨-, -, hsrc⟩, -⟩, σe, c, hJ, -, rfl, rfl⟩ s ⟨hP, hS⟩
@@ -133,12 +135,12 @@ theorem hpl_GJ1H {lbl1 : Lbl} {lr l' : WeakMem.AllocLabel} {b' : Nat} {F : Machi
 and main's id at `pm`'s). -/
 theorem placedSE_boxAtH {Λ : Scc.Sem.Layout} {lbl : Lbl} {s : State} {c : Ctl} {l l' : WeakMem.AllocLabel}
     {b A : Nat} {w0 w1 w2 : TermRun.Word} (pb p2 p3 po pm : Place (machine (kernel 1)).I.RegId)
-    (hsrc : QBH l b [w0, w1, w2] l' A c)
+    (hsrc : QBH lbs l b [w0, w1, w2] l' A c)
     (h0 : ∃ v, placeVal (machine (kernel 1)) s pb = some v ∧ ValRep lbl w0.val v)
     (h1 : ∃ v, placeVal (machine (kernel 1)) s p2 = some v ∧ ValRep lbl w1.val v)
     (h2 : ∃ v, placeVal (machine (kernel 1)) s p3 = some v ∧ ValRep lbl w2.val v)
     (ho : ∃ v, placeVal (machine (kernel 1)) s po = some v ∧ lbl l = some v)
-    (hm : ∃ v, placeVal (machine (kernel 1)) s pm = some v ∧ lbl (mainTidLbl 2) = some v) :
+    (hm : ∃ v, placeVal (machine (kernel 1)) s pm = some v ∧ lbl (mainTidLbl lbs) = some v) :
     PlacedSE Λ lbl s c [] := by
   obtain ⟨-, -, ht, -, hoo, hme, hsl⟩ := hsrc
   simp only [TermRun.evalAt] at hoo hme hsl
@@ -187,14 +189,14 @@ theorem placedSE_boxAtH {Λ : Scc.Sem.Layout} {lbl : Lbl} {s : State} {c : Ctl} 
 slice (`SlRep` at `w0`, `w2`, `w3`) at `-144`, `-128`, `-120`, the box's
 cell `b` at `-104` and main's id `t0` at `-112`. -/
 theorem placedSE_boxSlotsH {Λ : Scc.Sem.Layout} {lbl : Lbl} {s : State} {c : Ctl} {l l' : WeakMem.AllocLabel}
-    {A : Nat} {ws : List TermRun.Word} {w0 w1 w2 w3 b t0 : Nat} (hsrc : QBH l b ws l' A c)
-    (hsl : SlRep lbl ws w0 w1 w2 w3) (hb : lbl l = some b) (ht : lbl (mainTidLbl 2) = some t0)
+    {A : Nat} {ws : List TermRun.Word} {w0 w1 w2 w3 b t0 : Nat} (hsrc : QBH lbs l b ws l' A c)
+    (hsl : SlRep lbl ws w0 w1 w2 w3) (hb : lbl l = some b) (ht : lbl (mainTidLbl lbs) = some t0)
     (hP : SlotPH R b t0 s.st.1) (hS : SlotSlH R w0 w2 w3 s.st.1) : PlacedSE Λ lbl s c [] := by
   obtain ⟨lr, rfl, hl, -, rfl, rfl⟩ := hsl
   obtain ⟨p104, p112⟩ := Ti2.slotPH_place hP
   obtain ⟨s0, s2, s3⟩ := hS
   exact placedSE_boxAtH _ _ _ _ _ hsrc
-    ⟨_, slotRdH_place s0, by decide, w0, by simp [Scc.Sem.wordAddr, hl], by simp⟩
+    ⟨_, slotRdH_place s0, Scc.Sem.RefRep.intro (x := w0) (by decide) (by simp [Scc.Sem.wordAddr, hl]) (by simp)⟩
     ⟨_, slotRdH_place s2, by decide, rfl⟩ ⟨_, slotRdH_place s3, by decide, rfl⟩ ⟨_, p104, hb⟩ ⟨_, p112, ht⟩
 
 /-- **`hpl`'s twin at the box's fence** (`hplQ`, `wcWf` at the fence
@@ -202,9 +204,9 @@ node `f`): `hpl_GJ1H` with the box's source facts `QBH l' b' (slWsH lr)`
 for the clone's source. -/
 theorem hplQ_GJ1H {lbl1 : Lbl} {lr l' : WeakMem.AllocLabel} {b' : Nat} {F : MachineData → Prop}
     {J1 : Spike.Lib.A64.Flow.AS → Ctl → Prop} {t : UInt64}
-    (hl' : lbl1 l' = none) (hmt : lbl1 (mainTidLbl 2) = some (L.pinA.toNat + 8))
+    (hl' : lbl1 l' = none) (hmt : lbl1 (mainTidLbl lbs) = some (L.pinA.toNat + 8))
     (hG : Spike.Lib.HelloH2G.GJ1H L lbl1 lr R F J1 t) :
-    ∀ c0 sl me cA fr, MidG (QBH l' b' (slWsH lr)) c0 cA ∧ FrMGH J1 fr sl me → ∀ s : State,
+    ∀ c0 sl me cA fr, MidG (QBH lbs l' b' (slWsH lr)) c0 cA ∧ FrMGH J1 fr sl me → ∀ s : State,
       SlotPH R b' me.toNat s.st.1 ∧ SlotSlH R sl.1.toNat sl.2.2.1.toNat sl.2.2.2.toNat s.st.1 →
       PlacedSE L.Λ (Spike.Lib.A64ConsumerA.upd lbl1 l' b') s c0 [] := by
   rintro c0 sl me cA fr ⟨⟨_, _, hsrc, -⟩, σe, c, hJ, -, rfl, rfl⟩ s ⟨hP, hS⟩

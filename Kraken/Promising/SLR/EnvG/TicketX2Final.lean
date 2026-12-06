@@ -171,7 +171,7 @@ theorem countP_eq_le_one (f : Nat → Nat) (n : Nat) :
 /-- **The count of `l`-messages up to `b` is the number of threads whose
 `l`-write `f j` is at most `b`**, when each thread `j < N` has exactly one
 `l`-message, at `f j`, and every `l`-message is one of them. -/
-theorem cnt_eq_countP {N : Nat} (f : Nat → Nat) (hf : ∀ j < N, ∃ v, M.get? (f j) = some ⟨l, v, j⟩)
+theorem cnt_eq_countP {N : Nat} (f : Nat → Nat) (hf : ∀ j < N, ∃ v, M.get? (f j) = some ⟨l, v, j, Option.none⟩)
     (hcov : ∀ ts m, M.get? ts = some m → m.loc = l → ∃ j < N, f j = ts) :
     ∀ b, cnt M l b = (List.range N).countP (fun j => decide (f j ≤ b)) := by
   have hat : ∀ j < N, isAt M l (f j) = true := fun j hj =>
@@ -264,7 +264,7 @@ theorem lv {j : Nat} (hj : j < N) (n : Nat) (hn : n ≤ 6) : ∃ V, Lv x o c j M
   ⟨V, hF.1 n (by rw [hW.fin j hj]; exact hn)⟩
 
 theorem l1 {j : Nat} (hj : j < N) :
-    (∃ v, M.read? ⟨x, 4⟩ (H j).a = some v ∧ lo v = (G j).t) ∧ M.get? (H j).a' = some ⟨⟨x, 4⟩, inc (G j).t, j⟩ ∧
+    (∃ v, M.read? ⟨x, 4⟩ (H j).a = some v ∧ lo v = (G j).t) ∧ M.get? (H j).a' = some ⟨⟨x, 4⟩, inc (G j).t, j, Option.none⟩ ∧
       (H j).a < (H j).a' ∧
       ∀ ts m, (H j).a < ts → ts < (H j).a' → M.get? ts = some m → m.loc = ⟨x, 4⟩ → m.tid = j :=
   let ⟨_, h⟩ := hW.lv hj 1 (by omega); h
@@ -277,7 +277,7 @@ theorem l3 {j : Nat} (hj : j < N) :
   let ⟨_, h⟩ := hW.lv hj 3 (by omega); ⟨h.1, h.2.1⟩
 
 theorem l4 {j : Nat} (hj : j < N) :
-    M.get? (H j).w = some ⟨⟨c, 4⟩, inc (G j).e, j⟩ ∧ (H j).r < (H j).w ∧ (H j).s < (H j).w :=
+    M.get? (H j).w = some ⟨⟨c, 4⟩, inc (G j).e, j, Option.none⟩ ∧ (H j).r < (H j).w ∧ (H j).s < (H j).w :=
   let ⟨_, h⟩ := hW.lv hj 4 (by omega); ⟨h.1, h.2.1, h.2.2.1⟩
 
 theorem l5 {j : Nat} (hj : j < N) :
@@ -285,13 +285,13 @@ theorem l5 {j : Nat} (hj : j < N) :
   let ⟨_, h⟩ := hW.lv hj 5 (by omega); ⟨h.1, h.2.1⟩
 
 theorem l6 {j : Nat} (hj : j < N) :
-    M.get? (H j).o' = some ⟨⟨o, 4⟩, inc (G j).u, j⟩ ∧ (H j).q < (H j).o' ∧ (H j).w < (H j).o' :=
+    M.get? (H j).o' = some ⟨⟨o, 4⟩, inc (G j).u, j, Option.none⟩ ∧ (H j).q < (H j).o' ∧ (H j).w < (H j).o' :=
   let ⟨_, h⟩ := hW.lv hj 6 (by omega); h
 
 /-- **Every message is a recorded write** of its thread. -/
 theorem cover {ts : Time} {m : Msg} (hg : M.get? ts = some m) :
-    ∃ j < N, (ts = (H j).a' ∧ m = ⟨⟨x, 4⟩, inc (G j).t, j⟩) ∨ (ts = (H j).w ∧ m = ⟨⟨c, 4⟩, inc (G j).e, j⟩) ∨
-      (ts = (H j).o' ∧ m = ⟨⟨o, 4⟩, inc (G j).u, j⟩) := by
+    ∃ j < N, (ts = (H j).a' ∧ m = ⟨⟨x, 4⟩, inc (G j).t, j, Option.none⟩) ∨ (ts = (H j).w ∧ m = ⟨⟨c, 4⟩, inc (G j).e, j, Option.none⟩) ∨
+      (ts = (H j).o' ∧ m = ⟨⟨o, 4⟩, inc (G j).u, j, Option.none⟩) := by
   have hj := hW.msg ts m hg
   refine ⟨m.tid, hj, ?_⟩
   rcases (hW.bk _ hj).own ts m hg rfl with hin | hr
@@ -302,21 +302,21 @@ theorem cover {ts : Time} {m : Msg} (hg : M.get? ts = some m) :
   · exact .inr (.inr ⟨rfl, Option.some.inj (hg.symm.trans (hW.l6 hj).1)⟩)
 
 theorem coverX {ts : Time} {m : Msg} (hg : M.get? ts = some m) (hl : m.loc = ⟨x, 4⟩) :
-    ∃ j < N, ts = (H j).a' ∧ m = ⟨⟨x, 4⟩, inc (G j).t, j⟩ := by
+    ∃ j < N, ts = (H j).a' ∧ m = ⟨⟨x, 4⟩, inc (G j).t, j, Option.none⟩ := by
   obtain ⟨j, hj, h | ⟨-, rfl⟩ | ⟨-, rfl⟩⟩ := hW.cover hg
   · exact ⟨j, hj, h⟩
   · exact absurd hl (loc_ne (Ne.symm hW.xc))
   · exact absurd hl (loc_ne (Ne.symm hW.xo))
 
 theorem coverO {ts : Time} {m : Msg} (hg : M.get? ts = some m) (hl : m.loc = ⟨o, 4⟩) :
-    ∃ j < N, ts = (H j).o' ∧ m = ⟨⟨o, 4⟩, inc (G j).u, j⟩ := by
+    ∃ j < N, ts = (H j).o' ∧ m = ⟨⟨o, 4⟩, inc (G j).u, j, Option.none⟩ := by
   obtain ⟨j, hj, ⟨-, rfl⟩ | ⟨-, rfl⟩ | h⟩ := hW.cover hg
   · exact absurd hl (loc_ne hW.xo)
   · exact absurd hl (loc_ne (Ne.symm hW.oc))
   · exact ⟨j, hj, h⟩
 
 theorem coverC {ts : Time} {m : Msg} (hg : M.get? ts = some m) (hl : m.loc = ⟨c, 4⟩) :
-    ∃ j < N, ts = (H j).w ∧ m = ⟨⟨c, 4⟩, inc (G j).e, j⟩ := by
+    ∃ j < N, ts = (H j).w ∧ m = ⟨⟨c, 4⟩, inc (G j).e, j, Option.none⟩ := by
   obtain ⟨j, hj, ⟨-, rfl⟩ | h | ⟨-, rfl⟩⟩ := hW.cover hg
   · exact absurd hl (loc_ne hW.xc)
   · exact ⟨j, hj, h⟩

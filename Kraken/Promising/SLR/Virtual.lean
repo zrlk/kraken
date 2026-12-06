@@ -97,6 +97,20 @@ theorem writeSuccs_promNew {xr : View} {c : Ctx} {k : StoreKind} {xcl : Bool} {l
       · exact .inl h
       · rw [List.mem_singleton.mp h]; right; simp only [afterWrite]; rw [hl, ht]; omega_t
 
+theorem devSuccs_promNew {c : Ctx} {op : DevOp} {pr : BitVec 64} {dl : Loc} {vals : List Val}
+    {v : Val} {c' : Ctx} (h : (v, c') ∈ devSuccs A tid iv c op pr dl vals) : c.PromNew c' := by
+  rcases ((mem_devSuccs_iff A tid iv).mp h).2 with ⟨_, _, _, _, rfl⟩ | ⟨_, rfl⟩
+  · refine ⟨Nat.le_refl _, fun p hp => .inl ?_⟩
+    simp only [afterDev_prom] at hp
+    exact List.mem_of_mem_erase hp
+  · have hl : (c.mem.append (devMsg tid (op.prof A) pr dl v)).1.last = c.mem.last + 1 := Memory.last_append _ _
+    refine ⟨?_, fun p hp => ?_⟩
+    · simp only [afterDev_mem, devNowCtx_mem]; rw [hl]; omega_t
+    · simp only [afterDev_prom, devNowCtx_prom] at hp
+      rcases List.mem_append.mp (List.mem_of_mem_erase hp) with h | h
+      · exact .inl h
+      · rw [List.mem_singleton.mp h]; right; simp only [afterDev_mem, devNowCtx_mem]; rw [hl]; omega_t
+
 theorem Ctx.PromNew.fenceStep (c : Ctx) (k : FenceKind) : c.PromNew (Kraken.Promising.fenceStep c k) :=
   .of_eq (fenceStep_mem c k) (fenceStep_fields c k).2.2.2.2.1
 
@@ -147,6 +161,16 @@ theorem runTree_promNew {σ : Type} (tree : EvTree σ) :
     intro c s c' h
     simp only [runTree] at h
     exact (Ctx.PromNew.fenceStep c k).trans (ih () _ s c' h)
+  | devRead k pr dl vals ret ih =>
+    intro c s c' h
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨⟨v, c0⟩, h0, h⟩ := h
+    exact (devSuccs_promNew A tid iv h0).trans (ih v c0 s c' h)
+  | devWrite k pr dl wv ret ih =>
+    intro c s c' h
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨⟨v, c0⟩, h0, h⟩ := h
+    exact (devSuccs_promNew A tid iv h0).trans (ih () c0 s c' h)
   | rmw k noRet l op ret ih =>
     intro c s c' h
     simp only [runTree] at h

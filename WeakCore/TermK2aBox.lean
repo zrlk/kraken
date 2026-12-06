@@ -66,11 +66,11 @@ theorem thRts_of_stepBX {E : TEnv} {sto : Sto} {s : St} {th th' : TTh} {t : Ts} 
   exact ⟨fun x rt ws hm => hall _ (mem_binds_env hm), fun f hf x rt ws hm => hall _ (mem_binds_stack hf hm)⟩
 
 /-- `ThLbl` across a step meeting `StepOKX`. -/
-theorem thLbl_of_stepOKX {E : TEnv} {sto : Sto} {s : St} {a : AllocLabel} {th th' : TTh} {Eg' : GEnv}
-    (hL : ThLbl Eg' th) (hB : StepOKX E sto s a (fun l => Eg'.pfr l ≠ none ∨ Eg'.box l ≠ none) th th') :
-    ThLbl Eg' th' := by
+theorem thLbl_of_stepOKX {E : TEnv} {sto : Sto} {s : St} {a : AllocLabel} {th th' : TTh} {Eg' : GEnv} {D : AllocLabel → Prop}
+    (hL : ThLbl Eg' th D) (hB : StepOKX E sto s a (fun l => Eg'.pfr l ≠ none ∨ Eg'.box l ≠ none ∨ D l) th th') :
+    ThLbl Eg' th' D := by
   have hold : ∀ b ∈ Binds th, ∀ w ∈ pubWords b.2.1 b.2.2, ∀ l, Names l w →
-      Eg'.pfr l ≠ none ∨ Eg'.box l ≠ none := by
+      Eg'.pfr l ≠ none ∨ Eg'.box l ≠ none ∨ D l := by
     intro b hb w hw l hn
     unfold Binds at hb
     rcases List.mem_append.1 hb with hb | hb
@@ -78,7 +78,7 @@ theorem thLbl_of_stepOKX {E : TEnv} {sto : Sto} {s : St} {a : AllocLabel} {th th
     · obtain ⟨f, hf, hbf⟩ := List.mem_flatMap.1 hb
       exact hL.2 f hf _ _ _ hbf w hw l hn
   have hall : ∀ b ∈ Binds th', ∀ w ∈ pubWords b.2.1 b.2.2, ∀ l, Names l w →
-      Eg'.pfr l ≠ none ∨ Eg'.box l ≠ none := by
+      Eg'.pfr l ≠ none ∨ Eg'.box l ≠ none ∨ D l := by
     intro b hb w hw l hn
     rcases hB.2 b hb with hb0 | hnew
     · exact hold b hb0 w hw l hn

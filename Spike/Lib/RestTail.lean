@@ -87,6 +87,8 @@ def Leaves {σ : Type} (Q : σ → Prop) : EvTree σ → Prop
   | .store _ _ _ _ ret => ∀ b, Leaves Q (ret b)
   | .rmw _ _ _ _ ret => ∀ v, Leaves Q (ret v)
   | .fence _ ret => ∀ u, Leaves Q (ret u)
+  | .devRead _ _ _ _ ret => ∀ v, Leaves Q (ret v)
+  | .devWrite _ _ _ _ ret => ∀ u, Leaves Q (ret u)
 
 /-- **Every state a row of `s` may land in has `Q`**: every leaf of the
 step of `s`, and every state the kernel model may resume `s` in. -/
@@ -340,6 +342,12 @@ theorem runTree_map {σ τ : Type} (r : σ → τ) :
     · exact runTree_map r _ (ret _)
     · simp only [List.map_flatMap]
       congr 1; funext y; exact runTree_map r _ (ret _)
+  | c, .devRead k p l vals ret => by
+    simp only [EvTree.map, runTree, List.map_flatMap]
+    congr 1; funext x; exact runTree_map r _ (ret _)
+  | c, .devWrite k p l v ret => by
+    simp only [EvTree.map, runTree, List.map_flatMap]
+    congr 1; funext x; exact runTree_map r _ (ret ())
 
 end Run
 

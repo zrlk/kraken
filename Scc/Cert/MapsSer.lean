@@ -7,8 +7,8 @@ import Kraken.DataImage
 
 The words of a program's `Scc.Cert.Maps.Tables` in `.rodata` (after `scc_stackmap`,
 `Scc.IR.StackMap`), as `Kraken.DataImage.Item`s (`tableItems`), and a reader that gives the
-tables back from the bytes (`readTables`), as the kernel's reader does (format version 1).
-Every address word is **relative** (position
+tables back from the bytes (`readTables`), as the kernel's reader does (maps format
+version 2). Every address word is **relative** (position
 independence): a key address (a map's `pt`, a block's `blk`, a successor) is `.quad L - T`, its
 label minus `scc_text_start` (`T`), and a descriptor address word is `.quad L - .`, its label
 minus the word's own address (`Kraken.DataImage.Item.quadDiff`). No word holds an absolute
@@ -18,15 +18,16 @@ key address of the tables (`labelAt`: the last label at the address in the text,
 granule label).
 
 ```
-scc_gc_maps:  .quad 1, N, R                          -- version, entries, root words (mapsHeader)
-              N × { .quad L_pt - T, kindWord, nRoots, firstRoot, nDerived = 0 }
+scc_gc_maps:  .quad 2, N, R                          -- version, entries, root words (mapsHeader)
+              N × { .quad L_pt - T, kindWord, nRoots, firstRoot, nDerived = 0, nSaves = 0 }
+                                                     -- the last: morestack's ret (msRetEntry)
               R × root word                          -- shared by all entries (encRoot)
 scc_gc_succs: .quad M, K                             -- entries, successor words (succsHeader)
               M × { .quad L_blk - T, nNext, firstNext }
               K × .quad L - T                        -- shared by all entries (a tail name: its
                                                      -- symbol, after the addresses' labels)
-scc_gc_rseq:  .quad 0                                -- no restartable sequences in format 1
-scc_gc_desc:  .quad magic, 1, T - ., scc_text_end - ., scc_gc_maps - ., scc_gc_succs - .,
+scc_gc_rseq:  .quad 0                                -- no restartable sequences in scc's tables
+scc_gc_desc:  .quad magic, 2, T - ., scc_text_end - ., scc_gc_maps - ., scc_gc_succs - .,
                     scc_gc_rseq - ., scc_stackmap - ., scc_rt_morestack - .,
                     .Lscc_rt_morestack.ret - .                              -- (descItems)
 ```
@@ -35,11 +36,25 @@ Descriptor words 7–9 (the stack-move table and morestack's range) are `0` when
 label is at its own word's address, so 0 is no relative address); every lowered program has
 growth, so `emitTables` always names them.
 
+**Morestack's `ret`**: when the descriptor names morestack's ret
+label (`DescLabels.msRet`), the maps end with one more entry keyed there, a rootless frameless
+`ret` (kind word 258, `msRetKindWord`; no root words, so `firstRoot` is 0; no derived pairs, no
+save words): the trampoline is
+no IR function, so the tables computed from the functions have no map at its `ret`, and the
+serialiser appends it (`msRetEntry`; N counts it). Morestack is the last routine of the text and
+its `ret` its last instruction, so the entry's key is the largest and the entries stay sorted;
+scc's check of the tables (`checkTablesWith`, x64 and AArch64) refuses a text where it is not.
+The reader gives the entry back as a map (`Tables.withMsRet`).
+
 The kind word is `RootMap.kindWord` (kind number, plus 256 if frameless). A root is one word: a
 register `n` as `4n + t`, a frame slot at signed offset `o` as `4o + 2 + t`, with `t` = 0 for a
-heap reference and 1 for a stack address (the word modulo 4, Euclidean, says which). Format 1
-carries no derived pairs and no restart descriptors; tables with either, with a sequence-start
-map, or with a frameless call map do not serialise (the reader refuses them).
+heap reference and 1 for a stack address (the word modulo 4, Euclidean, says which). Format 2 is
+the only maps format, on both ISAs. Its entries have room for derived pairs and save words
+(`nDerived`, `nSaves`), which scc's tables never have: `nDerived` and
+`nSaves` are 0 in every entry, so an entry's words in the shared array are its root words only
+(the spill-all emitter keeps no reference in a callee-saved register across a call, so every
+save list is empty). Tables with derived pairs, restart descriptors, a sequence-start map, or a
+frameless call map do not serialise (the reader refuses them).
 
 The header words and the descriptor are each written by one function (`mapsHeader`,
 `succsHeader`, `descItems`) and read by one (`readTables`), with the constants named, so that a
@@ -51,11 +66,13 @@ in `Desc`.
 
 The reader (`readTables`) reads 8-byte little-endian words through `rd` (absolute address to the
 signed word there), starting at the descriptor, adds each descriptor word's own address (`0` in
-words 7–9: absent), and refuses what a version-1 reader refuses: a wrong magic or
-version, a kind other than 0–2, kind bits other than 0–8, a frameless call, `n_derived ≠ 0`,
-`first + n > R` (or `K`), a non-empty `scc_gc_rseq`, a descriptor word outside the address space,
-and a key outside the text (`text_start + word ≥ text_end`). Key addresses come back relative to
-`text_start`, as `Tables` keeps them (the words themselves).
+words 7–9: absent), and refuses what the kernel's reader refuses on scc's tables: a
+wrong magic or version (maps version 2 only), a kind other than 0–2, kind bits other than 0–8, a
+frameless call, `first + n > R` (or `K`), a non-empty `scc_gc_rseq`, a descriptor word outside the address space,
+and a key outside the text (`text_start + word ≥ text_end`). It also refuses `n_derived ≠ 0` and
+`n_saves ≠ 0`, which the kernel's reader accepts (from other compilers' tables): it accepts
+strictly less than the kernel's, exactly what `tableItems` writes. Key addresses come back
+relative to `text_start`, as `Tables` keeps them (the words themselves).
 
 Untrusted, like the tables: nothing trusted reads these bytes.
 -/
@@ -76,15 +93,36 @@ def descSym : String := "scc_gc_desc"
 /-- The descriptor's magic word: the bytes `"SCCGCDS1"` in memory order. -/
 def descMagic : Nat := 0x3153444347434353
 
-/-- The descriptor's version (word 1). -/
-def descVersion : Nat := 1
+/-- The descriptor's version (word 1). Version 2: the maps at a function's prologue block
+entries list every tagged parameter by signature, stack parameters as slots `16 + 8j` relative
+to the frame record the prologue will build (`Loc.slot`); version 1 tables listed only the
+register parameters there, and only the live ones at the grow stub's call. Version 2 also
+means **self-identifying headers**: every object header the unit's allocations write has its
+low three bits set and is at least `2^8` (`Scc.Obj.isHeader`, `Scc/LAYOUT.md` §2), and no trace
+word passes that test (§8), so a collector may check the word at `base − 8` in O(1); version 1
+units carried the kind in those bits. Both maps formats (`mapsVersion`) carry it: it states
+what the slots and the heap words mean, not the entries' layout. -/
+def descVersion : Nat := 2
 
-/-- The format version of `scc_gc_maps` (its first word). -/
-def mapsVersion : Nat := 1
+/-- The format version of `scc_gc_maps` (its first word). Version 2, the only maps format:
+6-word entries, the sixth `n_saves`; version 1 had 5-word entries. -/
+def mapsVersion : Nat := 2
 
 /-- The kind bits of a kind word, and the frameless bit. -/
 def kindMask : Nat := 0xff
 def framelessBit : Nat := 256
+
+/-- The kind word of morestack's `ret` entry: a frameless `ret` (258). -/
+def msRetKindWord : Nat := Kind.ret.num + framelessBit
+
+/-- **Morestack's `ret` map**: rootless and frameless, at text address `a`. -/
+def msRetMap (a : Nat) : RootMap := { pt := ⟨.ret, a⟩, roots := [], frameless := true }
+
+/-- **The tables with morestack's `ret` map** at text address `a` after their maps, as the reader
+gives back the tables serialised with a morestack ret label at `a` (`tableItems`). -/
+def Tables.withMsRet (t : Tables) (a : Nat) : Tables := { t with maps := t.maps ++ [msRetMap a] }
+
+#guard msRetKindWord == 258 && (msRetMap 12).kindWord == msRetKindWord
 
 /-- **The code labels the descriptor names** besides the tables: the text range (`textStart`
 is also the base of every key word), the stack-move table, and morestack's range (`msStart` up
@@ -147,6 +185,11 @@ def descItems (d : DescLabels) : List DItem :=
     | some l => .quadDiff l none
     | none => .quad 0
 
+/-- **Morestack's `ret` entry**, its key word `k`: kind word 258, no roots (first root 0), no
+derived pairs, no save words. -/
+def msRetEntry (k : DItem) : List DItem :=
+  [k, .quad msRetKindWord, .quad 0, .quad 0, .quad 0, .quad 0]
+
 /-- The running sums of a list from `acc` (each element's first index in the concatenation,
 offset by `acc`) and the total. Structural and linear, so the kernel evaluates it in one pass. -/
 def firstsFrom (acc : Nat) : List Nat → List Nat × Nat
@@ -163,26 +206,31 @@ the end of `scc_gc_desc`: `labelOf a` names the code label at text address `a`, 
 that label minus `d.textStart` (`.quad L - T`). A block's tail
 names (`Succs.tail`) are successor words after its addresses', each the function's symbol, so
 the reader sees one more key word (the format does not change); `isLabel` says which symbols
-the text defines. An error if an address has no label or a tail name is no label of the text,
-or the tables are not of format 1 (restart descriptors, derived pairs, a sequence-start map, a
-frameless call map). -/
+the text defines. The maps end with morestack's `ret` entry when `d` names its label
+(`msRetEntry`). An error if an address has no label or a tail name is no label of the text,
+or the tables are not scc's (restart descriptors, derived pairs, a sequence-start map, a
+frameless call map). Every entry's `nDerived` and `nSaves` are 0. -/
 def tableItems (t : Tables) (labelOf : Nat → Option String) (d : DescLabels := {})
     (isLabel : String → Bool := fun _ => true) : Except String (List DItem) := do
   let lab (a : Nat) : Except String String := match labelOf a with
     | some l => pure l
     | none => throw s!"gc tables: no label at address {a}"
-  unless t.rseq.isEmpty do throw "gc tables: restart descriptors are not in format 1"
+  unless t.rseq.isEmpty do throw "gc tables: restart descriptors are not in scc's tables"
   for m in t.maps do
-    unless m.derived.isEmpty do throw s!"gc tables: derived pairs at {m.pt.addr} are not in format 1"
-    if m.pt.kind == .seqStart then throw s!"gc tables: a sequence start at {m.pt.addr} is not in format 1"
+    unless m.derived.isEmpty do throw s!"gc tables: derived pairs at {m.pt.addr} are not in scc's tables"
+    if m.pt.kind == .seqStart then throw s!"gc tables: a sequence start at {m.pt.addr} is not in scc's tables"
     if m.pt.kind == .call && m.frameless then throw s!"gc tables: a frameless call map at {m.pt.addr}"
   let key (l : String) : DItem := .quadDiff l (some d.textStart)
+  -- morestack's `ret` entry (no roots), after the computed entries (`msRetEntry`)
+  let (msN, msE) : Nat × List DItem := match d.msRet with
+    | some l => (1, msRetEntry (key l))
+    | none => (0, [])
   -- each entry's first index and the total, by one scan of the lengths (`firsts`); the entries
   -- by `mapM`, flattened once (no accumulator appended to per entry)
   let (mfs, r) := firsts (t.maps.map (·.roots.length))
   let mapEntries ← (t.maps.zip mfs).mapM fun (m, first) => do
       let l ← lab m.pt.addr
-      pure [key l, .quad m.kindWord, .quad m.roots.length, .quad first, .quad 0]
+      pure [key l, .quad m.kindWord, .quad m.roots.length, .quad first, .quad 0, .quad 0]
   for s in t.succs do
     for g in s.tail do
       unless isLabel g do throw s!"gc tables: no label {g} (a tail successor at {s.addr})"
@@ -193,7 +241,8 @@ def tableItems (t : Tables) (labelOf : Nat → Option String) (d : DescLabels :=
   let nexts ← t.succs.flatMap (fun s => s.next.map Sum.inl ++ s.tail.map Sum.inr) |>.mapM fun
     | .inl a => key <$> lab a
     | .inr g => pure (key g)
-  pure ([.align 8, .label mapsSym] ++ mapsHeader t.maps.length r ++ mapEntries.flatten ++
+  pure ([.align 8, .label mapsSym] ++ mapsHeader (t.maps.length + msN) r ++
+    mapEntries.flatten ++ msE ++
     t.maps.flatMap (fun m => m.roots.map fun r => Kraken.DataImage.Item.quad (encRoot r)) ++
     [.label succsSym] ++ succsHeader t.succs.length k ++ succEntries.flatten ++ nexts ++
     [.label rseqSym, .quad 0, .label descSym] ++ descItems d)
@@ -317,15 +366,16 @@ def readTables (rd : Nat → Except String Int) (desc : Nat) : Except String (De
   unless mv == mapsVersion do throw s!"gc tables: maps version {mv}"
   let n ← uword rd (d.maps + 8)
   let r ← uword rd (d.maps + 16)
-  let roots := d.maps + 24 + 40 * n
+  let roots := d.maps + 24 + 48 * n
   if n + r > 0 then discard <| rd (roots + 8 * r - 8)  -- its last word is readable
   let maps ← (List.range n).mapM fun i => do
-    let e := d.maps + 24 + 40 * i
+    let e := d.maps + 24 + 48 * i
     let a ← off (← uword rd e)
     let kw ← uword rd (e + 8)
     let nr ← uword rd (e + 16)
     let fst ← uword rd (e + 24)
     let nd ← uword rd (e + 32)
+    let ns ← uword rd (e + 40)
     unless kw / framelessBit < 2 do throw s!"gc tables: kind word {kw} at {a}"
     let fl := kw / framelessBit == 1
     let kind ← match Kind.ofNum? (kw &&& kindMask) with
@@ -333,6 +383,7 @@ def readTables (rd : Nat → Except String Int) (desc : Nat) : Except String (De
       | some k => pure k
     if kind == .call && fl then throw s!"gc tables: a frameless call at {a}"
     unless nd == 0 do throw s!"gc tables: derived pairs at {a}"
+    unless ns == 0 do throw s!"gc tables: save words at {a}"
     unless fst + nr ≤ r do throw s!"gc tables: roots {fst}+{nr} beyond {r} at {a}"
     let rs ← (List.range nr).mapM fun j => do decRoot (← rd (roots + 8 * (fst + j)))
     pure ({ pt := ⟨kind, a⟩, roots := rs, frameless := fl } : RootMap)
@@ -350,7 +401,7 @@ def readTables (rd : Nat → Except String Int) (desc : Nat) : Except String (De
     let ns ← (List.range nn).mapM fun j => do off (← uword rd (nexts + 8 * (fst + j)))
     pure ({ addr := a, next := ns } : Succs)
   -- scc_gc_rseq
-  unless (← uword rd d.rseq) == 0 do throw "gc tables: restart descriptors are not in format 1"
+  unless (← uword rd d.rseq) == 0 do throw "gc tables: restart descriptors are not in scc's tables"
   pure (d, { maps, succs })
 
 /-- **A word reader on an image** `img` laid out from `base`: the signed little-endian 64-bit
@@ -392,7 +443,9 @@ def toyDesc : DescLabels := { stackmap := some "sm" }
 def toyCodeAt (s : Nat) (l : String) : Option Nat :=
   (match l with
     | "scc_text_start" => some 0
-    | "scc_text_end" | "scc_rt_morestack" | ".Lscc_rt_morestack.ret" => some 0x40
+    | "scc_text_end" => some 0x40
+    | "scc_rt_morestack" => some 0x38
+    | ".Lscc_rt_morestack.ret" => some 0x3c
     | _ => if l.startsWith "L" then (l.drop 1).toNat? else none).map (0x400000 + s + ·)
 def toyCode : String → Option Nat := toyCodeAt 0
 
@@ -405,16 +458,18 @@ def errOf {α : Type} : Except String α → String
 def toyTrip (t : Tables) (lab : Nat → Option String := toyLabel) : Except String (Desc × Tables) :=
   roundTrip t lab toyDesc toyCode 0x600000 [.align 8, .label "sm", .quad 0, .quad 7]
 
+-- Morestack's `ret` (at 0x3c) reads back as one more map, the last (`Tables.withMsRet`).
 #guard (toyTrip toyTables).toOption == some
-  (⟨0x400000, 0x400040, 0x600010, 0x6000f8, 0x600160, some 0x600000, some 0x400040, some 0x400040⟩,
-    toyTables)
--- Absent descriptor words 7–9 (`none`: `.quad 0`) read back as absent.
+  (⟨0x400000, 0x400040, 0x600010, 0x600148, 0x6001b0, some 0x600000, some 0x400038, some 0x40003c⟩,
+    toyTables.withMsRet 0x3c)
+-- Absent descriptor words 7–9 (`none`: `.quad 0`) read back as absent, and without a morestack
+-- ret label there is no entry for it.
 #guard (roundTrip toyTables toyLabel { stackmap := none, msStart := none, msRet := none } toyCode
     0x600000).toOption.map (fun (d, t) => (d.stackmap, d.msStart, d.msRet, t == toyTables)) ==
   some (none, none, none, true)
 -- Refused: an unlabelled address, a restart descriptor, a derived pair, a frameless call.
 #guard errOf (toyTrip toyTables (fun a => if a == 12 then none else toyLabel a)) == "gc tables: no label at address 12"
-#guard errOf (toyTrip { toyTables with rseq := [⟨0, 4, 8⟩] }) == "gc tables: restart descriptors are not in format 1"
+#guard errOf (toyTrip { toyTables with rseq := [⟨0, 4, 8⟩] }) == "gc tables: restart descriptors are not in scc's tables"
 -- A tail name is one more successor word, the function's symbol: read back, the target's entry
 -- (`L12` here, at 12); a tail name the text does not define is refused.
 /-- The toy with a tail jump from the block at 8 to the function at 12 (`L12`). -/
@@ -422,7 +477,7 @@ def toyTail : Tables :=
   { toyTables with succs := [{ addr := 0, next := [8] }, { addr := 8, next := [], tail := ["L12"] },
                              { addr := 12, next := [] }] }
 #guard (toyTrip toyTail).toOption.map (·.2) ==
-  some (toyTail.flatTails fun g => if g == "L12" then some 12 else none)
+  some ((toyTail.flatTails fun g => if g == "L12" then some 12 else none).withMsRet 0x3c)
 #guard (toyTrip toyTail).toOption.map (·.2.succs.map (·.next)) == some [[8], [12], []]
 #guard errOf (roundTrip toyTail toyLabel toyDesc toyCode 0x600000 [.align 8, .label "sm", .quad 0, .quad 7]) == ""
 #guard errOf (tableItems toyTail toyLabel toyDesc (fun g => g != "L12")) ==
@@ -430,11 +485,12 @@ def toyTail : Tables :=
 /-- The toy with its call map changed by `f`. -/
 def toyCall (f : RootMap → RootMap) : Tables := { toyTables with maps := toyTables.maps.modify 1 f }
 
-#guard errOf (toyTrip (toyCall fun m => { m with derived := [⟨.reg 1, .reg 7⟩] })) == "gc tables: derived pairs at 8 are not in format 1"
+#guard errOf (toyTrip (toyCall fun m => { m with derived := [⟨.reg 1, .reg 7⟩] })) == "gc tables: derived pairs at 8 are not in scc's tables"
 #guard errOf (toyTrip (toyCall fun m => { m with frameless := true })) == "gc tables: a frameless call map at 8"
 -- The bytes: the maps header is at 0x600010 (after the 16 bytes of `sm`), the kind words of
--- the toy's entries are 256, 1, 0, 258, the roots start at 0x600010 + 24 + 4 · 40, `scc_gc_succs`
--- at 0x6000f8 (after 6 root words), `scc_gc_rseq` at 0x600160, `scc_gc_desc` at 0x600168.
+-- the toy's entries are 256, 1, 0, 258, then morestack's `ret` entry (258), the roots start at
+-- 0x600010 + 24 + 5 · 48, `scc_gc_succs` at 0x600148 (after 6 root words), `scc_gc_rseq` at
+-- 0x6001b0, `scc_gc_desc` at 0x6001b8.
 /-- The toy's image with the text at `0x400000 + s` and the data at `0x600000 + s`. -/
 def toyImage (s : Nat := 0) : Array UInt8 :=
   match tableItems toyTables toyLabel toyDesc with
@@ -448,15 +504,18 @@ def toyImage (s : Nat := 0) : Array UInt8 :=
 def toyWords (a n : Nat) : List Int :=
   (List.range n).filterMap fun i => (imageWord 0x600000 toyImage (a + 8 * i)).toOption
 -- Key words are text offsets (the first map's `pt` is 0) ...
-#guard toyWords 0x600010 8 == [1, 4, 6, 0, 256, 1, 0, 0]
-#guard toyWords (0x600010 + 24 + 160) 6 == [28, 28, -29, -29, 28, 0]
-#guard toyWords 0x6000f8 8 == [3, 2, 0, 1, 0, 8, 1, 1]
--- ... and descriptor words 2–9 are each label minus the word's own address (0x600178 on).
-#guard toyWords 0x600160 11 == [0, (descMagic : Int), 1, 0x400000 - 0x600178, 0x400040 - 0x600180,
-  0x600010 - 0x600188, 0x6000f8 - 0x600190, 0x600160 - 0x600198, 0x600000 - 0x6001a0,
-  0x400040 - 0x6001a8, 0x400040 - 0x6001b0]
+-- (maps version 2; each entry's `nDerived` and `nSaves` 0) ...
+#guard toyWords 0x600010 9 == [2, 5, 6, 0, 256, 1, 0, 0, 0]
+-- ... morestack's `ret` entry is the last: key 0x3c, kind word 258, no roots ...
+#guard toyWords (0x600010 + 24 + 192) 6 == [0x3c, 258, 0, 0, 0, 0]
+#guard toyWords (0x600010 + 24 + 240) 6 == [28, 28, -29, -29, 28, 0]
+#guard toyWords 0x600148 8 == [3, 2, 0, 1, 0, 8, 1, 1]
+-- ... and descriptor words 2–9 are each label minus the word's own address (0x6001c8 on).
+#guard toyWords 0x6001b0 11 == [0, (descMagic : Int), 2, 0x400000 - 0x6001c8, 0x400040 - 0x6001d0,
+  0x600010 - 0x6001d8, 0x600148 - 0x6001e0, 0x6001b0 - 0x6001e8, 0x600000 - 0x6001f0,
+  0x400038 - 0x6001f8, 0x40003c - 0x600200]
 -- Position independence: the unit moved by a granule multiple has the same bytes.
-#guard toyImage 0x30000 == toyImage 0 && (toyImage 0).size == 0x1b8
+#guard toyImage 0x30000 == toyImage 0 && (toyImage 0).size == 0x208
 
 /-- The toy's image with the word at `a` replaced by `v`, read back. -/
 def toyPatched (a : Nat) (v : Int) : Except String (Desc × Tables) :=
@@ -465,28 +524,41 @@ def toyPatched (a : Nat) (v : Int) : Except String (Desc × Tables) :=
     let items := [.align 8, .label "sm", .quad 0, .quad 7] ++ its
     let res := Kraken.DataImage.resolve (fun l => BitVec.ofNat 64 ((toyCode l).getD 0)) 0x600000 items
     let img := (Kraken.DataImage.image res 0x600000 items).toArray
-    readTables (fun x => if x == a then pure v else imageWord 0x600000 img x) 0x600168
+    readTables (fun x => if x == a then pure v else imageWord 0x600000 img x) 0x6001b8
   | .error e => throw e
 
 #guard (toyPatched 0 0).toOption.isSome
 -- Refused: wrong magic, descriptor or maps version, kind 3, bit 9, a frameless call,
--- n_derived ≠ 0, first + n > R, first + n > K, a non-empty rseq, a key outside the text (at
+-- n_derived ≠ 0, n_saves ≠ 0, first + n > R, first + n > K, a non-empty rseq, a key outside the text (at
 -- its end, or a negative word), a descriptor word 2–6 of 0, a descriptor word below address 0.
-#guard errOf (toyPatched 0x600168 0) == "gc tables: no descriptor magic"
-#guard errOf (toyPatched 0x600170 2) == "gc tables: descriptor version 2"
-#guard errOf (toyPatched 0x600010 2) == "gc tables: maps version 2"
+#guard errOf (toyPatched 0x6001b8 0) == "gc tables: no descriptor magic"
+-- The descriptor is version 2 (the toy above reads back with it); tables of version 1, from
+-- before every tagged parameter was listed at the prologue and before self-identifying
+-- headers, are refused, as is a later one.
+#guard descVersion == 2
+#guard errOf (toyPatched 0x6001c0 1) == "gc tables: descriptor version 1"
+#guard errOf (toyPatched 0x6001c0 3) == "gc tables: descriptor version 3"
+-- Maps version 2 is the only maps format: version 1 (5-word entries) is refused, as is a later one.
+#guard mapsVersion == 2
+#guard errOf (toyPatched 0x600010 1) == "gc tables: maps version 1"
+#guard errOf (toyPatched 0x600010 3) == "gc tables: maps version 3"
 #guard errOf (toyPatched (0x600028 + 8) 3) == "gc tables: kind word 3 at 0"
 #guard errOf (toyPatched (0x600028 + 8) 512) == "gc tables: kind word 512 at 0"
-#guard errOf (toyPatched (0x600028 + 40 + 8) 257) == "gc tables: a frameless call at 8"
+#guard errOf (toyPatched (0x600028 + 48 + 8) 257) == "gc tables: a frameless call at 8"
 #guard errOf (toyPatched (0x600028 + 32) 1) == "gc tables: derived pairs at 0"
+-- Save words (the kernel accepts them; scc never writes them): refused.
+#guard errOf (toyPatched (0x600028 + 40) 1) == "gc tables: save words at 0"
+#guard errOf (toyPatched (0x600028 + 48 + 40) 1) == "gc tables: save words at 8"
 #guard errOf (toyPatched (0x600028 + 24) 6) == "gc tables: roots 6+1 beyond 6 at 0"
-#guard errOf (toyPatched (0x6000f8 + 16 + 24 + 16) 2) == "gc tables: successors 2+1 beyond 2 at 8"
-#guard errOf (toyPatched 0x600160 1) == "gc tables: restart descriptors are not in format 1"
+#guard errOf (toyPatched (0x600148 + 16 + 24 + 16) 2) == "gc tables: successors 2+1 beyond 2 at 8"
+#guard errOf (toyPatched 0x6001b0 1) == "gc tables: restart descriptors are not in scc's tables"
 #guard errOf (toyPatched 0x600028 0x40) == "gc tables: text offset 64 outside the text"
 #guard errOf (toyPatched 0x600028 (-8)) == "gc tables: word -8 at 6291496 out of range"
-#guard errOf (toyPatched 0x600178 0) == "gc tables: descriptor word 2 is 0"
-#guard errOf (toyPatched 0x600188 (-0x600189)) == "gc tables: descriptor word 4 (-6291849) out of range"
+#guard errOf (toyPatched 0x6001c8 0) == "gc tables: descriptor word 2 is 0"
+#guard errOf (toyPatched 0x6001d8 (-0x6001d9)) == "gc tables: descriptor word 4 (-6291929) out of range"
+-- Morestack's `ret` entry is read as every entry: its key at the text's end is refused.
+#guard errOf (toyPatched (0x600028 + 192) 0x40) == "gc tables: text offset 64 outside the text"
 -- An absent word 7–9 reads as absent.
-#guard (toyPatched 0x6001a8 0).toOption.map (·.1.msStart) == some none
+#guard (toyPatched 0x6001f8 0).toOption.map (·.1.msStart) == some none
 
 end Scc.Cert.Maps

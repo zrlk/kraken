@@ -1,0 +1,17 @@
+CoreLang.Idx : Type
+CoreLang.Kind : Type
+CoreLang.Pred : Type
+CoreLang.Ty : Type
+CoreLang.Ty.arrFree : CoreLang.Ty → Bool
+  eq_def ∀ (x : CoreLang.Ty),
+  x.arrFree =
+    match x with
+    | CoreLang.Ty.array i τ => false
+    | a.prod b => a.arrFree && b.arrFree
+    | a.sum b => a.arrFree && b.arrFree
+    | t.mu => t.arrFree
+    | t.iall => t.arrFree
+    | t.iex => t.arrFree
+    | CoreLang.Ty.tex κ t => t.arrFree
+    | t.refine ψ => t.arrFree
+    | x => true

@@ -1,5 +1,5 @@
 /-
-# TermRun — the term layer run on the promise machine  (plan stage T2)
+# TermRun — the term layer run on the promise machine
 
 `CoreTerm` terms, executed by delegating every memory access to `Promises`'
 own rules (`stepLoad`, `stepStore`, `stepRmw`, `stepFence`, the pair rules).
@@ -233,13 +233,30 @@ def dataE (r : WeakMem.Reg) (w : Word) : WeakMem.Expr :=
 /-- The language's fetch-ops are the machine's. -/
 def _root_.CoreTerm.FetchOp.kind : FetchOp → WeakMem.RmwKind
   | .add => .add | .or => .or | .and => .and | .xor => .xor
+  | .addW w => .addW w.bits
+
+/-- A fetch's result tag on a plain cell: an unsigned 32/64-bit
+cell's type, else `Int`. -/
+def fetchCellRt (t : Ty) : Ty :=
+  match cellOf t with
+  | some (_, .fix false w) => .fix false w
+  | _ => .int
 
 /-- What a fetch-op's result is tagged at runtime: the epoch package for an
-epoch counter (the region is `0`, as every runtime word's is), else an `Int`. -/
+epoch counter (the region is `0`, as every runtime word's is), else `fetchCellRt`. -/
 def fetchRtTy (t : Ty) : Ty :=
   match wordOf t with
   | some (r, P) => if P.epoch then fetchEpochTy r P else .int
-  | none => .int
+  | none => fetchCellRt t
+
+/-- A fetch on a cell that is neither a protocol word nor an
+unsigned integer is tagged `Int`, through a reference or a locative. -/
+theorem fetchRtTy_cell_int {μ : Mode} {ru : Ty} (hw : ∀ r P, ru ≠ .word r P)
+    (hf : ∀ sg w, ru ≠ .fix sg w) : fetchRtTy (.ptr μ ru) = .int ∧ fetchRtTy (.loc μ ru) = .int := by
+  cases ru <;> first
+    | exact (hw _ _ rfl).elim
+    | exact (hf _ _ rfl).elim
+    | exact ⟨rfl, rfl⟩
 
 /-- Store the words `ws` by units `us`, starting `k` words past `a`. -/
 def storeUnits (k : Promises.Knobs) (arch : Arch) (pw : Word) (a : Address) (rel : Bool) :
@@ -260,23 +277,146 @@ def storeUnits (k : Promises.Knobs) (arch : Arch) (pw : Word) (a : Address) (rel
 
 def nWords (us : List Acc) : Nat := (us.map Acc.size).sum
 
-/-- Thread-local allocation labels: thread `i` of `n` takes its `k`-th label
-here, whatever the other threads do, so certification is stable under
-interference. -/
-def freshLabel (base n i k : Nat) : AllocLabel := base + i + n * k
+/-- The pairing of a thread index `i` and its per-thread allocation counter `k`: `2^i * (2k+1)`, never `0`. -/
+def lblPair (i k : Nat) : Nat := 2 ^ i * (2 * k + 1)
 
-theorem freshLabel_inj {base n i i' k k' : Nat} (hi : i < n) (hi' : i' < n)
-    (h : freshLabel base n i k = freshLabel base n i' k') : i = i' ∧ k = k' := by
-  have h0 : base + i + n * k = base + i' + n * k' := h
-  have h1 : i + n * k = i' + n * k' := by omega
-  have h2 : (i + n * k) % n = (i' + n * k') % n := by rw [h1]
-  rw [Nat.add_mul_mod_self_left, Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hi,
-    Nat.mod_eq_of_lt hi'] at h2
-  subst h2
-  refine ⟨rfl, ?_⟩
-  have hn : 0 < n := by omega
-  have hm : n * k = n * k' := by omega
-  exact Nat.eq_of_mul_eq_mul_left hn hm
+theorem lblPair_succ (i k : Nat) : lblPair (i + 1) k = 2 * lblPair i k := by
+  unfold lblPair; rw [Nat.pow_succ, Nat.mul_comm (2 ^ i) 2, Nat.mul_assoc]
+
+theorem lblPair_pos (i k : Nat) : 0 < lblPair i k :=
+  Nat.mul_pos (Nat.two_pow_pos i) (by omega)
+
+theorem lblPair_zero (k : Nat) : lblPair 0 k = 2 * k + 1 := by simp [lblPair]
+
+/-- **Injectivity** of the pairing. -/
+theorem lblPair_inj : ∀ {i j k k' : Nat}, lblPair i k = lblPair j k' → i = j ∧ k = k'
+  | 0, 0, k, k', h => by rw [lblPair_zero, lblPair_zero] at h; exact ⟨rfl, by omega⟩
+  | i + 1, 0, k, k', h => by rw [lblPair_succ, lblPair_zero] at h; omega
+  | 0, j + 1, k, k', h => by rw [lblPair_succ, lblPair_zero] at h; omega
+  | i + 1, j + 1, k, k', h => by
+    rw [lblPair_succ, lblPair_succ] at h
+    have := lblPair_inj (i := i) (j := j) (k := k) (k' := k') (by omega)
+    exact ⟨by rw [this.1], this.2⟩
+
+theorem lblPair_lt_lblPair {i k k' : Nat} (h : k < k') : lblPair i k < lblPair i k' :=
+  Nat.mul_lt_mul_of_pos_left (by omega) (Nat.two_pow_pos i)
+
+theorem lt_lblPair (i k : Nat) : k < lblPair i k :=
+  Nat.lt_of_lt_of_le (by omega : k < 2 * k + 1)
+    (Nat.le_mul_of_pos_left _ (Nat.two_pow_pos i))
+
+/-- The thread index of a pairing value (`2`-adic valuation), by fuel: `lblOwn v v`. -/
+def lblOwnF : Nat → Nat → Nat
+  | 0, _ => 0
+  | f + 1, v => if v % 2 = 0 ∧ 0 < v then lblOwnF f (v / 2) + 1 else 0
+
+/-- The owner (thread index) of a pairing value. -/
+def lblOwn (v : Nat) : Nat := lblOwnF v v
+
+theorem lblOwnF_lblPair : ∀ (i k f : Nat), lblPair i k ≤ f → lblOwnF f (lblPair i k) = i
+  | 0, k, f + 1, _ => by simp [lblOwnF, lblPair_zero]
+  | 0, k, 0, h => by have := lblPair_pos 0 k; omega
+  | i + 1, k, 0, h => by have := lblPair_pos (i + 1) k; omega
+  | i + 1, k, f + 1, h => by
+    have hp := lblPair_pos i k
+    rw [lblPair_succ] at h ⊢
+    have h2 : 2 * lblPair i k / 2 = lblPair i k := by omega
+    simp only [lblOwnF, h2]
+    rw [if_pos (show _ ∧ _ from ⟨by omega, by omega⟩)]; exact congrArg (· + 1) (lblOwnF_lblPair i k f (by omega))
+
+/-- **The owner of a label**: the index paired in. -/
+theorem lblOwn_lblPair (i k : Nat) : lblOwn (lblPair i k) = i := lblOwnF_lblPair i k _ (Nat.le_refl _)
+
+/-! The label, with today's signature (the stripe width `n` is ignored). [`n` is the retired constant 1: no bound on threads or labels] -/
+
+/-- Thread `i`'s `k`-th label above `base`: `base + (2^i·(2k+1) − 1)`, whatever the other threads do. -/
+def freshLabel (base _n i k : Nat) : AllocLabel := base + (2 ^ i * (2 * k + 1) - 1)
+
+/-- The definition through the pairing (the inlined body is `lblPair` unfolded). -/
+theorem freshLabel_eq (base n i k : Nat) : freshLabel base n i k = base + (lblPair i k - 1) := rfl
+
+theorem freshLabel_inj2 {base n n' i i' k k' : Nat} (h : freshLabel base n i k = freshLabel base n' i' k') :
+    i = i' ∧ k = k' := by
+  have h0 : base + (lblPair i k - 1) = base + (lblPair i' k' - 1) := h
+  have := lblPair_pos i k; have := lblPair_pos i' k'
+  exact lblPair_inj (by omega)
+
+/-- Today's statement (`TermRun.freshLabel_inj`), its `< n` premises now unused. -/
+theorem freshLabel_inj {base n i i' k k' : Nat} (_hi : i < n) (_hi' : i' < n)
+    (h : freshLabel base n i k = freshLabel base n i' k') : i = i' ∧ k = k' := freshLabel_inj2 h
+
+theorem freshLabel_n (base n n' i k : Nat) : freshLabel base n i k = freshLabel base n' i k := rfl
+
+theorem le_freshLabel (base n i k : Nat) : base + k ≤ freshLabel base n i k := by
+  have h : base + k ≤ base + (lblPair i k - 1) := by have := lt_lblPair i k; omega
+  exact h
+
+theorem freshLabel_lt {base n i k k' : Nat} (h : k < k') : freshLabel base n i k < freshLabel base n i k' := by
+  have h1 : base + (lblPair i k - 1) < base + (lblPair i k' - 1) := by
+    have := lblPair_lt_lblPair (i := i) h; have := lblPair_pos i k; omega
+  exact h1
+
+/-- The owner of a label above `base`. -/
+def lblOwner (base : Nat) (l : AllocLabel) : Nat := lblOwn (l - base + 1)
+
+theorem lblOwner_fresh (base n i k : Nat) : lblOwner base (freshLabel base n i k) = i := by
+  have := lblPair_pos i k
+  show lblOwn (base + (lblPair i k - 1) - base + 1) = i
+  rw [show base + (lblPair i k - 1) - base + 1 = lblPair i k by omega]; exact lblOwn_lblPair i k
+
+/-- The setup thread's next label: `spawnS`'s new `lbase` candidate `cs.lbase + 2 * th.nalloc`. -/
+theorem freshLabel_zero_next (b n na : Nat) : freshLabel b n 0 na = b + 2 * na := by
+  have h : b + (lblPair 0 na - 1) = b + 2 * na := by rw [lblPair_zero]; omega
+  exact h
+
+/-- **Kids above every used label**: a setup-thread label (index `k < na`) is below `b + 2·na`, every label of a kid
+started at base `b + 2·na` is at or above it, so they differ. -/
+theorem spawnS_disjoint {b n L na k q j : Nat} (hk : k < na) :
+    freshLabel b n 0 k ≠ freshLabel (b + 2 * na) L q j := by
+  have h1 : (freshLabel b n 0 k : Nat) < freshLabel b n 0 na := freshLabel_lt hk
+  have h3 : (freshLabel b n 0 na : Nat) = b + 2 * na := freshLabel_zero_next b n na
+  have h2 : b + 2 * na + j ≤ (freshLabel (b + 2 * na) L q j : Nat) := le_freshLabel (b + 2 * na) L q j
+  intro e
+  apply Nat.lt_irrefl (freshLabel b n 0 k : Nat)
+  calc (freshLabel b n 0 k : Nat) < freshLabel b n 0 na := h1
+    _ = b + 2 * na := h3
+    _ ≤ b + 2 * na + j := Nat.le_add_right _ _
+    _ ≤ freshLabel (b + 2 * na) L q j := h2
+    _ = freshLabel b n 0 k := e.symm
+
+/-- No stripe-free pairing keeps today's `spawnS` base `b + n·na` valid at `n = 1`: that would need every setup [`n` is the retired constant 1: no bound on threads or labels]
+label below `b + na`, i.e. thread `0` dense; here thread `0`'s label `1` at base `0` is `2`, not below `0 + 1·2`. -/
+theorem spawnS_old_base_fails : (freshLabel 0 1 0 1 : Nat) = 2 ∧ ¬ (freshLabel 0 1 0 1 : Nat) < 0 + 1 * 2 := by
+  exact ⟨by decide, by decide⟩
+
+/-- **Onto**: every positive number is a pairing value (`v = 2^i·(2k+1)`), by strong induction (halve while even). -/
+theorem lblPair_onto : ∀ v, 0 < v → ∃ i k, lblPair i k = v
+  | v, hv => by
+    rcases Nat.mod_two_eq_zero_or_one v with he | he
+    · have h2 : v / 2 < v := by omega
+      obtain ⟨i, k, e⟩ := lblPair_onto (v / 2) (by omega)
+      exact ⟨i + 1, k, by rw [lblPair_succ, e]; omega⟩
+    · exact ⟨0, v / 2, by rw [lblPair_zero]; omega⟩
+
+/-- Every label at or above `base` is some thread's label (as a `Nat` equation). -/
+theorem freshLabel_onto {base l : Nat} (h : base ≤ l) : ∃ i k, base + (lblPair i k - 1) = l := by
+  obtain ⟨i, k, e⟩ := lblPair_onto (l - base + 1) (by omega)
+  exact ⟨i, k, by omega⟩
+
+/-- **Kid-label transfer (the `TermKidLabel.kidLabel_of` replacement)**: a property of the setup thread's labels from `na`
+on and of every other index's labels holds at every kid label (kid base `b + 2·na`). -/
+theorem kidLabel_of2 {P : AllocLabel → Prop} {b n na : Nat}
+    (h0 : ∀ k, na ≤ k → P (freshLabel b n 0 k)) (hU : ∀ r s, 0 < r → P (freshLabel b n r s)) (L q j : Nat) :
+    P (freshLabel (b + 2 * na) L q j) := by
+  have hq := lt_lblPair q j
+  obtain ⟨i, k, e⟩ := freshLabel_onto (base := b) (l := b + 2 * na + (lblPair q j - 1)) (by omega)
+  show P (b + 2 * na + (lblPair q j - 1))
+  rw [← e]
+  cases i with
+  | zero =>
+    have h1 : na ≤ k := by rw [lblPair_zero] at e; omega
+    exact h0 k h1
+  | succ r => exact hU (r + 1) k (Nat.succ_pos r)
 
 /-- `new`: one `undef` message per cell first (fresh memory holds whatever was
 there), coherence raised past them so the initialising stores come after, then
@@ -705,6 +845,28 @@ def evalOp (g : G) (env : Env) (σs : List Ty) (s : St) : Op → List (St × Ty 
           | _ => pure (s, .ptrOpt .pub τ', [cst .null])
       | _ => pure (s, .ptrOpt .pub τ', [cst .null])
   | .null μ τ => [(s, .ptrOpt μ (close σs τ), [cst .null])]
+  -- (Dev) device memory: creation may fail (`null`); else a fresh label, zero-filled, then the release fence of
+  -- `publish` (published at creation).
+  | .devNew _ none τ =>
+      match accs τ, zeroWords τ with
+      | some us, some zs =>
+          let lbl := freshLabel g.lbase g.n g.i s.nalloc
+          (s, .ptrOpt .dev τ, [cst .null]) ::
+            (alloc g.k g.arch lbl us (zs.map cst) s).map fun (s', pw) => (fenceS s' .st, .ptrOpt .dev τ, [pw])
+      | _, _ => []
+  -- (Dev, arrays R4) with a length: creation may fail (`null`); else a fresh label holding `k` zero-filled cells
+  -- (`allocBuf`, as `newBuf`), then the release fence of `publish` (published at creation, as one cell).
+  | .devNew _ (some len) τ =>
+      match evalAt env len with
+      | some (_, ws) =>
+          match numOf ws, accs τ, zeroWords τ with
+          | some k, some us, some zs =>
+              let lbl := freshLabel g.lbase g.n g.i s.nalloc
+              [(s, .ptrOpt .dev (.array (.lit k) τ), [cst .null]),
+               (fenceS (allocBuf lbl (k * nWords us) (some zs) s).1 .st, .ptrOpt .dev (.array (.lit k) τ),
+                [(allocBuf lbl (k * nWords us) (some zs) s).2])]
+          | _, _, _ => []
+      | none => []
   | .fold a τ => ol ((evalAt env a).map fun (_, ws) => (s, close σs τ, ws))
   | .publish a => ol do
       let (t, ws) ← evalAt env a
@@ -810,8 +972,7 @@ def evalOp (g : G) (env : Env) (σs : List Ty) (s : St) : Op → List (St × Ty 
   | .validate y => ol ((lookupE env y).map fun (t, ws) => (s, t, ws))
   | .call .. => []
   -- a spawn is a configuration step (`TermSpawnStep.StepX.spawn`), not a thread step.
-  | .spawn .. => []
-  | .spawnI .. => []
+  | .tcall .. => []
   -- (E1) an extern is a configuration step (`TermExtStep.Ext`), not a thread step.
   | .ext .. => []
   -- Capabilities are zero-width: lending and taking back are no-ops at runtime.
@@ -933,11 +1094,12 @@ def evalOp (g : G) (env : Env) (σs : List Ty) (s : St) : Op → List (St × Ty 
               | none => []
           | _, _ => []
       | _, _ => []
-  -- A code value is the block's position in the program.
+  -- A code value is the constant reference to the block's position in the program: label `i`, offset 0, tag 0
+  -- (as a `ThreadId` refers to its box; the label is below `p.length`, where no cell is ever allocated).
   | .fnptr f =>
       match g.p.findIdx? (·.name == f), g.p.find? (·.name == f) with
       | some i, some d => [(s, .code d.argTy d.retTy (match d.kind with | .restricted f s ro _ => .restricted f s ro | _ => .plain),
-          [cst (.num i)])]
+          [cst (.loc ⟨i, 0⟩ 0)])]
       | _, _ => []
   | .callc .. => []
   | .rem a n => ol do
@@ -1112,8 +1274,8 @@ def tstep (g : G) (mem : Memory) (pairs : List Ts) (th : TTh) :
       match evalAt th.env f with
       | some (tf, [w]) =>
           match w.val with
-          | .num i =>
-              match g.p[i]? with
+          | .loc ca _ =>
+              match g.p[ca.label]? with
               | some d =>
                   ol (((callFrame g th d.name [] x e).bind fun fr =>
                       enter g { th with stack := { fr with ty := retOf tf fr.ty } :: th.stack } d.name [] a).map
@@ -1186,7 +1348,10 @@ def tstep (g : G) (mem : Memory) (pairs : List Ts) (th : TTh) :
       | some (.ptrOpt μ u, [w]) =>
           match w.val with
           | .null => same { th with term := e₁ }
-          | .loc _ _ => same (bind y (.ptr μ u) [w] e₂)
+          | .loc _ _ =>
+              match μ, u with
+              | .dev, .array n τ => same (bind y (.refine (.loc .dev (.array n τ)) (.ini n)) [w] e₂)
+              | _, _ => same (bind y (.ptr μ u) [w] e₂)
           | _ => []
       | _ => []
   | .parity a _ ev od =>
@@ -1196,6 +1361,14 @@ def tstep (g : G) (mem : Memory) (pairs : List Ts) (th : TTh) :
           | .num n => same { th with term := if n % 2 == 0 then ev else od }
           | _ => []
       | _ => []
+  | .iflt a b x lt ge =>
+      -- (iflt) `x` := `a`'s word (re-typed at a fresh index statically); `lt` iff `a < b`.
+      match evalAt th.env a, evalAt th.env b with
+      | some (t, [w]), some (_, [y]) =>
+          match w.val, y.val with
+          | .num n, .num m => same { th with term := if n < m then lt else ge, env := (x, t, [w]) :: th.env }
+          | _, _ => []
+      | _, _ => []
   | .ifeq a b yes no =>
       match evalAt th.env a, evalAt th.env b with
       | some (_, [x]), some (_, [y]) =>
@@ -1297,9 +1470,30 @@ def wordNum (w : Word) : Nat := match w.val with | .num n => n | _ => 0
 /-- The device's last write to register `r` (reset value 0). -/
 def lastDevWrite (tr : List Event) (r : Nat) : Nat :=
   (tr.reverse.findSome? fun e => match e with | .devWrite r' _ v => if r' = r then some v else none | _ => none).getD 0
+/-- The number of CPU writes to register `r` so far: the device sees how many it has missed. -/
+def mmioWCount (tr : List Event) (r : Nat) : Nat :=
+  (tr.filter fun e => match e with | .mmioW r' .. => r' == r | _ => false).length
 /-- The CPU's last write to register `r` (reset value 0). -/
 def lastMmioW (tr : List Event) (r : Nat) : Nat :=
   (tr.reverse.findSome? fun e => match e with | .mmioW r' _ _ v => if r' = r then some v else none | _ => none).getD 0
+
+/-- (WIN share) The second result word's number (a shared read's value). -/
+def secondNum : List Word → Nat
+  | [_, v] => wordNum v
+  | _ => 0
+/-- (WIN) The fourth result word's number (a read's value). -/
+def fourthNum : List Word → Nat
+  | [_, _, _, v] => wordNum v
+  | _ => 0
+/-- (WIN) The total choice of a run-time split point: `o` if in range and `2^k`-aligned, else `0`. -/
+def splitPt (A o k : Nat) : Nat := if o ≤ A ∧ o % 2 ^ k = 0 then o else 0
+/-- (WIN) A window read's check: in range and aligned to its width. -/
+def winOk (w : Wd) (A o : Nat) : Bool := o + Wd.bits w / 8 ≤ A && o % (Wd.bits w / 8) == 0
+/-- (WIN) The read's success flag word. -/
+def winFlag (w : Wd) (A o : Nat) : Nat := if winOk w A o then 1 else 0
+/-- (WIN) A checked window read: if it passes, the device's last write at `b + o`; else 0 (no access). -/
+def winRd (tr : List Event) (w : Wd) (b A o : Nat) : Nat :=
+  if winOk w A o then lastDevWrite tr (b + o) % 2 ^ Wd.bits w else 0
 
 /-- The result words an extern may bind (replaces `ExtName.res`): determined for every arm but `devChoice`, which admits
 every `w`-bit value. Results are fresh constants (view 0, `ExtArmZ.ext_shape`), width-reduced to the handle's width. -/
@@ -1308,35 +1502,78 @@ def _root_.CoreTerm.ExtName.Admits : ExtName → Nat → List Word → List Even
   | .mmioR w _ _, _, [r], tr, rs => rs = [cst (.num (wordNum r)), cst (.num (lastDevWrite tr (wordNum r) % 2 ^ Wd.bits w))]
   | .mmioW _ _ _, _, [r, _], _, rs => rs = [cst (.num (wordNum r))]
   | .regAt _ _ _ st _ k, _, [b], _, rs => rs = [cst (.num (wordNum b + k * st)), cst (.num (wordNum b))]
-  | .devRecv w, _, [r], tr, rs => rs = [cst (.num (lastMmioW tr (wordNum r) % 2 ^ Wd.bits w))]
+  | .mmioRD _ w _ _, _, [_, r], tr, rs =>
+      rs = [cst (.num (wordNum r)), cst (.num (lastDevWrite tr (wordNum r) % 2 ^ Wd.bits w))]
+  | .mmioWD _ _ _ _, _, [_, r, _], _, rs => rs = [cst (.num (wordNum r))]
+  | .regAtD _ _ _ _ st _ k, _, [b], _, rs => rs = [cst (.num (wordNum b + k * st)), cst (.num (wordNum b))]
+  | .winSplit .., _, [b, o], _, rs => rs = [cst (.num (wordNum b)), cst (.num (wordNum b + wordNum o))]
+  | .winReg .., _, [b], _, rs => rs = [cst (.num (wordNum b))]
+  | .winSplitD _ _ _ _ _ k, _, [b, A, o], _, rs => rs = [cst (.num (wordNum b)),
+      cst (.num (splitPt (wordNum A) (wordNum o) k)), cst (.num (wordNum b + splitPt (wordNum A) (wordNum o) k)),
+      cst (.num (wordNum A - splitPt (wordNum A) (wordNum o) k))]
+  | .winReadAtD _ _ _ _ _ w _ _, _, [b, A, o], tr, rs => rs = [cst (.num (wordNum b)), cst (.num (wordNum A)),
+      cst (.num (winFlag w (wordNum A) (wordNum o))), cst (.num (winRd tr w (wordNum b) (wordNum A) (wordNum o)))]
+  | .winShare .., _, [b, A], _, rs => rs = [cst (.num (wordNum b)), cst (.num (wordNum A))]
+  | .winReadS _ _ _ _ _ w _ _, _, [b, A, o], tr, rs =>
+      rs = [cst (.num (winFlag w (wordNum A) (wordNum o))), cst (.num (winRd tr w (wordNum b) (wordNum A) (wordNum o)))]
+  | .regShare .., _, [r], _, rs => rs = [cst (.num (wordNum r))]
+  | .mmioRS _ w _ _, _, [r], tr, rs => rs = [cst (.num (wordNum r)), cst (.num (lastDevWrite tr (wordNum r) % 2 ^ Wd.bits w))]
+  | .mmioWS _ _ _ _, _, [r, _], _, rs => rs = [cst (.num (wordNum r))]
+  | .devRecv w, _, [r], tr, rs => rs = [cst (.num (wordNum r)), cst (.num (mmioWCount tr (wordNum r) % 2 ^ Wd.bits .w64)),
+      cst (.num (lastMmioW tr (wordNum r) % 2 ^ Wd.bits w))]
+  | .busWord, _, [b], _, rs => rs = [cst (.num (wordNum b)), cst (.num (wordNum b % 2 ^ Wd.bits .w64))]
   | .devChoice w, _, _, _, rs => ∃ v, v < 2 ^ Wd.bits w ∧ rs = [cst (.num v)]
+  | .devMap .., _, _, _, rs => ∃ v, v < 2 ^ Wd.bits .w64 ∧ rs = [cst (.num v)]
   | _, _, _, _, rs => rs = []
 
 /-- The same as an exact list, for the computable `extSteps` (certificates) and the explorer; `mem_resultsL : rs ∈
 n.resultsL i ws tr ↔ n.Admits i ws tr rs`. `devChoice w`'s `2 ^ bits w` list is never enumerated by certificates (`devChoice` ∈
-`ExtNeedsNoProm`, so `extSteps` returns `[]` there); it exists for `mem_resultsL` only. -/
+`ExtNeedsNoProm`, so `extSteps` returns `[]` there). (arrays, P2) `devMap`'s `2 ^ 64` list is never enumerated when
+certifying either, although `devMap` is not in `ExtNeedsNoProm`: the certifying paths (`certB`, `soloWrites`, `soloOpen`) take
+extern moves through `extStepsX`, which offers only map's failure result `0`, and the explorer through `extRs`. Both lists
+exist for `mem_resultsL` only. -/
 def _root_.CoreTerm.ExtName.resultsL : ExtName → Nat → List Word → List Event → List (List Word)
   | .current, i, _, _ => [[cst (.num i)]]
   | .mmioR w _ _, _, [r], tr => [[cst (.num (wordNum r)), cst (.num (lastDevWrite tr (wordNum r) % 2 ^ Wd.bits w))]]
   | .mmioW _ _ _, _, [r, _], _ => [[cst (.num (wordNum r))]]
   | .regAt _ _ _ st _ k, _, [b], _ => [[cst (.num (wordNum b + k * st)), cst (.num (wordNum b))]]
-  | .devRecv w, _, [r], tr => [[cst (.num (lastMmioW tr (wordNum r) % 2 ^ Wd.bits w))]]
+  | .mmioRD _ w _ _, _, [_, r], tr =>
+      [[cst (.num (wordNum r)), cst (.num (lastDevWrite tr (wordNum r) % 2 ^ Wd.bits w))]]
+  | .mmioWD _ _ _ _, _, [_, r, _], _ => [[cst (.num (wordNum r))]]
+  | .regAtD _ _ _ _ st _ k, _, [b], _ => [[cst (.num (wordNum b + k * st)), cst (.num (wordNum b))]]
+  | .winSplit .., _, [b, o], _ => [[cst (.num (wordNum b)), cst (.num (wordNum b + wordNum o))]]
+  | .winReg .., _, [b], _ => [[cst (.num (wordNum b))]]
+  | .winSplitD _ _ _ _ _ k, _, [b, A, o], _ => [[cst (.num (wordNum b)),
+      cst (.num (splitPt (wordNum A) (wordNum o) k)), cst (.num (wordNum b + splitPt (wordNum A) (wordNum o) k)),
+      cst (.num (wordNum A - splitPt (wordNum A) (wordNum o) k))]]
+  | .winReadAtD _ _ _ _ _ w _ _, _, [b, A, o], tr => [[cst (.num (wordNum b)), cst (.num (wordNum A)),
+      cst (.num (winFlag w (wordNum A) (wordNum o))), cst (.num (winRd tr w (wordNum b) (wordNum A) (wordNum o)))]]
+  | .winShare .., _, [b, A], _ => [[cst (.num (wordNum b)), cst (.num (wordNum A))]]
+  | .winReadS _ _ _ _ _ w _ _, _, [b, A, o], tr =>
+      [[cst (.num (winFlag w (wordNum A) (wordNum o))), cst (.num (winRd tr w (wordNum b) (wordNum A) (wordNum o)))]]
+  | .regShare .., _, [r], _ => [[cst (.num (wordNum r))]]
+  | .mmioRS _ w _ _, _, [r], tr => [[cst (.num (wordNum r)), cst (.num (lastDevWrite tr (wordNum r) % 2 ^ Wd.bits w))]]
+  | .mmioWS _ _ _ _, _, [r, _], _ => [[cst (.num (wordNum r))]]
+  | .devRecv w, _, [r], tr => [[cst (.num (wordNum r)), cst (.num (mmioWCount tr (wordNum r) % 2 ^ Wd.bits .w64)),
+      cst (.num (lastMmioW tr (wordNum r) % 2 ^ Wd.bits w))]]
+  | .busWord, _, [b], _ => [[cst (.num (wordNum b)), cst (.num (wordNum b % 2 ^ Wd.bits .w64))]]
   | .devChoice w, _, _, _ => (List.range (2 ^ Wd.bits w)).map fun v => [cst (.num v)]
+  | .devMap .., _, _, _ => (List.range (2 ^ Wd.bits .w64)).map fun v => [cst (.num v)]
   | _, _, _, _ => [[]]
 
 theorem mem_resultsL (n : ExtName) (i : Nat) (ws : List Word) (tr : List Event) (rs : List Word) :
     rs ∈ n.resultsL i ws tr ↔ n.Admits i ws tr rs := by
-  cases n <;> rcases ws with _ | ⟨w1, _ | ⟨w2, _ | ⟨w3, ws⟩⟩⟩ <;>
+  cases n <;> rcases ws with _ | ⟨w1, _ | ⟨w2, _ | ⟨w3, _ | ⟨w4, ws⟩⟩⟩⟩ <;>
     simp [CoreTerm.ExtName.resultsL, CoreTerm.ExtName.Admits, eq_comm]
 
 /-- The results of every extern but `current` are numeric constants. -/
 theorem resultsL_num {n : ExtName} {i : Nat} {ws : List Word} {tr : List Event} {rs : List Word}
     (hn : n ≠ .current) (h : rs ∈ n.resultsL i ws tr) : ∀ w ∈ rs, ∃ m, w = cst (.num m) := by
   intro w hw
-  cases n <;> rcases ws with _ | ⟨w1, _ | ⟨w2, _ | ⟨w3, ws⟩⟩⟩ <;>
+  cases n <;> rcases ws with _ | ⟨w1, _ | ⟨w2, _ | ⟨w3, _ | ⟨w4, ws⟩⟩⟩⟩ <;>
     simp [CoreTerm.ExtName.resultsL] at h hn <;> (try subst h) <;> (try obtain ⟨v, -, rfl⟩ := h) <;>
     (try simp only [List.mem_cons, List.not_mem_nil, or_false] at hw) <;>
-    (try rcases hw with rfl | rfl) <;> (try subst hw) <;> exact ⟨_, rfl⟩
+    (try rcases hw with rfl | rfl | rfl | rfl) <;> (try subst hw) <;> exact ⟨_, rfl⟩
 
 /-- The events an extern step appends, from its argument and result words. -/
 def _root_.CoreTerm.ExtName.events : ExtName → List Word → List Word → List Event
@@ -1344,7 +1581,16 @@ def _root_.CoreTerm.ExtName.events : ExtName → List Word → List Word → Lis
   | .exitEv, [w], _ => match w.val with | .num v => [.exit (exitCode v)] | _ => []
   | .mmioR w _ mo, [r], [_, v] => [.mmioR (wordNum r) w mo (wordNum v)]
   | .mmioW w _ mo, [r, v], _ => [.mmioW (wordNum r) w mo (wordNum v)]
+  | .mmioRD _ w _ mo, [_, r], [_, v] => [.mmioR (wordNum r) w mo (wordNum v)]
+  | .mmioWD _ w _ mo, [_, r, v], _ => [.mmioW (wordNum r) w mo (wordNum v)]
+  | .winReadAtD _ _ _ _ _ w racc mo, [b, A, o], rs =>
+      if winOk w (wordNum A) (wordNum o) then [.mmioR (wordNum b + wordNum o) w mo (fourthNum rs)] else []
+  | .winReadS _ _ _ _ _ w racc mo, [b, A, o], rs =>
+      if winOk w (wordNum A) (wordNum o) then [.mmioR (wordNum b + wordNum o) w mo (secondNum rs)] else []
+  | .mmioRS _ w _ mo, [r], [_, v] => [.mmioR (wordNum r) w mo (wordNum v)]
+  | .mmioWS _ w _ mo, [r, v], _ => [.mmioW (wordNum r) w mo (wordNum v)]
   | .devWrite w, [r, v], _ => [.devWrite (wordNum r) w (wordNum v)]
+  | .devWriteE w, [r, v], _ => [.devWrite (wordNum r) w (wordNum v)]
   | .devIrq, [l], _ => [.irq (wordNum l)]
   | .devOut w, [v], _ => [.devOut w (wordNum v)]
   | _, _, _ => []
@@ -1355,26 +1601,29 @@ structure Cfg where
   ths   : Array TTh
   /-- labels allocated before the run -/
   lbase : Nat := 0
+  /-- (Dev) the start's reserved device labels `devLo .. devLo+nDev-1` (below `lbase`; memory-free) -/
+  devLo : Nat := 0
+  nDev : Nat := 0
   /-- see `G.boxFence` -/
   boxFence : Bool := true
-  /-- (M0) thread capacity: labels are striped by `Cfg.n`; `0` (the default) is today's machine -/
-  cap : Nat := 0
   /-- (E1) the observable events so far, oldest first (`TermExtStep.Ext` appends) -/
   trace : List Event := []
 
-/-- (M0) The label stripe width `max cap ths.size`: constant along runs (no step changes `cap` or
-`ths.size`); `ths.size` when `cap = 0`. -/
-def Cfg.n (c : Cfg) : Nat := max c.cap c.ths.size
+/-- The retired label stripe width (`G.n`): the constant `1`, no bound on threads or labels.  `freshLabel` ignores
+it, and there is no thread maximum; the field `G.n` is kept only for its many uses. -/
+def Cfg.n (_c : Cfg) : Nat := 1
 
-theorem Cfg.size_le_n (c : Cfg) : c.ths.size ≤ c.n := Nat.le_max_right _ _
-
-theorem Cfg.lt_n {c : Cfg} {i : Nat} (h : i < c.ths.size) : i < c.n := Nat.lt_of_lt_of_le h c.size_le_n
-
-theorem Cfg.n_of_cap0 {c : Cfg} (h : c.cap = 0) : c.n = c.ths.size := by
-  simp [Cfg.n, h]
+theorem Cfg.n_pos (c : Cfg) : 0 < c.n := Nat.one_pos
 
 def tysOf (c : Cfg) (l : AllocLabel) : Option (Ty × Bool) :=
   c.ths.toList.findSome? fun th => (th.tys.find? (·.1 == l)).map (·.2)
+
+/-- (Dev) `l` is one of the configuration's reserved device labels `devLo .. devLo+nDev-1`. -/
+def Cfg.InDev (c : Cfg) (l : Nat) : Prop := c.devLo ≤ l ∧ l < c.devLo + c.nDev
+
+/-- (Dev) With `nDev = 0` there are no device labels. -/
+theorem Cfg.not_inDev_of_nDev {c : Cfg} (h : c.nDev = 0) (l : Nat) : ¬ c.InDev l := by
+  unfold Cfg.InDev; rw [h, Nat.add_zero]; exact fun ⟨h1, h2⟩ => Nat.lt_irrefl _ (Nat.lt_of_le_of_lt h1 h2)
 
 def gOf (p : Prog) (k : Promises.Knobs) (arch : Arch) (c : Cfg) (i : Nat) : G :=
   ⟨p, k, arch, c.n, i, c.lbase, c.boxFence, fun _ => False, fun _ => True, tysOf c⟩
@@ -1479,6 +1728,143 @@ def extSteps (c : Cfg) (i : Nat) : List Cfg :=
     | _ => []
   | none => []
 
+/-! ### (Dev) Havoc reads of device memory
+
+A CPU read of a `.dev` cell may return any value of the cell's type.  The read changes no memory, no
+promise and no view (an acquire read of device memory orders nothing).  `cas`/`fetch` on a
+32/64-bit `.dev` cell: a havoc read, then a plain store (`Promises.stepStore`: append or fulfil), with no
+adjacency to the read.  These moves are in addition to the exact arms of `tstep`; they only add runs.
+No program can create device memory yet; a device-mode reference given in a start state is read as a
+havoc read. -/
+
+/-- (Dev) The results of `devNew`: creation fails (`null`, nothing changes), or a fresh label is allocated with zero
+cells and the release fence of `publish` follows; (arrays R4) with a length `k`, creation fails (`null` at
+`Ptr? dev (Array k τ)`) or a fresh label holding `k` zero-filled cells (`allocBuf`) and the same fence. -/
+theorem evalOp_devNew {g : G} {env : Env} {σs : List Ty} {s : St} {hd : At} {l : Option At} {τ : Ty}
+    {r : St × Ty × List Word} (h : r ∈ evalOp g env σs s (.devNew hd l τ)) :
+    r = (s, .ptrOpt .dev τ, [cst .null]) ∨
+      (∃ us zs s' pw, l = none ∧ accs τ = some us ∧ zeroWords τ = some zs ∧
+        (s', pw) ∈ alloc g.k g.arch (freshLabel g.lbase g.n g.i s.nalloc) us (zs.map cst) s ∧
+        r = (fenceS s' .st, .ptrOpt .dev τ, [pw])) ∨
+      ∃ k us zs, (∃ len t ws, l = some len ∧ evalAt env len = some (t, ws) ∧ numOf ws = some k) ∧
+        accs τ = some us ∧ zeroWords τ = some zs ∧
+        (r = (s, .ptrOpt .dev (.array (.lit k) τ), [cst .null]) ∨
+          r = (fenceS (allocBuf (freshLabel g.lbase g.n g.i s.nalloc) (k * nWords us) (some zs) s).1 .st,
+            .ptrOpt .dev (.array (.lit k) τ),
+            [(allocBuf (freshLabel g.lbase g.n g.i s.nalloc) (k * nWords us) (some zs) s).2])) := by
+  cases l with
+  | some len =>
+    simp only [evalOp] at h
+    rcases hev : evalAt env len with _ | ⟨t, ws⟩ <;> simp only [hev, List.not_mem_nil] at h
+    rcases hk : numOf ws with _ | k <;> rcases hu : accs τ with _ | us <;>
+      rcases hz : zeroWords τ with _ | zs <;> simp only [hk, hu, hz, List.not_mem_nil] at h
+    simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at h
+    exact .inr (.inr ⟨k, us, zs, ⟨len, t, ws, rfl, hev, hk⟩, rfl, rfl, h⟩)
+  | none =>
+    simp only [evalOp] at h
+    split at h
+    · rename_i us zs hu hz
+      simp only [List.mem_cons, List.mem_map] at h
+      rcases h with rfl | ⟨⟨s', pw⟩, hx, rfl⟩
+      · exact .inl rfl
+      · exact .inr (.inl ⟨us, zs, s', pw, rfl, hu, hz, hx, rfl⟩)
+    · simp at h
+
+/-- (Dev) The words a havoc read of a cell of type `u` may return: one `⟨.num n, 0, 0⟩` per fixed-width
+leaf, `n` in the leaf's range. -/
+def HavocW : Ty → List Word → Prop
+  | .fix _ w, ws => ∃ n, n < pw2 w ∧ ws = [⟨.num n, 0, 0⟩]
+  | .prod a b, ws => ∃ ws1 ws2, ws = ws1 ++ ws2 ∧ HavocW a ws1 ∧ HavocW b ws2
+  | _, _ => False
+
+/-- (Dev) Thread `i` takes a havoc move from `c` to the second configuration. -/
+inductive HavocStep (k : Promises.Knobs) (arch : Arch) (c : Cfg) (i : Nat) : Cfg → Prop
+  /-- `let x = load a in e` at a `.dev` cell: `x` is bound to havoc words. -/
+  | load {th : TTh} {x : String} {acq : Bool} {a : At} {e : Expr} {t u : Ty} {pw : Word} {b : Address}
+      {ws : List Word} :
+      c.ths[i]? = some th → th.term = .let_ x (.load acq a) e →
+      evalAt th.env a = some (t, [pw]) → addrOf pw = some b → cellOf t = some (.dev, u) →
+      u.devMemCellOK = true → HavocW u ws →
+      HavocStep k arch c i { c with ths := c.ths.set! i { th with term := e, env := (x, u, ws) :: th.env } }
+  /-- `cas` at a `.dev` cell, the havoc value equal to the expected one: store the new value. -/
+  | casEq {th : TTh} {acq rel : Bool} {w ea v : At} {tv : String} {ok fail : Expr} {t te tn : Ty} {sg : Bool}
+      {wd : Wd} {pw ew nw : Word} {b : Address} {n : Nat} {mem' : Memory} {th' : Promises.Thread}:
+      c.ths[i]? = some th → th.term = .cas acq rel w ea v tv ok fail →
+      evalAt th.env w = some (t, [pw]) → evalAt th.env ea = some (te, [ew]) → evalAt th.env v = some (tn, [nw]) →
+      addrOf pw = some b → cellOf t = some (.dev, .fix sg wd) → wd.wide32 = true → n < pw2 wd →
+      ew.val = .num n →
+      (mem', th') ∈ Promises.stepStore k arch c.mem (mth (stOf c.mem c.pairs th) pw nw nw) b (dataE 1 nw) [0] rel →
+      HavocStep k arch c i
+        { c with mem := mem',
+                 ths := c.ths.set! i { th with term := ok, env := (tv, .unit, []) :: th.env, vs := th'.vs, promises := th'.promises } }
+  /-- `cas` at a `.dev` cell, the havoc value different from the expected one: fail, nothing stored. -/
+  | casNe {th : TTh} {acq rel : Bool} {w ea v : At} {tv : String} {ok fail : Expr} {t te tn : Ty} {sg : Bool}
+      {wd : Wd} {pw ew nw : Word} {b : Address} {n : Nat} :
+      c.ths[i]? = some th → th.term = .cas acq rel w ea v tv ok fail →
+      evalAt th.env w = some (t, [pw]) → evalAt th.env ea = some (te, [ew]) → evalAt th.env v = some (tn, [nw]) →
+      addrOf pw = some b → cellOf t = some (.dev, .fix sg wd) → wd.wide32 = true → n < pw2 wd →
+      ew.val ≠ .num n →
+      HavocStep k arch c i { c with ths := c.ths.set! i { th with term := fail } }
+  /-- `let x = fetch o a v in e` at a `.dev` cell: havoc read `n`, store `o n v`, `x` is bound to `n`. -/
+  | fetch {th : TTh} {x : String} {o : FetchOp} {acq rel : Bool} {a v : At} {e : Expr} {t tn : Ty} {sg : Bool}
+      {wd : Wd} {pw nw : Word} {b : Address} {n : Nat} {mem' : Memory} {th' : Promises.Thread}:
+      c.ths[i]? = some th → th.term = .let_ x (.fetch o acq rel a v) e →
+      evalAt th.env a = some (t, [pw]) → evalAt th.env v = some (tn, [nw]) →
+      addrOf pw = some b → cellOf t = some (.dev, .fix sg wd) → wd.wide32 = true → n < pw2 wd →
+      (mem', th') ∈ Promises.stepStore k arch c.mem (mth (stOf c.mem c.pairs th) pw nw nw) b
+          (.const (o.kind.apply (.num n) nw.val)) [0] rel →
+      HavocStep k arch c i
+        { c with mem := mem',
+                 ths := c.ths.set! i { th with term := e, env := (x, fetchRtTy t, [⟨.num n, 0, 0⟩]) :: th.env, vs := th'.vs, promises := th'.promises } }
+
+/-- (Dev) The frame of a havoc move: only thread `i`'s term, environment, view and promises change, and memory;
+either nothing is stored (`load`, `casNe`), or a `stepStore` of `mth` stores (`casEq`, `fetch`). -/
+theorem HavocStep.frame {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} {i : Nat} (h : HavocStep k arch c i c') :
+    ∃ th e env vs ps m, c.ths[i]? = some th ∧
+      c' = { c with mem := m, ths := c.ths.set! i { th with term := e, env := env, vs := vs, promises := ps } } ∧
+      ((m = c.mem ∧ vs = th.vs ∧ ps = th.promises) ∨
+       ∃ pw nw b ex rel th'', (m, th'') ∈ Promises.stepStore k arch c.mem (mth (stOf c.mem c.pairs th) pw nw nw) b ex [0] rel ∧
+         vs = th''.vs ∧ ps = th''.promises) := by
+  cases h with
+  | load hth => exact ⟨_, _, _, _, _, _, hth, rfl, .inl ⟨rfl, rfl, rfl⟩⟩
+  | casEq hth _ _ _ _ _ _ _ _ _ hs => exact ⟨_, _, _, _, _, _, hth, rfl, .inr ⟨_, _, _, _, _, _, hs, rfl, rfl⟩⟩
+  | casNe hth => exact ⟨_, _, _, _, _, _, hth, rfl, .inl ⟨rfl, rfl, rfl⟩⟩
+  | fetch hth _ _ _ _ _ _ _ hs => exact ⟨_, _, _, _, _, _, hth, rfl, .inr ⟨_, _, _, _, _, _, hs, rfl, rfl⟩⟩
+
+/-- (Dev) A havoc move seen from thread `i`'s machine state: the pairs, the thread count and every other thread are
+unchanged; thread `i`'s memory, view and promises are unchanged (`load`, `casNe`) or are those of a `stepStore` of
+`mth` (`casEq`, `fetch`). -/
+theorem HavocStep.st {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} {i : Nat} (h : HavocStep k arch c i c') :
+    ∃ th th', c.ths[i]? = some th ∧ c'.ths[i]? = some th' ∧ c'.pairs = c.pairs ∧ c'.ths.size = c.ths.size ∧
+      (∀ j, j ≠ i → c'.ths[j]? = c.ths[j]?) ∧ th'.nalloc = th.nalloc ∧ th'.undefs = th.undefs ∧
+      ((c'.mem = c.mem ∧ th'.vs = th.vs ∧ th'.promises = th.promises) ∨
+       ∃ pw nw b ex rel th'', (c'.mem, th'') ∈ Promises.stepStore k arch c.mem (mth (stOf c.mem c.pairs th) pw nw nw) b ex [0] rel ∧
+         th'.vs = th''.vs ∧ th'.promises = th''.promises) := by
+  obtain ⟨th, e, env, vs, ps, m, hth, rfl, hm⟩ := h.frame
+  have hi : i < c.ths.size := by
+    rcases Nat.lt_or_ge i c.ths.size with h | h
+    · exact h
+    · simp [Array.getElem?_eq_none h] at hth
+  refine ⟨th, { th with term := e, env := env, vs := vs, promises := ps }, hth, by simp [Array.set!, hi], rfl,
+    by simp, fun j hj => by simp [Array.set!, Ne.symm hj], rfl, rfl, ?_⟩
+  rcases hm with ⟨h1, h2, h3⟩ | ⟨pw, nw, b, ex, rel, th'', hs, h2, h3⟩
+  · exact .inl ⟨h1, h2, h3⟩
+  · exact .inr ⟨pw, nw, b, ex, rel, th'', hs, h2, h3⟩
+
+/-- (Dev) The terms a havoc move starts from: a `load`, a `fetch` or a `cas`. -/
+def HavocT : Expr → Prop
+  | .let_ _ (.load ..) _ => True
+  | .let_ _ (.fetch ..) _ => True
+  | .cas .. => True
+  | _ => False
+
+/-- (Dev) A havoc move starts from a `HavocT` term. -/
+theorem HavocStep.havocT {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} {i : Nat} {th : TTh}
+    (h : HavocStep k arch c i c') (hth : c.ths[i]? = some th) : HavocT th.term := by
+  cases h with
+  | load hth' ht | casEq hth' ht | casNe hth' ht | fetch hth' ht =>
+      rw [hth] at hth'; cases hth'; rw [ht]; trivial
+
 /-- Steps of thread `i` alone, promises included. -/
 inductive Solo (p : Prog) (k : Promises.Knobs) (arch : Arch) (i : Nat) : Cfg → Cfg → Prop
   | refl (c) : Solo p k arch i c c
@@ -1487,6 +1873,8 @@ inductive Solo (p : Prog) (k : Promises.Knobs) (arch : Arch) (i : Nat) : Cfg →
   | prom {c c''} (a v w) : w < c.mem.size → Solo p k arch i (promise c i a v w) c'' →
       Solo p k arch i c c''
   | ext {c c' c''} : c' ∈ extSteps c i → Solo p k arch i c' c'' → Solo p k arch i c c''
+  /-- (Dev) a havoc move (`HavocStep`). -/
+  | havoc {c c' c''} : HavocStep k arch c i c' → Solo p k arch i c' c'' → Solo p k arch i c c''
 
 /-- Elimination form of `extSteps`. -/
 theorem extSteps_elim {c c' : Cfg} {i : Nat} (h : c' ∈ extSteps c i) :
@@ -1584,9 +1972,6 @@ theorem extSteps_mem {c c' : Cfg} {i : Nat} (h : c' ∈ extSteps c i) : c'.mem =
 theorem extSteps_pairs {c c' : Cfg} {i : Nat} (h : c' ∈ extSteps c i) : c'.pairs = c.pairs := by
   obtain ⟨_, _, _, _, _, _, _, rfl⟩ := extSteps_frame h; rfl
 
-theorem extSteps_cap {c c' : Cfg} {i : Nat} (h : c' ∈ extSteps c i) : c'.cap = c.cap := by
-  obtain ⟨_, _, _, _, _, _, _, rfl⟩ := extSteps_frame h; rfl
-
 theorem extSteps_lbase {c c' : Cfg} {i : Nat} (h : c' ∈ extSteps c i) : c'.lbase = c.lbase := by
   obtain ⟨_, _, _, _, _, _, _, rfl⟩ := extSteps_frame h; rfl
 
@@ -1597,7 +1982,7 @@ theorem extSteps_size {c c' : Cfg} {i : Nat} (h : c' ∈ extSteps c i) : c'.ths.
   obtain ⟨_, _, _, _, _, _, _, rfl⟩ := extSteps_frame h; simp
 
 theorem extSteps_n {c c' : Cfg} {i : Nat} (h : c' ∈ extSteps c i) : c'.n = c.n := by
-  simp [Cfg.n, extSteps_cap h, extSteps_size h]
+  rfl
 
 /-- The other threads are untouched. -/
 theorem extSteps_ne {c c' : Cfg} {i j : Nat} (h : c' ∈ extSteps c i) (hj : j ≠ i) : c'.ths[j]? = c.ths[j]? := by
@@ -1754,6 +2139,8 @@ inductive Step (p : Prog) (k : Promises.Knobs) (arch : Arch) : Cfg → Cfg → P
       Step p k arch c c'
   | prom {c} (i a v w) : i < c.ths.size → w < c.mem.size →
       Certified p k arch (promise c i a v w) i → Step p k arch c (promise c i a v w)
+  /-- (Dev) a havoc move (`HavocStep`), after which `i` is certified. -/
+  | havoc {c c'} (i) : i < c.ths.size → HavocStep k arch c i c' → Certified p k arch c' i → Step p k arch c c'
 
 def Cfg.final (c : Cfg) : Bool := c.ths.all fun th => isDone th && th.promises.isEmpty
 
@@ -1765,19 +2152,32 @@ is a bounded solo search (thread and extern moves, `Solo.thread`/`Solo.ext`)
 without further promises.  So everything it finds is a real behaviour; what it
 does not find within the bounds is merely not found. -/
 
+/-- (arrays, P2) The explorer's extern moves for certification: `extSteps`, except that at `devMap` only the failure
+result `0` is offered (its `2 ^ 64` list is never built). A subset of `extSteps` (`extStepsX_sub`), so whatever the
+explorer certifies is certified; a promise kept only through a successful map is not found. -/
+def extStepsX (c : Cfg) (i : Nat) : List Cfg :=
+  match c.ths[i]? with
+  | some th => match th.term with
+    | .let_ x (.ext (.devMap d τ k) a) e =>
+        match evalAt th.env a with
+        | some (_, ws) => [extCfg c i th x (.devMap d τ k) e ws [cst (.num 0)]]
+        | none => []
+    | _ => extSteps c i
+  | none => []
+
 /-- Bounded certification: some solo run of at most `fuel` thread or extern
 moves (no promises) discharges every promise of thread `i`. -/
 def certB (p : Prog) (k : Promises.Knobs) (arch : Arch) : Nat → Cfg → Nat → Bool
   | 0, c, i => noPromises c i
   | f + 1, c, i => noPromises c i || (threadSteps p k arch c i).any (fun c' => certB p k arch f c' i) ||
-      (extSteps c i).any fun c' => certB p k arch f c' i
+      (extStepsX c i).any fun c' => certB p k arch f c' i
 
 /-- Messages (other than `undef` initialisation) that thread `i` can append
 running alone for at most `fuel` thread or extern moves: the promise candidates. -/
 def soloWrites (p : Prog) (k : Promises.Knobs) (arch : Arch) (i : Nat) : Nat → Cfg → List (Address × Val)
   | 0, _ => []
   | f + 1, c =>
-      (threadSteps p k arch c i ++ extSteps c i).flatMap fun c' =>
+      (threadSteps p k arch c i ++ extStepsX c i).flatMap fun c' =>
         let fresh := ((c'.mem.toList.drop c.mem.size).filter (·.val != .undef)).map fun m => (m.loc, m.val)
         fresh ++ soloWrites p k arch i f c'
 
@@ -1813,10 +2213,14 @@ structure Trunc where
   spawn : Bool := false
   /-- (M1, Q6) a thread at a device choice whose width admits no value of the device set `Bounds.io` -/
   io    : Bool := false
+  /-- (arrays, P2) a certification or promise-candidate search passed a `devMap`, where it takes only map's failure
+  result (`extStepsX`, `soloMap`): a promise kept only through a successful map is not found -/
+  map   : Bool := false
   deriving Repr, BEq, Inhabited
 
 def Trunc.or (a b : Trunc) : Trunc :=
-  ⟨a.depth || b.depth, a.cert || b.cert, a.cand || b.cand, a.maxP || b.maxP, a.spawn || b.spawn, a.io || b.io⟩
+  ⟨a.depth || b.depth, a.cert || b.cert, a.cand || b.cand, a.maxP || b.maxP, a.spawn || b.spawn, a.io || b.io,
+    a.map || b.map⟩
 
 /-- **Policy switch** (user-facing, one line): does the promise cap count as a cut?  `false`: the
 cap is the search's declared scope, stated next to the verdict; `true`: a cut like the others. -/
@@ -1824,7 +2228,7 @@ def Trunc.capIsCut : Bool := false
 
 /-- The report's "cut" flag: some truncation happened. -/
 def Trunc.isCut (t : Trunc) : Bool :=
-  t.depth || t.cert || t.cand || t.spawn || (Trunc.capIsCut && t.maxP) || t.io
+  t.depth || t.cert || t.cand || t.spawn || (Trunc.capIsCut && t.maxP) || t.io || t.map
 
 /-- The reasons for a cut, in report words (plain text, LaTeX-safe). -/
 def Trunc.reasons (t : Trunc) : List String :=
@@ -1833,13 +2237,13 @@ def Trunc.reasons (t : Trunc) : List String :=
   (if t.cand then ["promise-candidate fuel"] else []) ++
   (if Trunc.capIsCut && t.maxP then ["promise cap"] else []) ++
   (if t.spawn then ["spawn not explored"] else []) ++
-  (if t.io then ["device value set"] else [])
+  (if t.io then ["device value set"] else []) ++
+  (if t.map then ["device map results"] else [])
 
 /-- A thread at a spawn site with no promise out. -/
 def atSpawnB (th : TTh) : Bool :=
   match th.term with
-  | .let_ _ (.spawn ..) _ => th.promises.isEmpty
-  | .let_ _ (.spawnI ..) _ => th.promises.isEmpty
+  | .let_ _ (.tcall ..) _ => th.promises.isEmpty
   | _ => false
 
 /-- (the device-set cut) A promise-free thread at `devChoice w` whose scenario set has no in-range value: the node is
@@ -1857,10 +2261,13 @@ def nodeTrunc (promOn spawnOff : Bool) (b : Bounds) (c : Cfg) : Trunc :=
     spawn := spawnOff && c.ths.any atSpawnB
     io := c.ths.any (atChoiceCutB b) }
 
-/-- The result lists the explorer enumerates: the scenario's device set at `devChoice` (in-range values), `resultsL` else. -/
+/-- The result lists the explorer enumerates: the scenario's device set at `devChoice` (in-range values); at `devMap`,
+`0` (failure) and the scenario's nonzero values below `2 ^ 64`; `resultsL` else. With no value of the set in range, a `devChoice` site offers no result; with no nonzero value below `2 ^ 64`, only
+`devMap`'s failure result is offered. -/
 def extRs (b : Bounds) (n : ExtName) (i : Nat) (ws : List Word) (tr : List Event) : List (List Word) :=
   match n with
   | .devChoice w => (b.io.filter (· < 2 ^ Wd.bits w)).map fun v => [cst (.num v)]
+  | .devMap .. => [[cst (.num 0)]] ++ (b.io.filter (fun v => v ≠ 0 ∧ v < 2 ^ 64)).map fun v => [cst (.num v)]
   | _ => n.resultsL i ws tr
 /-- Extern THREAD moves (`ExtBy`): enabled, certified on the pre-wake state, then woken. -/
 def extSuccs (p : Prog) (k : Promises.Knobs) (arch : Arch) (b : Bounds) (c : Cfg) (i : Nat) : List Cfg :=
@@ -1912,7 +2319,7 @@ def touchesMem (th : TTh) : Bool :=
   match th.term with
   | .let_ _ op _ =>
       match op with
-      | .load .. | .store .. | .xchg .. | .fetch .. | .xchgAt .. | .loadAt .. | .xchgAtF .. | .loadAtF .. | .ldl .. | .stl .. | .ldlw .. | .stlw .. | .new _ _ | .publish _ | .intoRgn .. | .fence _ | .newBuf .. | .bufInit .. | .ldp .. | .stp .. | .spawn .. | .spawnI .. | .ext .. => true
+      | .load .. | .store .. | .xchg .. | .fetch .. | .xchgAt .. | .loadAt .. | .xchgAtF .. | .loadAtF .. | .ldl .. | .stl .. | .ldlw .. | .stlw .. | .new _ _ | .publish _ | .intoRgn .. | .fence _ | .newBuf .. | .bufInit .. | .ldp .. | .stp .. | .tcall .. | .ext .. | .devNew .. => true
       -- an injection allocates when the source or the sum is boxed
       | .inl τ a | .inr τ a =>
           boxedAt a || isBoxed τ ||
@@ -1954,7 +2361,7 @@ A spin loop (a failed `cas`, then `tail` back) re-reads the same message and
 comes back to the *same* configuration, so the tree search above is
 exponential in the depth.  This one is breadth-first over configurations
 identified by a canonical key: memory, (F2) the trace, the run constants
-(`lbase`, `boxFence`, `cap`), and for each thread its term, frames, environment,
+(`lbase`, `boxFence`), and for each thread its term, frames, environment,
 promises, views, own writes (`mine`: rfi vs rfe), forwarding views (`fwd`) and
 box, with `coh` read only at addresses that occur in memory (the only ones it
 can matter at: `coh` is 0 elsewhere, `TermLiveProps.CohAt`).  A loop that
@@ -1963,7 +2370,7 @@ emits forever never revisits a key, so it runs to the depth bound (`cut`). -/
 deriving instance Hashable for WeakMem.Address, Val
 deriving instance BEq, Hashable for Promises.TVal, Msg
 deriving instance Hashable for Idx, Mode, Cap, Pred, Atom, Kind, Clause, Proto, Rel2, Clause2, Proto2, ECounter, Wd, RegAcc, Mo, Opq, CodeKind, Ty
-deriving instance Hashable for At, Fence, FOp, FCmp, FOp1, BitOp, BitOp1, FetchOp, ExtName
+deriving instance Hashable for Trusted, At, Fence, FOp, FCmp, FOp1, BitOp, BitOp1, FetchOp, ExtName
 deriving instance BEq, Hashable for Op, Expr
 deriving instance Hashable for Event
 
@@ -1995,7 +2402,8 @@ structure CfgKey where
   trace : List Event
   lbase : Nat
   boxFence : Bool
-  cap   : Nat
+  devLo : Nat
+  nDev  : Nat
   deriving BEq, Hashable
 
 def thKey (addrs : List Address) (th : TTh) : ThKey :=
@@ -2012,7 +2420,7 @@ def cfgKey (c : Cfg) : CfgKey :=
   let ms := c.mem.toList
   let addrs := (ms.map (·.loc)).eraseDups
   { mem := ms, pairs := c.pairs, ths := c.ths.toList.map (thKey addrs), trace := c.trace
-    lbase := c.lbase, boxFence := c.boxFence, cap := c.cap }
+    lbase := c.lbase, boxFence := c.boxFence, devLo := c.devLo, nDev := c.nDev }
 
 /-! ### The successors with their truncations -/
 
@@ -2028,13 +2436,41 @@ def soloOpen (p : Prog) (k : Promises.Knobs) (arch : Arch) (i fuel : Nat) (c : C
     if frontier.isEmpty then break
     let mut next : List Cfg := []
     for d in frontier do
-      for e in threadSteps p k arch d i ++ extSteps d i do
+      for e in threadSteps p k arch d i ++ extStepsX d i do
         let key := cfgKey e
         if !seen.contains key then
           seen := seen.insert key
           next := e :: next
     frontier := next
-  return frontier.any fun d => !(threadSteps p k arch d i ++ extSteps d i).isEmpty
+  return frontier.any fun d => !(threadSteps p k arch d i ++ extStepsX d i).isEmpty
+
+/-- (arrays, P2) Thread `i` is at a `devMap` whose argument evaluates: there `extStepsX` offers only map's failure
+result. -/
+def atMapB (c : Cfg) (i : Nat) : Bool :=
+  match c.ths[i]? with
+  | some th => match th.term with
+    | .let_ _ (.ext (.devMap ..) a) _ => (evalAt th.env a).isSome
+    | _ => false
+  | none => false
+
+/-- (arrays, P2) Does thread `i`'s solo search from `c`, `fuel` moves deep (thread moves and `extStepsX`, as `certB`,
+`soloWrites` and `soloOpen` take them), expand a configuration at a `devMap` (`atMapB`)?  If so, the search took only
+map's failure result there, so it may have missed a certificate or a promise candidate (`Trunc.map`). -/
+def soloMap (p : Prog) (k : Promises.Knobs) (arch : Arch) (i fuel : Nat) (c : Cfg) : Bool := Id.run do
+  let mut seen : Std.HashSet CfgKey := Std.HashSet.emptyWithCapacity.insert (cfgKey c)
+  let mut frontier : List Cfg := [c]
+  for _ in [0:fuel] do
+    if frontier.isEmpty then break
+    if frontier.any (atMapB · i) then return true
+    let mut next : List Cfg := []
+    for d in frontier do
+      for e in threadSteps p k arch d i ++ extStepsX d i do
+        let key := cfgKey e
+        if !seen.contains key then
+          seen := seen.insert key
+          next := e :: next
+    frontier := next
+  return false
 
 /-- Did a failed `certB p k arch f c i` stop short for want of fuel?  (No configuration within `f`
 solo moves is promise-free, since `certB` failed; more fuel can only help if `soloOpen`.) -/
@@ -2072,6 +2508,31 @@ def wakeCut (p : Prog) (k : Promises.Knobs) (arch : Arch) (b : Bounds) (c : Cfg)
     | _ => false
   | none => false
 
+/-- (arrays, P2) `extCut` for `Trunc.map`: did a failed certification of thread `i`'s extern move pass a `devMap`? -/
+def extMapCut (p : Prog) (k : Promises.Knobs) (arch : Arch) (b : Bounds) (c : Cfg) (i : Nat) : Bool :=
+  match c.ths[i]? with
+  | some th => match th.term with
+    | .let_ x (.ext n a) e =>
+        if (decide (ExtNeedsNoProm n th) && !th.promises.isEmpty) || !decide (ExtEnabled n th) then false else
+        match evalAt th.env a with
+        | some (_, ws) => (extRs b n i ws c.trace).any fun rs =>
+            !certB p k arch b.solo (extCfg c i th x n e ws rs) i && soloMap p k arch i b.solo (extCfg c i th x n e ws rs)
+        | none => false
+    | _ => false
+  | none => false
+
+/-- (arrays, P2) `wakeCut` for `Trunc.map`: did a failed certification of thread `i`'s spurious wake pass a `devMap`? -/
+def wakeMapCut (p : Prog) (k : Promises.Knobs) (arch : Arch) (b : Bounds) (c : Cfg) (i : Nat) : Bool :=
+  match c.ths[i]? with
+  | some th => match th.term with
+    | .let_ x (.ext .park a) e =>
+        if th.permit.isSome then false else match evalAt th.env a with
+        | some (_, ws) => [extCfg c i th x .park e ws []].any fun c' =>
+            !certB p k arch b.solo c' i && soloMap p k arch i b.solo c'
+        | none => false
+    | _ => false
+  | none => false
+
 /-- Thread `i`'s part of `successorsAll`, with the certification and candidate truncations. -/
 def thMovesT (p : Prog) (k : Promises.Knobs) (arch : Arch) (b : Bounds) (c : Cfg) (i : Nat) :
     List Cfg × Trunc :=
@@ -2086,10 +2547,17 @@ def thMovesT (p : Prog) (k : Promises.Knobs) (arch : Arch) (b : Bounds) (c : Cfg
           (q.1, q.2, candCut p k arch i b.solo c)
         else ([], [], false)
     | none => ([], [], false)
+  -- (arrays, P2) the candidate search ran (`soloWrites`) and passed a `devMap`
+  let pm : Bool :=
+    match c.ths[i]? with
+    | some th => k.promises && th.promises.length < b.maxP && !isDone th && soloMap p k arch i b.solo c
+    | none => false
   (ts.1 ++ ps.1 ++ extSuccs p k arch b c i ++ wakeSuccs p k arch b c i,
    { cert := (ts.2 ++ ps.2.1).any (fun c' => certCut p k arch b.solo c' i) || extCut p k arch b c i ||
        wakeCut p k arch b c i
-     cand := ps.2.2 })
+     cand := ps.2.2
+     map := (ts.2 ++ ps.2.1).any (fun c' => soloMap p k arch i b.solo c') || pm || extMapCut p k arch b c i ||
+       wakeMapCut p k arch b c i })
 
 /-- `successorsAll`, with the truncations its bounds caused. -/
 def successorsAllT (p : Prog) (k : Promises.Knobs) (arch : Arch) (b : Bounds) (c : Cfg) :
@@ -2313,9 +2781,7 @@ def bumpW (V : Ts) (w : Word) : Word := { w with view := max w.view V, rts := ma
 
 end TermSpawn
 
-#print axioms TermRun.Cfg.size_le_n
-#print axioms TermRun.Cfg.lt_n
-#print axioms TermRun.Cfg.n_of_cap0
+#print axioms TermRun.Cfg.n_pos
 #print axioms TermRun.extSteps_elim
 #print axioms TermRun.extSteps_intro
 #print axioms TermRun.extSteps_frame
@@ -2324,7 +2790,6 @@ end TermSpawn
 #print axioms TermRun.set_self
 #print axioms TermRun.extSteps_mem
 #print axioms TermRun.extSteps_pairs
-#print axioms TermRun.extSteps_cap
 #print axioms TermRun.extSteps_lbase
 #print axioms TermRun.extSteps_boxFence
 #print axioms TermRun.extSteps_size

@@ -17,3 +17,94 @@ TermC1.packShareOK@TermMain.token_unique_finalF.txt
 TermC1.packShareOK@TermMain.token_unique_netF.txt
 TermC1.packShareOK@TermSpawn.machine_tokens_mainS.txt
 TermC1.packShareOK@TermSpawn.startOK_spawnS.txt
+# (2b) trusted spawn: Op.spawn/Op.spawnI become Op.tcall Trusted.spawn/spawnI and TermSpawnStep.Spawn becomes TermSpawnStep.TrustedStep (renamed; no alias kept)
+CoreTerm.Op.spawn
+CoreTerm.Op.spawnI
+TermSpawnStep.Spawn
+# (2b) the spawn/spawnI checking and typing conditions move from checkOp/OpT into the new roots lang.CoreTerm.Trusted.check / lang.CoreTyping.Trusted.CheckT, which print them with their bodies
+CoreLang.Ty.noOwnIn@lang.CoreTerm.checkOp.txt
+CoreLang.Ty.noOwnIn@lang.CoreTyping.OpT.txt
+CoreLang.Ty.tid@lang.CoreTerm.checkOp.txt
+CoreLang.Ty.tid@lang.CoreTyping.OpT.txt
+CoreLang.Ty.unguarded@lang.CoreTerm.checkOp.txt
+CoreLang.Ty.unguarded@lang.CoreTyping.OpT.txt
+CoreTerm.At.var@lang.CoreTerm.checkOp.txt
+CoreTerm.substTs@lang.CoreTerm.checkOp.txt
+CoreTerm.substTs@lang.CoreTyping.OpT.txt
+CoreTerm.tailCheck@lang.CoreTerm.checkOp.txt
+CoreTerm.tailCheck@lang.CoreTyping.OpT.txt
+TermClose.tb@lang.CoreTerm.checkOp.txt
+TermClose.tb@lang.CoreTyping.OpT.txt
+TermScope.argOK@lang.CoreTerm.checkOp.txt
+TermScope.argOK@lang.CoreTyping.OpT.txt
+TermScope.drf@lang.CoreTerm.checkOp.txt
+TermScope.drf@lang.CoreTyping.OpT.txt
+TermScope.drfM@lang.CoreTerm.checkOp.txt
+TermScope.drfM@lang.CoreTyping.OpT.txt
+TermScope.rcar@lang.CoreTerm.checkOp.txt
+TermScope.rcar@lang.CoreTyping.OpT.txt
+TermScope.rcarE@lang.CoreTerm.checkOp.txt
+TermScope.rcarE@lang.CoreTyping.OpT.txt
+TermScope.wrapOK@lang.CoreTerm.checkOp.txt
+TermScope.wrapOK@lang.CoreTyping.OpT.txt
+TermScope.wrapOKE@lang.CoreTerm.checkOp.txt
+TermScope.wrapOKE@lang.CoreTyping.OpT.txt
+TermTv.mg@lang.CoreTerm.checkOp.txt
+TermTv.mg@lang.CoreTyping.OpT.txt
+TermTv.noIallV@lang.CoreTerm.checkOp.txt
+TermTv.noIallV@lang.CoreTyping.OpT.txt
+# the widened pool cover (TermGuardA) replaces TermOverCr.OverCrE / OverCrG in these finals; they print
+# TermGuardA.OverCrGA and the other TermGuardA names instead (this file ships: no process labels here)
+TermOverCr.OverCrE@A9SpawnFinal.startOKX_of_initOK.txt
+TermOverCr.OverCrE@A9SpawnFinal.startOKX_spawnS.txt
+TermOverCr.OverCrE@ExtArmZ.machine_tokens_main_em0.txt
+TermOverCr.OverCrE@ExtArmZ.token_unique_net_em0.txt
+TermOverCr.OverCrE@SpawnArmZ.machine_tokens_main_spawn_init.txt
+TermOverCr.OverCrE@SpawnArmZ.machine_tokens_main_spawn.txt
+TermOverCr.OverCrE@SpawnArmZ.reachable_typed_spawn.txt
+TermOverCr.OverCrE@SpawnArmZ.token_unique_final_spawn.txt
+TermOverCr.OverCrE@SpawnArmZ.token_unique_net_spawn.txt
+TermOverCr.OverCrE@TermMain.machine_tokens_mainF.txt
+TermOverCr.OverCrE@TermMain.token_unique_netF.txt
+TermOverCr.OverCrE@TermSpawn.machine_tokens_mainS.txt
+TermOverCr.OverCrE@TermSpawn.startOK_of_initOK.txt
+TermOverCr.OverCrE@TermSpawn.startOK_spawnS.txt
+TermOverCr.OverCrE@TermSpawn.StartOK.txt
+TermOverCr.OverCrG@A9SpawnFinal.startOKX_of_initOK.txt
+TermOverCr.OverCrG@A9SpawnFinal.startOKX_spawnS.txt
+TermOverCr.OverCrG@ExtArmZ.machine_tokens_main_em0.txt
+TermOverCr.OverCrG@ExtArmZ.token_unique_net_em0.txt
+TermOverCr.OverCrG@SpawnArmZ.machine_tokens_main_spawn_init.txt
+TermOverCr.OverCrG@SpawnArmZ.machine_tokens_main_spawn.txt
+TermOverCr.OverCrG@SpawnArmZ.reachable_typed_spawn.txt
+TermOverCr.OverCrG@SpawnArmZ.token_unique_final_spawn.txt
+TermOverCr.OverCrG@SpawnArmZ.token_unique_net_spawn.txt
+TermOverCr.OverCrG@TermMain.machine_tokens_mainF.txt
+TermOverCr.OverCrG@TermMain.token_unique_netF.txt
+TermOverCr.OverCrG@TermSpawn.machine_tokens_mainS.txt
+TermOverCr.OverCrG@TermSpawn.startOK_of_initOK.txt
+TermOverCr.OverCrG@TermSpawn.startOK_spawnS.txt
+TermOverCr.OverCrG@TermSpawn.StartOK.txt
+# no thread maximum: TermRun.Cfg loses the field cap, so these finals no longer print TermRun.Cfg.cap; Cfg.n is now the
+# constant 1 (it was max c.cap c.ths.size), so its own text no longer prints TermRun.Cfg.cap, TermRun.Cfg.ths or TermRun.TTh
+TermRun.Cfg.cap@A9NoSpawn.stepsX_iff_steps_of_noSpawn.txt
+TermRun.Cfg.cap@A9SpawnFinal.startOKX_spawnS.txt
+TermRun.Cfg.cap@ExtArmZ.machine_tokens_main_em0.txt
+TermRun.Cfg.cap@ExtArmZ.reachable_typed_em0.txt
+TermRun.Cfg.cap@ExtArmZ.token_unique_final_em0.txt
+TermRun.Cfg.cap@ExtArmZ.token_unique_net_em0.txt
+TermRun.Cfg.cap@SpawnArmZ.machine_tokens_main_spawn.txt
+TermRun.Cfg.cap@SpawnArmZ.machine_tokens_main_spawn_init.txt
+TermRun.Cfg.cap@SpawnArmZ.reachable_typed_spawn.txt
+TermRun.Cfg.cap@SpawnArmZ.token_unique_final_spawn.txt
+TermRun.Cfg.cap@SpawnArmZ.token_unique_net_spawn.txt
+TermRun.Cfg.cap@TermSpawn.startOK_spawnS.txt
+TermRun.Cfg.cap@lang.TermRun.Cfg.n.txt
+TermRun.Cfg.ths@lang.TermRun.Cfg.n.txt
+TermRun.TTh@lang.TermRun.Cfg.n.txt
+# initOK_of now takes InitShapeD p c0 dv for every register map dv; InitShape is its dv := none instance (an abbrev),
+# so the text no longer names it; nothing is lost (InitShape keeps its own frozen text).
+TermInit.InitShape@TermMain.initOK_of.txt
+# D4: checkOp prints its two extern refusals with ExtName.nameIn (the extern as written, with the block's index names),
+# so its text no longer names ExtName.name; nothing is lost (ExtName.name is unchanged and still defined).
+CoreTerm.ExtName.name@lang.CoreTerm.checkOp.txt

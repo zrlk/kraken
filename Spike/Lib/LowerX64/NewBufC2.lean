@@ -570,7 +570,7 @@ theorem nbRet_seg {fr : Scc.Emit.X64.Frame} (hf : FrameOk fr) (h1 : fr.size ≤ 
   obtain ⟨-, -, -, -, σ', hA'', -, hσ', -⟩ := hA'
   subst hσ'
   refine ⟨he, hn, hd, hpc, σ', hA'', hFm, q, ⟨σC, hJc, hC⟩, l, ini, old, hc, hx0, hold, hvr, ?_, hA.regs ▸ ht⟩
-  obtain ⟨-, v, hv, hrv⟩ := hvr
+  obtain ⟨-, v, hv, hrv⟩ := Scc.Sem.RefRep.exact_iff.mp hvr
   simp only [Scc.Sem.wordAddr, Option.map_eq_some_iff] at hv
   obtain ⟨b, hb', rfl⟩ := hv
   exact hsz _ q.2 l b old hb' hlo0 (by omega) hold
@@ -795,7 +795,7 @@ theorem newBufC_tail {fr : Scc.Emit.X64.Frame} (hf : FrameOk fr) (h1 : fr.size �
     obtain ⟨-, -, -, -, σ', hA'', -, hσ', -⟩ := hA'
     subst hσ'
     refine ⟨he, hn, hd, by rw [← hra]; exact hpc, _, hA'', hFm, ⟨q, hq⟩, ⟨σC, hc' ▸ ⟨σ0, hJ1, hσC⟩, ?_⟩,
-      l, ini, old, hc, hx0.trans hb, hold, ⟨by decide, b, by simp [Scc.Sem.wordAddr, hl'], hx0.symm ▸ rfl⟩, hkz,
+      l, ini, old, hc, hx0.trans hb, hold, Scc.Sem.RefRep.intro (x := b) (by decide) (by simp [Scc.Sem.wordAddr, hl']) (hx0.symm ▸ rfl), hkz,
       hAs.regs ▸ ht⟩
     intro k _ hk
     simp only [leave]

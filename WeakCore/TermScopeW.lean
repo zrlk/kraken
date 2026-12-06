@@ -1,7 +1,7 @@
-import WeakCore.TermScope
+import WeakCore.TermScopeDefs
 import WeakCore.TermWrapDefs
 
-/-! # TermScopeW: the interim scope rule A1 (`ProgScopeOKW`)
+/-! # TermScopeW: the wrap scope rule A1 (`ProgScopeOKW`)
 
 No `sum`, `iex`, `refine` or `tex` node whose values carry a word or token key, in any type the
 checker infers for the program (every bound variable, by `checkW`, a pass over the unchanged
@@ -25,7 +25,7 @@ def declWrapOK (p : Prog) (d : Decl) : Bool :=
 
 def ProgWrapOK (p : Prog) : Bool := p.all (declWrapOK p)
 
-/-- **The program scope check with A1** (interim scope): `ProgScopeOK` and `ProgWrapOK`. -/
+/-- **The program scope check with A1** (the wrap scope rule): `ProgScopeOK` and `ProgWrapOK`. -/
 def ProgScopeOKW (p : Prog) : Bool := ProgScopeOK p && ProgWrapOK p
 
 theorem ProgScopeOKW.scope {p : Prog} (h : ProgScopeOKW p = true) : ProgScopeOK p = true :=

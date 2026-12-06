@@ -27,6 +27,8 @@ import Spike.Lib.X64HelloWeRoot
 import Spike.Lib.X64HelloWeSX
 import Spike.Lib.X64HelloHrdRootX
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.WeRootX
 
 variable {asm : Scc.Sem.X64.Asm}
@@ -74,7 +76,7 @@ set_option hygiene false in
 local notation "AX" => (Ly).lab Spike.Lib.X64.Flow.Ret0.StackTake.siteL
 
 set_option hygiene false in
-local notation "FR" => Spike.Lib.X64HelloRdCf.frH c0S.env
+local notation "FR" => Spike.Lib.X64HelloRdCf.frH (c0S lbs).env
 
 set_option hygiene false in
 local notation "TOP" => topS (Ly) 0#64
@@ -85,8 +87,8 @@ theorem hWe_rootXg (hpa : Scc.Sem.X64.cellsOf asm = some o.prog)
     (hhp : Scc.Sem.X64.cellsOf asm = some SccCode.helloCells) (hlo : Λ0.code.lo = lo)
     (hA13 : Scc.Cert.Spawn.X64.a13data (Ly).Λ o.prog o.secs = true) (Ctx : FragS isa) (ls0 : Lsize) :
     ∀ v s c, At (Ly).exe (Ly).endPc (RS helloLsw v) (FS (Ly) (Spike.Lib.X64.Rt.rS0 (Ly)) helloLsw 0#64 v)
-        (mNC (Ly).lab (RS helloLsw v) (JS (Ly) 0#64 c0S)) s c →
-      WSg (OX) (Ly) (AR) helloSrc DtW (Spike.Lib.X64.HelloPh.ClH (Ly)) Ctx (L0T (Ly).Λ) (ls0T ls0) (FR)
+        (mNC (Ly).lab (RS helloLsw v) (JS (Ly) 0#64 (c0S lbs))) s c →
+      WSg (OX) (Ly) (AR) helloSrc DtW (Spike.Lib.X64.HelloPh.ClH (Ly)) Ctx (L0T lbs (Ly).Λ) (ls0T lbs ls0) (FR)
         (X0WH (Ly) (AX)) s c [] := by
   intro v s c h
   -- the frame condition pins `v` at the first stack's top
@@ -110,11 +112,11 @@ theorem hWe_rootXg (hpa : Scc.Sem.X64.cellsOf asm = some o.prog)
     have e : (mR (RS helloLsw (TOP))).addr k = (RS helloLsw (TOP)).addr (-80 + k) :=
       Region.callee_addr _ (-80) (-208) 8 k
     rw [e]; exact hbRS _ (by omega) (by omega)
-  refine Spike.Lib.X64.HelloPh.WeSX.hWe_WSX (c0 := c0S) (a := NT) (R := RS helloLsw (TOP))
+  refine Spike.Lib.X64.HelloPh.WeSX.hWe_WSX (c0 := c0S lbs) (a := NT) (R := RS helloLsw (TOP))
     (Spike.Lib.X64.HelloPh.RootPlug.hp_H hpw i0 hpa hhp) (Spike.Lib.X64.HelloPh.RootPlug.hlo_H hpw i0 hlo)
     (Spike.Lib.X64.HelloPh.RootPlug.hΛ_H hpw i0) hlab (Spike.Lib.X64.HelloPh.RootPlug.hsite_H hpw i0 hpa hhp hlo)
     Spike.Lib.X64.HelloPh.ClH.cl (Spike.Lib.X64.HelloPh.StartGlue.x0WH_of_freeNH hlab rfl)
-    (Spike.Lib.X64HelloRdCf.start_ctl c0S.env)
+    (Spike.Lib.X64HelloRdCf.start_ctl (c0S lbs).env)
     (Spike.Lib.X64.HelloPh.C0S.placedSE_c0S (Spike.Lib.X64.HelloImms.immsH_start Λ0 i0))
     hsep ha hW hb hR (show (8 - helloLsw : Int) ≤ -288 by decide) (show (8 : Int) ≤ 8 by decide)
     (tp := Spike.Lib.X64.Flow.Ret0.tpOf (tcbS (Ly)))
@@ -132,9 +134,9 @@ theorem hWe_rootX (hpa : Scc.Sem.X64.cellsOf asm = some o.prog)
     (hA13 : Scc.Cert.Spawn.X64.a13data (Ly).Λ o.prog o.secs = true)
     (E : Entry) (rd : TermRun.Word → Prop) (ls ls0 : Lsize) :
     ∀ v s c, At (Ly).exe (Ly).endPc (RS helloLsw v) (FS (Ly) (Spike.Lib.X64.Rt.rS0 (Ly)) helloLsw 0#64 v)
-        (mNC (Ly).lab (RS helloLsw v) (JS (Ly) 0#64 c0S)) s c →
+        (mNC (Ly).lab (RS helloLsw v) (JS (Ly) 0#64 (c0S lbs))) s c →
       WSg (OX) (Ly) (AR) helloSrc DtW (Spike.Lib.X64.HelloPh.ClH (Ly))
-        (Spike.Lib.X64.HelloPh.LandRU.CtxRdHg (asm := asm) hpw i0 E rd ls (OX)) (L0T (Ly).Λ) (ls0T ls0) (FR)
+        (Spike.Lib.X64.HelloPh.LandRU.CtxRdHg lbs (asm := asm) hpw i0 E rd ls (OX)) (L0T lbs (Ly).Λ) (ls0T lbs ls0) (FR)
         (X0WH (Ly) (AX)) s c [] :=
   hWe_rootXg hpw i0 hpa hhp hlo hA13 _ ls0
 

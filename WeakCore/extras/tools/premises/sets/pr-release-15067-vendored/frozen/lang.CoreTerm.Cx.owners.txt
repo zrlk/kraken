@@ -1,0 +1,20 @@
+CoreLang.Idx : Type
+CoreLang.Proto : Type
+CoreLang.Proto2 : Type
+CoreLang.Ty : Type
+CoreTerm.Cx : Type
+CoreTerm.Cx.eqI : CoreTerm.Cx → CoreLang.Idx → CoreLang.Idx → Bool
+CoreTerm.Cx.lent : CoreTerm.Cx → List String
+CoreTerm.Cx.owners : CoreTerm.Cx → Option CoreLang.Idx → List String
+  := fun cx o =>
+  match o with
+  | none => []
+  | some r =>
+    List.filter
+      (fun y =>
+        match List.find? (fun x => x.fst == y) cx.vars with
+        | some (fst, CoreLang.Ty.tok q st, snd) => cx.eqI r q
+        | some (fst, CoreLang.Ty.tok2 q P i0 i1, snd) => cx.eqI r q
+        | x => false)
+      cx.lent
+CoreTerm.Cx.vars : CoreTerm.Cx → List (String × CoreLang.Ty × Bool)

@@ -57,7 +57,7 @@ theorem Config.FaultFreeSemInf.toSem {A : Arch} {init : Config I} (h : Config.Fa
 
 /-- K-world fault freedom (at any fuel) gives fault freedom on the fuel-free
 machine, from a bounded start. -/
-theorem Config.FaultFreeSemInf.of_K {A : Arch} {fuel : Nat} {init : Config I} (hb : init.Bnd)
+theorem Config.FaultFreeSemInf.of_K [I.NoDev] {A : Arch} {fuel : Nat} {init : Config I} (hb : init.Bnd)
     (h : Config.FaultFreeK A fuel init) : Config.FaultFreeSemInf A init :=
   fun c hc => h c (ReachableK.of_reachableSemInf hb hc)
 

@@ -22,6 +22,8 @@ TCB's self word through `%fs`, so its memory side is `msWHX` (owning that word) 
 import Spike.Lib.X64HelloChildHlimR
 import Spike.Lib.X64HelloOwnLift
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloChildLimX
 
 open Kraken Kraken.Promising Kraken.Promising.X64
@@ -57,8 +59,8 @@ variable {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.X64.Out} {Λ0 : 
     (hpin3 : (LH hp i).pinA.toNat + 208 ≤ (LH hp i).Λ.pinned.lo + (LH hp i).Λ.pinned.size)
     (hinit2 : (m0Of (LH hp i).Λ o.prog o.secs).initVal ⟨lim2AH (LH hp i), 8⟩ = 0)
     (hsub1 : (r1Of (LH hp i).lab).Sub (LH hp i).Λ.stackPool)
-    (w : ιH hp i) {ts : Nat → Option Nat} {tm : Memory} {sm : WeakMem.Memory} {tp tq sp : List Nat}
-    (hm : MemRelP (LH hp i).Λ (SRH hp i w).lbl (SRH hp i w).lsize ts tm sm tp tq sp)
+    (w : ιH lbs hp i) {ts : Nat → Option Nat} {tm : Memory} {sm : WeakMem.Memory} {tp tq sp : List Nat}
+    (hm : MemRelP (LH hp i).Λ (SRH lbs hp i w).lbl (SRH lbs hp i w).lsize ts tm sm tp tq sp)
     {x : KState} {tid : Nat} {th : Thread isa} {stack tls : Nat} {r0 : Range} {lo : Int}
     (hheld : x.held = [(tid, r1Of (LH hp i).lab), (tid, r0)])
     (htop : (r1Of (LH hp i).lab).lo + (r1Of (LH hp i).lab).size = stack)
@@ -67,7 +69,7 @@ include hp hpin3 hinit2 hsub1 hm hheld htop htls hlo
 
 /-- **`ChildPrem.hlimT` at `msWHX`**: the thread worker's limit load at its entry `%rsp = stack - 8`. -/
 theorem limT_cloneHX :
-    LimOk (msWHX (LH hp i) (GH hp i (G0H hp i)) (SRH hp i) w)
+    LimOk (msWHX (LH hp i) (GH lbs hp i (G0H lbs hp i)) (SRH lbs hp i) w)
       (DFrame (childR stack lo) (childAfter Scc.Sem.X64.abi x tid th stack tls).st.st.1)
       (BitVec.ofNat 64 tls + (8 : Int64).toBitVec)
       (BitVec.ofNat 64 stack - 8#64 - 8#64 - (64 : Int64).toBitVec) := by
@@ -79,7 +81,7 @@ theorem limT_cloneHX :
 /-- **`ChildPrem.hlimW` at `msWHX`**: `wc_worker`'s limit load at `%rsp = stack - 8 - 80`. -/
 theorem limW_cloneHX : ∀ {c0 : Ctl} {w' : Words} rbp ra σ c, wcJE c0 w' rbp ra (BitVec.ofNat 64 tls) σ c →
     σ.regs.rsp.toBitVec = BitVec.ofNat 64 stack - 8#64 - 80#64 →
-    LimOk (msWHX (LH hp i) (GH hp i (G0H hp i)) (SRH hp i) w)
+    LimOk (msWHX (LH hp i) (GH lbs hp i (G0H lbs hp i)) (SRH lbs hp i) w)
       (DFrame (childR stack lo) (childAfter Scc.Sem.X64.abi x tid th stack tls).st.st.1)
       (BitVec.ofNat 64 tls + (8 : Int64).toBitVec) (σ.regs.rsp.toBitVec - 8#64 - (80 : Int64).toBitVec) := by
   intro c0 w' rbp ra σ c hJ hsp
@@ -93,7 +95,7 @@ theorem limW_cloneHX : ∀ {c0 : Ctl} {w' : Words} rbp ra σ c, wcJE c0 w' rbp r
 omit hinit2 in
 /-- **`ChildPrem.hT` at `msWHX`**: the TCB's self word `pinA + 144` is a runtime load in the child's frame. -/
 theorem ldT_cloneHX :
-    LdOk (msWHX (LH hp i) (GH hp i (G0H hp i)) (SRH hp i) w)
+    LdOk (msWHX (LH hp i) (GH lbs hp i (G0H lbs hp i)) (SRH lbs hp i) w)
       (DFrame (childR stack lo) (childAfter Scc.Sem.X64.abi x tid th stack tls).st.st.1)
       (BitVec.ofNat 64 tls) := by
   have hT : BitVec.ofNat 64 tls = (LH hp i).pinA + BitVec.ofNat 64 144 :=
@@ -101,7 +103,7 @@ theorem ldT_cloneHX :
   have ht : ((LH hp i).pinA + 144#64).toNat = (LH hp i).pinA.toNat + 144 :=
     Spike.Lib.X64HelloTcbArea.pin3_toNat hp i (c := 144) (by decide)
   have hsm := (LH hp i).words_small _ (LH hp i).pin_mem
-  obtain ⟨hrt, -, hmp⟩ := Spike.Lib.X64HelloTcbArea.pin3_word hp i hpin3 (GH hp i (G0H hp i)) w hm
+  obtain ⟨hrt, -, hmp⟩ := Spike.Lib.X64HelloTcbArea.pin3_word hp i hpin3 (GH lbs hp i (G0H lbs hp i)) w hm
     (c := 144) (by decide)
   have hp0 : (LH hp i).pinA.toNat = (LH hp i).Λ.pinned.lo := PlaceWX.pinA_toNat_ofPlaceWX hp i
   obtain ⟨-, -, -, -, -, -, -, -, -, hsp⟩ := (PlaceWX.wf_link_of_placeWX i hp).disjoint

@@ -1,0 +1,3 @@
+TermRun.Bounds : Type
+  | TermRun.Bounds.mk : Nat → Nat → Nat → List Nat → TermRun.Bounds
+  fields #[depth, solo, maxP, io]

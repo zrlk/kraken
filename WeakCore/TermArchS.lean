@@ -12,9 +12,9 @@ all programs, spawning ones included.
 `≤` on ARM.  `Promises.TValLe` relates `rts` by `≤` (not `=`): every consumer of a register's
 `rts` (`depRts` in a load's `depBound`, `storeOb` under `storeDepRts`, `ctrlRts`) is monotone, and
 a smaller bound only allows more.  So the bumped words relate (`tvle_bump`), the parent relates by
-`fenceS_sim`, and the child's box label is the same (`tidLabel`: `lbase`, `n`, `nalloc` agree).
+`fenceS_sim`, and the child's box label is the same (`tidLabel`: `lbase`, the retired constant stripe `n`, `nalloc` agree).
 
-* `spawn_sim : SpawnSim p k cap`.
+* `spawn_sim : SpawnSim p k`.
 * Headlines: `tso_stepsE_subset_arm_full`, `tso_traces_subset_arm_full`, `tso_stepsE_final_subset_arm_full`
   (the `TermArchE` theorems with `SpawnSim` discharged).
 -/
@@ -64,13 +64,14 @@ theorem allP_spawnT {c : Cfg} {i : Nat} {par kid : TTh} (hk : kid.promises = [])
   exact allP_set (c := c) rfl e
 
 /-- **The spawn step simulates** (TSO → ARM), given `TValLe.rts : ≤`. -/
-theorem spawn_sim (p : Prog) (k : Promises.Knobs) (cap : Nat) : SpawnSim p k cap := by
+theorem spawn_sim (p : Prog) (k : Promises.Knobs) : SpawnSim p k := by
   intro ca ct ct' ⟨h, htr⟩ hsp
-  cases hsp with
-  | mk i x f a T ts e tt rt ws h1 h2 h3 h4 h5 =>
+  rcases TermSpawnStep.TrustedStep.elim hsp with ⟨i, x, f, a, T, ts, e, tt, rt, ws, h1, h2, h3, h5, rfl⟩ |
+      ⟨i, x, f, is, a, T, ts, e, tt, d, rt, ws, h1, h2, h3, h5, h6, rfl⟩
+  ·
     obtain ⟨ta, ha, hta, htl⟩ := ths_some_tid h.ths h1
     obtain ⟨wa, hwa, hw⟩ := evalAt_tso hta.env h5
-    have hn : ca.n = ct.n := by simp only [Cfg.n, h.ths.1, h.cap]
+    have hn : ca.n = ct.n := by rfl
     have hlbl : tidLabel ca i ta = tidLabel ct i tt := by
       simp only [tidLabel, h.lbase, hn, hta.nalloc]
     have hs : StLe (allP ct) (stOf ca.mem ca.pairs ta) (stOf ct.mem ct.pairs tt) :=
@@ -79,8 +80,8 @@ theorem spawn_sim (p : Prog) (k : Promises.Knobs) (cap : Nat) : SpawnSim p k cap
     have hS : StLe (allP ct) (spawnS ca ta) (spawnS ct tt) := fenceS_sim hs .sy
     have hv := hS.vs
     refine ⟨spawnCfg ca i ta x e f ts T wa,
-      Spawn.mk i x f a T ts e ta rt wa ha (hta.term.trans h2) (hta.promises.trans h3)
-        (h.ths.1 ▸ h4) hwa, ⟨?_, htr⟩⟩
+      TrustedStep.ofSpawn i x f a T ts e ta rt wa ha (hta.term.trans h2) (hta.promises.trans h3)
+        hwa, ⟨?_, htr⟩⟩
     have hpar : TThLe (spawnPar ca i ta x e) (spawnPar ct i tt x e) :=
       ⟨rfl, ⟨rfl, rfl, by simp only [hlbl]; exact WsLe.refl _, hta.env⟩, hta.σs, hta.stack, hv,
         hS.promises, by simp only [spawnPar, withS]; rw [hta.nalloc, htl], hS.undefs, hta.permit, hta.tys⟩
@@ -92,15 +93,15 @@ theorem spawn_sim (p : Prog) (k : Promises.Knobs) (cap : Nat) : SpawnSim p k cap
     have hkidl : (spawnKid ca i ta f ts T wa).tidLbl = (spawnKid ct i tt f ts T ws).tidLbl := by
       simp only [spawnKid, hlbl]
     refine ⟨h.mem, h.pairs, thsLe_push (thsLe_set h.ths i hpar hparl) hkid hkidl, h.lbase,
-      h.boxFence, fun t ht => ?_, h.cap, h.trace⟩
+      h.boxFence, fun t ht => ?_, h.trace⟩
     rcases allP_spawnT (c := ct) rfl ht with ht | ht
     · have : t ∈ tt.promises := by simpa [spawnPar, withS, spawnS, fenceS, stOf] using ht
       exact h.agree t (mem_allP h1 this)
     · exact h.agree t ht
-  | mkI i x f is a T ts e tt d rt ws h1 h2 h3 h4 h5 h6 =>
+  ·
     obtain ⟨ta, ha, hta, htl⟩ := ths_some_tid h.ths h1
     obtain ⟨wa, hwa, hw⟩ := evalAt_tso hta.env h6
-    have hn : ca.n = ct.n := by simp only [Cfg.n, h.ths.1, h.cap]
+    have hn : ca.n = ct.n := by rfl
     have hlbl : tidLabel ca i ta = tidLabel ct i tt := by
       simp only [tidLabel, h.lbase, hn, hta.nalloc]
     have hs : StLe (allP ct) (stOf ca.mem ca.pairs ta) (stOf ct.mem ct.pairs tt) :=
@@ -109,8 +110,8 @@ theorem spawn_sim (p : Prog) (k : Promises.Knobs) (cap : Nat) : SpawnSim p k cap
     have hS : StLe (allP ct) (spawnS ca ta) (spawnS ct tt) := fenceS_sim hs .sy
     have hv := hS.vs
     refine ⟨spawnT ca i (spawnPar ca i ta x e) (spawnKidI ca i ta d ts wa),
-      Spawn.mkI i x f is a T ts e ta d rt wa ha (hta.term.trans h2) (hta.promises.trans h3)
-        (h.ths.1 ▸ h4) h5 hwa, ⟨?_, htr⟩⟩
+      TrustedStep.ofSpawnI i x f is a T ts e ta d rt wa ha (hta.term.trans h2) (hta.promises.trans h3)
+        h5 hwa, ⟨?_, htr⟩⟩
     have hpar : TThLe (spawnPar ca i ta x e) (spawnPar ct i tt x e) :=
       ⟨rfl, ⟨rfl, rfl, by simp only [hlbl]; exact WsLe.refl _, hta.env⟩, hta.σs, hta.stack, hv,
         hS.promises, by simp only [spawnPar, withS]; rw [hta.nalloc, htl], hS.undefs, hta.permit, hta.tys⟩
@@ -122,7 +123,7 @@ theorem spawn_sim (p : Prog) (k : Promises.Knobs) (cap : Nat) : SpawnSim p k cap
     have hkidl : (spawnKidI ca i ta d ts wa).tidLbl = (spawnKidI ct i tt d ts ws).tidLbl := by
       simp only [spawnKidI, hlbl]
     refine ⟨h.mem, h.pairs, thsLe_push (thsLe_set h.ths i hpar hparl) hkid hkidl, h.lbase,
-      h.boxFence, fun t ht => ?_, h.cap, h.trace⟩
+      h.boxFence, fun t ht => ?_, h.trace⟩
     rcases allP_spawnT (c := ct) rfl ht with ht | ht
     · have : t ∈ tt.promises := by simpa [spawnPar, withS, spawnS, fenceS, stOf] using ht
       exact h.agree t (mem_allP h1 this)
@@ -131,22 +132,22 @@ theorem spawn_sim (p : Prog) (k : Promises.Knobs) (cap : Nat) : SpawnSim p k cap
 /-- **Headline (`StepsE`), no `SpawnSim` premise.**  Every TSO run of machine, extern and spawn steps is
 matched by an ARM run with the same trace, terms, values and counters, and views and read
 timestamps no higher. -/
-theorem tso_stepsE_subset_arm_full (p : Prog) (k : Promises.Knobs) (cap : Nat) {c0 c : Cfg}
-    (hwf : ∀ t ∈ allP c0, t < c0.mem.size) (h : StepsE p k .tso cap c0 c) :
-    ∃ c', StepsE p k .arm cap c0 c' ∧ CfgLe c' c ∧ c'.trace = c.trace :=
-  tso_stepsE_subset_arm p k cap hwf (spawn_sim p k cap) h
+theorem tso_stepsE_subset_arm_full (p : Prog) (k : Promises.Knobs) {c0 c : Cfg}
+    (hwf : ∀ t ∈ allP c0, t < c0.mem.size) (h : StepsE p k .tso c0 c) :
+    ∃ c', StepsE p k .arm c0 c' ∧ CfgLe c' c ∧ c'.trace = c.trace :=
+  tso_stepsE_subset_arm p k hwf (spawn_sim p k) h
 
 /-- Every TSO trace is an ARM trace (`StepsE`, no `SpawnSim` premise). -/
-theorem tso_traces_subset_arm_full (p : Prog) (k : Promises.Knobs) (cap : Nat) {c0 : Cfg}
+theorem tso_traces_subset_arm_full (p : Prog) (k : Promises.Knobs) {c0 : Cfg}
     (hwf : ∀ t ∈ allP c0, t < c0.mem.size) {tr : List Event}
-    (h : STrE p k .tso cap c0 tr) : STrE p k .arm cap c0 tr :=
-  tso_traces_subset_arm p k cap hwf (spawn_sim p k cap) h
+    (h : STrE p k .tso c0 tr) : STrE p k .arm c0 tr :=
+  tso_traces_subset_arm p k hwf (spawn_sim p k) h
 
 /-- Final configurations (`StepsE`, no `SpawnSim` premise). -/
-theorem tso_stepsE_final_subset_arm_full (p : Prog) (k : Promises.Knobs) (cap : Nat) {c0 c : Cfg}
-    (hwf : ∀ t ∈ allP c0, t < c0.mem.size) (h : StepsE p k .tso cap c0 c) (hf : c.final = true) :
-    ∃ c', StepsE p k .arm cap c0 c' ∧ CfgLe c' c ∧ c'.trace = c.trace ∧ c'.final = true :=
-  tso_stepsE_final_subset_arm p k cap hwf (spawn_sim p k cap) h hf
+theorem tso_stepsE_final_subset_arm_full (p : Prog) (k : Promises.Knobs) {c0 c : Cfg}
+    (hwf : ∀ t ∈ allP c0, t < c0.mem.size) (h : StepsE p k .tso c0 c) (hf : c.final = true) :
+    ∃ c', StepsE p k .arm c0 c' ∧ CfgLe c' c ∧ c'.trace = c.trace ∧ c'.final = true :=
+  tso_stepsE_final_subset_arm p k hwf (spawn_sim p k) h hf
 
 end TermArchS
 

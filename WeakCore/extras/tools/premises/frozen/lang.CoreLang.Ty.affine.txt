@@ -1,0 +1,5 @@
+CoreLang.Kind : Type
+CoreLang.Ty : Type
+CoreLang.Ty.affine : CoreLang.Ty → Bool
+  := fun τ => CoreLang.Ty.affineIn [] τ
+CoreLang.Ty.affineIn : CoreLang.KEnv → CoreLang.Ty → Bool

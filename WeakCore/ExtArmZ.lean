@@ -6,11 +6,11 @@ import WeakCore.SpawnArmZ
 * `ext_shape`, `spLeafArms_ext` — an extern step replaces one thread (promises, views, stack unchanged; the new
   binding's words are constants), so the five run-closed leaves (`ViewInv`, `RunScope`, `PromViewLt`, `PromPos`,
   `PromNodupI`) are kept; `SpLeafArms.or`, `spLeafArms_em0`.
-* `stepsE_cap_eq`, `trace_mono`, `siteNoProm_ext`, `site_noPromE` — run facts over `StepsE`.
+* `trace_mono`, `siteNoProm_ext`, `site_noPromE` — run facts over `StepsE`.
 * `spawnArmX_em0` — `SpawnArmX` at `Spawn ∨ Ext` (spawn: `TermSpawnMid.sysInvN_spawnArm`; extern:
   `TermExtMid.sysInvN_extStep`).
 * `machine_tokens_main_em0`, `token_unique_net_em0`, `token_unique_final_em0`, `reachable_typed_em0` — the SpawnFinalX
-  finals at `Sp := Spawn … c0.cap ∨ Ext …`, from `InitOK`.
+  finals at `Sp := Spawn … ∨ Ext …`, from `InitOK`.
 -/
 
 namespace ExtArmZ
@@ -209,8 +209,8 @@ theorem SpLeafArms.or {Sp1 Sp2 : Cfg → Cfg → Prop} (L1 : SpLeafArms Sp1) (L2
     fun c c' h => h.elim (L1.promPos c c') (L2.promPos c c'),
     fun c c' h => h.elim (L1.promNodup c c') (L2.promNodup c c')⟩
 
-theorem spLeafArms_em0 {cap : Nat} (hp : TermScope.ProgScopeOK p = true) :
-    SpLeafArms (fun c c' => TermSpawnStep.Spawn p k arch cap c c' ∨ Ext p k arch c c') :=
+theorem spLeafArms_em0 (hp : TermScope.ProgScopeOK p = true) :
+    SpLeafArms (fun c c' => TermSpawnStep.TrustedStep p k arch c c' ∨ Ext p k arch c c') :=
   SpLeafArms.or (SpawnLeafZ.spLeafArms_spawn hp) spLeafArms_ext
 
 end
@@ -218,15 +218,6 @@ end
 /-! ## Runs with spawns and extern steps -/
 section
 variable {p : Prog} {k : Promises.Knobs} {arch : Arch}
-
-/-- An `Ext` step keeps the capacity. -/
-theorem Ext.cap_eq {c c' : Cfg} (h : Ext p k arch c c') : c'.cap = c.cap := (Ext.frame h).2.2.1
-
-/-- **The capacity along a run** with spawns and extern steps. -/
-theorem stepsE_cap_eq {cap : Nat} {c0 c : Cfg} (h : StepsE p k arch cap c0 c) : c.cap = c0.cap :=
-  TermSpawnStep.stepsG_pres (P := fun c => c.cap = c0.cap)
-    (fun _ _ hs e => (TermStep.step_cap hs).trans e)
-    (fun _ _ hs e => hs.elim (fun h => (TermSpawnMid.Spawn.cap_eq h).trans e) (fun h => (Ext.cap_eq h).trans e)) h rfl
 
 /-- No machine step changes the trace. -/
 theorem step_trace {c c' : Cfg} (h : Step p k arch c c') : c'.trace = c.trace := by
@@ -236,19 +227,22 @@ theorem step_trace {c c' : Cfg} (h : Step p k arch c c') : c'.trace = c.trace :=
       rfl
   | prom i a v w _ _ _ =>
       unfold promise; split <;> rfl
+  | havoc i _ hh _ =>
+      obtain ⟨_, _, _, _, _, _, _, rfl, -⟩ := hh.frame
+      rfl
 
 /-- No spawn changes the trace. -/
-theorem spawn_trace {cap : Nat} {c c' : Cfg} (h : TermSpawnStep.Spawn p k arch cap c c') : c'.trace = c.trace := by
-  rcases TermSpawnStep.Spawn.elim h with ⟨_, _, _, _, _, _, _, _, _, _, -, -, -, -, -, rfl⟩ |
-      ⟨_, _, _, _, _, _, _, _, _, _, _, _, -, -, -, -, -, -, rfl⟩ <;> rfl
+theorem spawn_trace {c c' : Cfg} (h : TermSpawnStep.TrustedStep p k arch c c') : c'.trace = c.trace := by
+  rcases TermSpawnStep.TrustedStep.elim h with ⟨_, _, _, _, _, _, _, _, _, _, -, -, -, -, rfl⟩ |
+      ⟨_, _, _, _, _, _, _, _, _, _, _, _, -, -, -, -, -, rfl⟩ <;> rfl
 
 /-- **`trace_mono`**: along a run with spawns and extern steps the trace only grows (behaviours
 read the delta `c.trace.drop c0.trace.length`). -/
-theorem trace_mono {cap : Nat} {c0 c : Cfg} (h : StepsE p k arch cap c0 c) : c0.trace <+: c.trace :=
+theorem trace_mono {c0 c : Cfg} (h : StepsE p k arch c0 c) : c0.trace <+: c.trace :=
   TermSpawnStep.stepsG_pres (P := fun c => c0.trace <+: c.trace)
     (fun _ _ hs e => by rw [step_trace hs]; exact e)
     (fun _ _ hs e => hs.elim (fun h => by rw [spawn_trace h]; exact e)
-      (fun h => e.trans (Ext.frame h).2.2.2.2.2)) h (List.prefix_refl _)
+      (fun h => e.trans (Ext.frame h).2.2.2.2)) h (List.prefix_refl _)
 
 /-- An extern step keeps `SiteNoProm`: if the stepping thread lands at a spawn site, it is certified
 there, so it has no promises (`cert_site`). -/
@@ -262,9 +256,9 @@ theorem siteNoProm_ext {c c' : Cfg} (h : Ext p k arch c c') (h0 : TermSpawnStep.
   · exact h0 j t hj' hs
 
 /-- **`site_noProm`** over runs with spawns and extern steps (`TermSpawnStep.site_noProm`, for `StepsX`). -/
-theorem site_noPromE {cap : Nat} {c0 c : Cfg} (hr : StepsE p k arch cap c0 c) (h0 : TermSpawnStep.SiteNoProm c0)
+theorem site_noPromE {c0 c : Cfg} (hr : StepsE p k arch c0 c) (h0 : TermSpawnStep.SiteNoProm c0)
     {i : Nat} {th : TTh} (hth : c.ths[i]? = some th) {x f : String} {a : At} {T : Ty} {ts : List Ty} {e : Expr}
-    (he : th.term = .let_ x (.spawn f a T ts) e) : th.promises = [] :=
+    (he : th.term = .let_ x (.tcall .spawn f [] a T ts) e) : th.promises = [] :=
   have h : TermSpawnStep.SiteNoProm c :=
     TermSpawnStep.stepsG_pres (P := TermSpawnStep.SiteNoProm) (fun _ _ h => TermSpawnStep.siteNoProm_step h)
       (fun _ _ h => h.elim (fun h => TermSpawnStep.siteNoProm_spawn h) (fun h => siteNoProm_ext h)) hr h0
@@ -278,31 +272,30 @@ end
 `runScope_spawnStep`, extern arm `runScope_ext`). -/
 theorem runScopeI_em0 {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {MintOK : Res → Prop}
     {c0 c : Cfg}
-    (O : ObligationsFX p k arch (fun c c' => TermSpawnStep.Spawn p k arch c0.cap c c' ∨ Ext p k arch c c') Init
+    (O : ObligationsFX p k arch (fun c c' => TermSpawnStep.TrustedStep p k arch c c' ∨ Ext p k arch c c') Init
       MintOK c0)
-    (hr : StepsG p k arch (fun c c' => TermSpawnStep.Spawn p k arch c0.cap c c' ∨ Ext p k arch c c') c0 c) :
+    (hr : StepsG p k arch (fun c c' => TermSpawnStep.TrustedStep p k arch c c' ∨ Ext p k arch c c') c0 c) :
     TermScope.RunScopeI c :=
   TermScope.run_drf (TermScope.ProgScopeOKW.scope O.progScope)
     (TermScope.runDRFR_of (TermScope.ProgScopeOKW.scope O.progScope)
       (fun _ _ hs h => hs.elim (fun h1 => TermSpawnScope.runScope_spawnStep (TermScope.ProgScopeOKW.scope O.progScope) h1 h)
         (fun h2 => runScope_ext h2 h)) O.runDRF0) hr
 
-/-- **The step arm at `Spawn ∨ Ext`** (the `SpawnArmX` split): a spawn by `TermSpawnMid.sysInvN_spawnArm` (capacity
-from `stepsE_cap_eq`), an extern step by `sysInvN_extStep`.  No hypotheses. -/
+/-- **The step arm at `Spawn ∨ Ext`** (the `SpawnArmX` split): a spawn by `TermSpawnMid.sysInvN_spawnArm`, an extern step by `sysInvN_extStep`.  No hypotheses. -/
 theorem spawnArmX_em0 {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {c0 : Cfg} :
-    SpawnArmX p k arch (fun c c' => TermSpawnStep.Spawn p k arch c0.cap c c' ∨ Ext p k arch c c') Init c0 := by
+    SpawnArmX p k arch (fun c c' => TermSpawnStep.TrustedStep p k arch c c' ∨ Ext p k arch c c') Init c0 := by
   intro O _ _ c c' hr hI hsp
   obtain ⟨Eg, Tot, HP, HS, cr, db, hN, hOL, hObs⟩ := hI
   rcases hsp with hs | hx
-  · exact TermSpawnMid.sysInvN_spawnArm hN hOL hObs hs (stepsE_cap_eq hr) (runScopeI_em0 O hr)
+  · exact TermSpawnMid.sysInvN_spawnArm hN hOL hObs hs (runScopeI_em0 O hr)
       O.progScope O.typed
   · exact sysInvN_extStep hN hOL hObs hx
 
 /-- **`machine_tokens_mainX` at `Sp := Spawn ∨ Ext`, from `InitOK`** (all Sp-arms discharged). -/
 theorem machine_tokens_main_em0 {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {c0 : Cfg}
-    (O : ObligationsFX p k arch (fun c c' => TermSpawnStep.Spawn p k arch c0.cap c c' ∨ Ext p k arch c c') Init
+    (O : ObligationsFX p k arch (fun c c' => TermSpawnStep.TrustedStep p k arch c c' ∨ Ext p k arch c c') Init
       (fun _ => True) c0) (hk : k.storeDepRts = true) (h0 : InitOK p k arch Init (fun _ => True) c0)
-    {c : Cfg} (hr : StepsE p k arch c0.cap c0 c) :
+    {c : Cfg} (hr : StepsE p k arch c0 c) :
     ∃ (Eg : GEnv) (Tot HP : Nat → Res) (HS : Res) (cr db : Nat → Ts → Res),
       SysInvN p k arch Init (fun _ => True) c Eg Tot HP HS cr db ∧
       (∀ key, ExclKey key → KeyNet c Tot HP HS cr db key) ∧
@@ -315,9 +308,9 @@ theorem machine_tokens_main_em0 {p : Prog} {k : Promises.Knobs} {arch : Arch} {I
 
 /-- **`token_unique_netX` at `Sp := Spawn ∨ Ext`, from `InitOK`**. -/
 theorem token_unique_net_em0 {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {c0 : Cfg}
-    (O : ObligationsFX p k arch (fun c c' => TermSpawnStep.Spawn p k arch c0.cap c c' ∨ Ext p k arch c c') Init
+    (O : ObligationsFX p k arch (fun c c' => TermSpawnStep.TrustedStep p k arch c c' ∨ Ext p k arch c c') Init
       (fun _ => True) c0) (hk : k.storeDepRts = true) (h0 : InitOK p k arch Init (fun _ => True) c0)
-    {c : Cfg} (hr : StepsE p k arch c0.cap c0 c) :
+    {c : Cfg} (hr : StepsE p k arch c0 c) :
     ∃ (Eg : GEnv) (Tot HP : Nat → Res) (HS : Res) (cr db : Nat → Ts → Res),
       FrameTie p k arch c Eg Tot ∧ SysInvN p k arch Init (fun _ => True) c Eg Tot HP HS cr db ∧
       ∀ n, Debt c db (.rg n) = 0 →
@@ -326,18 +319,18 @@ theorem token_unique_net_em0 {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init
 
 /-- **`token_unique_finalX` at `Sp := Spawn ∨ Ext`, from `InitOK`**. -/
 theorem token_unique_final_em0 {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {c0 : Cfg}
-    (O : ObligationsFX p k arch (fun c c' => TermSpawnStep.Spawn p k arch c0.cap c c' ∨ Ext p k arch c c') Init
+    (O : ObligationsFX p k arch (fun c c' => TermSpawnStep.TrustedStep p k arch c c' ∨ Ext p k arch c c') Init
       (fun _ => True) c0) (hk : k.storeDepRts = true) (h0 : InitOK p k arch Init (fun _ => True) c0)
-    {c : Cfg} (hr : StepsE p k arch c0.cap c0 c) (hn : AllNoProm c) :
+    {c : Cfg} (hr : StepsE p k arch c0 c) (hn : AllNoProm c) :
     ∃ (Eg : GEnv) (Tot : Nat → Res), FrameTie p k arch c Eg Tot ∧ ∀ i j n, i < c.ths.size → j < c.ths.size →
       1 ≤ Tot i (.rg n) → 1 ≤ Tot j (.rg n) → i = j :=
   token_unique_finalX O hk (startOKX_of_initOK h0) (spLeafArms_em0 (TermScope.ProgScopeOKW.scope O.progScope)) spawnArmX_em0 hr hn
 
 /-- **`reachable_typedX` at `Sp := Spawn ∨ Ext`, from `InitOK`**. -/
 theorem reachable_typed_em0 {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {c0 : Cfg}
-    (O : ObligationsFX p k arch (fun c c' => TermSpawnStep.Spawn p k arch c0.cap c c' ∨ Ext p k arch c c') Init
+    (O : ObligationsFX p k arch (fun c c' => TermSpawnStep.TrustedStep p k arch c c' ∨ Ext p k arch c c') Init
       (fun _ => True) c0) (hk : k.storeDepRts = true) (h0 : InitOK p k arch Init (fun _ => True) c0)
-    {c : Cfg} (hr : StepsE p k arch c0.cap c0 c) :
+    {c : Cfg} (hr : StepsE p k arch c0 c) :
     ∃ (Eg : GEnv) (Tot : Nat → Res), FrameTie p k arch c Eg Tot :=
   reachable_typedX O hk (startOKX_of_initOK h0) (spLeafArms_em0 (TermScope.ProgScopeOKW.scope O.progScope)) spawnArmX_em0 hr
 
@@ -352,8 +345,6 @@ end ExtArmZ
 #print axioms ExtArmZ.spLeafArms_ext
 #print axioms ExtArmZ.SpLeafArms.or
 #print axioms ExtArmZ.spLeafArms_em0
-#print axioms ExtArmZ.Ext.cap_eq
-#print axioms ExtArmZ.stepsE_cap_eq
 #print axioms ExtArmZ.step_trace
 #print axioms ExtArmZ.spawn_trace
 #print axioms ExtArmZ.trace_mono

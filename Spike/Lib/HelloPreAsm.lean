@@ -12,7 +12,7 @@
   (`inst_of_segWA3CH2`), at `I3 …` and `HeldOk2 Λ r0 r1`, `hnw` from the
   write tail `Dt` off fd 1;
 - `helloTh0`, `hello_init`: the load's relation at hello.w's start
-  (`HelloSrc.hello_start`, `setupStartT 2`) by `WakePreAsm.init_of_loadAH`,
+  (`HelloSrc.hello_start`, `setupStartT lbs`) by `WakePreAsm.init_of_loadAH`,
   the start's heap use `0` by `decide` (`hbox0H`; as wake's root discharges
   `wake_init`'s `hbox0`, `WakeOHinit.hinit_W`).
 
@@ -21,6 +21,8 @@
 import Spike.Lib.WakePreAsm
 import Spike.Lib.A64SegInstA3
 import Spike.Lib.HelloSrc
+
+variable {lbs : Nat}
 
 namespace Spike.Lib.HelloPreAsm
 
@@ -171,27 +173,29 @@ theorem pre1T_of_seg3 {arch : WeakMem.Arch} {B : Budget} {asm : String} {E : Ent
 
 /-! ## The load -/
 
+variable (lbs) in
 /-- `hello_init`'s thread: before the setup block on its own `ThreadId`. -/
-abbrev helloTh0 : TermRun.TTh := (setupStartT 2).ths[0]'(by decide)
+abbrev helloTh0 : TermRun.TTh := (setupStartT lbs).ths[0]'(by show 0 < 1; decide)
 
 /-- hello.w's start has no heap use (`decide`, as wake's root discharges
-`WakePreAsm.wake_init`'s `hbox0` at `tidStartT 2`). -/
-theorem hbox0H : heapUse (setupStartT 2) = 0 := by decide
+`WakePreAsm.wake_init`'s `hbox0` at `tidStartT lbs`). -/
+theorem hbox0H : heapUse (setupStartT lbs) = 0 := by
+  simp [heapUse, Scc.Sem.cellCount, Scc.Sem.allocCount, Scc.Sem.boxCount, setupStartT]
 
 open Scc.Cert.Link in
 /-- **hello.w's load is related** (`pre1T_of_seg3`'s `hinit`, by
-`WakePreAsm.init_of_loadAH` at the start `setupStartT 2`, `hello_start`,
+`WakePreAsm.init_of_loadAH` at the start `setupStartT lbs`, `hello_start`,
 heap use `hbox0H`). -/
 theorem hello_init {arch : WeakMem.Arch} {E : Entry} {asm : String} {prog : Program} {secs : DataSecs}
     {code : String → Option Nat} {lsize : Lsize} {name : WeakMem.AllocLabel → String}
     (hpa : textProgram asm = .ok prog) (hd : dataSections asm = some secs) (hwf : Λ.WF)
     (himg : imageOk Λ secs code = true) (hss : StaticSyms Λ secs code lsize name) (hw : wideIn prog = true)
     (hst : I Λ.static lsize (threadAt E Λ.code.lo prog (loadSyms Λ secs.rodata))
-      ⟨helloTh0.term, helloTh0.env, none⟩ helloTh0.stack)
-    (hfr0 : AllocInv.FreshInv Λ.static (setupStartT 2).lbase (setupStartT 2).n 0 helloTh0.nalloc)
+      ⟨(helloTh0 Spike.Lib.HelloSrc.helloLbs).term, (helloTh0 Spike.Lib.HelloSrc.helloLbs).env, none⟩ (helloTh0 Spike.Lib.HelloSrc.helloLbs).stack)
+    (hfr0 : AllocInv.FreshInv Λ.static (setupStartT Spike.Lib.HelloSrc.helloLbs).lbase (setupStartT Spike.Lib.HelloSrc.helloLbs).n 0 (helloTh0 Spike.Lib.HelloSrc.helloLbs).nalloc)
     (hH0 : H (threadAt E Λ.code.lo prog (loadSyms Λ secs.rodata)) [])
     (hown0 : ∀ t0 : T.M.Cfg, loadParsed (kernel 1) E Λ prog secs = some t0 →
-      OwnInit (own (threadAt E Λ.code.lo prog (loadSyms Λ secs.rodata)) helloTh0.stack) t0.1.mem ∧
+      OwnInit (own (threadAt E Λ.code.lo prog (loadSyms Λ secs.rodata)) (helloTh0 Spike.Lib.HelloSrc.helloLbs).stack) t0.1.mem ∧
       MemInv G t0.1.mem ∧ (∀ a, (AllocRow.freeR ar.heap ar.cells 0).contains a → t0.1.mem.initVal (wordLoc a) = 0) ∧
       t0.1.mem.initVal (wordLoc ar.ctr) = 0)
     (hstat : Λ.static = fun _ => none)
@@ -201,8 +205,8 @@ theorem hello_init {arch : WeakMem.Arch} {E : Entry} {asm : String} {prog : Prog
   intro d h
   have hl : loadParsed (kernel 1) E Λ prog secs = some d := (load_of_parsed (kernel 1) E Λ hpa hd).symm.trans h
   obtain ⟨ho, hg, hz0, hc0⟩ := hown0 d hl
-  exact init_of_loadAH (P := srcPo 2 arch helloSrc) (th₀ := helloTh0) hwf himg hss hw
-    (show progInitT helloSrc 2 (setupStartT 2) by rw [hello_start]) rfl rfl rfl rfl hbox0H hst hfr0 hH0 ho hg hstat
+  exact init_of_loadAH (P := srcPo 2 arch helloSrc) (th₀ := helloTh0 Spike.Lib.HelloSrc.helloLbs) hwf himg hss hw
+    (show progInitT helloSrc (setupStartT Spike.Lib.HelloSrc.helloLbs) by rw [hello_start]) rfl rfl rfl rfl hbox0H hst hfr0 hH0 ho hg hstat
     hsub hal hz0 hc0 hl
 
 end Spike.Lib.HelloPreAsm

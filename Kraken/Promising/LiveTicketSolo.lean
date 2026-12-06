@@ -560,7 +560,7 @@ theorem step_solo {x o c : BitVec 64} {tid : Nat} {t : Thread isa} {mem : Memory
         obtain ⟨w, hw, -⟩ := hP ts hts
         exact hdead ts (hpr ▸ mem_erase_of_ne' hts hne) w (by rw [hgm]; exact hw) hg
       have hwo : ∀ ts ∈ t.prom, ∀ w, mem.get? ts = some w → w = (⟨L4 o,
-          BitVec.setWidth 128 (BitVec.setWidth 32 t.st.st.1.regs.X4.toBitVec), tid⟩ : Msg) := fun ts hts w hw => by
+          BitVec.setWidth 128 (BitVec.setWidth 32 t.st.st.1.regs.X4.toBitVec), tid, Option.none⟩ : Msg) := fun ts hts w hw => by
         rw [honly ts hts, hgo] at hw; exact (Option.some.inj hw).symm
       refine ⟨⟨fun ts hts w hw => ?_, fun ts1 h1 ts2 h2 _ _ _ _ _ => by rw [honly ts1 h1, honly ts2 h2],
         fun ts hts w hw => ?_, fun ts hts w hw _ => ?_, fun ts hts w hw hl => ?_, fun ts hts w hw hl => ?_⟩,

@@ -37,6 +37,8 @@ import Spike.Lib.X64WakeOSide
 import Spike.Lib.X64WakeOwnSW
 import Spike.Test.Cert.X64WakeCert
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.WakePh.StartPlaceLy
 
 open CoreLang CoreTerm
@@ -65,9 +67,9 @@ theorem hlo_W (hlo : Λ0.code.lo = Spike.Lib.X64.WakePh.lo) : (Ly).Λ.code.lo = 
 placed label is main's `ThreadId` box, of no cells, so it covers no
 runtime word. -/
 theorem hfree_W (hstat : Λ0.static = fun _ => none) (ls : Spike.Lib.X64Consumer.Lsize) :
-    Spike.Lib.X64.Rt.RtFree (Ly) (Spike.Lib.X64WakeLoadT.L0T (Ly).Λ) (Spike.Lib.X64WakeLoadT.ls0T ls) := by
+    Spike.Lib.X64.Rt.RtFree (Ly) (Spike.Lib.X64WakeLoadT.L0T lbs (Ly).Λ) (Spike.Lib.X64WakeLoadT.ls0T lbs ls) := by
   rintro a - ⟨l, b, hl, hc⟩
-  obtain ⟨rfl, rfl⟩ := Spike.Lib.X64WakeLoadT.l0T_some hstat hl
+  obtain ⟨hlT0, rfl⟩ := Spike.Lib.X64WakeLoadT.l0T_some hstat hl; rw [hlT0] at *
   simp [Scc.Sem.lrange, Spike.Lib.X64WakeLoadT.ls0T, Spike.Lib.X64ConsumerA.updN, Scc.Sem.Range.contains] at hc
   omega
 

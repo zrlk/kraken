@@ -5,7 +5,7 @@ in any valid layout of `helloCells`, in `wc_main`'s frame of 128 (`oWH`): wake's
 
     .Lwc_main.x1:                      -- %rax = the reserve's id 1
       movq %rax, -56(%rbp)
-      movq $12587011, %rdi              -- %rdi = hdrH (n = 16, m = 3)
+      movq $12587039, %rdi              -- %rdi = hdrH (n = 16, m = 3)
       movq $1, %rsi
       call scc_rt_alloc_tcb             -- (tcb2CallH), .x24 pushed at -136; the callee (allocTcbG_segWA)
     .Lwc_main.x2:                      -- %rax = the TCB t = pinA + 144
@@ -76,7 +76,7 @@ abbrev x24L : Label := ".Lwc_main.x2"
 
 /-- **The second call's block** at `.x23`. -/
 def tcb2CallH : List (Directive × Nat) := (parse("movq %rax, -56(%rbp)
-movq $12587011, %rdi
+movq $12587039, %rdi
 movq $1, %rsi
 call scc_rt_alloc_tcb")).zip [4, 7, 7, 5]
 
@@ -110,8 +110,8 @@ section Run
 
 variable (lab : Label → Int64) (pc : Int64) (σ : AS)
 
-/-- The run's `%rdi` is the header `12587011`. -/
-theorem tcb2CallH_rdi : (arun lab tcb2CallH ⟨pc, oWH, σ⟩).σ.regs.rdi.toBitVec = 12587011#64 := by
+/-- The run's `%rdi` is the header `12587039`. -/
+theorem tcb2CallH_rdi : (arun lab tcb2CallH ⟨pc, oWH, σ⟩).σ.regs.rdi.toBitVec = 12587039#64 := by
   rw [tcb2CallH_run]; rfl
 
 /-- The run's `%rsi` is `1`. -/
@@ -148,7 +148,7 @@ theorem tcb2CallH_ra {exe : _root_.Executable} [Kraken.Executable.ValidLayout ex
 /-! ## The header, the ghost record, the TCB -/
 
 /-- **The second TCB's header** (`n = 12`, `m = 3`; `X64HelloOwn2.hdr2H`). -/
-abbrev hdrH : BitVec 64 := 12587011#64
+abbrev hdrH : BitVec 64 := 12587039#64
 
 theorem mOf_hdrH : mOf hdrH <<< 3 = 24#64 := by decide
 

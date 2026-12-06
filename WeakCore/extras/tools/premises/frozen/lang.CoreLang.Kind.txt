@@ -1,0 +1,4 @@
+CoreLang.Atom : Type
+CoreLang.Kind : Type
+  | CoreLang.Kind.mk : Bool → Bool → Bool → Bool → CoreLang.Atom → Bool → Bool → CoreLang.Kind
+  fields #[zero, insens, share, noOwn, atom, copy, noWord]

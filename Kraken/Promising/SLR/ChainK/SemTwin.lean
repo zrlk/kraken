@@ -71,7 +71,7 @@ partial def transport (eK tS : Expr) : MetaM Expr := do
     withLocalDecl nm bi d fun x => do
       let arg ← if d.isAppOfArity ``ReachableSem 5 then
           mkAppOptM ``ReachableK.of_reachableSem'
-            #[none, none, none, none, none, some (← mkBnd (d.getArg! 3)), some x]
+            #[none, none, none, none, none, none, some (← mkBnd (d.getArg! 3)), some x]
         else pure x
       let body ← transport (mkApp eK arg) (b.instantiate1 x)
       mkLambdaFVars #[x] body
@@ -84,7 +84,7 @@ partial def transport (eK tS : Expr) : MetaM Expr := do
       return mkApp4 (.const ``And.intro []) (tS.getArg! 0) (tS.getArg! 1) l r
     else if tS.isAppOfArity ``Config.FaultFreeSem 4 then
       mkAppOptM ``Config.FaultFreeSem.of_K
-        #[some (tS.getArg! 0), some (tS.getArg! 1), some (tS.getArg! 2), none, some (tS.getArg! 3),
+        #[some (tS.getArg! 0), none, some (tS.getArg! 1), some (tS.getArg! 2), none, some (tS.getArg! 3),
           some (← mkBnd (tS.getArg! 3)), some eK]
     else
       let tK ← inferType eK

@@ -1,0 +1,23 @@
+TermRun.Cfg : Type
+TermRun.Cfg.boxFence : TermRun.Cfg → Bool
+TermRun.Cfg.devLo : TermRun.Cfg → Nat
+TermRun.Cfg.lbase : TermRun.Cfg → Nat
+TermRun.Cfg.mem : TermRun.Cfg → WeakMem.Memory
+TermRun.Cfg.nDev : TermRun.Cfg → Nat
+TermRun.Cfg.pairs : TermRun.Cfg → List WeakMem.Ts
+TermRun.Cfg.ths : TermRun.Cfg → Array TermRun.TTh
+TermRun.Cfg.trace : TermRun.Cfg → List TermRun.Event
+TermRun.CfgKey : Type
+TermRun.TTh : Type
+TermRun.ThKey : Type
+TermRun.cfgKey : TermRun.Cfg → TermRun.CfgKey
+  := fun c =>
+  have ms := c.mem.toList;
+  have addrs := (List.map (fun x => x.loc) ms).eraseDups;
+  { mem := ms, pairs := c.pairs, ths := List.map (TermRun.thKey addrs) c.ths.toList, trace := c.trace, lbase := c.lbase,
+    boxFence := c.boxFence, devLo := c.devLo, nDev := c.nDev }
+TermRun.thKey : List WeakMem.Address → TermRun.TTh → TermRun.ThKey
+WeakMem.Address : Type
+WeakMem.Msg : Type
+WeakMem.Msg.loc : WeakMem.Msg → WeakMem.Address
+WeakMem.instDecidableEqAddress : DecidableEq WeakMem.Address

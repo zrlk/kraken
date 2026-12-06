@@ -1,0 +1,3 @@
+Scc/Test/units/ionly/prog.u:4:1: cannot emit: import Q has an interface (Q.i) but no implementation (Q.u); use --check-only to check against interfaces alone
+4 | import Q
+  | ^~~~~~~~

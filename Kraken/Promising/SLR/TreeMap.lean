@@ -45,6 +45,16 @@ theorem _root_.Kraken.Promising.EvTree.eraseWP_map {I : ISA} {A : Arch} {tid : N
   | .fence _ ret, r, g, cx => by
     simp only [EvTree.map, EvTree.EraseWP]
     exact EvTree.eraseWP_map f Post (ret ()) r g _
+  | .devRead _ _ _ _ ret, r, g, cx => by
+    simp only [EvTree.map, EvTree.EraseWP]
+    refine forall_congr' fun x => imp_congr_right fun _ => imp_congr_right fun _ => imp_congr_right fun _ => ?_
+    exact exists_congr fun r' => exists_congr fun g' => and_congr_right fun _ =>
+      EvTree.eraseWP_map f Post (ret _) r' g' _
+  | .devWrite _ _ _ _ ret, r, g, cx => by
+    simp only [EvTree.map, EvTree.EraseWP]
+    refine forall_congr' fun x => imp_congr_right fun _ => imp_congr_right fun _ => imp_congr_right fun _ => ?_
+    exact exists_congr fun r' => exists_congr fun g' => and_congr_right fun _ =>
+      EvTree.eraseWP_map f Post (ret _) r' g' _
   | .rmw _ _ _ _ ret, r, g, cx => by
     simp only [EvTree.map, EvTree.EraseWP]
     refine forall_congr' fun x => imp_congr_right fun _ => and_congr
@@ -79,6 +89,18 @@ theorem _root_.Kraken.Promising.EvTree.eraseWPR_map {I : ISA} {A : Arch} {tid : 
   | .fence _ ret, r, g, cx => by
     simp only [EvTree.map, EvTree.EraseWPR]
     exact EvTree.eraseWPR_map f Post (ret ()) r g _
+  | .devRead _ _ _ _ ret, r, g, cx => by
+    simp only [EvTree.map, EvTree.EraseWPR]
+    refine forall_congr' fun x => imp_congr_right fun _ => imp_congr_right fun _ => imp_congr_right fun _ =>
+      imp_congr_right fun _ => ?_
+    exact exists_congr fun r' => exists_congr fun g' => and_congr_right fun _ => and_congr_right fun _ =>
+      EvTree.eraseWPR_map f Post (ret _) r' g' _
+  | .devWrite _ _ _ _ ret, r, g, cx => by
+    simp only [EvTree.map, EvTree.EraseWPR]
+    refine forall_congr' fun x => imp_congr_right fun _ => imp_congr_right fun _ => imp_congr_right fun _ =>
+      imp_congr_right fun _ => ?_
+    exact exists_congr fun r' => exists_congr fun g' => and_congr_right fun _ => and_congr_right fun _ =>
+      EvTree.eraseWPR_map f Post (ret _) r' g' _
   | .rmw _ _ _ _ ret, r, g, cx => by
     simp only [EvTree.map, EvTree.EraseWPR]
     refine forall_congr' fun x => imp_congr_right fun _ => and_congr

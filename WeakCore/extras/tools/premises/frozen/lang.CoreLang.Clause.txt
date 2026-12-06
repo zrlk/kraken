@@ -1,0 +1,3 @@
+CoreLang.Clause : Type
+  | CoreLang.Clause.mk : Nat → Nat → Bool → CoreLang.Clause
+  fields #[scale, off, holds]

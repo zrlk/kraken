@@ -91,6 +91,7 @@ theorem solo_trans {k : Promises.Knobs} {arch : WeakMem.Arch} {i : Nat} {c c₁ 
   | thread hm _ ih => exact .thread hm (ih h₂)
   | prom a v w hw _ ih => exact .prom a v w hw (ih h₂)
   | ext hm _ ih => exact .ext hm (ih h₂)
+  | havoc hh _ ih => exact .havoc hh (ih h₂)
 
 /-- A solo run into a certified configuration certifies its start. -/
 theorem certified_of_solo {k : Promises.Knobs} {arch : WeakMem.Arch} {i : Nat} {c c₁ : Cfg}

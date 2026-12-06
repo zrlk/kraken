@@ -3,10 +3,11 @@ CoreLang.Ty.tid : CoreLang.Ty
 CoreTerm.Expr : Type
 TermRun.Cfg : Type
 TermRun.Cfg.boxFence : TermRun.Cfg → Bool
-TermRun.Cfg.cap : TermRun.Cfg → Nat
+TermRun.Cfg.devLo : TermRun.Cfg → Nat
 TermRun.Cfg.lbase : TermRun.Cfg → Nat
 TermRun.Cfg.mem : TermRun.Cfg → WeakMem.Memory
 TermRun.Cfg.n : TermRun.Cfg → Nat
+TermRun.Cfg.nDev : TermRun.Cfg → Nat
 TermRun.Cfg.pairs : TermRun.Cfg → List WeakMem.Ts
 TermRun.Cfg.ths : TermRun.Cfg → Array TermRun.TTh
 TermRun.Cfg.trace : TermRun.Cfg → List TermRun.Event
@@ -34,7 +35,7 @@ TermRun.curCfg : TermRun.Cfg → Nat → TermRun.TTh → String → CoreTerm.Exp
             env := (x, CoreLang.Ty.tid, [TermRun.cst (WeakMem.Val.loc { label := l, offset := 0 } 0)]) :: th.env,
             σs := th.σs, stack := th.stack, vs := th.vs, promises := th.promises, nalloc := th.nalloc,
             undefs := th.undefs, tidLbl := th.tidLbl, permit := th.permit, tys := th.tys },
-      lbase := c.lbase, boxFence := c.boxFence, cap := c.cap, trace := c.trace }
+      lbase := c.lbase, devLo := c.devLo, nDev := c.nDev, boxFence := c.boxFence, trace := c.trace }
   | none =>
     have l := TermRun.freshLabel c.lbase c.n i th.nalloc;
     { mem := c.mem, pairs := c.pairs,
@@ -44,7 +45,7 @@ TermRun.curCfg : TermRun.Cfg → Nat → TermRun.TTh → String → CoreTerm.Exp
             env := (x, CoreLang.Ty.tid, [TermRun.cst (WeakMem.Val.loc { label := l, offset := 0 } 0)]) :: th.env,
             σs := th.σs, stack := th.stack, vs := th.vs, promises := th.promises, nalloc := th.nalloc + 1,
             undefs := th.undefs, tidLbl := some l, permit := th.permit, tys := th.tys },
-      lbase := c.lbase, boxFence := c.boxFence, cap := c.cap, trace := c.trace }
+      lbase := c.lbase, devLo := c.devLo, nDev := c.nDev, boxFence := c.boxFence, trace := c.trace }
 TermRun.freshLabel : Nat → Nat → Nat → Nat → WeakMem.AllocLabel
 WeakMem.AllocLabel : Type
 WeakMem.Offset : Type

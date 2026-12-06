@@ -81,7 +81,7 @@ variable {I : ISA}
 release-or-fence-released cell condition under a thread-level reachable
 invariant, and `NPSafeP (GHyb g₀.rel) (K2Scope AllocIds)` per thread give
 the final postcondition `Φ` at every reachable final configuration. -/
-theorem final_of_relWritesF [I.LawfulState] (A : Arch) (fuel : Nat) {states : List I.State}
+theorem final_of_relWritesF [I.LawfulState] [I.NoDev] (A : Arch) (fuel : Nat) {states : List I.State}
     {initMem : List (Loc × Val)} {rF : Nat → Res} {g₀ : Ghost} {B : Config I → Res → Ghost → Prop}
     {Φ : Config I → Prop}
     (hH : ∀ c, Reachable A fuel (Config.init states initMem) c → c.NTFree A)

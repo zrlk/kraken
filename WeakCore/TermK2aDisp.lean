@@ -140,7 +140,7 @@ theorem ld_pLocAny {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh
     (hE : EnvOK p η) (htv : TvOK cx) (hm : MemInv g (CE η) (stOf mem pairs th))
     {sto : Sto} (_hsto1 : ∀ l c, η.sto l = some c → sto l = some c) (_hLay : ∀ l c, sto l = some c → LayT c.ty)
     (_hG : GranuleWP sto mem pairs th.promises) {Gl : AllocLabel → Prop}
-    (_hPf : ∀ l f, η.pfr l = some f → Gl l) (_hBx : ∀ l B, η.box l = some B → Gl l)
+    (_hPf : ∀ l f, η.pfr l = some f → Gl l) (_hBx : ∀ l B, η.box l = some B → Gl l) (_hDv : ∀ l, η.DevL l ∨ l < η.prog.length → Gl l)
     (ga : AllocLabel) (N : AllocLabel → Prop) :
     ∀ r ∈ tstep g mem pairs th, PromAbove (stOf r.1 r.2.1 r.2.2) →
       LdOK sto (stOf mem pairs th) ga N Gl th r.2.2 := by
@@ -178,7 +178,7 @@ theorem ld_wordLocAny {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : 
     (hE : EnvOK p η) (htv : TvOK cx) (hm : MemInv g (CE η) (stOf mem pairs th))
     {sto : Sto} (_hsto1 : ∀ l c, η.sto l = some c → sto l = some c) (_hLay : ∀ l c, sto l = some c → LayT c.ty)
     (_hG : GranuleWP sto mem pairs th.promises) {Gl : AllocLabel → Prop}
-    (_hPf : ∀ l f, η.pfr l = some f → Gl l) (_hBx : ∀ l B, η.box l = some B → Gl l)
+    (_hPf : ∀ l f, η.pfr l = some f → Gl l) (_hBx : ∀ l B, η.box l = some B → Gl l) (_hDv : ∀ l, η.DevL l ∨ l < η.prog.length → Gl l)
     (ga : AllocLabel) (N : AllocLabel → Prop) :
     ∀ r ∈ tstep g mem pairs th, PromAbove (stOf r.1 r.2.1 r.2.2) →
       LdOK sto (stOf mem pairs th) ga N Gl th r.2.2 := by
@@ -186,7 +186,7 @@ theorem ld_wordLocAny {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : 
   cases hT with
   | let_ hop he =>
   cases hop with
-  | loadOwn hp hnw _ _ _ | loadPub hp hnw _ _ _ _ | loadRgn hp hnw _ _ _ _ | loadCap hp hnw _ _ _ _ _
+  | loadDev hp hnw _ _ _ _ | loadOwn hp hnw _ _ _ | loadPub hp hnw _ _ _ _ | loadRgn hp hnw _ _ _ _ | loadCap hp hnw _ _ _ _ _
   | loadTorn hp hnw _ _ _ _ => exfalso; rw [hpk] at hp; cases hp; simp [wordOf] at hnw
   | loadWord hp hw hg hb =>
   rw [hpk] at hp; cases hp
@@ -220,7 +220,7 @@ theorem ld_pNO {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
     (hE : EnvOK p η) (htv : TvOK cx) (hm : MemInv g (CE η) (stOf mem pairs th))
     {sto : Sto} (_hsto1 : ∀ l c, η.sto l = some c → sto l = some c) (_hLay : ∀ l c, sto l = some c → LayT c.ty)
     (_hG : GranuleWP sto mem pairs th.promises) {Gl : AllocLabel → Prop}
-    (_hPf : ∀ l f, η.pfr l = some f → Gl l) (_hBx : ∀ l B, η.box l = some B → Gl l)
+    (_hPf : ∀ l f, η.pfr l = some f → Gl l) (_hBx : ∀ l B, η.box l = some B → Gl l) (_hDv : ∀ l, η.DevL l ∨ l < η.prog.length → Gl l)
     (ga : AllocLabel) (N : AllocLabel → Prop) :
     ∀ r ∈ tstep g mem pairs th, PromAbove (stOf r.1 r.2.1 r.2.2) →
       LdOK sto (stOf mem pairs th) ga N Gl th r.2.2 := by
@@ -258,7 +258,7 @@ theorem ld_wordNO {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
     (hE : EnvOK p η) (htv : TvOK cx) (hm : MemInv g (CE η) (stOf mem pairs th))
     {sto : Sto} (_hsto1 : ∀ l c, η.sto l = some c → sto l = some c) (_hLay : ∀ l c, sto l = some c → LayT c.ty)
     (_hG : GranuleWP sto mem pairs th.promises) {Gl : AllocLabel → Prop}
-    (_hPf : ∀ l f, η.pfr l = some f → Gl l) (_hBx : ∀ l B, η.box l = some B → Gl l)
+    (_hPf : ∀ l f, η.pfr l = some f → Gl l) (_hBx : ∀ l B, η.box l = some B → Gl l) (_hDv : ∀ l, η.DevL l ∨ l < η.prog.length → Gl l)
     (ga : AllocLabel) (N : AllocLabel → Prop) :
     ∀ r ∈ tstep g mem pairs th, PromAbove (stOf r.1 r.2.1 r.2.2) →
       LdOK sto (stOf mem pairs th) ga N Gl th r.2.2 := by
@@ -266,7 +266,7 @@ theorem ld_wordNO {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
   cases hT with
   | let_ hop he =>
   cases hop with
-  | loadOwn hp hnw _ _ _ | loadPub hp hnw _ _ _ _ | loadRgn hp hnw _ _ _ _ | loadCap hp hnw _ _ _ _ _
+  | loadDev hp hnw _ _ _ _ | loadOwn hp hnw _ _ _ | loadPub hp hnw _ _ _ _ | loadRgn hp hnw _ _ _ _ | loadCap hp hnw _ _ _ _ _
   | loadTorn hp hnw _ _ _ _ => exfalso; rw [hpk] at hp; cases hp; simp [wordOf] at hnw
   | loadWord hp hw hg hb =>
   rw [hpk] at hp; cases hp
@@ -331,6 +331,33 @@ theorem rmw_fetchAny {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : T
       obtain ⟨nw, rfl, hnwv⟩ := map_singleton hdd
       exact fetch_coreK (ad := ⟨lab, 0⟩) hterm hea (by simp [addrOf, hpw]) hev hnwv
         (fun s1 ws hl hp1 => (hcell s1 ws hl hp1).2.1) ga N
+  | fetchFix hp _hwo hc hu hsub _hb _hok =>
+    rw [hpk] at hp; cases hp
+    rename_i w
+    rcases hc with hc | ⟨r, hc, -⟩
+    · simp only [cellOf, Option.some.injEq, Prod.mk.injEq] at hc
+      obtain ⟨rfl, rfl⟩ := hc
+      obtain ⟨lab, pw, μr, hea, hpw, -, hcell⟩ :=
+        pubFixCellNO (acq := acq) (rel := rel) (g := g) (mem := mem) (pairs := pairs) hpk (fun h => by cases h) hi hE htv hm
+      obtain ⟨hi1, rv, wsv, hev, hvv, -⟩ := use_FInv hu hi
+      have hvi := VR_sub hi1.1 hsub _ _ hvv
+      simp only [VR, shp] at hvi
+      obtain ⟨-, dd, hdd, -⟩ := hvi
+      obtain ⟨nw, rfl, hnwv⟩ := map_singleton hdd
+      exact fetch_coreK (ad := ⟨lab, 0⟩) hterm hea (by simp [addrOf, hpw]) hev hnwv
+        (fun s1 ws hl hp1 => ((hcell s1 ws hl hp1).2.1).imp fun _ h => h.1) ga N
+    · simp only [cellOf, Option.some.injEq, Prod.mk.injEq] at hc
+      obtain ⟨rfl, rfl⟩ := hc
+      obtain ⟨lab, pw, μr, hea, hpw, -, hcell⟩ :=
+        pubFixCellNO (acq := acq) (rel := rel) (g := g) (mem := mem) (pairs := pairs) hpk (fun h => by cases h)
+          hi hE htv hm
+      obtain ⟨hi1, rv, wsv, hev, hvv, -⟩ := use_FInv hu hi
+      have hvi := VR_sub hi1.1 hsub _ _ hvv
+      simp only [VR, shp] at hvi
+      obtain ⟨-, dd, hdd, -⟩ := hvi
+      obtain ⟨nw, rfl, hnwv⟩ := map_singleton hdd
+      exact fetch_coreK (ad := ⟨lab, 0⟩) hterm hea (by simp [addrOf, hpw]) hev hnwv
+        (fun s1 ws hl hp1 => ((hcell s1 ws hl hp1).2.1).imp fun _ h => h.1) ga N
   | fetchEpoch hp hw hep _ hj heq _hb =>
     rw [hpk] at hp; cases hp
     cases u <;> simp [wordOf] at hw
@@ -423,6 +450,38 @@ theorem rmw_fetchLocAny {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th 
       refine fetch_coreK hterm hea haddr hev hnwv (fun s1 ws hl hp1 => ?_) ga N
       obtain ⟨hvr, -, -⟩ := hld s1 ws hl hp1
       simpa [VR] using hvr
+  | fetchFix hp _hwo hc hu hsub _hb _hok =>
+    rw [hpk] at hp; cases hp
+    rename_i w
+    rcases hc with hc | ⟨r, hc, -⟩
+    · simp only [cellOf, Option.some.injEq, Prod.mk.injEq] at hc
+      obtain ⟨rfl, rfl⟩ := hc
+      have hus1 : accs (cl ρ η.wit 0 0 (.fix false w)) = some [.one] := by simp [cl, accs]
+      obtain ⟨ad, pw, μr, ru, hea, haddr, -, -, -, -, hld, -, -⟩ :=
+        locCell (acq := acq) (rel := rel) (g := g) (mem := mem) (pairs := pairs) hpk
+          (by simp [Cx.opaqueOK, Ty.guardT]) hus1 hi hE htv hm
+      obtain ⟨hi1, rv, wsv, hev, hvv, -⟩ := use_FInv hu hi
+      have hvi := VR_sub hi1.1 hsub _ _ hvv
+      simp only [VR, shp] at hvi
+      obtain ⟨-, dd, hdd, -⟩ := hvi
+      obtain ⟨nw, rfl, hnwv⟩ := map_singleton hdd
+      refine fetch_coreK hterm hea haddr hev hnwv (fun s1 ws hl hp1 => ?_) ga N
+      obtain ⟨hvr, -, -⟩ := hld s1 ws hl hp1
+      simp only [VR] at hvr; exact hvr.2.imp fun _ h => h.1
+    · simp only [cellOf, Option.some.injEq, Prod.mk.injEq] at hc
+      obtain ⟨rfl, rfl⟩ := hc
+      have hus1 : accs (cl ρ η.wit 0 0 (.fix false w)) = some [.one] := by simp [cl, accs]
+      obtain ⟨ad, pw, μr, ru, hea, haddr, -, -, -, -, hld, -, -⟩ :=
+        locCell (acq := acq) (rel := rel) (g := g) (mem := mem) (pairs := pairs) hpk
+          (by simp [Cx.opaqueOK, Ty.guardT]) hus1 hi hE htv hm
+      obtain ⟨hi1, rv, wsv, hev, hvv, -⟩ := use_FInv hu hi
+      have hvi := VR_sub hi1.1 hsub _ _ hvv
+      simp only [VR, shp] at hvi
+      obtain ⟨-, dd, hdd, -⟩ := hvi
+      obtain ⟨nw, rfl, hnwv⟩ := map_singleton hdd
+      refine fetch_coreK hterm hea haddr hev hnwv (fun s1 ws hl hp1 => ?_) ga N
+      obtain ⟨hvr, -, -⟩ := hld s1 ws hl hp1
+      simp only [VR] at hvr; exact hvr.2.imp fun _ h => h.1
   | fetchEpoch hp hw hep _ hj heq _hb =>
     rw [hpk] at hp; cases hp
     cases u <;> simp [wordOf] at hw
@@ -487,7 +546,7 @@ theorem ld_rgn {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
     (hE : EnvOK p η) (htv : TvOK cx) (hm : MemInv g (CE η) (stOf mem pairs th))
     {sto : Sto} (hsto1 : ∀ l c, η.sto l = some c → sto l = some c) (hLay : ∀ l c, sto l = some c → LayT c.ty)
     (hG : GranuleWP sto mem pairs th.promises) {Gl : AllocLabel → Prop}
-    (hPf : ∀ l f, η.pfr l = some f → Gl l) (hBx : ∀ l B, η.box l = some B → Gl l)
+    (hPf : ∀ l f, η.pfr l = some f → Gl l) (hBx : ∀ l B, η.box l = some B → Gl l) (hDv : ∀ l, η.DevL l ∨ l < η.prog.length → Gl l)
     (ga : AllocLabel) (N : AllocLabel → Prop) :
     ∀ r ∈ tstep g mem pairs th, PromAbove (stOf r.1 r.2.1 r.2.2) →
       LdOK sto (stOf mem pairs th) ga N Gl th r.2.2 := by
@@ -533,7 +592,7 @@ theorem ld_rgn {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
     exact valB_load (ad := ⟨lab, 0⟩) hc1 (hLay _ _ hc1) (Fd_AtOff hcty hacc) (IniAt_of_ne (ini := η.rc) hna) hU hUa
       hG hsig hl hpr0 ga N w hw
   · rw [hpwE] at hw
-    exact lbl_load hE.2.1 hPf hBx hsig hvr hwc hval w hw
+    exact lbl_load hE.2.1 hPf hBx hDv hsig hvr hwc hval w hw
 
 
 /-- **`load` through a region locative** (`loadRgn`, `loadCap`, `loadTorn`), as through a `pub` one
@@ -549,7 +608,7 @@ theorem ld_rgnLoc {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
     (hE : EnvOK p η) (htv : TvOK cx) (hm : MemInv g (CE η) (stOf mem pairs th))
     {sto : Sto} (hsto1 : ∀ l c, η.sto l = some c → sto l = some c) (hLay : ∀ l c, sto l = some c → LayT c.ty)
     (hG : GranuleWP sto mem pairs th.promises) {Gl : AllocLabel → Prop}
-    (hPf : ∀ l f, η.pfr l = some f → Gl l) (hBx : ∀ l B, η.box l = some B → Gl l)
+    (hPf : ∀ l f, η.pfr l = some f → Gl l) (hBx : ∀ l B, η.box l = some B → Gl l) (hDv : ∀ l, η.DevL l ∨ l < η.prog.length → Gl l)
     (ga : AllocLabel) (N : AllocLabel → Prop) :
     ∀ r ∈ tstep g mem pairs th, PromAbove (stOf r.1 r.2.1 r.2.2) →
       LdOK sto (stOf mem pairs th) ga N Gl th r.2.2 := by
@@ -606,7 +665,7 @@ theorem ld_rgnLoc {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
     · rw [hpwE] at hw
       exact valB_load hc1 (hLay _ _ hc1) hat hini hna hUa hG hsig hl' hpr0 ga N w hw
     · rw [hpwE] at hw
-      exact lbl_load hE.2.1 hPf hBx hsig hvr hwc hval w hw
+      exact lbl_load hE.2.1 hPf hBx hDv hsig hvr hwc hval w hw
   by_cases hown : c.owner = some η.tid
   · obtain ⟨us, hus, -, hld, -⟩ := locLoadI (arch := g.arch) (pw := pw) (acq := acq)
       (s := stOf mem pairs th) hE.2.1 hm.2.1 hm.2.2.2.2.2.2.2.2.2.2 hm.2.2.2.2.2.2.2.2.1 hm.2.2.2.2.2.1 hsto hown hat hini hna
@@ -667,7 +726,7 @@ theorem rmw_xchgRgnD4 {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : 
     (hE : EnvOK p η) (htv : TvOK cx) (hm : MemInv g (CE η) (stOf mem pairs th))
     {sto : Sto} (hsto1 : ∀ l c, η.sto l = some c → sto l = some c) (hLay : ∀ l c, sto l = some c → LayT c.ty)
     (hG : GranuleWP sto mem pairs th.promises) {Gl : AllocLabel → Prop}
-    (hPf : ∀ l f, η.pfr l = some f → Gl l) (hBx : ∀ l B, η.box l = some B → Gl l)
+    (hPf : ∀ l f, η.pfr l = some f → Gl l) (hBx : ∀ l B, η.box l = some B → Gl l) (hDv : ∀ l, η.DevL l ∨ l < η.prog.length → Gl l)
     (ga : AllocLabel) (N : AllocLabel → Prop) :
     ∀ r ∈ tstep g mem pairs th, PromAbove (stOf r.1 r.2.1 r.2.2) →
       LdOK sto (stOf mem pairs th) ga N Gl th r.2.2 := by
@@ -718,7 +777,7 @@ theorem rmw_xchgRgnD4 {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : 
     rw [h] at hUa; simp [accs] at hUa
   have hc1 := hsto1 _ _ hsto
   obtain ⟨hwc, hval⟩ := wc_valid_of_lay hlay
-  refine ⟨x, ru, old, henv, hst, ?_, lbl_load hE.2.1 hPf hBx hsig hvr hwc hval⟩
+  refine ⟨x, ru, old, henv, hst, ?_, lbl_load hE.2.1 hPf hBx hDv hsig hvr hwc hval⟩
   exact valB_load (ad := ⟨lab, 0⟩) hc1 (hLay _ _ hc1) (Fd_AtOff hcty hacc) (IniAt_of_ne (ini := η.rc) hna) hU hUa
     hG hsig h1 hp1 ga N
 
@@ -733,7 +792,7 @@ theorem rmw_xchgRgnLocD4 {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th
     (hE : EnvOK p η) (htv : TvOK cx) (hm : MemInv g (CE η) (stOf mem pairs th))
     {sto : Sto} (hsto1 : ∀ l c, η.sto l = some c → sto l = some c) (hLay : ∀ l c, sto l = some c → LayT c.ty)
     (hG : GranuleWP sto mem pairs th.promises) {Gl : AllocLabel → Prop}
-    (hPf : ∀ l f, η.pfr l = some f → Gl l) (hBx : ∀ l B, η.box l = some B → Gl l)
+    (hPf : ∀ l f, η.pfr l = some f → Gl l) (hBx : ∀ l B, η.box l = some B → Gl l) (hDv : ∀ l, η.DevL l ∨ l < η.prog.length → Gl l)
     (ga : AllocLabel) (N : AllocLabel → Prop) :
     ∀ r ∈ tstep g mem pairs th, PromAbove (stOf r.1 r.2.1 r.2.2) →
       LdOK sto (stOf mem pairs th) ga N Gl th r.2.2 := by
@@ -869,10 +928,79 @@ theorem rmw_xchgRgnLocD4 {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th
   obtain ⟨hvr, hlay, -⟩ := hld s1 old h1 hp1
   have hc1 := hsto1 _ _ hsto
   obtain ⟨hwc, hval⟩ := wc_valid_of_lay hlay
-  refine ⟨x, ru, old, henv, hst, ?_, lbl_load hE.2.1 hPf hBx hsig hvr hwc hval⟩
+  refine ⟨x, ru, old, henv, hst, ?_, lbl_load hE.2.1 hPf hBx hDv hsig hvr hwc hval⟩
   exact valB_load hc1 (hLay _ _ hc1) hat hini hna husU hG hsig h1 hp1 ga N
 
 end V5
+
+/-- (R2, Dev) **`devNew`**, per result: the `null` binding names no label; the fresh cell's reference
+names only the label the step allocates (`FreshIn`, `alloc_unf`), named by the new binding, so the
+per-result fresh-label hypotheses give the contract (as `TermK2aSum.freshArm`). -/
+theorem dev_newR {g : G} {mem : Memory} {pairs : List Ts} {th : TTh} {x : String} {hd : At} {len : Option At}
+    {τ : Ty} {e : Expr} {sto : Sto} {ga : AllocLabel} {Gl : AllocLabel → Prop} {r : Memory × List Ts × TTh}
+    (hterm : th.term = .let_ x (.devNew hd len τ) e) (hr : r ∈ tstep g mem pairs th)
+    (hfa : ∀ l, FreshIn g th.nalloc r.2.2.nalloc l → l ≠ ga)
+    (hGf : ∀ l, FreshIn g th.nalloc r.2.2.nalloc l →
+      (∃ b ∈ r.2.2.env, ∃ w ∈ pubWords b.2.1 b.2.2, Names l w) → Gl l) :
+    StepOK sto (stOf mem pairs th) ga Gl Gl th r.2.2 := by
+  rw [TermLocal.tstep_let_gen hterm rfl] at hr
+  obtain ⟨⟨s', t, ws⟩, hm, rfl⟩ := List.mem_map.1 hr
+  rcases evalOp_devNew hm with h | ⟨us, zs, s1, pw, -, -, -, hal, h⟩ | ⟨k, us', zs', -, -, -, h | h⟩
+  · simp only [Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl, rfl⟩ := h
+    refine TermK2aSum.stepOK_of_new (Q := fun _ => False) rfl rfl ?_ (fun h => h) (fun _ h => h.elim)
+      (fun _ h => h.elim)
+    intro w hw l hn
+    obtain ⟨w0, h0, hn0⟩ := (pubWords_lblSub _).1 [cst .null] w hw l hn
+    rw [List.mem_singleton] at h0; subst h0
+    obtain ⟨a', g', hv, -⟩ := hn0
+    cases hv
+  · simp only [Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl, rfl⟩ := h
+    have hpw : pw = cst (.loc ⟨freshLabel g.lbase g.n g.i th.nalloc, 0⟩ 0) := (alloc_unf hal).choose_spec.2.1
+    obtain ⟨s0, hs0, -, -, -, hn1, -⟩ := alloc_unf hal
+    have hn2 : s1.nalloc = s0.nalloc := TermTyped.storeUnits_nallocT _ _ _ s0 _ hs0
+    have hn3 : (stOf mem pairs th).nalloc = th.nalloc := rfl
+    refine TermK2aSum.stepOK_of_new (Q := fun l => FreshIn g th.nalloc (fenceS s1 .st).nalloc l ∧
+        ∃ b ∈ (x, Ty.ptrOpt .dev τ, [pw]) :: th.env, ∃ w ∈ pubWords b.2.1 b.2.2, Names l w) rfl rfl ?_
+      (fun h => hfa ga h.1 rfl) (fun l h => hGf l h.1 h.2) (fun l h => hGf l h.1 h.2)
+    intro w hw l hn
+    refine ⟨?_, ⟨_, List.mem_cons_self .., w, hw, hn⟩⟩
+    obtain ⟨w0, h0, hn0⟩ := (pubWords_lblSub _).1 [pw] w hw l hn
+    rw [List.mem_singleton] at h0; subst h0
+    rw [hpw] at hn0
+    obtain ⟨a', g', hv, hl⟩ := hn0
+    cases hv
+    refine ⟨th.nalloc, Nat.le_refl _, ?_, hl.symm⟩
+    show th.nalloc < s1.nalloc
+    omega
+  · simp only [Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl, rfl⟩ := h
+    refine TermK2aSum.stepOK_of_new (Q := fun _ => False) rfl rfl ?_ (fun h => h) (fun _ h => h.elim)
+      (fun _ h => h.elim)
+    intro w hw l hn
+    obtain ⟨w0, h0, hn0⟩ := (pubWords_lblSub _).1 [cst .null] w hw l hn
+    rw [List.mem_singleton] at h0; subst h0
+    obtain ⟨a', g', hv, -⟩ := hn0
+    cases hv
+  · simp only [Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl, rfl⟩ := h
+    have hpw : (allocBuf (freshLabel g.lbase g.n g.i (stOf mem pairs th).nalloc) (k * nWords us') (some zs')
+        (stOf mem pairs th)).2 = cst (.loc ⟨freshLabel g.lbase g.n g.i (stOf mem pairs th).nalloc, 0⟩ 0) := rfl
+    refine TermK2aSum.stepOK_of_new (Q := fun l => FreshIn g th.nalloc
+        (fenceS (allocBuf (freshLabel g.lbase g.n g.i (stOf mem pairs th).nalloc) (k * nWords us') (some zs')
+          (stOf mem pairs th)).1 .st).nalloc l ∧
+        ∃ b ∈ (x, Ty.ptrOpt .dev (.array (.lit k) τ), [(allocBuf (freshLabel g.lbase g.n g.i (stOf mem pairs th).nalloc)
+          (k * nWords us') (some zs') (stOf mem pairs th)).2]) :: th.env, ∃ w ∈ pubWords b.2.1 b.2.2, Names l w)
+      rfl rfl ?_ (fun h => hfa ga h.1 rfl) (fun l h => hGf l h.1 h.2) (fun l h => hGf l h.1 h.2)
+    intro w hw l hn
+    refine ⟨?_, ⟨_, List.mem_cons_self .., w, hw, hn⟩⟩
+    obtain ⟨w0, h0, hn0⟩ := (pubWords_lblSub _).1 _ w hw l hn
+    rw [List.mem_singleton] at h0; subst h0
+    rw [hpw] at hn0
+    obtain ⟨a', g', hv, hl⟩ := hn0
+    cases hv
+    exact ⟨th.nalloc, Nat.le_refl _, by show th.nalloc < th.nalloc + 1; exact Nat.lt_succ_self _, hl.symm⟩
 
 /-- **The K-2a dispatch** (all terms but `ret`). -/
 theorem stepOK_disp {p : Prog} {g : G} {E : TEnv} {sto : Sto} {mem : Memory} {pairs : List Ts} {th : TTh}
@@ -880,12 +1008,12 @@ theorem stepOK_disp {p : Prog} {g : G} {E : TEnv} {sto : Sto} {mem : Memory} {pa
     (hp : g.p = p) (hP : ProgT p) (hI : ThInvE p E th) (hM : MemInv g E (stOf mem pairs th))
     (h1 : ∀ l c, E.sto l = some c → sto l = some c) (hLay : ∀ l c, sto l = some c → LayT c.ty)
     (hG : GranuleWP sto mem pairs th.promises)
-    (hPf : ∀ l f, E.pfr l = some f → Gl l) (hBx : ∀ l B, E.box l = some B → Gl l)
+    (hPf : ∀ l f, E.pfr l = some f → Gl l) (hBx : ∀ l B, E.box l = some B → Gl l) (hDv : ∀ l, E.DevL l ∨ l < E.prog.length → Gl l)
     (hsc : ScopeOK p th) (hnr : ∀ a, th.term ≠ .ret a)
     (hfa : ∀ l, FreshIn g th.nalloc r.2.2.nalloc l → l ≠ ga)
     (hGf : ∀ l, FreshIn g th.nalloc r.2.2.nalloc l →
       (∃ b ∈ r.2.2.env, ∃ w ∈ pubWords b.2.1 b.2.2, Names l w) → Gl l)
-    (hnp : ¬ PubAt th ga) (hGp : ∀ l, PubAt th l → Gl l)
+    (hnp : ¬ PubAt th ga) (hGp : ∀ l, PubAt th l → Gl l) (hgc : ¬ ga < E.prog.length)
     (hArm : ∀ a x e₁ y e₂, th.term = .case a x e₁ y e₂ → ∀ ra rb ws, evalAt th.env a = some (.sum ra rb, ws) →
       (Ty.sum ra rb).tier = .boxed → TermK2aSum.BoxArmOK g (stOf mem pairs th) sto ga Gl Gl th (.sum ra rb) ws)
     (hr : r ∈ tstep g mem pairs th) (hA : PromAbove (stOf r.1 r.2.1 r.2.2)) :
@@ -908,6 +1036,7 @@ theorem stepOK_disp {p : Prog} {g : G} {E : TEnv} {sto : Sto} {mem : Memory} {pa
     | packT => exact stepOK_op ht rfl (fun _ h => valB_packT hI0 ht h) r hr
     | rem => exact stepOK_op ht rfl (fun _ h => valB_rem h) r hr
     | nameI => exact stepOK_op ht rfl (fun _ h => valB_nameI h) r hr
+    | nameIP => exact stepOK_op ht rfl (fun _ h => valB_nameI h) r hr
     | bits => exact stepOK_op ht rfl (fun _ h => valB_bits h) r hr
     | bit1 => exact stepOK_op ht rfl (fun _ h => valB_bit1 h) r hr
     | vmatch => exact stepOK_op ht rfl (fun _ h => valB_vmatch h) r hr
@@ -926,25 +1055,28 @@ theorem stepOK_disp {p : Prog} {g : G} {E : TEnv} {sto : Sto} {mem : Memory} {pa
     | publish | publishBuf => exact TermK2aSum.pub_publish ht hT hi sto hnp hGp hGp r hr
     | intoRgn | intoRgnBuf => exact TermK2aSum.pub_intoRgn ht hT hi sto hnp hGp hGp r hr
     | newBuf => exact stepOK_op ht rfl (fun _ h => valB_newBuf h) r hr
+    | devNew | devNewArr => exact dev_newR ht hr hfa hGf
     | idxOwn | idxShared => exact stepOK_op ht rfl (fun _ h => valB_idx h) r hr
     | bufInit => exact stepOK_op ht rfl (fun _ h => valB_bufInit h) r hr
     | null => exact stepOK_op ht rfl (fun _ h => valB_null h) r hr
     | fldOwn | fldShared => exact stepOK_op ht rfl (fun _ h => valB_fld h) r hr
     | fence => exact stepOK_op ht rfl (fun _ h => valB_fence h) r hr
     | zero => exact stepOK_op ht rfl (fun _ h => valB_zero h) r hr
-    | spawn => exact stepOK_op ht rfl (fun _ h => by simp [evalOp] at h) r hr
-    | spawnI => exact stepOK_op ht rfl (fun _ h => by simp [evalOp] at h) r hr
+    | tcall => exact stepOK_op ht rfl (fun _ h => by simp [evalOp] at h) r hr
     | ext => exact stepOK_op ht rfl (fun _ h => by simp [evalOp] at h) r hr
     | isTy => exact stepOK_op ht rfl (fun _ h => valB_isTy hI0 ht h) r hr
     | call => exact stepOK_of_stepB_nil (stepB_call hp hP hI0 ht hr)
-    | fnptr => exact stepOK_op ht rfl (fun _ h => valB_fnptr h) r hr
+    | fnptr =>
+      have hpl : g.p.length = (CE η).prog.length := congrArg List.length (hp.trans hE.1.symm)
+      exact stepOK_op ht rfl (fun _ h => valB_fnptr (fun h' => hgc (Nat.lt_of_lt_of_eq h' hpl))
+        (fun l hl => hDv l (.inr (Nat.lt_of_lt_of_eq hl hpl))) h) r hr
     | callc => exact stepOK_of_stepB_nil (stepB_callc hp hP hI0 ht hr)
-    | xchgAt => exact stepOK_of_ldOK (TermK2aRmw.rmw_xchgAt ht hT hi hE htv hM h1 hLay hG hPf hBx ga Gl r hr hA)
-    | loadAt => exact stepOK_of_ldOK (TermK2aLdW.ld_at ht hT hi hE htv hM h1 hLay hG hPf hBx ga Gl r hr hA)
-    | xchgAtF => exact stepOK_of_ldOK (TermK2aRmw.rmw_xchgAtF ht hT hi hE htv hM h1 hLay hG hPf hBx ga Gl r hr hA)
-    | loadAtF => exact stepOK_of_ldOK (TermK2aLdW.ld_atF ht hT hi hE htv hM h1 hLay hG hPf hBx ga Gl r hr hA)
-    | ldlw => exact stepOK_of_ldOK (TermK2aLdW.ld_lw ht hT hi hE htv hM h1 hLay hG hPf hBx ga Gl r hr hA)
-    | ldl => exact stepOK_of_ldOK (TermK2aLdW.ld_l ht hT hi hE htv hM h1 hLay hG hPf hBx ga Gl r hr hA)
+    | xchgAt => exact stepOK_of_ldOK (TermK2aRmw.rmw_xchgAt ht hT hi hE htv hM h1 hLay hG hPf hBx hDv ga Gl r hr hA)
+    | loadAt => exact stepOK_of_ldOK (TermK2aLdW.ld_at ht hT hi hE htv hM h1 hLay hG hPf hBx hDv ga Gl r hr hA)
+    | xchgAtF => exact stepOK_of_ldOK (TermK2aRmw.rmw_xchgAtF ht hT hi hE htv hM h1 hLay hG hPf hBx hDv ga Gl r hr hA)
+    | loadAtF => exact stepOK_of_ldOK (TermK2aLdW.ld_atF ht hT hi hE htv hM h1 hLay hG hPf hBx hDv ga Gl r hr hA)
+    | ldlw => exact stepOK_of_ldOK (TermK2aLdW.ld_lw ht hT hi hE htv hM h1 hLay hG hPf hBx hDv ga Gl r hr hA)
+    | ldl => exact stepOK_of_ldOK (TermK2aLdW.ld_l ht hT hi hE htv hM h1 hLay hG hPf hBx hDv ga Gl r hr hA)
     | stlw => exact stepOK_op ht rfl (fun _ h => valB_stlw h) r hr
     | stl => exact stepOK_op ht rfl (fun _ h => valB_stl h) r hr
     | fold => exact stepOK_op ht rfl (fun _ h => valB_fold hI0 ht h) r hr
@@ -959,7 +1091,7 @@ theorem stepOK_disp {p : Prog} {g : G} {E : TEnv} {sto : Sto} {mem : Memory} {pa
     | mkTicket => exact stepOK_op ht rfl (fun _ h => valB_mkTicket hI0 ht h) r hr
     | claim => exact stepOK_op ht rfl (fun _ h => valB_claim h) r hr
     | stpGive | stpKeep => exact stepOK_op ht rfl (fun _ h => valB_stp h) r hr
-    | storeWordGive | storeWordKeep | storeWordHand | storeOwn | storePub | storeRgn | storeCap =>
+    | storeWordGive | storeWordKeep | storeWordHand | storeOwn | storePub | storeDev | storeRgn | storeCap =>
         exact stepOK_op ht rfl (fun _ h => valB_store h) r hr
     | ldp hpk =>
         have hs := scope_of hsd (notCap_let (by intros; simp) (by intros; simp) (by intros; simp))
@@ -967,13 +1099,13 @@ theorem stepOK_disp {p : Prog} {g : G} {E : TEnv} {sto : Sto} {mem : Memory} {pa
         · rw [hteq] at hpk
           rcases mode_own_or μ with rfl | hμ
           · exact stepOK_of_ldOK
-              (TermK2aLdW.ld_pOwn ht hu hpk hT hi hE htv hM h1 hLay hG hPf hBx ga Gl r hr hA)
+              (TermK2aLdW.ld_pOwn ht hu hpk hT hi hE htv hM h1 hLay hG hPf hBx hDv ga Gl r hr hA)
           · exact stepOK_of_ldOK
-              (ld_pNO ht hu hpk hμ hT hi hE htv hM h1 hLay hG hPf hBx ga Gl r hr hA)
+              (ld_pNO ht hu hpk hμ hT hi hE htv hM h1 hLay hG hPf hBx hDv ga Gl r hr hA)
         · rw [hteq] at hpk
           exact stepOK_of_ldOK
-            (ld_pLocAny ht hu hpk hT hi hE htv hM h1 hLay hG hPf hBx ga Gl r hr hA)
-    | fetchCell hpk | fetchEpoch hpk | fetchShare hpk =>
+            (ld_pLocAny ht hu hpk hT hi hE htv hM h1 hLay hG hPf hBx hDv ga Gl r hr hA)
+    | fetchCell hpk | fetchFix hpk | fetchEpoch hpk | fetchShare hpk =>
         have hs := scope_of hsd (notCap_let (by intros; simp) (by intros; simp) (by intros; simp))
         obtain ⟨μ, u, hteq | hteq⟩ := hs _ hpk
         · rw [hteq] at hpk
@@ -984,44 +1116,51 @@ theorem stepOK_disp {p : Prog} {g : G} {E : TEnv} {sto : Sto} {mem : Memory} {pa
         obtain ⟨μ, hteq | hteq⟩ := wordOf_cases hw <;> subst hteq
         · cases μ with
           | own => exact stepOK_of_ldOK
-                    (TermK2aLdW.ld_wordOwn ht hpk hT hi hE htv hM h1 hLay hG hPf hBx ga Gl r hr hA)
+                    (TermK2aLdW.ld_wordOwn ht hpk hT hi hE htv hM h1 hLay hG hPf hBx hDv ga Gl r hr hA)
           | pub => exact stepOK_of_ldOK
-                    (TermK2aLdW.ld_wordPub ht hpk hT hi hE htv hM h1 hLay hG hPf hBx ga Gl r hr hA)
+                    (TermK2aLdW.ld_wordPub ht hpk hT hi hE htv hM h1 hLay hG hPf hBx hDv ga Gl r hr hA)
           | rgn r' => exact stepOK_of_ldOK
-                        (ld_wordNO ht hpk (fun h => by cases h) hT hi hE htv hM h1 hLay hG hPf hBx ga Gl r hr hA)
+                        (ld_wordNO ht hpk (fun h => by cases h) hT hi hE htv hM h1 hLay hG hPf hBx hDv ga Gl r hr hA)
+          | dev => exact stepOK_of_ldOK
+                    (ld_wordNO ht hpk (fun h => by cases h) hT hi hE htv hM h1 hLay hG hPf hBx hDv ga Gl r hr hA)
         · exact stepOK_of_ldOK
-            (ld_wordLocAny ht hpk hT hi hE htv hM h1 hLay hG hPf hBx ga Gl r hr hA)
+            (ld_wordLocAny ht hpk hT hi hE htv hM h1 hLay hG hPf hBx hDv ga Gl r hr hA)
     | loadRgn hpk hnw hc | loadCap hpk hnw hc | loadTorn hpk hnw hc =>
         rcases cell_cases hc with rfl | rfl
-        · exact stepOK_of_ldOK (ld_rgn ht hpk hnw hT hTK.2 hi hE htv hM h1 hLay hG hPf hBx ga Gl r hr hA)
-        · exact stepOK_of_ldOK (ld_rgnLoc ht hpk hnw hT hTK.2 hi hE htv hM h1 hLay hG hPf hBx ga Gl r hr hA)
+        · exact stepOK_of_ldOK (ld_rgn ht hpk hnw hT hTK.2 hi hE htv hM h1 hLay hG hPf hBx hDv ga Gl r hr hA)
+        · exact stepOK_of_ldOK (ld_rgnLoc ht hpk hnw hT hTK.2 hi hE htv hM h1 hLay hG hPf hBx hDv ga Gl r hr hA)
     | loadOwn hpk hnw hc =>
         rcases cell_cases hc with rfl | rfl
-        · exact stepOK_of_ldOK (ld_own ht hpk hnw hT hi hE htv hM h1 hLay hG hPf hBx ga Gl r hr hA)
-        · exact stepOK_of_ldOK (ld_loc ht hpk hnw hT hi hE htv hM h1 hLay hG hPf hBx ga Gl r hr hA)
+        · exact stepOK_of_ldOK (ld_own ht hpk hnw hT hi hE htv hM h1 hLay hG hPf hBx hDv ga Gl r hr hA)
+        · exact stepOK_of_ldOK (ld_loc ht hpk hnw hT hi hE htv hM h1 hLay hG hPf hBx hDv ga Gl r hr hA)
     | loadPub hpk hnw hc =>
         rcases cell_cases hc with rfl | rfl
-        · exact stepOK_of_ldOK (ld_pub ht hpk hnw hT hi hE htv hM h1 hLay hG hPf hBx ga Gl r hr hA)
-        · exact stepOK_of_ldOK (ld_pubLoc ht hpk hnw hT hi hE htv hM h1 hLay hG hPf hBx ga Gl r hr hA)
+        · exact stepOK_of_ldOK (ld_pub ht hpk hnw hT hi hE htv hM h1 hLay hG hPf hBx hDv ga Gl r hr hA)
+        · exact stepOK_of_ldOK (ld_pubLoc ht hpk hnw hT hi hE htv hM h1 hLay hG hPf hBx hDv ga Gl r hr hA)
+    | loadDev hpk hnw hc =>
+        rcases cell_cases hc with rfl | rfl
+        · exact stepOK_of_ldOK (ld_dev ht hpk hnw hT hi hE htv hM h1 hLay hG hPf hBx hDv ga Gl r hr hA)
+        · exact stepOK_of_ldOK (ld_devLoc ht hpk hnw hT hi hE htv hM h1 hLay hG hPf hBx hDv ga Gl r hr hA)
     | xchg hpk hx =>
         have hs := scope_of hsd (notCap_let (by intros; simp) (by intros; simp) (by intros; simp))
         cases hx with
         | own _ hc =>
             rcases cell_cases hc with rfl | rfl
             · exact stepOK_of_ldOK
-                (TermK2aRmw.rmw_xchgOwn ht hpk hT hi hE htv hM h1 hLay hG hPf hBx ga Gl r hr hA)
+                (TermK2aRmw.rmw_xchgOwn ht hpk hT hi hE htv hM h1 hLay hG hPf hBx hDv ga Gl r hr hA)
             · exact stepOK_of_ldOK
-                (TermK2aRmw.rmw_xchgLoc ht hpk hT hi hE htv hM h1 hLay hG hPf hBx ga Gl r hr hA)
+                (TermK2aRmw.rmw_xchgLoc ht hpk hT hi hE htv hM h1 hLay hG hPf hBx hDv ga Gl r hr hA)
         | rgn _ hc =>
             rcases cell_cases hc with rfl | rfl
-            · exact stepOK_of_ldOK (rmw_xchgRgnD4 ht hpk hT hi hE htv hM h1 hLay hG hPf hBx ga Gl r hr hA)
-            · exact stepOK_of_ldOK (rmw_xchgRgnLocD4 ht hpk hT hi hE htv hM h1 hLay hG hPf hBx ga Gl r hr hA)
+            · exact stepOK_of_ldOK (rmw_xchgRgnD4 ht hpk hT hi hE htv hM h1 hLay hG hPf hBx hDv ga Gl r hr hA)
+            · exact stepOK_of_ldOK (rmw_xchgRgnLocD4 ht hpk hT hi hE htv hM h1 hLay hG hPf hBx hDv ga Gl r hr hA)
   | split => exact stepOK_of_stepB_nil (stepB_split ht hr)
   | unpack => exact stepOK_of_stepB_nil (stepB_unpack ht hr)
   | unpackT => exact stepOK_of_stepB_nil (stepB_unpackT hI0 ht hr)
-  | ifnull => exact stepOK_of_stepB_nil (stepB_ifnull ht hr)
+  | ifnull | ifnullDevArr => exact stepOK_of_stepB_nil (stepB_ifnull ht hr)
   | parity => exact stepOK_of_stepB_nil (stepB_parity ht hr)
   | ifeqPlain | ifeq | ifeqRec | ifeqZero => exact stepOK_of_stepB_nil (stepB_ifeq ht hr)
+  | iflt => exact stepOK_of_stepB_nil (stepB_iflt ht hr)
   | case => exact TermK2aSum.sum_caseTR ht hT hi htv sto (hArm _ _ _ _ _ ht) hr hfa hGf hGf
   | region | regionBuf => exact TermK2aSum.rgn_region ht hT hi sto Gl ga Gl hnp hGp hGp r hr
   | openPub => exact TermK2aSum.rgn_openPub ht hT hi sto Gl ga Gl r hr

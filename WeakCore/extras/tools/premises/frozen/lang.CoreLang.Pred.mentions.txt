@@ -1,0 +1,12 @@
+CoreLang.Idx : Type
+CoreLang.Idx.mentions : Nat → CoreLang.Idx → Bool
+CoreLang.Pred : Type
+CoreLang.Pred.mentions : Nat → CoreLang.Pred → Bool
+  eq_def ∀ (k : Nat) (x : CoreLang.Pred),
+  CoreLang.Pred.mentions k x =
+    match x with
+    | CoreLang.Pred.tt => false
+    | CoreLang.Pred.le i j => CoreLang.Idx.mentions k i || CoreLang.Idx.mentions k j
+    | CoreLang.Pred.eq i j => CoreLang.Idx.mentions k i || CoreLang.Idx.mentions k j
+    | p.and q => CoreLang.Pred.mentions k p || CoreLang.Pred.mentions k q
+    | CoreLang.Pred.ini i => CoreLang.Idx.mentions k i

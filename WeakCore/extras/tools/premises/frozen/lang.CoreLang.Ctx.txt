@@ -1,0 +1,3 @@
+CoreLang.Ctx : Type
+  := Nat → Option CoreLang.Idx
+CoreLang.Idx : Type

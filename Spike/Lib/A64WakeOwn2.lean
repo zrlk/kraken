@@ -54,8 +54,8 @@ theorem ownW_eq (L : RuntimeLayout) (a : BitVec 64) :
   unfold ownW ownV Spike.Lib.A64.PhRec.ownOf
   rfl
 
-/-- `wc_main`'s header for the second TCB (`movz x0, #3331; movk x0, #128, lsl #16`). -/
-abbrev hdr2 : BitVec 64 := 8391939#64
+/-- `wc_main`'s header for the second TCB (`movz x0, #3359; movk x0, #128, lsl #16`). -/
+abbrev hdr2 : BitVec 64 := 8391967#64
 
 /-- The second TCB's bytes after the first's 112. -/
 theorem pn2_eq : 112#64 + Spike.Lib.A64.Flow.Ret0.AllocTcb.lenOf hdr2 = 240#64 := by decide

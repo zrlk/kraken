@@ -27,6 +27,8 @@ import Spike.Lib.WakeW1Prom
 import Spike.Lib.WakeW1Sys
 import Spike.Lib.WakeW1Step
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeW1
 
 open CoreLang CoreTerm
@@ -74,7 +76,7 @@ variable {Q : WakeRel} {D : WSide Q.ι} {μ : Marks} {Λ : Scc.Sem.Layout} {arch
 the `texit` row is `atTexit` at a source `ret` (excluded by `hnt`), every
 instruction row's instruction is not the fault `WCompat.sysExec` asks
 there. -/
-theorem sys_rows (hC : WCompat Q D μ Λ arch) (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
+theorem sys_rows (hC : WCompat lbs Q D μ Λ arch) (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
     (hnt : ¬ Q.atTexit t s ∨ ∀ a, s1.term ≠ .ret a) (hat : abi.atSys t1.st = true) {call : Call} (hd : callOf abi t1 = some call) :
     SysOk D.p (D.ms w) t1.st (Ctl.of s1) call ∧
       ∀ s' ∈ certSuccs abi t1.st call, ∃ c', LocalRun D.p (Ctl.of s1) c' ∧ D.Wi w s' c' := by
@@ -119,7 +121,7 @@ theorem sys_rows (hC : WCompat Q D μ Λ arch) (h : Parts Q D Λ w t s t0 t1 s0 
 
 /-- **`post_step1`**: a step of the worker other than its unpark and exit
 rows keeps `Post`, matched by a source run with no observable event. -/
-theorem post_step1_of (hC : WCompat Q D μ Λ arch) (hx : WCompatX Q D) (hwf : Λ.WF) {t t' : Cfg}
+theorem post_step1_of (hC : WCompat lbs Q D μ Λ arch) (hx : WCompatX Q D) (hwf : Λ.WF) {t t' : Cfg}
     {s : TermRun.Cfg} {es : List Ev} (hpost : Q.Post Λ t s) (hnu : ¬ Q.atUnpk t s) (hnt : ¬ Q.atTexit t s)
     (hs : (machine (kernel 2)).Step μ 1 t es t') :
     ∃ s', (srcS D.p arch).Run s (obs es) s' ∧ Q.Post Λ t' s' := by

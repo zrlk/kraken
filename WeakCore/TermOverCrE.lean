@@ -6,7 +6,7 @@ import WeakCore.TermForWU
 
 The `TermForWU.RmwAtom` (an `Int` or a closed non-affine one-word leaf, or an epoch pair) at an
 address whose lowest own promise has a `WordOK` predecessor gives a zero-resource credited item
-(`crItemQ_free`); the epoch-pair case is returned as is (OPEN).  Guard-independent: `CrItemQ`
+(`crItemQ_free`); the epoch-pair case is returned as is (not shown: an item there).  Guard-independent: `CrItemQ`
 does not mention the window guard.
 -/
 
@@ -19,7 +19,7 @@ theorem solid_int : Solid Ty.int :=
 
 #print axioms solid_int
 
-/-- **A free item at an RMW atom** (non-epair), or the atom is in an epoch pair (OPEN). -/
+/-- **A free item at an RMW atom** (non-epair), or the atom is in an epoch pair (not shown: an item there). -/
 theorem crItemQ_rmw {E : TEnv} {s : St} {cr : Ts → Res} {l : AllocLabel} {c : Cell} {a : Address}
     {tw : Ts} {w : Word}
     (hR : TermForWU.RmwAtom E a) (hl : a.label = l) (hsto : E.sto l = some c)

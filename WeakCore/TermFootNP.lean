@@ -63,7 +63,7 @@ theorem tstepMR_newNS {Sp : AllocLabel → List Res} {p : Prog} {g : G} {mem : M
   obtain ⟨tv, c₁, hu, hb, htvT⟩ : ∃ tv c₁, cx.use a = .ok (tv, c₁) ∧ c₁.bind x (.ptr .own tv) = .ok c' ∧ some tv = _ :=
     ⟨_, _, hu, hb, rfl⟩
   have hi0 := hi.1
-  obtain ⟨rt, ws, Rv, Rr, hea, hv, hl, hvr, hiR, hle⟩ := useR hu hi hE.2.2
+  obtain ⟨rt, ws, Rv, Rr, hea, hv, hl, hvr, hiR, hle⟩ := useR hu hi hE.2.2.1
   have ho : cx.opaqueOK tv = true :=
     peek_opaqueOK htv (use_inv (ρ := ρ) (η := η) (σs := th.σs) (env := th.env) hu).1
   have htb := (use_TvOK hu htv).2.1
@@ -80,7 +80,7 @@ theorem tstepMR_newNS {Sp : AllocLabel → List Res} {p : Prog} {g : G} {mem : M
       (fun k hk => absurd hk (Nat.not_lt_zero _))).1 hv
   have hvcR : VRR (fun _ => 0) (CE η) (cl ρ η.wit 0 0 tv) (shp (cl ρ η.wit 0 0 tv)) ws Rv := by
     rw [← shp_of_sig hsig]
-    exact (VRR_close hE.2.1 hE.2.2 ρ tv [] 0 ρ (fun _ => 0) (shp rt) ws Rv (fun k => rfl)
+    exact (VRR_close hE.2.1 hE.2.2.1 ρ tv [] 0 ρ (fun _ => 0) (shp rt) ws Rv (fun k => rfl)
       (fun k hk => absurd hk (Nat.not_lt_zero _))).1 hvr
   obtain ⟨R0, H0, hHe, hent0, hX⟩ := MemHeldL_focusE hH (freshLabel g.lbase g.n g.i th.nalloc)
   obtain ⟨hmo, hoo, hpl, hfr, hsn, hoh, hpd, hopub, hpi, hbi, hpo⟩ := id hm
@@ -98,6 +98,8 @@ theorem tstepMR_newNS {Sp : AllocLabel → List Res} {p : Prog} {g : G} {mem : M
       (EnvValR.store (η := CE η) ⟨hvcR, Valid_of_sig hsig hl.2.2.2.1⟩ hsn)
   have hx : Ext η (η.withSto (allocE (CE η) (freshLabel g.lbase g.n g.i th.nalloc) (cl ρ η.wit 0 0 tv)).sto) :=
     Ext_withSto hE.2.1 (fun l c h => allocE_sub (η := CE η) hnone h) (fun _ => Nat.le_refl _)
+      (hSd := fun l c h h' => if e : l = freshLabel g.lbase g.n g.i th.nalloc then e ▸ FreshLP.notDev hfr _
+        else by have h2 := h; simp only [TEnv.withSto, allocE, CE, e, ↓reduceIte] at h2; rw [h'] at h2; cases h2)
   have key : ∀ r ∈ tstep g mem pairs th, ∃ s' pw,
       (s', pw) ∈ alloc g.k g.arch (freshLabel g.lbase g.n g.i th.nalloc) us ws (stOf mem pairs th) ∧
       ∃ tys, r = (s'.mem, s'.pairs,
@@ -189,7 +191,7 @@ theorem tstepMR_newNS {Sp : AllocLabel → List Res} {p : Prog} {g : G} {mem : M
     have hfr' : FInvR ρ (η.withSto (allocE (CE η) (freshLabel g.lbase g.n g.i th.nalloc) (cl ρ η.wit 0 0 tv)).sto)
         th.σs (ResumeR p th.stack Rs) c'
         ((x, .ptr .own rt, [cst (.loc ⟨freshLabel g.lbase g.n g.i th.nalloc, 0⟩ 0)]) :: th.env) (Rr + Res.one (.own (freshLabel g.lbase g.n g.i th.nalloc))) := by
-      refine bindR hb (FInvR_ext hE.2.1 hE.2.2 hx hiR) (RLink_of hx.1 hx.2.2.2.2.2.2.2.2.2.2.1) ?_ ?_
+      refine bindR hb (FInvR_ext hE.2.1 hE.2.2.1 hx hiR) (RLink_of hx.1 hx.2.2.2.2.2.2.2.2.2.2.1) ?_ ?_
       · simp only [VRR]
         exact ⟨⟨⟨freshLabel g.lbase g.n g.i th.nalloc, 0⟩, ⟨cl ρ η.wit 0 0 tv, some η.tid⟩, by simp [cst, Promises.TVal.mk0], rfl,
           by simp [TEnv.withSto, allocE, CE], .refl, by first | rfl | trivial,
@@ -239,19 +241,19 @@ theorem tstepMR_newNS {Sp : AllocLabel → List Res} {p : Prog} {g : G} {mem : M
           TermA4.CkW_newCell hCk (fun k => (hE.2.1 k).1.1) (use_inv (ρ := ρ) (η := η) (σs := th.σs) (env := th.env) hu).1 htb ho⟩ (alloc_newT hal hwcT) (alloc_undefT hal hwcT) l) (fun _ => .inl rfl)
           (fun _ => ⟨Nat.le_refl _, .inl rfl⟩), (by seenT), (by boxT),
         ⟨ρ, η.withSto (allocE (CE η) (freshLabel g.lbase g.n g.i th.nalloc) (cl ρ η.wit 0 0 tv)).sto, c',
-          Rr + Res.one (.own (freshLabel g.lbase g.n g.i th.nalloc)), Rs, rfl, ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1⟩, ⟨he, hck⟩, htv', hfr', rfl, retPw_skel hPS hRP (skel_subst_eq hRk th.σs 0 0 0), hDy.letW hterm rfl⟩, ?_,
+          Rr + Res.one (.own (freshLabel g.lbase g.n g.i th.nalloc)), Rs, rfl, ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1, hE.2.2.2.ext hx⟩, ⟨he, hck⟩, htv', hfr', rfl, retPw_skel hPS hRP (skel_subst_eq hRk th.σs 0 0 0), hDy.letW hterm rfl⟩, ?_,
         MemHeldK_unfocus hX' hent (fun _ h => h.1 hpf0), CrKeep_alloc hg
           hsubl hful (fun _ hl => allocE_ne hl) hnone
           (Or.inr ⟨⟨_, by simp [allocE]; rfl, rfl⟩, hpf0⟩)⟩,
       ⟨th.nalloc, Nat.le_refl _, by show th.nalloc < s'.nalloc; have : (stOf mem pairs th).nalloc = th.nalloc := rfl; omega, rfl⟩, ?_⟩
-    · refine ⟨hmo', hoo', hpl', ⟨fun j hj => ?_, PrivCoh_growsAt hfr.2
+    · refine ⟨hmo', hoo', hpl', ⟨fun j hj => ?_, PrivCoh_growsAt hfr.2.1
           (fun a hu hl => by
             obtain ⟨c, N, e, us, hc, rest⟩ := hu
             exact ⟨c, N, e, us, by rw [allocE_ne hl] at hc; exact hc, rest⟩)
           hoo' hg hful (fun t m _ _ hu hl => by
             obtain ⟨c, N, e, us, hc, -, -, hT, -⟩ := hu
             rw [hl, allocE_eq] at hc; cases hc
-            simp only at hT; rw [hT] at hwcT; simp [wc, accs] at hwcT)⟩, ?_, hoh', hpd', hopub', hpi',
+            simp only at hT; rw [hT] at hwcT; simp [wc, accs] at hwcT), by first | exact hfr.2.2 | (rw [← hdv.2.1, ← hdv.2.2]; exact hfr.2.2) | (simp only [CE, TEnv.withStoB, allocE, boxE, seeE, pubEnvAtB, TEnv.unsee] at hfr ⊢; exact hfr.2.2) | simpa using hfr.2.2⟩, ?_, hoh', hpd', hopub', hpi',
         BoxInv_alloc hbi rfl hpl hpo.1 hal rfl rfl (fun _ hl => allocE_ne hl) (fun _ _ => rfl),
         PromOK_alloc hpo hpl hal⟩
       rotate_left 1
@@ -367,6 +369,10 @@ theorem tstepMR_newBufN {Sp : AllocLabel → List Res} {p : Prog} {g : G} {mem :
   have hnone0 : E0.sto lbl = none := hnone
   have hx : Ext η η' := Ext_withSto hE.2.1 (fun l c h => allocE_sub (η := E0) hnone0 h) (bumpIni_le _ _ _)
     (Ri := rini') (hRi := hri')
+    (hSd := fun l c h h' => if e : l = lbl then e ▸ FreshLP.notDev hm.2.2.2.1 _
+      else by have h2 := h; simp only [η', E', E0, TEnv.withSto, allocE, CE, e, ↓reduceIte] at h2; rw [h'] at h2; cases h2)
+    (hIPd := fun l hl _ => ⟨if e : l = lbl then absurd (e ▸ hl) (FreshLP.notDev hm.2.2.2.1 _)
+      else bumpIni_other _ _ _ l e, rfl⟩)
   let rtR : Ty := .refine (.loc .own (.array (.lit K) (close th.σs τ))) (.ini (.lit iv))
   let R := allocBuf lbl (K * nWords us) z (stOf mem pairs th)
   have key : tstep g mem pairs th =
@@ -550,7 +556,7 @@ theorem tstepMR_newBufN {Sp : AllocLabel → List Res} {p : Prog} {g : G} {mem :
     · cases h
   -- the frame: the handle carries nothing
   have hfr' : FInvR ρ η' th.σs (ResumeR p th.stack Rs) c' ((x, rtR, [R.2]) :: th.env) (Rf + Res.one (.own (freshLabel g.lbase g.n g.i th.nalloc))) := by
-    refine bindR hb (FInvR_ext hE.2.1 hE.2.2 hx hi) (RLink_of hx.1 hx.2.2.2.2.2.2.2.2.2.2.1) ?_ ?_
+    refine bindR hb (FInvR_ext hE.2.1 hE.2.2.1 hx hi) (RLink_of hx.1 hx.2.2.2.2.2.2.2.2.2.2.1) ?_ ?_
     · -- the handle: a locative to the whole new buffer, `K` slots initialised when zeroed
       simp only [VRR]
       refine ⟨⟨Or.inr ⟨⟨lbl, 0⟩, ⟨T, some η.tid⟩, _, by simp [hpw, cst, Promises.TVal.mk0],
@@ -670,11 +676,11 @@ theorem tstepMR_newBufN {Sp : AllocLabel → List Res} {p : Prog} {g : G} {mem :
                 knone_nil).1 hzz) (by rw [h0]; simp))) l) (fun _ => .inl rfl)
       (fun l => ite_ini_cases _ _ _ l)
       (hrw := RiniW_of_ne fun l c h => bumpIni_other _ _ _ _ fun e => by
-        subst e; cases h.symm.trans hnone0), (by seenT), (by boxT), ⟨ρ, η', c', Rf + Res.one (.own (freshLabel g.lbase g.n g.i th.nalloc)), Rs, rfl, ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1⟩, ⟨he, hck⟩, htv', hfr', rfl, retPw_skel hPS hRP (skel_subst_eq hRk th.σs 0 0 0), hDy.letW hterm rfl⟩,
+        subst e; cases h.symm.trans hnone0), (by seenT), (by boxT), ⟨ρ, η', c', Rf + Res.one (.own (freshLabel g.lbase g.n g.i th.nalloc)), Rs, rfl, ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1, hE.2.2.2.ext hx⟩, ⟨he, hck⟩, htv', hfr', rfl, retPw_skel hPS hRP (skel_subst_eq hRk th.σs 0 0 0), hDy.letW hterm rfl⟩,
       ⟨hmo', hoo', fun t ht => by
         have ht' : t ∈ R.1.promises := ht
         rw [hpr] at ht'; exact Nat.lt_of_lt_of_le (hpl t ht') hg.1,
-      ⟨fun j hj => ?_, PrivCoh_allocBuf hfr.2
+      ⟨fun j hj => ?_, PrivCoh_allocBuf hfr.2.1
         (fun a hu hl => by
           obtain ⟨c, N, e, us1, hc, ho, hp, hT, hus1, hle, hlt⟩ := hu
           refine ⟨c, N, e, us1, by rw [allocE_ne hl] at hc; exact hc, ho, hp, hT, hus1, ?_, hlt⟩
@@ -694,7 +700,7 @@ theorem tstepMR_newBufN {Sp : AllocLabel → List Res} {p : Prog} {g : G} {mem :
             exact Nat.le_min.2 ⟨Nat.le_max_right _ _, Nat.le_max_right _ _⟩
           rw [hl] at hle
           have := Nat.mul_le_mul_right (nWords us1) hrc
-          exact absurd (Nat.lt_of_lt_of_le hlt (Nat.le_trans this hle)) (Nat.lt_irrefl _))⟩, hsn,
+          exact absurd (Nat.lt_of_lt_of_le hlt (Nat.le_trans this hle)) (Nat.lt_irrefl _)), by first | exact hfr.2.2 | (rw [← hdv.2.1, ← hdv.2.2]; exact hfr.2.2) | (simp only [CE, TEnv.withStoB, allocE, boxE, seeE, pubEnvAtB, TEnv.unsee] at hfr ⊢; exact hfr.2.2) | simpa using hfr.2.2⟩, hsn,
         hoh', hpd', hopub', hpi', BoxInv_allocBuf hbi rfl rfl rfl (fun l hl => by rw [allocE_ne hl]; rfl) (fun l hl => bumpIni_other _ _ _ _ hl),
         PromOK_eq hpo rfl rfl⟩,
       MemHeldK_unfocus hX' hent (fun _ h => h.1 hpf0), CrKeep_alloc (hini := fun l hl => bumpIni_other _ _ _ _ hl)
@@ -793,6 +799,11 @@ theorem tstepMR_inlBN {Sp : AllocLabel → List Res} {p : Prog} {g : G} {mem : M
     let η' := η.withSto η.sto (P := fun l => if l = lbl then some s'.vs.vWr else η.pfr l)
       (S := fun l => l = lbl ∨ η.seen l) (Bx := fun l => if l = lbl then some B else η.box l)
     have hx : Ext η η' := Ext_withSto hE.2.1 (fun _ _ h => h) (fun _ => Nat.le_refl _) (hS := fun _ h => Or.inr h)
+      (hBd := fun l B0 h h' =>
+        if e : l = lbl then e ▸ FreshLP.notDev hm.2.2.2.1 _
+        else by simp only [e, ↓reduceIte] at h; rw [h'] at h; cases h)
+      (hIPd := fun l hl _ => ⟨rfl, if e : l = lbl then absurd (e ▸ hl) (FreshLP.notDev hm.2.2.2.1 _)
+        else by simp only [e, ↓reduceIte]⟩)
       (hP := fun l f h => by
         have hne : l ≠ lbl := fun e => by rw [e, hpfL] at h; cases h
         simp only [hne, ↓reduceIte]; exact h)
@@ -810,17 +821,17 @@ theorem tstepMR_inlBN {Sp : AllocLabel → List Res} {p : Prog} {g : G} {mem : M
     have hwq : WLe ws q' := WLe_trans (asArm_ofArm_wle has hq1 eq1) eq'
     have eqw : VEq ws q' := eq1.symm.trans eq'.vals
     have hv2 : VRR ρ η'.unsee t (shp rt) q' R :=
-      VRR_ext hE.2.1.unsee hE.2.2.unsee (Ext_unsee hx) (VRR_store hE.2.1 hE.2.2 (V := V) (fun l hl => hm.2.2.2.2.1 l hl)
+      VRR_ext hE.2.1.unsee hE.2.2.1.unsee (Ext_unsee hx) (VRR_store hE.2.1 hE.2.2.1 (V := V) (fun l hl => hm.2.2.2.2.1 l hl)
         (LocAbove_ofArm hq' (LocAbove_bump V p0)) (VRR_up _ _ _ _ _ hwq hv))
     have hvr : VRR ρ η' (.sum t τ) (shp (.sum rt (close th.σs τ))) [cst (.loc ⟨lbl, 0⟩ 0)] R :=
       VRR_boxL (B := B) hS hRa rfl rfl (by simp [η', TEnv.withSto]) (Or.inl hBS) hj hq' hv2
         (ShapeC_vals eqw hshape) hwc (Valid_vals _ _ _ eqw hval)
         (by show ((armsOf (.sum rt (close th.σs τ)))[j]?).bind wc = some (p0.map (bumpW V)).length
             rw [harmS]; simp [wc, hus, hnw, List.length_map])
-    have hf := FInvR_mono (bindR hb (FInvR_ext hE.2.1 hE.2.2 hx hi1) (RLink_of hx.1 hcr') hvr
+    have hf := FInvR_mono (bindR hb (FInvR_ext hE.2.1 hE.2.2.1 hx hi1) (RLink_of hx.1 hcr') hvr
       (Lay_box ⟨hshape, hsk, hwc, hval, hly⟩ hS)) (res_swap_le hle)
     refine ⟨Rf + Rs, H, ⟨CE η', fun _ => rfl, by rw [hCE]; exact EFoot_seeBox (nalloc_alloc_box hm.2.2.1 hal) rfl hpfL hstoL (alloc_size_fr hal) (by first | exact Nat.le_refl _ | (simp only [hbf, ↓reduceIte]; exact Nat.le_refl _) | (simp only [hbf, ↓reduceIte, stOf, withS]; exact Nat.le_refl _)) (alloc_size_len _ hal (by first | exact hlen | exact hnw.symm)), (by seenT), (by rw [hCE]; refine BoxNewV_seeBox hbnone ?_; intro e0 env0 he hs hev; have hev' := envV_tail he hev; exact payV_lt (TermViewInv.asArm_V has (TermViewInv.evalAt_V hev' hea)) hs.2.2.2.2.2 (alloc_size_len _ hal (by first | exact hlen | exact hnw.symm))),
-      ⟨ρ, η', c', Rf, Rs, rfl, ⟨hE.1, hx.1, hcr'⟩, he.ext hx, htv', hf, rfl, retPw_eq hRP1 (by first | rfl | exact (bind_ret hb :) | exact (bind_ret hb).trans (use_ret hu) | exact (use_ret hu :)), hDy.letW hterm rfl⟩, ?_, ?_, ?_⟩,
+      ⟨ρ, η', c', Rf, Rs, rfl, ⟨hE.1, hx.1, hcr', (by first | exact hE.2.2.2.transport rfl rfl rfl | exact hE.2.2.2.extB (by assumption) | exact hE.2.2.2.ext (by assumption))⟩, he.ext hx, htv', hf, rfl, retPw_eq hRP1 (by first | rfl | exact (bind_ret hb :) | exact (bind_ret hb).trans (use_ret hu) | exact (use_ret hu :)), hDy.letW hterm rfl⟩, ?_, ?_, ?_⟩,
       Res.le_refl _⟩
     · rw [hCE]; exact hm'
     · rw [hCE]; exact MemHeldK_of (MemHeldL_seeE (lbl := lbl) (F := s'.vs.vWr) hHb hstoL hpfL)
@@ -875,6 +886,11 @@ theorem tstepMR_inrBN {Sp : AllocLabel → List Res} {p : Prog} {g : G} {mem : M
     let η' := η.withSto η.sto (P := fun l => if l = lbl then some s'.vs.vWr else η.pfr l)
       (S := fun l => l = lbl ∨ η.seen l) (Bx := fun l => if l = lbl then some B else η.box l)
     have hx : Ext η η' := Ext_withSto hE.2.1 (fun _ _ h => h) (fun _ => Nat.le_refl _) (hS := fun _ h => Or.inr h)
+      (hBd := fun l B0 h h' =>
+        if e : l = lbl then e ▸ FreshLP.notDev hm.2.2.2.1 _
+        else by simp only [e, ↓reduceIte] at h; rw [h'] at h; cases h)
+      (hIPd := fun l hl _ => ⟨rfl, if e : l = lbl then absurd (e ▸ hl) (FreshLP.notDev hm.2.2.2.1 _)
+        else by simp only [e, ↓reduceIte]⟩)
       (hP := fun l f h => by
         have hne : l ≠ lbl := fun e => by rw [e, hpfL] at h; cases h
         simp only [hne, ↓reduceIte]; exact h)
@@ -892,7 +908,7 @@ theorem tstepMR_inrBN {Sp : AllocLabel → List Res} {p : Prog} {g : G} {mem : M
     have hwq : WLe ws q' := WLe_trans (asArm_ofArm_wle has hq1 eq1) eq'
     have eqw : VEq ws q' := eq1.symm.trans eq'.vals
     have hv2 : VRR ρ η'.unsee t (shp rt) q' R :=
-      VRR_ext hE.2.1.unsee hE.2.2.unsee (Ext_unsee hx) (VRR_store hE.2.1 hE.2.2 (V := V) (fun l hl => hm.2.2.2.2.1 l hl)
+      VRR_ext hE.2.1.unsee hE.2.2.1.unsee (Ext_unsee hx) (VRR_store hE.2.1 hE.2.2.1 (V := V) (fun l hl => hm.2.2.2.2.1 l hl)
         (LocAbove_ofArm hq' (LocAbove_bump V p0)) (VRR_up _ _ _ _ _ hwq hv))
     have hvr : VRR ρ η' (.sum τ t) (shp (.sum τc rt)) [cst (.loc ⟨lbl, 0⟩ 0)] R :=
       VRR_boxR (B := B) hS hRb rfl rfl (by simp [η', TEnv.withSto]) (Or.inl hBS) (Nat.le_add_right _ _)
@@ -900,10 +916,10 @@ theorem tstepMR_inrBN {Sp : AllocLabel → List Res} {p : Prog} {g : G} {mem : M
         (ShapeC_vals eqw hshape) hwc (Valid_vals _ _ _ eqw hval)
         (by show ((armsOf (.sum τc rt))[n + j]?).bind wc = some (p0.map (bumpW V)).length
             rw [harmS]; simp [wc, hus, hnw, List.length_map])
-    have hf := FInvR_mono (bindR hb (FInvR_ext hE.2.1 hE.2.2 hx hi1) (RLink_of hx.1 hcr') hvr
+    have hf := FInvR_mono (bindR hb (FInvR_ext hE.2.1 hE.2.2.1 hx hi1) (RLink_of hx.1 hcr') hvr
       (TermSound.Lay_boxR ⟨hshape, hsk, hwc, hval, hly⟩ hS)) (res_swap_le hle)
     refine ⟨Rf + Rs, H, ⟨CE η', fun _ => rfl, by rw [hCE]; exact EFoot_seeBox (nalloc_alloc_box hm.2.2.1 hal) rfl hpfL hstoL (alloc_size_fr hal) (by first | exact Nat.le_refl _ | (simp only [hbf, ↓reduceIte]; exact Nat.le_refl _) | (simp only [hbf, ↓reduceIte, stOf, withS]; exact Nat.le_refl _)) (alloc_size_len _ hal (by first | exact hlen | exact hnw.symm)), (by seenT), (by rw [hCE]; refine BoxNewV_seeBox hbnone ?_; intro e0 env0 he hs hev; have hev' := envV_tail he hev; exact payV_lt (TermViewInv.asArm_V has (TermViewInv.evalAt_V hev' hea)) hs.2.2.2.2.2 (alloc_size_len _ hal (by first | exact hlen | exact hnw.symm))),
-      ⟨ρ, η', c', Rf, Rs, rfl, ⟨hE.1, hx.1, hcr'⟩, he.ext hx, htv', hf, rfl, retPw_eq hRP1 (by first | rfl | exact (bind_ret hb :) | exact (bind_ret hb).trans (use_ret hu) | exact (use_ret hu :)), hDy.letW hterm rfl⟩, ?_, ?_, ?_⟩,
+      ⟨ρ, η', c', Rf, Rs, rfl, ⟨hE.1, hx.1, hcr', (by first | exact hE.2.2.2.transport rfl rfl rfl | exact hE.2.2.2.extB (by assumption) | exact hE.2.2.2.ext (by assumption))⟩, he.ext hx, htv', hf, rfl, retPw_eq hRP1 (by first | rfl | exact (bind_ret hb :) | exact (bind_ret hb).trans (use_ret hu) | exact (use_ret hu :)), hDy.letW hterm rfl⟩, ?_, ?_, ?_⟩,
       Res.le_refl _⟩
     · rw [hCE]; exact hm'
     · rw [hCE]; exact MemHeldK_of (MemHeldL_seeE (lbl := lbl) (F := s'.vs.vWr) hHb hstoL hpfL)
@@ -992,6 +1008,11 @@ theorem tstepMR_inlBBN {Sp : AllocLabel → List Res} {p : Prog} {g : G} {mem : 
     let η' := η.withSto η.sto (P := fun l => if l = lbl then some s'.vs.vWr else η.pfr l)
       (S := fun l => l = lbl ∨ η.seen l) (Bx := fun l => if l = lbl then some B else η.box l)
     have hx : Ext η η' := Ext_withSto hE.2.1 (fun _ _ h => h) (fun _ => Nat.le_refl _) (hS := fun _ h => Or.inr h)
+      (hBd := fun l B0 h h' =>
+        if e : l = lbl then e ▸ FreshLP.notDev hm.2.2.2.1 _
+        else by simp only [e, ↓reduceIte] at h; rw [h'] at h; cases h)
+      (hIPd := fun l hl _ => ⟨rfl, if e : l = lbl then absurd (e ▸ hl) (FreshLP.notDev hm.2.2.2.1 _)
+        else by simp only [e, ↓reduceIte]⟩)
       (hP := fun l f h => by
         have hne : l ≠ lbl := fun e => by rw [e, hpfL] at h; cases h
         simp only [hne, ↓reduceIte]; exact h)
@@ -1001,7 +1022,7 @@ theorem tstepMR_inlBBN {Sp : AllocLabel → List Res} {p : Prog} {g : G} {mem : 
     have hcr' : CohR η' := hx.2.2.2.2.2.2.2.2.2.2.1
     have hCE : CE η' = seeBoxE (CE η) lbl B s'.vs.vWr := rfl
     have hBS : BoxSeen η' lbl B := ⟨by simp [η', TEnv.withSto], s'.vs.vWr, by simp [η', TEnv.withSto], Nat.le_refl _⟩
-    have hv0 : VRR ρ η' t (vsh 0 (shp rt)) [w] R := by rw [vsh_zero rt hrb]; exact VRR_ext hE.2.1 hE.2.2 hx hv
+    have hv0 : VRR ρ η' t (vsh 0 (shp rt)) [w] R := by rw [vsh_zero rt hrb]; exact VRR_ext hE.2.1 hE.2.2.1 hx hv
     have hv1 : VRR ρ η' t (vsh 0 (shp rt)) [cst (.loc ⟨lbl, 0⟩ 0)] R :=
       VRR_ren (B1 := B0) (B2 := B) hx.1 hcr' hw rfl rfl
         (by simp [η', TEnv.withSto, hne0, hB0]) (by simp [η', TEnv.withSto])
@@ -1009,14 +1030,16 @@ theorem tstepMR_inlBBN {Sp : AllocLabel → List Res} {p : Prog} {g : G} {mem : 
         (by simp [η', TEnv.withSto, hini0]) rfl (WLe_trans hWp (WLe_bump V p1)) (Or.inl hBS)
         (by rw [vsh_zero rt hrb] at *; exact bh_shp rt hrb) hv0
         (by simp [η', TEnv.withSto, hini0])
+        (by simpa [η', TEnv.withSto, TEnv.DevL] using hE.devFree.box _ _ hB0)
+        (by have hb := hm1.2.2.2.2.2.2.2.2.2.1.2.1; exact Nat.le_of_not_lt fun h => absurd (hB0.symm.trans (hb.2.2 _ h).2.2.2) (by simp))
     have hvr : VRR ρ η' (.sum t τ) (shp S) [cst (.loc ⟨lbl, 0⟩ 0)] R :=
       VRR_boxLB (B := B) hS hrb rfl rfl (by simp [η', TEnv.withSto]) (Or.inl hBS) hj hv1
         (by show ((armsOf S)[B0.tag]?).bind wc = some (p1.map (bumpW V)).length
             rw [harmS]; simp [wc, hus, hlen, List.length_map])
-    have hf := FInvR_mono (bindR hb (FInvR_ext hE.2.1 hE.2.2 hx hi1) (RLink_of hx.1 hcr') hvr
+    have hf := FInvR_mono (bindR hb (FInvR_ext hE.2.1 hE.2.2.1 hx hi1) (RLink_of hx.1 hcr') hvr
       (Lay_box hl hS)) (res_swap_le hle)
     refine ⟨Rf + Rs, H, ⟨CE η', fun _ => rfl, EFoot_congr (s1 := s1) (by rw [hCE]; exact EFoot_seeBox (nalloc_alloc_box hm1.2.2.1 hal) rfl hpfL hstoL (alloc_size_fr hal) (by first | exact Nat.le_refl _ | (simp only [hbf, ↓reduceIte]; exact Nat.le_refl _) | (simp only [hbf, ↓reduceIte, stOf, withS]; exact Nat.le_refl _)) (alloc_size_len _ hal (by first | exact hlen | exact hnw.symm))) e5 e7 (congrArg Array.size e1) e4 e1, (by seenT), (by rw [hCE]; refine BoxNewV_seeBox hbnone ?_; intro e0 env0 he hs hev; have hev' := envV_tail he hev; obtain ⟨hp1, hV1⟩ := pV_of_proj h1 hea hs hev'; exact payV_lt hp1 hV1 (alloc_size_len _ hal hlen)),
-      ⟨ρ, η', c', Rf, Rs, rfl, ⟨hE.1, hx.1, hcr'⟩, he.ext hx, htv', hf, rfl, retPw_eq hRP1 (by first | rfl | exact (bind_ret hb :) | exact (bind_ret hb).trans (use_ret hu) | exact (use_ret hu :)), hDy.letW hterm rfl⟩, ?_, ?_, ?_⟩,
+      ⟨ρ, η', c', Rf, Rs, rfl, ⟨hE.1, hx.1, hcr', hE.2.2.2.ext hx⟩, he.ext hx, htv', hf, rfl, retPw_eq hRP1 (by first | rfl | exact (bind_ret hb :) | exact (bind_ret hb).trans (use_ret hu) | exact (use_ret hu :)), hDy.letW hterm rfl⟩, ?_, ?_, ?_⟩,
       Res.le_refl _⟩
     · rw [hCE]; exact hm'
     · rw [hCE]; exact MemHeldK_of (MemHeldL_seeE (lbl := lbl) (F := s'.vs.vWr) hHb hstoL hpfL)
@@ -1107,6 +1130,11 @@ theorem tstepMR_inrBBN {Sp : AllocLabel → List Res} {p : Prog} {g : G} {mem : 
     let η' := η.withSto η.sto (P := fun l => if l = lbl then some s'.vs.vWr else η.pfr l)
       (S := fun l => l = lbl ∨ η.seen l) (Bx := fun l => if l = lbl then some B else η.box l)
     have hx : Ext η η' := Ext_withSto hE.2.1 (fun _ _ h => h) (fun _ => Nat.le_refl _) (hS := fun _ h => Or.inr h)
+      (hBd := fun l B0 h h' =>
+        if e : l = lbl then e ▸ FreshLP.notDev hm.2.2.2.1 _
+        else by simp only [e, ↓reduceIte] at h; rw [h'] at h; cases h)
+      (hIPd := fun l hl _ => ⟨rfl, if e : l = lbl then absurd (e ▸ hl) (FreshLP.notDev hm.2.2.2.1 _)
+        else by simp only [e, ↓reduceIte]⟩)
       (hP := fun l f h => by
         have hne : l ≠ lbl := fun e => by rw [e, hpfL] at h; cases h
         simp only [hne, ↓reduceIte]; exact h)
@@ -1116,7 +1144,7 @@ theorem tstepMR_inrBBN {Sp : AllocLabel → List Res} {p : Prog} {g : G} {mem : 
     have hcr' : CohR η' := hx.2.2.2.2.2.2.2.2.2.2.1
     have hCE : CE η' = seeBoxE (CE η) lbl B s'.vs.vWr := rfl
     have hBS : BoxSeen η' lbl B := ⟨by simp [η', TEnv.withSto], s'.vs.vWr, by simp [η', TEnv.withSto], Nat.le_refl _⟩
-    have hv0 : VRR ρ η' t (vsh 0 (shp rt)) [w] R := by rw [vsh_zero rt hrb]; exact VRR_ext hE.2.1 hE.2.2 hx hv
+    have hv0 : VRR ρ η' t (vsh 0 (shp rt)) [w] R := by rw [vsh_zero rt hrb]; exact VRR_ext hE.2.1 hE.2.2.1 hx hv
     have hv1 : VRR ρ η' t (vsh n (shp rt)) [cst (.loc ⟨lbl, 0⟩ 0)] R :=
       VRR_ren (B1 := B0) (B2 := B) hx.1 hcr' hw rfl rfl
         (by simp [η', TEnv.withSto, hne0, hB0]) (by simp [η', TEnv.withSto])
@@ -1124,14 +1152,16 @@ theorem tstepMR_inrBBN {Sp : AllocLabel → List Res} {p : Prog} {g : G} {mem : 
         (by simp [η', TEnv.withSto, hini0]) (show B0.tag + n = (n + B0.tag) + 0 by omega) (WLe_trans hWp (WLe_bump V p1)) (Or.inl hBS)
         (by rw [vsh_zero rt hrb] at *; exact bh_shp rt hrb) hv0
         (by simp [η', TEnv.withSto, hini0])
+        (by simpa [η', TEnv.withSto, TEnv.DevL] using hE.devFree.box _ _ hB0)
+        (by have hb := hm1.2.2.2.2.2.2.2.2.2.1.2.1; exact Nat.le_of_not_lt fun h => absurd (hB0.symm.trans (hb.2.2 _ h).2.2.2) (by simp))
     have hvr : VRR ρ η' (.sum τ t) (shp S) [cst (.loc ⟨lbl, 0⟩ 0)] R :=
       VRR_boxRB (B := B) hS hrb rfl rfl (by simp [η', TEnv.withSto]) (Or.inl hBS) (Nat.le_add_right _ _) hv1
         (by show ((armsOf S)[n + B0.tag]?).bind wc = some (p1.map (bumpW V)).length
             rw [harmS]; simp [wc, hus, hlen, List.length_map])
-    have hf := FInvR_mono (bindR hb (FInvR_ext hE.2.1 hE.2.2 hx hi1) (RLink_of hx.1 hcr') hvr
+    have hf := FInvR_mono (bindR hb (FInvR_ext hE.2.1 hE.2.2.1 hx hi1) (RLink_of hx.1 hcr') hvr
       (TermSound.Lay_boxR hl hS)) (res_swap_le hle)
     refine ⟨Rf + Rs, H, ⟨CE η', fun _ => rfl, EFoot_congr (s1 := s1) (by rw [hCE]; exact EFoot_seeBox (nalloc_alloc_box hm1.2.2.1 hal) rfl hpfL hstoL (alloc_size_fr hal) (by first | exact Nat.le_refl _ | (simp only [hbf, ↓reduceIte]; exact Nat.le_refl _) | (simp only [hbf, ↓reduceIte, stOf, withS]; exact Nat.le_refl _)) (alloc_size_len _ hal (by first | exact hlen | exact hnw.symm))) e5 e7 (congrArg Array.size e1) e4 e1, (by seenT), (by rw [hCE]; refine BoxNewV_seeBox hbnone ?_; intro e0 env0 he hs hev; have hev' := envV_tail he hev; obtain ⟨hp1, hV1⟩ := pV_of_proj h1 hea hs hev'; exact payV_lt hp1 hV1 (alloc_size_len _ hal hlen)),
-      ⟨ρ, η', c', Rf, Rs, rfl, ⟨hE.1, hx.1, hcr'⟩, he.ext hx, htv', hf, rfl, retPw_eq hRP1 (by first | rfl | exact (bind_ret hb :) | exact (bind_ret hb).trans (use_ret hu) | exact (use_ret hu :)), hDy.letW hterm rfl⟩, ?_, ?_, ?_⟩,
+      ⟨ρ, η', c', Rf, Rs, rfl, ⟨hE.1, hx.1, hcr', hE.2.2.2.ext hx⟩, he.ext hx, htv', hf, rfl, retPw_eq hRP1 (by first | rfl | exact (bind_ret hb :) | exact (bind_ret hb).trans (use_ret hu) | exact (use_ret hu :)), hDy.letW hterm rfl⟩, ?_, ?_, ?_⟩,
       Res.le_refl _⟩
     · rw [hCE]; exact hm'
     · rw [hCE]; exact MemHeldK_of (MemHeldL_seeE (lbl := lbl) (F := s'.vs.vWr) hHb hstoL hpfL)
@@ -1161,7 +1191,7 @@ theorem tstepMR_inlTN {Sp : AllocLabel → List Res} {x : String} {τ : Ty} {a :
     | inl _ hu hb =>
       obtain ⟨t, c₁, hu, hb⟩ : ∃ t c₁, cx.use a = .ok (t, c₁) ∧ c₁.bind x (.sum t τ) = .ok c' :=
         ⟨_, _, hu, hb⟩
-      obtain ⟨rt, ws, R, Rr, hea, hvV, hl, hv, hi1, hle⟩ := useR hu hi hE.2.2
+      obtain ⟨rt, ws, R, Rr, hea, hvV, hl, hv, hi1, hle⟩ := useR hu hi hE.2.2.1
       have hsk : (Ty.sum rt (close th.σs τ)).tier = (close th.σs (.sum _ τ)).tier :=
         tier_of_eskel (by show Ty.sum (etok (skel rt)) _ = _; rw [hl.2.1]; rfl)
       have hc' : ∀ c'', c₁.bind x (.sum t τ) = .ok c'' → TypedK p η c'' e ∧ TvOK c'' := fun c'' h => by
@@ -1203,7 +1233,7 @@ theorem tstepMR_inrTN {Sp : AllocLabel → List Res} {x : String} {τ : Ty} {a :
     | inr _ hu hb =>
       obtain ⟨t, c₁, hu, hb⟩ : ∃ t c₁, cx.use a = .ok (t, c₁) ∧ c₁.bind x (.sum τ t) = .ok c' :=
         ⟨_, _, hu, hb⟩
-      obtain ⟨rt, ws, R, Rr, hea, hvV, hl, hv, hi1, hle⟩ := useR hu hi hE.2.2
+      obtain ⟨rt, ws, R, Rr, hea, hvV, hl, hv, hi1, hle⟩ := useR hu hi hE.2.2.1
       have hsk : (Ty.sum (close th.σs τ) rt).tier = (close th.σs (.sum τ _)).tier :=
         tier_of_eskel (by show Ty.sum _ (etok (skel rt)) = _; rw [hl.2.1]; rfl)
       have hc' : ∀ c'', c₁.bind x (.sum τ t) = .ok c'' → TypedK p η c'' e ∧ TvOK c'' := fun c'' h => by
@@ -1241,7 +1271,7 @@ theorem case_armNBRN {Sp : AllocLabel → List Res} {p : Prog} {g : G} {th : TTh
   rw [injM_nbB hty, hq]
   refine ⟨by simp [ol], fun r2 hr2 => ?_⟩
   simp [ol] at hr2; subst hr2
-  have hf := FInvR_mono (bindR hb hi1 (RLink_of hE.2.1 hE.2.2) hvr hlay) (res_swap_le hle)
+  have hf := FInvR_mono (bindR hb hi1 (RLink_of hE.2.1 hE.2.2.1) hvr hlay) (res_swap_le hle)
   exact ⟨Rf + Rs, H, ⟨CE η, fun _ => rfl, EFoot_refl, (by seenT), (by boxT), ⟨ρ, η, c', Rf, Rs, rfl, hE, he, htv, by simpa [withS] using hf, rfl, retPw_eq hRP1 (by first | rfl | exact (bind_ret hb :) | exact (bind_ret hb).trans (use_ret hu) | exact (use_ret hu :)), hDy.wit rfl⟩, hm1, MemHeldK_of hH1, hk1⟩,
     Res.le_refl _⟩
 
@@ -1285,6 +1315,11 @@ theorem case_armBRN {Sp : AllocLabel → List Res} {p : Prog} {g : G} {th : TTh}
     let η' := η.withSto η.sto (P := fun l => if l = lbl then some s'.vs.vWr else η.pfr l)
       (S := fun l => l = lbl ∨ η.seen l) (Bx := fun l => if l = lbl then some B else η.box l)
     have hx : Ext η η' := Ext_withSto hE.2.1 (fun _ _ h => h) (fun _ => Nat.le_refl _) (hS := fun _ h => Or.inr h)
+      (hBd := fun l B0 h h' =>
+        if e : l = lbl then e ▸ FreshLP.notDev hm1.2.2.2.1 _
+        else by simp only [e, ↓reduceIte] at h; rw [h'] at h; cases h)
+      (hIPd := fun l hl _ => ⟨rfl, if e : l = lbl then absurd (e ▸ hl) (FreshLP.notDev hm1.2.2.2.1 _)
+        else by simp only [e, ↓reduceIte]⟩)
       (hP := fun l f h => by
         have hne : l ≠ lbl := fun e => by rw [e, hpfL] at h; cases h
         simp only [hne, ↓reduceIte]; exact h)
@@ -1294,7 +1329,7 @@ theorem case_armBRN {Sp : AllocLabel → List Res} {p : Prog} {g : G} {th : TTh}
     have hcr' : CohR η' := hx.2.2.2.2.2.2.2.2.2.2.1
     have hCE : CE η' = seeBoxE (CE η) lbl B s'.vs.vWr := rfl
     have hBS : BoxSeen η' lbl B := ⟨by simp [η', TEnv.withSto], s'.vs.vWr, by simp [η', TEnv.withSto], Nat.le_refl _⟩
-    have hv0 : VRR ρ η' u (vsh s0 (shp ty)) [w] R := VRR_ext hE.2.1 hE.2.2 hx hv
+    have hv0 : VRR ρ η' u (vsh s0 (shp ty)) [w] R := VRR_ext hE.2.1 hE.2.2.1 hx hv
     have hv1 : VRR ρ η' u (vsh 0 (shp ty)) [cst (.loc ⟨lbl, 0⟩ 0)] R :=
       VRR_ren (B1 := B0) (B2 := B) hx.1 hcr' hw rfl rfl
         (by simp [η', TEnv.withSto, hne0, hB0]) (by simp [η', TEnv.withSto])
@@ -1302,8 +1337,10 @@ theorem case_armBRN {Sp : AllocLabel → List Res} {p : Prog} {g : G} {th : TTh}
         (by simp [η', TEnv.withSto, hini0]) (by show B0.tag + 0 = j + s0; omega)
         (WLe_trans hWp (WLe_bump V p1)) (Or.inl hBS) (bh_shp ty hty) hv0
         (by simp [η', TEnv.withSto, hini0])
+        (by simpa [η', TEnv.withSto, TEnv.DevL] using hE.devFree.box _ _ hB0)
+        (by have hb := hm1.2.2.2.2.2.2.2.2.2.1.2.1; exact Nat.le_of_not_lt fun h => absurd (hB0.symm.trans (hb.2.2 _ h).2.2.2) (by simp))
     rw [vsh_zero ty hty] at hv1
-    have hf := FInvR_mono (bindR hb (FInvR_ext hE.2.1 hE.2.2 hx hi1) (RLink_of hx.1 hcr') hv1 (hlay _))
+    have hf := FInvR_mono (bindR hb (FInvR_ext hE.2.1 hE.2.2.1 hx hi1) (RLink_of hx.1 hcr') hv1 (hlay _))
       (res_swap_le hle)
     refine ⟨Rf + Rs, H, ⟨CE η', fun _ => rfl, by
         rw [hCE]
@@ -1311,7 +1348,7 @@ theorem case_armBRN {Sp : AllocLabel → List Res} {p : Prog} {g : G} {th : TTh}
         rw [hn1]
         exact EFoot_seeBox (by rw [← hn1]; exact nalloc_alloc_box hm1.2.2.1 hal) rfl (by rw [← hn1]; exact hpfL)
           (by rw [← hn1]; exact hstoL) (Nat.le_trans hk1.2.1 (alloc_size_fr hal)) (by first | exact Nat.le_refl _ | (simp only [hbf, ↓reduceIte]; exact Nat.le_refl _) | (simp only [hbf, ↓reduceIte, stOf, withS]; exact Nat.le_refl _)) (Nat.le_trans (Nat.add_le_add_right hk1.2.1 _) (alloc_size_len _ hal hlen)), (by seenT), (by rw [hCE]; refine BoxNewV_seeBox hbnone ?_; intro e0 env0 he hs hev; have hev' := envV_tail he hev; obtain ⟨hp1, hV1⟩ := hpV hs hev'; exact payV_lt hp1 hV1 (alloc_size_len _ hal hlen)),
-      ⟨ρ, η', c', Rf, Rs, rfl, ⟨hE.1, hx.1, hcr'⟩, he, htv,
+      ⟨ρ, η', c', Rf, Rs, rfl, ⟨hE.1, hx.1, hcr', hE.2.2.2.ext hx⟩, he, htv,
       by simpa [withS] using hf, rfl, retPw_eq hRP1 (by first | rfl | exact (bind_ret hb :) | exact (bind_ret hb).trans (use_ret hu) | exact (use_ret hu :)), hDy.wit rfl⟩, ?_, ?_, ?_⟩, Res.le_refl _⟩
     · rw [hCE]; exact hm'
     · rw [hCE]; exact MemHeldK_of (MemHeldL_seeE (lbl := lbl) (F := s'.vs.vWr) hHb hstoL hpfL)
@@ -1386,7 +1423,7 @@ theorem tstepMR_caseBN {Sp : AllocLabel → List Res} {p : Prog} {g : G} {mem : 
       | false =>
           obtain ⟨q, hq, hsq, hwq, hvd, hvr⟩ := (hA hj).2 hty
           obtain ⟨q1, hq1, hs1, hw1, hv1, hvr1⟩ :=
-            case_arm_nbR hE.2.1 hE.2.2 hty hsg2.1 hq hsq hwq hvd (by rw [shp_lnorm]; exact hvr) hWp
+            case_arm_nbR hE.2.1 hE.2.2.1 hty hsg2.1 hq hsq hwq hvd (by rw [shp_lnorm]; exact hvr) hWp
           exact case_armNBRN (hDy := hDy.leftW (fun _ => by rw [hterm]; rfl) rfl) hb1 he1 htv1 hi1 hle hE hm1 hH1 hk1 hty hq1 ⟨hs1, hsa, hw1, hv1, hly.1⟩ hvr1 hRP1
       | true =>
           have harmA : (armsOf ra)[B0.tag]? = some arm := by
@@ -1445,7 +1482,7 @@ theorem tstepMR_caseBN {Sp : AllocLabel → List Res} {p : Prog} {g : G} {mem : 
       | false =>
           obtain ⟨q, hq, hsq, hwq, hvd, hvr⟩ := (hB' hj').2 hty
           obtain ⟨q1, hq1, hs1, hw1, hv1, hvr1⟩ :=
-            case_arm_nbR hE.2.1 hE.2.2 hty hsg2.2 hq hsq hwq hvd (by rw [shp_lnorm]; exact hvr) hWp
+            case_arm_nbR hE.2.1 hE.2.2.1 hty hsg2.2 hq hsq hwq hvd (by rw [shp_lnorm]; exact hvr) hWp
           exact case_armNBRN (hDy := hDy.rightW (fun _ => by rw [hterm]; rfl) rfl) hb2 he2 htv2 hi1 hle hE hm1 hH1 hk1 hty hq1 ⟨hs1, hsb, hw1, hv1, hly.2⟩ hvr1 hRP1
       | true =>
           have harmB : (armsOf rb)[B0.tag - (armsOf ra).length]? = some arm := by
@@ -1511,7 +1548,7 @@ theorem tstepMR_caseTN {Sp : AllocLabel → List Res} {p : Prog} {g : G} {mem : 
         cx.use a = .ok (.sum u v, c₁) ∧ c₁.bind x u = .ok c₂ ∧ Typed p c₂ e₁ ∧
         c₁.bind y v = .ok c₃ ∧ Typed p c₃ e₂ := ⟨_, _, _, _, _, hu, hb1, he1, hb2, he2⟩
     have hck12 := TermA4.CkW_case hCkC hu hb1 hb2
-    obtain ⟨rt, ws, R, Rr, hea, hvV, hl, hv, hi1, hle⟩ := useR hu hi hE.2.2
+    obtain ⟨rt, ws, R, Rr, hea, hvV, hl, hv, hi1, hle⟩ := useR hu hi hE.2.2.1
     have hs := hl.2.1
     simp only [close, substTs, skel, etok] at hs
     obtain ⟨ra, rb, rfl, -, -⟩ := eskel_eq_sum hs

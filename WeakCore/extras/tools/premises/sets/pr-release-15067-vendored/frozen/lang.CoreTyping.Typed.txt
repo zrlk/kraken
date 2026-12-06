@@ -1,0 +1,408 @@
+CoreLang.Cap.pub : CoreLang.Cap
+CoreLang.Clause : Type
+CoreLang.Clause.holds : CoreLang.Clause → Bool
+CoreLang.Clause2 : Type
+CoreLang.Clause2.holds : CoreLang.Clause2 → Bool
+CoreLang.ECounter : Type
+CoreLang.ECounter.pair : CoreLang.Proto2 → CoreLang.ECounter
+CoreLang.ECounter.word : CoreLang.Proto → CoreLang.ECounter
+CoreLang.Idx : Type
+CoreLang.Idx.add : CoreLang.Idx → CoreLang.Idx → CoreLang.Idx
+CoreLang.Idx.lit : Nat → CoreLang.Idx
+CoreLang.Idx.smul : Nat → CoreLang.Idx → CoreLang.Idx
+CoreLang.Idx.var : Nat → CoreLang.Idx
+CoreLang.Kind : Type
+CoreLang.Mode : Type
+CoreLang.Mode.dev : CoreLang.Mode
+CoreLang.Mode.own : CoreLang.Mode
+CoreLang.Mode.pub : CoreLang.Mode
+CoreLang.Mode.rgn : CoreLang.Idx → CoreLang.Mode
+CoreLang.Pred.ini : CoreLang.Idx → CoreLang.Pred
+CoreLang.Pred.shift : Nat → CoreLang.Pred → CoreLang.Pred
+CoreLang.Proto : Type
+CoreLang.Proto.clauses : CoreLang.Proto → List CoreLang.Clause
+CoreLang.Proto.epoch : CoreLang.Proto → Bool
+CoreLang.Proto.ghost : CoreLang.Proto → Bool
+CoreLang.Proto.lends : CoreLang.Proto → List Nat
+CoreLang.Proto.lendsDown : CoreLang.Proto → List Nat
+CoreLang.Proto2 : Type
+CoreLang.Proto2.clauses : CoreLang.Proto2 → List CoreLang.Clause2
+CoreLang.Proto2.epoch : CoreLang.Proto2 → Bool
+CoreLang.Ty : Type
+CoreLang.Ty.arrFree : CoreLang.Ty → Bool
+CoreLang.Ty.array : CoreLang.Idx → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.cap : CoreLang.Cap → CoreLang.Idx → CoreLang.Ty
+CoreLang.Ty.guardT : Nat → CoreLang.Ty → Bool
+CoreLang.Ty.iex : CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.intS : CoreLang.Idx → CoreLang.Ty
+CoreLang.Ty.loc : CoreLang.Mode → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.prod : CoreLang.Ty → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.ptr : CoreLang.Mode → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.ptrOpt : CoreLang.Mode → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.rawWords : CoreLang.Ty → Option Nat
+CoreLang.Ty.refine : CoreLang.Ty → CoreLang.Pred → CoreLang.Ty
+CoreLang.Ty.sensitiveIn : CoreLang.KEnv → CoreLang.Ty → Bool
+CoreLang.Ty.shiftI : Nat → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.sum : CoreLang.Ty → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.tex : CoreLang.Kind → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.tok : CoreLang.Idx → Option (CoreLang.Proto × CoreLang.Idx) → CoreLang.Ty
+CoreLang.Ty.tok2 : CoreLang.Idx → CoreLang.Proto2 → CoreLang.Idx → CoreLang.Idx → CoreLang.Ty
+CoreLang.Ty.tokE : CoreLang.Idx → CoreLang.ECounter → CoreLang.Idx → CoreLang.Ty
+CoreLang.Ty.unit : CoreLang.Ty
+CoreTerm.At : Type
+CoreTerm.Cx : Type
+CoreTerm.Cx.bind : CoreTerm.Cx → String → CoreLang.Ty → CoreTerm.M CoreTerm.Cx
+CoreTerm.Cx.facts : CoreTerm.Cx → CoreTerm.Facts
+CoreTerm.Cx.inames : CoreTerm.Cx → List String
+CoreTerm.Cx.ke : CoreTerm.Cx → CoreLang.KEnv
+CoreTerm.Cx.lent : CoreTerm.Cx → List String
+CoreTerm.Cx.opq : CoreTerm.Cx → List Nat
+CoreTerm.Cx.peek : CoreTerm.Cx → CoreTerm.At → CoreTerm.M CoreLang.Ty
+CoreTerm.Cx.push : CoreTerm.Cx → String → CoreTerm.Cx
+CoreTerm.Cx.pushT : CoreTerm.Cx → CoreLang.Kind → CoreTerm.Cx
+CoreTerm.Cx.ret : CoreTerm.Cx → CoreLang.Ty
+CoreTerm.Cx.saws : CoreTerm.Cx → List (String × CoreLang.Idx × Bool)
+CoreTerm.Cx.torn : CoreTerm.Cx → List CoreTerm.Torn
+CoreTerm.Cx.unsealed : CoreTerm.Cx → List CoreLang.Idx
+CoreTerm.Cx.use : CoreTerm.Cx → CoreTerm.At → CoreTerm.M (CoreLang.Ty × CoreTerm.Cx)
+CoreTerm.Cx.vars : CoreTerm.Cx → List (String × CoreLang.Ty × Bool)
+CoreTerm.Decl : Type
+CoreTerm.Expr : Type
+CoreTerm.Expr.cas : Bool → Bool → CoreTerm.At → CoreTerm.At → CoreTerm.At → String → CoreTerm.Expr → CoreTerm.Expr → CoreTerm.Expr
+CoreTerm.Expr.case : CoreTerm.At → String → CoreTerm.Expr → String → CoreTerm.Expr → CoreTerm.Expr
+CoreTerm.Expr.casp : Bool →
+  Bool →
+    CoreTerm.At →
+      CoreTerm.At → CoreTerm.At → CoreTerm.At → CoreTerm.At → String → CoreTerm.Expr → CoreTerm.Expr → CoreTerm.Expr
+CoreTerm.Expr.ifeq : CoreTerm.At → CoreTerm.At → CoreTerm.Expr → CoreTerm.Expr → CoreTerm.Expr
+CoreTerm.Expr.iflt : CoreTerm.At → CoreTerm.At → String → CoreTerm.Expr → CoreTerm.Expr → CoreTerm.Expr
+CoreTerm.Expr.ifnull : CoreTerm.At → CoreTerm.Expr → String → CoreTerm.Expr → CoreTerm.Expr
+CoreTerm.Expr.let_ : String → CoreTerm.Op → CoreTerm.Expr → CoreTerm.Expr
+CoreTerm.Expr.openPub : CoreTerm.At → String → String → String → CoreTerm.Expr → CoreTerm.Expr
+CoreTerm.Expr.parity : CoreTerm.At → String → CoreTerm.Expr → CoreTerm.Expr → CoreTerm.Expr
+CoreTerm.Expr.region : CoreTerm.At → String → String → String → CoreTerm.Expr → CoreTerm.Expr
+CoreTerm.Expr.ret : CoreTerm.At → CoreTerm.Expr
+CoreTerm.Expr.split : CoreTerm.At → String → String → CoreTerm.Expr → CoreTerm.Expr
+CoreTerm.Expr.tail : String → List String → CoreTerm.At → optParam (List CoreLang.Ty) [] → CoreTerm.Expr
+CoreTerm.Expr.unpack : CoreTerm.At → String → String → CoreTerm.Expr → CoreTerm.Expr
+CoreTerm.Expr.unpackT : CoreTerm.At → String → String → CoreTerm.Expr → CoreTerm.Expr
+CoreTerm.M : Type u_1 → Type u_1
+CoreTerm.Op : Type
+CoreTerm.Prog : Type
+CoreTerm.Prog.find : CoreTerm.Prog → String → CoreTerm.M CoreTerm.Decl
+CoreTerm.affine : CoreLang.KEnv → CoreLang.Ty → Bool
+CoreTerm.cellOf : CoreLang.Ty → Option (CoreLang.Mode × CoreLang.Ty)
+CoreTerm.epairOf : CoreLang.Ty → Option (CoreLang.Idx × CoreLang.ECounter)
+CoreTerm.geCx? : CoreTerm.Cx → String → CoreLang.Idx → CoreTerm.Cx
+CoreTerm.instantiate : CoreTerm.Cx → CoreTerm.Decl → List String → optParam (List CoreLang.Ty) [] → CoreTerm.M (CoreLang.Ty × CoreLang.Ty)
+CoreTerm.intOf : CoreLang.Ty → Option (Option CoreLang.Idx)
+CoreTerm.ltCx : CoreTerm.Cx → String → Nat → Nat → CoreTerm.Cx
+CoreTerm.monotone : CoreLang.Proto → Bool
+CoreTerm.rgnCellOK : CoreLang.KEnv → CoreLang.Ty → Bool
+CoreTerm.word2Of : CoreLang.Ty → Option (CoreLang.Idx × CoreLang.Proto2)
+CoreTerm.wordOf : CoreLang.Ty → Option (CoreLang.Idx × CoreLang.Proto)
+CoreTyping.Bump2 : CoreTerm.Cx → CoreLang.Idx → CoreLang.Idx → Prop
+CoreTyping.EqI : CoreTerm.Cx → CoreLang.Idx → CoreLang.Idx → Prop
+CoreTyping.HasCap : CoreTerm.Cx → CoreLang.Idx → Bool → Prop
+CoreTyping.HasTokE : CoreTerm.Cx → CoreLang.Idx → CoreLang.ECounter → CoreLang.Idx → Prop
+CoreTyping.InState : CoreTerm.Cx → CoreLang.Proto → CoreLang.Idx → Nat → CoreLang.Idx → Prop
+CoreTyping.InState2 : CoreTerm.Cx → CoreLang.Proto2 → CoreLang.Idx → CoreLang.Idx → Nat → CoreLang.Idx → CoreLang.Idx → Prop
+CoreTyping.IntIdx : CoreTerm.Cx → CoreTerm.At → CoreLang.Idx → Prop
+CoreTyping.LendCx : CoreTerm.Cx →
+  Bool → Bool → CoreLang.Idx → String → CoreLang.Proto → Nat → CoreLang.Idx → Nat → CoreLang.Idx → CoreTerm.Cx → Prop
+CoreTyping.NoCx : CoreTerm.Cx → CoreLang.Idx → CoreLang.Idx → CoreTerm.Cx → Prop
+CoreTyping.NoLeak : CoreTerm.Cx → CoreLang.Ty → Prop
+CoreTyping.OpT : CoreTerm.Prog → CoreTerm.Cx → String → CoreTerm.Op → CoreTerm.Cx → Prop
+CoreTyping.PlainEq : CoreTerm.Cx → CoreTerm.At → CoreTerm.At → Prop
+CoreTyping.Step : CoreTerm.Cx → CoreLang.Proto → Nat → CoreLang.Idx → Nat → CoreLang.Idx → Prop
+CoreTyping.Step2 : CoreTerm.Cx → CoreLang.Proto2 → Nat → CoreLang.Idx → CoreLang.Idx → Nat → CoreLang.Idx → CoreLang.Idx → Prop
+CoreTyping.SubS : CoreTerm.Cx → CoreLang.Ty → CoreLang.Ty → Prop
+CoreTyping.Typed : CoreTerm.Prog → CoreTerm.Cx → CoreTerm.Expr → Prop
+  | CoreTyping.Typed.let_ : ∀ {p : CoreTerm.Prog} {cx c₁ : CoreTerm.Cx} {x : String} {op : CoreTerm.Op} {e : CoreTerm.Expr},
+  CoreTyping.OpT p cx x op c₁ → CoreTyping.Typed p c₁ e → CoreTyping.Typed p cx (CoreTerm.Expr.let_ x op e)
+  | CoreTyping.Typed.split : ∀ {p : CoreTerm.Prog} {cx c₁ c₂ c₃ : CoreTerm.Cx} {a : CoreTerm.At} {x y : String} {e : CoreTerm.Expr}
+  {u v : CoreLang.Ty},
+  cx.use a = Except.ok (u.prod v, c₁) →
+    c₁.bind x u = Except.ok c₂ →
+      c₂.bind y v = Except.ok c₃ → CoreTyping.Typed p c₃ e → CoreTyping.Typed p cx (CoreTerm.Expr.split a x y e)
+  | CoreTyping.Typed.unpack : ∀ {p : CoreTerm.Prog} {cx c₁ c₂ : CoreTerm.Cx} {a : CoreTerm.At} {i x : String} {e : CoreTerm.Expr} {b : CoreLang.Ty},
+  cx.use a = Except.ok (b.iex, c₁) →
+    (c₁.push i).bind x b = Except.ok c₂ → CoreTyping.Typed p c₂ e → CoreTyping.Typed p cx (CoreTerm.Expr.unpack a i x e)
+  | CoreTyping.Typed.unpackT : ∀ {p : CoreTerm.Prog} {cx c₁ c₂ : CoreTerm.Cx} {a : CoreTerm.At} {α x : String} {e : CoreTerm.Expr} {κ : CoreLang.Kind}
+  {b : CoreLang.Ty},
+  cx.use a = Except.ok (CoreLang.Ty.tex κ b, c₁) →
+    CoreLang.Ty.guardT 0 b = true →
+      (c₁.pushT κ).bind x b = Except.ok c₂ →
+        CoreTyping.Typed p c₂ e → CoreTyping.Typed p cx (CoreTerm.Expr.unpackT a α x e)
+  | CoreTyping.Typed.region : ∀ {p : CoreTerm.Prog} {cx c₁ c₂ c₃ : CoreTerm.Cx} {a : CoreTerm.At} {rn pn tn : String} {e : CoreTerm.Expr}
+  {u : CoreLang.Ty},
+  cx.use a = Except.ok (CoreLang.Ty.ptr CoreLang.Mode.own u, c₁) →
+    CoreTerm.rgnCellOK c₁.ke u = true →
+      (c₁.push rn).bind pn (CoreLang.Ty.ptr (CoreLang.Mode.rgn (CoreLang.Idx.var 0)) (CoreLang.Ty.shiftI 0 u)) =
+          Except.ok c₂ →
+        c₂.bind tn (CoreLang.Ty.tok (CoreLang.Idx.var 0) none) = Except.ok c₃ →
+          CoreTyping.Typed p c₃ e → CoreTyping.Typed p cx (CoreTerm.Expr.region a rn pn tn e)
+  | CoreTyping.Typed.regionBuf : ∀ {p : CoreTerm.Prog} {cx c₁ c₂ c₃ : CoreTerm.Cx} {a : CoreTerm.At} {rn pn tn : String} {e : CoreTerm.Expr}
+  {n k : CoreLang.Idx} {u : CoreLang.Ty},
+  cx.use a = Except.ok ((CoreLang.Ty.loc CoreLang.Mode.own (CoreLang.Ty.array n u)).refine (CoreLang.Pred.ini k), c₁) →
+    CoreTerm.rgnCellOK c₁.ke (CoreLang.Ty.array n u) = true →
+      (c₁.push rn).bind pn
+            ((CoreLang.Ty.loc (CoreLang.Mode.rgn (CoreLang.Idx.var 0))
+                  (CoreLang.Ty.shiftI 0 (CoreLang.Ty.array n u))).refine
+              (CoreLang.Pred.shift 0 (CoreLang.Pred.ini k))) =
+          Except.ok c₂ →
+        c₂.bind tn (CoreLang.Ty.tok (CoreLang.Idx.var 0) none) = Except.ok c₃ →
+          CoreTyping.Typed p c₃ e → CoreTyping.Typed p cx (CoreTerm.Expr.region a rn pn tn e)
+  | CoreTyping.Typed.openPub : ∀ {p : CoreTerm.Prog} {cx c₁ c₂ c₃ : CoreTerm.Cx} {a : CoreTerm.At} {rn pn cn : String} {e : CoreTerm.Expr}
+  {u : CoreLang.Ty},
+  cx.use a = Except.ok (CoreLang.Ty.ptr CoreLang.Mode.pub u, c₁) →
+    (c₁.push rn).bind pn (CoreLang.Ty.ptr (CoreLang.Mode.rgn (CoreLang.Idx.var 0)) (CoreLang.Ty.shiftI 0 u)) =
+        Except.ok c₂ →
+      c₂.bind cn (CoreLang.Ty.cap CoreLang.Cap.pub (CoreLang.Idx.var 0)) = Except.ok c₃ →
+        CoreTyping.Typed p c₃ e → CoreTyping.Typed p cx (CoreTerm.Expr.openPub a rn pn cn e)
+  | CoreTyping.Typed.case : ∀ {p : CoreTerm.Prog} {cx c₁ c₂ c₃ : CoreTerm.Cx} {a : CoreTerm.At} {x y : String} {e₁ e₂ : CoreTerm.Expr}
+  {u v : CoreLang.Ty},
+  cx.use a = Except.ok (u.sum v, c₁) →
+    c₁.bind x u = Except.ok c₂ →
+      CoreTyping.Typed p c₂ e₁ →
+        c₁.bind y v = Except.ok c₃ → CoreTyping.Typed p c₃ e₂ → CoreTyping.Typed p cx (CoreTerm.Expr.case a x e₁ y e₂)
+  | CoreTyping.Typed.ifnull : ∀ {p : CoreTerm.Prog} {cx c₁ c₂ : CoreTerm.Cx} {a : CoreTerm.At} {y : String} {e₁ e₂ : CoreTerm.Expr}
+  {μ : CoreLang.Mode} {u : CoreLang.Ty},
+  cx.use a = Except.ok (CoreLang.Ty.ptrOpt μ u, c₁) →
+    (μ = CoreLang.Mode.dev → u.arrFree = true) →
+      CoreTyping.Typed p c₁ e₁ →
+        c₁.bind y (CoreLang.Ty.ptr μ u) = Except.ok c₂ →
+          CoreTyping.Typed p c₂ e₂ → CoreTyping.Typed p cx (CoreTerm.Expr.ifnull a e₁ y e₂)
+  | CoreTyping.Typed.ifnullDevArr : ∀ {p : CoreTerm.Prog} {cx c₁ c₂ : CoreTerm.Cx} {a : CoreTerm.At} {y : String} {e₁ e₂ : CoreTerm.Expr} {n : CoreLang.Idx}
+  {τ : CoreLang.Ty},
+  cx.use a = Except.ok (CoreLang.Ty.ptrOpt CoreLang.Mode.dev (CoreLang.Ty.array n τ), c₁) →
+    CoreTyping.Typed p c₁ e₁ →
+      c₁.bind y ((CoreLang.Ty.loc CoreLang.Mode.dev (CoreLang.Ty.array n τ)).refine (CoreLang.Pred.ini n)) =
+          Except.ok c₂ →
+        CoreTyping.Typed p c₂ e₂ → CoreTyping.Typed p cx (CoreTerm.Expr.ifnull a e₁ y e₂)
+  | CoreTyping.Typed.parity : ∀ {p : CoreTerm.Prog} {cx : CoreTerm.Cx} {a : CoreTerm.At} {k : String} {ev od : CoreTerm.Expr} {i : CoreLang.Idx}
+  {v : Nat},
+  CoreTyping.IntIdx cx a i →
+    CoreTyping.EqI cx i (CoreLang.Idx.var v) →
+      CoreTyping.Typed p
+          (let __src := cx.push k;
+          { inames := __src.inames, facts := (v + 1, CoreLang.Idx.smul 2 (CoreLang.Idx.var 0)) :: (cx.push k).facts,
+            vars := __src.vars, saws := __src.saws, torn := __src.torn, unsealed := __src.unsealed, ke := __src.ke,
+            opq := __src.opq, lent := __src.lent, ret := __src.ret })
+          ev →
+        CoreTyping.Typed p
+            (let __src := cx.push k;
+            { inames := __src.inames,
+              facts :=
+                (v + 1, (CoreLang.Idx.smul 2 (CoreLang.Idx.var 0)).add (CoreLang.Idx.lit 1)) :: (cx.push k).facts,
+              vars := __src.vars, saws := __src.saws, torn := __src.torn, unsealed := __src.unsealed, ke := __src.ke,
+              opq := __src.opq, lent := __src.lent, ret := __src.ret })
+            od →
+          CoreTyping.Typed p cx (CoreTerm.Expr.parity a k ev od)
+  | CoreTyping.Typed.ifeqPlain : ∀ {p : CoreTerm.Prog} {cx : CoreTerm.Cx} {a b : CoreTerm.At} {yes no : CoreTerm.Expr},
+  CoreTyping.PlainEq cx a b →
+    CoreTyping.Typed p cx yes → CoreTyping.Typed p cx no → CoreTyping.Typed p cx (CoreTerm.Expr.ifeq a b yes no)
+  | CoreTyping.Typed.ifeq : ∀ {p : CoreTerm.Prog} {cx c' : CoreTerm.Cx} {a b : CoreTerm.At} {yes no : CoreTerm.Expr} {i j : CoreLang.Idx},
+  CoreTyping.IntIdx cx a i →
+    CoreTyping.IntIdx cx b j →
+      CoreTyping.Typed p cx yes →
+        CoreTyping.NoCx cx i j c' → CoreTyping.Typed p c' no → CoreTyping.Typed p cx (CoreTerm.Expr.ifeq a b yes no)
+  | CoreTyping.Typed.ifeqRec : ∀ {p : CoreTerm.Prog} {cx c' : CoreTerm.Cx} {a b : CoreTerm.At} {yes no : CoreTerm.Expr} {i j t : CoreLang.Idx}
+  {v : Nat},
+  CoreTyping.IntIdx cx a i →
+    CoreTyping.IntIdx cx b j →
+      CoreTyping.EqI cx i (CoreLang.Idx.var v) ∧ CoreTyping.EqI cx j t ∨
+          CoreTyping.EqI cx j (CoreLang.Idx.var v) ∧ CoreTyping.EqI cx i t →
+        CoreTyping.Typed p
+            { inames := cx.inames, facts := (v, t) :: cx.facts, vars := cx.vars, saws := cx.saws, torn := cx.torn,
+              unsealed := cx.unsealed, ke := cx.ke, opq := cx.opq, lent := cx.lent, ret := cx.ret }
+            yes →
+          CoreTyping.NoCx cx i j c' → CoreTyping.Typed p c' no → CoreTyping.Typed p cx (CoreTerm.Expr.ifeq a b yes no)
+  | CoreTyping.Typed.ifeqZero : ∀ {p : CoreTerm.Prog} {cx c' : CoreTerm.Cx} {a b : CoreTerm.At} {yes no : CoreTerm.Expr} {i j : CoreLang.Idx}
+  {u s : Nat},
+  CoreTyping.IntIdx cx a i →
+    CoreTyping.IntIdx cx b j →
+      CoreTyping.ZeroEq cx i j u s →
+        CoreTyping.Typed p
+            { inames := cx.inames, facts := (u, CoreLang.Idx.lit 0) :: cx.facts, vars := cx.vars, saws := cx.saws,
+              torn := cx.torn, unsealed := cx.unsealed, ke := cx.ke, opq := cx.opq, lent := cx.lent, ret := cx.ret }
+            yes →
+          CoreTyping.NoCx cx i j c' → CoreTyping.Typed p c' no → CoreTyping.Typed p cx (CoreTerm.Expr.ifeq a b yes no)
+  | CoreTyping.Typed.iflt : ∀ {p : CoreTerm.Prog} {cx cl cg : CoreTerm.Cx} {a b : CoreTerm.At} {x : String} {lt ge : CoreTerm.Expr}
+  {ta : CoreLang.Ty} {o : Option CoreLang.Idx} {j : CoreLang.Idx} {v k : Nat},
+  cx.peek a = Except.ok ta →
+    CoreTerm.intOf ta = some o →
+      CoreTyping.IntIdx cx b j →
+        k ≤ 1 →
+          CoreTyping.EqI cx j ((CoreLang.Idx.var v).add (CoreLang.Idx.lit (1 - k))) →
+            (CoreTerm.ltCx cx x v k).bind x (CoreLang.Ty.intS (CoreLang.Idx.var 0)) = Except.ok cl →
+              CoreTyping.Typed p cl lt →
+                (CoreTerm.geCx? cx x j).bind x (CoreLang.Ty.intS (CoreLang.Idx.var 0)) = Except.ok cg →
+                  CoreTyping.Typed p cg ge → CoreTyping.Typed p cx (CoreTerm.Expr.iflt a b x lt ge)
+  | CoreTyping.Typed.casCell : ∀ {p : CoreTerm.Prog} {cx c₁ c₂ : CoreTerm.Cx} {acq rel : Bool} {w e v : CoreTerm.At} {t : String}
+  {ok fail : CoreTerm.Expr} {tw u te tv : CoreLang.Ty},
+  cx.peek w = Except.ok tw →
+    CoreTerm.wordOf tw = none →
+      (CoreTerm.cellOf tw = some (CoreLang.Mode.pub, u) ∨
+          ∃ r, CoreTerm.cellOf tw = some (CoreLang.Mode.rgn r, u) ∧ CoreTyping.HasCap cx r true) →
+        u.rawWords = some 1 →
+          CoreTerm.affine cx.ke u = false →
+            cx.peek e = Except.ok te →
+              cx.use v = Except.ok (tv, c₁) →
+                CoreTyping.SubS c₁ te u →
+                  CoreTyping.SubS c₁ tv u →
+                    (CoreLang.Ty.sensitiveIn c₁.ke u = true → acq = true ∧ rel = true) →
+                      c₁.bind t CoreLang.Ty.unit = Except.ok c₂ →
+                        CoreTyping.Typed p c₂ ok →
+                          CoreTyping.Typed p c₁ fail → CoreTyping.Typed p cx (CoreTerm.Expr.cas acq rel w e v t ok fail)
+  | CoreTyping.Typed.casShare : ∀ {p : CoreTerm.Prog} {cx c₂ : CoreTerm.Cx} {acq rel : Bool} {w e v : CoreTerm.At} {t : String}
+  {ok fail : CoreTerm.Expr} {tw : CoreLang.Ty} {r i j k k' : CoreLang.Idx} {P : CoreLang.Proto} {c c' : Nat}
+  {cl cl' : CoreLang.Clause},
+  cx.peek w = Except.ok tw →
+    CoreTerm.wordOf tw = some (r, P) →
+      P.ghost = false →
+        CoreTyping.IntIdx cx e i →
+          CoreTyping.IntIdx cx v j →
+            CoreTyping.InState cx P i c k →
+              P.clauses[c]? = some cl →
+                CoreTyping.InState cx P j c' k' →
+                  P.clauses[c']? = some cl' →
+                    cl.holds = true →
+                      CoreTyping.Step cx P c k c' k' →
+                        cl'.holds = true →
+                          CoreTyping.LendCx cx acq rel r t P c k c' k' c₂ →
+                            CoreTyping.Typed p c₂ ok →
+                              CoreTyping.Typed p cx fail →
+                                CoreTyping.Typed p cx (CoreTerm.Expr.cas acq rel w e v t ok fail)
+  | CoreTyping.Typed.casTake : ∀ {p : CoreTerm.Prog} {cx c₂ : CoreTerm.Cx} {acq rel : Bool} {w e v : CoreTerm.At} {t : String}
+  {ok fail : CoreTerm.Expr} {tw : CoreLang.Ty} {r i j k k' : CoreLang.Idx} {P : CoreLang.Proto} {c c' : Nat}
+  {cl cl' : CoreLang.Clause},
+  cx.peek w = Except.ok tw →
+    CoreTerm.wordOf tw = some (r, P) →
+      P.ghost = false →
+        CoreTyping.IntIdx cx e i →
+          CoreTyping.IntIdx cx v j →
+            CoreTyping.InState cx P i c k →
+              P.clauses[c]? = some cl →
+                CoreTyping.InState cx P j c' k' →
+                  P.clauses[c']? = some cl' →
+                    cl.holds = true →
+                      CoreTyping.Step cx P c k c' k' →
+                        cl'.holds = false →
+                          P.lends.contains c = false →
+                            P.lendsDown.contains c = false →
+                              acq = true →
+                                cx.bind t (CoreLang.Ty.tok r (some (P, j))) = Except.ok c₂ →
+                                  CoreTyping.Typed p
+                                      (if CoreTerm.monotone P = true then
+                                        { inames := c₂.inames, facts := c₂.facts, vars := c₂.vars, saws := c₂.saws,
+                                          torn := c₂.torn, unsealed := r :: c₂.unsealed, ke := c₂.ke, opq := c₂.opq,
+                                          lent := c₂.lent, ret := c₂.ret }
+                                      else c₂)
+                                      ok →
+                                    CoreTyping.Typed p cx fail →
+                                      CoreTyping.Typed p cx (CoreTerm.Expr.cas acq rel w e v t ok fail)
+  | CoreTyping.Typed.casEpoch : ∀ {p : CoreTerm.Prog} {cx c₂ : CoreTerm.Cx} {acq rel : Bool} {w e v : CoreTerm.At} {t : String}
+  {ok fail : CoreTerm.Expr} {tw : CoreLang.Ty} {r i j k k' : CoreLang.Idx} {P : CoreLang.Proto} {c c' : Nat},
+  cx.peek w = Except.ok tw →
+    CoreTerm.wordOf tw = some (r, P) →
+      P.epoch = true →
+        acq = true →
+          CoreTyping.IntIdx cx e i →
+            CoreTyping.IntIdx cx v j →
+              CoreTyping.InState cx P i c k →
+                CoreTyping.InState cx P j c' k' →
+                  CoreTyping.Step cx P c k c' k' →
+                    cx.bind t (CoreLang.Ty.tokE r (CoreLang.ECounter.word P) j) = Except.ok c₂ →
+                      CoreTyping.Typed p c₂ ok →
+                        CoreTyping.Typed p cx fail → CoreTyping.Typed p cx (CoreTerm.Expr.cas acq rel w e v t ok fail)
+  | CoreTyping.Typed.caspE : ∀ {p : CoreTerm.Prog} {cx c₂ : CoreTerm.Cx} {acq rel : Bool} {w e0 e1 v0 v1 : CoreTerm.At} {t : String}
+  {ok fail : CoreTerm.Expr} {tw : CoreLang.Ty} {r i0 i1 j0 j1 : CoreLang.Idx} {P : CoreLang.ECounter},
+  cx.peek w = Except.ok tw →
+    CoreTerm.word2Of tw = none →
+      CoreTerm.epairOf tw = some (r, P) →
+        rel = true →
+          CoreTyping.IntIdx cx e0 i0 →
+            CoreTyping.IntIdx cx e1 i1 →
+              CoreTyping.IntIdx cx v0 j0 →
+                CoreTyping.IntIdx cx v1 j1 →
+                  CoreTyping.HasTokE cx r P j0 →
+                    cx.bind t CoreLang.Ty.unit = Except.ok c₂ →
+                      CoreTyping.Typed p c₂ ok →
+                        CoreTyping.Typed p cx fail →
+                          CoreTyping.Typed p cx (CoreTerm.Expr.casp acq rel w e0 e1 v0 v1 t ok fail)
+  | CoreTyping.Typed.caspBump : ∀ {p : CoreTerm.Prog} {cx c₂ : CoreTerm.Cx} {acq rel : Bool} {w e0 e1 v0 v1 : CoreTerm.At} {t : String}
+  {ok fail : CoreTerm.Expr} {tw : CoreLang.Ty} {r i0 i1 j0 j1 k0 k1 k0' k1' : CoreLang.Idx} {P : CoreLang.Proto2}
+  {c c' : Nat} {cl cl' : CoreLang.Clause2},
+  cx.peek w = Except.ok tw →
+    CoreTerm.word2Of tw = some (r, P) →
+      CoreTyping.IntIdx cx e0 i0 →
+        CoreTyping.IntIdx cx e1 i1 →
+          CoreTyping.IntIdx cx v0 j0 →
+            CoreTyping.IntIdx cx v1 j1 →
+              CoreTyping.InState2 cx P i0 i1 c k0 k1 →
+                P.clauses[c]? = some cl →
+                  CoreTyping.InState2 cx P j0 j1 c' k0' k1' →
+                    P.clauses[c']? = some cl' →
+                      cl.holds = true →
+                        CoreTyping.Step2 cx P c k0 k1 c' k0' k1' →
+                          cl'.holds = true →
+                            P.epoch = true →
+                              CoreTyping.Bump2 cx k0 k0' →
+                                acq = true →
+                                  cx.bind t (CoreLang.Ty.tokE r (CoreLang.ECounter.pair P) j0) = Except.ok c₂ →
+                                    CoreTyping.Typed p c₂ ok →
+                                      CoreTyping.Typed p cx fail →
+                                        CoreTyping.Typed p cx (CoreTerm.Expr.casp acq rel w e0 e1 v0 v1 t ok fail)
+  | CoreTyping.Typed.caspMove : ∀ {p : CoreTerm.Prog} {cx c₂ : CoreTerm.Cx} {acq rel : Bool} {w e0 e1 v0 v1 : CoreTerm.At} {t : String}
+  {ok fail : CoreTerm.Expr} {tw : CoreLang.Ty} {r i0 i1 j0 j1 k0 k1 k0' k1' : CoreLang.Idx} {P : CoreLang.Proto2}
+  {c c' : Nat} {cl cl' : CoreLang.Clause2},
+  cx.peek w = Except.ok tw →
+    CoreTerm.word2Of tw = some (r, P) →
+      CoreTyping.IntIdx cx e0 i0 →
+        CoreTyping.IntIdx cx e1 i1 →
+          CoreTyping.IntIdx cx v0 j0 →
+            CoreTyping.IntIdx cx v1 j1 →
+              CoreTyping.InState2 cx P i0 i1 c k0 k1 →
+                P.clauses[c]? = some cl →
+                  CoreTyping.InState2 cx P j0 j1 c' k0' k1' →
+                    P.clauses[c']? = some cl' →
+                      cl.holds = true →
+                        CoreTyping.Step2 cx P c k0 k1 c' k0' k1' →
+                          cl'.holds = true →
+                            cx.bind t CoreLang.Ty.unit = Except.ok c₂ →
+                              CoreTyping.Typed p c₂ ok →
+                                CoreTyping.Typed p cx fail →
+                                  CoreTyping.Typed p cx (CoreTerm.Expr.casp acq rel w e0 e1 v0 v1 t ok fail)
+  | CoreTyping.Typed.caspTake : ∀ {p : CoreTerm.Prog} {cx c₂ : CoreTerm.Cx} {acq rel : Bool} {w e0 e1 v0 v1 : CoreTerm.At} {t : String}
+  {ok fail : CoreTerm.Expr} {tw : CoreLang.Ty} {r i0 i1 j0 j1 k0 k1 k0' k1' : CoreLang.Idx} {P : CoreLang.Proto2}
+  {c c' : Nat} {cl cl' : CoreLang.Clause2},
+  cx.peek w = Except.ok tw →
+    CoreTerm.word2Of tw = some (r, P) →
+      CoreTyping.IntIdx cx e0 i0 →
+        CoreTyping.IntIdx cx e1 i1 →
+          CoreTyping.IntIdx cx v0 j0 →
+            CoreTyping.IntIdx cx v1 j1 →
+              CoreTyping.InState2 cx P i0 i1 c k0 k1 →
+                P.clauses[c]? = some cl →
+                  CoreTyping.InState2 cx P j0 j1 c' k0' k1' →
+                    P.clauses[c']? = some cl' →
+                      cl.holds = true →
+                        CoreTyping.Step2 cx P c k0 k1 c' k0' k1' →
+                          cl'.holds = false →
+                            acq = true →
+                              cx.bind t (CoreLang.Ty.tok2 r P j0 j1) = Except.ok c₂ →
+                                CoreTyping.Typed p c₂ ok →
+                                  CoreTyping.Typed p cx fail →
+                                    CoreTyping.Typed p cx (CoreTerm.Expr.casp acq rel w e0 e1 v0 v1 t ok fail)
+  | CoreTyping.Typed.ret : ∀ {p : CoreTerm.Prog} {cx c₁ : CoreTerm.Cx} {a : CoreTerm.At} {t : CoreLang.Ty},
+  cx.use a = Except.ok (t, c₁) →
+    CoreTyping.NoLeak c₁ t → CoreTyping.SubS c₁ t c₁.ret → CoreTyping.Typed p cx (CoreTerm.Expr.ret a)
+  | CoreTyping.Typed.tail : ∀ {p : CoreTerm.Prog} {cx c₁ : CoreTerm.Cx} {f : String} {is : List String} {a : CoreTerm.At} {ts : List CoreLang.Ty}
+  {d : CoreTerm.Decl} {at_ rt t : CoreLang.Ty},
+  p.find f = Except.ok d →
+    CoreTerm.instantiate cx d is ts = Except.ok (at_, rt) →
+      cx.use a = Except.ok (t, c₁) →
+        CoreTyping.NoLeak c₁ t →
+          CoreTyping.SubS c₁ t at_ → CoreTyping.SubS c₁ rt c₁.ret → CoreTyping.Typed p cx (CoreTerm.Expr.tail f is a ts)
+CoreTyping.ZeroEq : CoreTerm.Cx → CoreLang.Idx → CoreLang.Idx → Nat → Nat → Prop

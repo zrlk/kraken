@@ -12,19 +12,21 @@ placement, with the buffer's label `lB` and base `b0` as parameters (no
 - `okH_frzS`, `okH_ne_cS`, `okH_frz`: `HelloInst.frzS_buf` / `buf_ne_cS` /
   `frz_buf` at the record's location data `wakeLocs`-shaped `W` (any `W`
   whose placement and flag are the record's).
-- **The buffer's label**: `lBH := freshLabel 0 2 0 1` (`= 2`). rodata runs
-  on thread 0 of `setupStartT 2` (`lbase = 0`, stripe `n = 2`, one
+- **The buffer's label**: `lBH lbs := freshLabel lbs 1 0 1`. rodata runs
+  on thread 0 of `setupStartT lbs` (`lbase = lbs`, stripe width `n = 1`, one
   allocation made, the `ThreadId` box: `nalloc = 1`), and its `newBuf` is
   the thread's first allocation after the box, at `freshLabel g.lbase g.n
   g.i s.nalloc` (`TermRun`'s `newBuf` row). `setupStartT_lbase`,
   `setupStartT_n`, `setupStartT_nalloc`, `setupStartT_tid` pin the start's
   fields; `lBH_eq`: `lBH = 2`; `lBH_ne_tid`: it is not main's `ThreadId`
-  label `mainTidLbl 2`. That rodata's allocation is the first one after the
-  start (the run from `setupStartT 2` to `rdCN`) is the source run's fact
+  label `mainTidLbl lbs`. That rodata's allocation is the first one after the
+  start (the run from `setupStartT lbs` to `rdCN`) is the source run's fact
   and is not proved here.
 -/
 import Spike.Lib.WakeOkW
 import Spike.Lib.A64HelloInst
+
+variable {lbs : Nat}
 
 namespace Spike.Lib.HelloOkW
 
@@ -106,31 +108,32 @@ end Frz
 /-! ## The buffer's label at the instance -/
 
 /-- **rodata's buffer label**: thread 0's allocation `1` (the first after
-the `ThreadId` box) in stripe `2`, base `0`. -/
-def lBH : WeakMem.AllocLabel := TermRun.freshLabel 0 2 0 1
+the `ThreadId` box) at label base `lbs`. -/
+def lBH (lbs : Nat) : WeakMem.AllocLabel := TermRun.freshLabel lbs 1 0 1
 
-theorem lBH_eq : lBH = 2 := rfl
+/-- `setupStartT lbs` starts at label base `lbs`. -/
+theorem setupStartT_lbase : (SrcSem.setupStartT lbs).lbase = lbs := rfl
 
-/-- `setupStartT 2` allocates no label before the run. -/
-theorem setupStartT_lbase : (SrcSem.setupStartT 2).lbase = 0 := rfl
+/-- `setupStartT lbs`'s stripe width is WeakCore's constant `1`. -/
+theorem setupStartT_n : (SrcSem.setupStartT lbs).n = 1 := rfl
 
-/-- `setupStartT 2`'s stripe is `2`. -/
-theorem setupStartT_n : (SrcSem.setupStartT 2).n = 2 := rfl
-
-/-- `setupStartT 2`'s one thread has made one allocation (the box). -/
-theorem setupStartT_nalloc : ∃ th, (SrcSem.setupStartT 2).ths = #[th] ∧ th.nalloc = 1 :=
+/-- `setupStartT lbs`'s one thread has made one allocation (the box). -/
+theorem setupStartT_nalloc : ∃ th, (SrcSem.setupStartT lbs).ths = #[th] ∧ th.nalloc = 1 :=
   ⟨_, rfl, rfl⟩
 
-/-- **The next allocation of `setupStartT 2`'s thread is `lBH`**: the
+/-- **The next allocation of `setupStartT lbs`'s thread is `lBH`**: the
 `newBuf` row's label `freshLabel g.lbase g.n g.i s.nalloc` at `gOf … 0` and
 the start thread's `nalloc`. -/
 theorem setupStartT_fresh (p : CoreTerm.Prog) (k : Promises.Knobs) (arch : WeakMem.Arch) :
-    ∃ th, (SrcSem.setupStartT 2).ths = #[th] ∧
-      let g := TermRun.gOf p k arch (SrcSem.setupStartT 2) 0
-      TermRun.freshLabel g.lbase g.n g.i th.nalloc = lBH :=
+    ∃ th, (SrcSem.setupStartT lbs).ths = #[th] ∧
+      let g := TermRun.gOf p k arch (SrcSem.setupStartT lbs) 0
+      TermRun.freshLabel g.lbase g.n g.i th.nalloc = lBH lbs :=
   ⟨_, rfl, rfl⟩
 
 /-- `lBH` is not main's `ThreadId` label. -/
-theorem lBH_ne_tid : lBH ≠ SrcSem.mainTidLbl 2 := by decide
+theorem lBH_ne_tid : lBH lbs ≠ SrcSem.mainTidLbl lbs := by
+  show TermRun.freshLabel lbs 1 0 1 ≠ TermRun.freshLabel lbs 1 0 0
+  rw [Ne, FreshLabelFacts.freshLabel_eq_iff_k (by decide)]
+  decide
 
 end Spike.Lib.HelloOkW

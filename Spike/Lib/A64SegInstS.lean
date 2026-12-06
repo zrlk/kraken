@@ -209,16 +209,16 @@ open Scc.Cert.Link in
 the target on parsed texts (`TParE E`) at `(prog, secs)`, with no parse
 equation (the load by `rfl`; `correctA64PE`'s twin at any call depth).
 `correct_of_parsed` carries it to a text parsing to these values. -/
-theorem correctKSPE {Λ : Scc.Sem.Layout} {P : SrcSem.SrcParams} {p : Prog} {I : InvS} {rd : TermRun.Word → Prop}
+theorem correctKSPE {lbs : Nat} {Λ : Scc.Sem.Layout} {P : SrcSem.SrcParams} {p : Prog} {I : InvS} {rd : TermRun.Word → Prop}
     {G : Loc → Val → Prop} {own : OwnS} {cells ctr : Nat}
     {E : Entry} {B : Budget} (hB : B.cells = cells) {prog : Program} {secs : DataSecs}
     {code : String → Option Nat} {lsize : Lsize} {name : WeakMem.AllocLabel → String}
     (himg : imageOk Λ secs code = true)
     (hss : Scc.Sem.StaticSyms Λ secs code lsize name) (hw : wideIn prog = true)
     (hst : I Λ.static lsize (threadAt E Λ.code.lo prog (loadSyms Λ secs.rodata)) c0 [])
-    (hfr0 : AllocInv.FreshInv Λ.static (s0 P.cap).lbase (s0 P.cap).n 0 0)
+    (hfr0 : AllocInv.FreshInv Λ.static (s0 lbs).lbase (s0 lbs).n 0 0)
     (hload : ∃ t0, (TParE E).load (prog, secs) Λ = some t0) (hP : HookOK P p)
-    (hinit : P.init (s0 P.cap))
+    (hinit : P.init (s0 lbs))
     (hN : NodesS Λ p ((TParE E).marks (prog, secs) Λ) rd G own I) (hsafe : SrcSafeS P p I)
     {rS : Range} {Tk : State → Prop} (hT : TakePathS Λ p ((TParE E).marks (prog, secs) Λ) I rS Tk)
     (htk0 : ¬ Tk (threadAt E Λ.code.lo prog (loadSyms Λ secs.rodata)))

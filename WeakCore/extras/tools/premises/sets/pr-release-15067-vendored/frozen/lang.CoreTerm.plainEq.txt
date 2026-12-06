@@ -1,0 +1,16 @@
+CoreLang.Idx : Type
+CoreLang.Ty : Type
+CoreTerm.At : Type
+CoreTerm.Cx : Type
+CoreTerm.Cx.peek : CoreTerm.Cx → CoreTerm.At → CoreTerm.M CoreLang.Ty
+CoreTerm.M : Type u_1 → Type u_1
+CoreTerm.intOf : CoreLang.Ty → Option (Option CoreLang.Idx)
+CoreTerm.plainEq : CoreTerm.Cx → CoreTerm.At → CoreTerm.At → Bool
+  := fun cx a b =>
+  match cx.peek a, cx.peek b with
+  | Except.ok ta, Except.ok tb =>
+    (CoreTerm.intOf ta).isSome && (CoreTerm.intOf tb).isSome && (CoreTerm.plainIntT ta || CoreTerm.plainIntT tb) ||
+      CoreTerm.tidOf ta && CoreTerm.tidOf tb
+  | x, x_1 => false
+CoreTerm.plainIntT : CoreLang.Ty → Bool
+CoreTerm.tidOf : CoreLang.Ty → Bool

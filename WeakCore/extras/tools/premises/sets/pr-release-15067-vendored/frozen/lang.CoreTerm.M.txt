@@ -1,0 +1,2 @@
+CoreTerm.M : Type u_1 → Type u_1
+  := Except String

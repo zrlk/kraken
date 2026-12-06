@@ -33,7 +33,7 @@ theorem run_rmw_choose_iff {σ : Type} {c c' : Ctx} {k : RmwKind} {noRet : Bool}
     {op : Val → Option Val} {n : Nat} {f : Val → Fin n → σ} {st : σ} :
     .ok (st, c') ∈ runTree A tid iv c (.rmw k noRet l op fun v => .choose n fun i => .done (f v i)) ↔
       ∃ i, .ok (st, c') ∈ runTree A tid iv c (.rmw k noRet l op fun v => .done (f v i)) := by
-  simp only [runTree.eq_7, List.mem_flatMap]
+  simp only [runTree.eq_9, List.mem_flatMap]
   constructor
   · rintro ⟨⟨tr, old, c1⟩, hx, h⟩
     dsimp only at h

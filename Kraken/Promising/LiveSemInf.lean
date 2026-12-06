@@ -248,7 +248,7 @@ theorem reachableSemInf_iff {A : Arch} {c c' : Config I} :
 
 /-- **The fuel-free machine is inside `ReachableK`**, from a bounded start
 (`ReachableK.of_reachableSem'`, no open hypothesis). -/
-theorem _root_.Kraken.Promising.Live.Bridge.ReachableK.of_reachableSemInf {A : Arch} {c c' : Config I}
+theorem _root_.Kraken.Promising.Live.Bridge.ReachableK.of_reachableSemInf [I.NoDev] {A : Arch} {c c' : Config I}
     (hb : c.Bnd) (h : ReachableSemInf A c c') : ReachableK A c c' :=
   let ⟨_, hf⟩ := reachableSemInf_iff.mp h
   ReachableK.of_reachableSem' hb hf
@@ -256,7 +256,7 @@ theorem _root_.Kraken.Promising.Live.Bridge.ReachableK.of_reachableSemInf {A : A
 /-- **Per-thread invariants along fuel-free runs**: `configInv_reachableK`
 (`InvLink.lean`) on the `ReachableSemInf` machine from a `Config.init` start,
 which is bounded (`Config.init_bnd`). -/
-theorem _root_.Kraken.Promising.configInv_reachableSemInf {A : Arch} {G : Loc → Val → Prop}
+theorem _root_.Kraken.Promising.configInv_reachableSemInf [I.NoDev] {A : Arch} {G : Loc → Val → Prop}
     {J : Nat → I.State → Prop} (hJ : StepPreserves A G J) {sts : List I.State} {im : List (Loc × Val)}
     {c : Config I} (h0 : ConfigInv G J (Config.init sts im)) (hr : ReachableSemInf A (Config.init sts im) c) :
     ConfigInv G J c :=

@@ -19,6 +19,8 @@ through the segments after the box (no take there) beside `F`.
 import Spike.Lib.A64WakeBox
 import Spike.Lib.A64OwnedPz
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.WakePh.Pz
 
 open Kraken Kraken.Promising Kraken.Promising.AArch64
@@ -78,7 +80,7 @@ theorem r1Of_fit (L : Spike.Lib.A64.Rt.RuntimeLayout) :
 /-- **`U r1` at a `Box` state** (its conjunct). -/
 theorem un_box {L : Spike.Lib.A64.Rt.RuntimeLayout} {ms0 : MemSide isaLSE2} {F0 : MachineData → Prop}
     {l : WeakMem.AllocLabel} {b n : Nat} {s : State} {c : Spike.Lib.Ctl}
-    (h : Spike.Lib.A64.Flow.WakeWc.Box L ms0 F0 l b n s c) :
+    (h : Spike.Lib.A64.Flow.WakeWc.Box lbs L ms0 F0 l b n s c) :
     Spike.Lib.A64.KeepUn.U (Spike.Lib.A64.Rt.PreChild.r1Of (_root_.Executable.labels L.exe).label) s := by
   obtain ⟨-, -, -, -, -, -, -, -, -, -, -, ⟨-, hU⟩, -⟩ := h
   exact hU
@@ -86,7 +88,7 @@ theorem un_box {L : Spike.Lib.A64.Rt.RuntimeLayout} {ms0 : MemSide isaLSE2} {F0 
 /-- **`Pz r1` at a `Box` state** (`pz_of_unowned` at `un_box`). -/
 theorem pz_box {L : Spike.Lib.A64.Rt.RuntimeLayout} {ms0 : MemSide isaLSE2} {F0 : MachineData → Prop}
     {l : WeakMem.AllocLabel} {b n : Nat} {s : State} {c : Spike.Lib.Ctl}
-    (h : Spike.Lib.A64.Flow.WakeWc.Box L ms0 F0 l b n s c) :
+    (h : Spike.Lib.A64.Flow.WakeWc.Box lbs L ms0 F0 l b n s c) :
     Pz (Spike.Lib.A64.Rt.PreChild.r1Of (_root_.Executable.labels L.exe).label) s.st.1 := by
   exact Spike.Lib.A64Consumer.pz_of_unowned (by exact (by decide : (0 : Nat) < 16384)) (un_box h).2
 

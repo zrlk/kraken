@@ -15,6 +15,8 @@ x86-64 twin of `Spike/Lib/WakeW1Sys.lean` (same names, namespaces with the
 -/
 import Spike.Lib.X64WakeW1Instr
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64WakeW1
 
 open CoreLang CoreTerm
@@ -61,7 +63,7 @@ returns (`sysStep_back`: neither `write` nor `exit_group` by
 `WCompat.sysOk`, nor `exit` or `clone` by the row's `SysOk`), to a state the
 row lists (`sysStep_cases`), its owned words kept (`WCompat.ownSys`), no
 promise at a no-promise state (`CertAfter`). -/
-theorem post_sys (hC : WCompat Q D μ Λ arch) (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
+theorem post_sys (hC : WCompat lbs Q D μ Λ arch) (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
     (hex : SrcSem.mainExit s = []) {call : Call} (hat : abi.atSys t1.st = true)
     (hd : decode abi.nrs (abi.nr t1.st) (abi.arg t1.st) = some call)
     (hok : SysOk D.p (D.ms w) t1.st (Ctl.of s1) call)

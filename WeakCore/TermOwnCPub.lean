@@ -1,4 +1,5 @@
 import WeakCore.TermOwnCT
+import WeakCore.TermGuardG
 import WeakCore.TermOverCrProm
 import WeakCore.TermOwnPub
 import WeakCore.TermPoolDefs
@@ -129,8 +130,8 @@ theorem cut_wit {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr d
 
 #print axioms cut_wit
 
-/-- **(ownC (ii)) The owner's cover at a cell the step publishes.** -/
-theorem ownC_pub {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db : Nat → Ts → Res} {i : Nat}
+/-- `ownC_pub` at any guard `G` with `GuardOK G` (`ownC_pub` is its `WinG` instance). -/
+theorem ownC_pubG {G : TermGuardG.Guard} {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db : Nat → Ts → Res} {i : Nat}
     {th : TTh} {r : Memory × List Ts × TTh} {S : AllocLabel → Prop} {ρ : Nat → Nat} {η : TEnv} {cx : Cx}
     {Rf Rs : Res} (pl : Nat → Ts → Res)
     (X : TCtxX p k arch Sp Init MintOK c0 c c' Eg Tot HP HS cr db i th r) (Y : EnvAt p Eg i th (Tot i) S ρ η cx Rf Rs)
@@ -140,26 +141,31 @@ theorem ownC_pub {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr 
     (hEF : EFoot (gOf p k arch c i) (CE η) E' (stOf c.mem c.pairs th) (stOf r.1 r.2.1 r.2.2))
     (hTR : ThInvRE p E' r.2.2 Tot') (hCK : TermPlant.PromCrK E' (stOf r.1 r.2.1 r.2.2) cr' db')
     (hPG : PfrG { gOf p k arch c i with pf := fun l => TermOwnG0Defs.PubAt th l } (CE η) E')
+    (hnL : ∀ L, FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc L → ∀ (t : Ts) (m : Msg), t ∈ r.2.2.promises →
+      c'.mem[t]? = some m → m.loc.label ≠ L)
     {Sj : AllocLabel → Prop} {l : AllocLabel} {cl : Cell}
     (hsto : (Cut (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') i Sj).sto l = some cl)
     (hown : cl.owner = some i)
     (hpf : (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c').pfr l ≠ none)
     (hnone : (CE η).pfr l = none) :
-    TermOverCr.OverCrE (Cut (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') i Sj)
+    TermGuardG.OverCrEG G (Cut (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') i Sj)
       (stOf c'.mem c'.pairs r.2.2) (fun t => cr' t + plStep pl i (stOf r.1 r.2.1 r.2.2) plh t) l cl := by
   classical
+  by_cases hFr : FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc l
+  · -- (Dev) a fresh cell published at creation (`devNew`): no own promise lies there after the step
+    refine ⟨[], ⟨by simp, by simp, fun o tw _ _ hlo _ _ => ?_, by simp, fun t m ht hm hl _ _ => ?_⟩, fun _ hx => by cases hx⟩
+    · obtain ⟨hp1, ⟨m1, hm1, hl1⟩, -⟩ := hlo
+      exact (hnL l hFr tw m1 hp1 hm1 (by rw [hl1])).elim
+    · exact (hnL l hFr t m ht hm hl).elim
   have hE' := cut_wit X Y hEF hTR
   -- the step is a `publish` naming `l`
   have hsto0 : (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c').sto l = some cl := cutSto_sub hsto
   have hown0 : OwnAt (CE η) l := by
-    rcases hEF.2.2.2.2.2.1 l with h | ⟨-, F, -, -, -, hO, -⟩ | ⟨hfr, -, hs⟩
+    rcases hEF.2.2.2.2.2.1 l with h | ⟨-, F, -, -, -, hO, -⟩ | ⟨hfr, -, hs⟩ | ⟨hfr4, -⟩
     · exact absurd (h.trans hnone) hpf
     · exact hO
-    · have e := post_sto_fresh (Eg := Eg) (E' := E')
-        (show FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc l from hfr)
-      have h2 : (Eg.post (gOf p k arch c i) th.nalloc r.2.2.nalloc E').sto l = some cl := hsto0
-      rw [e, hs] at h2
-      cases h2
+    · exact absurd hfr hFr
+    · exact absurd hfr4 hFr
   have hpub : TermOwnG0Defs.PubAt th l := by
     obtain ⟨c1, hc1, -⟩ := hown0
     exact hPG l (by rw [hc1]; exact fun h => by cases h) (fun h => hpf (h.trans hnone))
@@ -220,7 +226,7 @@ theorem ownC_pub {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr 
     intro a h hw; apply h
     obtain ⟨c1, hc1, hor⟩ := hw
     exact ⟨c1, by rw [hstoE] at hc1; exact hc1, hor⟩
-  refine TermOwnCT.overCr_tail hT hPA hnu fun t m ht hm hl hnw hnz => ?_
+  refine TermOwnCT.overCr_tailG hT hPA hnu fun t m ht hm hl hnw hnz => ?_
   -- the old pool credit at `l` is zero
   have hpl0 : (if t ∈ (stOf r.1 r.2.1 r.2.2).promises then pl i t else .zero) = .zero := by
     by_cases hin : t ∈ (stOf r.1 r.2.1 r.2.2).promises
@@ -307,6 +313,30 @@ theorem ownC_pub {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr 
           obtain rfl : us = usS := Option.some.inj hus'
           exact hlowP t' m' ht' hm' hl' h1' h2'
       · exact absurd hz hcz
+
+#print axioms ownC_pubG
+
+/-- **(ownC (ii)) The owner's cover at a cell the step publishes.** -/
+theorem ownC_pub {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db : Nat → Ts → Res} {i : Nat}
+    {th : TTh} {r : Memory × List Ts × TTh} {S : AllocLabel → Prop} {ρ : Nat → Nat} {η : TEnv} {cx : Cx}
+    {Rf Rs : Res} (pl : Nat → Ts → Res)
+    (X : TCtxX p k arch Sp Init MintOK c0 c c' Eg Tot HP HS cr db i th r) (Y : EnvAt p Eg i th (Tot i) S ρ η cx Rf Rs)
+    (hPA : PromAbove (stOf r.1 r.2.1 r.2.2)) (hPT : PoolTag Eg c pl)
+    {Tot' : Res} {cr' db' plh : Ts → Res} {E' : TEnv}
+    {crS : Ts → Res} (hKQ : TermPlant.KeepQRS (CE η) E' (stOf c.mem c.pairs th) (stOf r.1 r.2.1 r.2.2) th crS cr' plh)
+    (hEF : EFoot (gOf p k arch c i) (CE η) E' (stOf c.mem c.pairs th) (stOf r.1 r.2.1 r.2.2))
+    (hTR : ThInvRE p E' r.2.2 Tot') (hCK : TermPlant.PromCrK E' (stOf r.1 r.2.1 r.2.2) cr' db')
+    (hPG : PfrG { gOf p k arch c i with pf := fun l => TermOwnG0Defs.PubAt th l } (CE η) E')
+    (hnL : ∀ L, FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc L → ∀ (t : Ts) (m : Msg), t ∈ r.2.2.promises →
+      c'.mem[t]? = some m → m.loc.label ≠ L)
+    {Sj : AllocLabel → Prop} {l : AllocLabel} {cl : Cell}
+    (hsto : (Cut (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') i Sj).sto l = some cl)
+    (hown : cl.owner = some i)
+    (hpf : (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c').pfr l ≠ none)
+    (hnone : (CE η).pfr l = none) :
+    TermOverCr.OverCrE (Cut (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') i Sj)
+      (stOf c'.mem c'.pairs r.2.2) (fun t => cr' t + plStep pl i (stOf r.1 r.2.1 r.2.2) plh t) l cl :=
+  ownC_pubG (G := TermGuardG.winGg) pl X Y hPA hPT hKQ hEF hTR hCK hPG hnL hsto hown hpf hnone
 
 #print axioms ownC_pub
 

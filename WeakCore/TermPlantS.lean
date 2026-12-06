@@ -462,9 +462,13 @@ theorem CE_withSto_CutS {η : TEnv} {Eg : GEnv} {j : Nat} {S : AllocLabel → Pr
   have h7 : η.seen = S := congrArg TEnv.seen hE
   have h8 : η.box = Eg.box := congrArg TEnv.box hE
   have h9 : η.fp = Eg.fpOf j := congrArg TEnv.fp hE
+  have h10 : η.devOf = Eg.devOf := congrArg TEnv.devOf hE
+  have h11 : η.devLo = Eg.devLo := congrArg TEnv.devLo hE
+  have h12 : η.nDev = Eg.nDev := congrArg TEnv.nDev hE
+  have h13 : η.wal = Eg.wal := congrArg TEnv.wal hE
   unfold Cut
   rw [cutSto_plantS hQ]
-  simp only [CE, TEnv.withSto, plantS, h1, h2, h3, h4, h5, h6, h7, h8, h9]
+  simp only [CE, TEnv.withSto, plantS, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13]
 
 /-! ## (S5) Event-layer helpers -/
 

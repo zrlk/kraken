@@ -44,7 +44,7 @@ theorem writeSuccs_fulfil_writeOk {cx cx' : Ctx} {k : StoreKind} {xcl : Bool} {l
     {tr : Option Time} {extra : View} (h : cx' ∈ writeSuccs A tid iv cx k xcl l v tr extra)
     (hb : ∀ p ∈ cx.prom, p ≤ cx.mem.last) {ts : Time} (hin : ts ∈ cx.prom) (hout : ts ∉ cx'.prom) :
     WriteOk A tid iv cx k l tr extra ts := by
-  rcases (mem_writeSuccs A tid).mp h with ⟨t, -, -, -, -, -, -, hok, rfl⟩ | ⟨-, rfl⟩
+  rcases (mem_writeSuccs A tid).mp h with ⟨t, -, -, -, -, -, -, hwdv, hok, rfl⟩ | ⟨-, rfl⟩
   · by_cases hne : ts = t
     · subst hne; exact hok
     · exact absurd ((List.mem_erase_of_ne hne).mpr hin) hout
@@ -70,7 +70,7 @@ theorem writeSuccs_fulfil_coh {cx cx' : Ctx} {k : StoreKind} {xcl : Bool} {l : L
     {tr : Option Time} {extra : View} (h : cx' ∈ writeSuccs A tid iv cx k xcl l v tr extra)
     (hb : ∀ p ∈ cx.prom, p ≤ cx.mem.last) {ts : Time} (hin : ts ∈ cx.prom) (hout : ts ∉ cx'.prom) :
     cx'.prom = cx.prom.erase ts ∧ cx'.mem = cx.mem ∧ ts ≤ cx'.views.getCoh l := by
-  rcases (mem_writeSuccs A tid).mp h with ⟨t, -, -, -, -, -, -, -, rfl⟩ | ⟨-, rfl⟩
+  rcases (mem_writeSuccs A tid).mp h with ⟨t, -, -, -, -, -, -, hwdv, -, rfl⟩ | ⟨-, rfl⟩
   · by_cases hne : ts = t
     · subst hne
       refine ⟨rfl, rfl, ?_⟩
@@ -120,7 +120,7 @@ theorem relFulfils_pos {P : Params} {A : Arch} {tid : Nat} (hA : A.plainStore �
       fun p hpt hne w hw hwl => ?_⟩
     obtain ⟨hpr, hmem, hcoh⟩ := writeSuccs_fulfil_coh hc hb hin hout
     have h1 := hnd p (by rw [hpr]; exact (List.mem_erase_of_ne hne).mpr hpt) w (by rw [hmem]; exact hw)
-    rw [hwl] at h1
+    rw [Views.deadBound, hwl] at h1
     exact Nat.lt_of_le_of_lt hcoh (Nat.lt_of_le_of_lt (Nat.le_max_left _ _) h1)
   · rw [exec_b_done t.st (hF.at hp (by decide))] at hex; cases hex; simp [EvTree.RelFulfilsLive] at hrf
   · rw [exec_end hF hp] at hex; cases hex
@@ -148,7 +148,10 @@ theorem swp_prepay {P : Params} {A : Arch} {tid : Nat} (hL : SpinLocs P.N P.Lk P
     (Phase.pos hph) hb hrel
   rw [Memory.get?_append_last] at hw'
   obtain rfl := Option.some.inj hw'
-  obtain ⟨wl, wv, wt⟩ := w
+  obtain ⟨wl, wv, wt, Option.none⟩ := w
+  have hwd0 := Thread.RelFulfilsLive.dev_none hrel (Memory.get?_append_last _ _)
+  simp only at hwd0
+  subst hwd0
   simp only at hwl hwv
   subst hwl hwv
   simp only [Phase] at hph
@@ -169,12 +172,12 @@ theorem swp_prepay {P : Params} {A : Arch} {tid : Nat} (hL : SpinLocs P.N P.Lk P
   have hpos : 0 < (r.wr P.Lk).q := hh.2.2.2.2.2.1
   have hlt : ∀ p, (r.wr P.Lk).X p → p.2 < c.mem.last + 1 := fun p hx => Nat.lt_succ_of_le (hLW p hx)
   obtain ⟨R, r', hres, hR0, hGB, hK, hX, hpost, hC', hLk'⟩ := release_split hL hh hm hlt hvw
-  have hR : (g.rel P.Lk).P 0#128 (c.mem.append ⟨P.Lk, 0#128, tid⟩).1 (c.mem.last + 1) R := by
+  have hR : (g.rel P.Lk).P 0#128 (c.mem.append ⟨P.Lk, 0#128, tid, Option.none⟩).1 (c.mem.last + 1) R := by
     rw [hW.1]; exact fun _ => hGB
   obtain ⟨ss, hss, hprod⟩ := Erase.slotsFor E hR
   have hres' : r'.op (Res.prod (ss.map (·.res))) = r.addW P.Lk (0#128, c.mem.last + 1) := by
     rw [hprod]; exact hres
-  have E' := Erase.prepay_exempt (w := ⟨P.Lk, 0#128, wt⟩) E ht trivial (ss := ss) (r' := r')
+  have E' := Erase.prepay_exempt (w := ⟨P.Lk, 0#128, wt, Option.none⟩) E ht trivial (ss := ss) (r' := r')
     (by rw [setRes_self]; exact hpos) hss (by rw [setRes_self]; exact hres')
   rw [setRes_setRes] at E'
   have hgle : g.Le (prepayGhost g P.Lk (c.mem.last + 1) ss) :=

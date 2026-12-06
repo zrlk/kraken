@@ -225,7 +225,7 @@ theorem predU_iff {g : G} {E E' : TEnv} {s s' : St} {a : Address} (hF : EFoot g 
     (hIZ : ∀ l c f, E.pfr l ≠ none ∧ E.ini l ≤ E.rini l → ¬ FreshIn g s.nalloc s'.nalloc l →
       E.sto l = some c → E.pfr l = some f → E'.ini l = E.ini l)
     (hR : PredU E a → ∀ c N e us, E.sto a.label = some c → c.ty = .array (.lit N) e → accs e = some us →
-      E'.rini a.label * nWords us ≤ a.offset) :
+      E'.rini a.label * nWords us ≤ a.offset) (hnA : s'.nalloc ≤ s.nalloc) :
     PredU E a ↔ PredU E' a := by
   obtain ⟨-, -, hsto, -, hini, hpfr, -, -, -, hri, -⟩ := hF
   have hstoF : ∀ l c, E.sto l = some c → E'.sto l = some c := by
@@ -238,10 +238,11 @@ theorem predU_iff {g : G} {E E' : TEnv} {s s' : St} {a : Address} (hF : EFoot g 
     rcases hsto l with e | ⟨hFr, -⟩
     · rw [← e]; exact hc
     · obtain ⟨h0, hp0⟩ := hfr l hFr
-      rcases hpfr l with e2 | ⟨-, -, -, -, -, ⟨c1, hc1, -⟩, -⟩ | ⟨-, -, e2⟩
+      rcases hpfr l with e2 | ⟨-, -, -, -, -, ⟨c1, hc1, -⟩, -⟩ | ⟨-, -, e2⟩ | ⟨hF4, -⟩
       · exact absurd (e2.trans hp0) hp
       · rw [h0] at hc1; cases hc1
       · rw [e2] at hc; cases hc
+      · obtain ⟨j, h1, h2, -⟩ := hF4; omega
   have hstoB0 : ∀ l c, E'.sto l = some c → E.pfr l ≠ none → E.sto l = some c := by
     intro l c hc hp
     rcases hsto l with e | ⟨hFr, -⟩
@@ -339,11 +340,9 @@ theorem item_piece {E : TEnv} {s : St} {l : AllocLabel} {cl : Cell} {cr : Ts →
     TermPiece.nword_piece hsto0 hP hus h1 h2 (by rw [← hloc]; exact hnw)⟩
 #print axioms TermOverCrA3.item_piece
 
-/-- **The own cover at an own-path op, abstract form.**  The kept items are those away from the
-discharged promises (`NFi`); a unit in a piece holding a discharged promise is re-pinned (`hRC`,
-via `FulP`'s whole-piece discharge `hFP`); every other unit keeps its old window and overtaking
-(`hUK`). -/
-theorem cover_core {E E' : TEnv} {s s' : St} {l : AllocLabel} {cl : Cell} {crA cr0 crB : Ts → Res}
+/-- `cover_core` at any guard `G` with `GuardOK G` (`cover_core` is its `WinG` instance). -/
+theorem cover_coreG {G : TermGuardG.Guard} (hGd : TermGuardG.GuardOK G)
+    {E E' : TEnv} {s s' : St} {l : AllocLabel} {cl : Cell} {crA cr0 crB : Ts → Res}
     {Gs : List TermPiece.CrIt} {RS : List (AllocLabel × Cell × TermPiece.CrIt)} {Tg : Prop}
     (hmem : s'.mem = s.mem) (hsub : ∀ t, t ∈ s'.promises → t ∈ s.promises)
     (hcpl : Ty.coupledOKIn [] cl.ty = true) (hni : noIallV cl.ty = true)
@@ -352,7 +351,7 @@ theorem cover_core {E E' : TEnv} {s s' : St} {l : AllocLabel} {cl : Cell} {crA c
       E.pfr m.loc.label ≠ none → InitR E cl m.loc.label m.loc.offset)
     (hsto : E'.sto l = E.sto l) (hpfe : E'.pfr l = E.pfr l) (htid : E'.tid = E.tid) (hfpe : E'.fp = E.fp)
     (hV : ∀ S ws R0, ValOfR E S ws R0 → ValOfR E' S ws R0)
-    (hL : TermOverCr.OverCrL E s crA l cl (TermOverCr.WinG E s l) Gs) (hHL : TermOverCr.HolderLow s l Gs)
+    (hL : TermOverCr.OverCrL E s crA l cl (G E s l cl) Gs) (hHL : TermOverCr.HolderLow s l Gs)
     (hRS : TermPiece.RepinQh E' s' RS)
     (hcrE : ∀ t, crB t = cr0 t + TermPiece.rpSum RS t)
     (hle0 : ∀ t, cr0 t ≤ crA t)
@@ -363,7 +362,7 @@ theorem cover_core {E E' : TEnv} {s s' : St} {l : AllocLabel} {cl : Cell} {crA c
         q ≤ m.loc.offset → m.loc.offset < q + nWords usS → ∀ o th0, q ≤ o → o < q + nWords usS →
           TermPlant.LowOwn s ⟨l, o⟩ th0 → th0 ∉ s'.promises)
     (hRC : Tg → ∀ o th0 tw, ¬ VisU E ⟨l, o⟩ → TermPlant.LowOwn s ⟨l, o⟩ th0 → th0 ∉ s'.promises →
-      TermPlant.LowOwn s' ⟨l, o⟩ tw → TermPlant.OverT E' s' ⟨l, o⟩ tw → TermOverCr.WinG E' s' l o tw →
+      TermPlant.LowOwn s' ⟨l, o⟩ tw → TermPlant.OverT E' s' ⟨l, o⟩ tw → G E' s' l cl o tw →
       (∃ q S usS, TermPiece.Piece cl.ty q S ∧ accs S = some usS ∧ q ≤ o ∧ o < q + nWords usS) →
       ∃ y ∈ RS, y.1 = l ∧ TermPiece.CrCov y.2.2 o)
     (hPc : ∀ t m, t ∈ s.promises → s.mem[t]? = some m → m.loc.label = l →
@@ -371,7 +370,7 @@ theorem cover_core {E E' : TEnv} {s s' : St} {l : AllocLabel} {cl : Cell} {crA c
         m.loc.offset < q + nWords usS)
     (hUK : ∀ a : Address, (∀ t m, t ∈ s.promises → t ∉ s'.promises → s.mem[t]? = some m → m.loc ≠ a) →
       s'.vs.coh a ≤ s.vs.coh a ∧ (PredU E a ↔ PredU E' a)) :
-    ∃ Gs', TermOverCr.OverCrL E' s' crB l cl (TermOverCr.WinG E' s' l) Gs' ∧ TermOverCr.HolderLow s' l Gs' := by
+    ∃ Gs', TermOverCr.OverCrL E' s' crB l cl (G E' s' l cl) Gs' ∧ TermOverCr.HolderLow s' l Gs' := by
   classical
   obtain ⟨hnd, hit, -⟩ := id hL
   -- an item whose holder survives is away from the discharged promises (`FulP`)
@@ -391,7 +390,7 @@ theorem cover_core {E E' : TEnv} {s s' : St} {l : AllocLabel} {cl : Cell} {crA c
   have hmemK : ∀ x, x ∈ Gs.filter (fun x => decide (NFi s s' l x)) ↔ x ∈ Gs ∧ NFi s s' l x :=
     fun x => by rw [List.mem_filter, decide_eq_true_iff]
   have hGk : (Gs.filter (fun x => decide (NFi s s' l x))).Sublist Gs := by apply List.filter_sublist
-  refine overCr_ownopH hmem hsub (G' := TermOverCr.WinG E' s' l) (Gn := []) (RS := RS) (cr0 := cr0)
+  refine overCr_ownopH hmem hsub (G' := G E' s' l cl) (Gn := []) (RS := RS) (cr0 := cr0)
     hcpl hni hsto0 hpf hpi hsto hV ?_ hL hGk ?_ ?_ ?_
     (fun _ h => absurd h List.not_mem_nil) (fun _ h => absurd h List.not_mem_nil) hRS
     (fun t => by rw [hcrE t]; exact Res.le_refl _) ?_ ?_ ?_ ?_ ?_
@@ -479,13 +478,8 @@ theorem cover_core {E E' : TEnv} {s s' : St} {l : AllocLabel} {cl : Cell} {crA c
         exact hY ⟨t, m, ht, hn, hm, el, q, S, usS, hP, hus, h1, h2, by omega, by omega⟩
       obtain ⟨hcoh, hpu⟩ := hUK ⟨l, o⟩ hnfo
       have hFa : ∀ o', FpAt E' ⟨l, o'⟩ = FpAt E ⟨l, o'⟩ := fun o' => FpAt_congr hsto htid hpfe hfpe
-      refine .inl ⟨hnfo, hvE, ⟨fun t m hm hl ht => ?_, fun t m ht hm hl => ?_⟩, ?_, fun x hx hc => ?_⟩
-      · rcases hg.1 t m (by rw [hmem]; exact hm) hl ht with h | h
-        · exact .inl (hsub t h)
-        · refine .inr ?_
-          rw [hl] at h ⊢
-          exact Nat.le_trans h hcoh
-      · exact hg.2 t m (by rw [hFa]; exact ht) (by rw [hmem]; exact hm) hl
+      refine .inl ⟨hnfo, hvE, hGd.back (fun t _ => by rw [hmem]) hsub hcoh
+        (fun t _ ht _ _ => by rw [hFa]; exact ht) hg, ?_, fun x hx hc => ?_⟩
       · obtain ⟨t, m, hlt, hm, hl, hnot⟩ := hov
         refine ⟨t, m, hlt, by rw [← hmem]; exact hm, hl, fun hin => hnot ?_⟩
         have hm0 : s.mem[t]? = some m := by rw [← hmem]; exact hm
@@ -533,27 +527,65 @@ theorem cover_core {E E' : TEnv} {s s' : St} {l : AllocLabel} {cl : Cell} {crA c
       rw [h0, Res.zero_apply] at h1
       rw [Res.zero_apply]
       omega
+#print axioms TermOverCrA3.cover_coreG
+
+/-- **The own cover at an own-path op, abstract form.**  The kept items are those away from the
+discharged promises (`NFi`); a unit in a piece holding a discharged promise is re-pinned (`hRC`,
+via `FulP`'s whole-piece discharge `hFP`); every other unit keeps its old window and overtaking
+(`hUK`). -/
+theorem cover_core {E E' : TEnv} {s s' : St} {l : AllocLabel} {cl : Cell} {crA cr0 crB : Ts → Res}
+    {Gs : List TermPiece.CrIt} {RS : List (AllocLabel × Cell × TermPiece.CrIt)} {Tg : Prop}
+    (hmem : s'.mem = s.mem) (hsub : ∀ t, t ∈ s'.promises → t ∈ s.promises)
+    (hcpl : Ty.coupledOKIn [] cl.ty = true) (hni : noIallV cl.ty = true)
+    (hsto0 : E.sto l = some cl) (hpf : E.pfr l ≠ none)
+    (hpi : ∀ t m, t ∈ s.promises → s.mem[t]? = some m → ∀ cl, E.sto m.loc.label = some cl →
+      E.pfr m.loc.label ≠ none → InitR E cl m.loc.label m.loc.offset)
+    (hsto : E'.sto l = E.sto l) (hpfe : E'.pfr l = E.pfr l) (htid : E'.tid = E.tid) (hfpe : E'.fp = E.fp)
+    (hV : ∀ S ws R0, ValOfR E S ws R0 → ValOfR E' S ws R0)
+    (hL : TermOverCr.OverCrL E s crA l cl (TermOverCr.WinG E s l) Gs) (hHL : TermOverCr.HolderLow s l Gs)
+    (hRS : TermPiece.RepinQh E' s' RS)
+    (hcrE : ∀ t, crB t = cr0 t + TermPiece.rpSum RS t)
+    (hle0 : ∀ t, cr0 t ≤ crA t)
+    (hKeep : ∀ t m, t ∈ s'.promises → s.mem[t]? = some m → m.loc.label = l → ¬ WordUnit E m.loc →
+      crA t ≤ cr0 t)
+    (hFP : ∀ t m, t ∈ s.promises → t ∉ s'.promises → s.mem[t]? = some m → m.loc.label = l →
+      ¬ WordUnit E m.loc → Tg ∧ ∀ q S usS, TermPiece.Piece cl.ty q S → accs S = some usS →
+        q ≤ m.loc.offset → m.loc.offset < q + nWords usS → ∀ o th0, q ≤ o → o < q + nWords usS →
+          TermPlant.LowOwn s ⟨l, o⟩ th0 → th0 ∉ s'.promises)
+    (hRC : Tg → ∀ o th0 tw, ¬ VisU E ⟨l, o⟩ → TermPlant.LowOwn s ⟨l, o⟩ th0 → th0 ∉ s'.promises →
+      TermPlant.LowOwn s' ⟨l, o⟩ tw → TermPlant.OverT E' s' ⟨l, o⟩ tw → TermOverCr.WinG E' s' l o tw →
+      (∃ q S usS, TermPiece.Piece cl.ty q S ∧ accs S = some usS ∧ q ≤ o ∧ o < q + nWords usS) →
+      ∃ y ∈ RS, y.1 = l ∧ TermPiece.CrCov y.2.2 o)
+    (hPc : ∀ t m, t ∈ s.promises → s.mem[t]? = some m → m.loc.label = l →
+      ∃ q S usS, TermPiece.Piece cl.ty q S ∧ accs S = some usS ∧ q ≤ m.loc.offset ∧
+        m.loc.offset < q + nWords usS)
+    (hUK : ∀ a : Address, (∀ t m, t ∈ s.promises → t ∉ s'.promises → s.mem[t]? = some m → m.loc ≠ a) →
+      s'.vs.coh a ≤ s.vs.coh a ∧ (PredU E a ↔ PredU E' a)) :
+    ∃ Gs', TermOverCr.OverCrL E' s' crB l cl (TermOverCr.WinG E' s' l) Gs' ∧ TermOverCr.HolderLow s' l Gs' :=
+  cover_coreG TermGuardG.guardOK_winG hmem hsub hcpl hni hsto0 hpf hpi hsto hpfe htid hfpe hV hL hHL hRS hcrE
+    hle0 hKeep hFP hRC hPc hUK
 #print axioms TermOverCrA3.cover_core
 
-/-- **(M5) The own cover at the own-path op kinds**: the real count not rising over an untouched
-predicted unit is `KeepQRSB`'s `RcKeepP` conjunct; the re-pin cover is its `RepinCovSB`
-(no `bufInit`-at-`rc` exclusion). -/
-theorem openOverCrOwnA_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {MintOK : Res → Prop}
-    {c0 : Cfg} :
-    OpenOverCrOwnA p k arch Sp Init MintOK c0 := by
+/-- `openOverCrOwnA_of` at any guard `G` with `GuardOK G` (`openOverCrOwnA_of` is its `WinG` instance). -/
+theorem openOverCrOwnAG_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {MintOK : Res → Prop}
+    {c0 : Cfg} {G : TermGuardG.Guard} (hGd : TermGuardG.GuardOK G) :
+    OpenOverCrOwnKG p k arch Sp Init MintOK c0 G KindA := by
   intro c c' Eg Tot HP HS cr db i th r S ρ η cx Rf Rs pl X Y hK hPA hG hPT crS hQ Tot' H' C F cr' db' plh Gd E' hBi hKQ hIZ hOF
-    hF hSO hRE hMI hMH hPC hMS hDr hineq hplp hplk hPfr Sj l cl hs ho hp
+    hF hSO hRE hMI hMH hPC hMS hDr hineq hplp hplk hPfr _hnL Sj l cl hs ho hp
   -- the post-step cut is `E'` (Common leaf): move the goal there
   have hcut := TermOverCrOwnCommon.cutT_self X Y hF hRE
   rw [TermOverCrOwnCommon.cutT_sto hcut] at hs
   rw [TermOverCrOwnCommon.cutT_pfr hcut] at hp
-  refine (TermOverCrOwnCommon.overCrE_cutT hcut Sj).2 ?_
+  refine (TermOverCrOwnCommon.overCrEG_cutT hGd hcut Sj).2 ?_
   rw [X.e1, X.e2]
   -- the stepper's re-pin hand-off
   obtain ⟨cr0, RSc, RSh, hKq, hcr', hQU, -, hQh, -, hplh, -, -, hcovS, hFul, hRK, -⟩ := hKQ
   -- the old frontier at `l` is the new one: KindA terms are no `publish` (`PfrG` at `PubAt th`)
+  have hna : r.2.2.nalloc = th.nalloc := by
+    refine TermNallocF.tstep_nallocEq X.hr ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
+      (intros; first | (intro ht; have h1 := hK.1; rw [ht] at h1; simp [TermPiece.opAtomP] at h1) | (rename_i ht; have h1 := hK.1; rw [ht] at h1; simp [TermPiece.opAtomP] at h1))
   have hold : (CE η).sto l = some cl ∧ (CE η).pfr l = E'.pfr l := by
-    refine TermOverCrOwnCommon.old_of_newP X Y hF hPfr ?_ hs hp
+    refine TermOverCrOwnCommon.old_of_newP X Y hF hPfr ?_ hs hp (.inl hna)
     rintro ⟨a, rt, ws, ad, ⟨y, e, ht⟩ | ⟨r', pn, tn, e, ht⟩ | ⟨y, r', e, ht⟩, -⟩ <;>
       (have h1 := hK.1; rw [ht] at h1; simp [TermPiece.opAtomP] at h1)
   have hnp : ∀ x a e, th.term ≠ .let_ x (.publish a) e := by
@@ -572,7 +604,7 @@ theorem openOverCrOwnA_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : 
     rw [ht] at h1
     simp [TermPiece.opAtomP] at h1
   -- the pre-state's cover at `l`
-  have hpre := TermOverCrOwnCommon.pre_overCrE (pl := pl) X Y hG hold.1 ho
+  have hpre := TermOverCrOwnCommon.pre_overCrEG (pl := pl) X Y hG hold.1 ho
     (by rw [hold.2]; exact hp)
   obtain ⟨S0, ρ0, η0, cx0, Rf0, Rs0, hCE0, -, -, -, -, -, -, -, hm0, -, hC0⟩ :=
     (X.inv.thr i th X.hth).env X.inv.clo
@@ -694,12 +726,12 @@ theorem openOverCrOwnA_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : 
     have hRC : TermPiece.OpTgtP th l → ∀ o th0 tw, ¬ VisU (CE η) ⟨l, o⟩ →
         TermPlant.LowOwn (stOf c.mem c.pairs th) ⟨l, o⟩ th0 → th0 ∉ (stOf r.1 r.2.1 r.2.2).promises →
         TermPlant.LowOwn (stOf r.1 r.2.1 r.2.2) ⟨l, o⟩ tw → TermPlant.OverT E' (stOf r.1 r.2.1 r.2.2) ⟨l, o⟩ tw →
-        TermOverCr.WinG E' (stOf r.1 r.2.1 r.2.2) l o tw →
+        G E' (stOf r.1 r.2.1 r.2.2) l cl o tw →
         (∃ q S usS, TermPiece.Piece cl.ty q S ∧ accs S = some usS ∧ q ≤ o ∧ o < q + nWords usS) →
         ∃ y ∈ RSc ++ RSh, y.1 = l ∧ TermPiece.CrCov y.2.2 o :=
       fun htg o th0 tw h4 h5 h6 h7 h8 h9 h10 =>
         repinCov_full hcovS l htg cl o th0 tw hold.1 hown
-          (by rw [hold.2]; exact hp) h4 h5 h6 h7 h8 h9 h10
+          (by rw [hold.2]; exact hp) h4 h5 h6 h7 h8 (hGd.win h9) h10
     -- every own promise at `l` lies in a piece (`PromTyAOK`)
     have hPc : ∀ t m, t ∈ (stOf c.mem c.pairs th).promises → (stOf c.mem c.pairs th).mem[t]? = some m →
         m.loc.label = l → ∃ q S usS, TermPiece.Piece cl.ty q S ∧ accs S = some usS ∧ q ≤ m.loc.offset ∧
@@ -736,7 +768,7 @@ theorem openOverCrOwnA_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : 
         (stOf r.1 r.2.1 r.2.2).vs.coh a ≤ (stOf c.mem c.pairs th).vs.coh a ∧ (PredU (CE η) a ↔ PredU E' a) := by
       intro a ha
       refine ⟨?_, predU_iff hF hfrE (fun l hs hne => hnPub l (hPfr l hs hne))
-        (fun l c f hz hnF hc hf => (hIZ l c f hz hnF hc hf).1) (hRc a ha)⟩
+        (fun l c f hz hnF hc hf => (hIZ l c f hz hnF hc hf).1) (hRc a ha) (Nat.le_of_eq hna)⟩
       have hm1 : s1.mem = (stOf c.mem c.pairs th).mem := by rw [← e1]; exact hmem
       have h := TermUnitKeepC.LS_cohKeep hLS (MemInv_nodup hm0) hm1 a (fun t m ht hn hm => by
         rw [← e4] at hn
@@ -744,11 +776,20 @@ theorem openOverCrOwnA_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : 
       show r.2.2.vs.coh a ≤ th.vs.coh a
       rw [e3]
       exact Nat.le_of_eq h
-    exact cover_core (crA := fun t => cr i t + pl i t)
+    exact cover_coreG hGd (crA := fun t => cr i t + pl i t)
       (cr0 := fun t => cr0 t + (if t ∈ (stOf r.1 r.2.1 r.2.2).promises then pl i t else .zero))
       (crB := fun t => cr' t + plStep pl i (stOf r.1 r.2.1 r.2.2) plh t)
       hmem hsub hcpl hni hold.1 (by rw [hold.2]; exact hp) hpi hsto hold.2.symm hF.2.1 hF.2.2.2.2.2.2.2.2.1
       hV hL hHL hRS hcrE hle0 hKeep hFP hRC hPc hUK
+#print axioms TermOverCrA3.openOverCrOwnAG_of
+
+/-- **(M5) The own cover at the own-path op kinds**: the real count not rising over an untouched
+predicted unit is `KeepQRSB`'s `RcKeepP` conjunct; the re-pin cover is its `RepinCovSB`
+(no `bufInit`-at-`rc` exclusion). -/
+theorem openOverCrOwnA_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {MintOK : Res → Prop}
+    {c0 : Cfg} :
+    OpenOverCrOwnA p k arch Sp Init MintOK c0 :=
+  openOverCrOwnAG_of TermGuardG.guardOK_winG
 #print axioms TermOverCrA3.openOverCrOwnA_of
 
 end TermOverCrA3

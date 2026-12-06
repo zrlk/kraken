@@ -1,0 +1,18 @@
+Promises.Thread.vs : Promises.Thread → WeakMem.VState
+Promises.stepFence : Promises.Thread → WeakMem.Fence → Promises.Thread
+TermRun.St : Type
+TermRun.St.mem : TermRun.St → WeakMem.Memory
+TermRun.St.nalloc : TermRun.St → Nat
+TermRun.St.pairs : TermRun.St → List WeakMem.Ts
+TermRun.St.promises : TermRun.St → List WeakMem.Ts
+TermRun.St.undefs : TermRun.St → Nat
+TermRun.Word : Type
+TermRun.cst : WeakMem.Val → TermRun.Word
+TermRun.fenceS : TermRun.St → WeakMem.Fence → TermRun.St
+  := fun s f =>
+  have w := TermRun.cst (WeakMem.Val.num 0);
+  { mem := s.mem, pairs := s.pairs, vs := (Promises.stepFence (TermRun.mth s w w w) f).vs, promises := s.promises,
+    nalloc := s.nalloc, undefs := s.undefs }
+TermRun.mth : TermRun.St → TermRun.Word → TermRun.Word → TermRun.Word → Promises.Thread
+WeakMem.Fence : Type
+WeakMem.Val.num : Nat → WeakMem.Val

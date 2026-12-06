@@ -234,7 +234,15 @@ theorem injM_vful (g : G) (s : St) (t : Ty) (j : Nat) (p : List Word) :
 set_option maxHeartbeats 400000 in
 theorem evalOp_vful (g : G) (env : Env) (σs : List Ty) (s : St) (op : Op) :
     ∀ r ∈ evalOp g env σs s op, VFul s r.1 := by
-  cases op <;> simp only [evalOp]
+  cases op
+  case devNew =>
+    intro r h
+    rcases evalOp_devNew h with rfl | ⟨_, _, _, _, -, -, -, hx, rfl⟩ | ⟨_, _, _, -, -, -, rfl | rfl⟩
+    · exact VFul.refl' _
+    · exact VFul.trans (alloc_vful hx) (fenceS_vful _ _)
+    · exact VFul.refl' _
+    · exact VFul.trans (allocBuf_vful _ _ _ _) (fenceS_vful _ _)
+  all_goals simp only [evalOp]
   all_goals crushVF
   all_goals first
     | exact VFul.trans (projM_vful _ _ _ _ _ (by assumption)) (injM_vful _ _ _ _ _ _ (by assumption))

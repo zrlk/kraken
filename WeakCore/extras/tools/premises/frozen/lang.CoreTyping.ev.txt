@@ -1,0 +1,11 @@
+CoreLang.Idx : Type
+CoreTyping.Val : Type
+CoreTyping.ev : CoreTyping.Val → CoreLang.Idx → Nat
+  eq_def ∀ (ρ : CoreTyping.Val) (x : CoreLang.Idx),
+  CoreTyping.ev ρ x =
+    match x with
+    | CoreLang.Idx.lit n => n
+    | CoreLang.Idx.var k => ρ k
+    | i.add j => CoreTyping.ev ρ i + CoreTyping.ev ρ j
+    | i.sub j => CoreTyping.ev ρ i - CoreTyping.ev ρ j
+    | CoreLang.Idx.smul n i => n * CoreTyping.ev ρ i

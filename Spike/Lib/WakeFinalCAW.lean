@@ -38,6 +38,8 @@ import Spike.Lib.WakeHG
 import Spike.Lib.WakeHPre
 import Spike.Lib.A64WakeCode
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeFinalCAW
 
 open CoreLang CoreTerm
@@ -59,10 +61,11 @@ variable {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.A64.Out} {Λ0 : 
   (frM : Entry → TermRun.Frame) (inv0 : Entry → FragS isaLSE2)
   (inv1 : Entry → WeakMem.AllocLabel → Nat → Nat → FragS isaLSE2)
 
+variable (lbs) in
 /-- **wake's pre-spawn data at entry `E`**: `wakeD` at the levels. -/
 abbrev DW (E : Entry) : WakeO.OData :=
-  WakeOD.wakeD hp i E (cT E) DtW (ls0 E) (W0W hp i E DtW (Ctx E) (ls0 E) (frM E)) (inv0 E)
-    (W1W hp i E DtW (Ctx E) (ls0 E)) (inv1 E)
+  WakeOD.wakeD lbs hp i E (cT E) DtW (ls0 E) (W0W lbs hp i E DtW (Ctx E) (ls0 E) (frM E)) (inv0 E)
+    (W1W lbs hp i E DtW (Ctx E) (ls0 E)) (inv1 E)
 
 set_option hygiene false in
 /-- The layout of `ofPlaceW`. -/
@@ -70,7 +73,10 @@ local notation "Ly" => RuntimeLayout.ofPlaceW hp i
 
 set_option hygiene false in
 /-- `DW` at the entry `E`. -/
-local notation "DE" => DW hp i cT ls0 Ctx frM inv0 inv1 E
+local notation "DE" => DW lbs hp i cT ls0 Ctx frM inv0 inv1 E
+
+set_option hygiene false in
+local notation "DEₛ" => DW Spike.Lib.WakeT1.wakeLbs hp i cT ls0 Ctx frM inv0 inv1 E
 
 set_option hygiene false in
 /-- The entry's marks. -/
@@ -79,8 +85,9 @@ local notation "μE" => (target (kernel 2) E).marks SccCertificate.asm (Ly).Λ
 set_option hygiene false in
 /-- The pre-spawn relation at `DW`. -/
 local notation "R1W" => fun E d s => WakeO.R1O arch (Ly).Λ ((target (kernel 2) E).marks SccCertificate.asm (Ly).Λ)
-  (DW hp i cT ls0 Ctx frM inv0 inv1 E) d s ∧ VPriv (Ly).Λ E d
+  (DW lbs hp i cT ls0 Ctx frM inv0 inv1 E) d s ∧ VPriv (Ly).Λ E d
 
+variable (lbs) in
 /-- **The premises left open at `DW`**, per entry: the segment `h0`,
 take facts and start `hst`; the segment `h1` and state after the `clone`
 (`hpost`, `A64WakeWcSeg.ClonePost`); the counter row `hctr0`; the box store
@@ -96,8 +103,8 @@ structure OpenW (arch : WeakMem.Arch) (M : WakeM0.MSide (ιR hp i)) (r0 r1 : ιR
   h1t : Spike.Lib.A64.Flow.WakeWc.H1Take (Ly) (WakeOSide.aW hp i E) (inv1 E)
   h1o : Spike.Lib.A64.Flow.WakeWc.H1TakeOwn (Ly) (WakeOSide.aW hp i E) (inv1 E)
   hst : inv0 E (threadAt E (Ly).Λ.code.lo o.prog (loadSyms (Ly).Λ o.secs.rodata))
-    ⟨Spike.Lib.WakePreAsm.wakeTh0.term, Spike.Lib.WakePreAsm.wakeTh0.env, none⟩
-    Spike.Lib.WakePreAsm.wakeTh0.stack
+    ⟨(Spike.Lib.WakePreAsm.wakeTh0 lbs).term, (Spike.Lib.WakePreAsm.wakeTh0 lbs).env, none⟩
+    (Spike.Lib.WakePreAsm.wakeTh0 lbs).stack
   hctr0 : ∀ s c fs, inv0 E s c fs → Ctx E s c fs → WrAt s (DE).ar.ctrLoc →
     ∀ c' fs', FrameRun wakeSrc (c, fs) (c', fs') → abi.atSys s = false →
     CtrRow (msOfA (Ly).Λ μE (DE).rd (DE).G (DE).own (DE).ar (I2 (DE).ar (DE).L0 (DE).ls0 (DE).inv0 (DE).inv1) (DE).L0 (DE).ls0 fs')
@@ -111,22 +118,22 @@ structure OpenW (arch : WeakMem.Arch) (M : WakeM0.MSide (ιR hp i)) (r0 r1 : ιR
       s c'
   /-- main's state after the `clone`, from `h1`/`inv1` (`A64WakeWcSeg.hpc_of`'s `hpost`). -/
   hpost : ∀ d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q,
-    SpawnPrem (QG hp i arch (R1W E) (WakeAssemblyR.μR hp i) M r0 r1) (Ly).Λ SccCertificate.asm E 0 d s th
+    SpawnPrem (QG lbs hp i arch (R1W E) (WakeAssemblyR.μR hp i) M r0 r1) (Ly).Λ SccCertificate.asm E 0 d s th
       stack tls r →
     (wakeS arch).Run s [] s' →
-    PreR hp i arch (R1W E) (WakeAssemblyR.μR hp i) M r0 r1 d th stack s s' w s0 s1 lbl lsize ts j own₀ T S l pT
+    PreR lbs hp i arch (R1W E) (WakeAssemblyR.μR hp i) M r0 r1 d th stack s s' w s0 s1 lbl lsize ts j own₀ T S l pT
       w1 w2 ty1 r0' X q →
     ∃ c J t, Spike.Lib.A64.Flow.WakeWc.ClonePost (Ly) (endR hp i) J t th.st c
   /-- the clone's facts at `PreJAH`'s witnesses (`WakeHPre.hpre_of`'s `hCl`). -/
   hCl : ∀ d s th stack tls r (th0 : TermRun.TTh) (lbl : Lbl) (lsize : Lsize) (ts : Nat → Option Nat)
       (hd : Option (Nat × TermRun.Word)),
-    SpawnPrem (QG hp i arch (R1W E) (WakeAssemblyR.μR hp i) M r0 r1) (Ly).Λ SccCertificate.asm E 0 d s th
+    SpawnPrem (QG lbs hp i arch (R1W E) (WakeAssemblyR.μR hp i) M r0 r1) (Ly).Λ SccCertificate.asm E 0 d s th
       stack tls r →
     d.1.threads = #[th] → s.ths = #[th0] → th0.σs = [] → th0.promises = [] →
     I2 (DE).ar (DE).L0 (DE).ls0 (DE).inv0 (DE).inv1 lbl lsize th.st ⟨th0.term, th0.env, hd⟩ th0.stack →
     HeldOk2 (Ly).Λ (DE).r0 (DE).r1 th.st d.2.held → Inv1 (Ly).Λ lbl lsize ts th d.1.mem s.mem →
     ∃ (X : State → Prop) (q : Spike.Lib.A64.Rt.TcbGG),
-      Spike.Lib.WakePreA.ClonePre Spike.Lib.A64.Flow.Worker.Wake.Child.pfxM (Ly).Λ (DE).r0
+      Spike.Lib.WakePreA.ClonePre lbs Spike.Lib.A64.Flow.Worker.Wake.Child.pfxM (Ly).Λ (DE).r0
         (Spike.Lib.A64.Rt.PreChild.r1Of (Ly).lab) X lbl d s ∧
       (∀ st, X st → st.exe = (Ly).exe ∧ st.endPc = endR hp i ∧ st.decls = {}) ∧
       (∀ st, X st → st.st.2 = Spike.Lib.WakePreA.cloneAt Spike.Lib.A64.Flow.Worker.Wake.Child.pfxM (Ly).exe ∧
@@ -149,19 +156,19 @@ theorem wake_finalCA_genW {arch : WeakMem.Arch} {B : Budget} {r0 r1 : ιR hp i �
     (hsub1 : (WakeOSide.r1W hp i).Sub (Ly).Λ.stackPool) (hc : Spike.Lib.A64.Rt.CtrZ o)
     (hnz : WakeOInit.NtZ Λ0 o = true) (hB : B.cells = Scc.Cert.PlaceOK.allocCells)
     /- OPEN: the pre-spawn premises at `DW` -/
-    (hO : ∀ E : Entry, E.Ok (Ly).Λ → OpenW hp i cT ls0 Ctx frM inv0 inv1 arch (WakeAssemblyR.MR hp i hpa) r0 r1 E)
+    (hO : ∀ E : Entry, E.Ok (Ly).Λ → OpenW Spike.Lib.WakeT1.wakeLbs hp i cT ls0 Ctx frM inv0 inv1 arch (WakeAssemblyR.MR hp i hpa) r0 r1 E)
     /- the root's choices: the pre-spawn `cT` a dummy heap word (`WakeHG`), the
     record's ranges the data's -/
     (hcT : ∀ E, cT E = WakeHG.cTW hp i) (hr0 : ∀ w, r0 w = WakeOSide.r0W hp i)
     (hr1 : ∀ w, r1 w = WakeOSide.r1W hp i) :
     CorrectE 2 (wakeS arch) (Ly).Λ B SccCertificate.asm :=
   WakeFinalCAO.wake_finalCA_genO hp i (Ab := WakeOD.AbW hp i) (Ac := WakeOD.AcW hp i)
-    (D := DW hp i cT ls0 Ctx frM inv0 inv1) hpa hwp hd hlo hpin2 hinit2 hwide
+    (D := DW Spike.Lib.WakeT1.wakeLbs hp i cT ls0 Ctx frM inv0 inv1) hpa hwp hd hlo hpin2 hinit2 hwide
     (fun E hE => match hO E hE with
       | ⟨h1, h0, h1t, h1o, hst, hctr0, hnew0, _, _⟩ =>
         WakeOPremI.oPrem_WI hp i arch E (cT E) (ls0 E) (Ctx E) (frM E) (inv0 E) (inv1 E) hpa hwp hd hlo
           hstat hpin2 hsub1 hc hnz hE.1 hB h1 h0 h1t h1o hst hctr0 hnew0)
-    (fun E hE => Spike.Lib.WakeHPre.hpre_of hp i (D := DE) (fun _ _ h => h.1) hr0 hr1
+    (fun E hE => Spike.Lib.WakeHPre.hpre_of hp i (D := DEₛ) (fun _ _ h => h.1) hr0 hr1
       (fun _ _ _ _ _ _ _ _ _ T S pT cw _ _ _ _ _ _ _ _ hm =>
         WakeHG.memInv_gW hp i hpin2 _ (by rw [← hcT E]; exact hm))
       (hO E hE).hCl)
@@ -182,7 +189,7 @@ theorem wake_finalCA_genWP (hp : PlaceW pcfg Λ0 SccCertificate.outLit)
     (hsub1 : (WakeOSide.r1W hp i).Sub (Ly).Λ.stackPool) (hc : Spike.Lib.A64.Rt.CtrZ SccCertificate.outLit)
     (hnz : WakeOInit.NtZ Λ0 SccCertificate.outLit = true) (hB : B.cells = Scc.Cert.PlaceOK.allocCells)
     /- OPEN: the pre-spawn premises at `DW` -/
-    (hO : ∀ E : Entry, E.Ok (Ly).Λ → OpenW hp i cT ls0 Ctx frM inv0 inv1 arch
+    (hO : ∀ E : Entry, E.Ok (Ly).Λ → OpenW Spike.Lib.WakeT1.wakeLbs hp i cT ls0 Ctx frM inv0 inv1 arch
       (WakeAssemblyR.MR hp i (WakeSpawnRP.parsed_outLit hP).1) r0 r1 E)
     /- the root's choices -/
     (hcT : ∀ E, cT E = WakeHG.cTW hp i) (hr0 : ∀ w, r0 w = WakeOSide.r0W hp i)
@@ -230,13 +237,13 @@ example (arch : WeakMem.Arch) (B : Budget) :=
 /-- At the canonical layout with `i := iW`, the start's control is placed at `L0T`. -/
 example (s : State) :
     let Λ := (RuntimeLayout.ofPlaceW WakeFinalCAO.placeW_cert (iW Λc)).Λ
-    PlacedSE Λ (WakeLoadT.L0T Λ) s ⟨WakePreAsm.wakeTh0.term, WakePreAsm.wakeTh0.env, none⟩ [] :=
+    PlacedSE Λ (WakeLoadT.L0T lbs Λ) s ⟨(WakePreAsm.wakeTh0 lbs).term, (WakePreAsm.wakeTh0 lbs).env, none⟩ [] :=
   WakeImmsC0.placedSE_start2W WakeFinalCAO.placeW_cert s
 
 /-- At the canonical layout with `i := iW`, main's control at the box is placed at `L0T`. -/
 example (s : State) :
     let Λ := (RuntimeLayout.ofPlaceW WakeFinalCAO.placeW_cert (iW Λc)).Λ
-    PlacedSE Λ (WakeLoadT.L0T Λ) s WakeC0.c0W [] :=
+    PlacedSE Λ (WakeLoadT.L0T lbs Λ) s (WakeC0.c0W lbs) [] :=
   WakeImmsC0.placedSE_c0WW WakeFinalCAO.placeW_cert s
 
 section Indep

@@ -1,7 +1,7 @@
 /-
 # RWLock — signed transitions, `ifeq` learning, and read shares
 
-Readers–writer items 1–4 (see the `rwlock_implications` notes):
+Readers–writer locks, in four parts:
 1. transitions carry a signed count step `dk`; a negative step is checked as
    `k = k' + |dk|`, so no subtraction appears in the index language;
 2. `ifeq x 0` teaches both branches: `u = 0` in the true branch when `x` is
@@ -22,7 +22,7 @@ open WeakMem (Val)
 
 namespace RWLock
 
-/-! ### Item 1: signed transitions -/
+/-! ### Signed transitions -/
 
 /-- A bare counter that only counts down. -/
 def downP : Proto := ⟨[⟨1, 0, true⟩], [(0, 0, -1)], false, [], [], [], false, false, false, false, false, []⟩
@@ -36,7 +36,7 @@ def downP : Proto := ⟨[⟨1, 0, true⟩], [(0, 0, -1)], false, [], [], [], fal
 #guard !monotone downP
 #guard monotone ⟨[⟨1, 0, true⟩], [(0, 0, 1)], false, [], [], [], false, false, false, false, false, []⟩
 
-/-! ### Item 2: `ifeq x 0` teaches both branches -/
+/-! ### `ifeq x 0` teaches both branches -/
 
 def dcl (name : String) (argTy retTy : Ty) (body : Expr) (idx : List String := []) : Decl :=
   { name := name, idx := idx, arg := "a", argTy := argTy, retTy := retTy, body := body }
@@ -64,7 +64,7 @@ def zero (c : Nat) : Decl := dcl "zero" (.intS (.var 0)) (.intS (.lit 0))
     (lets [("d", .add (v "a") (v "a"))] (.ifeq (v "d") (.lit 0) (.ret (v "d")) (.ret (v "d"))))
     ["n"])) "does not have the return type"
 
-/-! ### Items 3–4: the readers–writer lock
+/-! ### The readers–writer lock
 
 `0` free, `1` writer, `2k+2` for `k+1` readers.  Readers hold `Share r`; the
 writer holds the token.  Reader entry and exit are `cas`es between holding

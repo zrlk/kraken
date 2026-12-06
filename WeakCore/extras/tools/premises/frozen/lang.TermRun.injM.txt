@@ -1,0 +1,40 @@
+CoreLang.Ty : Type
+TermRun.Acc : Type
+TermRun.Acc.one : TermRun.Acc
+TermRun.G : Type
+TermRun.G.arch : TermRun.G → WeakMem.Arch
+TermRun.G.boxFence : TermRun.G → Bool
+TermRun.G.i : TermRun.G → Nat
+TermRun.G.k : TermRun.G → Promises.Knobs
+TermRun.G.lbase : TermRun.G → Nat
+TermRun.G.n : TermRun.G → Nat
+TermRun.St : Type
+TermRun.St.nalloc : TermRun.St → Nat
+TermRun.Word : Type
+TermRun.accs : CoreLang.Ty → Option (List TermRun.Acc)
+TermRun.alloc : Promises.Knobs →
+  WeakMem.Arch →
+    WeakMem.AllocLabel → List TermRun.Acc → List TermRun.Word → TermRun.St → List (TermRun.St × TermRun.Word)
+TermRun.armsOf : CoreLang.Ty → List CoreLang.Ty
+TermRun.cst : WeakMem.Val → TermRun.Word
+TermRun.fenceS : TermRun.St → WeakMem.Fence → TermRun.St
+TermRun.freshLabel : Nat → Nat → Nat → Nat → WeakMem.AllocLabel
+TermRun.injM : TermRun.G → TermRun.St → CoreLang.Ty → Nat → List TermRun.Word → List (TermRun.St × List TermRun.Word)
+  := fun g s t j p =>
+  if TermRun.isBoxed t = true then
+    match (TermRun.armsOf t)[j]?.bind TermRun.accs with
+    | some us =>
+      have lbl := TermRun.freshLabel g.lbase g.n g.i s.nalloc;
+      List.map
+        (fun x =>
+          match x with
+          | (s', pw) => (if g.boxFence = true then TermRun.fenceS s' WeakMem.Fence.st else s', [pw]))
+        (TermRun.alloc g.k g.arch lbl (TermRun.Acc.one :: us) (TermRun.cst (WeakMem.Val.num j) :: p) s)
+    | none => []
+  else TermRun.ol (Option.map (fun x => (s, x)) (TermRun.ofArm t j p))
+TermRun.isBoxed : CoreLang.Ty → Bool
+TermRun.ofArm : CoreLang.Ty → Nat → List TermRun.Word → Option (List TermRun.Word)
+TermRun.ol : {α : Type} → Option α → List α
+WeakMem.AllocLabel : Type
+WeakMem.Fence.st : WeakMem.Fence
+WeakMem.Val.num : Nat → WeakMem.Val

@@ -40,6 +40,12 @@ theorem hlitP_of_heldRetOk {x g : String} {is : List String} {a : At} {ts : List
   | no _ _ _ _ ih =>
     simp only [Scc.Lower.heldRetOk, Bool.and_eq_true] at h
     exact ih h.2
+  | lt => simp [Scc.Lower.heldRetOk] at h
+  | ge => simp [Scc.Lower.heldRetOk] at h
+  | null => simp [Scc.Lower.heldRetOk] at h
+  | nonnull => simp [Scc.Lower.heldRetOk] at h
+  | casOk => simp [Scc.Lower.heldRetOk] at h
+  | casFail => simp [Scc.Lower.heldRetOk] at h
 
 /-- **`hlitP` at `main`'s body** (`hlitP_of_heldRetOk` from `mainRetOk`). -/
 theorem hlitP_of_mainRetOk {p : Prog} (hm : Scc.Lower.mainRetOk p = true) {d : Decl}

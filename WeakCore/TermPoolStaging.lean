@@ -131,8 +131,8 @@ theorem δh_tag (δ : Ts → Res) (cr pl : Nat → Ts → Res) (c c' : Cfg) (Eg'
     exact ⟨j, thj, hji, hj, ht', fun thj' h' => PTag_congr (by show pl j t + δ t = pl j t + _; rw [e]) (hP thj' h')⟩
   · exact absurd (by unfold δh; rw [ite_eq_right hH]) ht
 
--- HOLE(hWbR COVER): the COVER conjunct of `PoolTag`/`PTag` goes
--- here (and in `TermPool.PoolTag`) if route (i) joins this revision.
+-- `PoolTag`'s cover conjunct is `PoolCovUL`; `PTag` has none;
+-- the headline path's upgraded pre-cover is `HWbRUpG WinGA`, from `TermGuardA.hWbRUpGA_of`.
 
 /-- The post-step credits plus pool of a thread step of `i`. -/
 noncomputable def crN (cr pl : Nat → Ts → Res) (i : Nat) (cr' : Ts → Res) (s' : St) (plh dc dh : Ts → Res) :
@@ -144,12 +144,19 @@ freshness at credits plus pool. -/
 structure PoolInv (Init : Res) (MintOK : Res → Prop) (c : Cfg) (Eg : GEnv) (Tot HP : Nat → Res) (HS : Res)
     (cr db pl : Nat → Ts → Res) : Prop where
   tag : PoolTag Eg c pl
-  cov : TermOverCr.OverCrG Eg c (crPl cr pl)
+  cov : TermGuardA.OverCrGA Eg c (crPl cr pl)
   bal : ∃ M, MintOK M ∧
     thSum c.ths.size (fun i => Tot i + pSumAt c i (crPl cr pl i) + HP i) + HS ≤
       Init + M + thSum c.ths.size (fun i => pSumAt c i (db i))
   knet : ∀ key, ExclKey key → KeyNet c Tot HP HS (crPl cr pl) db key
   rid : ∃ rc, RidOK c Tot HP HS (crPl cr pl) db rc
+
+/-- The pool cover at the window guard (`WinGA` is wider than `WinG`). -/
+theorem PoolInv.covW {Init : Res} {MintOK : Res → Prop} {c : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res}
+    {cr db pl : Nat → Ts → Res} (h : PoolInv Init MintOK c Eg Tot HP HS cr db pl) :
+    TermOverCr.OverCrG Eg c (crPl cr pl) := fun i th S hi l cl hs ho hp => by
+  obtain ⟨Gs, hL, hH⟩ := h.cov i th S hi l cl hs ho hp
+  exact ⟨Gs, TermGuardG.overCrL_guard hL fun _ _ hw => .inl hw, hH⟩
 
 /-! ## Monotonicity -/
 
@@ -284,6 +291,47 @@ def fgnCov (p : Prog) (k : Promises.Knobs) (arch : Arch) (Sp : Cfg → Cfg → P
         (crN cr pl i cr' (stOf r.1 r.2.1 r.2.2) plh
           (δc δ cr c c' (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') i)
           (δh δ cr pl c c' (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') i) j) l cl
+
+/-- The pool cover at a cover guard `G` (`OverCrG` with `G` in place of `WinG`). -/
+def OverCrGG (G : TEnv → St → AllocLabel → Cell → Nat → Ts → Prop) (Eg : GEnv) (c : Cfg) (cv : Nat → Ts → Res) : Prop :=
+  ∀ i th (S : AllocLabel → Prop), c.ths[i]? = some th → ∀ l cl, (Cut Eg i S).sto l = some cl →
+    cl.owner = some i → Eg.pfr l ≠ none →
+    ∃ Gs : List (Ts × Nat × Ty × List Word × Res × (Nat → Bool)),
+      TermOverCr.OverCrL (Cut Eg i S) (stOf c.mem c.pairs th) (cv i) l cl (G (Cut Eg i S) (stOf c.mem c.pairs th) l cl) Gs ∧
+      TermOverCr.HolderLow (stOf c.mem c.pairs th) l Gs
+
+/-- `fgnCov` at a cover guard `G` and a side premise `Q Eg c`: pre cover `OverCrGG G`, post cover at `G`. -/
+def fgnCovG (G : TEnv → St → AllocLabel → Cell → Nat → Ts → Prop) (Q : GEnv → Cfg → Prop) (p : Prog) (k : Promises.Knobs) (arch : Arch) (Sp : Cfg → Cfg → Prop) (Init : Res) (MintOK : Res → Prop) (c0 : Cfg) : Prop :=
+  ∀ {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db pl : Nat → Ts → Res} {i : Nat} {th : TTh}
+    {r : Memory × List Ts × TTh} {S : AllocLabel → Prop} {ρ : Nat → Nat} {η : TEnv} {cx : Cx} {Rf Rs : Res}
+    {E' : TEnv} {Tot' HP' HS' C F : Res} {crS cr' db' δ plh : Ts → Res}
+    {Gd : List TermPiece.GdE} {tg : TermPiece.GdE → Option Ts},
+    TCtxX p k arch Sp Init MintOK c0 c c' Eg Tot HP HS cr db i th r → EnvAt p Eg i th (Tot i) S ρ η cx Rf Rs →
+    TOut p (gOf p k arch c i) η (stOf c.mem c.pairs th) th r E' Tot' HP' HS' C F cr' db' Rf Rs (HP i + HS)
+      crS (db i) δ → StepCrQ cr pl i r.2.2.promises crS →
+    Q Eg c → OverCrGG G Eg c (crPl cr pl) → PoolTag Eg c pl →
+    TermPiece.Drop (CE η) (stOf c.mem c.pairs th) Gd →
+    (∀ t, δ t = TermPlant.plantD1 Gd TermPiece.GdE.R tg t) →
+    StepTgt p k arch c c' Eg i th r η cx E' Gd tg →
+    ∀ (j : Nat) (thj : TTh) (Sj : AllocLabel → Prop) (l : AllocLabel) (cl : Cell), j ≠ i →
+      c.ths[j]? = some thj →
+      (Cut (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') j Sj).sto l = some cl → cl.owner = some j →
+      (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c').pfr l ≠ none →
+      ∃ Gs : List (Ts × Nat × Ty × List Word × Res × (Nat → Bool)),
+        TermOverCr.OverCrL (Cut (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') j Sj) (stOf c'.mem c'.pairs thj)
+        (crN cr pl i cr' (stOf r.1 r.2.1 r.2.2) plh
+          (δc δ cr c c' (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') i)
+          (δh δ cr pl c c' (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') i) j) l cl
+          (G (Cut (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') j Sj) (stOf c'.mem c'.pairs thj) l cl) Gs ∧
+        TermOverCr.HolderLow (stOf c'.mem c'.pairs thj) l Gs
+
+/-- `fgnCov` is `fgnCovG` at the window guard with no side premise. -/
+theorem fgnCov_iff {p : Prog} {k : Promises.Knobs} {arch : Arch} {Sp : Cfg → Cfg → Prop} {Init : Res}
+    {MintOK : Res → Prop} {c0 : Cfg} :
+    fgnCov p k arch Sp Init MintOK c0 ↔
+      fgnCovG (fun E s l _ => TermOverCr.WinG E s l) (fun _ _ => True) p k arch Sp Init MintOK c0 :=
+  ⟨fun h => by unfold fgnCovG; unfold fgnCov at h; exact fun X Y Z hS _ hO => h X Y Z hS hO,
+    fun h => by unfold fgnCov; unfold fgnCovG at h; exact fun X Y Z hS hO => h X Y Z hS trivial hO⟩
 
 /-- A pool item with its key bits extended by `K` (at its holder and offset): holder,
 offset, type, words and resource unchanged, bits only grow. -/
@@ -530,9 +578,9 @@ def poolTagP (p : Prog) (k : Promises.Knobs) (arch : Arch) (Sp : Cfg → Cfg →
 structure PoolStaging (p : Prog) (k : Promises.Knobs) (arch : Arch) (Sp : Cfg → Cfg → Prop) (Init : Res) (MintOK : Res → Prop) (c0 : Cfg)
     (plantOf : Cfg → GEnv → Nat → Address → WeakMem.Val → Ts → AllocLabel → Option Ts)
     (plantN : Cfg → GEnv → Nat → Address → WeakMem.Val → Ts → AllocLabel → Nat) : Prop where
-  hOwnA : ownA p k arch Sp Init MintOK c0
-  hOwnC : ownC p k arch Sp Init MintOK c0
-  hFgnCov : fgnCov p k arch Sp Init MintOK c0
+  hOwnA : OpenOverCrOwnKG p k arch Sp Init MintOK c0 TermGuardA.WinGA KindA
+  hOwnC : OpenOverCrOwnKG p k arch Sp Init MintOK c0 TermGuardA.WinGA KindC
+  hFgnCov : fgnCovG TermGuardA.WinGA TermGuardA.OwnCohNoProm p k arch Sp Init MintOK c0
   hF1T : f1T p k arch Sp Init MintOK c0
   hPoolTagOwnT : poolTagOwnT p k arch Sp Init MintOK c0
   hPoolBalT : poolBalT p k arch Sp Init MintOK c0
@@ -547,6 +595,7 @@ end TermPoolStaging
 
 #print axioms TermPoolStaging.poolTag_iff
 #print axioms TermPoolStaging.cr_le_crPl
+#print axioms TermPoolStaging.PoolInv.covW
 #print axioms TermPoolStaging.PoolInv.old
 #print axioms TermPoolStaging.δc_add_δh_le
 #print axioms TermPoolStaging.crShiftP_δc

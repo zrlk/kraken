@@ -125,15 +125,15 @@ structure Hist where
 /-- **The facts of phase `n`** about thread `i`'s accesses in memory `M`
 with views `V`. -/
 def Lv (x o c : BitVec 64) (i : Nat) (M : Memory) (V : Views) (g : TkSt) (h : Hist) : Nat → Prop
-  | 1 => (∃ v, M.read? ⟨x, 4⟩ h.a = some v ∧ lo v = g.t) ∧ M.get? h.a' = some ⟨⟨x, 4⟩, inc g.t, i⟩ ∧
+  | 1 => (∃ v, M.read? ⟨x, 4⟩ h.a = some v ∧ lo v = g.t) ∧ M.get? h.a' = some ⟨⟨x, 4⟩, inc g.t, i, Option.none⟩ ∧
       h.a < h.a' ∧ ∀ ts m, h.a < ts → ts < h.a' → M.get? ts = some m → m.loc = ⟨x, 4⟩ → m.tid = i
   | 2 => (∃ v, M.read? ⟨o, 4⟩ h.s = some v ∧ lo v = g.t) ∧ h.s ≤ V.vrNew ∧ h.s ≤ V.vrOld ∧
       h.s ≤ V.getCoh ⟨o, 4⟩
   | 3 => (∃ v, M.read? ⟨c, 4⟩ h.r = some v ∧ lo v = g.e) ∧ NoWriteInX M ⟨c, 4⟩ h.r h.s ∧ h.s ≤ M.last ∧
       h.r ≤ V.getCoh ⟨c, 4⟩
-  | 4 => M.get? h.w = some ⟨⟨c, 4⟩, inc g.e, i⟩ ∧ h.r < h.w ∧ h.s < h.w ∧ h.w ≤ V.vwOld
+  | 4 => M.get? h.w = some ⟨⟨c, 4⟩, inc g.e, i, Option.none⟩ ∧ h.r < h.w ∧ h.s < h.w ∧ h.w ≤ V.vwOld
   | 5 => (∃ v, M.read? ⟨o, 4⟩ h.q = some v ∧ lo v = g.u) ∧ h.s ≤ h.q ∧ h.q ≤ V.getCoh ⟨o, 4⟩
-  | 6 => M.get? h.o' = some ⟨⟨o, 4⟩, inc g.u, i⟩ ∧ h.q < h.o' ∧ h.w < h.o'
+  | 6 => M.get? h.o' = some ⟨⟨o, 4⟩, inc g.u, i, Option.none⟩ ∧ h.q < h.o' ∧ h.w < h.o'
   | _ => True
 
 /-- The facts of every phase reached, and no forwarding from `o` before the
@@ -222,7 +222,7 @@ theorem Bk.congr {M : Memory} {P : List Time} {g g' : TkSt} {h h' : Hist} (hB : 
 outstanding promise and leaves the promises (fulfil), or `w` is fresh at the
 end of the memory; in both cases `w` becomes a recorded write. -/
 theorem Bk.write {M M' : Memory} {P P' : List Time} {g g' : TkSt} {h h' : Hist} {w : Time} {l : Loc} {v : Val}
-    (hB : Bk i M P g h) (hp : M.Prefix M') (hw : M'.get? w = some ⟨l, v, i⟩)
+    (hB : Bk i M P g h) (hp : M.Prefix M') (hw : M'.get? w = some ⟨l, v, i, Option.none⟩)
     (hnew : ∀ ts, M.last < ts → ts ≤ M'.last → ts = w)
     (hP : (w ∈ P ∧ P' = P.erase w) ∨ (w = M.last + 1 ∧ P' = (P ++ [w]).erase w))
     (hrec : ∀ ts, Rec g' h' ts ↔ Rec g h ts ∨ ts = w) : Bk i M' P' g' h' := by
@@ -255,7 +255,7 @@ theorem Bk.write {M M' : Memory} {P P' : List Time} {g g' : TkSt} {h h' : Hist} 
 
 /-- The frame across a write of thread `i` at `w`. -/
 theorem Fr.write {M0 M M' : Memory} {w : Time} {l : Loc} {v : Val} (hF : Fr i M0 M) (hp : M.Prefix M')
-    (hw : M'.get? w = some ⟨l, v, i⟩) (hnew : ∀ ts, M.last < ts → ts ≤ M'.last → ts = w) : Fr i M0 M' := by
+    (hw : M'.get? w = some ⟨l, v, i, Option.none⟩) (hnew : ∀ ts, M.last < ts → ts ≤ M'.last → ts = w) : Fr i M0 M' := by
   refine ⟨hF.1.trans hp, fun ts m h0 hg => ?_⟩
   by_cases hts : ts ≤ M.last
   · exact hF.2 ts m h0 (get?_down hp hts hg)

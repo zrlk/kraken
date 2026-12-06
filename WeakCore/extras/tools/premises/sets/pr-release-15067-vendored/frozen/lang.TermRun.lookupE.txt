@@ -1,0 +1,5 @@
+CoreLang.Ty : Type
+TermRun.Env : Type
+TermRun.Word : Type
+TermRun.lookupE : TermRun.Env → String → Option (CoreLang.Ty × List TermRun.Word)
+  := fun env x => Option.map (fun x => x.snd) (List.find? (fun x_1 => x_1.fst == x) env)

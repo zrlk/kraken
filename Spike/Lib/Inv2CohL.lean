@@ -90,6 +90,42 @@ theorem writeSuccs_cohL {xr : View} {c : Ctx} {iv' : InstrViews} {k : StoreKind}
       · rename_i hl; rw [hl] at this; exact Nat.le_trans this (Nat.le_max_left _ _)
       · exact this
 
+theorem devSuccs_cohL {c : Ctx} {op : DevOp} {pr : BitVec 64} {l : Loc} {vals : List Val} {v : Val}
+    {c' : Ctx} (h : (v, c') ∈ devSuccs A tid iv c op pr l vals) : CohStepL L c c' := by
+  intro h1
+  rcases ((mem_devSuccs_iff A tid iv).mp h).2 with ⟨t, -, hg, -, rfl⟩ | ⟨-, rfl⟩
+  · intro k' w hk hL hp
+    show k' ≤ (afterDev iv c (op.prof A) pr l v t true).views.getCoh w.loc
+    rw [afterDev_getCoh, Views.getCoh_setCoh]
+    have hk' : c.mem.get? k' = some w := hk
+    by_cases he : k' = t
+    · subst he
+      rw [hg] at hk'; cases hk'
+      simp only [devMsg, ↓reduceIte]; exact Nat.le_max_right _ _
+    · have hp' : k' ∉ c.prom := fun hm => hp (by
+        show k' ∈ c.prom.erase t
+        exact (List.mem_erase_of_ne he).mpr hm)
+      have := h1 k' w hk' hL hp'
+      split
+      · rename_i hl; rw [hl] at this; exact Nat.le_trans this (Nat.le_max_left _ _)
+      · exact this
+  · intro k' w hk hL hp
+    show k' ≤ (afterDev iv (devNowCtx tid iv c (op.prof A) pr l v) (op.prof A) pr l v (c.mem.last + 1) false).views.getCoh w.loc
+    rw [afterDev_getCoh, devNowCtx_views, Views.getCoh_setCoh]
+    have hk' : (c.mem.append (devMsg tid (op.prof A) pr l v)).1.get? k' = some w := hk
+    by_cases he : k' = c.mem.last + 1
+    · subst he
+      rw [Memory.get?_append_new] at hk'; cases hk'
+      simp only [devMsg, ↓reduceIte]; exact Nat.le_max_right _ _
+    · have hold := CohCoversP.get?_append_ne hk' he
+      have hp' : k' ∉ c.prom := fun hm => hp (by
+        show k' ∈ (c.prom ++ [c.mem.last + 1]).erase (c.mem.last + 1)
+        exact (List.mem_erase_of_ne he).mpr (List.mem_append_left _ hm))
+      have := h1 k' w hold hL hp'
+      split
+      · rename_i hl; rw [hl] at this; exact Nat.le_trans this (Nat.le_max_left _ _)
+      · exact this
+
 theorem fenceStep_cohL (c : Ctx) (k : FenceKind) : CohStepL L c (fenceStep c k) :=
   cohStepL_of_eq L (fenceStep_mem c k) (fenceStep_fields c k).2.2.2.2.1 (fun l => by cases k <;> exact Nat.le_refl _)
 
@@ -98,11 +134,11 @@ theorem rmwPost_cohL (c : Ctx) (k : RmwKind) (noRet : Bool) (l : Loc) : CohStepL
 
 theorem runTree_cohL {σ : Type} (tree : EvTree σ) :
     ∀ (c : Ctx) (s : σ) (c' : Ctx), .ok (s, c') ∈ runTree A tid iv c tree → CohStepL L c c' :=
-  runTree_preserves A tid iv (CohStepL L) (fun _ h => h)
+  runTree_preservesD A tid iv (CohStepL L) (fun _ h => h)
     (fun _ _ _ h₁ h₂ h => h₂ (h₁ h))
     (fun _ _ _ _ _ _ hx => readSuccs_cohL A iv L hx) (fun _ _ _ _ _ _ _ _ _ _ h => writeSuccs_cohL A tid L h)
     (fenceStep_cohL L) (fun _ _ => cohStepL_of_eq L rfl rfl (fun _ => Nat.le_refl _))
-    (fun c k noRet l => rmwPost_cohL A L c k noRet l) tree
+    (fun c k noRet l => rmwPost_cohL A L c k noRet l) (fun _ _ _ _ _ _ _ h => devSuccs_cohL A tid iv L h) tree
 
 end RulesL
 
@@ -293,6 +329,51 @@ theorem writeSuccs_ownStepL {a : Nat} {v₀ : Val} {xr : View} {c c' : Ctx} {iv'
     · show (c.mem.append { loc := l, val := v, tid }).1.read? (wordLoc a) k' = some v₀
       rw [read?_append_le hk'le]; exact hv
 
+theorem devSuccs_ownStepL {a : Nat} {v₀ : Val} {c c' : Ctx} {op : DevOp} {pr : BitVec 64} {l : Loc}
+    {vals : List Val} {v : Val} (h : (v, c') ∈ devSuccs A tid iv c op pr l vals)
+    (hl' : ∀ v ∈ vals, l ≠ wordLoc a) : OwnStepL L a v₀ c c' := by
+  intro ⟨h₁, h₂, h₃, ⟨k', ⟨hk1, hk2⟩, hv⟩⟩
+  have hc := devSuccs_cohL A tid iv L h h₁
+  obtain ⟨hvm, hd⟩ := (mem_devSuccs_iff A tid iv).mp h
+  have hl := hl' v hvm
+  rcases hd with ⟨t, -, hg, -, rfl⟩ | ⟨-, rfl⟩
+  · refine ⟨hc, ?_, ?_, k', ⟨?_, fun k'' w hlt hg' hla => ?_⟩, hv⟩
+    · show (c.prom.erase t).Nodup
+      exact h₂.erase t
+    · show ∀ p ∈ c.prom.erase t, p ≤ c.mem.last
+      exact fun p hp => h₃ p (List.mem_of_mem_erase hp)
+    · rcases hk1 with h0 | ⟨w, hw, hwl, hp⟩
+      · exact .inl h0
+      · exact .inr ⟨w, hw, hwl, fun hm => hp (List.mem_of_mem_erase hm)⟩
+    · have hg'' : c.mem.get? k'' = some w := hg'
+      have hne : k'' ≠ t := by
+        rintro rfl; rw [hg] at hg''; cases hg''; exact hl hla
+      show k'' ∈ c.prom.erase t
+      exact (List.mem_erase_of_ne hne).mpr (hk2 k'' w hlt hg'' hla)
+  · have hn : c.mem.last + 1 ∉ c.prom := fun hm => Nat.not_succ_le_self _ (h₃ _ hm)
+    have hk'le : k' ≤ c.mem.last := by
+      rcases hk1 with h0 | ⟨w, hw, -, -⟩
+      · rw [h0]; exact Nat.zero_le _
+      · exact Scc.Sem.Memory.le_last_of_get? hw
+    have ep : ((c.prom ++ [c.mem.last + 1]).erase (c.mem.last + 1)) = c.prom := erase_append_new hn
+    refine ⟨hc, ?_, ?_, k', ⟨?_, fun k'' w hlt hg' hla => ?_⟩, ?_⟩
+    · show ((c.prom ++ [c.mem.last + 1]).erase (c.mem.last + 1)).Nodup
+      rw [ep]; exact h₂
+    · show ∀ p ∈ (c.prom ++ [c.mem.last + 1]).erase (c.mem.last + 1),
+        p ≤ (c.mem.append (devMsg tid (op.prof A) pr l v)).1.last
+      rw [ep, Memory.last_append]; exact fun p hp => Nat.le_succ_of_le (h₃ p hp)
+    · show k' = 0 ∨ ∃ w, (c.mem.append (devMsg tid (op.prof A) pr l v)).1.get? k' = some w ∧ w.loc = wordLoc a ∧
+        k' ∉ (c.prom ++ [c.mem.last + 1]).erase (c.mem.last + 1)
+      rw [ep, Memory.get?_append_le hk'le]; exact hk1
+    · have hg'' : (c.mem.append (devMsg tid (op.prof A) pr l v)).1.get? k'' = some w := hg'
+      show k'' ∈ (c.prom ++ [c.mem.last + 1]).erase (c.mem.last + 1)
+      rw [ep]
+      by_cases he : k'' = c.mem.last + 1
+      · subst he; rw [Memory.get?_append_new] at hg''; cases hg''; exact absurd hla hl
+      · exact hk2 k'' w hlt (CohCoversP.get?_append_ne hg'' he) hla
+    · show (c.mem.append (devMsg tid (op.prof A) pr l v)).1.read? (wordLoc a) k' = some v₀
+      rw [read?_append_le hk'le]; exact hv
+
 /-- **A write of `v` to a word in `L` makes it read as `v`** (restricted
 cover; `writeSuccs_ownOf`). -/
 theorem writeSuccs_ownOfL {a : Nat} {xr : View} {c c' : Ctx} {iv' : InstrViews} {k : StoreKind}
@@ -410,6 +491,18 @@ theorem runTree_ownStepL {a : Nat} {v₀ : Val} {σ : Type} (tree : EvTree σ)
         (if A.rmwFence then fenceStep (rmwPost A k noRet l c3) .sy else rmwPost A k noRet l c3) (ret old) at h
       exact (((h12.trans (writeSuccs_ownStepL A tid L hc3 (hl old new hnew))).trans
         (rmwPost_ownStepL A L c3 k noRet l)).trans (fenceOpt_ownStepL L _ A.rmwFence)).trans (ih old (hW old) _ s c' h)
+  | devRead k pr l vals ret ih =>
+    intro c s c' h
+    obtain ⟨hl, hW⟩ := hW
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨x, hx, h⟩ := h
+    exact (devSuccs_ownStepL A tid iv L hx hl).trans (ih x.1 (hW x.1) x.2 s c' h)
+  | devWrite k pr l v ret ih =>
+    intro c s c' h
+    obtain ⟨hl, hW⟩ := hW
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨x, hx, h⟩ := h
+    exact (devSuccs_ownStepL A tid iv L hx (fun _ _ => hl)).trans (ih () (hW ()) x.2 s c' h)
 
 theorem rmwBump_ownStepL {a : Nat} {v : Val} (k : RmwKind) (noRet : Bool) (l : Loc) (c : Ctx) :
     OwnStepL L a v c (Lower.rmwBump k noRet l c) := by
@@ -560,10 +653,10 @@ theorem stepOne_rmw_casesL {I : ISA} (A : Arch) {t : Thread I} {tid : Nat} {mem 
     ∃ old tr, o.thread.st = g old ∧ TLatestP mem t.prom a tr ∧ mem.read? (wordLoc a) tr = some old ∧
       ((op old = none ∧ o.mem = mem ∧ o.thread.prom = t.prom) ∨
        (∃ new, op old = some new ∧
-        ((∃ q ∈ t.prom, mem.get? q = some ⟨wordLoc a, new, tid⟩ ∧
+        ((∃ q ∈ t.prom, mem.get? q = some ⟨wordLoc a, new, tid, none⟩ ∧
             (∃ vs : Views, CohCoversL vs t.prom mem L ∧ vs.getCoh (wordLoc a) < q) ∧
             o.mem = mem ∧ o.thread.prom = t.prom.erase q) ∨
-          (o.mem = (mem.append ⟨wordLoc a, new, tid⟩).1 ∧ o.thread.prom = t.prom)))) := by
+          (o.mem = (mem.append ⟨wordLoc a, new, tid, none⟩).1 ∧ o.thread.prom = t.prom)))) := by
   obtain ⟨st, c', hr, hth, hm⟩ := (Lower.stepOne_ok_iff A tid hex).mp ⟨outs, o, hstep, ho, rfl, rfl⟩
   rw [Lower.run_rmw_iff] at hr
   obtain ⟨tr, old, c1, hx, rfl, hcase⟩ := hr

@@ -153,8 +153,9 @@ theorem poolTagOwnT_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res
           have := cutSto_sub hc
           rw [hg] at this; cases this
       have hpfE : E'.pfr m.loc.label = (CE η).pfr m.loc.label := by
-        rcases hpfrF m.loc.label with e | ⟨e, -⟩ | ⟨-, e, -⟩
+        rcases hpfrF m.loc.label with e | ⟨e, -⟩ | ⟨-, e, -⟩ | ⟨-, -, e, -⟩
         · exact e
+        · exact absurd e hpf0
         · exact absurd e hpf0
         · exact absurd e hpf0
       -- an item of `pl i` at holder `t` on `cl` is one of `plStep` after the step
@@ -274,12 +275,12 @@ theorem poolTagOwnT_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res
     have hs1 : E'.sto l = some cl := by rw [← TermOverCrOwnCommon.cutT_sto hcut Sj]; exact hs
     have hp1 : E'.pfr l ≠ none := hp
     have hnpub0 : ¬ Eg.pubd l := fun h => hnpub (Or.inl h)
-    obtain ⟨hold, hpo⟩ := TermOverCrOwnCommon.old_of_new X Y hF hs1 hp1
     by_cases hnone : (CE η).pfr l = none
     · -- a newly fronted cell: nothing is demanded
       refine ⟨[], fun _ => Res.zero_le _, fun _ hx => absurd hx List.not_mem_nil, ?_⟩
       intro o tw _ hnv hlo _ hov
       exact absurd hov (hNF Sj l o tw hnone hp1 (by rw [hs1]; exact Option.some_ne_none _) hnv hlo)
+    obtain ⟨hold, hpo⟩ := TermOverCrOwnCommon.old_of_new X Y hF hs1 hp1 (.inr hnone)
     have hpe : (CE η).pfr l = E'.pfr l := hpo.resolve_right hnone
     have hsG : Eg.sto l = some cl := by
       have h1 := hold

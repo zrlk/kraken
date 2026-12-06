@@ -1,0 +1,15 @@
+CoreLang.Idx : Type
+CoreLang.Proto : Type
+CoreTerm.Cx : Type
+CoreTerm.Lin : Type
+CoreTerm.M : Type u_1 → Type u_1
+CoreTerm.classifyM : CoreTerm.Cx → CoreLang.Proto → CoreLang.Idx → CoreTerm.M (Nat × CoreTerm.Lin)
+CoreTerm.exits : CoreLang.Proto → Nat → Bool
+CoreTerm.linear : CoreTerm.Cx → CoreLang.Proto × Option CoreLang.Idx → Bool
+  := fun cx s =>
+  match s.snd with
+  | none => true
+  | some i =>
+    match CoreTerm.classifyM cx s.fst i with
+    | Except.ok (c, snd) => CoreTerm.exits s.fst c
+    | Except.error a => true

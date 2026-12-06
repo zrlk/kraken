@@ -1,0 +1,6 @@
+CoreTerm.Lin : Type
+CoreTerm.Lin.asVar? : CoreTerm.Lin → Option Nat
+  := fun x =>
+  match x with
+  | { const := 0, coefs := [(k, 1)] } => some k
+  | x => none

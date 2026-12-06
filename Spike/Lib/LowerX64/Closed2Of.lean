@@ -6,7 +6,7 @@ placement check, the lowering and the acceptance do not already give,
 at each instance and admissible entry state.
 
 The start is the program's (`start2`): before the setup block
-(`setupStart 1 meW`) with a setup block, else `main` on a unit argument;
+(`setupStart meW`) with a setup block, else `main` on a unit argument;
 `me`'s word is the first TCB, `scc_rt_pinned + 8` (`meW2`). The rest is
 discharged here at any layout passing `placeOKAt`: the parse, the image,
 the load, no static label, the wide encodings, the hooks (`hookOK_srcP1o`),
@@ -63,11 +63,11 @@ def meW2 (Λ : Scc.Sem.Layout) (o : Scc.Cert.PlaceOK.X64.Out) : TermRun.Word :=
     (Spike.Lib.X64.Flow.Ret0.tpOf (Scc.Cert.Rt.X64.rtA Λ o.prog o.secs "scc_rt_pinned" + 8#64)).toNat
 
 /-- **The program's start**: before the setup block with one, else `main`
-on a unit argument; one label stripe. -/
+on a unit argument; one label stripe, at the program's label base. -/
 def start2 (p : Prog) (meW : TermRun.Word) : TermRun.Cfg :=
   match Scc.Lower.setupOf p with
-  | some _ => SrcSem.setupStart 1 meW
-  | none => { SrcSem.mainStart with cap := 1 }
+  | some _ => SrcSem.setupStart meW (SrcSem.labelBase p)
+  | none => { SrcSem.mainStart with lbase := SrcSem.labelBase p }
 
 /-- The start's thread. -/
 def th02 (p : Prog) (meW : TermRun.Word) : TermRun.TTh :=
@@ -83,7 +83,7 @@ theorem startOk2 (p : Prog) (meW : TermRun.Word) : StartOk (start2 p meW) (th02 
 /-- The program's start is the source's (`progInit`), for an `Accepted2`
 program. -/
 theorem progInit2 {p : Prog} (hA : Scc.Lower.Accepted2 p = true) (meW : TermRun.Word) :
-    SrcSem.progInit p 1 (start2 p meW) := by
+    SrcSem.progInit p (start2 p meW) := by
   unfold start2
   cases hs : Scc.Lower.setupOf p with
   | some _ => rw [Spike.Lib.LowerNode.progInit_of_setupOf_some hs]; exact ⟨meW, rfl⟩
@@ -91,9 +91,9 @@ theorem progInit2 {p : Prog} (hA : Scc.Lower.Accepted2 p = true) (meW : TermRun.
 
 /-- With a setup block, every start of `srcP1o arch p` is before it. -/
 theorem init_setup2 {p : Prog} {s : Ty} (hs : Scc.Lower.setupOf p = some s) (arch : WeakMem.Arch) :
-    ∀ c, (SrcSem.srcP1o arch p).init c → ∃ meW, c = SrcSem.setupStart (SrcSem.srcP1o arch p).cap meW := by
+    ∀ c, (SrcSem.srcP1o arch p).init c → ∃ meW, c = SrcSem.setupStart meW (SrcSem.labelBase p) := by
   intro c hc
-  change SrcSem.progInit p 1 c at hc
+  change SrcSem.progInit p c at hc
   rw [Spike.Lib.LowerNode.progInit_of_setupOf_some hs] at hc
   exact hc
 

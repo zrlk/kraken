@@ -510,7 +510,7 @@ def LiveWfProm (A : Arch) (fuel : Nat) [I.LawfulState] : Prop :=
   ∀ (states : List I.State) (initMem : List (Loc × Val)) (c : Config I),
     Reachable A fuel (Config.init states initMem) c → c.Live A fuel → ∀ i, c.WfProm i
 
-theorem liveWfProm [I.LawfulState] (A : Arch) (fuel : Nat) : LiveWfProm (I := I) A fuel :=
+theorem liveWfProm [I.NoDev] [I.LawfulState] (A : Arch) (fuel : Nat) : LiveWfProm (I := I) A fuel :=
   fun _ _ _ _ hl i => hl.wfProm i
 
 /-- **Restriction frame**: if the messages a real step `J → J + 1` appends
@@ -1360,7 +1360,7 @@ step (`CaseD1'`, O3 replay and prepay; discharged by `caseD1'` in
 (`caseNow'`, with (O7) `liveWfProm`), case (b) too (`step_stutter'`), case (d2)
 from `PromisePure'` (`caseD2'`). -/
 theorem theorem1II_of_cond3' {G GV : PrepayGuard I} {K : K2Frame (model I)} {Er : ErasureP I}
-    {S : StepGuard (modelErase I Er)} {Ob : PromiseOb} (ErOK : ChainExt Er Ob) (GVOK : GuardOK GV) [I.LawfulState] {A : Arch} {fuel : Nat}
+    {S : StepGuard (modelErase I Er)} {Ob : PromiseOb} (ErOK : ChainExt Er Ob) (GVOK : GuardOK GV) [I.LawfulState] [I.NoDev] {A : Arch} {fuel : Nat}
     (h3 : ∀ states initMem, Cond3' (I := I) GV K A fuel states initMem)
     (hd1 : CaseD1' (I := I) G GV K Er S A fuel) :
     Theorem1IIPureXS' (I := I) G GV K Er S Ob A fuel :=
@@ -1891,7 +1891,7 @@ step (`CaseD1`, O3 replay and prepay; discharged by `caseD1` in
 `SLR/Theorem1D1.lean`, see `theorem1II_pure`). Cases (a)/(c) are proved
 (`caseNow`, with (O7) `liveWfProm`), case (b) too (`step_stutter`), case (d2)
 from `PromisePure` (`caseD2`). -/
-theorem theorem1II_of_cond3 [I.LawfulState] {A : Arch} {fuel : Nat}
+theorem theorem1II_of_cond3 [I.LawfulState] [I.NoDev] {A : Arch} {fuel : Nat}
     (h3 : ∀ states initMem, Cond3 (I := I) A fuel states initMem)
     (hd1 : CaseD1 (I := I) A fuel) :
     Theorem1IIPure (I := I) A fuel := by

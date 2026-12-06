@@ -1,6 +1,8 @@
 import Spike.Test.HelloLinkedA64
 import Spike.Lib.A64HelloRootFinal
 
+variable {lbs : Nat}
+
 /-!
 # `hello.w` on AArch64 at the linked executable's layout `Λe`
 
@@ -21,8 +23,8 @@ theorem layoutE_e : LayoutE Λe := ⟨placeW_e, hlo, hstat, hnz, hA13_e, hinit2�
 /-- The root's premises at `Le` from the layout facts (non-vacuity). -/
 noncomputable example (hparse : Scc.Cert.Link.A64.parsesTo SccCode.helloAsm SccCode.helloProg SccCode.helloSecs = true)
     (E : Scc.Sem.Entry) (ls : Spike.Lib.A64Consumer.Lsize) :
-    Spike.Lib.A64.HelloPh.HelloRootPrem Le (Spike.Lib.WakeLoadT.L0T Le.Λ) :=
-  layoutE_e.premE hparse E ls
+    Spike.Lib.A64.HelloPh.HelloRootPrem lbs Le (Spike.Lib.WakeLoadT.L0T lbs Le.Λ) :=
+  layoutE_e.premE lbs hparse E ls
 
 -- The loader check holds (evaluation; `hello_linkedA` takes it as `hparse`).
 #guard Scc.Cert.Link.A64.parsesTo SccCode.helloAsm SccCode.helloProg SccCode.helloSecs

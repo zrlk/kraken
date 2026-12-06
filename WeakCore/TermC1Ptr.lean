@@ -17,7 +17,7 @@ theorem noOR1_ptr {μ : Mode} {u : Ty} (h : noOR1 (.ptr μ u) = true) : μ ≠ .
   cases μ <;> simp_all [noOR1]
 theorem noOR1_ptrOpt {μ : Mode} {u : Ty} (h : noOR1 (.ptrOpt μ u) = true) : μ ≠ .own := by
   cases μ <;> simp_all [noOR1]
-theorem noOR1_loc {μ : Mode} {u : Ty} (h : noOR1 (.loc μ u) = true) : μ = .pub := by
+theorem noOR1_loc {μ : Mode} {u : Ty} (h : noOR1 (.loc μ u) = true) : μ = .pub ∨ μ = .dev := by
   cases μ <;> simp_all [noOR1]
 
 /-- Off `own`, `ModeOK1` is the `pub` clause. -/
@@ -27,6 +27,7 @@ theorem ModeOK1_eq_pub {μ : Mode} (hμ : μ ≠ .own) (i : Nat) (P : AllocLabel
   | own => exact absurd rfl hμ
   | pub => rfl
   | rgn _ => rfl
+  | dev => rfl
 
 /-- Off `own`, `ModeOK1` gives the cell a frontier (what `VR_transferS`'s `hs` premise reads). -/
 theorem ModeOK1_pfr {μ : Mode} (hμ : μ ≠ .own) {i : Nat} {P : AllocLabel → Option Ts} {S : AllocLabel → Prop}

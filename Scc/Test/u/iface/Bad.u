@@ -1,0 +1,7 @@
+-- A module whose interface (Bad.i) gives succ a different argument type.
+
+def succ(x : Int) : Int =
+  ret (x + 1)
+
+def keep(x : Int) : Int =
+  ret x

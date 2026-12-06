@@ -203,31 +203,44 @@ def checkState (name : String) {w} (op : Operation w) (d : InstrDeps RegId) (s :
 def storeEvents (o : Outcome) : List String :=
   o.events.filter fun e => e.startsWith "store " || e.startsWith "sync_store "
 
-/-- Per-store data dependencies (`dataRegsPer`, `STP`): run from `s` with no
-mapped memory, so every store is an event; there must be one entry per store,
-each a subset of `dataRegs`, and perturbing a register outside
-`addrRegs ∪ condRegs ∪ dataRegsPer[k]` must leave store `k` (address, width,
-value) unchanged. -/
+/-- Per-store data dependencies (`dataRegsPer`: `STP`, `STXP`, a single store
+with write-back): run from `s` with no mapped memory, so every store is an
+event; there must be one entry per store, each a subset of `dataRegs`, and
+perturbing a register outside `addrRegs ∪ condRegs ∪ dataRegsPer[k]` must leave
+store `k` (address, width, value) unchanged. The data then feeds the stores
+only, so perturbing a register outside `addrRegs ∪ condRegs` must also leave
+every register in `defs` (a written-back base) unchanged. -/
 def checkPerStore (name : String) {w} (op : Operation w) (d : InstrDeps RegId) (s : MachineData) (g : StdGen) :
     List String × StdGen :=
   if d.dataRegsPer.isEmpty then ([], g) else
   let s := { s with dmem := {} }
   let stores (s : MachineData) := (run op s).map storeEvents
+  let defVals (s : MachineData) := (run op s).map fun o => d.defs.map (getReg o.st ·)
   let outs := stores s
+  let defs0 := defVals s
   let shape := (if outs.any (·.length != d.dataRegsPer.length) then
       [s!"{name}: {d.dataRegsPer.length} dataRegsPer entries for {outs.map (·.length)} stores"] else []) ++
     (if d.dataRegsPer.any (·.any (!d.dataRegs.contains ·)) then [s!"{name}: dataRegsPer not within dataRegs"] else [])
+  let pert (r : RegId) (g : StdGen) : List UInt64 × StdGen :=
+    let (rnd, g) := match r with
+      | .nzcv => let (v, g) := randNat g 0 15; (v.toUInt64, g)
+      | _ => let (v, g) := randNat g 0 (2^64 - 1); (v.toUInt64, g)
+    let flip := match r with | .nzcv => getReg s r ^^^ 0xF | _ => ~~~(getReg s r)
+    ([flip, rnd], g)
   let (bad, g) := d.dataRegsPer.zipIdx.foldl (init := (([] : List String), g)) fun (acc, g) (regs, k) =>
     allRegIds.foldl (init := (acc, g)) fun (acc, g) r =>
       if (d.addrRegs ++ d.condRegs ++ regs).contains r then (acc, g) else
-      let (rnd, g) := match r with
-        | .nzcv => let (v, g) := randNat g 0 15; (v.toUInt64, g)
-        | _ => let (v, g) := randNat g 0 (2^64 - 1); (v.toUInt64, g)
-      let flip := match r with | .nzcv => getReg s r ^^^ 0xF | _ => ~~~(getReg s r)
+      let (vs, g) := pert r g
       let kth (os : List (List String)) := os.map (·[k]?)
-      if [flip, rnd].any fun v => kth (stores (setReg s r v)) != kth outs
+      if vs.any fun v => kth (stores (setReg s r v)) != kth outs
       then (s!"{name}: store {k} reads {repr r} but not in its dataRegsPer" :: acc, g) else (acc, g)
-  (shape ++ bad.reverse, g)
+  let (badDefs, g) := allRegIds.foldl (init := (([] : List String), g)) fun (acc, g) r =>
+    if (d.addrRegs ++ d.condRegs).contains r then (acc, g) else
+    let (vs, g) := pert r g
+    if vs.any fun v => defVals (setReg s r v) != defs0
+    then (s!"{name}: defs depend on {repr r} (with dataRegsPer, only addrRegs and condRegs may feed them)" :: acc, g)
+    else (acc, g)
+  (shape ++ bad.reverse ++ badDefs.reverse, g)
 
 /-- Baseline plus `n` random states. -/
 def checkOpWith (name : String) {w} (op : Operation w) (d : InstrDeps RegId) (mem : DataMem) (g : StdGen)
@@ -288,11 +301,13 @@ def ops : List Op := [
   x (.STP .XZR .X2 (a .X1)), x (.STP .X29 .X30 (aPre .SP (-32))),
   x (.LDRB .W0 (a .X1)), x (.LDRB .W0 (aReg .X1 ⟨.W64, .X2⟩)), x (.LDRB .W0 (aPre .X1 1)),
   x (.LDRB .WZR (a .SP)), x (.LDURB .W0 (u .X1 1)),
-  x (.STRB .W0 (a .X1)), x (.STRB .WZR (a .X1 2)), x (.STRB .W0 (aPost .X1 1)), x (.STURB .W0 (u .X1 (-1))),
+  x (.STRB .W0 (a .X1)), x (.STRB .WZR (a .X1 2)), x (.STRB .W0 (aPost .X1 1)), x (.STRB .W0 (aPre .X1 1)),
+  x (.STURB .W0 (u .X1 (-1))),
   x (.LDRSB .X0 (a .X1)), x (.LDRSB .W0 (a .X1 1)), x (.LDRSB .X0 (aReg .X1 ⟨.W32, .W2⟩ .SXTW)),
   x (.LDURSB .X0 (u .X1)), x (.LDURSB .W0 (u .X1 2)),
   x (.LDRH .W0 (a .X1)), x (.LDRH .W0 (aReg .X1 ⟨.W64, .X2⟩ .UXTX .E1)), x (.LDURH .W0 (u .X1 2)),
-  x (.STRH .W0 (a .X1)), x (.STRH .W0 (aPost .X1 2)), x (.STRH .WZR (a .X1)), x (.STURH .W0 (u .X1 4)),
+  x (.STRH .W0 (a .X1)), x (.STRH .W0 (aPost .X1 2)), x (.STRH .W0 (aPre .X1 (-2))),
+  x (.STRH .WZR (a .X1)), x (.STURH .W0 (u .X1 4)),
   x (.LDRSH .X0 (a .X1)), x (.LDRSH .W0 (aReg .X1 ⟨.W64, .X2⟩ .UXTX .E1)),
   x (.LDURSH .X0 (u .X1)), x (.LDURSH .W0 (u .X1 2)),
   x (.LDRSW .X0 (.addr (a .X1))), x (.LDRSW .X0 (.addr (aReg .X1 ⟨.W32, .W2⟩ .SXTW .E2))), x (.LDRSW .X0 lit),
@@ -457,6 +472,20 @@ Operation.STP: store 1 reads RegId.x 2 but not in its dataRegsPer
   let (v1, g) := checkPerStore "Operation.STP" op { d with dataRegsPer := [[.x 2], [.x 0]] } (baseline mem) g
   let (v2, _) := checkPerStore "Operation.STP" op { d with dataRegsPer := [[.x 2]] } (baseline mem) g
   IO.println (String.intercalate "\n" ((v1 ++ v2).toArray.qsort (· < ·)).toList)
+
+-- It also detects a written-back base that depends on a register outside
+-- `addrRegs ∪ condRegs`: `STR X0, [X1], #8` with the base dropped from `addrRegs`.
+/--
+info: Operation.STR: defs depend on RegId.x 1 (with dataRegsPer, only addrRegs and condRegs may feed them)
+Operation.STR: store 0 reads RegId.x 1 but not in its dataRegsPer
+-/
+#guard_msgs in
+#eval
+  let g := mkStdGen 7
+  let (mem, g) := initMem g
+  let op := Operation.STR .X0 (aPost .X1 8)
+  let (v, _) := checkPerStore "Operation.STR" op { op.deps with addrRegs := [] } (baseline mem) g
+  IO.println (String.intercalate "\n" (v.toArray.qsort (· < ·)).toList)
 
 -- herd's `NoRet`: on unmapped memory the `rmw` effect is flagged `noRet` exactly
 -- when the old value goes to the zero register (`Rt` of `SWP`/`LD<op>`, so every

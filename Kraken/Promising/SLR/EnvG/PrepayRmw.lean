@@ -114,9 +114,9 @@ def PrepayGenericRmw' (I : ISA) (A : Arch) : Prop :=
     WriteBound A σ.vs (A.rmwKind k).storeKind l (c.mem.last + 1) →
     (pl.rel l new = true → Res.only (pl.gives l new) (Res.prod ((claimedSlots g l tr).map (·.res))) = Res.unit) →
     ∃ (r' : Res) (g' : Ghost),
-      Erase (setRes rF tid r') g' (fun _ => True) (PromisedBy c tid t₁ ⟨l, new, tid⟩) ∧ g.Le g' ∧
-      (c.mem.append ⟨l, new, tid⟩).2 ∈ g'.pend ∧ (∀ ts, ts ∈ g.pend → ts ∈ g'.pend) ∧
-      (∀ ts, ts ∈ g'.pend → ts ∈ g.pend ∨ ts = (c.mem.append ⟨l, new, tid⟩).2) ∧
+      Erase (setRes rF tid r') g' (fun _ => True) (PromisedBy c tid t₁ ⟨l, new, tid, Option.none⟩) ∧ g.Le g' ∧
+      (c.mem.append ⟨l, new, tid, Option.none⟩).2 ∈ g'.pend ∧ (∀ ts, ts ∈ g.pend → ts ∈ g'.pend) ∧
+      (∀ ts, ts ∈ g'.pend → ts ∈ g.pend ∨ ts = (c.mem.append ⟨l, new, tid, Option.none⟩).2) ∧
       r' = pl.after l new (c.mem.last + 1) σ.cl σ.r ∧
       (∀ x, mayWrite r' g' x → mayWrite σ.r g x) ∧
       (∀ b, b ≤ c.mem.last → ∀ ρ x, reachB ρ g' x b → reachB ρ g x b) ∧
@@ -149,7 +149,7 @@ theorem prepayGenericRmw' {A : Arch} : PrepayGenericRmw' I A := by
   have hgr : g.rel = σ.g.rel := hanc.ghost.rel
   have htr : tr < c.mem.last + 1 := Nat.lt_succ_of_le (read?_le_last' hrd.val)
   -- the given-away resource `R` and the slots carrying it
-  obtain ⟨R, hP, hkeep⟩ : ∃ R, (g.rel l).P new (c.mem.append ⟨l, new, tid⟩).1 (c.mem.last + 1) R ∧
+  obtain ⟨R, hP, hkeep⟩ : ∃ R, (g.rel l).P new (c.mem.append ⟨l, new, tid, Option.none⟩).1 (c.mem.last + 1) R ∧
       (pl.after l new (c.mem.last + 1) σ.cl σ.r).op R = σ.r.addW l (new, c.mem.last + 1) := by
     cases hrl : pl.rel l new with
     | false =>
@@ -168,7 +168,7 @@ theorem prepayGenericRmw' {A : Arch} : PrepayGenericRmw' I A := by
       (setRes rF tid σ.r tid).addW l (new, c.mem.last + 1) := by
     rw [hprod, setRes_self]; exact hkeep
   have hpos' : 0 < ((setRes rF tid σ.r tid).wr l).q := by rw [setRes_self]; exact hpos
-  have E' := Erase.prepay_exempt (w := ⟨l, new, tid⟩) E ht trivial hpos' hss hres
+  have E' := Erase.prepay_exempt (w := ⟨l, new, tid, Option.none⟩) E ht trivial hpos' hss hres
   rw [setRes_setRes] at E'
   have hdisj : ∀ s ∈ g.u, ∀ s' ∈ ss, s.key ≠ s'.key := fun s hs s' hs' he => by
     have h1 := E.slot_key_le hs
@@ -194,9 +194,9 @@ theorem prepayGenericRmw'_of_giveOk {A : Arch} {tid : Nat} {pl : Plan} {σ : Sta
     (hrd : ReadAt A tid (rmwReadViews A σ.vs) c (A.rmwKind k).loadKind l tr old) (hop : op old = some new)
     (hwb : WriteBound A σ.vs (A.rmwKind k).storeKind l (c.mem.last + 1)) :
     ∃ (r' : Res) (g' : Ghost),
-      Erase (setRes rF tid r') g' (fun _ => True) (PromisedBy c tid t₁ ⟨l, new, tid⟩) ∧ g.Le g' ∧
-      (c.mem.append ⟨l, new, tid⟩).2 ∈ g'.pend ∧ (∀ ts, ts ∈ g.pend → ts ∈ g'.pend) ∧
-      (∀ ts, ts ∈ g'.pend → ts ∈ g.pend ∨ ts = (c.mem.append ⟨l, new, tid⟩).2) ∧
+      Erase (setRes rF tid r') g' (fun _ => True) (PromisedBy c tid t₁ ⟨l, new, tid, Option.none⟩) ∧ g.Le g' ∧
+      (c.mem.append ⟨l, new, tid, Option.none⟩).2 ∈ g'.pend ∧ (∀ ts, ts ∈ g.pend → ts ∈ g'.pend) ∧
+      (∀ ts, ts ∈ g'.pend → ts ∈ g.pend ∨ ts = (c.mem.append ⟨l, new, tid, Option.none⟩).2) ∧
       r' = pl.after l new (c.mem.last + 1) σ.cl σ.r ∧
       (∀ x, mayWrite r' g' x → mayWrite σ.r g x) ∧
       (∀ b, b ≤ c.mem.last → ∀ ρ x, reachB ρ g' x b → reachB ρ g x b) ∧

@@ -2,7 +2,7 @@
 **The allocation-capable consumer at any source start** (x86-64):
 `Spike/Lib/X64ConsumerACorrect.lean`'s load, step-wise simulation and
 `Correct` with the source's start configuration a parameter, not
-`s0 P.cap` (`main` entered on a unit argument). The start is one thread
+`s0 lbs` (`main` entered on a unit argument). The start is one thread
 `th0` with no frame, no type variable, no promise and no allocation yet, on
 empty memory, its pair in the fragment at the loaded thread with no hold:
 e.g. the start before a setup block (`setupStart`, `Scc/Sem/SrcOut.lean`;
@@ -10,11 +10,11 @@ e.g. the start before a setup block (`setupStart`, `Scc/Sem/SrcOut.lean`;
 enters `main`.
 
 - `StartOk`: those facts of a configuration and its thread.
-- `StartOk.s0`: `s0 P.cap` at `c0` is such a start.
+- `StartOk.s0`: `s0 lbs` at `c0` is such a start.
 - `pre_loadA'`, `init_of_loadA'`, `stepSimA'`, `correctKOnA'`, `correctKA'`:
   `pre_loadA` … `correctKA` at a start with `StartOk`; only the load
   changes (the steps, progress and the abort clause are `RSA`'s).
-- `correctKA_of'`: `correctKA` again, as `correctKA'` at `s0 P.cap`.
+- `correctKA_of'`: `correctKA` again, as `correctKA'` at `s0 lbs`.
 - `correctKAE'`: `correctKA'` at any entry state `E` (the target
   `target (kernel 1) E`, the loaded thread `threadAt E`); `correctKAE`:
   `CorrectE 1` from it at every admissible entry state.
@@ -30,7 +30,7 @@ open Scc.Sem Scc.Sem.X64 Scc.Cert.WideX64
 open Scc.Sem.SrcSem (mainExit)
 open Spike.Lib.Consumer1 Spike.Lib.X64Consumer Spike.Lib.X64ConsumerS
 
-variable {P : SrcSem.SrcParams} {p : Prog} {Λ : Scc.Sem.Layout} {I : InvS} {μ : Marks} {rd : TermRun.Word → Prop}
+variable {lbs : Nat} {P : SrcSem.SrcParams} {p : Prog} {Λ : Scc.Sem.Layout} {I : InvS} {μ : Marks} {rd : TermRun.Word → Prop}
   {G : Loc → Val → Prop} {own : OwnS} {ar : Arena} {E : Entry}
 
 /-- **A source start**: one thread `th0`, no frame, no type variable, no
@@ -43,8 +43,8 @@ structure StartOk (s : TermRun.Cfg) (th0 : TermRun.TTh) : Prop where
   nalloc : th0.nalloc = 0
   mem : s.mem = #[]
 
-/-- `s0 P.cap`, `main` entered on a unit argument, is a start. -/
-theorem StartOk.s0 (cap : Nat) : StartOk (s0 cap) { term := c0.term, env := c0.env } :=
+/-- `s0 lbs`, `main` entered on a unit argument at label base `lbs`, is a start. -/
+theorem StartOk.s0 (lbs : Nat) : StartOk (s0 lbs) { term := c0.term, env := c0.env } :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- A start's heap use is 0. -/
@@ -260,7 +260,7 @@ theorem correctKA' {B : Budget} (hB : B.cells = ar.cells) {asm : Asm} {tcells : 
     hz0 hc0
 
 open Scc.Cert.Link in
-/-- **`correctKA` is `correctKA'` at `s0 P.cap`** (`StartOk.s0`; `c0` is the
+/-- **`correctKA` is `correctKA'` at `s0 lbs`** (`StartOk.s0`; `c0` is the
 start's pair with no hold). -/
 theorem correctKA_of' {B : Budget} (hB : B.cells = ar.cells) {asm : Asm} {tcells : List (Directive × Nat)}
     {secs : DataSecs}
@@ -269,8 +269,8 @@ theorem correctKA_of' {B : Budget} (hB : B.cells = ar.cells) {asm : Asm} {tcells
     (hd : dataSections asm.text = some secs) (himg : imageOk Λ secs code = true)
     (hss : Scc.Sem.StaticSyms Λ secs code lsize name) (hw : wideIn (tcells.map (·.1)) = true)
     (hst : I Λ.static lsize (threadAt Entry.linux Λ.code.lo tcells (loadSyms Λ secs.rodata)) c0 [])
-    (hfr0 : AllocInv.FreshInv Λ.static (s0 P.cap).lbase (s0 P.cap).n 0 0)
-    (hload : ∃ t0, T.load asm Λ = some t0) (hP : HookOK P p) (hinit : P.init (s0 P.cap))
+    (hfr0 : AllocInv.FreshInv Λ.static (s0 lbs).lbase (s0 lbs).n 0 0)
+    (hload : ∃ t0, T.load asm Λ = some t0) (hP : HookOK P p) (hinit : P.init (s0 lbs))
     (hN : NodesA Λ p (T.marks asm Λ) rd G own ar I) (hsafe : SrcSafeS P p I)
     {rS : Range} {Tk : State → Prop} (hT : TakePathS Λ p (T.marks asm Λ) I rS Tk)
     (htk0 : ¬ Tk (threadAt Entry.linux Λ.code.lo tcells (loadSyms Λ secs.rodata)))
@@ -288,7 +288,7 @@ theorem correctKA_of' {B : Budget} (hB : B.cells = ar.cells) {asm : Asm} {tcells
       t0.1.mem.initVal (wordLoc a) = 0)
     (hc0 : ∀ t0, T.load asm Λ = some t0 → t0.1.mem.initVal (wordLoc ar.ctr) = 0) :
     Correct T (SrcSem.source P p) Λ B asm :=
-  correctKA' hB hpa hd himg hss hw (StartOk.s0 P.cap) hst hfr0 hload hP hinit hN hsafe hT htk0 hown0 hsvc hrd hwf
+  correctKA' hB hpa hd himg hss hw (StartOk.s0 lbs) hst hfr0 hload hP hinit hN hsafe hT htk0 hown0 hsvc hrd hwf
     hG0 hGpl hA hab0 hok hstat hsub hal hz0 hc0
 
 

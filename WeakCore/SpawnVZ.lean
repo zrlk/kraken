@@ -72,20 +72,21 @@ theorem viewInv_spawnTI {c : Cfg} {i : Nat} {th : TTh} {x : String} {e : Expr} {
     · exact hv.2 j th0 hj
 
 /-- The `Spawn`-step form. -/
-theorem viewInv_spawnStep {p : Prog} {k : Promises.Knobs} {arch : Arch} {cap : Nat} {c c' : Cfg}
-    (h : Spawn p k arch cap c c') (hv : ViewInv c) : ViewInv c' := by
-  cases h with
-  | mk i x f a T ts e th rt ws h1 _ _ _ h5 => exact viewInv_spawnCfg hv h1 h5
-  | mkI i x f is a T ts e th d rt ws h1 _ _ _ _ h6 => exact viewInv_spawnTI hv h1 h6
+theorem viewInv_spawnStep {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg}
+    (h : TrustedStep p k arch c c') (hv : ViewInv c) : ViewInv c' := by
+  rcases TrustedStep.elim h with ⟨i, x, f, a, T, ts, e, th, rt, ws, h1, _, _, h5, rfl⟩ |
+      ⟨i, x, f, is, a, T, ts, e, th, d, rt, ws, h1, _, _, _, h6, rfl⟩
+  · exact viewInv_spawnCfg hv h1 h5
+  · exact viewInv_spawnTI hv h1 h6
 
 /-- **`ViewInv` along every run with spawns.** -/
-theorem viewInv_runX {p : Prog} {k : Promises.Knobs} {arch : Arch} {cap : Nat} {c0 c : Cfg} (h0 : ViewInv c0)
-    (hr : StepsX p k arch cap c0 c) : ViewInv c :=
+theorem viewInv_runX {p : Prog} {k : Promises.Knobs} {arch : Arch} {c0 c : Cfg} (h0 : ViewInv c0)
+    (hr : StepsX p k arch c0 c) : ViewInv c :=
   stepsX_pres (fun _ _ hs hv => viewInv_step hv hs) (fun _ _ hs hv => viewInv_spawnStep hs hv) hr h0
 
 /-- **`envVR` along every run with spawns** (the `envVR_of_run` consumer form). -/
-theorem envVR_of_runX {p : Prog} {k : Promises.Knobs} {arch : Arch} {cap : Nat} {c0 c : Cfg} (h0 : ViewInv c0)
-    (hr : StepsX p k arch cap c0 c) {i : Nat} {th : TTh} (hth : c.ths[i]? = some th) :
+theorem envVR_of_runX {p : Prog} {k : Promises.Knobs} {arch : Arch} {c0 c : Cfg} (h0 : ViewInv c0)
+    (hr : StepsX p k arch c0 c) {i : Nat} {th : TTh} (hth : c.ths[i]? = some th) :
     ∀ (a : At) (rt : Ty) (ws : List Word) (w : Word), evalAt th.env a = some (rt, ws) → w ∈ ws →
       w.view ≤ w.rts :=
   fun _ _ _ w hev hw => (evalAt_V ((viewInv_runX h0 hr).2 i th hth).1 hev w hw).1

@@ -1,0 +1,8 @@
+CoreLang.ECounter : Type
+CoreLang.Idx : Type
+CoreLang.Proto2 : Type
+CoreLang.Ty : Type
+CoreTerm.epairOf : CoreLang.Ty → Option (CoreLang.Idx × CoreLang.ECounter)
+CoreTerm.pairRef : CoreLang.Ty → Bool
+  := fun t => (CoreTerm.word2Of t).isSome || (CoreTerm.epairOf t).isSome
+CoreTerm.word2Of : CoreLang.Ty → Option (CoreLang.Idx × CoreLang.Proto2)

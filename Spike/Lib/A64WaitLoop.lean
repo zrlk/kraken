@@ -1,6 +1,6 @@
 /-
-**Main's spin-wait on AArch64** (main's half;
-`s1_threads.md` §2.2 option B, proposal 2): `wc_waitLoop` of `hello.w`'s
+**Main's spin-wait on AArch64** (main's half):
+`wc_waitLoop` of `hello.w`'s
 listing as one segment with the load-or-stutter row (`SegL`,
 `Spike/Lib/SegLd.lean`), composed from its blocks over its control-flow
 graph (`Spike/Lib/A64CfgL.lean`).

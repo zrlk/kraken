@@ -1,0 +1,3 @@
+Scc/Test/u/iface/n1_private.u:6:3: in main: no code block dbl
+6 |   tail dbl(21)
+  |   ^~~~~~~~~~~~

@@ -1,0 +1,27 @@
+CoreLang.Cap : Type
+CoreLang.Cap.second : CoreLang.Cap → Bool
+CoreLang.CodeKind : Type
+CoreLang.Idx : Type
+CoreLang.Kind : Type
+CoreLang.Mode : Type
+CoreLang.Pred : Type
+CoreLang.Ty : Type
+CoreTerm.Cx.capRgnsD : Nat → CoreLang.Ty → List (Option CoreLang.Idx)
+  eq_def ∀ (d : Nat) (x : CoreLang.Ty),
+  CoreTerm.Cx.capRgnsD d x =
+    match x with
+    | CoreLang.Ty.cap c r => if c.second = true then [CoreTerm.Cx.lowN d r] else []
+    | a.prod b => CoreTerm.Cx.capRgnsD d a ++ CoreTerm.Cx.capRgnsD d b
+    | a.sum b => CoreTerm.Cx.capRgnsD d a ++ CoreTerm.Cx.capRgnsD d b
+    | σ.code b k => CoreTerm.Cx.capRgnsD d b
+    | CoreLang.Ty.array i t => CoreTerm.Cx.capRgnsD d t
+    | CoreLang.Ty.ptr μ t => CoreTerm.Cx.capRgnsD d t
+    | CoreLang.Ty.ptrOpt μ t => CoreTerm.Cx.capRgnsD d t
+    | CoreLang.Ty.loc μ t => CoreTerm.Cx.capRgnsD d t
+    | t.refine ψ => CoreTerm.Cx.capRgnsD d t
+    | t.mu => CoreTerm.Cx.capRgnsD d t
+    | CoreLang.Ty.tex κ t => CoreTerm.Cx.capRgnsD d t
+    | t.iall => CoreTerm.Cx.capRgnsD (d + 1) t
+    | t.iex => CoreTerm.Cx.capRgnsD (d + 1) t
+    | x => []
+CoreTerm.Cx.lowN : Nat → CoreLang.Idx → Option CoreLang.Idx

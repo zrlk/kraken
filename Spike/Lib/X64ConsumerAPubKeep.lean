@@ -16,7 +16,7 @@ labels and the reach are kept (`HeapPres.heapUse_set`, `freshInv_one`,
   source does not move: `PostSAH` is kept by the empty run).
 
 Where x86-64 differs from AArch64: on AArch64 hello's publication rides a
-`dmb ishst` fence row (`Out.fence`, `FenceRun.pub`). x86-64 hello's
+`dmb st` fence row (`Out.fence`, `FenceRun.pub`). x86-64 hello's
 `wc_rodata` has no fence, and its two stores come before `wc_main`'s
 `mfence`, so the publication is taken where the target does not fence (a
 source stutter step, used by `Spike/Lib/X64SegPub.lean`); this module is the
@@ -56,7 +56,7 @@ theorem preJAH_pub (hP : HookOK P p) {J J' : InvS} {H : State → List (Nat × R
     Spike.Lib.HeapPres.heapUse_set h0 rfl rfl hna htl
   refine ⟨_, run_one hstep, th, th', j, lbl, lsize, ts, hl, pm, none, hth, hk, hz, hH, hwr, hc, hs2,
     hσ'.trans hσ, hp', ?_, .inl trivial, hw, hb, hinv, hown, hmi, hfi, hgi, ?_, ?_,
-    freshInv_one hs0 hs2 rfl rfl hna hfr, hco, _, reach_run hreach (run_one hstep)⟩
+    freshInv_one hs0 hs2 rfl hna hfr, hco, _, reach_run hreach (run_one hstep)⟩
   · rw [hte, hen, hsk, ← hc1]; exact hJ1
   · rw [hsk]; exact hoo
   · rw [hheap]

@@ -78,6 +78,8 @@ theorem storeOkLRV_walk {A : Arch} {tid : Nat} {pl : Plan} {iv : InstrViews} {rF
         StoreOk A tid pl s' k false w.loc w.val
   | .done _, _, _, _, _, _, _, _, _, _, _, h => h.elim
   | .fault _, _, _, _, _, _, _, _, _, _, _, h => h.elim
+  | .devRead .., _, _, _, _, _, _, _, _, hs, _, _ => hs.elim
+  | .devWrite .., _, _, _, _, _, _, _, _, hs, _, _ => hs.elim
   | .choose _ k, s, P, Qc, hN, hv, hp, hm, hts, hs, hok, ⟨i, h⟩ =>
     storeOkLRV_walk (k i) s P Qc hN hv hp hm hts (hs i) (hok i) h
   | .fence k ret, s, P, Qc, hN, hv, hp, hm, hts, hs, hok, h =>
@@ -181,6 +183,11 @@ theorem InvGLRV.prepay (H : LinkHypsLRV A tid pl Q) {cl : Prop} {c₀ c : Config
       (∀ b, b ≤ c.mem.last → ∀ ρ x, reachB ρ g' x b → reachB ρ g x b) ∧
       (∀ b, b ≤ c.mem.last → (∀ t, c.threads[tid]? = some t → max t.views.vwNew t.views.vCAP ≤ b) →
         ∀ x, reachB r' g' x b → reachB r g x b) := by
+  have hwd : w.dev = none := Thread.RelFulfilsLive.dev_none (m := { w with tid }) hrel (Memory.get?_append_last _ _)
+  obtain ⟨wl, wv, wt, wd⟩ := w
+  simp only at hwd
+  subst hwd
+  let w : Msg := ⟨wl, wv, wt, none⟩
   obtain ⟨tree, hex, hrfl⟩ := hrel
   obtain ⟨σ, t₀, hC₀, hQ₀⟩ := h
   obtain ⟨hst, hC⟩ := hC₀.transport he hg ht hnp E
@@ -273,7 +280,7 @@ theorem InvGLRV.prepay (H : LinkHypsLRV A tid pl Q) {cl : Prop} {c₀ c : Config
     · have := E.pend_le h'; omega_t
     · rw [h', hts_eq]; exact Nat.le_refl _
   · obtain rfl := huniq ts hts hpd
-    have e : (⟨l', v', tid⟩ : Msg) = { w with tid } := Option.some.inj (hget'.symm.trans hget)
+    have e : (⟨l', v', tid, Option.none⟩ : Msg) = { w with tid } := Option.some.inj (hget'.symm.trans hget)
     simp only [Msg.mk.injEq] at e
     obtain ⟨rfl, rfl, -⟩ := e
     refine ⟨fun tree' hex' => ?_, habove, ?_⟩

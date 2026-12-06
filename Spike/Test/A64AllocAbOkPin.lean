@@ -1,8 +1,8 @@
 /-
-**A7's `scc_rt_alloc` target check is the one approved with the barrier**
+**A7's `scc_rt_alloc` target check is the one pinned with the barrier**
 (AArch64): `AllocG.allocAbOk`, the function `StubW.tailPhOk` reads (at
 `fenceLab`), equals the text it had when `scc_rt_print`'s write block gained
-its barrier `dmb ish`, copied here verbatim under the suffix `201`: the
+its barrier `dmb sy`, copied here verbatim under the suffix `201`: the
 check over the write abort's pcs `abPcs201`, whose write-block pcs count
 from `pcSvc201` (the write block's label `+ 16`).
 
@@ -22,19 +22,19 @@ open Spike.Lib.LowerA64 (blkLabs aiTgts_congr)
 open Spike.Lib.A64.Alloc
 open Spike.Lib.A64.WriteAb (failPcs dispEPcs dispTPcs g4Pcs stubPcs)
 
-/-! ## The approved text -/
+/-! ## The pinned text -/
 
 section Approved
 
 variable (lab : Label → Int64)
 
-/-- `Print.pcSvc`, as approved. -/
+/-- `Print.pcSvc`, as pinned. -/
 abbrev pcSvc201 : Int64 := lab ".L9_scc_rt_print.2_write" + 4 + 4 + 4 + 4
 
-/-- `WriteAb.pcRet`, as approved. -/
+/-- `WriteAb.pcRet`, as pinned. -/
 abbrev pcRet201 : Int64 := pcSvc201 lab + 4
 
-/-- `WriteAb.tailPcs`, as approved. -/
+/-- `WriteAb.tailPcs`, as pinned. -/
 def tailPcs201 : List Int64 :=
   [pcSvc201 lab + 8, pcSvc201 lab + 12, pcSvc201 lab + 16, pcSvc201 lab + 20,
    pcSvc201 lab + 24, pcSvc201 lab + 28, pcSvc201 lab + 32, pcSvc201 lab + 36,
@@ -45,13 +45,13 @@ def tailPcs201 : List Int64 :=
    lab ".L9_scc_rt_print.4_chk3", lab ".L9_scc_rt_print.4_chk3" + 4, lab ".L9_scc_rt_print.4_chk3" + 8,
    lab ".L9_scc_rt_print.4_chk3" + 12]
 
-/-- `WriteAb.abPcs`, as approved. -/
+/-- `WriteAb.abPcs`, as pinned. -/
 def abPcs201 : List Int64 :=
   pcRet201 lab :: tailPcs201 lab ++ failPcs lab ++ dispEPcs lab ++ dispTPcs lab ++ g4Pcs lab ++ stubPcs lab
 
 end Approved
 
-/-- `AllocG.blkAbC`, as approved. -/
+/-- `AllocG.blkAbC`, as pinned. -/
 def blkAbC201 (lab : Label → Int64) (pc ra : Int64) (blk : List Directive) : Bool :=
   (List.range blk.length).all fun k =>
     match blk[k]? with
@@ -61,11 +61,11 @@ def blkAbC201 (lab : Label → Int64) (pc ra : Int64) (blk : List Directive) : B
       | none => false
     | none => false
 
-/-- `AllocG.abNoDispE`, as approved. -/
+/-- `AllocG.abNoDispE`, as pinned. -/
 def abNoDispE201 (lab : Label → Int64) : List Int64 :=
   pcRet201 lab :: tailPcs201 lab ++ failPcs lab ++ dispTPcs lab ++ g4Pcs lab ++ stubPcs lab
 
-/-- `AllocG.allocAbOk`, as approved. -/
+/-- `AllocG.allocAbOk`, as pinned. -/
 def allocAbOk201 (lab : Label → Int64) : Bool :=
   blkAbC201 lab (lab "scc_rt_alloc" + Int64.ofNat (4 * 0)) 0 b0 &&
   blkAbC201 lab (lab ".L2_scc_rt_alloc.0_entry" + Int64.ofNat (4 * 0)) 0 b1 &&
@@ -94,7 +94,7 @@ open Spike.Lib.A64.AllocG (unfenceLab blkAbC abNoDispE allocAbOk allocAbOkR)
 variable {lab : Label → Int64}
 
 /-- The write block's label one back, then the call's pc past the barrier:
-the approved call's pc. -/
+the pinned call's pc. -/
 theorem pcSvc_unfence : Spike.Lib.A64.PrintD.pcSvc (unfenceLab lab) = pcSvc201 lab := by
   simp only [Spike.Lib.A64.PrintD.pcSvc, pcSvc201, unfenceLab, ↓reduceIte]
   apply Int64.toBitVec_inj.mp
@@ -105,13 +105,13 @@ theorem pcSvc_unfence : Spike.Lib.A64.PrintD.pcSvc (unfenceLab lab) = pcSvc201 l
 theorem unfence_ne {l : Label} (h : l ≠ ".L9_scc_rt_print.2_write") : unfenceLab lab l = lab l := by
   simp [unfenceLab, h]
 
-/-- **The write abort's pcs at `unfenceLab` are the approved ones.** -/
+/-- **The write abort's pcs at `unfenceLab` are the pinned ones.** -/
 theorem abPcs_unfence : Spike.Lib.A64.WriteAb.abPcs (unfenceLab lab) = abPcs201 lab := by
   simp (disch := decide) only [Spike.Lib.A64.WriteAb.abPcs, abPcs201, Spike.Lib.A64.WriteAb.pcRet, pcRet201,
     Spike.Lib.A64.WriteAb.tailPcs, tailPcs201, failPcs, dispEPcs, dispTPcs, g4Pcs, stubPcs, pcSvc_unfence,
     unfence_ne]
 
-/-- **`abNoDispE` at `unfenceLab` is the approved one.** -/
+/-- **`abNoDispE` at `unfenceLab` is the pinned one.** -/
 theorem abNoDispE_unfence : abNoDispE (unfenceLab lab) = abNoDispE201 lab := by
   simp (disch := decide) only [abNoDispE, abNoDispE201, Spike.Lib.A64.WriteAb.pcRet, pcRet201,
     Spike.Lib.A64.WriteAb.tailPcs, tailPcs201, failPcs, dispTPcs, g4Pcs, stubPcs, pcSvc_unfence, unfence_ne]
@@ -135,7 +135,7 @@ theorem blkAbC_unfence {pc ra : Int64} {blk : List Directive}
       rw [aiTgts_congr fun L hL => unfence_ne (h L ?_)]
       exact List.mem_filterMap.mpr ⟨d, List.mem_of_getElem? hk, by rw [hc]; exact hL⟩
 
-/-- **The pin**: A7's `scc_rt_alloc` target check is the approved text's. -/
+/-- **The pin**: A7's `scc_rt_alloc` target check is the pinned text's. -/
 theorem allocAbOk_pin : allocAbOk = allocAbOk201 := by
   funext lab
   unfold allocAbOk allocAbOkR allocAbOk201

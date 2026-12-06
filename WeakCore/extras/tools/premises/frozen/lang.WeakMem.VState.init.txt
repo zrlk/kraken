@@ -1,0 +1,5 @@
+WeakMem.Address : Type
+WeakMem.Ts : Type
+WeakMem.VState : Type
+WeakMem.VState.init : WeakMem.VState
+  := { coh := fun x => 0, vRd := 0, vWr := 0, vCtrl := 0, vPreBase := 0, vRelSt := 0 }

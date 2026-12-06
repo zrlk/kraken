@@ -1,0 +1,7 @@
+-- sce: from Scc/Test/u/iface/impl/Split.u
+def sp(x : Int) : Int =
+  let «%0» = x + 2
+  ret «%0»
+
+def spHidden(x : Int) : Int =
+  ret x

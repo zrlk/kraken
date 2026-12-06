@@ -25,6 +25,8 @@ import Spike.Lib.HelloProm1
 import Spike.Lib.HelloEmitW1
 import Spike.Lib.HelloAbExit
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloStep1RI
 
 open Kraken.Promising Kraken.Promising.AArch64 Scc.Sem Scc.Sem.A64 Scc.Sem.Kernel
@@ -39,13 +41,13 @@ open Spike.Lib.HelloByteOutP (ByteOutP)
 
 variable {arch : WeakMem.Arch} {Λ : Scc.Sem.Layout} {Q : WakeRel} {μ : Marks} {D : WSideH Q.ι}
   {M : WakeM0.MSide Q.ι} {AbW : isaLSE2.State → Prop} {hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0}
-  {hem : HelloW1Store.NoWrite D} {r0 r1 : Q.ι → Range}
+  {hem : HelloW1Store.NoWrite lbs D} {r0 r1 : Q.ι → Range}
 
 /-- **A step of the worker after the spawn keeps `Post`, under the run
 invariant** (`HelloRowsW.post_step1`'s shape): `post_step1H` with
 `PrintStep1` by `printStep1_of`, `EmitStep1` by `emitStep1_of`, `StoreWr0`
 by `storeWr0_of`; `PrivAt` from `RunInv` at a clear entry. -/
-theorem post_step1RI (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hwf : Λ.WF)
+theorem post_step1RI (hC : HelloCompat lbs Q D M μ Λ arch AbW hcw hem) (hwf : Λ.WF)
     (hms : ∀ w fs, D.ms w fs = D.ms w []) (hown : Q.own = WakeOwn.wakeOwn) (hKR : Q.KR = KRHE D r0 r1)
     (hml : ∀ t s, Q.Post Λ t s → t.2.exited = none → SrcSem.mainExit s = [])
     (hAbX : HelloStep1Sys.AbExit D μ AbW) (hlbl : ∀ w, D.lbl w = (Q.SR w).lbl) (hfz : ByteFrz Q D Λ)
@@ -72,7 +74,7 @@ theorem post_step1RI (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hwf : Λ.W
 `HelloAbExit.abExit_of` from the exit call's abort site (`ExitSite`) and
 no `exit_group` at the stub's `write` (`SvcNoExit`). -/
 theorem post_step1RIX {exe : _root_.Executable}
-    (hC : HelloCompat Q D M μ Λ arch (A64.Flow.Worker.AbW exe) hcw hem) (hwf : Λ.WF)
+    (hC : HelloCompat lbs Q D M μ Λ arch (A64.Flow.Worker.AbW exe) hcw hem) (hwf : Λ.WF)
     (hms : ∀ w fs, D.ms w fs = D.ms w []) (hown : Q.own = WakeOwn.wakeOwn) (hKR : Q.KR = KRHE D r0 r1)
     (hml : ∀ t s, Q.Post Λ t s → t.2.exited = none → SrcSem.mainExit s = [])
     (hx : HelloAbExit.ExitSite exe μ) (hsvc : HelloAbExit.SvcNoExit D exe)

@@ -1,0 +1,40 @@
+-- Helpers shared by the AES-based tests (test_cmac, test_keywrap): big-endian 32-bit words
+-- into published and own byte buffers.
+
+import Bytes
+import OBytes
+
+-- b[p..p+4) := x big-endian (published); 0, or 1 and nothing written when it does not fit.
+def put4P{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * U32) : Int =
+  let (b, nv, p, x) = a
+  if (bFits(p, 4, nv)) = 1 then
+    let u1 = putB{n}(b, nv, p, (cvt U8 (fop shr x (cvt U32 24))))
+    let u2 = putB{n}(b, nv, (p + 1), (cvt U8 (fop shr x (cvt U32 16))))
+    let u3 = putB{n}(b, nv, (p + 2), (cvt U8 (fop shr x (cvt U32 8))))
+    let u4 = putB{n}(b, nv, (p + 3), (cvt U8 x))
+    ret 0
+  else
+    ret 1
+
+-- b[p..p+16) := x0..x3 big-endian (published); 0, or 1 and nothing written when it does not fit.
+def set4P{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * U32 * U32 * U32 * U32) : Int =
+  let (b, nv, p, x0, x1, x2, x3) = a
+  if (bFits(p, 16, nv)) = 1 then
+    let u1 = put4x{n}(b, nv, p, x0)
+    let u2 = put4x{n}(b, nv, (p + 4), x1)
+    let u3 = put4x{n}(b, nv, (p + 8), x2)
+    let u4 = put4x{n}(b, nv, (p + 12), x3)
+    ret 0
+  else
+    ret 1
+
+-- b[p..p+16) := x0..x3 big-endian (own); (b, 0), or (b, 1) and nothing written when it does not fit.
+def set4{n}(a : {Loc own Array[n] U8 | ini >= n} * Int[n] * Int * U32 * U32 * U32 * U32) : {Loc own Array[n] U8 | ini >= n} * Int =
+  let (b, nv, p, x0, x1, x2, x3) = a
+  if (bFits(p, 16, nv)) = 1 then
+    let b1 = put4O{n}(b, nv, p, x0)
+    let b2 = put4O{n}(b1, nv, (p + 4), x1)
+    let b3 = put4O{n}(b2, nv, (p + 8), x2)
+    ret ((put4O{n}(b3, nv, (p + 12), x3)), 0)
+  else
+    ret (b, 1)

@@ -75,11 +75,14 @@ theorem tstepMF_stepWFA {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th 
     | newBuf =>
         have h := tstepM_newBufA (hDy := hDy) ht hsc hP hn hT hi hE htv hm hRP hPS
         exact ⟨h.1, fun r hr _ => (h.2 r hr).weakA⟩
-    | _ => exact gen (by rw [ht]; unfold NotAllocT; refine ⟨?_, ?_, ?_, ?_, ?_⟩ <;> (intros; intro h; cases h))
+    | devNew | devNewArr =>
+        have h := tstepM_devNewA (hDy := hDy) ht hP hn hT hi hE htv hm hRP hPS
+        exact ⟨h.1, fun r hr _ => (h.2 r hr).weakA⟩
+    | _ => exact gen (by rw [ht]; unfold NotAllocT; refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> (intros; intro h; cases h))
   | case =>
       have h := tstepM_caseTS (hDy := hDy) (hbf := hbf) ht hn hT hi hE htv hm hpx hRP hPS
       exact ⟨h.1, fun r hr hpa => ((h.2 r hr hpa).toA hm).weakA⟩
-  | _ => exact gen (by rw [ht]; unfold NotAllocT; refine ⟨?_, ?_, ?_, ?_, ?_⟩ <;> (intros; intro h; cases h))
+  | _ => exact gen (by rw [ht]; unfold NotAllocT; refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> (intros; intro h; cases h))
 
 /-- (G1) **`tstep_footprintW` with `FreshArr`**: the hypotheses of `tstep_footprintW`; the
 witness also satisfies `FreshArr` for the old thread. -/

@@ -34,6 +34,8 @@ import Spike.Lib.A64HelloImmsH
 import Spike.Lib.A64HelloRdHAb
 import Spike.Lib.HelloGOf2H
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.StartH0R
 
 variable {asm : String}
@@ -90,7 +92,7 @@ set_option hygiene false in
 local notation "RS" => Spike.Lib.A64.Rt.rS0 (Ly)
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
 
 set_option hygiene false in
 local notation "AX" => (Ly).lab Spike.Lib.A64.Flow.Ret0.StackTake.siteL
@@ -100,21 +102,21 @@ set_option hygiene false in
 local notation "MSF" => fun fs : List TermRun.Frame => Spike.Lib.A64ConsumerA.msOfA (Ly).Λ
   ((Scc.Sem.A64.target (Scc.Sem.A64.kernel 2) E).marks asm (Ly).Λ) rd
   (Spike.Lib.HelloGOf2H.gWH hpw IH (Spike.Lib.WakeHG.cTW hpw IH)) (fun s _ => Spike.Lib.A64.HelloPh.ownGH (Ly) NT s)
-  (AR) I (LB) (ls0T ls) fs
+  (AR) I (LB) (ls0T lbs ls) fs
 
 set_option hygiene false in
-local notation "FR" => Spike.Lib.HelloRdCf.frH c0S.env
+local notation "FR" => Spike.Lib.HelloRdCf.frH (c0S lbs).env
 
 set_option hygiene false in
 /-- The start's level at the root's choices. -/
-local notation "WP" => WS (Ly) NT (AR) helloSrc DtW (Spike.Lib.A64.HelloPh.ClH (Ly)) Ctx (LB) (ls0T ls0) (FR)
+local notation "WP" => WS (Ly) NT (AR) helloSrc DtW (Spike.Lib.A64.HelloPh.ClH (Ly)) Ctx (LB) (ls0T lbs ls0) (FR)
   (X0WH (Ly) (AX))
 
 set_option hygiene false in
 local notation "KR" => Spike.Lib.A64.PhRec.K (Ly) RS
 
 set_option hygiene false in
-local notation "JW" => JS (Ly) 0#64 c0S
+local notation "JW" => JS (Ly) 0#64 (c0S lbs)
 
 set_option hygiene false in
 local notation "J'" => rdJH (Ly).lab (JW)
@@ -139,7 +141,7 @@ theorem hst0_ofH_i0 (E : Entry) (hE : E.Ok (Ly).Λ)
       (mF (swR v (-helloLsw) 0) (FS (Ly) RS helloLsw 0#64 v) m0 σC) ((MSF) [FR]) (mRdJ0 (J') σC) (J1 σC))
     (hloc : ∀ σC σ c, mRdJ0 (J') σC σ c → ∃ c', LocalRun helloSrc c c' ∧ J1 σC σ c')
     (hq : ∀ σC σ c, J1 σC σ c → ∃ q : Call, q.OK ((MSF) [FR]) (Ly).lab ∧ q.c0 = c ∧
-      q.h = 257#64 ∧ q.k = 2#64 ∧ q.u ((MSF) [FR]) = 3#64)
+      q.h = 271#64 ∧ q.k = 2#64 ∧ q.u ((MSF) [FR]) = 3#64)
     {t : UInt64} {Jp Jp' Jx1 J2 J2' J3 J4 J5 Jr Jr1 : BitVec 64 → MachineData → FAS → FAS → Ctl → Prop}
     (hxa : ∀ v m0 σC, ∀ q : AG ((MSF) [FR]) (Ly).lab, ∀ F' : MachineData → Prop,
       (∀ m, F' m → mF (swR v (-helloLsw) 0) (FS (Ly) RS helloLsw 0#64 v) m0 σC m) →
@@ -160,9 +162,9 @@ theorem hst0_ofH_i0 (E : Entry) (hE : E.Ok (Ly).Λ)
     /- named premise (`HabCtlRdH`): the controls' facts at `rX .abort` -/
     (hhabctlRd : ∀ σC, Spike.Lib.A64.HelloPh.HabCtlRd.HabCtlRdH ((MSF) [FR]) (Ly).lab helloSrc (Ly).Λ (LB) (AR)
       [FR] (J1 σC)) :
-    SegWS (W0H (asm := asm) hpw IH E DtW Ctx (ls0T ls0) (FR)) (TakeCKS (AX) (Spike.Lib.A64.HelloPh.ClH
+    SegWS (W0H lbs (asm := asm) hpw IH E DtW Ctx (ls0T lbs ls0) (FR)) (TakeCKS (AX) (Spike.Lib.A64.HelloPh.ClH
         (Ly))) helloSrc (LB)
-      (MSF) (StartPH hpw IH E) (fun _ _ _ => False) :=
+      (MSF) (StartPH lbs hpw IH E) (fun _ _ _ => False) :=
   Spike.Lib.A64.HelloPh.StartH0B.hst0_ofH hpw IH E hE hpa hhp
     (Spike.Lib.A64.HelloPh.StartH0G.hello_start_wc_h0G hpw IH hE hpa hhp hlo0 hstat hA13 hctr2 hc
       (Spike.Lib.A64.HelloPh.C0S.immsH_start Λ0 _) hWe hrd hloc hq hxa hret hPw)
@@ -170,7 +172,7 @@ theorem hst0_ofH_i0 (E : Entry) (hE : E.Ok (Ly).Λ)
     (Spike.Lib.A64.HelloPh.RdHAb.hello_rd_hab_closed hpw IH (Ctx := Ctx) (ls0 := ls0) hpa hhp hlo0 hhabctlRd)
 
 /-- **`hst0_ofH_i0` at the certificate's table** (`i0 := helloImms`, the root's table `ImmsH.iH`). -/
-theorem hst0_ofH_iH : type_of% (hst0_ofH_i0 (asm := asm) hpw SccCode.helloImms) := hst0_ofH_i0 (asm :=
+theorem hst0_ofH_iH : type_of% (hst0_ofH_i0 (lbs := lbs) (asm := asm) hpw SccCode.helloImms) := hst0_ofH_i0 (lbs := lbs) (asm :=
     asm) hpw SccCode.helloImms
 
 end Spike.Lib.A64.HelloPh.StartH0R

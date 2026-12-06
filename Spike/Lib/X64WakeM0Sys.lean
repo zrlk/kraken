@@ -20,6 +20,8 @@ x86-64 twin of `Spike/Lib/WakeM0Sys.lean` (same names, namespaces with the
 import Spike.Lib.X64WakeM0Instr
 import Spike.Lib.X64WakeW1Post
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64WakeM0
 
 open CoreLang CoreTerm
@@ -66,9 +68,9 @@ theorem sys_rows0 (hC0 : WCompat0 Q M μ Λ) {st : isa.State} {c : Ctl} (hmi : M
 lists (`sysStep_cases`), with no event; no promise at a no-promise state
 (`CertAfter`, `WCompat0.noProm0`). main's state and control are given in
 `Mi` (`hmi`). -/
-theorem post_sys0 (hC : WCompat Q D μ Λ arch) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 M)
+theorem post_sys0 (hC : WCompat lbs Q D μ Λ arch) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 lbs M)
     (hKR : Q.KR = X64WakeKR.KR r0 r1)
-    (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hmi : M.Mi w t0.st (Ctl.of s0))
+    (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hmi : M.Mi w t0.st (Ctl.of s0))
     {call : Call} (hat : abi.atSys t0.st = true) (hd : decode abi.nrs (abi.nr t0.st) (abi.arg t0.st) = some call)
     (hg : ∀ v, call ≠ .exitGroup v)
     {p : Pick} {es : List Ev} {t' : Cfg} (hs : sysStep abi Arch.tso 0 t p = some (es, t'))

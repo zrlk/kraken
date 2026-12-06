@@ -185,7 +185,7 @@ theorem pend_runAH (hP : HookOK P p) (hN : NodesA Λ p μ rd G own ar I ab Cl)
     (fun h0 => hN.noRet _ _ _ _ (by simp only at h0; subst h0; exact hI))
   refine ⟨_, hrun, th, { th0 with term := c₂.term, env := c₂.env, stack := fs₂ }, j, lbl, lsize, ts, hl, pm, c₂.hold,
     hth, hk, hz, hh, hwr, hcert, rfl, hσ, hp, hI, holdInvA_frameRun hr hhi, hw, hb, hinv, hown, hmi, hfi, hgi, ?_,
-    ?_, (by rw [TermRun.Cfg.n, hs0] at hfr; exact hfr), hco, _, reach_run hreach hrun⟩
+    ?_, hfr, hco, _, reach_run hreach hrun⟩
   · show ExtRows.OwnOk (own th.st fs₂) _ _
     rw [hN.ownRun _ _ _ _ _ _ _ hr (.inr hI)]; exact hoo
   · rw [heapUse_one (th' := { th0 with term := c₂.term, env := c₂.env, stack := fs₂ }) hs0 rfl rfl]
@@ -215,7 +215,7 @@ theorem pre_localJAH (hP : HookOK P p) {J : InvS} {H : State → List (Nat × Ra
   exact ⟨_, hrun, u, { th0 with term := c'.term, env := c'.env, stack := fs' }, 0, lbl, lsize, ts, hl, pm, c'.hold,
     hth, ⟨E, hk⟩, hz, hh, .inl rfl, hc, rfl, hσ, hp, hJ, holdInvA_frameRun hr hhi, hw, hb, hinv, hown, hmi, hfi, hgi,
     hoo, by rw [heapUse_one (th' := { th0 with term := c'.term, env := c'.env, stack := fs' }) hs0 rfl rfl]; exact hai,
-    by rw [TermRun.Cfg.n, hs0] at hfr; exact hfr, hco, _, reach_run hre hrun⟩
+    hfr, hco, _, reach_run hre hrun⟩
 
 /-- **A landing over `PendA` is a step of the relation**, the ranges held by
 `H` (`pend_landA` over `H`). -/

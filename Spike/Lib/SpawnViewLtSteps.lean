@@ -28,6 +28,8 @@ import Spike.Lib.SpawnViewLt
 import Spike.Lib.WakeM0
 import Spike.Lib.WakePreA
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.SpawnViewLtSteps
 
 open CoreLang CoreTerm TermRun
@@ -46,7 +48,7 @@ open Spike.Lib.WorkerSrcStep (getElem?_set!_self)
 abbrev spawnTerm : Expr := WakePreA.spawnTerm
 
 theorem spawnTerm_eq :
-    spawnTerm = .let_ "t" (.spawn "worker" (.var "p") (.prod (.ptr .pub .int) .tid) []) mTail := rfl
+    spawnTerm = .let_ "t" (.tcall .spawn "worker" [] (.var "p") (.prod (.ptr .pub .int) .tid) []) mTail := rfl
 
 /-- main's body after `c`. -/
 def mC : Expr := .let_ "p" (.pair (.var "c") (.var "me")) spawnTerm
@@ -269,7 +271,7 @@ theorem tinv_tstep {g : G} {mem mem' : WeakMem.Memory} {pairs pairs' : List Ts} 
         fun h => ?_, fun _ => hn (Or.inr (Or.inl ht))⟩
       simp [spawnTerm, WakePreA.spawnTerm, mZ] at h
   · rw [TermLocal.tstep_let_gen
-      (ht.trans rfl : th.term = .let_ "t" (.spawn "worker" (.var "p") (.prod (.ptr .pub .int) .tid) []) mTail) rfl] at h
+      (ht.trans rfl : th.term = .let_ "t" (.tcall .spawn "worker" [] (.var "p") (.prod (.ptr .pub .int) .tid) []) mTail) rfl] at h
     simp [evalOp] at h
 
 /-! ## Along source runs -/
@@ -317,8 +319,8 @@ theorem vpre_step {arch : Arch} {i : Nat} {s s' : Cfg} {es : List Ev} (h : (wake
     exact (not_ext hi.1 hterm).elim
 
 theorem vpre_init {arch : Arch} {s : Cfg} (h : (wakeS arch).init s) : VPre s := by
-  have h' : s = WakeT1.tidStartT 2 := by
-    change WakeT1.progInitT wakeSrc 2 s at h
+  have h' : s = WakeT1.tidStartT Spike.Lib.WakeT1.wakeLbs := by
+    change WakeT1.progInitT wakeSrc s at h
     rw [wake_start] at h
     exact h
   subst h'
@@ -410,7 +412,7 @@ theorem src_fields {s : Cfg} {i : Nat} {th0 : TTh} {l : WeakMem.AllocLabel}
       ValRep lbl (cst (.loc ⟨l, 0⟩ 0)).val A ∧
       LocRep lbl (cst (.loc ⟨l, 0⟩ 0)).val A 0 ∧
       ∃ sa, (cst (.loc ⟨l, 0⟩ 0)).val = .loc sa 0 ∧ sa.offset < lsize sa.label := by
-  refine ⟨rfl, ?_, rfl, ⟨by decide, A, by simp [wordAddr, hA], rfl⟩, ⟨rfl, hA, rfl⟩, ⟨_, rfl, hlsz⟩⟩
+  refine ⟨rfl, ?_, rfl, Scc.Sem.RefRep.intro (by decide) (by simp [wordAddr, hA]) rfl, ⟨rfl, Scc.Sem.RefBase.intro hA, rfl⟩, ⟨_, rfl, hlsz⟩⟩
   simp only [evalAt] at hc
   simp [Ctl.of, TermSpawnStep.spawnPar, withS, lookupE] at hc ⊢
   exact hc

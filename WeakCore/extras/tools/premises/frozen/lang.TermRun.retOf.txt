@@ -1,0 +1,7 @@
+CoreLang.CodeKind : Type
+CoreLang.Ty : Type
+TermRun.retOf : CoreLang.Ty → CoreLang.Ty → CoreLang.Ty
+  := fun x x_1 =>
+  match x, x_1 with
+  | σ.code r k, x => r
+  | x, t => t

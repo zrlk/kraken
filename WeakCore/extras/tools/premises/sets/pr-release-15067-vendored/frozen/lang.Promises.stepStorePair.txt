@@ -1,0 +1,51 @@
+Promises.TVal.val : Promises.TVal → WeakMem.Val
+Promises.Thread : Type
+Promises.Thread.prog : Promises.Thread → List WeakMem.Instr
+Promises.Thread.promises : Promises.Thread → List WeakMem.Ts
+Promises.Thread.regs : Promises.Thread → WeakMem.Reg → Promises.TVal
+Promises.Thread.vs : Promises.Thread → WeakMem.VState
+Promises.pairFwdOf : (WeakMem.Reg → Promises.TVal) → WeakMem.Expr → WeakMem.Expr → List WeakMem.Reg → WeakMem.Ts
+Promises.stepStorePair : WeakMem.Memory →
+  List WeakMem.Ts →
+    Promises.Thread →
+      WeakMem.Address →
+        WeakMem.Expr → WeakMem.Expr → List WeakMem.Reg → Bool → WeakMem.Memory × List WeakMem.Ts × Promises.Thread
+  := fun mem pairs th a e0 e1 deps rel =>
+  have vs := th.vs;
+  have valOf := fun e =>
+    match e with
+    | WeakMem.Expr.const c => c
+    | WeakMem.Expr.reg r => (th.regs r).val;
+  have mview := max (Promises.storeMview th e0 deps rel) (Promises.storeMview th e1 deps rel);
+  have a0 := a;
+  have a1 := a.next;
+  have t0 := Array.size mem;
+  have t1 := Array.size mem + 1;
+  ((Array.push mem { loc := a0, val := valOf e0, view := mview }).push { loc := a1, val := valOf e1, view := mview },
+    pairs ++ [t0],
+    { prog := th.prog, regs := th.regs,
+      vs :=
+        { coh := fun b => if b = a0 then t0 else if b = a1 then t1 else vs.coh b, vRd := vs.vRd, vWr := max vs.vWr t1,
+          vCtrl := vs.vCtrl, vPreBase := vs.vPreBase, vRelSt := vs.vRelSt, mine := (t1 - 1) :: t1 :: vs.mine,
+          fwd :=
+            (t1 - 1, Promises.pairFwdOf th.regs e0 e1 deps) :: (t1, Promises.pairFwdOf th.regs e0 e1 deps) :: vs.fwd },
+      promises := th.promises })
+Promises.storeMview : Promises.Thread → WeakMem.Expr → List WeakMem.Reg → Bool → WeakMem.Ts
+WeakMem.Address : Type
+WeakMem.Address.next : WeakMem.Address → WeakMem.Address
+WeakMem.Expr : Type
+WeakMem.Memory : Type
+WeakMem.Msg : Type
+WeakMem.Reg : Type
+WeakMem.Ts : Type
+WeakMem.VState : Type
+WeakMem.VState.coh : WeakMem.VState → WeakMem.Address → WeakMem.Ts
+WeakMem.VState.fwd : WeakMem.VState → List (WeakMem.Ts × WeakMem.Ts)
+WeakMem.VState.mine : WeakMem.VState → List WeakMem.Ts
+WeakMem.VState.vCtrl : WeakMem.VState → WeakMem.Ts
+WeakMem.VState.vPreBase : WeakMem.VState → WeakMem.Ts
+WeakMem.VState.vRd : WeakMem.VState → WeakMem.Ts
+WeakMem.VState.vRelSt : WeakMem.VState → WeakMem.Ts
+WeakMem.VState.vWr : WeakMem.VState → WeakMem.Ts
+WeakMem.Val : Type
+WeakMem.instDecidableEqAddress : DecidableEq WeakMem.Address

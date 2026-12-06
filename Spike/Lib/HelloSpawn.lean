@@ -27,6 +27,8 @@ pass on both sides, its store bounds), the frozen words and footprints
 import Spike.Lib.WakeSpawn
 import Spike.Lib.HelloQ
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloSpawn
 
 open CoreLang CoreTerm
@@ -38,12 +40,13 @@ open Spike.Lib.WakeSpawn (SpawnPrem)
 open Spike.Lib.HelloKRE (KRHE)
 open Spike.Lib.A64HelloWriteK (KRH krh_of_kr)
 
+variable (lbs) in
 /-- **The spawned worker's packet**: the source worker's argument is the
 slice's three words (the buffer's locative, its word count `D.mB w ≠ 0`,
 its byte count `D.nB w`), the pointer word `D.cw w` and main's id. -/
 def PktH {ι : Type} (D : WSideH ι) (w : ι) (env : TermRun.Env) : Prop :=
   ∃ (T : Ty) (w0 w1 w2 w4 : TermRun.Word), env = [("a", T, [w0, w1, w2, D.cw w, w4])] ∧
-    w4.val = mainTidW ∧ w0.val = .loc ⟨D.bufL w, 0⟩ 0 ∧ w1.val = .num (D.mB w) ∧ D.mB w ≠ 0 ∧
+    w4.val = mainTidW lbs ∧ w0.val = .loc ⟨D.bufL w, 0⟩ 0 ∧ w1.val = .num (D.mB w) ∧ D.mB w ≠ 0 ∧
     w2.val = .num (D.nB w)
 
 /-- **hello's worker relation at the spawn**: the child in `Wi` (empty
@@ -53,9 +56,9 @@ no promise spans an `emit`: the spawn witness of `PT1h`'s clause
 `s1.promises = [] ∨ NoEmit`). -/
 theorem pt1_startH {ι : Type} (D : WSideH ι) (w : ι) (tm : Memory) (sm : WeakMem.Memory) {t1 : Thread isaLSE2}
     {s1 : TermRun.TTh} (hW : D.Wi w t1.st (Ctl.of s1) []) (hst : s1.stack = []) (hσ : s1.σs = [])
-    (ht : s1.term = .tail "worker" [] (.var "a") []) (henv : PktH D w s1.env) (hp : s1.promises = [])
+    (ht : s1.term = .tail "worker" [] (.var "a") []) (henv : PktH lbs D w s1.env) (hp : s1.promises = [])
     (hp1 : t1.prom = []) (hB : HelloW1.BufV (D.bufL w) (D.mB w) (D.S w) (D.cw w) sm) :
-    PT1h D w tm sm t1 s1 := by
+    PT1h lbs D w tm sm t1 s1 := by
   obtain ⟨T, w0, w1, w2, w4, he, hj, h0, h1, hm, h2⟩ := henv
   refine ⟨hst ▸ hW, hσ, .inl ⟨printPh_spawn hj h0 h1 hm h2 hst ht he, hB, HelloW1.pTermH_spawn ht,
     .inl hp⟩, ?_, ?_, ?_⟩
@@ -66,7 +69,7 @@ theorem pt1_startH {ι : Type} (D : WSideH ι) (w : ι) (tm : Memory) (sm : Weak
 /-- **`Post` at the clone with hello's worker relation**: `post_startO` at
 `Q.PT1 = PT1hE D`, the spawned worker built by `pt1_startH` (at `PT1h`). -/
 theorem post_startH {Λ : Scc.Sem.Layout} {Q : WakeRel} {D : WSideH Q.ι} (hQ : Q.own = WakeOwn.wakeOwn)
-    (hQ1 : Q.PT1 = HelloEmitPh.PT1hE D) {w : Q.ι}
+    (hQ1 : Q.PT1 = HelloEmitPh.PT1hE lbs D) {w : Q.ι}
     {lbl : WeakMem.AllocLabel → Option Nat} {lsize : WeakMem.AllocLabel → Nat}
     {ts : Nat → Option Nat} {d : Cfg} {th : Thread isaLSE2} {stack tls : Nat} {r : BitVec 64}
     {s : TermRun.Cfg} {s0 s1 : TermRun.TTh} {own₀ : List (Loc × Val)}
@@ -84,7 +87,7 @@ theorem post_startH {Λ : Scc.Sem.Layout} {Q : WakeRel} {D : WSideH Q.ι} (hQ : 
     (hjl : ∀ k w', j < k → d.1.mem.get? k = some w' → w'.loc ≠ (Q.C w).cT)
     (hPT0 : Q.PT0 w d.1.mem s.mem (retThread abi (parentPre abi d.2 0 th stack) r) s0)
     (hW1 : D.Wi w (childAfter abi d.2 0 th stack tls).st (Ctl.of s1) []) (hst1 : s1.stack = [])
-    (hσ1 : s1.σs = []) (ht1 : s1.term = .tail "worker" [] (.var "a") []) (henv1 : PktH D w s1.env)
+    (hσ1 : s1.σs = []) (ht1 : s1.term = .tail "worker" [] (.var "a") []) (henv1 : PktH lbs D w s1.env)
     (hB : HelloW1.BufV (D.bufL w) (D.mB w) (D.S w) (D.cw w) s.mem)
     (hProt : HelloProt (Q.SR w) (Q.C w) (Q.pT w) d.1.mem (retThread abi (parentPre abi d.2 0 th stack) r)
       (childAfter abi d.2 0 th stack tls) s.mem s0 s1 ts [] [])
@@ -96,6 +99,7 @@ theorem post_startH {Λ : Scc.Sem.Layout} {Q : WakeRel} {D : WSideH Q.ι} (hQ : 
   exact WakeOwn.post_startO hQ hSR h1 hs hi hp hmsgs hin hfits hG hb hown hsp0 hsp1 hs0 hs1 hfrz hfoot hj hjl
     hPT0 hPT1 hProt hKR
 
+variable (lbs) in
 /-- **The pre side's facts at main's clone** (`WakeSpawn.SpawnPre`'s, the
 spawned worker's source thread at hello's packet `PktH`). -/
 structure SpawnPreH (Q : WakeRel) (Λ : Scc.Sem.Layout) (D : WSideH Q.ι) (r0 r1 : Q.ι → Range) (w : Q.ι)
@@ -126,7 +130,7 @@ structure SpawnPreH (Q : WakeRel) (Λ : Scc.Sem.Layout) (D : WSideH Q.ι) (r0 r1
   st1 : s1.stack = []
   σ1 : s1.σs = []
   term1 : s1.term = .tail "worker" [] (.var "a") []
-  env1 : PktH D w s1.env
+  env1 : PktH lbs D w s1.env
   /-- The published buffer in the source memory at the spawn
   (`HelloW1.bufV_spawn`). -/
   buf : HelloW1.BufV (D.bufL w) (D.mB w) (D.S w) (D.cw w) s.mem
@@ -140,7 +144,7 @@ structure SpawnPreH (Q : WakeRel) (Λ : Scc.Sem.Layout) (D : WSideH Q.ι) (r0 r1
 /-- **The `spawn` field at hello.** -/
 theorem spawn_ofH {arch : WeakMem.Arch} {Λ : Scc.Sem.Layout} {asm : String} {E : Entry} {Q : WakeRel}
     {p : CoreTerm.Prog} {D : WSideH Q.ι} {r0 r1 : Q.ι → Range} {P0 : Q.ι → Cfg → TermRun.Cfg → TermRun.TTh → Prop}
-    (hown : Q.own = WakeOwn.wakeOwn) (hPT1 : Q.PT1 = HelloEmitPh.PT1hE D) (hKR : Q.KR = KRHE D r0 r1)
+    (hown : Q.own = WakeOwn.wakeOwn) (hPT1 : Q.PT1 = HelloEmitPh.PT1hE lbs D) (hKR : Q.KR = KRHE D r0 r1)
     /- (the relation's parameters) the frozen words in both cover sets, the
     footprints outside the other thread's -/
     (hfrz : ∀ w i l, i < 2 → (Q.P w).frz l → (Q.P w).cov i l)
@@ -150,16 +154,16 @@ theorem spawn_ofH {arch : WeakMem.Arch} {Λ : Scc.Sem.Layout} {asm : String} {E 
     facts `P0` about main's source thread `s0` main's side reads -/
     (hpre : ∀ tid d s th stack tls r, SpawnPrem Q Λ asm E tid d s th stack tls r →
       tid = 0 ∧ ∃ s' w s0 s1 lbl lsize ts j own₀, (srcS p arch).Run s [] s' ∧
-        SpawnPreH Q Λ D r0 r1 w d th stack s' s0 s1 lbl lsize ts j own₀ ∧ P0 w d s' s0)
+        SpawnPreH lbs Q Λ D r0 r1 w d th stack s' s0 s1 lbl lsize ts j own₀ ∧ P0 w d s' s0)
     /- (main's side) main's relation at the parent -/
     (hmain : ∀ d s th stack tls r s' w s0 s1 lbl lsize ts j own₀, SpawnPrem Q Λ asm E 0 d s th stack tls r →
-      (srcS p arch).Run s [] s' → SpawnPreH Q Λ D r0 r1 w d th stack s' s0 s1 lbl lsize ts j own₀ →
+      (srcS p arch).Run s [] s' → SpawnPreH lbs Q Λ D r0 r1 w d th stack s' s0 s1 lbl lsize ts j own₀ →
       P0 w d s' s0 →
       Q.PT0 w d.1.mem s'.mem (retThread abi (parentPre abi d.2 0 th stack) r) s0)
     /- (the worker's side) the child in `Wi`, before its pass on both
     sides, its store bounds below the spawn -/
     (hwork : ∀ d s th stack tls r s' w s0 s1 lbl lsize ts j own₀, SpawnPrem Q Λ asm E 0 d s th stack tls r →
-      (srcS p arch).Run s [] s' → SpawnPreH Q Λ D r0 r1 w d th stack s' s0 s1 lbl lsize ts j own₀ →
+      (srcS p arch).Run s [] s' → SpawnPreH lbs Q Λ D r0 r1 w d th stack s' s0 s1 lbl lsize ts j own₀ →
       D.Wi w (childAfter abi d.2 0 th stack tls).st (Ctl.of s1) [] ∧
         ¬ (Q.C w).passT (childAfter abi d.2 0 th stack tls).st ∧ ¬ (Q.C w).passS s1 ∧
         (Q.C w).mviewS s1 < (Q.SR w).S ∧ (Q.C w).obS s1 < (Q.SR w).S) :

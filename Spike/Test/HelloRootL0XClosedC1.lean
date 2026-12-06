@@ -24,7 +24,7 @@ set_option maxRecDepth 100000
 
 theorem lab_scc_rt_start : (_root_.Executable.labels st0.exe).label "scc_rt_start" = Int64.ofNat 4198413 :=
   Scc.Cert.Rt.X64.label_threadAt_of_codeLabel habove (by decide +kernel)
-theorem lab_scc_rt_sigign : (_root_.Executable.labels st0.exe).label "scc_rt_sigign" = Int64.ofNat 4225552 :=
+theorem lab_scc_rt_sigign : (_root_.Executable.labels st0.exe).label "scc_rt_sigign" = Int64.ofNat 4227136 :=
   Scc.Cert.Rt.X64.label_threadAt_of_sym (by decide +kernel) (by decide +kernel) (by decide +kernel)
     (Scc.Cert.Rt.X64.ne_label_of_codeLabel (lo := Λe.code.lo) (by decide +kernel))
 theorem lab_scc_rt_alloc_tcb : (_root_.Executable.labels st0.exe).label "scc_rt_alloc_tcb" = Int64.ofNat 4199029 :=
@@ -33,12 +33,12 @@ theorem lab__Lscc_rt_alloc_tcb_full : (_root_.Executable.labels st0.exe).label "
   Scc.Cert.Rt.X64.label_threadAt_of_codeLabel habove (by decide +kernel)
 theorem lab__Lscc_rt_alloc_tcb_len : (_root_.Executable.labels st0.exe).label ".Lscc_rt_alloc_tcb.len" = Int64.ofNat 4199070 :=
   Scc.Cert.Rt.X64.label_threadAt_of_codeLabel habove (by decide +kernel)
-theorem lab_scc_rt_pinned_next : (_root_.Executable.labels st0.exe).label "scc_rt_pinned_next" = Int64.ofNat 4225776 :=
+theorem lab_scc_rt_pinned_next : (_root_.Executable.labels st0.exe).label "scc_rt_pinned_next" = Int64.ofNat 4227360 :=
   Scc.Cert.Rt.X64.label_threadAt_of_sym (by decide +kernel) (by decide +kernel) (by decide +kernel)
     (Scc.Cert.Rt.X64.ne_label_of_codeLabel (lo := Λe.code.lo) (by decide +kernel))
 theorem lab__Lscc_rt_alloc_tcb_ok : (_root_.Executable.labels st0.exe).label ".Lscc_rt_alloc_tcb.ok" = Int64.ofNat 4199284 :=
   Scc.Cert.Rt.X64.label_threadAt_of_codeLabel habove (by decide +kernel)
-theorem lab_scc_rt_pinned : (_root_.Executable.labels st0.exe).label "scc_rt_pinned" = Int64.ofNat 71859008 :=
+theorem lab_scc_rt_pinned : (_root_.Executable.labels st0.exe).label "scc_rt_pinned" = Int64.ofNat 71860592 :=
   Scc.Cert.Rt.X64.label_threadAt_of_sym (by decide +kernel) (by decide +kernel) (by decide +kernel)
     (Scc.Cert.Rt.X64.ne_label_of_codeLabel (lo := Λe.code.lo) (by decide +kernel))
 theorem lab_scc_rt_thread_init : (_root_.Executable.labels st0.exe).label "scc_rt_thread_init" = Int64.ofNat 4199582 :=
@@ -51,13 +51,13 @@ theorem lab__Lscc_rt_stack_take_clsnext6 : (_root_.Executable.labels st0.exe).la
   Scc.Cert.Rt.X64.label_threadAt_of_codeLabel habove (by decide +kernel)
 theorem lab__Lscc_rt_stack_take_clsdone7 : (_root_.Executable.labels st0.exe).label ".Lscc_rt_stack_take.clsdone7" = Int64.ofNat 4199897 :=
   Scc.Cert.Rt.X64.label_threadAt_of_codeLabel habove (by decide +kernel)
-theorem lab_scc_rt_stack_free_n : (_root_.Executable.labels st0.exe).label "scc_rt_stack_free_n" = Int64.ofNat 4225808 :=
+theorem lab_scc_rt_stack_free_n : (_root_.Executable.labels st0.exe).label "scc_rt_stack_free_n" = Int64.ofNat 4227392 :=
   Scc.Cert.Rt.X64.label_threadAt_of_sym (by decide +kernel) (by decide +kernel) (by decide +kernel)
     (Scc.Cert.Rt.X64.ne_label_of_codeLabel (lo := Λe.code.lo) (by decide +kernel))
-theorem lab_scc_rt_stack_free : (_root_.Executable.labels st0.exe).label "scc_rt_stack_free" = Int64.ofNat 4225912 :=
+theorem lab_scc_rt_stack_free : (_root_.Executable.labels st0.exe).label "scc_rt_stack_free" = Int64.ofNat 4227496 :=
   Scc.Cert.Rt.X64.label_threadAt_of_sym (by decide +kernel) (by decide +kernel) (by decide +kernel)
     (Scc.Cert.Rt.X64.ne_label_of_codeLabel (lo := Λe.code.lo) (by decide +kernel))
-theorem lab_scc_rt_stack_lock : (_root_.Executable.labels st0.exe).label "scc_rt_stack_lock" = Int64.ofNat 4225800 :=
+theorem lab_scc_rt_stack_lock : (_root_.Executable.labels st0.exe).label "scc_rt_stack_lock" = Int64.ofNat 4227384 :=
   Scc.Cert.Rt.X64.label_threadAt_of_sym (by decide +kernel) (by decide +kernel) (by decide +kernel)
     (Scc.Cert.Rt.X64.ne_label_of_codeLabel (lo := Λe.code.lo) (by decide +kernel))
 theorem lab__Lscc_rt_stack_take_spin14 : (_root_.Executable.labels st0.exe).label ".Lscc_rt_stack_take.spin14" = Int64.ofNat 4199962 :=
@@ -66,14 +66,14 @@ theorem lab__Lscc_rt_stack_take_locked15 : (_root_.Executable.labels st0.exe).la
   Scc.Cert.Rt.X64.label_threadAt_of_codeLabel habove (by decide +kernel)
 theorem lab__Lscc_rt_stack_take_bump : (_root_.Executable.labels st0.exe).label ".Lscc_rt_stack_take.bump" = Int64.ofNat 4200139 :=
   Scc.Cert.Rt.X64.label_threadAt_of_codeLabel habove (by decide +kernel)
-theorem lab_scc_rt_stack_next : (_root_.Executable.labels st0.exe).label "scc_rt_stack_next" = Int64.ofNat 4225792 :=
+theorem lab_scc_rt_stack_next : (_root_.Executable.labels st0.exe).label "scc_rt_stack_next" = Int64.ofNat 4227376 :=
   Scc.Cert.Rt.X64.label_threadAt_of_sym (by decide +kernel) (by decide +kernel) (by decide +kernel)
     (Scc.Cert.Rt.X64.ne_label_of_codeLabel (lo := Λe.code.lo) (by decide +kernel))
 theorem lab__Lscc_rt_stack_take_full : (_root_.Executable.labels st0.exe).label ".Lscc_rt_stack_take.full" = Int64.ofNat 4200249 :=
   Scc.Cert.Rt.X64.label_threadAt_of_codeLabel habove (by decide +kernel)
 theorem lab__Lscc_rt_stack_take_ok : (_root_.Executable.labels st0.exe).label ".Lscc_rt_stack_take.ok" = Int64.ofNat 4200263 :=
   Scc.Cert.Rt.X64.label_threadAt_of_codeLabel habove (by decide +kernel)
-theorem lab_scc_rt_stacks : (_root_.Executable.labels st0.exe).label "scc_rt_stacks" = Int64.ofNat 72022848 :=
+theorem lab_scc_rt_stacks : (_root_.Executable.labels st0.exe).label "scc_rt_stacks" = Int64.ofNat 72024432 :=
   Scc.Cert.Rt.X64.label_threadAt_of_sym (by decide +kernel) (by decide +kernel) (by decide +kernel)
     (Scc.Cert.Rt.X64.ne_label_of_codeLabel (lo := Λe.code.lo) (by decide +kernel))
 theorem lab__Lscc_rt_stack_take_taken : (_root_.Executable.labels st0.exe).label ".Lscc_rt_stack_take.taken" = Int64.ofNat 4200303 :=
@@ -92,7 +92,7 @@ theorem lab__Lscc_rt_alloc_full : (_root_.Executable.labels st0.exe).label ".Lsc
   Scc.Cert.Rt.X64.label_threadAt_of_codeLabel habove (by decide +kernel)
 theorem lab__Lscc_rt_alloc_cnt : (_root_.Executable.labels st0.exe).label ".Lscc_rt_alloc.cnt" = Int64.ofNat 4198707 :=
   Scc.Cert.Rt.X64.label_threadAt_of_codeLabel habove (by decide +kernel)
-theorem lab_scc_rt_heap_use : (_root_.Executable.labels st0.exe).label "scc_rt_heap_use" = Int64.ofNat 4225760 :=
+theorem lab_scc_rt_heap_use : (_root_.Executable.labels st0.exe).label "scc_rt_heap_use" = Int64.ofNat 4227344 :=
   Scc.Cert.Rt.X64.label_threadAt_of_sym (by decide +kernel) (by decide +kernel) (by decide +kernel)
     (Scc.Cert.Rt.X64.ne_label_of_codeLabel (lo := Λe.code.lo) (by decide +kernel))
 
@@ -116,29 +116,29 @@ abbrev R3 : Reg64s := { rsp := 140737488351224 }
 abbrev R4 : Reg64s := { rsp := 140737488351216 }
 abbrev R5 : Reg64s := { rsp := 140737488351216, rbp := 140737488351216 }
 abbrev R6 : Reg64s := { rsp := 140737488351184, rbp := 140737488351216 }
-abbrev R7 : Reg64s := { rax := 4225552, rsp := 140737488351184, rbp := 140737488351216 }
-abbrev R9 : Reg64s := { rax := 4225552, rdi := 13, rsp := 140737488351184, rbp := 140737488351216 }
-abbrev R10 : Reg64s := { rax := 4225552, rsi := 4225552, rdi := 13, rsp := 140737488351184, rbp := 140737488351216 }
-abbrev R12 : Reg64s := { rax := 4225552, rsi := 4225552, rdi := 13, rsp := 140737488351184, rbp := 140737488351216, r10 := 8 }
-abbrev R16 : Reg64s := { rcx := 4198464, rsi := 4225552, rdi := 3331, rsp := 140737488351184, rbp := 140737488351216, r10 := 8 }
-abbrev R17 : Reg64s := { rcx := 4198464, rsi := 1, rdi := 3331, rsp := 140737488351184, rbp := 140737488351216, r10 := 8 }
-abbrev R18 : Reg64s := { rcx := 4198464, rsi := 1, rdi := 3331, rsp := 140737488351176, rbp := 140737488351216, r10 := 8 }
-abbrev R19 : Reg64s := { rcx := 4198464, rsi := 1, rdi := 3331, rsp := 140737488351168, rbp := 140737488351216, r10 := 8 }
-abbrev R20 : Reg64s := { rcx := 4198464, rsi := 1, rdi := 3331, rsp := 140737488351168, rbp := 140737488351168, r10 := 8 }
-abbrev R21 : Reg64s := { rcx := 4198464, rsi := 1, rdi := 3331, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
-abbrev R24 : Reg64s := { rax := 1, rcx := 4198464, rsi := 1, rdi := 3331, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
-abbrev R25 : Reg64s := { rax := 1, rcx := 268435456, rsi := 1, rdi := 3331, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
-abbrev R29 : Reg64s := { rax := 3331, rcx := 268435456, rsi := 1, rdi := 3331, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
-abbrev R30 : Reg64s := { rax := 3331, rcx := 8, rsi := 1, rdi := 3331, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
-abbrev R31 : Reg64s := { rax := 13, rcx := 8, rsi := 1, rdi := 3331, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
-abbrev R34 : Reg64s := { rax := 13, rcx := 16383, rsi := 1, rdi := 3331, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
+abbrev R7 : Reg64s := { rax := 4227136, rsp := 140737488351184, rbp := 140737488351216 }
+abbrev R9 : Reg64s := { rax := 4227136, rdi := 13, rsp := 140737488351184, rbp := 140737488351216 }
+abbrev R10 : Reg64s := { rax := 4227136, rsi := 4227136, rdi := 13, rsp := 140737488351184, rbp := 140737488351216 }
+abbrev R12 : Reg64s := { rax := 4227136, rsi := 4227136, rdi := 13, rsp := 140737488351184, rbp := 140737488351216, r10 := 8 }
+abbrev R16 : Reg64s := { rcx := 4198464, rsi := 4227136, rdi := 3359, rsp := 140737488351184, rbp := 140737488351216, r10 := 8 }
+abbrev R17 : Reg64s := { rcx := 4198464, rsi := 1, rdi := 3359, rsp := 140737488351184, rbp := 140737488351216, r10 := 8 }
+abbrev R18 : Reg64s := { rcx := 4198464, rsi := 1, rdi := 3359, rsp := 140737488351176, rbp := 140737488351216, r10 := 8 }
+abbrev R19 : Reg64s := { rcx := 4198464, rsi := 1, rdi := 3359, rsp := 140737488351168, rbp := 140737488351216, r10 := 8 }
+abbrev R20 : Reg64s := { rcx := 4198464, rsi := 1, rdi := 3359, rsp := 140737488351168, rbp := 140737488351168, r10 := 8 }
+abbrev R21 : Reg64s := { rcx := 4198464, rsi := 1, rdi := 3359, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
+abbrev R24 : Reg64s := { rax := 1, rcx := 4198464, rsi := 1, rdi := 3359, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
+abbrev R25 : Reg64s := { rax := 1, rcx := 268435456, rsi := 1, rdi := 3359, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
+abbrev R29 : Reg64s := { rax := 3359, rcx := 268435456, rsi := 1, rdi := 3359, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
+abbrev R30 : Reg64s := { rax := 3359, rcx := 8, rsi := 1, rdi := 3359, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
+abbrev R31 : Reg64s := { rax := 13, rcx := 8, rsi := 1, rdi := 3359, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
+abbrev R34 : Reg64s := { rax := 13, rcx := 16383, rsi := 1, rdi := 3359, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
 abbrev L2 : List (BitVec 64 × BitVec 64) := (140737488351224#64, 4198411#64) :: Lnil
 abbrev L3 : List (BitVec 64 × BitVec 64) := (140737488351216#64, 0#64) :: L2
-abbrev L7 : List (BitVec 64 × BitVec 64) := (140737488351208#64, 4225552#64) :: L3
+abbrev L7 : List (BitVec 64 × BitVec 64) := (140737488351208#64, 4227136#64) :: L3
 abbrev L14 : List (BitVec 64 × BitVec 64) := (140737488351200#64, 0#64) :: L7
 abbrev L17 : List (BitVec 64 × BitVec 64) := (140737488351176#64, 4198487#64) :: L14
 abbrev L18 : List (BitVec 64 × BitVec 64) := (140737488351168#64, 140737488351216#64) :: L17
-abbrev L21 : List (BitVec 64 × BitVec 64) := (140737488351160#64, 3331#64) :: L18
+abbrev L21 : List (BitVec 64 × BitVec 64) := (140737488351160#64, 3359#64) :: L18
 abbrev L22 : List (BitVec 64 × BitVec 64) := (140737488351152#64, 1#64) :: L21
 abbrev L31 : List (BitVec 64 × BitVec 64) := (140737488351144#64, 13#64) :: L22
 abbrev L35 : List (BitVec 64 × BitVec 64) := (140737488351136#64, 13#64) :: L31
@@ -175,7 +175,7 @@ theorem s6 (hparse : Parse) {M : Memory} {X : Kernel.KState} :
 
 theorem s7 (hparse : Parse) {M : Memory} {X : Kernel.KState} :
     Sg (· = mk R7 F_000000 (stores Ent L3) 4198428) M X (· = mk R7 F_000000 (stores Ent L7) 4198432) M X :=
-  sgX hparse (cellM 12 4198428 rfl rfl (by decide +kernel) R7 F_000000 (stores Ent L3)) (by intro _ _ h; cases h) (by decide) (lf (hx_st (cellM 12 4198428 rfl rfl (by decide +kernel) R7 F_000000 (stores Ent L3)) (a := 140737488351208#64) (v := 4225552#64) (by decide) (ex_base (B := Ent) (L := L3) (b := 140737488351208#64) (by decide) (by decide) (by decide) (stack_some (by decide) (by decide))) (by decide) rfl))
+  sgX hparse (cellM 12 4198428 rfl rfl (by decide +kernel) R7 F_000000 (stores Ent L3)) (by intro _ _ h; cases h) (by decide) (lf (hx_st (cellM 12 4198428 rfl rfl (by decide +kernel) R7 F_000000 (stores Ent L3)) (a := 140737488351208#64) (v := 4227136#64) (by decide) (ex_base (B := Ent) (L := L3) (b := 140737488351208#64) (by decide) (by decide) (by decide) (stack_some (by decide) (by decide))) (by decide) rfl))
 
 theorem s8 (hparse : Parse) {M : Memory} {X : Kernel.KState} :
     Sg (· = mk R7 F_000000 (stores Ent L7) 4198432) M X (· = mk R9 F_000000 (stores Ent L7) 4198439) M X :=
@@ -183,7 +183,7 @@ theorem s8 (hparse : Parse) {M : Memory} {X : Kernel.KState} :
 
 theorem s9 (hparse : Parse) {M : Memory} {X : Kernel.KState} :
     Sg (· = mk R9 F_000000 (stores Ent L7) 4198439) M X (· = mk R10 F_000000 (stores Ent L7) 4198443) M X :=
-  sgX hparse (cellM 14 4198439 rfl rfl (by decide +kernel) R9 F_000000 (stores Ent L7)) (by intro _ _ h; cases h) (by decide) (lf (hx_ld (cellM 14 4198439 rfl rfl (by decide +kernel) R9 F_000000 (stores Ent L7)) (a := 140737488351208#64) (by decide) (loadInt_look (B := Ent) (L := L7) (b := 140737488351208#64) (v := 4225552#64) (by decide) (by decide) (by decide)) (by decide) rfl))
+  sgX hparse (cellM 14 4198439 rfl rfl (by decide +kernel) R9 F_000000 (stores Ent L7)) (by intro _ _ h; cases h) (by decide) (lf (hx_ld (cellM 14 4198439 rfl rfl (by decide +kernel) R9 F_000000 (stores Ent L7)) (a := 140737488351208#64) (by decide) (loadInt_look (B := Ent) (L := L7) (b := 140737488351208#64) (v := 4227136#64) (by decide) (by decide) (by decide)) (by decide) rfl))
 
 theorem s10 (hparse : Parse) {M : Memory} {X : Kernel.KState} :
     Sg (· = mk R10 F_000000 (stores Ent L7) 4198443) M X (· = mk R10 F_000000 (stores Ent L7) 4198450) M X :=
@@ -231,7 +231,7 @@ theorem s20 (hparse : Parse) {M : Memory} {X : Kernel.KState} :
 
 theorem s21 (hparse : Parse) {M : Memory} {X : Kernel.KState} :
     Sg (· = mk R21 F_000000 (stores Ent L18) 4199040) M X (· = mk R21 F_000000 (stores Ent L21) 4199044) M X :=
-  sgX hparse (cellM 187 4199040 rfl rfl (by decide +kernel) R21 F_000000 (stores Ent L18)) (by intro _ _ h; cases h) (by decide) (lf (hx_st (cellM 187 4199040 rfl rfl (by decide +kernel) R21 F_000000 (stores Ent L18)) (a := 140737488351160#64) (v := 3331#64) (by decide) (ex_base (B := Ent) (L := L18) (b := 140737488351160#64) (by decide) (by decide) (by decide) (stack_some (by decide) (by decide))) (by decide) rfl))
+  sgX hparse (cellM 187 4199040 rfl rfl (by decide +kernel) R21 F_000000 (stores Ent L18)) (by intro _ _ h; cases h) (by decide) (lf (hx_st (cellM 187 4199040 rfl rfl (by decide +kernel) R21 F_000000 (stores Ent L18)) (a := 140737488351160#64) (v := 3359#64) (by decide) (ex_base (B := Ent) (L := L18) (b := 140737488351160#64) (by decide) (by decide) (by decide) (stack_some (by decide) (by decide))) (by decide) rfl))
 
 theorem s22 (hparse : Parse) {M : Memory} {X : Kernel.KState} :
     Sg (· = mk R21 F_000000 (stores Ent L21) 4199044) M X (· = mk R21 F_000000 (stores Ent L22) 4199048) M X :=
@@ -259,7 +259,7 @@ theorem s27 (hparse : Parse) {M : Memory} {X : Kernel.KState} :
 
 theorem s28 (hparse : Parse) {M : Memory} {X : Kernel.KState} :
     Sg (· = mk R25 F_100010 (stores Ent L22) 4199070) M X (· = mk R29 F_100010 (stores Ent L22) 4199074) M X :=
-  sgX hparse (cellM 196 4199070 rfl rfl (by decide +kernel) R25 F_100010 (stores Ent L22)) (by intro _ _ h; cases h) (by decide) (lf (hx_ld (cellM 196 4199070 rfl rfl (by decide +kernel) R25 F_100010 (stores Ent L22)) (a := 140737488351160#64) (by decide) (loadInt_look (B := Ent) (L := L22) (b := 140737488351160#64) (v := 3331#64) (by decide) (by decide) (by decide)) (by decide) rfl))
+  sgX hparse (cellM 196 4199070 rfl rfl (by decide +kernel) R25 F_100010 (stores Ent L22)) (by intro _ _ h; cases h) (by decide) (lf (hx_ld (cellM 196 4199070 rfl rfl (by decide +kernel) R25 F_100010 (stores Ent L22)) (a := 140737488351160#64) (by decide) (loadInt_look (B := Ent) (L := L22) (b := 140737488351160#64) (v := 3359#64) (by decide) (by decide) (by decide)) (by decide) rfl))
 
 theorem s29 (hparse : Parse) {M : Memory} {X : Kernel.KState} :
     Sg (· = mk R29 F_100010 (stores Ent L22) 4199074) M X (· = mk R30 F_100010 (stores Ent L22) 4199081) M X :=

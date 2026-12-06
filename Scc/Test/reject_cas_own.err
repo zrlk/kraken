@@ -1,0 +1,1 @@
+reject_cas_own.w:3:1: error: type error in 'main': cas needs a protocol word or a pub cell

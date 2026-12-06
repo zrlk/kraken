@@ -126,7 +126,7 @@ def Pu2 (P : Params) (w : Nat) (y : Val) (σ : State isa) : Prop :=
 
 /-- The push message `Pw` and the pop token. -/
 def PoF (P : Params) (w : Nat) (σ : State isa) (Pw : Time) : Prop :=
-  σ.snap.mem.get? Pw = some ⟨P.top, P.nv w, w⟩ ∧ Pw ≤ σ.vs.getCoh P.top ∧ (σ.r.wr P.top).X (P.nv w, Pw) ∧
+  σ.snap.mem.get? Pw = some ⟨P.top, P.nv w, w, Option.none⟩ ∧ Pw ≤ σ.vs.getCoh P.top ∧ (σ.r.wr P.top).X (P.nv w, Pw) ∧
     1 ≤ (σ.r.wr (P.pt w)).q
 
 /-- **`pop`**. -/
@@ -329,7 +329,7 @@ theorem vc_push_str (hL : TLocs P) (hw : w < 2) (σ : State isa) (h : Pu P w σ)
 /-- `NoTopIn` of the push's message from adjacency at the anchor. -/
 theorem noTopIn_of_adj {c : Config isa} {g : Ghost} {tr : Time} (hW : GW P g) {rF : Nat → Res} {T : Nat → Prop}
     (E : Erase rF g T c) (hadj : AdjAt w c g P.top tr (c.mem.last + 1)) (v : Val) :
-    NoTopIn P (c.mem.append ⟨P.top, v, w⟩).1 tr (c.mem.last + 1) := by
+    NoTopIn P (c.mem.append ⟨P.top, v, w, Option.none⟩).1 tr (c.mem.last + 1) := by
   have hwi := hadj.lastAt E hW.impure
   intro p wm h1 h2 hg hl
   have hle : p ≤ c.mem.last := by omega_t

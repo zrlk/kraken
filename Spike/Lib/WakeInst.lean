@@ -44,6 +44,8 @@ import Spike.Lib.A64RelWS
 import Spike.Lib.WakeMappedRow
 import Spike.Lib.PlaceWRt
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeInst
 
 open CoreLang CoreTerm
@@ -222,13 +224,14 @@ def wakeM (ok : Gh → Prop) (lab : String → Int64) (μT : Marks)
   μ := μT
   off _ s c h := hoff s c (mainInv_W s c h).1.1
 
+variable (lbs) in
 /-- **wake's relation** at the instance (`R1`, the worker's side `D`, the
 marks `μT` of `P`'s no-promise test and `KR`'s ranges given), over the ghost
 records satisfying `ok`. -/
 def wakeQI (ok : Gh → Prop) (arch : WeakMem.Arch) (R1 : WakeA64.Cfg → TermRun.Cfg → Prop) (μT : Marks)
     (M : WakeM0.MSide {g : Gh // ok g}) (D : WakeW1.WSide {g : Gh // ok g}) (r0 r1 : {g : Gh // ok g} → Range) :
     WakeRel :=
-  WakeQ.wakeQ arch R1 {g : Gh // ok g} (wakeSR ·.1) (·.1.cT) (·.1.cS) (·.1.pT)
+  WakeQ.wakeQ lbs arch R1 {g : Gh // ok g} (wakeSR ·.1) (·.1.cT) (·.1.cS) (·.1.pT)
     (fun g => wakeP abi μT (wakeLocs hp i g.1)) (fun g => wakeG' hp i g.1) M D r0 r1
 
 /-! ## The definitional fields -/
@@ -240,14 +243,14 @@ variable {ok : Gh → Prop} {lab : String → Int64} {μT : Marks}
 
 /-- `WCompat0.lbl0`. -/
 theorem lbl0_I : ∀ w, (wakeM hp i ok lab μT hoff).lbl w =
-    ((wakeQI hp i ok arch R1 μT (wakeM hp i ok lab μT hoff) D r0 r1).SR w).lbl := fun _ => rfl
+    ((wakeQI lbs hp i ok arch R1 μT (wakeM hp i ok lab μT hoff) D r0 r1).SR w).lbl := fun _ => rfl
 
 /-- `WCompat0.K0`. -/
 theorem K0_I : ∀ w, ((wakeM hp i ok lab μT hoff).ms w).K = some abi := fun _ => rfl
 
 /-- `WCompat0.G0` (and `WCompat.G` for `D.ms := wakeMs hp i`). -/
 theorem G0_I : ∀ w, ((wakeM hp i ok lab μT hoff).ms w).G =
-    (wakeQI hp i ok arch R1 μT (wakeM hp i ok lab μT hoff) D r0 r1).G w := fun _ => rfl
+    (wakeQI lbs hp i ok arch R1 μT (wakeM hp i ok lab μT hoff) D r0 r1).G w := fun _ => rfl
 
 /-- `WCompat0.own0` (and `WCompat.own`). -/
 theorem own0_I : ∀ w s, ((wakeM hp i ok lab μT hoff).ms w).own s = [] := fun _ _ => rfl
@@ -373,7 +376,7 @@ theorem flagLd_I : ∀ w s c (kl : Kraken.LoadKind) (A : BitVec 64) (k : Val →
       rw [show TermRun.evalAt c.env (.var "c") = TermRun.lookupE c.env "c" from rfl, hl] at hev
       cases hev
       rw [hw] at hv
-      obtain ⟨-, x0, hx0, hA⟩ := hv
+      obtain ⟨-, x0, hx0, hA⟩ := Scc.Sem.RefRep.exact_iff.mp hv
       obtain ⟨b, hbl⟩ := Option.isSome_iff_exists.mp hs
       have hx0' : (w.1.lbl sa.label).map (· + 8 * sa.offset) = some x0 := hx0
       rw [hbl, Option.map_some, Option.some.injEq] at hx0'
@@ -414,7 +417,7 @@ theorem flagLd_I : ∀ w s c (kl : Kraken.LoadKind) (A : BitVec 64) (k : Val →
 /-- `WCompat0.mpW0`. -/
 theorem mpW0_I :
     ∀ w L, ((wakeM hp i ok lab μT hoff).ms w).mp L true →
-      ((wakeQI hp i ok arch R1 μT (wakeM hp i ok lab μT hoff) D r0 r1).P w).foot 0 L ∧ ¬ InLabel ((wakeQI hp i ok arch R1 μT (wakeM hp i ok lab μT hoff) D r0 r1).SR w).lbl ((wakeQI hp i ok arch R1 μT (wakeM hp i ok lab μT hoff) D r0 r1).SR w).lsize L ∧
+      ((wakeQI lbs hp i ok arch R1 μT (wakeM hp i ok lab μT hoff) D r0 r1).P w).foot 0 L ∧ ¬ InLabel ((wakeQI lbs hp i ok arch R1 μT (wakeM hp i ok lab μT hoff) D r0 r1).SR w).lbl ((wakeQI lbs hp i ok arch R1 μT (wakeM hp i ok lab μT hoff) D r0 r1).SR w).lsize L ∧
         Consumer1.LocIn (RuntimeLayout.ofPlaceW hp i).Λ.shared L := by
   intro w L h
   exact ⟨.inr (.inl h), (h.2 rfl).2, (h.2 rfl).1⟩
@@ -422,26 +425,26 @@ theorem mpW0_I :
 /-- `WCompat.mpW` for the worker's memory side `wakeMs hp i`. -/
 theorem mpW_I :
     ∀ w : {g : Gh // ok g}, ∀ L, (wakeMs hp i w.1).mp L true →
-      ((wakeQI hp i ok arch R1 μT (wakeM hp i ok lab μT hoff) D r0 r1).P w).foot 1 L ∧ ¬ InLabel ((wakeQI hp i ok arch R1 μT (wakeM hp i ok lab μT hoff) D r0 r1).SR w).lbl ((wakeQI hp i ok arch R1 μT (wakeM hp i ok lab μT hoff) D r0 r1).SR w).lsize L ∧
+      ((wakeQI lbs hp i ok arch R1 μT (wakeM hp i ok lab μT hoff) D r0 r1).P w).foot 1 L ∧ ¬ InLabel ((wakeQI lbs hp i ok arch R1 μT (wakeM hp i ok lab μT hoff) D r0 r1).SR w).lbl ((wakeQI lbs hp i ok arch R1 μT (wakeM hp i ok lab μT hoff) D r0 r1).SR w).lsize L ∧
         Consumer1.LocIn (RuntimeLayout.ofPlaceW hp i).Λ.shared L := by
   intro w L h
   exact ⟨.inr (.inl h), (h.2 rfl).2, (h.2 rfl).1⟩
 
 /-- `WCompat.cTfoot`. -/
-theorem cTfoot_I : ∀ w, ((wakeQI hp i ok arch R1 μT (wakeM hp i ok lab μT hoff) D r0 r1).P w).foot 1
-    ((wakeQI hp i ok arch R1 μT (wakeM hp i ok lab μT hoff) D r0 r1).C w).cT :=
+theorem cTfoot_I : ∀ w, ((wakeQI lbs hp i ok arch R1 μT (wakeM hp i ok lab μT hoff) D r0 r1).P w).foot 1
+    ((wakeQI lbs hp i ok arch R1 μT (wakeM hp i ok lab μT hoff) D r0 r1).C w).cT :=
   fun _ => wakeP_foot_c
 
 /-- `WCompat.cSfrz`. -/
-theorem cSfrz_I : ∀ w, ¬ ((wakeQI hp i ok arch R1 μT (wakeM hp i ok lab μT hoff) D r0 r1).P w).frzS
-    ((wakeQI hp i ok arch R1 μT (wakeM hp i ok lab μT hoff) D r0 r1).C w).cS :=
+theorem cSfrz_I : ∀ w, ¬ ((wakeQI lbs hp i ok arch R1 μT (wakeM hp i ok lab μT hoff) D r0 r1).P w).frzS
+    ((wakeQI lbs hp i ok arch R1 μT (wakeM hp i ok lab μT hoff) D r0 r1).C w).cS :=
   fun _ => wakeP_not_frzS_c
 
 /-- `WCompat.footLab`. -/
-theorem footLab_I : ∀ w L, ((wakeQI hp i ok arch R1 μT (wakeM hp i ok lab μT hoff) D r0 r1).P w).foot 1 L →
-    InLabel ((wakeQI hp i ok arch R1 μT (wakeM hp i ok lab μT hoff) D r0 r1).SR w).lbl
-      ((wakeQI hp i ok arch R1 μT (wakeM hp i ok lab μT hoff) D r0 r1).SR w).lsize L →
-    L = ((wakeQI hp i ok arch R1 μT (wakeM hp i ok lab μT hoff) D r0 r1).C w).cT :=
+theorem footLab_I : ∀ w L, ((wakeQI lbs hp i ok arch R1 μT (wakeM hp i ok lab μT hoff) D r0 r1).P w).foot 1 L →
+    InLabel ((wakeQI lbs hp i ok arch R1 μT (wakeM hp i ok lab μT hoff) D r0 r1).SR w).lbl
+      ((wakeQI lbs hp i ok arch R1 μT (wakeM hp i ok lab μT hoff) D r0 r1).SR w).lsize L →
+    L = ((wakeQI lbs hp i ok arch R1 μT (wakeM hp i ok lab μT hoff) D r0 r1).C w).cT :=
   fun w _ hf hl => wakeP_footLab (wakeLocs_ok hp i w.1) hf hl
 
 end Inst

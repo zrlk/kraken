@@ -62,6 +62,9 @@ def EvTree.SeqOk {σ : Type} (tid : Nat) (mem : Memory) : EvTree σ → Prop
     | some v => (ret (mem.finalVal l)).SeqOk tid (mem.append { loc := l, val := v, tid }).1
     | none => (ret (mem.finalVal l)).SeqOk tid mem
   | .fence _ ret => (ret ()).SeqOk tid mem
+  | .devRead k pr dl vals ret =>
+    ∃ v ∈ vals, (ret v).SeqOk tid (mem.append (devMsg tid (.rd k) pr dl v)).1
+  | .devWrite k pr dl wv ret => (ret ()).SeqOk tid (mem.append (devMsg tid (.wr k) pr dl wv)).1
 
 /-- No `fault` leaf anywhere in the tree, and every `choose` has a branch. -/
 def EvTree.NoFault {σ : Type} : EvTree σ → Prop
@@ -72,6 +75,8 @@ def EvTree.NoFault {σ : Type} : EvTree σ → Prop
   | .store _ _ _ _ ret => ∀ b, (ret b).NoFault
   | .rmw _ _ _ _ ret => ∀ v, (ret v).NoFault
   | .fence _ ret => (ret ()).NoFault
+  | .devRead _ _ _ vals ret => vals ≠ [] ∧ ∀ v, (ret v).NoFault
+  | .devWrite _ _ _ _ ret => (ret ()).NoFault
 
 /-- A tree without faults has a sequential run the machine takes, at every
 memory. -/
@@ -93,6 +98,11 @@ theorem EvTree.NoFault.seqOk {σ : Type} (tid : Nat) {t : EvTree σ} (h : t.NoFa
     simp only [SeqOk]
     split <;> exact ih _ (h _) _
   | fence k ret ih => intro mem; exact ih _ h mem
+  | devRead k pr dl vals ret ih =>
+    intro mem
+    obtain ⟨v, hv⟩ := List.exists_mem_of_ne_nil vals h.1
+    exact ⟨v, hv, ih v (h.2 v) _⟩
+  | devWrite k pr dl wv ret ih => intro mem; exact ih () h _
 
 theorem EvTree.seqOk_map {σ τ : Type} (tid : Nat) (f : σ → τ) (t : EvTree σ) :
     ∀ mem, (t.map f).SeqOk tid mem ↔ t.SeqOk tid mem := by
@@ -112,6 +122,9 @@ theorem EvTree.seqOk_map {σ τ : Type} (tid : Nat) (f : σ → τ) (t : EvTree 
     simp only [EvTree.map, SeqOk]
     split <;> exact ih _ _
   | fence k ret ih => intro mem; exact ih _ mem
+  | devRead k pr dl vals ret ih =>
+    intro mem; exact exists_congr fun v => and_congr_right fun _ => ih v _
+  | devWrite k pr dl wv ret ih => intro mem; exact ih () _
 
 theorem EvTree.noFault_map {σ τ : Type} (f : σ → τ) (t : EvTree σ) : (t.map f).NoFault ↔ t.NoFault := by
   induction t with
@@ -122,6 +135,8 @@ theorem EvTree.noFault_map {σ τ : Type} (f : σ → τ) (t : EvTree σ) : (t.m
   | store k xcl l v ret ih => exact forall_congr' fun b => ih b
   | rmw k noRet l op ret ih => exact forall_congr' fun v => ih v
   | fence k ret ih => exact ih ()
+  | devRead k pr dl vals ret ih => exact and_congr Iff.rfl (forall_congr' fun v => ih v)
+  | devWrite k pr dl wv ret ih => exact ih ()
 
 /-! ## Completeness: a `SeqOk` tree has a promise-free run -/
 
@@ -184,6 +199,25 @@ theorem runTree_seqOk {σ : Type} (tree : EvTree σ) :
     rw [← fenceStep_mem c k] at h
     obtain ⟨s, c', h1⟩ := ih () _ (fenceStep_seq tid k hc) (by rw [fenceStep_mem]; exact hiv) h
     exact ⟨s, c', by simp only [runTree]; exact h1⟩
+  | devRead k pr dl vals ret ih =>
+    intro c hc hiv h
+    obtain ⟨v, hv, h⟩ := h
+    obtain ⟨c0, hc0, hm0, hs0⟩ := devSuccs_complete A tid iv (op := .rd k) (pr := pr) (dl := dl) hc hiv hv
+    rw [devMsg_prof] at hm0
+    rw [← hm0] at h
+    have hlast : c.mem.last ≤ c0.mem.last := by rw [hm0, Memory.last_append]; omega_t
+    obtain ⟨s, c', h1⟩ := ih v c0 hs0 (hiv.mono hlast) h
+    exact ⟨s, c', by simp only [runTree, List.mem_flatMap]; exact ⟨(v, c0), hc0, h1⟩⟩
+  | devWrite k pr dl wv ret ih =>
+    intro c hc hiv h
+    obtain ⟨c0, hc0, hm0, hs0⟩ := devSuccs_complete A tid iv (op := .wr k) (pr := pr) (dl := dl) hc hiv
+      (List.mem_singleton_self wv)
+    rw [devMsg_prof] at hm0
+    simp only [EvTree.SeqOk] at h
+    rw [← hm0] at h
+    have hlast : c.mem.last ≤ c0.mem.last := by rw [hm0, Memory.last_append]; omega_t
+    obtain ⟨s, c', h1⟩ := ih () c0 hs0 (hiv.mono hlast) h
+    exact ⟨s, c', by simp only [runTree, List.mem_flatMap]; exact ⟨(wv, c0), hc0, h1⟩⟩
   | rmw k noRet l op ret ih =>
     intro c hc hiv h
     simp only [runTree]

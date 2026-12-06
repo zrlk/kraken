@@ -1,0 +1,5 @@
+Promises.TVal.mk0 : WeakMem.Val → Promises.TVal
+TermRun.Word : Type
+TermRun.cst : WeakMem.Val → TermRun.Word
+  := fun v => Promises.TVal.mk0 v
+WeakMem.Val : Type

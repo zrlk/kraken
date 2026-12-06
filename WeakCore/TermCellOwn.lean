@@ -68,10 +68,10 @@ theorem nonPromLbl_ofM {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res
   | some i =>
     have hi := hlive i ho
     have hthi : c.ths[i]? = some c.ths[i] := Array.getElem?_eq_getElem hi
-    exact plantEdge_lbl_of_thSys (X.thr i _ hthi) (hall i _ hthi) hmu hE
+    exact TermPtrStab.devR_of_devEq X.devEq <| plantEdge_lbl_of_thSys (X.thr i _ hthi) (hall i _ hthi) hmu hE
       (fun ca' h => by rw [hca] at h; cases h; exact Or.inl ho)
   | none =>
-    exact plantEdge_lbl_of_thSys (X.thr j th hth) (hall j th hth) hmu hE
+    exact TermPtrStab.devR_of_devEq X.devEq <| plantEdge_lbl_of_thSys (X.thr j th hth) (hall j th hth) hmu hE
       (fun _ _ => Or.inr (hsh ho))
 
 section
@@ -117,7 +117,7 @@ theorem cellOwn_thread
             exact hcl2
           exact fin_mono (hpg l) (Nat.le_refl _) (fin_cut hF X.hth hcl2')
     · have hf' : (Eg.post (gOf p k arch c i) th.nalloc r.2.2.nalloc E').pfr l = some f := hf
-      rcases hgf.2.2.2.2.1 l with e3 | ⟨-, -, -, -, cq, hcq, hoq⟩ | ⟨-, -, e3⟩
+      rcases hgf.2.2.2.2.1 l with e3 | ⟨-, -, -, -, cq, hcq, hoq⟩ | ⟨-, -, e3⟩ | ⟨-, hs0x, -⟩
       · rw [e3] at hf'
         exact fin_mono (hpg l) (Nat.le_refl _) (hF l cl hl' (.inr ⟨f, hf'⟩))
       · rw [hl'] at hcq
@@ -126,6 +126,7 @@ theorem cellOwn_thread
       · have h4 : (Eg.post (gOf p k arch c i) th.nalloc r.2.2.nalloc E').sto l = some cl := hl
         rw [e3] at h4
         cases h4
+      · rw [hl'] at hs0x; cases hs0x
   · rw [hT] at hl'
     cases hl'
     exact fin_own rfl hi

@@ -20,6 +20,7 @@ theorem MEq_facts {d : Nat} {μ ν : Mode} (h : MEq c d μ ν) : MEq c' d μ ν 
   | own => exact .own
   | pub => exact .pub
   | rgn h => exact .rgn (IEq_facts hf h)
+  | dev => exact .dev
 
 theorem LeI_facts {i j : Idx} (h : LeI c i j) : LeI c' i j := fun ρ hs => h ρ (hf ▸ hs)
 
@@ -49,6 +50,7 @@ theorem TyEqS_facts {d : Nat} {a b : Ty} (h : TyEqS c d a b) : TyEqS c' d a b :=
   | iex _ h => exact .iex h
   | refine _ h => exact .refine h
   | refineIni h _ h2 => exact .refineIni (IEq_facts hf h) h2
+  | winD h1 h2 => exact .winD (IEq_facts hf h1) (IEq_facts hf h2)
 
 theorem SubS_facts {a b : Ty} (h : SubS c a b) : SubS c' a b := by
   induction h with
@@ -139,7 +141,10 @@ theorem tyEq_norm {cx cx' : Cx} (h : ∀ i, cx.norm i = cx'.norm i) :
   have hi : ∀ d ψ ψ', iniEq cx d ψ ψ' = iniEq cx' d ψ ψ' := by
     intro d ψ ψ'; cases ψ <;> cases ψ' <;> simp [iniEq, ieqD, he]
   intro a
-  induction a <;> intro b d <;> cases b <;> simp_all [tyEq, ieqD]
+  induction a <;> intro b d <;> cases b
+  case opq.opq o o2 =>
+    cases o <;> cases o2 <;> first | rfl | simp only [tyEq, ieqD, he]
+  all_goals simp_all [tyEq, ieqD]
 
 /-- `sub` reads its context only through `norm`. -/
 theorem sub_norm {cx cx' : Cx} (h : ∀ i, cx.norm i = cx'.norm i) :
@@ -430,7 +435,7 @@ theorem retOKR_f0 {p : Prog} {R0 : Ty} {ρ : Nat → Nat} {η : TEnv} {σs : Lis
   have hr2 : CohR η' := hx.2.2.2.2.2.2.2.2.2.2.1
   have hW' : WitAF η' := by intro k; rw [hx.2.1]; exact hW k
   refine ⟨Rs, .zero, (Res.add_zero _).symm, ρ, η', cx0 R0, rfl, rfl,
-    ⟨hx.2.2.1.trans hE.1, hx.1, hr2⟩, ⟨typed_f0 hR0 ha, ckW_f0 hR0 ha hw⟩, tvOK_cx0 hR0 hn, ?_, (fun _ _ h => by cases h), dyFr_f0 p η' R0⟩
+    ⟨hx.2.2.1.trans hE.1, hx.1, hr2, hE.devFree.ext hx⟩, ⟨typed_f0 hR0 ha, ckW_f0 hR0 ha hw⟩, tvOK_cx0 hR0 hn, ?_, (fun _ _ h => by cases h), dyFr_f0 p η' R0⟩
   have hb := bind_ok (cx := ({ ret := .tex Kind.top (R0.shiftT 0) } : Cx)) (x := "r") (t := R0)
     rfl rfl rfl ha
   exact bindR hb (finvR_empty (p := p) (Rf := Rs) hW') (RLink_of hx.1 hr2) hv hl'

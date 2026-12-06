@@ -56,6 +56,15 @@ theorem RunJ.write {xr : View} {cx cx' : Ctx} {k : StoreKind} {xcl : Bool} {l : 
   · show c.mem.last ≤ (cx.mem.append _).1.last
     rw [Memory.last_append]; exact Nat.le_succ_of_le h.1
 
+/-- A device read keeps `RunJ` (from a context whose promises are messages). -/
+theorem RunJ.devRead {cx cx' : Ctx} {op : DevOp} {pr : BitVec 64} {dl : Loc} {vals : List Val} {v : Val}
+    (h : RunJ c t cx) (hb : ∀ p ∈ cx.prom, p ≤ cx.mem.last)
+    (hx : (v, cx') ∈ devSuccs A tid iv cx op pr dl vals) : RunJ c t cx' := by
+  refine ⟨?_, fun ts hts => h.2 ts (devSuccs_promSub A tid iv hx hb ts hts)⟩
+  rcases devSuccs_mem A tid iv hx with h0 | h0
+  · rw [h0]; exact h.1
+  · rw [h0, Memory.last_append]; exact Nat.le_succ_of_le h.1
+
 /-- **The lift**: an `EraseWPR` proof from a context with `RunJ` is an
 `EraseWPRD` proof into any postcondition that `Post` implies at contexts
 with `RunJ`. -/
@@ -76,6 +85,14 @@ theorem _root_.Kraken.Promising.EvTree.EraseWPR.toD_run {Post Q : σ → Res →
     exact .inr ⟨r', g', E', hR, ih true r' g' cx' (hJ.write hi.prom_le hc) hw⟩
   | fence k ret ih =>
     exact fun r g cx hJ h => ih () r g _ (hJ.of_memProm (fenceStep_mem cx k) (fenceStep_prom cx k)) h
+  | devRead k pr dl vals ret ih =>
+    refine fun r g cx hJ h x hx E hi hm => ?_
+    obtain ⟨r', g', E', hR, hw⟩ := h x hx E hi hm
+    exact ⟨r', g', E', hR, ih x.1 r' g' _ (hJ.devRead hi.prom_le hx) hw⟩
+  | devWrite k pr dl wv ret ih =>
+    refine fun r g cx hJ h x hx E hi hm => ?_
+    obtain ⟨r', g', E', hR, hw⟩ := h x hx E hi hm
+    exact ⟨r', g', E', hR, ih () r' g' _ (hJ.devRead hi.prom_le hx) hw⟩
   | rmw k noRet l op ret ih =>
     refine fun r g cx hJ h x hx => ?_
     have hJo := hJ.of_memProm (fenceOptCtx_memProm A cx).1 (fenceOptCtx_memProm A cx).2

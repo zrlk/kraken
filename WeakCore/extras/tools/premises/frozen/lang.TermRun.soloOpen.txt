@@ -1,0 +1,47 @@
+CoreTerm.Prog : Type
+Promises.Knobs : Type
+TermRun.Cfg : Type
+TermRun.CfgKey : Type
+TermRun.cfgKey : TermRun.Cfg → TermRun.CfgKey
+TermRun.extStepsX : TermRun.Cfg → Nat → List TermRun.Cfg
+TermRun.instBEqCfgKey : BEq TermRun.CfgKey
+TermRun.instHashableCfgKey : Hashable TermRun.CfgKey
+TermRun.soloOpen : CoreTerm.Prog → Promises.Knobs → WeakMem.Arch → Nat → Nat → TermRun.Cfg → Bool
+  := fun p k arch i fuel c =>
+  (have seen := Std.HashSet.emptyWithCapacity.insert (TermRun.cfgKey c);
+    have frontier := [c];
+    do
+    let __s ←
+      forIn [:fuel] (seen, frontier) fun x __s =>
+          have seen := __s.fst;
+          have frontier := __s.snd;
+          if frontier.isEmpty = true then pure (ForInStep.done (seen, frontier))
+          else
+            have next := [];
+            do
+            let __s ←
+              forIn frontier (seen, next) fun d __s =>
+                  have seen := __s.fst;
+                  have next := __s.snd;
+                  do
+                  let __s ←
+                    forIn (TermRun.threadSteps p k arch d i ++ TermRun.extStepsX d i) (seen, next) fun e __s =>
+                        have seen := __s.fst;
+                        have next := __s.snd;
+                        have key := TermRun.cfgKey e;
+                        if (!seen.contains key) = true then
+                          have seen := seen.insert key;
+                          have next := e :: next;
+                          pure (ForInStep.yield (seen, next))
+                        else pure (ForInStep.yield (seen, next))
+                  have seen : Std.HashSet TermRun.CfgKey := __s.fst
+                  have next : List TermRun.Cfg := __s.snd
+                  pure (ForInStep.yield (seen, next))
+            have seen : Std.HashSet TermRun.CfgKey := __s.fst
+            have next : List TermRun.Cfg := __s.snd
+            have frontier : List TermRun.Cfg := next
+            pure (ForInStep.yield (seen, frontier))
+    have frontier : List TermRun.Cfg := __s.snd
+    pure (frontier.any fun d => !(TermRun.threadSteps p k arch d i ++ TermRun.extStepsX d i).isEmpty)).run
+TermRun.threadSteps : CoreTerm.Prog → Promises.Knobs → WeakMem.Arch → TermRun.Cfg → Nat → List TermRun.Cfg
+WeakMem.Arch : Type

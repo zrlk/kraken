@@ -77,6 +77,7 @@ def arityE : UExpr → Bool
       arityArg a && arityE e
   | .case a _ e1 _ e2 | .ifnull a e1 _ e2 | .parity a _ e1 e2 => arityArg a && arityE e1 && arityE e2
   | .ifeq a b e1 e2 => arityArg a && arityArg b && arityE e1 && arityE e2
+  | .iflt a b _ e1 e2 => arityArg a && arityArg b && arityE e1 && arityE e2
   | .cas _ _ w e v _ e1 e2 => [w, e, v].all arityArg && arityE e1 && arityE e2
   | .casp _ _ w e0 e1 v0 v1 _ ok fl => [w, e0, e1, v0, v1].all arityArg && arityE ok && arityE fl
   | .ret a | .tail _ _ a _ => arityArg a
@@ -130,6 +131,9 @@ def canon (ρ : List (String × At)) (n : Nat) : Expr → Expr
       .ifnull (renAt ρ a) (canon ρ (n + 1) e1) v (canon ((x, .var v) :: ρ) (n + 1) e2)
   | .parity a k e1 e2 => .parity (renAt ρ a) k (canon ((k, .var k) :: ρ) n e1) (canon ((k, .var k) :: ρ) n e2)
   | .ifeq a b e1 e2 => .ifeq (renAt ρ a) (renAt ρ b) (canon ρ n e1) (canon ρ n e2)
+  | .iflt a b x e1 e2 =>
+      let vx := "·" ++ toString n
+      .iflt (renAt ρ a) (renAt ρ b) vx (canon ((x, .var vx) :: ρ) (n + 1) e1) (canon ((x, .var vx) :: ρ) (n + 1) e2)
   | .cas q r w e v t e1 e2 =>
       let vt := "·" ++ toString n
       .cas q r (renAt ρ w) (renAt ρ e) (renAt ρ v) vt (canon ((t, .var vt) :: ρ) (n + 1) e1) (canon ((t, .var vt) :: ρ) (n + 1) e2)

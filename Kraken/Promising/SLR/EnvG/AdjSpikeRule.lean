@@ -90,9 +90,9 @@ def PrepayGenericRmwCAdj (I : ISA) (A : Arch) : Prop :=
     ReadAt A tid (rmwReadViews A σ.vs) c (A.rmwKind k).loadKind l tr old → op old = some new →
     WriteBound A σ.vs (A.rmwKind k).storeKind l (c.mem.last + 1) → AdjAt tid c g l tr (c.mem.last + 1) →
     ∃ (r' : Res) (g' : Ghost),
-      Erase (setRes rF tid r') g' (fun _ => True) (PromisedBy c tid t₁ ⟨l, new, tid⟩) ∧ g.Le g' ∧
-      (c.mem.append ⟨l, new, tid⟩).2 ∈ g'.pend ∧ (∀ ts, ts ∈ g.pend → ts ∈ g'.pend) ∧
-      (∀ ts, ts ∈ g'.pend → ts ∈ g.pend ∨ ts = (c.mem.append ⟨l, new, tid⟩).2) ∧
+      Erase (setRes rF tid r') g' (fun _ => True) (PromisedBy c tid t₁ ⟨l, new, tid, Option.none⟩) ∧ g.Le g' ∧
+      (c.mem.append ⟨l, new, tid, Option.none⟩).2 ∈ g'.pend ∧ (∀ ts, ts ∈ g.pend → ts ∈ g'.pend) ∧
+      (∀ ts, ts ∈ g'.pend → ts ∈ g.pend ∨ ts = (c.mem.append ⟨l, new, tid, Option.none⟩).2) ∧
       r' = pl.after l new (c.mem.last + 1) σ.cl σ.r ∧
       (∀ x, mayWrite r' g' x → mayWrite σ.r g x) ∧
       (∀ b, b ≤ c.mem.last → ∀ ρ x, reachB ρ g' x b → reachB ρ g x b) ∧
@@ -179,6 +179,11 @@ theorem InvGF.prepay_of_okAtFCAdj (hvalid : pl.Valid)
       (∀ b, b ≤ c.mem.last → ∀ ρ x, reachB ρ g' x b → reachB ρ g x b) ∧
       (∀ b, b ≤ c.mem.last → (∀ t, c.threads[tid]? = some t → max t.views.vwNew t.views.vCAP ≤ b) →
         ∀ x, reachB r' g' x b → reachB r g x b) := by
+  have hwd : w.dev = none := Thread.RelFulfilsLive.dev_none (m := { w with tid }) hrel (Memory.get?_append_last _ _)
+  obtain ⟨wl, wv, wt, wd⟩ := w
+  simp only at hwd
+  subst hwd
+  let w : Msg := ⟨wl, wv, wt, none⟩
   obtain ⟨σ, t₀, hC₀, hQ₀⟩ := h
   obtain ⟨hst, hC⟩ := hC₀.transport he hg ht hnp E
   have hQ : Q t₁.st σ := hst ▸ hQ₀
@@ -308,7 +313,7 @@ theorem InvGF.prepay_of_okAtFCAdj (hvalid : pl.Valid)
     · have := E.pend_le h'; omega_t
     · rw [h', hts_eq]; exact Nat.le_refl _
   · obtain rfl := huniq ts hts hpd
-    have e : (⟨l', v', tid⟩ : Msg) = { w with tid } := Option.some.inj (hget'.symm.trans hget)
+    have e : (⟨l', v', tid, Option.none⟩ : Msg) = { w with tid } := Option.some.inj (hget'.symm.trans hget)
     simp only [Msg.mk.injEq] at e
     obtain ⟨rfl, rfl, -⟩ := e
     refine ⟨fun tree' hex' => ?_, habove, ?_⟩

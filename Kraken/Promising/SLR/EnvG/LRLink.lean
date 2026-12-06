@@ -78,9 +78,9 @@ when it lands above it (`overtaken_of_inflight` for any written value). -/
 theorem overtaken_of_inflightV {cx cx' : Ctx} {k : StoreKind} {xcl : Bool} {l : Loc} {v v₀ : Val}
     {trOpt : Option Time} {extra : View} {tw ts : Time} {ivs : InstrViews}
     (hc : cx' ∈ writeSuccs A tid ivs cx k xcl l v trOpt extra) (hev : WriteEv tid cx cx' l v trOpt tw)
-    (hts : ts ∈ cx.prom) (hget : cx.mem.get? ts = some ⟨l, v₀, tid⟩) (hlt : ts < tw) : cx'.Overtaken := by
+    (hts : ts ∈ cx.prom) (hget : cx.mem.get? ts = some ⟨l, v₀, tid, Option.none⟩) (hlt : ts < tw) : cx'.Overtaken := by
   have hne : ts ≠ tw := by omega_t
-  refine ⟨ts, by rw [hev.prom]; exact (List.mem_erase_of_ne hne).mpr hts, ⟨l, v₀, tid⟩, ?_,
+  refine ⟨ts, by rw [hev.prom]; exact (List.mem_erase_of_ne hne).mpr hts, ⟨l, v₀, tid, Option.none⟩, ?_,
     Nat.le_trans (Nat.le_of_lt hlt) (writeSuccs_coh_tw' hc hev)⟩
   rcases hev.cases with ⟨hm, -⟩ | ⟨hm, -⟩
   · rw [hm]; exact hget

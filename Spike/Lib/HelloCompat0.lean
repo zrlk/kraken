@@ -24,6 +24,8 @@ import Spike.Lib.HelloQ
 import Spike.Lib.WakeM0Compat
 import Spike.Lib.WakeMsOfFields
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloCompat0
 
 open CoreLang CoreTerm
@@ -143,7 +145,7 @@ theorem flagLdH [Kraken.Executable.ValidLayout exe] (hK : ∀ w, (ms w).K = some
       rw [show TermRun.evalAt c.env (.var "c") = TermRun.lookupE c.env "c" from rfl, hl] at hev
       cases hev
       rw [hw] at hv
-      obtain ⟨-, x0, hx0, hA⟩ := hv
+      obtain ⟨-, x0, hx0, hA⟩ := Scc.Sem.RefRep.exact_iff.mp hv
       obtain ⟨b, hbl⟩ := Option.isSome_iff_exists.mp hs
       have hx0' : (lbl w sa.label).map (· + 8 * sa.offset) = some x0 := hx0
       rw [hbl, Option.map_some, Option.some.injEq] at hx0'
@@ -212,7 +214,7 @@ theorem hC0H [Kraken.Executable.ValidLayout exe] {μ : Marks} {ΛC : Scc.Sem.Lay
     /- the certified no-promise fact at `Pa` -/
     (hnp : ∀ w x (t : Thread isaLSE2) mem, (Pa w).noProm t.st →
       CertOkC Arch.armv8 (certSem abi Arch.armv8 μ x 0) 0 t mem → t.prom = []) :
-    WakeM0.WCompat0 (helloQ arch R1 ι SR cT cS pT Pa G passT (helloM lbl lsize ms cw lab exe Λ μT hoff) D r0 r1)
+    WakeM0.WCompat0 (helloQ lbs arch R1 ι SR cT cS pT Pa G passT (helloM lbl lsize ms cw lab exe Λ μT hoff) D r0 r1)
       (helloM lbl lsize ms cw lab exe Λ μT hoff) μ ΛC where
   lbl0 := hlbl
   K0 := hK

@@ -347,7 +347,7 @@ theorem resumeCx2T_ofCxLB (hI : InstOk exe endPc prog lab μ own Tk K okPc ph kp
   refine ⟨hprog, H.hFS, H.hR, H.hal, H.hhi, H.hG0,
     fun s c => W2 Λ μ p rd G own rS Tk ar Jv Dt (Ab lab) lbl lsize s c fs, fun _ _ h => h, hW, hWp, habN,
     hcall, ?_, ?_, hpc⟩
-  · exact laneC_w2E hI hpr hab c.hf c.h1 c.h16 H.hR H.hal H.hloF H.hhi H.hl H.hh hsub hfit H.hFO H.hFS hp H.hrs
+  · exact laneC_w2E hI hpr hab c.hf c.hdv c.h1 c.h16 H.hR H.hal H.hloF H.hhi H.hl H.hh hsub hfit H.hFO H.hFS hp H.hrs
       H.hfp c.lcx tp (fun _ _ h => h) H.hrd H.hroom H.hrg H.hwn H.hHW H.hG0F
   · exact newBufC_of c.hf c.h1 c.h16 c.hp c.hend hA H.hFS H.hR H.hal H.hloA H.hhi (c.hCd ra hra) hBl
       (W₀ := fun lbl lsize s c => W2 Λ μ p rd G own rS Tk ar Jv Dt (Ab lab) lbl lsize s c fs) (fun _ _ h => h) H.hK

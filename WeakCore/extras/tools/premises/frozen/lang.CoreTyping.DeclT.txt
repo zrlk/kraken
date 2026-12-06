@@ -1,0 +1,18 @@
+CoreLang.Kind : Type
+CoreLang.Ty.scTop : CoreLang.Ty → Bool
+CoreLang.Ty.secondClass : CoreLang.Ty → Bool
+CoreLang.Ty.wf : Nat → Nat → CoreLang.Ty → Bool
+CoreTerm.Decl : Type
+CoreTerm.Decl.argTy : CoreTerm.Decl → CoreLang.Ty
+CoreTerm.Decl.body : CoreTerm.Decl → CoreTerm.Expr
+CoreTerm.Decl.idx : CoreTerm.Decl → List String
+CoreTerm.Decl.retTy : CoreTerm.Decl → CoreLang.Ty
+CoreTerm.Decl.tparams : CoreTerm.Decl → List CoreLang.Kind
+CoreTerm.Prog : Type
+CoreTyping.DeclT : CoreTerm.Prog → CoreTerm.Decl → Prop
+  := fun p d =>
+  CoreLang.Ty.wf d.tparams.length d.idx.length d.argTy = true ∧
+    CoreLang.Ty.wf d.tparams.length d.idx.length d.retTy = true ∧
+      d.argTy.scTop = true ∧ d.retTy.secondClass = false ∧ CoreTyping.Typed p (CoreTyping.declCx d) d.body
+CoreTyping.Typed : CoreTerm.Prog → CoreTerm.Cx → CoreTerm.Expr → Prop
+CoreTyping.declCx : CoreTerm.Decl → CoreTerm.Cx

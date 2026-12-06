@@ -517,7 +517,7 @@ theorem sNo_writeFrom {p : Prog} {E : TEnv} {sto : Sto} {g : G} {mem : Memory} {
       simp only [TermNoFul.DataVar] at hdv; subst hdv
       obtain ⟨-, _, _, _, _, hea, -, -, hb, -⟩ := hU
       exact sNo_store_gen hi htv hpk hc hu (Or.inl hsub) hlk hea hb hsto' hcab hno
-    | storePub hpk _ hc _ hu hsub _ _ =>
+    | storePub hpk _ hc _ hu hsub _ _ | storeDev hpk _ hc _ hu hsub _ _ =>
       simp only [TermNoFul.DataVar] at hdv; subst hdv
       obtain ⟨-, _, _, _, _, hea, -, -, hb, -⟩ := hU
       exact sNo_store_gen hi htv hpk hc hu (Or.inl hsub) hlk hea hb hsto' hcab hno

@@ -1,0 +1,12 @@
+CoreLang.Idx : Type
+CoreTerm.Cx : Type
+CoreTerm.Cx.constIdx : CoreTerm.Cx → CoreLang.Idx → CoreTerm.M Nat
+  := fun cx j =>
+  match cx.norm j with
+  | some l => if l.coefs.isEmpty = true then pure l.const else throw "the index is not a known constant"
+  | none => throw "the index is not a known constant"
+CoreTerm.Cx.norm : CoreTerm.Cx → CoreLang.Idx → Option CoreTerm.Lin
+CoreTerm.Lin : Type
+CoreTerm.Lin.coefs : CoreTerm.Lin → List (Nat × Nat)
+CoreTerm.Lin.const : CoreTerm.Lin → Nat
+CoreTerm.M : Type u_1 → Type u_1

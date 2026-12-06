@@ -1,0 +1,19 @@
+CoreLang.IEnv : Type
+CoreLang.Idx : Type
+CoreLang.Idx.evalIn : CoreLang.IEnv → CoreLang.Idx → Option Nat
+  eq_def ∀ (env : CoreLang.IEnv) (x : CoreLang.Idx),
+  CoreLang.Idx.evalIn env x =
+    match x with
+    | CoreLang.Idx.lit n => some n
+    | CoreLang.Idx.var k => env[k]?.join
+    | i.add j => do
+      let __do_lift ← CoreLang.Idx.evalIn env i
+      let __do_lift_1 ← CoreLang.Idx.evalIn env j
+      pure (__do_lift + __do_lift_1)
+    | i.sub j => do
+      let __do_lift ← CoreLang.Idx.evalIn env i
+      let __do_lift_1 ← CoreLang.Idx.evalIn env j
+      pure (__do_lift - __do_lift_1)
+    | CoreLang.Idx.smul n i => do
+      let __do_lift ← CoreLang.Idx.evalIn env i
+      pure (n * __do_lift)

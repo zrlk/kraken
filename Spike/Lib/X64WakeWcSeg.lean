@@ -33,6 +33,8 @@ need the x86-64 twins of `WakeMainHRD.MainSeg` and
 import Spike.Lib.X64WakeWcMain
 import Spike.Lib.Rt.X64Layout
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.Flow.WakeWc
 
 open CoreLang CoreTerm
@@ -99,7 +101,7 @@ source thread to the locative of `l`. -/
 theorem hA_of_clone {Λ : Scc.Sem.Layout} {r0 r1 : Range} {X : State → Prop}
     {lbl : WeakMem.AllocLabel → Option Nat} {d : Spike.Lib.X64WakeA64.Cfg} {s : TermRun.Cfg} {th : Thread isa}
     {th0 : TermRun.TTh} {l : WeakMem.AllocLabel} {cA : BitVec 64}
-    (hC : ClonePre Λ r0 r1 X lbl d s) (hs : s.ths = #[th0])
+    (hC : ClonePre lbs Λ r0 r1 X lbl d s) (hs : s.ths = #[th0])
     (hc : TermRun.evalAt th0.env (.var "c") = some (.ptr .pub .int, [TermRun.cst (.loc ⟨l, 0⟩ 0)]))
     (ht : d.1.threads = #[th]) (h12 : th.st.st.1.regs.get64 .r12 = cA) : lbl l = some cA.toNat := by
   obtain ⟨th', th0', -, cA', -, l', ht', hs', -, -, -, -, -, -, h12', -, -, -, -, -, -, -, -, -, -, -, hc', -, -,
@@ -111,7 +113,7 @@ theorem hA_of_clone {Λ : Scc.Sem.Layout} {r0 r1 : Range} {X : State → Prop}
   rw [hc] at hc'
   have e := congrArg (fun w : TermRun.Word => w.val) (by simpa using hc')
   obtain rfl : l = l' := by simpa [Promises.TVal.mk0] using e
-  obtain ⟨-, x, hx, rfl⟩ := hv
+  obtain ⟨-, x, hx, rfl⟩ := Scc.Sem.RefRep.exact_iff.mp hv
   simp only [Scc.Sem.wordAddr, Option.map_eq_some_iff] at hx
   obtain ⟨y, hy, rfl⟩ := hx
   simp only [Nat.mul_zero, Nat.add_zero] at h12'

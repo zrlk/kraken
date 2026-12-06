@@ -119,7 +119,7 @@ theorem hmove_other {v : Nat} {last : Time} {H H' : List PEnt} (h : HMove v last
 omit layout in
 /-- A 4-byte client message of `w` is a `ClientWriteOK` write. -/
 theorem cw_d4 {t : BitVec 64} {nd : Nat → Node} {w : Nat} {q : Time} {n : BitVec 64} {v : Val} {H : List PEnt} :
-    ClientWriteOK (t2L t nd) w q ⟨⟨n, 4⟩, v, w⟩ H :=
+    ClientWriteOK (t2L t nd) w q ⟨⟨n, 4⟩, v, w, Option.none⟩ H :=
   ⟨rfl, fun h => by simp [t2L, topL] at h, fun n' h => by simp [t2L] at h⟩
 
 omit layout in

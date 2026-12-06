@@ -22,6 +22,8 @@ import Spike.Lib.WakeMainR
 import Spike.Lib.WakeMainFlag
 import Spike.Lib.PlaceWRt
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeMainHR
 
 open CoreLang CoreTerm
@@ -46,7 +48,7 @@ represents, as `WakeMainInst.hmA_I`. -/
 theorem locIn_cA {Λ : Scc.Sem.Layout} {g : Gh} (hg : GhOK Λ g) {A : BitVec 64}
     (hv : ValRep g.lbl (.loc g.cS 0) A.toNat) : Spike.Lib.Consumer1.LocIn Λ.shared ⟨A, 8⟩ := by
   obtain ⟨-, -, -, ⟨b, hl, -, hT⟩, hsh⟩ := hg
-  obtain ⟨-, x, hx, hAx⟩ := hv
+  obtain ⟨-, x, hx, hAx⟩ := Scc.Sem.RefRep.exact_iff.mp hv
   rw [show Scc.Sem.wordAddr g.lbl g.cS = some (b + 8 * g.cS.offset) by simp [Scc.Sem.wordAddr, hl]] at hx
   cases hx
   have hA' : A = BitVec.ofNat 64 (b + 8 * g.cS.offset) := by
@@ -113,12 +115,12 @@ theorem hMainR_of {asm : String} {E : Entry} {arch : WeakMem.Arch} {R1 : Cfg →
     (hpv : ∀ d s, R1 d s → ∃ (Ent : Entry) (P : State → Prop), Ent.clear (RuntimeLayout.ofPlaceW hp i).Λ = true ∧
       Spike.Lib.DmemPriv.PrivInv abi P (RuntimeLayout.ofPlaceW hp i).Λ Ent d)
     (hpc : ∀ d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q,
-      SpawnPrem (QG hp i arch R1 μ M r0 r1) (RuntimeLayout.ofPlaceW hp i).Λ asm E 0 d s th stack tls r →
+      SpawnPrem (QG lbs hp i arch R1 μ M r0 r1) (RuntimeLayout.ofPlaceW hp i).Λ asm E 0 d s th stack tls r →
       (wakeS arch).Run s [] s' →
-      PreR hp i arch R1 μ M r0 r1 d th stack s s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q →
+      PreR lbs hp i arch R1 μ M r0 r1 d th stack s s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q →
       ∃ c Rm F₂ cA x29 ra tp cw tyP,
         MainPieces hp i w.1 d th r (Ctl.of s0) c Rm F₂ cA x29 ra tp cw tyP) :
-    HMainR hp i asm E arch R1 μ M r0 r1 := by
+    HMainR lbs hp i asm E arch R1 μ M r0 r1 := by
   intro d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q hP hrun hR
   obtain ⟨c, Rm, F₂, cA, x29, ra, tp, cw, tyP, hM⟩ := hpc _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hP hrun hR
   have hg := w.2

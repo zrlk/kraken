@@ -1,0 +1,4 @@
+-- A module whose interface (Hdr.i) starts with a header line.
+
+def hd(x : Int) : Int =
+  ret x

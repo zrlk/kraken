@@ -6,7 +6,7 @@ their cells, under a frame condition `C` no write inside `Rp` breaks) step
 among themselves or out of the frame, at the return (`b16`'s `ret`) or the
 abort call (`b14`'s `bl scc_rt_abort`), keeping the promise set. The pieces
 are `Spike/Lib/Rt/A64TailDt.lean`'s: a `BlkSt` per block of the loop and of
-the exits, a `Pt` at the barrier `dmb ish` leading `.2_write`
+the exits, a `Pt` at the barrier `dmb sy` leading `.2_write`
 (`Spike/Lib/Rt/A64FenceDt.lean`) and one at the `write` call. Nothing names a
 layout: the code enters through `PrintD.Code`, the transfer sites through
 `hns`.

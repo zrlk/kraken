@@ -1,5 +1,7 @@
 import Spike.Lib.X64HelloOLift
 
+variable {lbs : Nat}
+
 /-!
 **hello.w on x86-64: `hbuf` from the pre-spawn relation**.
 
@@ -26,10 +28,10 @@ open Spike.Lib.X64HelloInst (BufAtSpawn)
 /-- **`hbuf` from `XH`**: at the single pre-spawn thread with no promises,
 every spawn source whose head word is a buffer location `lb` has
 `BufAtSpawn s lb` (`helloSrc_frzL` at `XH`'s `VBufR`). -/
-theorem hbuf_XH {d s} {th0 : TermRun.TTh} (h : XH d s) (hs : s.ths = #[th0]) (hp : th0.promises = [])
+theorem hbuf_XH {d s} {th0 : TermRun.TTh} (h : XH lbs d s) (hs : s.ths = #[th0]) (hp : th0.promises = [])
     {hd : Option (Nat × Word)} :
     ∀ (l : WeakMem.AllocLabel) (ws : List Word) (lb : WeakMem.AllocLabel),
-      SpawnSrcH l ws ⟨th0.term, th0.env, hd⟩ →
+      SpawnSrcH lbs l ws ⟨th0.term, th0.env, hd⟩ →
       ws.head? = some (TermRun.cst (.loc ⟨lb, 0⟩ 0)) → BufAtSpawn s lb :=
   fun _ _ _ hS hh => helloSrc_frzL h.2.2.2.2 hs hp hS hh
 

@@ -1,0 +1,5 @@
+CoreTerm.Decl : Type
+CoreTerm.Prog : Type
+CoreTyping.DeclT : CoreTerm.Prog → CoreTerm.Decl → Prop
+CoreTyping.ProgT : CoreTerm.Prog → Prop
+  := fun p => ∀ (d : CoreTerm.Decl), d ∈ p → CoreTyping.DeclT p d

@@ -22,6 +22,8 @@ import Spike.Lib.A64HelloCalW2
 import Spike.Lib.A64HelloCalPl
 import Spike.Lib.A64WakeWfCalW1
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.CalRootI
 
 open CoreLang CoreTerm
@@ -48,7 +50,7 @@ set_option hygiene false in
 local notation "Ly" => RuntimeLayout.ofPlaceW hpw IH
 
 set_option hygiene false in
-local notation "LB" => Spike.Lib.WakeLoadT.L0T (Ly).Λ
+local notation "LB" => Spike.Lib.WakeLoadT.L0T lbs (Ly).Λ
 
 set_option hygiene false in
 local notation "AW" => Spike.Lib.WakeOD.arW hpw IH
@@ -58,18 +60,18 @@ variable {l : WeakMem.AllocLabel} {b n : Nat} {l' : WeakMem.AllocLabel} {b' n' :
 
 set_option hygiene false in
 /-- `h2`'s side at the box's labels, with main's thread pointer kept. -/
-local notation "MS" => fun (B : HelloRootBase (Ly) (LB) (AW) (Spike.Lib.A64.HelloPh.H2Rt.ms2H (asm := asm) hpw IH E))
-  => Spike.Lib.A64.KeepTP.tpXa (Spike.Lib.A64.HelloPh.H2Rt.ms2H (asm := asm) hpw IH E B.ls l b n l' b' n' []) t
+local notation "MS" => fun (B : HelloRootBase (Ly) (LB) (AW) (Spike.Lib.A64.HelloPh.H2Rt.ms2H lbs (asm := asm) hpw IH E))
+  => Spike.Lib.A64.KeepTP.tpXa (Spike.Lib.A64.HelloPh.H2Rt.ms2H lbs (asm := asm) hpw IH E B.ls l b n l' b' n' []) t
 
 /-- **`wcMidW_wcGH` at the root instance** (its word premises from the layout, as in `wcWf_I`), with
 `scc_rt_nthreads`, `scc_rt_pinned_next` and the second TCB's header `pinA + 136` unmapped under `F`. -/
-theorem mid_I (B : HelloRootBase (Ly) (LB) (AW) (Spike.Lib.A64.HelloPh.H2Rt.ms2H (asm := asm) hpw IH E))
+theorem mid_I (B : HelloRootBase (Ly) (LB) (AW) (Spike.Lib.A64.HelloPh.H2Rt.ms2H lbs (asm := asm) hpw IH E))
     (hA13 : Scc.Cert.Spawn.A64.a13data (Ly).Λ o.prog o.secs = true) (hB : BoxPureH (Ly) B.F0 n' R F J1 t)
     (hG : Spike.Lib.A64.HelloPh.RootHP.GJ1RH (Ly) (Spike.Lib.A64ConsumerA.upd (LB) l b) l R F J1 t) :
     Spike.Lib.A64.Flow.HelloWc.WcMidWH
         (fun s _ => Spike.Lib.A64ConsumerA.SFactsSt2 (Ly).Λ (Spike.Lib.A64.PhRec.μ (Ly)) (ownGH (Ly) (ntA (Ly).lab)) s)
-        (Spike.Lib.A64.PhRec.K (Ly) ⟨0, 0⟩) (Ly).exe (Ly).endPc R F F (MS B) J1 (SBH l' b' (slWsH l))
-        (QBH l' b' (slWsH l)) ∧
+        (Spike.Lib.A64.PhRec.K (Ly) ⟨0, 0⟩) (Ly).exe (Ly).endPc R F F (MS B) J1 (SBH lbs l' b' (slWsH l))
+        (QBH lbs l' b' (slWsH l)) ∧
       (∀ m, F m → Mem.loadInt m.dmem (ntA (Ly).lab) 8 = none) ∧
       (∀ m, F m → Mem.loadInt m.dmem (Ly).pnA 8 = none) ∧
       (∀ m, F m → Mem.loadInt m.dmem ((Ly).pinA + 136#64) 8 = none) := by
@@ -99,28 +101,28 @@ theorem mid_I (B : HelloRootBase (Ly) (LB) (AW) (Spike.Lib.A64.HelloPh.H2Rt.ms2H
 /-- (row hP-res) **`H1GAH0V.res` at the root instance**: `scc_rt_thread_reserve`'s nodes inside the level `W2I`
 at every box ghost (`Fresh2H`, `BoxPureH`, `GJ1RH`), from `CalW2.reserveW_W2H` at the empty context, `lbl2H` and
 the twice extended sizes (see the module doc). -/
-theorem res_I (B : HelloRootBase (Ly) (LB) (AW) (Spike.Lib.A64.HelloPh.H2Rt.ms2H (asm := asm) hpw IH E))
+theorem res_I (B : HelloRootBase (Ly) (LB) (AW) (Spike.Lib.A64.HelloPh.H2Rt.ms2H lbs (asm := asm) hpw IH E))
     (hA13 : Scc.Cert.Spawn.A64.a13data (Ly).Λ o.prog o.secs = true) (hf : Fresh2H (AW) (LB) l b n l' b' n')
     (hB : BoxPureH (Ly) B.F0 n' R F J1 t)
     (hG : Spike.Lib.A64.HelloPh.RootHP.GJ1RH (Ly) (Spike.Lib.A64ConsumerA.upd (LB) l b) l R F J1 t) :
     ∀ g : Spike.Lib.A64.Flow.Reserve.G × Spike.Lib.Ctl, g.1.ra = ((Ly).lab ".L22_wc_main.sp3").toBitVec →
       ∀ nd, Spike.Lib.A64.Rt.Reserve.ReserveW
-        (fun s c => W2I (Ly) (AW) B.Dt B.Ctx (LB) (ls0T B.ls) l b n l' b' n' s c []) (fun _ _ => False)
+        (fun s c => W2I (Ly) (AW) B.Dt B.Ctx (LB) (ls0T lbs B.ls) l b n l' b' n' s c []) (fun _ _ => False)
         (Ly).exe (Ly).endPc (rARH R)
         (fun m => F m ∧ CallerCells R (-144) (-48) 0 m ∧ ResCtxH (Ly).lab R
-          (rNH (MS B) (Ly).lab J1 (SBH l' b' (slWsH l)) (QBH l' b' (slWsH l)) .call).J g m) ⟨g.1, 0#64, g.2⟩ nd := by
+          (rNH (MS B) (Ly).lab J1 (SBH lbs l' b' (slWsH l)) (QBH lbs l' b' (slWsH l)) .call).J g m) ⟨g.1, 0#64, g.2⟩ nd := by
   intro g hra nd
   have hmid := mid_I hpw i0 E (n := n) (l' := l') (b' := b') B hA13 hB hG
   have hM := hmid.1
   have hunN := hmid.2.1
   obtain ⟨hR, hal, -, hRlo, hhi, -, -⟩ := hB
-  by_cases hS : ∃ l1 A1, SBH l' b' (slWsH l) l1 A1 g.2
+  by_cases hS : ∃ l1 A1, SBH lbs l' b' (slWsH l) l1 A1 g.2
   · obtain ⟨l1, A1, hs1⟩ := hS
     obtain ⟨hR', hal'⟩ := Spike.Lib.A64.Rt.StartU.callee_facts (kc := -144) (lo' := -48) hR hal
       (by omega) (by decide) (by omega) (by decide)
     exact Spike.Lib.A64.HelloPh.CalW2.reserveW_W2H (ar := AW) (Dt := B.Dt) (Ctx := fun _ _ _ => False)
       (lbl := lbl2H (LB) l b l' b')
-      (lsize := Spike.Lib.A64ConsumerA.updN (Spike.Lib.A64ConsumerA.updN (ls0T B.ls) l n) l' n')
+      (lsize := Spike.Lib.A64ConsumerA.updN (Spike.Lib.A64ConsumerA.updN (ls0T lbs B.ls) l n) l' n')
       B.hp B.hlo B.hΛ B.hlab B.hsite hR' hal' (by simp [Spike.Lib.Region.callee])
       (by simp [Spike.Lib.Region.callee]) ⟨g.1, 0#64, g.2⟩ hra (Spike.Lib.HelloH1A.spawnSrcH_ctl hs1.2.2)
       (fun m h => hunN m h.1) (Spike.Lib.A64.WakePh.CalWf.hoffN_W hpw IH hA13)
@@ -134,14 +136,14 @@ theorem res_I (B : HelloRootBase (Ly) (LB) (AW) (Spike.Lib.A64.HelloPh.H2Rt.ms2H
 /-- (row hP-tcb) **`H1GAH0V.tcb` at the root instance**: the second `scc_rt_alloc_tcb`'s nodes inside the level
 `W2I` at every box ghost and every ghost of `MidG`, `FrMGH`, from `CalW2.tcbWG_W2H` at the empty context, `lbl2H`
 and the twice extended sizes (see the module doc). -/
-theorem tcb_I (B : HelloRootBase (Ly) (LB) (AW) (Spike.Lib.A64.HelloPh.H2Rt.ms2H (asm := asm) hpw IH E))
+theorem tcb_I (B : HelloRootBase (Ly) (LB) (AW) (Spike.Lib.A64.HelloPh.H2Rt.ms2H lbs (asm := asm) hpw IH E))
     (hA13 : Scc.Cert.Spawn.A64.a13data (Ly).Λ o.prog o.secs = true) (hf : Fresh2H (AW) (LB) l b n l' b' n')
     (hB : BoxPureH (Ly) B.F0 n' R F J1 t)
     (hG : Spike.Lib.A64.HelloPh.RootHP.GJ1RH (Ly) (Spike.Lib.A64ConsumerA.upd (LB) l b) l R F J1 t) :
-    ∀ c0 sl me cA fr, MidG (SBH l' b' (slWsH l)) c0 cA ∧ FrMGH J1 fr sl me →
+    ∀ c0 sl me cA fr, MidG (SBH lbs l' b' (slWsH l)) c0 cA ∧ FrMGH J1 fr sl me →
       ∀ g : Spike.Lib.A64.Flow.Ret0.AllocTcb.G, g.ra = ((Ly).lab ".L22_wc_main.sp4").toBitVec →
       ∀ nd, Spike.Lib.A64.Rt.TcbWG
-        (fun s c => W2I (Ly) (AW) B.Dt B.Ctx (LB) (ls0T B.ls) l b n l' b' n' s c []) (fun _ _ => False)
+        (fun s c => W2I (Ly) (AW) B.Dt B.Ctx (LB) (ls0T lbs B.ls) l b n l' b' n' s c []) (fun _ _ => False)
         (Ly).exe (Ly).endPc (R.callee (-144) (-192) 0)
         (fun mm => F mm ∧ CallerCells R (-144) (-192) 0 mm ∧
           TcbCtxH (Ly).lab R (wcNCH (Ly).lab c0 sl me cA fr).J c0 g mm)
@@ -156,7 +158,7 @@ theorem tcb_I (B : HelloRootBase (Ly) (LB) (AW) (Spike.Lib.A64.HelloPh.H2Rt.ms2H
   have e3' : (Ly).pinA + BitVec.ofNat 64 (112 + 8 * 3) = (Ly).pinA + 136#64 := rfl
   exact Spike.Lib.A64.HelloPh.CalW2.tcbWG_W2H (ar := AW) (Dt := B.Dt) (Ctx := fun _ _ _ => False)
     (lbl := lbl2H (LB) l b l' b')
-    (lsize := Spike.Lib.A64ConsumerA.updN (Spike.Lib.A64ConsumerA.updN (ls0T B.ls) l n) l' n')
+    (lsize := Spike.Lib.A64ConsumerA.updN (Spike.Lib.A64ConsumerA.updN (ls0T lbs B.ls) l n) l' n')
     B.hp B.hlo B.hΛ B.hlab B.hsite hR' hal' (by show (-192 : Int) ≤ -192; omega) (by show (0 : Int) ≤ 0; omega)
     g c0 hra (Spike.Lib.A64.HelloPh.WcW2.ctl_of_mid hMG.1 c0 rfl) (fun m h => hunP m h.1)
     (Spike.Lib.A64.WakePh.CalWf.hoffP_W hpw IH) (fun m h => hunH m h.1)
@@ -168,12 +170,12 @@ theorem tcb_I (B : HelloRootBase (Ly) (LB) (AW) (Spike.Lib.A64.HelloPh.H2Rt.ms2H
 /-- **`H1GAH0V` at the root instance, inhabited** (rows hP-wcWf, hP-wcl, hP-res, hP-tcb together): the root's open
 premise at every box ghost, from `WcRootI.wcWf_I`, `res_I`, `tcb_I`, `WcRootI.wcl_I`; its residual premises are
 the instance's (`HelloRootBase`, A13's data part) and the box ghost's (`Fresh2H`, `BoxPureH`, `GJ1RH`). -/
-theorem h0V_I (B : HelloRootBase (Ly) (LB) (AW) (Spike.Lib.A64.HelloPh.H2Rt.ms2H (asm := asm) hpw IH E))
+theorem h0V_I (B : HelloRootBase (Ly) (LB) (AW) (Spike.Lib.A64.HelloPh.H2Rt.ms2H lbs (asm := asm) hpw IH E))
     (hA13 : Scc.Cert.Spawn.A64.a13data (Ly).Λ o.prog o.secs = true) (hf : Fresh2H (AW) (LB) l b n l' b' n')
     (hB : BoxPureH (Ly) B.F0 n' R F J1 t)
     (hG : Spike.Lib.A64.HelloPh.RootHP.GJ1RH (Ly) (Spike.Lib.A64ConsumerA.upd (LB) l b) l R F J1 t) :
-    Spike.Lib.A64.HelloPh.RootHP.H1GAH0V (Ly) (W2I (Ly) (AW) B.Dt B.Ctx (LB) (ls0T B.ls) l b n l' b' n') (WcI (Ly))
-      (Spike.Lib.A64.HelloPh.H2Rt.ms2H (asm := asm) hpw IH E B.ls l b n l' b' n') l' b' (slWsH l) R F J1 t :=
+    Spike.Lib.A64.HelloPh.RootHP.H1GAH0V lbs (Ly) (W2I (Ly) (AW) B.Dt B.Ctx (LB) (ls0T lbs B.ls) l b n l' b' n') (WcI (Ly))
+      (Spike.Lib.A64.HelloPh.H2Rt.ms2H lbs (asm := asm) hpw IH E B.ls l b n l' b' n') l' b' (slWsH l) R F J1 t :=
   ⟨Spike.Lib.A64.HelloPh.WcRootI.wcWf_I hpw i0 E B hA13 hf hB hG, res_I hpw i0 E B hA13 hf hB hG,
     tcb_I hpw i0 E B hA13 hf hB hG, Spike.Lib.A64.HelloPh.WcRootI.wcl_I hpw i0 E B hf hB hG⟩
 

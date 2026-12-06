@@ -1,0 +1,6 @@
+Scc/Test/units/cycle_b.unit:2:6: uses cycle: Scc/Test/units/reject_cycle.unit -> Scc/Test/units/cycle_b.unit -> Scc/Test/units/reject_cycle.unit
+2 | uses "reject_cycle.unit"
+  |      ^~~~~~~~~~~~~~~~~~~
+Scc/Test/units/Main.u:1:1: no interface Ring is visible here (interfaces of this unit and of the units it uses)
+1 | module Main
+  | ^

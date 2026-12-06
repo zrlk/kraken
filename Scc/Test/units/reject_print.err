@@ -1,0 +1,2 @@
+Scc/Test/units/PrintImpl.u:2:5: error: 'printL': the output extern `print`, its loop `printL` and the setup block `rodata` are not available in a unit yet (scc recognises them by their bare names, which a unit does not keep)
+Scc/Test/units/PrintImpl.u:39:5: error: 'Print.print': the output extern `print`, its loop `printL` and the setup block `rodata` are not available in a unit yet (scc recognises them by their bare names, which a unit does not keep)

@@ -18,6 +18,8 @@ import Spike.Lib.X64HelloEmitPh
 import Spike.Lib.X64PlacedSE
 import Spike.Lib.PrintTopExt
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloPlE
 
 open CoreLang CoreTerm
@@ -63,7 +65,7 @@ theorem hplE_of {D : WSideH ι} {Λ : Scc.Sem.Layout} {L : ι → Lbl}
     (hplW : ∀ w st c fs, D.Wi w st c fs → PlacedSE Λ (L w) st c fs)
     (hcall : ∀ w st c, D.Wi w st c [] → ∀ c', LocalRunS helloSrc c c' → c'.term = workerCallH →
       FramesPlaced Λ (L w) st [⟨"u", workerRestH, c'.env, [], .unit⟩]) :
-    ∀ w tm sm t1 s1, EmitPh D w tm sm t1 s1 → PlacedSE Λ (L w) t1.st (Ctl.of s1) s1.stack := by
+    ∀ w tm sm t1 s1, EmitPh lbs D w tm sm t1 s1 → PlacedSE Λ (L w) t1.st (Ctl.of s1) s1.stack := by
   intro w tm sm t1 s1 h
   refine PlacedSE.of_ext (pTermE_ext h.termE) ?_
   rcases h.frS with h0 | ⟨c0, fs0, hW, rfl | ⟨rfl, c', hr, ht, hfs⟩⟩

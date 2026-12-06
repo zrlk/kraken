@@ -34,6 +34,8 @@ Unlike wake's `FlagC`, the stage (`HAt`) is carried in the invariant itself
 import Spike.Lib.X64HelloVBuf
 import Spike.Lib.X64WakePreInv
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloVFlag
 
 open CoreLang CoreTerm TermRun
@@ -60,8 +62,8 @@ theorem FlagMem.push {mem : WeakMem.Memory} {P : List Ts} {l : WeakMem.AllocLabe
 /-- **A step at stage `k` keeps the flag** (into stage `k + 1`): the box's
 `new` makes it, later steps keep memory and promises. -/
 theorem flag_step {mem mem' : WeakMem.Memory} {th th' : TTh} {k : Nat}
-    (h : 19 ≤ k → FlagMem mem th.promises lbX) (he : Eff k mem th mem' th') :
-    19 ≤ k + 1 → FlagMem mem' th'.promises lbX := by
+    (h : 19 ≤ k → FlagMem mem th.promises (lbX lbs)) (he : Eff lbs k mem th mem' th') :
+    19 ≤ k + 1 → FlagMem mem' th'.promises (lbX lbs) := by
   intro hk
   by_cases h18 : k = 18
   · subst h18
@@ -72,30 +74,31 @@ theorem flag_step {mem mem' : WeakMem.Memory} {th th' : TTh} {k : Nat}
 
 /-! ## Along source runs -/
 
+variable (lbs) in
 /-- **The pre-spawn flag invariant**: with one thread, main is at a stage
-`k` of `HAt` (label base 0, capacity 2), the box's word a flag cell
+`k` of `HAt` (label base `lbs`), the box's word a flag cell
 (`FlagMem` at `lbX`) past the box's `new`. -/
 def VFlagH (s : Cfg) : Prop :=
-  s.ths.size = 1 → ∃ th0 k wo0 wo1, s.ths[0]? = some th0 ∧ s.lbase = 0 ∧ s.cap = 2 ∧ HAt th0 k wo0 wo1 ∧
-    (19 ≤ k → FlagMem s.mem th0.promises lbX)
+  s.ths.size = 1 → ∃ th0 k wo0 wo1, s.ths[0]? = some th0 ∧ s.lbase = lbs ∧ HAt lbs th0 k wo0 wo1 ∧
+    (19 ≤ k → FlagMem s.mem th0.promises (lbX lbs))
 
-theorem vflagH_init {arch : Arch} {s : Cfg} (h : (helloS arch).init s) : VFlagH s := by
-  have h' : s = Spike.Lib.X64WakeT1.setupStartT 2 := by
-    change Spike.Lib.X64WakeT1.progInitT helloSrc 2 s at h
+theorem vflagH_init {arch : Arch} {s : Cfg} (h : (helloS arch).init s) : VFlagH Spike.Lib.X64HelloSrc.helloLbs s := by
+  have h' : s = Spike.Lib.X64WakeT1.setupStartT Spike.Lib.X64HelloSrc.helloLbs := by
+    change Spike.Lib.X64WakeT1.progInitT helloSrc s at h
     rw [hello_start] at h
     exact h
   subst h'
   intro _
-  exact ⟨_, 0, meW, meW, rfl, rfl, rfl, hat_start, fun h => absurd h (by decide)⟩
+  exact ⟨_, 0, meW Spike.Lib.X64HelloSrc.helloLbs, meW Spike.Lib.X64HelloSrc.helloLbs, rfl, rfl, hat_start, fun h => absurd h (by decide)⟩
 
 /-- **One source step keeps `VFlagH`.** -/
 theorem vflagH_step {arch : Arch} {i : Nat} {s s' : Cfg} {es : List Ev} (h : (helloS arch).step i s es s')
-    (hv : VFlagH s) : VFlagH s' := by
+    (hv : VFlagH lbs s) : VFlagH lbs s' := by
   intro h1'
   obtain ⟨-, hs, -⟩ := h
   rcases hs with hs | hs | hs
   · have h1 : s.ths.size = 1 := stepBy_size hs ▸ h1'
-    obtain ⟨th0, k, wo0, wo1, h0, hb, hcap, hat, hl⟩ := hv h1
+    obtain ⟨th0, k, wo0, wo1, h0, hb, hat, hl⟩ := hv h1
     rcases hs with ⟨hm, -⟩ | ⟨a, v, w, hi', -, -, rfl⟩
     · unfold TermRun.threadSteps at hm
       split at hm
@@ -105,28 +108,28 @@ theorem vflagH_step {arch : Arch} {i : Nat} {s s' : Cfg} {es : List Ev} (h : (he
         rw [h0] at hth
         cases hth
         obtain ⟨⟨mem, pairs, th'⟩, hr, rfl⟩ := List.mem_map.mp hm
-        have hn : s.n = 2 := by simp [Cfg.n, hcap, h1]
+        have hn : s.n = 1 := rfl
         obtain ⟨wo0', wo1', hat', he⟩ := hat_tstep rfl hb hn rfl hat hr
-        exact ⟨th', k + 1, wo0', wo1', set!_self h0 _, hb, hcap, hat', flag_step hl he⟩
+        exact ⟨th', k + 1, wo0', wo1', set!_self h0 _, hb, hat', flag_step hl he⟩
     · obtain rfl : i = 0 := by omega
       unfold TermRun.promise
       rw [h0]
-      exact ⟨_, k, wo0, wo1, set!_self h0 _, hb, hcap, hat, fun hk => FlagMem.push (hl hk) _⟩
+      exact ⟨_, k, wo0, wo1, set!_self h0 _, hb, hat, fun hk => FlagMem.push (hl hk) _⟩
   · have := (spawnBy_size hs).1
     obtain ⟨x, f, a, T, ts, e, th, rt, ws, hth, -⟩ := hs
     have := (Array.getElem?_eq_some_iff.mp hth).1
     omega
   · obtain ⟨x, n, a, e, th, rt, ws, rs, hth, hterm, -, -, -, -, rfl⟩ := hs
     have h1 : s.ths.size = 1 := by rwa [TermExtStep.wake_size, TermExtStep.extCfg_size] at h1'
-    obtain ⟨th0, k, wo0, wo1, h0, -, -, hat, -⟩ := hv h1
+    obtain ⟨th0, k, wo0, wo1, h0, -, hat, -⟩ := hv h1
     obtain rfl : i = 0 := by have := (Array.getElem?_eq_some_iff.mp hth).1; omega
     rw [h0] at hth
     cases hth
     exact (hat_not_ext hat hterm).elim
 
 /-- **`VFlagH` along source runs.** -/
-theorem vflagH_run {arch : Arch} {s s' : Cfg} {tr : List Ev} (h : (helloS arch).Run s tr s') (hv : VFlagH s) :
-    VFlagH s' := by
+theorem vflagH_run {arch : Arch} {s s' : Cfg} {tr : List Ev} (h : (helloS arch).Run s tr s') (hv : VFlagH lbs s) :
+    VFlagH lbs s' := by
   induction h with
   | refl => exact hv
   | step hs _ ih =>
@@ -139,8 +142,8 @@ stage is carried by `VFlagH`). -/
 theorem pre1T_vflagH {arch : WeakMem.Arch} {Λ : Scc.Sem.Layout} {B : Budget} {asm : Scc.Sem.X64.Asm} {E : Entry}
     {R1 : Spike.Lib.X64WakeA64.Cfg → TermRun.Cfg → Prop} {Ab Ac : Kraken.Promising.X64.State → Prop}
     (O : Pre1T arch Λ B asm E R1 Ab Ac helloSrc) :
-    Pre1T arch Λ B asm E (fun d s => R1 d s ∧ VFlagH s) Ab Ac helloSrc :=
-  Spike.Lib.X64WakePreInv.Pre1T.invSrc O VFlagH (fun _ h => vflagH_init h) (fun _ _ _ hr hv => vflagH_run hr hv)
+    Pre1T arch Λ B asm E (fun d s => R1 d s ∧ VFlagH Spike.Lib.X64HelloSrc.helloLbs s) Ab Ac helloSrc :=
+  Spike.Lib.X64WakePreInv.Pre1T.invSrc O (VFlagH Spike.Lib.X64HelloSrc.helloLbs) (fun _ h => vflagH_init h) (fun _ _ _ hr hv => vflagH_run hr hv)
 
 /-! ## At the spawn -/
 
@@ -148,12 +151,12 @@ theorem pre1T_vflagH {arch : WeakMem.Arch} {Λ : Scc.Sem.Layout} {B : Budget} {a
 `s` (one thread `th0` at `spawnTermH`, promise-free, with `VFlagH`), for
 `c`'s label `l`, the latest message at `⟨l, 0⟩` (no promise) holds `0`, and
 an earlier message is there too. -/
-theorem vflagH_spawn {s : Cfg} {th0 : TTh} {l : WeakMem.AllocLabel} {T : Ty} (hf : VFlagH s)
+theorem vflagH_spawn {s : Cfg} {th0 : TTh} {l : WeakMem.AllocLabel} {T : Ty} (hf : VFlagH lbs s)
     (hs : s.ths = #[th0]) (ht : th0.term = spawnTermH) (hp : th0.promises = [])
     (hc : evalAt th0.env (.var "c") = some (T, [cst (.loc ⟨l, 0⟩ 0)])) :
     ∃ i j, i < j ∧ (∃ m, s.mem[i]? = some m ∧ m.loc = ⟨l, 0⟩) ∧ SLatestP s.mem [] ⟨l, 0⟩ j ∧
       ∃ m, s.mem[j]? = some m ∧ m.val = .num 0 := by
-  obtain ⟨th, k, wo0, wo1, h0, -, -, hat, hfl⟩ := hf (by rw [hs]; rfl)
+  obtain ⟨th, k, wo0, wo1, h0, -, hat, hfl⟩ := hf (by rw [hs]; rfl)
   rw [hs] at h0
   obtain rfl : th0 = th := by simpa using h0
   obtain rfl := hat_spawnTerm hat ht

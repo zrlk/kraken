@@ -1,0 +1,25 @@
+CoreLang.Idx : Type
+CoreLang.Proto : Type
+CoreLang.Proto2 : Type
+CoreLang.Ty : Type
+CoreTerm.Cx : Type
+CoreTerm.Cx.lent : CoreTerm.Cx → List String
+CoreTerm.Cx.vars : CoreTerm.Cx → List (String × CoreLang.Ty × Bool)
+CoreTerm.M : Type u_1 → Type u_1
+CoreTerm.linear : CoreTerm.Cx → CoreLang.Proto × Option CoreLang.Idx → Bool
+CoreTerm.linear2 : CoreTerm.Cx → CoreLang.Proto2 × Option (CoreLang.Idx × CoreLang.Idx) → Bool
+CoreTerm.noDrop : CoreTerm.Cx → CoreTerm.M Unit
+  := fun cx =>
+  match
+    List.find?
+      (fun x =>
+        match x with
+        | (y, t, b) =>
+          (b || cx.lent.contains y) &&
+            ((CoreTerm.takenOf 0 t).any (CoreTerm.linear cx) || (CoreTerm.taken2Of 0 t).any (CoreTerm.linear2 cx)))
+      cx.vars with
+  | some (y, fst, snd) =>
+    throw (toString y ++ toString " still holds a token at the block's end (a token that can be given back must be)")
+  | none => pure ()
+CoreTerm.taken2Of : Nat → CoreLang.Ty → List (CoreLang.Proto2 × Option (CoreLang.Idx × CoreLang.Idx))
+CoreTerm.takenOf : Nat → CoreLang.Ty → List (CoreLang.Proto × Option CoreLang.Idx)

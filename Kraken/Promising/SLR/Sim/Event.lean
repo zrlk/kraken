@@ -313,11 +313,11 @@ theorem writeSuccs_simAt {ρ : TMap} {iv iv' : InstrViews} {c c' : Ctx} (hc : Ct
         refine ⟨hlt a hd h1, atomic_sim tid hc.mem hd h2 htt ?_⟩
         intro s' w x y z u
         exact hgap _ rfl s' w x (Nat.lt_of_lt_of_le y ht') z u
-  rcases (mem_writeSuccs A tid).mp h with ⟨t, htp, w, hw, hl, hv, htid, ⟨hok1, hok2⟩, rfl⟩ | ⟨⟨hok1, hok2⟩, rfl⟩
+  rcases (mem_writeSuccs A tid).mp h with ⟨t, htp, w, hw, hl, hv, htid, hwdv, ⟨hok1, hok2⟩, rfl⟩ | ⟨⟨hok1, hok2⟩, rfl⟩
   · -- fulfil a promise in the domain
     have ht := hpd t htp
     refine ⟨ρ, _, (mem_writeSuccs A tid).mpr (.inl ⟨ρ.f t, (hc.prom.mem _).mpr ⟨t, htp, ht, rfl⟩, w,
-      by rw [hc.mem.get t ht]; exact hw, hl, hv, htid, ⟨Nat.lt_of_le_of_lt hB (fv_lt_f ht hok1), ?_⟩, rfl⟩),
+      by rw [hc.mem.get t ht]; exact hw, hl, hv, htid, hwdv, ⟨Nat.lt_of_le_of_lt hB (fv_lt_f ht hok1), ?_⟩, rfl⟩),
       afterWrite_rel A hc hiv.addrW _ xcl l v ht hfwd true true hxr, fun s hs => ⟨hs, rfl⟩, fun _ _ => rfl,
       fun s hs => hpd s (List.mem_of_mem_erase hs), fun h => h, fun h => h, fun _ _ _ h => h⟩
     exact hatom t (ρ.f t) (fun s hs h => (ρ.f_lt_iff hs ht).mp h)

@@ -23,7 +23,7 @@ region's low end at most `-128`).
 `syscall` (A64: three before the `svc`): the clone's arguments are a load
 block, two `xorl` rows with undefined flags (`flag_ndW`, as in wake's
 x86-64 clone) and the call number's block; the fence is `mfence`
-(`WcClone.mfence_ndW`, A64's `dmb ish`). The edges are `Hit`s, so A64's
+(`WcClone.mfence_ndW`, A64's `dmb sy`). The edges are `Hit`s, so A64's
 `hit_of_edgeH` is not needed. The region asks `R.lo ≤ -128` (the frame) and
 `16 ≤ R.hi` (the saved `%rbp` and return address); A64 asks `-144`, `0` and
 a 16-aligned base.

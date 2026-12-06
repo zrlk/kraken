@@ -20,6 +20,8 @@ import Spike.Lib.A64HelloRefAb
 import Spike.Lib.A64HelloStubTAC
 import Spike.Lib.A64HelloSpawnPl
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.RefO
 
 open CoreLang CoreTerm
@@ -77,12 +79,12 @@ placed at `lbl`. -/
 theorem placedSE_stubH {Λ : Scc.Sem.Layout} {lbl : Lbl} {l : WeakMem.AllocLabel} {ws : List TermRun.Word}
     {cP c0 c : Ctl} {sl : BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64} {cA me : BitVec 64}
     {lab : Label → Int64} {R : Region} {m0 m1 m' : MachineData} {σC : Spike.Lib.A64.Flow.AS} {s : State}
-    (hsrc : SpawnSrcH l ws cP) (hsl : SlRep lbl ws sl.1.toNat sl.2.1.toNat sl.2.2.1.toNat sl.2.2.2.toNat)
+    (hsrc : SpawnSrcH lbs l ws cP) (hsl : SlRep lbl ws sl.1.toNat sl.2.1.toNat sl.2.2.1.toNat sl.2.2.2.toNat)
     (hR : R.OK) (hlo : R.lo ≤ -144) (hhi : 0 ≤ R.hi) (hE : (fES pfxM lab cP sl cA me).J σC c0)
     (hF : Spike.Lib.A64.Flow.DFrame R m0 m' ∧ Spike.Lib.A64.Flow.CKept R (-144) (-48) 0 m1 m' ∧
       Spike.Lib.A64.Flow.Abs R oP m1 σC)
     (hD : Spike.Lib.A64.Flow.DFrame (R.callee (-144) (-48) 0) m' s.st.1) (hc : c = c0)
-    (hlc : lbl l = some cA.toNat) (hlm : lbl (Spike.Lib.WakeT1.mainTidLbl 2) = some me.toNat) :
+    (hlc : lbl l = some cA.toNat) (hlm : lbl (Spike.Lib.WakeT1.mainTidLbl lbs) = some me.toNat) :
     PlacedSE Λ lbl s c [] := by
   obtain ⟨hc0, -, -, h144, h128, h120, h104, h112⟩ := hE
   subst hc hc0
@@ -91,8 +93,8 @@ theorem placedSE_stubH {Λ : Scc.Sem.Layout} {lbl : Lbl} {l : WeakMem.AllocLabel
     placeVal_slot_kept144 hF.2.2 hF.2.1 hD hR hlo hhi ⟨h0, by omega, by omega⟩ h1
   obtain ⟨lr, rfl, hl, -, e2, e3⟩ := hsl
   exact Spike.Lib.A64.HelloPh.SpawnPl.placedSE_spawnAtH _ _ _ _ _ hsrc
-    ⟨_, pv (-144) (by decide) (by decide) (by decide), by decide, sl.1.toNat, by simp [Scc.Sem.wordAddr, hl], by
-      rw [h144]; simp⟩
+    ⟨_, pv (-144) (by decide) (by decide) (by decide), Scc.Sem.RefRep.intro (x := sl.1.toNat) (by decide) (by simp [Scc.Sem.wordAddr, hl]) (by
+      rw [h144]; simp)⟩
     ⟨_, pv (-128) (by decide) (by decide) (by decide), by decide, by rw [h128]; exact e2⟩
     ⟨_, pv (-120) (by decide) (by decide) (by decide), by decide, by rw [h120]; exact e3⟩
     ⟨_, pv (-104) (by decide) (by decide) (by decide), by rw [h104]; exact hlc⟩
@@ -107,7 +109,7 @@ include hp hlo hlab hΛ in
 source placed by `placedSE_stubH`, the `write` call's tail `DtW` (`x0 = 2`), and the `write` call's node as wake's
 `refAC`'s. -/
 theorem refACH (lbl : Lbl) (l : WeakMem.AllocLabel) (ws : List TermRun.Word) (ar : Arena) (lsize : Lsize) :
-    ACH L lbl l ws ar lsize := by
+    ACH lbs L lbl l ws ar lsize := by
   intro R m0 cP sl cA me m1 σC c0 hpre hE
   obtain ⟨hsrc, hsl, hcA, hme, hR, hal, hlo', hhi, -⟩ := hpre
   obtain ⟨hR', hal', hlo'', hhi'⟩ := callee144 hR hal (by omega) hhi

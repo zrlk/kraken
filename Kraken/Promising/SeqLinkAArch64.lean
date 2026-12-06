@@ -139,12 +139,12 @@ theorem _root_.Effects.allMem_sound {tid : Nat} {Q : MachineState → Memory →
     split at h <;> rename_i hop <;> simp only [hop] <;> exact ih _ _ _ h
   | sync_load_pair k xcl dmem addr w ret ih =>
     intro mem h
-    simp only [toEv, pairIsOneLoc, List.any_nil, Bool.false_eq_true, ite_false, EvTree.access_empty,
+    simp only [toEv, pairIsOneLoc_of_flag_false (ds := {}) rfl, List.any_nil, Bool.false_eq_true, ite_false, EvTree.access_empty,
       EvTree.AllSeq]
     exact ih _ _ _ mem h
   | sync_store_pair k xcl dmem addr v1 v2 ret ih =>
     intro mem h
-    simp only [toEv, pairIsOneLoc, List.any_nil, Bool.false_eq_true, ite_false, EvTree.access_empty,
+    simp only [toEv, pairIsOneLoc_of_flag_false (ds := {}) rfl, List.any_nil, Bool.false_eq_true, ite_false, EvTree.access_empty,
       EvTree.AllSeq, ite_true]
     exact ⟨⟨ih _ _ _ h.1, fun h => nomatch h⟩, fun hx => ih _ _ _ (h.2 hx)⟩
   | rmw_pair k dmem addr cmp1 cmp2 new1 new2 ret ih =>

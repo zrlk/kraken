@@ -23,6 +23,8 @@ import Spike.Lib.A64HelloStartH0C
 import Spike.Lib.A64Hello1SetupTail
 import Spike.Lib.A64AbortHeapRW
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.Abort.Disp
 
 open CoreLang CoreTerm
@@ -166,11 +168,11 @@ set_option hygiene false in
 /-- The memory side at the start's labels, the entry's marks. -/
 local notation "MSf" => fun fs => Spike.Lib.A64ConsumerA.msOfA (Ly).Λ
   ((Scc.Sem.A64.target (Scc.Sem.A64.kernel 2) E).marks asm (Ly).Λ) rd G own
-  (Spike.Lib.WakeOD.arW hpw i) I (L0T (Ly).Λ) ls fs
+  (Spike.Lib.WakeOD.arW hpw i) I (L0T lbs (Ly).Λ) ls fs
 
 set_option hygiene false in
 /-- `rodata`'s frame at the start control. -/
-local notation "FR" => Spike.Lib.HelloRdCf.frH Spike.Lib.A64.HelloPh.C0S.c0S.env
+local notation "FR" => Spike.Lib.HelloRdCf.frH (Spike.Lib.A64.HelloPh.C0S.c0S lbs).env
 
 /-- **The start's `wc_rodata` heap-abort exit closes** (`StartH0R`/`StartH0U`'s `hCrd`): from `rX .abort` in
 `wc_rodata`'s region at the frames `[FR]` (any `v`, `m0`, `σC`), a segment inside `W0` at `ownGH`, `arW`, `ClH`,
@@ -182,16 +184,16 @@ theorem hello_rd_hab_closed {E : Scc.Sem.Entry} {rd : TermRun.Word → Prop} {G 
     (hhp : textProgram asm = .ok SccCode.helloProg)
     (hlo0 : Λ0.code.lo = lo)
     /- named premise: the controls' facts at `rX .abort` -/
-    (hhabctlRd : ∀ σC, HabCtlRdH ((MSf) [FR]) (Ly).lab helloSrc (Ly).Λ (L0T (Ly).Λ) (Spike.Lib.WakeOD.arW hpw i)
+    (hhabctlRd : ∀ σC, HabCtlRdH ((MSf) [FR]) (Ly).lab helloSrc (Ly).Λ (L0T lbs (Ly).Λ) (Spike.Lib.WakeOD.arW hpw i)
       [FR] (J1 σC)) :
     SegWS (WS (Ly) (Spike.Lib.A64.Rt.Reserve.ntA (Ly).lab) (Spike.Lib.WakeOD.arW hpw i) helloSrc DtW
-        (Spike.Lib.A64.HelloPh.ClH (Ly)) Ctx (L0T (Ly).Λ) (ls0T ls0) FR
+        (Spike.Lib.A64.HelloPh.ClH (Ly)) Ctx (L0T lbs (Ly).Λ) (ls0T lbs ls0) FR
         (X0WH (Ly) ((Ly).lab Spike.Lib.A64.Flow.Ret0.StackTake.siteL)))
-      (Spike.Lib.A64.PhRec.K (Ly) RS) helloSrc (L0T (Ly).Λ) (MSf)
+      (Spike.Lib.A64.PhRec.K (Ly) RS) helloSrc (L0T lbs (Ly).Λ) (MSf)
       (Frag.at (fun s c => ∃ v m0 σC,
         At (Ly).exe (Ly).endPc (mR (swR v (-helloLsw) 0))
           (mF (swR v (-helloLsw) 0) (FS (Ly) RS helloLsw 0#64 v) m0 σC)
-          (rX ((MSf) [FR]) (Ly).lab (L0T (Ly).Λ) (J1 σC) .abort) s c) [FR])
+          (rX ((MSf) [FR]) (Ly).lab (L0T lbs (Ly).Λ) (J1 σC) .abort) s c) [FR])
       (fun _ _ _ => False) := by
   have hp : o.prog = SccCode.helloProg := Except.ok.inj (hpa.symm.trans hhp)
   have hprog : (Ly).prog = SccCode.helloProg := hp
@@ -214,7 +216,7 @@ theorem hello_rd_hab_closed {E : Scc.Sem.Entry} {rd : TermRun.Word → Prop} {G 
   refine (SegWS.exists_pre (P := fun g : BitVec 64 × MachineData × FAS =>
       Frag.at (At (Ly).exe (Ly).endPc (mR (swR g.1 (-helloLsw) 0))
         (mF (swR g.1 (-helloLsw) 0) (FS (Ly) RS helloLsw 0#64 g.1) g.2.1 g.2.2)
-        (rX ((MSf) [FR]) (Ly).lab (L0T (Ly).Λ) (J1 g.2.2) .abort)) [FR])
+        (rX ((MSf) [FR]) (Ly).lab (L0T lbs (Ly).Λ) (J1 g.2.2) .abort)) [FR])
       fun ⟨v, m0, σC⟩ => ?_).mono_pre
     fun _ _ _ ⟨⟨v, m0, σC, h⟩, hf⟩ => ⟨⟨v, m0, σC⟩, h, hf⟩
   by_cases hv : v = Spike.Lib.A64.Flow.Ret0.stacksA (Ly).lab + 0#64 + 16384#64
@@ -235,7 +237,7 @@ theorem hello_rd_hab_closed {E : Scc.Sem.Entry} {rd : TermRun.Word → Prop} {G 
     by rw [Spike.Lib.A64.Rt.stacksA_lab0]; exact Spike.Lib.A64.Rt.rt_h16 _
   refine SegWS.liftS_noret [FR] (Spike.Lib.A64.Abort.Disp.seg_jabort2RW_up (Q := fun _ _ => False)
       (kc := -80) (lo' := -208) (hi' := 0) (e := -208) (k := -288)
-      (nX := rX ((MSf) [FR]) (Ly).lab (L0T (Ly).Λ) (J1 σC) .abort)
+      (nX := rX ((MSf) [FR]) (Ly).lab (L0T lbs (Ly).Λ) (J1 σC) .abort)
       (F' := mF (swR (Spike.Lib.A64.Flow.Ret0.stacksA (Ly).lab + 0#64 + 16384#64) (-helloLsw) 0)
         (FS (Ly) RS helloLsw 0#64 (Spike.Lib.A64.Flow.Ret0.stacksA (Ly).lab + 0#64 + 16384#64)) m0 σC)
       rfl (by decide) rfl
@@ -243,7 +245,7 @@ theorem hello_rd_hab_closed {E : Scc.Sem.Entry} {rd : TermRun.Word → Prop} {G 
       (fun σ c h => h.2.1)
       (fun m hm => ⟨hm.1, m0, σC, _, hm.2.1, hm.2.2⟩) hF0 hok hal
       (by show (-helloLsw : Int) ≤ -288 - 48; decide) (by show (-288 : Int) < 0; decide) (by decide) rfl
-      (heapAbStubK_at (C := fun c0 => ∃ σx, (rX ((MSf) [FR]) (Ly).lab (L0T (Ly).Λ) (J1 σC) .abort).J σx c0)
+      (heapAbStubK_at (C := fun c0 => ∃ σx, (rX ((MSf) [FR]) (Ly).lab (L0T lbs (Ly).Λ) (J1 σC) .abort).J σx c0)
         hprog hlo hlab _ hΛ hF0 hok hal
         (by show (-helloLsw : Int) ≤ -288 - 48; decide) (by show (-288 : Int) < 0; decide) (by decide) rfl
         (.inr rfl) (fun _ h => h.2) (fun c0 hx => hx.elim fun σx hJ => hhabctlRd σC σx c0 hJ) hab

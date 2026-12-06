@@ -14,6 +14,8 @@ AArch64); the proofs are the same.
 import Spike.Lib.X64HelloByteOutP
 import Spike.Lib.X64HelloW1Print
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloStoreNB
 
 open CoreLang CoreTerm
@@ -27,7 +29,7 @@ variable {cw : TermRun.Word} {cS : WeakMem.Address} {s1 : TermRun.TTh}
 
 /-- **No local run from the store phase reaches `print`'s element load**: the store phase takes no local
 step, and its term (the store, the `unpark`, `ret ()`) is not the load's. -/
-theorem storePh_not_loadCP (hS : StorePh cw s1) (hcw : cw.val = .loc cS 0) {pw wn : TermRun.Word} {m k : Nat} :
+theorem storePh_not_loadCP (hS : StorePh lbs cw s1) (hcw : cw.val = .loc cS 0) {pw wn : TermRun.Word} {m k : Nat} :
     ¬ LocalRun helloSrc (Ctl.of s1) (loadCP pw wn m k) := by
   intro hr
   rcases localRunS_cases hr.toS with he | ⟨c₁, hs⟩
@@ -37,7 +39,7 @@ theorem storePh_not_loadCP (hS : StorePh cw s1) (hcw : cw.val = .loc cS 0) {pw w
   · exact storePh_noStep hS hcw hs
 
 /-- **No byte row at the store phase's control** (`ByteOutP`'s local run to `loadCP`). -/
-theorem byteOutP_not_storePh (hS : StorePh cw s1) (hcw : cw.val = .loc cS 0) {I : ISA}
+theorem byteOutP_not_storePh (hS : StorePh lbs cw s1) (hcw : cw.val = .loc cS 0) {I : ISA}
     {lbl : WeakMem.AllocLabel → Option Nat} {st : I.State} {a : Nat} {Φ : Ctl → Prop} :
     ¬ X64HelloByteOutP.ByteOutP helloSrc lbl st a (Ctl.of s1) Φ := by
   rintro ⟨pw, wn, l, b, m, k, -, -, -, hr, -⟩

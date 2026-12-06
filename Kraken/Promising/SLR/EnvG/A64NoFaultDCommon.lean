@@ -80,6 +80,8 @@ def AllLeavesA {σ : Type} (P : σ → Prop) : EvTree σ → Prop
   | .load _ _ _ ret => ∀ v, AllLeavesA P (ret v)
   | .store _ xcl _ _ ret => ∀ b, (b = true ∨ xcl = true) → AllLeavesA P (ret b)
   | .rmw _ _ _ _ ret => ∀ v, AllLeavesA P (ret v)
+  | .devRead _ _ _ _ ret => ∀ v, AllLeavesA P (ret v)
+  | .devWrite _ _ _ _ ret => ∀ v, AllLeavesA P (ret v)
 
 end EvTree
 

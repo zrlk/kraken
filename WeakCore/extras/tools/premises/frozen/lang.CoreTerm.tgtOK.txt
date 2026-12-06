@@ -1,0 +1,58 @@
+CoreLang.Cap : Type
+CoreLang.CodeKind : Type
+CoreLang.ECounter : Type
+CoreLang.Idx : Type
+CoreLang.Kind : Type
+CoreLang.Mode : Type
+CoreLang.Opq : Type
+CoreLang.Opq.idx : CoreLang.Opq → Option CoreLang.Idx
+CoreLang.Pred : Type
+CoreLang.Proto : Type
+CoreLang.Proto2 : Type
+CoreLang.Ty : Type
+CoreLang.Wd : Type
+CoreTerm.tgtOK : CoreLang.Ty → Bool
+  eq_def ∀ (x : CoreLang.Ty),
+  CoreTerm.tgtOK x =
+    match x with
+    | CoreLang.Ty.unit => true
+    | CoreLang.Ty.void => true
+    | CoreLang.Ty.int => true
+    | CoreLang.Ty.tid => true
+    | CoreLang.Ty.opq o => o.idx.isNone
+    | CoreLang.Ty.fix sg w => true
+    | CoreLang.Ty.lanes sg w => true
+    | CoreLang.Ty.intS i => false
+    | CoreLang.Ty.array i τ => false
+    | CoreLang.Ty.share r => false
+    | CoreLang.Ty.cap s r => false
+    | CoreLang.Ty.word r P => false
+    | CoreLang.Ty.tok r st => false
+    | CoreLang.Ty.word2 r P => false
+    | CoreLang.Ty.tok2 r P i0 i1 => false
+    | CoreLang.Ty.epair r P => false
+    | CoreLang.Ty.tokE r P e => false
+    | τ.refine ψ => false
+    | CoreLang.Ty.tvar k => false
+    | τ.mu => false
+    | a.prod b => CoreTerm.tgtOK a && CoreTerm.tgtOK b
+    | a.sum b => CoreTerm.tgtOK a && CoreTerm.tgtOK b
+    | a.code b k => CoreTerm.tgtOK a && CoreTerm.tgtOK b
+    | CoreLang.Ty.ptr μ t =>
+      (match μ with
+        | CoreLang.Mode.rgn r => false
+        | x => true) &&
+        CoreTerm.tgtOK t
+    | CoreLang.Ty.ptrOpt μ t =>
+      (match μ with
+        | CoreLang.Mode.rgn r => false
+        | x => true) &&
+        CoreTerm.tgtOK t
+    | CoreLang.Ty.loc μ t =>
+      (match μ with
+        | CoreLang.Mode.rgn r => false
+        | x => true) &&
+        CoreTerm.tgtOK t
+    | t.iall => CoreTerm.tgtOK t
+    | t.iex => CoreTerm.tgtOK t
+    | CoreLang.Ty.tex κ t => CoreTerm.tgtOK t

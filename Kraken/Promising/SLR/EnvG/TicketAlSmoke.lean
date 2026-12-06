@@ -1,5 +1,5 @@
 /-
-**Item 2, part 1: the `ldaddal` ticket lock
+**The `ldaddal` ticket lock
 worker, its static checks and its RMW VC** (on `EnvGTDR`,
 `EnvG/TicketREnv.lean`).
 

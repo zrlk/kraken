@@ -21,6 +21,8 @@ observed list is empty (`SrcSem.traceOf s = []`, the trace conjunct of
 import Spike.Lib.WakePreAsm
 import Scc.Sem.SrcOutProto
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeNoObs
 
 open CoreLang CoreTerm
@@ -134,8 +136,8 @@ theorem NoObs.run_nil {arch : WeakMem.Arch} {d : Cfg} {s s' : TermRun.Cfg} (h : 
 /-- **`NoObs` at wake.w's start**: no event, `main` not returned. -/
 theorem noObs_start {arch : WeakMem.Arch} {d : Cfg} {s0 : TermRun.Cfg} (h : (wakeS arch).init s0) : NoObs d s0 := by
   intro _
-  have h0 : s0 = tidStartT 2 := by
-    have h' : progInitT wakeSrc 2 s0 := h
+  have h0 : s0 = tidStartT Spike.Lib.WakeT1.wakeLbs := by
+    have h' : progInitT wakeSrc s0 := h
     rw [wake_start] at h'
     exact h'
   subst h0

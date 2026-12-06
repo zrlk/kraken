@@ -23,6 +23,8 @@ import Spike.Lib.HelloMainHRI
 import Spike.Lib.WakePrivR
 import Spike.Lib.WakeMainInst
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloMainG
 
 open CoreLang CoreTerm
@@ -113,11 +115,11 @@ theorem hMainRH_ofG {Fr : HelloSpawnR.FrP}
     (hhp : textProgram asm = .ok helloProg)
     (hsub1 : ∀ w, (r1 w).Sub (RuntimeLayout.ofPlaceW hp i).Λ.stackPool)
     (hpc : ∀ d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ l,
-      SpawnPrem (Spike.Lib.HelloQ.helloQ arch (fun d s => R1 d s ∧ VPriv (RuntimeLayout.ofPlaceW hp i).Λ E d) ι SR
+      SpawnPrem (Spike.Lib.HelloQ.helloQ lbs arch (fun d s => R1 d s ∧ VPriv (RuntimeLayout.ofPlaceW hp i).Λ E d) ι SR
         cT cS pT Pa G passT (helloMI hp i SR cT cw) D r0 r1) (RuntimeLayout.ofPlaceW hp i).Λ asm E 0
         d s th stack tls r →
       (helloS arch).Run s [] s' →
-      PreRH arch (fun d s => R1 d s ∧ VPriv (RuntimeLayout.ofPlaceW hp i).Λ E d) SR cT cS pT Pa G passT
+      PreRH lbs arch (fun d s => R1 d s ∧ VPriv (RuntimeLayout.ofPlaceW hp i).Λ E d) SR cT cS pT Pa G passT
         (helloMI hp i SR cT cw) D r0 r1 (RuntimeLayout.ofPlaceW hp i).Λ w d th stack s s' s0 s1
         lbl lsize ts j own₀ l →
       Fr lbl lsize th s →
@@ -126,7 +128,7 @@ theorem hMainRH_ofG {Fr : HelloSpawnR.FrP}
           th c Rm F₂ cA x29 ra tp ∧
         lbl l = some cA.toNat ∧ tp = (RuntimeLayout.ofPlaceW hp i).pinA + 0#64 + 8#64 ∧
         (RuntimeLayout.ofPlaceW hp i).stacksA.toNat + 4096 ≤ ((⟨Rm.base, -144, 48⟩ : Region).addr (-32)).toNat) :
-    HMainRH arch (fun d s => R1 d s ∧ VPriv (RuntimeLayout.ofPlaceW hp i).Λ E d) SR cT cS pT Pa G passT
+    HMainRH lbs arch (fun d s => R1 d s ∧ VPriv (RuntimeLayout.ofPlaceW hp i).Λ E d) SR cT cS pT Pa G passT
       (helloMI hp i SR cT cw) D r0 r1 (RuntimeLayout.ofPlaceW hp i).Λ asm E Fr :=
   HelloMainHRI.hMainRH_ofI hp i (hprog_IH hpa hhp) (hMi_IH hp i cw) (hw_IH hp i) (hpv_IH hp i)
     (htop_IH hp i hsub1) hpc

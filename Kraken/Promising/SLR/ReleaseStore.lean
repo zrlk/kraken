@@ -117,7 +117,7 @@ theorem Erase.fresh_of_impure {rF : Nat → Res} {g : Ghost} {T : Nat → Prop} 
     {t : Thread I} (E : Erase rF g T c) (ht : c.threads[tid]? = some t) {cx cx' : Ctx} (hcx : cx.prom = t.prom)
     (hm : cx.mem = c.mem) {l : Loc} {v : Val} {trOpt : Option Time} {tw : Time}
     (hev : WriteEv tid cx cx' l v trOpt tw) (hpd : tw ∉ g.pend) (himp : ¬ Pred.Pure (g.rel l) v) :
-    cx'.mem = (c.mem.append ⟨l, v, tid⟩).1 ∧ tw = c.mem.last + 1 := by
+    cx'.mem = (c.mem.append ⟨l, v, tid, none⟩).1 ∧ tw = c.mem.last + 1 := by
   rcases hev.cases with ⟨-, hp, hget⟩ | ⟨h1, h2⟩
   · exfalso
     rw [hcx] at hp
@@ -137,7 +137,7 @@ that appended `⟨l, v, tid⟩` at `|M| + 1` (context starting from the thread's
 promises and `c`'s memory) is that message. -/
 theorem writtenCx_fresh {c : Config I} {t : Thread I} {tid : Nat} {cx cx' : Ctx} (hcx : cx.prom = t.prom) {l : Loc} {v : Val}
     {trOpt : Option Time} {tw : Time} (hev : WriteEv tid cx cx' l v trOpt tw)
-    (hm' : cx'.mem = (c.mem.append ⟨l, v, tid⟩).1) (htw : tw = c.mem.last + 1) {w : Msg}
+    (hm' : cx'.mem = (c.mem.append ⟨l, v, tid, none⟩).1) (htw : tw = c.mem.last + 1) {w : Msg}
     (hw : WrittenCx c t cx' w) : w.loc = l := by
   obtain ⟨ts, hget, hnp, hnew⟩ := hw
   rw [hm'] at hget

@@ -1,0 +1,24 @@
+CoreLang.Idx : Type
+CoreLang.KEnv : Type
+CoreLang.KEnv.ask : CoreLang.KEnv → Nat → Bool → (CoreLang.Kind → Bool) → Bool
+CoreLang.Kind : Type
+CoreLang.Kind.insens : CoreLang.Kind → Bool
+CoreLang.Pred : Type
+CoreLang.Pred.hasIni : CoreLang.Pred → Bool
+CoreLang.Ty : Type
+CoreLang.Ty.pointeeZeroableIn : CoreLang.KEnv → CoreLang.Ty → Bool
+CoreLang.Ty.sensitiveIn : CoreLang.KEnv → CoreLang.Ty → Bool
+  eq_def ∀ (ke : CoreLang.KEnv) (x : CoreLang.Ty),
+  CoreLang.Ty.sensitiveIn ke x =
+    match x with
+    | a.prod b => CoreLang.Ty.sensitiveIn ke a || CoreLang.Ty.sensitiveIn ke b
+    | a.sum b => CoreLang.Ty.sensitiveIn ke a || CoreLang.Ty.sensitiveIn ke b
+    | CoreLang.Ty.array i t => CoreLang.Ty.sensitiveIn ke t
+    | t.mu => CoreLang.Ty.sensitiveIn (none :: ke) t
+    | t.iall => CoreLang.Ty.sensitiveIn ke t
+    | t.iex => CoreLang.Ty.sensitiveIn ke t
+    | CoreLang.Ty.tex κ t => !κ.insens || CoreLang.Ty.sensitiveIn (some κ :: ke) t
+    | CoreLang.Ty.tvar k => !ke.ask k false fun x => x.insens
+    | t.refine ψ => CoreLang.Ty.sensitiveIn ke t || ψ.hasIni && !CoreLang.Ty.pointeeZeroableIn ke t
+    | CoreLang.Ty.cap CoreLang.Cap.frz r => true
+    | x => false

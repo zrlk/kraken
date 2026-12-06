@@ -13,7 +13,7 @@ The reserve is `Rt.Reserve`'s segment at the counter's old value `0`
 pc), the source unchanged across it.
 
 **Where the source's `publish` is matched.** AArch64's segment has a fence
-row here (`dmb ishst`, `A64WakeWcRes.dmb_ndW`) at which the source takes its
+row here (`dmb st`, `A64WakeWcRes.dmb_ndW`) at which the source takes its
 publication step. wake's x86-64 listing has no instruction at that point
 (scc's `# fence st` emits no code under TSO, `X64WakeWcSp0`), so this
 segment has no fence node and takes no source step: the source stays at the

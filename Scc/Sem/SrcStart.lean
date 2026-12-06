@@ -1,20 +1,21 @@
 /-
 **The source start, discharged**: the premises of
 `Scc/Sem/PubFree.lean`'s `srcTyped_spawn_of_noPublish` at the start the
-source instance uses (`SrcSem.mainInit cap`: `mainStart`, one thread entering
-`main` on a unit argument, empty memory, capacity `cap`), so that for a
+source instance uses (`SrcSem.mainInit b`: `mainStart`, one thread entering
+`main` on a unit argument, empty memory, label base `b`), so that for a
 concrete program they are `decide` obligations.
 
 - **The start.** `mainStart_shape`: `mainStart`'s one thread; `initShape_main`:
   TermInit's `InitShape` (empty memory and pairs, box fence on, no promises,
-  empty stack, zero views, the entry typed by `TermInit.entryOK_of`), from the
-  checker accepting `main`'s entry (`EntryChk`); hence `startOKX_main`
+  empty stack, zero views, the entry typed by `TermInit.entryOK_of`, the code labels
+  below the label base, no devices), from the checker accepting `main`'s entry
+  (`EntryChk`) and a label base `b` at or above the program's length; hence `startOKX_main`
   (`StartOKX`: `SysInvO`, `AllNoProm`, `ViewInv`, `PWFall`, through
   `TermMain.initOK_of` and `A9SpawnFinal.startOKX_of_initOK`),
   `runScope_main` (`TermInit.runDRF_spawn`) and `runPF_main`.
 - **The knobs.** `storeDepRts_all`: `Promises.Knobs.all` sets `storeDepRts`.
 - **The runs.** `source_run_spawn`: with no extern hook, a run of
-  `source P p` is a `StepsG … (Spawn p k arch cap)` run.
+  `source P p` is a `StepsG … (TrustedStep p k arch)` run.
 - **Typing.** `SrcChecks p r`: the checks on the program (`checkProg`,
   `ProgScopeOKW`, `ProgPubFree`, `main`'s entry at return type `r`), each
   decidable; `srcTyped_of_init`: every configuration `source P p` reaches is
@@ -47,19 +48,20 @@ theorem tvOK_mainCx {r : Ty} (h : (TermClose.tb 0 r && TermTv.mg r && TermTv.noI
   simp only [Bool.and_eq_true] at h
   refine ⟨?_, ?_, h.1.1, ?_, ?_, ?_, h.1.2, h.2⟩ <;> simp [mainCx, TermClose.tb, TermTv.mg, Cx.opaqueOK]
 
-/-- `mainStart` with capacity `cap`. -/
-def start (cap : Nat) : Cfg := { SrcSem.mainStart with cap := cap }
+/-- `mainStart` at label base `b`. -/
+def start (b : Nat) : Cfg := { SrcSem.mainStart with lbase := b }
 
-/-- `start cap` has one thread, `mainStart`'s. -/
-theorem start_ths {cap i : Nat} {th : TTh} (h : (start cap).ths[i]? = some th) :
+/-- `start b` has one thread, `mainStart`'s. -/
+theorem start_ths {b i : Nat} {th : TTh} (h : (start b).ths[i]? = some th) :
     i = 0 ∧ th = { term := mainTerm, env := [("a", .unit, [])] } := by
   simp only [start, SrcSem.mainStart] at h
   match i, h with
   | 0, h => simp at h; exact ⟨rfl, h.symm⟩
 
-/-- **`start cap` has TermInit's initial shape**, given the checker accepts
-`main`'s entry. -/
-theorem initShape_main {p : Prog} {r : Ty} {cap : Nat} (hc : EntryChk p r) : InitShape p (start cap) where
+/-- **`start b` has TermInit's initial shape**, at every label base `b` at or above the
+program's length (`labelBase p` is the least), given the checker accepts `main`'s entry. -/
+theorem initShape_main {p : Prog} {r : Ty} {b : Nat} (hc : EntryChk p r) (hb : p.length ≤ b) :
+    InitShape p (start b) where
   mem := rfl
   pairs := rfl
   bf := rfl
@@ -86,22 +88,25 @@ theorem initShape_main {p : Prog} {r : Ty} {cap : Nat} (hc : EntryChk p r) : Ini
   tys0 i th h := by
     obtain ⟨rfl, rfl⟩ := start_ths h
     rfl
+  codeBase := hb
+  devIn _ _ h := nomatch h
+  devBase := .inl rfl
 
 /-- **`StartOKX` at the start**: `SysInvO`, no promises, `ViewInv`, `PWFall`
 (`initOK_of`, `startOKX_of_initOK`). -/
-theorem startOKX_main {p : Prog} {k : Promises.Knobs} {arch : WeakMem.Arch} {Init : Res} {r : Ty} {cap : Nat}
-    (hc : EntryChk p r) : A9SpawnFinal.StartOKX p k arch Init (start cap) :=
-  A9SpawnFinal.startOKX_of_initOK (initOK_of (initShape_main hc) trivial)
+theorem startOKX_main {p : Prog} {k : Promises.Knobs} {arch : WeakMem.Arch} {Init : Res} {r : Ty} {b : Nat}
+    (hc : EntryChk p r) (hb : p.length ≤ b) : A9SpawnFinal.StartOKX p k arch Init (start b) :=
+  A9SpawnFinal.startOKX_of_initOK (initOK_of (initShape_main hc hb) trivial)
 
 /-- **`RunScope` at the start** (`runDRF_spawn`: `unit` and no type
 arguments are `drf`). -/
-theorem runScope_main {cap : Nat} : TermScope.RunScope (start cap) :=
+theorem runScope_main {b : Nat} : TermScope.RunScope (start b) :=
   runDRF_spawn fun i th h => by
     obtain ⟨rfl, rfl⟩ := start_ths h
     exact ⟨"main", [], .unit, [], rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- **`RunPF` at the start**: one thread at a `tail`, no stack. -/
-theorem runPF_main {cap : Nat} : RunPF (start cap) :=
+theorem runPF_main {b : Nat} : RunPF (start b) :=
   runPF_init fun i th h => by
     obtain ⟨rfl, rfl⟩ := start_ths h
     exact ⟨"main", [], .var "a", [], rfl, rfl⟩
@@ -109,11 +114,11 @@ theorem runPF_main {cap : Nat} : RunPF (start cap) :=
 /-- **The source's knobs set `storeDepRts`.** -/
 theorem storeDepRts_all : Promises.Knobs.all.storeDepRts = true := rfl
 
-/-- **With no extern hook, the runs of `source P p` are runs with spawns** at
-capacity `P.cap`. -/
+/-- **With no extern hook, the runs of `source P p` are runs with spawns**
+(`TrustedStep`; scc's thread bound `P.cap` is forgotten). -/
 theorem source_run_spawn {P : SrcSem.SrcParams} {p : Prog} (hP : P.hooks = SrcSem.SrcHooks.none)
     {c c' : Cfg} {tr : List Ev} (h : (SrcSem.source P p).Run c tr c') :
-    StepsG p P.k P.arch (Spawn p P.k P.arch P.cap) c c' :=
+    StepsG p P.k P.arch (TrustedStep p P.k P.arch) c c' :=
   (SrcSem.source_run_stepsG h).mono fun _ _ ⟨_, hs⟩ =>
     hs.elim (fun h => h.spawn) (fun h => by rw [hP] at h; exact h.elim)
 
@@ -141,10 +146,11 @@ theorem SrcChecks.of_decide {p : Prog} {r : Ty}
     | error _ => intro h; cases h
 
 /-- **Every configuration the source reaches is typed**, for a program
-passing `SrcChecks`, with the source's default knobs, the `main` start and no
-extern hook: the invariant `Sim.transfer` takes. -/
+passing `SrcChecks`, with the source's default knobs, the `main` start at `p`'s label base
+and no extern hook: the invariant `Sim.transfer` takes. -/
 theorem srcTyped_of_init {p : Prog} {r : Ty} (hp : SrcChecks p r) {P : SrcSem.SrcParams}
-    (hk : P.k = Promises.Knobs.all) (hi : P.init = SrcSem.mainInit P.cap) (hh : P.hooks = SrcSem.SrcHooks.none) :
+    (hk : P.k = Promises.Knobs.all) (hi : P.init = SrcSem.mainInit (SrcSem.labelBase p))
+    (hh : P.hooks = SrcSem.SrcHooks.none) :
     ∀ tr s, (SrcSem.source P p).Reach tr s → SrcTyped p s := by
   rintro tr s ⟨s0, h0, hr⟩
   change P.init s0 at h0
@@ -153,7 +159,7 @@ theorem srcTyped_of_init {p : Prog} {r : Ty} (hp : SrcChecks p r) {P : SrcSem.Sr
   have hr' := source_run_spawn hh hr
   have hks : P.k.storeDepRts = true := by rw [hk]; rfl
   exact srcTyped_spawn_of_noPublish (Init := .zero) hp.checked hp.scope runScope_main hp.noPub runPF_main hks
-    (startOKX_main hp.entry) hr'
+    (startOKX_main hp.entry (Nat.le_refl _)) hr'
 
 /-! ## End-to-end tests -/
 
@@ -169,7 +175,7 @@ theorem srcChecks_main : SrcChecks [mainD] .unit :=
   SrcChecks.of_decide (by decide) (by decide) (by decide) (by decide) (by decide)
 
 /-- The source parameters of the test: AArch64's model, four threads. -/
-def testP : SrcSem.SrcParams := { arch := .arm, cap := 4, init := SrcSem.mainInit 4 }
+def testP : SrcSem.SrcParams := { arch := .arm, cap := 4, init := SrcSem.mainInit (SrcSem.labelBase [mainD]) }
 
 /-- **End to end**: every configuration the test program reaches is typed. -/
 theorem srcTyped_main : ∀ tr s, (SrcSem.source testP [mainD]).Reach tr s → SrcTyped [mainD] s :=

@@ -82,7 +82,7 @@ theorem wordPlace_imm {pl : WordPl} {n : Nat} (h : wordPlace plr pl = some (.imm
 /-- The scalar reading of a locative is `Components`' (`Scc.Sem.LocRep`). -/
 theorem locRep_eq : LocRep lbl = Scc.Sem.LocRep lbl := by
   funext v vb vo
-  cases v <;> rfl
+  cases v <;> first | rfl | exact propext (by simp only [Spike.Lib.Form.LocRep, Scc.Sem.LocRep, Scc.Sem.LocRepT, Scc.Sem.RefBase.exact_iff])
 
 variable {M : Scc.Sem.ExtMachine} {st : M.I.State}
 

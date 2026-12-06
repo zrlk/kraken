@@ -461,15 +461,19 @@ theorem pubWords_unpackT {κ : Kind} {b : Ty} (hg : b.guardT 0 = true) (ws : Lis
 /-- (EnvPub) Every counted word of `env` naming a label names a published or planted cell
 (`pfr` some) or a box: a counted word is a `pub`/`opq` reference, which `VR` reads through `η.pfr`, or
 a boxed sum, through `η.box` (`labsIn_pubVR`); a dead binding was typed when bound. -/
-def EnvLbl (Eg : GEnv) (env : Env) : Prop :=
-  ∀ x rt ws, (x, rt, ws) ∈ env → ∀ w ∈ pubWords rt ws, ∀ l, Names l w → Eg.pfr l ≠ none ∨ Eg.box l ≠ none
+def EnvLbl (Eg : GEnv) (env : Env) (D : AllocLabel → Prop := fun _ => False) : Prop :=
+  ∀ x rt ws, (x, rt, ws) ∈ env → ∀ w ∈ pubWords rt ws, ∀ l, Names l w → Eg.pfr l ≠ none ∨ Eg.box l ≠ none ∨ D l
 
-/-- **LblSto** (staging): `EnvLbl` for every thread's frame and stack environments.
+/-- (Dev) The configuration's reserved device labels `devLo .. devLo+nDev-1`. -/
+def DevR (c : Cfg) (l : AllocLabel) : Prop := c.devLo ≤ l ∧ l < c.devLo + c.nDev
+
+/-- **LblSto**: `EnvLbl` for every thread's frame and stack environments.
 Memory is not included (`MemOKP` types non-promise messages; promise values are exempt). -/
 def LblSto (Eg : GEnv) (c : Cfg) : Prop :=
-  ∀ (i : Nat) th, c.ths[i]? = some th → EnvLbl Eg th.env ∧ ∀ f ∈ th.stack, EnvLbl Eg f.env
+  ∀ (i : Nat) th, c.ths[i]? = some th → EnvLbl Eg th.env (fun l => DevR c l ∨ l < Eg.prog.length) ∧
+    ∀ f ∈ th.stack, EnvLbl Eg f.env (fun l => DevR c l ∨ l < Eg.prog.length)
 
-/-- **GateTmin** (staging part (b)): at a gated cell (the owner's, key held) that is
+/-- **GateTmin** (part (b)): at a gated cell (the owner's, key held) that is
 planted or published, `tminG` is some. -/
 def GateTmin (Eg : GEnv) (Tot HP : Nat → Res) (c : Cfg) : Prop :=
   ∀ (j : Nat) a cl f, Eg.sto a = some cl → cl.owner = some j → Eg.pfr a = some f →

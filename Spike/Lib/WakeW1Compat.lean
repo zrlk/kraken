@@ -14,6 +14,8 @@ import Spike.Lib.WakeW1
 import Spike.Lib.Consumer1
 import Spike.Lib.A64Ext
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeW1
 
 open CoreLang CoreTerm
@@ -28,13 +30,14 @@ def W1Mem {I : ISA} (P : Inv2Params I) (cS : WeakMem.Address) (tm : Memory) (sm 
   (tm' = tm ∨ ∃ w : Msg, tm' = (tm.append w).1 ∧ w.tid = 1 ∧ P.foot 1 w.loc) ∧
     (sm' = sm ∨ ∃ m : WeakMem.Msg, sm' = sm.push m ∧ m.loc = cS)
 
+variable (lbs) in
 /-- **The worker's compatibility facts**, per ghost record `w`; each field
 names its owner. `μ` is the loaded program's marks, `Λ` the layout, `arch`
 the source architecture. -/
 structure WCompat (Q : WakeRel) (D : WSide Q.ι) (μ : Marks) (Λ : Scc.Sem.Layout) (arch : WeakMem.Arch) :
     Prop where
   /-- `WakeRel`'s worker data is this file's. -/
-  pt1 : Q.PT1 = PT1 D
+  pt1 : Q.PT1 = PT1 lbs D
   atUnpk : Q.atUnpk = atUnpk
   atTexit : Q.atTexit = atTexit
   /-- The rows' placement is the spawn's. -/
@@ -104,13 +107,13 @@ structure WCompat (Q : WakeRel) (D : WSide Q.ι) (μ : Marks) (Λ : Scc.Sem.Layo
   /-- main has not returned while the process runs ... -/
   mainLive : ∀ t s, Q.Post Λ t s → t.2.exited = none → SrcSem.mainExit s = []
   /-- ... and main's source thread id is its own. -/
-  tid0 : ∀ w tm sm t0 s0, Q.PT0 w tm sm t0 s0 → s0.tidLbl = some (mainTidLbl 2)
+  tid0 : ∀ w tm sm t0 s0, Q.PT0 w tm sm t0 s0 → s0.tidLbl = some (mainTidLbl lbs)
   /-- main's per-thread relation is stable under a worker step. -/
   pt0 : ∀ w tm sm t0 s0 tm' sm', Q.PT0 w tm sm t0 s0 → W1Mem (Q.P w) (Q.C w).cS tm sm tm' sm' →
     Q.PT0 w tm' sm' t0 s0
   /-- (`kr_frame1`) The kernel relation is stable under a step of the
   worker that keeps the kernel state, main's target and source threads and
-  the source trace (the trace premise: an approved one-off addition). -/
+  the source trace (the trace premise: a one-off addition). -/
   kr : ∀ w t t' s s', Q.KR w t s → t'.2 = t.2 → t'.1.threads[0]? = t.1.threads[0]? → s'.ths[0]? = s.ths[0]? →
     s'.trace = s.trace → Q.KR w t' s'
 
@@ -133,7 +136,7 @@ structure WCompatX (Q : WakeRel) (D : WSide Q.ι) : Prop where
   /-- (a congruence of `kr_frame1`: `KR` reads only main's source
   term) the kernel relation is stable under a worker step that keeps the
   kernel state, main's target thread and the source trace and sets main's
-  source permit (the trace premise: an approved one-off addition). -/
+  source permit (the trace premise: a one-off addition). -/
   krp : ∀ w t t' s s' (s0 : TermRun.TTh) (p : Option Nat), Q.KR w t s → t'.2 = t.2 →
     t'.1.threads[0]? = t.1.threads[0]? → s.ths[0]? = some s0 → s'.ths[0]? = some { s0 with permit := p } →
     s'.trace = s.trace → Q.KR w t' s'

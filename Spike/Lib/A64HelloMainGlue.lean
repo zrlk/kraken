@@ -129,7 +129,7 @@ theorem hello_start_rd_segW (hΛ : L.Λ.abortLbl = Scc.Cert.Link.abortName)
       ms (mRdJ0 (mNC L.lab (JS L k0 c0)).J σC) (J1 σC))
     (hloc : ∀ σC σ c, mRdJ0 (mNC L.lab (JS L k0 c0)).J σC σ c → ∃ c', Spike.Lib.LocalRun pS c c' ∧ J1 σC σ c')
     (hq : ∀ σC σ c, J1 σC σ c → ∃ q : Call, q.OK ms L.lab ∧ q.c0 = c ∧
-      q.h = 257#64 ∧ q.k = 2#64 ∧ q.u ms = 3#64)
+      q.h = 271#64 ∧ q.k = 2#64 ∧ q.u ms = 3#64)
     (hxa : ∀ v m0 σC, ∀ q : AG ms L.lab, ∀ F' : MachineData → Prop,
       (∀ m, F' m → mF (swR v (-Lsw) 0) (FS L rS Lsw k0 v) m0 σC m) →
       (∀ m, F' m → ∃ mC σ c, Spike.Lib.A64.Flow.Abs (mR (swR v (-Lsw) 0)) ⟨-48, []⟩ mC σ ∧

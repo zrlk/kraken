@@ -1,0 +1,225 @@
+-- The RSN element (IEEE 802.11, element id 48): parse the AP's, check it against what this station
+-- does (WPA2-PSK, CCMP, MFP), build the station's, compare two byte for byte.
+--
+-- Layout of the body (all counts and the capabilities little-endian; a suite is a 3-byte OUI and
+-- a type): version (2, must be 1), group data cipher suite (4), pairwise count (2) and suites,
+-- AKM count (2) and suites, RSN capabilities (2), PMKID count (2) and PMKIDs (16 each), group
+-- management cipher suite (4).  The element may end after any whole field; missing fields take
+-- their defaults (group and pairwise CCMP 00-0F-AC:4, AKM 802.1X 00-0F-AC:1, capabilities 0, no
+-- PMKIDs, group management cipher BIP-CMAC-128 00-0F-AC:6).  Bytes after the last field are
+-- ignored (room for extensions).
+--
+--   rsnParse{n, o}(b, nv, p, m, rs, ol) -> code
+--       the element at b[p..), inside the data b[0..m); rs a published U32 buffer, ol >= 8:
+--       rs[0] version, rs[1] group cipher suite (OUI * 256 + type, e.g. 0x000FAC04),
+--       rs[2] pairwise suites and rs[3] AKM suites as masks (bit t for 00-0F-AC:t, t < 31; bit 31
+--       for any other suite), rs[4] capabilities, rs[5] PMKID count, rs[6] group management
+--       cipher suite, rs[7] 1 when rs[6] was present in the element.
+--       code 0 ok; 1 not an RSN element (id) or version not 1; 2 a field or list runs past the
+--       element, or the element past m; 3 ol < 8 (nothing written).
+--   rsnPolicy{o}(rs, ol) -> (code, mfp)
+--       code 0 when this station can join: group cipher CCMP, CCMP among the pairwise suites, PSK
+--       (00-0F-AC:2) among the AKMs, and when the AP is MFP capable (capabilities bit 7) its group
+--       management cipher is BIP-CMAC-128.  3 group cipher, 4 pairwise, 5 AKM, 6 MFP required
+--       (bit 6) without MFP capable, 7 group management cipher.  mfp = 1 when MFP is to be used
+--       (the AP is MFP capable; this station always is).
+--   rsnBuild{n}(b, nv, p, mfp) -> 22 (the element's length; 0 when b[p..p+22) does not fit)
+--       the station's element: version 1, group CCMP, pairwise CCMP, AKM PSK, capabilities 0x0080
+--       (MFP capable) when mfp = 1, else 0.  With Supp.u's session buffer: rsnBuild{s}(sp, sl, 88,
+--       mfp).
+--   rsnSame{m, n}(a, al, p, b, bl, q) -> 0 when the elements at a[p..) and b[q..) have the same
+--       id, length and body, else 1 (message 3 must carry the AP's element of its beacon or probe
+--       response bit for bit).
+
+import Bytes
+import Fb
+
+-- The mask bit of suite s (OUI * 256 + type).
+def suiteBit(s : U32) : U32 =
+  let t = fop and s (cvt U32 255)
+  if (fcmp eq (fop shr s (cvt U32 8)) (cvt U32 4012)) = 1 then
+    if (fcmp lt t (cvt U32 31)) = 1 then
+      ret (fop shl (cvt U32 1) t)
+    else
+      ret (cvt U32 2147483648)
+  else
+    ret (cvt U32 2147483648)
+
+-- The mask of the c suites at b[q..q+4c), or-ed into x.
+def suites{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int * U32) : U32 =
+  let (b, nv, q, c, x) = a
+  if c = 0 then
+    ret x
+  else
+    let y = fop or x (suiteBit((get4{n}(b, nv, q))))
+    tail suites{n}(b, nv, (q + 4), (fSub(c, 1)), y)
+
+-- Group management cipher at b[q..e).
+def rsnF7{n, o}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int * {Loc pub Array[o] U32 | ini >= o} * Int[o]) : Int =
+  let (b, nv, q, e, rs, ol) = a
+  if q = e then
+    ret 0
+  else if (fLe((q + 4), e)) = 1 then
+    let u1 = fPutW{o}(rs, ol, 6, (get4{n}(b, nv, q)))
+    let u2 = fPutW{o}(rs, ol, 7, (cvt U32 1))
+    ret 0
+  else
+    ret 2
+
+-- PMKID count and list at b[q..e).
+def rsnF6{n, o}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int * {Loc pub Array[o] U32 | ini >= o} * Int[o]) : Int =
+  let (b, nv, q, e, rs, ol) = a
+  if q = e then
+    ret 0
+  else if (fLe((q + 2), e)) = 1 then
+    let c = fLe16{n}(b, nv, q)
+    let r = (q + 2) + fTimes4((fTimes4(c)))
+    if (fLe(r, e)) = 1 then
+      let u = fPutW{o}(rs, ol, 5, (cvt U32 (cvt U64 c)))
+      tail rsnF7{n, o}(b, nv, r, e, rs, ol)
+    else
+      ret 2
+  else
+    ret 2
+
+-- Capabilities at b[q..e).
+def rsnF5{n, o}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int * {Loc pub Array[o] U32 | ini >= o} * Int[o]) : Int =
+  let (b, nv, q, e, rs, ol) = a
+  if q = e then
+    ret 0
+  else if (fLe((q + 2), e)) = 1 then
+    let u = fPutW{o}(rs, ol, 4, (cvt U32 (cvt U64 (fLe16{n}(b, nv, q)))))
+    tail rsnF6{n, o}(b, nv, (q + 2), e, rs, ol)
+  else
+    ret 2
+
+-- A suite list (count, suites) at b[q..e) into rs[slot]; then the AKM list (slot 2) or the
+-- capabilities (slot 3).
+def rsnList{n, o}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int * {Loc pub Array[o] U32 | ini >= o} * Int[o] * Int) : Int =
+  let (b, nv, q, e, rs, ol, slot) = a
+  if q = e then
+    ret 0
+  else if (fLe((q + 2), e)) = 1 then
+    let c = fLe16{n}(b, nv, q)
+    let r = (q + 2) + fTimes4(c)
+    if (fLe(r, e)) = 1 then
+      let u = fPutW{o}(rs, ol, slot, (suites{n}(b, nv, (q + 2), c, (cvt U32 0))))
+      if slot = 2 then
+        tail rsnList{n, o}(b, nv, r, e, rs, ol, 3)
+      else
+        tail rsnF5{n, o}(b, nv, r, e, rs, ol)
+    else
+      ret 2
+  else
+    ret 2
+
+-- Group data cipher at b[q..e).
+def rsnF2{n, o}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int * {Loc pub Array[o] U32 | ini >= o} * Int[o]) : Int =
+  let (b, nv, q, e, rs, ol) = a
+  if q = e then
+    ret 0
+  else if (fLe((q + 4), e)) = 1 then
+    let u = fPutW{o}(rs, ol, 1, (get4{n}(b, nv, q)))
+    tail rsnList{n, o}(b, nv, (q + 4), e, rs, ol, 2)
+  else
+    ret 2
+
+-- rs := the defaults.
+def rsnDefaults{o}(a : {Loc pub Array[o] U32 | ini >= o} * Int[o]) : Unit =
+  let (rs, ol) = a
+  let u0 = fPutW{o}(rs, ol, 0, (cvt U32 0))
+  let u1 = fPutW{o}(rs, ol, 1, (cvt U32 1027076))
+  let u2 = fPutW{o}(rs, ol, 2, (cvt U32 16))
+  let u3 = fPutW{o}(rs, ol, 3, (cvt U32 2))
+  let u4 = fPutW{o}(rs, ol, 4, (cvt U32 0))
+  let u5 = fPutW{o}(rs, ol, 5, (cvt U32 0))
+  let u6 = fPutW{o}(rs, ol, 6, (cvt U32 1027078))
+  tail fPutW{o}(rs, ol, 7, (cvt U32 0))
+
+def rsnParse{n, o}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int * {Loc pub Array[o] U32 | ini >= o} * Int[o]) : Int =
+  let (b, nv, p, m, rs, ol) = a
+  if (fLe(8, ol)) = 0 then
+    ret 3
+  else
+    tail rsnParse8{n, o}(b, nv, p, m, rs, ol)
+
+-- rsnParse once rs is known to hold 8 words: every fPutW below writes rs[0..8).
+def rsnParse8{n, o}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int * {Loc pub Array[o] U32 | ini >= o} * Int[o]) : Int =
+  let (b, nv, p, m, rs, ol) = a
+  let u = rsnDefaults{o}(rs, ol)
+  if (fLe((p + 2), m)) = 1 then
+    let e = (p + 2) + fByte{n}(b, nv, (p + 1))
+    if (fLe(e, m)) = 1 then
+      if (fByte{n}(b, nv, p)) = 48 then
+        if (fLe((p + 4), e)) = 1 then
+          let v = fLe16{n}(b, nv, (p + 2))
+          let u0 = fPutW{o}(rs, ol, 0, (cvt U32 (cvt U64 v)))
+          if v = 1 then
+            tail rsnF2{n, o}(b, nv, (p + 4), e, rs, ol)
+          else
+            ret 1
+        else
+          ret 2
+      else
+        ret 1
+    else
+      ret 2
+  else
+    ret 2
+
+-- 1 when bit t of w is set.
+def bitW(a : U32 * U32) : Int =
+  let (w, t) = a
+  ret (toInt (cvt U64 (fop and (fop shr w t) (cvt U32 1))))
+
+-- The MFP part of the policy: capabilities x, group management cipher g.
+def mfpPolicy(a : U32 * U32) : Int * Int =
+  let (x, g) = a
+  if (bitW(x, (cvt U32 7))) = 1 then
+    if (fcmp eq g (cvt U32 1027078)) = 1 then
+      ret (0, 1)
+    else
+      ret (7, 0)
+  else if (bitW(x, (cvt U32 6))) = 1 then
+    ret (6, 0)
+  else
+    ret (0, 0)
+
+def rsnPolicy{o}(a : {Loc pub Array[o] U32 | ini >= o} * Int[o]) : Int * Int =
+  let (rs, ol) = a
+  if (fcmp eq (fGetW{o}(rs, ol, 1)) (cvt U32 1027076)) = 1 then
+    if (bitW((fGetW{o}(rs, ol, 2)), (cvt U32 4))) = 1 then
+      if (bitW((fGetW{o}(rs, ol, 3)), (cvt U32 2))) = 1 then
+        tail mfpPolicy((fGetW{o}(rs, ol, 4)), (fGetW{o}(rs, ol, 6)))
+      else
+        ret (5, 0)
+    else
+      ret (4, 0)
+  else
+    ret (3, 0)
+
+def rsnBuild{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int) : Int =
+  let (b, nv, p, mfp) = a
+  if (fLe((p + 22), nv)) = 1 then
+    let e0 = put4c{n}(b, nv, p, (cvt U32 806617344))
+    let e1 = e0 + (put4c{n}(b, nv, (p + 4), (cvt U32 1027076)))
+    let e2 = e1 + (put4c{n}(b, nv, (p + 8), (cvt U32 16777231)))
+    let e3 = e2 + (put4c{n}(b, nv, (p + 12), (cvt U32 2885943552)))
+    let e4 = e3 + (put4c{n}(b, nv, (p + 16), (cvt U32 1027074)))
+    let k = fTimes4((fTimes4((fTimes4(mfp)))))
+    let e5 = e4 + (fPutLe16c{n}(b, nv, (p + 20), (k + k)))
+    if e5 = 0 then
+      ret 22
+    else
+      ret 0
+  else
+    ret 0
+
+def rsnSame{m, n}(a : {Loc pub Array[m] U8 | ini >= m} * Int[m] * Int * {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int) : Int =
+  let (x, xl, p, y, yl, q) = a
+  let lx = fByte{m}(x, xl, (p + 1))
+  let ly = fByte{n}(y, yl, (q + 1))
+  if (fcmp eq (cvt U64 lx) (cvt U64 ly)) = 1 then
+    tail diffB{m, n}(x, xl, p, y, yl, q, (2 + lx))
+  else
+    ret 1

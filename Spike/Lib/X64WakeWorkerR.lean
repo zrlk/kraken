@@ -40,6 +40,8 @@ import Spike.Lib.X64WakeInstFields
 import Spike.Lib.X64WakeOkW
 import Spike.Lib.X64WakeAssembly
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64WakeWorkerR
 
 open CoreLang CoreTerm
@@ -121,12 +123,13 @@ theorem hmp_IR : ∀ w L wr, ((wakeDR hp i T W ok exe endPc kp).ms w).mp L wr �
     Scc.Sem.Kernel.mapped (Spike.Lib.X64Consumer.K0 (RuntimeLayout.ofPlaceWX hp i).Λ) wr L = true :=
   fun _ _ _ h => h.1.1
 
+variable (lbs) in
 /-- **The instance's relation at `wakeDR`** (`wakeQI`'s data, main side
 `M`, marks `μ`, store point `passT`). -/
 noncomputable abbrev QIR (arch : WeakMem.Arch) (R1 : Cfg → TermRun.Cfg → Prop) (μ : Marks)
     (M : X64WakeM0.MSide {g : Gh // ok g}) (r0 r1 : {g : Gh // ok g} → Range) (passT : State → Prop) :
     WakeRel :=
-  wakeQI hp i T W ok arch R1 μ M (wakeDR hp i T W ok exe endPc kp) r0 r1 passT
+  wakeQI lbs hp i T W ok arch R1 μ M (wakeDR hp i T W ok exe endPc kp) r0 r1 passT
 
 /-! ## The compatibility facts -/
 
@@ -136,7 +139,7 @@ variable {arch : WeakMem.Arch} {R1 : Cfg → TermRun.Cfg → Prop} {μ : Marks} 
 /-- **`WCompatX`** at `wakeDR`: closed (`hms` by `rfl` at `msW := msXW
 (wakeMs …) W T W`, `Gc` by `X64WakeInstFields.Gc_I`). -/
 theorem hx_IR :
-    WCompatX (QIR hp i T W ok exe endPc kp arch R1 μ M r0 r1 passT) (wakeDR hp i T W ok exe endPc kp) :=
+    WCompatX (QIR lbs hp i T W ok exe endPc kp arch R1 μ M r0 r1 passT) (wakeDR hp i T W ok exe endPc kp) :=
   X64WakeAssembly.wCompatX_of X64WakeQ.hPT0 X64WakeQ.hKR X64WakeQ.hown
     (msW := fun w => Spike.Lib.X64WakeInst.wakeMs hp i w.1) (fun _ => rfl)
     (X64WakeInstFields.Gc_I hp i T W (R1 := R1) (M := M) (r0 := r0) (r1 := r1))
@@ -153,7 +156,7 @@ theorem hC_IR_of [Kraken.Executable.ValidLayout exe]
     (hself : ∀ w : {g : Gh // ok g}, Spike.Lib.X64WakeInst.SelfOK T W w.1)
     (hTW : (⟨T, 8⟩ : Loc) ≠ ⟨W, 8⟩)
     (hns : ∀ w s c, (wakeDR hp i T W ok exe endPc kp).Wi w s c → siteAt abi μ s = none) :
-    WCompat (QIR hp i T W ok exe endPc kp arch R1 μ M r0 r1 Spike.Lib.X64.Flow.Worker.Wake.Pass.wakePassT)
+    WCompat lbs (QIR lbs hp i T W ok exe endPc kp arch R1 μ M r0 r1 Spike.Lib.X64.Flow.Worker.Wake.Pass.wakePassT)
       (wakeDR hp i T W ok exe endPc kp) μ (RuntimeLayout.ofPlaceWX hp i).Λ arch := by
   have hD : ∀ w s c, (wakeDR hp i T W ok exe endPc kp).Wi w s c →
       Spike.Lib.X64.Flow.Worker.NN exe endPc s ∧ WideX exe s :=
@@ -186,7 +189,7 @@ theorem hC_IR [Kraken.Executable.ValidLayout exe]
     (hl : Lays exe SccCode.wakeCells kp) (hend : endPc = endOf exe SccCode.wakeCells kp)
     (hμ : μ.site .take = some ((_root_.Executable.labels exe).label Scc.Lower.Names.takeSite).toBitVec.toNat ∧
       μ.site .release = some ((_root_.Executable.labels exe).label Scc.Lower.Names.releaseSite).toBitVec.toNat) :
-    WCompat (QIR hp i T W ok exe endPc kp arch R1 μ M r0 r1 Spike.Lib.X64.Flow.Worker.Wake.Pass.wakePassT)
+    WCompat lbs (QIR lbs hp i T W ok exe endPc kp arch R1 μ M r0 r1 Spike.Lib.X64.Flow.Worker.Wake.Pass.wakePassT)
       (wakeDR hp i T W ok exe endPc kp) μ (RuntimeLayout.ofPlaceWX hp i).Λ arch :=
   hC_IR_of hp i T W ok exe endPc kp hok hself hTW
     (WorkerSide.noSite_of (fun w s c h => ⟨(wakeDR_inv hp i T W ok exe endPc kp w s c h).1.1,
@@ -201,7 +204,7 @@ theorem hC_IRX (hok : ∀ g, ok g → X64WakeInstFields.GhOK (RuntimeLayout.ofPl
     (hl : Lays (RuntimeLayout.ofPlaceWX hp i).exe SccCode.wakeCells kp)
     (hend : endPc = endOf (RuntimeLayout.ofPlaceWX hp i).exe SccCode.wakeCells kp)
     (hμ : μ = Spike.Lib.X64.PhRec.μ (RuntimeLayout.ofPlaceWX hp i)) :
-    WCompat (QIR hp i T W ok (RuntimeLayout.ofPlaceWX hp i).exe endPc kp arch R1 μ M r0 r1
+    WCompat lbs (QIR lbs hp i T W ok (RuntimeLayout.ofPlaceWX hp i).exe endPc kp arch R1 μ M r0 r1
         Spike.Lib.X64.Flow.Worker.Wake.Pass.wakePassT)
       (wakeDR hp i T W ok (RuntimeLayout.ofPlaceWX hp i).exe endPc kp) μ (RuntimeLayout.ofPlaceWX hp i).Λ arch := by
   have : Kraken.Executable.ValidLayout (RuntimeLayout.ofPlaceWX hp i).exe := (RuntimeLayout.ofPlaceWX hp i).valid
@@ -245,12 +248,12 @@ theorem wake_obligations_IWR {Ab Ac : State → Prop}
     (hp : PlaceWX pcfg Λ0 o) (i : CoreTerm.Expr → String → Nat → Option Nat)
     (hoff : ∀ s c, Spike.Lib.X64WakeOff.AbOffA lab s c →
       ∀ k a, ((target (kernel 2) E).marks asm (RuntimeLayout.ofPlaceWX hp i).Λ).abortAt k = some a → pcOf s ≠ a)
-    (hC : WCompat (X64WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff) D r0 r1 passT T W) D
+    (hC : WCompat lbs (X64WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff) D r0 r1 passT T W) D
       ((target (kernel 2) E).marks asm (RuntimeLayout.ofPlaceWX hp i).Λ) (RuntimeLayout.ofPlaceWX hp i).Λ arch)
-    (hx : WCompatX (X64WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff) D r0 r1 passT T W) D)
+    (hx : WCompatX (X64WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff) D r0 r1 passT T W) D)
     /- OPEN: main's side -/
     (hC0 : X64WakeM0.WCompat0
-      (X64WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff) D r0 r1 passT T W)
+      (X64WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff) D r0 r1 passT T W)
       (wakeM hp i T W ok lab _ hoff)
       ((target (kernel 2) E).marks asm (RuntimeLayout.ofPlaceWX hp i).Λ) (RuntimeLayout.ofPlaceWX hp i).Λ)
     /- OPEN -/
@@ -264,7 +267,7 @@ theorem wake_obligations_IWR {Ab Ac : State → Prop}
       CertAfter abi Arch.tso ((target (kernel 2) E).marks asm (RuntimeLayout.ofPlaceWX hp i).Λ) tid
         (afterClone abi d tid th stack tls r) →
       ∃ s', (wakeS arch).Run s [] s' ∧
-        (X64WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff) D r0 r1 passT T W).Post
+        (X64WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff) D r0 r1 passT T W).Post
           (RuntimeLayout.ofPlaceWX hp i).Λ (afterClone abi d tid th stack tls r) s')
     /- (`hW_IR` at `D := wakeDR`) the worker's states keep the record's `wakeZX` -/
     {exe : _root_.Executable} [Kraken.Executable.ValidLayout exe] {endPc : Int64} {kp : Nat} {W' : BitVec 64}
@@ -280,7 +283,7 @@ theorem wake_obligations_IWR {Ab Ac : State → Prop}
     (hpa : cellsOf asm = some po.prog)
     /- (`rfl` at wake's worker sides) -/ (hDp : D.p = Spike.Lib.X64WakeT1.wakeSrc := by rfl) :
     WakeObligations arch (RuntimeLayout.ofPlaceWX hp i).Λ B asm
-      (X64WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff) D r0 r1 passT T W) E
+      (X64WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff) D r0 r1 passT T W) E
       (TiPre Ab Ac) :=
   X64WakeAssemblyI.wake_obligations_I hp i hoff hC hx hC0 hstart O spawn
     (fun w s c h => Spike.Lib.X64.Flow.Worker.Wake.ZX.hhalt1_ofX (ι := Unit) (Wi := fun _ => D.Wi w) hend

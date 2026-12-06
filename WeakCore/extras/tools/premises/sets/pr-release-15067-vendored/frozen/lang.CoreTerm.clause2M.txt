@@ -1,0 +1,9 @@
+CoreLang.Clause2 : Type
+CoreLang.Proto2 : Type
+CoreLang.Proto2.clauses : CoreLang.Proto2 → List CoreLang.Clause2
+CoreTerm.M : Type u_1 → Type u_1
+CoreTerm.clause2M : CoreLang.Proto2 → Nat → CoreTerm.M CoreLang.Clause2
+  := fun P c =>
+  match P.clauses[c]? with
+  | some cl => pure cl
+  | none => throw "no such state"

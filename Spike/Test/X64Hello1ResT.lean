@@ -39,6 +39,12 @@ theorem tailOf_trans {t u e : Expr} (h1 : TailOf t u) (h2 : TailOf u e) : TailOf
   | unpackT a α x _ ih => exact .unpackT a α x ih
   | yes a b no _ ih => exact .yes a b no ih
   | no a b yes _ ih => exact .no a b yes ih
+  | lt a b x ge _ ih => exact .lt a b x ge ih
+  | ge a b x lt _ ih => exact .ge a b x lt ih
+  | null a y nonNull _ ih => exact .null a y nonNull ih
+  | nonnull a isNull y _ ih => exact .nonnull a isNull y ih
+  | casOk acq rel w e v x fail _ ih => exact .casOk acq rel w e v x fail ih
+  | casFail acq rel w e v x ok _ ih => exact .casFail acq rel w e v x ok ih
 
 /-- **The walk's points after a buffer's allocation** (plan b1's `Tr`):
 the points of the continuation `e` of some `let x = newBuf cn τ; e` at a

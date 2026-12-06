@@ -2,6 +2,7 @@ CoreTerm.Prog : Type
 Promises.Knobs : Type
 TermRun.Cfg : Type
 TermRun.Cfg.mem : TermRun.Cfg → WeakMem.Memory
+TermRun.HavocStep : Promises.Knobs → WeakMem.Arch → TermRun.Cfg → Nat → TermRun.Cfg → Prop
 TermRun.Solo : CoreTerm.Prog → Promises.Knobs → WeakMem.Arch → Nat → TermRun.Cfg → TermRun.Cfg → Prop
   | TermRun.Solo.refl : ∀ {p : CoreTerm.Prog} {k : Promises.Knobs} {arch : WeakMem.Arch} {i : Nat} (c : TermRun.Cfg),
   TermRun.Solo p k arch i c c
@@ -12,6 +13,8 @@ TermRun.Solo : CoreTerm.Prog → Promises.Knobs → WeakMem.Arch → Nat → Ter
   w < Array.size c.mem → TermRun.Solo p k arch i (TermRun.promise c i a v w) c'' → TermRun.Solo p k arch i c c''
   | TermRun.Solo.ext : ∀ {p : CoreTerm.Prog} {k : Promises.Knobs} {arch : WeakMem.Arch} {i : Nat} {c c' c'' : TermRun.Cfg},
   c' ∈ TermRun.extSteps c i → TermRun.Solo p k arch i c' c'' → TermRun.Solo p k arch i c c''
+  | TermRun.Solo.havoc : ∀ {p : CoreTerm.Prog} {k : Promises.Knobs} {arch : WeakMem.Arch} {i : Nat} {c c' c'' : TermRun.Cfg},
+  TermRun.HavocStep k arch c i c' → TermRun.Solo p k arch i c' c'' → TermRun.Solo p k arch i c c''
 TermRun.extSteps : TermRun.Cfg → Nat → List TermRun.Cfg
 TermRun.promise : TermRun.Cfg → Nat → WeakMem.Address → WeakMem.Val → WeakMem.Ts → TermRun.Cfg
 TermRun.threadSteps : CoreTerm.Prog → Promises.Knobs → WeakMem.Arch → TermRun.Cfg → Nat → List TermRun.Cfg

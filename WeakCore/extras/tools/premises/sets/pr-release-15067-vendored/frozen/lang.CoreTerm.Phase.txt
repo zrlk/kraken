@@ -1,0 +1,5 @@
+CoreLang.Idx : Type
+CoreTerm.Phase : Type
+  | CoreTerm.Phase.opn : CoreTerm.Phase
+  | CoreTerm.Phase.fenced : CoreTerm.Phase
+  | CoreTerm.Phase.rechecked : CoreLang.Idx → CoreTerm.Phase

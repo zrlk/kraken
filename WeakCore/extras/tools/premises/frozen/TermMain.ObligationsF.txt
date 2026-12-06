@@ -18,6 +18,7 @@ CoreLang.KEnv.ask : CoreLang.KEnv → Nat → Bool → (CoreLang.Kind → Bool) 
 CoreLang.Kind : Type
 CoreLang.Kind.copy : CoreLang.Kind → Bool
 CoreLang.Mode : Type
+CoreLang.Mode.dev : CoreLang.Mode
 CoreLang.Mode.rgn : CoreLang.Idx → CoreLang.Mode
 CoreLang.Pred : Type
 CoreLang.Pred.ini : CoreLang.Idx → CoreLang.Pred
@@ -34,6 +35,7 @@ CoreLang.Ty.array : CoreLang.Idx → CoreLang.Ty → CoreLang.Ty
 CoreLang.Ty.cap : CoreLang.Cap → CoreLang.Idx → CoreLang.Ty
 CoreLang.Ty.coupledOKIn : CoreLang.KEnv → CoreLang.Ty → Bool
 CoreLang.Ty.guardT : Nat → CoreLang.Ty → Bool
+CoreLang.Ty.intS : CoreLang.Idx → CoreLang.Ty
 CoreLang.Ty.loc : CoreLang.Mode → CoreLang.Ty → CoreLang.Ty
 CoreLang.Ty.ptr : CoreLang.Mode → CoreLang.Ty → CoreLang.Ty
 CoreLang.Ty.rawWords : CoreLang.Ty → Option Nat
@@ -47,6 +49,7 @@ CoreLang.Ty.tokE : CoreLang.Idx → CoreLang.ECounter → CoreLang.Idx → CoreL
 CoreLang.Ty.unit : CoreLang.Ty
 CoreLang.Wd : Type
 CoreLang.instDecidableEqIdx : DecidableEq CoreLang.Idx
+CoreLang.instDecidableEqMode : DecidableEq CoreLang.Mode
 CoreTerm.At : Type
 CoreTerm.At.var : String → CoreTerm.At
 CoreTerm.BitOp : Type
@@ -96,6 +99,7 @@ CoreTerm.Op : Type
 CoreTerm.Prog : Type
 CoreTerm.Prog.find : CoreTerm.Prog → String → CoreTerm.M CoreTerm.Decl
 CoreTerm.Torn : Type
+CoreTerm.Trusted : Type
 CoreTerm.adapt : CoreLang.Idx → CoreLang.Ty → CoreLang.Ty
 CoreTerm.affine : CoreLang.KEnv → CoreLang.Ty → Bool
 CoreTerm.annNew : CoreTerm.Op → Option CoreLang.Ty
@@ -108,10 +112,14 @@ CoreTerm.classifyM : CoreTerm.Cx → CoreLang.Proto → CoreLang.Idx → CoreTer
 CoreTerm.clause2M : CoreLang.Proto2 → Nat → CoreTerm.M CoreLang.Clause2
 CoreTerm.clauseM : CoreLang.Proto → Nat → CoreTerm.M CoreLang.Clause
 CoreTerm.epairOf : CoreLang.Ty → Option (CoreLang.Idx × CoreLang.ECounter)
+CoreTerm.geCx? : CoreTerm.Cx → String → CoreLang.Idx → CoreTerm.Cx
 CoreTerm.instDecidableEqLin : DecidableEq CoreTerm.Lin
 CoreTerm.instantiate : CoreTerm.Cx → CoreTerm.Decl → List String → optParam (List CoreLang.Ty) [] → CoreTerm.M (CoreLang.Ty × CoreLang.Ty)
 CoreTerm.intIdx : CoreTerm.Cx → CoreTerm.At → CoreTerm.M CoreLang.Idx
+CoreTerm.intOf : CoreLang.Ty → Option (Option CoreLang.Idx)
 CoreTerm.lendCx : CoreTerm.Cx → Bool → Bool → CoreLang.Idx → Option Int → String → CoreTerm.M CoreTerm.Cx
+CoreTerm.ltBound? : CoreTerm.Lin → Option (Nat × Nat)
+CoreTerm.ltCx : CoreTerm.Cx → String → Nat → Nat → CoreTerm.Cx
 CoreTerm.monotone : CoreLang.Proto → Bool
 CoreTerm.noCx : CoreTerm.Cx → CoreTerm.Lin → CoreTerm.Lin → CoreTerm.Cx
 CoreTerm.noDrop : CoreTerm.Cx → CoreTerm.M Unit
@@ -184,8 +192,7 @@ TermC1.keyFreeIn : CoreLang.KEnv → CoreLang.Ty → Bool
 TermC1.opShareOK : CoreTerm.Op → Bool
   := fun x =>
   match x with
-  | CoreTerm.Op.spawn f a T ts => ts.all TermSound.rgnFree && ts.all fun x => !x.secondClass
-  | CoreTerm.Op.spawnI f is a T ts => ts.all TermSound.rgnFree && ts.all fun x => !x.secondClass
+  | CoreTerm.Op.tcall t f is a T ts => ts.all TermSound.rgnFree && ts.all fun x => !x.secondClass
   | x => true
 TermC1.pubOpDrf : CoreTerm.Cx → CoreTerm.Op → Bool
   := fun cx x =>
@@ -286,6 +293,7 @@ TermScope.allOK : CoreTerm.Expr → Bool
     | CoreTerm.Expr.ifnull a e₁ x e₂ => TermScope.allOK e₁ && TermScope.allOK e₂
     | CoreTerm.Expr.parity a k e₁ e₂ => TermScope.allOK e₁ && TermScope.allOK e₂
     | CoreTerm.Expr.ifeq a b e₁ e₂ => TermScope.allOK e₁ && TermScope.allOK e₂
+    | CoreTerm.Expr.iflt a b x e₁ e₂ => TermScope.allOK e₁ && TermScope.allOK e₂
     | CoreTerm.Expr.cas acq rel w e v t ok fail => TermScope.allOK ok && TermScope.allOK fail
     | CoreTerm.Expr.casp acq rel w e0 e1 v0 v1 t ok fail => TermScope.allOK ok && TermScope.allOK fail
     | CoreTerm.Expr.ret a => true
@@ -491,10 +499,22 @@ TermScope.checkW : CoreTerm.Prog → CoreTerm.Cx → CoreTerm.Expr → CoreTerm.
       match __x with
         | (t, cx) =>
           match t with
-          | CoreLang.Ty.ptrOpt μ u => do
-            TermScope.checkW p cx e₁
-            let __do_lift ← cx.bind y (CoreLang.Ty.ptr μ u)
-            TermScope.checkW p __do_lift e₂
+          | CoreLang.Ty.ptrOpt μ u =>
+            match μ, u with
+            | CoreLang.Mode.dev, CoreLang.Ty.array n τ => do
+              TermScope.checkW p cx e₁
+              let __do_lift ←
+                cx.bind y ((CoreLang.Ty.loc CoreLang.Mode.dev (CoreLang.Ty.array n τ)).refine (CoreLang.Pred.ini n))
+              TermScope.checkW p __do_lift e₂
+            | x, x_1 =>
+              have __do_jp := fun __r => do
+                TermScope.checkW p cx e₁
+                let __do_lift ← cx.bind y (CoreLang.Ty.ptr μ u)
+                TermScope.checkW p __do_lift e₂;
+              if (μ == CoreLang.Mode.dev && !u.arrFree) = true then do
+                let __r ← throw "ifnull: a device pointer whose target holds an array"
+                __do_jp __r
+              else __do_jp ()
           | x => throw "ifnull needs a nullable reference"
     | CoreTerm.Expr.parity a k ev od => do
       let i ← CoreTerm.intIdx cx a
@@ -574,6 +594,21 @@ TermScope.checkW : CoreTerm.Prog → CoreTerm.Cx → CoreTerm.Expr → CoreTerm.
                   let __r ← throw "ifeq: cannot record the equality"
                   __do_jp __r
           | x, x_1 => throw "ifeq: index outside the decidable fragment"
+    | CoreTerm.Expr.iflt a b x lt ge => do
+      let ta ← cx.peek a
+      have __do_jp : Unit → CoreTerm.M Unit := fun __r => do
+        let j ← CoreTerm.intIdx cx b
+        match (cx.norm j).bind CoreTerm.ltBound? with
+          | none => throw "iflt: the bound must be v or v + 1 for an undetermined index variable v"
+          | some (v, k) => do
+            let __do_lift ← (CoreTerm.ltCx cx x v k).bind x (CoreLang.Ty.intS (CoreLang.Idx.var 0))
+            TermScope.checkW p __do_lift lt
+            let __do_lift ← (CoreTerm.geCx? cx x j).bind x (CoreLang.Ty.intS (CoreLang.Idx.var 0))
+            TermScope.checkW p __do_lift ge
+      if (CoreTerm.intOf ta).isNone = true then do
+          let __r ← throw "iflt needs an integer"
+          __do_jp __r
+        else __do_jp ()
     | CoreTerm.Expr.cas acq rel w e v t ok fail => do
       let tw ← cx.peek w
       match CoreTerm.wordOf tw with
@@ -822,6 +857,8 @@ TermScope.freeB : String → CoreTerm.Expr → Bool
     | CoreTerm.Expr.parity a k e₁ e₂ => TermScope.freeA x a || TermScope.freeB x e₁ || TermScope.freeB x e₂
     | CoreTerm.Expr.ifeq a b e₁ e₂ =>
       TermScope.freeA x a || TermScope.freeA x b || TermScope.freeB x e₁ || TermScope.freeB x e₂
+    | CoreTerm.Expr.iflt a b y e₁ e₂ =>
+      TermScope.freeA x a || TermScope.freeA x b || x != y && TermScope.freeB x e₁ || x != y && TermScope.freeB x e₂
     | CoreTerm.Expr.cas acq rel w e v t ok fail =>
       TermScope.freeA x w || TermScope.freeA x e || TermScope.freeA x v || x != t && TermScope.freeB x ok ||
         TermScope.freeB x fail
@@ -836,8 +873,7 @@ TermScope.opArgOK : CoreTerm.Op → Bool
   := fun x =>
   match x with
   | CoreTerm.Op.call f is a ts => ts.all TermScope.argOK
-  | CoreTerm.Op.spawn f a T ts => TermScope.wrapOK T && ts.all TermScope.argOK
-  | CoreTerm.Op.spawnI f is a T ts => TermScope.wrapOK T && ts.all TermScope.argOK
+  | CoreTerm.Op.tcall t f is a T ts => TermScope.wrapOK T && ts.all TermScope.argOK
   | CoreTerm.Op.packT a σ τ => TermScope.argOK σ && TermScope.wrapOK τ
   | op => (TermScope.opTys op).all TermScope.wrapOK
 TermScope.opAts : CoreTerm.Op → List CoreTerm.At
@@ -851,6 +887,7 @@ TermScope.opAts : CoreTerm.Op → List CoreTerm.At
   | CoreTerm.Op.sub a b => [a, b]
   | CoreTerm.Op.new a T => [a]
   | CoreTerm.Op.null μ target => []
+  | CoreTerm.Op.devNew hd len τ => hd :: len.toList
   | CoreTerm.Op.fold a target => [a]
   | CoreTerm.Op.publish a => [a]
   | CoreTerm.Op.intoRgn r a => [a]
@@ -866,8 +903,7 @@ TermScope.opAts : CoreTerm.Op → List CoreTerm.At
   | CoreTerm.Op.packT a σ target => [a]
   | CoreTerm.Op.validate y => [CoreTerm.At.var y]
   | CoreTerm.Op.call f is a ts => [a]
-  | CoreTerm.Op.spawn f a T ts => [a]
-  | CoreTerm.Op.spawnI f is a T ts => [a]
+  | CoreTerm.Op.tcall t f is a T ts => [a]
   | CoreTerm.Op.ext n a => [a]
   | CoreTerm.Op.borrow s t => [t]
   | CoreTerm.Op.endBorrow t => [t]
@@ -926,9 +962,10 @@ TermScope.opTys : CoreTerm.Op → List CoreLang.Ty
   | CoreTerm.Op.zero τ => [τ]
   | CoreTerm.Op.packT a σ τ => [σ, τ]
   | CoreTerm.Op.call f is a ts => ts
-  | CoreTerm.Op.spawn f a T ts => T :: ts
-  | CoreTerm.Op.spawnI f is a T ts => ts
+  | CoreTerm.Op.tcall CoreTerm.Trusted.spawn f is a T ts => T :: ts
+  | CoreTerm.Op.tcall CoreTerm.Trusted.spawnI f is a T ts => ts
   | CoreTerm.Op.isTy a τ => [τ]
+  | CoreTerm.Op.devNew hd len τ => [τ]
   | x => []
 TermScope.rcar : CoreLang.Ty → Bool
   := fun t => TermScope.rcarE [] t

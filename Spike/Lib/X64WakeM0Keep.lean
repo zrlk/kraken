@@ -21,6 +21,8 @@ import Spike.Lib.WakeM0Core
 import Spike.Lib.X64WakeM0Compat
 import Spike.Lib.X64WakeM0Own
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64WakeM0
 
 open CoreLang CoreTerm
@@ -37,24 +39,24 @@ namespace Parts
 variable {w : Q.ι} {t : Cfg} {s : TermRun.Cfg} {t0 t1 : Thread isa} {s0 s1 : TermRun.TTh}
   {ts : Nat → Option Nat} {tp sp : List Nat} {oc : Option (Nat × Nat)}
 
-theorem _root_.Spike.Lib.X64WakeW1.Parts.s0_get (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) : s.ths[0]? = some s0 := by
+theorem _root_.Spike.Lib.X64WakeW1.Parts.s0_get (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) : s.ths[0]? = some s0 := by
   rw [h.ths]; rfl
 
 /-- `Parts`' `PT0` at `hPT0`. -/
-theorem _root_.Spike.Lib.X64WakeW1.Parts.pt0M (hPT0 : Q.PT0 = PT0 M) (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) :
-    PT0 M w t.1.mem s.mem t0 s0 := by
+theorem _root_.Spike.Lib.X64WakeW1.Parts.pt0M (hPT0 : Q.PT0 = PT0 lbs M) (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) :
+    PT0 lbs M w t.1.mem s.mem t0 s0 := by
   have := h.pt0; rw [hPT0] at this; exact this
 
 /-- main's control invariant at its source thread. -/
-theorem _root_.Spike.Lib.X64WakeW1.Parts.mCtl (hPT0 : Q.PT0 = PT0 M) (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) :
+theorem _root_.Spike.Lib.X64WakeW1.Parts.mCtl (hPT0 : Q.PT0 = PT0 lbs M) (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) :
     MCtl (M.cw w) (Ctl.of s0) :=
   ⟨rfl, (h.pt0M hPT0).2.2.2.1, (h.pt0M hPT0).2.2.2.2.1⟩
 
 /-- **main's state and control are in `Mi`** while the process runs: `PT0`
 puts them there or main's source at `wlRet`, which `KR`'s `MainLive`
 excludes before the exit. -/
-theorem _root_.Spike.Lib.X64WakeW1.Parts.mi0 (hPT0 : Q.PT0 = PT0 M) (hKR : Q.KR = X64WakeKR.KR r0 r1)
-    (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hx : t.2.exited = none) : M.Mi w t0.st (Ctl.of s0) := by
+theorem _root_.Spike.Lib.X64WakeW1.Parts.mi0 (hPT0 : Q.PT0 = PT0 lbs M) (hKR : Q.KR = X64WakeKR.KR r0 r1)
+    (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hx : t.2.exited = none) : M.Mi w t0.st (Ctl.of s0) := by
   refine (h.pt0M hPT0).1.resolve_right fun hr => ?_
   have hk := h.kr
   rw [hKR] at hk
@@ -67,10 +69,10 @@ by a local run of main's source, keeps `Post`**: thread 0 replaced by `t0'`
 (same promises, its bound, cover, no-promise fact and `PreC` at the
 memory), main's source after a local run from its control to `c'` with
 `Mi w t0'.st c'`. -/
-theorem post_keep0 (hC : WCompat Q D μ Λ arch) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 M)
+theorem post_keep0 (hC : WCompat lbs Q D μ Λ arch) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 lbs M)
     (hKR : Q.KR = X64WakeKR.KR r0 r1) {w : Q.ι} {t : Cfg} {s : TermRun.Cfg}
     {t0 t1 : Thread isa} {s0 s1 : TermRun.TTh} {ts : Nat → Option Nat} {tp sp : List Nat}
-    {oc : Option (Nat × Nat)} (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
+    {oc : Option (Nat × Nat)} (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
     {t0' : Thread isa} {c' : Ctl} (hp : t0'.prom = t0.prom) (hb : t0'.Bnd t.1.mem.last)
     (hcov : CohCoversL t0'.views t0'.prom t.1.mem ((Q.P w).cov 0))
     (hnp : (Q.P w).noProm t0'.st → t0'.prom = [])

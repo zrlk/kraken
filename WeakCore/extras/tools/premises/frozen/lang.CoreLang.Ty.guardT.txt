@@ -1,0 +1,24 @@
+CoreLang.CodeKind : Type
+CoreLang.Idx : Type
+CoreLang.Kind : Type
+CoreLang.Mode : Type
+CoreLang.Pred : Type
+CoreLang.Ty : Type
+CoreLang.Ty.guardT : Nat → CoreLang.Ty → Bool
+  eq_def ∀ (k : Nat) (x : CoreLang.Ty),
+  CoreLang.Ty.guardT k x =
+    match x with
+    | CoreLang.Ty.tvar j => j != k
+    | CoreLang.Ty.ptr μ τ => true
+    | CoreLang.Ty.ptrOpt μ τ => true
+    | CoreLang.Ty.loc μ τ => true
+    | a.code b k_1 => CoreLang.Ty.guardT k a && CoreLang.Ty.guardT k b
+    | a.prod b => CoreLang.Ty.guardT k a && CoreLang.Ty.guardT k b
+    | a.sum b => CoreLang.Ty.guardT k a && CoreLang.Ty.guardT k b
+    | CoreLang.Ty.array i t => CoreLang.Ty.guardT k t
+    | t.mu => CoreLang.Ty.guardT (k + 1) t
+    | CoreLang.Ty.tex κ t => CoreLang.Ty.guardT (k + 1) t
+    | t.iall => CoreLang.Ty.guardT k t
+    | t.iex => CoreLang.Ty.guardT k t
+    | t.refine ψ => CoreLang.Ty.guardT k t
+    | x => true

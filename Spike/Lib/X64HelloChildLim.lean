@@ -16,6 +16,8 @@ bound.
 -/
 import Spike.Lib.X64HelloClonePreH
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloPreA
 
 open Kraken Kraken.Promising Kraken.Promising.X64 Scc.Sem
@@ -25,7 +27,7 @@ variable {Λ : Scc.Sem.Layout} {r0 r1 : Range} {X : State → Prop}
   {lbl : WeakMem.AllocLabel → Option Nat} {t : Cfg} {s : TermRun.Cfg}
 
 /-- **main's `%r13` at the clone is the slice's word count `2`** (`SlRep`). -/
-theorem r13_clone (h : ClonePreH Λ r0 r1 X lbl t s) {th : Thread isa} (hth : t.1.threads = #[th]) :
+theorem r13_clone (h : ClonePreH lbs Λ r0 r1 X lbl t s) {th : Thread isa} (hth : t.1.threads = #[th]) :
     (th.st.st.1.regs.get64 .r13).toNat = 2 := by
   obtain ⟨th', _, _, _, _, hth', -, -, -, hsl, -, -⟩ := h.src
   have e : th = th' := by
@@ -35,7 +37,7 @@ theorem r13_clone (h : ClonePreH Λ r0 r1 X lbl t s) {th : Thread isa} (hth : t.
   rw [e]; exact h2
 
 /-- **`ChildPrem.hm` at the clone's words**: the slice's byte count `8 · %r13 = 16` is below `2 ^ 63`. -/
-theorem hm_clone (h : ClonePreH Λ r0 r1 X lbl t s) {th : Thread isa} (hth : t.1.threads = #[th]) :
+theorem hm_clone (h : ClonePreH lbs Λ r0 r1 X lbl t s) {th : Thread isa} (hth : t.1.threads = #[th]) :
     (th.st.st.1.regs.get64 .r13).toNat * 8 < 2 ^ 63 := by
   rw [r13_clone h hth]; decide
 

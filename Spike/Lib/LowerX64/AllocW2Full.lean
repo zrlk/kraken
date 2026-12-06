@@ -60,7 +60,7 @@ theorem framesPlacedInI_mono_lbl {Λ : Scc.Sem.Layout} {lbl lbl' : Lbl} {s : Sta
   | .loc pb po, ⟨vb, vo, hb, ho, hr⟩ =>
     refine ⟨vb, vo, hb, ho, ?_⟩
     cases hv : wd.val with
-    | loc a tag => rw [hv] at hr; exact ⟨hr.1, hl _ _ hr.2.1, hr.2.2⟩
+    | loc a tag => rw [hv] at hr; exact ⟨hr.1, Scc.Sem.RefBase.mono hl hr.2.1, hr.2.2⟩
     | undef => trivial
     | _ => rw [hv] at hr; exact hr.elim
   | .imm n, hr => exact Scc.Sem.MemRel.valRep_mono hl hr

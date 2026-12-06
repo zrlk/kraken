@@ -1,7 +1,8 @@
 # fwdgen: regenerating the closed hello run's chunks
 
-The checked-in `HelloRootL0XClosed*` modules were generated at a fixed x64 hello layout; regenerate
-them when that layout changes.
+The checked-in `HelloRootL0XClosed*` modules were generated at the x64 hello layout with the morestack
+ret entry in the GC tables and maps format version 2 (6-word entries; `.data` 0x610 above the
+version 1 layout).
 
 `Spike/Test/HelloRootL0XClosedC1.lean` … `C8.lean` are generated. Lake does not run anything in this
 directory; the `.lean.txt` files are kept as text so that lake does not build them.
@@ -35,8 +36,8 @@ the last write, and a system call returns 0 (`arch_prctl` also sets `%fs`). The 
   - the chunk boundaries (36 steps each).
 - Fixed, and must be edited by hand if the layout changes:
   - in `HelloRootL0XClosedBase.lean`: the register files at the kernel steps (`Rsig`, `Rsig'`, `Rfs`, `Rfs'`,
-    `Rtk`), the cells 18/32/504, the take range `rTk`, the take/release site pcs 4200314/4200354 (`take_at`,
-    `rel_at`), and the bound 72022848 in `sg_take`;
+    `Rtk`) and their flags (`Fsig`, `Ffs`, `Ftk`), the cells 18/32/504, the take range `rTk`, the take/release site
+    pcs 4200314/4200354 (`take_at`, `rel_at`), and the bound 72022880 in `sg_take`;
   - in `HelloRootL0XClosedStep.lean`: the site pcs in the `hs` side conditions;
   - in `tab.lean.txt`: the label list (the labels this path uses) and the address window of the cell dump;
   - in `genfwd.py`: the entry stack bounds (`Entry.linux`).

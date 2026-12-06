@@ -57,7 +57,7 @@ the certifying run can issue at `l` is a `.one` unit of a component of `T`. -/
 theorem certified_noPairProm {p : Prog} {k : Promises.Knobs} {arch : Arch} {c : Cfg} {i : Nat}
     {l : AllocLabel} {T : Ty} (hc : Certified p k arch c i) (hw : PWF c i)
     (hT : ∀ c1 th1 loc val, Solo p k arch i c c1 → c1.ths[i]? = some th1 →
-      SW (gOf p k arch c1 i) c1.mem c1.pairs th1 loc val → loc.label = l →
+      (SW (gOf p k arch c1 i) c1.mem c1.pairs th1 loc val ∨ HavocSW th1 loc val) → loc.label = l →
       ∃ o U us j, AtOff T o U ∧ accs U = some us ∧ OneAt us j ∧ loc.offset = o + j)
     {t : Ts} {m : Msg} {o2 : Nat} {r : Idx} {P : Proto2} (ht : t ∈ promsOf c i)
     (hm : c.mem[t]? = some m) (hl : m.loc.label = l) (h2 : AtOff T o2 (.word2 r P)) :
@@ -75,7 +75,7 @@ theorem certified_promWord {p : Prog} {k : Promises.Knobs} {arch : Arch} {c : Cf
     {l : AllocLabel} {T : Ty} (Good : Idx → Proto → Val → Prop)
     (hc : Certified p k arch c i) (hw : PWF c i)
     (hB : ∀ c1 th1 loc val, Solo p k arch i c c1 → c1.ths[i]? = some th1 →
-      SW (gOf p k arch c1 i) c1.mem c1.pairs th1 loc val → loc.label = l →
+      (SW (gOf p k arch c1 i) c1.mem c1.pairs th1 loc val ∨ HavocSW th1 loc val) → loc.label = l →
       ∀ n P, AtOff T loc.offset (.word n P) → Good n P val)
     {t : Ts} {m : Msg} {n : Idx} {P : Proto} (ht : t ∈ promsOf c i) (hm : c.mem[t]? = some m)
     (hl : m.loc.label = l) (hP : AtOff T m.loc.offset (.word n P)) : Good n P m.val :=
@@ -91,6 +91,7 @@ theorem solo_trans {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : Nat} {c c1
   | thread hs _ ih => exact .thread hs (ih h2)
   | prom a v w hw _ ih => exact .prom a v w hw (ih h2)
   | ext hs _ ih => exact .ext hs (ih h2)
+  | havoc hs _ ih => exact .havoc hs (ih h2)
 
 /-- Every configuration on a run into a certified configuration is certified. -/
 theorem certified_back {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : Nat} {c c1 : Cfg}
@@ -101,30 +102,32 @@ theorem certified_back {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : Nat} {
 /-- `certified_fulfil` with the certification of the fulfilling step's target. -/
 theorem certified_fulfilC {p : Prog} {k : Promises.Knobs} {arch : Arch} {c : Cfg} {i : Nat} {t : Ts}
     (hc : Certified p k arch c i) (hw : PWF c i) (ht : t ∈ promsOf c i) :
-    ∃ m, c.mem[t]? = some m ∧ ∃ c1 c2 th1, Solo p k arch i c c1 ∧ c2 ∈ threadSteps p k arch c1 i ∧
+    ∃ m, c.mem[t]? = some m ∧ ∃ c1 c2 th1, Solo p k arch i c c1 ∧
       Certified p k arch c2 i ∧ c1.ths[i]? = some th1 ∧ c1.mem[t]? = some m ∧ t ∈ th1.promises ∧
-      t ∉ promsOf c2 i ∧ SW (gOf p k arch c1 i) c1.mem c1.pairs th1 m.loc m.val := by
+      t ∉ promsOf c2 i ∧ FulStep p k arch c1 i c2 th1 m.loc m.val := by
   obtain ⟨c', hs, hn⟩ := hc
   have hn' : t ∉ promsOf c' i := by rw [noPromises_nil hn]; exact List.not_mem_nil
-  obtain ⟨m, hm, c1, c2, th1, h1, h2, h3, hth1, hm1, ht1, hn2, hsw, -⟩ := solo_fulfil hs hw t ht hn'
-  exact ⟨m, hm, c1, c2, th1, h1, h2, ⟨c', h3, hn⟩, hth1, hm1, ht1, hn2, hsw⟩
+  obtain ⟨m, hm, c1, c2, th1, h1, h3, hth1, hm1, ht1, hn2, hsw, -⟩ := solo_fulfil hs hw t ht hn'
+  exact ⟨m, hm, c1, c2, th1, h1, ⟨c', h3, hn⟩, hth1, hm1, ht1, hn2, hsw⟩
 
 /-- **`certified_promQ`, amended**: `hQ` may use `Certified c1 i`. -/
 theorem certified_promQC {p : Prog} {k : Promises.Knobs} {arch : Arch} {c : Cfg} {i : Nat}
     (Q : Address → Val → Prop) (hc : Certified p k arch c i) (hw : PWF c i)
     (hQ : ∀ c1 th1 loc val, Solo p k arch i c c1 → Certified p k arch c1 i → c1.ths[i]? = some th1 →
-      SW (gOf p k arch c1 i) c1.mem c1.pairs th1 loc val → Q loc val)
+      (SW (gOf p k arch c1 i) c1.mem c1.pairs th1 loc val ∨ HavocSW th1 loc val) → Q loc val)
     {t : Ts} {m : Msg} (ht : t ∈ promsOf c i) (hm : c.mem[t]? = some m) : Q m.loc m.val := by
-  obtain ⟨m', hm', c1, c2, th1, h1, h2, hc2, hth1, -, -, -, hsw⟩ := certified_fulfilC hc hw ht
+  obtain ⟨m', hm', c1, c2, th1, h1, hc2, hth1, -, -, -, hfs⟩ := certified_fulfilC hc hw ht
   rw [hm] at hm'
   cases hm'
-  exact hQ c1 th1 _ _ h1 (certified_back (.thread h2 (.refl _)) hc2) hth1 hsw
+  rcases hfs with ⟨h2, hsw⟩ | ⟨h2, hsw⟩
+  · exact hQ c1 th1 _ _ h1 (certified_back (.thread h2 (.refl _)) hc2) hth1 (.inl hsw)
+  · exact hQ c1 th1 _ _ h1 (certified_back (.havoc h2 (.refl _)) hc2) hth1 (.inr hsw)
 
 /-- **Task 3(a), amended**: `hT` may use `Certified c1 i`. -/
 theorem certified_noPairPromC {p : Prog} {k : Promises.Knobs} {arch : Arch} {c : Cfg} {i : Nat}
     {l : AllocLabel} {T : Ty} (hc : Certified p k arch c i) (hw : PWF c i)
     (hT : ∀ c1 th1 loc val, Solo p k arch i c c1 → Certified p k arch c1 i → c1.ths[i]? = some th1 →
-      SW (gOf p k arch c1 i) c1.mem c1.pairs th1 loc val → loc.label = l →
+      (SW (gOf p k arch c1 i) c1.mem c1.pairs th1 loc val ∨ HavocSW th1 loc val) → loc.label = l →
       ∃ o U us j, AtOff T o U ∧ accs U = some us ∧ OneAt us j ∧ loc.offset = o + j)
     {t : Ts} {m : Msg} {o2 : Nat} {r : Idx} {P : Proto2} (ht : t ∈ promsOf c i)
     (hm : c.mem[t]? = some m) (hl : m.loc.label = l) (h2 : AtOff T o2 (.word2 r P)) :
@@ -139,7 +142,7 @@ theorem certified_promWordC {p : Prog} {k : Promises.Knobs} {arch : Arch} {c : C
     {l : AllocLabel} {T : Ty} (Good : Idx → Proto → Val → Prop)
     (hc : Certified p k arch c i) (hw : PWF c i)
     (hB : ∀ c1 th1 loc val, Solo p k arch i c c1 → Certified p k arch c1 i → c1.ths[i]? = some th1 →
-      SW (gOf p k arch c1 i) c1.mem c1.pairs th1 loc val → loc.label = l →
+      (SW (gOf p k arch c1 i) c1.mem c1.pairs th1 loc val ∨ HavocSW th1 loc val) → loc.label = l →
       ∀ n P, AtOff T loc.offset (.word n P) → Good n P val)
     {t : Ts} {m : Msg} {n : Idx} {P : Proto} (ht : t ∈ promsOf c i) (hm : c.mem[t]? = some m)
     (hl : m.loc.label = l) (hP : AtOff T m.loc.offset (.word n P)) : Good n P m.val :=

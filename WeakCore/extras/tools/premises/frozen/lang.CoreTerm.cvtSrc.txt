@@ -1,0 +1,8 @@
+CoreLang.Idx : Type
+CoreLang.Ty : Type
+CoreLang.Wd : Type
+CoreTerm.cvtSrc : CoreLang.Ty → Bool
+  := fun t => (CoreTerm.intOf t).isSome || (CoreTerm.fixOf t).isSome || (CoreTerm.lanesOf t).isSome
+CoreTerm.fixOf : CoreLang.Ty → Option (Bool × CoreLang.Wd)
+CoreTerm.intOf : CoreLang.Ty → Option (Option CoreLang.Idx)
+CoreTerm.lanesOf : CoreLang.Ty → Option (Bool × CoreLang.Wd)

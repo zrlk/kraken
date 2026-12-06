@@ -1,0 +1,84 @@
+-- IPv4 headers (untrusted test).  Expected output: t_ip.out, from ref.py.
+import Frame
+import Out
+
+-- Recompute the header checksum of the IPv4 header at 14 (after a test changed a field).
+def ipFix(f : Frm) : Frm =
+  let (f1, ok, c) = csum(pokeBE(f, 24, 2, 0), 14, 20)
+  if ok = 1 then
+    tail pokeBE(f1, 24, 2, c)
+  else
+    let _ = pErr(())
+    ret f1
+
+-- An Ethernet II frame of n bytes from B to A with an IPv4 header of total length tot.
+def mk(a : Int * Int * Int) : Frm * Int =
+  let (n, tot, pr) = a
+  let (f, e) = ethWrite(newFrm(n), 90520731923542, 90520731923543, 2048)
+  tail ipWrite(f, tot, 4660, 64, pr, 167772674, 167772687)
+
+def main(u : Unit) : Int =
+  let (f, e) = mk(34, 20, 17)
+  let _ = pVal(e, 1)
+  let f1 = pFrm(f)
+  let (f2, v1) = ipCheck(f1, 17)
+  let _ = pVal(v1, 1)
+  let (f3, v2) = ipCheck(f2, 1)
+  let _ = pVal(v2, 1)
+  -- a corrupted checksum, version 6, IHL 6 (options refused)
+  let (f4, v3) = ipCheck(poke(f3, 25, 0), 17)
+  let _ = pVal(v3, 1)
+  let (f5, v4) = ipCheck(ipFix(poke(f4, 14, 101)), 17)
+  let _ = pVal(v4, 1)
+  let (f6, v5) = ipCheck(ipFix(poke(f5, 14, 70)), 17)
+  let _ = pVal(v5, 1)
+  -- total length 19, and longer than the frame
+  let (f7, v6) = ipCheck(ipFix(pokeBE(poke(f6, 14, 69), 16, 2, 19)), 17)
+  let _ = pVal(v6, 1)
+  let (f8, v7) = ipCheck(ipFix(pokeBE(f7, 16, 2, 21)), 17)
+  let _ = pVal(v7, 1)
+  -- a fragment: more fragments set, then an offset
+  let (f9, v8) = ipCheck(ipFix(pokeBE(pokeBE(f8, 16, 2, 20), 20, 2, 8192)), 17)
+  let _ = pVal(v8, 1)
+  let (f10, v9) = ipCheck(ipFix(pokeBE(f9, 20, 2, 1)), 17)
+  let _ = pVal(v9, 1)
+  -- don't fragment is fine
+  let (f11, v10) = ipCheck(ipFix(pokeBE(f10, 20, 2, 16384)), 17)
+  let _ = pVal(v10, 1)
+  let f12 = pFrm(f11)
+  -- wrong EtherType; a short frame
+  let (f13, v11) = ipCheck(poke(f12, 13, 6), 17)
+  let _ = pVal(v11, 1)
+  let (g, v12) = ipCheck(newFrm(33), 17)
+  let _ = pVal(v12, 1)
+  -- a padded frame (60 bytes, total length 20) validates on the total length
+  let (h, e2) = mk(60, 20, 6)
+  let _ = pVal(e2, 1)
+  let (h1, v13) = ipCheck(h, 6)
+  let _ = pVal(v13, 1)
+  -- builder errors: frame too short, total length 19 and 65536, identifier, TTL, address
+  let (k1, e3) = mk(33, 20, 17)
+  let _ = pVal(e3, 1)
+  let (k2, e4) = mk(34, 19, 17)
+  let _ = pVal(e4, 1)
+  let (k3, e5) = ipWrite(newFrm(65550), 65536, 1, 64, 17, 1, 2)
+  let _ = pVal(e5, 1)
+  let (k4, e6) = ipWrite(newFrm(34), 20, 65536, 64, 17, 1, 2)
+  let _ = pVal(e6, 1)
+  let (k5, e7) = ipWrite(newFrm(34), 20, 1, 256, 17, 1, 2)
+  let _ = pVal(e7, 1)
+  let (k6, e8) = ipWrite(newFrm(34), 20, 1, 64, 17, 4294967296, 2)
+  let _ = pVal(e8, 1)
+  -- malformed: frames whose length exceeds their buffer
+  let (m1, e9) = ipWrite(badFrm(1, 34), 20, 1, 64, 17, 1, 2)
+  let _ = pVal(e9, 1)
+  let (m2, e10) = ipWrite(badFrm(4, 34), 20, 1, 64, 17, 1, 2)
+  let _ = pVal(e10, 1)
+  let (m3, v14) = ipCheck(badFrm(1, 60), 17)
+  let _ = pVal(v14, 1)
+  -- readable up to byte 31: EtherType, version/IHL, total length 20, flags, protocol 17
+  -- are, the header checksum range 14..33 is not
+  let m4 = pokeBE(pokeBE(pokeBE(badFrm(4, 60), 12, 6, 8797250650132), 20, 4, 16401), 26, 4, 167772674)
+  let (m5, v15) = ipCheck(m4, 17)
+  let _ = pVal(v15, 1)
+  ret 0

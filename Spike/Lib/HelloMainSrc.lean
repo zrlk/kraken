@@ -31,7 +31,7 @@ open Spike.Lib.WakeM0 (mTail wlBody wlIf wlPark)
 open Spike.Lib.WakeMLive (wlRet)
 
 /-- `spawnTermH`'s continuation is `mTail`. -/
-theorem spawnTermH_eq : spawnTermH = .let_ "t" (.spawn "worker" (.var "p") pktTy []) mTail := rfl
+theorem spawnTermH_eq : spawnTermH = .let_ "t" (.tcall .spawn "worker" [] (.var "p") pktTy []) mTail := rfl
 
 /-- hello's `waitLoop` has wake's body. -/
 theorem waitLoop_find :

@@ -1,0 +1,6 @@
+WeakMem.Address : Type
+WeakMem.Msg : Type
+  | WeakMem.Msg.mk : WeakMem.Address → WeakMem.Val → WeakMem.Ts → WeakMem.Msg
+  fields #[loc, val, view]
+WeakMem.Ts : Type
+WeakMem.Val : Type

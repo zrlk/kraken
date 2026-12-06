@@ -42,33 +42,35 @@ import Scc.Sem.SrcOut
 import Spike.Lib.CertReplay
 import Spike.Lib.X64WakeSrcDefs
 
+variable {lbs : Nat}
+
 /-! ## T1, local copy (mirrors `T1-SrcOut.diff`) -/
 
 namespace Spike.Lib.X64WakeT1
 
 open CoreLang CoreTerm TermRun Scc.Sem Scc.Sem.SrcSem
 
-/-- **The main thread's own `ThreadId`** in a start of label stripe `cap`: its box label
-`freshLabel 0 (max cap 1) 0 0` (thread 0's first allocation, as `current()` would allocate
-it, `TermRun.curCfg`), and the word `cst (.loc ⟨l, 0⟩ 0)` naming it (`thrOfTid`). On x86-64 it
+/-- **The main thread's own `ThreadId`** in a start of label base
+`lbs`: its box label `freshLabel lbs 1 0 0` (thread 0's first allocation, as
+`current()` would allocate it, `TermRun.curCfg`), and the word `cst (.loc ⟨l, 0⟩ 0)` naming it (`thrOfTid`). On x86-64 it
 is `Spike.Lib.X64WakeSrcDefs.mainTidLbl` (the ISA-free single source). -/
-abbrev mainTidLbl (cap : Nat) : WeakMem.AllocLabel := Spike.Lib.X64WakeSrcDefs.mainTidLbl cap
+abbrev mainTidLbl (lbs : Nat) : WeakMem.AllocLabel := Spike.Lib.X64WakeSrcDefs.mainTidLbl lbs
 
 /-- **The start of `main(a : ThreadId)`**: one thread entering `main` on its own
-`ThreadId` (`tidLbl` set, one allocation made: the box); empty memory; stripe `cap`. -/
-def tidStartT (cap : Nat) : TermRun.Cfg where
+`ThreadId` (`tidLbl` set, one allocation made: the box); empty memory; label base `lbs`. -/
+def tidStartT (lbs : Nat) : TermRun.Cfg where
   mem := #[]
-  ths := #[{ term := .tail "main" [] (.var "me"), env := [("me", .tid, [cst (.loc ⟨mainTidLbl cap, 0⟩ 0)])],
-             tidLbl := some (mainTidLbl cap), nalloc := 1 }]
-  cap := cap
+  ths := #[{ term := .tail "main" [] (.var "me"), env := [("me", .tid, [cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)])],
+             tidLbl := some (mainTidLbl lbs), nalloc := 1 }]
+  lbase := lbs
 
 /-- **The start before the setup block of `main(a : S * ThreadId)`**: as `setupStart`,
 with `me` the main thread's own `ThreadId` (as `tidStartT`). -/
-def setupStartT (cap : Nat) : TermRun.Cfg where
+def setupStartT (lbs : Nat) : TermRun.Cfg where
   mem := #[]
-  ths := #[{ term := setupTerm, env := [("me", .tid, [cst (.loc ⟨mainTidLbl cap, 0⟩ 0)]), ("u", .unit, [])],
-             tidLbl := some (mainTidLbl cap), nalloc := 1 }]
-  cap := cap
+  ths := #[{ term := setupTerm, env := [("me", .tid, [cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)]), ("u", .unit, [])],
+             tidLbl := some (mainTidLbl lbs), nalloc := 1 }]
+  lbase := lbs
 
 /-- **The start of program `p`**, by `main`'s argument type (the classes of
 `Scc.Frontend.entryOf`): `Unit` starts at `main` (`mainInit`), `Ptr pub Void` at `main`
@@ -76,25 +78,25 @@ on the thread's word (`tidInit`), `S * Ptr pub Void` before the setup block
 (`setupInit`), `ThreadId` at `main` on the thread's own `ThreadId` (`tidStartT`),
 `S * ThreadId` before the setup block with it (`setupStartT`). Any other program has no
 start. -/
-def progInitT (p : Prog) (cap : Nat) : TermRun.Cfg → Prop :=
+def progInitT (p : Prog) : TermRun.Cfg → Prop :=
   match p.find? (·.name == "main") with
   | some d =>
     match d.argTy with
-    | .unit => mainInit cap
-    | .ptr .pub .void => tidInit cap
-    | .prod _ (.ptr .pub .void) => setupInit cap
-    | .tid => (· = tidStartT cap)
-    | .prod _ .tid => (· = setupStartT cap)
+    | .unit => mainInit (labelBase p)
+    | .ptr .pub .void => tidInit (labelBase p)
+    | .prod _ (.ptr .pub .void) => setupInit (labelBase p)
+    | .tid => (· = tidStartT (labelBase p))
+    | .prod _ .tid => (· = setupStartT (labelBase p))
     | _ => fun _ => False
   | none => fun _ => False
 
 /-- **The source parameters of program `p` with output and `n` threads** (`n ≥ 1`; the
 statement takes `n` at least the target's thread slots and above `B.threads`): as
-`srcP1o`, with capacity and label stripe `n`. -/
+`srcP1o`, with scc's thread bound `n`. -/
 def srcPo (n : Nat) (arch : WeakMem.Arch) (p : Prog) : SrcParams where
   arch := arch
   cap := n
-  init := progInitT p n
+  init := progInitT p
   hooks := wcHooks p .all arch
 
 /-- **wake.w**, elaborated (the HSPIKE S4 literal). -/
@@ -156,8 +158,10 @@ def wakeSrc : CoreTerm.Prog :=
               (CoreTerm.Op.pair (CoreTerm.At.var "c") (CoreTerm.At.var "me"))
               (CoreTerm.Expr.let_
                 "t"
-                (CoreTerm.Op.spawn
+                (CoreTerm.Op.tcall
+                  (CoreTerm.Trusted.spawn)
                   "worker"
+                  []
                   (CoreTerm.At.var "p")
                   (CoreLang.Ty.prod
                     (CoreLang.Ty.ptr (CoreLang.Mode.pub) (CoreLang.Ty.int))
@@ -165,9 +169,16 @@ def wakeSrc : CoreTerm.Prog :=
                   [])
                 (CoreTerm.Expr.tail "waitLoop" [] (CoreTerm.At.var "c") []))))) }]
 
-theorem wake_start : progInitT wakeSrc 2 = (· = tidStartT 2) := by unfold progInitT; rfl
+/-- **wake.w's label base**: the program's (`labelBase wakeSrc`). A plain definition, kept folded: the
+theorems about wake's source machine are stated at it, and no proof relies on its value. -/
+def wakeLbs : Nat := labelBase wakeSrc
 
-theorem wake_me : thrOfTid (tidStartT 2) (cst (.loc ⟨mainTidLbl 2, 0⟩ 0)) = some 0 := by decide
+theorem wakeLbs_eq : wakeLbs = labelBase wakeSrc := rfl
+
+theorem wake_start : progInitT wakeSrc = (· = tidStartT wakeLbs) := by unfold progInitT; rfl
+
+theorem wake_me : thrOfTid (tidStartT lbs) (cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)) = some 0 := by
+  simp [thrOfTid, tidStartT, cst, Promises.TVal.mk0]
 
 /-- The local `progInitT` is `SrcOut`'s `progInit`. -/
 theorem progInitT_eq : progInitT = Scc.Sem.SrcSem.progInit := rfl
@@ -286,7 +297,7 @@ structure WakeObligations (arch : WeakMem.Arch) (Λ : Scc.Sem.Layout) (B : Budge
   /-- (hello1's one-thread consumer) The program loads at one slot. -/
   hstart : ∃ d, (target (kernel 1) E).load asm Λ = some d
   /-- (hello1's one-thread consumer) The one-slot load is related by `R1`
-  to the source start (`wake_start`: `tidStartT 2`). -/
+  to the source start (`wake_start`: `tidStartT lbs`). -/
   pre_init : ∀ d, (target (kernel 1) E).load asm Λ = some d → ∃ s0, (srcS p arch).init s0 ∧ Q.R1 d s0
   /-- (main's rows before the spawn) A step of the one-slot
   configuration keeps `R1` and the slot count, with a matching source run. -/

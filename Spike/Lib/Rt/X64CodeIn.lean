@@ -301,7 +301,7 @@ end Ti
 namespace Start
 
 def startCall : List (Directive × Nat) := (parse("movq %rax, -16(%rbp)
-movq $3331, %rdi
+movq $3359, %rdi
 movq $1, %rsi
 call scc_rt_alloc_tcb")).zip [4, 7, 7, 5]
 abbrev x0L : Label := ".Lscc_rt_start.x0"

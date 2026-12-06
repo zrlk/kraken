@@ -20,6 +20,8 @@ On `hello1.w` and `hello.w`, the text of the raw program
   precede every block entry of the tables (`scc_kabi_end` at or before the first);
 * an indirect jump (`br`) is classified only between `scc_kabi_start`
   and `scc_kabi_end`: in a function body the tables refuse it.
+* goes through the granule pass (`--host raw` implies it): the pass succeeds and its output
+  keeps the trampolines first (`kabiFirst`), and the listing with the pass succeeds;
 -/
 
 namespace Scc.Test.RawEmitA64
@@ -186,7 +188,7 @@ scc_rt_alloc_tcb:
   | .error e => [e]
 
 -- The spawn's fence (the lowering's, `Lower.Raw.rawInsts`): `wc_main` has exactly one full fence
--- (`dmb ish`; the `dmb ishst` is the `publish`'s), and every instruction between it and
+-- (`dmb sy`; the `dmb st` is the `publish`'s), and every instruction between it and
 -- `bl scc_rt_spawn` is one of the call's argument moves: a load of a frame slot or an immediate
 -- into `x0`–`x9`, or a store of `x9` to an outgoing argument word (`[sp]`, `[sp, #8·j]` for the
 -- call's stack words). The entry's address is taken before the fence. Anything else fails.
@@ -211,9 +213,9 @@ def spawnArgs : Nat :=
 /-- The number of full fences of `ls`, the lines between the first and `bl scc_rt_spawn` that
 are not argument moves, and whether the call follows. -/
 def fenceGap (ls : List String) : Nat × List String × Bool :=
-  let after := (ls.dropWhile (· != "\tdmb ish")).drop 1
+  let after := (ls.dropWhile (· != "\tdmb sy")).drop 1
   let gap := after.takeWhile (· != "\tbl scc_rt_spawn")
-  ((ls.filter (· == "\tdmb ish")).length, gap.filter (!argMove spawnArgs ·), gap.length < after.length)
+  ((ls.filter (· == "\tdmb sy")).length, gap.filter (!argMove spawnArgs ·), gap.length < after.length)
 /-- The instruction lines of the raw `wc_main` of hello. -/
 def mainLines : List String :=
   match hello with
@@ -235,7 +237,7 @@ end A
 #guard ["\tstr x9, [x10]", "\tadrp x9, scc_rt_thr_worker", "\tadd x9, x9, :lo12:scc_rt_thr_worker",
     "\tstr x9, [sp, #88]"].all
   fun bad => (A.fenceGap (A.mainLines.flatMap fun l =>
-    if l == "\tdmb ish" then [l, bad] else [l])).2.1 == [bad]
+    if l == "\tdmb sy" then [l, bad] else [l])).2.1 == [bad]
 
 -- `--host raw` refuses a text with a block entry before `scc_kabi_end`
 -- (`Scc.Emit.A64.kabiFirst`, checked by `Lower.A64.Emitted.listing`, so on every raw compile).
@@ -286,6 +288,21 @@ open Scc.Emit.A64 in
     ins.length == ri.length + 1 &&
       (Scc.Cert.MapsA64.itemsOf ri).toOption.isSome &&
       (Scc.Cert.MapsA64.itemsOf ins).toOption.isNone
+  | .error _ => false
+
+-- `--host raw` implies the granule pass (`scc --host raw` lists with `granule := true`): on the
+-- raw programs the pass succeeds, its output still has the trampolines first (`kabiFirst`, which
+-- the listing checks again after the pass) and has a granule word, and the listing succeeds; a
+-- post-pass text with a block label before `scc_kabi_end` is refused.
+#guard [A.hello1, A.hello].all fun r => match r with
+  | .ok (_, (rp, ri, rm)) => match Scc.Emit.A64.postEmit rp ri rm with
+    | .ok (pi, _) => (Scc.Emit.A64.kabiFirst pi).toOption.isSome &&
+        pi.any (fun it => match it with | .d (.label l) => l.startsWith ".Lgw" | _ => false) &&
+        (Scc.Emit.A64.kabiFirst (A.earlyBlock pi)).toOption.isNone
+    | .error _ => false
+  | .error _ => false
+#guard match A.hello1E with
+  | .ok e => (e.listing (granule := true)).toOption.isSome
   | .error _ => false
 
 end Scc.Test.RawEmitA64

@@ -34,6 +34,8 @@ saved `%rbp` `fr.1`, `wc_main`'s entry `%rbp` (`wcJ0 (mWC lab σC Jr)`), which `
 import Spike.Lib.X64HelloSegEnd
 import Spike.Lib.X64WakeHfp
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloHfp
 
 open CoreLang CoreTerm
@@ -85,7 +87,7 @@ state over `⟨Rm.base, -128, 40⟩` has `fp = ⟨Rm.base, -128, 40⟩.addr 80`.
 theorem hfp_of_parts {L : RuntimeLayout} {F0 : MachineData → Prop} {lbl1 : Spike.Lib.X64Consumer.Lbl}
     {lr : WeakMem.AllocLabel} {W : FragS isa} {Wc : Frag isa} {l : WeakMem.AllocLabel} {b n : Nat}
     {ws : List TermRun.Word} {s : State} {c : Ctl} {fs : List TermRun.Frame}
-    (h : CloneMidH L F0 (GJ1RH L lbl1 lr) W Wc l b ws n s c fs)
+    (h : CloneMidH lbs L F0 (GJ1RH L lbl1 lr) W Wc l b ws n s c fs)
     (hpin : ∀ R F J1 t, GJ1RH L lbl1 lr R F J1 t → ∃ (σC σ1 : AS) (Jr : AS → Ctl → Prop) (v : BitVec 64),
       J1 = wcJ0 (mWC L.lab σC Jr).J σ1 ∧ R = (wcR (RS helloLsw v) helloD).fp (-8) ∧
       ∀ σx c, Jr σx c → σx.regs.get64 .rbp = (RS helloLsw v).addr (-8))
@@ -113,7 +115,7 @@ theorem hfp_SegEnd {L : RuntimeLayout}
     (hmid : ∀ l b n l' b' n' s c fs, inv2 l b n l' b' n' s c fs → pcOf s = clonePcH L →
       ∃ (F0 : MachineData → Prop) (lbl1 : Spike.Lib.X64Consumer.Lbl) (lr : WeakMem.AllocLabel) (W : FragS isa)
         (Wc : Frag isa) (l0 : WeakMem.AllocLabel) (b0 n0 : Nat) (ws : List TermRun.Word) (fs0 : List TermRun.Frame),
-        CloneMidH L F0 (GJ1RH L lbl1 lr) W Wc l0 b0 ws n0 s c fs0 ∧
+        CloneMidH lbs L F0 (GJ1RH L lbl1 lr) W Wc l0 b0 ws n0 s c fs0 ∧
         ∀ R F J1 t, GJ1RH L lbl1 lr R F J1 t → ∃ (σC σ1 : AS) (Jr : AS → Ctl → Prop) (v : BitVec 64),
           J1 = wcJ0 (mWC L.lab σC Jr).J σ1 ∧ R = (wcR (RS helloLsw v) helloD).fp (-8) ∧
           ∀ σx c, Jr σx c → σx.regs.get64 .rbp = (RS helloLsw v).addr (-8)) :
@@ -134,7 +136,7 @@ theorem hfp_W {Dd : Spike.Lib.X64HelloO.ODataH} {L : RuntimeLayout}
     {ms2 : WeakMem.AllocLabel → Nat → Nat → WeakMem.AllocLabel → Nat → Nat → List TermRun.Frame →
       Spike.Lib.MemSide isa}
     {a : Int64} {ls0 : Spike.Lib.X64Consumer.Lsize}
-    (hinv2 : Dd.inv2 = Spike.Lib.X64HelloH2Inv.inv2H W2 K ms2 L a L.endPc Dd.L0 ls0) :
+    (hinv2 : Dd.inv2 = Spike.Lib.X64HelloH2Inv.inv2H lbs W2 K ms2 L a L.endPc Dd.L0 ls0) :
     ∀ l b n l' b' n' s c fs, Dd.inv2 l b n l' b' n' s c fs → pcOf s = clonePcH L →
       ∀ (Rm : Region) (F₂ : MachineData → Prop) (cA fp ra tp : BitVec 64),
         At L.exe L.endPc ⟨Rm.base, -128, 40⟩ F₂ ⟨cloneAtH L.exe, oP, JS c cA fp ra tp⟩ s c →

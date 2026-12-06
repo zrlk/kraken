@@ -25,7 +25,8 @@ What is computed, per function, over its body (from `FnTags.bodyStart` up to `Fn
   is live after it and the instruction does not write it; a slot whose address is taken
   anywhere in the body is live everywhere (it may be read through the pointer). Iterated to the
   fixpoint over the body's control flow.
-* **Root maps**: at each prologue block entry (`FnTags.paramPts`), the parameter registers; at
+* **Root maps**: at each prologue block entry (`FnTags.paramPts`), the tagged parameters
+  (`FnTags.params`: registers, and stack words in place at `16 + 8j`, by signature); at
   each leader, the tagged slots live there, and at a leader that is a call's return address
   also the call's result registers (`FnTags.callRes`); at each call, keyed at its return address,
   the roots live after the call in the caller: the slot entry of `scc_stackmap` for that return
@@ -33,7 +34,8 @@ What is computed, per function, over its body (from `FnTags.bodyStart` up to `Fn
   else the computation fails), then the call's result registers; at each `ret`, the result
   registers; at the grow stub's call of
   the trampoline (`FnTags.growStub`), keyed at its return address, its `scc_stackmap` entry: the
-  save-area words of the tagged parameters live on entry.
+  save-area words of every tagged parameter (the stub reloads them all), and the stack
+  parameters in place.
 * **Successors**: from each leader, the first safe point control reaches (the return address of
   the block's call, its `ret`, the leader a fall-through reaches) or the branch targets (both
   targets of a `jcc; jmp` terminator); from each prologue block entry and from the grow call's
@@ -55,7 +57,12 @@ the call, all spilled: no machine register is kept across a call), then the call
 registers, tagged by the caller's own destination registers of that call (`FnTags.callRes`; a
 result the caller drops is no root). Nothing depends on the callee's body or on the callers; in
 particular no argument register is listed (they are dead at the return address). The grow
-stub's call map is its `scc_stackmap` entry alone.
+stub's call map is its `scc_stackmap` entry, which must list exactly the words of the tagged
+parameters (`growOk`): each tagged register parameter at its save word (`FnTags.argSaves`, set by
+the ISA front end) and each tagged stack parameter in place, with the tags of `FnTags.params`, the
+parameters the prologue's maps list. The stub reloads every argument register after its call,
+so a parameter missing there would come back unmarked (a stale root), and an extra word would
+be a root the prologue's maps do not have; either fails the computation.
 
 Untrusted: a failed check fails a certificate, it never makes one unsound.
 
@@ -120,7 +127,7 @@ structure FnTags where
   bodyStart : String
   /-- The first label after the body (its stubs), or `none`: the body runs to the next function. -/
   bodyEnd : Option String
-  /-- The tagged parameter registers (the maps at `paramPts`). -/
+  /-- The tagged parameters (the maps at `paramPts`): registers, and stack words in place. -/
   params : List (Loc × Tag)
   /-- The tagged result registers (each `ret`'s map). -/
   result : List (Loc × Tag)
@@ -135,6 +142,9 @@ structure FnTags where
   growStub : Option String := none
   /-- The `scc_stackmap` entries of the function: return address, stack slots, heap slots. -/
   stackmap : List (Nat × List Int × List Int) := []
+  /-- The grow stub's save word of each argument register, by register number: the slot (from
+  the stub's frame record) where the stub keeps it across its call (`growOk`). -/
+  argSaves : List (Nat × Int) := []
   deriving Repr, Inhabited
 
 /-! ## The body -/
@@ -315,6 +325,20 @@ def siteRes (t : FnTags) (is : Array (Nat × Nat × Ins)) : Except String (List 
     throw s!"{t.bodyStart}: {ras.length} calls in the body, {t.callRes.length} in the IR"
   pure (ras.zip t.callRes)
 
+/-- **The grow stub's call map `sl` against the parameters** (see the module docstring): the
+words of the tagged parameters `t.params`, a register parameter at its save word
+(`t.argSaves`) and a stack parameter in place, with their tags, must be exactly the roots of
+`sl` (as sets; both lists have no repeats). An error otherwise, or if a parameter register has
+no save word. -/
+def growOk (t : FnTags) (sl : List (Loc × Tag)) : Except String Unit := do
+  let exp ← t.params.mapM fun (l, g) => match l with
+    | .reg n => match t.argSaves.lookup n with
+      | some o => pure (Loc.slot o, g)
+      | none => throw s!"{t.bodyStart}: parameter register {n} has no save word in the grow stub"
+    | .slot o => pure (Loc.slot o, g)
+  unless exp.length == sl.length && exp.all sl.contains do
+    throw s!"{t.bodyStart}: the grow stub's call map does not list exactly the parameters' words"
+
 /-- **The root maps of one function, from the slot liveness `live`** (indexed by the body's
 instructions, as `liveSlots`): a parameter map at each of `paramPts`, over the body the
 maps of its leaders, calls and `ret`s, and the map of the grow stub's call. A call's map is keyed
@@ -364,6 +388,7 @@ def fnMapsW (t : FnTags) (items : List Item) (live : Array (List Int)) :
   let gm ← match grow with
     | some (a, z, _) => do
       let sl ← callRoots t (a + z)
+      growOk t sl
       pure [{ pt := ⟨.call, a + z⟩, roots := sl : RootMap }]
     | none => pure []
   pure (pre ++ ms.flatten ++ gm)
@@ -1062,6 +1087,11 @@ example : splitK ".type f, %function" ", " = [".type f", "%function"] ∧ starts
 -- The kernel evaluates the leaders (structural sort, no well-founded recursion).
 example : leaders (bodyOf toyTags toyItems) = [0, 2, 3, 4] := by decide +kernel
 
+/-- The error of a computation, or `""`. -/
+def errOfC : Except String Tables → String
+  | .error e => e
+  | .ok _ => ""
+
 /-- `(kind, address, roots)` of the computed maps. -/
 def toyMaps : List (Kind × Nat × List (Loc × Tag)) :=
   match compute [toyTags] toyItems with
@@ -1161,7 +1191,8 @@ def toyGrowItems : List Item :=
     .ins 36 4 { flow := .jmp "f.go" }]
 
 def toyGrowTags : FnTags :=
-  { toyTags with growStub := some "f.stk", stackmap := [(20, [], [-8]), (36, [], [-16])] }
+  { toyTags with
+    growStub := some "f.stk", stackmap := [(20, [], [-8]), (36, [], [-16])], argSaves := [(7, -16)] }
 
 -- One more map, the grow call's at its return address 36 (no block-entry map there); one more
 -- successor entry, from that return address back through the stub's jump to the prologue's
@@ -1177,6 +1208,32 @@ def toyGrowTags : FnTags :=
 #guard (compute [{ toyGrowTags with growStub := none }] toyGrowItems).toOption.isNone
 #guard (compute [{ toyGrowTags with stackmap := [(20, [], [-8])] }] toyGrowItems).toOption.isNone
 #guard (compute [{ toyGrowTags with growStub := some "f.nope" }] toyGrowItems).toOption.isNone
+
+/-- The grow toy with a stack-tagged stack parameter too, in place at `16`, and the stub's
+`scc_stackmap` entry `grow` (stack slots, heap slots). -/
+def toyGrowPTags (grow : List Int × List Int) : FnTags :=
+  { toyGrowTags with
+    params := [(.reg 7, .heap), (.slot 16, .stack)]
+    stackmap := [(20, [], [-8]), (36, grow.1, grow.2)] }
+
+-- The grow stub's call map lists exactly the parameters' words (`growOk`): computed, and the
+-- grow call's map is that entry.
+#guard (match compute [toyGrowPTags ([16], [-16])] toyGrowItems with
+  | .ok t => (t.maps.filter fun m => m.pt == ⟨.call, 36⟩).map (·.roots)
+  | .error _ => []) == [[(.slot 16, .stack), (.slot (-16), .heap)]]
+-- A parameter's word missing (the stack parameter's, or the register's save word), a word of
+-- the wrong tag, or one word too many: the computation fails.
+#guard errOfC (compute [toyGrowPTags ([], [-16])] toyGrowItems) ==
+  "f.entry: the grow stub's call map does not list exactly the parameters' words"
+#guard errOfC (compute [toyGrowPTags ([16], [])] toyGrowItems) ==
+  "f.entry: the grow stub's call map does not list exactly the parameters' words"
+#guard errOfC (compute [toyGrowPTags ([], [-16, 16])] toyGrowItems) ==
+  "f.entry: the grow stub's call map does not list exactly the parameters' words"
+#guard errOfC (compute [toyGrowPTags ([16, -8], [-16])] toyGrowItems) ==
+  "f.entry: the grow stub's call map does not list exactly the parameters' words"
+-- A parameter register with no save word: the computation fails.
+#guard errOfC (compute [{ toyGrowPTags ([16], [-16]) with argSaves := [] }] toyGrowItems) ==
+  "f.entry: parameter register 7 has no save word in the grow stub"
 
 /-- The toy with conditional branches out of the body to stubs: an abort stub `f.ovf` (x64's
 shape: the kind, the abort call, `ud2`) and a child stub `f.child.w` (AArch64's: the moves, the

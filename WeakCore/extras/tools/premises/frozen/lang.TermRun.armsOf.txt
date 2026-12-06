@@ -1,0 +1,15 @@
+CoreLang.Kind : Type
+CoreLang.Pred : Type
+CoreLang.Ty : Type
+TermRun.armsOf : CoreLang.Ty → List CoreLang.Ty
+  eq_def ∀ (x : CoreLang.Ty),
+  TermRun.armsOf x =
+    match x with
+    | a.sum b => TermRun.armsOf a ++ TermRun.armsOf b
+    | t.refine ψ => TermRun.armsOf t
+    | t.iall => TermRun.armsOf t
+    | t.iex => TermRun.armsOf t
+    | t.mu => TermRun.armsOf t
+    | CoreLang.Ty.tex κ t => TermRun.armsOf t
+    | CoreLang.Ty.void => []
+    | t => [t]

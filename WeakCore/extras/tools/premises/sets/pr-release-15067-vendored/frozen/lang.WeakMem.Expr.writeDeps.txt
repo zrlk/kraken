@@ -1,0 +1,8 @@
+WeakMem.Expr : Type
+WeakMem.Expr.writeDeps : WeakMem.Expr → List WeakMem.Reg → List WeakMem.Reg
+  := fun e deps =>
+  match e with
+  | WeakMem.Expr.const v => deps
+  | WeakMem.Expr.reg r => deps ++ [r]
+WeakMem.Reg : Type
+WeakMem.Val : Type

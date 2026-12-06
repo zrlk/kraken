@@ -27,6 +27,8 @@ import Spike.Lib.X64WakeStackPost
 import Spike.Lib.X64WakeM0
 import Spike.Lib.X64WakeW1
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64WakePostWit
 
 open CoreLang CoreTerm
@@ -165,7 +167,7 @@ and `hPT1` are `WakeQ.hPT0`, `WakeQ.pt1`): main's invariant (`hplM`,
 main's side) and the worker's (`hplW`, the worker's side) place
 their thread's environment at the spawn's placement. -/
 theorem post_wit_of {Q : WakeRel} {M : X64WakeM0.MSide Q.ι} {D : X64WakeW1.WSide Q.ι}
-    (hPT0 : Q.PT0 = X64WakeM0.PT0 M) (hPT1 : Q.PT1 = X64WakeW1.PT1 D)
+    (hPT0 : Q.PT0 = X64WakeM0.PT0 lbs M) (hPT1 : Q.PT1 = X64WakeW1.PT1 lbs D)
     {Λ : Scc.Sem.Layout} (hwf : Λ.WF) {E : Entry}
     (hplM : ∀ w s c, M.Mi w s c → Placed Λ (Q.SR w).lbl s c)
     (hplW : ∀ w s c, D.Wi w s c → Placed Λ (Q.SR w).lbl s c) :

@@ -1,0 +1,7 @@
+CoreTerm.Decl : Type
+CoreTerm.Decl.codeable : CoreTerm.Decl → Bool
+CoreTerm.Decl.name : CoreTerm.Decl → String
+CoreTerm.Prog : Type
+CoreTerm.codeMaySpawnI : CoreTerm.Prog → Bool
+  := fun p => List.any p fun d => d.codeable && CoreTerm.maySpawnI p d.name
+CoreTerm.maySpawnI : CoreTerm.Prog → String → Bool

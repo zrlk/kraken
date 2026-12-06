@@ -1,0 +1,55 @@
+CoreLang.Idx : Type
+CoreLang.Idx.shift : Nat → CoreLang.Idx → CoreLang.Idx
+CoreLang.Ty : Type
+CoreLang.Ty.shiftI : Nat → CoreLang.Ty → CoreLang.Ty
+CoreTerm.Cx : Type
+CoreTerm.Cx.facts : CoreTerm.Cx → CoreTerm.Facts
+CoreTerm.Cx.inames : CoreTerm.Cx → List String
+CoreTerm.Cx.ke : CoreTerm.Cx → CoreLang.KEnv
+CoreTerm.Cx.lent : CoreTerm.Cx → List String
+CoreTerm.Cx.opq : CoreTerm.Cx → List Nat
+CoreTerm.Cx.push : CoreTerm.Cx → String → CoreTerm.Cx
+  := fun cx n =>
+  { inames := n :: cx.inames,
+    facts :=
+      List.map
+        (fun x =>
+          match x with
+          | (k, t) => (k + 1, CoreLang.Idx.shift 0 t))
+        cx.facts,
+    vars :=
+      List.map
+        (fun x =>
+          match x with
+          | (x, t, b) => (x, CoreLang.Ty.shiftI 0 t, b))
+        cx.vars,
+    saws :=
+      List.map
+        (fun x =>
+          match x with
+          | (w, s, o) => (w, CoreLang.Idx.shift 0 s, o))
+        cx.saws,
+    torn :=
+      List.map
+        (fun tn =>
+          { x := tn.x, ty := CoreLang.Ty.shiftI 0 tn.ty, w := tn.w, s := CoreLang.Idx.shift 0 tn.s,
+            φ :=
+              match tn.φ with
+              | CoreTerm.Phase.rechecked v => CoreTerm.Phase.rechecked (CoreLang.Idx.shift 0 v)
+              | p => p })
+        cx.torn,
+    unsealed := List.map (CoreLang.Idx.shift 0) cx.unsealed, ke := cx.ke, opq := cx.opq, lent := cx.lent,
+    ret := CoreLang.Ty.shiftI 0 cx.ret }
+CoreTerm.Cx.ret : CoreTerm.Cx → CoreLang.Ty
+CoreTerm.Cx.saws : CoreTerm.Cx → List (String × CoreLang.Idx × Bool)
+CoreTerm.Cx.torn : CoreTerm.Cx → List CoreTerm.Torn
+CoreTerm.Cx.unsealed : CoreTerm.Cx → List CoreLang.Idx
+CoreTerm.Cx.vars : CoreTerm.Cx → List (String × CoreLang.Ty × Bool)
+CoreTerm.Phase : Type
+CoreTerm.Phase.rechecked : CoreLang.Idx → CoreTerm.Phase
+CoreTerm.Torn : Type
+CoreTerm.Torn.s : CoreTerm.Torn → CoreLang.Idx
+CoreTerm.Torn.ty : CoreTerm.Torn → CoreLang.Ty
+CoreTerm.Torn.w : CoreTerm.Torn → String
+CoreTerm.Torn.x : CoreTerm.Torn → String
+CoreTerm.Torn.φ : CoreTerm.Torn → CoreTerm.Phase

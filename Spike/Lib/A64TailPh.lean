@@ -14,7 +14,7 @@ and the write stub (`print`'s abort call); `abortPhHeapOk`
 (`phOf`, `okPcOf`) and the program's code labels (`labC`), fail-closed:
 
 - `printPhOk`, `tailPhOk`: the checks at any `okPc`, `ph` and labels;
-  `scc_rt_print`'s write block is led by the barrier `dmb ish` (every
+  `scc_rt_print`'s write block is led by the barrier `dmb sy` (every
   AArch64 program, `Runtime.printF`): `tailPhOk` checks the barrier's pc
   (`phOne` at `writeL`) and `printPhOk` at `fenceLab`, the labels with
   `writeL` one instruction on;

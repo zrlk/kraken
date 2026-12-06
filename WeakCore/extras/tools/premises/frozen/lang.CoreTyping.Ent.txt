@@ -1,0 +1,6 @@
+CoreTerm.Cx : Type
+CoreTerm.Cx.facts : CoreTerm.Cx → CoreTerm.Facts
+CoreTyping.Ent : CoreTerm.Cx → (CoreTyping.Val → Prop) → Prop
+  := fun cx φ => ∀ (ρ : CoreTyping.Val), CoreTyping.Sat cx.facts ρ → φ ρ
+CoreTyping.Sat : CoreTerm.Facts → CoreTyping.Val → Prop
+CoreTyping.Val : Type

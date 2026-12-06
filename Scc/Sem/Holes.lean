@@ -336,7 +336,7 @@ shared message), its second prints `v`. -/
     spawn := fun _ _ _ _ => False
     sys := fun _ _ c es c' =>
       (c.2 = 0 ∧ es = [] ∧
-        c' = ({ c.1 with mem := { c.1.mem with msgs := c.1.mem.msgs.push ⟨wordLoc 64, BitVec.ofNat _ v.val, 0⟩ } }, 1)) ∨
+        c' = ({ c.1 with mem := { c.1.mem with msgs := c.1.mem.msgs.push ⟨wordLoc 64, BitVec.ofNat _ v.val, 0, none⟩ } }, 1)) ∨
       (c.2 = 1 ∧ es = [.out v] ∧ c' = (c.1, 2))
     xfer := fun _ _ _ _ => False
     live := fun c tid => c.2 < 2 ∧ tid = 0
@@ -437,7 +437,7 @@ theorem not_correct_event_after_exit (st : I.State) (P : SrcSem.SrcParams) (p : 
 
 /-! ## A justified abort -/
 
-/-- A finished source thread (`ret `), with no variables. -/
+/-- A finished source thread (`ret ()`), with no variables. -/
 def doneTh : TermRun.TTh := { term := .ret .unit, env := [] }
 
 /-- One source thread, `doneTh`, and no memory. -/
@@ -670,10 +670,10 @@ def skipSrc : TermRun.Cfg :=
 
 /-- The target memory with only the first store: `x` at address 64 (in
 `trivLayout`'s heap), initially 0, one message writing 1. -/
-def skipMem : Memory := { init := [], msgs := #[⟨wordLoc 64, 1, 0⟩] }
+def skipMem : Memory := { init := [], msgs := #[⟨wordLoc 64, 1, 0, none⟩] }
 
 /-- The target memory with both stores: messages writing 1, then 0. -/
-def bothMem : Memory := { init := [], msgs := #[⟨wordLoc 64, 1, 0⟩, ⟨wordLoc 64, 0, 0⟩] }
+def bothMem : Memory := { init := [], msgs := #[⟨wordLoc 64, 1, 0, none⟩, ⟨wordLoc 64, 0, 0, none⟩] }
 
 /-- The witness for `bothMem`: label 0 at 64; source timestamp `k` to target
 timestamp `k` (the allocation's zero to the initial write). -/
@@ -707,7 +707,7 @@ theorem components_both_stores (M : ExtMachine) (x : M.X)
     rcases hm with rfl | rfl | rfl <;> simp [wBoth]
   · intro k m h
     rcases k with _ | _ | _ | k <;> simp [skipSrc] at h <;> subst h <;>
-      simp [wBoth, wordAddr, ValRep, bothMem, wordAt, Memory.read?, Memory.get?, Memory.initVal, wordLoc]
+      simp [wBoth, wordAddr, ValRep, ValRepT, bothMem, wordAt, Memory.read?, Memory.get?, Memory.initVal, wordLoc]
   · intro k m _ h k2 m2 hlt _
     simp only [wBoth] at h
     split at h <;> simp at h
@@ -799,7 +799,7 @@ theorem components_live_stores (M : ExtMachine) (st : M.I.State) (x : M.X) (r : 
     rcases hm with rfl | rfl | rfl <;> simp [wLive, wBoth]
   · intro k m h
     rcases k with _ | _ | _ | k <;> simp [skipSrcL, skipSrc] at h <;> subst h <;>
-      simp [wLive, wBoth, wordAddr, ValRep, bothMem, wordAt, Memory.read?, Memory.get?, Memory.initVal, wordLoc]
+      simp [wLive, wBoth, wordAddr, ValRep, ValRepT, bothMem, wordAt, Memory.read?, Memory.get?, Memory.initVal, wordLoc]
   · intro k m _ h k2 m2 hlt _
     simp only [wLive, wBoth] at h
     split at h <;> simp at h
@@ -834,7 +834,7 @@ theorem components_live_stores (M : ExtMachine) (st : M.I.State) (x : M.X) (r : 
       simp at hwd
       subst hwd
       exact ⟨64, by simp [placeVal, Thread.init, h64],
-        by simp [ValRep, TermRun.cst, Promises.TVal.mk0, wordAddr, wLive, wBoth]⟩
+        by simp [ValRep, ValRepT, RefRep.exact_iff, Tint.exact, TermRun.cst, Promises.TVal.mk0, wordAddr, wLive, wBoth]⟩
     · simp at hpl
   · intro i th hth d e xs he hxs _hxf y hy ty ws hl k hk
     have hi : i = 0 := by
@@ -905,7 +905,7 @@ def storeL : TermRun.Cfg :=
 
 /-- The target memory: the store of 1 at 64, then a write of 3 to the same
 word that no source step made. -/
-def healMem : Memory := { init := [], msgs := #[⟨wordLoc 64, 1, 0⟩, ⟨wordLoc 64, 3, 0⟩] }
+def healMem : Memory := { init := [], msgs := #[⟨wordLoc 64, 1, 0, none⟩, ⟨wordLoc 64, 3, 0, none⟩] }
 
 theorem live_storeL : Live storeL 0 :=
   .root ⟨0, ptrTh, 0, ptrTh.env, ["p"], "p", _, _, TermRun.cst (.loc ⟨0, 0⟩ 0), ⟨0, 0⟩, 0, rfl, rfl, rfl,
@@ -933,7 +933,7 @@ theorem not_components_live_write (M : ExtMachine) (st : M.I.State) (x : M.X) :
   obtain ⟨k', a, v, hts, ha, hw, hv⟩ := hc.mem_rep 1 _ hm1 live_storeL (.inl (by simp [h0]))
   simp only [wordAddr, hb, Option.map_some, Option.some.injEq] at ha
   subst ha
-  simp only [ValRep] at hv
+  simp only [ValRep, ValRepT] at hv
   have hb64 : b = 64 := by
     have : b = 48 ∨ b = 56 ∨ b = 64 ∨ b = 72 := by omega
     rcases this with rfl | rfl | rfl | rfl
@@ -949,10 +949,10 @@ theorem not_components_live_write (M : ExtMachine) (st : M.I.State) (x : M.X) :
     simp [labelRange, Range.contains, wordLoc]; omega
   have hin : ∃ k, k < storeL.mem.size ∧ w.ts k = some 2 := by
     rcases Nat.lt_or_ge (w.tsFrom 0) 2 with hlt | hge
-    · rcases hc.mem_onto 2 ⟨wordLoc 64, 3, 0⟩ rfl ⟨0, 64, live_storeL, hb, hlt, hr⟩ with h | hco
+    · rcases hc.mem_onto 2 ⟨wordLoc 64, 3, 0, none⟩ rfl ⟨0, 64, live_storeL, hb, hlt, hr⟩ with h | hco
       · exact h
       · exact absurd hco (not_colourOnly_zero rfl)
-    · rcases hc.pre_alloc rfl 2 ⟨wordLoc 64, 3, 0⟩ rfl ⟨0, 64, live_storeL, hb, hge, hr⟩ with h | ⟨tt, htt, hp⟩
+    · rcases hc.pre_alloc rfl 2 ⟨wordLoc 64, 3, 0, none⟩ rfl ⟨0, 64, live_storeL, hb, hge, hr⟩ with h | ⟨tt, htt, hp⟩
       · exact h
       · simp [Config.init] at htt; subst htt; simp [Thread.init] at hp
   obtain ⟨k, hk, hk2⟩ := hin
@@ -963,14 +963,14 @@ theorem not_components_live_write (M : ExtMachine) (st : M.I.State) (x : M.X) :
       rw [hk2] at hts'; cases hts'
       simp only [wordAddr, hb, Option.map_some, Option.some.injEq] at ha'
       subst ha'
-      simp [healMem, wordAt, Memory.read?, Memory.get?, wordLoc, ValRep] at hw' hv'
+      simp [healMem, wordAt, Memory.read?, Memory.get?, wordLoc, ValRep, ValRepT] at hw' hv'
       omega
     · obtain ⟨k'', a', v', hts', ha', hw', hv'⟩ :=
         hc.mem_rep 1 ⟨⟨0, 0⟩, .num 1, 0⟩ rfl live_storeL (.inl (by simp [h0]))
       rw [hk2] at hts'; cases hts'
       simp only [wordAddr, hb, Option.map_some, Option.some.injEq] at ha'
       subst ha'
-      simp [healMem, wordAt, Memory.read?, Memory.get?, wordLoc, ValRep] at hw' hv'
+      simp [healMem, wordAt, Memory.read?, Memory.get?, wordLoc, ValRep, ValRepT] at hw' hv'
       omega
 
 /-- **Rejected (never-mirror witness): a write that is no promise.** The
@@ -1004,7 +1004,7 @@ theorem not_components_fulfilled_no_preimage (M : ExtMachine) (st : M.I.State) (
   obtain ⟨k', a, v, hts, ha, hw, hv⟩ := hc.mem_rep 1 _ hm1 live_storeL (.inl (by simp [h0]))
   simp only [wordAddr, hb, Option.map_some, Option.some.injEq] at ha
   subst ha
-  simp only [ValRep] at hv
+  simp only [ValRep, ValRepT] at hv
   have hb64 : b = 64 := by
     have : b = 48 ∨ b = 56 ∨ b = 64 ∨ b = 72 := by omega
     rcases this with rfl | rfl | rfl | rfl
@@ -1020,10 +1020,10 @@ theorem not_components_fulfilled_no_preimage (M : ExtMachine) (st : M.I.State) (
     simp [labelRange, Range.contains, wordLoc]; omega
   have hin : ∃ k, k < storeL.mem.size ∧ w.ts k = some 2 := by
     rcases Nat.lt_or_ge (w.tsFrom 0) 2 with hlt | hge
-    · rcases hc.mem_onto 2 ⟨wordLoc 64, 3, 0⟩ rfl ⟨0, 64, live_storeL, hb, hlt, hr⟩ with h | hco
+    · rcases hc.mem_onto 2 ⟨wordLoc 64, 3, 0, none⟩ rfl ⟨0, 64, live_storeL, hb, hlt, hr⟩ with h | hco
       · exact h
       · exact absurd hco (not_colourOnly_zero rfl)
-    · rcases hc.pre_alloc rfl 2 ⟨wordLoc 64, 3, 0⟩ rfl ⟨0, 64, live_storeL, hb, hge, hr⟩ with h | ⟨tt, htt, hp⟩
+    · rcases hc.pre_alloc rfl 2 ⟨wordLoc 64, 3, 0, none⟩ rfl ⟨0, 64, live_storeL, hb, hge, hr⟩ with h | ⟨tt, htt, hp⟩
       · exact h
       · simp at htt; subst htt; simp at hp
   obtain ⟨k, hk, hk2⟩ := hin
@@ -1034,14 +1034,14 @@ theorem not_components_fulfilled_no_preimage (M : ExtMachine) (st : M.I.State) (
     rw [hk2] at hts'; cases hts'
     simp only [wordAddr, hb, Option.map_some, Option.some.injEq] at ha'
     subst ha'
-    simp [healMem, wordAt, Memory.read?, Memory.get?, wordLoc, ValRep] at hw' hv'
+    simp [healMem, wordAt, Memory.read?, Memory.get?, wordLoc, ValRep, ValRepT] at hw' hv'
     omega
   · obtain ⟨k'', a', v', hts', ha', hw', hv'⟩ :=
       hc.mem_rep 1 ⟨⟨0, 0⟩, .num 1, 0⟩ rfl live_storeL (.inl (by simp [h0]))
     rw [hk2] at hts'; cases hts'
     simp only [wordAddr, hb, Option.map_some, Option.some.injEq] at ha'
     subst ha'
-    simp [healMem, wordAt, Memory.read?, Memory.get?, wordLoc, ValRep] at hw' hv'
+    simp [healMem, wordAt, Memory.read?, Memory.get?, wordLoc, ValRep, ValRepT] at hw' hv'
     omega
 
 /-! ## P4: empty register maps -/
@@ -1054,9 +1054,9 @@ theorem not_externFrame_fiveTh : ¬ ExternFrame fiveTh 0 := by
   simp [ExternFrame, externModelTerms, modelTerms, Scc.Frontend.printBody, Scc.Frontend.printLBody,
     Scc.Frontend.printLPubBody, Scc.Frontend.printAdv, Scc.Frontend.printNext, fiveTh]
 
-/-- A thread at `ret ` does not run the output extern's model, whatever
-its frames: the model bodies' `ret ` leaves are not `externModelTerms`, so
-a user block returning `` keeps `env_rep` and `env_total`. -/
+/-- A thread at `ret ()` does not run the output extern's model, whatever
+its frames: the model bodies' `ret ()` leaves are not `externModelTerms`, so
+a user block returning `()` keeps `env_rep` and `env_total`. -/
 theorem not_externFrame_ret (th : TermRun.TTh) (d : Nat) (a : CoreTerm.At) (h : th.term = .ret a) :
     ¬ ExternFrame th d := by
   simp [ExternFrame, externModelTerms, modelTerms, Scc.Frontend.printBody, Scc.Frontend.printLBody,
@@ -1120,7 +1120,7 @@ theorem components_env_placed (M : ExtMachine) (st : M.I.State) (x : M.X) (r : M
       obtain ⟨rfl, rfl⟩ := hl
       simp at hwd
       subst hwd
-      exact ⟨5, by simp [placeVal, Thread.init, h5], by simp [ValRep, TermRun.cst, Promises.TVal.mk0]⟩
+      exact ⟨5, by simp [placeVal, Thread.init, h5], by simp [ValRep, ValRepT, TermRun.cst, Promises.TVal.mk0]⟩
     · simp at hpl
   · intro i th hth d e xs he hxs _hxf y hy ty ws hl k hk
     have hi : i = 0 := by
@@ -1177,7 +1177,7 @@ theorem not_components_empty_env (M : ExtMachine) (st : M.I.State) (x : M.X)
   cases pl with
   | one pl =>
     obtain ⟨v, hv, hrep⟩ := hwp
-    simp only [ValRep, TermRun.cst, Promises.TVal.mk0] at hrep
+    simp only [ValRep, ValRepT, TermRun.cst, Promises.TVal.mk0] at hrep
     cases pl with
     | reg r =>
       simp [placeVal, h7] at hv
@@ -1185,7 +1185,7 @@ theorem not_components_empty_env (M : ExtMachine) (st : M.I.State) (x : M.X)
     | slot a => simp [placeVal, hp] at hv
   | loc pb po =>
     obtain ⟨vb, vo, -, -, hrep⟩ := hwp
-    simp [LocRep, TermRun.cst, Promises.TVal.mk0] at hrep
+    simp [LocRep, LocRepT, TermRun.cst, Promises.TVal.mk0] at hrep
   | imm n =>
     have := hc.env_imm 0 fiveTh 0 fiveTh.term "x" 0 n rfl rfl hpl
     simp [trivLayout] at this
@@ -1250,7 +1250,7 @@ theorem components_env_imm (M : ExtMachine) (st : M.I.State) (x : M.X)
       obtain ⟨rfl, rfl⟩ := hl
       simp at hwd
       subst hwd
-      simp [WordPlaceRep, ValRep, TermRun.cst, Promises.TVal.mk0]
+      simp [WordPlaceRep, ValRep, ValRepT, TermRun.cst, Promises.TVal.mk0]
     · simp at hpl
   · intro i th hth d e xs he hxs _hxf y hy ty ws hl k hk
     have hi : i = 0 := by
@@ -1315,7 +1315,7 @@ theorem not_components_imm_table (M : ExtMachine) (st : M.I.State) (x : M.X)
   cases pl with
   | one pl =>
     obtain ⟨v, hv, hrep⟩ := hwp
-    simp only [ValRep, TermRun.cst, Promises.TVal.mk0] at hrep
+    simp only [ValRep, ValRepT, TermRun.cst, Promises.TVal.mk0] at hrep
     cases pl with
     | reg r =>
       simp [placeVal, h7] at hv
@@ -1323,10 +1323,10 @@ theorem not_components_imm_table (M : ExtMachine) (st : M.I.State) (x : M.X)
     | slot a => simp [placeVal, hp] at hv
   | loc pb po =>
     obtain ⟨vb, vo, -, -, hrep⟩ := hwp
-    simp [LocRep, TermRun.cst, Promises.TVal.mk0] at hrep
+    simp [LocRep, LocRepT, TermRun.cst, Promises.TVal.mk0] at hrep
   | imm m =>
     have ht := hc.env_imm 0 fiveTh 0 fiveTh.term "x" 0 m rfl rfl hpl
-    simp only [WordPlaceRep, ValRep, TermRun.cst, Promises.TVal.mk0] at hwp
+    simp only [WordPlaceRep, ValRep, ValRepT, TermRun.cst, Promises.TVal.mk0] at hwp
     simp only [immLayout] at ht
     split at ht
     · rename_i hc'
@@ -1385,7 +1385,7 @@ theorem not_components_cas_fail (M : ExtMachine) (st : M.I.State) (x : M.X)
   cases pl with
   | one pl =>
     obtain ⟨v, hv, hrep⟩ := hwp
-    simp only [ValRep, TermRun.cst, Promises.TVal.mk0] at hrep
+    simp only [ValRep, ValRepT, TermRun.cst, Promises.TVal.mk0] at hrep
     cases pl with
     | reg r =>
       simp [placeVal, h7] at hv
@@ -1393,7 +1393,7 @@ theorem not_components_cas_fail (M : ExtMachine) (st : M.I.State) (x : M.X)
     | slot a => simp [placeVal, hp] at hv
   | loc pb po =>
     obtain ⟨vb, vo, -, -, hrep⟩ := hwp
-    simp [LocRep, TermRun.cst, Promises.TVal.mk0] at hrep
+    simp [LocRep, LocRepT, TermRun.cst, Promises.TVal.mk0] at hrep
   | imm n =>
     have := hc.env_imm 0 casTh 0 casTh.term "x" 0 n rfl rfl hpl
     simp [trivLayout] at this
@@ -1463,7 +1463,7 @@ theorem components_loc_base_off (M : ExtMachine) (st : M.I.State) (x : M.X) (r :
     rcases hm with rfl | rfl | rfl <;> simp [wLoc, wBoth]
   · intro k m h
     rcases k with _ | _ | _ | k <;> simp [skipSrcLoc, skipSrc] at h <;> subst h <;>
-      simp [wLoc, wBoth, wordAddr, ValRep, bothMem, wordAt, Memory.read?, Memory.get?, Memory.initVal, wordLoc]
+      simp [wLoc, wBoth, wordAddr, ValRep, ValRepT, bothMem, wordAt, Memory.read?, Memory.get?, Memory.initVal, wordLoc]
   · intro k m _ h k2 m2 hlt _
     simp only [wLoc, wBoth] at h
     split at h <;> simp at h
@@ -1498,7 +1498,7 @@ theorem components_loc_base_off (M : ExtMachine) (st : M.I.State) (x : M.X) (r :
       simp at hwd
       subst hwd
       exact ⟨64, 8, by simp [placeVal, Thread.init, h64], rfl,
-        by simp [LocRep, TermRun.cst, Promises.TVal.mk0, wLoc, wBoth]⟩
+        by simp [LocRep, LocRepT, RefBase.exact_iff, TermRun.cst, Promises.TVal.mk0, wLoc, wBoth]⟩
     · simp at hpl
   · intro i th hth d e xs he hxs _hxf y hy ty ws hl k hk
     have hi : i = 0 := by
@@ -1553,7 +1553,7 @@ theorem not_components_loc_interior (M : ExtMachine) (st : M.I.State) (x : M.X) 
   rintro ⟨w, hl, hj, hp, hc⟩
   obtain ⟨vb, vo, hb, -, hrep⟩ := env_rep_locTh hc hj hp
   simp [placeVal, h72] at hb
-  simp [LocRep, hl] at hrep
+  simp [LocRep, LocRepT, RefBase.exact_iff, hl] at hrep
   omega
 
 /-- **Rejected: `b[1]` with the base of another label.** With label 0 at 64,
@@ -1566,7 +1566,7 @@ theorem not_components_loc_wrong_label (M : ExtMachine) (st : M.I.State) (x : M.
   rintro ⟨w, hl, hj, hp, hc⟩
   obtain ⟨vb, vo, hb, -, hrep⟩ := env_rep_locTh hc hj hp
   simp [placeVal, h128] at hb
-  simp [LocRep, hl] at hrep
+  simp [LocRep, LocRepT, RefBase.exact_iff, hl] at hrep
   omega
 
 end Scc.Sem.Holes

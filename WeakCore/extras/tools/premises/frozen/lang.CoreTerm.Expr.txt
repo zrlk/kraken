@@ -1,0 +1,22 @@
+CoreLang.Ty : Type
+CoreTerm.At : Type
+CoreTerm.Expr : Type
+  | CoreTerm.Expr.let_ : String → CoreTerm.Op → CoreTerm.Expr → CoreTerm.Expr
+  | CoreTerm.Expr.split : CoreTerm.At → String → String → CoreTerm.Expr → CoreTerm.Expr
+  | CoreTerm.Expr.unpack : CoreTerm.At → String → String → CoreTerm.Expr → CoreTerm.Expr
+  | CoreTerm.Expr.unpackT : CoreTerm.At → String → String → CoreTerm.Expr → CoreTerm.Expr
+  | CoreTerm.Expr.region : CoreTerm.At → String → String → String → CoreTerm.Expr → CoreTerm.Expr
+  | CoreTerm.Expr.openPub : CoreTerm.At → String → String → String → CoreTerm.Expr → CoreTerm.Expr
+  | CoreTerm.Expr.case : CoreTerm.At → String → CoreTerm.Expr → String → CoreTerm.Expr → CoreTerm.Expr
+  | CoreTerm.Expr.ifnull : CoreTerm.At → CoreTerm.Expr → String → CoreTerm.Expr → CoreTerm.Expr
+  | CoreTerm.Expr.parity : CoreTerm.At → String → CoreTerm.Expr → CoreTerm.Expr → CoreTerm.Expr
+  | CoreTerm.Expr.ifeq : CoreTerm.At → CoreTerm.At → CoreTerm.Expr → CoreTerm.Expr → CoreTerm.Expr
+  | CoreTerm.Expr.iflt : CoreTerm.At → CoreTerm.At → String → CoreTerm.Expr → CoreTerm.Expr → CoreTerm.Expr
+  | CoreTerm.Expr.cas : Bool → Bool → CoreTerm.At → CoreTerm.At → CoreTerm.At → String → CoreTerm.Expr → CoreTerm.Expr → CoreTerm.Expr
+  | CoreTerm.Expr.casp : Bool →
+  Bool →
+    CoreTerm.At →
+      CoreTerm.At → CoreTerm.At → CoreTerm.At → CoreTerm.At → String → CoreTerm.Expr → CoreTerm.Expr → CoreTerm.Expr
+  | CoreTerm.Expr.ret : CoreTerm.At → CoreTerm.Expr
+  | CoreTerm.Expr.tail : String → List String → CoreTerm.At → optParam (List CoreLang.Ty) [] → CoreTerm.Expr
+CoreTerm.Op : Type

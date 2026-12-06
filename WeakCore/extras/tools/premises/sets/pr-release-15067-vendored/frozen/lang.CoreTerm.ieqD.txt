@@ -1,0 +1,6 @@
+CoreLang.Idx : Type
+CoreLang.instDecidableEqIdx : DecidableEq CoreLang.Idx
+CoreTerm.Cx : Type
+CoreTerm.Cx.eqI : CoreTerm.Cx → CoreLang.Idx → CoreLang.Idx → Bool
+CoreTerm.ieqD : CoreTerm.Cx → Nat → CoreLang.Idx → CoreLang.Idx → Bool
+  := fun cx d i j => i == j || d == 0 && cx.eqI i j

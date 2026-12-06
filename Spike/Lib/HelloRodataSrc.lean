@@ -2,7 +2,7 @@
 **`hello.w`'s setup block `rodata` as a source run of one frame** (C2,
 source half): `Hello1RodataSrc`'s controls, plus the publication `let s =
 publish b` after the second exchange. The lowered `wc_rodata` matches it
-with one `dmb ishst` after the second exchange's store.
+with one `dmb st` after the second exchange's store.
 
 - `rdBody` and its tails `eM` … `eRet`; `rdBody_eq`: it is `rodata`'s body
   in `HelloSrc.helloSrc`; `sliceTyP`: hello's published slice type.
@@ -13,7 +13,7 @@ with one `dmb ishst` after the second exchange's store.
 - `rdC4 l ini wo0 wo1`: after the second exchange, at `let s = publish b`;
   `rdC5`: past it, `s` bound to `b`'s word at the published buffer type.
 - `rdCP_pub`: the publication is the source's `PubStep .st` from `rdC4` to
-  `rdC5` (the source half of the `dmb ishst` row).
+  `rdC5` (the source half of the `dmb st` row).
 - `rdC5_run`: `let n = 13`, the two pairs and the `pack`, to `rdRet` at
   `ret sl`; `rdC4_fence`: the row's `FenceRun` from `rdC4` to `rdRet`.
 - `rdRet_ret`: `sl` is `[b, 2, 13]` at the published slice type.
@@ -159,7 +159,7 @@ theorem rdC5_run (l : WeakMem.AllocLabel) (ini : Nat) (wo0 wo1 : Word) :
     ("sm", tSm ini, [cst (.loc ⟨l, 0⟩ 0), cst (.num 2)]) ::
     ("n", .intS (.lit 13), [cst (.num 13)]) :: env5 l ini wo0 wo1, none⟩) rfl rfl)
 
-/-- **The `dmb ishst` row's source run**: where the memory side admits the
+/-- **The `dmb st` row's source run**: where the memory side admits the
 publication (`P`), the publication then the local run to `ret sl`. -/
 theorem rdC4_fence {P : Prop} (hP : P) (l : WeakMem.AllocLabel) (ini : Nat) (wo0 wo1 : Word) :
     FenceRun p P .st (rdC4 l ini wo0 wo1) (rdRet l ini wo0 wo1) :=

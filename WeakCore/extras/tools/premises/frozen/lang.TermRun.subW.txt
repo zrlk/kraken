@@ -1,0 +1,11 @@
+Promises.TVal.val : Promises.TVal → WeakMem.Val
+TermRun.Word : Type
+TermRun.cst : WeakMem.Val → TermRun.Word
+TermRun.subW : TermRun.Word → TermRun.Word → TermRun.Word
+  := fun a b =>
+  match a.val, b.val with
+  | WeakMem.Val.num n, WeakMem.Val.num m => TermRun.cst (WeakMem.Val.num (n - m))
+  | x, x_1 => TermRun.cst WeakMem.Val.undef
+WeakMem.Val : Type
+WeakMem.Val.num : Nat → WeakMem.Val
+WeakMem.Val.undef : WeakMem.Val

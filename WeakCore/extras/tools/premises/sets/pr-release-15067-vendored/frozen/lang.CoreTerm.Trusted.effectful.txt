@@ -1,0 +1,6 @@
+CoreTerm.Trusted : Type
+CoreTerm.Trusted.effectful : CoreTerm.Trusted → Bool
+  := fun x =>
+  match x with
+  | CoreTerm.Trusted.spawn => false
+  | CoreTerm.Trusted.spawnI => true

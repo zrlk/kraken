@@ -1,0 +1,18 @@
+module WImpl implements W
+def worker(a : (Ptr pub Int * Ptr pub Int) * ThreadId) : Unit =
+  let (cells, me) = a
+  let (d, f) = cells
+  let s1 = store d 42
+  let s2 = store rel f 1
+  let w = unpark me
+  ret ()
+
+def wait(a : Ptr pub Int * Ptr pub Int) : Int =
+  let (d, f) = a
+  let x = load acq f
+  if x = 1 then
+    let v = load d
+    ret v
+  else
+    let p = park ()
+    tail wait(a)

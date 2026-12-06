@@ -1,0 +1,15 @@
+CoreLang.Idx : Type
+CoreLang.Idx.add : CoreLang.Idx → CoreLang.Idx → CoreLang.Idx
+CoreLang.Idx.lit : Nat → CoreLang.Idx
+CoreLang.Idx.shift : Nat → CoreLang.Idx → CoreLang.Idx
+  eq_def ∀ (c : Nat) (x : CoreLang.Idx),
+  CoreLang.Idx.shift c x =
+    match x with
+    | CoreLang.Idx.lit n => CoreLang.Idx.lit n
+    | CoreLang.Idx.var k => if k ≥ c then CoreLang.Idx.var (k + 1) else CoreLang.Idx.var k
+    | i.add j => (CoreLang.Idx.shift c i).add (CoreLang.Idx.shift c j)
+    | i.sub j => (CoreLang.Idx.shift c i).sub (CoreLang.Idx.shift c j)
+    | CoreLang.Idx.smul n i => CoreLang.Idx.smul n (CoreLang.Idx.shift c i)
+CoreLang.Idx.smul : Nat → CoreLang.Idx → CoreLang.Idx
+CoreLang.Idx.sub : CoreLang.Idx → CoreLang.Idx → CoreLang.Idx
+CoreLang.Idx.var : Nat → CoreLang.Idx

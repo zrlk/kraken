@@ -42,7 +42,7 @@ theorem ne_of_valRep_nlab {lbl : WeakMem.AllocLabel → Option Nat} {lsize : Wea
     {cS : WeakMem.Address} {a W : BitVec 64} (ho : cS.offset < lsize cS.label)
     (hv : Scc.Sem.ValRep lbl (.loc cS 0) a.toNat) (hW : ¬ InLabel lbl lsize ⟨W, 8⟩) : a ≠ W := by
   rintro rfl
-  obtain ⟨-, x, hx, hax⟩ := hv
+  obtain ⟨-, x, hx, hax⟩ := Scc.Sem.RefRep.exact_iff.mp hv
   simp only [Scc.Sem.wordAddr, Option.map_eq_some_iff] at hx
   obtain ⟨b, hb, rfl⟩ := hx
   have ho' : @LT.lt Nat _ cS.offset (lsize cS.label) := ho

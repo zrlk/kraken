@@ -1,0 +1,4 @@
+CoreLang.Proto2 : Type
+CoreLang.Proto2.trans : CoreLang.Proto2 → List (Nat × Nat × Option Int × Option Int)
+CoreTerm.exits2 : CoreLang.Proto2 → Nat → Bool
+  := fun P c => P.trans.any fun x => x.fst == c

@@ -17,6 +17,8 @@ import Spike.Lib.X64HelloRootPlug
 import Spike.Lib.X64HelloRootOkb
 import Spike.Lib.X64HelloH2RtX
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.RootPlugX
 
 open Kraken Kraken.Promising Kraken.Promising.X64
@@ -40,7 +42,7 @@ set_option hygiene false in
 local notation "AW" => Spike.Lib.X64.WakeOD.arW hpw IH
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
 
 section
 open CoreLang CoreTerm Scc.Sem Scc.Sem.X64
@@ -61,13 +63,13 @@ end
 
 set_option hygiene false in
 /-- `h2`'s memory side family at the self words. -/
-local notation "MS2X" => Spike.Lib.X64.HelloPh.H2RtX.ms2HX asm hpw IH
+local notation "MS2X" => Spike.Lib.X64.HelloPh.H2RtX.ms2HX lbs asm hpw IH
 
 /-- **`RootOkb.hokb_H` at `ms2HX`**: the box call's premises at level 1's side carry to `h2`'s side at the self
 words, given the counter's zeroed item. -/
 theorem hokb_HX (E : Scc.Sem.Entry) (ls : Lsize) (hc : Spike.Lib.X64.Rt.CtrZ o) :
     ∀ l b n l' b' n', Spike.Lib.X64.HelloPh.Fresh2H (AW) (LB) l b n l' b' n' →
-      ∀ q : Spike.Lib.X64.Alloc.Call, q.OKB (RootOkb.msBH (asm := asm) hpw i0 E ls l b n) (Ly).lab →
+      ∀ q : Spike.Lib.X64.Alloc.Call, q.OKB (RootOkb.msBH lbs (asm := asm) hpw i0 E ls l b n) (Ly).lab →
         q.OKB (MS2X E ls l b n l' b' n' []) (Ly).lab := by
   intro l b n l' b' n' hf q h
   have h0 := Spike.Lib.X64.Rt.ArenaW.arOf_ok (PlaceWX.link (IH) hpw) hc
@@ -78,32 +80,33 @@ theorem hokb_HX (E : Scc.Sem.Entry) (ls : Lsize) (hc : Spike.Lib.X64.Rt.CtrZ o) 
 `arW`. -/
 theorem hg_HX (E : Scc.Sem.Entry) (ls : Lsize) :
     ∀ l b n l' b' n', Spike.Lib.X64.HelloPh.Fresh2H (AW) (LB) l b n l' b' n' →
-      (MS2X E ls l b n l' b' n' []).heap = (RootOkb.msBH (asm := asm) hpw i0 E ls l b n).heap ∧
-        (MS2X E ls l b n l' b' n' []).cells = (RootOkb.msBH (asm := asm) hpw i0 E ls l b n).cells ∧
-        (MS2X E ls l b n l' b' n' []).off = (RootOkb.msBH (asm := asm) hpw i0 E ls l b n).off ∧
-        (MS2X E ls l b n l' b' n' []).units = (RootOkb.msBH (asm := asm) hpw i0 E ls l b n).units :=
+      (MS2X E ls l b n l' b' n' []).heap = (RootOkb.msBH lbs (asm := asm) hpw i0 E ls l b n).heap ∧
+        (MS2X E ls l b n l' b' n' []).cells = (RootOkb.msBH lbs (asm := asm) hpw i0 E ls l b n).cells ∧
+        (MS2X E ls l b n l' b' n' []).off = (RootOkb.msBH lbs (asm := asm) hpw i0 E ls l b n).off ∧
+        (MS2X E ls l b n l' b' n' []).units = (RootOkb.msBH lbs (asm := asm) hpw i0 E ls l b n).units :=
   fun _ _ _ _ _ _ _ => ⟨rfl, rfl, rfl, rfl⟩
 
 /-- **`hK2` at `ms2HX`** (`msOfA`'s, by `rfl`). -/
 theorem hK2_HX (asm : Scc.Sem.X64.Asm) (E : Scc.Sem.Entry) (ls : Lsize) :
     ∀ l b n l' b' n', Spike.Lib.X64.HelloPh.Fresh2H (AW) (LB) l b n l' b' n' →
-      (Spike.Lib.X64.HelloPh.H2RtX.ms2HX asm hpw IH E ls l b n l' b' n' []).K = some Scc.Sem.X64.abi :=
+      (Spike.Lib.X64.HelloPh.H2RtX.ms2HX lbs asm hpw IH E ls l b n l' b' n' []).K = some Scc.Sem.X64.abi :=
   fun _ _ _ _ _ _ _ => rfl
 
 /-- **`hpub2` at `ms2HX`** (`arW`'s `pub`). -/
 theorem hpub2_HX (asm : Scc.Sem.X64.Asm) (E : Scc.Sem.Entry) (ls : Lsize) :
     ∀ l b n l' b' n', Spike.Lib.X64.HelloPh.Fresh2H (AW) (LB) l b n l' b' n' →
-      (Spike.Lib.X64.HelloPh.H2RtX.ms2HX asm hpw IH E ls l b n l' b' n' []).pub :=
+      (Spike.Lib.X64.HelloPh.H2RtX.ms2HX lbs asm hpw IH E ls l b n l' b' n' []).pub :=
   fun _ _ _ _ _ _ _ => trivial
 
+variable (lbs) in
 /-- **The base from its rest at the self words**: `RootRest.toBase` with `h2`'s side `ms2HX` (`hK2_HX`,
 `hpub2_HX`). -/
 noncomputable def toBaseX (asm : Scc.Sem.X64.Asm) (E : Scc.Sem.Entry)
-    (B : RootRest (Ly) (LB) (AW) (Spike.Lib.X64.HelloPh.H2RtX.ms2HX asm hpw IH E))
+    (B : RootRest (Ly) (LB) (AW) (Spike.Lib.X64.HelloPh.H2RtX.ms2HX lbs asm hpw IH E))
     (hpa : Scc.Sem.X64.cellsOf asm = some o.prog)
     (hhp : Scc.Sem.X64.cellsOf asm = some SccCode.helloCells) (hlo0 : Λ0.code.lo = lo)
     (hA13 : Scc.Cert.Spawn.X64.a13data (Ly).Λ o.prog o.secs = true) (hc : Spike.Lib.X64.Rt.CtrZ o) :
-    Spike.Lib.X64.HelloPh.HelloRootBase (Ly) (LB) (AW) (Spike.Lib.X64.HelloPh.H2RtX.ms2HX asm hpw IH E) where
+    Spike.Lib.X64.HelloPh.HelloRootBase (Ly) (LB) (AW) (Spike.Lib.X64.HelloPh.H2RtX.ms2HX lbs asm hpw IH E) where
   hp := hp_H hpw i0 hpa hhp
   hlo := hlo_H hpw i0 hlo0
   hΛ := hΛ_H hpw i0

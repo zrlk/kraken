@@ -1,0 +1,3 @@
+CoreTerm.At : Type
+CoreTerm.Prs : Type
+  := List (String × CoreTerm.At × CoreTerm.At)

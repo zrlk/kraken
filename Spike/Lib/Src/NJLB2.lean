@@ -154,7 +154,7 @@ theorem NJB.asLanesV {x : String} {sg : Bool} {w : Wd} {a : At} {e : Expr} {s : 
     have hmod : v % TermRun.W64 = v := Nat.mod_eq_of_lt hn2
     have hst := Spike.Lib.Form.localStep_asLanes (p := p) (n := v) hj.1 he (by simp [TermRun.numOf, hn1])
     have hw' : WordsRep lbl (opdVal rs sl) [TermRun.cst (.num (v % TermRun.W64))] [.one pa] :=
-      ⟨⟨v, hv, by simp [TermRun.cst, Promises.TVal.mk0, ValRep, hmod, hn2]⟩, trivial⟩
+      ⟨⟨v, hv, by simp [TermRun.cst, Promises.TVal.mk0, ValRep, Scc.Sem.ValRepT, hmod, hn2]⟩, trivial⟩
     obtain ⟨hr2, hj2⟩ := hj.step hst rfl hw' (fun _ _ _ _ _ _ => rfl)
     refine ⟨_, hr.trans hr2, hj2, hn.cons rfl (NumL.of_all fun w' hw'' => ?_),
       hb.cons (SliceL.leaf _ _) (by rintro _ (h | h) <;> cases h) (by intro _ _ h; cases h), hm,

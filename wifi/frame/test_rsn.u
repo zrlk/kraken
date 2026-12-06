@@ -1,0 +1,198 @@
+-- RSN element (Rsn.u).  Eleven elements in one buffer (offset, length):
+--   V1 (0, 26) the board AP's element.  I: rebuilt from `iw`'s report (version 1, group
+--      CCMP, pairwise CCMP, AKM PSK and SAE, capabilities 0x008c); the board captures hold no raw
+--      element bytes to check it against.
+--   V2 (26, 22) PSK, CCMP, no MFP.  V3 (48) group TKIP.  V4 (70) AKM SAE only.  V5 (92)
+--   capabilities 0x0040 (MFP required, not capable).  V6 (114, 28) MFP capable with an explicit
+--   group management cipher BIP-GMAC-256 (00-0F-AC:12).  V7 (142, 26) V1 with AKM count 3 (runs
+--   past the element).  V8 (168, 4) version 2.  V9 (172, 4) version only.  V10 (176, 26)
+--   pairwise CCMP and 00-50-F2:2.  V11 (202, 4) id 221.
+-- Tests 1-11 parse V1-V11 (code; rs for 1, 6, 9, 10; then rsnPolicy).  12: V1 with m = 25.
+-- 13: rsnBuild mfp 1 equals 30140100000fac040100000fac040100000fac028000, parses, policy (0, 1).
+-- 14: rsnBuild mfp 0 is rsnSame as V2, not as V1.  15: rsnBuild into 21 bytes returns 0.
+-- Exit status 0 when all pass; otherwise 10 * test + r: r = 1 parse code, 2 policy code, 3 mfp,
+-- 4 rs differs, 5 built bytes, 6 rsnSame, 7 built length.
+
+import Bytes
+import Fb
+import Rsn
+import Tcheck
+
+-- 206 bytes: 30180100000fac040100000fac040200000fac02000fac088c0030140100000fac040100000fac040100000fac02000030140100000fac020100000fac040100000fac02000030140100000fac040100000fac040100000fac08000030140100000fac040100000fac040100000fac024000301a0100000fac040100000fac040100000fac0280000000000fac0c30180100000fac040100000fac040300000fac02000fac088c00300202003002010030180100000fac040200000fac040050f2020100000fac020000dd020100
+def vecs{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n]) : Int =
+  let (b, nv) = a
+  let z1 = put4c{n}(b, nv, 0, (cvt U32 806879488))
+  let z2 = z1 + (put4c{n}(b, nv, 4, (cvt U32 1027076)))
+  let z3 = z2 + (put4c{n}(b, nv, 8, (cvt U32 16777231)))
+  let z4 = z3 + (put4c{n}(b, nv, 12, (cvt U32 2885943808)))
+  let z5 = z4 + (put4c{n}(b, nv, 16, (cvt U32 1027074)))
+  let z6 = z5 + (put4c{n}(b, nv, 20, (cvt U32 1027080)))
+  let z7 = z6 + (put4c{n}(b, nv, 24, (cvt U32 2348822548)))
+  let z8 = z7 + (put4c{n}(b, nv, 28, (cvt U32 16777231)))
+  let z9 = z8 + (put4c{n}(b, nv, 32, (cvt U32 2885943552)))
+  let z10 = z9 + (put4c{n}(b, nv, 36, (cvt U32 1027076)))
+  let z11 = z10 + (put4c{n}(b, nv, 40, (cvt U32 16777231)))
+  let z12 = z11 + (put4c{n}(b, nv, 44, (cvt U32 2885812224)))
+  let z13 = z12 + (put4c{n}(b, nv, 48, (cvt U32 806617344)))
+  let z14 = z13 + (put4c{n}(b, nv, 52, (cvt U32 1027074)))
+  let z15 = z14 + (put4c{n}(b, nv, 56, (cvt U32 16777231)))
+  let z16 = z15 + (put4c{n}(b, nv, 60, (cvt U32 2885943552)))
+  let z17 = z16 + (put4c{n}(b, nv, 64, (cvt U32 1027074)))
+  let z18 = z17 + (put4c{n}(b, nv, 68, (cvt U32 12308)))
+  let z19 = z18 + (put4c{n}(b, nv, 72, (cvt U32 16777231)))
+  let z20 = z19 + (put4c{n}(b, nv, 76, (cvt U32 2885943552)))
+  let z21 = z20 + (put4c{n}(b, nv, 80, (cvt U32 1027076)))
+  let z22 = z21 + (put4c{n}(b, nv, 84, (cvt U32 16777231)))
+  let z23 = z22 + (put4c{n}(b, nv, 88, (cvt U32 2886205440)))
+  let z24 = z23 + (put4c{n}(b, nv, 92, (cvt U32 806617344)))
+  let z25 = z24 + (put4c{n}(b, nv, 96, (cvt U32 1027076)))
+  let z26 = z25 + (put4c{n}(b, nv, 100, (cvt U32 16777231)))
+  let z27 = z26 + (put4c{n}(b, nv, 104, (cvt U32 2885943552)))
+  let z28 = z27 + (put4c{n}(b, nv, 108, (cvt U32 1027074)))
+  let z29 = z28 + (put4c{n}(b, nv, 112, (cvt U32 1073754138)))
+  let z30 = z29 + (put4c{n}(b, nv, 116, (cvt U32 16777231)))
+  let z31 = z30 + (put4c{n}(b, nv, 120, (cvt U32 2885943552)))
+  let z32 = z31 + (put4c{n}(b, nv, 124, (cvt U32 1027076)))
+  let z33 = z32 + (put4c{n}(b, nv, 128, (cvt U32 16777231)))
+  let z34 = z33 + (put4c{n}(b, nv, 132, (cvt U32 2885844992)))
+  let z35 = z34 + (put4c{n}(b, nv, 136, (cvt U32 15)))
+  let z36 = z35 + (put4c{n}(b, nv, 140, (cvt U32 2886479896)))
+  let z37 = z36 + (put4c{n}(b, nv, 144, (cvt U32 16777231)))
+  let z38 = z37 + (put4c{n}(b, nv, 148, (cvt U32 2885943552)))
+  let z39 = z38 + (put4c{n}(b, nv, 152, (cvt U32 1027076)))
+  let z40 = z39 + (put4c{n}(b, nv, 156, (cvt U32 50331663)))
+  let z41 = z40 + (put4c{n}(b, nv, 160, (cvt U32 2885812239)))
+  let z42 = z41 + (put4c{n}(b, nv, 164, (cvt U32 2886241280)))
+  let z43 = z42 + (put4c{n}(b, nv, 168, (cvt U32 805437952)))
+  let z44 = z43 + (put4c{n}(b, nv, 172, (cvt U32 805437696)))
+  let z45 = z44 + (put4c{n}(b, nv, 176, (cvt U32 806879488)))
+  let z46 = z45 + (put4c{n}(b, nv, 180, (cvt U32 1027076)))
+  let z47 = z46 + (put4c{n}(b, nv, 184, (cvt U32 33554447)))
+  let z48 = z47 + (put4c{n}(b, nv, 188, (cvt U32 2885943376)))
+  let z49 = z48 + (put4c{n}(b, nv, 192, (cvt U32 4060217600)))
+  let z50 = z49 + (put4c{n}(b, nv, 196, (cvt U32 1027074)))
+  let z51 = z50 + (put4c{n}(b, nv, 200, (cvt U32 56578)))
+  let z52 = z51 + (put2c{n}(b, nv, 204, 256))
+  ret z52
+-- 22 bytes: 30140100000fac040100000fac040100000fac028000
+def mine1{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n]) : Int =
+  let (b, nv) = a
+  let z1 = put4c{n}(b, nv, 0, (cvt U32 806617344))
+  let z2 = z1 + (put4c{n}(b, nv, 4, (cvt U32 1027076)))
+  let z3 = z2 + (put4c{n}(b, nv, 8, (cvt U32 16777231)))
+  let z4 = z3 + (put4c{n}(b, nv, 12, (cvt U32 2885943552)))
+  let z5 = z4 + (put4c{n}(b, nv, 16, (cvt U32 1027074)))
+  let z6 = z5 + (put2c{n}(b, nv, 20, 32768))
+  ret z6
+
+-- 0 when rs[0..8) = w, else 4.
+def rsEq{o}(a : {Loc pub Array[o] U32 | ini >= o} * Int[o] * U32 * U32 * U32 * U32 * U32 * U32 * U32 * U32) : Int =
+  let (rs, ol, w0, w1, w2, w3, w4, w5, w6, w7) = a
+  let d01 = fop or (fop xor (fGetW{o}(rs, ol, 0)) w0) (fop xor (fGetW{o}(rs, ol, 1)) w1)
+  let d23 = fop or (fop xor (fGetW{o}(rs, ol, 2)) w2) (fop xor (fGetW{o}(rs, ol, 3)) w3)
+  let d45 = fop or (fop xor (fGetW{o}(rs, ol, 4)) w4) (fop xor (fGetW{o}(rs, ol, 5)) w5)
+  let d67 = fop or (fop xor (fGetW{o}(rs, ol, 6)) w6) (fop xor (fGetW{o}(rs, ol, 7)) w7)
+  if (fcmp eq (fop or (fop or d01 d23) (fop or d45 d67)) (cvt U32 0)) = 1 then
+    ret 0
+  else
+    ret 4
+
+-- rsnPolicy against (wc, wm): 0, 2 or 3.
+def pol{o}(a : {Loc pub Array[o] U32 | ini >= o} * Int[o] * Int * Int) : Int =
+  let (rs, ol, wc, wm) = a
+  let (c, m) = rsnPolicy{o}(rs, ol)
+  if c = wc then
+    tail tEq(m, wm, 3)
+  else
+    ret 2
+
+-- Parse b[p..) in b[0..m): code wc, then (when wc = 0) policy (pc, pm).
+def one{n, o}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * {Loc pub Array[o] U32 | ini >= o} * Int[o] * Int * Int * Int * Int * Int) : Int =
+  let (b, nv, rs, ol, p, m, wc, pc, pm) = a
+  let c = rsnParse{n, o}(b, nv, p, m, rs, ol)
+  if c = wc then
+    if c = 0 then
+      tail pol{o}(rs, ol, pc, pm)
+    else
+      ret 0
+  else
+    ret 1
+
+-- Test 13.
+def built1(u : Unit) : Int =
+  let nv = nameI 22
+  let b = publish (newBuf[U8] nv)
+  let ev = nameI 22
+  let e = publish (newBuf[U8] ev)
+  let fz1 = mine1{ev}(e, ev)
+  let ol = nameI 8
+  let rs = publish (newBuf[U32] ol)
+  let l = rsnBuild{nv}(b, nv, 0, 1)
+  if l = 22 then
+    let r = tBytes{nv, ev}(b, nv, e, ev, 22, 5)
+    if r = 0 then
+      ret (bFixed(fz1, (one{nv, ol}(b, nv, rs, ol, 0, 22, 0, 0, 1))))
+    else
+      ret (bFixed(fz1, r))
+  else
+    ret (bFixed(fz1, 7))
+
+-- Test 14.
+def built0{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n]) : Int =
+  let (v, vl) = a
+  let nv = nameI 22
+  let b = publish (newBuf[U8] nv)
+  let l = rsnBuild{nv}(b, nv, 0, 0)
+  if (rsnSame{nv, n}(b, nv, 0, v, vl, 26)) = 0 then
+    if (rsnSame{nv, n}(b, nv, 0, v, vl, 0)) = 1 then
+      ret 0
+    else
+      ret 6
+  else
+    ret 6
+
+-- Test 15.
+def built2(u : Unit) : Int =
+  let nv = nameI 21
+  let b = publish (newBuf[U8] nv)
+  tail tEq((rsnBuild{nv}(b, nv, 0, 1)), 0, 7)
+
+def main(u : Unit) : Int =
+  let nv = nameI 206
+  let b = publish (newBuf[U8] nv)
+  let fz1 = vecs{nv}(b, nv)
+  let ol = nameI 8
+  let rs = publish (newBuf[U32] ol)
+  let a1 = one{nv, ol}(b, nv, rs, ol, 0, 206, 0, 0, 1)
+  let r1 = tCode(1, (tFirst(a1, (rsEq{ol}(rs, ol, (cvt U32 1), (cvt U32 1027076), (cvt U32 16), (cvt U32 260), (cvt U32 140), (cvt U32 0), (cvt U32 1027078), (cvt U32 0))))))
+  let r2 = tCode(2, (one{nv, ol}(b, nv, rs, ol, 26, 206, 0, 0, 0)))
+  let r3 = tCode(3, (one{nv, ol}(b, nv, rs, ol, 48, 206, 0, 3, 0)))
+  let r4 = tCode(4, (one{nv, ol}(b, nv, rs, ol, 70, 206, 0, 5, 0)))
+  let r5 = tCode(5, (one{nv, ol}(b, nv, rs, ol, 92, 206, 0, 6, 0)))
+  let a6 = one{nv, ol}(b, nv, rs, ol, 114, 206, 0, 7, 0)
+  let r6 = tCode(6, (tFirst(a6, (rsEq{ol}(rs, ol, (cvt U32 1), (cvt U32 1027076), (cvt U32 16), (cvt U32 4), (cvt U32 128), (cvt U32 0), (cvt U32 1027084), (cvt U32 1))))))
+  let r7 = tCode(7, (one{nv, ol}(b, nv, rs, ol, 142, 206, 2, 0, 0)))
+  let r8 = tCode(8, (one{nv, ol}(b, nv, rs, ol, 168, 206, 1, 0, 0)))
+  let a9 = one{nv, ol}(b, nv, rs, ol, 172, 206, 0, 5, 0)
+  let r9 = tCode(9, (tFirst(a9, (rsEq{ol}(rs, ol, (cvt U32 1), (cvt U32 1027076), (cvt U32 16), (cvt U32 2), (cvt U32 0), (cvt U32 0), (cvt U32 1027078), (cvt U32 0))))))
+  let a10 = one{nv, ol}(b, nv, rs, ol, 176, 206, 0, 0, 0)
+  let r10 = tCode(10, (tFirst(a10, (rsEq{ol}(rs, ol, (cvt U32 1), (cvt U32 1027076), (cvt U32 2147483664), (cvt U32 4), (cvt U32 0), (cvt U32 0), (cvt U32 1027078), (cvt U32 0))))))
+  let r11 = tCode(11, (one{nv, ol}(b, nv, rs, ol, 202, 206, 1, 0, 0)))
+  let r12 = tCode(12, (one{nv, ol}(b, nv, rs, ol, 0, 25, 2, 0, 0)))
+  let r13 = tCode(13, (built1(())))
+  let r14 = tCode(14, (built0{nv}(b, nv)))
+  let r15 = tCode(15, (built2(())))
+  let s14 = tFirst(r14, r15)
+  let s13 = tFirst(r13, s14)
+  let s12 = tFirst(r12, s13)
+  let s11 = tFirst(r11, s12)
+  let s10 = tFirst(r10, s11)
+  let s9 = tFirst(r9, s10)
+  let s8 = tFirst(r8, s9)
+  let s7 = tFirst(r7, s8)
+  let s6 = tFirst(r6, s7)
+  let s5 = tFirst(r5, s6)
+  let s4 = tFirst(r4, s5)
+  let s3 = tFirst(r3, s4)
+  let s2 = tFirst(r2, s3)
+  ret (bFixed(fz1, (tFirst(r1, s2))))

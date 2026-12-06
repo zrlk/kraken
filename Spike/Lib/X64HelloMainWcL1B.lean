@@ -22,6 +22,8 @@ import Spike.Lib.X64HelloMainWcL1W
 import Spike.Lib.X64HelloHrdArena
 import Spike.Lib.X64HelloLevel1I
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.MainWcL1B
 
 variable {asm : Scc.Sem.X64.Asm}
@@ -79,13 +81,13 @@ def CellX0Q (ms : MemSide isa) (lab : Label → Int64) (σ : FAS) : Prop :=
 theorem cellX0Q_jpL {R : Region} {ms₀ : MemSide isa} {lab : Label → Int64} {J0 J1 : FAS → Ctl → Prop}
     {l : WeakMem.AllocLabel} {b w : Nat} {σ : FAS} {c : Ctl} (hJ1 : ∀ σ c, J1 σ c → c = rdCN)
     (hu : ms₀.units 2 τ8 = 3) (h : JpL (R := R) ms₀ lab J0 J1 l b w σ c) : CellX0Q ms₀ lab σ := by
-  obtain ⟨q, σx, σ', c0, ⟨ini, old, -, hx0, hb, hle, -⟩, ⟨⟨σe, hJe, -, -⟩, -, h257, -⟩,
+  obtain ⟨q, σx, σ', c0, ⟨ini, old, -, hx0, hb, hle, -⟩, ⟨⟨σe, hJe, -, -⟩, -, h271, -⟩,
     ⟨hc0, -, -, hh, -⟩, rfl⟩ := h
   have hq : q.1.c0 = rdCN := hc0.symm.trans (hJ1 _ _ hJe)
-  have hqh : q.1.h = 257#64 := hh.symm.trans h257
+  have hqh : q.1.h = 271#64 := hh.symm.trans h271
   obtain ⟨-, hτ, -, hn⟩ := q_rdCN q hq
   have hoff := q.2.off
-  rw [hqh, show (Spike.Lib.X64.Alloc.mOf 257#64).toNat = 0 by decide] at hoff
+  rw [hqh, show (Spike.Lib.X64.Alloc.mOf 271#64).toNat = 0 by decide] at hoff
   refine ⟨q, old, hx0.trans hb, hle, ?_⟩
   rw [hn, hτ] at hoff
   rw [hn, hτ, hu]
@@ -147,7 +149,7 @@ set_option hygiene false in
 local notation "RS0" => Spike.Lib.X64.Rt.rS0 (Ly)
 
 set_option hygiene false in
-local notation "FR" => Spike.Lib.X64HelloRdCf.frH c0S.env
+local notation "FR" => Spike.Lib.X64HelloRdCf.frH (c0S lbs).env
 
 set_option hygiene false in
 local notation "TOP" => topS (Ly) 0#64
@@ -160,10 +162,10 @@ set_option hygiene false in
 local notation "TV" => tpOf (tcbS (Ly))
 
 set_option hygiene false in
-local notation "J'" => rdJH (Ly).lab (RM) (JS (Ly) 0#64 c0S)
+local notation "J'" => rdJH (Ly).lab (RM) (JS (Ly) 0#64 (c0S lbs))
 
 set_option hygiene false in
-local notation "MSU" => msUH (asm := asm) hpw i0 E rd I ls [FR]
+local notation "MSU" => msUH lbs (asm := asm) hpw i0 E rd I ls [FR]
 
 /-- **`rdPostW_WSHX`'s `hbuf` at `Level1I`'s choices** (module doc): at every `.x15` state of `Level1I`'s invariant,
 both buffer words are box cells under `wc_rodata`'s frame condition at the start's `FS`. -/

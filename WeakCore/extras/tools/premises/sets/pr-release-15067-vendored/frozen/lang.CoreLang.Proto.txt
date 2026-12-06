@@ -1,0 +1,6 @@
+CoreLang.Clause : Type
+CoreLang.Proto : Type
+  | CoreLang.Proto.mk : List CoreLang.Clause →
+  List (Nat × Nat × Int) →
+    Bool → List Nat → List Nat → List (Nat × Nat) → Bool → Bool → Bool → Bool → Bool → List (Nat × Nat) → CoreLang.Proto
+  fields #[clauses, trans, ghost, lends, lendsDown, wild, isLocal, robust, norepeat, epoch, ticket, recover]

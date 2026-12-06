@@ -1,0 +1,34 @@
+CoreLang.Ty : Type
+CoreTerm.At : Type
+CoreTerm.Decl : Type
+CoreTerm.Decl.arg : CoreTerm.Decl → String
+CoreTerm.Decl.argTy : CoreTerm.Decl → CoreLang.Ty
+CoreTerm.Decl.body : CoreTerm.Decl → CoreTerm.Expr
+CoreTerm.Decl.name : CoreTerm.Decl → String
+TermRun.G : Type
+TermRun.G.p : TermRun.G → CoreTerm.Prog
+TermRun.TTh : Type
+TermRun.TTh.env : TermRun.TTh → TermRun.Env
+TermRun.TTh.nalloc : TermRun.TTh → Nat
+TermRun.TTh.permit : TermRun.TTh → Option WeakMem.Ts
+TermRun.TTh.promises : TermRun.TTh → List WeakMem.Ts
+TermRun.TTh.stack : TermRun.TTh → List TermRun.Frame
+TermRun.TTh.tidLbl : TermRun.TTh → Option WeakMem.AllocLabel
+TermRun.TTh.tys : TermRun.TTh → List (WeakMem.AllocLabel × CoreLang.Ty × Bool)
+TermRun.TTh.undefs : TermRun.TTh → Nat
+TermRun.TTh.vs : TermRun.TTh → WeakMem.VState
+TermRun.TTh.σs : TermRun.TTh → List CoreLang.Ty
+TermRun.Word : Type
+TermRun.close : List CoreLang.Ty → CoreLang.Ty → CoreLang.Ty
+TermRun.enter : TermRun.G → TermRun.TTh → String → List CoreLang.Ty → CoreTerm.At → Option TermRun.TTh
+  := fun g th f ts a => do
+  let d ← List.find? (fun x => x.name == f) g.p
+  let __x ← TermRun.evalAt th.env a
+  match __x with
+    | (fst, ws) =>
+      have σs' := (List.map (TermRun.close th.σs) ts).reverse;
+      pure
+        { term := d.body, env := [(d.arg, TermRun.close σs' d.argTy, ws)], σs := σs', stack := th.stack, vs := th.vs,
+          promises := th.promises, nalloc := th.nalloc, undefs := th.undefs, tidLbl := th.tidLbl, permit := th.permit,
+          tys := th.tys }
+TermRun.evalAt : TermRun.Env → CoreTerm.At → Option (CoreLang.Ty × List TermRun.Word)

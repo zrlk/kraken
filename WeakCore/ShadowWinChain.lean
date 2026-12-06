@@ -62,7 +62,7 @@ theorem ownXPub1S [WrIniCB] {p : Prog} [ProgRetIall p] (hP : ProgT p) {k : Promi
   cases hth1
   have hFp := TermOwnX2.Flat.finv_ofB htv hFI
   have hS : SrcB p (gOf p k arch c0 i) x 1 c0.mem c0.pairs th ρ η cx Rf Rs HP :=
-    ⟨rfl, Nat.lt_of_le_of_lt (Nat.zero_le _) (Cfg.lt_n (arr_lt hth)), hE, hT.1, hT.2, htv, hFI, hm, hH, hbf, hnie, hsto, hle,
+    ⟨rfl, Nat.one_pos, hE, hT.1, hT.2, htv, hFI, hm, hH, hbf, hnie, hsto, hle,
       hsc th hth (TermTyped.not_spawnT_of_steps hth hs) ρ η cx hE hT htv hFp, PAx_of_step hs hc hth, hRP, hDy, hTy, hRc⟩
   obtain ⟨th', r, hth', hr, e1, e2, e3, hpa⟩ := taken_promAbove hs hc
   rw [hth] at hth'
@@ -74,8 +74,10 @@ theorem ownXPub1S [WrIniCB] {p : Prog} [ProgRetIall p] (hP : ProgT p) {k : Promi
     fun _ => hAS.2.2 (hR hR0)⟩
   · rw [gOf_thread hs, e1, e2]; exact hm'
   · rw [e1, e2]; exact hH'
-  · obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12⟩ := hx'
-    refine ⟨a1, a2, a3, a4, a5, fun l => ?_, a7, a8, a9, a10, a11, fun l => ?_⟩
+  · obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13⟩ := hx'
+    refine ⟨a1, a2, a3, a4, a5, fun l => ?_, a7, a8, a9, a10, a11, fun l => ?_, ⟨a13.1, a13.2.1, a13.2.2.1, a13.2.2.2.1, a13.2.2.2.2.1, fun l hl hs => if h : l = x then by
+      subst h; obtain ⟨c, hc⟩ := Option.ne_none_iff_exists'.1 hsto; exact absurd hl (hx0.stoDev l c hc hs)
+      else by have h' := a13.2.2.2.2.2 l hl hs; simpa [reAncB, h] using h'⟩⟩
     · show (if l = x then (CE η).ini x else E0.ini l) ≤ E'.ini l
       by_cases h : l = x
       · subst h; rw [if_pos rfl, hEi]; exact Nat.le_refl _
@@ -141,8 +143,10 @@ theorem pub_chain_fzS [WrIniCB] {p : Prog} [ProgRetIall p] [TermA4.ProgCkWC p] (
   have hr0 := hX2.rini x
   simp only [reAncB, if_pos] at hr hi hi0 hr0
   refine ⟨η1, hE1, hm1, hX1, hs1, hr1, th2, E, hth2, hm2, ?_, hs2, hi0, hr0, hr, hi⟩
-  obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12⟩ := hX2
-  refine ⟨a1, a2, a3, a4, a5, fun l => Nat.le_trans ?_ (a6 l), a7, a8, a9, a10, a11, fun l => Nat.le_trans ?_ (a12 l)⟩
+  obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13⟩ := hX2
+  refine ⟨a1, a2, a3, a4, a5, fun l => Nat.le_trans ?_ (a6 l), a7, a8, a9, a10, a11, fun l => Nat.le_trans ?_ (a12 l), ⟨a13.1, a13.2.1, a13.2.2.1, a13.2.2.2.1, a13.2.2.2.2.1, fun l hl hs => if h : l = x then by
+      subst h; obtain ⟨c, hc⟩ := Option.ne_none_iff_exists'.1 hs1; exact absurd hl (hX1.stoDev l c hc hs)
+      else by have h' := a13.2.2.2.2.2 l hl hs; simpa [reAncB, h] using h'⟩⟩
   · show E0.ini l ≤ (if l = x then (CE η1).ini x else E0.ini l)
     by_cases h : l = x
     · subst h; rw [if_pos rfl]; exact hX1.2.2.2.2.2.1 l

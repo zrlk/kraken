@@ -336,12 +336,15 @@ theorem emitInst_allIns {fr : Scc.Emit.X64.Frame} {sm : Option Scc.IR.StackMap.E
     obtain ⟨off, hd⟩ := st_ok h
     exact ⟨_, (emits_ins _).seq (emits_st hd), by allIns_tac⟩
   | load d a =>
-    simp only [emitInst] at h ⊢
+    simp only [emitInst, Scc.Emit.X64.loadIns] at h ⊢
     obtain ⟨u1, s1, h1, h⟩ := bind_inv h
     obtain ⟨lb, hb⟩ := ld_ok h1
     obtain ⟨u2, s2, h2, h⟩ := bind_inv h
     obtain ⟨off, hd⟩ := st_ok h
-    exact ⟨_, (emits_ld hb).seq ((emits_ins _).seq (emits_st hd)), by allIns_tac⟩
+    split
+    · -- a device register: the load, then `lfence`
+      exact ⟨_, (emits_ld hb).seq (((emits_ins _).seq (emits_ins _)).seq (emits_st hd)), by allIns_tac⟩
+    · exact ⟨_, (emits_ld hb).seq ((emits_ins _).seq (emits_st hd)), by allIns_tac⟩
   | store a v =>
     simp only [emitInst] at h ⊢
     obtain ⟨u1, s1, h1, h⟩ := bind_inv h

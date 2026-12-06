@@ -182,14 +182,14 @@ theorem SimInvP.write {ρ : TMap} {p : Time} {iv iv' ivs ivs' : InstrViews} {c c
         refine ⟨hlt a hd h1, atomic_sim tid hc.mem hd h2 htt ?_⟩
         intro s' w x y z u
         exact hgap _ s' w x (Nat.lt_of_lt_of_le y ht') z u
-  rcases (mem_writeSuccs A tid).mp h with ⟨t, htp, w, hw, hl, hv, htid, ⟨hok1, hok2⟩, rfl⟩ | ⟨⟨hok1, hok2⟩, rfl⟩
+  rcases (mem_writeSuccs A tid).mp h with ⟨t, htp, w, hw, hl, hv, htid, hwdv, ⟨hok1, hok2⟩, rfl⟩ | ⟨⟨hok1, hok2⟩, rfl⟩
   · -- fulfil a promise `t ≠ p` (in the domain)
     have htnp : t ≠ p := by
       rintro rfl
       exact (List.Nodup.not_mem_erase hs.promNd) hnb
     have ht : ρ.dom t := (hs.skip t).mpr ⟨hs.promLe t htp, htnp⟩
     refine ⟨ρ, _, (mem_writeSuccs A tid).mpr (.inl ⟨ρ.f t, (hc.prom.mem _).mpr ⟨t, htp, ht, rfl⟩, w,
-      by rw [hc.mem.get t ht]; exact hw, hl, hv, htid, ⟨Nat.lt_of_le_of_lt hB (fv_lt_f ht hok1), ?_⟩, rfl⟩), ?_,
+      by rw [hc.mem.get t ht]; exact hw, hl, hv, htid, hwdv, ⟨Nat.lt_of_le_of_lt hB (fv_lt_f ht hok1), ?_⟩, rfl⟩), ?_,
       Ext.refl _ _, hm⟩
     · exact hatom t (ρ.f t) (fun s hs' h => (ρ.f_lt_iff hs' ht).mp h)
         (Nat.le_succ_of_le (hc.mem.f_le t ht)) (fun a ha h => ρ.strict a t ha ht h) hok2
@@ -324,7 +324,7 @@ theorem SimInvP.brk {ρ : TMap} {p : Time} {iv iv' ivs ivs' : InstrViews} {c c' 
       c₂.mem.get? p = some { loc := l, val := v, tid } := by
   have hc := hs.rel
   have hlast' := Memory.last_append c'.mem { loc := l, val := v, tid }
-  rcases (mem_writeSuccs A tid).mp h with ⟨t, htp, w, hw, hl, hv, htid, -, rfl⟩ | ⟨-, rfl⟩
+  rcases (mem_writeSuccs A tid).mp h with ⟨t, htp, w, hw, hl, hv, htid, hwdv, -, rfl⟩ | ⟨-, rfl⟩
   rotate_left
   · -- a fresh source write keeps `p` outstanding: not a break
     exfalso; apply hb
@@ -336,7 +336,8 @@ theorem SimInvP.brk {ρ : TMap} {p : Time} {iv iv' ivs ivs' : InstrViews} {c c' 
     refine Classical.byContradiction fun hne => hb ?_
     exact (List.mem_erase_of_ne (Ne.symm hne)).mpr hs.pin
   subst htp'
-  have hwm : w = { loc := l, val := v, tid } := by cases w; simp only at hl hv htid; subst hl hv htid; rfl
+  have hwm : w = { loc := l, val := v, tid } := by
+    cases w; simp only at hl hv htid hwdv; subst hl hv htid hwdv; rfl
   subst hwm
   refine ⟨_, writeSuccs_break A tid hc hivs k xcl l v htr hex hatomT, ?_, rfl, hw⟩
   refine ⟨⟨hc.mem.init, hc.mem.dom_le, fun s hs' => ?_, fun s hs' => ?_⟩, ?_, ?_, ?_, ?_⟩

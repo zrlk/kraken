@@ -520,14 +520,14 @@ if ! echo "$trun_out" | grep -q "'TermRun.freshLabel_inj' depends on axioms"; th
 fi
 
 # new theorems of TermRun.lean (extern steps under outstanding promises): std axioms only
-for thm in TermRun.extSteps_elim TermRun.extSteps_intro TermRun.extSteps_frame TermRun.extSteps_shape TermRun.extSteps_thread TermRun.set_self TermRun.extSteps_mem TermRun.extSteps_pairs TermRun.extSteps_cap TermRun.extSteps_lbase TermRun.extSteps_boxFence TermRun.extSteps_size TermRun.extSteps_n TermRun.extSteps_ne TermRun.extSteps_self TermRun.extSteps_stOf TermRun.extSteps_promises TermRun.gOf_ext TermRun.set_get_cases TermRun.extSteps_nil TermRun.extSteps_noPromises; do
+for thm in TermRun.extSteps_elim TermRun.extSteps_intro TermRun.extSteps_frame TermRun.extSteps_shape TermRun.extSteps_thread TermRun.set_self TermRun.extSteps_mem TermRun.extSteps_pairs TermRun.extSteps_lbase TermRun.extSteps_boxFence TermRun.extSteps_size TermRun.extSteps_n TermRun.extSteps_ne TermRun.extSteps_self TermRun.extSteps_stOf TermRun.extSteps_promises TermRun.gOf_ext TermRun.set_get_cases TermRun.extSteps_nil TermRun.extSteps_noPromises; do
   if ! echo "$trun_out" | grep -qE "'$thm' (depends on axioms: \[(propext|Classical\.choice|Quot\.sound)(, (propext|Classical\.choice|Quot\.sound))*\]|does not depend on any axioms)"; then
     echo "FAIL: TermRun.lean: '#print axioms $thm' missing or non-standard axioms"
     fail=1
   fi
 done
-# (M0) new lemmas of TermRun.lean: std axioms only
-for thm in "TermRun.Cfg.size_le_n" "TermRun.Cfg.lt_n" "TermRun.Cfg.n_of_cap0"; do
+# New lemmas of TermRun.lean (label striping): std axioms only
+for thm in "TermRun.Cfg.n_pos"; do
   if ! echo "$trun_out" | grep -qE "'$thm' (depends on axioms: \[(propext|Classical\.choice|Quot\.sound)(, (propext|Classical\.choice|Quot\.sound))*\]|does not depend on any axioms)"; then
     echo "FAIL: TermRun.lean: '#print axioms $thm' missing or non-standard axioms"
     fail=1
@@ -568,7 +568,7 @@ for thm in \
     "TermSpawnStep.StepsX.ofSpawn" \
     "TermSpawnStep.stepsG_pres" \
     "TermSpawnStep.stepsX_pres" \
-    "TermSpawnStep.Spawn.elim" \
+    "TermSpawnStep.TrustedStep.elim" \
     "TermSpawnStep.substTs_tb" \
     "TermSpawnStep.close_tb0" \
     "TermSpawnStep.tstep_spawn" \
@@ -616,7 +616,6 @@ for thm in \
     "TermExtStep.emit_promFree" \
     "TermExtStep.extCfg_mem" \
     "TermExtStep.extCfg_pairs" \
-    "TermExtStep.extCfg_cap" \
     "TermExtStep.extCfg_lbase" \
     "TermExtStep.extCfg_size" \
     "TermExtStep.extCfg_n" \
@@ -744,6 +743,21 @@ fi
 case "$gd9_termwrapdefs_out" in
   *"declaration uses"*|*sorryAx*)
     echo "FAIL: a TermWrapDefs.lean theorem has a sorry"
+    fail=1 ;;
+esac
+
+# --- TermScopeDefs.lean ---------------------------------------------------------
+# The program scope check ProgScopeOK and its parts (opShareOK, opOK, allOK, rgnFree), moved verbatim
+# from TermScope/TermSound so that the front end (TermScopeW, UnElab) builds without the term layer.
+echo "building TermScopeDefs.lean ..."
+if ! gd9_termscopedefs_out=$(leanb TermScopeDefs 2>&1); then
+  echo "$gd9_termscopedefs_out"
+  echo 'FAIL: TermScopeDefs.lean does not compile.'
+  fail=1
+fi
+case "$gd9_termscopedefs_out" in
+  *"declaration uses"*|*sorryAx*)
+    echo "FAIL: a TermScopeDefs.lean theorem has a sorry"
     fail=1 ;;
 esac
 
@@ -1192,8 +1206,8 @@ for thm in \
   fi
 done
 
-# (M0) new lemmas of TermStep.lean: std axioms only
-for thm in "TermStep.step_cap" "TermStep.step_n" "TermStep.steps_cap" "TermStep.threadSteps_n" "TermStep.promise_n"; do
+# New lemmas of TermStep.lean (label striping): std axioms only
+for thm in "TermStep.step_n" "TermStep.threadSteps_n" "TermStep.promise_n"; do
   if ! echo "$tstep_out" | grep -qE "'$thm' (depends on axioms: \[(propext|Classical\.choice|Quot\.sound)(, (propext|Classical\.choice|Quot\.sound))*\]|does not depend on any axioms)"; then
     echo "FAIL: TermStep.lean: '#print axioms $thm' missing or non-standard axioms"
     fail=1
@@ -1260,7 +1274,7 @@ for thm in TermStep.IniFixZ_of TermStep.EFoot.iniFixZ; do
 done
 
 # --- TermPf.lean ---------------------------------------------------------------
-# TermPf: inertness of the ghost field G.pf (EFoot tags, PfrTag option (A), user)
+# TermPf: inertness of the ghost field G.pf (EFoot tags, PfrTag option (A))
 echo "building TermPf.lean ..."
 if ! tpf_out=$(leanb TermPf 2>&1); then
   echo "$tpf_out"
@@ -2255,6 +2269,17 @@ case "$r4_termpooldefs_out" in
     fail=1 ;;
 esac
 
+pcs_out=""
+# widened pool cover / start equivalence modules, built here because the next sections import them
+for m in TermGuardADefs; do
+  echo "building $m.lean ..."
+  if ! o=$(leanb $m 2>&1); then echo "$o"; echo "FAIL: $m.lean does not compile."; fail=1; fi
+  case "$o" in *"declaration uses"*|*sorryAx*|*ofReduceBool*)
+    echo "FAIL: a $m.lean theorem has a sorry or a native_decide"; fail=1 ;; esac
+  pcs_out="$pcs_out
+$o"
+done
+
 # --- TermMainDefs.lean -------------------------------------------------------
 # The vocabulary of the headline-1 skeleton (SysInvN, step contexts) shared by
 # TermInterf (S8c) and TermMain.
@@ -2559,7 +2584,7 @@ for thm in drf_of_Lay evalOp_drf tstep_drf run_drf scope_term progT_of_check sco
 done
 
 # ==== (A1 checker) A1 scope rule ProgScopeOKW + A1 checkW invariant + KidOK argOK/wrapOK + spawn R0 argOK + InitOK stoW ====
-# (M0) new lemmas of TermScope.lean: std axioms only
+# New lemmas of TermScope.lean (label striping): std axioms only
 for thm in "TermScope.ThScope_withS"; do
   if ! echo "$tscope_out" | grep -qE "'$thm' (depends on axioms: \[(propext|Classical\.choice|Quot\.sound)(, (propext|Classical\.choice|Quot\.sound))*\]|does not depend on any axioms)"; then
     echo "FAIL: TermScope.lean: '#print axioms $thm' missing or non-standard axioms"
@@ -2734,7 +2759,7 @@ for thm in solo_typedXF certified_promLoc promLocP promLocT promLocF_of certifie
 done
 
 # --- TermBiiS.lean --------------------------------------------------------------
-# (BII v3) new module.
+# New module.
 echo "building TermBiiS.lean ..."
 if ! g278_termbiis_out=$(leanb TermBiiS 2>&1); then
   echo "$g278_termbiis_out"
@@ -3270,6 +3295,16 @@ for thm in keyLoad_zero promCrK_own ownFresh_thread ownFresh_prom mintRoomF_at k
   fi
 done
 
+# widened pool cover / start equivalence modules, built here because the next sections import them
+for m in TermGuardG; do
+  echo "building $m.lean ..."
+  if ! o=$(leanb $m 2>&1); then echo "$o"; echo "FAIL: $m.lean does not compile."; fail=1; fi
+  case "$o" in *"declaration uses"*|*sorryAx*|*ofReduceBool*)
+    echo "FAIL: a $m.lean theorem has a sorry or a native_decide"; fail=1 ;; esac
+  pcs_out="$pcs_out
+$o"
+done
+
 # --- TermOverCrBII.lean ---------------------------------------------------------
 # R4 route: new module.
 echo "building TermOverCrBII.lean ..."
@@ -3446,7 +3481,7 @@ for thm in tstep_newR ptr_targetI unitsOp_uaI tstep_newPosR twoAt_twoAtT initR_o
 done
 
 # --- TermBiiF.lean --------------------------------------------------------------
-# (BII v3) new module.
+# New module.
 echo "building TermBiiF.lean ..."
 if ! g278_termbiif_out=$(leanb TermBiiF 2>&1); then
   echo "$g278_termbiif_out"
@@ -4676,7 +4711,7 @@ for thm in TermStoreCrZE.nonEpochFree_of_storeCrZ0 TermStoreCrZE.VRes_noWord Ter
 done
 
 # --- TermBiiT.lean --------------------------------------------------------------
-# (bufInit rework, items 1+2) the internal BufInitIniT half of the old bufInitIni field, derived
+# The internal BufInitIniT half of the old bufInitIni field, derived
 # from BufInitIniF + PfrG.  (BII) ObligationsF has no bufInitIni field: BufInitIniF is
 # TermBiiF.bufInitIniF_of.
 echo "building TermBiiT.lean ..."
@@ -4795,6 +4830,29 @@ for thm in TermFootNF.ThInvMFQ.mono TermFootNF.ThInvMF_congrN TermFootNF.liftN T
     echo "FAIL: TermFootNF.lean: '#print axioms $thm' missing or non-standard axioms"
     fail=1
   fi
+done
+
+# --- TermFootDevA.lean (device memory creation: build order) ---
+# TermFootDevA: devNew footprint facts, imported by TermFootNG and TermFootNK.
+for m in TermFootDevA; do
+  echo "building $m.lean ..."
+  if ! dva_out=$(leanb "$m" 2>&1); then
+    echo "$dva_out"
+    echo "FAIL: $m.lean does not compile."
+    fail=1
+  fi
+  case "$dva_out" in
+    *"declaration uses"*|*sorryAx*|*ofReduceBool*)
+      echo "FAIL: a $m.lean theorem has a sorry or a native_decide"
+      fail=1 ;;
+  esac
+  for thm in $(sed -n 's/^#print axioms \([^ ]*\).*/\1/p' "$m.lean"); do
+    thm_re=$(printf '%s' "$thm" | sed 's/[][\\.*^$?+(){}|]/\\&/g')
+    if ! echo "${dva_out}" | grep -qE "'([^' ]*\.)?$thm_re' (depends on axioms: \[(propext|Classical\.choice|Quot\.sound)(, (propext|Classical\.choice|Quot\.sound))*\]|does not depend on any axioms)"; then
+      echo "FAIL: $m.lean: '#print axioms $thm' missing or non-standard axioms"
+      fail=1
+    fi
+  done
 done
 
 # --- TermFootNG.lean -----------------------------------------------------
@@ -6635,6 +6693,16 @@ for thm in \
   fi
 done
 
+# widened pool cover / start equivalence modules, built here because the next sections import them
+for m in TermOverCrFG; do
+  echo "building $m.lean ..."
+  if ! o=$(leanb $m 2>&1); then echo "$o"; echo "FAIL: $m.lean does not compile."; fail=1; fi
+  case "$o" in *"declaration uses"*|*sorryAx*|*ofReduceBool*)
+    echo "FAIL: a $m.lean theorem has a sorry or a native_decide"; fail=1 ;; esac
+  pcs_out="$pcs_out
+$o"
+done
+
 # --- TermOverCrWb.lean ----------------------------------------------------------
 # R4 route: new module.
 echo "building TermOverCrWb.lean ..."
@@ -7351,6 +7419,16 @@ for thm in \
     echo "FAIL: TermOwnNF.lean: '#print axioms $thm' missing or non-standard axioms"
     fail=1
   fi
+done
+
+# widened pool cover / start equivalence modules, built here because the next sections import them
+for m in TermGuardGA TermCohNPCore TermPinPoolL TermPinPoolA TermULBr TermPoolFgnCov TermPoolSupp TermHWbRWrap TermWbRUpPin TermUnitKeepC TermReadClsM TermReadCls TermCohNPStep TermCohNPProm TermPredCoh TermKPinA TermGuardAWb TermOwnCOldR TermOwnCGlue TermOwnCPU TermOwnCT TermOwnCPub TermOwnCWpd TermOverCrOwnCommon TermOverCr5D TermOwnCTop TermRiseLoc TermOwnCFul TermPredRdM TermPredRd TermOwnCRead TermOwnCMain TermOverCrA3 TermGuardAOK TermKPinSide TermPredUPin TermDepositA TermHtgG TermFgnCovA TermOverCrPromA; do
+  echo "building $m.lean ..."
+  if ! o=$(leanb $m 2>&1); then echo "$o"; echo "FAIL: $m.lean does not compile."; fail=1; fi
+  case "$o" in *"declaration uses"*|*sorryAx*|*ofReduceBool*)
+    echo "FAIL: a $m.lean theorem has a sorry or a native_decide"; fail=1 ;; esac
+  pcs_out="$pcs_out
+$o"
 done
 
 # --- TermPoolThread.lean --------------------------------------------------------
@@ -8224,7 +8302,7 @@ for thm in \
 done
 
 # --- TermKidLabel.lean ------------------------------------------------
-# (M0) kid-label arithmetic at stride c.n (kidLabel_*, kidFresh).
+# Kid-label arithmetic at stride c.n (kidLabel_*, kidFresh).
 echo "building TermKidLabel.lean ..."
 if ! m0_termkidlabel_out=$(leanb TermKidLabel 2>&1); then
   echo "$m0_termkidlabel_out"
@@ -8237,8 +8315,6 @@ case "$m0_termkidlabel_out" in
     fail=1 ;;
 esac
 for thm in \
-    "TermSys.kidLabel_eq" \
-    "TermSys.kidLabel_cases" \
     "TermSys.kidLabel_of" \
     "TermSys.kidFresh"; do
   if ! echo "$m0_termkidlabel_out" | grep -qE "'$thm' (depends on axioms: \[(propext|Classical\.choice|Quot\.sound)(, (propext|Classical\.choice|Quot\.sound))*\]|does not depend on any axioms)"; then
@@ -8248,7 +8324,7 @@ for thm in \
 done
 
 # --- TermFreshU.lean --------------------------------------------------
-# (M0) FreshU: unborn stripes fresh and unowned; preserved by thread/promise steps, holds at init.
+# FreshU: unborn stripes fresh and unowned; preserved by thread/promise steps, holds at init.
 echo "building TermFreshU.lean ..."
 if ! m0_termfreshu_out=$(leanb TermFreshU 2>&1); then
   echo "$m0_termfreshu_out"
@@ -8268,7 +8344,6 @@ for thm in \
     "TermFreshU.freshU_thread" \
     "TermFreshU.freshU_prom" \
     "TermFreshU.ownZ_mono" \
-    "TermFreshU.freshU_le" \
     "TermFreshU.hD_thread" \
     "TermFreshU.hD_prom" \
     "TermFreshU.freshU_init"; do
@@ -8330,6 +8405,40 @@ for g5m in TermC1Defs TermC1Inv TermC1VR1 AxAll VRb Emb PubPos VRbClosure TvarB 
       echo "FAIL: a $g5m.lean theorem has a sorry"
       fail=1 ;;
   esac
+done
+
+# --- TermSetTh.lean -------------------------------------------------------------
+# (E2, R2z) `sysInvN_setC`: in-place replacement of one thread.
+echo "building TermSetTh.lean ..."
+if ! e2_termsetth_out=$(leanb TermSetTh 2>&1); then
+  echo "$e2_termsetth_out"
+  echo 'FAIL: TermSetTh.lean does not compile.'
+  fail=1
+fi
+case "$e2_termsetth_out" in
+  *"declaration uses"*|*sorryAx*)
+    echo "FAIL: a TermSetTh.lean theorem has a sorry"
+    fail=1 ;;
+esac
+# (E2) TermSetTh: every #print axioms theorem, std axioms only.
+for thm in \
+    "TermSetTh.sysInvN_setC" \
+    "TermSetTh.gOf_setC" \
+    "TermSetTh.setC_get" \
+    "TermSetTh.setC_self" \
+    "TermSetTh.setC_other" \
+    "TermSetTh.Same.st" \
+    "TermSetTh.sc_get" \
+    "TermSetTh.setC_promises" \
+    "TermSetTh.allProms_setC" \
+    "TermSetTh.pSumAt_setC" \
+    "TermSetTh.promAtG_setC" \
+    "TermSetTh.tminG_setC"; do
+  thm_re=$(printf '%s' "$thm" | sed 's/[][\\.*^$?+(){}|]/\\&/g')  # names may contain ? ! etc.
+  if ! echo "${e2_termsetth_out}" | grep -qE "'([^' ]*\.)?$thm_re' (depends on axioms: \[(propext|Classical\.choice|Quot\.sound)(, (propext|Classical\.choice|Quot\.sound))*\]|does not depend on any axioms)"; then
+    echo "FAIL: TermSetTh.lean: '#print axioms $thm' missing or non-standard axioms"
+    fail=1
+  fi
 done
 
 # --- TermMain.lean -----------------------------------------------------------
@@ -8439,7 +8548,7 @@ case "$tlm_out" in
     fail=1 ;;
 esac
 # new theorems of TermLiveMach.lean (extern steps under outstanding promises): std axioms only
-for thm in TermLiveMach.extSteps_setTh; do
+for thm in TermLiveMach.extSteps_setTh TermLiveMach.mstep_Step TermLiveMach.Step_mstep TermLiveMach.mstep_iff_Step; do
   if ! echo "$tlm_out" | grep -qE "'$thm' (depends on axioms: \[(propext|Classical\.choice|Quot\.sound)(, (propext|Classical\.choice|Quot\.sound))*\]|does not depend on any axioms)"; then
     echo "FAIL: TermLiveMach.lean: '#print axioms $thm' missing or non-standard axioms"
     fail=1
@@ -8476,8 +8585,6 @@ for thm in \
     "restrict_sound" \
     "soundX_of_sound" \
     "runX_size_mono" \
-    "runX_cap" \
-    "runX_size_le" \
     "runX_stable" \
     "eventually_restrict" \
     "ev_noGrow" \
@@ -8502,7 +8609,6 @@ for thm in \
     "TermLiveGrow.run_of_restrict" \
     "TermLiveGrow.runX_mem" \
     "TermLiveGrow.runX_coh" \
-    "TermLiveGrow.runX_size_cap" \
     "TermLiveGrow.shift_run" \
     "TermLiveGrow.ev_unshift" \
     "TermLiveGrow.ev_shift" \
@@ -8545,12 +8651,15 @@ esac
 for thm in \
     "spawn_iff" \
     "spawnBy_sound" \
+    "mstepX_StepX" \
+    "StepX_mstepX" \
     "mstepX_iff_StepX" \
-    "reachS_iff_stepsX" \
+    "reachS_stepsX" \
+    "stepsX_size" \
+    "stepsXN_reachS" \
     "machineX_sound" \
     "restrict_machineX" \
     "machineX_size_mono" \
-    "machineX_size_cap" \
     "machineX_ev_spawnFree" \
     "machineX_eventually_machine" \
     "TermLiveX.spawnS_coh" \
@@ -8607,7 +8716,6 @@ case "$b2_termlivem0_out" in
 esac
 # (2b) TermLiveM0: every #print axioms theorem, std axioms only.
 for thm in \
-    "TermLiveGrow.machine_cap" \
     "TermLiveGrow.machine_soundX"; do
   thm_re=$(printf '%s' "$thm" | sed 's/[][\\.*^$?+(){}|]/\\&/g')  # names may contain ? ! etc.
   if ! echo "${b2_termlivem0_out}" | grep -qE "'([^' ]*\.)?$thm_re' (depends on axioms: \[(propext|Classical\.choice|Quot\.sound)(, (propext|Classical\.choice|Quot\.sound))*\]|does not depend on any axioms)"; then
@@ -8631,10 +8739,9 @@ case "$b2_termlivexm0_out" in
 esac
 # (2b) TermLiveXM0: every #print axioms theorem, std axioms only.
 for thm in \
-    "spawnCfg_cap" \
-    "mstepX_cap" \
     "machineXC_sound" \
-    "reachS_iff_stepsXC"; do
+    "reachS_stepsXC" \
+    "stepsXN_reachSC"; do
   thm_re=$(printf '%s' "$thm" | sed 's/[][\\.*^$?+(){}|]/\\&/g')  # names may contain ? ! etc.
   if ! echo "${b2_termlivexm0_out}" | grep -qE "'([^' ]*\.)?$thm_re' (depends on axioms: \[(propext|Classical\.choice|Quot\.sound)(, (propext|Classical\.choice|Quot\.sound))*\]|does not depend on any axioms)"; then
     echo "FAIL: TermLiveXM0.lean: '#print axioms $thm' missing or non-standard axioms"
@@ -8691,7 +8798,7 @@ case "$g266_spph_out" in
     fail=1 ;;
 esac
 
-# (M0) new lemmas of TermSpawnPh.lean: std axioms only
+# New lemmas of TermSpawnPh.lean (label striping): std axioms only
 for thm in "TermSpawnSim.phantC_n"; do
   if ! echo "$g266_spph_out" | grep -qE "'$thm' (depends on axioms: \[(propext|Classical\.choice|Quot\.sound)(, (propext|Classical\.choice|Quot\.sound))*\]|does not depend on any axioms)"; then
     echo "FAIL: TermSpawnPh.lean: '#print axioms $thm' missing or non-standard axioms"
@@ -8814,8 +8921,8 @@ for thm in TermSpawn.sysInvN_spawnS TermSpawn.thSys_kid TermSpawn.thSys_child0; 
   fi
 done
 
-# (M0) new lemmas of TermSpawn.lean: std axioms only
-for thm in "TermSpawn.spawnS_n" "TermSpawn.spawnS_lbase_n1" "TermSpawn.kidP" "TermSpawn.gFreshL_of_X" "TermSpawn.kidG" "TermSpawn.kidOwn"; do
+# New lemmas of TermSpawn.lean (label striping): std axioms only
+for thm in "TermSpawn.kidP" "TermSpawn.gFreshL_of_X" "TermSpawn.kidG" "TermSpawn.kidOwn"; do
   if ! echo "$g266_spawn_out" | grep -qE "'$thm' (depends on axioms: \[(propext|Classical\.choice|Quot\.sound)(, (propext|Classical\.choice|Quot\.sound))*\]|does not depend on any axioms)"; then
     echo "FAIL: TermSpawn.lean: '#print axioms $thm' missing or non-standard axioms"
     fail=1
@@ -9017,6 +9124,45 @@ for thm in \
   thm_re=$(printf '%s' "$thm" | sed 's/[][\\.*^$?+(){}|]/\\&/g')  # names may contain ? ! etc.
   if ! echo "${b2_termspawnmid_out}" | grep -qE "'([^' ]*\.)?$thm_re' (depends on axioms: \[(propext|Classical\.choice|Quot\.sound)(, (propext|Classical\.choice|Quot\.sound))*\]|does not depend on any axioms)"; then
     echo "FAIL: TermSpawnMid.lean: '#print axioms $thm' missing or non-standard axioms"
+    fail=1
+  fi
+done
+
+# --- TermLblOwn.lean ---------------------------------------------------------
+# Thread labels: every label a thread allocates lies in its own label block
+# above the code base; the main thread's first label is the code base.
+echo "building TermLblOwn.lean ..."
+if ! tlblown_out=$(leanb TermLblOwn 2>&1); then
+  echo "$tlblown_out"
+  echo 'FAIL: TermLblOwn.lean does not compile: the thread-label facts no longer go through.'
+  fail=1
+fi
+case "$tlblown_out" in
+  *"declaration uses"*|*sorryAx*)
+    echo "FAIL: a TermLblOwn.lean theorem has a sorry"
+    fail=1 ;;
+esac
+for thm in \
+    "step_lbase" \
+    "trustedStep_lbase" \
+    "stepsE_lbase" \
+    "freshIn_own" \
+    "run_label_own" \
+    "freshLabel_zero_zero" \
+    "freshLabel_main" \
+    "run_label_ge" \
+    "freshLabel_main_of" \
+    "withCodeBase_lbase" \
+    "threadStep_new_label" \
+    "run_new_label" \
+    "allPromLt_step" \
+    "allPromLt_trusted" \
+    "allPromLt_ext" \
+    "run_promLt" \
+    "run_new_label0"; do
+  thm_re=$(printf '%s' "$thm" | sed 's/[][\\.*^$?+(){}|]/\\&/g')
+  if ! echo "${tlblown_out}" | grep -qE "'([^' ]*\.)?$thm_re' (depends on axioms: \[(propext|Classical\.choice|Quot\.sound)(, (propext|Classical\.choice|Quot\.sound))*\]|does not depend on any axioms)"; then
+    echo "FAIL: TermLblOwn.lean (hygiene): '#print axioms $thm' missing or non-standard axioms"
     fail=1
   fi
 done
@@ -9397,40 +9543,6 @@ for thm in \
   fi
 done
 
-# --- TermSetTh.lean -------------------------------------------------------------
-# (E2, R2z) `sysInvN_setC`: in-place replacement of one thread.
-echo "building TermSetTh.lean ..."
-if ! e2_termsetth_out=$(leanb TermSetTh 2>&1); then
-  echo "$e2_termsetth_out"
-  echo 'FAIL: TermSetTh.lean does not compile.'
-  fail=1
-fi
-case "$e2_termsetth_out" in
-  *"declaration uses"*|*sorryAx*)
-    echo "FAIL: a TermSetTh.lean theorem has a sorry"
-    fail=1 ;;
-esac
-# (E2) TermSetTh: every #print axioms theorem, std axioms only.
-for thm in \
-    "TermSetTh.sysInvN_setC" \
-    "TermSetTh.gOf_setC" \
-    "TermSetTh.setC_get" \
-    "TermSetTh.setC_self" \
-    "TermSetTh.setC_other" \
-    "TermSetTh.Same.st" \
-    "TermSetTh.sc_get" \
-    "TermSetTh.setC_promises" \
-    "TermSetTh.allProms_setC" \
-    "TermSetTh.pSumAt_setC" \
-    "TermSetTh.promAtG_setC" \
-    "TermSetTh.tminG_setC"; do
-  thm_re=$(printf '%s' "$thm" | sed 's/[][\\.*^$?+(){}|]/\\&/g')  # names may contain ? ! etc.
-  if ! echo "${e2_termsetth_out}" | grep -qE "'([^' ]*\.)?$thm_re' (depends on axioms: \[(propext|Classical\.choice|Quot\.sound)(, (propext|Classical\.choice|Quot\.sound))*\]|does not depend on any axioms)"; then
-    echo "FAIL: TermSetTh.lean: '#print axioms $thm' missing or non-standard axioms"
-    fail=1
-  fi
-done
-
 # --- TermBoxG.lean --------------------------------------------------------------
 # (E2, R2z) `sysInvN_box`: the system invariant survives the box allocation.
 echo "building TermBoxG.lean ..."
@@ -9581,7 +9693,7 @@ for thm in \
 done
 
 # --- TermSpawnMidM0.lean ----------------------------------------------
-# (2b) spawn mid on M0.
+# (2b) spawn mid at the constant stripe width.
 echo "building TermSpawnMidM0.lean ..."
 if ! b2_termspawnmidm0_out=$(leanb TermSpawnMidM0 2>&1); then
   echo "$b2_termspawnmidm0_out"
@@ -9601,7 +9713,6 @@ for thm in \
     "TermSpawnMid.sysInvN_spawnStepW" \
     "TermSpawnMid.spawnTy_of_sysInvN" \
     "TermSpawnMid.sysInvN_spawnArm" \
-    "TermSpawnMid.StepsG.cap_eq" \
     "TermSpawnMid.gOf_spawnT"; do
   thm_re=$(printf '%s' "$thm" | sed 's/[][\\.*^$?+(){}|]/\\&/g')  # names may contain ? ! etc.
   if ! echo "${b2_termspawnmidm0_out}" | grep -qE "'([^' ]*\.)?$thm_re' (depends on axioms: \[(propext|Classical\.choice|Quot\.sound)(, (propext|Classical\.choice|Quot\.sound))*\]|does not depend on any axioms)"; then
@@ -9848,8 +9959,6 @@ for thm in \
     "ExtArmZ.spLeafArms_ext" \
     "ExtArmZ.SpLeafArms.or" \
     "ExtArmZ.spLeafArms_em0" \
-    "ExtArmZ.Ext.cap_eq" \
-    "ExtArmZ.stepsE_cap_eq" \
     "ExtArmZ.step_trace" \
     "ExtArmZ.spawn_trace" \
     "ExtArmZ.trace_mono" \
@@ -10038,6 +10147,27 @@ else
   fi
 fi
 
+# --- SceSyntax.lean (the window syntax for the sce front end) -----------------
+# The core parser and printer with the window forms added; USyntax reads types and the window operations
+# through it, so it is built before USyntax.
+echo "building SceSyntax.lean ..."
+if ! scesyn_out=$(leanb SceSyntax 2>&1); then
+  echo "$scesyn_out"
+  echo 'FAIL: SceSyntax.lean does not compile.'
+  fail=1
+fi
+
+# --- MoveATest.lean ----------------------------------------------------------
+# `nameI` on a plain Int (a fresh index, no fact) and the index comparison
+# `iflt a < b as x` (bounds n and n + 1): a driver-shaped program is accepted,
+# and the off-by-one indexes and other bound shapes are each refused for their reason.
+echo "building MoveATest.lean ..."
+if ! ma_out=$(leanb MoveATest 2>&1); then
+  echo "$ma_out"
+  echo 'FAIL: MoveATest.lean: a nameI/iflt guard failed.'
+  fail=1
+fi
+
 # --- UnElab.lean, USyntax.lean, USyntaxTest.lean (UnElab M1) -----------------
 # UnElab: the non-ANF surface language.  UnElab.lean is the AST and its elaboration to the core
 # language (ANF with temporaries «%k»; elabT ∘ embed = id); USyntax.lean the .u/.i parser (a copy of Syntax's
@@ -10068,14 +10198,8 @@ if ! usyn_out=$(leanb USyntax 2>&1); then
   echo "$usyn_out"
   echo 'FAIL: USyntax.lean does not compile.'
   fail=1
-else
-  echo "building USyntaxTest.lean ..."
-  if ! usynt_out=$(leanb USyntaxTest 2>&1); then
-    echo "$usynt_out"
-    echo 'FAIL: USyntaxTest.lean: an UnElab parser guard failed.'
-    fail=1
-  fi
 fi
+# (USyntaxTest.lean is built after the windows modules: its window tests import them and SceRun.)
 
 # --- UCheck.lean, UHygiene.lean, UDiag.lean (UnElab M2) -------------------------
 # UCheck: UnElab's typing checkU and T1 (checkU p cx k e = check p cx (elabT k e); checkProgU U = checkProg
@@ -10129,26 +10253,6 @@ case "$udiag_out" in
     echo "FAIL: a UDiag.lean theorem has a sorry or a native_decide"
     fail=1 ;;
 esac
-
-# --- Doc.lean -------------------------------------------------------------------
-# Doc.lean: the helpers for checked CoreLang documents, with their own guards.
-# Only Doc.lean itself is built here.
-docs_built=0
-echo "building Doc.lean ..."
-if ! doc_out=$(leanb Doc 2>&1); then
-  echo "$doc_out"
-  echo 'FAIL: Doc.lean: a documentation helper guard failed.'
-  fail=1
-else
-  echo "building DocU.lean ..."
-  if ! docu_out=$(leanb DocU 2>&1); then
-    echo "$docu_out"
-    echo 'FAIL: DocU.lean (cldoc support for syntax=u) does not compile.'
-    fail=1
-  else
-    docs_built=1
-  fi
-fi
 
 # Deliberately no count here: this grep asserts *0 failing*, and item 28 is
 # what pins the size of the suite -- against the herd7 row counts and every
@@ -11694,14 +11798,6 @@ for thm in \
   fi
 done
 for thm in \
-    "TermSpawnMid.Spawn.cap_eq"; do
-  thm_re=$(printf '%s' "$thm" | sed 's/[][\\.*^$?+(){}|]/\\&/g')
-  if ! echo "${b2_termspawnmidm0_out}" | grep -qE "'([^' ]*\.)?$thm_re' (depends on axioms: \[(propext|Classical\.choice|Quot\.sound)(, (propext|Classical\.choice|Quot\.sound))*\]|does not depend on any axioms)"; then
-    echo "FAIL: TermSpawnMidM0.lean (hygiene): '#print axioms $thm' missing or non-standard axioms"
-    fail=1
-  fi
-done
-for thm in \
     "TermSpawn.ownLive_grow"; do
   thm_re=$(printf '%s' "$thm" | sed 's/[][\\.*^$?+(){}|]/\\&/g')
   if ! echo "${b2_termspawnstarto_out}" | grep -qE "'([^' ]*\.)?$thm_re' (depends on axioms: \[(propext|Classical\.choice|Quot\.sound)(, (propext|Classical\.choice|Quot\.sound))*\]|does not depend on any axioms)"; then
@@ -12675,9 +12771,8 @@ for thm in \
 done
 
 # --- TermC1*.lean (G2, region c1) ---------------------------
-# Temporary parallel copies of checkW/drf/ModeOK/noOR/PubCpl/PlantEdge/PubWinTN under new names;
-# nothing switches.  TermC1Guards' #guard lines are the c1 guards and the 51-site census.
-# Deleted (with these modules) when the new definitions replace the old ones.
+# Copies of checkW/drf/ModeOK/noOR/PubCpl/PlantEdge/PubWinTN under new names (the c1 forms); no
+# existing definition changes.  TermC1Guards' #guard lines are the c1 guards and the 51-site census.
 echo "building TermC1Defs.lean ..."
 if ! c1_termc1defs_out=$(leanb TermC1Defs 2>&1); then
   echo "$c1_termc1defs_out"
@@ -13720,6 +13815,98 @@ for thm in \
   fi
 done
 
+# --- TermStartDI.lean, DmaRingI.lean, DmaRingLit.lean, DmaRingZ2.lean, DmaRingLitB.lean, DmaRingIL.lean
+# Device start with spawnI: the boardI finals, the ring under BoardOKI, the literal ring's kernel-checked
+# BoardOKI and its premise-free ring theorem. Building DmaRingLit
+# runs its #guard that the literal ring equals the parsed ring: a failing #guard fails the build here.
+for m in TermStartDI DmaRingI DmaRingLit DmaRingZ2 DmaRingLitB DmaRingIL; do
+  echo "building $m.lean ..."
+  if ! dai_out=$(leanb "$m" 2>&1); then
+    echo "$dai_out"
+    echo "FAIL: $m.lean does not compile."
+    fail=1
+  fi
+  case "$dai_out" in
+    *"declaration uses"*|*sorryAx*|*ofReduceBool*)
+      echo "FAIL: a $m.lean theorem has a sorry or a native_decide"
+      fail=1 ;;
+  esac
+  # every #print axioms of the file: std axioms only
+  for thm in $(sed -n 's/^#print axioms \([^ ]*\).*/\1/p' "$m.lean"); do
+    thm_re=$(printf '%s' "$thm" | sed 's/[][\\.*^$?+(){}|]/\\&/g')
+    if ! echo "${dai_out}" | grep -qE "'([^' ]*\.)?$thm_re' (depends on axioms: \[(propext|Classical\.choice|Quot\.sound)(, (propext|Classical\.choice|Quot\.sound))*\]|does not depend on any axioms)"; then
+      echo "FAIL: $m.lean: '#print axioms $thm' missing or non-standard axioms"
+      fail=1
+    fi
+  done
+done
+for thm in TermStartDI.token_unique_net_boardI TermStartDI.token_unique_final_boardI TermStartDI.machine_tokens_main_boardI TermStartDI.reachable_typed_boardI DmaRingI.dma_ring_tokens_unique_netI DmaRingZ2.ringLit_boardOKI DmaRingIL.dma_ring_tokens_unique_netI_lit; do
+  case " $(cat TermStartDI.lean DmaRingI.lean DmaRingZ2.lean DmaRingIL.lean | sed -n 's/^#print axioms \([^ ]*\).*/\1/p' | tr '\n' ' ') " in
+    *" $thm "*) ;;
+    *) echo "FAIL: registered final $thm has no #print axioms line"; fail=1 ;;
+  esac
+done
+
+# --- DevReduce.lean, DevBoard.lean
+# (Dev) The nDev = 0 reductions of the device clauses, and a concrete board with one device present (a Dev and a
+# Reg handle among the start words): its BoardOK and InitShapeD, kernel-checked, and token_unique_net_board for it.
+for m in DevReduce DevBoard; do
+  echo "building $m.lean ..."
+  if ! dv_out=$(leanb "$m" 2>&1); then
+    echo "$dv_out"
+    echo "FAIL: $m.lean does not compile."
+    fail=1
+  fi
+  case "$dv_out" in
+    *"declaration uses"*|*sorryAx*|*ofReduceBool*)
+      echo "FAIL: a $m.lean theorem has a sorry or a native_decide"
+      fail=1 ;;
+  esac
+  # every #print axioms of the file: std axioms only
+  for thm in $(sed -n 's/^#print axioms \([^ ]*\).*/\1/p' "$m.lean"); do
+    thm_re=$(printf '%s' "$thm" | sed 's/[][\\.*^$?+(){}|]/\\&/g')
+    if ! echo "${dv_out}" | grep -qE "'([^' ]*\.)?$thm_re' (depends on axioms: \[(propext|Classical\.choice|Quot\.sound)(, (propext|Classical\.choice|Quot\.sound))*\]|does not depend on any axioms)"; then
+      echo "FAIL: $m.lean: '#print axioms $thm' missing or non-standard axioms"
+      fail=1
+    fi
+  done
+done
+for thm in DevBoard.devBoard_ok DevBoard.devBoard_initShape DevBoard.dev_tokens_unique_net; do
+  case " $(sed -n 's/^#print axioms \([^ ]*\).*/\1/p' DevBoard.lean | tr '\n' ' ') " in
+    *" $thm "*) ;;
+    *) echo "FAIL: registered final $thm has no #print axioms line"; fail=1 ;;
+  esac
+done
+
+# --- Doc.lean -------------------------------------------------------------------
+# Doc.lean: the helpers for checked CoreLang documents, with their own guards.
+# The documents are not part of this distribution: Doc.lean and DocU.lean
+# are built here, and the document tool is tested on its own test files.
+docs_built=0
+echo "building Doc.lean ..."
+if ! doc_out=$(leanb Doc 2>&1); then
+  echo "$doc_out"
+  echo 'FAIL: Doc.lean: a documentation helper guard failed.'
+  fail=1
+else
+  echo "building DocU.lean ..."
+  if ! docu_out=$(leanb DocU 2>&1); then
+    echo "$docu_out"
+    echo 'FAIL: DocU.lean (cldoc support for syntax=u) does not compile.'
+    fail=1
+  else
+    docs_built=1
+  fi
+  # And the other direction: broken documents must fail, at the right lines.
+  if ! neg_out=$(WM_BUILD="$BUILD" WM_LEAN="$LEAN" tools/test-cldoc.sh 2>&1); then
+    echo "$neg_out"
+    echo 'FAIL: tools/cldoc-tests/: cldoc no longer reports a broken document as expected.'
+    fail=1
+  else
+    echo "$neg_out" | tail -n 1
+  fi
+fi
+
 # --- TermProgressDefs.lean ------------------------------------------------------
 # Progress vocabulary: StuckWhy, SpawnBy, ExtBy, MovesBy.
 echo "building TermProgressDefs.lean ..."
@@ -13744,7 +13931,7 @@ for thm in \
 done
 
 # --- TermProgress.lean ----------------------------------------------------------
-# (item 36) per-thread progress on EM0 runs (progress_main), its sharpness (stuck_sharp), configuration level (progress_main_cfg); guarded headlines (tools/premises).
+# Per-thread progress on EM0 runs (progress_main), its sharpness (stuck_sharp), configuration level (progress_main_cfg); guarded headlines (tools/premises).
 echo "building TermProgress.lean ..."
 if ! i36_prog_out=$(leanb TermProgress 2>&1); then
   echo "$i36_prog_out"
@@ -13777,7 +13964,7 @@ for thm in \
 done
 
 # --- TermLiveProv.lean ----------------------------------------------------------
-# (item 37) protocols a program names; provenance along EM0 runs (S2).
+# Protocols a program names; provenance along EM0 runs (S2).
 echo "building TermLiveProv.lean ..."
 if ! l37_prov_out=$(leanb TermLiveProv 2>&1); then
   echo "$l37_prov_out"
@@ -13804,7 +13991,7 @@ for thm in \
 done
 
 # --- TermLiveMachE.lean ---------------------------------------------------------
-# (item 37) machineE: the liveness machine with extern and spawn moves (S0).
+# machineE: the liveness machine with extern and spawn moves (S0).
 echo "building TermLiveMachE.lean ..."
 if ! l37_mache_out=$(leanb TermLiveMachE 2>&1); then
   echo "$l37_mache_out"
@@ -13827,9 +14014,42 @@ for thm in \
   fi
 done
 
+# widened pool cover / start equivalence modules, built here because the next sections import them
+for m in TermGuardAStart TermStartEquiv; do
+  echo "building $m.lean ..."
+  if ! o=$(leanb $m 2>&1); then echo "$o"; echo "FAIL: $m.lean does not compile."; fail=1; fi
+  case "$o" in *"declaration uses"*|*sorryAx*|*ofReduceBool*)
+    echo "FAIL: a $m.lean theorem has a sorry or a native_decide"; fail=1 ;; esac
+  pcs_out="$pcs_out
+$o"
+done
+
+# --- TermLiveCert.lean, TermLiveMachH.lean (device memory creation: build order) ---
+# TermLiveCert (the certificate checker; moved here from the item-38 loop below) and TermLiveMachH (machineH run facts), imported by TermLiveL3.
+for m in TermLiveCert TermLiveMachH; do
+  echo "building $m.lean ..."
+  if ! dvh_out=$(leanb "$m" 2>&1); then
+    echo "$dvh_out"
+    echo "FAIL: $m.lean does not compile."
+    fail=1
+  fi
+  case "$dvh_out" in
+    *"declaration uses"*|*sorryAx*|*ofReduceBool*)
+      echo "FAIL: a $m.lean theorem has a sorry or a native_decide"
+      fail=1 ;;
+  esac
+  for thm in $(sed -n 's/^#print axioms \([^ ]*\).*/\1/p' "$m.lean"); do
+    thm_re=$(printf '%s' "$thm" | sed 's/[][\\.*^$?+(){}|]/\\&/g')
+    if ! echo "${dvh_out}" | grep -qE "'([^' ]*\.)?$thm_re' (depends on axioms: \[(propext|Classical\.choice|Quot\.sound)(, (propext|Classical\.choice|Quot\.sound))*\]|does not depend on any axioms)"; then
+      echo "FAIL: $m.lean: '#print axioms $thm' missing or non-standard axioms"
+      fail=1
+    fi
+  done
+done
+
 # --- TermLiveL3.lean ------------------------------------------------------------
-# (item 37) setting, start provenance (wrapper, scenarios), hold view (S3, S7).
-# (item 37) inversion at a touched word; TouchesW/InducedW; the robust-branch theorems (S4, S5).
+# Setting, start provenance (wrapper, scenarios), hold view (S3, S7).
+# Inversion at a touched word; TouchesW/InducedW; the robust-branch theorems (S4, S5).
 echo "building TermLiveL3.lean ..."
 if ! l37_l3_out=$(leanb TermLiveL3 2>&1); then
   echo "$l37_l3_out"
@@ -13872,15 +14092,15 @@ for thm in \
 done
 
 # --- TermLiveCert*.lean ---------------------------------------------------------
-# (item 38 v1) certificate-checked liveness completeness on machineE (promise-free runs, POR off):
+# Certificate-checked liveness completeness on machineE (promise-free runs, POR off):
 # TermLiveCert (the checker `check` and its definitions), TermLiveCertMoves/Key (movesPF = machineE thread moves;
 # cfgKey/canon), TermLiveCertRun (no_livelock_of_check (FairS), no_livelock_of_check_fair, reach_of_check,
 # outcome_of_check, terminates_of_check), TermLiveCertScen (cfgCoh_scenario: a ScenarioStartK start is coherent),
 # TermLiveCertGen (the UNTRUSTED generator certOf; its #guards are compiled evaluation, no theorem uses them).
-# TermLiveCertJoin (item 38 wiring): the kernel side of sce's certificate files -- check_intro (check from its
+# TermLiveCertJoin: the kernel side of sce's certificate files -- check_intro (check from its
 # node ranges), all_range_join, the noSpawnB/noStuckB range intros, and the *At statements at a ScenarioStartK
 # start of the same key (scenario forms of the frozen theorems above).
-for l38_m in TermLiveCert TermLiveCertMoves TermLiveCertKey TermLiveCertRun TermLiveCertScen TermLiveCertGen TermLiveCertJoin; do
+for l38_m in TermLiveCertMoves TermLiveCertKey TermLiveCertRun TermLiveCertScen TermLiveCertGen TermLiveCertJoin; do
   echo "building $l38_m.lean ..."
   if ! l38_out=$(leanb "$l38_m" 2>&1); then
     echo "$l38_out"
@@ -13938,8 +14158,40 @@ for thm in \
   fi
 done
 
+# --- DevOwn.lean, DevOwnWit.lean, DevOwnWitI.lean
+# (Dev) Device ownership at indexed register access (mmioD_own_device: at every reachable configuration of a device
+# start, an mmioRD/mmioWD argument is a device label's word and a register the board assigns to that label), and its
+# non-vacuity witness (a checked device program, its BoardOK, a concrete run to an mmioRD and an mmioWD, and the theorem
+# applied there; the checker refuses a device handle paired with another package's register; DevOwnWitI: the same at the spawnI start).
+for m in DevOwn DevOwnWit DevOwnWitI; do
+  echo "building $m.lean ..."
+  if ! dow_out=$(leanb "$m" 2>&1); then
+    echo "$dow_out"
+    echo "FAIL: $m.lean does not compile."
+    fail=1
+  fi
+  case "$dow_out" in
+    *"declaration uses"*|*sorryAx*|*ofReduceBool*)
+      echo "FAIL: a $m.lean theorem has a sorry or a native_decide"
+      fail=1 ;;
+  esac
+  for thm in $(sed -n 's/^#print axioms \([^ ]*\).*/\1/p' "$m.lean"); do
+    thm_re=$(printf '%s' "$thm" | sed 's/[][\\.*^$?+(){}|]/\\&/g')
+    if ! echo "${dow_out}" | grep -qE "'([^' ]*\.)?$thm_re' (depends on axioms: \[(propext|Classical\.choice|Quot\.sound)(, (propext|Classical\.choice|Quot\.sound))*\]|does not depend on any axioms)"; then
+      echo "FAIL: $m.lean: '#print axioms $thm' missing or non-standard axioms"
+      fail=1
+    fi
+  done
+done
+for thm in DevOwn.mmioD_own_device_of_init DevOwn.mmioD_own_device DevOwn.mmioD_own_deviceI DevOwnWit.own_at_c4 DevOwnWit.own_at_c8 DevOwnWitI.own_at_c4I; do
+  case " $(cat DevOwn.lean DevOwnWit.lean DevOwnWitI.lean | sed -n 's/^#print axioms \([^ ]*\).*/\1/p' | tr '\n' ' ') " in
+    *" $thm "*) ;;
+    *) echo "FAIL: registered final $thm has no #print axioms line"; fail=1 ;;
+  esac
+done
+
 # --- TermLiveC2.lean ------------------------------------------------------------
-# (item 15 C) the held branch for protocol pairs: HeldBy2 (both latest values of the pair form a held
+# The held branch for protocol pairs: HeldBy2 (both latest values of the pair form a held
 # state), the pair C2 (pair_new_holder: only the holder appends at b or b.next), held2_latest_const,
 # forced_wait_held2_thm (PromFreeFrom: a run restriction, not a fairness condition).
 echo "building TermLiveC2.lean ..."
@@ -13974,7 +14226,7 @@ for thm in \
 done
 
 # --- TermLiveG3.lean ------------------------------------------------------------
-# (item 15 C) the held branch, critical-section form: a thread crashed anywhere on a straight-line path to
+# The held branch, critical-section form: a thread crashed anywhere on a straight-line path to
 # its token release store (TokPath, scope 1) or to `call f (pair mv tk)` of an unlockD-shaped f (TokPathCall,
 # scope 2) is the holder, so every thread that keeps touching the word is stuck.  Seqlock, mutex and lockD/incrD
 # instances.  Reachability open; cas->ret window not covered; no ticket-lock instance.
@@ -14004,6 +14256,39 @@ for thm in \
 done
 
 
+# --- S4OwnSteps.lean -------------------------------------------------------------------------
+# a thread's own moves in a run; S4Own and S4Handler below import it.
+echo "building S4OwnSteps.lean ..."
+if ! o=$(leanb S4OwnSteps 2>&1); then echo "$o"; echo "FAIL: S4OwnSteps.lean does not compile."; fail=1; fi
+case "$o" in *"declaration uses"*|*sorryAx*|*ofReduceBool*)
+  echo "FAIL: a S4OwnSteps.lean theorem has a sorry or a native_decide"; fail=1 ;; esac
+
+# --- S4*.lean: restricted functions -------------------------------------------------------------------
+# the fuel bound (handler_fuel: an invocation of a restricted function takes at most its fuel in own moves), the frame
+# corollary handler_depth, its checked-program form handler_fuel_of_check, and a kernel-checked run on which every premise
+# of handler_fuel holds (S4Wit); the shipped starts (startW/startD/startDI) satisfy its start condition (S4StartLem).
+s4_out=""
+for m in S4Core S4Base S4SlN S4SlO S4SlP S4ArgDefs S4SlQ S4SlR S4Inv S4Call S4Start S4Loop S4Arg S4Split S4Own S4RunRE S4GQRun RCoarse RSkel RSkelCs RSkelEval RSkelOp RSkelSt RSkelChild RSkelBr RSkelBr2 RSkelBr3 RSkelLet RArm S4Fuel RBinders S4NoAlloc S4Handler S4Entry S4Wit S4OfCheck S4StartLem S4StartEntry S4Completes S4CompletesWit S1Guard; do
+  echo "building $m.lean ..."
+  if ! o=$(leanb $m 2>&1); then echo "$o"; echo "FAIL: $m.lean does not compile."; fail=1; fi
+  case "$o" in *"declaration uses"*|*sorryAx*|*ofReduceBool*)
+    echo "FAIL: a $m.lean theorem has a sorry or a native_decide"; fail=1 ;; esac
+  s4_out="$s4_out
+$o"
+done
+for thm in "HandlerS4.handler_fuel" "HandlerS4.handler_fuel_of_check" "HandlerS4.handler_depth" "S4WitR.runNonVacuous_pW" \
+    "HandlerS4.handler_noalloc" "HandlerS4.handler_noalloc_tail" "HandlerS4.handler_noalloc_start" \
+    "HandlerS4.handler_noalloc_spawn" "S4Fuel.binders_ok_of_checkProg" \
+    "S4Wit.witness" "TermSound.noLoopFn_of_checked" "TermSound.startCallsOK_startW_of_check" \
+    "TermSound.startCallsOK_startD_of_check" "TermSound.startCallsOK_startDI_of_check" \
+    "TermSound.startCallsOK_of_entry_of_check" "HandlerS4.handler_completes" "HandlerS4.handler_completes_of_check" \
+    "HandlerCompletesWit.premises" "HandlerCompletesWit.completes_applies"; do
+  thm_re=$(printf '%s' "$thm" | sed 's/[][\\.*^$?+(){}|]/\\&/g')
+  if ! echo "${s4_out}" | grep -qE "'([^' ]*\.)?$thm_re' (depends on axioms: \[(propext|Classical\.choice|Quot\.sound)(, (propext|Classical\.choice|Quot\.sound))*\]|does not depend on any axioms)"; then
+    echo "FAIL: S4: '#print axioms $thm' missing or non-standard axioms"; fail=1
+  fi
+done
+
 # --- SceText, SceCli, SceLive, SceProof, SceRun, SceTest, tools/sce (UnElab M3a, M3b, M3d) -----------
 # sce, the UnElab front end.  SceRun.run is the whole command as a pure function (imports with
 # -I and .i over .u, cycles, duplicates, UDiag's diagnostics, the whole-program check, emission re-parsed and
@@ -14016,7 +14301,7 @@ done
 # SceProof (M3d): the liveness instance behind `live def` (TermLiveL3's theorems under the decidable robust
 # premise robustOK); sce prints it for every live def whose start wrapper checks and --live-proof writes and
 # builds it (tools/test-sce.sh builds one).  This step runs after TermLiveL3, which SceProof imports.
-# SceCertK, SceCert (item 38): liveness certificates -- mode A (TermLiveCert.check by compiled evaluation, the
+# SceCertK, SceCert: liveness certificates -- mode A (TermLiveCert.check by compiled evaluation, the
 # report lines and refusals) and the texts of the root.cert/ files --live-proof writes; SceCertK holds the ToExpr
 # instances and the #sce_start/#sce_cert commands those files run.  Nothing in them is trusted: the files are
 # re-checked by the kernel (TermLiveCertJoin).  tools/test-sce.sh builds one certificate end to end.
@@ -14051,6 +14336,64 @@ for m in SceText SceCli SceFront SceLive SceProof SceCertK SceCert SceRun; do
     done
   fi
 done
+# --- the front end's import closure ------------------------------------------
+# A client that links the front end (SceFront) into its own executable imports
+# exactly these modules and declares its own `main`.  So the closure must stay
+# this set (in particular, it must not reach the term layer, whose machine
+# module declares the root `main`), and none of its modules may declare a root
+# `main`.  Computed from the `import` lines; in the landed layout the modules
+# sit one directory up, with imports prefixed `WeakCore.`, which is dropped.
+echo "checking the front end's import closure ..."
+if ! fe_out=$(python3 - <<'EOF' 2>&1
+import os, re, sys
+want = {'CoreLang', 'CoreTerm', 'Scope', 'Syntax', 'TermWrapDefs', 'TermScopeDefs', 'TermScopeW',
+        'SceText', 'SceCli', 'UnElab', 'USyntax', 'UCheck', 'UDiag', 'SceFront', 'SceSyntax'}
+root = '.' if os.path.exists('SceFront.lean') else '..'
+def name(m):
+    return m[len('WeakCore.'):] if m.startswith('WeakCore.') else m
+def path(m):
+    return os.path.join(root, m + '.lean')
+def strip(t):
+    # drop comments (block comments nest)
+    out, i, d = [], 0, 0
+    while i < len(t):
+        if t.startswith('/-', i): d += 1; i += 2
+        elif d and t.startswith('-/', i): d -= 1; i += 2
+        elif d: i += 1
+        elif t.startswith('--', i):
+            j = t.find('\n', i); i = len(t) if j < 0 else j
+        else: out.append(t[i]); i += 1
+    return ''.join(out)
+seen, todo = set(), ['SceFront']
+while todo:
+    m = todo.pop()
+    if m in seen or not os.path.exists(path(m)):
+        continue
+    seen.add(m)
+    todo += [name(x) for x in re.findall(r'^import\s+(\S+)', open(path(m), encoding='utf-8').read(), re.M)]
+bad = []
+if seen != want:
+    bad.append(f'front-end closure changed: added {sorted(seen - want)}, missing {sorted(want - seen)}')
+for m in sorted(seen & want):
+    depth = 0
+    for l in strip(open(path(m), encoding='utf-8').read()).split('\n'):
+        s = l.strip()
+        if re.match(r'(namespace|section|noncomputable section|mutual)\b', s):
+            depth += 1
+        elif re.match(r'end\b', s):
+            depth = max(0, depth - 1)
+        if re.match(r'(@\[[^\]]*\]\s*)?((private|protected|partial|unsafe|noncomputable)\s+)*def\s+(_root_\.)?main\b', s) \
+                and (depth == 0 or '_root_.main' in s):
+            bad.append(f'front-end module {m} declares a root-level main')
+for b in bad:
+    print(b)
+sys.exit(1 if bad else 0)
+EOF
+); then
+  echo "$fe_out" | sed 's/^/FAIL: /'
+  fail=1
+fi
+
 echo "building SceTest.lean ..."
 if ! scet_out=$(leanr SceTest.lean 2>&1); then
   echo "$scet_out"
@@ -14065,7 +14408,27 @@ if ! tsce_out=$(WM_BUILD="$BUILD" WM_LEAN="$LEAN" tools/test-sce.sh 2>&1); then
 else
   echo "$tsce_out" | tail -1
 fi
-echo "cldoc cert: not part of this distribution"
+echo "running tools/cldoc-tests/cert/ ..."
+cert_tmp=$(mktemp -d)
+if cert_out=$(python3 tools/cldoc.py --check --build "$BUILD" --lean "$LEAN" --out "$cert_tmp" tools/cldoc-tests/cert/bad.tex 2>&1); then
+  echo 'FAIL: tools/cldoc-tests/cert/bad.tex: expected failure, but it checked'
+  fail=1
+elif ! printf '%s\n' "$cert_out" | grep -qF 'tools/cldoc-tests/cert/bad.tex:3: certificate not produced (more than 5 configurations)'; then
+  echo "$cert_out"
+  echo 'FAIL: tools/cldoc-tests/cert/bad.tex: not the expected error'
+  fail=1
+fi
+if ! cert_out=$(python3 tools/cldoc.py --check --keep --build "$BUILD" --lean "$LEAN" --out "$cert_tmp" tools/cldoc-tests/cert/pass.tex 2>&1); then
+  echo "$cert_out"
+  echo 'FAIL: tools/cldoc-tests/cert/pass.tex: expected to check, but it failed'
+  fail=1
+elif ! cat "$cert_tmp"/pass.cl/*.tex | grep -qF 'no fair livelock: certificate checked for promise-free runs (compiled evaluation)'; then
+  echo 'FAIL: tools/cldoc-tests/cert/pass.tex: no typeset certificate line'
+  fail=1
+else
+  echo "cldoc cert: 2 documents OK"
+fi
+rm -rf "$cert_tmp"
 
 echo "docs: not part of this distribution"
 
@@ -14197,6 +14560,122 @@ for thm in \
     echo "FAIL: premise witnesses: '#print axioms $thm' missing or non-standard axioms"
     fail=1
   fi
+done
+
+# widened pool cover / start equivalence modules, built here because the next sections import them
+for m in TermStartEquivL; do
+  echo "building $m.lean ..."
+  if ! o=$(leanb $m 2>&1); then echo "$o"; echo "FAIL: $m.lean does not compile."; fail=1; fi
+  case "$o" in *"declaration uses"*|*sorryAx*|*ofReduceBool*)
+    echo "FAIL: a $m.lean theorem has a sorry or a native_decide"; fail=1 ;; esac
+  pcs_out="$pcs_out
+$o"
+done
+
+# --- widened pool cover + start equivalence (23 modules, stage 1) ------------------------
+# the SysInvN pool cover at the widened guard (TermGuardA) and its coherence clause, and the proof that the
+# start conditions, SysInvN at a promise-free state and the liveness settings are equivalent to their
+# forms without these two clauses (TermStartEquiv, TermStartEquivL).  The modules are built earlier, each
+# before its first importer.
+for thm in "TermStartEquiv.sysInvN_iff_sysInvNWinG" "TermStartEquiv.startOKX_iff_startOKXWinG" "TermStartEquiv.settingM_iff_settingMWinG" "TermStartEquiv.setting_iff_settingWinG"; do
+  thm_re=$(printf '%s' "$thm" | sed 's/[][\\.*^$?+(){}|]/\\&/g')
+  if ! echo "${pcs_out}" | grep -qE "'([^' ]*\.)?$thm_re' (depends on axioms: \[(propext|Classical\.choice|Quot\.sound)(, (propext|Classical\.choice|Quot\.sound))*\]|does not depend on any axioms)"; then
+    echo "FAIL: TermStartEquiv: '#print axioms $thm' missing or non-standard axioms"; fail=1
+  fi
+done
+
+# --- StackChain.lean, StackChainWit.lean ----------------------------------------------------
+# The stack counting rule of restricted functions is compositional: in an accepted program, every nesting of calls
+# that starts in a restricted function needs at most its declared stack budget (StackChain.stack_chain; about the
+# checker's numbers, not about runs; not frozen), and its non-vacuity witness (StackChainWit.chain_h_fits).
+for m in StackChain StackChainWit; do
+  echo "building $m.lean ..."
+  if ! stk_out=$(leanb "$m" 2>&1); then
+    echo "$stk_out"
+    echo "FAIL: $m.lean does not compile."
+    fail=1
+  fi
+  case "$stk_out" in
+    *"declaration uses"*|*sorryAx*|*ofReduceBool*)
+      echo "FAIL: a $m.lean theorem has a sorry or a native_decide"
+      fail=1 ;;
+  esac
+  for thm in $(sed -n 's/^#print axioms \([^ ]*\).*/\1/p' "$m.lean"); do
+    thm_re=$(printf '%s' "$thm" | sed 's/[][\\.*^$?+(){}|]/\\&/g')
+    if ! echo "${stk_out}" | grep -qE "'([^' ]*\.)?$thm_re' (depends on axioms: \[(propext|Classical\.choice|Quot\.sound)(, (propext|Classical\.choice|Quot\.sound))*\]|does not depend on any axioms)"; then
+      echo "FAIL: $m.lean: '#print axioms $thm' missing or non-standard axioms"
+      fail=1
+    fi
+  done
+done
+for thm in StackChain.stack_chain StackChain.frameCells_mono StackChainWit.chain_h_fits; do
+  case " $(cat StackChain.lean StackChainWit.lean | sed -n 's/^#print axioms \([^ ]*\).*/\1/p' | tr '\n' ' ') " in
+    *" $thm "*) ;;
+    *) echo "FAIL: StackChain: $thm has no #print axioms line"; fail=1 ;;
+  esac
+done
+
+# --- DevNewBoard.lean, TermLiveCertDevWit.lean, DevScreenA.lean, DevScreenB.lean (device memory creation) -----------
+# devNew (a device-memory cell from a device handle) and havoc loads of device cells: DevNewBoard runs a board start
+# through devNew and a havoc load (reachable_typed); TermLiveCertDevWit: an accepted certificate over a devNew U32 cell
+# with havoc branching.  DevScreenA (a restricted handler branching on a device value stays within its fuel) and DevScreenB
+# (a lock holder with a device load releases within pathLen) are REGRESSION TESTS (#guard / decide), not frozen results:
+# no final imports them and no premise text renders them.  Any compile error or failing #guard fails this check.
+for m in DevNewBoard TermLiveCertDevWit DevScreenA DevScreenB; do
+  echo "building $m.lean ..."
+  if ! dvc_out=$(leanb "$m" 2>&1); then
+    echo "$dvc_out"
+    echo "FAIL: $m.lean does not compile."
+    fail=1
+  fi
+  case "$dvc_out" in
+    *"declaration uses"*|*sorryAx*|*ofReduceBool*)
+      echo "FAIL: a $m.lean theorem has a sorry or a native_decide"
+      fail=1 ;;
+  esac
+  for thm in $(sed -n 's/^#print axioms \([^ ]*\).*/\1/p' "$m.lean"); do
+    thm_re=$(printf '%s' "$thm" | sed 's/[][\\.*^$?+(){}|]/\\&/g')
+    if ! echo "${dvc_out}" | grep -qE "'([^' ]*\.)?$thm_re' (depends on axioms: \[(propext|Classical\.choice|Quot\.sound)(, (propext|Classical\.choice|Quot\.sound))*\]|does not depend on any axioms)"; then
+      echo "FAIL: $m.lean: '#print axioms $thm' missing or non-standard axioms"
+      fail=1
+    fi
+  done
+done
+
+# --- windows modules -----------------------------------------------------
+for m in Q1Probe WinOwn WinWords WinAlign TermStartP WinAlScreen WinBoard WinBoardTest WinLeaf WinOwn52 WinPkgTest WinRaccTest WinStartBoard WinShareOwn WinShareBoard WinStartBoardK WinShareBoardK WinShareTest WinTokensP WinCarve WinComplete; do
+  echo "building $m.lean ..."
+  if ! o=$(leanb "$m" 2>&1); then echo "$o"; echo "FAIL: $m.lean does not compile."; fail=1; fi
+  case "$o" in *"declaration uses"*|*sorryAx*|*ofReduceBool*)
+    echo "FAIL: a $m.lean theorem has a sorry or a native_decide"; fail=1 ;; esac
+  for thm in $(sed -n 's/^#print axioms \([^ ]*\).*/\1/p' "$m.lean"); do
+    thm_re=$(printf '%s' "$thm" | sed 's/[][\\.*^$?+(){}|]/\\&/g')
+    if ! echo "${o}" | grep -qE "'([^' ]*\.)?$thm_re' (depends on axioms: \[(propext|Classical\.choice|Quot\.sound)(, (propext|Classical\.choice|Quot\.sound))*\]|does not depend on any axioms)"; then
+      echo "FAIL: $m.lean: '#print axioms $thm' missing or non-standard axioms"; fail=1
+    fi
+  done
+done
+
+# --- USyntaxTest.lean (the UnElab parser guards, with the window tests) ---------------
+echo "building USyntaxTest.lean ..."
+if ! usynt_out=$(leanb USyntaxTest 2>&1); then
+  echo "$usynt_out"
+  echo 'FAIL: USyntaxTest.lean: an UnElab parser guard failed.'
+  fail=1
+fi
+
+# --- binding start modules (flat) ------------------------------------------------------
+for m in BindDecls BindRules TermStartL TermStartLEntry TermStartLThm; do
+  echo "building $m.lean ..."
+  if ! k3_out=$(leanb "$m" 2>&1); then echo "$k3_out"; echo "FAIL: $m.lean does not compile."; fail=1; fi
+  case "$k3_out" in *"declaration uses"*|*sorryAx*|*ofReduceBool*)
+    echo "FAIL: a $m.lean theorem has a sorry or a native_decide"; fail=1 ;; esac
+  for thm in $(sed -n 's/^#print axioms \([^ ]*\).*/\1/p' "$m.lean"); do
+    thm_re=$(printf '%s' "$thm" | sed 's/[][\\.*^$?+(){}|]/\\&/g')
+    if ! echo "${k3_out}" | grep -qE "'([^' ]*\.)?$thm_re' (depends on axioms: \[(propext|Classical\.choice|Quot\.sound)(, (propext|Classical\.choice|Quot\.sound))*\]|does not depend on any axioms)"; then
+      echo "FAIL: $m.lean: '#print axioms $thm' missing or non-standard axioms"; fail=1
+    fi
+  done
 done
 
 # Premise-meaning guard: the transitive definition closure of every

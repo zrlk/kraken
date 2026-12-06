@@ -1,0 +1,7 @@
+Promises.TVal.val : Promises.TVal → WeakMem.Val
+TermRun.Word : Type
+TermRun.countUndef : List TermRun.Word → Nat
+  := fun ws => (List.filter (fun x => x.val == WeakMem.Val.undef) ws).length
+WeakMem.Val : Type
+WeakMem.Val.undef : WeakMem.Val
+WeakMem.instDecidableEqVal : DecidableEq WeakMem.Val

@@ -1,0 +1,205 @@
+-- Checked writes (Bytes.u, OBytes.u, Fb.u) and builders that refuse a write past their buffer.
+-- Buffers of 8 bytes start as aa..aa; "unchanged" means the byte still reads 0xaa.
+--   1 putBc at 8: 1, unchanged; at 7: 0, written.
+--   2 put2c at 7: 1, unchanged; at 6: 0, both bytes written.
+--   3 put4c at 5: 1, bytes 5..7 unchanged; at 4: 0, written.
+--   4 fillBc [2, 9): 1, unchanged; [5, 3): 1; [2, 8): 0, written.
+--   5 copyBc into [5, 9): 1, unchanged; from [6, 10): 1, unchanged; [4, 8) to [4, 8): 0.
+--   6 put4Oc at 5 and fillOc [6, 9) on an own buffer: 1, unchanged; put4Oc at 4: 0, written.
+--   7 fPutc at 8, fPutLe16c at 7, fBcastc at 3: 1, unchanged; fBcastc at 2: 0, written.
+--   8 mAuthReq with tl = 29: 0; with tl = 30: 30.
+--   9 mAssocReq with the session buffer 100 bytes long (its RSN element needs 110): 0, the copy of
+--     the element refused; with 110 bytes: 68.
+--  10 dEapolWrap of n = 11 bytes from a 10-byte buffer: 0; n = 10: 42.
+--  11 rsnParse with ol = 7: 3; with ol = 8: 0.
+--  12 mBssid from a 20-byte frame: 1, unchanged; from a 24-byte frame: 0.
+-- Exit status 0 when all pass; otherwise 10 * test + r (r numbers the checks inside the test, in
+-- the order above).
+
+import Bytes
+import OBytes
+import Fb
+import Ie
+import Rsn
+import Mgmt
+import Data
+import Tcheck
+
+-- b[0..8) := aa (8 = nv); 0 when that worked.
+def aa8{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n]) : Int =
+  let (b, nv) = a
+  tail fillBc{n}(b, nv, 0, 8, (cvt U8 170))
+
+-- The first nonzero of six checks.
+def first6(a : Int * Int * Int * Int * Int * Int) : Int =
+  let (r1, r2, r3, r4, r5, r6) = a
+  tail tFirst(r1, (tFirst(r2, (tFirst(r3, (tFirst(r4, (tFirst(r5, r6)))))))))
+
+def t1(u : Unit) : Int =
+  let nv = nameI 8
+  let b = publish (newBuf[U8] nv)
+  let r0 = tEq((aa8{nv}(b, nv)), 0, 9)
+  let r1 = tEq((putBc{nv}(b, nv, 8, (cvt U8 1))), 1, 1)
+  let r2 = tEq((fByte{nv}(b, nv, 7)), 170, 2)
+  let r3 = tEq((putBc{nv}(b, nv, 7, (cvt U8 1))), 0, 3)
+  let r4 = tEq((fByte{nv}(b, nv, 7)), 1, 4)
+  tail first6(r0, r1, r2, r3, r4, 0)
+
+def t2(u : Unit) : Int =
+  let nv = nameI 8
+  let b = publish (newBuf[U8] nv)
+  let r0 = tEq((aa8{nv}(b, nv)), 0, 9)
+  let r1 = tEq((put2c{nv}(b, nv, 7, 4660)), 1, 1)
+  let r2 = tEq((fByte{nv}(b, nv, 7)), 170, 2)
+  let r3 = tEq((put2c{nv}(b, nv, 6, 4660)), 0, 3)
+  let r4 = tEq((fByte{nv}(b, nv, 6)), 18, 4)
+  let r5 = tEq((fByte{nv}(b, nv, 7)), 52, 5)
+  tail first6(r0, r1, r2, r3, r4, r5)
+
+def t3(u : Unit) : Int =
+  let nv = nameI 8
+  let b = publish (newBuf[U8] nv)
+  let r0 = tEq((aa8{nv}(b, nv)), 0, 9)
+  let r1 = tEq((put4c{nv}(b, nv, 5, (cvt U32 305419896))), 1, 1)
+  let r2 = tEq(((fByte{nv}(b, nv, 5)) + ((fByte{nv}(b, nv, 6)) + (fByte{nv}(b, nv, 7)))), 510, 2)
+  let r3 = tEq((put4c{nv}(b, nv, 4, (cvt U32 305419896))), 0, 3)
+  let r4 = tEq((fByte{nv}(b, nv, 4)), 18, 4)
+  let r5 = tEq((fByte{nv}(b, nv, 7)), 120, 5)
+  tail first6(r0, r1, r2, r3, r4, r5)
+
+def t4(u : Unit) : Int =
+  let nv = nameI 8
+  let b = publish (newBuf[U8] nv)
+  let r0 = tEq((aa8{nv}(b, nv)), 0, 9)
+  let r1 = tEq((fillBc{nv}(b, nv, 2, 9, (cvt U8 0))), 1, 1)
+  let r2 = tEq((fByte{nv}(b, nv, 2)), 170, 2)
+  let r3 = tEq((fillBc{nv}(b, nv, 5, 3, (cvt U8 0))), 1, 3)
+  let r4 = tEq((fillBc{nv}(b, nv, 2, 8, (cvt U8 0))), 0, 4)
+  let r5 = tEq((fByte{nv}(b, nv, 7)), 0, 5)
+  tail first6(r0, r1, r2, r3, r4, r5)
+
+def t5(u : Unit) : Int =
+  let nv = nameI 8
+  let d = publish (newBuf[U8] nv)
+  let s = publish (newBuf[U8] nv)
+  let r0 = tEq(((aa8{nv}(d, nv)) + (fillBc{nv}(s, nv, 0, 8, (cvt U8 85)))), 0, 9)
+  let r1 = tEq((copyBc{nv, nv}(s, nv, 0, d, nv, 5, 4)), 1, 1)
+  let r2 = tEq((copyBc{nv, nv}(s, nv, 6, d, nv, 0, 4)), 1, 2)
+  let r3 = tEq(((fByte{nv}(d, nv, 5)) + (fByte{nv}(d, nv, 0))), 340, 3)
+  let r4 = tEq((copyBc{nv, nv}(s, nv, 4, d, nv, 4, 4)), 0, 4)
+  let r5 = tEq((fByte{nv}(d, nv, 7)), 85, 5)
+  tail first6(r0, r1, r2, r3, r4, r5)
+
+def t6(u : Unit) : Int =
+  let nv = nameI 8
+  let (b0, e0) = fillOc{nv}((newBuf[U8] nv), nv, 0, 8, (cvt U8 170))
+  let (b1, e1) = put4Oc{nv}(b0, nv, 5, (cvt U32 305419896))
+  let (b2, e2) = fillOc{nv}(b1, nv, 6, 9, (cvt U8 0))
+  let (b3, x5) = byteO{nv}(b2, nv, 5)
+  let (b4, x6) = byteO{nv}(b3, nv, 6)
+  let (b5, e3) = put4Oc{nv}(b4, nv, 4, (cvt U32 305419896))
+  let (b6, x7) = byteO{nv}(b5, nv, 7)
+  let r0 = tEq(e0, 0, 9)
+  let r1 = tEq(e1, 1, 1)
+  let r2 = tEq(e2, 1, 2)
+  let r3 = tEq((x5 + x6), 340, 3)
+  let r4 = tEq(e3, 0, 4)
+  let r5 = tEq(x7, 120, 5)
+  tail first6(r0, r1, r2, r3, r4, r5)
+
+def t7(u : Unit) : Int =
+  let nv = nameI 8
+  let b = publish (newBuf[U8] nv)
+  let r0 = tEq((aa8{nv}(b, nv)), 0, 9)
+  let r1 = tEq((fPutc{nv}(b, nv, 8, 1)), 1, 1)
+  let r2 = tEq((fPutLe16c{nv}(b, nv, 7, 4660)), 1, 2)
+  let r3 = tEq((fBcastc{nv}(b, nv, 3)), 1, 3)
+  let r4 = tEq(((fByte{nv}(b, nv, 7)) + (fByte{nv}(b, nv, 3))), 340, 4)
+  let r5 = tEq((fBcastc{nv}(b, nv, 2)), 0, 5)
+  let r6 = tEq((fByte{nv}(b, nv, 7)), 255, 6)
+  tail tFirst(r0, (first6(r1, r2, r3, r4, r5, r6)))
+
+def t8(u : Unit) : Int =
+  let sl = nameI 12
+  let sp = publish (newBuf[U8] sl)
+  let tl = nameI 29
+  let tx = publish (newBuf[U8] tl)
+  let ul = nameI 30
+  let ux = publish (newBuf[U8] ul)
+  let r1 = tEq((mAuthReq{sl, tl}(sp, sl, tx, tl, 1)), 0, 1)
+  let r2 = tEq((mAuthReq{sl, ul}(sp, sl, ux, ul, 1)), 30, 2)
+  tail tFirst(r1, r2)
+
+-- mAssocReq with a session buffer of sl bytes whose RSN element (at 88) claims 20 body bytes.
+def assocWith{s}(a : {Loc pub Array[s] U8 | ini >= s} * Int[s]) : Int =
+  let (sp, sl) = a
+  let il = nameI 6
+  let ss = publish (newBuf[U8] il)
+  let tl = nameI 128
+  let tx = publish (newBuf[U8] tl)
+  let e = (fPutc{s}(sp, sl, 88, 48)) + (fPutc{s}(sp, sl, 89, 20))
+  let n = mAssocReq{il, s, tl}(ss, il, sp, sl, tx, tl, 2)
+  tail bFixed(e, n)
+
+def t9(u : Unit) : Int =
+  let sl = nameI 100
+  let sp = publish (newBuf[U8] sl)
+  let ml = nameI 110
+  let mp = publish (newBuf[U8] ml)
+  let r1 = tEq((assocWith{sl}(sp, sl)), 0, 1)
+  let r2 = tEq((assocWith{ml}(mp, ml)), 68, 2)
+  tail tFirst(r1, r2)
+
+def t10(u : Unit) : Int =
+  let sl = nameI 12
+  let sp = publish (newBuf[U8] sl)
+  let el = nameI 10
+  let ep = publish (newBuf[U8] el)
+  let tl = nameI 64
+  let tx = publish (newBuf[U8] tl)
+  let r1 = tEq((dEapolWrap{sl, el, tl}(sp, sl, ep, el, 11, tx, tl, 3)), 0, 1)
+  let r2 = tEq((dEapolWrap{sl, el, tl}(sp, sl, ep, el, 10, tx, tl, 3)), 42, 2)
+  tail tFirst(r1, r2)
+
+def t11(u : Unit) : Int =
+  let nv = nameI 22
+  let b = publish (newBuf[U8] nv)
+  let ol = nameI 7
+  let rs = publish (newBuf[U32] ol)
+  let pl = nameI 8
+  let ps = publish (newBuf[U32] pl)
+  let r0 = tEq((rsnBuild{nv}(b, nv, 0, 1)), 22, 9)
+  let r1 = tEq((rsnParse{nv, ol}(b, nv, 0, 22, rs, ol)), 3, 1)
+  let r2 = tEq((rsnParse{nv, pl}(b, nv, 0, 22, ps, pl)), 0, 2)
+  tail tFirst(r0, (tFirst(r1, r2)))
+
+def t12(u : Unit) : Int =
+  let sl = nameI 8
+  let sp = publish (newBuf[U8] sl)
+  let rl = nameI 20
+  let rx = publish (newBuf[U8] rl)
+  let ql = nameI 24
+  let qx = publish (newBuf[U8] ql)
+  let r0 = tEq(((aa8{sl}(sp, sl)) + (fillBc{ql}(qx, ql, 16, 22, (cvt U8 1)))), 0, 9)
+  let r1 = tEq((mBssid{rl, sl}(rx, rl, sp, sl)), 1, 1)
+  let r2 = tEq((fByte{sl}(sp, sl, 0)), 170, 2)
+  let r3 = tEq((mBssid{ql, sl}(qx, ql, sp, sl)), 0, 3)
+  let r4 = tEq((fByte{sl}(sp, sl, 5)), 1, 4)
+  tail first6(r0, r1, r2, r3, r4, 0)
+
+def main(u : Unit) : Int =
+  let s1 = tCode(1, (t1(())))
+  let s2 = tCode(2, (t2(())))
+  let s3 = tCode(3, (t3(())))
+  let s4 = tCode(4, (t4(())))
+  let s5 = tCode(5, (t5(())))
+  let s6 = tCode(6, (t6(())))
+  let s7 = tCode(7, (t7(())))
+  let s8 = tCode(8, (t8(())))
+  let s9 = tCode(9, (t9(())))
+  let s10 = tCode(10, (t10(())))
+  let s11 = tCode(11, (t11(())))
+  let s12 = tCode(12, (t12(())))
+  let a = first6(s1, s2, s3, s4, s5, s6)
+  let b = first6(s7, s8, s9, s10, s11, s12)
+  tail tFirst(a, b)

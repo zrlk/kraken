@@ -16,6 +16,8 @@ and has no such side.
 import Spike.Lib.X64HelloCPSvc
 import Spike.Lib.X64HelloOwnLift
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloAssemblyI
 
 open CoreLang CoreTerm
@@ -35,33 +37,33 @@ variable {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.X64.Out} {Λ0 : 
 
 /-- **`ChildPrem.hsvc` at the instance's owning worker side** (`hsvc_I` at `msWHX`: its `bo`, `we` and `K` are
 `msWH`'s). -/
-theorem hsvc_IX (ho : o.prog = SccCode.helloCells) (G0 : ιH hp i → Loc → Val → Prop) (w : ιH hp i)
+theorem hsvc_IX (ho : o.prog = SccCode.helloCells) (G0 : ιH lbs hp i → Loc → Val → Prop) (w : ιH lbs hp i)
     {F : MachineData → Prop} {w' : Words} {tp : BitVec 64} {w0 w1 w2 w3 w4 : TermRun.Word} {n m : Nat}
     {l : WeakMem.AllocLabel} (hpw : w0.val = .loc ⟨l, 0⟩ 0)
-    (hl : (SRH hp i w).lbl l = some (w'.w0 + BitVec.setWidth 64 (w'.w1.take 32)).toNat) (hwn : w2.val = .num n)
+    (hl : (SRH lbs hp i w).lbl l = some (w'.w0 + BitVec.setWidth 64 (w'.w1.take 32)).toNat) (hwn : w2.val = .num n)
     (hfit : (w'.w0 + BitVec.setWidth 64 (w'.w1.take 32)).toNat + printN n m < 2 ^ 64)
     (hlen : printN n m < 2 ^ 63) :
-    SvcX (LH hp i).exe (endH hp i) (LH hp i).pfx (SRH hp i w).lbl
-      (fun _ => msWHX (LH hp i) (GH hp i G0) (SRH hp i) w) F w' tp w0 w1 w2 w3 w4 n m := by
+    SvcX (LH hp i).exe (endH hp i) (LH hp i).pfx (SRH lbs hp i w).lbl
+      (fun _ => msWHX (LH hp i) (GH lbs hp i G0) (SRH lbs hp i) w) F w' tp w0 w1 w2 w3 w4 n m := by
   haveI := (LH hp i).valid
-  exact Hello.SegR.hsvc_IW (F := F) (ms := fun _ => msWHX (LH hp i) (GH hp i G0) (SRH hp i) w)
+  exact Hello.SegR.hsvc_IW (F := F) (ms := fun _ => msWHX (LH hp i) (GH lbs hp i G0) (SRH lbs hp i) w)
     (lays_H hp i ho) rfl (fun _ => rfl) hpw hl hwn hfit hlen (fun _ _ _ _ _ h => h) (fun _ _ _ h => h)
 
 /-- **`ChildPrem.hsvc` at `PreRH` and the owning worker side** (`hsvc_preRH`'s proof, closing at `hsvc_IX`). -/
-theorem hsvc_preRHX (ho : o.prog = SccCode.helloCells) (G0 : ιH hp i → Loc → Val → Prop) {arch : WeakMem.Arch}
-    {R1 : Cfg → TermRun.Cfg → Prop} {cT : ιH hp i → Loc} {cS : ιH hp i → WeakMem.Address} {pT : ιH hp i → Loc}
-    {Pa : ιH hp i → Spike.Lib.Inv2Core.Inv2Params isa} {G : ιH hp i → Loc → Val → Prop}
-    {passT : State → Prop} {M : Spike.Lib.X64WakeM0.MSide (ιH hp i)} {D : X64HelloW1.WSideH (ιH hp i)}
-    {r0 r1 : ιH hp i → Scc.Sem.Range} {w : ιH hp i} {d : Cfg} {th : Thread isa} {stack : Nat}
+theorem hsvc_preRHX (ho : o.prog = SccCode.helloCells) (G0 : ιH lbs hp i → Loc → Val → Prop) {arch : WeakMem.Arch}
+    {R1 : Cfg → TermRun.Cfg → Prop} {cT : ιH lbs hp i → Loc} {cS : ιH lbs hp i → WeakMem.Address} {pT : ιH lbs hp i → Loc}
+    {Pa : ιH lbs hp i → Spike.Lib.Inv2Core.Inv2Params isa} {G : ιH lbs hp i → Loc → Val → Prop}
+    {passT : State → Prop} {M : Spike.Lib.X64WakeM0.MSide (ιH lbs hp i)} {D : X64HelloW1.WSideH (ιH lbs hp i)}
+    {r0 r1 : ιH lbs hp i → Scc.Sem.Range} {w : ιH lbs hp i} {d : Cfg} {th : Thread isa} {stack : Nat}
     {s s' : TermRun.Cfg} {s0 s1 : TermRun.TTh} {lbl : WeakMem.AllocLabel → Option Nat}
     {lsize : WeakMem.AllocLabel → Nat} {ts : Nat → Option Nat} {j : Nat} {own₀ : List (Loc × Val)}
-    {l : WeakMem.AllocLabel} (hv : X64HelloVBuf.VBufR s)
-    (hR : PreRH arch R1 (SRH hp i) cT cS pT Pa G passT M D r0 r1 (LH hp i).Λ w d th stack s s' s0 s1 lbl lsize ts j
+    {l : WeakMem.AllocLabel} (hv : X64HelloVBuf.VBufR lbs s)
+    (hR : PreRH lbs arch R1 (SRH lbs hp i) cT cS pT Pa G passT M D r0 r1 (LH hp i).Λ w d th stack s s' s0 s1 lbl lsize ts j
       own₀ l)
     {F : MachineData → Prop} {tp : BitVec 64} {w0 w1 w2 w3 w4 : TermRun.Word}
-    (h0 : w0.val = .loc ⟨lBH, 0⟩ 0) (h2 : w2.val = .num 13) :
-    SvcX (LH hp i).exe (endH hp i) (LH hp i).pfx (SRH hp i w).lbl
-      (fun _ => msWHX (LH hp i) (GH hp i G0) (SRH hp i) w) F (wordsX th) tp w0 w1 w2 w3 w4 13 2 := by
+    (h0 : w0.val = .loc ⟨lBH lbs, 0⟩ 0) (h2 : w2.val = .num 13) :
+    SvcX (LH hp i).exe (endH hp i) (LH hp i).pfx (SRH lbs hp i w).lbl
+      (fun _ => msWHX (LH hp i) (GH lbs hp i G0) (SRH lbs hp i) w) F (wordsX th) tp w0 w1 w2 w3 w4 13 2 := by
   obtain ⟨X, hC⟩ := hR.clone
   have hth := hR.pre.threads
   obtain ⟨lb, ⟨th0, hd, l', hs, hS⟩, -, -, hl, -, hfit, hlen⟩ :=
@@ -77,7 +79,7 @@ theorem hsvc_preRHX (ho : o.prog = SccCode.helloCells) (G0 : ιH hp i → Loc �
     exact e.symm
   subst hws
   simp only [List.head?_cons, Option.some.injEq] at hh
-  have hlb : lb = lBH := by
+  have hlb : lb = lBH lbs := by
     have e := congrArg (fun x : TermRun.Word => x.val) hh
     simp only [TermRun.cst, Promises.TVal.mk0] at e
     cases e

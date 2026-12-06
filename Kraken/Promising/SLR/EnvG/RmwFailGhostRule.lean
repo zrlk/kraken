@@ -64,6 +64,8 @@ theorem RmwOkAtC.toCAdj {A : Arch} {tid : Nat} {pl : Plan} {σ : Type} :
   | .choose .., _, _ => trivial
   | .load .., _, _ => trivial
   | .store .., _, _ => trivial
+  | .devRead .., _, _ => trivial
+  | .devWrite .., _, _ => trivial
 
 /-- The `FC` link's hypotheses are the `FCAdj` link's (an `EnvGCAdj`
 judgment is an `EnvGC` one, `TreeJLive.ofCAdj`). -/

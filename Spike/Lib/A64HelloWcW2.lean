@@ -25,6 +25,8 @@ import Spike.Lib.A64HelloRootWX
 import Spike.Lib.A64HelloClH
 import Spike.Lib.Hello1Runs
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.WcW2
 
 open CoreLang CoreTerm
@@ -212,7 +214,7 @@ set_option hygiene false in
 local notation "W2" => fun s c => W2H L (ntA L.lab) ar helloSrc Dt (Spike.Lib.A64.HelloPh.ClH L) Ctx lbl lsize s c []
 
 /-- The source at the clone's facts at a ghost of `MidG (SBH …)`. -/
-theorem ctl_of_mid {c0 : Ctl} {cA : BitVec 64} (hM : MidG (SBH l b ws) c0 cA) :
+theorem ctl_of_mid {c0 : Ctl} {cA : BitVec 64} (hM : MidG (SBH lbs l b ws) c0 cA) :
     ∀ c, c = c0 → (∀ a, c.term ≠ .ret a) ∧ RunWf helloSrc c [] := by
   obtain ⟨_, _, ⟨_, _, hS⟩, _⟩ := hM
   exact fun c e => e ▸ Spike.Lib.HelloH1A.spawnSrcH_ctl hS
@@ -227,13 +229,13 @@ arena (`hoff56`). -/
 theorem wcMainW_W2H (hR : R.OK) (hal : R.base.toNat % 16 = 0) (hRlo : R.lo ≤ -144) (hhi : 0 ≤ R.hi)
     {rK : Scc.Sem.Range}
     (hst : WcMidWH (fun s _ => SFactsSt2 L.Λ (Spike.Lib.A64.PhRec.μ L) (ownGH L (ntA L.lab)) s)
-      (Spike.Lib.A64.PhRec.K L rK) L.exe L.endPc R F F ms J1 (SBH l b ws) (QBH l b ws))
+      (Spike.Lib.A64.PhRec.K L rK) L.exe L.endPc R F F ms J1 (SBH lbs l b ws) (QBH lbs l b ws))
     (hpl : WcMainWH (fun s c => PlacedSE L.Λ lbl s c []) (fun _ _ => False) L.exe L.endPc R F F ms J1
-      (SBH l b ws) (QBH l b ws))
+      (SBH lbs l b ws) (QBH lbs l b ws))
     (htid : ∀ m', F m' → Mem.loadInt m'.dmem (tH L.lab + 56#64) 8 = none)
     (hoff56 : ¬ (ar.heap ≤ (tH L.lab + 56#64).toNat ∧ (tH L.lab + 56#64).toNat < ar.heap + 16 * ar.cells) ∧
       (⟨tH L.lab + 56#64, 8⟩ : Loc) ≠ ar.ctrLoc) :
-    WcMainWH W2 (fun _ _ => False) L.exe L.endPc R F F ms J1 (SBH l b ws) (QBH l b ws) := by
+    WcMainWH W2 (fun _ _ => False) L.exe L.endPc R F F ms J1 (SBH lbs l b ws) (QBH lbs l b ws) := by
   have e3 := Spike.Lib.A64.HelloPh.Tcb2CallW.lab_sp3H hlab (L := L)
   have e4 : (_root_.Executable.labels L.exe).label ".L22_wc_main.sp4" = Int64.ofNat 2169748 :=
     Spike.Lib.A64.HelloPh.WcSp4W.lab_sp4H hlab
@@ -370,10 +372,10 @@ theorem wcWf_W2H (hR : R.OK) (hal : R.base.toNat % 16 = 0) (hRlo : R.lo ≤ -336
       (∀ m', F m' → Mem.loadInt m'.dmem (tH L.lab + 56#64) 8 = none) ∧
       ∀ w, (⟨tH L.lab + 56#64, 8⟩, w) ∉ own2aH L (ntA L.lab) 0)
     (hpl : WcMainWH (fun s c => PlacedSE L.Λ lbl s c []) (fun _ _ => False) L.exe L.endPc R F F ms J1
-      (SBH l b ws) (QBH l b ws))
+      (SBH lbs l b ws) (QBH lbs l b ws))
     (hoff56 : ¬ (ar.heap ≤ (tH L.lab + 56#64).toNat ∧ (tH L.lab + 56#64).toNat < ar.heap + 16 * ar.cells) ∧
       (⟨tH L.lab + 56#64, 8⟩ : Loc) ≠ ar.ctrLoc) :
-    WcMainWH W2 (fun _ _ => False) L.exe L.endPc R F F ms J1 (SBH l b ws) (QBH l b ws) :=
+    WcMainWH W2 (fun _ _ => False) L.exe L.endPc R F F ms J1 (SBH lbs l b ws) (QBH lbs l b ws) :=
   wcMainW_W2H hp hlo hΛ hlab hsite hR hal (by omega) hhi
     (Spike.Lib.A64.HelloPh.WcMidWG.wcMidW_wcGH (Λ := L.Λ) hp hlo hΛ hlab hsite hR hal hRlo hhi ⟨0, 0⟩ hsepN hmN
       hunN hb hsep hhdr hmP hmH hunP hunH hband htidW)

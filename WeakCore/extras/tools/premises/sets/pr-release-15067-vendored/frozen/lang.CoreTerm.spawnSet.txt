@@ -1,0 +1,19 @@
+CoreTerm.Decl : Type
+CoreTerm.Decl.body : CoreTerm.Decl → CoreTerm.Expr
+CoreTerm.Decl.codeable : CoreTerm.Decl → Bool
+CoreTerm.Decl.name : CoreTerm.Decl → String
+CoreTerm.Expr.callsS : CoreTerm.Expr → List String × Bool × Bool
+CoreTerm.Prog : Type
+CoreTerm.spawnSet : CoreTerm.Prog → Nat → List String
+  eq_def ∀ (p : CoreTerm.Prog) (x : Nat),
+  CoreTerm.spawnSet p x =
+    match x with
+    | 0 => []
+    | n.succ =>
+      have s := CoreTerm.spawnSet p n;
+      have codeIn := List.any p fun d => d.codeable && s.contains d.name;
+      List.filterMap
+        (fun d =>
+          have r := d.body.callsS;
+          if (r.snd.fst || r.fst.any s.contains || r.snd.snd && codeIn) = true then some d.name else none)
+        p

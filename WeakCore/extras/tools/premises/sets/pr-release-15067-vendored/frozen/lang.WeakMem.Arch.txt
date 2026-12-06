@@ -1,0 +1,3 @@
+WeakMem.Arch : Type
+  | WeakMem.Arch.arm : WeakMem.Arch
+  | WeakMem.Arch.tso : WeakMem.Arch

@@ -9,8 +9,7 @@ memory: `ghostMem L sm l k` keeps the messages at labels of `L` and off `l`,
 drops `l`'s others, and gives `l`'s first `k` words a message holding `0`.
 The new buffer's label `l` is then any label at all (the source's
 `freshLabel lbase n i nalloc` of any thread), with no freshness premise and
-no bound on it: `EnvB.newBuf` (`freshLabel b 1 0 k`, `MemB L s.mem (b + k)`)
-generalised.
+no bound on it.
 
 - `ghostMem`, `HasCell.ghostMem` (a cell at a label of `L` kept),
   `hasCell_ghostMem` (`l`'s first `k` words), `heapLit_ghostMem`,
@@ -102,8 +101,8 @@ theorem labelsIn_ghostMem {L : WeakMem.AllocLabel → Prop} {sm : WeakMem.Memory
 source's binding, `src_newBuf_step`'s): the facts at the ghost labels
 `L ∨ (· = l)`, the ghost memory `ghostMem L sm l kk` and the bound
 `max B (l + 1)`, at sizes `lsize'` no smaller at `L`'s labels and holding
-the count at `l` (`hz`, `hkz`). `EnvB.newBuf` without its one-thread label
-and freshness. -/
+the count at `l` (`hz`, `hkz`); no freshness premise and no bound on
+`l`. -/
 theorem EnvB.newBufG {lits : List (String × LitV)} {cs bufs : List (String × Nat)}
     {L : WeakMem.AllocLabel → Prop} {sm : WeakMem.Memory} {lsize lsize' : WeakMem.AllocLabel → Nat} {B : Nat}
     {env : TermRun.Env} (h : EnvB lits cs bufs L sm lsize env) (hm : MemB L sm B) {x : String} {n : At} {τ : Ty}

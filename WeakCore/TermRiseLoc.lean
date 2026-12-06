@@ -383,7 +383,15 @@ theorem rmw_mono {k : Promises.Knobs} {arch : Arch} {mem : Memory} {pairs : List
 
 theorem evalOp_mono (g : G) (env : Env) (σs : List Ty) (s : St) (op : Op) :
     ∀ r ∈ evalOp g env σs s op, Mono s r.1 := by
-  cases op <;> simp only [evalOp]
+  cases op
+  case devNew =>
+    intro r h
+    rcases evalOp_devNew h with rfl | ⟨_, _, _, _, -, -, -, hx, rfl⟩ | ⟨_, _, _, -, -, -, rfl | rfl⟩
+    · exact Mono.reflE _
+    · exact Mono.trans (alloc_mono hx) (fenceS_mono _ _)
+    · exact Mono.reflE _
+    · exact Mono.trans (allocBuf_mono _ _ _ _) (fenceS_mono _ _)
+  all_goals simp only [evalOp]
   all_goals crushR
   all_goals first
     | exact Mono.trans (projM_mono _ _ _ _ _ (by assumption)) (injM_mono _ _ _ _ _ _ (by assumption))

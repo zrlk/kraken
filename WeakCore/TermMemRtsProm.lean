@@ -48,17 +48,25 @@ theorem noCnt_unpl {c : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr d
       have hi := hlive.1 i ho
       exact ⟨i, c.ths[i], Array.getElem?_eq_getElem hi, Or.inl rfl⟩
     | none => exact ⟨j, th, hth, Or.inr (hlive.2 ho)⟩
+  have hpE : Eg.prog = p := by
+    obtain ⟨Sx, hREx, -⟩ := X.thr j th hth
+    obtain ⟨ρx, ηx, cxx, Rfx, Rsx, hcex, hEOx, -⟩ := hREx
+    exact (show (CE ηx).prog = (Cut Eg j Sx).prog by rw [hcex]; rfl).symm.trans hEOx.1
   have hQ : ∀ (S : AllocLabel → Prop) (vw : Ts), ¬ TermK2aLabsV.QV (CE (Cut Eg i S).unsee) L vw := by
     intro S vw hq
-    rcases hq with ⟨f, hf, -⟩ | ⟨B, hB⟩
+    rcases hq with ⟨f, hf, -⟩ | ⟨B, hB⟩ | hd | hcd
     · have hf0 : Eg.pfr L = some f := hf
       rw [hpL] at hf0; cases hf0
     · have hB0 : Eg.box L = some B := hB
       rw [hbL] at hB0; cases hB0
+    · have h0 := (X.devFree L hd).1
+      rw [hsL] at h0; cases h0
+    · have h0 := (X.codeFree.2 L (by rw [← hpE]; exact hcd)).1
+      rw [hsL] at h0; cases h0
   rcases hcnt with ⟨hU, hC⟩ | ⟨v0, m0, hv1, hvp, hm0, hl0, hC⟩
   · by_cases hpi : u ∈ thi.promises
     · rcases hFC i thi u m hthi hpi hmu a' g hv' cl hc hU hC with ⟨f, hf⟩ | ⟨cl2, hs2, ho2⟩ | ⟨B, hB⟩ |
-        ⟨n0, -, hs0⟩
+        ⟨n0, -, hs0⟩ | hd | hcd
       · rw [hl, hpL] at hf; cases hf
       · rw [hl, hsL] at hs2
         cases hs2
@@ -69,6 +77,10 @@ theorem noCnt_unpl {c : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr d
         exact hu hpi
       · rw [hl, hbL] at hB; cases hB
       · rw [hl, hsL] at hs0; cases hs0
+      · have h0 := (X.devFree L (by rw [X.devEq.1, X.devEq.2, ← hl]; exact hd)).1
+        rw [hsL] at h0; cases h0
+      · have h0 := (X.codeFree.2 L (by rw [← hpE, ← hl]; exact hcd)).1
+        rw [hsL] at h0; cases h0
     · obtain ⟨S, -, -, hm, -⟩ := X.thr i thi hthi
       have hcc : (Cut Eg i S).sto m.loc.label = some cl := by
         rw [Cut_sto]; exact cutSto_some.2 ⟨hc, hin⟩

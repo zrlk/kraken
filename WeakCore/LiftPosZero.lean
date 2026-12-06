@@ -14,6 +14,7 @@ theorem ownW_lift (h1 : ∀ m, τ (σ m) = m) (h2 : ∀ m, σ (τ m) = m) (g : W
   | pub => exact ownW_sw (cp := fun _ => True) (f := g) (fun _ h => absurd trivial h) (fun _ h => absurd trivial h) .pub ws (fun e => by cases e)
   | rgn r =>
     exact ownW_sw (cp := fun _ => True) (f := g) (fun _ h => absurd trivial h) (fun _ h => absurd trivial h) (.rgn r) ws (fun e => by cases e)
+  | dev => exact ownW_sw (cp := fun _ => True) (f := g) (fun _ h => absurd trivial h) (fun _ h => absurd trivial h) .pub ws (fun e => by cases e)
 
 /-- Position 0 of a single loc word: `σ`, or the copy of an exempt `Cp` label. -/
 theorem gc0 {T TU : Nat → Shp → List Word → Nat → WeakMem.AllocLabel → WeakMem.AllocLabel} {E : TEnv}

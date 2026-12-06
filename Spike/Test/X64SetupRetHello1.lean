@@ -20,7 +20,7 @@ theorem rdRet_setupPostS {lbl : WeakMem.AllocLabel → Option Nat} {l : WeakMem.
     {wo0 wo1 : TermRun.Word} {r : Reg64s} (hl : lbl l = some r.rax.toNat) (hdx : r.rdx.toBitVec = 0#64)
     (hcx : r.rcx.toBitVec = 2#64) (hsi : r.rsi.toBitVec = 13#64) :
     SetupPostS lbl rdX64 hello1Pl (Spike.Lib.Hello1RodataSrc.rdRet l ini wo0 wo1) r := by
-  refine ⟨rfl, _, _, _, rfl, rfl, ⟨rfl, hl, ?_⟩, ⟨by decide, ?_⟩, ⟨by decide, ?_⟩, trivial⟩
+  refine ⟨rfl, _, _, _, rfl, rfl, ⟨rfl, Scc.Sem.RefBase.intro hl, ?_⟩, ⟨by decide, ?_⟩, ⟨by decide, ?_⟩, trivial⟩
   · show r.rdx.toBitVec.toNat = 8 * 0
     rw [hdx]; rfl
   · show r.rcx.toBitVec.toNat = 2

@@ -35,6 +35,8 @@ No absolute address appears in this file.
 -/
 import Spike.Lib.X64HelloHMid
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloHatA
 
 open CoreLang CoreTerm
@@ -59,6 +61,7 @@ open Spike.Lib.X64WakeSrcDefs (mainTidLbl)
 open Scc.Cert.Rt.X64 (Lays endOf)
 open Scc.Sem.X64 (pcOf)
 
+variable (lbs) in
 /-- **`hmid`'s named premises at one ghost with the callee's take** (`R`, `F`, `J1`, `tp`) inside the level `W`
 and its fence's extra `X` under the memory side `ms` at no frames, for the source `p`, the placement `lbl`, the
 box's label `l` at `b` with the slice's words `ws`, the clone's refusal `Cl`; `Wc` the level's extra fact at the
@@ -70,14 +73,14 @@ structure HMidPAH (L : RuntimeLayout) (W X : FragS isa) (Wc : Frag isa)
     (Cl : State → Prop) (l : WeakMem.AllocLabel) (b : Nat) (ws : List TermRun.Word) (R : Region)
     (F : MachineData → Prop) (J1 : AS → Ctl → Prop) (tp : UInt64) : Prop where
   /-- `wc_main`'s nodes inside `W` (`wcMidW_w1H`'s `hwcWf`). -/
-  wcWf : WcMainWH (fun s c => W s c []) (fun _ _ => False) L.exe L.endPc R F F (tpXa (ms []) tp) J1 (QBH l b ws)
+  wcWf : WcMainWH (fun s c => W s c []) (fun _ _ => False) L.exe L.endPc R F F (tpXa (ms []) tp) J1 (QBH lbs l b ws)
   /-- The reserve's nodes inside `W` (`wcMidW_w1H`'s `hres`). -/
   res : ∀ g : Ret0.AllocTcb.G × Ctl, g.1.ra = (L.lab ".Lwc_main.x1").toBitVec →
     ∀ nd, ReserveW (fun s c => W s c []) (fun _ _ => False) L.exe L.endPc (rARH R)
       (fun m => F m ∧ CallerCells R (-136) (-40) 8 m ∧ ResCtxH L.lab R
-        (rNH (tpXa (ms []) tp) L.lab R J1 (QBH l b ws) .call).J g m) ⟨g.1, 0#64, g.2⟩ nd
+        (rNH (tpXa (ms []) tp) L.lab R J1 (QBH lbs l b ws) .call).J g m) ⟨g.1, 0#64, g.2⟩ nd
   /-- The second TCB's nodes inside `W` (`wcMidW_w1H`'s `htcb`). -/
-  tcb : ∀ c0 sl me cA fr, MidG (QBH l b ws) c0 cA ∧ FrMGH J1 fr sl me →
+  tcb : ∀ c0 sl me cA fr, MidG (QBH lbs l b ws) c0 cA ∧ FrMGH J1 fr sl me →
     ∀ g : Ret0.AllocTcb.G, g.ra = (L.lab x24L).toBitVec →
     ∀ nd, TcbWG (fun s c => W s c []) (fun _ _ => False) L.exe L.endPc (R.callee (-136) (-184) 8)
       (fun mm => F mm ∧ CallerCells R (-136) (-184) 8 mm ∧
@@ -102,7 +105,7 @@ structure HMidPAH (L : RuntimeLayout) (W X : FragS isa) (Wc : Frag isa)
   fcg : ∀ m m' : MachineData, m'.dmem = m.dmem → F m → F m'
   /-- The callee inside `W ∧ X ∧ NoSetFsAt` at the take of `r1Of` or a refusal (`hello_wc_mid_hatK`'s `hti`;
   wake's `HMidPA.ti`). -/
-  ti : ∀ c0 sl me cA fr, MidG (QBH l b ws) c0 cA ∧ FrMGH J1 fr sl me →
+  ti : ∀ c0 sl me cA fr, MidG (QBH lbs l b ws) c0 cA ∧ FrMGH J1 fr sl me →
     ∀ (R' : Region) (F' : MachineData → Prop), R'.OK → R'.lo ≤ -248 → 8 ≤ R'.hi →
       FStable R' F' → KStable (TakeCK (L.lab Ret0.StackTake.siteL) (r1Of L.lab) Cl) F' →
       (∀ m, F' m → F m) → R' = R.callee (-136) (-248) 8 →
@@ -122,7 +125,7 @@ structure HMidPAH (L : RuntimeLayout) (W X : FragS isa) (Wc : Frag isa)
   /-- `W` and its extra `Wc` at the clone's `syscall`, the source at `SpawnSrcH l ws`, the child's stack private
   there (the hat's late frame condition `F ∧ StackM r1Of`; the instance's `Wc := StackM r1Of`). -/
   wcl : ∀ s c sl me cA fr, At L.exe L.endPc R F (wcNSH L.lab c (tH L.lab) (kOf L.lab) sl me cA fr) s c →
-    SpawnSrcH l ws c → cA.toNat = b → FrMGH J1 fr sl me → StackM (r1Of L.lab) s.st.1 → W s c [] ∧ Wc s c
+    SpawnSrcH lbs l ws c → cA.toNat = b → FrMGH J1 fr sl me → StackM (r1Of L.lab) s.st.1 → W s c [] ∧ Wc s c
 
 /-- **`TakeCKS` is the callee's move** where the site's range is `rS` at the take's pc `a` (wake's `k1W_iff`). -/
 theorem takeCK_iffH {a : Int64} {rS : Scc.Sem.Range} {Cl : State → Prop} {s : State}
@@ -136,16 +139,16 @@ theorem takeCK_iffH {a : Int64} {rS : Scc.Sem.Range} {Cl : State → Prop} {s : 
 /-- **From the published control to the `spawn`** (wake's `pub_spawn`): with `me` bound to main's id and `sl` to
 the slice's words `ws`, the two pairs reach `SpawnSrcH l ws`. -/
 theorem pub_spawnH {p : Prog} {c0 : Ctl} {l : WeakMem.AllocLabel} {ws : List TermRun.Word}
-    (hme : TermRun.evalAt c0.env (.var "me") = some (.tid, [TermRun.cst (.loc ⟨mainTidLbl 2, 0⟩ 0)]))
+    (hme : TermRun.evalAt c0.env (.var "me") = some (.tid, [TermRun.cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)]))
     (hsl : TermRun.evalAt c0.env (.var "sl") = some (slTy, ws)) :
-    ∃ c', FrameRun p (boxPubCtlH c0 .int l, []) (c', []) ∧ SpawnSrcH l ws c' := by
+    ∃ c', FrameRun p (boxPubCtlH c0 .int l, []) (c', []) ∧ SpawnSrcH lbs l ws c' := by
   have hc : TermRun.evalAt (boxPubCtlH c0 .int l).env (.var "c") =
       some (.ptr .pub .int, [TermRun.cst (.loc ⟨l, 0⟩ 0)]) := by
     simp [boxPubCtlH, TermRun.evalAt, TermRun.lookupE]
   have hs1 : TermRun.evalAt (boxPubCtlH c0 .int l).env (.var "sl") = some (slTy, ws) := by
     simpa [boxPubCtlH, TermRun.evalAt, TermRun.lookupE] using hsl
   have hm1 : TermRun.evalAt (boxPubCtlH c0 .int l).env (.var "me") =
-      some (.tid, [TermRun.cst (.loc ⟨mainTidLbl 2, 0⟩ 0)]) := by
+      some (.tid, [TermRun.cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)]) := by
     simpa [boxPubCtlH, TermRun.evalAt, TermRun.lookupE] using hme
   have s1 := Spike.Lib.Form.localStep_pair (p := p) (c := boxPubCtlH c0 .int l) rfl hs1 hc
   have hp0 : TermRun.evalAt (("p0", .prod slTy (.ptr .pub .int), ws ++ [TermRun.cst (.loc ⟨l, 0⟩ 0)]) ::
@@ -153,7 +156,7 @@ theorem pub_spawnH {p : Prog} {c0 : Ctl} {l : WeakMem.AllocLabel} {ws : List Ter
       some (.prod slTy (.ptr .pub .int), ws ++ [TermRun.cst (.loc ⟨l, 0⟩ 0)]) := by
     simp [TermRun.evalAt, TermRun.lookupE]
   have hm2 : TermRun.evalAt (("p0", .prod slTy (.ptr .pub .int), ws ++ [TermRun.cst (.loc ⟨l, 0⟩ 0)]) ::
-      (boxPubCtlH c0 .int l).env) (.var "me") = some (.tid, [TermRun.cst (.loc ⟨mainTidLbl 2, 0⟩ 0)]) := by
+      (boxPubCtlH c0 .int l).env) (.var "me") = some (.tid, [TermRun.cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)]) := by
     simpa [TermRun.evalAt, TermRun.lookupE] using hm1
   have s2 := Spike.Lib.Form.localStep_pair (p := p) (c := ⟨Spike.Lib.X64HelloMainPreSrc.pTerm,
     ("p0", .prod slTy (.ptr .pub .int), ws ++ [TermRun.cst (.loc ⟨l, 0⟩ 0)]) :: (boxPubCtlH c0 .int l).env, none⟩)
@@ -195,16 +198,16 @@ theorem hmid_boxAH {L : RuntimeLayout} {ms0 : MemSide isa} {F0 : MachineData →
     (hokb : ∀ q : Spike.Lib.X64.Alloc.Call, q.OKB ms0 L.lab → q.OKB (ms []) L.lab)
     (hg : (ms []).heap = ms0.heap ∧ (ms []).cells = ms0.cells ∧ (ms []).off = ms0.off ∧
       (ms []).units = ms0.units)
-    (hP : ∀ R F J1 t, BoxPureH L F0 n R F J1 t → G R F J1 t → HMidPAH L W X Wc ms p lbl Cl l b ws R F J1 t) :
+    (hP : ∀ R F J1 t, BoxPureH L F0 n R F J1 t → G R F J1 t → HMidPAH lbs L W X Wc ms p lbl Cl l b ws R F J1 t) :
     SegWS (fun s c fs => W s c fs ∧ X s c fs) (TakeCKS (L.lab Ret0.StackTake.siteL) Cl) p lbl ms
-      (fun s c fs => BoxMH L ms0 F0 G l b ws n s c ∧ Spike.Lib.X64.KeepUn.U (r1Of L.lab) s ∧ fs = [])
-      (CloneMidH L F0 G W Wc l b ws n) := by
+      (fun s c fs => BoxMH lbs L ms0 F0 G l b ws n s c ∧ Spike.Lib.X64.KeepUn.U (r1Of L.lab) s ∧ fs = [])
+      (CloneMidH lbs L F0 G W Wc l b ws n) := by
   have hpS : Lays L.exe SccCode.helloCells L.pfx := hp ▸ L.lays
   have hendS : L.endPc = endOf L.exe SccCode.helloCells L.pfx := by
     show endOf L.exe L.prog L.pfx = _; rw [hp]
   refine (SegWS.exists_pre (P := fun (g : Region × (MachineData → Prop) × (AS → Ctl → Prop) × UInt64) s c fs =>
     BoxPureH L F0 n g.1 g.2.1 g.2.2.1 g.2.2.2 ∧ G g.1 g.2.1 g.2.2.1 g.2.2.2 ∧
-      (At L.exe L.endPc g.1 g.2.1 (bXH ms0 L.lab g.2.2.1 l b) s c ∧ TP g.2.2.2 s) ∧ QBH l b ws l b c ∧
+      (At L.exe L.endPc g.1 g.2.1 (bXH ms0 L.lab g.2.2.1 l b) s c ∧ TP g.2.2.2 s) ∧ QBH lbs l b ws l b c ∧
       Spike.Lib.X64.KeepUn.U (r1Of L.lab) s ∧ fs = [])
     fun g => ?_).mono_pre ?_
   · obtain ⟨R, F, J1, t⟩ := g
@@ -215,7 +218,7 @@ theorem hmid_boxAH {L : RuntimeLayout} {ms0 : MemSide isa} {F0 : MachineData →
     have hp' := hP R F J1 t hB hG
     obtain ⟨hR, -, hF, hlo, hhi, hst, -, -, -⟩ := id hB
     have hfence : WcMidWH (NoSetFsW (WBH L W) (fun _ _ => False)) (fun _ _ => False)
-        L.exe L.endPc R F (fun m => F m ∧ StackM (r1Of L.lab) m) (tpXa (ms []) t) J1 (QBH l b ws) :=
+        L.exe L.endPc R F (fun m => F m ∧ StackM (r1Of L.lab) m) (tpXa (ms []) t) J1 (QBH lbs l b ws) :=
       Spike.Lib.X64.Flow.HelloWc.WcMidWH.noSetFs hpS hendS
         (Spike.Lib.X64.Flow.HelloWc.WcMidWH.antiF₂ (fun _ h => h.1)
           (Spike.Lib.X64.Flow.HelloWc.WcMidWH.mapWK
@@ -224,7 +227,7 @@ theorem hmid_boxAH {L : RuntimeLayout} {ms0 : MemSide isa} {F0 : MachineData →
               (wcMidW_w1H W hp'.wcWf hp'.res hp'.tcb))))
     have hW : WcMidWH (fun s c => (W s c [] ∧ X s c []) ∧ NoSetFsAt s)
         (TakeCK (L.lab Ret0.StackTake.siteL) (r1Of L.lab) Cl) L.exe L.endPc R F
-        (fun m => F m ∧ StackM (r1Of L.lab) m) (tpXa (ms []) t) J1 (QBH l b ws) :=
+        (fun m => F m ∧ StackM (r1Of L.lab) m) (tpXa (ms []) t) J1 (QBH lbs l b ws) :=
       Spike.Lib.X64.Flow.HelloWc.WcMidWH.mapWK (fun s c ⟨⟨hw, hc, ha⟩, hnm, _⟩ _ =>
         ⟨⟨⟨hw, hX s c hc ha⟩, hnm⟩,
           fun s' hk => hk.elim (fun h => ha (by unfold pcOf; rw [h.1])) fun h => hc (hCl s h.1)⟩) hfence

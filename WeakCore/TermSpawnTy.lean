@@ -62,7 +62,8 @@ structure SpawnPrem (p : Prog) (cx : Cx) (x f : String) (a : At) (T : Ty) (ts : 
   bind : cx.bind x .tid = .ok c'
 
 theorem spawnPrem_of {p : Prog} {cx c' : Cx} {x f : String} {a : At} {T : Ty} {ts : List Ty}
-    (h : OpT p cx x (.spawn f a T ts) c') : SpawnPrem p cx x f a T ts c' := by
+    (h : OpT p cx x (.tcall .spawn f [] a T ts) c') : SpawnPrem p cx x f a T ts c' := by
+  cases h; rename_i h
   cases h with
   | spawn hu hsub haff hwf hwfs htb htbs hdrf hdrfs hwr harg hd hi hc hrt hb =>
     simp only [Bool.or_eq_false_iff] at haff
@@ -90,7 +91,7 @@ theorem kidEntryOK_of {p : Prog} {cx c' : Cx} {x f : String} {a : At} {T : Ty} {
 /-- **The argument** is a value of the bound type `T` at the thread-wide view. -/
 theorem arg_of_site {p : Prog} {E : TEnv} {th : TTh} {x f : String} {a : At} {T : Ty} {ts : List Ty} {e : Expr}
     {rt : Ty} {ws : List Word}
-    (h : ThInvE p E th) (hterm : th.term = .let_ x (.spawn f a T ts) e) (hev : evalAt th.env a = some (rt, ws)) :
+    (h : ThInvE p E th) (hterm : th.term = .let_ x (.tcall .spawn f [] a T ts) e) (hev : evalAt th.env a = some (rt, ws)) :
     VR (fun _ => 0) E T (shp T) ws ∧ Lay [] T T ws := by
   obtain ⟨ρ, η, cx, hCE, hE, ⟨hT, -⟩, -, hi, -⟩ := h
   rw [hterm] at hT
@@ -117,7 +118,7 @@ theorem arg_of_site {p : Prog} {E : TEnv} {th : TTh} {x f : String} {a : At} {T 
 /-- **The parent's continuation** (`spawnPar`: `x := loc ⟨L, 0⟩`, the kid's box `L`, a published unit cell
 at frontier `0` in `E` (E2, `TermBox`)): any `par` of that shape. -/
 theorem par_of_site {p : Prog} {E : TEnv} {th par : TTh} {Tot : Res} {x f : String} {a : At} {T : Ty}
-    {ts : List Ty} {e : Expr} {L : AllocLabel} (hterm : th.term = .let_ x (.spawn f a T ts) e)
+    {ts : List Ty} {e : Expr} {L : AllocLabel} (hterm : th.term = .let_ x (.tcall .spawn f [] a T ts) e)
     (hpt : par.term = e) (hpe : par.env = (x, .tid, [cst (.loc ⟨L, 0⟩ 0)]) :: th.env) (hps : par.σs = th.σs)
     (hpk : par.stack = th.stack) (hbx : E.sto L = some ⟨.unit, none⟩ ∧ E.pfr L = some 0)
     (hR : ThInvRE p E th Tot) (hE' : ThInvE p E th) :
@@ -137,7 +138,7 @@ theorem par_of_site {p : Prog} {E : TEnv} {th par : TTh} {Tot : Res} {x f : Stri
     have hp1 : η.pfr L = some 0 := by rw [← CE_pfr, hCE]; exact hbx.2
     have hvr : VRR ρ η .tid (shp .tid) [cst (.loc ⟨L, 0⟩ 0)] .zero :=
       ⟨⟨L, ⟨.unit, none⟩, rfl, hs1, rfl, 0, hp1, .inr fun _ _ => Nat.zero_le _⟩, rfl⟩
-    have hf := bindRZ P.bind hi (RLink_of hE.2.1 hE.2.2) hvr hl
+    have hf := bindRZ P.bind hi (RLink_of hE.2.1 hE.2.2.1) hvr hl
     refine ⟨ρ, η, c', Rf, Rs, hCE, hE, ⟨by rw [hpt]; exact he, by rw [hpt]; exact hck⟩, htv',
       by rw [hps, hpk, hpe]; exact hf, hsum, ?_, by rw [hpt, hps]; exact hDy.letW hterm rfl⟩
     intro fr rest hst ws

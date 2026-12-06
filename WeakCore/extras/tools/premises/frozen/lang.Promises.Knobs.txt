@@ -1,0 +1,3 @@
+Promises.Knobs : Type
+  | Promises.Knobs.mk : Bool → Bool → Bool → Bool → Bool → Bool → Bool → Promises.Knobs
+  fields #[promises, ctrlRts, storeDepRts, tsoStoreOrder, promiseViews, headPromise, fwdView]

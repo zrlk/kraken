@@ -1,0 +1,6 @@
+-- A call to a block the interface (Miss.i) names but the module (Miss.u) does
+-- not define: exit 1.
+import Miss
+
+def main(u : Unit) : Int =
+  tail gone(42)

@@ -10,10 +10,27 @@
 # command trace names scc and `lake env lean`; the verdict, up to time and
 # memory, and the status are those without -v), and hello1 on both ISAs (the
 # registry; cases below), and hello (the registry: certified on arm, on x64
-# when its theorem's module is in the checkout; cases below), and three programs scc refuses
-# (a device declaration, a device extern in a plain block, `spawnI`), and --granule (cases at the
+# when its theorem's module is in the checkout; cases below), and a program with a device
+# declaration (scc accepts it with a warning, and its --cert refuses it), and a program scc refuses
+# (a device extern in a plain block), and a `spawnI` program (no proved
+# theorem for a spawning program: not certifiable), and a program using the comparison form `iflt`
+# (outside the certified fragments: not certifiable), and a program using `cas` (outside the
+# proved fragment: not certifiable), and --granule (cases at the
 # end).  `lake` from `$LAKE`, default
 # `lake`.  Prints one line per case and exits 1 when a case differs.
+#
+# Parallel runs: CERTIFY_TEST_PAR (default 4) cases at once, CERTIFY_TEST_PAR=1 the cases one after
+# another, as before. certify.sh's work directory is fixed per (arch, program[, -granule]), so the
+# cases on one work directory, and the checks that read it, form a lane run in the script's order;
+# the lanes run in parallel, the longest first, at most CERTIFY_TEST_PAR at once, and no certify.sh
+# starts while MemAvailable is below CERTIFY_TEST_MINAVAIL_GB (default 20) GiB. The other steps
+# (links, the linker matrix's tool probes and checks) run first, in order, as before. The output is
+# the serial run's, line for line, in its order (times and memory aside); a step that does not run,
+# or does not print its one result line, is a failure. Bookkeeping: .lake/certify/ctpar/ (`times`:
+# each lane's wall seconds). First of all (before any step uses scc or the package), it must be
+# built: `lake build --no-build` of every target certify.sh builds (CTP_UNION, checked against
+# certify.sh), else one serial build.
+# Parallel runs need bash 5.1 or later (`wait -n -p`).
 set -u
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$ROOT"
@@ -21,9 +38,109 @@ C=Scc/Test/certify.sh
 N=.lake/certify/neg
 fails=0
 
-run() { # expected-status expected-verdict-prefix args...
+PAR=${CERTIFY_TEST_PAR:-4}
+MINGB=${CERTIFY_TEST_MINAVAIL_GB:-20}
+case "$PAR$MINGB" in *[!0-9]*) echo "certify_test: CERTIFY_TEST_PAR and CERTIFY_TEST_MINAVAIL_GB: integers" >&2; exit 2 ;; esac
+[ "$PAR" -ge 1 ] || { echo "certify_test: CERTIFY_TEST_PAR must be at least 1" >&2; exit 2; }
+# The targets certify.sh builds (its `build` calls; checked below), built before the lanes start.
+CTP_UNION="scc scc_x64 scc_arm Scc.Cert.Elf Scc.Cert.SrcTerm Scc.Cert.X64 Scc.Cert.OutStageX64 \
+Scc.Cert.E2EX64 Scc.Cert.SpawnX64 Scc.Cert.Arm Scc.Cert.OutStageA64 Scc.Cert.E2EA64 Scc.Cert.SpawnA64 \
+Spike.Lib.LowerX64.Correct1 Spike.Lib.LowerA64.Correct1 Spike.Lib.LowerX64.CorrectFinal \
+Spike.Lib.LowerA64.CorrectFinal Scc.Frontend Scc.Lower.Spec2 Spike.Test.X64Hello1FinalC \
+Spike.Test.A64Hello1FinalCA Spike.Test.Cert.X64Hello1Cert Spike.Test.Cert.A64Hello1Cert \
+Spike.Test.WakeLinkedX64Root Spike.Test.WakeLinkedA64Root Spike.Test.HelloLinkedX64Root \
+Spike.Test.HelloLinkedA64Root"
+P=.lake/certify/ctpar
+slot=0; SCMD=(); SLANE=(); SONE=(); LKEYS=(); declare -A LIDX=() LW=()
+if [ "$PAR" -gt 1 ]; then
+  # The record pass: this script's output goes to slot files, a slot of its own for each lane step.
+  rm -rf "$P"; mkdir -p "$P"
+  # Build first, before the record pass uses scc or the package (in the serial run the first
+  # case's certify.sh builds them): one serial build unless all is up to date; no lane builds.
+  u=(); for t in $CTP_UNION; do
+    [ "$t" = Spike.Test.HelloLinkedX64Root ] && [ ! -f Spike/Test/HelloLinkedX64Root.lean ] && continue
+    u+=("$t"); done
+  if ! "${LAKE:-lake}" build --no-build "${u[@]}" >"$P/preflight.log" 2>&1; then
+    echo "certify_test: building first (lake build, LEAN_NUM_THREADS=1; log: $P/prebuild.log)" >&2
+    ( date '+start %T.%N'; env LEAN_NUM_THREADS=1 "${LAKE:-lake}" build "${u[@]}"; r=$?; date '+end %T.%N'
+      exit $r ) >"$P/prebuild.log" 2>&1 ||
+      echo "certify_test: that build failed (log: $P/prebuild.log); the cases report it" >&2
+  fi
+  exec 3>&1 4>&2 >"$P/0.out" 2>&1
+  # Every target certify.sh's `build` calls name (literal, or a variable's literal values, or
+  # `${V%SUFFIX}TAIL` of them) must be in CTP_UNION.
+  miss=$(python3 - "$C" $CTP_UNION <<'EOF'
+import re, sys
+src = open(sys.argv[1]).read()
+union = set(sys.argv[2:])
+def vals(v):
+    out = []
+    for a, b in re.findall(r'\b' + v + r'=(?:"([^"]*)"|([^\s;"]+))', src):
+        out += (a or b).split()
+    return out
+want, calls = set(), 0
+for m in re.finditer(r'^\s*build "[^"]*" "[^"]*" (.*?)\s*(?:\|\|.*|\\)?$', src, re.M):
+    calls += 1
+    for tok in m.group(1).split():
+        tok = tok.strip('"')
+        v = re.fullmatch(r'\$\{?(\w+)\}?', tok)
+        if not v:
+            want.add(tok)
+            continue
+        for t in vals(v.group(1)):
+            d = re.fullmatch(r'\$\{(\w+)%([^}]*)\}(\S*)', t)
+            if d:
+                want.update(u[:len(u) - len(d.group(2))] + d.group(3)
+                            for u in vals(d.group(1)) if u.endswith(d.group(2)) and '$' not in u)
+            elif '$' in t:
+                want.add('?' + t)
+            else:
+                want.add(t)
+print(' '.join(sorted(want - union)) if calls >= 5 else '? (fewer than 5 build calls found)')
+EOF
+  )
+  if [ -n "$miss" ]; then
+    echo "FAIL certify_test: certify.sh builds targets not in CTP_UNION (not built first): $miss"
+    fails=$((fails+1))
+  fi
+fi
+# lane DIR ONE WEIGHT CMD...: CMD is a step of work directory DIR's lane (ONE = 1: it prints one
+# result line; WEIGHT: its share of the lane's length, for the order). CERTIFY_TEST_PAR=1: run now.
+lane() {
+  local k=$1 one=$2 w=$3 c; shift 3
+  [ "$PAR" = 1 ] && { "$@"; return; }
+  printf -v c ' %q' "$@"
+  [ -n "${CERTIFY_X64_FRAGMENT+x}" ] && c="CERTIFY_X64_FRAGMENT=$(printf %q "$CERTIFY_X64_FRAGMENT")$c"
+  [ -n "${LIDX[$k]+x}" ] || { LIDX[$k]=${#LKEYS[@]}; LKEYS+=("$k"); LW[$k]=0; }
+  LW[$k]=$(( LW[$k] + w ))
+  SCMD[++slot]=$c; SLANE[$slot]=${LIDX[$k]}; SONE[$slot]=$one
+  exec >"$P/$((++slot)).out" 2>&1
+}
+# No certify.sh starts while MemAvailable is below CERTIFY_TEST_MINAVAIL_GB (parallel runs only).
+memgate() {
+  [ "$PAR" = 1 ] && return 0
+  local m
+  while m=$(awk '/^MemAvailable:/ {print int($2 / 1048576)}' /proc/meminfo 2>/dev/null) &&
+        [ -n "$m" ] && [ "$m" -lt "$MINGB" ]; do sleep 15; done
+}
+
+run() { # expected-status expected-verdict-prefix args...: a step of its work directory's lane
+  [ "$PAR" = 1 ] && { run_now "$@"; return; }
+  local a=x64 g="" p="" i=3 w=0
+  while [ $i -le $# ]; do
+    case "${!i}" in
+      --arch) i=$((i+1)); a=${!i} ;; --elf) i=$((i+1)) ;; --granule) g=-granule ;; -*) ;; *) p=${!i} ;;
+    esac; i=$((i+1))
+  done
+  p=${p##*/}; p=${p%.w}
+  case "$1:$2" in 0:*|10:*|3:*"placeOKAt fails"*) w=1 ;; esac
+  case "$p:$1" in hello1:*|wake:0|hello:0) w=0 ;; esac
+  lane "$a/$p$g" 1 $w run_now "$@"
+}
+run_now() {
   local want=$1 pre=$2; shift 2
   local out rc
+  memgate
   out=$(bash "$C" "$@" 2>&1); rc=$?
   out=$(printf '%s\n' "$out" | tail -n 1)
   case "$out" in
@@ -34,7 +151,8 @@ run() { # expected-status expected-verdict-prefix args...
 
 run 0 "certified" --instantiate Scc/Test/ret0.w
 # x64 instantiates the theorem over `Accepted1` with `main`'s frame bound.
-thm() { # case, post file, expected theorem, expected frame-bound flag (1/0), [configuration (config)]
+thm() { local k=${2#.lake/certify/}; lane "${k%/*}" 1 0 thm_now "$@"; } # in the post file's lane
+thm_now() { # case, post file, expected theorem, expected frame-bound flag (1/0), [configuration (config)]
   local t=$1 f=$2 want=$3 hfr=$4 cfg=${5:-config} n
   n=$(grep -c "^theorem prog_mainFrame1 " "$f" 2>/dev/null)
   if grep -Eq "^  Spike\.Lib\.Lower(X64|A64)\.$want \(cfg := $cfg\)" "$f" && [ "$n" = "$hfr" ]; then
@@ -49,12 +167,16 @@ thm "x64 ifsub1" .lake/certify/x64/ifsub1/ifsub1.post.lean x64_scc_correctE_text
 # bytes; `maxAdds0` checked `+`s give 4064, evidence only, not a proof).
 CERTIFY_X64_FRAGMENT=0 run 0 "certified" --instantiate Scc/Test/ret0.w
 # The path taken is in T.post.lean's header.
+hdr() {
 if grep -q '^-- certify.sh: theorem path: closedAt fallback ' .lake/certify/x64/ret0/ret0.post.lean; then
   echo "ok   x64 ret0, CERTIFY_X64_FRAGMENT=0: header names the closedAt fallback"
 else echo "FAIL x64 ret0, CERTIFY_X64_FRAGMENT=0: header does not name the closedAt fallback"; fails=$((fails+1)); fi
+}
+lane x64/ret0 1 0 hdr
 thm "x64 ret0, CERTIFY_X64_FRAGMENT=0" .lake/certify/x64/ret0/ret0.post.lean x64_scc_correctE_text_closedAt 0
 run 10 "placement decided" Scc/Test/ret0.w
 rm -rf "$N"; mkdir -p "$N"
+mkneg() { # the damaged copies of x64 ret0's executable (its lane)
 cp .lake/certify/x64/ret0/ret0 "$N/good"
 head -c 12288 "$N/good" >"$N/trunc"
 python3 - "$N/good" "$N/heap0" <<'EOF'
@@ -77,16 +199,35 @@ for s in sh:
 assert done, 'scc_rt_heap not found'
 open(sys.argv[2], 'wb').write(b)
 EOF
+}
+lane x64/ret0 0 0 mkneg
 run 1 "failed: the ELF reader refuses ret0: truncated" --elf "$ROOT/$N/trunc" Scc/Test/ret0.w
 run 1 "failed: the ELF reader refuses ret0: scc_rt_heap has size 0" --elf "$ROOT/$N/heap0" Scc/Test/ret0.w
 run 3 "not certifiable" Scc/Test/deeprec.w
 # Programs scc refuses: certify.sh fails at its first step, with scc's diagnostic (a device
-# declaration; a device extern in a plain block, refused by WeakCore's checker; `spawnI`).
+# declaration: scc accepts the program with a warning but `--cert` refuses it, status 2, before
+# the warning, `Scc/Cli.lean`; the acceptance and the warning are devpage.sh's device_decl case;
+# a device extern in a plain block, refused as an extern call; a plain spawn with
+# index arguments, refused by WeakCore's checker).  A `spawnI`
+# program is accepted and lowered as a spawn; its certificate states `placeOK2`, and no compiler
+# theorem covers a spawning program but the registry's wake and hello.
 for A in x64 arm; do
-  run 1 "failed: scc: reject_device.w: error: a device declaration is not in the accepted fragment" \
-    --arch $A Scc/Test/reject_device.w
-  run 1 "failed: scc: reject_devext.w:2:1: error: type error in 'main'" --arch $A Scc/Test/reject_devext.w
-  run 1 "failed: scc: reject_spawni.w:18:3: error: an index-parameter spawn" --arch $A Scc/Test/reject_spawni.w
+  run 1 "failed: scc: scc: a program with a device declaration is not certified yet (--cert, --cert-fails, --blocks, --code and --granule are not available)" \
+    --arch $A Scc/Test/devpage/device_decl.w
+  run 1 "failed: scc: reject_devext.w:4:3: error: an extern call is not in the accepted fragment" \
+    --arch $A Scc/Test/reject_devext.w
+  run 1 "failed: scc: reject_spawnidx.w:4:1: error: type error in 'par': spawn: a spawn takes no index arguments" \
+    --arch $A Scc/Test/reject_spawnidx.w
+  run 3 "not certifiable: no proved theorem for a program that takes its thread id or spawns" \
+    --arch $A --instantiate Scc/Test/spawni.w
+  # The comparison form `iflt` is lowered but outside the certified fragments (`Spec1`/`Spec2`
+  # refuse it): no compiler theorem is instantiated for a program that uses it.
+  run 3 "not certifiable: outside the certified fragment (not Scc.Lower.Accepted1; no proved theorem for this program/text)" \
+    --arch $A --instantiate Scc/Test/iflt1.w
+  # `cas` is lowered but outside the proved fragment: no correctness theorem covers a program
+  # that uses it.
+  run 3 "not certifiable: outside the certified fragment (not Scc.Lower.Accepted1; no proved theorem for this program/text)" \
+    --arch $A --instantiate Scc/Test/cas_lock.w
 done
 run 10 "placement decided" --arch arm Scc/Test/ret0.w
 run 0 "certified" --arch arm --instantiate Scc/Test/ret0.w
@@ -162,10 +303,15 @@ fi
 # the layout varies instead: lld's default, the 3-pin of `Scc/Test/a64link.sh`, and the image above
 # 4 GiB. Each case is certified or refused with a named reason, never anything else:
 #   - gold puts `.rodata` in the executable PT_LOAD: the reader refuses (exit 1);
-#   - x64 ld.lld places `.text` right after `.rodata`, at the listing's alignment (1): for hello1
-#     (592 bytes of `.rodata`) the code base is not 16-aligned and the reader refuses (`wfB`, exit 1);
-#     for ret0 and ifsub1 it is aligned and they are certified. This outcome depends on lld's
-#     default section order (`.rodata` before `.text`) and on the size of `.rodata`;
+#   - x64 ld.lld places `.text` right after `.rodata`, at the listing's alignment (1), so whether
+#     the code base is 16-aligned depends on lld's default section order (`.rodata` before
+#     `.text`) and on the size of `.rodata`, which changes with the runtime and the tables. The
+#     expected verdict of each x64 ld.lld case is therefore taken from readelf's code base
+#     (`textcheck.py --layout`; printed with the verdict): 16-aligned, certified (wake: exit 3, no
+#     proved theorem at that layout); else the reader refuses (`wfB`, exit 1). The x64 ld.lld
+#     cases (hello1, ret0, ifsub1, wake) must include at least one of each, or the step fails, so
+#     the matrix cannot quietly settle on one verdict. The refusal message is also checked word
+#     for word on a link misaligned on purpose (`ld.lld -z separate-code -Ttext` at 0x203008);
 #   - arm above 4 GiB: `placeOKAt` fails, component A1 (exit 3).
 # The expected verdicts were recorded with GNU ld (GNU Binutils for Debian) 2.47, GNU gold (GNU
 # Binutils for Debian 2.44) 1.16, Debian LLD 21.1.8 and Debian clang version 21.1.8 (the versions in
@@ -204,7 +350,11 @@ tcheck() { # object executable
     *) echo "TEXT DIFFERS: $2: $r"; textdiff=$((textdiff+1)); fails=$((fails+1)) ;;
   esac
 }
-lmexes=()
+lmexes=() lmok=0 lmno=0
+lmlo() { # executable: readelf's code base (`textcheck.py --layout`), or -1
+  local w; w=$(python3 Scc/Test/textcheck.py --layout "$1") && set -- $w && [ "$1" = code ] \
+    && echo "$2" || echo -1
+}
 lmcase() { # tool arch prog link-name expected-status expected-verdict-prefix
   lmneed "$1" || return 0
   local a=$2 p=$3 n=$4 e="$L/$3.$2.$4"
@@ -229,18 +379,36 @@ for p in hello1 ret0 ifsub1; do
   fi
   lmcase bfd x64 $p bfd 0 "certified"
   lmcase gold x64 $p gold 1 "failed: the ELF reader refuses $p: .rodata: its PT_LOAD has flags 5, not 4"
-  if [ $p = hello1 ]; then
-    lmcase lld x64 $p lld 1 "failed: the ELF reader refuses $p: the layout is not well-formed (wfB): code.lo"
-  else lmcase lld x64 $p lld 0 "certified"; fi
+  if lmhas lld; then
+    lo=$(lmlo "$L/$p.x64.lld")
+    if [ $((lo % 16)) = 0 ]; then
+      echo "info x64 ld.lld $p: code.lo $lo, 16-aligned: expect certified"; lmok=$((lmok+1))
+      lmcase lld x64 $p lld 0 "certified"
+    else
+      echo "info x64 ld.lld $p: code.lo $lo, not 16-aligned: expect the wfB refusal"; lmno=$((lmno+1))
+      lmcase lld x64 $p lld 1 "failed: the ELF reader refuses $p: the layout is not well-formed (wfB): code.lo $lo is not 16-aligned"
+    fi
+  else lmneed lld; fi
   lmcase clang arm $p default 0 "certified"
   lmcase clang arm $p pin 0 "certified"
   lmcase clang arm $p high 3 "not certifiable: placeOKAt fails at the executable's layout (component A1"
 done
 # The reader against readelf, on every executable above it accepts; and the refusal message's
 # conjuncts against `wfB` (`Link.wfBWhy Λ = [] ↔ Link.wfB Λ`): `[]` and true on each accepted
-# layout, and on hello1's x64 ld.lld link (refused by `wfB`) a message naming the alignment
-# conjunct, not "out of step". One `lake env lean`.
-lmwf=(); lmhas lld && lmwf=("$L/hello1.x64.lld")
+# layout, and on hello1 linked by x64 ld.lld with `.text` misaligned on purpose (refused by `wfB`)
+# exactly the message naming the alignment conjunct, not "out of step". One `lake env lean`.
+lmwf=() lmmislo=
+if lmneed lld; then
+  lmlink() { "$@" || { echo "FAIL linker matrix: $*"; fails=$((fails+1)); }; }
+  lmlink ld.lld -static -z separate-code -Ttext=0x203008 -o "$L/hello1.x64.lldmis" "$L/hello1.x64.o"
+  lmmislo=$(lmlo "$L/hello1.x64.lldmis")
+  if [ "$lmmislo" = 2109448 ]; then
+    echo "info x64 ld.lld hello1 misaligned: code.lo $lmmislo: expect the wfB refusal"
+    lmwf=("$L/hello1.x64.lldmis")
+    run 1 "failed: the ELF reader refuses hello1: the layout is not well-formed (wfB): code.lo 2109448 is not 16-aligned" \
+      --arch x64 --instantiate --elf "$ROOT/$L/hello1.x64.lldmis" Scc/Test/hello1.w
+  else echo "FAIL linker matrix: misaligned hello1 link: code.lo '$lmmislo', want 2109448"; fails=$((fails+1)); fi
+fi
 if [ $(( ${#lmexes[@]} + ${#lmwf[@]} )) -gt 0 ]; then
   { echo "import Scc.Cert.Elf"; echo "open Scc.Cert"; echo "#eval show IO Unit from do"
     for e in ${lmexes[@]+"${lmexes[@]}"} ${lmwf[@]+"${lmwf[@]}"}; do
@@ -261,9 +429,10 @@ if [ $(( ${#lmexes[@]} + ${#lmwf[@]} )) -gt 0 ]; then
   done
   for e in ${lmwf[@]+"${lmwf[@]}"}; do
     r=$(sed -n "s|^$e: refused: ||p" "$L/read.out")
-    if printf '%s\n' "$r" | grep -Eq '^the layout is not well-formed \(wfB\): (.*, )?code\.lo [0-9]+ is not 16-aligned'
+    want="the layout is not well-formed (wfB): code.lo $lmmislo is not 16-aligned"
+    if [ "$r" = "$want" ]
     then echo "ok   wfBWhy names the conjunct on $e: $r"
-    else echo "FAIL wfBWhy on $e: '$r', want the code.lo alignment conjunct"; fails=$((fails+1)); fi
+    else echo "FAIL wfBWhy on $e: '$r', want '$want'"; fails=$((fails+1)); fi
   done
 fi
 
@@ -284,10 +453,23 @@ if lmneed lld; then
   lmlink ld.lld -static -o "$L/wake.x64.lld" "$L/wake.x64.o"
   # ld.lld's default layout puts .text in the segment after .rodata's, at the file offset
   # that follows .rodata; the listing's .text has alignment 1, so code.lo is 16-aligned only
-  # when .rodata's end is (ret0 and ifsub1 above: yes; wake and hello1: no, and the reader
-  # refuses by wfB).
-  run 1 "failed: the ELF reader refuses wake: the layout is not well-formed (wfB): code.lo" \
-    --arch x64 --instantiate --elf "$ROOT/$L/wake.x64.lld" Scc/Test/wake.w
+  # when .rodata's end is (see the linker matrix above): aligned, no proved theorem at that
+  # layout (exit 3); else the reader refuses by wfB (exit 1).
+  lo=$(lmlo "$L/wake.x64.lld")
+  if [ $((lo % 16)) = 0 ]; then
+    echo "info x64 ld.lld wake: code.lo $lo, 16-aligned: expect no proved theorem at that layout"
+    lmok=$((lmok+1))
+    run 3 "not certifiable: no proved theorem at this executable's layout (wake's theorem" \
+      --arch x64 --instantiate --elf "$ROOT/$L/wake.x64.lld" Scc/Test/wake.w
+  else
+    echo "info x64 ld.lld wake: code.lo $lo, not 16-aligned: expect the wfB refusal"; lmno=$((lmno+1))
+    run 1 "failed: the ELF reader refuses wake: the layout is not well-formed (wfB): code.lo $lo is not 16-aligned" \
+      --arch x64 --instantiate --elf "$ROOT/$L/wake.x64.lld" Scc/Test/wake.w
+  fi
+  if [ $lmok -gt 0 ] && [ $lmno -gt 0 ]; then
+    echo "ok   x64 ld.lld cases: $lmok 16-aligned, $lmno refused by wfB (both verdicts present)"
+  else echo "FAIL x64 ld.lld cases: $lmok 16-aligned, $lmno refused by wfB (want at least one of each)"
+    fails=$((fails+1)); fi
 fi
 # wake on x86-64 at a layout other than its theorem's (GNU ld, moved): exit 3.
 lmlink ld -static -Ttext-segment=0x800000 -o "$L/wake.x64.moved" "$L/wake.x64.o"
@@ -340,8 +522,11 @@ thm "x64 ret0 --granule, CERTIFY_X64_FRAGMENT=0" $G/x64/ret0-granule/ret0.post.l
 run 0 "certified" --arch x64 --granule --instantiate Scc/Test/ret0.w
 thm "x64 ret0 --granule" $G/x64/ret0-granule/ret0.post.lean x64_scc_correctE_text_closedAt1_final 1 configW
 if lmneed lld; then
+  ret0g() { # links the post-pass listing (its lane)
   lmlink as -o "$N/ret0g.o" $G/x64/ret0-granule/ret0.s
   lmlink ld.lld -static -o "$N/ret0g.lld" "$N/ret0g.o"
+  }
+  lane x64/ret0-granule 0 0 ret0g
   run 0 "certified" --arch x64 --granule --instantiate --elf "$ROOT/$N/ret0g.lld" Scc/Test/ret0.w
 fi
 for a in x64 arm; do
@@ -357,9 +542,12 @@ done
 
 # -v on x64 ret0: the `+ cd DIR && CMD` trace on stderr names scc and `lake env lean`; the
 # verdict line (time and memory masked) and the exit status are those of the run without -v.
+vcase() { # (x64 ret0's lane)
 mask() { printf '%s\n' "$1" | tail -n 1 | sed -E 's/\([0-9.]+ s, [0-9]+ MB RssAnon peak\)/(TIME, MEM)/'; }
+memgate
 plain=$(bash "$C" --instantiate Scc/Test/ret0.w 2>&1); prc=$?
 plain=$(mask "$plain")
+memgate
 verr=$(bash "$C" -v --instantiate Scc/Test/ret0.w 2>&1 >"$N/v.out"); vrc=$?
 vout=$(cat "$N/v.out")
 vlast=$(mask "$vout")
@@ -370,6 +558,55 @@ if printf '%s\n' "$verr" | grep -q '^+ cd /.* && .*/scc --arch x64 ' &&
 else
   echo "FAIL -v --instantiate Scc/Test/ret0.w (status $vrc, want $prc): '$vlast' vs '$plain'"
   fails=$((fails+1))
+fi
+}
+lane x64/ret0 1 2 vcase
+
+if [ "$PAR" -gt 1 ]; then
+  exec >&3 2>&4 3>&- 4>&-
+  # A lane: its steps in order, in one shell; then its failure count and wall time.
+  ctp_lane() {
+    local j=$1 i t0=$SECONDS; fails=0
+    echo "$BASHPID ${LKEYS[j]}" >"$P/lane.$j.pid"
+    for ((i = 1; i <= slot; i++)); do
+      [ "${SLANE[i]:-}" = "$j" ] || continue
+      eval "${SCMD[i]}" >"$P/$i.out" 2>&1 </dev/null
+      echo $? >"$P/$i.rc"
+    done
+    echo "$fails" >"$P/lane.$j.fails"
+    echo "${LKEYS[j]} $((SECONDS - t0))" >>"$P/times"
+  }
+  # The lanes, the heaviest first, at most CERTIFY_TEST_PAR at once; lane.J.end when one exits.
+  ctp_pool() {
+    local j n=0 pid; declare -A pj=()
+    for j in $(for j in "${!LKEYS[@]}"; do echo "${LW[${LKEYS[j]}]} $j"; done |
+               sort -k1,1nr -k2,2n | cut -d' ' -f2); do
+      while [ $n -ge "$PAR" ]; do wait -n -p pid; echo $? >"$P/lane.${pj[$pid]}.end"; n=$((n-1)); done
+      ctp_lane "$j" & pj[$!]=$j; n=$((n+1))
+    done
+    while [ $n -gt 0 ]; do wait -n -p pid; echo $? >"$P/lane.${pj[$pid]}.end"; n=$((n-1)); done
+  }
+  ctp_tree() { local c; for c in $(pgrep -P "$1"); do ctp_tree "$c"; done; echo "$1"; }
+  ctp_pool & pool=$!
+  trap 'kill $(ctp_tree $pool) 2>/dev/null; exit 130' INT TERM
+  # The slots in order, each when it is done; a step its lane did not finish, or one without
+  # exactly one result line, is a failure.
+  for ((i = 0; i <= slot; i++)); do
+    if [ -z "${SLANE[i]:-}" ]; then cat "$P/$i.out"; continue; fi
+    while [ ! -e "$P/$i.rc" ] && [ ! -e "$P/lane.${SLANE[i]}.end" ]; do sleep 2; done
+    [ -e "$P/$i.out" ] && cat "$P/$i.out"
+    if [ ! -e "$P/$i.rc" ]; then
+      echo "FAIL certify_test: not run to its end (lane ${LKEYS[SLANE[i]]}):${SCMD[i]}"; fails=$((fails+1))
+    elif [ "${SONE[i]}" = 1 ] && [ "$(grep -cE '^(ok   |FAIL)' "$P/$i.out")" != 1 ]; then
+      echo "FAIL certify_test: not one result line (lane ${LKEYS[SLANE[i]]}):${SCMD[i]}"; fails=$((fails+1))
+    fi
+  done
+  wait $pool
+  trap - INT TERM
+  for j in "${!LKEYS[@]}"; do
+    if [ -s "$P/lane.$j.fails" ]; then fails=$((fails + $(cat "$P/lane.$j.fails")))
+    else echo "FAIL certify_test: lane ${LKEYS[j]} wrote no failure count"; fails=$((fails+1)); fi
+  done
 fi
 
 sk=""

@@ -161,6 +161,26 @@ theorem writeSuccs_coh {xr : View} {c : Ctx} {iv' : InstrViews} {k : StoreKind} 
     show c.mem.msgs.size + 1 ≤ (c.views.setCoh l (c.mem.msgs.size + 1)).getCoh l
     rw [Views.getCoh_setCoh]; simp only [↓reduceIte]; exact Nat.le_max_right _ _
 
+/-- A device access sets the coherence view of its register as a write does
+(`afterDev`). -/
+theorem afterDev_getCoh (c : Ctx) (op : DevOp) (pr : BitVec 64) (dl : Loc) (v : Val) (t : Time)
+    (ful : Bool) (l' : Loc) : (afterDev iv c op pr dl v t ful).views.getCoh l' = (c.views.setCoh dl t).getCoh l' := by
+  cases op <;> rfl
+
+/-- A device access keeps the invariant: with no promise its arrival is a
+"promise now" at `last + 1`, fulfilled at once, and raises the coherence view
+of its register there, as a write does. -/
+theorem devSuccs_coh {c : Ctx} {op : DevOp} {pr : BitVec 64} {dl : Loc} {vals : List Val} {v : Val}
+    {c' : Ctx} (h : (v, c') ∈ devSuccs A tid iv c op pr dl vals) : CohStep c c' := by
+  intro h0 h1
+  rcases ((mem_devSuccs_iff A tid iv).mp h).2 with ⟨t, ht, -⟩ | ⟨-, rfl⟩
+  · rw [h0] at ht; cases ht
+  · refine ⟨by simp [h0], ?_⟩
+    simp only [afterDev_mem, devNowCtx_mem]
+    refine h1.append (fun l' => ?_) ?_
+    · rw [afterDev_getCoh, devNowCtx_views]; exact getCoh_le_setCoh _ _ _ _
+    · rw [afterDev_getCoh, devNowCtx_views, Views.getCoh_setCoh]; simp [devMsg]; exact Nat.le_max_right _ _
+
 /-- A fence keeps the invariant. -/
 theorem fenceStep_coh (c : Ctx) (k : FenceKind) : CohStep c (fenceStep c k) :=
   cohStep_of_eq (fenceStep_mem c k) (fenceStep_fields c k).2.2.2.2.1 (fun l => by cases k <;> exact Nat.le_refl _)
@@ -172,11 +192,11 @@ theorem rmwPost_coh (c : Ctx) (k : RmwKind) (noRet : Bool) (l : Loc) : CohStep c
 /-- Every run of an instruction's event tree keeps the invariant. -/
 theorem runTree_coh {σ : Type} (tree : EvTree σ) :
     ∀ (c : Ctx) (s : σ) (c' : Ctx), .ok (s, c') ∈ runTree A tid iv c tree → CohStep c c' :=
-  runTree_preserves A tid iv CohStep (fun _ h0 h1 => ⟨h0, h1⟩)
+  runTree_preservesD A tid iv CohStep (fun _ h0 h1 => ⟨h0, h1⟩)
     (fun _ _ _ h₁ h₂ h0 h1 => let r := h₁ h0 h1; h₂ r.1 r.2)
     (fun _ _ _ _ _ _ hx => readSuccs_coh A iv hx) (fun _ _ _ _ _ _ _ _ _ _ h => writeSuccs_coh A tid h)
     fenceStep_coh (fun _ _ => cohStep_of_eq rfl rfl (fun _ => Nat.le_refl _))
-    (fun c k noRet l => rmwPost_coh A c k noRet l) tree
+    (fun c k noRet l => rmwPost_coh A c k noRet l) (fun _ _ _ _ _ _ _ h => devSuccs_coh A tid iv h) tree
 
 end Rules
 
@@ -237,7 +257,7 @@ theorem stepOne_store_append {I : ISA} (A : Arch) {t : Thread I} {tid : Nat} {me
     (hex : I.exec t.st = some (.store kr false (wordLoc a) v fun _ => .done s))
     {outs : List (Except String (Kraken.Promising.Outcome I))} (hstep : stepOne A t tid mem = some outs)
     {o : Kraken.Promising.Outcome I} (ho : .ok o ∈ outs) (hp : t.prom = []) :
-    o.mem = (mem.append ⟨wordLoc a, v, tid⟩).1 ∧ o.thread.st = s ∧ o.thread.prom = [] := by
+    o.mem = (mem.append ⟨wordLoc a, v, tid, none⟩).1 ∧ o.thread.st = s ∧ o.thread.prom = [] := by
   obtain ⟨st, c', hr, hth, hm⟩ := (Lower.stepOne_ok_iff A tid hex).mp ⟨outs, o, hstep, ho, rfl, rfl⟩
   rw [Lower.run_store_iff] at hr
   obtain ⟨rfl, hw⟩ := hr
@@ -511,6 +531,39 @@ theorem writeSuccs_cohP {xr : View} {c : Ctx} {iv' : InstrViews} {k : StoreKind}
       · rename_i hl; rw [hl] at this; exact Nat.le_trans this (Nat.le_max_left _ _)
       · exact this
 
+/-- **A device access keeps the cover**, as a write does: a fulfilment removes
+its timestamp from the promises and raises the coherence view of its register
+to it; an arrival now adds the message and raises the view there. -/
+theorem devSuccs_cohP {c : Ctx} {op : DevOp} {pr : BitVec 64} {dl : Loc} {vals : List Val} {v : Val}
+    {c' : Ctx} (h : (v, c') ∈ devSuccs A tid iv c op pr dl vals) : CohStepP c c' := by
+  intro h1
+  rcases ((mem_devSuccs_iff A tid iv).mp h).2 with ⟨t, -, hg, -, rfl⟩ | ⟨-, rfl⟩
+  · intro k' w hk hp
+    simp only [afterDev_mem, afterDev_prom] at hk hp
+    rw [afterDev_getCoh, Views.getCoh_setCoh]
+    by_cases he : k' = t
+    · subst he
+      rw [hg] at hk; cases hk
+      simp only [devMsg, ↓reduceIte]; exact Nat.le_max_right _ _
+    · have hp' : k' ∉ c.prom := fun hm => hp ((List.mem_erase_of_ne he).mpr hm)
+      have := h1 k' w hk hp'
+      split
+      · rename_i hl; rw [hl] at this; exact Nat.le_trans this (Nat.le_max_left _ _)
+      · exact this
+  · intro k' w hk hp
+    simp only [afterDev_mem, afterDev_prom, devNowCtx_mem, devNowCtx_prom] at hk hp
+    rw [afterDev_getCoh, devNowCtx_views, Views.getCoh_setCoh]
+    by_cases he : k' = c.mem.last + 1
+    · subst he
+      rw [Memory.get?_append_new] at hk; cases hk
+      simp only [devMsg, ↓reduceIte]; exact Nat.le_max_right _ _
+    · have hold := CohCoversP.get?_append_ne hk he
+      have hp' : k' ∉ c.prom := fun hm => hp ((List.mem_erase_of_ne he).mpr (List.mem_append_left _ hm))
+      have := h1 k' w hold hp'
+      split
+      · rename_i hl; rw [hl] at this; exact Nat.le_trans this (Nat.le_max_left _ _)
+      · exact this
+
 /-- A fence keeps the cover. -/
 theorem fenceStep_cohP (c : Ctx) (k : FenceKind) : CohStepP c (fenceStep c k) :=
   cohStepP_of_eq (fenceStep_mem c k) (fenceStep_fields c k).2.2.2.2.1 (fun l => by cases k <;> exact Nat.le_refl _)
@@ -522,11 +575,11 @@ theorem rmwPost_cohP (c : Ctx) (k : RmwKind) (noRet : Bool) (l : Loc) : CohStepP
 /-- Every run of an instruction's event tree keeps the cover. -/
 theorem runTree_cohP {σ : Type} (tree : EvTree σ) :
     ∀ (c : Ctx) (s : σ) (c' : Ctx), .ok (s, c') ∈ runTree A tid iv c tree → CohStepP c c' :=
-  runTree_preserves A tid iv CohStepP (fun _ h => h)
+  runTree_preservesD A tid iv CohStepP (fun _ h => h)
     (fun _ _ _ h₁ h₂ h => h₂ (h₁ h))
     (fun _ _ _ _ _ _ hx => readSuccs_cohP A iv hx) (fun _ _ _ _ _ _ _ _ _ _ h => writeSuccs_cohP A tid h)
     fenceStep_cohP (fun _ _ => cohStepP_of_eq rfl rfl (fun _ => Nat.le_refl _))
-    (fun c k noRet l => rmwPost_cohP A c k noRet l) tree
+    (fun c k noRet l => rmwPost_cohP A c k noRet l) (fun _ _ _ _ _ _ _ h => devSuccs_cohP A tid iv h) tree
 
 end RulesP
 

@@ -21,6 +21,8 @@ at `BoxPure (F0 E)`, x86-64 in `h1GA_of`'s `HunB`.
 import Spike.Lib.X64WakeHun
 import Spike.Lib.X64WakeStartFacts
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.WakePh.RootU
 
 open Kraken Kraken.Promising Kraken.Promising.X64
@@ -73,8 +75,8 @@ theorem h1GA_U (asm : Scc.Sem.X64.Asm) (E : Scc.Sem.Entry) (cT : Loc) (Dt : Stat
     (hland : AllocLand (Spike.Lib.X64.WakeOD.arW hp i).heap (Spike.Lib.X64.WakeOD.arW hp i).cells b n)
     {R : Region} {F : MachineData → Prop} {J0 : AS → Ctl → Prop} {t : UInt64}
     (hB : BoxPure (Ly) (wFU hp i) n R F J0 t)
-    (ti : Spike.Lib.X64.WakeH1GOf.TiG asm hp i E cT Dt Ctx ls0 l b n R F t) :
-    Spike.Lib.X64.WakeH1A.H1GA asm hp i E cT Dt Ctx ls0 l b n R F t :=
+    (ti : Spike.Lib.X64.WakeH1GOf.TiG lbs asm hp i E cT Dt Ctx ls0 l b n R F t) :
+    Spike.Lib.X64.WakeH1A.H1GA lbs asm hp i E cT Dt Ctx ls0 l b n R F t :=
   Hun.h1GA_of hp i asm E cT Dt Ctx ls0 hpa hwp hlo0 hstat hA13 hland hB (hunB_U hp i hB) ti
 
 end Spike.Lib.X64.WakePh.RootU

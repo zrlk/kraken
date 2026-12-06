@@ -1,10 +1,10 @@
 /-
-**hello's protocols on the words written after the spawn** (`s1_threads.md` §2.2 option B, items 4 and 5, and §1.4). ISA-generic. The
+**hello's protocols on the words written after the spawn**. ISA-generic. The
 protocol `Prot` argument of `Spike.Lib.Inv2Core.Inv2` for hello.
 
 - `CRec`: the flag `c`'s words (target location `cT`, source address `cS`)
   and the worker's store point on each side (`passT`, `passS`).
-- `CProt R C oc`: (item 4) `c`'s messages after the spawn: none
+- `CProt R C oc`: `c`'s messages after the spawn: none
   (`oc = none`), or one on each side (`oc = some (Tc, kc)`), the worker's,
   paired by the map; the target one a mirrored promise iff the source one
   is a promise, and then the worker's on both sides; the worker past its
@@ -16,7 +16,7 @@ protocol `Prot` argument of `Spike.Lib.Inv2Core.Inv2` for hello.
   The caller's `Inv2Params.frzS` must contain every word of the setup's
   buffer label (both words of `rodata`'s `newBuf`) and `frz` their images
   (the print loop's source loads are then deterministic).
-- (Item 5, the permit protocol, is not needed: source `main` never parks,
+- (A permit protocol is not needed: source `main` never parks,
   D4 abandoned, main's park being a target-only stutter; the park and
   unpark rows need only that `G` allows `0` and `1` at main's permit word.)
 - `HelloProt`: the `c` protocol at some `oc`.
@@ -45,7 +45,7 @@ structure CRec (I : ISA) where
   under TSO `vRd`, `vWr`; G2). -/
   obS : TermRun.TTh → Nat
 
-/-- **(Item 4) The `c` protocol** at `oc`: `c`'s messages after the spawn
+/-- **The `c` protocol** at `oc`: `c`'s messages after the spawn
 are none (`oc = none`) or exactly one on each side, `Tc` (target) and `kc`
 (source), the worker's, with `ts kc = Tc`, both of value `1` (G3). Before
 its store the source worker's store publishes and is ordered below the
@@ -80,7 +80,7 @@ set_option linter.unusedVariables false in
 /-- **hello's protocol**: the `c` protocol at some `oc`. The `Prot`
 argument of `Inv2`.
 
-There is no permit protocol (the former item 5, `PermitProt`, is dropped):
+There is no permit protocol (the former `PermitProt` is dropped):
 source `main` never parks (D4 abandoned; main's park is a target-only
 stutter), and the park and unpark rows (`Park.seg_park`, `Unpark.seg_unpark`)
 hold for every old value of main's permit word, needing only that the

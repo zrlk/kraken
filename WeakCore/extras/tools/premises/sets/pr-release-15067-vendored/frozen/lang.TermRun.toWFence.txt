@@ -1,0 +1,11 @@
+CoreTerm.Fence : Type
+TermRun.toWFence : CoreTerm.Fence → WeakMem.Fence
+  := fun x =>
+  match x with
+  | CoreTerm.Fence.ld => WeakMem.Fence.ld
+  | CoreTerm.Fence.st => WeakMem.Fence.st
+  | CoreTerm.Fence.full => WeakMem.Fence.sy
+WeakMem.Fence : Type
+WeakMem.Fence.ld : WeakMem.Fence
+WeakMem.Fence.st : WeakMem.Fence
+WeakMem.Fence.sy : WeakMem.Fence

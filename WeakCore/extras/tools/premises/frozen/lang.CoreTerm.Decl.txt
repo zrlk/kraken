@@ -1,0 +1,9 @@
+CoreLang.Kind : Type
+CoreLang.Ty : Type
+CoreTerm.Decl : Type
+  | CoreTerm.Decl.mk : String →
+  List CoreLang.Kind →
+    List String → String → CoreLang.Ty → CoreLang.Ty → CoreTerm.Expr → CoreTerm.DeclKind → List String → CoreTerm.Decl
+  fields #[name, tparams, idx, arg, argTy, retTy, body, kind, swapIdx]
+CoreTerm.DeclKind : Type
+CoreTerm.Expr : Type

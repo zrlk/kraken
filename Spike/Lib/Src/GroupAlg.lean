@@ -35,7 +35,7 @@ open Spike.Lib.Form (WordPl grp group)
 them); `none` off the layout fragment. -/
 def opLen : Ty → Option Nat
   | .unit | .void => some 0
-  | .int | .intS _ | .fix _ _ | .lanes _ _ | .ptr _ _ | .tid => some 1
+  | .int | .intS _ | .fix _ _ | .lanes _ _ | .ptr _ _ | .ptrOpt _ _ | .tid | .opq _ => some 1
   | .loc _ _ => some 2
   | .prod a b => do pure ((← opLen a) + (← opLen b))
   | .refine t _ | .iall t | .mu t => opLen t
@@ -46,7 +46,7 @@ def opLen : Ty → Option Nat
 operands are one placement). -/
 def plLen : Ty → Option Nat
   | .unit | .void => some 0
-  | .int | .intS _ | .fix _ _ | .lanes _ _ | .ptr _ _ | .tid | .loc _ _ => some 1
+  | .int | .intS _ | .fix _ _ | .lanes _ _ | .ptr _ _ | .ptrOpt _ _ | .tid | .opq _ | .loc _ _ => some 1
   | .prod a b => do pure ((← plLen a) + (← plLen b))
   | .refine t _ | .iall t | .mu t => plLen t
   | t@(.iex b) | t@(.tex _ b) => if Scc.Obj.coupledPair t then none else plLen b

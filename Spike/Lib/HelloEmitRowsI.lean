@@ -15,6 +15,8 @@ byte step) and the relation `QH`:
 import Spike.Lib.HelloAssemblyI
 import Spike.Lib.HelloEmitEx
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloAssemblyI
 
 open CoreLang CoreTerm
@@ -33,30 +35,30 @@ open Spike.Lib.HelloPrintSrcPub (PrintCP)
 section Inst
 
 variable {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.A64.Out} {Λ0 : Scc.Sem.Layout}
-  (hp : PlaceW pcfg Λ0 o) (i : CoreTerm.Expr → String → Nat → Option Nat) (G0 : ιH hp i → Loc → Val → Prop)
-  (P Z X : ιH hp i → FragS isaLSE2)
-  (hseg : ∀ w, SegTCSX (fun s c fs => NNH (LH hp i).exe (endH hp i) s ∧ Z w s c fs) (X w) helloSrc (SRH hp i w).lbl
-    (fun _ => Spike.Lib.HelloMsW.msWH (LH hp i) (GH hp i G0) (SRH hp i) w) (P w) (fun _ _ _ => False))
+  (hp : PlaceW pcfg Λ0 o) (i : CoreTerm.Expr → String → Nat → Option Nat) (G0 : ιH lbs hp i → Loc → Val → Prop)
+  (P Z X : ιH lbs hp i → FragS isaLSE2)
+  (hseg : ∀ w, SegTCSX (fun s c fs => NNH (LH hp i).exe (endH hp i) s ∧ Z w s c fs) (X w) helloSrc (SRH lbs hp i w).lbl
+    (fun _ => Spike.Lib.HelloMsW.msWH (LH hp i) (GH lbs hp i G0) (SRH lbs hp i) w) (P w) (fun _ _ _ => False))
 
 /-- **Row emit-(a)**: the worker's byte step is `ByteOutP` at its placement. -/
-theorem boH : ∀ w fs, ((DH hp i G0 P Z X hseg).ms w fs).bo = ByteOutP helloSrc ((DH hp i G0 P Z X hseg).lbl w) :=
+theorem boH : ∀ w fs, ((DH lbs hp i G0 P Z X hseg).ms w fs).bo = ByteOutP helloSrc ((DH lbs hp i G0 P Z X hseg).lbl w) :=
   fun _ _ => rfl
 
 /-- **Row emit-(b)**: the worker's placement is its spawn record's. -/
 theorem lblH {arch : WeakMem.Arch} {R1 : Cfg → TermRun.Cfg → Prop} {E : Entry} {asm : String}
     (hpa : textProgram asm = .ok o.prog) (passT : State → Prop) (Dd : ODataH) (r1c : Range) :
-    ∀ w, (DH hp i G0 P Z X hseg).lbl w = ((QH hp i G0 P Z X hseg arch R1 E hpa passT Dd r1c).SR w).lbl :=
+    ∀ w, (DH lbs hp i G0 P Z X hseg).lbl w = ((QH lbs hp i G0 P Z X hseg arch R1 E hpa passT Dd r1c).SR w).lbl :=
   fun _ => rfl
 
 /-- **Row emit-(a) is inhabited**: at `print`'s published loop on hello's
 buffer (placed at `b`, the locative `pw`, `13` bytes), every byte `k < 13`
 has a control `PrintCP … k` whose byte step under the worker's memory side
 lands in `PrintCP … (k + 1)`. -/
-theorem boH_ex (w : ιH hp i) (fs : List TermRun.Frame) (s : isaLSE2.State) {pw wn : TermRun.Word} {b : Nat}
-    (hpw : pw.val = .loc ⟨lBH, 0⟩ 0) (hl : (SRH hp i w).lbl lBH = some b) (hwn : wn.val = .num 13)
+theorem boH_ex (w : ιH lbs hp i) (fs : List TermRun.Frame) (s : isaLSE2.State) {pw wn : TermRun.Word} {b : Nat}
+    (hpw : pw.val = .loc ⟨lBH lbs, 0⟩ 0) (hl : (SRH lbs hp i w).lbl (lBH lbs) = some b) (hwn : wn.val = .num 13)
     (k : Nat) (hk : k < 13) :
     ∃ c1, PrintCP pw wn 13 2 k c1 ∧
-      ((DH hp i G0 P Z X hseg).ms w fs).bo s (b + k) c1 (PrintCP pw wn 13 2 (k + 1)) := by
+      ((DH lbs hp i G0 P Z X hseg).ms w fs).bo s (b + k) c1 (PrintCP pw wn 13 2 (k + 1)) := by
   obtain ⟨c1, hc⟩ := HelloEmitEx.printCP_ex hwn k (by omega)
   exact ⟨c1, hc, HelloEmitEx.byteOutP_printCP (s := s) hpw hl hwn (by simp only [Spike.Lib.PrintSrc.printN]; omega) hc⟩
 

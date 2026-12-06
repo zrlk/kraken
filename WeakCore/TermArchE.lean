@@ -4,7 +4,7 @@
 Extends `TermArch` (machine steps `Step`) to the runs `StepsG p k arch Sp` with an extra
 configuration step `Sp`, in particular `TermExtStep.StepsE` (`Spawn ∨ Ext`).
 
-* `CfgLeT`: `TermArch.CfgLe` and equal traces.  `CfgLe` already equates `cap`, `lbase`,
+* `CfgLeT`: `TermArch.CfgLe` and equal traces.  `CfgLe` already equates `lbase`,
   `boxFence`, `pairs` and, per thread, `tidLbl`/`nalloc` (`ThsLe`); only `trace` is new.
 * `Step_simT`: `Step` leaves the trace alone, so `TermArch.Step_sim` lifts.
 * `Ext_sim`: the extern step `TermExtStep.Ext` simulates (all three calls, including the
@@ -72,6 +72,7 @@ theorem Step_trace {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg}
   cases h with
   | thread i hin _ => exact threadSteps_trace hin
   | prom i a v w _ _ _ => exact promise_trace c i a v w
+  | havoc i _ hh _ => obtain ⟨_, _, _, _, _, _, _, rfl, -⟩ := hh.frame; rfl
 
 theorem Step_simT {p : Prog} {k : Promises.Knobs} {ca ct ct' : Cfg} (h : CfgLeT ca ct)
     (hs : Step p k .tso ct ct') : ∃ ca', Step p k .arm ca ca' ∧ CfgLeT ca' ct' := by
@@ -131,13 +132,13 @@ theorem tso_extRuns_subset_arm (p : Prog) (k : Promises.Knobs) {c0 c : Cfg}
   tso_stepsG_subset_arm (fun _ _ _ h hs => Ext_sim h hs) hwf h
 
 /-- What a spawn simulation must provide (proved: `TermArchS.spawn_sim`). -/
-def SpawnSim (p : Prog) (k : Promises.Knobs) (cap : Nat) : Prop :=
-  ∀ ca ct ct', CfgLeT ca ct → Spawn p k .tso cap ct ct' → ∃ ca', Spawn p k .arm cap ca ca' ∧ CfgLeT ca' ct'
+def SpawnSim (p : Prog) (k : Promises.Knobs) : Prop :=
+  ∀ ca ct ct', CfgLeT ca ct → TrustedStep p k .tso ct ct' → ∃ ca', TrustedStep p k .arm ca ca' ∧ CfgLeT ca' ct'
 
 /-- **Headline (`StepsE`), under `SpawnSim`.** -/
-theorem tso_stepsE_subset_arm (p : Prog) (k : Promises.Knobs) (cap : Nat) {c0 c : Cfg}
-    (hwf : ∀ t ∈ allP c0, t < c0.mem.size) (HSp : SpawnSim p k cap) (h : StepsE p k .tso cap c0 c) :
-    ∃ c', StepsE p k .arm cap c0 c' ∧ CfgLe c' c ∧ c'.trace = c.trace :=
+theorem tso_stepsE_subset_arm (p : Prog) (k : Promises.Knobs) {c0 c : Cfg}
+    (hwf : ∀ t ∈ allP c0, t < c0.mem.size) (HSp : SpawnSim p k) (h : StepsE p k .tso c0 c) :
+    ∃ c', StepsE p k .arm c0 c' ∧ CfgLe c' c ∧ c'.trace = c.trace :=
   tso_stepsG_subset_arm (fun ca ct ct' h hs => hs.elim
     (fun hs => (HSp ca ct ct' h hs).elim fun ca' ⟨h1, h2⟩ => ⟨ca', .inl h1, h2⟩)
     (fun hs => (Ext_sim h hs).elim fun ca' ⟨h1, h2⟩ => ⟨ca', .inr h1, h2⟩)) hwf h
@@ -150,8 +151,8 @@ def STrG (p : Prog) (k : Promises.Knobs) (arch : Arch) (Sp : Cfg → Cfg → Pro
   ∃ c, StepsG p k arch Sp c0 c ∧ c.trace = tr
 
 /-- The traces of `StepsE` runs from `c0`. -/
-abbrev STrE (p : Prog) (k : Promises.Knobs) (arch : Arch) (cap : Nat) (c0 : Cfg) (tr : List Event) : Prop :=
-  STrG p k arch (fun c c' => Spawn p k arch cap c c' ∨ Ext p k arch c c') c0 tr
+abbrev STrE (p : Prog) (k : Promises.Knobs) (arch : Arch) (c0 : Cfg) (tr : List Event) : Prop :=
+  STrG p k arch (fun c c' => TrustedStep p k arch c c' ∨ Ext p k arch c c') c0 tr
 
 /-- Every TSO trace of a spawn-free run is an ARM trace. -/
 theorem tso_extTraces_subset_arm (p : Prog) (k : Promises.Knobs) {c0 : Cfg}
@@ -162,19 +163,19 @@ theorem tso_extTraces_subset_arm (p : Prog) (k : Promises.Knobs) {c0 : Cfg}
   exact ⟨c', hr', ht⟩
 
 /-- Every TSO trace is an ARM trace, under `SpawnSim`. -/
-theorem tso_traces_subset_arm (p : Prog) (k : Promises.Knobs) (cap : Nat) {c0 : Cfg}
-    (hwf : ∀ t ∈ allP c0, t < c0.mem.size) (HSp : SpawnSim p k cap) {tr : List Event}
-    (h : STrE p k .tso cap c0 tr) : STrE p k .arm cap c0 tr := by
+theorem tso_traces_subset_arm (p : Prog) (k : Promises.Knobs) {c0 : Cfg}
+    (hwf : ∀ t ∈ allP c0, t < c0.mem.size) (HSp : SpawnSim p k) {tr : List Event}
+    (h : STrE p k .tso c0 tr) : STrE p k .arm c0 tr := by
   obtain ⟨c, hr, rfl⟩ := h
-  obtain ⟨c', hr', -, ht⟩ := tso_stepsE_subset_arm p k cap hwf HSp hr
+  obtain ⟨c', hr', -, ht⟩ := tso_stepsE_subset_arm p k hwf HSp hr
   exact ⟨c', hr', ht⟩
 
 /-- Final configurations: a TSO final run is matched by an ARM final run, same trace. -/
-theorem tso_stepsE_final_subset_arm (p : Prog) (k : Promises.Knobs) (cap : Nat) {c0 c : Cfg}
-    (hwf : ∀ t ∈ allP c0, t < c0.mem.size) (HSp : SpawnSim p k cap) (h : StepsE p k .tso cap c0 c)
+theorem tso_stepsE_final_subset_arm (p : Prog) (k : Promises.Knobs) {c0 c : Cfg}
+    (hwf : ∀ t ∈ allP c0, t < c0.mem.size) (HSp : SpawnSim p k) (h : StepsE p k .tso c0 c)
     (hf : c.final = true) :
-    ∃ c', StepsE p k .arm cap c0 c' ∧ CfgLe c' c ∧ c'.trace = c.trace ∧ c'.final = true := by
-  obtain ⟨c', hr, hl, ht⟩ := tso_stepsE_subset_arm p k cap hwf HSp h
+    ∃ c', StepsE p k .arm c0 c' ∧ CfgLe c' c ∧ c'.trace = c.trace ∧ c'.final = true := by
+  obtain ⟨c', hr, hl, ht⟩ := tso_stepsE_subset_arm p k hwf HSp h
   exact ⟨c', hr, hl, ht, by rw [final_congr hl]; exact hf⟩
 
 end TermArchE

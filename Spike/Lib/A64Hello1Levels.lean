@@ -53,7 +53,7 @@ theorem rX_sp0_none {ms : MemSide isaLSE2} {lab : Label → Int64} {lbl : WeakMe
     (hnone : ∀ l, lbl l = none) {J0 : AS → Ctl → Prop} {σ : AS} {c : Ctl} :
     ¬ (rX ms lab lbl J0 .sp0).J σ c := by
   rintro ⟨q, -, l, ini, old, hv, -⟩
-  obtain ⟨-, x, hx, -⟩ := hv
+  obtain ⟨-, x, hx, -⟩ := Scc.Sem.RefRep.exact_iff.mp hv
   simp [Scc.Sem.wordAddr, hnone] at hx
 
 /-! ## The level before the allocation -/

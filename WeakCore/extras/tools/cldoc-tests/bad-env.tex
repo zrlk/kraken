@@ -1,0 +1,9 @@
+%!cl syntax cl
+\documentclass{article}
+%!cl type Bad = Int *
+\begin{document}
+\clty{Int}
+\end{document}
+% EXPECT 3: expected a type, found the end of the input
+% A cldoc negative test: a bad %!cl type header is reported at the header
+% line.  Run by tools/test-cldoc.sh.

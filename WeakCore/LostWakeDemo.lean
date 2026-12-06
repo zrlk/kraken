@@ -6,7 +6,7 @@ import WeakCore.TermLiveXE
 EM0's `worker` release-stores 1 to `c` and then `unpark`s `main`; `main` joins in `waitLoop`, which `park`s until it
 reads 1.  With the faithful permit (the permit semantics) a `park` returns as a THREAD move only with a permit, so:
 
-* EM0 as written: the explorer (spawn machine, capacity 2, no promises) finds no stuck configuration and no fair
+* EM0 as written: the explorer (spawn machine, search knob `maxThreads = 2`, no promises) finds no stuck configuration and no fair
   livelock — the permit set by `unpark` is never lost, whichever order the two threads run in;
 * EM0 with the worker's `unpark` deleted (`em0Lost`): a run where `waitLoop` reads 0 and parks before the store is
   stuck — the permit never comes (the spurious-wake environment edges are unforced, as promises are, so they do not
@@ -28,9 +28,9 @@ def em0Lost : Prog := P (preludeSrc ++ helloSrc ++ progSrcLost)
 #guard em0Lost.length == em0.length
 #guard accepts (checkProg em0Lost)
 
-/-- The search graph from the wrapper start (spawn machine, capacity 2, no promises). -/
+/-- The search graph from the wrapper start (spawn machine, search knob `maxThreads = 2` (a search past it reports cut), no promises). -/
 def graphOf (p : Prog) : Graph :=
-  exploreGX p kOff .arm { maxP := 0 } 2 600 (startW p 2)
+  exploreGX p kOff .arm { maxP := 0 } 2 600 (startW p)
 
 /-- The threads of `c` at a `park` call holding no permit (they have no thread move under the permit semantics). -/
 def parkedNoPermit (c : Cfg) : List Nat :=

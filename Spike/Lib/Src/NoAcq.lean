@@ -22,9 +22,9 @@ namespace Spike.Lib.LowerNode
 open CoreLang CoreTerm A9NoSpawn TermRun Scc.Sem
 
 /-- **The operations the `cell` side of the source safety concerns**, with
-`spawn`: an acquire load, a release store, a spawn. -/
+`spawn`: an acquire load, a release store, a trusted call (`spawn`, `spawnI`). -/
 def AcqOp : Op → Prop
-  | .load true _ | .store true _ _ _ | .spawn .. => True
+  | .load true _ | .store true _ _ _ | .tcall .. => True
   | _ => False
 
 theorem cfgNoS_thread_acq {p : Prog} {k : Promises.Knobs} {arch : WeakMem.Arch} {c c' : Cfg} {i : Nat}
@@ -115,7 +115,7 @@ theorem reach_noAcq {P : SrcSem.SrcParams} {p : Prog} (hp : ProgNoS AcqOp p)
       exact cfgNoS_wakeB _ _ _ _ (cfgNoS_extB h1 hterm H ws rs)
 
 /-- **The starts before the setup block** are free of `AcqOp`. -/
-theorem setupInit_noAcq {cap : Nat} {c : Cfg} (h : ∃ meW, c = Scc.Sem.SrcSem.setupStart cap meW) :
+theorem setupInit_noAcq {b : Nat} {c : Cfg} (h : ∃ meW, c = Scc.Sem.SrcSem.setupStart meW b) :
     CfgNoS AcqOp c := by
   obtain ⟨meW, rfl⟩ := h
   intro j th hj

@@ -26,6 +26,8 @@ import Spike.Lib.HelloMainSrc
 import Spike.Lib.HelloVPre
 import Spike.Lib.HelloQ
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloSpawnLt
 
 open CoreLang CoreTerm
@@ -79,7 +81,7 @@ theorem hlt0_ofH {Λ : Scc.Sem.Layout} {P : SrcSem.SrcParams} {p : Prog} {G : Lo
     {own : Spike.Lib.A64ConsumerS.OwnS} {I : Spike.Lib.A64ConsumerS.InvS} {H : State → List (Nat × Range) → Prop}
     {μ : Marks} {ar : Arena} {d : Spike.Lib.WakeA64.Cfg} {s : TermRun.Cfg} {arch : WeakMem.Arch}
     (hR : RSAH Λ P p G own I H μ ar d s) (hx : d.2.exited = none)
-    (hV : VPreH s)
+    (hV : VPreH lbs s)
     (hpos : ∀ th0, s.ths = #[th0] → th0.term = spawnTermH ∧ ∃ rt ws, TermRun.evalAt th0.env (.var "p") = some (rt, ws))
     (hex : SrcSem.mainExit s = []) (l : WeakMem.AllocLabel) :
     ∃ (th0 : TermRun.TTh) (ws : List TermRun.Word), s.ths = #[th0] ∧
@@ -121,10 +123,10 @@ theorem hview_RH {arch : WeakMem.Arch} {R1 : Spike.Lib.WakeA64.Cfg → TermRun.C
     {s s' : TermRun.Cfg} {s0 s1 : TermRun.TTh} {l : WeakMem.AllocLabel} {T T' : Ty} {wsK : List TermRun.Word}
     (hS : (SR w).S = s'.mem.size) (hcS : cS w = ⟨l, 0⟩) (hths : s'.ths = #[s0, s1])
     (env1 : s1.env = [("a", T', wsK)]) (hcw : D.cw w ∈ wsK) (hlt : LtPre s s' l T) :
-    ((helloQ arch R1 ι SR cT cS pT P G passT M D r0 r1).C w).mviewS s1 <
-        ((helloQ arch R1 ι SR cT cS pT P G passT M D r0 r1).SR w).S ∧
-      ((helloQ arch R1 ι SR cT cS pT P G passT M D r0 r1).C w).obS s1 <
-        ((helloQ arch R1 ι SR cT cS pT P G passT M D r0 r1).SR w).S := by
+    ((helloQ lbs arch R1 ι SR cT cS pT P G passT M D r0 r1).C w).mviewS s1 <
+        ((helloQ lbs arch R1 ι SR cT cS pT P G passT M D r0 r1).SR w).S ∧
+      ((helloQ lbs arch R1 ι SR cT cS pT P G passT M D r0 r1).C w).obS s1 <
+        ((helloQ lbs arch R1 ι SR cT cS pT P G passT M D r0 r1).SR w).S := by
   obtain ⟨th0, x, e, f, ts, ws, hs0, rfl, hv, hws⟩ := hlt
   have hs1 : (TermSpawnStep.spawnCfg s 0 th0 x e f ts T ws).ths[s.ths.size]? = some s1 := by
     rw [hths, hs0]; rfl
@@ -136,7 +138,7 @@ theorem hview_RH {arch : WeakMem.Arch} {R1 : Spike.Lib.WakeA64.Cfg → TermRun.C
     simp only [TermSpawnStep.spawnKid, List.cons.injEq, Prod.mk.injEq, and_true] at env1
     exact env1.2.2.symm
   subst hwsK
-  rw [show (helloQ arch R1 ι SR cT cS pT P G passT M D r0 r1).SR w = SR w from rfl, hS, hm]
+  rw [show (helloQ lbs arch R1 ι SR cT cS pT P G passT M D r0 r1).SR w = SR w from rfl, hS, hm]
   simp only [helloQ, WorkerSrc.helloC, hcS]
   exact spawn_view_lt_mem hv hws hcw Promises.Knobs.all arch
 

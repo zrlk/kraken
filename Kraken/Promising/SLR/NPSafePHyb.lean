@@ -60,6 +60,16 @@ theorem EvTree.RelFulfilsLiveF.toLive_of_relWrites {A : Arch} {tid : Nat} {iv : 
     · exact .inr (toLive_of_relWrites (ret false) _ h (hQ.2 false) hw hb)
   | .fence k ret, c, h, hQ, hw, hb =>
     toLive_of_relWrites (ret ()) _ h (hQ ()) (by rw [(SLR.fenceStep_mem_prom c k).1]; exact hw) hb
+  | .devRead k p dl vals ret, c, ⟨x, hx, h⟩, hQ, hw, hb => by
+    refine ⟨x, hx, toLive_of_relWrites (ret x.1) _ h (hQ.2 x.1) ?_ hb⟩
+    rcases devSuccs_mem A tid iv hx with h0 | h0
+    · rw [h0]; exact hw
+    · rw [h0, Memory.get?_append_of_le _ _ _ (c.mem.last_le_of_get?_eq_some hw)]; exact hw
+  | .devWrite k p dl wv ret, c, ⟨x, hx, h⟩, hQ, hw, hb => by
+    refine ⟨x, hx, toLive_of_relWrites (ret ()) _ h (hQ.2 ()) ?_ hb⟩
+    rcases devSuccs_mem A tid iv hx with h0 | h0
+    · rw [h0]; exact hw
+    · rw [h0, Memory.get?_append_of_le _ _ _ (c.mem.last_le_of_get?_eq_some hw)]; exact hw
   | .rmw k noRet l op ret, c, ⟨x, hx, h⟩, hQ, hw, hb => by
     have hfm : ∀ c0 : Ctx, (if A.rmwFence then fenceStep c0 .sy else c0).mem = c0.mem := fun c0 => by
       split

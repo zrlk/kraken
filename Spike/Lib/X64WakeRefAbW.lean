@@ -21,6 +21,8 @@ import Spike.Lib.X64WakeStartEWF
 import Spike.Lib.X64WakeStartPlaceLy
 import Spike.Lib.X64WakeSrcCtl
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.WakeRefAbW
 
 open Kraken Kraken.Promising Kraken.Promising.X64 Scc.Sem Scc.Sem.X64
@@ -78,7 +80,7 @@ theorem site_out (hpL : (Ly).prog = wakeCells) (hlo : (Ly).Λ.code.lo = lo)
 
 /-- **`RefAbW`**: `AbP` at every node of the threads abort path (`abPT`). -/
 theorem refAbW {asm : Asm} (hpa : cellsOf asm = some o.prog) (hwp : cellsOf asm = some wakeCells)
-    (hlo0 : Λ0.code.lo = lo) (l : WeakMem.AllocLabel) (b : Nat) : RefAbW hp i l b := by
+    (hlo0 : Λ0.code.lo = lo) (l : WeakMem.AllocLabel) (b : Nat) : RefAbW lbs hp i l b := by
   intro R m0 cP cA mT m1 σC c0 hpre _
   obtain ⟨hR', hlo', hhi'⟩ := callee_of_pre hp i hpre
   have hprog := Spike.Lib.X64.WakeSrcCtl.prog_W hp i hpa hwp

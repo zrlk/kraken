@@ -1,0 +1,7 @@
+CoreLang.Idx : Type
+CoreLang.Pred : Type
+  | CoreLang.Pred.tt : CoreLang.Pred
+  | CoreLang.Pred.le : CoreLang.Idx → CoreLang.Idx → CoreLang.Pred
+  | CoreLang.Pred.eq : CoreLang.Idx → CoreLang.Idx → CoreLang.Pred
+  | CoreLang.Pred.and : CoreLang.Pred → CoreLang.Pred → CoreLang.Pred
+  | CoreLang.Pred.ini : CoreLang.Idx → CoreLang.Pred

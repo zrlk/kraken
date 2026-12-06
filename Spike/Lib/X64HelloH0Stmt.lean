@@ -17,6 +17,8 @@ per-state facts `X0WH` are off the clone's pc).
 import Spike.Lib.X64HelloRootH0
 import Spike.Lib.X64HelloStartGlue
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.H0Stmt
 
 variable {asm : Scc.Sem.X64.Asm}
@@ -45,7 +47,7 @@ set_option hygiene false in
 local notation "AR" => Spike.Lib.X64.WakeOD.arW hpw i
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
 
 set_option hygiene false in
 local notation "AX" => (Ly).lab Spike.Lib.X64.Flow.Ret0.StackTake.siteL
@@ -57,14 +59,14 @@ variable (E : Entry) (rd : TermRun.Word → Prop) (Ctx : FragS isa) (ls0 ls : Ls
 /-- **`H0StmtH` at the root at any own map `own`** (module doc, at `W0Hg own` and `RootH0`'s `…g` forms), given the
 start segment `hst0` (`RootH0.hstHg`'s). -/
 theorem h0Stmt_rootg {own : State → List (Loc × Val)}
-    (hst0 : SegWS (W0Hg (asm := asm) hpw i own E DtW Ctx (ls0T ls0) frM)
-      (TakeCKS (AX) (Spike.Lib.X64.HelloPh.ClH (Ly))) helloSrc (LB) (msBotHg (asm := asm) hpw i E rd ls inv1 inv2 own)
-      (StartPH hpw i E) (fun _ _ _ => False)) :
-    H0StmtH (W0Hg (asm := asm) hpw i own E DtW Ctx (ls0T ls0) frM) (TakeCKS (AX) (Spike.Lib.X64.HelloPh.ClH (Ly)))
+    (hst0 : SegWS (W0Hg lbs (asm := asm) hpw i own E DtW Ctx (ls0T lbs ls0) frM)
+      (TakeCKS (AX) (Spike.Lib.X64.HelloPh.ClH (Ly))) helloSrc (LB) (msBotHg lbs (asm := asm) hpw i E rd ls inv1 inv2 own)
+      (StartPH lbs hpw i E) (fun _ _ _ => False)) :
+    H0StmtH (W0Hg lbs (asm := asm) hpw i own E DtW Ctx (ls0T lbs ls0) frM) (TakeCKS (AX) (Spike.Lib.X64.HelloPh.ClH (Ly)))
       (LB)
-      (msHg (asm := asm) hpw i E rd ls own
-        (I3 (AR) (LB) (ls0T ls) (inv0Hg (asm := asm) hpw i E rd Ctx ls0 ls frM inv1 inv2 own) inv1 inv2))
-      (Ly) (StartPH hpw i E) (inv0Hg (asm := asm) hpw i E rd Ctx ls0 ls frM inv1 inv2 own) :=
+      (msHg lbs (asm := asm) hpw i E rd ls own
+        (I3 (AR) (LB) (ls0T lbs ls) (inv0Hg lbs (asm := asm) hpw i E rd Ctx ls0 ls frM inv1 inv2 own) inv1 inv2))
+      (Ly) (StartPH lbs hpw i E) (inv0Hg lbs (asm := asm) hpw i E rd Ctx ls0 ls frM inv1 inv2 own) :=
   ⟨h0Hg hpw i E rd Ctx ls0 ls frM inv1 inv2 own,
     fun s c fs h => by obtain ⟨rfl, rfl, rfl⟩ := h; exact hstHg hpw i E rd Ctx ls0 ls frM inv1 inv2 own hst0,
     Spike.Lib.X64.HelloPh.StartGlue.noCloneH_of (h0Hg hpw i E rd Ctx ls0 ls frM inv1 inv2 own)⟩

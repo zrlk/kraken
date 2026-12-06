@@ -29,6 +29,8 @@ import Spike.Lib.A64HelloRootInv
 import Spike.Lib.HelloRootDHF
 import Spike.Lib.A64HelloImmsKid
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.RootLit
 
 open CoreLang CoreTerm
@@ -133,7 +135,10 @@ set_option hygiene false in
 local notation "Ly" => LH hp (IH0)
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
+
+set_option hygiene false in
+local notation "LBₛ" => L0T Spike.Lib.HelloSrc.helloLbs (Ly).Λ
 
 set_option hygiene false in
 local notation "AW" => Spike.Lib.WakeOD.arW hp (IH0)
@@ -143,28 +148,47 @@ local notation "AX" => (Ly).lab Spike.Lib.A64.Flow.Ret0.StackTake.siteL
 
 set_option hygiene false in
 /-- The start level's contexts (`LandRU.CtxRdU`: rodata's add with `r1Of` unmapped; `hello_obligations_RSU`'s). -/
-local notation "CR" => Spike.Lib.A64.HelloPh.LandRU.CtxRdU (asm := helloAsm) hp i0 E (fun _ => True) ls
+local notation "CR" => Spike.Lib.A64.HelloPh.LandRU.CtxRdU lbs (asm := helloAsm) hp i0 E (fun _ => True) ls
+
+set_option hygiene false in
+local notation "CRₛ" => Spike.Lib.A64.HelloPh.LandRU.CtxRdU Spike.Lib.HelloSrc.helloLbs (asm := helloAsm) hp i0 E (fun _ => True) ls
 
 set_option hygiene false in
 /-- main's frame. -/
-local notation "FM" => Spike.Lib.HelloRdCf.frH c0S.env
+local notation "FM" => Spike.Lib.HelloRdCf.frH (c0S lbs).env
+
+set_option hygiene false in
+local notation "FMₛ" => Spike.Lib.HelloRdCf.frH (c0S Spike.Lib.HelloSrc.helloLbs).env
 
 set_option hygiene false in
 /-- `h2`'s memory side. -/
-local notation "MS2" => Spike.Lib.A64.HelloPh.H2Rt.ms2H (asm := helloAsm) hp (IH0) E ls
+local notation "MS2" => Spike.Lib.A64.HelloPh.H2Rt.ms2H lbs (asm := helloAsm) hp (IH0) E ls
+
+set_option hygiene false in
+local notation "MS2ₛ" => Spike.Lib.A64.HelloPh.H2Rt.ms2H Spike.Lib.HelloSrc.helloLbs (asm := helloAsm) hp (IH0) E ls
 
 set_option hygiene false in
 /-- The third level at `DtW`. -/
-local notation "W2R" => Spike.Lib.A64.HelloPh.W2I (Ly) (AW) DtW (CR) (LB) (ls0T ls)
+local notation "W2R" => Spike.Lib.A64.HelloPh.W2I (Ly) (AW) DtW (CR) (LB) (ls0T lbs ls)
+
+set_option hygiene false in
+local notation "W2Rₛ" => Spike.Lib.A64.HelloPh.W2I (Ly) (AW) DtW (CRₛ) (LBₛ) (ls0T Spike.Lib.HelloSrc.helloLbs ls)
 
 set_option hygiene false in
 /-- `h2`'s invariant. -/
-local notation "inv2R" => Spike.Lib.HelloH2Inv.inv2H (W2R) (TakeCKS (AX) (Spike.Lib.A64.HelloPh.ClH (Ly))) (MS2)
-  (Ly) (AX) (Ly).endPc (LB) (ls0T ls)
+local notation "inv2R" => Spike.Lib.HelloH2Inv.inv2H lbs (W2R) (TakeCKS (AX) (Spike.Lib.A64.HelloPh.ClH (Ly))) (MS2)
+  (Ly) (AX) (Ly).endPc (LB) (ls0T lbs ls)
+
+set_option hygiene false in
+local notation "inv2Rₛ" => Spike.Lib.HelloH2Inv.inv2H Spike.Lib.HelloSrc.helloLbs (W2Rₛ) (TakeCKS (AX) (Spike.Lib.A64.HelloPh.ClH (Ly))) (MS2ₛ)
+  (Ly) (AX) (Ly).endPc (LBₛ) (ls0T Spike.Lib.HelloSrc.helloLbs ls)
 
 set_option hygiene false in
 /-- Level 1's fragment (`RootL1F.I0H`: level 0's and level 1's slots empty, `inv0H`/`inv1G` depend on `IH D`). -/
-local notation "I0R" => Spike.Lib.A64.HelloPh.RootL1F.I0H (AW) (LB) (ls0T ls) (inv2R)
+local notation "I0R" => Spike.Lib.A64.HelloPh.RootL1F.I0H (AW) (LB) (ls0T lbs ls) (inv2R)
+
+set_option hygiene false in
+local notation "I0Rₛ" => Spike.Lib.A64.HelloPh.RootL1F.I0H (AW) (LBₛ) (ls0T Spike.Lib.HelloSrc.helloLbs ls) (inv2Rₛ)
 
 set_option hygiene false in
 /-- Level 1's memory sides at `I0R` (`MainWcL1A`'s `MS1` at `rd := True`). -/
@@ -172,62 +196,105 @@ local notation "MS1R" => fun (l : WeakMem.AllocLabel) (b n : Nat) (fs : List Ter
   msOfA (Ly).Λ ((target (kernel 2) E).marks helloAsm (Ly).Λ) (fun _ => True)
     (Spike.Lib.HelloGOf2H.gWH hp (IH0) (Spike.Lib.WakeHG.cTW hp (IH0)))
     (fun s _ => Spike.Lib.A64.HelloPh.ownGH (Ly) (Spike.Lib.A64.Rt.Reserve.ntA (Ly).lab) s) (AW) (I0R)
-    (A64ConsumerA.upd (LB) l b) (A64ConsumerA.updN (ls0T ls) l n) fs
+    (A64ConsumerA.upd (LB) l b) (A64ConsumerA.updN (ls0T lbs ls) l n) fs
+
+set_option hygiene false in
+local notation "MS1Rₛ" => fun (l : WeakMem.AllocLabel) (b n : Nat) (fs : List TermRun.Frame) =>
+  msOfA (Ly).Λ ((target (kernel 2) E).marks helloAsm (Ly).Λ) (fun _ => True)
+    (Spike.Lib.HelloGOf2H.gWH hp (IH0) (Spike.Lib.WakeHG.cTW hp (IH0)))
+    (fun s _ => Spike.Lib.A64.HelloPh.ownGH (Ly) (Spike.Lib.A64.Rt.Reserve.ntA (Ly).lab) s) (AW) (I0Rₛ)
+    (A64ConsumerA.upd (LBₛ) l b) (A64ConsumerA.updN (ls0T Spike.Lib.HelloSrc.helloLbs ls) l n) fs
 
 set_option hygiene false in
 /-- Level 1's invariant before `U r1Of` (`inv1G` over `MS1R`, `MainWcL1A.h1_level1P`'s). -/
 local notation "inv1GR" => Spike.Lib.HelloPreA.H1Gfp.inv1G
-  (Spike.Lib.A64.HelloPh.Level1I.W1R (asm := helloAsm) hp i0 E (fun _ => True) ls)
+  (Spike.Lib.A64.HelloPh.Level1I.W1R lbs (asm := helloAsm) hp i0 E (fun _ => True) ls)
   (Spike.Lib.A64.HelloPh.Level1I.XR hp i0)
   (TakeCKS (AX) (Spike.Lib.A64.HelloPh.ClH (Ly))) (LB) (MS1R)
 
 set_option hygiene false in
+local notation "inv1GRₛ" => Spike.Lib.HelloPreA.H1Gfp.inv1G
+  (Spike.Lib.A64.HelloPh.Level1I.W1R Spike.Lib.HelloSrc.helloLbs (asm := helloAsm) hp i0 E (fun _ => True) ls)
+  (Spike.Lib.A64.HelloPh.Level1I.XR hp i0)
+  (TakeCKS (AX) (Spike.Lib.A64.HelloPh.ClH (Ly))) (LBₛ) (MS1Rₛ)
+
+set_option hygiene false in
 /-- The root's level 1 (`RootL1U.W1RU`). -/
-local notation "W1R'" => Spike.Lib.A64.HelloPh.RootL1U.W1RU (asm := helloAsm) hp i0 E ls (FM)
+local notation "W1R'" => Spike.Lib.A64.HelloPh.RootL1U.W1RU lbs (asm := helloAsm) hp i0 E ls (FM)
+
+set_option hygiene false in
+local notation "W1R'ₛ" => Spike.Lib.A64.HelloPh.RootL1U.W1RU Spike.Lib.HelloSrc.helloLbs (asm := helloAsm) hp i0 E ls (FMₛ)
 
 set_option hygiene false in
 /-- The root's level-1 invariant (`RootL1U.inv1RU`: `inv1GR` with `r1Of` unmapped). -/
 local notation "inv1R" => Spike.Lib.A64.HelloPh.RootL1U.inv1RU hp i0 (inv1GR)
 
 set_option hygiene false in
+local notation "inv1Rₛ" => Spike.Lib.A64.HelloPh.RootL1U.inv1RU hp i0 (inv1GRₛ)
+
+set_option hygiene false in
 /-- rodata's call invariant (`StartWcS.rdJH` at main's start). -/
 local notation "J'R" => Spike.Lib.A64.HelloPh.StartWcS.rdJH (Ly).lab
-  (Spike.Lib.A64.WakePh.MainGlue.JS (Ly) 0#64 Spike.Lib.A64.HelloPh.C0S.c0S)
+  (Spike.Lib.A64.WakePh.MainGlue.JS (Ly) 0#64 (Spike.Lib.A64.HelloPh.C0S.c0S lbs))
 
 set_option hygiene false in
 /-- Level 0's landing fragment (`hst0_RdU`'s `IB`: level 0's slot empty). -/
-local notation "IBR" => I3 (AW) (LB) (ls0T ls) (fun _ _ _ => False) (inv1R) (inv2R)
+local notation "IBR" => I3 (AW) (LB) (ls0T lbs ls) (fun _ _ _ => False) (inv1R) (inv2R)
 
 set_option hygiene false in
-local notation "D" => helloDR (asm := helloAsm) hp (IH0) E (CR) ls (FM) (W1R') (inv1R) (W2R) (inv2R)
+local notation "D" => helloDR lbs (asm := helloAsm) hp (IH0) E (CR) ls (FM) (W1R') (inv1R) (W2R) (inv2R)
+
+set_option hygiene false in
+local notation "Dₛ" => helloDR Spike.Lib.HelloSrc.helloLbs (asm := helloAsm) hp (IH0) E (CRₛ) ls (FMₛ) (W1R'ₛ) (inv1Rₛ) (W2Rₛ) (inv2Rₛ)
 
 set_option hygiene false in
 local notation "μE" => (target (kernel 2) E).marks helloAsm (Ly).Λ
 
 set_option hygiene false in
-local notation "R1R" => fun d s => R1OH arch (Ly).Λ (μH hp (IH0) E helloAsm) (D) XH d s ∧ VPriv (Ly).Λ E d
+local notation "R1R" => fun d s => R1OH arch (Ly).Λ (μH hp (IH0) E helloAsm) (D) (XH lbs) d s ∧ VPriv (Ly).Λ E d
+
+set_option hygiene false in
+local notation "R1Rₛ" => fun d s => R1OH arch (Ly).Λ (μH hp (IH0) E helloAsm) (Dₛ) (XH Spike.Lib.HelloSrc.helloLbs) d s ∧ VPriv (Ly).Λ E d
 
 set_option hygiene false in
 local notation "r1R" => Spike.Lib.WakeOSide.r1W hp (IH0)
 
 set_option hygiene false in
 /-- The switch's worker fragments (`HelloWorkerDHF`; the DH := helloDRF switch). -/
-local notation "PS" => Spike.Lib.HelloWorkerDHF.PF hp (IH0) (G0H hp (IH0))
+local notation "PS" => Spike.Lib.HelloWorkerDHF.PF lbs hp (IH0) (G0H lbs hp (IH0))
 
 set_option hygiene false in
-local notation "ZS" => Spike.Lib.HelloWorkerDHF.ZF hp (IH0) (μE)
+local notation "PSₛ" => Spike.Lib.HelloWorkerDHF.PF Spike.Lib.HelloSrc.helloLbs hp (IH0) (G0H Spike.Lib.HelloSrc.helloLbs hp (IH0))
 
 set_option hygiene false in
-local notation "XS" => Spike.Lib.HelloWorkerDHF.XF hp (IH0) (μE)
+local notation "ZS" => Spike.Lib.HelloWorkerDHF.ZF lbs hp (IH0) (μE)
 
 set_option hygiene false in
-local notation "hS" => Spike.Lib.HelloWorkerDHF.hsegFH hp (IH0) (G0H hp (IH0)) hI (hpaH) (hpaH)
+local notation "ZSₛ" => Spike.Lib.HelloWorkerDHF.ZF Spike.Lib.HelloSrc.helloLbs hp (IH0) (μE)
+
+set_option hygiene false in
+local notation "XS" => Spike.Lib.HelloWorkerDHF.XF lbs hp (IH0) (μE)
+
+set_option hygiene false in
+local notation "XSₛ" => Spike.Lib.HelloWorkerDHF.XF Spike.Lib.HelloSrc.helloLbs hp (IH0) (μE)
+
+set_option hygiene false in
+local notation "hS" => Spike.Lib.HelloWorkerDHF.hsegFH hp (IH0) (G0H lbs hp (IH0)) hI (hpaH) (hpaH)
   (Spike.Lib.HelloOInit.hlab_H hp (IH0) (hpaH) (hpaH) hlo)
   (Spike.Lib.HelloAssemblyI.marksL_HE hp (IH0) (hpaH) (hpaH) hlo (H := kernel 2) (E := E))
 
 set_option hygiene false in
-local notation "QQ" => QH hp (IH0) (G0H hp (IH0)) (PS) (ZS) (XS) (hS) arch (R1R) E (hpaH) helloPassT (D) (r1R)
+local notation "hSₛ" => Spike.Lib.HelloWorkerDHF.hsegFH hp (IH0) (G0H Spike.Lib.HelloSrc.helloLbs hp (IH0)) hI (hpaH) (hpaH)
+  (Spike.Lib.HelloOInit.hlab_H hp (IH0) (hpaH) (hpaH) hlo)
+  (Spike.Lib.HelloAssemblyI.marksL_HE hp (IH0) (hpaH) (hpaH) hlo (H := kernel 2) (E := E))
 
+set_option hygiene false in
+local notation "QQ" => QH lbs hp (IH0) (G0H lbs hp (IH0)) (PS) (ZS) (XS) (hS) arch (R1R) E (hpaH) helloPassT (D) (r1R)
+
+set_option hygiene false in
+local notation "QQₛ" => QH Spike.Lib.HelloSrc.helloLbs hp (IH0) (G0H Spike.Lib.HelloSrc.helloLbs hp (IH0)) (PSₛ) (ZSₛ) (XSₛ) (hSₛ) arch (R1Rₛ) E (hpaH) helloPassT (Dₛ) (r1R)
+
+variable (lbs) in
 /-- **The root's relation** (`QQ`, `hello_root_lit`'s): `HelloAssemblyI.QH` at the root's table `i0`, the
 switch's worker side (`HelloWorkerDHF`'s `PF`, `ZF`, `XF`, `hsegFH`, from the listing's parse `hparse`, `hlo` and
 the immediates' `ImmsKid` `hI`), the pre-spawn relation `R1R`, `passT := helloPassT`, the root's data `helloDR`
@@ -262,7 +329,7 @@ theorem hello_root_lit {arch : WeakMem.Arch} {B : Budget} {E : Entry}
     /- row: switch-hI (`ImmsMe.kid_root`, `wcall_root`). No immediate at the child's and the worker call's
     controls (`HelloWorkerDHF.hsegFH`'s `hI`). -/
     (hI : Spike.Lib.A64.HelloPh.XHFSeg.ImmsKid (Ly).Λ) :
-    WakeObligationsR arch (Ly).Λ B helloAsm (QQ) E
+    WakeObligationsR arch (Ly).Λ B helloAsm (QQₛ) E
       (fun t tr => TiPre (AbH hp (IH0)) (AcH hp (IH0)) t tr ∧ TwH (Ly).Λ E (AbH hp (IH0)) t tr) helloSrc :=
   hello_root_inv (asm := helloAsm) (o := oH) (nZ := 163840) (arch := arch) (B := B) (E := E)
     (ls := ls) hp i0 (hpaH) (hpaH) (parsed_of_parsesTo hparse).2 hlo hstat

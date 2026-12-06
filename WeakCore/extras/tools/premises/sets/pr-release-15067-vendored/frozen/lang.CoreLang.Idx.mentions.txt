@@ -1,0 +1,10 @@
+CoreLang.Idx : Type
+CoreLang.Idx.mentions : Nat → CoreLang.Idx → Bool
+  eq_def ∀ (k : Nat) (x : CoreLang.Idx),
+  CoreLang.Idx.mentions k x =
+    match x with
+    | CoreLang.Idx.lit n => false
+    | CoreLang.Idx.var k' => k' == k
+    | i.add j => CoreLang.Idx.mentions k i || CoreLang.Idx.mentions k j
+    | i.sub j => CoreLang.Idx.mentions k i || CoreLang.Idx.mentions k j
+    | CoreLang.Idx.smul n i => CoreLang.Idx.mentions k i

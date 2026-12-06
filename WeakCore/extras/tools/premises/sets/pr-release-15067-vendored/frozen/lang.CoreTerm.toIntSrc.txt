@@ -1,0 +1,8 @@
+CoreLang.Ty : Type
+CoreLang.Wd : Type
+CoreTerm.toIntSrc : CoreLang.Ty → Bool
+  := fun x =>
+  match x with
+  | CoreLang.Ty.fix false w => true
+  | CoreLang.Ty.lanes sg w => true
+  | x => false

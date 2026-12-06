@@ -1,0 +1,18 @@
+CoreLang.Idx : Type
+CoreLang.Idx.closed : CoreLang.Idx → Option Nat
+  eq_def ∀ (x : CoreLang.Idx),
+  x.closed =
+    match x with
+    | CoreLang.Idx.lit n => some n
+    | CoreLang.Idx.var k => none
+    | i.add j => do
+      let __do_lift ← i.closed
+      let __do_lift_1 ← j.closed
+      pure (__do_lift + __do_lift_1)
+    | i.sub j => do
+      let __do_lift ← i.closed
+      let __do_lift_1 ← j.closed
+      pure (__do_lift - __do_lift_1)
+    | CoreLang.Idx.smul n i => do
+      let __do_lift ← i.closed
+      pure (n * __do_lift)

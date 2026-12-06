@@ -17,23 +17,19 @@ theorem spawnS_eq (hth : cs.ths[0]? = some th) :
       { mem := cs.mem
         pairs := cs.pairs
         ths := (kids.map (kidTh th.vs res)).toArray
-        lbase := cs.lbase + cs.n * th.nalloc
-        boxFence := cs.boxFence } := by
+        lbase := freshLabel cs.lbase cs.n 0 th.nalloc
+        boxFence := cs.boxFence
+        devLo := cs.devLo
+        nDev := cs.nDev } := by
   simp [spawnS, hth]
 
 theorem spawnS_mem (hth : cs.ths[0]? = some th) : (spawnS cs res kids).mem = cs.mem := by rw [spawnS_eq hth]
 theorem spawnS_pairs (hth : cs.ths[0]? = some th) : (spawnS cs res kids).pairs = cs.pairs := by rw [spawnS_eq hth]
-theorem spawnS_lbase (hth : cs.ths[0]? = some th) : (spawnS cs res kids).lbase = cs.lbase + cs.n * th.nalloc := by
+theorem spawnS_lbase (hth : cs.ths[0]? = some th) : (spawnS cs res kids).lbase = freshLabel cs.lbase cs.n 0 th.nalloc := by
   rw [spawnS_eq hth]
-/-- (M0) At width `1` the spawn base is the old `cs.lbase + th.nalloc` (propositionally, `Nat.one_mul`). -/
-theorem spawnS_lbase_n1 (hth : cs.ths[0]? = some th) (hn1 : cs.n = 1) :
-    (spawnS cs res kids).lbase = cs.lbase + th.nalloc := by
-  rw [spawnS_lbase hth, hn1, Nat.one_mul]
 theorem spawnS_bf (hth : cs.ths[0]? = some th) : (spawnS cs res kids).boxFence = cs.boxFence := by rw [spawnS_eq hth]
 theorem spawnS_size (hth : cs.ths[0]? = some th) : (spawnS cs res kids).ths.size = kids.length := by
   rw [spawnS_eq hth]; simp
-theorem spawnS_n (hth : cs.ths[0]? = some th) : (spawnS cs res kids).n = kids.length := by
-  rw [spawnS_eq hth]; simp [Cfg.n]
 theorem spawnS_get (hth : cs.ths[0]? = some th) (i : Nat) :
     (spawnS cs res kids).ths[i]? = kids[i]?.map (kidTh th.vs res) := by
   rw [spawnS_eq hth]; simp
@@ -66,7 +62,7 @@ end shape
 
 /-! ## The ghost reshape -/
 
-/-- (J-a) **Ghost owners are live threads**: carried along the setup run (scratch copies of
+/-- (J-a) **Ghost owners are live threads**: carried along the setup run (copies of
 `sysInv_thread`/`sysInv_prom`); the clean-start lemma gives it initially. -/
 def OwnLive (Eg : GEnv) (c : Cfg) : Prop :=
   (∀ l cl i, Eg.sto l = some cl → cl.owner = some i → i < c.ths.size) ∧
@@ -79,6 +75,25 @@ theorem allProms_nil_of {c : Cfg} (h : AllNoProm c) : allProms c = [] := by
   apply List.eq_nil_iff_forall_not_mem.2
   intro t ht
   exact TermInit.allProms_nil h t ht
+
+/-- An empty `WinGA` cover at a promise-free state. -/
+theorem overCrGA_nilP {E : TEnv} {s : St} {cv : Ts → Res} {l : AllocLabel} {cl : Cell} (hp : s.promises = []) :
+    ∃ Gs : List (Ts × Nat × Ty × List Word × Res × (Nat → Bool)),
+      TermOverCr.OverCrL E s cv l cl (TermGuardA.WinGA E s l cl) Gs ∧ TermOverCr.HolderLow s l Gs := by
+  refine ⟨[], ⟨List.nodup_nil, fun x hx => absurd hx List.not_mem_nil, fun o tw _ _ hl _ _ => ?_,
+    fun x hx => absurd hx List.not_mem_nil, fun t m ht => ?_⟩, fun x hx => absurd hx List.not_mem_nil⟩
+  · have := hl.1; rw [hp] at this; exact absurd this List.not_mem_nil
+  · rw [hp] at ht; exact absurd ht List.not_mem_nil
+
+/-- `OverCrGA` holds when no thread holds a promise. -/
+theorem overCrGA_ofNoProm {Eg : GEnv} {c : Cfg} {cv : Nat → Ts → Res} (h : AllNoProm c) : TermGuardA.OverCrGA Eg c cv :=
+  fun i th _ hth _ _ _ _ _ => overCrGA_nilP (h i th hth)
+
+/-- `OwnCohNoProm` holds when no thread holds a promise. -/
+theorem cohNPE_ofNoProm {Eg : GEnv} {c : Cfg} (h : AllNoProm c) : TermGuardA.OwnCohNoProm Eg c := by
+  intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hm
+  rw [allProms_nil_of h] at hm
+  exact List.not_mem_nil hm
 
 theorem fpOf0_nil {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {MintOK : Res → Prop}
     {c : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db : Nat → Ts → Res} {th : TTh}
@@ -132,41 +147,37 @@ theorem nsum_at0 {n : Nat} (hn : 1 ≤ n) (f : Nat → Nat) (hf : ∀ i, i ≠ 0
 theorem at0_ne {f : Nat → Res} {i : Nat} (h : i ≠ 0) : at0 f i = .zero := by simp [at0, h]
 @[simp] theorem at0_zero (f : Nat → Res) : at0 f 0 = f 0 := rfl
 
-/-- The spawned threads' labels: the setup's fresh labels from its allocation count on. -/
-theorem freshLabel_spawn (b na n q j : Nat) : freshLabel (b + na) n q j = freshLabel b 1 0 (na + q + n * j) := by
-  show b + na + q + n * j = b + 0 + 1 * (na + q + n * j)
-  rw [Nat.one_mul]; omega
 
-/-- (M0) A property of thread `0`'s labels from its count on and of the unborn stripes `[1, cs.n)`
+/-- A property of thread `0`'s labels from its count on and of the unborn stripes `[1, cs.n)` [`n` is the retired constant 1: no bound on threads or labels]
 holds at every kid label (`kidLabel_of`: the kid base is `cs.lbase + cs.n * th.nalloc`). -/
 theorem kidP {cs : Cfg} {th : TTh} {res : List Word} {kids : List Kid} {P : AllocLabel → Prop}
     (h1 : cs.ths.size = 1) (hth : cs.ths[0]? = some th)
     (h0 : ∀ k, th.nalloc ≤ k → P (freshLabel cs.lbase cs.n 0 k))
-    (hU : ∀ r s, 0 < r → r < cs.n → P (freshLabel cs.lbase cs.n r s)) (L q j : Nat) :
+    (hU : ∀ r s, 0 < r → P (freshLabel cs.lbase cs.n r s)) (L q j : Nat) :
     P (freshLabel (spawnS cs res kids).lbase L q j) := by
   rw [spawnS_lbase hth]
-  exact kidLabel_of (by have := cs.size_le_n; omega) h0 hU L q j
+  exact kidLabel_of h0 hU L q j
 
 /-- A `FreshX` label is globally fresh for any thread. -/
 theorem gFreshL_of_X {Eg : GEnv} {c : Cfg} {th : TTh} {l : AllocLabel} (h : FreshX Eg c l) : GFreshL Eg c th l :=
   ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, fun t m hm hl => absurd hl (h.2.2.2.2 t m hm)⟩
 
-/-- (M0) Every kid label is globally fresh (thread `0`'s `fresh` and the unborn stripes' `freshU`). -/
+/-- Every kid label is globally fresh (thread `0`'s `fresh` and the unborn stripes' `freshU`). [`n` is the retired constant 1: no bound on threads or labels] -/
 theorem kidG {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {MintOK : Res → Prop}
     {cs : Cfg} {th : TTh} {res : List Word} {kids : List Kid}
     {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db : Nat → Ts → Res}
     (hN : SysInvN p k arch Init MintOK cs Eg Tot HP HS cr db) (h1 : cs.ths.size = 1) (hth : cs.ths[0]? = some th)
     (L q j : Nat) : GFreshL Eg cs th (freshLabel (spawnS cs res kids).lbase L q j) :=
   kidP h1 hth (fun k hk => hN.fresh 0 th hth k hk)
-    (fun r s hr hrn => gFreshL_of_X (hN.freshU r s (by omega) hrn).1) L q j
+    (fun r s hr => gFreshL_of_X (hN.freshU r s (by omega)).1) L q j
 
-/-- (M0) No own key of a kid label is held (thread `0`'s `ownF` and the unborn stripes' `freshU`). -/
+/-- No own key of a kid label is held (thread `0`'s `ownF` and the unborn stripes' `freshU`). [`n` is the retired constant 1: no bound on threads or labels] -/
 theorem kidOwn {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {MintOK : Res → Prop}
     {cs : Cfg} {th : TTh} {res : List Word} {kids : List Kid}
     {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db : Nat → Ts → Res}
     (hN : SysInvN p k arch Init MintOK cs Eg Tot HP HS cr db) (h1 : cs.ths.size = 1) (hth : cs.ths[0]? = some th)
     (L q j : Nat) : OwnZ cs Tot HP HS cr (freshLabel (spawnS cs res kids).lbase L q j) :=
-  kidP h1 hth (fun k hk => hN.ownF 0 th k hth hk) (fun r s hr hrn => (hN.freshU r s (by omega) hrn).2) L q j
+  kidP h1 hth (fun k hk => hN.ownF 0 th k hth hk) (fun r s hr => (hN.freshU r s (by omega)).2) L q j
 
 theorem PromAtG_nil {Eg : GEnv} {c : Cfg} (h : allProms c = []) (a : Address) : PromAtG Eg c a = [] := by
   unfold PromAtG; rw [h]; simp
@@ -184,13 +195,13 @@ theorem memInv_child0 {g0 g : G} {E : TEnv} {mem : Memory} {pairs : List Ts} {th
       (∀ (t : Nat) (m : Msg), mem[t]? = some m → m.loc.label = freshLabel g.lbase g.n g.i j → t ∈ th.promises) ∧
       E.ini (freshLabel g.lbase g.n g.i j) = 0 ∧ E.rini (freshLabel g.lbase g.n g.i j) = 0 ∧
       E.pfr (freshLabel g.lbase g.n g.i j) = none) ∧
-      E.box (freshLabel g.lbase g.n g.i j) = none) :
+      E.box (freshLabel g.lbase g.n g.i j) = none) (hlb : g0.lbase ≤ g.lbase) :
     MemInv g E (stOf mem pairs th2) := by
   have hs : stOf mem pairs th2 = { stOf mem pairs th with nalloc := 0, undefs := th2.undefs } := by
     simp [stOf, hvs, hp2, hnp, hn2]
   rw [hs]
   obtain ⟨h1, h2, h3, ⟨-, hPC⟩, h5, h6, h7, h8, h9, ⟨-, hB2, hB3⟩, h11⟩ := hM
-  exact ⟨h1, h2, h3, ⟨fun j _ => (hfl j).1, hPC⟩, h5, h6, h7, h8, h9, ⟨fun j _ => (hfl j).2, hB2, hB3⟩, h11⟩
+  exact ⟨h1, h2, h3, ⟨fun j _ => (hfl j).1, hPC.1, hPC.2.imp id (fun h => Nat.le_trans h hlb)⟩, h5, h6, h7, h8, h9, ⟨fun j _ => (hfl j).2, ⟨hB2.1, Nat.le_trans hB2.2.1 hlb, hB2.2.2⟩, hB3⟩, h11⟩
 
 /-- **Child `0`'s `ThSys`**, from the setup thread's, given the frame typing of the kid at the
 setup's cut (`hty`; the entry typing, built separately). -/
@@ -216,7 +227,7 @@ theorem thSys_child0 {p : Prog} {k : Promises.Knobs} {arch : Arch} {cs : Cfg} {t
     rw [cut_EgS0 hfp]; exact hE2
   · show MemInv _ (Cut (EgS Eg) 0 S) _
     rw [cut_EgS0 hfp, spawnS_mem hth, spawnS_pairs hth]
-    refine memInv_child0 hM hnp hvs hp2 hn2 (fun j => ?_)
+    refine memInv_child0 hM hnp hvs hp2 hn2 (fun j => ?_) (by show cs.lbase ≤ (spawnS cs res kids).lbase; rw [spawnS_lbase hth]; exact Nat.le_trans (Nat.le_add_right _ _) (TermRun.le_freshLabel _ _ _ _))
     obtain ⟨g1, g2, g3, g4, g5⟩ := hG j
     refine ⟨⟨?_, fun t m hm hl => g5 t m hm hl, g3, Nat.le_zero.1 (Nat.le_trans (hrle _) (Nat.le_of_eq g3)), g4⟩, g2⟩
     show cutSto Eg 0 (freshLabel (spawnS cs res kids).lbase (spawnS cs res kids).n 0 j) = none
@@ -258,16 +269,16 @@ theorem memInv_kid {g0 g : G} {cs : Cfg} {th th2 : TTh} {Eg : GEnv} {S0 : AllocL
     (hvs : th2.vs = th.vs) (hp2 : th2.promises = []) (hn2 : th2.nalloc = 0)
     (hD : PubDefP (Cut (EgS Eg) j (fun _ => False)) cs.mem [])
     (hPP : PubPair (Cut (EgS Eg) j (fun _ => False)) cs.mem cs.pairs [])
-    (hPL : PubLive (Cut (EgS Eg) j (fun _ => False)) cs.mem) :
+    (hPL : PubLive (Cut (EgS Eg) j (fun _ => False)) cs.mem) (hlb : g0.lbase ≤ g.lbase) :
     MemInv g (Cut (EgS Eg) j (fun _ => False)) (stOf cs.mem cs.pairs th2) := by
   have hs : stOf cs.mem cs.pairs th2 = ⟨cs.mem, cs.pairs, th.vs, [], 0, th2.undefs⟩ := by
     simp [stOf, hvs, hp2, hn2]
   rw [hs]
-  obtain ⟨h1M, -, -, -, -, -, -, -, ⟨-, hInh, hCpl, -⟩, ⟨-, -, hB3⟩, -⟩ := hM
+  obtain ⟨h1M, -, -, ⟨-, -, hRg⟩, -, -, -, -, ⟨-, hInh, hCpl, -⟩, ⟨-, hB2, hB3⟩, -⟩ := hM
   have hI := InclS_cut (EgS Eg) 0 j S0 (fun _ => False)
   have hP0 : (stOf cs.mem cs.pairs th).promises = [] := hnp
   refine ⟨⟨fun t m c ht hm hc => ?_, fun t m0 m1 c ht h0 h1' hc => ?_, h1M.2.2⟩, fun l c hc ho => ?_,
-    fun t ht => ?_, ⟨fun k _ => ?_, fun t m _ _ hU => ?_⟩, fun l hl => hl.elim, ⟨fun l c hc ho => ?_, fun l c hc ho => ?_⟩,
+    fun t ht => ?_, ⟨fun k _ => ?_, fun t m _ _ hU => ?_, hRg.imp id (fun h => Nat.le_trans h hlb)⟩, fun l hl => hl.elim, ⟨fun l c hc ho => ?_, fun l c hc ho => ?_⟩,
     ?_, fun l c f hc ho => ?_, ⟨fun l hl => hl.elim, fun l c b S us hc hS hu hi => ?_, fun l c f hc hf => ?_, hPP, hPL⟩,
     ⟨fun k _ => ?_, ?_, fun l B hB => ?_⟩, ⟨List.nodup_nil, fun t ht => ?_, fun t ht => ?_⟩⟩
   · obtain ⟨hs1, hsh1, hc0⟩ := cutSto_obs hOL h1 hj hc
@@ -302,7 +313,16 @@ theorem memInv_kid {g0 g : G} {cs : Cfg} {th th2 : TTh} {Eg : GEnv} {S0 : AllocL
     exact hCpl l c f hc0 hf
   · show Eg.box _ = none
     exact (hGK k).2.1
-  · exact BoxTopP_of_G hbt (fun t ht => by cases ht)
+  · refine ⟨BoxTopP_of_G hbt (fun t ht => by cases ht), Nat.le_trans hB2.2.1 hlb, fun l hl => ?_⟩
+    obtain ⟨k1, k2, k3, k4⟩ := hB2.2.2 l hl
+    refine ⟨?_, k2, k3, k4⟩
+    show cutSto (EgS Eg) j l = none
+    cases e : cutSto (EgS Eg) j l with
+    | none => rfl
+    | some cl =>
+      obtain ⟨-, -, hc0⟩ := cutSto_obs hOL h1 hj e
+      have k1'' : cutSto (EgS Eg) 0 l = none := k1
+      rw [hc0] at k1''; cases k1''
   · refine ⟨?_, (hB3 l B hB).2.1, fun hl => hl.elim⟩
     show cutSto (EgS Eg) j l = none
     unfold cutSto; simp [GEnv.InCut, EgS, hbs l B hB]
@@ -324,7 +344,7 @@ theorem memHeldG_spawnS {cs : Cfg} {th : TTh} {res : List Word} {kids : List Kid
 /-- Observer clauses read the same at `EgS Eg` (only the foreign-promise lists differ). -/
 theorem InclS_cut_EgS (Eg : GEnv) (i j : Nat) (S S' : AllocLabel → Prop) : InclS (Cut Eg i S) (Cut (EgS Eg) j S') :=
   ⟨rfl, fun _ _ f hc hf => cutSto_shared (Eg := EgS Eg) (cutSto_sub hc) ⟨f, hf⟩, fun _ => Nat.le_refl _,
-    fun _ _ h => h, fun _ _ h => h, fun _ => Nat.le_refl _⟩
+    fun _ _ h => h, fun _ _ h => h, fun _ => Nat.le_refl _, DevSub.refl _⟩
 
 theorem cutSto_EgS {Eg : GEnv} {j : Nat} {l : AllocLabel} {c : Cell} (h : cutSto (EgS Eg) j l = some c) :
     cutSto Eg j l = some c := by
@@ -371,6 +391,7 @@ theorem thSys_kid {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {Mi
     refine memInv_kid hM0 (hnp 0 th hth) hOL h1 hj hN.shty hN.boxSto
       (fun q => kidG hN h1 hth _ j q) hN.boxtop hN.rle hvs hp2 hn2
       (pubDefP_EgS hN.shty hObs.1) (pubPair_EgS hN.shty hObs.2.1) (pubLive_EgS hObs.2.2)
+      (by show cs.lbase ≤ (spawnS cs res kids).lbase; rw [spawnS_lbase hth]; exact Nat.le_trans (Nat.le_add_right _ _) (TermRun.le_freshLabel _ _ _ _))
   · refine ⟨[], fun _ => .zero, List.nodup_nil, ?_, ?_, rfl, ?_⟩
     · intro l c hq _
       obtain ⟨⟨c1, hc1, ho⟩, -⟩ := hq
@@ -397,9 +418,13 @@ theorem sysInvN_spawnS {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res
     (htyK : ∀ j kd, j ≠ 0 → kids[j]? = some kd →
       ThInvRE p (Cut (EgS Eg) j (fun _ => False)) (kidTh th.vs res kd) .zero ∧
         ThInvE p (Cut (EgS Eg) j (fun _ => False)) (kidTh th.vs res kd))
-    (hLbl : ∀ (i : Nat) kd, kids[i]? = some kd → TermPtrRts.EnvLbl (EgS Eg) (kidTh th.vs res kd).env) :
+    (hLbl : ∀ (i : Nat) kd, kids[i]? = some kd →
+      TermPtrRts.EnvLbl (EgS Eg) (kidTh th.vs res kd).env (fun l => TermPtrRts.DevR (spawnS cs res kids) l ∨ l < (EgS Eg).prog.length)) :
     SysInvN p k arch Init MintOK (spawnS cs res kids) (EgS Eg) (at0 Tot) (at0 HP) HS (fun _ _ => .zero)
       (fun _ _ => .zero) where
+  devEq := by rw [spawnS_eq hth]; exact hN.devEq
+  devIn := hN.devIn
+  devFree := hN.devFree
   tysOK := fun l t ht => by
     have h0 : TermRun.tysOf (spawnS cs res kids) l = none := by
       unfold TermRun.tysOf
@@ -658,7 +683,7 @@ theorem sysInvN_spawnS {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res
       rw [hnp 0 th hth] at htp; cases htp
     · unfold TermPlantAtT.KeyG at hK; rw [at0_ne h0, at0_ne h0] at hK; exact Nat.lt_irrefl 0 hK
   pool := by
-    refine ⟨fun _ _ => .zero, TermPool.poolTag_zero _ _ (spawnS_noProm hth), TermOverCr.overCrG_noProm (spawnS_noProm hth), ?_, ?_, ?_⟩ <;>
+    refine ⟨fun _ _ => .zero, TermPool.poolTag_zero _ _ (spawnS_noProm hth), overCrGA_ofNoProm (spawnS_noProm hth), ?_, ?_, ?_⟩ <;>
       rw [TermPool.crPl_zero]
     · -- (R4 spawn port) copy of `bal`
       obtain ⟨M, hM, hb⟩ := hN.bal
@@ -694,13 +719,31 @@ theorem sysInvN_spawnS {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res
     rw [spawnS_mem hth]
     exact hN.cfgCoh 0 th hth
   freshU := by
-    rw [spawnS_n hth]
-    exact TermFreshU.freshU_le (Nat.le_of_eq (spawnS_size hth).symm)
+    intro q j _
+    obtain ⟨f1, f2, f3, f4, f5⟩ := kidG (res := res) (kids := kids) hN h1 hth (spawnS cs res kids).n q j
+    obtain ⟨hA, hB⟩ := kidOwn (res := res) (kids := kids) hN h1 hth (spawnS cs res kids).n q j
+    rw [h1] at hA
+    refine ⟨⟨f1, f2, f3, f4, fun t m hm hl => ?_⟩, fun n _ => ?_, hB⟩
+    · rw [spawnS_mem hth] at hm
+      have := f5 t m hm hl
+      rw [hnp 0 th hth] at this
+      cases this
+    · rw [TermInit.pSumAt_init (spawnS_noProm hth)]
+      cases n with
+      | zero =>
+        have := hA 0 (by omega)
+        rw [TermInit.pSumAt_init hnp] at this
+        simpa using this
+      | succ n => simp [at0_ne (Nat.succ_ne_zero n)]
   tidBox := by
     intro i t hi l hl
     obtain ⟨kd, -, rfl⟩ := spawnS_th hth hi
     cases hl
   scalIni := hN.scalIni
+  cohNPE := cohNPE_ofNoProm (spawnS_noProm hth)
+  codeFree := hN.codeFree.mono (by
+      rw [spawnS_lbase hth]; exact Nat.le_trans (Nat.le_add_right _ _) (TermRun.le_freshLabel cs.lbase cs.n 0 th.nalloc))
+    (fun _ _ => rfl) (fun _ _ => rfl)
 
 
 #print axioms TermSpawn.sysInvN_spawnS
@@ -708,8 +751,6 @@ theorem sysInvN_spawnS {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res
 #print axioms TermSpawn.thSys_child0
 end TermSpawn
 
-#print axioms TermSpawn.spawnS_n
-#print axioms TermSpawn.spawnS_lbase_n1
 #print axioms TermSpawn.kidP
 #print axioms TermSpawn.gFreshL_of_X
 #print axioms TermSpawn.kidG

@@ -1,0 +1,17 @@
+CoreLang.Idx : Type
+CoreLang.Idx.shift : Nat → CoreLang.Idx → CoreLang.Idx
+CoreLang.Pred : Type
+CoreLang.Pred.and : CoreLang.Pred → CoreLang.Pred → CoreLang.Pred
+CoreLang.Pred.eq : CoreLang.Idx → CoreLang.Idx → CoreLang.Pred
+CoreLang.Pred.ini : CoreLang.Idx → CoreLang.Pred
+CoreLang.Pred.le : CoreLang.Idx → CoreLang.Idx → CoreLang.Pred
+CoreLang.Pred.shift : Nat → CoreLang.Pred → CoreLang.Pred
+  eq_def ∀ (c : Nat) (x : CoreLang.Pred),
+  CoreLang.Pred.shift c x =
+    match x with
+    | CoreLang.Pred.tt => CoreLang.Pred.tt
+    | CoreLang.Pred.le i j => CoreLang.Pred.le (CoreLang.Idx.shift c i) (CoreLang.Idx.shift c j)
+    | CoreLang.Pred.eq i j => CoreLang.Pred.eq (CoreLang.Idx.shift c i) (CoreLang.Idx.shift c j)
+    | p.and q => (CoreLang.Pred.shift c p).and (CoreLang.Pred.shift c q)
+    | CoreLang.Pred.ini i => CoreLang.Pred.ini (CoreLang.Idx.shift c i)
+CoreLang.Pred.tt : CoreLang.Pred

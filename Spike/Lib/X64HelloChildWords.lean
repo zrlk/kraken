@@ -17,6 +17,8 @@ the import of `A64HelloWorkerSegP`, which only it reads).
 -/
 import Spike.Lib.X64HelloSpawnR
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloSpawnR
 
 open CoreLang CoreTerm
@@ -36,16 +38,16 @@ variable {ι : Type} {arch : WeakMem.Arch} {R1 : Cfg → TermRun.Cfg → Prop} {
 
 /-- **The record's placement is the clone's.** -/
 theorem lbl_clone
-    (hR : PreRH arch R1 SR cT cS pT Pa G passT M D r0 r1 Λ w d th stack s s' s0 s1 lbl lsize ts j own₀ l) :
+    (hR : PreRH lbs arch R1 SR cT cS pT Pa G passT M D r0 r1 Λ w d th stack s s' s0 s1 lbl lsize ts j own₀ l) :
     (SR w).lbl = lbl :=
   congrArg SpawnRec.lbl hR.pre.SR
 
 /-- **The child's words at the clone** (`ChildPrem`'s `hv`, `htag`, `hvu`; see the module doc). -/
 theorem words_clone
-    (hR : PreRH arch R1 SR cT cS pT Pa G passT M D r0 r1 Λ w d th stack s s' s0 s1 lbl lsize ts j own₀ l)
+    (hR : PreRH lbs arch R1 SR cT cS pT Pa G passT M D r0 r1 Λ w d th stack s s' s0 s1 lbl lsize ts j own₀ l)
     (hcw : (D.cw w).val = .loc (cS w) 0) :
     ValRep lbl (D.cw w).val (th.st.st.1.regs.get64 .r15).toNat ∧ (∃ sa, (D.cw w).val = .loc sa 0) ∧
-      ∀ w4 : TermRun.Word, w4.val = mainTidW → ValRep lbl w4.val (th.st.st.1.regs.get64 .r9).toNat := by
+      ∀ w4 : TermRun.Word, w4.val = mainTidW lbs → ValRep lbl w4.val (th.st.st.1.regs.get64 .r9).toNat := by
   obtain ⟨th0', ws', hs', hc', -⟩ := hR.hsp
   obtain ⟨X, hX⟩ := hR.clone
   obtain ⟨th', th0, hd, l', ws, hth', hs, ⟨-, -, hcl, -⟩, -, -, hvc, hvm⟩ := hX.src
@@ -80,7 +82,7 @@ variable {Λ : Scc.Sem.Layout} {r0 r1 : Range} {X : State → Prop}
   {lbl : WeakMem.AllocLabel → Option Nat} {t : Cfg} {s : TermRun.Cfg}
 
 /-- **main's `%r13`, `%r14` at the clone are the slice's `2`, `13`** (`SlRep`). -/
-theorem sl_clone (h : ClonePreH Λ r0 r1 X lbl t s) {th : Thread isa} (hth : t.1.threads = #[th]) :
+theorem sl_clone (h : ClonePreH lbs Λ r0 r1 X lbl t s) {th : Thread isa} (hth : t.1.threads = #[th]) :
     (th.st.st.1.regs.get64 .r13).toNat = 2 ∧ (th.st.st.1.regs.get64 .r14).toNat = 13 := by
   obtain ⟨th', _, _, _, _, hth', -, -, -, hsl, -, -⟩ := h.src
   obtain rfl : th = th' := by

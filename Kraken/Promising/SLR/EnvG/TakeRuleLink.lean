@@ -60,6 +60,14 @@ theorem _root_.Kraken.Promising.EvTree.EraseWPRDS.mono {Post Q : σ → Res → 
     · exact .inl ho
     · exact .inr ⟨r', g', E', hR, ih true r' g' cx' hw⟩
   | fence k ret ih => exact fun r g cx h => ih () r g _ h
+  | devRead k pr dl vals ret ih =>
+    refine fun r g cx h x hx E hi hm => ?_
+    obtain ⟨r', g', E', hR, hw⟩ := h x hx E hi hm
+    exact ⟨r', g', E', hR, ih x.1 r' g' _ hw⟩
+  | devWrite k pr dl wv ret ih =>
+    refine fun r g cx h x hx E hi hm => ?_
+    obtain ⟨r', g', E', hR, hw⟩ := h x hx E hi hm
+    exact ⟨r', g', E', hR, ih () r' g' _ hw⟩
   | rmw k noRet l op ret ih =>
     refine fun r g cx h x hx => ⟨fun hop => ih x.2.1 r g _ ((h x hx).1 hop), fun new hop cx' hc E hi hm => ?_⟩
     rcases (h x hx).2 new hop cx' hc E hi hm with ho | ⟨r', g', E', hR, hw⟩
@@ -144,6 +152,7 @@ theorem InvG.prepayT (H : LinkHypsT A tid pl Q) {cl : Prop} {c₀ c : Config I} 
       (∀ b, b ≤ c.mem.last → ∀ ρ x, reachB ρ g' x b → reachB ρ g x b) ∧
       (∀ b, b ≤ c.mem.last → (∀ t, c.threads[tid]? = some t → max t.views.vwNew t.views.vCAP ≤ b) →
         ∀ x, reachB r' g' x b → reachB r g x b) := by
+  have hwd : w.dev = none := Thread.RelFulfilsLive.dev_none (m := { w with tid }) hrel (Memory.get?_append_last _ _)
   obtain ⟨tree, hex, hrfl⟩ := hrel
   have hsh : Phase1Shape A tree := by
     obtain ⟨σ, t₀, hC₀, hQ₀⟩ := h
@@ -151,7 +160,7 @@ theorem InvG.prepayT (H : LinkHypsT A tid pl Q) {cl : Prop} {c₀ c : Config I} 
     exact H.shape _ _ (hst ▸ hQ₀) tree hex
   exact InvG.prepay_of_firstStoreG H.valid
     (fun st σ tree hQ hex => H.link (TreeJLive.storeOkT A tid pl I.State) st σ tree hQ hex (fun _ _ _ => trivial))
-    rF t₁ w h he hg ht E hm hnp tree hex hsh
+    rF t₁ w hwd h he hg ht E hm hnp tree hex hsh
     (relFulfilsLive_firstStore (List.mem_append_right _ (List.mem_singleton_self _)) (Memory.get?_append_last _ _)
       tree _ rfl rfl hsh hrfl)
 

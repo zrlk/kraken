@@ -1,0 +1,5 @@
+CoreLang.KEnv : Type
+CoreLang.Ty : Type
+CoreLang.Ty.affineIn : CoreLang.KEnv → CoreLang.Ty → Bool
+CoreTerm.affine : CoreLang.KEnv → CoreLang.Ty → Bool
+  := fun ke t => CoreLang.Ty.affineIn ke t

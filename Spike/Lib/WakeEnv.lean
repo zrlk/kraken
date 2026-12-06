@@ -18,6 +18,8 @@ import Spike.Lib.WakeW1Keep
 import Spike.Lib.CertReplayExt
 import Spike.Lib.CertReplayK
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeEnv
 
 open Kraken.Promising Kraken.Promising.AArch64 Scc.Sem Scc.Sem.A64 Scc.Sem.Kernel
@@ -27,7 +29,7 @@ variable {Q : WakeRel} {D : WSide Q.ι} {M : WakeM0.MSide Q.ι} {r0 r1 : Q.ι �
   {Λ : Scc.Sem.Layout} {arch : WeakMem.Arch}
 
 /-- **At `Post` every thread is bounded by the memory.** -/
-theorem post_bnd (hC : WCompat Q D μ Λ arch) {t : Cfg} {s : TermRun.Cfg} (hP : Q.Post Λ t s) {i : Nat}
+theorem post_bnd (hC : WCompat lbs Q D μ Λ arch) {t : Cfg} {s : TermRun.Cfg} (hP : Q.Post Λ t s) {i : Nat}
     {th : Thread isaLSE2} (ht : t.1.threads[i]? = some th) : th.Bnd t.1.mem.last := by
   obtain ⟨w, t0, t1, s0, s1, ts, tp, sp, oc, h⟩ := post_parts hC hP
   rw [h.th] at ht
@@ -47,8 +49,8 @@ theorem stepOne_prefix {t : Thread isaLSE2} {tid : Nat} {mem : Memory}
 
 /-- **`henv`**: from `Post`, a step of thread `tid` keeps the append-free
 certification of every other thread whose state it keeps. -/
-theorem henv_of (hC : WCompat Q D μ Λ arch) (hC0 : WakeM0.WCompat0 Q M μ Λ)
-    (hPT0 : Q.PT0 = WakeM0.PT0 M) (hKR : Q.KR = WakeKR.KR r0 r1) :
+theorem henv_of (hC : WCompat lbs Q D μ Λ arch) (hC0 : WakeM0.WCompat0 Q M μ Λ)
+    (hPT0 : Q.PT0 = WakeM0.PT0 lbs M) (hKR : Q.KR = WakeKR.KR r0 r1) :
     ∀ tid t es t' s i th, Q.Post Λ t s → i ≠ tid → (machine (kernel 2)).Step μ tid t es t' →
       t.2.exited = none → t'.2.exited = none →
       t.1.threads[i]? = some th → t'.1.threads[i]? = some th → t.2.runs i = true → th.prom ≠ [] →

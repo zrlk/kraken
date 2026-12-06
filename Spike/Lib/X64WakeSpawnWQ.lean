@@ -30,6 +30,8 @@ import Spike.Lib.X64WakeTcbArea
 import Spike.Lib.X64WakeWcSp4
 import Spike.Lib.X64PlaceWRt
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64WakeSpawnWQ
 
 open CoreLang CoreTerm
@@ -65,7 +67,7 @@ theorem spawn_workerPostQ {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK
       ⟨Spike.Lib.X64WakeGOf2.lim2A (RuntimeLayout.ofPlaceWX hpl i), 8⟩ = 0)
     {q : TcbGG} (hq : Q2 q)
     {r0 : Range} {X : State → Prop} {lbl : WeakMem.AllocLabel → Option Nat} {t : Cfg} {s : TermRun.Cfg}
-    (h : X64WakePreA.ClonePre (RuntimeLayout.ofPlaceWX hpl i).Λ r0 (r1Of (RuntimeLayout.ofPlaceWX hpl i).lab)
+    (h : X64WakePreA.ClonePre lbs (RuntimeLayout.ofPlaceWX hpl i).Λ r0 (r1Of (RuntimeLayout.ofPlaceWX hpl i).lab)
       X lbl t s)
     (hX : ∀ st, X st → st.exe = exe ∧ st.endPc = endPc ∧ st.decls = {})
     /- (the segment's end) the clone's `syscall`, `%r8` the TCB -/
@@ -79,7 +81,7 @@ theorem spawn_workerPostQ {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK
         /- (`SpawnPre.inv1.mem`; `newLoc_in`; G3) -/
         MemRelP (RuntimeLayout.ofPlaceWX hpl i).Λ lbl lsize ts tm sm tp tq sp → 0 < lsize l → 0 < S →
         /- the spawned source thread at `kidC` with `c`'s word and main's id -/
-        s1.term = wkTail → s1.env = [("a", Ty, [w1, w2])] → w1.val = .loc ⟨l, 0⟩ 0 → w2.val = mainTidW →
+        s1.term = wkTail → s1.env = [("a", Ty, [w1, w2])] → w1.val = .loc ⟨l, 0⟩ 0 → w2.val = mainTidW lbs →
         /- `c`'s cell in the heap, main's id word main's TCB -/
         (∀ th : Thread isa, t.1.threads = #[th] →
           (RuntimeLayout.ofPlaceWX hpl i).Λ.heap.contains (th.st.st.1.regs.get64 .r12).toNat ∧

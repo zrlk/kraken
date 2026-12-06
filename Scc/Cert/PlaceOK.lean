@@ -197,12 +197,7 @@ of their own tied to the output (`regionsTied`), the layout below `2 ^ 32`
 def layoutOk (secs : DataSecs) (Λ : Layout) : Bool :=
   Link.disjB Λ.rodata Λ.stackPool && regionsTied secs Λ && below32 Λ && abortStd Λ
 
-/-- **The allocator's arena in 16-byte cells**: the limit `scc_rt_alloc`
-compares its counter with, the constant of the runtime's fixed code that A7
-checks (`allocIn`: AArch64 `movz x10, #64, lsl #16`, x86-64
-`movq $4194304, %rcx`; tied to that code by `PlaceOK.A64.allocCells_eq_lit` and
-`PlaceOK.X64.allocCells_eq_lit`). -/
-def allocCells : Nat := 4194304
+-- `allocCells`, the allocator's arena in cells, is defined in the trusted `Scc/Cert/Link.lean`.
 
 /-- The allocator's counter (`scc_rt_heap_use`, in cells). -/
 def heapUseSym : String := "scc_rt_heap_use"

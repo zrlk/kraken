@@ -1,0 +1,39 @@
+CoreLang.Tier : Type
+CoreLang.Ty : Type
+CoreLang.Ty.rawWords : CoreLang.Ty → Option Nat
+CoreTerm.enumFrom : {α : Type} → List α → Nat → List (Nat × α)
+Promises.TVal.rts : Promises.TVal → WeakMem.Ts
+Promises.TVal.val : Promises.TVal → WeakMem.Val
+Promises.TVal.view : Promises.TVal → WeakMem.Ts
+TermRun.ArmK : Type
+TermRun.Word : Type
+TermRun.armK : CoreLang.Ty → TermRun.ArmK
+TermRun.cst : WeakMem.Val → TermRun.Word
+TermRun.decodeArm : CoreLang.Tier → List CoreLang.Ty → List TermRun.Word → Option (Nat × List TermRun.Word)
+  := fun tr as ws =>
+  match tr, ws with
+  | CoreLang.Tier.niche, [w] =>
+    match w.val with
+    | WeakMem.Val.loc a g => do
+      let __x ← (List.filter (fun p => TermRun.isPtrish p.snd) (CoreTerm.enumFrom as 0))[g]?
+      match __x with
+        | (j, snd) => pure (j, [{ val := WeakMem.Val.loc a 0, view := w.view, rts := w.rts }])
+    | WeakMem.Val.num j => do
+      let arm ← as[j]?
+      match TermRun.armK arm with
+        | TermRun.ArmK.nil => pure (j, [])
+        | TermRun.ArmK.opt => pure (j, [TermRun.cst WeakMem.Val.null])
+        | x => none
+    | x => none
+  | CoreLang.Tier.wide, [t, w] =>
+    match t.val with
+    | WeakMem.Val.num j => do
+      let arm ← as[j]?
+      if arm.rawWords = some 0 then pure (j, []) else pure (j, [w])
+    | x => none
+  | x, x_1 => none
+TermRun.isPtrish : CoreLang.Ty → Bool
+WeakMem.Address : Type
+WeakMem.Val : Type
+WeakMem.Val.loc : WeakMem.Address → Nat → WeakMem.Val
+WeakMem.Val.null : WeakMem.Val

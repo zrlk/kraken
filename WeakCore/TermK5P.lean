@@ -31,6 +31,7 @@ theorem soloNP_snocT {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : Nat} {r 
   | thread hs1 hn1 _ ih => intro hs hn; exact .thread hs1 hn1 (ih hs hn)
   | prom a v w hw _ ih => intro hs hn; exact .prom a v w hw (ih hs hn)
   | ext hs1 _ ih => intro hs hn; exact .ext hs1 (ih hs hn)
+  | havoc hs1 _ ih => intro hs hn; exact .havoc hs1 (ih hs hn)
 
 theorem soloNP_snocP {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : Nat} {r : AllocLabel} {c c0 : Cfg}
     {a : Address} {v : WeakMem.Val} {w : Ts} (h : SoloNP p k arch i r c c0) (hw : w < c0.mem.size) :
@@ -41,6 +42,7 @@ theorem soloNP_snocP {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : Nat} {r 
   | thread hs1 hn1 _ ih => intro hw; exact .thread hs1 hn1 (ih hw)
   | prom a1 v1 w1 hw1 _ ih => intro hw; exact .prom a1 v1 w1 hw1 (ih hw)
   | ext hs1 _ ih => intro hw; exact .ext hs1 (ih hw)
+  | havoc hs1 _ ih => intro hw; exact .havoc hs1 (ih hw)
 
 /-- (S1b) The start: nothing published yet. -/
 theorem pfrProvE_start (p : Prog) (k : Promises.Knobs) (arch : Arch) (j : Nat) (H : AllocLabel → Nat → Ts → Prop)
@@ -304,9 +306,10 @@ theorem pfrProv_thread {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : Nat}
       cases h0
       exact hpl
   · have he : E'.pfr l = some F := by
-      rcases hF.1.2.2.2.2.2.1 l with e | ⟨h0, -⟩ | ⟨hl, -⟩
+      rcases hF.1.2.2.2.2.2.1 l with e | ⟨h0, -⟩ | ⟨hl, -⟩ | ⟨hl, -⟩
       · rw [e]; exact hEF
       · rw [hEF] at h0; cases h0
+      · exact absurd hl hnf
       · exact absurd hl hnf
     have hini : E'.ini l = E.ini l := (hF.1.iniFixZ l c F (hz l ⟨c, F, hc0, ho, hp0, hEF⟩) hnf hc hEF).1
     refine .inr ⟨F, c1, th1, c1', he, hsolo, hth1, hpub, hs1, solo_trans h1c (.thread hs (.refl _)),
@@ -323,6 +326,26 @@ theorem soloNP_snocE {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : Nat} {r 
   | thread hs1 hn1 _ ih => intro hs; exact .thread hs1 hn1 (ih hs)
   | prom a v w hw _ ih => intro hs; exact .prom a v w hw (ih hs)
   | ext hs1 _ ih => intro hs; exact .ext hs1 (ih hs)
+  | havoc hs1 _ ih => intro hs; exact .havoc hs1 (ih hs)
+
+theorem soloNP_snocH {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : Nat} {r : AllocLabel} {c c0 c0' : Cfg}
+    (h : SoloNP p k arch i r c c0) (hs : HavocStep k arch c0 i c0') : SoloNP p k arch i r c c0' := by
+  revert hs
+  induction h with
+  | refl => intro hs; exact .havoc hs (.refl _)
+  | thread hs1 hn1 _ ih => intro hs; exact .thread hs1 hn1 (ih hs)
+  | prom a v w hw _ ih => intro hs; exact .prom a v w hw (ih hs)
+  | ext hs1 _ ih => intro hs; exact .ext hs1 (ih hs)
+  | havoc hs1 _ ih => intro hs; exact .havoc hs1 (ih hs)
+
+/-- (Dev) A havoc move keeps the publish provenance. -/
+theorem pfrProv_havoc {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : Nat}
+    {H : AllocLabel → Nat → Ts → Prop} {E0 E : TEnv} {st c0 c0' : Cfg}
+    (hP : PfrProvE p k arch i H E0 st c0 E) (hs : HavocStep k arch c0 i c0') : PfrProvE p k arch i H E0 st c0' E := by
+  intro l c hc0 ho hp0
+  rcases hP l c hc0 ho hp0 with ⟨hn, hsolo⟩ | ⟨F, c1, th1, c1', hEF, hsolo, hth1, hpub, hs1, h1c, hu⟩
+  · exact .inl ⟨hn, soloNP_snocH hsolo hs⟩
+  · exact .inr ⟨F, c1, th1, c1', hEF, hsolo, hth1, hpub, hs1, solo_trans h1c (.havoc hs (.refl _)), hu⟩
 
 /-- An extern move keeps the publish provenance. -/
 theorem pfrProv_ext {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : Nat}

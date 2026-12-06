@@ -16,8 +16,8 @@ as it (`Scc.Cert.SrcTerm.reads`, as `Spike.Lib.WakeSrc.wakeSrcOk` for
 `helloS` is wake's source machine (`Spike.Lib.WakeA64.srcS`, two threads)
 at `helloSrc`. Its `main` takes `S * ThreadId`, so it starts before the
 setup block on the main thread's own `ThreadId` (`hello_start`:
-`Spike.Lib.WakeT1.setupStartT 2`), where wake's starts at `main`
-(`Spike.Lib.WakeT1.wake_start`: `tidStartT 2`).
+`Spike.Lib.WakeT1.setupStartT lbs`), where wake's starts at `main`
+(`Spike.Lib.WakeT1.wake_start`: `tidStartT lbs`).
 -/
 
 namespace Spike.Lib.HelloSrc
@@ -401,8 +401,10 @@ def helloSrc : CoreTerm.Prog :=
                   (CoreTerm.Op.pair (CoreTerm.At.var "p0") (CoreTerm.At.var "me"))
                   (CoreTerm.Expr.let_
                     "t"
-                    (CoreTerm.Op.spawn
+                    (CoreTerm.Op.tcall
+                      (CoreTerm.Trusted.spawn)
                       "worker"
+                      []
                       (CoreTerm.At.var "p")
                       (CoreLang.Ty.prod
                         (CoreLang.Ty.prod
@@ -429,8 +431,14 @@ def helloSrcOk : Bool := Scc.Cert.SrcTerm.reads (w_src% "Scc/Test/hello.w") hell
 
 #guard helloSrcOk
 
+/-- **hello.w's label base**: the program's (`labelBase helloSrc`). A plain definition, kept folded: the
+theorems about hello's source machine are stated at it, and no proof relies on its value. -/
+def helloLbs : Nat := Scc.Sem.SrcSem.labelBase helloSrc
+
+theorem helloLbs_eq : helloLbs = Scc.Sem.SrcSem.labelBase helloSrc := rfl
+
 /-- **hello.w's start**: before the setup block, on the main thread's own `ThreadId`. -/
-theorem hello_start : progInitT helloSrc 2 = (· = setupStartT 2) := by unfold progInitT; rfl
+theorem hello_start : progInitT helloSrc = (· = setupStartT helloLbs) := by unfold progInitT; rfl
 
 /-- **The source semantics of hello.w** at `n = 2` (wake's source machine at `helloSrc`). -/
 abbrev helloS (arch : WeakMem.Arch) : Scc.Sem.SrcSem := Spike.Lib.WakeA64.srcS helloSrc arch

@@ -19,6 +19,8 @@ x86-64 twin of `Spike/Lib/WakeM0Instr.lean` (same names, namespaces with the
 import Spike.Lib.X64WakeM0Keep
 import Spike.Lib.X64WakeW1Instr
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64WakeM0
 
 open CoreLang CoreTerm
@@ -36,7 +38,7 @@ variable (A : Arch) (tid : Nat) (iv : InstrViews)
 theorem runTree_getCoh_mono {σ : Type} (tree : EvTree σ) :
     ∀ (c : Kraken.Promising.Ctx) (s : σ) (c' : Kraken.Promising.Ctx), .ok (s, c') ∈ runTree A tid iv c tree →
       ∀ l, c.views.getCoh l ≤ c'.views.getCoh l :=
-  runTree_preserves A tid iv (fun c c' => ∀ l, c.views.getCoh l ≤ c'.views.getCoh l)
+  runTree_preservesD A tid iv (fun c c' => ∀ l, c.views.getCoh l ≤ c'.views.getCoh l)
     (fun _ _ => Nat.le_refl _)
     (fun _ _ _ h₁ h₂ l => Nat.le_trans (h₁ l) (h₂ l))
     (fun c _ _ _ _ x hx l => by
@@ -49,6 +51,7 @@ theorem runTree_getCoh_mono {σ : Type} (tree : EvTree σ) :
     (fun c k l => by cases k <;> exact Nat.le_refl _)
     (fun _ _ _ => Nat.le_refl _)
     (fun c k noRet l' l => by unfold rmwPost; split <;> exact Nat.le_refl _)
+    (fun c op pr dl vals v c' h l => (devSuccs_grow_views A tid iv h).1 l)
     tree
 
 /-- **One instruction raises no coherence view.** -/
@@ -104,9 +107,9 @@ variable {Q : WakeRel} {D : WSide Q.ι} {M : MSide Q.ι} {r0 r1 : Q.ι → Range
 
 /-- **An instruction step of main keeping memory and promises keeps
 `Post`**, its new state with main's source's local run in `Mi`. -/
-theorem post_instrKeep0 (hC : WCompat Q D μ Λ arch) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 M)
+theorem post_instrKeep0 (hC : WCompat lbs Q D μ Λ arch) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 lbs M)
     (hKR : Q.KR = X64WakeKR.KR r0 r1)
-    (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
+    (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
     {outs : List (Except String (Outcome isa))} {o : Outcome isa}
     (hso : stepOne Arch.tso t0 0 t.1.mem = some outs) (ho : .ok o ∈ outs)
     (hco : CertOkC Arch.tso (certSem abi Arch.tso μ t.2 0) 0 o.thread o.mem)
@@ -121,9 +124,9 @@ theorem post_instrKeep0 (hC : WCompat Q D μ Λ arch) (hC0 : WCompat0 Q M μ Λ)
 
 section Rows
 
-variable (hC : WCompat Q D μ Λ arch) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 M)
+variable (hC : WCompat lbs Q D μ Λ arch) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 lbs M)
   (hKR : Q.KR = X64WakeKR.KR r0 r1)
-  (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
+  (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
   {outs : List (Except String (Outcome isa))} {o : Outcome isa}
   (hso : stepOne Arch.tso t0 0 t.1.mem = some outs) (ho : .ok o ∈ outs)
   (hco : CertOkC Arch.tso (certSem abi Arch.tso μ t.2 0) 0 o.thread o.mem)

@@ -15,6 +15,8 @@ theorem phantC_cases {f0 : Frame} {c : Cfg} {i : Nat} {th : TTh} (h : (phantC f0
 @[simp] theorem phantC_mem (f0 : Frame) (c : Cfg) : (phantC f0 c).mem = c.mem := rfl
 @[simp] theorem phantC_pairs (f0 : Frame) (c : Cfg) : (phantC f0 c).pairs = c.pairs := rfl
 @[simp] theorem phantC_lbase (f0 : Frame) (c : Cfg) : (phantC f0 c).lbase = c.lbase := rfl
+@[simp] theorem phantC_devLo (f0 : Frame) (c : Cfg) : (phantC f0 c).devLo = c.devLo := rfl
+@[simp] theorem phantC_nDev (f0 : Frame) (c : Cfg) : (phantC f0 c).nDev = c.nDev := rfl
 @[simp] theorem phantC_bf (f0 : Frame) (c : Cfg) : (phantC f0 c).boxFence = c.boxFence := rfl
 @[simp] theorem phantC_size' (f0 : Frame) (c : Cfg) : (phantC f0 c).ths.size = c.ths.size := phantC_size f0 c
 @[simp] theorem phantC_n (f0 : Frame) (c : Cfg) : (phantC f0 c).n = c.n := by simp [Cfg.n, phantC]
@@ -119,6 +121,9 @@ theorem sysInvN_phantC {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res
     SysInvN p k arch Init MintOK (phantC f0 c) Eg Tot HP HS cr db := by
   have hg : ∀ i, gOf p k arch (phantC f0 c) i = gOf p k arch c i := gOf_phantC p k arch f0 c
   constructor
+  case devEq => exact h.devEq
+  case devIn => exact h.devIn
+  case devFree => exact h.devFree
   case tidBox =>
     intro i th hi l hl
     obtain ⟨th0, hc, rfl⟩ := phantC_some_iff.1 hi
@@ -199,6 +204,7 @@ theorem sysInvN_phantC {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res
   case promClos =>
     intro j th t m hj ht; obtain ⟨th0, h0, hp, -⟩ := ph_get hj; rw [hp] at ht; exact h.promClos j th0 t m h0 ht
   case stoNI => exact h.stoNI
+  case codeFree => exact h.codeFree
   case stoW => exact h.stoW
   case freshU =>
     simpa only [FreshU, FreshX, OwnZ, phantC_mem, phantC_lbase, phantC_size', phantC_n, pSumAt_phantC] using h.freshU
@@ -235,7 +241,7 @@ theorem sysInvN_phantC {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res
     intro hk i th t m hi ht hm a0 g hv cm hc hns hco
     obtain ⟨th0, h0, hp, -⟩ := ph_get hi; rw [hp] at ht
     have := h.fgnCnt hk i th0 t m h0 ht hm a0 g hv cm hc hns hco
-    simpa only [TgtOK, phantC_lbase, phantC_size', phantC_n] using this
+    simpa only [TgtOK, Cfg.InDev, phantC_lbase, phantC_size', phantC_n, phantC_devLo, phantC_nDev] using this
   case plantIdx =>
     intro hk j th l cl hj hs ho hpf hK
     obtain ⟨th0, h0, hp, hv, -⟩ := ph_get hj
@@ -267,6 +273,12 @@ theorem sysInvN_phantC {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res
       obtain ⟨th0, h0, -, -, -, hs⟩ := ph_get hi
       simp only [phantC_mem, phantC_pairs, hs]
       exact hO i th0 S h0 l cl hcl ho hpf
+  case cohNPE =>
+    intro j thj S l cl o m hj hcl ho hpf hw hep haff hm hloc
+    obtain ⟨th0, h0, -, hv, -⟩ := ph_get hj
+    rw [allProms_phantC, hv]
+    rw [hv] at hm
+    exact h.cohNPE j th0 S l cl o m h0 hcl ho hpf hw hep haff hm hloc
 
 set_option maxHeartbeats 400000 in
 theorem sysInvW_phantC {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {MintOK : Res → Prop}
@@ -277,6 +289,9 @@ theorem sysInvW_phantC {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res
     SysInvW p k arch Init MintOK (phantC f0 c) Eg Tot HP HS cr db := by
   have hg : ∀ i, gOf p k arch (phantC f0 c) i = gOf p k arch c i := gOf_phantC p k arch f0 c
   constructor
+  case devEq => exact h.devEq
+  case devIn => exact h.devIn
+  case devFree => exact h.devFree
   case thr =>
     intro i th hi
     obtain ⟨th0, hc, rfl⟩ := phantC_some_iff.1 hi
@@ -315,6 +330,7 @@ theorem sysInvW_phantC {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res
   case bnamed => exact h.bnamed
   case freshU =>
     simpa only [FreshU, FreshX, OwnZ, phantC_mem, phantC_lbase, phantC_size', phantC_n, pSumAt_phantC] using h.freshU
+  case codeFree => exact h.codeFree
 
 /-- `InitOK` at the phantom configuration, given that pushing `f0` keeps thread `0`'s `ThSys`. -/
 theorem initOK_phantC {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {MintOK : Res → Prop}

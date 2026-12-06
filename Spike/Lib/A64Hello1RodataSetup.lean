@@ -80,9 +80,9 @@ end Tp
 /-! ## The source's allocation -/
 
 /-- **`rodata`'s allocation as the allocator's call**: at `rdCN`, `b` bound
-to a buffer of `m = 2` lane words, header `257`. -/
+to a buffer of `m = 2` lane words, header `271`. -/
 def rdQ : Call :=
-  ⟨rdCN, "b", .var "m", τ8, eW0, .intS (.lit 2), [TermRun.cst (.num 2)], 2, 257#64, 0#64, 0#64⟩
+  ⟨rdCN, "b", .var "m", τ8, eW0, .intS (.lit 2), [TermRun.cst (.num 2)], 2, 271#64, 0#64, 0#64⟩
 
 /-- **A call at `rdCN` is `rodata`'s allocation**: its binder, element
 type, continuation and count. -/
@@ -190,7 +190,7 @@ theorem sp0_sJp {F0 : MachineData → Prop} {g : WcG} {t : UInt64} {σ : AS} {c 
     sJp lbl ms g σ c := by
   obtain ⟨q, ⟨σe, ⟨⟨c0, ⟨⟨-, h29, h30, -, -⟩, -⟩⟩, hc⟩, h16, h8⟩, l, ini, old, hv, hcl, hx0, hold, -, -⟩ := h
   obtain ⟨hx, hτ, he, hn⟩ := rdQ_facts (callOK_untp q.2) hc
-  obtain ⟨-, x, hw, hxv⟩ := hv
+  obtain ⟨-, x, hw, hxv⟩ := Scc.Sem.RefRep.exact_iff.mp hv
   simp only [Scc.Sem.wordAddr, Option.map_eq_some_iff] at hw
   obtain ⟨A, hl, rfl⟩ := hw
   have hx0' : σ.regs.X0.toNat = ms.heap + 16 * old + ms.off 2 τ8 := by rw [← hn, ← hτ]; exact hx0

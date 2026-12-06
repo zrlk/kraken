@@ -22,8 +22,8 @@ theorem tstep_app_eq (f0 : Frame) (g : G) (mem : Memory) (pairs : List Ts) (th :
       simp only [tstep, app, ol, enter, callFrame]
       rcases hf : evalAt env f with _ | ⟨tf, _ | ⟨w, _ | ⟨w2, ws⟩⟩⟩ <;> simp
       cases hw : w.val <;> simp
-      rename_i i
-      cases hd : g.p[i]? <;> simp
+      rename_i ca _
+      cases hd : g.p[ca.label]? <;> simp
       rename_i d
       cases List.find? (fun x => x.name == d.name) g.p <;> cases evalAt env a <;> simp
     all_goals (simp only [tstep, app, withS, stOf]; (repeat' split) <;> (try simp_all [List.map_map, Function.comp_def]) <;> (repeat' split) <;> (try simp_all) <;> (try (intros; split <;> simp_all)))
@@ -81,9 +81,10 @@ theorem gOf_phantC (p : Prog) (k : Promises.Knobs) (arch : Arch) (f0 : Frame) (c
   simp [phantC, Cfg.n]
 
 theorem cfg_ext {c d : Cfg} (hm : c.mem = d.mem) (hp : c.pairs = d.pairs) (hl : c.lbase = d.lbase)
-    (hb : c.boxFence = d.boxFence) (hc : c.cap = d.cap) (hs : c.ths.size = d.ths.size)
-    (ht : ∀ j : Nat, c.ths[j]? = d.ths[j]?) (htr : c.trace = d.trace) : c = d := by
-  obtain ⟨_, _, ths, _, _, _, _⟩ := c; obtain ⟨_, _, ths', _, _, _, _⟩ := d
+    (hb : c.boxFence = d.boxFence) (hs : c.ths.size = d.ths.size)
+    (ht : ∀ j : Nat, c.ths[j]? = d.ths[j]?) (htr : c.trace = d.trace) (hdl : c.devLo = d.devLo := by first | rfl | assumption)
+    (hnd : c.nDev = d.nDev := by first | rfl | assumption) : c = d := by
+  obtain ⟨_, _, ths, _, _, _, _, _⟩ := c; obtain ⟨_, _, ths', _, _, _, _, _⟩ := d
   simp only at *; subst_vars
   have : ths = ths' := Array.ext_getElem? ht
   subst this; rfl
@@ -182,6 +183,54 @@ theorem extSteps_phantC {f0 : Frame} {c c' : Cfg} {i : Nat} (h : c' ∈ extSteps
       | _ => exact hc _ _
     rw [e1]; exact hm
 
+/-- (Dev) A havoc move reads and writes thread `i`'s term, environment, view and promises only (not its stack). -/
+theorem havoc_phantC {k : Promises.Knobs} {arch : Arch} {f0 : Frame} {c c' : Cfg} {i : Nat}
+    (h : HavocStep k arch c i c') : HavocStep k arch (phantC f0 c) i (phantC f0 c') := by
+  have hc : ∀ (m : Memory) (t t' : TTh), (i = 0 → t' = app f0 t) → (i ≠ 0 → t' = t) →
+      phantC f0 { c with mem := m, ths := c.ths.set! i t } = { phantC f0 c with mem := m, ths := (phantC f0 c).ths.set! i t' } := by
+    intro m t t' h0 h1
+    apply cfg_ext <;> simp [phantC]
+    intro j; rw [Array.getElem?_setIfInBounds, Array.getElem?_modify, Array.getElem?_modify,
+      Array.getElem?_setIfInBounds]
+    by_cases hj : 0 = j
+    · subst hj
+      by_cases hi : i = 0
+      · subst hi; simp [h0 rfl, app]
+      · simp [hi, Ne.symm hi]
+    · by_cases hij : i = j
+      · subst hij; simp [hj, h1 (Ne.symm hj)]
+      · simp [hj, hij]
+  by_cases hi : i = 0
+  · subst hi
+    have hth : ∀ {th}, c.ths[0]? = some th → (phantC f0 c).ths[0]? = some (app f0 th) := by
+      intro th h; rw [phantC_get]; simp [h]
+    have hc0 : ∀ (m : Memory) (t : TTh), phantC f0 { c with mem := m, ths := c.ths.set! 0 t } =
+        { phantC f0 c with mem := m, ths := (phantC f0 c).ths.set! 0 (app f0 t) } :=
+      fun m t => hc m t (app f0 t) (fun _ => rfl) (fun h => absurd rfl h)
+    cases h with
+    | load hb hterm h1 haddr hcell hok hw =>
+      rw [hc0]; exact .load (hth hb) hterm h1 haddr hcell hok hw
+    | casEq hb hterm h1 h2 h3 haddr hcell hwd hn heq hs =>
+      rw [hc0]; exact .casEq (hth hb) hterm h1 h2 h3 haddr hcell hwd hn heq hs
+    | casNe hb hterm h1 h2 h3 haddr hcell hwd hn hne =>
+      rw [hc0]; exact .casNe (hth hb) hterm h1 h2 h3 haddr hcell hwd hn hne
+    | fetch hb hterm h1 h2 haddr hcell hwd hn hs =>
+      rw [hc0]; exact .fetch (hth hb) hterm h1 h2 haddr hcell hwd hn hs
+  · have hth : ∀ {th}, c.ths[i]? = some th → (phantC f0 c).ths[i]? = some th := by
+      intro th h; rw [phantC_get]; simp [h, hi]
+    have hc1 : ∀ (m : Memory) (t : TTh), phantC f0 { c with mem := m, ths := c.ths.set! i t } =
+        { phantC f0 c with mem := m, ths := (phantC f0 c).ths.set! i t } :=
+      fun m t => hc m t t (fun h => absurd h hi) (fun _ => rfl)
+    cases h with
+    | load hb hterm h1 haddr hcell hok hw =>
+      rw [hc1]; exact .load (hth hb) hterm h1 haddr hcell hok hw
+    | casEq hb hterm h1 h2 h3 haddr hcell hwd hn heq hs =>
+      rw [hc1]; exact .casEq (hth hb) hterm h1 h2 h3 haddr hcell hwd hn heq hs
+    | casNe hb hterm h1 h2 h3 haddr hcell hwd hn hne =>
+      rw [hc1]; exact .casNe (hth hb) hterm h1 h2 h3 haddr hcell hwd hn hne
+    | fetch hb hterm h1 h2 haddr hcell hwd hn hs =>
+      rw [hc1]; exact .fetch (hth hb) hterm h1 h2 haddr hcell hwd hn hs
+
 theorem solo_phantC {p : Prog} {k : Promises.Knobs} {arch : Arch} {f0 : Frame} {i : Nat} {c c'' : Cfg}
     (h : Solo p k arch i c c'') : Solo p k arch i (phantC f0 c) (phantC f0 c'') := by
   induction h with
@@ -191,6 +240,7 @@ theorem solo_phantC {p : Prog} {k : Promises.Knobs} {arch : Arch} {f0 : Frame} {
     rw [promise_phantC] at ih
     exact .prom a v w (by simpa [phantC] using hw) ih
   | ext hs _ ih => exact .ext (extSteps_phantC hs) ih
+  | havoc hs _ ih => exact .havoc (havoc_phantC hs) ih
 
 theorem certified_phantC {p : Prog} {k : Promises.Knobs} {arch : Arch} {f0 : Frame} {c : Cfg} {i : Nat}
     (h : Certified p k arch c i) : Certified p k arch (phantC f0 c) i := by
@@ -205,6 +255,8 @@ theorem step_phantC {p : Prog} {k : Promises.Knobs} {arch : Arch} {f0 : Frame} {
     rw [promise_phantC]
     refine .prom i a v w (by simpa [phantC] using hi) (by simpa [phantC] using hw) ?_
     rw [← promise_phantC]; exact certified_phantC hcert
+  | havoc i hi hs hcert =>
+    exact .havoc i (by simpa [phantC] using hi) (havoc_phantC hs) (certified_phantC hcert)
 
 theorem steps_phantC {p : Prog} {k : Promises.Knobs} {arch : Arch} {f0 : Frame} {c c' : Cfg}
     (h : TermStep.Steps p k arch c c') : TermStep.Steps p k arch (phantC f0 c) (phantC f0 c') := by

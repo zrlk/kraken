@@ -58,6 +58,10 @@ structure GLT (p : Prog) (k : Promises.Knobs) (arch : Arch) (Sp : Cfg → Cfg �
   hRP : RetPw th.σs th.stack cx.ret
   dy : DyFr p annNew (progTgts p) η th.σs th.term
   hBP : BoxPlantSep Eg Tot HP c
+  /-- (R2, Dev) A cell the step allocates and publishes (`devNew`) is the stepper's own and carries no
+  own key after the step (`SeenOK` of the stepper's witness: the fresh cell is newly seen). -/
+  hKz : ∀ l cl, FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc l → E'.sto l = some cl → E'.pfr l ≠ none →
+    cl.owner = some i ∧ Tot' (.own l) = 0 ∧ HP' (.own l) = 0
 
 theorem egT_sto_fresh {Eg : GEnv} {g : G} {n n' : Nat} {E' : TEnv} {c' : Cfg} {l : AllocLabel}
     (h : FreshIn g n n' l) : (EgT Eg g n n' E' c').sto l = E'.sto l := post_sto_fresh h
@@ -147,30 +151,41 @@ theorem ceFresh
 theorem footT
     (H : GLT p k arch Sp Init MintOK c0 c c' Eg Tot HP HS cr db i th r S ρ η cx Rf Rs E' Tot' HP' HS' C F cr' db' δ crS) :
     Foot (gOf p k arch c i) (CE η) E' (stOf c.mem c.pairs th) (stOf r.1 r.2.1 r.2.2) :=
-  ⟨H.Z.1.toP, fun _ hf => ceFresh H hf⟩
+  ⟨H.Z.1.toP, fun _ hf => ⟨(ceFresh H hf).1, (ceFresh H hf).2.1, (ceFresh H hf).2.2.1, (ceFresh H hf).2.2.2,
+    by obtain ⟨q, -, -, hl⟩ := hf; rw [hl]; exact FreshLP.notDev H.hm.2.2.2.1 q⟩⟩
 
-/-- A cell of `EgT` with a frontier is not at one of the step's fresh labels. -/
+/-- (R2) The key hypothesis of `notFresh` from a held key at owner `j`. -/
+theorem keyOf_upd {Tot HP : Nat → Res} {Tot' HP' : Res} {i j : Nat} {a : AllocLabel} {cl : Cell}
+    (ho : cl.owner = some j) (hk : 0 < (upd Tot i Tot' j + upd HP i HP' j) (.own a)) :
+    cl.owner = some i → 0 < Tot' (.own a) + HP' (.own a) := fun h => by
+  have e : j = i := Option.some.inj (ho.symm.trans h)
+  subst e
+  rw [upd_self, upd_self] at hk
+  simpa only [Res.add_apply] using hk
+
+/-- A cell of `EgT` with a frontier whose own key is held (if the stepper's) is not at one of the step's
+fresh labels (R2: a `devNew` cell is the stepper's, with no key, `hKz`). -/
 theorem notFresh
     (H : GLT p k arch Sp Init MintOK c0 c c' Eg Tot HP HS cr db i th r S ρ η cx Rf Rs E' Tot' HP' HS' C F cr' db' δ crS)
     {a : AllocLabel} {cl : Cell} {f : Ts}
     (hs : (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c').sto a = some cl)
-    (hp : (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c').pfr a = some f) :
+    (hp : (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c').pfr a = some f)
+    (hk : cl.owner = some i → 0 < Tot' (.own a) + HP' (.own a)) :
     ¬ FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc a := by
   intro hf
   rw [egT_sto_fresh hf] at hs
   have hp' : E'.pfr a = some f := hp
-  rcases H.Z.1.2.2.2.2.2.1 a with e | ⟨-, F0, -, -, -, hown, -⟩ | ⟨-, -, e⟩
-  · rw [e, (ceFresh H hf).2.2.2] at hp'; cases hp'
-  · obtain ⟨cc, hcc, -⟩ := hown
-    rw [(ceFresh H hf).1] at hcc; cases hcc
-  · rw [e] at hs; cases hs
+  obtain ⟨ho, h1, h2⟩ := H.hKz a cl hf hs (by rw [hp']; exact Option.some_ne_none _)
+  have := hk ho
+  omega
 
 theorem stoOld
     (H : GLT p k arch Sp Init MintOK c0 c c' Eg Tot HP HS cr db i th r S ρ η cx Rf Rs E' Tot' HP' HS' C F cr' db' δ crS)
     {a : AllocLabel} {cl : Cell} {f : Ts}
     (hs : (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c').sto a = some cl)
-    (hp : (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c').pfr a = some f) : Eg.sto a = some cl :=
-  (TermPtrStab.EgT_sto_old (notFresh H hs hp)).symm.trans hs
+    (hp : (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c').pfr a = some f)
+    (hk : cl.owner = some i → 0 < Tot' (.own a) + HP' (.own a)) : Eg.sto a = some cl :=
+  (TermPtrStab.EgT_sto_old (notFresh H hs hp hk)).symm.trans hs
 
 theorem pfrKeepT
     (H : GLT p k arch Sp Init MintOK c0 c c' Eg Tot HP HS cr db i th r S ρ η cx Rf Rs E' Tot' HP' HS' C F cr' db' δ crS) :
@@ -205,10 +220,11 @@ theorem pfrOldFgn
     (hnf : ¬ FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc a) (hs0 : Eg.sto a = some cl)
     (ho : cl.owner = some j) (hji : j ≠ i)
     (hp : (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c').pfr a = some f) : Eg.pfr a = some f := by
-  rcases (gfoot_of H.X H.Y (H.Z.toC _ _ _ _ _)).2.2.2.2.1 a with e | ⟨-, f', -, -, ⟨cc, hcc, hoc⟩⟩ | ⟨hf, -, -⟩
+  rcases (gfoot_of H.X H.Y (H.Z.toC _ _ _ _ _)).2.2.2.2.1 a with e | ⟨-, f', -, -, ⟨cc, hcc, hoc⟩⟩ | ⟨hf, -, -⟩ | ⟨hf, -⟩
   · rw [← e]; exact hp
   · rw [hs0] at hcc; cases hcc
     exact absurd (Option.some.inj (ho.symm.trans hoc)) hji
+  · exact absurd hf hnf
   · exact absurd hf hnf
 
 theorem pfrOldOwn
@@ -238,11 +254,12 @@ theorem kApp
     (a : AllocLabel) (hP : PtrRtsE Eg.sto (stOf c.mem c.pairs th) th a) (hnp : ¬ TermOwnG0Defs.PubAt th a)
     (hC : ∀ t, tminOf Eg.sto (stOf c.mem c.pairs th) a = some t → MemRtsC Eg.sto t a c.mem c.pairs th.promises)
     (hfa : ∀ l, FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc l → l ≠ a) (hBN : Eg.box a = none)
+    (hBD : ¬ (CE η).DevL a) (hBC : ¬ a < (CE η).prog.length)
     (hBS : ∀ t, tminOf Eg.sto (stOf c.mem c.pairs th) a = some t → BoxSep (CE η) t a c.mem) :
     (PtrRtsE (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c').sto (stOf r.1 r.2.1 r.2.2) r.2.2 a ∧
       ∀ t, tminOf Eg.sto (stOf c.mem c.pairs th) a = some t →
         tminOf (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c').sto (stOf r.1 r.2.1 r.2.2) a = some t) ∧
-      ThLbl (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') r.2.2 ∧
+      ThLbl (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') r.2.2 (fun l => TermPtrRts.DevR c l ∨ l < Eg.prog.length) ∧
       (∀ t, tminOf (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c').sto (stOf r.1 r.2.1 r.2.2) a = some t →
         MemRtsC (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c').sto t a r.1 r.2.1 r.2.2.promises) ∧
       GranuleWP (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c').sto r.1 r.2.1 r.2.2.promises := by
@@ -259,7 +276,7 @@ theorem kApp
   have hRE : ThInvRE p (CE η) th (Tot i) :=
     ⟨ρ, η, cx, Rf, Rs, rfl, H.Y.2.2.1, H.Y.2.2.2.1, H.Y.2.2.2.2.1, H.Y.2.2.2.2.2.1, H.Y.2.2.2.2.2.2, H.hRP, H.dy⟩
   exact H.hK (gOf p k arch c i) (CE η) E' Eg (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') Eg.sto
-    (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c').sto c.mem c.pairs th a r H.hk
+    (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c').sto c.mem c.pairs th a r (fun l => TermPtrRts.DevR c l ∨ l < Eg.prog.length) H.hk
     (fun l cl h => by rw [H.Y.1] at h; exact cut_sto_le Eg i S l cl h)
     (fun l cl h => by
       by_cases hf : FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc l
@@ -290,11 +307,15 @@ theorem kApp
     (pfrKeepT H) (boxKeepT H) hRE.thInvE H.hm hP hnp H.X.hr (footT H) H.Z.2.1.thInvE hpa
     (fun u hu m hmu hS => by
       rw [ownProm_sto_keep H.hA H.X H.Y (H.Z.toC _ _ _ _ _) H.hS H.hPfrP hu (by rw [H.X.e1]; exact hmu)]; exact hS)
+    (fun l hl => by
+      refine hl.imp (fun hl => ?_) (fun hl => ?_)
+      · rw [H.Y.1] at hl; unfold TermPtrRts.DevR; rw [← H.X.inv.devEq.1, ← H.X.inv.devEq.2]; exact hl
+      · rw [H.Y.1] at hl; exact hl)
     (H.hG.2.1 i th H.X.hth) H.hsc H.hdrf H.hps hC (granuleWP_of _ H.hGW)
     (fun l hf => (gfreshL_of H hf).1) H.hLay
     (fun q hq m0 cl h0 hc hS => H.hNCE.1 q hq m0 cl h0 (h4 _ _ hc hS).2 (h4 _ _ hc hS).1)
     (fun v mv cl o hv hP hc hS ho hT => H.hNCE.2 v mv cl o hv hP (h4 _ _ hc hS).2 (h4 _ _ hc hS).1 ho hT)
-    rfl H.hPT hfa (by rw [H.Y.1, Cut_box]; exact hBN) H.hFBP.1 H.hFBP.2 (fun _ _ => ⟨ρ, η, cx, rfl, H.Y.2.2.1, H.Y.2.2.2.1.1, H.Y.2.2.2.2.1, FInvR_FInv H.Y.2.2.2.2.1.2.2.2.2.2.2.2 (fun E rd ws R h => ResumeR_Resume (fun _ h => h.2.2.2.2.2.2.2) th.stack Rs E rd ws R h) H.Y.2.2.2.2.2.1, H.hRP⟩)
+    rfl H.hPT hfa (by rw [H.Y.1, Cut_box]; exact hBN) hBD hBC H.hFBP.1 H.hFBP.2 (fun _ _ => ⟨ρ, η, cx, rfl, H.Y.2.2.1, H.Y.2.2.2.1.1, H.Y.2.2.2.2.1, FInvR_FInv H.Y.2.2.2.2.1.2.2.2.2.2.2.2 (fun E rd ws R h => ResumeR_Resume (fun _ h => h.2.2.2.2.2.2.2) th.stack Rs E rd ws R h) H.Y.2.2.2.2.2.1, H.hRP⟩)
     hBS
 
 /-- K-2a at a gated cell of the stepper, and its old `tmin`. -/
@@ -307,13 +328,13 @@ theorem ownGate
     ((PtrRtsE (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c').sto (stOf r.1 r.2.1 r.2.2) r.2.2 a ∧
       ∀ t, tminOf Eg.sto (stOf c.mem c.pairs th) a = some t →
         tminOf (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c').sto (stOf r.1 r.2.1 r.2.2) a = some t) ∧
-      ThLbl (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') r.2.2 ∧
+      ThLbl (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') r.2.2 (fun l => TermPtrRts.DevR c l ∨ l < Eg.prog.length) ∧
       (∀ t, tminOf (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c').sto (stOf r.1 r.2.1 r.2.2) a = some t →
         MemRtsC (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c').sto t a r.1 r.2.1 r.2.2.promises) ∧
       GranuleWP (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c').sto r.1 r.2.1 r.2.2.promises) ∧
       ∃ t0, tminOf Eg.sto (stOf c.mem c.pairs th) a = some t0 := by
-  have hnf := notFresh H hs hp
-  have hs0 := stoOld H hs hp
+  have hnf := notFresh H hs hp (keyOf_upd ho hk')
+  have hs0 := stoOld H hs hp (keyOf_upd ho hk')
   rw [upd_self, upd_self] at hk'
   have hk0 := Nat.lt_of_lt_of_le hk' (TermPtrKey.ownKey_noIncrease_thread_noHS H.hb1 H.X H.Y H.Z H.hKS hnf)
   obtain ⟨f0, hf0⟩ := pfrOldOwn H hnf hs0 hp hk'
@@ -330,7 +351,10 @@ theorem ownGate
     rw [H.Y.1, Cut_pfr] at hf
     exact H.hBP l B hB o w hw i th a cl f t H.X.hth hs0 ho hf hk0 (by rw [tminG_eq H.X.hth]; exact ht) hN
   refine ⟨kApp H a hP (TermPtrKey.keyHeld_not_pub_C_contra H.hb1 H.X H.Y H.Z H.hKS H.hPC hnf hk') hC hfa
-    (TermPtrStab.box_none_of_sto H.X.inv.boxSto hs0) hBS, t0, ?_⟩
+    (TermPtrStab.box_none_of_sto H.X.inv.boxSto hs0)
+    (fun hd => by have h0 := (H.X.inv.devFree a (by rw [H.Y.1] at hd; exact hd)).1; rw [hs0] at h0; cases h0)
+    (fun hc => by have h0 := (H.X.inv.codeFree.2 a (by rw [← H.Y.2.2.1.1]; exact hc)).1; rw [hs0] at h0; cases h0)
+    hBS, t0, ?_⟩
   rw [← tminG_eq H.X.hth]; exact ht0
 
 /-! ## The four clauses -/
@@ -347,10 +371,10 @@ theorem ptrRtsG_T
     rw [tminG_eq H.X.e3, H.X.e1, H.X.e2] at ht
     rw [H.X.e1]
     exact hR t ht
-  · have hs0 := stoOld H hs hp
+  · have hs0 := stoOld H hs hp (fun h => absurd (Option.some.inj (ho.symm.trans h)) hji)
     have hq : c.ths[j]? = some thj := (H.X.ho j hji).symm.trans hj
     rw [upd_other _ _ hji, upd_other _ _ hji] at hk'
-    have hf0 := pfrOldFgn H (notFresh H hs hp) hs0 ho hji hp
+    have hf0 := pfrOldFgn H (notFresh H hs hp (fun h => absurd (Option.some.inj (ho.symm.trans h)) hji)) hs0 ho hji hp
     rw [TermPtrStab.tminG_thread_fgn H.X E' hji] at ht
     obtain ⟨hM, hR⟩ := H.hG.1 j thj a cl f hq hs0 ho hf0 hk' t ht
     refine ⟨fun u m hu hE hnp => ?_, hR⟩
@@ -368,7 +392,8 @@ theorem exists_freeT
     (H : GLT p k arch Sp Init MintOK c0 c c' Eg Tot HP HS cr db i th r S ρ η cx Rf Rs E' Tot' HP' HS' C F cr' db' δ crS) :
     ∃ a, ¬ TermOwnG0Defs.PubAt th a ∧
       (∀ u ∈ th.promises, ∀ m, c.mem[u]? = some m → ∀ (a' : Address) (g : Nat), m.val = .loc a' g → a'.label ≠ a) ∧
-      (∀ l, FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc l → l ≠ a) ∧ Eg.box a = none := by
+      (∀ l, FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc l → l ≠ a) ∧ Eg.box a = none ∧ ¬ (CE η).DevL a ∧
+        ¬ a < (CE η).prog.length := by
   obtain ⟨N, hN⟩ : ∃ N, N = (th.promises.map fun u => labOf c.mem[u]?).sum := ⟨_, rfl⟩
   have hb : ∀ u ∈ th.promises, ∀ m, c.mem[u]? = some m → ∀ (a' : Address) (g : Nat), m.val = .loc a' g →
       a'.label ≤ N := by
@@ -377,37 +402,41 @@ theorem exists_freeT
     rw [hN, ← h1]
     exact le_sum_mem (List.mem_map.2 ⟨u, hu, rfl⟩)
   have hi : i < c.ths.size := lt_of_getq H.X.hth
-  have hn : 0 < c.n := Nat.lt_of_le_of_lt (Nat.zero_le _) (Cfg.lt_n hi)
+  have hn : 0 < c.n := Nat.one_pos
   have hcand : ∀ q, N + th.nalloc + r.2.2.nalloc < q →
       (∀ u ∈ th.promises, ∀ m, c.mem[u]? = some m → ∀ (a' : Address) (g : Nat), m.val = .loc a' g →
         a'.label ≠ freshLabel c.lbase c.n i q) ∧
       (∀ l, FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc l → l ≠ freshLabel c.lbase c.n i q) ∧
-      Eg.box (freshLabel c.lbase c.n i q) = none := by
+      Eg.box (freshLabel c.lbase c.n i q) = none ∧ ¬ (CE η).DevL (freshLabel c.lbase c.n i q) ∧
+        ¬ freshLabel c.lbase c.n i q < (CE η).prog.length := by
     intro q hq
     have hge : q ≤ freshLabel c.lbase c.n i q := by
-      unfold freshLabel
-      have : q ≤ c.n * q := Nat.le_mul_of_pos_left q hn
-      omega
+      exact Nat.le_trans (Nat.le_add_left q c.lbase) (le_freshLabel c.lbase c.n i q)
     refine ⟨fun u hu m hm a' g hv e => ?_, fun l ⟨j, hj1, hj2, hl⟩ e => ?_,
-      (H.X.inv.fresh i th H.X.hth q (by omega)).2.1⟩
+      (H.X.inv.fresh i th H.X.hth q (by omega)).2.1, FreshLP.notDev H.hm.2.2.2.1 q,
+      fun h => by
+        have e : (CE η).prog = p := H.Y.2.2.1.1
+        rw [e] at h
+        have := Nat.le_trans H.X.inv.codeFree.1 (Nat.le_trans (Nat.le_add_right c.lbase q) (le_freshLabel c.lbase c.n i q))
+        exact absurd (Nat.lt_of_lt_of_le h this) (Nat.lt_irrefl _)⟩
     · have h5 : freshLabel c.lbase c.n i q ≤ N := e ▸ hb u hu m hm a' g hv
       have h6 := Nat.le_trans hge h5
       omega
     · rw [hl] at e
-      have := (TermRun.freshLabel_inj (Cfg.lt_n hi) (Cfg.lt_n hi) e).2
+      have := (TermRun.freshLabel_inj2 e).2
       omega
-  obtain ⟨h1a, h1b, h1c⟩ := hcand (N + th.nalloc + r.2.2.nalloc + 1) (by omega)
-  obtain ⟨h2a, h2b, h2c⟩ := hcand (N + th.nalloc + r.2.2.nalloc + 2) (by omega)
+  obtain ⟨h1a, h1b, h1c, h1d, h1e⟩ := hcand (N + th.nalloc + r.2.2.nalloc + 1) (by omega)
+  obtain ⟨h2a, h2b, h2c, h2d, h2e⟩ := hcand (N + th.nalloc + r.2.2.nalloc + 2) (by omega)
   by_cases hp : TermOwnG0Defs.PubAt th (freshLabel c.lbase c.n i (N + th.nalloc + r.2.2.nalloc + 1))
-  · refine ⟨_, fun h2 => ?_, h2a, h2b, h2c⟩
-    have e := (TermRun.freshLabel_inj (Cfg.lt_n hi) (Cfg.lt_n hi) (pubAt_uniq hp h2)).2
+  · refine ⟨_, fun h2 => ?_, h2a, h2b, h2c, h2d, h2e⟩
+    have e := (TermRun.freshLabel_inj2 (pubAt_uniq hp h2)).2
     omega
-  · exact ⟨_, hp, h1a, h1b, h1c⟩
+  · exact ⟨_, hp, h1a, h1b, h1c, h1d, h1e⟩
 
 theorem lblSto_T
     (H : GLT p k arch Sp Init MintOK c0 c c' Eg Tot HP HS cr db i th r S ρ η cx Rf Rs E' Tot' HP' HS' C F cr' db' δ crS) :
     LblSto (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') c' := by
-  obtain ⟨a, hna, hfree, hfa, hBN⟩ := exists_freeT H
+  obtain ⟨a, hna, hfree, hfa, hBN, hBD, hBC⟩ := exists_freeT H
   have hnone : tminOf Eg.sto (stOf c.mem c.pairs th) a = none := by
     cases h : tminOf Eg.sto (stOf c.mem c.pairs th) a with
     | none => rfl
@@ -415,7 +444,10 @@ theorem lblSto_T
       obtain ⟨ht, m, hm, -, a', g, hv, hl⟩ := tminOf_spec h
       exact absurd hl (hfree t ht m hm a' g hv)
   have hR := kApp H a (fun t ht => by rw [hnone] at ht; cases ht) hna (fun t ht => by rw [hnone] at ht; cases ht)
-    hfa hBN (fun t ht => by rw [hnone] at ht; cases ht)
+    hfa hBN hBD hBC (fun t ht => by rw [hnone] at ht; cases ht)
+  have hDR : TermPtrRts.DevR c' = TermPtrRts.DevR c := by
+    funext l; simp only [TermPtrRts.DevR, (threadSteps_dev H.X.hc').1, (threadSteps_dev H.X.hc').2]
+  unfold LblSto; rw [hDR]
   intro j thj hj
   by_cases hji : j = i
   · rw [hji, H.X.e3] at hj
@@ -435,10 +467,10 @@ theorem gateTmin_T
     obtain ⟨⟨⟨-, htm⟩, -⟩, t0, ht0⟩ := ownGate H hs ho hp hk'
     rw [tminG_eq H.X.e3, H.X.e1, H.X.e2, htm t0 ht0]
     exact fun h => by cases h
-  · have hs0 := stoOld H hs hp
+  · have hs0 := stoOld H hs hp (fun h => absurd (Option.some.inj (ho.symm.trans h)) hji)
     rw [upd_other _ _ hji, upd_other _ _ hji] at hk'
     rw [TermPtrStab.tminG_thread_fgn H.X E' hji]
-    exact H.hG.2.2.1 j a cl f hs0 ho (pfrOldFgn H (notFresh H hs hp) hs0 ho hji hp) hk'
+    exact H.hG.2.2.1 j a cl f hs0 ho (pfrOldFgn H (notFresh H hs hp (fun h => absurd (Option.some.inj (ho.symm.trans h)) hji)) hs0 ho hji hp) hk'
 
 theorem memRtsCG_T
     (H : GLT p k arch Sp Init MintOK c0 c c' Eg Tot HP HS cr db i th r S ρ η cx Rf Rs E' Tot' HP' HS' C F cr' db' δ crS) :
@@ -452,10 +484,10 @@ theorem memRtsCG_T
     rw [tminG_eq H.X.e3, H.X.e1, H.X.e2] at ht
     rw [H.X.e1, H.X.e2]
     exact hC' t ht
-  · have hs0 := stoOld H hs hp
+  · have hs0 := stoOld H hs hp (fun h => absurd (Option.some.inj (ho.symm.trans h)) hji)
     have hq : c.ths[j]? = some thj := (H.X.ho j hji).symm.trans hj
     rw [upd_other _ _ hji, upd_other _ _ hji] at hk'
-    have hf0 := pfrOldFgn H (notFresh H hs hp) hs0 ho hji hp
+    have hf0 := pfrOldFgn H (notFresh H hs hp (fun h => absurd (Option.some.inj (ho.symm.trans h)) hji)) hs0 ho hji hp
     rw [TermPtrStab.tminG_thread_fgn H.X E' hji] at ht
     have hM := H.hG.2.2.2 j thj a cl f hq hs0 ho hf0 hk' t ht
     rw [tminG_eq hq] at ht
@@ -498,10 +530,12 @@ theorem ptrRtsGL_thread (hK : PtrRtsThreadGL p) (hk : k.storeDepRts = true)
     (hLay : ∀ l cl, Eg.sto l = some cl → LayT cl.ty) (hsc : TermTyped.ScopeOK p th)
     (hdrf : TermScope.ThScopeI th) (hps : TermScope.ProgScopeOK p = true) (hPT : ProgT p)
     (hFBP : TermFootBP0.FootBP { gOf p k arch c i with pf := fun l => TermOwnG0Defs.PubAt th l } E' th r)
-    (hRP : RetPw th.σs th.stack cx.ret) (hDy : DyFr p annNew (progTgts p) η th.σs th.term) (hBP : BoxPlantSep Eg Tot HP c) :
+    (hRP : RetPw th.σs th.stack cx.ret) (hDy : DyFr p annNew (progTgts p) η th.σs th.term) (hBP : BoxPlantSep Eg Tot HP c)
+    (hKz : ∀ l cl, FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc l → E'.sto l = some cl → E'.pfr l ≠ none →
+      cl.owner = some i ∧ Tot' (.own l) = 0 ∧ HP' (.own l) = 0) :
     PtrRtsGL (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') (upd Tot i Tot') (upd HP i HP') c' :=
   have H : GLT p k arch Sp Init MintOK c0 c c' Eg Tot HP HS cr db i th r S ρ η cx Rf Rs E' Tot' HP' HS' C F cr' db' δ crS :=
-    ⟨hK, hk, hb1, hA, X, Y, Z, hS, hKS, hm, hPC, hPfrP, hNCE, hG, hGW, hLay, hsc, hdrf, hps, hPT, hFBP, hRP, hDy, hBP⟩
+    ⟨hK, hk, hb1, hA, X, Y, Z, hS, hKS, hm, hPC, hPfrP, hNCE, hG, hGW, hLay, hsc, hdrf, hps, hPT, hFBP, hRP, hDy, hBP, hKz⟩
   ⟨ptrRtsG_T H, lblSto_T H, gateTmin_T H, memRtsCG_T H⟩
 
 end

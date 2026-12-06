@@ -1,0 +1,168 @@
+-- HMAC-SHA1 against the seven test cases of RFC 2202 section 3.  Exit status 0 when all agree;
+-- otherwise 8 * case + 1 + the first word that differs (case 5 compares the 96-bit truncation,
+-- three words).
+
+import Bytes
+import OBytes
+import Sha1
+import Hmac
+
+-- 0 when HMAC-SHA1(key, data) agrees with e in its first c words.
+def check{n, m}(a : {Loc own Array[n] U8 | ini >= n} * Int[n] * {Loc pub Array[m] U8 | ini >= m} * Int[m] * St * Int) : Int =
+  let (key, kl, d, dl, e, c) = a
+  let kv = nameI 105
+  let (cx, key1) = hmacKey{n, kv}((newBuf[U32] kv), kv, key, kl)
+  tail diffSt((take5{kv}((hmacP{m, kv}(cx, kv, d, dl)), kv, 80)), e, c)
+
+def case1(u : Unit) : Int =
+  let kl = nameI 20
+  let key0 = newBuf[U8] kl
+  let (key, fz1s) = fillOc{kl}(key0, kl, 0, 20, (cvt U8 11))
+  let fz1 = fz1s
+  let dl = nameI 8
+  let d = publish (newBuf[U8] dl)
+  let fz2 = fz1 + (put4c{dl}(d, dl, 0, (cvt U32 1214849108)))
+  let fz3 = fz2 + (put4c{dl}(d, dl, 4, (cvt U32 1751478885)))
+  ret (bFixed(fz3, (check{kl, dl}(key, kl, d, dl, ((cvt U32 3054973318), (cvt U32 1426420324), (cvt U32 3800809654), (cvt U32 4214721678), (cvt U32 4047945216)), 5))))
+
+def case2(u : Unit) : Int =
+  let kl = nameI 4
+  let key0 = newBuf[U8] kl
+  let (key, fz1s) = put4Oc{kl}(key0, kl, 0, (cvt U32 1248159333))
+  let fz1 = fz1s
+  let dl = nameI 28
+  let d = publish (newBuf[U8] dl)
+  let fz2 = fz1 + (put4c{dl}(d, dl, 0, (cvt U32 2003329396)))
+  let fz3 = fz2 + (put4c{dl}(d, dl, 4, (cvt U32 543452960)))
+  let fz4 = fz3 + (put4c{dl}(d, dl, 8, (cvt U32 2036408439)))
+  let fz5 = fz4 + (put4c{dl}(d, dl, 12, (cvt U32 1634628640)))
+  let fz6 = fz5 + (put4c{dl}(d, dl, 16, (cvt U32 1718579744)))
+  let fz7 = fz6 + (put4c{dl}(d, dl, 20, (cvt U32 1852798056)))
+  let fz8 = fz7 + (put4c{dl}(d, dl, 24, (cvt U32 1768843071)))
+  ret (bFixed(fz8, (check{kl, dl}(key, kl, d, dl, ((cvt U32 4026326890), (cvt U32 3857395618), (cvt U32 3530823381), (cvt U32 4052017052), (cvt U32 630881401)), 5))))
+
+def case3(u : Unit) : Int =
+  let kl = nameI 20
+  let key0 = newBuf[U8] kl
+  let (key, fz1s) = fillOc{kl}(key0, kl, 0, 20, (cvt U8 170))
+  let fz1 = fz1s
+  let dl = nameI 50
+  let d = publish (newBuf[U8] dl)
+  let fz2 = fz1 + (fillBc{dl}(d, dl, 0, 50, (cvt U8 221)))
+  ret (bFixed(fz2, (check{kl, dl}(key, kl, d, dl, ((cvt U32 308114242), (cvt U32 3115061709), (cvt U32 2443418356), (cvt U32 2325838671), (cvt U32 1676768723)), 5))))
+
+-- key[i] := i + 1.
+def rampO{n}(a : {Loc own Array[n] U8 | ini >= n} * Int[n] * Int) : {Loc own Array[n] U8 | ini >= n} =
+  let (b, nv, p) = a
+  iflt p < nv as i then
+    tail rampO{n}((putO{n}(b, nv, i, (cvt U8 (i + 1)))), nv, (i + 1))
+  else
+    ret b
+
+def case4(u : Unit) : Int =
+  let kl = nameI 25
+  let key0 = newBuf[U8] kl
+  let key = rampO{kl}(key0, kl, 0)
+  let dl = nameI 50
+  let d = publish (newBuf[U8] dl)
+  let fz1 = fillBc{dl}(d, dl, 0, 50, (cvt U8 205))
+  ret (bFixed(fz1, (check{kl, dl}(key, kl, d, dl, ((cvt U32 1284507636), (cvt U32 39997638), (cvt U32 3162772729), (cvt U32 3209742444), (cvt U32 762459610)), 5))))
+
+def case5(u : Unit) : Int =
+  let kl = nameI 20
+  let key0 = newBuf[U8] kl
+  let (key, fz1s) = fillOc{kl}(key0, kl, 0, 20, (cvt U8 12))
+  let fz1 = fz1s
+  let dl = nameI 20
+  let d = publish (newBuf[U8] dl)
+  let fz2 = fz1 + (put4c{dl}(d, dl, 0, (cvt U32 1415934836)))
+  let fz3 = fz2 + (put4c{dl}(d, dl, 4, (cvt U32 542599540)))
+  let fz4 = fz3 + (put4c{dl}(d, dl, 8, (cvt U32 1746949234)))
+  let fz5 = fz4 + (put4c{dl}(d, dl, 12, (cvt U32 1970168673)))
+  let fz6 = fz5 + (put4c{dl}(d, dl, 16, (cvt U32 1953066862)))
+  ret (bFixed(fz6, (check{kl, dl}(key, kl, d, dl, ((cvt U32 1276773186), (cvt U32 1263919231), (cvt U32 3891428321), (cvt U32 0), (cvt U32 0)), 3))))
+
+-- The first 52 bytes common to the data of cases 6 and 7:
+-- "Test Using Larger Than Block-Size Key - Hash Key First" / "... Key and Larger ...".
+def common67{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n]) : Int =
+  let (d, dl) = a
+  let z1 = put4c{n}(d, dl, 0, (cvt U32 1415934836))
+  let z2 = z1 + (put4c{n}(d, dl, 4, (cvt U32 542471017)))
+  let z3 = z2 + (put4c{n}(d, dl, 8, (cvt U32 1852252236)))
+  let z4 = z3 + (put4c{n}(d, dl, 12, (cvt U32 1634887525)))
+  let z5 = z4 + (put4c{n}(d, dl, 16, (cvt U32 1914721384)))
+  let z6 = z5 + (put4c{n}(d, dl, 20, (cvt U32 1634607170)))
+  let z7 = z6 + (put4c{n}(d, dl, 24, (cvt U32 1819239275)))
+  let z8 = z7 + (put4c{n}(d, dl, 28, (cvt U32 760441210)))
+  let z9 = z8 + (put4c{n}(d, dl, 32, (cvt U32 1696615269)))
+  ret z9
+
+def case6(u : Unit) : Int =
+  let kl = nameI 80
+  let key0 = newBuf[U8] kl
+  let (key, fz1s) = fillOc{kl}(key0, kl, 0, 80, (cvt U8 170))
+  let fz1 = fz1s
+  let dl = nameI 54
+  let d = publish (newBuf[U8] dl)
+  let fz2 = fz1 + (common67{dl}(d, dl))
+  let fz3 = fz2 + (put4c{dl}(d, dl, 36, (cvt U32 2032151840)))
+  let fz4 = fz3 + (put4c{dl}(d, dl, 40, (cvt U32 1214346088)))
+  let fz5 = fz4 + (put4c{dl}(d, dl, 44, (cvt U32 541812089)))
+  let fz6 = fz5 + (put4c{dl}(d, dl, 48, (cvt U32 541485426)))
+  let fz7 = fz6 + (put2c{dl}(d, dl, 52, 29556))
+  ret (bFixed(fz7, (check{kl, dl}(key, kl, d, dl, ((cvt U32 2857035233), (cvt U32 1383256078), (cvt U32 2507167287), (cvt U32 3465165653), (cvt U32 3980402962)), 5))))
+
+def case7(u : Unit) : Int =
+  let kl = nameI 80
+  let key0 = newBuf[U8] kl
+  let (key, fz1s) = fillOc{kl}(key0, kl, 0, 80, (cvt U8 170))
+  let fz1 = fz1s
+  let dl = nameI 73
+  let d = publish (newBuf[U8] dl)
+  let fz2 = fz1 + (common67{dl}(d, dl))
+  let fz3 = fz2 + (put4c{dl}(d, dl, 36, (cvt U32 2032165230)))
+  let fz4 = fz3 + (put4c{dl}(d, dl, 40, (cvt U32 1679838305)))
+  let fz5 = fz4 + (put4c{dl}(d, dl, 44, (cvt U32 1919378802)))
+  let fz6 = fz5 + (put4c{dl}(d, dl, 48, (cvt U32 542402657)))
+  let fz7 = fz6 + (put4c{dl}(d, dl, 52, (cvt U32 1847611246)))
+  let fz8 = fz7 + (put4c{dl}(d, dl, 56, (cvt U32 1696612972)))
+  let fz9 = fz8 + (put4c{dl}(d, dl, 60, (cvt U32 1868786477)))
+  let fz10 = fz9 + (put4c{dl}(d, dl, 64, (cvt U32 1399421541)))
+  let fz11 = fz10 + (put4c{dl}(d, dl, 68, (cvt U32 541352308)))
+  let fz12 = fz11 + (putBc{dl}(d, dl, 72, (cvt U8 97)))
+  ret (bFixed(fz12, (check{kl, dl}(key, kl, d, dl, ((cvt U32 3907624207), (cvt U32 1159953784), (cvt U32 1835776679), (cvt U32 2522642440), (cvt U32 3154057873)), 5))))
+
+-- 8 * c + r for the first failing case c (r = its word code), else 0.
+def first(a : Int * Int) : Int =
+  let (c, r) = a
+  if r = 0 then
+    ret 0
+  else
+    ret ((c + (c + (c + (c + (c + (c + (c + c))))))) + r)
+
+def main(u : Unit) : Int =
+  let r1 = first(1, (case1(())))
+  if r1 = 0 then
+    let r2 = first(2, (case2(())))
+    if r2 = 0 then
+      let r3 = first(3, (case3(())))
+      if r3 = 0 then
+        let r4 = first(4, (case4(())))
+        if r4 = 0 then
+          let r5 = first(5, (case5(())))
+          if r5 = 0 then
+            let r6 = first(6, (case6(())))
+            if r6 = 0 then
+              tail first(7, (case7(())))
+            else
+              ret r6
+          else
+            ret r5
+        else
+          ret r4
+      else
+        ret r3
+    else
+      ret r2
+  else
+    ret r1

@@ -15,6 +15,8 @@ import Spike.Lib.X64HelloNewBuf
 import Spike.Lib.X64HelloChildWords
 import Spike.Lib.X64HelloChildX
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloCPWords
 
 open CoreLang CoreTerm
@@ -28,9 +30,9 @@ open Spike.Lib.X64.Flow.Worker.Hello.SegR (wordsX)
 
 /-- **The slice words at the clone** (module doc): `hv0` at `w0`, `hv1` at `w2`, `hv2` at `w3` of `wordsX th`. -/
 theorem hv012_clone {Λ : Scc.Sem.Layout} {r0 r1 : Scc.Sem.Range} {X : State → Prop}
-    {lbl : WeakMem.AllocLabel → Option Nat} {t : Cfg} {s : TermRun.Cfg} (hv : Spike.Lib.X64HelloVBuf.VBufR s)
-    (h : ClonePreH Λ r0 r1 X lbl t s) {th : Thread isa} (hth : t.1.threads = #[th])
-    {w0 w1 w2 : TermRun.Word} (h0 : w0.val = .loc ⟨lBH, 0⟩ 0) (h1 : w1.val = .num 2) (h2 : w2.val = .num 13) :
+    {lbl : WeakMem.AllocLabel → Option Nat} {t : Cfg} {s : TermRun.Cfg} (hv : Spike.Lib.X64HelloVBuf.VBufR lbs s)
+    (h : ClonePreH lbs Λ r0 r1 X lbl t s) {th : Thread isa} (hth : t.1.threads = #[th])
+    {w0 w1 w2 : TermRun.Word} (h0 : w0.val = .loc ⟨lBH lbs, 0⟩ 0) (h1 : w1.val = .num 2) (h2 : w2.val = .num 13) :
     ValRep lbl w0.val (wordsX th).w0.toNat ∧ ValRep lbl w1.val (wordsX th).w2.toNat ∧
       ValRep lbl w2.val (wordsX th).w3.toNat := by
   obtain ⟨th', th0, hd, l, b, m, n, hth', hs, hS, hb, -, -⟩ := Spike.Lib.X64HelloHv012.hv012_of_clone h
@@ -48,7 +50,7 @@ theorem hv012_clone {Λ : Scc.Sem.Layout} {r0 r1 : Scc.Sem.Range} {X : State →
     exact e.symm
   subst hws
   simp only [List.head?_cons, Option.some.injEq] at hh
-  have hbv : b.val = .loc ⟨lBH, 0⟩ 0 := by rw [hh]; rfl
+  have hbv : b.val = .loc ⟨lBH lbs, 0⟩ 0 := by rw [hh]; rfl
   obtain ⟨h11, h12⟩ := Spike.Lib.X64HelloPreA.sl_clone h hth
   refine ⟨?_, ?_, ?_⟩
   · rw [h0, ← hbv]
@@ -69,9 +71,9 @@ variable {ι : Type} {arch : WeakMem.Arch} {R1 : Cfg → TermRun.Cfg → Prop} {
   {l : WeakMem.AllocLabel}
 
 /-- **The slice words at `PreRH`**, at the record's placement (`hCP`'s `ChildPrem` placement). -/
-theorem hv012_preRH (hv : Spike.Lib.X64HelloVBuf.VBufR s)
-    (hR : PreRH arch R1 SR cT cS pT Pa G passT M D r0 r1 Λ w d th stack s s' s0 s1 lbl lsize ts j own₀ l)
-    {w0 w1 w2 : TermRun.Word} (h0 : w0.val = .loc ⟨lBH, 0⟩ 0) (h1 : w1.val = .num 2) (h2 : w2.val = .num 13) :
+theorem hv012_preRH (hv : Spike.Lib.X64HelloVBuf.VBufR lbs s)
+    (hR : PreRH lbs arch R1 SR cT cS pT Pa G passT M D r0 r1 Λ w d th stack s s' s0 s1 lbl lsize ts j own₀ l)
+    {w0 w1 w2 : TermRun.Word} (h0 : w0.val = .loc ⟨lBH lbs, 0⟩ 0) (h1 : w1.val = .num 2) (h2 : w2.val = .num 13) :
     ValRep (SR w).lbl w0.val (wordsX th).w0.toNat ∧ ValRep (SR w).lbl w1.val (wordsX th).w2.toNat ∧
       ValRep (SR w).lbl w2.val (wordsX th).w3.toNat := by
   obtain ⟨X, hC⟩ := hR.clone

@@ -119,7 +119,7 @@ ticket `prepayGenericTD` with `Y = TX`), the promise keeps the erasure and
 (`EnvG/TicketRuleLink.lean`). -/
 theorem CoreAt.prepay_of_firstStoreGX {Ex : Loc → Prop} {Y : Ghost → Config I → Prop} (hvalid : pl.Valid)
     {cl cl' : Prop} {c : Config I} {r : Res} {g : Ghost} {σ : State I} {t₁ : Thread I} (rF : Nat → Res) (w : Msg)
-    (hC : CoreAt A tid pl cl c r g σ t₁) (hcl : cl' → cl) (ht : c.threads[tid]? = some t₁)
+    (hwd : w.dev = none) (hC : CoreAt A tid pl cl c r g σ t₁) (hcl : cl' → cl) (ht : c.threads[tid]? = some t₁)
     (E : Erase (setRes rF tid r) g (fun _ => True) c) (hm : c.MachInv) (tree : EvTree I.State)
     (hex : I.exec t₁.st = some tree) (hsh : Phase1Shape A tree)
     (hFS : FirstStore (fun _ _ l v => l = w.loc ∧ v = w.val ∧
@@ -133,15 +133,15 @@ theorem CoreAt.prepay_of_firstStoreGX {Ex : Loc → Prop} {Y : Ghost → Config 
       AnchorOk tid σ' c g → Erase (setRes rF tid σ'.r) g (fun _ => True) c →
       WriteBound A σ'.vs k l (c.mem.last + 1) →
       ∃ (r' : Res) (g' : Ghost),
-        (Erase (setRes rF tid r') g' (fun _ => True) (PromisedBy c tid t₁ ⟨l, v, tid⟩) ∧ g.Le g' ∧
-          (c.mem.append ⟨l, v, tid⟩).2 ∈ g'.pend ∧ (∀ ts, ts ∈ g.pend → ts ∈ g'.pend) ∧
-          (∀ ts, ts ∈ g'.pend → ts ∈ g.pend ∨ ts = (c.mem.append ⟨l, v, tid⟩).2) ∧
+        (Erase (setRes rF tid r') g' (fun _ => True) (PromisedBy c tid t₁ ⟨l, v, tid, Option.none⟩) ∧ g.Le g' ∧
+          (c.mem.append ⟨l, v, tid, Option.none⟩).2 ∈ g'.pend ∧ (∀ ts, ts ∈ g.pend → ts ∈ g'.pend) ∧
+          (∀ ts, ts ∈ g'.pend → ts ∈ g.pend ∨ ts = (c.mem.append ⟨l, v, tid, Option.none⟩).2) ∧
           r' = pl.after l v (c.mem.last + 1) σ'.cl σ'.r ∧
           (∀ x, mayWrite r' g' x → mayWrite σ'.r g x) ∧
           (∀ b, b ≤ c.mem.last → ∀ ρ x, reachB ρ g' x b → reachB ρ g x b) ∧
           (∀ b, b ≤ c.mem.last → (∀ t, c.threads[tid]? = some t → max t.views.vwNew t.views.vCAP ≤ b) →
             ∀ x, reachB r' g' x b → reachB σ'.r g x b)) ∧
-        Y g' (PromisedBy c tid t₁ ⟨l, v, tid⟩)) :
+        Y g' (PromisedBy c tid t₁ ⟨l, v, tid, Option.none⟩)) :
     ∃ r' g', Erase (setRes rF tid r') g' (fun _ => True) (PromisedBy c tid t₁ w) ∧ Y g' (PromisedBy c tid t₁ w) ∧
       g.Le g' ∧
       (c.mem.append { w with tid }).2 ∈ g'.pend ∧ (∀ ts, ts ∈ g.pend → ts ∈ g'.pend) ∧
@@ -152,6 +152,10 @@ theorem CoreAt.prepay_of_firstStoreGX {Ex : Loc → Prop} {Y : Ghost → Config 
       (∀ b, b ≤ c.mem.last → ∀ ρ x, reachB ρ g' x b → reachB ρ g x b) ∧
       (∀ b, b ≤ c.mem.last → (∀ t, c.threads[tid]? = some t → max t.views.vwNew t.views.vCAP ≤ b) →
         ∀ x, reachB r' g' x b → reachB r g x b) := by
+  obtain ⟨wl, wv, wt, wd⟩ := w
+  simp only at hwd
+  subst hwd
+  let w : Msg := ⟨wl, wv, wt, none⟩
   have hn := lt_size_of_get? ht
   have hts_eq : (c.mem.append { w with tid }).2 = c.mem.last + 1 := rfl
   have hget : (c.mem.append { w with tid }).1.get? (c.mem.append { w with tid }).2 = some { w with tid } :=
@@ -214,7 +218,7 @@ theorem CoreAt.prepay_of_firstStoreGX {Ex : Loc → Prop} {Y : Ghost → Config 
     · have := E.pend_le h'; omega_t
     · rw [h', hts_eq]; exact Nat.le_refl _
   · obtain rfl := huniq ts hts hpd
-    have e : (⟨l', v', tid⟩ : Msg) = { w with tid } := Option.some.inj (hget'.symm.trans hget)
+    have e : (⟨l', v', tid, Option.none⟩ : Msg) = { w with tid } := Option.some.inj (hget'.symm.trans hget)
     simp only [Msg.mk.injEq] at e
     obtain ⟨rfl, rfl, -⟩ := e
     refine ⟨fun tree' hex' => ?_, habove, ?_⟩
@@ -235,8 +239,8 @@ the link hypotheses only `valid` (`hvalid`) and the store permission
 `CoreAt.prepay_of_firstStoreGX` (`Ex = Y = ⊤`, `prepayGeneric`). -/
 theorem InvG.prepay_of_firstStoreG (hvalid : pl.Valid)
     (hstore : ∀ st σ tree, Q st σ → I.exec st = some tree → StoreOkAt A tid pl tree σ)
-    {cl : Prop} {c₀ c : Config I} {r : Res} {g₀ g : Ghost} (rF : Nat → Res) (t₁ : Thread I) (w : Msg) (h : InvG A tid pl Q cl c₀ r g₀)
-    (he : EnvExt tid c₀ c) (hg : g₀.Le g) (ht : c.threads[tid]? = some t₁)
+    {cl : Prop} {c₀ c : Config I} {r : Res} {g₀ g : Ghost} (rF : Nat → Res) (t₁ : Thread I) (w : Msg)
+    (hwd : w.dev = none) (h : InvG A tid pl Q cl c₀ r g₀) (he : EnvExt tid c₀ c) (hg : g₀.Le g) (ht : c.threads[tid]? = some t₁)
     (E : Erase (setRes rF tid r) g (fun _ => True) c) (hm : c.MachInv)
     (hnp : ∀ ts ∈ t₁.prom, ts ∈ g.pend → ts ∈ g₀.pend) (tree : EvTree I.State) (hex : I.exec t₁.st = some tree)
     (hsh : Phase1Shape A tree)
@@ -260,7 +264,7 @@ theorem InvG.prepay_of_firstStoreG (hvalid : pl.Valid)
       (fun s k ⟨h1, h2, h3, h4, h5⟩ => ⟨h1, h2, h3, h4.fence k, h5⟩) tree σ hJ
       ⟨rfl, rfl, rfl, WBnd.of_viewsLe hC.rel.views, rfl⟩
   obtain ⟨r', g', E', -, hgle, hpend, hkeep, hnew, hCo, hacq, hK2, hK1⟩ :=
-    hC.prepay_of_firstStoreGX (Ex := fun _ => True) (Y := fun _ _ => True) hvalid rF w And.left ht E hm tree hex
+    hC.prepay_of_firstStoreGX (Ex := fun _ => True) (Y := fun _ _ => True) hvalid rF w hwd And.left ht E hm tree hex
       hsh hFS ⟨σ', k, xcl, l, v, hP, hok, trivial, hΦ⟩
       (fun σ' k l v hok _ hanc E0 hwb => (prepayGeneric tid pl σ' k l v c g rF t₁ hvalid hok hanc ht E0 hwb).imp
         fun _ => Exists.imp fun _ h => ⟨h, trivial⟩)
@@ -271,7 +275,7 @@ first store writes the promised message. The body of `InvG.prepay` after
 `relFulfilsLive_firstStore` (the only use of its `G₀` hypothesis); shared by
 `InvG.prepay` and the fence-aware `InvG.prepayHyb` (`EnvG/FenceEnv.lean`). -/
 theorem InvG.prepay_of_firstStore (H : LinkHyps A tid pl Q) {cl : Prop} {c₀ c : Config I} {r : Res}
-    {g₀ g : Ghost} (rF : Nat → Res) (t₁ : Thread I) (w : Msg) (h : InvG A tid pl Q cl c₀ r g₀)
+    {g₀ g : Ghost} (rF : Nat → Res) (t₁ : Thread I) (w : Msg) (hwd : w.dev = none) (h : InvG A tid pl Q cl c₀ r g₀)
     (he : EnvExt tid c₀ c) (hg : g₀.Le g) (ht : c.threads[tid]? = some t₁)
     (E : Erase (setRes rF tid r) g (fun _ => True) c) (hm : c.MachInv)
     (hnp : ∀ ts ∈ t₁.prom, ts ∈ g.pend → ts ∈ g₀.pend) (tree : EvTree I.State) (hex : I.exec t₁.st = some tree)
@@ -292,7 +296,7 @@ theorem InvG.prepay_of_firstStore (H : LinkHyps A tid pl Q) {cl : Prop} {c₀ c 
     exact H.shape _ _ (hst ▸ hQ₀) tree hex
   exact InvG.prepay_of_firstStoreG H.valid
     (fun st σ tree hQ hex => H.link (TreeJLive.storeOk A tid pl I.State) st σ tree hQ hex (fun _ _ _ => trivial))
-    rF t₁ w h he hg ht E hm hnp tree hex hsh hFS
+    rF t₁ w hwd h he hg ht E hm hnp tree hex hsh hFS
 
 /-- **`prepay`**: the generic prepay theorem at the in-flight instruction's
 store. -/
@@ -310,12 +314,13 @@ theorem InvG.prepay (H : LinkHyps A tid pl Q) {cl : Prop} {c₀ c : Config I} {r
       (∀ b, b ≤ c.mem.last → ∀ ρ x, reachB ρ g' x b → reachB ρ g x b) ∧
       (∀ b, b ≤ c.mem.last → (∀ t, c.threads[tid]? = some t → max t.views.vwNew t.views.vCAP ≤ b) →
         ∀ x, reachB r' g' x b → reachB r g x b) := by
+  have hwd : w.dev = none := Thread.RelFulfilsLive.dev_none (m := { w with tid }) hrel (Memory.get?_append_last _ _)
   obtain ⟨tree, hex, hrfl⟩ := hrel
   have hsh : Phase1Shape A tree := by
     obtain ⟨σ, t₀, hC₀, hQ₀⟩ := h
     obtain ⟨hst, -⟩ := hC₀.transport he hg ht hnp E
     exact H.shape _ _ (hst ▸ hQ₀) tree hex
-  exact InvG.prepay_of_firstStore H rF t₁ w h he hg ht E hm hnp tree hex
+  exact InvG.prepay_of_firstStore H rF t₁ w hwd h he hg ht E hm hnp tree hex
     (relFulfilsLive_firstStore (List.mem_append_right _ (List.mem_singleton_self _)) (Memory.get?_append_last _ _)
       tree _ rfl rfl hsh hrfl)
 
@@ -443,7 +448,8 @@ theorem InvGR.prepay_of_okAt (hvalid : pl.Valid)
     (hgive : ∀ st σ, Q st σ → RelRmwGiveOk I pl σ.g.rel)
     (hok : ∀ st σ tree, Q st σ → I.exec st = some tree → StoreOkAt A tid pl tree σ ∧ RmwOkAt A tid pl tree σ)
     {cl : Prop} {c₀ c : Config I} {r : Res} {g₀ g : Ghost}
-    (rF : Nat → Res) (t₁ : Thread I) (w : Msg) (h : InvGR tid pl Q cl c₀ r g₀) (he : EnvExt tid c₀ c)
+    (rF : Nat → Res) (t₁ : Thread I) (w : Msg) (hwd : w.dev = none) (h : InvGR tid pl Q cl c₀ r g₀)
+    (he : EnvExt tid c₀ c)
     (hg : g₀.Le g) (ht : c.threads[tid]? = some t₁) (E : Erase (setRes rF tid r) g (fun _ => True) c)
     (hm : c.MachInv) (hnp : ∀ ts ∈ t₁.prom, ts ∈ g.pend → ts ∈ g₀.pend)
     (hrel : { t₁ with prom := t₁.prom ++ [(c.mem.append { w with tid }).2] }.RelFulfilsLive A tid
@@ -456,10 +462,15 @@ theorem InvGR.prepay_of_okAt (hvalid : pl.Valid)
       (∀ b, b ≤ c.mem.last → ∀ ρ x, reachB ρ g' x b → reachB ρ g x b) ∧
       (∀ b, b ≤ c.mem.last → (∀ t, c.threads[tid]? = some t → max t.views.vwNew t.views.vCAP ≤ b) →
         ∀ x, reachB r' g' x b → reachB r g x b) := by
+  obtain ⟨wl, wv, wt, wd⟩ := w
+  simp only at hwd
+  subst hwd
+  let w : Msg := ⟨wl, wv, wt, none⟩
   obtain ⟨σ, t₀, hC₀, hQ₀⟩ := h
   obtain ⟨hst, hC⟩ := hC₀.transport he hg ht hnp E
   have hQ : Q t₁.st σ := hst ▸ hQ₀
   have hn := lt_size_of_get? ht
+  have hwd : w.dev = none := Thread.RelFulfilsLive.dev_none (m := { w with tid }) hrel (Memory.get?_append_last _ _)
   obtain ⟨tree, hex, hrfl⟩ := hrel
   have hsh := hshape _ _ hQ tree hex
   have hts_eq : (c.mem.append { w with tid }).2 = c.mem.last + 1 := rfl
@@ -572,7 +583,7 @@ theorem InvGR.prepay_of_okAt (hvalid : pl.Valid)
     · have := E.pend_le h'; omega_t
     · rw [h', hts_eq]; exact Nat.le_refl _
   · obtain rfl := huniq ts hts hpd
-    have e : (⟨l', v', tid⟩ : Msg) = { w with tid } := Option.some.inj (hget'.symm.trans hget)
+    have e : (⟨l', v', tid, Option.none⟩ : Msg) = { w with tid } := Option.some.inj (hget'.symm.trans hget)
     simp only [Msg.mk.injEq] at e
     obtain ⟨rfl, rfl, -⟩ := e
     refine ⟨fun tree' hex' => ?_, habove, ?_⟩
@@ -601,7 +612,8 @@ theorem InvGR.prepay (H : LinkHypsR A tid pl Q) {cl : Prop} {c₀ c : Config I} 
     (fun st σ tree hQ hex =>
       ⟨H.link (TreeJLive.storeOk A tid pl I.State) st σ tree hQ hex (fun _ _ _ => trivial),
         H.link (TreeJLive.rmwOk A tid pl I.State) st σ tree hQ hex (fun _ _ _ => trivial)⟩)
-    rF t₁ w h he hg ht E hm hnp hrel
+    rF t₁ w (Thread.RelFulfilsLive.dev_none (m := { w with tid }) hrel (Memory.get?_append_last _ _))
+    h he hg ht E hm hnp hrel
 
 end RuleR
 

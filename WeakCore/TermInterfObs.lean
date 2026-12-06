@@ -90,22 +90,19 @@ theorem cl7_pubDefP_obs (hpf : PlantFrozenF p k arch Sp Init MintOK c0) (hsc : S
     · exact tctx_newOK_other X Y ZC j Sj hc1 hoi ep hio h1 h2 h3
   | none =>
     -- a cell newly shared by the step: the stepper's own, hidden by its `OwnHidP`
-    have hnF : ¬ FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc l := by
-      intro hF
-      have hF0 : EFoot (gOf p k arch c i) (Cut Eg i S) E' (stOf c.mem c.pairs th) (stOf r.1 r.2.1 r.2.2) := by
-        rw [← Y.1]; exact ZC.1
-      rcases hF0.2.2.2.2.2.1 l with e | ⟨-, -, -, -, -, ⟨c1, hc1, -⟩, -⟩ | ⟨-, -, hs0⟩
-      · rw [e] at hf'; exact absurd (hf'.symm.trans ep) (by simp)
-      · have h2 : Eg.sto l = some c1 := cutSto_sub hc1
-        rw [(hfrE l hF).1] at h2; cases h2
-      · rw [hs0] at hs'; cases hs'
-    have hc1 : Eg.sto l = some cl := by rw [← hgf.sto_old hnF]; exact hs2
     have hoi : cl.owner = some i := by
-      rcases hgf.2.2.2.2.1 l with e | ⟨-, -, -, -, c1, hc1', ho1⟩ | ⟨hF, -⟩
+      rcases hgf.2.2.2.2.1 l with e | ⟨-, -, -, -, c1, hc1', ho1⟩ | ⟨-, -, e⟩ | ⟨-, -, -, -, -, c1, hc1', ho1⟩
       · have h3 : (Eg.post (gOf p k arch c i) th.nalloc r.2.2.nalloc E').pfr l = some f := hf2
         rw [e, ep] at h3; cases h3
-      · rw [hc1] at hc1'; cases hc1'; exact ho1
-      · exact absurd hF hnF
+      · have hnF : ¬ FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc l := fun hF => by
+          rw [(hfrE l hF).1] at hc1'; cases hc1'
+        have hc1 : Eg.sto l = some cl := by rw [← hgf.sto_old hnF]; exact hs2
+        rw [hc1] at hc1'; cases hc1'; exact ho1
+      · have h3 : (Eg.post (gOf p k arch c i) th.nalloc r.2.2.nalloc E').sto l = some cl := hs2
+        rw [e] at h3; cases h3
+      · -- (Dev) a fresh cell published by the step that creates it (`devNew`)
+        have h3 : (Eg.post (gOf p k arch c i) th.nalloc r.2.2.nalloc E').sto l = some cl := hs2
+        rw [h3] at hc1'; cases hc1'; exact ho1
     have hown : cl.owner = some E'.tid := by rw [htid]; exact hoi
     have hPi : ∀ (t : Ts) (m : Msg), t ∈ r.2.2.promises → r.1[t]? = some m → m.loc = ⟨l, o⟩ →
         WordOK (Cut (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') j Sj) cl.ty o (mw m) := by
@@ -177,22 +174,7 @@ theorem pairStepper_obs (hnp : NewPairF p k arch Sp Init MintOK c0) (hco : OwnCo
   obtain ⟨hs', hf', hT⟩ := tctx_shared X Y Z hs2 hf2
   have htid : E'.tid = i := by rw [← tctx_cut X Y Z]; rfl
   have hfrE := X.inv.gfresh X.hth r.2.2.nalloc
-  have hnF : ¬ FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc l := by
-    intro hF
-    have hF0 : EFoot (gOf p k arch c i) (Cut Eg i S) E' (stOf c.mem c.pairs th) (stOf r.1 r.2.1 r.2.2) := by
-      rw [← Y.1]; exact Z.1
-    rcases hF0.2.2.2.2.2.1 l with e | ⟨-, -, -, -, -, ⟨c1, hc1, -⟩, -⟩ | ⟨-, -, hs0⟩
-    · have h4 : Eg.pfr l = none := (hfrE l hF).2.2
-      rw [e] at hf'; exact absurd (hf'.symm.trans h4) (by simp)
-    · have h2 : Eg.sto l = some c1 := cutSto_sub hc1
-      rw [(hfrE l hF).1] at h2; cases h2
-    · rw [hs0] at hs'; cases hs'
-  have hc1 : Eg.sto l = some cl := by rw [← hgf.sto_old hnF]; exact hs2
   obtain ⟨S0, -, -, hm0, -⟩ := X.inv.thr i th X.hth
-  have honce : ∀ (u1 u2 : Nat) (n1 n2 : Msg), c.mem.size ≤ u1 → c.mem.size ≤ u2 → c'.mem[u1]? = some n1 →
-      c'.mem[u2]? = some n2 → n1.loc = n2.loc → n1.loc.label = l → u1 = u2 := fun u1 u2 n1 n2 a1 a2 a3 a4 a5 a6 =>
-    tstep_once hm0.2.2.1 X.hr u1 u2 n1 n2 a1 a2 (by rw [← X.e1]; exact a3) (by rw [← X.e1]; exact a4) a5
-      (by rw [a6]; exact hnF)
   have hnP : ∀ t m, c'.mem[t]? = some m → (m.loc = ⟨l, o⟩ ∨ m.loc = ⟨l, o + 1⟩) → t ∉ r.2.2.promises :=
     fun t m hm hl ht => by
       have hl' : m.loc.label = l := by rcases hl with e | e <;> rw [e]
@@ -212,6 +194,13 @@ theorem pairStepper_obs (hnp : NewPairF p k arch Sp Init MintOK c0) (hco : OwnCo
     exact PairOK_transferS hIS hT hpo
   cases ep : Eg.pfr l with
   | some f0 =>
+    have hnF : ¬ FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc l := fun hF => by
+      rw [(hfrE l hF).2.2] at ep; cases ep
+    have hc1 : Eg.sto l = some cl := by rw [← hgf.sto_old hnF]; exact hs2
+    have honce : ∀ (u1 u2 : Nat) (n1 n2 : Msg), c.mem.size ≤ u1 → c.mem.size ≤ u2 → c'.mem[u1]? = some n1 →
+        c'.mem[u2]? = some n2 → n1.loc = n2.loc → n1.loc.label = l → u1 = u2 := fun u1 u2 n1 n2 a1 a2 a3 a4 a5 a6 =>
+      tstep_once hm0.2.2.1 X.hr u1 u2 n1 n2 a1 a2 (by rw [← X.e1]; exact a3) (by rw [← X.e1]; exact a4) a5
+        (by rw [a6]; exact hnF)
     have hff : f0 = f := Option.some.inj ((hgf.le.pfr l f0 ep).symm.trans hf2)
     subst hff
     have hc0 : cutSto Eg j l = some cl := cutSto_shared hc1 ⟨f0, ep⟩

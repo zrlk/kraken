@@ -1,0 +1,8 @@
+CoreLang.Ty : Type
+CoreTerm.Cx : Type
+CoreTerm.Expr : Type
+CoreTerm.M : Type u_1 → Type u_1
+CoreTerm.Prog : Type
+CoreTerm.check : CoreTerm.Prog → CoreTerm.Cx → CoreTerm.Expr → CoreTerm.M Unit
+  := fun p cx e => Except.map (fun x => ()) (CoreTerm.checkBinders p cx e)
+CoreTerm.checkBinders : CoreTerm.Prog → CoreTerm.Cx → CoreTerm.Expr → CoreTerm.M (List (String × CoreLang.Ty))

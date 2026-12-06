@@ -1,0 +1,3 @@
+Scc/Test/u/reject_bytesgen.u:5:17: 'me' is already bound here, and a binding of it names an index (nameI, mod, &, iflt … as): an index name cannot be rebound; choose a new name (in the code generated for this literal)
+5 |   let (s, me) = bytes "ab"
+  |                 ^~~~~

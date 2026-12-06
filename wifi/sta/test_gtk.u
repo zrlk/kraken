@@ -1,0 +1,349 @@
+-- The group key KDEs (Gtk.u).  Key data built by a separate program from the KDE layout of
+-- IEEE 802.11 (0xdd, length, 00-0F-AC, data type; GTK 1: key id/Tx byte, reserved, GTK; IGTK 9:
+-- key id (2), IPN (6), IGTK (16)), after the AP's RSN element and before 0xdd padding:
+--   1 RSN element, GTK KDE (key id 2, Tx, GTK 10..1f), IGTK KDE (key id 4, IPN 010203040506,
+--     IGTK 20..2f): code 0 and gk as Gtk.u's layout says.
+--   2 no GTK KDE: 1.   3 the GTK KDE's length byte 0xff: 2.   4 a 33-byte GTK: 3.
+--   5 gtkFrom with key data length 16: 6.
+--   6 gtkFrom on a frame whose key data is test 1's key data AES-key-wrapped (RFC 3394) under
+--     test_supp's KEK (wrapped by Python's cryptography package, not by KeyWrap.u): code 0, gk as
+--     in test 1.   7 the same with one wrapped byte changed: 5 (integrity check).
+-- Exit status 0 when all pass; otherwise 10 * test + r: r = 1 wrong code, 2 gk differs.
+
+import Bytes
+import OBytes
+import Gtk
+
+-- 0 when gtkParse on the key data k[0..kl) gives code w (and, for w = 0, gk = expGk), else 1 or 2.
+def parse{p}(a : {Loc own Array[p] U8 | ini >= p} * Int[p] * Int) : Int =
+  let (k, kl, w) = a
+  let gl = nameI 60
+  let (k1, gk, c) = gtkParse{p, gl}(k, kl, kl, (newBuf[U8] gl), gl)
+  if c = w then
+    if w = 0 then
+      let el = nameI 60
+      let e = publish (newBuf[U8] el)
+      let fz1 = expGk{el}(e, el)
+      let (gk1, d) = diffOP{gl, el}(gk, gl, 0, e, el, 0, 60)
+      if d = 0 then
+        ret (bFixed(fz1, 0))
+      else
+        ret (bFixed(fz1, 2))
+    else
+      ret 0
+  else
+    ret 1
+
+-- 0 when gtkFrom on a frame with key data length dl gives code w, else 1.
+def viaFrame(a : Int * Int) : Int =
+  let (dl, w) = a
+  let rl = nameI (99 + dl)
+  let rx = publish (newBuf[U8] rl)
+  let fz1 = putBc{rl}(rx, rl, 97, (cvt U8 0))
+  let fz2 = fz1 + (putBc{rl}(rx, rl, 98, (cvt U8 dl)))
+  let ql = nameI 128
+  let gl = nameI 60
+  let (keys, gk, c) = gtkFrom{ql, rl, gl}((newBuf[U8] ql), ql, rx, rl, (newBuf[U8] gl), gl)
+  if c = w then
+    ret (bFixed(fz2, 0))
+  else
+    ret (bFixed(fz2, 1))
+
+-- 0 when gtkFrom on the wrapped frame (byte 99 + 10 xor x) gives code w and, for w = 0, gk = expGk.
+def viaWrap(a : Int * Int) : Int =
+  let (x, w) = a
+  let rl = nameI 187
+  let rx = publish (newBuf[U8] rl)
+  let wl = nameI 88
+  let wr = publish (newBuf[U8] wl)
+  let fz1 = wrapped{wl}(wr, wl)
+  let fz2 = fz1 + (copyBc{wl, rl}(wr, wl, 0, rx, rl, 99, 88))
+  let fz3 = fz2 + (putBc{rl}(rx, rl, 98, (cvt U8 88)))
+  let y = getB{rl}(rx, rl, 109)
+  let fz4 = fz3 + (putBc{rl}(rx, rl, 109, (fop xor y (cvt U8 x))))
+  let ql = nameI 128
+  let k0 = newBuf[U8] ql
+  let kl = nameI 16
+  let (kb, zk) = kek{kl}((newBuf[U8] kl), kl)
+  let (kk, keys) = copyOO{kl, ql}(kb, kl, 0, k0, ql, 48, 16)
+  let gl = nameI 60
+  let (keys1, gk, c) = gtkFrom{ql, rl, gl}(keys, ql, rx, rl, (newBuf[U8] gl), gl)
+  if c = w then
+    if w = 0 then
+      let el = nameI 60
+      let e = publish (newBuf[U8] el)
+      let fz5 = fz4 + (expGk{el}(e, el))
+      let (gk1, d) = diffOP{gl, el}(gk, gl, 0, e, el, 0, 60)
+      if d = 0 then
+        ret (bFixed((fz5 + zk), 0))
+      else
+        ret (bFixed((fz5 + zk), 2))
+    else
+      ret (bFixed((fz4 + zk), 0))
+  else
+    ret (bFixed((fz4 + zk), 1))
+
+-- 10 * t + r when r > 0, else 0.
+def code(a : Int * Int) : Int =
+  let (t, r) = a
+  if r = 0 then
+    ret 0
+  else
+    let t2 = t + t
+    let t8 = (t2 + t2) + (t2 + t2)
+    ret ((t8 + t2) + r)
+
+-- 80 bytes: 30140100000fac040100000fac040100000fac028000dd16000fac010600101112131415161718191a1b1c1d1e1fdd1c000fac090400010203040506202122232425262728292a2b2c2d2e2fdd000000
+def kd1{n}(a : {Loc own Array[n] U8 | ini >= n} * Int[n]) : {Loc own Array[n] U8 | ini >= n} * Int =
+  let (b0, nv) = a
+  let (b1, y1) = put4Oc{n}(b0, nv, 0, (cvt U32 806617344))
+  let z1 = y1
+  let (b2, y2) = put4Oc{n}(b1, nv, 4, (cvt U32 1027076))
+  let z2 = z1 + y2
+  let (b3, y3) = put4Oc{n}(b2, nv, 8, (cvt U32 16777231))
+  let z3 = z2 + y3
+  let (b4, y4) = put4Oc{n}(b3, nv, 12, (cvt U32 2885943552))
+  let z4 = z3 + y4
+  let (b5, y5) = put4Oc{n}(b4, nv, 16, (cvt U32 1027074))
+  let z5 = z4 + y5
+  let (b6, y6) = put4Oc{n}(b5, nv, 20, (cvt U32 2147540246))
+  let z6 = z5 + y6
+  let (b7, y7) = put4Oc{n}(b6, nv, 24, (cvt U32 1027073))
+  let z7 = z6 + y7
+  let (b8, y8) = put4Oc{n}(b7, nv, 28, (cvt U32 100667409))
+  let z8 = z7 + y8
+  let (b9, y9) = put4Oc{n}(b8, nv, 32, (cvt U32 303240213))
+  let z9 = z8 + y9
+  let (b10, y10) = put4Oc{n}(b9, nv, 36, (cvt U32 370612249))
+  let z10 = z9 + y10
+  let (b11, y11) = put4Oc{n}(b10, nv, 40, (cvt U32 437984285))
+  let z11 = z10 + y11
+  let (b12, y12) = put4Oc{n}(b11, nv, 44, (cvt U32 505404700))
+  let z12 = z11 + y12
+  let (b13, y13) = put4Oc{n}(b12, nv, 48, (cvt U32 1027081))
+  let z13 = z12 + y13
+  let (b14, y14) = put4Oc{n}(b13, nv, 52, (cvt U32 67109122))
+  let z14 = z13 + y14
+  let (b15, y15) = put4Oc{n}(b14, nv, 56, (cvt U32 50595078))
+  let z15 = z14 + y15
+  let (b16, y16) = put4Oc{n}(b15, nv, 60, (cvt U32 539042339))
+  let z16 = z15 + y16
+  let (b17, y17) = put4Oc{n}(b16, nv, 64, (cvt U32 606414375))
+  let z17 = z16 + y17
+  let (b18, y18) = put4Oc{n}(b17, nv, 68, (cvt U32 673786411))
+  let z18 = z17 + y18
+  let (b19, y19) = put4Oc{n}(b18, nv, 72, (cvt U32 741158447))
+  let z19 = z18 + y19
+  let (b20, y20) = put4Oc{n}(b19, nv, 76, (cvt U32 3707764736))
+  let z20 = z19 + y20
+  ret (b20, z20)
+
+-- 56 bytes: 30140100000fac040100000fac040100000fac028000dd1c000fac090400010203040506202122232425262728292a2b2c2d2e2fdd000000
+def kd2{n}(a : {Loc own Array[n] U8 | ini >= n} * Int[n]) : {Loc own Array[n] U8 | ini >= n} * Int =
+  let (b0, nv) = a
+  let (b1, y1) = put4Oc{n}(b0, nv, 0, (cvt U32 806617344))
+  let z1 = y1
+  let (b2, y2) = put4Oc{n}(b1, nv, 4, (cvt U32 1027076))
+  let z2 = z1 + y2
+  let (b3, y3) = put4Oc{n}(b2, nv, 8, (cvt U32 16777231))
+  let z3 = z2 + y3
+  let (b4, y4) = put4Oc{n}(b3, nv, 12, (cvt U32 2885943552))
+  let z4 = z3 + y4
+  let (b5, y5) = put4Oc{n}(b4, nv, 16, (cvt U32 1027074))
+  let z5 = z4 + y5
+  let (b6, y6) = put4Oc{n}(b5, nv, 20, (cvt U32 2147540252))
+  let z6 = z5 + y6
+  let (b7, y7) = put4Oc{n}(b6, nv, 24, (cvt U32 1027081))
+  let z7 = z6 + y7
+  let (b8, y8) = put4Oc{n}(b7, nv, 28, (cvt U32 67109122))
+  let z8 = z7 + y8
+  let (b9, y9) = put4Oc{n}(b8, nv, 32, (cvt U32 50595078))
+  let z9 = z8 + y9
+  let (b10, y10) = put4Oc{n}(b9, nv, 36, (cvt U32 539042339))
+  let z10 = z9 + y10
+  let (b11, y11) = put4Oc{n}(b10, nv, 40, (cvt U32 606414375))
+  let z11 = z10 + y11
+  let (b12, y12) = put4Oc{n}(b11, nv, 44, (cvt U32 673786411))
+  let z12 = z11 + y12
+  let (b13, y13) = put4Oc{n}(b12, nv, 48, (cvt U32 741158447))
+  let z13 = z12 + y13
+  let (b14, y14) = put4Oc{n}(b13, nv, 52, (cvt U32 3707764736))
+  let z14 = z13 + y14
+  ret (b14, z14)
+
+-- 80 bytes: 30140100000fac040100000fac040100000fac028000ddff000fac010600101112131415161718191a1b1c1d1e1fdd1c000fac090400010203040506202122232425262728292a2b2c2d2e2fdd000000
+def kd3{n}(a : {Loc own Array[n] U8 | ini >= n} * Int[n]) : {Loc own Array[n] U8 | ini >= n} * Int =
+  let (b0, nv) = a
+  let (b1, y1) = put4Oc{n}(b0, nv, 0, (cvt U32 806617344))
+  let z1 = y1
+  let (b2, y2) = put4Oc{n}(b1, nv, 4, (cvt U32 1027076))
+  let z2 = z1 + y2
+  let (b3, y3) = put4Oc{n}(b2, nv, 8, (cvt U32 16777231))
+  let z3 = z2 + y3
+  let (b4, y4) = put4Oc{n}(b3, nv, 12, (cvt U32 2885943552))
+  let z4 = z3 + y4
+  let (b5, y5) = put4Oc{n}(b4, nv, 16, (cvt U32 1027074))
+  let z5 = z4 + y5
+  let (b6, y6) = put4Oc{n}(b5, nv, 20, (cvt U32 2147540479))
+  let z6 = z5 + y6
+  let (b7, y7) = put4Oc{n}(b6, nv, 24, (cvt U32 1027073))
+  let z7 = z6 + y7
+  let (b8, y8) = put4Oc{n}(b7, nv, 28, (cvt U32 100667409))
+  let z8 = z7 + y8
+  let (b9, y9) = put4Oc{n}(b8, nv, 32, (cvt U32 303240213))
+  let z9 = z8 + y9
+  let (b10, y10) = put4Oc{n}(b9, nv, 36, (cvt U32 370612249))
+  let z10 = z9 + y10
+  let (b11, y11) = put4Oc{n}(b10, nv, 40, (cvt U32 437984285))
+  let z11 = z10 + y11
+  let (b12, y12) = put4Oc{n}(b11, nv, 44, (cvt U32 505404700))
+  let z12 = z11 + y12
+  let (b13, y13) = put4Oc{n}(b12, nv, 48, (cvt U32 1027081))
+  let z13 = z12 + y13
+  let (b14, y14) = put4Oc{n}(b13, nv, 52, (cvt U32 67109122))
+  let z14 = z13 + y14
+  let (b15, y15) = put4Oc{n}(b14, nv, 56, (cvt U32 50595078))
+  let z15 = z14 + y15
+  let (b16, y16) = put4Oc{n}(b15, nv, 60, (cvt U32 539042339))
+  let z16 = z15 + y16
+  let (b17, y17) = put4Oc{n}(b16, nv, 64, (cvt U32 606414375))
+  let z17 = z16 + y17
+  let (b18, y18) = put4Oc{n}(b17, nv, 68, (cvt U32 673786411))
+  let z18 = z17 + y18
+  let (b19, y19) = put4Oc{n}(b18, nv, 72, (cvt U32 741158447))
+  let z19 = z18 + y19
+  let (b20, y20) = put4Oc{n}(b19, nv, 76, (cvt U32 3707764736))
+  let z20 = z19 + y20
+  ret (b20, z20)
+
+-- 64 bytes: 30140100000fac040100000fac040100000fac028000dd27000fac010100000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20dd
+def kd4{n}(a : {Loc own Array[n] U8 | ini >= n} * Int[n]) : {Loc own Array[n] U8 | ini >= n} * Int =
+  let (b0, nv) = a
+  let (b1, y1) = put4Oc{n}(b0, nv, 0, (cvt U32 806617344))
+  let z1 = y1
+  let (b2, y2) = put4Oc{n}(b1, nv, 4, (cvt U32 1027076))
+  let z2 = z1 + y2
+  let (b3, y3) = put4Oc{n}(b2, nv, 8, (cvt U32 16777231))
+  let z3 = z2 + y3
+  let (b4, y4) = put4Oc{n}(b3, nv, 12, (cvt U32 2885943552))
+  let z4 = z3 + y4
+  let (b5, y5) = put4Oc{n}(b4, nv, 16, (cvt U32 1027074))
+  let z5 = z4 + y5
+  let (b6, y6) = put4Oc{n}(b5, nv, 20, (cvt U32 2147540263))
+  let z6 = z5 + y6
+  let (b7, y7) = put4Oc{n}(b6, nv, 24, (cvt U32 1027073))
+  let z7 = z6 + y7
+  let (b8, y8) = put4Oc{n}(b7, nv, 28, (cvt U32 16777217))
+  let z8 = z7 + y8
+  let (b9, y9) = put4Oc{n}(b8, nv, 32, (cvt U32 33752069))
+  let z9 = z8 + y9
+  let (b10, y10) = put4Oc{n}(b9, nv, 36, (cvt U32 101124105))
+  let z10 = z9 + y10
+  let (b11, y11) = put4Oc{n}(b10, nv, 40, (cvt U32 168496141))
+  let z11 = z10 + y11
+  let (b12, y12) = put4Oc{n}(b11, nv, 44, (cvt U32 235868177))
+  let z12 = z11 + y12
+  let (b13, y13) = put4Oc{n}(b12, nv, 48, (cvt U32 303240213))
+  let z13 = z12 + y13
+  let (b14, y14) = put4Oc{n}(b13, nv, 52, (cvt U32 370612249))
+  let z14 = z13 + y14
+  let (b15, y15) = put4Oc{n}(b14, nv, 56, (cvt U32 437984285))
+  let z15 = z14 + y15
+  let (b16, y16) = put4Oc{n}(b15, nv, 60, (cvt U32 505356509))
+  let z16 = z15 + y16
+  ret (b16, z16)
+
+-- 60 bytes: 101112131415161718191a1b1c1d1e1f00000000000000000000000000000000100201010400010203040506202122232425262728292a2b2c2d2e2f
+def expGk{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n]) : Int =
+  let (b, nv) = a
+  let z1 = put4c{n}(b, nv, 0, (cvt U32 269554195))
+  let z2 = z1 + (put4c{n}(b, nv, 4, (cvt U32 336926231)))
+  let z3 = z2 + (put4c{n}(b, nv, 8, (cvt U32 404298267)))
+  let z4 = z3 + (put4c{n}(b, nv, 12, (cvt U32 471670303)))
+  let z5 = z4 + (put4c{n}(b, nv, 16, (cvt U32 0)))
+  let z6 = z5 + (put4c{n}(b, nv, 20, (cvt U32 0)))
+  let z7 = z6 + (put4c{n}(b, nv, 24, (cvt U32 0)))
+  let z8 = z7 + (put4c{n}(b, nv, 28, (cvt U32 0)))
+  let z9 = z8 + (put4c{n}(b, nv, 32, (cvt U32 268566785)))
+  let z10 = z9 + (put4c{n}(b, nv, 36, (cvt U32 67109122)))
+  let z11 = z10 + (put4c{n}(b, nv, 40, (cvt U32 50595078)))
+  let z12 = z11 + (put4c{n}(b, nv, 44, (cvt U32 539042339)))
+  let z13 = z12 + (put4c{n}(b, nv, 48, (cvt U32 606414375)))
+  let z14 = z13 + (put4c{n}(b, nv, 52, (cvt U32 673786411)))
+  let z15 = z14 + (put4c{n}(b, nv, 56, (cvt U32 741158447)))
+  ret z15
+
+-- 88 bytes: 9d954388f22158ec29f982f2aacea3b3b5b6d3665e9368ad10e7110d7903e0113461faf15d6e006110385928e479d93893ea1a748248c52dc9ff6b3262c6ed92a18d1a42ee7268edb0babaae800294859aa01e93adc3fefa
+def wrapped{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n]) : Int =
+  let (b, nv) = a
+  let z1 = put4c{n}(b, nv, 0, (cvt U32 2643805064))
+  let z2 = z1 + (put4c{n}(b, nv, 4, (cvt U32 4062271724)))
+  let z3 = z2 + (put4c{n}(b, nv, 8, (cvt U32 704217842)))
+  let z4 = z3 + (put4c{n}(b, nv, 12, (cvt U32 2865669043)))
+  let z5 = z4 + (put4c{n}(b, nv, 16, (cvt U32 3048657766)))
+  let z6 = z5 + (put4c{n}(b, nv, 20, (cvt U32 1586718893)))
+  let z7 = z6 + (put4c{n}(b, nv, 24, (cvt U32 283578637)))
+  let z8 = z7 + (put4c{n}(b, nv, 28, (cvt U32 2030297105)))
+  let z9 = z8 + (put4c{n}(b, nv, 32, (cvt U32 878836465)))
+  let z10 = z9 + (put4c{n}(b, nv, 36, (cvt U32 1567490145)))
+  let z11 = z10 + (put4c{n}(b, nv, 40, (cvt U32 272128296)))
+  let z12 = z11 + (put4c{n}(b, nv, 44, (cvt U32 3833190712)))
+  let z13 = z12 + (put4c{n}(b, nv, 48, (cvt U32 2481592948)))
+  let z14 = z13 + (put4c{n}(b, nv, 52, (cvt U32 2185807149)))
+  let z15 = z14 + (put4c{n}(b, nv, 56, (cvt U32 3388959538)))
+  let z16 = z15 + (put4c{n}(b, nv, 60, (cvt U32 1657204114)))
+  let z17 = z16 + (put4c{n}(b, nv, 64, (cvt U32 2710379074)))
+  let z18 = z17 + (put4c{n}(b, nv, 68, (cvt U32 4000475373)))
+  let z19 = z18 + (put4c{n}(b, nv, 72, (cvt U32 2965027502)))
+  let z20 = z19 + (put4c{n}(b, nv, 76, (cvt U32 2147652741)))
+  let z21 = z20 + (put4c{n}(b, nv, 80, (cvt U32 2594184851)))
+  let z22 = z21 + (put4c{n}(b, nv, 84, (cvt U32 2915303162)))
+  ret z22
+
+-- 16 bytes: d90489e672adcc6ae148d0afafb92b69
+def kek{n}(a : {Loc own Array[n] U8 | ini >= n} * Int[n]) : {Loc own Array[n] U8 | ini >= n} * Int =
+  let (b0, nv) = a
+  let (b1, y1) = put4Oc{n}(b0, nv, 0, (cvt U32 3640953318))
+  let z1 = y1
+  let (b2, y2) = put4Oc{n}(b1, nv, 4, (cvt U32 1923992682))
+  let z2 = z1 + y2
+  let (b3, y3) = put4Oc{n}(b2, nv, 8, (cvt U32 3779645615))
+  let z3 = z2 + y3
+  let (b4, y4) = put4Oc{n}(b3, nv, 12, (cvt U32 2948148073))
+  let z4 = z3 + y4
+  ret (b4, z4)
+
+def main(u : Unit) : Int =
+  let l1 = nameI 80
+  let (b1, z1) = kd1{l1}((newBuf[U8] l1), l1)
+  let r1 = bFixed(z1, (code(1, (parse{l1}(b1, l1, 0)))))
+  if r1 = 0 then
+    let l2 = nameI 56
+    let (b2, z2) = kd2{l2}((newBuf[U8] l2), l2)
+    let r2 = bFixed(z2, (code(2, (parse{l2}(b2, l2, 1)))))
+    if r2 = 0 then
+      let l3 = nameI 80
+      let (b3, z3) = kd3{l3}((newBuf[U8] l3), l3)
+      let r3 = bFixed(z3, (code(3, (parse{l3}(b3, l3, 2)))))
+      if r3 = 0 then
+        let l4 = nameI 64
+        let (b4, z4) = kd4{l4}((newBuf[U8] l4), l4)
+        let r4 = bFixed(z4, (code(4, (parse{l4}(b4, l4, 3)))))
+        if r4 = 0 then
+          let r5 = code(5, (viaFrame(16, 6)))
+          if r5 = 0 then
+            let r6 = code(6, (viaWrap(0, 0)))
+            if r6 = 0 then
+              tail code(7, (viaWrap(1, 5)))
+            else
+              ret r6
+          else
+            ret r5
+        else
+          ret r4
+      else
+        ret r3
+    else
+      ret r2
+  else
+    ret r1

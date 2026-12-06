@@ -152,7 +152,7 @@ theorem wake_start_wc_place {a : BitVec 64} {E : Scc.Sem.Entry} (hE : E.Ok (Ly).
       Spike.Lib.A64.Flow.Ret0.TiW (WS (Ly) a ar p Dt Cl Ctx lbl lsize frM (Spike.Lib.A64.WakeWf.X0W (Ly) ax))
         (Spike.Lib.A64.PhRec.K (Ly) RS) (Ly).exe (Ly).endPc ((entryR E).callee Spike.Lib.A64.Abort.oI.sp (-256) 0)
         FWN (Spike.Lib.A64.Flow.Ret0.StackM RS) ⟨g, pinA (Ly).lab + 0#64 + 8#64, 0#64, c0⟩ j P)
-    (hq0 : ∃ q : Call, q.OKB MS (Ly).lab ∧ q.c0 = c0 ∧ q.h = 256#64 ∧ q.k = 1#64 ∧ q.u MS = 2#64)
+    (hq0 : ∃ q : Call, q.OKB MS (Ly).lab ∧ q.c0 = c0 ∧ q.h = 263#64 ∧ q.k = 1#64 ∧ q.u MS = 2#64)
     (hH : (Ly).Λ.heap.lo ≤ (MS).heap) (hHi : (MS).heap + 16 * (MS).cells ≤ (Ly).Λ.heap.lo + (Ly).Λ.heap.size)
     (hroom : (MS).heap + 16 * (MS).cells ≤ 2 ^ 64)
     (hctr : WordIn (Ly).Λ.heap (MS).ctr ∨ WordIn (Ly).Λ.data (MS).ctr)

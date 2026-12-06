@@ -140,12 +140,12 @@ def PushF (P : Params) (w : Nat) (v : Val) (m : Memory) (V : View) (R : Res) : P
 resource holds the pop token, and an earlier message of `top` by `w` has
 the value `nv w`. -/
 def PopF (P : Params) (w : Nat) (m : Memory) (V : View) (R : Res) : Prop :=
-  1 ≤ (R.wr (P.pt w)).q ∧ ∃ P', P' < V ∧ m.get? P' = some ⟨P.top, P.nv w, w⟩
+  1 ≤ (R.wr (P.pt w)).q ∧ ∃ P', P' < V ∧ m.get? P' = some ⟨P.top, P.nv w, w, Option.none⟩
 
 /-- **Acquire id `0`**: every non-initial message of `top` is by a thread
 `w < 2`, in push or pop form of `w`. -/
 def predA (P : Params) : Pred where
-  P v m V R := V ≠ 0 → ∃ w, w < 2 ∧ m.get? V = some ⟨P.top, v, w⟩ ∧ (PushF P w v m V R ∨ PopF P w m V R)
+  P v m V R := V ≠ 0 → ∃ w, w < 2 ∧ m.get? V = some ⟨P.top, v, w, Option.none⟩ ∧ (PushF P w v m V R ∨ PopF P w m V R)
   mono v m m' V R hpre h := by
     intro hV
     obtain ⟨w, hw, hg, hf⟩ := h hV
@@ -162,7 +162,7 @@ abbrev relTop (P : Params) : Pred := predA P
 resource holds neither the node nor the pop token. -/
 theorem relTop_not_pure (P : Params) (v : Val) : ¬ Pred.Pure (relTop P) v := by
   intro h
-  let m : Memory := { init := [], msgs := #[⟨P.top, v, 0⟩] }
+  let m : Memory := { init := [], msgs := #[⟨P.top, v, 0, Option.none⟩] }
   obtain ⟨w, -, -, hf⟩ := h m 1 (by decide)
   rcases hf with ⟨-, hq, -⟩ | ⟨hq, -⟩
   · simp [Res.unit, Perm.unit] at hq

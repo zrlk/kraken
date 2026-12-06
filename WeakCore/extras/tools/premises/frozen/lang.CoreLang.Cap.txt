@@ -1,0 +1,5 @@
+CoreLang.Cap : Type
+  | CoreLang.Cap.pub : CoreLang.Cap
+  | CoreLang.Cap.bor : CoreLang.Cap
+  | CoreLang.Cap.rd : CoreLang.Cap
+  | CoreLang.Cap.frz : CoreLang.Cap

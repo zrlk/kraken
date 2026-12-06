@@ -1,0 +1,6 @@
+CoreLang.Ty : Type
+CoreTerm.Expr : Type
+TermRun.Env : Type
+TermRun.Frame : Type
+  | TermRun.Frame.mk : String → CoreTerm.Expr → TermRun.Env → List CoreLang.Ty → CoreLang.Ty → TermRun.Frame
+  fields #[x, body, env, σs, ty]

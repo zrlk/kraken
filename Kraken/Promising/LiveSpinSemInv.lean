@@ -99,18 +99,18 @@ theorem held_same {t' : Thread isa} {mem' : Memory} (hpre : cfg.mem.Prefix mem')
 
 omit h in
 /-- `Held` after `tid` appends a lock message. -/
-theorem held_append {t' : Thread isa} {v : Val}
-    (hown : v ≠ 0 → Own l (cfg.mem.append { loc := L4 l, val := v, tid }).1 t') :
-    Held l (cfg.withThread tid t' (cfg.mem.append { loc := L4 l, val := v, tid }).1) := by
+theorem held_append {d : Option DevTag} {t' : Thread isa} {v : Val}
+    (hown : v ≠ 0 → Own l (cfg.mem.append { loc := L4 l, val := v, tid, dev := d }).1 t') :
+    Held l (cfg.withThread tid t' (cfg.mem.append { loc := L4 l, val := v, tid, dev := d }).1) := by
   intro hne
-  have hfv : (cfg.mem.append { loc := L4 l, val := v, tid }).1.finalVal (L4 l) = v := by
+  have hfv : (cfg.mem.append { loc := L4 l, val := v, tid, dev := d }).1.finalVal (L4 l) = v := by
     rw [finalVal_append, ite_eq_left rfl]
   have hv : v ≠ 0 := by rw [← hfv]; exact hne
-  have hlw : (cfg.mem.append { loc := L4 l, val := v, tid }).1.lastWrite (L4 l) = cfg.mem.last + 1 := by
+  have hlw : (cfg.mem.append { loc := L4 l, val := v, tid, dev := d }).1.lastWrite (L4 l) = cfg.mem.last + 1 := by
     rw [Memory.lastWrite_append, ite_eq_left rfl]
-  refine ⟨{ loc := L4 l, val := v, tid }, t', ?_, rfl, hv, wt_tid ht, hown hv⟩
-  show (cfg.mem.append { loc := L4 l, val := v, tid }).1.get?
-    ((cfg.mem.append { loc := L4 l, val := v, tid }).1.lastWrite (L4 l)) = _
+  refine ⟨{ loc := L4 l, val := v, tid, dev := d }, t', ?_, rfl, hv, wt_tid ht, hown hv⟩
+  show (cfg.mem.append { loc := L4 l, val := v, tid, dev := d }).1.get?
+    ((cfg.mem.append { loc := L4 l, val := v, tid, dev := d }).1.lastWrite (L4 l)) = _
   rw [hlw]; exact Memory.get?_append_last _ _
 
 /-- The invariant after a step of `tid`, from `TS` and `Held`. -/

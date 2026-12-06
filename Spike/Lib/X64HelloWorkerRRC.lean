@@ -17,6 +17,8 @@ statements are the AArch64 ones over x86-64's `X64HelloQ`, `X64HelloKRE` and `X6
 import Spike.Lib.X64HelloQ
 import Spike.Lib.X64WakeKRP
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloWorkerRR
 
 open CoreLang CoreTerm
@@ -72,7 +74,7 @@ variable {ι : Type} {arch : WeakMem.Arch} {R1 : Cfg → TermRun.Cfg → Prop} {
 `hconst1`, and are none of its runtime writes, `hmp1`); open: `Gc`. -/
 theorem hx_IR (hconst1 : ∀ w s s', (D.ms w []).own s' = (D.ms w []).own s)
     (hmp1 : ∀ w s L v, (L, v) ∈ (D.ms w []).own s → ¬ (D.ms w []).mp L true) (Gc : ∀ w, G w (cT w) 1) :
-    WCompatXH (helloQ arch R1 ι SR cT cS pT Pa G passT M D r0 r1) D where
+    WCompatXH (helloQ lbs arch R1 ι SR cT cS pT Pa G passT M D r0 r1) D where
   Gc := Gc
   ownConst1 := hconst1
   ownMp1 := hmp1
@@ -84,7 +86,7 @@ theorem hx_IR (hconst1 : ∀ w s s', (D.ms w []).own s' = (D.ms w []).own s)
 
 /-- `WCompatXH` is inhabited: at the trivial `G` the flag premise holds, at a worker side owning no word. -/
 example (hown1 : ∀ w s, (D.ms w []).own s = []) :
-    WCompatXH (helloQ arch R1 ι SR cT cS pT Pa (fun _ _ _ => True) passT M D r0 r1) D :=
+    WCompatXH (helloQ lbs arch R1 ι SR cT cS pT Pa (fun _ _ _ => True) passT M D r0 r1) D :=
   hx_IR (fun w s s' => (hown1 w s').trans (hown1 w s).symm)
     (fun w s L v h => absurd (hown1 w s ▸ h : (L, v) ∈ ([] : List (Loc × Val))) List.not_mem_nil) fun _ => trivial
 

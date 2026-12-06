@@ -1,0 +1,23 @@
+CoreLang.Idx : Type
+CoreLang.Proto : Type
+CoreLang.Proto2 : Type
+CoreLang.Ty : Type
+CoreTerm.Cx : Type
+CoreTerm.Cx.firstOK : List (String × CoreLang.Ty × Bool) → String × CoreLang.Ty × Bool → Bool
+CoreTerm.Cx.vars : CoreTerm.Cx → List (String × CoreLang.Ty × Bool)
+CoreTerm.linear : CoreTerm.Cx → CoreLang.Proto × Option CoreLang.Idx → Bool
+CoreTerm.linear2 : CoreTerm.Cx → CoreLang.Proto2 × Option (CoreLang.Idx × CoreLang.Idx) → Bool
+CoreTerm.sweptDrop : CoreTerm.Cx → Option String
+  := fun cx =>
+  match
+    List.find?
+      (fun x =>
+        match x with
+        | (y, t, b) =>
+          b && !CoreTerm.Cx.firstOK cx.vars (y, t, b) &&
+            ((CoreTerm.takenOf 0 t).any (CoreTerm.linear cx) || (CoreTerm.taken2Of 0 t).any (CoreTerm.linear2 cx)))
+      cx.vars with
+  | some (y, fst, snd) => some y
+  | none => none
+CoreTerm.taken2Of : Nat → CoreLang.Ty → List (CoreLang.Proto2 × Option (CoreLang.Idx × CoreLang.Idx))
+CoreTerm.takenOf : Nat → CoreLang.Ty → List (CoreLang.Proto × Option CoreLang.Idx)

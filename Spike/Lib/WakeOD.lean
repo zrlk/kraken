@@ -42,6 +42,8 @@ import Spike.Lib.A64SpawnFailAC
 import Spike.Lib.A64WakeWcInv
 import Spike.Lib.WakeLoadT
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeOD
 
 open Kraken.Promising Kraken.Promising.AArch64
@@ -74,7 +76,7 @@ box's header and initialising store are rows of the memory side
 
 It also admits the source's publication at a fence (`Arena.pub := True`),
 for the same reason: wake's `main` publishes the box (`let c = publish o`)
-at `wc_main`'s `dmb ishst`, inside `h1`'s segment, so that fence's row is
+at `wc_main`'s `dmb st`, inside `h1`'s segment, so that fence's row is
 the source's publication step (`FenceRun.pub`), which only a memory side
 with `pub` (`msOfA`'s, from the arena) admits. `Arena.OK` does not read
 `pub`. hello1's arenas, with no publication, keep the default `False`. -/
@@ -89,6 +91,7 @@ theorem arW_newOk (hp : PlaceW pcfg Λ0 o) (i : CoreTerm.Expr → String → Nat
 theorem arW_pub (hp : PlaceW pcfg Λ0 o) (i : CoreTerm.Expr → String → Nat → Option Nat) : (arW hp i).pub :=
   trivial
 
+variable (lbs) in
 /-- **wake's pre-spawn instance data at entry `E`** (see the module doc),
 the flag's word `cT`, the open fields as parameters. -/
 def wakeD (hp : PlaceW pcfg Λ0 o) (i : CoreTerm.Expr → String → Nat → Option Nat) (E : Scc.Sem.Entry)
@@ -101,8 +104,8 @@ def wakeD (hp : PlaceW pcfg Λ0 o) (i : CoreTerm.Expr → String → Nat → Opt
   ar := arW hp i
   Cl := ClW hp i
   Dt := Dt
-  L0 := Spike.Lib.WakeLoadT.L0T (RuntimeLayout.ofPlaceW hp i).Λ
-  ls0 := Spike.Lib.WakeLoadT.ls0T ls0
+  L0 := Spike.Lib.WakeLoadT.L0T lbs (RuntimeLayout.ofPlaceW hp i).Λ
+  ls0 := Spike.Lib.WakeLoadT.ls0T lbs ls0
   a := WakeOSide.aW hp i E
   W0 := W0
   inv0 := inv0
@@ -125,7 +128,7 @@ does not read `newOk`. -/
 theorem hok_W (hp : PlaceW pcfg Λ0 o) (i : CoreTerm.Expr → String → Nat → Option Nat) (E : Scc.Sem.Entry)
     (cT : Loc) (Dt : State → Prop) (ls0 : Lsize)
     (W0 inv0 : FragS isaLSE2) (W1 inv1 : WeakMem.AllocLabel → Nat → Nat → FragS isaLSE2)
-    (hc : Spike.Lib.A64.Rt.CtrZ o) : (wakeD hp i E cT Dt ls0 W0 inv0 W1 inv1).ar.OK :=
+    (hc : Spike.Lib.A64.Rt.CtrZ o) : (wakeD lbs hp i E cT Dt ls0 W0 inv0 W1 inv1).ar.OK :=
   let h := Spike.Lib.A64.Rt.ArenaW.arOf_ok (PlaceW.link i hp) hc
   ⟨h.ctr_out, h.units, h.off, h.units_lt, h.cells_lt, h.ctr_lt⟩
 
@@ -134,13 +137,13 @@ theorem hB_W (hp : PlaceW pcfg Λ0 o) (i : CoreTerm.Expr → String → Nat → 
     (cT : Loc) (Dt : State → Prop) (ls0 : Lsize)
     (W0 inv0 : FragS isaLSE2) (W1 inv1 : WeakMem.AllocLabel → Nat → Nat → FragS isaLSE2)
     {B : Scc.Sem.Budget} (hB : B.cells = Scc.Cert.PlaceOK.allocCells) :
-    B.cells = (wakeD hp i E cT Dt ls0 W0 inv0 W1 inv1).ar.cells := hB
+    B.cells = (wakeD lbs hp i E cT Dt ls0 W0 inv0 W1 inv1).ar.cells := hB
 
 /-- **`OPrem.hClc` at `wakeD`.** -/
 theorem hClc_W (hp : PlaceW pcfg Λ0 o) (i : CoreTerm.Expr → String → Nat → Option Nat) (E : Scc.Sem.Entry)
     (cT : Loc) (Dt : State → Prop) (ls0 : Lsize)
     (W0 inv0 : FragS isaLSE2) (W1 inv1 : WeakMem.AllocLabel → Nat → Nat → FragS isaLSE2) :
-    ∀ s, (wakeD hp i E cT Dt ls0 W0 inv0 W1 inv1).Cl s →
+    ∀ s, (wakeD lbs hp i E cT Dt ls0 W0 inv0 W1 inv1).Cl s →
       ∃ st tl, Scc.Sem.Kernel.decode Scc.Sem.A64.abi.nrs (Scc.Sem.A64.abi.nr s) (Scc.Sem.A64.abi.arg s) =
         some (.clone st tl) :=
   fun _ h => h.2.2
@@ -150,7 +153,7 @@ theorem hrd_W (hp : PlaceW pcfg Λ0 o) (i : CoreTerm.Expr → String → Nat →
     (cT : Loc) (Dt : State → Prop) (ls0 : Lsize)
     (W0 inv0 : FragS isaLSE2) (W1 inv1 : WeakMem.AllocLabel → Nat → Nat → FragS isaLSE2) (arch : WeakMem.Arch) :
     Spike.Lib.Consumer1.SrcRd (Spike.Lib.WakeT1.srcPo 2 arch Spike.Lib.WakeT1.wakeSrc) Spike.Lib.WakeT1.wakeSrc
-      (wakeD hp i E cT Dt ls0 W0 inv0 W1 inv1).rd :=
+      (wakeD lbs hp i E cT Dt ls0 W0 inv0 W1 inv1).rd :=
   Spike.Lib.Consumer1.SrcRd.of_all fun _ => trivial
 
 /-- info: 'Spike.Lib.WakeOD.hrd_W' depends on axioms: [propext, Classical.choice, Quot.sound] -/

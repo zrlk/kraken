@@ -58,6 +58,8 @@ theorem tstepM_newNCN {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : 
       (EnvValB.store (η := CE η) ⟨hvc, Valid_of_sig hsig hl.2.2.2.1⟩ hsn)
   have hx : ExtB η (η.withStoB (allocE (CE η) (freshLabel g.lbase g.n g.i th.nalloc) (cl ρ η.wit 0 0 tv)).sto) :=
     Ext_withStoB hE.2.1 (fun l c h => allocE_sub (η := CE η) hnone h) (fun _ => Nat.le_refl _)
+      (hSd := fun l c h h' => if e : l = freshLabel g.lbase g.n g.i th.nalloc then e ▸ FreshLP.notDev hfr _
+        else by have h2 := h; simp only [TEnv.withStoB, allocE, CE, e, ↓reduceIte] at h2; rw [h'] at h2; cases h2)
   have key : ∀ r ∈ tstep g mem pairs th, ∃ s' pw,
       (s', pw) ∈ alloc g.k g.arch (freshLabel g.lbase g.n g.i th.nalloc) us ws (stOf mem pairs th) ∧
       ∃ tys, r = (s'.mem, s'.pairs,
@@ -161,7 +163,7 @@ theorem tstepM_newNCN {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : 
         noIallV_cl (WitAF.ni hi.2.2.2.2.2.2.1) tv 0 0 (hniA tv _ hu), trivial⟩ (alloc_newT hal hwcT) (alloc_undefT hal hwcT) l) (fun _ => .inl rfl)
         (fun _ => ⟨Nat.le_refl _, .inl rfl⟩),
       ⟨ρ, η.withStoB (allocE (CE η) (freshLabel g.lbase g.n g.i th.nalloc) (cl ρ η.wit 0 0 tv)).sto, c', rfl,
-        ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1⟩, ⟨he, hck⟩, htv', ?_, retPwN_skel hPS hRP (skel_subst_eq hRk th.σs 0 0 0), hDy.letW hterm rfl⟩, ?_⟩
+        ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1, hE.2.2.2.extB hx⟩, ⟨he, hck⟩, htv', ?_, retPwN_skel hPS hRP (skel_subst_eq hRk th.σs 0 0 0), hDy.letW hterm rfl⟩, ?_⟩
     · refine bind_FInvB hb (FInv_extB hE.2.1 hx hi1) ?_ ?_
       · simp only [VRF, VRb2]
         exact ⟨⟨freshLabel g.lbase g.n g.i th.nalloc, 0⟩, ⟨cl ρ η.wit 0 0 tv, some η.tid⟩, by simp [cst, Promises.TVal.mk0], rfl,
@@ -180,14 +182,14 @@ theorem tstepM_newNCN {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : 
       · rw [allocE_ne hl] at hc
         exact ((hopub.alloc hpl hal) l c f hc ho hf).imp id (Or.imp id fun hw => hw.congrE
           fun a ha hi c1 N1 e1 us1 h1 => hi c1 N1 e1 us1 (by rw [allocE_ne (fun e => hl (ha.symm.trans e))]; exact h1))
-    · refine ⟨hmo', hoo', hpl', ⟨fun j hj => ?_, PrivCoh_growsAtB hfr.2
+    · refine ⟨hmo', hoo', hpl', ⟨fun j hj => ?_, PrivCoh_growsAtB hfr.2.1
           (fun a hu hl => by
             obtain ⟨c, N, e, us, hc, rest⟩ := hu
             exact ⟨c, N, e, us, by rw [allocE_ne hl] at hc; exact hc, rest⟩)
           hoo' hg hful (fun t m _ _ hu hl => by
             obtain ⟨c, N, e, us, hc, -, -, hT, -⟩ := hu
             rw [hl, allocE_eq] at hc; cases hc
-            simp only at hT; rw [hT] at hwcT; simp [wc, accs] at hwcT)⟩, ?_, hoh', hpd', hopub', hpi',
+            simp only at hT; rw [hT] at hwcT; simp [wc, accs] at hwcT), by first | exact hfr.2.2 | (rw [← hdv.2.1, ← hdv.2.2]; exact hfr.2.2) | (simp only [CE, TEnv.withStoB, allocE, boxE, seeE, pubEnvAtB, TEnv.unsee] at hfr ⊢; exact hfr.2.2) | simpa using hfr.2.2⟩, ?_, hoh', hpd', hopub', hpi',
         BoxInv_alloc hbi rfl hpl hpo.1 hal rfl rfl (fun _ hl => allocE_ne hl) (fun _ _ => rfl),
         PromOK_alloc hpo hpl hal⟩
       rotate_left 1

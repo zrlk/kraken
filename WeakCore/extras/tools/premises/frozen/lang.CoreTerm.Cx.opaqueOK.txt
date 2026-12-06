@@ -1,0 +1,6 @@
+CoreLang.Ty : Type
+CoreLang.Ty.guardT : Nat → CoreLang.Ty → Bool
+CoreTerm.Cx : Type
+CoreTerm.Cx.opaqueOK : CoreTerm.Cx → CoreLang.Ty → Bool
+  := fun cx t => cx.opq.all fun k => CoreLang.Ty.guardT k t
+CoreTerm.Cx.opq : CoreTerm.Cx → List Nat

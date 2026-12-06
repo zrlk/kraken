@@ -1,0 +1,11 @@
+%!cl abbrevs [(pay, "\\nosuchmacro{Pay}")]
+\documentclass{article}
+\begin{document}
+\begin{cl}[kind, as=Ty]
+seqLock pay
+\end{cl}
+\end{document}
+% EXPECT 4: HTML: no HTML form for \nosuchmacro
+% A cldoc negative test: every generated fragment must have an HTML form
+% (tools/cldoc_html.py), checked under --check without pandoc; an abbreviation
+% that prints an unknown macro has none.  Run by tools/test-cldoc.sh.

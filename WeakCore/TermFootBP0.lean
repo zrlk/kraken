@@ -5,7 +5,8 @@ import WeakCore.TermOwnG0Defs
 /-! # TermFootBP0 (FootBP): the stepper export `FootBP` and its generic lemmas
 
 `FootBP g E' th r` (text): (1) a counted word of the result environment naming a label
-the step allocates is either in an old binding or names a box of `E'`; (2) a label `th` publishes
+the step allocates is either in an old binding, names a box of `E'`, or (R2, `devNew`) names a cell
+published in `E'` (`pfr` set at the fresh label, TermStep `tstepMC_devNew` `hpf2`); (2) a label `th` publishes
 has a frontier in `E'`.
 -/
 
@@ -17,12 +18,12 @@ open WeakMem (Val Msg Memory Address VState Ts Arch AllocLabel)
 /-- Clause (1) of `FootBP`, from allocation count `n` and old environment `env`. -/
 def FootB1 (g : G) (n : Nat) (env : Env) (r : Memory × List Ts × TTh) (E' : TEnv) : Prop :=
   ∀ l, FreshIn g n r.2.2.nalloc l → ∀ b ∈ r.2.2.env, ∀ w ∈ pubWords b.2.1 b.2.2, Names l w →
-    E'.box l ≠ none ∨ b ∈ env
+    E'.box l ≠ none ∨ b ∈ env ∨ E'.pfr l ≠ none
 
 /-- **The stepper export `FootBP`**. -/
 def FootBP (g : G) (E' : TEnv) (th : TTh) (r : Memory × List Ts × TTh) : Prop :=
   (∀ l, FreshIn g th.nalloc r.2.2.nalloc l → ∀ b ∈ r.2.2.env, ∀ w ∈ pubWords b.2.1 b.2.2, Names l w →
-    E'.box l ≠ none ∨ b ∈ th.env) ∧
+    E'.box l ≠ none ∨ b ∈ th.env ∨ E'.pfr l ≠ none) ∧
   (∀ l, PubAt th l → E'.pfr l ≠ none)
 
 /-- The producers' witness predicate: `E.sto` kept and clause (1) at the result `(mem, pairs, th')`. -/
@@ -46,7 +47,7 @@ theorem footB1_cons {g : G} {n : Nat} {env : Env} {r : Memory × List Ts × TTh}
   rw [henv] at hb
   rcases List.mem_cons.1 hb with e | hb
   · subst e; exact .inl (h0 l hl w hw hn)
-  · exact .inr hb
+  · exact .inr (.inl hb)
 
 theorem freshIn_one {g : G} {n n' : Nat} {l : AllocLabel} (h : FreshIn g n n' l) (hn : n' ≤ n + 1) :
     l = freshLabel g.lbase g.n g.i n := by

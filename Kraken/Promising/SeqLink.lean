@@ -41,6 +41,9 @@ def EvTree.AllSeq {σ : Type} (tid : Nat) (mem : Memory) (Q : σ → Memory → 
     | some v => (ret (mem.finalVal l)).AllSeq tid (mem.append { loc := l, val := v, tid }).1 Q
     | none => (ret (mem.finalVal l)).AllSeq tid mem Q
   | .fence _ ret => (ret ()).AllSeq tid mem Q
+  | .devRead k pr dl vals ret =>
+    ∀ v ∈ vals, (ret v).AllSeq tid (mem.append (devMsg tid (.rd k) pr dl v)).1 Q
+  | .devWrite k pr dl wv ret => (ret ()).AllSeq tid (mem.append (devMsg tid (.wr k) pr dl wv)).1 Q
 
 theorem EvTree.allSeq_iff {σ : Type} (tid : Nat) (t : EvTree σ) :
     ∀ (mem : Memory) (Q : σ → Memory → Prop), t.AllSeq tid mem Q ↔ ∀ p ∈ seqRun tid mem t, Q p.1 p.2 := by
@@ -74,6 +77,16 @@ theorem EvTree.allSeq_iff {σ : Type} (tid : Nat) (t : EvTree σ) :
     simp only [AllSeq, seqRun]
     cases op (mem.finalVal l) <;> exact ih _ _ Q
   | fence k ret ih => intro mem Q; exact ih () mem Q
+  | devRead k pr dl vals ret ih =>
+    intro mem Q
+    simp only [AllSeq, seqRun, List.mem_flatMap]
+    constructor
+    · rintro h p ⟨v, hv, hp⟩; exact (ih v _ Q).mp (h v hv) p hp
+    · intro h v hv; exact (ih v _ Q).mpr fun p hp => h p ⟨v, hv, hp⟩
+  | devWrite k pr dl wv ret ih =>
+    intro mem Q
+    simp only [AllSeq, seqRun, List.flatMap_cons, List.flatMap_nil, List.append_nil]
+    exact ih () _ Q
 
 theorem EvTree.AllSeq.mono {σ : Type} {tid : Nat} {Q Q' : σ → Memory → Prop} (hQ : ∀ s m, Q s m → Q' s m)
     {t : EvTree σ} {mem : Memory} (h : t.AllSeq tid mem Q) : t.AllSeq tid mem Q' :=
@@ -92,6 +105,8 @@ theorem EvTree.allSeq_map {σ τ : Type} (tid : Nat) (f : σ → τ) (t : EvTree
     simp only [EvTree.map, AllSeq]
     split <;> exact ih _ _ Q
   | fence k ret ih => intro mem Q; exact ih () mem Q
+  | devRead k pr dl vals ret ih => intro mem Q; exact forall_congr' fun v => imp_congr_right fun _ => ih v _ Q
+  | devWrite k pr dl wv ret ih => intro mem Q; exact ih () _ Q
 
 /-! ## Carrying a judgment along sequential runs -/
 
@@ -134,7 +149,7 @@ theorem Thread.init_seq (tid : Nat) (st : I.State) {m : Memory} (hm : m.msgs = #
   have hcoh : ∀ l, m.lastWrite l = 0 := fun l => by have := m.lastWrite_le l; omega_t
   refine ⟨rfl, ⟨fun l => by rw [hcoh]; exact Nat.zero_le _, ?_, ?_⟩, ?_, ?_⟩
   · refine ⟨fun l => ?_, Nat.zero_le _, Nat.zero_le _, Nat.zero_le _, Nat.zero_le _, Nat.zero_le _,
-      Nat.zero_le _, Nat.zero_le _, fun l f h => ?_, Nat.zero_le _⟩
+      Nat.zero_le _, Nat.zero_le _, fun l f h => ?_, Nat.zero_le _, fun _ => by simp [Views.getPcoh, Thread.init]⟩
     · simp [Views.getCoh, Thread.init]
     · simp [Views.getFwd, Thread.init] at h
   · intro t ν l h; simp [Thread.init] at h

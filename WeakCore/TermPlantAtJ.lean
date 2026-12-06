@@ -44,7 +44,9 @@ theorem plantIdx_thread {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Re
     (hPA : TermPromClos.PromAllocF p k arch Sp Init MintOK c0)
     (hN : TermPlantAtT.NoFulT TermPtrRts.tminG p k arch Sp Init MintOK c0)
     (hcc : CfgCoh c)
-    (hI : TermPlantAtT.PlantIdxG TermPtrRts.tminG Eg Tot HP c) :
+    (hI : TermPlantAtT.PlantIdxG TermPtrRts.tminG Eg Tot HP c)
+    (hKz : ∀ l cl, FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc l → E'.sto l = some cl → E'.pfr l ≠ none →
+      cl.owner = some i ∧ Tot' (.own l) = 0 ∧ HP' (.own l) = 0) :
     TermPlantAtT.PlantIdxG TermPtrRts.tminG (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c')
       (upd Tot i Tot') (upd HP i HP') c' := by
   intro j thj l cl hthj hsto hown hpf hkey
@@ -61,14 +63,21 @@ theorem plantIdx_thread {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Re
   · exfalso
     rw [TermOwnPub.EgT_sto_fresh hfr] at hsto
     obtain ⟨hs0, -, -, hp0⟩ := fresh_blank hm hfr
-    rcases Z.1.2.2.2.2.2.1 l with e | ⟨-, F', -, -, -, ⟨c1, hc1, -⟩, -⟩ | ⟨-, -, e⟩
-    · rw [e] at hpf; exact hpf hp0
+    rcases Z.1.2.2.2.2.2.1 l with e | ⟨-, F', -, -, -, ⟨c1, hc1, -⟩, -⟩ | ⟨-, -, e⟩ | _
+    · rw [e] at hpf; exact hpf hp0.1
     · rw [hs0] at hc1; cases hc1
     · rw [e] at hsto; cases hsto
+    · obtain ⟨ho, h1, h2⟩ := hKz l cl hfr hsto hpf
+      rw [hown] at ho
+      cases ho
+      unfold TermPlantAtT.KeyG at hkey
+      rw [upd_self, upd_self] at hkey
+      have h3 : (Tot' + HP') (.own l) = 0 := by simp only [Res.add_apply]; omega
+      omega
   rw [TermOwnPub.EgT_sto_old hfr] at hsto
   by_cases hp0 : Eg.pfr l = none
   · exfalso
-    rcases Z.1.2.2.2.2.2.1 l with e | ⟨-, F', -, -, -, hown1, -⟩ | ⟨hf, -, -⟩
+    rcases Z.1.2.2.2.2.2.1 l with e | ⟨-, F', -, -, -, hown1, -⟩ | ⟨hf, -, -⟩ | ⟨hf4, -⟩
     · rw [e, hpfrE] at hpf; exact hpf hp0
     · by_cases hji : j = i
       · subst hji
@@ -87,6 +96,7 @@ theorem plantIdx_thread {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Re
         rw [hown, CE_tid, Y.2.1] at ho1
         exact hji (Option.some.inj ho1)
     · exact hfr hf
+    · exact hfr hf4
   by_cases hji : j = i
   · subst hji
     have e : thj = r.2.2 := by rw [X.e3] at hthj; exact (Option.some.inj hthj).symm
@@ -166,7 +176,7 @@ theorem plantIdx_prom (hV0 : TermViewInv.ViewInvR p k arch Sp c0) {c : Cfg} {Eg 
     have hfo := X.inv.fpok j th S X.hth
     have hAn : TermTyped.AnchR (Cut Eg j S1) (Cut (EgP Eg (TermPlantF.plantOf c Eg j a v w) N j c.mem.size) j S1) (Cut (EgP Eg (TermPlantF.plantOf c Eg j a v w) N j c.mem.size) j S1)
         (stOf (promise c j a v w).mem (promise c j a v w).pairs { th with promises := th.promises ++ [c.mem.size] }) :=
-      TermTyped.anchR_plant (s0 := stOf c.mem c.pairs th) hm.2.2.2.1.2 hm1
+      TermTyped.anchR_plant (s0 := stOf c.mem c.pairs th) hm.2.2.2.1.2.1 hm1
         (fun l0 c3 h ho => cutSto_own (TermPlantAtT.sto_of_cut (Eg := (EgP Eg (TermPlantF.plantOf c Eg j a v w) N j c.mem.size))
           (i := j) (S := S1) h) ho) rfl (fun _ => Nat.le_refl _)
         (fun t m ht hm' => by
@@ -198,7 +208,7 @@ theorem plantIdx_prom (hV0 : TermViewInv.ViewInvR p k arch Sp c0) {c : Cfg} {Eg 
           (fun t ht => by show (promise c j a v w).mem[t]? = c.mem[t]?; exact hmem t ht)
           (by show (promise c j a v w).mem.size = c.mem.size + 1; rw [hmemP, Array.size_push])
           (fun _ => List.mem_append_right _ (List.mem_singleton_self _))
-          hm.2.2.2.1.2 (X.inv.riniCoh j th S X.hth))
+          hm.2.2.2.1.2.1 (X.inv.riniCoh j th S X.hth))
     have hpf1 : (EgP Eg (TermPlantF.plantOf c Eg j a v w) N j c.mem.size).pfr l = some f := by
       show (match TermPlantF.plantOf c Eg j a v w l with | some f => some f | none => Eg.pfr l) = some f
       rw [hP]
@@ -224,7 +234,7 @@ theorem plantIdx_prom (hV0 : TermViewInv.ViewInvR p k arch Sp c0) {c : Cfg} {Eg 
       (fun q hq => by
         have hb : (promise c j a v w).lbase = c.lbase := by unfold promise; split <;> rfl
         rw [hb, TermStep.promise_n]; exact TermPtrKey.fresh_sto_none X.inv X.hth q hq)
-      (TermPtrKey.thLbl_cut hG'.2.1 hpi.2.1)
+      (TermPtrKey.thLbl_cutDev hG'.2.1 (by rw [(TermStep.promise_dev c j a v w).1, (TermStep.promise_dev c j a v w).2]; exact X.inv.devEq) hpi.2.1)
       (fun l0 c3 h => X.inv.clo l0 c3 (TermPlantAtT.sto_of_cut (Eg := EgP Eg (TermPlantF.plantOf c Eg j a v w) N j c.mem.size)
         (i := j) (S := S1) h)) hps
       (by have hD0 := TermScope.run_drf hps h0d X.run j th X.hth

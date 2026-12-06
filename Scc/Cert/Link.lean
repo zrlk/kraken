@@ -223,3 +223,16 @@ theorem wfB_sound {Λ : Layout} (h : wfB Λ = true) : Λ.WF := by
     rcases this with ((h | h) | h) | h <;> simp [h]
 
 end Scc.Cert.Link
+
+namespace Scc.Cert.PlaceOK
+
+/-- **The allocator's arena in 16-byte cells**: the limit `scc_rt_alloc`
+compares its counter with, the constant of the runtime's fixed code that A7
+checks (`allocIn`: AArch64 `movz x10, #64, lsl #16`, x86-64
+`movq $4194304, %rcx`; tied to that code by `PlaceOK.A64.allocCells_eq_lit` and
+`PlaceOK.X64.allocCells_eq_lit`). Defined here so that it is trusted: the
+budget hypothesis of the compiler statements names it (`Scc/Cert/PlaceOK.lean`
+uses it). -/
+def allocCells : Nat := 4194304
+
+end Scc.Cert.PlaceOK

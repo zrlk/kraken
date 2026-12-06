@@ -1,0 +1,11 @@
+TermRun.St : Type
+TermRun.TTh : Type
+TermRun.TTh.nalloc : TermRun.TTh → Nat
+TermRun.TTh.promises : TermRun.TTh → List WeakMem.Ts
+TermRun.TTh.undefs : TermRun.TTh → Nat
+TermRun.TTh.vs : TermRun.TTh → WeakMem.VState
+TermRun.stOf : WeakMem.Memory → List WeakMem.Ts → TermRun.TTh → TermRun.St
+  := fun mem pairs th =>
+  { mem := mem, pairs := pairs, vs := th.vs, promises := th.promises, nalloc := th.nalloc, undefs := th.undefs }
+WeakMem.Memory : Type
+WeakMem.Ts : Type

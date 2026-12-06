@@ -27,6 +27,8 @@ import Spike.Lib.A64HelloLand1
 import Spike.Lib.A64HelloW1H
 import Spike.Lib.A64HelloWcEntry
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.MainWcL1Wp
 
 open CoreLang CoreTerm
@@ -74,7 +76,7 @@ set_option hygiene false in
 local notation "RS" => Spike.Lib.A64.Rt.rS0 (Ly)
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
 
 set_option hygiene false in
 local notation "AX" => (Ly).lab Spike.Lib.A64.Flow.Ret0.StackTake.siteL
@@ -99,7 +101,7 @@ set_option hygiene false in
 /-- The level's memory side at no frame, under main's thread pointer. -/
 local notation "MS" => tpXa (Spike.Lib.A64ConsumerA.msOfA (Ly).Λ μ rd
   (Spike.Lib.HelloGOf2H.gWH hpw IH (Spike.Lib.WakeHG.cTW hpw IH)) (fun s _ => Spike.Lib.A64.HelloPh.ownGH (Ly) (NT) s)
-  (AR) I (Spike.Lib.A64ConsumerA.upd (LB) l b) (Spike.Lib.A64ConsumerA.updN (ls0T ls) l n) []) (TV)
+  (AR) I (Spike.Lib.A64ConsumerA.upd (LB) l b) (Spike.Lib.A64ConsumerA.updN (ls0T lbs ls) l n) []) (TV)
 
 set_option hygiene false in
 /-- `wc_main`'s entry invariant (`wc_rodata`'s return `Jr`). -/
@@ -107,12 +109,12 @@ local notation "J0" => wcJ0 (mWC (Ly).lab σC (JrT Jr (TV) (swR (TOP) (-helloLsw
 
 set_option hygiene false in
 /-- `wc_main`'s caller's invariant at the box's `new` (`Land.Jr1LH`). -/
-local notation "J1" => wcJ0 (mWC (Ly).lab σC (Spike.Lib.A64.HelloPh.Land.Jr1LH hpw i0 l b)).J σ1
+local notation "J1" => wcJ0 (mWC (Ly).lab σC (Spike.Lib.A64.HelloPh.Land.Jr1LH lbs hpw i0 l b)).J σ1
 
 set_option hygiene false in
 /-- The level at no frame. -/
 local notation "WL" => fun s c => Spike.Lib.A64.HelloWf.W1H (Ly) (NT) (AR) helloSrc DtW
-  (Spike.Lib.A64.HelloPh.ClH (Ly)) Ctx1 (LB) lsW (Spike.Lib.HelloRdCf.frH c0S.env) (X0WH (Ly) (AX)) l b n s c []
+  (Spike.Lib.A64.HelloPh.ClH (Ly)) Ctx1 (LB) lsW (Spike.Lib.HelloRdCf.frH (c0S lbs).env) (X0WH (Ly) (AX)) l b n s c []
 
 set_option hygiene false in
 /-- The placement at the level's labels, no frame. -/
@@ -179,7 +181,7 @@ theorem hWp_L1G (hp : o.prog = SccCode.helloProg) (hlo0 : Λ0.code.lo = lo) (hc 
   have hct : (MS).ctr = Scc.Cert.PlaceOK.heapUseOf (Ly).Λ := rfl
   have h := Spike.Lib.A64.HelloPh.WcWfR.wcPreW_WSgH (a := NT) (ar := AR) (p := helloSrc) (Dt := DtW)
     (Cl := Spike.Lib.A64.HelloPh.ClH (Ly)) (Ctx := Ctx1 l b n) (lbl := Spike.Lib.A64ConsumerA.upd (LB) l b)
-    (lsize := Spike.Lib.A64ConsumerA.updN lsW l n) (frM := Spike.Lib.HelloRdCf.frH c0S.env)
+    (lsize := Spike.Lib.A64ConsumerA.updN lsW l n) (frM := Spike.Lib.HelloRdCf.frH (c0S lbs).env)
     (X0 := X0WH (Ly) (AX)) (rS := RS) (t := TV) (ms := MS) (F := FW) hprog hlo hΛ hlab
     hsite (fun _ h => h.2) hX0 hR hal (by show (-helloD : Int) ≤ -304; decide) (by show (0 : Int) ≤ 0; decide)
     (Spike.Lib.A64.HelloPh.HrdArena.hpool_U hpw i0)
@@ -249,17 +251,17 @@ theorem hWs_L1G (hp : o.prog = SccCode.helloProg) (hlo0 : Λ0.code.lo = lo)
   have hf1 : (MS).off 1 .int = 8 := rfl
   have h := Spike.Lib.A64.HelloPh.WcWfR.wcSp0W_WSgH (a := NT) (ar := AR) (p := helloSrc) (Dt := DtW)
     (Cl := Spike.Lib.A64.HelloPh.ClH (Ly)) (Ctx := Ctx1 l b n) (lbl := Spike.Lib.A64ConsumerA.upd (LB) l b)
-    (lsize := Spike.Lib.A64ConsumerA.updN lsW l n) (frM := Spike.Lib.HelloRdCf.frH c0S.env)
+    (lsize := Spike.Lib.A64ConsumerA.updN lsW l n) (frM := Spike.Lib.HelloRdCf.frH (c0S lbs).env)
     (X0 := X0WH (Ly) (AX)) (rS := RS) (t := TV) hprog hlo hΛ hlab hsite (fun _ h => h.2) hX0 hR hal
     (by show (-helloD : Int) ≤ -144; decide) (by show (0 : Int) ≤ 0; decide) ?hbox (c1J_L1 hpw i0) hpl hwr
   case hbox =>
     intro q o' hj hlo' hle
     have hc := Spike.Lib.A64.HelloPh.MainWcL1Q.hcell0_L1 hpw IH (μ := μ) (rd := rd)
       (own := fun s _ => Spike.Lib.A64.HelloPh.ownGH (Ly) (NT) s) (I := I)
-      (lbl := Spike.Lib.A64ConsumerA.upd (LB) l b) (lsize := Spike.Lib.A64ConsumerA.updN (ls0T ls) l n)
-      (fs := []) (hJ_L1 hpw i0) ⟨q.1, Spike.Lib.A64.Flow.WakeWc.okb_of_tpXa q.2⟩ hj o' hlo' hle
+      (lbl := Spike.Lib.A64ConsumerA.upd (LB) l b) (lsize := Spike.Lib.A64ConsumerA.updN (ls0T lbs ls) l n)
+      (fs := []) (hJ_L1 (lbs := lbs) hpw i0) ⟨q.1, Spike.Lib.A64.Flow.WakeWc.okb_of_tpXa q.2⟩ hj o' hlo' hle
     obtain ⟨σ, hjσ⟩ := hj
-    obtain ⟨w0, w1, w2, mw, hc0⟩ := hJ_L1 hpw i0 σ _ hjσ
+    obtain ⟨w0, w1, w2, mw, hc0⟩ := hJ_L1 (lbs := lbs) hpw i0 σ _ hjσ
     have hτ := (Spike.Lib.A64.HelloPh.MainWcL1Q.box_c0H q.2 hc0).2.1
     refine ⟨hc.1.1, fun m hm => hc.2 m hm.1, Spike.Lib.A64.WakePh.WcWfR.not_ownW (heap := (MS).heap)
       (cells := (MS).cells) (ctr := (MS).ctr) (Spike.Lib.A64.HelloPh.HrdArena.offH_own hpw i0 hA13) (.inr ?_)⟩

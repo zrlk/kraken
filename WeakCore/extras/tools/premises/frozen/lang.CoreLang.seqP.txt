@@ -1,0 +1,5 @@
+CoreLang.Clause : Type
+CoreLang.Proto : Type
+CoreLang.seqP : CoreLang.Proto
+  := { clauses := [{ scale := 2, off := 0, holds := true }, { scale := 2, off := 1, holds := false }],
+  trans := [(0, 1, 0), (1, 0, 1)] }

@@ -1,0 +1,19 @@
+%!cl syntax u
+\documentclass{article}
+\begin{document}
+\begin{cl}[check]
+def f(x : Int) : Unit =
+  ret (x + 1)
+\end{cl}
+\begin{cl}[reject="does not have the return type"]
+def g(x : Int) : Int =
+  ret (x + 1)
+\end{cl}
+Inline \clop{load acq (fld 0 m)}.
+\end{document}
+% EXPECT 4: the checker refused it: ret: the value does not have the return type
+% EXPECT 8: but the checker accepted it
+% EXPECT 12: type= and as=Op need an operation whose operands are atoms
+% A cldoc negative test for syntax=u (UnElab): the checker judges the elaboration
+% (refused; a reject= that is accepted), and an operation with a nested operand
+% is not an Op.  Run by tools/test-cldoc.sh.

@@ -14,7 +14,7 @@ put it just before `.L9_scc_rt_print.6_fail` (a pc of `Ab`).
 - `abNoDispE`, `allocAbOkR`: the check (read by `allocAb`).
 - `unfenceLab`, `allocAbOk`: the check as A7 reads it (`StubW.tailPhOk`, at
   `StubW.fenceLab`: the labels with the write block, led by the barrier
-  `dmb ish`, one instruction on), `allocAbOkR` at the labels one back.
+  `dmb sy`, one instruction on), `allocAbOkR` at the labels one back.
 - `abLabs`, `allocAbLabs`: the labels it reads; `allocAbOkR_congr`,
   `allocAbOk_congr`: two label maps agreeing on them give the same check.
 
@@ -142,7 +142,7 @@ theorem allocAbOkR_congr {lab lab' : Label → Int64} (h : ∀ l ∈ allocAbLabs
     blkAbC_congr (hb b13 fun l hl => by simp only [allocLabs]; simp [hl]) ha]
 
 /-- **The labels with the write block one instruction back** (the inverse
-of `StubW.fenceLab`): the write block's label, led by the barrier `dmb ish`,
+of `StubW.fenceLab`): the write block's label, led by the barrier `dmb sy`,
 moved to where its pcs past the barrier would start without it. -/
 def unfenceLab (lab : Label → Int64) (l : Label) : Int64 :=
   if l = ".L9_scc_rt_print.2_write" then lab l - 4 else lab l

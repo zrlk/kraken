@@ -12,6 +12,8 @@ of hello's pre-spawn fragment is the instance's choice (R1O); its clone conjunct
 -/
 import Spike.Lib.A64HelloClonePreHOf
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloPreA
 
 open Kraken Kraken.Promising Kraken.Promising.AArch64
@@ -41,7 +43,7 @@ theorem clone_decode_of_postH {L : RuntimeLayout} {endPc : Int64} {t : UInt64} {
 
 /-- **The clone's call decodes** at `CloneInvH`. -/
 theorem clone_decodeH {L : RuntimeLayout} {endPc : Int64} {lbl : WeakMem.AllocLabel → Option Nat} {s : State}
-    {c : Ctl} {fs : List TermRun.Frame} (h : CloneInvH L endPc lbl s c fs) :
+    {c : Ctl} {fs : List TermRun.Frame} (h : CloneInvH lbs L endPc lbl s c fs) :
     ∃ st tl, Scc.Sem.Kernel.decode Scc.Sem.A64.abi.nrs (Scc.Sem.A64.abi.nr s) (Scc.Sem.A64.abi.arg s) =
       some (.clone st tl) := by
   obtain ⟨-, _, _, _, hP, -⟩ := h

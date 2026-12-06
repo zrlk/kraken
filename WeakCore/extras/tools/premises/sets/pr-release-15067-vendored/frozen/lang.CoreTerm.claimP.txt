@@ -1,0 +1,4 @@
+CoreLang.Clause : Type
+CoreLang.Proto : Type
+CoreTerm.claimP : CoreLang.Proto
+  := { clauses := [{ scale := 0, off := 0, holds := true }, { scale := 0, off := 1, holds := false }], trans := [(0, 1, 0)] }

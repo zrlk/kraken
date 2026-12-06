@@ -12,6 +12,8 @@ at `.imm tcb0`).
 -/
 import Spike.Lib.WakeImmsC0
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.WakeC0CF
 
 open CoreLang CoreTerm
@@ -33,7 +35,7 @@ theorem PlacedS.head {Λ : Scc.Sem.Layout} {lbl : Lbl} {s : State} {c : Ctl} {fs
 (`hpin`), `z` at `0` at the box (`hz`). -/
 theorem cfacts_c0W {Λ Λ0 : Scc.Sem.Layout} {i0 : Expr → String → Nat → Option Nat}
     (hi : Λ.imms = WakeImmsC0.immsW2 Λ0 i0) (hpin : Λ.pinned = Λ0.pinned)
-    (hz : i0 SccCode.wakeImm_t1 "z" 0 = some 0) : CFacts Λ (L0T Λ) c0W := by
+    (hz : i0 SccCode.wakeImm_t1 "z" 0 = some 0) : CFacts Λ (L0T lbs Λ) (c0W lbs) := by
   refine ⟨fun a h => ?_, fun x a e ty w h => ?_, fun x a τ e h => ?_, fun s => ?_⟩
   · rw [c0W_term] at h; cases h
   · rcases h with h | ⟨b, h⟩ <;> rw [c0W_term] at h <;> cases h
@@ -54,7 +56,7 @@ theorem cfacts_c0W {Λ Λ0 : Scc.Sem.Layout} {i0 : Expr → String → Nat → O
 theorem cfacts_c0WW {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.A64.Out} {Λ0 : Scc.Sem.Layout}
     (hp : Spike.Lib.PlaceW pcfg Λ0 o) :
     let Λ := (Spike.Lib.A64.Rt.RuntimeLayout.ofPlaceW hp (WakeImmsC0.immsW2 Λ0 SccCode.wakeImms)).Λ
-    CFacts Λ (L0T Λ) c0W :=
+    CFacts Λ (L0T lbs Λ) (c0W lbs) :=
   cfacts_c0W rfl rfl (by simp [SccCode.wakeImms])
 
 end Spike.Lib.A64.WakeC0CF

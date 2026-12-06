@@ -280,17 +280,17 @@ grow, `vwOld` (for a non-NT store) and `coh l` to at least `w`. -/
 theorem writeSuccs_spec (A : Arch) (tid : Nat) (iv : InstrViews) {c c' : Ctx} {k : StoreKind} {xcl : Bool}
     {l : Loc} {v : Val} {tr : Option Time} {extra : View} (hc : c' ∈ writeSuccs A tid iv c k xcl l v tr extra) :
     ∃ w, max (writePre A iv c k extra) (c.views.getCoh l) < w ∧ (∀ a, tr = some a → a < w ∧ c.mem.atomic l tid a w) ∧
-      c'.mem.get? w = some ⟨l, v, tid⟩ ∧ c.mem.Prefix c'.mem ∧
+      c'.mem.get? w = some ⟨l, v, tid, Option.none⟩ ∧ c.mem.Prefix c'.mem ∧
       (∀ ts, c.mem.last < ts → ts ≤ c'.mem.last → ts = w) ∧
       ((w ∈ c.prom ∧ c'.prom = c.prom.erase w) ∨ (w = c.mem.last + 1 ∧ c'.prom = (c.prom ++ [w]).erase w)) ∧
       c'.views.getCoh = (c.views.setCoh l w).getCoh ∧ c'.views.vrOld = c.views.vrOld ∧
       c'.views.vrNew = c.views.vrNew ∧
       (A.storeKind k ≠ .nt → c'.views.vwOld = max c.views.vwOld w) ∧
       (∀ l', l' ≠ l → c'.views.getFwd l' = c.views.getFwd l') := by
-  rcases (mem_writeSuccs A tid).mp hc with ⟨w, hwp, m, hm, hl, hv, ht, hok, rfl⟩ | ⟨hok, rfl⟩
+  rcases (mem_writeSuccs A tid).mp hc with ⟨w, hwp, m, hm, hl, hv, ht, hwdv, hok, rfl⟩ | ⟨hok, rfl⟩
   · refine ⟨w, hok.1, hok.2, ?_, Memory.Prefix.refl _, fun ts h1 h2 => absurd h2 (by simp only [afterWrite]; omega_t),
       .inl ⟨hwp, rfl⟩, rfl, rfl, rfl, ?_, fun l' hl' => ?_⟩
-    · simp only [afterWrite, hm]; subst hl hv ht; rfl
+    · simp only [afterWrite, hm]; subst hl hv ht; cases m; simp only at hwdv; subst hwdv; rfl
     · intro hk; simp only [afterWrite]; cases hs : A.storeKind k <;> first | exact absurd hs hk | rfl
     · show (c.views.setFwd l _).getFwd l' = _
       rw [Views.getFwd_setFwd]; simp [hl']

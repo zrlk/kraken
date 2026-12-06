@@ -1,0 +1,5 @@
+CoreLang.Kind : Type
+CoreLang.Ty : Type
+CoreLang.Ty.noOwn : CoreLang.Ty → Bool
+  := fun τ => CoreLang.Ty.noOwnIn [] τ
+CoreLang.Ty.noOwnIn : CoreLang.KEnv → CoreLang.Ty → Bool

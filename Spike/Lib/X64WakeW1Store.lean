@@ -24,6 +24,8 @@ x86-64 twin of `Spike/Lib/WakeW1Store.lean` (same names, namespaces with the
 -/
 import Spike.Lib.X64WakeW1Rt
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64WakeW1
 
 open CoreLang CoreTerm
@@ -70,7 +72,7 @@ theorem stepOne_store_append_coh {I : ISA} (A : Arch) {t : Thread I} {tid : Nat}
     {kr : StoreKind} {a : Nat} {v : Val} {s : I.State}
     (hex : I.exec t.st = some (.store kr false (wordLoc a) v fun _ => .done s))
     {outs : List (Except String (Kraken.Promising.Outcome I))} (hstep : stepOne A t tid mem = some outs)
-    {o : Kraken.Promising.Outcome I} (ho : .ok o ∈ outs) (happ : o.mem = (mem.append ⟨wordLoc a, v, tid⟩).1) :
+    {o : Kraken.Promising.Outcome I} (ho : .ok o ∈ outs) (happ : o.mem = (mem.append ⟨wordLoc a, v, tid, none⟩).1) :
     mem.last + 1 ≤ o.thread.views.getCoh (wordLoc a) := by
   obtain ⟨st, c', hr, hth, hm⟩ := (Lower.stepOne_ok_iff A tid hex).mp ⟨outs, o, hstep, ho, rfl, rfl⟩
   rw [Lower.run_store_iff] at hr
@@ -83,13 +85,63 @@ theorem stepOne_store_append_coh {I : ISA} (A : Arch) {t : Thread I} {tid : Nat}
   rcases (Lower.mem_writeSuccs_iff A tid _).mp hw with ⟨q, -, -, -, rfl⟩ | ⟨-, rfl⟩
   · exfalso
     rw [hm] at happ
-    have e : mem = (mem.append ⟨wordLoc a, v, tid⟩).1 := happ
+    have e : mem = (mem.append ⟨wordLoc a, v, tid, none⟩).1 := happ
     have := congrArg Memory.last e
     rw [Kraken.Promising.Memory.last_append] at this
     exact Nat.succ_ne_self _ this.symm
   · show mem.last + 1 ≤ (Views.setCoh _ (wordLoc a) (mem.last + 1)).getCoh (wordLoc a)
     rw [Views.getCoh_setCoh, ite_eq_left_of_eq_true _ _ (eq_self _)]
     exact Nat.le_max_right _ _
+
+/-- The coherence half of `Ctx.DOrd`: coherence views grow, memory is extended,
+and a promise fulfilled in between is above the coherence view of its location.
+Unlike `Ctx.DOrd` it holds across device accesses too. -/
+structure CohOrd (c c' : Kraken.Promising.Ctx) : Prop where
+  coh : ∀ l, c.views.getCoh l ≤ c'.views.getCoh l
+  mem : c.mem.Prefix c'.mem
+  prom : ∀ ts ∈ c.prom, ts ∉ c'.prom → ∀ w, c.mem.get? ts = some w → c.views.getCoh w.loc < ts
+
+theorem CohOrd.of_dord {c c' : Kraken.Promising.Ctx} (h : c.DOrd c') : CohOrd c c' :=
+  ⟨h.coh, h.mem, fun ts h1 h2 => (h.prom ts h1 h2).2⟩
+
+theorem CohOrd.trans {c c' c'' : Kraken.Promising.Ctx} (h₁ : CohOrd c c') (h₂ : CohOrd c' c'') : CohOrd c c'' := by
+  refine ⟨fun l => Nat.le_trans (h₁.coh l) (h₂.coh l), h₁.mem.trans h₂.mem, fun ts h h'' w hw => ?_⟩
+  by_cases h' : ts ∈ c'.prom
+  · exact Nat.lt_of_le_of_lt (h₁.coh _)
+      (h₂.prom ts h' h'' w (by rw [h₁.mem.get? (c.mem.last_le_of_get?_eq_some hw)]; exact hw))
+  · exact h₁.prom ts h h' w hw
+
+/-- **A device access keeps `CohOrd`**: its arrival is above the coherence view
+of its register (`devBound`), and an arrival now only appends. -/
+theorem devSuccs_cohOrd (A : Arch) (tid : Nat) (iv : InstrViews) {c c' : Kraken.Promising.Ctx} {op : DevOp}
+    {pr : BitVec 64} {dl : Loc} {vals : List Val} {v : Val} (h : (v, c') ∈ devSuccs A tid iv c op pr dl vals) :
+    CohOrd c c' := by
+  have hcoh := (devSuccs_grow_views A tid iv h).1
+  rcases ((mem_devSuccs_iff A tid iv).mp h).2 with ⟨t, -, hg, hb, rfl⟩ | ⟨-, rfl⟩
+  · refine ⟨hcoh, by rw [afterDev_mem]; exact Memory.Prefix.refl _, fun ts h1 h2 w hw => ?_⟩
+    rw [afterDev_prom] at h2
+    have he : ts = t := Classical.byContradiction fun hne => h2 ((List.mem_erase_of_ne hne).mpr h1)
+    subst he
+    rw [hg] at hw; cases hw
+    exact Nat.lt_of_le_of_lt (Nat.le_max_right _ _) hb
+  · refine ⟨hcoh, by rw [afterDev_mem, devNowCtx_mem]; exact Memory.Prefix.append _ _, fun ts h1 h2 w hw => ?_⟩
+    rw [afterDev_prom, devNowCtx_prom] at h2
+    have he : ts = c.mem.last + 1 := Classical.byContradiction fun hne =>
+      h2 ((List.mem_erase_of_ne hne).mpr (List.mem_append_left _ h1))
+    subst he
+    exact absurd (c.mem.last_le_of_get?_eq_some hw) (Nat.not_succ_le_self _)
+
+/-- **A run of an event tree keeps `CohOrd`**, device accesses included. -/
+theorem runTree_cohOrd (A : Arch) (tid : Nat) (iv : InstrViews) {σ : Type} (tree : EvTree σ) :
+    ∀ (c : Kraken.Promising.Ctx) (s : σ) (c' : Kraken.Promising.Ctx), .ok (s, c') ∈ runTree A tid iv c tree →
+      CohOrd c c' :=
+  runTree_preservesD A tid iv CohOrd (fun c => .of_dord (.refl c)) (fun _ _ _ h₁ h₂ => h₁.trans h₂)
+    (fun _ _ _ _ _ _ hx => .of_dord (readSuccs_dord A iv hx))
+    (fun _ _ _ _ _ _ _ _ _ _ h => .of_dord (writeSuccs_dord A tid _ h))
+    (fun c k => .of_dord (.fenceStep c k))
+    (fun _ _ => ⟨fun _ => Nat.le_refl _, Memory.Prefix.refl _, fun _ h h' => absurd h h'⟩)
+    (fun c k noRet l => .of_dord (.rmwPost A c k noRet l))
+    (fun _ _ _ _ _ _ _ h => devSuccs_cohOrd A tid iv h) tree
 
 section Cert
 
@@ -102,7 +154,7 @@ theorem stepOneWith_dord {t : Thread I} {mem : Memory} {outs : List (Except Stri
     (∀ l, t.views.getCoh l ≤ o.thread.views.getCoh l) ∧ mem.Prefix o.mem ∧
       ∀ ts ∈ t.prom, ts ∉ o.thread.prom → ∀ w, mem.get? ts = some w → t.views.getCoh w.loc < ts := by
   obtain ⟨tree, st, c', -, hr, hth, hm⟩ := stepOneWith_runOut A hstep ho
-  have hw := runTree_dord A tid _ tree _ st c' hr
+  have hw := runTree_cohOrd A tid _ tree _ st c' hr
   obtain ⟨hp, hv⟩ := finishInstr_relKey hth
   have hcoh : o.thread.views.coh = c'.views.coh := by have := congrArg Views.coh hv; exact this
   refine ⟨fun l => ?_, by rw [hm]; exact hw.mem, fun ts h1 h2 w hw' => ?_⟩
@@ -110,7 +162,7 @@ theorem stepOneWith_dord {t : Thread I} {mem : Memory} {outs : List (Except Stri
     simp only [Views.getCoh, hcoh] at this ⊢
     exact this
   · rw [hp] at h2
-    exact (hw.prom ts h1 h2).2 w hw'
+    exact hw.prom ts h1 h2 w hw'
 
 /-- **A certified thread has no dead promise** (under any certification
 semantics): every outstanding promise is above the thread's coherence view
@@ -174,8 +226,8 @@ theorem Inv2Core.core1_mem {I : ISA} {Λ : Scc.Sem.Layout} {R : SpawnRec} {P : I
     noProm1 := hnp }
 
 /-- **`EnvCJ` survives binding `d`.** -/
-theorem envCJ_cons {cw : TermRun.Word} {env : TermRun.Env} (h : EnvCJ cw env) (ty : Ty) (ws : List TermRun.Word) :
-    EnvCJ cw (("d", ty, ws) :: env) := by
+theorem envCJ_cons {cw : TermRun.Word} {env : TermRun.Env} (h : EnvCJ lbs cw env) (ty : Ty) (ws : List TermRun.Word) :
+    EnvCJ lbs cw (("d", ty, ws) :: env) := by
   simpa [EnvCJ, TermRun.evalAt, TermRun.lookupE, List.find?_cons] using h
 
 /-- A list of at most one element containing `k` is `[k]`. -/
@@ -193,8 +245,8 @@ variable {Q : WakeRel} {D : WSide Q.ι} {μ : Marks} {Λ : Scc.Sem.Layout} {arch
 
 section Rows
 
-variable (hC : WCompat Q D μ Λ arch) (hx : WCompatX Q D) (hwf : Λ.WF)
-  (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
+variable (hC : WCompat lbs Q D μ Λ arch) (hx : WCompatX Q D) (hwf : Λ.WF)
+  (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
   (hex : SrcSem.mainExit s = []) (hns : abi.atSys t1.st = false)
   {outs : List (Except String (Outcome isa))} {o : Outcome isa}
   (hso : stepOne Arch.tso t1 1 t.1.mem = some outs) (ho : .ok o ∈ outs)
@@ -234,7 +286,7 @@ theorem post_store {kr : Kraken.StoreKind} {A : BitVec 64} {V : Val} {s' : isa.S
   subst hwa
   obtain ⟨a', hcT, hcTa, hcTo⟩ := hC.cT w
   rw [hC.cwv w, hC.lbl w] at hva
-  obtain ⟨-, x0, hx0, hA⟩ := hva
+  obtain ⟨-, x0, hx0, hA⟩ := Scc.Sem.RefRep.exact_iff.mp hva
   rw [hcTa] at hx0; cases hx0
   have hA' : A = BitVec.ofNat 64 a' := by
     apply BitVec.eq_of_toNat_eq
@@ -289,7 +341,7 @@ theorem post_store {kr : Kraken.StoreKind} {A : BitVec 64} {V : Val} {s' : isa.S
     rw [hs] at h1
     exact hC.ownCov w _ L v h1
   have hpt1 : ∀ (vs : WeakMem.VState) (mem' : Memory) (sm' : WeakMem.Memory), o.thread.prom.Nodup →
-      PT1 D w mem' sm' o.thread (afterStore s1 vs []) := by
+      PT1 lbs D w mem' sm' o.thread (afterStore s1 vs []) := by
     intro vs mem' sm' hnd
     refine ⟨hwi, hstk, h.pt1.2.2.1, .inr (.inr (.inr (.inl rfl))), fun hp => ?_, fun _ => envCJ_cons hcj _ _,
       by simp [afterStore], fun k hk => by simp [afterStore] at hk, hnd⟩

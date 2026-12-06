@@ -34,6 +34,8 @@ import Spike.Lib.X64HelloHatA
 import Spike.Lib.X64HelloTi2HatO
 import Spike.Lib.X64HelloW2Weak
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloH1A
 
 open CoreLang CoreTerm
@@ -59,6 +61,7 @@ open Scc.Sem.X64 (pcOf abi codeLabel)
 
 /-! ## The open premises at one ghost -/
 
+variable (lbs) in
 /-- **`h1`'s open premises at one ghost of the box, at any start level** (`R`, `F`, `J1`, `tp`) with the callee's
 take, inside the level `W`, its fence's extra `X`, the clone's extra `Wc`, under `ms`, for the source `p`, the
 placement `lbl`, the box's label `l` at `b` with the slice's words `ws`, the arena `ar`; the start's level at main's
@@ -70,14 +73,14 @@ structure H1GAHG (L : RuntimeLayout) (W X : FragS isa) (Wc : Frag isa)
     (J1 : AS → Ctl → Prop) (tp : UInt64) :
     Prop where
   /-- `HMidPAH.wcWf`. -/
-  wcWf : WcMainWH (fun s c => W s c []) (fun _ _ => False) L.exe L.endPc R F F (tpXa (ms []) tp) J1 (QBH l b ws)
+  wcWf : WcMainWH (fun s c => W s c []) (fun _ _ => False) L.exe L.endPc R F F (tpXa (ms []) tp) J1 (QBH lbs l b ws)
   /-- `HMidPAH.res`. -/
   res : ∀ g : Ret0.AllocTcb.G × Ctl, g.1.ra = (L.lab ".Lwc_main.x1").toBitVec →
     ∀ nd, ReserveW (fun s c => W s c []) (fun _ _ => False) L.exe L.endPc (rARH R)
       (fun m => F m ∧ CallerCells R (-136) (-40) 8 m ∧ ResCtxH L.lab R
-        (rNH (tpXa (ms []) tp) L.lab R J1 (QBH l b ws) .call).J g m) ⟨g.1, 0#64, g.2⟩ nd
+        (rNH (tpXa (ms []) tp) L.lab R J1 (QBH lbs l b ws) .call).J g m) ⟨g.1, 0#64, g.2⟩ nd
   /-- `HMidPAH.tcb`. -/
-  tcb : ∀ c0 sl me cA fr, MidG (QBH l b ws) c0 cA ∧ FrMGH J1 fr sl me →
+  tcb : ∀ c0 sl me cA fr, MidG (QBH lbs l b ws) c0 cA ∧ FrMGH J1 fr sl me →
     ∀ g : Ret0.AllocTcb.G, g.ra = (L.lab x24L).toBitVec →
     ∀ nd, TcbWG (fun s c => W s c []) (fun _ _ => False) L.exe L.endPc (R.callee (-136) (-184) 8)
       (fun mm => F mm ∧ CallerCells R (-136) (-184) 8 mm ∧
@@ -95,7 +98,7 @@ structure H1GAHG (L : RuntimeLayout) (W X : FragS isa) (Wc : Frag isa)
     ∀ m', F m' → Mem.loadInt m'.dmem (tH L.lab + 56#64) 8 = none
   /-- `HMidPAH.wcl`. -/
   wcl : ∀ s c sl me cA fr, At L.exe L.endPc R F (wcNSH L.lab c (tH L.lab) (kOf L.lab) sl me cA fr) s c →
-    SpawnSrcH l ws c → cA.toNat = b → FrMGH J1 fr sl me → StackM (r1Of L.lab) s.st.1 → W s c [] ∧ Wc s c
+    SpawnSrcH lbs l ws c → cA.toNat = b → FrMGH J1 fr sl me → StackM (r1Of L.lab) s.st.1 → W s c [] ∧ Wc s c
   /-- `HMidPAH.hi96`. -/
   hi96 : R.hi ≤ 96
   /-- `HMidPAH.fcl`. -/
@@ -106,9 +109,9 @@ structure H1GAHG (L : RuntimeLayout) (W X : FragS isa) (Wc : Frag isa)
   hR8 : R.lo % 8 = 0 ∧ R.hi % 8 = 0
   /-- The level lift from the start's level `V` at main's frame, at a state writing off the arena (`hti_HOX`'s /
   `hti_HOX`'s `hWX`). -/
-  hWX : ∀ c0 cA, MidG (QBH l b ws) c0 cA → ∀ s c, V c0 s c → Spike.Lib.X64.HelloW2.OffW ar s → W s c [] ∧ X s c []
+  hWX : ∀ c0 cA, MidG (QBH lbs l b ws) c0 cA → ∀ s c, V c0 s c → Spike.Lib.X64.HelloW2.OffW ar s → W s c [] ∧ X s c []
   /-- `c0` placed at main's slots, the box's cell's, main's id's and the slice's (`hti_HOX`'s `hpl`). -/
-  hpl : ∀ c0 sl me cA fr, MidG (QBH l b ws) c0 cA ∧ FrMGH J1 fr sl me → ∀ s : State,
+  hpl : ∀ c0 sl me cA fr, MidG (QBH lbs l b ws) c0 cA ∧ FrMGH J1 fr sl me → ∀ s : State,
     SlotPH R b me.toNat s.st.1 ∧ SlotSlH R sl.1.toNat sl.2.2.1.toNat sl.2.2.2.toNat s.st.1 →
     Spike.Lib.X64ConsumerS.PlacedSE L.Λ lbl s c0 []
   /-- `F` inside the runtime's frame (`hti_HOX`'s `hFr`). -/
@@ -126,13 +129,14 @@ structure H1GAHG (L : RuntimeLayout) (W X : FragS isa) (Wc : Frag isa)
     Spike.Lib.X64.Rt.TakeOkA (ms []) F L.exe L.endPc (R'.callee (-48 - 0) (-200) 8) F'
       (Ret0.tiTake (tiQ (tH L.lab) c0 g) g')
 
+variable (lbs) in
 /-- **`H1GAHG` at `WSHX`** (the start's level at `ownGHXW`, main's and the worker's TCB words owned; `hti_HOX`'s
 premises): `WSHX`'s parameters `a`, `ar`, `Dt`, `Cw`, `Ctx`, `lsize`, `frM`. -/
 abbrev H1GAHX (L : RuntimeLayout) (W X : FragS isa) (Wc : Frag isa)
     (ms : List TermRun.Frame → MemSide isa) (p : Prog) (lbl : Lbl) (l : WeakMem.AllocLabel) (b : Nat)
     (ws : List TermRun.Word) (a : BitVec 64) (ar : Arena) (Dt Cw : State → Prop) (Ctx : FragS isa) (lsize : Lsize)
     (frM : Ctl → TermRun.Frame) (R : Region) (F : MachineData → Prop) (J1 : AS → Ctl → Prop) (tp : UInt64) : Prop :=
-  H1GAHG L W X Wc ms p lbl l b ws ar
+  H1GAHG lbs L W X Wc ms p lbl l b ws ar
     (fun c0 => WSHX L a ar p Dt Cw Ctx lbl lsize (frM c0) (X0TH L (L.lab siteL))) R F J1 tp
 
 /-- **`HMidPAH` from `H1GAHX`** (AArch64 `hMidPAH_of` at `WSHX`, the callee's `ti` by `hti_HOX`): the worker's TCB
@@ -162,8 +166,8 @@ theorem hMidPAH_ofX {L : RuntimeLayout} {W X : FragS isa} {Wc : Frag isa}
       (⟨L.lockA, 8⟩ : Loc) ≠ ar.ctrLoc)
     (hoffX : ¬ (ar.heap ≤ L.nextA.toNat ∧ L.nextA.toNat < ar.heap + 16 * ar.cells) ∧
       (⟨L.nextA, 8⟩ : Loc) ≠ ar.ctrLoc)
-    (hB : BoxPureH L F0 n R F J1 tp) (hG : H1GAHX L W X Wc ms p lbl l b ws a ar Dt Cw Ctx lsize frM R F J1 tp) :
-    HMidPAH L W X Wc ms p lbl Cl l b ws R F J1 tp := by
+    (hB : BoxPureH L F0 n R F J1 tp) (hG : H1GAHX lbs L W X Wc ms p lbl l b ws a ar Dt Cw Ctx lsize frM R F J1 tp) :
+    HMidPAH lbs L W X Wc ms p lbl Cl l b ws R F J1 tp := by
   obtain ⟨-, -, -, hRlo, hhi, hbase, -⟩ := hB
   exact ⟨hG.wcWf, hG.res, hG.tcb, hG.resA, hG.hdrA, hG.tcbA, hG.tid, hG.hi96, hG.fcl, hG.fcg,
     Spike.Lib.X64HelloTi2HatO.hti_HOX hp hlo hlab hsite hΛ hcl hCl hG.hWX hs hW hro sctl_midQBH hG.hpl hG.hFr hmF

@@ -206,7 +206,7 @@ omit hw in
 theorem wpW_stlr_prepaid {P : Params} {A : Arch} {tid : Nat} {cl' : Prop} {c : Config isa} {r : Res}
     {g : Ghost} (rF : Nat → Res) (t : Thread isa)
     (hW : WorldW P g) (ht : c.threads[tid]? = some t) (hF : FrameW P t.st) (hpre : Prepaid P r)
-    (hts : ∃ ts ∈ t.prom, c.mem.get? ts = some ⟨P.Fl, 1#128, tid⟩)
+    (hts : ∃ ts ∈ t.prom, c.mem.get? ts = some ⟨P.Fl, 1#128, tid, none⟩)
     (E : Erase (setRes rF tid r) g (fun _ => True) c) (hM : c.MachInv)
     (huniq : ∀ ts ∈ t.prom, ts ∈ g.pend → ∀ ts' ∈ t.prom, ts' ∈ g.pend → ts' = ts) :
     (EvTree.store .rel false P.Fl 1#128 fun _ => .done (goto t.st t.st.st.1 ((layout mpWriter).addrOf 4))).EraseWPRD
@@ -217,7 +217,7 @@ theorem wpW_stlr_prepaid {P : Params} {A : Arch} {tid : Nat} {cl' : Prop} {c : C
   refine EvTree.eraseWPRD_store_pendOrDead hn ?_ ?_
   · -- the pending fulfilment
     intro cx' tw _ hev hpd
-    have hget : c.mem.get? tw = some ⟨P.Fl, 1#128, tid⟩ ∧ tw ∈ t.prom ∧ cx'.mem = c.mem := by
+    have hget : c.mem.get? tw = some ⟨P.Fl, 1#128, tid, none⟩ ∧ tw ∈ t.prom ∧ cx'.mem = c.mem := by
       rcases hev.cases with ⟨hm', htw, hg⟩ | ⟨-, rfl⟩
       · exact ⟨hg, htw, hm'⟩
       · exact absurd (E.pend_le hpd) (Nat.not_succ_le_self _)
@@ -257,7 +257,7 @@ theorem wpW_stlr_prepaid {P : Params} {A : Arch} {tid : Nat} {cl' : Prop} {c : C
     refine ⟨ts, ?_, _, writeSuccs_get? hc hget, ?_⟩
     · rw [hev.prom]
       exact (List.mem_erase_of_ne fun he => Nat.not_succ_le_self _ (htw ▸ he ▸ hle)).mpr hts
-    · rcases (mem_writeSuccs A tid).mp hc with ⟨_, _, _, _, _, _, _, _, heq⟩ | ⟨_, heq⟩
+    · rcases (mem_writeSuccs A tid).mp hc with ⟨_, _, _, _, _, _, _, hwdv, _, heq⟩ | ⟨_, heq⟩
       · exfalso
         rw [heq] at hm'
         have := congrArg Memory.last hm'
@@ -374,7 +374,10 @@ theorem mp_prepay {P : Params} {A : Arch} {tid : Nat} (hL : MpLocs P) (hA : A.pl
   obtain ⟨hph, hx3⟩ := hph
   rw [Memory.get?_append_last] at hw'
   obtain rfl := Option.some.inj hw'
-  obtain ⟨wl, wv, wt⟩ := w
+  obtain ⟨wl, wv, wt, Option.none⟩ := w
+  have hwd0 := Thread.RelFulfilsLive.dev_none hrel (Memory.get?_append_last _ _)
+  simp only at hwd0
+  subst hwd0
   simp only at hwl hwv
   rw [hx3, one_128] at hwv
   subst hwl hwv
@@ -394,12 +397,12 @@ theorem mp_prepay {P : Params} {A : Arch} {tid : Nat} (hL : MpLocs P) (hA : A.pl
     exact absurd h0 (by decide)
   have hpos : 0 < (r.wr P.Fl).q := hown.2.2.2
   obtain ⟨R, r', hres, hR0, hGB, hD', hWq', hFq'⟩ := release_split_mp hL hown hvw
-  have hR : (g.rel P.Fl).P 1#128 (c.mem.append ⟨P.Fl, 1#128, tid⟩).1 (c.mem.last + 1) R := by
+  have hR : (g.rel P.Fl).P 1#128 (c.mem.append ⟨P.Fl, 1#128, tid, Option.none⟩).1 (c.mem.last + 1) R := by
     rw [hW.1]; exact fun _ => hGB
   obtain ⟨ss, hss, hprod⟩ := Erase.slotsFor E hR
   have hres' : r'.op (Res.prod (ss.map (·.res))) = r.addW P.Fl (1#128, c.mem.last + 1) := by
     rw [hprod]; exact hres
-  have E' := Erase.prepay_exempt (w := ⟨P.Fl, 1#128, wt⟩) E ht trivial (ss := ss) (r' := r')
+  have E' := Erase.prepay_exempt (w := ⟨P.Fl, 1#128, wt, Option.none⟩) E ht trivial (ss := ss) (r' := r')
     (by rw [setRes_self]; exact hpos) hss (by rw [setRes_self]; exact hres')
   rw [setRes_setRes] at E'
   have hgle : g.Le (prepayGhost g P.Fl (c.mem.last + 1) ss) :=

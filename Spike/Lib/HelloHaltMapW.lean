@@ -27,6 +27,8 @@ import Spike.Lib.HelloProgress
 import Spike.Lib.WakeLabMapped
 import Spike.Lib.A64WakeEndOff
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloHaltMapW
 
 open CoreLang CoreTerm
@@ -76,11 +78,11 @@ variable {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.A64.Out} {Λ0 : 
 
 /-- **`hhalt1` at the placed instance's worker side** (`HelloAssemblyI`'s premise at `Z := ZI`, any `G0`, `P`,
 `hseg`). -/
-theorem hhalt1_I (G0 : ιH hp i → Loc → Val → Prop) (P X : ιH hp i → FragS isaLSE2)
-    (hseg : ∀ w, SegTCSX (fun s c fs => NNH (LH hp i).exe (endH hp i) s ∧ ZI hp i w s c fs) (X w) helloSrc
-      (SRH hp i w).lbl (fun _ => Spike.Lib.HelloMsW.msWH (LH hp i) (GH hp i G0) (SRH hp i) w) (P w)
+theorem hhalt1_I (G0 : ιH lbs hp i → Loc → Val → Prop) (P X : ιH lbs hp i → FragS isaLSE2)
+    (hseg : ∀ w, SegTCSX (fun s c fs => NNH (LH hp i).exe (endH hp i) s ∧ ZI lbs hp i w s c fs) (X w) helloSrc
+      (SRH lbs hp i w).lbl (fun _ => Spike.Lib.HelloMsW.msWH (LH hp i) (GH lbs hp i G0) (SRH lbs hp i) w) (P w)
       (fun _ _ _ => False)) :
-    ∀ w s c fs, (DH hp i G0 P (ZI hp i) X hseg).Wi w s c fs → abi.atSys s = true → (isaLSE2.exec s).isSome :=
+    ∀ w s c fs, (DH lbs hp i G0 P (ZI lbs hp i) X hseg).Wi w s c fs → abi.atSys s = true → (isaLSE2.exec s).isSome :=
   haveI := (LH hp i).valid
   hhalt1_DR rfl
 

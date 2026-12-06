@@ -1,0 +1,4 @@
+CoreLang.Wd : Type
+CoreLang.Wd.bits : CoreLang.Wd → Nat
+CoreLang.Wd.lanes : CoreLang.Wd → Nat
+  := fun w => 64 / w.bits

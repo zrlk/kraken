@@ -29,6 +29,8 @@ import Spike.Lib.X64HelloStep1D
 import Spike.Lib.X64HelloPostAb
 import Spike.Lib.X64HelloOwn1
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloStep1Sys
 
 open CoreLang CoreTerm
@@ -47,10 +49,11 @@ open Spike.Lib.X64HelloOwn1 (Own1H)
 
 /-! ## The premises -/
 
+variable (lbs) in
 /-- **A `write(2, …)` of the worker has at most its length out** (from the
 kernel-side relation's bytes-out link, KRHE). -/
 def WrOk2 (Q : WakeRel) (D : WSideH Q.ι) (Λ : Scc.Sem.Layout) : Prop :=
-  ∀ w t s t0 t1 s0 s1 ts tp sp oc buf n, PartsH Q D Λ w t s t0 t1 s0 s1 ts tp sp oc → abi.atSys t1.st = true →
+  ∀ w t s t0 t1 s0 s1 ts tp sp oc buf n, PartsH lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc → abi.atSys t1.st = true →
     callOf abi t1 = some (.write 2 buf n) → t.2.wr 1 ≤ n
 
 /-- **The abort-write phase's `exit_group` is at an abort site**
@@ -59,10 +62,11 @@ def AbExit {ι : Type} (D : WSideH ι) (μ : Marks) (AbW : isa.State → Prop) :
   ∀ w s c fs v, D.Wi w s c fs → AbW s → abi.atSys s = true →
     decode abi.nrs (abi.nr s) (abi.arg s) = some (.exitGroup v) → ∃ k a, μ.abortAt k = some a ∧ pcOf s = a
 
+variable (lbs) in
 /-- **`print`'s `write` to fd 1 keeps `Post`** (the emit step's system call). -/
 def Write1StepP (Q : WakeRel) (D : WSideH Q.ι) (μ : Marks) (Λ : Scc.Sem.Layout) (arch : WeakMem.Arch) : Prop :=
-  ∀ w t s t0 t1 s0 s1 ts tp sp oc es t' (p : Pick) buf n, PartsH Q D Λ w t s t0 t1 s0 s1 ts tp sp oc →
-    X64HelloStep1.PrivAt Λ t → PrintPh (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1 → SrcSem.mainExit s = [] →
+  ∀ w t s t0 t1 s0 s1 ts tp sp oc es t' (p : Pick) buf n, PartsH lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc →
+    X64HelloStep1.PrivAt Λ t → PrintPh lbs (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1 → SrcSem.mainExit s = [] →
     abi.atSys t1.st = true →
     callOf abi t1 = some (.write 1 buf n) → (machine (kernel 2)).Step μ 1 t es t' →
     sysStep abi Arch.tso 1 t p = some (es, t') → CertAfter abi Arch.tso μ 1 t' →
@@ -70,7 +74,7 @@ def Write1StepP (Q : WakeRel) (D : WSideH Q.ι) (μ : Marks) (Λ : Scc.Sem.Layou
 
 variable {arch : WeakMem.Arch} {Λ : Scc.Sem.Layout} {Q : WakeRel} {μ : Marks} {D : WSideH Q.ι}
   {M : X64WakeM0.MSide Q.ι} {AbW : isa.State → Prop} {hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0}
-  {hem : NoWrite D} {w : Q.ι} {t : Cfg} {s : TermRun.Cfg} {t0 t1 : Thread isa} {s0 s1 : TermRun.TTh}
+  {hem : NoWrite lbs D} {w : Q.ι} {t : Cfg} {s : TermRun.Cfg} {t0 t1 : Thread isa} {s0 s1 : TermRun.TTh}
   {ts : Nat → Option Nat} {tp sp : List Nat} {oc : Option (Nat × Nat)} {r0 r1 : Q.ι → Range}
 
 /-! ## The kernel relation -/
@@ -89,7 +93,7 @@ theorem post_exitedH (hKR : Q.KR = KRHE D r0 r1) {t : Cfg} {s : TermRun.Cfg} (hp
 /-- **`KrW` at `KRHE`** after a step of the worker setting its slot running
 or keeping the kernel state (`krh_frame1`, `krh_set1_run`), with the link at
 the new count from a `write` to another descriptor (`WrOth`). -/
-theorem krW_krhe (hKR : Q.KR = KRHE D r0 r1) (h : PartsH Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
+theorem krW_krhe (hKR : Q.KR = KRHE D r0 r1) (h : PartsH lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
     {t1' : Thread isa} {mem' : Memory} {s1' : TermRun.TTh} {k' : KState}
     (hk : k' = t.2 ∨ ∃ m, k' = t.2.set 1 (.run m)) (hL : 0 < k'.wr 1 → WrOth t1' (k'.wr 1)) :
     KrW Q D w t s t1' mem' s1' k' := by
@@ -110,7 +114,7 @@ theorem krW_krhe (hKR : Q.KR = KRHE D r0 r1) (h : PartsH Q D Λ w t s t0 t1 s0 s
 
 /-- **`WrOk2` at `KRHE`**: mid-`write(2, …)` the link is `WrOth` at its
 length. -/
-theorem wrOk2_of (hKR : Q.KR = KRHE D r0 r1) : WrOk2 Q D Λ := by
+theorem wrOk2_of (hKR : Q.KR = KRHE D r0 r1) : WrOk2 lbs Q D Λ := by
   intro w t s t0 t1 s0 s1 ts tp sp oc buf n h _ hc
   have hk := h.kr
   rw [hKR] at hk
@@ -158,8 +162,8 @@ theorem outL_sysRow {p : Prog} {lbl : WeakMem.AllocLabel → Option Nat} {ms : M
 /-- **At a system call of the worker other than `exit` and `write(1, …)`
 the row is `Out.sys`**, after a frame run (the twin of `X64WakeW1.sys_rows`):
 the `texit` row is at `exit`, the frame and fence rows run an instruction. -/
-theorem sys_rowsH (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hms : ∀ w fs, D.ms w fs = D.ms w [])
-    (h : PartsH Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hat : abi.atSys t1.st = true) {call : Call}
+theorem sys_rowsH (hC : HelloCompat lbs Q D M μ Λ arch AbW hcw hem) (hms : ∀ w fs, D.ms w fs = D.ms w [])
+    (h : PartsH lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hat : abi.atSys t1.st = true) {call : Call}
     (hc : callOf abi t1 = some call) (hnx : call ≠ .exit) (hn1 : ∀ buf n, call ≠ .write 1 buf n) :
     ∃ c₁ fs₁, FrameRun helloSrc (Ctl.of s1, s1.stack) (c₁, fs₁) ∧
       ∀ s' ∈ certSuccs abi t1.st call, ∃ c', LocalRun helloSrc c₁ c' ∧ D.Wi w s' c' fs₁ := by
@@ -191,8 +195,8 @@ theorem sys_rowsH (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hms : ∀ w f
 
 section Calls
 
-variable (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hms : ∀ w fs, D.ms w fs = D.ms w [])
-  (h : PartsH Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hown : Own1H Q D Λ) (hex : SrcSem.mainExit s = [])
+variable (hC : HelloCompat lbs Q D M μ Λ arch AbW hcw hem) (hms : ∀ w fs, D.ms w fs = D.ms w [])
+  (h : PartsH lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hown : Own1H Q D Λ) (hex : SrcSem.mainExit s = [])
   (hat : abi.atSys t1.st = true)
 include hC hms h hown hex hat
 
@@ -323,9 +327,9 @@ the print phase keep `Post`, given `print`'s `write` to fd 1
 (`Write1StepP`) and the abort path's `exit_group` at an abort site
 (`AbExit`); the bytes out of its `write(2, …)` by `wrOk2_of`; `hms` (`rfl`
 at `X64HelloAssemblyI.DH`), `hown`, `hKR` (`rfl` at `helloQ`). -/
-theorem sysStepP_of (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hms : ∀ w fs, D.ms w fs = D.ms w [])
+theorem sysStepP_of (hC : HelloCompat lbs Q D M μ Λ arch AbW hcw hem) (hms : ∀ w fs, D.ms w fs = D.ms w [])
     (hown : Own1H Q D Λ) (hKR : Q.KR = KRHE D r0 r1) (hAbX : AbExit D μ AbW)
-    (hw1 : Write1StepP Q D μ Λ arch) : SysStepP Q D μ Λ arch := by
+    (hw1 : Write1StepP lbs Q D μ Λ arch) : SysStepP lbs Q D μ Λ arch := by
   intro w t s t0 t1 s0 s1 ts tp sp oc es t' p h hpk hP hnt hex hst hs hca
   have ht1 : t.1.threads[1]? = some t1 := by rw [h.th]; rfl
   obtain ⟨hat, call, hc⟩ := X64WakeW1.sysStep_ready ht1 hs

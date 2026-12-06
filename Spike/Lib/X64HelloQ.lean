@@ -33,12 +33,15 @@ import Spike.Lib.X64HelloW1Print
 import Spike.Lib.X64HelloWriteK
 import Spike.Lib.X64HelloKRE
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloQ
 
 open Kraken.Promising Kraken.Promising.X64 Scc.Sem
 open Spike.Lib Spike.Lib.X64WakeA64 Spike.Lib.Inv2Core Spike.Lib.HelloProt Spike.Lib.WorkerSrc
 open Spike.Lib.X64HelloW1 (WSideH PT1h)
 
+variable (lbs) in
 /-- **hello's relation data**: the pinned fields fixed, the rest given. -/
 def helloQ (arch : WeakMem.Arch) (R1 : Cfg → TermRun.Cfg → Prop) (ι : Type) (SR : ι → SpawnRec)
     (cT : ι → Loc) (cS : ι → WeakMem.Address) (pT : ι → Loc) (P : ι → Inv2Params isa)
@@ -52,8 +55,8 @@ def helloQ (arch : WeakMem.Arch) (R1 : Cfg → TermRun.Cfg → Prop) (ι : Type)
   P := P
   G := G
   own w i s fs := if i = 0 then (M.ms w).own s else (D.ms w fs).own s
-  PT0 := X64WakeM0.PT0 M
-  PT1 := X64HelloEmitPh.PT1hE D
+  PT0 := X64WakeM0.PT0 lbs M
+  PT1 := X64HelloEmitPh.PT1hE lbs D
   KR := X64HelloKRE.KRHE D r0 r1
   atUnpk := X64WakeW1.atUnpk
   atTexit := X64WakeW1.atTexit
@@ -66,34 +69,34 @@ variable {arch : WeakMem.Arch} {R1 : Cfg → TermRun.Cfg → Prop} {ι : Type} {
   {r0 r1 : ι → Range}
 
 /-- The pinned fields of `helloQ`, each `rfl`. -/
-theorem hPT0 : (helloQ arch R1 ι SR cT cS pT P G passT M D r0 r1).PT0 = X64WakeM0.PT0 M := rfl
+theorem hPT0 : (helloQ lbs arch R1 ι SR cT cS pT P G passT M D r0 r1).PT0 = X64WakeM0.PT0 lbs M := rfl
 /-- **`WCompatH.ownCov`** at `helloQ`: the worker's owned words are its side's, in its cover set when the
 side's are (`hcov`). -/
 theorem ownCov (hcov : ∀ w s fs L v, (L, v) ∈ (D.ms w fs).own s → (P w).cov 1 L) :
-    ∀ w s fs L v, (L, v) ∈ (helloQ arch R1 ι SR cT cS pT P G passT M D r0 r1).own w 1 s fs →
-    ((helloQ arch R1 ι SR cT cS pT P G passT M D r0 r1).P w).cov 1 L := hcov
+    ∀ w s fs L v, (L, v) ∈ (helloQ lbs arch R1 ι SR cT cS pT P G passT M D r0 r1).own w 1 s fs →
+    ((helloQ lbs arch R1 ι SR cT cS pT P G passT M D r0 r1).P w).cov 1 L := hcov
 
 /-- **`WCompatH.ownDisj`** at `helloQ`: main's owned words are its side's, the worker's its side's, disjoint
 when the sides' are (`hdisj`). -/
 theorem ownDisj (hdisj : ∀ w s0 s fs L v v', (L, v) ∈ (M.ms w).own s0 → (L, v') ∈ (D.ms w fs).own s → False) :
     ∀ w s0 fs0 s fs L v v',
-    (L, v) ∈ (helloQ arch R1 ι SR cT cS pT P G passT M D r0 r1).own w 0 s0 fs0 →
-    (L, v') ∈ (helloQ arch R1 ι SR cT cS pT P G passT M D r0 r1).own w 1 s fs → False :=
+    (L, v) ∈ (helloQ lbs arch R1 ι SR cT cS pT P G passT M D r0 r1).own w 0 s0 fs0 →
+    (L, v') ∈ (helloQ lbs arch R1 ι SR cT cS pT P G passT M D r0 r1).own w 1 s fs → False :=
   fun w s0 _ s fs L v v' h0 h1 => hdisj w s0 s fs L v v' h0 h1
 
 /-- **The owned words read off the sides**: thread `0`'s are main's side's, thread `1`'s the worker's. -/
 theorem own_zero (w : ι) (s : isa.State) (fs : List TermRun.Frame) :
-    (helloQ arch R1 ι SR cT cS pT P G passT M D r0 r1).own w 0 s fs = (M.ms w).own s := rfl
+    (helloQ lbs arch R1 ι SR cT cS pT P G passT M D r0 r1).own w 0 s fs = (M.ms w).own s := rfl
 
 /-- See `own_zero`. -/
 theorem own_one (w : ι) (s : isa.State) (fs : List TermRun.Frame) :
-    (helloQ arch R1 ι SR cT cS pT P G passT M D r0 r1).own w 1 s fs = (D.ms w fs).own s := rfl
+    (helloQ lbs arch R1 ι SR cT cS pT P G passT M D r0 r1).own w 1 s fs = (D.ms w fs).own s := rfl
 
 /-- **The owned words are wake's self words** `wakeOwnXW T W` when main's side owns `T`'s word alone and the
 worker's side `W`'s (`X64HelloSpawnR.spawn_RH`'s `post_startH`; at the instance `X64HelloAssemblyI.own_QH`). -/
 theorem own_XW {T W : BitVec 64} (h0 : ∀ w s, (M.ms w).own s = [(⟨T, 8⟩, T.setWidth 128)])
     (h1 : ∀ w s fs, (D.ms w fs).own s = [(⟨W, 8⟩, W.setWidth 128)]) :
-    (helloQ arch R1 ι SR cT cS pT P G passT M D r0 r1).own = X64WakeOwnX.wakeOwnXW T W := by
+    (helloQ lbs arch R1 ι SR cT cS pT P G passT M D r0 r1).own = X64WakeOwnX.wakeOwnXW T W := by
   funext w i s fs
   show (if i = 0 then (M.ms w).own s else (D.ms w fs).own s) =
     if i = 0 then [(⟨T, 8⟩, T.setWidth 128)] else [(⟨W, 8⟩, W.setWidth 128)]
@@ -103,10 +106,10 @@ theorem own_XW {T W : BitVec 64} (h0 : ∀ w s, (M.ms w).own s = [(⟨T, 8⟩, T
 
 /-- **`WCompatH.pt0`** at `helloQ`: main's `PT0` does not read the memories
 (`X64WakeM0.PT0.mem`). -/
-theorem pt0 : ∀ w tm sm t0 s0 tm' sm', (helloQ arch R1 ι SR cT cS pT P G passT M D r0 r1).PT0 w tm sm t0 s0 →
-    X64WakeW1.W1Mem ((helloQ arch R1 ι SR cT cS pT P G passT M D r0 r1).P w)
-      ((helloQ arch R1 ι SR cT cS pT P G passT M D r0 r1).C w).cS tm sm tm' sm' →
-    (helloQ arch R1 ι SR cT cS pT P G passT M D r0 r1).PT0 w tm' sm' t0 s0 :=
+theorem pt0 : ∀ w tm sm t0 s0 tm' sm', (helloQ lbs arch R1 ι SR cT cS pT P G passT M D r0 r1).PT0 w tm sm t0 s0 →
+    X64WakeW1.W1Mem ((helloQ lbs arch R1 ι SR cT cS pT P G passT M D r0 r1).P w)
+      ((helloQ lbs arch R1 ι SR cT cS pT P G passT M D r0 r1).C w).cS tm sm tm' sm' →
+    (helloQ lbs arch R1 ι SR cT cS pT P G passT M D r0 r1).PT0 w tm' sm' t0 s0 :=
   fun _ _ _ _ _ _ _ h _ => h
 
 end Rfl

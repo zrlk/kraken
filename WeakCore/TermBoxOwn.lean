@@ -17,10 +17,10 @@ open CoreLang CoreTerm CoreTyping TermRun TermClose TermTv TermSound TermMem Ter
 open WeakMem (Msg Memory Address VState Ts Arch AllocLabel)
 
 theorem alloc_push0 (η : TEnv) (s : Ty) (l : AllocLabel) : Alloc (η.push0 s) l ↔ Alloc η l := by
-  simp [Alloc, TEnv.push0, TEnv.ins, TEnv.insR]
+  simp [Alloc, TEnv.push0, TEnv.ins, TEnv.insR, TEnv.DevL]
 
 theorem alloc_unsee (η : TEnv) (l : AllocLabel) : Alloc η.unsee l ↔ Alloc η l := by
-  simp [Alloc, TEnv.unsee]
+  simp [Alloc, TEnv.unsee, TEnv.DevL]
 
 theorem allNV_of_labsV {Q : AllocLabel → Ts → Prop} {L : AllocLabel → Prop} (f : ∀ l v, Q l v → L l)
     {ws : List Word} (h : LabsV Q ws) : AllNV L ws :=
@@ -148,6 +148,7 @@ theorem projNV_useA {p : Prog} {g : G} {ρ : Nat → Nat} {η : TEnv} {σs : Lis
     obtain ⟨-, hWp, -⟩ := (hpr r hr).2 hpa
     exact allNV_wle hWp (AllNV.mono hL1 (vr_boxPayT hE.2.1 hrb hsig hv x B (by simp [hw]) hB))
 
+set_option maxHeartbeats 400000 in
 /-- **A typed thread's writes name `L`** (`TermWOK`), for any `L` containing the labels `η`
 allocates and the labels of `η`'s box payloads. -/
 theorem termWOK_cut {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh} {ρ : Nat → Nat}
@@ -232,7 +233,7 @@ theorem newBoxOwn_of :
   have hm : MemInv (gOf p k arch c i) (CE η2) (stOf c.mem c.pairs th) := by rw [hce0]; exact hm0
   have hL1 : ∀ l, Alloc η2 l → LOwn Eg i l := by
     intro l h cl hcl hpf
-    rcases h with ⟨c1, h⟩ | ⟨B, h⟩
+    rcases h with ⟨c1, h⟩ | ⟨B, h⟩ | h | h
     · have h' : (Cut Eg i S0).sto l = some c1 := by rw [← hce2]; exact h
       obtain ⟨e, ho⟩ := cutSto_some.1 h'
       rw [hcl] at e; cases e
@@ -241,6 +242,11 @@ theorem newBoxOwn_of :
       · rw [hpf] at hf; cases hf
     · have h' : (Cut Eg i S0).box l = some B := by rw [← hce2]; exact h
       rw [hbs l B h'] at hcl; cases hcl
+    · have hd : (Cut Eg i S0).DevL l := by rw [← hce2]; exact h
+      rw [(X.inv.devFree l hd).1] at hcl; cases hcl
+    · have hcd : l < (Cut Eg i S0).prog.length := by rw [← hce2]; exact h
+      have hEg : Eg.prog = p := (show (CE η2).prog = (Cut Eg i S0).prog by rw [hce0]; rfl).symm.trans hE2.1
+      rw [(X.inv.codeFree.2 l (by rw [← hEg]; exact hcd)).1] at hcl; cases hcl
   have hw := termWOK_cut hT2.1 hi2.1 hE2 htv2 hm hL1
   have hpa : PromAbove (stOf r.1 r.2.1 r.2.2) := by
     have h1 := TermTyped.certified_promAboveSt X.cert X.e3
@@ -248,7 +254,7 @@ theorem newBoxOwn_of :
     exact h1
   have hwr := tstep_wrV X.hr hw hm.2.2.1 hpa
   intro l B hf hB' w hwB a g e
-  have hbt := Z.2.2.1.2.2.2.2.2.2.2.2.2.1.2.1 l B hB'
+  have hbt := Z.2.2.1.2.2.2.2.2.2.2.2.2.1.2.1.1 l B hB'
   obtain ⟨o, ho⟩ := List.mem_iff_getElem?.1 hwB
   obtain ⟨t, -, ⟨m, hmt, hml, hmv, -⟩, hns, -⟩ := hbt.2 o w ho
   rcases hwr t m hmt hns with ⟨hold, hnp⟩ | hnv
@@ -300,15 +306,24 @@ theorem payOwnT_of :
     rintro l hl ⟨j, hj, -, e⟩
     obtain ⟨h1, h2, -⟩ := X.inv.fresh i th X.hth j hj
     subst e
-    rcases hl with ⟨c1, hc⟩ | ⟨B, hB⟩
+    rcases hl with ⟨c1, hc⟩ | ⟨B, hB⟩ | hd | hcd
     · have e := h1.symm.trans hc
       cases e
     · have e := h2.symm.trans hB
       cases e
+    · obtain ⟨S', -, -, hm', -⟩ := X.inv.thr i th X.hth
+      exact FreshLP.notDev hm'.2.2.2.1 j hd
+    · obtain ⟨Sx, hREx, -⟩ := X.inv.thr i th X.hth
+      obtain ⟨ρx, ηx, cxx, Rfx, Rsx, hcex, hEOx, -⟩ := hREx
+      have hEg : Eg.prog = p := (show (CE ηx).prog = (Cut Eg i Sx).prog by rw [hcex]; rfl).symm.trans hEOx.1
+      rw [hEg] at hcd
+      have := Nat.le_trans X.inv.codeFree.1 (Nat.le_trans (Nat.le_add_right _ _) (TermRun.le_freshLabel c.lbase c.n i j))
+      exact absurd (Nat.lt_of_lt_of_le hcd this) (Nat.lt_irrefl _)
   have hpf0 : ∀ a, (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c').pfr a = none → Eg.pfr a = none := by
     intro a h
-    rcases G.2.2.2.2.1 a with e | ⟨h0, f, e, -⟩ | ⟨-, h0, -⟩
+    rcases G.2.2.2.2.1 a with e | ⟨h0, f, e, -⟩ | ⟨-, h0, -⟩ | ⟨-, -, h0, -⟩
     · rw [← e]; exact h
+    · exact h0
     · exact h0
     · exact h0
   intro l B hB w hwB a g e cl hcl hpf

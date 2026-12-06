@@ -1,0 +1,4 @@
+module Main
+import Print
+def main(u : Unit) : Int =
+  ret 0

@@ -1,0 +1,26 @@
+CoreLang.Ty : Type
+CoreTerm.Decl : Type
+CoreTerm.Decl.arg : CoreTerm.Decl → String
+CoreTerm.Decl.argTy : CoreTerm.Decl → CoreLang.Ty
+CoreTerm.Decl.body : CoreTerm.Decl → CoreTerm.Expr
+CoreTerm.Decl.name : CoreTerm.Decl → String
+CoreTerm.Prog : Type
+CoreTerm.Ty.wordsClosed : CoreLang.Ty → Option Nat
+CoreTerm.cellsDecl : CoreTerm.Prog → CoreTerm.Decl → List (String × CoreLang.Ty) → Except String Nat
+  := fun p d tbl => do
+  let ws ←
+    List.mapM
+        (fun x =>
+          match x with
+          | (x, t) =>
+            match CoreTerm.Ty.wordsClosed t with
+            | some w => pure (x, w)
+            | none => throw (toString d.name ++ toString ": a restricted function's binders must have a fixed width"))
+        ((d.arg, d.argTy) :: tbl)
+  pure
+      (1 +
+        CoreTerm.frameCells ws (CoreTerm.declCells p) (CoreTerm.codeCellsOf ((d.arg, d.argTy) :: tbl)) d.name [d.arg]
+          d.body)
+CoreTerm.codeCellsOf : List (String × CoreLang.Ty) → CoreTerm.At → Nat
+CoreTerm.declCells : CoreTerm.Prog → String → Nat
+CoreTerm.frameCells : List (String × Nat) → (String → Nat) → (CoreTerm.At → Nat) → String → List String → CoreTerm.Expr → Nat

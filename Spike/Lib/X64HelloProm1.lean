@@ -41,6 +41,8 @@ import Spike.Lib.X64HelloStep1D
 import Spike.Lib.X64WakeW1Prom
 import Spike.Lib.X64HelloOwn1
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloProm1
 
 open CoreLang CoreTerm
@@ -65,16 +67,17 @@ section Phase
 
 variable {ι : Type} {D : WSideH ι} {w : ι}
 
+variable (lbs) in
 /-- **The worker's phases**: the print phase at a print-phase term, or the
 store phase. -/
 abbrev PhH (D : WSideH ι) (w : ι) (s1 : TermRun.TTh) : Prop :=
-  (PrintPh (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1 ∧ X64HelloW1.PTermH s1) ∨ StorePh (D.cw w) s1
+  (PrintPh lbs (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1 ∧ X64HelloW1.PTermH s1) ∨ StorePh lbs (D.cw w) s1
 
 /-- **A frame run from a phase** ends in a phase, past the store point iff
 its start is. -/
-theorem phase_endH {cS : WeakMem.Address} (hcv : (D.cw w).val = .loc cS 0) {s1 : TermRun.TTh} (hph : PhH D w s1)
+theorem phase_endH {cS : WeakMem.Address} (hcv : (D.cw w).val = .loc cS 0) {s1 : TermRun.TTh} (hph : PhH lbs D w s1)
     {q' : Ctl × List TermRun.Frame} (hr : FrameRun helloSrc (Ctl.of s1, s1.stack) q') :
-    PhH D w (atQ s1 q') ∧ (WPass (atQ s1 q') ↔ WPass s1) := by
+    PhH lbs D w (atQ s1 q') ∧ (WPass (atQ s1 q') ↔ WPass s1) := by
   obtain ⟨h1, -, h3⟩ := phase_frameRun hcv hr rfl rfl (hph.imp_left And.left)
   refine ⟨?_, h3⟩
   rcases h1 with hP' | hS'
@@ -92,7 +95,7 @@ theorem ctl_atQ {s1 : TermRun.TTh} {q' : Ctl × List TermRun.Frame}
 
 /-- **The rows excluded in a phase**: a `let` of an operation print-phase
 terms do not bind, other than a store and an `unpark`. -/
-theorem exclH {s1 : TermRun.TTh} {c₁ : Ctl} {fs₁ : List TermRun.Frame} (hE : PhH D w (atQ s1 (c₁, fs₁)))
+theorem exclH {s1 : TermRun.TTh} {c₁ : Ctl} {fs₁ : List TermRun.Frame} (hE : PhH lbs D w (atQ s1 (c₁, fs₁)))
     {x : String} {op : Op} {e : Expr} (ht : c₁.term = .let_ x op e) (hop : okOp op = false)
     (hns : ∀ a b o, op ≠ .store true a b o) (hnu : ∀ a, op ≠ .ext .unpark a) : False := by
   rcases hE with ⟨-, hT⟩ | ⟨-, hw, -⟩
@@ -115,22 +118,23 @@ section NoEmitPh
 
 variable {l : WeakMem.AllocLabel} {n m : Nat} {cw : TermRun.Word} {cS : WeakMem.Address}
 
+variable (lbs) in
 /-- **An `emit` ahead**: in the print phase with no frame run to `print`'s
 return (`NoEmit`), i.e. a byte's load and `emit` still to come. -/
 def EmitAhead (l : WeakMem.AllocLabel) (n m : Nat) (cw : TermRun.Word) (s1 : TermRun.TTh) : Prop :=
-  PrintPh l n m cw s1 ∧ ¬ X64HelloW1.NoEmit cw s1
+  PrintPh lbs l n m cw s1 ∧ ¬ X64HelloW1.NoEmit lbs cw s1
 
 /-- **The dichotomy**: in the print phase, an `emit` ahead or none. -/
-theorem emitAhead_or_noEmit {s1 : TermRun.TTh} (h : PrintPh l n m cw s1) :
-    EmitAhead l n m cw s1 ∨ X64HelloW1.NoEmit cw s1 := by
-  by_cases hN : X64HelloW1.NoEmit cw s1
+theorem emitAhead_or_noEmit {s1 : TermRun.TTh} (h : PrintPh lbs l n m cw s1) :
+    EmitAhead lbs l n m cw s1 ∨ X64HelloW1.NoEmit lbs cw s1 := by
+  by_cases hN : X64HelloW1.NoEmit lbs cw s1
   · exact .inr hN
   · exact .inl ⟨h, hN⟩
 
 /-- **A `ret` in the print phase** is `print`'s `ret ()`, on its call's
 frame. -/
-theorem ret_of_printPh {s1 : TermRun.TTh} {a : At} (h : PrintPh l n m cw s1) (ht : s1.term = .ret a) :
-    a = .unit ∧ ∃ w0 w1 w2 w4 : TermRun.Word, w4.val = X64WakeW1.mainTidW ∧
+theorem ret_of_printPh {s1 : TermRun.TTh} {a : At} (h : PrintPh lbs l n m cw s1) (ht : s1.term = .ret a) :
+    a = .unit ∧ ∃ w0 w1 w2 w4 : TermRun.Word, w4.val = X64WakeW1.mainTidW lbs ∧
       s1.stack = [X64HelloW1.uFrame w0 w1 w2 cw w4] := by
   obtain ⟨w0, w1, w2, w4, hj, -, -, -, -, ⟨-, hr⟩ | ⟨hst, a', hr, ha⟩⟩ := h
   · rcases X64HelloW1.localRunS_cases hr with he | ⟨c₁, hl⟩
@@ -158,8 +162,8 @@ theorem ret_of_printPh {s1 : TermRun.TTh} {a : At} (h : PrintPh l n m cw s1) (ht
 `print`'s return, so its start has no `emit` ahead (the only step out of
 the print phase is the return, `printPh_frameStep`). -/
 theorem noEmit_of_leave {q q' : Ctl × List TermRun.Frame} (hr : FrameRun helloSrc q q') :
-    ∀ {s1 : TermRun.TTh}, Ctl.of s1 = q.1 → s1.stack = q.2 → PrintPh l n m cw s1 →
-      ¬ PrintPh l n m cw (atQ s1 q') → X64HelloW1.NoEmit cw s1 := by
+    ∀ {s1 : TermRun.TTh}, Ctl.of s1 = q.1 → s1.stack = q.2 → PrintPh lbs l n m cw s1 →
+      ¬ PrintPh lbs l n m cw (atQ s1 q') → X64HelloW1.NoEmit lbs cw s1 := by
   induction hr with
   | refl q =>
     intro s1 hc hst hP hP'
@@ -178,7 +182,7 @@ theorem noEmit_of_leave {q q' : Ctl × List TermRun.Frame} (hr : FrameRun helloS
       simp only at hh
       subst hh
       rfl
-    by_cases hP₁ : PrintPh l n m cw (atQ s1 q₁)
+    by_cases hP₁ : PrintPh lbs l n m cw (atQ s1 q₁)
     · obtain ⟨w0, w1, w2, w4, env, hj, hN⟩ := ih hc₁ rfl hP₁ hP'
       rw [hc₁] at hN
       exact ⟨w0, w1, w2, w4, env, hj, .step hs hN⟩
@@ -200,8 +204,8 @@ theorem noEmit_of_leave {q q' : Ctl × List TermRun.Frame} (hr : FrameRun helloS
 /-- **An `emit` ahead is kept by a frame run** (it stays in the print phase
 by the passage `noEmit_of_leave`; no `emit` ahead at its end would give
 none at its start). -/
-theorem emitAhead_frameRun {s1 : TermRun.TTh} (h : EmitAhead l n m cw s1) {q' : Ctl × List TermRun.Frame}
-    (hr : FrameRun helloSrc (Ctl.of s1, s1.stack) q') : EmitAhead l n m cw (atQ s1 q') := by
+theorem emitAhead_frameRun {s1 : TermRun.TTh} (h : EmitAhead lbs l n m cw s1) {q' : Ctl × List TermRun.Frame}
+    (hr : FrameRun helloSrc (Ctl.of s1, s1.stack) q') : EmitAhead lbs l n m cw (atQ s1 q') := by
   refine ⟨Classical.byContradiction fun hP' => h.2 (noEmit_of_leave hr rfl rfl h.1 hP'), ?_⟩
   rintro ⟨w0, w1, w2, w4, env, hj, hN⟩
   rw [ctl_atQ hr] at hN
@@ -229,13 +233,14 @@ theorem bufV_push {l : WeakMem.AllocLabel} {m S : Nat} {cw : TermRun.Word} {sm :
 
 /-! ## The certification run's invariant -/
 
+variable (lbs) in
 /-- **The certification run's invariant** at the ghost record `w`: the
 worker's state in `Wi` at a source thread in a phase, the messages not
 promised and the initial values `G` values, the promises in memory, the
 worker's cover, and its owned words (as wake's `X64WakeW1.CInv`) reading as
 their values, none of them the flag word or a runtime write's target. -/
 structure CInvH (Q : WakeRel) (D : WSideH Q.ι) (w : Q.ι) (x : Thread isa × Memory) : Prop where
-  wi : ∃ s1 : TermRun.TTh, D.Wi w x.1.st (Ctl.of s1) s1.stack ∧ PhH D w s1
+  wi : ∃ s1 : TermRun.TTh, D.Wi w x.1.st (Ctl.of s1) s1.stack ∧ PhH lbs D w s1
   msgs : MsgsExcept (fun m => Q.G w m.loc m.val) x.1.prom x.2
   init : ∀ l, Q.G w l (x.2.initVal l)
   le : ∀ p ∈ x.1.prom, p ≤ x.2.last
@@ -243,6 +248,7 @@ structure CInvH (Q : WakeRel) (D : WSideH Q.ι) (w : Q.ι) (x : Thread isa × Me
   own : ∀ st fs, ExtRows.OwnOk (Q.own w 1 st fs) x.2 x.1.prom
   offW : ∀ st fs L v, (L, v) ∈ Q.own w 1 st fs → L ≠ (Q.C w).cT ∧ ∀ fs', ¬ (D.ms w fs').mp L true
 
+variable (lbs) in
 /-- **One certification step's shape**: from a source thread `s1` to `s1'`
 (in `Wi` in a phase; past a frame run from `s1`, at its end or with its end
 in the store phase), memory and promises kept with the store point, or a
@@ -251,26 +257,26 @@ the worker's owned words: off `cT` keeping the store point, at `cT` from
 before it to past it. -/
 abbrev ShapeH (Q : WakeRel) (D : WSideH Q.ι) (Λ : Scc.Sem.Layout) (w : Q.ι) (s1 : TermRun.TTh)
     (x y : Thread isa × Memory) : Prop :=
-  ∃ s1' : TermRun.TTh, D.Wi w y.1.st (Ctl.of s1') s1'.stack ∧ PhH D w s1' ∧
-    (∃ q', FrameRun helloSrc (Ctl.of s1, s1.stack) q' ∧ (s1' = atQ s1 q' ∨ StorePh (D.cw w) (atQ s1 q'))) ∧
+  ∃ s1' : TermRun.TTh, D.Wi w y.1.st (Ctl.of s1') s1'.stack ∧ PhH lbs D w s1' ∧
+    (∃ q', FrameRun helloSrc (Ctl.of s1, s1.stack) q' ∧ (s1' = atQ s1 q' ∨ StorePh lbs (D.cw w) (atQ s1 q'))) ∧
     ((y.2 = x.2 ∧ y.1.prom = x.1.prom ∧ (WPass s1' ↔ WPass s1)) ∨
-     ∃ L V, Good Q Λ w ⟨L, V, 1⟩ ∧ (∀ st fs v, (L, v) ∉ Q.own w 1 st fs) ∧
-       ((y.2 = (x.2.append ⟨L, V, 1⟩).1 ∧ y.1.prom = x.1.prom) ∨
-        (∃ q ∈ x.1.prom, x.2.get? q = some ⟨L, V, 1⟩ ∧ y.2 = x.2 ∧ y.1.prom = x.1.prom.erase q)) ∧
+     ∃ L V, Good Q Λ w ⟨L, V, 1, none⟩ ∧ (∀ st fs v, (L, v) ∉ Q.own w 1 st fs) ∧
+       ((y.2 = (x.2.append ⟨L, V, 1, none⟩).1 ∧ y.1.prom = x.1.prom) ∨
+        (∃ q ∈ x.1.prom, x.2.get? q = some ⟨L, V, 1, none⟩ ∧ y.2 = x.2 ∧ y.1.prom = x.1.prom.erase q)) ∧
        (L ≠ (Q.C w).cT → (WPass s1' ↔ WPass s1)) ∧ (L = (Q.C w).cT → ¬ WPass s1 ∧ WPass s1'))
 
 variable {arch : WeakMem.Arch} {Λ : Scc.Sem.Layout} {Q : WakeRel} {μ : Marks} {D : WSideH Q.ι}
   {M : X64WakeM0.MSide Q.ι} {AbW : isa.State → Prop} {hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0}
-  {hem : NoWrite D} {w : Q.ι}
+  {hem : NoWrite lbs D} {w : Q.ι}
 
 /-- **One certification step of the worker from `CInvH`, by the
 frame-aware rows** (`X64WakeW1.cstep_shape`; the source worker's frame run
 first, `phase_endH`), from any source thread `s1` in `Wi` in a phase. -/
-theorem cstep_shapeH (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hms : ∀ w fs, D.ms w fs = D.ms w [])
+theorem cstep_shapeH (hC : HelloCompat lbs Q D M μ Λ arch AbW hcw hem) (hms : ∀ w fs, D.ms w fs = D.ms w [])
     (hcTin : InLabel (Q.SR w).lbl (Q.SR w).lsize (Q.C w).cT) {k : KState} {x y : Thread isa × Memory}
-    {s1 : TermRun.TTh} (hwi : D.Wi w x.1.st (Ctl.of s1) s1.stack) (hph : PhH D w s1)
-    (hq : CInvH Q D w x) (hs : ThreadStepC Arch.tso (certSem abi Arch.tso μ k 1) 1 x y) :
-    ShapeH Q D Λ w s1 x y := by
+    {s1 : TermRun.TTh} (hwi : D.Wi w x.1.st (Ctl.of s1) s1.stack) (hph : PhH lbs D w s1)
+    (hq : CInvH lbs Q D w x) (hs : ThreadStepC Arch.tso (certSem abi Arch.tso μ k 1) 1 x y) :
+    ShapeH lbs Q D Λ w s1 x y := by
   obtain ⟨outs, o, hso, ho, rfl⟩ := hs
   have hC2 := hC.2.1
   have hx := hC.2.2.1
@@ -281,7 +287,7 @@ theorem cstep_shapeH (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hms : ∀ 
   have hO : ∀ fs s, (D.ms w fs).own s = Q.own w 1 s [] := fun fs s => by
     rw [hms w fs]; exact hC2.own w s
   have hmpG : ∀ fs a V, (D.ms w fs).mp (wordLoc a) true → Q.G w (wordLoc a) V → V.toNat < 2 ^ 64 →
-      Good Q Λ w ⟨wordLoc a, V, 1⟩ ∧ wordLoc a ≠ (Q.C w).cT ∧ ∀ st fs' v, (wordLoc a, v) ∉ Q.own w 1 st fs' := by
+      Good Q Λ w ⟨wordLoc a, V, 1, none⟩ ∧ wordLoc a ≠ (Q.C w).cT ∧ ∀ st fs' v, (wordLoc a, v) ∉ Q.own w 1 st fs' := by
     intro fs a V hmp hG hf
     have hno : ∀ st fs' v, (wordLoc a, v) ∉ Q.own w 1 st fs' := fun st fs' v hv => (hq.offW st fs' _ v hv).2 fs hmp
     rw [hms w fs] at hmp
@@ -290,8 +296,8 @@ theorem cstep_shapeH (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hms : ∀ 
     exact ⟨⟨hf1, hin, hG, rfl, hf, fun e => absurd e hne⟩, hne, hno⟩
   have hnext : ∀ {st : isa.State} {q' : Ctl × List TermRun.Frame},
       FrameRun helloSrc (Ctl.of s1, s1.stack) q' → D.Wi w st q'.1 q'.2 →
-      ∃ s1' : TermRun.TTh, D.Wi w st (Ctl.of s1') s1'.stack ∧ PhH D w s1' ∧
-        (∃ q', FrameRun helloSrc (Ctl.of s1, s1.stack) q' ∧ (s1' = atQ s1 q' ∨ StorePh (D.cw w) (atQ s1 q'))) ∧
+      ∃ s1' : TermRun.TTh, D.Wi w st (Ctl.of s1') s1'.stack ∧ PhH lbs D w s1' ∧
+        (∃ q', FrameRun helloSrc (Ctl.of s1, s1.stack) q' ∧ (s1' = atQ s1 q' ∨ StorePh lbs (D.cw w) (atQ s1 q'))) ∧
         (WPass s1' ↔ WPass s1) := by
     intro st q' hr hX
     obtain ⟨hph', hpi⟩ := phase_endH hcv hph hr
@@ -299,7 +305,7 @@ theorem cstep_shapeH (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hms : ∀ 
     rw [ctl_atQ hr]; exact hX
   have hkeep : ∀ {q' : Ctl × List TermRun.Frame}, FrameRun helloSrc (Ctl.of s1, s1.stack) q' →
       D.Wi w o.thread.st q'.1 q'.2 → o.mem = x.2 → o.thread.prom = x.1.prom →
-      ShapeH Q D Λ w s1 x (o.thread, o.mem) := fun hr hX hm hp =>
+      ShapeH lbs Q D Λ w s1 x (o.thread, o.mem) := fun hr hX hm hp =>
     let ⟨s1', hw', hph', hR, hpi⟩ := hnext hr hX
     ⟨s1', hw', hph', hR, .inl ⟨hm, hp, hpi⟩⟩
   have hsx : abi.atSys x.1.st = true → ∀ tr, isa.exec x.1.st = some tr → ∃ m, tr = .fault m :=
@@ -308,7 +314,7 @@ theorem cstep_shapeH (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hms : ∀ 
   · rw [certSem_step_of_not_site hsite hat] at hso
     have hOutL : ∀ (c₁ : Ctl) (fs₁ : List TermRun.Frame), FrameRun helloSrc (Ctl.of s1, s1.stack) (c₁, fs₁) →
         OutL helloSrc (D.lbl w) (D.ms w fs₁) (fun s c => D.Wi w s c fs₁) x.1.st c₁ →
-        ShapeH Q D Λ w s1 x (o.thread, o.mem) := by
+        ShapeH lbs Q D Λ w s1 x (o.thread, o.mem) := by
       intro c₁ fs₁ hr₁ hl
       obtain ⟨hE, hpi₁⟩ := phase_endH hcv hph hr₁
       cases hl with
@@ -335,7 +341,7 @@ theorem cstep_shapeH (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hms : ∀ 
             · rw [hw'] at ht; simp [wkUnpark] at ht
             · rw [hw'] at ht; cases ht
           obtain rfl : fs₁ = [] := hS.1
-          have hcj : EnvCJ (D.cw w) c₁.env := hS.2.2
+          have hcj : EnvCJ lbs (D.cw w) c₁.env := hS.2.2
           have hnp : ¬ WPass s1 := fun hp => by
             obtain ⟨-, h' | h'⟩ := hpi₁.mpr hp <;>
               (change c₁.term = _ at h'; rw [hst] at h'; simp [wkStore, wkUnpark] at h')
@@ -353,7 +359,7 @@ theorem cstep_shapeH (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hms : ∀ 
               (Q.C w).cS.offset < (Q.SR w).lsize (Q.C w).cS.label := hC2.cT w
           have hlbl : D.lbl w = (Q.SR w).lbl := hC2.lbl w
           rw [hcv, hlbl] at hva
-          obtain ⟨-, x0, hx0, hA⟩ := hva
+          obtain ⟨-, x0, hx0, hA⟩ := Scc.Sem.RefRep.exact_iff.mp hva
           rw [hcTa] at hx0; cases hx0
           have hA' : A = BitVec.ofNat 64 a' := by
             apply BitVec.eq_of_toNat_eq
@@ -370,7 +376,7 @@ theorem cstep_shapeH (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hms : ∀ 
           subst hV
           have he' : isa.exec x.1.st = some (.store kr false (wordLoc a') 1 fun _ => .done s') := he
           obtain ⟨hst', hc⟩ := stepOne_store_cases Arch.tso he' hso ho hq.le
-          have hgood : Good Q Λ w ⟨wordLoc a', 1, 1⟩ :=
+          have hgood : Good Q Λ w ⟨wordLoc a', 1, 1, none⟩ :=
             ⟨by rw [← hcT]; exact hC2.cTfoot w, by rw [← hcT]; exact hC2.cTin w, by rw [← hcT]; exact hx.Gc w,
               rfl, show (1 : Val).toNat < 2 ^ 64 by decide, fun _ => rfl⟩
           refine ⟨atQ s1 (⟨wkUnpark, ("d", .unit, []) :: c₁.env, none⟩, []),
@@ -486,7 +492,7 @@ theorem cstep_shapeH (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hms : ∀ 
           · rw [hw'] at ht; simp [wkStore] at ht
           · exact hw'
           · rw [hw'] at ht; cases ht
-        have hcj : EnvCJ (D.cw w) c₁.env := hS.2.2
+        have hcj : EnvCJ lbs (D.cw w) c₁.env := hS.2.2
         have hpast : WPass s1 := hpi₁.mp ⟨hS.1, .inl hst⟩
         rw [hst] at ht
         simp only [wkUnpark, Expr.let_.injEq] at ht
@@ -518,7 +524,7 @@ theorem cstep_shapeH (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hms : ∀ 
   · have hsx' := hsx hat
     have hOutL : ∀ (c₁ : Ctl) (fs₁ : List TermRun.Frame), FrameRun helloSrc (Ctl.of s1, s1.stack) (c₁, fs₁) →
         OutL helloSrc (D.lbl w) (D.ms w fs₁) (fun s c => D.Wi w s c fs₁) x.1.st c₁ →
-        ShapeH Q D Λ w s1 x (o.thread, o.mem) := by
+        ShapeH lbs Q D Λ w s1 x (o.thread, o.mem) := by
       intro c₁ fs₁ hr₁ hl
       cases hl with
       | out r =>
@@ -574,18 +580,18 @@ theorem cstep_shapeH (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hms : ∀ 
 /-- **One certification step of the worker from `CInvH`** (`X64WakeW1.cstep`):
 it lands in `CInvH`, every promise it fulfils is of a `Good` message, and
 it lowers the count of promises of `cT` by no more than it lowers `passB`. -/
-theorem cstepH (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hms : ∀ w fs, D.ms w fs = D.ms w [])
+theorem cstepH (hC : HelloCompat lbs Q D M μ Λ arch AbW hcw hem) (hms : ∀ w fs, D.ms w fs = D.ms w [])
     (hcTin : InLabel (Q.SR w).lbl (Q.SR w).lsize (Q.C w).cT) {k : KState} {x y : Thread isa × Memory}
-    (hq : CInvH Q D w x) (hs : ThreadStepC Arch.tso (certSem abi Arch.tso μ k 1) 1 x y) :
-    CInvH Q D w y ∧ (∀ p ∈ x.1.prom, p ∉ y.1.prom → ∀ m, x.2.get? p = some m → Good Q Λ w m) ∧
+    (hq : CInvH lbs Q D w x) (hs : ThreadStepC Arch.tso (certSem abi Arch.tso μ k 1) 1 x y) :
+    CInvH lbs Q D w y ∧ (∀ p ∈ x.1.prom, p ∉ y.1.prom → ∀ m, x.2.get? p = some m → Good Q Λ w m) ∧
       cntT (Q.C w).cT x + passB Q w y ≤ cntT (Q.C w).cT y + passB Q w x := by
   obtain ⟨c, hwi, hph⟩ := hq.wi
   obtain ⟨c', hwi', hph', -, hcase⟩ := cstep_shapeH (Λ := Λ) hC hms hcTin hwi hph hq hs
   have hB0 : ∀ {z : Thread isa × Memory} {sz : TermRun.TTh}, D.Wi w z.1.st (Ctl.of sz) sz.stack →
-      PhH D w sz → WPass sz → passB Q w z = 0 :=
+      PhH lbs D w sz → WPass sz → passB Q w z = 0 :=
     fun h hz hp => by unfold passB; rw [ite_eq_left ((hC.1.pass w _ _ h (hz.imp_left And.left)).mpr hp)]
   have hB1 : ∀ {z : Thread isa × Memory} {sz : TermRun.TTh}, D.Wi w z.1.st (Ctl.of sz) sz.stack →
-      PhH D w sz → ¬ WPass sz → passB Q w z = 1 :=
+      PhH lbs D w sz → ¬ WPass sz → passB Q w z = 1 :=
     fun h hz hp => by
       unfold passB; rw [ite_eq_right fun h' => hp ((hC.1.pass w _ _ h (hz.imp_left And.left)).mp h')]
   have hBe : (WPass c' ↔ WPass c) → passB Q w y = passB Q w x := fun hi => by
@@ -665,33 +671,34 @@ theorem cstepH (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hms : ∀ w fs, 
 
 /-! ## The refutation: no certified promise with an `emit` ahead -/
 
+variable (lbs) in
 /-- **The certification run's invariant with an `emit` ahead**: `CInvH`, at
 a source thread in a phase with an `emit` ahead (so in the print phase,
 before the store point). -/
 def CInvE (Q : WakeRel) (D : WSideH Q.ι) (w : Q.ι) (x : Thread isa × Memory) : Prop :=
-  CInvH Q D w x ∧ ∃ s1 : TermRun.TTh, D.Wi w x.1.st (Ctl.of s1) s1.stack ∧ PhH D w s1 ∧
-    EmitAhead (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1
+  CInvH lbs Q D w x ∧ ∃ s1 : TermRun.TTh, D.Wi w x.1.st (Ctl.of s1) s1.stack ∧ PhH lbs D w s1 ∧
+    EmitAhead lbs (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1
 
 /-- **One certification step from `CInvE`** lands in `CInvE` and never
 lowers the count of promises of `cT`: the `emit` ahead is kept
 (`emitAhead_frameRun`; the store phase is not the print phase), so both ends
 are before the store point and `cstepH`'s bound has `passB = 1` on both
 sides. -/
-theorem cstepE (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hms : ∀ w fs, D.ms w fs = D.ms w [])
+theorem cstepE (hC : HelloCompat lbs Q D M μ Λ arch AbW hcw hem) (hms : ∀ w fs, D.ms w fs = D.ms w [])
     (hcTin : InLabel (Q.SR w).lbl (Q.SR w).lsize (Q.C w).cT) {k : KState} {x y : Thread isa × Memory}
-    (hq : CInvE Q D w x) (hs : ThreadStepC Arch.tso (certSem abi Arch.tso μ k 1) 1 x y) :
-    CInvE Q D w y ∧ cntT (Q.C w).cT x + 0 ≤ cntT (Q.C w).cT y + 0 := by
+    (hq : CInvE lbs Q D w x) (hs : ThreadStepC Arch.tso (certSem abi Arch.tso μ k 1) 1 x y) :
+    CInvE lbs Q D w y ∧ cntT (Q.C w).cT x + 0 ≤ cntT (Q.C w).cT y + 0 := by
   obtain ⟨hH, s1, hwi, hph, hE⟩ := hq
   obtain ⟨s1', hwi', hph', ⟨q', hr, hend⟩, -⟩ := cstep_shapeH (Λ := Λ) hC hms hcTin hwi hph hH hs
   have hE' := emitAhead_frameRun hE hr
-  have hE'' : EmitAhead (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1' := by
+  have hE'' : EmitAhead lbs (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1' := by
     rcases hend with rfl | hS
     · exact hE'
     · exact absurd hE'.1 (storePh_not_printPh hS (hC.1.cwv w))
   obtain ⟨hH', -, hb⟩ := cstepH (Λ := Λ) hC hms hcTin hH hs
   refine ⟨⟨hH', s1', hwi', hph', hE''⟩, ?_⟩
   have hB1 : ∀ {z : Thread isa × Memory} {sz : TermRun.TTh}, D.Wi w z.1.st (Ctl.of sz) sz.stack →
-      PhH D w sz → PrintPh (D.bufL w) (D.nB w) (D.mB w) (D.cw w) sz → passB Q w z = 1 :=
+      PhH lbs D w sz → PrintPh lbs (D.bufL w) (D.nB w) (D.mB w) (D.cw w) sz → passB Q w z = 1 :=
     fun h hz hP => by
       unfold passB
       rw [ite_eq_right fun h' => printPh_not_pass hP ((hC.1.pass w _ _ h (hz.imp_left And.left)).mp h')]
@@ -707,13 +714,13 @@ an `emit` ahead is kept by every certification step (`cstepE`), the count
 of promises of `cT` never drops, so the run never empties the promises
 (`certOkC_pot` with bound `0`). So the dichotomy `emitAhead_or_noEmit`
 leaves `NoEmit`. -/
-theorem noEmit_of_certOkC (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hms : ∀ w fs, D.ms w fs = D.ms w [])
+theorem noEmit_of_certOkC (hC : HelloCompat lbs Q D M μ Λ arch AbW hcw hem) (hms : ∀ w fs, D.ms w fs = D.ms w [])
     (hcTin : InLabel (Q.SR w).lbl (Q.SR w).lsize (Q.C w).cT) {k : KState} {t : Thread isa} {mem : Memory}
-    {s1 : TermRun.TTh} (hq : CInvH Q D w (t, mem)) (hwi : D.Wi w t.st (Ctl.of s1) s1.stack) (hph : PhH D w s1)
-    (hP : PrintPh (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1) (hcnt : 0 < cntT (Q.C w).cT (t, mem))
-    (hc : CertOkC Arch.tso (certSem abi Arch.tso μ k 1) 1 t mem) : X64HelloW1.NoEmit (D.cw w) s1 := by
+    {s1 : TermRun.TTh} (hq : CInvH lbs Q D w (t, mem)) (hwi : D.Wi w t.st (Ctl.of s1) s1.stack) (hph : PhH lbs D w s1)
+    (hP : PrintPh lbs (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1) (hcnt : 0 < cntT (Q.C w).cT (t, mem))
+    (hc : CertOkC Arch.tso (certSem abi Arch.tso μ k 1) 1 t mem) : X64HelloW1.NoEmit lbs (D.cw w) s1 := by
   rcases emitAhead_or_noEmit hP with hE | hN
-  · have h0 := certOkC_pot (P := CInvE Q D w) (cntT (Q.C w).cT) (fun _ => 0)
+  · have h0 := certOkC_pot (P := CInvE lbs Q D w) (cntT (Q.C w).cT) (fun _ => 0)
       (fun x hx' => by unfold cntT; rw [hx']; rfl) (fun x y hx' hs => cstepE hC hms hcTin hx' hs)
       ⟨hq, s1, hwi, hph, hE⟩ hc
     exact absurd h0 (Nat.not_le_of_lt hcnt)
@@ -740,15 +747,15 @@ theorem krW_prom {r0 r1 : Q.ι → Range} (hKR : Q.KR = X64HelloKRE.KRHE D r0 r1
     X64HelloKRE.lk_congr1 hkr.2 ht1 hs1 (Live.Sem.withThread_get_self ht1) hs1' hst hc hfs rfl⟩
 
 /-- `cT` is in the worker's labels. -/
-theorem cTinH (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hwf : Λ.WF)
-    (h : PartsH Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) : InLabel (Q.SR w).lbl (Q.SR w).lsize (Q.C w).cT := by
+theorem cTinH (hC : HelloCompat lbs Q D M μ Λ arch AbW hcw hem) (hwf : Λ.WF)
+    (h : PartsH lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) : InLabel (Q.SR w).lbl (Q.SR w).lsize (Q.C w).cT := by
   obtain ⟨a', hcT, hx', ho⟩ := hC.2.1.cT w
   rw [show (Q.C w).cT = wordLoc a' from hcT]; exact inLabel_wordLoc h.core.mem hwf hx' ho
 
 /-- **`CInvH` at the promising configuration** (the start of a certified
 promise's run). -/
-theorem cInvH_prom (hown : Own1H Q D Λ) (h : PartsH Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (m : Msg) :
-    CInvH Q D w (Live.Sem.promThread t1 t.1.mem m, (t.1.mem.append m).1) :=
+theorem cInvH_prom (hown : Own1H Q D Λ) (h : PartsH lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (m : Msg) :
+    CInvH lbs Q D w (Live.Sem.promThread t1 t.1.mem m, (t.1.mem.append m).1) :=
   { wi := ⟨s1, h.pt1.1, h.pt1.2.2.1.imp_left fun x => ⟨x.1, x.2.2.1⟩⟩
     msgs := msgsExcept_promise (Scc.Sem.MemInv.msgsExcept h.core.memInv _) m
     init := fun l => by
@@ -768,19 +775,19 @@ theorem cInvH_prom (hown : Own1H Q D Λ) (h : PartsH Q D Λ w t s t0 t1 s0 s1 ts
 /-- **A certified promise of the worker is `Good`, with the potential
 bound** (`X64WakeW1.prom_good`): from `CInvH` at the promising configuration,
 `cstepH` gives `StepG` and the bound (`certOkC_pot`). -/
-theorem prom_goodH (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hwf : Λ.WF) (hms : ∀ w fs, D.ms w fs = D.ms w [])
-    (hown : Own1H Q D Λ) (h : PartsH Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) {m : Msg}
+theorem prom_goodH (hC : HelloCompat lbs Q D M μ Λ arch AbW hcw hem) (hwf : Λ.WF) (hms : ∀ w fs, D.ms w fs = D.ms w [])
+    (hown : Own1H Q D Λ) (h : PartsH lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) {m : Msg}
     (hc : CertOkC Arch.tso (certSem abi Arch.tso μ t.2 1) 1 (Live.Sem.promThread t1 t.1.mem m)
       (t.1.mem.append m).1) :
     Good Q Λ w m ∧ cntT (Q.C w).cT (Live.Sem.promThread t1 t.1.mem m, (t.1.mem.append m).1) ≤
       passB Q w (Live.Sem.promThread t1 t.1.mem m, (t.1.mem.append m).1) := by
   have hcTin := cTinH hC hwf h
   have hq := cInvH_prom hown h m
-  have hG : StepG Arch.tso (certSem abi Arch.tso μ t.2 1) 1 (CInvH Q D w) (Good Q Λ w) :=
+  have hG : StepG Arch.tso (certSem abi Arch.tso μ t.2 1) 1 (CInvH lbs Q D w) (Good Q Λ w) :=
     fun x y hx' hs _ => ⟨(cstepH hC hms hcTin hx' hs).1, (cstepH hC hms hcTin hx' hs).2.1⟩
   refine ⟨certOkC_prom_good_cfg hG hq hc (p := t.1.mem.last + 1) (List.mem_append_right _ (List.mem_singleton.mpr rfl))
     (Scc.Sem.Memory.get?_append_new), ?_⟩
-  exact certOkC_pot (P := CInvH Q D w) (cntT (Q.C w).cT) (passB Q w)
+  exact certOkC_pot (P := CInvH lbs Q D w) (cntT (Q.C w).cT) (passB Q w)
     (fun x hx' => by unfold cntT; rw [hx']; rfl)
     (fun x y hx' hs => ⟨(cstepH hC hms hcTin hx' hs).1, (cstepH hC hms hcTin hx' hs).2.2⟩) hq hc
 
@@ -791,9 +798,9 @@ source stutters (`post_localH`); at `cT` it is the worker's `1` before its
 store with no `c` message yet, and the source worker promises `kc`
 (`prom_c_src`, certified through `print` by `certified_printPh` on the
 buffer fact `bufV_push`; `cProtS_prom`). -/
-theorem post_prom1H (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hwf : Λ.WF)
+theorem post_prom1H (hC : HelloCompat lbs Q D M μ Λ arch AbW hcw hem) (hwf : Λ.WF)
     (hms : ∀ w fs, D.ms w fs = D.ms w []) (hown : Own1H Q D Λ) {r0 r1 : Q.ι → Range}
-    (hKR : Q.KR = X64HelloKRE.KRHE D r0 r1) : PromStepP Q D μ Λ arch := by
+    (hKR : Q.KR = X64HelloKRE.KRHE D r0 r1) : PromStepP lbs Q D μ Λ arch := by
   intro w t s t0 t1 s0 s1 ts tp sp oc m h hP hex hwt hc
   have hC1 := hC.1
   have hC2 := hC.2.1
@@ -869,10 +876,14 @@ theorem post_prom1H (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hwf : Λ.WF
         cases hTc
     obtain ⟨a', hcT, hcTa, hcTo⟩ : ∃ a, (Q.C w).cT = wordLoc a ∧ wordAddr (Q.SR w).lbl (Q.C w).cS = some a ∧
         (Q.C w).cS.offset < (Q.SR w).lsize (Q.C w).cS.label := hC2.cT w
-    have hm : m = ⟨wordLoc a', 1, 1⟩ := by
-      obtain ⟨L, V, tid⟩ := m
-      simp only at hL hv hwt
-      rw [hL, hcT, hv, hwt]
+    -- a certified promise is untagged: the certification semantics has no device access
+    have hdev : m.dev = none := Spike.Lib.CertNoDev.certOkC_prom_untagged
+      (Spike.Lib.CertNoDev.soloExec_noDev abi Arch.tso μ t.2 1) hc
+      (List.mem_append_right _ (List.mem_singleton_self _)) Scc.Sem.Memory.get?_append_new
+    have hm : m = ⟨wordLoc a', 1, 1, none⟩ := by
+      obtain ⟨L, V, tid, dev⟩ := m
+      simp only at hL hv hwt hdev
+      rw [hL, hcT, hv, hwt, hdev]
     subst hm
     -- the source worker's promise of `kc`, certified through `print`
     obtain ⟨hT0', hS, hlink⟩ := (cProt_iff _ _ _).mp h.prot
@@ -886,7 +897,7 @@ theorem post_prom1H (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hwf : Λ.WF
     have hB' : BufV (D.bufL w) (D.mB w) (D.S w) (D.cw w) (s.mem.push ⟨(Q.C w).cS, .num 1, (Q.SR w).S - 1⟩) :=
       bufV_push hB (hC1.cwv w) rfl
     -- no `emit` ahead: the promise's certification passes `print`'s return
-    have hN' : X64HelloW1.NoEmit (D.cw w) s1 :=
+    have hN' : X64HelloW1.NoEmit lbs (D.cw w) s1 :=
       noEmit_of_certOkC hC hms (cTinH hC hwf h) (cInvH_prom hown h _) h.pt1.1 (.inl ⟨hP, hTm⟩) hP
         (by rw [hcntE]; exact Nat.succ_pos _) hc
     have hDS : D.S w = (Q.SR w).S := hC1.S w
@@ -906,8 +917,8 @@ theorem post_prom1H (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hwf : Λ.WF
       (m := ⟨(Q.C w).cS, .num 1, (Q.SR w).S - 1⟩) hcTa hcTo hvr true
     have hcore := core1_append h.core
       (own' := fun i => if i = 0 then Q.own w 0 t0.st s0.stack
-        else Q.own w 1 (Live.Sem.promThread t1 t.1.mem ⟨wordLoc a', 1, 1⟩).st s1'.stack)
-      (w := ⟨wordLoc a', 1, 1⟩) (t1' := Live.Sem.promThread t1 t.1.mem ⟨wordLoc a', 1, 1⟩)
+        else Q.own w 1 (Live.Sem.promThread t1 t.1.mem ⟨wordLoc a', 1, 1, none⟩).st s1'.stack)
+      (w := ⟨wordLoc a', 1, 1, none⟩) (t1' := Live.Sem.promThread t1 t.1.mem ⟨wordLoc a', 1, 1, none⟩)
       (sm' := s.mem.push ⟨(Q.C w).cS, .num 1, (Q.SR w).S - 1⟩) (s1' := s1')
       (ts' := fun k => if k = s.mem.size then some (t.1.mem.last + 1) else ts k)
       (tp' := tp ++ [t.1.mem.last + 1]) (sp' := sp ++ [s.mem.size])
@@ -935,8 +946,8 @@ theorem post_prom1H (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hwf : Λ.WF
       (Inv2Rely.scov_push h.core.scov1 (hC2.cSfrz w)) (X64WakeM0.ownOk_promise' (h.ownOk1 hown _ _) _)
       (h.ownDisj1 hown _ _) (h.ownCov1 hown _ _) hpr hnp
     -- the protocol at `oc = (Tc, kc)`
-    have hT' : CProtT (Q.SR w) (Q.C w) (some (t.1.mem.last + 1, s.mem.size)) (t.1.mem.append ⟨wordLoc a', 1, 1⟩).1
-        (Live.Sem.promThread t1 t.1.mem ⟨wordLoc a', 1, 1⟩)
+    have hT' : CProtT (Q.SR w) (Q.C w) (some (t.1.mem.last + 1, s.mem.size)) (t.1.mem.append ⟨wordLoc a', 1, 1, none⟩).1
+        (Live.Sem.promThread t1 t.1.mem ⟨wordLoc a', 1, 1, none⟩)
         (fun k => if k = s.mem.size then some (t.1.mem.last + 1) else ts k) (tp ++ [t.1.mem.last + 1]) :=
       { tmsg := fun k w' hk hTk hl => by
           by_cases hk' : k = t.1.mem.last + 1
@@ -956,8 +967,8 @@ theorem post_prom1H (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hwf : Λ.WF
           cases hoc'; exact List.mem_append_right _ (List.mem_singleton.mpr rfl) }
     have hS' := cProtS_prom (Tc := t.1.mem.last + 1) (tp' := tp ++ [t.1.mem.last + 1]) (sp' := sp ++ [s.mem.size])
       hS hSle hSpos (by rw [hC1.C w]; exact helloC_vs.1) (by rw [hC1.C w]; exact helloC_vs.2)
-    have hpt1 : PT1h D w (t.1.mem.append ⟨wordLoc a', 1, 1⟩).1 (s.mem.push ⟨(Q.C w).cS, .num 1, (Q.SR w).S - 1⟩)
-        (Live.Sem.promThread t1 t.1.mem ⟨wordLoc a', 1, 1⟩) s1' :=
+    have hpt1 : PT1h lbs D w (t.1.mem.append ⟨wordLoc a', 1, 1, none⟩).1 (s.mem.push ⟨(Q.C w).cS, .num 1, (Q.SR w).S - 1⟩)
+        (Live.Sem.promThread t1 t.1.mem ⟨wordLoc a', 1, 1, none⟩) s1' :=
       ⟨h.pt1.1, h.pt1.2.1, .inl ⟨hP, hB', hTm, .inr hN'⟩, by simp [s1', hs1p],
         fun k hk => by
           have hk' : k = s.mem.size := by simpa [s1', hs1p] using hk

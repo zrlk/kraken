@@ -204,7 +204,7 @@ the write `tw` is the location's new maximum, above the old `coh`, and joins
 the write set. -/
 theorem st_step {P : Params} {σ σ' : EStateX} (hc : Com P 1 σ) {p : BitVec 64} {v : Val} {b : Bool}
     (hs : (EW 1).step (.store .plain false p 8 v) σ b σ') :
-    Com P 1 σ' ∧ Tr σ σ' ∧ ∃ tw, σ'.r = σ.r.addW (nd p) (v, tw) ∧ σ'.snap.mem.get? tw = some ⟨nd p, v, 1⟩ ∧
+    Com P 1 σ' ∧ Tr σ σ' ∧ ∃ tw, σ'.r = σ.r.addW (nd p) (v, tw) ∧ σ'.snap.mem.get? tw = some ⟨nd p, v, 1, Option.none⟩ ∧
       σ.vs.getCoh (nd p) < tw ∧ tw ≤ σ'.vs.getCoh (nd p) ∧ tw ≤ σ'.vs.vwOld := by
   obtain ⟨c, tw, hanc, hws, hwb, hwv, -, ⟨_, -, hr⟩, -, -⟩ := step_storeFacts (pl := plan0) hs
   rw [plan0_after] at hr
@@ -285,7 +285,7 @@ theorem cas_step {P : Params} {w : Nat} {σ σ' : EStateX} (hc : Com P w σ) {op
     Com P w σ' ∧ Tr σ σ' ∧ ∃ tr, σ'.snap.mem.read? P.hd tr = some old ∧
       (∀ W wm, σ.snap.mem.get? W = some wm → wm.loc = P.hd → W ≤ σ.vs.getCoh P.hd → W ≤ tr) ∧
       ((op old = none ∧ σ'.r = σ.r) ∨
-        (∃ new tw C, op old = some new ∧ tr < tw ∧ σ'.snap.mem.get? tw = some ⟨P.hd, new, w⟩ ∧
+        (∃ new tw C, op old = some new ∧ tr < tw ∧ σ'.snap.mem.get? tw = some ⟨P.hd, new, w, Option.none⟩ ∧
           AtomicT σ'.snap.mem P.hd tr tw w ∧ σ.vs.getCoh P.hd < tw ∧ tw ≤ σ'.vs.getCoh P.hd ∧
           σ'.r = (σ.r.addW P.hd (new, tw)).op C ∧ σ.vs.vwOld < tw)) := by
   have hs' := envGCAdj_step_iff.mp hs

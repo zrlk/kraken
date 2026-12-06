@@ -9,7 +9,9 @@
 #   0 solo   every `solo`/`cert` module of tools/memory_caps.tsv that is not up to
 #            date is built alone (its imports first, in parallel), when
 #            MemAvailable >= MINAVAIL_GB; SOLO=0 skips this phase
-#   1 build  lake build $BUILD_TARGETS (incremental), LEAN_NUM_THREADS=1
+#   1 build  lake build $BUILD_TARGETS (incremental), BUILD_JOBS lean processes at
+#            once (LEAN_NUM_THREADS sets lake's job count; lakefile.toml gives each
+#            lean -j1, so every process stays single-threaded)
 #   2 checks the groups below, at most PAR at once, each started only when
 #            MemAvailable >= MINAVAIL_GB, longest first:
 #     place_arm, place_x64  [diff.sh, DIFF=1 only] then tools/diff_place.sh for
@@ -20,9 +22,15 @@
 #     static                sorry/native_decide file set equal to $BASE's (skipped
 #                           without BASE); tools/trusted_check.sh HEAD against
 #                           tools/trusted_paths.md5; regen --check of every generated
-#                           instance; Spike/Gen/drift.sh
+#                           instance; Spike/Gen/drift.sh; tools/refrep_gate.py
+#                           (no proof outside Scc/Sem/Correct.lean looks inside
+#                           the sealed RefRep/RefBase); Scc/Test/kabislots.py
+#                           (scc's kernel routine slots are a prefix of the
+#                           runtime's, in the tree and at each KABI_RT_REVS
+#                           revision)
 #     quick                 blocks.sh --check, textalign.sh, elf.sh, elf.sh
-#                           --relink-check (every fixture `same`), elf.sh --raw-check
+#                           --relink-check (every fixture `same`), elf.sh --raw-check,
+#                           units.sh per ISA
 #     asm                   the assembler tests of both ISAs
 #     hooks                 AUDIT_CMD, SEG_CMD, FREEZE_CMD, GUARD_CMD: optional
 #                           external checks (shell commands run in the repository
@@ -36,8 +44,10 @@
 # failure, and its row in tools/memory_caps.tsv must be re-measured.
 #
 # Environment:
-#   LAKE (default `lake`), PAR (4), MINAVAIL_GB (20), BASE (unset), DIFF (0),
+#   LAKE (default `lake`), BUILD_JOBS (8), PAR (4), MINAVAIL_GB (20), BASE (unset), DIFF (0),
 #   DPLACE_TIMEOUT (7200), DIFF_TIMEOUT (3600), SOLO (1), BUILD_TARGETS,
+#   KABI_RT_REVS (unset: runtime revisions, e.g. a runtime branch, that the
+#   static group's kabislots.py checks too, besides the working tree),
 #   QG_GROUPS (default: all, in the order above; a subset for a partial run),
 #   LOGDIR (.lake/quick-gate), A64_TOOLS (a directory prepended to PATH for the
 #   AArch64 assembler tests, optional), AUDIT_CMD/SEG_CMD/FREEZE_CMD/GUARD_CMD,
@@ -60,9 +70,12 @@ MINAVAIL_GB=${MINAVAIL_GB:-20}
 BASE=${BASE:-}
 DIFF=${DIFF:-0}
 DPLACE_TIMEOUT=${DPLACE_TIMEOUT:-7200}
+# Runtime revisions kabislots.py also checks scc's slots against (`--rt-rev REV` each).
+KABI_RT_REVS=$(for r in ${KABI_RT_REVS:-}; do printf -- '--rt-rev %s ' "$r"; done)
 DIFF_TIMEOUT=${DIFF_TIMEOUT:-3600}
 SOLO=${SOLO:-1}
-BUILD_TARGETS=${BUILD_TARGETS:-"Kraken KrakenAArch64 WeakCore Scc Spike scc scc_x64 scc_arm"}
+BUILD_JOBS=${BUILD_JOBS:-8}
+BUILD_TARGETS=${BUILD_TARGETS:-"Kraken KrakenAArch64 WeakCore Scc Spike scc scc_x64 scc_arm krakenrunner_x64 krakenrunner_aarch64 att2intel"}
 LOGDIR=${LOGDIR:-$ROOT/.lake/quick-gate}
 CAPS=$ROOT/tools/memory_caps.tsv
 TIERS="4096 5120 6144 8192"
@@ -71,7 +84,7 @@ GROUPS_ALL=${QG_GROUPS:-"place_arm place_x64 run_arm run_x64 static quick asm au
 avail_gb() { awk '/^MemAvailable:/{print int($2/1048576)}' /proc/meminfo; }
 wait_avail() { while [ "$(avail_gb)" -lt "$MINAVAIL_GB" ]; do sleep 15; done; }
 imports_of() { awk '/^(public |meta |private )*import /{print $NF} /^(namespace|open|section|def|theorem|set_option)/{exit}' "$(echo "$1" | tr . /).lean"; }
-solo_mods() { awk -F'\t' '!/^#/ && ($4 == "solo" || $4 == "cert") {print $3, $1}' "$CAPS" | sort -n | awk '{print $2}'; }
+solo_mods() { awk -F'\t' '!/^#/ && !/^\./ && ($4 == "solo" || $4 == "cert") {print $3, $1}' "$CAPS" | sort -n | awk '{print $2}'; }
 cap_of() { awk -F'\t' -v m="$1" '$1 == m {c = $3} $1 == "*" {d = $3} END {print (c ? c : d)}' "$CAPS"; }
 next_tier() { local t; for t in $TIERS; do [ "$t" -gt "$1" ] && { echo "$t"; return; }; done; echo "$1"; }
 killed_count() { awk '/ - killed$/' "$LOGDIR/memwatch_build.tsv.events" 2>/dev/null | wc -l; }
@@ -126,7 +139,7 @@ g_static() {
   else echo "SORRY_SET_SKIP (BASE unset; $(wc -l < "$LOGDIR/sorry_head.txt") files at HEAD)"; fi
   echo "== trusted files (tools/trusted_paths.md5)"
   bash tools/trusted_check.sh HEAD > "$LOGDIR/trusted.log" 2>&1; rc=$?
-  awk '/^(ADDED|REMOVED|CHANGED) /' "$LOGDIR/trusted.log" | head -60; awk '/^trusted_check:/' "$LOGDIR/trusted.log"
+  awk '/^(ADDED|REMOVED|CHANGED|NEW_EDGE|GONE_EDGE|UNREVIEWED_EDGE|WEAKCORE_CHANGED|MODULE_CHANGED) /' "$LOGDIR/trusted.log" | head -60; awk '/^trusted_check:/' "$LOGDIR/trusted.log"
   [ $rc = 0 ] && echo TRUSTED_SAME || { echo "TRUSTED_DIFF (rc=$rc; review, then regenerate with --write)"; st=1; }
   echo "== generated files (regen --check)"
   local spec isa name mod
@@ -140,6 +153,14 @@ g_static() {
   echo "== drift"
   bash Spike/Gen/drift.sh > "$LOGDIR/drift.log" 2>&1; rc=$?
   echo "drift rc=$rc $(tail -1 "$LOGDIR/drift.log")"; [ $rc = 0 ] || st=1
+  echo "== kernel routine slots (Scc/Test/kabislots.py)"
+  python3 Scc/Test/kabislots.py $KABI_RT_REVS > "$LOGDIR/kabislots.log" 2>&1; rc=$?
+  awk '/^FAIL: /' "$LOGDIR/kabislots.log" | head -20
+  echo "kabislots rc=$rc $(tail -1 "$LOGDIR/kabislots.log")"; [ $rc = 0 ] || st=1
+  echo "== RefRep/RefBase seal (tools/refrep_gate.py)"
+  python3 tools/refrep_gate.py . > "$LOGDIR/refrep_gate.log" 2>&1; rc=$?
+  head -20 "$LOGDIR/refrep_gate.log" | awk '!/^refrep_gate:/'
+  echo "refrep_gate rc=$rc $(tail -1 "$LOGDIR/refrep_gate.log")"; [ $rc = 0 ] || st=1
   [ $st = 0 ] && echo "RESULT static PASS" || echo "RESULT static FAIL"
 }
 g_quick() {
@@ -155,6 +176,10 @@ g_quick() {
   { [ $rc = 0 ] && ! awk '$1 == "skip" {f = 1} END {exit !f}' "$LOGDIR/relink.log"; } || st=1
   bash Scc/Test/elf.sh --raw-check > "$LOGDIR/rawcheck.log" 2>&1; rc=$?
   echo "rawcheck rc=$rc $(tail -1 "$LOGDIR/rawcheck.log")"; [ $rc = 0 ] || st=1
+  for a in x64 arm; do
+    bash Scc/Test/units.sh --arch $a > "$LOGDIR/units_$a.log" 2>&1; rc=$?
+    echo "units $a rc=$rc $(tail -1 "$LOGDIR/units_$a.log")"; [ $rc = 0 ] || st=1
+  done
   [ $st = 0 ] && echo "RESULT quick PASS" || echo "RESULT quick FAIL"
 }
 g_asm() {
@@ -198,7 +223,7 @@ trap 'kill $WPID 2>/dev/null' EXIT
 
 build_solo() {  # build_solo <module> <log>: imports first (parallel), then the module alone
   local m=$1
-  "$LAKE" build $(imports_of "$m") > "$LOGDIR/$2.pre.log" 2>&1 || { echo "  $m: imports failed (see $2.pre.log)"; return 1; }
+  LEAN_NUM_THREADS=$BUILD_JOBS "$LAKE" build $(imports_of "$m") > "$LOGDIR/$2.pre.log" 2>&1 || { echo "  $m: imports failed (see $2.pre.log)"; return 1; }
   wait_avail
   case "$m" in
     Spike.Test.Cert.*) [ -n "${CERT_BUILD:-}" ] && { CERT_CAP_MB=$(cap_of "$m") bash -c "$CERT_BUILD $m" > "$LOGDIR/$2.log" 2>&1; return; } ;;
@@ -219,7 +244,7 @@ fi
 [ $STOP = 1 ] && exit 3
 echo "== 1 build: lake build $BUILD_TARGETS"
 t=$(date +%s); k0=$(killed_count)
-"$LAKE" build $BUILD_TARGETS > "$LOGDIR/build.log" 2>&1; brc=$?
+LEAN_NUM_THREADS=$BUILD_JOBS "$LAKE" build $BUILD_TARGETS > "$LOGDIR/build.log" 2>&1; brc=$?
 for m in $(killed_since "$k0"); do
   c=$(next_tier "$(cap_of "$m")"); echo "  KILLED $m at $(cap_of "$m") MiB; solo re-run at $c MiB"
   echo "$m $c" > "$OVR"; k1=$(killed_count)
@@ -230,7 +255,7 @@ for m in $(killed_since "$k0"); do
 done
 if [ -n "$(killed_since "$k0")" ]; then
   k1=$(killed_count); echo "  re-running the build after the solo re-runs"
-  "$LAKE" build $BUILD_TARGETS > "$LOGDIR/build.log" 2>&1; brc=$?
+  LEAN_NUM_THREADS=$BUILD_JOBS "$LAKE" build $BUILD_TARGETS > "$LOGDIR/build.log" 2>&1; brc=$?
   [ -n "$(killed_since "$k1")" ] && { echo "STOP: killed again in the build re-run: $(killed_since "$k1" | tr '\n' ' ')"; exit 3; }
 fi
 echo "build rc=$brc wall $(( $(date +%s) - t )) s $(tail -1 "$LOGDIR/build.log")"

@@ -685,12 +685,12 @@ The assumptions `n0 = 80` (the pinned bump's offset at `scc_rt_alloc_tcb`'s
 second call, `HelloWc.tcb2QH`) and `k0 = 16384` (the stack bump's at
 `scc_rt_thread_init`'s, `hti`) are the values `ownH` gives at `wc_main`'s
 `.sp3`, `.sp4` and `.sp6` (phase `16`: bits `0` and `2` clear, after the
-start's first TCB of header `3331`, of length `112`, and its first stack of
+start's first TCB of header `3359`, of length `112`, and its first stack of
 `16384`). The discharge of `hti`/`htcb` at helloProg (the `Tcb2W`/`Ti2`
 chain) is elsewhere. -/
 
-/-- **The start's first TCB is `112` bytes** (header `3331`, `scc_rt_start`). -/
-theorem lenOf_start : Spike.Lib.A64.Flow.Ret0.AllocTcb.lenOf 3331#64 =
+/-- **The start's first TCB is `112` bytes** (header `3359`, `scc_rt_start`). -/
+theorem lenOf_start : Spike.Lib.A64.Flow.Ret0.AllocTcb.lenOf 3359#64 =
     Spike.Lib.A64.Flow.Ret0.AllocTcb.tcbLen := by decide
 
 /-- `wc_main`'s spawn points at helloProg and their phase `16`. -/

@@ -24,6 +24,8 @@ import Spike.Lib.A64WakeSrcCtl
 import Spike.Lib.WakeImmsW
 import Spike.Lib.A64WakeCode
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.WakePh.PlacedAlloc
 
 open CoreLang CoreTerm
@@ -87,12 +89,12 @@ set_option hygiene false in
 /-- The source at the call placed, given main's id at main's slot `-80`
 (under `Jc` at the call's source). -/
 local notation "HP" => ∀ s : State, (∃ v, placeVal (machine (kernel 1)) s (.slot (R.addr (-80)).toNat) = some v ∧
-  lbl (mainTidLbl 2) = some v) → PlacedSE Λ lbl s q.c0 []
+  lbl (mainTidLbl lbs) = some v) → PlacedSE Λ lbl s q.c0 []
 
 /-- At a state of the allocator whose memory is outside its region as at
 `m'` (a node's), with `FA m'`: main's source placed. -/
 theorem placed_in (hR : R.OK) (hlo : R.lo ≤ -80) (hhi : 0 ≤ R.hi)
-    (hJc : ∀ σe c, Jc σe c → lbl (mainTidLbl 2) = some σe.regs.X0.toNat) (hP : (∃ σe, Jc σe q.c0) → HP) {m' : MachineData}
+    (hJc : ∀ σe c, Jc σe c → lbl (mainTidLbl lbs) = some σe.regs.X0.toNat) (hP : (∃ σe, Jc σe q.c0) → HP) {m' : MachineData}
     (hF : FA m') {s : State} (hD : Flow.DFrame (wAR R) m' s.st.1) : PlacedSE Λ lbl s q.c0 [] := by
   obtain ⟨-, -, mC, σC, c, hA, ⟨⟨σe, hj, -, -, h80⟩, -⟩, ⟨rfl, -⟩, hK⟩ := hF
   refine hP ⟨σe, hj⟩ s ⟨_, placeVal_slot_keptW hA hK hD hR hlo hhi ⟨by decide, by omega, by omega⟩ (Int.le_refl _), ?_⟩
@@ -100,7 +102,7 @@ theorem placed_in (hR : R.OK) (hlo : R.lo ≤ -80) (hhi : 0 ≤ R.hi)
 
 /-- **main's source placed at every node of `scc_rt_alloc`** (`allocW_WS` `hpl`). -/
 theorem allocW_placed (hR : R.OK) (hlo : R.lo ≤ -80) (hhi : 0 ≤ R.hi)
-    (hJc : ∀ σe c, Jc σe c → lbl (mainTidLbl 2) = some σe.regs.X0.toNat) (hP : (∃ σe, Jc σe q.c0) → HP) :
+    (hJc : ∀ σe c, Jc σe c → lbl (mainTidLbl lbs) = some σe.regs.X0.toNat) (hP : (∃ σe, Jc σe q.c0) → HP) :
     AllocW ms q (fun s c => PlacedSE Λ lbl s c []) (fun _ _ => False) exe endPc (wAR R) FA := by
   have hB : ∀ i blk, BlkW (fun s c => PlacedSE Λ lbl s c []) (fun _ _ => False) exe endPc (wAR R) FA
       (N (_root_.Executable.labels exe).label ms q i) blk := by
@@ -123,9 +125,9 @@ end Inst
 theorem placedSE_newAt {Λ : Scc.Sem.Layout} {lbl : Lbl} {s : State} {c : Ctl}
     (pm : Place (machine (kernel 1)).I.RegId) (ht : c.term = .let_ "o" (.new (.var "z") (some .int)) boxTerm)
     {tz : Ty} (hz : TermRun.lookupE c.env "z" = some (tz, [TermRun.cst (.num 0)]))
-    (hme : TermRun.evalAt c.env (.var "me") = some (.tid, [TermRun.cst (.loc ⟨mainTidLbl 2, 0⟩ 0)]))
+    (hme : TermRun.evalAt c.env (.var "me") = some (.tid, [TermRun.cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)]))
     (hiz : Λ.imms c.term "z" 0 = some 0)
-    (h10 : ∃ v, placeVal (machine (kernel 1)) s pm = some v ∧ lbl (mainTidLbl 2) = some v) :
+    (h10 : ∃ v, placeVal (machine (kernel 1)) s pm = some v ∧ lbl (mainTidLbl lbs) = some v) :
     PlacedSE Λ lbl s c [] := by
   simp only [TermRun.evalAt] at hme
   refine placedSE_of_tbl [("z", [.imm 0]), ("me", [.one pm])] ?_ ?_ ?_
@@ -161,10 +163,10 @@ facts from the caller's entry `Jc` (`wcJ`'s, at the call's source `q.c0`):
 theorem allocW_placed_new {Λ : Scc.Sem.Layout} {lbl : Lbl} {exe : _root_.Executable} {endPc : Int64} {R : Region}
     {F : MachineData → Prop} {ms : MemSide isaLSE2} {Jc : Flow.AS → Ctl → Prop} {q : Call}
     (hR : R.OK) (hlo : R.lo ≤ -80) (hhi : 0 ≤ R.hi)
-    (hJc : ∀ σe c, Jc σe c → lbl (mainTidLbl 2) = some σe.regs.X0.toNat)
+    (hJc : ∀ σe c, Jc σe c → lbl (mainTidLbl lbs) = some σe.regs.X0.toNat)
     (hJs : ∀ σe c, Jc σe c → c.term = .let_ "o" (.new (.var "z") (some .int)) boxTerm ∧
       (∃ tz, TermRun.lookupE c.env "z" = some (tz, [TermRun.cst (.num 0)])) ∧
-      TermRun.evalAt c.env (.var "me") = some (.tid, [TermRun.cst (.loc ⟨mainTidLbl 2, 0⟩ 0)]))
+      TermRun.evalAt c.env (.var "me") = some (.tid, [TermRun.cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)]))
     (hiz : Λ.imms (.let_ "o" (.new (.var "z") (some .int)) boxTerm) "z" 0 = some 0) :
     AllocW ms q (fun s c => PlacedSE Λ lbl s c []) (fun _ _ => False) exe endPc (wAR R)
       (fun m => F m ∧ Ret0.CallerCells R (-80) (-160) 0 m ∧ WcCtx ms (_root_.Executable.labels exe).label R Jc q m) :=

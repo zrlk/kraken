@@ -32,6 +32,8 @@ import Spike.Lib.A64HelloRdPreWI
 import Spike.Lib.A64WakeStartH0U
 import Spike.Lib.A64HelloStartH0U1
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.LandRd
 
 variable {asm : String}
@@ -94,7 +96,7 @@ set_option hygiene false in
 local notation "R1" => Spike.Lib.A64.Rt.PreChild.r1Of (Ly).lab
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
 
 set_option hygiene false in
 /-- The allocator's labels. -/
@@ -104,14 +106,14 @@ set_option hygiene false in
 local notation "AX" => (Ly).lab Spike.Lib.A64.Flow.Ret0.StackTake.siteL
 
 set_option hygiene false in
-local notation "FR" => Spike.Lib.HelloRdCf.frH c0S.env
+local notation "FR" => Spike.Lib.HelloRdCf.frH (c0S lbs).env
 
 set_option hygiene false in
 local notation "KR" => Spike.Lib.A64.PhRec.K (Ly) RS
 
 set_option hygiene false in
 /-- `wc_rodata`'s caller's entry invariant at the root (`StartH0U`'s `J'`). -/
-local notation "J'" => rdJH (Ly).lab (JS (Ly) 0#64 c0S)
+local notation "J'" => rdJH (Ly).lab (JS (Ly) 0#64 (c0S lbs))
 
 set_option hygiene false in
 /-- The first stack's top. -/
@@ -121,11 +123,12 @@ set_option hygiene false in
 /-- main's thread pointer. -/
 local notation "TV" => UInt64.ofBitVec (Spike.Lib.A64.Flow.Ret0.pinA (Ly).lab + 0#64 + 8#64)
 
+variable (lbs) in
 /-- **`wc_rodata`'s counter add's tail with `r1Of` unmapped, under main's thread pointer** (`LandR.HLandRd` with
 `U r1Of` and `TP` at `n4`, wake's `RootUL.HLandU`): the landing level 1 takes (`StartH0H1.RdLandH`) has both. -/
 def HLandRdU (Q : FragS isaLSE2) : Prop :=
-  ∀ fs (ms0 : MemSide isaLSE2) R F q, ms0 = { refH (asm := asm) hpw i0 E rd ls fs with xa := ms0.xa } →
-    GcRdH hpw i0 fs ms0 R F q → CtrOkS ms0 LBL R F q →
+  ∀ fs (ms0 : MemSide isaLSE2) R F q, ms0 = { refH lbs (asm := asm) hpw i0 E rd ls fs with xa := ms0.xa } →
+    GcRdH lbs hpw i0 fs ms0 R F q → CtrOkS ms0 LBL R F q →
     ∀ s c, At (Ly).exe (Ly).endPc R F (N LBL ms0 q .n4) s c → U (R1) s → TP (TV) s → Q s c fs
 
 variable (Ctx : FragS isaLSE2) (ls0 : Lsize) (inv1 : WeakMem.AllocLabel → Nat → Nat → FragS isaLSE2)
@@ -133,18 +136,18 @@ variable (Ctx : FragS isaLSE2) (ls0 : Lsize) (inv1 : WeakMem.AllocLabel → Nat 
 
 set_option hygiene false in
 /-- `msBotH`'s fragment: `I3` with its `inv0` disjunct `⊥`. -/
-local notation "IB" => I3 (AR) (LB) (ls0T ls) (fun _ _ _ => False) inv1 inv2
+local notation "IB" => I3 (AR) (LB) (ls0T lbs ls) (fun _ _ _ => False) inv1 inv2
 
 set_option hygiene false in
 /-- The root's start-form memory sides at `IB` (`hst0_ofHU_i0`'s `MSU`). -/
-local notation "MSU" => msUH (asm := asm) hpw i0 E rd (IB) ls
+local notation "MSU" => msUH lbs (asm := asm) hpw i0 E rd (IB) ls
 
 set_option hygiene false in
-local notation "MSB" => msBotH (asm := asm) hpw IH E rd ls inv1 inv2
+local notation "MSB" => msBotH lbs (asm := asm) hpw IH E rd ls inv1 inv2
 
 set_option hygiene false in
 /-- The start's level at the root's choices. -/
-local notation "WP" => WS (Ly) NT (AR) helloSrc DtW (Spike.Lib.A64.HelloPh.ClH (Ly)) Ctx (LB) (ls0T ls0) (FR)
+local notation "WP" => WS (Ly) NT (AR) helloSrc DtW (Spike.Lib.A64.HelloPh.ClH (Ly)) Ctx (LB) (ls0T lbs ls0) (FR)
   (X0WH (Ly) (AX))
 
 /-- **`HLandRdU` at the root's level-0 invariant `inv0H`** (module doc): the allocator's rest from `n4` inside
@@ -162,12 +165,12 @@ theorem hlandRd_U (hpa : textProgram asm = .ok o.prog)
     {ms1 : WeakMem.AllocLabel → Nat → Nat → List TermRun.Frame → MemSide isaLSE2}
     /- level 1's statement (as `StartH0U1.hst0_ofHU1_i0`'s): rodata's landing is in `inv1 … [FR]` -/
     (h1 : Spike.Lib.HelloPreA.H1StmtHF W1 K (AR) (LB) ms1 (Ly)
-      (RdLandH (asm := asm) hpw i0 E rd (IB) ls (fun σC => mRdJ0 (J') σC)) inv1 [FR])
+      (RdLandH lbs (asm := asm) hpw i0 E rd (IB) ls (fun σC => mRdJ0 (J') σC)) inv1 [FR])
     (hhabctlRd : ∀ σC, Spike.Lib.A64.HelloPh.HabCtlRd.HabCtlRdH ((MSB) [FR]) (Ly).lab helloSrc (Ly).Λ (LB) (AR)
       [FR] (mRdJ0 (J') σC)) :
-    HLandRdU (asm := asm) hpw i0 E rd ls (inv0H (asm := asm) hpw IH E rd Ctx ls0 ls (FR) inv1 inv2) := by
+    HLandRdU lbs (asm := asm) hpw i0 E rd ls (inv0H lbs (asm := asm) hpw IH E rd Ctx ls0 ls (FR) inv1 inv2) := by
   intro fs ms0 R F q hms hG hok s c hAt hU hT
-  obtain ⟨X, rfl⟩ : ∃ X, ms0 = { refH (asm := asm) hpw i0 E rd ls fs with xa := X } := ⟨_, hms⟩
+  obtain ⟨X, rfl⟩ : ∃ X, ms0 = { refH lbs (asm := asm) hpw i0 E rd ls fs with xa := X } := ⟨_, hms⟩
   obtain ⟨rfl, hq, v, m0, σC, rfl, rfl, hra⟩ := hG
   -- the frame condition pins `v` at the first stack's top
   by_cases hv : v = TOP
@@ -296,7 +299,7 @@ theorem hlandRd_U (hpa : textProgram asm = .ok o.prog)
       (J1 := fun σC => mRdJ0 (J') σC) hpa hhp hlo0 hhabctlRd
     refine Spike.Lib.A64GfpS.gfpS_of_segWS ((((hL.mono_post ?_).seq hC).mono_K
         fun s c fs hW s' => Spike.Lib.A64.HelloPh.StartH0B.takeCKS_iffH hpw IH hW.2.1).mono_W
-      (W' := W0H (asm := asm) hpw IH E DtW Ctx (ls0T ls0) (FR)) fun s c fs h => ?_) s c [FR] ⟨⟨⟨hAt, hT⟩, hU⟩, rfl⟩
+      (W' := W0H lbs (asm := asm) hpw IH E DtW Ctx (ls0T lbs ls0) (FR)) fun s c fs h => ?_) s c [FR] ⟨⟨⟨hAt, hT⟩, hU⟩, rfl⟩
     · rintro s c fs ⟨⟨⟨hX, -⟩, -⟩, hfs⟩
       obtain ⟨he, hn, hdc, hpc, σ, hAb, hF, hX0, hX30, q', hq', hJ⟩ := hX
       exact ⟨⟨TOP, m0, σC, ⟨he, hn, hdc, hpc, σ, hAb, hF, hX0, hX30,

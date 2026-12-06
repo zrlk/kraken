@@ -15,6 +15,8 @@ At `CtxRdU` the counter row is `RootUL.ctrRow_ofFTU` (the add keeps `TP` and `U 
 -/
 import Spike.Lib.A64HelloRootUL
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.LandRU
 
 variable {asm : String}
@@ -63,35 +65,37 @@ set_option hygiene false in
 local notation "RS" => Spike.Lib.A64.Rt.rS0 (Ly)
 
 set_option hygiene false in
-local notation "J'" => rdJH (Ly).lab (JS (Ly) 0#64 c0S)
+local notation "J'" => rdJH (Ly).lab (JS (Ly) 0#64 (c0S lbs))
 
 set_option hygiene false in
-local notation "FR" => Spike.Lib.HelloRdCf.frH c0S.env
+local notation "FR" => Spike.Lib.HelloRdCf.frH (c0S lbs).env
 
 set_option hygiene false in
 /-- main's thread pointer. -/
 local notation "TV" => UInt64.ofBitVec (pinA (Ly).lab + 0#64 + 8#64)
 
+variable (lbs) in
 /-- **The root's level-0 context**: `wc_rodata`'s counter add (`GcRdH`, under main's frame) under main's thread
 pointer (`Land.CtxRH`'s first disjunct). -/
 def CtxRdH : FragS isaLSE2 := fun s c fs =>
-  CtrAtF (refH (asm := asm) hpw i0 E rd ls) (Ly).exe (Ly).endPc (GcRdH hpw i0) s c fs ∧ TP (TV) s
+  CtrAtF (refH lbs (asm := asm) hpw i0 E rd ls) (Ly).exe (Ly).endPc (GcRdH lbs hpw i0) s c fs ∧ TP (TV) s
 
+variable (lbs) in
 /-- **The root's level-0 context with the child's stack unmapped.** -/
-abbrev CtxRdU : FragS isaLSE2 := CtxU hpw i0 (CtxRdH (asm := asm) hpw i0 E rd ls)
+abbrev CtxRdU : FragS isaLSE2 := CtxU hpw i0 (CtxRdH lbs (asm := asm) hpw i0 E rd ls)
 
 /-- **`HrdS.hrd_WSHF`'s `hctx` at `CtxRdH`** (`Land.hctx_rdH`, its disjunct): a counter add of a buffer call from
 `wc_rodata` returning to `.sp0`, under main's frame and thread pointer. -/
 theorem hctx_rdRH (hc : Spike.Lib.A64.Rt.CtrZ o) {ms : MemSide isaLSE2}
-    (hms : ms = { refH (asm := asm) hpw i0 E rd ls [FR] with xa := ms.xa }) (v : BitVec 64) (m0 : MachineData) (σC :
+    (hms : ms = { refH lbs (asm := asm) hpw i0 E rd ls [FR] with xa := ms.xa }) (v : BitVec 64) (m0 : MachineData) (σC :
         FAS) :
     ∀ q : Call, q.OK ms (Ly).lab → q.ra = ((Ly).lab ".L19_wc_rodata.sp0").toBitVec →
       ∀ s c, At (Ly).exe (Ly).endPc (aR (mR (swR v (-helloLsw) 0)))
         (fun m => mF (swR v (-helloLsw) 0) (FS (Ly) (RS) helloLsw 0#64 v) m0 σC m ∧
           CallerCells (mR (swR v (-helloLsw) 0)) (-48) (-160) 0 m ∧
           RdCtx ms (Ly).lab (mR (swR v (-helloLsw) 0)) (mRdJ0 (J') σC) (mRdJ0 (J') σC) q m)
-        (N (Ly).lab ms q .rmw) s c → TP (TV) s → CtxRdH (asm := asm) hpw i0 E rd ls s c [FR] := by
-  obtain ⟨X, rfl⟩ : ∃ X, ms = { refH (asm := asm) hpw i0 E rd ls [FR] with xa := X } := ⟨_, hms⟩
+        (N (Ly).lab ms q .rmw) s c → TP (TV) s → CtxRdH lbs (asm := asm) hpw i0 E rd ls s c [FR] := by
+  obtain ⟨X, rfl⟩ : ∃ X, ms = { refH lbs (asm := asm) hpw i0 E rd ls [FR] with xa := X } := ⟨_, hms⟩
   intro q hq hra s c hAt htp
   refine ⟨⟨_, _, _, q, rfl, ⟨rfl, hq, v, m0, σC, rfl, rfl, hra⟩, ⟨hq.toS, ?_, fun m hm => ?_⟩, hAt⟩, htp⟩
   · by_cases hv : v = Spike.Lib.A64.Flow.Ret0.stacksA (Ly).lab + 0#64 + 16384#64
@@ -102,14 +106,14 @@ theorem hctx_rdRH (hc : Spike.Lib.A64.Rt.CtrZ o) {ms : MemSide isaLSE2}
       (by show (-helloLsw : Int) ≤ -288; decide) (by show (0 : Int) ≤ 0; decide) m0 σC
     exact Spike.Lib.A64.HelloPh.Land.fstable_aRH hR hF (by show (-208 : Int) ≤ -208; decide)
       (by show (0 : Int) ≤ 0; decide)
-  · exact Spike.Lib.A64.HelloPh.Land.ctr_none_FS (asm := asm) hpw i0 E rd ls hc m hm.1.1
+  · exact Spike.Lib.A64.HelloPh.Land.ctr_none_FS (lbs := lbs) (asm := asm) hpw i0 E rd ls hc m hm.1.1
 
 variable {W1 inv1 : WeakMem.AllocLabel → Nat → Nat → FragS isaLSE2}
   {W2 inv2 : WeakMem.AllocLabel → Nat → Nat → WeakMem.AllocLabel → Nat → Nat → FragS isaLSE2}
 
 set_option hygiene false in
 /-- The root's instance data at `Ctx := CtxRdU`, `frM := frH c0S.env`, both levels at `ls`. -/
-local notation "D" => helloDR (asm := asm) hpw TI E (CtxRdU (asm := asm) hpw i0 E (fun _ => True)
+local notation "D" => helloDR lbs (asm := asm) hpw TI E (CtxRdU lbs (asm := asm) hpw i0 E (fun _ => True)
     ls) ls (FR) W1 inv1 W2 inv2
 
 set_option hygiene false in
@@ -121,8 +125,8 @@ add; `hnew` vacuous (the add writes the counter, `ctrAtF_wr`). -/
 theorem hW0_RdU (hpa : textProgram asm = .ok o.prog)
     (hhp : textProgram asm = .ok SccCode.helloProg)
     (hA13 : Scc.Cert.Spawn.A64.a13data (Ly).Λ o.prog o.secs = true)
-    (hR : HLandRdU (asm := asm) hpw i0 E (fun _ => True) ls
-      (inv0H (asm := asm) hpw TI E (fun _ => True) (CtxRdH (asm := asm) hpw i0 E (fun _ => True) ls) ls ls (FR) inv1
+    (hR : HLandRdU lbs (asm := asm) hpw i0 E (fun _ => True) ls
+      (inv0H lbs (asm := asm) hpw TI E (fun _ => True) (CtxRdH lbs (asm := asm) hpw i0 E (fun _ => True) ls) ls ls (FR) inv1
           inv2)) :
     ∀ s c fs, (D).inv0 s c fs → (D).W0 s c fs →
       SFactsACH (Ly).Λ (μE) helloSrc (D).rd (D).G (D).own (D).ar (Spike.Lib.HelloO.IH (D)) (D).L0 (D).ls0 s c fs
@@ -132,7 +136,7 @@ theorem hW0_RdU (hpa : textProgram asm = .ok o.prog)
     (fun _ _ _ _ hC _ _ _ hr _ =>
       Spike.Lib.A64.HelloPh.RootUL.ctrRow_ofFTU (Spike.Lib.A64.HelloPh.LandR.hcode_H hpw i0 hpa hhp) (fun _ => rfl)
         (fun fs ms0 R F q hms hG hok s c hA ht hu => .inl ⟨rfl, rfl,
-          Spike.Lib.A64.HelloPh.RootUL.inv0_upH hpw i0 E (fun _ => True) (CtxRdH (asm := asm) hpw i0 E (fun _ => True)
+          Spike.Lib.A64.HelloPh.RootUL.inv0_upH hpw i0 E (fun _ => True) (CtxRdH lbs (asm := asm) hpw i0 E (fun _ => True)
               ls) ls
             (FR) inv1 inv2 hA13 s c fs (hR fs ms0 R F q hms hG hok s c hA hu ht) hu⟩)
         hC.1.1 hC.1.2 hC.2 hr)

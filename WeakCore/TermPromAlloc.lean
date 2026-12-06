@@ -16,7 +16,8 @@ open WeakMem (Val Msg Memory Address VState Ts Arch AllocLabel)
 
 /-- The labels a pub/box-closed value names, with the frontier below the naming word's view. -/
 def LPGoodV (η : TEnv) (l : AllocLabel) (v : Ts) : Prop :=
-  (∃ c f, η.sto l = some c ∧ η.pfr l = some f ∧ (η.seen l ∨ f ≤ v)) ∨ ∃ B, η.box l = some B
+  (∃ c f, η.sto l = some c ∧ η.pfr l = some f ∧ (η.seen l ∨ f ≤ v)) ∨ (∃ B, η.box l = some B) ∨ η.DevL l ∨
+    l < η.prog.length  -- a code reference's label
 
 /-- `decodeArm` keeps every `loc` word of its input with its view (unless the payload is empty). -/
 theorem decodeArm_locV {tr : Tier} {as : List Ty} {ws p : List Word} {j : Nat}
@@ -131,7 +132,7 @@ theorem locPubV_VR : ∀ (T : Ty) (ke : KEnv) (ρ : Nat → Nat) (η : TEnv) (ws
       rw [hx] at hm
       simp at hm
       obtain ⟨rfl, -⟩ := hm
-      exact Or.inr ⟨B, hbox⟩
+      exact Or.inr (Or.inl ⟨B, hbox⟩)
     · rcases hval with htb | ⟨j', p', arm, hd', -, -, ⟨q0, he, hveq⟩, hA', hB'⟩
       · rw [htl, htb] at hd; simp [decodeArm] at hd
       · have hd2 := decodeArm_mono (arms_lnorm (.sum a b)) hd'
@@ -209,7 +210,7 @@ theorem locPubV_VR : ∀ (T : Ty) (ke : KEnv) (ρ : Nat → Nat) (η : TEnv) (ws
     intro ke ρ η ws hrel hno hlen hval hv w hw x g hx
     cases μ with
     | own => simp [Ty.noOwnIn] at hno
-    | pub | rgn _ =>
+    | pub | rgn _ | dev =>
       obtain ⟨a, c, h1, -, h3, -, ⟨f, hf, hS⟩, -⟩ := hv
       have hm := locPub_mem_val h1 hw
       rw [hx] at hm; simp at hm; obtain ⟨rfl, -⟩ := hm
@@ -218,7 +219,7 @@ theorem locPubV_VR : ∀ (T : Ty) (ke : KEnv) (ρ : Nat → Nat) (η : TEnv) (ws
     intro ke ρ η ws hrel hno hlen hval hv w hw x g hx
     cases μ with
     | own => simp [Ty.noOwnIn] at hno
-    | pub | rgn _ =>
+    | pub | rgn _ | dev =>
       rcases hv with h0 | ⟨a, c, h1, -, h3, -, ⟨f, hf, hS⟩, -⟩
       · have hm := locPub_mem_val h0 hw
         rw [hx] at hm; simp at hm
@@ -229,7 +230,7 @@ theorem locPubV_VR : ∀ (T : Ty) (ke : KEnv) (ρ : Nat → Nat) (η : TEnv) (ws
     intro ke ρ η ws hrel hno hlen hval hv w hw x g hx
     cases μ with
     | own => simp [Ty.noOwnIn] at hno
-    | pub | rgn _ =>
+    | pub | rgn _ | dev =>
       rcases hv with ⟨h0, -⟩ | ⟨a, c, U, h1, h3, -, -, ⟨f, hf, hS⟩, -⟩
       · have hm := locPub_mem_val h0 hw
         rw [hx] at hm; simp at hm
@@ -245,9 +246,12 @@ theorem locPubV_VR : ∀ (T : Ty) (ke : KEnv) (ρ : Nat → Nat) (η : TEnv) (ws
     rw [hx] at hm; simp at hm
   | opq _ =>
     intro ke ρ η ws hrel hno hlen hval hv w hw x g hx
-    obtain ⟨n, hn⟩ := hv
-    have hm := locPub_mem_val hn hw
-    rw [hx] at hm; simp at hm
+    rcases OpqR_one hv with ⟨n, hn⟩ | ⟨l, hl, hn⟩
+    · have hm := locPub_mem_val hn hw
+      rw [hx] at hm; simp at hm
+    · have hm := locPub_mem_val hn hw
+      rw [hx] at hm; simp only [List.mem_singleton, WeakMem.Val.loc.injEq] at hm
+      rw [hm.1]; exact .inr (.inr (.inl hl))
   | int =>
     intro ke ρ η ws hrel hno hlen hval hv w hw x g hx
     obtain ⟨n, hn⟩ := hv
@@ -274,9 +278,12 @@ theorem locPubV_VR : ∀ (T : Ty) (ke : KEnv) (ρ : Nat → Nat) (η : TEnv) (ws
     rw [hx] at hm; simp at hm
   | code a b _ _ =>
     intro ke ρ η ws hrel hno hlen hval hv w hw x g hx
-    obtain ⟨i, d, hn, -⟩ := hv
+    obtain ⟨i, d, hn, hp, -⟩ := hv
     have hm := locPub_mem_val hn hw
-    rw [hx] at hm; simp at hm
+    rw [hx] at hm; simp only [List.mem_singleton, Val.loc.injEq] at hm
+    obtain ⟨rfl, -⟩ := hm
+    -- a code reference's label is below `η.prog.length`
+    exact Or.inr (Or.inr (Or.inr (List.getElem?_eq_some_iff.1 hp).1))
   | word r P =>
     intro ke ρ η ws hrel hno hlen hval hv w hw x g hx
     cases hg : P.ghost with
@@ -310,7 +317,8 @@ box or a cell whose frontier is at most the word's view. -/
 theorem wordOK_locPubV {E : TEnv} {T : Ty} {o : Nat} {w : Word} {a : Address} {g : Nat}
     (h : WordOK E T o w) (hno : Ty.noOwnIn [] T = true)
     (hv : w.val = .loc a g) :
-    (∃ c f, E.sto a.label = some c ∧ E.pfr a.label = some f ∧ f ≤ w.view) ∨ ∃ B, E.box a.label = some B := by
+    (∃ c f, E.sto a.label = some c ∧ E.pfr a.label = some f ∧ f ≤ w.view) ∨ (∃ B, E.box a.label = some B) ∨
+      E.DevL a.label ∨ a.label < E.prog.length := by
   obtain ⟨b, S, ws, o', w0, hseg, ⟨⟨hvr, hval⟩, hsh⟩, hget, hle, -⟩ := h
   have hS : Ty.noOwnIn [] S = true ∧ accs S ≠ none := by
     rcases hseg with ⟨-, rfl, hacc⟩ | ⟨N, us, j, rfl, hus, -, -⟩
@@ -325,12 +333,14 @@ theorem wordOK_locPubV {E : TEnv} {T : Ty} {o : Nat} {w : Word} {a : Address} {g
   have hrel : ∀ k r vs, ¬ (CE E.unsee).rels k r vs := fun _ _ _ h => h
   have hw0 : w0.val = .loc a g := hle.1.trans hv
   rcases locPubV_VR S [] (fun _ => 0) (CE E.unsee) ws hrel hnoS hwc hval hvr w0
-    (List.mem_of_getElem? hget) a g hw0 with ⟨c, f, hc, hf, hs⟩ | ⟨B, hB⟩
+    (List.mem_of_getElem? hget) a g hw0 with ⟨c, f, hc, hf, hs⟩ | ⟨B, hB⟩ | hd | hp
   · refine .inl ⟨c, f, hc, hf, ?_⟩
     rcases hs with hs | hs
     · exact hs.elim
     · exact Nat.le_trans hs (hle.2 a g hw0)
-  · exact .inr ⟨B, hB⟩
+  · exact .inr (.inl ⟨B, hB⟩)
+  · exact .inr (.inr (.inl hd))
+  · exact .inr (.inr (.inr hp))
 
 /-- A one-word slot of a unit at offset `o` of a laid-out type lies inside its layout. -/
 theorem oneAt_lt_acc {T U : Ty} {o j : Nat} {L us : List Acc} (h : AtOff T o U) (hL : accs T = some L)
@@ -370,6 +380,91 @@ section
 variable {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {MintOK : Res → Prop} {c0 : Cfg}
 variable {Sp : TermRun.Cfg → TermRun.Cfg → Prop}
 
+/-- No promise discharged across `s → s'` when `nalloc` rises. -/
+def NoFulAP (s s' : St) : Prop :=
+  s.nalloc < s'.nalloc → ∀ t, t ∈ s.promises → t < s.mem.size → t ∈ s'.promises
+
+theorem noFulAP_keep {s s' : St} (h : KeepR s s') : NoFulAP s s' := fun _ t ht hl => h.2.2 t ht hl
+
+theorem noFulAP_eq {s s' : St} (h : s'.nalloc = s.nalloc) : NoFulAP s s' := fun hl => by
+  rw [h] at hl; exact absurd hl (Nat.lt_irrefl _)
+
+theorem evalOp_noFulAP {g : G} {env : Env} {σs : List Ty} {s : St} {op : Op}
+    {r : St × Ty × List Word} (h : r ∈ evalOp g env σs s op) : NoFulAP s r.1 := by
+  cases op
+  case devNew =>
+    rcases evalOp_devNew h with rfl | ⟨_, _, _, _, -, -, -, hx, rfl⟩ | ⟨_, _, _, -, -, -, rfl | rfl⟩
+    · exact noFulAP_eq rfl
+    · exact noFulAP_keep (alloc_keep hx)
+    · exact noFulAP_eq rfl
+    · exact noFulAP_keep (KeepR.trans allocBuf_keep keepR_fence)
+  all_goals simp only [evalOp] at h
+  all_goals (try simp only [ol, bind, Option.bind, pure, Option.map] at h)
+  all_goals (repeat' (first | (split at h) | (dsimp only at h; split at h)))
+  all_goals first
+    | (simp at h; done)
+    | (simp only [Option.toList, List.mem_cons, List.not_mem_nil, or_false] at h
+       subst h
+       first | exact noFulAP_eq rfl | exact noFulAP_keep allocBuf_keep)
+    | (simp only [List.mem_map] at h
+       obtain ⟨x, hx, rfl⟩ := h
+       first
+         | exact noFulAP_eq (loadUnits_nallocT _ _ _ _ hx)
+         | exact noFulAP_eq (storeUnits_nallocT _ _ _ _ _ hx)
+         | exact noFulAP_keep (alloc_keep hx)
+         | exact noFulAP_eq rfl)
+    | (simp only [List.mem_flatMap, List.mem_map] at h
+       obtain ⟨x, hx, y, hy, rfl⟩ := h
+       first
+         | exact noFulAP_keep ((keepR_eq (projM_keep hx).1 (projM_keep hx).2.2).trans (injM_keep hy))
+         | exact noFulAP_eq ((storeUnits_nallocT _ _ _ _ _ hy).trans (loadUnits_nallocT _ _ _ _ hx)))
+    | (simp only [List.mem_flatMap] at h
+       obtain ⟨x, hx, h⟩ := h
+       split at h
+       · simp only [List.mem_map] at h
+         obtain ⟨y, hy, rfl⟩ := h
+         exact noFulAP_eq ((storeUnits_nallocT _ _ _ _ _ hy).trans (loadUnits_nallocT _ _ _ _ hx))
+       · simp at h)
+    | (simp only [List.mem_filterMap] at h
+       obtain ⟨x, hx, h⟩ := h
+       cases hn : numOf x.2 <;> simp [hn] at h
+       subst h; exact noFulAP_eq (loadUnits_nallocT _ _ _ _ hx))
+    | (simp only [Option.toList, List.mem_cons, List.not_mem_nil, or_false] at h
+       subst h; dsimp only; exact noFulAP_keep allocBuf_keep)
+
+/-- **`tstep_noFulAP`**: a thread step raising the allocation count discharges no promise. -/
+theorem tstep_noFulAP {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
+    {r : Memory × List Ts × TTh} (h : r ∈ tstep g mem pairs th) :
+    NoFulAP (stOf mem pairs th) (stOf r.1 r.2.1 r.2.2) := by
+  simp only [tstep] at h
+  split at h
+  all_goals (repeat' (first | (split at h) | (dsimp only at h; split at h)))
+  all_goals first
+    | (simp at h; done)
+    | (simp only [List.mem_singleton] at h; subst h; exact noFulAP_eq rfl)
+    | (simp only [ol, Option.mem_toList, Option.map_eq_some_iff, Option.bind_eq_some_iff] at h
+       obtain ⟨th', ⟨fr, -, he⟩, rfl⟩ := h
+       exact noFulAP_eq (enter_nallocT he).2)
+    | (simp only [ol, Option.mem_toList, Option.map_eq_some_iff] at h
+       obtain ⟨th', he, rfl⟩ := h
+       exact noFulAP_eq (enter_nallocT he).2)
+    | (simp only [List.mem_map] at h
+       obtain ⟨x, hx, rfl⟩ := h
+       first
+         | exact evalOp_noFulAP hx
+         | exact noFulAP_eq rfl)
+    | (simp only [List.mem_flatMap, List.mem_map] at h
+       obtain ⟨x, hx, y, hy, rfl⟩ := h
+       exact noFulAP_keep ((keepR_eq (projM_keep hx).1 (projM_keep hx).2.2).trans (injM_keep hy)))
+    | (simp only [List.mem_map] at h  -- new arm: record write
+       obtain ⟨x, hx, rfl⟩ := h
+       try dsimp only
+       split
+       all_goals
+         first
+           | exact evalOp_noFulAP hx
+           | exact noFulAP_eq rfl)
+
 /-- **The value half of `PromAllocF`**: an outstanding promise of the stepper, at a `noOwnIn`/
 `rgnFree` cell of `E'`, names no cell of `E'` at a label the step allocates.  Its certificate from
 `c'` (stage A at `E'`, `TOut`) fulfils it with a `WordOK` word (`certified_promWordX`): the named
@@ -394,11 +489,6 @@ theorem promAlloc_val (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p
   subst hL
   have hgf := gfoot_of X Y Z
   have hfr0 := X.inv.gfresh X.hth r.2.2.nalloc a'.label hF
-  have hpfr : E'.pfr a'.label = none := by
-    rcases hgf.2.2.2.2.1 a'.label with e | ⟨-, -, -, -, cq, hcq, -⟩ | ⟨-, -, e⟩
-    · exact e.trans hfr0.2.2
-    · rw [hfr0.1] at hcq; cases hcq
-    · rw [post_sto_fresh hF, hcl] at e; cases e
   have ht0 : t ∈ th.promises := tctx_sub X t ht
   have hlt : t < c.mem.size := X.inv.plt i th t X.hth ht0
   have hm0 : c.mem[t]? = some m := by rw [← tctx_pre X t hlt]; exact hm
@@ -410,6 +500,17 @@ theorem promAlloc_val (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p
   have hsz : c.mem.size ≤ r.2.2.vs.vWr + 1 := hwu.2.2.2 (by show th.nalloc < r.2.2.nalloc; omega)
   have hAP := TermXFO.anchPost (hV0 := hV0) X Y.1 Z hS hPfr (hrun X S hS).1
   obtain ⟨hFt, hRE, hm', -⟩ := id Z
+  -- (Dev) the label has no frontier in `E'`, or (published at creation, `devNew`) one at least
+  -- the post-step `vWr`
+  have hpfr : E'.pfr a'.label = none ∨ ∃ F1, E'.pfr a'.label = some F1 ∧ r.2.2.vs.vWr ≤ F1 := by
+    rcases hFt.2.2.2.2.2.1 a'.label with e | ⟨-, F1, hF1, -, -, -, hle1, -⟩ | ⟨-, -, e⟩ |
+        ⟨-, -, -, F1, hF1, -, hle1, -⟩
+    · left
+      have e2 : (CE η).pfr a'.label = Eg.pfr a'.label := by rw [Y.1]; rfl
+      rw [e, e2]; exact hfr0.2.2
+    · exact .inr ⟨F1, hF1, hle1⟩
+    · rw [hcl] at e; cases e
+    · exact .inr ⟨F1, hF1, hle1⟩
   have hg := TermTyped.gOf_thread X.hc'
   have hSC0 : StoClo (CE η) := by
     rw [Y.1]; exact fun l cl hl => X.inv.clo l cl (cutSto_sub hl)
@@ -425,8 +526,12 @@ theorem promAlloc_val (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p
   obtain ⟨c2, th2, E2, -, -, -, hx2, -, hm2, hok, hfb2⟩ := certified_promWordX (hPS := hPS) (hSub := hSub) (hSig := hSig) hP hsc (by first | exact TermViewInv.viewInv_prom (TermViewInv.viewInv_run hV0 X.run) X.hw | exact TermViewInv.viewInv_run hV0 X.run | exact TermViewInv.viewInv_thread (TermViewInv.viewInv_run hV0 X.run) X.hc') hwin hX (TermTyped.tidAt_mono hAP.2 (TermTyped.tidAt_thread X.hc' (TermMain.tidAt_cut X.inv i S))) X.cert htp hm
   rcases hok cm hcm with hu | hw
   · rw [hv] at hu; cases hu
-  rcases wordOK_locPubV hw hno hv with ⟨c3, f, hs3, hf3, hle⟩ | ⟨B, hB⟩
-  · have hvw : r.2.2.vs.vWr ≤ f := hfb2.1 a'.label c3 f hpfr hs3 hf3
+  rcases wordOK_locPubV hw hno hv with ⟨c3, f, hs3, hf3, hle⟩ | ⟨B, hB⟩ | hd
+  · have hvw : r.2.2.vs.vWr ≤ f := by
+      rcases hpfr with hp | ⟨F1, hF1, hle1⟩
+      · exact hfb2.1 a'.label c3 f hp hs3 hf3
+      · have h7 := hx2.2.2.2.2.2.2.1 _ _ hF1
+        rw [hf3] at h7; cases h7; exact hle1
     have hle2 : f ≤ m.view := hle
     have h5 : c.mem.size ≤ t :=
       Nat.le_trans hsz (Nat.succ_le_of_lt (Nat.lt_of_le_of_lt (Nat.le_trans hvw hle2) hvl))
@@ -434,6 +539,12 @@ theorem promAlloc_val (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p
   · have h4 := (hm2.2.2.2.2.2.2.2.2.2.1.2.2 _ B hB).1
     rw [hx2.2.2.2.2.1 _ _ hcl] at h4
     cases h4
+  · rcases hd with hd | hk
+    · have hD := DevFree.ext hRE.thInvE.devFree hx2
+      have h4 := hx2.2.2.2.2.1 _ _ hcl
+      rw [hD.sto _ hd] at h4; cases h4
+    · have h4 := hx2.2.2.2.2.1 _ _ hcl
+      rw [(hm2.2.2.2.2.2.2.2.2.2.1.2.1.2.2 _ hk).1] at h4; cases h4
 
 /-- **The location half of `PromAllocF`**: an outstanding promise of the stepper does not lie at
 a label the step allocates.  The promise is at a cell of `E'` (`certified_promLoc`; a label of the
@@ -481,7 +592,7 @@ theorem promAlloc_loc (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p
       have hsz : c'.ths.size = c.ths.size := TermStep.threadSteps_size X.hc'
       have hlb : c'.lbase = c.lbase := (threadSteps_lbase X.hc').1
       rw [TermStep.threadSteps_n X.hc', hlb] at hlj
-      have e := freshLabel_inj (base := c.lbase) (Cfg.lt_n hi) (Cfg.lt_n hi) (hlj.symm.trans hl0)
+      have e := freshLabel_inj2 (hlj.symm.trans hl0)
       omega
   obtain ⟨cl, hsl⟩ := hsL
   have hCE : (CE η).sto L = none := by
@@ -492,41 +603,34 @@ theorem promAlloc_loc (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p
     | some c5 =>
       have h5 := cutSto_sub e
       rw [hfr0.1] at h5; cases h5
-  rcases hFt.2.2.1 L with e | ⟨-, T, hT, -, -, hN⟩
+  rcases hFt.2.2.1 L with e | ⟨-, T, hT, -, -, -⟩
   · rw [e, hCE] at hsl; cases hsl
-  have hpfr : E'.pfr L = none := by
-    rcases hgf.2.2.2.2.1 L with e | ⟨-, -, -, -, cq, hcq, -⟩ | ⟨-, -, e⟩
-    · exact e.trans hfr0.2.2
-    · rw [hfr0.1] at hcq; cases hcq
-    · rw [post_sto_fresh hF, hT] at e; cases e
   have hX : InvAtX p k arch i E' c'.mem.size r.2.2.vs.vWr c' (Ea := Cut Eg i S) := by
     obtain ⟨thx, E, hthx, hx, hTEx, hmx, hSCx, hbox, hfb, hfr, -, -, -, hIH0, hTyP, hRcP⟩ := hx0
     exact ⟨thx, E, hthx, hx, hTEx, hmx, hSCx, hbox, hfb, hfr, fun _ _ _ h => h.elim, hIH0, hTyP, hRcP⟩
-  obtain ⟨c1, c2, th1, th2, ρ1, η1, cx1, E2, -, -, -, -, -, -, hx1, hE, hTy, htv, hi, hmi, hscope, hpa1, -, -, -, -, -,
-    -, -, hsw, -⟩ := certified_promTypedX (hPS := hPS) (hSub := hSub) (hSig := hSig) hP hsc (by first | exact TermViewInv.viewInv_prom (TermViewInv.viewInv_run hV0 X.run) X.hw | exact TermViewInv.viewInv_run hV0 X.run | exact TermViewInv.viewInv_thread (TermViewInv.viewInv_run hV0 X.run) X.hc') hwin hX (TermTyped.tidAt_mono hAP.2 (TermTyped.tidAt_thread X.hc' (TermMain.tidAt_cut X.inv i S))) X.cert htp hm
+  obtain ⟨c1, c2, th1, th2, ρ1, η1, cx1, E2, -, -, -, -, -, hx1, hE, hTy, htv, hi, hmi, hscope, hpa1, -, -, -, -, -,
+    -, -, hfs, -⟩ := certified_promTypedX (hPS := hPS) (hSub := hSub) (hSig := hSig) hP hsc (by first | exact TermViewInv.viewInv_prom (TermViewInv.viewInv_run hV0 X.run) X.hw | exact TermViewInv.viewInv_run hV0 X.run | exact TermViewInv.viewInv_thread (TermViewInv.viewInv_run hV0 X.run) X.hc') hwin hX (TermTyped.tidAt_mono hAP.2 (TermTyped.tidAt_thread X.hc' (TermMain.tidAt_cut X.inv i S))) X.cert htp hm
+  have hsw := ((FulStep.sw_of_typed hTy hi hfs)).2
   obtain ⟨cl1, o1, U, us, j1, hcl1, h1o, hus, hj, ho⟩ :=
     SWOne_holds p _ _ _ _ ρ1 η1 cx1 _ _ hE hTy htv hi hmi (TermTyped.scopeD_SW hscope hsw) hpa1 hsw
   rw [hx1.2.2.2.2.1 _ _ (by rw [hL]; exact hT)] at hcl1
   cases hcl1
-  have hun : NewU c.mem.size r.1 ⟨L, m.loc.offset⟩ := by
-    rcases hN.1 with ⟨Lw, hLw, hall⟩ | ⟨K, e, Lw, hTe, hLw, hall⟩
-    · exact hall _ (by rw [ho]; exact oneAt_lt_acc h1o hLw hus hj)
-    · have h1o' : AtOff (.array (.lit K) e) o1 U := by rw [← hTe]; exact h1o
-      exact hall _ (by rw [ho]; exact oneAt_lt_arr h1o' hLw hus hj)
-  obtain ⟨tu, mu, htu, hmu, hmul⟩ := hun
-  have hnp : tu ∉ r.2.2.promises := fun h5 =>
-    Nat.lt_irrefl _ (Nat.lt_of_le_of_lt htu (X.inv.plt i th tu X.hth (tctx_sub X tu h5)))
   have hown : (⟨T, some (CE η).tid⟩ : Cell).owner = some E'.tid := by rw [hFt.2.1]
   obtain ⟨vals, hcv, hlat, -⟩ := hm'.2.1 L _ hT hown
   have hol := oneAt_lt_cellOK hcv h1o hus hj
-  obtain ⟨-, -, hlater⟩ := hlat (o1 + j1) _ (List.getElem?_eq_getElem hol)
-  have hcoh : tu ≤ r.2.2.vs.coh ⟨L, o1 + j1⟩ := Nat.le_of_not_lt fun h5 => by
-    rcases hlater tu mu h5 hmu (by rw [hmul, ho]) with h6 | ⟨h6, -⟩
-    · exact hnp h6
-    · exact h6 hpfr
+  -- coherence there is a non-promise message at the address; an old one would be at the fresh
+  -- label, hence an outstanding promise of the stepper (`GFreshL`) kept by the allocating step
+  -- (`tstep_noFulAP`): so it is new, past the promise (covers `devNew`, published at creation)
+  obtain ⟨⟨m5, hm5, hml5, -⟩, hns, -⟩ := hlat (o1 + j1) _ (List.getElem?_eq_getElem hol)
+  have hcoh : c.mem.size ≤ r.2.2.vs.coh ⟨L, o1 + j1⟩ := Nat.le_of_not_lt fun h5 => by
+    have e5 : c.mem[r.2.2.vs.coh ⟨L, o1 + j1⟩]? = some m5 := by
+      rw [← tctx_pre X _ h5, X.e1]; exact hm5
+    obtain ⟨jj, hjj, hjr, hl⟩ := hF
+    have hT5 := (X.inv.fresh i th X.hth jj hjj).2.2.2.2 _ m5 e5 (by rw [hml5]; exact hl)
+    exact hns (tstep_noFulAP X.hr (by show th.nalloc < r.2.2.nalloc; omega) _ hT5 h5)
   have hmloc : m.loc = ⟨L, o1 + j1⟩ := by rw [← hL, ← ho]
   rw [hmloc] at hpa
-  exact Nat.lt_irrefl _ (Nat.lt_of_le_of_lt (Nat.le_trans htu hcoh) (Nat.lt_trans hpa hlt))
+  exact Nat.lt_irrefl _ (Nat.lt_of_le_of_lt hcoh (Nat.lt_trans hpa hlt))
 
 /-- **`PromAllocF`**: the value half (`promAlloc_val`) and the location half (`promAlloc_loc`). -/
 theorem promAllocF_of (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p] [TermA4.ProgCkWC p] [WrIniC] (hP : ProgT p) (hrun : TermPlantF.CertRunT p k arch Sp Init MintOK c0)

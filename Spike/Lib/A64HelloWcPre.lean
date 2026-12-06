@@ -38,7 +38,7 @@ abbrev hWcPro : Bool := prologueIn SccCode.helloProg "wc_main" ".L22_wc_main.sta
 theorem hello_wcPro : hWcPro = true := by decide +kernel
 
 /-- `wc_main`'s `.0_entry` block: the box allocation's arguments, the call. -/
-def wcEH : List Directive := parseAArch64("movz x0, #256
+def wcEH : List Directive := parseAArch64("movz x0, #263
 movz x1, #1
 movz x2, #2
 bl scc_rt_alloc")
@@ -68,7 +68,7 @@ variable (ms : MemSide isaLSE2) (lab : Label → Int64) (lbl : WeakMem.AllocLabe
 `J1`, the source advanced in the block). -/
 def wNH : WN → ND
   | .e => ⟨lab ".L22_wc_main.0_entry", ⟨-144, []⟩, wcJH J0⟩
-  | .call => ⟨lab "scc_rt_alloc", ⟨-144, []⟩, fun σ c => wcJH J1 σ c ∧ σ.regs.X0.toBitVec = 256#64 ∧
+  | .call => ⟨lab "scc_rt_alloc", ⟨-144, []⟩, fun σ c => wcJH J1 σ c ∧ σ.regs.X0.toBitVec = 263#64 ∧
       σ.regs.X1.toBitVec = 1#64 ∧ σ.regs.X2.toBitVec = 2#64 ∧
       σ.regs.X30.toBitVec = (lab ".L22_wc_main.sp0").toBitVec⟩
 
@@ -121,7 +121,7 @@ variable {p : Prog} {lbl : WeakMem.AllocLabel → Option Nat} {ms : MemSide isaL
 144, `hlim`) to the allocator's return at `.sp0` or its heap abort.
 - The entry block takes a local run from each of `J0`'s controls to one of `J1` at the same state (`hloc`).
 - At `J1` the source is at a box allocation the allocator's premises hold for (`Call.OKB`: hello.w's
-  `let o = new z`), with header `256`, one object of two units (`hq`).
+  `let o = new z`), with header `263`, one object of two units (`hq`).
 - The counter and the headers the allocator may store are unmapped in private memory under `F` (`hmem`).
 - The allocator's return keeps the hold recording the counter's old value (`Alloc.EB`): the source's `new` is
   taken at `.sp0`'s box store.
@@ -133,7 +133,7 @@ theorem hello_wc_pre_segW {W : Frag isaLSE2} {K : State → State → Prop}
     (hlim : ∀ σ c, J0 σ c → LimOk ms F exe endPc (tcbA σ.regs 8) (σ.regs.SP.toBitVec - (144 : Int64).toBitVec))
     (hloc : ∀ σ c, J0 σ c → ∃ c', LocalRun p c c' ∧ J1 σ c')
     (hq : ∀ σ c, J1 σ c → ∃ q : Call, q.OKB ms (_root_.Executable.labels exe).label ∧ q.c0 = c ∧
-      q.h = 256#64 ∧ q.k = 1#64 ∧ q.u ms = 2#64)
+      q.h = 263#64 ∧ q.k = 1#64 ∧ q.u ms = 2#64)
     (hmem : ∀ q : Call, q.OKB ms (_root_.Executable.labels exe).label → ∀ a : BitVec 64,
       (a = BitVec.ofNat 64 ms.ctr ∨ ∃ o, o + ms.units q.n q.τ ≤ ms.cells ∧ a.toNat = q.hdrAt ms o) →
       ∀ m, F m → Mem.loadInt m.dmem a 8 = none) :

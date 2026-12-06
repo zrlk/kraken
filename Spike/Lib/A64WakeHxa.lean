@@ -17,6 +17,8 @@ the landing is in `msBot E []`'s allocation fragment (`AllocLand` from
 import Spike.Lib.A64WakeStartH0R
 import Spike.Lib.A64WakeTakeFLy
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.WakePh.Hxa
 
 open CoreLang CoreTerm
@@ -76,10 +78,10 @@ set_option hygiene false in
 local notation "RS" => Spike.Lib.A64.Rt.rS0 (Ly)
 
 set_option hygiene false in
-local notation "MS" => Spike.Lib.WakeRoot.msBot hp IW ls0 Ctx E []
+local notation "MS" => Spike.Lib.WakeRoot.msBot lbs hp IW ls0 Ctx E []
 
 set_option hygiene false in
-local notation "JW" => fun σC => wJ0 (wNC (Ly).lab (JS (Ly) 0#64 c0W)).J σC
+local notation "JW" => fun σC => wJ0 (wNC (Ly).lab (JS (Ly) 0#64 (c0W lbs))).J σC
 
 set_option hygiene false in
 local notation "TPW" => TP (UInt64.ofBitVec (pinA (Ly).lab + 0#64 + 8#64))
@@ -100,7 +102,7 @@ theorem box_landing (E : Entry) (hA13 : Scc.Cert.Spawn.A64.a13data (Ly).Λ o.pro
     (hA : At (Ly).exe (Ly).endPc (wR (swR v (-384) 0) 336) (wF (swR v (-384) 0) 336 (FS (Ly) RS 384 0#64 v) m0 σC)
       (bX MS (Ly).lab ((JW) σC) l A) s c)
     (htp : TPW s) (hu : Spike.Lib.A64.KeepUn.U R1 s) :
-    Spike.Lib.A64.Flow.WakeWc.Box (Ly) MS F0 l A 1 s c := by
+    Spike.Lib.A64.Flow.WakeWc.Box lbs (Ly) MS F0 l A 1 s c := by
   have hA0 := hA
   obtain ⟨he, hn, hdc, hpc, σ, hAbs, hFm, hJ⟩ := hA
   have hFm' := hFm
@@ -200,13 +202,13 @@ child's stack unmapped at the landing (`KeepUn.U`). Its discharge: `U r1`
 holds of the loaded image and is kept by every step up to the landing
 (`KeepUn.SegW.keepUn`). -/
 theorem hxa_R (E : Entry) (hA13 : Scc.Cert.Spawn.A64.a13data (Ly).Λ o.prog o.secs = true)
-    {F0 : MachineData → Prop} (h1 : Spike.Lib.WakeRoot.H1R hp IW ls0 Ctx MS F0 E)
+    {F0 : MachineData → Prop} (h1 : Spike.Lib.WakeRoot.H1R lbs hp IW ls0 Ctx MS F0 E)
     (hF0 : ∀ v m0 σC m, wF (swR v (-384) 0) 336 (FS (Ly) RS 384 0#64 v) m0 σC m → F0 m)
     /- OPEN root obligation (run-level): the child's stack unmapped at the landing -/
-    (hUn1 : ∀ v m0 σC l A s c, L0T (Ly).Λ l = none →
+    (hUn1 : ∀ v m0 σC l A s c, L0T lbs (Ly).Λ l = none →
       At (Ly).exe (Ly).endPc (wR (swR v (-384) 0) 336) (wF (swR v (-384) 0) 336 (FS (Ly) RS 384 0#64 v) m0 σC)
         (bX MS (Ly).lab ((JW) σC) l A) s c → TPW s → Spike.Lib.A64.KeepUn.U R1 s) :
-    ∀ v m0 σC l A s c, L0T (Ly).Λ l = none →
+    ∀ v m0 σC l A s c, L0T lbs (Ly).Λ l = none →
       At (Ly).exe (Ly).endPc (wR (swR v (-384) 0) 336) (wF (swR v (-384) 0) 336 (FS (Ly) RS 384 0#64 v) m0 σC)
         (bX MS (Ly).lab ((JW) σC) l A) s c → TPW s → (MS).xa l A 1 s c := by
   intro v m0 σC l A s c hl hA htp

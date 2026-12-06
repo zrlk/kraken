@@ -1,0 +1,5 @@
+CoreLang.RegAcc : Type
+  | CoreLang.RegAcc.ro : CoreLang.RegAcc
+  | CoreLang.RegAcc.wo : CoreLang.RegAcc
+  | CoreLang.RegAcc.rw : CoreLang.RegAcc
+  | CoreLang.RegAcc.re : CoreLang.RegAcc

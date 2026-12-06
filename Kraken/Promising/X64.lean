@@ -3,6 +3,8 @@ The x64 instance of the Promising layer's `ISA` interface, under the TSO
 profile. See `Kraken/Promising/AArch64.lean` for the shape; the differences
 are the x64 `Effects` and `Width`, and that symbolic data locations are
 resolved through the executable's label table.
+
+Platform caveat: processor errata can take a machine outside this model; see "Platform errata (x86)" in `Litmus/KNOWN_GAPS.md`.
 -/
 import Kraken.X64.Semantics
 import Kraken.X64.Deps
@@ -125,6 +127,144 @@ def toEv (ds : Decls) : Effects → EvTree MachineState
   | .rmw16 k dmem addr op ret =>
     .access ds addr 16 fun l => .rmw k false l op fun old => toEv ds (ret old dmem)
 
+/-! ### Window-free trees have no device read -/
+
+theorem loadPieces_noDev {σ : Type} (ds : Decls) (dmem : DataMem) :
+    ∀ (addr : BitVec 64) (n : Nat) (k : List UInt8 → EvTree σ), (∀ bs, (k bs).NoDev) →
+      (loadPieces ds dmem addr n k).NoDev
+  | _, 0, _, h => h _
+  | addr, n + 1, k, h => by
+    simp only [loadPieces]
+    split
+    · exact loadPieces_noDev ds dmem _ n _ fun _ => h _
+    · split
+      · trivial
+      · exact EvTree.NoDev.access fun _ v => loadPieces_noDev ds dmem _ n _ fun _ => h _
+
+theorem storePieces_noDev {σ : Type} (ds : Decls) :
+    ∀ (addr : BitVec 64) (n : Nat) (bs : List UInt8) (dmem : DataMem) (k : DataMem → EvTree σ),
+      (∀ d, (k d).NoDev) → (storePieces ds addr n bs dmem k).NoDev
+  | _, 0, _, _, _, h => h _
+  | addr, n + 1, bs, dmem, k, h => by
+    simp only [storePieces]
+    split
+    · exact storePieces_noDev ds _ n _ _ _ h
+    · split
+      · trivial
+      · exact EvTree.NoDev.access fun _ b => storePieces_noDev ds _ n _ _ _ h
+
+/-- `toEv` builds no device read. -/
+theorem toEv_noDev (ds : Decls) (e : Effects) : (toEv ds e).NoDev := by
+  induction e with
+  | undefined ret ih =>
+    rename_i inst; cases inst <;> simp only [toEv, EvTree.NoDev] <;> (try intro _) <;> (try exact ih _) <;> trivial
+  | _ =>
+   (try simp only [toEv]) <;>
+    (repeat' (first | trivial | (simp only [EvTree.NoDev]) | (apply EvTree.NoDev.access) | (apply loadPieces_noDev) | (apply storePieces_noDev) | (intro _) | (split) | (solve_by_elim)))
+
+/-! ### Device windows
+
+`toEvD dw` is `toEv` with the device windows `dw` (`DevWin`, `Basic.lean`).
+Outside every window an access is `toEv`'s. Inside a window of the `uc` type
+(Intel SDM Vol. 3A §14.3, p. 14-6, "Strong Uncacheable"), a single general-register
+load or store arrives at the peripheral: a load is a `devRead`, a store a
+`devWrite`, at the register's own location (under `Arch.tso` the load is an RCpc
+acquire and the store a release, as for every x86 access). Every other access to
+a window faults: locked RMWs, non-temporal stores, vector accesses, an access
+straddling a window boundary, an unaligned access (`addr` not a multiple of the
+access size), and windows of the Arm types. An unaligned UC access is not
+guaranteed to be one bus access (Intel SDM Vol. 3A §11.1.1, "Guaranteed Atomic
+Operations"), so it is not one arrival; Kraken refuses it. `toEvD [] = toEv`
+(`toEvD_nil`). -/
+
+/-- A device load of `n` bytes at `addr` in window `w`. -/
+def devLoad {σ : Type} (w : DevWin) (k : LoadKind) (addr : BitVec 64) (n : Nat) (ret : Val → EvTree σ) :
+    EvTree σ :=
+  if w.attr != .uc then .fault "Arm device window on x64"
+  else if addr.toNat % n != 0 then .fault "unaligned access to a device window"
+  else .devRead k w.periph { addr, bytes := n } (w.vals.list n) ret
+
+/-- A device store of `v` (`n` bytes at `addr`) in window `w`; a non-temporal store faults. -/
+def devStore {σ : Type} (w : DevWin) (k : StoreKind) (addr : BitVec 64) (n : Nat) (v : Val) (ret : EvTree σ) :
+    EvTree σ :=
+  if w.attr != .uc then .fault "Arm device window on x64"
+  else if k == .nt then .fault "a non-temporal store to a device window"
+  else if addr.toNat % n != 0 then .fault "unaligned access to a device window"
+  else .devWrite k w.periph { addr, bytes := n } v fun _ => ret
+
+/-- An access the device windows refuse. -/
+def devRefuse {σ : Type} (what : String) (_ : DevWin) : EvTree σ :=
+  .fault s!"{what} to a device window"
+
+def toEvD (dw : List DevWin) (ds : Decls) : Effects → EvTree MachineState
+  | .done a => .done a
+  | .unimplemented msg => .fault msg
+  | .syscall .. => .fault pendingSyscallMsg
+  | .gp_unaligned _ _ => .fault "unaligned access"
+  | .nonmem_load dmem addr w ret =>
+    .devAccess dw addr w.bytes
+      (.access ds addr w.bytes fun l => .load .plain false l fun v => toEvD dw ds (ret (v.setWidth w.bits) dmem))
+      fun dv => devLoad dv .plain addr w.bytes fun v => toEvD dw ds (ret (v.setWidth w.bits) dmem)
+  | @Effects.nonmem_store dmem addr w v ret =>
+    .devAccess dw addr w.bytes
+      (.access ds addr w.bytes fun l => .store .plain false l (v.setWidth 128) fun _ => toEvD dw ds (ret dmem))
+      fun dv => devStore dv .plain addr w.bytes (v.setWidth 128) (toEvD dw ds (ret dmem))
+  | .sync_load k xcl dmem addr w ret =>
+    .devAccess dw addr w.bytes
+      (.access ds addr w.bytes fun l => .load k xcl l fun v => toEvD dw ds (ret (v.setWidth w.bits) dmem))
+      fun dv => if xcl then devRefuse "a load exclusive" dv
+        else devLoad dv k addr w.bytes fun v => toEvD dw ds (ret (v.setWidth w.bits) dmem)
+  | @Effects.sync_store k xcl dmem addr w v ret =>
+    .devAccess dw addr w.bytes
+      (.access ds addr w.bytes fun l => .store k xcl l (v.setWidth 128) fun ok => toEvD dw ds (ret ok dmem))
+      fun dv => if xcl then devRefuse "a store exclusive" dv
+        else devStore dv k addr w.bytes (v.setWidth 128) (toEvD dw ds (ret true dmem))
+  | .rmw k dmem addr w op ret =>
+    .devAccess dw addr w.bytes
+      (.access ds addr w.bytes fun l =>
+        .rmw k false l (fun old => (op (old.setWidth w.bits)).map (·.setWidth 128))
+          fun old => toEvD dw ds (ret (old.setWidth w.bits) dmem))
+      (devRefuse "a locked access")
+  | .fence k ok => .fence k fun _ => toEvD dw ds (ok ())
+  | @Effects.undefined _ inst ret =>
+    match inst with
+    | .bool => .choose 2 fun i => toEvD dw ds (ret (i.val == 1))
+    | .bitvec _ => .fault "undefined register value"
+    | .avx_bitvec _ => .fault "undefined vector value"
+    | .statusFlags => .fault "undefined flags"
+  | .require_read_access _ _ ok => toEvD dw ds (ok ())
+  | .require_write_access _ _ ok => toEvD dw ds (ok ())
+  | .require_exec_access _ ok => toEvD dw ds (ok ())
+  | .require_read_access_avx _ _ _ ok => toEvD dw ds (ok ())
+  | .require_write_access_avx _ _ _ ok => toEvD dw ds (ok ())
+  | .nonmem_load_avx atomic dmem addr w ret =>
+    .devAccess dw addr w.bytes
+      (if atomic && w == .W128 then
+        .access ds addr 16 fun l => .load .plain false l fun v => toEvD dw ds (ret (v.setWidth w.bits) dmem)
+      else
+        loadPieces ds dmem addr (w.bytes / 8) fun bs => toEvD dw ds (ret (BitVec.ofInt w.bits (Int.ofBytes bs)) dmem))
+      (devRefuse "a vector access")
+  | @Effects.nonmem_store_avx atomic dmem addr w v ret =>
+    .devAccess dw addr w.bytes
+      (if atomic && w == .W128 then
+        .access ds addr 16 fun l => .store .plain false l (v.setWidth 128) fun _ => toEvD dw ds (ret dmem)
+      else
+        storePieces ds addr (w.bytes / 8) (Int.toBytes w.bytes v.toInt) dmem fun dmem => toEvD dw ds (ret dmem))
+      (devRefuse "a vector access")
+  | .rmw16 k dmem addr op ret =>
+    .devAccess dw addr 16
+      (.access ds addr 16 fun l => .rmw k false l op fun old => toEvD dw ds (ret old dmem))
+      (devRefuse "a locked access")
+
+/-- With no windows, `toEvD` is `toEv`. -/
+theorem toEvD_nil (ds : Decls) : toEvD [] ds = toEv ds := by
+  funext e
+  induction e with
+  | undefined ret ih =>
+    rename_i inst
+    cases inst <;> simp only [toEvD, toEv, ih]
+  | _ => simp only [toEvD, toEv, EvTree.devAccess_nil, *]
+
 /-! ### Tests of the vector translation -/
 
 /-- One run of an event tree, as text: loads and RMWs read `vals` in order
@@ -142,6 +282,11 @@ def showRun {σ : Type} (vals : List Val) : EvTree σ → List String
     s!"rmw 0x{l.addr.toHex}/{l.bytes} old 0x{(vals.headD 0).toHex} → {(op (vals.headD 0)).map (·.toHex)}" ::
       showRun vals.tail (ret (vals.headD 0))
   | .fence _ ret => "fence" :: showRun vals (ret ())
+  | .devRead _ pr l _ ret =>
+    s!"devRead 0x{pr.toHex} 0x{l.addr.toHex}/{l.bytes} = 0x{(vals.headD 0).toHex}" ::
+      showRun vals.tail (ret (vals.headD 0))
+  | .devWrite _ pr l v ret =>
+    s!"devWrite 0x{pr.toHex} 0x{l.addr.toHex}/{l.bytes} := 0x{v.toHex}" :: showRun vals (ret ())
 
 /-- `showRun`, one event per line. -/
 def printRun {σ : Type} (vals : List Val) (t : EvTree σ) : IO Unit :=
@@ -349,5 +494,31 @@ def isa : ISA where
   beqState a b := a.st == b.st
   hashState s := mixHash (hash s.st.1.regs) (mixHash (hash s.st.1.status) (hash s.st.2))
   showInstr s := s.showPc s.st.2
+
+/-- `exec` with device windows `dw` (`toEvD`). -/
+def execD (dw : List DevWin) (s : State) : Option (EvTree State) :=
+  if s.st.2 == s.endPc || s.directive.isNone then none
+  else some <| (toEvD dw s.decls (_root_.Executable.step s.exe s.st fun s' => .done s')).map fun st => { s with st }
+
+instance isa_noDev : ISA.NoDev isa where
+  noDev s t h := by
+    simp only [isa, exec] at h
+    split at h
+    · cases h
+    · cases h; exact EvTree.NoDev.map _ (toEv_noDev _ _)
+
+/-- The ISA with device windows `dw`. -/
+def isaD (dw : List DevWin) : ISA := { isa with exec := execD dw }
+
+theorem isaD_nil : isaD [] = isa := by
+  have : execD [] = exec := by funext s; simp only [execD, exec, toEvD_nil]
+  simp only [isaD, this]; rfl
+
+/-- `explore` under device windows `dw`: refused unless every window has a
+finite read oracle (`DevWin.Exec`), so that `DevVals.any` is never enumerated. -/
+def exploreD {α : Type} [BEq α] [Hashable α] (A : Arch) (dw : List DevWin) (c0 : Config (isaD dw))
+    (proj : Config (isaD dw) → α) (o : ExploreOpts := {}) : Except String (ExploreResult α) :=
+  if DevWin.Exec dw then .ok (explore A c0 proj o)
+  else .error "device window with `DevVals.any`: give a finite read oracle (`DevVals.some`) to explore"
 
 end Kraken.Promising.X64

@@ -1,0 +1,26 @@
+CoreLang.Idx : Type
+CoreLang.Mode : Type
+CoreLang.Mode.own : CoreLang.Mode
+CoreLang.Mode.rgn : CoreLang.Idx → CoreLang.Mode
+CoreLang.Proto : Type
+CoreLang.Ty : Type
+CoreLang.Ty.noOwnIn : CoreLang.KEnv → CoreLang.Ty → Bool
+CoreLang.Ty.wordFreeIn : CoreLang.KEnv → CoreLang.Ty → Bool
+CoreTerm.Cx : Type
+CoreTerm.Cx.ke : CoreTerm.Cx → CoreLang.KEnv
+CoreTerm.adapt : CoreLang.Idx → CoreLang.Ty → CoreLang.Ty
+CoreTerm.cellOf : CoreLang.Ty → Option (CoreLang.Mode × CoreLang.Ty)
+CoreTerm.wordOf : CoreLang.Ty → Option (CoreLang.Idx × CoreLang.Proto)
+CoreTyping.HasBor : CoreTerm.Cx → CoreLang.Idx → Prop
+CoreTyping.HoldsSealed : CoreTerm.Cx → CoreLang.Idx → Prop
+CoreTyping.XchgCell : CoreTerm.Cx → CoreLang.Ty → CoreLang.Ty → CoreLang.Ty → Prop
+  | CoreTyping.XchgCell.own : ∀ {cx : CoreTerm.Cx} {t u : CoreLang.Ty},
+  CoreTerm.wordOf t = none →
+    CoreTerm.cellOf t = some (CoreLang.Mode.own, u) →
+      CoreLang.Ty.wordFreeIn cx.ke u = true → CoreTyping.XchgCell cx t u u
+  | CoreTyping.XchgCell.rgn : ∀ {cx : CoreTerm.Cx} {t u : CoreLang.Ty} {r : CoreLang.Idx},
+  CoreTerm.wordOf t = none →
+    CoreTerm.cellOf t = some (CoreLang.Mode.rgn r, u) →
+      CoreLang.Ty.wordFreeIn cx.ke u = true →
+        CoreLang.Ty.noOwnIn cx.ke (CoreTerm.adapt r u) = true →
+          CoreTyping.HoldsSealed cx r ∨ CoreTyping.HasBor cx r → CoreTyping.XchgCell cx t u (CoreTerm.adapt r u)

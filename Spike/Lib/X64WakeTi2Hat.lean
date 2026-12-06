@@ -55,6 +55,8 @@ import Spike.Lib.X64WakeOwnT2W
 import Spike.Lib.X64SiteOfPlaceW
 import Spike.Lib.X64WakeAbOffW
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.WakeTi2Hat
 
 open CoreLang CoreTerm
@@ -85,7 +87,7 @@ local notation "Ly" => Spike.Lib.X64.Rt.RuntimeLayout.ofPlaceWX hp i
 
 set_option hygiene false in
 /-- `h1`'s memory side at no frames. -/
-local notation "ms1" => WakeH1Inv.ms1W asm hp i E cT ls0 l b n []
+local notation "ms1" => WakeH1Inv.ms1W lbs asm hp i E cT ls0 l b n []
 
 set_option hygiene false in
 /-- The end of text. -/
@@ -102,11 +104,11 @@ the file's header, at the pre `Pz r1W`; `BoxPure`'s base `hbase`. -/
 theorem hti_W {R : Region} {F : MachineData → Prop} {t : UInt64} (hpg : o.prog = wakeCells)
     (hlo : (Ly).Λ.code.lo = Spike.Lib.X64.WakePh.lo) (hpa : cellsOf asm = some o.prog)
     (hA13 : Scc.Cert.Spawn.X64.a13data (Ly).Λ o.prog o.secs = true)
-    (hSctl : ∀ l' A c, QB l b l' A c → (∀ a, c.term ≠ .ret a) ∧ Spike.Lib.X64.WakeWf.RunWf X64WakeT1.wakeSrc c [])
-    (hpl : ∀ c0, (∃ l' A', QB l b l' A' c0) → ∀ s : State,
+    (hSctl : ∀ l' A c, QB lbs l b l' A c → (∀ a, c.term ≠ .ret a) ∧ Spike.Lib.X64.WakeWf.RunWf X64WakeT1.wakeSrc c [])
+    (hpl : ∀ c0, (∃ l' A', QB lbs l b l' A' c0) → ∀ s : State,
       placeVal (machine (kernel 1)) s (.slot (R.addr (-16)).toNat) = some b →
       placeVal (machine (kernel 1)) s (.slot (R.addr (-8)).toNat) = some (tcb0 (Ly).Λ) →
-      Spike.Lib.X64ConsumerS.PlacedSE (Ly).Λ (Spike.Lib.X64ConsumerA.upd (L0T (Ly).Λ) l b) s c0 [])
+      Spike.Lib.X64ConsumerS.PlacedSE (Ly).Λ (Spike.Lib.X64ConsumerA.upd (L0T lbs (Ly).Λ) l b) s c0 [])
     (hFr : ∀ m, F m → Spike.Lib.X64.Rt.rtF (Ly) m)
     (hmF : ∀ a ∈ Spike.Lib.X64.Rt.Ti.tiAddrs (t2 (Ly).lab),
       Scc.Sem.Kernel.mapped (Spike.Lib.X64Consumer.K0 (Ly).Λ) true ⟨a, 8⟩ = true)
@@ -131,7 +133,7 @@ theorem hti_W {R : Region} {F : MachineData → Prop} {t : UInt64} (hpg : o.prog
       R' = R.callee (-72) (-248) 8 → ∀ (g g' : Ret0.AllocTcb.G),
       Spike.Lib.X64.Rt.TakeOkA ms1 F (Ly).exe eR (R'.callee (-48 - 0) (-200) 8) F'
         (Ret0.tiTake (tiQ (t2 (Ly).lab) c0 g) g')) :
-    ∀ (c0 : Ctl), (∃ l' A', QB l b l' A' c0) → ∀ (cA m : BitVec 64) (fr : BitVec 64 × BitVec 64)
+    ∀ (c0 : Ctl), (∃ l' A', QB lbs l b l' A' c0) → ∀ (cA m : BitVec 64) (fr : BitVec 64 × BitVec 64)
       (R' : Region) (F' : MachineData → Prop), cA.toNat = b → m.toNat = tcb0 (Ly).Λ →
       R'.OK → R'.lo ≤ -248 → 8 ≤ R'.hi → FStable R' F' → KStable KA F' →
       (∀ m, F' m → F m) → R' = R.callee (-72) (-248) 8 →
@@ -142,8 +144,8 @@ theorem hti_W {R : Region} {F : MachineData → Prop} {t : UInt64} (hpg : o.prog
         (∀ m', F' m' → ∃ mC σC c, Abs R oC mC σC ∧ (wcNI (Ly).lab c0 (t2 (Ly).lab) cA m fr).J σC c ∧
           (tiN (Ly).lab (tiQ (t2 (Ly).lab) c0 g) .e).J (enter (-72) σC) c ∧
           ∀ k, R.Off k → ¬ R'.Off (k - -72) → Mem.loadInt m'.dmem (R.addr k) 8 = Mem.loadInt mC.dmem (R.addr k) 8) →
-        SegW (fun s c => W1X asm hp i E Dt Ctx ls0 l b n s c [] ∧ NoSetFsAt s) KA X64WakeT1.wakeSrc
-          (Spike.Lib.X64ConsumerA.upd (L0T (Ly).Λ) l b) (tpXa ms1 t)
+        SegW (fun s c => W1X lbs asm hp i E Dt Ctx ls0 l b n s c [] ∧ NoSetFsAt s) KA X64WakeT1.wakeSrc
+          (Spike.Lib.X64ConsumerA.upd (L0T lbs (Ly).Λ) l b) (tpXa ms1 t)
           (fun s c => At (Ly).exe eR R' F' (tiN (Ly).lab (tiQ (t2 (Ly).lab) c0 g) .e) s c ∧
             Spike.Lib.X64Consumer.Pz (X64WakeOSide.r1W hp i) s.st.1)
           (fun s c => ∃ x, At (Ly).exe eR R' F' (tiX (Ly).lab (tiQ (t2 (Ly).lab) c0 g) x) s c ∧
@@ -198,8 +200,8 @@ theorem hti_W {R : Region} {F : MachineData → Prop} {t : UInt64} (hpg : o.prog
   have hT := Spike.Lib.X64.WakePh.StartTi.ti2_WSP (P := PT)
     (L := Ly) (a := Spike.Lib.X64.Rt.Reserve.ntA (Ly).lab)
     (rS := X64WakeOSide.r1W hp i) (ar := WakeOD.arW hp i) (p := X64WakeT1.wakeSrc) (Dt := Dt)
-    (Cl := WakeOD.ClW hp i) (Ctx := fun _ _ _ => False) (lbl := Spike.Lib.X64ConsumerA.upd (L0T (Ly).Λ) l b)
-    (lsize := Spike.Lib.X64ConsumerA.updN (ls0T ls0) l n) (frM := ⟨"", c0.term, c0.env, [], .int⟩)
+    (Cl := WakeOD.ClW hp i) (Ctx := fun _ _ _ => False) (lbl := Spike.Lib.X64ConsumerA.upd (L0T lbs (Ly).Λ) l b)
+    (lsize := Spike.Lib.X64ConsumerA.updN (ls0T lbs ls0) l n) (frM := ⟨"", c0.term, c0.env, [], .int⟩)
     (X0 := X0T (Ly) (X64WakeOSide.aW hp i E))
     hpL hlo hlab hsite (fun _ h => h.2) hc
     (fun s h => (Spike.Lib.X64.WakePh.Ti2.slotP_place h).elim (hpl c0 ⟨l', A', hS⟩ s)) hPlK
@@ -219,8 +221,8 @@ theorem hti_W {R : Region} {F : MachineData → Prop} {t : UInt64} (hpg : o.prog
     show Ret0.pinA (Ly).lab + 136#64 = (Ly).pinA + 136#64; rw [(Ly).lab_pin]
   have hL := Spike.Lib.X64.WakePh.OwnTi2.ti2L (L := Ly) (a := Spike.Lib.X64.Rt.Reserve.ntA (Ly).lab)
     (ar := WakeOD.arW hp i) (p := X64WakeT1.wakeSrc) (Dt := Dt)
-    (Cl := WakeOD.ClW hp i) (Ctx := fun _ _ _ => False) (lbl := Spike.Lib.X64ConsumerA.upd (L0T (Ly).Λ) l b)
-    (lsize := Spike.Lib.X64ConsumerA.updN (ls0T ls0) l n) (frM := ⟨"", c0.term, c0.env, [], .int⟩)
+    (Cl := WakeOD.ClW hp i) (Ctx := fun _ _ _ => False) (lbl := Spike.Lib.X64ConsumerA.upd (L0T lbs (Ly).Λ) l b)
+    (lsize := Spike.Lib.X64ConsumerA.updN (ls0T lbs ls0) l n) (frM := ⟨"", c0.term, c0.env, [], .int⟩)
     (X0 := X0T (Ly) (X64WakeOSide.aW hp i E)) (M := StackM (X64WakeOSide.r1W hp i))
     hpL hlab hsite hs.tcb (Spike.Lib.X64.WakePh.tcbM_ne_ntA_W hp i hA13)
     (Spike.Lib.X64.WakePh.tcb2_notG_W hp i hA13)
@@ -228,8 +230,8 @@ theorem hti_W {R : Region} {F : MachineData → Prop} {t : UInt64} (hpg : o.prog
     (fun m h => hFr m (hFF m h)) (tiQ (t2 (Ly).lab) c0 g) htcb (fun a ha m h => hunF a ha m (hFF m h)) hra
   have hTX : ∀ j, Spike.Lib.X64.Rt.TiWAtP
       (Spike.Lib.X64.WakePh.WSX (Ly) (Spike.Lib.X64.Rt.Reserve.ntA (Ly).lab) (WakeOD.arW hp i) X64WakeT1.wakeSrc
-        Dt (WakeOD.ClW hp i) (fun _ _ _ => False) (Spike.Lib.X64ConsumerA.upd (L0T (Ly).Λ) l b)
-        (Spike.Lib.X64ConsumerA.updN (ls0T ls0) l n) ⟨"", c0.term, c0.env, [], .int⟩
+        Dt (WakeOD.ClW hp i) (fun _ _ _ => False) (Spike.Lib.X64ConsumerA.upd (L0T lbs (Ly).Λ) l b)
+        (Spike.Lib.X64ConsumerA.updN (ls0T lbs ls0) l n) ⟨"", c0.term, c0.env, [], .int⟩
         (X0T (Ly) (X64WakeOSide.aW hp i E)))
       (Spike.Lib.X64.PhRec.K (Ly) (X64WakeOSide.r1W hp i)) (Ly).exe (Ly).endPc (R.callee (-72) (-248) 8) F'
       (StackM (X64WakeOSide.r1W hp i)) (tiQ (t2 (Ly).lab) c0 g) Ret0.ThreadInit.x7L PT j := fun j =>
@@ -247,7 +249,7 @@ theorem hti_W {R : Region} {F : MachineData → Prop} {t : UInt64} (hpg : o.prog
     Ret0.takeMem_of_kstable (a := (Ly).lab Ret0.StackTake.siteL)
       (fun s s' hk hm => hKt s s' (.inl (by rw [haW]; exact hk)) hm) (Ly).exe (Ly).endPc
   have hseg := Spike.Lib.X64.Rt.threadInit_segWAtAC (p := X64WakeT1.wakeSrc)
-    (lbl := Spike.Lib.X64ConsumerA.upd (L0T (Ly).Λ) l b)
+    (lbl := Spike.Lib.X64ConsumerA.upd (L0T lbs (Ly).Λ) l b)
     (ms := tpXa ms1 t) (F0 := F) (Ly).lays rfl hti hrc.take hF hR hRlo hhi hFF (tiQ (t2 (Ly).lab) c0 g)
     (by show (16384#64 : BitVec 64).toNat + 16384 ≤ 536870912; decide) hfld' htk'
     (P := Spike.Lib.X64Consumer.Pz (X64WakeOSide.r1W hp i)) (Spike.Lib.X64.WakePh.Ti2.pz_fstable_ti2_64 hbase)
@@ -261,7 +263,7 @@ theorem hti_W {R : Region} {F : MachineData → Prop} {t : UInt64} (hpg : o.prog
         · exact absurd hcl.1 hw.1.2.1.1
       · exact fun hk => .inl (by rw [haW]; exact hk)
   -- `WSX` gives `W1W` and `X1W`
-  have hseg2 := hseg1.mono_W (W' := fun s c => W1X asm hp i E Dt Ctx ls0 l b n s c [] ∧ NoSetFsAt s)
+  have hseg2 := hseg1.mono_W (W' := fun s c => W1X lbs asm hp i E Dt Ctx ls0 l b n s c [] ∧ NoSetFsAt s)
     fun s c hw => by
       refine ⟨⟨?_, Spike.Lib.X64.WakePh.Ti2.x1W_of_x0T hw.1.2.1⟩, hw.2⟩
       unfold Spike.Lib.X64.WakeOPremW.W1W Spike.Lib.X64.WakeWf.W1 WakeOD.AbW WakeOD.AcW

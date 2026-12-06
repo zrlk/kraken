@@ -3,7 +3,7 @@
 `helloSrc_frzL`'s term half; hello's `SpawnViewLtSteps.MainPre` twin, and
 the term tracking for hello's `VPre`).
 
-From the start (`WakeT1.setupStartT 2`) to `main`'s `spawn`, main's source
+From the start (`WakeT1.setupStartT lbs`) to `main`'s `spawn`, main's source
 thread runs a fixed sequence of 23 controls (`hc k`): the setup block's call
 of `rodata` (frame `frS`), `rodata`'s body (`HelloRodataSrc`'s controls:
 the buffer's `newBuf` at label `lbB`, the two lane exchanges, the
@@ -12,8 +12,8 @@ tail call of `main` and `main`'s body (`HelloMainPreSrc`'s controls: the
 `split`, `z`, the box's `new` at label `lbX`, its publication, the packet)
 up to `spawnTermH`. Only the two exchange words `wo0`, `wo1` are unknown.
 
-- `lbB`, `lbX`: the buffer's and the box's labels (`freshLabel 0 2 0 1`,
-  `freshLabel 0 2 0 2`); `meW`, `envSU`, `frS`, `slW`: main's id word, the
+- `lbB`, `lbX`: the buffer's and the box's labels (`freshLabel lbs 1 0 1`,
+  `freshLabel lbs 1 0 2`); `meW`, `envSU`, `frS`, `slW`: main's id word, the
   start's environment, the setup call's frame, the slice's words.
 - `hc k wo0 wo1`, `hfs k`, `hna k`: stage `k`'s control, frames and
   allocation count; `HAt th k wo0 wo1`: thread `th` at stage `k`.
@@ -26,6 +26,9 @@ up to `spawnTermH`. Only the two exchange words `wo0`, `wo1` are unknown.
 import Spike.Lib.HelloMainPreSrc
 import Spike.Lib.HelloRodataSrc
 import Spike.Lib.SrcCalls
+import Spike.Lib.FreshLabelFacts
+
+variable {lbs : Nat}
 
 namespace Spike.Lib.HelloPreTerm
 
@@ -39,80 +42,94 @@ open Spike.Lib.HelloMainPreSrc
 
 /-! ## The stages -/
 
-/-- The buffer's label: main's first allocation (`freshLabel 0 2 0 1`). -/
-abbrev lbB : WeakMem.AllocLabel := 2
+/-- The buffer's label: main's first allocation at label base `lbs`. -/
+abbrev lbB (lbs : Nat) : WeakMem.AllocLabel := freshLabel lbs 1 0 1
 
-/-- The box's label: main's second allocation (`freshLabel 0 2 0 2`). -/
-abbrev lbX : WeakMem.AllocLabel := 4
+/-- The box's label: main's second allocation at label base `lbs`. -/
+abbrev lbX (lbs : Nat) : WeakMem.AllocLabel := freshLabel lbs 1 0 2
 
-theorem lbB_eq : freshLabel 0 2 0 1 = lbB := rfl
-theorem lbX_eq : freshLabel 0 2 0 2 = lbX := rfl
+/-- The buffer's and the box's labels differ (one thread's labels are pairwise distinct). -/
+theorem lbB_ne_lbX (lbs : Nat) : lbB lbs ≠ lbX lbs := by
+  show freshLabel lbs 1 0 1 ≠ freshLabel lbs 1 0 2
+  rw [Ne, Spike.Lib.FreshLabelFacts.freshLabel_eq_iff_k (by decide)]
+  decide
 
+variable (lbs) in
 /-- main's `ThreadId` word. -/
-def meW : Word := cst (.loc ⟨mainTidLbl 2, 0⟩ 0)
+def meW : Word := cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)
 
+variable (lbs) in
 /-- The start's environment. -/
-def envSU : Env := [("me", .tid, [meW]), ("u", .unit, [])]
+def envSU : Env := [("me", .tid, [meW lbs]), ("u", .unit, [])]
 
+variable (lbs) in
 /-- The setup call's frame: return into `r`, then `SrcCalls.setupCont`. -/
-def frS : Frame := ⟨"r", SrcCalls.setupCont, envSU, [], slTy⟩
+def frS : Frame := ⟨"r", SrcCalls.setupCont, envSU lbs, [], slTy⟩
 
+variable (lbs) in
 /-- The slice's words: the buffer's locative, `2`, `13`. -/
-def slW : List Word := [cst (.loc ⟨lbB, 0⟩ 0), cst (.num 2), cst (.num 13)]
+def slW : List Word := [cst (.loc ⟨lbB lbs, 0⟩ 0), cst (.num 2), cst (.num 13)]
 
+variable (lbs) in
 /-- The environment past `r`. -/
-def envR' : Env := ("r", slTy, slW) :: envSU
+def envR' : Env := ("r", slTy, slW lbs) :: envSU lbs
 
+variable (lbs) in
 /-- The environment past the box's `new`. -/
-def envO : Env := ("o", .ptr .own .int, [cst (.loc ⟨lbX, 0⟩ 0)]) ::
-  (c0H (cst (.loc ⟨lbB, 0⟩ 0)) (cst (.num 2)) (cst (.num 13)) meW).env
+def envO : Env := ("o", .ptr .own .int, [cst (.loc ⟨lbX lbs, 0⟩ 0)]) ::
+  (c0H (cst (.loc ⟨lbB lbs, 0⟩ 0)) (cst (.num 2)) (cst (.num 13)) (meW lbs)).env
 
+variable (lbs) in
 /-- The environment past the box's publication. -/
-def envC : Env := ("c", .ptr .pub .int, [cst (.loc ⟨lbX, 0⟩ 0)]) :: envO
+def envC : Env := ("c", .ptr .pub .int, [cst (.loc ⟨lbX lbs, 0⟩ 0)]) :: envO lbs
 
+variable (lbs) in
 /-- The environment past `p0`. -/
-def envP0 : Env := ("p0", .prod slTy (.ptr .pub .int), slW ++ [cst (.loc ⟨lbX, 0⟩ 0)]) :: envC
+def envP0 : Env := ("p0", .prod slTy (.ptr .pub .int), slW lbs ++ [cst (.loc ⟨lbX lbs, 0⟩ 0)]) :: envC lbs
 
+variable (lbs) in
 /-- **Stage `k`'s control** (exchange words `wo0`, `wo1`). -/
 def hc (k : Nat) (wo0 wo1 : Word) : Ctl :=
   match k with
-  | 0 => ⟨Scc.Sem.SrcSem.setupTerm, envSU, none⟩
+  | 0 => ⟨Scc.Sem.SrcSem.setupTerm, envSU lbs, none⟩
   | 1 => rdC0
   | 2 => ⟨eM, ("two", .intS (.lit 2), [cst (.num 2)]) :: env0, none⟩
   | 3 => rdCN
-  | 4 => rdCA lbB 2
-  | 5 => rdC1 lbB 2
-  | 6 => rdC2 lbB 2 wo0
-  | 7 => rdC3 lbB 2 wo0
-  | 8 => rdC4 lbB 2 wo0 wo1
-  | 9 => rdC5 lbB 2 wo0 wo1
-  | 10 => ⟨eSm, ("n", .intS (.lit 13), [cst (.num 13)]) :: env5 lbB 2 wo0 wo1, none⟩
-  | 11 => ⟨eSl0, (envR lbB 2 wo0 wo1).drop 2, none⟩
-  | 12 => ⟨ePack, (envR lbB 2 wo0 wo1).drop 1, none⟩
-  | 13 => rdRet lbB 2 wo0 wo1
-  | 14 => ⟨SrcCalls.setupCont, envR', none⟩
-  | 15 => ⟨.tail "main" [] (.var "a"), ("a", .prod slTy .tid, slW ++ [meW]) :: envR', none⟩
-  | 16 => mainC (cst (.loc ⟨lbB, 0⟩ 0)) (cst (.num 2)) (cst (.num 13)) meW
-  | 17 => ⟨zTerm, envS (cst (.loc ⟨lbB, 0⟩ 0)) (cst (.num 2)) (cst (.num 13)) meW, none⟩
-  | 18 => c0H (cst (.loc ⟨lbB, 0⟩ 0)) (cst (.num 2)) (cst (.num 13)) meW
-  | 19 => ⟨boxTermH, envO, none⟩
-  | 20 => ⟨p0Term, envC, none⟩
-  | 21 => ⟨pTerm, envP0, none⟩
-  | _ => ⟨spawnTermH, ("p", pktTy, slW ++ [cst (.loc ⟨lbX, 0⟩ 0), meW]) :: envP0, none⟩
+  | 4 => rdCA (lbB lbs) 2
+  | 5 => rdC1 (lbB lbs) 2
+  | 6 => rdC2 (lbB lbs) 2 wo0
+  | 7 => rdC3 (lbB lbs) 2 wo0
+  | 8 => rdC4 (lbB lbs) 2 wo0 wo1
+  | 9 => rdC5 (lbB lbs) 2 wo0 wo1
+  | 10 => ⟨eSm, ("n", .intS (.lit 13), [cst (.num 13)]) :: env5 (lbB lbs) 2 wo0 wo1, none⟩
+  | 11 => ⟨eSl0, (envR (lbB lbs) 2 wo0 wo1).drop 2, none⟩
+  | 12 => ⟨ePack, (envR (lbB lbs) 2 wo0 wo1).drop 1, none⟩
+  | 13 => rdRet (lbB lbs) 2 wo0 wo1
+  | 14 => ⟨SrcCalls.setupCont, envR' lbs, none⟩
+  | 15 => ⟨.tail "main" [] (.var "a"), ("a", .prod slTy .tid, slW lbs ++ [meW lbs]) :: envR' lbs, none⟩
+  | 16 => mainC (cst (.loc ⟨lbB lbs, 0⟩ 0)) (cst (.num 2)) (cst (.num 13)) (meW lbs)
+  | 17 => ⟨zTerm, envS (cst (.loc ⟨lbB lbs, 0⟩ 0)) (cst (.num 2)) (cst (.num 13)) (meW lbs), none⟩
+  | 18 => c0H (cst (.loc ⟨lbB lbs, 0⟩ 0)) (cst (.num 2)) (cst (.num 13)) (meW lbs)
+  | 19 => ⟨boxTermH, envO lbs, none⟩
+  | 20 => ⟨p0Term, envC lbs, none⟩
+  | 21 => ⟨pTerm, envP0 lbs, none⟩
+  | _ => ⟨spawnTermH, ("p", pktTy, slW lbs ++ [cst (.loc ⟨lbX lbs, 0⟩ 0), meW lbs]) :: envP0 lbs, none⟩
 
+variable (lbs) in
 /-- Stage `k`'s frames: the setup call's inside `rodata`. -/
-def hfs (k : Nat) : List Frame := if 1 ≤ k ∧ k ≤ 13 then [frS] else []
+def hfs (k : Nat) : List Frame := if 1 ≤ k ∧ k ≤ 13 then [frS lbs] else []
 
 /-- Stage `k`'s allocation count. -/
 def hna (k : Nat) : Nat := if k ≤ 3 then 1 else if k ≤ 18 then 2 else 3
 
+variable (lbs) in
 /-- **main's thread at stage `k`.** -/
 def HAt (th : TTh) (k : Nat) (wo0 wo1 : Word) : Prop :=
-  k ≤ 22 ∧ th.term = (hc k wo0 wo1).term ∧ th.env = (hc k wo0 wo1).env ∧ th.σs = [] ∧ th.stack = hfs k ∧
+  k ≤ 22 ∧ th.term = (hc lbs k wo0 wo1).term ∧ th.env = (hc lbs k wo0 wo1).env ∧ th.σs = [] ∧ th.stack = hfs lbs k ∧
     th.nalloc = hna k
 
 /-- The start is stage 0. -/
-theorem hat_start : HAt ((Spike.Lib.WakeT1.setupStartT 2).ths[0]'(by decide)) 0 meW meW :=
+theorem hat_start : HAt lbs ((Spike.Lib.WakeT1.setupStartT lbs).ths[0]'(by show 0 < 1; decide)) 0 (meW lbs) (meW lbs) :=
   ⟨by decide, rfl, rfl, rfl, rfl, rfl⟩
 
 /-! ## The effects -/
@@ -120,20 +137,22 @@ theorem hat_start : HAt ((Spike.Lib.WakeT1.setupStartT 2).ths[0]'(by decide)) 0 
 /-- The lane words rodata stores (`HelloPreA.bufW`). -/
 def bufV (i : Nat) : Nat := if i = 0 then rdK1 else rdK2
 
+variable (lbs) in
 /-- **`newBuf`'s effect**: two messages to the buffer's words pushed,
 coherence there at them; the promises kept. -/
 def NewBufE (mem : WeakMem.Memory) (th : TTh) (mem' : WeakMem.Memory) (th' : TTh) : Prop :=
   mem'.size = mem.size + 2 ∧ (∀ k < mem.size, mem'[k]? = mem[k]?) ∧
-    (∀ i < 2, ∃ m, mem'[mem.size + i]? = some m ∧ m.loc = ⟨lbB, i⟩) ∧
-    (∀ i < 2, th'.vs.coh ⟨lbB, i⟩ = mem.size + i) ∧ th'.promises = th.promises
+    (∀ i < 2, ∃ m, mem'[mem.size + i]? = some m ∧ m.loc = ⟨lbB lbs, i⟩) ∧
+    (∀ i < 2, th'.vs.coh ⟨lbB lbs, i⟩ = mem.size + i) ∧ th'.promises = th.promises
 
+variable (lbs) in
 /-- **A lane exchange's effect at word `i`**: the store of `bufV i` appends
 or fulfils a promise above coherence there; coherence elsewhere only grows. -/
 def LaneE (i : Nat) (mem : WeakMem.Memory) (th : TTh) (mem' : WeakMem.Memory) (th' : TTh) : Prop :=
-  (∃ t, ((∃ v, mem' = mem.push ⟨⟨lbB, i⟩, .num (bufV i), v⟩) ∧ t = mem.size ∧ th'.promises = th.promises ∨
-      mem' = mem ∧ t ∈ th.promises ∧ th'.promises = th.promises.erase t ∧ th.vs.coh ⟨lbB, i⟩ < t ∧
-        ∃ m, mem[t]? = some m ∧ m.loc = ⟨lbB, i⟩ ∧ m.val = .num (bufV i))) ∧
-    ∀ b, b ≠ ⟨lbB, i⟩ → th.vs.coh b ≤ th'.vs.coh b
+  (∃ t, ((∃ v, mem' = mem.push ⟨⟨lbB lbs, i⟩, .num (bufV i), v⟩) ∧ t = mem.size ∧ th'.promises = th.promises ∨
+      mem' = mem ∧ t ∈ th.promises ∧ th'.promises = th.promises.erase t ∧ th.vs.coh ⟨lbB lbs, i⟩ < t ∧
+        ∃ m, mem[t]? = some m ∧ m.loc = ⟨lbB lbs, i⟩ ∧ m.val = .num (bufV i))) ∧
+    ∀ b, b ≠ ⟨lbB lbs, i⟩ → th.vs.coh b ≤ th'.vs.coh b
 
 /-- **The flag cell at label `l`** (`SpawnFlag.FlagMem`'s twin): an earlier
 message at `⟨l, 0⟩`, then a message there holding `0`, after which every
@@ -143,24 +162,26 @@ def FlagMem (mem : WeakMem.Memory) (P : List WeakMem.Ts) (l : WeakMem.AllocLabel
     (∃ m, mem[j]? = some m ∧ m.loc = ⟨l, 0⟩ ∧ m.val = .num 0) ∧
     ∀ (k : Nat) m, j < k → mem[k]? = some m → m.loc = ⟨l, 0⟩ → k ∈ P
 
+variable (lbs) in
 /-- **The box's `new`**: memory grows by messages to the box's label (a
 prefix kept); a promise it discharges is a message to the box's label; the
 box's word is a flag cell (`FlagMem`). -/
 def BoxE (mem : WeakMem.Memory) (th : TTh) (mem' : WeakMem.Memory) (th' : TTh) : Prop :=
   mem.size < mem'.size ∧ (∀ k < mem.size, mem'[k]? = mem[k]?) ∧
-    (∀ k m, mem.size ≤ k → mem'[k]? = some m → m.loc.label = lbX) ∧
-    (∀ t ∈ th.promises, t ∈ th'.promises ∨ ∃ m, mem'[t]? = some m ∧ m.loc.label = lbX) ∧
-    FlagMem mem' th'.promises lbX
+    (∀ k m, mem.size ≤ k → mem'[k]? = some m → m.loc.label = lbX lbs) ∧
+    (∀ t ∈ th.promises, t ∈ th'.promises ∨ ∃ m, mem'[t]? = some m ∧ m.loc.label = lbX lbs) ∧
+    FlagMem mem' th'.promises (lbX lbs)
 
+variable (lbs) in
 /-- **The effect of a step at stage `k`**: the buffer's `newBuf` (3), the
 lane exchanges (5, 7), the box's `new` (18); any other step keeps memory,
 promises and coherence. -/
 def Eff (k : Nat) (mem : WeakMem.Memory) (th : TTh) (mem' : WeakMem.Memory) (th' : TTh) : Prop :=
   match k with
-  | 3 => NewBufE mem th mem' th'
-  | 5 => LaneE 0 mem th mem' th'
-  | 7 => LaneE 1 mem th mem' th'
-  | 18 => BoxE mem th mem' th'
+  | 3 => NewBufE lbs mem th mem' th'
+  | 5 => LaneE lbs 0 mem th mem' th'
+  | 7 => LaneE lbs 1 mem th mem' th'
+  | 18 => BoxE lbs mem th mem' th'
   | _ => mem' = mem ∧ th'.promises = th.promises ∧ th'.vs.coh = th.vs.coh
 
 /-! ## The steps -/
@@ -172,10 +193,10 @@ variable {g : G} {mem mem' : WeakMem.Memory} {pairs pairs' : List WeakMem.Ts} {t
 theorem close_nil (t : Ty) : close [] t = t := TermStep.substTs_nil' t 0 0
 
 /-- **A local step** from stage `k` to `k + 1`. -/
-theorem hat_local {k : Nat} (hk : k + 1 ≤ 22) (hl : LocalStepS helloSrc (hc k wo0 wo1) (hc (k + 1) wo0 wo1))
-    (hf : hfs (k + 1) = hfs k) (hn : hna (k + 1) = hna k) (hg : g.p = helloSrc) (h : HAt th k wo0 wo1)
+theorem hat_local {k : Nat} (hk : k + 1 ≤ 22) (hl : LocalStepS helloSrc (hc lbs k wo0 wo1) (hc lbs (k + 1) wo0 wo1))
+    (hf : hfs lbs (k + 1) = hfs lbs k) (hn : hna (k + 1) = hna k) (hg : g.p = helloSrc) (h : HAt lbs th k wo0 wo1)
     (hr : (mem', pairs', th') ∈ tstep g mem pairs th) :
-    HAt th' (k + 1) wo0 wo1 ∧ mem' = mem ∧ th'.promises = th.promises ∧ th'.vs.coh = th.vs.coh := by
+    HAt lbs th' (k + 1) wo0 wo1 ∧ mem' = mem ∧ th'.promises = th.promises ∧ th'.vs.coh = th.vs.coh := by
   obtain ⟨-, ht, he, hσ, hs, hna⟩ := h
   rw [hl.2 g mem pairs th hg ht he hσ, List.mem_singleton] at hr
   simp only [Prod.mk.injEq] at hr
@@ -205,21 +226,21 @@ theorem stepLoad_coh {arch : WeakMem.Arch} {pairs : List Nat} {t t' : Promises.T
 
 /-- The local steps between the stages. -/
 theorem hc_local (k : Nat) (hk : k = 1 ∨ k = 2 ∨ k = 4 ∨ k = 6 ∨ k = 9 ∨ k = 10 ∨ k = 11 ∨ k = 12 ∨ k = 14 ∨
-    k = 16 ∨ k = 17 ∨ k = 20 ∨ k = 21) : LocalStepS helloSrc (hc k wo0 wo1) (hc (k + 1) wo0 wo1) := by
+    k = 16 ∨ k = 17 ∨ k = 20 ∨ k = 21) : LocalStepS helloSrc (hc lbs k wo0 wo1) (hc lbs (k + 1) wo0 wo1) := by
   rcases hk with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact localStepS_atom (c := rdC0) rfl rfl
-  · exact localStepS_nameI (c := hc 2 wo0 wo1) rfl rfl
-  · exact localStepS_asLanes (c := hc 4 wo0 wo1) (n := rdK1) rfl rfl rfl
-  · exact localStepS_asLanes (c := hc 6 wo0 wo1) (n := rdK2) rfl rfl rfl
-  · exact localStepS_atom (c := hc 9 wo0 wo1) rfl rfl
-  · exact localStepS_pair (c := hc 10 wo0 wo1) rfl rfl rfl
-  · exact localStepS_pair (c := hc 11 wo0 wo1) rfl rfl rfl
-  · exact localStepS_pack (c := hc 12 wo0 wo1) rfl rfl
-  · exact localStepS_pair (c := hc 14 wo0 wo1) rfl rfl rfl
+  · exact localStepS_nameI (c := hc lbs 2 wo0 wo1) rfl rfl
+  · exact localStepS_asLanes (c := hc lbs 4 wo0 wo1) (n := rdK1) rfl rfl rfl
+  · exact localStepS_asLanes (c := hc lbs 6 wo0 wo1) (n := rdK2) rfl rfl rfl
+  · exact localStepS_atom (c := hc lbs 9 wo0 wo1) rfl rfl
+  · exact localStepS_pair (c := hc lbs 10 wo0 wo1) rfl rfl rfl
+  · exact localStepS_pair (c := hc lbs 11 wo0 wo1) rfl rfl rfl
+  · exact localStepS_pack (c := hc lbs 12 wo0 wo1) rfl rfl
+  · exact localStepS_pair (c := hc lbs 14 wo0 wo1) rfl rfl rfl
   · exact step_split _ _ _ _
   · exact step_z _ _ _ _
-  · exact localStepS_pair (c := hc 20 wo0 wo1) rfl rfl rfl
-  · exact localStepS_pair (c := hc 21 wo0 wo1) (ws := slW ++ [cst (.loc ⟨lbX, 0⟩ 0)]) (us := [meW]) rfl rfl rfl
+  · exact localStepS_pair (c := hc lbs 20 wo0 wo1) rfl rfl rfl
+  · exact localStepS_pair (c := hc lbs 21 wo0 wo1) (ws := slW lbs ++ [cst (.loc ⟨lbX lbs, 0⟩ 0)]) (us := [meW lbs]) rfl rfl rfl
 
 theorem rd_decl : ∃ d, helloSrc[2]? = some d ∧ d.body = rdBody ∧ d.arg = "u" ∧ d.argTy = .unit ∧
     close [] d.retTy = slTy := ⟨_, rfl, rfl, rfl, rfl, rfl⟩
@@ -234,8 +255,8 @@ theorem zeroWords8 : zeroWords (close [] τ8) = some [.num 0] := by rw [close_ni
 
 /-- **The setup's call of `rodata`** (stage 0 to 1): the frame `frS`
 pushed, `rodata`'s body entered on `u`. -/
-theorem hat_call (hg : g.p = helloSrc) (h : HAt th 0 wo0 wo1) (hr : (mem', pairs', th') ∈ tstep g mem pairs th) :
-    HAt th' 1 wo0 wo1 ∧ mem' = mem ∧ th'.promises = th.promises ∧ th'.vs.coh = th.vs.coh := by
+theorem hat_call (hg : g.p = helloSrc) (h : HAt lbs th 0 wo0 wo1) (hr : (mem', pairs', th') ∈ tstep g mem pairs th) :
+    HAt lbs th' 1 wo0 wo1 ∧ mem' = mem ∧ th'.promises = th.promises ∧ th'.vs.coh = th.vs.coh := by
   obtain ⟨-, ht, he, hσ, hs, hna⟩ := h
   simp only [hc] at ht he
   simp only [hfs] at hs
@@ -246,12 +267,12 @@ theorem hat_call (hg : g.p = helloSrc) (h : HAt th 0 wo0 wo1) (hr : (mem', pairs
   exact ⟨⟨by decide, rfl, rfl, rfl, rfl, hna⟩, rfl, rfl, rfl⟩
 
 /-- **The buffer's `newBuf`** (stage 3 to 4) at label `lbB`. -/
-theorem hat_newBuf (hb : g.lbase = 0) (hn : g.n = 2) (hi : g.i = 0) (h : HAt th 3 wo0 wo1)
-    (hr : (mem', pairs', th') ∈ tstep g mem pairs th) : HAt th' 4 wo0 wo1 ∧ NewBufE mem th mem' th' := by
+theorem hat_newBuf (hb : g.lbase = lbs) (hn : g.n = 1) (hi : g.i = 0) (h : HAt lbs th 3 wo0 wo1)
+    (hr : (mem', pairs', th') ∈ tstep g mem pairs th) : HAt lbs th' 4 wo0 wo1 ∧ NewBufE lbs mem th mem' th' := by
   obtain ⟨-, ht, he, hσ, hs, hna⟩ := h
   rw [TermLocal.tstep_let_gen ht rfl] at hr
   have ha : accs (close [] τ8) = some [.one] := rfl
-  simp [evalOp, he, hσ, hc, rdCN, envN, evalAt, lookupE, numOf, ol, allocBuf, zeroable8, zeroWords8, ha, lbB_eq,
+  simp [evalOp, he, hσ, hc, rdCN, envN, evalAt, lookupE, numOf, ol, allocBuf, zeroable8, zeroWords8, ha,
     hb, hn, hi, stOf, hna, Spike.Lib.HelloPreTerm.hna] at hr
   obtain ⟨rfl, rfl, rfl⟩ := hr
   have hn1 : nWords [Acc.one] = 1 := rfl
@@ -266,8 +287,8 @@ theorem hat_newBuf (hb : g.lbase = 0) (hn : g.n = 2) (hi : g.i = 0) (h : HAt th 
 
 /-- **The first lane exchange** (stage 5 to 6): the store of `rdK1` at the
 buffer's word 0, binding the old word `wo0'`. -/
-theorem hat_xchg0 (h : HAt th 5 wo0 wo1) (hr : (mem', pairs', th') ∈ tstep g mem pairs th) :
-    ∃ wo0', HAt th' 6 wo0' wo1 ∧ LaneE 0 mem th mem' th' := by
+theorem hat_xchg0 (h : HAt lbs th 5 wo0 wo1) (hr : (mem', pairs', th') ∈ tstep g mem pairs th) :
+    ∃ wo0', HAt lbs th' 6 wo0' wo1 ∧ LaneE lbs 0 mem th mem' th' := by
   obtain ⟨-, ht, he, hσ, hs, hna⟩ := h
   rw [TermLocal.tstep_let_gen ht rfl] at hr
   have ha : accs τ8 = some [.one] := rfl
@@ -289,8 +310,8 @@ theorem hat_xchg0 (h : HAt th 5 wo0 wo1) (hr : (mem', pairs', th') ∈ tstep g m
 
 /-- **The second lane exchange** (stage 7 to 8): the store of `rdK2` at the
 buffer's word 1, binding the old word `wo1'`. -/
-theorem hat_xchg1 (h : HAt th 7 wo0 wo1) (hr : (mem', pairs', th') ∈ tstep g mem pairs th) :
-    ∃ wo1', HAt th' 8 wo0 wo1' ∧ LaneE 1 mem th mem' th' := by
+theorem hat_xchg1 (h : HAt lbs th 7 wo0 wo1) (hr : (mem', pairs', th') ∈ tstep g mem pairs th) :
+    ∃ wo1', HAt lbs th' 8 wo0 wo1' ∧ LaneE lbs 1 mem th mem' th' := by
   obtain ⟨-, ht, he, hσ, hs, hna⟩ := h
   rw [TermLocal.tstep_let_gen ht rfl] at hr
   have ha : accs τ8 = some [.one] := rfl
@@ -307,13 +328,13 @@ theorem hat_xchg1 (h : HAt th 7 wo0 wo1) (hr : (mem', pairs', th') ∈ tstep g m
     · exact .inr ⟨by simp, by simpa [mth, stOf] using hp, by simpa [withS, mth, stOf] using hp',
         Nat.lt_of_le_of_lt (hc1 _) hlt, m, by simpa [stOf] using hm, hml, by rw [hmv]; rfl⟩
   · have := hc1 b
-    have hb' : b ≠ ⟨lbB, nWords [Acc.one]⟩ := hb
+    have hb' : b ≠ ⟨lbB lbs, nWords [Acc.one]⟩ := hb
     simp only [withS, hcoh, ite_eq_right hb']
     simpa [mth, stOf] using this
 
 /-- **rodata's publication** (stage 8 to 9): a store fence. -/
-theorem hat_pubB (h : HAt th 8 wo0 wo1) (hr : (mem', pairs', th') ∈ tstep g mem pairs th) :
-    HAt th' 9 wo0 wo1 ∧ mem' = mem ∧ th'.promises = th.promises ∧ th'.vs.coh = th.vs.coh := by
+theorem hat_pubB (h : HAt lbs th 8 wo0 wo1) (hr : (mem', pairs', th') ∈ tstep g mem pairs th) :
+    HAt lbs th' 9 wo0 wo1 ∧ mem' = mem ∧ th'.promises = th.promises ∧ th'.vs.coh = th.vs.coh := by
   obtain ⟨-, ht, he, hσ, hs, hna⟩ := h
   rw [TermLocal.tstep_let_gen ht rfl] at hr
   simp [evalOp, he, ol, hc, rdC4, env4, env3, env2, env1, envA, bBind, evalAt, lookupE] at hr
@@ -321,8 +342,8 @@ theorem hat_pubB (h : HAt th 8 wo0 wo1) (hr : (mem', pairs', th') ∈ tstep g me
   exact ⟨⟨by decide, rfl, rfl, hσ, hs, hna⟩, rfl, rfl, rfl⟩
 
 /-- **rodata's return** (stage 13 to 14) into the setup's continuation. -/
-theorem hat_ret (h : HAt th 13 wo0 wo1) (hr : (mem', pairs', th') ∈ tstep g mem pairs th) :
-    HAt th' 14 wo0 wo1 ∧ mem' = mem ∧ th'.promises = th.promises ∧ th'.vs.coh = th.vs.coh := by
+theorem hat_ret (h : HAt lbs th 13 wo0 wo1) (hr : (mem', pairs', th') ∈ tstep g mem pairs th) :
+    HAt lbs th' 14 wo0 wo1 ∧ mem' = mem ∧ th'.promises = th.promises ∧ th'.vs.coh = th.vs.coh := by
   obtain ⟨-, ht, he, hσ, hs, hna⟩ := h
   simp only [hc, rdRet, eRet] at ht
   simp [tstep, ht, hs, hfs, he, hc, rdRet, envR, evalAt, lookupE] at hr
@@ -330,8 +351,8 @@ theorem hat_ret (h : HAt th 13 wo0 wo1) (hr : (mem', pairs', th') ∈ tstep g me
   exact ⟨⟨by decide, rfl, rfl, rfl, rfl, hna⟩, rfl, rfl, rfl⟩
 
 /-- **The tail call of `main`** (stage 15 to 16). -/
-theorem hat_tail (hg : g.p = helloSrc) (h : HAt th 15 wo0 wo1) (hr : (mem', pairs', th') ∈ tstep g mem pairs th) :
-    HAt th' 16 wo0 wo1 ∧ mem' = mem ∧ th'.promises = th.promises ∧ th'.vs.coh = th.vs.coh := by
+theorem hat_tail (hg : g.p = helloSrc) (h : HAt lbs th 15 wo0 wo1) (hr : (mem', pairs', th') ∈ tstep g mem pairs th) :
+    HAt lbs th' 16 wo0 wo1 ∧ mem' = mem ∧ th'.promises = th.promises ∧ th'.vs.coh = th.vs.coh := by
   obtain ⟨-, ht, he, hσ, hs, hna⟩ := h
   simp only [hc] at ht
   simp [tstep, ht, enter, hg, main_findH, he, hc, evalAt, lookupE, ol] at hr
@@ -342,11 +363,11 @@ theorem hat_tail (hg : g.p = helloSrc) (h : HAt th 15 wo0 wo1) (hr : (mem', pair
 it, a prefix kept, a discharged promise a message to it, one more
 allocation, the box's locative. -/
 theorem alloc_boxE {k : Promises.Knobs} {arch : WeakMem.Arch} {ws : List Word} {s s' : St} {pw : Word}
-    (h : (s', pw) ∈ alloc k arch lbX [.one] ws s) :
+    (h : (s', pw) ∈ alloc k arch (lbX lbs) [.one] ws s) :
     s.mem.size < s'.mem.size ∧ (∀ j < s.mem.size, s'.mem[j]? = s.mem[j]?) ∧
-      (∀ j m, s.mem.size ≤ j → s'.mem[j]? = some m → m.loc.label = lbX) ∧
-      (∀ t ∈ s.promises, t ∈ s'.promises ∨ ∃ m, s'.mem[t]? = some m ∧ m.loc.label = lbX) ∧
-      s'.nalloc = s.nalloc + 1 ∧ pw = cst (.loc ⟨lbX, 0⟩ 0) := by
+      (∀ j m, s.mem.size ≤ j → s'.mem[j]? = some m → m.loc.label = lbX lbs) ∧
+      (∀ t ∈ s.promises, t ∈ s'.promises ∨ ∃ m, s'.mem[t]? = some m ∧ m.loc.label = lbX lbs) ∧
+      s'.nalloc = s.nalloc + 1 ∧ pw = cst (.loc ⟨lbX lbs, 0⟩ 0) := by
   simp only [alloc, List.mem_map, Prod.mk.injEq] at h
   obtain ⟨s2, hs2, rfl, rfl⟩ := h
   cases ws with
@@ -416,11 +437,11 @@ theorem alloc_flagMem {k : Promises.Knobs} {arch : WeakMem.Arch} {lbl : WeakMem.
     omega
 
 /-- **The box's `new`** (stage 18 to 19) at label `lbX`. -/
-theorem hat_new (hb : g.lbase = 0) (hn : g.n = 2) (hi : g.i = 0) (h : HAt th 18 wo0 wo1)
-    (hr : (mem', pairs', th') ∈ tstep g mem pairs th) : HAt th' 19 wo0 wo1 ∧ BoxE mem th mem' th' := by
+theorem hat_new (hb : g.lbase = lbs) (hn : g.n = 1) (hi : g.i = 0) (h : HAt lbs th 18 wo0 wo1)
+    (hr : (mem', pairs', th') ∈ tstep g mem pairs th) : HAt lbs th' 19 wo0 wo1 ∧ BoxE lbs mem th mem' th' := by
   obtain ⟨-, ht, he, hσ, hs, hna⟩ := h
   obtain ⟨_, _, _, hr, tys, hr'⟩ := TermRun.tstep_new_mem ht hr
-  have hl : freshLabel g.lbase g.n g.i th.nalloc = lbX := by rw [hb, hn, hi, hna]; rfl
+  have hl : freshLabel g.lbase g.n g.i th.nalloc = lbX lbs := by rw [hb, hn, hi, hna]; rfl
   simp only [evalOp, he, hc, c0H, evalAt, lookupE, List.find?] at hr
   have hacc : accs .int = some [.one] := rfl
   simp only [show ("z" == "z") = true from rfl, Option.map_some, hacc, List.map_map, List.mem_map,
@@ -430,7 +451,7 @@ theorem hat_new (hb : g.lbase = 0) (hn : g.n = 2) (hi : g.i = 0) (h : HAt th 18 
   obtain ⟨rfl, rfl, rfl⟩ := he2
   simp only [Prod.mk.injEq] at hr'
   obtain ⟨rfl, rfl, rfl⟩ := hr'
-  have ha' : (s2, pw) ∈ alloc g.k g.arch lbX [.one] [cst (.num 0)] (stOf mem pairs th) := by
+  have ha' : (s2, pw) ∈ alloc g.k g.arch (lbX lbs) [.one] [cst (.num 0)] (stOf mem pairs th) := by
     rw [← hl]; exact ha
   have hf := alloc_flagMem ha'
   obtain ⟨h1, h2, h3, h4, h5, rfl⟩ := alloc_boxE ha'
@@ -440,8 +461,8 @@ theorem hat_new (hb : g.lbase = 0) (hn : g.n = 2) (hi : g.i = 0) (h : HAt th 18 
   · simpa [withS] using hf
 
 /-- **The box's publication** (stage 19 to 20): a store fence. -/
-theorem hat_pubX (h : HAt th 19 wo0 wo1) (hr : (mem', pairs', th') ∈ tstep g mem pairs th) :
-    HAt th' 20 wo0 wo1 ∧ mem' = mem ∧ th'.promises = th.promises ∧ th'.vs.coh = th.vs.coh := by
+theorem hat_pubX (h : HAt lbs th 19 wo0 wo1) (hr : (mem', pairs', th') ∈ tstep g mem pairs th) :
+    HAt lbs th' 20 wo0 wo1 ∧ mem' = mem ∧ th'.promises = th.promises ∧ th'.vs.coh = th.vs.coh := by
   obtain ⟨-, ht, he, hσ, hs, hna⟩ := h
   rw [TermLocal.tstep_let_gen ht rfl] at hr
   simp [evalOp, he, ol, hc, envO, evalAt, lookupE] at hr
@@ -449,16 +470,16 @@ theorem hat_pubX (h : HAt th 19 wo0 wo1) (hr : (mem', pairs', th') ∈ tstep g m
   exact ⟨⟨by decide, rfl, rfl, hσ, hs, hna⟩, rfl, rfl, rfl⟩
 
 /-- **The `spawn` is no thread step** (stage 22). -/
-theorem hat_spawn (h : HAt th 22 wo0 wo1) (hr : (mem', pairs', th') ∈ tstep g mem pairs th) : False := by
+theorem hat_spawn (h : HAt lbs th 22 wo0 wo1) (hr : (mem', pairs', th') ∈ tstep g mem pairs th) : False := by
   obtain ⟨-, ht, -⟩ := h
   rw [TermLocal.tstep_let_gen ht rfl] at hr
   simp [evalOp] at hr
 
 /-- **A thread step from stage `k`** lands at stage `k + 1`, with effect
-`Eff k` (at main's `G`: `helloSrc`, label base 0, stripe 2, thread 0). -/
-theorem hat_tstep {k : Nat} (hg : g.p = helloSrc) (hb : g.lbase = 0) (hn : g.n = 2) (hi : g.i = 0)
-    (h : HAt th k wo0 wo1) (hr : (mem', pairs', th') ∈ tstep g mem pairs th) :
-    ∃ wo0' wo1', HAt th' (k + 1) wo0' wo1' ∧ Eff k mem th mem' th' := by
+`Eff k` (at main's `G`: `helloSrc`, label base `lbs`, stripe width 1, thread 0). -/
+theorem hat_tstep {k : Nat} (hg : g.p = helloSrc) (hb : g.lbase = lbs) (hn : g.n = 1) (hi : g.i = 0)
+    (h : HAt lbs th k wo0 wo1) (hr : (mem', pairs', th') ∈ tstep g mem pairs th) :
+    ∃ wo0' wo1', HAt lbs th' (k + 1) wo0' wo1' ∧ Eff lbs k mem th mem' th' := by
   match k, h.1 with
   | 0, _ => exact ⟨_, _, hat_call hg h hr⟩
   | 1, _ => exact ⟨_, _, hat_local (by decide) (hc_local 1 (by decide)) rfl rfl hg h hr⟩

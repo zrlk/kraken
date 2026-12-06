@@ -58,10 +58,11 @@ theorem riniCoh_gfoot {g : G} {Eg Eg2 : GEnv} {n n' : Nat} {v : Ts} (hf : GFoot 
     · rw [hT] at hc2; cases hc2; exact absurd (Option.some.inj hown').symm hj
   have hpf2 : Eg2.pfr m.loc.label = some f := hpf
   have hpf0 : Eg.pfr m.loc.label = some f := by
-    rcases hf.2.2.2.2.1 m.loc.label with e | ⟨-, f', -, -, c', hc', ho'⟩ | ⟨-, -, e⟩
+    rcases hf.2.2.2.2.1 m.loc.label with e | ⟨-, f', -, -, c', hc', ho'⟩ | ⟨-, -, e⟩ | ⟨-, hs0x, -⟩
     · rw [← e]; exact hpf2
     · rw [hc0] at hc'; cases hc'; rw [hown'] at ho'; exact absurd (Option.some.inj ho') hj
     · rw [e] at hc2; cases hc2
+    · rw [hc0] at hs0x; cases hs0x
   have hrc : (Cut Eg j S).rc m.loc.label ≤ (Cut (Eg2.withFp fp) j S').rc m.loc.label := by
     have a := (hf.2.2.2.1 m.loc.label).1
     have b := hf.2.2.2.2.2.1 m.loc.label
@@ -139,20 +140,32 @@ theorem riniCoh_step {g : G} {E E' : TEnv} {mem : Memory} {pairs : List Ts} {th 
     rintro ⟨q, hq1, hq2, hql⟩
     have hz := hm.2.2.2.1.1 q hq1
     rw [← hql] at hz
-    rcases hF.2.2.2.2.2.1 m.loc.label with e | ⟨-, F, -, -, -, ⟨c', hc', -⟩, -⟩ | ⟨-, -, e⟩
+    rcases hF.2.2.2.2.2.1 m.loc.label with e | ⟨-, F, -, -, -, ⟨c', hc', -⟩, -⟩ | ⟨-, -, e⟩ |
+        ⟨-, -, -, -, -, -, -, -, -, -, hnA⟩
     · rw [e, hz.2.2.2.2] at hpf; cases hpf
     · rw [hz.1] at hc'; cases hc'
     · rw [e] at hc; cases hc
+    · rcases hnA c hc with hdm | ⟨K, e', hK, -, hKi, hKr⟩
+      · exact devZ_notArr hdm _ _ hty
+      · -- (R4b-A) a device array published at creation is counted in full (`K ≤ rc`): the range
+        -- `rc·nW ≤ o < N·nW` is empty
+        rw [hK] at hty
+        injection hty with hI _
+        injection hI with hKN
+        subst hKN
+        unfold TEnv.rc at h1
+        exact absurd h2 (Nat.not_lt.mpr (Nat.le_trans (Nat.mul_le_mul_right _ (Nat.le_min.mpr ⟨hKi, hKr⟩)) h1))
   have hc0 : E.sto m.loc.label = some c := by
     rcases hF.2.2.1 m.loc.label with e | ⟨hfr, -⟩
     · rw [← e]; exact hc
     · exact absurd hfr hfrN
   have hown0 : c.owner = some E.tid := by rw [← hF.2.1]; exact hown
   have hpf0 : E.pfr m.loc.label = some f ∨ E.pfr m.loc.label = none := by
-    rcases hF.2.2.2.2.2.1 m.loc.label with e | ⟨hn, -⟩ | ⟨-, -, e⟩
+    rcases hF.2.2.2.2.2.1 m.loc.label with e | ⟨hn, -⟩ | ⟨-, -, e⟩ | ⟨-, -, hn, -⟩
     · rw [← e]; exact .inl hpf
     · exact .inr hn
     · rw [e] at hc; cases hc
+    · exact .inr hn
   have hrc : E.rc m.loc.label ≤ E'.rc m.loc.label := by
     have a := (hF.2.2.2.2.1 m.loc.label).1
     have b := hF.2.2.2.2.2.2.2.2.2.1 m.loc.label
@@ -163,7 +176,7 @@ theorem riniCoh_step {g : G} {E E' : TEnv} {mem : Memory} {pairs : List Ts} {th 
       ⟨x, bb, ib, v, e', hterm, rt, w, ad, rti, wi, n, c1, hea, hw, hei, hn, hl, hc1, hlt1⟩
   · rcases hpf0 with hp | hp
     · exact h t m c N e us f ht0 hm0 hc0 hown0 hp htf hty hus hlo h2
-    · exact (hm.2.2.2.1.2 t m ht0 hm0 ⟨c, N, e, us, hc0, hown0, hp, hty, hus, hlo, h2⟩).2
+    · exact (hm.2.2.2.1.2.1 t m ht0 hm0 ⟨c, N, e, us, hc0, hown0, hp, hty, hus, hlo, h2⟩).2
   · exact absurd hfr hfrN
   · rw [hc0] at hc1
     cases hc1
@@ -240,7 +253,7 @@ theorem privCoh_sys {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {
     (h : SysInvN p k arch Init MintOK c Eg Tot HP HS cr db) {j : Nat} {thj : TTh} (hj : c.ths[j]? = some thj)
     (S' : AllocLabel → Prop) : PrivCoh (Cut Eg j S') (stOf c.mem c.pairs thj) := by
   obtain ⟨S, -, -, hm, -⟩ := h.thr j thj hj
-  exact privCoh_seen hm.2.2.2.1.2
+  exact privCoh_seen hm.2.2.2.1.2.1
 
 end TermRiniCoh
 

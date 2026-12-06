@@ -129,7 +129,7 @@ program at an admissible entry state, along the frame `WordsNone ∧ rtF`**:
 `x64_start_segW1`, `hgen` at `SwUWF`/`StartAllUWF` with
 `Fw := WordsNone`, the loaded thread's node at the stronger frame by
 `entry_atXE_wn`. -/
-theorem x64_lower_correctE1_wn (hd : Scc.Lower.Accepted1 [d] = true) (hfr : MainFrame1Ok cfg d = true)
+theorem x64_lower_correctE1_wn {lbs : Nat} (hd : Scc.Lower.Accepted1 [d] = true) (hfr : MainFrame1Ok cfg d = true)
     {em : Scc.Lower.X64.Emitted}
     (hlow : Scc.Lower.X64.lowerAll? cfg [d] = .ok em) {Λ : Scc.Sem.Layout} (h : placeOKAt pcfg Λ (O) = true)
     (hs : ∀ l, Λ.static l = none) {B : Scc.Sem.Budget} {arch : WeakMem.Arch} {E : Entry} (hE : E.Ok (Ly h).Λ)
@@ -146,7 +146,7 @@ theorem x64_lower_correctE1_wn (hd : Scc.Lower.Accepted1 [d] = true) (hfr : Main
           (Spike.Lib.DmemPriv.WordsNone (Ly h).Λ) (MS h (G0 h)) (Spike.Lib.X64.Rt.rS0 (Ly h)) 0#64 0#64
           Spike.Lib.X64Consumer.c0 (swL fr.size) bareMC
           ((fr.size : Int) + 48) (Int64.ofInt fr.size) (UPost [d] (Ly h).Λ.static Spike.Lib.X64Consumer.c0)) :
-    Scc.Sem.Correct (TParE E) (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) [d]) (Ly h).Λ B
+    Scc.Sem.Correct (TParE E) (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) [d]) (Ly h).Λ B
       ((O).prog, (O).secs, (O).labelOffs) := by
   have hload : ∃ t0, (TParE E).load ((O).prog, (O).secs, (O).labelOffs) (Ly h).Λ = some t0 :=
     ⟨_, Scc.Cert.Link.X64.loadParsed_of_loadOk (loadOk_link_of_placeOKAt (i := Scc.Lower.imms1Of [d]) h) hE.1⟩
@@ -197,8 +197,8 @@ theorem x64_lower_correctE1_wn (hd : Scc.Lower.Accepted1 [d] = true) (hfr : Main
       (Spike.Lib.X64.PhRec.site_ofPlaceOK h _) (fun _ _ h => h)
   have hI := Spike.Lib.X64.PhRec.instOk_ofPlaceOK h (Scc.Lower.imms1Of [d]) (rS := Spike.Lib.X64.Rt.rS0 (Ly h))
   exact Spike.Lib.X64Consumer.correctX64PE' (lsize := fun _ => 0) (name := fun _ => "") hss0 hss
-    (wideIn_of_placeOKAt h) ⟨rfl, rfl, hP _ _ (entry_atXE_wn h _ hE hpc)⟩ hload (.none (Spike.Lib.srcP1_hooks arch))
-    (Spike.Lib.srcP1_init arch) hN (Spike.Lib.X64Consumer.safe_of_accepted1main hd arch _) hT
+    (wideIn_of_placeOKAt h) ⟨rfl, rfl, hP _ _ (entry_atXE_wn h _ hE hpc)⟩ hload (.none (Spike.Lib.srcP1_hooks arch lbs))
+    (Spike.Lib.srcP1_init arch lbs) hN (Spike.Lib.X64Consumer.safe_of_accepted1main hd arch _) hT
     (htk0_ofPlaceOK h _ (hph0_of h _ hpc (hph0_ofPlaceOK h _)))
     (hown0_ofPlaceOKE h _ hE.1 (hph0_of h _ hpc (hph0_ofPlaceOK h _)))
     (Spike.Lib.X64Consumer.writeNoProm_of_tail (tailNoFul_ovf hI (hprog_ofPlaceOK h (Scc.Lower.imms1Of [d]))
@@ -235,11 +235,11 @@ program at any layout, closed, along the frame `WordsNone ∧ rtF`**:
 `hfr` included (`Spike/Test/X64Correct1WN.lean` checks the two types equal);
 `WordsNone` appears only inside the proof, in every segment's frame
 (`x64_lower_correctE1_wn`, `hgen1WN_ofPlaceOK`). -/
-theorem x64_scc_correctE_closedAt1_wn (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted1 [d] = true)
+theorem x64_scc_correctE_closedAt1_wn {lbs : Nat} (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted1 [d] = true)
     (h : placeOKAt pcfg Λ (O) = true) (hfr : MainFrame1Ok cfg d = true) {B : Scc.Sem.Budget}
     {arch : WeakMem.Arch} :
     ∀ E : Entry, E.Ok { Λ with static := fun _ => none, imms := Scc.Lower.imms1Of [d] } →
-      Scc.Sem.Correct (TParE E) (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) [d])
+      Scc.Sem.Correct (TParE E) (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) [d])
         { Λ with static := fun _ => none, imms := Scc.Lower.imms1Of [d] } B
         ((O).prog, (O).secs, (O).labelOffs) :=
   have h' : placeOKAt pcfg { Λ with static := fun _ => none } (O) = true :=

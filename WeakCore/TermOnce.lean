@@ -140,7 +140,7 @@ theorem raiseRid_inv {p : Prog} {η : TEnv} {r : Nat} (hE : EnvOK p η) (hr : η
     (hi : FInvR ρ η σs K cx env Rf) :
     EnvOK p (raiseRid η r) ∧ FInvR ρ (raiseRid η r) σs K cx env Rf := by
   have hx := Ext_raiseRid hE.2.1 hr
-  exact ⟨⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1⟩, FInvR_ext hE.2.1 hE.2.2 hx hi⟩
+  exact ⟨⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1, hE.2.2.2.ext hx⟩, FInvR_ext hE.2.1 hE.2.2.1 hx hi⟩
 
 /-- **(S9) A view whose fresh id is unused**: from any `η` with the stage-A
 data, one with the same `CE` and `tid`, counter `max η.rid (rc η.tid)`, whose

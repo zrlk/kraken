@@ -151,7 +151,7 @@ theorem hello1_main_pre_segW {W : Frag isaLSE2} {K : State → State → Prop}
     (hlimR : ∀ σ c, J σ c → LimOk ms F exe endPc (tcbA σ.regs 8)
       (σ.regs.SP.toBitVec - (80 : Int64).toBitVec - (48 : Int64).toBitVec))
     (hq : ∀ σ c, J σ c → ∃ q : Call, q.OK ms (_root_.Executable.labels exe).label ∧ q.c0 = c ∧
-      q.h = 257#64 ∧ q.k = 2#64 ∧ q.u ms = 3#64)
+      q.h = 271#64 ∧ q.k = 2#64 ∧ q.u ms = 3#64)
     (hmem : ∀ q : Call, q.OK ms (_root_.Executable.labels exe).label → ∀ a : BitVec 64,
       (a = BitVec.ofNat 64 ms.ctr ∨ ∃ o, o + ms.units q.n q.τ ≤ ms.cells ∧ a.toNat = q.hdrAt ms o) →
       ∀ m, F m → Mem.loadInt m.dmem a 8 = none)
@@ -588,7 +588,7 @@ theorem hello1_main_segW {W : Frag isaLSE2} {K : State → State → Prop}
     (hlimR : ∀ σ c, J σ c → LimOk ms F exe endPc (tcbA σ.regs 8)
       (σ.regs.SP.toBitVec - (80 : Int64).toBitVec - (48 : Int64).toBitVec))
     (hq : ∀ σ c, J σ c → ∃ q : Call, q.OK ms (_root_.Executable.labels exe).label ∧ q.c0 = c ∧
-      q.h = 257#64 ∧ q.k = 2#64 ∧ q.u ms = 3#64)
+      q.h = 271#64 ∧ q.k = 2#64 ∧ q.u ms = 3#64)
     (hmem : ∀ q : Call, q.OK ms (_root_.Executable.labels exe).label → ∀ a : BitVec 64,
       (a = BitVec.ofNat 64 ms.ctr ∨ ∃ o, o + ms.units q.n q.τ ≤ ms.cells ∧ a.toNat = q.hdrAt ms o) →
       ∀ m, F m → Mem.loadInt m.dmem a 8 = none)

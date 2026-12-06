@@ -1,0 +1,4 @@
+CoreLang.Tier : Type
+  | CoreLang.Tier.niche : CoreLang.Tier
+  | CoreLang.Tier.wide : CoreLang.Tier
+  | CoreLang.Tier.boxed : CoreLang.Tier

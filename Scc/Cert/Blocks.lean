@@ -1254,7 +1254,8 @@ listing has `scc_rt_main`'s tail in a shape Spike proves), `hello.w`'s
 `wc_printL` by `printLIn` when the listing has it, and states the
 layout of its static link (`{pfx}Λ`, `Scc/Cert/LinkA64.lean`) with its
 well-formedness, its abort labels, its image and the loader's checks, by
-`decide +kernel`; the prefix `pfx` is the input's base name as an
+`decide +kernel` (the loader's checks with code labels in the keyed table,
+`codeT`); the prefix `pfx` is the input's base name as an
 identifier. `wide`, if any, is the one-word fragment check of the listing
 (`Scc.Cert.WideCheckA64.check`, from `scc-arm`): a program outside the
 fragment is refused, and the file states `{pfx}_wide`, its program in the
@@ -1304,6 +1305,7 @@ theorem {pfx}_printL : Scc.Cert.Rt.A64.PrintL.printLIn {pfx}Prog = true := by de
     | none => ""
   return s!"import Scc.Cert.Rt.CodeA64
 import Scc.Cert.LinkA64
+import Scc.Cert.Rt.PhasesA64
 import Scc.Cert.Rt.WideA64
 import Scc.Cert.Rt.A64Abort
 import Scc.Cert.NeedA64{printLImport}
@@ -1377,7 +1379,11 @@ theorem {pfx}Λ_aborts : abortsIn {pfx}Prog {pfx}Λ = true := by decide +kernel
 
 theorem {pfx}Λ_image : imageIn {pfx}Prog {pfx}Secs {pfx}Λ = true := by decide +kernel
 
-theorem {pfx}Λ_load : loadOk {pfx}Λ {pfx}Prog {pfx}Secs = true := by decide +kernel
+/-- The loader's checks with code labels resolved in the keyed table (`codeT_eq`,
+`Scc/Cert/Rt/PhasesA64.lean`): `codeOf`'s scan of the program, once per `.quad`
+label, would make the kernel's evaluation grow with their product. -/
+theorem {pfx}Λ_load : loadOk {pfx}Λ {pfx}Prog {pfx}Secs = true := by
+  unfold loadOk; rw [← Scc.Cert.Rt.A64.codeT_eq]; decide +kernel
 
 end SccCode
 "

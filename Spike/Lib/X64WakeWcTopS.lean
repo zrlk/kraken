@@ -21,6 +21,8 @@ the cell off `tcbM` (`hboxM`, discharged by `hboxM_of`).
 -/
 import Spike.Lib.X64WakeWcTopR
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.WakePh.WcWfR
 
 open CoreLang CoreTerm
@@ -72,13 +74,13 @@ local notation "JW" => fun σC => wJ0 (wNC (Ly).lab (JS (Ly) 0#64 c0)).J σC
 
 set_option hygiene false in
 /-- The root's memory side at entry `E`. -/
-local notation "MR" => tpXa (Spike.Lib.X64.WakePh.Land.refW asm hp i ls0 E) (TV)
+local notation "MR" => tpXa (Spike.Lib.X64.WakePh.Land.refW lbs asm hp i ls0 E) (TV)
 
 set_option hygiene false in
 /-- The start's level at `ownGXW` at the root's context. -/
 local notation "WSR" => Spike.Lib.X64.WakePh.WSX (Ly) (ntA (Ly).lab) (Spike.Lib.X64.WakeOD.arW hp i) wakeSrc Dt Cl
-  (Spike.Lib.X64.WakePh.Land.CtxR (Ly) c0 (Spike.Lib.X64.WakePh.Land.refW asm hp i ls0 E)) (L0T (Ly).Λ)
-  (ls0T (ls0 E)) frM (Spike.Lib.X64.WakeWf.X0W (Ly) ax)
+  (Spike.Lib.X64.WakePh.Land.CtxR lbs (Ly) c0 (Spike.Lib.X64.WakePh.Land.refW lbs asm hp i ls0 E)) (L0T lbs (Ly).Λ)
+  (ls0T lbs (ls0 E)) frM (Spike.Lib.X64.WakeWf.X0W (Ly) ax)
 
 set_option maxHeartbeats 1600000 in
 /-- **`hWs`'s top case at the root, inside `WSX`**: `wcSp0W_WSOg` at the
@@ -92,7 +94,7 @@ theorem hTopS_R (hpo : o.prog = wakeCells) (hlo : (Ly).Λ.code.lo = lo) (hc : Sp
       ∃ st tl, Scc.Sem.Kernel.decode abi.nrs (abi.nr s) (abi.arg s) = some (.clone st tl))
     (hax : ax.toBitVec.toNat = ((Ly).lab Spike.Lib.X64.Flow.Ret0.StackTake.siteL).toBitVec.toNat)
     (hc0 : (∀ a, c0.term ≠ .ret a) ∧ Spike.Lib.X64.WakeWf.RunWf wakeSrc c0 [])
-    (hpl0 : ∀ s, Spike.Lib.X64ConsumerS.PlacedSE (Ly).Λ (L0T (Ly).Λ) s c0 [])
+    (hpl0 : ∀ s, Spike.Lib.X64ConsumerS.PlacedSE (Ly).Λ (L0T lbs (Ly).Λ) s c0 [])
     (E : Entry) (m0 : MachineData) (σC : Spike.Lib.X64.AS) :
     WcSp0W (Spike.Lib.X64.NoSetFsW (tpG (TV) (WSR)) (KW)) (KW) (Ly).exe (Ly).endPc (wR (RS wcLsw (TOP)) wcD)
       (wF (RS wcLsw (TOP)) wcD (FS (Ly) (RS0) wcLsw 0#64 (TOP)) m0 σC) (MR) ((JW) σC) := by
@@ -139,7 +141,7 @@ theorem hTopS_R (hpo : o.prog = wakeCells) (hlo : (Ly).Λ.code.lo = lo) (hc : Sp
     (fun _ h => h.1.1.1.wn) (by rw [hh]; exact Nat.le_refl _) (by rw [hh, hcl']; omega)
     (by rw [hh, hcl']; omega) hoB
     (fun q _ o h1 h2 => Spike.Lib.X64.WakePh.StartH0.mp_cellW hp i
-      (⟨q.1, { q.2 with toS := { q.2.toS with } }⟩ : AGB (Spike.Lib.X64.WakePh.Land.refW asm hp i ls0 E) (Ly).lab)
+      (⟨q.1, { q.2 with toS := { q.2.toS with } }⟩ : AGB (Spike.Lib.X64.WakePh.Land.refW lbs asm hp i ls0 E) (Ly).lab)
       o h1 h2)
   have hbox : ∀ (q : AGB (MR) (Ly).lab) (o' : Nat), (∃ σ, (JW) σC σ q.1.c0) → (MR).lo o' →
       o' + (MR).units 1 q.1.τ ≤ (MR).cells →
@@ -181,7 +183,7 @@ theorem hWs_R (hpo : o.prog = wakeCells) (hlo : (Ly).Λ.code.lo = lo) (hc : Spik
       ∃ st tl, Scc.Sem.Kernel.decode abi.nrs (abi.nr s) (abi.arg s) = some (.clone st tl))
     (hax : ax.toBitVec.toNat = ((Ly).lab Spike.Lib.X64.Flow.Ret0.StackTake.siteL).toBitVec.toNat)
     (hc0 : (∀ a, c0.term ≠ .ret a) ∧ Spike.Lib.X64.WakeWf.RunWf wakeSrc c0 [])
-    (hpl0 : ∀ s, Spike.Lib.X64ConsumerS.PlacedSE (Ly).Λ (L0T (Ly).Λ) s c0 []) (E : Entry) :
+    (hpl0 : ∀ s, Spike.Lib.X64ConsumerS.PlacedSE (Ly).Λ (L0T lbs (Ly).Λ) s c0 []) (E : Entry) :
     ∀ v m0 σC, WcSp0W (Spike.Lib.X64.NoSetFsW (tpG (TV) (WSR)) (KW)) (KW) (Ly).exe (Ly).endPc
       (wR (RS wcLsw v) wcD) (wF (RS wcLsw v) wcD (FS (Ly) (RS0) wcLsw 0#64 v) m0 σC) (MR) ((JW) σC) :=
   hWs_W (J := JW) (hTopS_R asm hp i c0 ls0 hpo hlo hc hA13 hbx hcl hax hc0 hpl0 E)

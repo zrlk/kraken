@@ -28,6 +28,8 @@ theorem accessFree_map {σ τ : Type} (f : σ → τ) (t : EvTree σ) : AccessFr
   | load _ _ _ _ _ => exact Iff.rfl
   | store _ _ _ _ _ _ => exact Iff.rfl
   | rmw _ _ _ _ _ _ => exact Iff.rfl
+  | devRead _ _ _ _ _ _ => exact Iff.rfl
+  | devWrite _ _ _ _ _ _ => exact Iff.rfl
 
 theorem detAccess_map {σ τ : Type} (f : σ → τ) (t : EvTree σ) (h : DetAccess t) : DetAccess (t.map f) := by
   induction t with
@@ -45,6 +47,8 @@ theorem singleAccessS_map {Lok : Prop} {Sok : Loc → Val → Prop} {Rok : RmwKi
   | load _ _ _ _ _ => exact ⟨h.1, fun v => (accessFree_map f _).mpr (h.2 v)⟩
   | store _ _ _ _ _ _ => exact ⟨h.1, fun b => (accessFree_map f _).mpr (h.2 b)⟩
   | rmw _ _ _ _ _ _ => exact ⟨h.1, fun v => (accessFree_map f _).mpr (h.2 v)⟩
+  | devRead => exact h.elim
+  | devWrite => exact h.elim
 
 theorem phase1Shape_map {A : Arch} {σ τ : Type} (f : σ → τ) {t : EvTree σ} (h : Phase1Shape A t) :
     Phase1Shape A (t.map f) :=
@@ -61,6 +65,8 @@ theorem singleAccessS2_map {Lok : Prop} {Sok : Loc → Val → Prop} {Rok : RmwK
   | load _ _ _ _ _ => exact ⟨h.1, fun v => (accessFree_map f _).mpr (h.2 v)⟩
   | store _ _ _ _ _ _ => exact ⟨h.1, fun b => (accessFree_map f _).mpr (h.2 b)⟩
   | rmw _ _ _ _ _ _ => exact ⟨h.1, fun v => (accessFree_map f _).mpr (h.2 v)⟩
+  | devRead => exact h.elim
+  | devWrite => exact h.elim
 
 theorem phase1ShapeR_map {A : Arch} {σ τ : Type} (f : σ → τ) {t : EvTree σ} (h : Phase1ShapeR A t) :
     Phase1ShapeR A (t.map f) :=

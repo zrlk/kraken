@@ -1,0 +1,19 @@
+CoreLang.Ty : Type
+CoreLang.Ty.secondClass : CoreLang.Ty → Bool
+CoreTerm.Cx : Type
+CoreTerm.Cx.facts : CoreTerm.Cx → CoreTerm.Facts
+CoreTerm.Cx.firstOK : List (String × CoreLang.Ty × Bool) → String × CoreLang.Ty × Bool → Bool
+CoreTerm.Cx.handOff : CoreTerm.Cx → CoreLang.Ty → CoreTerm.Cx
+  := fun cx T =>
+  if T.secondClass = true then
+    { inames := cx.inames, facts := cx.facts, vars := List.filter (CoreTerm.Cx.firstOK cx.vars) cx.vars,
+      saws := cx.saws, torn := cx.torn, unsealed := cx.unsealed, ke := cx.ke, opq := cx.opq, ret := cx.ret }
+  else cx
+CoreTerm.Cx.inames : CoreTerm.Cx → List String
+CoreTerm.Cx.ke : CoreTerm.Cx → CoreLang.KEnv
+CoreTerm.Cx.opq : CoreTerm.Cx → List Nat
+CoreTerm.Cx.ret : CoreTerm.Cx → CoreLang.Ty
+CoreTerm.Cx.saws : CoreTerm.Cx → List (String × CoreLang.Idx × Bool)
+CoreTerm.Cx.torn : CoreTerm.Cx → List CoreTerm.Torn
+CoreTerm.Cx.unsealed : CoreTerm.Cx → List CoreLang.Idx
+CoreTerm.Cx.vars : CoreTerm.Cx → List (String × CoreLang.Ty × Bool)

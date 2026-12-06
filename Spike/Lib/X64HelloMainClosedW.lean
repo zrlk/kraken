@@ -32,6 +32,8 @@ import Spike.Lib.X64HelloMainSF
 import Spike.Lib.X64HelloParentAt
 import Spike.Lib.X64HelloMainInv
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloMainClosedW
 
 open CoreLang CoreTerm
@@ -79,7 +81,7 @@ theorem main_closed_of_cloneWH {W : Frag isa} {p : Prog} {exe : _root_.Executabl
     {kp : Nat} (hp : Lays exe SccCode.helloCells kp) (hend : endPc = endOf exe SccCode.helloCells kp)
     {Λ : Scc.Sem.Layout} {r0 r1 : Range} {X : State → Prop} {lbl : WeakMem.AllocLabel → Option Nat}
     {ms : MemSide isa}
-    {t : Spike.Lib.X64WakeA64.Cfg} {s : TermRun.Cfg} (h : ClonePreH Λ r0 r1 X lbl t s)
+    {t : Spike.Lib.X64WakeA64.Cfg} {s : TermRun.Cfg} (h : ClonePreH lbs Λ r0 r1 X lbl t s)
     {R : Region} {F F0 : MachineData → Prop} {cP : Ctl} {A fp ra tp : BitVec 64}
     (hat : ∀ th, t.1.threads = #[th] → At exe endPc R F0 ⟨cloneAtH exe, oP, JS cP A fp ra tp⟩ th.st cP)
     (hRb : ∀ th : Thread isa, t.1.threads = #[th] →
@@ -240,7 +242,7 @@ theorem main_closed_helloW {p : Prog} {exe : _root_.Executable} [Kraken.Executab
     (hend : endPc = endOf exe SccCode.helloCells kp)
     {Λ Λ' : Scc.Sem.Layout} {r0 r1 : Range} {X : State → Prop} {lbl : WeakMem.AllocLabel → Option Nat}
     {lsize : WeakMem.AllocLabel → Nat} {ms : MemSide isa}
-    {t : Spike.Lib.X64WakeA64.Cfg} {s : TermRun.Cfg} (h : ClonePreH Λ r0 r1 X lbl t s)
+    {t : Spike.Lib.X64WakeA64.Cfg} {s : TermRun.Cfg} (h : ClonePreH lbs Λ r0 r1 X lbl t s)
     {R : Region} {F F0 : MachineData → Prop} {cP : Ctl} {A fp ra tp : BitVec 64}
     (hat : ∀ th, t.1.threads = #[th] → At exe endPc R F0 ⟨cloneAtH exe, oP, JS cP A fp ra tp⟩ th.st cP)
     (hRb : ∀ th : Thread isa, t.1.threads = #[th] →

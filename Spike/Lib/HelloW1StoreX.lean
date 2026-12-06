@@ -22,6 +22,8 @@ justification; the segment premise `hseg` at `msWH` itself) and location data
 import Spike.Lib.HelloW1StoreZ
 import Spike.Lib.HelloMsW
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloW1Store
 
 open CoreLang CoreTerm
@@ -55,9 +57,10 @@ noncomputable abbrev helloDH : WSideH ι :=
   HelloWorkerRR.helloDR exe endPc SR (fun w => (SR w).lbl) (fun w _ => msWH L G SR w) P Z X (fun _ _ => rfl) hseg
     cw bufL nB mB
 
+variable (lbs) in
 /-- `QIR` at `helloDH` and `helloP`'s location data. -/
 noncomputable abbrev QIH : WakeRel :=
-  HelloWorkerRR.QIR exe endPc SR (fun w => (SR w).lbl) (fun w _ => msWH L G SR w) P Z X (fun _ _ => rfl) hseg
+  HelloWorkerRR.QIR lbs exe endPc SR (fun w => (SR w).lbl) (fun w _ => msWH L G SR w) P Z X (fun _ _ => rfl) hseg
     cw bufL nB mB arch R1 cT cS pT (fun w => helloP abi μ (helloLocs L (SR w).lbl (SR w).lsize (cT w) (cS w)))
     G passT M r0 r1
 
@@ -74,10 +77,10 @@ theorem wstoreX_IR (hcw : ∀ w, ∃ cS, (cw w).val = .loc cS 0) (hZ : ZStoreOk 
     (hSpos : ∀ w, 0 < (SR w).S)
     (hfootLab : ∀ w Lc, (helloP abi μ (helloLocs L (SR w).lbl (SR w).lsize (cT w) (cS w))).foot 1 Lc →
       InLabel (SR w).lbl (SR w).lsize Lc → Lc = cT w)
-    (hmainLive : ∀ t s, (QIH exe endPc L G SR P Z X hseg cw bufL nB mB cT cS (arch := arch) (R1 := R1) (μ := μ)
+    (hmainLive : ∀ t s, (QIH lbs exe endPc L G SR P Z X hseg cw bufL nB mB cT cS (arch := arch) (R1 := R1) (μ := μ)
       (pT := pT) (passT := passT) (M := M) (r0 := r0) (r1 := r1)).Post L.Λ t s → t.2.exited = none →
       SrcSem.mainExit s = []) :
-    WStoreX (QIH exe endPc L G SR P Z X hseg cw bufL nB mB cT cS (arch := arch) (R1 := R1) (μ := μ)
+    WStoreX lbs (QIH lbs exe endPc L G SR P Z X hseg cw bufL nB mB cT cS (arch := arch) (R1 := R1) (μ := μ)
         (pT := pT) (passT := passT) (M := M) (r0 := r0) (r1 := r1))
       (helloDH exe endPc L G SR P Z X hseg cw bufL nB mB) μ L.Λ (AbW exe) where
   atUnpk := rfl
@@ -110,7 +113,7 @@ theorem wcompat_relW_IR [Kraken.Executable.ValidLayout exe] {kp : Nat}
     (hμ : μ.site .take = some ((_root_.Executable.labels exe).label Scc.Lower.Names.takeSite).toBitVec.toNat ∧
       μ.site .release = some ((_root_.Executable.labels exe).label Scc.Lower.Names.releaseSite).toBitVec.toNat)
     (cwv : ∀ w, (cw w).val = .loc (cS w) 0)
-    (pass : HelloW1.PassH (helloDH exe endPc L G SR P Z X hseg cw bufL nB mB) passT)
+    (pass : HelloW1.PassH lbs (helloDH exe endPc L G SR P Z X hseg cw bufL nB mB) passT)
     (hZ : ZStoreOk exe Z)
     (hcT : ∀ w, ∃ a, cT w = wordLoc a ∧ wordAddr (SR w).lbl (cS w) = some a ∧
       (cS w).offset < (SR w).lsize (cS w).label)
@@ -120,15 +123,15 @@ theorem wcompat_relW_IR [Kraken.Executable.ValidLayout exe] {kp : Nat}
     (hSpos : ∀ w, 0 < (SR w).S)
     (hfootLab : ∀ w Lc, (helloP abi μ (helloLocs L (SR w).lbl (SR w).lsize (cT w) (cS w))).foot 1 Lc →
       InLabel (SR w).lbl (SR w).lsize Lc → Lc = cT w)
-    (hmainLive : ∀ t s, (QIH exe endPc L G SR P Z X hseg cw bufL nB mB cT cS (arch := arch) (R1 := R1) (μ := μ)
+    (hmainLive : ∀ t s, (QIH lbs exe endPc L G SR P Z X hseg cw bufL nB mB cT cS (arch := arch) (R1 := R1) (μ := μ)
         (pT := pT) (passT := passT) (M := M) (r0 := r0) (r1 := r1)).Post L.Λ t s → t.2.exited = none →
       SrcSem.mainExit s = []) :
-    WakeW1.WCompat (relW (QIH exe endPc L G SR P Z X hseg cw bufL nB mB cT cS (arch := arch) (R1 := R1) (μ := μ)
+    WakeW1.WCompat lbs (relW lbs (QIH lbs exe endPc L G SR P Z X hseg cw bufL nB mB cT cS (arch := arch) (R1 := R1) (μ := μ)
         (pT := pT) (passT := passT) (M := M) (r0 := r0) (r1 := r1))
         (helloDH exe endPc L G SR P Z X hseg cw bufL nB mB) (fun w => ⟨cS w, cwv w⟩)
         (noWrite_IR exe endPc SR (fun w => (SR w).lbl) (fun w _ => msWH L G SR w) P Z X (fun _ _ => rfl) hseg
           cw bufL nB mB (fun w => ⟨cS w, cwv w⟩) hZ))
-      (wsideW (helloDH exe endPc L G SR P Z X hseg cw bufL nB mB) (fun w => ⟨cS w, cwv w⟩)
+      (wsideW lbs (helloDH exe endPc L G SR P Z X hseg cw bufL nB mB) (fun w => ⟨cS w, cwv w⟩)
         (noWrite_IR exe endPc SR (fun w => (SR w).lbl) (fun w _ => msWH L G SR w) P Z X (fun _ _ => rfl) hseg
           cw bufL nB mB (fun w => ⟨cS w, cwv w⟩) hZ)) μ L.Λ arch :=
   wcompat_relW

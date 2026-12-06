@@ -1,0 +1,4 @@
+CoreLang.Ty : Type
+CoreTerm.codeEntries : List (String × CoreLang.Ty) → String → List (Option Nat)
+  := fun tbl y => List.map (fun x => CoreTerm.codeFuel x.snd) (List.filter (fun x => x.fst == y) tbl)
+CoreTerm.codeFuel : CoreLang.Ty → Option Nat

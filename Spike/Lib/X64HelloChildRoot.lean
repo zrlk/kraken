@@ -8,7 +8,7 @@ and guarantee facts the child's state and its `.pin` stores ask, at `PlaceWX`'s 
 - `gWH_pin24`, `gWH_pin168`, `hG_childH'`: any value, in particular `1`, at main's permit word `pinA + 24` and the
   second TCB's word `pinA + 168` under `gWH`: both words are off the two pinned limit words `pinA + 16` and
   `lim2AH = pinA + 152`.
-- `meW_H`: main's id at its TCB in the start's labels, `L0T (mainTidLbl 2) = some (pinA + 8)`.
+- `meW_H`: main's id at its TCB in the start's labels, `L0T (mainTidLbl lbs) = some (pinA + 8)`.
 
 Unlike AArch64: the layout is `ofPlaceWX` over `PlaceWX` and the labels are `X64WakeLoadT.L0T`; the
 `pinA + 160` forms (`gWH_pin160`, `hG_childH`), which nothing on this path uses, are not stated; `meW_H` is proved
@@ -18,6 +18,8 @@ wake fragment's data instead).
 import Spike.Lib.X64HelloGOf2H
 import Spike.Lib.X64WakeStartPlaceLy
 import Spike.Lib.X64WakeLoadT
+
+variable {lbs : Nat}
 
 namespace Spike.Lib.X64.HelloPh.ChildRoot
 
@@ -57,7 +59,7 @@ theorem hG_childH' (cT : Loc) {a : BitVec 64} (ha : a = (Ly).pinA + 24#64 ∨ a 
 
 /-- **Main's id at its TCB** in the start's labels. -/
 theorem meW_H :
-    Spike.Lib.X64WakeLoadT.L0T (Ly).Λ (Spike.Lib.X64WakeT1.mainTidLbl 2) = some ((Ly).pinA + 8#64).toNat := by
+    Spike.Lib.X64WakeLoadT.L0T lbs (Ly).Λ (Spike.Lib.X64WakeT1.mainTidLbl lbs) = some ((Ly).pinA + 8#64).toNat := by
   have hp0 := Spike.Lib.PlaceWX.pinA_toNat_ofPlaceWX hpw i
   have hsm := (Ly).words_small _ (Ly).pin_mem
   simp only [Spike.Lib.X64WakeLoadT.L0T, Spike.Lib.X64ConsumerA.upd, ↓reduceIte, Spike.Lib.X64WakeLoadT.tcb0,

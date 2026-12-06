@@ -3,6 +3,9 @@ import WeakCore.TermPoolStepTgt
 import WeakCore.TermOverCrProm
 import WeakCore.TermFulW
 import WeakCore.TermOwnNF
+import WeakCore.TermGuardAOK
+import WeakCore.TermFgnCovA
+import WeakCore.TermOverCrPromA
 
 /-!
 # Pool route, thread step
@@ -61,9 +64,9 @@ def FgnNewAt (p : Prog) (k : Promises.Knobs) (arch : Arch) (c c' : Cfg) (Eg : GE
       (Cut (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') j Sj).sto l = some cl → cl.owner = some j → (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c').pfr l ≠ none → ¬ (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c').pubd l →
       FgnNewC p k arch c c' Eg pl i th r E' dh j thj thj' Sj l cl
 
-/-- (OPEN: `fgnNew_of`) **`FgnNewAt` at every thread step**, at `dh := δh`, from the step context, the
-stepper's output at `crS`, the pre-state pool and the drop list's targets.  A named gap of
-`poolThread`/`sysInv_thread`: never a final premise. -/
+/-- **`FgnNewAt` at every thread step** (discharged by `TermFgnNew.fgnNew_of`), at `dh := δh`, from the step context, the
+stepper's output at `crS`, the pre-state pool and the drop list's targets.  A premise of
+`poolThread`/`sysInv_thread`, never a final premise. -/
 def FgnNewT (p : Prog) (k : Promises.Knobs) (arch : Arch) (Sp : Cfg → Cfg → Prop) (Init : Res) (MintOK : Res → Prop) (c0 : Cfg) : Prop :=
   ∀ {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db pl : Nat → Ts → Res} {i : Nat} {th : TTh}
     {r : Memory × List Ts × TTh} {S : AllocLabel → Prop} {ρ : Nat → Nat} {η : TEnv} {cx : Cx} {Rf Rs : Res}
@@ -116,7 +119,9 @@ theorem poolThread (PS : PoolStaging p k arch Sp Init MintOK c0 plantOf plantN)
     (hm : MemInv (gOf p k arch c i) (CE η) (stOf c.mem c.pairs th))
     (hcl : ClaimAt th.term C F)
     (hOF' : OwnFreshZ c' (upd Tot i Tot') (upd HP i HP') HS' (updD cr i cr' δ))
-    (hFN : FgnNewT p k arch Sp Init MintOK c0) :
+    (hFN : FgnNewT p k arch Sp Init MintOK c0) (hCo : TermGuardA.OwnCohNoProm Eg c)
+    (hnL : ∀ L, FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc L → ∀ (t : Ts) (m : Msg), t ∈ r.2.2.promises →
+      c'.mem[t]? = some m → m.loc.label ≠ L) :
     ∃ cr2 pl2 : Nat → Ts → Res, cr2 i = cr' ∧
       PoolInv Init MintOK c' (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') (upd Tot i Tot')
         (upd HP i HP') HS' cr2 (upd db i db') pl2 ∧
@@ -139,11 +144,11 @@ theorem poolThread (PS : PoolStaging p k arch Sp Init MintOK c0 plantOf plantN)
       simp only [Res.add_apply] at h1 h2 ⊢
       omega
   have hST := TermPoolStepTgt.stepTgt_supply X Y (Z.toC _ _ _ (cr i) (db i)) hDr hGc hNP hm
-  obtain ⟨cr2, pl2, hcr2, hpl2, hN, hT2, hK2, hP2, hCov2⟩ := PS.hF1T (plh := plh) X Y Z hQ hPI.cov hPI.tag hsp
+  obtain ⟨cr2, pl2, hcr2, hpl2, hN, hT2, hK2, hP2, hCov2⟩ := PS.hF1T (plh := plh) X Y Z hQ hPI.covW hPI.tag hsp
     (crShiftP_δc δ cr c c' _ i) (δh_tag δ cr pl c c' _ i) (hFN X Y Z hQ hPI hDr hδ hST)
-  have hOT := PS.hPoolTagOwnT X Y Z hQ hPI.cov hPI.tag (TermPlant.keepQRS_of_B hSK)
+  have hOT := PS.hPoolTagOwnT X Y Z hQ hPI.covW hPI.tag (TermPlant.keepQRS_of_B hSK)
     (TermFulW.tctx_wpd hsc X Y hm hpa)
-    (fun Sj l o tw a b d e f => TermOwnNF.nf_of X Y (Z.toC _ _ _ (cr i) (db i)) _ l o tw a b d e f)
+    (fun Sj l o tw a b d e f => TermOwnNF.nf_of X Y (Z.toC _ _ _ (cr i) (db i)) _ l o tw a b d hnL e f)
   have hLe2 : ∀ n t l, cr2 n t (.own l) ≤ updD cr i cr' δ n t (.own l) := fun n t l => by
     rw [hK2 n t]
     exact updD_key_le cr i cr' _ δ (fun t key => le_of_add_le_left (hsp t) key) n t _
@@ -177,10 +182,10 @@ theorem poolThread (PS : PoolStaging p k arch Sp Init MintOK c0 plantOf plantN)
           fun t => cr' t + plStep pl j (stOf r.1 r.2.1 r.2.2) plh t := by
         funext t; simp only [crN, crPl, updD_self]
       rw [ec]
-      exact openOverCrOwn_of PS.hOwnA PS.hOwnC pl X Y trivial hpa hPI.cov hPI.tag crS hQ Tot' H' C F cr' db' plh Gd E'
-        hBi hSK hIF hOF hF hSeen hRE hm' hH' hC' hMS hDr hineq hplM hplK hPfr Sj l cl hsto hown hpf
+      exact openOverCrOwnKG_of PS.hOwnA PS.hOwnC pl X Y trivial hpa hPI.cov hPI.tag crS hQ Tot' H' C F cr' db' plh Gd E'
+        hBi hSK hIF hOF hF hSeen hRE hm' hH' hC' hMS hDr hineq hplM hplK hPfr hnL Sj l cl hsto hown hpf
     · have hj' : c.ths[j]? = some thj := by rw [← X.ho j hji]; exact hj
-      exact PS.hFgnCov X Y Z hQ hPI.cov hPI.tag hDr hδ hST j thj Sj l cl hji hj' hsto hown hpf
+      exact PS.hFgnCov X Y Z hQ hCo hPI.cov hPI.tag hDr hδ hST j thj Sj l cl hji hj' hsto hown hpf
   · -- balance
     rw [hN]
     exact PS.hPoolBalT hMC hPN X Y Z hQ hsp hPI hplM hIq
@@ -234,7 +239,7 @@ theorem δc_key_le (δ : Ts → Res) (cr pl : Nat → Ts → Res) (c c' : Cfg) (
 /-- The `SysInvN.pool` body as a `PoolInv`. -/
 theorem poolInv_of {Init : Res} {MintOK : Res → Prop} {c : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res}
     {cr db : Nat → Ts → Res}
-    (h : ∃ pl : Nat → Ts → Res, PoolTag Eg c pl ∧ TermOverCr.OverCrG Eg c (crPl cr pl) ∧
+    (h : ∃ pl : Nat → Ts → Res, PoolTag Eg c pl ∧ TermGuardA.OverCrGA Eg c (crPl cr pl) ∧
       (∃ M, MintOK M ∧ thSum c.ths.size (fun i => Tot i + pSumAt c i (crPl cr pl i) + HP i) + HS ≤
         Init + M + thSum c.ths.size (fun i => pSumAt c i (db i))) ∧
       (∀ key, ExclKey key → KeyNet c Tot HP HS (crPl cr pl) db key) ∧
@@ -245,7 +250,7 @@ theorem poolInv_of {Init : Res} {MintOK : Res → Prop} {c : Cfg} {Eg : GEnv} {T
 /-- A `PoolInv` as the `SysInvN.pool` body. -/
 theorem field_of_poolInv {Init : Res} {MintOK : Res → Prop} {c : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res}
     {cr db pl : Nat → Ts → Res} (h : PoolInv Init MintOK c Eg Tot HP HS cr db pl) :
-    ∃ pl : Nat → Ts → Res, PoolTag Eg c pl ∧ TermOverCr.OverCrG Eg c (crPl cr pl) ∧
+    ∃ pl : Nat → Ts → Res, PoolTag Eg c pl ∧ TermGuardA.OverCrGA Eg c (crPl cr pl) ∧
       (∃ M, MintOK M ∧ thSum c.ths.size (fun i => Tot i + pSumAt c i (crPl cr pl i) + HP i) + HS ≤
         Init + M + thSum c.ths.size (fun i => pSumAt c i (db i))) ∧
       (∀ key, ExclKey key → KeyNet c Tot HP HS (crPl cr pl) db key) ∧
@@ -267,7 +272,7 @@ theorem poolProm (PS : PoolStaging p k arch Sp Init MintOK c0 plantOf plantN)
     PoolInv Init MintOK (promise c j a v w) (EgP Eg (plantOf c Eg j a v w) (plantN c Eg j a v w) j c.mem.size)
       Tot (upd HP j HP') HS' (upd cr j cr') (upd db j db') pl :=
   ⟨PS.hPoolTagP X hspec hPI.tag,
-    TermOverCrProm.openOverCrProm_holds pl X hspec hPI.cov hPI.tag HP' HS' cr' db' hacct hcr hS,
+    TermGuardA.openOverCrProm_holdsGA pl X hspec hPI.cov hPI.tag HP' HS' cr' db' hacct hcr hS,
     PS.hPoolBalP X hacct hPI, PS.hPoolKnetP X hacct hPI, PS.hPoolRidP X hacct hPI⟩
 
 end

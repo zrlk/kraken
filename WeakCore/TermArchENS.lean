@@ -50,11 +50,11 @@ theorem cfgNoS_wake {c : Cfg} (i : Nat) (v : WeakMem.Ts) (n : ExtName) (ws : Lis
   · rw [h2] at hj; cases hj; exact hc j th h1
 
 /-- A `StepsE` run of a spawn-free program from a spawn-free configuration has no `Spawn` step. -/
-theorem stepsE_extRuns_of_noSpawn {p : Prog} {k : Promises.Knobs} {arch : Arch} {cap : Nat} {c0 c : Cfg}
-    (hp : NoSpawnP p) (h0 : NoSpawnC c0) (h : StepsE p k arch cap c0 c) :
+theorem stepsE_extRuns_of_noSpawn {p : Prog} {k : Promises.Knobs} {arch : Arch} {c0 c : Cfg}
+    (hp : NoSpawnP p) (h0 : NoSpawnC c0) (h : StepsE p k arch c0 c) :
     StepsG p k arch (Ext p k arch) c0 c := by
   have hp' : ProgNoS isSpawn p := fun d hd => noS_of_expr (hp d hd)
-  have key : ∀ {c1 c2 : Cfg}, StepsE p k arch cap c1 c2 → CfgNoS isSpawn c1 →
+  have key : ∀ {c1 c2 : Cfg}, StepsE p k arch c1 c2 → CfgNoS isSpawn c1 →
       StepsG p k arch (Ext p k arch) c1 c2 := by
     intro c1 c2 h12
     induction h12 with
@@ -70,19 +70,19 @@ theorem stepsE_extRuns_of_noSpawn {p : Prog} {k : Promises.Knobs} {arch : Arch} 
 
 /-- **Headline (spawn-free programs).**  Every TSO `StepsE` run is matched by an ARM `StepsE` run
 with the same trace, terms, values, promises and counters, and views no higher. -/
-theorem tso_stepsE_subset_arm_noSpawn (p : Prog) (k : Promises.Knobs) (cap : Nat) {c0 c : Cfg}
+theorem tso_stepsE_subset_arm_noSpawn (p : Prog) (k : Promises.Knobs) {c0 c : Cfg}
     (hp : NoSpawnP p) (h0 : NoSpawnC c0) (hwf : ∀ t ∈ allP c0, t < c0.mem.size)
-    (h : StepsE p k .tso cap c0 c) :
-    ∃ c', StepsE p k .arm cap c0 c' ∧ CfgLe c' c ∧ c'.trace = c.trace := by
+    (h : StepsE p k .tso c0 c) :
+    ∃ c', StepsE p k .arm c0 c' ∧ CfgLe c' c ∧ c'.trace = c.trace := by
   obtain ⟨c', hr, hl, ht⟩ := tso_extRuns_subset_arm p k hwf (stepsE_extRuns_of_noSpawn hp h0 h)
   exact ⟨c', StepsG.mono (fun _ _ h => .inr h) hr, hl, ht⟩
 
 /-- Every TSO trace of a spawn-free program is an ARM trace. -/
-theorem tso_traces_subset_arm_noSpawn (p : Prog) (k : Promises.Knobs) (cap : Nat) {c0 : Cfg}
+theorem tso_traces_subset_arm_noSpawn (p : Prog) (k : Promises.Knobs) {c0 : Cfg}
     (hp : NoSpawnP p) (h0 : NoSpawnC c0) (hwf : ∀ t ∈ allP c0, t < c0.mem.size) {tr : List Event}
-    (h : STrE p k .tso cap c0 tr) : STrE p k .arm cap c0 tr := by
+    (h : STrE p k .tso c0 tr) : STrE p k .arm c0 tr := by
   obtain ⟨c, hr, rfl⟩ := h
-  obtain ⟨c', hr', -, ht⟩ := tso_stepsE_subset_arm_noSpawn p k cap hp h0 hwf hr
+  obtain ⟨c', hr', -, ht⟩ := tso_stepsE_subset_arm_noSpawn p k hp h0 hwf hr
   exact ⟨c', hr', ht⟩
 
 end TermArchENS

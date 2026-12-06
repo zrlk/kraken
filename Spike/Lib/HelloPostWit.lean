@@ -22,6 +22,8 @@ import Spike.Lib.HelloEmitPh
 import Spike.Lib.HelloMainInv
 import Spike.Lib.HelloPlE
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloPostWit
 
 open CoreLang CoreTerm
@@ -40,7 +42,7 @@ invariant places its control (`hplM`); the worker's invariant places every
 frame (`hplW`, row 5j-wit-W), and so do the frames mid-`write`
 (`HelloPlE.hplE_of`, from `hplW` and `print`'s call frame placed, `hcall`, row
 5j-wit-E-call). -/
-theorem post_wit_hello (hwf : Λ.WF) (hPT0 : Q.PT0 = WakeM0.PT0 M) (hpt1 : Q.PT1 = PT1hE D) {E : Entry}
+theorem post_wit_hello (hwf : Λ.WF) (hPT0 : Q.PT0 = WakeM0.PT0 lbs M) (hpt1 : Q.PT1 = PT1hE lbs D) {E : Entry}
     (hplM : ∀ w s c, M.Mi w s c → Placed Λ (Q.SR w).lbl s c)
     /- row: 5j-wit-W. The worker's invariant places every frame at the spawn's placement. -/
     (hplW : ∀ w s c fs, D.Wi w s c fs → PlacedSE Λ (Q.SR w).lbl s c fs)

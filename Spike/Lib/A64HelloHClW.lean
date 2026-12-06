@@ -32,6 +32,8 @@ import Spike.Lib.A64ConsumerASys
 import Spike.Lib.Handover
 import Spike.Lib.WakeOSplit
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloHClW
 
 open CoreLang CoreTerm
@@ -89,11 +91,11 @@ Superseded at the real run: `H1StmtH`'s `[]`-landing is unsatisfiable there (rod
 theorem cloneInvH_of_I3 (hN : NodesA Λ helloSrc μ rd G own ar (I3 ar L0 ls0 inv0 inv1 inv2) ab Cl)
     (hT : TakeSiteS helloSrc μ (I3 ar L0 ls0 inv0 inv1 inv2)) (hCl : ∀ s, Cl s → pcOf s = clonePcH L)
     (h0 : H0StmtH W0 K L0 ms0 L Start inv0) (h1 : H1StmtH W1 K ar L0 ms1 L Rd inv1)
-    (h2 : H2StmtH W2 K ar L0 ms2 L endPc Box inv2)
+    (h2 : H2StmtH lbs W2 K ar L0 ms2 L endPc Box inv2)
     {lbl : Lbl} {lsize : Lsize} {s : State} {c : Ctl} {fs : List TermRun.Frame}
     (hI : I3 ar L0 ls0 inv0 inv1 inv2 lbl lsize s c fs) (hs : abi.atSys s = true) {st tl : Nat}
     (hcall : Scc.Sem.Kernel.decode abi.nrs (abi.nr s) (abi.arg s) = some (.clone st tl)) :
-    CloneInvH L endPc lbl s c fs :=
+    CloneInvH lbs L endPc lbl s c fs :=
   i3_cloneInvH h0 h1 h2 hI (pc_of_cloneH hN hT hCl hI hs hcall)
 
 /-- **Main's state at the clone is `ClonePostH`'s** (`cloneInvH_of_I3`).
@@ -102,7 +104,7 @@ Superseded at the real run: `H1StmtH`'s `[]`-landing is unsatisfiable there; use
 theorem hpostH_of (hN : NodesA Λ helloSrc μ rd G own ar (I3 ar L0 ls0 inv0 inv1 inv2) ab Cl)
     (hT : TakeSiteS helloSrc μ (I3 ar L0 ls0 inv0 inv1 inv2)) (hCl : ∀ s, Cl s → pcOf s = clonePcH L)
     (h0 : H0StmtH W0 K L0 ms0 L Start inv0) (h1 : H1StmtH W1 K ar L0 ms1 L Rd inv1)
-    (h2 : H2StmtH W2 K ar L0 ms2 L endPc Box inv2)
+    (h2 : H2StmtH lbs W2 K ar L0 ms2 L endPc Box inv2)
     {lbl : Lbl} {lsize : Lsize} {s : State} {c : Ctl} {fs : List TermRun.Frame}
     (hI : I3 ar L0 ls0 inv0 inv1 inv2 lbl lsize s c fs) (hs : abi.atSys s = true) {st tl : Nat}
     (hcall : Scc.Sem.Kernel.decode abi.nrs (abi.nr s) (abi.arg s) = some (.clone st tl)) :
@@ -127,7 +129,7 @@ At the real run `H1StmtH`'s `[]`-landing is unsatisfiable; pass `h1.toH` for `h1
 theorem hClH_of (hN : NodesA Λ helloSrc μ rd G own ar (I3 ar L0 ls0 inv0 inv1 inv2) ab Cl)
     (hT : TakeSiteS helloSrc μ (I3 ar L0 ls0 inv0 inv1 inv2)) (hCl : ∀ s, Cl s → pcOf s = clonePcH L)
     (h0 : H0StmtH W0 K L0 ms0 L Start inv0) (h1 : H1StmtH W1 K ar L0 ms1 L Rd inv1)
-    (h2 : H2StmtH W2 K ar L0 ms2 L endPc Box inv2)
+    (h2 : H2StmtH lbs W2 K ar L0 ms2 L endPc Box inv2)
     (hbd : L.stacksA.toNat + 32768 < 2 ^ 64)
     (hown2 : ∀ l b n l' b' n' s c fs, inv2 l b n l' b' n' s c fs → pcOf s = clonePcH L →
       Owned L.Λ (r1Of L.lab) s)
@@ -141,10 +143,10 @@ theorem hClH_of (hN : NodesA Λ helloSrc μ rd G own ar (I3 ar L0 ls0 inv0 inv1 
     (hcall : Scc.Sem.Kernel.callOf abi th = some (.clone st tl))
     (hcert : Scc.Sem.CertOkC A (Scc.Sem.Kernel.certSem abi A μ x 0) 0 th mem)
     (hH : HeldOk2 L.Λ (r0Of L.lab) (r1Of L.lab) th.st d.2.held)
-    (htid : th0.tidLbl = some (mainTidLbl 2))
-    (hbuf : ∀ l ws lb, SpawnSrcH l ws ⟨th0.term, th0.env, hd⟩ →
+    (htid : th0.tidLbl = some (mainTidLbl lbs))
+    (hbuf : ∀ l ws lb, SpawnSrcH lbs l ws ⟨th0.term, th0.env, hd⟩ →
       ws.head? = some (TermRun.cst (.loc ⟨lb, 0⟩ 0)) → BufAtSpawn s lb) :
-    ClonePreH pfxM L.Λ (r0Of L.lab) (r1Of L.lab) (· = th.st) lbl d s := by
+    ClonePreH lbs pfxM L.Λ (r0Of L.lab) (r1Of L.lab) (· = th.st) lbl d s := by
   have hpc := pc_of_cloneH hN hT hCl hI hsys hcall
   have hci := i3_cloneInvH h0 h1 h2 hI hpc
   have hprom : th.prom = [] :=

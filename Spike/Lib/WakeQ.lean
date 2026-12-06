@@ -18,11 +18,14 @@ is well formed (`PlaceW.wf_link_of_placeW`).
 import Spike.Lib.WakeAssembly
 import Spike.Lib.PlaceWRt
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeQ
 
 open Kraken.Promising Kraken.Promising.AArch64 Scc.Sem
 open Spike.Lib Spike.Lib.WakeA64 Spike.Lib.Inv2Core Spike.Lib.HelloProt Spike.Lib.WorkerSrc
 
+variable (lbs) in
 /-- **wake's relation data**: the pinned fields fixed, the rest given. -/
 def wakeQ (arch : WeakMem.Arch) (R1 : Cfg → TermRun.Cfg → Prop) (ι : Type) (SR : ι → SpawnRec)
     (cT : ι → Loc) (cS : ι → WeakMem.Address) (pT : ι → Loc) (P : ι → Inv2Params isaLSE2)
@@ -35,8 +38,8 @@ def wakeQ (arch : WeakMem.Arch) (R1 : Cfg → TermRun.Cfg → Prop) (ι : Type) 
   P := P
   G := G
   own := WakeOwn.wakeOwn
-  PT0 := WakeM0.PT0 M
-  PT1 := WakeW1.PT1 D
+  PT0 := WakeM0.PT0 lbs M
+  PT1 := WakeW1.PT1 lbs D
   KR := WakeKR.KR r0 r1
   atUnpk := WakeW1.atUnpk
   atTexit := WakeW1.atTexit
@@ -49,18 +52,18 @@ variable {arch : WeakMem.Arch} {R1 : Cfg → TermRun.Cfg → Prop} {ι : Type} {
 
 /-- The pinned fields of `wakeQ`, each `rfl`: `WakeAssembly`'s `hPT0`,
 `hKR`, `hown`, `wCompat_of`'s `pt1`, `atUnpk`, `atTexit`, `C`, `hpT`. -/
-theorem hPT0 : (wakeQ arch R1 ι SR cT cS pT P G M D r0 r1).PT0 = WakeM0.PT0 M := rfl
-theorem hKR : (wakeQ arch R1 ι SR cT cS pT P G M D r0 r1).KR = WakeKR.KR r0 r1 := rfl
-theorem hown : (wakeQ arch R1 ι SR cT cS pT P G M D r0 r1).own = WakeOwn.wakeOwn := rfl
-theorem pt1 : (wakeQ arch R1 ι SR cT cS pT P G M D r0 r1).PT1 = WakeW1.PT1 D := rfl
-theorem atUnpk : (wakeQ arch R1 ι SR cT cS pT P G M D r0 r1).atUnpk = WakeW1.atUnpk := rfl
-theorem atTexit : (wakeQ arch R1 ι SR cT cS pT P G M D r0 r1).atTexit = WakeW1.atTexit := rfl
-theorem hC : ∀ w, (wakeQ arch R1 ι SR cT cS pT P G M D r0 r1).C w =
-    helloC ((wakeQ arch R1 ι SR cT cS pT P G M D r0 r1).C w).cT
-      ((wakeQ arch R1 ι SR cT cS pT P G M D r0 r1).C w).cS
-      ((wakeQ arch R1 ι SR cT cS pT P G M D r0 r1).C w).passT Promises.Knobs.all arch (D.cw w) :=
+theorem hPT0 : (wakeQ lbs arch R1 ι SR cT cS pT P G M D r0 r1).PT0 = WakeM0.PT0 lbs M := rfl
+theorem hKR : (wakeQ lbs arch R1 ι SR cT cS pT P G M D r0 r1).KR = WakeKR.KR r0 r1 := rfl
+theorem hown : (wakeQ lbs arch R1 ι SR cT cS pT P G M D r0 r1).own = WakeOwn.wakeOwn := rfl
+theorem pt1 : (wakeQ lbs arch R1 ι SR cT cS pT P G M D r0 r1).PT1 = WakeW1.PT1 lbs D := rfl
+theorem atUnpk : (wakeQ lbs arch R1 ι SR cT cS pT P G M D r0 r1).atUnpk = WakeW1.atUnpk := rfl
+theorem atTexit : (wakeQ lbs arch R1 ι SR cT cS pT P G M D r0 r1).atTexit = WakeW1.atTexit := rfl
+theorem hC : ∀ w, (wakeQ lbs arch R1 ι SR cT cS pT P G M D r0 r1).C w =
+    helloC ((wakeQ lbs arch R1 ι SR cT cS pT P G M D r0 r1).C w).cT
+      ((wakeQ lbs arch R1 ι SR cT cS pT P G M D r0 r1).C w).cS
+      ((wakeQ lbs arch R1 ι SR cT cS pT P G M D r0 r1).C w).passT Promises.Knobs.all arch (D.cw w) :=
   fun _ => rfl
-theorem hpT : ∀ w, ((wakeQ arch R1 ι SR cT cS pT P G M D r0 r1).C w).passT =
+theorem hpT : ∀ w, ((wakeQ lbs arch R1 ι SR cT cS pT P G M D r0 r1).C w).passT =
     Spike.Lib.A64.Flow.Worker.Wake.Pass.wakePassT := fun _ => rfl
 
 end Rfl

@@ -1,0 +1,6 @@
+tools/z5_test/neg.u:10: status of put4c dropped
+tools/z5_test/neg.u:16: status of putBc dropped
+tools/z5_test/neg.u:17: status of put2c dropped
+tools/z5_test/neg.u:50: status of put2c dropped
+tools/z5_test/neg.u:61: status of copyBc dropped
+tools/z5_test/neg.u:67: status of put4Oc dropped

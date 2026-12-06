@@ -1,0 +1,13 @@
+Promises.TVal.val : Promises.TVal → WeakMem.Val
+TermRun.Word : Type
+TermRun.dataE : WeakMem.Reg → TermRun.Word → WeakMem.Expr
+  := fun r w =>
+  match w.val with
+  | WeakMem.Val.loc a tag => WeakMem.Expr.reg r
+  | v => WeakMem.Expr.const v
+WeakMem.Address : Type
+WeakMem.Expr : Type
+WeakMem.Expr.const : WeakMem.Val → WeakMem.Expr
+WeakMem.Expr.reg : WeakMem.Reg → WeakMem.Expr
+WeakMem.Reg : Type
+WeakMem.Val : Type

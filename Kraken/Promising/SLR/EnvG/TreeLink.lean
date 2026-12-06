@@ -47,6 +47,8 @@ def AccessFree {σ : Type} : EvTree σ → Prop
   | .load .. => False
   | .store .. => False
   | .rmw .. => False
+  | .devRead .. => False
+  | .devWrite .. => False
 
 /-- **At most one access on every path** (the environment
 resets the instruction-local context fields at every access, which is exact
@@ -59,6 +61,8 @@ def SingleAccess {σ : Type} : EvTree σ → Prop
   | .load _ _ _ ret => ∀ v, AccessFree (ret v)
   | .store _ _ _ _ ret => ∀ b, AccessFree (ret b)
   | .rmw _ _ _ _ ret => ∀ v, AccessFree (ret v)
+  | .devRead .. => False
+  | .devWrite .. => False
 
 theorem AccessFree.singleAccess {σ : Type} {tree : EvTree σ} (h : AccessFree tree) : SingleAccess tree := by
   induction tree with
@@ -69,6 +73,8 @@ theorem AccessFree.singleAccess {σ : Type} {tree : EvTree σ} (h : AccessFree t
   | load => exact h.elim
   | store => exact h.elim
   | rmw => exact h.elim
+  | devRead => exact h.elim
+  | devWrite => exact h.elim
 
 /-! ## The per-node transport -/
 

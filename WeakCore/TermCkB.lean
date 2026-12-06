@@ -42,6 +42,21 @@ theorem KW_lend {cx c₂ : Cx} {acq rel : Bool} {r : Idx} {t : String} {P : Prot
 
 theorem KW_facts (cx : Cx) (fs : Facts) : KW cx { cx with facts := fs } := ⟨id, rfl, rfl⟩
 
+theorem KW_push (cx : Cx) (k : String) : KW cx (cx.push k) :=
+  ⟨fun hv v hm => VarsW_push k hv v hm, rfl, rfl⟩
+
+/-- `iflt`'s `lt` context. -/
+theorem KW_ltCx (cx : Cx) (x : String) (v k : Nat) : KW cx (ltCx cx x v k) :=
+  ⟨fun hv w hm => VarsW_push x (fun w hm => VarsW_push (x ++ "_d") hv w hm) w hm, rfl, rfl⟩
+
+/-- `iflt`'s `ge` context. -/
+theorem KW_geCxQ (cx : Cx) (x : String) (j : Idx) : KW cx (geCx? cx x j) := by
+  cases hn : cx.norm j with
+  | none => simp only [geCx?, hn]; exact KW_push cx x
+  | some nj =>
+    simp only [geCx?, hn]
+    exact ⟨fun hv w hm => VarsW_push x (fun w hm => VarsW_push (x ++ "»e") hv w hm) w hm, rfl, rfl⟩
+
 theorem KW_pushF (cx : Cx) (k : String) (fs : Facts) : KW cx { cx.push k with facts := fs } :=
   ⟨fun hv v hm => VarsW_push k hv v hm, rfl, rfl⟩
 
@@ -61,6 +76,9 @@ theorem TypedR_CkW {p : Prog} {ω : Nat → Ty} {cx : Cx} {e : Expr} (h : TypedR
     (hA : WitA cx ω) : TypedR (CkW p ω) p cx e := by
   cases h with
   | parity h1 h2 h3 h4 => exact .parity h1 h2 (ckK hV hA (KW_pushF _ _ _) h3) (ckK hV hA (KW_pushF _ _ _) h4)
+  | iflt h1 h2 h3 h4 h5 h6 h7 h8 h9 =>
+      exact .iflt h1 h2 h3 h4 h5 h6 (ckK hV hA (KW_trans (KW_ltCx _ _ _ _) (KW_bind rfl h6)) h7) h8
+        (ckK hV hA (KW_trans (KW_geCxQ _ _ _) (KW_bind rfl h8)) h9)
   | ifeqPlain h1 h2 h3 => exact .ifeqPlain h1 (ckK hV hA (KW_refl _) h2) (ckK hV hA (KW_refl _) h3)
   | ifeq h1 h2 h3 h4 h5 => exact .ifeq h1 h2 (ckK hV hA (KW_refl _) h3) h4 (ckK hV hA (KW_noCx h4) h5)
   | ifeqRec h1 h2 h3 h4 h5 h6 =>
@@ -95,6 +113,10 @@ theorem TypedR_CkW {p : Prog} {ω : Nat → Ty} {cx : Cx} {e : Expr} (h : TypedR
 theorem CkW_inv_ifeq {p : Prog} {ω : Nat → Ty} {cx : Cx} {a b : At} {yes no : Expr}
     (h : CkW p ω cx (.ifeq a b yes no)) : TypedR (CkW p ω) p cx (.ifeq a b yes no) :=
   TypedR_CkW (checkW_inv_ifeq h.1) h.2.1 h.2.2
+
+theorem CkW_inv_iflt {p : Prog} {ω : Nat → Ty} {cx : Cx} {a b : At} {x : String} {lt ge : Expr}
+    (h : CkW p ω cx (.iflt a b x lt ge)) : TypedR (CkW p ω) p cx (.iflt a b x lt ge) :=
+  TypedR_CkW (checkW_inv_iflt h.1) h.2.1 h.2.2
 
 theorem CkW_inv_parity {p : Prog} {ω : Nat → Ty} {cx : Cx} {a : At} {k : String} {ev od : Expr}
     (h : CkW p ω cx (.parity a k ev od)) : TypedR (CkW p ω) p cx (.parity a k ev od) :=

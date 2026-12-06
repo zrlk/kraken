@@ -1,3 +1,4 @@
+CoreLang.Idx : Type
 CoreLang.Mo : Type
 CoreLang.RegAcc : Type
 CoreLang.Wd : Type
@@ -16,7 +17,23 @@ CoreTerm.ExtName.events : CoreTerm.ExtName → List TermRun.Word → List TermRu
   | CoreTerm.ExtName.mmioR w acc mo, [r], [head, v] =>
     [TermRun.Event.mmioR (TermRun.wordNum r) w mo (TermRun.wordNum v)]
   | CoreTerm.ExtName.mmioW w acc mo, [r, v], x => [TermRun.Event.mmioW (TermRun.wordNum r) w mo (TermRun.wordNum v)]
+  | CoreTerm.ExtName.mmioRD d w acc mo, [head, r], [head_1, v] =>
+    [TermRun.Event.mmioR (TermRun.wordNum r) w mo (TermRun.wordNum v)]
+  | CoreTerm.ExtName.mmioWD d w acc mo, [head, r, v], x =>
+    [TermRun.Event.mmioW (TermRun.wordNum r) w mo (TermRun.wordNum v)]
+  | CoreTerm.ExtName.winReadAtD d a al wr mw w racc mo, [b, A, o], rs =>
+    if TermRun.winOk w (TermRun.wordNum A) (TermRun.wordNum o) = true then
+      [TermRun.Event.mmioR (TermRun.wordNum b + TermRun.wordNum o) w mo (TermRun.fourthNum rs)]
+    else []
+  | CoreTerm.ExtName.winReadS d a al wr mw w racc mo, [b, A, o], rs =>
+    if TermRun.winOk w (TermRun.wordNum A) (TermRun.wordNum o) = true then
+      [TermRun.Event.mmioR (TermRun.wordNum b + TermRun.wordNum o) w mo (TermRun.secondNum rs)]
+    else []
+  | CoreTerm.ExtName.mmioRS d w acc mo, [r], [head, v] =>
+    [TermRun.Event.mmioR (TermRun.wordNum r) w mo (TermRun.wordNum v)]
+  | CoreTerm.ExtName.mmioWS d w acc mo, [r, v], x => [TermRun.Event.mmioW (TermRun.wordNum r) w mo (TermRun.wordNum v)]
   | CoreTerm.ExtName.devWrite w, [r, v], x => [TermRun.Event.devWrite (TermRun.wordNum r) w (TermRun.wordNum v)]
+  | CoreTerm.ExtName.devWriteE w, [r, v], x => [TermRun.Event.devWrite (TermRun.wordNum r) w (TermRun.wordNum v)]
   | CoreTerm.ExtName.devIrq, [l], x => [TermRun.Event.irq (TermRun.wordNum l)]
   | CoreTerm.ExtName.devOut w, [v], x => [TermRun.Event.devOut w (TermRun.wordNum v)]
   | x, x_3, x_4 => []
@@ -31,5 +48,8 @@ TermRun.Event.mmioW : Nat → CoreLang.Wd → CoreLang.Mo → Nat → TermRun.Ev
 TermRun.Event.out : Nat → TermRun.Event
 TermRun.Word : Type
 TermRun.exitCode : Nat → Nat
+TermRun.fourthNum : List TermRun.Word → Nat
+TermRun.secondNum : List TermRun.Word → Nat
+TermRun.winOk : CoreLang.Wd → Nat → Nat → Bool
 TermRun.wordNum : TermRun.Word → Nat
 WeakMem.Val : Type

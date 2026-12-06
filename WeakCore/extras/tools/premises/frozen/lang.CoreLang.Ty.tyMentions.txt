@@ -1,0 +1,24 @@
+CoreLang.CodeKind : Type
+CoreLang.Idx : Type
+CoreLang.Kind : Type
+CoreLang.Mode : Type
+CoreLang.Pred : Type
+CoreLang.Ty : Type
+CoreLang.Ty.tyMentions : Nat → CoreLang.Ty → Bool
+  eq_def ∀ (k : Nat) (x : CoreLang.Ty),
+  CoreLang.Ty.tyMentions k x =
+    match x with
+    | CoreLang.Ty.tvar k' => k' == k
+    | a.prod b => CoreLang.Ty.tyMentions k a || CoreLang.Ty.tyMentions k b
+    | a.sum b => CoreLang.Ty.tyMentions k a || CoreLang.Ty.tyMentions k b
+    | a.code b k_1 => CoreLang.Ty.tyMentions k a || CoreLang.Ty.tyMentions k b
+    | CoreLang.Ty.array i t => CoreLang.Ty.tyMentions k t
+    | CoreLang.Ty.ptr μ t => CoreLang.Ty.tyMentions k t
+    | CoreLang.Ty.ptrOpt μ t => CoreLang.Ty.tyMentions k t
+    | CoreLang.Ty.loc μ t => CoreLang.Ty.tyMentions k t
+    | t.mu => CoreLang.Ty.tyMentions (k + 1) t
+    | CoreLang.Ty.tex κ t => CoreLang.Ty.tyMentions (k + 1) t
+    | t.iall => CoreLang.Ty.tyMentions k t
+    | t.iex => CoreLang.Ty.tyMentions k t
+    | t.refine ψ => CoreLang.Ty.tyMentions k t
+    | x => false

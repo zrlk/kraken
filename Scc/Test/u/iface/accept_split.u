@@ -1,0 +1,6 @@
+-- An interface and its module in different directories (Split.i here,
+-- impl/Split.u found through -I): accepted, by design.
+import Split
+
+def main(u : Unit) : Int =
+  tail sp(40)

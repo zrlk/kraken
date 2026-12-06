@@ -1,0 +1,1 @@
+reject_casp.w:4:1: error: type error in 'f': casp needs a reference to a protocol pair

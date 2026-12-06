@@ -21,6 +21,7 @@ CoreTerm.Expr.idxBinders : CoreTerm.Expr → List String
     | CoreTerm.Expr.ifnull a e₁ x e₂ => e₁.idxBinders ++ e₂.idxBinders
     | CoreTerm.Expr.parity a k e₁ e₂ => e₁.idxBinders ++ e₂.idxBinders
     | CoreTerm.Expr.ifeq a b e₁ e₂ => e₁.idxBinders ++ e₂.idxBinders
+    | CoreTerm.Expr.iflt a b x e₁ e₂ => (x ++ "_d") :: (x ++ "»e") :: e₁.idxBinders ++ e₂.idxBinders
     | CoreTerm.Expr.cas acq rel w e v t ok fail => ok.idxBinders ++ fail.idxBinders
     | CoreTerm.Expr.casp acq rel w e0 e1 v0 v1 t ok fail => ok.idxBinders ++ fail.idxBinders
     | CoreTerm.Expr.ret a => []

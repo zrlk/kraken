@@ -21,6 +21,8 @@ import Spike.Lib.WakeOD
 import Spike.Lib.WakeOSide
 import Spike.Lib.Rt.A64ArenaOfPlaceW
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeOHinit
 
 open CoreLang CoreTerm
@@ -71,9 +73,9 @@ theorem hinit_W (hpa : textProgram SccCertificate.asm = .ok o.prog)
     (W0 inv0 : FragS isaLSE2) (W1 inv1 : WeakMem.AllocLabel → Nat → Nat → FragS isaLSE2)
     /- OPEN: the start in `inv0` -/
     (hst : inv0 (threadAt E (Ly).Λ.code.lo o.prog (loadSyms (Ly).Λ o.secs.rodata))
-      ⟨Spike.Lib.WakePreAsm.wakeTh0.term, Spike.Lib.WakePreAsm.wakeTh0.env, none⟩
-      Spike.Lib.WakePreAsm.wakeTh0.stack) :
-    let D := WakeOD.wakeD hp i E cT Dt ls0 W0 inv0 W1 inv1
+      ⟨(Spike.Lib.WakePreAsm.wakeTh0 Spike.Lib.WakeT1.wakeLbs).term, (Spike.Lib.WakePreAsm.wakeTh0 Spike.Lib.WakeT1.wakeLbs).env, none⟩
+      (Spike.Lib.WakePreAsm.wakeTh0 Spike.Lib.WakeT1.wakeLbs).stack) :
+    let D := WakeOD.wakeD Spike.Lib.WakeT1.wakeLbs hp i E cT Dt ls0 W0 inv0 W1 inv1
     ∀ d : Cfg, (target (kernel 1) E).load SccCertificate.asm (Ly).Λ = some d →
       ∃ s0, (wakeS arch).init s0 ∧
         RSAH (Ly).Λ (srcPo 2 arch wakeSrc) wakeSrc D.G D.own (I2 D.ar D.L0 D.ls0 D.inv0 D.inv1)

@@ -31,6 +31,8 @@ import Spike.Lib.X64HelloHAbStub
 import Spike.Lib.X64HelloHAbW
 import Spike.Lib.X64HelloStartH0B
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.Level1HA
 
 variable {asm : Scc.Sem.X64.Asm}
@@ -180,21 +182,21 @@ end Place
 variable (E : Entry) (rd : TermRun.Word → Prop) (I : Spike.Lib.X64ConsumerS.InvS) (ls : Lsize)
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
 
 set_option hygiene false in
-local notation "FR" => Spike.Lib.X64HelloRdCf.frH c0S.env
+local notation "FR" => Spike.Lib.X64HelloRdCf.frH (c0S lbs).env
 
 set_option hygiene false in
 local notation "KR" => Spike.Lib.X64.PhRec.K (Ly) (RS0)
 
 set_option hygiene false in
 /-- `wc_rodata`'s entry invariant at the switch base `v`. -/
-local notation "J'" v => rdJH (Ly).lab (RS helloLsw v) (JS (Ly) 0#64 c0S)
+local notation "J'" v => rdJH (Ly).lab (RS helloLsw v) (JS (Ly) 0#64 (c0S lbs))
 
 set_option hygiene false in
 /-- Level 0's memory sides (the landing's) at an own map `own`. -/
-local notation "MSUg" => fun own => Spike.Lib.X64.HelloPh.StartH0U.msUHg (asm := asm) hpw i0 own E rd I ls
+local notation "MSUg" => fun own => Spike.Lib.X64.HelloPh.StartH0U.msUHg lbs (asm := asm) hpw i0 own E rd I ls
 
 set_option hygiene false in
 /-- The level's memory sides after rodata's allocation at an own map `own`. -/
@@ -204,7 +206,7 @@ local notation "MS1g" => fun (own : Spike.Lib.X64Consumer.Own) (l : WeakMem.Allo
     ((Scc.Sem.X64.target (Scc.Sem.X64.kernel 2) E).marks asm (Ly).Λ) rd
     (Spike.Lib.X64HelloGOf2H.gWH hpw IH (Spike.Lib.X64WakeHG.cTW hpw IH))
     (fun s _ => own s)
-    (AR) I (Spike.Lib.X64ConsumerA.upd (LB) l b) (Spike.Lib.X64ConsumerA.updN (ls0T ls) l n) fs
+    (AR) I (Spike.Lib.X64ConsumerA.upd (LB) l b) (Spike.Lib.X64ConsumerA.updN (ls0T lbs ls) l n) fs
 
 set_option maxHeartbeats 1600000 in
 /-- **Level 1's landing segment, the heap abort at `wXA`, at any owned words `own`** (`Level1.land_segWSLA` then
@@ -225,12 +227,12 @@ theorem hB_landAg {own : Spike.Lib.X64Consumer.Own} {J1 : FAS → FAS → Spike.
     (hP : ∀ l b n m0 σC, (LB) l = none → AllocLand (AR).heap (AR).cells b n →
       σC.slot (-16) = Spike.Lib.X64.Flow.Ret0.pinA (Ly).lab + 0#64 + 8#64 →
       ∃ Jp' Jx1 J2 J2' J3 J4 J4x J5 Jr : FAS → Spike.Lib.Ctl → Prop,
-      MainWcPS (Spike.Lib.X64.HelloPh.Level1I.W1Rg (asm := asm) hpw i0 E rd ls own l b n) (KR) helloSrc
+      MainWcPS (Spike.Lib.X64.HelloPh.Level1I.W1Rg lbs (asm := asm) hpw i0 E rd ls own l b n) (KR) helloSrc
         (Spike.Lib.X64ConsumerA.upd (LB) l b)
         ((MS1g) own l b n) (Ly).exe (Ly).endPc (RS helloLsw (TOP)) helloD (FS (Ly) (RS0) helloLsw 0#64 (TOP)) (FR)
         m0 σC
         (JpT (JpL (R := RS helloLsw (TOP)) ((MSUg) own [FR]) (Ly).lab (mRdJ0 (J' (TOP)) σC) (J1 σC) l b n) (TV))
-        Jp' Jx1 J2 J2' J3 J4 J4x J5 Jr (Spike.Lib.X64.HelloPh.Land.Jr1LH hpw i0 l b) (TV))
+        Jp' Jx1 J2 J2' J3 J4 J4x J5 Jr (Spike.Lib.X64.HelloPh.Land.Jr1LH lbs hpw i0 l b) (TV))
     /- the box allocation's words free at `FS` -/
     (hmem0 : ∀ l b n, ∀ q : Call, q.OKB ((MS1g) own l b n []) (Ly).lab → ∀ a : BitVec 64,
       (a = BitVec.ofNat 64 ((MS1g) own l b n []).ctr ∨
@@ -245,17 +247,17 @@ theorem hB_landAg {own : Spike.Lib.X64Consumer.Own} {J1 : FAS → FAS → Spike.
         Spike.Lib.X64ConsumerS.PlacedSE (Ly).Λ (Spike.Lib.X64ConsumerA.upd (LB) l b) s c0 []) →
       Spike.Lib.HeapAbortOblA (AR).cells (AR).ctr c0 →
       Abort.Disp.HPathW (fun s c => Spike.Lib.X64.HelloPh.StartWcS.WSg own (Ly) (AR) helloSrc DtW
-          (Spike.Lib.X64.HelloPh.ClH (Ly)) (Spike.Lib.X64.HelloPh.Land.CtxR1H (asm := asm) hpw i0 E rd ls l b n)
-          (Spike.Lib.X64ConsumerA.upd (LB) l b) (Spike.Lib.X64ConsumerA.updN (ls0T ls) l n) (FR) (X0WH (Ly) (AX))
+          (Spike.Lib.X64.HelloPh.ClH (Ly)) (Spike.Lib.X64.HelloPh.Land.CtxR1H lbs (asm := asm) hpw i0 E rd ls l b n)
+          (Spike.Lib.X64ConsumerA.upd (LB) l b) (Spike.Lib.X64ConsumerA.updN (ls0T lbs ls) l n) (FR) (X0WH (Ly) (AX))
           s c []) (fun _ _ => False) (Ly).exe
         (Ly).endPc ((wcR (RS helloLsw (TOP)) helloD).callee (-304 - 8) (-24) 16) F' c0
         ((Ly).lab ".Lscc_rt_alloc.full" + 12).toBitVec) :
     ∀ l b n, (LB) l = none → AllocLand (AR).heap (AR).cells b n →
-      SegWSP (fun s c fs => Spike.Lib.X64.HelloPh.Level1I.W1Rg (asm := asm) hpw i0 E rd ls own l b n s c fs ∧
+      SegWSP (fun s c fs => Spike.Lib.X64.HelloPh.Level1I.W1Rg lbs (asm := asm) hpw i0 E rd ls own l b n s c fs ∧
           XR hpw i0 l b n s c fs)
         (TakeCKS (AX) (Spike.Lib.X64.HelloPh.ClH (Ly))) helloSrc (Spike.Lib.X64ConsumerA.upd (LB) l b)
         ((MS1g) own l b n)
-        (Frag.at (Spike.Lib.X64.HelloPh.StartH0H1.RdLandHg (asm := asm) hpw i0 own E rd I ls J1 l b n) [FR])
+        (Frag.at (Spike.Lib.X64.HelloPh.StartH0H1.RdLandHg lbs (asm := asm) hpw i0 own E rd I ls J1 l b n) [FR])
         (fun _ _ _ => False) := by
   intro l b n hl hb
   have hp : o.prog = SccCode.helloCells := Option.some.inj (hpa.symm.trans hhp)
@@ -286,10 +288,10 @@ theorem hB_landAg {own : Spike.Lib.X64Consumer.Own} {J1 : FAS → FAS → Spike.
     exact hs (hJ1 _ _ _ hJe)
   have hC := hello_hab_closedLAg hpw i0 (ownW := own) (E := E) (rd := rd) (I := I)
     (G := Spike.Lib.X64HelloGOf2H.gWH hpw IH (Spike.Lib.X64WakeHG.cTW hpw IH))
-    (own := fun s _ => own s) (ls := Spike.Lib.X64ConsumerA.updN (ls0T ls) l n)
-    (Ctx := Spike.Lib.X64.HelloPh.Land.CtxR1H (asm := asm) hpw i0 E rd ls l b n)
-    (ls0 := Spike.Lib.X64ConsumerA.updN (ls0T ls) l n) (frM := FR) (t := TV) (σC := σC)
-    (Jr1 := Spike.Lib.X64.HelloPh.Land.Jr1LH hpw i0 l b) hpa hhp hlo0
+    (own := fun s _ => own s) (ls := Spike.Lib.X64ConsumerA.updN (ls0T lbs ls) l n)
+    (Ctx := Spike.Lib.X64.HelloPh.Land.CtxR1H lbs (asm := asm) hpw i0 E rd ls l b n)
+    (ls0 := Spike.Lib.X64ConsumerA.updN (ls0T lbs ls) l n) (frM := FR) (t := TV) (σC := σC)
+    (Jr1 := Spike.Lib.X64.HelloPh.Land.Jr1LH lbs hpw i0 l b) hpa hhp hlo0
     (fun _ _ _ => habCtlHA_jr1L hpw i0 hl hs hz rfl rfl rfl
       (show (-helloD : Int) ≤ -304 by decide) (show (0 : Int) ≤ 8 by decide)) (hP0 l b n)
   obtain ⟨Jp', Jx1, J2, J2', J3, J4, J4x, J5, Jr, hPv⟩ := hP l b n m0 σC hl hb hs

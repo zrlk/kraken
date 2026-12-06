@@ -1,0 +1,9 @@
+CoreLang.Proto2 : Type
+CoreLang.Proto2.trans : CoreLang.Proto2 → List (Nat × Nat × Option Int × Option Int)
+CoreTerm.Lin : Type
+CoreTerm.halfStep : Option Int → CoreTerm.Lin → CoreTerm.Lin → Bool
+CoreTerm.pstep2 : CoreLang.Proto2 → Nat → CoreTerm.Lin → CoreTerm.Lin → Nat → CoreTerm.Lin → CoreTerm.Lin → Bool
+  := fun P c k0 k1 c' k0' k1' =>
+  P.trans.any fun x =>
+    match x with
+    | (a, b, d0, d1) => a == c && b == c' && CoreTerm.halfStep d0 k0 k0' && CoreTerm.halfStep d1 k1 k1'

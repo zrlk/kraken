@@ -21,7 +21,7 @@ open Spike.Test.X64Call1GOut (oFLit textF sizesFLit offsFLit)
 
 def elf : Scc.Sem.Layout × String := scc_elf_layout% "Scc/Test/elf/call1x64g/call1"
 
-#guard elf.2 == "057c98a2146ab99cd6577cddb5900fdc0f6a2b1a364d74d18846565f118aee25"
+#guard elf.2 == "d30b51b6ef3810dbae8e1db1c5f24cfe9d0f708597b40cd98312dd87d95ca47a"
 
 abbrev ΛF : Scc.Sem.Layout := elf.1
 

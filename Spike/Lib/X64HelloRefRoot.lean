@@ -33,6 +33,8 @@ import Spike.Lib.X64HelloRootInst
 import Spike.Lib.X64HelloOwnCstX
 import Spike.Lib.X64WakeOwnWfApp
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.RefO
 
 open CoreLang CoreTerm
@@ -54,9 +56,9 @@ open Scc.Sem.X64 (codeLabel)
 `l'` fresh, `hl'`; main's id at its TCB, `hmt`), `upd` the box at `b'`. -/
 theorem preH_of {L : RuntimeLayout} {F0 : MachineData → Prop} {lbl : Lbl} {l : WeakMem.AllocLabel} {b : Nat}
     {l' : WeakMem.AllocLabel} {b' n' : Nat} (hl' : Spike.Lib.X64ConsumerA.upd lbl l b l' = none)
-    (hmt : Spike.Lib.X64ConsumerA.upd lbl l b (mainTidLbl 2) = some (L.pinA.toNat + 8)) :
-    ∀ R cP sl cA me, RefPreH L F0 (GJ1RH L (Spike.Lib.X64ConsumerA.upd lbl l b) l) l' b' (slWsH l) n' R cP sl cA me →
-      PreH L (lbl2H lbl l b l' b') l' (slWsH l) R cP sl cA me := by
+    (hmt : Spike.Lib.X64ConsumerA.upd lbl l b (mainTidLbl lbs) = some (L.pinA.toNat + 8)) :
+    ∀ R cP sl cA me, RefPreH lbs L F0 (GJ1RH L (Spike.Lib.X64ConsumerA.upd lbl l b) l) l' b' (slWsH l) n' R cP sl cA me →
+      PreH lbs L (lbl2H lbl l b l' b') l' (slWsH l) R cP sl cA me := by
   rintro R cP sl cA me ⟨⟨F, J1, t, fr, ⟨hR, hal, -, hlo, hhi, hbase, -⟩, hG, ⟨σe, c, hJ, -, rfl, rfl⟩, hsrc⟩, hcA⟩
   obtain ⟨hsl, hme⟩ := Spike.Lib.X64HelloH2G.hG_of (b' := b') hl' hmt R F J1 t hG.1 σe c hJ
   refine ⟨hsrc, hsl, ?_, hme, hR, hal, hlo, hhi, hbase⟩
@@ -90,12 +92,12 @@ local notation "CST" => fun (s : State) (_ : Ctl) =>
 three blocks inside `Wb` (`hblk`) and with `CstOkH` (`hcblk`) are inside `Wn` (`hlift`); the threads abort path's
 components with `CstOkH` along it (`hcst`) are mapped into `Wn` (`hmap`). -/
 theorem refOblH_ofX (hp : L.prog = SccCode.helloCells) (hK : (ms []).K = some abi)
-    (hpre : ∀ R cP sl cA me, RefPreH L F0 G l b ws n R cP sl cA me → PreH L lbl l ws R cP sl cA me)
-    (hblk : BlkH L lbl l ws (fun s c => Wb s c []) K) (hcblk : BlkH L lbl l ws (CST) (fun _ _ => False))
+    (hpre : ∀ R cP sl cA me, RefPreH lbs L F0 G l b ws n R cP sl cA me → PreH lbs L lbl l ws R cP sl cA me)
+    (hblk : BlkH lbs L lbl l ws (fun s c => Wb s c []) K) (hcblk : BlkH lbs L lbl l ws (CST) (fun _ _ => False))
     (hlift : ∀ s c, Wb s c [] → (CST) s c → Wn s c [])
-    (hac : ACH L lbl l ws ar lsize) (hag : AgH L lbl l ws) (habs : AbStH L lbl l ws)
-    (hnw : NoWrH L lbl l ws ar lsize Ctx) (habw : AbWH L lbl l ws)
-    (hcst : TOblH L lbl l ws (fun _ => CST) (fun _ _ => False))
+    (hac : ACH lbs L lbl l ws ar lsize) (hag : AgH lbs L lbl l ws) (habs : AbStH lbs L lbl l ws)
+    (hnw : NoWrH lbs L lbl l ws ar lsize Ctx) (habw : AbWH lbs L lbl l ws)
+    (hcst : TOblH lbs L lbl l ws (fun _ => CST) (fun _ _ => False))
     (hmap : ∀ (R' : Region) (s : State) (c : Ctl), ACWH L lbl ar lsize s c →
       Spike.Lib.X64.HelloPh.AgWH L (Spike.Lib.X64.Rt.Reserve.ntA L.lab) (ownWH L) (Spike.Lib.X64.PhRec.μ L) s c →
       Spike.Lib.X64ConsumerA.AbSt (Spike.Lib.X64.PhRec.μ L) (Spike.Lib.X64.WriteAb.Ab L.lab) s →
@@ -103,7 +105,7 @@ theorem refOblH_ofX (hp : L.prog = SccCode.helloCells) (hK : (ms []).K = some ab
       Spike.Lib.X64.WakePh.AbW L R' (raT L.lab ".Lwc_main") (Spike.Lib.X64.PhRec.μ L) s c → (CST) s c →
       Wn s c [] ∧ ∀ s', ¬ K s s')
     (hex : ExH L (ms [])) :
-    RefOblH L F0 G l b ws n Wn K lbl ms := by
+    RefOblH lbs L F0 G l b ws n Wn K lbl ms := by
   haveI := L.valid
   intro R m0 cP sl cA me hR0
   have hpre' := hpre R cP sl cA me hR0
@@ -143,25 +145,25 @@ with `CstOkH` is the level at `ownGHXW` (`Wf.appendS` twice). -/
 theorem refOblH_rootX {Dt : State → Prop} {l : WeakMem.AllocLabel} {b n : Nat} {l' : WeakMem.AllocLabel}
     {b' n' : Nat}
     (hl' : Spike.Lib.X64ConsumerA.upd lbl l b l' = none)
-    (hmt : Spike.Lib.X64ConsumerA.upd lbl l b (mainTidLbl 2) = some (L.pinA.toNat + 8))
+    (hmt : Spike.Lib.X64ConsumerA.upd lbl l b (mainTidLbl lbs) = some (L.pinA.toNat + 8))
     (hDt : ∀ s, Spike.Lib.X64.WakeWf.DtW s → Dt s) (hK : (ms []).K = some abi) (hex : ExH L (ms []))
-    (hcblk : ∀ ws, BlkH L (lbl2H lbl l b l' b') l' ws (CST) (fun _ _ => False))
-    (hcst : ∀ ws, TOblH L (lbl2H lbl l b l' b') l' ws (fun _ => CST) (fun _ _ => False)) :
-    RefOblH L F0 (GJ1RH L (Spike.Lib.X64ConsumerA.upd lbl l b) l) l' b' (slWsH l) n'
+    (hcblk : ∀ ws, BlkH lbs L (lbl2H lbl l b l' b') l' ws (CST) (fun _ _ => False))
+    (hcst : ∀ ws, TOblH lbs L (lbl2H lbl l b l' b') l' ws (fun _ => CST) (fun _ _ => False)) :
+    RefOblH lbs L F0 (GJ1RH L (Spike.Lib.X64ConsumerA.upd lbl l b) l) l' b' (slWsH l) n'
       (fun s c fs => W2Ig (ownGHXW L (Spike.Lib.X64.Rt.Reserve.ntA L.lab)) L ar Dt Ctx lbl lsize l b n l' b' n' s c fs ∧
-        X2I L lbl lsize l b n l' b' n' s c fs)
+        X2I lbs L lbl lsize l b n l' b' n' s c fs)
       (TakeCKS (L.lab siteL) (ClH L)) (lbl2H lbl l b l' b') ms := by
   have hlift : ∀ s c, (Spike.Lib.X64.HelloPh.RootWX.W2H L (Spike.Lib.X64.Rt.Reserve.ntA L.lab) ar
       Spike.Lib.X64HelloSrc.helloSrc Dt (ClH L) (fun _ _ _ => False) (lbl2H lbl l b l' b')
-        (updN (updN lsize l n) l' n') s c [] ∧ X2I L lbl lsize l b n l' b' n' s c []) → (CST) s c →
+        (updN (updN lsize l n) l' n') s c [] ∧ X2I lbs L lbl lsize l b n l' b' n' s c []) → (CST) s c →
       W2Ig (ownGHXW L (Spike.Lib.X64.Rt.Reserve.ntA L.lab)) L ar Dt Ctx lbl lsize l b n l' b' n' s c [] ∧
-        X2I L lbl lsize l b n l' b' n' s c [] :=
+        X2I lbs L lbl lsize l b n l' b' n' s c [] :=
     fun _ _ h hc => ⟨⟨h.1.1, (h.1.2.appendS hc.1).appendS hc.2⟩, h.2⟩
   exact refOblH_ofX (F0 := F0) (n := n') (ar := ar) (lsize := updN (updN lsize l n) l' n')
     (Ctx := fun _ _ _ => False)
     (Wb := fun s c fs => Spike.Lib.X64.HelloPh.RootWX.W2H L (Spike.Lib.X64.Rt.Reserve.ntA L.lab) ar
       Spike.Lib.X64HelloSrc.helloSrc Dt (ClH L) (fun _ _ _ => False) (lbl2H lbl l b l' b')
-        (updN (updN lsize l n) l' n') s c fs ∧ X2I L lbl lsize l b n l' b' n' s c fs) hp hK (preH_of hl' hmt)
+        (updN (updN lsize l n) l' n') s c fs ∧ X2I lbs L lbl lsize l b n l' b' n' s c fs) hp hK (preH_of hl' hmt)
     (Spike.Lib.X64.HelloPh.RefBlkH.refBlkH hp hlo hΛ hlab)
     (hcblk _) hlift (refACH hp hlo hlab hΛ _ _ _ ar _) (refAgH hp hlo hlab _ _ _) (refAbStH hp hlo hlab _ _ _ hΛ)
     (refNoWrH hp hlo hlab _ _ _ ar _ _) (refAbWH hp hlo hlab _ _ _) (hcst _)

@@ -60,10 +60,10 @@ theorem stepOne_rmw_cases {I : ISA} (A : Arch) {t : Thread I} {tid : Nat} {mem :
     ∃ old tr, o.thread.st = g old ∧ TLatestP mem t.prom a tr ∧ mem.read? (wordLoc a) tr = some old ∧
       ((op old = none ∧ o.mem = mem ∧ o.thread.prom = t.prom) ∨
        (∃ new, op old = some new ∧
-        ((∃ q ∈ t.prom, mem.get? q = some ⟨wordLoc a, new, tid⟩ ∧
+        ((∃ q ∈ t.prom, mem.get? q = some ⟨wordLoc a, new, tid, none⟩ ∧
             (∃ vs : Views, CohCoversP vs t.prom mem ∧ vs.getCoh (wordLoc a) < q) ∧
             o.mem = mem ∧ o.thread.prom = t.prom.erase q) ∨
-          (o.mem = (mem.append ⟨wordLoc a, new, tid⟩).1 ∧ o.thread.prom = t.prom)))) := by
+          (o.mem = (mem.append ⟨wordLoc a, new, tid, none⟩).1 ∧ o.thread.prom = t.prom)))) := by
   obtain ⟨st, c', hr, hth, hm⟩ := (Lower.stepOne_ok_iff A tid hex).mp ⟨outs, o, hstep, ho, rfl, rfl⟩
   rw [Lower.run_rmw_iff] at hr
   obtain ⟨tr, old, c1, hx, rfl, hcase⟩ := hr

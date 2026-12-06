@@ -102,6 +102,17 @@ def _root_.Kraken.Promising.EvTree.EraseWPRDK (A : Arch) (tid : Nat) (iv : Instr
           RelMark (A.storeKind k) g g' ∧ EvTree.EraseWPRDK A tid iv rF T c t Post (ret true) r' g' cx') ∧
       (xcl = true → EvTree.EraseWPRDK A tid iv rF T c t Post (ret false) r g (xclFailCtx cx l))
   | .fence k ret, r, g, cx => EvTree.EraseWPRDK A tid iv rF T c t Post (ret ()) r g (fenceStep cx k)
+  -- a device arrival is a non-release write of the channel (`RelMark .plain`)
+  | .devRead k pr dl vals ret, r, g, cx =>
+      ∀ x ∈ devSuccs A tid iv cx (.rd k) pr dl vals,
+        ErAt rF T c t tid r g cx → cx.Inv tid → c.mem.last ≤ cx.mem.last →
+        ∃ r' g', ErAt rF T c t tid r' g' x.2 ∧ RStep c.mem.last r g r' g' x.2 ∧
+          RelMark .plain g g' ∧ EvTree.EraseWPRDK A tid iv rF T c t Post (ret x.1) r' g' x.2
+  | .devWrite k pr dl wv ret, r, g, cx =>
+      ∀ x ∈ devSuccs A tid iv cx (.wr k) pr dl [wv],
+        ErAt rF T c t tid r g cx → cx.Inv tid → c.mem.last ≤ cx.mem.last →
+        ∃ r' g', ErAt rF T c t tid r' g' x.2 ∧ RStep c.mem.last r g r' g' x.2 ∧
+          RelMark .plain g g' ∧ EvTree.EraseWPRDK A tid iv rF T c t Post (ret ()) r' g' x.2
   | .rmw k noRet l op ret, r, g, cx =>
       ∀ x ∈ readSuccs A iv (fenceOptCtx A cx) (if noRet then .plain else (A.rmwKind k).loadKind) false l noRet,
         (op x.2.1 = none → EvTree.EraseWPRDK A tid iv rF T c t Post (ret x.2.1) r g (fenceOptCtx A x.2.2)) ∧
@@ -131,6 +142,14 @@ theorem _root_.Kraken.Promising.EvTree.EraseWPRDK.toD {Post : σ → Res → Gho
     · exact .inl ho
     · exact .inr ⟨r', g', E', hR, ih true r' g' cx' hw⟩
   | fence k ret ih => exact fun r g cx h => ih () r g _ h
+  | devRead k pr dl vals ret ih =>
+    refine fun r g cx h x hx E hi hm => ?_
+    obtain ⟨r', g', E', hR, -, hw⟩ := h x hx E hi hm
+    exact ⟨r', g', E', hR, ih x.1 r' g' _ hw⟩
+  | devWrite k pr dl wv ret ih =>
+    refine fun r g cx h x hx E hi hm => ?_
+    obtain ⟨r', g', E', hR, -, hw⟩ := h x hx E hi hm
+    exact ⟨r', g', E', hR, ih () r' g' _ hw⟩
   | rmw k noRet l op ret ih =>
     refine fun r g cx h x hx => ⟨fun hop => ih x.2.1 r g _ ((h x hx).1 hop), fun new hop cx' hc E hi hm => ?_⟩
     rcases (h x hx).2 new hop cx' hc E hi hm with ho | ⟨r', g', E', hR, -, hw⟩
@@ -157,6 +176,12 @@ theorem _root_.Kraken.Promising.EvTree.EraseWPRD.toK {Post : σ → Res → Ghos
     · exact .inl ho
     · exact .inr ⟨r', g', E', hRs, fun _ _ _ => hk, ih true r' g' cx' (hR.2 true) hw⟩
   | fence k ret ih => exact fun r g cx hR h => ih () r g _ (hR ()) h
+  | devRead k pr dl vals ret ih =>
+    intro r g cx hR h x hx
+    exact absurd (hR.1 x.1 ((mem_devSuccs_iff A tid iv).mp hx).1) id
+  | devWrite k pr dl wv ret ih =>
+    intro r g cx hR h x hx
+    exact absurd hR.1 id
   | rmw k noRet l op ret ih =>
     intro r g cx hR h x hx
     refine ⟨fun hop => ih x.2.1 r g _ (hR.2 _) ((h x hx).1 hop), fun new hop cx' hc E hi hm => ?_⟩
@@ -262,7 +287,7 @@ theorem fulfilCell_of_replay [I.LawfulState] {states : List I.State} {initMem : 
 variable {A : Arch} {fuel : Nat} in
 /-- **(A), conditional on `ReplayConcl`**: `PromisePure` from the rules'
 `RelPure` and the replay. -/
-theorem promisePure_of_replay [I.LawfulState] {states : List I.State} {initMem : List (Loc × Val)}
+theorem promisePure_of_replay [I.LawfulState] [I.NoDev] {states : List I.State} {initMem : List (Loc × Val)}
     {rel : Loc → Pred} {B : Nat → Config I → (model I).R → (model I).Ghost → Prop}
     (R : (j : Nat) → ThreadRuleRX A (B j) j) (hR : ∀ j, RelPure (R j))
     (hrep : ReplayConcl A fuel states initMem rel R) : PromisePure A fuel states initMem rel :=

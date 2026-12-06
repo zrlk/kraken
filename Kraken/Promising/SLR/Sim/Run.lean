@@ -50,6 +50,8 @@ def StaleFree (A : Arch) (tid : Nat) (iv : InstrViews) (n : Nat) (L : Loc → Pr
     StaleFree A tid iv n L
       { c with views := { c.views with xclb := none }, succView := 0, log := c.log ++ [.xclFail l] } (ret false)
   | c, .fence k ret => StaleFree A tid iv n L (fenceStep c k) (ret ())
+  | _, .devRead .. => True
+  | _, .devWrite .. => True
   | c, .rmw k noRet l op ret =>
     ∀ x ∈ readSuccs A iv (if A.rmwFence then fenceStep c .sy else c)
         (if noRet then .plain else (A.rmwKind k).loadKind) false l noRet,
@@ -73,6 +75,8 @@ theorem staleFree_bot {σ : Type} (iv : InstrViews) (n : Nat) (tree : EvTree σ)
   | store _ _ _ _ _ ih => intro c; exact ⟨fun _ h => h.elim, fun _ _ => ih _ _, ih _ _⟩
   | fence _ _ ih => intro c; exact ih _ _
   | rmw _ _ _ _ _ ih => intro c x _; exact ⟨fun h => h.elim, ih _ _, fun _ _ _ _ => ih _ _⟩
+  | devRead => intro _; trivial
+  | devWrite => intro _; trivial
 
 /-- The invariant of `runTree_sim`: the relation; the source context bounded
 (`Ctx.Bnd`); a total map on the source memory (every source timestamp and
@@ -283,33 +287,33 @@ matched by a target run with the same final machine state, ending in
 theorem runTree_simAt {σ : Type} {iv iv' : InstrViews} (tree : EvTree σ) :
     ∀ (ρ : TMap) (c c' : Ctx) (s : σ) (c₂ : Ctx), SimInvAt ρ N L iv iv' c c' →
       (∀ n, N n → StaleFree A tid iv n L c tree) → .ok (s, c₂) ∈ runTree A tid iv c tree →
-      ∃ ρ' : TMap, ∃ c₂', .ok (s, c₂') ∈ runTree A tid iv' c' tree ∧ SimInvAt ρ' N L iv iv' c₂ c₂' ∧
+      (hnd : tree.NoDev := by nodev_auto) → ∃ ρ' : TMap, ∃ c₂', .ok (s, c₂') ∈ runTree A tid iv' c' tree ∧ SimInvAt ρ' N L iv iv' c₂ c₂' ∧
         Ext ρ ρ' c.mem.last ∧ c.mem.last ≤ c₂.mem.last := by
   induction tree with
   | done s0 =>
-    intro ρ c c' s c₂ hs _ h
+    intro ρ c c' s c₂ hs _ h _
     simp only [runTree, List.mem_singleton, Except.ok.injEq, Prod.mk.injEq] at h
     obtain ⟨rfl, rfl⟩ := h
     exact ⟨ρ, c', by simp [runTree], hs, Ext.refl _ _, Nat.le_refl _⟩
   | fault msg =>
-    intro ρ c c' s c₂ _ _ h
+    intro ρ c c' s c₂ _ _ h _
     simp [runTree] at h
   | choose n k ih =>
-    intro ρ c c' s c₂ hs hsf h
+    intro ρ c c' s c₂ hs hsf h hnd
     simp only [runTree, List.mem_flatMap] at h ⊢
     obtain ⟨i, hi, h⟩ := h
-    obtain ⟨ρ', c₂', h', hs', hag⟩ := ih i ρ c c' s c₂ hs (fun m hm => hsf m hm i) h
+    obtain ⟨ρ', c₂', h', hs', hag⟩ := ih i ρ c c' s c₂ hs (fun m hm => hsf m hm i) h (hnd i)
     exact ⟨ρ', c₂', ⟨i, hi, h'⟩, hs', hag⟩
   | load k xcl l ret ih =>
-    intro ρ c c' s c₂ hs hsf h
+    intro ρ c c' s c₂ hs hsf h hnd
     simp only [runTree, List.mem_flatMap] at h ⊢
     obtain ⟨⟨t, v, c0⟩, hx, h⟩ := h
     obtain ⟨c0', hx', hs0, hm0⟩ := hs.read A hx (fun m hm => (hsf m hm _ hx).1)
-    obtain ⟨ρ', c₂', h', hs', hag, hm⟩ := ih v ρ c0 c0' s c₂ hs0 (fun m hm => (hsf m hm _ hx).2) h
+    obtain ⟨ρ', c₂', h', hs', hag, hm⟩ := ih v ρ c0 c0' s c₂ hs0 (fun m hm => (hsf m hm _ hx).2) h (hnd v)
     rw [hm0] at hag hm
     exact ⟨ρ', c₂', ⟨(ρ.f t, v, c0'), hx', h'⟩, hs', hag, hm⟩
   | store k xcl l v ret ih =>
-    intro ρ c c' s c₂ hs hsf h
+    intro ρ c c' s c₂ hs hsf h hnd
     have hst : ∀ m, N m → xcl = true → L l → ∀ a, c.views.xclb.map (·.1) = some a → m < a := fun m hm => by
       obtain ⟨h1, -, -⟩ := hsf m hm; exact h1
     have hsfw : ∀ m, N m → ∀ c' ∈ writeSuccs A tid (iv.forStore c.stores) c k xcl l v
@@ -343,7 +347,7 @@ theorem runTree_simAt {σ : Type} {iv iv' : InstrViews} (tree : EvTree σ) :
           (xr' := if xcl then (c'.views.xclb.map (·.2.1)).getD 0 else 0)
           (by cases xcl; exact Nat.zero_le _; exact hs.rel.views.xclb.xclRead)
           (by cases xcl; exact Nat.zero_le _; exact hs.bnd.views.xclRead) hc0
-      obtain ⟨ρ', c₂', h', hs', hag, hm⟩ := ih true ρ0 c0 c0' s c₂ hs0 (fun m hm => hsfw m hm c0 hc0) h
+      obtain ⟨ρ', c₂', h', hs', hag, hm⟩ := ih true ρ0 c0 c0' s c₂ hs0 (fun m hm => hsfw m hm c0 hc0) h (hnd true)
       refine ⟨ρ', c₂', Or.inl ?_, hs', hag0.trans hag hm0, Nat.le_trans hm0 hm⟩
       rw [List.mem_ite_nil_left, List.mem_flatMap]
       refine ⟨?_, c0', ?_, h'⟩
@@ -365,18 +369,18 @@ theorem runTree_simAt {σ : Type} {iv iv' : InstrViews} (tree : EvTree σ) :
             hv.fwd, trivial⟩, hs.rel.prom, hs.rel.loadViews, Nat.zero_le _, hs.rel.rmwWrote, hs.rel.stores⟩,
           ⟨hs.bnd.views.xclbNone, hs.bnd.loadViews, Nat.zero_le _⟩, hs.promDom, hs.domAll, hs.ivr, hs.ivb,
           hs.nle, hs.fgn⟩
-      obtain ⟨ρ', c₂', h', hs', hag⟩ := ih false ρ _ _ s c₂ hs0 hsff h.2
+      obtain ⟨ρ', c₂', h', hs', hag⟩ := ih false ρ _ _ s c₂ hs0 hsff h.2 (hnd false)
       refine ⟨ρ', c₂', Or.inr ?_, hs', hag⟩
       rw [List.mem_ite_nil_right]
       exact ⟨h.1, h'⟩
   | fence k ret ih =>
-    intro ρ c c' s c₂ hs hsf h
+    intro ρ c c' s c₂ hs hsf h hnd
     simp only [runTree] at h ⊢
-    have := ih () ρ _ _ s c₂ (hs.fence k) hsf h
+    have := ih () ρ _ _ s c₂ (hs.fence k) hsf h (hnd ())
     rw [fenceStep_mem] at this
     exact this
   | rmw k noRet l op ret ih =>
-    intro ρ c c' s c₂ hs hsf h
+    intro ρ c c' s c₂ hs hsf h hnd
     simp only [runTree] at h ⊢
     simp only [StaleFree] at hsf
     have hs1 := hs.fenceOpt A.rmwFence .sy
@@ -399,7 +403,7 @@ theorem runTree_simAt {σ : Type} {iv iv' : InstrViews} (tree : EvTree σ) :
     cases hop : op old with
     | none =>
       rw [hop] at h
-      obtain ⟨ρ', c₂', h', hs', hag, hm⟩ := ih old ρ _ _ s c₂ (hs3.fenceOpt A.rmwFence .sy) hsfn h
+      obtain ⟨ρ', c₂', h', hs', hag, hm⟩ := ih old ρ _ _ s c₂ (hs3.fenceOpt A.rmwFence .sy) hsfn h (hnd old)
       rw [hfo, hm3, hm1] at hag hm
       exact ⟨ρ', c₂', List.mem_flatMap.mpr ⟨(ρ.f tr, old, c3'), hx', by simp only [hop]; exact h'⟩, hs', hag, hm⟩
     | some new =>
@@ -418,7 +422,7 @@ theorem runTree_simAt {σ : Type} {iv iv' : InstrViews} (tree : EvTree σ) :
       have hs5 := (hs4.post A k noRet l).fenceOpt A.rmwFence .sy
       change .ok (s, c₂) ∈ runTree A tid iv
         (if A.rmwFence then fenceStep (rmwPost A k noRet l c4) .sy else rmwPost A k noRet l c4) (ret old) at h
-      obtain ⟨ρ', c₂', h', hs', hag, hm⟩ := ih old ρ4 _ _ s c₂ hs5 (fun m hm => hsfs m hm new hop c4 hc4) h
+      obtain ⟨ρ', c₂', h', hs', hag, hm⟩ := ih old ρ4 _ _ s c₂ hs5 (fun m hm => hsfs m hm new hop c4 hc4) h (hnd old)
       have hpm : (rmwPost A k noRet l c4).mem = c4.mem := by
         unfold rmwPost; split <;> rfl
       rw [hfo, hpm] at hag hm
@@ -427,6 +431,8 @@ theorem runTree_simAt {σ : Type} {iv iv' : InstrViews} (tree : EvTree σ) :
         Nat.le_trans hm4 hm⟩
       simp only [hop, List.mem_flatMap]
       exact ⟨c4', hc4', h'⟩
+  | devRead => intro _ _ _ _ _ _ _ _ hnd; exact hnd.elim
+  | devWrite => intro _ _ _ _ _ _ _ _ hnd; exact hnd.elim
 
 /-- **One instruction's event tree.** Under `SimInv`, every source run of the
 tree that is `StaleFree` is matched by a target run with the same final
@@ -436,11 +442,12 @@ side condition disappears. -/
 theorem runTree_sim {σ : Type} {iv iv' : InstrViews} (tree : EvTree σ) :
     ∀ (ρ : TMap) (c c' : Ctx) (s : σ) (c₂ : Ctx), SimInv ρ n L iv iv' c c' →
       StaleFree A tid iv n L c tree → .ok (s, c₂) ∈ runTree A tid iv c tree →
+      (hnd : tree.NoDev := by nodev_auto) →
       ∃ ρ' : TMap, ∃ c₂', .ok (s, c₂') ∈ runTree A tid iv' c' tree ∧ SimInv ρ' n L iv iv' c₂ c₂' ∧
         Ext ρ ρ' c.mem.last ∧ c.mem.last ≤ c₂.mem.last := by
-  intro ρ c c' s c₂ hs hsf h
+  intro ρ c c' s c₂ hs hsf h hnd
   obtain ⟨ρ', c₂', h', hs', hext, hm⟩ :=
-    runTree_simAt A tid (N := (· = n)) tree ρ c c' s c₂ hs.toAt (fun m hm => hm ▸ hsf) h
+    runTree_simAt A tid (N := (· = n)) tree ρ c c' s c₂ hs.toAt (fun m hm => hm ▸ hsf) h hnd
   exact ⟨ρ', c₂', h', hs'.toInv, hext, hm⟩
 
 /-- `runTree_sim` without foreign messages (the environment instance: `ρ =
@@ -448,11 +455,11 @@ id`, the same memory, target views lower): no side condition. -/
 theorem runTree_sim_noForeign {σ : Type} {iv iv' : InstrViews} (tree : EvTree σ) {ρ : TMap} {c c' : Ctx}
     (hrel : CtxRel ρ c c') (hb : c.Bnd) (hpd : ∀ s ∈ c.prom, ρ.dom s) (hall : ∀ s ≤ c.mem.last, ρ.dom s)
     (hiv : IVLe ρ iv' iv) (hivb : iv.Le c.mem.last) (hnf : NoForeign ρ c'.mem) {s : σ} {c₂ : Ctx}
-    (h : .ok (s, c₂) ∈ runTree A tid iv c tree) :
+    (h : .ok (s, c₂) ∈ runTree A tid iv c tree) (hnd : tree.NoDev := by nodev_auto) :
     ∃ ρ' : TMap, ∃ c₂', .ok (s, c₂') ∈ runTree A tid iv' c' tree ∧ CtxRel ρ' c₂ c₂' ∧
       (∀ s, ρ.dom s → ρ'.dom s ∧ ρ'.f s = ρ.f s) := by
   obtain ⟨ρ', c₂', h', hs', hag, -⟩ := runTree_sim (n := 0) (L := fun _ => False) A tid tree ρ c c' s c₂
-    ⟨hrel, hb, hpd, hall, hiv, hivb, Nat.zero_le _, hnf.fgnSep 0 _⟩ (staleFree_bot A tid iv 0 tree c) h
+    ⟨hrel, hb, hpd, hall, hiv, hivb, Nat.zero_le _, hnf.fgnSep 0 _⟩ (staleFree_bot A tid iv 0 tree c) h hnd
   exact ⟨ρ', c₂', h', hs'.rel, hag.1⟩
 
 end Tree
@@ -653,7 +660,7 @@ threads and memories for an extension of the map, provided the event tree's
 run is `StaleFree` at every threshold in `N` (vacuous without foreign
 messages). General form of `stepOne_sim`, foreign messages separated at a set
 of thresholds (`FgnSepAt`). -/
-theorem stepOne_simAt {ρ : TMap} {t t' : Thread I} {mem mem' : Memory}
+theorem stepOne_simAt [hI : I.NoDev] {ρ : TMap} {t t' : Thread I} {mem mem' : Memory}
     (hT : ThreadRel ρ t t') (hm : MemRel ρ mem mem') (hb : t.Bnd mem.last)
     (hpd : ∀ s ∈ t.prom, ρ.dom s) (hall : ∀ s ≤ mem.last, ρ.dom s) (hn : ∀ n, N n → n ≤ mem.last)
     (hfg : FgnSepAt ρ mem' N L)
@@ -688,7 +695,7 @@ theorem stepOne_simAt {ρ : TMap} {t t' : Thread I} {mem mem' : Memory}
           { views := t'.views, prom := t'.prom, mem := mem', log := [.instr tid (I.showInstr t.st)] } :=
         ⟨⟨hm, hT.views, hT.prom, .nil, Nat.zero_le _, rfl, rfl⟩,
           ⟨hb.views, fun _ h => absurd h List.not_mem_nil, Nat.zero_le _⟩, hpd, hall, hiv, hivb, hn, hfg⟩
-      obtain ⟨ρ', c2', hr', hs2, hext, hml⟩ := runTree_simAt A tid tree ρ _ _ st c2 hs (hsf tree hex) hr
+      obtain ⟨ρ', c2', hr', hs2, hext, hml⟩ := runTree_simAt A tid tree ρ _ _ st c2 hs (hsf tree hex) hr (hI.noDev _ _ hex)
       have h0 := hT.lift hb.regs hext hs2.rel.views hs2.rel.prom
       have e : finishInstr t (I.deps t.st) (instrViews t (I.deps t.st)) st c2 =
           finishInstr { t with views := c2.views, prom := c2.prom } (I.deps t.st) (instrViews t (I.deps t.st)) st c2 :=
@@ -710,7 +717,7 @@ theorem stepOne_simAt {ρ : TMap} {t t' : Thread I} {mem mem' : Memory}
 thread is matched by the target thread's instruction, ending in related
 threads and memories for an extension of the map, provided the event tree's
 run is `StaleFree` (vacuous without foreign messages). -/
-theorem stepOne_sim {ρ : TMap} {t t' : Thread I} {mem mem' : Memory}
+theorem stepOne_sim [hI : I.NoDev] {ρ : TMap} {t t' : Thread I} {mem mem' : Memory}
     (hT : ThreadRel ρ t t') (hm : MemRel ρ mem mem') (hb : t.Bnd mem.last)
     (hpd : ∀ s ∈ t.prom, ρ.dom s) (hall : ∀ s ≤ mem.last, ρ.dom s) (hn : n ≤ mem.last)
     (hfg : FgnSep ρ mem' n L)
@@ -764,7 +771,7 @@ bounded thread is matched by a solo run of the related target thread. The
 foreign target messages are fixed before the run (`FgnSepAt` at the start);
 the thread's own writes extend the map (`freshMap`). For foreign messages
 appended *during* the run use `SimState.step` / `SimState.appendForeign`. -/
-theorem threadSFAt_sim {p r : Thread I × Memory} (h : ThreadSFAt A tid N L p r) :
+theorem threadSFAt_sim [hI : I.NoDev] {p r : Thread I × Memory} (h : ThreadSFAt A tid N L p r) :
     ∀ (ρ : TMap) (t' : Thread I) (mem' : Memory), ThreadRel ρ p.1 t' → MemRel ρ p.2 mem' →
       p.1.Bnd p.2.last → (∀ s ∈ p.1.prom, ρ.dom s) → (∀ s ≤ p.2.last, ρ.dom s) → (∀ n, N n → n ≤ p.2.last) →
       FgnSepAt ρ mem' N L →
@@ -790,7 +797,7 @@ theorem threadSFAt_sim {p r : Thread I × Memory} (h : ThreadSFAt A tid N L p r)
 bounded thread is matched by a solo run of the related target thread. The
 foreign target messages are fixed before the run (`FgnSep` at the start); the
 thread's own writes extend the map (`freshMap`). -/
-theorem threadSF_sim {p r : Thread I × Memory} (h : ThreadSF A tid n L p r) :
+theorem threadSF_sim [hI : I.NoDev] {p r : Thread I × Memory} (h : ThreadSF A tid n L p r) :
     ∀ (ρ : TMap) (t' : Thread I) (mem' : Memory), ThreadRel ρ p.1 t' → MemRel ρ p.2 mem' →
       p.1.Bnd p.2.last → (∀ s ∈ p.1.prom, ρ.dom s) → (∀ s ≤ p.2.last, ρ.dom s) → n ≤ p.2.last →
       FgnSep ρ mem' n L →
@@ -835,7 +842,7 @@ theorem SimState.appendForeign {ρ : TMap} {p : Thread I × Memory} {t' : Thread
 /-- **Source step.** A source thread step whose event tree is `StaleFree` at
 every threshold in force is matched by a target thread step; the state
 survives for an extension of the map. -/
-theorem SimState.step {ρ : TMap} {p p₁ q : Thread I × Memory} (h : SimState ρ N L p q)
+theorem SimState.step [I.NoDev] {ρ : TMap} {p p₁ q : Thread I × Memory} (h : SimState ρ N L p q)
     (hs : ThreadStep A tid p p₁)
     (hsf : ∀ tree, I.exec p.1.st = some tree → ∀ n, N n → StaleFree A tid (instrViews p.1 (I.deps p.1.st)) n L
       { views := p.1.views, prom := p.1.prom, mem := p.2, log := [.instr tid (I.showInstr p.1.st)] } tree) :

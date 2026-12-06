@@ -305,18 +305,29 @@ theorem machine_sound (p : Prog) (k : Promises.Knobs) (arch : Arch) :
   thr := fun _ _ _ => Iff.rfl
   actor_thr := fun _ => rfl
 
-/-- The machine's labelled steps are exactly `TermRun.Step`. -/
-theorem mstep_iff_Step {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} :
-    (∃ l, mstep p k arch c l c') ↔ Step p k arch c c' := by
-  constructor
-  · rintro ⟨⟨i, (_ | _)⟩, h⟩
-    · obtain ⟨a, v, w, hi, hw, hc, rfl⟩ := h
-      exact Step.prom i a v w hi hw hc
-    · exact Step.thread i h.1 h.2
-  · intro h
-    cases h with
-    | thread i hs hc => exact ⟨(i, true), hs, hc⟩
-    | prom i a v w hi hw hc => exact ⟨(i, false), a, v, w, hi, hw, hc, rfl⟩
+/-- The machine's labelled steps are `TermRun.Step`s. -/
+theorem mstep_Step {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} :
+    (∃ l, mstep p k arch c l c') → Step p k arch c c' := by
+  rintro ⟨⟨i, (_ | _)⟩, h⟩
+  · obtain ⟨a, v, w, hi, hw, hc, rfl⟩ := h
+    exact Step.prom i a v w hi hw hc
+  · exact Step.thread i h.1 h.2
+
+/-- (Dev) Every `TermRun.Step` but a havoc move is a labelled step of the machine (`machine` has no havoc label;
+`TermLiveL3.machineE` has). -/
+theorem Step_mstep {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} (h : Step p k arch c c')
+    (hn : ∀ i, ¬ HavocStep k arch c i c') : ∃ l, mstep p k arch c l c' := by
+  cases h with
+  | thread i hs hc => exact ⟨(i, true), hs, hc⟩
+  | prom i a v w hi hw hc => exact ⟨(i, false), a, v, w, hi, hw, hc, rfl⟩
+  | havoc i _ hs _ => exact absurd hs (hn i)
+
+/-- (Dev) **The machine's labelled steps are exactly the havoc-free `TermRun.Step`s**: for a step pair with no havoc
+move between them (`hn`), a labelled machine step and a `TermRun.Step` are the same thing (`mstep_Step`,
+`Step_mstep`). -/
+theorem mstep_iff_Step {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg}
+    (hn : ∀ i, ¬ HavocStep k arch c i c') : (∃ l, mstep p k arch c l c') ↔ Step p k arch c c' :=
+  ⟨mstep_Step, fun h => Step_mstep h hn⟩
 
 section Runs
 variable {sys : LSys} {p : Prog} {k : Promises.Knobs} {arch : Arch}
@@ -743,6 +754,22 @@ theorem noPromises_setTh {c : Cfg} {i j : Nat} {x : TTh} (h : j ≠ i) :
   unfold noPromises
   rw [setTh_get_ne h]
 
+/-- (Dev) A havoc move of thread `j` commutes with setting thread `i ≠ j`. -/
+theorem havoc_setTh {c d : Cfg} {i j : Nat} {x : TTh} (h : j ≠ i) (hs : HavocStep k arch c j d) :
+    HavocStep k arch (setTh c i x) j (setTh d i x) := by
+  have hc : ∀ (m : Memory) (t : TTh), setTh { c with mem := m, ths := c.ths.set! j t } i x =
+      { setTh c i x with mem := m, ths := (setTh c i x).ths.set! j t } := by
+    intro m t
+    simp only [setTh, Array.set!_eq_setIfInBounds, Array.setIfInBounds_comm _ _ h]
+  have hg : ∀ {th}, c.ths[j]? = some th → (setTh c i x).ths[j]? = some th := fun hb => (setTh_get_ne h).trans hb
+  cases hs with
+  | load hb hterm h1 haddr hcell hok hw => rw [hc c.mem]; exact .load (hg hb) hterm h1 haddr hcell hok hw
+  | casEq hb hterm h1 h2 h3 haddr hcell hwd hn heq hss =>
+      rw [hc]; exact .casEq (hg hb) hterm h1 h2 h3 haddr hcell hwd hn heq hss
+  | casNe hb hterm h1 h2 h3 haddr hcell hwd hn hne =>
+      rw [hc c.mem]; exact .casNe (hg hb) hterm h1 h2 h3 haddr hcell hwd hn hne
+  | fetch hb hterm h1 h2 haddr hcell hwd hn hss => rw [hc]; exact .fetch (hg hb) hterm h1 h2 haddr hcell hwd hn hss
+
 theorem Solo_setTh {c d : Cfg} {i j : Nat} (x : TTh) (h : j ≠ i) (hs : Solo p k arch j c d) (hx : TysAt c i x) :
     Solo p k arch j (setTh c i x) (setTh d i x) := by
   induction hs with
@@ -755,6 +782,9 @@ theorem Solo_setTh {c d : Cfg} {i j : Nat} (x : TTh) (h : j ≠ i) (hs : Solo p 
         rw [promise_setTh h]; exact ih fun y hy => hx y (by rwa [promise_get_ne (Ne.symm h)] at hy))
   | ext hs' _ ih =>
       exact Solo.ext (extSteps_setTh h hs') (ih fun y hy => hx y (by rwa [extSteps_ne hs' (Ne.symm h)] at hy))
+  | havoc hs' _ ih =>
+      obtain ⟨-, -, -, -, -, -, hoth, -⟩ := hs'.st
+      exact Solo.havoc (havoc_setTh h hs') (ih fun y hy => hx y (by rwa [hoth i (Ne.symm h)] at hy))
 
 theorem Certified_setTh {c : Cfg} {i j : Nat} {x : TTh} (h : j ≠ i) (hx : TysAt c i x) :
     Certified p k arch (setTh c i x) j ↔ Certified p k arch c j := by
@@ -1077,6 +1107,30 @@ theorem class_run (hs : sys.Sound p k arch) {C : List Cfg} {E : List Edge} {c₀
 
 end Bridge
 
+/-- (arrays, P2) The explorer's certification moves are extern moves: at `devMap` the failure result, which `Admits`
+(`0 < 2 ^ 64`) and so `resultsL` contains (`mem_resultsL`). [K-el] -/
+theorem extStepsX_sub {c c' : Cfg} {i : Nat} (h : c' ∈ extStepsX c i) : c' ∈ extSteps c i := by
+  unfold extStepsX at h
+  cases hth : c.ths[i]? with
+  | none => simp [hth] at h
+  | some th =>
+    simp only [hth] at h
+    split at h
+    · -- `devMap`: the failure result `0`, which `resultsL` lists (`Admits`: `0 < 2 ^ 64`); `extSteps` unfolded here only
+      rename_i x d τ k a e hterm
+      have hnp : ¬ ExtNeedsNoProm (.devMap d τ k) th := by simp [ExtNeedsNoProm, CoreTerm.ExtName.isChoice]
+      cases hev : evalAt th.env a with
+      | none => simp [hev] at h
+      | some r =>
+        obtain ⟨rt, ws⟩ := r
+        simp only [hev, List.mem_singleton] at h
+        subst h
+        unfold extSteps
+        simp only [hth, hterm, hnp, ↓reduceIte, hev]
+        exact List.mem_map.mpr ⟨_, (mem_resultsL _ _ _ _ _).2 ⟨0, Nat.two_pow_pos _, rfl⟩, rfl⟩
+    · -- every other term: `extStepsX` is `extSteps` (the hypothesis, still folded)
+      exact h
+
 /-- Bounded certification is certification. -/
 theorem certB_sound {p : Prog} {k : Promises.Knobs} {arch : Arch} :
     ∀ (f : Nat) (c : Cfg) (i : Nat), certB p k arch f c i = true → Certified p k arch c i
@@ -1088,7 +1142,7 @@ theorem certB_sound {p : Prog} {k : Promises.Knobs} {arch : Arch} :
       · obtain ⟨d, hs, hd⟩ := certB_sound f c' i hcert
         exact ⟨d, Solo.thread hc' hs, hd⟩
       · obtain ⟨d, hs, hd⟩ := certB_sound f c' i hcert
-        exact ⟨d, Solo.ext hc' hs, hd⟩
+        exact ⟨d, Solo.ext (extStepsX_sub hc') hs, hd⟩
 
 /-- (M1) The explorer's result lists are admitted (`devChoice`: the bounded value set `b.io`, masked). -/
 theorem extRs_admits {b : Bounds} {n : ExtName} {i : Nat} {ws : List Word} {tr : List Event} {rs : List Word}
@@ -1098,6 +1152,11 @@ theorem extRs_admits {b : Bounds} {n : ExtName} {i : Nat} {ws : List Word} {tr :
   · simp only [List.mem_map, List.mem_filter] at h
     obtain ⟨v, ⟨-, hv⟩, rfl⟩ := h
     exact ⟨v, by simpa using hv, rfl⟩
+  · -- (arrays R8) `devMap`: the failure result 0, or a nonzero value of the set below `2 ^ 64` [K-el]
+    simp only [List.mem_append, List.mem_singleton, List.mem_map, List.mem_filter] at h
+    rcases h with rfl | ⟨v, ⟨-, hv⟩, rfl⟩
+    · exact ⟨0, Nat.two_pow_pos _, rfl⟩
+    · exact ⟨v, by simpa [Wd.bits] using (of_decide_eq_true hv).2, rfl⟩
   · exact (mem_resultsL _ _ _ _ _).1 h
 
 /-- (F2) An extern move the explorer offers is a machine extern step. -/
@@ -1232,5 +1291,8 @@ theorem promised_rmw_may_block {k : Promises.Knobs} {arch : Arch} {mem : Memory}
 #print axioms extSuccs_sound
 #print axioms promised_rmw_may_block
 #print axioms TermLiveMach.extSteps_setTh
+#print axioms TermLiveMach.mstep_Step
+#print axioms TermLiveMach.Step_mstep
+#print axioms TermLiveMach.mstep_iff_Step
 
 end TermLiveMach

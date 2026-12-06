@@ -166,6 +166,15 @@ theorem writeSuccs_ext {xr : View} {c : Ctx} {k : StoreKind} {xcl : Bool} {l : L
     refine ⟨rfl, [({ loc := l, val := v, tid }, _)], rfl, ?_⟩
     simp [afterWrite]
 
+/-- A device read appends at most its "arrive now" message, and records it in
+`promisedNow`. -/
+theorem devSuccs_ext {c : Ctx} {op : DevOp} {pr : BitVec 64} {dl : Loc} {vals : List Val} {v : Val}
+    {c' : Ctx} (h : (v, c') ∈ devSuccs A tid iv c op pr dl vals) : c.Ext c' := by
+  rcases ((mem_devSuccs_iff A tid iv).mp h).2 with ⟨_, _, _, _, rfl⟩ | ⟨_, rfl⟩
+  · exact .of_eq rfl rfl
+  · refine ⟨rfl, [(devMsg tid (op.prof A) pr dl v, _)], rfl, ?_⟩
+    simp [devNowCtx, Memory.append]
+
 theorem runTree_ext {σ : Type} (tree : EvTree σ) :
     ∀ (c : Ctx) (s : σ) (c' : Ctx), .ok (s, c') ∈ runTree A tid iv c tree → c.Ext c' := by
   induction tree with
@@ -198,6 +207,16 @@ theorem runTree_ext {σ : Type} (tree : EvTree σ) :
     · rw [List.mem_ite_nil_right] at h
       have h' := ih false _ s c' h.2
       exact Ctx.Ext.trans (.of_eq (by rfl) (by rfl)) h'
+  | devRead k pr dl vals ret ih =>
+    intro c s c' h
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨⟨v, c0⟩, h0, h⟩ := h
+    exact (devSuccs_ext A tid iv h0).trans (ih v c0 s c' h)
+  | devWrite k pr dl wv ret ih =>
+    intro c s c' h
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨⟨v, c0⟩, h0, h⟩ := h
+    exact (devSuccs_ext A tid iv h0).trans (ih () c0 s c' h)
   | fence k ret ih =>
     intro c s c' h
     simp only [runTree] at h
@@ -340,6 +359,8 @@ def EvTree.All {σ : Type} (P : σ → Prop) : EvTree σ → Prop
   | .store _ _ _ _ ret => ∀ b, (ret b).All P
   | .rmw _ _ _ _ ret => ∀ v, (ret v).All P
   | .fence _ ret => ∀ u, (ret u).All P
+  | .devRead _ _ _ _ ret => ∀ v, (ret v).All P
+  | .devWrite _ _ _ _ ret => ∀ v, (ret v).All P
 
 theorem EvTree.All.of_forall {σ : Type} {P : σ → Prop} (h : ∀ s, P s) : ∀ tree : EvTree σ, tree.All P
   | .done s => h s
@@ -349,6 +370,8 @@ theorem EvTree.All.of_forall {σ : Type} {P : σ → Prop} (h : ∀ s, P s) : �
   | .store _ _ _ _ ret => fun b => of_forall h (ret b)
   | .rmw _ _ _ _ ret => fun v => of_forall h (ret v)
   | .fence _ ret => fun u => of_forall h (ret u)
+  | .devRead _ _ _ _ ret => fun v => of_forall h (ret v)
+  | .devWrite _ _ _ _ ret => fun v => of_forall h (ret v)
 
 theorem EvTree.All.map {σ τ : Type} {P : τ → Prop} (f : σ → τ) (h : ∀ s, P (f s)) :
     ∀ tree : EvTree σ, (tree.map f).All P
@@ -359,6 +382,8 @@ theorem EvTree.All.map {σ τ : Type} {P : τ → Prop} (f : σ → τ) (h : ∀
   | .store _ _ _ _ ret => fun b => map f h (ret b)
   | .rmw _ _ _ _ ret => fun v => map f h (ret v)
   | .fence _ ret => fun u => map f h (ret u)
+  | .devRead _ _ _ _ ret => fun v => map f h (ret v)
+  | .devWrite _ _ _ _ ret => fun v => map f h (ret v)
 
 /-- What `I.beqState` decides, for the certification cache: it is an
 equivalence compatible with `hashState`, and on states with the same static
@@ -415,6 +440,16 @@ theorem runTree_all {σ : Type} {P : σ → Prop} (tree : EvTree σ) :
     intro c s c' h hP
     simp only [runTree] at h
     exact ih () _ s c' h (hP ())
+  | devRead k pr dl vals ret ih =>
+    intro c s c' h hP
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨⟨v, c0⟩, -, h⟩ := h
+    exact ih v c0 s c' h (hP v)
+  | devWrite k pr dl wv ret ih =>
+    intro c s c' h hP
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨⟨v, c0⟩, -, h⟩ := h
+    exact ih () c0 s c' h (hP ())
   | rmw k noRet l op ret ih =>
     intro c s c' h hP
     simp only [runTree] at h
@@ -1130,6 +1165,10 @@ def EvTree.RelFulfils (A : Arch) (tid : Nat) (iv : InstrViews) (ts : Time) {σ :
     RelFulfils A tid iv ts
       { c with views := { c.views with xclb := none }, succView := 0, log := c.log ++ [.xclFail l] } (ret false)
   | c, .fence k ret => RelFulfils A tid iv ts (fenceStep c k) (ret ())
+  | c, .devRead k pr dl vals ret =>
+    ∃ x ∈ devSuccs A tid iv c (.rd k) pr dl vals, RelFulfils A tid iv ts x.2 (ret x.1)
+  | c, .devWrite k pr dl wv ret =>
+    ∃ x ∈ devSuccs A tid iv c (.wr k) pr dl [wv], RelFulfils A tid iv ts x.2 (ret ())
   | c, .rmw k noRet l op ret =>
     ∃ x ∈ readSuccs A iv (if A.rmwFence then fenceStep c .sy else c)
         (if noRet then .plain else (A.rmwKind k).loadKind) false l noRet,
@@ -1148,10 +1187,10 @@ def Thread.RelFulfils (A : Arch) (tid : Nat) (ts : Time) (t : Thread I) (mem : M
       { views := t.views, prom := t.prom, mem, log := [.instr tid (I.showInstr t.st)] } tree
 
 /-- No outstanding promise of the context is dead: each lies above the
-context's `coh` of its location, `vwNew` and `vCAP` (the `Ctx` form of
+context's bound for its message (`Views.deadBound`; the `Ctx` form of
 `Thread.hasDeadPromise = false`). -/
 def Ctx.NoDead (c : Ctx) : Prop :=
-  ∀ p ∈ c.prom, ∀ w, c.mem.get? p = some w → max (c.views.getCoh w.loc) (max c.views.vwNew c.views.vCAP) < p
+  ∀ p ∈ c.prom, ∀ w, c.mem.get? p = some w → c.views.deadBound w < p
 
 /-- `EvTree.RelFulfils` through a run that leaves no outstanding promise dead
 right after the fulfilling write (`Ctx.NoDead`). This is the form `NPSafe`'s
@@ -1172,6 +1211,10 @@ def EvTree.RelFulfilsLive (A : Arch) (tid : Nat) (iv : InstrViews) (ts : Time) {
     RelFulfilsLive A tid iv ts
       { c with views := { c.views with xclb := none }, succView := 0, log := c.log ++ [.xclFail l] } (ret false)
   | c, .fence k ret => RelFulfilsLive A tid iv ts (fenceStep c k) (ret ())
+  | c, .devRead k pr dl vals ret =>
+    ∃ x ∈ devSuccs A tid iv c (.rd k) pr dl vals, RelFulfilsLive A tid iv ts x.2 (ret x.1)
+  | c, .devWrite k pr dl wv ret =>
+    ∃ x ∈ devSuccs A tid iv c (.wr k) pr dl [wv], RelFulfilsLive A tid iv ts x.2 (ret ())
   | c, .rmw k noRet l op ret =>
     ∃ x ∈ readSuccs A iv (if A.rmwFence then fenceStep c .sy else c)
         (if noRet then .plain else (A.rmwKind k).loadKind) false l noRet,
@@ -1202,6 +1245,8 @@ theorem EvTree.RelFulfilsLive.toRelFulfils {A : Arch} {tid : Nat} {iv : InstrVie
     · exact .inl ⟨c', hc', .inr (toRelFulfils (ret true) _ h)⟩
     · exact .inr (toRelFulfils (ret false) _ h)
   | .fence _ ret, _, h => toRelFulfils (ret ()) _ h
+  | .devRead _ _ _ _ ret, _, ⟨x, hx, h⟩ => ⟨x, hx, toRelFulfils (ret x.1) _ h⟩
+  | .devWrite _ _ _ _ ret, _, ⟨x, hx, h⟩ => ⟨x, hx, toRelFulfils (ret ()) _ h⟩
   | .rmw _ _ _ _ ret, _, ⟨x, hx, h⟩ => by
     rcases h with h | ⟨new, hop, c', hc', ⟨h, -⟩ | h⟩
     · exact ⟨x, hx, .inl (toRelFulfils (ret x.2.1) _ h)⟩

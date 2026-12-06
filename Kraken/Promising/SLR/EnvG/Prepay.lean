@@ -47,11 +47,11 @@ theorem prepayGenericG {A : Arch} (tid : Nat) (pl : Plan) (σ : State I) (k : St
     (hok : StoreOk A tid pl σ k false l v) (hanc : AnchorOk tid σ c g) (ht : c.threads[tid]? = some t₁)
     (E : Erase (setRes rF tid σ.r) g (fun _ => True) c) (hwb : WriteBound A σ.vs k l (c.mem.last + 1)) :
     ∃ (r' : Res) (ss : List Slot),
-      Erase (setRes rF tid r') (prepayGhost g l (c.mem.last + 1) ss) (fun _ => True) (PromisedBy c tid t₁ ⟨l, v, tid⟩) ∧
+      Erase (setRes rF tid r') (prepayGhost g l (c.mem.last + 1) ss) (fun _ => True) (PromisedBy c tid t₁ ⟨l, v, tid, Option.none⟩) ∧
       g.Le (prepayGhost g l (c.mem.last + 1) ss) ∧
-      (c.mem.append ⟨l, v, tid⟩).2 ∈ (prepayGhost g l (c.mem.last + 1) ss).pend ∧
+      (c.mem.append ⟨l, v, tid, Option.none⟩).2 ∈ (prepayGhost g l (c.mem.last + 1) ss).pend ∧
       (∀ ts, ts ∈ g.pend → ts ∈ (prepayGhost g l (c.mem.last + 1) ss).pend) ∧
-      (∀ ts, ts ∈ (prepayGhost g l (c.mem.last + 1) ss).pend → ts ∈ g.pend ∨ ts = (c.mem.append ⟨l, v, tid⟩).2) ∧
+      (∀ ts, ts ∈ (prepayGhost g l (c.mem.last + 1) ss).pend → ts ∈ g.pend ∨ ts = (c.mem.append ⟨l, v, tid, Option.none⟩).2) ∧
       r' = pl.after l v (c.mem.last + 1) σ.cl σ.r ∧
       (∀ x, mayWrite r' (prepayGhost g l (c.mem.last + 1) ss) x → mayWrite σ.r g x) ∧
       (∀ b, b ≤ c.mem.last → ∀ ρ x, reachB ρ (prepayGhost g l (c.mem.last + 1) ss) x b → reachB ρ g x b) ∧
@@ -60,7 +60,7 @@ theorem prepayGenericG {A : Arch} (tid : Nat) (pl : Plan) (σ : State I) (k : St
   obtain ⟨-, hpos, hpure, hrel⟩ := hok
   have hgr : g.rel = σ.g.rel := hanc.ghost.rel
   -- the given-away resource `R` and the slots carrying it
-  obtain ⟨R, hP, hkeep⟩ : ∃ R, (g.rel l).P v (c.mem.append ⟨l, v, tid⟩).1 (c.mem.last + 1) R ∧
+  obtain ⟨R, hP, hkeep⟩ : ∃ R, (g.rel l).P v (c.mem.append ⟨l, v, tid, Option.none⟩).1 (c.mem.last + 1) R ∧
       (pl.after l v (c.mem.last + 1) σ.cl σ.r).op R = σ.r.addW l (v, c.mem.last + 1) := by
     cases hrl : pl.rel l v with
     | false =>
@@ -76,7 +76,7 @@ theorem prepayGenericG {A : Arch} (tid : Nat) (pl : Plan) (σ : State I) (k : St
       (setRes rF tid σ.r tid).addW l (v, c.mem.last + 1) := by
     rw [hprod, setRes_self]; exact hkeep
   have hpos' : 0 < ((setRes rF tid σ.r tid).wr l).q := by rw [setRes_self]; exact hpos
-  have E' := Erase.prepay_exempt (w := ⟨l, v, tid⟩) E ht trivial hpos' hss hres
+  have E' := Erase.prepay_exempt (w := ⟨l, v, tid, Option.none⟩) E ht trivial hpos' hss hres
   rw [setRes_setRes] at E'
   have hdisj : ∀ s ∈ g.u, ∀ s' ∈ ss, s.key ≠ s'.key := fun s hs s' hs' he => by
     have h1 := E.slot_key_le hs
@@ -114,9 +114,9 @@ def PrepayGenericRmw (I : ISA) (A : Arch) : Prop :=
     Erase (setRes rF tid σ.r) g (fun _ => True) c → (∃ w, c.mem.get? tr = some w ∧ w.loc = l ∧ w.val = old) →
     op old = some new → pl.rel l new = true →
     ∃ (r' : Res) (g' : Ghost),
-      Erase (setRes rF tid r') g' (fun _ => True) (PromisedBy c tid t₁ ⟨l, new, tid⟩) ∧ g.Le g' ∧
-      (c.mem.append ⟨l, new, tid⟩).2 ∈ g'.pend ∧ (∀ ts, ts ∈ g.pend → ts ∈ g'.pend) ∧
-      (∀ ts, ts ∈ g'.pend → ts ∈ g.pend ∨ ts = (c.mem.append ⟨l, new, tid⟩).2) ∧
+      Erase (setRes rF tid r') g' (fun _ => True) (PromisedBy c tid t₁ ⟨l, new, tid, Option.none⟩) ∧ g.Le g' ∧
+      (c.mem.append ⟨l, new, tid, Option.none⟩).2 ∈ g'.pend ∧ (∀ ts, ts ∈ g.pend → ts ∈ g'.pend) ∧
+      (∀ ts, ts ∈ g'.pend → ts ∈ g.pend ∨ ts = (c.mem.append ⟨l, new, tid, Option.none⟩).2) ∧
       r' = pl.afterRmw l new tr (c.mem.last + 1) g σ.cl σ.r ∧
       (∀ x, mayWrite r' g' x → mayWrite σ.r g x) ∧
       (∀ b, b ≤ c.mem.last → ∀ ρ x, reachB ρ g' x b → reachB ρ g x b) ∧

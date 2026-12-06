@@ -1,0 +1,3 @@
+-- sce: from Scc/Test/u/iface/Hdr.u
+def hd(x : Int) : Int =
+  ret x

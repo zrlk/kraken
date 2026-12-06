@@ -24,6 +24,8 @@ import Spike.Lib.Rt.A64RtTi2
 import Spike.Lib.A64OwnedStackM
 import Spike.Lib.A64WakePz
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.WakePh.Ti2
 
 open Kraken Kraken.Promising Kraken.Promising.AArch64
@@ -116,7 +118,7 @@ theorem pz_fstable_ti2 {R : Spike.Lib.Region} (hbase : R.base.toNat + 48 = L.sta
 /-- **`X1W` from `X0T`**: the clone's clause vacuous, the site's `X0T`'s. -/
 theorem x1W_of_x0T {a endPc : Int64} {lbl : Spike.Lib.A64Consumer.Lbl} {lsize : Spike.Lib.A64Consumer.Lsize}
     {s : State} {c : Spike.Lib.Ctl} {fs : List TermRun.Frame} (h : X0T L a s) :
-    Spike.Lib.WakeH1Inv.X1W L a endPc lbl lsize s c fs :=
+    Spike.Lib.WakeH1Inv.X1W lbs L a endPc lbl lsize s c fs :=
   ⟨fun hc => absurd hc h.1, h.2⟩
 
 /-- **`TakeOkA` under `tpXa`**: none of its facts reads `xa`. -/

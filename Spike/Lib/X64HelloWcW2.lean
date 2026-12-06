@@ -46,6 +46,8 @@ import Spike.Lib.X64HelloClH
 import Spike.Lib.X64HelloH1ASrc
 import Spike.Lib.X64HelloSrc
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.WcW2
 
 open CoreLang CoreTerm
@@ -238,13 +240,13 @@ placed (`hpl`), and the tid word `tH + 56` unmapped under `F` (`htid`, `H1GAHG.t
 arena (`hoff56`). -/
 theorem wcMainW_W2H (hR : R.OK) (hRlo : R.lo ≤ -136) (hhi : 16 ≤ R.hi) {rK : Scc.Sem.Range}
     (hst : WcMidWH (fun s _ => SFactsSt2 L.Λ (Spike.Lib.X64.PhRec.μ L) own s)
-      (Spike.Lib.X64.PhRec.K L rK) L.exe L.endPc R F F ms J1 (QBH l b ws))
+      (Spike.Lib.X64.PhRec.K L rK) L.exe L.endPc R F F ms J1 (QBH lbs l b ws))
     (hpl : WcMainWH (fun s c => PlacedSE L.Λ lbl s c []) (fun _ _ => False) L.exe L.endPc R F F ms J1
-      (QBH l b ws))
+      (QBH lbs l b ws))
     (htid : ∀ m', F m' → Mem.loadInt m'.dmem (tH L.lab + 56#64) 8 = none)
     (hoff56 : ¬ (ar.heap ≤ (tH L.lab + 56#64).toNat ∧ (tH L.lab + 56#64).toNat < ar.heap + 16 * ar.cells) ∧
       (⟨tH L.lab + 56#64, 8⟩ : Loc) ≠ ar.ctrLoc) :
-    WcMainWH W2 (fun _ _ => False) L.exe L.endPc R F F ms J1 (QBH l b ws) := by
+    WcMainWH W2 (fun _ _ => False) L.exe L.endPc R F F ms J1 (QBH lbs l b ws) := by
   have e22 : (_root_.Executable.labels L.exe).label ".Lwc_main.x0" = Int64.ofNat 4203741 :=
     hlab _ _ (by rw [← codeT_eq]; decide +kernel)
   have e3 := Spike.Lib.X64.HelloPh.Tcb2CallW.lab_sp3H hlab (L := L)
@@ -369,10 +371,10 @@ theorem wcWf_W2H (hR : R.OK) (hR8 : R.base.toNat % 8 = 0) (hRlo : R.lo ≤ -320)
       (∀ m', F m' → Mem.loadInt m'.dmem (tH L.lab + 56#64) 8 = none) ∧
       ∀ w, (⟨tH L.lab + 56#64, 8⟩, w) ∉ own2aH L (ntA L.lab) 0)
     (hpl : WcMainWH (fun s c => PlacedSE L.Λ lbl s c []) (fun _ _ => False) L.exe L.endPc R F F ms J1
-      (QBH l b ws))
+      (QBH lbs l b ws))
     (hoff56 : ¬ (ar.heap ≤ (tH L.lab + 56#64).toNat ∧ (tH L.lab + 56#64).toNat < ar.heap + 16 * ar.cells) ∧
       (⟨tH L.lab + 56#64, 8⟩ : Loc) ≠ ar.ctrLoc) :
-    WcMainWH W2c (fun _ _ => False) L.exe L.endPc R F F ms J1 (QBH l b ws) :=
+    WcMainWH W2c (fun _ _ => False) L.exe L.endPc R F F ms J1 (QBH lbs l b ws) :=
   wcMainW_W2H hp hlo hΛ hlab hsite hR (by omega) hhi
     (Spike.Lib.X64.HelloPh.WcMidWG.wcMidW_wcGH (Λ := L.Λ) hp hlo hΛ hlab hsite hR hR8 hRlo hhi ⟨0, 0⟩ hsepN hmN
       hunN hb hsep hhdr hmP hmH hunP hunH hband htidW)

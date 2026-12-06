@@ -23,6 +23,8 @@ def AtLocD {σ : Type} (l : Loc) : EvTree σ → Prop
   | .load _ _ l' ret => l' = l ∧ ∀ v, AtLocD l (ret v)
   | .store _ _ l' _ ret => l' = l ∧ ∀ b, AtLocD l (ret b)
   | .rmw _ _ l' _ ret => l' = l ∧ ∀ v, AtLocD l (ret v)
+  | .devRead .. => False
+  | .devWrite .. => False
 
 /-- **Every access after the root access is at the root's location.** -/
 def RootSameD {σ : Type} : EvTree σ → Prop
@@ -33,5 +35,7 @@ def RootSameD {σ : Type} : EvTree σ → Prop
   | .load _ _ l ret => ∀ v, AtLocD l (ret v)
   | .store _ _ l _ ret => ∀ b, AtLocD l (ret b)
   | .rmw _ _ l _ ret => ∀ v, AtLocD l (ret v)
+  | .devRead .. => False
+  | .devWrite .. => False
 
 end Kraken.Promising.EvTree

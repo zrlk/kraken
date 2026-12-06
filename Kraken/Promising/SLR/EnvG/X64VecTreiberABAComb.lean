@@ -144,7 +144,7 @@ theorem aba_never (hIV : IV P m) (hA : P.a ≠ 0) (hB : P.b ≠ 0) (hAB : P.a �
     intro t v hv
     rcases hH t v hv with h | h | (⟨-, h⟩ | h | h) <;> (try simp only [Prod.mk.injEq] at h) <;> omega_t
   -- thread `0`'s write is not thread `1`'s
-  have tid_ne : ∀ {t : Time} {v : Val}, m.get? t = some ⟨P.hd, v, 1⟩ → W0 ≠ t := by
+  have tid_ne : ∀ {t : Time} {v : Val}, m.get? t = some ⟨P.hd, v, 1, Option.none⟩ → W0 ≠ t := by
     intro t v hg he
     subst he
     rw [hp0.wr] at hg
@@ -153,7 +153,7 @@ theorem aba_never (hIV : IV P m) (hA : P.a ≠ 0) (hB : P.b ≠ 0) (hAB : P.a �
   have hne2 := tid_ne hp2.wr
   have hne3 := tid_ne hg3
   -- no message of `head` strictly inside a `cmpxchg16b` window but its own thread's
-  have g0 : ∀ {t : Time} {v : Val}, m.get? t = some ⟨P.hd, v, 1⟩ → ¬ (tr0 < t ∧ t < W0) := by
+  have g0 : ∀ {t : Time} {v : Val}, m.get? t = some ⟨P.hd, v, 1, Option.none⟩ → ¬ (tr0 < t ∧ t < W0) := by
     intro t v hg ⟨h1, h2⟩
     have := hp0.atm t _ h1 h2 hg rfl
     cases this

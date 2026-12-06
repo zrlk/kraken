@@ -20,6 +20,8 @@ import Spike.Lib.WakeOPremW
 import Spike.Lib.A64WakeAbOffW
 import Spike.Lib.A64SiteOfPlaceW
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.WakePh.CalWf
 
 open CoreLang CoreTerm
@@ -106,12 +108,12 @@ theorem reserveW_wf (E : Scc.Sem.Entry)
         (ntA (Ly).lab).toNat < (WakeOD.arW hpw i).heap + 16 * (WakeOD.arW hpw i).cells) ∧
       (⟨ntA (Ly).lab, 8⟩ : Loc) ≠ (WakeOD.arW hpw i).ctrLoc)
     (hpl : ∀ g : Spike.Lib.A64.Flow.Reserve.G × Ctl, g.1.ra = ((Ly).lab ".L21_wc_main.sp3").toBitVec →
-      ∀ nd, ReserveW (fun s c => PlacedSE (Ly).Λ (Spike.Lib.A64ConsumerA.upd (Spike.Lib.WakeLoadT.L0T (Ly).Λ) l b)
+      ∀ nd, ReserveW (fun s c => PlacedSE (Ly).Λ (Spike.Lib.A64ConsumerA.upd (Spike.Lib.WakeLoadT.L0T lbs (Ly).Λ) l b)
           s c []) (fun _ _ => False) (Ly).exe (Ly).endPc (rAR R)
         (fun m => F m ∧ CallerCells R (-80) (-48) 0 m ∧ ResCtx (Ly).lab R (rN ms (Ly).lab J0 S .call).J g m)
         ⟨g.1, 0#64, g.2⟩ nd) :
     ∀ g : Spike.Lib.A64.Flow.Reserve.G × Ctl, g.1.ra = ((Ly).lab ".L21_wc_main.sp3").toBitVec →
-      ∀ nd, ReserveW (fun s c => WakeOPremW.W1W hpw i E Dt Ctx ls0 l b n s c []) (fun _ _ => False)
+      ∀ nd, ReserveW (fun s c => WakeOPremW.W1W lbs hpw i E Dt Ctx ls0 l b n s c []) (fun _ _ => False)
         (Ly).exe (Ly).endPc (rAR R)
         (fun m => F m ∧ CallerCells R (-80) (-48) 0 m ∧ ResCtx (Ly).lab R (rN ms (Ly).lab J0 S .call).J g m)
         ⟨g.1, 0#64, g.2⟩ nd := by
@@ -132,7 +134,7 @@ theorem reserveW_wf (E : Scc.Sem.Entry)
       hal' (by simp [Spike.Lib.Region.callee]) (by simp [Spike.Lib.Region.callee]) g hra hmN
       (fun m hm => hunN m hm.1)
     have hW := reserveW_wfG (Dt := Dt) (ar := WakeOD.arW hpw i) (p := wakeSrc) (Cl := WakeOD.ClW hpw i)
-      (Ctx := fun _ _ _ => False) (lsize := Spike.Lib.A64ConsumerA.updN (Spike.Lib.WakeLoadT.ls0T ls0) l n)
+      (Ctx := fun _ _ _ => False) (lsize := Spike.Lib.A64ConsumerA.updN (Spike.Lib.WakeLoadT.ls0T lbs ls0) l n)
       (fs := []) hpL hlo hΛ hlab hsite (fun _ h => h.2) hR' hal' (by simp [Spike.Lib.Region.callee])
       (by simp [Spike.Lib.Region.callee]) ⟨g.1, 0#64, g.2⟩ hra ⟨fun _ => hc.1, hc.2⟩ (fun m hm => hunN m hm.1)
       hoffN (reserveW_noK hst0 fun _ _ h => h) (hpl g hra)
@@ -165,9 +167,9 @@ theorem tcbWG_wf_pt (E : Scc.Sem.Entry)
     (hra : g.ra = ((Ly).lab ".L21_wc_main.sp4").toBitVec)
     (hst : ∀ nd, TcbWG (fun s _ => SFactsSt2 (Ly).Λ (Spike.Lib.A64.PhRec.μ (Ly)) (ownG (Ly) (ntA (Ly).lab)) s) K'
         (Ly).exe (Ly).endPc (R.callee (-80) (-192) 0) F (Tcb2Call.tcb2Q g c0) nd)
-    (hpl : ∀ nd, TcbWG (fun s c => PlacedSE (Ly).Λ (Spike.Lib.A64ConsumerA.upd (Spike.Lib.WakeLoadT.L0T (Ly).Λ) l b)
+    (hpl : ∀ nd, TcbWG (fun s c => PlacedSE (Ly).Λ (Spike.Lib.A64ConsumerA.upd (Spike.Lib.WakeLoadT.L0T lbs (Ly).Λ) l b)
         s c []) (fun _ _ => False) (Ly).exe (Ly).endPc (R.callee (-80) (-192) 0) F (Tcb2Call.tcb2Q g c0) nd) :
-    ∀ nd, TcbWG (fun s c => WakeOPremW.W1W hpw i E Dt Ctx ls0 l b n s c []) (fun _ _ => False) (Ly).exe
+    ∀ nd, TcbWG (fun s c => WakeOPremW.W1W lbs hpw i E Dt Ctx ls0 l b n s c []) (fun _ _ => False) (Ly).exe
       (Ly).endPc (R.callee (-80) (-192) 0) F (Tcb2Call.tcb2Q g c0) nd := by
   have hlab : ∀ l x, codeOf lo wakeProg l = some x → (Ly).lab l = Int64.ofNat x :=
     fun l x h => Spike.Lib.PlaceW.hlab_ofPlaceW hpw i l x (by rw [hlo, hpg]; exact h)
@@ -180,7 +182,7 @@ theorem tcbWG_wf_pt (E : Scc.Sem.Entry)
   obtain ⟨hR', hal'⟩ := Spike.Lib.A64.Rt.StartU.callee_facts (kc := -80) (lo' := -192) hR hal
     (by omega) (by decide) (by omega) (by decide)
   have hW := tcbWG_wfG (Dt := Dt) (ar := WakeOD.arW hpw i) (p := wakeSrc) (Cl := WakeOD.ClW hpw i)
-    (Ctx := fun _ _ _ => False) (lsize := Spike.Lib.A64ConsumerA.updN (Spike.Lib.WakeLoadT.ls0T ls0) l n)
+    (Ctx := fun _ _ _ => False) (lsize := Spike.Lib.A64ConsumerA.updN (Spike.Lib.WakeLoadT.ls0T lbs ls0) l n)
     (fs := []) hpL hlo hΛ hlab hsite (fun _ h => h.2) hR' hal' (by show (-192 : Int) ≤ -192; omega)
     (by show (0 : Int) ≤ 0; omega) g c0 hra ⟨fun _ => hc.1, hc.2⟩ hunP hoffP hunH hoffH
     (tcbWG_noK hst fun _ _ h => h)
@@ -218,11 +220,11 @@ theorem tcbWG_wf (E : Scc.Sem.Entry)
         (Ly).exe (Ly).endPc (R.callee (-80) (-192) 0) F (Tcb2Call.tcb2Q g c0) nd)
     (hpl : ∀ c0, (∃ l' A', S l' A' c0) →
       ∀ g : Spike.Lib.A64.Flow.Ret0.AllocTcb.G, g.ra = ((Ly).lab ".L21_wc_main.sp4").toBitVec →
-      ∀ nd, TcbWG (fun s c => PlacedSE (Ly).Λ (Spike.Lib.A64ConsumerA.upd (Spike.Lib.WakeLoadT.L0T (Ly).Λ) l b)
+      ∀ nd, TcbWG (fun s c => PlacedSE (Ly).Λ (Spike.Lib.A64ConsumerA.upd (Spike.Lib.WakeLoadT.L0T lbs (Ly).Λ) l b)
           s c []) (fun _ _ => False) (Ly).exe (Ly).endPc (R.callee (-80) (-192) 0) F (Tcb2Call.tcb2Q g c0) nd) :
     ∀ c0, (∃ l' A', S l' A' c0) →
       ∀ g : Spike.Lib.A64.Flow.Ret0.AllocTcb.G, g.ra = ((Ly).lab ".L21_wc_main.sp4").toBitVec →
-      ∀ nd, TcbWG (fun s c => WakeOPremW.W1W hpw i E Dt Ctx ls0 l b n s c []) (fun _ _ => False) (Ly).exe
+      ∀ nd, TcbWG (fun s c => WakeOPremW.W1W lbs hpw i E Dt Ctx ls0 l b n s c []) (fun _ _ => False) (Ly).exe
         (Ly).endPc (R.callee (-80) (-192) 0) F (Tcb2Call.tcb2Q g c0) nd :=
   fun c0 hS g hra => tcbWG_wf_pt hpw i E Dt Ctx ls0 l b n hpg hlo hpa hR hal hRlo hhi hSctl hunP hoffP hunH hoffH
     c0 hS g hra (hst c0 hS g hra) (hpl c0 hS g hra)

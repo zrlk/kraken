@@ -16,6 +16,8 @@ import Spike.Lib.A64HelloLand
 import Spike.Lib.A64HelloHabCtlA
 import Spike.Lib.A64HelloLandRU
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.WeRoot
 
 variable {asm : String}
@@ -59,9 +61,9 @@ theorem hWe_root (hpa : Scc.Sem.A64.textProgram asm = .ok o.prog)
     (hhp : Scc.Sem.A64.textProgram asm = .ok SccCode.helloProg) (hlo : Λ0.code.lo = lo)
     (Ctx : FragS isaLSE2) (ls : Lsize) :
     ∀ v s c, At (Ly).exe (Ly).endPc (swR v (-helloLsw) 0) (FS (Ly) (Spike.Lib.A64.Rt.rS0 (Ly)) helloLsw 0#64 v)
-        (Spike.Lib.A64.Flow.Hello1.mNC (Ly).lab (JS (Ly) 0#64 c0S)) s c →
+        (Spike.Lib.A64.Flow.Hello1.mNC (Ly).lab (JS (Ly) 0#64 (c0S lbs))) s c →
       WS (Ly) (Spike.Lib.A64.Rt.Reserve.ntA (Ly).lab) (Spike.Lib.WakeOD.arW hp (IH0)) helloSrc DtW
-        (Spike.Lib.A64.HelloPh.ClH (Ly)) Ctx (L0T (Ly).Λ) (ls0T ls) (Spike.Lib.HelloRdCf.frH c0S.env)
+        (Spike.Lib.A64.HelloPh.ClH (Ly)) Ctx (L0T lbs (Ly).Λ) (ls0T lbs ls) (Spike.Lib.HelloRdCf.frH (c0S lbs).env)
         (X0WH (Ly) (AX)) s c [] := by
   intro v s c h
   -- the frame condition pins `v` at the first stack's top
@@ -72,7 +74,7 @@ theorem hWe_root (hpa : Scc.Sem.A64.textProgram asm = .ok o.prog)
   subst hv
   have hlab := Spike.Lib.A64.HelloPh.RootPlug.hlab_H hp i0 hpa hhp hlo
   obtain ⟨hok, hal, -⟩ := Spike.Lib.A64.HelloPh.Land.fstable_FS hp i0
-  refine Spike.Lib.A64.HelloPh.WeS.hWe_WS (c0 := c0S)
+  refine Spike.Lib.A64.HelloPh.WeS.hWe_WS (c0 := c0S lbs)
     (Spike.Lib.A64.HelloPh.RootPlug.hp_H hp i0 hpa hhp) (Spike.Lib.A64.HelloPh.RootPlug.hlo_H hp i0 hlo)
     (Spike.Lib.A64.HelloPh.RootPlug.hΛ_H hp i0) hlab (Spike.Lib.A64.HelloPh.RootPlug.hsite_H hp i0 hpa hhp hlo)
     Spike.Lib.A64.HelloPh.ClH.cl (Spike.Lib.A64.HelloPh.StartGlue.x0WH_of_freeNH hlab rfl)
@@ -89,11 +91,11 @@ theorem hWe_rootRdH (hpa : Scc.Sem.A64.textProgram asm = .ok o.prog)
     (hhp : Scc.Sem.A64.textProgram asm = .ok SccCode.helloProg) (hlo : Λ0.code.lo = lo)
     (E : Scc.Sem.Entry) (ls : Lsize) :
     ∀ v s c, At (Ly).exe (Ly).endPc (swR v (-helloLsw) 0) (FS (Ly) (Spike.Lib.A64.Rt.rS0 (Ly)) helloLsw 0#64 v)
-        (Spike.Lib.A64.Flow.Hello1.mNC (Ly).lab (JS (Ly) 0#64 c0S)) s c →
+        (Spike.Lib.A64.Flow.Hello1.mNC (Ly).lab (JS (Ly) 0#64 (c0S lbs))) s c →
       WS (Ly) (Spike.Lib.A64.Rt.Reserve.ntA (Ly).lab) (Spike.Lib.WakeOD.arW hp (IH0)) helloSrc DtW
         (Spike.Lib.A64.HelloPh.ClH (Ly))
-        (Spike.Lib.A64.HelloPh.LandRU.CtxRdH (asm := asm) hp i0 E (fun _ => True) ls) (L0T (Ly).Λ) (ls0T ls)
-        (Spike.Lib.HelloRdCf.frH c0S.env) (X0WH (Ly) (AX)) s c [] :=
+        (Spike.Lib.A64.HelloPh.LandRU.CtxRdH lbs (asm := asm) hp i0 E (fun _ => True) ls) (L0T lbs (Ly).Λ) (ls0T lbs ls)
+        (Spike.Lib.HelloRdCf.frH (c0S lbs).env) (X0WH (Ly) (AX)) s c [] :=
   hWe_root hp i0 hpa hhp hlo _ ls
 
 /-! ## The root's immediates at `i0 := ImmsMe.i0M Λ0` -/

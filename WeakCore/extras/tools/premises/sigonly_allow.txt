@@ -1,0 +1,63 @@
+# sigonly_allow.txt: the constants that the premise texts print by signature only and whose meaning no text
+# fixes (CheckPremises writes the census <dir>.sigonly with each kind from the environment; sigonly.py
+# compares).  One name per line; text after a TAB is a note: [kind] class; texts printing it (finals/lang).
+# A new name fails guard.sh: give it a language root in CheckPremises.lean (preferred) or add it here, in the
+# same change and under its approval token.  ROOT-NEXT marks a recommended next root (printed in final texts).
+CoreLang.Cap.le	# [def] ; texts 0/1
+CoreLang.Cap.second	# [def] ; texts 0/1
+CoreLang.Kind.closure	# [def] ; texts 0/1
+CoreLang.Pred.hasIni	# [def] ; texts 0/1
+CoreLang.Ty.fitsGranule	# [def] ; texts 0/1
+CoreLang.Ty.pointeeZeroableIn	# [def] ; texts 0/1
+CoreLang.guardedBy	# [def] data, message, parsing or enum; texts 0/2
+CoreTerm.Cx.leI	# [def] ; texts 0/1
+CoreTerm.Cx.shareOf	# [def] ; texts 0/1
+CoreTerm.Expr.ctorIdx	# [def] ; texts 5/0
+CoreTerm.ExtName.nameIn	# [def] ; texts 0/1
+CoreTerm.Facts	# [def] data, message, parsing or enum; texts 0/2
+CoreTerm.Lin.ofConst	# [def] ; texts 0/3
+CoreTerm.Lin.single?	# [def] ; texts 0/1
+CoreTerm.Lin.zeroVar?	# [def] ; texts 0/1
+CoreTerm.Op.ctorIdx	# [def] ; texts 5/0
+CoreTerm.Scan	# [def] data, message, parsing or enum; texts 0/1
+CoreTerm.both	# [def] data, message, parsing or enum; texts 0/1
+CoreTerm.checkDecl	# [def] checker rule; texts 0/1
+CoreTerm.classify	# [def] checker rule; texts 0/1
+CoreTerm.classify2	# [def] checker rule; texts 0/1
+CoreTerm.epochOK	# [def] checker rule; texts 0/1
+CoreTerm.epochOK2	# [def] checker rule; texts 0/1
+CoreTerm.fetchCellMsg	# [def] data, message, parsing or enum; texts 0/1
+CoreTerm.fetchOperandMsg	# [def] data, message, parsing or enum; texts 0/1
+CoreTerm.firstDup	# [def] checker rule; texts 0/1
+CoreTerm.halfStep	# [def] data, message, parsing or enum; texts 0/2
+CoreTerm.heldStates	# [def] data, message, parsing or enum; texts 0/1
+CoreTerm.heldStates2	# [def] data, message, parsing or enum; texts 0/1
+CoreTerm.hits	# [def] data, message, parsing or enum; texts 0/1
+CoreTerm.lets	# [def] data, message, parsing or enum; texts 4/1
+CoreTerm.mutexLib	# [def] ; texts 4/0
+CoreTerm.noRepeat	# [def] checker rule; texts 0/1
+CoreTerm.norm	# [def] data, message, parsing or enum; texts 0/1
+CoreTerm.nzCx	# [def] data, message, parsing or enum; texts 0/1 ROOT-NEXT
+CoreTerm.opCalls	# [def] data, message, parsing or enum; texts 0/1
+CoreTerm.overlap	# [def] checker rule; texts 0/1
+CoreTerm.overlap2	# [def] checker rule; texts 0/1
+CoreTerm.plainIntT	# [def] checker rule; texts 0/1
+CoreTerm.recoverOK	# [def] checker rule; texts 0/1
+CoreTerm.scopeAllocOK	# [def] checker rule; texts 0/1
+CoreTerm.shareMoveDown	# [def] data, message, parsing or enum; texts 0/1
+CoreTerm.shareMoveUp	# [def] data, message, parsing or enum; texts 0/1
+CoreTerm.taintOf	# [def] data, message, parsing or enum; texts 0/1
+CoreTerm.ticketOK	# [def] checker rule; texts 0/1
+CoreTerm.tidOf	# [def] data, message, parsing or enum; texts 0/1
+CoreTerm.toksOf	# [def] data, message, parsing or enum; texts 0/1
+CoreTyping.Bump2	# [def] typing relation; texts 0/1
+CoreTyping.HasTokE	# [def] typing relation; texts 0/1
+CoreTyping.LendCx	# [inductive] typing relation; texts 0/1
+CoreTyping.NoCx	# [inductive] typing relation; texts 0/1
+CoreTyping.PlainEq	# [def] typing relation; texts 0/1
+CoreTyping.ZeroEq	# [def] typing relation; texts 0/1
+Syntax.Env	# [inductive] data, message, parsing or enum; texts 0/1
+Syntax.pProg	# [opaque] data, message, parsing or enum; texts 0/1
+Syntax.runP	# [def] data, message, parsing or enum; texts 0/1
+CoreTerm.Decl.codeable	# census of the R9+2 render (kq3 r9p2run1, verdict c7d72ebe); printed by signature by an offered root text
+CoreTerm.Lin.coefOf	# census of the R9+2 render (kq3 r9p2run1, verdict c7d72ebe); printed by signature by an offered root text

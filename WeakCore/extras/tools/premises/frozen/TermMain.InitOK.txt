@@ -39,9 +39,11 @@ CoreLang.Kind.noWord : CoreLang.Kind → Bool
 CoreLang.Kind.share : CoreLang.Kind → Bool
 CoreLang.Kind.zero : CoreLang.Kind → Bool
 CoreLang.Mode : Type
+CoreLang.Mode.dev : CoreLang.Mode
 CoreLang.Mode.pub : CoreLang.Mode
 CoreLang.Mode.rgn : CoreLang.Idx → CoreLang.Mode
 CoreLang.Opq : Type
+CoreLang.Opq.mapI : (CoreLang.Idx → CoreLang.Idx) → CoreLang.Opq → CoreLang.Opq
 CoreLang.Pred : Type
 CoreLang.Pred.and : CoreLang.Pred → CoreLang.Pred → CoreLang.Pred
 CoreLang.Pred.eq : CoreLang.Idx → CoreLang.Idx → CoreLang.Pred
@@ -59,6 +61,7 @@ CoreLang.Proto.lends : CoreLang.Proto → List Nat
 CoreLang.Proto.lendsDown : CoreLang.Proto → List Nat
 CoreLang.Proto2 : Type
 CoreLang.Proto2.clauses : CoreLang.Proto2 → List CoreLang.Clause2
+CoreLang.RegAcc : Type
 CoreLang.Tier : Type
 CoreLang.Tier.boxed : CoreLang.Tier
 CoreLang.Ty : Type
@@ -117,9 +120,11 @@ CoreLang.Ty.word : CoreLang.Idx → CoreLang.Proto → CoreLang.Ty
 CoreLang.Ty.word2 : CoreLang.Idx → CoreLang.Proto2 → CoreLang.Ty
 CoreLang.Ty.wordFree : CoreLang.Ty → Bool
 CoreLang.Wd : Type
+CoreLang.Wd.bits : CoreLang.Wd → Nat
 CoreLang.info : CoreLang.Ctx → CoreLang.Ty → CoreLang.Info
 CoreLang.instDecidableEqArms : DecidableEq CoreLang.Arms
 CoreLang.instDecidableEqIdx : DecidableEq CoreLang.Idx
+CoreLang.instDecidableEqMode : DecidableEq CoreLang.Mode
 CoreLang.instDecidableEqTier : DecidableEq CoreLang.Tier
 CoreLang.zeroArmP : (CoreLang.Ty → Bool) → CoreLang.IEnv → CoreLang.KEnv → CoreLang.Ty → Option Bool
   eq_def ∀ (sel : CoreLang.Ty → Bool) (env : CoreLang.IEnv) (ke : CoreLang.KEnv) (x : CoreLang.Ty),
@@ -203,9 +208,12 @@ CoreTerm.Decl : Type
 CoreTerm.Decl.argTy : CoreTerm.Decl → CoreLang.Ty
 CoreTerm.Decl.body : CoreTerm.Decl → CoreTerm.Expr
 CoreTerm.Decl.idx : CoreTerm.Decl → List String
+CoreTerm.Decl.kind : CoreTerm.Decl → CoreTerm.DeclKind
 CoreTerm.Decl.name : CoreTerm.Decl → String
 CoreTerm.Decl.retTy : CoreTerm.Decl → CoreLang.Ty
 CoreTerm.Decl.tparams : CoreTerm.Decl → List CoreLang.Kind
+CoreTerm.DeclKind : Type
+CoreTerm.DeclKind.restricted : Nat → Nat → Bool → Option Nat → CoreTerm.DeclKind
 CoreTerm.Expr : Type
 CoreTerm.ExtName : Type
 CoreTerm.FCmp : Type
@@ -223,6 +231,7 @@ CoreTerm.Prog : Type
 CoreTerm.Prog.find : CoreTerm.Prog → String → CoreTerm.M CoreTerm.Decl
 CoreTerm.Torn : Type
 CoreTerm.Torn.ty : CoreTerm.Torn → CoreLang.Ty
+CoreTerm.Trusted : Type
 CoreTerm.adapt : CoreLang.Idx → CoreLang.Ty → CoreLang.Ty
 CoreTerm.affine : CoreLang.KEnv → CoreLang.Ty → Bool
 CoreTerm.annNew : CoreTerm.Op → Option CoreLang.Ty
@@ -235,10 +244,14 @@ CoreTerm.classifyM : CoreTerm.Cx → CoreLang.Proto → CoreLang.Idx → CoreTer
 CoreTerm.clause2M : CoreLang.Proto2 → Nat → CoreTerm.M CoreLang.Clause2
 CoreTerm.clauseM : CoreLang.Proto → Nat → CoreTerm.M CoreLang.Clause
 CoreTerm.epairOf : CoreLang.Ty → Option (CoreLang.Idx × CoreLang.ECounter)
+CoreTerm.geCx? : CoreTerm.Cx → String → CoreLang.Idx → CoreTerm.Cx
 CoreTerm.instDecidableEqLin : DecidableEq CoreTerm.Lin
 CoreTerm.instantiate : CoreTerm.Cx → CoreTerm.Decl → List String → optParam (List CoreLang.Ty) [] → CoreTerm.M (CoreLang.Ty × CoreLang.Ty)
 CoreTerm.intIdx : CoreTerm.Cx → CoreTerm.At → CoreTerm.M CoreLang.Idx
+CoreTerm.intOf : CoreLang.Ty → Option (Option CoreLang.Idx)
 CoreTerm.lendCx : CoreTerm.Cx → Bool → Bool → CoreLang.Idx → Option Int → String → CoreTerm.M CoreTerm.Cx
+CoreTerm.ltBound? : CoreTerm.Lin → Option (Nat × Nat)
+CoreTerm.ltCx : CoreTerm.Cx → String → Nat → Nat → CoreTerm.Cx
 CoreTerm.monotone : CoreLang.Proto → Bool
 CoreTerm.noCx : CoreTerm.Cx → CoreTerm.Lin → CoreTerm.Lin → CoreTerm.Cx
 CoreTerm.noDrop : CoreTerm.Cx → CoreTerm.M Unit
@@ -406,6 +419,7 @@ TermClose.cl : (Nat → Nat) → (Nat → CoreLang.Ty) → Nat → Nat → CoreL
     | CoreLang.Ty.tokE r P e => CoreLang.Ty.tokE (TermClose.clI ρ d r) P (TermClose.clI ρ d e)
     | CoreLang.Ty.share r => CoreLang.Ty.share (TermClose.clI ρ d r)
     | CoreLang.Ty.cap s r => CoreLang.Ty.cap s (TermClose.clI ρ d r)
+    | CoreLang.Ty.opq o => CoreLang.Ty.opq (CoreLang.Opq.mapI (TermClose.clI ρ d) o)
     | CoreLang.Ty.tvar k => if k < c then CoreLang.Ty.tvar k else W (k - c)
     | t.mu => (TermClose.cl ρ W (c + 1) d t).mu
     | CoreLang.Ty.tex κ t => CoreLang.Ty.tex κ (TermClose.cl ρ W (c + 1) d t)
@@ -467,7 +481,7 @@ TermClose.tb : Nat → CoreLang.Ty → Bool
 TermCut.Cut : TermCut.GEnv → Nat → (WeakMem.AllocLabel → Prop) → TermSound.TEnv
   := fun Eg i S =>
   { prog := Eg.prog, sto := TermCut.cutSto Eg i, tid := i, ini := Eg.ini, rini := Eg.rini, pfr := Eg.pfr, seen := S,
-    box := Eg.box, fp := Eg.fpOf i }
+    box := Eg.box, fp := Eg.fpOf i, devOf := Eg.devOf, devLo := Eg.devLo, nDev := Eg.nDev, wal := Eg.wal }
 TermCut.GBoxNamed : TermCut.GEnv → Prop
   := fun Eg =>
   ∀ (l : WeakMem.AllocLabel) (B : TermSound.Box),
@@ -475,7 +489,9 @@ TermCut.GBoxNamed : TermCut.GEnv → Prop
       ∀ (w : TermRun.Word),
         w ∈ B.pay →
           ∀ (a : WeakMem.Address) (g : Nat),
-            w.val = WeakMem.Val.loc a g → (∃ c, Eg.sto a.label = some c) ∨ ∃ B', Eg.box a.label = some B'
+            w.val = WeakMem.Val.loc a g →
+              (∃ c, Eg.sto a.label = some c) ∨
+                (∃ B', Eg.box a.label = some B') ∨ Eg.InDev a.label ∨ a.label < List.length Eg.prog
 TermCut.GEnv : Type
   | TermCut.GEnv.mk : CoreTerm.Prog →
   (WeakMem.AllocLabel → Option TermSound.Cell) →
@@ -483,17 +499,27 @@ TermCut.GEnv : Type
       (WeakMem.AllocLabel → Nat) →
         (WeakMem.AllocLabel → Option WeakMem.Ts) →
           (WeakMem.AllocLabel → Option TermSound.Box) →
-            (Nat → List WeakMem.Ts) → (WeakMem.AllocLabel → Prop) → TermCut.GEnv
+            (Nat → List WeakMem.Ts) →
+              (WeakMem.AllocLabel → Prop) →
+                (Nat → Option Nat) → Nat → Nat → Option (Nat → Nat → Bool → Prop) → TermCut.GEnv
 TermCut.GEnv.InCut : TermCut.GEnv → Nat → WeakMem.AllocLabel → Prop
   := fun Eg i l => ∃ c, Eg.sto l = some c ∧ (c.owner = some i ∨ Eg.Shared l)
+TermCut.GEnv.InDev : TermCut.GEnv → WeakMem.AllocLabel → Prop
+  := fun Eg l => Eg.devLo ≤ l ∧ l < Eg.devLo + Eg.nDev
 TermCut.GEnv.Shared : TermCut.GEnv → WeakMem.AllocLabel → Prop
   := fun Eg l => ∃ f, Eg.pfr l = some f
 TermCut.GEnv.box : TermCut.GEnv → WeakMem.AllocLabel → Option TermSound.Box
   := fun self => self.6
+TermCut.GEnv.devLo : TermCut.GEnv → Nat
+  := fun self => self.10
+TermCut.GEnv.devOf : TermCut.GEnv → Nat → Option Nat
+  := fun self => self.9
 TermCut.GEnv.fpOf : TermCut.GEnv → Nat → List WeakMem.Ts
   := fun self => self.7
 TermCut.GEnv.ini : TermCut.GEnv → WeakMem.AllocLabel → Nat
   := fun self => self.3
+TermCut.GEnv.nDev : TermCut.GEnv → Nat
+  := fun self => self.11
 TermCut.GEnv.pfr : TermCut.GEnv → WeakMem.AllocLabel → Option WeakMem.Ts
   := fun self => self.5
 TermCut.GEnv.prog : TermCut.GEnv → CoreTerm.Prog
@@ -504,6 +530,8 @@ TermCut.GEnv.rini : TermCut.GEnv → WeakMem.AllocLabel → Nat
   := fun self => self.4
 TermCut.GEnv.sto : TermCut.GEnv → WeakMem.AllocLabel → Option TermSound.Cell
   := fun self => self.2
+TermCut.GEnv.wal : TermCut.GEnv → Option (Nat → Nat → Bool → Prop)
+  := fun self => self.12
 TermCut.GStoClo : TermCut.GEnv → Prop
   := fun Eg => ∀ (l : WeakMem.AllocLabel) (c : TermSound.Cell), Eg.sto l = some c → TermClose.Clo c.ty
 TermCut.IniWG : TermCut.GEnv → WeakMem.Address → Prop
@@ -562,7 +590,7 @@ TermCut.PromsOK : TermCut.GEnv → TermRun.Cfg → Prop
 TermCut.PubE : TermCut.GEnv → TermSound.TEnv
   := fun Eg =>
   { prog := Eg.prog, sto := fun l => if Eg.Shared l then Eg.sto l else none, ini := Eg.ini, rini := Eg.rini,
-    pfr := Eg.pfr, box := Eg.box }
+    pfr := Eg.pfr, box := Eg.box, devOf := Eg.devOf, devLo := Eg.devLo, nDev := Eg.nDev, wal := Eg.wal }
 TermCut.WUOff : CoreLang.Ty → Nat → Prop
   := fun T o =>
   (∃ r P, P.ghost = false ∧ TermSound.AtOff T o (CoreLang.Ty.word r P)) ∨
@@ -579,12 +607,15 @@ TermCut.noOR : CoreLang.Ty → Bool
   TermCut.noOR x =
     match x with
     | CoreLang.Ty.ptr CoreLang.Mode.pub τ => true
+    | CoreLang.Ty.ptr CoreLang.Mode.dev τ => true
     | CoreLang.Ty.ptr (CoreLang.Mode.rgn r) τ => true
     | CoreLang.Ty.ptr μ τ => false
     | CoreLang.Ty.ptrOpt CoreLang.Mode.pub τ => true
+    | CoreLang.Ty.ptrOpt CoreLang.Mode.dev τ => true
     | CoreLang.Ty.ptrOpt (CoreLang.Mode.rgn r) τ => true
     | CoreLang.Ty.ptrOpt μ τ => false
     | CoreLang.Ty.loc CoreLang.Mode.pub τ => true
+    | CoreLang.Ty.loc CoreLang.Mode.dev τ => true
     | CoreLang.Ty.loc μ τ => false
     | a.prod b => TermCut.noOR a && TermCut.noOR b
     | a.sum b => TermCut.noOR a && TermCut.noOR b
@@ -719,17 +750,22 @@ TermPlant.PromCrK : TermSound.TEnv → TermRun.St → (WeakMem.Ts → TermSound.
         s.mem[tw]? = some m ∧
           TermStep.DbRes E s.mem m tw (db tw) ∧
             (TermStep.OldCr E s m tw (cr tw) ∨ TermStep.PlantCr E s m tw (cr tw) ∧ TermPlant.CrKeys (cr tw))
-TermPtrRts.EnvLbl : TermCut.GEnv → TermRun.Env → Prop
-  := fun Eg env =>
+TermPtrRts.DevR : TermRun.Cfg → WeakMem.AllocLabel → Prop
+  := fun c l => c.devLo ≤ l ∧ l < c.devLo + c.nDev
+TermPtrRts.EnvLbl : TermCut.GEnv → TermRun.Env → (optParam (WeakMem.AllocLabel → Prop) fun x => False) → Prop
+  := fun Eg env D =>
   ∀ (x : String) (rt : CoreLang.Ty) (ws : List TermRun.Word),
     (x, rt, ws) ∈ env →
       ∀ (w : TermRun.Word),
         w ∈ TermPtrRts.pubWords rt ws →
-          ∀ (l : WeakMem.AllocLabel), TermPtrRts.Names l w → Eg.pfr l ≠ none ∨ Eg.box l ≠ none
+          ∀ (l : WeakMem.AllocLabel), TermPtrRts.Names l w → Eg.pfr l ≠ none ∨ Eg.box l ≠ none ∨ D l
 TermPtrRts.LblSto : TermCut.GEnv → TermRun.Cfg → Prop
   := fun Eg c =>
   ∀ (i : Nat) (th : TermRun.TTh),
-    c.ths[i]? = some th → TermPtrRts.EnvLbl Eg th.env ∧ ∀ (f : TermRun.Frame), f ∈ th.stack → TermPtrRts.EnvLbl Eg f.env
+    c.ths[i]? = some th →
+      (TermPtrRts.EnvLbl Eg th.env fun l => TermPtrRts.DevR c l ∨ l < List.length Eg.prog) ∧
+        ∀ (f : TermRun.Frame),
+          f ∈ th.stack → TermPtrRts.EnvLbl Eg f.env fun l => TermPtrRts.DevR c l ∨ l < List.length Eg.prog
 TermPtrRts.Names : WeakMem.AllocLabel → TermRun.Word → Prop
   := fun a w => ∃ a' g, w.val = WeakMem.Val.loc a' g ∧ a'.label = a
 TermPtrRts.mPub : CoreLang.Mode → Bool
@@ -737,6 +773,7 @@ TermPtrRts.mPub : CoreLang.Mode → Bool
   match x with
   | CoreLang.Mode.pub => true
   | CoreLang.Mode.rgn r => true
+  | CoreLang.Mode.dev => true
   | x => false
 TermPtrRts.pubArm : CoreLang.Ty → Nat → List TermRun.Word → List TermRun.Word
   eq_def ∀ (x : CoreLang.Ty) (x_1 : Nat) (x_2 : List TermRun.Word),
@@ -801,9 +838,11 @@ TermRun.ArmK.opt : TermRun.ArmK
 TermRun.ArmK.ptr : TermRun.ArmK
 TermRun.Cfg : Type
 TermRun.Cfg.boxFence : TermRun.Cfg → Bool
+TermRun.Cfg.devLo : TermRun.Cfg → Nat
 TermRun.Cfg.lbase : TermRun.Cfg → Nat
 TermRun.Cfg.mem : TermRun.Cfg → WeakMem.Memory
 TermRun.Cfg.n : TermRun.Cfg → Nat
+TermRun.Cfg.nDev : TermRun.Cfg → Nat
 TermRun.Cfg.pairs : TermRun.Cfg → List WeakMem.Ts
 TermRun.Cfg.ths : TermRun.Cfg → Array TermRun.TTh
 TermRun.Env : Type
@@ -1050,10 +1089,22 @@ TermScope.checkW : CoreTerm.Prog → CoreTerm.Cx → CoreTerm.Expr → CoreTerm.
       match __x with
         | (t, cx) =>
           match t with
-          | CoreLang.Ty.ptrOpt μ u => do
-            TermScope.checkW p cx e₁
-            let __do_lift ← cx.bind y (CoreLang.Ty.ptr μ u)
-            TermScope.checkW p __do_lift e₂
+          | CoreLang.Ty.ptrOpt μ u =>
+            match μ, u with
+            | CoreLang.Mode.dev, CoreLang.Ty.array n τ => do
+              TermScope.checkW p cx e₁
+              let __do_lift ←
+                cx.bind y ((CoreLang.Ty.loc CoreLang.Mode.dev (CoreLang.Ty.array n τ)).refine (CoreLang.Pred.ini n))
+              TermScope.checkW p __do_lift e₂
+            | x, x_1 =>
+              have __do_jp := fun __r => do
+                TermScope.checkW p cx e₁
+                let __do_lift ← cx.bind y (CoreLang.Ty.ptr μ u)
+                TermScope.checkW p __do_lift e₂;
+              if (μ == CoreLang.Mode.dev && !u.arrFree) = true then do
+                let __r ← throw "ifnull: a device pointer whose target holds an array"
+                __do_jp __r
+              else __do_jp ()
           | x => throw "ifnull needs a nullable reference"
     | CoreTerm.Expr.parity a k ev od => do
       let i ← CoreTerm.intIdx cx a
@@ -1133,6 +1184,21 @@ TermScope.checkW : CoreTerm.Prog → CoreTerm.Cx → CoreTerm.Expr → CoreTerm.
                   let __r ← throw "ifeq: cannot record the equality"
                   __do_jp __r
           | x, x_1 => throw "ifeq: index outside the decidable fragment"
+    | CoreTerm.Expr.iflt a b x lt ge => do
+      let ta ← cx.peek a
+      have __do_jp : Unit → CoreTerm.M Unit := fun __r => do
+        let j ← CoreTerm.intIdx cx b
+        match (cx.norm j).bind CoreTerm.ltBound? with
+          | none => throw "iflt: the bound must be v or v + 1 for an undetermined index variable v"
+          | some (v, k) => do
+            let __do_lift ← (CoreTerm.ltCx cx x v k).bind x (CoreLang.Ty.intS (CoreLang.Idx.var 0))
+            TermScope.checkW p __do_lift lt
+            let __do_lift ← (CoreTerm.geCx? cx x j).bind x (CoreLang.Ty.intS (CoreLang.Idx.var 0))
+            TermScope.checkW p __do_lift ge
+      if (CoreTerm.intOf ta).isNone = true then do
+          let __r ← throw "iflt needs an integer"
+          __do_jp __r
+        else __do_jp ()
     | CoreTerm.Expr.cas acq rel w e v t ok fail => do
       let tw ← cx.peek w
       match CoreTerm.wordOf tw with
@@ -1371,6 +1437,8 @@ TermScope.freeB : String → CoreTerm.Expr → Bool
     | CoreTerm.Expr.parity a k e₁ e₂ => TermScope.freeA x a || TermScope.freeB x e₁ || TermScope.freeB x e₂
     | CoreTerm.Expr.ifeq a b e₁ e₂ =>
       TermScope.freeA x a || TermScope.freeA x b || TermScope.freeB x e₁ || TermScope.freeB x e₂
+    | CoreTerm.Expr.iflt a b y e₁ e₂ =>
+      TermScope.freeA x a || TermScope.freeA x b || x != y && TermScope.freeB x e₁ || x != y && TermScope.freeB x e₂
     | CoreTerm.Expr.cas acq rel w e v t ok fail =>
       TermScope.freeA x w || TermScope.freeA x e || TermScope.freeA x v || x != t && TermScope.freeB x ok ||
         TermScope.freeB x fail
@@ -1385,8 +1453,7 @@ TermScope.opArgOK : CoreTerm.Op → Bool
   := fun x =>
   match x with
   | CoreTerm.Op.call f is a ts => ts.all TermScope.argOK
-  | CoreTerm.Op.spawn f a T ts => TermScope.wrapOK T && ts.all TermScope.argOK
-  | CoreTerm.Op.spawnI f is a T ts => TermScope.wrapOK T && ts.all TermScope.argOK
+  | CoreTerm.Op.tcall t f is a T ts => TermScope.wrapOK T && ts.all TermScope.argOK
   | CoreTerm.Op.packT a σ τ => TermScope.argOK σ && TermScope.wrapOK τ
   | op => (TermScope.opTys op).all TermScope.wrapOK
 TermScope.opAts : CoreTerm.Op → List CoreTerm.At
@@ -1400,6 +1467,7 @@ TermScope.opAts : CoreTerm.Op → List CoreTerm.At
   | CoreTerm.Op.sub a b => [a, b]
   | CoreTerm.Op.new a T => [a]
   | CoreTerm.Op.null μ target => []
+  | CoreTerm.Op.devNew hd len τ => hd :: len.toList
   | CoreTerm.Op.fold a target => [a]
   | CoreTerm.Op.publish a => [a]
   | CoreTerm.Op.intoRgn r a => [a]
@@ -1415,8 +1483,7 @@ TermScope.opAts : CoreTerm.Op → List CoreTerm.At
   | CoreTerm.Op.packT a σ target => [a]
   | CoreTerm.Op.validate y => [CoreTerm.At.var y]
   | CoreTerm.Op.call f is a ts => [a]
-  | CoreTerm.Op.spawn f a T ts => [a]
-  | CoreTerm.Op.spawnI f is a T ts => [a]
+  | CoreTerm.Op.tcall t f is a T ts => [a]
   | CoreTerm.Op.ext n a => [a]
   | CoreTerm.Op.borrow s t => [t]
   | CoreTerm.Op.endBorrow t => [t]
@@ -1467,9 +1534,10 @@ TermScope.opTys : CoreTerm.Op → List CoreLang.Ty
   | CoreTerm.Op.zero τ => [τ]
   | CoreTerm.Op.packT a σ τ => [σ, τ]
   | CoreTerm.Op.call f is a ts => ts
-  | CoreTerm.Op.spawn f a T ts => T :: ts
-  | CoreTerm.Op.spawnI f is a T ts => ts
+  | CoreTerm.Op.tcall CoreTerm.Trusted.spawn f is a T ts => T :: ts
+  | CoreTerm.Op.tcall CoreTerm.Trusted.spawnI f is a T ts => ts
   | CoreTerm.Op.isTy a τ => [τ]
+  | CoreTerm.Op.devNew hd len τ => [τ]
   | x => []
 TermScope.rcar : CoreLang.Ty → Bool
   := fun t => TermScope.rcarE [] t
@@ -1542,7 +1610,7 @@ TermSound.Box.tag : TermSound.Box → Nat
 TermSound.CE : TermSound.TEnv → TermSound.TEnv
   := fun η =>
   { prog := η.prog, sto := η.sto, tid := η.tid, ini := η.ini, rini := η.rini, pfr := η.pfr, seen := η.seen,
-    box := η.box, fp := η.fp }
+    box := η.box, fp := η.fp, devOf := η.devOf, devLo := η.devLo, nDev := η.nDev, wal := η.wal }
 TermSound.Cell : Type
   | TermSound.Cell.mk : CoreLang.Ty → Option Nat → TermSound.Cell
 TermSound.Cell.owner : TermSound.Cell → Option Nat
@@ -1564,13 +1632,19 @@ TermSound.CohR : TermSound.TEnv → Prop
         η.rrs k S ws X ↔ TermSound.VRR ρ' (TermSound.CE η) (η.wit k) S ws X) ∧
       ∀ (ρ' : Nat → Nat) (S : TermSound.Shp) (ws : List TermRun.Word) (X : TermSound.Res),
         η.urrs k S ws X ↔ TermSound.VRR ρ' (TermSound.CE η.unsee) (η.wit k) S ws X
+TermSound.DevFree : TermSound.TEnv → Prop
+  | TermSound.DevFree.mk : ∀ {η : TermSound.TEnv},
+  (∀ (l : WeakMem.AllocLabel) (B : TermSound.Box), η.box l = some B → ¬η.DevL l) →
+    (∀ (l : WeakMem.AllocLabel), η.DevL l → η.sto l = none) →
+      (∀ (l : WeakMem.AllocLabel), η.DevL l → η.ini l = 0) →
+        (∀ (l : WeakMem.AllocLabel), η.DevL l → η.pfr l = none) → TermSound.DevFree η
 TermSound.DyFr : CoreTerm.Prog →
   (CoreTerm.Op → Option CoreLang.Ty) → List CoreLang.Ty → TermSound.TEnv → List CoreLang.Ty → CoreTerm.Expr → Prop
   := fun p ann tg η σs e =>
   ∃ S H,
     TermSound.TaintClosed p ann tg S ∧ TermSound.HidClean ann tg S H e ∧ TermSound.TbS σs ∧ TermSound.WitXw η.wit σs H
 TermSound.EnvOK : CoreTerm.Prog → TermSound.TEnv → Prop
-  := fun p η => η.prog = p ∧ TermSound.Coh η ∧ TermSound.CohR η
+  := fun p η => η.prog = p ∧ TermSound.Coh η ∧ TermSound.CohR η ∧ TermSound.DevFree η
 TermSound.Ext : TermSound.TEnv → TermSound.TEnv → Prop
   := fun η η' =>
   TermSound.Coh η' ∧
@@ -1582,7 +1656,19 @@ TermSound.Ext : TermSound.TEnv → TermSound.TEnv → Prop
               (∀ (l : WeakMem.AllocLabel) (f : WeakMem.Ts), η.pfr l = some f → η'.pfr l = some f) ∧
                 (∀ (l : WeakMem.AllocLabel), η.seen l → η'.seen l) ∧
                   (∀ (l : WeakMem.AllocLabel) (B : TermSound.Box), η.box l = some B → η'.box l = some B) ∧
-                    η.rid ≤ η'.rid ∧ TermSound.CohR η' ∧ ∀ (l : WeakMem.AllocLabel), η.rini l ≤ η'.rini l
+                    η.rid ≤ η'.rid ∧
+                      TermSound.CohR η' ∧
+                        (∀ (l : WeakMem.AllocLabel), η.rini l ≤ η'.rini l) ∧
+                          η'.devOf = η.devOf ∧
+                            η'.devLo = η.devLo ∧
+                              (η'.nDev, η'.wal) = (η.nDev, η.wal) ∧
+                                (∀ (l : WeakMem.AllocLabel) (B : TermSound.Box),
+                                    η'.box l = some B → η.box l = none → ¬(η.devLo ≤ l ∧ l < η.devLo + η.nDev)) ∧
+                                  (∀ (l : WeakMem.AllocLabel) (c : TermSound.Cell),
+                                      η'.sto l = some c → η.sto l = none → ¬(η.devLo ≤ l ∧ l < η.devLo + η.nDev)) ∧
+                                    ∀ (l : Nat),
+                                      η.devLo ≤ l ∧ l < η.devLo + η.nDev →
+                                        η.sto l = none → η'.ini l = η.ini l ∧ η'.pfr l = η.pfr l
 TermSound.FInv : (Nat → Nat) →
   TermSound.TEnv → List CoreLang.Ty → (TermSound.TEnv → List TermRun.Word → Prop) → CoreTerm.Cx → TermRun.Env → Prop
   := fun ρ η σs K cx env =>
@@ -1660,6 +1746,12 @@ TermSound.Key.own : Nat → TermSound.Key
 TermSound.Key.rg : Nat → TermSound.Key
 TermSound.Key.sh : Nat → TermSound.Key
 TermSound.Key.wd : Nat → TermSound.Key
+TermSound.KindLe : CoreTerm.Decl → CoreLang.CodeKind → Prop
+  := fun d x =>
+  match x with
+  | CoreLang.CodeKind.plain => True
+  | CoreLang.CodeKind.restricted f s ro =>
+    ∃ f₀ s₀ ro₀ l, d.kind = CoreTerm.DeclKind.restricted f₀ s₀ ro₀ l ∧ f₀ ≤ f ∧ s₀ ≤ s ∧ (ro = true → ro₀ = true)
 TermSound.KindsL : List CoreLang.Ty → Prop
   := fun σs => ∀ (σ : CoreLang.Ty), σ ∈ σs → TermRun.accs σ ≠ none
 TermSound.KindsOK : CoreLang.KEnv → List CoreLang.Ty → Prop
@@ -1692,12 +1784,44 @@ TermSound.ModeOK : Nat →
   | CoreLang.Mode.own, x, c, x_4 => c.owner = some i
   | CoreLang.Mode.pub, l, x, ws => ∃ f, P l = some f ∧ (S l ∨ ∀ (w : TermRun.Word), w ∈ ws → f ≤ w.view)
   | CoreLang.Mode.rgn r, l, x, ws => ∃ f, P l = some f ∧ (S l ∨ ∀ (w : TermRun.Word), w ∈ ws → f ≤ w.view)
+  | CoreLang.Mode.dev, l, x, ws => ∃ f, P l = some f ∧ (S l ∨ ∀ (w : TermRun.Word), w ∈ ws → f ≤ w.view)
+TermSound.OpqR : (Nat → Nat) → TermSound.TEnv → CoreLang.Opq → List TermRun.Word → Prop
+  := fun ρ η x x_1 =>
+  match x, x_1 with
+  | CoreLang.Opq.dev d, ws =>
+    η.DevL (CoreTyping.ev ρ d) ∧
+      List.map (fun x => x.val) ws = [WeakMem.Val.loc { label := CoreTyping.ev ρ d, offset := 0 } 0]
+  | CoreLang.Opq.regD d w acc, ws =>
+    ∃ r,
+      List.map (fun x => x.val) ws = [WeakMem.Val.num r] ∧ η.devOf r = some (CoreTyping.ev ρ d) ∧ TermSound.RegAl η w r
+  | CoreLang.Opq.blkD d n w acc st taken, ws =>
+    ∃ b,
+      List.map (fun x => x.val) ws = [WeakMem.Val.num b] ∧
+        (∀ (k : Nat), k < n → η.devOf (b + k * st) = some (CoreTyping.ev ρ d)) ∧
+          ∀ (k : Nat), k < n → TermSound.RegAl η w (b + k * st)
+  | CoreLang.Opq.winD d l al wr mw, ws =>
+    ∃ b,
+      List.map (fun x => x.val) ws = [WeakMem.Val.num b] ∧
+        (∀ (k : Nat), k < CoreTyping.ev ρ l → η.devOf (b + k) = some (CoreTyping.ev ρ d)) ∧
+          TermSound.WinAl η (CoreTyping.ev ρ l) al mw b
+  | CoreLang.Opq.swin d l al wr mw, ws =>
+    ∃ b,
+      List.map (fun x => x.val) ws = [WeakMem.Val.num b] ∧
+        (∀ (k : Nat), k < CoreTyping.ev ρ l → η.devOf (b + k) = some (CoreTyping.ev ρ d)) ∧
+          TermSound.WinAl η (CoreTyping.ev ρ l) al mw b
+  | CoreLang.Opq.sreg d w acc, ws =>
+    ∃ r,
+      List.map (fun x => x.val) ws = [WeakMem.Val.num r] ∧ η.devOf r = some (CoreTyping.ev ρ d) ∧ TermSound.RegAl η w r
+  | x, ws => ∃ n, List.map (fun x => x.val) ws = [WeakMem.Val.num n]
 TermSound.PayOK : CoreLang.Ty → List TermRun.Word → Prop
   := fun a p =>
   a.rawWords = some p.length ∧
     (TermRun.armK a = TermRun.ArmK.ptr → ∃ w adr, p = [w] ∧ w.val = WeakMem.Val.loc adr 0) ∧
       (TermRun.armK a = TermRun.ArmK.opt →
         ∃ w, p = [w] ∧ (w.val = WeakMem.Val.null ∨ ∃ adr, w.val = WeakMem.Val.loc adr 0))
+TermSound.RegAl : TermSound.TEnv → CoreLang.Wd → Nat → Prop
+  := fun η w r =>
+  ∀ (W : Nat → Nat → Bool → Prop), η.wal = some W → (∃ m, W r m true) → w.bits / 8 ∣ r ∧ ∃ m f, W r m f ∧ w.bits ≤ m
 TermSound.Res : Type
   := TermSound.Key → Nat
 TermSound.Res.add : TermSound.Res → TermSound.Res → TermSound.Res
@@ -1840,9 +1964,16 @@ TermSound.TEnv : Type
                       Nat →
                         (Nat → TermSound.Shp → List TermRun.Word → TermSound.Res → Prop) →
                           (Nat → TermSound.Shp → List TermRun.Word → TermSound.Res → Prop) →
-                            List WeakMem.Ts → TermSound.TEnv
+                            List WeakMem.Ts →
+                              (Nat → Option Nat) → Nat → Nat → Option (Nat → Nat → Bool → Prop) → TermSound.TEnv
+TermSound.TEnv.DevL : TermSound.TEnv → WeakMem.AllocLabel → Prop
+  := fun η l => η.devLo ≤ l ∧ l < η.devLo + η.nDev
 TermSound.TEnv.box : TermSound.TEnv → WeakMem.AllocLabel → Option TermSound.Box
   := fun self => self.11
+TermSound.TEnv.devLo : TermSound.TEnv → Nat
+  := fun self => self.17
+TermSound.TEnv.devOf : TermSound.TEnv → Nat → Option Nat
+  := fun self => self.16
 TermSound.TEnv.fp : TermSound.TEnv → List WeakMem.Ts
   := fun self => self.15
 TermSound.TEnv.get : TermSound.TEnv → Nat → TermSound.Shp → List TermRun.Word → Prop
@@ -1865,7 +1996,10 @@ TermSound.TEnv.insR : Nat →
     wit := fun k => if k < c then η.wit k else if k = c then s else η.wit (k - 1), prog := η.prog, sto := η.sto,
     tid := η.tid, ini := η.ini, rini := η.rini, pfr := η.pfr, seen := η.seen, box := η.box, rid := η.rid,
     rrs := fun k => if k < c then η.rrs k else if k = c then RR else η.rrs (k - 1),
-    urrs := fun k => if k < c then η.urrs k else if k = c then URR else η.urrs (k - 1), fp := η.fp }
+    urrs := fun k => if k < c then η.urrs k else if k = c then URR else η.urrs (k - 1), fp := η.fp, devOf := η.devOf,
+    devLo := η.devLo, nDev := η.nDev, wal := η.wal }
+TermSound.TEnv.nDev : TermSound.TEnv → Nat
+  := fun self => self.18
 TermSound.TEnv.ownTop : TermSound.TEnv → CoreLang.Ty → Bool
   := fun η x =>
   match x with
@@ -1898,11 +2032,14 @@ TermSound.TEnv.tid : TermSound.TEnv → Nat
 TermSound.TEnv.unsee : TermSound.TEnv → TermSound.TEnv
   := fun η =>
   { rels := η.urels, urels := η.urels, wit := η.wit, prog := η.prog, sto := η.sto, tid := η.tid, ini := η.ini,
-    rini := η.rini, pfr := η.pfr, box := η.box, rid := η.rid, rrs := η.urrs, urrs := η.urrs, fp := η.fp }
+    rini := η.rini, pfr := η.pfr, box := η.box, rid := η.rid, rrs := η.urrs, urrs := η.urrs, fp := η.fp,
+    devOf := η.devOf, devLo := η.devLo, nDev := η.nDev, wal := η.wal }
 TermSound.TEnv.urels : TermSound.TEnv → Nat → TermSound.Shp → List TermRun.Word → Prop
   := fun self => self.2
 TermSound.TEnv.urrs : TermSound.TEnv → Nat → TermSound.Shp → List TermRun.Word → TermSound.Res → Prop
   := fun self => self.14
+TermSound.TEnv.wal : TermSound.TEnv → Option (Nat → Nat → Bool → Prop)
+  := fun self => self.19
 TermSound.TEnv.wit : TermSound.TEnv → Nat → CoreLang.Ty
   := fun self => self.3
 TermSound.TaintClosed : CoreTerm.Prog → (CoreTerm.Op → Option CoreLang.Ty) → List CoreLang.Ty → List (String × List Nat) → Prop
@@ -1949,7 +2086,7 @@ TermSound.VR : (Nat → Nat) → TermSound.TEnv → CoreLang.Ty → TermSound.Sh
     match x, x_1, x_2 with
     | CoreLang.Ty.intS i, x, ws => List.map (fun x => x.val) ws = [WeakMem.Val.num (CoreTyping.ev ρ i)]
     | CoreLang.Ty.int, x, ws => ∃ n, List.map (fun x => x.val) ws = [WeakMem.Val.num n]
-    | CoreLang.Ty.opq o, x, ws => ∃ n, List.map (fun x => x.val) ws = [WeakMem.Val.num n]
+    | CoreLang.Ty.opq o, x, ws => TermSound.OpqR ρ η o ws
     | CoreLang.Ty.tid, x, ws =>
       ∃ l c,
         List.map (fun x => x.val) ws = [WeakMem.Val.loc { label := l, offset := 0 } 0] ∧
@@ -2008,13 +2145,13 @@ TermSound.VR : (Nat → Nat) → TermSound.TEnv → CoreLang.Ty → TermSound.Sh
     | CoreLang.Ty.tvar k, rt, ws => ∃ ws', TermSound.WLe ws' ws ∧ η.get k rt ws'
     | σ.code τ k, rt, ws =>
       ∃ i d,
-        List.map (fun x => x.val) ws = [WeakMem.Val.num i] ∧
+        List.map (fun x => x.val) ws = [WeakMem.Val.loc { label := i, offset := 0 } 0] ∧
           η.prog[i]? = some d ∧
             List.find? (fun x => x.name == d.name) η.prog = some d ∧
               d.tparams = [] ∧
                 d.idx = [] ∧
                   TermClose.cl ρ η.wit 0 0 σ = TermSound.clD d.argTy ∧
-                    TermClose.cl ρ η.wit 0 0 τ = TermSound.clD d.retTy
+                    TermClose.cl ρ η.wit 0 0 τ = TermSound.clD d.retTy ∧ TermSound.KindLe d k
     | CoreLang.Ty.ptr μ u, x, ws =>
       ∃ a c,
         List.map (fun x => x.val) ws = [WeakMem.Val.loc a 0] ∧
@@ -2039,7 +2176,11 @@ TermSound.VR : (Nat → Nat) → TermSound.TEnv → CoreLang.Ty → TermSound.Sh
             a.offset = 0 ∧
               η.sto a.label = some c ∧
                 TermSound.Fd c.ty (TermClose.cl ρ η.wit 0 0 u) ∧
-                  TermSound.ModeOK η.tid η.pfr η.seen μ a.label c ws ∧ TermRun.accs c.ty ≠ none
+                  TermSound.ModeOK η.tid η.pfr η.seen μ a.label c ws ∧
+                    (TermRun.accs c.ty ≠ none ∨
+                      μ = CoreLang.Mode.dev ∧
+                        ∃ N e,
+                          c.ty = CoreLang.Ty.array (CoreLang.Idx.lit N) e ∧ TermRun.accs e ≠ none ∧ N ≤ η.ini a.label)
     | CoreLang.Ty.void, x, x_3 => False
     | CoreLang.Ty.tex κ b, rt, ws =>
       ∃ n rb s, rt = TermSound.Shp.tex n rb ∧ TermClose.Clo s ∧ TermSound.WitOK κ s ∧ TermSound.VR ρ (η.push0 s) b rb ws
@@ -2126,13 +2267,13 @@ TermSound.VRR : (Nat → Nat) → TermSound.TEnv → CoreLang.Ty → TermSound.S
     | CoreLang.Ty.tvar k, rt, ws, R => ∃ ws', TermSound.WLe ws' ws ∧ η.rrs k rt ws' R
     | σ.code τ k, x, ws, R =>
       (∃ i d,
-          List.map (fun x => x.val) ws = [WeakMem.Val.num i] ∧
+          List.map (fun x => x.val) ws = [WeakMem.Val.loc { label := i, offset := 0 } 0] ∧
             η.prog[i]? = some d ∧
               List.find? (fun x => x.name == d.name) η.prog = some d ∧
                 d.tparams = [] ∧
                   d.idx = [] ∧
                     TermClose.cl ρ η.wit 0 0 σ = TermSound.clD d.argTy ∧
-                      TermClose.cl ρ η.wit 0 0 τ = TermSound.clD d.retTy) ∧
+                      TermClose.cl ρ η.wit 0 0 τ = TermSound.clD d.retTy ∧ TermSound.KindLe d k) ∧
         R = TermSound.Res.zero
     | CoreLang.Ty.ptr μ u, x, ws, R =>
       (∃ a c,
@@ -2160,7 +2301,12 @@ TermSound.VRR : (Nat → Nat) → TermSound.TEnv → CoreLang.Ty → TermSound.S
               a.offset = 0 ∧
                 η.sto a.label = some c ∧
                   TermSound.Fd c.ty (TermClose.cl ρ η.wit 0 0 u) ∧
-                    TermSound.ModeOK η.tid η.pfr η.seen μ a.label c ws ∧ TermRun.accs c.ty ≠ none) ∧
+                    TermSound.ModeOK η.tid η.pfr η.seen μ a.label c ws ∧
+                      (TermRun.accs c.ty ≠ none ∨
+                        μ = CoreLang.Mode.dev ∧
+                          ∃ N e,
+                            c.ty = CoreLang.Ty.array (CoreLang.Idx.lit N) e ∧
+                              TermRun.accs e ≠ none ∧ N ≤ η.ini a.label)) ∧
         R = TermSound.ownW μ ws
     | CoreLang.Ty.void, x, x_4, x_5 => False
     | CoreLang.Ty.tex κ b, rt, ws, R =>
@@ -2229,6 +2375,10 @@ TermSound.WLe : List TermRun.Word → List TermRun.Word → Prop
     | x, x_2 => False
 TermSound.WLe1 : TermRun.Word → TermRun.Word → Prop
   := fun w w' => w.val = w'.val ∧ ∀ (a : WeakMem.Address) (g : Nat), w.val = WeakMem.Val.loc a g → w.view ≤ w'.view
+TermSound.WinAl : TermSound.TEnv → Nat → Nat → CoreLang.Wd → Nat → Prop
+  := fun η len al mw b =>
+  ∀ (W : Nat → Nat → Bool → Prop),
+    η.wal = some W → len = 0 ∨ 2 ^ al ∣ b ∧ ∀ (k : Nat), k < len → ∃ m f, W (b + k) m f ∧ mw.bits ≤ m
 TermSound.WitAF : TermSound.TEnv → Prop
   := fun η => ∀ (k : Nat), (η.wit k).arrFree = true ∧ TermTv.noIallV (η.wit k) = true ∧ TermTv.mg (η.wit k) = true
 TermSound.WitC : CoreLang.KEnv → TermSound.TEnv → Prop
@@ -2399,6 +2549,7 @@ TermSound.lnorm : CoreLang.Ty → CoreLang.Ty
     | CoreLang.Ty.tokE r P e => CoreLang.Ty.unit
     | CoreLang.Ty.share r => CoreLang.Ty.unit
     | CoreLang.Ty.cap s r => CoreLang.Ty.unit
+    | CoreLang.Ty.opq o => CoreLang.Ty.opq (CoreLang.Opq.mapI (fun x => CoreLang.Idx.lit 0) o)
     | t.mu => (TermSound.lnorm t).mu
     | CoreLang.Ty.tex κ t => CoreLang.Ty.tex κ (TermSound.lnorm t)
     | t.iall => (TermSound.lnorm t).iall
@@ -2433,6 +2584,7 @@ TermSound.lyt : Nat → CoreLang.Ty → CoreLang.Ty
     | CoreLang.Ty.tokE r P i => CoreLang.Ty.tokE (TermSound.idxC d r) P (TermSound.idxC d i)
     | CoreLang.Ty.share r => CoreLang.Ty.share (TermSound.idxC d r)
     | CoreLang.Ty.cap s r => CoreLang.Ty.cap s (TermSound.idxC d r)
+    | CoreLang.Ty.opq o => CoreLang.Ty.opq (CoreLang.Opq.mapI (TermSound.idxC d) o)
     | t.mu => (TermSound.lyt d t).mu
     | CoreLang.Ty.tex κ t => CoreLang.Ty.tex κ (TermSound.lyt d t)
     | t.iall => (TermSound.lyt (d + 1) t).iall
@@ -2524,6 +2676,7 @@ TermSound.skel : CoreLang.Ty → CoreLang.Ty
     | CoreLang.Ty.cap s r => CoreLang.Ty.cap s (CoreLang.Idx.lit 0)
     | t.mu => (TermSound.skel t).mu
     | CoreLang.Ty.tex κ t => CoreLang.Ty.tex κ (TermSound.skel t)
+    | CoreLang.Ty.opq o => CoreLang.Ty.opq (CoreLang.Opq.mapI (fun x => CoreLang.Idx.lit 0) o)
     | t.iall => (TermSound.skel t).iall
     | t.iex => (TermSound.skel t).iex
     | t.refine ψ => TermSound.rf (TermSound.skel t)
@@ -2591,7 +2744,9 @@ TermStep.BlkZ : TermSound.TEnv → WeakMem.Memory → WeakMem.Address → TermSo
 TermStep.BoxInv : TermRun.G → TermSound.TEnv → TermRun.St → Prop
   := fun g E s =>
   (∀ (j : Nat), s.nalloc ≤ j → E.box (TermRun.freshLabel g.lbase g.n g.i j) = none) ∧
-    TermStep.BoxTopP E s.mem s.promises ∧
+    (TermStep.BoxTopP E s.mem s.promises ∧
+        List.length E.prog ≤ g.lbase ∧
+          ∀ (l : Nat), l < List.length E.prog → E.sto l = none ∧ E.ini l = 0 ∧ E.pfr l = none ∧ E.box l = none) ∧
       ∀ (l : WeakMem.AllocLabel) (B : TermSound.Box),
         E.box l = some B →
           E.sto l = none ∧
@@ -2662,7 +2817,7 @@ TermStep.FreshLP : TermRun.G → TermSound.TEnv → TermRun.St → Prop
               s.mem[t]? = some m → m.loc.label = TermRun.freshLabel g.lbase g.n g.i j → t ∈ s.promises) ∧
             E.ini (TermRun.freshLabel g.lbase g.n g.i j) = 0 ∧
               E.rini (TermRun.freshLabel g.lbase g.n g.i j) = 0 ∧ E.pfr (TermRun.freshLabel g.lbase g.n g.i j) = none) ∧
-    TermStep.PrivCoh E s
+    TermStep.PrivCoh E s ∧ (E.nDev = 0 ∨ E.devLo + E.nDev ≤ g.lbase)
 TermStep.HeldEntry : TermSound.TEnv → TermRun.St → WeakMem.AllocLabel → TermSound.Res → Prop
   := fun E s l R =>
   (E.sto l = none → R = TermSound.Res.zero) ∧
@@ -3073,6 +3228,8 @@ TermSys.BoxTopG : TermCut.GEnv → TermRun.Cfg → Prop
     Eg.box l = some B →
       TermStep.BoxWords B fun o w =>
         ∃ t, t ≤ B.fr ∧ ¬t ∈ TermCut.allProms c ∧ TermStep.LatestP c.mem [] (fun x => t) { label := l, offset := o } w
+TermSys.CodeFree : CoreTerm.Prog → TermCut.GEnv → TermRun.Cfg → Prop
+  := fun p Eg c => List.length p ≤ c.lbase ∧ ∀ (l : Nat), l < List.length p → Eg.sto l = none ∧ Eg.box l = none
 TermSys.FpOwnFree : TermCut.GEnv → TermRun.Cfg → Prop
   := fun Eg c => ∀ (i : Nat) (th : TermRun.TTh) (t : WeakMem.Ts), c.ths[i]? = some th → t ∈ Eg.fpOf i → ¬t ∈ th.promises
 TermSys.FreshU : Nat →
@@ -3082,9 +3239,8 @@ TermSys.FreshU : Nat →
   := fun N Eg c Tot HP HS cr =>
   ∀ (q j : Nat),
     c.ths.size ≤ q →
-      q < N →
-        TermSys.FreshX Eg c (TermRun.freshLabel c.lbase N q j) ∧
-          TermSys.OwnZ c Tot HP HS cr (TermRun.freshLabel c.lbase N q j)
+      TermSys.FreshX Eg c (TermRun.freshLabel c.lbase N q j) ∧
+        TermSys.OwnZ c Tot HP HS cr (TermRun.freshLabel c.lbase N q j)
 TermSys.FreshX : TermCut.GEnv → TermRun.Cfg → WeakMem.AllocLabel → Prop
   := fun Eg c x =>
   Eg.sto x = none ∧
@@ -3158,7 +3314,15 @@ TermSys.SysInvW : CoreTerm.Prog →
                                         (∀ (l : WeakMem.AllocLabel), Eg.rini l ≤ Eg.ini l) →
                                           TermCut.GBoxNamed Eg →
                                             TermSys.FreshU c.n Eg c Tot HP HS cr →
-                                              TermSys.SysInvW p k arch Init MintOK c Eg Tot HP HS cr db
+                                              TermSys.CodeFree p Eg c →
+                                                Eg.devLo = c.devLo ∧ Eg.nDev = c.nDev →
+                                                  (∀ (r v : Nat),
+                                                      Eg.devOf r = some v → Eg.devLo ≤ v ∧ v < Eg.devLo + Eg.nDev) →
+                                                    (∀ (l : Nat),
+                                                        Eg.devLo ≤ l ∧ l < Eg.devLo + Eg.nDev →
+                                                          Eg.sto l = none ∧
+                                                            Eg.box l = none ∧ Eg.ini l = 0 ∧ Eg.pfr l = none) →
+                                                      TermSys.SysInvW p k arch Init MintOK c Eg Tot HP HS cr db
 TermSys.ThSys : CoreTerm.Prog →
   TermRun.G →
     WeakMem.Memory →

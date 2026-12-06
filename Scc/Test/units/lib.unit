@@ -1,0 +1,4 @@
+-- A library unit (no root): checked by --check-only, refused otherwise.
+unit lib
+interface "Ring.i"
+module "RingImpl.u"

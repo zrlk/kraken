@@ -9,6 +9,8 @@ frames) inside `.heap`, its counter inside `.data` (`CtrZ`).
 -/
 import Spike.Lib.A64HelloLevel1I
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.Level1I
 
 variable {asm : String}
@@ -43,7 +45,7 @@ set_option hygiene false in
 local notation "RS" => Spike.Lib.A64.Rt.rS0 (Ly)
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
 
 set_option hygiene false in
 /-- The first stack's top (the start's `v`). -/
@@ -56,7 +58,7 @@ local notation "MS1" => fun (l : WeakMem.AllocLabel) (b n : Nat) (fs : List Term
     ((Scc.Sem.A64.target (Scc.Sem.A64.kernel 2) E).marks asm (Ly).Λ) rd
     (Spike.Lib.HelloGOf2H.gWH hpw IH (Spike.Lib.WakeHG.cTW hpw IH))
     (fun s _ => Spike.Lib.A64.HelloPh.ownGH (Ly) NT s)
-    (AR) I (Spike.Lib.A64ConsumerA.upd (LB) l b) (Spike.Lib.A64ConsumerA.updN (ls0T ls) l n) fs
+    (AR) I (Spike.Lib.A64ConsumerA.upd (LB) l b) (Spike.Lib.A64ConsumerA.updN (ls0T lbs ls) l n) fs
 
 /-- **`hmem0` at level 1** (module doc): at every allocation `l b n` of rodata, a box call's counter and headers at
 the level's memory side are unloaded under the start's `FS` at the first stack's top. -/

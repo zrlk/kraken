@@ -1,0 +1,6 @@
+TermRun.Acc : Type
+TermRun.Acc.size : TermRun.Acc → Nat
+  := fun x =>
+  match x with
+  | TermRun.Acc.one => 1
+  | TermRun.Acc.two => 2

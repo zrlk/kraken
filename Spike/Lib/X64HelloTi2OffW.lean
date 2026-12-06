@@ -34,6 +34,8 @@ import Spike.Lib.X64PlaceW
 import Spike.Lib.Rt.X64ArenaOfPlaceW
 import Spike.Lib.X64HelloHMid
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.Ti2OffW
 
 open CoreLang CoreTerm
@@ -277,7 +279,7 @@ end Pool
 /-- **`offW_of_wsh`'s hold premise at the ti nodes' control**: main's source at the box's fence (`QBH`, the
 control `MidG (QBH …)` pins) holds nothing. -/
 example {l l' : WeakMem.AllocLabel} {b A : Nat} {ws : List TermRun.Word} {c : Ctl}
-    (h : Spike.Lib.X64HelloHMid.QBH l b ws l' A c) : c.hold = none := h.2.2.2.1
+    (h : Spike.Lib.X64HelloHMid.QBH lbs l b ws l' A c) : c.hold = none := h.2.2.2.1
 
 end Spike.Lib.X64.HelloPh.Ti2OffW
 

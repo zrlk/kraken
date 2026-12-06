@@ -1,0 +1,4 @@
+CoreTerm.Fence : Type
+  | CoreTerm.Fence.ld : CoreTerm.Fence
+  | CoreTerm.Fence.st : CoreTerm.Fence
+  | CoreTerm.Fence.full : CoreTerm.Fence

@@ -50,6 +50,8 @@ def AftX {σ : Type} (x : Loc) (Aft : σ → Prop) : EvTree σ → Prop
   | .store _ _ l _ ret => l ≠ x ∧ ∀ b, (ret b).AftX x Aft
   | .rmw _ _ l op ret => (l = x → ∀ v, op v = none) ∧ ∀ v, (ret v).AftX x Aft
   | .fence _ ret => ∀ u, (ret u).AftX x Aft
+  | .devRead .. => False
+  | .devWrite .. => False
 
 /-- **Before the hand-out**: no store to `x`; an RMW on `x` that writes
 (`op v = some new`) writes `v + 1` when `v < N` (no wraparound below the
@@ -66,6 +68,8 @@ def BefX {σ : Type} (x : Loc) (N : Nat) (Bef Aft : σ → Prop) : EvTree σ →
       (l = x → ∀ new, op v = some new → (v.toNat < N → new.toNat = v.toNat + 1) ∧ (ret v).AftX x Aft) ∧
       ((l = x → op v = none) → (ret v).BefX x N Bef Aft)
   | .fence _ ret => ∀ u, (ret u).BefX x N Bef Aft
+  | .devRead .. => False
+  | .devWrite .. => False
 
 end Kraken.Promising.EvTree
 
@@ -109,7 +113,7 @@ def HandOut (x : Loc) (N tid : Nat) (p : List Time) (m : Memory) (p' : List Time
   ∃ (m1 m2 : Memory) (tr : Time) (old new : Val),
     XSame x m m1 ∧ m1.read? x tr = some old ∧ tr < t ∧ m1.atomic x tid tr t = true ∧
     (old.toNat < N → new.toNat = old.toNat + 1) ∧
-    ((m.get? t = some ⟨x, new, tid⟩ ∧ m2 = m1) ∨ (t = m1.last + 1 ∧ m2 = (m1.append ⟨x, new, tid⟩).1)) ∧
+    ((m.get? t = some ⟨x, new, tid, none⟩ ∧ m2 = m1) ∨ (t = m1.last + 1 ∧ m2 = (m1.append ⟨x, new, tid, none⟩).1)) ∧
     XSame x m2 m' ∧
     ∀ ts w, ts ∈ p → m.get? ts = some w → w.loc = x → ts ≠ t → ts ∈ p'
 
@@ -161,7 +165,7 @@ every outstanding promise to `x`. -/
 theorem keepX_write {xr : View} {c : Ctx} {k : StoreKind} {xcl : Bool} {l : Loc} {v : Val} {tr : Option Time} {extra : View}
     {c' : Ctx} (h : c' ∈ writeSuccs A tid iv c k xcl l v tr extra xr) (hl : l ≠ x) :
     KeepX x c.prom c.mem c'.prom c'.mem := by
-  rcases (mem_writeSuccs A tid).mp h with ⟨t, -, w, hw, hwl, -, -, -, rfl⟩ | ⟨-, rfl⟩
+  rcases (mem_writeSuccs A tid).mp h with ⟨t, -, w, hw, hwl, -, -, hwdv, -, rfl⟩ | ⟨-, rfl⟩
   · refine ⟨XSame.refl _ _, fun ts w' hp hw' hl' => ?_⟩
     show ts ∈ c.prom.erase t
     have hne : ts ≠ t := by
@@ -180,11 +184,11 @@ theorem handOut_write {c : Ctx} {k : StoreKind} {new : Val} {tr : Time} {extra :
     (h : c' ∈ writeSuccs A tid iv c k true x new (some tr) extra) (hrd : c.mem.read? x tr = some old)
     (hop : old.toNat < N → new.toNat = old.toNat + 1) :
     ∃ t, HandOut x N tid c.prom c.mem c'.prom c'.mem t := by
-  rcases (mem_writeSuccs A tid).mp h with ⟨t, -, w, hw, hwl, hwv, hwt, hok, rfl⟩ | ⟨hok, rfl⟩
+  rcases (mem_writeSuccs A tid).mp h with ⟨t, -, w, hw, hwl, hwv, hwt, hwdv, hok, rfl⟩ | ⟨hok, rfl⟩
   · obtain ⟨htr, hat⟩ := hok.2 tr rfl
     refine ⟨t, c.mem, c.mem, tr, old, new, XSame.refl _ _, hrd, htr, hat, hop, .inl ⟨?_, rfl⟩, XSame.refl _ _,
       fun ts _ hp _ _ hne => ?_⟩
-    · rw [hw]; obtain ⟨wl, wv, wt⟩ := w; simp only at hwl hwv hwt; subst hwl hwv hwt; rfl
+    · rw [hw]; obtain ⟨wl, wv, wt, wd⟩ := w; simp only at hwl hwv hwt hwdv; subst hwl hwv hwt hwdv; rfl
     · show ts ∈ c.prom.erase t
       exact (List.mem_erase_of_ne hne).mpr hp
   · obtain ⟨htr, hat⟩ := hok.2 tr rfl
@@ -228,6 +232,8 @@ theorem runTree_aftX (A : Arch) (tid : Nat) (iv : InstrViews) (x : Loc) {σ : Ty
     obtain ⟨rfl, rfl⟩ := h
     exact ⟨KeepX.refl _ _ _, hA⟩
   | .fault _, _, _, _, h, _ => by simp [runTree] at h
+  | .devRead .., _, _, _, _, h' => h'.elim
+  | .devWrite .., _, _, _, _, h' => h'.elim
   | .choose _ k, c, s, c', h, hA => by
     simp only [runTree, List.mem_flatMap] at h
     obtain ⟨i, -, h⟩ := h
@@ -294,6 +300,8 @@ theorem runTree_befX (A : Arch) (tid : Nat) (iv : InstrViews) (x : Loc) (N : Nat
     obtain ⟨rfl, rfl⟩ := h
     exact .inl ⟨KeepX.refl _ _ _, hB⟩
   | .fault _, _, _, _, h, _ => by simp [runTree] at h
+  | .devRead .., _, _, _, _, h' => h'.elim
+  | .devWrite .., _, _, _, _, h' => h'.elim
   | .choose _ k, c, s, c', h, hB => by
     simp only [runTree, List.mem_flatMap] at h
     obtain ⟨i, -, h⟩ := h

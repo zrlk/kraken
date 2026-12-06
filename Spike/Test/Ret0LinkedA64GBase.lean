@@ -27,7 +27,7 @@ open SccCertificate (asm out outLit out_eq placeCfg)
 open Spike.Lib.LowerA64 (withTail)
 
 -- The executable is the one linked (evaluation, not a proof).
-/-- info: 106c44531a613275d94c0dc9dcb932fbd0d8bf1c3ea7e4795bc9e9e1352b515a -/
+/-- info: 17a2d5b3c04545d764b42a944a68383c90a614f7c6c701a34053f62ed82b2793 -/
 #guard_msgs in
 #eval do IO.println (Scc.Cert.Sha256.ofBytes (← IO.FS.readBinFile "Scc/Test/elf/ret0a64g/ret0"))
 

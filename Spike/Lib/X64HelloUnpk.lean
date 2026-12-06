@@ -19,6 +19,8 @@ Unlike AArch64, `X64HelloStep1.wcompatX_relW` supplies x86-64's
 -/
 import Spike.Lib.X64HelloStep1
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloUnpk
 
 open CoreLang CoreTerm
@@ -33,7 +35,7 @@ open Spike.Lib.X64HelloAssembly (HelloCompat)
 source worker runs to the call (`wkUnpark` takes no step and is not the
 call); inside `print` it runs to an anchor (`wkUnpark` is none). -/
 theorem printPh_not_unpk {l : WeakMem.AllocLabel} {n m : Nat} {cw : TermRun.Word} {s1 : TermRun.TTh}
-    (h : PrintPh l n m cw s1) (ht : s1.term = wkUnpark) : False := by
+    (h : PrintPh lbs l n m cw s1) (ht : s1.term = wkUnpark) : False := by
   obtain ⟨w0, w1, w2, w4, -, -, -, -, -, ⟨-, hr⟩ | ⟨-, a, hr, ha, -⟩⟩ := h
   · rcases localRunS_cases hr with he | ⟨c₁, hs⟩
     · have : s1.term = X64HelloSplit.workerCallH := congrArg Ctl.term he
@@ -52,18 +54,18 @@ theorem printPh_not_unpk {l : WeakMem.AllocLabel} {n m : Nat} {cw : TermRun.Word
 
 variable {arch : WeakMem.Arch} {Λ : Scc.Sem.Layout} {Q : WakeRel} {μ : Marks} {D : WSideH Q.ι}
   {M : X64WakeM0.MSide Q.ι} {AbW : isa.State → Prop} {hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0}
-  {hem : NoWrite D}
+  {hem : NoWrite lbs D}
 
 /-- **`HelloRowsW.unpark_src`**: the worker's unpark is the source unpark,
 in the store phase by wake's `unpark_src_of` at `relW` (no byte of a worker
 `write` out there: `X64HelloStep1.storeWr0_of` at `KRHE`; mid-`write` the worker
 is in the print phase). -/
 theorem unpark_srcH (hwf : Λ.WF) {r0 r1 : Q.ι → Range} (hKR : Q.KR = X64HelloKRE.KRHE D r0 r1) :
-    HelloCompat Q D M μ Λ arch AbW hcw hem →
+    HelloCompat lbs Q D M μ Λ arch AbW hcw hem →
       ∀ t es t' s, Q.Post Λ t s → Q.atUnpk t s → (machine (kernel 2)).Step μ 1 t es t' →
         ∃ s', (srcS helloSrc arch).Run s (obs es) s' ∧ Q.Post Λ t' s' := by
   intro hC t es t' s hpost hu hs
-  have hu' : (relW Q D hcw hem).atUnpk t s := hu
+  have hu' : (relW lbs Q D hcw hem).atUnpk t s := hu
   obtain ⟨w, t0, t1, s0, s1, ts, tp, sp, oc, hP⟩ | ⟨w, t0, t1, s0, s1, ts, tp, sp, oc, hE, -⟩ :=
     X64HelloEmitPh.post_partsHE hC.1.pt1 hpost
   rotate_left
@@ -74,7 +76,7 @@ theorem unpark_srcH (hwf : Λ.WF) {r0 r1 : Q.ι → Range} (hKR : Q.KR = X64Hell
     rw [hE.s1_get] at h1
     cases h1
     exact hterm
-  have hS : StorePh (D.cw w) s1 := by
+  have hS : StorePh lbs (D.cw w) s1 := by
     rcases hP.pt1.2.2.1 with ⟨hpp, -⟩ | hS
     · refine (printPh_not_unpk hpp ?_).elim
       rw [hC.2.1.atUnpk] at hu'

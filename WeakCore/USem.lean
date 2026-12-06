@@ -70,6 +70,8 @@ def focus (v : At) : UExpr → Option (Op × UExpr)
   | .parity a kn ev od => (peelArg v a).map fun r => (r.1, .parity r.2 kn ev od)
   | .ifeq a b yes no => (peelArgs v [a, b]).map fun r =>
       (r.1, .ifeq (r.2.getD 0 (.at .unit)) (r.2.getD 1 (.at .unit)) yes no)
+  | .iflt a b x lt ge => (peelArgs v [a, b]).map fun r =>
+      (r.1, .iflt (r.2.getD 0 (.at .unit)) (r.2.getD 1 (.at .unit)) x lt ge)
   | .cas acq rel w e v' t ok fail => (peelArgs v [w, e, v']).map fun r =>
       (r.1, .cas acq rel (r.2.getD 0 (.at .unit)) (r.2.getD 1 (.at .unit)) (r.2.getD 2 (.at .unit)) t ok fail)
   | .casp acq rel w e0 e1 v0 v1 t ok fail => (peelArgs v [w, e0, e1, v0, v1]).map fun r =>
@@ -108,6 +110,7 @@ def headLayer (k : Nat) : UExpr → ULayer
   | .ifnull a e₁ x e₂ => .head (.ifnull (atomOf a) S0 x S1) [e₁, e₂] k
   | .parity a kn ev od => .head (.parity (atomOf a) kn S0 S1) [ev, od] k
   | .ifeq a b yes no => .head (.ifeq (atomOf a) (atomOf b) S0 S1) [yes, no] k
+  | .iflt a b x lt ge => .head (.iflt (atomOf a) (atomOf b) x S0 S1) [lt, ge] k
   | .cas acq rel w e v t ok fail => .head (.cas acq rel (atomOf w) (atomOf e) (atomOf v) t S0 S1) [ok, fail] k
   | .casp acq rel w e0 e1 v0 v1 t ok fail =>
       .head (.casp acq rel (atomOf w) (atomOf e0) (atomOf e1) (atomOf v0) (atomOf v1) t S0 S1) [ok, fail] k
@@ -214,8 +217,8 @@ def ustep (U : UProg) (g : G) (mem : Memory) (pairs : List Ts) (th : UTTh) :
       match evalAt th.env f with
       | some (tf, [w]) =>
           match w.val with
-          | .num i =>
-              match U[i]? with
+          | .loc ca _ =>
+              match U[ca.label]? with
               | some d =>
                   ol (((uCallFrame U th d.name [] x e j).bind fun fr =>
                       uEnter U { th with stack := { fr with ty := retOf tf fr.ty } :: th.stack } d.name [] a).map
@@ -244,14 +247,16 @@ structure UCfg where
   ths      : Array UTTh
   lbase    : Nat := 0
   boxFence : Bool := true
-  cap      : Nat := 0
   trace    : List Event := []
+  /-- (Dev) the start's reserved device labels `devLo .. devLo+nDev-1` (below `lbase`; memory-free) -/
+  devLo : Nat := 0
+  nDev : Nat := 0
 
-/-- **The core image of a configuration**: every thread's image; memory, pairs, `lbase`, `boxFence`, `cap` and the
+/-- **The core image of a configuration**: every thread's image; memory, pairs, `lbase`, `boxFence` and the
 trace are copied. -/
 def toCoreCfg (c : UCfg) : Cfg :=
   { mem := c.mem, pairs := c.pairs, ths := c.ths.map toCoreTh, lbase := c.lbase, boxFence := c.boxFence,
-    cap := c.cap, trace := c.trace }
+    trace := c.trace, devLo := c.devLo, nDev := c.nDev }
 
 /-- The step's surroundings: the core's, for the elaborated program (`pS := elabProg U`). -/
 def gU (U : UProg) (k : Promises.Knobs) (arch : Arch) (c : UCfg) (i : Nat) : G :=
@@ -379,12 +384,24 @@ def uSpawnCfgI (c : UCfg) (i : Nat) (th : UTTh) (x : String) (e : UExpr) (j : Na
 
 def uNoPromises (c : UCfg) (i : Nat) : Bool := (c.ths[i]?.map (·.promises.isEmpty)).getD true
 
+/-- (Dev) A havoc move of thread `i` (`HavocStep`), through the core's on the image: thread `i` becomes a U thread
+`th'` with `th`'s stack, at the continuation (and counter) of the `let` layer or of the head layer it started at,
+and the core move goes from the image of `c` to the image of the result. -/
+inductive UHavocStep (k : Promises.Knobs) (arch : Arch) (c : UCfg) (i : Nat) : UCfg → Prop
+  | mk {th th' : UTTh} (m : Memory) : c.ths[i]? = some th → th'.stack = th.stack →
+      ((∃ x o, layer th.ctr th.term = .letOp x o th'.ctr th'.term) ∨
+       (∃ h conts, layer th.ctr th.term = .head h conts th'.ctr ∧ th'.term ∈ conts)) →
+      HavocStep k arch (toCoreCfg c) i (toCoreCfg { c with mem := m, ths := c.ths.set! i th' }) →
+      UHavocStep k arch c i { c with mem := m, ths := c.ths.set! i th' }
+
 /-- Steps of thread `i` alone, promises included (`Solo`'s rules). -/
 inductive USolo (U : UProg) (k : Promises.Knobs) (arch : Arch) (i : Nat) : UCfg → UCfg → Prop
   | refl (c) : USolo U k arch i c c
   | thread {c c' c''} : c' ∈ uThreadSteps U k arch c i → USolo U k arch i c' c'' → USolo U k arch i c c''
   | prom {c c''} (a v w) : w < c.mem.size → USolo U k arch i (uPromise c i a v w) c'' → USolo U k arch i c c''
   | ext {c c' c''} : c' ∈ uExtSteps c i → USolo U k arch i c' c'' → USolo U k arch i c c''
+  /-- (Dev) a havoc move (`UHavocStep`). -/
+  | havoc {c c' c''} : UHavocStep k arch c i c' → USolo U k arch i c' c'' → USolo U k arch i c c''
 
 def UCertified (U : UProg) (k : Promises.Knobs) (arch : Arch) (c : UCfg) (i : Nat) : Prop :=
   ∃ c', USolo U k arch i c c' ∧ uNoPromises c' i = true
@@ -394,19 +411,21 @@ inductive UStep (U : UProg) (k : Promises.Knobs) (arch : Arch) : UCfg → UCfg �
   | thread {c c'} (i) : c' ∈ uThreadSteps U k arch c i → UCertified U k arch c' i → UStep U k arch c c'
   | prom {c} (i a v w) : i < c.ths.size → w < c.mem.size → UCertified U k arch (uPromise c i a v w) i →
       UStep U k arch c (uPromise c i a v w)
+  /-- (Dev) a havoc move (`UHavocStep`), after which `i` is certified. -/
+  | havoc {c c'} (i) : i < c.ths.size → UHavocStep k arch c i c' → UCertified U k arch c' i → UStep U k arch c c'
 
 /-- The spawn step (`Spawn`'s rule), at a spawn layer. -/
-inductive USpawn (U : UProg) (k : Promises.Knobs) (arch : Arch) (cap : Nat) : UCfg → UCfg → Prop
+inductive USpawn (U : UProg) (k : Promises.Knobs) (arch : Arch) : UCfg → UCfg → Prop
   | mk {c : UCfg} (i : Nat) (x f : String) (a : At) (T : Ty) (ts : List Ty) (j : Nat) (e : UExpr) (th : UTTh)
       (rt : Ty) (ws : List Word) :
-      c.ths[i]? = some th → layer th.ctr th.term = .letOp x (.spawn f a T ts) j e → th.promises = [] →
-      c.ths.size < cap → evalAt th.env a = some (rt, ws) →
-      USpawn U k arch cap c (uSpawnCfg c i th x e j f ts T ws)
+      c.ths[i]? = some th → layer th.ctr th.term = .letOp x (.tcall .spawn f [] a T ts) j e → th.promises = [] →
+      evalAt th.env a = some (rt, ws) →
+      USpawn U k arch c (uSpawnCfg c i th x e j f ts T ws)
   | mkI {c : UCfg} (i : Nat) (x f : String) (is : List String) (a : At) (T : Ty) (ts : List Ty) (j : Nat)
       (e : UExpr) (th : UTTh) (d : Decl) (rt : Ty) (ws : List Word) :
-      c.ths[i]? = some th → layer th.ctr th.term = .letOp x (.spawnI f is a T ts) j e → th.promises = [] →
-      c.ths.size < cap → (elabProg U).find? (·.name == f) = some d → evalAt th.env a = some (rt, ws) →
-      USpawn U k arch cap c (uSpawnCfgI c i th x e j d ts ws)
+      c.ths[i]? = some th → layer th.ctr th.term = .letOp x (.tcall .spawnI f is a T ts) j e → th.promises = [] →
+      (elabProg U).find? (·.name == f) = some d → evalAt th.env a = some (rt, ws) →
+      USpawn U k arch c (uSpawnCfgI c i th x e j d ts ws)
 
 /-- The extern step (`Ext`'s rule), at an extern layer. -/
 inductive UExt (U : UProg) (k : Promises.Knobs) (arch : Arch) : UCfg → UCfg → Prop
@@ -424,8 +443,8 @@ inductive StepsGU (U : UProg) (k : Promises.Knobs) (arch : Arch) (Sp : UCfg → 
       StepsGU U k arch Sp c c''
 
 /-- Runs of machine steps, spawns and extern steps (`StepsE`'s shape). -/
-abbrev StepsU (U : UProg) (k : Promises.Knobs) (arch : Arch) (cap : Nat) : UCfg → UCfg → Prop :=
-  StepsGU U k arch (fun c c' => USpawn U k arch cap c c' ∨ UExt U k arch c c')
+abbrev StepsU (U : UProg) (k : Promises.Knobs) (arch : Arch) : UCfg → UCfg → Prop :=
+  StepsGU U k arch (fun c c' => USpawn U k arch c c' ∨ UExt U k arch c c')
 
 end UnElab
 

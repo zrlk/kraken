@@ -28,12 +28,14 @@ structure Setup where
   vs : VState
   nalloc : Nat
   res : List Word
+  /-- the setup run's label base -/
+  base : Nat
 
 /-- The setup run's final configuration and its result words (`none`: it did not return within `depth`, or a
 load returned undef).  `runSetup` is this, summarised; the real spawn (`TermSpawn.spawnS`) starts from the `Cfg`. -/
 def runSetupCfg (p : Prog) (f : String) (ts : List Ty) (argTy : Ty) (arg : List Word)
     (depth : Nat := 60) : Option (Cfg × List Word) := do
-  let c : Cfg := { mem := #[], ths := #[{ term := .tail f [] (v "a") ts, env := [("a", argTy, arg)] }] }
+  let c : Cfg := { lbase := p.length, mem := #[], ths := #[{ term := .tail f [] (v "a") ts, env := [("a", argTy, arg)] }] }
   let fin ← (explore p Promises.Knobs.all .arm { maxP := 0 } depth c).head?
   let th ← fin.ths[0]?
   let res ← match th.term with
@@ -46,11 +48,11 @@ def runSetup (p : Prog) (f : String) (ts : List Ty) (argTy : Ty) (arg : List Wor
     (depth : Nat := 60) : Option Setup := do
   let (fin, res) ← runSetupCfg p f ts argTy arg depth
   let th ← fin.ths[0]?
-  pure ⟨fin.mem, fin.pairs, th.vs, th.nalloc, res⟩
+  pure ⟨fin.mem, fin.pairs, th.vs, th.nalloc, res, fin.lbase⟩
 
 /-- Spawn threads after a setup: they inherit its view (spawn synchronises). -/
 def spawn (s : Setup) (thr : List (String × List Ty × Ty × List Word)) : Cfg :=
-  { mem := s.mem, pairs := s.pairs, lbase := s.nalloc,
+  { mem := s.mem, pairs := s.pairs, lbase := freshLabel s.base 1 0 s.nalloc,
     ths := (thr.map fun (f, ts, t, ws) =>
       ({ term := .tail f [] (v "a") ts, env := [("a", t, ws)], vs := s.vs } : TTh)).toArray }
 
@@ -98,10 +100,10 @@ def mSetup : Option Setup := runSetup mutexLib "mkMutex" [] .int [cst (.num 0)]
 def mThr (s : Setup) : List (String × List Ty × Ty × List Word) :=
   [("useMutex", [], mutex .int, s.res), ("useMutex", [], mutex .int, s.res)]
 
-/-- Every final state has the counter (label 0, the payload) at 2. -/
+/-- Every final state has the counter (the setup thread's first label, the payload) at 2. -/
 def countIs2 (r : Option Explored) : Bool :=
   match r with
-  | some r => r.finals.all fun c => lastAt c ⟨0, 0⟩ == some (.num 2)
+  | some r => r.finals.all fun c => lastAt c ⟨freshLabel mutexLib.length 1 0 0, 0⟩ == some (.num 2)
   | none => false
 
 #guard let r := runE mutexLib mSetup mThr 0; clean r && countIs2 r

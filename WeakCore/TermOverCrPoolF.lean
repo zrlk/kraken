@@ -57,7 +57,7 @@ theorem foreign_overCrCfgWV {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS 
       m2.loc = ⟨l, o⟩ → (∃ b U us i, TermPiece.Piece cl.ty b U ∧ accs U = some us ∧ b ≤ o ∧
         InAcc us i (o - b) ∧ ∀ o2, InAcc us i o2 → o2 = o - b) →
       m1.val ≠ .undef → m2.val ≠ .undef)
-    -- OPEN (hWbT-R): at a unit losing a footprint promise below its lowest own promise, the piece is
+    -- assumed (not shown; lemma off the headline path): at a unit losing a footprint promise below its lowest own promise, the piece is
     -- resource-free and copyable, or the window transports back
     (hWbR : ∀ o tw b U us, ¬ VisU (Cut (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') j Sj) ⟨l, o⟩ →
       TermPlant.LowOwn (stOf c.mem c.pairs thj) ⟨l, o⟩ tw →
@@ -110,7 +110,7 @@ theorem foreign_overCrCfg1WV {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS
     (hwaD : ∀ y ∈ dnOf l tg (kfOf (Cut Eg j Sj) (stOf c.mem c.pairs thj) l) Gd, ∀ usS i o,
       accs y.2.2.1 = some usS → y.2.2.2.2.2 i = true → InAcc usS i o →
       ∃ t0, TermPlant.LowOwn (stOf c.mem c.pairs thj) ⟨l, y.2.1 + o⟩ t0)
-    -- OPEN (htgW at one-word units): targets of guarded entries, off the entry's two-word units
+    -- assumed (not shown; lemma off the headline path): targets of guarded entries, off the entry's two-word units
     (htgW1 : ∀ g ∈ Gd, g.l = l → ∀ o tw, TermPlant.LowOwn (stOf c.mem c.pairs thj) ⟨l, o⟩ tw →
       TermOverCr.WinG (Cut Eg j Sj) (stOf c.mem c.pairs thj) l o tw →
       ¬ WordUnit (Cut Eg j Sj) ⟨l, o⟩ → ∀ us, accs g.S = some us → g.b ≤ o → o < g.b + nWords us →
@@ -120,7 +120,7 @@ theorem foreign_overCrCfg1WV {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS
       m2.loc = ⟨l, o⟩ → (∃ b U us i, TermPiece.Piece cl.ty b U ∧ accs U = some us ∧ b ≤ o ∧
         InAcc us i (o - b) ∧ ∀ o2, InAcc us i o2 → o2 = o - b) →
       m1.val ≠ .undef → m2.val ≠ .undef)
-    -- OPEN (hWbT-R): at a unit losing a footprint promise below its lowest own promise, the piece is
+    -- assumed (not shown; lemma off the headline path): at a unit losing a footprint promise below its lowest own promise, the piece is
     -- resource-free and copyable, or the window transports back
     (hWbR : ∀ o tw b U us, ¬ VisU (Cut (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') j Sj) ⟨l, o⟩ →
       TermPlant.LowOwn (stOf c.mem c.pairs thj) ⟨l, o⟩ tw →
@@ -152,6 +152,59 @@ open WeakMem (Msg Memory Address VState Ts Arch AllocLabel)
 section
 variable {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {MintOK : Res → Prop} {c0 : Cfg}
 variable {Sp : TermRun.Cfg → TermRun.Cfg → Prop}
+
+/-- `foreign_overCrNPOUV` at a cover guard `G` (with `GBackW`), a drop mask `Kf` and the owner's
+pre-step cover at `G` (`hOCG`).  (pool) `foreign_overCrNPOU` with the cover clause at any credit family `cv`
+(`crPl cr pl`). -/
+theorem foreign_overCrNPOUVG {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db : Nat → Ts → Res}
+    {i : Nat} {th : TTh} {r : Memory × List Ts × TTh} {S : AllocLabel → Prop} {ρ : Nat → Nat} {η : TEnv}
+    {cx : Cx} {Rf Rs : Res} {E' : TEnv} {Tot' HP' HS' C F : Res} {cr' db' δ : Ts → Res}
+    (hsc : StepScopeF p k arch Sp Init MintOK c0)
+    (X : TCtxX p k arch Sp Init MintOK c0 c c' Eg Tot HP HS cr db i th r) (Y : EnvAt p Eg i th (Tot i) S ρ η cx Rf Rs)
+    (Z : TOutC p (gOf p k arch c i) η (stOf c.mem c.pairs th) th r E' Tot' HP' HS' C F cr' db' Rf Rs (HP i + HS)
+      (cr i) (db i) δ)
+    (hm : MemInv (gOf p k arch c i) (CE η) (stOf c.mem c.pairs th))
+    (hnps : ¬ TermPiece.PubShape cx th)
+    {cv : Nat → Ts → Res}
+    {j : Nat} {thj : TTh} {Sj : AllocLabel → Prop} (hji : j ≠ i) (hj : c.ths[j]? = some thj)
+    {l : AllocLabel} {cl : Cell}
+    (hc2 : (Cut (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') j Sj).sto l = some cl)
+    (hown : cl.owner = some j) (hpf2 : (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c').pfr l ≠ none)
+    {G : TEnv → St → AllocLabel → Cell → Nat → Ts → Prop} (hGb : GBackW G) {Kf : TermPiece.GdE → Nat → Bool}
+    -- the owner's pre-step cover at `G`
+    (hOCG : (Cut Eg j Sj).sto l = some cl → Eg.pfr l ≠ none → ∃ Gs : List (Ts × Nat × Ty × List Word × Res × (Nat → Bool)),
+      TermOverCr.OverCrL (Cut Eg j Sj) (stOf c.mem c.pairs thj) (cv j) l cl (G (Cut Eg j Sj) (stOf c.mem c.pairs thj) l cl) Gs ∧
+      TermOverCr.HolderLow (stOf c.mem c.pairs thj) l Gs)
+    {tg : TermPiece.GdE → Option Ts} {Gd : List TermPiece.GdE}
+    (hnd : (Gd.map TermPiece.GdE.key).Nodup)
+    -- the plant transfer's targets
+    (hTlab : ∀ g ∈ Gd, ∀ t m, tg g = some t → c'.mem[t]? = some m → m.loc.label = g.l)
+    (hT : ∀ g ∈ Gd, g.l = l → ∀ t, tg g = some t → ∃ m us, c'.mem[t]? = some m ∧ m.loc.label = g.l ∧
+      (∀ t' m', t' ∈ thj.promises → c'.mem[t']? = some m' → m'.loc.label = m.loc.label →
+        g.b ≤ m'.loc.offset → m'.loc.offset < g.b + nWords us → t ≤ t') ∧
+      TermPiece.Piece cl.ty g.b g.S ∧ accs g.S = some us ∧ g.b ≤ m.loc.offset ∧ m.loc.offset < g.b + nWords us)
+    (hTp : ∀ g ∈ Gd, g.l = l → ∀ t, tg g = some t → t ∈ thj.promises)
+    (hD : ∀ y ∈ dnOf l tg Kf Gd,
+      TermOverCr.CrItemQ (Cut Eg j Sj) (stOf c.mem c.pairs thj)
+        (fun t => cv j t + TermPlant.plantD1 Gd TermPiece.GdE.R tg t) l cl y)
+    (hwaD : ∀ y ∈ dnOf l tg Kf Gd, ∀ usS i o,
+      accs y.2.2.1 = some usS → y.2.2.2.2.2 i = true → InAcc usS i o →
+      ∃ t0, TermPlant.LowOwn (stOf c.mem c.pairs thj) ⟨l, y.2.1 + o⟩ t0)
+    -- every thread's promises lie above its coherence (the `SysInvN` clause `PromAboveG`)
+    (hPA : TermOverCr.PromAboveG c)
+    -- (`UndefLowG`, at single-word units) no `undef` message above a defined one
+    (hUL : ∀ (o : Nat) (t1 t2 : Ts) (m1 m2 : Msg), t1 < t2 → c.mem[t1]? = some m1 → c.mem[t2]? = some m2 →
+      m1.loc = ⟨l, o⟩ → m2.loc = ⟨l, o⟩ → (∃ b U us i, TermPiece.Piece cl.ty b U ∧ accs U = some us ∧ b ≤ o ∧
+        InAcc us i (o - b) ∧ ∀ o2, InAcc us i o2 → o2 = o - b) →
+      m1.val ≠ .undef → m2.val ≠ .undef) :
+    ∃ Gs2 : List (Ts × Nat × Ty × List Word × Res × (Nat → Bool)),
+      TermOverCr.OverCrL (Cut (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') j Sj) (stOf c'.mem c'.pairs thj)
+        (fun t => cv j t + TermPlant.plantD1 Gd TermPiece.GdE.R tg t) l cl (G (Cut (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') j Sj) (stOf c'.mem c'.pairs thj) l cl) Gs2 ∧
+      TermOverCr.HolderLow (stOf c'.mem c'.pairs thj) l Gs2 :=
+  foreign_overCrNPGG hsc X Y Z hm hnps hji hj hc2 hown hpf2 hGb hOCG hnd hTlab hT hTp hD hwaD hPA
+    (fun _ _ _ _ _ _ _ _ _ hat hsol hU hex => predNU_of_UL hUL hat hsol hU hex)
+
+#print axioms TermOverCrW.foreign_overCrNPOUVG
 
 /-- (pool) `foreign_overCrNPOU` with the cover clause at any credit family `cv` (`crPl cr pl`). -/
 theorem foreign_overCrNPOUV {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db : Nat → Ts → Res}
@@ -192,9 +245,8 @@ theorem foreign_overCrNPOUV {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS 
       m1.val ≠ .undef → m2.val ≠ .undef) :
     TermOverCr.OverCrE (Cut (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') j Sj)
       (stOf c'.mem c'.pairs thj) (fun t => cv j t + TermPlant.plantD1 Gd TermPiece.GdE.R tg t) l cl :=
-  foreign_overCrNPG hsc X Y Z hm hnps hOC hji hj hc2 hown hpf2 hnd hTlab hT hTp hD hwaD hPA
-    (fun _ _ _ _ _ _ _ _ _ hat hsol hU hex => predNU_of_UL hUL hat hsol hU hex)
-
+  foreign_overCrNPOUVG (G := WinGc) hsc X Y Z hm hnps hji hj hc2 hown hpf2 gBackW_winG
+    (fun hpre_c hpf => hOC j thj Sj hj l cl hpre_c hown hpf) hnd hTlab hT hTp hD hwaD hPA hUL
 
 #print axioms TermOverCrW.foreign_overCrNPOUV
 
@@ -227,7 +279,7 @@ theorem foreign_overCrCfg1PV {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS
           g.b ≤ m'.loc.offset → m'.loc.offset < g.b + nWords us → t ≤ t') ∧
         (∃ cl0, Eg.sto m.loc.label = some cl0 ∧ cl0.owner = some j0) ∧
         ∀ S0 : AllocLabel → Prop, ¬ WordUnit (Cut Eg j0 S0) m.loc)
-    -- OPEN (htgW at one-word units): targets of guarded entries, off the entry's two-word units
+    -- assumed (not shown; lemma off the headline path): targets of guarded entries, off the entry's two-word units
     (htgW1 : ∀ g ∈ Gd, g.l = l → ∀ o tw, TermPlant.LowOwn (stOf c.mem c.pairs thj) ⟨l, o⟩ tw →
       TermOverCr.WinG (Cut Eg j Sj) (stOf c.mem c.pairs thj) l o tw →
       ¬ WordUnit (Cut Eg j Sj) ⟨l, o⟩ → ∀ us, accs g.S = some us → g.b ≤ o → o < g.b + nWords us →
@@ -237,7 +289,7 @@ theorem foreign_overCrCfg1PV {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS
       m1.loc = ⟨l, o⟩ → m2.loc = ⟨l, o⟩ → (∃ b U us i, TermPiece.Piece cl.ty b U ∧ accs U = some us ∧ b ≤ o ∧
         InAcc us i (o - b) ∧ ∀ o2, InAcc us i o2 → o2 = o - b) →
       m1.val ≠ .undef → m2.val ≠ .undef)
-    -- OPEN (hWbT-R)
+    -- assumed (not shown; lemma off the headline path)
     (hWbR : ∀ o tw b U us, ¬ VisU (Cut (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') j Sj) ⟨l, o⟩ →
       TermPlant.LowOwn (stOf c.mem c.pairs thj) ⟨l, o⟩ tw →
       TermOverCr.WinG (Cut (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') j Sj)

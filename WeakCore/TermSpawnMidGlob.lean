@@ -87,7 +87,7 @@ theorem promClos_spawnT (h : PromClosG Eg c) : PromClosG (EgK Eg c) (spawnT c i 
         Ty.noOwnIn [] cm.ty = true → ∃ f, Eg.pfr a'.label = some f)
     (fun j tj t hj ht m hm => h j tj t m hj ht hm) j tj t hj ht m hm
 
-/-- `fgnClos`, given the target transfer (`TgtOK` reads the stride `c.ths.size`; on M0 it is `c.n`, kept). -/
+/-- `fgnClos`, given the target transfer (`TgtOK` reads the stride `c.ths.size`; at the constant stride it is `c.n`, kept). [`n` is the retired constant 1: no bound on threads or labels] -/
 theorem fgnClos_spawnT (h : FgnPromClosG Eg c)
     (hT : ∀ j l, TgtOK Eg c j l → TgtOK (EgK Eg c) (spawnT c i par kid) j l) :
     FgnPromClosG (EgK Eg c) (spawnT c i par kid) :=
@@ -186,8 +186,8 @@ theorem riniCoh_spawnT (hth : c.ths[i]? = some th) (hnp : th.promises = []) (hpp
     exact absurd ho (cutSto_kid_own hOL hc)
   · rw [cut_EgK_ne Eg c hjn]; exact h j tj S hj'
 
-/-- `fresh` after the spawn, given the old threads' freshness at the post-spawn stride (`hFrS`; on M0
-the stride is `c.n`, unchanged, and `hFrS` is `SysInvN.fresh`) and the kid's stripe (`hU`, freshU). -/
+/-- `fresh` after the spawn, given the old threads' freshness at the post-spawn stride (`hFrS`; here
+the stride is `c.n`, unchanged, and `hFrS` is `SysInvN.fresh`) and the kid's stripe (`hU`, freshU). [`n` is the retired constant 1: no bound on threads or labels] -/
 theorem fresh_spawnT (hth : c.ths[i]? = some th) (hnp : th.promises = []) (hpp : par.promises = [])
     (hkp : kid.promises = []) (hna : par.nalloc = th.nalloc)
     (hFrS : ∀ j tj, c.ths[j]? = some tj → ∀ q, tj.nalloc ≤ q →

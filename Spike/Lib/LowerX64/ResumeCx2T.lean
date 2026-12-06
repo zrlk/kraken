@@ -378,7 +378,7 @@ theorem resumeCx2T_ofCxLB (hI : Spike.Lib.X64.Rt.InstOk exe endPc cells lab μ o
   refine ⟨hprog, hF, hR, hlo, hhi, H.hG0, hBl,
     fun s c => W2 Λ μ p rd G own rS Tk ar Jv Dt (Ab lab) lbl lsize s c fs, fun _ _ h => h, hW, hWp, habN,
     hcall, ?_, ?_, hpc⟩
-  · exact laneC_w2E hI hpr hab c.hf c.h1 H.hR H.hR8 H.hloF H.hhi H.hl H.hh hsub hfit H.hFO H.hFS hp H.hrs
+  · exact laneC_w2E hI hpr hab c.hf c.hdv c.h1 H.hR H.hR8 H.hloF H.hhi H.hl H.hh hsub hfit H.hFO H.hFS hp H.hrs
       H.hfp (lcx := c.lcx) (tp := tp) (fun _ _ h => h) H.hrd H.hroom H.hrg H.hwn H.hHW H.hG0F
   · exact newBufC_of c.hf c.h1 c.hp c.hend hA H.hFS H.hR H.hloA H.hhi (c.hCd ra hra) hBl
       (W₀ := fun lbl lsize s c => W2 Λ μ p rd G own rS Tk ar Jv Dt (Ab lab) lbl lsize s c fs) (fun _ _ h => h) H.hK

@@ -1,0 +1,36 @@
+CoreLang.Ty : Type
+CoreTerm.At : Type
+CoreTerm.Expr : Type
+CoreTerm.Op : Type
+CoreTerm.Scan : Type
+CoreTerm.both : CoreTerm.Scan → CoreTerm.Scan → CoreTerm.Scan
+CoreTerm.hits : List CoreLang.Ty → List Nat → CoreLang.Ty → Bool
+CoreTerm.opCalls : List Nat → CoreTerm.Op → List (String × List Nat)
+CoreTerm.scan : (CoreTerm.Op → Option CoreLang.Ty) → List CoreLang.Ty → List Nat → CoreTerm.Expr → CoreTerm.Scan
+  eq_def ∀ (ann : CoreTerm.Op → Option CoreLang.Ty) (tgts : List CoreLang.Ty) (bad : List Nat) (x : CoreTerm.Expr),
+  CoreTerm.scan ann tgts bad x =
+    match x with
+    | CoreTerm.Expr.let_ x op e =>
+      CoreTerm.both
+        (match ann op with
+          | some T => if CoreTerm.hits tgts bad T = true then [T] else []
+          | none => [],
+          CoreTerm.opCalls bad op)
+        (CoreTerm.scan ann tgts bad e)
+    | CoreTerm.Expr.split a x y e => CoreTerm.scan ann tgts bad e
+    | CoreTerm.Expr.unpack a i x e => CoreTerm.scan ann tgts bad e
+    | CoreTerm.Expr.unpackT a α x e => CoreTerm.scan ann tgts (0 :: List.map (fun x => x + 1) bad) e
+    | CoreTerm.Expr.region a r p t e => CoreTerm.scan ann tgts bad e
+    | CoreTerm.Expr.openPub a r p c e => CoreTerm.scan ann tgts bad e
+    | CoreTerm.Expr.case a x e₁ y e₂ => CoreTerm.both (CoreTerm.scan ann tgts bad e₁) (CoreTerm.scan ann tgts bad e₂)
+    | CoreTerm.Expr.ifnull a e₁ x e₂ => CoreTerm.both (CoreTerm.scan ann tgts bad e₁) (CoreTerm.scan ann tgts bad e₂)
+    | CoreTerm.Expr.parity a k e₁ e₂ => CoreTerm.both (CoreTerm.scan ann tgts bad e₁) (CoreTerm.scan ann tgts bad e₂)
+    | CoreTerm.Expr.ifeq a b e₁ e₂ => CoreTerm.both (CoreTerm.scan ann tgts bad e₁) (CoreTerm.scan ann tgts bad e₂)
+    | CoreTerm.Expr.iflt a b x e₁ e₂ => CoreTerm.both (CoreTerm.scan ann tgts bad e₁) (CoreTerm.scan ann tgts bad e₂)
+    | CoreTerm.Expr.cas acq rel w e v t e₁ e₂ =>
+      CoreTerm.both (CoreTerm.scan ann tgts bad e₁) (CoreTerm.scan ann tgts bad e₂)
+    | CoreTerm.Expr.casp acq rel w e0 e1 v0 v1 t e₁ e₂ =>
+      CoreTerm.both (CoreTerm.scan ann tgts bad e₁) (CoreTerm.scan ann tgts bad e₂)
+    | CoreTerm.Expr.ret a => ([], [])
+    | CoreTerm.Expr.tail f is a ts => ([], [(f, CoreTerm.taintOf bad ts)])
+CoreTerm.taintOf : List Nat → List CoreLang.Ty → List Nat

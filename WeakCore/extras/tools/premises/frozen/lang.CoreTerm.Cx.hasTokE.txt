@@ -1,0 +1,16 @@
+CoreLang.ECounter : Type
+CoreLang.Idx : Type
+CoreLang.Ty : Type
+CoreLang.instDecidableEqECounter : DecidableEq CoreLang.ECounter
+CoreTerm.Cx : Type
+CoreTerm.Cx.eqI : CoreTerm.Cx → CoreLang.Idx → CoreLang.Idx → Bool
+CoreTerm.Cx.hasTokE : CoreTerm.Cx → CoreLang.Idx → CoreLang.ECounter → CoreLang.Idx → Bool
+  := fun cx r P e =>
+  cx.vars.any fun x =>
+    match x with
+    | (fst, t, b) =>
+      b &&
+        match t with
+        | CoreLang.Ty.tokE r' Q e' => cx.eqI r r' && Q == P && cx.eqI e e'
+        | x => false
+CoreTerm.Cx.vars : CoreTerm.Cx → List (String × CoreLang.Ty × Bool)

@@ -47,14 +47,16 @@ theorem plantIdxT_of (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p]
     (∀ t l, crS t (.own l) = cr i t (.own l)) →
     MemInv (gOf p k arch c i) (CE η) (stOf c.mem c.pairs th) →
     PfrG { gOf p k arch c i with pf := fun l => TermOwnG0Defs.PubAt th l } (CE η) E' →
-    (∀ l, TermOwnG0Defs.PubAt th l → 1 ≤ C (.own l)) → k.storeDepRts = true →
+    (∀ l, TermOwnG0Defs.PubAt th l → 1 ≤ C (.own l)) →
+    (∀ l cl, FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc l → E'.sto l = some cl → E'.pfr l ≠ none →
+      cl.owner = some i ∧ Tot' (.own l) = 0 ∧ HP' (.own l) = 0) → k.storeDepRts = true →
     TermPlantAtT.PlantIdxG TermPtrRts.tminG (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') (upd Tot i Tot') (upd HP i HP') c' :=
-  fun X Y Z hS hK hm hPfr hPC hk =>
+  fun X Y Z hS hK hm hPfr hPC hKz hk =>
     TermPlantAtJ.plantIdx_thread X Y Z hS hK hk hm TermPromStep.allocG_of hPfr hPC
       (TermPromAlloc.promAllocF_of (hV0 := hV0) (hPS := hPS) (hSub := hSub) (hSig := hSig) hP
         (TermCohLe.certRunT_of (TermCertScope.certRunC_of (TermCertScope.certScopeC_of hps h0d) hCW)) h0)
       (TermPlantAtW.noFulT_tminG (hV0 := hV0) hps h0d hCW (TermPubOnly.noFul_step_typed p) hNP ptrRtsAt_of)
-      X.inv.cfgCoh (X.inv.plantIdx hk)
+      X.inv.cfgCoh (X.inv.plantIdx hk) hKz
 
 /-- `gOf` is unchanged by a promise step (`TermMain.promise_g`, which is downstream). -/
 theorem promise_gB (c : Cfg) (i : Nat) (a : Address) (v : WeakMem.Val) (w : Ts) (j : Nat) :

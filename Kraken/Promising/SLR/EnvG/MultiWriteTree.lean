@@ -43,6 +43,8 @@ def WritesOnly (Sok : Loc → Val → Prop) {σ : Type} : EvTree σ → Prop
   | .load .. => False
   | .store _ _ l v ret => Sok l v ∧ ∀ b, WritesOnly Sok (ret b)
   | .rmw .. => False
+  | .devRead .. => False
+  | .devWrite .. => False
 
 /-- An access-free tree writes only. -/
 theorem AccessFree.writesOnly {Sok : Loc → Val → Prop} {σ : Type} :
@@ -54,6 +56,8 @@ theorem AccessFree.writesOnly {Sok : Loc → Val → Prop} {σ : Type} :
   | .load .., h => h.elim
   | .store .., h => h.elim
   | .rmw .., h => h.elim
+  | .devRead .., h => h.elim
+  | .devWrite .., h => h.elim
 
 theorem WritesOnly.mono {Sok Sok' : Loc → Val → Prop} (hS : ∀ l v, Sok l v → Sok' l v) {σ : Type} :
     ∀ {tree : EvTree σ}, WritesOnly Sok tree → WritesOnly Sok' tree
@@ -64,6 +68,8 @@ theorem WritesOnly.mono {Sok Sok' : Loc → Val → Prop} (hS : ∀ l v, Sok l v
   | .load .., h => h.elim
   | .store .., h => ⟨hS _ _ h.1, fun b => WritesOnly.mono hS (h.2 b)⟩
   | .rmw .., h => h.elim
+  | .devRead .., h => h.elim
+  | .devWrite .., h => h.elim
 
 /-- **A prefix of loads, then one RMW or a sequence of stores**: every load
 needs `Lok`; a store of `v` to `l` needs `Sok l v` and may be followed by
@@ -78,6 +84,8 @@ def MultiWriteS (Lok : Prop) (Sok : Loc → Val → Prop) (Rok : RmwKind → Pro
   | .load _ _ _ ret => Lok ∧ ∀ v, MultiWriteS Lok Sok Rok D (ret v)
   | .store _ _ l v ret => Sok l v ∧ ∀ b, WritesOnly Sok (ret b)
   | .rmw k _ _ _ ret => Rok k ∧ ∀ v, AccessFree (ret v)
+  | .devRead .. => False
+  | .devWrite .. => False
 
 theorem MultiWriteS.mono {Lok Lok' : Prop} {Sok Sok' : Loc → Val → Prop} {Rok Rok' : RmwKind → Prop}
     {D D' : Prop} (hL : Lok → Lok') (hS : ∀ l v, Sok l v → Sok' l v) (hR : ∀ k, Rok k → Rok' k) (hD : D → D')
@@ -89,6 +97,8 @@ theorem MultiWriteS.mono {Lok Lok' : Prop} {Sok Sok' : Loc → Val → Prop} {Ro
   | .load _ _ _ ret, h => ⟨hL h.1, fun v => MultiWriteS.mono hL hS hR hD (tree := ret v) (h.2 v)⟩
   | .store .., h => ⟨hS _ _ h.1, fun b => WritesOnly.mono hS (h.2 b)⟩
   | .rmw .., h => ⟨hR _ h.1, h.2⟩
+  | .devRead .., h => h.elim
+  | .devWrite .., h => h.elim
 
 /-- Phase-2 trees (a load prefix, at most one access) are phase-3 trees. -/
 theorem MultiAccessS.toW {Lok : Prop} {Sok : Loc → Val → Prop} {Rok : RmwKind → Prop} {D : Prop} {σ : Type} :

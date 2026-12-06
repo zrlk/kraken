@@ -1,0 +1,35 @@
+CoreLang.Idx : Type
+CoreLang.Mode : Type
+CoreLang.Proto : Type
+CoreLang.Ty : Type
+CoreLang.Ty.noOwnIn : CoreLang.KEnv → CoreLang.Ty → Bool
+CoreLang.Ty.wordFreeIn : CoreLang.KEnv → CoreLang.Ty → Bool
+CoreTerm.Cx : Type
+CoreTerm.Cx.hasBor : CoreTerm.Cx → CoreLang.Idx → Bool
+CoreTerm.Cx.hasTok : CoreTerm.Cx → CoreLang.Idx → Bool
+CoreTerm.Cx.ke : CoreTerm.Cx → CoreLang.KEnv
+CoreTerm.Cx.sealedR : CoreTerm.Cx → CoreLang.Idx → Bool
+CoreTerm.M : Type u_1 → Type u_1
+CoreTerm.adapt : CoreLang.Idx → CoreLang.Ty → CoreLang.Ty
+CoreTerm.cellOf : CoreLang.Ty → Option (CoreLang.Mode × CoreLang.Ty)
+CoreTerm.wordCellMsg : String
+CoreTerm.wordOf : CoreLang.Ty → Option (CoreLang.Idx × CoreLang.Proto)
+CoreTerm.xchgCell : CoreTerm.Cx → CoreLang.Ty → CoreTerm.M (CoreLang.Ty × CoreLang.Ty)
+  := fun cx t =>
+  match CoreTerm.wordOf t with
+  | some val => throw "xchg on a protocol word: use store or cas"
+  | none =>
+    match CoreTerm.cellOf t with
+    | some (CoreLang.Mode.own, u) =>
+      if (!CoreLang.Ty.wordFreeIn cx.ke u) = true then throw CoreTerm.wordCellMsg else pure (u, u)
+    | some (CoreLang.Mode.rgn r, u) =>
+      if (!CoreLang.Ty.wordFreeIn cx.ke u) = true then throw CoreTerm.wordCellMsg
+      else
+        if (!CoreLang.Ty.noOwnIn cx.ke (CoreTerm.adapt r u)) = true then
+          throw "xchg in a region: a type variable that may be own could come out as an alias"
+        else
+          if (cx.hasTok r && cx.sealedR r || cx.hasBor r) = true then pure (u, CoreTerm.adapt r u)
+          else throw "xchg on a region cell needs its sealed token or a bor capability"
+    | some (CoreLang.Mode.pub, snd) => throw "xchg on published memory: racing exchanges would duplicate the old value"
+    | some (CoreLang.Mode.dev, snd) => throw "xchg on device memory: racing exchanges would duplicate the old value"
+    | none => throw "xchg needs a reference"

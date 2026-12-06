@@ -1,0 +1,7 @@
+CoreLang.Idx : Type
+CoreLang.Ty : Type
+CoreTerm.Cx : Type
+CoreTerm.Cx.unsealed : CoreTerm.Cx → List CoreLang.Idx
+CoreTerm.toksOf : CoreLang.Ty → List CoreLang.Idx
+CoreTyping.NoLeak : CoreTerm.Cx → CoreLang.Ty → Prop
+  := fun cx t => ∀ (r : CoreLang.Idx), r ∈ CoreTerm.toksOf t → ¬r ∈ cx.unsealed

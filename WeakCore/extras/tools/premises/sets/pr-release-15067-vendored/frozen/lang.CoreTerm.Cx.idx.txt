@@ -1,0 +1,11 @@
+CoreLang.Idx : Type
+CoreLang.Idx.var : Nat → CoreLang.Idx
+CoreTerm.Cx : Type
+CoreTerm.Cx.idx : CoreTerm.Cx → String → CoreTerm.M CoreLang.Idx
+  := fun cx n =>
+  match CoreTerm.Cx.posOf n cx.inames 0 with
+  | some i => pure (CoreLang.Idx.var i)
+  | none => throw (toString "unbound index variable " ++ toString n)
+CoreTerm.Cx.inames : CoreTerm.Cx → List String
+CoreTerm.Cx.posOf : String → List String → Nat → Option Nat
+CoreTerm.M : Type u_1 → Type u_1

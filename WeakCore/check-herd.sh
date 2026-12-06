@@ -33,45 +33,111 @@
 # herd7's answer and this script is what keeps that answer honest.
 #
 # litmus/aarch64-acq/ is hand-written with herd7's answer as expected.txt, the
-# same standing as aarch64-lse2 but under the stock aarch64.cat.
+# same standing as aarch64-lse2 but under the unmodified M.d aarch64.cat.
+#
+# Which model, exactly.  The AArch64 groups are checked against one fixed
+# edition of the Arm ARM's model, ArmARM-M.d, as shipped in herdtools7's
+# library (aarch64/ArmARM-M.d/), not against herd's top-level development
+# aarch64.cat: the model file is named by absolute path and its directory is
+# given with -I, so that its `include's (and the `include "aarch64.cat"' of
+# cats/aarch64-pair.cat and cats/aarch64-lse2.cat) resolve in that edition.
+# herd7 is run from a fresh empty directory, with absolute test paths, so that
+# no stray .cat file in the current directory can stand in for a library file.
+# Before anything runs, the script checks the exact `herd7 -version' string and
+# a digest over the model directory's .cat files (names and contents), and the
+# same for the top-level library the x86 models include.  There is no default
+# herd7: HERD must be set, so that a missing build fails loudly instead of
+# falling back silently to another release.  HERD may be relative or a name on
+# PATH; it is made absolute before the script changes directory.  HERDLIB is
+# unset, so that herd7's library search path is only what is named here.  To
+# check against another herd7 or edition on purpose, set the expected version,
+# the model directory and the digests explicitly (the variables below).
 #
 # Exits nonzero on any mismatch, so it is usable as a test.
 #
 # Usage:
-#   ./check-herd.sh              # all seven groups
-#   ./check-herd.sh aarch64      # just one
-#   ./check-herd.sh gen gen-x86  # re-derive the two diy7 oracles
+#   HERD=$HOME/.local/herd-master/bin/herd7 ./check-herd.sh              # all eight groups
+#   HERD=... ./check-herd.sh aarch64      # just one
+#   HERD=... ./check-herd.sh gen gen-x86  # re-derive the two diy7 oracles
 
 set -e
-# Default to a herdtools7 built from github master (see WeakMem.lean's header
-# for the revision the verdicts were last checked against); the opam release
-# is the fallback.
-if [ -z "$HERD" ] && [ -x "$HOME/.local/herd-master/bin/herd7" ]; then
-  HERD=$HOME/.local/herd-master/bin/herd7
-fi
-HERD=${HERD:-$HOME/.opam/default/bin/herd7}
-LEAN=${LEAN:-$HOME/.elan/bin/lean}
-# Where herd7's bundled .cat files live; our x86 model `include's several.
-SHARE=${SHARE:-$(dirname "$HERD")/../share/herdtools7/herd}
-
-if [ ! -x "$HERD" ]; then
-  echo "herd7 not found at $HERD; set HERD=/path/to/herd7" >&2
+# herd7 reads HERDLIB for its default library directory; the pinned -I
+# directories below take precedence over it, but leave nothing to chance.
+unset HERDLIB
+if [ -z "$HERD" ]; then
+  echo "HERD is not set; set HERD=/path/to/herd7 (no default, no fallback;" >&2
+  echo "the verdicts were last checked with herdtools7 master, see below)" >&2
   exit 1
 fi
+# Make HERD absolute (relative to the caller's directory, or found on PATH)
+# before any cd; the herd7 runs below happen in a fresh empty directory.
+h=$(command -v -- "$HERD" 2>/dev/null) || h=
+if [ -z "$h" ] || [ ! -f "$h" ] || [ ! -x "$h" ]; then
+  echo "herd7 not found at $HERD" >&2
+  exit 1
+fi
+HERD=$(cd "$(dirname -- "$h")" && pwd)/$(basename -- "$h")
+LEAN=${LEAN:-$HOME/.elan/bin/lean}
+# Pins: the exact herd7 build, and digests over the two library directories.
+EXPECT_HERD_VERSION=${EXPECT_HERD_VERSION:-"7.58+1, Rev: ad8e24e26eaaea14bf19bb40dee3ff2ce241c4ba"}
+EXPECT_MD_DIGEST=${EXPECT_MD_DIGEST:-a493815b0230e60e2dfd7192ad2f17e48b509b735297f70477c60a37484fec6f}
+EXPECT_SHARE_DIGEST=${EXPECT_SHARE_DIGEST:-cead107d9a917ea7c1d62de356915e9b830cf3a8e2a4640e1089ac3e65a7ab9c}
+v=$("$HERD" -version 2>&1 | head -1)
+if [ "$v" != "$EXPECT_HERD_VERSION" ]; then
+  echo "herd7 at $HERD reports '$v', expected '$EXPECT_HERD_VERSION'" >&2
+  exit 1
+fi
+# Where herd7's bundled .cat files live; our x86 model `include's several.
+SHARE=${SHARE:-$(dirname "$HERD")/../share/herdtools7/herd}
+# The AArch64 model edition (see the header).
+AARCH64_MODEL_DIR=${AARCH64_MODEL_DIR:-$SHARE/aarch64/ArmARM-M.d}
+for dir in "$SHARE" "$AARCH64_MODEL_DIR"; do
+  if [ ! -d "$dir" ]; then echo "herd library directory $dir not found" >&2; exit 1; fi
+done
+SHARE=$(cd "$SHARE" && pwd -P)
+MD=$(cd "$AARCH64_MODEL_DIR" && pwd -P)
 
-cd "$(dirname "$0")"
+# sha256 over "name  sha256(content)" lines of a directory's .cat files, in C order.
+catdigest() {
+  (cd "$1" && for f in $(ls ./*.cat | LC_ALL=C sort); do
+     printf '%s  %s\n' "$(basename "$f")" "$(sha256sum < "$f" | cut -d' ' -f1)"
+   done) | sha256sum | cut -d' ' -f1
+}
+
+d=$(catdigest "$MD")
+if [ "$d" != "$EXPECT_MD_DIGEST" ]; then
+  echo "AArch64 model directory $MD: .cat digest $d, expected $EXPECT_MD_DIGEST" >&2
+  exit 1
+fi
+s=$(catdigest "$SHARE")
+if [ "$s" != "$EXPECT_SHARE_DIGEST" ]; then
+  echo "herd library $SHARE: .cat digest $s, expected $EXPECT_SHARE_DIGEST" >&2
+  exit 1
+fi
+echo "herd7: $HERD ($v)"
+echo "AArch64 model: $MD/aarch64.cat (.cat digest $d)"
+echo "library: $SHARE (.cat digest $s)"
+
+ROOT=$(cd "$(dirname "$0")" && pwd -P)
 
 # Regenerate, so a stale .litmus file can never be what gets checked.
-"$LEAN" --run WeakMem.lean emit litmus
+(cd "$ROOT" && "$LEAN" --run WeakMem.lean emit litmus)
+
+# Outputs go to a fresh temporary directory; herd7 runs in an empty one below it.
+OUT=$(mktemp -d "${TMPDIR:-/tmp}/check-herd.XXXXXX")
+if [ -z "$KEEP_OUT" ]; then trap 'rm -rf "$OUT"' EXIT; else echo "outputs kept in $OUT"; fi
+mkdir "$OUT/run"
+cd "$OUT/run"
 
 status=0
 for a in ${*:-aarch64 x86_64 aarch64-pair aarch64-lse2 aarch64-wide gen gen-x86 aarch64-acq}; do
-  # aarch64 uses herd7's bundled model unchanged.  x86 does not: neither
-  # x86tso.cat nor x86tso-mixed.cat places `rmw' in its ordering relation, so
-  # both admit two concurrent swaps of one location each reading the other's
-  # value.  cats/x86tso-mixed-rmw.cat is the bundled mixed model with `rmw'
-  # added to `lob', transcribed from aarch64's `aob'; see the header comment
-  # there.  -I supplies the bundled files it includes.
+  # aarch64, gen and aarch64-acq use the Arm ARM M.d model unchanged.  x86
+  # does not: neither x86tso.cat nor x86tso-mixed.cat places `rmw' in its
+  # ordering relation, so both admit two concurrent swaps of one location each
+  # reading the other's value.  cats/x86tso-mixed-rmw.cat is the bundled mixed
+  # model with `rmw' added to `lob', transcribed from aarch64's `aob'; see the
+  # header comment there.  -I supplies the bundled files it
+  # includes.
   #
   # aarch64-pair needs both a different model and `-variant mixed'.  Stock
   # aarch64.cat decomposes a CASP into independent per-word events and lets a
@@ -79,7 +145,7 @@ for a in ${*:-aarch64 x86_64 aarch64-pair aarch64-lse2 aarch64-wide gen gen-x86 
   # that stop it.  `-variant mixed' is not optional -- herd7 rejects a pair
   # access outright without it -- and it must NOT be applied to the plain
   # `aarch64' and `gen' groups, which is the whole reason this is a separate
-  # directory.
+  # directory.  Its `include "aarch64.cat"' resolves in the M.d directory (-I).
   #
   # aarch64-lse2 is the same arrangement one step further out.  Both of
   # cats/aarch64-pair.cat's axioms are stated over `range(rmw)', so they say
@@ -110,31 +176,31 @@ for a in ${*:-aarch64 x86_64 aarch64-pair aarch64-lse2 aarch64-wide gen gen-x86 
   # The verdict is Never either way, so a run that compared only verdicts
   # would see nothing.
   case "$a" in
-    x86_64|gen-x86) model="-I $SHARE -model $PWD/cats/x86tso-mixed-rmw.cat" ;;
+    x86_64|gen-x86) model="-I $SHARE -model $ROOT/cats/x86tso-mixed-rmw.cat" ;;
     aarch64-pair)
-      model="-I $SHARE -model $PWD/cats/aarch64-pair.cat -variant mixed" ;;
+      model="-I $MD -model $ROOT/cats/aarch64-pair.cat -variant mixed" ;;
     aarch64-lse2)
-      model="-I $SHARE -model $PWD/cats/aarch64-lse2.cat -variant mixed" ;;
+      model="-I $MD -model $ROOT/cats/aarch64-lse2.cat -variant mixed" ;;
     aarch64-wide)
-      model="-I $SHARE -model $PWD/cats/aarch64-lse2.cat -variant mixed" ;;
-    *)   model="" ;;
+      model="-I $MD -model $ROOT/cats/aarch64-lse2.cat -variant mixed" ;;
+    *)   model="-I $MD -model $MD/aarch64.cat" ;;
   esac
 
   # shellcheck disable=SC2086
-  "$HERD" $model litmus/"$a"/*.litmus 2>&1 |
+  "$HERD" $model "$ROOT"/litmus/"$a"/*.litmus 2>&1 |
     awk '/^States [0-9]+$/ { s = $2 }
          /^Observation / { print $2, ($3 == "Never" ? "forbidden" : "allowed"), s }' |
-    sort > "/tmp/herd-actual-$a.txt"
-  sort "litmus/$a/expected.txt" > "/tmp/herd-expected-$a.txt"
+    sort > "$OUT/herd-actual-$a.txt"
+  sort "$ROOT/litmus/$a/expected.txt" > "$OUT/herd-expected-$a.txt"
 
-  n=$(wc -l < "/tmp/herd-expected-$a.txt")
-  if diff -u "/tmp/herd-expected-$a.txt" "/tmp/herd-actual-$a.txt" \
-       > "/tmp/herd-diff-$a.txt"; then
+  n=$(wc -l < "$OUT/herd-expected-$a.txt")
+  if diff -u "$OUT/herd-expected-$a.txt" "$OUT/herd-actual-$a.txt" \
+       > "$OUT/herd-diff-$a.txt"; then
     echo "$a: $n tests agree with herd7 (verdict and state count)"
   else
     echo "$a: MISMATCH between WeakMem.lean and herd7"
     echo "  (- expected by WeakMem.lean, + reported by herd7)"
-    sed -n '3,$p' "/tmp/herd-diff-$a.txt" | sed 's/^/  /'
+    sed -n '3,$p' "$OUT/herd-diff-$a.txt" | sed 's/^/  /'
     status=1
   fi
 done

@@ -1,0 +1,36 @@
+CoreLang.Idx : Type
+CoreLang.Proto : Type
+CoreLang.Ty : Type
+CoreTerm.Cx : Type
+CoreTerm.Cx.eqI : CoreTerm.Cx → CoreLang.Idx → CoreLang.Idx → Bool
+CoreTerm.Cx.saws : CoreTerm.Cx → List (String × CoreLang.Idx × Bool)
+CoreTerm.Cx.vars : CoreTerm.Cx → List (String × CoreLang.Ty × Bool)
+CoreTerm.M : Type u_1 → Type u_1
+CoreTerm.firstOk : {α β : Type} → (α → CoreTerm.M β) → List α → String → CoreTerm.M β
+CoreTerm.licenceOf : CoreTerm.Cx → CoreLang.Idx → String × CoreLang.Idx × Bool → CoreTerm.M (String × CoreLang.Idx)
+CoreTerm.tornLicence : CoreTerm.Cx → CoreLang.Idx → CoreTerm.M (String × CoreLang.Idx)
+  := fun cx r =>
+  have onR :=
+    List.filter
+      (fun x =>
+        match x with
+        | (w, fst, snd) =>
+          match List.find? (fun x => x.fst == w) cx.vars with
+          | some (fst, t, snd) =>
+            match CoreTerm.wordOf t with
+            | some (r', snd) => cx.eqI r r'
+            | none => false
+          | none => false)
+      cx.saws;
+  have __do_jp := fun __r =>
+    have ordered := List.filter (fun x => x.snd.snd) onR;
+    have __do_jp := fun __r => CoreTerm.firstOk (CoreTerm.licenceOf cx r) ordered "";
+    if ordered.isEmpty = true then do
+      let __r ← throw "torn read: the observation is not ordered before it (load[acq], or fence ld)"
+      __do_jp __r
+    else __do_jp ();
+  if onR.isEmpty = true then do
+    let __r ← throw "load from a region without its token, and no observation of its word"
+    __do_jp __r
+  else __do_jp ()
+CoreTerm.wordOf : CoreLang.Ty → Option (CoreLang.Idx × CoreLang.Proto)

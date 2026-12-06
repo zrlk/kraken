@@ -1,0 +1,4 @@
+scc: --arch arm: definite assignment: 3 heap slot(s) listed in a root map before they are written on every path:
+wc_bad: block entry map at 4908: heap slot -24
+wc_bad: call map at 4932: heap slot -24
+wc_bad: block entry map at 4932: heap slot -24

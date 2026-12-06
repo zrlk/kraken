@@ -29,6 +29,8 @@ No absolute address appears in this file.
 import Spike.Lib.A64HelloHMid
 import Spike.Lib.A64HelloWcHatK
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloHatA
 
 open CoreLang CoreTerm
@@ -51,6 +53,7 @@ open Spike.Lib.HelloMainPreSrc (SpawnSrcH src_spawnH)
 open Scc.Cert.Rt.A64 (Lays endOf)
 open Scc.Sem.A64 (pcOf)
 
+variable (lbs) in
 /-- **`hmid`'s named premises at one ghost with the callee's take** (`R`,
 `F`, `J1`, `tp`) inside the level `W` and its fence's extra `X` under the
 memory side `ms` at no frames, for the source `p`, the placement `lbl`, the
@@ -63,15 +66,15 @@ structure HMidPAH (L : RuntimeLayout) (W X : FragS isaLSE2) (Wc : Frag isaLSE2)
     (Cl : State → Prop) (l : WeakMem.AllocLabel) (b : Nat) (ws : List TermRun.Word) (R : Region)
     (F : MachineData → Prop) (J1 : AS → Ctl → Prop) (tp : UInt64) : Prop where
   /-- `wc_main`'s nodes inside `W` (`HMidPH.wcWf`). -/
-  wcWf : WcMainWH (fun s c => W s c []) (fun _ _ => False) L.exe L.endPc R F F (tpXa (ms []) tp) J1 (SBH l b ws)
-    (QBH l b ws)
+  wcWf : WcMainWH (fun s c => W s c []) (fun _ _ => False) L.exe L.endPc R F F (tpXa (ms []) tp) J1 (SBH lbs l b ws)
+    (QBH lbs l b ws)
   /-- The reserve's nodes inside `W` (`HMidPH.res`). -/
   res : ∀ g : Reserve.G × Ctl, g.1.ra = (L.lab ".L22_wc_main.sp3").toBitVec →
     ∀ nd, ReserveW (fun s c => W s c []) (fun _ _ => False) L.exe L.endPc (rARH R)
       (fun m => F m ∧ CallerCells R (-144) (-48) 0 m ∧ ResCtxH L.lab R
-        (rNH (tpXa (ms []) tp) L.lab J1 (SBH l b ws) (QBH l b ws) .call).J g m) ⟨g.1, 0#64, g.2⟩ nd
+        (rNH (tpXa (ms []) tp) L.lab J1 (SBH lbs l b ws) (QBH lbs l b ws) .call).J g m) ⟨g.1, 0#64, g.2⟩ nd
   /-- The second TCB's nodes inside `W` (`HMidPH.tcb`). -/
-  tcb : ∀ c0 sl me cA fr, MidG (SBH l b ws) c0 cA ∧ FrMGH J1 fr sl me →
+  tcb : ∀ c0 sl me cA fr, MidG (SBH lbs l b ws) c0 cA ∧ FrMGH J1 fr sl me →
     ∀ g : Ret0.AllocTcb.G, g.ra = (L.lab ".L22_wc_main.sp4").toBitVec →
     ∀ nd, TcbWG (fun s c => W s c []) (fun _ _ => False) L.exe L.endPc (R.callee (-144) (-192) 0)
       (fun mm => F mm ∧ CallerCells R (-144) (-192) 0 mm ∧ TcbCtxH L.lab R (wcNCH L.lab c0 sl me cA fr).J c0 g mm)
@@ -96,7 +99,7 @@ structure HMidPAH (L : RuntimeLayout) (W X : FragS isaLSE2) (Wc : Frag isaLSE2)
   /-- The callee inside `W ∧ X ∧ NoMsrAt` at the take of `r1Of` or a
   refusal (`hello_wc_mid_hatK`'s `hti`; `HelloPh.Ti2.hti_H`'s
   conclusion; wake's `HMidPA.ti`). -/
-  ti : ∀ c0 sl me cA fr, MidG (SBH l b ws) c0 cA ∧ FrMGH J1 fr sl me →
+  ti : ∀ c0 sl me cA fr, MidG (SBH lbs l b ws) c0 cA ∧ FrMGH J1 fr sl me →
     ∀ (R' : Region) (F' : MachineData → Prop), R'.OK → R'.base.toNat % 16 = 0 → R'.lo ≤ -256 →
       0 ≤ R'.hi → FStable R' F' → KStable (TakeCK (L.lab Ret0.StackTake.siteL) (r1Of L.lab) Cl) F' →
       (∀ m, F' m → F m) → R' = R.callee (-144) (-256) 0 →
@@ -116,7 +119,7 @@ structure HMidPAH (L : RuntimeLayout) (W X : FragS isaLSE2) (Wc : Frag isaLSE2)
   stack private there (the hat's late frame condition `F ∧ StackM r1Of`; the
   instance's `Wc := StackM r1Of`). -/
   wcl : ∀ s c sl me cA fr, At L.exe L.endPc R F (wcNSH L.lab c (tH L.lab) (kOf L.lab) sl me cA fr) s c →
-    SpawnSrcH l ws c → cA.toNat = b → FrMGH J1 fr sl me → StackM (r1Of L.lab) s.st.1 → W s c [] ∧ Wc s c
+    SpawnSrcH lbs l ws c → cA.toNat = b → FrMGH J1 fr sl me → StackM (r1Of L.lab) s.st.1 → W s c [] ∧ Wc s c
 
 /-- **`TakeCKS` is the callee's move** where the site's range is `rS` at
 the take's pc `a` (wake's `k1W_iff`). -/
@@ -150,16 +153,16 @@ theorem hmid_boxAH {L : RuntimeLayout} {ms0 : MemSide isaLSE2} {F0 : MachineData
     (hokb : ∀ q : Spike.Lib.A64.Alloc.Call, q.OKB ms0 L.lab → q.OKB (ms []) L.lab)
     (hg : (ms []).heap = ms0.heap ∧ (ms []).cells = ms0.cells ∧ (ms []).off = ms0.off ∧
       (ms []).units = ms0.units)
-    (hP : ∀ R F J1 t, BoxPureH L F0 n R F J1 t → G R F J1 t → HMidPAH L W X Wc ms p lbl Cl l b ws R F J1 t) :
+    (hP : ∀ R F J1 t, BoxPureH L F0 n R F J1 t → G R F J1 t → HMidPAH lbs L W X Wc ms p lbl Cl l b ws R F J1 t) :
     SegWS (fun s c fs => W s c fs ∧ X s c fs) (TakeCKS (L.lab Ret0.StackTake.siteL) Cl) p lbl ms
-      (fun s c fs => BoxMH L ms0 F0 G l b ws n s c ∧ A64.KeepUn.U (r1Of L.lab) s ∧ fs = [])
-      (CloneMidH L F0 G W Wc l b ws n) := by
+      (fun s c fs => BoxMH lbs L ms0 F0 G l b ws n s c ∧ A64.KeepUn.U (r1Of L.lab) s ∧ fs = [])
+      (CloneMidH lbs L F0 G W Wc l b ws n) := by
   have hpS : Lays L.exe SccCode.helloProg L.pfx := hp ▸ L.lays
   have hendS : L.endPc = endOf L.exe SccCode.helloProg L.pfx := by
     show endOf L.exe L.prog L.pfx = _; rw [hp]
   refine (SegWS.exists_pre (P := fun (g : Region × (MachineData → Prop) × (AS → Ctl → Prop) × UInt64) s c fs =>
     BoxPureH L F0 n g.1 g.2.1 g.2.2.1 g.2.2.2 ∧ G g.1 g.2.1 g.2.2.1 g.2.2.2 ∧
-      (At L.exe L.endPc g.1 g.2.1 (bXH ms0 L.lab g.2.2.1 l b) s c ∧ TP g.2.2.2 s) ∧ QBH l b ws l b c ∧
+      (At L.exe L.endPc g.1 g.2.1 (bXH ms0 L.lab g.2.2.1 l b) s c ∧ TP g.2.2.2 s) ∧ QBH lbs l b ws l b c ∧
       A64.KeepUn.U (r1Of L.lab) s ∧ fs = [])
     fun g => ?_).mono_pre ?_
   · obtain ⟨R, F, J1, t⟩ := g
@@ -170,7 +173,7 @@ theorem hmid_boxAH {L : RuntimeLayout} {ms0 : MemSide isaLSE2} {F0 : MachineData
     have hp' := hP R F J1 t hB hG
     obtain ⟨hR, hal, hF, hlo, hhi, hst, -, -, -⟩ := id hB
     have hfence : Spike.Lib.A64.Flow.HelloWc.WcMidWH (NoMsrW (WBH L W) (fun _ _ => False)) (fun _ _ => False)
-        L.exe L.endPc R F (fun m => F m ∧ StackM (r1Of L.lab) m) (tpXa (ms []) t) J1 (SBH l b ws) (QBH l b ws) :=
+        L.exe L.endPc R F (fun m => F m ∧ StackM (r1Of L.lab) m) (tpXa (ms []) t) J1 (SBH lbs l b ws) (QBH lbs l b ws) :=
       Spike.Lib.A64.Flow.HelloWc.WcMidWH.noMsr hpS hendS
         (Spike.Lib.A64.Flow.HelloWc.WcMidWH.antiF₂ (fun _ h => h.1)
           (Spike.Lib.A64.Flow.HelloWc.WcMidWH.mapWK
@@ -178,7 +181,7 @@ theorem hmid_boxAH {L : RuntimeLayout} {ms0 : MemSide isaLSE2} {F0 : MachineData
             (Spike.Lib.A64.Flow.HelloWc.WcMidWH.and (wcMidW_offCH hpS) (wcMidW_w1H W hp'.wcWf hp'.res hp'.tcb))))
     have hW : Spike.Lib.A64.Flow.HelloWc.WcMidWH (fun s c => (W s c [] ∧ X s c []) ∧ NoMsrAt s)
         (TakeCK (L.lab Ret0.StackTake.siteL) (r1Of L.lab) Cl) L.exe L.endPc R F
-        (fun m => F m ∧ StackM (r1Of L.lab) m) (tpXa (ms []) t) J1 (SBH l b ws) (QBH l b ws) :=
+        (fun m => F m ∧ StackM (r1Of L.lab) m) (tpXa (ms []) t) J1 (SBH lbs l b ws) (QBH lbs l b ws) :=
       Spike.Lib.A64.Flow.HelloWc.WcMidWH.mapWK (fun s c ⟨⟨hw, hc, ha⟩, hnm, _⟩ _ =>
         ⟨⟨⟨hw, hX s c hc ha⟩, hnm⟩,
           fun s' hk => hk.elim (fun h => ha (by unfold pcOf; rw [h.1])) fun h => hc (hCl s h.1)⟩) hfence

@@ -489,6 +489,7 @@ def exprNoTicket : Expr → Bool
   | .ifnull _ e₁ _ e₂ => exprNoTicket e₁ && exprNoTicket e₂
   | .parity _ _ e₁ e₂ => exprNoTicket e₁ && exprNoTicket e₂
   | .ifeq _ _ e₁ e₂ => exprNoTicket e₁ && exprNoTicket e₂
+  | .iflt _ _ _ e₁ e₂ => exprNoTicket e₁ && exprNoTicket e₂
   | .cas _ _ _ _ _ _ e₁ e₂ => exprNoTicket e₁ && exprNoTicket e₂
   | .casp _ _ _ _ _ _ _ _ e₁ e₂ => exprNoTicket e₁ && exprNoTicket e₂
   | .ret _ => true
@@ -576,6 +577,7 @@ theorem promNodupR_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Sp : Cfg �
         have hi := TermCert.arr_lt hth
         omega
     | prom i a v w hi _ _ => omega
+    | havoc i hi _ _ => omega
   refine ⟨Or.inr (TermFul.step_pwfAll hs hw), ?_⟩
   cases hs with
   | thread i hs' _ =>
@@ -624,6 +626,16 @@ theorem promNodupR_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Sp : Cfg �
         cases hc : c.ths[n]? with
         | none => simp only [TermFul.promsOf, hc, Option.map_none, Option.getD_none] at hpj; rw [hpj]; exact List.nodup_nil
         | some th0 => rw [TermFul.promsOf_some hc] at hpj; rw [hpj]; exact hn _ _ hc
+  | havoc i _ hs' _ =>
+      obtain ⟨th, th1, hth, hth1, -, -, hoth, -, -, hm⟩ := hs'.st
+      intro n th' hn'
+      by_cases hni : n = i
+      · subst hni
+        rw [hth1] at hn'; cases hn'
+        rcases hm with ⟨-, -, e⟩ | ⟨pw, nw, b, ex, rel, th'', hss, -, e⟩
+        · rw [e]; exact hn _ _ hth
+        · rw [e]; exact List.Nodup.sublist (stepStore_promSubl hss).1 (hn _ _ hth)
+      · rw [hoth n hni] at hn'; exact hn _ _ hn'
 
 theorem nsum_map_add (f g : Nat → Nat) : ∀ (l : List Nat),
     (l.map (fun n => f n + g n)).sum = (l.map f).sum + (l.map g).sum

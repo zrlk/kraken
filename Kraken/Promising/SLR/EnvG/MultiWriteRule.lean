@@ -110,7 +110,7 @@ theorem InvG.wp3 (H : LinkHyps3 A tid pl Q) {cl : Prop} {c₀ c : Config I} {r :
 with `LinkHyps3`, an instance of the generic `InvG.prepay_of_firstStoreG`
 (`RuleLink.lean`; formerly a third copy of its proof). -/
 theorem InvG.prepay_of_firstStore3 (H : LinkHyps3 A tid pl Q) {cl : Prop} {c₀ c : Config I} {r : Res}
-    {g₀ g : Ghost} (rF : Nat → Res) (t₁ : Thread I) (w : Msg) (h : InvG A tid pl Q cl c₀ r g₀)
+    {g₀ g : Ghost} (rF : Nat → Res) (t₁ : Thread I) (w : Msg) (hwd : w.dev = none) (h : InvG A tid pl Q cl c₀ r g₀)
     (he : EnvExt tid c₀ c) (hg : g₀.Le g) (ht : c.threads[tid]? = some t₁)
     (E : Erase (setRes rF tid r) g (fun _ => True) c) (hm : c.MachInv)
     (hnp : ∀ ts ∈ t₁.prom, ts ∈ g.pend → ts ∈ g₀.pend) (tree : EvTree I.State) (hex : I.exec t₁.st = some tree)
@@ -128,7 +128,7 @@ theorem InvG.prepay_of_firstStore3 (H : LinkHyps3 A tid pl Q) {cl : Prop} {c₀ 
         ∀ x, reachB r' g' x b → reachB r g x b) :=
   InvG.prepay_of_firstStoreG H.valid
     (fun st σ tree hQ hex => H.link (TreeJLive.storeOk A tid pl I.State) st σ tree hQ hex (fun _ _ _ => trivial))
-    rF t₁ w h he hg ht E hm hnp tree hex hsh hFS
+    rF t₁ w hwd h he hg ht E hm hnp tree hex hsh hFS
 
 /-- **`prepay`** for phase-3 code: phase-2 and phase-3 trees fulfil no
 promise with a live release; phase-1 trees as in `InvG.prepay`. -/
@@ -146,13 +146,14 @@ theorem InvG.prepay3 (H : LinkHyps3 A tid pl Q) {cl : Prop} {c₀ c : Config I} 
       (∀ b, b ≤ c.mem.last → ∀ ρ x, reachB ρ g' x b → reachB ρ g x b) ∧
       (∀ b, b ≤ c.mem.last → (∀ t, c.threads[tid]? = some t → max t.views.vwNew t.views.vCAP ≤ b) →
         ∀ x, reachB r' g' x b → reachB r g x b) := by
+  have hwd : w.dev = none := Thread.RelFulfilsLive.dev_none (m := { w with tid }) hrel (Memory.get?_append_last _ _)
   obtain ⟨tree, hex, hrfl⟩ := hrel
   have hsh : Phase1Shape A tree ∨ Phase2Shape A tree ∨ Phase3Shape A tree := by
     obtain ⟨σ, t₀, hC₀, hQ₀⟩ := h
     obtain ⟨hst, -⟩ := hC₀.transport he hg ht hnp E
     exact H.shape _ _ (hst ▸ hQ₀) tree hex
   rcases hsh with hsh | hsh | hsh
-  · exact InvG.prepay_of_firstStore3 H rF t₁ w h he hg ht E hm hnp tree hex hsh
+  · exact InvG.prepay_of_firstStore3 H rF t₁ w hwd h he hg ht E hm hnp tree hex hsh
       (relFulfilsLive_firstStore (List.mem_append_right _ (List.mem_singleton_self _)) (Memory.get?_append_last _ _)
         tree _ rfl rfl hsh hrfl)
   · exact absurd hrfl (NoRelWrite.not_relFulfilsLive tree _ hsh.2)

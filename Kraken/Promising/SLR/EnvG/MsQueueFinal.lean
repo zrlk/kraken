@@ -100,7 +100,7 @@ variable {P : Params} {rF : Nat → Res} {g : Ghost} {TT : Nat → Prop} {c : Co
 /-- **Every non-initial message of a queue word has an id-`0` slot in
 `form`.** -/
 theorem msg_form (E : Erase rF g TT c) (hW : GW P g) {x : Loc} (hx : P.IsQ x)
-    (htot : (total rF g c).acq x 0 = 1) {V : Time} {v : Val} {w : Nat} (hV : c.mem.get? V = some ⟨x, v, w⟩) :
+    (htot : (total rF g c).acq x 0 = 1) {V : Time} {v : Val} {w : Nat} {d : Option DevTag} (hV : c.mem.get? V = some ⟨x, v, w, d⟩) :
     ∃ s ∈ g.u, s.key = (x, V) ∧ (P.IsN x → BitVec.setWidth 64 v = P.n1 ∧ NodeFrozen P s.res V) ∧
       (¬ P.IsN x → BitVec.setWidth 64 v = P.n1 ∨ Prov P c.mem V v) := by
   have hrd : c.mem.read? (x, V).1 (x, V).2 = some v := read?_of_get? hV
@@ -125,7 +125,7 @@ theorem link_val (E : Erase rF g TT c) (hW : GW P g) (hi : InitV c.mem P) {x : L
     · exact absurd hi.dn hz
     · exact absurd hi.nn hz
   · obtain ⟨wm, hg, hl, hv⟩ := get?_of_read? hb hr
-    have hg' : c.mem.get? b = some ⟨x, z, wm.tid⟩ := by rw [hg, ← hl, ← hv]
+    have hg' : c.mem.get? b = some ⟨x, z, wm.tid, wm.dev⟩ := by rw [hg, ← hl, ← hv]
     obtain ⟨s, hs, hk, h1, -⟩ := msg_form E hW (isQ_of_isN P hx) htot hg'
     obtain ⟨h2, h3⟩ := h1 hx
     exact ⟨h2, s, hs, hk, h3⟩
@@ -161,7 +161,7 @@ theorem hd_vals (E : Erase rF g TT c) (hW : GW P g) (hL : QLocs P) (hi : InitV c
       · exact .inl hi.head
       · exact .inl hi.tail
     obtain ⟨wm, hg, hl, hv⟩ := get?_of_read? hV hr
-    have hg' : c.mem.get? V = some ⟨x, y, wm.tid⟩ := by rw [hg, ← hl, ← hv]
+    have hg' : c.mem.get? V = some ⟨x, y, wm.tid, wm.dev⟩ := by rw [hg, ← hl, ← hv]
     obtain ⟨s, -, -, -, h2⟩ := msg_form E hW hxq (htot x hxq) hg'
     rcases h2 hxn with h | ⟨hnz, x', a, y', b, y'', hx', ha, hr', hb, hr'', hyy⟩
     · exact .inr h

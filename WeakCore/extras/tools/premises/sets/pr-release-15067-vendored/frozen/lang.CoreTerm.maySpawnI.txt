@@ -1,0 +1,5 @@
+CoreTerm.Decl : Type
+CoreTerm.Prog : Type
+CoreTerm.maySpawnI : CoreTerm.Prog → String → Bool
+  := fun p f => (CoreTerm.spawnSet p (List.length p)).contains f
+CoreTerm.spawnSet : CoreTerm.Prog → Nat → List String

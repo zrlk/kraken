@@ -24,6 +24,8 @@ import Spike.Lib.A64HelloMainPost
 import Spike.Lib.A64HelloSegEndRa
 import Spike.Lib.A64HelloCloneSegD
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloCloneSeg
 
 open CoreLang CoreTerm
@@ -57,7 +59,7 @@ example : (⟨4096#64, -144, 48⟩ : Region).OK := ⟨by decide, by decide⟩
 theorem cloneSegH_of_mid {L : RuntimeLayout} {F0 : MachineData → Prop} {lbl1 : Spike.Lib.A64Consumer.Lbl}
     {lr : WeakMem.AllocLabel} {W : FragS isaLSE2} {Wc : Frag isaLSE2} {l : WeakMem.AllocLabel} {b n : Nat}
     {ws : List TermRun.Word} {s : State} {c : Ctl} {fs : List TermRun.Frame}
-    (hbd : L.stacksA.toNat + 32768 < 2 ^ 64) (h : CloneMidH L F0 (GJ1RH L lbl1 lr) W Wc l b ws n s c fs) :
+    (hbd : L.stacksA.toNat + 32768 < 2 ^ 64) (h : CloneMidH lbs L F0 (GJ1RH L lbl1 lr) W Wc l b ws n s c fs) :
     CloneSegH L L.endPc s c := by
   obtain ⟨-, -, -, R, F, J1, t, sl, me, cA, fr, ⟨hROK, hal, -, hRlo, -, hbase, -, -⟩, hG, hFr, -, -, hAt, hRb, -⟩ :=
     h

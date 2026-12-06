@@ -1,0 +1,7 @@
+-- A sum type in a signature: refused by scc's fragment check, reported
+-- at the name of the block in this file.
+def pick(x : Int + Int) : Int =
+  ret 0
+
+def main(u : Unit) : Int =
+  ret 0

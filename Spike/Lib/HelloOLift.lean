@@ -19,6 +19,8 @@ import Spike.Lib.HelloVPreC
 import Spike.Lib.HelloVFlag
 import Spike.Lib.HelloVBuf
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloOLift
 
 open CoreLang CoreTerm
@@ -57,10 +59,11 @@ theorem congr (O : Pre1T arch Λ B asm E R1 Ab Ac p) (h : ∀ d s, R1 d s ↔ R2
 
 end Pre1T
 
+variable (lbs) in
 /-- **hello's source conjuncts before the spawn** (the slot `X` of
 `R1OH`). -/
 def XH (d : Cfg) (s : TermRun.Cfg) : Prop :=
-  NoObs d s ∧ VPreH s ∧ VPreCH s ∧ VFlagH s ∧ VBufR s
+  NoObs d s ∧ VPreH lbs s ∧ VPreCH lbs s ∧ VFlagH lbs s ∧ VBufR lbs s
 
 variable {arch : WeakMem.Arch} {Λ : Scc.Sem.Layout} {B : Budget} {asm : String} {E : Entry}
   {Ab Ac : State → Prop} {D : ODataH}
@@ -70,7 +73,7 @@ variable {arch : WeakMem.Arch} {Λ : Scc.Sem.Layout} {B : Budget} {asm : String}
 theorem liftH {R1 : Cfg → TermRun.Cfg → Prop} (O : Pre1T arch Λ B asm E R1 Ab Ac helloSrc)
     (hw : ∀ (d : Cfg) (s : TermRun.Cfg) (tid : Nat) (t : Thread isaLSE2), R1 d s → d.2.exited = none →
       d.1.threads[tid]? = some t → abi.atSys t.st = true → ∀ buf n, Kernel.callOf abi t ≠ some (.write 1 buf n)) :
-    Pre1T arch Λ B asm E (fun d s => R1 d s ∧ XH d s) Ab Ac helloSrc :=
+    Pre1T arch Λ B asm E (fun d s => R1 d s ∧ XH Spike.Lib.HelloSrc.helloLbs d s) Ab Ac helloSrc :=
   Pre1T.congr (pre1T_vbufR (pre1T_vflagH (pre1T_vpreCH (pre1T_vpreH
     (Spike.Lib.HelloNoObs.Pre1T.noObsH O hw)))))
     fun _ _ => ⟨fun ⟨⟨⟨⟨⟨hR, hN⟩, hV⟩, hC⟩, hF⟩, hB⟩ => ⟨hR, hN, hV, hC, hF, hB⟩,
@@ -79,13 +82,13 @@ theorem liftH {R1 : Cfg → TermRun.Cfg → Prop} (O : Pre1T arch Λ B asm E R1 
 /-- **`Pre1T` at one entry with the source conjuncts**: `hello_O_at` at
 `X := XH`, lifter `liftH`. -/
 theorem hello_O_X (h : OPremH arch Λ B asm E Ab Ac D) :
-    Pre1T arch Λ B asm E (R1OH arch Λ ((target (kernel 2) E).marks asm Λ) D XH) Ab Ac helloSrc :=
+    Pre1T arch Λ B asm E (R1OH arch Λ ((target (kernel 2) E).marks asm Λ) D (XH Spike.Lib.HelloSrc.helloLbs)) Ab Ac helloSrc :=
   hello_O_at h liftH
 
 /-- **`O` at every admissible entry with the source conjuncts.** -/
 theorem hello_O_XE {D : Entry → ODataH} (h : ∀ E : Entry, E.Ok Λ → OPremH arch Λ B asm E Ab Ac (D E)) :
     ∀ E : Entry, E.Ok Λ →
-      Pre1T arch Λ B asm E (R1OH arch Λ ((target (kernel 2) E).marks asm Λ) (D E) XH) Ab Ac helloSrc :=
+      Pre1T arch Λ B asm E (R1OH arch Λ ((target (kernel 2) E).marks asm Λ) (D E) (XH Spike.Lib.HelloSrc.helloLbs)) Ab Ac helloSrc :=
   fun E hE => hello_O_X (h E hE)
 
 /-- info: 'Spike.Lib.HelloOLift.hello_O_X' depends on axioms: [propext, Classical.choice, Quot.sound] -/

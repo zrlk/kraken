@@ -23,24 +23,28 @@ namespace TermInit
 open CoreLang CoreTerm CoreTyping TermRun TermSound TermStep TermCut TermSys TermMain TermScope TermTv TermMem
 open WeakMem (Memory Ts AllocLabel Address Msg)
 
-/-- The empty global environment of program `p`. -/
-def Eg0 (p : Prog) : GEnv := { prog := p }
+/-- The empty global environment of program `p`, with the start's device range `[lo, lo + n)` and
+register→device map `dv` (none by default). -/
+def Eg0 (p : Prog) (lo n : Nat := 0) (dv : Nat → Option Nat := fun _ => none) (gw : Option (Nat → Nat → Bool → Prop) := none) : GEnv :=
+  { prog := p, devLo := lo, nDev := n, devOf := dv, wal := gw }
 
 /-- No label seen. -/
 def S0 : AllocLabel → Prop := fun _ => False
 
-@[simp] theorem Eg0_sto (p : Prog) (l : AllocLabel) : (Eg0 p).sto l = none := rfl
-@[simp] theorem Eg0_ini (p : Prog) (l : AllocLabel) : (Eg0 p).ini l = 0 := rfl
-@[simp] theorem Eg0_rini (p : Prog) (l : AllocLabel) : (Eg0 p).rini l = 0 := rfl
-@[simp] theorem Eg0_pfr (p : Prog) (l : AllocLabel) : (Eg0 p).pfr l = none := rfl
-@[simp] theorem Eg0_box (p : Prog) (l : AllocLabel) : (Eg0 p).box l = none := rfl
-@[simp] theorem Eg0_fpOf (p : Prog) (i : Nat) : (Eg0 p).fpOf i = [] := rfl
-@[simp] theorem Eg0_prog (p : Prog) : (Eg0 p).prog = p := rfl
+@[simp] theorem Eg0_sto (p : Prog) {lo n : Nat} {dv : Nat → Option Nat} {gw : Option (Nat → Nat → Bool → Prop)} (l : AllocLabel) : (Eg0 p lo n dv gw).sto l = none := rfl
+@[simp] theorem Eg0_ini (p : Prog) {lo n : Nat} {dv : Nat → Option Nat} {gw : Option (Nat → Nat → Bool → Prop)} (l : AllocLabel) : (Eg0 p lo n dv gw).ini l = 0 := rfl
+@[simp] theorem Eg0_rini (p : Prog) {lo n : Nat} {dv : Nat → Option Nat} {gw : Option (Nat → Nat → Bool → Prop)} (l : AllocLabel) : (Eg0 p lo n dv gw).rini l = 0 := rfl
+@[simp] theorem Eg0_pfr (p : Prog) {lo n : Nat} {dv : Nat → Option Nat} {gw : Option (Nat → Nat → Bool → Prop)} (l : AllocLabel) : (Eg0 p lo n dv gw).pfr l = none := rfl
+@[simp] theorem Eg0_box (p : Prog) {lo n : Nat} {dv : Nat → Option Nat} {gw : Option (Nat → Nat → Bool → Prop)} (l : AllocLabel) : (Eg0 p lo n dv gw).box l = none := rfl
+@[simp] theorem Eg0_fpOf (p : Prog) {lo n : Nat} {dv : Nat → Option Nat} {gw : Option (Nat → Nat → Bool → Prop)} (i : Nat) : (Eg0 p lo n dv gw).fpOf i = [] := rfl
+@[simp] theorem Eg0_prog (p : Prog) {lo n : Nat} {dv : Nat → Option Nat} {gw : Option (Nat → Nat → Bool → Prop)} : (Eg0 p lo n dv gw).prog = p := rfl
 
-@[simp] theorem cutSto_Eg0 (p : Prog) (i : Nat) (l : AllocLabel) : cutSto (Eg0 p) i l = none := by
+@[simp] theorem cutSto_Eg0 (p : Prog) {lo n : Nat} {dv : Nat → Option Nat} {gw : Option (Nat → Nat → Bool → Prop)} (i : Nat) (l : AllocLabel) :
+    cutSto (Eg0 p lo n dv gw) i l = none := by
   simp [cutSto, GEnv.InCut, Eg0]
 
-theorem cut_sto (p : Prog) (i : Nat) (S : AllocLabel → Prop) (l : AllocLabel) : (Cut (Eg0 p) i S).sto l = none :=
+theorem cut_sto (p : Prog) {lo n : Nat} {dv : Nat → Option Nat} {gw : Option (Nat → Nat → Bool → Prop)} (i : Nat) (S : AllocLabel → Prop) (l : AllocLabel) :
+    (Cut (Eg0 p lo n dv gw) i S).sto l = none :=
   cutSto_Eg0 p i l
 
 /-- **The entry frame of thread `i`**: typed, with a resource-free frame, at
@@ -48,44 +52,59 @@ the empty cut, and clean for opened type packages (`DyFr`: by the checker's scan
 neither the term nor any callee reached through its hidden type arguments allocates
 at a hidden type that could be a type-test target, and its index-closed type
 arguments at non-hidden positions agree with the frame's witnesses). -/
-def EntryOK (p : Prog) (i : Nat) (th : TTh) : Prop :=
-  ∃ (ρ : Nat → Nat) (cx : Cx), TypedK p (Cut (Eg0 p) i S0) cx th.term ∧ TvOK cx ∧
-    FInvR ρ (Cut (Eg0 p) i S0) th.σs (ResumeR p [] .zero) cx th.env .zero ∧
-    DyFr p annNew (progTgts p) (Cut (Eg0 p) i S0) th.σs th.term
+def EntryOK (p : Prog) (i : Nat) (th : TTh) (lo n : Nat := 0) (dv : Nat → Option Nat := fun _ => none)
+    (gw : Option (Nat → Nat → Bool → Prop) := none) : Prop :=
+  ∃ (ρ : Nat → Nat) (cx : Cx), TypedK p (Cut (Eg0 p lo n dv gw) i S0) cx th.term ∧ TvOK cx ∧
+    FInvR ρ (Cut (Eg0 p lo n dv gw) i S0) th.σs (ResumeR p [] .zero) cx th.env .zero ∧
+    DyFr p annNew (progTgts p) (Cut (Eg0 p lo n dv gw) i S0) th.σs th.term
 
 /-- **The standard initial configuration**: empty memory, the box fence on,
 and every thread at an entry frame with no promises, no allocation records, an empty stack and no
-writes. -/
-structure InitShape (p : Prog) (c0 : Cfg) : Prop where
+writes; `dv` is the start's register→device map (`Eg0`'s `devOf`). -/
+structure InitShapeD (p : Prog) (c0 : Cfg) (dv : Nat → Option Nat) (gw : Option (Nat → Nat → Bool → Prop) := none) : Prop where
   mem : c0.mem = #[]
   pairs : c0.pairs = []
   bf : c0.boxFence = true
   thr : ∀ (i : Nat) (th : TTh), c0.ths[i]? = some th →
-    th.promises = [] ∧ th.stack = [] ∧ th.vs.vWr = 0 ∧ EntryOK p i th
+    th.promises = [] ∧ th.stack = [] ∧ th.vs.vWr = 0 ∧ EntryOK p i th c0.devLo c0.nDev dv gw
   /-- (seenFacts at the start) zero scalar views, and argument words with zero view and read
   timestamp (e.g. `cst`): `TermViewInv.viewInv_init`; at the spawn shape `vs0_spawn`/`spawn0_vs0`. -/
   vs0 : ∀ (i : Nat) (th : TTh), c0.ths[i]? = some th →
     th.vs.vRd = 0 ∧ th.vs.vCtrl = 0 ∧ th.vs.vPreBase = 0 ∧ th.vs.vRelSt = 0 ∧
       th.vs.coh = (fun _ => 0) ∧
       ∀ e ∈ th.env, ∀ w ∈ e.2.2, w.view = 0 ∧ w.rts = 0
-  /-- (D-B `LblSto` at the start) no argument word is a location. -/
+  /-- (D-B `LblSto` at the start) no argument word is a location, but a code reference (a label below
+  `p.length`, S2) or a device handle. -/
   envNoLoc : ∀ (i : Nat) (th : TTh), c0.ths[i]? = some th →
-    ∀ e ∈ th.env, ∀ w ∈ e.2.2, ∀ (a : WeakMem.Address) (g : Nat), w.val ≠ .loc a g
+    ∀ e ∈ th.env, ∀ w ∈ e.2.2, ∀ (a : WeakMem.Address) (g : Nat), w.val = .loc a g →
+      a.label < p.length ∨ (c0.devLo ≤ a.label ∧ a.label < c0.devLo + c0.nDev)
   /-- (E2, stage 1) no start thread has a `ThreadId` box yet. -/
   tid0 : ∀ (i : Nat) (th : TTh), c0.ths[i]? = some th → th.tidLbl = none
   /-- No start thread has an allocation record yet. -/
   tys0 : ∀ (i : Nat) (th : TTh), c0.ths[i]? = some th → th.tys = []
+  /-- the code labels `[0, p.length)` lie below the label base. -/
+  codeBase : p.length ≤ c0.lbase
+  /-- (Dev) every register names a device label of the start's range. -/
+  devIn : ∀ r v, dv r = some v → c0.devLo ≤ v ∧ v < c0.devLo + c0.nDev
+  /-- (Dev) the device range lies above the code labels and below the fresh labels (so no code value is also
+  a device reference). -/
+  devBase : c0.nDev = 0 ∨ (p.length ≤ c0.devLo ∧ c0.devLo + c0.nDev ≤ c0.lbase)
+
+/-- The standard initial configuration with no registers. -/
+abbrev InitShape (p : Prog) (c0 : Cfg) : Prop := InitShapeD p c0 (fun _ => none)
 
 
-theorem memInv_init {g : G} {p : Prog} {i : Nat} {th : TTh} (hp : th.promises = []) :
-    MemInv g (Cut (Eg0 p) i S0) (stOf #[] [] th) := by
+theorem memInv_init {g : G} {p : Prog} {lo n : Nat} {dv : Nat → Option Nat} {gw : Option (Nat → Nat → Bool → Prop)} {i : Nat} {th : TTh}
+    (hp : th.promises = []) (hd : n = 0 ∨ lo + n ≤ g.lbase) (hcb : p.length ≤ g.lbase) :
+    MemInv g (Cut (Eg0 p lo n dv gw) i S0) (stOf #[] [] th) := by
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   all_goals (simp_all [stOf, MemOKP, OwnOKSF, PromLt, FreshLP, PrivCoh, SeenLE, OwnHidP, PubDefP, OwnPubV, PubInv, SeenOwn,
     Inh, PubCpl, PubMem, PubPair, PubLive, BoxInv, BoxTopP, PromOK, cutSto_Eg0, S0, Cut])
+  all_goals first | exact hd | exact hcb
 
 
-theorem memHeldOn_init {Q : AllocLabel → Prop} {p : Prog} {i : Nat} {S : AllocLabel → Prop} {s : St} :
-    MemHeldOn Q (Cut (Eg0 p) i S) s .zero :=
+theorem memHeldOn_init {Q : AllocLabel → Prop} {p : Prog} {lo n : Nat} {dv : Nat → Option Nat} {gw : Option (Nat → Nat → Bool → Prop)} {i : Nat}
+    {S : AllocLabel → Prop} {s : St} : MemHeldOn Q (Cut (Eg0 p lo n dv gw) i S) s .zero :=
   ⟨[], fun _ => .zero, List.nodup_nil, (fun l c _ h => by simp [Cut] at h), (fun _ h => by simp at h), rfl,
     (fun _ h => by simp at h)⟩
 
@@ -121,14 +140,14 @@ theorem thSum_zero (N : Nat) {f : Nat → Res} (hf : ∀ i, f i = .zero) : thSum
 /-- **`SysInvW` at the standard initial configuration** (S11), with the
 empty global environment and zero totals, holdings and credits. -/
 theorem sysInvW_init {p : Prog} {k : Promises.Knobs} {arch : WeakMem.Arch} {Init : Res} {MintOK : Res → Prop}
-    {c0 : Cfg} (hs : InitShape p c0) (hM : MintOK .zero) :
-    SysInvW p k arch Init MintOK c0 (Eg0 p) (fun _ => .zero) (fun _ => .zero) .zero (fun _ _ => .zero)
+    {c0 : Cfg} {dv : Nat → Option Nat} {gw : Option (Nat → Nat → Bool → Prop)} (hs : InitShapeD p c0 dv gw) (hM : MintOK .zero) :
+    SysInvW p k arch Init MintOK c0 (Eg0 p c0.devLo c0.nDev dv gw) (fun _ => .zero) (fun _ => .zero) .zero (fun _ _ => .zero)
       (fun _ _ => .zero) := by
   have hpr : ∀ (i : Nat) (th : TTh), c0.ths[i]? = some th → th.promises = [] := fun i th h => (hs.thr i th h).1
   refine ⟨?thr, ?held, ?clo, ?cmg, ?shty, ?proms, ?fpok, ?fresh, ?bal, ?tok, ?wd, ?own, hs.bf, ?boxtop, ?disj, ?fpfree,
-    ?plt, ?vwr, ?frle, fun _ => Nat.le_refl _, ?bnamed, ?freshU⟩
+    ?plt, ?vwr, ?frle, fun _ => Nat.le_refl _, ?bnamed, ?freshU, ⟨hs.codeBase, fun _ _ => ⟨rfl, rfl⟩⟩, ⟨rfl, rfl⟩, hs.devIn, fun _ _ => ⟨rfl, rfl, rfl, rfl⟩⟩
   case freshU =>
-    intro q j _ _
+    intro q j _
     refine ⟨⟨rfl, rfl, rfl, rfl, fun t m hm _ => ?_⟩, fun n _ => ?_, rfl⟩
     · rw [hs.mem] at hm; simp at hm
     · rw [pSumAt_init hpr]; rfl
@@ -141,13 +160,14 @@ theorem sysInvW_init {p : Prog} {k : Promises.Knobs} {arch : WeakMem.Arch} {Init
   case thr =>
     intro i th hth
     obtain ⟨hp, hst, hv, ρ, cx, hT, htv, hFI, hD⟩ := hs.thr i th hth
-    have hE : EnvOK p (Cut (Eg0 p) i S0) := ⟨rfl, Coh_CE (Cut (Eg0 p) i S0), CohR_CE (Cut (Eg0 p) i S0)⟩
-    refine ⟨S0, ⟨ρ, Cut (Eg0 p) i S0, cx, .zero, .zero, rfl, hE, hT, htv, by rw [hst]; exact hFI,
-      Res.add_zero _, fun _ _ h => (by rw [hst] at h; cases h), hD⟩, ⟨ρ, Cut (Eg0 p) i S0, cx, rfl, hE, hT, htv, by rw [hst]; exact ⟨hFI.1, (fun _ _ h => by cases h), hD⟩⟩, ?_,
+    have hE : EnvOK p (Cut (Eg0 p c0.devLo c0.nDev dv gw) i S0) :=
+      ⟨rfl, Coh_CE (Cut (Eg0 p c0.devLo c0.nDev dv gw) i S0), CohR_CE (Cut (Eg0 p c0.devLo c0.nDev dv gw) i S0), devFree_cut (fun _ _ => ⟨rfl, rfl, rfl, rfl⟩) i S0⟩
+    refine ⟨S0, ⟨ρ, Cut (Eg0 p c0.devLo c0.nDev dv gw) i S0, cx, .zero, .zero, rfl, hE, hT, htv, by rw [hst]; exact hFI,
+      Res.add_zero _, fun _ _ h => (by rw [hst] at h; cases h), hD⟩, ⟨ρ, Cut (Eg0 p c0.devLo c0.nDev dv gw) i S0, cx, rfl, hE, hT, htv, by rw [hst]; exact ⟨hFI.1, (fun _ _ h => by cases h), hD⟩⟩, ?_,
       memHeldOn_init, memHeldOn_init, ?_⟩
     · show MemInv _ _ (stOf c0.mem c0.pairs th)
       rw [hs.mem, hs.pairs]
-      exact memInv_init hp
+      exact memInv_init hp (hs.devBase.imp id And.right) hs.codeBase
     · intro t ht
       simp [stOf, hp] at ht
   case held =>
@@ -278,14 +298,14 @@ theorem checkW_tail_of {p : Prog} {cx : Cx} {f : String} {is : List String} {a :
 `ws : t`: the checker accepts the entry in the context `a : t` (any return
 type `r`), the context's types are in scope (`TvOK`), and the argument is a
 resource-free value of `t` at the empty cut, laid out at `t`. -/
-theorem entryOK_of {p : Prog} {i : Nat} {th : TTh} {f : String} {ts : List Ty} {t r : Ty} {ws : List Word}
+theorem entryOK_of {p : Prog} {i : Nat} {lo n : Nat} {dv : Nat → Option Nat} {gw : Option (Nat → Nat → Bool → Prop)} {th : TTh} {f : String} {ts : List Ty} {t r : Ty} {ws : List Word}
     (hterm : th.term = .tail f [] (.var "a") ts) (henv : th.env = [("a", t, ws)]) (hσ : th.σs = [])
     (hchk : check p { vars := [("a", t, true)], ret := r } (.tail f [] (.var "a") ts) = .ok ())
     (htv : TvOK { vars := [("a", t, true)], ret := r })
-    (hv : VRR (fun _ => 0) (Cut (Eg0 p) i S0) t (shp t) ws .zero) (hlay : Lay [] t t ws)
+    (hv : VRR (fun _ => 0) (Cut (Eg0 p lo n dv gw) i S0) t (shp t) ws .zero) (hlay : Lay [] t t ws)
     (hts : ts.all TermScope.argOK = true) (hwt : TermScope.wrapOK t = true) :
-    EntryOK p i th := by
-  have hRL : RLink (Cut (Eg0 p) i S0) := RLink_of (Coh_CE (Cut (Eg0 p) i S0)) (CohR_CE (Cut (Eg0 p) i S0))
+    EntryOK p i th lo n dv gw := by
+  have hRL : RLink (Cut (Eg0 p lo n dv gw) i S0) := RLink_of (Coh_CE (Cut (Eg0 p lo n dv gw) i S0)) (CohR_CE (Cut (Eg0 p lo n dv gw) i S0))
   have hfind : ∀ x e, ([("a", t, true)] : List (String × Ty × Bool)).find? (·.1 == x) = some e →
       x = "a" ∧ e = ("a", t, true) := by
     intro x e h

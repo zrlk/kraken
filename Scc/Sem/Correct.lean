@@ -222,20 +222,42 @@ general map (`Obj.slots`) is M2's. -/
 def wordAddr (lbl : WeakMem.AllocLabel → Option Nat) (a : WeakMem.Address) : Option Nat :=
   (lbl a.label).map (· + 8 * a.offset)
 
+/-- **An address tint**: `T x v` says target word `v` is an admissible form
+of the reference word `x` (an object's mapped address plus its tag). A
+collector that keeps metadata bits in references (colours) admits more than
+one form of a reference; with no collector the only form is the word itself
+(`Tint.exact`). -/
+abbrev Tint := Nat → Nat → Prop
+
+/-- The tint with no metadata bits: `v` is `x`. -/
+abbrev Tint.exact : Tint := fun x v => v = x
+
+/-- **The reference representation**: target word `v` represents the source
+reference `loc a tag` under the label placement `lbl` and the tint `T`: the
+tag is below `8` (words being 8-aligned) and `v` is a `T`-form of the mapped
+address of `a` plus the tag. `ValRep` uses it with `Tint.exact`. -/
+def RefRep (T : Tint) (lbl : WeakMem.AllocLabel → Option Nat) (a : WeakMem.Address) (tag v : Nat) : Prop :=
+  tag < 8 ∧ ∃ x, wordAddr lbl a = some x ∧ T (x + tag) v
+
 /-- **The value representation**: target word `v` represents source value
-`x` under the label placement `lbl`.
+`x` under the label placement `lbl` and the tint `T`.
 
 * `undef`: any word.
 * `num n`: the word `n`, which must be below `2^64` (a larger source `Int`
   has no representation: the target aborts first).
 * `loc a tag`: the mapped address of `a` plus the tag (a pointer's low bits;
-  `tag < 8`, words being 8-aligned).
+  `tag < 8`, words being 8-aligned), up to the tint (`RefRep T`).
 * `null`: `0`. -/
-def ValRep (lbl : WeakMem.AllocLabel → Option Nat) : WeakMem.Val → Nat → Prop
+def ValRepT (T : Tint) (lbl : WeakMem.AllocLabel → Option Nat) : WeakMem.Val → Nat → Prop
   | .undef, _ => True
   | .num n, v => n < 2 ^ 64 ∧ v = n
-  | .loc a tag, v => tag < 8 ∧ ∃ x, wordAddr lbl a = some x ∧ v = x + tag
+  | .loc a tag, v => RefRep T lbl a tag v
   | .null, v => v = 0
+
+/-- **The value representation with no collector**: `ValRepT` at the exact
+tint, the word being exactly the mapped address plus the tag. A statement
+that must hold under a collector's tint uses `ValRepT T` instead. -/
+abbrev ValRep : (WeakMem.AllocLabel → Option Nat) → WeakMem.Val → Nat → Prop := ValRepT Tint.exact
 
 /-- The 8-byte Kraken location of a target word address. -/
 def wordLoc (a : Nat) : Kraken.Promising.Loc := ⟨BitVec.ofNat 64 a, 8⟩
@@ -262,10 +284,10 @@ theorem wordAt_of_read {mem : Kraken.Promising.Memory} {a k' : Nat} {v : Kraken.
 
 -- A 16-byte message at 64 holds the word 3 at 64 (low half) and 5 at 72
 -- (high half), nothing at 80; an 8-byte message is read as itself.
-#guard wordAt { init := [], msgs := #[⟨⟨64, 16⟩, BitVec.ofNat 128 (5 * 2 ^ 64 + 3), 0⟩] } 64 1 == some 3 &&
-  wordAt { init := [], msgs := #[⟨⟨64, 16⟩, BitVec.ofNat 128 (5 * 2 ^ 64 + 3), 0⟩] } 72 1 == some 5 &&
-  wordAt { init := [], msgs := #[⟨⟨64, 16⟩, BitVec.ofNat 128 (5 * 2 ^ 64 + 3), 0⟩] } 80 1 == none &&
-  wordAt { init := [], msgs := #[⟨wordLoc 64, 7, 0⟩] } 64 1 == some 7
+#guard wordAt { init := [], msgs := #[⟨⟨64, 16⟩, BitVec.ofNat 128 (5 * 2 ^ 64 + 3), 0, none⟩] } 64 1 == some 3 &&
+  wordAt { init := [], msgs := #[⟨⟨64, 16⟩, BitVec.ofNat 128 (5 * 2 ^ 64 + 3), 0, none⟩] } 72 1 == some 5 &&
+  wordAt { init := [], msgs := #[⟨⟨64, 16⟩, BitVec.ofNat 128 (5 * 2 ^ 64 + 3), 0, none⟩] } 80 1 == none &&
+  wordAt { init := [], msgs := #[⟨wordLoc 64, 7, 0, none⟩] } 64 1 == some 7
 
 /-! ## The budget `B` -/
 
@@ -296,7 +318,7 @@ def allocCount (s : TermRun.Cfg) : Nat := (s.ths.toList.map (·.nalloc)).sum
 
 /-- The number of thread-id boxes: the threads whose `ThreadId` box is
 allocated (`tidLbl` set: the start's own box, a spawned thread's, or the one
-`current` allocates on first use). Each such box was counted by an
+`current()` allocates on first use). Each such box was counted by an
 allocation counter (`nalloc`) but has no target heap object: the target's
 thread ids live in the thread control blocks (`Λ.pinned`). -/
 def boxCount (s : TermRun.Cfg) : Nat := s.ths.toList.countP (·.tidLbl.isSome)
@@ -376,7 +398,7 @@ def opAts : CoreTerm.Op → List CoreTerm.At
   | .atom a | .inl _ a | .inr _ a | .new a _ | .fold a _ | .publish a | .intoRgn _ a | .newBuf a _
   | .fld _ a | .load _ a | .pack a _ _ | .packT a _ _ | .call _ _ a _ | .borrow _ a | .endBorrow a
   | .nameI a | .bit1 _ a | .freeze a | .cvt _ _ a | .toInt a | .asLanes _ _ a | .fop1 _ a
-  | .ldp _ a _ _ | .spawn _ a _ _ | .spawnI _ _ a _ _ | .ext _ a | .isTy a _ => [a]
+  | .ldp _ a _ _ | .tcall _ _ _ a _ _ | .ext _ a | .isTy a _ => [a]
   | .pair a b | .add a b | .sub a b | .idx a b | .xchg a b | .callc a b | .rem a b | .loadAt a b
   | .bits _ a b | .band a b | .loadAtF a b _ | .fop _ a b | .fcmp _ a b | .lane a b | .ldl a b
   | .mkWord _ _ a b | .claim a b | .fetch _ _ _ a b | .mkEPair _ _ a b | .mkTicket _ _ _ a b => [a, b]
@@ -384,6 +406,7 @@ def opAts : CoreTerm.Op → List CoreTerm.At
   | .ldlw a b c | .mkWord2 _ _ a b c => [a, b, c]
   | .stlw a b c d | .stp _ a b c d => [a, b, c, d]
   | .store _ a v tok => [a, v] ++ tok.toList
+  | .devNew hd len _ => hd :: len.toList
   | .null _ _ | .fence _ | .validate _ | .fnptr _ | .zero _ => []
 
 /-- The variables an operation reads: its atoms', and `validate`'s. -/
@@ -396,8 +419,8 @@ def opVars (op : CoreTerm.Op) : List String :=
 them. A construct's name is removed exactly in the scope where the runtime
 pushes it on the environment (`TermRun.tstep`), as in WeakCore's
 `TermScope.freeB` (`Scc/Sem/Scope.lean`, `mem_exprFv`): `unpack`'s index, the region of
-`region`/`openPub` and `parity`'s `k` bind no variable, and `cas`/`casp`
-bind `t` in `ok` only. -/
+`region`/`openPub` and `parity`'s `k` bind no variable, `iflt` binds `x` in both
+branches, and `cas`/`casp` bind `t` in `ok` only. -/
 def exprFv : CoreTerm.Expr → List String
   | .let_ x op e => opVars op ++ (exprFv e).filter (· != x)
   | .split a x y e => atVars a ++ (exprFv e).filter (fun z => z != x && z != y)
@@ -409,6 +432,7 @@ def exprFv : CoreTerm.Expr → List String
   | .ifnull a e₁ x e₂ => atVars a ++ exprFv e₁ ++ (exprFv e₂).filter (· != x)
   | .parity a _ e₁ e₂ => atVars a ++ exprFv e₁ ++ exprFv e₂
   | .ifeq a b e₁ e₂ => atVars a ++ atVars b ++ exprFv e₁ ++ exprFv e₂
+  | .iflt a b x e₁ e₂ => atVars a ++ atVars b ++ (exprFv e₁).filter (· != x) ++ (exprFv e₂).filter (· != x)
   | .cas _ _ w e v t ok fail => atVars w ++ atVars e ++ atVars v ++ (exprFv ok).filter (· != t) ++ exprFv fail
   | .casp _ _ w e0 e1 v0 v1 t ok fail =>
     atVars w ++ atVars e0 ++ atVars e1 ++ atVars v0 ++ atVars v1 ++ (exprFv ok).filter (· != t) ++ exprFv fail
@@ -430,18 +454,19 @@ continuation's, less the variable the callee's result is bound to. -/
 def frameFv (th : TermRun.TTh) : List (List String) :=
   exprFv th.term :: th.stack.map fun f => (exprFv f.body).filter (· != f.x)
 
-/-- A term followed down through `let`, `split` and both arms of `ifeq`:
+/-- A term followed down through `let`, `split` and both arms of `ifeq` and `iflt`:
 the term itself and every term a thread running it reaches without a call
 or a return (`TermRun.tstep` continues a `let` and a `split` with the body,
-an `ifeq` with one arm). Any other constructor is a leaf, but a `ret` leaf is
-left out: the models return only ``, which reads no variable (`env_total`
-asks nothing of it), and a `ret ` is not the extern's own (any block may
-return ``). Used only on the two bodies of `externModelTerms`, built from
+an `ifeq` or an `iflt` with one arm). Any other constructor is a leaf, but a `ret` leaf is
+left out: the models return only `()`, which reads no variable (`env_total`
+asks nothing of it), and a `ret ()` is not the extern's own (any block may
+return `()`). Used only on the two bodies of `externModelTerms`, built from
 these constructors, `ret` and `tail`. -/
 def modelTerms : CoreTerm.Expr → List CoreTerm.Expr
   | e@(.let_ _ _ b) => e :: modelTerms b
   | e@(.split _ _ _ b) => e :: modelTerms b
   | e@(.ifeq _ _ y n) => e :: (modelTerms y ++ modelTerms n)
+  | e@(.iflt _ _ _ y n) => e :: (modelTerms y ++ modelTerms n)
   | .ret _ => []
   | e => [e]
 
@@ -449,7 +474,7 @@ def modelTerms : CoreTerm.Expr → List CoreTerm.Expr
 bodies, `Scc.Frontend.printBody` (`print{m}`, on an owned or a published
 slice), `Scc.Frontend.printLBody` and `Scc.Frontend.printLPubBody` (its loop
 `printL{i, d}` on an owned or a published slice, which `Frontend.externOf`
-fixes textually, `declIs`), less their `ret ` leaves. A thread running the extern is at
+fixes textually, `declIs`), less their `ret ()` leaves. A thread running the extern is at
 one of these terms until it returns: a `tail` to `printL` enters
 `printLBody`, the `emit` step continues with the `let`'s body, and neither
 body calls. The list is closed: another extern's model is
@@ -538,8 +563,15 @@ def WordPlace.places {Reg : Type} : WordPlace Reg → List (Place Reg)
   | .loc b (.imm _) => [b]
   | .imm _ => []
 
+/-- **The base representation** of a locative: target word `vb` is the base
+of label `l` (a reference word with offset and tag `0`), under the tint `T`.
+The tint is not read yet: a locative base is exact until a collector's tint
+is switched on. -/
+def RefBase (_T : Tint) (lbl : WeakMem.AllocLabel → Option Nat) (l : WeakMem.AllocLabel) (vb : Nat) : Prop :=
+  lbl l = some vb
+
 /-- **The locative representation**: target words `vb` (base) and `vo`
-(offset word) represent source value `x`.
+(offset word) represent source value `x`, under the tint `T`.
 
 * `undef`: any pair.
 * `loc a 0`: `vb` is the base of `a`'s label (its scalar word 0, `Witness.lbl`)
@@ -547,12 +579,93 @@ def WordPlace.places {Reg : Type} : WordPlace Reg → List (Place Reg)
   of `Obj.offWord`, the trace half being 0 in the scalar-only scope of
   `wordAddr`.
 * Every other value is not represented by a pair: a locative with a
-  non-zero tag (a locative carries no tag bits), and `num`, `null`. -/
-def LocRep (lbl : WeakMem.AllocLabel → Option Nat) : WeakMem.Val → Nat → Nat → Prop
+  non-zero tag (a locative carries no tag bits), and `num`, `null`.
+
+The tint is not read yet: `RefBase` ignores it, so `LocRepT T` is `LocRep`
+for every `T` until `RefBase` reads its tint. -/
+def LocRepT (T : Tint) (lbl : WeakMem.AllocLabel → Option Nat) : WeakMem.Val → Nat → Nat → Prop
   | .undef, _, _ => True
-  | .loc a tag, vb, vo => tag = 0 ∧ lbl a.label = some vb ∧ vo = 8 * a.offset
+  | .loc a tag, vb, vo => tag = 0 ∧ RefBase T lbl a.label vb ∧ vo = 8 * a.offset
   | .num _, _, _ => False
   | .null, _, _ => False
+
+/-- **The locative representation with no collector**: `LocRepT` at the
+exact tint. A statement that must hold under a collector's tint uses
+`LocRepT T` instead. -/
+abbrev LocRep : (WeakMem.AllocLabel → Option Nat) → WeakMem.Val → Nat → Nat → Prop := LocRepT Tint.exact
+
+/-- The seam changes nothing: `ValRep` and `LocRep` at `Tint.exact` are, by
+definition, the representations before `RefRep`/`RefBase`. -/
+example (lbl : WeakMem.AllocLabel → Option Nat) (a : WeakMem.Address) (g v : Nat) :
+    ValRep lbl (.loc a g) v ↔ (g < 8 ∧ ∃ x, wordAddr lbl a = some x ∧ v = x + g) := Iff.rfl
+example (lbl : WeakMem.AllocLabel → Option Nat) (a : WeakMem.Address) (g vb vo : Nat) :
+    LocRep lbl (.loc a g) vb vo ↔ (g = 0 ∧ lbl a.label = some vb ∧ vo = 8 * a.offset) := Iff.rfl
+
+/-! ### The reference representation's interface
+
+Proofs use only these lemmas; `RefRep` and `RefBase` are sealed below
+(`irreducible`, and `tools/refrep_gate.py` refuses `unfold`/`simp [RefRep]`
+outside this file). Sites that read `v = x` out of a representation
+(`RefRep.exact_iff`, `RefBase.exact_iff`, and `RefRep.addr` or
+`RefRep.ne_zero` at `Tint.exact`, an `abbrev` whose `v = x` is visible) stop
+compiling when `ValRep`'s tint is no longer `Tint.exact`. Sites that build one
+with `RefRep.intro … rfl` may keep compiling, and stay valid, under any tint
+that admits the plain address. So the sites to revisit when a collector's tint
+is switched on are found by searching for these lemma names, not by the
+compiler alone. -/
+
+/-- A reference word from its mapped address, under any tint that admits it. -/
+theorem RefRep.intro {T : Tint} {lbl : WeakMem.AllocLabel → Option Nat} {a : WeakMem.Address} {tag x v : Nat}
+    (ht : tag < 8) (hx : wordAddr lbl a = some x) (hT : T (x + tag) v) : RefRep T lbl a tag v :=
+  ⟨ht, x, hx, hT⟩
+
+/-- The tag of a represented reference is below 8. -/
+theorem RefRep.tag_lt {T : Tint} {lbl : WeakMem.AllocLabel → Option Nat} {a : WeakMem.Address} {tag v : Nat}
+    (h : RefRep T lbl a tag v) : tag < 8 := h.1
+
+/-- A represented reference is to a placed address, and the word is a tinted
+form of it. -/
+theorem RefRep.addr {T : Tint} {lbl : WeakMem.AllocLabel → Option Nat} {a : WeakMem.Address} {tag v : Nat}
+    (h : RefRep T lbl a tag v) : ∃ x, wordAddr lbl a = some x ∧ T (x + tag) v := h.2
+
+/-- Placing more labels keeps a reference's representation. -/
+theorem RefRep.mono {T : Tint} {lbl lbl' : WeakMem.AllocLabel → Option Nat}
+    (hl : ∀ l b, lbl l = some b → lbl' l = some b) {a : WeakMem.Address} {tag v : Nat}
+    (h : RefRep T lbl a tag v) : RefRep T lbl' a tag v := by
+  obtain ⟨ht, x, hx, hT⟩ := h
+  refine ⟨ht, x, ?_, hT⟩
+  simp only [wordAddr, Option.map_eq_some_iff] at hx ⊢
+  obtain ⟨b, hb, rfl⟩ := hx
+  exact ⟨b, hl _ _ hb, rfl⟩
+
+/-- A tint that never maps a positive address to `0` keeps references off the
+null word, when every placed base is positive. -/
+theorem RefRep.ne_zero {T : Tint} (hT : ∀ x v, 0 < x → T x v → v ≠ 0) {lbl : WeakMem.AllocLabel → Option Nat}
+    (hpos : ∀ l b, lbl l = some b → 0 < b) {a : WeakMem.Address} {tag v : Nat}
+    (h : RefRep T lbl a tag v) : v ≠ 0 := by
+  obtain ⟨-, x, hx, hTx⟩ := h
+  simp only [wordAddr, Option.map_eq_some_iff] at hx
+  obtain ⟨b, hb, rfl⟩ := hx
+  exact hT _ _ (by have := hpos _ _ hb; omega) hTx
+
+/-- **The exact representation** (no collector): the word is the mapped
+address plus the tag. The direct way to read the address exactly. -/
+theorem RefRep.exact_iff {lbl : WeakMem.AllocLabel → Option Nat} {a : WeakMem.Address} {tag v : Nat} :
+    RefRep Tint.exact lbl a tag v ↔ tag < 8 ∧ ∃ x, wordAddr lbl a = some x ∧ v = x + tag := Iff.rfl
+
+/-- The base of a label, under any tint (phantom for now). -/
+theorem RefBase.intro {T : Tint} {lbl : WeakMem.AllocLabel → Option Nat} {l : WeakMem.AllocLabel} {vb : Nat}
+    (h : lbl l = some vb) : RefBase T lbl l vb := h
+
+theorem RefBase.mono {T : Tint} {lbl lbl' : WeakMem.AllocLabel → Option Nat}
+    (hl : ∀ l b, lbl l = some b → lbl' l = some b) {l : WeakMem.AllocLabel} {vb : Nat}
+    (h : RefBase T lbl l vb) : RefBase T lbl' l vb := hl _ _ h
+
+/-- **The exact base**: the word is the label's base. -/
+theorem RefBase.exact_iff {lbl : WeakMem.AllocLabel → Option Nat} {l : WeakMem.AllocLabel} {vb : Nat} :
+    RefBase Tint.exact lbl l vb ↔ lbl l = some vb := Iff.rfl
+
+attribute [irreducible] RefRep RefBase
 
 /-- **The word representation at a word place**: a single place holds a
 word `ValRep` relates; a pair holds a base and offset word `LocRep` relates;
@@ -1155,7 +1268,7 @@ WeakCore's token-soundness theorems quantify over) holds of a source
 configuration related to each reachable target configuration. -/
 theorem transfer_stepsX {p : CoreTerm.Prog} {k : Promises.Knobs} {arch : WeakMem.Arch} {cap : Nat}
     {init : TermRun.Cfg → Prop} (h : Sim T (SrcSem.ofSpawn p k arch cap init) Λ B asm)
-    {P : TermRun.Cfg → Prop} (hP : ∀ c0 c, init c0 → TermSpawnStep.StepsX p k arch cap c0 c → P c)
+    {P : TermRun.Cfg → Prop} (hP : ∀ c0 c, init c0 → TermSpawnStep.StepsX p k arch c0 c → P c)
     {t0 t : T.M.Cfg} {tr : List Ev} (h0 : T.load asm Λ = some t0) (hr : T.M.Run (T.marks asm Λ) t0 tr t) :
     ∃ s, h.R t s ∧ P s ∧ ∃ w : Witness T.M, Components T.M Λ w t s :=
   h.transfer (Inv := P) (fun _ _ ⟨c0, hi, hrun⟩ => hP c0 _ hi (SrcSem.ofSpawn_run_stepsX hrun)) h0 hr

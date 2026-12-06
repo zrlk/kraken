@@ -1,0 +1,7 @@
+CoreLang.Idx : Type
+CoreLang.Idx.lower : Nat → CoreLang.Idx → CoreLang.Idx
+CoreLang.Idx.mentions : Nat → CoreLang.Idx → Bool
+CoreTerm.Cx.lowN : Nat → CoreLang.Idx → Option CoreLang.Idx
+  := fun d r =>
+  if ((List.range d).any fun x => CoreLang.Idx.mentions x r) = true then none
+  else some (List.foldl (fun i x => CoreLang.Idx.lower 0 i) r (List.range d))

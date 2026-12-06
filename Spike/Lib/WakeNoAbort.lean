@@ -18,6 +18,8 @@ import Spike.Lib.WakeW1Compat
 import Spike.Lib.WakePostAb
 import Spike.Lib.WakePreTi
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeNoAbort
 
 open Kraken.Promising Kraken.Promising.AArch64 Scc.Sem Scc.Sem.A64 Scc.Sem.Kernel
@@ -89,7 +91,7 @@ theorem post_noAbort {μ : Marks} (hlive : WakeM0.LiveK Q)
 
 /-- **The worker makes no `exit_group` call** (`WCompat.sysOk` at
 `WCompat.pt1`): `post_noAbort`'s `hsys1`. -/
-theorem sys1_of {D : WSide Q.ι} {μ' : Marks} {arch : WeakMem.Arch} (hC : WCompat Q D μ' Λ arch) :
+theorem sys1_of {D : WSide Q.ι} {μ' : Marks} {arch : WeakMem.Arch} (hC : WCompat lbs Q D μ' Λ arch) :
     ∀ w tm sm t1 s1, Q.PT1 w tm sm t1 s1 → abi.atSys t1.st = true → ∀ call,
       callOf abi t1 = some call → ∀ v, call ≠ .exitGroup v := by
   intro w tm sm t1 s1 h ha call hc v

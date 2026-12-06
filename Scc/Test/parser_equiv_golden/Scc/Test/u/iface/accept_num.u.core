@@ -1,0 +1,11 @@
+-- sce: from Scc/Test/u/iface/accept_num.u
+def inc(x : Int) : Int =
+  let «%0» = x + 1
+  ret «%0»
+
+def dbl(x : Int) : Int =
+  let «%0» = x + x
+  ret «%0»
+
+def main(u : Unit) : Int =
+  tail inc(41)

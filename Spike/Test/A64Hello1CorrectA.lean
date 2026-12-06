@@ -70,7 +70,7 @@ open Scc.Cert.Link in
 /-- **`hello1.w` is correct on AArch64** (`Correct` over the canonical
 target at its text, the budget's heap cells the arena's), given the
 remaining obligations (the module docstring lists them by owner). -/
-theorem hello1_correctKA {P : SrcSem.SrcParams} {p : Prog} {B : Budget} (hB : B.cells = ar.cells)
+theorem hello1_correctKA {lbs : Nat} {P : SrcSem.SrcParams} {p : Prog} {B : Budget} (hB : B.cells = ar.cells)
     {rd : TermRun.Word → Prop} {G : Loc → Val → Prop} {own : OwnS} {code : String → Option Nat} {lsize : Lsize}
     {name : WeakMem.AllocLabel → String} {rS : Range} {Tk : State → Prop} {a : Int64}
     {W0 inv0 : FragS isaLSE2} {W1 inv1 : WeakMem.AllocLabel → Nat → Nat → FragS isaLSE2} {Dt Ab : State → Prop}
@@ -79,7 +79,7 @@ theorem hello1_correctKA {P : SrcSem.SrcParams} {p : Prog} {B : Budget} (hB : B.
     (himg : imageOk hello1Λ hello1Secs code = true) (hss : Scc.Sem.StaticSyms hello1Λ hello1Secs code lsize name)
     (hload : ∃ t0, T.load hello1Asm hello1Λ = some t0)
     (hst : inv0 (threadAt Entry.linux hello1Λ.code.lo hello1Prog (loadSyms hello1Λ hello1Secs.rodata)) c0 [])
-    (hfr0 : Spike.Lib.AllocInv.FreshInv hello1Λ.static (s0 P.cap).lbase (s0 P.cap).n 0 0)
+    (hfr0 : Spike.Lib.AllocInv.FreshInv hello1Λ.static (s0 lbs).lbase (s0 lbs).n 0 0)
     (htk0 : ¬ Tk (threadAt Entry.linux hello1Λ.code.lo hello1Prog (loadSyms hello1Λ hello1Secs.rodata)))
     (hown0 : ∀ t0, T.load hello1Asm hello1Λ = some t0 →
       OwnInit (own (threadAt Entry.linux hello1Λ.code.lo hello1Prog (loadSyms hello1Λ hello1Secs.rodata)) [])
@@ -87,7 +87,7 @@ theorem hello1_correctKA {P : SrcSem.SrcParams} {p : Prog} {B : Budget} (hB : B.
     (hG0 : ∀ t0, T.load hello1Asm hello1Λ = some t0 → MemInv G t0.1.mem)
     (hGpl : ∀ a v, hello1Λ.heap.contains a ∨ hello1Λ.data.contains a → G (wordLoc a) v)
     -- the source parameters
-    (hP : P.hooks = SrcSem.SrcHooks.none) (hinit : P.init (s0 P.cap)) (hrd : ∀ w, rd w)
+    (hP : P.hooks = SrcSem.SrcHooks.none) (hinit : P.init (s0 lbs)) (hrd : ∀ w, rd w)
     -- the producer: the post-allocation family, the pre-allocation segment, the per-pair facts
     (h1 : ∀ l b n, hello1Λ.static l = none → AllocLand ar.heap ar.cells b n →
       SegInvS (W1 l b n) (TakeK a rS) p (upd hello1Λ.static l b)
@@ -128,7 +128,7 @@ open Spike.Test.A64Hello1Load in
 the heap and `.data`) and the load's code labels, with `himg`, `hss`,
 `hload`, `hfr0`, `htk0`, `hown0`, `hG0`, `hGpl` from
 `Spike/Test/A64Hello1Load.lean`. -/
-theorem hello1_correctKL {P : SrcSem.SrcParams} {p : Prog} {B : Budget} (hB : B.cells = ar.cells)
+theorem hello1_correctKL {lbs : Nat} {P : SrcSem.SrcParams} {p : Prog} {B : Budget} (hB : B.cells = ar.cells)
     {rd : TermRun.Word → Prop} {Fix : List (Nat × Val)} {lsize : Lsize} {rS : Range} {a : Int64}
     {W0 inv0 : FragS isaLSE2} {W1 inv1 : WeakMem.AllocLabel → Nat → Nat → FragS isaLSE2} {Dt Ab : State → Prop}
     -- the parse equations (the trust boundary) and the loaded thread in `inv0`
@@ -137,7 +137,7 @@ theorem hello1_correctKL {P : SrcSem.SrcParams} {p : Prog} {B : Budget} (hB : B.
     -- the value invariant's fixed words
     (hFix : ∀ a w, (a, w) ∈ Fix → a < 2 ^ 64 ∧ ¬ hello1Λ.heap.contains a ∧ ¬ hello1Λ.data.contains a)
     -- the source parameters
-    (hP : P.hooks = SrcSem.SrcHooks.none) (hinit : P.init (s0 P.cap)) (hrd : ∀ w, rd w)
+    (hP : P.hooks = SrcSem.SrcHooks.none) (hinit : P.init (s0 lbs)) (hrd : ∀ w, rd w)
     -- the producer: the post-allocation family, the pre-allocation segment, the per-pair facts
     (h1 : ∀ l b n, hello1Λ.static l = none → AllocLand ar.heap ar.cells b n →
       SegInvS (W1 l b n) (TakeK a rS) p (upd hello1Λ.static l b)

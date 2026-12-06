@@ -1,0 +1,23 @@
+CoreLang.Mode : Type
+CoreLang.Ty : Type
+CoreLang.Ty.loc : CoreLang.Mode → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.mu : CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.ptr : CoreLang.Mode → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.ptrOpt : CoreLang.Mode → CoreLang.Ty → CoreLang.Ty
+CoreTerm.Cx : Type
+CoreTerm.unfold1 : CoreLang.Ty → CoreLang.Ty
+CoreTyping.FoldOK : CoreTerm.Cx → CoreLang.Ty → CoreLang.Ty → Prop
+  | CoreTyping.FoldOK.ptr : ∀ {cx : CoreTerm.Cx} {μ ν : CoreLang.Mode} {u s : CoreLang.Ty},
+  CoreTyping.MEq cx 0 μ ν →
+    CoreTyping.TyEqS cx 0 u (CoreTerm.unfold1 s.mu) →
+      CoreTyping.FoldOK cx (CoreLang.Ty.ptr μ u) (CoreLang.Ty.ptr ν s.mu)
+  | CoreTyping.FoldOK.ptrOpt : ∀ {cx : CoreTerm.Cx} {μ ν : CoreLang.Mode} {u s : CoreLang.Ty},
+  CoreTyping.MEq cx 0 μ ν →
+    CoreTyping.TyEqS cx 0 u (CoreTerm.unfold1 s.mu) →
+      CoreTyping.FoldOK cx (CoreLang.Ty.ptrOpt μ u) (CoreLang.Ty.ptrOpt ν s.mu)
+  | CoreTyping.FoldOK.loc : ∀ {cx : CoreTerm.Cx} {μ ν : CoreLang.Mode} {u s : CoreLang.Ty},
+  CoreTyping.MEq cx 0 μ ν →
+    CoreTyping.TyEqS cx 0 u (CoreTerm.unfold1 s.mu) →
+      CoreTyping.FoldOK cx (CoreLang.Ty.loc μ u) (CoreLang.Ty.loc ν s.mu)
+CoreTyping.MEq : CoreTerm.Cx → Nat → CoreLang.Mode → CoreLang.Mode → Prop
+CoreTyping.TyEqS : CoreTerm.Cx → Nat → CoreLang.Ty → CoreLang.Ty → Prop

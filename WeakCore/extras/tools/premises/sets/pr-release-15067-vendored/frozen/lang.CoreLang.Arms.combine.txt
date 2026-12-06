@@ -1,0 +1,12 @@
+CoreLang.Arms : Type
+CoreLang.Arms.combine : CoreLang.Arms → CoreLang.Arms → CoreLang.Arms
+  := fun a b =>
+  { ptrs := a.ptrs + b.ptrs, units := a.units + b.units, wide := a.wide + b.wide,
+    maxW := do
+      let x ← a.maxW
+      let y ← b.maxW
+      pure (max x y) }
+CoreLang.Arms.maxW : CoreLang.Arms → Option Nat
+CoreLang.Arms.ptrs : CoreLang.Arms → Nat
+CoreLang.Arms.units : CoreLang.Arms → Nat
+CoreLang.Arms.wide : CoreLang.Arms → Nat

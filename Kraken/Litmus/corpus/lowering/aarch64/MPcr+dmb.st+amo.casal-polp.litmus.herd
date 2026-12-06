@@ -1,0 +1,11 @@
+Test MPcr+dmb.st+amo.casal-polp Allowed
+States 3
+1:X0=0; 1:X4=0;
+1:X0=0; 1:X4=1;
+1:X0=1; 1:X4=1;
+No
+Witnesses
+Positive: 0 Negative: 6
+Condition exists (1:X0=1 /\ 1:X4=0)
+Observation MPcr+dmb.st+amo.casal-polp Never 0 6
+

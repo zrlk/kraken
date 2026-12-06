@@ -136,10 +136,16 @@ theorem inst_c2 {c : FnCtx} {k : Nat} {i : Scc.IR.Inst} (hi : InstC2 i) {code : 
   | load d a =>
     simp only [Spike.Lib.LowerShape.xchgLoad, FnCtx.inst, pure_bind] at h
     obtain ⟨l1, h1, h⟩ := ok_bind h
-    obtain ⟨l3, h3, h⟩ := ok_bind h
-    ok_fin h
-    exact PieceD.ofPlain (((getReg_plain h1).append (plainLoad_plain _ _)).append (setReg_plain h3))
-      (by simp [getReg_ne h1])
+    split at h
+    · -- a device register: the load, then `dsb ld`
+      obtain ⟨l3, h3, h⟩ := ok_bind h
+      ok_fin h
+      exact PieceD.ofPlain (((getReg_plain h1).append ((plainLoad_plain _ _).append
+        (PlainI.single _ rfl))).append (setReg_plain h3)) (by simp [getReg_ne h1])
+    · obtain ⟨l3, h3, h⟩ := ok_bind h
+      ok_fin h
+      exact PieceD.ofPlain (((getReg_plain h1).append (plainLoad_plain _ _)).append (setReg_plain h3))
+        (by simp [getReg_ne h1])
   | store a w =>
     simp only [Spike.Lib.LowerShape.xchgStore, FnCtx.inst, pure_bind] at h
     obtain ⟨l1, h1, h⟩ := ok_bind h

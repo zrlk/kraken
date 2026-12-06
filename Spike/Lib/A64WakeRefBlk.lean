@@ -20,6 +20,8 @@ import Spike.Lib.A64WakeRefAb
 import Spike.Lib.A64WakeRefPh
 import Spike.Lib.A64WakeWfN
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeRefStub
 
 open Kraken Kraken.Promising Kraken.Promising.AArch64 Scc.Sem Scc.Sem.A64
@@ -93,8 +95,8 @@ nine from `.sp6 + 56` (`hpc`), `ownG` `own2b … 0` where its run ends
 (`hlast`). -/
 theorem blk1 (hpa : textProgram SccCertificate.asm = .ok o.prog)
     (hwp : textProgram SccCertificate.asm = .ok wakeProg) (hlo0 : Λ0.code.lo = lo) {l : WeakMem.AllocLabel}
-    {b n : Nat} (hl : Spike.Lib.WakeLoadT.L0T (Ly).Λ l = none) {R : Region} {m0 : MachineData} {cP : Spike.Lib.Ctl}
-    {cA mT : BitVec 64} (hpre : Pre hp i l b R cP cA mT) {nd : ND} {blk : List Directive} {lb : Label} {k : Nat}
+    {b n : Nat} (hl : Spike.Lib.WakeLoadT.L0T lbs (Ly).Λ l = none) {R : Region} {m0 : MachineData} {cP : Spike.Lib.Ctl}
+    {cA mT : BitVec 64} (hpre : Pre lbs hp i l b R cP cA mT) {nd : ND} {blk : List Directive} {lb : Label} {k : Nat}
     (hb : Scc.Cert.Rt.A64.blockAt wakeProg lb k blk = true) (he : (Ly).lab lb + Int64.ofNat (4 * k) = nd.pc)
     (hok : Spike.Lib.A64.Flow.okBlk (-80) 0 nd.o blk = true)
     (hcls : (blk.all fun d => (Spike.Lib.A64.Flow.classify d).isSome) = true)
@@ -116,7 +118,7 @@ theorem blk1 (hpa : textProgram SccCertificate.asm = .ok o.prog)
       (arun (Ly).lab blk ⟨nd.pc, nd.o, σ⟩).σ → s.st = (m, (arun (Ly).lab blk ⟨nd.pc, nd.o, σ⟩).pc) →
         (∀ X, codeOf lo wakeProg ".L21_wc_main.sp6" = some X → ∃ q < 9, pcOf s = X + 56 + 4 * q) ∨
         (pcOf s = ((Ly).lab "scc_rt_abort").toBitVec.toNat ∧ Spike.Lib.A64.WakePh.x30At (Ly) ".L21_wc_main.sp11" s)) :
-    BlkW (W1X hp i E Dt Ctx ls0 l b n) (K1W hp i E) (Ly).exe (endR hp i) R (DFrame R m0) nd blk := by
+    BlkW (W1X lbs hp i E Dt Ctx ls0 l b n) (K1W hp i E) (Ly).exe (endR hp i) R (DFrame R m0) nd blk := by
   obtain ⟨hsrc, hcA, hmT, hR, hal, hlo', hhi, -⟩ := hpre
   have hprog := Spike.Lib.WakeSrcCtl.prog_W hp i hpa hwp
   have hlo := Spike.Lib.A64.WakePh.StartPlaceLy.hlo_W hp i hlo0
@@ -177,7 +179,7 @@ theorem blk1 (hpa : textProgram SccCertificate.asm = .ok o.prog)
   have hI2 := Spike.Lib.A64.WakePh.instOk2bP hprog hlo aN (rS := ⟨0, 0⟩) hsite
   have hW := Spike.Lib.A64.WakeWf.blkW_wf (ar := WakeOD.arW hp i) (p := Spike.Lib.WakeT1.wakeSrc)
     (Cl := WakeOD.ClW hp i) (Ctx := fun _ _ _ => False)
-    (lsize := Spike.Lib.A64ConsumerA.updN (Spike.Lib.WakeLoadT.ls0T ls0) l n) (fs := [])
+    (lsize := Spike.Lib.A64ConsumerA.updN (Spike.Lib.WakeLoadT.ls0T lbs ls0) l n) (fs := [])
     (Spike.Lib.A64.WakePh.CalWf.blkW_dt (Dt := Dt) hst)
     (Spike.Lib.A64.WakeWf.blkW_dispAbI hI2 (hprog ▸ hb) he hok hR hal (by omega) (by omega)
       ⟨by decide, by omega, by omega⟩ hphb hnr (Spike.Lib.A64.WakeWf.dChkAW_sound hlab hchk)
@@ -217,7 +219,7 @@ theorem blk1 (hpa : textProgram SccCertificate.asm = .ok o.prog)
 address; `l` not a static label (`hl`). -/
 theorem refBlk (hpa : textProgram SccCertificate.asm = .ok o.prog)
     (hwp : textProgram SccCertificate.asm = .ok wakeProg) (hlo0 : Λ0.code.lo = lo) {l : WeakMem.AllocLabel}
-    {b n : Nat} (hl : Spike.Lib.WakeLoadT.L0T (Ly).Λ l = none) : RefBlk hp i E Dt Ctx ls0 l b n := by
+    {b n : Nat} (hl : Spike.Lib.WakeLoadT.L0T lbs (Ly).Λ l = none) : RefBlk lbs hp i E Dt Ctx ls0 l b n := by
   intro R m0 cP cA mT hpre
   have hlab := Spike.Lib.WakeOAb.hlab_W hp i hpa hwp hlo0
   have hΛ := Spike.Lib.PlaceW.abortLbl_of_placeW (Spike.Lib.PlaceW.link i hp)

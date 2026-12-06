@@ -40,6 +40,8 @@ import Spike.Lib.X64HelloClonePreH
 import Spike.Lib.X64SpawnFlag
 import Spike.Lib.X64HelloSelfClone
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloHPre
 
 open CoreLang CoreTerm
@@ -102,18 +104,18 @@ variable {ι : Type} {arch : WeakMem.Arch} {R1 : Cfg → TermRun.Cfg → Prop} {
 /-- **`HPreH` at hello's pre-spawn relation** (see the module doc). -/
 theorem hpre_ofH {μ : Marks} {Dd : ODataH} {r1c : Range}
     /- `R1` is the pre-spawn relation with its source conjuncts -/
-    (hR1 : ∀ d s, R1 d s → R1OH arch Λ μ Dd XH d s)
+    (hR1 : ∀ d s, R1 d s → R1OH arch Λ μ Dd (XH lbs) d s)
     /- the record's ranges are the data's and the clone's -/
     (hr0 : ∀ w, r0 w = Dd.r0) (hr1 : ∀ w, r1 w = r1c)
     (hwf : Λ.WF)
     /- the clone's facts at the pre-spawn segment's end -/
     (hCl : ∀ d s th stack tls r (th0 : TermRun.TTh) (lbl : WeakMem.AllocLabel → Option Nat)
       (lsize : WeakMem.AllocLabel → Nat) (ts : Nat → Option Nat) (hd : Option (Nat × TermRun.Word)),
-      SpawnPrem (helloQ arch R1 ι SR cT cS pT Pa G passT M D r0 r1) Λ asm E 0 d s th stack tls r →
+      SpawnPrem (helloQ lbs arch R1 ι SR cT cS pT Pa G passT M D r0 r1) Λ asm E 0 d s th stack tls r →
       d.1.threads = #[th] → s.ths = #[th0] → th0.σs = [] → th0.promises = [] →
       IH Dd lbl lsize th.st ⟨th0.term, th0.env, hd⟩ th0.stack →
       HeldOk2 Λ Dd.r0 Dd.r1 th.st d.2.held → Inv1 Λ lbl lsize ts th d.1.mem s.mem →
-      ∃ X : State → Prop, ClonePreH Λ Dd.r0 r1c X lbl d s)
+      ∃ X : State → Prop, ClonePreH lbs Λ Dd.r0 r1c X lbl d s)
     /- (the instance) the record at the clone, given the clone's facts:
     the memory relation at the spawn, `c`'s word placed and its label
     holding a word, the source memory nonempty (`WakeOkW.okW_of_clone`'s);
@@ -127,7 +129,7 @@ theorem hpre_ofH {μ : Marks} {Dd : ODataH} {r1c : Range}
       (∃ ts, MemRelP Λ lbl lsize ts d.1.mem s'.mem [] [] []) → (∃ cA, ValRep lbl (.loc ⟨l, 0⟩ 0) cA) →
       0 < lsize l → 0 < s'.mem.size → (∃ b0, lbl lb = some b0) → 2 ≤ lsize lb →
       (∃ (s : TermRun.Cfg) (th0 : TermRun.TTh) (hd : Option (Nat × TermRun.Word)) (ws : List TermRun.Word),
-        X64HelloVBuf.VBufR s ∧ s.ths = #[th0] ∧ SpawnSrcH l ws ⟨th0.term, th0.env, hd⟩ ∧
+        X64HelloVBuf.VBufR lbs s ∧ s.ths = #[th0] ∧ SpawnSrcH lbs l ws ⟨th0.term, th0.env, hd⟩ ∧
         ws.head? = some (TermRun.cst (.loc ⟨lb, 0⟩ 0))) →
       ∃ w : ι, SR w = ⟨d.1.mem.last, s'.mem.size, lbl, lsize⟩ ∧ cS w = ⟨l, 0⟩ ∧
         cT w = wordLoc ((lbl l).getD 0 + 8 * 0) ∧ D.cw w = cw ∧ M.cw w = TermRun.cst (.loc ⟨l, 0⟩ 0) ∧
@@ -140,13 +142,13 @@ theorem hpre_ofH {μ : Marks} {Dd : ODataH} {r1c : Range}
     `ownGHXW L a`, and main's thread at the clone is on `L`'s executable -/
     {L : RuntimeLayout} {a : BitVec 64}
     (hself : ∀ (w : ι) (st : isa.State) T W,
-      (∀ i, (helloQ arch R1 ι SR cT cS pT Pa G passT M D r0 r1).own w i st [] = wakeOwnXW T W w i st []) →
+      (∀ i, (helloQ lbs arch R1 ι SR cT cS pT Pa G passT M D r0 r1).own w i st [] = wakeOwnXW T W w i st []) →
       T = tcbM L ∧ W = tcbWH L ∧ Λ = L.Λ ∧
       (∀ l x, codeLabel Spike.Lib.X64.HelloPh.lo helloCells l = some x → L.lab l = Int64.ofNat x) ∧
       (∀ s fs, Dd.own s fs = ownGHXW L a s) ∧
-      ∀ d s th stack tls r, SpawnPrem (helloQ arch R1 ι SR cT cS pT Pa G passT M D r0 r1) Λ asm E 0 d s th stack tls r →
+      ∀ d s th stack tls r, SpawnPrem (helloQ lbs arch R1 ι SR cT cS pT Pa G passT M D r0 r1) Λ asm E 0 d s th stack tls r →
         th.st.exe = L.exe) :
-    HPreH arch R1 SR cT cS pT Pa G passT M D r0 r1 Λ asm E (FrH Dd) := by
+    HPreH lbs arch R1 SR cT cS pT Pa G passT M D r0 r1 Λ asm E (FrH Dd) := by
   intro tid d s th stack tls r hP
   obtain ⟨h1, -, h3, -, -, h6, h7, -⟩ := id hP
   obtain ⟨hRS, hNo, hV, hC, hF, hVB⟩ := hR1 _ _ h1
@@ -164,7 +166,7 @@ theorem hpre_ofH {μ : Marks} {Dd : ODataH} {r1c : Range}
   subst thm
   have hheld0 : d.2.held = hl := by rw [hKS]; rfl
   obtain ⟨X, hcl⟩ := hCl d s th stack tls r th0 lbl lsize ts hd hP hth hs hσ hp0 hJ (hheld0 ▸ hH) hInv1
-  have hclone : ∃ X, ClonePreH Λ Dd.r0 r1c X lbl d s := ⟨X, hcl⟩
+  have hclone : ∃ X, ClonePreH lbs Λ Dd.r0 r1c X lbl d s := ⟨X, hcl⟩
   obtain ⟨thc, th0c, hdc, tlsc, cA, meW, sl0, sl1, sl2, sl3, l, ws, hthc, hsc, hpcC, -, hprom, hcall, -, -, -, -,
     -, -, -, -, hheld, -, hO, -, -, -, -, htop, hr0sz, hSS, htidl, hsl, hvc, -, hfrz⟩ := hcl
   have hSS0 := hSS
@@ -178,7 +180,7 @@ theorem hpre_ofH {μ : Marks} {Dd : ODataH} {r1c : Range}
   have hsz : s.ths.size = 1 := by rw [hs]; rfl
   -- main's frames are empty at the spawn (stage 22)
   have hstk : th0c.stack = [] := by
-    obtain ⟨th', k, wo0, wo1, h0', -, -, hat, -⟩ := hV hsz
+    obtain ⟨th', k, wo0, wo1, h0', -, hat, -⟩ := hV hsz
     obtain rfl : th' = th0c := by rw [h0] at h0'; exact (Option.some.inj h0').symm
     obtain rfl := X64HelloVBuf.hat_spawnTerm hat hterm
     exact hat.2.2.2.2.1
@@ -190,17 +192,17 @@ theorem hpre_ofH {μ : Marks} {Dd : ODataH} {r1c : Range}
   obtain ⟨hvl, henv⟩ := X64HelloVPre.vpreH_spawn hV hsz h0 hterm
   have hths : (TermSpawnStep.spawnCfg s 0 th0c "t" X64WakeM0.mTail "worker" [] pktTy
       ([TermRun.cst (.loc ⟨lb, 0⟩ 0), TermRun.cst (.num 2), TermRun.cst (.num 13)] ++
-        [TermRun.cst (.loc ⟨l, 0⟩ 0), TermRun.cst (.loc ⟨mainTidLbl 2, 0⟩ 0)])).ths =
+        [TermRun.cst (.loc ⟨l, 0⟩ 0), TermRun.cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)])).ths =
       #[TermSpawnStep.spawnPar s 0 th0c "t" X64WakeM0.mTail,
         TermSpawnStep.spawnKid s 0 th0c "worker" [] pktTy
           ([TermRun.cst (.loc ⟨lb, 0⟩ 0), TermRun.cst (.num 2), TermRun.cst (.num 13)] ++
-            [TermRun.cst (.loc ⟨l, 0⟩ 0), TermRun.cst (.loc ⟨mainTidLbl 2, 0⟩ 0)])] := by
+            [TermRun.cst (.loc ⟨l, 0⟩ 0), TermRun.cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)])] := by
     simp [TermSpawnStep.spawnCfg, TermSpawnStep.spawnT, hs]
   have hsc := X64HelloVPreC.scovH_of hC hs hp0 rfl hths
   -- the flag
   obtain ⟨i', j', hij, hi, hj, hv⟩ := X64HelloVFlag.vflagH_spawn hF hs hterm hp0 hc
   obtain ⟨A, hA⟩ : ∃ A, lbl l = some A := by
-    obtain ⟨-, x, hx, -⟩ := hvc
+    obtain ⟨-, x, hx, -⟩ := Scc.Sem.RefRep.exact_iff.mp hvc
     cases h : lbl l with
     | none => simp [wordAddr, h] at hx
     | some A => exact ⟨A, rfl⟩
@@ -232,18 +234,18 @@ theorem hpre_ofH {μ : Marks} {Dd : ODataH} {r1c : Range}
   obtain ⟨w, hSR, hcS, hcT, hcw, hMcw, hbL, hmB, hnB, hGw, hlbl⟩ := hrec d
     (TermSpawnStep.spawnCfg s 0 th0c "t" X64WakeM0.mTail "worker" [] pktTy
       ([TermRun.cst (.loc ⟨lb, 0⟩ 0), TermRun.cst (.num 2), TermRun.cst (.num 13)] ++
-        [TermRun.cst (.loc ⟨l, 0⟩ 0), TermRun.cst (.loc ⟨mainTidLbl 2, 0⟩ 0)]))
+        [TermRun.cst (.loc ⟨l, 0⟩ 0), TermRun.cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)]))
     lbl lsize l lb (TermSpawn.bumpW (TermSpawnStep.spawnS s th0c).vs.vRelSt (TermRun.cst (.loc ⟨l, 0⟩ 0))) rfl
     hMemInv ⟨ts, hmR⟩ ⟨cA, hvc⟩ hlsz hS0 ⟨_, hlb⟩ hlb2 ⟨s, th0c, hdc, _, hVB, hs, hSS, rfl⟩
   -- the published buffer: `ClonePreH`'s rodata messages, their views by `MsgV`
   have hmv : TermViewInv.MsgV s.mem := by
-    obtain ⟨_, _, _, _, _, _, _, _, hvi, -⟩ := hV hsz
+    obtain ⟨_, _, _, _, _, _, _, hvi, -⟩ := hV hsz
     exact hvi.1
   have hcwv : (D.cw w).val = .loc ⟨l, 0⟩ 0 := by rw [hcw]; rfl
   have hbuf : X64HelloW1.BufV (D.bufL w) (D.mB w) (D.S w) (D.cw w)
       (TermSpawnStep.spawnCfg s 0 th0c "t" X64WakeM0.mTail "worker" [] pktTy
         ([TermRun.cst (.loc ⟨lb, 0⟩ 0), TermRun.cst (.num 2), TermRun.cst (.num 13)] ++
-          [TermRun.cst (.loc ⟨l, 0⟩ 0), TermRun.cst (.loc ⟨mainTidLbl 2, 0⟩ 0)])).mem := by
+          [TermRun.cst (.loc ⟨l, 0⟩ 0), TermRun.cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)])).mem := by
     rw [hbL, hmB]
     refine X64HelloW1.bufV_spawn X64HelloInst.bufW (by rw [hDS w, hSR]) hmv (fun i _ he => ?_)
       (fun i hi => hfrz lb rfl i hi)
@@ -253,7 +255,7 @@ theorem hpre_ofH {μ : Marks} {Dd : ODataH} {r1c : Range}
   refine ⟨rfl, _, w, TermSpawnStep.spawnPar s 0 th0c "t" X64WakeM0.mTail,
     TermSpawnStep.spawnKid s 0 th0c "worker" [] pktTy
       ([TermRun.cst (.loc ⟨lb, 0⟩ 0), TermRun.cst (.num 2), TermRun.cst (.num 13)] ++
-        [TermRun.cst (.loc ⟨l, 0⟩ 0), TermRun.cst (.loc ⟨mainTidLbl 2, 0⟩ 0)]),
+        [TermRun.cst (.loc ⟨l, 0⟩ 0), TermRun.cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)]),
     lbl, lsize, ts, k', Dd.own thc.st th0c.stack, l, hrun, ?_, (by unfold FrH; exact ⟨th0c, hd, hs, hJ⟩)⟩
   exact {
     pre := {
@@ -280,7 +282,7 @@ theorem hpre_ofH {μ : Marks} {Dd : ODataH} {r1c : Range}
       env1 := ⟨pktTy, TermSpawn.bumpW (TermSpawnStep.spawnS s th0c).vs.vRelSt (TermRun.cst (.loc ⟨lb, 0⟩ 0)),
         TermSpawn.bumpW (TermSpawnStep.spawnS s th0c).vs.vRelSt (TermRun.cst (.num 2)),
         TermSpawn.bumpW (TermSpawnStep.spawnS s th0c).vs.vRelSt (TermRun.cst (.num 13)),
-        TermSpawn.bumpW (TermSpawnStep.spawnS s th0c).vs.vRelSt (TermRun.cst (.loc ⟨mainTidLbl 2, 0⟩ 0)),
+        TermSpawn.bumpW (TermSpawnStep.spawnS s th0c).vs.vRelSt (TermRun.cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)),
         by simp [TermSpawnStep.spawnKid, hcw], rfl, by rw [hbL]; rfl, by rw [hmB]; rfl,
         by rw [hmB]; decide, by rw [hnB]; rfl⟩
       buf := hbuf

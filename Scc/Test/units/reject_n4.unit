@@ -1,0 +1,4 @@
+-- A source name of the core-name form: refused in a unit (N4).
+unit n4
+module "N4.u"
+root Main

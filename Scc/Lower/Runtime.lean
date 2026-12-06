@@ -55,12 +55,12 @@ The only runtime of an scc binary (`--host linux`, `--gc none`):
   AArch64 program that spawns, `lowerWithMarks`), a full barrier precedes the
   `svc`, so no promise is outstanding at the `write` (`Scc/DESIGN.md` §4, *No
   promise across `clone`*).
-* `scc_rt_park` / `scc_rt_unpark(t)`: a permit word in the TCB with a futex
+* `scc_rt_park()` / `scc_rt_unpark(t)`: a permit word in the TCB with a futex
   (`FUTEX_WAIT_PRIVATE` / `FUTEX_WAKE_PRIVATE`).  `park` consumes the permit if
   set, else waits while it is 0, then consumes it; it may return spuriously,
   which WeakCore's `park` allows (a return without a permit is a spurious wake).
 * `scc_rt_abort(k)`: dispatches on the `AbortKind` code to
-  `scc_rt_abort_<kind>`, which writes the kind's message to fd 2 and exits
+  `scc_rt_abort_<kind>()`, which writes the kind's message to fd 2 and exits
   with status `abortExitCode` (101); one `exit_group` site per kind, the
   trap instruction itself labelled `scc_rt_abort_<kind>_exit`.
 * `scc_rt_alloc_tcb(h, k)`: the same allocator over the **pinned region**, a
@@ -70,7 +70,7 @@ The only runtime of an scc binary (`--host linux`, `--gc none`):
   `clone`).  A TCB is an object of kind `pinned`: its fields are its first
   scalar words and a spawned thread's argument words follow them by region
   (`Term.tcbLayout`).
-* `scc_rt_thread_reserve`: the first step of every spawn: an atomic add on
+* `scc_rt_thread_reserve()`: the first step of every spawn: an atomic add on
   `scc_rt_nthreads` gives the child's thread index `i`; `i > lay.maxThreads`
   is the `AbortKind.threads` outcome, before the spawn takes a TCB or a stack
   or calls `clone`.  The count is never decremented, so a program runs at
@@ -344,7 +344,7 @@ def stackReleaseF (lay : Layout) : Except String Func :=
     unlockPool
     terminate (.ret [])
 
-/-- `scc_rt_thread_reserve`: count a spawn (`Names.nthreads`) and return
+/-- `scc_rt_thread_reserve()`: count a spawn (`Names.nthreads`) and return
 its thread index, 1 for the first spawn; past `lay.maxThreads`, abort
 `AbortKind.threads`. -/
 def threadReserveF (lay : Layout) : Except String Func :=
@@ -584,7 +584,7 @@ def AbortKind.message : AbortKind → String
   | .write => "scc: abort: write to standard output failed\n"
   | .threads => "scc: abort: cannot create a thread\n"
 
-/-- `scc_rt_abort_<kind>`: the message of `k` to fd 2, then
+/-- `scc_rt_abort_<kind>()`: the message of `k` to fd 2, then
 `exit_group(abortExitCode)`: one exit site per abort kind, its trap
 instruction labelled `scc_rt_abort_<kind>_exit` (`Names.abortExit`). -/
 def abortKindF (k : AbortKind) : Except String Func :=
@@ -644,13 +644,14 @@ the call of `main`, `exit_group` of its result (or 0).  `setupMask` is the
 setup result's trace mask (`Obj.traceMask` of `rodata`'s result type): the
 setup result registers are marked by it (`markBits`), so the stack maps list
 the trace words among them at the call of `main`; with `[]` none is
-marked. -/
+marked. A device start (`.board`) is lowered elsewhere (`Scc.Lower.lowerChecked`, which
+replaces this function by `boardMainF`); here it is as `.unit`. -/
 def mainThreadF (entry : Frontend.Entry) (setupWords : Nat) (setupMask : List Bool := []) :
     Except String Func :=
   buildFunc Names.mainThread ["tcb"] true do
     markHeap "tcb"
     let args ← match entry.arg with
-      | .unit => pure []
+      | .unit | .board => pure []
       | .tid => pure [Operand.reg "tcb"]
       | .setupTid => do
           let ds ← (List.range setupWords).mapM fun _ => fresh "s"
@@ -667,6 +668,89 @@ def mainThreadF (entry : Frontend.Entry) (setupWords : Nat) (setupMask : List Bo
     let r ← fresh "r"
     emit (.syscall r .exitGroup [code])
     terminate .unreachable
+
+/-! ### A device start (`--host raw`)
+
+The kernel enters a raw unit's `scc_rt_main` with the thread's TCB and the start block
+(`runtime/efi/stub/start.h`): `%rdi` / `%rsi` on x64, `x0` / `x1` on arm, which
+are the first two IR parameter registers. The block is a 64-byte header (`magic`, `version`,
+`n_words` at bytes 0, 8 and 16) followed by the start argument's words, in its layout's value
+order (`Obj.slots`). It stays mapped and unchanged; compiled code reads it in place and never
+writes it. -/
+
+/-- The start block's magic (`kSccStartMagic`, the bytes "SCCSTRT1"). -/
+def boardMagic : Nat := 0x3154525453434353
+/-- The start block layout's version: 2 (`kSccStartVersionVirtioNet`, the carved virtio-net
+package `SccVirtioNetPkg` of `runtime/efi/stub/start.h`), provisional until WeakCore W3. -/
+def boardVersion : Nat := 2
+/-- The byte offset of the start argument's first word (`kSccStartHeaderBytes`). -/
+def boardHeader : Nat := 64
+/-- The code a device start passes to `scc_rt_abort` when its start block is refused: a raw-only
+code beside the `AbortKind.code`s (1 to 5), not an `AbortKind`. -/
+def boardStopCode : Nat := 6
+
+/-- **`scc_rt_main` of a device start** (`Frontend.EntryArg.board`, `--host raw` only;
+`Scc.Lower.lowerChecked`), with parameters `tcb` and `blk` (the start block):
+
+1. stop unless `blk ≠ 0`, `magic = boardMagic`, `version = boardVersion` and `n_words` is the
+   word count of the start type `A` (`setup`'s argument type);
+2. load the start argument's words in place (`blk + 64 + 8·i`);
+3. `setup(a)`, whose result `S = CA * DA` is received whole; `da` is dropped, since no device
+   thread exists to take it (the hardware stands for the device);
+4. `main(ca, d)` with `d` the word 0: the lowering refuses a `main` that uses `d`
+   (`Scc.Lower.Raw.boardMainOK`), so the word is never read as a `ThreadId`;
+5. `exit_group` of `main`'s result (or 0), which the raw rewrite turns into
+   `scc_rt_exit_process` (`Scc.Lower.Raw.rawIR`).
+
+To stop is to call `scc_rt_abort(boardStopCode)` (the kernel's routine, which does not return).
+The IR has no trap instruction (`Term.unreachable` is a self-branch on arm). -/
+def boardMainF (retInt : Bool) (A S CA : CoreLang.Ty) : Except String Func := do
+  let aWords ← needWords A "the start argument"
+  let sWords ← needWords S "setup's result"
+  let caWords ← needWords CA "main's package"
+  if caWords > sWords then
+    throw s!"setup's result has {sWords} words, fewer than main's package ({caWords})"
+  buildFunc Names.mainThread ["tcb", "blk"] true do
+    markHeap "tcb"
+    markScalar "blk"
+    let bad ← freshLabel "stop"
+    let ok ← freshLabel "blk"
+    terminate (.br .eq (.reg "blk") (imm 0) bad ok)
+    startBlock ok
+    for (off, v, h) in [(0, boardMagic, "magic"), (8, boardVersion, "version"), (16, aWords, "nwords")] do
+      let r ← fresh h
+      markScalar r
+      emit (.load .plain .w64 r ⟨"blk", Int.ofNat off⟩)
+      let nx ← freshLabel h
+      terminate (.br .ne (.reg r) (imm v) bad nx)
+      startBlock nx
+    let as ← (List.range aWords).mapM fun i => do
+      let r ← fresh "a"
+      emit (.load .plain .w64 r ⟨"blk", Int.ofNat (boardHeader + 8 * i)⟩)
+      pure (Operand.reg r)
+    markWords A as
+    let ss ← (List.range sWords).mapM fun _ => fresh "s"
+    markWords S (ss.map Operand.reg)
+    emit (.call ss (Names.user "setup") as)
+    let args := (ss.take caWords).map Operand.reg ++ [imm 0]
+    let code ← if retInt then do
+        let v ← fresh "v"
+        emit (.call [v] (Names.user "main") args)
+        pure (Operand.reg v)
+      else do
+        emit (.call [] (Names.user "main") args)
+        pure (imm 0)
+    let r ← fresh "r"
+    emit (.syscall r .exitGroup [code])
+    terminate .unreachable
+    startBlock bad
+    emit (.call [] Names.abort [imm boardStopCode])
+    terminate .unreachable
+where
+  needWords (t : CoreLang.Ty) (what : String) : Except String Nat :=
+    match Obj.valWords t with
+    | some n => pure n
+    | none => throw s!"a device start: {what} has no runtime layout ({repr t})"
 
 /-- The trampoline of threads spawned on block `f` with argument type `T`:
 its parameters are the argument words (`Term.spawn` passes them in the

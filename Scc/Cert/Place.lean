@@ -72,6 +72,7 @@ partial def term (named : List (String × String)) (e : Expr) : String :=
     | .ifnull a e₁ x e₂ => c s!"ifnull {arg a} {go e₁} {arg x} {go e₂}"
     | .parity a k e₁ e₂ => c s!"parity {arg a} {arg k} {go e₁} {go e₂}"
     | .ifeq a b e₁ e₂ => c s!"ifeq {arg a} {arg b} {go e₁} {go e₂}"
+    | .iflt a b x e₁ e₂ => c s!"iflt {arg a} {arg b} {arg x} {go e₁} {go e₂}"
     | .cas acq rel w x v t e₁ e₂ =>
         c s!"cas {arg acq} {arg rel} {arg w} {arg x} {arg v} {arg t} {go e₁} {go e₂}"
     | .casp acq rel w e0 e1 v0 v1 t e₁ e₂ =>

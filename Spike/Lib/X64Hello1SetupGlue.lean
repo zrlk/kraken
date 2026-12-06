@@ -96,7 +96,7 @@ structure SetupPreP (W : FragS isa) (K : State → State → Prop) (lbl : WeakMe
   hlimR : ∀ σ c, J' σ c → LimOk (ms fs1) F (σ.regs.fsBase.toBitVec + (8 : Int64).toBitVec)
     (σ.regs.rsp.toBitVec - 8#64 - 64#64 - 8#64 - 8#64 - (32 : Int64).toBitVec)
   hq : ∀ σ c, J' σ c → ∃ q : Call, q.OK (ms fs1) (_root_.Executable.labels exe).label ∧ q.c0 = c ∧
-    q.h = 257#64 ∧ q.k = 2#64 ∧ q.u (ms fs1) = 3#64
+    q.h = 271#64 ∧ q.k = 2#64 ∧ q.u (ms fs1) = 3#64
   hmem : ∀ q : Call, q.OK (ms fs1) (_root_.Executable.labels exe).label → ∀ a : BitVec 64,
     (a = BitVec.ofNat 64 (ms fs1).ctr ∨
       ∃ o, o + (ms fs1).units q.n q.τ ≤ (ms fs1).cells ∧ a.toNat = q.hdrAt (ms fs1) o) →

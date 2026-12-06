@@ -59,7 +59,7 @@ theorem NodeJE.newBuf2 {x : String} {cn : At} {τ : Ty} {e : Expr} {s : SEnv} {s
         [TermRun.cst (.loc ⟨l, 0⟩ 0)]) :: c1.env, none⟩ := by
   have hwr : WordsRep lbl (opdVal rs (upd sl k r)) [TermRun.cst (.loc ⟨l, 0⟩ 0)]
       [.loc (.reg d) (Scc.Lower.imm 0)] := by
-    obtain ⟨-, v, hv, hrv⟩ := hr
+    obtain ⟨-, v, hv, hrv⟩ := Scc.Sem.RefRep.exact_iff.mp hr
     simp only [Scc.Sem.wordAddr, Option.map_eq_some_iff] at hv
     obtain ⟨b, hb, rfl⟩ := hv
     refine ⟨⟨r.toNat, 0, ?_, ?_, ?_⟩, trivial⟩

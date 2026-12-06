@@ -16,6 +16,8 @@ Unlike AArch64, the callee's source premise is at the box's publication (`QBH`, 
 import Spike.Lib.X64HelloHMid
 import Spike.Lib.X64WakeBoxCtl
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloH1A
 
 open CoreLang CoreTerm
@@ -46,7 +48,7 @@ theorem frameRun_spawnH {p : Prog} {c : Ctl} {q : Ctl × List TermRun.Frame}
 /-- **The source premise at `SpawnSrcH`**: not at a `ret`, its runs well formed, vacuously (wake's
 `spawnSrc_ctl`). -/
 theorem spawnSrcH_ctl {p : Prog} {l : WeakMem.AllocLabel} {ws : List TermRun.Word} {c : Ctl}
-    (h : SpawnSrcH l ws c) :
+    (h : SpawnSrcH lbs l ws c) :
     (∀ a, c.term ≠ .ret a) ∧ RunWf p c [] := by
   have ht := h.1
   refine ⟨fun a e => (by rw [ht] at e; simp [spawnTermH] at e), ⟨?_, ?_⟩⟩
@@ -59,7 +61,7 @@ theorem spawnSrcH_ctl {p : Prog} {l : WeakMem.AllocLabel} {ws : List TermRun.Wor
 
 /-- **The source premise at `SBH`** (the source at the clone). -/
 theorem sctl_SBH {p : Prog} {l : WeakMem.AllocLabel} {b : Nat} {ws : List TermRun.Word} :
-    ∀ l' A c, SBH l b ws l' A c → (∀ a, c.term ≠ .ret a) ∧ RunWf p c [] :=
+    ∀ l' A c, SBH lbs l b ws l' A c → (∀ a, c.term ≠ .ret a) ∧ RunWf p c [] :=
   fun _ _ _ ⟨_, _, h⟩ => spawnSrcH_ctl h
 
 /-! ## At the box's publication -/
@@ -108,12 +110,12 @@ theorem box_ctlH {p : Prog} {c : Ctl} (ht : c.term = boxTermH) :
 
 /-- **The callee's `hSctl` at `QBH`** (the box's source facts). -/
 theorem sctl_QBH {p : Prog} {l : WeakMem.AllocLabel} {b : Nat} {ws : List TermRun.Word} :
-    ∀ l' A c, QBH l b ws l' A c → (∀ a, c.term ≠ .ret a) ∧ RunWf p c [] :=
+    ∀ l' A c, QBH lbs l b ws l' A c → (∀ a, c.term ≠ .ret a) ∧ RunWf p c [] :=
   fun _ _ _ h => box_ctlH h.2.2.1
 
 /-- **`hSctl` at a ghost of `MidG (QBH …)`**. -/
 theorem sctl_midQBH {p : Prog} {l : WeakMem.AllocLabel} {b : Nat} {ws : List TermRun.Word} :
-    ∀ c0 cA, MidG (QBH l b ws) c0 cA → (∀ a, c0.term ≠ .ret a) ∧ RunWf p c0 [] :=
+    ∀ c0 cA, MidG (QBH lbs l b ws) c0 cA → (∀ a, c0.term ≠ .ret a) ∧ RunWf p c0 [] :=
   fun _ _ ⟨_, _, h, _⟩ => sctl_QBH _ _ _ h
 
 end Spike.Lib.X64.HelloH1A

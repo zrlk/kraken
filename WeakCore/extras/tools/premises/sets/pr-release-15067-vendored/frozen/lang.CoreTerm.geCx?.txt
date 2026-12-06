@@ -1,0 +1,11 @@
+CoreLang.Idx : Type
+CoreTerm.Cx : Type
+CoreTerm.Cx.norm : CoreTerm.Cx → CoreLang.Idx → Option CoreTerm.Lin
+CoreTerm.Cx.push : CoreTerm.Cx → String → CoreTerm.Cx
+CoreTerm.Lin : Type
+CoreTerm.geCx : CoreTerm.Cx → String → CoreTerm.Lin → CoreTerm.Cx
+CoreTerm.geCx? : CoreTerm.Cx → String → CoreLang.Idx → CoreTerm.Cx
+  := fun cx x j =>
+  match cx.norm j with
+  | some nj => CoreTerm.geCx cx x nj
+  | none => cx.push x

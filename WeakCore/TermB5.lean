@@ -202,7 +202,7 @@ theorem evalOp_newR {g : G} {env : Env} {σs : List Ty} {s : St} {op : Op} {r : 
       FreshIn g s.nalloc r.1.nalloc m.loc.label ∨ NewR g env s op r.1.mem r.1.pairs t m.loc := by
   intro t m ht hm
   cases op
-  case spawn => simp [evalOp] at h
+  case tcall => simp [evalOp] at h
   case store => exact .inr (evalOp_store_newR h t m ht hm)
   case xchg => exact .inr (evalOp_xchg_newR h t m ht hm)
   case xchgAt => exact .inr (evalOp_xchgAt_newR h t m ht hm)
@@ -378,6 +378,9 @@ theorem store_uaI {p : Prog} {g : G} {s : St} {ρ : Nat → Nat} {η : TEnv} {σ
       exact cell_uaI hi hE htv hp hc (sub_opaqueOK hsub
         (peek_opaqueOK htv (use_inv (ρ := ρ) (η := η) (σs := σs) (env := env) hu').1)) hea hcr hb hus
   | storePub hp _ hc _ hu' hsub _ _ =>
+      exact cell_uaI hi hE htv hp hc (sub_opaqueOK hsub
+        (peek_opaqueOK htv (use_inv (ρ := ρ) (η := η) (σs := σs) (env := env) hu').1)) hea hcr hb hus
+  | storeDev hp _ hc _ hu' hsub _ _ =>
       exact cell_uaI hi hE htv hp hc (sub_opaqueOK hsub
         (peek_opaqueOK htv (use_inv (ρ := ρ) (η := η) (σs := σs) (env := env) hu').1)) hea hcr hb hus
   -- a region cell's store (TermTyped `store_ua` pattern)
@@ -651,7 +654,7 @@ theorem fetch_swI {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
     (hm : MemInv g (CE η) (stOf mem pairs th))
     (hea : evalAt th.env a = some (t, [pw])) (hb : addrOf pw = some loc) : UnitsAtI η loc [.one] := by
   cases hop with
-  | fetchCell hp _ hc =>
+  | fetchCell hp _ hc | fetchFix hp _ hc =>
       rcases hc with hc | ⟨r, hc, -⟩
       · exact tgt_swI hi.2.1 hp (cell_cases hc) hea hb (by simp [cl, accs])
       · exact tgt_swI hi.2.1 hp (cell_cases hc) hea hb (by simp [cl, accs])
@@ -970,9 +973,10 @@ theorem newForeignTyped_of (hsc : StepScopeF p k arch Sp Init MintOK c0) : NewFo
     · exact absurd hF hnF
   have htid : E'.tid = i := hF0.2.1
   have hpf' : E'.pfr l = some f := by
-    rcases hF0.2.2.2.2.2.1 l with e | ⟨e, -⟩ | ⟨hF, -, -⟩
+    rcases hF0.2.2.2.2.2.1 l with e | ⟨e, -⟩ | ⟨hF, -, -⟩ | ⟨hF, -⟩
     · rw [e]; exact hpf
     · exact absurd hpf (by rw [show Eg.pfr l = (Cut Eg i S).pfr l from rfl, e]; simp)
+    · exact absurd hF hnF
     · exact absurd hF hnF
   have hI : InitR E' c1 l o := initR_mono (hF0.2.2.2.2.1 l).1 hI0
   have hnp : t ∉ (stOf r.1 r.2.1 r.2.2).promises :=
@@ -1086,8 +1090,9 @@ theorem promNoTwoOK_thread (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetI
     have hsc := fun c1 h1 h2 => ((hrun X S hS).2 c1 h1 h2).1
     have hwin := fun c1 h1 h2 => ((hrun X S hS).2 c1 h1 h2).2
     have htp : t ∈ TermFul.promsOf c' k' := by rw [TermFul.promsOf_some X.e3]; exact ht
-    obtain ⟨c1, c2, th1, th2, ρ1, η1, cx1, E2, -, -, -, -, -, -, hx1, hE, hT, htv, hi, hmi, hscope, hpa, -, -, -, -, -,
-      -, -, hsw, -⟩ := certified_promTypedX (hPS := hPS) (hSub := hSub) (hSig := hSig) hP hsc (by first | exact TermViewInv.viewInv_prom (TermViewInv.viewInv_run hV0 X.run) X.hw | exact TermViewInv.viewInv_run hV0 X.run | exact TermViewInv.viewInv_thread (TermViewInv.viewInv_run hV0 X.run) X.hc') hwin hX (TermTyped.tidAt_mono hAP.2 (TermTyped.tidAt_thread X.hc' (TermMain.tidAt_cut X.inv k' S))) X.cert htp hm
+    obtain ⟨c1, c2, th1, th2, ρ1, η1, cx1, E2, -, -, -, -, -, hx1, hE, hT, htv, hi, hmi, hscope, hpa, -, -, -, -, -,
+      -, -, hfs, -⟩ := certified_promTypedX (hPS := hPS) (hSub := hSub) (hSig := hSig) hP hsc (by first | exact TermViewInv.viewInv_prom (TermViewInv.viewInv_run hV0 X.run) X.hw | exact TermViewInv.viewInv_run hV0 X.run | exact TermViewInv.viewInv_thread (TermViewInv.viewInv_run hV0 X.run) X.hc') hwin hX (TermTyped.tidAt_mono hAP.2 (TermTyped.tidAt_thread X.hc' (TermMain.tidAt_cut X.inv k' S))) X.cert htp hm
+    have hsw := ((FulStep.sw_of_typed hT hi hfs)).2
     obtain ⟨cl1, o1, U, us, j1, hcl1, h1o, hus, hj, ho⟩ :=
       SWOne_holds p _ _ _ _ ρ1 η1 cx1 _ _ hE hT htv hi hmi (TermTyped.scopeD_SW hscope hsw) hpa hsw
     rw [hx1.2.2.2.2.1 _ _ hsto'] at hcl1

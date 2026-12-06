@@ -157,6 +157,7 @@ theorem fnCode2_ofPlaceOKR {cfg : Scc.Config} {p : Prog} (hp : Scc.Lower.Accepte
     ps
     lits := lits2 d
     hf := hfo
+    hdv := rfl
     h1 := Nat.le_of_lt hlt
     h16
     hp := Ly.lays

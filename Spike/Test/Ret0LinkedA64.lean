@@ -38,7 +38,7 @@ read at elaboration time, the reader evaluated by the elaborator). -/
 def elf : Scc.Sem.Layout × String := scc_elf_layout% "Scc/Test/elf/ret0a64/ret0"
 
 -- The file read is the executable linked (evaluation, not a proof).
-#guard elf.2 == "d0cb524c43425ef92a99b3b9e52e640210a96d31d4fd20656be03274e252eddb"
+#guard elf.2 == "4b8ce0e430fa71347ea8aad599235a9980f06337699f513e5eb257b8760fdfce"
 
 /-- The linked executable's layout. -/
 abbrev Λe : Scc.Sem.Layout := elf.1
@@ -104,9 +104,9 @@ theorem ret0_placeOKAt : A64.placeOKAt placeCfg Λe out = true := by
 layout**, at every admissible entry state, for every budget `B` and memory
 model `arch`: `Ret0ReleaseA64.ret0_correct` at `Λe`, given the certificate's
 parse check `hpa`. -/
-theorem ret0_linked_correct (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
+theorem ret0_linked_correct {lbs : Nat} (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
     (hpa : Scc.Cert.Link.A64.parsesTo asm out.prog out.secs = true) :
-    Scc.Sem.A64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) SccCertificate.prog_src)
+    Scc.Sem.A64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) SccCertificate.prog_src)
       { Λe with static := fun _ => none, imms := Spike.Lib.LowerNode.immsOf Spike.Test.Ret0ReleaseA64.main } B
       asm :=
   Spike.Test.Ret0ReleaseA64.ret0_correct Λe B arch ret0_placeOKAt hpa
@@ -145,9 +145,9 @@ info: 'Spike.Test.Ret0LinkedA64.ret0_linked_witness' depends on axioms: [propext
 
 -- `e_entry` (offset 24) one instruction past the start of `.text`, where A1 puts `_start`: the reader
 -- refuses the file.
-/-- info: the entry point 2174324 is not the start of .text (2174320) -/
+/-- info: the entry point 2175604 is not the start of .text (2175600) -/
 #guard_msgs in
-#eval Scc.Test.Elf.verdict "Scc/Test/elf/ret0a64/ret0" fun b => pure (Scc.Test.Elf.put64 b 24 0x212d74)
+#eval Scc.Test.Elf.verdict "Scc/Test/elf/ret0a64/ret0" fun b => pure (Scc.Test.Elf.put64 b 24 0x213274)
 
 /-- A code region one instruction short fails `placeOKAt` (kernel-checked,
 through A1: `placeOKAt_eq_false_of_a1`). -/

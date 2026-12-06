@@ -96,7 +96,7 @@ theorem flagLd_I : ∀ w s c (kl : Kraken.LoadKind) (A : BitVec 64) (k : Val →
       rw [show TermRun.evalAt c.env (.var "c") = TermRun.lookupE c.env "c" from rfl, hl] at hev
       cases hev
       rw [hw] at hv
-      obtain ⟨-, x0, hx0, hA⟩ := hv
+      obtain ⟨-, x0, hx0, hA⟩ := Scc.Sem.RefRep.exact_iff.mp hv
       obtain ⟨b, hbl⟩ := Option.isSome_iff_exists.mp hs
       have hx0' : (w.1.lbl sa.label).map (· + 8 * sa.offset) = some x0 := hx0
       rw [hbl, Option.map_some, Option.some.injEq] at hx0'

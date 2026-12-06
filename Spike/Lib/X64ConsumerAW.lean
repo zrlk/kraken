@@ -25,7 +25,7 @@ open Spike.Lib.DmemPriv (PrivInv)
 open Spike.Lib.LowerNode (SrcNumSP PrintLd)
 open Scc.Cert.Link
 
-variable {P : SrcSem.SrcParams} {p : Prog} {Λ : Scc.Sem.Layout} {I : InvS} {μ : Marks} {rd : TermRun.Word → Prop}
+variable {lbs : Nat} {P : SrcSem.SrcParams} {p : Prog} {Λ : Scc.Sem.Layout} {I : InvS} {μ : Marks} {rd : TermRun.Word → Prop}
   {G : Loc → Val → Prop} {own : OwnS} {ar : Arena} {E : Entry} {Top : Ctl → Prop}
 
 /-- **`correctKOnA` with `hsvc` discharged** (`write` a certification
@@ -36,8 +36,8 @@ theorem correctKOnA_w {B : Budget} (hB : B.cells = ar.cells) {A : Type} {ld : A 
     (hl : ld asm Λ = loadParsed (kernel 1) E Λ tcells secs offs) (himg : imageOk Λ secs code = true)
     (hss : Scc.Sem.StaticSyms Λ secs code lsize name) (hw : wideIn (tcells.map (·.1)) = true)
     (hst : I Λ.static lsize (threadAt E Λ.code.lo tcells (loadSyms Λ secs.rodata)) c0 [])
-    (hfr0 : AllocInv.FreshInv Λ.static (s0 P.cap).lbase (s0 P.cap).n 0 0)
-    (hload : ∃ t0, (TOn A ld rs).load asm Λ = some t0) (hP : HookOK P p) (hinit : P.init (s0 P.cap))
+    (hfr0 : AllocInv.FreshInv Λ.static (s0 lbs).lbase (s0 lbs).n 0 0)
+    (hload : ∃ t0, (TOn A ld rs).load asm Λ = some t0) (hP : HookOK P p) (hinit : P.init (s0 lbs))
     (hN : NodesA Λ p ((TOn A ld rs).marks asm Λ) rd G own ar I) (hsafe : SrcSafeS P p I) {rS : Range}
     {Tk : State → Prop} (hT : TakePathS Λ p ((TOn A ld rs).marks asm Λ) I rS Tk)
     (htk0 : ¬ Tk (threadAt E Λ.code.lo tcells (loadSyms Λ secs.rodata)))
@@ -64,8 +64,8 @@ theorem correctKA_w {B : Budget} (hB : B.cells = ar.cells) {asm : Asm} {tcells :
     (hpa : cellsOf asm = some tcells) (hd : dataSections asm.text = some secs) (himg : imageOk Λ secs code = true)
     (hss : Scc.Sem.StaticSyms Λ secs code lsize name) (hw : wideIn (tcells.map (·.1)) = true)
     (hst : I Λ.static lsize (threadAt Entry.linux Λ.code.lo tcells (loadSyms Λ secs.rodata)) c0 [])
-    (hfr0 : AllocInv.FreshInv Λ.static (s0 P.cap).lbase (s0 P.cap).n 0 0) (hload : ∃ t0, T.load asm Λ = some t0)
-    (hP : HookOK P p) (hinit : P.init (s0 P.cap)) (hN : NodesA Λ p (T.marks asm Λ) rd G own ar I)
+    (hfr0 : AllocInv.FreshInv Λ.static (s0 lbs).lbase (s0 lbs).n 0 0) (hload : ∃ t0, T.load asm Λ = some t0)
+    (hP : HookOK P p) (hinit : P.init (s0 lbs)) (hN : NodesA Λ p (T.marks asm Λ) rd G own ar I)
     (hsafe : SrcSafeS P p I) {rS : Range} {Tk : State → Prop} (hT : TakePathS Λ p (T.marks asm Λ) I rS Tk)
     (htk0 : ¬ Tk (threadAt Entry.linux Λ.code.lo tcells (loadSyms Λ secs.rodata)))
     (hown0 : ∀ t0, T.load asm Λ = some t0 →
@@ -147,8 +147,8 @@ theorem correctKA_of'_w {B : Budget} (hB : B.cells = ar.cells) {asm : Asm} {tcel
     (hpa : cellsOf asm = some tcells) (hd : dataSections asm.text = some secs) (himg : imageOk Λ secs code = true)
     (hss : Scc.Sem.StaticSyms Λ secs code lsize name) (hw : wideIn (tcells.map (·.1)) = true)
     (hst : I Λ.static lsize (threadAt Entry.linux Λ.code.lo tcells (loadSyms Λ secs.rodata)) c0 [])
-    (hfr0 : AllocInv.FreshInv Λ.static (s0 P.cap).lbase (s0 P.cap).n 0 0) (hload : ∃ t0, T.load asm Λ = some t0)
-    (hP : HookOK P p) (hinit : P.init (s0 P.cap)) (hN : NodesA Λ p (T.marks asm Λ) rd G own ar I)
+    (hfr0 : AllocInv.FreshInv Λ.static (s0 lbs).lbase (s0 lbs).n 0 0) (hload : ∃ t0, T.load asm Λ = some t0)
+    (hP : HookOK P p) (hinit : P.init (s0 lbs)) (hN : NodesA Λ p (T.marks asm Λ) rd G own ar I)
     (hsafe : SrcSafeS P p I) {rS : Range} {Tk : State → Prop} (hT : TakePathS Λ p (T.marks asm Λ) I rS Tk)
     (htk0 : ¬ Tk (threadAt Entry.linux Λ.code.lo tcells (loadSyms Λ secs.rodata)))
     (hown0 : ∀ t0, T.load asm Λ = some t0 →

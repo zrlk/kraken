@@ -36,7 +36,7 @@ local macro "omega_t" : tactic => `(tactic| ((try simp only [Time, View] at *); 
 /-- **Phase B certifies the pre-run**: if the post-run empties its promise
 set within `n` instructions and the threads simulate with `w` already
 fulfilled, the pre-run empties its promise set within `n` instructions. -/
-theorem certOkN_of_psim (A : Arch) {M : Memory} {tid : Nat} {w : Msg} :
+theorem certOkN_of_psim [I.NoDev] (A : Arch) {M : Memory} {tid : Nat} {w : Msg} :
     ∀ {n : Nat} {p q : Thread I × Memory}, ThreadNPn A tid n p q → q.1.prom = [] →
       ∀ {t' : Thread I} {mem' : Memory}, p.1.PSim M tid w false p.2 t' mem' → CertOkN A tid t' mem' n := by
   intro n p q h hq
@@ -59,7 +59,7 @@ theorem certOkN_of_psim (A : Arch) {M : Memory} {tid : Nat} {w : Msg} :
 `n` instructions and the threads simulate with `w` outstanding, the pre-run
 writes `w` as "promise now" with a constraining view `≤ |M|` within `n`
 instructions and then certifies in the remaining fuel. -/
-theorem certWriteN_of_psim (A : Arch) {M : Memory} {tid : Nat} {w : Msg} :
+theorem certWriteN_of_psim [I.NoDev] (A : Arch) {M : Memory} {tid : Nat} {w : Msg} :
     ∀ {n : Nat} {p q : Thread I × Memory}, ThreadNPn A tid n p q → q.1.prom = [] →
       ∀ {t' : Thread I} {mem' : Memory}, p.1.PSim M tid w true p.2 t' mem' →
         ∃ ν, ν ≤ M.last ∧ CertWriteN A tid t' mem' n (w, ν) := by
@@ -134,7 +134,7 @@ theorem psim_init {M : Memory} {tid : Nat} {w : Msg} {t : Thread I} (hb : t.Bnd 
 
 /-- **Lemma 1, projection direction (Q3), proved**: a semantic promise is
 a `CertWriteN` of the pre-promise thread with a constraining view `≤ |M|`. -/
-theorem promProjection (A : Arch) (I : ISA) : PromProjection A I := by
+theorem promProjection (A : Arch) (I : ISA) [I.NoDev] : PromProjection A I := by
   intro fuel tid t mem w hb hw hc
   have hJ := prom_le_of_certOkN_promThread hc
   obtain ⟨t', mem', hr, hp⟩ := hc
@@ -150,7 +150,7 @@ variable {I : ISA}
 
 /-- **The semantic machine is inside `ReachableK`**, with no open hypothesis
 (`ReachableK.of_reachableSem` at `Proj.promProjection`). -/
-theorem ReachableK.of_reachableSem' {A : Arch} {fuel : Nat} {c c' : Config I} (hb : c.Bnd)
+theorem ReachableK.of_reachableSem' [I.NoDev] {A : Arch} {fuel : Nat} {c c' : Config I} (hb : c.Bnd)
     (h : ReachableSem A fuel c c') : ReachableK A c c' :=
   ReachableK.of_reachableSem (Proj.promProjection A I) hb h
 

@@ -6,7 +6,7 @@ decided once on the program (`decide +kernel`):
     .L21_wc_main.sp0:                   -- x0 = the box's cell (Alloc.EB)
       str x0, [sp, #8]; movz x9, #0; ldr x10, [sp, #8]          (wcS0)
       str x9, [x10]                     -- row: the box's store (Out.newStore)
-      dmb ishst                         -- `.sp0 + 16`, the next segment's
+      dmb st                         -- `.sp0 + 16`, the next segment's
 
 The allocator's return at a box allocation keeps the source at wake.w's
 `let o = new z` with the hold recording the counter's old value

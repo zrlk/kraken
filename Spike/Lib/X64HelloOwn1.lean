@@ -21,6 +21,8 @@ Unlike AArch64, where the worker reads its thread pointer from `tpidr_el0` and o
 import Spike.Lib.X64HelloW1
 import Spike.Lib.X64WakeOwnXW
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloOwn1
 
 open Kraken.Promising Kraken.Promising.X64 Scc.Sem
@@ -46,13 +48,13 @@ variable {Q : WakeRel} {D : WSideH Q.ι} {Λ : Scc.Sem.Layout} {w : Q.ι} {t : C
   {t0 t1 : Thread isa} {s0 s1 : TermRun.TTh} {ts : Nat → Option Nat} {tp sp : List Nat} {oc : Option (Nat × Nat)}
 
 /-- The worker's owned words, at any state and frames, read as their values. -/
-theorem _root_.Spike.Lib.X64HelloW1.PartsH.ownOk1 (ho : Own1H Q D Λ) (h : PartsH Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
+theorem _root_.Spike.Lib.X64HelloW1.PartsH.ownOk1 (ho : Own1H Q D Λ) (h : PartsH lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
     (st : isa.State) (fs : List TermRun.Frame) : ExtRows.OwnOk (Q.own w 1 st fs) t.1.mem t1.prom := by
   have : ExtRows.OwnOk (Q.own w 1 t1.st s1.stack) t.1.mem t1.prom := by simpa using h.core.own1
   rwa [ho.const w st fs t1.st s1.stack] at this
 
 /-- The worker's owned words, at any state and frames, are none of main's. -/
-theorem _root_.Spike.Lib.X64HelloW1.PartsH.ownDisj1 (ho : Own1H Q D Λ) (h : PartsH Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
+theorem _root_.Spike.Lib.X64HelloW1.PartsH.ownDisj1 (ho : Own1H Q D Λ) (h : PartsH lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
     (st : isa.State) (fs : List TermRun.Frame) :
     ∀ L v v', (L, v) ∈ Q.own w 0 t0.st s0.stack → (L, v') ∈ Q.own w 1 st fs → False := by
   intro L v v' h0 h1
@@ -60,7 +62,7 @@ theorem _root_.Spike.Lib.X64HelloW1.PartsH.ownDisj1 (ho : Own1H Q D Λ) (h : Par
   exact h.core.own_disj L v v' (by simpa using h0) (by simpa using h1)
 
 /-- The worker's owned words, at any state and frames, are in its cover set. -/
-theorem _root_.Spike.Lib.X64HelloW1.PartsH.ownCov1 (ho : Own1H Q D Λ) (h : PartsH Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
+theorem _root_.Spike.Lib.X64HelloW1.PartsH.ownCov1 (ho : Own1H Q D Λ) (h : PartsH lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
     (st : isa.State) (fs : List TermRun.Frame) : ∀ L v, (L, v) ∈ Q.own w 1 st fs → (Q.P w).cov 1 L := by
   intro L v h1
   rw [ho.const w t1.st s1.stack st fs] at h1

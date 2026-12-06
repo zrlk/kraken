@@ -21,6 +21,8 @@ import Spike.Lib.A64GfpS
 import Spike.Lib.A64HelloStartH0H1
 import Spike.Lib.A64HelloRootHP
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.RootL1F
 
 open Kraken.Promising Kraken.Promising.AArch64
@@ -69,8 +71,8 @@ is at `I0H` (`inv0H` and `inv1G` depend on `IH D`), level 0's landing at `IH D`:
 theorem rdLandH_xa {asm : String} {E : Scc.Sem.Entry} {rd : TermRun.Word → Prop} {I I' : InvS} {ls : Lsize}
     {J1 : Spike.Lib.A64.Flow.AS → Spike.Lib.A64.Flow.AS → Spike.Lib.Ctl → Prop} {l : WeakMem.AllocLabel}
     {b w : Nat} {s : State} {c : Spike.Lib.Ctl}
-    (h : Spike.Lib.A64.HelloPh.StartH0H1.RdLandH (asm := asm) hpw i0 E rd I ls J1 l b w s c) :
-    Spike.Lib.A64.HelloPh.StartH0H1.RdLandH (asm := asm) hpw i0 E rd I' ls J1 l b w s c := by
+    (h : Spike.Lib.A64.HelloPh.StartH0H1.RdLandH lbs (asm := asm) hpw i0 E rd I ls J1 l b w s c) :
+    Spike.Lib.A64.HelloPh.StartH0H1.RdLandH lbs (asm := asm) hpw i0 E rd I' ls J1 l b w s c := by
   obtain ⟨v, m0, σC, q, F', h1, h2, h3, hu, ht⟩ := h
   exact ⟨v, m0, σC, ⟨q.1, { q.2 with }⟩, F', h1, h2, h3, hu, ht⟩
 
@@ -83,7 +85,7 @@ local notation "Ly" => Spike.Lib.A64.Rt.RuntimeLayout.ofPlaceW hpw IH
 set_option hygiene false in
 local notation "AR" => Spike.Lib.WakeOD.arW hpw IH
 set_option hygiene false in
-local notation "LB" => Spike.Lib.WakeLoadT.L0T (Ly).Λ
+local notation "LB" => Spike.Lib.WakeLoadT.L0T lbs (Ly).Λ
 
 /-- `MainWcL1A.h1_level1P`'s `hX` at `I0H` is `RootHP.hland2_boxMRU`'s (generic in the emptied slots): the box's
 landing is `I3`'s level-2 slot, which `I0H` keeps. -/
@@ -92,9 +94,9 @@ example {asm : String} (E : Scc.Sem.Entry) (rd : TermRun.Word → Prop) (ls : Ls
     {K : State → State → Prop}
     {ms2 : WeakMem.AllocLabel → Nat → Nat → WeakMem.AllocLabel → Nat → Nat → List TermRun.Frame → MemSide isaLSE2}
     {L : Spike.Lib.A64.Rt.RuntimeLayout} {endPc : Int64} {F0 : MachineData → Prop}
-    (h2 : Spike.Lib.HelloPreA.H2StmtH W2 K (AR) (LB) ms2 L endPc
-      (fun l b n l' A n' s c => Spike.Lib.HelloHMid.BoxMH (Ly)
-        (Spike.Lib.A64.HelloPh.Land.ref1H (asm := asm) hpw i0 E rd ls l b n []) F0
+    (h2 : Spike.Lib.HelloPreA.H2StmtH lbs W2 K (AR) (LB) ms2 L endPc
+      (fun l b n l' A n' s c => Spike.Lib.HelloHMid.BoxMH lbs (Ly)
+        (Spike.Lib.A64.HelloPh.Land.ref1H lbs (asm := asm) hpw i0 E rd ls l b n []) F0
         (Spike.Lib.A64.HelloPh.RootHP.GJ1RH (Ly) (Spike.Lib.A64ConsumerA.upd (LB) l b) l) l' A
         (Spike.Lib.HelloHMid.slWsH l) n' s c ∧ Spike.Lib.A64.KeepUn.U (Spike.Lib.A64.Rt.PreChild.r1Of (Ly).lab) s)
       inv2)
@@ -103,12 +105,12 @@ example {asm : String} (E : Scc.Sem.Entry) (rd : TermRun.Word → Prop) (ls : Ls
         (Spike.Lib.A64.WakePh.MainGlue.FS (Ly) (Spike.Lib.A64.Rt.rS0 (Ly)) Spike.Lib.A64.HelloPh.StartH0G.helloLsw
           0#64 v) m1 σ1 m → F0 m) :
     ∀ l b n, (LB) l = none → Spike.Lib.HeapLand.AllocLand (AR).heap (AR).cells b n →
-      Spike.Lib.A64.HelloPh.LandR1U.HLand2U (asm := asm) hpw i0 E rd ls l b n
+      Spike.Lib.A64.HelloPh.LandR1U.HLand2U lbs (asm := asm) hpw i0 E rd ls l b n
         (msOfA (Ly).Λ ((Scc.Sem.A64.target (Scc.Sem.A64.kernel 2) E).marks asm (Ly).Λ) rd
           (Spike.Lib.HelloGOf2H.gWH hpw IH (Spike.Lib.WakeHG.cTW hpw IH))
           (fun s _ => Spike.Lib.A64.HelloPh.ownGH (Ly) (Spike.Lib.A64.Rt.Reserve.ntA (Ly).lab) s) (AR)
-          (I0H (AR) (LB) (Spike.Lib.WakeLoadT.ls0T ls) inv2) (Spike.Lib.A64ConsumerA.upd (LB) l b)
-          (Spike.Lib.A64ConsumerA.updN (Spike.Lib.WakeLoadT.ls0T ls) l n) []).xa :=
+          (I0H (AR) (LB) (Spike.Lib.WakeLoadT.ls0T lbs ls) inv2) (Spike.Lib.A64ConsumerA.upd (LB) l b)
+          (Spike.Lib.A64ConsumerA.updN (Spike.Lib.WakeLoadT.ls0T lbs ls) l n) []).xa :=
   fun _ _ _ hl hb => Spike.Lib.A64.HelloPh.RootHP.hland2_boxMRU hpw i0 E rd ls h2 hl hb hF0
 
 end Check

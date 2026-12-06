@@ -25,6 +25,8 @@ import Spike.Lib.WakeWorkerR
 import Spike.Lib.WakeHStart
 import Spike.Lib.PlaceWRt
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeAssemblyR
 
 open CoreLang CoreTerm
@@ -58,19 +60,20 @@ noncomputable abbrev MR (hpa : textProgram SccCertificate.asm = .ok o.prog) :
     WakeM0.MSide {g : Gh // GhOK (RuntimeLayout.ofPlaceW hp i).Λ g} :=
   wakeM hp i (GhOK (RuntimeLayout.ofPlaceW hp i).Λ) (RuntimeLayout.ofPlaceW hp i).lab (μR hp i) (hoffR hp i hpa)
 
+variable (lbs) in
 /-- **The instance's relation**: `WakeWorkerR.QIR` at the layout's
 executable, its end and prefix, the certificate's marks and `MR`. -/
 noncomputable abbrev QR (hpa : textProgram SccCertificate.asm = .ok o.prog) (arch : WeakMem.Arch)
     (R1 : Cfg → TermRun.Cfg → Prop)
     (r0 r1 : {g : Gh // GhOK (RuntimeLayout.ofPlaceW hp i).Λ g} → Range) : WakeRel :=
-  WakeWorkerR.QIR hp i (GhOK (RuntimeLayout.ofPlaceW hp i).Λ) (RuntimeLayout.ofPlaceW hp i).exe
+  WakeWorkerR.QIR lbs hp i (GhOK (RuntimeLayout.ofPlaceW hp i).Λ) (RuntimeLayout.ofPlaceW hp i).exe
     (endOf (RuntimeLayout.ofPlaceW hp i).exe wakeProg (RuntimeLayout.ofPlaceW hp i).pfx)
     (RuntimeLayout.ofPlaceW hp i).pfx arch R1 (μR hp i) (MR hp i hpa) r0 r1
 
 /-- **`hC0` at the instance**: `WakeM0.WCompat0` field by field. -/
 theorem hC0R (hpa : textProgram SccCertificate.asm = .ok o.prog) {arch : WeakMem.Arch}
     {R1 : Cfg → TermRun.Cfg → Prop} {r0 r1 : {g : Gh // GhOK (RuntimeLayout.ofPlaceW hp i).Λ g} → Range} :
-    WakeM0.WCompat0 (QR hp i hpa arch R1 r0 r1) (MR hp i hpa) (μR hp i) (RuntimeLayout.ofPlaceW hp i).Λ where
+    WakeM0.WCompat0 (QR lbs hp i hpa arch R1 r0 r1) (MR hp i hpa) (μR hp i) (RuntimeLayout.ofPlaceW hp i).Λ where
   lbl0 := WakeInst.lbl0_I hp i
   K0 := WakeInst.K0_I hp i
   G0 := WakeInst.G0_I hp i
@@ -111,8 +114,8 @@ theorem wake_obligations_R {Ab Ac : State → Prop} {arch : WeakMem.Arch} {B : B
       callOf abi th = some (.clone stack tls) → 0 < r.toNat → r.toNat < pidMax →
       CertAfter abi Arch.armv8 (μR hp i) tid (afterClone abi d tid th stack tls r) →
       ∃ s', (wakeS arch).Run s [] s' ∧
-        (QR hp i hpa arch R1 r0 r1).Post (RuntimeLayout.ofPlaceW hp i).Λ (afterClone abi d tid th stack tls r) s') :
-    WakeObligations arch (RuntimeLayout.ofPlaceW hp i).Λ B SccCertificate.asm (QR hp i hpa arch R1 r0 r1)
+        (QR lbs hp i hpa arch R1 r0 r1).Post (RuntimeLayout.ofPlaceW hp i).Λ (afterClone abi d tid th stack tls r) s') :
+    WakeObligations arch (RuntimeLayout.ofPlaceW hp i).Λ B SccCertificate.asm (QR lbs hp i hpa arch R1 r0 r1)
       Entry.linux (TiPre Ab Ac) := by
   have ho : o.prog = wakeProg := Except.ok.inj (hpa.symm.trans hwp)
   have hl : Scc.Cert.Rt.A64.Lays (RuntimeLayout.ofPlaceW hp i).exe wakeProg (RuntimeLayout.ofPlaceW hp i).pfx := by

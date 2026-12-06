@@ -30,6 +30,8 @@ The consumer side (`W0`'s counter row at `CtxRH`, wake's `hctr0_R`/`hnew0_R`) is
 import Spike.Lib.A64HelloHrdArena
 import Spike.Lib.A64HelloLand3
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.Land
 
 variable {asm : String}
@@ -110,25 +112,27 @@ set_option hygiene false in
 local notation "RS" => Spike.Lib.A64.Rt.rS0 (Ly)
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
 
 set_option hygiene false in
 /-- `wc_rodata`'s caller's entry invariant at the root (`StartH0U`'s `J'`). -/
-local notation "J'" => rdJH (Ly).lab (JS (Ly) 0#64 c0S)
+local notation "J'" => rdJH (Ly).lab (JS (Ly) 0#64 (c0S lbs))
 
 set_option hygiene false in
 /-- main's frame at the root (`StartH0U`'s `FR`). -/
-local notation "FR" => Spike.Lib.HelloRdCf.frH c0S.env
+local notation "FR" => Spike.Lib.HelloRdCf.frH (c0S lbs).env
 
 set_option hygiene false in
 /-- main's thread pointer. -/
 local notation "TV" => UInt64.ofBitVec (pinA (Ly).lab + 0#64 + 8#64)
 
+variable (lbs) in
 /-- **The reference memory side at the frames `fs`**: the root's memory side `msUH` with no allocation fragment
 (wake's `refW`; `msUH`'s fragment enters only `xa`). -/
 noncomputable abbrev refH (fs : List TermRun.Frame) : MemSide isaLSE2 :=
-  msUH (asm := asm) hpw i0 E rd (fun _ _ _ _ _ => False) ls fs
+  msUH lbs (asm := asm) hpw i0 E rd (fun _ _ _ _ _ => False) ls fs
 
+variable (lbs) in
 /-- **`wc_rodata`'s buffer call** (`hrd_WSHF`'s): under main's frame, a buffer allocation (`Call.OK`) returning
 to `.L19_wc_rodata.sp0`, in the region `aR (mR (swR v (-helloLsw) 0))` with `wc_rodata`'s frame condition at
 the start's `FS` and the caller's entry invariant `J'`. -/
@@ -153,6 +157,7 @@ def GcMH (fs : List TermRun.Frame) (ms0 : MemSide isaLSE2) (R : Region) (F : Mac
         (wcJ0 (mWC (Ly).lab σC Jr1).J σ1) q m) ∧
     q.ra = ((Ly).lab ".L22_wc_main.sp0").toBitVec
 
+variable (lbs) in
 /-- **The box store's landings** (`Land3.hwr_stH`'s `Gs` at `MainWcPS.hWs`): `bXH` at `refH []` in `wc_main`'s
 region and frame condition at the start's `FS`, under main's thread pointer, for one cell. -/
 def GsH (Lnd : WeakMem.AllocLabel → Nat → Nat → Frag isaLSE2) : Prop :=
@@ -160,14 +165,15 @@ def GsH (Lnd : WeakMem.AllocLabel → Nat → Nat → Frag isaLSE2) : Prop :=
     Lnd = fun l A n s c => n = 1 ∧
       At (Ly).exe (Ly).endPc (wcR (swR v (-helloLsw) 0) helloD)
         (wcF (swR v (-helloLsw) 0) helloD (FS (Ly) (RS) helloLsw 0#64 v) m1 σ1)
-        (bXH (refH (asm := asm) hpw i0 E rd ls []) (Ly).lab (wcJ0 (mWC (Ly).lab σC Jr1).J σ1) l A) s c ∧ TP (TV) s
+        (bXH (refH lbs (asm := asm) hpw i0 E rd ls []) (Ly).lab (wcJ0 (mWC (Ly).lab σC Jr1).J σ1) l A) s c ∧ TP (TV) s
 
+variable (lbs) in
 /-- **The root's context** (wake's `CtxR`): `wc_rodata`'s counter add (`GcRdH`, under main's frame), or
 `wc_main`'s (`GcMH`, at no frames), both under main's thread pointer, or the box's store at `GsH`. -/
 def CtxRH : FragS isaLSE2 := fun s c fs =>
-  (CtrAtF (refH (asm := asm) hpw i0 E rd ls) (Ly).exe (Ly).endPc (GcRdH hpw i0) s c fs ∧ TP (TV) s) ∨
-    (CtrAtF (refH (asm := asm) hpw i0 E rd ls) (Ly).exe (Ly).endPc (GcMH hpw i0) s c fs ∧ TP (TV) s) ∨
-    StAt (refH (asm := asm) hpw i0 E rd ls []) helloSrc (LB) (GsH (asm := asm) hpw i0 E rd ls) s c fs
+  (CtrAtF (refH lbs (asm := asm) hpw i0 E rd ls) (Ly).exe (Ly).endPc (GcRdH lbs hpw i0) s c fs ∧ TP (TV) s) ∨
+    (CtrAtF (refH lbs (asm := asm) hpw i0 E rd ls) (Ly).exe (Ly).endPc (GcMH hpw i0) s c fs ∧ TP (TV) s) ∨
+    StAt (refH lbs (asm := asm) hpw i0 E rd ls []) helloSrc (LB) (GsH lbs (asm := asm) hpw i0 E rd ls) s c fs
 
 /-! ## The start's counter adds are in the context -/
 
@@ -175,7 +181,7 @@ def CtxRH : FragS isaLSE2 := fun s c fs =>
 inside `.data`). -/
 theorem ctr_none_FS (hc : Spike.Lib.A64.Rt.CtrZ o) {fs : List TermRun.Frame} {X} {k0 v : BitVec 64} :
     ∀ m, FS (Ly) (RS) helloLsw k0 v m →
-      Mem.loadInt m.dmem (BitVec.ofNat 64 ({ refH (asm := asm) hpw i0 E rd ls fs with xa := X } : MemSide
+      Mem.loadInt m.dmem (BitVec.ofNat 64 ({ refH lbs (asm := asm) hpw i0 E rd ls fs with xa := X } : MemSide
           isaLSE2).ctr) 8 =
         none := by
   intro m hm
@@ -215,15 +221,15 @@ under main's frame and thread pointer (the root's `hrd` is asked only there, `Wa
 disjunct (`GcRdH` by construction; `CtrOkS` by `fstable_aRH` at the
 first stack's top and `WordsNone` at the counter). -/
 theorem hctx_rdH (hc : Spike.Lib.A64.Rt.CtrZ o) {ms : MemSide isaLSE2}
-    (hms : ms = { refH (asm := asm) hpw i0 E rd ls [FR] with xa := ms.xa }) (v : BitVec 64) (m0 : MachineData) (σC :
+    (hms : ms = { refH lbs (asm := asm) hpw i0 E rd ls [FR] with xa := ms.xa }) (v : BitVec 64) (m0 : MachineData) (σC :
         FAS) :
     ∀ q : Call, q.OK ms (Ly).lab → q.ra = ((Ly).lab ".L19_wc_rodata.sp0").toBitVec →
       ∀ s c, At (Ly).exe (Ly).endPc (aR (mR (swR v (-helloLsw) 0)))
         (fun m => mF (swR v (-helloLsw) 0) (FS (Ly) (RS) helloLsw 0#64 v) m0 σC m ∧
           CallerCells (mR (swR v (-helloLsw) 0)) (-48) (-160) 0 m ∧
           RdCtx ms (Ly).lab (mR (swR v (-helloLsw) 0)) (mRdJ0 (J') σC) (mRdJ0 (J') σC) q m)
-        (N (Ly).lab ms q .rmw) s c → TP (TV) s → CtxRH (asm := asm) hpw i0 E rd ls s c [FR] := by
-  obtain ⟨X, rfl⟩ : ∃ X, ms = { refH (asm := asm) hpw i0 E rd ls [FR] with xa := X } := ⟨_, hms⟩
+        (N (Ly).lab ms q .rmw) s c → TP (TV) s → CtxRH lbs (asm := asm) hpw i0 E rd ls s c [FR] := by
+  obtain ⟨X, rfl⟩ : ∃ X, ms = { refH lbs (asm := asm) hpw i0 E rd ls [FR] with xa := X } := ⟨_, hms⟩
   intro q hq hra s c hAt htp
   refine .inl ⟨⟨_, _, _, q, rfl, ⟨rfl, hq, v, m0, σC, rfl, rfl, hra⟩, ⟨hq.toS, ?_, fun m hm => ?_⟩, hAt⟩, htp⟩
   · by_cases hv : v = Spike.Lib.A64.Flow.Ret0.stacksA (Ly).lab + 0#64 + 16384#64
@@ -233,13 +239,13 @@ theorem hctx_rdH (hc : Spike.Lib.A64.Rt.CtrZ o) {ms : MemSide isaLSE2}
     obtain ⟨hR, -, hF⟩ := Spike.Lib.A64.Flow.Hello1.mR_ok hok hal hF0
       (by show (-helloLsw : Int) ≤ -288; decide) (by show (0 : Int) ≤ 0; decide) m0 σC
     exact fstable_aRH hR hF (by show (-208 : Int) ≤ -208; decide) (by show (0 : Int) ≤ 0; decide)
-  · exact ctr_none_FS (asm := asm) hpw i0 E rd ls hc m hm.1.1
+  · exact ctr_none_FS (lbs := lbs) (asm := asm) hpw i0 E rd ls hc m hm.1.1
 
 /-- **`WcWfR.wcPreW_WSgH`'s `hctx` at `CtxRH`**: a counter add of a box call from `wc_main` returning to `.sp0`,
 at no frames, under main's thread pointer, is `CtxRH`'s `wc_main` disjunct (`GcMH` by construction; `CtrOkS` by
 `fstable_wARH` at the first stack's top and `WordsNone` at the counter). -/
 theorem hctx_mainH (hc : Spike.Lib.A64.Rt.CtrZ o) {ms : MemSide isaLSE2}
-    (hms : ms = { refH (asm := asm) hpw i0 E rd ls [] with xa := ms.xa }) (v : BitVec 64) (σC : FAS) (m1 : MachineData)
+    (hms : ms = { refH lbs (asm := asm) hpw i0 E rd ls [] with xa := ms.xa }) (v : BitVec 64) (σC : FAS) (m1 : MachineData)
     (σ1 : FAS) (Jr Jr1 : FAS → Spike.Lib.Ctl → Prop) :
     ∀ q : Call, q.OKB ms (Ly).lab → q.ra = ((Ly).lab ".L22_wc_main.sp0").toBitVec →
       ∀ s c, At (Ly).exe (Ly).endPc (wARH (wcR (swR v (-helloLsw) 0) helloD))
@@ -247,8 +253,8 @@ theorem hctx_mainH (hc : Spike.Lib.A64.Rt.CtrZ o) {ms : MemSide isaLSE2}
           CallerCells (wcR (swR v (-helloLsw) 0) helloD) (-144) (-160) 0 m ∧
           WcCtxH ms (Ly).lab (wcR (swR v (-helloLsw) 0) helloD) (wcJ0 (mWC (Ly).lab σC Jr).J σ1)
             (wcJ0 (mWC (Ly).lab σC Jr1).J σ1) q m)
-        (N (Ly).lab ms q .rmw) s c → TP (TV) s → CtxRH (asm := asm) hpw i0 E rd ls s c [] := by
-  obtain ⟨X, rfl⟩ : ∃ X, ms = { refH (asm := asm) hpw i0 E rd ls [] with xa := X } := ⟨_, hms⟩
+        (N (Ly).lab ms q .rmw) s c → TP (TV) s → CtxRH lbs (asm := asm) hpw i0 E rd ls s c [] := by
+  obtain ⟨X, rfl⟩ : ∃ X, ms = { refH lbs (asm := asm) hpw i0 E rd ls [] with xa := X } := ⟨_, hms⟩
   intro q hq hra s c hAt htp
   refine .inr (.inl ⟨⟨_, _, _, q, rfl, ⟨rfl, hq, v, σC, m1, σ1, Jr, Jr1, rfl, rfl, hra⟩,
     ⟨hq.toS, ?_, fun m hm => ?_⟩, hAt⟩, htp⟩)
@@ -259,12 +265,12 @@ theorem hctx_mainH (hc : Spike.Lib.A64.Rt.CtrZ o) {ms : MemSide isaLSE2}
     obtain ⟨hR, -, hF⟩ := Spike.Lib.A64.Flow.HelloM.wcR_ok (D := helloD) (by decide) (by decide) hok hal hF0
       (by show (-helloLsw : Int) ≤ -80 - helloD; decide) (by show (0 : Int) ≤ 0; decide) m1 σ1
     exact fstable_wARH hR hF (by show (-helloD : Int) ≤ -304; decide) (by show (0 : Int) ≤ 0; decide)
-  · exact ctr_none_FS (asm := asm) hpw i0 E rd ls hc m hm.1.1
+  · exact ctr_none_FS (lbs := lbs) (asm := asm) hpw i0 E rd ls hc m hm.1.1
 
 /-- **`Land3.hwr_stH`'s `hCtx` at `CtxRH`**: the box's store at `GsH` is `CtxRH`'s store disjunct. -/
 theorem hctx_stH :
-    ∀ s c, StAt (refH (asm := asm) hpw i0 E rd ls []) helloSrc (LB) (GsH (asm := asm) hpw i0 E rd
-        ls) s c [] → CtxRH (asm := asm) hpw i0 E rd ls s c [] :=
+    ∀ s c, StAt (refH lbs (asm := asm) hpw i0 E rd ls []) helloSrc (LB) (GsH lbs (asm := asm) hpw i0 E rd
+        ls) s c [] → CtxRH lbs (asm := asm) hpw i0 E rd ls s c [] :=
   fun _ _ h => .inr (.inr h)
 
 /-! ## At the root's memory sides (non-vacuity) -/
@@ -274,15 +280,15 @@ theorem hctx_stH :
 `.data` (`CtrZ`). -/
 theorem hctx_rdU (hc : Spike.Lib.A64.Rt.CtrZ o) (I : Spike.Lib.A64ConsumerS.InvS) (v : BitVec 64) (m0 : MachineData)
     (σC : FAS) :
-    ∀ q : Call, q.OK (msUH (asm := asm) hpw i0 E rd I ls [FR]) (Ly).lab → q.ra = ((Ly).lab
+    ∀ q : Call, q.OK (msUH lbs (asm := asm) hpw i0 E rd I ls [FR]) (Ly).lab → q.ra = ((Ly).lab
         ".L19_wc_rodata.sp0").toBitVec →
       ∀ s c, At (Ly).exe (Ly).endPc (aR (mR (swR v (-helloLsw) 0)))
         (fun m => mF (swR v (-helloLsw) 0) (FS (Ly) (RS) helloLsw 0#64 v) m0 σC m ∧
           CallerCells (mR (swR v (-helloLsw) 0)) (-48) (-160) 0 m ∧
-          RdCtx (msUH (asm := asm) hpw i0 E rd I ls [FR]) (Ly).lab (mR (swR v (-helloLsw) 0)) (mRdJ0 (J') σC) (mRdJ0
+          RdCtx (msUH lbs (asm := asm) hpw i0 E rd I ls [FR]) (Ly).lab (mR (swR v (-helloLsw) 0)) (mRdJ0 (J') σC) (mRdJ0
               (J') σC)
             q m)
-        (N (Ly).lab (msUH (asm := asm) hpw i0 E rd I ls [FR]) q .rmw) s c → TP (TV) s → CtxRH (asm :=
+        (N (Ly).lab (msUH lbs (asm := asm) hpw i0 E rd I ls [FR]) q .rmw) s c → TP (TV) s → CtxRH lbs (asm :=
             asm) hpw i0 E rd ls s c [FR] :=
   hctx_rdH hpw i0 E rd ls hc rfl v m0 σC
 
@@ -290,14 +296,14 @@ theorem hctx_rdU (hc : Spike.Lib.A64.Rt.CtrZ o) (I : Spike.Lib.A64ConsumerS.InvS
 any fragment `I`, any `t`): exactly `wcPreW_WSgH`'s `hctx` there, no premise left but `CtrZ`. -/
 theorem hctx_mainU (hc : Spike.Lib.A64.Rt.CtrZ o) (I : Spike.Lib.A64ConsumerS.InvS) (t : UInt64) (v : BitVec 64)
     (σC : FAS) (m1 : MachineData) (σ1 : FAS) (Jr Jr1 : FAS → Spike.Lib.Ctl → Prop) :
-    ∀ q : Call, q.OKB (tpXa (msUH (asm := asm) hpw i0 E rd I ls []) t) (Ly).lab →
+    ∀ q : Call, q.OKB (tpXa (msUH lbs (asm := asm) hpw i0 E rd I ls []) t) (Ly).lab →
       q.ra = ((Ly).lab ".L22_wc_main.sp0").toBitVec →
       ∀ s c, At (Ly).exe (Ly).endPc (wARH (wcR (swR v (-helloLsw) 0) helloD))
         (fun m => wcF (swR v (-helloLsw) 0) helloD (FS (Ly) (RS) helloLsw 0#64 v) m1 σ1 m ∧
           CallerCells (wcR (swR v (-helloLsw) 0) helloD) (-144) (-160) 0 m ∧
-          WcCtxH (tpXa (msUH (asm := asm) hpw i0 E rd I ls []) t) (Ly).lab (wcR (swR v (-helloLsw) 0) helloD)
+          WcCtxH (tpXa (msUH lbs (asm := asm) hpw i0 E rd I ls []) t) (Ly).lab (wcR (swR v (-helloLsw) 0) helloD)
             (wcJ0 (mWC (Ly).lab σC Jr).J σ1) (wcJ0 (mWC (Ly).lab σC Jr1).J σ1) q m)
-        (N (Ly).lab (tpXa (msUH (asm := asm) hpw i0 E rd I ls []) t) q .rmw) s c → TP (TV) s → CtxRH (asm :=
+        (N (Ly).lab (tpXa (msUH lbs (asm := asm) hpw i0 E rd I ls []) t) q .rmw) s c → TP (TV) s → CtxRH lbs (asm :=
             asm) hpw i0 E rd ls s c [] :=
   hctx_mainH hpw i0 E rd ls hc rfl v σC m1 σ1 Jr Jr1
 

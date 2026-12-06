@@ -418,7 +418,7 @@ theorem body2_segS_ofXH {cx : FnCtx} {fp ra : BitVec 64} {Cd : Int64 → List Di
       obtain ⟨t, bw, rb, o, tj, iv, μ, u, nu, mu, tv, w, s1, sc, hq, r', hb, hrf, hj, he, hg, hv, hs, hm, hr', rfl⟩ :=
         lowerC2_xchg_inv hr
       obtain ⟨pc', hi, hrest⟩ := (CodeC2_append r'.insts [_, _] kk pc).1 hcode
-      have hW' := walk2_tail_xchg hb hrf hj he hg hv hs hm hW
+      have hW' := walk2_tail_xchg hb hrf hj he (Spike.Lib.LowerShape.lowerC2_xchg_mode hr hb he) hg hv hs hm hW
       have hF := hcf hr' hW'
       exact seg_contX hG0 hXr hAbX hG (hlane c0 pc pc' kk env n x b j v e t bw rb o tj iv μ u nu mu tv w s1 lits cs bufs
           hG hP.2.1 hfr hP.2.2.2.1 hP.2.2.2.2.1 hP.2.2.2.2.2.1 hC (xchgB_of_ok hX) hb hrf hj he hg hv hs hi

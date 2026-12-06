@@ -34,6 +34,8 @@ import Spike.Lib.A64OwnedStackM
 import Spike.Lib.WakeOSplit
 import Spike.Lib.HelloOkW
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloPreA
 
 open Kraken Kraken.Promising Kraken.Promising.AArch64
@@ -68,6 +70,7 @@ def H1StmtH (W1 : WeakMem.AllocLabel → Nat → Nat → FragS isaLSE2) (K : Sta
     (∀ s c, Rd l b n s c → inv1 l b n s c []) ∧
     ∀ s c fs, inv1 l b n s c fs → pcOf s ≠ clonePcH L
 
+variable (lbs) in
 /-- **`h2` as hello's instance proves it**: for every rodata label `l` and
 every box label `l'` fresh at `A64ConsumerA.upd L0 l b` the arena places at `b'` with
 `n'` words, the segment after the box with no allocation, containing the
@@ -84,7 +87,7 @@ def H2StmtH (W2 : WeakMem.AllocLabel → Nat → Nat → WeakMem.AllocLabel → 
     SegInvS (W2 l b n l' b' n') K helloSrc (A64ConsumerA.upd (A64ConsumerA.upd L0 l b) l' b') (ms2 l b n l' b' n') (inv2 l b n l' b' n') ∧
     (∀ s c, Box l b n l' b' n' s c → inv2 l b n l' b' n' s c []) ∧
     ∀ s c fs, inv2 l b n l' b' n' s c fs → pcOf s = clonePcH L →
-      CloneInvH L endPc (A64ConsumerA.upd (A64ConsumerA.upd L0 l b) l' b') s c fs
+      CloneInvH lbs L endPc (A64ConsumerA.upd (A64ConsumerA.upd L0 l b) l' b') s c fs
 
 section Stmt
 
@@ -102,10 +105,10 @@ variable {W0 : FragS isaLSE2} {K : State → State → Prop} {L0 : Lbl} {ls0 : L
 the clone is in `CloneInvH` at its placement (`h0`'s and `h1`'s never there,
 `h2`'s in it). -/
 theorem i3_cloneInvH (h0 : H0StmtH W0 K L0 ms0 L Start inv0) (h1 : H1StmtH W1 K ar L0 ms1 L Rd inv1)
-    (h2 : H2StmtH W2 K ar L0 ms2 L endPc Box inv2)
+    (h2 : H2StmtH lbs W2 K ar L0 ms2 L endPc Box inv2)
     {lbl : Lbl} {lsize : Lsize} {s : State} {c : Ctl} {fs : List TermRun.Frame}
     (hI : I3 ar L0 ls0 inv0 inv1 inv2 lbl lsize s c fs) (hpc : pcOf s = clonePcH L) :
-    CloneInvH L endPc lbl s c fs := by
+    CloneInvH lbs L endPc lbl s c fs := by
   rcases hI with ⟨-, -, hi⟩ | ⟨l, b, n, hl, hb, -, -, hi⟩ | ⟨l, b, n, l', b', n', hl, hb, hl', hb', rfl, -, hi⟩
   · exact absurd hpc (h0.2.2 s c fs hi)
   · exact absurd hpc ((h1 l b n hl hb).2.2 s c fs hi)
@@ -120,7 +123,7 @@ theorem land_I3aH (h1 : H1StmtH W1 K ar L0 ms1 L Rd inv1) {l : WeakMem.AllocLabe
 
 /-- **The box's landing is in `I3`** at the twice extended placement
 (`h1`'s `msOfA` `xa`). -/
-theorem land_I3bH (h2 : H2StmtH W2 K ar L0 ms2 L endPc Box inv2) {l l' : WeakMem.AllocLabel} {b n b' n' : Nat}
+theorem land_I3bH (h2 : H2StmtH lbs W2 K ar L0 ms2 L endPc Box inv2) {l l' : WeakMem.AllocLabel} {b n b' n' : Nat}
     {s : State} {c : Ctl} (hl : L0 l = none) (hb : AllocLand ar.heap ar.cells b n) (hl' : A64ConsumerA.upd L0 l b l' = none)
     (hb' : AllocLand ar.heap ar.cells b' n') (hB : Box l b n l' b' n' s c) :
     I3 ar L0 ls0 inv0 inv1 inv2 (A64ConsumerA.upd (A64ConsumerA.upd L0 l b) l' b') (A64ConsumerA.updN (A64ConsumerA.updN ls0 l n) l' n') s c [] :=
@@ -203,33 +206,33 @@ is in `I3`'s third level, and it is an allocation landing of `h1`'s memory
 side (`msOfA … (I3 …)`'s `xa` at rodata's level): the box is allocated
 inside the `h1` segment. -/
 
-/-- **main's box label**: thread 0's allocation `2` in stripe `2`. -/
-def boxH : WeakMem.AllocLabel := TermRun.freshLabel 0 2 0 2
-
-theorem boxH_eq : boxH = 4 := rfl
+/-- **main's box label**: thread 0's allocation `2` at label base `lbs`. -/
+def boxH (lbs : Nat) : WeakMem.AllocLabel := TermRun.freshLabel lbs 1 0 2
 
 section Example
 
 /-- An arena of 100 cells at `0` (any arena holding both objects). -/
 private def arX : Arena := ⟨0, 100, 4096, fun _ _ => 0, fun _ _ => 0, False, False⟩
 
+variable (lbs) in
 /-- The start's placement: main's `ThreadId` label at `tcb`. -/
-private def L0X (tcb : Nat) : Lbl := A64ConsumerA.upd (fun _ => none) (Spike.Lib.WakeT1.mainTidLbl 2) tcb
+private def L0X (tcb : Nat) : Lbl := A64ConsumerA.upd (fun _ => none) (Spike.Lib.WakeT1.mainTidLbl lbs) tcb
 
 /-- Both labels are fresh in turn at the start's placement. -/
-private theorem fresh2 (tcb : Nat) : L0X tcb Spike.Lib.HelloOkW.lBH = none ∧
-    A64ConsumerA.upd (L0X tcb) Spike.Lib.HelloOkW.lBH 8 boxH = none := by
-  simp [L0X, A64ConsumerA.upd, Spike.Lib.HelloOkW.lBH, boxH, Spike.Lib.WakeT1.mainTidLbl, TermRun.freshLabel]
+private theorem fresh2 (tcb : Nat) : L0X lbs tcb (Spike.Lib.HelloOkW.lBH lbs) = none ∧
+    A64ConsumerA.upd (L0X lbs tcb) (Spike.Lib.HelloOkW.lBH lbs) 8 (boxH lbs) = none := by
+  simp [L0X, A64ConsumerA.upd, Spike.Lib.HelloOkW.lBH, boxH, Spike.Lib.WakeT1.mainTidLbl,
+    FreshLabelFacts.freshLabel_eq_iff_k]
 
 /-- **The box's landing is in `I3`'s third level** at hello's labels, and
 is an allocation landing of `h1`'s memory side at rodata's level. -/
 example (tcb : Nat) {Λ : Scc.Sem.Layout} {μ : Scc.Sem.Marks} {rd : TermRun.Word → Prop} {G : Loc → Val → Prop}
     {own : Spike.Lib.A64ConsumerS.OwnS} (ls0 : Lsize) (s : State) (c : Ctl) :
-    let I := I3 arX (L0X tcb) ls0 (fun _ _ _ => True) (fun _ _ _ _ _ _ => True) (fun _ _ _ _ _ _ _ _ _ => True)
-    I (A64ConsumerA.upd (A64ConsumerA.upd (L0X tcb) Spike.Lib.HelloOkW.lBH 8) boxH 48)
-        (A64ConsumerA.updN (A64ConsumerA.updN ls0 Spike.Lib.HelloOkW.lBH 2) boxH 1) s c [] ∧
-      (Spike.Lib.A64ConsumerA.msOfA Λ μ rd G own arX I (A64ConsumerA.upd (L0X tcb) Spike.Lib.HelloOkW.lBH 8)
-        (A64ConsumerA.updN ls0 Spike.Lib.HelloOkW.lBH 2) []).xa boxH 48 1 s c := by
+    let I := I3 arX (L0X lbs tcb) ls0 (fun _ _ _ => True) (fun _ _ _ _ _ _ => True) (fun _ _ _ _ _ _ _ _ _ => True)
+    I (A64ConsumerA.upd (A64ConsumerA.upd (L0X lbs tcb) (Spike.Lib.HelloOkW.lBH lbs) 8) (boxH lbs) 48)
+        (A64ConsumerA.updN (A64ConsumerA.updN ls0 (Spike.Lib.HelloOkW.lBH lbs) 2) (boxH lbs) 1) s c [] ∧
+      (Spike.Lib.A64ConsumerA.msOfA Λ μ rd G own arX I (A64ConsumerA.upd (L0X lbs tcb) (Spike.Lib.HelloOkW.lBH lbs) 8)
+        (A64ConsumerA.updN ls0 (Spike.Lib.HelloOkW.lBH lbs) 2) []).xa (boxH lbs) 48 1 s c := by
   intro I
   obtain ⟨hl, hl'⟩ := fresh2 tcb
   have hb : AllocLand arX.heap arX.cells 8 2 := by simp only [AllocLand, arX]; omega

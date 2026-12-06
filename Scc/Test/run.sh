@@ -5,6 +5,8 @@
 #
 # Usage: Scc/Test/run.sh [--arch x64|arm] [--arm-run qemu|native|auto]
 #
+# Also checks the manual, Scc/Manual/manual.tex (Scc/Manual/build.sh), in the x64 run.
+#
 # Per test T.w (all files optional):
 #   T.code    expected exit status of the binary (default 0)
 #   T.out     expected standard output (default empty)
@@ -14,6 +16,12 @@
 #             tests run many times to catch nondeterministic failures)
 # A test named reject_*.w must be rejected by scc with exit status 1 and
 # standard error equal to reject_*.err.
+#
+# The programs with restricted functions, Scc/Test/restricted/*.w, are not
+# certified (scc refuses --cert and --granule for them): each is compiled, run
+# and checked as above (T.code, T.out, ...), without a certificate or a granule
+# run; a reject_*.w there must be rejected with standard error equal to
+# reject_*.<arch>.err (the message names the ISA).
 #
 # Every accepted test also gets a certificate (`scc --cert`), which must check
 # (`scc --check`; its time and peak RssAnon, `Scc/Test/rssanon.sh`, are printed) and record the SHA-256
@@ -145,6 +153,27 @@ for src in "$TESTS"/*.w; do
   if [ -n "$failed" ]; then bad "$t --granule" "$failed"; else ok "$t --granule (x$runs, granules: $(( (hi - lo) / 65536 )))"; fi
 done
 
+# Restricted functions (Scc/Test/restricted, `Scc.Lower.Restricted`): no
+# certificate and no granule run.
+RTESTS="$TESTS/restricted"
+for src in "$RTESTS"/*.w; do
+  t=$(basename "$src" .w)
+  cp "$src" .
+  if [[ "$t" == reject_* ]]; then
+    "$SCC" --arch "$ARCH" "$t.w" >/dev/null 2>"$t.err.actual"; rc=$?
+    if [ $rc -ne 1 ]; then bad "restricted/$t" "scc exit $rc, expected 1"; continue; fi
+    if ! cmp -s "$t.err.actual" "$RTESTS/$t.$ARCH.err"; then
+      bad "restricted/$t" "diagnostic differs: $(cat "$t.err.actual")"; continue
+    fi
+    ok "restricted/$t"; continue
+  fi
+  "$SCC" --arch "$ARCH" -o "$t.s" "$t.w" 2>"$t.scc.err" \
+    || { bad "restricted/$t" "scc failed: $(cat "$t.scc.err")"; continue; }
+  link "$t" 2>"$t.link.err" || { bad "restricted/$t" "assemble/link failed: $(cat "$t.link.err")"; continue; }
+  runs=$(TESTS="$RTESTS" runsof "$t"); failed=$(TESTS="$RTESTS" runcheck "$t" "$t")
+  if [ -n "$failed" ]; then bad "restricted/$t" "$failed"; else ok "restricted/$t (x$runs)"; fi
+done
+
 # Certificates: each checks, with the digests of the embedded texts. A file
 # for a program outside the certified fragment (its marker line,
 # `Scc.Cert.Gen.outsideMark`) embeds the source only, and must check too.
@@ -229,6 +258,19 @@ if (cd "$ROOT" && $LAKE build "Scc.Test.Stack$RELOC") >/dev/null \
   else bad "reloc" "assemble/link failed: $(cat reloc.link.err)"; fi
 else bad "reloc" "could not build or write the program: $(cat reloc.gen.err)"; fi
 
+# The definite-assignment refusal (Scc/Test/DefAssignRefuseX64.lean, DefAssignRefuseA64.lean):
+# scc's emission refuses an IR program whose root map lists a heap slot before it is written on
+# every path (an address-taken slot), with status 2 and the message in defassign_refuse.<arch>.err.
+if [ "$ARCH" = x64 ]; then DA=X64; else DA=A64; fi
+printf 'import Scc.Test.DefAssignRefuse%s\ndef main (args : List String) : IO UInt32 :=\n  Scc.Test.DefAssignRefuse.%s.refuse args\n' \
+  "$DA" "$DA" >da_driver.lean
+if (cd "$ROOT" && $LAKE build "Scc.Test.DefAssignRefuse$DA") >/dev/null; then
+  (cd "$ROOT" && $LAKE env lean --run "$WORK/da_driver.lean") >da.out 2>da.err; rc=$?
+  if [ $rc -eq 2 ] && cmp -s da.err "$TESTS/defassign_refuse.$ARCH.err"; then
+    ok "defassign refusal (exit 2: a heap slot not written on every path)"
+  else bad "defassign refusal" "exit $rc: $(head -c 2000 da.err)"; fi
+else bad "defassign refusal" "could not build Scc.Test.DefAssignRefuse$DA"; fi
+
 # Index arithmetic keeps its overflow check (printidx's `printL` has `iv + 1`).
 if [ "$ARCH" = x64 ]; then
   if [[ "$(cat printidx.s)" == *"jb .Lwc_printL.ovf"* ]]; then ok "printidx: index + keeps its check"
@@ -257,11 +299,27 @@ cli() {  # name, expected message, args...
 }
 cli "--host raw --cert" "scc: --host raw: --cert, --blocks and --code are not available (a raw unit is not certified)" \
   --host raw --cert raw.lean hello.w
-cli "--granule --blocks" "scc: --granule: --host raw, --blocks and --code are not available yet" \
+cli "--granule --blocks" "scc: --granule: --blocks and --code are not available yet" \
   --granule --blocks blocks.lean hello.w
-cli "--gc unknown" "scc: --gc copying: unknown collector (available: none)" --gc copying hello.w
+cli "restricted --cert" "scc: a program with a restricted function is not certified yet (--cert, --cert-fails, --blocks, --code and --granule are not available)" \
+  --cert r.lean restricted1.w
+cli "--gc unknown" "scc: --gc copying: unknown collector (available: none, lvb)" --gc copying hello.w
 cli "--arch unknown" "scc: --arch sparc: unknown architecture (available: x64, arm)" --arch sparc hello.w
 cli "no input" "scc: no input file"
+
+# Compile time on one long function (Scc/Test/armtime.sh, untrusted): within 4 times the
+# post-fix median. It times scc-arm, so it runs once, in the arm run.
+if [ "$ARCH" = arm ]; then
+  if SCC="$SCC" "$ROOT/Scc/Test/armtime.sh" >armtime.log 2>&1; then ok "$(tail -n 1 armtime.log)"
+  else bad "armtime" "$(tail -n 1 armtime.log)"; fi
+fi
+
+# The manual (Scc/Manual/manual.tex): every block must check (Scc/Manual/build.sh).
+# It does not depend on the ISA, so it is checked once, in the x64 run.
+if [ "$ARCH" = x64 ]; then
+  if LAKE="$LAKE" "$ROOT/Scc/Manual/build.sh" --check >manual.log 2>&1; then ok "manual.tex checks"
+  else bad "manual.tex" "$(tail -5 manual.log | tr '\n' ' ')"; fi
+fi
 
 # Every check is counted once: passed, failed, or (a certificate) not
 # certifiable, which is neither; the total does not move when a program's

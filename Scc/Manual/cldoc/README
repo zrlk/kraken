@@ -1,0 +1,10 @@
+Scc/Manual/cldoc: WeakCore's checked-document tool (cldoc).
+
+cldoc.py, cldoc_html.py, cldoc.css and cldoc-template.html are copies of
+WeakCore/extras/tools/ in this repository, with no local change.  The Lean side
+(WeakCore/Doc.lean, WeakCore/DocU.lean) is part of the vendored WeakCore library.
+Kraken's copy of WeakCore names its modules WeakCore.*, so Scc/Manual/build.sh
+passes --module-prefix WeakCore to cldoc.py.
+
+Nothing here is trusted: cldoc only moves text; every verdict is the WeakCore
+checker's (CoreTerm.check through Doc.check), run by Lean on the snippet.

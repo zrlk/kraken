@@ -154,7 +154,7 @@ variable {lbl lbl' : Lbl}
 theorem locRep_mono (hl : ∀ l b, lbl l = some b → lbl' l = some b) {x : WeakMem.Val} {vb vo : Nat}
     (h : LocRep lbl x vb vo) : LocRep lbl' x vb vo := by
   cases x with
-  | loc a g => exact ⟨h.1, hl _ _ h.2.1, h.2.2⟩
+  | loc a g => exact ⟨h.1, Scc.Sem.RefBase.mono hl h.2.1, h.2.2⟩
   | _ => exact h
 
 /-- Placing more labels keeps every word place's representation. -/

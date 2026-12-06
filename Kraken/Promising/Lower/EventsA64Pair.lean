@@ -205,11 +205,13 @@ theorem run_caspTree_iff {σ : Type} {ds : Decls} {k : RmwKind} {a : BitVec 64} 
 end Casp
 
 /-- Declarations that agree on an 8-byte access at `a` have no 16-byte
-location at `a`. -/
-theorem caspIsOneLoc_false_of_agreesAt {ds : Decls} {a : BitVec 64} (h : ds.AgreesAt a 8) :
-    caspIsOneLoc ds a = false := by
+location at `a`; unless the opt-in `Decls.pairUndeclOne` makes `a` an
+undeclared 16-byte granule (`pairUndeclOneAt`), `a` is not one location for
+`CASP`. -/
+theorem caspIsOneLoc_false_of_agreesAt {ds : Decls} {a : BitVec 64} (hf : pairUndeclOneAt ds a = false)
+    (h : ds.AgreesAt a 8) : caspIsOneLoc ds a = false := by
   unfold Decls.AgreesAt Decls.resolve at h
-  unfold caspIsOneLoc
+  simp only [caspIsOneLoc, hf, Bool.or_false]
   cases hf : ds.locs.find? (·.addr == a) with
   | none => rfl
   | some l =>
@@ -225,15 +227,17 @@ variable (A : Arch) (tid : Nat) {c c' : Config isaLSE2} {t : Thread isaLSE2}
 include ht
 
 /-- **`casp Xs1, Xs2, Xt1, Xt2, [Xn]`** (any kind `k`), both halves unmapped
-and their declarations agreeing: one instruction step carrying **two** RMW
-events, one per half, in either order (`CaspRun`), on an outcome `succ` the
-reads agree with; then `finishInstr` with `Xs1`/`Xs2` := the halves read. -/
+and their declarations agreeing, not a granule of the opt-in `Decls.pairUndeclOne`:
+one instruction step carrying **two** RMW events, one per half, in either
+order (`CaspRun`), on an outcome `succ` the reads agree with; then
+`finishInstr` with `Xs1`/`Xs2` := the halves read. -/
 theorem instrSemInf_casp {rs1 rs2 rt1 rt2 : RegOrZr .W64} {n : XReg} {k : RmwKind}
     (hc : CellAt (stOf t) (.instr ⟨.W64, .CASP k rs1 rs2 rt1 rt2 (.low (.reg n) .W64)⟩) sz)
     (hdm1 : Mem.loadInt (stOf t).st.1.dmem ((stOf t).st.1.regs.getXReg n).toBitVec 8 = none)
     (hdm2 : Mem.loadInt (stOf t).st.1.dmem (((stOf t).st.1.regs.getXReg n).toBitVec + 8#64) 8 = none)
     (hag1 : (stOf t).decls.AgreesAt ((stOf t).st.1.regs.getXReg n).toBitVec 8)
-    (hag2 : (stOf t).decls.AgreesAt (((stOf t).st.1.regs.getXReg n).toBitVec + 8#64) 8) :
+    (hag2 : (stOf t).decls.AgreesAt (((stOf t).st.1.regs.getXReg n).toBitVec + 8#64) 8)
+    (hf : pairUndeclOneAt (stOf t).decls ((stOf t).st.1.regs.getXReg n).toBitVec = false) :
     InstrSemInf A tid c c' ↔ ∃ (succ : Bool) (v1 v2 : Val), ∃ cf th,
       CaspRun A tid (ivOf t) (ctx0 tid t c.mem) k ((stOf t).st.1.regs.getXReg n).toBitVec
         ((stOf t).st.1.regs.getRegOrZr rs1) ((stOf t).st.1.regs.getRegOrZr rs2)
@@ -244,7 +248,7 @@ theorem instrSemInf_casp {rs1 rs2 rt1 rt2 : RegOrZr .W64} {n : XReg} {k : RmwKin
         (after (stOf t) sz { (stOf t).st.1 with
           regs := ((stOf t).st.1.regs.setRegOrZr rs1 (v1.setWidth 64)).setRegOrZr rs2 (v2.setWidth 64) }) cf ∧
       CertOk A tid th cf.mem ∧ c' = c.withThread tid th cf.mem := by
-  rw [instrSemInf_iff_of_exec A tid ht (exec_casp hc hdm1 hdm2 (caspIsOneLoc_false_of_agreesAt hag1))]
+  rw [instrSemInf_iff_of_exec A tid ht (exec_casp hc hdm1 hdm2 (caspIsOneLoc_false_of_agreesAt hf hag1))]
   constructor
   · rintro ⟨th, mem', ⟨st, cf, hr, hth, rfl⟩, hcert, rfl⟩
     obtain ⟨succ, v1, v2, hrun, hg, rfl⟩ := (run_caspTree_iff A tid _ hag1 hag2).mp hr

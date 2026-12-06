@@ -1,0 +1,7 @@
+CoreLang.Idx : Type
+CoreLang.Idx.add : CoreLang.Idx → CoreLang.Idx → CoreLang.Idx
+CoreLang.Idx.lit : Nat → CoreLang.Idx
+CoreTerm.Cx : Type
+CoreTerm.Cx.leI : CoreTerm.Cx → CoreLang.Idx → CoreLang.Idx → Bool
+CoreTerm.Cx.ltI : CoreTerm.Cx → CoreLang.Idx → CoreLang.Idx → Bool
+  := fun cx a b => cx.leI (a.add (CoreLang.Idx.lit 1)) b

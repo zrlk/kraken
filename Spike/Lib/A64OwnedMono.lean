@@ -58,6 +58,8 @@ theorem allInv_of_leaf {σ : Type} {Q : σ → Prop} :
   | .store _ _ _ _ ret, h => ⟨trivial, fun b _ => allInv_of_leaf (ret b) fun s hs => h s ⟨b, hs⟩⟩
   | .rmw _ _ _ _ ret, h => fun old _ => ⟨fun _ _ => trivial, allInv_of_leaf (ret old) fun s hs => h s ⟨old, hs⟩⟩
   | .fence _ ret, h => fun u => allInv_of_leaf (ret u) fun s hs => h s ⟨u, hs⟩
+  | .devRead _ _ _ _ ret, h => fun v _ => ⟨trivial, allInv_of_leaf (ret v) fun s hs => h s ⟨v, hs⟩⟩
+  | .devWrite _ _ _ _ ret, h => ⟨trivial, fun u => allInv_of_leaf (ret u) fun s hs => h s ⟨u, hs⟩⟩
 
 /-- **Off a transfer, an instruction keeps ownership** of any range, both
 ways (`OwnDom`'s instruction rule, `DomHyps.exec`). -/

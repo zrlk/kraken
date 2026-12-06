@@ -25,7 +25,8 @@ theorem thSys_kidFull {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res}
       VR (fun _ => 0) (Cut Eg i S) t (shp rt) ws ∧ Lay [] t rt ws)
     (hU : ∀ q, Eg.sto (freshLabel g.lbase g.n g.i q) = none ∧ Eg.box (freshLabel g.lbase g.n g.i q) = none ∧
       Eg.ini (freshLabel g.lbase g.n g.i q) = 0 ∧ Eg.pfr (freshLabel g.lbase g.n g.i q) = none ∧
-      ∀ (t : Nat) (m : Msg), c.mem[t]? = some m → m.loc.label ≠ freshLabel g.lbase g.n g.i q) :
+      ∀ (t : Nat) (m : Msg), c.mem[t]? = some m → m.loc.label ≠ freshLabel g.lbase g.n g.i q)
+    (hglb : (gOf p k arch c i).lbase ≤ g.lbase) :
     ThSys p g (spawnT c i par kid).mem (spawnT c i par kid).pairs kid
       (EgK Eg c) .zero .zero HS (fun _ => .zero) (fun _ => .zero) := by
   obtain ⟨S, hRE, hE, hM, hP, hS, hC⟩ := hN.thr i th hth
@@ -37,12 +38,13 @@ theorem thSys_kidFull {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res}
     rw [hpar.1]; exact (MemInv_fenceG .sy hM).2.2.2.2.1
   obtain ⟨hv, hlay⟩ := hArg S ⟨hRE, hE, hM, hP, hS, hC⟩
   have hty := kid_tyM (c := c) hp hK ha htb hd hts hwt hchk htv hv hlay hSL
+    (devFree_cut (Eg := EgK Eg c) hN.devFree _ _)
   have hMk : MemInv g (Cut (EgK Eg c) c.ths.size (fun _ => False)) (stOf c.mem c.pairs kid) :=
-    TermSpawnKidMem.memInv_kidM _ hM hnp hOL hN.shty hN.boxSto hN.boxtop hObs hN.rle hU hK.promises hK.nalloc
+    TermSpawnKidMem.memInv_kidM _ hM hnp hOL hN.shty hN.boxSto hN.boxtop hObs hN.rle hU hK.promises hK.nalloc hglb
   exact thSys_kidM hN hOL hgi hth hnp hpar.2.1 hK.promises hty hMk
 
-/-- **`thr` after the spawn.** `hThrS`: the old threads' `ThSys` at the post-spawn striping (on M0 this is
-`SysInvN.thr`, the stride `c.n` being unchanged); `hParTy`: the parent's continuation typing. -/
+/-- **`thr` after the spawn.** `hThrS`: the old threads' `ThSys` at the post-spawn striping (here this is
+`SysInvN.thr`, the stride `c.n` being unchanged); `hParTy`: the parent's continuation typing. [`n` is the retired constant 1: no bound on threads or labels] -/
 theorem thr_spawnT {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {MintOK : Res → Prop}
     {c : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db : Nat → Ts → Res} {i : Nat} {th par kid : TTh}
     {f : String} {ts : List Ty} {t rt r : Ty} {ws : List Word}
@@ -76,7 +78,7 @@ theorem thr_spawnT {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {M
   · simp only [extZ, extZT, Nat.ne_of_lt hi, ↓reduceIte]
     exact thSys_parM (hThrS j th hth) (Nat.ne_of_lt hi) hnp hpar hParTy
   · simp only [extZ, extZT, ↓reduceIte]
-    exact thSys_kidFull hN hOL hObs rfl hth hnp hpar hK ha htb hd hts hwt hchk htv hArg hU
+    exact thSys_kidFull hN hOL hObs rfl hth hnp hpar hK ha htb hd hts hwt hchk htv hArg hU (Nat.le_refl _)
   · simp only [extZ, extZT, hjn, ↓reduceIte]
     exact thSys_otherM (hThrS j tj hj') hjn
 
@@ -87,8 +89,9 @@ theorem thLbl_kid {p : Prog} {Eg : GEnv} {c : Cfg} {i : Nat} {S : AllocLabel →
     {f : String} {ts : List Ty} {t : Ty} {ws : List Word}
     (hK : KidShape par kid f ts t ws) (ha : Ty.affine t = false) (hd : TermScope.drf t = true)
     (hv : VR (fun _ => 0) (Cut Eg i S) t (shp t) ws) (hlay : Lay [] t t ws)
-    (hS : SeenLE (Cut Eg i S) par.vs.vRelSt) :
-    TermPtrRts.ThLbl (EgK Eg c) kid := by
+    (hS : SeenLE (Cut Eg i S) par.vs.vRelSt) {D : AllocLabel → Prop}
+    (hD : ∀ l, (Eg.devLo ≤ l ∧ l < Eg.devLo + Eg.nDev) ∨ l < Eg.prog.length → D l) :
+    TermPtrRts.ThLbl (EgK Eg c) kid D := by
   have hn : noOR t = true := noOR_of_aff _ [] ha (TermScope.rgnFree_of_drf _ hd)
   have hv' := arg_move (InclS_cut_EgK Eg c i c.ths.size (fun _ => False) (fun _ => False)) hS hn hv
   have hL := Lay_bumpS par.vs.vRelSt hlay
@@ -97,10 +100,11 @@ theorem thLbl_kid {p : Prog} {Eg : GEnv} {c : Cfg} {i : Nat} {S : AllocLabel →
     cases hu : accs t with
     | none => simp [wc, hu] at h1
     | some us => simp only [wc, hu, Option.map_some]; rw [hL.1 us hu]
-  have hl := TermPtrRts.labsIn_pubVR (G := fun l => (EgK Eg c).pfr l ≠ none ∨ (EgK Eg c).box l ≠ none)
+  have hl := TermPtrRts.labsIn_pubVR (G := fun l => (EgK Eg c).pfr l ≠ none ∨ (EgK Eg c).box l ≠ none ∨ D l)
     t (fun _ => 0) (Cut (EgK Eg c) c.ths.size (fun _ => False)) t _ (fun _ _ _ h => h)
     (fun l f h => Or.inl (by intro h2; change Eg.pfr l = some f at h; change Eg.pfr l = none at h2; rw [h] at h2; cases h2))
-    (fun l B h => Or.inr (by intro h2; change Eg.box l = some B at h; change Eg.box l = none at h2; rw [h] at h2; cases h2))
+    (fun l B h => Or.inr (.inl (by intro h2; change Eg.box l = some B at h; change Eg.box l = none at h2; rw [h] at h2; cases h2)))
+    (fun l hl => Or.inr (.inr (hD l hl)))
     rfl hwc hL.2.2.2.1 hv'
   refine ⟨?_, fun fr hfr => by rw [hK.stack] at hfr; cases hfr⟩
   intro x rt0 ws0 hm w hw l hnm
@@ -116,7 +120,7 @@ theorem thLbl_par {Eg : GEnv} {c : Cfg} {i : Nat} {th par : TTh} {x : String} {w
     (hL : TermPtrRts.LblSto Eg c) (hth : c.ths[i]? = some th)
     (henv : par.env = (x, .tid, [w0]) :: th.env) (hst : par.stack = th.stack)
     (hw0 : ∀ w ∈ TermPtrRts.pubWords .tid [w0], ∀ l, TermPtrRts.Names l w → Eg.pfr l ≠ none ∨ Eg.box l ≠ none) :
-    TermPtrRts.ThLbl (EgK Eg c) par := by
+    TermPtrRts.ThLbl (EgK Eg c) par (fun l => TermPtrRts.DevR c l ∨ l < Eg.prog.length) := by
   obtain ⟨h1, h2⟩ := hL i th hth
   have hs : ∀ l f, Eg.pfr l = some f → (EgK Eg c).pfr l = some f := fun _ _ h => h
   have hb : ∀ l B, Eg.box l = some B → (EgK Eg c).box l = some B := fun _ _ h => h
@@ -124,7 +128,7 @@ theorem thLbl_par {Eg : GEnv} {c : Cfg} {i : Nat} {th par : TTh} {x : String} {w
   · rw [henv]
     refine TermPtrRts.envLbl_cons (TermPtrRts.envLbl_mono hs hb h1) ?_
     intro w hw l hn
-    exact hw0 w hw l hn
+    exact (hw0 w hw l hn).imp_right Or.inl
   · rw [hst] at hfr
     exact TermPtrRts.envLbl_mono hs hb (h2 fr hfr)
 

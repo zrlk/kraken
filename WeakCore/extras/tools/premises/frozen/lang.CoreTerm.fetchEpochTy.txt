@@ -1,0 +1,17 @@
+CoreLang.ECounter.word : CoreLang.Proto → CoreLang.ECounter
+CoreLang.Idx : Type
+CoreLang.Idx.add : CoreLang.Idx → CoreLang.Idx → CoreLang.Idx
+CoreLang.Idx.lit : Nat → CoreLang.Idx
+CoreLang.Idx.shift : Nat → CoreLang.Idx → CoreLang.Idx
+CoreLang.Idx.var : Nat → CoreLang.Idx
+CoreLang.Proto : Type
+CoreLang.Ty : Type
+CoreLang.Ty.iex : CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.intS : CoreLang.Idx → CoreLang.Ty
+CoreLang.Ty.prod : CoreLang.Ty → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.tokE : CoreLang.Idx → CoreLang.ECounter → CoreLang.Idx → CoreLang.Ty
+CoreTerm.fetchEpochTy : CoreLang.Idx → CoreLang.Proto → CoreLang.Ty
+  := fun r P =>
+  ((CoreLang.Ty.intS (CoreLang.Idx.var 0)).prod
+      (CoreLang.Ty.tokE (CoreLang.Idx.shift 0 r) (CoreLang.ECounter.word P)
+        ((CoreLang.Idx.var 0).add (CoreLang.Idx.lit 1)))).iex

@@ -1,5 +1,5 @@
 /-
-# Reorder — may a compiler swap two independent plain accesses?  (menu item 2)
+# Reorder — may a compiler swap two independent plain accesses?
 
 The term layer (`TermRun`) runs every access on `Promises`' machine, at an
 architecture `arch`.  An optimiser that swaps two adjacent accesses in one

@@ -1,0 +1,47 @@
+CoreLang.Clause : Type
+CoreLang.Clause.holds : CoreLang.Clause → Bool
+CoreLang.Proto : Type
+CoreLang.Proto.clauses : CoreLang.Proto → List CoreLang.Clause
+CoreLang.Proto.epoch : CoreLang.Proto → Bool
+CoreLang.Proto.lends : CoreLang.Proto → List Nat
+CoreLang.Proto.lendsDown : CoreLang.Proto → List Nat
+CoreLang.Proto.norepeat : CoreLang.Proto → Bool
+CoreLang.Proto.robust : CoreLang.Proto → Bool
+CoreLang.Proto.ticket : CoreLang.Proto → Bool
+CoreLang.Proto.trans : CoreLang.Proto → List (Nat × Nat × Int)
+CoreLang.Proto.wild : CoreLang.Proto → List (Nat × Nat)
+CoreTerm.enumFrom : {α : Type} → List α → Nat → List (Nat × α)
+CoreTerm.epochOK : CoreLang.Proto → Bool
+CoreTerm.heldStates : CoreLang.Proto → List Nat
+CoreTerm.noRepeat : CoreLang.Proto → Bool
+CoreTerm.overlap : CoreLang.Clause → CoreLang.Clause → Bool
+CoreTerm.pwf : CoreLang.Proto → Bool
+  := fun P =>
+  (((((CoreTerm.enumFrom P.clauses 0).all fun x =>
+                    match x with
+                    | (i, a) =>
+                      (CoreTerm.enumFrom P.clauses 0).all fun x =>
+                        match x with
+                        | (j, b) => decide (j ≤ i) || !CoreTerm.overlap a b) &&
+                  P.trans.all fun x =>
+                    match x with
+                    | (a, b, snd) => decide (a < P.clauses.length) && decide (b < P.clauses.length)) &&
+                ((P.wild.all fun x =>
+                    match x with
+                    | (a, b) => decide (a < P.clauses.length) && decide (b < P.clauses.length)) &&
+                  CoreTerm.recoverOK P) &&
+              P.lends.all fun c =>
+                match P.clauses[c]? with
+                | some cl => cl.holds
+                | none => false) &&
+            P.lendsDown.all fun c =>
+              !P.lends.contains c &&
+                match P.clauses[c]? with
+                | some cl => cl.holds
+                | none => false) &&
+          (!P.robust || (CoreTerm.heldStates P).isEmpty) &&
+        (!P.norepeat || CoreTerm.noRepeat P) &&
+      (!P.epoch || CoreTerm.epochOK P) &&
+    (!P.ticket || CoreTerm.ticketOK P)
+CoreTerm.recoverOK : CoreLang.Proto → Bool
+CoreTerm.ticketOK : CoreLang.Proto → Bool

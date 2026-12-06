@@ -1,0 +1,17 @@
+CoreLang.Mode : Type
+CoreLang.Ty : Type
+CoreLang.Ty.mu : CoreLang.Ty → CoreLang.Ty
+CoreTerm.Cx : Type
+CoreTerm.foldOk : CoreTerm.Cx → CoreLang.Ty → CoreLang.Ty → Bool
+  := fun cx x x_1 =>
+  match x, x_1 with
+  | CoreLang.Ty.ptr μ u, CoreLang.Ty.ptr ν s.mu =>
+    CoreTerm.meqD cx 0 μ ν && CoreTerm.tyEq cx 0 u (CoreTerm.unfold1 s.mu)
+  | CoreLang.Ty.ptrOpt μ u, CoreLang.Ty.ptrOpt ν s.mu =>
+    CoreTerm.meqD cx 0 μ ν && CoreTerm.tyEq cx 0 u (CoreTerm.unfold1 s.mu)
+  | CoreLang.Ty.loc μ u, CoreLang.Ty.loc ν s.mu =>
+    CoreTerm.meqD cx 0 μ ν && CoreTerm.tyEq cx 0 u (CoreTerm.unfold1 s.mu)
+  | x, x_2 => false
+CoreTerm.meqD : CoreTerm.Cx → Nat → CoreLang.Mode → CoreLang.Mode → Bool
+CoreTerm.tyEq : CoreTerm.Cx → Nat → CoreLang.Ty → CoreLang.Ty → Bool
+CoreTerm.unfold1 : CoreLang.Ty → CoreLang.Ty

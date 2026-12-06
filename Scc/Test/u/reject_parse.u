@@ -1,0 +1,3 @@
+-- A parse error in a surface program: sce's diagnostic, exit 1.
+def main(u : Unit) : Int =
+  ret (40 +

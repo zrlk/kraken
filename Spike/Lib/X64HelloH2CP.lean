@@ -25,6 +25,8 @@ import Spike.Lib.X64OwnedStackM
 import Spike.Lib.X64HelloHMid
 import Spike.Lib.X64HelloParent
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloH2CP
 
 open CoreLang CoreTerm
@@ -53,18 +55,18 @@ theorem hCP_of {L : RuntimeLayout} {F0 : MachineData → Prop}
     (hp : L.prog = SccCode.helloCells) (hsub : (r1Of L.lab).Sub L.Λ.stackPool)
     (hna : clonePcH L ≠ a.toBitVec.toNat)
     (hWc : ∀ s c, Wc s c → Spike.Lib.X64.Flow.Ret0.StackM (r1Of L.lab) s.st.1)
-    (hCI : ∀ s c fs, CloneMidH L F0 G W Wc l' b' ws n' s c fs →
-      CloneInvH L endPc (Spike.Lib.X64ConsumerA.upd (Spike.Lib.X64ConsumerA.upd L0 l b) l' b') s c [])
-    (hSeg : ∀ s c fs, CloneMidH L F0 G W Wc l' b' ws n' s c fs →
+    (hCI : ∀ s c fs, CloneMidH lbs L F0 G W Wc l' b' ws n' s c fs →
+      CloneInvH lbs L endPc (Spike.Lib.X64ConsumerA.upd (Spike.Lib.X64ConsumerA.upd L0 l b) l' b') s c [])
+    (hSeg : ∀ s c fs, CloneMidH lbs L F0 G W Wc l' b' ws n' s c fs →
       Spike.Lib.X64HelloCloneSegD.CloneSegD L endPc s c)
-    (hFp : ∀ s c fs, CloneMidH L F0 G W Wc l' b' ws n' s c fs → ∀ (Rm : Region) (F₂ : MachineData → Prop)
+    (hFp : ∀ s c fs, CloneMidH lbs L F0 G W Wc l' b' ws n' s c fs → ∀ (Rm : Region) (F₂ : MachineData → Prop)
       (cA fp ra tp : BitVec 64),
       Spike.Lib.X64.At L.exe endPc ⟨Rm.base, -128, 40⟩ F₂
         ⟨cloneAtH L.exe, Spike.Lib.X64.Flow.Worker.Hello.Parent.oP,
           Spike.Lib.X64.Flow.Worker.Hello.Parent.JS c cA fp ra tp⟩ s c →
         fp = (⟨Rm.base, -128, 40⟩ : Region).addr 80) :
-    ∀ s c fs, CloneMidH L F0 G W Wc l' b' ws n' s c fs →
-      (W s c fs ∧ X2H L a endPc (Spike.Lib.X64ConsumerA.upd (Spike.Lib.X64ConsumerA.upd L0 l b) l' b')
+    ∀ s c fs, CloneMidH lbs L F0 G W Wc l' b' ws n' s c fs →
+      (W s c fs ∧ X2H lbs L a endPc (Spike.Lib.X64ConsumerA.upd (Spike.Lib.X64ConsumerA.upd L0 l b) l' b')
         (Spike.Lib.X64ConsumerA.updN (Spike.Lib.X64ConsumerA.updN ls0 l n) l' n') s c fs) ∧
       Spike.Lib.X64.HelloPh.ClH L s ∧ s.st.2 ≠ a := by
   intro s c fs h
@@ -106,8 +108,8 @@ theorem cloneInvH_of_mid {L : RuntimeLayout} {F0 : MachineData → Prop}
     (hl' : lbl l' = some b')
     (hG : ∀ R F J1 t, G R F J1 t → ∀ σe c, J1 σe c →
       Spike.Lib.X64HelloMainPreSrc.SlRep lbl ws σe.regs.rdi.toNat σe.regs.rsi.toNat σe.regs.rdx.toNat
-        σe.regs.rcx.toNat ∧ lbl (mainTidLbl 2) = some σe.regs.r8.toNat) :
-    ∀ s c fs, CloneMidH L F0 G W Wc l' b' ws n' s c fs → CloneInvH L L.endPc lbl s c [] := by
+        σe.regs.rcx.toNat ∧ lbl (mainTidLbl lbs) = some σe.regs.r8.toNat) :
+    ∀ s c fs, CloneMidH lbs L F0 G W Wc l' b' ws n' s c fs → CloneInvH lbs L L.endPc lbl s c [] := by
   intro s c fs h
   obtain ⟨t', hpost⟩ := CloneMidH.post h
   obtain ⟨-, -, -, R, F, J1, t, sl, me, cA, fr, -, hGx, ⟨σe, c', hJ, -, hsl, hme⟩, hcA, hsrc, hA, -, -⟩ := h

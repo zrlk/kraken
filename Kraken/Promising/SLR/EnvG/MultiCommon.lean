@@ -51,6 +51,8 @@ theorem multiAccessS_map {Lok : Prop} {Sok : Loc → Val → Prop} {Rok : RmwKin
   | load _ _ _ _ ih => exact ⟨h.1, fun v => ih v (h.2 v)⟩
   | store _ _ _ _ _ _ => exact ⟨h.1, fun b => (accessFree_map f _).mpr (h.2 b)⟩
   | rmw _ _ _ _ _ _ => exact ⟨h.1, fun v => (accessFree_map f _).mpr (h.2 v)⟩
+  | devRead => exact h.elim
+  | devWrite => exact h.elim
 
 theorem noRelWrite_map {A : Arch} {σ τ : Type} (f : σ → τ) (t : EvTree σ) (h : NoRelWrite A t) :
     NoRelWrite A (t.map f) := by
@@ -62,6 +64,8 @@ theorem noRelWrite_map {A : Arch} {σ τ : Type} (f : σ → τ) (t : EvTree σ)
   | load _ _ _ _ ih => exact fun v => ih v (h v)
   | store _ _ _ _ _ ih => exact ⟨h.1, fun b => ih b (h.2 b)⟩
   | rmw _ _ _ _ _ ih => exact ⟨h.1, fun v => ih v (h.2 v)⟩
+  | devRead _ _ _ _ _ ih => exact fun v => ih v (h v)
+  | devWrite _ _ _ _ _ ih => exact fun v => ih v (h v)
 
 theorem phase2Shape_map {A : Arch} {σ τ : Type} (f : σ → τ) {t : EvTree σ} (h : Phase2Shape A t) :
     Phase2Shape A (t.map f) :=

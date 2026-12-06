@@ -1,0 +1,4 @@
+WeakMem.Fence : Type
+  | WeakMem.Fence.ld : WeakMem.Fence
+  | WeakMem.Fence.st : WeakMem.Fence
+  | WeakMem.Fence.sy : WeakMem.Fence

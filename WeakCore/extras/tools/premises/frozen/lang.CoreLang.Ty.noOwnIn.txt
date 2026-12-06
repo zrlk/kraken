@@ -1,0 +1,33 @@
+CoreLang.Idx : Type
+CoreLang.KEnv : Type
+CoreLang.KEnv.ask : CoreLang.KEnv → Nat → Bool → (CoreLang.Kind → Bool) → Bool
+CoreLang.Kind : Type
+CoreLang.Kind.noOwn : CoreLang.Kind → Bool
+CoreLang.Pred : Type
+CoreLang.Ty : Type
+CoreLang.Ty.noOwnIn : CoreLang.KEnv → CoreLang.Ty → Bool
+  eq_def ∀ (ke : CoreLang.KEnv) (x : CoreLang.Ty),
+  CoreLang.Ty.noOwnIn ke x =
+    match x with
+    | CoreLang.Ty.ptr CoreLang.Mode.own τ => false
+    | CoreLang.Ty.ptrOpt CoreLang.Mode.own τ => false
+    | CoreLang.Ty.loc CoreLang.Mode.own τ => false
+    | CoreLang.Ty.ptr CoreLang.Mode.pub t => CoreLang.Ty.noOwnIn ke t
+    | CoreLang.Ty.ptrOpt CoreLang.Mode.pub t => CoreLang.Ty.noOwnIn ke t
+    | CoreLang.Ty.loc CoreLang.Mode.pub t => CoreLang.Ty.noOwnIn ke t
+    | CoreLang.Ty.ptr CoreLang.Mode.dev t => CoreLang.Ty.noOwnIn ke t
+    | CoreLang.Ty.ptrOpt CoreLang.Mode.dev t => CoreLang.Ty.noOwnIn ke t
+    | CoreLang.Ty.loc CoreLang.Mode.dev t => CoreLang.Ty.noOwnIn ke t
+    | CoreLang.Ty.ptr (CoreLang.Mode.rgn r) τ => true
+    | CoreLang.Ty.ptrOpt (CoreLang.Mode.rgn r) τ => true
+    | CoreLang.Ty.loc (CoreLang.Mode.rgn r) τ => true
+    | a.prod b => CoreLang.Ty.noOwnIn ke a && CoreLang.Ty.noOwnIn ke b
+    | a.sum b => CoreLang.Ty.noOwnIn ke a && CoreLang.Ty.noOwnIn ke b
+    | CoreLang.Ty.array i t => CoreLang.Ty.noOwnIn ke t
+    | t.mu => CoreLang.Ty.noOwnIn (none :: ke) t
+    | CoreLang.Ty.tex κ t => κ.noOwn && CoreLang.Ty.noOwnIn (some κ :: ke) t
+    | t.iall => CoreLang.Ty.noOwnIn ke t
+    | t.iex => CoreLang.Ty.noOwnIn ke t
+    | t.refine ψ => CoreLang.Ty.noOwnIn ke t
+    | CoreLang.Ty.tvar k => ke.ask k true fun x => x.noOwn
+    | x => true

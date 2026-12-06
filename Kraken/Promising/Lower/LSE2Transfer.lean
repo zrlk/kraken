@@ -36,8 +36,9 @@
 - **(A4), not done: programs with pairs that are not one 16-byte location.**
   `GoodL` is static (a property of `exe`), which is why `Agree.leaves` holds
   for free. A program may contain a 64-bit `LDP`/`STP` on which the two ISAs
-  still agree (its address not 16-aligned, or aligned but no declared
-  16-byte location there: `pairIsOneLoc` false, so `toEv` splits the pair
+  still agree (its address not 16-aligned, or aligned but neither a declared
+  16-byte location nor (with `Decls.pairUndeclOne`) an undeclared granule no
+  declaration touches: `pairIsOneLoc` false, so `toEv` splits the pair
   into two 8-byte accesses and `depsLSE2` is `deps`). Covering it needs
   (1) a cell-level lemma that, on such a pair, `toEv` of the
   `interpLSE2?` effects (writeback, `SP` check, one `loadPairK`/`storePairK`)

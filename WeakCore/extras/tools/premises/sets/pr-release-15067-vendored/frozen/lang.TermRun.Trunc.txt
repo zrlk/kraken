@@ -1,0 +1,3 @@
+TermRun.Trunc : Type
+  | TermRun.Trunc.mk : Bool → Bool → Bool → Bool → Bool → Bool → Bool → TermRun.Trunc
+  fields #[depth, cert, cand, maxP, spawn, io, map]

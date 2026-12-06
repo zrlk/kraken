@@ -26,7 +26,7 @@ variable {I : ISA}
 reads of `head`, of `[y3 + 8]` (`y5`) and of `[y5]`), and its own swing of
 `head` at `V` to `y5` (writer `k`). -/
 def Deq3 (m : Memory) (P : Params2) (k : Nat) (V : Time) (x : BitVec 64) : Prop :=
-  ∃ y3 y5 vh, DoneAt m P.toParams y3 y5 x ∧ m.get? V = some ⟨P.head, vh, k⟩ ∧
+  ∃ y3 y5 vh, DoneAt m P.toParams y3 y5 x ∧ m.get? V = some ⟨P.head, vh, k, Option.none⟩ ∧
     BitVec.setWidth 64 vh = BitVec.setWidth 64 y5
 
 theorem Deq3.mono {m m' : Memory} (h : m.Prefix m') {P : Params2} {k : Nat} {V : Time} {x : BitVec 64}
@@ -37,7 +37,7 @@ theorem Deq3.mono {m m' : Memory} (h : m.Prefix m') {P : Params2} {k : Nat} {V :
 theorem Deq3.deq {m : Memory} {P : Params2} {k : Nat} {V : Time} {x : BitVec 64} (hd : Deq3 m P k V x) :
     Deq m P V x :=
   let ⟨y3, y5, vh, h1, h2, h3⟩ := hd
-  ⟨y3, y5, vh, k, h1, h2, h3⟩
+  ⟨y3, y5, vh, k, _, h1, h2, h3⟩
 
 /-- **Thread `k` is done**: one dequeue of thread `k` with result `x`. -/
 def DoneK (m : Memory) (P : Params2) (k : Nat) (x : BitVec 64) : Prop := ∃ V, Deq3 m P k V x
@@ -59,10 +59,10 @@ theorem final_values3 (E : Erase rF g TT c) (hW : GW2 P g) (hL : QLocs2 P) (hi :
     (x1 = 1 ∧ x2 = 2) ∨ (x1 = 2 ∧ x2 = 1) := by
   obtain ⟨V1, hq1⟩ := hd1
   obtain ⟨V2, hq2⟩ := hd2
-  obtain ⟨y1, w1, hg1, h1a, h1b⟩ := deq_data E hW hL hi htot hno hq1.deq
-  obtain ⟨y2, w2, hg2, h2a, h2b⟩ := deq_data E hW hL hi htot hno hq2.deq
-  have hg1' : ∃ vh, c.mem.get? V1 = some ⟨P.head, vh, 1⟩ := let ⟨_, _, vh, _, h, _⟩ := hq1; ⟨vh, h⟩
-  have hg2' : ∃ vh, c.mem.get? V2 = some ⟨P.head, vh, 2⟩ := let ⟨_, _, vh, _, h, _⟩ := hq2; ⟨vh, h⟩
+  obtain ⟨y1, w1, d1, hg1, h1a, h1b⟩ := deq_data E hW hL hi htot hno hq1.deq
+  obtain ⟨y2, w2, d2, hg2, h2a, h2b⟩ := deq_data E hW hL hi htot hno hq2.deq
+  have hg1' : ∃ vh, c.mem.get? V1 = some ⟨P.head, vh, 1, Option.none⟩ := let ⟨_, _, vh, _, h, _⟩ := hq1; ⟨vh, h⟩
+  have hg2' : ∃ vh, c.mem.get? V2 = some ⟨P.head, vh, 2, Option.none⟩ := let ⟨_, _, vh, _, h, _⟩ := hq2; ⟨vh, h⟩
   rcases Nat.lt_trichotomy V1 V2 with h | h | h
   · obtain ⟨hv1, hv2⟩ := head_pair E hW hL hi htot h hg1 hg2
     exact .inl ⟨h1a hv1, h2b hv2⟩

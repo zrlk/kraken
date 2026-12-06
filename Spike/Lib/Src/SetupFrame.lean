@@ -29,8 +29,8 @@ theorem lookup_setupEnv_me (meW : TermRun.Word) (ty : Ty) (ws : List TermRun.Wor
   exact h.2.symm
 
 /-- **The start's thread binds `me` to `[meW]`.** -/
-theorem setupStart_me (cap : Nat) (meW : TermRun.Word) :
-    (Scc.Sem.SrcSem.setupStart cap meW).ths[0]? =
+theorem setupStart_me {b : Nat} (meW : TermRun.Word) :
+    (Scc.Sem.SrcSem.setupStart meW b).ths[0]? =
       some { term := Scc.Sem.SrcSem.setupTerm, env := [("me", .ptr .pub .void, [meW]), ("u", .unit, [])] } :=
   rfl
 

@@ -1,0 +1,9 @@
+CoreLang.Idx : Type
+CoreLang.Ty : Type
+CoreTerm.At : Type
+CoreTerm.Cx : Type
+CoreTerm.Cx.peek : CoreTerm.Cx → CoreTerm.At → CoreTerm.M CoreLang.Ty
+CoreTerm.M : Type u_1 → Type u_1
+CoreTerm.intOf : CoreLang.Ty → Option (Option CoreLang.Idx)
+CoreTyping.IntIdx : CoreTerm.Cx → CoreTerm.At → CoreLang.Idx → Prop
+  := fun cx a i => ∃ t, cx.peek a = Except.ok t ∧ CoreTerm.intOf t = some (some i)

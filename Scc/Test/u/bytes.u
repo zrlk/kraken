@@ -1,0 +1,16 @@
+-- Byte-string and constant-array literals (`Scc.UBytes`, a pass in front of
+-- sce): a byte string, a byte list in hexadecimal over two lines, a U32 list,
+-- and the pair binder that also names the length.  bytes_hand.u is the same
+-- program with the literals expanded by hand.  Exit status: 'b' (98) +
+-- 0x7b (123) + the top nibble of 0xEFCDAB89 (14) = 235.
+def main(me : ThreadId) : Int =
+  let b = bytes "abc\n"
+  let s = bytes [0x63, 0x7c, 0x77,
+                 0x7b, 0xf2]
+  let (k, n) = u32s [0x67452301, 0xEFCDAB89]
+  let x = load b[1]
+  let y = load s[3]
+  let z = load k[1]
+  let t = fop shr z (cvt U32 28)
+  let xy = (toInt x) + (toInt y)
+  ret (xy + (toInt t))

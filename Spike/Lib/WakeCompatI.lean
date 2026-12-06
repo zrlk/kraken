@@ -24,6 +24,8 @@ import Spike.Lib.WakeSideFieldsX
 import Spike.Lib.WakeOkW
 import Spike.Lib.PlaceWRt
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeCompatI
 
 open CoreLang CoreTerm
@@ -41,17 +43,18 @@ variable {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.A64.Out} {Λ0 : 
   {arch : WeakMem.Arch} {R1 : Cfg → TermRun.Cfg → Prop} {μ : Marks} {M : WakeM0.MSide {g : Gh // ok g}}
   {r0 r1 : {g : Gh // ok g} → Range}
 
+variable (lbs) in
 /-- **The instance's relation at the worker's side `wakeD`** (`wakeQI`'s
 data, main side `M`, marks `μ`). -/
 noncomputable abbrev QI (arch : WeakMem.Arch) (R1 : Cfg → TermRun.Cfg → Prop) (μ : Marks)
     (M : WakeM0.MSide {g : Gh // ok g}) (r0 r1 : {g : Gh // ok g} → Range) : WakeRel :=
-  WakeQ.wakeQ arch R1 {g : Gh // ok g} (wakeSR ·.1) (·.1.cT) (·.1.cS) (·.1.pT)
+  WakeQ.wakeQ lbs arch R1 {g : Gh // ok g} (wakeSR ·.1) (·.1.cT) (·.1.cS) (·.1.pT)
     (fun g => wakeP abi μ (wakeLocs hp i g.1)) (fun g => wakeG' hp i g.1) M
     (WakeWorkerX.wakeD hp i ok exe endPc kp lbl' cSf) r0 r1
 
 /-- **`wake_obligations_IWW`'s `hx`** at the instance: closed. -/
 theorem hx_I :
-    WCompatX (QI hp i ok exe endPc kp lbl' cSf arch R1 μ M r0 r1) (WakeWorkerX.wakeD hp i ok exe endPc kp lbl' cSf) :=
+    WCompatX (QI lbs hp i ok exe endPc kp lbl' cSf arch R1 μ M r0 r1) (WakeWorkerX.wakeD hp i ok exe endPc kp lbl' cSf) :=
   WakeAssembly.wCompatX_of WakeQ.hPT0 WakeQ.hKR WakeQ.hown fun _ => WakeG.wakeG_cT (G0 := _) _
 
 /-- **`wake_obligations_IWW`'s `hC`** at the instance: `wCompat_of` with
@@ -69,7 +72,7 @@ theorem hC_I [Kraken.Executable.ValidLayout exe] (hl : Lays exe wakeProg kp) (he
       w.1.cS.offset < w.1.lsize w.1.cS.label)
     (cTin : ∀ w : {g : Gh // ok g}, Consumer1.LocIn (RuntimeLayout.ofPlaceW hp i).Λ.shared w.1.cT)
     (Spos : ∀ w : {g : Gh // ok g}, 0 < w.1.S) :
-    WCompat (QI hp i ok exe endPc kp lbl' cSf arch R1 μ M r0 r1) (WakeWorkerX.wakeD hp i ok exe endPc kp lbl' cSf)
+    WCompat lbs (QI lbs hp i ok exe endPc kp lbl' cSf arch R1 μ M r0 r1) (WakeWorkerX.wakeD hp i ok exe endPc kp lbl' cSf)
       μ (RuntimeLayout.ofPlaceW hp i).Λ arch :=
   WakeAssembly.wCompat_of WakeQ.hPT0 WakeQ.hKR WakeQ.hown WakeQ.pt1 WakeQ.atUnpk WakeQ.atTexit
     (WorkerSide.sideF_ofXv hl hend hμ (fun _ => rfl) hcw (fun _ => rfl))
@@ -103,7 +106,7 @@ theorem hC_okW [Kraken.Executable.ValidLayout exe] (hl : Lays exe wakeProg kp) (
       μ.site .release = some ((_root_.Executable.labels exe).label Scc.Lower.Names.releaseSite).toBitVec.toNat)
     {M : WakeM0.MSide {g : Gh // WakeOkW.okW (RuntimeLayout.ofPlaceW hp i).Λ lbl' cSf g}}
     {r0 r1 : {g : Gh // WakeOkW.okW (RuntimeLayout.ofPlaceW hp i).Λ lbl' cSf g} → Range} :
-    WCompat (QI hp i (WakeOkW.okW (RuntimeLayout.ofPlaceW hp i).Λ lbl' cSf) exe endPc kp lbl' cSf arch R1 μ M r0 r1)
+    WCompat lbs (QI lbs hp i (WakeOkW.okW (RuntimeLayout.ofPlaceW hp i).Λ lbl' cSf) exe endPc kp lbl' cSf arch R1 μ M r0 r1)
       (WakeWorkerX.wakeD hp i (WakeOkW.okW (RuntimeLayout.ofPlaceW hp i).Λ lbl' cSf) exe endPc kp lbl' cSf)
       μ (RuntimeLayout.ofPlaceW hp i).Λ arch :=
   hC_I hp i _ exe endPc kp lbl' cSf hl hend hμ (fun w => WakeOkW.okW_hcw w) (fun w => WakeOkW.okW_cT w)

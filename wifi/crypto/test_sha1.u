@@ -1,0 +1,73 @@
+-- SHA-1 against the four test vectors of RFC 3174 section 7.3.  Exit status 0 when all agree;
+-- otherwise 8 * test + 1 + the first word that differs.
+
+import Bytes
+import Sha1
+
+-- Slot p = 4q + r := 'a' + q + r ("abcdbcdecdef...").
+def fillS{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int * Int) : Unit =
+  let (b, nv, p, q, r) = a
+  iflt p < nv as i then
+    let u = putB{n}(b, nv, i, (cvt U8 (97 + (q + r))))
+    if r = 3 then
+      tail fillS{n}(b, nv, (i + 1), (q + 1), 0)
+    else
+      tail fillS{n}(b, nv, (i + 1), q, (r + 1))
+  else
+    ret ()
+
+-- Slot p := "01234567"[r], r = p mod 8.
+def fillD{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int) : Unit =
+  let (b, nv, p, r) = a
+  iflt p < nv as i then
+    let u = putB{n}(b, nv, i, (cvt U8 (48 + r)))
+    if r = 7 then
+      tail fillD{n}(b, nv, (i + 1), 0)
+    else
+      tail fillD{n}(b, nv, (i + 1), (r + 1))
+  else
+    ret ()
+
+def test1(u : Unit) : Int =
+  let n = nameI 3
+  let b = publish (newBuf[U8] n)
+  let fz1 = put2c{n}(b, n, 0, 24930)
+  let fz2 = fz1 + (putBc{n}(b, n, 2, (cvt U8 99)))
+  ret (bFixed(fz2, (diffSt((sha1{n}(b, n)), ((cvt U32 2845392438), (cvt U32 1191608682), (cvt U32 3124634993), (cvt U32 2018558572), (cvt U32 2630932637)), 5))))
+
+def test2(u : Unit) : Int =
+  let n = nameI 56
+  let b = publish (newBuf[U8] n)
+  let u1 = fillS{n}(b, n, 0, 0, 0)
+  tail diffSt((sha1{n}(b, n)), ((cvt U32 2224569924), (cvt U32 473682542), (cvt U32 3131984545), (cvt U32 4182845925), (cvt U32 3846598897)), 5)
+
+def test3(u : Unit) : Int =
+  let n = nameI 1000000
+  let b = publish (newBuf[U8] n)
+  let fz1 = fillBc{n}(b, n, 0, 1000000, (cvt U8 97))
+  ret (bFixed(fz1, (diffSt((sha1{n}(b, n)), ((cvt U32 883595068), (cvt U32 3569670820), (cvt U32 4129221419), (cvt U32 3685558065), (cvt U32 1697907055)), 5))))
+
+def test4(u : Unit) : Int =
+  let n = nameI 640
+  let b = publish (newBuf[U8] n)
+  let u1 = fillD{n}(b, n, 0, 0)
+  tail diffSt((sha1{n}(b, n)), ((cvt U32 3735246498), (cvt U32 3453849799), (cvt U32 2817322437), (cvt U32 3954533267), (cvt U32 1329988690)), 5)
+
+def main(u : Unit) : Int =
+  let r1 = test1(())
+  if r1 = 0 then
+    let r2 = test2(())
+    if r2 = 0 then
+      let r3 = test3(())
+      if r3 = 0 then
+        let r4 = test4(())
+        if r4 = 0 then
+          ret 0
+        else
+          ret (32 + r4)
+      else
+        ret (24 + r3)
+    else
+      ret (16 + r2)
+  else
+    ret (8 + r1)

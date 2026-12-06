@@ -1,0 +1,41 @@
+CoreLang.Idx : Type
+CoreLang.Kind : Type
+CoreLang.Ty : Type
+CoreTerm.Decl : Type
+CoreTerm.Decl.arg : CoreTerm.Decl → String
+CoreTerm.Decl.argTy : CoreTerm.Decl → CoreLang.Ty
+CoreTerm.Decl.body : CoreTerm.Decl → CoreTerm.Expr
+CoreTerm.Decl.idx : CoreTerm.Decl → List String
+CoreTerm.Decl.kind : CoreTerm.Decl → CoreTerm.DeclKind
+CoreTerm.Decl.name : CoreTerm.Decl → String
+CoreTerm.Decl.retTy : CoreTerm.Decl → CoreLang.Ty
+CoreTerm.Decl.tparams : CoreTerm.Decl → List CoreLang.Kind
+CoreTerm.DeclKind : Type
+CoreTerm.Pos : Type
+CoreTerm.Prog : Type
+CoreTerm.Tail : Type
+CoreTerm.Torn : Type
+CoreTerm.checkBinders : CoreTerm.Prog → CoreTerm.Cx → CoreTerm.Expr → CoreTerm.M (List (String × CoreLang.Ty))
+CoreTerm.declTbl : CoreTerm.Prog → CoreTerm.Decl → List (String × CoreLang.Ty)
+CoreTerm.fuelDecl : CoreTerm.Prog → CoreTerm.Decl → Nat
+CoreTerm.noShadow : CoreTerm.Decl → Bool
+CoreTerm.restrictedCoreDeclOK : CoreTerm.Prog → CoreTerm.Decl → Bool
+  := fun p d =>
+  match d.kind with
+  | CoreTerm.DeclKind.restricted fuel stack ro loop =>
+    (CoreTerm.noShadow d &&
+            match loop, CoreTerm.selfBound d d.body with
+            | none, CoreTerm.Tail.noTail => true
+            | some val, CoreTerm.Tail.bounded q j => true
+            | x, x_1 => false) &&
+          Except.isOk
+            (CoreTerm.checkBinders p
+              { inames := d.idx.reverse, vars := [(d.arg, d.argTy, true)], ke := List.map some d.tparams.reverse,
+                ret := d.retTy }
+              d.body) &&
+        CoreTerm.restrictedCoreOK d.name (fun f => Option.map (fun x => x.kind) (List.find? (fun x => x.name == f) p))
+          (CoreTerm.declTbl p d) d.body &&
+      decide (CoreTerm.fuelDecl p d ≤ fuel)
+  | x => true
+CoreTerm.restrictedCoreOK : String → (String → Option CoreTerm.DeclKind) → List (String × CoreLang.Ty) → CoreTerm.Expr → Bool
+CoreTerm.selfBound : CoreTerm.Decl → CoreTerm.Expr → CoreTerm.Tail

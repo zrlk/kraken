@@ -68,6 +68,8 @@ theorem _root_.Scc.Sem.leaf_of_map {σ τ : Type} (f : σ → τ) :
   | .store _ _ _ _ _, _, ⟨i, h⟩ => let ⟨x, hx, e⟩ := leaf_of_map f h; ⟨x, ⟨i, hx⟩, e⟩
   | .rmw _ _ _ _ _, _, ⟨i, h⟩ => let ⟨x, hx, e⟩ := leaf_of_map f h; ⟨x, ⟨i, hx⟩, e⟩
   | .fence _ _, _, ⟨i, h⟩ => let ⟨x, hx, e⟩ := leaf_of_map f h; ⟨x, ⟨i, hx⟩, e⟩
+  | .devRead _ _ _ _ _, _, ⟨i, h⟩ => let ⟨x, hx, e⟩ := leaf_of_map f h; ⟨x, ⟨i, hx⟩, e⟩
+  | .devWrite _ _ _ _ _, _, ⟨i, h⟩ => let ⟨x, hx, e⟩ := leaf_of_map f h; ⟨x, ⟨i, hx⟩, e⟩
 
 variable {I : ISA} {K : Abi I}
 

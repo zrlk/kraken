@@ -1,0 +1,14 @@
+%!cl syntax cl
+\documentclass{article}
+\begin{document}
+\begin{cl}[check]
+def f(x : Int) : Int =
+  let y = x +
+  ret y
+\end{cl}
+Inline \clty{Int * }.
+\end{document}
+% EXPECT 7: 'ret' is a keyword
+% EXPECT 9: expected a type, found the end of the input
+% A cldoc negative test: a CoreLang parse error in a block and in an inline
+% snippet, each reported at its own line.  Run by tools/test-cldoc.sh.

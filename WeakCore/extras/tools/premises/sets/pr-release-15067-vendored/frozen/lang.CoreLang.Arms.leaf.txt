@@ -1,0 +1,8 @@
+CoreLang.Arms : Type
+CoreLang.Arms.leaf : Option CoreLang.Idx → CoreLang.Arms
+  := fun w =>
+  match w.bind CoreLang.Idx.closed with
+  | some 0 => { ptrs := 0, units := 1, wide := 0, maxW := some 0 }
+  | c => { ptrs := 0, units := 0, wide := 1, maxW := c }
+CoreLang.Idx : Type
+CoreLang.Idx.closed : CoreLang.Idx → Option Nat

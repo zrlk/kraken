@@ -63,6 +63,8 @@ import Spike.Lib.X64HelloRootUL
 import Spike.Lib.X64WakeHClC
 import Spike.Lib.X64HelloHfp
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.RootInv
 
 variable {asm : Scc.Sem.X64.Asm}
@@ -96,7 +98,7 @@ set_option hygiene false in
 local notation "Ly" => LH hp (IH0)
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T Spike.Lib.X64HelloSrc.helloLbs (Ly).Λ
 
 set_option hygiene false in
 local notation "AW" => Spike.Lib.X64.WakeOD.arW hp (IH0)
@@ -109,45 +111,45 @@ local notation "OW" => Spike.Lib.X64.HelloPh.ownGHXW (Ly) (Spike.Lib.X64.Rt.Rese
 
 set_option hygiene false in
 local notation "CR" => Spike.Lib.X64.HelloPh.RootUL.CtxU hp i0
-  (Spike.Lib.X64.HelloPh.LandRU.CtxRdHg (asm := asm) hp i0 E (fun _ => True) ls (OW))
+  (Spike.Lib.X64.HelloPh.LandRU.CtxRdHg Spike.Lib.X64HelloSrc.helloLbs (asm := asm) hp i0 E (fun _ => True) ls (OW))
 
 set_option hygiene false in
-local notation "FM" => Spike.Lib.X64HelloRdCf.frH c0S.env
+local notation "FM" => Spike.Lib.X64HelloRdCf.frH (c0S Spike.Lib.X64HelloSrc.helloLbs).env
 
 set_option hygiene false in
-local notation "MS2" => Spike.Lib.X64.HelloPh.H2RtX.ms2HX asm hp (IH0) E ls
+local notation "MS2" => Spike.Lib.X64.HelloPh.H2RtX.ms2HX Spike.Lib.X64HelloSrc.helloLbs asm hp (IH0) E ls
 
 set_option hygiene false in
-local notation "W2R" => Spike.Lib.X64.HelloPh.W2Ig (OW) (Ly) (AW) DtW (CR) (LB) (ls0T ls)
+local notation "W2R" => Spike.Lib.X64.HelloPh.W2Ig (OW) (Ly) (AW) DtW (CR) (LB) (ls0T Spike.Lib.X64HelloSrc.helloLbs ls)
 
 set_option hygiene false in
-local notation "inv2R" => Spike.Lib.X64HelloH2Inv.inv2H (W2R) (TakeCKS (AX) (Spike.Lib.X64.HelloPh.ClH (Ly))) (MS2)
-  (Ly) (AX) (Ly).endPc (LB) (ls0T ls)
+local notation "inv2R" => Spike.Lib.X64HelloH2Inv.inv2H Spike.Lib.X64HelloSrc.helloLbs (W2R) (TakeCKS (AX) (Spike.Lib.X64.HelloPh.ClH (Ly))) (MS2)
+  (Ly) (AX) (Ly).endPc (LB) (ls0T Spike.Lib.X64HelloSrc.helloLbs ls)
 
 set_option hygiene false in
-local notation "I0R" => Spike.Lib.X64.HelloPh.RootL1F.I0H (AW) (LB) (ls0T ls) (inv2R)
+local notation "I0R" => Spike.Lib.X64.HelloPh.RootL1F.I0H (AW) (LB) (ls0T Spike.Lib.X64HelloSrc.helloLbs ls) (inv2R)
 
 set_option hygiene false in
 local notation "MS1R" => fun (l : WeakMem.AllocLabel) (b n : Nat) (fs : List TermRun.Frame) =>
   msOfA (Ly).Λ ((target (kernel 2) E).marks asm (Ly).Λ) (fun _ => True)
     (Spike.Lib.X64HelloGOf2H.gWH hp (IH0) (Spike.Lib.X64WakeHG.cTW hp (IH0)))
     (fun s _ => (OW) s) (AW) (I0R)
-    (X64ConsumerA.upd (LB) l b) (X64ConsumerA.updN (ls0T ls) l n) fs
+    (X64ConsumerA.upd (LB) l b) (X64ConsumerA.updN (ls0T Spike.Lib.X64HelloSrc.helloLbs ls) l n) fs
 
 set_option hygiene false in
 local notation "inv1GR" => Spike.Lib.X64HelloPreA.H1Gfp.inv1G
-  (Spike.Lib.X64.HelloPh.Level1I.W1Rg (asm := asm) hp i0 E (fun _ => True) ls (OW))
+  (Spike.Lib.X64.HelloPh.Level1I.W1Rg Spike.Lib.X64HelloSrc.helloLbs (asm := asm) hp i0 E (fun _ => True) ls (OW))
   (Spike.Lib.X64.HelloPh.Level1I.XR hp i0)
   (TakeCKS (AX) (Spike.Lib.X64.HelloPh.ClH (Ly))) (LB) (MS1R)
 
 set_option hygiene false in
-local notation "W1R'" => Spike.Lib.X64.HelloPh.RootL1U.W1RUg (asm := asm) hp i0 (OW) E ls (FM)
+local notation "W1R'" => Spike.Lib.X64.HelloPh.RootL1U.W1RUg Spike.Lib.X64HelloSrc.helloLbs (asm := asm) hp i0 (OW) E ls (FM)
 
 set_option hygiene false in
 local notation "inv1R" => Spike.Lib.X64.HelloPh.RootL1U.inv1RU hp i0 (inv1GR)
 
 set_option hygiene false in
-local notation "D" => Spike.Lib.X64HelloRootO.helloDRg (asm := asm) hp (IH0) (OW) E (CR) ls (FM) (W1R') (inv1R)
+local notation "D" => Spike.Lib.X64HelloRootO.helloDRg Spike.Lib.X64HelloSrc.helloLbs (asm := asm) hp (IH0) (OW) E (CR) ls (FM) (W1R') (inv1R)
   (W2R) (inv2R)
 
 set_option hygiene false in
@@ -165,23 +167,32 @@ local notation "TOPR" => Spike.Lib.X64.WakePh.MainGlue.topS (Ly) 0#64
 set_option hygiene false in
 local notation "J'R" => Spike.Lib.X64.HelloPh.StartWcS.rdJH (Ly).lab
   (Spike.Lib.X64.WakePh.MainGlue.RS Spike.Lib.X64.HelloPh.StartH0G.helloLsw (TOPR))
-  (Spike.Lib.X64.WakePh.MainGlue.JS (Ly) 0#64 c0S)
+  (Spike.Lib.X64.WakePh.MainGlue.JS (Ly) 0#64 (c0S Spike.Lib.X64HelloSrc.helloLbs))
 
 set_option hygiene false in
-local notation "R1R" => fun d s => Spike.Lib.X64HelloO.R1OH arch (Ly).Λ (μH hp (IH0) E asm) (D) XH d s ∧
+local notation "R1R" => fun d s => Spike.Lib.X64HelloO.R1OH arch (Ly).Λ (μH hp (IH0) E asm) (D) (XH Spike.Lib.X64HelloSrc.helloLbs) d s ∧
   VPriv (Ly).Λ E d
 
 set_option hygiene false in
 local notation "r1R" => Spike.Lib.X64WakeOSide.r1W hp (IH0)
 
 set_option hygiene false in
-local notation "PS" => Spike.Lib.X64HelloWorkerDHF.PF hp (IH0) (G0H hp (IH0))
+local notation "PS" => Spike.Lib.X64HelloWorkerDHF.PF lbs hp (IH0) (G0H lbs hp (IH0))
 
 set_option hygiene false in
-local notation "ZS" => Spike.Lib.X64HelloWorkerDHF.ZF hp (IH0) (μE)
+local notation "PSₛ" => Spike.Lib.X64HelloWorkerDHF.PF Spike.Lib.X64HelloSrc.helloLbs hp (IH0) (G0H Spike.Lib.X64HelloSrc.helloLbs hp (IH0))
 
 set_option hygiene false in
-local notation "XS" => Spike.Lib.X64HelloWorkerDHF.XF hp (IH0) (μE)
+local notation "ZS" => Spike.Lib.X64HelloWorkerDHF.ZF lbs hp (IH0) (μE)
+
+set_option hygiene false in
+local notation "ZSₛ" => Spike.Lib.X64HelloWorkerDHF.ZF Spike.Lib.X64HelloSrc.helloLbs hp (IH0) (μE)
+
+set_option hygiene false in
+local notation "XS" => Spike.Lib.X64HelloWorkerDHF.XF lbs hp (IH0) (μE)
+
+set_option hygiene false in
+local notation "XSₛ" => Spike.Lib.X64HelloWorkerDHF.XF Spike.Lib.X64HelloSrc.helloLbs hp (IH0) (μE)
 
 set_option hygiene false in
 local notation "HLBn" => Spike.Lib.X64HelloOInit.hlab_H hp (IH0) hpa hhp hlo
@@ -190,10 +201,13 @@ set_option hygiene false in
 local notation "HMUn" => Spike.Lib.X64HelloAssemblyI.marksL_HE hp (IH0) hpa hhp hlo (H := kernel 2) (E := E)
 
 set_option hygiene false in
-local notation "hS" => Spike.Lib.X64HelloWorkerDHF.hsegFH hp (IH0) (G0H hp (IH0)) hI hpa hhp (HLBn) (HMUn)
+local notation "hS" => Spike.Lib.X64HelloWorkerDHF.hsegFH hp (IH0) (G0H lbs hp (IH0)) hI hpa hhp (HLBn) (HMUn)
 
 set_option hygiene false in
-local notation "QQ" => QH hp (IH0) (G0H hp (IH0)) (PS) (ZS) (XS) (hS) arch (R1R) E hpa
+local notation "hSₛ" => Spike.Lib.X64HelloWorkerDHF.hsegFH hp (IH0) (G0H Spike.Lib.X64HelloSrc.helloLbs hp (IH0)) hI hpa hhp (HLBn) (HMUn)
+
+set_option hygiene false in
+local notation "QQ" => QH Spike.Lib.X64HelloSrc.helloLbs hp (IH0) (G0H Spike.Lib.X64HelloSrc.helloLbs hp (IH0)) (PSₛ) (ZSₛ) (XSₛ) (hSₛ) arch (R1R) E hpa
   Spike.Lib.X64.Flow.Worker.Hello.Pass.helloPassT (D) (r1R)
 
 /-- **hello's root obligations at `ownGHXW`** (see the module doc), given `CstOkH` at the refusal path's blocks
@@ -215,11 +229,11 @@ theorem rootInvX_of {arch : WeakMem.Arch} {B : Budget} {E : Entry} {ls : Lsize}
     (hinit2 : (Spike.Lib.X64.PhRec.m0Of (Ly).Λ o.prog o.secs).initVal ⟨Spike.Lib.X64HelloGOf2H.lim2AH (Ly), 8⟩ = 0)
     (hI : Spike.Lib.X64.HelloPh.XHFSeg.ImmsKid (Ly).Λ)
     (hcblk : ∀ (lbl : Lbl) (l : WeakMem.AllocLabel) (ws : List TermRun.Word),
-      Spike.Lib.X64.HelloPh.RefO.BlkH (Ly) lbl l ws
+      Spike.Lib.X64.HelloPh.RefO.BlkH Spike.Lib.X64HelloSrc.helloLbs (Ly) lbl l ws
         (fun s _ => Spike.Lib.X64.HelloPh.CstOkH (Spike.Lib.X64.PhRec.μ (Ly)) (Ly)
           (Spike.Lib.X64.Rt.Reserve.ntA (Ly).lab) s) (fun _ _ => False))
     (hcst : ∀ (lbl : Lbl) (l : WeakMem.AllocLabel) (ws : List TermRun.Word),
-      Spike.Lib.X64.HelloPh.RefO.TOblH (Ly) lbl l ws
+      Spike.Lib.X64.HelloPh.RefO.TOblH Spike.Lib.X64HelloSrc.helloLbs (Ly) lbl l ws
         (fun _ s _ => Spike.Lib.X64.HelloPh.CstOkH (Spike.Lib.X64.PhRec.μ (Ly)) (Ly)
           (Spike.Lib.X64.Rt.Reserve.ntA (Ly).lab) s) (fun _ _ => False)) :
     WakeObligationsR arch (Ly).Λ B asm (QQ) E
@@ -238,11 +252,11 @@ theorem rootInvX_of {arch : WeakMem.Arch} {B : Budget} {E : Entry} {ls : Lsize}
   have hlabL := Spike.Lib.X64.HelloPh.RootPlug.hlab_H hp i0 hpa hhp hlo
   have hW := Spike.Lib.X64.HelloPh.tcbWH_notG_W hp (IH0) hA13
   have hobl : ∀ l b n l' b' n', Spike.Lib.X64.HelloPh.Fresh2H (AW) (LB) l b n l' b' n' →
-      Spike.Lib.X64.HelloPh.RefH.RefOblH (Ly) (F0R)
+      Spike.Lib.X64.HelloPh.RefH.RefOblH Spike.Lib.X64HelloSrc.helloLbs (Ly) (F0R)
         (Spike.Lib.X64.HelloPh.RootHP.GJ1RH (Ly) (X64ConsumerA.upd (LB) l b) l) l' b'
         (Spike.Lib.X64HelloHMid.slWsH l) n'
         (fun s c fs => W2R l b n l' b' n' s c fs ∧
-          Spike.Lib.X64.HelloPh.X2I (Ly) (LB) (ls0T ls) l b n l' b' n' s c fs)
+          Spike.Lib.X64.HelloPh.X2I Spike.Lib.X64HelloSrc.helloLbs (Ly) (LB) (ls0T Spike.Lib.X64HelloSrc.helloLbs ls) l b n l' b' n' s c fs)
         (TakeCKS (AX) (Spike.Lib.X64.HelloPh.ClH (Ly))) (Spike.Lib.X64.HelloPh.lbl2H (LB) l b l' b')
         (MS2 l b n l' b' n') :=
     fun l b n l' b' n' hf => Spike.Lib.X64.HelloPh.RefO.refOblH_rootX hpL hloL hΛL hlabL hf.2.2.1
@@ -250,19 +264,19 @@ theorem rootInvX_of {arch : WeakMem.Arch} {B : Budget} {E : Entry} {ls : Lsize}
       (Spike.Lib.X64.HelloPh.RootPlugX.hK2_HX hp i0 asm E ls l b n l' b' n' hf)
       (Spike.Lib.X64.HelloPh.RefO.refExH hpL hloL hlabL hΛL (by rw [hpL]; exact hhp) _ _ _ _ _ _ _)
       (fun ws => hcblk _ _ ws) (fun ws => hcst _ _ ws)
-  let R : Spike.Lib.X64.HelloPh.RootPlug.RootRest (Ly) (LB) (AW) (Spike.Lib.X64.HelloPh.H2RtX.ms2HX asm hp (IH0) E) :=
+  let R : Spike.Lib.X64.HelloPh.RootPlug.RootRest (Ly) (LB) (AW) (Spike.Lib.X64.HelloPh.H2RtX.ms2HX Spike.Lib.X64HelloSrc.helloLbs asm hp (IH0) E) :=
     { Dt := DtW, Ctx := CR, ls := ls, frM := FM, F0 := F0R,
-      msB := Spike.Lib.X64.HelloPh.RootOkb.msBH (asm := asm) hp i0 E ls,
+      msB := Spike.Lib.X64.HelloPh.RootOkb.msBH Spike.Lib.X64HelloSrc.helloLbs (asm := asm) hp i0 E ls,
       hokb := Spike.Lib.X64.HelloPh.RootPlugX.hokb_HX hp i0 E ls hc,
       hg := Spike.Lib.X64.HelloPh.RootPlugX.hg_HX hp i0 E ls }
-  let Bs := Spike.Lib.X64.HelloPh.RootPlugX.toBaseX hp i0 asm E R hpa hhp hlo hA13 hc
-  let P := Bs.toPremX hp i0 E hA13 hpin2 hstat
-  have h2S := Spike.Lib.X64.HelloPh.H2Root.h2Stmt_rootX hp i0 P (ls0 := ls0T ls) hW
+  let Bs := Spike.Lib.X64.HelloPh.RootPlugX.toBaseX Spike.Lib.X64HelloSrc.helloLbs hp i0 asm E R hpa hhp hlo hA13 hc
+  let P := Bs.toPremX Spike.Lib.X64HelloSrc.helloLbs hp i0 E hA13 hpin2 hstat
+  have h2S := Spike.Lib.X64.HelloPh.H2Root.h2Stmt_rootX hp i0 P (ls0 := ls0T Spike.Lib.X64HelloSrc.helloLbs ls) hW
     (Spike.Lib.X64.HelloPh.HelloRootBase.toPremX_X2 Bs hA13 hpin2 hstat)
     (Spike.Lib.X64.HelloPh.HelloRootBase.toPremX_G Bs hA13 hpin2 hstat)
     (Spike.Lib.X64.HelloPh.HelloRootBase.toPremX_Wc Bs hA13 hpin2 hstat) hobl
   have hX1 : ∀ l b n, (LB) l = none → AllocLand (AW).heap (AW).cells b n →
-      Spike.Lib.X64.HelloPh.LandR1U.HLand2U (asm := asm) hp i0 E (fun _ => True) ls l b n
+      Spike.Lib.X64.HelloPh.LandR1U.HLand2U Spike.Lib.X64HelloSrc.helloLbs (asm := asm) hp i0 E (fun _ => True) ls l b n
         ((MS1R) l b n []).xa :=
     fun _ _ _ hl hb => Spike.Lib.X64.HelloPh.RootHP.hland2_boxMRUg (own := OW) hp i0 E (fun _ => True) ls h2S hl hb
       hF0
@@ -278,7 +292,7 @@ theorem rootInvX_of {arch : WeakMem.Arch} {B : Budget} {E : Entry} {ls : Lsize}
       (fun fs => Spike.Lib.X64GfpS.msOfA_with_xa fs)
       fun fs _ _ _ _ _ hx => Spike.Lib.X64GfpS.msOfA_xa_mono Spike.Lib.X64.HelloPh.RootL1F.I0H_le fs hx
   have hM : ∀ l b n, (D).L0 l = none → AllocLand (D).ar.heap (D).ar.cells b n →
-      Spike.Lib.X64.HelloPh.LandR1U.HLandM1U (asm := asm) hp i0 E (fun _ => True) ls l b n
+      Spike.Lib.X64.HelloPh.LandR1U.HLandM1U Spike.Lib.X64HelloSrc.helloLbs (asm := asm) hp i0 E (fun _ => True) ls l b n
         (IH (D) (X64ConsumerA.upd (D).L0 l b) (X64ConsumerA.updN (D).ls0 l n)) := fun l b n hl hb =>
     Spike.Lib.X64.HelloPh.LandM1U.HLandM1U.mono
       (Spike.Lib.X64.HelloPh.LandM1U.hLandM1U_IX hp i0 E (fun _ => True) (I0R) ls hpa hhp hlo hc hA13 hzI hX1
@@ -287,7 +301,7 @@ theorem rootInvX_of {arch : WeakMem.Arch} {B : Budget} {E : Entry} {ls : Lsize}
   have hW1 := Spike.Lib.X64.HelloPh.RootL1U.hW1_rootUg (own := OW) hp i0 E (CR) ls (FM) (inv1GR) (W2R) (inv2R)
     hpa hhp hc (fun _ _ h => List.mem_append_left _ (List.mem_append_left _ h)) hM h2S hF0
   have hhabctlRd : ∀ σC, Spike.Lib.X64.HelloPh.HabCtlRd.HabCtlRdH
-      (Spike.Lib.X64.HelloPh.RootH0.msBotHg (asm := asm) hp (IH0) E (fun _ => True) ls (inv1R) (inv2R) (OW) [FM])
+      (Spike.Lib.X64.HelloPh.RootH0.msBotHg Spike.Lib.X64HelloSrc.helloLbs (asm := asm) hp (IH0) E (fun _ => True) ls (inv1R) (inv2R) (OW) [FM])
       (Ly).lab helloSrc (Ly).Λ (LB)
       (Spike.Lib.X64.Flow.Hello1.mR
         (Spike.Lib.X64.WakePh.MainGlue.RS Spike.Lib.X64.HelloPh.StartH0G.helloLsw (TOPR))) (AW) [FM]
@@ -336,8 +350,8 @@ theorem rootInvX_of {arch : WeakMem.Arch} {B : Budget} {E : Entry} {ls : Lsize}
       (fun l b n => msOfA (Ly).Λ μE (D).rd (D).G (D).own (D).ar (IH (D)) (X64ConsumerA.upd (D).L0 l b)
         (X64ConsumerA.updN (D).ls0 l n)) (Ly) (fun _ _ _ _ _ => False) (D).inv1 [] :=
     fun l b n hl hb => ⟨h1 l b n hl hb, fun _ _ h => h.elim, (hL1 l b n hl hb).2.2⟩
-  have hinv2 : (D).inv2 = Spike.Lib.X64HelloH2Inv.inv2H (W2R) (TakeCKS (AX) (Spike.Lib.X64.HelloPh.ClH (Ly))) (MS2)
-      (Ly) (AX) (Ly).endPc (D).L0 (ls0T ls) := rfl
+  have hinv2 : (D).inv2 = Spike.Lib.X64HelloH2Inv.inv2H Spike.Lib.X64HelloSrc.helloLbs (W2R) (TakeCKS (AX) (Spike.Lib.X64.HelloPh.ClH (Ly))) (MS2)
+      (Ly) (AX) (Ly).endPc (D).L0 (ls0T Spike.Lib.X64HelloSrc.helloLbs ls) := rfl
   have hCl' : ∀ s, Spike.Lib.X64.HelloPh.ClH (Ly) s → pcOf s = Spike.Lib.X64HelloPreA.clonePcH (Ly) :=
     fun _ h => Spike.Lib.X64.HelloPh.ClH.pc h
   have hbd : (Ly).stacksA.toNat + 32768 < 2 ^ 64 := by
@@ -345,7 +359,7 @@ theorem rootInvX_of {arch : WeakMem.Arch} {B : Budget} {E : Entry} {ls : Lsize}
     rwa [(Ly).lab_stacks] at this
   have HLB := Spike.Lib.X64HelloOInit.hlab_H hp (IH0) hpa hhp hlo
   have HMU := Spike.Lib.X64HelloAssemblyI.marksL_HE hp (IH0) hpa hhp hlo (H := kernel 2) (E := E)
-  have hR1 : ∀ d s, (R1R) d s → Spike.Lib.X64HelloO.R1OH arch (Ly).Λ (μH hp (IH0) E asm) (D) XH d s :=
+  have hR1 : ∀ d s, (R1R) d s → Spike.Lib.X64HelloO.R1OH arch (Ly).Λ (μH hp (IH0) E asm) (D) (XH Spike.Lib.X64HelloSrc.helloLbs) d s :=
     fun _ _ h => h.1
   exact @Spike.Lib.X64HelloAssemblyRS.hello_obligations_RSg asm pcfg o Λ0 hp (IH0) (OW) arch B E
     Spike.Lib.X64.Flow.Worker.Hello.Pass.helloPassT (AbH hp (IH0)) (CR) ls (FM) (W1R') (inv1R) (W2R) (inv2R)
@@ -354,7 +368,7 @@ theorem rootInvX_of {arch : WeakMem.Arch} {B : Budget} {E : Entry} {ls : Lsize}
     h2seg h1 hW0 hW1 hW2 h0t h0o h1t' h2t h2o
     (Spike.Lib.X64HelloHClW.hClH_ofRI hR1 hN hT hCl' h0S h1S h2S rfl rfl hbd hinv2)
     (Spike.Lib.X64.HelloPh.RootHG.hG_H hp (IH0) hpin2) ⟨0#64, 8⟩
-    (Spike.Lib.X64HelloRootDHF.DHF_pass hp (IH0) (G0H hp (IH0)) hI hpa hhp HLB HMU)
+    (Spike.Lib.X64HelloRootDHF.DHF_pass hp (IH0) (G0H Spike.Lib.X64HelloSrc.helloLbs hp (IH0)) hI hpa hhp HLB HMU)
     (Spike.Lib.X64HelloRootDHF.DHF_hZ hp (IH0) (μ := μE))
     (Spike.Lib.X64HelloWorkerDHF.DHF_hZW hp (IH0)) (Spike.Lib.X64.Rt.Reserve.ntA (Ly).lab) (fun _ _ => rfl)
     (Spike.Lib.X64HelloXOk.hexe_of (fun _ _ h => h.1.1) hN hT hCl' h0S h1S hinv2)
@@ -363,13 +377,13 @@ theorem rootInvX_of {arch : WeakMem.Arch} {B : Budget} {E : Entry} {ls : Lsize}
     (Spike.Lib.X64HelloXOk.hX_ofR hpL hN hT hCl' h0S h1S hinv2)
     (Spike.Lib.X64HelloRootCP.hCP_root hp (IH0) hpa hhp hA13 hz hn3 hinit2 hR1 (fun _ => rfl) (fun _ => rfl)
       (fun _ => rfl) rfl hN hT hCl' h0S h1S hinv2)
-    (Spike.Lib.X64HelloRootDHF.DHF_hhalt1 hp (IH0) (G0H hp (IH0)) hI hpa hhp HLB HMU)
-    (Spike.Lib.X64HelloRootDHF.DHF_hmapW hp (IH0) (G0H hp (IH0)) hI hpa hhp HLB HMU)
-    (Spike.Lib.X64HelloRootDHF.DHF_hRW1 hp (IH0) (G0H hp (IH0)) hI hpa hhp HLB HMU)
-    (Spike.Lib.X64HelloWorkerDHF.DHF_ab hp (IH0) (G0H hp (IH0)) hI hpa hhp HLB HMU)
+    (Spike.Lib.X64HelloRootDHF.DHF_hhalt1 hp (IH0) (G0H Spike.Lib.X64HelloSrc.helloLbs hp (IH0)) hI hpa hhp HLB HMU)
+    (Spike.Lib.X64HelloRootDHF.DHF_hmapW hp (IH0) (G0H Spike.Lib.X64HelloSrc.helloLbs hp (IH0)) hI hpa hhp HLB HMU)
+    (Spike.Lib.X64HelloRootDHF.DHF_hRW1 hp (IH0) (G0H Spike.Lib.X64HelloSrc.helloLbs hp (IH0)) hI hpa hhp HLB HMU)
+    (Spike.Lib.X64HelloWorkerDHF.DHF_ab hp (IH0) (G0H Spike.Lib.X64HelloSrc.helloLbs hp (IH0)) hI hpa hhp HLB HMU)
     (Spike.Lib.X64HelloHcl.hcl_ofR hpL hlabL hR1 hN hT hCl' h0S h1S hinv2)
-    (Spike.Lib.X64HelloWorkerDHF.DHF_hplW hp (IH0) (G0H hp (IH0)) hI hpa hhp HLB HMU)
-    (Spike.Lib.X64HelloWorkerDHF.DHF_hcall hp (IH0) (G0H hp (IH0)) hI hpa hhp HLB HMU)
+    (Spike.Lib.X64HelloWorkerDHF.DHF_hplW hp (IH0) (G0H Spike.Lib.X64HelloSrc.helloLbs hp (IH0)) hI hpa hhp HLB HMU)
+    (Spike.Lib.X64HelloWorkerDHF.DHF_hcall hp (IH0) (G0H Spike.Lib.X64HelloSrc.helloLbs hp (IH0)) hI hpa hhp HLB HMU)
 
 /-- **hello's root obligations at `ownGHXW`, given `CstOkH` at the refusal path's blocks** (`hcblk`): `rootInvX_of`
 with the abort path's `CstOkH` by `RefO.refCstH`. -/
@@ -390,7 +404,7 @@ theorem rootInvX_ofB {arch : WeakMem.Arch} {B : Budget} {E : Entry} {ls : Lsize}
     (hinit2 : (Spike.Lib.X64.PhRec.m0Of (Ly).Λ o.prog o.secs).initVal ⟨Spike.Lib.X64HelloGOf2H.lim2AH (Ly), 8⟩ = 0)
     (hI : Spike.Lib.X64.HelloPh.XHFSeg.ImmsKid (Ly).Λ)
     (hcblk : ∀ (lbl : Lbl) (l : WeakMem.AllocLabel) (ws : List TermRun.Word),
-      Spike.Lib.X64.HelloPh.RefO.BlkH (Ly) lbl l ws
+      Spike.Lib.X64.HelloPh.RefO.BlkH Spike.Lib.X64HelloSrc.helloLbs (Ly) lbl l ws
         (fun s _ => Spike.Lib.X64.HelloPh.CstOkH (Spike.Lib.X64.PhRec.μ (Ly)) (Ly)
           (Spike.Lib.X64.Rt.Reserve.ntA (Ly).lab) s) (fun _ _ => False)) :
     WakeObligationsR arch (Ly).Λ B asm (QQ) E

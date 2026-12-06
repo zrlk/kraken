@@ -54,10 +54,10 @@ erasure after the promise (`Erase.prepay_exempt`) in the ghost `prepayGhost`
 for the slots of `R`, and the `acqLe`/K2/K1 conjuncts of `PrepayObX`. -/
 theorem prepay_core {c : Config isa} {tid : Nat} {r r' R : Res} {g : Ghost} {rF : Nat → Res} {t₁ : Thread isa}
     (ht : c.threads[tid]? = some t₁) (E : Erase (setRes rF tid r) g (fun _ => True) c) {x : Loc} {v : Val}
-    {wt : Nat} (hpos : 0 < (r.wr x).q) (hR : (g.rel x).P v (c.mem.append ⟨x, v, tid⟩).1 (c.mem.last + 1) R)
+    {wt : Nat} {wd : Option DevTag} (hpos : 0 < (r.wr x).q) (hR : (g.rel x).P v (c.mem.append ⟨x, v, tid, wd⟩).1 (c.mem.last + 1) R)
     (hR0 : ∀ y ι, R.acq y ι = 0) (hres : r'.op R = r.addW x (v, c.mem.last + 1)) :
     ∃ ss, Erase (setRes rF tid r') (prepayGhost g x (c.mem.last + 1) ss) (fun _ => True)
-        (PromisedBy c tid t₁ ⟨x, v, wt⟩) ∧ g.Le (prepayGhost g x (c.mem.last + 1) ss) ∧
+        (PromisedBy c tid t₁ ⟨x, v, wt, wd⟩) ∧ g.Le (prepayGhost g x (c.mem.last + 1) ss) ∧
       (∀ y, mayWrite r' (prepayGhost g x (c.mem.last + 1) ss) y → mayWrite r g y) ∧
       (∀ b, b ≤ c.mem.last → ∀ ρ y, reachB ρ (prepayGhost g x (c.mem.last + 1) ss) y b → reachB ρ g y b) ∧
       (∀ b, b ≤ c.mem.last → (∀ t, c.threads[tid]? = some t → max t.views.vwNew t.views.vCAP ≤ b) →
@@ -65,7 +65,7 @@ theorem prepay_core {c : Config isa} {tid : Nat} {r r' R : Res} {g : Ghost} {rF 
   obtain ⟨ss, hss, hprod⟩ := Erase.slotsFor E hR
   have hres' : r'.op (Res.prod (ss.map (·.res))) = r.addW x (v, c.mem.last + 1) := by
     rw [hprod]; exact hres
-  have E' := Erase.prepay_exempt (w := ⟨x, v, wt⟩) E ht trivial (ss := ss) (r' := r')
+  have E' := Erase.prepay_exempt (w := ⟨x, v, wt, wd⟩) E ht trivial (ss := ss) (r' := r')
     (by rw [setRes_self]; exact hpos) hss (by rw [setRes_self]; exact hres')
   rw [setRes_setRes] at E'
   have hgle : g.Le (prepayGhost g x (c.mem.last + 1) ss) :=
@@ -122,11 +122,11 @@ theorem x64_prepay {P : Params} {A : Arch} {tid : Nat} (hL : SpinLocs P.N P.Lk P
         (c.mem.append { w with tid }).1.get? p = some w' → w'.loc = x → c.mem.last + 1 < p) →
       w.loc = x →
       ((AtPos t₁.st 5 ∧ (c.mem.append { w with tid }).1.get? (c.mem.last + 1) =
-          some ⟨P.Lk, BitVec.setWidth 128 (eaxOf t₁.st), tid⟩) ∨
+          some ⟨P.Lk, BitVec.setWidth 128 (eaxOf t₁.st), tid, none⟩) ∨
         (AtPos t₁.st 10 ∧ (c.mem.append { w with tid }).1.get? (c.mem.last + 1) =
-          some ⟨P.C, BitVec.setWidth 128 (ecxOf t₁.st), tid⟩) ∨
+          some ⟨P.C, BitVec.setWidth 128 (ecxOf t₁.st), tid, none⟩) ∨
         (AtPos t₁.st 11 ∧ (r'.wr P.C).q = 0 ∧ (c.mem.append { w with tid }).1.get? (c.mem.last + 1) =
-          some ⟨P.Lk, 0, tid⟩)) →
+          some ⟨P.Lk, 0, tid, none⟩)) →
       OwnPend P tid (PromisedBy c tid t₁ w) r' (prepayGhost g x (c.mem.last + 1) ss) := by
     intro r' ss x hnp0 hlive hwl hcl t'' ht'' ts h1 h2
     rw [show PromisedBy c tid t₁ w = c.withThread tid { t₁ with prom := t₁.prom ++ [c.mem.last + 1] }
@@ -173,12 +173,15 @@ theorem x64_prepay {P : Params} {A : Arch} {tid : Nat} (hL : SpinLocs P.N P.Lk P
     obtain rfl := Option.some.inj hw'
     have hk := kill hlive
     have hnp0' := hnp0 hk (fun _ => rfl) (fun h => absurd h (by decide)) (fun h => absurd h (by decide))
-    obtain ⟨wl, wv, wt⟩ := w
+    obtain ⟨wl, wv, wt, Option.none⟩ := w
+    have hwd0 := Thread.RelFulfilsLive.dev_none hrel (Memory.get?_append_last _ _)
+    simp only at hwd0
+    subst hwd0
     simp only at hwl hwv
     subst hwl hwv
     simp only [Phase] at hph
     obtain ⟨⟨hfr, htid⟩, hfwd, heax⟩ := hph
-    have hR : (g.rel P.Lk).P (BitVec.setWidth 128 (eaxOf t₁.st)) (c.mem.append ⟨P.Lk, BitVec.setWidth 128 (eaxOf t₁.st), tid⟩).1
+    have hR : (g.rel P.Lk).P (BitVec.setWidth 128 (eaxOf t₁.st)) (c.mem.append ⟨P.Lk, BitVec.setWidth 128 (eaxOf t₁.st), tid, Option.none⟩).1
         (c.mem.last + 1) Res.unit := by
       rw [hW.1]
       exact lockPred_pure (by rw [setWidth_32_128, heax]; decide) _ _
@@ -202,13 +205,16 @@ theorem x64_prepay {P : Params} {A : Arch} {tid : Nat} (hL : SpinLocs P.N P.Lk P
     obtain rfl := Option.some.inj hw'
     have hk := kill hlive
     have hnp0' := hnp0 hk (fun h => absurd h (by decide)) (fun _ => rfl) (fun h => absurd h (by decide))
-    obtain ⟨wl, wv, wt⟩ := w
+    obtain ⟨wl, wv, wt, Option.none⟩ := w
+    have hwd0 := Thread.RelFulfilsLive.dev_none hrel (Memory.get?_append_last _ _)
+    simp only at hwd0
+    subst hwd0
     simp only at hwl hwv
     subst hwl hwv
     simp only [Phase] at hph
     obtain ⟨S, k, hh, hm⟩ := hph
     have hlc : P.Lk ≠ P.C := hL.lk_c
-    have hR : (g.rel P.C).P (BitVec.setWidth 128 (ecxOf t₁.st)) (c.mem.append ⟨P.C, BitVec.setWidth 128 (ecxOf t₁.st), tid⟩).1
+    have hR : (g.rel P.C).P (BitVec.setWidth 128 (ecxOf t₁.st)) (c.mem.append ⟨P.C, BitVec.setWidth 128 (ecxOf t₁.st), tid, Option.none⟩).1
         (c.mem.last + 1) Res.unit := hW.2.1 _ _ _
     have hC1 : (0 : Rat) < (r.wr P.C).q := by rw [hh.1]; decide
     obtain ⟨ss, E', hgle, hmw, hK2, hK1⟩ := prepay_core (wt := wt) ht E hC1 hR (fun _ _ => rfl) (Res.op_unit _)
@@ -272,7 +278,10 @@ theorem x64_prepay {P : Params} {A : Arch} {tid : Nat} (hL : SpinLocs P.N P.Lk P
     obtain rfl := Option.some.inj hw'
     have hk := kill hlive
     have hnp0' := hnp0 hk (fun h => absurd h (by decide)) (fun h => absurd h (by decide)) (fun _ => rfl)
-    obtain ⟨wl, wv, wt⟩ := w
+    obtain ⟨wl, wv, wt, Option.none⟩ := w
+    have hwd0 := Thread.RelFulfilsLive.dev_none hrel (Memory.get?_append_last _ _)
+    simp only at hwd0
+    subst hwd0
     simp only at hwl hwv
     subst hwl hwv
     simp only [Phase] at hph
@@ -284,7 +293,7 @@ theorem x64_prepay {P : Params} {A : Arch} {tid : Nat} (hL : SpinLocs P.N P.Lk P
     have hpos' : 0 < (r.wr P.Lk).q := hh.2.2.2.2.2.1
     have hlt : ∀ p, (r.wr P.Lk).X p → p.2 < c.mem.last + 1 := fun p hx => Nat.lt_succ_of_le (hLW p hx)
     obtain ⟨R, r', hres, hR0, hGB, hK, hX, hpost, hC', hLk'⟩ := release_split (P := P.sys) hL hh hm hlt hvw
-    have hR : (g.rel P.Lk).P 0#128 (c.mem.append ⟨P.Lk, 0#128, tid⟩).1 (c.mem.last + 1) R := by
+    have hR : (g.rel P.Lk).P 0#128 (c.mem.append ⟨P.Lk, 0#128, tid, Option.none⟩).1 (c.mem.last + 1) R := by
       rw [hW.1]; exact fun _ => hGB
     obtain ⟨ss, E', hgle, hmw, hK2, hK1⟩ := prepay_core (wt := wt) ht E hpos' hR hR0 hres
     refine ⟨r', _, E', hgle, List.mem_cons_self .., fun ts h => List.mem_cons_of_mem _ h,

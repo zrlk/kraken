@@ -378,8 +378,8 @@ theorem writeSuccs_dom {iv iv' : InstrViews} (hiv : iv.Dom iv') {c c' : Ctx} (hc
     rw [hc.mem]; exact h2 a ha
   have hν : max iv.addrR (max iv.dataR extra) ≤ max iv'.addrR (max iv'.dataR extra') :=
     max_le_max hiv.addrR (max_le_max hiv.dataR he)
-  rcases (mem_writeSuccs A tid).mp h with ⟨t, ht, w, hw, h1, h2, h3, h4, rfl⟩ | ⟨h4, rfl⟩
-  · refine ⟨_, (mem_writeSuccs A tid).mpr (.inl ⟨t, hc.prom ▸ ht, w, hc.mem ▸ hw, h1, h2, h3, hok t h4, rfl⟩),
+  rcases (mem_writeSuccs A tid).mp h with ⟨t, ht, w, hw, h1, h2, h3, hwdv, h4, rfl⟩ | ⟨h4, rfl⟩
+  · refine ⟨_, (mem_writeSuccs A tid).mpr (.inl ⟨t, hc.prom ▸ ht, w, hc.mem ▸ hw, h1, h2, h3, hwdv, hok t h4, rfl⟩),
       afterWrite_dom A hiv.addrW hc _ _ _ _ _ hν _ _ hxr⟩
   · refine ⟨_, (mem_writeSuccs A tid).mpr (.inr ⟨by rw [hc.mem]; exact hok _ h4, rfl⟩), ?_⟩
     rw [hc.mem]
@@ -433,31 +433,31 @@ context is matched, with the same final state, by a run from the dominated
 one, ending in a dominated context. -/
 theorem runTree_dom {σ : Type} {iv iv' : InstrViews} (hiv : iv.Dom iv') (tree : EvTree σ) :
     ∀ (c c' : Ctx) (s : σ) (c2' : Ctx), c.Dom c' → .ok (s, c2') ∈ runTree A tid iv' c' tree →
-      ∃ c2, .ok (s, c2) ∈ runTree A tid iv c tree ∧ c2.Dom c2' := by
+      (hnd : tree.NoDev := by nodev_auto) → ∃ c2, .ok (s, c2) ∈ runTree A tid iv c tree ∧ c2.Dom c2' := by
   induction tree with
   | done s0 =>
-    intro c c' s c2' hc h
+    intro c c' s c2' hc h hnd
     simp only [runTree, List.mem_singleton, Except.ok.injEq, Prod.mk.injEq] at h
     obtain ⟨rfl, rfl⟩ := h
     exact ⟨c, by simp [runTree], hc⟩
   | fault msg =>
-    intro c c' s c2' _ h
+    intro c c' s c2' _ h _
     simp [runTree] at h
   | choose n k ih =>
-    intro c c' s c2' hc h
+    intro c c' s c2' hc h hnd
     simp only [runTree, List.mem_flatMap] at h ⊢
     obtain ⟨i, hi, h⟩ := h
-    obtain ⟨c2, h', hd⟩ := ih i c c' s c2' hc h
+    obtain ⟨c2, h', hd⟩ := ih i c c' s c2' hc h (hnd i)
     exact ⟨c2, ⟨i, hi, h'⟩, hd⟩
   | load k xcl l ret ih =>
-    intro c c' s c2' hc h
+    intro c c' s c2' hc h hnd
     simp only [runTree, List.mem_flatMap] at h ⊢
     obtain ⟨⟨t, v, c0'⟩, hx, h⟩ := h
     obtain ⟨c0, hx', hd0⟩ := readSuccs_dom A hiv hc hx
-    obtain ⟨c2, h', hd⟩ := ih v c0 c0' s c2' hd0 h
+    obtain ⟨c2, h', hd⟩ := ih v c0 c0' s c2' hd0 h (hnd v)
     exact ⟨c2, ⟨(t, v, c0), hx', h'⟩, hd⟩
   | store k xcl l v ret ih =>
-    intro c c' s c2' hc h
+    intro c c' s c2' hc h hnd
     have hsh : (if xcl then c.views.xclb.map (·.1) else none) = (if xcl then c'.views.xclb.map (·.1) else none) := by
       have hx := hc.views.xclb
       revert hx
@@ -476,7 +476,7 @@ theorem runTree_dom {σ : Type} {iv iv' : InstrViews} (hiv : iv.Dom iv') (tree :
       obtain ⟨c0, hc0, hd0⟩ := writeSuccs_dom A tid hivs hc (Nat.le_refl 0)
         (xr := if xcl then (c.views.xclb.map (·.2.1)).getD 0 else 0)
         (by cases xcl; exact Nat.le_refl _; exact hc.views.xclb.xclRead) (hsh ▸ hc0')
-      obtain ⟨c2, h', hd⟩ := ih true c0 c0' s c2' hd0 h
+      obtain ⟨c2, h', hd⟩ := ih true c0 c0' s c2' hd0 h (hnd true)
       refine ⟨c2, Or.inl ?_, hd⟩
       rw [List.mem_ite_nil_left, List.mem_flatMap]
       refine ⟨?_, c0, hc0, h'⟩
@@ -490,16 +490,16 @@ theorem runTree_dom {σ : Type} {iv iv' : InstrViews} (hiv : iv.Dom iv') (tree :
       · exact hx.elim
       · obtain ⟨-, -, rfl⟩ := hx; exact hp
     · rw [List.mem_ite_nil_right] at h
-      obtain ⟨c2, h', hd⟩ := ih false _ _ s c2' (xclFail_dom hc l) h.2
+      obtain ⟨c2, h', hd⟩ := ih false _ _ s c2' (xclFail_dom hc l) h.2 (hnd false)
       refine ⟨c2, Or.inr ?_, hd⟩
       rw [List.mem_ite_nil_right]
       exact ⟨h.1, h'⟩
   | fence k ret ih =>
-    intro c c' s c2' hc h
+    intro c c' s c2' hc h hnd
     simp only [runTree] at h ⊢
-    exact ih () _ _ s c2' (fenceStep_dom hc k) h
+    exact ih () _ _ s c2' (fenceStep_dom hc k) h (hnd ())
   | rmw k noRet l op ret ih =>
-    intro c c' s c2' hc h
+    intro c c' s c2' hc h hnd
     simp only [runTree] at h ⊢
     have hc1 := fenceOpt_dom hc A.rmwFence .sy
     generalize (if A.rmwFence then fenceStep c .sy else c) = c1 at hc1 ⊢
@@ -510,7 +510,7 @@ theorem runTree_dom {σ : Type} {iv iv' : InstrViews} (hiv : iv.Dom iv') (tree :
     simp only at h
     split at h
     · rename_i hop
-      obtain ⟨c2, h', hd⟩ := ih old _ _ s c2' (fenceOpt_dom hd3 A.rmwFence .sy) h
+      obtain ⟨c2, h', hd⟩ := ih old _ _ s c2' (fenceOpt_dom hd3 A.rmwFence .sy) h (hnd old)
       refine ⟨c2, List.mem_flatMap.mpr ⟨(tr, old, c3), hx', ?_⟩, hd⟩
       simp only [hop]
       exact h'
@@ -520,10 +520,12 @@ theorem runTree_dom {σ : Type} {iv iv' : InstrViews} (hiv : iv.Dom iv') (tree :
       change .ok (s, c2') ∈ runTree A tid iv'
         (if A.rmwFence then fenceStep (rmwPost A k noRet l c4') .sy else rmwPost A k noRet l c4') (ret old) at h
       obtain ⟨c4, hc4, hd4⟩ := writeSuccs_dom A tid hiv hd3 hd3.loadViews.getLastD (Nat.le_refl 0) hc4'
-      obtain ⟨c2, h', hd⟩ := ih old _ _ s c2' (fenceOpt_dom (rmwPost_dom A hd4 k noRet l) A.rmwFence .sy) h
+      obtain ⟨c2, h', hd⟩ := ih old _ _ s c2' (fenceOpt_dom (rmwPost_dom A hd4 k noRet l) A.rmwFence .sy) h (hnd old)
       refine ⟨c2, List.mem_flatMap.mpr ⟨(tr, old, c3), hx', ?_⟩, hd⟩
       simp only [hop, List.mem_flatMap]
       exact ⟨c4, hc4, h'⟩
+  | devRead => intro _ _ _ _ _ _ hnd; exact hnd.elim
+  | devWrite => intro _ _ _ _ _ _ hnd; exact hnd.elim
 
 end Rules
 
@@ -665,7 +667,7 @@ theorem finishInstr_dom {t t' : Thread I} {d : InstrDeps I.RegId} {iv iv' : Inst
 /-- **An instruction replays below**: an instruction of the dominating thread
 is matched by an instruction of the dominated one, against the same memory,
 with the same resulting memory and a dominated resulting thread. -/
-theorem stepOne_dom (A : Arch) {tid : Nat} {t t' : Thread I} {mem : Memory} (h : t.Dom t')
+theorem stepOne_dom (A : Arch) [hI : I.NoDev] {tid : Nat} {t t' : Thread I} {mem : Memory} (h : t.Dom t')
     {outs' : List (Except String (Outcome I))} (hstep : stepOne A t' tid mem = some outs')
     {o' : Outcome I} (ho : .ok o' ∈ outs') :
     ∃ outs o, stepOne A t tid mem = some outs ∧ .ok o ∈ outs ∧ o.thread.Dom o'.thread ∧ o.mem = o'.mem := by
@@ -689,12 +691,12 @@ theorem stepOne_dom (A : Arch) {tid : Nat} {t t' : Thread I} {mem : Memory} (h :
       have hc : Ctx.Dom { views := t.views, prom := t.prom, mem, log := [.instr tid (I.showInstr t'.st)] }
           { views := t'.views, prom := t'.prom, mem, log := [.instr tid (I.showInstr t'.st)] } :=
         ⟨h.views, h.prom, rfl, .nil, Nat.le_refl _, rfl, rfl⟩
-      obtain ⟨c2, hr', hd2⟩ := runTree_dom A tid hiv tree _ _ st c2' hc hr
+      obtain ⟨c2, hr', hd2⟩ := runTree_dom A tid hiv tree _ _ st c2' hc hr (hI.noDev _ _ hex)
       obtain ⟨th, hth, hdom⟩ := finishInstr_dom h hd2 hiv th' hth'
       exact ⟨_, _, rfl, List.mem_flatMap.mpr ⟨.ok (st, c2), hr', List.mem_map.mpr ⟨th, hth, rfl⟩⟩, hdom, hd2.mem⟩
 
 /-- **A solo step replays below.** -/
-theorem _root_.Kraken.Promising.ThreadStep.dom {A : Arch} {tid : Nat} {t t' : Thread I} {mem : Memory} {q' : Thread I × Memory}
+theorem _root_.Kraken.Promising.ThreadStep.dom [I.NoDev] {A : Arch} {tid : Nat} {t t' : Thread I} {mem : Memory} {q' : Thread I × Memory}
     (h : t.Dom t') (hs : ThreadStep A tid (t', mem) q') :
     ∃ q, ThreadStep A tid (t, mem) q ∧ q.1.Dom q'.1 ∧ q.2 = q'.2 := by
   obtain ⟨outs', o', hstep, ho, rfl⟩ := hs
@@ -702,7 +704,7 @@ theorem _root_.Kraken.Promising.ThreadStep.dom {A : Arch} {tid : Nat} {t t' : Th
   exact ⟨(o.thread, o.mem), ⟨outs, o, hstep', ho', rfl⟩, hd, hm⟩
 
 /-- **A solo run replays below**, step for step. -/
-theorem _root_.Kraken.Promising.Live.ThreadNPn.dom {A : Arch} {tid : Nat} :
+theorem _root_.Kraken.Promising.Live.ThreadNPn.dom [I.NoDev] {A : Arch} {tid : Nat} :
     ∀ {n : Nat} {p' q' : Thread I × Memory}, ThreadNPn A tid n p' q' →
       ∀ p : Thread I × Memory, p.1.Dom p'.1 → p.2 = p'.2 →
         ∃ q, ThreadNPn A tid n p q ∧ q.1.Dom q'.1 ∧ q.2 = q'.2 := by
@@ -720,7 +722,7 @@ theorem _root_.Kraken.Promising.Live.ThreadNPn.dom {A : Arch} {tid : Nat} :
     exact ⟨r, .step hs' hr, hdr, hmr⟩
 
 /-- A certification of the dominating thread is one of the dominated. -/
-theorem _root_.Kraken.Promising.Live.CertOkN.of_dom {A : Arch} {tid n : Nat} {t t' : Thread I} {mem : Memory}
+theorem _root_.Kraken.Promising.Live.CertOkN.of_dom [I.NoDev] {A : Arch} {tid n : Nat} {t t' : Thread I} {mem : Memory}
     (h : t.Dom t') (hc : CertOkN A tid t' mem n) : CertOkN A tid t mem n := by
   obtain ⟨t'', mem'', hr, hp⟩ := hc
   obtain ⟨⟨u, memu⟩, hr', hd, -⟩ := hr.dom (t, mem) h rfl
@@ -736,7 +738,7 @@ theorem _root_.Kraken.Promising.Live.ThreadNPn.trans {A : Arch} {tid : Nat} {n m
 intermediate points have the same memory and `q ≼ q'` (same `st`, promises,
 lower views) is matched by a certifying run of length `a + c` from `p`: the
 loop `q →ᵇ q'` is cut out and `q'`'s continuation replays from `q`. -/
-theorem _root_.Kraken.Promising.Live.ThreadNPn.cut {A : Arch} {tid : Nat} {a b c : Nat} {p q q' r : Thread I × Memory}
+theorem _root_.Kraken.Promising.Live.ThreadNPn.cut [I.NoDev] {A : Arch} {tid : Nat} {a b c : Nat} {p q q' r : Thread I × Memory}
     (h₁ : ThreadNPn A tid a p q) (_h₂ : ThreadNPn A tid b q q') (hd : q.1.Dom q'.1) (hm : q.2 = q'.2)
     (h₃ : ThreadNPn A tid c q' r) (hr : r.1.prom = []) :
     ∃ r', ThreadNPn A tid (a + c) p r' ∧ r'.1.prom = [] := by
@@ -770,7 +772,7 @@ theorem _root_.Kraken.Promising.Live.ThreadNPn.toRun {A : Arch} {tid n : Nat} {p
 cut). If every certifying run of the thread longer than `F` splits as
 `p →ᵃ q →ᵇ q' →ᶜ r` with a non-empty middle segment, the same memory at `q`
 and `q'`, and `q ≼ q'`, then every certification is within `F`. -/
-theorem _root_.Kraken.Promising.Live.CertOkN.bound_of_cuts {A : Arch} {tid : Nat} {t : Thread I} {mem : Memory} (F : Nat)
+theorem _root_.Kraken.Promising.Live.CertOkN.bound_of_cuts [I.NoDev] {A : Arch} {tid : Nat} {t : Thread I} {mem : Memory} (F : Nat)
     (hcut : ∀ (n : Nat) (r : Thread I × Memory), ThreadRun A tid n (t, mem) r → r.1.prom = [] → F < n →
       ∃ (a b c : Nat) (q q' : Thread I × Memory), a + b + c = n ∧ 0 < b ∧ ThreadRun A tid a (t, mem) q ∧
         ThreadRun A tid b q q' ∧ ThreadRun A tid c q' r ∧ q.1.Dom q'.1 ∧ q.2 = q'.2)
@@ -1029,7 +1031,7 @@ theorem afterWrite_grow {xr : View} (c : Ctx) (k : StoreKind) (xcl : Bool) (l : 
 
 theorem writeSuccs_grow {xr : View} {c : Ctx} {k : StoreKind} {xcl : Bool} {l : Loc} {v : Val} {tr : Option Time}
     {extra : View} {c' : Ctx} (h : c' ∈ writeSuccs A tid iv c k xcl l v tr extra xr) : c.Grow c' := by
-  rcases (mem_writeSuccs A tid).mp h with ⟨t, ht, -, -, -, -, -, -, rfl⟩ | ⟨-, rfl⟩
+  rcases (mem_writeSuccs A tid).mp h with ⟨t, ht, -, -, -, -, -, hwdv, -, rfl⟩ | ⟨-, rfl⟩
   · refine ⟨afterWrite_grow A iv _ _ _ _ _ _ _ _, Nat.le_refl _, fun _ => ⟨?_, fun he => ?_⟩⟩
     · show (c.prom.erase t).length ≤ c.prom.length
       exact List.length_erase_le
@@ -1086,6 +1088,30 @@ theorem xclFail_grow (c : Ctx) (l : Loc) :
   .of_eq ⟨fun _ => Nat.le_refl _, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _,
     Nat.le_refl _, Nat.le_refl _, Nat.le_refl _⟩ rfl rfl rfl
 
+theorem devSuccs_grow {c : Ctx} {op : DevOp} {pr : BitVec 64} {dl : Loc} {vals : List Val} {v : Val}
+    {c' : Ctx} (hx : (v, c') ∈ devSuccs A tid iv c op pr dl vals) : c.Grow c' := by
+  have hv : ∀ (c0 : Ctx) (t : Time) (ful : Bool), c0.views = c.views →
+      c.views.Grow (afterDev iv c0 (op.prof A) pr dl v t ful).views := by
+    intro c0 t ful h0
+    refine ⟨fun l' => ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    · rw [← h0]; exact (afterDev_grow iv c0 (op.prof A) pr dl v t ful).1 l'
+    all_goals cases op <;> simp only [DevOp.prof, afterDev, h0, Views.setCoh, Views.setPcoh]
+    all_goals (try split) <;> omega_t
+  rcases ((mem_devSuccs_iff A tid iv).mp hx).2 with ⟨t, ht, -, -, rfl⟩ | ⟨-, rfl⟩
+  · refine ⟨hv c t true rfl, Nat.le_refl _, fun _ => ⟨?_, fun he => ?_⟩⟩
+    · exact List.length_erase_le
+    · exfalso
+      have := List.length_erase_of_mem ht
+      simp only [afterDev_prom] at he
+      have hp := List.length_pos_of_mem ht
+      omega_t
+  · refine ⟨hv _ _ false rfl, ?_, fun he => ?_⟩
+    · show c.mem.last ≤ (c.mem.append _).1.last
+      rw [Memory.last_append]; exact Nat.le_succ _
+    · exfalso
+      have : (c.mem.append (devMsg tid (op.prof A) pr dl v)).1.last = c.mem.last := he
+      rw [Memory.last_append] at this; omega_t
+
 /-- **Along an event tree, views grow** (and without a write the forwarding
 table is unchanged). -/
 theorem runTree_grow {σ : Type} (tree : EvTree σ) :
@@ -1107,6 +1133,16 @@ theorem runTree_grow {σ : Type} (tree : EvTree σ) :
     simp only [runTree, List.mem_flatMap] at h
     obtain ⟨x, hx, h⟩ := h
     exact (readSuccs_grow A iv hx).trans (ih x.2.1 x.2.2 s c' h)
+  | devRead k pr dl vals ret ih =>
+    intro c s c' h
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨x, hx, h⟩ := h
+    exact (devSuccs_grow A tid iv hx).trans (ih x.1 x.2 s c' h)
+  | devWrite k pr dl wv ret ih =>
+    intro c s c' h
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨x, hx, h⟩ := h
+    exact (devSuccs_grow A tid iv hx).trans (ih () x.2 s c' h)
   | store k xcl l v ret ih =>
     intro c s c' h
     simp only [runTree, List.mem_append] at h
@@ -1227,6 +1263,8 @@ def _root_.Kraken.Promising.EvTree.NoXclLoad {σ : Type} : EvTree σ → Prop
   | .store _ _ _ _ ret => ∀ b, (ret b).NoXclLoad
   | .fence _ ret => ∀ u, (ret u).NoXclLoad
   | .rmw _ _ _ _ ret => ∀ v, (ret v).NoXclLoad
+  | .devRead _ _ _ _ ret => ∀ v, (ret v).NoXclLoad
+  | .devWrite _ _ _ _ ret => ∀ v, (ret v).NoXclLoad
 
 section Rules
 
@@ -1243,7 +1281,7 @@ theorem readSuccs_xclb {c : Ctx} {k : LoadKind} {l : Loc} {noRet : Bool} {x : Ti
 theorem writeSuccs_xclb {xr : View} {c : Ctx} {k : StoreKind} {xcl : Bool} {l : Loc} {v : Val} {tr : Option Time}
     {extra : View} {c' : Ctx} (h : c' ∈ writeSuccs A tid iv c k xcl l v tr extra xr) (hc : c.views.xclb = none) :
     c'.views.xclb = none := by
-  rcases (mem_writeSuccs A tid).mp h with ⟨t, -, -, -, -, -, -, -, rfl⟩ | ⟨-, rfl⟩ <;>
+  rcases (mem_writeSuccs A tid).mp h with ⟨t, -, -, -, -, -, -, hwdv, -, rfl⟩ | ⟨-, rfl⟩ <;>
     · show (if xcl = true then none else c.views.xclb) = none
       cases xcl
       · exact hc
@@ -1272,6 +1310,20 @@ theorem runTree_xclb_none {σ : Type} (tree : EvTree σ) (hnx : tree.NoXclLoad) 
     simp only [runTree, List.mem_flatMap] at h
     obtain ⟨x, hx, h⟩ := h
     exact ih x.2.1 (hnx _) _ s c' h ((readSuccs_xclb A iv hx).trans hc)
+  | devRead k pr dl vals ret ih =>
+    intro c s c' h hc
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨x, hx, h⟩ := h
+    refine ih x.1 (hnx _) _ s c' h ?_
+    rcases ((mem_devSuccs_iff A tid iv).mp hx).2 with ⟨_, _, _, _, he⟩ | ⟨_, he⟩ <;>
+      rw [he] <;> exact hc
+  | devWrite k pr dl wv ret ih =>
+    intro c s c' h hc
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨x, hx, h⟩ := h
+    refine ih () (hnx _) _ s c' h ?_
+    rcases ((mem_devSuccs_iff A tid iv).mp hx).2 with ⟨_, _, _, _, he⟩ | ⟨_, he⟩ <;>
+      rw [he] <;> exact hc
   | store k xcl l v ret ih =>
     intro c s c' h hc
     simp only [runTree, List.mem_append] at h

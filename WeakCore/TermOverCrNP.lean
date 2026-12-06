@@ -16,7 +16,7 @@ the predecessor is defined (`predNU_of_promAbove`, from `PromAboveG` and the own
 at a predicted, not initialised unit with no defined message below
 the lowest own promise, that promise is the first write (pinned at its own word); only such a unit
 of a published cell with a defined message below is left.  That (`hpredNU`, narrowed)
-and the window transport (`hWb`) stay explicit OPEN premises.
+and the window transport (`hWb`) stay explicit premises of `foreign_overCrNP` (off the headline path: there `foreign_overCrNPOUVG` supplies `foreign_overCrNPGG`'s `hPN` by `predNU_of_UL`, and no `hWb` is asked).
 -/
 
 namespace TermOverCrW
@@ -397,8 +397,8 @@ theorem np_hfree {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr 
 /-- **(Cfg layer, F3 R=0) The credited cover of an idle thread's own frontier cell after a
 non-`PubShape` step** of thread `i`.  Environment premises as in `foreign_overCrCfg`; the entry
 premise is `hent_free`, its free atoms from `tctx_forWU` (`hsc`, `hm`, `hnps`).  What remains:
-the plant transfer's targets (`hT`, `hTp`, `hTlab`, `hD`, `hwaD`) and the OPEN items `hpredNU` (the lowest own promise at a written RMW atom has
-a non-`undef` predecessor) and `hWb` (G2 window transport). -/
+the plant transfer's targets (`hT`, `hTp`, `hTlab`, `hD`, `hwaD`) and the assumed items `hpredNU` (the lowest own promise at a written RMW atom has
+a non-`undef` predecessor) and `hWb` (window transport); this lemma is off the headline path. -/
 theorem foreign_overCrNP {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db : Nat → Ts → Res}
     {i : Nat} {th : TTh} {r : Memory × List Ts × TTh} {S : AllocLabel → Prop} {ρ : Nat → Nat} {η : TEnv}
     {cx : Cx} {Rf Rs : Res} {E' : TEnv} {Tot' HP' HS' C F : Res} {cr' db' δ : Ts → Res}
@@ -429,7 +429,7 @@ theorem foreign_overCrNP {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : R
       ∃ t0, TermPlant.LowOwn (stOf c.mem c.pairs thj) ⟨l, y.2.1 + o⟩ t0)
     -- every thread's promises lie above its coherence (the `SysInvN` clause `PromAboveG`)
     (hPA : TermOverCr.PromAboveG c)
-    -- OPEN (undef predecessor, narrowed): at a predicted, not initialised unit of a published cell
+    -- assumed (lemma off the headline path, where `predNU_of_UL` discharges it from `UndefLowG`): at a predicted, not initialised unit of a published cell
     -- with a defined message below the lowest own promise at a non-visible RMW atom, that promise has
     -- a defined predecessor
     (hpredNU : ∀ o tw, ¬ VisU (Cut (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') j Sj) ⟨l, o⟩ →
@@ -437,7 +437,7 @@ theorem foreign_overCrNP {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : R
       PredU (Cut Eg j Sj) ⟨l, o⟩ → Eg.pubd l → ¬ InitRr (Cut Eg j Sj) cl l o →
       (∃ t0 m0, t0 < tw ∧ c.mem[t0]? = some m0 ∧ m0.loc = ⟨l, o⟩ ∧ m0.val ≠ .undef) →
       ∃ w, PredAt c.mem ⟨l, o⟩ tw w ∧ w.val ≠ .undef)
-    -- OPEN (G2): the window conditions transport back along the step
+    -- assumed (not shown; lemma off the headline path): the window conditions transport back along the step
     (hWb : ∀ o tw, TermOverCr.WinG (Cut (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') j Sj)
       (stOf c'.mem c'.pairs thj) l o tw → TermOverCr.WinG (Cut Eg j Sj) (stOf c.mem c.pairs thj) l o tw) :
     TermOverCr.OverCrE (Cut (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') j Sj)

@@ -32,6 +32,8 @@ system call; a `clone` is no row's (`noClone`); there is no transfer site
 -/
 import Spike.Lib.HelloStep1St
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloStep1D
 
 open CoreLang CoreTerm
@@ -92,8 +94,8 @@ frame step. -/
 theorem storeT_frameRun (hcw : cw.val = .loc cS 0) {q q' : Ctl × List TermRun.Frame}
     (hr : FrameRun helloSrc q q') :
     ∀ {s1 : TermRun.TTh}, Ctl.of s1 = q.1 → s1.stack = q.2 →
-      (PrintPh l n m cw s1 ∨ (StorePh cw s1 ∧ s1.term = wkStore)) →
-      StorePh cw (atQ s1 q') → q'.1.term = wkStore := by
+      (PrintPh lbs l n m cw s1 ∨ (StorePh lbs cw s1 ∧ s1.term = wkStore)) →
+      StorePh lbs cw (atQ s1 q') → q'.1.term = wkStore := by
   induction hr with
   | refl q =>
     intro s1 hc hst hph hS'
@@ -108,7 +110,7 @@ theorem storeT_frameRun (hcw : cw.val = .loc cS 0) {q q' : Ctl × List TermRun.F
     obtain ⟨c, fs⟩ := q
     simp only at hc hst
     subst hc hst
-    have hP : PrintPh l n m cw s1 := by
+    have hP : PrintPh lbs l n m cw s1 := by
       rcases hph with hP | ⟨hS, -⟩
       · exact hP
       · exact (storePh_noFrame hS hcw hs).elim
@@ -124,10 +126,10 @@ theorem storeT_frameRun (hcw : cw.val = .loc cS 0) {q q' : Ctl × List TermRun.F
 
 /-- **Where a frame run from the print phase ends**: in the print phase at
 a print-phase term, or in the store phase at the store. -/
-theorem phase_end (hcw : cw.val = .loc cS 0) {s1 : TermRun.TTh} (hP : PrintPh l n m cw s1)
+theorem phase_end (hcw : cw.val = .loc cS 0) {s1 : TermRun.TTh} (hP : PrintPh lbs l n m cw s1)
     (hT : HelloW1.PTermH s1) {q' : Ctl × List TermRun.Frame} (hr : FrameRun helloSrc (Ctl.of s1, s1.stack) q') :
-    (PrintPh l n m cw (atQ s1 q') ∧ HelloW1.PTermH (atQ s1 q')) ∨
-      (StorePh cw (atQ s1 q') ∧ q'.1.term = wkStore) := by
+    (PrintPh lbs l n m cw (atQ s1 q') ∧ HelloW1.PTermH (atQ s1 q')) ∨
+      (StorePh lbs cw (atQ s1 q') ∧ q'.1.term = wkStore) := by
   obtain ⟨hph, -, -⟩ := phase_frameRun hcw hr rfl rfl (.inl hP)
   rcases hph with hP' | hS'
   · exact .inl ⟨hP', pTermH_frameRun hcw hr rfl rfl (.inl ⟨hP, hT⟩) hP'⟩
@@ -136,8 +138,8 @@ theorem phase_end (hcw : cw.val = .loc cS 0) {s1 : TermRun.TTh} (hP : PrintPh l 
 /-- **The rows excluded where a frame run from the print phase ends**: a
 `let` of an operation print-phase terms do not bind, other than a store. -/
 theorem excl {s1 : TermRun.TTh} {c₁ : Ctl} {fs₁ : List TermRun.Frame}
-    (hE : (PrintPh l n m cw (atQ s1 (c₁, fs₁)) ∧ HelloW1.PTermH (atQ s1 (c₁, fs₁))) ∨
-      (StorePh cw (atQ s1 (c₁, fs₁)) ∧ c₁.term = wkStore))
+    (hE : (PrintPh lbs l n m cw (atQ s1 (c₁, fs₁)) ∧ HelloW1.PTermH (atQ s1 (c₁, fs₁))) ∨
+      (StorePh lbs cw (atQ s1 (c₁, fs₁)) ∧ c₁.term = wkStore))
     {x : String} {op : Op} {e : Expr} (ht : c₁.term = .let_ x op e) (hop : okOp op = false)
     (hns : ∀ a b o, op ≠ .store true a b o) : False := by
   rcases hE with ⟨-, hT⟩ | ⟨-, hw⟩
@@ -180,12 +182,12 @@ theorem outL_noClone {p : Prog} {lbl : WeakMem.AllocLabel → Option Nat} {ms : 
 
 variable {arch : WeakMem.Arch} {Λ : Scc.Sem.Layout} {Q : WakeRel} {μ : Marks} {D : WSideH Q.ι}
   {M : WakeM0.MSide Q.ι} {AbW : isaLSE2.State → Prop} {hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0}
-  {hem : NoWrite D} {w : Q.ι} {t : Cfg} {s : TermRun.Cfg} {t0 t1 : Thread isaLSE2} {s0 s1 : TermRun.TTh}
+  {hem : NoWrite lbs D} {w : Q.ι} {t : Cfg} {s : TermRun.Cfg} {t0 t1 : Thread isaLSE2} {s0 s1 : TermRun.TTh}
   {ts : Nat → Option Nat} {tp sp : List Nat} {oc : Option (Nat × Nat)}
 
 /-- **No row of the worker is at a `clone`.** -/
-theorem noClone (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hms : ∀ w fs, D.ms w fs = D.ms w [])
-    (h : PartsH Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hat : abi.atSys t1.st = true) {st tl : Nat}
+theorem noClone (hC : HelloCompat lbs Q D M μ Λ arch AbW hcw hem) (hms : ∀ w fs, D.ms w fs = D.ms w [])
+    (h : PartsH lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hat : abi.atSys t1.st = true) {st tl : Nat}
     (hd : callOf abi t1 = some (.clone st tl)) : False := by
   have hsx : ∀ tr, isaLSE2.exec t1.st = some tr → ∃ m, tr = .fault m := fun tr he =>
     hC.1.sysExec w _ _ _ _ h.pt1.1 hat he
@@ -215,10 +217,10 @@ theorem noClone (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hms : ∀ w fs,
 
 section Rows
 
-variable (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hms : ∀ w fs, D.ms w fs = D.ms w []) (hwf : Λ.WF)
-  (h : PartsH Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hown : Q.own = wakeOwn) (hex : SrcSem.mainExit s = [])
+variable (hC : HelloCompat lbs Q D M μ Λ arch AbW hcw hem) (hms : ∀ w fs, D.ms w fs = D.ms w []) (hwf : Λ.WF)
+  (h : PartsH lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hown : Q.own = wakeOwn) (hex : SrcSem.mainExit s = [])
   (hwr : t.2.wr 1 = 0)
-  (hP : PrintPh (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1) (hns : abi.atSys t1.st = false)
+  (hP : PrintPh lbs (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1) (hns : abi.atSys t1.st = false)
   {outs : List (Except String (Outcome isaLSE2))} {o : Outcome isaLSE2}
   (hso : stepOne Arch.armv8 t1 1 t.1.mem = some outs) (ho : .ok o ∈ outs)
   (hco : CertOkC Arch.armv8 (certSem abi Arch.armv8 μ t.2 1) 1 o.thread o.mem)
@@ -230,8 +232,8 @@ by the row (`post_silentH`, `post_choiceH`, `post_fncH`, `post_rtLoadH`,
 the rows of other operations are not where the run ends (`excl`), the
 system-call rows are not off a system call. -/
 theorem post_outLH {c₁ : Ctl} {fs₁ : List TermRun.Frame} (hr₁ : FrameRun helloSrc (Ctl.of s1, s1.stack) (c₁, fs₁))
-    (hE : (PrintPh (D.bufL w) (D.nB w) (D.mB w) (D.cw w) (atQ s1 (c₁, fs₁)) ∧ HelloW1.PTermH (atQ s1 (c₁, fs₁))) ∨
-      (StorePh (D.cw w) (atQ s1 (c₁, fs₁)) ∧ c₁.term = wkStore))
+    (hE : (PrintPh lbs (D.bufL w) (D.nB w) (D.mB w) (D.cw w) (atQ s1 (c₁, fs₁)) ∧ HelloW1.PTermH (atQ s1 (c₁, fs₁))) ∨
+      (StorePh lbs (D.cw w) (atQ s1 (c₁, fs₁)) ∧ c₁.term = wkStore))
     (hl : OutL helloSrc (D.lbl w) (D.ms w fs₁) (fun s c => D.Wi w s c fs₁) t1.st c₁) :
     ∃ s', (helloS arch).Run s [] s' ∧ Q.Post Λ (t.1.withThread 1 o.thread o.mem, t.2) s' := by
   have hK : (D.ms w fs₁).K = some abi := by rw [hms w fs₁]; exact hC.2.1.K w
@@ -296,20 +298,21 @@ end Rows
 
 /-! ## The obligation -/
 
+variable (lbs) in
 /-- (steps 4–5) **The print phase's kernel system-call
 steps**: `print`'s `write` to fd 1 and the abort path's (`WCompatH.sysOkH`). The
 machine step itself is kept as a premise, for the kernel-state lemmas (`krh_write`). -/
 def SysStepP (Q : WakeRel) (D : WSideH Q.ι) (μ : Marks) (Λ : Scc.Sem.Layout) (arch : WeakMem.Arch) : Prop :=
-  ∀ w t s t0 t1 s0 s1 ts tp sp oc es t' (p : Pick), PartsH Q D Λ w t s t0 t1 s0 s1 ts tp sp oc →
+  ∀ w t s t0 t1 s0 s1 ts tp sp oc es t' (p : Pick), PartsH lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc →
     HelloStep1.PrivAt Λ t →
-    PrintPh (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1 → ¬ Q.atTexit t s → SrcSem.mainExit s = [] →
+    PrintPh lbs (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1 → ¬ Q.atTexit t s → SrcSem.mainExit s = [] →
     (machine (kernel 2)).Step μ 1 t es t' → sysStep abi Arch.armv8 1 t p = some (es, t') →
     CertAfter abi Arch.armv8 μ 1 t' →
     ∃ s', (srcS helloSrc arch).Run s (obs es) s' ∧ Q.Post Λ t' s'
 
 /-- **`Post` from its parts** (`HelloW1.post_partsH`, reversed; at `PT1hE`'s
 `PT1h`, `HelloEmitPh.PartsH.postE`). -/
-theorem PartsH.post (hpt1 : Q.PT1 = HelloEmitPh.PT1hE D) (h : PartsH Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) :
+theorem PartsH.post (hpt1 : Q.PT1 = HelloEmitPh.PT1hE lbs D) (h : PartsH lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) :
     Q.Post Λ t s := by
   refine ⟨w, ⟨t0, t1, s0, s1, ts, tp, sp, h.th, h.ths, h.core, ?_, ?_, oc, h.prot⟩, h.kr⟩
   · simp only [WakeRel.PTw, ite_true]
@@ -317,15 +320,16 @@ theorem PartsH.post (hpt1 : Q.PT1 = HelloEmitPh.PT1hE D) (h : PartsH Q D Λ w t 
   · simp only [WakeRel.PTw, Nat.one_ne_zero, ite_false, hpt1]
     exact .inl h.pt1
 
+variable (lbs) in
 /-- **No byte of a worker `write` out off a system call** (the print
 phase's instruction rows' premise of `WCompatH.kr`, design (i′)). -/
 def PrintWr0 (Q : WakeRel) (D : WSideH Q.ι) (Λ : Scc.Sem.Layout) : Prop :=
-  ∀ w t s t0 t1 s0 s1 ts tp sp oc, PartsH Q D Λ w t s t0 t1 s0 s1 ts tp sp oc → abi.atSys t1.st = false →
+  ∀ w t s t0 t1 s0 s1 ts tp sp oc, PartsH lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc → abi.atSys t1.st = false →
     t.2.wr 1 = 0
 
 /-- **`PrintWr0` at `KRHE`**: mid-`write` the worker is at a system call
 (`HelloKRE.wr1_zero`). -/
-theorem printWr0_of {r0 r1 : Q.ι → Range} (hKR : Q.KR = HelloKRE.KRHE D r0 r1) : PrintWr0 Q D Λ := by
+theorem printWr0_of {r0 r1 : Q.ι → Range} (hKR : Q.KR = HelloKRE.KRHE D r0 r1) : PrintWr0 lbs Q D Λ := by
   intro w t s t0 t1 s0 s1 ts tp sp oc h hns
   have hk := h.kr
   rw [hKR] at hk
@@ -337,11 +341,11 @@ unpark and exit rows, keeps `Post`: an instruction by the worker's row
 `OutTS.frame`, `OutTS.fnc`), a promise by `PromStepP`, a kernel system call
 by `SysStepP`; no `clone` (`noClone`), no transfer site. Off a system
 call no byte of a worker `write` is out (`PrintWr0`). -/
-theorem printStep1_of (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hwf : Λ.WF)
+theorem printStep1_of (hC : HelloCompat lbs Q D M μ Λ arch AbW hcw hem) (hwf : Λ.WF)
     (hms : ∀ w fs, D.ms w fs = D.ms w []) (hown : Q.own = wakeOwn)
     (hml : ∀ t s, Q.Post Λ t s → t.2.exited = none → SrcSem.mainExit s = [])
-    (hsy : SysStepP Q D μ Λ arch) (hpr : PromStepP Q D μ Λ arch) (hW0 : PrintWr0 Q D Λ) :
-    PrintStep1 Q D μ Λ arch := by
+    (hsy : SysStepP lbs Q D μ Λ arch) (hpr : PromStepP lbs Q D μ Λ arch) (hW0 : PrintWr0 lbs Q D Λ) :
+    PrintStep1 lbs Q D μ Λ arch := by
   intro w t s t0 t1 s0 s1 ts tp sp oc es t' h hpk hP _ hnt hs
   have hex : SrcSem.mainExit s = [] := hml t s (PartsH.post hC.1.pt1 h) hs.runs.2.1
   have ht1 : t.1.threads[1]? = some t1 := by rw [h.th]; rfl

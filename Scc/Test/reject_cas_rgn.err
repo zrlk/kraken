@@ -1,0 +1,1 @@
+reject_cas_rgn.w:4:1: error: a capability is not in the accepted fragment (in the signature of 'f')

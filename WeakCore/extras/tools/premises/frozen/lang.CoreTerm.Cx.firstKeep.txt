@@ -1,0 +1,6 @@
+CoreLang.Ty : Type
+CoreTerm.Cx.firstKeep : List (String × CoreLang.Ty × Bool) → (String × CoreLang.Ty × Bool → Bool) → String × CoreLang.Ty × Bool → Bool
+  := fun vars q e =>
+  match List.find? (fun x => x.fst == e.fst) vars with
+  | some e0 => q e0
+  | none => true

@@ -25,6 +25,8 @@ import Spike.Lib.X64HelloRefAb
 import Spike.Lib.X64HelloOwnCstX
 import Spike.Lib.X64WakeRefLft
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.RefO
 
 open CoreLang CoreTerm
@@ -81,7 +83,7 @@ there and at the successors (`abPT_x27H`), no write (wake's `tpathW_noW`), both 
 theorem refCstH (hs : Spike.Lib.X64.PhRec.TcbSep L) (ha : tcbM L ≠ ntA L.lab)
     (hW : tcbWH L ∉ [L.pnA, L.lockA, L.freeNA, L.nextA, ntA L.lab]) (lbl : Lbl) (l : WeakMem.AllocLabel)
     (ws : List TermRun.Word) :
-    TOblH L lbl l ws (fun _ s _ => CstOkH (Spike.Lib.X64.PhRec.μ L) L (ntA L.lab) s) (fun _ _ => False) := by
+    TOblH lbs L lbl l ws (fun _ s _ => CstOkH (Spike.Lib.X64.PhRec.μ L) L (ntA L.lab) s) (fun _ _ => False) := by
   intro R m0 cP sl cA me m1 σC c0 hpre _
   obtain ⟨hR', hlo', hhi'⟩ := callee_ofPreH hpre
   obtain ⟨-, -, -, -, hR, -, hRlo, hRhi, hbase⟩ := hpre

@@ -139,7 +139,7 @@ theorem rdC5_run (l : WeakMem.AllocLabel) (ini : Nat) (wo0 wo1 : Word) :
     ("sm", tSm ini, [cst (.loc ⟨l, 0⟩ 0), cst (.num 2)]) ::
     ("n", .intS (.lit 13), [cst (.num 13)]) :: env5 l ini wo0 wo1, none⟩) rfl rfl)
 
-/-- **The `dmb ishst` row's source run**: where the memory side admits the
+/-- **The `dmb st` row's source run**: where the memory side admits the
 publication (`P`), the publication then the local run to `ret sl`. -/
 theorem rdC4_fence {P : Prop} (hP : P) (l : WeakMem.AllocLabel) (ini : Nat) (wo0 wo1 : Word) :
     FenceRun p P .st (rdC4 l ini wo0 wo1) (rdRet l ini wo0 wo1) :=

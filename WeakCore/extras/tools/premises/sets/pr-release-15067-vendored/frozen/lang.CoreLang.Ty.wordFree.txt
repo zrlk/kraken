@@ -1,0 +1,5 @@
+CoreLang.Kind : Type
+CoreLang.Ty : Type
+CoreLang.Ty.wordFree : CoreLang.Ty → Bool
+  := fun τ => CoreLang.Ty.wordFreeIn [] τ
+CoreLang.Ty.wordFreeIn : CoreLang.KEnv → CoreLang.Ty → Bool

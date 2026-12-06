@@ -94,11 +94,11 @@ variable (A : Arch) (tid : Nat) (iv : InstrViews)
 larger memory**, from a context bounded by the smaller memory's `|M|`. -/
 theorem runTree_replay {σ : Type} (tree : EvTree σ) :
     ∀ (c : Ctx) (s : σ) (c' : Ctx) (mem : Memory), c.Bnd → iv.Le c.mem.last → c.mem.Prefix mem →
-      .ok (s, c') ∈ runTree A tid iv c tree → c'.mem = c.mem →
+      .ok (s, c') ∈ runTree A tid iv c tree → c'.mem = c.mem → (hnd : tree.NoDev := by nodev_auto) →
       .ok (s, { c' with mem := mem }) ∈ runTree A tid iv { c with mem := mem } tree := by
   induction tree with
   | done s0 =>
-    intro c s c' mem _ _ _ h _
+    intro c s c' mem _ _ _ h _ hnd
     simp only [runTree, List.mem_singleton, Except.ok.injEq, Prod.mk.injEq] at h ⊢
     obtain ⟨rfl, rfl⟩ := h
     exact ⟨rfl, rfl⟩
@@ -106,21 +106,21 @@ theorem runTree_replay {σ : Type} (tree : EvTree σ) :
     intro c s c' mem _ _ _ h
     simp [runTree] at h
   | choose n k ih =>
-    intro c s c' mem hc hiv hp h hm
+    intro c s c' mem hc hiv hp h hm hnd
     simp only [runTree, List.mem_flatMap] at h ⊢
     obtain ⟨i, hi0, hi⟩ := h
-    exact ⟨i, hi0, ih i c s c' mem hc hiv hp hi hm⟩
+    exact ⟨i, hi0, ih i c s c' mem hc hiv hp hi hm (hnd i)⟩
   | load k xcl l ret ih =>
-    intro c s c' mem hc hiv hp h hm
+    intro c s c' mem hc hiv hp h hm hnd
     simp only [runTree, List.mem_flatMap] at h ⊢
     obtain ⟨⟨t, v, c0⟩, h0, h⟩ := h
     have hr := readSuccs_bnd A iv hc hiv h0
     have hm0 : c0.mem = c.mem := hr.2.2
     have hbd := readBound_le A hc hiv k l
     refine ⟨(t, v, { c0 with mem := mem }), SemShape.readSuccs_replay A iv hp h0 hbd, ?_⟩
-    exact ih v c0 s c' mem hr.1 (by rw [hm0]; exact hiv) (by rw [hm0]; exact hp) h (hm.trans hm0.symm)
+    exact ih v c0 s c' mem hr.1 (by rw [hm0]; exact hiv) (by rw [hm0]; exact hp) h (hm.trans hm0.symm) (hnd v)
   | store k xcl l v ret ih =>
-    intro c s c' mem hc hiv hp h hm
+    intro c s c' mem hc hiv hp h hm hnd
     simp only [runTree, List.mem_append] at h ⊢
     rcases h with h | h
     · left
@@ -137,7 +137,7 @@ theorem runTree_replay {σ : Type} (tree : EvTree σ) :
           omega_t
         · exact e
       refine ⟨hx, { c0 with mem := mem }, SemShape.writeSuccs_replay A tid _ hp hc0 hm0, ?_⟩
-      exact ih true c0 s c' mem hb0 (by rw [hm0]; exact hiv) (by rw [hm0]; exact hp) h (hm.trans hm0.symm)
+      exact ih true c0 s c' mem hb0 (by rw [hm0]; exact hiv) (by rw [hm0]; exact hp) h (hm.trans hm0.symm) (hnd true)
     · right
       rw [List.mem_ite_nil_right] at h ⊢
       obtain ⟨hx, h⟩ := h
@@ -145,16 +145,16 @@ theorem runTree_replay {σ : Type} (tree : EvTree σ) :
       have h0 : Ctx.Bnd
           { c with views := { c.views with xclb := none }, succView := 0, log := c.log ++ [.xclFail l] } :=
         ⟨hc.views.xclbNone, hc.loadViews, Nat.zero_le _⟩
-      exact ih false _ s c' mem h0 hiv hp h hm
+      exact ih false _ s c' mem h0 hiv hp h hm (hnd false)
   | fence k ret ih =>
-    intro c s c' mem hc hiv hp h hm
+    intro c s c' mem hc hiv hp h hm hnd
     simp only [runTree] at h ⊢
     rw [fenceStep_withMem]
     have hm1 := fenceStep_mem c k
     exact ih () _ s c' mem (fenceStep_bnd hc k) (by rw [hm1]; exact hiv) (by rw [hm1]; exact hp) h
-      (by rw [hm, hm1])
+      (by rw [hm, hm1]) (hnd ())
   | rmw k noRet l op ret ih =>
-    intro c s c' mem hc hiv hp h hm
+    intro c s c' mem hc hiv hp h hm hnd
     simp only [runTree] at h ⊢
     rw [fenceOpt_withMem]
     obtain ⟨hb1, hm1⟩ := fenceOpt_bnd hc A.rmwFence .sy
@@ -174,7 +174,7 @@ theorem runTree_replay {σ : Type} (tree : EvTree σ) :
       rw [fenceOpt_withMem]
       obtain ⟨hb3, hm3⟩ := fenceOpt_bnd hb2 A.rmwFence .sy
       exact ih old _ s c' mem hb3 (by rw [hm3, hm2]; exact hiv) (by rw [hm3, hm2]; exact hp) h
-        (by rw [hm3, hm2]; exact hm)
+        (by rw [hm3, hm2]; exact hm) (hnd old)
     | some new =>
       simp only [hop] at h ⊢
       rw [List.mem_flatMap] at h ⊢
@@ -201,7 +201,10 @@ theorem runTree_replay {σ : Type} (tree : EvTree σ) :
       rw [rmwPost_withMem, fenceOpt_withMem]
       have hm35 : (if A.rmwFence then fenceStep (rmwPost A k noRet l c3) .sy else rmwPost A k noRet l c3).mem =
           c.mem := by rw [hm5, hm4, hm3, hm2]
-      exact ih old _ s c' mem hb5 (by rw [hm35]; exact hiv) (by rw [hm35]; exact hp) h (hm.trans hm35.symm)
+      exact ih old _ s c' mem hb5 (by rw [hm35]; exact hiv) (by rw [hm35]; exact hp) h (hm.trans hm35.symm) (hnd old)
+  | devRead => intro _ _ _ _ _ _ _ _ _ hnd; exact hnd.elim
+  | devWrite => intro _ _ _ _ _ _ _ _ _ hnd; exact hnd.elim
+
 where
   getLastD_le' {xs : List View} {n : Nat} (h : ∀ ν ∈ xs, ν ≤ n) : xs.getLastD 0 ≤ n := by
     cases xs with
@@ -215,7 +218,7 @@ end Replay
 /-- **An instruction outcome that leaves memory alone replays against a larger
 memory** (any architecture, any program), for a thread bounded by the smaller
 memory's `|M|`. -/
-theorem stepOne_replay_same {A : Arch} {tid : Nat} {t : Thread I} {mem0 mem : Memory}
+theorem stepOne_replay_same {A : Arch} [hI : I.NoDev] {tid : Nat} {t : Thread I} {mem0 mem : Memory}
     {outs : List (Except String (Outcome I))} {o : Outcome I}
     (hb : t.Bnd mem0.last) (hp : mem0.Prefix mem) (hs : stepOne A t tid mem0 = some outs) (ho : .ok o ∈ outs)
     (hm : o.mem = mem0) :
@@ -223,11 +226,11 @@ theorem stepOne_replay_same {A : Arch} {tid : Nat} {t : Thread I} {mem0 mem : Me
   obtain ⟨tree, -, hex, -⟩ := SLR.stepOne_runK A hs ho
   refine SemShape.stepOne_replay_of_run A tid hex hs ho hm fun st c0' hr hm' => ?_
   have hc : Ctx.Bnd (ctx0 tid t mem0) := ⟨hb.views, fun _ h => absurd h List.not_mem_nil, Nat.zero_le _⟩
-  exact runTree_replay A tid _ tree _ st c0' mem hc (instrViews_le hb.regs (I.deps t.st)) hp hr hm'
+  exact runTree_replay A tid _ tree _ st c0' mem hc (instrViews_le hb.regs (I.deps t.st)) hp hr hm' (hI.noDev _ _ hex)
 
 /-- **A solo run that leaves memory alone replays against a larger memory**
 (any architecture, any program). -/
-theorem threadNPn_replay_same {A : Arch} {tid n : Nat} {p q : Thread I × Memory}
+theorem threadNPn_replay_same [I.NoDev] {A : Arch} {tid n : Nat} {p q : Thread I × Memory}
     (h : ThreadNPn A tid n p q) (he : p.2 = q.2) (hb : p.1.Bnd p.2.last) (mem : Memory) (hp : p.2.Prefix mem) :
     ThreadNPn A tid n (p.1, mem) (q.1, mem) :=
   nacertG_replay (fun _ => True) (fun _ _ _ => trivial)
@@ -235,7 +238,7 @@ theorem threadNPn_replay_same {A : Arch} {tid n : Nat} {p q : Thread I × Memory
 
 /-- **A certification without fresh writes replays against a larger memory**
 (any architecture, any program). -/
-theorem NACertG.replay {A : Arch} {fuel tid : Nat} {t : Thread I} {mem mem' : Memory}
+theorem NACertG.replay [I.NoDev] {A : Arch} {fuel tid : Nat} {t : Thread I} {mem mem' : Memory}
     (h : NACertG A fuel tid t mem) (hb : t.Bnd mem.last) (hp : mem.Prefix mem') : NACertG A fuel tid t mem' := by
   obtain ⟨t', hr, ht'⟩ := h
   exact ⟨t', threadNPn_replay_same hr rfl hb mem' hp, ht'⟩
@@ -251,6 +254,8 @@ def _root_.Kraken.Promising.EvTree.NoWrite {σ : Type} : EvTree σ → Prop
   | .store .. => False
   | .rmw .. => False
   | .fence _ ret => (ret ()).NoWrite
+  | .devRead .. => False
+  | .devWrite .. => False
 
 /-- Every path of the event tree makes at most one write (store or
 read-modify-write). -/
@@ -262,6 +267,8 @@ def _root_.Kraken.Promising.EvTree.OneWrite {σ : Type} : EvTree σ → Prop
   | .store _ _ _ _ ret => ∀ b, (ret b).NoWrite
   | .rmw _ _ _ _ ret => ∀ v, (ret v).NoWrite
   | .fence _ ret => (ret ()).OneWrite
+  | .devRead .. => False
+  | .devWrite .. => False
 
 /-- **The program's TSO certification invariant**: `P` is a state invariant
 of the thread's TSO instruction steps under which no instruction makes a
@@ -331,6 +338,8 @@ theorem runTree_noWrite {σ : Type} (tree : EvTree σ) :
     exact this
   | store => intro c s c' hw; exact absurd hw id
   | rmw => intro c s c' hw; exact absurd hw id
+  | devRead => intro c s c' hw; exact absurd hw id
+  | devWrite => intro c s c' hw; exact absurd hw id
   | fence k ret ih =>
     intro c s c' hw h
     simp only [runTree] at h
@@ -416,6 +425,8 @@ theorem runTree_oneWrite {σ : Type} (tree : EvTree σ) :
         rw [e1, ep]
         exact mem_erase_append_of_mem (by rw [← hp1] at hx; exact hx)
       · exact absurd (e2.trans (em.trans hm1)) hm
+  | devRead => intro c s c' hw; exact absurd hw id
+  | devWrite => intro c s c' hw; exact absurd hw id
 
 end Write
 
@@ -474,46 +485,46 @@ theorem tsoRun_write {xr : View} (tid : Nat) (iv : InstrViews) {c c' : Ctx} {k :
 
 /-- **The TSO facts of a run of any tree without non-temporal stores.** -/
 theorem runTree_tso (tid : Nat) (iv : InstrViews) {σ : Type} (tree : EvTree σ) :
-    ∀ (c : Ctx) (s : σ) (c' : Ctx), tree.NoNT Arch.tso → .ok (s, c') ∈ runTree Arch.tso tid iv c tree →
+    ∀ (c : Ctx) (s : σ) (c' : Ctx), tree.NoNT Arch.tso → .ok (s, c') ∈ runTree Arch.tso tid iv c tree → (hnd : tree.NoDev := by nodev_auto) →
       TsoRun c c' := by
   induction tree with
   | done s0 =>
-    intro c s c' _ h
+    intro c s c' _ h hnd
     simp only [runTree, List.mem_singleton, Except.ok.injEq, Prod.mk.injEq] at h
     obtain ⟨-, rfl⟩ := h
     exact TsoRun.of_same rfl rfl rfl
-  | fault msg => intro c s c' _ h; simp [runTree] at h
+  | fault msg => intro c s c' _ h hnd; simp [runTree] at h
   | choose n k ih =>
-    intro c s c' hw h
+    intro c s c' hw h hnd
     simp only [runTree, List.mem_flatMap] at h
     obtain ⟨i, -, hi⟩ := h
-    exact ih i c s c' (hw i) hi
+    exact ih i c s c' (hw i) hi (hnd i)
   | load k xcl l ret ih =>
-    intro c s c' hw h
+    intro c s c' hw h hnd
     simp only [runTree, List.mem_flatMap] at h
     obtain ⟨⟨t, v, c0⟩, h0, h⟩ := h
     obtain ⟨t', v', e, -⟩ := (mem_readSuccs Arch.tso).mp h0
     simp only [Prod.mk.injEq] at e
     obtain ⟨rfl, rfl, rfl⟩ := e
-    have := ih v _ s c' (hw v) h
+    have := ih v _ s c' (hw v) h (hnd v)
     exact (TsoRun.of_same rfl rfl rfl).trans this
   | store k xcl l v ret ih =>
-    intro c s c' hw h
+    intro c s c' hw h hnd
     simp only [runTree, List.mem_append] at h
     rcases h with h | h
     · rw [List.mem_ite_nil_left, List.mem_flatMap] at h
       obtain ⟨-, c0, hc0, h⟩ := h
-      exact (tsoRun_write tid _ hw.1 hc0).trans (ih true c0 s c' (hw.2 true) h)
+      exact (tsoRun_write tid _ hw.1 hc0).trans (ih true c0 s c' (hw.2 true) h (hnd true))
     · rw [List.mem_ite_nil_right] at h
-      have := ih false _ s c' (hw.2 false) h.2
+      have := ih false _ s c' (hw.2 false) h.2 (hnd false)
       exact (TsoRun.of_same rfl rfl rfl).trans this
   | fence k ret ih =>
-    intro c s c' hw h
+    intro c s c' hw h hnd
     simp only [runTree] at h
     obtain ⟨e1, e2, e3⟩ := fenceStep_same c k
-    exact (TsoRun.of_same e1 e2 e3).trans (ih () _ s c' hw h)
+    exact (TsoRun.of_same e1 e2 e3).trans (ih () _ s c' hw h (hnd ()))
   | rmw k noRet l op ret ih =>
-    intro c s c' hw h
+    intro c s c' hw h hnd
     simp only [runTree] at h
     obtain ⟨f1, f2, f3⟩ := fenceOpt_same Arch.tso.rmwFence c .sy
     have h01 := TsoRun.of_same f1 f2 f3
@@ -529,7 +540,7 @@ theorem runTree_tso (tid : Nat) (iv : InstrViews) {σ : Type} (tree : EvTree σ)
     | none =>
       simp only [hop] at h
       obtain ⟨g1, g2, g3⟩ := fenceOpt_same Arch.tso.rmwFence (readNext Arch.tso iv c1 (if noRet then LoadKind.plain else (Arch.tso.rmwKind k).loadKind) false l noRet tr old) .sy
-      exact ((h01.trans h12).trans (TsoRun.of_same g1 g2 g3)).trans (ih old _ s c' (hw.2 old) h)
+      exact ((h01.trans h12).trans (TsoRun.of_same g1 g2 g3)).trans (ih old _ s c' (hw.2 old) h (hnd old))
     | some new =>
       simp only [hop] at h
       rw [List.mem_flatMap] at h
@@ -540,17 +551,19 @@ theorem runTree_tso (tid : Nat) (iv : InstrViews) {σ : Type} (tree : EvTree σ)
       obtain ⟨p1, p2, p3⟩ := rmwPost_same Arch.tso k noRet l c3
       obtain ⟨g1, g2, g3⟩ := fenceOpt_same Arch.tso.rmwFence (rmwPost Arch.tso k noRet l c3) .sy
       exact ((((h01.trans h12).trans (tsoRun_write tid _ hw.1 hc3)).trans (TsoRun.of_same p1 p2 p3)).trans
-        (TsoRun.of_same g1 g2 g3)).trans (ih old _ s c' (hw.2 old) h)
+        (TsoRun.of_same g1 g2 g3)).trans (ih old _ s c' (hw.2 old) h (hnd old))
+  | devRead => intro _ _ _ _ _ hnd; exact hnd.elim
+  | devWrite => intro _ _ _ _ _ hnd; exact hnd.elim
 
 /-- **The TSO facts of one instruction without non-temporal stores.** -/
-theorem stepOne_tso {t : Thread I} {tid : Nat} {mem : Memory} {outs : List (Except String (Outcome I))}
+theorem stepOne_tso [hI : I.NoDev] {t : Thread I} {tid : Nat} {mem : Memory} {outs : List (Except String (Outcome I))}
     {o : Outcome I} (hnt : ∀ tree, I.exec t.st = some tree → tree.NoNT Arch.tso)
     (hs : stepOne Arch.tso t tid mem = some outs) (ho : .ok o ∈ outs) :
     t.views.vwOld ≤ o.thread.views.vwOld ∧ (∀ x ∈ o.thread.prom, x ∈ t.prom) ∧
       (∀ x ∈ t.prom, x ∉ o.thread.prom → t.views.vwOld < x) ∧ (o.mem ≠ mem → mem.last < o.thread.views.vwOld) := by
   obtain ⟨tree, c', hex, hr, hp, hv, hm, -⟩ := SLR.stepOne_runK Arch.tso hs ho
   have hvw : o.thread.views.vwOld = c'.views.vwOld := by have := congrArg Views.vwOld hv; exact this
-  have := runTree_tso tid _ tree _ _ c' (hnt tree hex) hr
+  have := runTree_tso tid _ tree _ _ c' (hnt tree hex) hr (hI.noDev _ _ hex)
   rw [hvw, hp, hm]
   exact this
 
@@ -561,7 +574,7 @@ lies below `vwOld`, so none can be fulfilled by a (release) write. -/
 def DeadT (t : Thread I) : Prop :=
   t.prom ≠ [] ∧ ∀ x ∈ t.prom, x < t.views.vwOld
 
-theorem DeadT.step {t : Thread I} {tid : Nat} {mem : Memory} {outs : List (Except String (Outcome I))}
+theorem DeadT.step [I.NoDev] {t : Thread I} {tid : Nat} {mem : Memory} {outs : List (Except String (Outcome I))}
     {o : Outcome I} (hnt : ∀ tree, I.exec t.st = some tree → tree.NoNT Arch.tso) (hd : DeadT t)
     (hs : stepOne Arch.tso t tid mem = some outs) (ho : .ok o ∈ outs) : DeadT o.thread := by
   obtain ⟨h1, h2, h3, -⟩ := stepOne_tso hnt hs ho
@@ -576,7 +589,7 @@ theorem DeadT.step {t : Thread I} {tid : Nat} {mem : Memory} {outs : List (Excep
     rw [he] at this; cases this
 
 /-- A dead thread stays dead along every solo run. -/
-theorem deadT_threadNPn {P : I.State → Prop} (hP : TsoCertInv I P) {tid n : Nat} {p q : Thread I × Memory}
+theorem deadT_threadNPn [I.NoDev] {P : I.State → Prop} (hP : TsoCertInv I P) {tid n : Nat} {p q : Thread I × Memory}
     (h : ThreadNPn Arch.tso tid n p q) (hS : P p.1.st) (hd : DeadT p.1) : DeadT q.1 := by
   induction h with
   | refl => exact hd
@@ -586,7 +599,7 @@ theorem deadT_threadNPn {P : I.State → Prop} (hP : TsoCertInv I P) {tid n : Na
       (hd.step (fun tree hex => hP.noNT _ hS tree hex) hs ho)
 
 /-- A dead thread is not certifiable, at any fuel. -/
-theorem not_certOkN_of_deadT {P : I.State → Prop} (hP : TsoCertInv I P) {tid n : Nat} {t : Thread I}
+theorem not_certOkN_of_deadT [I.NoDev] {P : I.State → Prop} (hP : TsoCertInv I P) {tid n : Nat} {t : Thread I}
     {mem : Memory} (hS : P t.st) (hd : DeadT t) : ¬ CertOkN Arch.tso tid t mem n := by
   rintro ⟨t', mem', h, hp⟩
   exact (deadT_threadNPn hP h hS hd).1 hp
@@ -617,7 +630,7 @@ def TsoNoStuck (I : ISA) : Prop :=
     NoStuckFrom Arch.tso fuel c0
 
 /-- The cut, on runs. -/
-theorem tso_cut {P : I.State → Prop} (hP : TsoCertInv I P) {tid : Nat} :
+theorem tso_cut [I.NoDev] {P : I.State → Prop} (hP : TsoCertInv I P) {tid : Nat} :
     ∀ {n : Nat} {p q : Thread I × Memory}, ThreadNPn Arch.tso tid n p q → q.1.prom = [] → P p.1.st →
       (∀ x ∈ p.1.prom, x ≤ p.2.last) → NACertG Arch.tso n tid p.1 p.2 := by
   intro n p q h
@@ -648,7 +661,7 @@ theorem tso_cut {P : I.State → Prop} (hP : TsoCertInv I P) {tid : Nat} :
       exact absurd hq (deadT_threadNPn hP h hS' hd).1
 
 /-- **N5, the key lemma.** -/
-theorem tsoCertNoFresh (I : ISA) : TsoCertNoFresh I := by
+theorem tsoCertNoFresh (I : ISA) [I.NoDev] : TsoCertNoFresh I := by
   intro P hP tid n t mem hS hle ⟨t', mem', h, hp⟩
   exact tso_cut hP h hp hS hle
 
@@ -659,14 +672,14 @@ def TsoInvAt (P : I.State → Prop) (c : Config I) : Prop :=
 
 /-- A certifiable thread stays certifiable when memory grows (on TSO, under
 `TsoCertInv`). -/
-theorem certOkN_extend {P : I.State → Prop} (hP : TsoCertInv I P) {tid fuel : Nat} {u : Thread I}
+theorem certOkN_extend [I.NoDev] {P : I.State → Prop} (hP : TsoCertInv I P) {tid fuel : Nat} {u : Thread I}
     {mem mem' : Memory} (hS : P u.st) (hle : ∀ x ∈ u.prom, x ≤ mem.last) (hb : u.Bnd mem.last)
     (hp : mem.Prefix mem') (hc : CertOkN Arch.tso tid u mem fuel) : CertOkN Arch.tso tid u mem' fuel := by
   obtain ⟨t', hr, ht'⟩ := NACertG.replay (tsoCertNoFresh I P hP tid fuel u mem hS hle hc) hb hp
   exact ⟨t', mem', hr, ht'⟩
 
 /-- One semantic step keeps the invariant and consistency. -/
-theorem tsoConsistent_step {P : I.State → Prop} (hP : TsoCertInv I P) {fuel tid : Nat} {c c' : Config I}
+theorem tsoConsistent_step [I.NoDev] {P : I.State → Prop} (hP : TsoCertInv I P) {fuel tid : Nat} {c c' : Config I}
     (hb : c.Bnd) (hI : TsoInvAt P c) (hC : ConsistentSem Arch.tso fuel c) (hs : StepSem Arch.tso fuel tid c c') :
     TsoInvAt P c' ∧ ConsistentSem Arch.tso fuel c' := by
   rcases hs with ⟨t, outs, o, ht, hs, ho, hc, rfl⟩ | ⟨t, w, ht, -, hc, rfl⟩
@@ -709,7 +722,7 @@ theorem tsoConsistent_step {P : I.State → Prop} (hP : TsoCertInv I P) {fuel ti
         exact certOkN_extend hP (hI j u hu).1 (hI j u hu).2 (hb j u hu) hpre (hC j u hu)
 
 /-- Along every semantic run, the invariant and consistency are kept. -/
-theorem tsoConsistent_reach {P : I.State → Prop} (hP : TsoCertInv I P) {fuel : Nat} {c c' : Config I}
+theorem tsoConsistent_reach [I.NoDev] {P : I.State → Prop} (hP : TsoCertInv I P) {fuel : Nat} {c c' : Config I}
     (hr : ReachableSem Arch.tso fuel c c') (hb : c.Bnd) (hI : TsoInvAt P c) (hC : ConsistentSem Arch.tso fuel c) :
     TsoInvAt P c' ∧ ConsistentSem Arch.tso fuel c' := by
   induction hr with
@@ -721,7 +734,7 @@ theorem tsoConsistent_reach {P : I.State → Prop} (hP : TsoCertInv I P) {fuel :
 /-- **N5, the invariant**: on TSO, under `TsoCertInv`, every configuration
 reachable on the semantic machine from a bounded, promise-free configuration
 has every thread certifiable. -/
-theorem tsoConsistent (I : ISA) : TsoConsistent I := by
+theorem tsoConsistent (I : ISA) [I.NoDev] : TsoConsistent I := by
   intro P fuel c0 c hP hb h0 hr
   refine (tsoConsistent_reach hP hr hb (fun j u hu => ⟨(h0 j u hu).1, fun x hx => ?_⟩) ?_).2
   · rw [(h0 j u hu).2] at hx; cases hx
@@ -732,7 +745,7 @@ theorem tsoConsistent (I : ISA) : TsoConsistent I := by
 non-temporal store, at most one write per instruction), from a bounded,
 promise-free configuration, no configuration reachable on the semantic
 machine at any fuel is stuck, given `OkStepsPF` along the run. -/
-theorem tsoNoStuck (I : ISA) : TsoNoStuck I := by
+theorem tsoNoStuck (I : ISA) [I.NoDev] : TsoNoStuck I := by
   intro P fuel c0 hP hb h0 hok
   exact noStuckFrom_of_consistent (fun c hr => tsoConsistent I P fuel c0 c hP hb h0 hr) hok
 

@@ -20,6 +20,8 @@ import Spike.Lib.A64GfpS
 import Spike.Lib.A64SegInstA3
 import Spike.Lib.HelloGOf2H
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.RootH0
 
 variable {asm : String}
@@ -40,8 +42,8 @@ open Spike.Lib.HelloSrc (helloSrc)
 /-- **The start segment at the root's table `iRd Λ0`** (`StartH0U.hst0_ofHU_i0` at `i0 := i0Rd`). -/
 theorem hst0_iRd {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.A64.Out} {Λ0 : Scc.Sem.Layout}
     (hpw : PlaceW pcfg Λ0 o) :
-    type_of% (Spike.Lib.A64.HelloPh.StartH0U.hst0_ofHU_i0 (asm := asm) hpw Spike.Lib.A64.HelloPh.ImmsRd.i0Rd) :=
-  Spike.Lib.A64.HelloPh.StartH0U.hst0_ofHU_i0 (asm := asm) hpw Spike.Lib.A64.HelloPh.ImmsRd.i0Rd
+    type_of% (Spike.Lib.A64.HelloPh.StartH0U.hst0_ofHU_i0 (lbs := lbs) (asm := asm) hpw Spike.Lib.A64.HelloPh.ImmsRd.i0Rd) :=
+  Spike.Lib.A64.HelloPh.StartH0U.hst0_ofHU_i0 (lbs := lbs) (asm := asm) hpw Spike.Lib.A64.HelloPh.ImmsRd.i0Rd
 
 variable {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.A64.Out} {Λ0 : Scc.Sem.Layout}
   (hpw : PlaceW pcfg Λ0 o) (i : CoreTerm.Expr → String → Nat → Option Nat)
@@ -53,7 +55,7 @@ set_option hygiene false in
 local notation "AR" => Spike.Lib.WakeOD.arW hpw i
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
 
 set_option hygiene false in
 local notation "AX" => (Ly).lab Spike.Lib.A64.Flow.Ret0.StackTake.siteL
@@ -62,31 +64,34 @@ variable (E : Entry) (rd : TermRun.Word → Prop) (Ctx : FragS isaLSE2) (ls0 ls 
   (inv1 : WeakMem.AllocLabel → Nat → Nat → FragS isaLSE2)
   (inv2 : WeakMem.AllocLabel → Nat → Nat → WeakMem.AllocLabel → Nat → Nat → FragS isaLSE2)
 
+variable (lbs) in
 /-- **The root's memory sides at a fragment `I`** (the start segment's `ms`, `StartH0U`'s `MSF`). -/
 noncomputable abbrev msH (I : Spike.Lib.A64ConsumerS.InvS) (fs : List TermRun.Frame) : MemSide isaLSE2 :=
   msOfA (Ly).Λ ((Scc.Sem.A64.target (Scc.Sem.A64.kernel 2) E).marks asm (Ly).Λ) rd
     (Spike.Lib.HelloGOf2H.gWH hpw i (Spike.Lib.WakeHG.cTW hpw i))
-    (fun s _ => Spike.Lib.A64.HelloPh.ownGH (Ly) (Spike.Lib.A64.Rt.Reserve.ntA (Ly).lab) s) (AR) I (LB) (ls0T ls) fs
+    (fun s _ => Spike.Lib.A64.HelloPh.ownGH (Ly) (Spike.Lib.A64.Rt.Reserve.ntA (Ly).lab) s) (AR) I (LB) (ls0T lbs ls) fs
 
+variable (lbs) in
 /-- **The root's memory sides with `I3`'s `inv0` disjunct `⊥`** (wake's `WakeRoot.msBot`). -/
 noncomputable abbrev msBotH : List TermRun.Frame → MemSide isaLSE2 :=
-  msH (asm := asm) hpw i E rd ls (I3 (AR) (LB) (ls0T ls) (fun _ _ _ => False) inv1 inv2)
+  msH lbs (asm := asm) hpw i E rd ls (I3 (AR) (LB) (ls0T lbs ls) (fun _ _ _ => False) inv1 inv2)
 
+variable (lbs) in
 /-- **The level's invariant before the allocation**: the greatest closed invariant inside `W0H` under the take
 at `msBotH` (wake's `WakeRoot.inv0R`). -/
 noncomputable abbrev inv0H : FragS isaLSE2 :=
-  Spike.Lib.A64GfpS.GfpS (W0H (asm := asm) hpw i E DtW Ctx (ls0T ls0) frM) (TakeCKS (AX) (Spike.Lib.A64.HelloPh.ClH
+  Spike.Lib.A64GfpS.GfpS (W0H lbs (asm := asm) hpw i E DtW Ctx (ls0T lbs ls0) frM) (TakeCKS (AX) (Spike.Lib.A64.HelloPh.ClH
       (Ly)))
-    helloSrc (LB) (msBotH (asm := asm) hpw i E rd ls inv1 inv2)
+    helloSrc (LB) (msBotH lbs (asm := asm) hpw i E rd ls inv1 inv2)
 
 /-- **`OPremH.h0`'s shape**: `inv0H` is a closed invariant inside `W0H` at `I3 … inv0H inv1 inv2` (from
 `GfpS`'s, the allocation fragment only grown; wake's `WakeRoot`'s `h0`). -/
 theorem h0H :
-    SegInvS (W0H (asm := asm) hpw i E DtW Ctx (ls0T ls0) frM) (TakeCKS (AX) (Spike.Lib.A64.HelloPh.ClH
+    SegInvS (W0H lbs (asm := asm) hpw i E DtW Ctx (ls0T lbs ls0) frM) (TakeCKS (AX) (Spike.Lib.A64.HelloPh.ClH
         (Ly))) helloSrc (LB)
-      (msH (asm := asm) hpw i E rd ls
-        (I3 (AR) (LB) (ls0T ls) (inv0H (asm := asm) hpw i E rd Ctx ls0 ls frM inv1 inv2) inv1 inv2))
-      (inv0H (asm := asm) hpw i E rd Ctx ls0 ls frM inv1 inv2) :=
+      (msH lbs (asm := asm) hpw i E rd ls
+        (I3 (AR) (LB) (ls0T lbs ls) (inv0H lbs (asm := asm) hpw i E rd Ctx ls0 ls frM inv1 inv2) inv1 inv2))
+      (inv0H lbs (asm := asm) hpw i E rd Ctx ls0 ls frM inv1 inv2) :=
   Spike.Lib.A64GfpS.segInvS_mono_xa Spike.Lib.A64GfpS.segInvS_gfpS (fun fs => Spike.Lib.A64GfpS.msOfA_with_xa fs)
     fun fs _ _ _ _ _ h =>
       Spike.Lib.A64GfpS.msOfA_xa_mono (fun _ _ _ _ _ hI => hI.elim (fun hF => hF.2.2.elim) .inr) fs h
@@ -94,12 +99,12 @@ theorem h0H :
 /-- **The start pair is in `inv0H`**, given the start segment at `msBotH` with no exit (`hst0_iRd` at
 `I := I3 … ⊥ inv1 inv2`; wake's `WakeRoot`'s `hst`). -/
 theorem hstH
-    (hst0 : SegWS (W0H (asm := asm) hpw i E DtW Ctx (ls0T ls0) frM) (TakeCKS (AX) (Spike.Lib.A64.HelloPh.ClH (Ly)))
+    (hst0 : SegWS (W0H lbs (asm := asm) hpw i E DtW Ctx (ls0T lbs ls0) frM) (TakeCKS (AX) (Spike.Lib.A64.HelloPh.ClH (Ly)))
         helloSrc
-      (LB) (msBotH (asm := asm) hpw i E rd ls inv1 inv2) (StartPH hpw i E) (fun _ _ _ => False)) :
-    inv0H (asm := asm) hpw i E rd Ctx ls0 ls frM inv1 inv2
+      (LB) (msBotH lbs (asm := asm) hpw i E rd ls inv1 inv2) (StartPH lbs hpw i E) (fun _ _ _ => False)) :
+    inv0H lbs (asm := asm) hpw i E rd Ctx ls0 ls frM inv1 inv2
       (Scc.Sem.A64.threadAt E (Ly).Λ.code.lo o.prog (Scc.Sem.loadSyms (Ly).Λ o.secs.rodata))
-      Spike.Lib.A64.HelloPh.C0S.c0S [] :=
+      (Spike.Lib.A64.HelloPh.C0S.c0S lbs) [] :=
   Spike.Lib.A64GfpS.gfpS_of_segWS hst0 _ _ _ ⟨rfl, rfl, rfl⟩
 
 end Spike.Lib.A64.HelloPh.RootH0

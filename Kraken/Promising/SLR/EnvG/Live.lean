@@ -36,6 +36,8 @@ def EvTree.RmwLive {σ : Type} : EvTree σ → Prop
   | .store _ _ _ _ ret => ∀ b, (ret b).RmwLive
   | .rmw _ noRet _ _ ret => noRet = false ∧ ∀ v, (ret v).RmwLive
   | .fence _ ret => ∀ u, (ret u).RmwLive
+  | .devRead _ _ _ _ ret => ∀ v, (ret v).RmwLive
+  | .devWrite _ _ _ _ ret => ∀ v, (ret v).RmwLive
 
 /-- Liveness ignores the leaves (`EvTree.map` changes only them). -/
 theorem EvTree.rmwLive_map {σ τ : Type} (f : σ → τ) :
@@ -47,6 +49,8 @@ theorem EvTree.rmwLive_map {σ τ : Type} (f : σ → τ) :
   | .store _ _ _ _ ret => forall_congr' fun b => rmwLive_map f (ret b)
   | .rmw _ _ _ _ ret => and_congr_right fun _ => forall_congr' fun v => rmwLive_map f (ret v)
   | .fence _ ret => forall_congr' fun u => rmwLive_map f (ret u)
+  | .devRead _ _ _ _ ret => forall_congr' fun v => rmwLive_map f (ret v)
+  | .devWrite _ _ _ _ ret => forall_congr' fun v => rmwLive_map f (ret v)
 
 end Kraken.Promising
 

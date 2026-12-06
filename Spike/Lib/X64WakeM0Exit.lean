@@ -16,6 +16,8 @@ x86-64 twin of `Spike/Lib/WakeM0Exit.lean` (same names, namespaces with the
 import Spike.Lib.SrcRun
 import Spike.Lib.X64WakeM0Sys
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64WakeM0
 
 open CoreLang CoreTerm
@@ -110,8 +112,8 @@ main's source to a control whose return is the exit event; the source runs
 there with that event as its trace (no exit before it: `KR`'s empty trace),
 landing at `wlRet` (`PT0`'s exited disjunct); the kernel state records the
 exit, so `KR`'s `MainLive` holds vacuously. -/
-theorem post_exit0 (hC : WCompat Q D μ Λ arch) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 M)
-    (hKR : Q.KR = X64WakeKR.KR r0 r1) (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
+theorem post_exit0 (hC : WCompat lbs Q D μ Λ arch) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 lbs M)
+    (hKR : Q.KR = X64WakeKR.KR r0 r1) (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
     (hmi : M.Mi w t0.st (Ctl.of s0)) (hat : abi.atSys t0.st = true) {v : Nat}
     (hd : decode abi.nrs (abi.nr t0.st) (abi.arg t0.st) = some (.exitGroup v))
     (hoff : ¬ ∃ k a, μ.abortAt k = some a ∧ pcOf t0.st = a) :

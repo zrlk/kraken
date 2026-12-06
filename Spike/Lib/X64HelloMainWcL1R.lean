@@ -43,6 +43,8 @@ import Spike.Lib.X64HelloStartGlue
 import Spike.Lib.X64SiteOfPlaceW
 import Spike.Lib.Rt.X64ArenaOfPlaceW
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.MainWcL1R
 
 variable {asm : Scc.Sem.X64.Asm}
@@ -190,7 +192,7 @@ set_option hygiene false in
 local notation "Ly" => RuntimeLayout.ofPlaceWX hpw IH
 
 set_option hygiene false in
-local notation "FR" => Spike.Lib.X64HelloRdCf.frH c0S.env
+local notation "FR" => Spike.Lib.X64HelloRdCf.frH (c0S lbs).env
 
 set_option hygiene false in
 /-- The first stack's top. -/
@@ -206,10 +208,10 @@ local notation "RR" => RS helloLsw (TOP)
 
 set_option hygiene false in
 /-- `wc_rodata`'s caller's entry invariant at `RR`. -/
-local notation "J'" => rdJH (Ly).lab (RR) (JS (Ly) 0#64 c0S)
+local notation "J'" => rdJH (Ly).lab (RR) (JS (Ly) 0#64 (c0S lbs))
 
 set_option hygiene false in
-local notation "MSU" => msUH (asm := asm) hpw i0 E rd I ls [FR]
+local notation "MSU" => msUH lbs (asm := asm) hpw i0 E rd I ls [FR]
 
 /-- **`MainWcPS.hbp` at `Level1I`'s choices**: `.x15`'s `%rbp` is `wc_rodata`'s saved-`%rbp` slot
 (`Level1A.jpL_rbp`). -/

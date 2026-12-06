@@ -20,14 +20,16 @@ x86-64: the inputs of `Scc.Cert.Maps.compute` from an emitted program
   trusted from the IR, tied to the text only via the certificates' `reproduces` guard; option B
   must discharge this**): the parameter and result registers by the calling convention
   (`Scc.Emit.X64.argRegs`, `retRegs`; registers numbered in encoding order, `regNum`), tagged by
-  `Func.heapRegs` / `Func.stackRegs`; the result registers of each call (`FnTags.callRes`) by the
+  `Func.heapRegs` / `Func.stackRegs`, and the stack parameters in place at `16 + 8j` (every
+  tagged parameter, by signature, `paramTags`); the result registers of each call (`FnTags.callRes`) by the
   caller's own destination registers of that call (nothing from the callee); the slots `-8(k+1)(%rbp)` of `Scc.Emit.X64.frameOf`. The prologue's block entries are the
   function's symbol and, with a stack check under `Program.growth`, `.L{f}.chk`; the body runs
   from the first block's label to the first stub (`.L{f}.ovf`, the child stubs, `.L{f}.stk`) or
   the end of the function. The grow stub (`.L{f}.stk` under `Program.growth`) is
   `FnTags.growStub`: its call of `scc_rt_morestack` gets the map of its `scc_stackmap` entry
-  (the words `-8(i+1)(%rbp)` where the stub pushed the tagged parameter registers live on
-  entry; stack parameters in place, `Scc.Emit.X64.inArgOff`).
+  (the words `-8(i+1)(%rbp)` where the stub pushed the tagged parameter registers; stack
+  parameters in place, `Scc.Emit.X64.inArgOff`; every tagged parameter, as at the symbol and
+  `.chk`).
 * **Call maps** (`stackTable`): the `scc_stackmap` table of the text (its `.quad` lines), each
   entry's label resolved to its address in the text.
 
@@ -237,8 +239,14 @@ def regTags (f : IR.Func) (regs : List Reg64) (vs : List IR.Operand) : List (Loc
     | (.reg v, m) => (tagOf f v).map ((.reg (regNum m)), ·)
     | (.imm _, _) => none
 
-/-- The tagged parameter registers of `f`. -/
-def paramTags (f : IR.Func) : List (Loc × Tag) := regTags f argRegs (f.params.map .reg)
+/-- The tagged parameters of `f`, by signature (live on entry or not): the registers of
+`argRegs`, then each stack parameter `j` in place in the caller's outgoing area, slot
+`16 + 8j` (`Scc.Emit.X64.inArgOff`). At the frameless symbol the offset is from the frame
+record the prologue will build (`sp - 8`). -/
+def paramTags (f : IR.Func) : List (Loc × Tag) :=
+  regTags f argRegs (f.params.map .reg) ++
+  (f.params.drop argRegs.length).zipIdx.filterMap fun (v, j) =>
+    (tagOf f v).map (.slot (16 + 8 * (j : Int)), ·)
 
 /-- The tagged result registers of `f`: those of its first `ret` (`tagsOf` checks that its `ret`s
 agree). -/
@@ -285,7 +293,17 @@ def tagsOf (p : IR.Program) (items : List Maps.Item) (tbl : List (Nat × List In
     -- per call, in emission order: the caller's own tags of its destination registers
     callRes := f.blocks.flatMap fun b => b.insts.filterMap fun
       | .call ds _ _ => some (regTags f retRegs (ds.map .reg)) | _ => none
-    stackmap := tbl.filter fun (a, _, _) => (s ≤ a && a < e) || some a == growRa }
+    stackmap := tbl.filter fun (a, _, _) => (s ≤ a && a < e) || some a == growRa
+    -- the grow stub pushes `argRegs` in order below its frame record (`Scc.Emit.X64.emitFunc`)
+    argSaves := argRegs.zipIdx.map fun (r, i) => (regNum r, -(8 * ((i : Int) + 1))) }
+
+-- `paramTags` by signature: the tagged register parameters, then the tagged stack parameters
+-- at `16 + 8j`, `j` counting every stack parameter (here the untagged `s0` is `j = 0`).
+#guard paramTags
+    { name := "f", blocks := [],
+      params := ["a", "b", "c", "d", "e", "g", "s0", "s1", "s2"],
+      heapRegs := ["a", "s2"], stackRegs := ["s1"] } ==
+  [(.reg 7, .heap), (.slot 24, .stack), (.slot 32, .heap)]
 
 /-! ## The tables -/
 

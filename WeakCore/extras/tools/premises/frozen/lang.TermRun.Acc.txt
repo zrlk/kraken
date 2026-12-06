@@ -1,0 +1,3 @@
+TermRun.Acc : Type
+  | TermRun.Acc.one : TermRun.Acc
+  | TermRun.Acc.two : TermRun.Acc

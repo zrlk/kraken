@@ -57,7 +57,7 @@ variable {rs : Scc.IR.Reg → Option Int} {pf : Int → PlA} {sl : Int → BitVe
 
 theorem locRep_of_form {x : WeakMem.Val} {vb vo : Nat} (h : Spike.Lib.Form.LocRep lbl x vb vo) :
     Scc.Sem.LocRep lbl x vb vo := by
-  cases x <;> simp_all [Spike.Lib.Form.LocRep, Scc.Sem.LocRep]
+  cases x <;> simp_all [Spike.Lib.Form.LocRep, Scc.Sem.LocRep, Scc.Sem.LocRepT, Scc.Sem.RefBase.exact_iff]
 
 /-- **A placed word is represented** at its target word place. -/
 theorem wpOf_rep (hcell : ∀ r k, rs r = some k → placeVal (machine (kernel 1)) s (pf k) = some (sl k).toNat)

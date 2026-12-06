@@ -1,5 +1,5 @@
 /-
-**Item 1, part 1: the ticket environment with
+**The ticket environment with
 a release-kind ticket RMW** `EnvGTDR`. ISA-neutral. Additive: `EnvGTD`
 (`EnvG/TicketEnv.lean`) is unchanged.
 

@@ -42,6 +42,8 @@ theorem evTree_map_map {σ τ υ : Type} (f : σ → τ) (g : τ → υ) :
   | .store _ _ _ _ ret => by simp only [EvTree.map]; congr 1; funext b; exact evTree_map_map f g (ret b)
   | .rmw _ _ _ _ ret => by simp only [EvTree.map]; congr 1; funext v; exact evTree_map_map f g (ret v)
   | .fence _ ret => by simp only [EvTree.map]; congr 1; funext u; exact evTree_map_map f g (ret u)
+  | .devRead _ _ _ _ ret => by simp only [EvTree.map]; congr 1; funext v; exact evTree_map_map f g (ret v)
+  | .devWrite _ _ _ _ ret => by simp only [EvTree.map]; congr 1; funext u; exact evTree_map_map f g (ret u)
 
 /-- **The step of a state under another executable and end**: where the pc
 is at neither end, the directive under both executables exists or not alike,

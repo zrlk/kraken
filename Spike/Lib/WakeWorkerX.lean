@@ -28,6 +28,8 @@ import Spike.Lib.A64WakeZXA
 import Spike.Lib.WakeWorkerSide
 import Spike.Lib.PlaceWRt
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeWorkerX
 
 open CoreLang CoreTerm
@@ -134,7 +136,7 @@ theorem childSeg_X {p : Prog} {lbl : WeakMem.AllocLabel → Option Nat} {ms : Me
     (hp : Lays exe wakeProg kp) (hend : endPc = endOf exe wakeProg kp)
     {Λ Λw : Scc.Sem.Layout} {lbl' : WeakMem.AllocLabel → Option Nat} {cSf : WeakMem.Address}
     {r0 r1 : Range} {X : State → Prop} {t : Spike.Lib.WakeA64.Cfg} {s : TermRun.Cfg}
-    (h : Spike.Lib.WakePreA.ClonePre pfxM Λ r0 r1 X lbl t s)
+    (h : Spike.Lib.WakePreA.ClonePre lbs pfxM Λ r0 r1 X lbl t s)
     (hX : ∀ st, X st → st.exe = exe ∧ st.endPc = endPc ∧ st.decls = {})
     {own : Own} {lab : Label → Int64} {q : TcbGG} (hPC : ∀ st, X st → PreChild ms own lab q st)
     (hr1 : r1 = r1Of lab) (hbd : (stacksA lab).toNat + 32768 < 2 ^ 64) (hal : (stacksA lab).toNat % 16 = 0)

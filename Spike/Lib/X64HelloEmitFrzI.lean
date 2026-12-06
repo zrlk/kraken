@@ -20,6 +20,8 @@ frozen (`X64HelloOkHR.okHR_frz`, `BufPl`'s `2 ≤ lsize`).
 -/
 import Spike.Lib.X64HelloAssemblyI
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloEmitFrzI
 
 open Kraken.Promising Kraken.Promising.X64 Scc.Sem Scc.Sem.X64
@@ -36,10 +38,10 @@ variable {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.X64.Out} {Λ0 : 
 at the memory relation of a record's placement the buffer's `2` words
 inside its label with their target words frozen. -/
 theorem byteFrz_I (E : Entry) (asm : Asm) :
-    (LH hp i).Λ.WF ∧ ∀ (w : ιH hp i) (b0 : Nat) (ts : Nat → Option Nat) (tm : Memory) (sm : WeakMem.Memory)
-      (tp tq sp : List Nat), MemRelP (LH hp i).Λ (SRH hp i w).lbl (SRH hp i w).lsize ts tm sm tp tq sp →
-      (SRH hp i w).lbl lBH = some b0 →
-      2 ≤ (SRH hp i w).lsize lBH ∧ ∀ k < 2, (PaH hp i E asm w).frz (wordLoc (b0 + 8 * k)) := by
+    (LH hp i).Λ.WF ∧ ∀ (w : ιH lbs hp i) (b0 : Nat) (ts : Nat → Option Nat) (tm : Memory) (sm : WeakMem.Memory)
+      (tp tq sp : List Nat), MemRelP (LH hp i).Λ (SRH lbs hp i w).lbl (SRH lbs hp i w).lsize ts tm sm tp tq sp →
+      (SRH lbs hp i w).lbl (lBH lbs) = some b0 →
+      2 ≤ (SRH lbs hp i w).lsize (lBH lbs) ∧ ∀ k < 2, (PaH lbs hp i E asm w).frz (wordLoc (b0 + 8 * k)) := by
   have hwf := X64WakeQ.hwf_ofPlaceOK hp i
   refine ⟨hwf, fun w b0 ts tm sm tp tq sp hm hb => ⟨(X64HelloOkHR.okHR_bufAt w hb).2.1, fun k hk => ?_⟩⟩
   exact X64HelloOkHR.okHR_frz w hb rfl rfl rfl rfl hm hwf hk
@@ -50,15 +52,15 @@ end Inst
 `P`, `bufL`, `mB` are `SRH`, `PaH`, `lBH`, `2` by definition). -/
 example {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.X64.Out} {Λ0 : Scc.Sem.Layout}
     (hp : PlaceWX pcfg Λ0 o) (i : CoreTerm.Expr → String → Nat → Option Nat)
-    (G0 : ιH hp i → Loc → Val → Prop) (P Z X : ιH hp i → FragS isa)
+    (G0 : ιH lbs hp i → Loc → Val → Prop) (P Z X : ιH lbs hp i → FragS isa)
     (hseg : ∀ w, HelloSegTCSX.SegTCSX (fun s c fs => X64.Flow.Worker.NNH (LH hp i).exe
-      (X64HelloAssemblyI.endH hp i) s ∧ Z w s c fs) (X w) X64HelloSrc.helloSrc (SRH hp i w).lbl
-      (fun _ => Spike.Lib.X64HelloOwnLift.msWHX (LH hp i) (X64HelloAssemblyI.GH hp i G0) (SRH hp i) w) (P w)
+      (X64HelloAssemblyI.endH hp i) s ∧ Z w s c fs) (X w) X64HelloSrc.helloSrc (SRH lbs hp i w).lbl
+      (fun _ => Spike.Lib.X64HelloOwnLift.msWHX (LH hp i) (X64HelloAssemblyI.GH lbs hp i G0) (SRH lbs hp i) w) (P w)
       (fun _ _ _ => False))
     {arch : WeakMem.Arch} {R1 : X64WakeA64.Cfg → TermRun.Cfg → Prop} {E : Entry} {asm : Asm}
     (hpa : cellsOf asm = some o.prog) {passT : X64.State → Prop} {Dd : X64HelloO.ODataH} {r1c : Range} :
-    let Q := QH hp i G0 P Z X hseg arch R1 E hpa passT Dd r1c
-    let D := DH hp i G0 P Z X hseg
+    let Q := QH lbs hp i G0 P Z X hseg arch R1 E hpa passT Dd r1c
+    let D := DH lbs hp i G0 P Z X hseg
     (LH hp i).Λ.WF ∧ ∀ w b0 ts tm sm tp tq sp, MemRelP (LH hp i).Λ (Q.SR w).lbl (Q.SR w).lsize ts tm sm tp tq sp →
       (Q.SR w).lbl (D.bufL w) = some b0 →
       D.mB w ≤ (Q.SR w).lsize (D.bufL w) ∧ ∀ k < D.mB w, (Q.P w).frz (wordLoc (b0 + 8 * k)) :=

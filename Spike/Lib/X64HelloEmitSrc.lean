@@ -25,6 +25,8 @@ prefixed.
 import Spike.Lib.X64HelloW1Cert
 import Spike.Lib.X64HelloByteOutP
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloEmitSrc
 
 open CoreLang CoreTerm TermRun TermExtStep
@@ -104,9 +106,9 @@ phase's label `l`, `n` bytes, `m ≠ 0` words), below `printN n m`; the
 `idx`'s control is the phase's (the loop's `m` enters it only as
 `m - 1 - k / 8`). -/
 theorem byteOut_pin {l l' : WeakMem.AllocLabel} {n m : Nat} {cw : Word} {s1 : TTh} {pw wn : Word} {m' k : Nat}
-    (hP : PrintPh l n m cw s1) (hpw : pw.val = .loc ⟨l', 0⟩ 0)
+    (hP : PrintPh lbs l n m cw s1) (hpw : pw.val = .loc ⟨l', 0⟩ 0)
     (hr : LocalRunS helloSrc (Ctl.of s1) (loadCP pw wn m' k)) :
-    (∃ w1 w4, s1.stack = [uFrame pw w1 wn cw w4] ∧ w1.val = .num m ∧ w4.val = X64WakeW1.mainTidW) ∧
+    (∃ w1 w4, s1.stack = [uFrame pw w1 wn cw w4] ∧ w1.val = .num m ∧ w4.val = X64WakeW1.mainTidW lbs) ∧
       pw.val = .loc ⟨l, 0⟩ 0 ∧ wn.val = .num n ∧ m ≠ 0 ∧ k < printN n m ∧ loadCP pw wn m' k = loadCP pw wn m k := by
   have hnl : ∀ {a : Ctl}, (∀ a₁, ¬ LocalStepS helloSrc a a₁) → a ≠ loadCP pw wn m' k := by
     rintro a hn rfl
@@ -148,10 +150,10 @@ theorem byteOut_pin {l l' : WeakMem.AllocLabel} {n m : Nat} {cw : Word} {s1 : TT
 `print` on the slice's words, the loop runs on to the next byte's load or to
 `print`'s return, both anchors. -/
 theorem printPh_nextCP {l : WeakMem.AllocLabel} {n m : Nat} {cw : Word} {s1 : TTh} {pw w1 wn w4 mw : Word}
-    {k b : Nat} (hst : s1.stack = [uFrame pw w1 wn cw w4]) (hj : w4.val = X64WakeW1.mainTidW)
+    {k b : Nat} (hst : s1.stack = [uFrame pw w1 wn cw w4]) (hj : w4.val = X64WakeW1.mainTidW lbs)
     (hpw : pw.val = .loc ⟨l, 0⟩ 0) (h1 : w1.val = .num m) (hm : m ≠ 0) (hwn : wn.val = .num n)
     (hk : k < printN n m) (ht : s1.term = (nextCP pw wn m k (elemW pw l (k / 8)) mw b).term)
-    (he : s1.env = (nextCP pw wn m k (elemW pw l (k / 8)) mw b).env) : PrintPh l n m cw s1 := by
+    (he : s1.env = (nextCP pw wn m k (elemW pw l (k / 8)) mw b).env) : PrintPh lbs l n m cw s1 := by
   refine ⟨pw, w1, wn, w4, hj, hpw, h1, hm, hwn, .inr ⟨hst, ?_⟩⟩
   have hc : Ctl.of s1 = nextCP pw wn m k (elemW pw l (k / 8)) mw b := by
     show (⟨s1.term, s1.env, none⟩ : Ctl) = _
@@ -309,14 +311,14 @@ phase at a print-phase term; the run is a source run once its end is
 certified. -/
 theorem emit_byte_src {arch : WeakMem.Arch} {s : Cfg} {s1 : TTh} {l : WeakMem.AllocLabel} {n m S : Nat} {cw : Word}
     {lbl : WeakMem.AllocLabel → Option Nat} {I : Kraken.Promising.ISA} {st : I.State} {a : Nat} {Φ : Ctl → Prop}
-    (hi : s.ths[1]? = some s1) (hσ : s1.σs = []) (hpr : s1.promises = []) (hP : PrintPh l n m cw s1)
+    (hi : s.ths[1]? = some s1) (hσ : s1.σs = []) (hpr : s1.promises = []) (hP : PrintPh lbs l n m cw s1)
     (hB : X64HelloW1.BufV l m S cw s.mem)
     (hbo : X64HelloByteOutP.ByteOutP helloSrc lbl st a (Ctl.of s1) Φ) (hex : mainExit s = [])
     (hx : ∀ c, Ev.exit c ∉ SrcSem.traceOf s) :
     ∃ (b0 k jm v : Nat) (c2 : Ctl) (msg : WeakMem.Msg), lbl l = some b0 ∧ a = b0 + k ∧ k / 8 < m ∧
       SLatest s.mem ⟨l, k / 8⟩ jm ∧
       s.mem[jm]? = some msg ∧ msg.val = .num v ∧ Φ c2 ∧ c2.hold = none ∧
-      PrintPh l n m cw (emitTh s1 s.pairs l k jm msg c2) ∧ PTermH (emitTh s1 s.pairs l k jm msg c2) ∧
+      PrintPh lbs l n m cw (emitTh s1 s.pairs l k jm msg c2) ∧ PTermH (emitTh s1 s.pairs l k jm msg c2) ∧
       (Certified helloSrc Promises.Knobs.all arch (emitCfg s (emitTh s1 s.pairs l k jm msg c2) (laneN .w8 v (k % 8)))
           1 →
         (X64HelloSrc.helloS arch).Run s [.out ⟨laneN .w8 v (k % 8) % 256, Nat.mod_lt _ (by decide)⟩]

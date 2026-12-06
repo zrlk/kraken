@@ -285,10 +285,10 @@ theorem scopeFail_none {p : Prog} (h : scopeFail p = none) : TermScope.ProgScope
 /-- Re-parse an emitted text (in `env`) and re-check it against the program it was printed from (`ctx`: the
 blocks it may call that it does not contain); `some reason` if that fails. -/
 def recheck (text : String) (env : Env) (ctx want : Prog) : Option String :=
-  match parseProg text env with
+  match SceSyntax.parseProg text env with
   | .error e => some (toString e)
   | .ok q =>
-    if !(q.length == want.length && (want.zip q).all fun (a, b) => sameDecl a b) then some SceText.rDiffers
+    if !(q.length == want.length && (want.zip q).all fun (a, b) => SceSyntax.sameDecl a b) then some SceText.rDiffers
     else match q.forM (checkDecl (ctx ++ q)) with
       | .error m => some m
       | .ok _ => if ctx.isEmpty then (scopeFail q).map fun (_, r) => SceText.rScope r else none
@@ -416,17 +416,19 @@ def elaborateIO (input : String) (incl : List String) (checkOnly : Bool := false
 
 /-- Decides `RoundTrip` by printing and re-parsing. -/
 def rtCheck (p : Prog) : Bool :=
-  match parseProg (showProg p) with
-  | .ok q => q.length == p.length && (p.zip q).all fun (a, b) => sameDecl a b
+  match SceSyntax.parseProg (SceSyntax.showProg p) with
+  | .ok q => q.length == p.length && (p.zip q).all fun (a, b) => SceSyntax.sameDecl a b
   | .error _ => false
 
-/-- The printed program parses back to the same program: `parseProg (showProg p)` succeeds, with as many
+/-- The printed program parses back to the same program: `SceSyntax.parseProg (SceSyntax.showProg p)` succeeds
+(window drop: `SceSyntax`, which prints and reads the window forms; on our window-free test programs it prints as
+`Syntax.showProg` and reads as `Syntax.parseProg`), with as many
 blocks as `p`, each `sameDecl` to its original. `sameDecl` compares the blocks' fields and the `repr` text
 of their bodies. Stated for the empty environment and for the program text alone (no header line); this is
 how `sce` emits a whole program. -/
 def RoundTrip (p : Prog) : Prop :=
-  ∃ q, parseProg (showProg p) = .ok q ∧ q.length = p.length ∧
-    ∀ a b, (a, b) ∈ p.zip q → sameDecl a b = true
+  ∃ q, SceSyntax.parseProg (SceSyntax.showProg p) = .ok q ∧ q.length = p.length ∧
+    ∀ a b, (a, b) ∈ p.zip q → SceSyntax.sameDecl a b = true
 
 /-- The check decides exactly the property. -/
 theorem rtCheck_iff (p : Prog) : rtCheck p = true ↔ RoundTrip p := by
@@ -484,6 +486,449 @@ block's body, as `Span.path`), with the `.u` file it came from (`UnitOut.file`);
 span (e.g. one the elaboration introduced). -/
 def Front.spanOf (f : Front) (block : String) (path : List Nat) : Option (String × Span) :=
   f.units.findSome? fun u => (spanAt u.spans block path).map (u.file, ·)
+
+/-! ## Units
+
+Added beside the legacy loader, which is unchanged: `elaborate`, `probes`, `loadWith`, `readIO`, `cacheFS`, `Front`
+keep their signatures and behaviour.  `elaborateUnit unitFile fs` reads a unit file (the only kind of file that
+names files), parses every listed `.i`/`.u` file in unit mode (`USyntax.parseFileM`), checks each module against
+the interfaces it implements (K1–K5), and assembles the same `Front` as `elaborate`, with the core names mapped
+back to source names in every message (`UFront.names`).  Core block names are `flatName` (Form B). -/
+
+/-- `s` without its last character. -/
+def dropLast1 (s : String) : String := String.ofList s.toList.dropLast
+
+/-- The words of a line (separated by spaces, tabs, carriage returns). -/
+def wordsOf (s : String) : List String :=
+  let (ws, w) := s.toList.foldl (fun (ws, w) c =>
+      if c == ' ' || c == '\t' || c == '\r' then (if w.isEmpty then ws else ws ++ [w], "") else (ws, w.push c))
+    (([] : List String), "")
+  if w.isEmpty then ws else ws ++ [w]
+
+/-- (§6.2, Form B) The core name of item `x` of interface or module `q`: `_` length(q) q `_` x. -/
+def flatName (q x : String) : String := "_" ++ toString q.length ++ q ++ "_" ++ x
+
+/-- (§2.1) A unit file, read. -/
+structure UnitDesc where
+  name   : String := ""
+  file   : String := ""
+  uses   : List (String × Rng) := []
+  ifaces : List (String × Rng) := []
+  mods   : List (String × Rng) := []
+  root   : Option (String × Rng) := none
+  deriving Inhabited
+
+/-- (§2.1) Read a unit file: `unit NAME`, then one entry per line (`uses`/`interface`/`module` "PATH", `root
+NAME`); `--` comments; relative paths from the unit file's directory. -/
+def parseUnitFile (file src : String) : UnitDesc × List SDiag := Id.run do
+  let lines := src.splitOn "\n"
+  let mut u : UnitDesc := { file }
+  let mut ds : List SDiag := []
+  let mut sawUnit := false
+  let mut seen : List String := []
+  for (ln, i) in lines.zip (List.range lines.length) do
+    let l := i + 1
+    let body := (ln.splitOn "--").headD ""
+    let ws := wordsOf body
+    let rng (w : String) : Rng :=
+      let c := ((ln.splitOn w).headD "").length + 1
+      { line := l, col := c, eline := l, ecol := c + w.length }
+    let unq (w : String) : Option String :=
+      if w.length ≥ 2 && w.startsWith "\"" && w.endsWith "\"" then some (dropLast1 (String.ofList (w.toList.drop 1))) else none
+    match ws with
+    | [] => pure ()
+    | ["unit", n] =>
+        if sawUnit then ds := ds ++ [mkD 1 file "a unit file names its unit once" (rng "unit")]
+        else if !validName n || mangledLike n then ds := ds ++ [mkD 1 file s!"'{n}' is not a plain name" (rng n)]
+        else u := { u with name := n }
+        sawUnit := true
+    | [kw, w] =>
+        if !sawUnit then ds := ds ++ [mkD 1 file "a unit file begins with `unit NAME`" (rng kw)]
+        else if kw == "root" then
+          if u.root.isSome then ds := ds ++ [mkD 3 file "a unit has at most one root" (rng kw)]
+          else u := { u with root := some (w, rng w) }
+        else match unq w with
+          | none => ds := ds ++ [mkD 1 file s!"expected a quoted path after {kw}, found {w}" (rng w)]
+          | some p =>
+            let path := if p.startsWith "/" then p else joinP (dirOf file) p
+            if seen.contains path then ds := ds ++ [mkD 3 file s!"{p} is listed twice" (rng w)]
+            else
+              seen := seen ++ [path]
+              let ext (e : String) : List SDiag :=
+                if path.endsWith e then [] else
+                  [{ cls := 0, d := { file, severity := "warning", msg := s!"{kw} {p}: the conventional extension is {e}", at_ := rng w } }]
+              if kw == "uses" then u := { u with uses := u.uses ++ [(path, rng w)] }; ds := ds ++ ext ".unit"
+              else if kw == "interface" then u := { u with ifaces := u.ifaces ++ [(path, rng w)] }; ds := ds ++ ext ".i"
+              else if kw == "module" then u := { u with mods := u.mods ++ [(path, rng w)] }; ds := ds ++ ext ".u"
+              else ds := ds ++ [mkD 1 file s!"unknown unit-file entry '{kw}' (uses, interface, module, root)" (rng kw)]
+    | kw :: _ => ds := ds ++ [mkD 1 file s!"malformed unit-file line (one entry per line: {kw} \"PATH\")" (rng kw)]
+  if !sawUnit then ds := ds ++ [mkD 1 file "a unit file begins with `unit NAME`" at1]
+  return (u, ds)
+
+/-- The unit files reachable through `uses`, depth first, each once; a cycle is reported (class 3). -/
+def loadUnits (fs : FS) : Nat → List String → String → (List UnitDesc × List SDiag) → (List UnitDesc × List SDiag)
+  | 0, _, _, acc => acc
+  | fuel + 1, stk, file, (us, ds) =>
+    if us.any (·.file == file) then (us, ds) else
+    match fs file with
+    | .error e => (us, ds ++ [mkD 3 file (SceText.cannotRead file e) at1])
+    | .ok src =>
+      let (u, ds1) := parseUnitFile file src
+      let (us, ds) := u.uses.foldl (init := (us, ds ++ ds1)) fun (us, ds) (p, r) =>
+        if stk.contains p || p == file then (us, ds ++ [mkD 3 file s!"uses cycle: {" -> ".intercalate ((file :: stk).reverse ++ [p])}" r])
+        else loadUnits fs fuel (file :: stk) p (us, ds)
+      if us.any (·.file == file) then (us, ds) else (us ++ [u], ds)
+
+/-- What an interface gives its importers (§5.1): its blocks (short name, signature with the core name), its
+type and protocol entries (short names), and which of its types are index aliases. -/
+structure Exports where
+  blocks  : List (String × Decl) := []
+  full    : List String := []
+  types   : List (String × Nat × (List Ty → Ty)) := []
+  protos  : List (String × Proto) := []
+  protos2 : List (String × Proto2) := []
+  /-- (§15.1) its constants -/
+  consts  : List (String × Nat) := []
+
+/-- One parsed file of a unit, with the tables it was parsed with. -/
+structure FileOut where
+  file   : String
+  src    : String
+  header : Header
+  r      : UParsed
+  env    : Env
+  /-- short ↦ core for its own blocks -/
+  own    : List (String × String)
+  sites  : List (String × Nat × Nat)
+
+/-- (§4.1 K1) The first component in which two block headers differ, or `none`. -/
+def hdrDiff (a b : Decl) : Option String :=
+  if a.kind != b.kind then some "the kind (device, restricted[…]) differs"
+  else if a.tparams.length != b.tparams.length then
+    some s!"the number of type parameters differs ({a.tparams.length} here, {b.tparams.length} in the interface)"
+  else match ((a.tparams.zip b.tparams).zip (List.range a.tparams.length)).find? (fun ((x, y), _) => x != y) with
+    | some (_, k) => some s!"type parameter {k + 1} has a different kind"
+    | none =>
+      if a.idx.length != b.idx.length then
+        some s!"the number of index parameters differs ({a.idx.length} here, {b.idx.length} in the interface)"
+      else if a.idx.map (a.swapIdx.contains ·) != b.idx.map (b.swapIdx.contains ·) then
+        some "the `swap` index parameters differ"
+      else if a.argTy != b.argTy then
+        some s!"the argument type differs: {showType a.argTy} here, {showType b.argTy} in the interface"
+      else if a.retTy != b.retTy then
+        some s!"the result type differs: {showType a.retTy} here, {showType b.retTy} in the interface"
+      else none
+
+/-- (§7) Every maximal run of identifier characters in `m` that is a core name in `tbl` becomes its source name. -/
+def mapNames (tbl : List (String × String)) (m : String) : String :=
+  if tbl.isEmpty then m else
+  let flush (w : String) : String :=
+    if w.isEmpty then w else match tbl.find? (·.1 == w) with
+      | some (_, s) => s
+      | none => w
+  let (acc, w) := m.toList.foldl (fun (acc, w) c =>
+      if isIdChar c then (acc, w.push c) else (acc ++ flush w ++ c.toString, "")) ("", "")
+  acc ++ flush w
+
+/-- What `elaborateUnit` returns: the `Front` (exactly as `elaborate`'s, its messages mapped to source names), the
+core ↦ source name table, and the root module (file, source, parse) for the live stage. -/
+structure UFront where
+  front : Front
+  names : List (String × String) := []
+  root  : Option (String × String × UParsed) := none
+
+/-- Every file `elaborateUnit unitFile` may read, given what `fs` can read so far. -/
+def probesUnit (unitFile : String) (fs : FS) : List String :=
+  let (us, _) := loadUnits fs 64 [] unitFile ([], [])
+  unitFile :: us.flatMap fun u => u.uses.map (·.1) ++ u.ifaces.map (·.1) ++ u.mods.map (·.1)
+
+/-- `loadWith` for a unit file. -/
+def loadUnitWith {m : Type → Type} [Monad m] (read : String → m (Except String String)) (unitFile : String) :
+    m (List (String × Except String String)) :=
+  fixLoad (fun fs => probesUnit unitFile fs) read
+
+/-- Interfaces in import order (`all`: every interface name); the second list is what a cycle leaves. -/
+def topoIfs : Nat → List String → List String → List (String × String × Header × String) → List String × List String
+  | 0, _, done, todo => (done, todo.map (·.1))
+  | f + 1, all, done, todo =>
+    let ready := todo.filter fun (_, _, h, _) =>
+      (h.imports ++ h.froms.map (·.1)).all fun j => done.contains j || !all.contains j
+    if ready.isEmpty then (done, todo.map (·.1))
+    else topoIfs f all (done ++ ready.map (·.1)) (todo.filter fun (n, _, _, _) => !ready.any (·.1 == n))
+
+/-- The exports of interface `j` (empty if unknown). -/
+def exportsOf (ex : List (String × Exports)) (j : String) : Exports :=
+  match ex.find? (fun (p : String × Exports) => p.1 == j) with
+  | some (_, e) => e
+  | none => {}
+
+/-- (§2, §4, §5, §7) `sce`'s front half on a unit file. -/
+def elaborateUnit (unitFile : String) (fs : FS) (checkOnly : Bool := false) : UFront := Id.run do
+  let emptyFront (ds : List SDiag) : UFront :=
+    { front := { prog := [], units := [], sites := [], rootEnv := {}, diags := ds } }
+  if let .error e := fs unitFile then
+    return emptyFront [{ cls := DiagClass.io, d := { file := unitFile, msg := SceText.cannotRead unitFile e, at_ := at1 },
+                         bare := true }]
+  let (units, ds0) := loadUnits fs 64 [] unitFile ([], [])
+  let mut ds := ds0
+  let some top := units.find? (·.file == unitFile) | return emptyFront ds
+  -- every listed file: its header (class 1 on a missing or wrong header; class 3 on an unreadable file)
+  let mut ifs : List (String × String × Header × String) := []   -- name, file, header, unit file
+  let mut mods : List (String × String × Header × String) := []
+  for u in units do
+    for (p, r) in u.ifaces ++ u.mods do
+      match fs p with
+      | .error e => ds := ds ++ [mkD 3 u.file (SceText.cannotRead p e) r]
+      | .ok src =>
+        match headerOf src with
+        | .error e => ds := ds ++ [mkD 1 p e.msg (errRng e)]
+        | .ok h =>
+          let listedI := u.ifaces.any (·.1 == p)
+          if h.isI != listedI then
+            ds := ds ++ [mkD 3 u.file s!"{p} is listed as {if listedI then "an interface" else "a module"} but begins with {if h.isI then "interface" else "module"}" r]
+          else if h.isI then
+            if ifs.any (·.1 == h.name) then ds := ds ++ [mkD 3 p s!"interface {h.name} is defined twice" at1]
+            else ifs := ifs ++ [(h.name, p, h, u.file)]
+          else
+            if mods.any (·.1 == h.name) then ds := ds ++ [mkD 3 p s!"module {h.name} is defined twice" at1]
+            else mods := mods ++ [(h.name, p, h, u.file)]
+  -- N3: a module may have an interface's name only if it implements it
+  for (n, p, h, _) in mods do
+    if ifs.any (·.1 == n) && !h.impls.contains n then
+      ds := ds ++ [mkD 3 p s!"module {n} has the name of an interface it does not implement" at1]
+  -- K5 (existence) and visibility: a file may name the interfaces of its own unit and of the units it uses
+  let visibleIn (uf : String) : List String :=
+    let us := match units.find? (fun (u : UnitDesc) => u.file == uf) with
+      | some u => uf :: u.uses.map (fun (p : String × Rng) => p.1)
+      | none => [uf]
+    (ifs.filter fun (_, _, _, f) => us.contains f).map fun (n, _, _, _) => n
+  for (_, p, h, uf) in ifs ++ mods do
+    for j in h.imports ++ h.froms.map (·.1) ++ h.impls do
+      if !(visibleIn uf).contains j then
+        ds := ds ++ [mkD 3 p s!"no interface {j} is visible here (interfaces of this unit and of the units it uses)" at1]
+  -- the root module (M-main; no root: check only)
+  let rootName := top.root.map (·.1)
+  if let some (rn, rr) := top.root then
+    if !mods.any (·.1 == rn) then ds := ds ++ [mkD 3 unitFile s!"root {rn} names no module of this unit" rr]
+  if rootName.isNone && !checkOnly then
+    ds := ds ++ [mkD 3 unitFile s!"unit {top.name} has no root; use --check-only to check a library unit" at1]
+  if ds.any isErr then return emptyFront ds
+  -- the core name of interface item `x` of `i` (M-main: the root's implemented `main` is `main`)
+  let rootImpls : List String := match rootName.bind fun rn => mods.find? (·.1 == rn) with
+    | some (_, _, h, _) => h.impls
+    | none => []
+  let coreI (i x : String) : String := if x == "main" && rootImpls.contains i then "main" else flatName i x
+  -- interfaces in import order
+  let (iorder, cyc) := topoIfs (ifs.length + 1) (ifs.map (·.1)) [] ifs
+  if !cyc.isEmpty then
+    return emptyFront (ds ++ [mkD 3 unitFile (SceText.importCycle cyc) at1])
+  let mut ex : List (String × Exports) := []
+  let mut outs : List FileOut := []
+  let mut names : List (String × String) := []
+  -- the parse environment of a file: imports qualified, `from` names short, implemented interfaces both ways
+  let envFor (h : Header) (ex : List (String × Exports)) :
+      Env × List (String × String) × List String × List String × List (String × Nat) := Id.run do
+      let mut env : Env := {}
+      let mut bl : List (String × String) := []
+      let mut ia : List String := []
+      let mut cs : List (String × Nat) := []
+      let get (j : String) : Exports := exportsOf ex j
+      let addEx (env : Env) (_j : String) (e : Exports) (spell : String → String) : Env :=
+        { env with
+          lib := e.blocks.map (·.2) ++ env.lib,
+          types := e.types.map (fun (n, x) => (spell n, x)) ++ env.types,
+          protos := e.protos.map (fun (n, x) => (spell n, x)) ++ env.protos,
+          protos2 := e.protos2.map (fun (n, x) => (spell n, x)) ++ env.protos2 }
+      for j in h.imports do
+        let e := get j
+        env := addEx env j e (j ++ "." ++ ·)
+        bl := bl ++ e.blocks.map fun (x, d) => (j ++ "." ++ x, d.name)
+        ia := ia ++ (e.types.filter (·.1.endsWith "»")).map fun (n, _) => j ++ "." ++ dropLast1 n
+        cs := cs ++ e.consts.map fun (n, v) => (j ++ "." ++ n, v)
+      for (j, xs) in h.froms do
+        let e := get j
+        let pick {α : Type} (l : List (String × α)) : List (String × α) :=
+          l.filter fun (n, _) => xs.contains n || xs.contains (dropLast1 n) && n.endsWith "»"
+        env := addEx env j { e with blocks := e.blocks.filter (xs.contains ·.1), types := pick e.types,
+                                    protos := pick e.protos, protos2 := pick e.protos2 } id
+        bl := bl ++ (e.blocks.filter (xs.contains ·.1)).map fun (x, d) => (x, d.name)
+        ia := ia ++ ((pick e.types).filter (·.1.endsWith "»")).map fun (n, _) => dropLast1 n
+        -- S2: `from J import Lock` also brings Lock's clause labels `Lock.HELD`
+        cs := cs ++ e.consts.filter fun (n, _) => xs.contains n || xs.any (fun x => n.startsWith (x ++ "."))
+      for i in h.impls do
+        let e := get i
+        env := addEx env i e (i ++ "." ++ ·)
+        env := addEx env i { e with blocks := [] } id
+        bl := bl ++ e.blocks.flatMap fun (x, d) => [(x, d.name), (i ++ "." ++ x, d.name)]
+        ia := ia ++ (e.types.filter (·.1.endsWith "»")).flatMap fun (n, _) =>
+          [dropLast1 n, i ++ "." ++ dropLast1 n]
+        cs := cs ++ e.consts.flatMap fun (n, v) => [(n, v), (i ++ "." ++ n, v)]
+      return (env, bl, ia, h.imports ++ h.froms.map (·.1) ++ h.impls, cs)
+  -- interfaces
+  for iname in iorder do
+    let some (_, p, h, _) := ifs.find? (·.1 == iname) | continue
+    let src := srcOf fs p
+    let (env, bl, ia, vis, cs) := envFor h ex
+    let own := (declNamesM src).map fun (x, _) => (x, coreI iname x)
+    -- a «…» block name consists of identifier characters
+    for (x, _) in own do
+      if !x.isEmpty && !x.all Syntax.isIdChar then
+        ds := ds ++ [mkD 1 p s!"'{x}': in a unit, a «…» block name must consist of identifier characters" at1]
+    let bl := bl ++ own.flatMap fun (x, c) => [(x, c), (iname ++ "." ++ x, c)]
+    let m : ModCtx := { self := iname, isI := true, blocks := bl, own }
+    let pm := parseFileM src env m (iname :: vis) ia cs
+    -- N2: every `from` name is declared by its interface
+    for (j, xs) in h.froms do
+      let e := exportsOf ex j
+      for x in xs do
+        if !(e.blocks.any (·.1 == x) || e.consts.any (·.1 == x) || e.types.any (fun (n, _) => n == x || n == x ++ "»") || e.protos.any (·.1 == x) || e.protos2.any (·.1 == x)) then
+          ds := ds ++ [mkD 3 p s!"interface {j} declares no {x}" at1]
+    let newTypes := (pm.r.env.types.take (pm.r.env.types.length - env.types.length)).filter fun (n, _) => !n.startsWith (iname ++ ".")
+    let newProtos := (pm.r.env.protos.take (pm.r.env.protos.length - env.protos.length)).filter fun (n, _) => !n.startsWith (iname ++ ".")
+    let newProtos2 := (pm.r.env.protos2.take (pm.r.env.protos2.length - env.protos2.length)).filter fun (n, _) => !n.startsWith (iname ++ ".")
+    let short (c : String) : String := ((own.find? (·.2 == c)).map (·.1)).getD c
+    let sigs := pm.r.unit.items.filterMap fun
+      | .sig d _ => some (short d.name, d)
+      | .decl d _ => some (short d.name, { elabDecl d with body := Scope.hole })
+      | _ => none
+    let full := pm.r.unit.items.filterMap fun | .decl d _ => some (short d.name) | _ => none
+    ex := ex ++ [(iname, { blocks := sigs, full, types := newTypes, protos := newProtos, protos2 := newProtos2,
+                           consts := pm.consts.map fun (n, v, _) => (n, v) })]
+    outs := outs ++ [{ file := p, src, header := h, r := pm.r, env, own, sites := pm.sites }]
+    names := names ++ own.map fun (x, c) => (c, if c == "main" then "main" else iname ++ "." ++ x)
+  -- modules, the root last
+  let morder := mods.filter (fun q => some q.1 != rootName) ++ mods.filter (fun q => some q.1 == rootName)
+  for (mname, p, h, _) in morder do
+    let src := srcOf fs p
+    let (env, bl, ia, vis, cs) := envFor h ex
+    let isRoot := some mname == rootName
+    let implItem (x : String) : Option String :=
+      h.impls.findSome? fun i => if (exportsOf ex i).blocks.any (·.1 == x) then some i else none
+    let decls := declNamesM src
+    -- a «…» block name consists of identifier characters
+    for (x, _) in decls do
+      if !x.isEmpty && !x.all Syntax.isIdChar then
+        ds := ds ++ [mkD 1 p s!"'{x}': in a unit, a «…» block name must consist of identifier characters" at1]
+    let own := decls.map fun (x, _) => match implItem x with
+      | some i => (x, coreI i x)
+      | none => (x, if isRoot && x == "main" then "main" else flatName mname x)
+    -- `private` asserts privacy (§3.3)
+    for (x, priv) in decls do
+      if priv && (implItem x).isSome then
+        ds := ds ++ [mkD 3 p s!"{x} is declared by an interface {mname} implements, so it cannot be private" at1]
+    let bl := bl ++ own.map fun (x, c) => (x, c)
+    let m : ModCtx := { self := mname, isI := false, blocks := bl, own }
+    let pm := parseFileM src env m vis ia cs
+    -- a scenario in a module other than the root is not run: a warning
+    if !isRoot then
+      for (it, (l, c)) in pm.r.unit.items.zip pm.r.itemAt do
+        if let .scenario sc := it then
+          let wmsg := s!"scenario {sc.name} is in module {mname}, not the root module: it is not run"
+          let wrng : Rng := { line := l, col := c, eline := l, ecol := c + 8 }
+          let w : SDiag := { cls := 0, d := { file := p, severity := "warning", msg := wmsg, at_ := wrng } }
+          ds := ds ++ [w]
+    -- N2 in a module
+    for (j, xs) in h.froms do
+      let e := exportsOf ex j
+      for x in xs do
+        if !(e.blocks.any (·.1 == x) || e.consts.any (·.1 == x) || e.types.any (fun (n, _) => n == x || n == x ++ "»") || e.protos.any (·.1 == x) || e.protos2.any (·.1 == x)) then
+          ds := ds ++ [mkD 3 p s!"interface {j} declares no {x}" at1]
+    outs := outs ++ [{ file := p, src, header := h, r := pm.r, env, own, sites := pm.sites }]
+    names := names ++ own.filterMap fun (x, c) =>
+      if (implItem x).isSome then none else some (c, x)
+    -- K5: no two implemented interfaces declare the same name
+    let implNames := h.impls.flatMap fun i => ((exportsOf ex i).blocks.map (·.1))
+    if implNames.eraseDups.length != implNames.length then
+      ds := ds ++ [mkD 3 p s!"two interfaces {mname} implements declare the same name" at1]
+    -- K1, K2, K3
+    let site (c : String) : Rng :=
+      match pm.sites.find? (·.1 == c) with
+      | some (_, l, col) => { line := l, col, eline := l, ecol := col + 1 }
+      | none => at1
+    for d in pm.r.unit.decls do
+      let d := elabDecl d
+      for i in h.impls do
+        let e := exportsOf ex i
+        match e.blocks.find? (·.2.name == d.name) with
+        | some (x, sd) =>
+            if e.full.contains x then
+              ds := ds ++ [mkD 3 p s!"{i}.{x} is fully defined in interface {i}; a module may not define it again" (site d.name)]
+            else match hdrDiff d sd with
+              | some why => ds := ds ++ [mkD 3 p s!"{x} does not match its signature in interface {i}: {why}" (site d.name)]
+              | none => pure ()
+        | none => pure ()
+    let envNew := (pm.r.env.types.take (pm.r.env.types.length - env.types.length)).map (·.1) ++
+      (pm.r.env.protos.take (pm.r.env.protos.length - env.protos.length)).map (·.1)
+    for i in h.impls do
+      let e := exportsOf ex i
+      for n in envNew do
+        if e.types.any (·.1 == n) || e.protos.any (·.1 == n) then
+          ds := ds ++ [mkD 3 p s!"{n} is declared by interface {i}; a module takes it from there and may not declare it again" at1]
+      for (n, _, l) in pm.consts do
+        if e.consts.any (·.1 == n) then
+          ds := ds ++ [mkD 3 p s!"constant {n} is declared by interface {i}; a module may not declare it again" { line := l, col := 1, eline := l, ecol := 6 }]
+    if isRoot && !own.any (·.2 == "main") then
+      ds := ds ++ [mkD 3 p s!"the root module {mname} defines no main" at1]
+  -- K4: every signature is defined exactly once (else, with --check-only, it is a placeholder)
+  let defined := (outs.filter (!·.header.isI)).flatMap fun o => o.r.unit.decls.map (·.name)
+  let mut isigs : Prog := []
+  for (i, e) in ex do
+    for (x, sd) in e.blocks do
+      if !e.full.contains x then
+        let n := defined.count sd.name
+        if n == 0 then
+          if checkOnly then isigs := isigs ++ [sd]
+          else ds := ds ++ [mkD 3 unitFile s!"{i}.{x} has no implementation" at1]
+        else if n > 1 then ds := ds ++ [mkD 3 unitFile s!"{i}.{x} is defined by {n} modules" at1]
+  -- the per-file diagnostics (parse class 1, check class 2, lint warnings) and the program
+  let mut prog : Prog := []
+  let mut uouts : List UnitOut := []
+  let mut sites : List (String × Note) := []
+  -- an interface's bodiless signature is not a definition: its site is used only for a block no module defines
+  let mut sigSites : List (String × Note) := []
+  for o in outs do
+    let ds1 := UDiag.diagnoseR o.file o.src o.r o.env
+    ds := ds ++ classify o.r.errs.length ds1
+    let own := elabProg o.r.unit.decls
+    for (c, l, col) in o.sites do
+      let w := ((names.find? (·.1 == c)).map (fun q => (shortOf q.2).length)).getD 1
+      let rng : Rng := { line := l, col, eline := l, ecol := col + w }
+      if o.header.isI && !own.any (·.name == c) then
+        sigSites := sigSites ++ [(c, { file := o.file, rng })]
+      else
+        match sites.find? (·.1 == c) with
+        | some (_, first) => ds := ds ++ [mkD 3 o.file (SceText.duplicate c) rng (some c) [{ first with msg := SceText.firstDefinedHere }]]
+        | none => sites := sites ++ [(c, { file := o.file, rng })]
+    if !own.isEmpty then
+      prog := prog ++ own
+      uouts := uouts ++ [{ file := o.file, blocks := own, spans := o.r.spans.toList, env := o.env }]
+  sites := sites ++ sigSites.filter fun (c, _) => !sites.any (·.1 == c)
+  -- the whole program, as `elaborate`
+  let placed (b : String) (m : String) : SDiag :=
+    let site := (sites.find? (·.1 == b)).map (·.2)
+    mkD 2 ((site.map (·.file)).getD unitFile) m ((site.map (·.rng)).getD at1) (some b)
+  if !ds.any isErr then
+    ds := ds ++ prog.filterMap fun d => match checkDecl (isigs ++ prog) d with
+      | .ok _ => none
+      | .error m => some (placed d.name m)
+  if !ds.any isErr && isigs.isEmpty then
+    match checkProg prog with
+    | .ok _ => pure ()
+    | .error m => ds := ds ++ [{ cls := DiagClass.check, d := { file := unitFile, msg := m, at_ := at1 }, bare := true }]
+  if !ds.any isErr then
+    match scopeFail prog isigs with
+    | some (b, r) => ds := ds ++ [placed b (SceText.scopeError r)]
+    | none => pure ()
+  -- every message in source names (§7)
+  let dsOut := ds.map fun s => { s with d := { s.d with msg := mapNames names s.d.msg, block := s.d.block.map (mapNames names) } }
+  let root := (rootName.bind fun rn => outs.find? fun o => o.header.name == rn && !o.header.isI).map fun o => (o.file, o.src, o.r)
+  let rootEnv := ((rootName.bind fun rn => outs.find? fun o => o.header.name == rn && !o.header.isI).map (·.env)).getD {}
+  return { front := { prog, units := uouts, sites, diags := dsOut, rootEnv, isigs }, names, root }
+
+/-- `elaborateUnit` on the real file system. -/
+def elaborateUnitIO (unitFile : String) (checkOnly : Bool := false) : IO UFront := do
+  let cache ← loadUnitWith readIO unitFile
+  return elaborateUnit unitFile (cacheFS cache) checkOnly
 
 end SceFront
 

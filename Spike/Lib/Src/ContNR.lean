@@ -72,6 +72,12 @@ theorem contNR_of_tail {t e : Expr} (ht : TailOf t e) (h : Scc.Lower.heldRetOk e
   | unpackT a α x ht ih => simp [Scc.Lower.heldRetOk] at h
   | yes a b no ht ih => exact ih (by simp [Scc.Lower.heldRetOk] at h; exact h.1)
   | no a b yes ht ih => exact ih (by simp [Scc.Lower.heldRetOk] at h; exact h.2)
+  | lt => simp [Scc.Lower.heldRetOk] at h
+  | ge => simp [Scc.Lower.heldRetOk] at h
+  | null => simp [Scc.Lower.heldRetOk] at h
+  | nonnull => simp [Scc.Lower.heldRetOk] at h
+  | casOk => simp [Scc.Lower.heldRetOk] at h
+  | casFail => simp [Scc.Lower.heldRetOk] at h
 
 /-- **`ContNR` at every term of `TailAt2 p j`**, the `j`th compiled
 block's body passing `heldRetOk` (`contNR_of_tail`). -/

@@ -396,7 +396,8 @@ theorem tstepMCF_stepTKA_zfB {p : Prog} {g : G} {mem : Memory} {pairs : List Ts}
     (hwp : ∀ x a e rt ws ad, th.term = .let_ x (.publish a) e → evalAt th.env a = some (rt, ws) →
       ws.map (·.val) = [.loc ad 0] → FlipOK (CE η) (stOf mem pairs th) ad.label)
     (hwin : PubWinT (CE η) (stOf mem pairs th) th) (hrs : RgnSide (CE η) (stOf mem pairs th) g th)
-    (hfo : FpOK (CE η) (stOf mem pairs th)) (hrmw : NoPlantRMW (CE η) th) (hbf : g.boxFence = true)
+    (hfo : FpOK (CE η) (stOf mem pairs th)) (hfpD : ∀ x hd l τ e, th.term = .let_ x (.devNew hd l τ) e → (∀ t, t ∈ (CE η).fp → t ∉ (stOf mem pairs th).promises) ∧
+      (Rf + Rs + H) (.own (freshLabel g.lbase g.n g.i th.nalloc)) = 0) (hrmw : NoPlantRMW (CE η) th) (hbf : g.boxFence = true)
     {Ok : Memory × List Ts × TTh → Prop}
     (hpo : OwnFrOp (CE η) cx th → ∀ lab c, (CE η).sto lab = some c → c.owner = some (CE η).tid →
       (CE η).pfr lab ≠ none → OpTgt th lab → PlantOp g mem pairs th (CE η) cr₁ Ok lab c)
@@ -436,7 +437,7 @@ theorem tstepMCF_stepTKA_zfB {p : Prog} {g : G} {mem : Memory} {pairs : List Ts}
         (¬ PubShape cx th → Gd = []) := by
   by_cases hBR : NotBiRc th (CE η)
   · -- off a frontier `bufInit` at its buffer's real count: the exclusion holds
-    have h := tstepMCF_stepTKA_zfC (hxni := hxni) (hxia := hxia) (hDy := hDy) (hz0 := hz0) (hPb := hPb) hP hp hn hnd hsc hT hCk hi hE htv hm hH hpx hC hia hdw
+    have h := tstepMCF_stepTKA_zfC (hfpD := hfpD) (hxni := hxni) (hxia := hxia) (hDy := hDy) (hz0 := hz0) (hPb := hPb) hP hp hn hnd hsc hT hCk hi hE htv hm hH hpx hC hia hdw
       hwp hwin hrs hfo hrmw hbf hpo hle hni hclo hbi hRP hPS hSub hSig hTy hown1
     refine ⟨h.1, fun r hr hpa hok => ?_⟩
     obtain ⟨Tot, H', C, F, cr', db', Gd, plh, ⟨E', hq, hrest⟩, h2⟩ := h.2 r hr hpa hok
@@ -466,7 +467,7 @@ theorem tstepMCF_stepTKA_zfB {p : Prog} {g : G} {mem : Memory} {pairs : List Ts}
   have hnp : ∀ x' a e', th.term ≠ .let_ x' (.publish a) e' := fun x' a e' h' => by rw [ht] at h'; cases h'
   have hnr : ∀ a' rn pn tn e', th.term ≠ .region a' rn pn tn e' := fun _ _ _ _ _ h' => by rw [ht] at h'; cases h'
   have hnir : ∀ x' r a' e', th.term ≠ .let_ x' (.intoRgn r a') e' := fun _ _ _ _ h' => by rw [ht] at h'; cases h'
-  have h := tstepMCF_stepTKA_zfC (hxni := hxni) (hxia := hxia) (hDy := hDy) (cr := cr₀) (hz0 := hz0) (hPb := hPb) hP hp hn hnd hsc hT hCk hi hE htv hm hH hpx
+  have h := tstepMCF_stepTKA_zfC (hfpD := hfpD) (hxni := hxni) (hxia := hxia) (hDy := hDy) (cr := cr₀) (hz0 := hz0) (hPb := hPb) hP hp hn hnd hsc hT hCk hi hE htv hm hH hpx
     hCk0 hia hdw hwp hwin hrs hfo hrmw hbf hpo (fun hnb => (hnb x b i v e rt w ad rti wi ht he hw hei hnm hf).elim)
     hni hclo (fun x' b' i' v' e' ht' => ⟨(hbi x' b' i' v' e' ht').1, (hbi x' b' i' v' e' ht').2.1,
       fun rt' w' ad' he' hw' _ => by

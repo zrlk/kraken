@@ -24,6 +24,8 @@ import Spike.Lib.A64HelloLand1
 import Spike.Lib.A64HelloLandR
 import Spike.Lib.HelloGOf2H
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.LandR
 
 variable {asm : String}
@@ -59,7 +61,7 @@ set_option hygiene false in
 local notation "AR" => Spike.Lib.WakeOD.arW hpw TI
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
 
 set_option hygiene false in
 /-- The level's labels. -/
@@ -67,7 +69,7 @@ local notation "L1" => Spike.Lib.A64ConsumerA.upd (LB) l b
 
 set_option hygiene false in
 /-- The level's sizes. -/
-local notation "S1" => Spike.Lib.A64ConsumerA.updN (ls0T ls) l n
+local notation "S1" => Spike.Lib.A64ConsumerA.updN (ls0T lbs ls) l n
 
 set_option hygiene false in
 /-- The allocator's labels. -/
@@ -88,11 +90,12 @@ local notation "MS1" => fun (J : InvS) (fs : List TermRun.Frame) => Spike.Lib.A6
 
 /-! ## The carried landings -/
 
+variable (lbs) in
 /-- **`wc_main`'s box counter add's tail at level 1** (`CtrF.ctrRow_ofFT`'s `hland` at `GcMH`, `ref1H`): from the
 allocator's next node `n4` after a counter add of `wc_main`'s box call, under main's thread pointer, `Q` at the
 add's frames. -/
 def HLandM1 (Q : FragS isaLSE2) : Prop :=
-  ∀ fs (ms0 : MemSide isaLSE2) R F q, ms0 = { ref1H (asm := asm) hpw i0 E rd ls l b n fs with xa := ms0.xa } →
+  ∀ fs (ms0 : MemSide isaLSE2) R F q, ms0 = { ref1H lbs (asm := asm) hpw i0 E rd ls l b n fs with xa := ms0.xa } →
     GcMH hpw i0 fs ms0 R F q → CtrOkS ms0 LBL R F q →
     ∀ s c, At (Ly).exe (Ly).endPc R F (N LBL ms0 q .n4) s c → TP (TV) s → Q s c fs
 

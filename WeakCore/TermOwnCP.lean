@@ -1,4 +1,5 @@
 import WeakCore.TermOwnCF
+import WeakCore.TermGuardG
 
 /-! # TermOwnCP: assembling the owner's cover from an item list (ownC)
 
@@ -12,8 +13,8 @@ namespace TermOwnCP
 open CoreLang CoreTerm CoreTyping TermRun TermClose TermTv TermSound TermMem TermStep TermCut TermSys
 open WeakMem (Msg Memory Address VState Ts Arch AllocLabel)
 
-/-- **The owner's cover from an item list.** -/
-theorem overCr_assemble {E : TEnv} {s : St} {f : Ts → Res} {l : AllocLabel} {c : Cell}
+/-- `overCr_assemble` at any guard `G` with `GuardOK G` (`overCr_assemble` is its `WinG` instance). -/
+theorem overCr_assembleG {G : TermGuardG.Guard} {E : TEnv} {s : St} {f : Ts → Res} {l : AllocLabel} {c : Cell}
     (hcpl : Ty.coupledOKIn [] c.ty = true) (hni : noIallV c.ty = true)
     (L : List (Ts × Nat × Ty × List Word × Res × (Nat → Bool)))
     (hit : ∀ x ∈ L, TermOverCr.CrItemQ E s f l c x) (hsum : ∀ t, TermOverCrW.sumH L t ≤ f t)
@@ -21,12 +22,12 @@ theorem overCr_assemble {E : TEnv} {s : St} {f : Ts → Res} {l : AllocLabel} {c
       ∃ t0, TermPlant.LowOwn s ⟨l, x.2.1 + o⟩ t0)
     (hHL : TermOverCr.HolderLow s l L)
     (hcov : ∀ o tw, TermOverCr.CovU E c l o → ¬ VisU E ⟨l, o⟩ → TermPlant.LowOwn s ⟨l, o⟩ tw →
-      TermOverCr.WinG E s l o tw → TermPlant.OverT E s ⟨l, o⟩ tw →
+      G E s l c o tw → TermPlant.OverT E s ⟨l, o⟩ tw →
       ∃ x ∈ L, ∃ usS i, accs x.2.2.1 = some usS ∧ x.2.1 ≤ o ∧ InAcc usS i (o - x.2.1) ∧
         x.2.2.2.2.2 i = true)
     (hz : ∀ t m, t ∈ s.promises → s.mem[t]? = some m → m.loc.label = l → ¬ WordUnit E m.loc →
       f t ≠ .zero → t ∈ L.map (·.1)) :
-    TermOverCr.OverCrE E s f l c := by
+    TermGuardG.OverCrEG G E s f l c := by
   obtain ⟨L', hnd, hit', hK', hsrc', htgt', -⟩ := TermOverCrW.crItems_dedup hcpl hni L hit hsum
   refine ⟨L', ⟨hnd, hit', fun o tw hc hv hlo hg hov => ?_, fun x' hx' usS i o h1 h2 h3 => ?_,
     fun t m ht hm hl hw hnz => ?_⟩, fun x' hx' usS hus t m ht hm hl h1 h2 => ?_⟩
@@ -45,6 +46,25 @@ theorem overCr_assemble {E : TEnv} {s : St} {f : Ts → Res} {l : AllocLabel} {c
     rw [← f3] at hus
     rw [← f2] at h1 h2
     exact hHL x hx usS hus t m ht hm hl h1 h2
+
+#print axioms overCr_assembleG
+
+/-- **The owner's cover from an item list.** -/
+theorem overCr_assemble {E : TEnv} {s : St} {f : Ts → Res} {l : AllocLabel} {c : Cell}
+    (hcpl : Ty.coupledOKIn [] c.ty = true) (hni : noIallV c.ty = true)
+    (L : List (Ts × Nat × Ty × List Word × Res × (Nat → Bool)))
+    (hit : ∀ x ∈ L, TermOverCr.CrItemQ E s f l c x) (hsum : ∀ t, TermOverCrW.sumH L t ≤ f t)
+    (hwa : ∀ x ∈ L, ∀ usS i o, accs x.2.2.1 = some usS → x.2.2.2.2.2 i = true → InAcc usS i o →
+      ∃ t0, TermPlant.LowOwn s ⟨l, x.2.1 + o⟩ t0)
+    (hHL : TermOverCr.HolderLow s l L)
+    (hcov : ∀ o tw, TermOverCr.CovU E c l o → ¬ VisU E ⟨l, o⟩ → TermPlant.LowOwn s ⟨l, o⟩ tw →
+      TermOverCr.WinG E s l o tw → TermPlant.OverT E s ⟨l, o⟩ tw →
+      ∃ x ∈ L, ∃ usS i, accs x.2.2.1 = some usS ∧ x.2.1 ≤ o ∧ InAcc usS i (o - x.2.1) ∧
+        x.2.2.2.2.2 i = true)
+    (hz : ∀ t m, t ∈ s.promises → s.mem[t]? = some m → m.loc.label = l → ¬ WordUnit E m.loc →
+      f t ≠ .zero → t ∈ L.map (·.1)) :
+    TermOverCr.OverCrE E s f l c :=
+  overCr_assembleG (G := TermGuardG.winGg) hcpl hni L hit hsum hwa hHL hcov hz
 
 #print axioms overCr_assemble
 

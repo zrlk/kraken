@@ -112,9 +112,9 @@ promise set `(P ++ [|M| + 1]).erase (|M| + 1)`). -/
 theorem writer_out {tid : Nat} {t : Thread I} {mem : Memory} {q : Thread I × Memory} (ht : t.st = st0)
     (h : ThreadStep A tid (t, mem) q) :
     q.1.st = sW ∧
-      ((∃ p ∈ t.prom, mem.get? p = some ⟨⟨F, 8⟩, v1, tid⟩ ∧ q.1.prom = t.prom.erase p ∧ q.2 = mem) ∨
+      ((∃ p ∈ t.prom, mem.get? p = some ⟨⟨F, 8⟩, v1, tid, none⟩ ∧ q.1.prom = t.prom.erase p ∧ q.2 = mem) ∨
        (q.1.prom = (t.prom ++ [mem.last + 1]).erase (mem.last + 1) ∧
-          q.2 = (mem.append ⟨⟨F, 8⟩, v1, tid⟩).1)) := by
+          q.2 = (mem.append ⟨⟨F, 8⟩, v1, tid, none⟩).1)) := by
   obtain ⟨ks, hw⟩ := hWS.wr
   obtain ⟨outs, o, hs, ho, rfl⟩ := h
   have hex : I.exec t.st = some _ := ht ▸ hw
@@ -135,7 +135,7 @@ theorem writer_out {tid : Nat} {t : Thread I} {mem : Memory} {q : Thread I × Me
 one, of its own store's message. -/
 theorem certW_pre_shape {tid : Nat} {t : Thread I} {mem : Memory} (ht : t.st = st0)
     (hc : CertOk A tid t mem) :
-    t.prom = [] ∨ ∃ p, t.prom = [p] ∧ mem.get? p = some ⟨⟨F, 8⟩, v1, tid⟩ := by
+    t.prom = [] ∨ ∃ p, t.prom = [p] ∧ mem.get? p = some ⟨⟨F, 8⟩, v1, tid, none⟩ := by
   obtain ⟨t', mem', hrun, hp⟩ := hc
   cases hrun with
   | refl => exact .inl hp
@@ -318,7 +318,7 @@ theorem writer_sim {s : TermRun.Cfg} {th : TermRun.TTh} (h0 : s.ths[0]? = some t
         rw [Array.size_push]
         exact Nat.le_succ_of_le (hP x hx)
       · rw [hm]
-        have := hM.push (w := ⟨⟨F, 8⟩, v1, 0⟩) rfl rfl 0
+        have := hM.push (w := ⟨⟨F, 8⟩, v1, 0, none⟩) rfl rfl 0
         rwa [hWS.one] at this
   · exact absurd h (no_threadStep A (hst ▸ hWS.wd))
 
@@ -344,7 +344,7 @@ the `CertOk` of the Kraken promise. -/
 theorem writer_prom {s : TermRun.Cfg} {th0 : TermRun.TTh} (h0 : s.ths[0]? = some th0) {t0 : Thread I}
     {mem : Memory} {w : Msg} (hW : WPhase st0 sW t0 th0) (hM : MemRel F (· = v1) mem s.mem)
     (hcert : CertOk A 0 (promThread t0 mem w) (mem.append w).1) :
-    w = ⟨⟨F, 8⟩, v1, 0⟩ ∧ ∃ th0', SrcSem.StepBy pr k arch 0 s (TermRun.promise s 0 flagA (.num 1) 0) ∧
+    w = ⟨⟨F, 8⟩, v1, 0, none⟩ ∧ ∃ th0', SrcSem.StepBy pr k arch 0 s (TermRun.promise s 0 flagA (.num 1) 0) ∧
       TermRun.promise s 0 flagA (.num 1) 0 =
         { s with mem := s.mem.push ⟨flagA, .num 1, 0⟩, ths := s.ths.set! 0 th0' } ∧
       WPhase st0 sW (promThread t0 mem w) th0' ∧ PromOK (promThread t0 mem w) (mem.append w).1 ∧
@@ -363,22 +363,22 @@ theorem writer_prom {s : TermRun.Cfg} {th0 : TermRun.TTh} (h0 : s.ths[0]? = some
       subst hpe
       have hgw : (mem.append w).1.get? (mem.append w).2 = some w := by
         simp [Memory.append, Memory.get?]
-      obtain rfl : w = ⟨⟨F, 8⟩, v1, 0⟩ := Option.some.inj (hgw.symm.trans hg)
+      obtain rfl : w = ⟨⟨F, 8⟩, v1, 0, none⟩ := Option.some.inj (hgw.symm.trans hg)
       have hs' : TermRun.promise s 0 flagA (.num 1) 0 =
           { s with mem := s.mem.push ⟨flagA, .num 1, 0⟩, ths := s.ths.set! 0 (writerAt [s.mem.size]) } := by
         rw [promise_eq s h0, hP0]; rfl
-      have hW' : WPhase st0 sW (promThread t0 mem ⟨⟨F, 8⟩, v1, 0⟩) (writerAt [s.mem.size]) := by
+      have hW' : WPhase st0 sW (promThread t0 mem ⟨⟨F, 8⟩, v1, 0, none⟩) (writerAt [s.mem.size]) := by
         refine .inl ⟨hst0, ?_⟩
         simp [hP0, hM.size, Memory.append]
-      have hP' : PromOK (promThread t0 mem ⟨⟨F, 8⟩, v1, 0⟩) (mem.append ⟨⟨F, 8⟩, v1, 0⟩).1 := by
+      have hP' : PromOK (promThread t0 mem ⟨⟨F, 8⟩, v1, 0, none⟩) (mem.append ⟨⟨F, 8⟩, v1, 0, none⟩).1 := by
         intro x hx
         simp only [hP0, List.nil_append, List.mem_singleton, Memory.append] at hx
         subst hx
         show _ ≤ (mem.msgs.push _).size
         rw [Array.size_push]
         exact Nat.le_refl _
-      have hM' : MemRel F (· = v1) (mem.append ⟨⟨F, 8⟩, v1, 0⟩).1 (s.mem.push ⟨flagA, .num 1, 0⟩) := by
-        have := hM.push (w := ⟨⟨F, 8⟩, v1, 0⟩) rfl rfl 0
+      have hM' : MemRel F (· = v1) (mem.append ⟨⟨F, 8⟩, v1, 0, none⟩).1 (s.mem.push ⟨flagA, .num 1, 0⟩) := by
+        have := hM.push (w := ⟨⟨F, 8⟩, v1, 0, none⟩) rfl rfl 0
         rwa [hWS.one] at this
       have hcs : TermRun.Certified pr k arch (TermRun.promise s 0 flagA (.num 1) 0) 0 := by
         rw [hs']
@@ -634,7 +634,7 @@ theorem rep_f {st : I.State} (h : rv st rF = F) :
     ∃ v, placeVal (ExtMachine.ofBase I A rv pl) st (.reg rF) = some v ∧
       ValRep (witness A rv pl F rF rR).lbl fW.val v :=
   ⟨F.toNat, by show some (rv st rF).toNat = some F.toNat; rw [h], by
-    simp [ValRep, fW, TermRun.cst, Promises.TVal.mk0, wordAddr, witness, flagA]⟩
+    simp [ValRep, Scc.Sem.ValRepT, Scc.Sem.RefRep.exact_iff, Scc.Sem.Tint.exact, fW, TermRun.cst, Promises.TVal.mk0, wordAddr, witness, flagA]⟩
 
 /-- **The components hold** of every pair whose threads are the writer in a
 phase of `WPhase` and a reader with frame `RFrame`, and whose memories are
@@ -688,7 +688,7 @@ theorem components_of (hf0 : rv st0 rF = F) (hfW : rv sW rF = F) (hone : v1.toNa
       cases hm
       refine ⟨0, F.toNat, _, rfl, haddr, Scc.Sem.wordAt_of_read (v := 0) ?_, ?_⟩
       · rw [hloc]; simp [Memory.read?, Memory.initVal, hM.init]
-      · simp [ValRep, flagInit]
+      · simp [ValRep, Scc.Sem.ValRepT, flagInit]
     · have hj : j < t.1.mem.msgs.size := by
         rcases Nat.lt_or_ge j t.1.mem.msgs.size with h | h
         · exact h
@@ -699,7 +699,7 @@ theorem components_of (hf0 : rv st0 rF = F) (hfW : rv sW rF = F) (hone : v1.toNa
       cases hm
       refine ⟨j + 1, F.toNat, _, rfl, haddr, Scc.Sem.wordAt_of_read (v := t.1.mem.msgs[j].val) ?_, ?_⟩
       · rw [hloc]; simp [Memory.read?, Memory.get?, hl', hj]
-      · simp [ValRep, hv, hone]
+      · simp [ValRep, Scc.Sem.ValRepT, hv, hone]
   · intro k m _ h0 k2 m2 hlt _
     simp only [witness, Option.some.injEq] at h0
     omega
@@ -773,7 +773,7 @@ theorem components_of (hf0 : rv st0 rF = F) (hfW : rv sW rF = F) (hone : v1.toNa
           cases hlk
           cases hwd
           refine ⟨v.toNat, by simp [placeVal, ExtMachine.ofBase, hr, Nat.mod_eq_of_lt hlt], ?_⟩
-          simp [ValRep, hw, hlt]
+          simp [ValRep, Scc.Sem.ValRepT, hw, hlt]
   · intro i th hth d e xs he _ _ x _ ty ws hlk k hk
     rw [hs] at hth
     have hfr : ∀ th : TermRun.TTh, th.stack = [] → (frameEnvs th)[d]? = some e → d = 0 ∧ e = th.env := by

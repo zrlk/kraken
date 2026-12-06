@@ -35,6 +35,8 @@ places are `%r12`/`%rbx` (A64: `x9`/`x10`); the loader's facts are taken as
 import Spike.Lib.X64WakeH1GOf
 import Spike.Lib.X64StubFacts
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.WakeWcl
 
 open CoreLang CoreTerm
@@ -107,8 +109,8 @@ the pool (`hb`). -/
 theorem wcl_W1 (hpa : cellsOf asm = some o.prog) (hwp : cellsOf asm = some wakeCells)
     (hlo0 : Λ0.code.lo = lo) (hA13 : Scc.Cert.Spawn.X64.a13data (Ly).Λ o.prog o.secs = true)
     {l : WeakMem.AllocLabel} {b n : Nat} {R : Region} {F : MachineData → Prop}
-    (hl : L0T (Ly).Λ l = none) (hb : BandOnP (Ly) R (-80) 8) :
-    WakeH1GOf.WclG asm hp i E Dt Ctx ls0 l b n R F := by
+    (hl : L0T lbs (Ly).Λ l = none) (hb : BandOnP (Ly) R (-80) 8) :
+    WakeH1GOf.WclG lbs asm hp i E Dt Ctx ls0 l b n R F := by
   intro s c cA m fr hA hcA hm hsrc
   have hpg := WakeSrcCtl.oprog_W hpa hwp
   have hpL : (Ly).prog = wakeCells := hpg
@@ -181,7 +183,7 @@ theorem wcl_W1 (hpa : cellsOf asm = some o.prog) (hwp : cellsOf asm = some wakeC
   obtain ⟨-, -, -, -, σ, hAb, -, ⟨-, h12, hbx, -⟩, -⟩ := hA
   have e12 : (s.st.1.regs.get64 .r12).toNat = b := by rw [hAb.regs, h12, hcA]
   have ebx : (s.st.1.regs.get64 .rbx).toNat = tcb0 (Ly).Λ := by rw [hAb.regs, hbx, hm]
-  have hpl := WakeSrcCtl.placedSE_spawn (Λ := (Ly).Λ) (lbl := Spike.Lib.X64ConsumerA.upd (L0T (Ly).Λ) l b) hsrc
+  have hpl := WakeSrcCtl.placedSE_spawn (Λ := (Ly).Λ) (lbl := Spike.Lib.X64ConsumerA.upd (L0T lbs (Ly).Λ) l b) hsrc
     (by show _ = some (s.st.1.regs.get64 .r12).toNat
         rw [e12]; exact Spike.Lib.X64.WakePh.PlacedLy.lbl_l _ l b)
     (by show _ = some (s.st.1.regs.get64 .rbx).toNat
@@ -189,8 +191,8 @@ theorem wcl_W1 (hpa : cellsOf asm = some o.prog) (hwp : cellsOf asm = some wakeC
   have hnw : ∀ L, ¬ WrAt s L := fun L hL => by
     rcases hL with ⟨_, _, _, h⟩ | ⟨_, _, _, h⟩ <;> rw [Kraken.Promising.Lower.X64.exec_syscall hc] at h <;> cases h
   have hwr := Spike.Lib.X64.WakeWf.noWrC_of_noWr (ar := WakeOD.arW hp i) (p := X64WakeT1.wakeSrc)
-    (lbl := Spike.Lib.X64ConsumerA.upd (L0T (Ly).Λ) l b)
-    (lsize := Spike.Lib.X64ConsumerA.updN (Spike.Lib.X64WakeLoadT.ls0T ls0) l n) (Ctx := fun _ _ _ => False)
+    (lbl := Spike.Lib.X64ConsumerA.upd (L0T lbs (Ly).Λ) l b)
+    (lsize := Spike.Lib.X64ConsumerA.updN (Spike.Lib.X64WakeLoadT.ls0T lbs ls0) l n) (Ctx := fun _ _ _ => False)
     (c := c) hnw []
   unfold WakeOPremW.W1W Spike.Lib.X64.WakeWf.W1 WakeOD.AbW WakeOD.AcW
   rw [Spike.Lib.X64.Flow.Worker.Wake.AbOffW.marks_target (Ly) hpa]

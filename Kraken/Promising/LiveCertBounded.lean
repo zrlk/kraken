@@ -34,7 +34,7 @@ theorems to it under one per-program hypothesis:
 `MemFair` (`LiveTrace.lean`) is fuel-free (it mentions only `stepOne`,
 `withThread` and the trace), so it is shared by both machines unchanged.
 
-Proof (prototype §2.2): a step at fuel `n` from a configuration reachable at fuel
+Proof: a step at fuel `n` from a configuration reachable at fuel
 `f` ends in a configuration reachable at `max f n` (`reachableSem_mono`,
 `NoStuck.reachableSem_snoc`), so `CertBoundedFrom` applies to the stepping
 thread's post-state and the step is a step at `F`. By induction every
@@ -224,7 +224,7 @@ def toSem (tr : TraceSemU A I) {c0 : Config I} {F : Nat} (hcb : CertBoundedFrom 
 
 end TraceSemU
 
-/-- **Transfer of traces** (prototype §2.1 `TraceSemUToSem`, proved). -/
+/-- **Transfer of traces** (`TraceSemUToSem`, proved). -/
 theorem traceSemUToSem {A : Arch} {c0 : Config I} {F : Nat} (hcb : CertBoundedFrom A c0 F)
     (tr : TraceSemU A I) (h0 : tr.cfg 0 = c0) : ∃ tr' : TraceSem A F I, tr'.cfg = tr.cfg :=
   ⟨tr.toSem hcb h0, rfl⟩
@@ -259,7 +259,7 @@ theorem liveTransferG {A : Arch} {c0 : Config I} {F : Nat} {Fair FairU : (Nat �
     (h : LiveFromSem A F c0 Fair W D) : LiveFromSemU A c0 FairU W D :=
   fun tr h0 hf => h (tr.toSem hcb h0) h0 (hfair tr h0 hf)
 
-/-- **Liveness transfer** (prototype §2.1 `LiveTransfer`, proved). -/
+/-- **Liveness transfer** (`LiveTransfer`, proved). -/
 theorem liveTransfer {A : Arch} {c0 : Config I} {F : Nat} {W D : Nat → Config I → Prop}
     (hcb : CertBoundedFrom A c0 F)
     (h : LiveFromSem A F c0 (fun cfg => WeakFairSem A F cfg ∧ MemFair A cfg) W D) :
@@ -293,7 +293,7 @@ theorem termFromTransfer {A : Arch} {c0 : Config I} {F : Nat} (hcb : CertBounded
     TermFromSemU A c0 (fun cfg => WeakFairSemU A cfg ∧ MemFair A cfg) :=
   termFromTransferG hcb (fun tr h0 hf => ⟨weakFairSem_of_weakFairSemU hcb tr h0 hf.1, hf.2⟩) h
 
-/-- **Bounded-termination transfer** (prototype §2.1 `TermTransfer`, proved): the
+/-- **Bounded-termination transfer** (`TermTransfer`, proved): the
 bound `K` at fuel `F` bounds every fuel-free trace from `c0`. -/
 theorem termTransfer {A : Arch} {c0 : Config I} {F : Nat} (hcb : CertBoundedFrom A c0 F)
     (h : Term.TermBoundSem A F c0) : TermBoundSemU A c0 := by

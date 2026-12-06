@@ -22,6 +22,8 @@ premise on the memory side.
 import Spike.Lib.X64HelloChildSvc
 import Spike.Lib.X64HelloAssemblyI
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloAssemblyI
 
 open CoreLang CoreTerm
@@ -43,16 +45,16 @@ theorem lays_H (ho : o.prog = SccCode.helloCells) :
 
 /-- **`ChildPrem.hsvc` at the instance's memory side** (`hsvc_IW` with `msWH`'s
 byte step and abort justification exactly the ones it asks). -/
-theorem hsvc_I (ho : o.prog = SccCode.helloCells) (G0 : ιH hp i → Loc → Val → Prop) (w : ιH hp i)
+theorem hsvc_I (ho : o.prog = SccCode.helloCells) (G0 : ιH lbs hp i → Loc → Val → Prop) (w : ιH lbs hp i)
     {F : MachineData → Prop} {w' : Words} {tp : BitVec 64} {w0 w1 w2 w3 w4 : TermRun.Word} {n m : Nat}
     {l : WeakMem.AllocLabel} (hpw : w0.val = .loc ⟨l, 0⟩ 0)
-    (hl : (SRH hp i w).lbl l = some (w'.w0 + BitVec.setWidth 64 (w'.w1.take 32)).toNat) (hwn : w2.val = .num n)
+    (hl : (SRH lbs hp i w).lbl l = some (w'.w0 + BitVec.setWidth 64 (w'.w1.take 32)).toNat) (hwn : w2.val = .num n)
     (hfit : (w'.w0 + BitVec.setWidth 64 (w'.w1.take 32)).toNat + printN n m < 2 ^ 64)
     (hlen : printN n m < 2 ^ 63) :
-    Hello.SegR.SvcX (LH hp i).exe (endH hp i) (LH hp i).pfx (SRH hp i w).lbl
-      (fun _ => msWH (LH hp i) (GH hp i G0) (SRH hp i) w) F w' tp w0 w1 w2 w3 w4 n m := by
+    Hello.SegR.SvcX (LH hp i).exe (endH hp i) (LH hp i).pfx (SRH lbs hp i w).lbl
+      (fun _ => msWH (LH hp i) (GH lbs hp i G0) (SRH lbs hp i) w) F w' tp w0 w1 w2 w3 w4 n m := by
   haveI := (LH hp i).valid
-  exact Hello.SegR.hsvc_IW (F := F) (ms := fun _ => msWH (LH hp i) (GH hp i G0) (SRH hp i) w) (lays_H hp i ho)
+  exact Hello.SegR.hsvc_IW (F := F) (ms := fun _ => msWH (LH hp i) (GH lbs hp i G0) (SRH lbs hp i) w) (lays_H hp i ho)
     rfl (fun _ => rfl) hpw hl hwn hfit hlen (fun _ _ _ _ _ h => h) (fun _ _ _ h => h)
 
 end Inst

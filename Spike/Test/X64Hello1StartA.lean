@@ -2,7 +2,7 @@
 **`hello1.w` is correct on x86-64 at any source start** (`correctKA'`,
 `Spike/Lib/X64ConsumerAStart.lean`): `Spike/Test/X64Hello1CorrectA.lean`'s
 theorems with the source's start a parameter `s0'` with its thread `th0`
-(`StartOk`), not `s0 P.cap`; in particular the start before the setup block,
+(`StartOk`), not `s0 lbs`; in particular the start before the setup block,
 whose thread calls `rodata` and then enters `main` (`setupStart`,
 `Spike/Test/SetupStartSrc.lean`). The x86-64 twin of
 `Spike/Test/A64Hello1StartA.lean`.
@@ -13,7 +13,7 @@ whose thread calls `rodata` and then enters `main` (`setupStart`,
   is the loaded thread in `inv0` at the start's pair `⟨th0.term, th0.env, none⟩`.
 - `hello1_correctKL'`: `hello1_correctKL` at such a start, with `hμ`
   discharged too (`hello1_hμ`, the take site's label `labT siteL`).
-- `hello1_correctKLS`: `hello1_correctKL'` at `setupStart P.cap meW`, every start
+- `hello1_correctKLS`: `hello1_correctKL'` at `setupStart meW`, every start
   a `setupStart P.cap` (`srcSafeS_of_accepted2`'s `hinit`).
 
 Where x86-64 differs from AArch64: the parse equation is `cellsOf` with the
@@ -147,19 +147,19 @@ theorem hello1_correctKL' {P : SrcSem.SrcParams} {p : Prog} {B : Budget} (hB : B
     (hello1_hG0 hpa hd Fix) (hello1_hGpl hFix) hP hinit hs hrd h1 h0 (hello1_hμ hpa) hW0 hW1 hab0 hsafe
 
 /-- The start before the setup block has `StartOk` at its one thread. -/
-theorem startOk_setupStart (cap : Nat) (meW : TermRun.Word) :
-    StartOk (Scc.Sem.SrcSem.setupStart cap meW)
+theorem startOk_setupStart {b : Nat} (meW : TermRun.Word) :
+    StartOk (Scc.Sem.SrcSem.setupStart meW b)
       { term := Scc.Sem.SrcSem.setupTerm, env := [("me", .ptr .pub .void, [meW]), ("u", .unit, [])] } :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 open Spike.Lib.X64.Flow.Hello1.Inst in
 open Spike.Test.X64Hello1Load in
 /-- **`hello1.w` is correct on x86-64 from the start before the setup
-block** (`hello1_correctKL'` at `setupStart P.cap meW`, `startOk_setupStart`):
+block** (`hello1_correctKL'` at `setupStart meW`, `startOk_setupStart`):
 `hst` is the loaded thread in `inv0` at `setupTerm`'s pair. `_hinitC` (every
 start is a `setupStart P.cap`, unused here) is the form the source safety
 `srcSafeS_of_accepted2` takes, so an instantiation discharges `hsafe` from it. -/
-theorem hello1_correctKLS {P : SrcSem.SrcParams} {p : Prog} {B : Budget} (hB : B.cells = ar.cells)
+theorem hello1_correctKLS {b : Nat} {P : SrcSem.SrcParams} {p : Prog} {B : Budget} (hB : B.cells = ar.cells)
     {rd : TermRun.Word → Prop} {Fix : List (Nat × Val)} {lsize : Lsize} {rS : Range}
     {W0 inv0 : FragS isa} {W1 inv1 : WeakMem.AllocLabel → Nat → Nat → FragS isa} {Dt Ab : State → Prop}
     {meW : TermRun.Word}
@@ -170,8 +170,8 @@ theorem hello1_correctKLS {P : SrcSem.SrcParams} {p : Prog} {B : Budget} (hB : B
     -- the value invariant's fixed words
     (hFix : ∀ a w, (a, w) ∈ Fix → a < 2 ^ 64 ∧ ¬ hello1Λ.heap.contains a ∧ ¬ hello1Λ.data.contains a)
     -- the source parameters at the setup start
-    (hP : P.hooks = SrcSem.SrcHooks.none) (hinit : P.init (Scc.Sem.SrcSem.setupStart P.cap meW))
-    (_hinitC : ∀ c, P.init c → ∃ meW, c = Scc.Sem.SrcSem.setupStart P.cap meW)
+    (hP : P.hooks = SrcSem.SrcHooks.none) (hinit : P.init (Scc.Sem.SrcSem.setupStart meW b))
+    (_hinitC : ∀ c, P.init c → ∃ meW, c = Scc.Sem.SrcSem.setupStart meW b)
     (hrd : ∀ w, rd w)
     -- the producer: the post-allocation family, the pre-allocation segment, the per-pair facts
     (h1 : ∀ l b n, hello1Λ.static l = none → AllocLand ar.heap ar.cells b n →
@@ -192,7 +192,7 @@ theorem hello1_correctKLS {P : SrcSem.SrcParams} {p : Prog} {B : Budget} (hB : B
     -- the source
     (hsafe : SrcSafeS P p (Ih lsize inv0 inv1)) :
     Correct T (SrcSem.source P p) hello1Λ B hello1Asm :=
-  hello1_correctKL' hB hpa hd hst hFix hP hinit (startOk_setupStart P.cap meW) hrd h1 h0 hW0 hW1 hab0 hsafe
+  hello1_correctKL' hB hpa hd hst hFix hP hinit (startOk_setupStart meW) hrd h1 h0 hW0 hW1 hab0 hsafe
 
 -- No axioms beyond Lean's.
 /--

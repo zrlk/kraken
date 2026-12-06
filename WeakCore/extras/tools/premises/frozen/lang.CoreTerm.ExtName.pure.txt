@@ -1,3 +1,4 @@
+CoreLang.Idx : Type
 CoreLang.Mo : Type
 CoreLang.RegAcc : Type
 CoreLang.Wd : Type
@@ -7,4 +8,9 @@ CoreTerm.ExtName.pure : CoreTerm.ExtName → Bool
   match x with
   | CoreTerm.ExtName.mmioR w CoreLang.RegAcc.ro mo => true
   | CoreTerm.ExtName.regAt n w acc stride taken k => true
+  | CoreTerm.ExtName.mmioRD d w CoreLang.RegAcc.ro mo => true
+  | CoreTerm.ExtName.regAtD d n w acc stride taken k => true
+  | CoreTerm.ExtName.winReadAtD d a al wr mw w CoreLang.RegAcc.ro mo => true
+  | CoreTerm.ExtName.winReadS d a al wr mw w CoreLang.RegAcc.ro mo => true
+  | CoreTerm.ExtName.mmioRS d w CoreLang.RegAcc.ro mo => true
   | x => false

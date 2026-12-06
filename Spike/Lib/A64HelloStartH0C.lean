@@ -20,6 +20,8 @@ import Spike.Lib.A64HelloHabCtl
 import Spike.Lib.A64HelloStartH0G
 import Spike.Lib.A64WakeAbOffW
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.StartH0C
 
 variable {asm : String}
@@ -65,7 +67,7 @@ set_option hygiene false in
 /-- The memory side at the start's labels, the entry's marks. -/
 local notation "MSf" => fun fs => Spike.Lib.A64ConsumerA.msOfA (Ly).Λ
   ((Scc.Sem.A64.target (Scc.Sem.A64.kernel 2) E).marks asm (Ly).Λ) rd G own
-  (Spike.Lib.WakeOD.arW hpw i) I (L0T (Ly).Λ) ls fs
+  (Spike.Lib.WakeOD.arW hpw i) I (L0T lbs (Ly).Λ) ls fs
 
 set_option hygiene false in
 /-- `wc_main`'s entry invariant below the call of `wc_main` at the caller's state `σC`. -/
@@ -82,12 +84,12 @@ theorem hello_hab_closed {E : Scc.Sem.Entry} {rd : TermRun.Word → Prop} {G : L
     (hhp : textProgram asm = .ok SccCode.helloProg)
     (hlo0 : Λ0.code.lo = lo)
     /- named premise: the controls' facts at `wXH .abort` -/
-    (hhabctl : ∀ v m0 σC σ1, HabCtlH ((MSf) []) (Ly).lab helloSrc (Ly).Λ (L0T (Ly).Λ) (Spike.Lib.WakeOD.arW hpw i)
+    (hhabctl : ∀ v m0 σC σ1, HabCtlH ((MSf) []) (Ly).lab helloSrc (Ly).Λ (L0T lbs (Ly).Λ) (Spike.Lib.WakeOD.arW hpw i)
       [] ((JC) v m0 σC σ1)) :
     SegWS (WS (Ly) (Spike.Lib.A64.Rt.Reserve.ntA (Ly).lab) (Spike.Lib.WakeOD.arW hpw i) helloSrc DtW
-        (Spike.Lib.A64.HelloPh.ClH (Ly)) Ctx (L0T (Ly).Λ) (ls0T ls0) frM
+        (Spike.Lib.A64.HelloPh.ClH (Ly)) Ctx (L0T lbs (Ly).Λ) (ls0T lbs ls0) frM
         (X0WH (Ly) ((Ly).lab Spike.Lib.A64.Flow.Ret0.StackTake.siteL)))
-      (Spike.Lib.A64.PhRec.K (Ly) RS) helloSrc (L0T (Ly).Λ) (MSf)
+      (Spike.Lib.A64.PhRec.K (Ly) RS) helloSrc (L0T lbs (Ly).Λ) (MSf)
       (Frag.at (fun s c => ∃ v m0 σC m1 σ1,
         At (Ly).exe (Ly).endPc (wcR (swR v (-helloLsw) 0) helloD)
           (wcF (swR v (-helloLsw) 0) helloD (FS (Ly) RS helloLsw 0#64 v) m1 σ1)

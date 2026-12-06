@@ -1,0 +1,4 @@
+CoreLang.Mo : Type
+  | CoreLang.Mo.plain : CoreLang.Mo
+  | CoreLang.Mo.rel : CoreLang.Mo
+  | CoreLang.Mo.acq : CoreLang.Mo

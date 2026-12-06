@@ -71,7 +71,7 @@ def render (src : String) (d : Diag) : String :=
 def kids : Expr → List Expr
   | .let_ _ _ e | .split _ _ _ e | .unpack _ _ _ e | .unpackT _ _ _ e | .region _ _ _ _ e
   | .openPub _ _ _ _ e => [e]
-  | .case _ _ e1 _ e2 | .ifnull _ e1 _ e2 | .parity _ _ e1 e2 | .ifeq _ _ e1 e2
+  | .case _ _ e1 _ e2 | .ifnull _ e1 _ e2 | .parity _ _ e1 e2 | .ifeq _ _ e1 e2 | .iflt _ _ _ e1 e2
   | .cas _ _ _ _ _ _ e1 e2 | .casp _ _ _ _ _ _ _ _ e1 e2 => [e1, e2]
   | .ret _ | .tail .. => []
 
@@ -111,6 +111,7 @@ def retSites (blocks : List String) : Expr → List Nat → List (List Nat × St
   | .let_ _ _ e, path | .split _ _ _ e, path | .unpack _ _ _ e, path | .unpackT _ _ _ e, path
   | .region _ _ _ _ e, path | .openPub _ _ _ _ e, path => retSites blocks e (path ++ [0])
   | .case _ _ e1 _ e2, path | .ifnull _ e1 _ e2, path | .parity _ _ e1 e2, path | .ifeq _ _ e1 e2, path
+  | .iflt _ _ _ e1 e2, path
   | .cas _ _ _ _ _ _ e1 e2, path | .casp _ _ _ _ _ _ _ _ e1 e2, path =>
       retSites blocks e1 (path ++ [0]) ++ retSites blocks e2 (path ++ [1])
   | _, _ => []
@@ -127,7 +128,7 @@ def diagnose (file src : String) (env : Env := {}) : List Diag :=
   let r := parseUnitAll src env
   let sp := r.spans.toList
   let parseDs := r.errs.map fun e =>
-    { file, msg := e.msg, at_ := { line := e.line, col := e.col, eline := e.line, ecol := e.col + 1 } : Diag }
+    { file, msg := mapBack r.renAt e.msg, at_ := { line := e.line, col := e.col, eline := e.line, ecol := e.col + 1 } : Diag }
   let own := elabProg r.unit.decls
   let p := env.lib.reverse ++ own
   let blocks := p.map (·.name)
@@ -139,7 +140,38 @@ def diagnose (file src : String) (env : Env := {}) : List Diag :=
         let rng := match spanOf sp d.name path with
           | some s => Rng.ofSpan s
           | none => { line := 1, col := 1, eline := 1, ecol := 2 }
-        some { file, block := some d.name, msg := m, at_ := rng }
+        some { file, block := some d.name, msg := mapBack r.renAt m, at_ := rng }
+  let lintDs := own.flatMap fun d =>
+    (retSites blocks d.body []).filterMap fun (path, f) =>
+      (spanOf sp d.name (path ++ [0])).map fun s =>
+        { file, severity := "warning", block := some d.name,
+          msg := s!"`ret {f}(…)` returns after a call (a stack frame per call): did you mean `tail {f}(args)`?",
+          at_ := Rng.ofSpan s,
+          notes := ((spanAt sp d.name path).map fun c => Rng.ofSpan c ("suggested: tail " ++ slice c)).toList }
+  parseDs ++ checkDs ++ lintDs
+
+/-- `diagnose` on a unit already parsed in `env` (`USyntax.parseFileM`'s `r`): the same diagnostics, in
+the same order, without parsing again. -/
+def diagnoseR (file src : String) (r : UParsed) (env : Env := {}) : List Diag :=
+  let lines := (src.splitOn "\n").toArray
+  let slice (c : Span) : String :=
+    if c.line == c.eline then String.ofList (((lines[c.line - 1]?.getD "").toList.drop (c.col - 1)).take (c.ecol - c.col))
+    else "…"
+  let sp := r.spans.toList
+  let parseDs := r.errs.map fun e =>
+    { file, msg := mapBack r.renAt e.msg, at_ := { line := e.line, col := e.col, eline := e.line, ecol := e.col + 1 } : Diag }
+  let own := elabProg r.unit.decls
+  let p := env.lib.reverse ++ own
+  let blocks := p.map (·.name)
+  let checkDs := own.filterMap fun d =>
+    match checkDecl p d with
+    | .ok _ => none
+    | .error m =>
+        let path := (locate p (Scope.start d) d.body).getD []
+        let rng := match spanOf sp d.name path with
+          | some s => Rng.ofSpan s
+          | none => { line := 1, col := 1, eline := 1, ecol := 2 }
+        some { file, block := some d.name, msg := mapBack r.renAt m, at_ := rng }
   let lintDs := own.flatMap fun d =>
     (retSites blocks d.body []).filterMap fun (path, f) =>
       (spanOf sp d.name (path ++ [0])).map fun s =>

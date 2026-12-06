@@ -19,10 +19,10 @@ state exact.
   memory and kernel state arbitrary, resp. exact for the take):
   - `sg_rtSigaction`: `rt_sigaction(SIGPIPE, scc_rt_sigign, NULL, 8)` in
     `scc_rt_start` (cell 18) returns 0;
-  - `sg_take`: the take site (cell 504) takes `⟨72022848, 16384⟩`, the
+  - `sg_take`: the take site (cell 504) takes `⟨72024432, 16384⟩`, the
     first 16 KiB of the stack pool, fresh because no range is held and every
     shared write so far lies below the pool;
-  - `sg_archSetFs`: `arch_prctl(ARCH_SET_FS, 71859016)` (cell 32) sets
+  - `sg_archSetFs`: `arch_prctl(ARCH_SET_FS, 71860600)` (cell 32) sets
     `%fs` to the pinned TCB and returns 0.
 -/
 import Spike.Lib.X64FwdSeg
@@ -171,10 +171,10 @@ theorem ret_mk {R R' : Reg64s} {F : StatusFlags} {D : DataMem} {pc : Nat} {d : D
 
 /-- Registers at `rt_sigaction` (step 13 of the run). -/
 def Rsig : Reg64s :=
-  { rax := 13, rsi := 4225552, rdi := 13, rsp := 140737488351184, rbp := 140737488351216, r10 := 8 }
+  { rax := 13, rsi := 4227136, rdi := 13, rsp := 140737488351184, rbp := 140737488351216, r10 := 8 }
 /-- Registers after it: `%rax := 0`, `%rcx :=` the next pc, `%r11 := RFLAGS` (0). -/
 def Rsig' : Reg64s :=
-  { rcx := 4198464, rsi := 4225552, rdi := 13, rsp := 140737488351184, rbp := 140737488351216, r10 := 8 }
+  { rcx := 4198464, rsi := 4227136, rdi := 13, rsp := 140737488351184, rbp := 140737488351216, r10 := 8 }
 /-- The flags there (all clear). -/
 def Fsig : StatusFlags := ⟨false, false, false, false, false, false⟩
 
@@ -190,56 +190,56 @@ theorem sg_rtSigaction (D : DataMem) (M : Memory) (X : Kernel.KState) :
 
 /-- Registers at `arch_prctl` (step 242 of the run). -/
 def Rfs : Reg64s :=
-  { rax := 158, rcx := 71859016, rsi := 71859016, rdi := 4098, rsp := 140737488351184, rbp := 140737488351216,
+  { rax := 158, rcx := 71860600, rsi := 71860600, rdi := 4098, rsp := 140737488351184, rbp := 140737488351216,
     r10 := 8 }
 /-- `Rfs` with `%fs` the TCB. -/
-def RfsT : Reg64s := { Rfs with fsBase := UInt64.ofNat 71859016 }
+def RfsT : Reg64s := { Rfs with fsBase := UInt64.ofNat 71860600 }
 /-- Registers after it: `%fs` the TCB, `%rax := 0`, `%rcx :=` the next pc, `%r11 := RFLAGS` (0). -/
 def Rfs' : Reg64s :=
-  { rcx := 4198520, rsi := 71859016, rdi := 4098, rsp := 140737488351184, rbp := 140737488351216, r10 := 8,
-    fsBase := 71859016 }
+  { rcx := 4198520, rsi := 71860600, rdi := 4098, rsp := 140737488351184, rbp := 140737488351216, r10 := 8,
+    fsBase := 71860600 }
 /-- The flags there (all clear). -/
 def Ffs : StatusFlags := ⟨false, false, false, false, false, false⟩
 
 set_option maxRecDepth 100000 in
-/-- **`arch_prctl(ARCH_SET_FS, 71859016)` sets `%fs` to the pinned TCB and
+/-- **`arch_prctl(ARCH_SET_FS, 71860600)` sets `%fs` to the pinned TCB and
 returns 0** (cell 32, `scc_rt_start`): any private memory, shared memory and
 kernel state. -/
 theorem sg_archSetFs (D : DataMem) (M : Memory) (X : Kernel.KState) :
     Sg (· = mk Rfs Ffs D 4198518) M X (· = mk Rfs' Ffs D 4198520) M X := by
-  refine segP_archSetFs 71859016 fun s hs => ?_
+  refine segP_archSetFs 71860600 fun s hs => ?_
   subst hs
   have hc := cellM 32 4198518 rfl rfl (by decide +kernel) Rfs Ffs D
   refine ⟨atSyscall_of_cellAt hc, rfl, ?_⟩
-  rw [show abi.setTp (mk Rfs Ffs D 4198518) 71859016 = mk RfsT Ffs D 4198518 from rfl]
+  rw [show abi.setTp (mk Rfs Ffs D 4198518) 71860600 = mk RfsT Ffs D 4198518 from rfl]
   exact ret_mk (cellM 32 4198518 rfl rfl (by decide +kernel) RfsT Ffs D) (by decide)
 
 /-- Registers at the take (step 202 of the run): base `%rdi`, size `%rsi`. -/
 def Rtk : Reg64s :=
-  { rax := 72022848, rsi := 16384, rdi := 72022848, rsp := 140737488350928, rbp := 140737488351120, r10 := 8 }
+  { rax := 72024432, rsi := 16384, rdi := 72024432, rsp := 140737488350928, rbp := 140737488351120, r10 := 8 }
 /-- The flags there (all clear). -/
 def Ftk : StatusFlags := ⟨false, false, false, false, false, false⟩
 /-- The range taken: the first 16 KiB of the stack pool. -/
-def rTk : Range := ⟨72022848, 16384⟩
+def rTk : Range := ⟨72024432, 16384⟩
 /-- The kernel state after the take. -/
 def X1 : Kernel.KState := { X0 with held := (0, rTk) :: X0.held, pmem := Kernel.eraseRange X0.pmem rTk }
 
-theorem ov_below {lo n : Nat} (h : lo + n ≤ 72022848) : Kernel.overlaps rTk lo n = false := by
-  show (decide (lo < 72022848 + 16384) && decide (72022848 < lo + n)) = false
-  rw [decide_eq_false (show ¬ 72022848 < lo + n by omega), Bool.and_false]
+theorem ov_below {lo n : Nat} (h : lo + n ≤ 72024432) : Kernel.overlaps rTk lo n = false := by
+  show (decide (lo < 72024432 + 16384) && decide (72024432 < lo + n)) = false
+  rw [decide_eq_false (show ¬ 72024432 < lo + n by omega), Bool.and_false]
 
-theorem init_below : mem0.all (fun p => p.1.addr.toNat + Kernel.locBytes p.1 ≤ 72022848) = true := by decide +kernel
+theorem init_below : mem0.all (fun p => p.1.addr.toNat + Kernel.locBytes p.1 ≤ 72024432) = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 /-- **The take** (cell 504, the take site in `scc_rt_stack_take`): from the
 initial kernel state, at any shared memory with the initial words and every
-write below the stack pool, `⟨72022848, 16384⟩` is taken; the private memory
+write below the stack pool, `⟨72024432, 16384⟩` is taken; the private memory
 gets the pool's (never held, so zero) bytes there. -/
 theorem sg_take (hparse : Parse) (D : DataMem) (M : Memory) (hi : M.init = mem0)
-    (hm : M.msgs.all (fun m => m.loc.addr.toNat + Kernel.locBytes m.loc ≤ 72022848) = true) :
+    (hm : M.msgs.all (fun m => m.loc.addr.toNat + Kernel.locBytes m.loc ≤ 72024432) = true) :
     Sg (· = mk Rtk Ftk D 4200314) M X0 (· = mk Rtk Ftk (Kernel.copyRange ∅ D rTk) 4200315) M X1 := by
   refine segP_take rTk (fun c hcm hcx => ?_) fun s hs => ?_
-  · have h1 : ∀ l : List (Loc × Val), l.all (fun p => p.1.addr.toNat + Kernel.locBytes p.1 ≤ 72022848) = true →
+  · have h1 : ∀ l : List (Loc × Val), l.all (fun p => p.1.addr.toNat + Kernel.locBytes p.1 ≤ 72024432) = true →
         l.all (fun p => !Kernel.overlaps rTk p.1.addr.toNat (Kernel.locBytes p.1)) = true := by
       intro l hl
       simp only [List.all_eq_true, decide_eq_true_eq] at hl ⊢

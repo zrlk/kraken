@@ -386,6 +386,7 @@ def fnMapsWK (t : FnTags) (items : List Item) (live : Array (List Int)) :
   let gm ← match grow with
     | some (a, z, _) => do
       let sl ← callRoots t (a + z)
+      growOk t sl
       pure [{ pt := ⟨.call, a + z⟩, roots := sl : RootMap }]
     | none => pure []
   pure (pre ++ ms.flatten ++ gm)
@@ -927,6 +928,7 @@ def fnMapsWE (t : FnTags) (items : List Item) (live : Array (List Int)) :
   let gm ← match grow with
     | some (a, z, _) => do
       let sl ← callRoots t (a + z)
+      growOk t sl
       pure [{ pt := ⟨.call, a + z⟩, roots := sl : RootMap }]
     | none => pure []
   pure (pre ++ ms.flatten ++ gm)

@@ -190,6 +190,7 @@ theorem load_rdC {p : Prog} {g : G} {ρ : Nat → Nat} {η : TEnv} {σs : List T
   cases hop with
   | loadOwn hp _ hc haf hbind => exact own hp hc haf (bind_opaqueOK hbind)
   | loadPub hp _ hc haf _ hbind => exact own hp hc haf (bind_opaqueOK hbind)
+  | loadDev hp _ hc haf _ hbind => exact own hp hc haf (bind_opaqueOK hbind)
   -- (torn option iii) a region-cell load, held or torn: `ruleA` gives an opaqueOK, arrFree,
   -- non-affine adapted payload (`hra`); `adapt r u = u` (`hadL`)
   | loadRgn hp hnw hc | loadCap hp hnw hc | loadTorn hp hnw hc =>
@@ -332,6 +333,10 @@ theorem op_rdC {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh} {�
     have hf : b.label = _ := hrd
     rw [hf]; exact (hm.2.2.2.1.1 _ (Nat.le_refl _)).1
   case newBuf n τ =>
+    refine .inr (.inr (.inr ?_))
+    have hf : b.label = _ := hrd
+    rw [hf]; exact (hm.2.2.2.1.1 _ (Nat.le_refl _)).1
+  case devNew hd len τ =>
     refine .inr (.inr (.inr ?_))
     have hf : b.label = _ := hrd
     rw [hf]; exact (hm.2.2.2.1.1 _ (Nat.le_refl _)).1

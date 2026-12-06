@@ -24,6 +24,8 @@ import Spike.Lib.X64HelloWorkerRRC
 import Spike.Lib.X64HelloWorkerSideX
 import Spike.Lib.X64HelloWorkerFields
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloWorkerRR
 
 open CoreLang CoreTerm
@@ -91,12 +93,13 @@ theorem helloDR_X : ∀ w s c fs, (helloDR exe endPc SR lbl ms P Z X hK hseg cw 
   ((Classical.choose_spec (X64HelloWorkerSideX.wi_existsHX (exe := exe) (endPc := endPc) (hK w)
     (hseg w))).2.1 s c fs h).2.2.2
 
+variable (lbs) in
 /-- **The instance's relation at `helloDR`** (`helloQ`'s data, main side
 `M`, the target store point `passT`). -/
 noncomputable abbrev QIR (arch : WeakMem.Arch) (R1 : Cfg → TermRun.Cfg → Prop) (cT : ι → Loc)
     (cS : ι → WeakMem.Address) (pT : ι → Loc) (Pa : ι → Inv2Params isa) (G : ι → Loc → Val → Prop)
     (passT : State → Prop) (M : X64WakeM0.MSide ι) (r0 r1 : ι → Range) : WakeRel :=
-  helloQ arch R1 ι SR cT cS pT Pa G passT M (helloDR exe endPc SR lbl ms P Z X hK hseg cw bufL nB mB) r0 r1
+  helloQ lbs arch R1 ι SR cT cS pT Pa G passT M (helloDR exe endPc SR lbl ms P Z X hK hseg cw bufL nB mB) r0 r1
 
 end Side
 
@@ -121,10 +124,10 @@ theorem hC_IR [Kraken.Executable.ValidLayout exe] {kp : Nat} {μ : Marks} {Λ : 
     (hμ : μ.site .take = some ((_root_.Executable.labels exe).label Scc.Lower.Names.takeSite).toBitVec.toNat ∧
       μ.site .release = some ((_root_.Executable.labels exe).label Scc.Lower.Names.releaseSite).toBitVec.toNat)
     (cwv : ∀ w, (cw w).val = .loc (cS w) 0)
-    (pass : X64HelloW1.PassH (helloDR exe endPc SR lbl ms P Z X hK hseg cw bufL nB mB) passT)
+    (pass : X64HelloW1.PassH lbs (helloDR exe endPc SR lbl ms P Z X hK hseg cw bufL nB mB) passT)
     (hcov1 : ∀ w s fs L v, (L, v) ∈ (ms w fs).own s → (Pa w).cov 1 L)
     (hdisj : ∀ w s0 s fs L v v', (L, v) ∈ (M.ms w).own s0 → (L, v') ∈ (ms w fs).own s → False) :
-    WCompatH (QIR exe endPc SR lbl ms P Z X hK hseg cw bufL nB mB arch R1 cT cS pT Pa G passT M r0 r1)
+    WCompatH lbs (QIR lbs exe endPc SR lbl ms P Z X hK hseg cw bufL nB mB arch R1 cT cS pT Pa G passT M r0 r1)
       (helloDR exe endPc SR lbl ms P Z X hK hseg cw bufL nB mB) μ Λ arch (AbW exe) where
   pt1 := rfl
   C _ := rfl

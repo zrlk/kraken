@@ -1,0 +1,17 @@
+TermRun.St : Type
+TermRun.St.nalloc : TermRun.St → Nat
+TermRun.St.promises : TermRun.St → List WeakMem.Ts
+TermRun.St.undefs : TermRun.St → Nat
+TermRun.St.vs : TermRun.St → WeakMem.VState
+TermRun.TTh : Type
+TermRun.TTh.env : TermRun.TTh → TermRun.Env
+TermRun.TTh.permit : TermRun.TTh → Option WeakMem.Ts
+TermRun.TTh.stack : TermRun.TTh → List TermRun.Frame
+TermRun.TTh.term : TermRun.TTh → CoreTerm.Expr
+TermRun.TTh.tidLbl : TermRun.TTh → Option WeakMem.AllocLabel
+TermRun.TTh.tys : TermRun.TTh → List (WeakMem.AllocLabel × CoreLang.Ty × Bool)
+TermRun.TTh.σs : TermRun.TTh → List CoreLang.Ty
+TermRun.withS : TermRun.TTh → TermRun.St → TermRun.TTh
+  := fun th s =>
+  { term := th.term, env := th.env, σs := th.σs, stack := th.stack, vs := s.vs, promises := s.promises,
+    nalloc := s.nalloc, undefs := s.undefs, tidLbl := th.tidLbl, permit := th.permit, tys := th.tys }

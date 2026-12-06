@@ -101,7 +101,7 @@ structure MainWcP (W : Frag isaLSE2) (K : State → State → Prop) (p : Prog) (
   hlim : ∀ σ c, Jr σ c → LimOk ms F exe endPc (tcbA σ.regs 8) (σ.regs.SP.toBitVec - (144 : Int64).toBitVec)
   hloc : ∀ σ c, Jr σ c → ∃ c', LocalRun p c c' ∧ Jr1 σ c'
   hq : ∀ σ c, Jr1 σ c → ∃ q : Call, q.OKB ms (_root_.Executable.labels exe).label ∧ q.c0 = c ∧
-    q.h = 256#64 ∧ q.k = 1#64 ∧ q.u ms = 2#64
+    q.h = 263#64 ∧ q.k = 1#64 ∧ q.u ms = 2#64
   hbox : ∀ q : AGB ms (_root_.Executable.labels exe).label, (∃ σ, Jr1 σ q.1.c0) → BoxW lbl q.1
   hcell0 : ∀ q : AGB ms (_root_.Executable.labels exe).label, (∃ σ, Jr1 σ q.1.c0) → ∀ o : Nat, ms.lo o →
     o + ms.units 1 q.1.τ ≤ ms.cells →
@@ -235,7 +235,7 @@ theorem hello_start_wc_segW (hΛ : L.Λ.abortLbl = Scc.Cert.Link.abortName)
       ms (mRdJ0 (mNC L.lab (JS L k0 c0)).J σC) (J1 σC))
     (hloc : ∀ σC σ c, mRdJ0 (mNC L.lab (JS L k0 c0)).J σC σ c → ∃ c', Spike.Lib.LocalRun pS c c' ∧ J1 σC σ c')
     (hq : ∀ σC σ c, J1 σC σ c → ∃ q : Call, q.OK ms L.lab ∧ q.c0 = c ∧
-      q.h = 257#64 ∧ q.k = 2#64 ∧ q.u ms = 3#64)
+      q.h = 271#64 ∧ q.k = 2#64 ∧ q.u ms = 3#64)
     {D : Int} (hD : 304 ≤ D) (hD16 : D % 16 = 0) (hLD : 80 + D ≤ Lsw) {t : UInt64}
     {Jp Jp' Jx1 J2 J2' J3 J4 J5 Jr Jr1 : BitVec 64 → MachineData → FAS → FAS → Ctl → Prop}
     (hJp : ∀ v m0 σC (q : AG ms L.lab) l b w σx σ c0 c, (Ea ms q.1 l b w).J σx c →

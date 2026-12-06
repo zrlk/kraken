@@ -1,0 +1,6 @@
+CoreLang.Idx : Type
+CoreTerm.Cx : Type
+CoreTerm.Cx.eqI : CoreTerm.Cx → CoreLang.Idx → CoreLang.Idx → Bool
+CoreTerm.Cx.sealedR : CoreTerm.Cx → CoreLang.Idx → Bool
+  := fun cx r => !cx.unsealed.any fun x => cx.eqI r x
+CoreTerm.Cx.unsealed : CoreTerm.Cx → List CoreLang.Idx

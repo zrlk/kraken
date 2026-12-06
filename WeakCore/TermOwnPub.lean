@@ -167,8 +167,9 @@ theorem ownPub_thread (hb1 : AllocGT p k arch Sp Init MintOK c0)
   by_cases hold : Eg.pubd l
   · obtain ⟨hp1, hp2⟩ := h l hold
     have hE'p : E'.pfr l = Eg.pfr l := by
-      rcases Z.1.2.2.2.2.2.1 l with e | ⟨e, -⟩ | ⟨-, e, -⟩
+      rcases Z.1.2.2.2.2.2.1 l with e | ⟨e, -⟩ | ⟨-, e, -⟩ | ⟨-, -, e, -⟩
       · rw [e, hpfrE]
+      · rw [hpfrE] at e; exact absurd e hp1
       · rw [hpfrE] at e; exact absurd e hp1
       · rw [hpfrE] at e; exact absurd e hp1
     have hnf : ¬ FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc l := fun hf =>
@@ -194,7 +195,7 @@ theorem ownPub_thread (hb1 : AllocGT p k arch Sp Init MintOK c0)
     · exact absurd hl hold
     refine ⟨hpe, fun hs => ?_⟩
     -- `EFoot`: the new frontier is at an own cell of the stepper
-    rcases Z.1.2.2.2.2.2.1 l with e | ⟨-, F', -, -, -, hown, -⟩ | ⟨hf, -, e⟩
+    rcases Z.1.2.2.2.2.2.1 l with e | ⟨-, F', -, -, -, hown, -⟩ | ⟨hf, -, e⟩ | ⟨hf, hsn0, -, -, -, hown', -⟩
     · rw [e, hpfrE] at hpe; exact absurd hpn hpe
     · obtain ⟨cc, hcc, hcco⟩ := hown
       rw [hstoE] at hcc
@@ -206,7 +207,7 @@ theorem ownPub_thread (hb1 : AllocGT p k arch Sp Init MintOK c0)
       have hns : ¬ (CE η).seen l := fun hsn => by
         obtain ⟨f, hf, -⟩ := hm.2.2.2.2.1 l hsn
         rw [hpfrE] at hf; rw [hpn] at hf; cases hf
-      obtain ⟨hT', hH'⟩ := hSK l hse hns ⟨cc, by rw [hstoE]; exact hcc, by rw [hti]; exact hcco⟩
+      obtain ⟨hT', hH'⟩ := hSK l hse hns (.inl ⟨cc, by rw [hstoE]; exact hcc, by rw [hti]; exact hcco⟩)
       simp only [Res.add_apply] at hH'
       refine ⟨fun j thj hj => ?_, by omega⟩
       by_cases hji : j = i
@@ -231,6 +232,29 @@ theorem ownPub_thread (hb1 : AllocGT p k arch Sp Init MintOK c0)
             rw [hgs] at e'; cases e'; rw [hcco] at ho; cases ho; exact absurd rfl hji
         omega
     · rw [EgT_sto_fresh (g := gOf p k arch c i) (n := th.nalloc) (n' := r.2.2.nalloc) hf] at hs; exact absurd e hs
+    · -- (Dev) a fresh label published at creation: newly seen, so the stepper's key is gone
+      obtain ⟨hgs0, -, hTz⟩ := fresh_facts X hf
+      have hns : ¬ (CE η).seen l := fun hsn => by
+        obtain ⟨f, hf', -⟩ := hm.2.2.2.2.1 l hsn
+        rw [hpfrE] at hf'; rw [hpn] at hf'; cases hf'
+      obtain ⟨hT', hH'⟩ := hSK l hse hns (.inr ⟨hsn0, hown'⟩)
+      simp only [Res.add_apply] at hH'
+      refine ⟨fun j thj hj => ?_, by omega⟩
+      by_cases hji : j = i
+      · subst hji
+        rw [upd_self, upd_self, Res.add_apply]
+        omega
+      · rw [upd_other _ _ hji, upd_other _ _ hji, Res.add_apply]
+        have hj0 : c.ths[j]? = some thj := by rw [← X.ho j hji]; exact hj
+        have hT0 : Tot j (.own l) = 0 := hTz j (TermBal.lt_of_getq hj0)
+        have hP0 : HP j (.own l) = 0 := by
+          cases e : HP j (.own l) with
+          | zero => rfl
+          | succ n =>
+            obtain ⟨S0, -, -, -, hHP, -, -⟩ := X.inv.thr j thj hj0
+            obtain ⟨cl', e', -⟩ := OwnL_cut (MemHeldOn_ownL hHP (by rw [e]; exact Nat.succ_ne_zero n))
+            rw [hgs0] at e'; cases e'
+        omega
 
 /-- **`ownKeyOwn` across a promise step**: frames and Σ unchanged. -/
 theorem ownKeyOwn_prom {c : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db : Nat → Ts → Res} {j : Nat}

@@ -522,6 +522,7 @@ theorem affine_shiftI : ∀ (t : Ty) (c : Nat) (ke : KEnv),
   | iall t ih => intro c ke; simp only [Ty.shiftI, Ty.affineIn, ih]
   | iex t ih => intro c ke; simp only [Ty.shiftI, Ty.affineIn, ih]
   | refine t ψ ih => intro c ke; simp only [Ty.shiftI, Ty.affineIn, ih]
+  | opq o => intro c ke; simp only [Ty.shiftI, Ty.affineIn, Opq.copyable_mapI]
   | _ => intro c ke; simp only [Ty.shiftI, Ty.affineIn]
 
 theorem shared_shiftI : ∀ (t : Ty) (c : Nat) (ke : KEnv),
@@ -1046,6 +1047,8 @@ theorem shared_subst {keC : KEnv} {kd : List Kind} {σs : List Ty} (h : Adm keC 
       · simp only [substTs, Ty.sharedOKIn, ih ke₀ d hg.2, coupled_subst h t ke₀ d hg.1.1,
           noOwn_subst h t ke₀ d hg.1.2, Bool.and_self]
       · simp only [substTs, Ty.sharedOKIn, ih ke₀ d hg]
+      · simp only [substTs, Ty.sharedOKIn, ih ke₀ d hg.2, coupled_subst h t ke₀ d hg.1.1,
+          noOwn_subst h t ke₀ d hg.1.2, Bool.and_self]
   | ptrOpt μ t ih =>
       intro ke₀ d hg
       cases μ <;> simp only [Ty.sharedOKIn, Bool.and_eq_true] at hg
@@ -1053,6 +1056,8 @@ theorem shared_subst {keC : KEnv} {kd : List Kind} {σs : List Ty} (h : Adm keC 
       · simp only [substTs, Ty.sharedOKIn, ih ke₀ d hg.2, coupled_subst h t ke₀ d hg.1.1,
           noOwn_subst h t ke₀ d hg.1.2, Bool.and_self]
       · simp only [substTs, Ty.sharedOKIn, ih ke₀ d hg]
+      · simp only [substTs, Ty.sharedOKIn, ih ke₀ d hg.2, coupled_subst h t ke₀ d hg.1.1,
+          noOwn_subst h t ke₀ d hg.1.2, Bool.and_self]
   | loc μ t ih =>
       intro ke₀ d hg
       cases μ <;> simp only [Ty.sharedOKIn, Bool.and_eq_true] at hg
@@ -1060,6 +1065,8 @@ theorem shared_subst {keC : KEnv} {kd : List Kind} {σs : List Ty} (h : Adm keC 
       · simp only [substTs, Ty.sharedOKIn, ih ke₀ d hg.2, coupled_subst h t ke₀ d hg.1.1,
           noOwn_subst h t ke₀ d hg.1.2, Bool.and_self]
       · simp only [substTs, Ty.sharedOKIn, ih ke₀ d hg]
+      · simp only [substTs, Ty.sharedOKIn, ih ke₀ d hg.2, coupled_subst h t ke₀ d hg.1.1,
+          noOwn_subst h t ke₀ d hg.1.2, Bool.and_self]
   | mu t ih =>
       intro ke₀ d hg; simp only [Ty.sharedOKIn] at hg
       have := ih (none :: ke₀) d hg

@@ -1,0 +1,8 @@
+TermRun.Cfg : Type
+TermRun.Cfg.final : TermRun.Cfg → Bool
+  := fun c => c.ths.all fun th => TermRun.isDone th && th.promises.isEmpty
+TermRun.Cfg.ths : TermRun.Cfg → Array TermRun.TTh
+TermRun.TTh : Type
+TermRun.TTh.promises : TermRun.TTh → List WeakMem.Ts
+TermRun.isDone : TermRun.TTh → Bool
+WeakMem.Ts : Type

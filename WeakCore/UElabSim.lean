@@ -136,6 +136,13 @@ theorem focus_elab {k : Nat} {e : UExpr} {o : Op} {e' : UExpr} (hf : focus (.var
       simp only [focus, hp, Option.map_some, Option.some.injEq, Prod.mk.injEq] at hf
       obtain ⟨rfl, rfl⟩ := hf
       simp only [elabT, peelArgs_elab hp, lets_cons, getD_two _ (peelArgs_length hp)]
+  | iflt a b x lt ge =>
+    cases hp : peelArgs (.var (tmp k)) [a, b] with
+    | none => simp [focus, hp] at hf
+    | some r =>
+      simp only [focus, hp, Option.map_some, Option.some.injEq, Prod.mk.injEq] at hf
+      obtain ⟨rfl, rfl⟩ := hf
+      simp only [elabT, peelArgs_elab hp, lets_cons, getD_two _ (peelArgs_length hp)]
   | cas acq rel w e v t ok fail =>
     cases hp : peelArgs (.var (tmp k)) [w, e, v] with
     | none => simp [focus, hp] at hf
@@ -260,6 +267,14 @@ theorem focus_none_elab {k : Nat} {e : UExpr} (hf : focus (.var (tmp k)) e = non
       pickE_S0, elabT_wrap]
     rfl
   | ifeq a b yes no =>
+    have hp : peelArgs (.var (tmp k)) [a, b] = none := by
+      cases h : peelArgs (.var (tmp k)) [a, b] with
+      | none => rfl
+      | some _ => simp [focus, h] at hf
+    simp only [elabT, headLayer, ULayer.core, peelArgs_none hp, mapHead, List.map_cons, List.map_nil,
+      pickE_S0, pickE_S1]
+    rfl
+  | iflt a b x lt ge =>
     have hp : peelArgs (.var (tmp k)) [a, b] = none := by
       cases h : peelArgs (.var (tmp k)) [a, b] with
       | none => rfl
@@ -462,10 +477,10 @@ theorem tstep_elab {U : UProg} {g : G} (hg : g.p = elabProg U) (mem : Memory) (p
     rcases hf : evalAt th.env f with _ | ⟨tf, _ | ⟨w, _ | ⟨w', ws⟩⟩⟩ <;> try rfl
     simp only
     cases hw : w.val <;> try rfl
-    rename_i i
+    rename_i ca _
     simp only
     rw [hg, getElem_elabProg]
-    cases hd : U[i]? with
+    cases hd : U[ca.label]? with
     | none => rfl
     | some d =>
       simp only [Option.map_some]
@@ -578,7 +593,6 @@ theorem ustep_nil_iff {U : UProg} {g : G} (hg : g.p = elabProg U) (mem : Memory)
 @[simp] theorem toCoreCfg_mem (c : UCfg) : (toCoreCfg c).mem = c.mem := rfl
 @[simp] theorem toCoreCfg_pairs (c : UCfg) : (toCoreCfg c).pairs = c.pairs := rfl
 @[simp] theorem toCoreCfg_trace (c : UCfg) : (toCoreCfg c).trace = c.trace := rfl
-@[simp] theorem toCoreCfg_cap (c : UCfg) : (toCoreCfg c).cap = c.cap := rfl
 @[simp] theorem toCoreCfg_size (c : UCfg) : (toCoreCfg c).ths.size = c.ths.size := by simp [toCoreCfg]
 theorem toCoreCfg_get (c : UCfg) (i : Nat) : (toCoreCfg c).ths[i]? = c.ths[i]?.map toCoreTh := by
   simp [toCoreCfg]
@@ -704,6 +718,69 @@ theorem extSteps_elab (c : UCfg) (i : Nat) : extSteps (toCoreCfg c) i = (uExtSte
     | ret a => rfl
     | tail f is a ts => rfl
 
+/-! ### (Dev) Havoc moves on the image -/
+
+/-- (Dev) The core `cas` an image term starts with comes from a `cas` head layer; its continuations are the two U
+continuations' images. -/
+theorem layer_cas_inv {k : Nat} {t : UExpr} {acq rel : Bool} {w ea v : At} {tv : String} {ok fail : Expr}
+    (h : elabT k t = .cas acq rel w ea v tv ok fail) :
+    ∃ j okU failU, layer k t = .head (.cas acq rel w ea v tv S0 S1) [okU, failU] j ∧ ok = elabT j okU ∧
+      fail = elabT j failU := by
+  rw [elab_layer] at h
+  cases hL : layer k t with
+  | letOp x o j e => rw [hL] at h; simp [ULayer.core] at h
+  | ret a => rw [hL] at h; simp [ULayer.core] at h
+  | tail f is a ts => rw [hL] at h; simp [ULayer.core] at h
+  | head hd conts j =>
+    rw [hL] at h
+    unfold layer at hL
+    split at hL
+    · simp at hL
+    · cases t <;> simp only [headLayer, ULayer.head.injEq, reduceCtorEq] at hL
+      case cas =>
+        obtain ⟨rfl, rfl, rfl⟩ := hL
+        simp only [ULayer.core, mapHead, List.map_cons, List.map_nil, pickE_S0, pickE_S1, Expr.cas.injEq] at h
+        obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := h
+        exact ⟨_, _, _, rfl, rfl, rfl⟩
+      all_goals (obtain ⟨rfl, rfl, rfl⟩ := hL; simp [ULayer.core, mapHead] at h)
+
+/-- (Dev) The shape of a havoc move: thread `i` moves to a continuation of the `let`/`cas` it is at, its environment
+gaining at most that head's binder; only its term, environment, view, promises, and memory change. -/
+theorem havocStep_shape {k : Promises.Knobs} {arch : Arch} {c d : Cfg} {i : Nat} {th : TTh}
+    (h : HavocStep k arch c i d) (hth : c.ths[i]? = some th) :
+    ∃ e env vs ps m, d = { c with mem := m, ths := c.ths.set! i { th with term := e, env := env, vs := vs, promises := ps } } ∧
+      (∀ y ∈ env, y.1 ∈ binders th.term ∨ y ∈ th.env) ∧
+      ((∃ x o, th.term = .let_ x o e) ∨ (∃ acq rel w ea v tv fail, th.term = .cas acq rel w ea v tv e fail) ∨
+       (∃ acq rel w ea v tv ok, th.term = .cas acq rel w ea v tv ok e)) := by
+  have cons : ∀ (x : String) (t : Ty) (ws : List Word) (env : Env) (B : List String), x ∈ B →
+      ∀ y ∈ (x, t, ws) :: env, y.1 ∈ B ∨ y ∈ env := by
+    intro x t ws env B hx y hy
+    rcases List.mem_cons.mp hy with rfl | hy
+    · exact .inl hx
+    · exact .inr hy
+  cases h with
+  | load h1 h2 =>
+    obtain rfl := Option.some.inj (hth.symm.trans h1)
+    exact ⟨_, _, _, _, _, rfl, cons _ _ _ _ _ (by simp [h2, binders]), .inl ⟨_, _, h2⟩⟩
+  | casEq h1 h2 =>
+    obtain rfl := Option.some.inj (hth.symm.trans h1)
+    exact ⟨_, _, _, _, _, rfl, cons _ _ _ _ _ (by simp [h2, binders]), .inr (.inl ⟨_, _, _, _, _, _, _, h2⟩)⟩
+  | casNe h1 h2 =>
+    obtain rfl := Option.some.inj (hth.symm.trans h1)
+    exact ⟨_, _, _, _, _, rfl, fun y hy => .inr hy, .inr (.inr ⟨_, _, _, _, _, _, _, h2⟩)⟩
+  | fetch h1 h2 =>
+    obtain rfl := Option.some.inj (hth.symm.trans h1)
+    exact ⟨_, _, _, _, _, rfl, cons _ _ _ _ _ (by simp [h2, binders]), .inl ⟨_, _, h2⟩⟩
+
+/-- (Dev) A havoc move's result read back: the image of the read-back configuration is the core result. -/
+theorem havoc_cfg_back {c : UCfg} {i : Nat} {th : UTTh} (m : Memory) (env : Env) (vs : VState) (ps : List Ts)
+    (eU : UExpr) (j : Nat) :
+    ({ toCoreCfg c with mem := m, ths := ((toCoreCfg c).ths.set! i
+        { toCoreTh th with term := elabT j eU, env := env, vs := vs, promises := ps }) } : Cfg) =
+      toCoreCfg { c with mem := m, ths := (c.ths.set! i
+        (backTh th { toCoreTh th with term := elabT j eU, env := env, vs := vs, promises := ps } eU j)) } := by
+  simp [toCoreCfg, toCoreTh, backTh, Array.set!]
+
 /-! ## §5 The lifts (T2, both directions) -/
 
 section Lifts
@@ -719,6 +796,38 @@ theorem mem_extSteps_elab {c : UCfg} {i : Nat} {d : Cfg} :
   rw [extSteps_elab, List.mem_map]
   exact ⟨fun ⟨c', h, e⟩ => ⟨c', h, e.symm⟩, fun ⟨c', h, e⟩ => ⟨c', h, e.symm⟩⟩
 
+/-- (Dev) `UHavocStep` → `HavocStep` on the images. -/
+theorem UHavocStep.toCore {i : Nat} {c c' : UCfg} (h : UHavocStep k arch c i c') :
+    HavocStep k arch (toCoreCfg c) i (toCoreCfg c') := by
+  cases h with
+  | mk m _ _ _ hh => exact hh
+
+/-- (Dev) A havoc move from an image ← a `UHavocStep` whose image it ends at. -/
+theorem UHavocStep.ofCore {i : Nat} {c : UCfg} {d : Cfg} (h : HavocStep k arch (toCoreCfg c) i d) :
+    ∃ c', UHavocStep k arch c i c' ∧ d = toCoreCfg c' := by
+  obtain ⟨th, hth⟩ : ∃ th, c.ths[i]? = some th := by
+    obtain ⟨T, -, -, -, -, -, hT, -⟩ := h.frame
+    rw [toCoreCfg_get] at hT
+    cases hc : c.ths[i]? with
+    | none => rw [hc] at hT; cases hT
+    | some th => exact ⟨th, rfl⟩
+  have hT : (toCoreCfg c).ths[i]? = some (toCoreTh th) := by rw [toCoreCfg_get, hth]; rfl
+  obtain ⟨e, env, vs, ps, m, rfl, -, hsh⟩ := havocStep_shape h hT
+  have hel : (toCoreTh th).term = elabT th.ctr th.term := rfl
+  rcases hsh with ⟨x, o, ht⟩ | ⟨acq, rel, w, ea, v, tv, fail, ht⟩ | ⟨acq, rel, w, ea, v, tv, ok, ht⟩
+  · obtain ⟨j, eU, hl, rfl⟩ := layer_let_inv (hel ▸ ht)
+    refine ⟨_, UHavocStep.mk (th' := backTh th { toCoreTh th with term := elabT j eU, env := env, vs := vs, promises := ps } eU j)
+      m hth rfl (.inl ⟨x, o, hl⟩) ?_, havoc_cfg_back m env vs ps eU j⟩
+    rw [← havoc_cfg_back]; exact h
+  · obtain ⟨j, okU, failU, hl, rfl, -⟩ := layer_cas_inv (hel ▸ ht)
+    refine ⟨_, UHavocStep.mk (th' := backTh th { toCoreTh th with term := elabT j okU, env := env, vs := vs, promises := ps } okU j)
+      m hth rfl (.inr ⟨_, _, hl, by simp [backTh]⟩) ?_, havoc_cfg_back m env vs ps okU j⟩
+    rw [← havoc_cfg_back]; exact h
+  · obtain ⟨j, okU, failU, hl, -, rfl⟩ := layer_cas_inv (hel ▸ ht)
+    refine ⟨_, UHavocStep.mk (th' := backTh th { toCoreTh th with term := elabT j failU, env := env, vs := vs, promises := ps } failU j)
+      m hth rfl (.inr ⟨_, _, hl, by simp [backTh]⟩) ?_, havoc_cfg_back m env vs ps failU j⟩
+    rw [← havoc_cfg_back]; exact h
+
 /-- `USolo` → `Solo` on the images. -/
 theorem USolo.toCore {i : Nat} {c c' : UCfg} (h : USolo U k arch i c c') :
     Solo (elabProg U) k arch i (toCoreCfg c) (toCoreCfg c') := by
@@ -729,6 +838,7 @@ theorem USolo.toCore {i : Nat} {c c' : UCfg} (h : USolo U k arch i c c') :
     refine Solo.prom a v w (by simpa using hw) ?_
     rw [promise_elab]; exact ih
   | ext h _ ih => exact Solo.ext (mem_extSteps_elab.mpr ⟨_, h, rfl⟩) ih
+  | havoc h _ ih => exact Solo.havoc h.toCore ih
 
 /-- `Solo` from an image ← a `USolo` whose image it ends at. -/
 theorem USolo.ofCore {i : Nat} {d d' : Cfg} (h : Solo (elabProg U) k arch i d d') :
@@ -752,6 +862,12 @@ theorem USolo.ofCore {i : Nat} {d d' : Cfg} (h : Solo (elabProg U) k arch i d d'
     obtain ⟨c1, h1, rfl⟩ := mem_extSteps_elab.mp h
     obtain ⟨c2, h2, rfl⟩ := ih c1 rfl
     exact ⟨c2, USolo.ext h1 h2, rfl⟩
+  | havoc h _ ih =>
+    intro c hc
+    subst hc
+    obtain ⟨c1, h1, rfl⟩ := UHavocStep.ofCore h
+    obtain ⟨c2, h2, rfl⟩ := ih c1 rfl
+    exact ⟨c2, USolo.havoc h1 h2, rfl⟩
 
 /-- **Certification is the same** on a configuration and its image. -/
 theorem uCertified_iff {c : UCfg} {i : Nat} :
@@ -770,6 +886,7 @@ theorem UStep.toCore {c c' : UCfg} (h : UStep U k arch c c') :
   | prom i a v w hi hw hc =>
     rw [← promise_elab]
     exact Step.prom i a v w (by simpa using hi) (by simpa using hw) (by rw [promise_elab]; exact uCertified_iff.mp hc)
+  | havoc i hi h hc => exact Step.havoc i (by simpa using hi) h.toCore (uCertified_iff.mp hc)
 
 theorem UStep.ofCore {c : UCfg} {d : Cfg} (h : Step (elabProg U) k arch (toCoreCfg c) d) :
     ∃ c', UStep U k arch c c' ∧ d = toCoreCfg c' := by
@@ -780,27 +897,31 @@ theorem UStep.ofCore {c : UCfg} {d : Cfg} (h : Step (elabProg U) k arch (toCoreC
   | prom i a v w hi hw hc =>
     refine ⟨uPromise c i a v w, UStep.prom i a v w (by simpa using hi) (by simpa using hw) ?_, promise_elab c i a v w⟩
     rw [uCertified_iff, ← promise_elab]; exact hc
+  | havoc i hi h hc =>
+    obtain ⟨c', h', rfl⟩ := UHavocStep.ofCore h
+    exact ⟨c', UStep.havoc i (by simpa using hi) h' (uCertified_iff.mpr hc), rfl⟩
 
-theorem USpawn.toCore {cap : Nat} {c c' : UCfg} (h : USpawn U k arch cap c c') :
-    Spawn (elabProg U) k arch cap (toCoreCfg c) (toCoreCfg c') := by
+theorem USpawn.toCore {c c' : UCfg} (h : USpawn U k arch c c') :
+    TrustedStep (elabProg U) k arch (toCoreCfg c) (toCoreCfg c') := by
   cases h with
-  | mk i x f a T ts j e th rt ws hth hl hp hcap hev =>
+  | mk i x f a T ts j e th rt ws hth hl hp hev =>
     rw [spawnCfg_elab]
-    refine Spawn.mk i x f a T ts (elabT j e) (toCoreTh th) rt ws (by rw [toCoreCfg_get, hth]; rfl) ?_ hp
-      (by simpa using hcap) hev
+    refine TrustedStep.ofSpawn i x f a T ts (elabT j e) (toCoreTh th) rt ws (by rw [toCoreCfg_get, hth]; rfl) ?_ hp
+      hev
     show elabT th.ctr th.term = _
     rw [elab_layer, hl]; rfl
-  | mkI i x f is a T ts j e th d rt ws hth hl hp hcap hfd hev =>
+  | mkI i x f is a T ts j e th d rt ws hth hl hp hfd hev =>
     rw [spawnCfgI_elab]
-    refine Spawn.mkI i x f is a T ts (elabT j e) (toCoreTh th) d rt ws (by rw [toCoreCfg_get, hth]; rfl) ?_ hp
-      (by simpa using hcap) hfd hev
+    refine TrustedStep.ofSpawnI i x f is a T ts (elabT j e) (toCoreTh th) d rt ws (by rw [toCoreCfg_get, hth]; rfl) ?_ hp
+      hfd hev
     show elabT th.ctr th.term = _
     rw [elab_layer, hl]; rfl
 
-theorem USpawn.ofCore {cap : Nat} {c : UCfg} {d : Cfg} (h : Spawn (elabProg U) k arch cap (toCoreCfg c) d) :
-    ∃ c', USpawn U k arch cap c c' ∧ d = toCoreCfg c' := by
-  cases h with
-  | mk i x f a T ts e th' rt ws hth hterm hp hcap hev =>
+theorem USpawn.ofCore {c : UCfg} {d : Cfg} (h : TrustedStep (elabProg U) k arch (toCoreCfg c) d) :
+    ∃ c', USpawn U k arch c c' ∧ d = toCoreCfg c' := by
+  rcases TermSpawnStep.TrustedStep.elim h with ⟨i, x, f, a, T, ts, e, th', rt, ws, hth, hterm, hp, hev, rfl⟩ |
+      ⟨i, x, f, is, a, T, ts, e, th', d, rt, ws, hth, hterm, hp, hfd, hev, rfl⟩
+  ·
     rw [toCoreCfg_get] at hth
     cases hc : c.ths[i]? with
     | none => rw [hc] at hth; simp at hth
@@ -809,9 +930,9 @@ theorem USpawn.ofCore {cap : Nat} {c : UCfg} {d : Cfg} (h : Spawn (elabProg U) k
       simp only [Option.map_some, Option.some.injEq] at hth
       subst hth
       obtain ⟨j, e', hl, rfl⟩ := layer_let_inv hterm
-      exact ⟨_, USpawn.mk i x f a T ts j e' th rt ws hc hl hp (by simpa using hcap) hev,
+      exact ⟨_, USpawn.mk i x f a T ts j e' th rt ws hc hl hp hev,
         (spawnCfg_elab c i th x e' j f ts T ws).symm⟩
-  | mkI i x f is a T ts e th' d rt ws hth hterm hp hcap hfd hev =>
+  ·
     rw [toCoreCfg_get] at hth
     cases hc : c.ths[i]? with
     | none => rw [hc] at hth; simp at hth
@@ -820,7 +941,7 @@ theorem USpawn.ofCore {cap : Nat} {c : UCfg} {d : Cfg} (h : Spawn (elabProg U) k
       simp only [Option.map_some, Option.some.injEq] at hth
       subst hth
       obtain ⟨j, e', hl, rfl⟩ := layer_let_inv hterm
-      exact ⟨_, USpawn.mkI i x f is a T ts j e' th d rt ws hc hl hp (by simpa using hcap) hfd hev,
+      exact ⟨_, USpawn.mkI i x f is a T ts j e' th d rt ws hc hl hp hfd hev,
         (spawnCfgI_elab c i th x e' j d ts ws).symm⟩
 
 theorem UExt.toCore {c c' : UCfg} (h : UExt U k arch c c') :
@@ -880,16 +1001,16 @@ theorem StepsGU.ofCore {SpU : UCfg → UCfg → Prop} {Sp : Cfg → Cfg → Prop
 /-- **T2, forward**: every UnElab run (machine, spawn and extern steps) is a core run of the
 elaborated program between the images — same memory, pairs, promises, thread count and trace
 (`toCoreCfg_mem`, `toCoreCfg_pairs`, `toCoreCfg_trace`, `toCoreCfg_size`), step for step. -/
-theorem T2_fwd {cap : Nat} {c0 c : UCfg} (h : StepsU U k arch cap c0 c) :
-    StepsE (elabProg U) k arch cap (toCoreCfg c0) (toCoreCfg c) :=
+theorem T2_fwd {c0 c : UCfg} (h : StepsU U k arch c0 c) :
+    StepsE (elabProg U) k arch (toCoreCfg c0) (toCoreCfg c) :=
   StepsGU.toCore (fun _ _ h => h.elim (fun h => Or.inl h.toCore) (fun h => Or.inr h.toCore)) h
 
 /-- **T2, backward**: every core run of the elaborated program from the image of a UnElab
 configuration is the image of a UnElab run.  (The form "`StepsE` between two images ↔ `StepsU`" with both ends
 images would need `toCoreCfg` injective, which it is not in general — the counter is invisible in the image; that
 is the optional [K2] isomorphism.) -/
-theorem T2_bwd {cap : Nat} {c0 : UCfg} {d : Cfg} (h : StepsE (elabProg U) k arch cap (toCoreCfg c0) d) :
-    ∃ c, StepsU U k arch cap c0 c ∧ d = toCoreCfg c :=
+theorem T2_bwd {c0 : UCfg} {d : Cfg} (h : StepsE (elabProg U) k arch (toCoreCfg c0) d) :
+    ∃ c, StepsU U k arch c0 c ∧ d = toCoreCfg c :=
   StepsGU.ofCore (fun _ _ h => h.elim
     (fun h => (USpawn.ofCore h).elim fun c' ⟨h1, h2⟩ => ⟨c', Or.inl h1, h2⟩)
     (fun h => (UExt.ofCore h).elim fun c' ⟨h1, h2⟩ => ⟨c', Or.inr h1, h2⟩)) h c0 rfl
@@ -916,6 +1037,7 @@ def uExprNoSpawn : UExpr → Bool
       argNoSpawn a && uExprNoSpawn e
   | .case a _ e₁ _ e₂ | .ifnull a e₁ _ e₂ | .parity a _ e₁ e₂ => argNoSpawn a && uExprNoSpawn e₁ && uExprNoSpawn e₂
   | .ifeq a b e₁ e₂ => argsNoSpawn [a, b] && uExprNoSpawn e₁ && uExprNoSpawn e₂
+  | .iflt a b _ e₁ e₂ => argsNoSpawn [a, b] && uExprNoSpawn e₁ && uExprNoSpawn e₂
   | .cas _ _ w e v _ ok fail => argsNoSpawn [w, e, v] && uExprNoSpawn ok && uExprNoSpawn fail
   | .casp _ _ w e0 e1 v0 v1 _ ok fail =>
       argsNoSpawn [w, e0, e1, v0, v1] && uExprNoSpawn ok && uExprNoSpawn fail
@@ -966,6 +1088,8 @@ theorem exprNoSpawn_elab : ∀ (e : UExpr) (k : Nat), exprNoSpawn (elabT k e) = 
     rw [destr_noSpawn (uExprNoSpawn e) (.pair p q) _ _ _ (fun j => ih j)]
   | ifeq a b yes no ih1 ih2 =>
     intro k; simp [elabT, exprNoSpawn_lets, exprNoSpawn, elabArgs_noSpawn, uExprNoSpawn, ih1, ih2, Bool.and_assoc]
+  | iflt a b x lt ge ih1 ih2 =>
+    intro k; simp [elabT, exprNoSpawn_lets, exprNoSpawn, elabArgs_noSpawn, uExprNoSpawn, ih1, ih2, Bool.and_assoc]
   | cas acq rel w e v t ok fail ih1 ih2 =>
     intro k; simp [elabT, exprNoSpawn_lets, exprNoSpawn, elabArgs_noSpawn, uExprNoSpawn, ih1, ih2, Bool.and_assoc]
   | casp acq rel w e0 e1 v0 v1 t ok fail ih1 ih2 =>
@@ -979,8 +1103,8 @@ theorem uNoSpawnP_iff (U : UProg) : UNoSpawnP U ↔ NoSpawnP (elabProg U) := by
   simp [UNoSpawnP, NoSpawnP, elabProg, elabDecl, exprNoSpawn_elab]
 
 /-- A UnElab thread at a spawn: its layer is a spawn `let`. -/
-def UAtSite (th : UTTh) : Prop := (∃ x f a T ts j e, layer th.ctr th.term = .letOp x (.spawn f a T ts) j e) ∨
-  ∃ x f is a T ts j e, layer th.ctr th.term = .letOp x (.spawnI f is a T ts) j e
+def UAtSite (th : UTTh) : Prop := (∃ x f a T ts j e, layer th.ctr th.term = .letOp x (.tcall .spawn f [] a T ts) j e) ∨
+  ∃ x f is a T ts j e, layer th.ctr th.term = .letOp x (.tcall .spawnI f is a T ts) j e
 
 /-- A UnElab thread at an extern call. -/
 def UExtSite (th : UTTh) : Prop := ∃ x n a j e, layer th.ctr th.term = .letOp x (.ext n a) j e

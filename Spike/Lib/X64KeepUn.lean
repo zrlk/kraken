@@ -42,6 +42,8 @@ theorem tall_of_leaf {σ : Type} {Q : σ → Prop} :
   | .store _ _ _ _ ret, h => fun b => tall_of_leaf (ret b) fun s hs => h s ⟨b, hs⟩
   | .rmw _ _ _ _ ret, h => fun v => tall_of_leaf (ret v) fun s hs => h s ⟨v, hs⟩
   | .fence _ ret, h => fun u => tall_of_leaf (ret u) fun s hs => h s ⟨u, hs⟩
+  | .devRead _ _ _ _ ret, h => fun v => tall_of_leaf (ret v) fun s hs => h s ⟨v, hs⟩
+  | .devWrite _ _ _ _ ret, h => fun u => tall_of_leaf (ret u) fun s hs => h s ⟨u, hs⟩
 
 /-- **An instruction keeps `r` unmapped** (`DomHyps.exec`). -/
 theorem exec_un {r : Range} {s : State} (hs : U r s) {tr : EvTree State} (he : isa.exec s = some tr) :

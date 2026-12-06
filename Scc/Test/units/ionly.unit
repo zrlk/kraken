@@ -1,0 +1,6 @@
+-- A root whose interface has no implementation in the unit: --check-only
+-- checks the root against the interface; anything else is refused.
+unit ionly
+interface "Ring.i"
+module "Main.u"
+root Main

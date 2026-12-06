@@ -1,7 +1,7 @@
 /-
 # TermArch — every TSO behaviour of a `TermRun` program is an ARM behaviour
 
-Menu item 2a, condition (a) of the ARM reference-semantics decision:
+Condition (a) of the ARM reference-semantics decision:
 `Promises.Sim.tso_outcomes_subset_arm`, lifted from
 litmus programs to `TermRun` terms.
 
@@ -685,8 +685,7 @@ theorem evalOp_sim (p : Prog) (k : Promises.Knobs) (n i lbase : Nat) (bf : Bool)
     {rt : St × Ty × List Word} (hin : rt ∈ evalOp ⟨p, k, .tso, n, i, lbase, bf, fun _ => False, fun _ => True, ty⟩ et σs st op) :
     ∃ ra ∈ evalOp ⟨p, k, .arm, n, i, lbase, bf, fun _ => False, fun _ => True, ty⟩ ea σs sa op , ResLe O ra rt := by
   cases op with
-  | spawn => simp [evalOp] at hin
-  | spawnI => simp [evalOp] at hin
+  | tcall => simp [evalOp] at hin
   | ext => simp [evalOp] at hin
   | atom a =>
       simp only [evalOp, ol] at hin ⊢
@@ -955,6 +954,31 @@ theorem evalOp_sim (p : Prog) (k : Promises.Knobs) (n i lbase : Nat) (bf : Bool)
       · simp at hin; subst hin
         exact ⟨(fenceS sa .st, _, wa), by simp, fenceS_sim h _, rfl, hw⟩
       · simp at hin
+  | devNew hd l τ =>
+      cases l with
+      | some len =>
+        simp only [evalOp] at hin ⊢
+        ev len => t wt wa hw
+        rw [numOf_congr hw]
+        opt (numOf wt) => kk
+        opt (accs τ) => us
+        opt (zeroWords τ) => zs
+        rw [h.nalloc]
+        obtain ⟨hA, hB⟩ := allocBuf_sim (freshLabel lbase n i st.nalloc) (kk * nWords us) (some zs) h
+        simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at hin ⊢
+        rcases hin with rfl | rfl
+        · exact ⟨_, .inl rfl, h, rfl, WsLe.refl _⟩
+        · exact ⟨_, .inr rfl, fenceS_sim hA _, rfl, by rw [hB]; exact WsLe.refl _⟩
+      | none =>
+        simp only [evalOp] at hin ⊢
+        rcases hu : accs τ with _ | us <;> rcases hz : zeroWords τ with _ | zs <;>
+          simp only [hu, hz, List.not_mem_nil] at hin ⊢
+        simp only [List.mem_cons, List.mem_map] at hin ⊢
+        rcases hin with rfl | ⟨⟨st', pwt⟩, hal, rfl⟩
+        · exact ⟨_, .inl rfl, h, rfl, WsLe.refl _⟩
+        · rw [← h.nalloc] at hal
+          obtain ⟨sa', pwa, hal', hst', hp⟩ := alloc_sim k _ us (WsLe.refl _) h hal
+          exact ⟨_, .inr ⟨(sa', pwa), hal', rfl⟩, fenceS_sim hst' _, rfl, hp, trivial⟩
   | intoRgn _ a =>
       simp only [evalOp, ol] at hin ⊢
       ev a => t wt wa hw
@@ -1401,8 +1425,8 @@ theorem tstep_sim (p : Prog) (k : Promises.Knobs) (n i lbase : Nat) (bf : Bool) 
         one wt wa hw => y v hv rv hrv
         generalize y.val = V at hin ⊢
         cases V <;> try (simp at hin; done)
-        rename_i ii
-        opt (p[ii]?) => d
+        rename_i aa _
+        opt (p[aa.label]?) => d
         simp only [callFrame, enter, ol] at hin ⊢
         opt (p.find? (·.name == d.name)) => d'
         ev a => t ut ua hu
@@ -1487,9 +1511,14 @@ theorem tstep_sim (p : Prog) (k : Promises.Knobs) (n i lbase : Nat) (bf : Bool) 
       one wt wa hw => yy v hv rv hrv
       rcases hV : yy.val with _ | nn | ⟨aa, gg⟩ | _ <;> simp only [hV] at hin ⊢ <;>
         try (simp at hin; done)
-      · simp at hin; subst hin
-        pick
-        exact same ⟨rfl, rfl, wsle_one ⟨by simp [hV], hrv, hv⟩, he⟩ hstk
+      · -- (dev arrays) the non-null result splits on `μ, u` (TermRun :1350-1353); same word, same type
+        split at hin
+        · simp at hin; subst hin
+          pick
+          exact same ⟨rfl, rfl, wsle_one ⟨by simp [hV], hrv, hv⟩, he⟩ hstk
+        · simp at hin; subst hin
+          pick
+          exact same ⟨rfl, rfl, wsle_one ⟨by simp [hV], hrv, hv⟩, he⟩ hstk
       · simp at hin; subst hin
         pick
         exact same he hstk
@@ -1512,6 +1541,17 @@ theorem tstep_sim (p : Prog) (k : Promises.Knobs) (n i lbase : Nat) (bf : Bool) 
       generalize y2.val = V2 at hin ⊢
       cases V1 <;> cases V2 <;> try (simp at hin; done)
       all_goals (simp only [List.mem_singleton] at hin; subst hin; pick; exact same he hstk)
+  | iflt a b x lt ge =>
+      simp only [tstep] at hin ⊢
+      ev a => t wt wa hw
+      ev b => u ut ua hu
+      have hw0 := hw
+      one wt wa hw => y1 v1 hv1 rv1 hrv1
+      one ut ua hu => y2 v2 hv2 rv2 hrv2
+      generalize hV1 : y1.val = V1 at hin ⊢
+      generalize y2.val = V2 at hin ⊢
+      cases V1 <;> cases V2 <;> try (simp at hin; done)
+      all_goals (simp only [List.mem_singleton] at hin; subst hin; pick; rw [hV1] at hw0; exact same ⟨rfl, rfl, hw0, he⟩ hstk)
   | cas acq rel w e v t ok fail =>
       simp only [tstep] at hin ⊢
       ev w => t1 w1 wa1 hw1
@@ -1703,12 +1743,11 @@ structure CfgLe (ca ct : Cfg) : Prop where
   lbase    : ca.lbase = ct.lbase
   boxFence : ca.boxFence = ct.boxFence
   agree    : Agree ca.mem ct.mem (allP ct)
-  cap      : ca.cap = ct.cap
   /-- (M1) the same trace: extern results read it (`resultsL`) -/
   trace    : ca.trace = ct.trace
 
 theorem CfgLe.refl (c : Cfg) (hwf : ∀ t ∈ allP c, t < c.mem.size) : CfgLe c c :=
-  ⟨Promises.Sim.MemLe.refl _, rfl, ThsLe.refl _, rfl, rfl, fun t ht => ⟨hwf t ht, rfl⟩, rfl, rfl⟩
+  ⟨Promises.Sim.MemLe.refl _, rfl, ThsLe.refl _, rfl, rfl, fun t ht => ⟨hwf t ht, rfl⟩, rfl⟩
 
 theorem threadSteps_sim (p : Prog) (k : Promises.Knobs) {ca ct c' : Cfg} (h : CfgLe ca ct)
     (i : Nat) (hin : c' ∈ threadSteps p k .tso ct i) :
@@ -1724,12 +1763,12 @@ theorem threadSteps_sim (p : Prog) (k : Promises.Knobs) {ca ct c' : Cfg} (h : Cf
     ⟨h.mem, rfl, hta.vs, hta.promises, hta.nalloc, hta.undefs,
      fun t ht => h.agree t (mem_allP hb ht), h.agree⟩
   simp only [gOf] at hr ⊢
-  rw [show ca.n = ct.n by simp only [Cfg.n, h.ths.1, h.cap], h.lbase, h.boxFence, h.pairs, tysOf_congr h.ths]
+  rw [show ca.n = ct.n by rfl, h.lbase, h.boxFence, h.pairs, tysOf_congr h.ths]
   obtain ⟨⟨ma', pa', ta'⟩, hra, hR⟩ := tstep_sim p k ct.n i ct.lbase ct.boxFence ct.pairs hs hta hr
   obtain ⟨hm, hp, ht', hag1, hag2⟩ := hR
   refine ⟨_, ⟨(ma', pa', ta'), hra, rfl⟩, ?_⟩
   refine ⟨hm, hp, thsLe_set h.ths i ht'
-    (by rw [TermTidLbl.tstep_tidLbl hra, TermTidLbl.tstep_tidLbl hr]; exact htl), rfl, rfl, ?_, h.cap, h.trace⟩
+    (by rw [TermTidLbl.tstep_tidLbl hra, TermTidLbl.tstep_tidLbl hr]; exact htl), rfl, rfl, ?_, h.trace⟩
   intro t ht
   rcases allP_set (c := ct) (i := i) (th := th') rfl ht with ht | ht
   · exact hag1 t ht
@@ -1744,7 +1783,7 @@ theorem promise_sim {ca ct : Cfg} (h : CfgLe ca ct) (i : Nat) (a : Address) (v :
   simp only [ha]
   have hsz := h.mem.1
   refine ⟨Promises.Sim.MemLe.push h.mem rfl rfl (Nat.le_refl _), h.pairs, thsLe_set h.ths i ?_ htl,
-    h.lbase, h.boxFence, ?_, h.cap, h.trace⟩
+    h.lbase, h.boxFence, ?_, h.trace⟩
   · exact ⟨hta.term, hta.env, hta.σs, hta.stack, hta.vs, by simp [hta.promises, hsz],
       hta.nalloc, hta.undefs, hta.permit, hta.tys⟩
   · intro t ht
@@ -1780,7 +1819,13 @@ theorem events_congr (n : ExtName) {wa wt : List Word} (hw : WsLe wa wt) (rs : L
       have hn2 : wordNum x2 = wordNum y2 := by simp only [wordNum, hw.2.1.val]
       cases n <;> (try rcases rs with _ | ⟨r1, _ | ⟨r2, _ | ⟨r3, rs⟩⟩⟩) <;>
         first | rfl | simp only [CoreTerm.ExtName.events, hn1, hn2]
-  | _ :: _ :: _ :: _, _ :: _ :: _ :: _, _ =>
+  | [x1, x2, x3], [y1, y2, y3], hw =>
+      have hn1 : wordNum x1 = wordNum y1 := by simp only [wordNum, hw.1.val]
+      have hn2 : wordNum x2 = wordNum y2 := by simp only [wordNum, hw.2.1.val]
+      have hn3 : wordNum x3 = wordNum y3 := by simp only [wordNum, hw.2.2.1.val]
+      cases n <;> (try rcases rs with _ | ⟨r1, _ | ⟨r2, _ | ⟨r3, rs⟩⟩⟩) <;>
+        first | rfl | simp only [CoreTerm.ExtName.events, hn1, hn2, hn3]
+  | _ :: _ :: _ :: _ :: _, _ :: _ :: _ :: _ :: _, _ =>
       cases n <;> (try rcases rs with _ | ⟨r1, _ | ⟨r2, _ | ⟨r3, rs⟩⟩⟩) <;> rfl
 
 /-- (M1) An extern call's admitted results read only the argument values (and the trace). -/
@@ -1793,8 +1838,14 @@ theorem resultsL_congr (n : ExtName) (i : Nat) {wa wt : List Word} (hw : WsLe wa
       cases n <;> first | rfl | simp only [CoreTerm.ExtName.resultsL, hn]
   | [x1, x2], [y1, y2], hw =>
       have hn1 : wordNum x1 = wordNum y1 := by simp only [wordNum, hw.1.val]
-      cases n <;> first | rfl | simp only [CoreTerm.ExtName.resultsL, hn1]
-  | _ :: _ :: _ :: _, _ :: _ :: _ :: _, _ => cases n <;> rfl
+      have hn2 : wordNum x2 = wordNum y2 := by simp only [wordNum, hw.2.1.val]
+      cases n <;> first | rfl | simp only [CoreTerm.ExtName.resultsL, hn1, hn2]
+  | [x1, x2, x3], [y1, y2, y3], hw =>
+      have hn1 : wordNum x1 = wordNum y1 := by simp only [wordNum, hw.1.val]
+      have hn2 : wordNum x2 = wordNum y2 := by simp only [wordNum, hw.2.1.val]
+      have hn3 : wordNum x3 = wordNum y3 := by simp only [wordNum, hw.2.2.1.val]
+      cases n <;> first | rfl | simp only [CoreTerm.ExtName.resultsL, hn1, hn2, hn3]
+  | _ :: _ :: _ :: _ :: _, _ :: _ :: _ :: _ :: _, _ => cases n <;> rfl
 
 /-- **`extCfg` simulates, for every call**: the same binding (the results `rs`), and
 traces that grow alike (`events_congr`).  Shared by `extSteps_sim` (certificates) and
@@ -1809,7 +1860,7 @@ theorem extCfg_sim {ca ct : Cfg} (h : CfgLe ca ct) {i : Nat} {ta tt : TTh} (hb :
     rcases allP_set (c := ct) (i := i) (th := th') rfl ht with ht | ht
     · rw [hp] at ht; exact h.agree t (mem_allP hb ht)
     · exact h.agree t ht
-  have hn : ca.n = ct.n := by simp only [Cfg.n, h.ths.1, h.cap]
+  have hn : ca.n = ct.n := by rfl
   suffices hs : CfgLe (extCfg ca i ta x n e wa rs) (extCfg ct i tt x n e wt rs) from ⟨hs, fun _ => hs.trace⟩
   cases n
   case current =>
@@ -1819,19 +1870,19 @@ theorem extCfg_sim {ca ct : Cfg} (h : CfgLe ca ct) {i : Nat} {ta tt : TTh} (hb :
           simp only [extCfg, curCfg, hl, hla]
           exact ⟨h.mem, h.pairs, thsLe_set h.ths i
             ⟨rfl, ⟨rfl, rfl, WsLe.refl _, hta.env⟩, hta.σs, hta.stack, hta.vs, hta.promises, hta.nalloc,
-              hta.undefs, hta.permit, hta.tys⟩ rfl, h.lbase, h.boxFence, hagree _ rfl, h.cap, h.trace⟩
+              hta.undefs, hta.permit, hta.tys⟩ rfl, h.lbase, h.boxFence, hagree _ rfl, h.trace⟩
       | none =>
           have hla : ta.tidLbl = none := htl.trans hl
           simp only [extCfg, curCfg, hl, hla, h.lbase, hn, hta.nalloc]
           exact ⟨h.mem, h.pairs, thsLe_set h.ths i
             ⟨rfl, ⟨rfl, rfl, WsLe.refl _, hta.env⟩, hta.σs, hta.stack, hta.vs, hta.promises, rfl,
-              hta.undefs, hta.permit, hta.tys⟩ rfl, rfl, h.boxFence, hagree _ rfl, h.cap, h.trace⟩
+              hta.undefs, hta.permit, hta.tys⟩ rfl, rfl, h.boxFence, hagree _ rfl, h.trace⟩
   all_goals
     refine ⟨h.mem, h.pairs, thsLe_set h.ths i
         ⟨rfl, ⟨rfl, rfl, WsLe.refl _, hta.env⟩, hta.σs, hta.stack,
           by dsimp only; first | exact hta.vs | exact parkVs_le h.mem.1 hta.vs hta.permit | exact parkVs_le_if h.mem.1 hta.vs hta.permit _,
           hta.promises, hta.nalloc, hta.undefs,
-          by dsimp only; first | exact hta.permit | exact .none | exact permLe_park hta.permit _, hta.tys⟩ htl, h.lbase, h.boxFence, hagree _ rfl, h.cap, ?_⟩
+          by dsimp only; first | exact hta.permit | exact .none | exact permLe_park hta.permit _, hta.tys⟩ htl, h.lbase, h.boxFence, hagree _ rfl, ?_⟩
     show ca.trace ++ _ = ct.trace ++ _
     rw [h.trace, events_congr _ hw]
 
@@ -1865,7 +1916,7 @@ theorem setPermit_sim {ca ct : Cfg} (h : CfgLe ca ct) (j : Nat) {va vt : Ts} (hv
       ⟨hta.term, hta.env, hta.σs, hta.stack, hta.vs, hta.promises, hta.nalloc, hta.undefs,
         .some (Nat.max_le.2 ⟨Nat.le_trans hta.permit.getD (Nat.le_max_left _ _),
           Nat.le_trans hv (Nat.le_max_right _ _)⟩), hta.tys⟩ htl,
-      h.lbase, h.boxFence, fun t ht => ?_, h.cap, h.trace⟩
+      h.lbase, h.boxFence, fun t ht => ?_, h.trace⟩
     rcases allP_set (c := ct) (i := j) (th := { tt with permit := some (max (tt.permit.getD 0) vt) }) rfl ht
       with ht | ht
     · exact h.agree t (mem_allP hb ht)
@@ -1900,6 +1951,90 @@ theorem extSteps_sim {ca ct c' : Cfg} (h : CfgLe ca ct) (i : Nat) (hin : c' ∈ 
   have hrs' : rs ∈ n.resultsL i wa ca.trace := by rw [resultsL_congr n i hw, h.trace]; exact hrs
   exact ⟨_, extSteps_intro ha hterm' hn' hqa hrs', (extCfg_sim h hb hta htl x n e hw rs).1⟩
 
+/-- (Dev) The same binding on both sides keeps `EnvLe`. -/
+theorem envLe_cons {ea et : Env} (h : EnvLe ea et) {x : String} {t : Ty} {ws : List Word} :
+    EnvLe ((x, t, ws) :: ea) ((x, t, ws) :: et) :=
+  ⟨rfl, rfl, WsLe.refl _, h⟩
+
+/-- (Dev) A thread record updated in term, environment, view and promises keeps `TThLe`. -/
+theorem tthLe_upd {ta tt : TTh} (h : TThLe ta tt) (e : Expr) {ea et : Env} (he : EnvLe ea et)
+    {va vt : VState} (hv : VLe va vt) {pa pt : List Ts} (hp : pa = pt) :
+    TThLe { ta with term := e, env := ea, vs := va, promises := pa }
+      { tt with term := e, env := et, vs := vt, promises := pt } :=
+  ⟨rfl, he, h.σs, h.stack, hv, hp, h.nalloc, h.undefs, h.permit, h.tys⟩
+
+/-- (Dev) `CfgLe` after both sides update thread `i` and extend memory, the target's thread `i`
+keeping only promises it had. -/
+theorem havoc_cfgLe {ca ct : Cfg} (h : CfgLe ca ct) {i : Nat} {tt ta' tt' : TTh} {ma mt : Memory}
+    (hb : ct.ths[i]? = some tt) (hm : MemLe ma mt) (hea : MemExt ca.mem ma) (het : MemExt ct.mem mt)
+    (hsub : ∀ t ∈ tt'.promises, t ∈ tt.promises) (hle : TThLe ta' tt') (htl : ta'.tidLbl = tt'.tidLbl) :
+    CfgLe { ca with mem := ma, ths := ca.ths.set! i ta' } { ct with mem := mt, ths := ct.ths.set! i tt' } :=
+  ⟨hm, h.pairs, thsLe_set h.ths i hle htl, h.lbase, h.boxFence,
+    Agree.ext h.agree h.mem hea het fun t ht =>
+      (allP_set (c := ct) (i := i) rfl ht).elim (fun ht => mem_allP hb (hsub t ht)) id, h.trace⟩
+
+/-- (Dev) A havoc move is simulated: the same havoc words, the store (`casEq`, `fetch`) by
+`stepStore_sim`. -/
+theorem HavocStep_sim (k : Promises.Knobs) {ca ct ct' : Cfg} (h : CfgLe ca ct) (i : Nat)
+    (hin : HavocStep k .tso ct i ct') : ∃ ca', HavocStep k .arm ca i ca' ∧ CfgLe ca' ct' := by
+  have hst : ∀ {tt ta : TTh}, ct.ths[i]? = some tt → TThLe ta tt →
+      StLe (allP ct) (stOf ca.mem ct.pairs ta) (stOf ct.mem ct.pairs tt) := fun hb hta =>
+    ⟨h.mem, rfl, hta.vs, hta.promises, hta.nalloc, hta.undefs,
+     fun t ht => h.agree t (mem_allP hb ht), h.agree⟩
+  cases hin with
+  | load hb hterm h1 haddr hcell hok hw =>
+    obtain ⟨ta, ha, hta, htl⟩ := ths_some_tid h.ths hb
+    obtain ⟨wa, hqa, hwa⟩ := evalAt_tso hta.env h1
+    obtain ⟨pa, rfl, hpa⟩ := wsle_single hwa
+    exact ⟨_, .load ha (hta.term.trans hterm) hqa (by rw [addrOf_congr hpa]; exact haddr) hcell hok hw,
+      havoc_cfgLe h hb h.mem (MemExt.refl _) (MemExt.refl _) (fun _ ht => ht)
+        (tthLe_upd hta _ (envLe_cons hta.env) hta.vs hta.promises) htl⟩
+  | casNe hb hterm h1 h2 h3 haddr hcell hwd hn hne =>
+    obtain ⟨ta, ha, hta, htl⟩ := ths_some_tid h.ths hb
+    obtain ⟨wa, hqa, hwa⟩ := evalAt_tso hta.env h1
+    obtain ⟨pa, rfl, hpa⟩ := wsle_single hwa
+    obtain ⟨ea, hqe, hwe⟩ := evalAt_tso hta.env h2
+    obtain ⟨ewa, rfl, hewa⟩ := wsle_single hwe
+    obtain ⟨va, hqv, hwv⟩ := evalAt_tso hta.env h3
+    obtain ⟨nwa, rfl, -⟩ := wsle_single hwv
+    exact ⟨_, .casNe ha (hta.term.trans hterm) hqa hqe hqv (by rw [addrOf_congr hpa]; exact haddr) hcell hwd hn
+        (by rw [hewa.val]; exact hne),
+      havoc_cfgLe h hb h.mem (MemExt.refl _) (MemExt.refl _) (fun _ ht => ht)
+        (tthLe_upd hta _ hta.env hta.vs hta.promises) htl⟩
+  | casEq hb hterm h1 h2 h3 haddr hcell hwd hn heq hs =>
+    obtain ⟨ta, ha, hta, htl⟩ := ths_some_tid h.ths hb
+    obtain ⟨wa, hqa, hwa⟩ := evalAt_tso hta.env h1
+    obtain ⟨pa, rfl, hpa⟩ := wsle_single hwa
+    obtain ⟨ea, hqe, hwe⟩ := evalAt_tso hta.env h2
+    obtain ⟨ewa, rfl, hewa⟩ := wsle_single hwe
+    obtain ⟨va, hqv, hwv⟩ := evalAt_tso hta.env h3
+    obtain ⟨nwa, rfl, hnwa⟩ := wsle_single hwv
+    have hS := hst hb hta
+    obtain ⟨⟨qm, qth⟩, hq, hmq, htq⟩ := Promises.Sim.stepStore_sim k h.mem (mth_le hS hpa hnwa hnwa)
+      (fun t ht => (hS.agree t ht).2) _ _ [0] _ hs
+    have hea := Promises.Sim.stepStore_ext k .arm _ _ _ _ _ _ hq
+    have het := Promises.Sim.stepStore_ext k .tso _ _ _ _ _ _ hs
+    rw [← dataE_congr hnwa, ← h.pairs] at hq
+    exact ⟨_, .casEq ha (hta.term.trans hterm) hqa hqe hqv (by rw [addrOf_congr hpa]; exact haddr) hcell hwd hn
+        (by rw [hewa.val]; exact heq) hq,
+      havoc_cfgLe h hb hmq hea.1 het.1 het.2
+        (tthLe_upd hta _ (envLe_cons hta.env) htq.vs htq.promises) htl⟩
+  | fetch hb hterm h1 h2 haddr hcell hwd hn hs =>
+    obtain ⟨ta, ha, hta, htl⟩ := ths_some_tid h.ths hb
+    obtain ⟨wa, hqa, hwa⟩ := evalAt_tso hta.env h1
+    obtain ⟨pa, rfl, hpa⟩ := wsle_single hwa
+    obtain ⟨va, hqv, hwv⟩ := evalAt_tso hta.env h2
+    obtain ⟨nwa, rfl, hnwa⟩ := wsle_single hwv
+    have hS := hst hb hta
+    obtain ⟨⟨qm, qth⟩, hq, hmq, htq⟩ := Promises.Sim.stepStore_sim k h.mem (mth_le hS hpa hnwa hnwa)
+      (fun t ht => (hS.agree t ht).2) _ _ [0] _ hs
+    have hea := Promises.Sim.stepStore_ext k .arm _ _ _ _ _ _ hq
+    have het := Promises.Sim.stepStore_ext k .tso _ _ _ _ _ _ hs
+    rw [← hnwa.val, ← h.pairs] at hq
+    exact ⟨_, .fetch ha (hta.term.trans hterm) hqa hqv (by rw [addrOf_congr hpa]; exact haddr) hcell hwd hn hq,
+      havoc_cfgLe h hb hmq hea.1 het.1 het.2
+        (tthLe_upd hta _ (envLe_cons hta.env) htq.vs htq.promises) htl⟩
+
 theorem Solo_sim (p : Prog) (k : Promises.Knobs) (i : Nat) {ct ct' : Cfg}
     (hs : Solo p k .tso i ct ct') :
     ∀ {ca}, CfgLe ca ct → ∃ ca', Solo p k .arm i ca ca' ∧ CfgLe ca' ct' := by
@@ -1919,6 +2054,11 @@ theorem Solo_sim (p : Prog) (k : Promises.Knobs) (i : Nat) {ct ct' : Cfg}
       obtain ⟨ca1, h1, hl⟩ := extSteps_sim h i hin
       obtain ⟨ca2, h2, hl2⟩ := ih hl
       exact ⟨ca2, .ext h1 h2, hl2⟩
+  | havoc hin _ ih =>
+      intro ca h
+      obtain ⟨ca1, h1, hl⟩ := HavocStep_sim k h i hin
+      obtain ⟨ca2, h2, hl2⟩ := ih hl
+      exact ⟨ca2, .havoc h1 h2, hl2⟩
 
 theorem Certified_sim {p : Prog} {k : Promises.Knobs} {i : Nat} {ca ct : Cfg} (h : CfgLe ca ct)
     (hc : Certified p k .tso ct i) : Certified p k .arm ca i := by
@@ -1936,6 +2076,9 @@ theorem Step_sim {p : Prog} {k : Promises.Knobs} {ca ct ct' : Cfg} (h : CfgLe ca
       have hl := promise_sim h i a v w
       exact ⟨_, .prom i a v w (by rw [h.ths.1]; exact hi) (by rw [h.mem.1]; exact hw)
         (Certified_sim hl hc), hl⟩
+  | havoc i hi hin hc =>
+      obtain ⟨ca', h1, hl⟩ := HavocStep_sim k h i hin
+      exact ⟨ca', .havoc i (by rw [h.ths.1]; exact hi) h1 (Certified_sim hl hc), hl⟩
 
 /-- Reachability by machine steps. -/
 inductive Reach (p : Prog) (k : Promises.Knobs) (arch : Arch) : Cfg → Cfg → Prop

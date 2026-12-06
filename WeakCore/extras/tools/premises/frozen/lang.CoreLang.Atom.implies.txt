@@ -1,0 +1,9 @@
+CoreLang.Atom : Type
+CoreLang.Atom.implies : CoreLang.Atom → CoreLang.Atom → Bool
+  := fun x x_1 =>
+  match x, x_1 with
+  | x, CoreLang.Atom.none => true
+  | CoreLang.Atom.word, CoreLang.Atom.word => true
+  | CoreLang.Atom.word, CoreLang.Atom.pair => true
+  | CoreLang.Atom.pair, CoreLang.Atom.pair => true
+  | x, x_2 => false

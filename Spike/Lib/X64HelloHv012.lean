@@ -12,6 +12,8 @@ hello proof and has no twin.
 -/
 import Spike.Lib.X64HelloClonePreH
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloHv012
 
 open CoreLang CoreTerm
@@ -23,10 +25,10 @@ open Spike.Lib.X64HelloPreA (ClonePreH)
 
 /-- **The slice words' representations at main's registers at the clone** (module doc). -/
 theorem hv012_of_clone {Λ : Scc.Sem.Layout} {r0 r1 : Scc.Sem.Range} {X : State → Prop}
-    {lbl : WeakMem.AllocLabel → Option Nat} {t : Cfg} {s : TermRun.Cfg} (h : ClonePreH Λ r0 r1 X lbl t s) :
+    {lbl : WeakMem.AllocLabel → Option Nat} {t : Cfg} {s : TermRun.Cfg} (h : ClonePreH lbs Λ r0 r1 X lbl t s) :
     ∃ (th : Thread isa) (th0 : TermRun.TTh) (hd : Option (Nat × TermRun.Word)) (l : WeakMem.AllocLabel)
       (b m n : TermRun.Word), t.1.threads = #[th] ∧ s.ths = #[th0] ∧
-      SpawnSrcH l [b, m, n] ⟨th0.term, th0.env, hd⟩ ∧
+      SpawnSrcH lbs l [b, m, n] ⟨th0.term, th0.env, hd⟩ ∧
       ValRep lbl b.val (th.st.st.1.regs.get64 .r12).toNat ∧ ValRep lbl m.val (th.st.st.1.regs.get64 .r13).toNat ∧
       ValRep lbl n.val (th.st.st.1.regs.get64 .r14).toNat := by
   obtain ⟨th, th0, hd, tls, cA, meW, sl0, sl1, sl2, sl3, l, ws, hth, hs, -, -, -, -, -, -, h9, -, h11, h12, -, -, -,

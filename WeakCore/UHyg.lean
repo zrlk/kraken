@@ -87,6 +87,7 @@ def uNames : UExpr → List String
   | .ifnull a e₁ x e₂ => argNames a ++ (x :: (uNames e₁ ++ uNames e₂))
   | .parity a k ev od => argNames a ++ (k :: (uNames ev ++ uNames od))
   | .ifeq a b yes no => argsNames [a, b] ++ (uNames yes ++ uNames no)
+  | .iflt a b x lt ge => argsNames [a, b] ++ (x :: (uNames lt ++ uNames ge))
   | .cas _ _ w e v t ok fail => argsNames [w, e, v] ++ (t :: (uNames ok ++ uNames fail))
   | .casp _ _ w e0 e1 v0 v1 t ok fail => argsNames [w, e0, e1, v0, v1] ++ (t :: (uNames ok ++ uNames fail))
   | .ret a => argNames a ++ []
@@ -164,6 +165,15 @@ theorem uNames_noRes : ∀ {e : UExpr}, noReservedE e = true → ∀ s ∈ uName
     simp only [uNames, List.mem_append] at hs
     rcases hs with hs | hs | hs
     · exact argsNames_noRes (by simp [noResArgs, hn.1.1.1, hn.1.1.2]) s hs
+    · exact ih1 hn.1.2 s hs
+    · exact ih2 hn.2 s hs
+  | iflt a b x lt ge ih1 ih2 =>
+    intro hn s hs
+    simp only [noReservedE, Bool.and_eq_true] at hn
+    simp only [uNames, List.mem_append, List.mem_cons] at hs
+    rcases hs with hs | hs | hs | hs
+    · exact argsNames_noRes (by simp [noResArgs, hn.1.1.1.1, hn.1.1.1.2]) s hs
+    · subst hs; simpa using hn.1.1.2
     · exact ih1 hn.1.2 s hs
     · exact ih2 hn.2 s hs
   | cas acq rel w e v t ok fail ih1 ih2 =>
@@ -327,6 +337,15 @@ theorem focus_names {k : Nat} {e : UExpr} {o : Op} {e' : UExpr} (hf : focus (.va
     ∀ s ∈ uNames e', s ∈ uNames e ∨ s = tmp k := by
   cases e with
   | ifeq a b yes no =>
+    simp only [focus, Option.map_eq_some_iff] at hf
+    obtain ⟨⟨o0, as'⟩, hr, hre⟩ := hf
+    simp only [Prod.mk.injEq] at hre
+    obtain ⟨rfl, rfl⟩ := hre
+    have := getD_two (UArg.at .unit) ((peelArgs_length hr).trans rfl)
+    simp only [uNames]
+    rw [this]
+    exact names_app (peelArgs_names hr)
+  | iflt a b x lt ge =>
     simp only [focus, Option.map_eq_some_iff] at hf
     obtain ⟨⟨o0, as'⟩, hr, hre⟩ := hf
     simp only [Prod.mk.injEq] at hre
@@ -540,7 +559,7 @@ theorem ustep_inv {U : UProg} (hU : noReserved U = true) {g : G} {mem : Memory} 
     split at hr
     · split at hr
       · split at hr
-        · rename_i _ tf _ _ _ _ _ _ d _
+        · rename_i _ tf w _ _ ca _ _ _ d _
           cases hfr : uCallFrame U th d.name [] x e j with
           | none => simp [hfr, ol] at hr
           | some fr =>
@@ -771,6 +790,46 @@ theorem uSpawnCfgI_inv {U : UProg} {c : UCfg} {i : Nat} {th : UTTh} {x : String}
     · intro f' hf'
       simp [fromCore0] at hf'
 
+theorem binders_mapHead (f : Expr → Expr) (h : Expr) : binders (mapHead f h) = binders h := by
+  cases h <;> rfl
+
+/-- (Dev) A havoc move keeps `UInv`: the new term is a continuation of the layer, the new environment key (if any) is
+the layer's binder. -/
+theorem uHavocStep_inv {U : UProg} {k : Promises.Knobs} {arch : Arch} {c c' : UCfg} {i : Nat}
+    (hc : UInv U c) (h : UHavocStep k arch c i c') : UInv U c' := by
+  cases h with
+  | @mk th th' m hth hst hnx hh =>
+    have ht := hc.2 i th hth
+    have hi : i < c.ths.size := lt_of_get hth
+    have hT : (toCoreCfg c).ths[i]? = some (toCoreTh th) := by rw [toCoreCfg_get, hth]; rfl
+    obtain ⟨e, env, vs, ps, m', hd, henv, -⟩ := havocStep_shape hh hT
+    have hT' : (toCoreCfg { c with mem := m, ths := c.ths.set! i th' }).ths[i]? = some (toCoreTh th') := by
+      rw [toCoreCfg_get]; simp [Array.set!, hi]
+    rw [hd] at hT'
+    simp [Array.set!, hi] at hT'
+    have he : th'.env = env := (congrArg TTh.env hT').symm
+    obtain ⟨hkj, hb, hE⟩ : th.ctr ≤ th'.ctr ∧ (∀ b ∈ binders (toCoreTh th).term, okName th'.ctr b) ∧
+        HygE th'.ctr th'.term := by
+      have hel : (toCoreTh th).term = (layer th.ctr th.term).core := elab_layer th.ctr th.term
+      rcases hnx with ⟨x, o, hl⟩ | ⟨h0, conts, hl, hm⟩
+      · obtain ⟨h1, h2, h3⟩ := layer_letOp_hyg ht.1 hl
+        refine ⟨h1, ?_, h3⟩
+        rw [hel, hl]
+        intro b hb
+        simp only [ULayer.core, binders, List.mem_singleton] at hb
+        subst hb; exact h2
+      · obtain ⟨h1, h2, h3⟩ := layer_head_hyg ht.1 hl
+        refine ⟨h1, ?_, h3 _ hm⟩
+        rw [hel, hl]
+        simp only [ULayer.core, binders_mapHead]
+        exact h2
+    refine ⟨hc.1, uInv_set hc ⟨hE, ?_, by rw [hst]; exact ht.2.2⟩ _ rfl⟩
+    intro y hy
+    rw [he] at hy
+    rcases henv y hy with h1 | h1
+    · exact hb _ h1
+    · exact okName_mono (ht.2.1 y h1) hkj
+
 theorem USolo.inv {U : UProg} {k : Promises.Knobs} {arch : Arch} {i : Nat} {c c' : UCfg}
     (h : USolo U k arch i c c') (hc : UInv U c) : UInv U c' := by
   induction h with
@@ -778,18 +837,20 @@ theorem USolo.inv {U : UProg} {k : Promises.Knobs} {arch : Arch} {i : Nat} {c c'
   | thread h1 _ ih => exact ih (uThreadSteps_inv hc h1)
   | prom a v w _ _ ih => exact ih (uPromise_inv a v w hc)
   | ext h1 _ ih => exact ih (uExtSteps_inv hc h1)
+  | havoc h1 _ ih => exact ih (uHavocStep_inv hc h1)
 
 theorem UStep.inv {U : UProg} {k : Promises.Knobs} {arch : Arch} {c c' : UCfg}
     (h : UStep U k arch c c') (hc : UInv U c) : UInv U c' := by
   cases h with
   | thread i h1 _ => exact uThreadSteps_inv hc h1
   | prom i a v w _ _ _ => exact uPromise_inv a v w hc
+  | havoc i _ h1 _ => exact uHavocStep_inv hc h1
 
-theorem USpawn.inv {U : UProg} {k : Promises.Knobs} {arch : Arch} {cap : Nat} {c c' : UCfg}
-    (h : USpawn U k arch cap c c') (hc : UInv U c) : UInv U c' := by
+theorem USpawn.inv {U : UProg} {k : Promises.Knobs} {arch : Arch} {c c' : UCfg}
+    (h : USpawn U k arch c c') (hc : UInv U c) : UInv U c' := by
   cases h with
-  | mk i x f a T ts j e th rt ws hth hl _ _ _ => exact uSpawnCfg_inv f ts T ws hc hth hl
-  | mkI i x f is a T ts j e th d rt ws hth hl _ _ _ _ => exact uSpawnCfgI_inv d ts ws hc hth hl
+  | mk i x f a T ts j e th rt ws hth hl _ _ => exact uSpawnCfg_inv f ts T ws hc hth hl
+  | mkI i x f is a T ts j e th d rt ws hth hl _ _ _ => exact uSpawnCfgI_inv d ts ws hc hth hl
 
 theorem UExt.inv {U : UProg} {k : Promises.Knobs} {arch : Arch} {c c' : UCfg}
     (h : UExt U k arch c c') (hc : UInv U c) : UInv U c' := by
@@ -812,18 +873,18 @@ theorem StepsGU.inv {U : UProg} {k : Promises.Knobs} {arch : Arch} {Sp : UCfg �
     · exact ih (hSp h1 hc)
 
 /-- **`UInv` along runs** of machine, spawn and extern steps. -/
-theorem StepsU.inv {U : UProg} {k : Promises.Knobs} {arch : Arch} {cap : Nat} {c c' : UCfg}
-    (h : StepsU U k arch cap c c') (hc : UInv U c) : UInv U c' :=
+theorem StepsU.inv {U : UProg} {k : Promises.Knobs} {arch : Arch} {c c' : UCfg}
+    (h : StepsU U k arch c c') (hc : UInv U c) : UInv U c' :=
   StepsGU.inv (fun h1 hc1 => h1.elim (fun h2 => h2.inv hc1) (fun h2 => h2.inv hc1)) h hc
 
 /-! ## The wrapper start -/
 
 /-- **The U wrapper start**: the core wrapper term (embedded), `a : Unit`, counter 0. -/
-def startU (U : UProg) (cap : Nat) : UCfg :=
+def startU (U : UProg) : UCfg :=
   { mem := #[], ths := #[{ term := embed (wrapTerm (mainRet (elabProg U))), env := [("a", .unit, [])] }],
-    cap := cap }
+    lbase := (elabProg U).length }
 
-theorem toCoreCfg_startU (U : UProg) (cap : Nat) : toCoreCfg (startU U cap) = startW (elabProg U) cap := by
+theorem toCoreCfg_startU (U : UProg) : toCoreCfg (startU U) = startW (elabProg U) := by
   simp [toCoreCfg, startU, startW, wrapTh, toCoreTh, elabT_embed]
 
 theorem noRes_wrap (rt : Option Ty) : noReservedE (embed (wrapTerm rt)) = true := by
@@ -839,7 +900,7 @@ theorem noRes_wrap (rt : Option Ty) : noReservedE (embed (wrapTerm rt)) = true :
       · simp [embed, noReservedE, noResPat, noResHead, noResArgs, noResArg, okAt, TermScope.opAts, reserved]
       · simp [embed, noReservedE, noResPat, noResHead, noResArgs, noResArg, okAt, TermScope.opAts, reserved]
 
-theorem uInv_start {U : UProg} (hU : noReserved U = true) (cap : Nat) : UInv U (startU U cap) := by
+theorem uInv_start {U : UProg} (hU : noReserved U = true) : UInv U (startU U) := by
   refine ⟨hU, ?_⟩
   intro i th h
   simp only [startU] at h
@@ -854,9 +915,9 @@ theorem uInv_start {U : UProg} (hU : noReserved U = true) (cap : Nat) : UInv U (
   · simp at h
 
 /-- **Every configuration reachable from the U wrapper start satisfies `UInv`** (no reserved user name). -/
-theorem uInv_reach {U : UProg} {k : Promises.Knobs} {arch : Arch} {cap : Nat} {c : UCfg}
-    (hU : noReserved U = true) (h : StepsU U k arch cap (startU U cap) c) : UInv U c :=
-  h.inv (uInv_start hU cap)
+theorem uInv_reach {U : UProg} {k : Promises.Knobs} {arch : Arch} {c : UCfg}
+    (hU : noReserved U = true) (h : StepsU U k arch (startU U) c) : UInv U c :=
+  h.inv (uInv_start hU)
 
 end UnElab
 

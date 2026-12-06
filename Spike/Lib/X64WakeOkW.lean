@@ -29,6 +29,8 @@ is a later module). The open premises are A64's (`hin`, `hS`, `hlbl`,
 import Spike.Lib.X64WakeInstFields
 import Spike.Lib.X64WakePreA
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64WakeOkW
 
 open Kraken.Promising Kraken.Promising.X64 Scc.Sem
@@ -109,7 +111,7 @@ theorem okW_of_clone {Λ : Scc.Sem.Layout} {lbl' : WeakMem.AllocLabel → Option
     /- OPEN: the spawn's placement and `c`'s label are the
     worker side's -/ (hlbl : lbl = lbl') (hcS : (⟨l, 0⟩ : WeakMem.Address) = cSf) :
     okW Λ lbl' cSf (recW T S lbl lsize l pT cw) := by
-  obtain ⟨-, x, hx, -⟩ := hv
+  obtain ⟨-, x, hx, -⟩ := Scc.Sem.RefRep.exact_iff.mp hv
   have hb : lbl l = some x := by
     simp only [wordAddr, Option.map_eq_some_iff] at hx
     obtain ⟨b, hb, hbx⟩ := hx
@@ -128,7 +130,7 @@ theorem okW_of_clone {Λ : Scc.Sem.Layout} {lbl' : WeakMem.AllocLabel → Option
 locative `cst (.loc ⟨l, 0⟩ 0)`, which `%r12` represents. -/
 theorem clonePre_c {Λ : Scc.Sem.Layout} {r0 r1 : Range} {X : State → Prop}
     {lbl : WeakMem.AllocLabel → Option Nat} {t : X64WakeA64.Cfg} {s : TermRun.Cfg}
-    (h : X64WakePreA.ClonePre Λ r0 r1 X lbl t s) :
+    (h : X64WakePreA.ClonePre lbs Λ r0 r1 X lbl t s) :
     ∃ (th0 : TermRun.TTh) (l : WeakMem.AllocLabel) (cA : Nat), s.ths = #[th0] ∧
       TermRun.evalAt th0.env (.var "c") = some (.ptr .pub .int, [TermRun.cst (.loc ⟨l, 0⟩ 0)]) ∧
       ValRep lbl (.loc ⟨l, 0⟩ 0) cA := by
@@ -139,7 +141,7 @@ theorem clonePre_c {Λ : Scc.Sem.Layout} {r0 r1 : Range} {X : State → Prop}
 are `ClonePre`'s (`clonePre_c`, the placement `lbl` its). -/
 theorem okW_of_clonePre {Λ Λc : Scc.Sem.Layout} {r0 r1 : Range} {X : State → Prop}
     {lbl : WeakMem.AllocLabel → Option Nat} {t : X64WakeA64.Cfg} {s : TermRun.Cfg}
-    (h : X64WakePreA.ClonePre Λc r0 r1 X lbl t s) :
+    (h : X64WakePreA.ClonePre lbs Λc r0 r1 X lbl t s) :
     ∃ (th0 : TermRun.TTh) (l : WeakMem.AllocLabel), s.ths = #[th0] ∧
       TermRun.evalAt th0.env (.var "c") = some (.ptr .pub .int, [TermRun.cst (.loc ⟨l, 0⟩ 0)]) ∧
       ∀ {lbl' : WeakMem.AllocLabel → Option Nat} {cSf : WeakMem.Address} {T S : Nat}

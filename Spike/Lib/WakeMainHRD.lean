@@ -18,6 +18,8 @@ import Spike.Lib.WakeMainInstD
 import Spike.Lib.WakeMainSrcR
 import Spike.Lib.PlaceWRt
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeMainHRD
 
 open CoreLang CoreTerm
@@ -58,12 +60,12 @@ theorem hMainR_ofD {asm : String} {E : Entry} {arch : WeakMem.Arch} {R1 : Cfg �
     (hpv : ∀ d s, R1 d s → ∃ (Ent : Entry) (P : State → Prop), Ent.clear (RuntimeLayout.ofPlaceW hp i).Λ = true ∧
       Spike.Lib.DmemPriv.PrivInv abi P (RuntimeLayout.ofPlaceW hp i).Λ Ent d)
     (hpc : ∀ d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q,
-      SpawnPrem (QG hp i arch R1 μ M r0 r1) (RuntimeLayout.ofPlaceW hp i).Λ asm E 0 d s th stack tls r →
+      SpawnPrem (QG lbs hp i arch R1 μ M r0 r1) (RuntimeLayout.ofPlaceW hp i).Λ asm E 0 d s th stack tls r →
       (wakeS arch).Run s [] s' →
-      PreR hp i arch R1 μ M r0 r1 d th stack s s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q →
+      PreR lbs hp i arch R1 μ M r0 r1 d th stack s s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q →
       ∃ c Rm F₂ cA x29 ra tp, MainSeg hp i th c Rm F₂ cA x29 ra tp ∧ lbl l = some cA.toNat ∧
         (RuntimeLayout.ofPlaceW hp i).stacksA.toNat + 4096 ≤ ((⟨Rm.base, -96, 16⟩ : Region).addr (-32)).toNat) :
-    HMainR hp i asm E arch R1 μ M r0 r1 := by
+    HMainR lbs hp i asm E arch R1 μ M r0 r1 := by
   refine WakeMainHR.hMainR_of hp i hw hpv ?_
   intro d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q hP hrun hR
   obtain ⟨c, Rm, F₂, cA, x29, ra, tp, hM, hA, hZ⟩ :=

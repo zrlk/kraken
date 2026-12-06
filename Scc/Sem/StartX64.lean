@@ -45,11 +45,11 @@ loaded configuration and the source start, witnessed by `Witness.start`,
 given the static link's image check and the static labels at their
 symbols. -/
 theorem components_load {n : Nat} {E : Entry} {Λ : Layout} {cells : List (Directive × Nat)}
-    {syms : List (String × Nat)} {mem : List (Loc × Val)} {cap : Nat} {lsize : WeakMem.AllocLabel → Nat}
+    {syms : List (String × Nat)} {mem : List (Loc × Val)} {b : Nat} {lsize : WeakMem.AllocLabel → Nat}
     {secs : DataSecs} {code : String → Option Nat} {name : WeakMem.AllocLabel → String}
     (himg : imageOk Λ secs code = true) (hss : StaticSyms Λ secs code lsize name) :
     Components (machine (kernel n)) Λ (Witness.start _ Λ lsize) (loadProg (kernel n) E Λ cells syms mem)
-      (SrcStart.start cap) where
+      (SrcStart.start b) where
   thr_total i hi := by
     have : i = 0 := by simpa [SrcStart.start, SrcSem.mainStart] using hi
     subst this

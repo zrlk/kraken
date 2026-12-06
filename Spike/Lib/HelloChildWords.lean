@@ -15,6 +15,8 @@ placement `lbl` (the record's, `lbl_clone`).
 import Spike.Lib.HelloSpawnR
 import Spike.Lib.A64HelloWorkerSegP
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloSpawnR
 
 open CoreLang CoreTerm
@@ -35,17 +37,17 @@ variable {ι : Type} {arch : WeakMem.Arch} {R1 : Cfg → TermRun.Cfg → Prop} {
 
 /-- **The record's placement is the clone's.** -/
 theorem lbl_clone
-    (hR : PreRH arch R1 SR cT cS pT Pa G passT M D r0 r1 Λ w d th stack s s' s0 s1 lbl lsize ts j own₀ l) :
+    (hR : PreRH lbs arch R1 SR cT cS pT Pa G passT M D r0 r1 Λ w d th stack s s' s0 s1 lbl lsize ts j own₀ l) :
     (SR w).lbl = lbl :=
   congrArg SpawnRec.lbl hR.pre.SR
 
 /-- **The child's words at the clone** (`ChildPrem`'s `hv`, `htag`, `hvu`;
 see the module doc). -/
 theorem words_clone
-    (hR : PreRH arch R1 SR cT cS pT Pa G passT M D r0 r1 Λ w d th stack s s' s0 s1 lbl lsize ts j own₀ l)
+    (hR : PreRH lbs arch R1 SR cT cS pT Pa G passT M D r0 r1 Λ w d th stack s s' s0 s1 lbl lsize ts j own₀ l)
     (hcw : (D.cw w).val = .loc (cS w) 0) :
     ValRep lbl (D.cw w).val th.st.st.1.regs.X13.toBitVec.toNat ∧ (∃ sa, (D.cw w).val = .loc sa 0) ∧
-      ∀ w4 : TermRun.Word, w4.val = mainTidW → ValRep lbl w4.val th.st.st.1.regs.X14.toBitVec.toNat := by
+      ∀ w4 : TermRun.Word, w4.val = mainTidW lbs → ValRep lbl w4.val th.st.st.1.regs.X14.toBitVec.toNat := by
   obtain ⟨th0', ws', hs', hc', -⟩ := hR.hsp
   obtain ⟨X, th', th0, hd, tls, cA, meW, sl0, sl1, sl2, sl3, l', ws, hth', hs, -, -, -, -, -, -, -, -, -, -,
     h13, h14, -, -, -, -, -, -, -, -, -, ⟨-, -, hcl, -⟩, -, -, hvc, hvm, -⟩ := hR.clone
@@ -82,7 +84,7 @@ variable {pfx : String} {Λ : Scc.Sem.Layout} {r0 r1 : Range} {X : State → Pro
   {lbl : WeakMem.AllocLabel → Option Nat} {t : Cfg} {s : TermRun.Cfg}
 
 /-- **main's `x11`, `x12` at the clone are the slice's `2`, `13`** (`SlRep`). -/
-theorem sl_clone (h : ClonePreH pfx Λ r0 r1 X lbl t s) {th : Thread isaLSE2} (hth : t.1.threads = #[th]) :
+theorem sl_clone (h : ClonePreH lbs pfx Λ r0 r1 X lbl t s) {th : Thread isaLSE2} (hth : t.1.threads = #[th]) :
     th.st.st.1.regs.X11.toBitVec.toNat = 2 ∧ th.st.st.1.regs.X12.toBitVec.toNat = 13 := by
   obtain ⟨th', _, _, _, _, _, _, _, sl2, sl3, _, _, hth', -, -, -, -, -, -, -, -, -, h11, h12,
     -, -, -, -, -, -, -, -, -, -, -, -, -, hsl, -, -, -⟩ := h
@@ -95,7 +97,7 @@ theorem sl_clone (h : ClonePreH pfx Λ r0 r1 X lbl t s) {th : Thread isaLSE2} (h
 /-- **`ChildPrem.hx1` at the clone's words**: at
 `wc_worker`'s body (`wkJ`) on main's `x9 .. x14`, `print`'s count is
 `printN 13 2` (`Body.wkC_x1`: `min (x12, 8 · x11)`). -/
-theorem hx1_clone (h : ClonePreH pfx Λ r0 r1 X lbl t s) {th : Thread isaLSE2} (hth : t.1.threads = #[th])
+theorem hx1_clone (h : ClonePreH lbs pfx Λ r0 r1 X lbl t s) {th : Thread isaLSE2} (hth : t.1.threads = #[th])
     (lab : Label → Int64) (c0 : Ctl) (tp : BitVec 64) :
     ∀ x29 ra σ, wkJ c0 ⟨th.st.st.1.regs.X9.toBitVec, th.st.st.1.regs.X10.toBitVec, th.st.st.1.regs.X11.toBitVec,
         th.st.st.1.regs.X12.toBitVec, th.st.st.1.regs.X13.toBitVec, th.st.st.1.regs.X14.toBitVec⟩ x29 ra tp σ c0 →

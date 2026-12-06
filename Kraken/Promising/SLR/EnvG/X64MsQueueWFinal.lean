@@ -40,7 +40,7 @@ local macro "omega_t" : tactic => `(tactic| ((try simp only [Time, View] at *) <
 /-- The history at `V` (`Hist` without `HH`). -/
 def HistW (P : Params) (m : Memory) (V : Time) : Prop :=
   (∀ x y, (x = P.head ∨ x = P.tail) → m.read? x V = some y → HT P m V (BitVec.setWidth 64 y)) ∧
-    (∀ x v w, P.IsL x → m.get? V = some ⟨x, v, w⟩ → LK P m V x (BitVec.setWidth 64 v))
+    (∀ x v w d, P.IsL x → m.get? V = some ⟨x, v, w, d⟩ → LK P m V x (BitVec.setWidth 64 v))
 
 /-- **One dequeuer calling twice, done**, holding `R`: per call its own
 `head` message (`some`, the two in order) or empty (`none`), and `tokQ`
@@ -70,7 +70,7 @@ variable {P : Params} {rF : Nat → Res} {g : Ghost} {TT : Nat → Prop} {c : Co
 /-- **Every non-initial message of a queue word has an id-`0` slot in
 `formW`.** -/
 theorem msg_formW (E : Erase rF g TT c) (hW : GWW P g) {x : Loc} (hx : P.IsW x)
-    (htot : (total rF g c).acq x 0 = 1) {V : Time} {v : Val} {w : Nat} (hV : c.mem.get? V = some ⟨x, v, w⟩) :
+    (htot : (total rF g c).acq x 0 = 1) {V : Time} {v : Val} {w : Nat} {d : Option DevTag} (hV : c.mem.get? V = some ⟨x, v, w, d⟩) :
     ∃ s ∈ g.u, s.key = (x, V) ∧ (P.IsL x → LinkF P c.mem V s.res x v) ∧
       (x = P.head → HeadFW P c.mem V v ∨ TailLoc P c.mem V x) ∧
       (x = P.tail → TailF P c.mem V v ∨ TailLoc P c.mem V x) ∧
@@ -91,12 +91,12 @@ omit hi in
 /-- Two link messages of the same node (`n1` or `n2`) at different times
 contradict validity (their slots hold the node's token whole). -/
 theorem two_linkW {n : BitVec 64} (hn : n = P.n1 ∨ n = P.n2) {x x' : Loc} (hx : P.IsL x) (hx' : P.IsL x')
-    {V V' : Time} {v v' : Val} {w w' : Nat} (hg : c.mem.get? V = some ⟨x, v, w⟩)
-    (hg' : c.mem.get? V' = some ⟨x', v', w'⟩) (hv : BitVec.setWidth 64 v = n) (hv' : BitVec.setWidth 64 v' = n)
+    {V V' : Time} {v v' : Val} {w w' : Nat} {d d' : Option DevTag} (hg : c.mem.get? V = some ⟨x, v, w, d⟩)
+    (hg' : c.mem.get? V' = some ⟨x', v', w', d'⟩) (hv : BitVec.setWidth 64 v = n) (hv' : BitVec.setWidth 64 v' = n)
     (hne : V ≠ V') : False := by
-  have key : ∀ {x V v w}, P.IsL x → c.mem.get? V = some ⟨x, v, w⟩ → BitVec.setWidth 64 v = n →
+  have key : ∀ {x V v w d}, P.IsL x → c.mem.get? V = some ⟨x, v, w, d⟩ → BitVec.setWidth 64 v = n →
       ∃ s ∈ g.u, s.key = (x, V) ∧ TokFrozen (if n = P.n1 then P.tok1 else P.tok2) s.res := by
-    intro x V v w hx hg hv
+    intro x V v w d hx hg hv
     obtain ⟨s, hs, hk, h1, -⟩ := msg_formW E hW (isW_of_isL P hx) (htot _ (isW_of_isL P hx)) hg
     refine ⟨s, hs, hk, ?_⟩
     rcases (h1 hx).1 with ⟨hv1, hf⟩ | ⟨hv2, hf, -⟩ <;> rcases hn with rfl | rfl
@@ -115,9 +115,9 @@ include ih
 
 omit E hW hL htot in
 theorem link_readW {x : Loc} (hx : P.IsL x) {b : Time} (hb : b < V) {y : Val} (hr : c.mem.read? x b = some y)
-    (hy : BitVec.setWidth 64 y ≠ 0) : ∃ w, c.mem.get? b = some ⟨x, y, w⟩ ∧ LK P c.mem b x (BitVec.setWidth 64 y) := by
-  obtain ⟨w, hg⟩ := msg_of_read (ne_zero_of_link hi hx hr hy) hr
-  exact ⟨w, hg, (ih b hb).2 x y w hx hg⟩
+    (hy : BitVec.setWidth 64 y ≠ 0) : ∃ w d, c.mem.get? b = some ⟨x, y, w, d⟩ ∧ LK P c.mem b x (BitVec.setWidth 64 y) := by
+  obtain ⟨w, d, hg⟩ := msg_of_read (ne_zero_of_link hi hx hr hy) hr
+  exact ⟨w, d, hg, (ih b hb).2 x y w d hx hg⟩
 
 omit E hW hL hi htot in
 theorem isL_of_tailLocW {V' : Time} (hV : V' ≤ V) {x : Loc} (ht : TailLoc P c.mem V' x) : P.IsL x := by
@@ -126,16 +126,16 @@ theorem isL_of_tailLocW {V' : Time} (hV : V' ≤ V) {x : Loc} (ht : TailLoc P c.
 
 omit E hW hL hi htot in
 theorem linkMsg_LKW {V0 : Time} (hV : V0 ≤ V) {n : BitVec 64} (hl : LinkMsg P c.mem V0 n) :
-    ∃ b < V0, ∃ x v w, c.mem.get? b = some ⟨x, v, w⟩ ∧ BitVec.setWidth 64 v = n ∧ LK P c.mem b x n := by
+    ∃ b < V0, ∃ x v w d, c.mem.get? b = some ⟨x, v, w, d⟩ ∧ BitVec.setWidth 64 v = n ∧ LK P c.mem b x n := by
   obtain ⟨b, x, v, w, hb, hg, hv, ht⟩ := hl
-  exact ⟨b, hb, x, v, w, hg, hv, hv ▸ (ih b (by omega_t)).2 x v w (isL_of_tailLocW ih hV ht) hg⟩
+  exact ⟨b, hb, x, v, w, _, hg, hv, hv ▸ (ih b (by omega_t)).2 x v w _ (isL_of_tailLocW ih hV ht) hg⟩
 
 omit E hW htot in
 /-- **One link past** (`link_succ` at `HistW`). -/
 theorem link_succW {V0 : Time} {z : BitVec 64} (hz : HT P c.mem V0 z) {b : Time} (hb : b < V) {y5 : Val}
     (hr : c.mem.read? ⟨z, 8⟩ b = some y5) (hy : BitVec.setWidth 64 y5 ≠ 0) :
     HT P c.mem V (BitVec.setWidth 64 y5) ∧ rk P (BitVec.setWidth 64 y5) = rk P z + 1 := by
-  obtain ⟨w, hg, hk⟩ := link_readW hi ih (isL_of_HT hz) hb hr hy
+  obtain ⟨w, d, hg, hk⟩ := link_readW hi ih (isL_of_HT hz) hb hr hy
   refine ⟨HT_of_LK hg hk hb, ?_⟩
   rcases hk with ⟨h, hv⟩ | ⟨h, hv, -⟩
   · simp only [Params.ls, Loc.mk.injEq, and_true] at h
@@ -170,7 +170,7 @@ theorem hist_stepW : HistW P c.mem V := by
     · exact .inl h
     · exact .inr (.inl ⟨h, b, by omega_t, hb'⟩)
     · exact .inr (.inr ⟨h, b, by omega_t, hb'⟩)
-  refine ⟨fun x y hx hr => ?_, fun x v w hx hg => ?_⟩
+  refine ⟨fun x y hx hr => ?_, fun x v w d hx hg => ?_⟩
   · by_cases hV : V = 0
     · subst hV
       simp only [Memory.read?, ↓reduceIte, Option.some.injEq] at hr
@@ -178,7 +178,7 @@ theorem hist_stepW : HistW P c.mem V := by
       rcases hx with rfl | rfl
       · exact .inl hi.head
       · exact .inl hi.tail
-    obtain ⟨w, hg⟩ := msg_of_read hV hr
+    obtain ⟨w, _, hg⟩ := msg_of_read hV hr
     have hxw : P.IsW x := by rcases hx with rfl | rfl <;> simp [Params.IsW]
     obtain ⟨s, -, -, -, h2, h3, -⟩ := msg_formW E hW hxw (htot x hxw) hg
     rcases hx with rfl | rfl
@@ -192,12 +192,12 @@ theorem hist_stepW : HistW P c.mem V := by
       · exact absurd ht (not_tailLocW hL ih (Nat.le_refl _) (.inr rfl))
   · obtain ⟨s, hs, hk, h1, -⟩ := msg_formW E hW (isW_of_isL P hx) (htot _ (isW_of_isL P hx)) hg
     obtain ⟨hnode, ⟨a, y3, ha, hr3, rfl⟩, tr, z, htr, hrz, hz0, hnm⟩ := h1 hx
-    rcases hlow a ha _ _ (.inr rfl) hr3 with hy | ⟨hy, b, hb, v1, w1, hg1, hv1⟩ |
-        ⟨hy, b, hb, v2, w2, hg2, hv2, b1, hb1, v1, w1, hg1, hv1⟩
+    rcases hlow a ha _ _ (.inr rfl) hr3 with hy | ⟨hy, b, hb, v1, w1, d1, hg1, hv1⟩ |
+        ⟨hy, b, hb, v2, w2, d2, hg2, hv2, b1, hb1, v1, w1, d1, hg1, hv1⟩
     · rcases hnode with ⟨hv, -⟩ | ⟨hv, -, hl⟩
       · exact .inl ⟨by rw [hy]; rfl, hv⟩
       · exfalso
-        obtain ⟨b, hb, x', v', w', hg', hv', hk⟩ := linkMsg_LKW ih (Nat.le_refl _) hl
+        obtain ⟨b, hb, x', v', w', d', hg', hv', hk⟩ := linkMsg_LKW ih (Nat.le_refl _) hl
         have hx' : x' = P.ls := by
           rcases hk with ⟨h, -⟩ | ⟨-, h, -⟩
           · exact h
@@ -208,20 +208,20 @@ theorem hist_stepW : HistW P c.mem V := by
         by_cases htb : tr < b
         · exact hnm b _ htb hb hg' rfl
         have htr0 : tr ≠ 0 := by have := get?_ne_zero hg'; omega_t
-        obtain ⟨wz, hgz⟩ := msg_of_read htr0 hrz
-        rcases (ih tr htr).2 _ z wz (.inl rfl) hgz with ⟨-, h⟩ | ⟨-, h, -⟩
+        obtain ⟨wz, _, hgz⟩ := msg_of_read htr0 hrz
+        rcases (ih tr htr).2 _ z wz _ (.inl rfl) hgz with ⟨-, h⟩ | ⟨-, h, -⟩
         · exact hL.n1z (h.symm.trans hz0)
         · exact hL.n2z (h.symm.trans hz0)
     · have hloc : (⟨BitVec.setWidth 64 y3, 8⟩ : Loc) = P.l1 := by rw [hy]; rfl
       rcases hnode with ⟨hv, -⟩ | ⟨hv, -, hl⟩
       · exact (two_linkW E hW hL htot (.inl rfl) (.inl rfl) hx hg1 hg hv1 hv (by omega_t)).elim
-      · obtain ⟨b', hb', x', v', w', hg', hv', hk⟩ := linkMsg_LKW ih (Nat.le_refl _) hl
+      · obtain ⟨b', hb', x', v', w', d', hg', hv', hk⟩ := linkMsg_LKW ih (Nat.le_refl _) hl
         have hx' : x' = P.ls := by
           rcases hk with ⟨h, -⟩ | ⟨-, h, -⟩
           · exact h
           · exact absurd h hL.n12
         subst hx'
-        exact .inr ⟨hloc, hv, b', hb', v', w', hg', hv'⟩
+        exact .inr ⟨hloc, hv, b', hb', v', w', d', hg', hv'⟩
     · rcases hnode with ⟨hv, -⟩ | ⟨hv, -, -⟩
       · exact (two_linkW E hW hL htot (.inl rfl) (.inl rfl) hx hg1 hg hv1 hv (by omega_t)).elim
       · exact (two_linkW E hW hL htot (.inr rfl) (.inr (.inl rfl)) hx hg2 hg hv2 hv (by omega_t)).elim
@@ -236,7 +236,7 @@ theorem histW : ∀ V, HistW P c.mem V := by
 
 /-- **A non-initial message of `head`** overwrote an adjacent `s` and is
 `n1`, or overwrote an adjacent `n1` and is `n2`. -/
-theorem head_msgW {V : Time} {y : Val} {w : Nat} (hg : c.mem.get? V = some ⟨P.head, y, w⟩) :
+theorem head_msgW {V : Time} {y : Val} {w : Nat} {d : Option DevTag} (hg : c.mem.get? V = some ⟨P.head, y, w, d⟩) :
     ∃ tr z, tr < V ∧ c.mem.read? P.head tr = some z ∧ NoMsgIn c.mem P.head tr V ∧
       ((BitVec.setWidth 64 y = P.n1 ∧ BitVec.setWidth 64 z = P.s) ∨
         (BitVec.setWidth 64 y = P.n2 ∧ BitVec.setWidth 64 z = P.n1)) := by
@@ -253,12 +253,12 @@ theorem head_msgW {V : Time} {y : Val} {w : Nat} (hg : c.mem.get? V = some ⟨P.
 
 /-- **Two non-initial messages of `head`**: the earlier is `n1`, the later
 `n2`. -/
-theorem head_pairW {V V' : Time} (hVV : V < V') {y y' : Val} {w w' : Nat}
-    (hg : c.mem.get? V = some ⟨P.head, y, w⟩) (hg' : c.mem.get? V' = some ⟨P.head, y', w'⟩) :
+theorem head_pairW {V V' : Time} (hVV : V < V') {y y' : Val} {w w' : Nat} {d d' : Option DevTag}
+    (hg : c.mem.get? V = some ⟨P.head, y, w, d⟩) (hg' : c.mem.get? V' = some ⟨P.head, y', w', d'⟩) :
     BitVec.setWidth 64 y = P.n1 ∧ BitVec.setWidth 64 y' = P.n2 := by
   have hnd : ∀ t z, V ≤ t → c.mem.read? P.head t = some z → BitVec.setWidth 64 z ≠ P.s := by
     intro t z ht hr hz
-    obtain ⟨wt, hgt⟩ := msg_of_read (by have := get?_ne_zero hg; omega_t) hr
+    obtain ⟨wt, _, hgt⟩ := msg_of_read (by have := get?_ne_zero hg; omega_t) hr
     obtain ⟨_, _, _, _, _, h⟩ := head_msgW E hW hL hi htot hgt
     rcases h with ⟨h, -⟩ | ⟨h, -⟩
     · exact hL.s1 (hz.symm.trans h)
@@ -272,7 +272,7 @@ theorem head_pairW {V V' : Time} (hVV : V < V') {y y' : Val} {w w' : Nat}
   · subst heq
     rw [read?_of_get? hg] at hrz
     cases hrz; exact hz
-  · obtain ⟨wt, hgt⟩ := msg_of_read (by omega_t) hrz
+  · obtain ⟨wt, _, hgt⟩ := msg_of_read (by omega_t) hrz
     obtain ⟨tr', z', htr', hrz', hnm', h'⟩ := head_msgW E hW hL hi htot hgt
     have hVtr' : V ≤ tr' := Classical.byContradiction fun hc => hnm' V _ (by omega_t) hlt hg rfl
     rcases h' with ⟨-, hz'⟩ | ⟨h', -⟩
@@ -283,7 +283,7 @@ theorem head_pairW {V V' : Time} (hVV : V < V') {y y' : Val} {w w' : Nat}
 `tokQ` whole. -/
 theorem deq_n2W (hpt : P.trk = false) {V : Time} (hd : Deq c.mem P V P.n2) :
     ∃ V' < V, ∃ s ∈ g.u, s.key = (P.head, V') ∧ TokFrozen P.tokQ s.res := by
-  obtain ⟨vh, w, hg, hv⟩ := hd
+  obtain ⟨vh, w, d, hg, hv⟩ := hd
   obtain ⟨tr, z, htr, hrz, -, h⟩ := head_msgW E hW hL hi htot hg
   have hz : BitVec.setWidth 64 z = P.n1 := by
     rcases h with ⟨h1, -⟩ | ⟨-, h2⟩
@@ -294,12 +294,12 @@ theorem deq_n2W (hpt : P.trk = false) {V : Time} (hd : Deq c.mem P V P.n2) :
     simp only [Memory.read?, ↓reduceIte, Option.some.injEq] at hrz
     subst hrz
     exact hL.s1 (hi.head.symm.trans hz)
-  obtain ⟨w', hg'⟩ := msg_of_read htr0 hrz
+  obtain ⟨w', _, hg'⟩ := msg_of_read htr0 hrz
   obtain ⟨s, hs, hk, -, -, -, h5⟩ := msg_formW E hW (.inl rfl) (htot _ (.inl rfl)) hg'
   have H := histW E hW hL hi htot
   rcases h5 rfl with ht | ht
   · exact absurd ht (not_tailLocW hL (fun V' _ => H V') (Nat.le_refl _) (.inl rfl))
-  rcases ht hpt hz with ht | ⟨V'', hV'', vh'', w'', hg'', hv''⟩
+  rcases ht hpt hz with ht | ⟨V'', hV'', vh'', w'', d'', hg'', hv''⟩
   · exact ⟨tr, htr, s, hs, hk, ht⟩
   · exact (hL.n12 (hz.symm.trans (head_pairW E hW hL hi htot hV'' hg'' hg').2)).elim
 
@@ -308,7 +308,7 @@ dequeue of `n1`. -/
 theorem deq_oneW (hpt : P.trk = false) {k : Nat} (hk : k < c.threads.size) {x : BitVec 64}
     (htk : TokFrozen P.tokQ (rF k) ∨ x = P.n1) {V : Time} (hd : Deq c.mem P V x) : x = P.n1 := by
   rcases htk with htk | h
-  · obtain ⟨vh, w, hg, rfl⟩ := id hd
+  · obtain ⟨vh, w, d, hg, rfl⟩ := id hd
     obtain ⟨_, _, _, _, _, h⟩ := head_msgW E hW hL hi htot hg
     rcases h with ⟨h, -⟩ | ⟨h, -⟩
     · exact h
@@ -335,7 +335,7 @@ theorem final_valuesW (hpt : P.trk = false) {k : Nat} (hk : k < c.threads.size) 
     refine .inr (.inl ⟨?_, rfl⟩)
     rw [deq_oneW E hW hL hi htot hpt hk (htk.imp id fun h => h.elim Option.some.inj fun h => by cases h) hV]
   · change DoneD2 c.mem P x y at hd
-    obtain ⟨V1, V2, h12, ⟨vh1, w1, hg1, hx⟩, ⟨vh2, w2, hg2, hy⟩⟩ := hd
+    obtain ⟨V1, V2, h12, ⟨vh1, w1, d1, hg1, hx⟩, ⟨vh2, w2, d2, hg2, hy⟩⟩ := hd
     obtain ⟨h1, h2⟩ := head_pairW E hW hL hi htot h12 hg1 hg2
     exact .inl ⟨by rw [← hx, h1], by rw [← hy, h2]⟩
 

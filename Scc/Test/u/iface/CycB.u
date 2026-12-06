@@ -1,0 +1,5 @@
+-- The other half of the import cycle of CycA.u.
+import CycA
+
+def cb(x : Int) : Int =
+  ret x

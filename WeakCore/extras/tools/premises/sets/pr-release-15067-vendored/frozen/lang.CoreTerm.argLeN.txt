@@ -1,0 +1,23 @@
+CoreTerm.At : Type
+CoreTerm.Pos : Type
+CoreTerm.Prs : Type
+CoreTerm.argLeN : List String → List (String × Nat) → CoreTerm.Prs → Nat → CoreTerm.Pos → CoreTerm.At → Bool
+  eq_def ∀ (bs : List String) (lits : List (String × Nat)) (prs : CoreTerm.Prs) (B : Nat) (x : CoreTerm.Pos) (x_1 : CoreTerm.At),
+  CoreTerm.argLeN bs lits prs B x x_1 =
+    match x, x_1 with
+    | [], CoreTerm.At.lit v => decide (v ≤ B)
+    | [], CoreTerm.At.var c =>
+      List.count c bs == 1 &&
+        match List.find? (fun x => x.fst == c) lits with
+        | some (fst, v) => decide (v ≤ B)
+        | none => false
+    | i :: q, CoreTerm.At.var x =>
+      List.count x bs == 1 &&
+        match List.find? (fun x_2 => x_2.fst == x) prs with
+        | some (fst, a, b) =>
+          match i with
+          | 0 => CoreTerm.argLeN bs lits prs B q a
+          | 1 => CoreTerm.argLeN bs lits prs B q b
+          | x => false
+        | none => false
+    | x, x_2 => false

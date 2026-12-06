@@ -1,0 +1,9 @@
+CoreTerm.Decl : Type
+CoreTerm.Decl.name : CoreTerm.Decl → String
+CoreTerm.M : Type u_1 → Type u_1
+CoreTerm.Prog : Type
+CoreTerm.Prog.find : CoreTerm.Prog → String → CoreTerm.M CoreTerm.Decl
+  := fun p f =>
+  match List.find? (fun x => x.name == f) p with
+  | some d => pure d
+  | none => throw (toString "no code block " ++ toString f)

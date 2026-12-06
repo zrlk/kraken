@@ -245,7 +245,7 @@ def RunAgreeT3K (p : Prog) (k : Promises.Knobs) (arch : Arch) (Sp : Cfg → Cfg 
     PfrG { gOf p k arch c i with pf := fun l => TermOwnG0Defs.PubAt th l } (CE η) E' →
     ∀ c1 th1 E1, Solo p k arch i c' c1 → Certified p k arch c1 i → c1.ths[i]? = some th1 → Ext E' E1 →
       MemInv (gOf p k arch c1 i) E1 (stOf c1.mem c1.pairs th1) → FrBound E' c'.mem.size r.2.2.vs.vWr E1 →
-      IniLoc (IniZTK Eg Tot HP i th) E' E1 → IniHeld (WitP c'.mem r.2.2.promises) E' E1 th1.vs.vWr →
+      IniLoc (fun l => IniZTK Eg Tot HP i th l ∨ DevArrT (gOf p k arch c i) th r E' l) E' E1 → IniHeld (WitP c'.mem r.2.2.promises) E' E1 th1.vs.vWr →
       TermK5O.PfrProvO p k arch i (WitP c'.mem r.2.2.promises) E' c' c1 E1 →
       RunAgreeW3Z (IniZT Eg i th) E' E' (fun _ => False) E1
 
@@ -259,7 +259,7 @@ theorem runAgreeF3K_of_F3 {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : 
 theorem runAgreeT3K_of_T3 {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {MintOK : Res → Prop}
     {c0 : Cfg} (h : RunAgreeT3 p k arch Sp Init MintOK c0) : RunAgreeT3K p k arch Sp Init MintOK c0 :=
   fun X Y Z hPfrP c1 th1 E1 hs hc hth1 hext hmi hfb hIL _ _ =>
-    h X Y Z hPfrP c1 th1 E1 hs hc hth1 hext hmi hfb (iniLoc_mono (fun _ hz => .inl hz) hIL)
+    h X Y Z hPfrP c1 th1 E1 hs hc hth1 hext hmi hfb (iniLoc_mono (fun _ hz => .inl (.inl hz)) hIL)
 
 /-- (the weakening check) `RunAgreeF3` as it stood at gb2. -/
 def RunAgreeF3Gb2 (p : Prog) (k : Promises.Knobs) (arch : Arch) (Sp : Cfg → Cfg → Prop) (Init : Res) (MintOK : Res → Prop) (c0 : Cfg) : Prop :=
@@ -444,7 +444,7 @@ theorem runAgreeT2_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res}
     hext hmi hfb hIL hIH hPO
   exact runAgreeW2_of hfb hext (fun l B hB => (hmi.2.2.2.2.2.2.2.2.2.1.2.2 l B hB).1) (fun _ => Nat.le_refl _)
     (fun _ _ => rfl) (fun _ hl => hl.elim)
-    (runAgreeW3_of_iniLoc (fun _ => Nat.le_refl _) (iniLoc_mono (fun _ hz => .inl hz) hIL)
+    (runAgreeW3_of_iniLoc (fun _ => Nat.le_refl _) (iniLoc_mono (fun _ hz => .inl (.inl hz)) hIL)
       (h X Y Z hPfrP c1 th1 E1 hs hc hth1 hext hmi hfb hIL hIH hPO))
 
 /-- The `RunAgree` field from `RunAgreeFT4`. -/

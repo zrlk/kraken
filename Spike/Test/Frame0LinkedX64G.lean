@@ -20,7 +20,7 @@ open Spike.Test.X64Frame0GOut (oFLit textF sizesFLit offsFLit)
 
 def elf : Scc.Sem.Layout × String := scc_elf_layout% "Scc/Test/elf/frame0x64g/frame0"
 
-#guard elf.2 == "8b9d54b28339fa1d5e186c68325c7ba957eeefc705bb3ed381ea6ab3f2a70ef2"
+#guard elf.2 == "6ce5581aa1a87bcf1421fa45ffc65ce305c68e2cbcdb512cb20830bf91ae8d69"
 
 abbrev ΛF : Scc.Sem.Layout := elf.1
 

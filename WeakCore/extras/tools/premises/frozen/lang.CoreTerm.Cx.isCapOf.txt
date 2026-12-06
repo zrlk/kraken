@@ -1,0 +1,11 @@
+CoreLang.Cap : Type
+CoreLang.Cap.writes : CoreLang.Cap → Bool
+CoreLang.Idx : Type
+CoreLang.Ty : Type
+CoreTerm.Cx : Type
+CoreTerm.Cx.eqI : CoreTerm.Cx → CoreLang.Idx → CoreLang.Idx → Bool
+CoreTerm.Cx.isCapOf : CoreTerm.Cx → CoreLang.Idx → Bool → String × CoreLang.Ty × Bool → Bool
+  := fun cx r w x =>
+  match x with
+  | (fst, CoreLang.Ty.cap c q, true) => cx.eqI r q && (!w || c.writes)
+  | x => false

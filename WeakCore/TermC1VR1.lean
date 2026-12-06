@@ -16,7 +16,7 @@ open WeakMem (Val Msg Memory Address VState Ts Arch AllocLabel)
 def VR1 (ρ : Nat → Nat) (η : TEnv) : Ty → Shp → List Word → Prop
   | .intS i, _, ws => ws.map (·.val) = [.num (ev ρ i)]
   | .int, _, ws => ∃ n, ws.map (·.val) = [.num n]
-  | .opq _, _, ws => ∃ n, ws.map (·.val) = [.num n]
+  | .opq o, _, ws => OpqR ρ η o ws   -- (Dev) as `VR`'s arm
   | .tid, _, ws => ∃ l c, ws.map (·.val) = [.loc ⟨l, 0⟩ 0] ∧ η.sto l = some c ∧ c.ty = .unit ∧
       ModeOK1 η.tid η.pfr η.seen .pub l c ws
   | .fix sg w, rt, ws => rt = .fix sg w ∧ ∃ n, ws.map (·.val) = [.num n] ∧ n < pw2 w
@@ -45,7 +45,7 @@ def VR1 (ρ : Nat → Nat) (η : TEnv) : Ty → Shp → List Word → Prop
         (j < (armsOf Ra).length → ∃ q, ofArm Ra j p = some q ∧ VR1 ρ η a (shp Ra) q) ∧
         ((armsOf Ra).length ≤ j → ∃ q, ofArm Rb (j - (armsOf Ra).length) p = some q ∧ VR1 ρ η b (shp Rb) q))
   | .tvar k, rt, ws => ∃ ws', WLe ws' ws ∧ η.get k rt ws'
-  | .code σ τ _, rt, ws => ∃ i d, ws.map (·.val) = [.num i] ∧ η.prog[i]? = some d ∧
+  | .code σ τ _, rt, ws => ∃ i d, ws.map (·.val) = [.loc ⟨i, 0⟩ 0] ∧ η.prog[i]? = some d ∧
       η.prog.find? (·.name == d.name) = some d ∧ d.tparams = [] ∧ d.idx = [] ∧
       cl ρ η.wit 0 0 σ = clD d.argTy ∧ cl ρ η.wit 0 0 τ = clD d.retTy
   -- T3c-3: a reference's cell is in Σ, holds exactly the closure of the target
@@ -60,13 +60,13 @@ def VR1 (ρ : Nat → Nat) (η : TEnv) : Ty → Shp → List Word → Prop
           IniAt (modeIni μ η.ini η.rini) c a U
   | .ptrOpt μ u, _, ws => ws.map (·.val) = [.null] ∨
       ∃ a c, ws.map (·.val) = [.loc a 0] ∧ a.offset = 0 ∧ η.sto a.label = some c ∧
-        Fd c.ty (cl ρ η.wit 0 0 u) ∧ ModeOK1 η.tid η.pfr η.seen μ a.label c ws ∧ accs c.ty ≠ none
+        Fd c.ty (cl ρ η.wit 0 0 u) ∧ ModeOK1 η.tid η.pfr η.seen μ a.label c ws ∧ (accs c.ty ≠ none ∨ (μ = .dev ∧ ∃ N e, c.ty = .array (.lit N) e ∧ accs e ≠ none ∧ N ≤ η.ini a.label))
   | .void, _, _ => False
   -- T3c: some closed witness `s`; its variable has no values (`push0`), which
   -- `guardT` keeps where `VR1` reads only witnesses (code signatures, and from
   -- T3c-3 reference targets)
   | .tex κ b, rt, ws => ∃ n rb s, rt = .tex n rb ∧ Clo s ∧ WitOK κ s ∧ VR1 ρ (η.push0 s) b rb ws
-  -- T3c-5a (notes §2a): the body, its variable the closed `μ` type itself; the
+  -- T3c-5a: the body, its variable the closed `μ` type itself; the
   -- variable is guarded (`guardT`), so its (empty, `push0`) relation is never
   -- read, and `VR1` at a reference to it compares with the witness
   | .mu b, rt, ws => VR1 ρ (η.push0 (cl ρ η.wit 0 0 (.mu b))) b rt ws
@@ -98,6 +98,10 @@ theorem ModeOK1_mono {i : Nat} {P P' : WeakMem.AllocLabel → Option WeakMem.Ts}
     rintro ⟨f, h1, h2 | h2⟩
     · exact ⟨f, hP l f h1, Or.inl (hS l h2)⟩
     · exact ⟨f, hP l f h1, Or.inr (hw f h2)⟩
+  | dev =>
+    rintro ⟨f, h1, h2 | h2⟩
+    · exact ⟨f, hP l f h1, Or.inl (hS l h2)⟩
+    · exact ⟨f, hP l f h1, Or.inr (hw f h2)⟩
 
 /-- `ModeOK_unsee` for `ModeOK1`; the `rgn` arm is the `pub` proof. -/
 theorem ModeOK1_unsee {i : Nat} {P P' : WeakMem.AllocLabel → Option WeakMem.Ts}
@@ -119,6 +123,15 @@ theorem ModeOK1_unsee {i : Nat} {P P' : WeakMem.AllocLabel → Option WeakMem.Ts
         rw [hw] at this; simpa using this
     · exact ⟨f, hP l f h1, Or.inr h2⟩
   | rgn _ =>
+    rintro ⟨f, h1, h2 | h2⟩
+    · rcases hS l h2 with h3 | ⟨f', h3, h4⟩
+      · exact ⟨f, hP l f h1, Or.inl h3⟩
+      · rw [h1, Option.some.injEq] at h3; subst h3
+        refine ⟨f, hP l f h1, Or.inr fun w hw' => Nat.le_trans h4 (hL w hw' a 0 ?_)⟩
+        have : w.val ∈ ws.map (·.val) := List.mem_map_of_mem hw'
+        rw [hw] at this; simpa using this
+    · exact ⟨f, hP l f h1, Or.inr h2⟩
+  | dev =>
     rintro ⟨f, h1, h2 | h2⟩
     · rcases hS l h2 with h3 | ⟨f', h3, h4⟩
       · exact ⟨f, hP l f h1, Or.inl h3⟩
@@ -194,6 +207,7 @@ theorem VR1_up {ρ : Nat → Nat} {η : TEnv} : ∀ (t : Ty) (rt : Shp) (ws ws' 
       obtain ⟨l, c, h1, h2, h3, h5⟩ := hv
       exact ⟨l, c, e.vals.symm.trans h1, h2, h3,
         ModeOK1_mono (fun _ _ x => x) (fun _ x => x) (WLe_view e h1) h5⟩
+  | opq o => intro rt ws ws' e hv; simp only [VR1] at hv ⊢; first | exact OpqR_vals e.vals.symm hv | exact OpqR_vals e.vals hv
   | _ => intro rt ws ws' e hv; simp only [VR1] at hv ⊢ <;> first | exact hv | (rw [← e.vals]; exact hv)
 
 theorem VR1_mono : ∀ (t : Ty) (η₁ η₂ : TEnv) (ρ : Nat → Nat) (rt : Shp) (ws : List Word),
@@ -201,23 +215,24 @@ theorem VR1_mono : ∀ (t : Ty) (η₁ η₂ : TEnv) (ρ : Nat → Nat) (rt : Sh
     η₁.tid = η₂.tid → (∀ l c, η₁.sto l = some c → η₂.sto l = some c) →
     (∀ l, η₁.ini l ≤ η₂.ini l) → (∀ l f, η₁.pfr l = some f → η₂.pfr l = some f) →
     (∀ l, η₁.seen l → η₂.seen l) → (∀ l B, η₁.box l = some B → η₂.box l = some B) →
-    VR1 ρ η₁ t rt ws → (hri : ∀ l, η₁.rini l ≤ η₂.rini l := by rini_le) → VR1 ρ η₂ t rt ws
-  | .tvar k, η₁, η₂, ρ, rt, ws, hr, hur, _, _, _, _, _, hP, hS, hBx, hv, hri => by
+    VR1 ρ η₁ t rt ws → (hri : ∀ l, η₁.rini l ≤ η₂.rini l := by rini_le) →
+    (hdv : DevLe η₁ η₂ := by devOf_le) → VR1 ρ η₂ t rt ws
+  | .tvar k, η₁, η₂, ρ, rt, ws, hr, hur, _, _, _, _, _, hP, hS, hBx, hv, hri, hdv => by
       simp only [VR1, TEnv.get] at hv ⊢
       obtain ⟨w0, h0, h1⟩ := hv; exact ⟨w0, h0, hr k rt _ h1⟩
-  | .refine t ψ, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hv, hri => by
+  | .refine t ψ, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hv, hri, hdv => by
       simp only [VR1] at hv ⊢; exact ⟨VR1_mono t η₁ η₂ ρ rt ws hr hur hw hp ht hs hi hP hS hBx hv.1, IniR_mono (TEnv.selIni_le hw hi hri t) hv.2⟩
-  | .iex b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hv, hri => by
+  | .iex b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hv, hri, hdv => by
       simp only [VR1] at hv ⊢
       obtain ⟨n, rb, w, h1, h2⟩ := hv
       exact ⟨n, rb, w, h1, VR1_mono b η₁ η₂ (vcons w ρ) rb ws hr hur hw hp ht hs hi hP hS hBx h2⟩
-  | .prod a b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hv, hri => by
+  | .prod a b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hv, hri, hdv => by
       simp only [VR1] at hv ⊢
       obtain ⟨ra, rb, h1, hf⟩ := hv
       refine ⟨ra, rb, h1, fun n hn => ?_⟩
       obtain ⟨e1, e2, e3⟩ := hf n hn
       exact ⟨e1, VR1_mono a η₁ η₂ ρ _ _ hr hur hw hp ht hs hi hP hS hBx e2, VR1_mono b η₁ η₂ ρ _ _ hr hur hw hp ht hs hi hP hS hBx e3⟩
-  | .sum a b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hv, hri => by
+  | .sum a b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hv, hri, hdv => by
       simp only [VR1] at hv ⊢
       obtain ⟨n, Ra, Rb, h1, ⟨hb, x, s, B, hx, ho, hB, hn, hsB, hm, hA, hA'⟩ | ⟨j, p, hd, h2, h3⟩⟩ := hv
       · refine ⟨n, Ra, Rb, h1, Or.inl ⟨hb, x, s, B, hx, ho, hBx _ _ hB, hn, hsB, hm.imp (fun ⟨h1, f, h2, h3⟩ => ⟨hS _ h1, f, hP _ _ h2, h3⟩) id,
@@ -230,56 +245,56 @@ theorem VR1_mono : ∀ (t : Ty) (η₁ η₂ : TEnv) (ρ : Nat → Nat) (rt : Sh
       · refine ⟨n, Ra, Rb, h1, Or.inr ⟨j, p, hd, fun hj => ?_, fun hj => ?_⟩⟩
         · obtain ⟨q, hq, hv⟩ := h2 hj; exact ⟨q, hq, VR1_mono a η₁ η₂ ρ _ _ hr hur hw hp ht hs hi hP hS hBx hv⟩
         · obtain ⟨q, hq, hv⟩ := h3 hj; exact ⟨q, hq, VR1_mono b η₁ η₂ ρ _ _ hr hur hw hp ht hs hi hP hS hBx hv⟩
-  | .code a b _, η₁, η₂, ρ, rt, ws, _, _, hw, hp, _, _, _, hP, hS, hBx, hv, hri => by
+  | .code a b _, η₁, η₂, ρ, rt, ws, _, _, hw, hp, _, _, _, hP, hS, hBx, hv, hri, hdv => by
       simp only [VR1] at hv ⊢; rw [← hw, ← hp]; exact hv
-  | .tex κ b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hv, hri => by
+  | .tex κ b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hv, hri, hdv => by
       simp only [VR1] at hv ⊢
       obtain ⟨n, rb, s, h1, h2, haf, h3⟩ := hv
       refine ⟨n, rb, s, h1, h2, haf, VR1_mono b (η₁.push0 s) (η₂.push0 s) ρ rb ws
         (push0_rels_mono hr) (push0_urels_mono hur) ?_ hp ht hs hi hP hS hBx h3⟩
       · simp only [TEnv.push0, TEnv.ins, TEnv.insR, hw]
-  | .ptr μ u, η₁, η₂, ρ, rt, ws, _, _, hw, _, ht, hs, _, hP, hS, hBx, hv, hri => by
+  | .ptr μ u, η₁, η₂, ρ, rt, ws, _, _, hw, _, ht, hs, _, hP, hS, hBx, hv, hri, hdv => by
       simp only [VR1] at hv ⊢
       obtain ⟨a, c, h1, h2, h3, h4, h5, h6⟩ := hv
       exact ⟨a, c, h1, h2, hs _ _ h3, hw ▸ h4, ht ▸ ModeOK1_mono hP hS (fun _ x => x) h5, h6⟩
-  | .ptrOpt μ u, η₁, η₂, ρ, rt, ws, _, _, hw, _, ht, hs, _, hP, hS, hBx, hv, hri => by
+  | .ptrOpt μ u, η₁, η₂, ρ, rt, ws, _, _, hw, _, ht, hs, hi, hP, hS, hBx, hv, hri, hdv => by
       simp only [VR1] at hv ⊢
       rcases hv with hn | ⟨a, c, h1, h2, h3, h4, h5, h6⟩
       · exact Or.inl hn
-      · exact Or.inr ⟨a, c, h1, h2, hs _ _ h3, hw ▸ h4, ht ▸ ModeOK1_mono hP hS (fun _ x => x) h5, h6⟩
-  | .loc μ u, η₁, η₂, ρ, rt, ws, _, _, hw, _, ht, hs, hi, hP, hS, hBx, hv, hri => by
+      · exact Or.inr ⟨a, c, h1, h2, hs _ _ h3, hw ▸ h4, ht ▸ ModeOK1_mono hP hS (fun _ x => x) h5, (h6.imp id fun ⟨hd, N, e, hT, he, hN⟩ => ⟨hd, N, e, hT, he, Nat.le_trans hN (hi _)⟩)⟩
+  | .loc μ u, η₁, η₂, ρ, rt, ws, _, _, hw, _, ht, hs, hi, hP, hS, hBx, hv, hri, hdv => by
       simp only [VR1] at hv ⊢
       rcases hv with hn | ⟨a, c, U, h1, h3, h4, hF, h5, h6⟩
       · exact Or.inl ⟨hn.1, hw ▸ hn.2⟩
       · exact Or.inr ⟨a, c, U, h1, hs _ _ h3, h4, hw ▸ hF, ht ▸ ModeOK1_mono hP hS (fun _ x => x) h5,
           IniAt_mono (modeIni_le hi hri μ) h6⟩
-  | .intS _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, hv, hri => by simpa only [VR1] using hv
-  | .int, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, hv, hri => by simpa only [VR1] using hv
-  | .opq _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hv, _ => by simp only [VR1] at hv ⊢; exact hv
-  | .tid, _, _, _, _, _, _, _, _, _, ht, hs, _, hP, hS, _, hv, _ => by
+  | .intS _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, hv, hri, hdv => by simpa only [VR1] using hv
+  | .int, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, hv, hri, hdv => by simpa only [VR1] using hv
+  | .opq _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hv, _, hdv => by simp only [VR1] at hv ⊢; exact OpqR_devOf hdv hv
+  | .tid, _, _, _, _, _, _, _, _, _, ht, hs, _, hP, hS, _, hv, _, hdv => by
         simp only [VR1] at hv ⊢
         obtain ⟨l, c, h1, h2, h3, h5⟩ := hv
         exact ⟨l, c, h1, hs _ _ h2, h3, ht ▸ ModeOK1_mono hP hS (fun _ x => x) h5⟩
-  | .fix _ _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, hv, hri => by simpa only [VR1] using hv
-  | .lanes _ _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, hv, hri => by simpa only [VR1] using hv
-  | .unit, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, _, hri => by simp [VR1]
-  | .void, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, hv, hri => by simp [VR1] at hv
-  | .array _ _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, _, hri => by simp [VR1]
-  | .share _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, _, hri => by simp [VR1]
-  | .cap _ _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, _, hri => by simp [VR1]
-  | .word _ _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, hv, hri => by simpa only [VR1] using hv
-  | .tok _ _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, _, hri => by simp [VR1]
-  | .word2 _ _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, hv, hri => by simpa only [VR1] using hv
-  | .tok2 _ _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, _, hri => by simp [VR1]
-  | .epair _ _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, hv, hri => by simpa only [VR1] using hv
-  | .tokE _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, _, hri => by simp [VR1]
-  | .mu b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hv, hri => by
+  | .fix _ _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, hv, hri, hdv => by simpa only [VR1] using hv
+  | .lanes _ _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, hv, hri, hdv => by simpa only [VR1] using hv
+  | .unit, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, _, hri, hdv => by simp [VR1]
+  | .void, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, hv, hri, hdv => by simp [VR1] at hv
+  | .array _ _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, _, hri, hdv => by simp [VR1]
+  | .share _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, _, hri, hdv => by simp [VR1]
+  | .cap _ _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, _, hri, hdv => by simp [VR1]
+  | .word _ _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, hv, hri, hdv => by simpa only [VR1] using hv
+  | .tok _ _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, _, hri, hdv => by simp [VR1]
+  | .word2 _ _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, hv, hri, hdv => by simpa only [VR1] using hv
+  | .tok2 _ _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, _, hri, hdv => by simp [VR1]
+  | .epair _ _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, hv, hri, hdv => by simpa only [VR1] using hv
+  | .tokE _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, _, hri, hdv => by simp [VR1]
+  | .mu b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hv, hri, hdv => by
       simp only [VR1] at hv ⊢
       rw [← hw]
       refine VR1_mono b (η₁.push0 (cl ρ η₁.wit 0 0 (.mu b))) (η₂.push0 (cl ρ η₁.wit 0 0 (.mu b))) ρ rt ws
         (push0_rels_mono hr) (push0_urels_mono hur) ?_ hp ht hs hi hP hS hBx hv
       · simp only [TEnv.push0, TEnv.ins, TEnv.insR, hw]
-  | .iall b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hv, hri => by
+  | .iall b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hv, hri, hdv => by
       simp only [VR1] at hv ⊢
       exact fun n => VR1_mono b η₁ η₂ (vcons n ρ) rt ws hr hur hw hp ht hs hi hP hS hBx (hv n)
 
@@ -290,25 +305,26 @@ theorem VR1_unsee (V : WeakMem.Ts) : ∀ (t : Ty) (η₁ η₂ : TEnv) (ρ : Nat
     (∀ l, η₁.ini l ≤ η₂.ini l) → (∀ l f, η₁.pfr l = some f → η₂.pfr l = some f) →
     (∀ l, η₁.seen l → η₂.seen l ∨ ∃ f, η₁.pfr l = some f ∧ f ≤ V) →
     (∀ l B, η₁.box l = some B → η₂.box l = some B) →
-    LocAbove V ws → VR1 ρ η₁ t rt ws → (hri : ∀ l, η₁.rini l ≤ η₂.rini l := by rini_le) → VR1 ρ η₂ t rt ws
-  | .tvar k, η₁, η₂, ρ, rt, ws, hr, hur, _, _, _, _, _, _, _, hBx, _, hv, hri => by
+    LocAbove V ws → VR1 ρ η₁ t rt ws → (hri : ∀ l, η₁.rini l ≤ η₂.rini l := by rini_le) →
+    (hdv : DevLe η₁ η₂ := by devOf_le) → VR1 ρ η₂ t rt ws
+  | .tvar k, η₁, η₂, ρ, rt, ws, hr, hur, _, _, _, _, _, _, _, hBx, _, hv, hri, hdv => by
       simp only [VR1, TEnv.get] at hv ⊢
       obtain ⟨w0, h0, h1⟩ := hv; exact ⟨w0, h0, hr k rt _ h1⟩
-  | .refine t ψ, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hL, hv, hri => by
+  | .refine t ψ, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hL, hv, hri, hdv => by
       simp only [VR1] at hv ⊢
       exact ⟨VR1_unsee V t η₁ η₂ ρ rt ws hr hur hw hp ht hs hi hP hS hBx hL hv.1, IniR_mono (TEnv.selIni_le hw hi hri t) hv.2⟩
-  | .iex b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hL, hv, hri => by
+  | .iex b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hL, hv, hri, hdv => by
       simp only [VR1] at hv ⊢
       obtain ⟨n, rb, w, h1, h2⟩ := hv
       exact ⟨n, rb, w, h1, VR1_unsee V b η₁ η₂ (vcons w ρ) rb ws hr hur hw hp ht hs hi hP hS hBx hL h2⟩
-  | .prod a b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hL, hv, hri => by
+  | .prod a b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hL, hv, hri, hdv => by
       simp only [VR1] at hv ⊢
       obtain ⟨ra, rb, h1, hf⟩ := hv
       refine ⟨ra, rb, h1, fun n hn => ?_⟩
       obtain ⟨e1, e2, e3⟩ := hf n hn
       exact ⟨e1, VR1_unsee V a η₁ η₂ ρ _ _ hr hur hw hp ht hs hi hP hS hBx (hL.take n) e2,
         VR1_unsee V b η₁ η₂ ρ _ _ hr hur hw hp ht hs hi hP hS hBx (hL.drop n) e3⟩
-  | .sum a b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hL, hv, hri => by
+  | .sum a b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hL, hv, hri, hdv => by
       simp only [VR1] at hv ⊢
       obtain ⟨n, Ra, Rb, h1, ⟨hb, x, s, B, hx, ho, hB, hn, hsB, hm, hA, hA'⟩ | ⟨j, p, hd, h2, h3⟩⟩ := hv
       · refine ⟨n, Ra, Rb, h1, Or.inl ⟨hb, x, s, B, hx, ho, hBx _ _ hB, hn, hsB, boxSeen_unsee hP hS hx hL hm,
@@ -324,56 +340,56 @@ theorem VR1_unsee (V : WeakMem.Ts) : ∀ (t : Ty) (η₁ η₂ : TEnv) (ρ : Nat
           exact ⟨q, hq, VR1_unsee V a η₁ η₂ ρ _ _ hr hur hw hp ht hs hi hP hS hBx (LocAbove_ofArm hq hLp) hv⟩
         · obtain ⟨q, hq, hv⟩ := h3 hj
           exact ⟨q, hq, VR1_unsee V b η₁ η₂ ρ _ _ hr hur hw hp ht hs hi hP hS hBx (LocAbove_ofArm hq hLp) hv⟩
-  | .code a b _, η₁, η₂, ρ, rt, ws, _, _, hw, hp, _, _, _, _, _, hBx, _, hv, hri => by
+  | .code a b _, η₁, η₂, ρ, rt, ws, _, _, hw, hp, _, _, _, _, _, hBx, _, hv, hri, hdv => by
       simp only [VR1] at hv ⊢; rw [← hw, ← hp]; exact hv
-  | .tex κ b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hL, hv, hri => by
+  | .tex κ b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hL, hv, hri, hdv => by
       simp only [VR1] at hv ⊢
       obtain ⟨n, rb, s, h1, h2, haf, h3⟩ := hv
       refine ⟨n, rb, s, h1, h2, haf, VR1_unsee V b (η₁.push0 s) (η₂.push0 s) ρ rb ws
         (push0_rels_mono hr) (push0_urels_mono hur) ?_ hp ht hs hi hP hS hBx hL h3⟩
       · simp only [TEnv.push0, TEnv.ins, TEnv.insR, hw]
-  | .ptr μ u, η₁, η₂, ρ, rt, ws, _, _, hw, _, ht, hs, _, hP, hS, hBx, hL, hv, hri => by
+  | .ptr μ u, η₁, η₂, ρ, rt, ws, _, _, hw, _, ht, hs, _, hP, hS, hBx, hL, hv, hri, hdv => by
       simp only [VR1] at hv ⊢
       obtain ⟨a, c, h1, h2, h3, h4, h5, h6⟩ := hv
       exact ⟨a, c, h1, h2, hs _ _ h3, hw ▸ h4, ht ▸ ModeOK1_unsee hP hS h1 hL h5, h6⟩
-  | .ptrOpt μ u, η₁, η₂, ρ, rt, ws, _, _, hw, _, ht, hs, _, hP, hS, hBx, hL, hv, hri => by
+  | .ptrOpt μ u, η₁, η₂, ρ, rt, ws, _, _, hw, _, ht, hs, hi, hP, hS, hBx, hL, hv, hri, hdv => by
       simp only [VR1] at hv ⊢
       rcases hv with hn | ⟨a, c, h1, h2, h3, h4, h5, h6⟩
       · exact Or.inl hn
-      · exact Or.inr ⟨a, c, h1, h2, hs _ _ h3, hw ▸ h4, ht ▸ ModeOK1_unsee hP hS h1 hL h5, h6⟩
-  | .loc μ u, η₁, η₂, ρ, rt, ws, _, _, hw, _, ht, hs, hi, hP, hS, hBx, hL, hv, hri => by
+      · exact Or.inr ⟨a, c, h1, h2, hs _ _ h3, hw ▸ h4, ht ▸ ModeOK1_unsee hP hS h1 hL h5, (h6.imp id fun ⟨hd, N, e, hT, he, hN⟩ => ⟨hd, N, e, hT, he, Nat.le_trans hN (hi _)⟩)⟩
+  | .loc μ u, η₁, η₂, ρ, rt, ws, _, _, hw, _, ht, hs, hi, hP, hS, hBx, hL, hv, hri, hdv => by
       simp only [VR1] at hv ⊢
       rcases hv with hn | ⟨a, c, U, h1, h3, h4, hF, h5, h6⟩
       · exact Or.inl ⟨hn.1, hw ▸ hn.2⟩
       · exact Or.inr ⟨a, c, U, h1, hs _ _ h3, h4, hw ▸ hF, ht ▸ ModeOK1_unsee hP hS h1 hL h5,
           IniAt_mono (modeIni_le hi hri μ) h6⟩
-  | .intS _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, hv, hri => by simpa only [VR1] using hv
-  | .int, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, hv, hri => by simpa only [VR1] using hv
-  | .opq _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hv, _ => by simp only [VR1] at hv ⊢; exact hv
-  | .tid, _, _, _, _, _, _, _, _, _, ht, hs, _, hP, hS, _, hL, hv, _ => by
+  | .intS _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, hv, hri, hdv => by simpa only [VR1] using hv
+  | .int, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, hv, hri, hdv => by simpa only [VR1] using hv
+  | .opq _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hv, _, hdv => by simp only [VR1] at hv ⊢; exact OpqR_devOf hdv hv
+  | .tid, _, _, _, _, _, _, _, _, _, ht, hs, _, hP, hS, _, hL, hv, _, hdv => by
         simp only [VR1] at hv ⊢
         obtain ⟨l, c, h1, h2, h3, h5⟩ := hv
         exact ⟨l, c, h1, hs _ _ h2, h3, ht ▸ ModeOK1_unsee hP hS h1 hL h5⟩
-  | .fix _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, hv, hri => by simpa only [VR1] using hv
-  | .lanes _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, hv, hri => by simpa only [VR1] using hv
-  | .unit, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, _, hri => by simp [VR1]
-  | .void, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, hv, hri => by simp [VR1] at hv
-  | .array _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, _, hri => by simp [VR1]
-  | .share _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, _, hri => by simp [VR1]
-  | .cap _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, _, hri => by simp [VR1]
-  | .word _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, hv, hri => by simpa only [VR1] using hv
-  | .tok _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, _, hri => by simp [VR1]
-  | .word2 _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, hv, hri => by simpa only [VR1] using hv
-  | .tok2 _ _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, _, hri => by simp [VR1]
-  | .epair _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, hv, hri => by simpa only [VR1] using hv
-  | .tokE _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, _, hri => by simp [VR1]
-  | .mu b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hL, hv, hri => by
+  | .fix _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, hv, hri, hdv => by simpa only [VR1] using hv
+  | .lanes _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, hv, hri, hdv => by simpa only [VR1] using hv
+  | .unit, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, _, hri, hdv => by simp [VR1]
+  | .void, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, hv, hri, hdv => by simp [VR1] at hv
+  | .array _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, _, hri, hdv => by simp [VR1]
+  | .share _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, _, hri, hdv => by simp [VR1]
+  | .cap _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, _, hri, hdv => by simp [VR1]
+  | .word _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, hv, hri, hdv => by simpa only [VR1] using hv
+  | .tok _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, _, hri, hdv => by simp [VR1]
+  | .word2 _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, hv, hri, hdv => by simpa only [VR1] using hv
+  | .tok2 _ _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, _, hri, hdv => by simp [VR1]
+  | .epair _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, hv, hri, hdv => by simpa only [VR1] using hv
+  | .tokE _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, _, hri, hdv => by simp [VR1]
+  | .mu b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hL, hv, hri, hdv => by
       simp only [VR1] at hv ⊢
       rw [← hw]
       refine VR1_unsee V b (η₁.push0 (cl ρ η₁.wit 0 0 (.mu b))) (η₂.push0 (cl ρ η₁.wit 0 0 (.mu b))) ρ rt ws
         (push0_rels_mono hr) (push0_urels_mono hur) ?_ hp ht hs hi hP hS hBx hL hv
       · simp only [TEnv.push0, TEnv.ins, TEnv.insR, hw]
-  | .iall b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hL, hv, hri => by
+  | .iall b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hL, hv, hri, hdv => by
       simp only [VR1] at hv ⊢
       exact fun n => VR1_unsee V b η₁ η₂ (vcons n ρ) rt ws hr hur hw hp ht hs hi hP hS hBx hL (hv n)
 

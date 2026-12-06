@@ -119,13 +119,13 @@ theorem gateBack
     (ht : tminG (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') c' j a = some t) :
     ∃ th0, c.ths[j]? = some th0 ∧ Eg.sto a = some cl ∧ Eg.pfr a = some f ∧ 0 < (Tot j + HP j) (.own a) ∧
       tminG Eg c j a = some t := by
-  have hs0 := stoOld H hs hp
+  have hs0 := stoOld H hs hp (keyOf_upd ho hk')
   by_cases hji : j = i
   · rw [hji] at hj ho hk' ht ⊢
     obtain ⟨⟨⟨-, htm⟩, -⟩, t0, ht0⟩ := ownGate H hs ho hp hk'
     rw [tminG_eq H.X.e3, H.X.e1, H.X.e2, htm t0 ht0] at ht
     cases ht
-    have hnf := notFresh H hs hp
+    have hnf := notFresh H hs hp (keyOf_upd ho hk')
     rw [upd_self, upd_self] at hk'
     have hk0 := Nat.lt_of_lt_of_le hk' (TermPtrKey.ownKey_noIncrease_thread_noHS H.hb1 H.X H.Y H.Z H.hKS hnf)
     obtain ⟨f0, hf0⟩ := pfrOldOwn H hnf hs0 hp hk'
@@ -137,7 +137,7 @@ theorem gateBack
   · have hq : c.ths[j]? = some thj := (H.X.ho j hji).symm.trans hj
     rw [upd_other _ _ hji, upd_other _ _ hji] at hk'
     rw [TermPtrStab.tminG_thread_fgn H.X E' hji] at ht
-    exact ⟨thj, hq, hs0, pfrOldFgn H (notFresh H hs hp) hs0 ho hji hp, hk', ht⟩
+    exact ⟨thj, hq, hs0, pfrOldFgn H (notFresh H hs hp (fun h => absurd (Option.some.inj (ho.symm.trans h)) hji)) hs0 ho hji hp, hk', ht⟩
 
 theorem boxPlantSep_T
     (H : GLT p k arch Sp Init MintOK c0 c c' Eg Tot HP HS cr db i th r S ρ η cx Rf Rs E' Tot' HP' HS' C F cr' db' δ crS)
@@ -181,10 +181,12 @@ theorem boxPlantSep_thread (hK : PtrRtsThreadGL p) (hk : k.storeDepRts = true)
     (hLay : ∀ l cl, Eg.sto l = some cl → LayT cl.ty) (hsc : TermTyped.ScopeOK p th)
     (hdrf : TermScope.ThScopeI th) (hps : TermScope.ProgScopeOK p = true) (hPT : ProgT p)
     (hFBP : TermFootBP0.FootBP { gOf p k arch c i with pf := fun l => TermOwnG0Defs.PubAt th l } E' th r)
-    (hRP : RetPw th.σs th.stack cx.ret) (hDy : DyFr p annNew (progTgts p) η th.σs th.term) (hBP : BoxPlantSep Eg Tot HP c) :
+    (hRP : RetPw th.σs th.stack cx.ret) (hDy : DyFr p annNew (progTgts p) η th.σs th.term) (hBP : BoxPlantSep Eg Tot HP c)
+    (hKz : ∀ l cl, FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc l → E'.sto l = some cl → E'.pfr l ≠ none →
+      cl.owner = some i ∧ Tot' (.own l) = 0 ∧ HP' (.own l) = 0) :
     BoxPlantSep (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') (upd Tot i Tot') (upd HP i HP') c' :=
   boxPlantSep_T (S := S) (ρ := ρ) (cx := cx) (F := F)
-    ⟨hK, hk, hb1, hA, X, Y, Z, hS, hKS, hm, hPC, hPfrP, hNCE, hG, hGW, hLay, hsc, hdrf, hps, hPT, hFBP, hRP, hDy, hBP⟩ hBP
+    ⟨hK, hk, hb1, hA, X, Y, Z, hS, hKS, hm, hPC, hPfrP, hNCE, hG, hGW, hLay, hsc, hdrf, hps, hPT, hFBP, hRP, hDy, hBP, hKz⟩ hBP
 
 end
 

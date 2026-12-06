@@ -34,7 +34,9 @@ inductive Loc where
   /-- A machine register, by its ISA number. -/
   | reg (n : Nat)
   /-- A frame slot: the 8-byte word at this signed byte offset from the frame record
-  (x64 `%rbp`, AArch64 `x29`). -/
+  (x64 `%rbp`, AArch64 `x29`). At a frameless function entry, where the record does not exist
+  yet, the offset is from the record the prologue will build (x64 `sp - 8`, AArch64
+  `sp - 16`): there only the stack parameters are slots, at `16 + 8j`. -/
   | slot (off : Int)
   deriving Repr, BEq, DecidableEq, Inhabited, Hashable
 
@@ -80,7 +82,9 @@ prologue sets the record up, and at every `ret`, after the epilogue tore it down
 finds the caller's frame record in the frame pointer, and the return address on the stack (x64)
 or in the link register (AArch64)). The bit is exactly `kind = ret`, or the function's entry
 (`FnTags.paramPts`'s first label), as `Scc.Cert.Maps.fnMapsW` sets it: the reader reads only the
-bit, never the kind, to tell a frameless point. -/
+bit, never the kind, to tell a frameless point. A slot root at a frameless entry is relative to
+the frame record the prologue will build (x64 `sp - 8`, AArch64 `sp - 16`; `Loc.slot`); a `ret`
+map lists no slot. -/
 structure RootMap where
   pt : SafePt
   roots : List (Loc × Tag)

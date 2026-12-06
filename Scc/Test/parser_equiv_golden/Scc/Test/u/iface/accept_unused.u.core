@@ -1,0 +1,16 @@
+-- sce: from Scc/Test/u/iface/accept_unused.u
+def succ(x : Int) : Int =
+  let «%0» = x + 1
+  ret «%0»
+
+def keep(x : Int) : Int =
+  ret x
+
+def here(x : Int) : Int =
+  ret x
+
+def main(u : Unit) : Int =
+  let k = keep(40)
+  let h = here(2)
+  let «%0» = k + h
+  ret «%0»

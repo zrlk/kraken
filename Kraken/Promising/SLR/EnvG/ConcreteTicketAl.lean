@@ -1,5 +1,5 @@
 /-
-**Concrete instance of `TicketLock.ticket_al_counter_envG`** (item 2;
+**Concrete instance of `TicketLock.ticket_al_counter_envG`** (as
 `ConcreteSwpl.lean` for the `ldaddal` ticket
 lock): non-vacuity of its start hypotheses, and the whole image. The worker
 `tkWorkerAl` laid out at `0x100000` (each directive its `fakeSize`, as the

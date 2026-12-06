@@ -173,7 +173,7 @@ def World (P : Params) (g : Ghost) : Prop :=
 /-- A prepaid state at position 13 (no counter permission) has the unlock
 promise outstanding. -/
 def PrepaidProm (P : Params) (tid : Nat) (i : Nat) (t : Thread isa) (m : Memory) (r : Res) : Prop :=
-  i = 13 → (r.wr P.C).q = 0 → ∃ ts ∈ t.prom, m.get? ts = some ⟨P.Lk, 0, tid⟩
+  i = 13 → (r.wr P.C).q = 0 → ∃ ts ∈ t.prom, m.get? ts = some ⟨P.Lk, 0, tid, none⟩
 
 /-- **The invariant of thread `tid`** at clean flag `cl` (stable under the
 environment: `SwpRule.inv_env`). -/

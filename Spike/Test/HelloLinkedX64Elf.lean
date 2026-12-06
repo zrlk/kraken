@@ -31,7 +31,7 @@ open Spike.Lib.X64.HelloPh.RootLit (oH pcfgH)
 def path : String := "Scc/Test/elf/hellox64/hello"
 
 /-- The executable's SHA-256. -/
-def sha : String := "8fb245f06bdc23695fb87a76688e9f66cfe38e95d0f0eab3d81fa637e8842ef8"
+def sha : String := "17e79bac348edb7f68d413ae210c4d6cc38796423e3afb8562a7f453af836935"
 
 -- The executable is the one linked (evaluation, not a proof).
 /-- info: true -/

@@ -29,11 +29,14 @@ import Spike.Lib.X64WakeAssembly
 import Spike.Lib.X64PlaceWRt
 import Spike.Lib.X64WakeOwnXW
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64WakeQ
 
 open Kraken.Promising Kraken.Promising.X64 Scc.Sem
 open Spike.Lib Spike.Lib.X64WakeA64 Spike.Lib.Inv2Core Spike.Lib.HelloProt Spike.Lib.WorkerSrc
 
+variable (lbs) in
 /-- **wake's relation data**: the pinned fields fixed, the rest given. -/
 def wakeQ (arch : WeakMem.Arch) (R1 : Cfg → TermRun.Cfg → Prop) (ι : Type) (SR : ι → SpawnRec)
     (cT : ι → Loc) (cS : ι → WeakMem.Address) (pT : ι → Loc) (P : ι → Inv2Params isa)
@@ -47,8 +50,8 @@ def wakeQ (arch : WeakMem.Arch) (R1 : Cfg → TermRun.Cfg → Prop) (ι : Type) 
   P := P
   G := G
   own := X64WakeOwnX.wakeOwnXW T W
-  PT0 := X64WakeM0.PT0 M
-  PT1 := X64WakeW1.PT1 D
+  PT0 := X64WakeM0.PT0 lbs M
+  PT1 := X64WakeW1.PT1 lbs D
   KR := X64WakeKR.KR r0 r1
   atUnpk := X64WakeW1.atUnpk
   atTexit := X64WakeW1.atTexit
@@ -62,18 +65,18 @@ variable {arch : WeakMem.Arch} {R1 : Cfg → TermRun.Cfg → Prop} {ι : Type} {
 
 /-- The pinned fields of `wakeQ`, each `rfl`: `WakeAssembly`'s `hPT0`,
 `hKR`, `hown`, `wCompat_of`'s `pt1`, `atUnpk`, `atTexit`, `C`, `hpT`. -/
-theorem hPT0 : (wakeQ arch R1 ι SR cT cS pT P G M D r0 r1 passT T W).PT0 = X64WakeM0.PT0 M := rfl
-theorem hKR : (wakeQ arch R1 ι SR cT cS pT P G M D r0 r1 passT T W).KR = X64WakeKR.KR r0 r1 := rfl
-theorem hown : (wakeQ arch R1 ι SR cT cS pT P G M D r0 r1 passT T W).own = X64WakeOwnX.wakeOwnXW T W := rfl
-theorem pt1 : (wakeQ arch R1 ι SR cT cS pT P G M D r0 r1 passT T W).PT1 = X64WakeW1.PT1 D := rfl
-theorem atUnpk : (wakeQ arch R1 ι SR cT cS pT P G M D r0 r1 passT T W).atUnpk = X64WakeW1.atUnpk := rfl
-theorem atTexit : (wakeQ arch R1 ι SR cT cS pT P G M D r0 r1 passT T W).atTexit = X64WakeW1.atTexit := rfl
-theorem hC : ∀ w, (wakeQ arch R1 ι SR cT cS pT P G M D r0 r1 passT T W).C w =
-    helloC ((wakeQ arch R1 ι SR cT cS pT P G M D r0 r1 passT T W).C w).cT
-      ((wakeQ arch R1 ι SR cT cS pT P G M D r0 r1 passT T W).C w).cS
-      ((wakeQ arch R1 ι SR cT cS pT P G M D r0 r1 passT T W).C w).passT Promises.Knobs.all arch (D.cw w) :=
+theorem hPT0 : (wakeQ lbs arch R1 ι SR cT cS pT P G M D r0 r1 passT T W).PT0 = X64WakeM0.PT0 lbs M := rfl
+theorem hKR : (wakeQ lbs arch R1 ι SR cT cS pT P G M D r0 r1 passT T W).KR = X64WakeKR.KR r0 r1 := rfl
+theorem hown : (wakeQ lbs arch R1 ι SR cT cS pT P G M D r0 r1 passT T W).own = X64WakeOwnX.wakeOwnXW T W := rfl
+theorem pt1 : (wakeQ lbs arch R1 ι SR cT cS pT P G M D r0 r1 passT T W).PT1 = X64WakeW1.PT1 lbs D := rfl
+theorem atUnpk : (wakeQ lbs arch R1 ι SR cT cS pT P G M D r0 r1 passT T W).atUnpk = X64WakeW1.atUnpk := rfl
+theorem atTexit : (wakeQ lbs arch R1 ι SR cT cS pT P G M D r0 r1 passT T W).atTexit = X64WakeW1.atTexit := rfl
+theorem hC : ∀ w, (wakeQ lbs arch R1 ι SR cT cS pT P G M D r0 r1 passT T W).C w =
+    helloC ((wakeQ lbs arch R1 ι SR cT cS pT P G M D r0 r1 passT T W).C w).cT
+      ((wakeQ lbs arch R1 ι SR cT cS pT P G M D r0 r1 passT T W).C w).cS
+      ((wakeQ lbs arch R1 ι SR cT cS pT P G M D r0 r1 passT T W).C w).passT Promises.Knobs.all arch (D.cw w) :=
   fun _ => rfl
-theorem hpT : ∀ w, ((wakeQ arch R1 ι SR cT cS pT P G M D r0 r1 passT T W).C w).passT =
+theorem hpT : ∀ w, ((wakeQ lbs arch R1 ι SR cT cS pT P G M D r0 r1 passT T W).C w).passT =
     passT := fun _ => rfl
 
 end Rfl

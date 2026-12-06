@@ -1,0 +1,12 @@
+CoreLang.ECounter : Type
+CoreLang.Proto : Type
+CoreLang.Proto.epoch : CoreLang.Proto → Bool
+CoreLang.Proto2 : Type
+CoreLang.Proto2.epoch : CoreLang.Proto2 → Bool
+CoreTerm.pwf : CoreLang.Proto → Bool
+CoreTerm.pwf2 : CoreLang.Proto2 → Bool
+CoreTerm.pwfE : CoreLang.ECounter → Bool
+  := fun x =>
+  match x with
+  | CoreLang.ECounter.word P => CoreTerm.pwf P && P.epoch
+  | CoreLang.ECounter.pair P => CoreTerm.pwf2 P && P.epoch

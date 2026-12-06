@@ -1,0 +1,104 @@
+-- HMAC-SHA1 (RFC 2104) on a SHA-1 context (`Sha1.u`), with the key's inner and outer states
+-- computed once per key and kept in the context (never in a published buffer).
+--
+--   hmacKey{n, k}(c, kv, key, kl)   context slots 85 (inner) and 90 (outer) := the key's states;
+--                                   the key is an own buffer (returned)
+--   hmacP{n, k}(c, kv, m, nv)       H := HMAC-SHA1(key, the n bytes of the published buffer m)
+--   hmac20{k}(c, kv)                H := HMAC-SHA1(key, the 20 bytes of the state in slot 95)
+--
+-- A key longer than 64 bytes is replaced by its SHA-1 digest (RFC 2104 section 2).  Branches
+-- depend only on lengths and counters, never on key bytes.
+
+import Bytes
+import OBytes
+import Sha1
+
+-- (key, byte p of the key zero-padded to 64 bytes).
+def zByteO{n}(a : {Loc own Array[n] U8 | ini >= n} * Int[n] * Int) : {Loc own Array[n] U8 | ini >= n} * U32 =
+  let (m, nv, p) = a
+  iflt p < nv as i then
+    let v = load m[i]
+    ret (m, (cvt U32 v))
+  else
+    ret (m, (cvt U32 0))
+
+def zWordO{n}(a : {Loc own Array[n] U8 | ini >= n} * Int[n] * Int) : {Loc own Array[n] U8 | ini >= n} * U32 =
+  let (m, nv, p) = a
+  let (m1, b0) = zByteO{n}(m, nv, p)
+  let (m2, b1) = zByteO{n}(m1, nv, (p + 1))
+  let (m3, b2) = zByteO{n}(m2, nv, (p + 2))
+  let (m4, b3) = zByteO{n}(m3, nv, (p + 3))
+  ret (m4, (fop or (fop or (fop shl b0 (cvt U32 24)) (fop shl b1 (cvt U32 16))) (fop or (fop shl b2 (cvt U32 8)) b3)))
+
+-- W[t..15] := the zero-padded key's words xor pad.
+def keyW{n, k}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * {Loc own Array[n] U8 | ini >= n} * Int[n] * U32 * Int) : {Loc own Array[k] U32 | ini >= k} * {Loc own Array[n] U8 | ini >= n} =
+  let (c, kv, key, kl, pad, t) = a
+  if t = 16 then
+    ret (c, key)
+  else
+    let (key1, x) = zWordO{n}(key, kl, (t + (t + (t + t))))
+    let c1 = wr{k}(c, kv, t, (fop xor x pad))
+    tail keyW{n, k}(c1, kv, key1, kl, pad, (t + 1))
+
+-- W[t..15] := (the digest in slot 95, then zeros) xor pad: the block of a hashed lk key.
+def keyWD{k}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * U32 * Int) : {Loc own Array[k] U32 | ini >= k} =
+  let (c, kv, pad, t) = a
+  if t = 16 then
+    ret c
+  else if (fcmp lt (cvt U64 t) (cvt U64 5)) = 1 then
+    let (c1, x) = rd{k}(c, kv, (95 + t))
+    tail keyWD{k}((wr{k}(c1, kv, t, (fop xor x pad))), kv, pad, (t + 1))
+  else
+    tail keyWD{k}((wr{k}(c, kv, t, pad)), kv, pad, (t + 1))
+
+-- Slot dst := the state after one block of (key xor pad); lk = 1: the key is the digest in 95.
+def keyState{n, k}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * {Loc own Array[n] U8 | ini >= n} * Int[n] * U32 * Int * Int) : {Loc own Array[k] U32 | ini >= k} * {Loc own Array[n] U8 | ini >= n} =
+  let (c, kv, key, kl, pad, dst, lk) = a
+  if lk = 1 then
+    let c1 = keyWD{k}(c, kv, pad, 0)
+    let c2 = sha1Compress{k}((sha1Init{k}(c1, kv)), kv)
+    ret ((mov5{k}(c2, kv, 80, dst, 0)), key)
+  else
+    let (c1, key1) = keyW{n, k}(c, kv, key, kl, pad, 0)
+    let c2 = sha1Compress{k}((sha1Init{k}(c1, kv)), kv)
+    ret ((mov5{k}(c2, kv, 80, dst, 0)), key1)
+
+def hmacKey{n, k}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * {Loc own Array[n] U8 | ini >= n} * Int[n]) : {Loc own Array[k] U32 | ini >= k} * {Loc own Array[n] U8 | ini >= n} =
+  let (c, kv, key, kl) = a
+  iflt 64 < kl as i then
+    let (c1, key1) = sha1O{n, k}((sha1Init{k}(c, kv)), kv, key, kl, 0, 0)
+    let c2 = mov5{k}(c1, kv, 80, 95, 0)
+    let (c3, key2) = keyState{n, k}(c2, kv, key1, kl, (cvt U32 909522486), 85, 1)
+    tail keyState{n, k}(c3, kv, key2, kl, (cvt U32 1549556828), 90, 1)
+  else
+    let (c1, key1) = keyState{n, k}(c, kv, key, kl, (cvt U32 909522486), 85, 0)
+    tail keyState{n, k}(c1, kv, key1, kl, (cvt U32 1549556828), 90, 0)
+
+-- W[t..14] := 0.
+def zeroW{k}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * Int) : {Loc own Array[k] U32 | ini >= k} =
+  let (c, kv, t) = a
+  if t = 15 then
+    ret c
+  else
+    tail zeroW{k}((wr{k}(c, kv, t, (cvt U32 0))), kv, (t + 1))
+
+-- H := the digest of (one block absorbed into the state in slot h, then the 20 bytes of the state
+-- in slot src): the outer hash of HMAC, and the inner hash of a 20-byte message.
+def hmacFin{k}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * Int * Int) : {Loc own Array[k] U32 | ini >= k} =
+  let (c, kv, h, src) = a
+  let c1 = mov5{k}(c, kv, src, 0, 0)
+  let c2 = mov5{k}(c1, kv, h, 80, 0)
+  let c3 = wr{k}(c2, kv, 5, (cvt U32 2147483648))
+  let c4 = zeroW{k}(c3, kv, 6)
+  let c5 = wr{k}(c4, kv, 15, (cvt U32 672))
+  tail sha1Compress{k}(c5, kv)
+
+def hmacP{n, k}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * {Loc pub Array[n] U8 | ini >= n} * Int[n]) : {Loc own Array[k] U32 | ini >= k} =
+  let (c, kv, m, nv) = a
+  let c1 = mov5{k}(c, kv, 85, 80, 0)
+  let c2 = sha1P{n, k}(c1, kv, m, nv, 0, 64)
+  tail hmacFin{k}(c2, kv, 90, 80)
+
+def hmac20{k}(a : {Loc own Array[k] U32 | ini >= k} * Int[k]) : {Loc own Array[k] U32 | ini >= k} =
+  let (c, kv) = a
+  tail hmacFin{k}((hmacFin{k}(c, kv, 85, 95)), kv, 90, 80)

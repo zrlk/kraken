@@ -1,0 +1,7 @@
+CoreLang.Idx : Type
+CoreTerm.Cx : Type
+CoreTyping.Ent : CoreTerm.Cx → (CoreTyping.Val → Prop) → Prop
+CoreTyping.LtI : CoreTerm.Cx → CoreLang.Idx → CoreLang.Idx → Prop
+  := fun cx i j => CoreTyping.Ent cx fun ρ => CoreTyping.ev ρ i < CoreTyping.ev ρ j
+CoreTyping.Val : Type
+CoreTyping.ev : CoreTyping.Val → CoreLang.Idx → Nat

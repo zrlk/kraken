@@ -56,13 +56,13 @@ it as performed. -/
 def Inflight (tid : Nat) (pl : Plan) (cl : Prop) (rv r : Res) (g : Ghost) (prom : List Time) (mem : Memory) :
     Prop :=
   (r = rv ∧ ∀ ts ∈ prom, ts ∉ g.pend) ∨
-  ∃ ts l v, ts ∈ prom ∧ ts ∈ g.pend ∧ mem.get? ts = some ⟨l, v, tid⟩ ∧
+  ∃ ts l v, ts ∈ prom ∧ ts ∈ g.pend ∧ mem.get? ts = some ⟨l, v, tid, none⟩ ∧
     (∃ P : Prop, (cl → P) ∧ r = pl.after l v ts P rv) ∧ ∀ ts' ∈ prom, ts' ∈ g.pend → ts' = ts
 
 /-- The in-flight mode: some own promise is pending. -/
 def InflightMode (tid : Nat) (pl : Plan) (cl : Prop) (rv r : Res) (g : Ghost) (prom : List Time) (mem : Memory) :
     Prop :=
-  ∃ ts l v, ts ∈ prom ∧ ts ∈ g.pend ∧ mem.get? ts = some ⟨l, v, tid⟩ ∧
+  ∃ ts l v, ts ∈ prom ∧ ts ∈ g.pend ∧ mem.get? ts = some ⟨l, v, tid, none⟩ ∧
     (∃ P : Prop, (cl → P) ∧ r = pl.after l v ts P rv) ∧ ∀ ts' ∈ prom, ts' ∈ g.pend → ts' = ts
 
 theorem Inflight.congr {tid : Nat} {pl : Plan} {cl : Prop} {rv r : Res} {g : Ghost} {p p' : List Time}
@@ -115,7 +115,7 @@ theorem writeSuccs_views_keep (A : Arch) (tid : Nat) {iv : InstrViews} {cx : Ctx
     {l : Loc} {v : Val} {tr : Option Time} {extra : View} {cx' : Ctx}
     (hc : cx' ∈ writeSuccs A tid iv cx k xcl l v tr extra) :
     cx'.views.vrOld = cx.views.vrOld ∧ cx'.views.vrOldNR = cx.views.vrOldNR ∧ cx'.views.vwNew = cx.views.vwNew := by
-  rcases (mem_writeSuccs A tid).mp hc with ⟨-, -, -, -, -, -, -, -, rfl⟩ | ⟨-, rfl⟩
+  rcases (mem_writeSuccs A tid).mp hc with ⟨-, -, -, -, -, -, -, hwdv, -, rfl⟩ | ⟨-, rfl⟩
   · exact afterWrite_views_keep A iv _ _ _ _ _ _ _ _
   · exact afterWrite_views_keep A iv _ _ _ _ _ _ _ _
 
@@ -192,7 +192,7 @@ variable {rF : Nat → Res} {g : Ghost} {T : Nat → Prop} {c : Config I}
 `StoreOk`) therefore never fulfils one. -/
 theorem Erase.pure_of_own (E : Erase rF g T c) {tid : Nat} {t : Thread I} (ht : c.threads[tid]? = some t)
     {ts : Time} (hts : ts ∈ t.prom) (hnp : ts ∉ g.pend) {l : Loc} {v : Val}
-    (hget : c.mem.get? ts = some ⟨l, v, tid⟩) : Pred.Pure (g.rel l) v := by
+    {d : Option DevTag} (hget : c.mem.get? ts = some ⟨l, v, tid, d⟩) : Pred.Pure (g.rel l) v := by
   have hrd := read?_of_get?' hget
   refine E.pure l ts v hrd fun hk => ?_
   rcases E.relSettled _ hk with h | h

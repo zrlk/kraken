@@ -71,7 +71,7 @@ promise set empty or one promise of its own store's message; after it, no
 promise. -/
 def WInv (F : BitVec 64) (v1 : Val) (st0 sW : I.State) (t : Thread I) (mem : Memory) : Prop :=
   (t = { Thread.init st0 with prom := t.prom } ∧
-      (t.prom = [] ∨ ∃ p, t.prom = [p] ∧ mem.get? p = some ⟨⟨F, 8⟩, v1, 0⟩)) ∨
+      (t.prom = [] ∨ ∃ p, t.prom = [p] ∧ mem.get? p = some ⟨⟨F, 8⟩, v1, 0, none⟩)) ∨
     (t.st = sW ∧ t.prom = [])
 
 /-- The straight-line reader's states: before or after its load. -/
@@ -80,7 +80,7 @@ def RSt (st1 : I.State) (fR : Val → I.State) (s : I.State) : Prop :=
 
 /-- Every message is the writer's store of `v1` to the flag. -/
 def MsgsOK (F : BitVec 64) (v1 : Val) (mem : Memory) : Prop :=
-  ∀ j (h : j < mem.msgs.size), mem.msgs[j] = ⟨⟨F, 8⟩, v1, 0⟩
+  ∀ j (h : j < mem.msgs.size), mem.msgs[j] = ⟨⟨F, 8⟩, v1, 0, none⟩
 
 /-- **The target invariant** of reachable configurations, for a reader whose
 states satisfy `P`: the writer's phase, no reader promise, every message the
@@ -107,7 +107,7 @@ structure RSpec (A : Arch) (F : BitVec 64) (v1 : Val) (P : I.State → Prop) : P
     P t1.st → t1.halted = false → ∃ c', StepSemInf A 1 c c'
 
 theorem MsgsOK.push {F : BitVec 64} {v1 : Val} {mem : Memory} (h : MsgsOK F v1 mem) :
-    MsgsOK F v1 (mem.append ⟨⟨F, 8⟩, v1, 0⟩).1 := by
+    MsgsOK F v1 (mem.append ⟨⟨F, 8⟩, v1, 0, none⟩).1 := by
   intro j hj
   simp only [Memory.append, Array.size_push] at hj ⊢
   rw [Array.getElem_push]
@@ -152,7 +152,7 @@ theorem tinvG_step {c c' : Config I} {tid : Nat} (hI : TInvG F v1 st0 sW P c) (h
           rcases hq' with ⟨p, -, -, -, hm⟩ | ⟨-, hm⟩
           · have hm' : o.mem = c.mem := hm
             rw [hm']; exact hM
-          · have hm' : o.mem = (c.mem.append ⟨⟨F, 8⟩, v1, 0⟩).1 := hm
+          · have hm' : o.mem = (c.mem.append ⟨⟨F, 8⟩, v1, 0, none⟩).1 := hm
             rw [hm']; exact hM.push
       · exact absurd hts (no_threadStep A (hsW ▸ hWS.wd))
     | 1, ht, hts, hcert =>
@@ -188,8 +188,8 @@ theorem tinvG_step {c c' : Config I} {tid : Nat} (hI : TInvG F v1 st0 sW P c) (h
           subst hpe
           have hgw : (c.mem.append w).1.get? (c.mem.append w).2 = some w := by
             simp [Memory.append, Memory.get?]
-          obtain rfl : w = ⟨⟨F, 8⟩, v1, 0⟩ := Option.some.inj (hgw.symm.trans hg)
-          refine ⟨promThread t0 c.mem ⟨⟨F, 8⟩, v1, 0⟩, t1, ?_, hM.push, .inl ⟨init_with_prom hst0 _, .inr ⟨_, hp1, hg⟩⟩,
+          obtain rfl : w = ⟨⟨F, 8⟩, v1, 0, none⟩ := Option.some.inj (hgw.symm.trans hg)
+          refine ⟨promThread t0 c.mem ⟨⟨F, 8⟩, v1, 0, none⟩, t1, ?_, hM.push, .inl ⟨init_with_prom hst0 _, .inr ⟨_, hp1, hg⟩⟩,
             ‹t1.prom = []›, hP1⟩
           show c.threads.set! 0 _ = _
           rw [hc]; rfl
@@ -359,7 +359,7 @@ theorem read_last {F : BitVec 64} {v1 : Val} {mem : Memory} (hM : MsgsOK F v1 me
       have h1 : mem.msgs.size ≠ 0 := h0
       show mem.msgs.size - 1 < mem.msgs.size
       omega
-    have hg : mem.get? mem.last = some ⟨⟨F, 8⟩, v1, 0⟩ := by
+    have hg : mem.get? mem.last = some ⟨⟨F, 8⟩, v1, 0, none⟩ := by
       unfold Memory.get?
       simp only [h0, ↓reduceIte]
       rw [Array.getElem?_eq_getElem hlt, hM _ hlt]
@@ -401,7 +401,7 @@ include hWS
 fulfil its promise; either way it is then halted with no promise. -/
 theorem writer_can_step {c : Config I} {t0 t1 : Thread I} (hc : c.threads = #[t0, t1])
     (hst0 : t0 = { Thread.init st0 with prom := t0.prom })
-    (hP : t0.prom = [] ∨ ∃ p, t0.prom = [p] ∧ c.mem.get? p = some ⟨⟨F, 8⟩, v1, 0⟩) :
+    (hP : t0.prom = [] ∨ ∃ p, t0.prom = [p] ∧ c.mem.get? p = some ⟨⟨F, 8⟩, v1, 0, none⟩) :
     ∃ c', StepSemInf A 0 c c' := by
   have ht : c.threads[0]? = some t0 := by rw [hc]; rfl
   obtain ⟨ks, hw⟩ := hWS.wr

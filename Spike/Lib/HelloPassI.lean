@@ -20,6 +20,8 @@ import Spike.Lib.HelloPassH
 import Spike.Lib.A64HelloZR
 import Spike.Lib.HelloAssemblyIM
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloPassI
 
 open CoreLang CoreTerm
@@ -42,16 +44,16 @@ variable {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.A64.Out} {Λ0 : 
 
 /-- **The root's `pass` at the instance's worker side**, `passT := helloPassT`, generic in the records' value
 invariant `G0`, the segment's entry `P` and its proof `hseg` (see the module doc). -/
-theorem passH_I (G0 : ιH hp i → Loc → Val → Prop) (P X : ιH hp i → FragS isaLSE2)
-    (hseg : ∀ w, SegTCSX (fun s c fs => NNH (LH hp i).exe (endH hp i) s ∧ ZI hp i w s c fs) (X w) helloSrc
-      (SRH hp i w).lbl (fun _ => HelloMsW.msWH (LH hp i) (GH hp i G0) (SRH hp i) w) (P w) (fun _ _ _ => False)) :
-    HelloW1.PassH (DH hp i G0 P (ZI hp i) X hseg) helloPassT :=
+theorem passH_I (G0 : ιH lbs hp i → Loc → Val → Prop) (P X : ιH lbs hp i → FragS isaLSE2)
+    (hseg : ∀ w, SegTCSX (fun s c fs => NNH (LH hp i).exe (endH hp i) s ∧ ZI lbs hp i w s c fs) (X w) helloSrc
+      (SRH lbs hp i w).lbl (fun _ => HelloMsW.msWH (LH hp i) (GH lbs hp i G0) (SRH lbs hp i) w) (P w) (fun _ _ _ => False)) :
+    HelloW1.PassH lbs (DH lbs hp i G0 P (ZI lbs hp i) X hseg) helloPassT :=
   HelloPassH.passH_DR _ _ _ _ _ _ _ _ _ hseg _ _ _ _ (cwvH hp i) fun _ => passZ_ZHR
 
 /-- **The root's `pass`** at its `G0H`, `PI`, `XI`, `hsegXI` (`hello_root_inv`'s / `hello_root_lit`'s premise at
 `passT := helloPassT`). -/
 theorem passH_root {asm : String} (hpa : textProgram asm = .ok o.prog) (hhp : textProgram asm = .ok helloProg) :
-    HelloW1.PassH (DH hp i (G0H hp i) (PI hp i (G0H hp i)) (ZI hp i) (XI hp i) (hsegXI hp i (G0H hp i) hpa hhp))
+    HelloW1.PassH lbs (DH lbs hp i (G0H lbs hp i) (PI lbs hp i (G0H lbs hp i)) (ZI lbs hp i) (XI lbs hp i) (hsegXI hp i (G0H lbs hp i) hpa hhp))
       helloPassT :=
   passH_I hp i _ _ _ _
 

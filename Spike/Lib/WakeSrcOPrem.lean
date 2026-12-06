@@ -38,6 +38,8 @@ import Spike.Lib.WakeM0Rows
 import Spike.Lib.A64ConsumerS
 import Spike.Lib.Src.BoxCount
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeSrcOPrem
 
 open CoreLang CoreTerm A9NoSpawn TermRun Scc.Sem
@@ -54,7 +56,7 @@ def ExitEvOp : Op → Prop
 with its stack, the kid starts at a tail call with no stack. -/
 theorem cfgNoS_spawnCfg {bad : Op → Prop} {c : Cfg} {i : Nat} {th : TTh} {x f : String} {a : At} {T : Ty}
     {ts : List Ty} {e : Expr} {ws : List Word} (hc : CfgNoS bad c) (hth : c.ths[i]? = some th)
-    (hterm : th.term = .let_ x (.spawn f a T ts) e) :
+    (hterm : th.term = .let_ x (.tcall .spawn f [] a T ts) e) :
     CfgNoS bad (TermSpawnStep.spawnCfg c i th x e f ts T ws) := by
   obtain ⟨hT1, hT2⟩ := hc i th hth
   rw [hterm] at hT1
@@ -71,7 +73,7 @@ theorem wake_noExitEv : ProgNoS ExitEvOp wakeSrc := by
   rcases hd with rfl | rfl | rfl <;> simp [NoS, ExitEvOp]
 
 /-- **wake's start has no exit extern and no exit.** -/
-theorem wake_start_noS {c : Cfg} (h : progInitT wakeSrc 2 c) :
+theorem wake_start_noS {c : Cfg} (h : progInitT wakeSrc c) :
     CfgNoS ExitEvOp c ∧ ∀ x, Event.exit x ∉ c.trace := by
   rw [WakeT1.wake_start] at h
   subst h
@@ -220,7 +222,7 @@ theorem cbind_tstep {g : G} {mem mem' : WeakMem.Memory} {pairs pairs' : List Ts}
     · simp [withS, spawnTerm, WakePreA.spawnTerm, mO] at h
     · simp only [withS]; rw [lookupE_cons (by decide)]; exact hc
   · rw [TermLocal.tstep_let_gen
-      (ht.trans rfl : th.term = .let_ "t" (.spawn "worker" (.var "p") (.prod (.ptr .pub .int) .tid) []) mTail) rfl] at h
+      (ht.trans rfl : th.term = .let_ "t" (.tcall .spawn "worker" [] (.var "p") (.prod (.ptr .pub .int) .tid) []) mTail) rfl] at h
     simp [evalOp] at h
 
 /-- **One thread step of main past the spawn keeps `BTh`.** -/
@@ -270,8 +272,8 @@ theorem mainPre_not_xchgSite {c : Ctl} (hm : MainPre c.term) {x : String} {sa : 
 theorem winv_init {arch : WeakMem.Arch} {s : Cfg} (h : (wakeS arch).init s) : WInv s := by
   have hv := vpre_init h
   have hf := vflag_init h
-  have h' : s = WakeT1.tidStartT 2 := by
-    change WakeT1.progInitT wakeSrc 2 s at h
+  have h' : s = WakeT1.tidStartT Spike.Lib.WakeT1.wakeLbs := by
+    change WakeT1.progInitT wakeSrc s at h
     rw [WakeT1.wake_start] at h
     exact h
   subst h'
@@ -417,7 +419,7 @@ theorem wake_srcSafeS (arch : WeakMem.Arch) (I : A64ConsumerS.InvS) :
     · rw [h0] at h0'; cases h0'
       exact (WakeM0.mterm_not_xchgSite (c := ⟨th.term, th.env, hd⟩) hB.1 hx).elim
   box := fun _ _ hr => Spike.Lib.BoxCount.reach_boxLe (P := srcPo 2 arch wakeSrc) (.inr (show SrcOutProto.UsesWc _ _ from rfl)) (fun c hc => by
-    rw [show (srcPo 2 arch wakeSrc).init = progInitT wakeSrc 2 from rfl, Spike.Lib.WakeT1.wake_start] at hc
+    rw [show (srcPo 2 arch wakeSrc).init = progInitT wakeSrc from rfl, Spike.Lib.WakeT1.wake_start] at hc
     subst hc; decide) hr
 
 /-- info: 'Spike.Lib.WakeSrcOPrem.wake_srcSafeS' depends on axioms: [propext, Classical.choice, Quot.sound] -/

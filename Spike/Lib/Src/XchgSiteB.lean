@@ -148,6 +148,6 @@ theorem xchg_site {lbl : WeakMem.AllocLabel → Option Nat} {rs : Scc.IR.Reg →
     · simp [Scc.Sem.wordAddr, TermRun.offs, hlv]
     · exact hlv
     · show k < lsize l; omega
-    · exact ⟨by decide, vb + 8 * k, by simp [Scc.Sem.wordAddr, TermRun.offs, hlv], rfl⟩
+    · exact Scc.Sem.RefRep.intro (by decide) (by simp [Scc.Sem.wordAddr, TermRun.offs, hlv]) rfl
 
 end Spike.Lib.LowerNode

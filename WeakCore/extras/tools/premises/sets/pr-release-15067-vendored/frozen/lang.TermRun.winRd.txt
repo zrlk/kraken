@@ -1,0 +1,7 @@
+CoreLang.Wd : Type
+CoreLang.Wd.bits : CoreLang.Wd → Nat
+TermRun.Event : Type
+TermRun.lastDevWrite : List TermRun.Event → Nat → Nat
+TermRun.winOk : CoreLang.Wd → Nat → Nat → Bool
+TermRun.winRd : List TermRun.Event → CoreLang.Wd → Nat → Nat → Nat → Nat
+  := fun tr w b A o => if TermRun.winOk w A o = true then TermRun.lastDevWrite tr (b + o) % 2 ^ w.bits else 0

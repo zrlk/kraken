@@ -1,0 +1,59 @@
+CoreLang.Ty : Type
+CoreTerm.At : Type
+CoreTerm.Expr : Type
+CoreTerm.Expr.callsS : CoreTerm.Expr → List String × Bool × Bool
+  eq_def ∀ (x : CoreTerm.Expr),
+  x.callsS =
+    match x with
+    | CoreTerm.Expr.let_ x op e =>
+      have r := e.callsS;
+      ((match op with
+          | CoreTerm.Op.call f is a ts => [f]
+          | x => []) ++
+          r.fst,
+        (match op with
+          | CoreTerm.Op.tcall t f is a T ts => t.effectful
+          | x => false) ||
+          r.snd.fst,
+        (match op with
+          | CoreTerm.Op.callc f a => true
+          | x => false) ||
+          r.snd.snd)
+    | CoreTerm.Expr.split a x y e => e.callsS
+    | CoreTerm.Expr.unpack a i x e => e.callsS
+    | CoreTerm.Expr.unpackT a α x e => e.callsS
+    | CoreTerm.Expr.region a r p t e => e.callsS
+    | CoreTerm.Expr.openPub a r p c e => e.callsS
+    | CoreTerm.Expr.case a x e₁ y e₂ =>
+      have r₁ := e₁.callsS;
+      have r₂ := e₂.callsS;
+      (r₁.fst ++ r₂.fst, r₁.snd.fst || r₂.snd.fst, r₁.snd.snd || r₂.snd.snd)
+    | CoreTerm.Expr.ifnull a e₁ x e₂ =>
+      have r₁ := e₁.callsS;
+      have r₂ := e₂.callsS;
+      (r₁.fst ++ r₂.fst, r₁.snd.fst || r₂.snd.fst, r₁.snd.snd || r₂.snd.snd)
+    | CoreTerm.Expr.parity a k e₁ e₂ =>
+      have r₁ := e₁.callsS;
+      have r₂ := e₂.callsS;
+      (r₁.fst ++ r₂.fst, r₁.snd.fst || r₂.snd.fst, r₁.snd.snd || r₂.snd.snd)
+    | CoreTerm.Expr.ifeq a b e₁ e₂ =>
+      have r₁ := e₁.callsS;
+      have r₂ := e₂.callsS;
+      (r₁.fst ++ r₂.fst, r₁.snd.fst || r₂.snd.fst, r₁.snd.snd || r₂.snd.snd)
+    | CoreTerm.Expr.iflt a b x e₁ e₂ =>
+      have r₁ := e₁.callsS;
+      have r₂ := e₂.callsS;
+      (r₁.fst ++ r₂.fst, r₁.snd.fst || r₂.snd.fst, r₁.snd.snd || r₂.snd.snd)
+    | CoreTerm.Expr.cas acq rel w e v t e₁ e₂ =>
+      have r₁ := e₁.callsS;
+      have r₂ := e₂.callsS;
+      (r₁.fst ++ r₂.fst, r₁.snd.fst || r₂.snd.fst, r₁.snd.snd || r₂.snd.snd)
+    | CoreTerm.Expr.casp acq rel w e0 e1 v0 v1 t e₁ e₂ =>
+      have r₁ := e₁.callsS;
+      have r₂ := e₂.callsS;
+      (r₁.fst ++ r₂.fst, r₁.snd.fst || r₂.snd.fst, r₁.snd.snd || r₂.snd.snd)
+    | CoreTerm.Expr.ret a => ([], false, false)
+    | CoreTerm.Expr.tail f is a ts => ([f], false, false)
+CoreTerm.Op : Type
+CoreTerm.Trusted : Type
+CoreTerm.Trusted.effectful : CoreTerm.Trusted → Bool

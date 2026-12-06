@@ -1,0 +1,14 @@
+CoreLang.Idx : Type
+CoreLang.Kind : Type
+CoreLang.Ty : Type
+CoreTerm.Cx : Type
+CoreTerm.Decl : Type
+CoreTerm.Decl.arg : CoreTerm.Decl → String
+CoreTerm.Decl.argTy : CoreTerm.Decl → CoreLang.Ty
+CoreTerm.Decl.idx : CoreTerm.Decl → List String
+CoreTerm.Decl.retTy : CoreTerm.Decl → CoreLang.Ty
+CoreTerm.Decl.tparams : CoreTerm.Decl → List CoreLang.Kind
+CoreTerm.Torn : Type
+CoreTyping.declCx : CoreTerm.Decl → CoreTerm.Cx
+  := fun d =>
+  { inames := d.idx.reverse, vars := [(d.arg, d.argTy, true)], ke := List.map some d.tparams.reverse, ret := d.retTy }

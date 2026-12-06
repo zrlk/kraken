@@ -34,6 +34,8 @@ import Spike.Lib.A64WakeStartH0G
 import Spike.Lib.LowerA64.Closed2AtWA
 import Spike.Lib.A64DmemPrivPlace
 
+variable {lbs : Nat}
+
 namespace Spike.Lib
 
 open CoreLang CoreTerm
@@ -223,15 +225,16 @@ open Spike.Lib.WakeC0 (c0W cBodyW)
 open Spike.Lib.WakePreAsm (wakeTh0)
 open Spike.Lib.WakeOPremW (W0W)
 
+variable (lbs) in
 /-- `wakeTh0`'s control (the start pair's, `WakeRoot.StartP`). -/
-abbrev cS : Ctl := Ctl.of wakeTh0
+abbrev cS : Ctl := Ctl.of (wakeTh0 lbs)
 
-theorem cS_term : cS.term = .tail "main" [] (.var "me") := rfl
+theorem cS_term : (cS lbs).term = .tail "main" [] (.var "me") := rfl
 
 /-- **The frame runs from `wakeTh0`'s control** stop at it or at `cBodyW`,
 or pass `c0W`. -/
-theorem frameRun_th0 {q : Ctl × List TermRun.Frame} (h : FrameRun wakeSrc (cS, []) q) :
-    q = (cS, []) ∨ q = (cBodyW, []) ∨ FrameRun wakeSrc (c0W, []) q := by
+theorem frameRun_th0 {q : Ctl × List TermRun.Frame} (h : FrameRun wakeSrc (cS lbs, []) q) :
+    q = (cS lbs, []) ∨ q = (cBodyW lbs, []) ∨ FrameRun wakeSrc (c0W lbs, []) q := by
   cases h with
   | refl => exact .inl rfl
   | step h1 h2 =>
@@ -245,8 +248,8 @@ theorem frameRun_th0 {q : Ctl × List TermRun.Frame} (h : FrameRun wakeSrc (cS, 
 
 /-- **`RunWf` at `wakeTh0`'s control**: its frame runs pass `cBodyW` to
 `c0W` (`c0W_ctl`); neither it nor `cBodyW` is a load, store or buffer. -/
-theorem runWf_th0 : RunWf wakeSrc cS [] := by
-  have hc := WakeC0.c0W_ctl.2
+theorem runWf_th0 : RunWf wakeSrc (cS lbs) [] := by
+  have hc := (WakeC0.c0W_ctl (lbs := lbs)).2
   refine ⟨fun c' fs' hr x a e ty w ht hev => ?_, fun c' fs' hr x a τ e ht => ?_⟩
   · rcases frameRun_th0 hr with h | h | h
     · cases h; rw [cS_term] at ht; rcases ht with ht | ⟨_, ht⟩ <;> cases ht
@@ -264,9 +267,9 @@ vacuous), `runWf_th0`, and the abort sites' clauses (`c0W` neither an
 overflow nor, the arena of at least two cells, a crossing box). -/
 theorem ws_th0 {L : RuntimeLayout} {a : BitVec 64} {ar : Arena} {Dt Cl : State → Prop} {Ctx : FragS isaLSE2}
     {lbl : Lbl} {lsize : Lsize} {frM : TermRun.Frame} {X0 : State → Prop} {s : State}
-    (h : WS L a ar wakeSrc Dt Cl Ctx lbl lsize frM X0 s c0W) {s1 : State} (hd : isaLSE2.exec s = some (.done s1))
-    (hpl : Spike.Lib.A64ConsumerS.PlacedSE L.Λ lbl s cS []) (hcells : 2 ≤ ar.cells) :
-    WS L a ar wakeSrc Dt Cl Ctx lbl lsize frM X0 s cS := by
+    (h : WS L a ar wakeSrc Dt Cl Ctx lbl lsize frM X0 s (c0W lbs)) {s1 : State} (hd : isaLSE2.exec s = some (.done s1))
+    (hpl : Spike.Lib.A64ConsumerS.PlacedSE L.Λ lbl s (cS lbs) []) (hcells : 2 ≤ ar.cells) :
+    WS L a ar wakeSrc Dt Cl Ctx lbl lsize frM X0 s (cS lbs) := by
   obtain ⟨hfs, hx, hst, hab, hac, hcl, -, -, -, -, -, habt⟩ := h
   have hnw : ∀ L, ¬ Spike.Lib.A64ConsumerA.WrAt s L := by
     rintro L (⟨_, _, _, he⟩ | ⟨_, _, _, he⟩) <;> exact nomatch hd.symm.trans he
@@ -315,22 +318,24 @@ theorem start_ne_site (hlo : (Ly).Λ.code.lo = lo) (hpo : o.prog = wakeProg) :
     fun l x h => Spike.Lib.PlaceW.hlab_ofPlaceW hp i l x (by rw [hlo, hpo]; exact h)
   exact Spike.Lib.A64.WakePh.WcW.site_ne_of_freeN hlab (Spike.Lib.A64.WakePh.WcW.freeAt_lab hlab (by wsfree_dec))
 
+variable (lbs) in
 /-- **`wake_start_wc_h0W`'s exit at the root's memory side**: `wc_main`'s
 heap abort call (`wX .abort`) in `wc_main`'s region, the pinned word kept. -/
 def QabW (E : Entry) : Frag isaLSE2 := fun s c => ∃ v m0 σC,
   Spike.Lib.A64.Flow.At (Ly).exe (Ly).endPc (wR (swR v (-384) 0) 336)
     (wF (swR v (-384) 0) 336 (FS (Ly) (Spike.Lib.A64.Rt.rS0 (Ly)) 384 0#64 v) m0 σC)
-    (wX (WakeRoot.msBot hp i ls0 Ctx E []) (Ly).lab (wJ0 (wNC (Ly).lab (JS (Ly) 0#64 c0W)).J σC) .abort) s c ∧
+    (wX (WakeRoot.msBot lbs hp i ls0 Ctx E []) (Ly).lab (wJ0 (wNC (Ly).lab (JS (Ly) 0#64 (c0W lbs))).J σC) .abort) s c ∧
   TP (UInt64.ofBitVec (pinA (Ly).lab + 0#64 + 8#64)) s
 
+variable (lbs) in
 /-- **The level before the allocation at the start's marks** (`PhRec.μ`):
 `W0` at the root's choices, `wc_heapAbStub`'s fragment; `W0W` at the
 frames by `marks_target`. -/
 abbrev W0S (E : Entry) : FragS isaLSE2 :=
   Spike.Lib.A64.WakeWf.W0 (Ly).Λ (Spike.Lib.A64.PhRec.μ (Ly)) (ownG (Ly) (Spike.Lib.A64.Rt.Reserve.ntA (Ly).lab))
     (Spike.Lib.WakeOD.arW hp i) wakeSrc DtW (Spike.Lib.A64.WriteAb.Ab (Ly).lab) (Spike.Lib.WakeOD.ClW hp i)
-    (Spike.Lib.A64.ThreadsAb.Ac (Ly).lab Spike.Lib.A64.Flow.Worker.Wake.Child.pfxM) (Ctx E) (L0T (Ly).Λ)
-    (ls0T (ls0 E)) (frM E) (X0W (Ly) (Spike.Lib.WakeOSide.aW hp i E))
+    (Spike.Lib.A64.ThreadsAb.Ac (Ly).lab Spike.Lib.A64.Flow.Worker.Wake.Child.pfxM) (Ctx E) (L0T lbs (Ly).Λ)
+    (ls0T lbs (ls0 E)) (frM E) (X0W (Ly) (Spike.Lib.WakeOSide.aW hp i E))
 
 /-- **The take at `aW` is `PhRec.K` at `X0W`'s states**: `aW` is the take
 site's label, the site's range there main's stack (`r0Of = rS0`), and no
@@ -361,7 +366,7 @@ theorem takeCKS_iff (hpa : textProgram SccCertificate.asm = .ok o.prog)
 set_option hygiene false in
 /-- The start's fragment at the root's choices (`StartH0G`'s `WSW`). -/
 local notation "WSE" => WS (Ly) (Spike.Lib.A64.Rt.Reserve.ntA (Ly).lab) (Spike.Lib.WakeOD.arW hp i) wakeSrc DtW
-  (Spike.Lib.WakeOD.ClW hp i) (Ctx E) (L0T (Ly).Λ) (ls0T (ls0 E)) (frM E) (X0W (Ly) (Spike.Lib.WakeOSide.aW hp i E))
+  (Spike.Lib.WakeOD.ClW hp i) (Ctx E) (L0T lbs (Ly).Λ) (ls0T lbs (ls0 E)) (frM E) (X0W (Ly) (Spike.Lib.WakeOSide.aW hp i E))
 
 /-- **`RootOpen.hst0`** from `StartH0G.wake_start_wc_h0W`'s segment at the
 root's choices (`hG`: inside `WS` under the take `PhRec.K`, from `_start`'s
@@ -376,42 +381,42 @@ refusal off the clone's pc); `WS` is `W0W` (`marks_target`); `liftS` at
 the frames `[]`. -/
 theorem hst0_of (E : Entry) (hE : E.Ok (Ly).Λ) (hpa : textProgram SccCertificate.asm = .ok o.prog)
     (hwp : textProgram SccCertificate.asm = .ok wakeProg) (hlo0 : Λ0.code.lo = lo)
-    (hplS : ∀ s, Spike.Lib.A64ConsumerS.PlacedSE (Ly).Λ (L0T (Ly).Λ) s cS [])
+    (hplS : ∀ s, Spike.Lib.A64ConsumerS.PlacedSE (Ly).Λ (L0T lbs (Ly).Λ) s (cS lbs) [])
     {Pe : State → Prop}
     (hPe : Pe (Scc.Sem.A64.threadAt E (Ly).Λ.code.lo o.prog (Scc.Sem.loadSyms (Ly).Λ o.secs.rodata)))
-    (hG : SegW WSE (Spike.Lib.A64.PhRec.K (Ly) (Spike.Lib.A64.Rt.rS0 (Ly))) wakeSrc (L0T (Ly).Λ)
-      (WakeRoot.msBot hp i ls0 Ctx E [])
+    (hG : SegW WSE (Spike.Lib.A64.PhRec.K (Ly) (Spike.Lib.A64.Rt.rS0 (Ly))) wakeSrc (L0T lbs (Ly).Λ)
+      (WakeRoot.msBot lbs hp i ls0 Ctx E [])
       (fun s c => Spike.Lib.A64.Flow.At (Ly).exe (Ly).endPc (entryR E)
-        (fun m => WordsNoneP (Ly).Λ m.dmem ∧ rtF (Ly) m) (entryN (Ly).lab c0W) s c ∧ Pe s)
-      (QabW hp i ls0 Ctx E))
-    (hC : SegWS (W0S hp i ls0 Ctx frM E) (Spike.Lib.A64.PhRec.K (Ly) (Spike.Lib.A64.Rt.rS0 (Ly))) wakeSrc
-      (L0T (Ly).Λ) (WakeRoot.msBot hp i ls0 Ctx E) ((QabW hp i ls0 Ctx E).at []) (fun _ _ _ => False)) :
-    SegWS (W0W hp i E DtW (Ctx E) (ls0 E) (frM E)) (TakeCKS (Spike.Lib.WakeOSide.aW hp i E) (Spike.Lib.WakeOD.ClW hp i))
-      wakeSrc (L0T (Ly).Λ) (WakeRoot.msBot hp i ls0 Ctx E) (WakeRoot.StartP hp i E) (fun _ _ _ => False) := by
+        (fun m => WordsNoneP (Ly).Λ m.dmem ∧ rtF (Ly) m) (entryN (Ly).lab (c0W lbs)) s c ∧ Pe s)
+      (QabW lbs hp i ls0 Ctx E))
+    (hC : SegWS (W0S lbs hp i ls0 Ctx frM E) (Spike.Lib.A64.PhRec.K (Ly) (Spike.Lib.A64.Rt.rS0 (Ly))) wakeSrc
+      (L0T lbs (Ly).Λ) (WakeRoot.msBot lbs hp i ls0 Ctx E) ((QabW lbs hp i ls0 Ctx E).at []) (fun _ _ _ => False)) :
+    SegWS (W0W lbs hp i E DtW (Ctx E) (ls0 E) (frM E)) (TakeCKS (Spike.Lib.WakeOSide.aW hp i E) (Spike.Lib.WakeOD.ClW hp i))
+      wakeSrc (L0T lbs (Ly).Λ) (WakeRoot.msBot lbs hp i ls0 Ctx E) (WakeRoot.StartP lbs hp i E) (fun _ _ _ => False) := by
   have hpo := Spike.Lib.A64.WakePh.StartPlaceLy.hp_W hpa hwp
   have hlo := Spike.Lib.A64.WakePh.StartPlaceLy.hlo_W hp i hlo0
   have hprog := Spike.Lib.WakeSrcCtl.prog_W hp i hpa hwp
   have hwpL : textProgram SccCertificate.asm = .ok (Ly).prog := by rw [hprog]; exact hwp
   have hne := start_ne_site hp i hlo hpo
-  have hK : (WakeRoot.msBot hp i ls0 Ctx E []).K = some abi := rfl
+  have hK : (WakeRoot.msBot lbs hp i ls0 Ctx E []).K = some abi := rfl
   have hcells : 2 ≤ (Spike.Lib.WakeOD.arW hp i).cells :=
     show 2 ≤ Scc.Cert.PlaceOK.allocCells by decide
   -- D: the start pair runs locally into `hG`'s entry.
-  have h1 : SegW WSE (Spike.Lib.A64.PhRec.K (Ly) (Spike.Lib.A64.Rt.rS0 (Ly))) wakeSrc (L0T (Ly).Λ)
-      (WakeRoot.msBot hp i ls0 Ctx E [])
-      (fun s c => s = Scc.Sem.A64.threadAt E (Ly).Λ.code.lo o.prog (Scc.Sem.loadSyms (Ly).Λ o.secs.rodata) ∧ c = cS)
-      (QabW hp i ls0 Ctx E) := by
+  have h1 : SegW WSE (Spike.Lib.A64.PhRec.K (Ly) (Spike.Lib.A64.Rt.rS0 (Ly))) wakeSrc (L0T lbs (Ly).Λ)
+      (WakeRoot.msBot lbs hp i ls0 Ctx E [])
+      (fun s c => s = Scc.Sem.A64.threadAt E (Ly).Λ.code.lo o.prog (Scc.Sem.loadSyms (Ly).Λ o.secs.rodata) ∧ c = cS lbs)
+      (QabW lbs hp i ls0 Ctx E) := by
     refine hG.prefix_done fun s c' ⟨hs, hc⟩ => ?_
     subst hs hc
-    have hA := Spike.Lib.LowerA64.entry_atW hp i c0W hE
+    have hA := Spike.Lib.LowerA64.entry_atW hp i (c0W lbs) hE
     have hpc := Spike.Lib.LowerA64.hpc_ofPlaceW hp i E
     obtain ⟨s1, hd, hsy⟩ := start_cell hp i hprog hA.1 hA.2.1 hpc
-    refine ⟨c0W, ⟨hA, hPe⟩, WakeC0.c0W_run.toLocalRun, rfl, ⟨s1, hd⟩,
+    refine ⟨c0W lbs, ⟨hA, hPe⟩, WakeC0.c0W_run.toLocalRun, rfl, ⟨s1, hd⟩,
       fun s' hk => hne (congrArg (fun x : Int64 => x.toBitVec.toNat) (hpc.symm.trans hk.1)),
       fun Ks hKs => ?_, fun hW => ws_th0 hW hd (hplS _) hcells⟩
     rw [hK] at hKs; cases hKs; exact hsy
   -- B: lift at the frames `[]`, the heap abort, the take at `aW` as `PhRec.K`, `W0S` as `W0W`.
-  refine ((((Spike.Lib.SegWS.liftS (ms := WakeRoot.msBot hp i ls0 Ctx E) (W := W0S hp i ls0 Ctx frM E) []
+  refine ((((Spike.Lib.SegWS.liftS (ms := WakeRoot.msBot lbs hp i ls0 Ctx E) (W := W0S lbs hp i ls0 Ctx frM E) []
     h1 fun _ _ h => h).seq hC).mono_K fun s c fs hW s' => takeCKS_iff hp i hpa hwp E hW.2.1).mono_W
     fun s c fs h => ?_).mono_pre fun s c fs ⟨hs, hc, hfs⟩ => ⟨⟨hs, hc⟩, hfs⟩
   unfold W0W; rw [Spike.Lib.A64.Flow.Worker.Wake.AbOffW.marks_target (Ly) hwpL]; exact h

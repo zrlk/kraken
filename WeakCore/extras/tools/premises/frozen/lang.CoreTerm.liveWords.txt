@@ -1,0 +1,4 @@
+CoreTerm.Expr : Type
+CoreTerm.Expr.freeVars : CoreTerm.Expr → List String
+CoreTerm.liveWords : List (String × Nat) → List String → CoreTerm.Expr → Nat
+  := fun ws vs e => List.foldl (fun n x => n + (List.lookup x ws).getD 0) 0 (List.filter (fun x => e.freeVars.contains x) vs)

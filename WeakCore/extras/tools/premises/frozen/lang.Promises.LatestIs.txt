@@ -1,0 +1,10 @@
+Promises.LatestIs : WeakMem.Memory → WeakMem.Address → WeakMem.Val → Prop
+  := fun mem a v => ∃ t m, mem[t]? = some m ∧ m.loc = a ∧ m.val = v ∧ WeakMem.betweenAt mem a t (Array.size mem) = false
+WeakMem.Address : Type
+WeakMem.Memory : Type
+WeakMem.Msg : Type
+WeakMem.Msg.loc : WeakMem.Msg → WeakMem.Address
+WeakMem.Msg.val : WeakMem.Msg → WeakMem.Val
+WeakMem.Ts : Type
+WeakMem.Val : Type
+WeakMem.betweenAt : WeakMem.Memory → WeakMem.Address → WeakMem.Ts → WeakMem.Ts → Bool

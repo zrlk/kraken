@@ -1,0 +1,8 @@
+-- A device declaration: accepted, not compiled (the hardware stands for it);
+-- scc warns, on the file alone (the warning has no position in the core text
+-- either).
+device def f(x : Int) : Int =
+  ret x
+
+def main(u : Unit) : Int =
+  ret 0

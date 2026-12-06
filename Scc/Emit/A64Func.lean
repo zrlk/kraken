@@ -215,7 +215,8 @@ def swpAL (w : RegWidth) (rs rt base : XReg) : Item :=
 def ldopAL (op : AtomicOp) (w : RegWidth) (rs rt base : XReg) : Item :=
   ins (.LDOP op .acqRel (w : MemWidth) (rz w rs) (rz w rt) (xs base))
 
-/-- Full barrier `dmb ish`. -/
+/-- Full barrier `dmb sy` (`barrierOption`; it orders accesses to Device memory too, Arm ARM M.d
+B2.10.2). -/
 def fullFence : Item := ins (.DMB .sy)
 
 /-! ## Control flow -/
@@ -337,6 +338,14 @@ structure FnCtx where
   abortFn : String
   /-- Place safepoint labels after calls (the program has `IR.Program.growth`). -/
   maps : Bool := false
+  /-- The function's device registers (`IR.Func.devRegs`). -/
+  devRegs : List IR.Reg := []
+  /-- The function's cell registers (`IR.Func.cellRegs`): narrow device-memory cells. -/
+  cellRegs : List IR.Reg := []
+
+/-- The registers whose byte and halfword stores are exact-width (`narrowStore`): the device
+registers and the cell registers. -/
+def FnCtx.exactRegs (c : FnCtx) : List IR.Reg := c.devRegs ++ c.cellRegs
 
 def FnCtx.prefix (c : FnCtx) : String := s!".L{c.fi}_{sanitize c.name}."
 
@@ -469,6 +478,26 @@ def subWordStoreDyn (w : IR.Width) (release : Bool) : List Item :=
    if release then storeRel .W64 .X13 .X11
    else ins (.STR (xz .X13) ⟨xs .X11, .imm ⟨i64 0, none⟩⟩)]
 
+/-- A byte or halfword device store of `x9` at the address in `x10`: one access of exactly
+that width, `strb`/`strh` (`stlrb`/`stlrh` for a release store: through a cell register,
+after `dmb sy`; a release store through a device register is `dmb sy` and then the plain store,
+`FnCtx.inst`). Neighbouring bytes are neither read nor written, as a device register or a
+device-memory cell requires. Kraken's clause 6 refuses these instructions, so code with device
+accesses is outside the certified fragment. -/
+def devSubWordStore (w : IR.Width) (release : Bool) : List Item :=
+  match w, release with
+  | .w8, false => [ins (.STRB (wz .X9) ⟨xs .X10, .imm ⟨i64 0, none⟩⟩)]
+  | _, false => [ins (.STRH (wz .X9) ⟨xs .X10, .imm ⟨i64 0, none⟩⟩)]
+  | .w8, true => [ins (.STLR .W8 (wz .X9) (xs .X10))]
+  | _, true => [ins (.STLR .W16 (wz .X9) (xs .X10))]
+
+/-- The code of a byte or halfword store of `x9` at the address in `x10` through the address
+register `base`: an exact-width store (`devSubWordStore`) if `base` is one of `devs`, the
+function's device and cell registers (`FnCtx.exactRegs`: `IR.Func.devRegs`, `IR.Func.cellRegs`),
+otherwise the doubleword read-modify-write `subWordStoreDyn`. -/
+def narrowStore (devs : List IR.Reg) (base : IR.Reg) (w : IR.Width) (release : Bool) : List Item :=
+  if devs.contains base then devSubWordStore w release else subWordStoreDyn w release
+
 /-- Load register arguments into `x0`, `x1`, ... (at most eight). -/
 def FnCtx.getArgs (c : FnCtx) (args : List IR.Operand) : Except String (List Item) := do
   if args.length > argRegs.length then
@@ -533,11 +562,24 @@ def FnCtx.inst (c : FnCtx) (k : Nat) : IR.Inst → Except String (List Item)
   | .getTp d => do return [readTp .X9] ++ (← c.setReg d .X9)
   | .load o w d a => do
     let base ← c.getReg .X10 a.base
+    -- a load through a device register (`Scc.Lower.Device`), plain or acquire: the load of its
+    -- width, then `dsb ld`, so that the thread waits for the value before its next instruction (no
+    -- later instruction performs any part of its functionality until the DSB completes, and a DSB
+    -- for reads completes when the earlier reads are complete, Arm ARM M.d B2.6; at least as strong
+    -- as the `dmb ld` an acquire needs, C6.2.150). A DMB only orders, and an interconnect such as
+    -- PCIe may reorder reads outside the architecture (B2.10).
+    let devLoad := c.devRegs.contains a.base
     let body ← match o with
-      | .plain => pure (plainLoad w a.disp)
+      | .plain =>
+        if devLoad then pure (plainLoad w a.disp ++ [ins (.DSB .ld)]) else pure (plainLoad w a.disp)
+      -- an acquire load through a cell register (a device-memory cell): `ldar` of its width, then
+      -- `dmb ld` (the device barrier added to the acquire load; a cell is memory, not a device
+      -- register, so no `dsb`)
       | .acq =>
-        pure ((if a.disp == 0 then [] else addImm (xs .X10) (xs .X10) a.disp) ++
-          [ins (.LDAR .acq false (memWidthOf w) (rz (regWidthOf w) .X9) (xs .X10))])
+        if devLoad then pure (plainLoad w a.disp ++ [ins (.DSB .ld)]) else
+        pure (((if a.disp == 0 then [] else addImm (xs .X10) (xs .X10) a.disp) ++
+          [ins (.LDAR .acq false (memWidthOf w) (rz (regWidthOf w) .X9) (xs .X10))]) ++
+          (if c.cellRegs.contains a.base then [ins (.DMB .ld)] else []))
       | .rel => throw s!"scc (arm): release load in function {c.name}"
     return base ++ body ++ (← c.setReg d .X9)
   | .store o w a v => do
@@ -546,17 +588,35 @@ def FnCtx.inst (c : FnCtx) (k : Nat) : IR.Inst → Except String (List Item)
       | .plain => pure false
       | .rel => pure true
       | .acq => throw s!"scc (arm): acquire store in function {c.name}"
+    -- a release store through a device register (`Scc.Lower.Device`): `dmb sy` (every earlier
+    -- access before every later one, Arm ARM M.d C6.2.150; on Device memory too, B2.10.2,
+    -- B2.4.1.1), then the plain store of its width
+    if rel && c.devRegs.contains a.base then
+      match w with
+      | .w64 | .w32 => do
+        return [ins (.DMB .sy)] ++ val ++ (← c.getReg .X10 a.base) ++ strOff (regWidthOf w) .X9 (xs .X10) a.disp
+      | _ => do return [ins (.DMB .sy)] ++ val ++ (← c.getAddr .X10 a) ++ narrowStore c.devRegs a.base w false
+    else
+    -- a release store through a cell register (a device-memory cell): `dmb sy`, then `stlr` of its
+    -- width (`stlrb`/`stlrh` by `narrowStore`); the device barrier added to the release store
+    let fence : List Item := if c.cellRegs.contains a.base then [ins (.DMB .sy)] else []
     match w, rel with
     | .w64, false | .w32, false => do
       return val ++ (← c.getReg .X10 a.base) ++ strOff (regWidthOf w) .X9 (xs .X10) a.disp
     | .w64, true | .w32, true => do
-      return val ++ (← c.getAddr .X10 a) ++ [storeRel (regWidthOf w) .X9 .X10]
-    | _, _ => do return val ++ (← c.getAddr .X10 a) ++ subWordStoreDyn w rel
+      return fence ++ val ++ (← c.getAddr .X10 a) ++ [storeRel (regWidthOf w) .X9 .X10]
+    | _, false => do return val ++ (← c.getAddr .X10 a) ++ narrowStore c.exactRegs a.base w false
+    | _, true => do return fence ++ val ++ (← c.getAddr .X10 a) ++ narrowStore c.exactRegs a.base w true
   | .rmw op d a v => do
     let body := match op with
       | .xchg => swpAL .W64 .X9 .X11 .X10
       | .add => ldopAL .ADD .W64 .X9 .X11 .X10
     return (← c.getOp .X9 v) ++ (← c.getAddr .X10 a) ++ [body] ++ (← c.setReg d .X11)
+  | .cas d a e n => do
+    -- `casal x9, x11, [x10]`: `x9` holds the expected value and receives the old one
+    -- (`getAddr` writes only `x10`, so `x9` and `x11` survive it)
+    return (← c.getOp .X9 e) ++ (← c.getOp .X11 n) ++ (← c.getAddr .X10 a) ++
+      [casAL .W64 .X9 .X11 .X10] ++ (← c.setReg d .X9)
   | .fence f => do return [ins (.DMB (match f with | .ld => .ld | .st => .st | .full => .sy))]
   | .call ds f args => do
     if labelOk f then
@@ -655,6 +715,7 @@ def funcRegs (f : IR.Func) : List IR.Reg :=
     | .load _ _ d a => [d, a.base]
     | .store _ _ a v => a.base :: op v
     | .rmw _ d a v => d :: a.base :: op v
+    | .cas d a e n => d :: a.base :: op e ++ op n
     | .fence _ => []
     | .call ds _ args => ds ++ args.flatMap op
     | .syscall d _ args _ => d :: args.flatMap op
@@ -694,7 +755,7 @@ def fnCtx (abortFn : String) (growth : Option IR.Growth) (areas : List (IR.Sym �
   { fi, name := f.name, slots, blocks := f.blocks.map (·.label),
     frame := 8 * out + align16 (8 * slots.length + 16), out,
     inArea := ((areas.find? (·.1 == f.name)).map (·.2)).getD 0, abortFn,
-    maps := growth.isSome }
+    maps := growth.isSome, devRegs := f.devRegs, cellRegs := f.cellRegs }
 
 /-- Emit one function; also return its safepoints in code order. -/
 def emitFunc (abortFn : String) (growth : Option IR.Growth) (areas : List (IR.Sym × Nat))

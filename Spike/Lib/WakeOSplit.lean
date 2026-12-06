@@ -23,6 +23,8 @@ import Spike.Lib.A64HeldOk2
 import Spike.Lib.A64WakeWcInv
 import Spike.Lib.A64OwnedStackM
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeOSplit
 
 open Kraken Kraken.Promising Kraken.Promising.AArch64
@@ -81,7 +83,7 @@ theorem hsplit_W (hpa : Scc.Sem.A64.textProgram SccCertificate.asm = .ok o.prog)
     (W1 inv1 : WeakMem.AllocLabel → Nat → Nat → Spike.Lib.FragS isaLSE2)
     (h0t : Spike.Lib.A64.Flow.WakeWc.H0Take (Ly) (WakeOSide.aW hp i E) inv0) (h0o : Spike.Lib.A64.Flow.WakeWc.H0TakeOwn (Ly) (WakeOSide.aW hp i E) inv0)
     (h1t : Spike.Lib.A64.Flow.WakeWc.H1Take (Ly) (WakeOSide.aW hp i E) inv1) (h1o : Spike.Lib.A64.Flow.WakeWc.H1TakeOwn (Ly) (WakeOSide.aW hp i E) inv1) :
-    let D := WakeOD.wakeD hp i E cT Dt ls0 W0 inv0 W1 inv1
+    let D := WakeOD.wakeD lbs hp i E cT Dt ls0 W0 inv0 W1 inv1
     ∀ lbl lsize s c fs hl, Spike.Lib.A64ConsumerA.I2 D.ar D.L0 D.ls0 D.inv0 D.inv1 lbl lsize s c fs →
       Spike.Lib.A64Consumer.HeldOk2 (Ly).Λ D.r0 D.r1 s hl →
       ∀ a, ((Scc.Sem.A64.target (Scc.Sem.A64.kernel 2) E).marks SccCertificate.asm (Ly).Λ).site .take = some a →

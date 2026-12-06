@@ -531,7 +531,18 @@ def OpWOK (L : AllocLabel → Prop) (g : G) (env : Env) (s : St) : Op → Prop
 theorem evalOp_wrV {L : AllocLabel → Prop} {g : G} {env : Env} {σs : List Ty} {s : St} {op : Op}
     {r : St × Ty × List Word} (h : r ∈ evalOp g env σs s op) (hw : OpWOK L g env s op) (hpl : PromLt s)
     (hpa : PromAbove r.1) : WrV L s r.1 := by
-  cases op <;> simp only [OpWOK] at hw <;> simp only [evalOp] at h
+  cases op
+  case devNew =>
+    rcases evalOp_devNew h with rfl | ⟨_, zs, _, _, -, -, hz, hx, rfl⟩ | ⟨_, _, zs', -, -, hz', rfl | rfl⟩
+    · exact WrV.refl _ _
+    · exact alloc_wrV hx fun w hw => by
+        obtain ⟨v, hv, rfl⟩ := List.mem_map.1 hw
+        exact zeroWords_nv L _ zs hz v hv
+    · exact WrV.refl _ _
+    · exact WrV.trans (allocBuf_wrV _ _ _ _ fun z e => by cases e; exact zeroWords_nv L _ zs' hz')
+        (fenceS_wrV _ _ _)
+  all_goals simp only [OpWOK] at hw
+  all_goals simp only [evalOp] at h
   all_goals (try simp only [ol, bind, Option.bind, pure, Option.map] at h)
   all_goals (repeat' (first | (split at h) | (dsimp only at h; split at h)))
   all_goals first
@@ -657,7 +668,8 @@ theorem allNV_wle {L : AllocLabel → Prop} : ∀ {p q : List Word}, WLe p q →
   | _ :: _, [], h, _ => h.elim
 
 /-- The labels `η` allocates: a cell or a box. -/
-def Alloc (η : TEnv) (l : AllocLabel) : Prop := (∃ c, η.sto l = some c) ∨ ∃ B, η.box l = some B
+def Alloc (η : TEnv) (l : AllocLabel) : Prop :=
+  (∃ c, η.sto l = some c) ∨ (∃ B, η.box l = some B) ∨ η.DevL l ∨ l < η.prog.length
 
 /-- **A typed value's reference words name allocated labels** (closed by `VR_close`, then `noJunkA`). -/
 theorem vr_named {p : Prog} {ρ : Nat → Nat} {η : TEnv} {σs : List Ty} {cx : Cx} {t rt : Ty} {ws : List Word}
@@ -743,6 +755,7 @@ theorem projNV_use {p : Prog} {g : G} {ρ : Nat → Nat} {η : TEnv} {σs : List
     obtain ⟨-, hWp, -⟩ := (hpr r hr).2 hpa
     exact allNV_wle hWp (hL2 _ _ hB)
 
+set_option maxHeartbeats 400000 in
 /-- **A typed thread's writes name `L`** (`TermWOK`), for any `L` containing the labels `η`
 allocates and the labels of `η`'s box payloads. -/
 theorem termWOK_of {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh} {ρ : Nat → Nat}
@@ -804,7 +817,8 @@ variable {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {MintOK : Re
 variable {Sp : TermRun.Cfg → TermRun.Cfg → Prop}
 
 /-- `E_g`'s allocated labels. -/
-def GAlloc (Eg : GEnv) (l : AllocLabel) : Prop := (∃ c, Eg.sto l = some c) ∨ ∃ B, Eg.box l = some B
+def GAlloc (Eg : GEnv) (l : AllocLabel) : Prop :=
+  (∃ c, Eg.sto l = some c) ∨ (∃ B, Eg.box l = some B) ∨ Eg.InDev l ∨ l < Eg.prog.length
 
 /-- **(T18) Box payloads stay named across a thread step.**  An old box keeps its payload, named
 in `E_g` (`SysInvN.bnamed`) at labels the step does not take.  A new box's words are latest
@@ -826,11 +840,15 @@ theorem bnamedT_of :
   have hm : MemInv (gOf p k arch c i) (CE η2) (stOf c.mem c.pairs th) := by rw [hce0]; exact hm0
   have hL1 : ∀ l, Alloc η2 l → GAlloc Eg l := by
     intro l h
-    rcases h with ⟨c1, h⟩ | ⟨B, h⟩
+    rcases h with ⟨c1, h⟩ | ⟨B, h⟩ | h | h
     · have h' : (Cut Eg i S0).sto l = some c1 := by rw [← hce2]; exact h
       exact Or.inl ⟨c1, (cutSto_some.1 h').1⟩
     · have h' : (Cut Eg i S0).box l = some B := by rw [← hce2]; exact h
-      exact Or.inr ⟨B, h'⟩
+      exact Or.inr (Or.inl ⟨B, h'⟩)
+    · have h' : (Cut Eg i S0).DevL l := by rw [← hce2]; exact h
+      exact Or.inr (Or.inr (Or.inl h'))
+    · have h' : l < (Cut Eg i S0).prog.length := by rw [← hce2]; exact h
+      exact Or.inr (Or.inr (Or.inr h'))
   have hL2 : ∀ l B, η2.box l = some B → AllNV (GAlloc Eg) B.pay := by
     intro l B h w hw a g e
     have h' : (Cut Eg i S0).box l = some B := by rw [← hce2]; exact h
@@ -846,24 +864,32 @@ theorem bnamedT_of :
     rintro l hl ⟨j, hj, -, e⟩
     obtain ⟨h1, h2, -⟩ := X.inv.fresh i th X.hth j hj
     subst e
-    rcases hl with ⟨c1, hc⟩ | ⟨B, hB⟩
+    rcases hl with ⟨c1, hc⟩ | ⟨B, hB⟩ | hd | hcd
     · have e := h1.symm.trans hc
       cases e
     · have e := h2.symm.trans hB
       cases e
+    · have hm0' : MemInv (gOf p k arch c i) (Cut Eg i S0) (stOf c.mem c.pairs th) := hm0
+      exact FreshLP.notDev hm0'.2.2.2.1 j hd
+    · have hEg : Eg.prog = p := (show (CE η2).prog = (Cut Eg i S0).prog by rw [hce0]; rfl).symm.trans hE2.1
+      rw [hEg] at hcd
+      have := Nat.le_trans X.inv.codeFree.1 (Nat.le_trans (Nat.le_add_right _ _) (TermRun.le_freshLabel c.lbase c.n i j))
+      exact absurd (Nat.lt_of_lt_of_le hcd this) (Nat.lt_irrefl _)
   have hout : ∀ l, GAlloc Eg l →
       (∃ c1, (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c').sto l = some c1) ∨
-        ∃ B', (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c').box l = some B' := by
+        (∃ B', (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c').box l = some B') ∨
+        (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c').InDev l ∨
+        l < (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c').prog.length := by
     intro l hl
     have hf := hnf l hl
-    simp only [EgT, TermCut.GEnv.withFp, TermCut.GEnv.post, hf, ↓reduceIte]
+    simp only [EgT, TermCut.GEnv.withFp, TermCut.GEnv.post, TermCut.GEnv.InDev, hf, ↓reduceIte]
     exact hl
   intro l B hB w hwB a g e
   by_cases hf : FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc l
   · have hB' : E'.box l = some B := by
       simp only [EgT, TermCut.GEnv.withFp, TermCut.GEnv.post, hf, ↓reduceIte] at hB
       exact hB
-    have hbt := Z.2.2.1.2.2.2.2.2.2.2.2.2.1.2.1 l B hB'
+    have hbt := Z.2.2.1.2.2.2.2.2.2.2.2.2.1.2.1.1 l B hB'
     obtain ⟨o, ho⟩ := List.mem_iff_getElem?.1 hwB
     obtain ⟨t, -, ⟨m, hmt, hml, hmv, -⟩, hns, -⟩ := hbt.2 o w ho
     rcases hwr t m hmt hns with ⟨hold, hnp⟩ | hnv

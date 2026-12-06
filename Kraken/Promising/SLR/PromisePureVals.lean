@@ -54,6 +54,8 @@ def RelWritesV {σ : Type} (A : Arch) (Q G : Loc → Val → Prop) (R : σ → P
     (A.storeKind (A.rmwKind k).storeKind ≠ .rel → ∀ old new, op old = some new → Q l new) ∧
       ∀ v, (ret v).RelWritesV A Q G R
   | .fence _ ret => ∀ u, (ret u).RelWritesV A Q G R
+  | .devRead _ _ dl vals ret => (∀ v ∈ vals, Q dl v) ∧ ∀ v, (ret v).RelWritesV A Q G R
+  | .devWrite _ _ dl wv ret => Q dl wv ∧ ∀ v, (ret v).RelWritesV A Q G R
 
 /-- A value specification and a value-restricted purity judgment of one tree
 combine into a value specification of both leaf predicates. -/
@@ -66,6 +68,8 @@ theorem AllInv.and_relWritesV {σ : Type} {A : Arch} {Q G : Loc → Val → Prop
   | .store _ _ _ _ _, h1, h2 => ⟨h1.1, fun b hb => and_relWritesV (h1.2 b hb) (h2.2 b)⟩
   | .rmw _ _ _ _ _, h1, h2 => fun old hold => ⟨(h1 old hold).1, and_relWritesV (h1 old hold).2 (h2.2 old)⟩
   | .fence _ _, h1, h2 => fun u => and_relWritesV (h1 u) (h2 u)
+  | .devRead .., h1, h2 => fun v hv => ⟨(h1 v hv).1, and_relWritesV (h1 v hv).2 (h2.2 v)⟩
+  | .devWrite .., h1, h2 => ⟨h1.1, fun u => and_relWritesV (h1.2 u) (h2.2 u)⟩
 
 /-- **A value specification from leaves and writes**: a tree whose leaves all
 satisfy `Q` and whose writes all satisfy `G` is a value specification
@@ -79,6 +83,8 @@ theorem AllInv.of_all_writes {σ : Type} {G : Loc → Val → Prop} {Q : σ → 
   | .store _ _ _ _ _, h1, h2 => ⟨h2.1, fun b _ => of_all_writes (h1 b) (h2.2 b)⟩
   | .rmw _ _ _ _ _, h1, h2 => fun old _ => ⟨h2.1 old, of_all_writes (h1 old) (h2.2 old)⟩
   | .fence _ _, h1, h2 => fun u => of_all_writes (h1 u) (h2 u)
+  | .devRead .., h1, h2 => fun v hv => ⟨h2.1 v hv, of_all_writes (h1 v) (h2.2 v)⟩
+  | .devWrite .., h1, h2 => ⟨h2.1, fun u => of_all_writes (h1 u) (h2.2 u)⟩
 
 end Kraken.Promising.EvTree
 
@@ -134,7 +140,7 @@ theorem runTree_relFulfilsLive_of_relWritesV (A : Arch) (tid : Nat) (iv : InstrV
         cases hw'
         have hrel : A.storeKind k = .rel := Classical.byContradiction fun hne => hb (hl ▸ hv ▸ hQ.1 hne)
         exact .inl ⟨c'', hc'', .inl ⟨⟨hrel, hin, hk⟩,
-          hnd.back (runTree_dord A tid iv _ _ s c' h) (runTree_word A tid iv _ _ s c' h)⟩⟩
+          runTree_noDead_back A tid iv _ _ s c' h hnd⟩⟩
     · split at h
       · rename_i hx
         exact .inr (runTree_relFulfilsLive_of_relWritesV A tid iv _ _ s c' h (hI.2 false (.inr hx))
@@ -187,11 +193,68 @@ theorem runTree_relFulfilsLive_of_relWritesV (A : Arch) (tid : Nat) (iv : InstrV
         cases hw''
         have hrel : A.storeKind (A.rmwKind k).storeKind = .rel :=
           Classical.byContradiction fun hne => hb (hl ▸ hv ▸ hQ.1 hne _ _ hnew)
-        refine .inl ⟨⟨hrel, hin', hk⟩, hnd.back ?_ ?_⟩
-        · exact ((Ctx.DOrd.rmwPost A c'' k noRet l).trans (Ctx.DOrd.fenceOpt _ A.rmwFence .sy)).trans
-            (runTree_dord A tid iv _ _ s c' h)
-        · exact ((Ctx.WOrd.rmwPost A c'' k noRet l).trans (Ctx.WOrd.fenceOpt _ A.rmwFence .sy)).trans
-            (runTree_word A tid iv _ _ s c' h)
+        refine .inl ⟨⟨hrel, hin', hk⟩, ?_⟩
+        exact ((runTree_noDead_back A tid iv _ _ s c' h hnd).back (Ctx.DOrd.fenceOpt _ A.rmwFence .sy)
+          (Ctx.WOrd.fenceOpt _ A.rmwFence .sy)).back (Ctx.DOrd.rmwPost A c'' k noRet l) (Ctx.WOrd.rmwPost A c'' k noRet l)
+  | .devRead k p dl vals ret, c, s, c', h, hI, hQ, hm, hin, hout, hw, hb, hnd => by
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨⟨v, c''⟩, hx, h⟩ := h
+    obtain ⟨hv, hx'⟩ := (mem_devSuccs_iff A tid iv).mp hx
+    obtain ⟨hG, hI'⟩ := hI v hv
+    refine ⟨(v, c''), hx, ?_⟩
+    have hm' : MemInv G c''.mem := by
+      rcases devSuccs_mem A tid iv hx with h0 | h0
+      · exact h0 ▸ hm
+      · exact h0 ▸ hm.append (w := devMsg tid ((DevOp.rd k).prof A) p dl v) hG
+    by_cases hk : ts ∈ c''.prom
+    · have hw' : c''.mem.get? ts = some w := by
+        rcases devSuccs_mem A tid iv hx with h0 | h0
+        · rw [h0]; exact hw
+        · rw [h0, Memory.get?_append_of_le _ _ _ (c.mem.last_le_of_get?_eq_some hw)]; exact hw
+      exact runTree_relFulfilsLive_of_relWritesV A tid iv (ret v) c'' s c' h hI' (hQ.2 v) hm' hk hout hw' hb hnd
+    · exfalso
+      rcases hx' with ⟨t, -, ht, -, rfl⟩ | ⟨-, rfl⟩
+      · have hts : ts = t := by
+          by_cases hne : ts = t
+          · exact hne
+          · exact absurd ((List.mem_erase_of_ne hne).mpr hin) hk
+        subst hts
+        rw [hw] at ht; cases ht
+        exact hb (hQ.1 v hv)
+      · apply hk
+        have hl := c.mem.last_le_of_get?_eq_some hw
+        show ts ∈ (c.prom ++ [c.mem.last + 1]).erase (c.mem.last + 1)
+        exact (List.mem_erase_of_ne (Nat.ne_of_lt (Nat.lt_succ_of_le hl))).mpr (List.mem_append_left _ hin)
+  | .devWrite k p dl wv ret, c, s, c', h, hI, hQ, hm, hin, hout, hw, hb, hnd => by
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨⟨v, c''⟩, hx, h⟩ := h
+    obtain ⟨hv, hx'⟩ := (mem_devSuccs_iff A tid iv).mp hx
+    rw [List.mem_singleton] at hv; subst hv
+    obtain ⟨hG, hI'⟩ := hI
+    refine ⟨(v, c''), hx, ?_⟩
+    have hm' : MemInv G c''.mem := by
+      rcases devSuccs_mem A tid iv hx with h0 | h0
+      · exact h0 ▸ hm
+      · exact h0 ▸ hm.append (w := devMsg tid ((DevOp.wr k).prof A) p dl v) hG
+    by_cases hk : ts ∈ c''.prom
+    · have hw' : c''.mem.get? ts = some w := by
+        rcases devSuccs_mem A tid iv hx with h0 | h0
+        · rw [h0]; exact hw
+        · rw [h0, Memory.get?_append_of_le _ _ _ (c.mem.last_le_of_get?_eq_some hw)]; exact hw
+      exact runTree_relFulfilsLive_of_relWritesV A tid iv (ret ()) c'' s c' h (hI' ()) (hQ.2 ()) hm' hk hout hw' hb hnd
+    · exfalso
+      rcases hx' with ⟨t, -, ht, -, rfl⟩ | ⟨-, rfl⟩
+      · have hts : ts = t := by
+          by_cases hne : ts = t
+          · exact hne
+          · exact absurd ((List.mem_erase_of_ne hne).mpr hin) hk
+        subst hts
+        rw [hw] at ht; cases ht
+        exact hb hQ.1
+      · apply hk
+        have hl := c.mem.last_le_of_get?_eq_some hw
+        show ts ∈ (c.prom ++ [c.mem.last + 1]).erase (c.mem.last + 1)
+        exact (List.mem_erase_of_ne (Nat.ne_of_lt (Nat.lt_succ_of_le hl))).mpr (List.mem_append_left _ hin)
 
 /-- **One instruction** (`stepOne_relFulfilsLive_of_relWrites` on the
 `G`-branches, from a memory satisfying `MemInv G`). -/
@@ -225,7 +288,7 @@ theorem stepOne_relFulfilsLive_of_relWritesV (A : Arch) {t : Thread I} {tid : Na
 `G`-branches are pure), with `MemInv G` initially and `J` at the initial
 states: every reachable memory satisfies `MemInv G` (`configInv_reachable`),
 so the fulfilling run reads only `G`-values. -/
-theorem promisePure_of_relWritesV [I.LawfulState] {A : Arch} {fuel : Nat} {states : List I.State}
+theorem promisePure_of_relWritesV [I.LawfulState] [I.NoDev] {A : Arch} {fuel : Nat} {states : List I.State}
     {initMem : List (Loc × Val)} {rel : Loc → Pred} (G : Loc → Val → Prop) (J : Nat → I.State → Prop)
     (hcell : ∀ tid st tree, J tid st → I.exec st = some tree →
       tree.AllInv G (J tid) ∧ ∃ R : I.State → Prop, tree.RelWritesV A (fun l v => Pred.Pure (rel l) v) G R)
@@ -359,7 +422,7 @@ non-release write on the `G`-branches (`RelWritesV`) give the scope `NTFree`
 (`Config.ntFree_of_configInv`) and `PromisePure` (`promisePure_of_relWritesV`)
 of `final_of_chainV`. ISA-neutral; one value-restricted purity judgment per
 thread supplies the law. -/
-theorem final_of_chainVP [I.LawfulState] {A : Arch} {fuel : Nat} {states : List I.State}
+theorem final_of_chainVP [I.LawfulState] [I.NoDev] {A : Arch} {fuel : Nat} {states : List I.State}
     {initMem : List (Loc × Val)} {rF : Nat → Res} {g₀ : Ghost} {B : Config I → Res → Ghost → Prop}
     {Φ : Config I → Prop} (G : Loc → Val → Prop) (J : Nat → I.State → Prop)
     (hJ : ∀ tid st tree, J tid st → I.exec st = some tree →

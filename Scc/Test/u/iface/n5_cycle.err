@@ -1,0 +1,6 @@
+Scc/Test/u/iface/CycB.u:2:1: import cycle: CycA -> CycB -> CycA
+2 | import CycA
+  | ^~~~~~~~~~~
+Scc/Test/u/iface/CycA.u:2:1: note: CycA imports CycB here
+2 | import CycB
+  | ^~~~~~~~~~~

@@ -30,6 +30,8 @@ import Spike.Lib.SpawnViewLtSteps
 import Spike.Lib.WakePreInv
 import Spike.Lib.PlaceWRt
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeSpawnLt
 
 open CoreLang CoreTerm
@@ -103,12 +105,12 @@ theorem hview_R {arch : WeakMem.Arch} {R1 : Cfg → TermRun.Cfg → Prop} {μ : 
     {s s' : TermRun.Cfg} {s0 s1 : TermRun.TTh} {T S : Nat} {lbl : WeakMem.AllocLabel → Option Nat}
     {lsize : WeakMem.AllocLabel → Nat} {l : WeakMem.AllocLabel} {pT : Loc} {w1 w2 : TermRun.Word} {ty1 : Ty}
     (hw : w.1 = recW T S lbl lsize l pT w1)
-    (hS : ((WakeWorkerR.QIR hp i ok exe endPc kp arch R1 μ M r0 r1).SR w).S = s'.mem.size)
+    (hS : ((WakeWorkerR.QIR lbs hp i ok exe endPc kp arch R1 μ M r0 r1).SR w).S = s'.mem.size)
     (hths : s'.ths = #[s0, s1]) (env1 : s1.env = [("a", ty1, [w1, w2])]) (hlt : LtPre s s' l ty1) :
-    ((WakeWorkerR.QIR hp i ok exe endPc kp arch R1 μ M r0 r1).C w).mviewS s1 <
-        ((WakeWorkerR.QIR hp i ok exe endPc kp arch R1 μ M r0 r1).SR w).S ∧
-      ((WakeWorkerR.QIR hp i ok exe endPc kp arch R1 μ M r0 r1).C w).obS s1 <
-        ((WakeWorkerR.QIR hp i ok exe endPc kp arch R1 μ M r0 r1).SR w).S := by
+    ((WakeWorkerR.QIR lbs hp i ok exe endPc kp arch R1 μ M r0 r1).C w).mviewS s1 <
+        ((WakeWorkerR.QIR lbs hp i ok exe endPc kp arch R1 μ M r0 r1).SR w).S ∧
+      ((WakeWorkerR.QIR lbs hp i ok exe endPc kp arch R1 μ M r0 r1).C w).obS s1 <
+        ((WakeWorkerR.QIR lbs hp i ok exe endPc kp arch R1 μ M r0 r1).SR w).S := by
   obtain ⟨th0, x, e, f, ts, ws, hs0, rfl, hv, hws⟩ := hlt
   rw [hS]
   have hs1 : (TermSpawnStep.spawnCfg s 0 th0 x e f ts ty1 ws).ths[s.ths.size]? = some s1 := by

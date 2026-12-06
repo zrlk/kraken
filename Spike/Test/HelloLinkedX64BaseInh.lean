@@ -1,6 +1,8 @@
 import Spike.Test.HelloLinkedX64L1
 import Spike.Lib.X64HelloRootBaseInh
 
+variable {lbs : Nat}
+
 /-!
 # `hello.w` on x86-64: the root base and premises at `Λ1` (non-vacuity of `HelloRootBase` at `ms2HX`)
 
@@ -20,16 +22,16 @@ open Spike.Lib.X64.HelloImms (iRdM)
 noncomputable example
     (hparse : Scc.Cert.Link.X64.parsesTo SccCode.helloAsm SccCode.helloCells SccCode.helloSecs = true)
     (E : Scc.Sem.Entry) (ls : Spike.Lib.X64Consumer.Lsize) :
-    Spike.Lib.X64.HelloPh.HelloRootBase L1 (Spike.Lib.X64WakeLoadT.L0T L1.Λ)
+    Spike.Lib.X64.HelloPh.HelloRootBase L1 (Spike.Lib.X64WakeLoadT.L0T lbs L1.Λ)
       (Spike.Lib.X64.WakeOD.arW placeWX_1 (iRdM Λ1))
-      (Spike.Lib.X64.HelloPh.H2RtX.ms2HX SccCode.helloAsm placeWX_1 (iRdM Λ1) E) :=
-  layoutEX_1.baseEX hparse E ls
+      (Spike.Lib.X64.HelloPh.H2RtX.ms2HX lbs SccCode.helloAsm placeWX_1 (iRdM Λ1) E) :=
+  layoutEX_1.baseEX lbs hparse E ls
 
 /-- **The root's premises at `Λ1`** (`HelloRootPremX`), from the listing's parse. -/
 noncomputable example
     (hparse : Scc.Cert.Link.X64.parsesTo SccCode.helloAsm SccCode.helloCells SccCode.helloSecs = true)
     (E : Scc.Sem.Entry) (ls : Spike.Lib.X64Consumer.Lsize) :
-    Spike.Lib.X64.HelloPh.HelloRootPremX L1 (Spike.Lib.X64WakeLoadT.L0T L1.Λ) :=
-  layoutEX_1.premEX hparse E ls
+    Spike.Lib.X64.HelloPh.HelloRootPremX lbs L1 (Spike.Lib.X64WakeLoadT.L0T lbs L1.Λ) :=
+  layoutEX_1.premEX lbs hparse E ls
 
 end Spike.Test.HelloLinkedX64

@@ -139,7 +139,7 @@ open Scc.Sem Scc.Sem.A64 Scc.Cert.WideA64
 open Scc.Sem.SrcSem (mainExit)
 open Spike.Lib.Consumer1
 
-variable {P : SrcSem.SrcParams} {p : Prog} {E : Entry}
+variable {lbs : Nat} {P : SrcSem.SrcParams} {p : Prog} {E : Entry}
 
 /-! ## The node obligations -/
 
@@ -388,8 +388,8 @@ def R (Λ : Scc.Sem.Layout) (P : SrcSem.SrcParams) (p : Prog) (G : Loc → Val �
     (rS : Range) (Tk : State → Prop) (μ : Marks) (t : T.M.Cfg) (s : TermRun.Cfg) : Prop :=
   Pre Λ P p G own I rS Tk μ t s ∨ Post Λ P p rS Tk t s
 
-/-- The source start: `main`'s tail call. -/
-def s0 (cap : Nat) : TermRun.Cfg := { SrcSem.mainStart with cap := cap }
+/-- The source start: `main`'s tail call, at label base `lbs`. -/
+def s0 (lbs : Nat) : TermRun.Cfg := { SrcSem.mainStart with lbase := lbs }
 
 /-- The control of the source start's thread. -/
 def c0 : Ctl := ⟨.tail "main" [] (.var "a") [], [("a", .unit, [])], none⟩
@@ -398,7 +398,7 @@ def c0 : Ctl := ⟨.tail "main" [] (.var "a") [], [("a", .unit, [])], none⟩
 theorem bnd_init {I : ISA} (st : I.State) (n : Nat) : (Thread.init st).Bnd n := by
   refine ⟨⟨⟨fun l => by simp [Thread.init, Views.getCoh], Nat.zero_le _, Nat.zero_le _, Nat.zero_le _,
     Nat.zero_le _, Nat.zero_le _, Nat.zero_le _, Nat.zero_le _, fun l f hf => by simp [Thread.init, Views.getFwd] at hf,
-    Nat.zero_le _⟩, fun l f hf => by simp [Thread.init, Views.getFwd] at hf, fun _ _ _ h => by simp [Thread.init] at h⟩,
+    Nat.zero_le _, fun p => by simp [Thread.init, Views.getPcoh]⟩, fun l f hf => by simp [Thread.init, Views.getFwd] at hf, fun _ _ _ h => by simp [Thread.init] at h⟩,
     fun v hv => ?_, fun v hv => ?_⟩
   · simp only [Thread.init, Array.mem_replicate] at hv; rw [hv.2]; exact Nat.zero_le _
   · simp only [Thread.init, Array.mem_replicate] at hv; rw [hv.2]; exact Nat.zero_le _
@@ -414,20 +414,20 @@ theorem pre_load {Λ : Scc.Sem.Layout} {P : SrcSem.SrcParams} {p : Prog} {G : Lo
     {syms : List (String × Nat)} {mem : List (Loc × Val)} {lsize : Lsize} {secs : DataSecs}
     {code : String → Option Nat} {name : WeakMem.AllocLabel → String}
     (himg : imageOk Λ secs code = true) (hss : StaticSyms Λ secs code lsize name) (hw : wideIn prog = true)
-    (hinit : P.init (s0 P.cap)) (hst : I Λ.static lsize (threadAt E Λ.code.lo prog syms) c0)
+    (hinit : P.init (s0 lbs)) (hst : I Λ.static lsize (threadAt E Λ.code.lo prog syms) c0)
     (hmem : ∀ q ∈ mem, InitIn Λ q.1) (hmf : ∀ q ∈ mem, q.2.toNat < 2 ^ 64) {rS : Range} {Tk : State → Prop}
     (htk0 : ¬ Tk (threadAt E Λ.code.lo prog syms))
     (hown0 : OwnInit (own (threadAt E Λ.code.lo prog syms))
       (loadProg (kernel 1) E Λ prog syms mem).1.mem)
     (hg : MemInv G (loadProg (kernel 1) E Λ prog syms mem).1.mem) :
-    Pre Λ P p G own I rS Tk μ (loadProg (kernel 1) E Λ prog syms mem) (s0 P.cap) := by
+    Pre Λ P p G own I rS Tk μ (loadProg (kernel 1) E Λ prog syms mem) (s0 lbs) := by
   refine ⟨Thread.init (threadAt E Λ.code.lo prog syms), _, 0, Λ.static, lsize, fun _ => none, [], ∅, none,
     rfl, ?_, fun _ => by simp [Kernel.byte],
     .inl ⟨rfl, htk0⟩, .inl rfl, certOkC_of_prom_nil rfl, rfl, rfl, rfl, rfl, hst, trivial,
     wideSt_threadAt hw _ _ _,
     bnd_init _ _,
     Inv1.start_static himg hss rfl rfl, ?_, ⟨?_, hmem⟩, ⟨fits_empty rfl, hmf⟩, hg,
-    ownOk_init (by simp [loadProg, Config.init]) hown0 _, [], s0 P.cap,
+    ownOk_init (by simp [loadProg, Config.init]) hown0 _, [], s0 lbs,
     hinit, .refl _⟩
   · exact ⟨E, rfl⟩
   · intro k m hk; unfold Memory.get? at hk; split at hk
@@ -480,7 +480,7 @@ theorem init_of_load {Λ : Scc.Sem.Layout} {G : Loc → Val → Prop} {own : Own
     {secs : DataSecs}
     {code : String → Option Nat} {lsize : Lsize} {name : WeakMem.AllocLabel → String} (hwf : Λ.WF)
     (himg : imageOk Λ secs code = true)
-    (hss : StaticSyms Λ secs code lsize name) (hw : wideIn prog = true) (hinit : P.init (s0 P.cap))
+    (hss : StaticSyms Λ secs code lsize name) (hw : wideIn prog = true) (hinit : P.init (s0 lbs))
     (hst : I Λ.static lsize (threadAt E Λ.code.lo prog (loadSyms Λ secs.rodata)) c0)
     {rS : Range} {Tk : State → Prop} (htk0 : ¬ Tk (threadAt E Λ.code.lo prog (loadSyms Λ secs.rodata)))
     {t0 : T.M.Cfg} (hown0 : OwnInit (own (threadAt E Λ.code.lo prog (loadSyms Λ secs.rodata)))
@@ -492,7 +492,7 @@ theorem init_of_load {Λ : Scc.Sem.Layout} {G : Loc → Val → Prop} {own : Own
   · rename_i hc
     simp only [Bool.and_eq_true] at hc
     cases h
-    refine ⟨s0 P.cap, hinit, .inl (pre_load himg hss hw hinit hst (loadMem_in hwf hc.1.1.1.1) ?_ htk0 hown0 hg)⟩
+    refine ⟨s0 lbs, hinit, .inl (pre_load himg hss hw hinit hst (loadMem_in hwf hc.1.1.1.1) ?_ htk0 hown0 hg)⟩
     rw [imageMem, wordsMem, wordsMem, ← List.map_append]
     exact initFits_words fun q hq => (List.mem_append.mp hq).elim (image_fit hwf q) (rodataWords_fit _ _ _ q)
   · cases h
@@ -1197,7 +1197,7 @@ theorem core_step (hP : HookOK P p) (hN : Nodes Λ p μ rd G own I) (hS : SrcMem
       · exact absurd hnb (hN.noAlloc _ _ _ _ hI xn an τn en)
     rcases hmem with ⟨hm, hpr⟩ | ⟨q, -, hg, hm, hpr⟩
     · rw [hm, hpr]
-      exact ⟨msgsExcept_append hsh (w := ⟨L, V, 0⟩) hPm.1, msgsExcept_append hgm (w := ⟨L, V, 0⟩) hPm.2⟩
+      exact ⟨msgsExcept_append hsh (w := ⟨L, V, 0, none⟩) hPm.1, msgsExcept_append hgm (w := ⟨L, V, 0, none⟩) hPm.2⟩
     · rw [hm, hpr]
       exact ⟨msgsExcept_erase hsh hg hPm.1, msgsExcept_erase hgm hg hPm.2⟩
   rcases ExtRows.out_localP hinv hso ho hns (A64Ext.wide8_exec hw hns) hgm hgi hoo hout with
@@ -1370,7 +1370,7 @@ theorem stepSim {A : Type} {ld : A → Scc.Sem.Layout → Option T.M.Cfg}
     (himg : imageOk Λ secs code = true)
     (hss : Scc.Sem.StaticSyms Λ secs code lsize name) (hw : wideIn prog = true)
     (hst : I Λ.static lsize (threadAt E Λ.code.lo prog (loadSyms Λ secs.rodata)) c0)
-    (hP : HookOK P p) (hinit : P.init (s0 P.cap)) (hN : Nodes Λ p ((TOn A ld rs).marks asm Λ) rd G own I)
+    (hP : HookOK P p) (hinit : P.init (s0 lbs)) (hN : Nodes Λ p ((TOn A ld rs).marks asm Λ) rd G own I)
     (hS : SrcMem P p) (hsafe : SrcSafe P p I) {rS : Range} {Tk : State → Prop}
     (hT : TakePath Λ p ((TOn A ld rs).marks asm Λ) I rS Tk)
     (htk0 : ¬ Tk (threadAt E Λ.code.lo prog (loadSyms Λ secs.rodata)))
@@ -1799,7 +1799,7 @@ theorem correctKOn {B : Budget} {A : Type} {ld : A → Scc.Sem.Layout → Option
     (himg : imageOk Λ secs code = true)
     (hss : Scc.Sem.StaticSyms Λ secs code lsize name) (hw : wideIn prog = true)
     (hst : I Λ.static lsize (threadAt E Λ.code.lo prog (loadSyms Λ secs.rodata)) c0)
-    (hload : ∃ t0, (TOn A ld rs).load asm Λ = some t0) (hP : HookOK P p) (hinit : P.init (s0 P.cap))
+    (hload : ∃ t0, (TOn A ld rs).load asm Λ = some t0) (hP : HookOK P p) (hinit : P.init (s0 lbs))
     (hN : Nodes Λ p ((TOn A ld rs).marks asm Λ) rd G own I) (hS : SrcMem P p) (hsafe : SrcSafe P p I)
     {rS : Range} {Tk : State → Prop} (hT : TakePath Λ p ((TOn A ld rs).marks asm Λ) I rS Tk)
     (htk0 : ¬ Tk (threadAt E Λ.code.lo prog (loadSyms Λ secs.rodata)))
@@ -1834,7 +1834,7 @@ theorem correctK {B : Budget} {asm : String} {prog : Program} {secs : DataSecs} 
     (hd : dataSections asm = some secs) (himg : imageOk Λ secs code = true)
     (hss : Scc.Sem.StaticSyms Λ secs code lsize name) (hw : wideIn prog = true)
     (hst : I Λ.static lsize (threadAt Entry.linux Λ.code.lo prog (loadSyms Λ secs.rodata)) c0)
-    (hload : ∃ t0, T.load asm Λ = some t0) (hP : HookOK P p) (hinit : P.init (s0 P.cap))
+    (hload : ∃ t0, T.load asm Λ = some t0) (hP : HookOK P p) (hinit : P.init (s0 lbs))
     (hN : Nodes Λ p (T.marks asm Λ) rd G own I) (hS : SrcMem P p) (hsafe : SrcSafe P p I)
     {rS : Range} {Tk : State → Prop} (hT : TakePath Λ p (T.marks asm Λ) I rS Tk)
     (htk0 : ¬ Tk (threadAt Entry.linux Λ.code.lo prog (loadSyms Λ secs.rodata)))

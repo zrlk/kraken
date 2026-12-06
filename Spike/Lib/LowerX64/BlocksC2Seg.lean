@@ -77,12 +77,15 @@ theorem emitInst2_allIns {sm : Option Scc.IR.StackMap.Entry} {i : Scc.IR.Inst} (
     exact ⟨_, (emits_ld ha).seq ((emits_ld hb).seq ((emits_ins _).seq ((emits_ins _).seq
       ((emits_ins _).seq (emits_st hd))))), by allIns_tac⟩
   | load d a =>
-    rw [emitInst_xchgLoad] at h ⊢
+    simp only [Spike.Lib.LowerShape.xchgLoad, emitInst, Scc.Emit.X64.loadIns] at h ⊢
     obtain ⟨u1, s1, h1, h⟩ := bind_inv h
     obtain ⟨lb, hb⟩ := ld_ok h1
     obtain ⟨u2, s2, h2, h⟩ := bind_inv h
     obtain ⟨off, hd⟩ := st_ok h
-    exact ⟨_, (emits_ld hb).seq ((emits_ins _).seq (emits_st hd)), by allIns_tac⟩
+    split
+    · -- a device register: the load, then `lfence`
+      exact ⟨_, (emits_ld hb).seq (((emits_ins _).seq (emits_ins _)).seq (emits_st hd)), by allIns_tac⟩
+    · exact ⟨_, (emits_ld hb).seq ((emits_ins _).seq (emits_st hd)), by allIns_tac⟩
   | store a w =>
     rw [emitInst_xchgStore] at h ⊢
     obtain ⟨u1, s1, h1, h⟩ := bind_inv h

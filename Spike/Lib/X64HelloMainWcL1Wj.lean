@@ -32,6 +32,8 @@ import Spike.Lib.X64HelloMainWcL1S
 import Spike.Lib.X64HelloMainWcL1Wi
 import Spike.Lib.X64HelloLevel1I
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.MainWcL1Wj
 
 variable {asm : Scc.Sem.X64.Asm}
@@ -67,7 +69,7 @@ set_option hygiene false in
 local notation "Ly" => RuntimeLayout.ofPlaceWX hpw IH
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
 
 set_option hygiene false in
 /-- main's thread pointer. -/
@@ -83,12 +85,12 @@ local notation "RW" => wcR (RS helloLsw (TOP)) helloD
 
 set_option hygiene false in
 /-- `wc_main`'s entry invariant at `Level1I`'s `Jr` (`wc_rodata`'s return on the slice at `l`). -/
-local notation "J0" => wcJ0 (mWC (Ly).lab σC (JrT (JrRL (Spike.Lib.X64ConsumerA.upd (LB) l b) c0S.env l) (TV)
+local notation "J0" => wcJ0 (mWC (Ly).lab σC (JrT (JrRL (Spike.Lib.X64ConsumerA.upd (LB) l b) (c0S lbs).env l) (TV)
   (RS helloLsw (TOP)))).J σ1
 
 set_option hygiene false in
 /-- `wc_main`'s caller's invariant at the box's `new` (`Land.Jr1LH`). -/
-local notation "J1" => wcJ0 (mWC (Ly).lab σC (Spike.Lib.X64.HelloPh.Land.Jr1LH hpw i0 l b)).J σ1
+local notation "J1" => wcJ0 (mWC (Ly).lab σC (Spike.Lib.X64.HelloPh.Land.Jr1LH lbs hpw i0 l b)).J σ1
 
 variable {I : Spike.Lib.X64ConsumerS.InvS} {l : WeakMem.AllocLabel} {b n : Nat} {σC σ1 : FAS} {m1 : MachineData}
 
@@ -96,13 +98,13 @@ variable {I : Spike.Lib.X64ConsumerS.InvS} {l : WeakMem.AllocLabel} {b n : Nat} 
 (`L0T`'s `tcb0`), the fresh label `l` aside (`hl`). -/
 theorem hme_slot (hl : (LB) l = none)
     (hslot : σC.slot (-16) = Spike.Lib.X64.Flow.Ret0.pinA (Ly).lab + 0#64 + 8#64) :
-    ValRep (Spike.Lib.X64ConsumerA.upd (LB) l b) Spike.Lib.X64.HelloPh.Land.mwH.val (σC.slot (-16)).toNat := by
+    ValRep (Spike.Lib.X64ConsumerA.upd (LB) l b) (Spike.Lib.X64.HelloPh.Land.mwH lbs).val (σC.slot (-16)).toNat := by
   have hp0 := Spike.Lib.PlaceWX.pinA_toNat_ofPlaceWX hpw IH
   have hsm := (Ly).words_small _ (Ly).pin_mem
-  have hme : L0T (Ly).Λ (mainTidLbl 2) = some ((Ly).pinA.toNat + 8) := by
+  have hme : L0T lbs (Ly).Λ (mainTidLbl lbs) = some ((Ly).pinA.toNat + 8) := by
     simp only [L0T, Spike.Lib.X64ConsumerA.upd, ↓reduceIte, Spike.Lib.X64WakeLoadT.tcb0, Option.some.injEq]
     omega
-  refine Spike.Lib.X64.HelloPh.MainWcL1S.valRep_upd hl ⟨by decide, (Ly).pinA.toNat + 8, ?_, ?_⟩
+  refine Spike.Lib.X64.HelloPh.MainWcL1S.valRep_upd hl (Scc.Sem.RefRep.intro (x := (Ly).pinA.toNat + 8) (by decide) ?_ ?_)
   · simp [Scc.Sem.wordAddr, hme]
   · rw [hslot, Spike.Lib.X64.Rt.pinA_lab0, BitVec.add_zero, BitVec.toNat_add, BitVec.toNat_ofNat]
     omega
@@ -116,7 +118,7 @@ theorem wcR_L1 (m0 : MachineData) (σ0 : FAS) : (RW).OK ∧ (RW).lo ≤ -144 ∧
   exact ⟨hR, by show (-helloD : Int) ≤ -144; decide, by show (0 : Int) ≤ 8; decide⟩
 
 /-- `me`'s binding in the start's environment: main's id's word `mwH`. -/
-theorem hmeE_c0S : TermRun.lookupE c0S.env "me" = some (.tid, [Spike.Lib.X64.HelloPh.Land.mwH]) := by
+theorem hmeE_c0S : TermRun.lookupE (c0S lbs).env "me" = some (.tid, [Spike.Lib.X64.HelloPh.Land.mwH lbs]) := by
   simp [Spike.Lib.X64.HelloPh.C0S.c0S_env, TermRun.lookupE]
 
 /-- `Level1I`'s `Jr`'s entry controls placed (`WcPlS.plE_cont`). -/

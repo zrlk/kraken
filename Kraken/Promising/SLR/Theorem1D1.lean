@@ -355,7 +355,7 @@ section D1
 local macro "omega_t" : tactic => `(tactic| ((try simp only [Time, View] at *); omega))
 
 theorem caseD1' {G GV : PrepayGuard I} {KF : K2Frame (model I)} {Er : ErasureP I} {S : StepGuard (modelErase I Er)} {Ob : PromiseOb} (ErOK : ChainExt Er Ob) (GOK : GuardOK G) (GVOK : GuardOK GV)
-    (hGV : ∀ A tid ts (t : Thread I) mem, G A tid ts t mem → GV A tid ts t mem) [I.LawfulState] {A : Arch} {fuel : Nat} : CaseD1' (I := I) G GV KF Er S A fuel := by
+    (hGV : ∀ A tid ts (t : Thread I) mem, G A tid ts t mem → GV A tid ts t mem) [I.LawfulState] [I.NoDev] {A : Arch} {fuel : Nat} : CaseD1' (I := I) G GV KF Er S A fuel := by
   intro π B g0 states initMem h0 hfin hNT J hJ R hok j t pw ht hw hJ1 hrf
   obtain ⟨f, hJf, hfl, hint, tf, tf', htf, hrelfL, htf', htsf'⟩ := hrf
   have hrelf := hGV _ _ _ _ _ hrelfL
@@ -802,7 +802,7 @@ inside `Theorem1IIPure'`, the program hypothesis (O5) `PromisePure'` on the
 initial ghost's release predicates. -/
 theorem theorem1II_pure' {G GV : PrepayGuard I} {KF : K2Frame (model I)} {Er : ErasureP I} {S : StepGuard (modelErase I Er)}
     {Ob : PromiseOb} (ErOK : ChainExt Er Ob) (GOK : GuardOK G) (GVOK : GuardOK GV)
-    (hGV : ∀ A tid ts (t : Thread I) mem, G A tid ts t mem → GV A tid ts t mem) [I.LawfulState] {A : Arch} {fuel : Nat}
+    (hGV : ∀ A tid ts (t : Thread I) mem, G A tid ts t mem → GV A tid ts t mem) [I.LawfulState] [I.NoDev] {A : Arch} {fuel : Nat}
     (h3 : ∀ states initMem, Cond3' (I := I) GV KF A fuel states initMem) :
     Theorem1IIPureXS' (I := I) G GV KF Er S Ob A fuel :=
   theorem1II_of_cond3' ErOK GVOK h3 (caseD1' ErOK GOK GVOK hGV)
@@ -1030,14 +1030,14 @@ theorem status_frame' [I.LawfulState] {π : Path A fuel I} {states : List I.Stat
 end MergedHelpers
 
 
-theorem caseD1 [I.LawfulState] {A : Arch} {fuel : Nat} : CaseD1 (I := I) A fuel := by
+theorem caseD1 [I.LawfulState] [I.NoDev] {A : Arch} {fuel : Nat} : CaseD1 (I := I) A fuel := by
   npgen caseD1'
 
 /-- **Theorem 1′ for the SLR-adapted model from condition (3)**: every case
 of the induction step is proved; the remaining hypotheses are `Cond3` and,
 inside `Theorem1IIPure`, the program hypothesis (O5) `PromisePure` on the
 initial ghost's release predicates. -/
-theorem theorem1II_pure [I.LawfulState] {A : Arch} {fuel : Nat}
+theorem theorem1II_pure [I.LawfulState] [I.NoDev] {A : Arch} {fuel : Nat}
     (h3 : ∀ states initMem, Cond3 (I := I) A fuel states initMem) :
     Theorem1IIPure (I := I) A fuel := by
   npgen theorem1II_pure'

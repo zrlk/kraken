@@ -49,6 +49,8 @@ theorem allInv_congr {σ : Type} {G : Loc → Val → Prop} {Q Q' : σ → Prop}
   | .store _ _ _ _ _, hQ, h => ⟨h.1, fun b hb => allInv_congr (fun s hs => hQ s ⟨b, hs⟩) (h.2 b hb)⟩
   | .rmw _ _ _ _ _, hQ, h => fun v hv => ⟨(h v hv).1, allInv_congr (fun s hs => hQ s ⟨v, hs⟩) (h v hv).2⟩
   | .fence _ _, hQ, h => fun u => allInv_congr (fun s hs => hQ s ⟨u, hs⟩) (h u)
+  | .devRead _ _ _ _ _, hQ, h => fun v hv => ⟨(h v hv).1, allInv_congr (fun s hs => hQ s ⟨v, hs⟩) (h v hv).2⟩
+  | .devWrite _ _ _ _ _, hQ, h => ⟨h.1, fun u => allInv_congr (fun s hs => hQ s ⟨u, hs⟩) (h.2 u)⟩
 
 /-- **`OwnTree` moved along the leaves**: another map equal at every leaf. -/
 theorem ownTree_congr {σ : Type} {own own' : σ → List (Loc × Val)} {ow : List (Loc × Val)} {t : EvTree σ}

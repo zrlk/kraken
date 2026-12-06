@@ -2,7 +2,7 @@
 **Certification steps at a fence** (AArch64): `Spike/Lib/Rt/A64BlkDt.lean`'s
 one-instruction steps for a barrier `dmb <opt>` (its event tree one fence
 then a leaf, `exec_dmb`), and `Spike/Lib/Rt/A64TailDt.lean`'s tail points
-across one (the write block of `scc_rt_print` is led by `dmb ish`).
+across one (the write block of `scc_rt_print` is led by `dmb sy`).
 
 - `stepC_fence`: a certification step at a fence-then-leaf tree keeps the
   memory and the promises and ends at the leaf (`stepC_silent`'s

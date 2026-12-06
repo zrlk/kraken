@@ -1,0 +1,24 @@
+CoreLang.Idx : Type
+CoreLang.Opq : Type
+CoreLang.Opq.blkD : CoreLang.Idx → Nat → CoreLang.Wd → CoreLang.RegAcc → Nat → List Nat → CoreLang.Opq
+CoreLang.Opq.busD : CoreLang.Idx → CoreLang.Opq
+CoreLang.Opq.dev : CoreLang.Idx → CoreLang.Opq
+CoreLang.Opq.line : CoreLang.Idx → CoreLang.Opq
+CoreLang.Opq.mapI : (CoreLang.Idx → CoreLang.Idx) → CoreLang.Opq → CoreLang.Opq
+  := fun f x =>
+  match x with
+  | CoreLang.Opq.dev d => CoreLang.Opq.dev (f d)
+  | CoreLang.Opq.regD d w acc => CoreLang.Opq.regD (f d) w acc
+  | CoreLang.Opq.blkD d n w acc st tk => CoreLang.Opq.blkD (f d) n w acc st tk
+  | CoreLang.Opq.busD d => CoreLang.Opq.busD (f d)
+  | CoreLang.Opq.winD d l al wr mw => CoreLang.Opq.winD (f d) (f l) al wr mw
+  | CoreLang.Opq.swin d l al wr mw => CoreLang.Opq.swin (f d) (f l) al wr mw
+  | CoreLang.Opq.sreg d w acc => CoreLang.Opq.sreg (f d) w acc
+  | CoreLang.Opq.line d => CoreLang.Opq.line (f d)
+  | o => o
+CoreLang.Opq.regD : CoreLang.Idx → CoreLang.Wd → CoreLang.RegAcc → CoreLang.Opq
+CoreLang.Opq.sreg : CoreLang.Idx → CoreLang.Wd → CoreLang.RegAcc → CoreLang.Opq
+CoreLang.Opq.swin : CoreLang.Idx → CoreLang.Idx → Nat → Bool → CoreLang.Wd → CoreLang.Opq
+CoreLang.Opq.winD : CoreLang.Idx → CoreLang.Idx → Nat → Bool → CoreLang.Wd → CoreLang.Opq
+CoreLang.RegAcc : Type
+CoreLang.Wd : Type

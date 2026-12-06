@@ -1,0 +1,7 @@
+Promises.TVal : Type
+Promises.depBound : (WeakMem.Reg → Promises.TVal) → List WeakMem.Reg → WeakMem.Ts
+  := fun regs deps => max (Promises.depView regs deps) (Promises.depRts regs deps)
+Promises.depRts : (WeakMem.Reg → Promises.TVal) → List WeakMem.Reg → WeakMem.Ts
+Promises.depView : (WeakMem.Reg → Promises.TVal) → List WeakMem.Reg → WeakMem.Ts
+WeakMem.Reg : Type
+WeakMem.Ts : Type

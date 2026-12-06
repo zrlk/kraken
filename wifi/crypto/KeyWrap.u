@@ -1,0 +1,167 @@
+-- AES key wrap (RFC 3394) with a 128-bit KEK: unwrap, for the GTK and IGTK of EAPOL-Key
+-- messages 3 and group 1 (key data wrapped under the KEK), and wrap, for building test frames.
+--
+--   aesUnwrap{k, r, o}(kek, kl, src, rl, off, len, out, ol) -> (kek, out, code)
+--       KEK = kek[0..16) (own), C = src[off..off+len) (published); out[0..len-8) := P (own).
+--       code 0 the integrity check value is A6A6A6A6A6A6A6A6; 1 it is not (out[0..len-8)
+--       zeroed); 2 bad length (len not a multiple of 8, len < 24, off + len past rl, or
+--       ol < len - 8).
+--   aesWrap{k, n, o}(kek, kl, p, pl, len, out, ol) -> (kek, p, code)
+--       P = p[0..len) (own); out[0..len+8) := C (published).  code 0 done; 2 bad length (len not
+--       a multiple of 8, len < 16, len > pl, or ol < len + 8).
+--
+-- Both allocate one AES context (768 slots) per call, and aesWrap an own scratch buffer of ol
+-- slots for the intermediate R; both are zeroed before returning (the allocator never frees).
+-- Branches and indices depend only on lengths and counters.
+
+import Bytes
+import OBytes
+import Aes
+
+-- d[q..e) := s[p..p+e-q), published source to own destination.
+def kwLd{r, n}(a : {Loc pub Array[r] U8 | ini >= r} * Int[r] * Int * {Loc own Array[n] U8 | ini >= n} * Int[n] * Int * Int) : {Loc own Array[n] U8 | ini >= n} =
+  let (s, sl, p, d, dv, q, e) = a
+  if q = e then
+    ret d
+  else
+    tail kwLd{r, n}(s, sl, (p + 1), (putO{n}(d, dv, q, (getB{r}(s, sl, p)))), dv, (q + 1), e)
+
+-- d[q..e) := s[p..p+e-q), own source to published destination; returns the source.
+def kwSt{n, r}(a : {Loc own Array[n] U8 | ini >= n} * Int[n] * Int * {Loc pub Array[r] U8 | ini >= r} * Int[r] * Int * Int) : {Loc own Array[n] U8 | ini >= n} =
+  let (s, sv, p, d, dl, q, e) = a
+  if q = e then
+    ret s
+  else
+    let (s1, x) = getO{n}(s, sv, p)
+    let u = putB{r}(d, dl, q, x)
+    tail kwSt{n, r}(s1, sv, (p + 1), d, dl, (q + 1), e)
+
+-- c[p..e) xor= the big-endian bytes of t, starting with the byte at bit sh.
+def kwXorT{k}(a : {Loc own Array[k] U8 | ini >= k} * Int[k] * Int * Int * U64 * U64) : {Loc own Array[k] U8 | ini >= k} =
+  let (c, kv, p, e, t, sh) = a
+  if p = e then
+    ret c
+  else
+    let (c1, x) = getO{k}(c, kv, p)
+    let c2 = putO{k}(c1, kv, p, (fop xor x (cvt U8 (fop shr t sh))))
+    tail kwXorT{k}(c2, kv, (p + 1), e, t, (fop sub sh (cvt U64 8)))
+
+-- The or of c[p..744) xor A6 (0 when the register A at c[736..744) is the initial value).
+def kwAccA{k}(a : {Loc own Array[k] U8 | ini >= k} * Int[k] * Int * U8) : {Loc own Array[k] U8 | ini >= k} * U8 =
+  let (c, kv, p, acc) = a
+  if p = 744 then
+    ret (c, acc)
+  else
+    let (c1, x) = getO{k}(c, kv, p)
+    tail kwAccA{k}(c1, kv, (p + 1), (fop or acc (fop xor x (cvt U8 166))))
+
+-- 1 when the unwrap lengths are valid.
+def kwUnLen(a : Int * Int * Int * Int) : Int =
+  let (rl, off, len, ol) = a
+  let ul = cvt U64 len
+  if (fcmp eq (fop and ul (cvt U64 7)) (cvt U64 0)) = 0 then
+    ret 0
+  else if (fcmp lt ul (cvt U64 24)) = 1 then
+    ret 0
+  else if (fcmp lt (cvt U64 rl) (cvt U64 off)) = 1 then
+    ret 0
+  else if (fcmp lt (fop sub (cvt U64 rl) (cvt U64 off)) ul) = 1 then
+    ret 0
+  else if (fcmp lt (fop add (cvt U64 ol) (cvt U64 8)) ul) = 1 then
+    ret 0
+  else
+    ret 1
+
+-- 6 n for n = len / 8 - d (the number of steps of the wrap and unwrap).
+def kwSteps(a : Int * Int) : U64 =
+  let (len, d) = a
+  let n = fop sub (fop shr (cvt U64 len) (cvt U64 3)) (cvt U64 d)
+  ret (fop add (fop shl n (cvt U64 2)) (fop shl n (cvt U64 1)))
+
+-- Unwrap steps t, t-1, .., 1 (RFC 3394 section 2.2.2, index form): B = AES-1(K, (A xor t) | R[i])
+-- with R[i] at out[ro..ro+8); ro runs down from top to 0 and wraps.
+def kwUnL{k, o}(a : {Loc own Array[k] U8 | ini >= k} * Int[k] * {Loc own Array[o] U8 | ini >= o} * Int[o] * Int * Int * U64) : {Loc own Array[k] U8 | ini >= k} * {Loc own Array[o] U8 | ini >= o} =
+  let (c, kv, out, ol, ro, top, t) = a
+  let c1 = aesMove{k}(c, kv, 736, 688, 696)
+  let c2 = kwXorT{k}(c1, kv, 688, 696, t, (cvt U64 56))
+  let (out1, c3) = copyOO{o, k}(out, ol, ro, c2, kv, 696, 8)
+  let c4 = aesDec{k}(c3, kv)
+  let c5 = aesMove{k}(c4, kv, 688, 736, 744)
+  let (c6, out2) = copyOO{k, o}(c5, kv, 696, out1, ol, ro, 8)
+  let t1 = fop sub t (cvt U64 1)
+  if (fcmp eq t1 (cvt U64 0)) = 1 then
+    ret (c6, out2)
+  else if ro = 0 then
+    tail kwUnL{k, o}(c6, kv, out2, ol, top, top, t1)
+  else
+    tail kwUnL{k, o}(c6, kv, out2, ol, (aesSub(ro, 8)), top, t1)
+
+def aesUnwrap{k, r, o}(a : {Loc own Array[k] U8 | ini >= k} * Int[k] * {Loc pub Array[r] U8 | ini >= r} * Int[r] * Int * Int * {Loc own Array[o] U8 | ini >= o} * Int[o]) : {Loc own Array[k] U8 | ini >= k} * {Loc own Array[o] U8 | ini >= o} * Int =
+  let (kek, kl, src, rl, off, len, out, ol) = a
+  if (kwUnLen(rl, off, len, ol)) = 0 then
+    ret (kek, out, 2)
+  else
+    let cv = nameI 768
+    let c0 = aesInit{cv}((newBuf[U8] cv), cv)
+    let (c1, kek1) = aesKey{cv, k}(c0, cv, kek, kl)
+    let c2 = kwLd{r, cv}(src, rl, off, c1, cv, 736, 744)
+    let pl = aesSub(len, 8)
+    let out1 = kwLd{r, o}(src, rl, (off + 8), out, ol, 0, pl)
+    let top = aesSub(len, 16)
+    let (c3, out2) = kwUnL{cv, o}(c2, cv, out1, ol, top, top, (kwSteps(len, 1)))
+    let (c4, acc) = kwAccA{cv}(c3, cv, 736, (cvt U8 0))
+    let c5 = aesWipe{cv}(c4, cv)
+    if (fcmp eq acc (cvt U8 0)) = 1 then
+      ret (kek1, out2, 0)
+    else
+      ret (kek1, (aesFill{o}(out2, ol, 0, pl, (cvt U8 0))), 1)
+
+-- 1 when the wrap lengths are valid.
+def kwWrLen(a : Int * Int * Int) : Int =
+  let (pl, len, ol) = a
+  let ul = cvt U64 len
+  if (fcmp eq (fop and ul (cvt U64 7)) (cvt U64 0)) = 0 then
+    ret 0
+  else if (fcmp lt ul (cvt U64 16)) = 1 then
+    ret 0
+  else if (fcmp lt (cvt U64 pl) ul) = 1 then
+    ret 0
+  else if (fcmp lt (cvt U64 ol) (fop add ul (cvt U64 8))) = 1 then
+    ret 0
+  else
+    ret 1
+
+-- Wrap steps t = s, s+1, .., e (RFC 3394 section 2.2.1, index form): B = AES(K, A | R[i]),
+-- A = MSB64(B) xor t, R[i] = LSB64(B), with R[i] at w[ro..ro+8); ro runs up from 8 to last
+-- and wraps.
+def kwWrL{k, o}(a : {Loc own Array[k] U8 | ini >= k} * Int[k] * {Loc own Array[o] U8 | ini >= o} * Int[o] * Int * Int * U64 * U64) : {Loc own Array[k] U8 | ini >= k} * {Loc own Array[o] U8 | ini >= o} =
+  let (c, kv, w, wl, ro, last, t, e) = a
+  let c1 = aesMove{k}(c, kv, 736, 688, 696)
+  let (w1, c2) = copyOO{o, k}(w, wl, ro, c1, kv, 696, 8)
+  let c3 = aesEnc{k}(c2, kv)
+  let c4 = kwXorT{k}(c3, kv, 688, 696, t, (cvt U64 56))
+  let c5 = aesMove{k}(c4, kv, 688, 736, 744)
+  let (c6, w2) = copyOO{k, o}(c5, kv, 696, w1, wl, ro, 8)
+  if (fcmp eq t e) = 1 then
+    ret (c6, w2)
+  else if ro = last then
+    tail kwWrL{k, o}(c6, kv, w2, wl, 8, last, (fop add t (cvt U64 1)), e)
+  else
+    tail kwWrL{k, o}(c6, kv, w2, wl, (ro + 8), last, (fop add t (cvt U64 1)), e)
+
+def aesWrap{k, n, r}(a : {Loc own Array[k] U8 | ini >= k} * Int[k] * {Loc own Array[n] U8 | ini >= n} * Int[n] * Int * {Loc pub Array[r] U8 | ini >= r} * Int[r]) : {Loc own Array[k] U8 | ini >= k} * {Loc own Array[n] U8 | ini >= n} * Int =
+  let (kek, kl, p, pl, len, out, ol) = a
+  if (kwWrLen(pl, len, ol)) = 0 then
+    ret (kek, p, 2)
+  else
+    let cv = nameI 768
+    let c0 = aesInit{cv}((newBuf[U8] cv), cv)
+    let (c1, kek1) = aesKey{cv, k}(c0, cv, kek, kl)
+    let c2 = aesFill{cv}(c1, cv, 736, 744, (cvt U8 166))
+    let (p1, w1) = copyOO{n, r}(p, pl, 0, (newBuf[U8] ol), ol, 8, len)
+    let (c3, w2) = kwWrL{cv, r}(c2, cv, w1, ol, 8, len, (cvt U64 1), (kwSteps(len, 0)))
+    let (c4, w3) = copyOO{cv, r}(c3, cv, 736, w2, ol, 0, 8)
+    let c5 = aesWipe{cv}(c4, cv)
+    let w4 = kwSt{r, r}(w3, ol, 0, out, ol, 0, (len + 8))
+    let w5 = aesFill{r}(w4, ol, 0, (len + 8), (cvt U8 0))
+    ret (kek1, p1, 0)

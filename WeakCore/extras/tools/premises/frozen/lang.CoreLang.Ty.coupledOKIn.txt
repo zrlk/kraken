@@ -1,0 +1,28 @@
+CoreLang.Idx : Type
+CoreLang.KEnv : Type
+CoreLang.KEnv.ask : CoreLang.KEnv → Nat → Bool → (CoreLang.Kind → Bool) → Bool
+CoreLang.Kind : Type
+CoreLang.Kind.share : CoreLang.Kind → Bool
+CoreLang.Pred : Type
+CoreLang.Ty : Type
+CoreLang.Ty.countI : Nat → CoreLang.Ty → Nat
+CoreLang.Ty.countT : Nat → CoreLang.Ty → Nat
+CoreLang.Ty.coupledOKIn : CoreLang.KEnv → CoreLang.Ty → Bool
+  eq_def ∀ (ke : CoreLang.KEnv) (x : CoreLang.Ty),
+  CoreLang.Ty.coupledOKIn ke x =
+    match x with
+    | a.prod b => CoreLang.Ty.coupledOKIn ke a && CoreLang.Ty.coupledOKIn ke b
+    | a.sum b => CoreLang.Ty.coupledOKIn ke a && CoreLang.Ty.coupledOKIn ke b
+    | CoreLang.Ty.array i t => CoreLang.Ty.coupledOKIn ke t
+    | t.mu => CoreLang.Ty.coupledOKIn (none :: ke) t
+    | t.iall => CoreLang.Ty.coupledOKIn ke t
+    | t.refine ψ => CoreLang.Ty.coupledOKIn ke t
+    | t.iex => CoreLang.Ty.coupledOKIn ke t && (decide (CoreLang.Ty.countI 0 t < 2) || t.iex.fitsGranule)
+    | CoreLang.Ty.tex κ t =>
+      CoreLang.Ty.coupledOKIn (some κ :: ke) t &&
+        (decide (CoreLang.Ty.countT 0 t < 2) || (CoreLang.Ty.tex κ t).fitsGranule)
+    | CoreLang.Ty.tvar k => ke.ask k true fun x => x.share
+    | x => true
+CoreLang.Ty.fitsGranule : CoreLang.Ty → Bool
+CoreLang.Ty.iex : CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.tex : CoreLang.Kind → CoreLang.Ty → CoreLang.Ty

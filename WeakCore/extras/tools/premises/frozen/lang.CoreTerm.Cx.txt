@@ -1,0 +1,12 @@
+CoreLang.Idx : Type
+CoreLang.KEnv : Type
+CoreLang.Ty : Type
+CoreTerm.Cx : Type
+  | CoreTerm.Cx.mk : List String →
+  CoreTerm.Facts →
+    List (String × CoreLang.Ty × Bool) →
+      List (String × CoreLang.Idx × Bool) →
+        List CoreTerm.Torn → List CoreLang.Idx → CoreLang.KEnv → List Nat → List String → CoreLang.Ty → CoreTerm.Cx
+  fields #[inames, facts, vars, saws, torn, unsealed, ke, opq, lent, ret]
+CoreTerm.Facts : Type
+CoreTerm.Torn : Type

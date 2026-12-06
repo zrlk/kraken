@@ -1,0 +1,22 @@
+CoreLang.Clause : Type
+CoreLang.Clause.off : CoreLang.Clause → Nat
+CoreLang.Clause.scale : CoreLang.Clause → Nat
+CoreLang.Proto : Type
+CoreLang.Proto.clauses : CoreLang.Proto → List CoreLang.Clause
+CoreLang.Proto.trans : CoreLang.Proto → List (Nat × Nat × Int)
+CoreLang.Proto.wild : CoreLang.Proto → List (Nat × Nat)
+CoreTerm.monotone : CoreLang.Proto → Bool
+  := fun P =>
+  (P.trans.all fun x =>
+      match x with
+      | (a, b, dk) =>
+        match P.clauses[a]?, P.clauses[b]? with
+        | some ca, some cb =>
+          decide (0 ≤ dk) && decide (cb.scale ≥ ca.scale) && decide (↑cb.scale * dk + ↑cb.off > ↑ca.off)
+        | x, x_1 => false) &&
+    P.wild.all fun x =>
+      match x with
+      | (a, b) =>
+        match P.clauses[a]?, P.clauses[b]? with
+        | some ca, some cb => ca.scale == 0 && decide (cb.off > ca.off)
+        | x, x_1 => false

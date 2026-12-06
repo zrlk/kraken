@@ -6,6 +6,7 @@ CoreTerm.ExtName : Type
 CoreTerm.Fence : Type
 CoreTerm.FetchOp : Type
 CoreTerm.Op : Type
+CoreTerm.Trusted : Type
 TermRun.TTh : Type
 TermRun.TTh.env : TermRun.TTh → TermRun.Env
 TermRun.TTh.term : TermRun.TTh → CoreTerm.Expr
@@ -47,9 +48,9 @@ TermRun.touchesMem : TermRun.TTh → Bool
     | CoreTerm.Op.bufInit b i v => true
     | CoreTerm.Op.ldp acq a n0 n1 => true
     | CoreTerm.Op.stp rel a v0 v1 tok => true
-    | CoreTerm.Op.spawn f a T ts => true
-    | CoreTerm.Op.spawnI f is a T ts => true
+    | CoreTerm.Op.tcall t f is a T ts => true
     | CoreTerm.Op.ext n a => true
+    | CoreTerm.Op.devNew hd len τ => true
     | CoreTerm.Op.inl τ a =>
       boxedAt a || TermRun.isBoxed τ ||
         match TermRun.evalAt th.env a with

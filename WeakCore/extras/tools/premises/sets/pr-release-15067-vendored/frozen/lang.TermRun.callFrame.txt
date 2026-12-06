@@ -1,0 +1,18 @@
+CoreLang.Ty : Type
+CoreTerm.Decl : Type
+CoreTerm.Decl.name : CoreTerm.Decl → String
+CoreTerm.Decl.retTy : CoreTerm.Decl → CoreLang.Ty
+CoreTerm.Expr : Type
+TermRun.Frame : Type
+TermRun.G : Type
+TermRun.G.p : TermRun.G → CoreTerm.Prog
+TermRun.TTh : Type
+TermRun.TTh.env : TermRun.TTh → TermRun.Env
+TermRun.TTh.σs : TermRun.TTh → List CoreLang.Ty
+TermRun.callFrame : TermRun.G → TermRun.TTh → String → List CoreLang.Ty → String → CoreTerm.Expr → Option TermRun.Frame
+  := fun g th f ts x e => do
+  let d ← List.find? (fun x => x.name == f) g.p
+  pure
+      { x := x, body := e, env := th.env, σs := th.σs,
+        ty := TermRun.close (List.map (TermRun.close th.σs) ts).reverse d.retTy }
+TermRun.close : List CoreLang.Ty → CoreLang.Ty → CoreLang.Ty

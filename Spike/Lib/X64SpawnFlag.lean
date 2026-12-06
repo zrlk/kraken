@@ -35,6 +35,8 @@ x86-64 twin of `Spike/Lib/SpawnFlag.lean` (same names, namespaces with the
 import Spike.Lib.X64SpawnViewLtSteps
 import Spike.Lib.X64WakePreInv
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64SpawnFlag
 
 open CoreLang CoreTerm TermRun
@@ -192,7 +194,7 @@ theorem flagC_tstep {g : G} {mem mem' : WeakMem.Memory} {pairs pairs' : List Ts}
         · have hl' : lookupE th.env "c" = some (t1, [cst (.loc ⟨l, 0⟩ 0)]) := by simpa [lookupE] using hl
           exact hfl l (Or.inr ⟨Or.inl ht, t1, hl'⟩)
   · rw [TermLocal.tstep_let_gen
-      (ht.trans rfl : th.term = .let_ "t" (.spawn "worker" (.var "p") (.prod (.ptr .pub .int) .tid) []) mTail) rfl] at h
+      (ht.trans rfl : th.term = .let_ "t" (.tcall .spawn "worker" [] (.var "p") (.prod (.ptr .pub .int) .tid) []) mTail) rfl] at h
     simp [evalOp] at h
 
 /-! ## Along source runs -/
@@ -233,8 +235,8 @@ theorem vflag_step {arch : Arch} {i : Nat} {s s' : Cfg} {es : List Ev} (h : (wak
     exact (not_ext hi.1 hterm).elim
 
 theorem vflag_init {arch : Arch} {s : Cfg} (h : (wakeS arch).init s) : VFlag s := by
-  have h' : s = X64WakeT1.tidStartT 2 := by
-    change X64WakeT1.progInitT wakeSrc 2 s at h
+  have h' : s = X64WakeT1.tidStartT Spike.Lib.X64WakeT1.wakeLbs := by
+    change X64WakeT1.progInitT wakeSrc s at h
     rw [X64WakeT1.wake_start] at h
     exact h
   subst h'

@@ -84,6 +84,7 @@ def branches (p : Prog) (cx : Cx) : Expr → List (Option Cx)
       | _ => [none, none]
   | .ifnull a _ y _ =>
       match cx.use a with
+      | .ok (.ptrOpt .dev (.array n τ), cx) => [some cx, (cx.bind y (.refine (.loc .dev (.array n τ)) (.ini n))).toOption]
       | .ok (.ptrOpt μ u, cx) => [some cx, (cx.bind y (.ptr μ u)).toOption]
       | _ => [none, none]
   | .parity a k _ _ =>
@@ -120,6 +121,16 @@ def branches (p : Prog) (cx : Cx) : Expr → List (Option Cx)
                 [yes, yes.map fun _ => noCx cx ni nj]
             | _, _ => [none, none]
         | _, _ => [none, none]
+  | .iflt a b x _ _ =>
+      -- (iflt) as the checker: `lt` under `ltCx`, `ge` under `geCx?`; `ge` is reached only if `lt` checked.
+      let lt : Option Cx := Except.toOption do
+        let ta ← cx.peek a
+        if (intOf ta).isNone then throw ""
+        let j ← intIdx cx b
+        match (cx.norm j).bind ltBound? with
+        | none => throw ""
+        | some (v, k) => (ltCx cx x v k).bind x (.intS (.var 0))
+      [lt, lt.bind fun _ => Except.toOption (do let j ← intIdx cx b; (geCx? cx x j).bind x (.intS (.var 0)))]
   | .cas acq rel w e v t _ _ =>
       match cx.peek w with
       | .error _ => [none, none]
@@ -189,7 +200,7 @@ def branches (p : Prog) (cx : Cx) : Expr → List (Option Cx)
 /-- The number of immediate subterms. -/
 def arity : Expr → Nat
   | .let_ .. | .split .. | .unpack .. | .unpackT .. | .region .. | .openPub .. => 1
-  | .case .. | .ifnull .. | .parity .. | .ifeq .. | .cas .. | .casp .. => 2
+  | .case .. | .ifnull .. | .parity .. | .ifeq .. | .iflt .. | .cas .. | .casp .. => 2
   | .ret _ | .tail .. => 0
 
 /-- `branches` from a context that may be unknown. -/
@@ -209,7 +220,7 @@ partial def covers (p : Prog) (d : Decl) : Bool :=
     let subs : List Expr := match e with
       | .let_ _ _ b | .split _ _ _ b | .unpack _ _ _ b | .unpackT _ _ _ b | .region _ _ _ _ b
       | .openPub _ _ _ _ b => [b]
-      | .case _ _ e₁ _ e₂ | .ifnull _ e₁ _ e₂ | .parity _ _ e₁ e₂ | .ifeq _ _ e₁ e₂
+      | .case _ _ e₁ _ e₂ | .ifnull _ e₁ _ e₂ | .parity _ _ e₁ e₂ | .ifeq _ _ e₁ e₂ | .iflt _ _ _ e₁ e₂
       | .cas _ _ _ _ _ _ e₁ e₂ | .casp _ _ _ _ _ _ _ _ e₁ e₂ => [e₁, e₂]
       | .ret _ | .tail _ _ _ _ => []
     let bs := branches p cx e

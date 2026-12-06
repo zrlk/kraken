@@ -21,6 +21,8 @@ import Spike.Lib.X64HelloChildX
 import Spike.Lib.X64HelloWorkerSeg
 import Spike.Lib.X64HelloWorkerBody
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloChildX1
 
 open Kraken Kraken.Promising Kraken.Promising.X64
@@ -33,7 +35,7 @@ open Spike.Lib.X64.Flow.Worker.Hello.SegR (wordsX)
 /-- **`ChildPrem.hx1` at the clone** (module doc): at any entry control `c0`, caller cells, stack pointer, flags
 and thread pointer. -/
 theorem hx1_clone {Λ : Scc.Sem.Layout} {r0 r1 : Scc.Sem.Range} {X : State → Prop}
-    {lbl : WeakMem.AllocLabel → Option Nat} {t : Cfg} {s : TermRun.Cfg} (h : ClonePreH Λ r0 r1 X lbl t s)
+    {lbl : WeakMem.AllocLabel → Option Nat} {t : Cfg} {s : TermRun.Cfg} (h : ClonePreH lbs Λ r0 r1 X lbl t s)
     {th : Thread isa} (hth : t.1.threads = #[th]) (lab : Label → Int64) (c0 : Spike.Lib.Ctl)
     (tp rbp ra sp : BitVec 64) (σ : Spike.Lib.X64.AS) (fl : StatusFlags)
     (hJ : wkJ c0 (wordsX th) rbp ra tp sp σ c0) :

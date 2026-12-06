@@ -22,6 +22,8 @@ import Spike.Lib.X64WakeRefLay
 import Spike.Lib.X64WakeRefPh
 import Spike.Lib.X64StubTAC
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.WakeRefStub
 
 open CoreLang CoreTerm
@@ -65,7 +67,7 @@ local notation "Ly" => RuntimeLayout.ofPlaceWX hp i
 (`%rdi = 2`, `%rax = 1`), for `l` fresh in the start's labels (`hl`). -/
 theorem refAC {asm : Asm} (hpa : cellsOf asm = some o.prog) (hwp : cellsOf asm = some wakeCells)
     (hlo : Λ0.code.lo = Spike.Lib.X64.WakePh.lo) (ls0 : Lsize) {l : WeakMem.AllocLabel} {b : Nat} (n : Nat)
-    (hl : Spike.Lib.X64WakeLoadT.L0T (Ly).Λ l = none) : RefAC hp i ls0 l b n := by
+    (hl : Spike.Lib.X64WakeLoadT.L0T lbs (Ly).Λ l = none) : RefAC lbs hp i ls0 l b n := by
   intro R m0 cP cA mT m1 σC c0 hpre hE
   obtain ⟨hR', hlo'', hhi''⟩ := callee_of_pre hp i hpre
   obtain ⟨hsrc, hcA, hmT, hR, hlo', hhi, hst0⟩ := hpre
@@ -107,7 +109,7 @@ theorem refAC {asm : Asm} (hpa : cellsOf asm = some o.prog) (hwp : cellsOf asm =
   have hctl := Spike.Lib.X64.WakeSrcCtl.spawnSrc_ctl hsrc
   have hc0 : c0 = cP := hE.1
   have hc : Spike.Lib.X64.StubW.RefCtl (Ly).Λ Spike.Lib.X64WakeT1.wakeSrc (fun s _ => ownW hp i s)
-      (Spike.Lib.X64ConsumerA.upd (Spike.Lib.X64WakeLoadT.L0T (Ly).Λ) l b)
+      (Spike.Lib.X64ConsumerA.upd (Spike.Lib.X64WakeLoadT.L0T lbs (Ly).Λ) l b)
       (fun m => DFrame R m0 m ∧ CKept R (-72 - 8) (-24) 16 m1 m ∧ Abs R ⟨-72, [(.rbp, 0)]⟩ m1 σC) c0 [] := {
     noRet := fun _ => hc0 ▸ hctl.1,
     cell := hc0 ▸ hctl.2.cell,
@@ -129,7 +131,7 @@ theorem refAC {asm : Asm} (hpa : cellsOf asm = some o.prog) (hwp : cellsOf asm =
   have hoff8 : (R.callee (-72 - 8) (-24) 16).Off 8 := ⟨by decide, by simp [Region.callee], by simp [Region.callee]⟩
   have he34 : (Ly).lab Spike.Lib.X64.Abort.threads.entry + Int64.ofNat 34 =
       (Spike.Lib.X64.Abort.NT (Ly).lab Spike.Lib.X64.Abort.threads c0 (raT (Ly).lab ".Lwc_main") .sys).pc := rfl
-  have hsysT : NodeW (fun s c => ACW hp i ls0 l b n s c) (Spike.Lib.X64.PhRec.K (Ly) (rSW hp i)) (Ly).exe
+  have hsysT : NodeW (fun s c => ACW lbs hp i ls0 l b n s c) (Spike.Lib.X64.PhRec.K (Ly) (rSW hp i)) (Ly).exe
       (Ly).endPc (R.callee (-72 - 8) (-24) 16)
       (fun m => DFrame R m0 m ∧ CKept R (-72 - 8) (-24) 16 m1 m ∧ Abs R ⟨-72, [(.rbp, 0)]⟩ m1 σC)
       (Spike.Lib.X64.Abort.NT (Ly).lab Spike.Lib.X64.Abort.threads c0 (raT (Ly).lab ".Lwc_main") .sys) := by
@@ -155,7 +157,7 @@ theorem refAC {asm : Asm} (hpa : cellsOf asm = some o.prog) (hwp : cellsOf asm =
     (Dt := Spike.Lib.X64.WakeWf.DtW) (pfx := ".Lwc_main") (Cl := Spike.Lib.X64.WakeOD.ClW hp i)
     (p := Spike.Lib.X64WakeT1.wakeSrc) (rd := fun _ => True) (G := fun _ _ => True)
     (ar := Spike.Lib.X64.WakeOD.arW hp i) (J := fun _ _ _ _ _ => False)
-    (lsize := Spike.Lib.X64ConsumerA.updN (Spike.Lib.X64WakeLoadT.ls0T ls0) l n) (al := fun _ => none)
+    (lsize := Spike.Lib.X64ConsumerA.updN (Spike.Lib.X64WakeLoadT.ls0T lbs ls0) l n) (al := fun _ => none)
     (ms := msT)
     hI hprog hphs hR' hR8 (by omega) (by omega) hl8 hh8 hF hsub hfit hFO hc (fun s h => h.2)
     (fun a ha => by

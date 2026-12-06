@@ -19,6 +19,9 @@ The certificate's checker with liveness witnesses (`checkW`) accepts scc's witne
 programs and refuses a witness with one live slot dropped (`dropLive`).
 The frame state (`frameCheck`) agrees with the text on the five programs, and a flipped flag,
 tables without the frame state, or a constant with a flipped flag are refused.
+Morestack's ret label, whose map the serialiser appends (`msRetCheck`), is above every map on a
+`ret` after the frame's release on the five programs; a text without it, with it on no `ret`, or
+tables with a map above it are refused.
 -/
 
 namespace Scc.Cert.MapsCheckX64Test
@@ -199,5 +202,41 @@ def flipConstFrame (c : RTables) : RTables :=
 #guard !(frameOk noFrame (w_src% "Scc/Test/wake.w")).toBool
 -- A constant with its frame state flipped is refused (the merged tables differ).
 #guard !passes (some (flipConstFrame rtConstX64)) (w_src% "Scc/Test/hello1.w")
+
+/-! ## Morestack's `ret` (`msRetCheck`) -/
+
+/-- `msRetCheck` on a WeakCore source's full tables changed by `v`, against its items changed by
+`e`. -/
+def msRetOk (e : List Scc.Emit.X64.Item → List Scc.Emit.X64.Item) (v : Tables → Tables)
+    (src : String) : Except String Unit := do
+  let (p, its0, _) ← compileW src
+  let t ← computeX64 p its0 (unitSizes its0)
+  let its := e its0
+  let items ← itemsOf its (unitSizes its)
+  msRetCheck its (unitSizes its) items (v t)
+
+/-- The items without morestack's ret label. -/
+def dropMsRet (its : List Scc.Emit.X64.Item) : List Scc.Emit.X64.Item :=
+  its.filter fun | .d (.label l) => l != IR.StackMap.msRetLabel | _ => true
+
+/-- The items with morestack's ret label moved to the front (on no `ret`). -/
+def frontMsRet (its : List Scc.Emit.X64.Item) : List Scc.Emit.X64.Item :=
+  .d (.label IR.StackMap.msRetLabel) :: dropMsRet its
+
+/-- The tables with one more map, far beyond the text. -/
+def farMap (t : Tables) : Tables :=
+  { t with maps := t.maps ++ [{ pt := ⟨.blockEntry, 1000000⟩, roots := [] }] }
+
+-- Morestack's ret label is above every map, on a `ret` after the frame's release, on the five
+-- programs.
+#guard (msRetOk id id (w_src% "Scc/Test/hello.w")).toBool
+#guard (msRetOk id id (w_src% "Scc/Test/hello1.w")).toBool
+#guard (msRetOk id id (w_src% "Scc/Test/ret0.w")).toBool
+#guard (msRetOk id id (w_src% "Scc/Test/call1.w")).toBool
+#guard (msRetOk id id (w_src% "Scc/Test/wake.w")).toBool
+-- Refused: no label, the label on no `ret`, a map at or above it.
+#guard !(msRetOk dropMsRet id (w_src% "Scc/Test/hello1.w")).toBool
+#guard !(msRetOk frontMsRet id (w_src% "Scc/Test/hello1.w")).toBool
+#guard !(msRetOk id farMap (w_src% "Scc/Test/hello1.w")).toBool
 
 end Scc.Cert.MapsCheckX64Test

@@ -95,6 +95,9 @@ def NoWrite {σ : Type} (L : Loc) : EvTree σ → Prop
   | .store _ _ l _ ret => l ≠ L ∧ ∀ b, NoWrite L (ret b)
   | .rmw _ _ l _ ret => l ≠ L ∧ ∀ v, NoWrite L (ret v)
   | .fence _ ret => ∀ u, NoWrite L (ret u)
+  -- a device access writes its arrival message at its register, as a store
+  | .devRead _ _ l _ ret => l ≠ L ∧ ∀ v, NoWrite L (ret v)
+  | .devWrite _ _ l _ ret => l ≠ L ∧ ∀ u, NoWrite L (ret u)
 
 /-- **No write of `L` is a `WriteTree`** of the locations other than `L`. -/
 theorem NoWrite.writeTree {σ : Type} {L : Loc} :
@@ -106,6 +109,8 @@ theorem NoWrite.writeTree {σ : Type} {L : Loc} :
   | .store _ _ _ _ _, h => ⟨h.1, fun b => NoWrite.writeTree (h.2 b)⟩
   | .rmw _ _ _ _ _, h => ⟨fun _ _ _ => h.1, fun v => NoWrite.writeTree (h.2 v)⟩
   | .fence _ _, h => fun u => NoWrite.writeTree (h u)
+  | .devRead _ _ _ _ _, h => ⟨fun _ _ => h.1, fun v => NoWrite.writeTree (h.2 v)⟩
+  | .devWrite _ _ _ _ _, h => ⟨h.1, fun u => NoWrite.writeTree (h.2 u)⟩
 
 /-! ## The phase -/
 

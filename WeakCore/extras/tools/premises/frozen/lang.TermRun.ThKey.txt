@@ -1,0 +1,20 @@
+CoreLang.Ty : Type
+CoreTerm.Expr : Type
+TermRun.Env : Type
+TermRun.ThKey : Type
+  | TermRun.ThKey.mk : CoreTerm.Expr →
+  TermRun.Env →
+    List CoreLang.Ty →
+      List (String × CoreTerm.Expr × TermRun.Env × List CoreLang.Ty × CoreLang.Ty) →
+        List WeakMem.Ts →
+          WeakMem.Ts × WeakMem.Ts × WeakMem.Ts × WeakMem.Ts × WeakMem.Ts →
+            List WeakMem.Ts →
+              Nat →
+                Nat →
+                  Option WeakMem.AllocLabel →
+                    Option WeakMem.Ts →
+                      List WeakMem.Ts →
+                        List (WeakMem.Ts × WeakMem.Ts) → List (WeakMem.AllocLabel × CoreLang.Ty × Bool) → TermRun.ThKey
+  fields #[term, env, σs, stack, coh, views, promises, nalloc, undefs, tidLbl, permit, mine, fwd, tys]
+WeakMem.AllocLabel : Type
+WeakMem.Ts : Type

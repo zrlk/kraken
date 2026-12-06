@@ -10,6 +10,8 @@ invariant `HelloAssemblyI.GH … (G0H …) w` (the twin of wake's `WakeHG.memInv
 import Spike.Lib.HelloAssemblyIM
 import Spike.Lib.WakeHG
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.RootHG
 
 open Kraken Kraken.Promising
@@ -36,8 +38,8 @@ theorem gWH_le (hpin2 : (Ly).pinA.toNat + 200 ≤ (Ly).Λ.pinned.lo + (Ly).Λ.pi
 /-- **The root's `hG`** (`hello_obligations_IM`'s, at `Dd.G := gWH (cTW)`): `MemInv` of the instance's guarantee
 gives `MemInv` of every record's value invariant. -/
 theorem hG_H (hpin2 : (Ly).pinA.toNat + 200 ≤ (Ly).Λ.pinned.lo + (Ly).Λ.pinned.size) :
-    ∀ (w : ιH hp i) (m : Memory), MemInv (gWH hp i (Spike.Lib.WakeHG.cTW hp i)) m →
-      MemInv (GH hp i (G0H hp i) w) m :=
+    ∀ (w : ιH lbs hp i) (m : Memory), MemInv (gWH hp i (Spike.Lib.WakeHG.cTW hp i)) m →
+      MemInv (GH lbs hp i (G0H lbs hp i) w) m :=
   fun w _ h => ⟨fun l => gWH_le hp i hpin2 w.1.cT _ _ (h.1 l), fun x hx => gWH_le hp i hpin2 w.1.cT _ _ (h.2 x hx)⟩
 
 end Spike.Lib.A64.HelloPh.RootHG

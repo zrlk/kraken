@@ -175,9 +175,16 @@ def ldxpMnemonic : Kraken.LoadKind → String
   | .plain => "ldxp"
   | _ => "ldaxp"
 
-/-- Barrier option, inner shareable (the domain is not modelled). -/
+/-- Barrier option: `sy`, `ld`, `st` (`.stAll`, which no emitted barrier has, prints as `st`;
+`.isb` as `sy`). Arm ARM DDI 0487 M.d, C6.2.150 (DMB): every `ISH`/`OSH`/`NSH` option "has the same
+behavior as" `SY`/`LD`/`ST` and is deprecated, and `SY`/`LD`/`ST` are defined by access types only;
+so these are the strongest encodings under both the earlier reading of the domains (full system)
+and M.d, and they are not deprecated. They order accesses to Device memory too (B2.10.2: "For
+accesses to any Device memory type, a DMB instruction introduces a Barrier-ordered-before relation";
+B2.4.1.1, Peripheral arrival order). Kraken's parser reads every spelling of a kind as the same
+`FenceKind`. -/
 def barrierOption : Kraken.FenceKind → String
-  | .sy => "ish" | .ld => "ishld" | .st => "ishst" | .stAll => "ishst" | .isb => "sy"
+  | .sy => "sy" | .ld => "ld" | .st => "st" | .stAll => "st" | .isb => "sy"
 
 /-- A system register name. -/
 def ppSysReg : SysReg → String

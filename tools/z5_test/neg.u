@@ -1,0 +1,84 @@
+-- Fixture for tools/z5_lint.py (tools/z5_test/test.sh): each block below is one case; the
+-- expected findings are in neg.expected.  Not a wifi program: it is only linted.
+
+import Bytes
+import OBytes
+
+-- Dropped: the status is bound and never read.
+def dropped{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n]) : Int =
+  let (b, nv) = a
+  let s = put4c{n}(b, nv, 0, (cvt U32 1))
+  ret 0
+
+-- Summed, then dropped: the sum is never read.
+def summedDropped{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n]) : Int =
+  let (b, nv) = a
+  let e0 = putBc{n}(b, nv, 0, (cvt U8 1))
+  let e1 = e0 + (put2c{n}(b, nv, 1, 2))
+  ret 0
+
+-- Summed, then tested: no finding.
+def summedTested{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n]) : Int =
+  let (b, nv) = a
+  let e0 = fillBc{n}(b, nv, 0, 2, (cvt U8 0))
+  let e1 = e0 + (put2c{n}(b, nv, 2, 3))
+  let e2 = e1
+  if e2 = 0 then
+    ret 4
+  else
+    ret 0
+
+-- Passed to a call: no finding.
+def passed{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n]) : Int =
+  let (b, nv) = a
+  let e0 = put4c{n}(b, nv, 0, (cvt U32 5))
+  let r = bFixed(e0, 7)
+  ret 0
+
+-- Returned, and a tail argument: no finding.
+def returned{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n]) : Int =
+  let (b, nv) = a
+  let e0 = putBc{n}(b, nv, 0, (cvt U8 1))
+  if (bFits(0, 1, nv)) = 1 then
+    ret e0
+  else
+    tail bFixed(e0, 1)
+
+-- Tested on one path only: dropped on the other.
+def onePath{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int) : Int =
+  let (b, nv, k) = a
+  let e0 = put2c{n}(b, nv, 0, k)
+  if k = 0 then
+    ret 0
+  else if e0 = 0 then
+    ret 1
+  else
+    ret 2
+
+-- A nested call whose status goes nowhere but a let that is dropped.
+def nested{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n]) : Int =
+  let (b, nv) = a
+  let e0 = (copyBc{n, n}(b, nv, 0, b, nv, 2, 2)) + 0
+  ret 0
+
+-- A tuple result whose second component is the status (own buffer): dropped, and tested.
+def ownCase{n}(a : {Loc own Array[n] U8 | ini >= n} * Int[n]) : {Loc own Array[n] U8 | ini >= n} * Int =
+  let (b, nv) = a
+  let (b1, e1) = put4Oc{n}(b, nv, 0, (cvt U32 1))
+  let (b2, e2) = put4Oc{n}(b1, nv, 4, (cvt U32 2))
+  ret (b2, e2)
+
+def main(a : Unit) : Int =
+  let n = nameI 8
+  let b = publish (newBuf[U8] n)
+  let r1 = dropped{n}(b, n)
+  let r2 = summedDropped{n}(b, n)
+  let r3 = summedTested{n}(b, n)
+  let r4 = passed{n}(b, n)
+  let r5 = returned{n}(b, n)
+  let r6 = onePath{n}(b, n, 1)
+  let r7 = nested{n}(b, n)
+  let (ob, r8) = ownCase{n}((newBuf[U8] n), n)
+  let s1 = r1 + r2
+  let s2 = (s1 + r3) + (r4 + r5)
+  ret (s2 + ((r6 + r7) + r8))

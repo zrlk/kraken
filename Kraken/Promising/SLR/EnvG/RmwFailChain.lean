@@ -44,7 +44,7 @@ theorem npSafeF_eq_apply (M : ResModel I) (A : Arch) (B : Config I → M.R → M
 /-- **Theorem 1′ for `NPSafeF`** (the failing-RMW route's open link, now proved):
 `theorem1IIPureS'` at the existing guards `G₀`/`GRF`, the existing frame `K2₀`
 and the fulfilling step guard `StepGuard.ful`. -/
-theorem theorem1FChain [I.LawfulState] (A : Arch) (fuel : Nat) : Theorem1FChain (I := I) A fuel :=
+theorem theorem1FChain [I.LawfulState] [I.NoDev] (A : Arch) (fuel : Nat) : Theorem1FChain (I := I) A fuel :=
   fun B states initMem rF g hNT E hp hpure hs =>
     theorem1IIPureS' (S := StepGuard.ful (model I)) guardOK_G₀ guardOK_GRF (fun _ _ _ _ _ h => G₀_le_GRF h)
       (k2OK_K2₀ _) A fuel B states initMem rF g hNT E hp hpure

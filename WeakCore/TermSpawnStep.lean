@@ -10,8 +10,7 @@ final or liveness statement changes meaning.
 * `spawnCfg`: full barrier on the parent (`dmb sy`), the parent continues with `x := num ths.size`
   (the child's index); the child `tail f [] (var a) ts` is appended at index `ths.size`, at the
   parent's post-barrier views (`mine := []`), its argument words bumped to `vRelSt` (`bumpW`).
-* `Spawn … cap`: enabled iff the parent has no promises and `ths.size < cap`.  `cap` is a parameter
-  until a later revision adds the `Cfg.cap` field (then `cap := c.cap`).
+* `Spawn`: enabled iff the parent has no promises.  There is no thread maximum.
 * `stepsX_pres`: a predicate preserved by `Step` and by `Spawn` is preserved along `StepsX`.
 * `cert_site` / `site_noProm`: at a spawn site `Certified` forces no promises; hence
   along any `StepsX` run from a promise-free start every thread at a spawn site has none, so the
@@ -59,22 +58,24 @@ def spawnCfg (c : Cfg) (i : Nat) (th : TTh) (x : String) (e : Expr) (f : String)
     (T : Ty) (ws : List Word) : Cfg :=
   spawnT c i (spawnPar c i th x e) (spawnKid c i th f ts T ws)
 
-/-- **The spawn step** of thread `i` (v2 §2).  `cap`: the thread capacity (`Cfg.cap` after M0). -/
-inductive Spawn (p : Prog) (k : Promises.Knobs) (arch : Arch) (cap : Nat) : Cfg → Cfg → Prop
-  | mk {c : Cfg} (i : Nat) (x f : String) (a : At) (T : Ty) (ts : List Ty) (e : Expr) (th : TTh) (rt : Ty)
-      (ws : List Word) :
-      c.ths[i]? = some th → th.term = .let_ x (.spawn f a T ts) e → th.promises = [] →
-      c.ths.size < cap → evalAt th.env a = some (rt, ws) →
-      Spawn p k arch cap c (spawnCfg c i th x e f ts T ws)
-  | mkI {c : Cfg} (i : Nat) (x f : String) (is : List String) (a : At) (T : Ty) (ts : List Ty) (e : Expr)
-      (th : TTh) (d : Decl) (rt : Ty) (ws : List Word) :
-      c.ths[i]? = some th → th.term = .let_ x (.spawnI f is a T ts) e → th.promises = [] →
-      c.ths.size < cap → p.find? (·.name == f) = some d → evalAt th.env a = some (rt, ws) →
-      Spawn p k arch cap c (spawnT c i (spawnPar c i th x e) (spawnKidI c i th d ts ws))
+/-- The step of a trusted routine (thread `i`, `th`, at `let x = tcall t f is a T ts in e`): the former `Spawn.mk`
+(spawn; with `is = []`) and `Spawn.mkI` (spawnI) premises, verbatim, minus the term shape. -/
+def Trusted.Step (p : Prog) (c : Cfg) (i : Nat) (th : TTh) (x f : String) (is : List String) (a : At)
+    (T : Ty) (ts : List Ty) (e : Expr) : Trusted → Cfg → Prop
+  | .spawn, c' => ∃ rt ws, is = [] ∧ th.promises = [] ∧ evalAt th.env a = some (rt, ws) ∧
+      c' = spawnCfg c i th x e f ts T ws
+  | .spawnI, c' => ∃ d rt ws, th.promises = [] ∧ p.find? (·.name == f) = some d ∧
+      evalAt th.env a = some (rt, ws) ∧ c' = spawnT c i (spawnPar c i th x e) (spawnKidI c i th d ts ws)
+
+/-- **The trusted step** of thread `i` (replaces `Spawn`).  There is no thread maximum. -/
+inductive TrustedStep (p : Prog) (k : Promises.Knobs) (arch : Arch) : Cfg → Cfg → Prop
+  | mk {c c' : Cfg} (i : Nat) (x : String) (t : Trusted) (f : String) (is : List String) (a : At) (T : Ty) (ts : List Ty)
+      (e : Expr) (th : TTh) : c.ths[i]? = some th → th.term = .let_ x (.tcall t f is a T ts) e →
+      Trusted.Step p c i th x f is a T ts e t c' → TrustedStep p k arch c c'
 
 /-- A machine step or a spawn. -/
-def StepX (p : Prog) (k : Promises.Knobs) (arch : Arch) (cap : Nat) (c c' : Cfg) : Prop :=
-  Step p k arch c c' ∨ Spawn p k arch cap c c'
+def StepX (p : Prog) (k : Promises.Knobs) (arch : Arch) (c c' : Cfg) : Prop :=
+  Step p k arch c c' ∨ TrustedStep p k arch c c'
 
 /-- Runs of machine steps and steps of an arbitrary extra relation `Sp` (the old
 `Steps`-based finals are the instance `Sp := ⊥`, see `StepsG.toSteps_bot`). -/
@@ -82,9 +83,9 @@ inductive StepsG (p : Prog) (k : Promises.Knobs) (arch : Arch) (Sp : Cfg → Cfg
   | refl (c : Cfg) : StepsG p k arch Sp c c
   | step {c c' c'' : Cfg} : (Step p k arch c c' ∨ Sp c c') → StepsG p k arch Sp c' c'' → StepsG p k arch Sp c c''
 
-/-- Runs of `StepX` (= `Step ∨ Spawn`). -/
-abbrev StepsX (p : Prog) (k : Promises.Knobs) (arch : Arch) (cap : Nat) : Cfg → Cfg → Prop :=
-  StepsG p k arch (Spawn p k arch cap)
+/-- Runs of `StepX` (= `Step ∨ TrustedStep`). -/
+abbrev StepsX (p : Prog) (k : Promises.Knobs) (arch : Arch) : Cfg → Cfg → Prop :=
+  StepsG p k arch (TrustedStep p k arch)
 
 namespace StepsG
 variable {p : Prog} {k : Promises.Knobs} {arch : Arch} {Sp : Cfg → Cfg → Prop}
@@ -117,16 +118,16 @@ theorem mono {Sp' : Cfg → Cfg → Prop} (hm : ∀ c c', Sp c c' → Sp' c c') 
 end StepsG
 
 namespace StepsX
-variable {p : Prog} {k : Promises.Knobs} {arch : Arch} {cap : Nat}
+variable {p : Prog} {k : Promises.Knobs} {arch : Arch}
 
-theorem single {c c' : Cfg} (h : StepX p k arch cap c c') : StepsX p k arch cap c c' := StepsG.single h
+theorem single {c c' : Cfg} (h : StepX p k arch c c') : StepsX p k arch c c' := StepsG.single h
 
-theorem trans {c c' c'' : Cfg} (h : StepsX p k arch cap c c') (h' : StepsX p k arch cap c' c'') :
-    StepsX p k arch cap c c'' := StepsG.trans h h'
+theorem trans {c c' c'' : Cfg} (h : StepsX p k arch c c') (h' : StepsX p k arch c' c'') :
+    StepsX p k arch c c'' := StepsG.trans h h'
 
-theorem ofStep {c c' : Cfg} (h : Step p k arch c c') : StepsX p k arch cap c c' := StepsG.ofStep h
+theorem ofStep {c c' : Cfg} (h : Step p k arch c c') : StepsX p k arch c c' := StepsG.ofStep h
 
-theorem ofSpawn {c c' : Cfg} (h : Spawn p k arch cap c c') : StepsX p k arch cap c c' := StepsG.ofSp h
+theorem ofSpawn {c c' : Cfg} (h : TrustedStep p k arch c c') : StepsX p k arch c c' := StepsG.ofSp h
 
 end StepsX
 
@@ -138,31 +139,49 @@ theorem stepsG_pres {p : Prog} {k : Promises.Knobs} {arch : Arch} {Sp : Cfg → 
   | refl => exact h0
   | step hs _ ih => exact ih (hs.elim (fun h => hS _ _ h h0) (fun h => hP _ _ h h0))
 
-/-- **Generic preservation** along `StepsX` (the instance `Sp := Spawn`). -/
-theorem stepsX_pres {p : Prog} {k : Promises.Knobs} {arch : Arch} {cap : Nat} {P : Cfg → Prop}
-    (hS : ∀ c c', Step p k arch c c' → P c → P c') (hP : ∀ c c', Spawn p k arch cap c c' → P c → P c')
-    {c c' : Cfg} (h : StepsX p k arch cap c c') (h0 : P c) : P c' := stepsG_pres hS hP h h0
+/-- **Generic preservation** along `StepsX` (the instance `Sp := TrustedStep`). -/
+theorem stepsX_pres {p : Prog} {k : Promises.Knobs} {arch : Arch} {P : Cfg → Prop}
+    (hS : ∀ c c', Step p k arch c c' → P c → P c') (hP : ∀ c c', TrustedStep p k arch c c' → P c → P c')
+    {c c' : Cfg} (h : StepsX p k arch c c') (h0 : P c) : P c' := stepsG_pres hS hP h h0
 
-/-- Elimination form of `Spawn` (for clients that need only the shape, e.g. The `viewInv_spawn`). -/
-theorem Spawn.elim {p : Prog} {k : Promises.Knobs} {arch : Arch} {cap : Nat} {c c' : Cfg}
-    (h : Spawn p k arch cap c c') : (∃ i x f a T ts e th rt ws, c.ths[i]? = some th ∧
-      th.term = .let_ x (.spawn f a T ts) e ∧ th.promises = [] ∧ c.ths.size < cap ∧
+/-- Elimination form of `TrustedStep` (for clients that need only the shape, e.g. The `viewInv_spawn`). -/
+theorem TrustedStep.elim {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg}
+    (h : TrustedStep p k arch c c') : (∃ i x f a T ts e th rt ws, c.ths[i]? = some th ∧
+      th.term = .let_ x (.tcall .spawn f [] a T ts) e ∧ th.promises = [] ∧
       evalAt th.env a = some (rt, ws) ∧ c' = spawnCfg c i th x e f ts T ws) ∨
     (∃ i x f is a T ts e th d rt ws, c.ths[i]? = some th ∧
-      th.term = .let_ x (.spawnI f is a T ts) e ∧ th.promises = [] ∧ c.ths.size < cap ∧
+      th.term = .let_ x (.tcall .spawnI f is a T ts) e ∧ th.promises = [] ∧
       p.find? (·.name == f) = some d ∧ evalAt th.env a = some (rt, ws) ∧
       c' = spawnT c i (spawnPar c i th x e) (spawnKidI c i th d ts ws)) := by
-  cases h with
-  | mk i x f a T ts e th rt ws h1 h2 h3 h4 h5 => exact .inl ⟨i, x, f, a, T, ts, e, th, rt, ws, h1, h2, h3, h4, h5, rfl⟩
-  | mkI i x f is a T ts e th d rt ws h1 h2 h3 h4 h5 h6 =>
-      exact .inr ⟨i, x, f, is, a, T, ts, e, th, d, rt, ws, h1, h2, h3, h4, h5, h6, rfl⟩
+  obtain ⟨i, x, t, f, is, a, T, ts, e, th, h1, h2, h3⟩ := h
+  cases t with
+  | spawn =>
+      obtain ⟨rt, ws, rfl, h4, h6, rfl⟩ := h3
+      exact .inl ⟨i, x, f, a, T, ts, e, th, rt, ws, h1, h2, h4, h6, rfl⟩
+  | spawnI =>
+      obtain ⟨d, rt, ws, h4, h6, h7, rfl⟩ := h3
+      exact .inr ⟨i, x, f, is, a, T, ts, e, th, d, rt, ws, h1, h2, h4, h6, h7, rfl⟩
+
+/-- A `spawn` step from its data (the former `Spawn.mk` arguments; `is = []`). -/
+theorem TrustedStep.ofSpawn {p : Prog} {k : Promises.Knobs} {arch : Arch} {c : Cfg} (i : Nat) (x f : String)
+    (a : At) (T : Ty) (ts : List Ty) (e : Expr) (th : TTh) (rt : Ty) (ws : List Word) (h1 : c.ths[i]? = some th)
+    (h2 : th.term = .let_ x (.tcall .spawn f [] a T ts) e) (h3 : th.promises = [])
+    (h5 : evalAt th.env a = some (rt, ws)) : TrustedStep p k arch c (spawnCfg c i th x e f ts T ws) :=
+  .mk i x .spawn f [] a T ts e th h1 h2 ⟨rt, ws, rfl, h3, h5, rfl⟩
+
+/-- A `spawnI` step from its data (the former `Spawn.mkI` arguments). -/
+theorem TrustedStep.ofSpawnI {p : Prog} {k : Promises.Knobs} {arch : Arch} {c : Cfg} (i : Nat) (x f : String)
+    (is : List String) (a : At) (T : Ty) (ts : List Ty) (e : Expr) (th : TTh) (d : Decl) (rt : Ty) (ws : List Word)
+    (h1 : c.ths[i]? = some th) (h2 : th.term = .let_ x (.tcall .spawnI f is a T ts) e) (h3 : th.promises = [])
+    (h5 : p.find? (·.name == f) = some d) (h6 : evalAt th.env a = some (rt, ws)) :
+    TrustedStep p k arch c (spawnT c i (spawnPar c i th x e) (spawnKidI c i th d ts ws)) :=
+  .mk i x .spawnI f is a T ts e th h1 h2 ⟨d, rt, ws, h3, h5, h6, rfl⟩
 
 /-! ## Spawn-free programs and configurations (for `StepsX` → `Steps` reductions) -/
 
 /-- `op` is not a spawn. -/
 def opNoSpawn : Op → Bool
-  | .spawn .. => false
-  | .spawnI .. => false
+  | .tcall .. => false
   | .isTy _ _ => true
   | _ => true
 
@@ -170,7 +189,7 @@ def opNoSpawn : Op → Bool
 def exprNoSpawn : Expr → Bool
   | .let_ _ op e => opNoSpawn op && exprNoSpawn e
   | .split _ _ _ e | .unpack _ _ _ e | .unpackT _ _ _ e | .region _ _ _ _ e | .openPub _ _ _ _ e => exprNoSpawn e
-  | .case _ _ e₁ _ e₂ | .ifnull _ e₁ _ e₂ | .parity _ _ e₁ e₂ | .ifeq _ _ e₁ e₂ => exprNoSpawn e₁ && exprNoSpawn e₂
+  | .case _ _ e₁ _ e₂ | .ifnull _ e₁ _ e₂ | .parity _ _ e₁ e₂ | .ifeq _ _ e₁ e₂ | .iflt _ _ _ e₁ e₂ => exprNoSpawn e₁ && exprNoSpawn e₂
   | .cas _ _ _ _ _ _ ok fail | .casp _ _ _ _ _ _ _ _ ok fail => exprNoSpawn ok && exprNoSpawn fail
   | .ret _ | .tail .. => true
 
@@ -209,30 +228,30 @@ theorem close_tb0 (σs : List Ty) {T : Ty} (h : TermClose.tb 0 T = true) : close
 /-! ## A spawn site has no thread step -/
 
 theorem tstep_spawn {g : G} {mem : Memory} {pairs : List Ts} {th : TTh} {x f : String} {a : At}
-    {T : Ty} {ts : List Ty} {e : Expr} (h : th.term = .let_ x (.spawn f a T ts) e) : tstep g mem pairs th = [] := by
+    {T : Ty} {ts : List Ty} {e : Expr} (h : th.term = .let_ x (.tcall .spawn f [] a T ts) e) : tstep g mem pairs th = [] := by
   simp [tstep, h, evalOp]
 
 theorem threadSteps_spawn {p : Prog} {k : Promises.Knobs} {arch : Arch} {c : Cfg} {i : Nat} {th : TTh}
     {x f : String} {a : At} {T : Ty} {ts : List Ty} {e : Expr} (hth : c.ths[i]? = some th)
-    (h : th.term = .let_ x (.spawn f a T ts) e) : threadSteps p k arch c i = [] := by
+    (h : th.term = .let_ x (.tcall .spawn f [] a T ts) e) : threadSteps p k arch c i = [] := by
   simp [threadSteps, hth, tstep_spawn h]
 
 theorem tstep_spawnI {g : G} {mem : Memory} {pairs : List Ts} {th : TTh} {x f : String} {is : List String}
-    {a : At} {T : Ty} {ts : List Ty} {e : Expr} (h : th.term = .let_ x (.spawnI f is a T ts) e) :
+    {a : At} {T : Ty} {ts : List Ty} {e : Expr} (h : th.term = .let_ x (.tcall .spawnI f is a T ts) e) :
     tstep g mem pairs th = [] := by
   simp [tstep, h, evalOp]
 
 theorem threadSteps_spawnI {p : Prog} {k : Promises.Knobs} {arch : Arch} {c : Cfg} {i : Nat} {th : TTh}
     {x f : String} {is : List String} {a : At} {T : Ty} {ts : List Ty} {e : Expr} (hth : c.ths[i]? = some th)
-    (h : th.term = .let_ x (.spawnI f is a T ts) e) : threadSteps p k arch c i = [] := by
+    (h : th.term = .let_ x (.tcall .spawnI f is a T ts) e) : threadSteps p k arch c i = [] := by
   simp [threadSteps, hth, tstep_spawnI h]
 
 /-! ## `site_noProm` -/
 
 /-- Thread `i` of `c` sits at a spawn site. -/
 def AtSite (th : TTh) : Prop :=
-  (∃ x f a T ts e, th.term = .let_ x (.spawn f a T ts) e) ∨
-    ∃ x f is a T ts e, th.term = .let_ x (.spawnI f is a T ts) e
+  (∃ x f a T ts e, th.term = .let_ x (.tcall .spawn f [] a T ts) e) ∨
+    ∃ x f is a T ts e, th.term = .let_ x (.tcall .spawnI f is a T ts) e
 
 theorem promise_ths {c : Cfg} {i : Nat} {th : TTh} (hth : c.ths[i]? = some th) (a : Address) (v : Val) (w : Ts) :
     (promise c i a v w).ths[i]? = some { th with promises := th.promises ++ [c.mem.size] } := by
@@ -249,6 +268,7 @@ theorem solo_stuck {p : Prog} {k : Promises.Knobs} {arch : Arch} {Q : TTh → Pr
     (hQ : ∀ th l, Q th → Q { th with promises := l })
     (hS : ∀ th, Q th → ∀ c i, c.ths[i]? = some th → threadSteps p k arch c i = [])
     (hE : ∀ th, Q th → ∀ c i, c.ths[i]? = some th → extSteps c i = [])
+    (hH : ∀ th, Q th → ¬ HavocT th.term)
     {i : Nat} {c c' : Cfg} (h : Solo p k arch i c c') : ∀ th, c.ths[i]? = some th → Q th →
       ∃ th', c'.ths[i]? = some th' ∧ th.promises <+: th'.promises := by
   induction h with
@@ -265,16 +285,20 @@ theorem solo_stuck {p : Prog} {k : Promises.Knobs} {arch : Arch} {Q : TTh → Pr
       intro th hth hs
       rw [hE th hs _ _ hth] at hc
       cases hc
+  | havoc hc _ ih =>
+      intro th hth hs
+      exact absurd (hc.havocT hth) (hH th hs)
 
 /-- (E1) **A certified thread of such a kind has no promises.** -/
 theorem cert_stuck {p : Prog} {k : Promises.Knobs} {arch : Arch} {Q : TTh → Prop}
     (hQ : ∀ th l, Q th → Q { th with promises := l })
     (hS : ∀ th, Q th → ∀ c i, c.ths[i]? = some th → threadSteps p k arch c i = [])
     (hE : ∀ th, Q th → ∀ c i, c.ths[i]? = some th → extSteps c i = [])
+    (hH : ∀ th, Q th → ¬ HavocT th.term)
     {c : Cfg} {i : Nat} {th : TTh}
     (hth : c.ths[i]? = some th) (hs : Q th) (hc : Certified p k arch c i) : th.promises = [] := by
   obtain ⟨c', hso, hnp⟩ := hc
-  obtain ⟨th', h1, h2⟩ := solo_stuck hQ hS hE hso th hth hs
+  obtain ⟨th', h1, h2⟩ := solo_stuck hQ hS hE hH hso th hth hs
   simp [noPromises, h1] at hnp
   rw [hnp] at h2
   exact List.prefix_nil.1 h2
@@ -285,6 +309,10 @@ theorem atSite_extSteps {c : Cfg} {i : Nat} {th : TTh} (hth : c.ths[i]? = some t
   rcases hs with ⟨x, f, a, T, ts, e, he⟩ | ⟨x, f, is, a, T, ts, e, he⟩ <;>
     exact extSteps_nil hth (fun _ _ _ _ h => by rw [he] at h; cases h)
 
+/-- (Dev) A thread at a spawn site takes no havoc move. -/
+theorem atSite_havocT (th : TTh) (hs : AtSite th) : ¬ HavocT th.term := by
+  rcases hs with ⟨x, f, a, T, ts, e, he⟩ | ⟨x, f, is, a, T, ts, e, he⟩ <;> rw [he] <;> exact id
+
 /-- Along `Solo i`, a thread at a spawn site keeps its term and its promises only grow. -/
 theorem solo_site {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : Nat} {c c' : Cfg}
     (h : Solo p k arch i c c') : ∀ th, c.ths[i]? = some th → AtSite th →
@@ -294,7 +322,7 @@ theorem solo_site {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : Nat} {c c' 
       rcases h with ⟨x, f, a, T, ts, e, he⟩ | ⟨x, f, is, a, T, ts, e, he⟩
       · exact threadSteps_spawn hth he
       · exact threadSteps_spawnI hth he)
-    (fun _ h _ _ hth => atSite_extSteps hth h) h
+    (fun _ h _ _ hth => atSite_extSteps hth h) atSite_havocT h
 
 /-- **A certified thread at a spawn site has no promises.** -/
 theorem cert_site {p : Prog} {k : Promises.Knobs} {arch : Arch} {c : Cfg} {i : Nat} {th : TTh}
@@ -304,7 +332,7 @@ theorem cert_site {p : Prog} {k : Promises.Knobs} {arch : Arch} {c : Cfg} {i : N
       rcases h with ⟨x, f, a, T, ts, e, he⟩ | ⟨x, f, is, a, T, ts, e, he⟩
       · exact threadSteps_spawn hth he
       · exact threadSteps_spawnI hth he)
-    (fun _ h _ _ hth => atSite_extSteps hth h) hth hs hc
+    (fun _ h _ _ hth => atSite_extSteps hth h) atSite_havocT hth hs hc
 
 /-- The run invariant: every thread at a spawn site has no promises. -/
 def SiteNoProm (c : Cfg) : Prop := ∀ (i : Nat) (th : TTh), c.ths[i]? = some th → AtSite th → th.promises = []
@@ -337,40 +365,44 @@ theorem siteNoProm_step {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cf
       by_cases hj : j = i
       · subst hj; exact cert_site hth hs hcert
       · rw [promise_ths_ne a v w hj] at hth; exact h0 j th hth hs
+  | havoc i _ hh hcert =>
+      by_cases hj : j = i
+      · subst hj; exact cert_site hth hs hcert
+      · obtain ⟨-, -, -, -, -, -, hne, -⟩ := hh.st
+        rw [hne j hj] at hth; exact h0 j th hth hs
 
-theorem siteNoProm_spawn {p : Prog} {k : Promises.Knobs} {arch : Arch} {cap : Nat} {c c' : Cfg}
-    (h : Spawn p k arch cap c c') (h0 : SiteNoProm c) : SiteNoProm c' := by
+theorem siteNoProm_spawn {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg}
+    (h : TrustedStep p k arch c c') (h0 : SiteNoProm c) : SiteNoProm c' := by
   intro j th' hth hs
-  cases h with
-  | mk i x f a T ts e th rt ws h1 _ h3 _ _ =>
-      have hi : i < c.ths.size := by
-        rcases Nat.lt_or_ge i c.ths.size with h | h
-        · exact h
-        · simp [Array.getElem?_eq_none h] at h1
-      simp only [spawnCfg, spawnT, Array.getElem?_push, Array.set!, Array.getElem?_setIfInBounds] at hth
-      split at hth
-      · cases hth; rfl
-      · split at hth
-        · cases hth; simpa [spawnPar, spawnS, withS, fenceS, stOf] using h3
-        · exact h0 j th' (by simpa using hth) hs
-  | mkI i x f is a T ts e th d rt ws h1 _ h3 _ _ _ =>
-      have hi : i < c.ths.size := by
-        rcases Nat.lt_or_ge i c.ths.size with h | h
-        · exact h
-        · simp [Array.getElem?_eq_none h] at h1
-      simp only [spawnT, Array.getElem?_push, Array.set!, Array.getElem?_setIfInBounds] at hth
-      split at hth
-      · cases hth; rfl
-      · split at hth
-        · cases hth; simpa [spawnPar, spawnS, withS, fenceS, stOf] using h3
-        · exact h0 j th' (by simpa using hth) hs
+  rcases TrustedStep.elim h with ⟨i, x, f, a, T, ts, e, th, rt, ws, h1, _, h3, _, _, rfl⟩ |
+      ⟨i, x, f, is, a, T, ts, e, th, d, rt, ws, h1, _, h3, _, _, _, rfl⟩
+  · have hi : i < c.ths.size := by
+      rcases Nat.lt_or_ge i c.ths.size with h | h
+      · exact h
+      · simp [Array.getElem?_eq_none h] at h1
+    simp only [spawnCfg, spawnT, Array.getElem?_push, Array.set!, Array.getElem?_setIfInBounds] at hth
+    split at hth
+    · cases hth; rfl
+    · split at hth
+      · cases hth; simpa [spawnPar, spawnS, withS, fenceS, stOf] using h3
+      · exact h0 j th' (by simpa using hth) hs
+  · have hi : i < c.ths.size := by
+      rcases Nat.lt_or_ge i c.ths.size with h | h
+      · exact h
+      · simp [Array.getElem?_eq_none h] at h1
+    simp only [spawnT, Array.getElem?_push, Array.set!, Array.getElem?_setIfInBounds] at hth
+    split at hth
+    · cases hth; rfl
+    · split at hth
+      · cases hth; simpa [spawnPar, spawnS, withS, fenceS, stOf] using h3
+      · exact h0 j th' (by simpa using hth) hs
 
 /-- **`site_noProm`**: from a start where every thread at a spawn site has no promises
 (e.g. no thread has any), every reachable thread at a spawn site has none. -/
-theorem site_noProm {p : Prog} {k : Promises.Knobs} {arch : Arch} {cap : Nat} {c0 c : Cfg}
-    (hr : StepsX p k arch cap c0 c) (h0 : SiteNoProm c0) {i : Nat} {th : TTh}
+theorem site_noProm {p : Prog} {k : Promises.Knobs} {arch : Arch} {c0 c : Cfg}
+    (hr : StepsX p k arch c0 c) (h0 : SiteNoProm c0) {i : Nat} {th : TTh}
     (hth : c.ths[i]? = some th) {x f : String} {a : At} {T : Ty} {ts : List Ty} {e : Expr}
-    (he : th.term = .let_ x (.spawn f a T ts) e) : th.promises = [] :=
+    (he : th.term = .let_ x (.tcall .spawn f [] a T ts) e) : th.promises = [] :=
   have h : SiteNoProm c :=
     stepsX_pres (P := SiteNoProm) (fun _ _ h => siteNoProm_step h) (fun _ _ h => siteNoProm_spawn h) hr h0
   h i th hth (.inl ⟨x, f, a, T, ts, e, he⟩)
@@ -389,7 +421,7 @@ end TermSpawnStep
 #print axioms TermSpawnStep.StepsX.ofSpawn
 #print axioms TermSpawnStep.stepsG_pres
 #print axioms TermSpawnStep.stepsX_pres
-#print axioms TermSpawnStep.Spawn.elim
+#print axioms TermSpawnStep.TrustedStep.elim
 #print axioms TermSpawnStep.substTs_tb
 #print axioms TermSpawnStep.close_tb0
 #print axioms TermSpawnStep.tstep_spawn

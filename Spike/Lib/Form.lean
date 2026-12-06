@@ -535,7 +535,7 @@ theorem sstep_sound {p : Prog} {c : Ctl} {s s' : SEnv} {t' : Expr} (h : SRep lbl
       refine ⟨_, localStep_asLanes (n := n) rfl rfl (by simp [TermRun.numOf, TermRun.cst, Promises.TVal.mk0]),
         h.bind _ _ ⟨⟨n, ?_, ?_⟩, trivial⟩⟩
       · rw [hval]; simp [Nat.mod_eq_of_lt hn]
-      · simp [TermRun.cst, Promises.TVal.mk0, ValRep, TermRun.W64, Nat.mod_eq_of_lt hn, hn]
+      · simp [TermRun.cst, Promises.TVal.mk0, ValRep, Scc.Sem.ValRepT, TermRun.W64, Nat.mod_eq_of_lt hn, hn]
     · cases hs
   · split at hs
     · rename_i u v pls ha
@@ -581,7 +581,8 @@ and operands) over the variables listed. -/
 (the prefix it takes, and the rest); `none` off the layout fragment. -/
 def grp : Ty → List Operand → Option (List WordPl × List Operand)
   | .unit, os | .void, os => some ([], os)
-  | .int, o :: os | .intS _, o :: os | .fix _ _, o :: os | .lanes _ _, o :: os | .ptr _ _, o :: os =>
+  | .int, o :: os | .intS _, o :: os | .fix _ _, o :: os | .lanes _ _, o :: os | .ptr _ _, o :: os
+  | .opq _, o :: os =>
       some ([.one o], os)
   | .loc _ _, b :: off :: os => some ([.loc b off], os)
   | .prod a b, os => do
@@ -618,6 +619,141 @@ def NodeJ (lbl : WeakMem.AllocLabel → Option Nat) (rs : Scc.IR.Reg → Option 
     (sl : Int → BitVec 64) (c : Ctl) : Prop :=
   c.term = t ∧ c.hold = none ∧ SRep lbl (opdVal rs sl) s c.env
 
+/-! ## The IR-valuation ghost
+
+The node invariant splits into an ISA-free part over an IR valuation `ι`
+(`NodeI`: operands valued by `irVal ι`) and a per-ISA location relation
+`LocOk loc ι σ` (every valued register at its location in the slot file
+`σ`). `NodeJ` is `NodeI` at the slot valuation `slotVal rs sl`
+(`nodeJ_iff_slot`), and `NodeI` at any valuation the slots agree with
+(`nodeJ_iff`); `locOk_iff` is `LocOk` in `opdVal` form. -/
+
+/-- **An operand's value under an IR valuation** `ι`: an immediate, or the
+register's value (ISA-free). -/
+def irVal (ι : Scc.IR.Reg → Option Nat) : Operand → Option Nat
+  | .imm v => some v.toNat
+  | .reg r => ι r
+
+/-- **The IR valuation of a slot file** `σ` through the location map `loc`. -/
+def slotVal (loc : Scc.IR.Reg → Option Int) (σ : Int → BitVec 64) : Scc.IR.Reg → Option Nat :=
+  fun r => (loc r).map fun k => (σ k).toNat
+
+/-- **The location relation**: every register `ι` values sits at its
+location in the slot file `σ`, at that value. -/
+def LocOk (loc : Scc.IR.Reg → Option Int) (ι : Scc.IR.Reg → Option Nat) (σ : Int → BitVec 64) : Prop :=
+  ∀ r v, ι r = some v → ∃ k, loc r = some k ∧ (σ k).toNat = v
+
+/-- **The ISA-free invariant at a node**: the source is at term `t` with no
+hold, and the symbolic environment `s` represents its environment with
+operands valued by the IR valuation `ι`. -/
+def NodeI (lbl : WeakMem.AllocLabel → Option Nat) (t : Expr) (s : SEnv) (ι : Scc.IR.Reg → Option Nat)
+    (c : Ctl) : Prop :=
+  c.term = t ∧ c.hold = none ∧ SRep lbl (irVal ι) s c.env
+
+theorem irVal_imm (ι : Scc.IR.Reg → Option Nat) (n : UInt64) : irVal ι (.imm n) = some n.toNat := rfl
+
+theorem irVal_slotVal_apply (rs : Scc.IR.Reg → Option Int) (sl : Int → BitVec 64) (o : Operand) :
+    irVal (slotVal rs sl) o = opdVal rs sl o := by
+  cases o <;> rfl
+
+/-- **The slot valuation's operand values are `opdVal`'s.** -/
+theorem irVal_slotVal (rs : Scc.IR.Reg → Option Int) (sl : Int → BitVec 64) :
+    irVal (slotVal rs sl) = opdVal rs sl :=
+  funext (irVal_slotVal_apply rs sl)
+
+/-- **The slot valuation is at its locations.** -/
+theorem locOk_slotVal (rs : Scc.IR.Reg → Option Int) (sl : Int → BitVec 64) : LocOk rs (slotVal rs sl) sl := by
+  intro r v h
+  simp only [slotVal, Option.map_eq_some_iff] at h
+  obtain ⟨k, hk, rfl⟩ := h
+  exact ⟨k, hk, rfl⟩
+
+/-- **The compatibility lemma**: `LocOk` in `opdVal` form, every operand
+value of `ι` the slot file's. -/
+theorem locOk_iff {rs : Scc.IR.Reg → Option Int} {ι : Scc.IR.Reg → Option Nat} {sl : Int → BitVec 64} :
+    LocOk rs ι sl ↔ ∀ o v, irVal ι o = some v → opdVal rs sl o = some v := by
+  constructor
+  · intro h o v ho
+    cases o with
+    | imm n => exact ho
+    | reg r =>
+      obtain ⟨k, hk, hv⟩ := h r v ho
+      simp [opdVal, hk, hv]
+  · intro h r v hr
+    have h' := h (.reg r) v hr
+    simp only [opdVal, Option.map_eq_some_iff] at h'
+    obtain ⟨k, hk, hv⟩ := h'
+    exact ⟨k, hk, hv⟩
+
+/-- **Words at their placements, under larger operand values**: the
+relation only reads values that are defined. -/
+theorem WordsRep.mono_val {val val' : Operand → Option Nat} (hv : ∀ o v, val o = some v → val' o = some v)
+    {ws : List TermRun.Word} {pls : List WordPl} (h : WordsRep lbl val ws pls) : WordsRep lbl val' ws pls := by
+  induction ws generalizing pls with
+  | nil => cases pls <;> simp_all [WordsRep]
+  | cons w ws ih =>
+    cases pls with
+    | nil => simp [WordsRep] at h
+    | cons pl pls =>
+      refine ⟨?_, ih h.2⟩
+      cases pl with
+      | one o =>
+        obtain ⟨v, hv1, hv2⟩ := h.1
+        exact ⟨v, hv _ _ hv1, hv2⟩
+      | loc b off =>
+        obtain ⟨vb, vo, hb, ho, hr⟩ := h.1
+        exact ⟨vb, vo, hv _ _ hb, hv _ _ ho, hr⟩
+
+/-- **The environment relation, under larger operand values.** -/
+theorem SRep.mono_val {val val' : Operand → Option Nat} (hv : ∀ o v, val o = some v → val' o = some v)
+    {s : SEnv} {env : TermRun.Env} (h : SRep lbl val s env) : SRep lbl val' s env := by
+  intro x t pls hx
+  obtain ⟨ws, hl, hr⟩ := h x t pls hx
+  exact ⟨ws, hl, hr.mono_val hv⟩
+
+/-- **`NodeJ` is `NodeI` at the slot valuation.** -/
+theorem nodeJ_iff_slot {lbl : WeakMem.AllocLabel → Option Nat} {rs : Scc.IR.Reg → Option Int} {t : Expr}
+    {s : SEnv} {sl : Int → BitVec 64} {c : Ctl} : NodeJ lbl rs t s sl c ↔ NodeI lbl t s (slotVal rs sl) c :=
+  ⟨fun ⟨ht, hc, hs⟩ => ⟨ht, hc, hs.mono_val fun o _ h => (irVal_slotVal_apply rs sl o).trans h⟩,
+    fun ⟨ht, hc, hs⟩ => ⟨ht, hc, hs.mono_val fun o _ h => (irVal_slotVal_apply rs sl o).symm.trans h⟩⟩
+
+/-- **The split**: `NodeJ` is `NodeI` at a valuation whose registers are at
+their slots (`LocOk`). -/
+theorem nodeJ_iff {lbl : WeakMem.AllocLabel → Option Nat} {rs : Scc.IR.Reg → Option Int} {t : Expr}
+    {s : SEnv} {sl : Int → BitVec 64} {c : Ctl} :
+    NodeJ lbl rs t s sl c ↔ ∃ ι, NodeI lbl t s ι c ∧ LocOk rs ι sl := by
+  constructor
+  · intro h
+    exact ⟨_, nodeJ_iff_slot.mp h, locOk_slotVal rs sl⟩
+  · rintro ⟨ι, ⟨ht, hc, hs⟩, hl⟩
+    exact ⟨ht, hc, hs.mono_val (locOk_iff.mp hl)⟩
+
+/-- **An edge through code-free forms, ISA-free**: `k` symbolic steps from
+the node's term reach `t'`; the target node's environment `s₂` keeps
+bindings of the reached one, and the new valuation `ι'` agrees with `ι` on
+the operands of `s₂`. -/
+theorem NodeI.run {lbl : WeakMem.AllocLabel → Option Nat} {p : Prog} {t t' : Expr} {s s₁ s₂ : SEnv}
+    {ι ι' : Scc.IR.Reg → Option Nat} {c : Ctl} (h : NodeI lbl t s ι c) (k : Nat)
+    (hr : srun k s t = some (t', s₁)) (hsub : ∀ b ∈ s₂, lookupS s₁ b.1 = some b.2)
+    (hι : ∀ b ∈ s₂, ∀ pl ∈ b.2.2, ∀ o ∈ pl.opds, irVal ι' o = irVal ι o) :
+    ∃ c', LocalRun p c c' ∧ NodeI lbl t' s₂ ι' c' := by
+  obtain ⟨ht, hc, hs⟩ := h
+  rw [← ht] at hr
+  obtain ⟨env', hl, hr'⟩ := srun_sound (p := p) (irVal_imm ι) k hc hs hr
+  exact ⟨_, hl, rfl, rfl, (hr'.sub hsub).congr hι⟩
+
+/-- **A node's ISA-free invariant after one local step that binds `x`**
+(its words at the placements `pls`, valued by the new valuation `ι'`), `ι'`
+agreeing with `ι` on the other bindings' operands. -/
+theorem NodeI.step {lbl : WeakMem.AllocLabel → Option Nat} {p : Prog} {t e : Expr} {s : SEnv}
+    {ι ι' : Scc.IR.Reg → Option Nat} {c : Ctl} {x : String} {ty : Ty} {ws : List TermRun.Word}
+    {pls : List WordPl} (h : NodeI lbl t s ι c) (hst : LocalStep p c ⟨e, (x, ty, ws) :: c.env, none⟩)
+    (hw : WordsRep lbl (irVal ι') ws pls)
+    (hι : ∀ b ∈ s, ∀ pl ∈ b.2.2, ∀ o ∈ pl.opds, irVal ι' o = irVal ι o) :
+    LocalRun p c ⟨e, (x, ty, ws) :: c.env, none⟩ ∧
+      NodeI lbl e ((x, ty, pls) :: s) ι' ⟨e, (x, ty, ws) :: c.env, none⟩ :=
+  ⟨.single hst, rfl, rfl, (h.2.2.congr hι).bind x ty hw⟩
+
 /-- **An edge through code-free forms**: `k` symbolic steps from the node's
 term reach `t'`; the target node's environment `s₂` keeps bindings of the
 reached one, and the block leaves the operands of `s₂` unchanged. Then the
@@ -627,10 +763,9 @@ theorem NodeJ.run {lbl : WeakMem.AllocLabel → Option Nat} {rs : Scc.IR.Reg →
     (hr : srun k s t = some (t', s₁)) (hsub : ∀ b ∈ s₂, lookupS s₁ b.1 = some b.2)
     (hsl : ∀ b ∈ s₂, ∀ pl ∈ b.2.2, ∀ o ∈ pl.opds, opdVal rs sl' o = opdVal rs sl o) :
     ∃ c', LocalRun p c c' ∧ NodeJ lbl rs t' s₂ sl' c' := by
-  obtain ⟨ht, hc, hs⟩ := h
-  rw [← ht] at hr
-  obtain ⟨env', hl, hr'⟩ := srun_sound (p := p) (opdVal_imm rs sl) k hc hs hr
-  exact ⟨_, hl, rfl, rfl, (hr'.sub hsub).congr hsl⟩
+  obtain ⟨c', hl, hj⟩ := NodeI.run (p := p) (ι' := slotVal rs sl') (nodeJ_iff_slot.mp h) k hr hsub
+    (fun b hb pl hp o ho => by simp only [irVal_slotVal_apply]; exact hsl b hb pl hp o ho)
+  exact ⟨c', hl, nodeJ_iff_slot.mpr hj⟩
 
 /-- **A node's invariant after one local step that binds `x`** (a form that
 emits code: its words at the placements `pls`, valued in the new slot file
@@ -642,7 +777,10 @@ theorem NodeJ.step {lbl : WeakMem.AllocLabel → Option Nat} {rs : Scc.IR.Reg �
     (hsl : ∀ b ∈ s, ∀ pl ∈ b.2.2, ∀ o ∈ pl.opds, opdVal rs sl' o = opdVal rs sl o) :
     LocalRun p c ⟨e, (x, ty, ws) :: c.env, none⟩ ∧
       NodeJ lbl rs e ((x, ty, pls) :: s) sl' ⟨e, (x, ty, ws) :: c.env, none⟩ :=
-  ⟨.single hst, rfl, rfl, (h.2.2.congr hsl).bind x ty hw⟩
+  let ⟨hl, hj⟩ := NodeI.step (ι' := slotVal rs sl') (nodeJ_iff_slot.mp h) hst
+    (hw.mono_val fun o _ h => (irVal_slotVal_apply rs sl' o).trans h)
+    (fun b hb pl hp o ho => by simp only [irVal_slotVal_apply]; exact hsl b hb pl hp o ho)
+  ⟨hl, nodeJ_iff_slot.mpr hj⟩
 
 /-! ## Tests: the code-free edges of `hello1.w` -/
 

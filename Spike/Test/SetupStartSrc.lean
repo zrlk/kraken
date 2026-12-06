@@ -62,12 +62,12 @@ def toyProg : Prog := [rodataD, mainD]
 #guard (Scc.Frontend.entryOf "" toyProg).toOption.map (·.arg) == some Scc.Frontend.EntryArg.setupTid
 
 /-- The single-thread parameters with the start before the setup. -/
-def toyP (arch : WeakMem.Arch) : SrcParams := { arch, cap := 1, init := setupInit 1 }
+def toyP (arch : WeakMem.Arch) : SrcParams := { arch, cap := 1, init := setupInit (labelBase toyProg) }
 
 /-- The stand-in word used in the run (any word works). -/
 def meW : Word := cst (.num 0)
 
-def s0 : Cfg := setupStart 1 meW
+def s0 : Cfg := setupStart meW (labelBase toyProg)
 
 /-- The configurations along the run, as computed by `threadSteps`. -/
 def nexts (arch : WeakMem.Arch) (s : Cfg) : Cfg :=

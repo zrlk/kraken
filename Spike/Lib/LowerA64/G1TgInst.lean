@@ -185,28 +185,48 @@ theorem inst_itemOk (c : FnCtx) (k : Nat) (i : Scc.IR.Inst) {code : List Item} (
   | load o w d a =>
     cases o <;> simp only [FnCtx.inst] at h
     · obtain ⟨l1, h1, h⟩ := ok_bind h
-      obtain ⟨body, hb, h⟩ := ok_bind h
-      obtain ⟨l3, h3, h⟩ := ok_bind h
-      ok_fin h
-      simp only [pure, Except.pure, Except.ok.injEq] at hb
-      subst hb
-      exact ((AllOk.ofPlain (getReg_plain h1)).append (AllOk.ofPlain (plainLoad_plain _ _))).append
-        (AllOk.ofPlain (setReg_plain h3))
+      split at h
+      · -- a device register: the plain load, then `dsb ld`
+        obtain ⟨body, hb, h⟩ := ok_bind h
+        obtain ⟨l3, h3, h⟩ := ok_bind h
+        ok_fin h
+        simp only [pure, Except.pure, Except.ok.injEq] at hb
+        subst hb
+        exact ((AllOk.ofPlain (getReg_plain h1)).append ((AllOk.ofPlain (plainLoad_plain _ _)).append
+          (.cons (.ins _ _ _) .nil))).append (AllOk.ofPlain (setReg_plain h3))
+      · obtain ⟨body, hb, h⟩ := ok_bind h
+        obtain ⟨l3, h3, h⟩ := ok_bind h
+        ok_fin h
+        simp only [pure, Except.pure, Except.ok.injEq] at hb
+        subst hb
+        exact ((AllOk.ofPlain (getReg_plain h1)).append (AllOk.ofPlain (plainLoad_plain _ _))).append
+          (AllOk.ofPlain (setReg_plain h3))
     · obtain ⟨l1, h1, h⟩ := ok_bind h
-      obtain ⟨body, hb, h⟩ := ok_bind h
-      obtain ⟨l3, h3, h⟩ := ok_bind h
-      ok_fin h
-      simp only [pure, Except.pure, Except.ok.injEq] at hb
-      subst hb
-      exact ((AllOk.ofPlain (getReg_plain h1)).append ((AllOk.ite .nil (AllOk.ofPlain (addImm_plain _ _ _))).append
-        (.cons (.ins _ _ _) .nil))).append (AllOk.ofPlain (setReg_plain h3))
+      split at h
+      · -- a device register: the plain load, then `dmb ld`
+        obtain ⟨body, hb, h⟩ := ok_bind h
+        obtain ⟨l3, h3, h⟩ := ok_bind h
+        ok_fin h
+        simp only [pure, Except.pure, Except.ok.injEq] at hb
+        subst hb
+        exact ((AllOk.ofPlain (getReg_plain h1)).append ((AllOk.ofPlain (plainLoad_plain _ _)).append
+          (.cons (.ins _ _ _) .nil))).append (AllOk.ofPlain (setReg_plain h3))
+      · obtain ⟨body, hb, h⟩ := ok_bind h
+        obtain ⟨l3, h3, h⟩ := ok_bind h
+        ok_fin h
+        simp only [pure, Except.pure, Except.ok.injEq] at hb
+        subst hb
+        -- `ldar` of its width, then `dmb ld` through a cell register
+        exact ((AllOk.ofPlain (getReg_plain h1)).append
+          (((AllOk.ite .nil (AllOk.ofPlain (addImm_plain _ _ _))).append (.cons (.ins _ _ _) .nil)).append
+            (AllOk.ite (.cons (.ins _ _ _) .nil) .nil))).append (AllOk.ofPlain (setReg_plain h3))
     · obtain ⟨l1, h1, h⟩ := ok_bind h
       obtain ⟨body, hb, -⟩ := ok_bind h
       cases hb
   | store o w a v =>
     cases o with
     | plain =>
-      simp only [FnCtx.inst, pure_bind] at h
+      simp only [FnCtx.inst, pure_bind, Bool.false_and, Bool.false_eq_true, ↓reduceIte] at h
       obtain ⟨l1, h1, h⟩ := ok_bind h
       cases w <;> (try simp only at h)
       all_goals first
@@ -217,20 +237,33 @@ theorem inst_itemOk (c : FnCtx) (k : Nat) (i : Scc.IR.Inst) {code : List Item} (
         | (obtain ⟨l2, h2, h⟩ := ok_bind h
            ok_fin h
            exact ((AllOk.ofPlain (getOp_plain h1)).append (AllOk.ofPlain (getAddr_plain h2))).append
-             (AllOk.ofPlain (subWordStoreDyn_plain _ _)))
+             (AllOk.ofPlain (narrowStore_plain _ _ _ _)))
     | rel =>
-      simp only [FnCtx.inst, pure_bind] at h
+      simp only [FnCtx.inst, pure_bind, Bool.true_and] at h
       obtain ⟨l1, h1, h⟩ := ok_bind h
+      split at h
+      · -- a device register: `dmb sy`, then the plain store of its width
+        cases w <;> (try simp only at h)
+        all_goals first
+          | (obtain ⟨l2, h2, h⟩ := ok_bind h
+             ok_fin h
+             exact ((((AllOk.cons (.ins _ _ _) .nil).append (AllOk.ofPlain (getOp_plain h1))).append
+               (AllOk.ofPlain (getReg_plain h2))).append (AllOk.ofPlain (strOff_plain _ _ _ _))))
+          | (obtain ⟨l2, h2, h⟩ := ok_bind h
+             ok_fin h
+             exact ((((AllOk.cons (.ins _ _ _) .nil).append (AllOk.ofPlain (getOp_plain h1))).append
+               (AllOk.ofPlain (getAddr_plain h2))).append (AllOk.ofPlain (narrowStore_plain _ _ _ _))))
+      -- otherwise `dmb sy` through a cell register (`fence`), then the release store of its width
       cases w <;> (try simp only at h)
       all_goals first
         | (obtain ⟨l2, h2, h⟩ := ok_bind h
            ok_fin h
-           exact ((AllOk.ofPlain (getOp_plain h1)).append (AllOk.ofPlain (getAddr_plain h2))).append
-             (.cons (.ins _ _ _) .nil))
+           exact (((AllOk.ite (.cons (.ins _ _ _) .nil) .nil).append (AllOk.ofPlain (getOp_plain h1))).append
+             (AllOk.ofPlain (getAddr_plain h2))).append (.cons (.ins _ _ _) .nil))
         | (obtain ⟨l2, h2, h⟩ := ok_bind h
            ok_fin h
-           exact ((AllOk.ofPlain (getOp_plain h1)).append (AllOk.ofPlain (getAddr_plain h2))).append
-             (AllOk.ofPlain (subWordStoreDyn_plain _ _)))
+           exact (((AllOk.ite (.cons (.ins _ _ _) .nil) .nil).append (AllOk.ofPlain (getOp_plain h1))).append
+             (AllOk.ofPlain (getAddr_plain h2))).append (AllOk.ofPlain (narrowStore_plain _ _ _ _)))
     | acq =>
       simp only [FnCtx.inst] at h
       obtain ⟨l1, h1, h⟩ := ok_bind h
@@ -242,6 +275,16 @@ theorem inst_itemOk (c : FnCtx) (k : Nat) (i : Scc.IR.Inst) {code : List Item} (
       ok_fin h <;>
       exact (((AllOk.ofPlain (getOp_plain h1)).append (AllOk.ofPlain (getAddr_plain h2))).append
         (.cons (.ins _ _ _) .nil)).append (AllOk.ofPlain (setReg_plain h3))
+  | cas d a e n =>
+    simp only [FnCtx.inst] at h
+    obtain ⟨l1, h1, h⟩ := ok_bind h
+    obtain ⟨l2, h2, h⟩ := ok_bind h
+    obtain ⟨l3, h3, h⟩ := ok_bind h
+    obtain ⟨l4, h4, h⟩ := ok_bind h
+    ok_fin h
+    exact ((((AllOk.ofPlain (getOp_plain h1)).append (AllOk.ofPlain (getOp_plain h2))).append
+      (AllOk.ofPlain (getAddr_plain h3))).append (.cons (.ins _ _ _) .nil)).append
+      (AllOk.ofPlain (setReg_plain h4))
   | fence f =>
     simp only [FnCtx.inst] at h
     ok_fin h

@@ -65,7 +65,7 @@ theorem laneBuf2L (hp : Scc.Lower.Accepted2 p = true) : LaneBuf2StmtL h hp := by
   refine ⟨?_, ?_⟩
   · rw [okPc_imms h] at hI
     exact laneC_w2E hI (printIn_of_placeOKAt h) (abortIn_of_placeOKAt h) (fnCode2OfPMe hp h Λ j d hd).hf
-      (fnCode2OfPMe hp h Λ j d hd).h1 H.hR H.hR8 (by omega) H.hhi H.hl H.hh
+      (fnCode2OfPMe hp h Λ j d hd).hdv (fnCode2OfPMe hp h Λ j d hd).h1 H.hR H.hR8 (by omega) H.hhi H.hl H.hh
       (Spike.Lib.X64.Rt.rS0_sub (Ly)) (Spike.Lib.X64.Rt.fitS_of_sub _ (Spike.Lib.X64.Rt.rS0_sub (Ly))) H.hFO H.hFS
       (Spike.Lib.LowerNode.progNoS_zbad_of_accepted2 hp) (H.hrs d hd) H.hfp
       (lcx := (fnCode2OfPMe hp h Λ j d hd).lcx) (tp := tp) (fun _ _ h' => h') H.hrd

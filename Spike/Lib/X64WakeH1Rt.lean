@@ -29,6 +29,8 @@ import Spike.Lib.X64WakeTcb2CallW
 import Spike.Lib.X64WakeOwnSW
 import Spike.Lib.X64WakeOAb
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.WakePh.H1Rt
 
 open Kraken Kraken.Promising Kraken.Promising.X64
@@ -53,7 +55,7 @@ local notation "Ly" => RuntimeLayout.ofPlaceWX hp i
 
 set_option hygiene false in
 /-- `h1`'s memory side at no frames. -/
-local notation "ms1" => Spike.Lib.X64.WakeH1Inv.ms1W asm hp i E cT ls0 l b n []
+local notation "ms1" => Spike.Lib.X64.WakeH1Inv.ms1W lbs asm hp i E cT ls0 l b n []
 
 /-- The phases at the reserve's counter add (`4199477`): free, and before
 `scc_rt_nthreads`' add. -/
@@ -83,9 +85,9 @@ theorem rt_W (hstat : Λ0.static = fun _ => none)
   · cases hl'; rw [ite_eq_left ‹_›] at hc
     simp only [Scc.Sem.Range.contains, Scc.Sem.Range.Disjoint] at hx hc hdh' hph'
     rw [hh, hn] at hland; omega
-  · obtain ⟨rfl, -⟩ := Spike.Lib.X64WakeLoadT.l0T_some hstat hl'
+  · obtain ⟨hlT0, -⟩ := Spike.Lib.X64WakeLoadT.l0T_some hstat hl'
     rw [ite_eq_right ‹_›] at hc
-    simp [Spike.Lib.X64WakeLoadT.ls0T, Spike.Lib.X64ConsumerA.updN, Scc.Sem.Range.contains] at hc
+    simp [hlT0, Spike.Lib.X64WakeLoadT.ls0T, Spike.Lib.X64ConsumerA.updN, Scc.Sem.Range.contains] at hc
     omega
 
 /-- **A runtime store's word at `ms1`** (`Ret0.StOk`): in `.data` or

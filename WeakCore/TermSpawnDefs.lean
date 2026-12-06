@@ -87,8 +87,10 @@ def spawnS (cs : Cfg) (res : List Word) (kids : List Kid) : Cfg :=
     { mem := cs.mem
       pairs := cs.pairs
       ths := (kids.map (kidTh th.vs res)).toArray
-      lbase := cs.lbase + cs.n * th.nalloc
-      boxFence := cs.boxFence }
+      lbase := freshLabel cs.lbase cs.n 0 th.nalloc
+      boxFence := cs.boxFence
+      devLo := cs.devLo
+      nDev := cs.nDev }
 
 /-- Constants `vals` are a resource-free laid-out value of `t` (as `TermInit.entryOK_of`'s `hv`, `hlay`). -/
 def ConstVal (p : Prog) (t : Ty) (vals : List WeakMem.Val) : Prop :=

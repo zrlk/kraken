@@ -4,13 +4,13 @@
 
 `PreR.hcm` asks, at main's `clone`, `%r12` (`c`'s cell) in the heap region
 and `%rbx` (main's `ThreadId` word) at main's TCB word `tcbM L`. At the
-clone, `ClonePre` places `c`'s label at `%r12` and `mainTidLbl 2` at `%rbx`
+clone, `ClonePre` places `c`'s label at `%r12` and `mainTidLbl lbs` at `%rbx`
 under `R1`'s placement `lbl`, which `I2` makes `upd L0 l b` for a fresh `l`
 the arena lands at `b` with `n` bytes (`inv0` never reaches the clone):
 
 - `%r12`: `c` is `l` (`hcl_c`), so `%r12 = b`, in the arena (`AllocLand`,
   `n = lsize l > 0`), in the heap (`har`);
-- `%rbx`: `mainTidLbl 2` is not the fresh `l` (`L0` places it, `hme`), so
+- `%rbx`: `mainTidLbl lbs` is not the fresh `l` (`L0` places it, `hme`), so
   `%rbx = tcb0 Λ = pinned.lo + 8`, `tcbM L` as a number
   (`PlaceWX.pinA_toNat_ofPlaceWX`).
 
@@ -45,6 +45,8 @@ import Spike.Lib.X64PlaceWRt
 import Spike.Lib.Rt.X64ArenaOfPlaceW
 import Spike.Lib.X64WakeH1Inv
 import Spike.Lib.X64WakeX0
+
+variable {lbs : Nat}
 
 namespace Spike.Lib.X64WakeHPreC
 
@@ -85,13 +87,13 @@ theorem hcm_of {D : X64WakeO.OData}
     (hcl_c : ∀ l b n s (c : Ctl) fs, D.inv1 l b n s c fs → pcOf s = clonePc (Ly) →
       TermRun.evalAt c.env (.var "c") = some (.ptr .pub .int, [TermRun.cst (.loc ⟨l, 0⟩ 0)]))
     /- `L0` places main's `ThreadId` label at `tcb0` -/
-    (hme : D.L0 (mainTidLbl 2) = some (tcb0 (Ly).Λ))
+    (hme : D.L0 (mainTidLbl lbs) = some (tcb0 (Ly).Λ))
     /- the arena's cells are in the heap region -/
     (har : (Ly).Λ.heap.lo ≤ D.ar.heap ∧ D.ar.heap + 16 * D.ar.cells ≤ (Ly).Λ.heap.lo + (Ly).Λ.heap.size)
     {X : State → Prop} {lbl : Lbl} {lsize : Lsize} {d : Cfg} {s : TermRun.Cfg} {th : Thread isa}
     {th0 : TermRun.TTh} {hd : Option (Nat × TermRun.Word)}
     (hI : I2 D.ar D.L0 D.ls0 D.inv0 D.inv1 lbl lsize th.st ⟨th0.term, th0.env, hd⟩ th0.stack)
-    (hcl : ClonePre (Ly).Λ D.r0 (r1Of (Ly).lab) X lbl d s) (hth : d.1.threads = #[th]) (hs : s.ths = #[th0])
+    (hcl : ClonePre lbs (Ly).Λ D.r0 (r1Of (Ly).lab) X lbl d s) (hth : d.1.threads = #[th]) (hs : s.ths = #[th0])
     (hX : ∀ st, X st → st.exe = (Ly).exe)
     (hin : ∀ l, TermRun.evalAt th0.env (.var "c") = some (.ptr .pub .int, [TermRun.cst (.loc ⟨l, 0⟩ 0)]) →
       0 < lsize l) :
@@ -115,10 +117,10 @@ theorem hcm_of {D : X64WakeO.OData}
   subst hll
   have hn := hin l hc
   simp only [Spike.Lib.X64ConsumerA.updN, ite_true] at hn
-  obtain ⟨-, x, hx, hxe⟩ := hvc
+  obtain ⟨-, x, hx, hxe⟩ := Scc.Sem.RefRep.exact_iff.mp hvc
   simp only [wordAddr, Spike.Lib.X64ConsumerA.upd, ite_true, Option.map_some, Option.some.injEq] at hx
-  obtain ⟨-, y, hy, hye⟩ := hvm
-  have hne : mainTidLbl 2 ≠ l := fun h => by rw [← h, hme] at hl'; cases hl'
+  obtain ⟨-, y, hy, hye⟩ := Scc.Sem.RefRep.exact_iff.mp hvm
+  have hne : mainTidLbl lbs ≠ l := fun h => by rw [← h, hme] at hl'; cases hl'
   simp only [wordAddr, Spike.Lib.X64ConsumerA.upd, hne, ite_false, hme, Option.map_some, Option.some.injEq] at hy
   obtain ⟨hb1, hb2, -⟩ := hb
   refine ⟨?_, ?_⟩
@@ -140,16 +142,16 @@ theorem hpre_ofC {asm : Asm} {E : Entry} {arch : WeakMem.Arch} {R1 : Cfg → Ter
       R1 d s → d.1.threads = #[th] → s.ths = #[th0] →
       I2 D.ar D.L0 D.ls0 D.inv0 D.inv1 lbl lsize th.st ⟨th0.term, th0.env, hd⟩ th0.stack →
       TermRun.evalAt th0.env (.var "c") = some (.ptr .pub .int, [TermRun.cst (.loc ⟨l, 0⟩ 0)]) →
-      Inv1 (Ly).Λ lbl lsize ts th d.1.mem s.mem → ∀ X, ClonePre (Ly).Λ D.r0 (r1Of (Ly).lab) X lbl d s →
+      Inv1 (Ly).Λ lbl lsize ts th d.1.mem s.mem → ∀ X, ClonePre lbs (Ly).Λ D.r0 (r1Of (Ly).lab) X lbl d s →
       MemInv D.G d.1.mem → MemInv (wakeG' hp i (recW T S lbl lsize l pT cw)) d.1.mem)
     /- the clone's facts at `PreJAH`'s witnesses, without `PreR.hcm` -/
     (hCl : ∀ d s th stack tls r (th0 : TermRun.TTh) (lbl : Lbl) (lsize : Lsize) (ts : Nat → Option Nat)
       (hd : Option (Nat × TermRun.Word)),
-      SpawnPrem (QG hp i arch R1 μ M r0 r1) (Ly).Λ asm E 0 d s th stack tls r →
+      SpawnPrem (QG lbs hp i arch R1 μ M r0 r1) (Ly).Λ asm E 0 d s th stack tls r →
       d.1.threads = #[th] → s.ths = #[th0] → th0.σs = [] → th0.promises = [] →
       I2 D.ar D.L0 D.ls0 D.inv0 D.inv1 lbl lsize th.st ⟨th0.term, th0.env, hd⟩ th0.stack →
       HeldOk2 (Ly).Λ D.r0 D.r1 th.st d.2.held → Inv1 (Ly).Λ lbl lsize ts th d.1.mem s.mem →
-      ∃ (X : State → Prop) (q : TcbGG), ClonePre (Ly).Λ D.r0 (r1Of (Ly).lab) X lbl d s ∧
+      ∃ (X : State → Prop) (q : TcbGG), ClonePre lbs (Ly).Λ D.r0 (r1Of (Ly).lab) X lbl d s ∧
         (∀ st, X st → st.exe = (Ly).exe ∧ st.endPc = X64WakeAssemblyR.endR hp i ∧ st.decls = {}) ∧
         (∀ st, X st → st.st.2 = cloneAt (Ly).exe ∧ st.st.1.regs.get64 .r8 = tcbOf (Ly).lab q) ∧
         Q2 q ∧ th0.stack = [] ∧
@@ -158,9 +160,9 @@ theorem hpre_ofC {asm : Asm} {E : Entry} {arch : WeakMem.Arch} {R1 : Cfg → Ter
     (hcl0 : ∀ s c fs, D.inv0 s c fs → pcOf s ≠ clonePc (Ly))
     (hcl_c : ∀ l b n s (c : Ctl) fs, D.inv1 l b n s c fs → pcOf s = clonePc (Ly) →
       TermRun.evalAt c.env (.var "c") = some (.ptr .pub .int, [TermRun.cst (.loc ⟨l, 0⟩ 0)]))
-    (hme : D.L0 (mainTidLbl 2) = some (tcb0 (Ly).Λ))
+    (hme : D.L0 (mainTidLbl lbs) = some (tcb0 (Ly).Λ))
     (har : (Ly).Λ.heap.lo ≤ D.ar.heap ∧ D.ar.heap + 16 * D.ar.cells ≤ (Ly).Λ.heap.lo + (Ly).Λ.heap.size) :
-    HPre hp i asm E arch R1 μ M r0 r1 := by
+    HPre lbs hp i asm E arch R1 μ M r0 r1 := by
   refine X64WakeHPre.hpre_of hp i hR1 hpin2 hr0 hr1 hown hG ?_
   intro d s th stack tls r th0 lbl lsize ts hd hP hth hs hσ hp0 hJ hH hInv1
   obtain ⟨X, q, hcl, hX, hXq, hq, hstk, hin⟩ := hCl d s th stack tls r th0 lbl lsize ts hd hP hth hs hσ hp0 hJ hH hInv1
@@ -170,30 +172,30 @@ theorem hpre_ofC {asm : Asm} {E : Entry} {arch : WeakMem.Arch} {R1 : Cfg → Ter
 /-- **`hme` at `wakeD`**: `L0T` places main's `ThreadId` label at `tcb0`. -/
 theorem hme_W {E : Scc.Sem.Entry} {cT : Loc} {Dt : State → Prop} {ls0 : Lsize} {W0 inv0 : FragS isa}
     {W1 inv1 : WeakMem.AllocLabel → Nat → Nat → FragS isa} :
-    (Spike.Lib.X64.WakeOD.wakeD hp i E cT Dt ls0 W0 inv0 W1 inv1).L0 (mainTidLbl 2) = some (tcb0 (Ly).Λ) := by
+    (Spike.Lib.X64.WakeOD.wakeD lbs hp i E cT Dt ls0 W0 inv0 W1 inv1).L0 (mainTidLbl lbs) = some (tcb0 (Ly).Λ) := by
   simp [Spike.Lib.X64.WakeOD.wakeD, L0T, Spike.Lib.X64ConsumerA.upd]
 
 /-- **`har` at `wakeD`**: `arW`'s cells (`Rt.arOf`: the heap's base,
 `allocCells` cells) are in the heap region (`heapSize_of_placeWX`). -/
 theorem har_W {E : Scc.Sem.Entry} {cT : Loc} {Dt : State → Prop} {ls0 : Lsize} {W0 inv0 : FragS isa}
     {W1 inv1 : WeakMem.AllocLabel → Nat → Nat → FragS isa} :
-    (Ly).Λ.heap.lo ≤ (Spike.Lib.X64.WakeOD.wakeD hp i E cT Dt ls0 W0 inv0 W1 inv1).ar.heap ∧
-      (Spike.Lib.X64.WakeOD.wakeD hp i E cT Dt ls0 W0 inv0 W1 inv1).ar.heap +
-        16 * (Spike.Lib.X64.WakeOD.wakeD hp i E cT Dt ls0 W0 inv0 W1 inv1).ar.cells ≤
+    (Ly).Λ.heap.lo ≤ (Spike.Lib.X64.WakeOD.wakeD lbs hp i E cT Dt ls0 W0 inv0 W1 inv1).ar.heap ∧
+      (Spike.Lib.X64.WakeOD.wakeD lbs hp i E cT Dt ls0 W0 inv0 W1 inv1).ar.heap +
+        16 * (Spike.Lib.X64.WakeOD.wakeD lbs hp i E cT Dt ls0 W0 inv0 W1 inv1).ar.cells ≤
         (Ly).Λ.heap.lo + (Ly).Λ.heap.size := by
   have hs : 16 * Scc.Cert.PlaceOK.allocCells ≤ (Ly).Λ.heap.size :=
     Spike.Lib.X64.Rt.ArenaW.PlaceWX.heapSize_of_placeWX (Spike.Lib.PlaceWX.link i hp)
-  have hh : (Spike.Lib.X64.WakeOD.wakeD hp i E cT Dt ls0 W0 inv0 W1 inv1).ar.heap = (Ly).Λ.heap.lo := rfl
-  have hc : (Spike.Lib.X64.WakeOD.wakeD hp i E cT Dt ls0 W0 inv0 W1 inv1).ar.cells = Scc.Cert.PlaceOK.allocCells := rfl
+  have hh : (Spike.Lib.X64.WakeOD.wakeD lbs hp i E cT Dt ls0 W0 inv0 W1 inv1).ar.heap = (Ly).Λ.heap.lo := rfl
+  have hc : (Spike.Lib.X64.WakeOD.wakeD lbs hp i E cT Dt ls0 W0 inv0 W1 inv1).ar.cells = Scc.Cert.PlaceOK.allocCells := rfl
   rw [hh, hc]; omega
 
 /-- **`hcl_c` at `wakeD` with `h1`'s invariant `inv1W`**: `c` is the box
 (`X64.WakeH1Inv.cl_of`, `X1W`'s clone clause). -/
 theorem hcl_c_W {asm : Asm} {E : Scc.Sem.Entry} {cT : Loc} {Dt : State → Prop} {Ctx : FragS isa}
     {ls0 : Lsize} {W0 inv0 : FragS isa} :
-    ∀ l b n s (c : Ctl) fs, (Spike.Lib.X64.WakeOD.wakeD hp i E cT Dt ls0 W0 inv0
-        (Spike.Lib.X64.WakeOPremW.W1W asm hp i E Dt Ctx ls0)
-        (Spike.Lib.X64.WakeH1Inv.inv1W asm hp i E cT Dt Ctx ls0)).inv1 l b n s c fs → pcOf s = clonePc (Ly) →
+    ∀ l b n s (c : Ctl) fs, (Spike.Lib.X64.WakeOD.wakeD lbs hp i E cT Dt ls0 W0 inv0
+        (Spike.Lib.X64.WakeOPremW.W1W lbs asm hp i E Dt Ctx ls0)
+        (Spike.Lib.X64.WakeH1Inv.inv1W lbs asm hp i E cT Dt Ctx ls0)).inv1 l b n s c fs → pcOf s = clonePc (Ly) →
       TermRun.evalAt c.env (.var "c") = some (.ptr .pub .int, [TermRun.cst (.loc ⟨l, 0⟩ 0)]) :=
   fun l b n => Spike.Lib.X64.WakeH1Inv.cl_of asm hp i E cT Dt Ctx ls0 l b n
 
@@ -203,8 +205,8 @@ theorem hcl_c_W {asm : Asm} {E : Scc.Sem.Entry} {cT : Loc} {Dt : State → Prop}
 theorem hcl0_W {asm : Asm} {E : Scc.Sem.Entry} {Dt : State → Prop} {Ctx : FragS isa} {ls0 : Lsize}
     {frM : TermRun.Frame} {K : State → State → Prop} {ms0 : List TermRun.Frame → MemSide isa}
     {inv0 : FragS isa}
-    (h0 : Spike.Lib.X64ConsumerA.SegInvS (Spike.Lib.X64.WakeOPremW.W0W asm hp i E Dt Ctx ls0 frM) K wakeSrc
-      (L0T (Ly).Λ) ms0 inv0) :
+    (h0 : Spike.Lib.X64ConsumerA.SegInvS (Spike.Lib.X64.WakeOPremW.W0W lbs asm hp i E Dt Ctx ls0 frM) K wakeSrc
+      (L0T lbs (Ly).Λ) ms0 inv0) :
     ∀ s c fs, inv0 s c fs → pcOf s ≠ clonePc (Ly) :=
   Spike.Lib.X64.WakeWf.noClone_of h0
 

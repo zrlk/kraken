@@ -1,5 +1,5 @@
 #!/bin/bash
-# sce [options] root.u|prog.w — the UnElab front end (USER_TEXTS §3).
+# sce [options] root.u|prog.w — the UnElab front end.
 #
 # Runs Sce.lean under `lean` with the native library of a check-promises build (WM_BUILD, default
 # $BUILD or ./build, which must hold Sce.lean's imports' oleans and libwm.so).  The arguments travel in

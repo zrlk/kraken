@@ -71,7 +71,7 @@ theorem stepLoad_latest (arch : WeakMem.Arch) {mem : WeakMem.Memory} (pairs : Li
 is the word address of `sa`. -/
 theorem wordAddr_of_valRep_loc0 {lbl : WeakMem.AllocLabel → Option Nat} {sa : WeakMem.Address} {v : Nat}
     (h : ValRep lbl (.loc sa 0) v) : wordAddr lbl sa = some v := by
-  obtain ⟨-, x, hx, rfl⟩ := h
+  obtain ⟨-, x, hx, rfl⟩ := RefRep.exact_iff.mp h
   simpa using hx
 
 /-- The 8-byte location of a 64-bit address is the word location of its

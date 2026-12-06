@@ -96,3 +96,16 @@ theorem correct_of_parsed (H : Hooks isa) (E : Entry) {S : SrcSem} {Λ : Scc.Sem
     explicit := w.explicit }⟩
 
 end Scc.Sem.X64
+
+namespace Scc.Cert.Link.X64
+
+open Scc.Sem Scc.Sem.X64 Kraken.Promising Kraken.Promising.X64
+
+/-- **The loader's parse of `a`** is the code cells `cells` and the data
+sections `secs` (`cellsOf`, `dataSections`): the trust boundary of a
+generated file, checked there by evaluation (`#guard`). Defined here, with
+the parser, so that it is trusted; `Scc/Cert/LinkX64.lean` uses it. -/
+def parsesTo (a : Asm) (cells : List (Directive × Nat)) (secs : DataSecs) : Bool :=
+  decide (cellsOf a = some cells) && decide (dataSections a.text = some secs)
+
+end Scc.Cert.Link.X64

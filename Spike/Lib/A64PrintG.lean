@@ -4,7 +4,7 @@ state's facts at any instance** (AArch64): `PrintAW`
 (`Spike/Lib/A64PrintA.lean`, the byte-by-byte specification) inside
 `okPc`, no write off a system call, and the state's facts (`SFactsSt`), for
 any executable with `InstOk`, its program holding the routine's code
-(`printIn`, the write block led by the barrier `dmb ish`), passing the phase
+(`printIn`, the write block led by the barrier `dmb sy`), passing the phase
 check `printPhOkF` (`tailPhOk`'s `scc_rt_print` parts,
 `Spike/Lib/A64TailPh.lean`): the twin of `Spike/Lib/A64AllocGSt.lean`'s
 `allocPc`, `allocSt` for the output routine. None of these reads the source

@@ -37,7 +37,7 @@ theorem final_of_virtual_reachK [I.LawfulState] {A : Arch} {states : List I.Stat
 /-- **Theorem 1′ (generic in `G`, `GV`, `K`) over `ReachableK`** (the K-world chain
 payoff; `theorem1IIPure'K` at `fuel := 0`, unfolded): `Theorem1IIPure'` with
 the scope hypothesis and the conclusion over `ReachableK` and `Config.LiveK`. -/
-theorem theorem1IIPure'_reachK {G GV : PrepayGuard I} {K : K2Frame (model I)} (GOK : GuardOK G)
+theorem theorem1IIPure'_reachK [I.NoDev] {G GV : PrepayGuard I} {K : K2Frame (model I)} (GOK : GuardOK G)
     (GVOK : GuardOK GV) (hGV : ∀ A tid ts (t : Thread I) mem, G A tid ts t mem → GV A tid ts t mem)
     (KOK : K2OK (model I) K) [I.LawfulState] (A : Arch)
     (B : Config I → Res → Ghost → Prop) (states : List I.State) (initMem : List (Loc × Val))
@@ -55,7 +55,7 @@ theorem theorem1IIPure'_reachK {G GV : PrepayGuard I} {K : K2Frame (model I)} (G
 /-- **Adequacy from Theorem 1′ (SLR instance) over `ReachableK`** (the K-world chain
 payoff; `final_of_theorem1PureK` at `fuel := 0`, with its `Theorem1IIPureK`
 hypothesis discharged by `theorem1IIPureK`). -/
-theorem final_of_theorem1Pure_reachK [I.LawfulState] {A : Arch}
+theorem final_of_theorem1Pure_reachK [I.LawfulState] [I.NoDev] {A : Arch}
     {states : List I.State} {initMem : List (Loc × Val)} {rF : Nat → Res} {g₀ : Ghost}
     {B : Config I → Res → Ghost → Prop} {Φ : Config I → Prop}
     (hH : ∀ c, ReachableK A (Config.init states initMem) c → c.NTFree A)
@@ -71,7 +71,7 @@ theorem final_of_theorem1Pure_reachK [I.LawfulState] {A : Arch}
 
 /-- **`PromisePureK` from a fuel-free invariant** (the K-world chain payoff;
 `promisePure_of_relWritesK` at `fuel := 0`). -/
-theorem promisePure_of_relWrites_reachK [I.LawfulState] {A : Arch} {states : List I.State}
+theorem promisePure_of_relWrites_reachK [I.LawfulState] [I.NoDev] {A : Arch} {states : List I.State}
     {initMem : List (Loc × Val)} {rel : Loc → Pred} (Jinv : I.State → Prop)
     (hJ : ∀ c, ReachableK A (Config.init states initMem) c → ∀ (tid : Nat) (t : Thread I),
       c.threads[tid]? = some t → Jinv t.st)
@@ -81,7 +81,7 @@ theorem promisePure_of_relWrites_reachK [I.LawfulState] {A : Arch} {states : Lis
 
 /-- **`final_of_relWritesJ` over `ReachableK`** (the K-world chain payoff;
 `final_of_relWritesJK` at `fuel := 0`). -/
-theorem final_of_relWritesJ_reachK [I.LawfulState] (A : Arch) {states : List I.State}
+theorem final_of_relWritesJ_reachK [I.LawfulState] [I.NoDev] (A : Arch) {states : List I.State}
     {initMem : List (Loc × Val)} {rF : Nat → Res} {g₀ : Ghost} {B : Config I → Res → Ghost → Prop}
     {Φ : Config I → Prop}
     (hH : ∀ c, ReachableK A (Config.init states initMem) c → c.NTFree A)

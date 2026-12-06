@@ -51,6 +51,8 @@ def TreeOK {σ : Type} (ds : Decls) (S : σ → Prop) : EvTree σ → Prop
   | .store _ _ l _ ret => ds.AgreesAt l.addr l.bytes ∧ ∀ b, TreeOK ds S (ret b)
   | .rmw _ _ l _ ret => ds.AgreesAt l.addr l.bytes ∧ ∀ v, TreeOK ds S (ret v)
   | .fence _ ret => TreeOK ds S (ret ())
+  | .devRead _ _ _ _ ret => ∀ v, TreeOK ds S (ret v)
+  | .devWrite _ _ _ _ ret => ∀ v, TreeOK ds S (ret v)
 
 theorem access_self {σ : Type} {ds : Decls} {l : Loc} (h : ds.AgreesAt l.addr l.bytes) (k : Loc → EvTree σ) :
     EvTree.access ds l.addr l.bytes k = k l := by
@@ -71,6 +73,10 @@ theorem reresolve_of_treeOK {σ : Type} {ds : Decls} {S : σ → Prop} :
     simp only [EvTree.reresolve, access_self h.1]; congr 1; funext v; exact reresolve_of_treeOK (ret v) (h.2 v)
   | .fence _ ret, h => by
     simp only [EvTree.reresolve]; congr 1; funext u; exact reresolve_of_treeOK (ret ()) h
+  | .devRead _ _ _ _ ret, h => by
+    simp only [EvTree.reresolve]; congr 1; funext v; exact reresolve_of_treeOK (ret v) (h v)
+  | .devWrite _ _ _ _ ret, h => by
+    simp only [EvTree.reresolve]; congr 1; funext v; exact reresolve_of_treeOK (ret v) (h v)
 
 /-- The leaves of an agreeing tree are in `S`. -/
 theorem all_of_treeOK {σ : Type} {ds : Decls} {S : σ → Prop} : ∀ t : EvTree σ, TreeOK ds S t → t.All S
@@ -81,6 +87,8 @@ theorem all_of_treeOK {σ : Type} {ds : Decls} {S : σ → Prop} : ∀ t : EvTre
   | .store _ _ _ _ ret, h => fun b => all_of_treeOK (ret b) (h.2 b)
   | .rmw _ _ _ _ ret, h => fun v => all_of_treeOK (ret v) (h.2 v)
   | .fence _ ret, h => fun _ => all_of_treeOK (ret ()) h
+  | .devRead _ _ _ _ ret, h => fun v => all_of_treeOK (ret v) (h v)
+  | .devWrite _ _ _ _ ret, h => fun v => all_of_treeOK (ret v) (h v)
 
 /-- A map that fixes every leaf fixes the tree. -/
 theorem map_eq_self {σ : Type} {P : σ → Prop} (f : σ → σ) (hf : ∀ s, P s → f s = s) :
@@ -92,6 +100,8 @@ theorem map_eq_self {σ : Type} {P : σ → Prop} (f : σ → σ) (hf : ∀ s, P
   | .store _ _ _ _ ret, h => by simp only [EvTree.map]; congr 1; funext v; exact map_eq_self f hf (ret v) (h v)
   | .rmw _ _ _ _ ret, h => by simp only [EvTree.map]; congr 1; funext v; exact map_eq_self f hf (ret v) (h v)
   | .fence _ ret, h => by simp only [EvTree.map]; congr 1; funext u; exact map_eq_self f hf (ret u) (h u)
+  | .devRead _ _ _ _ ret, h => by simp only [EvTree.map]; congr 1; funext v; exact map_eq_self f hf (ret v) (h v)
+  | .devWrite _ _ _ _ ret, h => by simp only [EvTree.map]; congr 1; funext v; exact map_eq_self f hf (ret v) (h v)
 
 /-- A leaf condition for a tree, from one for its map. -/
 theorem all_map {σ τ : Type} {P : σ → Prop} {Q : τ → Prop} (f : σ → τ) (hf : ∀ s, P s → Q (f s)) :
@@ -103,6 +113,8 @@ theorem all_map {σ τ : Type} {P : σ → Prop} {Q : τ → Prop} (f : σ → �
   | .store _ _ _ _ ret, h => fun b => all_map f hf (ret b) (h b)
   | .rmw _ _ _ _ ret, h => fun v => all_map f hf (ret v) (h v)
   | .fence _ ret, h => fun u => all_map f hf (ret u) (h u)
+  | .devRead _ _ _ _ ret, h => fun v => all_map f hf (ret v) (h v)
+  | .devWrite _ _ _ _ ret, h => fun v => all_map f hf (ret v) (h v)
 
 /-! ## The bridge -/
 

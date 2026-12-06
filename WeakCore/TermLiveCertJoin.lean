@@ -1,5 +1,5 @@
 import WeakCore.TermLiveCertScen
-/-! # TermLiveCertJoin — item 38 mode B glue: chunk join, start transfer, scenario instances
+/-! # TermLiveCertJoin — mode B glue: chunk join, start transfer, scenario instances
 
 `sce --live-proof` re-checks an accepted certificate in Lean's kernel: the
 generated files under `root.cert/S/` prove `check … certK c0K = true` chunk by chunk (`all_range_join`,
@@ -37,10 +37,10 @@ theorem scen_no_livelock {p : Prog} {arch : Arch} {X V : List Nat} {ct : Cert} {
     {kids : List TermSpawn.Kid} (hc : check p Promises.Knobs.all arch X V ct c0K = true)
     (Init : TermSound.Res) (c0 : Cfg)
     (hS : ScenarioStartK p Promises.Knobs.all arch Init kids c0) (hk : cfgKey c0 = cfgKey c0K)
-    (r : LRun (machineE p Promises.Knobs.all arch).L) (D : Nat → Option Nat)
-    (hr : (machineE p Promises.Knobs.all arch).Run r) (hs : r.cfg 0 = c0)
-    (hpf : PromiseFreeRun r) (hsr : ScriptedRun V r) (hD : ∀ i, D i ≠ none → i ∈ X) (hf : FairS (machineE p Promises.Knobs.all arch) r D) :
-    ¬ LivelockS (machineE p Promises.Knobs.all arch) r D :=
+    (r : LRun (machineH p Promises.Knobs.all arch).L) (D : Nat → Option Nat)
+    (hr : (machineH p Promises.Knobs.all arch).Run r) (hs : r.cfg 0 = c0)
+    (hpf : PromiseFreeRunH r) (hsr : ScriptedRun V r) (hD : ∀ i, D i ≠ none → i ∈ X) (hf : FairS (machineH p Promises.Knobs.all arch) r D) :
+    ¬ LivelockS (machineH p Promises.Knobs.all arch) r D :=
   no_livelock_of_check (check_congr hc hk) (cfgCoh_scenario hS) r D hr hs hpf hsr hD hf
 
 /-- The fair form (no spawn move in the certificate): `Fair`, not `FairS`. -/
@@ -48,11 +48,11 @@ theorem scen_no_livelock_fair {p : Prog} {arch : Arch} {X V : List Nat} {ct : Ce
     {kids : List TermSpawn.Kid} (hc : check p Promises.Knobs.all arch X V ct c0K = true) (hns : noSpawnB p ct = true)
     (Init : TermSound.Res) (c0 : Cfg)
     (hS : ScenarioStartK p Promises.Knobs.all arch Init kids c0) (hk : cfgKey c0 = cfgKey c0K)
-    (r : LRun (machineE p Promises.Knobs.all arch).L) (D : Nat → Option Nat)
-    (hr : (machineE p Promises.Knobs.all arch).Run r) (hs : r.cfg 0 = c0)
-    (hpf : PromiseFreeRun r) (hsr : ScriptedRun V r) (hD : ∀ i, D i ≠ none → i ∈ X)
-    (hf : Fair (machineE p Promises.Knobs.all arch) r D (fun _ => True)) :
-    ¬ Livelock (machineE p Promises.Knobs.all arch) r D :=
+    (r : LRun (machineH p Promises.Knobs.all arch).L) (D : Nat → Option Nat)
+    (hr : (machineH p Promises.Knobs.all arch).Run r) (hs : r.cfg 0 = c0)
+    (hpf : PromiseFreeRunH r) (hsr : ScriptedRun V r) (hD : ∀ i, D i ≠ none → i ∈ X)
+    (hf : Fair (machineH p Promises.Knobs.all arch) r D (fun _ => True)) :
+    ¬ Livelock (machineH p Promises.Knobs.all arch) r D :=
   no_livelock_of_check_fair (check_congr hc hk) hns (cfgCoh_scenario hS) r D hr hs hpf hsr hD hf
 
 /-- Final states: every final configuration of a run from such a start has the outcome of a final node. -/
@@ -60,8 +60,8 @@ theorem scen_outcome {p : Prog} {arch : Arch} {X V : List Nat} {ct : Cert} {c0K 
     {kids : List TermSpawn.Kid} (hc : check p Promises.Knobs.all arch X V ct c0K = true)
     (Init : TermSound.Res) (c0 : Cfg)
     (hS : ScenarioStartK p Promises.Knobs.all arch Init kids c0) (hk : cfgKey c0 = cfgKey c0K)
-    (r : LRun (machineE p Promises.Knobs.all arch).L) (hr : (machineE p Promises.Knobs.all arch).Run r)
-    (hs : r.cfg 0 = c0) (hpf : PromiseFreeRun r) (hsr : ScriptedRun V r) (n : Nat) (hfin : (r.cfg n).final = true)
+    (r : LRun (machineH p Promises.Knobs.all arch).L) (hr : (machineH p Promises.Knobs.all arch).Run r)
+    (hs : r.cfg 0 = c0) (hpf : PromiseFreeRunH r) (hsr : ScriptedRun V r) (n : Nat) (hfin : (r.cfg n).final = true)
     (m : Nat) (watch : List (Nat × Nat)) :
     ∃ v, v < ct.nodes.size ∧ (ct.nodes[v]?.getD default).final = true ∧
       outcome m watch (r.cfg n) = outcome m watch (ct.nodes[v]?.getD default) :=
@@ -73,8 +73,8 @@ theorem scen_terminates {p : Prog} {arch : Arch} {V : List Nat} {ct : Cert} {c0K
     (hst : noStuckB p Promises.Knobs.all arch V ct = true)
     (Init : TermSound.Res) (c0 : Cfg)
     (hS : ScenarioStartK p Promises.Knobs.all arch Init kids c0) (hk : cfgKey c0 = cfgKey c0K)
-    (r : LRun (machineE p Promises.Knobs.all arch).L) (hr : (machineE p Promises.Knobs.all arch).Run r)
-    (hs : r.cfg 0 = c0) (hpf : PromiseFreeRun r) (hsr : ScriptedRun V r) (hf : FairS (machineE p Promises.Knobs.all arch) r (fun _ => none)) :
+    (r : LRun (machineH p Promises.Knobs.all arch).L) (hr : (machineH p Promises.Knobs.all arch).Run r)
+    (hs : r.cfg 0 = c0) (hpf : PromiseFreeRunH r) (hsr : ScriptedRun V r) (hf : FairS (machineH p Promises.Knobs.all arch) r (fun _ => none)) :
     ∃ n, (r.cfg n).final = true :=
   terminates_of_check (check_congr hc hk) hst (cfgCoh_scenario hS) r hr hs hpf hsr hf
 
@@ -107,32 +107,32 @@ standard obligations) whose configuration has that key. -/
 /-- No fair livelock (spawned threads scheduled fairly: `FairS`). -/
 def NoLivelockAt (p : Prog) (X : List Nat) (kids : List TermSpawn.Kid) (cs : Cfg) : Prop :=
   ∀ (Init : TermSound.Res) (c0 : Cfg), ScenarioStartK p Promises.Knobs.all .arm Init kids c0 →
-    cfgKey c0 = cfgKey cs → ∀ (r : LRun (machineE p Promises.Knobs.all .arm).L) (D : Nat → Option Nat),
-      (machineE p Promises.Knobs.all .arm).Run r → r.cfg 0 = c0 → PromiseFreeRun r → ScriptedRun [] r → (∀ i, D i ≠ none → i ∈ X) →
-      FairS (machineE p Promises.Knobs.all .arm) r D → ¬ LivelockS (machineE p Promises.Knobs.all .arm) r D
+    cfgKey c0 = cfgKey cs → ∀ (r : LRun (machineH p Promises.Knobs.all .arm).L) (D : Nat → Option Nat),
+      (machineH p Promises.Knobs.all .arm).Run r → r.cfg 0 = c0 → PromiseFreeRunH r → ScriptedRun [] r → (∀ i, D i ≠ none → i ∈ X) →
+      FairS (machineH p Promises.Knobs.all .arm) r D → ¬ LivelockS (machineH p Promises.Knobs.all .arm) r D
 
 /-- No fair livelock (`Fair`: the certificate has no spawn move). -/
 def NoLivelockFairAt (p : Prog) (X : List Nat) (kids : List TermSpawn.Kid) (cs : Cfg) : Prop :=
   ∀ (Init : TermSound.Res) (c0 : Cfg), ScenarioStartK p Promises.Knobs.all .arm Init kids c0 →
-    cfgKey c0 = cfgKey cs → ∀ (r : LRun (machineE p Promises.Knobs.all .arm).L) (D : Nat → Option Nat),
-      (machineE p Promises.Knobs.all .arm).Run r → r.cfg 0 = c0 → PromiseFreeRun r → ScriptedRun [] r → (∀ i, D i ≠ none → i ∈ X) →
-      Fair (machineE p Promises.Knobs.all .arm) r D (fun _ => True) → ¬ Livelock (machineE p Promises.Knobs.all .arm) r D
+    cfgKey c0 = cfgKey cs → ∀ (r : LRun (machineH p Promises.Knobs.all .arm).L) (D : Nat → Option Nat),
+      (machineH p Promises.Knobs.all .arm).Run r → r.cfg 0 = c0 → PromiseFreeRunH r → ScriptedRun [] r → (∀ i, D i ≠ none → i ∈ X) →
+      Fair (machineH p Promises.Knobs.all .arm) r D (fun _ => True) → ¬ Livelock (machineH p Promises.Knobs.all .arm) r D
 
 /-- Final states: every final configuration has the outcome (`m` threads, `watch`) of a final node of `ct`. -/
 def OutcomesAt (p : Prog) (kids : List TermSpawn.Kid) (cs : Cfg) (ct : Cert) (m : Nat) (watch : List (Nat × Nat)) :
     Prop :=
   ∀ (Init : TermSound.Res) (c0 : Cfg), ScenarioStartK p Promises.Knobs.all .arm Init kids c0 →
-    cfgKey c0 = cfgKey cs → ∀ (r : LRun (machineE p Promises.Knobs.all .arm).L),
-      (machineE p Promises.Knobs.all .arm).Run r → r.cfg 0 = c0 → PromiseFreeRun r → ScriptedRun [] r →
+    cfgKey c0 = cfgKey cs → ∀ (r : LRun (machineH p Promises.Knobs.all .arm).L),
+      (machineH p Promises.Knobs.all .arm).Run r → r.cfg 0 = c0 → PromiseFreeRunH r → ScriptedRun [] r →
       ∀ n, (r.cfg n).final = true → ∃ v, v < ct.nodes.size ∧ (ct.nodes[v]?.getD default).final = true ∧
         outcome m watch (r.cfg n) = outcome m watch (ct.nodes[v]?.getD default)
 
 /-- Every fair run reaches a final state. -/
 def TerminatesAt (p : Prog) (kids : List TermSpawn.Kid) (cs : Cfg) : Prop :=
   ∀ (Init : TermSound.Res) (c0 : Cfg), ScenarioStartK p Promises.Knobs.all .arm Init kids c0 →
-    cfgKey c0 = cfgKey cs → ∀ (r : LRun (machineE p Promises.Knobs.all .arm).L),
-      (machineE p Promises.Knobs.all .arm).Run r → r.cfg 0 = c0 → PromiseFreeRun r → ScriptedRun [] r →
-      FairS (machineE p Promises.Knobs.all .arm) r (fun _ => none) → ∃ n, (r.cfg n).final = true
+    cfgKey c0 = cfgKey cs → ∀ (r : LRun (machineH p Promises.Knobs.all .arm).L),
+      (machineH p Promises.Knobs.all .arm).Run r → r.cfg 0 = c0 → PromiseFreeRunH r → ScriptedRun [] r →
+      FairS (machineH p Promises.Knobs.all .arm) r (fun _ => none) → ∃ n, (r.cfg n).final = true
 
 theorem noLivelockAt_of_check {p : Prog} {X : List Nat} {ct : Cert} {c0K cs : Cfg} {kids : List TermSpawn.Kid}
     (hc : check p Promises.Knobs.all .arm X [] ct c0K = true) (hk : cfgKey cs = cfgKey c0K) :

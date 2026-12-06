@@ -1,0 +1,15 @@
+CoreLang.Idx : Type
+CoreLang.Proto2 : Type
+CoreLang.Proto2.trans : CoreLang.Proto2 → List (Nat × Nat × Option Int × Option Int)
+CoreTerm.Cx : Type
+CoreTyping.Ent : CoreTerm.Cx → (CoreTyping.Val → Prop) → Prop
+CoreTyping.HalfStep : Option Int → Nat → Nat → Prop
+CoreTyping.Step2 : CoreTerm.Cx → CoreLang.Proto2 → Nat → CoreLang.Idx → CoreLang.Idx → Nat → CoreLang.Idx → CoreLang.Idx → Prop
+  := fun cx P c k0 k1 c' k0' k1' =>
+  ∃ d0 d1,
+    (c, c', d0, d1) ∈ P.trans ∧
+      CoreTyping.Ent cx fun ρ =>
+        CoreTyping.HalfStep d0 (CoreTyping.ev ρ k0) (CoreTyping.ev ρ k0') ∧
+          CoreTyping.HalfStep d1 (CoreTyping.ev ρ k1) (CoreTyping.ev ρ k1')
+CoreTyping.Val : Type
+CoreTyping.ev : CoreTyping.Val → CoreLang.Idx → Nat

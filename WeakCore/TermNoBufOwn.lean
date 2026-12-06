@@ -128,6 +128,10 @@ theorem solo_split {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : Nat} {l : 
     rcases ih with h1 | ⟨c1, th1, c1', h1, hth1, hpa, hs1, hr1⟩
     · exact .inl (.ext hs h1)
     · exact .inr ⟨c1, th1, c1', .ext hs h1, hth1, hpa, hs1, hr1⟩
+  | havoc hs hrest ih =>
+    rcases ih with h1 | ⟨c1, th1, c1', h1, hth1, hpa, hs1, hr1⟩
+    · exact .inl (.havoc hs h1)
+    · exact .inr ⟨c1, th1, c1', .havoc hs h1, hth1, hpa, hs1, hr1⟩
 
 /-- **No `bufInit` at an own cell after the run publishes it** (thread step, from `c'`; the promise
 step's form is `TermK5R.bufInitPubFR`). -/
@@ -172,6 +176,75 @@ theorem winT {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {MintOK 
   exact TermPtrRts.winLe_gen (j := i) (a := l) hNo (TermPlantAtN.mem_along X.hr X.e1 hmP) hs hn h2 th2 hth2
     (hNo c2 th2 h2 ⟨cs, hs, hn⟩ hth2)
 
+
+/-! ## (R4b-A) A device array the thread step creates and publishes -/
+
+/-- (R4b-A, P-A) **`OwnXLe 0` after the step** at a device array `x` the step creates and publishes
+(`TermPlantF.DevArrT`): witness the step's `E'`, frame and private holding, which carry no own key of `x`
+(`TOutC.devKeyZ`), anchored at the pre-step cut (`TermXFO.anchPost`). -/
+theorem ownXLe_post_devArr [WrIniC] {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {MintOK : Res → Prop}
+    {c0 : Cfg} (hV0 : TermViewInv.ViewInvR p k arch Sp c0)
+    {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db : Nat → Ts → Res} {i : Nat}
+    {th : TTh} {r : Memory × List Ts × TTh} {S : AllocLabel → Prop} {ρ : Nat → Nat} {η : TEnv} {cx : Cx}
+    {Rf Rs : Res} {E' : TEnv} {Tot' HP' HS' C F : Res} {cr' db' δ : Ts → Res} {Rf2 Rs2 H2 : Res}
+    {cr2 db2 : Ts → Res} (X : TCtxX p k arch Sp Init MintOK c0 c c' Eg Tot HP HS cr db i th r)
+    (Y : EnvAt p Eg i th (Tot i) S ρ η cx Rf Rs)
+    (Z : TOutC p (gOf p k arch c i) η (stOf c.mem c.pairs th) th r E' Tot' HP' HS' C F cr' db' Rf2 Rs2 H2 cr2 db2 δ)
+    (hPfrP : PfrG { gOf p k arch c i with pf := fun l => TermOwnG0Defs.PubAt th l } (CE η) E')
+    (hS : ThSysAt p (gOf p k arch c i) c.mem c.pairs th Eg (Tot i) (HP i) HS (cr i) (db i) S)
+    (hsc : ScopeAt p i c) {x : AllocLabel} (hda : TermPlantF.DevArrT (gOf p k arch c i) th r E' x) :
+    OwnXLe p k arch (Cut Eg i S) i x 0 c' := by
+  obtain ⟨hfr, hpf, cl, _, _, hcl, _, _⟩ := hda
+  have hCE : CE η = Cut Eg i S := Y.1
+  have hAP := TermXFO.anchPost (hV0 := hV0) X hCE Z hS hPfrP hsc
+  have hg := TermTyped.gOf_thread X.hc'
+  have hst : stOf c'.mem c'.pairs r.2.2 = stOf r.1 r.2.1 r.2.2 := by rw [X.e1, X.e2]
+  have hTy := TermNoHold.TCtxX.tyPost X hCE Z.1 (TermMain.TOutC.newTy Z)
+  obtain ⟨hk1, hk2⟩ := TermMain.TOutC.devKeyZ Z x cl hfr hcl hpf
+  exact ⟨r.2.2, E', Tot', HP', X.e3, Z.2.1, by rw [hg, hst]; exact Z.2.2.1, by rw [hst]; exact Z.2.2.2.1,
+    by rw [hg]; exact X.inv.bf, stoNIE_efoot Z.1 (by rw [hCE]; exact stoNIE_cut X.inv.stoNI),
+    by rw [hcl]; exact Option.some_ne_none _, Nat.le_of_eq (by rw [hk1, hk2]), hAP.2,
+    by rw [hst]; exact hAP.1, hTy.1, hTy.2⟩
+
+/-- (R4b-A, P-C) **No `bufInit` at a device array the step creates and publishes**, along any certified solo
+run from `c'`: `OwnXLe 0` at `c'` (`ownXLe_post_devArr`) excludes every own use of `x`
+(`TermOwnK5.ownXLe0_run_noOwnUse`), given the run's window `hQ` at the pre-step cut. -/
+theorem noBufT_devArr [WrIniC] {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {MintOK : Res → Prop}
+    {c0 : Cfg} (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p] [TermA4.ProgCkWC p] (hP : ProgT p)
+    {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db : Nat → Ts → Res} {i : Nat}
+    {th : TTh} {r : Memory × List Ts × TTh} {S : AllocLabel → Prop} {ρ : Nat → Nat} {η : TEnv} {cx : Cx}
+    {Rf Rs : Res} {E' : TEnv} {Tot' HP' HS' C F : Res} {cr' db' δ : Ts → Res} {Rf2 Rs2 H2 : Res}
+    {cr2 db2 : Ts → Res} (X : TCtxX p k arch Sp Init MintOK c0 c c' Eg Tot HP HS cr db i th r)
+    (Y : EnvAt p Eg i th (Tot i) S ρ η cx Rf Rs)
+    (Z : TOutC p (gOf p k arch c i) η (stOf c.mem c.pairs th) th r E' Tot' HP' HS' C F cr' db' Rf2 Rs2 H2 cr2 db2 δ)
+    (hPfrP : PfrG { gOf p k arch c i with pf := fun l => TermOwnG0Defs.PubAt th l } (CE η) E')
+    (hS : ThSysAt p (gOf p k arch c i) c.mem c.pairs th Eg (Tot i) (HP i) HS (cr i) (db i) S)
+    (hsc : ScopeAt p i c)
+    (hQ : ∀ c1, Solo p k arch i c' c1 → Certified p k arch c1 i →
+      ScopeAt p i c1 ∧ NoHoldPubA p k arch (Cut Eg i S) (Cut Eg i S) i c1)
+    {x : AllocLabel} (hda : TermPlantF.DevArrT (gOf p k arch c i) th r E' x)
+    (hPS : PwSkel) (hSub : PwSubS) (hSig : PwSig) :
+    ∀ c1, Solo p k arch i c' c1 → Certified p k arch c1 i → ∀ th1, c1.ths[i]? = some th1 →
+      ¬ BufInitOn th1 x := by
+  intro c1 h1 hc1 th1 hth1
+  obtain ⟨th2, hth2, h⟩ := ownXLe0_run_noOwnUse hP hQ
+    (TermViewInv.viewInv_thread (TermViewInv.viewInv_run hV0 X.run) X.hc')
+    (ownXLe_post_devArr hV0 X Y Z hPfrP hS hsc hda) (TermTyped.tidAt_thread X.hc' (TermMain.tidAt_cut X.inv i S))
+    h1 hc1 hPS hSub hSig
+  obtain rfl : th2 = th1 := Option.some.inj (hth2.symm.trans hth1)
+  exact not_bufInitOn h
+
+/-- (R4b-A) **`BufInitDevT` holds** (named in `TermPlantF`, which this file imports): P-C with the
+thread-step run window `CertRunT`. -/
+theorem bufInitDevT_of [WrIniC] {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {MintOK : Res → Prop}
+    {c0 : Cfg} (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p] [TermA4.ProgCkWC p] (hP : ProgT p)
+    (hrunT : TermPlantF.CertRunT p k arch Sp Init MintOK c0) (hPS : PwSkel) (hSub : PwSubS) (hSig : PwSig) :
+    TermPlantF.BufInitDevT p k arch Sp Init MintOK c0 := by
+  intro c c' Eg Tot HP HS cr db i th r S ρ η cx Rf Rs E' Tot' HP' HS' C F cr' db' δ X Y Z hPfrP hS c1 h1 hc1 th1
+    hth1 l hb hda
+  exact noBufT_devArr hV0 hP X Y (Z.toC Rf Rs (HP i + HS) (cr i) (db i)) hPfrP hS (hrunT X S hS).1
+    (hrunT X S hS).2 hda hPS hSub hSig c1 h1 hc1 th1 hth1 hb
+
 end TermNoBufOwn
 
 #print axioms TermNoBufOwn.not_bufInitOn
@@ -182,3 +255,6 @@ end TermNoBufOwn
 #print axioms TermNoBufOwn.solo_split
 #print axioms TermNoBufOwn.noBufT_pub
 #print axioms TermNoBufOwn.winT
+#print axioms TermNoBufOwn.ownXLe_post_devArr
+#print axioms TermNoBufOwn.noBufT_devArr
+#print axioms TermNoBufOwn.bufInitDevT_of

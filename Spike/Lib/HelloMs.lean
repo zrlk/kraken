@@ -20,6 +20,8 @@ invariant `G`, placement `lbl`/`lsize`).
 import Spike.Lib.HelloCompatI
 import Spike.Lib.A64HelloInst
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloMs
 
 open CoreLang CoreTerm
@@ -120,7 +122,7 @@ pointer word `hcw`. -/
 theorem hC0Ms (hpa : Scc.Sem.A64.textProgram asm = .ok o.prog)
     (hcw : ∀ w, (cw w).val = .loc (cS w) 0) :
     WakeM0.WCompat0
-      (helloQ arch R1 ι SR cT cS pT
+      (helloQ lbs arch R1 ι SR cT cS pT
         (fun w => helloP abi (HelloCompatI.μP hp i H E asm)
           (helloLocs (RuntimeLayout.ofPlaceW hp i) (SR w).lbl (SR w).lsize (cT w) (cS w))) G passT
         (helloM (fun w => (SR w).lbl) (fun w => (SR w).lsize) (msH (RuntimeLayout.ofPlaceW hp i) G SR) cw

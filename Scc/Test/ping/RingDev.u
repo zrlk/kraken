@@ -1,0 +1,107 @@
+-- RingDev: the device side of Ring.u's virtqueue, for the ring tests (untrusted test
+-- code).  It plays the device on the same ordinary buffers: it reads the avail ring and
+-- the descriptors and writes used elements and used.idx, as Ring.u's layout says.  Its
+-- own indices (the next avail entry to read, dl, and the next used element to write, ul)
+-- are kept by the test.  It also prints the ring results as lines of hex.
+import Ring
+import Out
+
+-- The avail entry dl: (0, id), or (1, 0) when avail.idx = dl (nothing new).
+def devAvail(a : Ring * Int) : Int * Int =
+  let (r, dl) = a
+  let <n, t> = unpack r
+  let (d, av, us, sh, sv) = t
+  let pa = av[1]
+  let ai = toInt (load acq pa)
+  if ai = dl then
+    ret (1, 0)
+  else
+    let k = dl mod sv
+    let j = 2 + k
+    let p = av[j]
+    ret (0, toInt (load p))
+
+-- Descriptor id: (1, addr, len, flags), or (0, 0, 0, 0) when id is not below s.
+def devDesc(a : Ring * Int) : Int * Int * Int * Int =
+  let (r, id) = a
+  let <n, t> = unpack r
+  let (d, av, us, sh, sv) = t
+  let idn = nameI id
+  iflt idn < sv as e then
+    let e2 = e + e
+    let e4 = e2 + e2
+    let p0 = d[e4]
+    let j1 = e4 + 1
+    let p1 = d[j1]
+    let j2 = e4 + 2
+    let p2 = d[j2]
+    ret (1, toInt (load p0), toInt (load p1), toInt (load p2))
+  else
+    ret (0, 0, 0, 0)
+
+-- Write used element ul mod s := {id, len} (each below 2^32), without moving used.idx.
+def devElem(a : Ring * Int * Int * Int) : Unit =
+  let (r, ul, id, len) = a
+  let <n, t> = unpack r
+  let (d, av, us, sh, sv) = t
+  let k = ul mod sv
+  let k2 = k + k
+  let k4 = k2 + k2
+  let j0 = k4 + 2
+  let c0 = us[j0]
+  let _ = store c0 (cvt U16 (bits and id 65535))
+  let j1 = k4 + 3
+  let c1 = us[j1]
+  let _ = store c1 (cvt U16 (bits shr id 16))
+  let j2 = k4 + 4
+  let c2 = us[j2]
+  let _ = store c2 (cvt U16 (bits and len 65535))
+  let j3 = k4 + 5
+  let c3 = us[j3]
+  let _ = store c3 (cvt U16 (bits shr len 16))
+  ret ()
+
+-- used.idx := v (below 2^16), a release store after the element.
+def devIdx(a : Ring * Int) : Unit =
+  let (r, v) = a
+  let <n, t> = unpack r
+  let (d, av, us, sh, sv) = t
+  let pu = us[1]
+  let _ = store rel pu (cvt U16 v)
+  ret ()
+
+-- Complete one buffer: element ul := {id, len}, then used.idx := ul + 1 (mod 2^16).
+def devUsed(a : Ring * Int * Int * Int) : Unit =
+  let (r, ul, id, len) = a
+  let _ = devElem(r, ul, id, len)
+  tail devIdx(r, bits and (ul + 1) 65535)
+
+-- Print a line: a status byte, then v as four bytes and w as four bytes, in hex.
+def pSVW(a : Int * Int * Int) : Unit =
+  let (st, v, w) = a
+  let (o, k) = oHex8(newOut(32), 1, st)
+  let (o1, k1) = oHexBE(o, k, v, 4)
+  let (o2, k2) = oHexBE(o1, k1, w, 4)
+  let (o3, k3) = oPut(o2, k2, 10)
+  tail flushK(o3, k3)
+
+-- Print a line: the driver state (next avail index, last used index, outstanding), two
+-- bytes each.
+def pState(r : Ring) : Unit =
+  let (ai, la, out) = ringState(r)
+  let (o, k) = oHexBE(newOut(32), 1, ai, 2)
+  let (o1, k1) = oHexBE(o, k, la, 2)
+  let (o2, k2) = oHexBE(o1, k1, out, 2)
+  let (o3, k3) = oPut(o2, k2, 10)
+  tail flushK(o3, k3)
+
+-- Print a line: descriptor id as ok, addr (8 bytes), len (4), flags (2).
+def pDesc(a : Ring * Int) : Unit =
+  let (r, id) = a
+  let (ok, ad, len, fl) = devDesc(r, id)
+  let (o, k) = oHex8(newOut(48), 1, ok)
+  let (o1, k1) = oHexBE(o, k, ad, 8)
+  let (o2, k2) = oHexBE(o1, k1, len, 4)
+  let (o3, k3) = oHexBE(o2, k2, fl, 2)
+  let (o4, k4) = oPut(o3, k3, 10)
+  tail flushK(o4, k4)

@@ -46,6 +46,8 @@ import Spike.Lib.X64WakeMappedRow
 import Spike.Lib.X64WakeWorkerX
 import Spike.Lib.X64PlaceWRt
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64WakeAssemblyI
 
 open Kraken.Promising Kraken.Promising.X64 Scc.Sem Scc.Sem.X64 Scc.Sem.Kernel
@@ -70,12 +72,12 @@ theorem wake_obligations_I {Ab Ac : State → Prop}
     (hoff : ∀ s c, Spike.Lib.X64WakeOff.AbOffA lab s c →
       ∀ k a, ((target (kernel 2) E).marks asm (RuntimeLayout.ofPlaceWX hp i).Λ).abortAt k = some a → pcOf s ≠ a)
     /- (worker side; `wCompat_of` / `wCompatX_of`) -/
-    (hC : WCompat (X64WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff) D r0 r1 passT T W) D
+    (hC : WCompat lbs (X64WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff) D r0 r1 passT T W) D
       ((target (kernel 2) E).marks asm (RuntimeLayout.ofPlaceWX hp i).Λ) (RuntimeLayout.ofPlaceWX hp i).Λ arch)
-    (hx : WCompatX (X64WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff) D r0 r1 passT T W) D)
+    (hx : WCompatX (X64WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff) D r0 r1 passT T W) D)
     /- (main's side; its `relW0` is `X64WakeInst.relW0_I`) OPEN -/
     (hC0 : X64WakeM0.WCompat0
-      (X64WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff) D r0 r1 passT T W)
+      (X64WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff) D r0 r1 passT T W)
       (wakeM hp i T W ok lab _ hoff)
       ((target (kernel 2) E).marks asm (RuntimeLayout.ofPlaceWX hp i).Λ) (RuntimeLayout.ofPlaceWX hp i).Λ)
     /- OPEN -/
@@ -89,7 +91,7 @@ theorem wake_obligations_I {Ab Ac : State → Prop}
       CertAfter abi Arch.tso ((target (kernel 2) E).marks asm (RuntimeLayout.ofPlaceWX hp i).Λ) tid
         (afterClone abi d tid th stack tls r) →
       ∃ s', (wakeS arch).Run s [] s' ∧
-        (X64WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff) D r0 r1 passT T W).Post
+        (X64WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff) D r0 r1 passT T W).Post
           (RuntimeLayout.ofPlaceWX hp i).Λ (afterClone abi d tid th stack tls r) s')
     /- OPEN: the worker's facts (one `hW` in `wake_obligations_IW`) -/
     (hhalt1 : ∀ w s c, D.Wi w s c → abi.atSys s = true → (isa.exec s).isSome)
@@ -103,12 +105,12 @@ theorem wake_obligations_I {Ab Ac : State → Prop}
     (hpa : cellsOf asm = some po.prog)
     /- OPEN (`wake_obligations_IWP`) -/
     (post_wit : ∀ t s,
-      (X64WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff) D r0 r1 passT T W).Post
+      (X64WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff) D r0 r1 passT T W).Post
         (RuntimeLayout.ofPlaceWX hp i).Λ t s → X64WakeRunInv.RunInv (RuntimeLayout.ofPlaceWX hp i).Λ E t →
       ∃ w, Components (machine (kernel 2)) (RuntimeLayout.ofPlaceWX hp i).Λ w t s)
     /- (`rfl` at wake's worker sides) -/ (hDp : D.p = Spike.Lib.X64WakeT1.wakeSrc := by rfl) :
     WakeObligations arch (RuntimeLayout.ofPlaceWX hp i).Λ B asm
-      (X64WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff) D r0 r1 passT T W) E
+      (X64WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff) D r0 r1 passT T W) E
       (TiPre Ab Ac) :=
   X64WakeAssembly.wake_obligations (X64WakeQ.hwf_ofPlaceOK hp i) rfl rfl rfl hC hx hC0 hstart O spawn
     (hhalt0_I hp i T W) hhalt1 (hmapM_I hp i T W) hmapW (hMμ_I hp i T W) hpl hpa hW1 post_wit hDp
@@ -125,11 +127,11 @@ theorem wake_obligations_IW {Ab Ac : State → Prop}
     (hp : PlaceWX pcfg Λ0 o) (i : CoreTerm.Expr → String → Nat → Option Nat)
     (hoff : ∀ s c, Spike.Lib.X64WakeOff.AbOffA lab s c →
       ∀ k a, ((target (kernel 2) E).marks asm (RuntimeLayout.ofPlaceWX hp i).Λ).abortAt k = some a → pcOf s ≠ a)
-    (hC : WCompat (X64WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff) D r0 r1 passT T W) D
+    (hC : WCompat lbs (X64WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff) D r0 r1 passT T W) D
       ((target (kernel 2) E).marks asm (RuntimeLayout.ofPlaceWX hp i).Λ) (RuntimeLayout.ofPlaceWX hp i).Λ arch)
-    (hx : WCompatX (X64WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff) D r0 r1 passT T W) D)
+    (hx : WCompatX (X64WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff) D r0 r1 passT T W) D)
     (hC0 : X64WakeM0.WCompat0
-      (X64WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff) D r0 r1 passT T W)
+      (X64WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff) D r0 r1 passT T W)
       (wakeM hp i T W ok lab _ hoff)
       ((target (kernel 2) E).marks asm (RuntimeLayout.ofPlaceWX hp i).Λ) (RuntimeLayout.ofPlaceWX hp i).Λ)
     (hstart : ∃ d, (target (kernel 1) E).load asm (RuntimeLayout.ofPlaceWX hp i).Λ = some d)
@@ -140,7 +142,7 @@ theorem wake_obligations_IW {Ab Ac : State → Prop}
       CertAfter abi Arch.tso ((target (kernel 2) E).marks asm (RuntimeLayout.ofPlaceWX hp i).Λ) tid
         (afterClone abi d tid th stack tls r) →
       ∃ s', (wakeS arch).Run s [] s' ∧
-        (X64WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff) D r0 r1 passT T W).Post
+        (X64WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff) D r0 r1 passT T W).Post
           (RuntimeLayout.ofPlaceWX hp i).Λ (afterClone abi d tid th stack tls r) s')
     /- OPEN: the worker's states keep `wakeZX`, one flag for the family -/
     {exe : _root_.Executable} [Kraken.Executable.ValidLayout exe] {endPc : Int64} {kp : Nat}
@@ -155,12 +157,12 @@ theorem wake_obligations_IW {Ab Ac : State → Prop}
     (hpl : PlaceWX pcfg' (RuntimeLayout.ofPlaceWX hp i).Λ po)
     (hpa : cellsOf asm = some po.prog)
     (post_wit : ∀ t s,
-      (X64WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff) D r0 r1 passT T W).Post
+      (X64WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff) D r0 r1 passT T W).Post
         (RuntimeLayout.ofPlaceWX hp i).Λ t s → X64WakeRunInv.RunInv (RuntimeLayout.ofPlaceWX hp i).Λ E t →
       ∃ w, Components (machine (kernel 2)) (RuntimeLayout.ofPlaceWX hp i).Λ w t s)
     /- (`rfl` at wake's worker sides) -/ (hDp : D.p = Spike.Lib.X64WakeT1.wakeSrc := by rfl) :
     WakeObligations arch (RuntimeLayout.ofPlaceWX hp i).Λ B asm
-      (X64WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff) D r0 r1 passT T W) E
+      (X64WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff) D r0 r1 passT T W) E
       (TiPre Ab Ac) :=
   wake_obligations_I hp i hoff hC hx hC0 hstart O spawn
     (Spike.Lib.X64.Flow.Worker.Wake.ZX.hhalt1_ofX hend (cOf := id) hW)
@@ -183,11 +185,11 @@ theorem wake_obligations_IWP {Ab Ac : State → Prop}
     (hp : PlaceWX pcfg Λ0 o) (i : CoreTerm.Expr → String → Nat → Option Nat)
     (hoff : ∀ s c, Spike.Lib.X64WakeOff.AbOffA lab s c →
       ∀ k a, ((target (kernel 2) E).marks asm (RuntimeLayout.ofPlaceWX hp i).Λ).abortAt k = some a → pcOf s ≠ a)
-    (hC : WCompat (X64WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff) D r0 r1 passT T W) D
+    (hC : WCompat lbs (X64WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff) D r0 r1 passT T W) D
       ((target (kernel 2) E).marks asm (RuntimeLayout.ofPlaceWX hp i).Λ) (RuntimeLayout.ofPlaceWX hp i).Λ arch)
-    (hx : WCompatX (X64WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff) D r0 r1 passT T W) D)
+    (hx : WCompatX (X64WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff) D r0 r1 passT T W) D)
     (hC0 : X64WakeM0.WCompat0
-      (X64WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff) D r0 r1 passT T W)
+      (X64WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff) D r0 r1 passT T W)
       (wakeM hp i T W ok lab _ hoff)
       ((target (kernel 2) E).marks asm (RuntimeLayout.ofPlaceWX hp i).Λ) (RuntimeLayout.ofPlaceWX hp i).Λ)
     (hstart : ∃ d, (target (kernel 1) E).load asm (RuntimeLayout.ofPlaceWX hp i).Λ = some d)
@@ -198,7 +200,7 @@ theorem wake_obligations_IWP {Ab Ac : State → Prop}
       CertAfter abi Arch.tso ((target (kernel 2) E).marks asm (RuntimeLayout.ofPlaceWX hp i).Λ) tid
         (afterClone abi d tid th stack tls r) →
       ∃ s', (wakeS arch).Run s [] s' ∧
-        (X64WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff) D r0 r1 passT T W).Post
+        (X64WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff) D r0 r1 passT T W).Post
           (RuntimeLayout.ofPlaceWX hp i).Λ (afterClone abi d tid th stack tls r) s')
     {exe : _root_.Executable} [Kraken.Executable.ValidLayout exe] {endPc : Int64} {kp : Nat}
     {lbl' : WeakMem.AllocLabel → Option Nat} {cSf : WeakMem.Address} {W' : BitVec 64}
@@ -215,7 +217,7 @@ theorem wake_obligations_IWP {Ab Ac : State → Prop}
     (hpa : cellsOf asm = some po.prog)
     /- (`rfl` at wake's worker sides) -/ (hDp : D.p = Spike.Lib.X64WakeT1.wakeSrc := by rfl) :
     WakeObligations arch (RuntimeLayout.ofPlaceWX hp i).Λ B asm
-      (X64WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff) D r0 r1 passT T W) E
+      (X64WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff) D r0 r1 passT T W) E
       (TiPre Ab Ac) :=
   wake_obligations_IW hp i hoff hC hx hC0 hstart O spawn hend hW hcS hmp hpl hpa
     (X64WakePostWit.post_wit_of rfl rfl (X64WakeQ.hwf_ofPlaceOK hp i)
@@ -238,14 +240,14 @@ theorem wake_obligations_IWW {Ab Ac : State → Prop}
     executable, its end, labels `lbl'` and flag `cSf` of `wakeZX` -/
     {exe : _root_.Executable} [Kraken.Executable.ValidLayout exe] {endPc : Int64} {kp : Nat}
     {lbl' : WeakMem.AllocLabel → Option Nat} {cSf : WeakMem.Address}
-    (hC : WCompat (X64WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff)
+    (hC : WCompat lbs (X64WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff)
       (X64WakeWorkerX.wakeD hp i T W ok exe endPc kp lbl' cSf) r0 r1 passT T W)
       (X64WakeWorkerX.wakeD hp i T W ok exe endPc kp lbl' cSf)
       ((target (kernel 2) E).marks asm (RuntimeLayout.ofPlaceWX hp i).Λ) (RuntimeLayout.ofPlaceWX hp i).Λ arch)
-    (hx : WCompatX (X64WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff)
+    (hx : WCompatX (X64WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff)
       (X64WakeWorkerX.wakeD hp i T W ok exe endPc kp lbl' cSf) r0 r1 passT T W)
       (X64WakeWorkerX.wakeD hp i T W ok exe endPc kp lbl' cSf))
-    (hC0 : X64WakeM0.WCompat0 (X64WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff)
+    (hC0 : X64WakeM0.WCompat0 (X64WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff)
       (X64WakeWorkerX.wakeD hp i T W ok exe endPc kp lbl' cSf) r0 r1 passT T W)
       (wakeM hp i T W ok lab _ hoff)
       ((target (kernel 2) E).marks asm (RuntimeLayout.ofPlaceWX hp i).Λ) (RuntimeLayout.ofPlaceWX hp i).Λ)
@@ -257,7 +259,7 @@ theorem wake_obligations_IWW {Ab Ac : State → Prop}
       CertAfter abi Arch.tso ((target (kernel 2) E).marks asm (RuntimeLayout.ofPlaceWX hp i).Λ) tid
         (afterClone abi d tid th stack tls r) →
       ∃ s', (wakeS arch).Run s [] s' ∧
-        (X64WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff)
+        (X64WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff)
           (X64WakeWorkerX.wakeD hp i T W ok exe endPc kp lbl' cSf) r0 r1 passT T W).Post
           (RuntimeLayout.ofPlaceWX hp i).Λ (afterClone abi d tid th stack tls r) s')
     (hend : endPc = Scc.Cert.Rt.X64.endOf exe SccCode.wakeCells kp)
@@ -267,7 +269,7 @@ theorem wake_obligations_IWW {Ab Ac : State → Prop}
     (hpl : PlaceWX pcfg' (RuntimeLayout.ofPlaceWX hp i).Λ po)
     (hpa : cellsOf asm = some po.prog) :
     WakeObligations arch (RuntimeLayout.ofPlaceWX hp i).Λ B asm
-      (X64WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff)
+      (X64WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i T W ok lab _ hoff)
         (X64WakeWorkerX.wakeD hp i T W ok exe endPc kp lbl' cSf) r0 r1 passT T W) E (TiPre Ab Ac) :=
   wake_obligations_IWP hp i hoff hC hx hC0 hstart O spawn hend
     (X64WakeWorkerX.hW_I hp i T W ok exe endPc kp lbl' cSf) hcS hSR hlbl

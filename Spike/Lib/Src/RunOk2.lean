@@ -29,10 +29,10 @@ open Spike.Lib (FrameRun FrameStep FrameRunM FrameStepM)
 open Spike.Lib.Consumer1 (OneCellTy)
 
 /-- **The operations excluded at an `Accepted2` program's pairs**: an
-acquire load, a release store, a spawn (`AcqOp`), a buffer allocation of a
+acquire load, a release store, a trusted call (`AcqOp`), a buffer allocation of a
 type the zero check rejects. -/
 def ZBad : Op → Prop
-  | .load true _ | .store true _ _ _ | .spawn .. => True
+  | .load true _ | .store true _ _ _ | .tcall .. => True
   | .newBuf _ τ => ZeroOkTy τ = false
   | _ => False
 

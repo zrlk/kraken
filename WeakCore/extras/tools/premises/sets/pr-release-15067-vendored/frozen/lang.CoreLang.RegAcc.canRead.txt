@@ -1,0 +1,8 @@
+CoreLang.RegAcc : Type
+CoreLang.RegAcc.canRead : CoreLang.RegAcc → Bool
+  := fun x =>
+  match x with
+  | CoreLang.RegAcc.ro => true
+  | CoreLang.RegAcc.rw => true
+  | CoreLang.RegAcc.re => true
+  | CoreLang.RegAcc.wo => false

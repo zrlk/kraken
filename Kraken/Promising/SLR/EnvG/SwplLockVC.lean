@@ -71,7 +71,7 @@ forwarding item of `l` is at `tw`. -/
 theorem rmwC_write {A : Arch} {tid : Nat} {pl : Plan} {σ σ' : State isa} {k : RmwKind} {addr : BitVec 64}
     {n : Nat} {op : Val → Option Val} {old new : Val}
     (h : (EnvGC isa A tid pl).step (.rmw k addr n op) σ old σ') (hop : op old = some new) :
-    ∃ tw, σ'.snap.mem.get? tw = some ⟨⟨addr, n⟩, new, tid⟩ ∧
+    ∃ tw, σ'.snap.mem.get? tw = some ⟨⟨addr, n⟩, new, tid, Option.none⟩ ∧
       ∃ f, σ'.vs.getFwd ⟨addr, n⟩ = some f ∧ f.time = tw := by
   obtain ⟨c, x, -, -, hold, -, -, -, -, hbr⟩ := (h : RmwOutC A tid pl σ σ' k ⟨addr, n⟩ op old)
   rcases hbr with ⟨hop', -⟩ | ⟨new', cx', tw, hop', hc, hev, -, -, hsnap, hvs, -, -⟩
@@ -117,7 +117,7 @@ hoist_alias [Kraken.Promising.SLR.EnvG.LockVC.LkLe ↦ Kraken.Promising.SLR.EnvG
 /-- **The forwarding item of the lock is an own `1`**: if there is one, the
 anchor's memory holds the thread's message `(Lk, 1)` at its timestamp. -/
 def LkFwdM (P : Sys) (tid : Nat) (σ : State isa) : Prop :=
-  ∀ f, σ.vs.getFwd P.Lk = some f → σ.snap.mem.get? f.time = some ⟨P.Lk, 1#128, tid⟩
+  ∀ f, σ.vs.getFwd P.Lk = some f → σ.snap.mem.get? f.time = some ⟨P.Lk, 1#128, tid, Option.none⟩
 
 /-- **Before taking the lock** (`worker`, `try`, `spin`). -/
 def Fr (P : Sys) (tid : Nat) (σ : State isa) : Prop :=

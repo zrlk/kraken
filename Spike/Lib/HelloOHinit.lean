@@ -1,11 +1,11 @@
 /-
 **hello.w's load is related at the root** (AArch64, the root's loader facts; the twin of
-`WakeLoadT.wake_initT` / `WakeOHinit.hinit_W` at hello's start `setupStartT 2` and global map `ownGH`).
+`WakeLoadT.wake_initT` / `WakeOHinit.hinit_W` at hello's start `setupStartT lbs` and global map `ownGH`).
 
-The start's labels are `L0T` (main's `ThreadId` box at `tcb0`, as at wake: hello's start is `setupStartT 2`,
+The start's labels are `L0T` (main's `ThreadId` box at `tcb0`, as at wake: hello's start is `setupStartT lbs`,
 whose thread holds that box), its sizes `ls0T`.
 
-- `freshH`: `setupStartT 2`'s labels past the box are unplaced at `L0T` (`WakeLoadT.freshT`'s twin).
+- `freshH`: `setupStartT lbs`'s labels past the box are unplaced at `L0T` (`WakeLoadT.freshT`'s twin).
 - `hello_initT`: the load's relation `RSAH` at `L0T`/`ls0T` from the start in `I` (`wake_initT`'s twin, by
   `WakeLoadT.init_of_loadAHT` at `helloTh0`, `hello_start`, `hbox0H`).
 - `hinit_H`: `HelloO.OPremH.hinit`'s shape at the root's choices (`gWH … cTW`, `ownGH … ntA`, `arW`, `r0W`/`r1W`;
@@ -18,6 +18,8 @@ import Spike.Lib.HelloPreAsm
 import Spike.Lib.HelloOInit
 import Spike.Lib.WakeHG
 import Spike.Lib.HelloGOf2H
+
+variable {lbs : Nat}
 
 namespace Spike.Lib.HelloOHinit
 
@@ -34,27 +36,19 @@ open Spike.Lib.HelloPreAsm (helloTh0 hbox0H)
 
 variable {Λ : Scc.Sem.Layout}
 
-/-- **`setupStartT 2`'s labels past the box are unplaced** at `L0T` (`WakeLoadT.freshT`'s twin). -/
+/-- **`setupStartT lbs`'s labels past the box are unplaced** at `L0T` (`WakeLoadT.freshT`'s twin). -/
 theorem freshH (hstat : Λ.static = fun _ => none) :
-    AllocInv.FreshInv (L0T Λ) (setupStartT 2).lbase (setupStartT 2).n 0 helloTh0.nalloc := by
+    AllocInv.FreshInv (L0T lbs Λ) (setupStartT lbs).lbase (setupStartT lbs).n 0 (helloTh0 lbs).nalloc := by
   intro k hk
-  cases h : L0T Λ (TermRun.freshLabel (setupStartT 2).lbase (setupStartT 2).n 0 k) with
+  cases h : L0T lbs Λ (TermRun.freshLabel (setupStartT lbs).lbase (setupStartT lbs).n 0 k) with
   | none => rfl
   | some b =>
     obtain ⟨he, -⟩ := l0T_some hstat h
-    have hn : (setupStartT 2).n = 2 := by decide
-    have hl : (setupStartT 2).lbase = 0 := rfl
-    have hna : helloTh0.nalloc = 1 := rfl
-    rw [hn, hl] at he
+    have hna : (helloTh0 lbs).nalloc = 1 := rfl
     rw [hna] at hk
-    have hm : mainTidLbl 2 = 0 := rfl
+    have hm : mainTidLbl lbs = TermRun.freshLabel (setupStartT lbs).lbase (setupStartT lbs).n 0 0 := rfl
     rw [hm] at he
-    simp only [TermRun.freshLabel] at he
-    exfalso
-    simp at he
-    rcases k with _ | k
-    · exact absurd hk (by decide)
-    · exact absurd he (by simp [Nat.mul_succ])
+    exact absurd (FreshLabelFacts.freshLabel_inj_k (TermRun.Cfg.n_pos _) he) (by omega)
 
 section Load
 
@@ -62,16 +56,16 @@ variable {I : InvS} {μ : Marks} {G : Loc → Val → Prop} {own : OwnS} {ar : A
   {H : State → List (Nat × Range) → Prop}
 
 open Scc.Cert.Link in
-/-- **hello.w's load is related** at `L0T`/`ls0T` (`WakeLoadT.wake_initT`'s twin at `setupStartT 2`). -/
+/-- **hello.w's load is related** at `L0T`/`ls0T` (`WakeLoadT.wake_initT`'s twin at `setupStartT lbs`). -/
 theorem hello_initT {arch : WeakMem.Arch} {E : Entry} {asm : String} {prog : Program} {secs : DataSecs}
     {lsize : Lsize}
     (hpa : textProgram asm = .ok prog) (hd : dataSections asm = some secs) (hwf : Λ.WF)
     (hpz : 8 ≤ Λ.pinned.size) (hw : wideIn prog = true)
-    (hst : I (L0T Λ) (ls0T lsize) (threadAt E Λ.code.lo prog (loadSyms Λ secs.rodata))
-      ⟨helloTh0.term, helloTh0.env, none⟩ helloTh0.stack)
+    (hst : I (L0T Spike.Lib.HelloSrc.helloLbs Λ) (ls0T Spike.Lib.HelloSrc.helloLbs lsize) (threadAt E Λ.code.lo prog (loadSyms Λ secs.rodata))
+      ⟨(helloTh0 Spike.Lib.HelloSrc.helloLbs).term, (helloTh0 Spike.Lib.HelloSrc.helloLbs).env, none⟩ (helloTh0 Spike.Lib.HelloSrc.helloLbs).stack)
     (hH0 : H (threadAt E Λ.code.lo prog (loadSyms Λ secs.rodata)) [])
     (hown0 : ∀ t0 : T.M.Cfg, loadParsed (kernel 1) E Λ prog secs = some t0 →
-      OwnInit (own (threadAt E Λ.code.lo prog (loadSyms Λ secs.rodata)) helloTh0.stack) t0.1.mem ∧
+      OwnInit (own (threadAt E Λ.code.lo prog (loadSyms Λ secs.rodata)) (helloTh0 Spike.Lib.HelloSrc.helloLbs).stack) t0.1.mem ∧
       MemInv G t0.1.mem ∧ (∀ a, (AllocRow.freeR ar.heap ar.cells 0).contains a → t0.1.mem.initVal (wordLoc a) = 0) ∧
       t0.1.mem.initVal (wordLoc ar.ctr) = 0)
     (hstat : Λ.static = fun _ => none)
@@ -81,8 +75,8 @@ theorem hello_initT {arch : WeakMem.Arch} {E : Entry} {asm : String} {prog : Pro
   intro d h
   have hl : loadParsed (kernel 1) E Λ prog secs = some d := (load_of_parsed (kernel 1) E Λ hpa hd).symm.trans h
   obtain ⟨ho, hg, hz0, hc0⟩ := hown0 d hl
-  exact init_of_loadAHT (P := srcPo 2 arch helloSrc) (th₀ := helloTh0) hwf hpz hw
-    (show progInitT helloSrc 2 (setupStartT 2) by rw [hello_start]) rfl rfl rfl rfl hbox0H hst (freshH hstat) hH0
+  exact init_of_loadAHT (P := srcPo 2 arch helloSrc) (th₀ := helloTh0 Spike.Lib.HelloSrc.helloLbs) hwf hpz hw
+    (show progInitT helloSrc (setupStartT Spike.Lib.HelloSrc.helloLbs) by rw [hello_start]) rfl rfl rfl rfl hbox0H hst (freshH hstat) hH0
     ho hg hstat hsub hal hz0 hc0 hl
 
 end Load
@@ -108,8 +102,8 @@ theorem hinit_H (hpa : textProgram asm = .ok o.prog)
     (arch : WeakMem.Arch) {E : Entry} (hE : E.clear (Ly).Λ = true) (μ : Marks)
     (I : InvS) (ls : Lsize)
     /- open: the start in `I` (at the root `RootH0.hstH`) -/
-    (hst : I (L0T (Ly).Λ) (ls0T ls) (threadAt E (Ly).Λ.code.lo o.prog (loadSyms (Ly).Λ o.secs.rodata))
-      ⟨helloTh0.term, helloTh0.env, none⟩ helloTh0.stack) :
+    (hst : I (L0T Spike.Lib.HelloSrc.helloLbs (Ly).Λ) (ls0T Spike.Lib.HelloSrc.helloLbs ls) (threadAt E (Ly).Λ.code.lo o.prog (loadSyms (Ly).Λ o.secs.rodata))
+      ⟨(helloTh0 Spike.Lib.HelloSrc.helloLbs).term, (helloTh0 Spike.Lib.HelloSrc.helloLbs).env, none⟩ (helloTh0 Spike.Lib.HelloSrc.helloLbs).stack) :
     ∀ d : Cfg, (target (kernel 1) E).load asm (Ly).Λ = some d →
       ∃ s0, (srcS helloSrc arch).init s0 ∧
         RSAH (Ly).Λ (srcPo 2 arch helloSrc) helloSrc (Spike.Lib.HelloGOf2H.gWH hp i (Spike.Lib.WakeHG.cTW hp i))

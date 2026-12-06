@@ -1,6 +1,6 @@
 /-
 **Segments with the worker's thread rows** (the worker's
-half; `s1_threads.md` §1.4, §2.2 B item 5).
+half).
 
 Two of the worker's target steps after its print have no `Out` row:
 
@@ -18,7 +18,7 @@ Two of the worker's target steps after its print have no `Out` row:
   represents, writing `1`, at the source's `let x = ext unpark a in e`; the
   source takes its unpark step for every old value) and `texit` (a system
   call that decodes to `exit`, the source at `ret _`; no successor), or the
-  target-only row `fnc` (a fence, `dmb ish` in hello's print: the target
+  target-only row `fnc` (a fence, `dmb sy` in hello's print: the target
   steps to the fence's continuation, the source stutters, `LocalRun` only);
 - `OutT.mono`, `OutL.toT`, `Out.toT`, and `OutT.toL_of_term`: **away from
   an `unpark`, a `ret` and a fence the thread rows add nothing** (an `OutT`
@@ -78,7 +78,7 @@ inductive OutT {I : ISA} (p : Prog) (lbl : WeakMem.AllocLabel → Option Nat) (m
       ms.K = some K → K.atSys s = true → Scc.Sem.Kernel.decode K.nrs (K.nr s) (K.arg s) = some .exit →
       c.term = .ret a → OutT p lbl ms X s c
   /-- A fence: no source event, the source takes a local run (it stutters,
-  possibly none); target-only (the AArch64 `dmb ish` before a spawning
+  possibly none); target-only (the AArch64 `dmb sy` before a spawning
   program's `write`). -/
   | fnc (k : Kraken.FenceKind) (s' : I.State) (c' : Ctl) :
       I.exec s = some (.fence k fun _ => .done s') → LocalRun p c c' → X s' c' → OutT p lbl ms X s c

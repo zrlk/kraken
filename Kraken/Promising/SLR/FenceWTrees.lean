@@ -151,7 +151,7 @@ def PhaseF (P : Params) (i : Nat) (x2 x3 : BitVec 32) (vs : Views) (r : Res) : P
 /-- A prepaid writer (position 4 without `Dt`) has the flag promise
 outstanding. -/
 def PrepaidPromF (P : Params) (tid : Nat) (i : Nat) (t : Thread isa) (m : Memory) (r : Res) : Prop :=
-  i = 4 → (r.wr P.Dt).q = 0 → ∃ ts ∈ t.prom, m.get? ts = some ⟨P.Fl, 1#128, tid⟩
+  i = 4 → (r.wr P.Dt).q = 0 → ∃ ts ∈ t.prom, m.get? ts = some ⟨P.Fl, 1#128, tid, Option.none⟩
 
 /-- **The writer's invariant** (the analogue of `Mp.InvW`). -/
 def InvF (P : Params) (tid : Nat) (_cl : Prop) (c : Config isa) (r : Res) (g : Ghost) : Prop :=

@@ -1,0 +1,17 @@
+CoreLang.Wd : Type
+CoreLang.Wd.bits : CoreLang.Wd → Nat
+CoreTerm.FetchOp : Type
+CoreTerm.FetchOp.kind : CoreTerm.FetchOp → WeakMem.RmwKind
+  := fun x =>
+  match x with
+  | CoreTerm.FetchOp.add => WeakMem.RmwKind.add
+  | CoreTerm.FetchOp.or => WeakMem.RmwKind.or
+  | CoreTerm.FetchOp.and => WeakMem.RmwKind.and
+  | CoreTerm.FetchOp.xor => WeakMem.RmwKind.xor
+  | CoreTerm.FetchOp.addW w => WeakMem.RmwKind.addW w.bits
+WeakMem.RmwKind : Type
+WeakMem.RmwKind.add : WeakMem.RmwKind
+WeakMem.RmwKind.addW : Nat → WeakMem.RmwKind
+WeakMem.RmwKind.and : WeakMem.RmwKind
+WeakMem.RmwKind.or : WeakMem.RmwKind
+WeakMem.RmwKind.xor : WeakMem.RmwKind

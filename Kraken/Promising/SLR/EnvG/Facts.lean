@@ -157,8 +157,8 @@ to `l` at `tw` by thread `tid` either fulfils an own outstanding promise (the
 memory is unchanged) or appends (`tw = |M| + 1`); the thread's promise list
 loses `tw`, other threads are unchanged. -/
 structure WriteSnap (tid : Nat) (c c' : Config I) (l : Loc) (v : Val) (tw : Time) : Prop where
-  mem : (c'.mem = c.mem ∧ c.mem.get? tw = some ⟨l, v, tid⟩ ∧ tw ∈ ownProm tid c) ∨
-    (c'.mem = (c.mem.append ⟨l, v, tid⟩).1 ∧ tw = c.mem.last + 1)
+  mem : (c'.mem = c.mem ∧ c.mem.get? tw = some ⟨l, v, tid, none⟩ ∧ tw ∈ ownProm tid c) ∨
+    (c'.mem = (c.mem.append ⟨l, v, tid, none⟩).1 ∧ tw = c.mem.last + 1)
   threads : c'.threads = c.threads.modify tid (fun t => { t with prom := (ownProm tid c).erase tw })
 
 /-- **The bound a write at `tw` clears** (the `bound < t` of `writeSuccs`,
@@ -236,7 +236,7 @@ theorem WriteSnap.get?_old' {tid : Nat} {c c' : Config I} {l : Loc} {v : Val} {t
 /-- A `WriteSnap`'s message is at its timestamp (from
 `EnvG/TicketLockVC.lean`). -/
 theorem WriteSnap.get?_new' {tid : Nat} {c c' : Config I} {l : Loc} {v : Val} {tw : Time}
-    (h : WriteSnap tid c c' l v tw) : c'.mem.get? tw = some ⟨l, v, tid⟩ := by
+    (h : WriteSnap tid c c' l v tw) : c'.mem.get? tw = some ⟨l, v, tid, none⟩ := by
   rcases h.mem with ⟨hm, hg, -⟩ | ⟨hm, rfl⟩
   · rw [hm]; exact hg
   · rw [hm]; exact Memory.get?_append_last _ _

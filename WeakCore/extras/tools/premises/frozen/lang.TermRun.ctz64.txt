@@ -1,0 +1,5 @@
+TermRun.W64 : Nat
+TermRun.ctz64 : Nat → Nat
+  := fun x =>
+  have x := x % TermRun.W64;
+  (List.find? (fun i => x >>> i % 2 == 1) (List.range 64)).getD 64

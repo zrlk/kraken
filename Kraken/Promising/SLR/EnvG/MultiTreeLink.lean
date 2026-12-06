@@ -48,6 +48,8 @@ def MultiAccessS (Lok : Prop) (Sok : Loc → Val → Prop) (Rok : RmwKind → Pr
   | .load _ _ _ ret => Lok ∧ ∀ v, MultiAccessS Lok Sok Rok D (ret v)
   | .store _ _ l v ret => Sok l v ∧ ∀ b, AccessFree (ret b)
   | .rmw k _ _ _ ret => Rok k ∧ ∀ v, AccessFree (ret v)
+  | .devRead .. => False
+  | .devWrite .. => False
 
 /-- `MultiAccessS` is monotone in its side conditions. -/
 theorem MultiAccessS.mono {Lok Lok' : Prop} {Sok Sok' : Loc → Val → Prop} {Rok Rok' : RmwKind → Prop}
@@ -60,6 +62,8 @@ theorem MultiAccessS.mono {Lok Lok' : Prop} {Sok Sok' : Loc → Val → Prop} {R
   | .load _ _ _ ret, h => ⟨hL h.1, fun v => MultiAccessS.mono hL hS hR hD (tree := ret v) (h.2 v)⟩
   | .store .., h => ⟨hS _ _ h.1, h.2⟩
   | .rmw .., h => ⟨hR _ h.1, h.2⟩
+  | .devRead .., h => h.elim
+  | .devWrite .., h => h.elim
 
 /-! ## The per-node transport -/
 

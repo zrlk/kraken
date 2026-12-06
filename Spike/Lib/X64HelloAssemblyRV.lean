@@ -31,6 +31,8 @@ import Spike.Lib.X64HelloRowsV2
 import Spike.Lib.X64HelloPostWit
 import Spike.Lib.X64WakeStartPlaceLy
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloAssemblyRV
 
 variable {asm : Scc.Sem.X64.Asm}
@@ -69,10 +71,10 @@ section Inst
 variable {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.X64.Out} {Λ0 : Scc.Sem.Layout}
   (hp : PlaceWX pcfg Λ0 o) (i : CoreTerm.Expr → String → Nat → Option Nat)
 
-variable (P Z X : ιH hp i → FragS isa)
+variable (P Z X : ιH Spike.Lib.X64HelloSrc.helloLbs hp i → FragS isa)
   /- the worker's segment at hello's memory side (as `hello_obligations_IM`'s `hseg`) -/
-  (hseg : ∀ w, SegTCSX (fun s c fs => NNH (LH hp i).exe (endH hp i) s ∧ Z w s c fs) (X w) helloSrc (SRH hp i w).lbl
-    (fun _ => Spike.Lib.X64HelloOwnLift.msWHX (LH hp i) (GH hp i (G0H hp i)) (SRH hp i) w) (P w) (fun _ _ _ => False))
+  (hseg : ∀ w, SegTCSX (fun s c fs => NNH (LH hp i).exe (endH hp i) s ∧ Z w s c fs) (X w) helloSrc (SRH Spike.Lib.X64HelloSrc.helloLbs hp i w).lbl
+    (fun _ => Spike.Lib.X64HelloOwnLift.msWHX (LH hp i) (GH Spike.Lib.X64HelloSrc.helloLbs hp i (G0H Spike.Lib.X64HelloSrc.helloLbs hp i)) (SRH Spike.Lib.X64HelloSrc.helloLbs hp i) w) (P w) (fun _ _ _ => False))
 
 set_option hygiene false in
 local notation "AX" => (LH hp i).lab Spike.Lib.X64.Flow.Ret0.StackTake.siteL
@@ -84,15 +86,15 @@ set_option hygiene false in
 local notation "r1R" => Spike.Lib.X64WakeOSide.r1W hp i
 
 set_option hygiene false in
-local notation "DG" => Spike.Lib.X64HelloRootO.helloDRg (asm := asm) hp i own E Ctx ls frM W1 inv1 W2 inv2
+local notation "DG" => Spike.Lib.X64HelloRootO.helloDRg Spike.Lib.X64HelloSrc.helloLbs (asm := asm) hp i own E Ctx ls frM W1 inv1 W2 inv2
 
 set_option hygiene false in
 /-- `R1R` at `helloDRg own`. -/
-local notation "R1G" => fun d s => R1OH arch (LH hp i).Λ (μH hp i E asm) (DG) XH d s ∧
+local notation "R1G" => fun d s => R1OH arch (LH hp i).Λ (μH hp i E asm) (DG) (XH Spike.Lib.X64HelloSrc.helloLbs) d s ∧
   VPriv (LH hp i).Λ E d
 
 set_option hygiene false in
-local notation "QG" => QH hp i (G0H hp i) P Z X hseg arch (R1G) E hpa passT (DG) (r1R)
+local notation "QG" => QH Spike.Lib.X64HelloSrc.helloLbs hp i (G0H Spike.Lib.X64HelloSrc.helloLbs hp i) P Z X hseg arch (R1G) E hpa passT (DG) (r1R)
 
 /-- **The assembly at the placed instance at the root, `hconv` wired** (see the module doc).
 At an own map `own` (`helloDRg own`, the start segment at `W0Hg own`, `own`'s initial ownership `hown0`). -/
@@ -115,9 +117,9 @@ theorem hello_obligations_RVg (own : State → List (Loc × Val)) {arch : WeakMe
     /- A13's data part (the second stack in the pool, `X64WakeStartPlaceLy.hsub1_W`). -/
     (hA13 : Scc.Cert.Spawn.X64.a13data (LH hp i).Λ o.prog o.secs = true)
     /- as `X64HelloRootO.oPremH_Rg`'s (the root's pre-spawn premises) -/
-    (hst0 : SegWS (Spike.Lib.X64.HelloPh.StartH0B.W0Hg (asm := asm) hp i own E DtW Ctx (ls0T ls) frM)
-      (TakeCKS (AX) (Spike.Lib.X64.HelloPh.ClH (LH hp i))) helloSrc (L0T (LH hp i).Λ)
-      (Spike.Lib.X64.HelloPh.RootH0.msBotHg (asm := asm) hp i E (fun _ => True) ls inv1 inv2 own) (StartPH hp i E)
+    (hst0 : SegWS (Spike.Lib.X64.HelloPh.StartH0B.W0Hg Spike.Lib.X64HelloSrc.helloLbs (asm := asm) hp i own E DtW Ctx (ls0T Spike.Lib.X64HelloSrc.helloLbs ls) frM)
+      (TakeCKS (AX) (Spike.Lib.X64.HelloPh.ClH (LH hp i))) helloSrc (L0T Spike.Lib.X64HelloSrc.helloLbs (LH hp i).Λ)
+      (Spike.Lib.X64.HelloPh.RootH0.msBotHg Spike.Lib.X64HelloSrc.helloLbs (asm := asm) hp i E (fun _ => True) ls inv1 inv2 own) (StartPH Spike.Lib.X64HelloSrc.helloLbs hp i E)
       (fun _ _ _ => False))
     /- `own` initially owned at the load (at `ownGH`: `X64HelloOInit.hown0_H`) -/
     (hown0 : ∀ t0, Scc.Sem.X64.loadParsed (Scc.Sem.X64.kernel 1) E (LH hp i).Λ o.prog o.secs o.labelOffs = some t0 →
@@ -156,66 +158,66 @@ theorem hello_obligations_RVg (own : State → List (Loc × Val)) {arch : WeakMe
     /- as `hello_obligations_IM`'s -/
     (hCl : ∀ d s th stack tls r (th0 : TermRun.TTh) (lbl : WeakMem.AllocLabel → Option Nat)
       (lsize : WeakMem.AllocLabel → Nat) (ts : Nat → Option Nat) (hd : Option (Nat × TermRun.Word)),
-      SpawnPrem (QH hp i (G0H hp i) P Z X hseg arch (R1G) E hpa passT (DG) (r1R))
+      SpawnPrem (QH Spike.Lib.X64HelloSrc.helloLbs hp i (G0H Spike.Lib.X64HelloSrc.helloLbs hp i) P Z X hseg arch (R1G) E hpa passT (DG) (r1R))
         (LH hp i).Λ asm E 0 d s th stack tls r →
       d.1.threads = #[th] → s.ths = #[th0] → th0.σs = [] → th0.promises = [] →
       IH (DG) lbl lsize th.st ⟨th0.term, th0.env, hd⟩ th0.stack →
       X64Consumer.HeldOk2 (LH hp i).Λ (DG).r0 (DG).r1 th.st d.2.held →
       Inv1 (LH hp i).Λ lbl lsize ts th d.1.mem s.mem →
-      ∃ X : State → Prop, ClonePreH (LH hp i).Λ (DG).r0 (r1R) X lbl d s)
-    (hG : ∀ w m, MemInv (DG).G m → MemInv (GH hp i (G0H hp i) w) m)
+      ∃ X : State → Prop, ClonePreH Spike.Lib.X64HelloSrc.helloLbs (LH hp i).Λ (DG).r0 (r1R) X lbl d s)
+    (hG : ∀ w m, MemInv (DG).G m → MemInv (GH Spike.Lib.X64HelloSrc.helloLbs hp i (G0H Spike.Lib.X64HelloSrc.helloLbs hp i) w) m)
     (pT0 : Loc)
-    (pass : X64HelloW1.PassH (DH hp i (G0H hp i) P Z X hseg) passT)
+    (pass : X64HelloW1.PassH Spike.Lib.X64HelloSrc.helloLbs (DH Spike.Lib.X64HelloSrc.helloLbs hp i (G0H Spike.Lib.X64HelloSrc.helloLbs hp i) P Z X hseg) passT)
     (hZ : ZStoreOk (LH hp i).exe Z)
     /- as `hello_obligations_IM`'s `hZW`, `hDd`, `hexe` -/
     (hZW : ∀ w s c, Z w s c [] → c.hold = none → X64HelloW1Store.StoreT c.term →
       Spike.Lib.X64.Flow.Worker.Wake.OwnW.OwnW (X64HelloOwnLift.tcbWH (LH hp i)) s c)
     {a : BitVec 64} (hDd : ∀ s fs, (DG).own s fs = Spike.Lib.X64.HelloPh.ownGHXW (LH hp i) a s)
-    (hexe : ∀ d s th stack tls r, SpawnPrem (QH hp i (G0H hp i) P Z X hseg arch (R1G) E hpa passT (DG) (r1R))
+    (hexe : ∀ d s th stack tls r, SpawnPrem (QH Spike.Lib.X64HelloSrc.helloLbs hp i (G0H Spike.Lib.X64HelloSrc.helloLbs hp i) P Z X hseg arch (R1G) E hpa passT (DG) (r1R))
       (LH hp i).Λ asm E 0 d s th stack tls r → th.st.exe = (LH hp i).exe)
     (hpc : ∀ d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ l,
-      SpawnPrem (QH hp i (G0H hp i) P Z X hseg arch (R1G) E hpa passT (DG) (r1R))
+      SpawnPrem (QH Spike.Lib.X64HelloSrc.helloLbs hp i (G0H Spike.Lib.X64HelloSrc.helloLbs hp i) P Z X hseg arch (R1G) E hpa passT (DG) (r1R))
         (LH hp i).Λ asm E 0 d s th stack tls r →
       (helloS arch).Run s [] s' →
-      PreRH arch (R1G) (SRH hp i) (fun w => w.1.cT) (fun w => w.1.cS)
-        (fun w => w.1.pT) (PaH hp i E asm) (GH hp i (G0H hp i)) passT (MH hp i (G0H hp i) E hpa)
-        (DH hp i (G0H hp i) P Z X hseg) (fun _ => (DG).r0) (fun _ => r1R) (LH hp i).Λ w d th stack s s' s0 s1 lbl
+      PreRH Spike.Lib.X64HelloSrc.helloLbs arch (R1G) (SRH Spike.Lib.X64HelloSrc.helloLbs hp i) (fun w => w.1.cT) (fun w => w.1.cS)
+        (fun w => w.1.pT) (PaH Spike.Lib.X64HelloSrc.helloLbs hp i E asm) (GH Spike.Lib.X64HelloSrc.helloLbs hp i (G0H Spike.Lib.X64HelloSrc.helloLbs hp i)) passT (MH Spike.Lib.X64HelloSrc.helloLbs hp i (G0H Spike.Lib.X64HelloSrc.helloLbs hp i) E hpa)
+        (DH Spike.Lib.X64HelloSrc.helloLbs hp i (G0H Spike.Lib.X64HelloSrc.helloLbs hp i) P Z X hseg) (fun _ => (DG).r0) (fun _ => r1R) (LH hp i).Λ w d th stack s s' s0 s1 lbl
         lsize ts j own₀ l →
       X64HelloHPre.FrH (DG) lbl lsize th s →
       ∃ c Rm F₂ cA fp ra tp, MainSegH (LH hp i).exe (endH hp i) th c Rm F₂ cA fp ra tp ∧
         lbl l = some cA.toNat ∧ tp = (LH hp i).pinA + 0#64 + 8#64 ∧
         (LH hp i).stacksA.toNat + 4096 ≤
           (((⟨Rm.base, -128, 40⟩ : Region).fp 8).addr 0 - 8#64 - (16 : Int64).toBitVec).toNat)
-    (hWi : HWiH arch (R1G) (SRH hp i) (fun w => w.1.cT) (fun w => w.1.cS)
-      (fun w => w.1.pT) (PaH hp i E asm) (GH hp i (G0H hp i)) passT (MH hp i (G0H hp i) E hpa)
-      (DH hp i (G0H hp i) P Z X hseg) (fun _ => (DG).r0) (fun _ => r1R) (LH hp i).Λ asm E
+    (hWi : HWiH Spike.Lib.X64HelloSrc.helloLbs arch (R1G) (SRH Spike.Lib.X64HelloSrc.helloLbs hp i) (fun w => w.1.cT) (fun w => w.1.cS)
+      (fun w => w.1.pT) (PaH Spike.Lib.X64HelloSrc.helloLbs hp i E asm) (GH Spike.Lib.X64HelloSrc.helloLbs hp i (G0H Spike.Lib.X64HelloSrc.helloLbs hp i)) passT (MH Spike.Lib.X64HelloSrc.helloLbs hp i (G0H Spike.Lib.X64HelloSrc.helloLbs hp i) E hpa)
+      (DH Spike.Lib.X64HelloSrc.helloLbs hp i (G0H Spike.Lib.X64HelloSrc.helloLbs hp i) P Z X hseg) (fun _ => (DG).r0) (fun _ => r1R) (LH hp i).Λ asm E
       (X64HelloHPre.FrH (DG)))
-    (hhalt1 : ∀ w s c fs, (DH hp i (G0H hp i) P Z X hseg).Wi w s c fs → abi.atSys s = true →
+    (hhalt1 : ∀ w s c fs, (DH Spike.Lib.X64HelloSrc.helloLbs hp i (G0H Spike.Lib.X64HelloSrc.helloLbs hp i) P Z X hseg).Wi w s c fs → abi.atSys s = true →
       (isa.exec s).isSome)
-    (hmapW : ∀ w s c fs, (DH hp i (G0H hp i) P Z X hseg).Wi w s c fs → abi.atSys s = false → ∀ e,
+    (hmapW : ∀ w s c fs, (DH Spike.Lib.X64HelloSrc.helloLbs hp i (G0H Spike.Lib.X64HelloSrc.helloLbs hp i) P Z X hseg).Wi w s c fs → abi.atSys s = false → ∀ e,
       isa.exec s = some e →
       ¬ Kernel.Touches (fun l w => Kernel.mapped (X64Consumer.K0 (LH hp i).Λ) w l = false) e)
     /- The worker's instructions are `RelW1`. -/
-    (hRW1 : ∀ w s c fs e, (DH hp i (G0H hp i) P Z X hseg).Wi w s c fs → isa.exec s = some e →
+    (hRW1 : ∀ w s c fs e, (DH Spike.Lib.X64HelloSrc.helloLbs hp i (G0H Spike.Lib.X64HelloSrc.helloLbs hp i) P Z X hseg).Wi w s c fs → isa.exec s = some e →
       EvTree.RelW1 Arch.tso e)
     /- The worker's abort facts (`X64HelloRowsV2.helloRowsW1_of`'s). -/
-    (hab1W : ∀ w s c fs, (DH hp i (G0H hp i) P Z X hseg).Wi w s c fs → AbFacts (μE) AbT s)
+    (hab1W : ∀ w s c fs, (DH Spike.Lib.X64HelloSrc.helloLbs hp i (G0H Spike.Lib.X64HelloSrc.helloLbs hp i) P Z X hseg).Wi w s c fs → AbFacts (μE) AbT s)
     /- At `R1`'s `clone` one thread, the child out of `AbT` (`X64HelloRowsV2.helloRowsW1_of`'s). -/
     (hcl : ∀ d s tid th stack tls, (QG).R1 d s → d.1.threads.size = d.2.slots.size →
       d.1.threads[tid]? = some th →
       abi.atSys th.st = true → callOf abi th = some (.clone stack tls) → d.2.exited = none →
       d.1.threads.size = 1 ∧ ¬ AbT (Handover.childAfter abi d.2 tid th stack tls).st)
     /- The worker's invariant places every frame (`X64HelloPostWit.post_wit_hello`'s `hplW`). -/
-    (hplW : ∀ w s c fs, (DH hp i (G0H hp i) P Z X hseg).Wi w s c fs →
+    (hplW : ∀ w s c fs, (DH Spike.Lib.X64HelloSrc.helloLbs hp i (G0H Spike.Lib.X64HelloSrc.helloLbs hp i) P Z X hseg).Wi w s c fs →
       X64ConsumerS.PlacedSE (LH hp i).Λ ((QG).SR w).lbl s c fs)
     /- From a `D.Wi` control on no frames, `print`'s call frame is placed (`X64HelloPostWit.post_wit_hello`'s
     `hcall`). -/
-    (hcall : ∀ w st c, (DH hp i (G0H hp i) P Z X hseg).Wi w st c [] → ∀ c', LocalRunS helloSrc c c' →
+    (hcall : ∀ w st c, (DH Spike.Lib.X64HelloSrc.helloLbs hp i (G0H Spike.Lib.X64HelloSrc.helloLbs hp i) P Z X hseg).Wi w st c [] → ∀ c', LocalRunS helloSrc c c' →
       c'.term = X64HelloSplit.workerCallH →
       X64ConsumerS.FramesPlaced (LH hp i).Λ ((QG).SR w).lbl st
         [⟨"u", X64HelloSplit.workerRestH, c'.env, [], .unit⟩]) :
     WakeObligationsR arch (LH hp i).Λ B asm
-      (QH hp i (G0H hp i) P Z X hseg arch (R1G) E hpa passT (DG) (r1R)) E
+      (QH Spike.Lib.X64HelloSrc.helloLbs hp i (G0H Spike.Lib.X64HelloSrc.helloLbs hp i) P Z X hseg arch (R1G) E hpa passT (DG) (r1R)) E
       (fun t tr => TiPre (AbH hp i) (AcH hp i) t tr ∧ TwH (LH hp i).Λ E AbT t tr) helloSrc :=
   X64HelloAssemblyRP.hello_obligations_RPg hp i P Z X hseg own hpa hhp hd hoffs hlo hstat hpin2 hc hnz hB hE
     (Spike.Lib.X64.WakePh.StartPlaceLy.hsub1_W hp i hA13) hst0 hown0 h2 h1 hW0 hW1 hW2 h0t h0o

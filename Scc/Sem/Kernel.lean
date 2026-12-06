@@ -582,6 +582,12 @@ inductive Touches {σ : Type} (p : Loc → Bool → Prop) : EvTree σ → Prop
   | rmwRet {k nr l op ret} (v : Val) : Touches p (ret v) → Touches p (.rmw k nr l op ret)
   | choose {n k} (i : Fin n) : Touches p (k i) → Touches p (.choose n k)
   | fence {k ret} : Touches p (ret ()) → Touches p (.fence k ret)
+  -- a device access touches its register as a load (read) or a store (write)
+  -- does, so a device access outside the mapped regions faults too
+  | devRead {k pr l vals ret} : p l false → Touches p (.devRead k pr l vals ret)
+  | devReadRet {k pr l vals ret} (v : Val) : Touches p (ret v) → Touches p (.devRead k pr l vals ret)
+  | devWrite {k pr l v ret} : p l true → Touches p (.devWrite k pr l v ret)
+  | devWriteRet {k pr l v ret} : Touches p (ret ()) → Touches p (.devWrite k pr l v ret)
 
 /-- The first access of an event tree, if it is at its root: the location
 and whether it is a write. -/
@@ -589,6 +595,9 @@ def rootAccess {σ : Type} : EvTree σ → Option (Loc × Bool)
   | .load _ _ l _ => some (l, false)
   | .store _ _ l _ _ => some (l, true)
   | .rmw _ _ l _ _ => some (l, true)
+  -- a device access, as a load (read) or a store (write)
+  | .devRead _ _ l _ _ => some (l, false)
+  | .devWrite _ _ l _ _ => some (l, true)
   | _ => none
 
 theorem touches_of_root {σ : Type} {p : Loc → Bool → Prop} {e : EvTree σ} {l : Loc} {w : Bool}
@@ -597,6 +606,8 @@ theorem touches_of_root {σ : Type} {p : Loc → Bool → Prop} {e : EvTree σ} 
   · obtain ⟨rfl, rfl⟩ := h; exact .load hp
   · obtain ⟨rfl, rfl⟩ := h; exact .store hp
   · obtain ⟨rfl, rfl⟩ := h; exact .rmw hp
+  · obtain ⟨rfl, rfl⟩ := h; exact .devRead hp
+  · obtain ⟨rfl, rfl⟩ := h; exact .devWrite hp
 
 /-- **An access outside the mapped regions** (K11: `SIGSEGV`, a fault):
 running thread `tid` of a process that has not exited, at an instruction

@@ -14,6 +14,8 @@ callee's region (`callee_of_pre`), the return address `raT` being
 -/
 import Spike.Lib.X64WakeRefLay
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.WakeRefStub
 
 open Kraken Kraken.Promising Kraken.Promising.X64 Scc.Sem Scc.Sem.X64
@@ -35,7 +37,7 @@ local notation "Ly" => RuntimeLayout.ofPlaceWX hp i
 /-- **`RefAg`**: `abAgree2b` at `abPT` in the callee's region, the take site
 off `scc_rt_abort`, wake's abort code laid out. -/
 theorem refAg {asm : Asm} (hpa : cellsOf asm = some o.prog) (hwp : cellsOf asm = some wakeCells)
-    (hlo : Λ0.code.lo = Spike.Lib.X64.WakePh.lo) (l : WeakMem.AllocLabel) (b : Nat) : RefAg hp i l b := by
+    (hlo : Λ0.code.lo = Spike.Lib.X64.WakePh.lo) (l : WeakMem.AllocLabel) (b : Nat) : RefAg lbs hp i l b := by
   intro R m0 cP cA mT m1 σC c0 hpre _
   obtain ⟨hR', hlo', hhi'⟩ := callee_of_pre hp i hpre
   have hlab := Spike.Lib.X64WakeOAb.hlab_W hp i hpa hwp hlo

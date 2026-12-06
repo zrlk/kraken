@@ -314,6 +314,7 @@ def RdOp (g : G) (env : Env) (s : St) : Op → Address → Prop
   | .inr _ a, b => BoxRd g env s a b
   | .new _ _, b => b.label = freshLabel g.lbase g.n g.i s.nalloc
   | .newBuf _ _, b => b.label = freshLabel g.lbase g.n g.i s.nalloc
+  | .devNew _ _ _, b => b.label = freshLabel g.lbase g.n g.i s.nalloc
   | _, _ => False
 
 theorem box_rd {g : G} {env : Env} {s s1 s2 : St} {a : At} {t S : Ty} {ws p q : List Word} {j j' : Nat}
@@ -335,7 +336,7 @@ theorem evalOp_rd {g : G} {env : Env} {σs : List Ty} {s : St} {op : Op} {r : St
   have nr : ∀ s' : St, s'.vs.coh = s.vs.coh → r.1 = s' → False := fun s' e he => by
     rw [he, e] at h1; exact Nat.lt_irrefl _ h1
   cases op
-  case spawn => simp [evalOp] at h
+  case tcall => simp [evalOp] at h
   case inl τ a =>
     simp only [evalOp] at h
     split at h
@@ -376,6 +377,33 @@ theorem evalOp_rd {g : G} {env : Env} {σs : List Ty} {s : St} {op : Op} {r : St
          obtain ⟨⟨mem', th'⟩, hst, rfl⟩ := h
          have e := stepRmw_rise hst h1
          subst e; dsimp only [RdOp]; fillx)
+  case devNew hd len τ =>
+    cases len
+    · simp only [evalOp] at h
+      split at h
+      · simp only [List.mem_cons, List.mem_map] at h
+        rcases h with rfl | ⟨⟨s', pw⟩, hs, rfl⟩
+        · exact (nr _ rfl rfl).elim
+        · show b.label = _
+          by_cases hf : b.label = freshLabel g.lbase g.n g.i s.nalloc
+          · exact hf
+          · exfalso
+            have e := alloc_cohOff hs b hf
+            simp only at h1
+            rw [fenceS_coh, e] at h1
+            exact Nat.lt_irrefl _ h1
+      · simp at h
+    · rcases evalOp_devNew h with rfl | ⟨_, _, _, _, h0, -⟩ | ⟨_, _, _, -, -, -, rfl | rfl⟩
+      · exact (nr _ rfl rfl).elim
+      · cases h0
+      · exact (nr _ rfl rfl).elim
+      · show b.label = _
+        by_cases hf : b.label = freshLabel g.lbase g.n g.i s.nalloc
+        · exact hf
+        · exfalso
+          simp only at h1
+          rw [fenceS_coh, allocBuf_cohOff _ _ _ s b hf] at h1
+          exact Nat.lt_irrefl _ h1
   all_goals simp only [evalOp] at h
   all_goals (try simp only [ol, bind, Option.bind, pure, Option.map] at h)
   all_goals (repeat' (first | (split at h) | (dsimp only at h; split at h)))

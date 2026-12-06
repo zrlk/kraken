@@ -16,7 +16,7 @@ open Kraken.Promising Kraken.Promising.AArch64
 open Scc.Sem Scc.Sem.A64 Scc.Cert.WideA64
 open Spike.Lib.Consumer1
 
-variable {P : SrcSem.SrcParams} {p : Prog} {Λ : Scc.Sem.Layout} {I : Inv} {rd : TermRun.Word → Prop}
+variable {lbs : Nat} {P : SrcSem.SrcParams} {p : Prog} {Λ : Scc.Sem.Layout} {I : Inv} {rd : TermRun.Word → Prop}
   {G : Loc → Val → Prop} {own : Own}
 
 open Scc.Cert.Link in
@@ -28,7 +28,7 @@ theorem correctA64'' {B : Budget} {asm : String} {prog : Program} {secs : DataSe
     (hd : dataSections asm = some secs) (himg : imageOk Λ secs code = true)
     (hss : Scc.Sem.StaticSyms Λ secs code lsize name) (hw : wideIn prog = true)
     (hst : I Λ.static lsize (threadAt Entry.linux Λ.code.lo prog (loadSyms Λ secs.rodata)) c0)
-    (hload : ∃ t0, T.load asm Λ = some t0) (hP : HookOK P p) (hinit : P.init (s0 P.cap))
+    (hload : ∃ t0, T.load asm Λ = some t0) (hP : HookOK P p) (hinit : P.init (s0 lbs))
     (hN : Nodes Λ p (T.marks asm Λ) rd G own I) (hsafe : SrcSafe P p I)
     {rS : Range} {Tk : State → Prop} (hT : TakePath Λ p (T.marks asm Λ) I rS Tk)
     (htk0 : ¬ Tk (threadAt Entry.linux Λ.code.lo prog (loadSyms Λ secs.rodata)))
@@ -53,7 +53,7 @@ theorem correctA64P'' {B : Budget} {prog : Program} {secs : DataSecs} {code : St
     (hss : Scc.Sem.StaticSyms Λ secs code lsize name) (hw : wideIn prog = true)
     (hst : I Λ.static lsize (threadAt Entry.linux Λ.code.lo prog (loadSyms Λ secs.rodata)) c0)
     (hload : ∃ t0, TPar.load (prog, secs) Λ = some t0) (hP : HookOK P p)
-    (hinit : P.init (s0 P.cap))
+    (hinit : P.init (s0 lbs))
     (hN : Nodes Λ p (TPar.marks (prog, secs) Λ) rd G own I) (hsafe : SrcSafe P p I)
     {rS : Range} {Tk : State → Prop} (hT : TakePath Λ p (TPar.marks (prog, secs) Λ) I rS Tk)
     (htk0 : ¬ Tk (threadAt Entry.linux Λ.code.lo prog (loadSyms Λ secs.rodata)))

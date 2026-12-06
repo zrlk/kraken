@@ -1,6 +1,9 @@
 name = "Kraken"
 version = "0.1.0"
 defaultTargets = ["Kraken", "KrakenAArch64", "krakenrunner_x64", "krakenrunner_aarch64", "att2intel", "krakenlitmus_aarch64", "krakenlitmus_x64"]
+# Each lean runs single-threaded (-j1), so that LEAN_NUM_THREADS can set lake's job
+# count without raising per-process memory. weakLeanArgs do not enter the build traces.
+weakLeanArgs = ["-j1"]
 
 [leanOptions]
 autoImplicit = false
@@ -75,8 +78,48 @@ name = "scc_arm"
 root = "Scc.MainArm"
 exeName = "scc-arm"
 
+# `scc-be-x64`: the untrusted quality back end for x86-64 (register allocation,
+# inlining); `scc`'s front end and checks, another emitter (`Scc/Be/Main.lean`).
+# Not a default target, and not run by `scc`.
+[[lean_exe]]
+name = "scc_be_x64"
+root = "Scc.Be.Main"
+exeName = "scc-be-x64"
+
+# `scc-be-lean`: writes the refusal checker's kernel runs for scc-be-x64's functions
+# (`Scc/Be/LeanGen.lean`; a measurement tool, not a default target).
+[[lean_exe]]
+name = "scc_be_lean"
+root = "Scc.Be.LeanGen"
+exeName = "scc-be-lean"
+
 # The bridge spike: a Kraken run related to a WeakCore run on a two-thread
 # release/acquire program (not a default target).
 [[lean_lib]]
 name = "Spike"
 globs = ["Spike.*"]
+
+# The definite-assignment survey compilers (`Scc/DefAssignRunX64.lean`, `Scc/DefAssignRunA64.lean`):
+# scc-x64 / scc-arm with `Scc.Cert.DefAssign`'s check after the tables' check; not default targets.
+[[lean_exe]]
+name = "scc_da_x64"
+root = "Scc.DefAssignRunX64"
+exeName = "scc-da-x64"
+
+[[lean_exe]]
+name = "scc_da_arm"
+root = "Scc.DefAssignRunA64"
+exeName = "scc-da-arm"
+
+# The back-end checker spike (`Scc/Be/Check.lean`): scc-x64's pipeline, then the reflective
+# checker on every function against the spill-all witness (untrusted; not a default target).
+[[lean_exe]]
+name = "scc_be_check"
+root = "Scc.Be.CheckMain"
+exeName = "scc-be-check"
+
+# The parser comparison (`Scc/Test/ParserEquiv.lean`): two parser/printer pairs on the corpus of
+# `Scc/Test/parser_equiv_manifest.txt`; not a default target.
+[[lean_exe]]
+name = "parser_equiv"
+root = "Scc.Test.ParserEquiv"

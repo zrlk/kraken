@@ -1,0 +1,35 @@
+/* The web pages of checked CoreLang documents (tools/cldoc.py --html).
+   Hover a variable for its type, a type for its kind (CSS only, no script). */
+body { max-width: 52em; margin: 2em auto; padding: 0 1em; color: #222;
+       font: 16px/1.5 Georgia, "Times New Roman", serif; }
+h1, h2, h3, h4, h5 { font-family: Helvetica, Arial, sans-serif; line-height: 1.2; }
+h1.title { font-size: 1.9em; }
+h5 { font-size: 1em; margin: 1.2em 0 0.3em; }
+code, pre { font-family: "DejaVu Sans Mono", Menlo, Consolas, monospace; font-size: 0.9em; }
+table { border-collapse: collapse; }
+td, th { padding: 0.1em 0.8em 0.1em 0; vertical-align: top; }
+nav#toc { border: 1px solid #ddd; padding: 0.3em 1em; margin: 1em 0; background: #fafafa; }
+nav#toc ul { padding-left: 1.2em; }
+
+/* Snippets. */
+.ty { font-family: Helvetica, Arial, sans-serif; }
+code.op { font-size: 0.95em; }
+.clblock { margin: 0.6em 0 0.9em 1.5em; }
+.clcode table.cltab td { padding: 0 0.3em 0 0; }
+pre.cl { background: #f6f6f2; border-left: 3px solid #ccc; padding: 0.5em 0.8em;
+         overflow-x: auto; white-space: pre; }
+.clline { font-size: 0.85em; margin-left: 1.5em; color: #444; }
+.clline.ok { color: #3a7d1e; }
+.clline.bad { color: #a8322d; }
+table.clthreads td { font-size: 0.9em; }
+
+/* Tooltips: the innermost hovered token shows its text. */
+.tip { position: relative; border-bottom: 1px dotted #8aa; cursor: help; }
+.tip:hover { background: #eef6ff; }
+.tip:hover:not(:has(.tip:hover))::after {
+  content: attr(data-tip); position: absolute; left: 0; top: 1.4em; z-index: 10;
+  background: #223; color: #fff; padding: 0.3em 0.55em; border-radius: 4px;
+  font: 12px/1.35 "DejaVu Sans Mono", Menlo, Consolas, monospace; font-style: normal;
+  font-weight: normal; white-space: pre-wrap; width: max-content; max-width: 40em;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+}

@@ -47,6 +47,30 @@ namespace Scc.Test.M2Hole
 open Kraken Kraken.Promising Kraken.Promising.Toy Instr Kraken.Promising.Live.Inf
   Kraken.Promising.Live.Sem Kraken.Promising.Live.Bridge
 
+/-- The Toy ISA builds no device access. -/
+instance toy_noDev : ISA.NoDev isa where
+  noDev s t h := by
+    simp only [isa, exec] at h
+    cases hp : s.prog[s.pc]? with
+    | none => simp [hp] at h
+    | some i =>
+      simp only [hp] at h
+      change some _ = some t at h
+      cases h
+      cases i with
+      | ld => intro _; trivial
+      | st => intro _; trivial
+      | rmw => intro _; trivial
+      | fence => intro _; trivial
+      | mov => trivial
+      | add => trivial
+      | beq => trivial
+      | ldw dst l n =>
+        simp only
+        split
+        · intro _; trivial
+        · trivial
+
 /-- T1: bump the cursor, initialise the block's cell, publish its base. -/
 def t1 : List Instr :=
   [rmw .acqRel 0 0 (.i 16), st .plain false 2 (.i 5) (addrDep := [0]),

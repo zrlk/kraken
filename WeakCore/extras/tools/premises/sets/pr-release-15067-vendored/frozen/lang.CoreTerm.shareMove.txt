@@ -1,0 +1,9 @@
+CoreLang.Proto : Type
+CoreLang.Proto.lendsDown : CoreLang.Proto → List Nat
+CoreTerm.Lin : Type
+CoreTerm.shareMove : CoreLang.Proto → Nat → CoreTerm.Lin → Nat → CoreTerm.Lin → Option Int
+  := fun P c k c' k' =>
+  if (P.lendsDown.contains c || P.lendsDown.contains c') = true then CoreTerm.shareMoveDown P c k c' k'
+  else CoreTerm.shareMoveUp P c k c' k'
+CoreTerm.shareMoveDown : CoreLang.Proto → Nat → CoreTerm.Lin → Nat → CoreTerm.Lin → Option Int
+CoreTerm.shareMoveUp : CoreLang.Proto → Nat → CoreTerm.Lin → Nat → CoreTerm.Lin → Option Int

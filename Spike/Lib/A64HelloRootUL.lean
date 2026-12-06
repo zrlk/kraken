@@ -16,6 +16,8 @@ loaded thread). All generic in the context `Ctx` (and in `inv1`, `inv2`: `msBotH
 import Spike.Lib.A64HelloLandRd
 import Spike.Lib.A64WakeRootUL
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.RootUL
 
 variable {asm : String}
@@ -62,7 +64,7 @@ def CtxU (Ctx : FragS isaLSE2) : FragS isaLSE2 := fun s c fs => Ctx s c fs ∧ U
 label is `PhRec.K`, the take of `rS0` (`StartH0B.takeCKS_iffH`), disjoint from `r1Of` (`KeepUn.take_un`). -/
 theorem takeU_H (E : Entry) (hA13 : Scc.Cert.Spawn.A64.a13data (Ly).Λ o.prog o.secs = true)
     (Dt : State → Prop) (Cx : FragS isaLSE2) (lsize : Lsize) (frM : TermRun.Frame) :
-    ∀ s c fs, W0H (asm := asm) hpw IH E Dt Cx lsize frM s c fs → ∀ s',
+    ∀ s c fs, W0H lbs (asm := asm) hpw IH E Dt Cx lsize frM s c fs → ∀ s',
       TakeCKS (AX) (Spike.Lib.A64.HelloPh.ClH (Ly)) s s' → U (R1) s → U (R1) s' := by
   have hsub1 := Spike.Lib.A64.WakePh.StartPlaceLy.hsub1_W hpw IH hA13
   have hbd' : (Spike.Lib.A64.Flow.Ret0.stacksA (Ly).lab).toNat + 32768 < 2 ^ 64 := by
@@ -84,7 +86,7 @@ variable (E : Entry) (rd : TermRun.Word → Prop) (Ctx : FragS isaLSE2) (ls : Ls
   (inv2 : WeakMem.AllocLabel → Nat → Nat → WeakMem.AllocLabel → Nat → Nat → FragS isaLSE2)
 
 set_option hygiene false in
-local notation "I0" => fun Cx => inv0H (asm := asm) hpw IH E rd Cx ls ls frM inv1 inv2
+local notation "I0" => fun Cx => inv0H lbs (asm := asm) hpw IH E rd Cx ls ls frM inv1 inv2
 
 /-- **`inv0H` at `CtxU Ctx` is at `Ctx`** (wake's `RootUL.inv0_down`; `w0_mono`, `msBotH` not reading the
 context). -/
@@ -102,12 +104,12 @@ theorem inv0_upH (hA13 : Scc.Cert.Spawn.A64.a13data (Ly).Λ o.prog o.secs = true
 /-- **`hst0` at `CtxU Ctx`** from `hst0` at `Ctx` (wake's `RootUL.hst0_U`): its witness with `U r1Of` (`keepUn`),
 true at the loaded thread (`WakeOHinit.unowned_stack`). -/
 theorem hst0_UH (hE : E.Ok (Ly).Λ) (hA13 : Scc.Cert.Spawn.A64.a13data (Ly).Λ o.prog o.secs = true)
-    (hst0 : SegWS (W0H (asm := asm) hpw IH E DtW Ctx (ls0T ls) frM) (TakeCKS (AX) (Spike.Lib.A64.HelloPh.ClH (Ly)))
+    (hst0 : SegWS (W0H lbs (asm := asm) hpw IH E DtW Ctx (ls0T lbs ls) frM) (TakeCKS (AX) (Spike.Lib.A64.HelloPh.ClH (Ly)))
         helloSrc
-      (L0T (Ly).Λ) (msBotH (asm := asm) hpw IH E rd ls inv1 inv2) (StartPH hpw IH E) (fun _ _ _ => False)) :
-    SegWS (W0H (asm := asm) hpw IH E DtW (CtxU hpw i0 Ctx) (ls0T ls) frM) (TakeCKS (AX) (Spike.Lib.A64.HelloPh.ClH
+      (L0T lbs (Ly).Λ) (msBotH lbs (asm := asm) hpw IH E rd ls inv1 inv2) (StartPH lbs hpw IH E) (fun _ _ _ => False)) :
+    SegWS (W0H lbs (asm := asm) hpw IH E DtW (CtxU hpw i0 Ctx) (ls0T lbs ls) frM) (TakeCKS (AX) (Spike.Lib.A64.HelloPh.ClH
         (Ly)))
-      helloSrc (L0T (Ly).Λ) (msBotH (asm := asm) hpw IH E rd ls inv1 inv2) (StartPH hpw IH E) (fun _ _ _ => False) := by
+      helloSrc (L0T lbs (Ly).Λ) (msBotH lbs (asm := asm) hpw IH E rd ls inv1 inv2) (StartPH lbs hpw IH E) (fun _ _ _ => False) := by
   have hsub1 := Spike.Lib.A64.WakePh.StartPlaceLy.hsub1_W hpw IH hA13
   have hbd' : (Spike.Lib.A64.Flow.Ret0.stacksA (Ly).lab).toNat + 32768 < 2 ^ 64 := by
     rw [(Ly).lab_stacks]; exact Spike.Lib.WakeHClW.hbd_W hpw IH hsub1
@@ -117,7 +119,7 @@ theorem hst0_UH (hE : E.Ok (Ly).Λ) (hA13 : Scc.Cert.Spawn.A64.a13data (Ly).Λ o
   obtain ⟨inv, hP, hS⟩ := Spike.Lib.A64ConsumerA.SegInvS.ofSegWS hst0
   have hS' := segInvS_weakW (Spike.Lib.A64.WakePh.RootUL.SegInvS.keepUn (fun _ => rfl) hS
       (takeU_H hpw i0 E hA13 _ _ _ _))
-    (W := W0H (asm := asm) hpw IH E DtW (CtxU hpw i0 Ctx) (ls0T ls) frM) fun _ _ _ h => w0_mono h.1 fun hc => ⟨hc, h.2⟩
+    (W := W0H lbs (asm := asm) hpw IH E DtW (CtxU hpw i0 Ctx) (ls0T lbs ls) frM) fun _ _ _ h => w0_mono h.1 fun hc => ⟨hc, h.2⟩
   refine ⟨fun s c fs => inv s c fs ∧ U (R1) s, fun s c fs hp => ⟨hP s c fs hp, ?_⟩,
     fun s c fs hi => (hS' s c fs hi).1,
     fun s c fs hi => ⟨fun hk => ((hS' s c fs hi).2.1 hk).mono fun _ _ _ h => h.mono fun _ _ _ => .inl,

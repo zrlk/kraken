@@ -34,6 +34,8 @@ import Spike.Lib.X64WakeOwnBoxM
 import Spike.Lib.X64WakeWfCalOff
 import Spike.Lib.X64WakeOwnImp
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.WakePh.WcWfR
 
 open CoreLang CoreTerm
@@ -85,13 +87,13 @@ local notation "JW" => fun σC => wJ0 (wNC (Ly).lab (JS (Ly) 0#64 c0)).J σC
 
 set_option hygiene false in
 /-- The root's memory side at entry `E`. -/
-local notation "MR" => tpXa (Spike.Lib.X64.WakePh.Land.refW asm hp i ls0 E) (TV)
+local notation "MR" => tpXa (Spike.Lib.X64.WakePh.Land.refW lbs asm hp i ls0 E) (TV)
 
 set_option hygiene false in
 /-- The start's level at `ownGXW` at the root's context. -/
 local notation "WSR" => Spike.Lib.X64.WakePh.WSX (Ly) (ntA (Ly).lab) (Spike.Lib.X64.WakeOD.arW hp i) wakeSrc Dt Cl
-  (Spike.Lib.X64.WakePh.Land.CtxR (Ly) c0 (Spike.Lib.X64.WakePh.Land.refW asm hp i ls0 E)) (L0T (Ly).Λ)
-  (ls0T (ls0 E)) frM (Spike.Lib.X64.WakeWf.X0W (Ly) ax)
+  (Spike.Lib.X64.WakePh.Land.CtxR lbs (Ly) c0 (Spike.Lib.X64.WakePh.Land.refW lbs asm hp i ls0 E)) (L0T lbs (Ly).Λ)
+  (ls0T lbs (ls0 E)) frM (Spike.Lib.X64.WakeWf.X0W (Ly) ax)
 
 /-- **The owned words are off `arW`'s cells and its counter**: the four
 counters (runtime words, `ctrSep_of_rtWordsOk`) and `scc_rt_nthreads`
@@ -149,7 +151,7 @@ theorem hTopP_R (hpo : o.prog = wakeCells) (hlo : (Ly).Λ.code.lo = lo) (hc : Sp
       ∃ st tl, Scc.Sem.Kernel.decode abi.nrs (abi.nr s) (abi.arg s) = some (.clone st tl))
     (hax : ax.toBitVec.toNat = ((Ly).lab Spike.Lib.X64.Flow.Ret0.StackTake.siteL).toBitVec.toNat)
     (hc0 : (∀ a, c0.term ≠ .ret a) ∧ Spike.Lib.X64.WakeWf.RunWf wakeSrc c0 [])
-    (hpl0 : ∀ s, Spike.Lib.X64ConsumerS.PlacedSE (Ly).Λ (L0T (Ly).Λ) s c0 [])
+    (hpl0 : ∀ s, Spike.Lib.X64ConsumerS.PlacedSE (Ly).Λ (L0T lbs (Ly).Λ) s c0 [])
     (E : Entry) (m0 : MachineData) (σC : Spike.Lib.X64.AS) :
     WcPreW (Spike.Lib.X64.NoSetFsW (tpG (TV) (WSR)) (KW)) (KW) (Ly).exe (Ly).endPc (wR (RS wcLsw (TOP)) wcD)
       (wF (RS wcLsw (TOP)) wcD (FS (Ly) (RS0) wcLsw 0#64 (TOP)) m0 σC) (MR) ((JW) σC) ((JW) σC) := by
@@ -189,7 +191,7 @@ theorem hTopP_R (hpo : o.prog = wakeCells) (hlo : (Ly).Λ.code.lo = lo) (hc : Sp
   have hcl' : (MR).cells = Scc.Cert.PlaceOK.allocCells := rfl
   have hct : (MR).ctr = Scc.Cert.PlaceOK.heapUseOf (Ly).Λ := rfl
   have hA : Scc.Cert.PlaceOK.allocCells = 4194304 := rfl
-  have hoffQ := hoffQ_R asm hp i ls0 E
+  have hoffQ := hoffQ_R (lbs := lbs) asm hp i ls0 E
   -- the thread pointer's limit word
   have hmr : Scc.Sem.Kernel.mapped (Spike.Lib.X64Consumer.K0 (Ly).Λ) false
       ⟨Spike.Lib.X64.Flow.Ret0.limA (TV), 8⟩ = true := by
@@ -281,7 +283,7 @@ theorem hWp_R (hpo : o.prog = wakeCells) (hlo : (Ly).Λ.code.lo = lo) (hc : Spik
       ∃ st tl, Scc.Sem.Kernel.decode abi.nrs (abi.nr s) (abi.arg s) = some (.clone st tl))
     (hax : ax.toBitVec.toNat = ((Ly).lab Spike.Lib.X64.Flow.Ret0.StackTake.siteL).toBitVec.toNat)
     (hc0 : (∀ a, c0.term ≠ .ret a) ∧ Spike.Lib.X64.WakeWf.RunWf wakeSrc c0 [])
-    (hpl0 : ∀ s, Spike.Lib.X64ConsumerS.PlacedSE (Ly).Λ (L0T (Ly).Λ) s c0 []) (E : Entry) :
+    (hpl0 : ∀ s, Spike.Lib.X64ConsumerS.PlacedSE (Ly).Λ (L0T lbs (Ly).Λ) s c0 []) (E : Entry) :
     ∀ v m0 σC, WcPreW (Spike.Lib.X64.NoSetFsW (tpG (TV) (WSR)) (KW)) (KW) (Ly).exe (Ly).endPc
       (wR (RS wcLsw v) wcD) (wF (RS wcLsw v) wcD (FS (Ly) (RS0) wcLsw 0#64 v) m0 σC) (MR) ((JW) σC) ((JW) σC) :=
   hWp_W (J := JW) (hTopP_R asm hp i c0 ls0 hpo hlo hc hA13 hcl hax hc0 hpl0 E)

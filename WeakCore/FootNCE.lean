@@ -13,7 +13,7 @@ namespace TermPtrRtsK
 open CoreLang CoreTerm CoreTyping TermRun TermSound TermMem TermStep TermSys TermPtrRts
 open WeakMem (Msg Memory Address VState Ts Arch AllocLabel)
 
-/-- (staging) **NC ∧ NC4** at one step result. -/
+/-- **NC ∧ NC4** at one step result. -/
 def FootNCE (E E' : TEnv) (r : Memory × List Ts × TTh) : Prop :=
   (∀ q ∈ r.2.1, ∀ (m0 : Msg) (cl : Cell), r.1[q]? = some m0 → E'.sto m0.loc.label = some cl →
     E.sto m0.loc.label = none → TwoAtT cl.ty m0.loc.offset) ∧

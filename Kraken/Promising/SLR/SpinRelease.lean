@@ -55,7 +55,7 @@ variable {A : Arch} {tid : Nat} {iv : InstrViews}
 theorem writeSuccs_fresh_vwOld {c : Ctx} {k : StoreKind} {xcl : Bool}
     {l : Loc} {v : Val} {tr : Option Time} {extra : View} {c' : Ctx}
     (h : c' ∈ writeSuccs A tid iv c k xcl l v tr extra) (hk : A.storeKind k = .rel)
-    (hm : c'.mem = (c.mem.append ⟨l, v, tid⟩).1) : c.views.vwOld < c.mem.last + 1 := by
+    (hm : c'.mem = (c.mem.append ⟨l, v, tid, none⟩).1) : c.views.vwOld < c.mem.last + 1 := by
   unfold writeSuccs at h
   rw [List.mem_append, List.mem_filterMap] at h
   rcases h with ⟨t, -, h⟩ | h
@@ -64,8 +64,8 @@ theorem writeSuccs_fresh_vwOld {c : Ctx} {k : StoreKind} {xcl : Bool}
     · obtain ⟨-, h⟩ := Option.ite_none_right_eq_some.mp h
       simp only [Option.some.injEq] at h
       subst h
-      have hm' : c.mem = (c.mem.append ⟨l, v, tid⟩).1 := hm
-      have h2 := Memory.get?_append_last c.mem ⟨l, v, tid⟩
+      have hm' : c.mem = (c.mem.append ⟨l, v, tid, none⟩).1 := hm
+      have h2 := Memory.get?_append_last c.mem ⟨l, v, tid, none⟩
       rw [← hm'] at h2
       have := c.mem.last_le_of_get?_eq_some h2
       omega_t
@@ -87,7 +87,7 @@ theorem writeSuccs_fulfil_writeOk {cx cx' : Ctx} {k : StoreKind} {xcl : Bool} {l
     {tr : Option Time} {extra : View} (h : cx' ∈ writeSuccs A tid iv cx k xcl l v tr extra)
     (hb : ∀ p ∈ cx.prom, p ≤ cx.mem.last) {ts : Time} (hin : ts ∈ cx.prom) (hout : ts ∉ cx'.prom) :
     WriteOk A tid iv cx k l tr extra ts := by
-  rcases (mem_writeSuccs A tid).mp h with ⟨t, -, -, -, -, -, -, hok, rfl⟩ | ⟨-, rfl⟩
+  rcases (mem_writeSuccs A tid).mp h with ⟨t, -, -, -, -, -, -, hwdv, hok, rfl⟩ | ⟨-, rfl⟩
   · by_cases hne : ts = t
     · subst hne; exact hok
     · exact absurd ((List.mem_erase_of_ne hne).mpr hin) hout
@@ -111,7 +111,7 @@ theorem writeSuccs_fulfil_coh {cx cx' : Ctx} {k : StoreKind} {xcl : Bool} {l : L
     {tr : Option Time} {extra : View} (h : cx' ∈ writeSuccs A tid iv cx k xcl l v tr extra)
     (hb : ∀ p ∈ cx.prom, p ≤ cx.mem.last) {ts : Time} (hin : ts ∈ cx.prom) (hout : ts ∉ cx'.prom) :
     cx'.prom = cx.prom.erase ts ∧ cx'.mem = cx.mem ∧ ts ≤ cx'.views.getCoh l := by
-  rcases (mem_writeSuccs A tid).mp h with ⟨t, -, -, -, -, -, -, -, rfl⟩ | ⟨-, rfl⟩
+  rcases (mem_writeSuccs A tid).mp h with ⟨t, -, -, -, -, -, -, hwdv, -, rfl⟩ | ⟨-, rfl⟩
   · by_cases hne : ts = t
     · subst hne
       refine ⟨rfl, rfl, ?_⟩
@@ -139,7 +139,7 @@ theorem writeSuccs_fulfil_live {cx cx' : Ctx} {k : StoreKind} {xcl : Bool} {l : 
   refine ⟨writeSuccs_unpromise h hin hout, writeSuccs_fulfil_writeOk h hb hin hout, fun p hpt hne w hw hwl => ?_⟩
   obtain ⟨hpr, hmem, hcoh⟩ := writeSuccs_fulfil_coh h hb hin hout
   have h1 := hnd p (by rw [hpr]; exact (List.mem_erase_of_ne hne).mpr hpt) w (by rw [hmem]; exact hw)
-  rw [hwl] at h1
+  rw [Views.deadBound, hwl] at h1
   exact Nat.lt_of_le_of_lt hcoh (Nat.lt_of_le_of_lt (Nat.le_max_left _ _) h1)
 
 end Machine

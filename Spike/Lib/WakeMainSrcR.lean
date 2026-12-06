@@ -17,6 +17,8 @@ import Spike.Lib.WakeSpawnR
 import Spike.Lib.SpawnViewLtSteps
 import Spike.Lib.PlaceWRt
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeMainSrcR
 
 open CoreLang CoreTerm
@@ -60,7 +62,7 @@ theorem src_pieces_R {arch : WeakMem.Arch} {R1 : Cfg → TermRun.Cfg → Prop} {
     {lsize : WeakMem.AllocLabel → Nat} {ts : Nat → Option Nat} {j : Nat} {own₀ : List (Loc × Val)}
     {T S : Nat} {l : WeakMem.AllocLabel} {pT : Loc} {w1 w2 : TermRun.Word} {ty1 : Ty} {r0' : Range}
     {X : State → Prop} {q : Spike.Lib.A64.Rt.TcbGG} {cA : BitVec 64}
-    (hR : PreR hp i arch R1 μ M r0 r1 d th stack s s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q)
+    (hR : PreR lbs hp i arch R1 μ M r0 r1 d th stack s s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q)
     (hs' : ∃ th0 ws, s.ths = #[th0] ∧
       s' = TermSpawnStep.spawnCfg s 0 th0 "t" mTail "worker" [] (.prod (.ptr .pub .int) .tid) ws)
     (hA : lbl l = some cA.toNat) :

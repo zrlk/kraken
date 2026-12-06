@@ -86,6 +86,26 @@ theorem fetch_new_numP {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th :
     obtain ⟨n, hn'⟩ := hq
     simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true] at hn'
     exact ⟨n, hn'⟩
+  | fetchFix hp _hwo hc hu hsub hb _hok =>
+    rw [hpk] at hp; cases hp
+    rename_i w
+    have hc' : μ ≠ .own ∧ u = .fix false w := by
+      rcases hc with hc | ⟨r, hc, -⟩ <;> simp only [cellOf, Option.some.injEq, Prod.mk.injEq] at hc <;>
+        exact ⟨by rw [hc.1]; exact fun h => Mode.noConfusion h, hc.2⟩
+    obtain ⟨hμ', rfl⟩ := hc'
+    obtain ⟨lab, pw, μr, hea, hpw, -, hcell⟩ :=
+      pubFixCellNO (acq := acq) (rel := rel) (g := g) (mem := mem) (pairs := pairs) hpk hμ' hi hE htv hm
+    obtain ⟨hi1, rv, wsv, hev, hvv, -⟩ := use_FInv hu hi
+    have hvi := VR_sub hi1.1 hsub _ _ hvv
+    simp only [VR, shp] at hvi
+    obtain ⟨-, dd, hdd, -⟩ := hvi
+    obtain ⟨nw, rfl, hnwv⟩ := map_singleton hdd
+    refine fetch_new_core (Q := fun ws => ∃ n, ws.map (·.val) = [.num n] ∧ n < pw2 w) hterm hea
+      (by simp [addrOf, hpw]) hev hnwv (fun s1 ws hl hp1 => (hcell s1 ws hl hp1).2.1)
+      (fun rd hq => ?_) hr hpr t m ht hmt
+    obtain ⟨n, hn', -⟩ := hq
+    simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true] at hn'
+    exact ⟨n, hn'⟩
   | fetchEpoch hp hw hep _ hj heq hb =>
     rw [hpk] at hp; cases hp
     cases u <;> simp [wordOf] at hw
@@ -170,6 +190,25 @@ theorem fetch_new_numL {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th :
     obtain ⟨n, hn'⟩ := hq
     simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true] at hn'
     exact ⟨n, hn'⟩
+  | fetchFix hp _hwo hc hu hsub hb _hok =>
+    rw [hpk] at hp; cases hp
+    rename_i w
+    obtain rfl : u = .fix false w := by
+      rcases hc with hc | ⟨r, hc, -⟩ <;> simp only [cellOf, Option.some.injEq, Prod.mk.injEq] at hc <;> exact hc.2
+    have hus1 : accs (cl ρ η.wit 0 0 (.fix false w)) = some [.one] := by simp [cl, accs]
+    obtain ⟨ad, pw, μr, ru, hea, haddr, -, -, -, -, hld, -, -⟩ :=
+      locCell (acq := acq) (rel := rel) (g := g) (mem := mem) (pairs := pairs) hpk
+        (by simp [Cx.opaqueOK, Ty.guardT]) hus1 hi hE htv hm
+    obtain ⟨hi1, rv, wsv, hev, hvv, -⟩ := use_FInv hu hi
+    have hvi := VR_sub hi1.1 hsub _ _ hvv
+    simp only [VR, shp] at hvi
+    obtain ⟨-, dd, hdd, -⟩ := hvi
+    obtain ⟨nw, rfl, hnwv⟩ := map_singleton hdd
+    refine fetch_new_core (Q := fun ws => ∃ n, ws.map (·.val) = [.num n] ∧ n < pw2 w) hterm hea haddr hev hnwv
+      (fun s1 ws hl hp1 => by have h := (hld s1 ws hl hp1).1; simp only [VR] at h; exact h.2) (fun rd hq => ?_) hr hpr t m ht hmt
+    obtain ⟨n, hn', -⟩ := hq
+    simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true] at hn'
+    exact ⟨n, hn'⟩
   | fetchEpoch hp hw hep _ hj heq hb =>
     rw [hpk] at hp; cases hp
     cases u <;> simp [wordOf] at hw
@@ -224,7 +263,7 @@ theorem fetch_new_numL {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th :
     exact ⟨n, hn'⟩
 
 open TermTyped in
-/-- **(B4 §3.3, fix (a)) A fetch-op's fulfils hold numbers**, at a typed,
+/-- **(fix (a)) A fetch-op's fulfils hold numbers**, at a typed,
 in-scope state, for every step whose result keeps `PromAbove`. -/
 theorem fetch_new_num {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
     {cx : Cx} {ρ : Nat → Nat} {η : TEnv} {x : String} {o : FetchOp} {acq rel : Bool} {a v : At}
@@ -243,7 +282,7 @@ theorem fetch_new_num {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : 
     cases hT0 with
     | let_ hop _ =>
       cases hop with
-      | fetchCell hp => exact ⟨_, hp⟩
+      | fetchCell hp | fetchFix hp => exact ⟨_, hp⟩
       | fetchEpoch hp => exact ⟨_, hp⟩
       | fetchShare hp => exact ⟨_, hp⟩
   obtain ⟨μ, u, hteq | hteq⟩ := hs tA hpkA

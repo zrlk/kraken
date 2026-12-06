@@ -46,11 +46,12 @@ open Scc.Lower.Inv (atomV regName)
 /-! ## The instructions' directives -/
 
 theorem emitInst_xchgLoad (fr : Scc.Emit.X64.Frame) (sm : Option Scc.IR.StackMap.Entry) (d : Scc.IR.Reg)
-    (a : Scc.IR.Addr) :
+    (a : Scc.IR.Addr) (hdv : fr.devRegs.contains a.base = false) :
     emitInst fr sm (xchgLoad d a) = (do
       ld fr (.reg a.base) .rcx
       ins (i64 (.mov (xr .rax) (om (mem .rcx a.disp))))
-      st fr .rax d) := rfl
+      st fr .rax d) := by
+  simp only [xchgLoad, emitInst, hdv]; rfl
 
 theorem emitInst_xchgStore (fr : Scc.Emit.X64.Frame) (sm : Option Scc.IR.StackMap.Entry) (a : Scc.IR.Addr)
     (w : Scc.IR.Operand) :
@@ -62,17 +63,17 @@ theorem emitInst_xchgStore (fr : Scc.Emit.X64.Frame) (sm : Option Scc.IR.StackMa
 /-- **The directives of a lane store's load**: the base's load into `%rcx`,
 the element's load into `%rax`, `%rax`'s store into `d`'s slot. -/
 theorem emits_xchgLoad {fr : Scc.Emit.X64.Frame} {sm} {d : Scc.IR.Reg} {a : Scc.IR.Addr} {l : List Item}
-    (h : Emits (emitInst fr sm (xchgLoad d a)) l) :
+    (hdv : fr.devRegs.contains a.base = false) (h : Emits (emitInst fr sm (xchgLoad d a)) l) :
     ∃ lb off, getOp fr .rcx (.reg a.base) = .ok lb ∧ rsOf fr d = some off ∧
       dirs l = dirs lb ++ [X64.ldDir .rcx (Int64.ofInt a.disp) .rax, stDir off] := by
   have h0 := h {}
-  rw [emitInst_xchgLoad] at h0
+  rw [emitInst_xchgLoad (hdv := hdv)] at h0
   rcases ld_cases fr (.reg a.base) .rcx {} with ⟨lb, hb, e1⟩ | ⟨e, e1⟩
   · rw [bind_ok e1, bind_ok (ins_eq _ _)] at h0
     rcases st_cases fr d _ with ⟨off, hd, e3⟩ | ⟨e, e3⟩
     · refine ⟨lb, off, hb, hd, ?_⟩
       have hl := emits_out (l' := lb ++ [.d (X64.ldDir .rcx (Int64.ofInt a.disp) .rax), .d (stDir off)]) h
-        (by rw [emitInst_xchgLoad, bind_ok e1, bind_ok (ins_eq _ _), e3]; simp [List.reverse_append]; rfl)
+        (by rw [emitInst_xchgLoad (hdv := hdv), bind_ok e1, bind_ok (ins_eq _ _), e3]; simp [List.reverse_append]; rfl)
       rw [hl, dirs_append]; rfl
     · rw [e3] at h0; cases h0
   · rw [bind_err e1] at h0; cases h0
@@ -145,7 +146,8 @@ the base's and the stored word's loads) and the store, back to back, to
 theorem xchg_code {exe : _root_.Executable} {endPc : Int64} {fr : Scc.Emit.X64.Frame}
     {Cd : Int64 → List (Directive × Nat) → Prop} (hCd : ∀ pc blk, Cd pc blk → CdOf exe endPc pc blk)
     {Bl : Int64 → Nat → Label → Nat → Prop} {kk kk' : Nat} {pc pc' : Int64} {d : Scc.IR.Reg} {a : Scc.IR.Addr}
-    {w : Scc.IR.Operand} (h : InstsC2 fr Cd Bl kk pc [xchgLoad d a, xchgStore a w] kk' pc') :
+    {w : Scc.IR.Operand} (h : InstsC2 fr Cd Bl kk pc [xchgLoad d a, xchgStore a w] kk' pc')
+    (hdv : fr.devRegs.contains a.base = false) :
     ∃ lb lw off z0 zL zt z1 z2 zS, getOp fr .rcx (.reg a.base) = .ok lb ∧ getOp fr .rax w = .ok lw ∧
       rsOf fr d = some off ∧
       CdOf exe endPc pc ((dirs lb).zip [z0]) ∧
@@ -159,7 +161,7 @@ theorem xchg_code {exe : _root_.Executable} {endPc : Int64} {fr : Scc.Emit.X64.F
       Cd (pc + Int64.ofNat (z0 + zL + zt))
         ((dirs lb ++ dirs lw ++ [X64.stDir .rcx (Int64.ofInt a.disp) .rax]).zip [z1, z2, zS]) := by
   obtain ⟨l1, zs1, l2, zs2, hE1, hz1, hc1, hE2, hz2, hc2, rfl, rfl⟩ := insts_xchg h
-  obtain ⟨lb, off, hb, hoff, hd1⟩ := emits_xchgLoad hE1
+  obtain ⟨lb, off, hb, hoff, hd1⟩ := emits_xchgLoad hdv hE1
   obtain ⟨lb', lw, hb', hw, hd2⟩ := emits_xchgStore hE2
   rw [hb] at hb'; cases hb'
   obtain ⟨db, hdb⟩ := dirs_getOp hb
@@ -309,7 +311,7 @@ theorem lane_segW {fr : Scc.Emit.X64.Frame} (hf : FrameOk fr) (h1 : fr.size ≤ 
     {Cd : Int64 → List (Directive × Nat) → Prop} (hCd : ∀ pc blk, Cd pc blk → CdOf exe endPc pc blk)
     {Bl : Int64 → Nat → Label → Nat → Prop} {kk kk' : Nat} {pc pc' : Int64} {d : Scc.IR.Reg} {a : Scc.IR.Addr}
     {w : Scc.IR.Operand} (hI : InstsC2 fr Cd Bl kk pc [xchgLoad d a, xchgStore a w] kk' pc')
-    {W₀ : Frag isa} {Kw : State → State → Prop}
+    (hdv : fr.devRegs.contains a.base = false) {W₀ : Frag isa} {Kw : State → State → Prop}
     {J J' : AS → Ctl → Prop} {P : AS → Ctl → Ctl → Prop}
     (hsrc : ∀ σ c, J σ c → ∃ c1, LocalRun p c c1 ∧ P σ c c1)
     (hsite : ∀ σ c c1, J σ c → P σ c c1 → ∃ (x : String) (sa : WeakMem.Address) (u : Ty) (v : At) (e : Expr),
@@ -327,7 +329,7 @@ theorem lane_segW {fr : Scc.Emit.X64.Frame} (hf : FrameOk fr) (h1 : fr.size ≤ 
     (hLW : LaneW Cd W₀ Kw exe endPc R F ms lbl fr pc d a w J P) :
     SegW W₀ Kw p lbl ms (At exe endPc R F ⟨pc, oB fr, J⟩) (At exe endPc R F ⟨pc', oB fr, J'⟩) := by
   obtain ⟨lb, lw, off, z0, zL, zt, z1, z2, zS, hb, hw, hoff, hcB1, hcL, hcB2, hcS, -, rfl, hC1, hC2⟩ :=
-    xchg_code hCd hI
+    xchg_code hCd hI hdv
   obtain ⟨db, hdb⟩ := dirs_getOp hb
   obtain ⟨dw, hdw⟩ := dirs_getOp hw
   have hz0 : [z0].length = (dirs lb).length := by rw [hdb]; rfl
@@ -476,8 +478,8 @@ displacement (`LblRoom`); every placed label's words in the heap or `.data`
 theorem laneC_of {p : Prog} {lbl : WeakMem.AllocLabel → Option Nat} {lsize : WeakMem.AllocLabel → Nat}
     {ms : List TermRun.Frame → MemSide isa}
     {exe : _root_.Executable} {endPc : Int64} {R : Region} {F : MachineData → Prop} {W : FragS isa}
-    {K : State → State → Prop} {fr : Scc.Emit.X64.Frame} (hf : FrameOk fr) (h1 : fr.size ≤ 2 ^ 31)
-    (hF : FStable R F) (hR : R.OK) (hlo : R.lo ≤ -(fr.size : Int)) (hhi : 16 ≤ R.hi)
+    {K : State → State → Prop} {fr : Scc.Emit.X64.Frame} (hf : FrameOk fr) (hdv : fr.devRegs = [])
+    (h1 : fr.size ≤ 2 ^ 31) (hF : FStable R F) (hR : R.OK) (hlo : R.lo ≤ -(fr.size : Int)) (hhi : 16 ≤ R.hi)
     {lcx : Scc.Lower.Ctx} {fp ra : BitVec 64} {tp : UInt64} {fs : List TermRun.Frame}
     {Cd : Int64 → List (Directive × Nat) → Prop} {Bl : Int64 → Nat → Label → Nat → Prop}
     (hCd : ∀ pc blk, Cd pc blk → CdOf exe endPc pc blk)
@@ -600,7 +602,7 @@ theorem laneC_of {p : Prog} {lbl : WeakMem.AllocLabel → Option Nat} {lsize : W
     · rw [hab'] at hvb
       have hvN : vb.toNat = vbN := Option.some.inj (hvb.symm.trans hvbN)
       exact ⟨_, _, _, hlv, hks, by rw [hdk', toNat_add_ofInt8 (by omega), hvN]⟩
-  have hseg := lane_segW (ms := ms fs) (J := J) (J' := J') (P := P) hf h1 hF hR hlo hhi hCd hI hsrc hsite
+  have hseg := lane_segW (ms := ms fs) (J := J) (J' := J') (P := P) hf h1 hF hR hlo hhi hCd hI (by simp [hdv]) hsrc hsite
     (hLW c0 pc _ env lits cs bufs _ _ _ hG0 hT htot hlb himm hH)
   refine (SegWS.liftS fs hseg hW₀).mono_post ?_
   rintro s c fs' ⟨⟨he, hn, hdc, hpc, σ, hA, hD, c0', hrun, hJ⟩, rfl⟩

@@ -23,6 +23,8 @@ import Spike.Lib.X64HelloProm1
 import Spike.Lib.X64HelloNoCert
 import Spike.Lib.X64HelloOwn1
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloConv1
 
 open Kraken Kraken.Promising Kraken.Promising.X64 Scc.Sem Scc.Sem.X64 Scc.Sem.Kernel
@@ -36,12 +38,12 @@ open Spike.Lib.X64HelloWriteK (KRH)
 
 variable {arch : WeakMem.Arch} {Λ : Scc.Sem.Layout} {Q : WakeRel} {μ : Marks} {D : WSideH Q.ι}
   {M : MSide Q.ι} {r0 r1 : Q.ι → Range} {AbW : isa.State → Prop}
-  {hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0} {hem : NoWrite D}
+  {hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0} {hem : NoWrite lbs D}
 
 /-- **The worker's instructions under the certification semantics are
 `RelW1`** at a state in `Wi`, at any kernel state, given that its ISA
 instructions are (`hW1`). -/
-theorem relW1_workerH (hC : WCompatH Q D μ Λ arch AbW)
+theorem relW1_workerH (hC : WCompatH lbs Q D μ Λ arch AbW)
     (hW1 : ∀ w s c fs e, D.Wi w s c fs → isa.exec s = some e → EvTree.RelW1 Arch.tso e)
     {k : KState} {w : Q.ι} {s : isa.State} {c : Ctl} {fs : List TermRun.Frame}
     (hwi : D.Wi w s c fs) {e : EvTree isa.State} (he : soloExec abi Arch.tso μ k 1 s = some e) :
@@ -60,7 +62,7 @@ theorem relW1_workerH (hC : WCompatH Q D μ Λ arch AbW)
 
 /-- **The worker's certification is append-free at `Post`**, in either
 phase (`X64HelloConv0.hconv_ofH`'s `hconv1`). -/
-theorem hconv1H (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hwf : Λ.WF)
+theorem hconv1H (hC : HelloCompat lbs Q D M μ Λ arch AbW hcw hem) (hwf : Λ.WF)
     (hms : ∀ w fs, D.ms w fs = D.ms w []) (hown : X64HelloOwn1.Own1H Q D Λ)
     (hW1 : ∀ w s c fs e, D.Wi w s c fs → isa.exec s = some e → EvTree.RelW1 Arch.tso e) :
     ∀ t s, Q.Post Λ t s → t.2.exited = none → ∀ th, t.1.threads[1]? = some th → t.2.runs 1 = true →
@@ -84,7 +86,7 @@ theorem hconv1H (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hwf : Λ.WF)
     obtain ⟨a', hcT, hx', ho⟩ := hC.2.1.cT w
     rw [show (Q.C w).cT = wordLoc a' from hcT]; exact inLabel_wordLoc h.core.mem hwf hx' ho
   have hle := X64HelloStep1Rt.prom_leH h
-  have hq : CInvH Q D w (th, t.1.mem) :=
+  have hq : CInvH lbs Q D w (th, t.1.mem) :=
     { wi := ⟨s1, h.pt1.1, h.pt1.2.2.1.imp_left fun x => ⟨x.1, x.2.2.1⟩⟩
       msgs := Scc.Sem.MemInv.msgsExcept h.core.memInv _
       init := h.core.memInv.1
@@ -93,14 +95,14 @@ theorem hconv1H (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hwf : Λ.WF)
       own := h.ownOk1 hown
       offW := fun st fs L v hv => ⟨fun e => hown.cT w _ _ _ _ _ _ _ v h.core.mem (by rw [← e]; exact hv),
         fun fs' => hown.mp w fs' st L v (by rw [hown.const w st fs st fs']; exact hv)⟩ }
-  exact CertReplay.certOkCNA_of_certOkC (P := CInvH Q D w)
+  exact CertReplay.certOkCNA_of_certOkC (P := CInvH lbs Q D w)
     (fun x y hx' hs _ => (cstepH hC hms hcTin hx' hs).1)
     (fun x e hx' he => let ⟨_, hwi, _⟩ := hx'.wi; relW1_workerH hC.1 hW1 hwi he) hq hle hc
 
 /-- **`hconv`** for both threads at hello's worker data: main by
 `X64HelloConv0.hconv_mainH`, the worker by `hconv1H` (given `hW1`). -/
-theorem hconvH (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hwf : Λ.WF)
-    (hms : ∀ w fs, D.ms w fs = D.ms w []) (hown : X64HelloOwn1.Own1H Q D Λ) (hPT0 : Q.PT0 = PT0 M)
+theorem hconvH (hC : HelloCompat lbs Q D M μ Λ arch AbW hcw hem) (hwf : Λ.WF)
+    (hms : ∀ w fs, D.ms w fs = D.ms w []) (hown : X64HelloOwn1.Own1H Q D Λ) (hPT0 : Q.PT0 = PT0 lbs M)
     (hKR : Q.KR = KRHE D r0 r1) (hW1 : ∀ w s c fs e, D.Wi w s c fs → isa.exec s = some e → EvTree.RelW1 Arch.tso e) :
     ∀ t s, Q.Post Λ t s → CertConv μ t :=
   X64HelloConv0.hconv_ofH hC.1.pt1 hC.2.2.2 hPT0 hKR (hconv1H hC hwf hms hown hW1)

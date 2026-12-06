@@ -38,8 +38,9 @@ def PromAllocF (p : Prog) (k : Promises.Knobs) (arch : Arch) (Sp : Cfg → Cfg �
 /-- Frontiers survive a step of `E_g`. -/
 theorem gfoot_pfr {g : G} {Eg Eg2 : GEnv} {n n' : Nat} {v : Ts} (hf : GFoot g Eg Eg2 n n' v)
     {l : AllocLabel} {f : Ts} (h : Eg.pfr l = some f) : Eg2.pfr l = some f := by
-  rcases hf.2.2.2.2.1 l with e | ⟨e, -⟩ | ⟨-, e, -⟩
+  rcases hf.2.2.2.2.1 l with e | ⟨e, -⟩ | ⟨-, e, -⟩ | ⟨-, -, e, -⟩
   · rw [e]; exact h
+  · rw [e] at h; cases h
   · rw [e] at h; cases h
   · rw [e] at h; cases h
 
@@ -116,7 +117,7 @@ theorem promClos_thread (hA : PromAllocF p k arch Sp Init MintOK c0)
   have hin0 : cm.owner = some j ∨ Eg.Shared m.loc.label := by
     rcases hin with h4 | ⟨f4, hf4⟩
     · exact .inl h4
-    · rcases hgf.2.2.2.2.1 m.loc.label with e | ⟨hp0, -, -, -, cq, hcq, hoq⟩ | ⟨-, -, e⟩
+    · rcases hgf.2.2.2.2.1 m.loc.label with e | ⟨hp0, -, -, -, cq, hcq, hoq⟩ | ⟨-, -, e⟩ | ⟨-, hs0x, -⟩
       · exact .inr ⟨f4, e ▸ hf4⟩
       · rw [hcm0] at hcq
         cases hcq
@@ -125,6 +126,7 @@ theorem promClos_thread (hA : PromAllocF p k arch Sp Init MintOK c0)
         · exact (foreign_priv X.inv h0 X.hth hji ht0 hm0 hcm0 hoq hp0).elim
       · have h2 : (Eg.post (gOf p k arch c i) th.nalloc r.2.2.nalloc E').sto m.loc.label = some cm := hcm
         rw [e] at h2; cases h2
+      · rw [hcm0] at hs0x; cases hs0x
   obtain ⟨f, hf⟩ := X.inv.promClos j th0 t m h0 ht0 hm0 a' g hv cl hcl0 ho cm hcm0 hin0 hno
   exact ⟨f, gfoot_pfr hgf hf⟩
 
@@ -225,7 +227,7 @@ theorem pubClosT_of (hA : PromAllocF p k arch Sp Init MintOK c0) : PubClosT p k 
       rw [hCut]; exact hcl
     exact cutSto_sub h
   have hcm : ∃ cm, Eg.sto l = some cm ∧ cm.owner = some i ∧ E'.sto l = some cm := by
-    rcases hgf.2.2.2.2.1 l with e | ⟨-, f1, -, -, hO⟩ | ⟨hF, -⟩
+    rcases hgf.2.2.2.2.1 l with e | ⟨-, f1, -, -, hO⟩ | ⟨hF, -⟩ | ⟨hF, -⟩
     · have e2 : E'.pfr l = Eg.pfr l := e
       rw [e2, hl0] at hl1
       cases hl1
@@ -238,6 +240,7 @@ theorem pubClosT_of (hA : PromAllocF p k arch Sp Init MintOK c0) : PubClosT p k 
         cutSto_own h2 hown
       rw [hCut] at h3
       exact ⟨cm, hcm, hown, h3⟩
+    · exact absurd hml ((hA X Y Z hS hPfr l hF t m ht hm).1)
     · exact absurd hml ((hA X Y Z hS hPfr l hF t m ht hm).1)
   obtain ⟨cm, hcm0, hcmo, hcm1⟩ := hcm
   obtain ⟨-, -, -, hno, -⟩ := Z.2.2.1.2.2.2.2.2.2.2.2.1.2.2.1 l cm f hcm1 hl1

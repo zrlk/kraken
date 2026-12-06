@@ -1,0 +1,169 @@
+-- The IEEE 802.11 PRF and the pairwise key derivation.
+--   Tests 1, 2: the PRF test vectors of the IEEE 802.11 test-vector annex (192 bits from key
+--     0x0b x 20, "prefix", "Hi There"; 256 bits from "Jefe", "prefix-2", "what do ya want for
+--     nothing?").
+--   Test 3: PRF-384 from key 0xaa x 80, "prefix-3" and RFC 2202's case-6 data; the expected value
+--     is computed from the PRF's definition (no published 384-bit vector at hand).
+--   Tests 4, 5: the PTK from PMK = the 802.11 passphrase example 2 ("ThisIsAPassword" /
+--     "ThisIsASSID"), AA = a0..a5, SPA = b0..b5, SNonce = c0..df, ANonce = e0..ff; the expected
+--     value is computed from the standard's definition.  Test 5 swaps the roles (AA with SPA,
+--     ANonce with SNonce): Min/Max must give the same PTK.
+-- Exit status 0 when all agree; otherwise 16 * test + 1 + the first 32-bit word that differs.
+
+import Bytes
+import OBytes
+import Sha1
+import Prf
+import TestLib
+
+-- 0 when the first c words (c <= 15) of the own buffer b agree with e, f, g in turn, else 1 + the
+-- first that differs (j counts words; the expected words shift left as j advances).
+def cmpO{n}(a : {Loc own Array[n] U8 | ini >= n} * Int[n] * Int * Int * St * St * St) : Int =
+  let (b, nv, j, c, e, f, g) = a
+  if j = c then
+    ret 0
+  else
+    let (b1, x) = get4O{n}(b, nv, (j + (j + (j + j))))
+    let (e0, e1, e2, e3, e4) = e
+    let (f0, f1, f2, f3, f4) = f
+    let (g0, g1, g2, g3, g4) = g
+    if (fcmp eq x e0) = 1 then
+      tail cmpO{n}(b1, nv, (j + 1), c, (e1, e2, e3, e4, f0), (f1, f2, f3, f4, g0), (g1, g2, g3, g4, g0))
+    else
+      ret (j + 1)
+
+def test1(u : Unit) : Int =
+  let kl = nameI 20
+  let key0 = newBuf[U8] kl
+  let (key1, fz1s) = fillOc{kl}(key0, kl, 0, 20, (cvt U8 11))
+  let fz1 = fz1s
+  let al = nameI 6
+  let lab = publish (newBuf[U8] al)
+  let fz2 = fz1 + (put4c{al}(lab, al, 0, (cvt U32 1886545254)))
+  let fz3 = fz2 + (put2c{al}(lab, al, 4, 27000))
+  let bl = nameI 8
+  let d = publish (newBuf[U8] bl)
+  let fz4 = fz3 + (put4c{bl}(d, bl, 0, (cvt U32 1214849108)))
+  let fz5 = fz4 + (put4c{bl}(d, bl, 4, (cvt U32 1751478885)))
+  let ol = nameI 24
+  let out0 = newBuf[U8] ol
+  let (kx, out) = prf{kl, al, bl, ol}(key1, kl, lab, al, d, bl, out0, ol)
+  let z = (cvt U32 0)
+  ret (bFixed(fz5, (cmpO{ol}(out, ol, 0, 6, ((cvt U32 3168061008), (cvt U32 3003881092), (cvt U32 2501388768), (cvt U32 3613367636), (cvt U32 3093436254)), ((cvt U32 3656386054), z, z, z, z), (z, z, z, z, z)))))
+
+def test2(u : Unit) : Int =
+  let kl = nameI 4
+  let key0 = newBuf[U8] kl
+  let (key1, fz1s) = put4Oc{kl}(key0, kl, 0, (cvt U32 1248159333))
+  let fz1 = fz1s
+  let al = nameI 8
+  let lab = publish (newBuf[U8] al)
+  let fz2 = fz1 + (put4c{al}(lab, al, 0, (cvt U32 1886545254)))
+  let fz3 = fz2 + (put4c{al}(lab, al, 4, (cvt U32 1769483570)))
+  let bl = nameI 28
+  let d = publish (newBuf[U8] bl)
+  let fz4 = fz3 + (put4c{bl}(d, bl, 0, (cvt U32 2003329396)))
+  let fz5 = fz4 + (put4c{bl}(d, bl, 4, (cvt U32 543452960)))
+  let fz6 = fz5 + (put4c{bl}(d, bl, 8, (cvt U32 2036408439)))
+  let fz7 = fz6 + (put4c{bl}(d, bl, 12, (cvt U32 1634628640)))
+  let fz8 = fz7 + (put4c{bl}(d, bl, 16, (cvt U32 1718579744)))
+  let fz9 = fz8 + (put4c{bl}(d, bl, 20, (cvt U32 1852798056)))
+  let fz10 = fz9 + (put4c{bl}(d, bl, 24, (cvt U32 1768843071)))
+  let ol = nameI 32
+  let out0 = newBuf[U8] ol
+  let (kx, out) = prf{kl, al, bl, ol}(key1, kl, lab, al, d, bl, out0, ol)
+  let z = (cvt U32 0)
+  ret (bFixed(fz10, (cmpO{ol}(out, ol, 0, 8, ((cvt U32 1204064398), (cvt U32 818497362), (cvt U32 449973225), (cvt U32 87314668), (cvt U32 3198303546)), ((cvt U32 2785326963), (cvt U32 651735938), (cvt U32 1610041180), z, z), (z, z, z, z, z)))))
+
+def test3(u : Unit) : Int =
+  let kl = nameI 80
+  let key0 = newBuf[U8] kl
+  let (key1, fz1s) = fillOc{kl}(key0, kl, 0, 80, (cvt U8 170))
+  let fz1 = fz1s
+  let al = nameI 8
+  let lab = publish (newBuf[U8] al)
+  let fz2 = fz1 + (put4c{al}(lab, al, 0, (cvt U32 1886545254)))
+  let fz3 = fz2 + (put4c{al}(lab, al, 4, (cvt U32 1769483571)))
+  let bl = nameI 54
+  let d = publish (newBuf[U8] bl)
+  let fz4 = fz3 + (put4c{bl}(d, bl, 0, (cvt U32 1415934836)))
+  let fz5 = fz4 + (put4c{bl}(d, bl, 4, (cvt U32 542471017)))
+  let fz6 = fz5 + (put4c{bl}(d, bl, 8, (cvt U32 1852252236)))
+  let fz7 = fz6 + (put4c{bl}(d, bl, 12, (cvt U32 1634887525)))
+  let fz8 = fz7 + (put4c{bl}(d, bl, 16, (cvt U32 1914721384)))
+  let fz9 = fz8 + (put4c{bl}(d, bl, 20, (cvt U32 1634607170)))
+  let fz10 = fz9 + (put4c{bl}(d, bl, 24, (cvt U32 1819239275)))
+  let fz11 = fz10 + (put4c{bl}(d, bl, 28, (cvt U32 760441210)))
+  let fz12 = fz11 + (put4c{bl}(d, bl, 32, (cvt U32 1696615269)))
+  let fz13 = fz12 + (put4c{bl}(d, bl, 36, (cvt U32 2032151840)))
+  let fz14 = fz13 + (put4c{bl}(d, bl, 40, (cvt U32 1214346088)))
+  let fz15 = fz14 + (put4c{bl}(d, bl, 44, (cvt U32 541812089)))
+  let fz16 = fz15 + (put4c{bl}(d, bl, 48, (cvt U32 541485426)))
+  let fz17 = fz16 + (put2c{bl}(d, bl, 52, 29556))
+  let ol = nameI 48
+  let out0 = newBuf[U8] ol
+  let (kx, out) = prf{kl, al, bl, ol}(key1, kl, lab, al, d, bl, out0, ol)
+  ret (bFixed(fz17, (cmpO{ol}(out, ol, 0, 12, ((cvt U32 179749692), (cvt U32 3480277207), (cvt U32 922005580), (cvt U32 2322821925), (cvt U32 1427221445)), ((cvt U32 121049878), (cvt U32 1003534537), (cvt U32 4005028245), (cvt U32 1872782978), (cvt U32 175365614)), ((cvt U32 1064123348), (cvt U32 132147242), (cvt U32 0), (cvt U32 0), (cvt U32 0))))))
+
+-- The PTK test; sw = 1 passes SPA as AA and SNonce as ANonce.
+def ptkTest(sw : Int) : Int =
+  let pl = nameI 32
+  let pmk0 = newBuf[U8] pl
+  let (pmk1, fz1s) = put4Oc{pl}(pmk0, pl, 0, (cvt U32 230741739))
+  let fz1 = fz1s
+  let (pmk2, fz2s) = put4Oc{pl}(pmk1, pl, 4, (cvt U32 2421513942))
+  let fz2 = fz1 + fz2s
+  let (pmk3, fz3s) = put4Oc{pl}(pmk2, pl, 8, (cvt U32 1100437177))
+  let fz3 = fz2 + fz3s
+  let (pmk4, fz4s) = put4Oc{pl}(pmk3, pl, 12, (cvt U32 2707342307))
+  let fz4 = fz3 + fz4s
+  let (pmk5, fz5s) = put4Oc{pl}(pmk4, pl, 16, (cvt U32 547054559))
+  let fz5 = fz4 + fz5s
+  let (pmk6, fz6s) = put4Oc{pl}(pmk5, pl, 20, (cvt U32 1887294728))
+  let fz6 = fz5 + fz6s
+  let (pmk7, fz7s) = put4Oc{pl}(pmk6, pl, 24, (cvt U32 3510993400))
+  let fz7 = fz6 + fz7s
+  let (pmk8, fz8s) = put4Oc{pl}(pmk7, pl, 28, (cvt U32 2552701359))
+  let fz8 = fz7 + fz8s
+  let xl = nameI 6
+  let aa = publish (newBuf[U8] xl)
+  let fz9 = fz8 + (ramp{xl}(aa, xl, 0, 6, 160))
+  let yl = nameI 6
+  let spa = publish (newBuf[U8] yl)
+  let fz10 = fz9 + (ramp{yl}(spa, yl, 0, 6, 176))
+  let sl = nameI 32
+  let sn = publish (newBuf[U8] sl)
+  let fz11 = fz10 + (ramp{sl}(sn, sl, 0, 32, 192))
+  let nl = nameI 32
+  let an = publish (newBuf[U8] nl)
+  let fz12 = fz11 + (ramp{nl}(an, nl, 0, 32, 224))
+  let ol = nameI 48
+  let out0 = newBuf[U8] ol
+  let (kx, out) = callPtk{pl, xl, yl, nl, sl, ol}(sw, pmk8, pl, aa, xl, spa, yl, an, nl, sn, sl, out0, ol)
+  ret (bFixed(fz12, (cmpO{ol}(out, ol, 0, 12, ((cvt U32 3866602216), (cvt U32 720501658), (cvt U32 636042786), (cvt U32 2910257710), (cvt U32 3640953318)), ((cvt U32 1923992682), (cvt U32 3779645615), (cvt U32 2948148073), (cvt U32 912286242), (cvt U32 2926892242)), ((cvt U32 3520805577), (cvt U32 527181833), (cvt U32 0), (cvt U32 0), (cvt U32 0))))))
+
+def callPtk{p, x, y, s, t, o}(a : Int * {Loc own Array[p] U8 | ini >= p} * Int[p] * {Loc pub Array[x] U8 | ini >= x} * Int[x] * {Loc pub Array[y] U8 | ini >= y} * Int[y] * {Loc pub Array[s] U8 | ini >= s} * Int[s] * {Loc pub Array[t] U8 | ini >= t} * Int[t] * {Loc own Array[o] U8 | ini >= o} * Int[o]) : {Loc own Array[p] U8 | ini >= p} * {Loc own Array[o] U8 | ini >= o} =
+  let (sw, pmk, pl, aa, al, spa, sl, an, nl, sn, ml, out, ol) = a
+  if sw = 0 then
+    tail ptk{p, x, y, s, t, o}(pmk, pl, aa, al, spa, sl, an, nl, sn, ml, out, ol)
+  else
+    tail ptk{p, y, x, t, s, o}(pmk, pl, spa, sl, aa, al, sn, ml, an, nl, out, ol)
+
+def main(u : Unit) : Int =
+  let r1 = code(1, (test1(())))
+  if r1 = 0 then
+    let r2 = code(2, (test2(())))
+    if r2 = 0 then
+      let r3 = code(3, (test3(())))
+      if r3 = 0 then
+        let r4 = code(4, (ptkTest(0)))
+        if r4 = 0 then
+          tail code(5, (ptkTest(1)))
+        else
+          ret r4
+      else
+        ret r3
+    else
+      ret r2
+  else
+    ret r1

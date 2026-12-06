@@ -191,7 +191,7 @@ theorem fulCntR_of (p : Prog) : TermK2a.FulCntR p := by
       obtain ⟨-, _, _, _, _, hea, -, hcr, hb, hus⟩ := hU
       exact hfin (cell_pw hi htv hpk hc0 hu (Or.inl hsub) hlk hea hb fun ho =>
         (pub_accs hi.2.2.2.1 hi.2.2.2.2.1 (fun k => (hEo.2.1 k).1) hi.2.1 htv hpk hc0 ho hea hcr).symm.trans hus)
-    | storePub hpk _ hc0 _ hu hsub _ _ =>
+    | storePub hpk _ hc0 _ hu hsub _ _ | storeDev hpk _ hc0 _ hu hsub _ _ =>
       simp only [TermNoFul.DataVar] at hdv; subst hdv
       obtain ⟨-, _, _, _, _, hea, -, hcr, hb, hus⟩ := hU
       exact hfin (cell_pw hi htv hpk hc0 hu (Or.inl hsub) hlk hea hb fun ho =>

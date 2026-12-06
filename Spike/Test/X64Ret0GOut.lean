@@ -76,10 +76,10 @@ theorem oF_eq : oF = oFLit := by
 /-- **`ret0.w`'s text after the granule pass, compiled for x86-64, is correct at every
 admissible entry state**, at any layout `Λ` at which the post-pass output passes the placement
 check, given the loader's parse of the text, for every budget `B` and memory model `arch`. -/
-theorem ret0_correctG (Λ : Scc.Sem.Layout) (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
+theorem ret0_correctG {lbs : Nat} (Λ : Scc.Sem.Layout) (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
     (h : placeOKAt SccCertificate.placeCfg Λ oFLit = true)
     (hpa : Scc.Cert.Link.X64.parsesTo ⟨textF, sizesFLit, offsFLit⟩ oFLit.prog oFLit.secs = true) :
-    Scc.Sem.X64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) SccCertificate.prog_src)
+    Scc.Sem.X64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) SccCertificate.prog_src)
       { Λ with static := fun _ => none, imms := Spike.Lib.LowerNode.immsOf Spike.Test.Ret0ReleaseX64.main }
       B ⟨textF, sizesFLit, offsFLit⟩ := by
   have hF : placeOKAt SccCertificate.placeCfg Λ oF = true := oF_eq ▸ h

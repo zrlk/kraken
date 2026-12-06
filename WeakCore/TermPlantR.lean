@@ -1179,7 +1179,9 @@ theorem ThInvMC_plantW {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th :
     · simp [I2, he]
   have hx : Ext η (η.withSto η.sto I2 P1 η.seen) :=
     Ext_withSto hE.2.1 (fun _ _ h => h) hI2 hP1
-  have hE' : EnvOK p (η.withSto η.sto I2 P1 η.seen) := ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1⟩
+      (hIPd := fun l' _ hs => if e : l' = l then by rw [e, hsto] at hs; cases hs
+        else ⟨by simp only [I2, e, ↓reduceIte], by simp only [P1, e, ↓reduceIte]⟩)
+  have hE' : EnvOK p (η.withSto η.sto I2 P1 η.seen) := ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1, hE.2.2.2.ext hx⟩
   have hMI := MemInv_plantFN (E' := CE (η.withSto η.sto I2 P1 η.seen)) (N := Np) hm hsto hown hnone
     rfl rfl rfl rfl hNp hrl rfl rfl rfl hF hFw hhold hinh hcpl hcT hnT hrT
   have hnd : th.promises.Nodup := MemInv_nodup hm
@@ -1211,7 +1213,7 @@ theorem ThInvMC_plantW {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th :
     (by simp [CE, TEnv.withSto, P1]) (fun _ _ h => h) hnd
     (fun j h1 h2 => hR1w j h1 (by simpa [CE, TEnv.withSto, I2] using h2))
     (fun j h1 h2 => hval j h1 (by simpa [CE, TEnv.withSto, I2] using h2))
-  exact ⟨H', cr', db', ⟨_, ⟨ρ, _, cx, Rf, Rs, rfl, hE', hTy, htv, FInvR_ext hE.2.1 hE.2.2 hx hFI, hsum⟩,
+  exact ⟨H', cr', db', ⟨_, ⟨ρ, _, cx, Rf, Rs, rfl, hE', hTy, htv, FInvR_ext hE.2.1 hE.2.2.1 hx hFI, hsum⟩,
     hMI, hH', hC'⟩, heq⟩
 
 

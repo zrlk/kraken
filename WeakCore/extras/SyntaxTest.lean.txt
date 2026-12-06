@@ -105,13 +105,51 @@ def opsOf : Expr → List Op
 
 #guard spiProg.length == 4
 #guard (spiProg.find? (·.name == "par")).map (fun d => opsOf d.body) == some
-  [.spawnI "kid0" [] (.var "n") .int [], .spawnI "kid" ["i"] (.var "n") .int [],
-   .spawnI "kidT" ["i"] (.var "n") (.ptr (.rgn (.var 0)) .int) [.ptr (.rgn (.var 0)) .int],
-   .spawnI "kidT" [] (.lit 0) .int [.int], .isTy (.var "n") .int, .isTy (.var "t2") (.ptr (.rgn (.var 0)) .int)]
+  [.tcall .spawnI "kid0" [] (.var "n") .int [], .tcall .spawnI "kid" ["i"] (.var "n") .int [],
+   .tcall .spawnI "kidT" ["i"] (.var "n") (.ptr (.rgn (.var 0)) .int) [.ptr (.rgn (.var 0)) .int],
+   .tcall .spawnI "kidT" [] (.lit 0) .int [.int], .isTy (.var "n") .int, .isTy (.var "t2") (.ptr (.rgn (.var 0)) .int)]
 #guard spiProg.all (roundTrips ·)
 #guard match parseProg (showProg spiProg) with
   | .ok q => q.length == spiProg.length && (spiProg.zip q).all fun (a, b) => sameDecl a b
   | .error _ => false
+
+/-! ## `spawn` with index arguments: printed, read back, and refused by the checker -/
+
+def spisSrc : String := "
+def kid(a : Int) : Unit = ret ()
+def par{i, j}(n : Int) : Int =
+  let t = spawn kid{i, j} n : Int
+  ret t
+"
+
+def spisProg : Prog := match parseProg spisSrc with | .ok p => p | .error _ => []
+
+#guard (spisProg.find? (·.name == "par")).map (fun d => opsOf d.body) == some
+  [.tcall .spawn "kid" ["i", "j"] (.var "n") .int []]
+#guard spisProg.all (roundTrips ·)
+#guard ((showProg spisProg).splitOn "spawn kid{i, j} n : Int").length == 2
+#guard match checkProg spisProg with
+  | .ok _ => false
+  | .error e => (e.splitOn "spawn: a spawn takes no index arguments").length > 1
+-- plain `spawn` refuses a region reference or a `∀` in its argument type or type arguments, naming `spawnI`
+def spScopeKid (T : Ty) : Decl :=
+  { name := "kc", idx := [], arg := "a", argTy := T, retTy := .unit, body := .ret .unit }
+def spScopePar (T : Ty) : Decl :=
+  { name := "par", idx := [], arg := "x", argTy := T, retTy := .int,
+    body := lets [("k", .tcall .spawn "kc" [] (.var "x") T)] (.ret (.lit 0)) }
+#guard [Ty.iall .int, .ptr (.rgn (.lit 0)) .int, .ptrOpt (.rgn (.lit 0)) .int, .loc (.rgn (.lit 0)) .int].all
+  fun T => match checkProg [spScopeKid T, spScopePar T] with
+    | .ok _ => false
+    | .error e => (e.splitOn "spawn: the argument type and type arguments must contain no reference into a region (Ptr, Ptr? or Loc) and no ∀; spawnI can hand a region to the child").length > 1
+-- the same message when the region reference is only in a type argument
+def spScopeKidT : Decl :=
+  { name := "kt", tparams := [{}], idx := [], arg := "a", argTy := .int, retTy := .unit, body := .ret .unit }
+def spScopeParT : Decl :=
+  { name := "par", idx := [], arg := "x", argTy := .int, retTy := .int,
+    body := lets [("k", .tcall .spawn "kt" [] (.var "x") .int [.ptr (.rgn (.lit 0)) .int])] (.ret (.lit 0)) }
+#guard match checkProg [spScopeKidT, spScopeParT] with
+  | .ok _ => false
+  | .error e => (e.splitOn "spawn: the argument type and type arguments must contain no reference into a region (Ptr, Ptr? or Loc) and no ∀; spawnI can hand a region to the child").length > 1
 -- both words are keywords: as names they are written `«…»`
 #guard (parseProg "def spawnI(a : Int) : Int = ret a") matches .error _
 #guard (parseProg "def f(isTy : Int) : Int = ret isTy") matches .error _
@@ -146,7 +184,7 @@ def mr(r : Reg[32, rw]) : Reg[32, rw] * U32 =
 def ra(b : Blk[16, 32, rw, stride 8; 0 3]) : Reg[32, rw] * Blk[16, 32, rw, stride 8; 1 0 3] =
   let x = regAt[1 of Blk[16, 32, rw, stride 8; 0 3]] b
   ret x
-device def dr(d : Reg[32, wo]) : U32 =
+device def dr(d : Reg[32, wo]) : Reg[32, wo] * U64 * U32 =
   let x = devRecv[32] d
   ret x
 device def dc(u : Unit) : U32 =
@@ -183,6 +221,50 @@ def m1Prog : Prog := match parseProg m1Src with | .ok p => p | .error _ => []
   | .error _ => false
 -- core extern arguments are atoms: a tuple argument does not parse
 #guard (parseProg "def mw(a : Reg[32, rw] * U32) : Reg[32, rw] =\n  let (r, v) = a\n  let x = mmioWrite[32, rw, rel] (r, v)\n  ret x") matches .error _
+
+
+/-! ## The device-indexed surface: `Dev[d]`, `Reg[d, …]`, `Blk[d, …]` and their externs -/
+
+def d4Src : String := "
+def mrd{d}(a : Dev[d] * Reg[d, 32, rw]) : Reg[d, 32, rw] * U32 =
+  let x = mmioReadD[d, 32, rw, acq] a
+  ret x
+def mwd{d}(a : Dev[d] * (Reg[d, 32, rw] * U32)) : Reg[d, 32, rw] =
+  let x = mmioWriteD[d, 32, rw, rel] a
+  ret x
+def rad{d}(b : Blk[d, 16, 32, rw, stride 8; 0 3]) : Reg[d, 32, rw] * Blk[d, 16, 32, rw, stride 8; 1 0 3] =
+  let x = regAtD[1 of Blk[d, 16, 32, rw, stride 8; 0 3]] b
+  ret x
+"
+
+def d4Prog : Prog := match parseProg d4Src with | .ok p => p | .error _ => []
+
+#guard d4Prog.length == 3
+#guard d4Prog.all (roundTrips ·)
+#guard accepts (checkProg d4Prog)
+-- the printed externs name the device by its index variable (not Lean's `repr` of the index)
+#guard d4Prog.map (fun d => ((showDecl d).splitOn "\n").getD 1 "") ==
+  ["  let x = mmioReadD[d, 32, rw, acq] a", "  let x = mmioWriteD[d, 32, rw, rel] a",
+   "  let x = regAtD[1 of Blk[d, 16, 32, rw, stride 8; 0 3]] b"]
+#guard d4Prog.all fun d => ((showDecl d).splitOn "Idx.").length == 1
+-- refusals: a device index out of scope, an unindexed block after `regAtD`, a missing device argument
+#guard match parseProg "def f(a : Dev[d]) : Unit =\n  ret ()" with
+  | .error e => (e.msg.splitOn "unknown index variable").length > 1 | .ok _ => false
+#guard match parseProg "def f(b : Blk[16, 32, rw]) : Unit =\n  let x = regAtD[1 of Blk[16, 32, rw]] b\n  ret ()" with
+  | .error e => (e.msg.splitOn "regAtD: expected a device-indexed block type").length > 1 | .ok _ => false
+#guard (parseProg "def f{d}(a : Dev[d] * Reg[d, 32, rw]) : Reg[d, 32, rw] * U32 =\n  let x = mmioReadD[32, rw, acq] a\n  ret x") matches .error _
+-- the device index is checked: a read through device `d`'s handle of a register of device `d + 1` is refused
+#guard match parseProg "def f{d}(a : Dev[d] * Reg[d + 1, 32, rw]) : Reg[d + 1, 32, rw] * U32 =\n  let x = mmioReadD[d, 32, rw, acq] a\n  ret x" with
+  | .ok p => match checkProg p with
+    | .ok _ => false
+    | .error e => (e.splitOn "mmioReadD[d, 32, rw, acq]: the argument does not have the extern's type").length > 1
+  | .error _ => false
+-- the checker names an inadmissible indexed extern in its written form (a read may not be a release)
+#guard match parseProg "def g{e}(a : Dev[e] * Reg[e, 32, ro]) : Reg[e, 32, ro] * U32 =\n  let x = mmioReadD[e, 32, ro, rel] a\n  ret x" with
+  | .ok p => match checkProg p with
+    | .ok _ => false
+    | .error e => (e.splitOn "mmioReadD[e, 32, ro, rel]: inadmissible extern").length > 1 && (e.splitOn "Idx.").length == 1
+  | .error _ => false
 
 
 /-! ## The restricted-function checker: one accept/refuse per rule
@@ -299,9 +381,11 @@ def gsMsg2 : String :=
 -- message 4
 #guard gsRefuses (gsG 8 4 ++ "restricted[fuel 8, stack 8, ro] def f(k : Int) : Int =\n  let m = g(k)\n  ret m\n")
   "f: a read-only function may call only read-only functions"
--- message 5: `callc` on a loaded variable
-#guard gsRefuses "restricted[fuel 20, stack 4] def f(a : Ptr pub Code(Int, Unit; restricted 10 2)) : Unit =\n  let cb = load a\n  let u = callc cb 1\n  ret u\n"
-  "f: a restricted function may call through a code value only when it is its argument and that argument is restricted"
+-- message 5: `callc` on a variable of plain (unrestricted) code type
+#guard gsRefuses "restricted[fuel 20, stack 4] def f(cb : Code(Int, Unit)) : Unit =\n  let u = callc cb 1\n  ret u\n"
+  "f: a restricted function may call through a code value only when its type is a restricted code type"
+-- the general rule: `callc` on a loaded variable of restricted code type is admitted (charged its F = 10 and S = 2)
+#guard gsAccepts "restricted[fuel 20, stack 4] def f(a : Ptr pub Code(Int, Unit; restricted 10 2)) : Unit =\n  let cb = load a\n  let u = callc cb 1\n  ret u\n"
 -- message 6
 #guard gsRefuses "restricted[fuel 20, stack 4, ro] def f(cb : Code(Int, Unit; restricted 10 2, ro)) : Unit =\n  let u = callc cb 1\n  ret u\n"
   "f: a read-only function may not call through a code value"
@@ -382,13 +466,30 @@ def gsEvil : Decl :=
 #guard gsRefuses (gsD ++ "def main{m}(b : Ptr pub Int) : Unit =\n  let c = 16\n  let m = nameI 16\n  let a = (b, c)\n  let u = drain{m}(a)\n  ret u\n")
   (gsCallMsg "main")
 
--- `park ()` / `current ()` (message 1), `devOut` (the device-only message)
+-- the counter pass (`loopArgBad`, message 16): the counter passed with the index is that literal, or a name bound once
+-- to it, directly or inside pairs built in the caller; a copy through a split pair is refused, the rebuilt pair accepted
+def gsNCopy (a : String) : String :=
+  s!"def main(b : Ptr pub Int) : Unit =\n  let c = 16\n  let m = nameI c\n  let a0 = (b, c)\n  let (b2, c2) = a0\n  let a = {a}\n  let u = drain\{m}(a)\n  ret u\n"
+#guard gsRefuses (gsD ++ gsNCopy "(b2, c2)") (gsCallMsg "main")
+#guard gsLoopOK (gsD ++ gsNCopy "(b2, c2)") "main" == some false
+#guard gsAccepts (gsD ++ gsNCopy "(b2, c)")
+-- nested pairs: position [1, 0] of `x = (b, y)`, `y = (c, ())`, with `c` bound once to 16 (accepted) or 17 (refused)
+#guard argLeN ["x", "y", "c"] [("c", 16)] [("x", .var "b", .var "y"), ("y", .var "c", .unit)] 16 [1, 0] (.var "x")
+#guard !argLeN ["x", "y", "c"] [("c", 17)] [("x", .var "b", .var "y"), ("y", .var "c", .unit)] 16 [1, 0] (.var "x")
+
+-- `park ()` / `current ()` (message 1), `devOut` (message 13: `restrictedOK` refuses device-only externs)
 #guard gsRefuses "restricted[fuel 8, stack 4] def f(u : Unit) : Unit =\n  let x = park ()\n  ret x\n"
   "f: a restricted function may not allocate, spawn, open a region, park or ask for its thread id"
 #guard gsRefuses "restricted[fuel 8, stack 4] def f(u : Unit) : ThreadId =\n  let x = current ()\n  ret x\n"
   "f: a restricted function may not allocate, spawn, open a region, park or ask for its thread id"
 #guard gsRefuses "restricted[fuel 8, stack 4] def f(v : U32) : Unit =\n  let x = devOut[32] v\n  ret x\n"
-  "device externs and device functions may be used only inside a device function"
+  "f: a restricted function violates the restricted rules"
+-- outside restricted decls the checker no longer refuses device code; the lowering does
+#guard gsAccepts "def f(v : U64) : Unit =\n  let x = devOut[64] v\n  ret x\n"
+#guard gsAccepts ("device def dc(u : Unit) : U32 =\n  let x = devChoice[32] ()\n  ret x\n" ++
+  "def use(u : Unit) : U32 =\n  let x = dc(u)\n  ret x\n")
+#guard gsAccepts ("device def dc(u : Unit) : U32 =\n  let x = devChoice[32] ()\n  ret x\n" ++
+  "def use(u : Unit) : Code(Unit, U32) =\n  let c = fnptr dc\n  ret c\n")
 
 -- a second, UNDECREMENTED self tail in another branch; the exit replaced by a self tail (message 7)
 #guard gsRefuses ("restricted[fuel 200, stack 8, loop 16] def drain{n}(a : Ptr pub Int * Int[n]) : Unit =\n  let (b, k) = a\n  cas acq b 0 -> 1 as t then\n    tail drain{n}(a)\n  else\n    if k = 0 then\n      ret ()\n    else\n      let k' = k - 1\n      let m = nameI k'\n      let a' = (b, k')\n      tail drain{m}(a')\n")
@@ -435,6 +536,26 @@ def gsTwo (tl1 tl2 : String) : String :=
   "def take(c : Code(Int, Unit; restricted 64 8, ro)) : Unit =\n  ret ()\n" ++
   "def use(u : Unit) : Unit =\n  let c = fnptr r\n  let v = take(c)\n  ret v\n") "call take: argument type mismatch"
 
+-- the no-allocation arm rule (message 1): a boxed `inl` and a `case` arm binding a boxed sum are refused; an unboxed
+-- `inl` and a `case` ON a boxed sum whose arms are not boxed are accepted
+def gsArmMsg : String :=
+  "f: a restricted function may not allocate, spawn, open a region, park or ask for its thread id, nor make a protocol word, protocol pair, epoch pair or ticket lock, nor publish a cell or move it into a region, nor build a boxed sum with inl/inr, nor bind a boxed sum or a type-variable value in a case arm"
+#guard gsRefuses "restricted[fuel 8, stack 8] def f(a : Int * (Int * Int)) : (Int * (Int * Int)) + Unit =\n  let s = inl[Unit] a\n  ret s\n" gsArmMsg
+#guard gsAccepts "restricted[fuel 8, stack 8] def f(a : Int) : Int + Unit =\n  let s = inl[Unit] a\n  ret s\n"
+-- `publish` allocates nothing but is refused in a restricted body, with the full message 1; the same body
+-- unrestricted is accepted
+#guard gsRefuses "restricted[fuel 8, stack 4] def f(p : Ptr own Int) : Ptr pub Int =\n  let q = publish p\n  ret q\n" gsArmMsg
+#guard gsAccepts "def f(p : Ptr own Int) : Ptr pub Int =\n  let q = publish p\n  ret q\n"
+#guard gsRefuses "restricted[fuel 8, stack 8] def f(a : ((Int * (Int * Int)) + Unit) + Unit) : Int =\n  case a of\n    inl x =>\n      ret 1\n    inr y =>\n      ret 0\n" gsArmMsg
+#guard gsAccepts "restricted[fuel 8, stack 8] def f(a : (Int * (Int * Int)) + Unit) : Int =\n  case a of\n    inl x =>\n      ret 1\n    inr y =>\n      ret 0\n"
+
+-- the call-site rule at spawn targets: `spawnI` of a loop function with a literal index and counter above the bound is
+-- refused, at the bound accepted (a `spawn` passes no index, so the checker's typing already refuses it for a loop function)
+def gsSpawnI (n : Nat) : String :=
+  s!"def viaSpawnI(b : Ptr pub Int) : Unit =\n  let c = {n}\n  let m = nameI {n}\n  let a2 = (b, c)\n  let t = spawnI drain\{m}(a2) : Ptr pub Int * Int[m]\n  ret ()\n"
+#guard gsAccepts (gsD ++ gsSpawnI 16)
+#guard gsRefuses (gsD ++ gsSpawnI 17) "viaSpawnI: a spawn of drain must give its loop index a literal of at most 16"
+
 -- supplement to the token step's render check: every new root is a definition or an inductive
 run_cmd do
   let env ← Lean.getEnv
@@ -444,9 +565,58 @@ run_cmd do
       ``CoreTerm.argFuelOf, ``CoreTerm.loopBound, ``CoreTerm.fuelDecl, ``CoreTerm.restrictedDeclOK,
       ``CoreTerm.checkerIdxNames, ``CoreTerm.Expr.idxBinders, ``CoreTerm.Decl.allNames, ``CoreTerm.callBad,
       ``CoreTerm.loopCallBad, ``CoreTerm.loopCallsOK, ``CoreTerm.RestrictedProg, ``CoreTerm.checkOp,
+      ``CoreTerm.restrictedCoreOK, ``CoreTerm.restrictedLowerOK, ``CoreTerm.restrictedCoreDeclOK,
+      ``CoreTerm.restrictedLowerDeclOK, ``CoreTerm.RestrictedCoreProg, ``CoreTerm.Prs, ``CoreTerm.argLeN,
+      ``CoreTerm.argBad, ``CoreTerm.loopArgBad,
       ``CoreTyping.OpT, ``TermRun.evalOp] do
     match env.find? n with
     | some (.defnInfo _) | some (.inductInfo _) => pure ()
     | _ => throwError "{n} is not a definition or an inductive"
+
+-- the refusal of `fetch` on a cell it may not act on names what is allowed
+#guard Syntax.fetchChk "def f(a : Ptr pub Int * Int) : Int = let (x, w) = a let o = fetch addw32 x w ret o" ==
+  some "fetch `addw32` needs an unsigned 32-bit cell; on an Int cell use one of `add`, `or`, `and`, `xor`"
+#guard Syntax.fetchChk "def f(a : Ptr pub U32 * U32) : U32 = let (x, w) = a let o = fetch add x w ret o" ==
+  some "fetch on an unsigned 32-bit cell takes one of `addw32`, `or`, `and`, `xor`"
+#guard Syntax.fetchChk "def f(a : Ptr pub U8 * U8) : U8 = let (x, w) = a let o = fetch or x w ret o" ==
+  some "fetch on an unsigned 8-bit cell is refused: only Int cells, unsigned 32- and 64-bit cells and protocol words are allowed"
+#guard Syntax.fetchChk "def f(a : Ptr pub I32 * I32) : I32 = let (x, w) = a let o = fetch or x w ret o" ==
+  some "fetch on a signed fixed-width cell is refused: only Int cells, unsigned 32- and 64-bit cells and protocol words are allowed"
+
+-- the device-memory mode `dev`: a declaration over `Ptr dev τ` / `Ptr? dev τ` parses and round-trips, the mode is the
+-- one parsed (not `pub`), and a misspelt mode is refused with the list of modes
+#guard match Syntax.parseDecl "def f(q : Ptr dev Int) : Int = let v = load q ret v" with
+  | .ok d => roundTrips d && (showDecl d).startsWith "def f(q : Ptr dev Int)" | .error _ => false
+#guard match Syntax.parseDecl "def g(q : Ptr? dev Int) : Unit = ret ()" with
+  | .ok d => roundTrips d | .error _ => false
+#guard (Syntax.parseTy "Ptr dev Int").toOption != (Syntax.parseTy "Ptr pub Int").toOption
+#guard match Syntax.parseTy "Ptr dve Int" with
+  | .ok _ => false | .error e => e.msg.startsWith "expected a mode (own, pub, dev or [r]), found "
+-- the CHECKER's verdict, from source (`Syntax.fetchChk`: `none` = accepted): a helper and a restricted handler
+-- over `p : Ptr dev U32` are accepted (plain and acquire loads, a store of a loaded value); `devNew[U32]`'s result type
+-- `Ptr? dev U32` can be named as a return type; `devNew` at a non-device cell type and `fetch` on a device cell are refused
+#guard Syntax.fetchChk "def f(p : Ptr dev U32) : U32 = let v = load p ret v" == none
+#guard Syntax.fetchChk "def f(p : Ptr dev U32) : Unit = let v = load p let u = store p v ret u" == none
+#guard Syntax.fetchChk "restricted[fuel 64, stack 8] def h(p : Ptr dev U32) : U32 = let v = load p ret v" == none
+#guard Syntax.fetchChk "def mk(h : Dev[0]) : Ptr? dev U32 = let q = devNew[U32] h ret q" == none
+#guard Syntax.fetchChk "def mk(h : Dev[0]) : Unit = let q = devNew[Int] h ret ()" ==
+  some "devNew: device memory holds only 8/16/32/64-bit integer cells and records of them"
+#guard Syntax.fetchChk "def f(p : Ptr dev U32) : U32 = let o = fetch addw32 p 1 ret o" ==
+  some "cas needs a protocol word or a pub cell"
+-- a restricted handler may store to a device cell, a READ-ONLY (`ro`) one may not (it may
+-- still load it); and a device cell's type is its own: an `Int` is not a `U32` cell's value (`Ptr dev Int` is accepted as
+-- a type, but no `devNew` creates such a cell: the guard above)
+#guard Syntax.fetchChk "restricted[fuel 64, stack 8] def h(p : Ptr dev U32) : Unit = let v = load p let u = store p v ret u" == none
+#guard Syntax.fetchChk "restricted[fuel 64, stack 8, ro] def h(p : Ptr dev U32) : U32 = let v = load p ret v" == none
+#guard Syntax.fetchChk "restricted[fuel 64, stack 8, ro] def h(p : Ptr dev U32) : Unit = let v = load p let u = store p v ret u" ==
+  some "h: a read-only function may not store, compare-and-swap, advance a protocol or use an extern other than a read-only register read or `regAt`"
+#guard Syntax.fetchChk "def f(a : Ptr dev U32 * Int) : Unit = let (p, x) = a let u = store p x ret u" ==
+  some "store: the value does not have the cell's type"
+-- a record of fixed-width cells is a device cell type; `devNew` needs a device handle; `cas` on a device cell is refused
+#guard Syntax.fetchChk "def mk(h : Dev[0]) : Unit = let q = devNew[U8 * U64] h ret ()" == none
+#guard Syntax.fetchChk "def f(x : Int) : Unit = let q = devNew[U32] x ret ()" == some "devNew needs a device handle"
+#guard Syntax.fetchChk "def f(p : Ptr dev U32) : U32 = let v = load acq p ret v" == none
+#guard Syntax.fetchChk "def f(a : Ptr dev U32 * U32) : Unit = let (p, x) = a cas p x -> x as t then ret () else ret ()" ==
+  some "cas needs a protocol word or a pub cell"
 
 end SyntaxTest

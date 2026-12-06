@@ -1,0 +1,8 @@
+CoreLang.Idx : Type
+CoreLang.Mode : Type
+CoreLang.Ty : Type
+CoreTerm.bufOf : CoreLang.Ty → Option (CoreLang.Mode × CoreLang.Idx × CoreLang.Ty × CoreLang.Idx)
+  := fun x =>
+  match x with
+  | (CoreLang.Ty.loc μ (CoreLang.Ty.array n τ)).refine (CoreLang.Pred.ini k) => some (μ, n, τ, k)
+  | x => none

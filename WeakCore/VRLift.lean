@@ -54,7 +54,7 @@ theorem VR_lift (hsc : ∀ l, Cp l → σ l ≠ cpy l) (hbc : ∀ l k, Cp l → 
     rw [rlI_cst]; obtain ⟨n, hn⟩ := h; exact ⟨n, vals_rl_num.2 hn⟩
   | opq o =>
     intro T TU ρ η₁ η₂ E rt ws hm hci hE hT hTU hTx hTUx hTd hTUd h; simp only [VRF, VRb2] at h; simp only [VR, gc]
-    rw [rlI_cst]; obtain ⟨n, hn⟩ := h; exact ⟨n, vals_rl_num.2 hn⟩
+    rw [rlI_cst]; exact OpqR_rl hm.devOf hm.dfix h
   | tid =>
     intro T TU ρ η₁ η₂ E rt ws hm hci hE hT hTU hTx hTUx hTd hTUd h; simp only [VRF, VRb2] at h; simp only [VR, gc]
     obtain ⟨l, c, h1, h2, h3, h4⟩ := h
@@ -267,7 +267,7 @@ theorem VR_lift (hsc : ∀ l, Cp l → σ l ≠ cpy l) (hbc : ∀ l k, Cp l → 
     intro T TU ρ η₁ η₂ E rt ws hm hci hE hT hTU hTx hTUx hTd hTUd h; simp only [VRF, VRb2] at h; simp only [VR, gc]
     rw [rlI_cst]
     obtain ⟨i, d, h1, h2⟩ := h
-    refine ⟨i, d, vals_rl_num.2 h1, ?_⟩
+    refine ⟨i, d, (by rw [vals_rl, h1]; simp [rlv, hm.cfix i (List.getElem?_eq_some_iff.1 h2.1).1]), ?_⟩
     rw [hm.prog, hm.wit]; exact h2
   | void => intro T TU ρ η₁ η₂ E rt ws hm hci hE hT hTU hTx hTUx hTd hTUd h; simp only [VRF, VRb2] at h
   | tex κ b ih =>
@@ -305,9 +305,13 @@ theorem VR_lift (hsc : ∀ l, Cp l → σ l ≠ cpy l) (hbc : ∀ l k, Cp l → 
   | ptrOpt μ u _ =>
     intro T TU ρ η₁ η₂ E rt ws hm hci hE hT hTU hTx hTUx hTd hTUd h; simp only [VRF, VRb2] at h; simp only [VR]
     rw [gc_ptrOpt]
-    rcases h with hn | ⟨a, c, h1, h2, h3, h4, hmo, h5⟩
+    rcases h with hn | ⟨a, c, h1, h2, h3, h4, hmo, h5 | ⟨hd, N, e, hT, he, hN⟩⟩
     · exact Or.inl (vals_rlI_null hn)
-    · exact Or.inr (ref_lift hm hE h1 h2 h3 h4 hmo h5).1
+    · obtain ⟨a', c', g1, g2, g3, g4, g5, g6⟩ := (ref_lift hm hE h1 h2 h3 h4 hmo h5).1
+      exact Or.inr ⟨a', c', g1, g2, g3, g4, g5, Or.inl g6⟩
+    · subst hd
+      obtain ⟨a', c', g1, g2, g3, g4, g5, g6⟩ := (ref_lift_devArr hm hci hE h1 h2 h3 h4 hmo hT he hN).1
+      exact Or.inr ⟨a', c', g1, g2, g3, g4, g5, Or.inr ⟨rfl, g6⟩⟩
   | loc μ u _ =>
     intro T TU ρ η₁ η₂ E rt ws hm hci hE hT hTU hTx hTUx hTd hTUd h; simp only [VRF, VRb2] at h; simp only [VR]
     rw [gc_loc]

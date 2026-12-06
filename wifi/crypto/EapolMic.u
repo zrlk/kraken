@@ -1,0 +1,85 @@
+-- The EAPOL-Key MIC for key descriptor version 2 (HMAC-SHA1-128, AKM 00-0F-AC:2): the first 16
+-- bytes of HMAC-SHA1(KCK, the whole EAPOL frame with its MIC field zeroed).
+--
+-- Frame layout (IEEE 802.11, EAPOL-Key frames, with a 16-byte MIC): the EAPOL header (version,
+-- type, body length: 4 bytes), then descriptor type (1), key information (2), key length (2),
+-- replay counter (8), nonce (32), key IV (16), key RSC (8), reserved (8), MIC (16) at byte 81,
+-- key data length (2) and key data.  A frame shorter than 99 bytes has no room for the fields
+-- through the key data length.
+--
+-- The KCK is loaded once into a SHA-1 context (`Sha1.u`, own, never published) as HMAC key states;
+-- the caller keeps that context for the session:
+--   micKey{n, k}(c, kv, kck, kl)      the context's HMAC key := the KCK (an own buffer, returned)
+--   micSet{f, k}(c, kv, frame, fl)    writes the MIC into frame[81..97): (c, 0); (c, 1) and
+--                                     nothing written when the frame is shorter than 97 bytes
+--   micCheck{f, k}(c, kv, frame, fl)  (c, 0) the MIC is right; (c, 1) wrong; (c, 2) frame too short
+--   micSetN, micCheckN                the same for the frame frame[0..n) (an extra argument n;
+--                                     micSetN: (c, 1) also when n > fl)
+-- Each MIC copies the frame once (the bump allocator keeps the copy).  micCheck folds all 16 bytes
+-- of the comparison before it branches once.
+
+import Bytes
+import OBytes
+import Sha1
+import Hmac
+
+def micKey{n, k}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * {Loc own Array[n] U8 | ini >= n} * Int[n]) : {Loc own Array[k] U32 | ini >= k} * {Loc own Array[n] U8 | ini >= n} =
+  let (c, kv, kck, kl) = a
+  tail hmacKey{n, k}(c, kv, kck, kl)
+
+-- H := HMAC-SHA1(KCK, frame[0..n) with bytes 81..97 zeroed).
+def micCalc{f, k}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * {Loc pub Array[f] U8 | ini >= f} * Int[f] * Int) : {Loc own Array[k] U32 | ini >= k} =
+  let (c, kv, frame, fl, n) = a
+  let cl = nameI n
+  let cp = publish (newBuf[U8] cl)
+  let u1 = copyB{f, cl}(frame, fl, 0, cp, cl, 0, n)
+  let u2 = fillB{cl}(cp, cl, 81, 97, (cvt U8 0))
+  tail hmacP{cl, k}(c, kv, cp, cl)
+
+-- frame[p + 4j ..] := H[j] for j.. < 4.
+-- MIC words j..3 into frame[81 + 4j..97); returns (c, the sum of the writes' statuses).
+def putMic{f, k}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * {Loc pub Array[f] U8 | ini >= f} * Int[f] * Int * Int) : {Loc own Array[k] U32 | ini >= k} * Int =
+  let (c, kv, frame, fl, j, e) = a
+  if j = 4 then
+    ret (c, e)
+  else
+    let (c1, h) = rd{k}(c, kv, (80 + j))
+    let e1 = e + (put4c{f}(frame, fl, (81 + (j + (j + (j + j)))), h))
+    tail putMic{f, k}(c1, kv, frame, fl, (j + 1), e1)
+
+def micSet{f, k}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * {Loc pub Array[f] U8 | ini >= f} * Int[f]) : {Loc own Array[k] U32 | ini >= k} * Int =
+  let (c, kv, frame, fl) = a
+  tail micSetN{f, k}(c, kv, frame, fl, fl)
+
+def micSetN{f, k}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * {Loc pub Array[f] U8 | ini >= f} * Int[f] * Int) : {Loc own Array[k] U32 | ini >= k} * Int =
+  let (c, kv, frame, fl, n) = a
+  if ((bFits(0, 97, n)) + (bFits(0, n, fl))) = 2 then
+    tail putMic{f, k}((micCalc{f, k}(c, kv, frame, fl, n)), kv, frame, fl, 0, 0)
+  else
+    ret (c, 1)
+
+def micDiff{f, k}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * {Loc pub Array[f] U8 | ini >= f} * Int[f] * Int * U32) : {Loc own Array[k] U32 | ini >= k} * U32 =
+  let (c, kv, frame, fl, j, acc) = a
+  if j = 4 then
+    ret (c, acc)
+  else
+    let (c1, h) = rd{k}(c, kv, (80 + j))
+    let x = get4{f}(frame, fl, (81 + (j + (j + (j + j)))))
+    tail micDiff{f, k}(c1, kv, frame, fl, (j + 1), (fop or acc (fop xor h x)))
+
+def micCheck{f, k}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * {Loc pub Array[f] U8 | ini >= f} * Int[f]) : {Loc own Array[k] U32 | ini >= k} * Int =
+  let (c, kv, frame, fl) = a
+  tail micCheckN{f, k}(c, kv, frame, fl, fl)
+
+-- micCheck for the frame frame[0..n) (n <= fl).
+def micCheckN{f, k}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * {Loc pub Array[f] U8 | ini >= f} * Int[f] * Int) : {Loc own Array[k] U32 | ini >= k} * Int =
+  let (c, kv, frame, fl, n) = a
+  let cl = nameI n
+  iflt 98 < cl as i then
+    let (c1, d) = micDiff{f, k}((micCalc{f, k}(c, kv, frame, fl, n)), kv, frame, fl, 0, (cvt U32 0))
+    if (fcmp eq d (cvt U32 0)) = 1 then
+      ret (c1, 0)
+    else
+      ret (c1, 1)
+  else
+    ret (c, 2)

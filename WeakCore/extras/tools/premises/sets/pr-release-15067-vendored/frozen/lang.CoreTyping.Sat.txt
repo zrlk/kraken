@@ -1,0 +1,6 @@
+CoreLang.Idx : Type
+CoreTerm.Facts : Type
+CoreTyping.Sat : CoreTerm.Facts → CoreTyping.Val → Prop
+  := fun fs ρ => ∀ (k : Nat) (t : CoreLang.Idx), List.lookup k fs = some t → ρ k = CoreTyping.ev ρ t
+CoreTyping.Val : Type
+CoreTyping.ev : CoreTyping.Val → CoreLang.Idx → Nat

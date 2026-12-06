@@ -16,10 +16,10 @@ Kraken's rule "exit (n mod 256) if the result is one number word, else exit 0":
 
 The existing `Ext`/`exitEv` step appends `exit (exitCode n)`.  No new step, flag or frozen text.
 
-* `startW p cap`: the wrapper thread alone, empty memory, empty trace, capacity `cap`.
-* `initShape_startW`: `TermInit.InitShape p (startW p cap)` from the checker accepting the wrapper
+* `startW p`: the wrapper thread alone, empty memory, empty trace (no thread maximum).
+* `initShape_startW`: `TermInit.InitShape p (startW p)` from the checker accepting the wrapper
   (`check` and `checkW` at `wcx`); hence `InitOK` (`TermMain.initOK_of`).
-* `runScope_startW`: `RunScope (startW p cap)`, unconditionally (`TermInit.runDRF_init`).
+* `runScope_startW`: `RunScope (startW p)`, unconditionally (`TermInit.runDRF_init`).
 -/
 
 namespace TermStartW
@@ -60,16 +60,15 @@ def wrapTerm (rt : Option Ty) : Expr := .let_ "r" (.call "main" [] (.var "a")) (
 /-- The wrapper thread of program `p`: `a : Unit`, bound to no words; every other field at its default. -/
 def wrapTh (p : Prog) : TTh := { term := wrapTerm (mainRet p), env := [("a", .unit, [])] }
 
-/-- **The wrapper start**: the wrapper thread alone, empty memory, empty trace, thread capacity `cap`. -/
-def startW (p : Prog) (cap : Nat) : Cfg := { mem := #[], ths := #[wrapTh p], cap := cap }
+/-- **The wrapper start**: the wrapper thread alone, empty memory, empty trace. -/
+def startW (p : Prog) : Cfg := { mem := #[], ths := #[wrapTh p], lbase := p.length }
 
 /-- The wrapper's checking context: `a : Unit`, returning `Unit`. -/
 def wcx : Cx := { vars := [("a", .unit, true)], ret := .unit }
 
-@[simp] theorem startW_cap (p : Prog) (cap : Nat) : (startW p cap).cap = cap := rfl
-@[simp] theorem startW_trace (p : Prog) (cap : Nat) : (startW p cap).trace = [] := rfl
+@[simp] theorem startW_trace (p : Prog) : (startW p).trace = [] := rfl
 
-theorem startW_get {p : Prog} {cap i : Nat} {th : TTh} (h : (startW p cap).ths[i]? = some th) :
+theorem startW_get {p : Prog} {i : Nat} {th : TTh} (h : (startW p).ths[i]? = some th) :
     i = 0 ∧ th = wrapTh p := by
   simp only [startW] at h
   rcases i with _ | i
@@ -92,7 +91,7 @@ theorem wcx_tvOK : TvOK wcx := by
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> simp [wcx] <;> decide
 
 /-- **`RunScope` at the wrapper start** (no program condition). -/
-theorem runScope_startW (p : Prog) (cap : Nat) : RunScope (startW p cap) :=
+theorem runScope_startW (p : Prog) : RunScope (startW p) :=
   runDRF_init fun i th hth => by
     obtain ⟨-, rfl⟩ := startW_get hth
     have hσ : AllDrf (wrapTh p).σs := fun σ (hσ : σ ∈ ([] : List Ty)) => by cases hσ
@@ -155,8 +154,8 @@ theorem entryOK_wrap {p : Prog} {i : Nat} (hc : check p wcx (wrapTerm (mainRet p
     heldOK_entry rfl hv⟩, dyFr_wrap annNew (progTgts p) p _ (mainRet p)⟩
 
 /-- **`InitShape` at the wrapper start**, from the checker accepting the wrapper at `wcx`. -/
-theorem initShape_startW {p : Prog} {cap : Nat} (hc : check p wcx (wrapTerm (mainRet p)) = .ok ())
-    (hw : checkW p wcx (wrapTerm (mainRet p)) = .ok ()) : InitShape p (startW p cap) where
+theorem initShape_startW {p : Prog} (hc : check p wcx (wrapTerm (mainRet p)) = .ok ())
+    (hw : checkW p wcx (wrapTerm (mainRet p)) = .ok ()) : InitShape p (startW p) where
   mem := rfl
   pairs := rfl
   bf := rfl
@@ -181,6 +180,9 @@ theorem initShape_startW {p : Prog} {cap : Nat} (hc : check p wcx (wrapTerm (mai
   tys0 := fun i th hth => by
     obtain ⟨-, rfl⟩ := startW_get hth
     rfl
+  codeBase := Nat.le_refl _
+  devIn := fun _ _ h => by cases h
+  devBase := .inl rfl
 
 end TermStartW
 

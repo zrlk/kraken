@@ -1,0 +1,72 @@
+-- RFC 1071 checksums and the byte helpers, in and out of bounds (untrusted test).
+-- Expected output: t_csum.out, from ref.py.  pRes lines are the ok flag, then the value.
+import Frame
+import Out
+
+def main(u : Unit) : Int =
+  -- RFC 1071 section 3's example: 00 01 f2 03 f4 f5 f6 f7, sum ddf2, checksum 220d.
+  let f = pFrm(pokeBE(newFrm(8), 0, 8, 547573785294583))
+  let (f1, o1, c) = csum(f, 0, 8)
+  let _ = pRes(o1, c, 2)
+  -- odd length: the first 7 bytes; an empty region
+  let (f2, o2, c7) = csum(f1, 0, 7)
+  let _ = pRes(o2, c7, 2)
+  let (f3, o3, c0) = csum(f2, 3, 0)
+  let _ = pRes(o3, c0, 2)
+  -- a 10-byte frame with the checksum of its first 8 bytes stored at 8 verifies to 0
+  let (g, og, cg) = csum(pokeBE(newFrm(10), 0, 8, 547573785294583), 0, 8)
+  let (g1, oz, cz) = csum(pokeBE(g, 8, 2, cg), 0, 10)
+  let _ = pRes(oz, cz, 2)
+  -- a sum that needs the carry fold: ffff ffff 0001 0001
+  let (h, oh, ch) = csum(pokeBE(newFrm(8), 0, 8, 18446744069414649857), 0, 8)
+  let _ = pRes(oh, ch, 2)
+  -- in bounds up to L, and empty ranges at L
+  let (f4, o4, y4) = rdBE(f3, 4, 4)
+  let _ = pRes(o4, y4, 4)
+  let (f5, o5, y5) = rdBE(f4, 8, 0)
+  let _ = pRes(o5, y5, 1)
+  let (f6, o6) = wrBE(f5, 8, 0, 255)
+  let _ = pRes(o6, 0, 0)
+  -- past L: every helper fails and the frame is unchanged
+  let (f7, o7, x7) = rd8(f6, 8)
+  let _ = pRes(o7, x7, 1)
+  let (f8, o8) = wr8(f7, 8, 255)
+  let _ = pRes(o8, 0, 0)
+  let (f9, o9) = wr8(f8, 100, 255)
+  let _ = pRes(o9, 0, 0)
+  let (f10, o10, y10) = rdBE(f9, 6, 4)
+  let _ = pRes(o10, y10, 4)
+  let (f11, o11) = wrBE(f10, 6, 4, 2864434397)
+  let _ = pRes(o11, 0, 0)
+  let (f12, o12, c12) = csum(f11, 4, 6)
+  let _ = pRes(o12, c12, 2)
+  let (f13, o13, c13) = csumR(f12, 5, 3)
+  let _ = pRes(o13, c13, 2)
+  let (f14, o14) = fill(f13, 6, 1, 10)
+  let _ = pRes(o14, 0, 0)
+  let f15 = pFrm(f14)
+  -- past the word count: one word (8 bytes) but L = 20; nothing beyond byte 7 is
+  -- accessible, and a range that crosses byte 8 fails before writing anything
+  let (b1, p1, x1) = rd8(badFrm(1, 20), 7)
+  let _ = pRes(p1, x1, 1)
+  let (b2, p2, x2) = rd8(b1, 8)
+  let _ = pRes(p2, x2, 1)
+  let (b3, p3) = wr8(b2, 8, 1)
+  let _ = pRes(p3, 0, 0)
+  let (b4, p4) = wrBE(b3, 6, 4, 2864434397)
+  let _ = pRes(p4, 0, 0)
+  let (b5, p5, x5) = rdBE(b4, 6, 4)
+  let _ = pRes(p5, x5, 4)
+  let (b6, p6, c6) = csum(b5, 0, 10)
+  let _ = pRes(p6, c6, 2)
+  let (b7, p7) = fill(b6, 4, 1, 12)
+  let _ = pRes(p7, 0, 0)
+  let (b8, p8, x8) = rdBE(b7, 0, 8)
+  let _ = pRes(p8, x8, 8)
+  -- a 3-byte frame: its one word has 8 lanes, but bytes 3..7 are past L
+  let (k, q1) = wr8(newFrm(3), 5, 7)
+  let _ = pRes(q1, 0, 0)
+  let (k1, q2, z) = rd8(k, 5)
+  let _ = pRes(q2, z, 1)
+  let k2 = pFrm(k1)
+  ret 0

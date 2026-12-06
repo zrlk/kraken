@@ -1,4 +1,5 @@
 import WeakCore.Syntax
+import WeakCore.TermScopeW
 import Scc.Lower.Obj
 import Scc.PrintModel
 
@@ -12,11 +13,11 @@ the fragment scc compiles (`accepted`).  Errors carry a
 
 ## Provisional surface forms
 
-WeakCore's concrete syntax has no `spawn` yet and no output extern.  Until it
-does, scc reads:
+WeakCore's concrete syntax has its own spawn forms (`spawn f[ts] a : T` and
+`spawnI f[ts]{is}(a) : T`), which scc reads as WeakCore does.  In addition, scc reads:
 
 * `let t = spawn{f}(a)` (with optional type arguments `spawn[τ…]{f}(a)`) as
-  `Op.spawn f a T ts`, where `T` is `f`'s declared argument type.  The parser
+  `Op.tcall .spawn f [] a T ts`, where `T` is `f`'s declared argument type.  The parser
   reads the form as a call of a block named `spawn`; `rewriteSpawn` turns it
   into the spawn.  A program may not define a block named `spawn`.
 * A call of the block `print` is the output extern when `print` has exactly the
@@ -36,25 +37,35 @@ does, scc reads:
 ## The accepted fragment
 
 Terms: `let`, `let (x, y) =`, `unpack` (index and type existentials), `if`,
-`ret`, `tail`.  Operations: atoms and pairs, `Int` `+`/`-`, `new`, `publish`,
-`newBuf`, `bufInit`, `b[i]`, `fld`, plain/acquire `load` (also `load b[i]`),
+`iflt` (the unsigned comparison form; outside the certified fragments, like `mod` and `&`),
+`ret`, `tail`.  Operations: atoms and pairs, `Int` `+`/`-`, index `mod` and `&`,
+`new`, `publish`, `newBuf`, `bufInit`, `b[i]`, `fld`, plain/acquire `load` (also `load b[i]`),
 plain/release `store` (without a token), `fence`, `pack` (both kinds), calls,
-`xchg` (also `xchg b[i]`), `nameI`, `zero`, the fixed-width family (`cvt`, `toInt`,
+`xchg` (also `xchg b[i]`), `cas` on a `pub` one-word cell (always acquire-release; not
+certified), `nameI`, `zero`, the fixed-width family (`cvt`, `toInt`,
 `asLanes`, `fop`, `fcmp`, `fop1`, `lane`, `setLane`, `bits` other than
-`msb16`, `bit1`), `spawn`, and the machine externs `park` and `unpark`
-(the runtime's `park`/`unpark`).  Types: `Unit`, `Void`, `Int`, `Int[i]`,
+`msb16`, `bit1`), `spawn`, `spawnI` (WeakCore's native form `spawnI f{is}(a) : T`,
+lowered as `spawn`; its argument's layout must be the callee's), the machine
+externs `park` and `unpark` (the runtime's `park`/`unpark`), and the device-indexed register
+externs `mmioReadD`, `mmioWriteD` and `regAtD` (`Scc.Lower.Device`; a program that uses them is
+not certified).  Types: `Unit`, `Void`, `Int`, `Int[i]`,
 `ThreadId`, fixed-width and lanes words, products, `Ptr`/`Loc` with mode `own`
 or `pub`, arrays of one-word elements, refinements, index existentials and
-type existentials of those.  Declarations: plain blocks (no `device` or
-`restricted` declarations).  Everything else is rejected with the construct named.
+type existentials of those, and the device-indexed handles `Dev[d]`, `Reg[d, w, acc]`,
+`Blk[d, n, w, acc …]` outside memory cells and packages (`devBad`).  Declarations: plain blocks
+and `restricted` blocks (a restricted block is lowered without a stack check, within its stack
+budget, `Scc.Lower.Restricted`, and is not certified); a `device` declaration is accepted with a
+warning and not compiled (see "Device declarations").  Everything else is rejected with the
+construct named.
 
 ## Static checks beyond the fragment
 
 * **Stack pointers never escape.**  The source has no stack addresses at all:
   every `Ptr`/`Loc` value is a heap label and offset (`TermRun.alloc`,
   `TermRun.allocBuf` and `TermRun.freshLabel`, TermRun.lean:266 and 288–302),
-  and spawn arguments must be copyable (`checkOp`'s `.spawn`, CoreTerm.lean:2232),
-  so no owned reference crosses threads.  The lowering keeps it that way:
+  and spawn arguments must be copyable (`Trusted.check`'s `spawn`) and `spawnI`
+  arguments own-free (`Trusted.check`'s `spawnI`, `Ty.noOwnIn`), so no owned
+  reference crosses threads.  The lowering keeps it that way:
   every pointer comes from `new`/`newBuf` (the heap arena), from `fld`/`b[i]`
   on such a pointer (a base and an offset word), or from the runtime (the
   thread's TCB, in the pinned region); values live in registers and frame
@@ -105,6 +116,11 @@ structure Diag where
 def Diag.render (file : String) (d : Diag) : String :=
   if d.line == 0 then s!"{file}: error: {d.msg}"
   else s!"{file}:{d.line}:{d.col}: error: {d.msg}"
+
+/-- A diagnostic as a warning (`Checked.warnings`). -/
+def Diag.renderWarning (file : String) (d : Diag) : String :=
+  if d.line == 0 then s!"{file}: warning: {d.msg}"
+  else s!"{file}:{d.line}:{d.col}: warning: {d.msg}"
 
 /-! ## Locating constructs in the source text
 
@@ -172,7 +188,7 @@ def bindPats (x : String) : List String :=
 
 /-! ## Parsing, with the provisional `spawn` form -/
 
-/-- Rewrite `spawn[ts]{f}(a)` calls into `Op.spawn`. -/
+/-- Rewrite `spawn[ts]{f}(a)` calls into `Op.tcall .spawn`. -/
 partial def rewriteSpawnE (p : Prog) (src fn : String) : Expr → Except Diag Expr
   | .let_ x (.call "spawn" is a ts) e => do
       let f ← match is with
@@ -183,7 +199,7 @@ partial def rewriteSpawnE (p : Prog) (src fn : String) : Expr → Except Diag Ex
         | none => throw (diagAt src fn (bindPats x) s!"spawn: unknown block '{f}'")
       if !d.tparams.isEmpty || !d.idx.isEmpty then
         throw (diagAt src fn (bindPats x) s!"spawn: block '{f}' has type or index parameters")
-      pure (.let_ x (.spawn f a d.argTy ts) (← rewriteSpawnE p src fn e))
+      pure (.let_ x (.tcall .spawn f [] a d.argTy ts) (← rewriteSpawnE p src fn e))
   | .let_ x op e => return .let_ x op (← rewriteSpawnE p src fn e)
   | .split a x y e => return .split a x y (← rewriteSpawnE p src fn e)
   | .unpack a i x e => return .unpack a i x (← rewriteSpawnE p src fn e)
@@ -194,17 +210,43 @@ partial def rewriteSpawnE (p : Prog) (src fn : String) : Expr → Except Diag Ex
   | .ifnull a e₁ x e₂ => return .ifnull a (← rewriteSpawnE p src fn e₁) x (← rewriteSpawnE p src fn e₂)
   | .parity a k e₁ e₂ => return .parity a k (← rewriteSpawnE p src fn e₁) (← rewriteSpawnE p src fn e₂)
   | .ifeq a b e₁ e₂ => return .ifeq a b (← rewriteSpawnE p src fn e₁) (← rewriteSpawnE p src fn e₂)
+  | .iflt a b x e₁ e₂ => return .iflt a b x (← rewriteSpawnE p src fn e₁) (← rewriteSpawnE p src fn e₂)
   | .cas acq rel w e v t ok fl =>
       return .cas acq rel w e v t (← rewriteSpawnE p src fn ok) (← rewriteSpawnE p src fn fl)
   | .casp acq rel w e0 e1 v0 v1 t ok fl =>
       return .casp acq rel w e0 e1 v0 v1 t (← rewriteSpawnE p src fn ok) (← rewriteSpawnE p src fn fl)
   | e => pure e
 
+/-- The provisional spawn form's keyword escaped: every `spawn{` that does not end a
+longer name (the character before it is neither an identifier character,
+`Syntax.isIdChar`, nor the `»` of an escaped name) becomes `«spawn»{`; any other
+`spawn{`, as in a call `respawn{k}(a)` of a block `respawn`, is left as it is. -/
+def escapeSpawn (src : String) : String :=
+  match src.splitOn "spawn{" with
+  | [] => src
+  | p :: ps =>
+    -- `prev`: the character before the next `spawn{` (`none` at the start of the text)
+    let step (st : String × Option Char) (q : String) : String × Option Char :=
+      let free := match st.2 with
+        | some c => !(Syntax.isIdChar c || c == '»')
+        | none => true
+      (st.1 ++ (if free then "«spawn»{" else "spawn{") ++ q, some ((q.toList.getLast?).getD '{'))
+    (ps.foldl step (p, p.toList.getLast?)).1
+
+#guard escapeSpawn "let t = spawn{f}(a)" == "let t = «spawn»{f}(a)"
+#guard escapeSpawn "spawn{f}(a)" == "«spawn»{f}(a)"
+#guard escapeSpawn "tail _4Ring_spawn{d}(a)" == "tail _4Ring_spawn{d}(a)"
+#guard escapeSpawn "respawn{k}(spawn{f}(a))" == "respawn{k}(«spawn»{f}(a))"
+#guard escapeSpawn "(spawn{f}(a),spawn{g}(b))" == "(«spawn»{f}(a),«spawn»{g}(b))"
+#guard escapeSpawn "x'spawn{k} «a»spawn{k} μspawn{k} spawn" == "x'spawn{k} «a»spawn{k} μspawn{k} spawn"
+#guard escapeSpawn "" == "" && escapeSpawn "no spawn here" == "no spawn here"
+
 /-- Parse a `.w` source text. -/
 def parse (src : String) : Except Diag Prog := do
   -- `spawn` is now a WeakCore keyword (native form `spawn f[ts] a : T`); the
-  -- provisional `spawn{f}(a)` is read as a call of the escaped name `«spawn»`.
-  let p ← match Syntax.parseProg (src.replace "spawn{" "«spawn»{") with
+  -- provisional `spawn{f}(a)` is read as a call of the escaped name `«spawn»`
+  -- (`escapeSpawn`).
+  let p ← match Syntax.parseProg (escapeSpawn src) with
     | .ok p => pure p
     | .error e => throw { line := e.line, col := e.col, msg := e.msg }
   if p.any (·.name == "spawn") then
@@ -271,7 +313,9 @@ the fragment's types: every access is one word).  `none` off the fragment. -/
 def words : Ty → Option Nat
   | .unit | .void => some 0
   | .int | .intS _ | .fix _ _ | .lanes _ _ => some 1
-  | .ptr _ _ | .loc _ _ => some 1
+  | .ptr _ _ | .ptrOpt _ _ | .loc _ _ => some 1
+  -- a device handle (`devBad`): one word
+  | .opq _ => some 1
   | .prod a b => do pure ((← words a) + (← words b))
   | .refine t _ | .iall t | .mu t => words t
   | .iex t =>
@@ -292,24 +336,74 @@ def words : Ty → Option Nat
 def modeBad : Mode → Option String
   | .own => none
   | .pub => none
+  -- WeakCore's device memory (`Ptr dev τ`, cells created by `devNew`): the lowering places the
+  -- cells and refuses it except on `--host raw`, x86-64 (`Scc.Lower.DevMem`); not certified: no
+  -- certified fragment admits `devNew` (`Scc.Lower.Accepted2`).
+  | .dev => none
   | _ => some "a region mode"
+
+/-- Does `t` hold a device handle (`Opq`) anywhere? -/
+def hasDev : Ty → Bool
+  | .opq _ => true
+  | .prod a b | .sum a b | .code a b _ => hasDev a || hasDev b
+  | .ptr _ t | .ptrOpt _ t | .loc _ t | .array _ t | .refine t _ | .iex t | .tex _ t | .mu t
+  | .iall t => hasDev t
+  | _ => false
+
+/-- **A device handle** (`Opq`) as a value's type: `none` if admitted, else the offending construct
+(see `devBad`). One arm per constructor and NO catch-all: a new `Opq` constructor fails to build
+here until it is decided. -/
+def devBadO : Opq → Option String
+  | .dev _ | .regD .. | .blkD .. => none
+  | .reg .. | .blk .. =>
+      some "an unindexed device register type (`Reg[w, acc]`, `Blk[n, w, acc]`; write the device-indexed `Reg[d, w, acc]`, `Blk[d, n, w, acc]`)"
+  | .bus | .busD _ => some "a bus handle"
+  | .irq => some "an interrupt line"
+  | .winD .. => some "a device window (`Win[…]`)"
+  | .swin .. => some "a shared device window (`SWin[…]`)"
+  | .sreg .. => some "a shared register (`SReg[…]`)"
+  | .line _ => some "a line token (`Line[l]`)"
+
+/-- **Device handles** (`Opq`): `none` if every handle in `t` is admitted, else the offending
+construct. Admitted: the device-indexed handles `Dev[d]`, `Reg[d, w, acc]` and `Blk[d, …]`, each
+one scalar word (`Scc.Obj.regE`), in values (frames, arguments, results). Refused: the unindexed
+`Reg[w, acc]`, `Blk[n, w, acc …]`, `Bus`, `Irq` and the indexed `Bus[d]`; the window handles
+`Win[…]`, `SWin[…]`, `SReg[…]` and the line token `Line[l]` (no window operation is lowered, and
+no scc start supplies a window or a line); a handle in a memory
+cell (behind `Ptr`, `Ptr?`, `Loc`, or as an array element: device words stay out of memory); a
+handle in a type package (`∃ α. …`). An index package (`∃ d. …`, a device start's package) is
+checked as its body: WeakCore lays it out as its body's words (`TermRun.accs`), except a coupled
+package of exactly two words, one 16-byte granule, for which `words` gives no layout (so the
+lowering refuses it, as every coupled two-word package). Applied to signatures and named types
+(`tyBad`) and to every binding's type (`devE`). -/
+def devBad : Ty → Option String
+  | .opq o => devBadO o
+  | .prod a b | .sum a b | .code a b _ => devBad a <|> devBad b
+  | .ptr _ t | .ptrOpt _ t | .loc _ t | .array _ t =>
+      if hasDev t then some "a device handle in a memory cell" else none
+  | .iex t => devBad t
+  | .tex _ t => if hasDev t then some "a device handle in an existential package" else none
+  | .refine t _ | .iall t | .mu t => devBad t
+  | _ => none
 
 /-- `none` if type `t` is in the fragment, else the offending construct. -/
 def tyBad : Ty → Option String
   | .unit | .void | .int | .intS _ | .fix _ _ | .lanes _ _ => none
   | .prod a b => tyBad a <|> tyBad b
-  | .ptr μ t | .loc μ t => modeBad μ <|> tyBad t
-  | .array _ t =>
-      match tyBad t with
+  -- `Ptr? μ τ` (own and pub modes) is one trace word, 0 for `null` (`Obj.slots`; WeakCore's
+  -- `TermRun.zeroWords` gives `null` as the all-zero word).
+  | t@(.ptr μ u) | t@(.ptrOpt μ u) | t@(.loc μ u) => devBad t <|> modeBad μ <|> tyBad u
+  | t@(.array _ u) =>
+      match devBad t <|> tyBad u with
       | some s => some s
-      | none => if words t == some 1 then none else some "an array of multi-word or empty elements"
-  | .refine t _ | .iex t => tyBad t
-  | .tex _ t => tyBad t
+      | none => if words u == some 1 then none else some "an array of multi-word or empty elements"
+  | t@(.refine u _) => devBad t <|> tyBad u
+  | t@(.iex u) => devBad t <|> tyBad u
+  | t@(.tex _ u) => devBad t <|> tyBad u
   | .tvar _ => none
   | .sum _ _ => some "a sum type"
   | .code _ _ _ => some "a code pointer type"
-  | .opq _ => some "a device type"
-  | .ptrOpt _ _ => some "a nullable pointer type"
+  | t@(.opq _) => devBad t
   | .share _ => some "a read share"
   | .cap _ _ => some "a capability"
   | .word _ _ | .word2 _ _ | .epair _ _ => some "a protocol word"
@@ -325,6 +419,10 @@ def opBad : Op → Option String
   | .cvt _ _ _ | .toInt _ | .asLanes _ _ _ | .fop _ _ _ | .fcmp _ _ _ | .fop1 _ _
   | .lane _ _ | .setLane _ _ _ | .bufInit _ _ _ => none
   | .load _ _ => none
+  -- WeakCore's checker (`checkOp`'s `.rem` and `.band`) accepts `a mod n` only with `n : Int[v + 1]`
+  -- and `a & m` only with `m : Int[v]`, `v` an undetermined index variable.  In a typed thread the
+  -- modulus is then `v + 1`, never 0 (`TermSound.pure_progress`, case `rem`).
+  | .rem _ _ | .band _ _ => none
   | .store _ _ _ none => none
   | .store _ _ _ (some _) => some "a store with a token (`store … with t`)"
   | .newBuf _ τ => tyBad τ
@@ -332,24 +430,48 @@ def opBad : Op → Option String
   | .pack _ _ τ => tyBad τ
   | .packT _ σ τ => tyBad σ <|> tyBad τ
   | .call _ _ _ ts => ts.findSome? tyBad
-  | .spawn _ _ T ts => tyBad T <|> (ts.findSome? tyBad)
+  | .tcall .spawn _ _ _ T ts => tyBad T <|> (ts.findSome? tyBad)
+  -- WeakCore's child of a `spawnI` (`TermSpawnStep.spawnKidI`) runs `tail f d.idx a ts`, the callee
+  -- at its own index parameters; a `tail` ignores its index arguments (`TermRun.enter`), so the
+  -- child is a `spawn`'s on the same words.  The hand-off of the capabilities in the argument's
+  -- type (`Cx.handOffR`) is static, and on the fragment's types (no capability, no key) the
+  -- identity.  Type parameters are refused on every block (`acceptDiags`); the argument's layout
+  -- must be the callee's (`spawnILayoutBad`).  An argument holding device handles (`Dev`, `Reg`,
+  -- `Blk`; a `Reg[d, w, rw]` is affine, so only `spawnI` passes it, consuming it in the parent)
+  -- stays a `spawn`'s: `handOffR` is the identity on such a type, since `capRgnsD` has no `opq`
+  -- arm (no capability) and `keyFreeT` answers `true` at `opq` (no key); each handle is one scalar
+  -- word of the child's TCB (`Obj.slots`), and its device index is erased at run time.
+  | .tcall .spawnI _ _ _ T ts => tyBad T <|> (ts.findSome? tyBad)
   | .bits .msb16 _ _ => some "`bits msb16`"
   | .bits _ _ _ => none
   | .inl _ _ | .inr _ _ => some "a sum injection (`inl`/`inr`)"
-  | .null _ _ => some "`null`"
+  | .null μ τ => tyBad (.ptrOpt μ τ)
   | .fold _ _ => some "`fold`"
   | .intoRgn _ _ => some "`intoRgn`"
   | .mkWord .. => some "`mkWord`"
   | .ext .park _ | .ext .unpark _ => none
+  -- The device-indexed register accesses and the static split (WeakCore's `mmioReadD`,
+  -- `mmioWriteD`, `regAtD`): each read or write is one access of its width through a device
+  -- register (`Scc.Lower.Device`), the split is address arithmetic.  Their handle types are
+  -- checked by `devBad`.
+  | .ext (.mmioRD ..) _ | .ext (.mmioWD ..) _ | .ext (.regAtD ..) _ => none
+  -- WeakCore's map and unmap of device memory: calls of the kernel's routines (slots 15 and 16,
+  -- `Scc.Lower.DevMem`), lowered on `--host raw`, x86-64 only (`DevMem.check`), never certified.
+  -- WeakCore's checker refuses them in a restricted function (`restrictedCoreOK`).
+  | .ext (.devMap ..) _ | .ext (.devUnmap _) _ => none
+  -- Every other extern is refused, the unindexed register externs and the device-only externs
+  -- included.  Do not narrow this arm: WeakCore's checker does not refuse a device extern in a
+  -- plain block, so this arm is what refuses it (test `reject_devext`).
   | .ext .. => some "an extern call"
   | .validate _ => some "`validate`"
   | .borrow _ _ => some "`borrow`"
   | .endBorrow _ => some "`endBorrow`"
   | .fnptr _ => some "`fnptr`"
   | .callc _ _ => some "`callc`"
-  | .rem _ _ => some "`mod`"
+  -- Device memory creation: admitted with the `dev` mode (`modeBad`); WeakCore's checker refuses
+  -- arrays and non-device handles, the lowering refuses other hosts (`Scc.Lower.DevMem`).
+  | .devNew .. => none
   | .vmatch _ _ _ => some "`vmatch`"
-  | .band _ _ => some "`&` (index mask)"
   | .loadAtF _ _ _ => some "a field-path slot load"
   | .xchgAtF _ _ _ _ => some "a field-path slot exchange"
   | .freeze _ => some "`freeze`"
@@ -366,17 +488,14 @@ def opBad : Op → Option String
   -- before the check could abort.
   | .fetch .. => some "a fetch-op (`fetch`)"
   | .isTy _ _ => some "a type test (`isTy`)"
-  -- No lowering yet: the child starts at the parent's index parameters, and the
-  -- capabilities in the argument's type are handed off (WeakCore's `Op.spawnI`).
-  | .spawnI .. => some "an index-parameter spawn (`spawnI`)"
 
 /-- The atoms an operation of the fragment reads. -/
 def opAts : Op → List At
   | .atom a | .new a _ | .publish a | .nameI a | .toInt a | .cvt _ _ a | .asLanes _ _ a
-  | .fop1 _ a | .bit1 _ a | .pack a _ _ | .packT a _ _ | .call _ _ a _ | .spawn _ a _ _
+  | .fop1 _ a | .bit1 _ a | .pack a _ _ | .packT a _ _ | .call _ _ a _ | .tcall _ _ _ a _ _
   | .newBuf a _ | .fld _ a | .load _ a => [a]
   | .pair a b | .add a b | .sub a b | .idx a b | .xchg a b | .loadAt a b | .fop _ a b
-  | .fcmp _ a b | .lane a b | .bits _ a b | .store _ a b _ => [a, b]
+  | .fcmp _ a b | .lane a b | .bits _ a b | .store _ a b _ | .rem a b | .band a b => [a, b]
   | .xchgAt a b c | .setLane a b c | .bufInit a b c => [a, b, c]
   | _ => []
 
@@ -421,7 +540,8 @@ def opTys : Op → List Ty
   | .newBuf _ τ | .zero τ | .pack _ _ τ => [τ]
   | .packT _ σ τ => [σ, τ]
   | .call _ _ _ ts => ts
-  | .spawn _ _ T ts => T :: ts
+  | .tcall .spawn _ _ _ T ts | .tcall .spawnI _ _ _ T ts => T :: ts
+  | .null μ τ => [.ptrOpt μ τ]
   | _ => []
 
 def tyBigDiag (src fn : String) (pats : List String) (where_ : String) (ts : List Ty) : List Diag :=
@@ -436,10 +556,24 @@ def bufTooBig : Op → Option Nat
   | .newBuf (.lit n) τ => if 8 * n * ((words τ).getD 1) ≥ 2 ^ 32 then some n else none
   | _ => none
 
+/-- A `spawnI` whose argument type `T` has another runtime layout (`Obj.slots`) than its
+callee's declared argument type: the child's TCB is laid out at `T` (`Lower.Term.spawn`), its
+trampoline at the callee's `argTy` (`Lower.Runtime.threadF`), and the two must agree word for
+word, trace words included.  WeakCore's checker makes `T` a subtype of the callee's instantiated
+argument type, and on the fragment's types subsumption (`sub`: `Int[i] ≤ Int`, forgetting a
+refinement, componentwise on products) and index instantiation keep the layout, so a checked
+program does not reach this; it guards the lowering against a wider subsumption. -/
+def spawnILayoutBad (p : Prog) : Op → Option String
+  | .tcall .spawnI f _ _ T _ => match p.find? (·.name == f) with
+      | some d => if Obj.slots T 0 0 == Obj.slots d.argTy 0 0 then none else
+          some s!"a `spawnI` of '{f}' whose argument layout differs from '{f}''s declared argument type"
+      | none => none
+  | _ => none
+
 /-- Check one block's body against the fragment. -/
-partial def exprDiags (src fn : String) : Expr → List Diag
+partial def exprDiags (p : Prog) (src fn : String) : Expr → List Diag
   | .let_ x op e =>
-      let here := match opBad op with
+      let here := match opBad op <|> spawnILayoutBad p op with
         | some c => [diagAt src fn (bindPats x) s!"{c} is not in the accepted fragment (in '{fn}', binding '{x}')"]
         | none =>
           match bufTooBig op with
@@ -448,18 +582,26 @@ partial def exprDiags (src fn : String) : Expr → List Diag
           | none =>
             bigLitDiag src fn (bindPats x) (opAts op) ++
               tyBigDiag src fn (bindPats x) s!"in '{fn}', binding '{x}'" (opTys op)
-      here ++ exprDiags src fn e
-  | .split a x _ e => bigLitDiag src fn (bindPats x) [a] ++ exprDiags src fn e
-  | .unpack a _ x e | .unpackT a _ x e => bigLitDiag src fn (bindPats x) [a] ++ exprDiags src fn e
-  | .ifeq a b e₁ e₂ => bigLitDiag src fn ["if "] [a, b] ++ exprDiags src fn e₁ ++ exprDiags src fn e₂
+      here ++ exprDiags p src fn e
+  | .split a x _ e => bigLitDiag src fn (bindPats x) [a] ++ exprDiags p src fn e
+  | .unpack a _ x e | .unpackT a _ x e => bigLitDiag src fn (bindPats x) [a] ++ exprDiags p src fn e
+  | .ifeq a b e₁ e₂ => bigLitDiag src fn ["if "] [a, b] ++ exprDiags p src fn e₁ ++ exprDiags p src fn e₂
+  | .iflt a b _ e₁ e₂ => bigLitDiag src fn ["iflt "] [a, b] ++ exprDiags p src fn e₁ ++ exprDiags p src fn e₂
   | .ret a => bigLitDiag src fn ["ret "] [a]
   | .tail _ _ a _ => bigLitDiag src fn ["tail "] [a]
   | .region _ _ _ _ _ => [diagAt src fn ["region"] s!"`region` is not in the accepted fragment (in '{fn}')"]
   | .openPub _ _ _ _ _ => [diagAt src fn ["openPub"] s!"`openPub` is not in the accepted fragment (in '{fn}')"]
   | .case _ _ _ _ _ => [diagAt src fn ["case "] s!"`case` is not in the accepted fragment (in '{fn}')"]
-  | .ifnull _ _ _ _ => [diagAt src fn ["ifnull"] s!"`ifnull` is not in the accepted fragment (in '{fn}')"]
+  | .ifnull a e₁ _ e₂ => bigLitDiag src fn ["ifnull"] [a] ++ exprDiags p src fn e₁ ++ exprDiags p src fn e₂
   | .parity _ _ _ _ => [diagAt src fn ["parity"] s!"`parity` is not in the accepted fragment (in '{fn}')"]
-  | .cas .. => [diagAt src fn ["cas "] s!"`cas` is not in the accepted fragment (in '{fn}')"]
+  -- This arm admits `cas` with no check of its own. It relies on `tyBad`/`modeBad`
+  -- refusing protocol words, capabilities and region modes (in signatures and in every
+  -- binding's type), and on WeakCore's checker refusing own, device and non-one-word cells
+  -- (`casCellTy`, §3.5), so that only a plain `pub` one-word cell reaches the lowering
+  -- (which re-checks it). If `tyBad` ever admits `Word` or region types, this arm must
+  -- refuse them. Outside the proved fragment: no correctness theorem covers it.
+  | .cas _ _ w e v _ ok fail =>
+      bigLitDiag src fn ["cas "] [w, e, v] ++ exprDiags p src fn ok ++ exprDiags p src fn fail
   | .casp .. => [diagAt src fn ["casp "] s!"`casp` is not in the accepted fragment (in '{fn}')"]
 
 /-- `newBuf`s of zero-word elements in a block's body (their bindings): the
@@ -472,6 +614,9 @@ partial def zeroBufs : Expr → List String
        | _ => []) ++ zeroBufs e
   | .split _ _ _ e | .unpack _ _ _ e | .unpackT _ _ _ e => zeroBufs e
   | .ifeq _ _ e₁ e₂ => zeroBufs e₁ ++ zeroBufs e₂
+  | .iflt _ _ _ e₁ e₂ => zeroBufs e₁ ++ zeroBufs e₂
+  | .ifnull _ e₁ _ e₂ => zeroBufs e₁ ++ zeroBufs e₂
+  | .cas _ _ _ _ _ _ e₁ e₂ => zeroBufs e₁ ++ zeroBufs e₂
   | _ => []
 
 /-- **The code check's limits on the source** (`scc --code`, both ISAs):
@@ -495,6 +640,16 @@ inductive EntryArg
   `rodata(u : Unit) : S`, run as code before `main` (static data by the
   heap-bytes route). -/
   | setupTid
+  /-- **A device start** (WeakCore's `TermStartD.boardTerm`): `main(m : CA * ThreadId)` with the
+  block `setup(a : A) : CA * DA` and exactly one `device` declaration `dev(x : DA)`. The start
+  calls `setup` on the start argument `a : A` (built by the platform), spawns the device on `da`,
+  and calls `main` on `(ca, d)`, `d` the device thread's id. Only a program with a `device`
+  declaration is classified so (`entryOf`'s `dev`); `Frontend.run` checks the start with
+  WeakCore's decidable `TermStartD.BoardOK` fields (`boardDiags`). scc spawns no device thread
+  (the hardware stands for it). Not certified: a program with a device declaration refuses the
+  certification options (`Scc.Cli`), and `Scc.Sem.SrcOut.progInit` classifies `main` by its
+  type only, so it would read a board `main` as the `rodata` start. -/
+  | board
   deriving Repr, BEq, DecidableEq, Inhabited
 
 /-- The entry point's shape: what `main` takes and whether it returns an `Int`. -/
@@ -503,8 +658,11 @@ structure Entry where
   retInt : Bool
   deriving Repr, Inhabited
 
-/-- Check the entry point `main`. -/
-def entryOf (src : String) (p : Prog) : Except Diag Entry := do
+/-- Check the entry point `main`.  `dev`: the source has a `device` declaration (`Frontend.run`
+passes it; the program `p` itself is the compiled one, without its device declarations). Only
+then is `main(m : CA * ThreadId)` with a block `setup` and no block `rodata` a device start
+(`EntryArg.board`); with `dev = false` the classification ignores `setup`. -/
+def entryOf (src : String) (p : Prog) (dev : Bool := false) : Except Diag Entry := do
   let d ← match p.find? (·.name == "main") with
     | some d => pure d
     | none => throw { msg := "no block named 'main'" }
@@ -518,6 +676,11 @@ def entryOf (src : String) (p : Prog) : Except Diag Entry := do
     | .unit => pure EntryArg.unit
     | .ptr .pub .void | .tid => pure .tid
     | .prod s (.ptr .pub .void) | .prod s .tid =>
+        if dev && d.argTy == .prod s .tid && (p.find? (·.name == "setup")).isSome then
+          if (p.find? (·.name == "rodata")).isSome then
+            throw (bad "a device start's block 'setup' and a setup block 'rodata' cannot both start 'main'")
+          else pure .board
+        else
         match p.find? (·.name == "rodata") with
         | some r =>
             if r.tparams.isEmpty && r.idx.isEmpty && r.argTy == .unit && r.retTy == s then pure .setupTid
@@ -526,34 +689,28 @@ def entryOf (src : String) (p : Prog) : Except Diag Entry := do
     | _ => throw (bad "'main' must take Unit, ThreadId, or S * ThreadId")
   pure ⟨arg, retInt⟩
 
-/-- All fragment diagnostics of a program. -/
+/-- All fragment diagnostics of a program.  A `device` declaration is not checked: it is not
+compiled (`deviceDiags`). -/
 def acceptDiags (src : String) (p : Prog) : List Diag :=
   let ext := externs p
   p.flatMap fun d =>
+    if d.kind == .device then [] else
     let sig := match tyBad d.argTy <|> tyBad d.retTy with
       | some c => [diagAt src d.name [] s!"{c} is not in the accepted fragment (in the signature of '{d.name}')"]
       | none => tyBigDiag src d.name [] s!"in the signature of '{d.name}'" [d.argTy, d.retTy]
     let tps := if d.tparams.isEmpty then [] else
       [diagAt src d.name [] s!"type parameters are not in the accepted fragment (block '{d.name}')"]
-    -- A device declaration may call device externs, which the backend does not implement.
-    let dev := if d.kind == .device then
-      [diagAt src d.name [] s!"a device declaration is not in the accepted fragment (block '{d.name}')"]
-      else []
-    -- A restricted declaration's fuel and stack budgets are not checked or
-    -- lowered by scc yet; refuse it here rather than rely on WeakCore's checker.
-    let rst := match d.kind with
-      | .restricted _ _ _ _ =>
-          [diagAt src d.name [] s!"a restricted declaration is not in the accepted fragment (block '{d.name}')"]
-      | _ => []
-    -- An extern's body is replaced by the runtime; it is not compiled.
-    if ext.any (·.1 == d.name) then dev ++ rst ++ sig else dev ++ rst ++ sig ++ tps ++ exprDiags src d.name d.body
+    -- A restricted declaration is accepted: WeakCore's checker (`typecheck`) has checked its
+    -- rules, fuel and stack cells, and the lowering checks its stack bytes
+    -- (`Scc.Lower.Restricted`). An extern's body is replaced by the runtime; it is not compiled.
+    if ext.any (·.1 == d.name) then sig else sig ++ tps ++ exprDiags p src d.name d.body
 
 /-- The blocks a body calls, tail-calls, spawns or names as a code value
 (`fnptr`), in every sub-term (whether or not the fragment admits it). -/
 def reachedE : Expr → List String
   | .let_ _ op e =>
       (match op with
-       | .call f .. | .spawn f .. | .fnptr f => [f]
+       | .call f .. | .tcall _ f .. | .fnptr f => [f]
        | _ => []) ++ reachedE e
   | .split _ _ _ e => reachedE e
   | .unpack _ _ _ e => reachedE e
@@ -564,6 +721,7 @@ def reachedE : Expr → List String
   | .ifnull _ e₁ _ e₂ => reachedE e₁ ++ reachedE e₂
   | .parity _ _ e₁ e₂ => reachedE e₁ ++ reachedE e₂
   | .ifeq _ _ e₁ e₂ => reachedE e₁ ++ reachedE e₂
+  | .iflt _ _ _ e₁ e₂ => reachedE e₁ ++ reachedE e₂
   | .cas _ _ _ _ _ _ e₁ e₂ => reachedE e₁ ++ reachedE e₂
   | .casp _ _ _ _ _ _ _ _ e₁ e₂ => reachedE e₁ ++ reachedE e₂
   | .ret _ => []
@@ -578,9 +736,175 @@ def modelDiags (src : String) (p : Prog) : List Diag :=
   let ext := externs p
   let loops := (p.filter isPrintLoop).map (·.name)
   p.flatMap fun d =>
-    if ext.any (·.1 == d.name) then [] else
+    if ext.any (·.1 == d.name) || d.kind == .device then [] else
     ((reachedE d.body).filter loops.contains).eraseDups.map fun f =>
       diagAt src d.name [] s!"the output extern's loop '{f}' may be reached only from the extern (in '{d.name}')"
+
+/-! ## Device declarations: accepted, not compiled
+
+A `device` declaration models a device in WeakCore (a start spawns it on a board); scc's start
+spawns none, the hardware stands for it.  So scc accepts the declaration without checking it
+against the fragment and does not compile it (`run` leaves it out of `Checked.prog`), with a
+warning (`deviceWarnings`).  Since it is not compiled, no compiled block may call, tail-call,
+spawn or name it (`deviceDiags`), and `main` may not be one. -/
+
+/-- The names of the program's `device` declarations. -/
+def deviceDecls (p : Prog) : List String := (p.filter (·.kind == .device)).map (·.name)
+
+/-- No compiled block reaches a device declaration, and `main` is not one. -/
+def deviceDiags (src : String) (p : Prog) : List Diag :=
+  let ext := externs p
+  let devs := deviceDecls p
+  (if devs.contains "main" then [diagAt src "main" [] "'main' may not be a device declaration"] else []) ++
+  p.flatMap fun d =>
+    if ext.any (·.1 == d.name) || d.kind == .device then [] else
+    ((reachedE d.body).filter devs.contains).eraseDups.map fun f =>
+      diagAt src d.name [] s!"the device declaration '{f}' is not compiled (the hardware stands for it), so no compiled block may call, tail-call, spawn or name it (in '{d.name}')"
+
+/-- One warning per `device` declaration. -/
+def deviceWarnings (src : String) (p : Prog) : List Diag :=
+  (p.filter (·.kind == .device)).map fun d =>
+    diagAt src d.name [] s!"the device declaration '{d.name}' is not compiled: the hardware stands for it"
+
+/-! ## Device starts (`EntryArg.board`)
+
+WeakCore's device start is `TermStartD.boardTerm` with the decidable program-side facts
+`TermStartD.BoardOK`. That module's imports hold an executable's `main` (`WeakCore.WeakMem`), so
+the frontend cannot import it; the definitions the checks need are restated here, verbatim
+(`board*` below), and `Scc/Test/BoardStartTest.lean` proves each equal to WeakCore's definition
+at every argument. -/
+
+/-- Mirror of `TermStartW.unRefine` (WeakCore/TermStartW.lean). -/
+def boardUnRefine : Ty → Ty
+  | .refine t _ => boardUnRefine t
+  | t => t
+
+/-- Mirror of `TermStartW.numWord` (WeakCore/TermStartW.lean). -/
+def boardNumWord (t : Ty) : Bool :=
+  (intOf t).isSome || (fixOf (boardUnRefine t)).isSome || (lanesOf (boardUnRefine t)).isSome
+
+/-- Mirror of `TermStartW.mainRet` (WeakCore/TermStartW.lean). -/
+def boardMainRet (p : Prog) : Option Ty := (p.find? (·.name == "main")).map (·.retTy)
+
+/-- Mirror of `TermStartW.exitTail` (WeakCore/TermStartW.lean). -/
+def boardExitTail : Option Ty → Expr
+  | some t =>
+      if (intOf t).isSome then .let_ "u" (.ext .exitEv (.var "r")) (.ret .unit)
+      else if boardNumWord t then
+        .let_ "v" (.cvt false .w64 (.var "r"))
+          (.let_ "n" (.toInt (.var "v")) (.let_ "u" (.ext .exitEv (.var "n")) (.ret .unit)))
+      else .let_ "u" (.ext .exitEv (.lit 0)) (.ret .unit)
+  | none => .let_ "u" (.ext .exitEv (.lit 0)) (.ret .unit)
+
+/-- Mirror of `TermStartD.boardTerm` (WeakCore/TermStartD.lean): the device start's wrapper body (`setup(a)`, the spawn of `dev` on
+`da` at `T`, `main(ca, d)`, the exit). -/
+def boardTerm (dev : String) (T : Ty) (rt : Option Ty) : Expr :=
+  .let_ "s" (.call "setup" [] (.var "a")) <|
+  .split (.var "s") "ca" "da" <|
+  .let_ "d" (.tcall .spawn dev [] (.var "da") T) <|
+  .let_ "m" (.pair (.var "ca") (.var "d")) <|
+  .let_ "r" (.call "main" [] (.var "m")) (boardExitTail rt)
+
+/-- Mirror of `TermStartD.bcx` (WeakCore/TermStartD.lean) at a start with argument type `A`: `a : A`, returning `Unit`. -/
+def boardCx (A : Ty) : Cx := { vars := [("a", A, true)], ret := .unit }
+
+/-- Mirror of `TermStartD.devCount` (WeakCore/TermStartD.lean). -/
+def boardDevCount (k : Nat) : Ty → Nat
+  | .opq (.dev (.var j)) => if j = k then 1 else 0
+  | .prod a b | .sum a b => boardDevCount k a + boardDevCount k b
+  | .array _ t | .ptr _ t | .ptrOpt _ t | .loc _ t | .mu t | .tex _ t | .refine t _ => boardDevCount k t
+  | .iall t | .iex t => boardDevCount (k + 1) t
+  | _ => 0
+
+/-- Mirror of `TermStartD.onlyDevPos` (WeakCore/TermStartD.lean). -/
+def boardOnlyDevPos (k : Nat) : Ty → Bool
+  | .opq (.dev d) | .opq (.regD d _ _) | .opq (.blkD d _ _ _ _ _) | .opq (.sreg d _ _) => d == .var k || !d.mentions k
+  -- (Win) a window's device index is a whole-index position; its length may not mention the package's variable.
+  | .opq (.winD d l _ _ _) | .opq (.swin d l _ _ _) => (d == .var k || !d.mentions k) && !l.mentions k
+  | .prod a b | .sum a b => boardOnlyDevPos k a && boardOnlyDevPos k b
+  | .array i t => !i.mentions k && boardOnlyDevPos k t
+  | .ptr μ t | .ptrOpt μ t | .loc μ t => !μ.mentions k && boardOnlyDevPos k t
+  | .mu t | .tex _ t => boardOnlyDevPos k t
+  | .refine t ψ => !ψ.mentions k && boardOnlyDevPos k t
+  | .iall t | .iex t => boardOnlyDevPos (k + 1) t
+  | t => !t.idxMentions k
+
+/-- Mirror of `TermStartD.pkgOK` (WeakCore/TermStartD.lean). -/
+def boardPkgOK : List Bool → Ty → Bool
+  | bs, .opq o => match o, o.idx with
+    | .busD _, _ => false
+    | _, none => true
+    | _, some (.var j) => bs.getD j false
+    | _, some _ => false
+  | bs, .prod a b | bs, .sum a b => boardPkgOK bs a && boardPkgOK bs b
+  | bs, .code a b _ => boardPkgOK (bs.map fun _ => false) a && boardPkgOK (bs.map fun _ => false) b
+  | bs, .array _ t | bs, .ptr _ t | bs, .ptrOpt _ t | bs, .loc _ t | bs, .mu t | bs, .tex _ t | bs, .refine t _ =>
+      boardPkgOK bs t
+  | bs, .iall t => boardPkgOK (false :: bs) t
+  | bs, .iex t => boardPkgOK ((boardDevCount 0 t == 1 && boardOnlyDevPos 0 t) :: bs) t
+  | _, _ => true
+
+/-- Mirror of `TermStartD.DevPkgOK` (WeakCore/TermStartD.lean): the start condition's shape part at a start argument type. -/
+def boardDevPkgOK (t : Ty) : Bool := boardPkgOK [] t
+
+/-- Mirror of `TermStartD.noWinO` (WeakCore/TermStartD.lean). No catch-all, as there. -/
+def boardNoWinO : Opq → Bool
+  | .winD .. | .swin .. | .sreg .. => false
+  | .reg .. | .blk .. | .bus | .irq | .dev _ | .regD .. | .blkD .. | .busD _ => true
+  | .line _ => true
+
+/-- Mirror of `TermStartD.noWin` (WeakCore/TermStartD.lean). No catch-all, as there. -/
+def boardNoWin : Ty → Bool
+  | .unit | .void | .int | .intS _ | .fix .. | .lanes .. | .share _ | .cap .. | .word .. | .tok .. | .word2 ..
+  | .tok2 .. | .epair .. | .tokE .. | .tvar _ | .tid => true
+  | .opq o => boardNoWinO o
+  | .prod a b | .sum a b | .code a b _ => boardNoWin a && boardNoWin b
+  | .array _ t | .ptr _ t | .ptrOpt _ t | .loc _ t | .mu t | .iall t | .iex t | .tex _ t | .refine t _ => boardNoWin t
+
+/-- **A device start's checks** on the whole program `p` (its device declarations included), for
+the device declaration `dev(x : T)` and the start argument type `A` (`setup`'s): the failed ones'
+messages. With `b := {dev, devTy := T, argTy := A, args := []}` these are the decidable fields
+of WeakCore's `TermStartD.BoardOK p b` (`checked`, `scope`, `devKind`, `wrap`, `wrapW`,
+`wrapScope`, `argDrf`, `argTv`, `noWinArg`) and its start condition's shape part `TermStartD.DevPkgOK A`
+(`Scc/Test/BoardStartTest.lean`: `boardOK_of_boardChecks`). The remaining fields (`arg`,
+`regsIn`, `regsNodup`, `devCode`) are about the start's words and registers, which the platform
+supplies at run time. -/
+def boardChecks (p : Prog) (dev : String) (T A : Ty) : List String :=
+  let w := boardTerm dev T (boardMainRet p)
+  let err (r : M Unit) (m : String) : List String := match r with
+    | .ok () => []
+    | .error x => [s!"{m}: {x}"]
+  let chk (ok : Bool) (m : String) : List String := if ok then [] else [m]
+  err (checkProg p) "a device start's program does not check as a whole" ++
+  chk (TermScope.ProgScopeOKW p) "a device start's program is outside WeakCore's scope (`ProgScopeOKW`)" ++
+  chk (((p.find? (·.name == dev)).map (·.kind == .device)).getD false)
+    s!"the device start's device '{dev}' is not a device declaration" ++
+  err (check p (boardCx A) w)
+    s!"the device start (setup(a), spawn of '{dev}', main(ca, d)) does not check" ++
+  err (TermScope.checkW p (boardCx A) w)
+    s!"the device start (setup(a), spawn of '{dev}', main(ca, d)) does not check (`checkW`)" ++
+  chk (TermScope.allOK w) "the device start is outside WeakCore's scope (`allOK`)" ++
+  chk (TermScope.drf A) "the device start's argument type holds a region mode or an index universal" ++
+  chk (TermClose.tb 0 A && TermTv.mg A && TermScope.wrapOK A)
+    "the device start's argument type is not closed, or carries a key" ++
+  chk (boardDevPkgOK A)
+    "the device start's argument type is not a list of device packages (each `exists d.` holds exactly one `Dev[d]` and uses `d` only as the whole index of its handles; no `Bus[d]`)" ++
+  chk (boardNoWin A) "the device start's argument type holds a window, a shared window or a shared register"
+
+/-- **A device start's diagnostics** (`EntryArg.board`), on the whole program `p`: exactly one
+`device` declaration, `setup` without type or index parameters, and `boardChecks`. Empty unless
+`e` is a device start. -/
+def boardDiags (src : String) (p : Prog) (e : Entry) : List Diag :=
+  if e.arg != .board then [] else
+  match p.filter (·.kind == .device), p.find? (·.name == "setup") with
+  | [dv], some s =>
+      let tps := if s.tparams.isEmpty && s.idx.isEmpty then [] else
+        ["a device start's block 'setup' may not have type or index parameters"]
+      (tps ++ boardChecks p dv.name dv.argTy s.argTy).map fun m => diagAt src "setup" [] m
+  | [], _ => [diagAt src "main" [] "a device start needs a device declaration"]
+  | dvs@(_ :: _ :: _), _ =>
+      [diagAt src "main" [] s!"a device start needs exactly one device declaration (found {dvs.length}: {", ".intercalate (dvs.map (·.name))})"]
+  | _, none => [diagAt src "main" [] "a device start needs a block 'setup'"]
 
 /-- The stack-pointer no-escape check: a no-op on the fragment (see the module
 docstring), kept as the place where the check goes. -/
@@ -616,7 +940,7 @@ checker's context, at the first place it is found. -/
 partial def homogE (p : Prog) (src fn : String) (cx : Option Cx) (e : Expr) : List Diag :=
   let kids : List Expr := match e with
     | .let_ _ _ k | .split _ _ _ k | .unpack _ _ _ k | .unpackT _ _ _ k => [k]
-    | .ifeq _ _ y n => [y, n]
+    | .ifeq _ _ y n | .iflt _ _ _ y n | .ifnull _ y _ n | .cas _ _ _ _ _ _ y n => [y, n]
     | _ => []
   let here := match cx with
     | some c => c.vars.filterMap fun (x, t, _) =>
@@ -637,8 +961,32 @@ def regionHomog (src : String) (p : Prog) : List Diag :=
     let sig := match homogBad d.argTy <|> homogBad d.retTy with
       | some u => [diagAt src d.name [] s!"{homogMsg u} (in the signature of '{d.name}')"]
       | none => []
+    if d.kind == .device then [] else
     if ext.any (·.1 == d.name) || !sig.isEmpty then sig
     else homogE p src d.name (some (Scope.start d)) d.body
+
+/-- The `devBad` diagnostics of a block body: every binding's type in the checker's context, at
+the first place it is found (as `homogE`). -/
+partial def devE (p : Prog) (src fn : String) (cx : Option Cx) (e : Expr) : List Diag :=
+  let kids : List Expr := match e with
+    | .let_ _ _ k | .split _ _ _ k | .unpack _ _ _ k | .unpackT _ _ _ k => [k]
+    | .ifeq _ _ y n | .iflt _ _ _ y n | .ifnull _ y _ n | .cas _ _ _ _ _ _ y n => [y, n]
+    | _ => []
+  let here := match cx with
+    | some c => c.vars.filterMap fun (x, t, _) =>
+        (devBad t).map fun m => diagAt src fn (bindPats x) s!"{m} is not in the accepted fragment (in '{fn}', binding '{x}')"
+    | none => []
+  match here with
+  | d :: _ => [d]
+  | [] => (kids.zipIdx.flatMap fun (k, i) => devE p src fn (Scope.nth p cx e i) k).take 1
+
+/-- Device handles in binding types (`devBad`, beyond the signatures and the types operations
+name, which `acceptDiags` checks): on every compiled block. -/
+def devBindDiags (src : String) (p : Prog) : List Diag :=
+  let ext := externs p
+  p.flatMap fun d =>
+    if d.kind == .device || ext.any (·.1 == d.name) then [] else
+    devE p src d.name (some (Scope.start d)) d.body
 
 /-! ## `Int` addition sites -/
 
@@ -689,7 +1037,7 @@ def addBounded (cx : Cx) (a b : At) : Bool :=
 partial def addSitesE (p : Prog) (src fn : String) (cx : Option Cx) (e : Expr) : List AddSite :=
   let kids : List Expr := match e with
     | .let_ _ _ k | .split _ _ _ k | .unpack _ _ _ k | .unpackT _ _ _ k => [k]
-    | .ifeq _ _ y n => [y, n]
+    | .ifeq _ _ y n | .iflt _ _ _ y n | .ifnull _ y _ n | .cas _ _ _ _ _ _ y n => [y, n]
     | _ => []
   let here := match e with
     | .let_ x (.add a b) _ =>
@@ -721,16 +1069,36 @@ structure Checked where
   entry : Entry
   externs : List (String × Extern)
   adds : List AddSite
+  /-- The `device` declarations of the source (not in `prog`: not compiled). -/
+  devices : List String := []
+  /-- Warnings (`deviceWarnings`). -/
+  warnings : List Diag := []
 
-/-- Parse, type-check, and check the fragment.  Errors: all diagnostics. -/
-def run (src : String) : Except (List Diag) Checked := do
-  let p ← (parse src).mapError ([·])
+/-- Type-check a parsed program and check the fragment and the entry point.  Errors: all
+diagnostics.  `src` is only the text the diagnostics are placed in (`diagAt`): the `.w` source,
+or the core text of an elaborated `.u` (`Scc.UFront`).  The program checked is the whole of `p`;
+the program compiled (`Checked.prog`) leaves out its `device` declarations (see "Device
+declarations"), which no compiled block reaches. -/
+def ofProg (src : String) (p : Prog) : Except (List Diag) Checked := do
   (typecheck src p).mapError ([·])
-  let ds := acceptDiags src p ++ modelDiags src p ++ stackNoEscape p
+  let ds := acceptDiags src p ++ modelDiags src p ++ deviceDiags src p ++ stackNoEscape p
   if !ds.isEmpty then throw ds
   let hs := regionHomog src p
   if !hs.isEmpty then throw hs
-  let entry ← (entryOf src p).mapError ([·])
-  pure { prog := p, entry, externs := externs p, adds := addSites src p }
+  let vs := devBindDiags src p
+  if !vs.isEmpty then throw vs
+  let cp := p.filter (·.kind != .device)
+  let entry ← (entryOf src cp (!(deviceDecls p).isEmpty)).mapError ([·])
+  let bs := boardDiags src p entry
+  if !bs.isEmpty then throw bs
+  pure { prog := cp, entry, externs := externs cp, adds := addSites src cp, devices := deviceDecls p,
+         warnings := deviceWarnings src p }
+
+/-- Parse, type-check, and check the fragment.  Errors: all diagnostics.  The program checked is
+the whole source; the program compiled (`Checked.prog`) leaves out its `device` declarations
+(see "Device declarations"), which no compiled block reaches. -/
+def run (src : String) : Except (List Diag) Checked := do
+  let p ← (parse src).mapError ([·])
+  ofProg src p
 
 end Scc.Frontend

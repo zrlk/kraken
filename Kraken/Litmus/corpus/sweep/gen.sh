@@ -19,6 +19,14 @@ OUT=${2:?output dir}
 HERD_TIMEOUT=${HERD_TIMEOUT:-60}
 mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
+# The models are pinned by content (`../../herdpin.sh`: AArch64 is Arm ARM
+# M.d, `aarch64fences.cat` md5 192516e3... and a digest over all its `.cat`
+# files; X86_64 is `x86tso-mixed.cat` with every `.cat` file it reads by md5;
+# herd gets `-I` and `-model`); the script stops if a digest differs.
+. "$(dirname "$0")/../../herdpin.sh"
+herdpin_version "$BIN/herd7"
+herdpin_aarch64 "$BIN/../share/herdtools7/herd"
+herdpin_x64 "$BIN/../share/herdtools7/herd"
 
 gen() {  # <arch> <family dir> <diycross7 cycle with comma alternatives...>
   local arch=$1 fam=$2; shift 2
@@ -103,10 +111,12 @@ DIYOPTS=-oneloc gen $X CoRR  Rfe PosRRNaNa Fre
 
 # ---- oracle ----------------------------------------------------------------
 for isa in aarch64 x86_64; do
+  m=("${HERD_X64[@]}")  # the pinned model
+  if [ "$isa" = aarch64 ]; then m=("${HERD_AARCH64[@]}"); fi
   n=0
   for t in "$OUT"/$isa/*/*.litmus; do
     [ -e "$t" ] || continue
-    ( cd "$(dirname "$t")" && timeout "$HERD_TIMEOUT" "$BIN/herd7" "$(basename "$t")" 2>/dev/null || true ) \
+    ( herdpin_run timeout "$HERD_TIMEOUT" "$BIN/herd7" "${m[@]}" "$t" 2>/dev/null || true ) \
       | grep -v '^Time \|^Hash=' > "$t.herd"
     [ -s "$t.herd" ] || rm -f "$t.herd"
     n=$((n+1))
@@ -114,3 +124,5 @@ for isa in aarch64 x86_64; do
   echo "$isa: $n tests"
 done
 echo "generated with $("$BIN/herd7" -version)" > "$OUT/ORACLE.txt"
+herdpin_oracle_aarch64 >> "$OUT/ORACLE.txt"
+herdpin_oracle_x64 >> "$OUT/ORACLE.txt"

@@ -56,7 +56,7 @@ def NoFulPlRunGL (p : Prog) (k : Promises.Knobs) (arch : Arch) : Prop :=
     TermPtrRts.PtrRtsE sto (stOf c1.mem c1.pairs th1) th1 a →
     TermPtrRts.tminOf sto (stOf c1.mem c1.pairs th1) a = some t →
     c1.boxFence = true → (∀ q, th1.nalloc ≤ q → sto (freshLabel c1.lbase c1.n j q) = none) →
-    TermPtrRts.ThLbl { pfr := E1.pfr, box := E1.box } th1 → StoClo E1 →
+    TermPtrRts.ThLbl { pfr := E1.pfr, box := E1.box } th1 (fun l => E1.DevL l ∨ l < E1.prog.length) → StoClo E1 →
     TermScope.ProgScopeOK p = true → TermScope.ThScopeI th1 →
     (∀ t', TermPtrRts.tminOf sto (stOf c1.mem c1.pairs th1) a = some t' →
       TermPtrRts.MemRtsC sto t' a c1.mem c1.pairs th1.promises) →
@@ -72,7 +72,7 @@ def NFInv (p : Prog) (k : Promises.Knobs) (arch : Arch) (j : Nat) (a : AllocLabe
     (∀ l cl, E.sto l = some cl → S l = some cl) ∧ TermPtrRts.PtrRtsE S (stOf c.mem c.pairs th) th a ∧
     TermPtrRts.tminOf S (stOf c.mem c.pairs th) a = some t ∧ c.boxFence = true ∧
     (∀ q, th.nalloc ≤ q → S (freshLabel c.lbase c.n j q) = none) ∧
-    TermPtrRts.ThLbl { pfr := E.pfr, box := E.box } th ∧ StoClo E ∧ TermScope.ThScopeI th ∧
+    TermPtrRts.ThLbl { pfr := E.pfr, box := E.box } th (fun l => E.DevL l ∨ l < E.prog.length) ∧ StoClo E ∧ TermScope.ThScopeI th ∧
     (∀ t', TermPtrRts.tminOf S (stOf c.mem c.pairs th) a = some t' →
       TermPtrRts.MemRtsC S t' a c.mem c.pairs th.promises) ∧
     TermPtrRts.GranuleWP S c.mem c.pairs th.promises ∧ (∀ l cl, S l = some cl → LayT cl.ty) ∧
@@ -222,6 +222,60 @@ theorem nfInv_ext {p : Prog} {k : Promises.Knobs} {arch : Arch} {j : Nat} {a : A
     cases hth2
     exact hNa th hth
 
+/-- (Dev) Havoc cell types are shallow-pub (`sNo`) and `drf1L`. -/
+theorem devCell_sNo_drf : ∀ (u : Ty), u.devMemCellOK = true → TermPtrRts.sNo u = true ∧ TermScope.drf1L u = true := by
+  intro u
+  induction u with
+  | fix sg w => intro _; exact ⟨rfl, rfl⟩
+  | prod a b iha ihb =>
+      intro hd
+      simp only [Ty.devMemCellOK, Bool.and_eq_true] at hd
+      obtain ⟨a1, a2⟩ := iha hd.1
+      obtain ⟨b1, b2⟩ := ihb hd.2
+      simp [TermPtrRts.sNo, TermScope.drf1L, a1, a2, b1, b2]
+  | _ => intro hd; simp [Ty.devMemCellOK] at hd
+
+/-- (Dev) A havoc move keeps `NFInv` (a typed thread's havoc move is a `.dev` load binding numbers, which name
+nothing; memory, promises and views unchanged). -/
+theorem nfInv_havoc {p : Prog} {k : Promises.Knobs} {arch : Arch} {j : Nat} {a : AllocLabel} {t : Ts} {Eu Ea : TEnv}
+    {c c' : Cfg} (hJ : NFInv p k arch j a t Eu Ea c) (hs : HavocStep k arch c j c') : NFInv p k arch j a t Eu Ea c' := by
+  obtain ⟨th, E, S, hth, hE, hm, hES, hR, ht, hbf, hfr, hL, hSC, hD, hC, hG, hLay, hsa, hpa0, hba, hBS, hA, hXa, hTA, hNa, hTyJ, hRcJ⟩ := hJ
+  have hTA' : TermTyped.TidAt j c' Ea := TermTyped.tidAt_solo (p := p) (k := k) (arch := arch) (.havoc hs (.refl _)) hTA
+  obtain ⟨th', hth', -, -, -, hg, hst, -, -, -, -, -, -, -, hE'⟩ := TermTyped.havoc_typed hth hE hs
+  obtain ⟨x1, acq, a1, e1, t1, u, pw, ws, hterm, -, -, hok, hW, rfl⟩ := TermTyped.havoc_shape hth hE hs
+  obtain rfl := Option.some.inj ((TermCert.arr_set (y := { th with term := e1, env := (x1, u, ws) :: th.env }) hth).symm.trans hth')
+  have hsd := devCell_sNo_drf u hok
+  have hpw : ∀ w, w ∈ TermPtrRts.pubWords u ws → ∀ a, ¬ TermPtrRts.Names a w := by
+    intro w hw a hn
+    rw [TermPtrRts.pubWords_of_sNo hsd.1] at hw
+    obtain ⟨n, hn'⟩ := TermTyped.havocW_num u ws hW w hw
+    obtain ⟨a', g, hva, -⟩ := hn
+    rw [hn'] at hva; cases hva
+  refine ⟨_, E, S, hth', hE', by rw [hg, hst]; exact hm, hES, ?_, by rw [hst]; exact ht, hbf,
+    hfr, ?_, hSC, ?_, hC, hG, hLay, hsa, hpa0, hba, hBS, hA, hXa, hTA', ?_, by rw [hg]; exact hTyJ, by rw [hg]; exact hRcJ⟩
+  · intro t' ht'
+    rw [hst] at ht'
+    obtain ⟨hM, hRt⟩ := hR t' ht'
+    refine ⟨hM, ?_, hRt.2⟩
+    intro y rt ws' hy w hw hn
+    rcases List.mem_cons.1 hy with h | h
+    · cases h; exact absurd hn (hpw w hw _)
+    · exact hRt.1 y rt ws' h w hw hn
+  · refine ⟨?_, hL.2⟩
+    intro y rt ws' hy w hw l hn
+    rcases List.mem_cons.1 hy with h | h
+    · cases h; exact absurd hn (hpw w hw _)
+    · exact hL.1 y rt ws' h w hw l hn
+  · obtain ⟨hok', hσs, he, hstk⟩ := hD
+    rw [hterm] at hok' he
+    simp only [TermScope.allOK, Bool.and_eq_true] at hok'
+    exact ⟨hok'.2, hσs, TermScope.envDRF_cons (fun _ => hsd.2)
+      (fun y hy hne => he y (TermScope.free_let_body hy hne)), hstk⟩
+  · intro th2 hth2
+    rw [hth'] at hth2
+    cases hth2
+    exact hNa th hth
+
 theorem nfInv_thread {p : Prog} {k : Promises.Knobs} {arch : Arch} {j : Nat} {a : AllocLabel} {t : Ts}
     {c c' : Cfg} {Eu Ea : TEnv} [ProgRetIall p] [TermA4.ProgCkWC p] [WrIniC] (hP : ProgT p) (hK : TermPtrRts.PtrRtsThreadGL p) (hFN : FootNCB p)
     (hk : k.storeDepRts = true)
@@ -243,7 +297,7 @@ theorem nfInv_thread {p : Prog} {k : Promises.Knobs} {arch : Arch} {j : Nat} {a 
   have hn : 0 < (gOf p k arch c j).n := by
     show 0 < c.n
     rcases Nat.lt_or_ge j c.ths.size with h1 | h1
-    · exact Nat.lt_of_le_of_lt (Nat.zero_le _) (Cfg.lt_n h1)
+    · exact Nat.one_pos
     · simp [h1] at hth
   have hsc0 := hsc th hth (TermTyped.not_spawnT_of_steps hth hs) ρ η cx hEO hT htv hFI
   have hw0 := hwin th hth ρ η cx hEO hT htv hFI hm hXa hA.1 hA.2.2.1 hTyJ hDy hrp
@@ -311,23 +365,25 @@ theorem nfInv_thread {p : Prog} {k : Promises.Knobs} {arch : Arch} {j : Nat} {a 
     rw [hla, hES a cl hcl] at h0
     cases h0
   have hpeq : E'.pfr a = (CE η).pfr a := by
-    rcases hF.1.2.2.2.2.2.1 a with h | ⟨h, -⟩ | ⟨hf, -⟩
+    rcases hF.1.2.2.2.2.2.1 a with h | ⟨h, -⟩ | ⟨hf, -⟩ | ⟨hf, -⟩
     · exact h
     · exact absurd h hpa0
+    · exact absurd rfl (hfa a hf)
     · exact absurd rfl (hfa a hf)
   have hlt0 : t < c.mem.size := hm.2.2.1 t (TermPtrRts.tminOf_spec ht).1
   have hold : ∀ u m, u < c.mem.size → r.1[u]? = some m → c.mem[u]? = some m := fun u m hu h => by
     exact ((TermLiveProps.tstep_ext _ _ _ _ r hr).mem.get u hu).symm.trans h
   obtain ⟨⟨hR', htm⟩, hL', hC', hG'⟩ := hK (gOf p k arch c j) (CE η) E' { pfr := (CE η).pfr, box := (CE η).box }
-    { pfr := E'.pfr, box := E'.box } S S' c.mem c.pairs th a r hk hES h2 h3 h4
+    { pfr := E'.pfr, box := E'.box } S S' c.mem c.pairs th a r (fun l => (CE η).DevL l ∨ l < (CE η).prog.length) hk hES h2 h3 h4
     (fun l f h h' => by change (CE η).pfr l = none at h'; rw [h] at h'; cases h')
     (fun l B h h' => by change (CE η).box l = none at h'; rw [h] at h'; cases h')
     (fun l f h h' => by change E'.pfr l = none at h'; rw [h] at h'; cases h')
     (fun l B h h' => by change E'.box l = none at h'; rw [h] at h'; cases h')
     (fun l f h => hX.2.2.2.2.2.2.1 l f h) (fun l B h => hX.2.2.2.2.2.2.2.2.1 l B h)
-    hE hm hR (hnp th hth) hr hF hE' hpa hNF hL (hsc th hth (TermTyped.not_spawnT_of_steps hth hs)) hD hps (fun t' h => hC t' h) hG hfrS hLay hNC hNC4
-    rfl hP hfa hba hB1 hPf (fun _ _ => let ⟨ρ0, η0, cx0, e1, e2, e3, e4, e5, e6, _⟩ := hE; ⟨ρ0, η0, cx0, e1, e2, e3.1, e4, e5, e6⟩) (fun t' h => hBS t' h)
-  refine ⟨r.2.2, E', S', e3, hE', ?_, h2, ?_, ?_, hlb.2.trans hbf, ?_, hL', StoClo_EFoot hF.1 hSC,
+    hE hm hR (hnp th hth) hr hF hE' hpa hNF (fun _ h => h) hL (hsc th hth (TermTyped.not_spawnT_of_steps hth hs)) hD hps (fun t' h => hC t' h) hG hfrS hLay hNC hNC4
+    rfl hP hfa hba (fun hd => by obtain ⟨cl, hcl⟩ := hsa; rw [hE.devFree.sto a hd] at hcl; cases hcl)
+    (fun hc => by obtain ⟨cl, hcl⟩ := hsa; rw [(hm.2.2.2.2.2.2.2.2.2.1.2.1.2.2 a hc).1] at hcl; cases hcl) hB1 hPf (fun _ _ => let ⟨ρ0, η0, cx0, e1, e2, e3, e4, e5, e6, _⟩ := hE; ⟨ρ0, η0, cx0, e1, e2, e3.1, e4, e5, e6⟩) (fun t' h => hBS t' h)
+  refine ⟨r.2.2, E', S', e3, hE', ?_, h2, ?_, ?_, hlb.2.trans hbf, ?_, (by have hDE : E'.DevL = (CE η).DevL := (by funext l; simp only [TEnv.DevL, hX.devLo, hX.nDev]); rw [hDE, hX.2.2.1]; exact hL'), StoClo_EFoot hF.1 hSC,
     TermScope.tstep_drf hps hD hr, fun t' h => ?_, ?_, hLay', ?_, by rw [hpeq]; exact hpa0, ?_, ?_, (by rw [e1, e2]; exact hA'), hXa',
     TermTyped.tidAt_thread hs hTA, fun th2 hth2 => by
       rw [e3] at hth2; cases hth2; rw [TermTidLbl.tstep_tidLbl hr]; exact hNa th hth, hTyR.1, hTyR.2⟩
@@ -402,6 +458,10 @@ theorem nfInv_run {p : Prog} {k : Promises.Knobs} {arch : Arch} {j : Nat} {a : A
     intro hc2 hsc hvI hwin hJ
     exact ih hc2 (fun c0 h0 => hsc c0 (.ext hs h0)) (TermViewInv.viewInv_extS hvI hs)
       (fun c0 h0 => hwin c0 (.ext hs h0)) (nfInv_ext hJ hs)
+  | havoc hs hrest ih =>
+    intro hc2 hsc hvI hwin hJ
+    exact ih hc2 (fun c0 h0 => hsc c0 (.havoc hs h0)) (TermViewInv.viewInv_havoc hvI hs)
+      (fun c0 h0 => hwin c0 (.havoc hs h0)) (nfInv_havoc hJ hs)
 
 /-- **NoFulPlRun**, conditional on K-2a (`PtrRtsThreadGL`) and `FootNC`: along the owner's solo run not
 publishing `a`, `tmin` stays an outstanding promise. -/

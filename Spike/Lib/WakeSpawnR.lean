@@ -54,6 +54,8 @@ import Spike.Lib.WakeSpawnLt
 import Spike.Lib.DmemPriv
 import Spike.Lib.PlaceWRt
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeSpawnR
 
 open CoreLang CoreTerm
@@ -151,12 +153,14 @@ noncomputable abbrev DR : WSide (ιR hp i) :=
   WakeWorkerR.wakeDR hp i (GhOK (RuntimeLayout.ofPlaceW hp i).Λ) (RuntimeLayout.ofPlaceW hp i).exe
     (endR hp i) (RuntimeLayout.ofPlaceW hp i).pfx
 
+variable (lbs) in
 /-- The relation at the layout (`WakeAssemblyR.QR` at `μ := μR`, `M := MR`). -/
 noncomputable abbrev QG (arch : WeakMem.Arch) (R1 : Cfg → TermRun.Cfg → Prop) (μ : Marks)
     (M : WakeM0.MSide (ιR hp i)) (r0 r1 : ιR hp i → Range) : WakeRel :=
-  WakeWorkerR.QIR hp i (GhOK (RuntimeLayout.ofPlaceW hp i).Λ) (RuntimeLayout.ofPlaceW hp i).exe (endR hp i)
+  WakeWorkerR.QIR lbs hp i (GhOK (RuntimeLayout.ofPlaceW hp i).Λ) (RuntimeLayout.ofPlaceW hp i).exe (endR hp i)
     (RuntimeLayout.ofPlaceW hp i).pfx arch R1 μ M r0 r1
 
+variable (lbs) in
 /-- **The pre side's facts at main's clone** (the segment end): the
 clone `ClonePre` at `X` (the clone's `svc` with `x3` the TCB of a `Q2`
 request `q`), `c`'s label `l`, the record `w` the clone's `recW` with
@@ -168,7 +172,7 @@ structure PreR (arch : WeakMem.Arch) (R1 : Cfg → TermRun.Cfg → Prop) (μ : M
     (lsize : WeakMem.AllocLabel → Nat) (ts : Nat → Option Nat) (j : Nat) (own₀ : List (Loc × Val))
     (T S : Nat) (l : WeakMem.AllocLabel) (pT : Loc) (w1 w2 : TermRun.Word) (Ty : Ty) (r0' : Range)
     (X : State → Prop) (q : TcbGG) : Prop where
-  clone : ClonePre pfxM (RuntimeLayout.ofPlaceW hp i).Λ r0' (r1Of (RuntimeLayout.ofPlaceW hp i).lab) X lbl d s
+  clone : ClonePre lbs pfxM (RuntimeLayout.ofPlaceW hp i).Λ r0' (r1Of (RuntimeLayout.ofPlaceW hp i).lab) X lbl d s
   hX : ∀ st, X st → st.exe = (RuntimeLayout.ofPlaceW hp i).exe ∧ st.endPc = endR hp i ∧ st.decls = {}
   hXq : ∀ st, X st → st.st.2 = cloneAt pfxM (RuntimeLayout.ofPlaceW hp i).exe ∧
     (st.st.1.regs.getXReg .X3).toBitVec = tcbOf (RuntimeLayout.ofPlaceW hp i).lab q
@@ -176,63 +180,66 @@ structure PreR (arch : WeakMem.Arch) (R1 : Cfg → TermRun.Cfg → Prop) (μ : M
   hc : ∃ th0, s.ths = #[th0] ∧
     TermRun.evalAt th0.env (.var "c") = some (.ptr .pub .int, [TermRun.cst (.loc ⟨l, 0⟩ 0)])
   hw : w.1 = recW T S lbl lsize l pT w1
-  pre : SpawnPre (QG hp i arch R1 μ M r0 r1) (RuntimeLayout.ofPlaceW hp i).Λ (DR hp i) r0 r1 w d th stack s'
+  pre : SpawnPre lbs (QG lbs hp i arch R1 μ M r0 r1) (RuntimeLayout.ofPlaceW hp i).Λ (DR hp i) r0 r1 w d th stack s'
     s0 s1 lbl lsize ts j own₀
   hin : 0 < lsize l
   hS : 0 < S
   env1 : s1.env = [("a", Ty, [w1, w2])]
   hw1 : w1.val = .loc ⟨l, 0⟩ 0
-  hw2 : w2.val = mainTidW
+  hw2 : w2.val = mainTidW lbs
   stack0 : s0.stack = []
   σ0 : s0.σs = []
   term0 : MTerm s0.term
   env0 : EnvC (TermRun.cst (.loc ⟨l, 0⟩ 0)) s0.env
   prom0 : s0.promises = []
-  tid0 : s0.tidLbl = some (mainTidLbl 2)
+  tid0 : s0.tidLbl = some (mainTidLbl lbs)
   hme : BitVec.ofNat 64 (th.st.st.1.regs.getXReg .X10).toNat + 16#64 = (RuntimeLayout.ofPlaceW hp i).pinA + 24#64
   hlt : WakeSpawnLt.LtPre s s' l Ty
   /-- The spawned configuration is main's `spawn` at `spawnTerm` (`WakeSpawnLt.hlt0_of`'s run, with `hlt`). -/
   hsp : ∃ th0 ws, s.ths = #[th0] ∧
     s' = TermSpawnStep.spawnCfg s 0 th0 "t" WakeM0.mTail "worker" [] (.prod (.ptr .pub .int) .tid) ws
 
+variable (lbs) in
 /-- **The open premise of the pre-spawn segment's end**: at the
 clone of thread `tid`, `tid = 0`, a source run to the spawned configuration
 and `PreR`. -/
 def HPre (asm : String) (E : Entry) (arch : WeakMem.Arch) (R1 : Cfg → TermRun.Cfg → Prop) (μ : Marks)
     (M : WakeM0.MSide (ιR hp i)) (r0 r1 : ιR hp i → Range) : Prop :=
   ∀ tid d s th stack tls r,
-    SpawnPrem (QG hp i arch R1 μ M r0 r1) (RuntimeLayout.ofPlaceW hp i).Λ asm E tid d s th stack tls r →
+    SpawnPrem (QG lbs hp i arch R1 μ M r0 r1) (RuntimeLayout.ofPlaceW hp i).Λ asm E tid d s th stack tls r →
     tid = 0 ∧ ∃ s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q, (wakeS arch).Run s [] s' ∧
-      PreR hp i arch R1 μ M r0 r1 d th stack s s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q
+      PreR lbs hp i arch R1 μ M r0 r1 d th stack s s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q
 
+variable (lbs) in
 /-- **The open premise of main's facts past the clone**: `main_closed_ws`'s
 hypotheses, `MainWS`, at main's source thread's control `cP`. -/
 def HMainR (asm : String) (E : Entry) (arch : WeakMem.Arch) (R1 : Cfg → TermRun.Cfg → Prop) (μ : Marks)
     (M : WakeM0.MSide (ιR hp i)) (r0 r1 : ιR hp i → Range) : Prop :=
   ∀ d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q,
-    SpawnPrem (QG hp i arch R1 μ M r0 r1) (RuntimeLayout.ofPlaceW hp i).Λ asm E 0 d s th stack tls r →
+    SpawnPrem (QG lbs hp i arch R1 μ M r0 r1) (RuntimeLayout.ofPlaceW hp i).Λ asm E 0 d s th stack tls r →
     (wakeS arch).Run s [] s' →
-    PreR hp i arch R1 μ M r0 r1 d th stack s s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q →
+    PreR lbs hp i arch R1 μ M r0 r1 d th stack s s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q →
     ∃ (cP : Ctl) (R : Spike.Lib.Region) (F0 : MachineData → Prop) (A x29 ra tp : BitVec 64) (cw : TermRun.Word)
       (tyP : Ty) (γ : Type) (Rg : γ → Spike.Lib.Region) (Fg : γ → MachineData → Prop) (fp : γ → BitVec 64)
       (g0 : γ), Ctl.of s0 = cP ∧
       MainWS (RuntimeLayout.ofPlaceW hp i).exe (endR hp i) (RuntimeLayout.ofPlaceW hp i).Λ lbl lsize
         (wakeMs hp i w.1) d (r1Of (RuntimeLayout.ofPlaceW hp i).lab) r cP R F0 A x29 ra tp cw tyP Rg Fg fp g0
 
+variable (lbs) in
 /-- **The open premise of the worker's view at the spawn**:
 its store view and ordering bound below the source memory's size. -/
 def HView (asm : String) (E : Entry) (arch : WeakMem.Arch) (R1 : Cfg → TermRun.Cfg → Prop) (μ : Marks)
     (M : WakeM0.MSide (ιR hp i)) (r0 r1 : ιR hp i → Range) : Prop :=
   ∀ d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q,
-    SpawnPrem (QG hp i arch R1 μ M r0 r1) (RuntimeLayout.ofPlaceW hp i).Λ asm E 0 d s th stack tls r →
+    SpawnPrem (QG lbs hp i arch R1 μ M r0 r1) (RuntimeLayout.ofPlaceW hp i).Λ asm E 0 d s th stack tls r →
     (wakeS arch).Run s [] s' →
-    PreR hp i arch R1 μ M r0 r1 d th stack s s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q →
-    ((QG hp i arch R1 μ M r0 r1).C w).mviewS s1 < ((QG hp i arch R1 μ M r0 r1).SR w).S ∧
-      ((QG hp i arch R1 μ M r0 r1).C w).obS s1 < ((QG hp i arch R1 μ M r0 r1).SR w).S
+    PreR lbs hp i arch R1 μ M r0 r1 d th stack s s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q →
+    ((QG lbs hp i arch R1 μ M r0 r1).C w).mviewS s1 < ((QG lbs hp i arch R1 μ M r0 r1).SR w).S ∧
+      ((QG lbs hp i arch R1 μ M r0 r1).C w).obS s1 < ((QG lbs hp i arch R1 μ M r0 r1).SR w).S
 
 /-- **`HView` by `WakeSpawnLt.hview_R`** at `PreR.hlt`. -/
 theorem hView {asm : String} {E : Entry} {arch : WeakMem.Arch} {R1 : Cfg → TermRun.Cfg → Prop} {μ : Marks}
-    {M : WakeM0.MSide (ιR hp i)} {r0 r1 : ιR hp i → Range} : HView hp i asm E arch R1 μ M r0 r1 :=
+    {M : WakeM0.MSide (ιR hp i)} {r0 r1 : ιR hp i → Range} : HView lbs hp i asm E arch R1 μ M r0 r1 :=
   fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hR =>
     WakeSpawnLt.hview_R hp i _ _ _ _ hR.hw (by rw [hR.pre.SR]) hR.pre.ths hR.env1 hR.hlt
 
@@ -252,21 +259,21 @@ theorem spawn_R {asm : String} {E : Entry} {arch : WeakMem.Arch} {R1 : Cfg → T
       ⟨Spike.Lib.WakeGOf2.lim2A (RuntimeLayout.ofPlaceW hp i), 8⟩ = 0)
     (hwide : Scc.Cert.WideA64.ExeWide (RuntimeLayout.ofPlaceW hp i).exe)
     (hpass : ∀ w s c, (DR hp i).Wi w s c →
-      (((QG hp i arch R1 μ M r0 r1).C w).passT s ↔ (c.term = WorkerSrc.wkUnpark ∨ c.term = .ret .unit)))
+      (((QG lbs hp i arch R1 μ M r0 r1).C w).passT s ↔ (c.term = WorkerSrc.wkUnpark ∨ c.term = .ret .unit)))
     /- OPEN: the pre-spawn segment's end -/
-    (hpre : HPre hp i asm E arch R1 μ M r0 r1)
+    (hpre : HPre lbs hp i asm E arch R1 μ M r0 r1)
     /- OPEN: main's facts past the clone -/
-    (hMainR : HMainR hp i asm E arch R1 μ M r0 r1) :
-    ∀ tid d s th stack tls (r : BitVec 64), (QG hp i arch R1 μ M r0 r1).R1 d s →
+    (hMainR : HMainR lbs hp i asm E arch R1 μ M r0 r1) :
+    ∀ tid d s th stack tls (r : BitVec 64), (QG lbs hp i arch R1 μ M r0 r1).R1 d s →
       d.1.threads.size = d.2.slots.size → d.1.threads[tid]? = some th → abi.atSys th.st = true →
       d.2.runs tid = true → d.2.exited = none → callOf abi th = some (.clone stack tls) → 0 < r.toNat →
       r.toNat < pidMax →
       CertAfter abi Arch.armv8 ((target (kernel 2) E).marks asm (RuntimeLayout.ofPlaceW hp i).Λ) tid
         (afterClone abi d tid th stack tls r) →
       ∃ s', (wakeS arch).Run s [] s' ∧
-        (QG hp i arch R1 μ M r0 r1).Post (RuntimeLayout.ofPlaceW hp i).Λ (afterClone abi d tid th stack tls r) s' := by
+        (QG lbs hp i arch R1 μ M r0 r1).Post (RuntimeLayout.ofPlaceW hp i).Λ (afterClone abi d tid th stack tls r) s' := by
   intro tid d s th stack tls r h1 h2 h3 h4 h5 h6 h7 h8 h9 h10
-  have hP : SpawnPrem (QG hp i arch R1 μ M r0 r1) (RuntimeLayout.ofPlaceW hp i).Λ asm E tid d s th stack tls r :=
+  have hP : SpawnPrem (QG lbs hp i arch R1 μ M r0 r1) (RuntimeLayout.ofPlaceW hp i).Λ asm E tid d s th stack tls r :=
     ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩
   obtain ⟨rfl, s', w, s0, s1, lbl, lsize, ts, j, own₀, T, S, l, pT, w1, w2, Ty, r0', X, q, hrun, hR⟩ :=
     hpre _ _ _ _ _ _ _ hP
@@ -344,7 +351,7 @@ theorem spawn_R {asm : String} {E : Entry} {arch : WeakMem.Arch} {R1 : Cfg → T
   have e' : th' = th := by
     rw [hS.threads] at hth'; exact (List.singleton_inj.mp (congrArg Array.toList hth')).symm
   subst th'
-  have hPT0 : (QG hp i arch R1 μ M r0 r1).PT0 ⟨recW T S lbl lsize l' pT w1, hg⟩ d.1.mem s'.mem
+  have hPT0 : (QG lbs hp i arch R1 μ M r0 r1).PT0 ⟨recW T S lbl lsize l' pT w1, hg⟩ d.1.mem s'.mem
       (retThread abi (parentPre abi d.2 0 th ((r1Of (RuntimeLayout.ofPlaceW hp i).lab).lo +
         (r1Of (RuntimeLayout.ofPlaceW hp i).lab).size)) r) s0 := by
     refine ⟨.inl ?_, hR.stack0, hR.σ0, hR.term0, ?_, hR.prom0, hR.tid0⟩
@@ -353,21 +360,21 @@ theorem spawn_R {asm : String} {E : Entry} {arch : WeakMem.Arch} {R1 : Cfg → T
     · show EnvC (M.cw _) _
       rw [hMcw]; exact hR.env0
   -- the protocol at the start
-  have hpT : ¬ ((QG hp i arch R1 μ M r0 r1).C ⟨recW T S lbl lsize l' pT w1, hg⟩).passT
+  have hpT : ¬ ((QG lbs hp i arch R1 μ M r0 r1).C ⟨recW T S lbl lsize l' pT w1, hg⟩).passT
       (childAfter abi d.2 0 th ((r1Of (RuntimeLayout.ofPlaceW hp i).lab).lo +
         (r1Of (RuntimeLayout.ofPlaceW hp i).lab).size) (tcbOf (RuntimeLayout.ofPlaceW hp i).lab q).toNat).st := by
     rw [hpass _ _ _ hW1]
     simp [Ctl.of, hS.term1, wkTail, WorkerSrc.wkUnpark]
-  have hpS : ¬ ((QG hp i arch R1 μ M r0 r1).C ⟨recW T S lbl lsize l' pT w1, hg⟩).passS s1 := by
+  have hpS : ¬ ((QG lbs hp i arch R1 μ M r0 r1).C ⟨recW T S lbl lsize l' pT w1, hg⟩).passS s1 := by
     show ¬ WorkerSrc.WPass s1
     simp [WorkerSrc.WPass, hS.term1, wkTail, WorkerSrc.wkUnpark]
   obtain ⟨k, hsl⟩ := hS.slots
-  have hK : (QG hp i arch R1 μ M r0 r1).KR ⟨recW T S lbl lsize l' pT w1, hg⟩
+  have hK : (QG lbs hp i arch R1 μ M r0 r1).KR ⟨recW T S lbl lsize l' pT w1, hg⟩
       (afterClone abi d 0 th _ (tcbOf (RuntimeLayout.ofPlaceW hp i).lab q).toNat r) s' :=
     WakeKR.kr_start hsl hS.held hS.top hS.live hS.trace
-  have hT : d.1.mem.last ≤ ((QG hp i arch R1 μ M r0 r1).SR ⟨recW T S lbl lsize l' pT w1, hg⟩).T := by
+  have hT : d.1.mem.last ≤ ((QG lbs hp i arch R1 μ M r0 r1).SR ⟨recW T S lbl lsize l' pT w1, hg⟩).T := by
     rw [hS.SR]; exact Nat.le_refl _
-  have hSz : s'.mem.size ≤ ((QG hp i arch R1 μ M r0 r1).SR ⟨recW T S lbl lsize l' pT w1, hg⟩).S := by
+  have hSz : s'.mem.size ≤ ((QG lbs hp i arch R1 μ M r0 r1).SR ⟨recW T S lbl lsize l' pT w1, hg⟩).S := by
     rw [hS.SR]; exact Nat.le_refl _
   exact ⟨s', hrun, WakeStart.post_startW rfl rfl hS.SR hS.threads hS.ths hS.inv1 hS.prom hS.msgs hS.memIn
     hS.fits hS.memInv hS.bnd hS.own hS.sp0 hS.sp1 hS.scov0 hS.scov1
@@ -390,10 +397,10 @@ theorem wake_obligations_RE {Ab Ac : State → Prop} {arch : WeakMem.Arch} {B : 
       callOf abi th = some (.clone stack tls) → 0 < r.toNat → r.toNat < pidMax →
       CertAfter abi Arch.armv8 ((target (kernel 2) E).marks SccCertificate.asm (RuntimeLayout.ofPlaceW hp i).Λ)
         tid (afterClone abi d tid th stack tls r) →
-      ∃ s', (wakeS arch).Run s [] s' ∧ (WakeAssemblyR.QR hp i hpa arch R1 r0 r1).Post
+      ∃ s', (wakeS arch).Run s [] s' ∧ (WakeAssemblyR.QR Spike.Lib.WakeT1.wakeLbs hp i hpa arch R1 r0 r1).Post
         (RuntimeLayout.ofPlaceW hp i).Λ (afterClone abi d tid th stack tls r) s') :
     WakeObligations arch (RuntimeLayout.ofPlaceW hp i).Λ B SccCertificate.asm
-      (WakeAssemblyR.QR hp i hpa arch R1 r0 r1) E (TiPre Ab Ac) := by
+      (WakeAssemblyR.QR Spike.Lib.WakeT1.wakeLbs hp i hpa arch R1 r0 r1) E (TiPre Ab Ac) := by
   have ho : o.prog = wakeProg := Except.ok.inj (hpa.symm.trans hwp)
   have hl : Scc.Cert.Rt.A64.Lays (RuntimeLayout.ofPlaceW hp i).exe wakeProg (RuntimeLayout.ofPlaceW hp i).pfx := by
     rw [← ho]; exact (RuntimeLayout.ofPlaceW hp i).lays
@@ -401,12 +408,12 @@ theorem wake_obligations_RE {Ab Ac : State → Prop} {arch : WeakMem.Arch} {B : 
     rw [← ho]; exact PlaceW.loadOk_link_of_placeW i hp
   have hμ := WorkerSide.wake_hμ (H := kernel 2) (E := Entry.linux) hwp hlo
   rw [← ho] at hμ
-  have hC := WakeWorkerR.hC_IR hp i (GhOK (RuntimeLayout.ofPlaceW hp i).Λ) (RuntimeLayout.ofPlaceW hp i).exe
+  have hC := WakeWorkerR.hC_IR (lbs := Spike.Lib.WakeT1.wakeLbs) hp i (GhOK (RuntimeLayout.ofPlaceW hp i).Λ) (RuntimeLayout.ofPlaceW hp i).exe
     (endOf (RuntimeLayout.ofPlaceW hp i).exe wakeProg (RuntimeLayout.ofPlaceW hp i).pfx)
     (RuntimeLayout.ofPlaceW hp i).pfx (arch := arch) (R1 := R1) (μ := WakeAssemblyR.μR hp i)
     (M := WakeAssemblyR.MR hp i hpa) (r0 := r0)
     (r1 := r1) (fun _ h => h) hl rfl hμ
-  have hC0 := WakeAssemblyR.hC0R hp i hpa (arch := arch) (R1 := R1) (r0 := r0) (r1 := r1)
+  have hC0 := WakeAssemblyR.hC0R (lbs := Spike.Lib.WakeT1.wakeLbs) hp i hpa (arch := arch) (R1 := R1) (r0 := r0) (r1 := r1)
   -- the marks at `E` are `μR` (`marks_target`), not definitionally cheaply: abstract them
   have hm : (target (kernel 2) E).marks SccCertificate.asm (RuntimeLayout.ofPlaceW hp i).Λ = WakeAssemblyR.μR hp i :=
     (Spike.Lib.A64.Flow.Worker.Wake.AbOffW.marks_target _ hpa).trans
@@ -415,7 +422,7 @@ theorem wake_obligations_RE {Ab Ac : State → Prop} {arch : WeakMem.Arch} {B : 
   generalize WakeAssemblyR.hoffR hp i hpa = hoff at hC hC0 spawn ⊢
   generalize WakeAssemblyR.μR hp i = μ at hoff hC hC0 spawn hm ⊢
   subst hm
-  exact WakeWorkerR.wake_obligations_IWR hp i hoff hC (WakeWorkerR.hx_IR hp i _ _ _ _) hC0
+  exact WakeWorkerR.wake_obligations_IWR (lbs := Spike.Lib.WakeT1.wakeLbs) hp i hoff hC (WakeWorkerR.hx_IR (lbs := Spike.Lib.WakeT1.wakeLbs) hp i _ _ _ _) hC0
     (WakeHStart.hstart_of_loadOk hpa hd (PlaceW.loadOk_link_of_placeW i hp) hE) O spawn rfl
     (WakeWorkerR.hW_IR hp i _ _ _ _) (fun _ => rfl) (WakeWorkerR.hmp_IR hp i _ _ _ _) (pcfg' := pcfg) (PlaceW.link i hp) hpa
 
@@ -436,10 +443,10 @@ theorem wake_obligations_RS {Ab Ac : State → Prop} {arch : WeakMem.Arch} {B : 
       ⟨Spike.Lib.WakeGOf2.lim2A (RuntimeLayout.ofPlaceW hp i), 8⟩ = 0)
     (hwide : Scc.Cert.WideA64.ExeWide (RuntimeLayout.ofPlaceW hp i).exe)
     /- OPEN -/
-    (hpre : HPre hp i SccCertificate.asm E arch R1 (WakeAssemblyR.μR hp i) (WakeAssemblyR.MR hp i hpa) r0 r1)
-    (hMainR : HMainR hp i SccCertificate.asm E arch R1 (WakeAssemblyR.μR hp i) (WakeAssemblyR.MR hp i hpa) r0 r1) :
+    (hpre : HPre Spike.Lib.WakeT1.wakeLbs hp i SccCertificate.asm E arch R1 (WakeAssemblyR.μR hp i) (WakeAssemblyR.MR hp i hpa) r0 r1)
+    (hMainR : HMainR Spike.Lib.WakeT1.wakeLbs hp i SccCertificate.asm E arch R1 (WakeAssemblyR.μR hp i) (WakeAssemblyR.MR hp i hpa) r0 r1) :
     WakeObligations arch (RuntimeLayout.ofPlaceW hp i).Λ B SccCertificate.asm
-      (WakeAssemblyR.QR hp i hpa arch R1 r0 r1) E (TiPre Ab Ac) := by
+      (WakeAssemblyR.QR Spike.Lib.WakeT1.wakeLbs hp i hpa arch R1 r0 r1) E (TiPre Ab Ac) := by
   have ho : o.prog = wakeProg := Except.ok.inj (hpa.symm.trans hwp)
   haveI := (RuntimeLayout.ofPlaceW hp i).valid
   have hl : Scc.Cert.Rt.A64.Lays (RuntimeLayout.ofPlaceW hp i).exe wakeProg (RuntimeLayout.ofPlaceW hp i).pfx := by

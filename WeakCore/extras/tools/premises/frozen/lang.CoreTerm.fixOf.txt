@@ -1,0 +1,7 @@
+CoreLang.Ty : Type
+CoreLang.Wd : Type
+CoreTerm.fixOf : CoreLang.Ty → Option (Bool × CoreLang.Wd)
+  := fun x =>
+  match x with
+  | CoreLang.Ty.fix sg w => some (sg, w)
+  | x => none

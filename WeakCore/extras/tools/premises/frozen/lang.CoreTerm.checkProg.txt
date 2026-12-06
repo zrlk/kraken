@@ -1,0 +1,28 @@
+CoreTerm.Decl : Type
+CoreTerm.Decl.kind : CoreTerm.Decl → CoreTerm.DeclKind
+CoreTerm.Decl.name : CoreTerm.Decl → String
+CoreTerm.DeclKind : Type
+CoreTerm.M : Type u_1 → Type u_1
+CoreTerm.Prog : Type
+CoreTerm.annNew : CoreTerm.Op → Option CoreLang.Ty
+CoreTerm.checkDecl : CoreTerm.Prog → CoreTerm.Decl → CoreTerm.M Unit
+CoreTerm.checkProg : CoreTerm.Prog → CoreTerm.M Unit
+  := fun p =>
+  have __do_jp := fun __r => do
+    CoreTerm.scopeAllocOK p CoreTerm.annNew (CoreTerm.progTgts p)
+    List.forM p (CoreTerm.checkDecl p);
+  if
+      (List.any p fun d =>
+          match d.kind with
+          | CoreTerm.DeclKind.restricted fuel stack ro loop => true
+          | x => false) =
+        true then
+    match CoreTerm.firstDup (List.map (fun x => x.name) p) with
+    | some n => do
+      let __r ← throw (toString "a program with restricted functions may not define a name twice: " ++ toString n)
+      __do_jp __r
+    | none => __do_jp ()
+  else __do_jp ()
+CoreTerm.firstDup : List String → Option String
+CoreTerm.progTgts : CoreTerm.Prog → List CoreLang.Ty
+CoreTerm.scopeAllocOK : CoreTerm.Prog → (CoreTerm.Op → Option CoreLang.Ty) → List CoreLang.Ty → Except String Unit

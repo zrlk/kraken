@@ -128,7 +128,7 @@ theorem wordPlaceRep_mono_lbl {M : ExtMachine} (hl : ∀ l b, lbl l = some b →
     obtain ⟨vb, vo, hb, ho, hr⟩ := h
     refine ⟨vb, vo, hb, ho, ?_⟩
     cases x with
-    | loc a g => exact ⟨hr.1, hl _ _ hr.2.1, hr.2.2⟩
+    | loc a g => exact ⟨hr.1, Scc.Sem.RefBase.mono hl hr.2.1, hr.2.2⟩
     | _ => exact hr
   | imm n => exact MemRel.valRep_mono hl h
 

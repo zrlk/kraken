@@ -23,6 +23,8 @@ live constants): `EmitShape`, `atC`, `lk_pt1h`, `PartsH.postE`.
 -/
 import Spike.Lib.X64HelloKRE
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloEmitPh
 
 open CoreLang CoreTerm
@@ -55,6 +57,7 @@ def EmitFrS (D : WSideH ι) (w : ι) (st : isa.State) (fs : List TermRun.Frame) 
 def PTermE (e : Expr) : Prop :=
   e ∈ PrintSvc.printTerms PrintSrc.printBody ∨ e ∈ PrintSvc.printTerms X64HelloPrintSrcPub.printLBodyP
 
+variable (lbs) in
 /-- **The worker mid-`write`**: `PT1h`'s conjuncts 2–6 in the print phase
 (no type variables; the print phase with the buffer's `BufV`, a
 print-phase term and no promise or no `emit` ahead; the promise facts), the target worker at a system call
@@ -70,43 +73,45 @@ def EmitPh (D : WSideH ι) (w : ι) (_tm : Memory) (sm : WeakMem.Memory) (t1 : T
     (s1 : TermRun.TTh) : Prop :=
   (∃ c fs, D.Wi w t1.st c fs) ∧ abi.atSys t1.st = true ∧
     (∃ buf n, decode abi.nrs (abi.nr t1.st) (abi.arg t1.st) = some (.write 1 buf n)) ∧ s1.σs = [] ∧
-    (PrintPh (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1 ∧ BufV (D.bufL w) (D.mB w) (D.S w) (D.cw w) sm ∧
-      PTermH s1 ∧ (s1.promises = [] ∨ X64HelloW1.NoEmit (D.cw w) s1)) ∧
+    (PrintPh lbs (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1 ∧ BufV (D.bufL w) (D.mB w) (D.S w) (D.cw w) sm ∧
+      PTermH s1 ∧ (s1.promises = [] ∨ X64HelloW1.NoEmit lbs (D.cw w) s1)) ∧
     s1.promises.length ≤ 1 ∧
     (∀ k ∈ s1.promises, D.S w ≤ k ∧ ∃ m : WeakMem.Msg, sm[k]? = some m ∧ (D.cw w).val = .loc m.loc 0) ∧
     t1.prom.Nodup ∧ EmitFrS D w t1.st s1.stack ∧ PTermE s1.term
 
+variable (lbs) in
 /-- **The worker's per-thread relation with its `write`**: `PT1h`, or
 mid-`write` (`EmitPh`). -/
 def PT1hE (D : WSideH ι) (w : ι) (tm : Memory) (sm : WeakMem.Memory) (t1 : Thread isa)
     (s1 : TermRun.TTh) : Prop :=
-  PT1h D w tm sm t1 s1 ∨ EmitPh D w tm sm t1 s1
+  PT1h lbs D w tm sm t1 s1 ∨ EmitPh lbs D w tm sm t1 s1
 
 /-- **`EmitPh` with `D.Wi` at the source worker's control is `PT1h`.** -/
 theorem EmitPh.pt1h {D : WSideH ι} {w : ι} {tm : Memory} {sm : WeakMem.Memory} {t1 : Thread isa}
-    {s1 : TermRun.TTh} (h : EmitPh D w tm sm t1 s1) (hW : D.Wi w t1.st (Ctl.of s1) s1.stack) :
-    PT1h D w tm sm t1 s1 :=
+    {s1 : TermRun.TTh} (h : EmitPh lbs D w tm sm t1 s1) (hW : D.Wi w t1.st (Ctl.of s1) s1.stack) :
+    PT1h lbs D w tm sm t1 s1 :=
   let ⟨_, _, _, hσ, hph, hl, hk, hn, _⟩ := h
   ⟨hW, hσ, .inl hph, hl, hk, hn⟩
 
 /-- `EmitPh`'s source frames (`EmitFrS`). -/
 theorem EmitPh.frS {D : WSideH ι} {w : ι} {tm : Memory} {sm : WeakMem.Memory} {t1 : Thread isa}
-    {s1 : TermRun.TTh} (h : EmitPh D w tm sm t1 s1) : EmitFrS D w t1.st s1.stack :=
+    {s1 : TermRun.TTh} (h : EmitPh lbs D w tm sm t1 s1) : EmitFrS D w t1.st s1.stack :=
   h.2.2.2.2.2.2.2.2.1
 
 /-- `EmitPh`'s source term (`PTermE`). -/
 theorem EmitPh.termE {D : WSideH ι} {w : ι} {tm : Memory} {sm : WeakMem.Memory} {t1 : Thread isa}
-    {s1 : TermRun.TTh} (h : EmitPh D w tm sm t1 s1) : PTermE s1.term :=
+    {s1 : TermRun.TTh} (h : EmitPh lbs D w tm sm t1 s1) : PTermE s1.term :=
   h.2.2.2.2.2.2.2.2.2
 
 /-- **`PT1hE`'s worker is in `D.Wi`** at some control and frames (`PT1h`'s
 at the source worker's, `EmitPh`'s at some). -/
 theorem PT1hE.wi {D : WSideH ι} {w : ι} {tm : Memory} {sm : WeakMem.Memory} {t1 : Thread isa}
-    {s1 : TermRun.TTh} (h : PT1hE D w tm sm t1 s1) : ∃ c fs, D.Wi w t1.st c fs :=
+    {s1 : TermRun.TTh} (h : PT1hE lbs D w tm sm t1 s1) : ∃ c fs, D.Wi w t1.st c fs :=
   h.elim (fun h => ⟨_, _, h.1⟩) (fun h => h.1)
 
 /-! ## `Post` unpacked mid-`write` -/
 
+variable (lbs) in
 /-- **`Post`'s parts mid-`write`** (`PartsH` with `EmitPh` for `PT1h`). -/
 structure PartsE (Q : WakeRel) (D : WSideH Q.ι) (Λ : Scc.Sem.Layout) (w : Q.ι) (t : Cfg) (s : TermRun.Cfg)
     (t0 t1 : Thread isa) (s0 s1 : TermRun.TTh) (ts : Nat → Option Nat) (tp sp : List Nat)
@@ -118,7 +123,7 @@ structure PartsE (Q : WakeRel) (D : WSideH Q.ι) (Λ : Scc.Sem.Layout) (w : Q.ι
     tp sp
   preC : PreC (Q.SR w) (Q.C w).cT t.1.mem t0.views
   pt0 : Q.PT0 w t.1.mem s.mem t0 s0
-  pt1 : EmitPh D w t.1.mem s.mem t1 s1
+  pt1 : EmitPh lbs D w t.1.mem s.mem t1 s1
   prot : CProt (Q.SR w) (Q.C w) oc t.1.mem t1 s.mem s1 ts tp sp
   kr : Q.KR w t s
 
@@ -126,9 +131,9 @@ variable {Q : WakeRel} {D : WSideH Q.ι} {Λ : Scc.Sem.Layout}
 
 /-- **`Post` unpacks at `PT1hE`**: at `PartsH`, or mid-`write` at `PartsE`
 without `D.Wi` at the source worker's control (with it, `EmitPh` is `PT1h`). -/
-theorem post_partsHE (hpt1 : Q.PT1 = PT1hE D) {t : Cfg} {s : TermRun.Cfg} (h : Q.Post Λ t s) :
-    (∃ w t0 t1 s0 s1 ts tp sp oc, PartsH Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) ∨
-      ∃ w t0 t1 s0 s1 ts tp sp oc, PartsE Q D Λ w t s t0 t1 s0 s1 ts tp sp oc ∧
+theorem post_partsHE (hpt1 : Q.PT1 = PT1hE lbs D) {t : Cfg} {s : TermRun.Cfg} (h : Q.Post Λ t s) :
+    (∃ w t0 t1 s0 s1 ts tp sp oc, PartsH lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) ∨
+      ∃ w t0 t1 s0 s1 ts tp sp oc, PartsE lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc ∧
         ¬ D.Wi w t1.st (Ctl.of s1) s1.stack := by
   obtain ⟨w, ⟨t0, t1, s0, s1, ts, tp, sp, hth, hs, hcore, hp0, hp1, oc, hprot⟩, hkr⟩ := h
   simp only [WakeRel.PTw, ite_true] at hp0
@@ -143,7 +148,7 @@ variable {w : Q.ι} {t : Cfg} {s : TermRun.Cfg} {t0 t1 : Thread isa} {s0 s1 : Te
   {ts : Nat → Option Nat} {tp sp : List Nat} {oc : Option (Nat × Nat)}
 
 /-- **`Post` from `PartsE` at `PT1hE`.** -/
-theorem PartsE.post (hpt1 : Q.PT1 = PT1hE D) (h : PartsE Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) :
+theorem PartsE.post (hpt1 : Q.PT1 = PT1hE lbs D) (h : PartsE lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) :
     Q.Post Λ t s := by
   refine ⟨w, ⟨t0, t1, s0, s1, ts, tp, sp, h.th, h.ths, h.core, ?_, ?_, oc, h.prot⟩, h.kr⟩
   · simp only [WakeRel.PTw, ite_true]
@@ -152,11 +157,11 @@ theorem PartsE.post (hpt1 : Q.PT1 = PT1hE D) (h : PartsE Q D Λ w t s t0 t1 s0 s
     exact .inr h.pt1
 
 /-- `PartsE`'s source worker is thread 1's. -/
-theorem PartsE.s1_get (h : PartsE Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) : s.ths[1]? = some s1 := by
+theorem PartsE.s1_get (h : PartsE lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) : s.ths[1]? = some s1 := by
   rw [h.ths]; rfl
 
 /-- `PartsE`'s target worker is thread 1's. -/
-theorem PartsE.t1_get (h : PartsE Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) : t.1.threads[1]? = some t1 := by
+theorem PartsE.t1_get (h : PartsE lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) : t.1.threads[1]? = some t1 := by
   rw [h.th]; rfl
 
 /-- info: 'Spike.Lib.X64HelloEmitPh.post_partsHE' depends on axioms: [propext, Classical.choice, Quot.sound] -/

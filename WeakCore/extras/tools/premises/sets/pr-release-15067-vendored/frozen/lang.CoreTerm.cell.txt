@@ -1,0 +1,14 @@
+CoreLang.Idx.var : Nat → CoreLang.Idx
+CoreLang.Mode.pub : CoreLang.Mode
+CoreLang.Mode.rgn : CoreLang.Idx → CoreLang.Mode
+CoreLang.Proto : Type
+CoreLang.Ty : Type
+CoreLang.Ty.prod : CoreLang.Ty → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.ptr : CoreLang.Mode → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.shiftI : Nat → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.word : CoreLang.Idx → CoreLang.Proto → CoreLang.Ty
+CoreTerm.cell : CoreLang.Proto → CoreLang.Ty → CoreLang.Ty
+  := fun P τ =>
+  CoreLang.Ty.ptr CoreLang.Mode.pub
+    ((CoreLang.Ty.word (CoreLang.Idx.var 0) P).prod
+      (CoreLang.Ty.ptr (CoreLang.Mode.rgn (CoreLang.Idx.var 0)) (CoreLang.Ty.shiftI 0 τ)))

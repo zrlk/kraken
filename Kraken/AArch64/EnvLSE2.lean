@@ -48,7 +48,8 @@ The cases other than the non-exclusive pairs are `AllEnv`'s. A non-exclusive
 load or store pair with both halves outside `dmem` is one access of
 `2 * w.bytes` bytes when `(addr, 2 * w.bytes)` is a location of `D`, and
 otherwise the two `w`-sized accesses of the pair, lower address first, as the
-adapter performs it (`Kraken.Promising.AArch64.toEv`, `pairIsOneLoc`). The
+adapter performs it at declarations without the opt-in
+`Decls.pairUndeclOne` (`Kraken.Promising.AArch64.toEv`, `pairIsOneLoc`). The
 16-byte value of a pair is `v₂ : v₁` (the first register's half low). An
 exclusive pair (`LDXP`/`STXP`) is `False`, as in `AllEnv`. -/
 def Effects.AllEnvLSE2 (D : SharedEnv.Layout) (env : SharedEnv) (g : env.State)

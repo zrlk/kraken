@@ -1,0 +1,323 @@
+-- SHA-1 (RFC 3174) over a caller-allocated context buffer that is never published.
+--
+-- The context is an own buffer of `U32` with its length index (`c, kv`, kv >= 105), allocated
+-- once per computation and threaded through every call (it is affine: each helper returns it):
+--   let kv = nameI 105
+--   let c = newBuf[U32] kv
+-- Slots: W[0..79] the message schedule; H at 80 (the chaining value, and the digest at the end);
+-- 85, 90, 95, 100: four more 5-word states for the layers above (HMAC's inner and outer key
+-- states, a 20-byte message, an accumulator).  A block returns at most six words and the buffer
+-- is two, so states live in slots rather than in results.
+--
+--   sha1Init{k}(c, kv)                      H := H0..H4
+--   sha1P{n, k}(c, kv, m, nv, 0, pre)       H := the digest of the n bytes of the published
+--                                           buffer m after `pre` bytes (a multiple of 64)
+--                                           already absorbed into H
+--   sha1O{n, k}(c, kv, m, nv, 0, pre)       the same for an own buffer m (returned)
+--   sha1Compress{k}(c, kv)                  H += compress(H, W), W[0..15] as loaded
+--   sha1{n}(m, nv)                          the digest of a published buffer (allocates)
+--
+-- Branches and indices depend only on the round counter, lengths and offsets, never on message
+-- or key bytes.
+
+import Bytes
+import OBytes
+
+type St = U32 * U32 * U32 * U32 * U32
+
+-- (c, c[j]), 0 out of range.
+def rd{k}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * Int) : {Loc own Array[k] U32 | ini >= k} * U32 =
+  let (c, kv, j) = a
+  iflt j < kv as i then
+    let v = load c[i]
+    ret (c, v)
+  else
+    ret (c, (cvt U32 0))
+
+-- c[j] := v.
+def wr{k}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * Int * U32) : {Loc own Array[k] U32 | ini >= k} =
+  let (c, kv, j, v) = a
+  iflt j < kv as i then
+    let o = xchg c[i] v
+    ret c
+  else
+    ret c
+
+-- c[d..d+5) := x.
+def set5{k}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * Int * St) : {Loc own Array[k] U32 | ini >= k} =
+  let (c, kv, d, x) = a
+  let (x0, x1, x2, x3, x4) = x
+  let c1 = wr{k}(c, kv, d, x0)
+  let c2 = wr{k}(c1, kv, (d + 1), x1)
+  let c3 = wr{k}(c2, kv, (d + 2), x2)
+  let c4 = wr{k}(c3, kv, (d + 3), x3)
+  tail wr{k}(c4, kv, (d + 4), x4)
+
+-- c[d + j] := c[s + j] (op = 0) or c[d + j] xor c[s + j] (op = 1), for j = 0..4.
+def mov5{k}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * Int * Int * Int) : {Loc own Array[k] U32 | ini >= k} =
+  let (c, kv, s, d, op) = a
+  tail mov5L{k}(c, kv, s, d, op, 0)
+
+def mov5L{k}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * Int * Int * Int * Int) : {Loc own Array[k] U32 | ini >= k} =
+  let (c, kv, s, d, op, j) = a
+  if j = 5 then
+    ret c
+  else
+    let (c1, x) = rd{k}(c, kv, (s + j))
+    let (c2, y) = rd{k}(c1, kv, (d + j))
+    if op = 0 then
+      tail mov5L{k}((wr{k}(c2, kv, (d + j), x)), kv, s, d, op, (j + 1))
+    else
+      tail mov5L{k}((wr{k}(c2, kv, (d + j), (fop xor x y))), kv, s, d, op, (j + 1))
+
+def sha1Init{k}(a : {Loc own Array[k] U32 | ini >= k} * Int[k]) : {Loc own Array[k] U32 | ini >= k} =
+  let (c, kv) = a
+  tail set5{k}(c, kv, 80, ((cvt U32 1732584193), (cvt U32 4023233417), (cvt U32 2562383102), (cvt U32 271733878), (cvt U32 3285377520)))
+
+-- x rotated left by s (0 < s < 32).
+def rotl(a : U32 * U32) : U32 =
+  let (x, s) = a
+  ret (fop or (fop shl x s) (fop shr x (fop sub (cvt U32 32) s)))
+
+-- Word-wise exclusive or of two states.
+def xor5(a : St * St) : St =
+  let (x, y) = a
+  let (x0, x1, x2, x3, x4) = x
+  let (y0, y1, y2, y3, y4) = y
+  ret ((fop xor x0 y0), (fop xor x1 y1), (fop xor x2 y2), (fop xor x3 y3), (fop xor x4 y4))
+
+-- t - d for t >= d: `-` on `Int` needs the order to be provable, so it is taken on U64.
+def back(a : Int * Int) : Int =
+  let (t, d) = a
+  ret (toInt (fop sub (cvt U64 t) (cvt U64 d)))
+
+-- W[t..79] from W[0..15].
+def expand{k}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * Int) : {Loc own Array[k] U32 | ini >= k} =
+  let (c, kv, t) = a
+  if t = 80 then
+    ret c
+  else
+    let (c1, x3) = rd{k}(c, kv, (back(t, 3)))
+    let (c2, x8) = rd{k}(c1, kv, (back(t, 8)))
+    let (c3, x14) = rd{k}(c2, kv, (back(t, 14)))
+    let (c4, x16) = rd{k}(c3, kv, (back(t, 16)))
+    let c5 = wr{k}(c4, kv, t, (rotl((fop xor (fop xor x3 x8) (fop xor x14 x16)), (cvt U32 1))))
+    tail expand{k}(c5, kv, (t + 1))
+
+-- f(t; b, c, d) + K(t) for the stage s = t / 20 (0..3).
+def fK(a : Int * U32 * U32 * U32) : U32 =
+  let (s, b, c, d) = a
+  if s = 0 then
+    ret (fop add (fop or (fop and b c) (fop and (fop1 not b) d)) (cvt U32 1518500249))
+  else if s = 1 then
+    ret (fop add (fop xor (fop xor b c) d) (cvt U32 1859775393))
+  else if s = 2 then
+    ret (fop add (fop or (fop or (fop and b c) (fop and b d)) (fop and c d)) (cvt U32 2400959708))
+  else
+    ret (fop add (fop xor (fop xor b c) d) (cvt U32 3395469782))
+
+-- H[j..] += the state words from x on (j counts to 5).
+def addH{k}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * Int * St) : {Loc own Array[k] U32 | ini >= k} =
+  let (c, kv, j, x) = a
+  let (x0, x1, x2, x3, x4) = x
+  if j = 5 then
+    ret c
+  else
+    let (c1, h) = rd{k}(c, kv, (80 + j))
+    let c2 = wr{k}(c1, kv, (80 + j), (fop add h x0))
+    tail addH{k}(c2, kv, (j + 1), (x1, x2, x3, x4, x0))
+
+-- Rounds t..79 on st (s = t / 20, r = t mod 20); then H += st.
+def rounds{k}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * Int * Int * Int * St) : {Loc own Array[k] U32 | ini >= k} =
+  let (c, kv, t, s, r, st) = a
+  let (va, vb, vc, vd, ve) = st
+  if t = 80 then
+    tail addH{k}(c, kv, 0, st)
+  else
+    let (c1, x) = rd{k}(c, kv, t)
+    let tmp = fop add (fop add (rotl(va, (cvt U32 5))) (fK(s, vb, vc, vd))) (fop add ve x)
+    let st1 = (tmp, va, (rotl(vb, (cvt U32 30))), vc, vd)
+    if r = 19 then
+      tail rounds{k}(c1, kv, (t + 1), (s + 1), 0, st1)
+    else
+      tail rounds{k}(c1, kv, (t + 1), s, (r + 1), st1)
+
+-- The 5 words at c[b..b+5).
+def get5{k}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * Int) : {Loc own Array[k] U32 | ini >= k} * U32 * U32 * U32 * U32 =
+  let (c, kv, b) = a
+  let (c1, x0) = rd{k}(c, kv, b)
+  let (c2, x1) = rd{k}(c1, kv, (b + 1))
+  let (c3, x2) = rd{k}(c2, kv, (b + 2))
+  let (c4, x3) = rd{k}(c3, kv, (b + 3))
+  ret (c4, x0, x1, x2, x3)
+
+-- H += compress(H, W), W[0..15] loaded.
+def sha1Compress{k}(a : {Loc own Array[k] U32 | ini >= k} * Int[k]) : {Loc own Array[k] U32 | ini >= k} =
+  let (c, kv) = a
+  let c1 = expand{k}(c, kv, 16)
+  let (c2, h0, h1, h2, h3) = get5{k}(c1, kv, 80)
+  let (c3, h4) = rd{k}(c2, kv, 84)
+  tail rounds{k}(c3, kv, 0, 0, 0, (h0, h1, h2, h3, h4))
+
+-- Byte p of the padded message of n bytes, as a U32: the byte, 0x80 at n, 0 after.
+def padByte{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int) : U32 =
+  let (m, nv, p) = a
+  iflt p < nv as i then
+    ret (cvt U32 (load (m[i])))
+  else if p = nv then
+    ret (cvt U32 128)
+  else
+    ret (cvt U32 0)
+
+def padWord{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int) : U32 =
+  let (m, nv, p) = a
+  ret (fop or (fop or (fop shl (padByte{n}(m, nv, p)) (cvt U32 24)) (fop shl (padByte{n}(m, nv, (p + 1))) (cvt U32 16))) (fop or (fop shl (padByte{n}(m, nv, (p + 2))) (cvt U32 8)) (padByte{n}(m, nv, (p + 3)))))
+
+-- The same for an own message.
+def padByteO{n}(a : {Loc own Array[n] U8 | ini >= n} * Int[n] * Int) : {Loc own Array[n] U8 | ini >= n} * U32 =
+  let (m, nv, p) = a
+  iflt p < nv as i then
+    let v = load m[i]
+    ret (m, (cvt U32 v))
+  else if p = nv then
+    ret (m, (cvt U32 128))
+  else
+    ret (m, (cvt U32 0))
+
+def padWordO{n}(a : {Loc own Array[n] U8 | ini >= n} * Int[n] * Int) : {Loc own Array[n] U8 | ini >= n} * U32 =
+  let (m, nv, p) = a
+  let (m1, b0) = padByteO{n}(m, nv, p)
+  let (m2, b1) = padByteO{n}(m1, nv, (p + 1))
+  let (m3, b2) = padByteO{n}(m2, nv, (p + 2))
+  let (m4, b3) = padByteO{n}(m3, nv, (p + 3))
+  ret (m4, (fop or (fop or (fop shl b0 (cvt U32 24)) (fop shl b1 (cvt U32 16))) (fop or (fop shl b2 (cvt U32 8)) b3)))
+
+-- W[t..15] from the padded message at byte p.
+def loadWP{n, k}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int) : {Loc own Array[k] U32 | ini >= k} =
+  let (c, kv, m, nv, p, t) = a
+  if t = 16 then
+    ret c
+  else
+    let c1 = wr{k}(c, kv, t, (padWord{n}(m, nv, p)))
+    tail loadWP{n, k}(c1, kv, m, nv, (p + 4), (t + 1))
+
+def loadWO{n, k}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * {Loc own Array[n] U8 | ini >= n} * Int[n] * Int * Int) : {Loc own Array[k] U32 | ini >= k} * {Loc own Array[n] U8 | ini >= n} =
+  let (c, kv, m, nv, p, t) = a
+  if t = 16 then
+    ret (c, m)
+  else
+    let (m1, x) = padWordO{n}(m, nv, p)
+    let c1 = wr{k}(c, kv, t, x)
+    tail loadWO{n, k}(c1, kv, m1, nv, (p + 4), (t + 1))
+
+-- The bit length 8 (pre + n) into W[14..15].
+def setLen{k}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * Int) : {Loc own Array[k] U32 | ini >= k} =
+  let (c, kv, total) = a
+  let len = fop shl (cvt U64 total) (cvt U64 3)
+  let c1 = wr{k}(c, kv, 14, (cvt U32 (fop shr len (cvt U64 32))))
+  tail wr{k}(c1, kv, 15, (cvt U32 len))
+
+-- The blocks of m from byte off on, from H; the message is `pre` bytes (absorbed into H) and
+-- then the n bytes of m.  H ends as the digest.
+def sha1P{n, k}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int) : {Loc own Array[k] U32 | ini >= k} =
+  let (c, kv, m, nv, off, pre) = a
+  let c1 = loadWP{n, k}(c, kv, m, nv, off, 0)
+  iflt (off + 55) < nv as i then
+    tail sha1P{n, k}((sha1Compress{k}(c1, kv)), kv, m, nv, (off + 64), pre)
+  else
+    tail sha1Compress{k}((setLen{k}(c1, kv, (pre + nv))), kv)
+
+def sha1O{n, k}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * {Loc own Array[n] U8 | ini >= n} * Int[n] * Int * Int) : {Loc own Array[k] U32 | ini >= k} * {Loc own Array[n] U8 | ini >= n} =
+  let (c, kv, m, nv, off, pre) = a
+  let (c1, m1) = loadWO{n, k}(c, kv, m, nv, off, 0)
+  iflt (off + 55) < nv as i then
+    tail sha1O{n, k}((sha1Compress{k}(c1, kv)), kv, m1, nv, (off + 64), pre)
+  else
+    let c2 = sha1Compress{k}((setLen{k}(c1, kv, (pre + nv))), kv)
+    ret (c2, m1)
+
+-- The 5 words at c[b..b+5) (the context is used up).
+def take5{k}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * Int) : St =
+  let (c, kv, b) = a
+  let (c1, x0, x1, x2, x3) = get5{k}(c, kv, b)
+  let (c2, x4) = rd{k}(c1, kv, (b + 4))
+  ret (x0, x1, x2, x3, x4)
+
+-- The digest of the n bytes of a published buffer, with a context of its own.
+def sha1{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n]) : St =
+  let (m, nv) = a
+  let kv = nameI 105
+  let c = sha1Init{kv}((newBuf[U32] kv), kv)
+  tail take5{kv}((sha1P{n, kv}(c, kv, m, nv, 0, 0)), kv, 80)
+
+-- out[p..p+cnt) := the first cnt (<= 20) big-endian bytes of the state at c[b..b+5).
+-- It stops at the end of out (a PRF or PBKDF2 output shorter than its last block takes only
+-- the bytes that fit).
+def outSt{o, k}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * Int * {Loc own Array[o] U8 | ini >= o} * Int[o] * Int * Int) : {Loc own Array[k] U32 | ini >= k} * {Loc own Array[o] U8 | ini >= o} =
+  let (c, kv, b, out, ol, p, cnt) = a
+  tail outStL{o, k}(c, kv, b, out, ol, p, 0, cnt)
+
+def outStL{o, k}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * Int * {Loc own Array[o] U8 | ini >= o} * Int[o] * Int * Int * Int) : {Loc own Array[k] U32 | ini >= k} * {Loc own Array[o] U8 | ini >= o} =
+  let (c, kv, b, out, ol, p, j, cnt) = a
+  if j = cnt then
+    ret (c, out)
+  else if j = 20 then
+    ret (c, out)
+  else
+    iflt p < ol as pi then
+      let (c1, x) = rd{k}(c, kv, (b + (wordOf(j))))
+      let sh = fop shl (fop sub (cvt U32 3) (cvt U32 (byteOf(j)))) (cvt U32 3)
+      let out1 = putO{o}(out, ol, pi, (cvt U8 (fop shr x sh)))
+      tail outStL{o, k}(c1, kv, b, out1, ol, (pi + 1), (j + 1), cnt)
+    else
+      ret (c, out)
+
+-- j / 4 and j mod 4 for j < 20, by comparison (`mod` takes no literal modulus).
+def wordOf(j : Int) : Int =
+  let x = cvt U64 j
+  if (fcmp lt x (cvt U64 4)) = 1 then
+    ret 0
+  else if (fcmp lt x (cvt U64 8)) = 1 then
+    ret 1
+  else if (fcmp lt x (cvt U64 12)) = 1 then
+    ret 2
+  else if (fcmp lt x (cvt U64 16)) = 1 then
+    ret 3
+  else
+    ret 4
+
+def byteOf(j : Int) : Int =
+  ret (toInt (fop and (cvt U64 j) (cvt U64 3)))
+
+-- The five big-endian words at b[p..p+20) of a published buffer (bytes out of range read 0).
+def getSt{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int) : St =
+  let (b, nv, p) = a
+  ret ((get4{n}(b, nv, p)), (get4{n}(b, nv, (p + 4))), (get4{n}(b, nv, (p + 8))), (get4{n}(b, nv, (p + 12))), (get4{n}(b, nv, (p + 16))))
+
+-- 0 when the first c words of x and y agree (c <= 5), else 1 + the first word that differs.
+def diffSt(a : St * St * Int) : Int =
+  let (x, y, c) = a
+  let (x0, x1, x2, x3, x4) = x
+  let (y0, y1, y2, y3, y4) = y
+  if c = 0 then
+    ret 0
+  else if (fcmp eq x0 y0) = 0 then
+    ret 1
+  else if c = 1 then
+    ret 0
+  else if (fcmp eq x1 y1) = 0 then
+    ret 2
+  else if c = 2 then
+    ret 0
+  else if (fcmp eq x2 y2) = 0 then
+    ret 3
+  else if c = 3 then
+    ret 0
+  else if (fcmp eq x3 y3) = 0 then
+    ret 4
+  else if c = 4 then
+    ret 0
+  else if (fcmp eq x4 y4) = 0 then
+    ret 5
+  else
+    ret 0

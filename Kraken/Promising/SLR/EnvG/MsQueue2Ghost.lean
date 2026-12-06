@@ -147,7 +147,7 @@ def TailLoc (P : Params2) (m : Memory) (V : View) (x : Loc) : Prop :=
 
 /-- **A message of value `n` below `V` at a `TailLoc` address.** -/
 def LinkMsg (P : Params2) (m : Memory) (V : View) (n : BitVec 64) : Prop :=
-  ∃ V' x' v' w', V' < V ∧ m.get? V' = some ⟨x', v', w'⟩ ∧ BitVec.setWidth 64 v' = n ∧ TailLoc P m V' x'
+  ∃ V' x' v' w', V' < V ∧ m.get? V' = some ⟨x', v', w', Option.none⟩ ∧ BitVec.setWidth 64 v' = n ∧ TailLoc P m V' x'
 
 /-- **No message of `x` strictly between `a` and `b`.** -/
 def NoMsgIn (m : Memory) (x : Loc) (a b : Time) : Prop :=
@@ -204,7 +204,7 @@ def SwingF (P : Params2) (m : Memory) (V : View) (v : Val) : Prop :=
 
 /-- **The predicate of the queue words of `msqueue2.kl`.** -/
 def form2 (P : Params2) : Pred where
-  P v m V R := V ≠ 0 → ∃ x w, m.get? V = some ⟨x, v, w⟩ ∧ (P.IsL x → LinkF P m V R x v) ∧
+  P v m V R := V ≠ 0 → ∃ x w, m.get? V = some ⟨x, v, w, Option.none⟩ ∧ (P.IsL x → LinkF P m V R x v) ∧
     (x = P.head → HeadF P m V v ∨ TailLoc P m V x) ∧
     (x = P.tail → SwingF P m V v ∨ Prov P.toParams m V v ∨ TailLoc P m V x)
   mono v m m' V R hpre h := by

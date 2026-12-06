@@ -9,6 +9,8 @@ the path (`abortPhTW`), the take site off the threads stub's exit call
 -/
 import Spike.Lib.A64WakeRefAbW
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeRefAbSt
 
 open Kraken Kraken.Promising Kraken.Promising.AArch64 Scc.Sem Scc.Sem.A64
@@ -30,7 +32,7 @@ local notation "Ly" => RuntimeLayout.ofPlaceW hp i
 /-- **`RefAbSt`**: `AbSt` at every node of the threads abort path. -/
 theorem refAbSt (hpa : textProgram SccCertificate.asm = .ok o.prog)
     (hwp : textProgram SccCertificate.asm = .ok wakeProg) (hlo0 : Λ0.code.lo = lo)
-    (l : WeakMem.AllocLabel) (b : Nat) : RefAbSt hp i l b := by
+    (l : WeakMem.AllocLabel) (b : Nat) : RefAbSt lbs hp i l b := by
   intro R m0 cP cA mT m1 σC c0 hpre _
   obtain ⟨hR', hal'⟩ := callee_of_pre hp i hpre
   have hprog := Spike.Lib.WakeSrcCtl.prog_W hp i hpa hwp

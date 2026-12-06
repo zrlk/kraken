@@ -197,6 +197,10 @@ theorem hm_markScalar (h : Option Point) (r : Reg) : HM h (markScalar r) := by
   unfold markScalar; apply HM.modify; intro _; split <;> exact ⟨rfl, rfl⟩
 macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_markScalar)
 
+theorem hm_markDev (h : Option Point) (r : Reg) : HM h (markDev r) := by
+  unfold markDev; apply HM.modify; intro _; split <;> exact ⟨rfl, rfl⟩
+macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_markDev)
+
 theorem hm_markWords (h : Option Point) (t : Ty) (ws : List Operand) :
     HM h (markWords t ws) := by
   unfold markWords <;> hm
@@ -307,9 +311,98 @@ theorem hm_spawn (h : Option Point) (o : Scc.ObjLayout) (f : String) (T : Ty) (a
   unfold spawn <;> hm
 macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_spawn)
 
+theorem hm_devReg (h : Option Point) (r : Operand) : HM h (devReg r) := by
+  unfold devReg <;> hm
+macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_devReg)
+
+theorem hm_markCell (h : Option Point) (r : Reg) : HM h (markCell r) := by
+  unfold markCell; apply HM.modify; intro _; split <;> exact ⟨rfl, rfl⟩
+macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_markCell)
+
+theorem hm_cellReg (h : Option Point) (base : Operand) (off : Option Operand) : HM h (cellReg base off) := by
+  unfold cellReg; hm
+macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_cellReg)
+
+theorem hm_devCells (h : Option Point) (base off : Operand) (u : Ty) (what : String) :
+    HM h (Scc.Lower.devCells base off u what) := by
+  unfold Scc.Lower.devCells; hm
+macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_devCells)
+
+theorem hm_devLoad (h : Option Point) (o : Order) (base off : Operand) (u : Ty) (hint : String) :
+    HM h (devLoad o base off u hint) := by
+  unfold devLoad; hm
+macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_devLoad)
+
+theorem hm_devStore (h : Option Point) (o : Order) (base off : Operand) (u : Ty) (vs : List Operand) :
+    HM h (devStore o base off u vs) := by
+  unfold devStore; hm
+macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_devStore)
+
+theorem hm_devSlot (h : Option Point) (base off i : Operand) (u : Ty) : HM h (devSlot base off i u) := by
+  unfold devSlot; hm
+macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_devSlot)
+
+theorem hm_devFld (h : Option Point) (i : Nat) (base off : Operand) (c1 c2 : Ty) :
+    HM h (devFld i base off c1 c2) := by
+  unfold devFld; hm
+macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_devFld)
+
+theorem hm_ifnullBind (h : Option Point) (t : Ty) (p : Operand) : HM h (ifnullBind t p) := by
+  unfold ifnullBind; hm
+macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_ifnullBind)
+
+-- The arms of `opPart` 0, proved one by one.
+theorem hm_lowerOp_fld (h : Option Point) (cx : Scc.Lower.Ctx) (env : Env) (x : String) (i : Nat)
+    (a : At) : HM h (lowerOp cx env x (.fld i a)) := by
+  simp only [lowerOp]; hm
+
+theorem hm_lowerOp_load (h : Option Point) (cx : Scc.Lower.Ctx) (env : Env) (x : String) (acq : Bool)
+    (a : At) : HM h (lowerOp cx env x (.load acq a)) := by
+  simp only [lowerOp]; hm
+
+theorem hm_lowerOp_store (h : Option Point) (cx : Scc.Lower.Ctx) (env : Env) (x : String) (rel : Bool)
+    (a v : At) (tok : Option At) : HM h (lowerOp cx env x (.store rel a v tok)) := by
+  simp only [lowerOp]; hm
+
+theorem hm_lowerOp_devNew (h : Option Point) (cx : Scc.Lower.Ctx) (env : Env) (x : String) (hd : At)
+    (n : Option At) (τ : Ty) : HM h (lowerOp cx env x (.devNew hd n τ)) := by
+  cases n <;> simp only [lowerOp] <;> hm
+
+theorem hm_lowerOp_ext (h : Option Point) (cx : Scc.Lower.Ctx) (env : Env) (x : String) (n : ExtName)
+    (a : At) : HM h (lowerOp cx env x (.ext n a)) := by
+  cases n <;> simp only [lowerOp] <;> hm
+
+theorem hm_lowerOp_xchg (h : Option Point) (cx : Scc.Lower.Ctx) (env : Env) (x : String) (a v : At) :
+    HM h (lowerOp cx env x (.xchg a v)) := by
+  simp only [lowerOp]; hm
+
+theorem hm_lowerOp_1 (h : Option Point) (cx : Scc.Lower.Ctx) (env : Env) (x : String) (op : Op)
+    (hp : opPart op = 1) : HM h (lowerOp cx env x op) := by
+  cases op <;> simp [opPart] at hp <;> simp only [lowerOp] <;> hm
+
+theorem hm_lowerOp_2 (h : Option Point) (cx : Scc.Lower.Ctx) (env : Env) (x : String) (op : Op)
+    (hp : opPart op = 2) : HM h (lowerOp cx env x op) := by
+  cases op <;> simp [opPart] at hp <;> simp only [lowerOp] <;> hm
+
+theorem hm_lowerOp_3 (h : Option Point) (cx : Scc.Lower.Ctx) (env : Env) (x : String) (op : Op)
+    (hp : opPart op = 3) : HM h (lowerOp cx env x op) := by
+  cases op <;> simp [opPart] at hp <;> simp only [lowerOp] <;> hm
+
 theorem hm_lowerOp (h : Option Point) (cx : Scc.Lower.Ctx) (env : Env) (x : String) (op : Op) :
     HM h (lowerOp cx env x op) := by
-  cases op <;> simp only [lowerOp] <;> hm
+  cases op with
+  | tcall t f is a T ts => cases t <;> simp only [lowerOp] <;> hm
+  | fld i a => exact hm_lowerOp_fld h cx env x i a
+  | load acq a => exact hm_lowerOp_load h cx env x acq a
+  | store rel a v tok => exact hm_lowerOp_store h cx env x rel a v tok
+  | devNew hd n τ => exact hm_lowerOp_devNew h cx env x hd n τ
+  | xchg a v => exact hm_lowerOp_xchg h cx env x a v
+  | ext n a => exact hm_lowerOp_ext h cx env x n a
+  | _ =>
+    first
+      | exact hm_lowerOp_1 h cx env x _ rfl
+      | exact hm_lowerOp_2 h cx env x _ rfl
+      | exact hm_lowerOp_3 h cx env x _ rfl
 macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_lowerOp)
 
 theorem hm_splitStep (h : Option Point) (env : Env) (a : At) : HM h (splitStep env a) := by
@@ -317,6 +410,22 @@ theorem hm_splitStep (h : Option Point) (env : Env) (a : At) : HM h (splitStep e
 
 theorem hm_ifStep (h : Option Point) (env : Env) (a b : At) : HM h (ifStep env a b) := by
   unfold ifStep; hm
+
+theorem hm_ifltStep (h : Option Point) (env : Env) (a b : At) : HM h (ifltStep env a b) := by
+  unfold ifltStep; hm
+
+theorem hm_ifnullStep (h : Option Point) (env : Env) (a : At) : HM h (ifnullStep env a) := by
+  unfold ifnullStep; hm
+
+theorem hm_casPlain (h : Option Point) (o : Scc.ObjLayout) (base off : Scc.IR.Operand) (u : Ty)
+    (e n : Scc.IR.Operand) : HM h (Scc.Lower.casPlain o base off u e n) := by
+  unfold Scc.Lower.casPlain; hm
+macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_casPlain)
+
+theorem hm_casHead (h : Option Point) (cx : Scc.Lower.Ctx) (env : Env) (w e v : At) :
+    HM h (Scc.Lower.casHead cx env w e v) := by
+  unfold Scc.Lower.casHead; hm
+macro_rules | `(tactic| hm_leaf) => `(tactic| apply hm_casHead)
 
 /-! ## The trace's points are the walk's -/
 
@@ -558,6 +667,186 @@ theorem lowerExpr_marks (cx : Scc.Lower.Ctx) (e : Expr) : ∀ (env : Env) (s s' 
     have hn85 : s8.next = s5.next := hn8.trans (hn7.trans hn6)
     have hW : lowerEnvs2 cx env s.next (.ifeq a b yes no) = (.ifeq a b yes no, env, s.next) ::
         (lowerEnvs2 cx env s8.next yes ++ lowerEnvs2 cx env s11.next no) := by
+      rw [lowerEnvs2, hrun]
+      dsimp only
+      rw [← hn85, hrunY]
+      dsimp only
+      rw [hn11, hn10]
+    intro mk hk
+    rw [hW]
+    rcases ihn _ s11 s' hc11' hr mk hk with hk | hk
+    · rcases hm11 mk hk with hk | hk
+      · rcases ihy _ s8 s9 hc8' h9 mk hk with hk | hk
+        · rcases hm8 mk hk with hk | hk
+          · rw [hk6] at hk
+            rcases hm5 mk hk with hk | hk
+            · exact Or.inl hk
+            · exact Or.inr ⟨_, List.mem_cons_self .., Option.some.inj hk⟩
+          · right; rw [hk]; exact InW.cons (InW.append_left (InW.head (mem_lowerEnvs2_head _ _ _ _)))
+        · exact Or.inr (InW.cons (InW.append_left hk))
+      · right; rw [hk]; exact InW.cons (InW.append_right (InW.head (mem_lowerEnvs2_head _ _ _ _)))
+    · exact Or.inr (InW.cons (InW.append_right hk))
+  | iflt a b x lt ge ihy ihn =>
+    intro env s s' hc hr
+    have h0 : setHere (env, Expr.iflt a b x lt ge) s =
+        .ok ((), { s with here := some (env, .iflt a b x lt ge) }) := rfl
+    rw [lowerExpr, Scc.Lower.Inv.bind_ok h0] at hr
+    have hc1 : ∀ P : Point, (BState.cur { s with here := some P }).isSome = true := fun _ => hc
+    obtain ⟨⟨t, aw⟩, s1, h1, hr⟩ := bind_ok_inv hr
+    try dsimp only at hr
+    obtain ⟨p, s2, h2, hr⟩ := bind_ok_inv hr
+    obtain ⟨q, s3, h3, hr⟩ := bind_ok_inv hr
+    obtain ⟨ly, s4, h4, hr⟩ := bind_ok_inv hr
+    obtain ⟨ln, s5, h5, hr⟩ := bind_ok_inv hr
+    obtain ⟨_, s6, h6, hr⟩ := bind_ok_inv hr
+    try dsimp only at hr
+    obtain ⟨_, s7, h7, hr⟩ := bind_ok_inv hr
+    obtain ⟨_, s8, h8, hr⟩ := bind_ok_inv hr
+    obtain ⟨_, s9, h9, hr⟩ := bind_ok_inv hr
+    obtain ⟨_, s10, h10, hr⟩ := bind_ok_inv hr
+    obtain ⟨_, s11, h11, hr⟩ := bind_ok_inv hr
+    have hl : ifltStep env a b { s with here := some (env, .iflt a b x lt ge) } = .ok ((t, p), s5) := by
+      unfold ifltStep
+      exact (Scc.Lower.Inv.bind_ok h1).trans ((Scc.Lower.Inv.bind_ok h2).trans ((Scc.Lower.Inv.bind_ok h3).trans
+        ((Scc.Lower.Inv.bind_ok h4).trans ((Scc.Lower.Inv.bind_ok h5).trans rfl))))
+    obtain ⟨-, hm5⟩ := hm_ifltStep _ env a b _ _ s5 rfl hl
+    have hrun : runB (ifltStep env a b) s.next = some ((t, p), s5.next) :=
+      (runB_some_iff (resp_ifltStep env a b) (hc1 _)).2 ⟨s5, hl, rfl⟩
+    obtain ⟨hn6, hk6⟩ := terminate_ok h6
+    have hm8 := startMark_marks h7 h8
+    obtain ⟨s7', h7', hn7, hc7⟩ := startBlock_shape ly s6
+    rw [h7'] at h7; cases h7
+    obtain ⟨hn8, hc8, -, -⟩ := markAt_ok h8
+    have hc8' : s8.cur.isSome = true := by rw [hc8]; exact hc7
+    have hrunY : runB (lowerExpr cx ((x, t, [p]) :: env) lt) s8.next = _ :=
+      (runB_some_iff (resp_lowerExpr cx lt _) hc8').2 ⟨s9, h9, rfl⟩
+    have hm11 := startMark_marks h10 h11
+    obtain ⟨s10', h10', hn10, hc10⟩ := startBlock_shape ln s9
+    rw [h10'] at h10; cases h10
+    obtain ⟨hn11, hc11, -, -⟩ := markAt_ok h11
+    have hc11' : s11.cur.isSome = true := by rw [hc11]; exact hc10
+    have hn85 : s8.next = s5.next := hn8.trans (hn7.trans hn6)
+    have hW : lowerEnvs2 cx env s.next (.iflt a b x lt ge) = (.iflt a b x lt ge, env, s.next) ::
+        (lowerEnvs2 cx ((x, t, [p]) :: env) s8.next lt ++ lowerEnvs2 cx ((x, t, [p]) :: env) s11.next ge) := by
+      rw [lowerEnvs2, hrun]
+      dsimp only
+      rw [← hn85, hrunY]
+      dsimp only
+      rw [hn11, hn10]
+    intro mk hk
+    rw [hW]
+    rcases ihn _ s11 s' hc11' hr mk hk with hk | hk
+    · rcases hm11 mk hk with hk | hk
+      · rcases ihy _ s8 s9 hc8' h9 mk hk with hk | hk
+        · rcases hm8 mk hk with hk | hk
+          · rw [hk6] at hk
+            rcases hm5 mk hk with hk | hk
+            · exact Or.inl hk
+            · exact Or.inr ⟨_, List.mem_cons_self .., Option.some.inj hk⟩
+          · right; rw [hk]; exact InW.cons (InW.append_left (InW.head (mem_lowerEnvs2_head _ _ _ _)))
+        · exact Or.inr (InW.cons (InW.append_left hk))
+      · right; rw [hk]; exact InW.cons (InW.append_right (InW.head (mem_lowerEnvs2_head _ _ _ _)))
+    · exact Or.inr (InW.cons (InW.append_right hk))
+  | ifnull a isNull y nonNull ihy ihn =>
+    intro env s s' hc hr
+    have h0 : setHere (env, Expr.ifnull a isNull y nonNull) s =
+        .ok ((), { s with here := some (env, .ifnull a isNull y nonNull) }) := rfl
+    rw [lowerExpr, Scc.Lower.Inv.bind_ok h0] at hr
+    have hc1 : ∀ P : Point, (BState.cur { s with here := some P }).isSome = true := fun _ => hc
+    obtain ⟨⟨t, aw⟩, s1, h1, hr⟩ := bind_ok_inv hr
+    try dsimp only at hr
+    obtain ⟨p, s2, h2, hr⟩ := bind_ok_inv hr
+    obtain ⟨⟨yt, yw⟩, s3, h3, hr⟩ := bind_ok_inv hr
+    try dsimp only at hr
+    obtain ⟨ln, s4, h4, hr⟩ := bind_ok_inv hr
+    obtain ⟨ly, s5, h5, hr⟩ := bind_ok_inv hr
+    obtain ⟨_, s6, h6, hr⟩ := bind_ok_inv hr
+    try dsimp only at hr
+    obtain ⟨_, s7, h7, hr⟩ := bind_ok_inv hr
+    obtain ⟨_, s8, h8, hr⟩ := bind_ok_inv hr
+    obtain ⟨_, s9, h9, hr⟩ := bind_ok_inv hr
+    try dsimp only at hr
+    obtain ⟨_, s10, h10, hr⟩ := bind_ok_inv hr
+    obtain ⟨_, s11, h11, hr⟩ := bind_ok_inv hr
+    have hl : ifnullStep env a { s with here := some (env, .ifnull a isNull y nonNull) } =
+        .ok (((yt, yw), p), s5) := by
+      unfold ifnullStep
+      exact (Scc.Lower.Inv.bind_ok h1).trans ((Scc.Lower.Inv.bind_ok h2).trans ((Scc.Lower.Inv.bind_ok h3).trans
+        ((Scc.Lower.Inv.bind_ok h4).trans ((Scc.Lower.Inv.bind_ok h5).trans rfl))))
+    obtain ⟨-, hm5⟩ := hm_ifnullStep _ env a _ _ s5 rfl hl
+    have hrun : runB (ifnullStep env a) s.next = some (((yt, yw), p), s5.next) :=
+      (runB_some_iff (resp_ifnullStep env a) (hc1 _)).2 ⟨s5, hl, rfl⟩
+    obtain ⟨hn6, hk6⟩ := terminate_ok h6
+    have hm8 := startMark_marks h7 h8
+    obtain ⟨s7', h7', hn7, hc7⟩ := startBlock_shape ln s6
+    rw [h7'] at h7; cases h7
+    obtain ⟨hn8, hc8, -, -⟩ := markAt_ok h8
+    have hc8' : s8.cur.isSome = true := by rw [hc8]; exact hc7
+    have hrunY : runB (lowerExpr cx env isNull) s8.next = _ :=
+      (runB_some_iff (resp_lowerExpr cx isNull env) hc8').2 ⟨s9, h9, rfl⟩
+    have hm11 := startMark_marks h10 h11
+    obtain ⟨s10', h10', hn10, hc10⟩ := startBlock_shape ly s9
+    rw [h10'] at h10; cases h10
+    obtain ⟨hn11, hc11, -, -⟩ := markAt_ok h11
+    have hc11' : s11.cur.isSome = true := by rw [hc11]; exact hc10
+    have hn85 : s8.next = s5.next := hn8.trans (hn7.trans hn6)
+    have hW : lowerEnvs2 cx env s.next (.ifnull a isNull y nonNull) = (.ifnull a isNull y nonNull, env, s.next) ::
+        (lowerEnvs2 cx env s8.next isNull ++
+          lowerEnvs2 cx ((y, yt, yw) :: env) s11.next nonNull) := by
+      rw [lowerEnvs2, hrun]
+      dsimp only
+      rw [← hn85, hrunY]
+      dsimp only
+      rw [hn11, hn10]
+    intro mk hk
+    rw [hW]
+    rcases ihn _ s11 s' hc11' hr mk hk with hk | hk
+    · rcases hm11 mk hk with hk | hk
+      · rcases ihy _ s8 s9 hc8' h9 mk hk with hk | hk
+        · rcases hm8 mk hk with hk | hk
+          · rw [hk6] at hk
+            rcases hm5 mk hk with hk | hk
+            · exact Or.inl hk
+            · exact Or.inr ⟨_, List.mem_cons_self .., Option.some.inj hk⟩
+          · right; rw [hk]; exact InW.cons (InW.append_left (InW.head (mem_lowerEnvs2_head _ _ _ _)))
+        · exact Or.inr (InW.cons (InW.append_left hk))
+      · right; rw [hk]; exact InW.cons (InW.append_right (InW.head (mem_lowerEnvs2_head _ _ _ _)))
+    · exact Or.inr (InW.cons (InW.append_right hk))
+  | cas acq rel w e v t ok fail ihy ihn =>
+    intro env s s' hc hr
+    have h0 : setHere (env, Expr.cas acq rel w e v t ok fail) s =
+        .ok ((), { s with here := some (env, .cas acq rel w e v t ok fail) }) := rfl
+    rw [lowerExpr, Scc.Lower.Inv.bind_ok h0] at hr
+    have hc1 : ∀ P : Point, (BState.cur { s with here := some P }).isSome = true := fun _ => hc
+    obtain ⟨⟨ev, d, lok, lfail⟩, s5, h5, hr⟩ := bind_ok_inv hr
+    try dsimp only at hr
+    obtain ⟨_, s6, h6, hr⟩ := bind_ok_inv hr
+    try dsimp only at hr
+    obtain ⟨_, s7, h7, hr⟩ := bind_ok_inv hr
+    obtain ⟨_, s8, h8, hr⟩ := bind_ok_inv hr
+    obtain ⟨_, s9, h9, hr⟩ := bind_ok_inv hr
+    try dsimp only at hr
+    obtain ⟨_, s10, h10, hr⟩ := bind_ok_inv hr
+    obtain ⟨_, s11, h11, hr⟩ := bind_ok_inv hr
+    obtain ⟨-, hm5⟩ := hm_casHead _ cx env w e v _ _ s5 rfl h5
+    have hrun : runB (Scc.Lower.casHead cx env w e v) s.next = some ((ev, d, lok, lfail), s5.next) :=
+      (runB_some_iff (resp_casHead cx env w e v) (hc1 _)).2 ⟨s5, h5, rfl⟩
+    obtain ⟨hn6, hk6⟩ := terminate_ok h6
+    have hm8 := startMark_marks h7 h8
+    obtain ⟨s7', h7', hn7, hc7⟩ := startBlock_shape lok s6
+    rw [h7'] at h7; cases h7
+    obtain ⟨hn8, hc8, -, -⟩ := markAt_ok h8
+    have hc8' : s8.cur.isSome = true := by rw [hc8]; exact hc7
+    have hrunY : runB (lowerExpr cx ((t, .unit, []) :: env) ok) s8.next = _ :=
+      (runB_some_iff (resp_lowerExpr cx ok _) hc8').2 ⟨s9, h9, rfl⟩
+    have hm11 := startMark_marks h10 h11
+    obtain ⟨s10', h10', hn10, hc10⟩ := startBlock_shape lfail s9
+    rw [h10'] at h10; cases h10
+    obtain ⟨hn11, hc11, -, -⟩ := markAt_ok h11
+    have hc11' : s11.cur.isSome = true := by rw [hc11]; exact hc10
+    have hn85 : s8.next = s5.next := hn8.trans (hn7.trans hn6)
+    have hW : lowerEnvs2 cx env s.next (.cas acq rel w e v t ok fail) = (.cas acq rel w e v t ok fail, env, s.next) ::
+        (lowerEnvs2 cx ((t, .unit, []) :: env) s8.next ok ++ lowerEnvs2 cx env s11.next fail) := by
       rw [lowerEnvs2, hrun]
       dsimp only
       rw [← hn85, hrunY]

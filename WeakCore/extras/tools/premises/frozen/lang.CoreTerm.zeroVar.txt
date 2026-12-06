@@ -1,0 +1,8 @@
+CoreTerm.Lin : Type
+CoreTerm.Lin.ofConst : Nat → CoreTerm.Lin
+CoreTerm.Lin.zeroVar? : CoreTerm.Lin → Option Nat
+CoreTerm.instDecidableEqLin : DecidableEq CoreTerm.Lin
+CoreTerm.zeroVar : CoreTerm.Lin → CoreTerm.Lin → Option Nat
+  := fun ni nj =>
+  if (nj == CoreTerm.Lin.ofConst 0) = true then ni.zeroVar?
+  else if (ni == CoreTerm.Lin.ofConst 0) = true then nj.zeroVar? else none

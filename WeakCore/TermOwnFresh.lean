@@ -100,7 +100,7 @@ theorem ownFresh_thread (hb1 : AllocGT p k arch Sp Init MintOK c0) (hN : PromNod
       exfalso
       obtain ⟨j', -, hj2, hl⟩ := hb1 X Y (Z.toC _ _ _ _ _) x (by rw [e]; exact Nat.succ_ne_zero n)
       have hl' : freshLabel c.lbase c.n q j = freshLabel c.lbase c.n i j' := hx.trans hl
-      obtain ⟨rfl, rfl⟩ := freshLabel_inj (Cfg.lt_n hqs) (Cfg.lt_n hi) hl'
+      obtain ⟨rfl, rfl⟩ := freshLabel_inj2 hl'
       rw [X.e3] at hq; cases hq
       have : j < r.2.2.nalloc := hj2
       omega

@@ -133,7 +133,7 @@ memory side's reads numbers
 label's words in the heap or `.data` (`hrg`), none of which the frame
 condition's private memory loads (`hwn`); the source's
 site from `xchg_site`, `xchg_val`, past it `NJB.xchg2`. -/
-theorem laneC_of {cx : FnCtx} (hf : FrameOk cx) (h1 : cx.frame ≤ 4095) (h16 : cx.frame % 16 = 0)
+theorem laneC_of {cx : FnCtx} (hf : FrameOk cx) (hdv : cx.devRegs = []) (h1 : cx.frame ≤ 4095) (h16 : cx.frame % 16 = 0)
     (hF : FStable R F) (hR : R.OK) (hal : R.base.toNat % 16 = 0) (hlo : R.lo ≤ -(cx.frame : Int))
     (hhi : 0 ≤ R.hi) {fp ra : BitVec 64} {Cd : Int64 → List Directive → Prop}
     {Bl : Int64 → Label → Nat → Prop} (hCd : ∀ pc blk, Cd pc blk → CdOf exe endPc pc blk)
@@ -155,7 +155,7 @@ theorem laneC_of {cx : FnCtx} (hf : FrameOk cx) (h1 : cx.frame ≤ 4095) (h16 : 
   intro c0 pc pc' kk env n x b j v e t bw rb o tj iv μ u nu mu tv w s1 lits cs bufs hG0 hT hfr _ _ hg _ hX hb hrf hj
     he hro hv hs hi htot' himm' hlb' htot himm hlb
   obtain ⟨l1, l2, hl1, hc1, hl2, hc2, rfl⟩ := insts_xchg hi
-  obtain ⟨-, ls, -, hsr, -⟩ := inst_xchgLoad_inv hl1
+  obtain ⟨-, ls, -, hsr, -⟩ := inst_xchgLoad_inv (by simp [hdv]) hl1
   cases hso : cx.slotOff (regName x n) with
   | error => simp [FnCtx.setReg, hso, bind, Except.bind] at hsr
   | ok off =>
@@ -185,7 +185,7 @@ theorem laneC_of {cx : FnCtx} (hf : FrameOk cx) (h1 : cx.frame ≤ 4095) (h16 : 
     · have hvv : vb'.toNat = vb := by
         rw [slotAddr_base] at hvb'; exact (Option.some.inj (hvb'.symm.trans hvb))
       exact ⟨_, _, _, hlv, hks, by rw [hdisp, toNat_add_ofInt8 (by omega), hvv]⟩
-  have h0 := lane_segW (lbl := lbl) (ms := ms fs) hf h1 h16 hF hR hal hlo hhi hso hl1 hl2 hCd hc1
+  have h0 := lane_segW (lbl := lbl) (ms := ms fs) hf h1 h16 hF hR hal hlo hhi hso (by simp [hdv]) hl1 hl2 hCd hc1
     hc2
     (J := laneJ p lbl lsize i cx fp ra tp c0 pc (.let_ x (.xchgAt b j v) e) env lits cs bufs)
     (J' := fun σ c => ∃ c0', FrameRunM p (c0, fs) (c0', fs) ∧

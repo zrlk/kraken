@@ -460,7 +460,7 @@ theorem fresh_of_atomic {D : Dispenser} {mem : Memory} {tid : Nat} {tr : Time} {
     (hmono : D.MonoX mem) (hrd : mem.read? D.x tr = some old)
     (hat : mem.atomic D.x tid tr (mem.last + 1) = true)
     (hown : ∀ ts w, tr < ts → mem.get? ts = some w → w.loc = D.x → w.tid ≠ tid)
-    (hnew : new.toNat = old.toNat + 1) : D.Fresh mem ⟨D.x, new, tid⟩ := by
+    (hnew : new.toNat = old.toNat + 1) : D.Fresh mem ⟨D.x, new, tid, none⟩ := by
   intro _ ts v hv
   show v.toNat < new.toNat
   rcases Nat.lt_or_ge tr ts with hlt | hle
@@ -495,7 +495,7 @@ theorem promise_fresh_of_fulfil {D : Dispenser} {mJ mf : Memory} {j : Nat} {tr :
     (hp : mJ.Prefix mf) (hmono : D.MonoX mJ) (htr : tr < mJ.last + 1)
     (hrd : mf.read? D.x tr = some old) (hat : mf.atomic D.x j tr (mJ.last + 1) = true)
     (hown : ∀ ts w, tr < ts → mJ.get? ts = some w → w.loc = D.x → w.tid ≠ j)
-    (hnew : new.toNat = old.toNat + 1) : D.Fresh mJ ⟨D.x, new, j⟩ := by
+    (hnew : new.toNat = old.toNat + 1) : D.Fresh mJ ⟨D.x, new, j, none⟩ := by
   have htr' : tr ≤ mJ.last := by omega_t
   rw [hp.read? htr'] at hrd
   rw [atomic_prefix hp htr (Nat.le_refl _)] at hat

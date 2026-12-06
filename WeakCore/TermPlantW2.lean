@@ -94,10 +94,10 @@ theorem promWordW_of (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p]
 /-- (W2) `PubWordWF`, closed (`W2Pub.pubWordW_of`). -/
 theorem pubWordW_of (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p] [TermA4.ProgCkWC p] [TermTyped.WrIniC] (hP : ProgT p) (hrunT : CertRunT p k arch Sp Init MintOK c0)
     (h0 : TermPlantF.PromViewLtR p k arch Sp c0) (hagree : RunAgreeT p k arch Sp Init MintOK c0) (hbp : BufInitPubT p k arch Sp Init MintOK c0)
-    (hbtr : BufInitPubTR p k arch Sp Init MintOK c0)
+    (hbtr : BufInitPubTR p k arch Sp Init MintOK c0) (hbd : BufInitDevT p k arch Sp Init MintOK c0)
     (hclos : PubClosT p k arch Sp Init MintOK c0) (hPS : PwSkel) (hSub : PwSubS) (hSig : PwSig) :
     PubWordWF p k arch Sp Init MintOK c0 :=
-  W2Pub.pubWordW_of (hV0 := hV0) hP hrunT h0 hagree hbp hbtr hclos hPS hSub hSig
+  W2Pub.pubWordW_of (hV0 := hV0) hP hrunT h0 hagree hbp hbtr hbd hclos hPS hSub hSig
 
 end
 

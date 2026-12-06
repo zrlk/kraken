@@ -24,7 +24,7 @@ open Spike.Lib.X64.Flow.Ret0.Mem (ret0Exe ret0End ret0F)
 open Spike.Lib.X64 (At)
 
 /-- **`ret0_correct_parsed` without `PromShared` and `WriteNoProm`**. -/
-theorem ret0_correct_parsed'' {B : Budget} {arch : WeakMem.Arch} {ls0 : Lsize} {inv : Frag isa} {rS : Range}
+theorem ret0_correct_parsed'' {lbs : Nat} {B : Budget} {arch : WeakMem.Arch} {ls0 : Lsize} {inv : Frag isa} {rS : Range}
     {Tk : State → Prop}
     (hE : ∀ s c, At ret0Exe ret0End R0 ret0F entry0 s c → inv s c)
     (hN : Nodes ret0Λ ret0Src μ0 (fun _ => True) ret0G own (IOf ret0Λ.static ls0 inv))
@@ -32,10 +32,10 @@ theorem ret0_correct_parsed'' {B : Budget} {arch : WeakMem.Arch} {ls0 : Lsize} {
     (hA : AbortPath μ0 (IOf ret0Λ.static ls0 inv) (fun _ => False))
     (htk0 : ¬ Tk ret0S0)
     (hnw : NoWrite (IOf ret0Λ.static ls0 inv)) :
-    Correct TPar (SrcSem.source (ret0P arch) ret0Src) ret0Λ B ret0Par := by
+    Correct TPar (SrcSem.source (ret0P arch lbs) ret0Src) ret0Λ B ret0Par := by
   rw [← ret0_marksP] at hN hT hA
   exact correctX64P'' (lsize := ls0) (name := fun _ => "") SccCode.ret0Λ_image (ret0_ss ls0 _)
-    SccCode.ret0_wide ⟨rfl, rfl, hE _ _ ret0_entry⟩ ⟨_, ret0_loadP⟩ (.none (ret0P_hooks arch)) (ret0P_init arch) hN
+    SccCode.ret0_wide ⟨rfl, rfl, hE _ _ ret0_entry⟩ ⟨_, ret0_loadP⟩ (.none (ret0P_hooks arch lbs)) (ret0P_init arch lbs) hN
     (ret0_safe arch _) hT htk0 ret0_own0 hnw (fun _ => trivial) SccCode.ret0Λ_wf ret0_G0
     ret0_Gpl hA (fun h => h)
 

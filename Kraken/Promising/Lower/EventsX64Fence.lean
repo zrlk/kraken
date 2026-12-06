@@ -83,11 +83,28 @@ theorem writeSuccs_ldFold {xr : View} {A : Arch} {c c' : Ctx} {iv' : InstrViews}
   rcases (mem_writeSuccs_iff A tid iv').mp h with ⟨t, -, -, -, rfl⟩ | ⟨-, rfl⟩ <;>
     exact hc
 
+/-- A TSO device access keeps `LdFold`: every TSO load kind is an acquire, and a
+device write touches none of the three views. -/
+theorem devSuccs_ldFold {c c' : Ctx} {op : DevOp} {pr : BitVec 64} {dl : Loc} {vals : List Val} {v : Val}
+    (h : (v, c') ∈ devSuccs Arch.tso tid iv c op pr dl vals) (hc : LdFold c.views) : LdFold c'.views := by
+  cases op with
+  | rd k =>
+    have hacq : (Arch.tso.loadKind k).isAcquire = true := by cases k <;> rfl
+    rcases ((mem_devSuccs_iff Arch.tso tid iv).mp h).2 with ⟨t, -, -, -, rfl⟩ | ⟨-, rfl⟩ <;>
+    · simp only [DevOp.prof, afterDev, devNowCtx, hacq, ite_true, Views.setCoh]
+      unfold LdFold at *
+      simp only [View] at *
+      omega
+  | wr k =>
+    rcases ((mem_devSuccs_iff Arch.tso tid iv).mp h).2 with ⟨t, -, -, -, rfl⟩ | ⟨-, rfl⟩ <;>
+    · simp only [DevOp.prof, afterDev, devNowCtx, Views.setCoh, Views.setPcoh]
+      exact hc
+
 /-- **A run of any tree on `Arch.tso` keeps `LdFold`.** -/
 theorem runTree_ldFold {σ : Type} (tree : EvTree σ) (c : Ctx) (s : σ) (c' : Ctx)
     (h : .ok (s, c') ∈ runTree Arch.tso tid iv c tree) (hc : LdFold c.views) : LdFold c'.views := by
-  refine runTree_preserves Arch.tso tid iv (fun c c' => LdFold c.views → LdFold c'.views) (fun _ h => h)
-    (fun _ _ _ h1 h2 h => h2 (h1 h)) ?_ ?_ ?_ ?_ ?_ tree c s c' h hc
+  refine runTree_preservesD Arch.tso tid iv (fun c c' => LdFold c.views → LdFold c'.views) (fun _ h => h)
+    (fun _ _ _ h1 h2 h => h2 (h1 h)) ?_ ?_ ?_ ?_ ?_ ?_ tree c s c' h hc
   · intro c k xcl l noRet x hx h
     exact readSuccs_ldFold iv hx h
   · intro c iv' k xcl l v tr extra xr c' hc' h
@@ -100,6 +117,8 @@ theorem runTree_ldFold {σ : Type} (tree : EvTree σ) (c : Ctx) (s : σ) (c' : C
     unfold rmwPost; split
     · unfold LdFold at *; simp only [View] at *; omega
     · exact h
+  · intro c k pr dl vals v c' hc' h
+    exact devSuccs_ldFold tid iv hc' h
 
 end Inv
 

@@ -100,6 +100,26 @@ theorem int_tgt {ρ : Nat → Nat} {η : TEnv} {σs : List Ty} {cx : Cx} {env : 
 
 #print axioms int_tgt
 
+/-- An unsigned `w`-bit cell is one access unit. -/
+theorem fix_accs1 (w : Wd) : accs (Ty.fix false w) = some [.one] := by cases w <;> rfl
+
+/-- An unsigned `w`-bit cell is an RMW-able one-word leaf (`rmw_at`'s second case). -/
+theorem fix_rmwK (w : Wd) : accs (Ty.fix false w) = some [.one] ∧ Solid (Ty.fix false w) ∧
+    tb 0 (Ty.fix false w) = true ∧ Ty.affine (Ty.fix false w) = false :=
+  ⟨fix_accs1 w, ⟨(fun _ _ h => by cases h), (fun _ _ h => by cases h), (fun _ h => by cases h)⟩,
+    by first | rfl | simp [tb], by first | rfl | simp [Ty.affine, Ty.affineIn]⟩
+
+/-- `int_tgt` for an unsigned `w`-bit cell. -/
+theorem fix_tgt {ρ : Nat → Nat} {η : TEnv} {σs : List Ty} {cx : Cx} {env : Env} {a : At} {t : Ty}
+    {μ : Mode} {w : Wd} {rt : Ty} {pw : Word} {b : Address} (hvars : VarsOK ρ η σs cx.vars env)
+    (hp : cx.peek a = .ok t) (ht : t = .ptr μ (.fix false w) ∨ t = .loc μ (.fix false w))
+    (hea : evalAt env a = some (rt, [pw])) (hb : addrOf pw = some b) :
+    ∃ c, η.sto b.label = some c ∧ AtOff c.ty b.offset (.fix false w) := by
+  obtain ⟨c, U, hsto, hat, hFd, -⟩ := ptr_targetI hvars hp ht hea hb
+  rw [show cl ρ η.wit 0 0 (Ty.fix false w) = Ty.fix false w from rfl] at hFd
+  rw [Fd_nonmu hFd (fun _ h => by cases h)] at hat
+  exact ⟨c, hsto, hat⟩
+
 /-- Both words of a protocol pair are word units. -/
 theorem w2_wu {E : TEnv} {b : Address} {c : Cell} {r : Idx} {P : Proto2} (hsto : E.sto b.label = some c)
     (hat : AtOff c.ty b.offset (.word2 r P)) : ∀ j, j < 2 → WordUnit E (offs b j)
@@ -277,11 +297,16 @@ theorem units_cls {p : Prog} {g : G} {s : St} {ρ : Nat → Nat} {η : TEnv} {σ
         rcases cell_cases hcl with rfl | rfl
         · exact .inl ⟨x, rl, a, v, tok, e, _, hterm, .inl ⟨hp, hw⟩⟩
         · exact .inl ⟨x, rl, a, v, tok, e, _, hterm, .inr (.inl ⟨hp, hw⟩)⟩
+    | storeDev hp hw hcl =>
+        right
+        rcases cell_cases hcl with rfl | rfl
+        · exact .inl ⟨x, rl, a, v, tok, e, _, hterm, .inr (.inr (.inr (.inr (.inl ⟨hp, hw⟩))))⟩
+        · exact .inl ⟨x, rl, a, v, tok, e, _, hterm, .inr (.inr (.inr (.inr (.inr ⟨hp, hw⟩))))⟩
     | storeRgn hp hw hcl | storeCap hp hw hcl =>
         right
         rcases cell_cases hcl with rfl | rfl
         · exact .inl ⟨x, rl, a, v, tok, e, _, hterm, .inr (.inr (.inl ⟨_, hp, hw⟩))⟩
-        · exact .inl ⟨x, rl, a, v, tok, e, _, hterm, .inr (.inr (.inr ⟨_, hp, hw⟩))⟩
+        · exact .inl ⟨x, rl, a, v, tok, e, _, hterm, .inr (.inr (.inr (.inl ⟨_, hp, hw⟩)))⟩
     | storeWordGive hp hw | storeWordKeep hp hw | storeWordHand hp hw =>
         obtain ⟨μ, ht⟩ := wordOf_cases hw
         simp only at ht
@@ -358,6 +383,14 @@ theorem fetch_cls {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
       all_goals
         obtain ⟨c, hsto, hat⟩ := int_tgt hi.2.1 hp (cell_cases hc0) hea hb
         have h := rmw_at (E := CE η) hsto hat rfl (.inl rfl) 0 (by rw [nWords_one]; omega)
+        rw [TermStep.offs_zero] at h
+        exact .inr h
+  | fetchFix hp _ hc =>
+      rcases hc with hc0 | ⟨r, hc0, -⟩
+      all_goals
+        obtain ⟨c, hsto, hat⟩ := fix_tgt hi.2.1 hp (cell_cases hc0) hea hb
+        have h := rmw_at (E := CE η) hsto hat (fix_accs1 _) (.inr (.inl (fix_rmwK _))) 0
+          (by rw [nWords_one]; omega)
         rw [TermStep.offs_zero] at h
         exact .inr h
   | fetchEpoch hp hw hep =>

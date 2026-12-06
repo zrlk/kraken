@@ -8,7 +8,7 @@ import Spike.Test.Cert.A64Ret0Cert
 Sanity and refutation checks of the closed AArch64 theorem
 (`Spike/Lib/LowerA64/Correct.lean`) at `ret0`'s generated certificate:
 
-- **The source is not trivial**: `prog_src` under `srcP1 arch` reaches the
+- **The source is not trivial**: `prog_src` under `srcP1 arch (labelBase prog_src)` reaches the
   trace `[exit 42]` (`src_reach_exit42`, kernel-checked), so the `sim`
   clause of the conclusion constrains the target's observable trace.
 - **The premises are decided**: `prog_accepted` and `prog_placeOK` are
@@ -48,9 +48,15 @@ theorem prog_src_eq : SccCertificate.prog_src = [mainD] := rfl
 /-- The source start's thread. -/
 def th0 : TermRun.TTh := { term := .tail "main" [] (.var "a") [], env := [("a", .unit, [])] }
 
+/-- `ret0`'s label base (`labelBase`, the base its start is stated at). -/
+abbrev b0 : Nat := SrcSem.labelBase SccCertificate.prog_src
+
+/-- The start at `ret0`'s label base. -/
+def s0 : TermRun.Cfg := { SrcSem.mainStart with lbase := b0 }
+
 /-- The configuration where `main` has returned `42`. -/
 def sEnd : TermRun.Cfg :=
-  { ({ SrcSem.mainStart with cap := 1 } : TermRun.Cfg) with
+  { s0 with
     ths := #[{ th0 with term := .ret (.var "y"), env := exitEnv (mainEnv mainD) }] }
 
 theorem mainExit_sEnd : SrcSem.mainExit sEnd = [.exit 42] := by decide
@@ -58,13 +64,13 @@ theorem mainExit_sEnd : SrcSem.mainExit sEnd = [.exit 42] := by decide
 /-- **`ret0`'s source reaches the exit `42`** under the theorem's source
 parameters, for every memory model. -/
 theorem src_reach_exit42 (arch : WeakMem.Arch) :
-    (SrcSem.source (srcP1 arch) SccCertificate.prog_src).Reach [.exit 42] sEnd := by
-  refine ⟨{ SrcSem.mainStart with cap := 1 }, rfl, ?_⟩
+    (SrcSem.source (srcP1 arch b0) SccCertificate.prog_src).Reach [.exit 42] sEnd := by
+  refine ⟨s0, rfl, ?_⟩
   have h := (start_run (p := SccCertificate.prog_src) (d := mainD) rfl rfl).run_source
-    (P := srcP1 arch) (.none (srcP1_hooks arch)) (s := { SrcSem.mainStart with cap := 1 }) (th := th0)
+    (P := srcP1 arch b0) (.none (srcP1_hooks arch b0)) (s := s0) (th := th0)
     rfl rfl rfl rfl rfl rfl (fun _ h => by cases h) (fun _ h => by rw [srcP1_hooks] at h; cases h)
-  have e : ({ ({ SrcSem.mainStart with cap := 1 } : TermRun.Cfg) with
-      ths := ({ SrcSem.mainStart with cap := 1 } : TermRun.Cfg).ths.set! 0
+  have e : ({ s0 with
+      ths := s0.ths.set! 0
         { th0 with term := .ret (.var "y"), env := exitEnv (mainEnv mainD) } } : TermRun.Cfg) = sEnd := rfl
   rw [e, mainExit_sEnd] at h
   exact h
@@ -82,7 +88,7 @@ example : SrcSem.mainExit sEnd ≠ [.exit 1] := by decide
 example (B : Budget) (arch : WeakMem.Arch)
     (hpa : Scc.Cert.Link.A64.parsesTo SccCertificate.asm SccCertificate.out.prog SccCertificate.out.secs = true) :=
   Spike.Lib.LowerA64.a64_scc_correctE_text_closed (cfg := SccCertificate.config)
-    (pcfg := SccCertificate.placeCfg) (B := B) (arch := arch) SccCertificate.prog_accepted
+    (pcfg := SccCertificate.placeCfg) (B := B) (arch := arch) (lbs := b0) SccCertificate.prog_accepted
     SccCertificate.prog_placeOK hpa
 
 /-! ## The layout is the model link -/

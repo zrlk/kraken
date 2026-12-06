@@ -1,0 +1,1 @@
+reject_devunidx.w:3:1: error: an unindexed device register type (`Reg[w, acc]`, `Blk[n, w, acc]`; write the device-indexed `Reg[d, w, acc]`, `Blk[d, n, w, acc]`) is not in the accepted fragment (in the signature of 'peek')

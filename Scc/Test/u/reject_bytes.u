@@ -1,0 +1,5 @@
+-- A byte list with an entry out of range: the literal pass refuses it at the
+-- entry, as a parse error.
+def main(me : ThreadId) : Int =
+  let s = bytes [0x63, 0x17c]
+  ret 0

@@ -29,6 +29,8 @@ import Spike.Lib.X64HelloRefAbT
 import Spike.Lib.X64HelloStart
 import Spike.Lib.X64WakeRefNoWr
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.RefO
 
 open CoreLang CoreTerm
@@ -75,7 +77,7 @@ theorem exit_offH : ∀ a, (Spike.Lib.X64.PhRec.μ L).site .take = some a →
 omit hp hlo hlab in
 /-- **`TOblH`'s region under `PreH`**: `OK`, with offsets `[-24, 16]`. -/
 theorem callee_ofPreH {lbl : Lbl} {l : WeakMem.AllocLabel} {ws : List TermRun.Word} {R : Region} {cP : Ctl}
-    {sl : BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64} {cA me : BitVec 64} (h : PreH L lbl l ws R cP sl cA me) :
+    {sl : BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64} {cA me : BitVec 64} (h : PreH lbs L lbl l ws R cP sl cA me) :
     (R.callee (-136 - 8) (-24) 16).OK ∧ (R.callee (-136 - 8) (-24) 16).lo ≤ -24 ∧
       16 ≤ (R.callee (-136 - 8) (-24) 16).hi := by
   obtain ⟨-, -, -, -, hR, -, hlo', hhi, -⟩ := h
@@ -98,7 +100,7 @@ variable (lbl : Lbl) (l : WeakMem.AllocLabel) (ws : List TermRun.Word)
 
 include hp hlo hlab in
 /-- **`AgH`**: `ownGH` agrees with `own2bH` along the path (`abAgree2bH` at `abPTH`). -/
-theorem refAgH : AgH L lbl l ws := by
+theorem refAgH : AgH lbs L lbl l ws := by
   intro R m0 cP sl cA me m1 σC c0 hpre _
   obtain ⟨hR', hlo', hhi'⟩ := callee_ofPreH hpre
   have h := Spike.Lib.X64.HelloPh.abAgree2bH (a := Spike.Lib.X64.Rt.Reserve.ntA L.lab) hlab
@@ -110,7 +112,7 @@ theorem refAgH : AgH L lbl l ws := by
 
 include hp hlo hlab in
 /-- **`AbWH`**: the path's states in `scc_rt_abort`'s code (`TPathW.ofAbPT` at `abPTH`). -/
-theorem refAbWH : AbWH L lbl l ws := by
+theorem refAbWH : AbWH lbs L lbl l ws := by
   intro R m0 cP sl cA me m1 σC c0 hpre _
   obtain ⟨hR', hlo', hhi'⟩ := callee_ofPreH hpre
   rw [raT_x27H hlab]
@@ -118,7 +120,7 @@ theorem refAbWH : AbWH L lbl l ws := by
 
 include hp hlo hlab in
 /-- **`AbStH`**: the write abort's phase kept along the path (`tpathW_abH` at `instOk2bPH`, `abortPhTH`). -/
-theorem refAbStH (hΛ : L.Λ.abortLbl = Scc.Cert.Link.abortName) : AbStH L lbl l ws := by
+theorem refAbStH (hΛ : L.Λ.abortLbl = Scc.Cert.Link.abortName) : AbStH lbs L lbl l ws := by
   intro R m0 cP sl cA me m1 σC c0 hpre _
   obtain ⟨hR', hlo', hhi'⟩ := callee_ofPreH hpre
   exact Spike.Lib.X64.HelloWf.tpathW_abH
@@ -181,7 +183,7 @@ theorem tpathW_hNH {R : Region} {F : MachineData → Prop} {c0 : Ctl} {ra : BitV
 
 include hp hlo hlab in
 /-- **`NoWrH`**: no write to the arena or the counter along the path (`tpathW_hNH`). -/
-theorem refNoWrH (ar : Arena) (lsize : Lsize) (Ctx : FragS isa) : NoWrH L lbl l ws ar lsize Ctx := by
+theorem refNoWrH (ar : Arena) (lsize : Lsize) (Ctx : FragS isa) : NoWrH lbs L lbl l ws ar lsize Ctx := by
   intro R m0 cP sl cA me m1 σC c0 hpre _
   obtain ⟨hR', hlo', hhi'⟩ := callee_ofPreH hpre
   exact tpathW_hNH hp hlo hlab (Spike.Lib.X64.Rt.Reserve.ntA L.lab) hR' hlo' hhi'

@@ -36,6 +36,8 @@ theorem writesOnly_map {Sok : Loc → Val → Prop} {σ τ : Type} (f : σ → �
   | load _ _ _ _ _ => exact h.elim
   | store _ _ _ _ _ ih => exact ⟨h.1, fun b => ih b (h.2 b)⟩
   | rmw _ _ _ _ _ _ => exact h.elim
+  | devRead => exact h.elim
+  | devWrite => exact h.elim
 
 theorem multiWriteS_map {Lok : Prop} {Sok : Loc → Val → Prop} {Rok : RmwKind → Prop} {D : Prop} {σ τ : Type}
     (f : σ → τ) (t : EvTree σ) (h : MultiWriteS Lok Sok Rok D t) : MultiWriteS Lok Sok Rok D (t.map f) := by
@@ -47,6 +49,8 @@ theorem multiWriteS_map {Lok : Prop} {Sok : Loc → Val → Prop} {Rok : RmwKind
   | load _ _ _ _ ih => exact ⟨h.1, fun v => ih v (h.2 v)⟩
   | store _ _ _ _ _ _ => exact ⟨h.1, fun b => writesOnly_map f _ (h.2 b)⟩
   | rmw _ _ _ _ _ _ => exact ⟨h.1, fun v => (accessFree_map f _).mpr (h.2 v)⟩
+  | devRead => exact h.elim
+  | devWrite => exact h.elim
 
 theorem phase3Shape_map {A : Arch} {σ τ : Type} (f : σ → τ) {t : EvTree σ} (h : Phase3Shape A t) :
     Phase3Shape A (t.map f) :=

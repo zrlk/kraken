@@ -1,6 +1,6 @@
 import WeakCore.TermLiveCert
 import WeakCore.TermLive
-/-! # TermLiveCertGen — the untrusted certificate generator (item 38 v1)
+/-! # TermLiveCertGen — the untrusted certificate generator
 
 Breadth-first over `movesPF` (POR off, promise-free), configurations identified by `cfgKey` (derived `BEq`/`Hashable`;
 nothing here is trusted: `TermLiveCert.check` re-derives everything). Ranks are `TermLive.sccs` numbers of the quiet

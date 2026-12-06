@@ -76,11 +76,11 @@ def rooted : List (Kind × Nat × List (Loc × Tag)) :=
    (.blockEntry, 4786, [(.reg 7, .heap), (.reg 8, .heap)]),
    (.blockEntry, 4790, [(.reg 7, .heap), (.reg 8, .heap)]),
    (.blockEntry, 4833, [(.slot (-8), .heap)]),
-   (.call, 4950, [(.slot (-8), .heap)])]
+   (.call, 4950, [(.slot (-8), .heap), (.slot (-40), .heap)])]
 
 -- Every grow stub's call of `scc_rt_morestack` has a call map, keyed at its return address (above:
--- the save word `-8(%rbp)` of a heap parameter in `%rdi` live on entry; an empty map for a stub
--- without one).
+-- the save words `-8(%rbp)` and `-40(%rbp)` of the heap parameters in `%rdi` and `%r8` (every
+-- heap parameter, live on entry or not); an empty map for a stub without one).
 #guard (match (do
     let items ← itemsOf emittedLit.1 sizes
     pure (loweredLit.1.funcs.filterMap fun f =>

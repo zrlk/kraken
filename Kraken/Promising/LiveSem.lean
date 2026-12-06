@@ -219,7 +219,7 @@ theorem size_eq : ∀ j, (tr.cfg j).threads.size = (tr.cfg 0).threads.size
 
 theorem step_prefix (i : Nat) : (tr.cfg i).mem.Prefix (tr.cfg (i + 1)).mem := by
   rcases tr.step i with ⟨tid, ⟨t, outs, oc, ht, hs, ho, -, he⟩ | ⟨t, w, ht, -, -, he⟩⟩ | ⟨-, he⟩
-  · rw [he]; exact (stepOne_dord _ hs ho).2.2.1
+  · rw [he]; exact Memory.Prefix.stepOne hs ho
   · rw [he]; exact Memory.Prefix.append _ _
   · rw [he]; exact Memory.Prefix.refl _
 
@@ -369,7 +369,7 @@ theorem weakFairInstrSem_of_weakFairSem {A : Arch} {fuel B : Nat} (tr : TraceSem
 /-- **A certifiable thread has no dead promise**: every outstanding promise
 lies above the thread's `coh` of its location (`stepOne_dord`: `coh` only
 grows, and fulfilment needs the promise above it). -/
-theorem coh_lt_of_certOkN {A : Arch} {tid n : Nat} {t : Thread I} {mem : Memory}
+theorem coh_lt_of_certOkN {A : Arch} [I.NoDev] {tid n : Nat} {t : Thread I} {mem : Memory}
     (hc : CertOkN A tid t mem n) {ts : Time} {w : Msg} (hts : ts ∈ t.prom) (hw : mem.get? ts = some w) :
     t.views.getCoh w.loc < ts := by
   obtain ⟨t', mem', h, hp⟩ := hc

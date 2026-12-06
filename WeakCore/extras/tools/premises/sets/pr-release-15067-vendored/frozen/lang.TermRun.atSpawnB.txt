@@ -1,0 +1,13 @@
+CoreLang.Ty : Type
+CoreTerm.At : Type
+CoreTerm.Expr : Type
+CoreTerm.Trusted : Type
+TermRun.TTh : Type
+TermRun.TTh.promises : TermRun.TTh → List WeakMem.Ts
+TermRun.TTh.term : TermRun.TTh → CoreTerm.Expr
+TermRun.atSpawnB : TermRun.TTh → Bool
+  := fun th =>
+  match th.term with
+  | CoreTerm.Expr.let_ x (CoreTerm.Op.tcall t f is a T ts) e => th.promises.isEmpty
+  | x => false
+WeakMem.Ts : Type

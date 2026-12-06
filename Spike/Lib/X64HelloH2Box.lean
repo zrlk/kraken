@@ -21,6 +21,8 @@ refusal (`TakeCKS a Cl`):
 import Spike.Lib.X64HelloH2Inv
 import Spike.Lib.X64WakeBoxW
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloH2Box
 
 open CoreLang CoreTerm
@@ -69,7 +71,7 @@ local notation "S2" => fun (l : WeakMem.AllocLabel) (n : Nat) (l' : WeakMem.Allo
 set_option hygiene false in
 /-- The level and its facts. -/
 local notation "WX" => fun (l : WeakMem.AllocLabel) (b n : Nat) (l' : WeakMem.AllocLabel) (b' n' : Nat) =>
-  fun s c fs => W2 l b n l' b' n' s c fs ∧ X2H L a endPc ((L2) l b l' b') ((S2) l n l' n') s c fs
+  fun s c fs => W2 l b n l' b' n' s c fs ∧ X2H lbs L a endPc ((L2) l b l' b') ((S2) l n l' n') s c fs
 
 /-- **`Box ⊆ inv2H`** (`HelloH2Inv.h2Stmt_of`'s `hB`; wake's `hB_box`): the box's states run inside `W2 ∧ X2H`
 to `CP` (`hmid`), the refusal (`cloneSegH`, `CP`'s states inside `W2 ∧ X2H` at `Cl` off the take pc, `hCP`) to
@@ -82,7 +84,7 @@ theorem hB2_of {l : WeakMem.AllocLabel} {b n : Nat} {l' : WeakMem.AllocLabel} {b
       ∃ c' fs', FrameRun helloSrc (c, fs) (c', fs') ∧ Ref l b n l' b' n' (abi.ret s r) c' fs')
     (hseg : SegWS ((WX) l b n l' b' n') (TakeCKS a Cl) helloSrc ((L2) l b l' b') (ms2 l b n l' b' n')
       (Ref l b n l' b' n') (fun _ _ _ => False)) :
-    ∀ s c, Box l b n l' b' n' s c → inv2H W2 (TakeCKS a Cl) ms2 L a endPc L0 ls0 l b n l' b' n' s c [] :=
+    ∀ s c, Box l b n l' b' n' s c → inv2H lbs W2 (TakeCKS a Cl) ms2 L a endPc L0 ls0 l b n l' b' n' s c [] :=
   fun s c hB => Spike.Lib.X64HelloH2Inv.inv2H_of_segWS (hmid.seq ((cloneSegH (fun s c fs h => (hCP s c fs h).1)
     (fun s c fs h => (hCP s c fs h).2.1) (fun s c fs h => (hCP s c fs h).2.2) hret).seq hseg)) s c [] ⟨hB, rfl⟩
 
@@ -103,7 +105,7 @@ theorem h2Stmt_box (ar : Arena)
       Spike.Lib.X64ConsumerA.upd L0 l b l' = none → AllocLand ar.heap ar.cells b' n' →
       SegWS ((WX) l b n l' b' n') (TakeCKS a Cl) helloSrc ((L2) l b l' b') (ms2 l b n l' b' n')
         (Ref l b n l' b' n') (fun _ _ _ => False)) :
-    H2StmtH W2 (TakeCKS a Cl) ar L0 ms2 L endPc Box (inv2H W2 (TakeCKS a Cl) ms2 L a endPc L0 ls0) :=
+    H2StmtH lbs W2 (TakeCKS a Cl) ar L0 ms2 L endPc Box (inv2H lbs W2 (TakeCKS a Cl) ms2 L a endPc L0 ls0) :=
   Spike.Lib.X64HelloH2Inv.h2Stmt_of W2 (TakeCKS a Cl) ms2 L a endPc L0 ls0 ar Box
     fun l b n l' b' n' hl hb hl' hb' => hB2_of (hmid l b n l' b' n' hl hb hl' hb')
       (hCP l b n l' b' n' hl hb hl' hb') (hret l b n l' b' n' hl hb hl' hb') (hseg l b n l' b' n' hl hb hl' hb')

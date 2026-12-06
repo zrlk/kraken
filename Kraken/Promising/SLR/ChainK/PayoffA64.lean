@@ -78,7 +78,7 @@ variable {I : ISA} [I.LawfulState]
 
 /-- **`ticket_counter_core` over `ReachableK`** (the K-world chain payoff;
 `ticket_counter_coreK` at `fuel := 0`). -/
-theorem ticket_counter_core_reachK (A : Arch)
+theorem ticket_counter_core_reachK [I.NoDev] (A : Arch)
     (N : Nat) (x o c : BitVec 64) (hxo : Decls.overlaps x 4 o 4 = false) (hxc : Decls.overlaps x 4 c 4 = false)
     (hoc : Decls.overlaps o 4 c 4 = false) (hN32 : N + 1 < 2 ^ 32)
     {states : List I.State} {initMem : List (Loc × Val)} (hN : states.length = N)

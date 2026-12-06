@@ -21,6 +21,8 @@ import Spike.Lib.WakeTcbArea
 import Spike.Lib.A64WakeWcSp4
 import Spike.Lib.PlaceWRt
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeSpawnWQ
 
 open CoreLang CoreTerm
@@ -57,7 +59,7 @@ theorem spawn_workerPostQ {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK
       ⟨Spike.Lib.WakeGOf2.lim2A (RuntimeLayout.ofPlaceW hpl i), 8⟩ = 0)
     {q : TcbGG} (hq : Q2 q)
     {r0 : Range} {X : State → Prop} {lbl : WeakMem.AllocLabel → Option Nat} {t : Cfg} {s : TermRun.Cfg}
-    (h : WakePreA.ClonePre pfxM (RuntimeLayout.ofPlaceW hpl i).Λ r0 (r1Of (RuntimeLayout.ofPlaceW hpl i).lab)
+    (h : WakePreA.ClonePre lbs pfxM (RuntimeLayout.ofPlaceW hpl i).Λ r0 (r1Of (RuntimeLayout.ofPlaceW hpl i).lab)
       X lbl t s)
     (hX : ∀ st, X st → st.exe = exe ∧ st.endPc = endPc ∧ st.decls = {})
     /- (the segment's end `wcNS`) the clone's `svc`, `x3` the TCB -/
@@ -71,7 +73,7 @@ theorem spawn_workerPostQ {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK
         /- (`SpawnPre.inv1.mem`; `newLoc_in`) -/
         MemRelP (RuntimeLayout.ofPlaceW hpl i).Λ lbl lsize ts tm sm tp tq sp → 0 < lsize l → 0 < S →
         /- the spawned source thread at `kidC` with `c`'s word and main's id -/
-        s1.term = wkTail → s1.env = [("a", Ty, [w1, w2])] → w1.val = .loc ⟨l, 0⟩ 0 → w2.val = mainTidW →
+        s1.term = wkTail → s1.env = [("a", Ty, [w1, w2])] → w1.val = .loc ⟨l, 0⟩ 0 → w2.val = mainTidW lbs →
         /- main's permit word and the second TCB's `+ 24` word in the child's frame -/
         (∀ th : Thread isaLSE2, t.1.threads = #[th] →
           StOk (wakeMs hpl i (recW T S lbl lsize l pT w1))

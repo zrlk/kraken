@@ -1,0 +1,3 @@
+Scc/Test/u/iface/n2_mismatch.u:5:5: in main: tail call succ: argument type mismatch
+5 | def main(u : Unit) : Int =
+  |     ^~~~

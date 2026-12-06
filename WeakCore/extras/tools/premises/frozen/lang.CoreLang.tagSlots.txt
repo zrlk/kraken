@@ -1,0 +1,2 @@
+CoreLang.tagSlots : Nat
+  := 8

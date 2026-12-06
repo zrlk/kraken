@@ -1,0 +1,170 @@
+-- AES-128-CMAC (RFC 4493) and the BIP-CMAC-128 MIC of IEEE 802.11 management frame protection,
+-- over the AES context of Aes.u (an own buffer of 768 slots; see there).
+--
+--   cmacKey{k, n}(c, kv, key, kl) -> (c, key)
+--       round keys of key[0..16) (own; returned); subkeys K1 at c[720..736), K2 at c[736..752).
+--   cmacP{n, k}(c, kv, m, ml, off, len) -> c
+--       c[688..704) := AES-CMAC(K, m[off..off+len)) (m published).
+--   bipCheck{n, k}(c, kv, f, fl) -> (c, code)
+--       f[0..fl) a received management frame (24-byte header, no HT Control) ending in an MMIE
+--       (element 76, length 16: key id 2 bytes, IPN 6 bytes little-endian, MIC 8 bytes); the
+--       context keyed with the IGTK.  code 0 the MIC agrees; 1 it does not; 2 malformed (fl < 42
+--       or no MMIE at f[fl-18..fl)).  The IPN replay check is the caller's.
+--   bipSet{n, k}(c, kv, f, fl) -> (c, code)
+--       writes the MIC into f[fl-8..fl); code 0, or 2 as above.
+--
+-- The BIP MIC is the first 8 bytes of AES-CMAC(IGTK, AAD | body) where AAD = the frame control
+-- field with Retry, Power Management and More Data cleared, then A1, A2, A3; and the body is the
+-- frame after the 24-byte header with the MIC field read as zeros (and, for a beacon, the 8-byte
+-- timestamp read as zeros, as in beacon protection).  Sources: RFC 4493 (AES-CMAC: subkey
+-- generation and MAC generation) and IEEE Std 802.11 (the BIP clause: the AAD with the masked
+-- frame control bits, the MMIE and the MIC; beacon protection for the timestamp rule).
+--
+-- Branches and indices depend only on lengths, offsets and (for the beacon rule) the frame
+-- control byte, never on key bytes or message bytes; the AES S-box lookups do (see Aes.u).
+
+import Bytes
+import OBytes
+import Aes
+
+-- c[d + j] := (c[s + j] << 1) | (c[s + j + 1] >> 7) for s + j < e.
+def cmacShl{k}(a : {Loc own Array[k] U8 | ini >= k} * Int[k] * Int * Int * Int) : {Loc own Array[k] U8 | ini >= k} =
+  let (c, kv, s, d, e) = a
+  if s = e then
+    ret c
+  else
+    let (c1, x) = getO{k}(c, kv, s)
+    let (c2, y) = getO{k}(c1, kv, (s + 1))
+    let c3 = putO{k}(c2, kv, d, (fop or (fop shl x (cvt U8 1)) (fop shr y (cvt U8 7))))
+    tail cmacShl{k}(c3, kv, (s + 1), (d + 1), e)
+
+-- c[d..d+16) := c[s..s+16) times x in GF(2^128) (RFC 4493 section 2.3).
+def cmacDbl{k}(a : {Loc own Array[k] U8 | ini >= k} * Int[k] * Int * Int) : {Loc own Array[k] U8 | ini >= k} =
+  let (c, kv, s, d) = a
+  let (c1, x0) = getO{k}(c, kv, s)
+  let c2 = cmacShl{k}(c1, kv, s, d, (s + 15))
+  let (c3, y) = getO{k}(c2, kv, (s + 15))
+  tail putO{k}(c3, kv, (d + 15), (fop xor (fop shl y (cvt U8 1)) (fop and (cvt U8 135) (fop sub (cvt U8 0) (fop shr x0 (cvt U8 7))))))
+
+def cmacKey{k, n}(a : {Loc own Array[k] U8 | ini >= k} * Int[k] * {Loc own Array[n] U8 | ini >= n} * Int[n]) : {Loc own Array[k] U8 | ini >= k} * {Loc own Array[n] U8 | ini >= n} =
+  let (c, kv, key, kl) = a
+  let (c1, key1) = aesKey{k, n}(c, kv, key, kl)
+  let c2 = aesEnc{k}((aesFill{k}(c1, kv, 688, 704, (cvt U8 0))), kv)
+  let c3 = cmacDbl{k}((cmacDbl{k}(c2, kv, 688, 720)), kv, 720, 736)
+  ret ((aesFill{k}(c3, kv, 688, 704, (cvt U8 0))), key1)
+
+-- Byte q of the BIP view of the frame f (len = fl - 4 bytes: 20 of AAD, then the body).
+def bipByte{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int) : U8 =
+  let (f, fl, len, q) = a
+  if (fcmp lt (cvt U64 q) (cvt U64 20)) = 1 then
+    if q = 1 then
+      ret (fop and (getB{n}(f, fl, 1)) (cvt U8 199))
+    else if q = 0 then
+      tail getB{n}(f, fl, 0)
+    else
+      tail getB{n}(f, fl, (q + 2))
+  else if (fcmp lt (cvt U64 (q + 8)) (cvt U64 len)) = 1 then
+    if (fcmp eq (getB{n}(f, fl, 0)) (cvt U8 128)) = 1 then
+      if (fcmp lt (cvt U64 q) (cvt U64 28)) = 1 then
+        ret (cvt U8 0)
+      else
+        tail getB{n}(f, fl, (q + 4))
+    else
+      tail getB{n}(f, fl, (q + 4))
+  else
+    ret (cvt U8 0)
+
+-- Byte q of the message: m[off + q] (mode 0) or byte q of the BIP view of m (mode 1).
+def cmacByte{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int * Int * Int) : U8 =
+  let (m, ml, off, len, mode, q) = a
+  if mode = 0 then
+    tail getB{n}(m, ml, (off + q))
+  else
+    tail bipByte{n}(m, ml, len, q)
+
+-- c[d..e) xor= message bytes q, q+1, ...
+def cmacXorM{n, k}(a : {Loc own Array[k] U8 | ini >= k} * Int[k] * {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int * Int * Int * Int * Int) : {Loc own Array[k] U8 | ini >= k} =
+  let (c, kv, m, ml, off, len, mode, q, d, e) = a
+  if d = e then
+    ret c
+  else
+    let (c1, y) = getO{k}(c, kv, d)
+    let c2 = putO{k}(c1, kv, d, (fop xor y (cmacByte{n}(m, ml, off, len, mode, q))))
+    tail cmacXorM{n, k}(c2, kv, m, ml, off, len, mode, (q + 1), (d + 1), e)
+
+-- The CBC chain from message byte q on (RFC 4493 section 2.4): whole blocks while more than 16
+-- bytes remain, then the last block xor K1 when complete, else padded (10*) xor K2.
+def cmacL{n, k}(a : {Loc own Array[k] U8 | ini >= k} * Int[k] * {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int * Int * Int) : {Loc own Array[k] U8 | ini >= k} =
+  let (c, kv, m, ml, off, len, mode, q) = a
+  let rest = fop sub (cvt U64 len) (cvt U64 q)
+  if (fcmp lt (cvt U64 16) rest) = 1 then
+    let c1 = cmacXorM{n, k}(c, kv, m, ml, off, len, mode, q, 688, 704)
+    tail cmacL{n, k}((aesEnc{k}(c1, kv)), kv, m, ml, off, len, mode, (q + 16))
+  else if (fcmp eq rest (cvt U64 16)) = 1 then
+    let c1 = cmacXorM{n, k}(c, kv, m, ml, off, len, mode, q, 688, 704)
+    tail aesEnc{k}((aesXor{k}(c1, kv, 720, 688, 704)), kv)
+  else
+    let e = 688 + (toInt rest)
+    let c1 = cmacXorM{n, k}(c, kv, m, ml, off, len, mode, q, 688, e)
+    let (c2, y) = getO{k}(c1, kv, e)
+    let c3 = putO{k}(c2, kv, e, (fop xor y (cvt U8 128)))
+    tail aesEnc{k}((aesXor{k}(c3, kv, 736, 688, 704)), kv)
+
+def cmacM{n, k}(a : {Loc own Array[k] U8 | ini >= k} * Int[k] * {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int * Int) : {Loc own Array[k] U8 | ini >= k} =
+  let (c, kv, m, ml, off, len, mode) = a
+  tail cmacL{n, k}((aesFill{k}(c, kv, 688, 704, (cvt U8 0))), kv, m, ml, off, len, mode, 0)
+
+def cmacP{n, k}(a : {Loc own Array[k] U8 | ini >= k} * Int[k] * {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int) : {Loc own Array[k] U8 | ini >= k} =
+  let (c, kv, m, ml, off, len) = a
+  tail cmacM{n, k}(c, kv, m, ml, off, len, 0)
+
+-- 1 when f[0..fl) is long enough and ends in an MMIE.
+def bipShape{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n]) : Int =
+  let (f, fl) = a
+  if (fcmp lt (cvt U64 fl) (cvt U64 42)) = 1 then
+    ret 0
+  else if (fcmp eq (getB{n}(f, fl, (aesSub(fl, 18)))) (cvt U8 76)) = 0 then
+    ret 0
+  else if (fcmp eq (getB{n}(f, fl, (aesSub(fl, 17)))) (cvt U8 16)) = 0 then
+    ret 0
+  else
+    ret 1
+
+-- The or of c[p + j] xor f[q + j] over j < 696 - p.
+def bipAcc{n, k}(a : {Loc own Array[k] U8 | ini >= k} * Int[k] * Int * {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * U8) : {Loc own Array[k] U8 | ini >= k} * U8 =
+  let (c, kv, p, f, fl, q, acc) = a
+  if p = 696 then
+    ret (c, acc)
+  else
+    let (c1, x) = getO{k}(c, kv, p)
+    tail bipAcc{n, k}(c1, kv, (p + 1), f, fl, (q + 1), (fop or acc (fop xor x (getB{n}(f, fl, q)))))
+
+-- f[q + j] := c[p + j] for j < 696 - p.
+def bipPut{n, k}(a : {Loc own Array[k] U8 | ini >= k} * Int[k] * Int * {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int) : {Loc own Array[k] U8 | ini >= k} =
+  let (c, kv, p, f, fl, q) = a
+  if p = 696 then
+    ret c
+  else
+    let (c1, x) = getO{k}(c, kv, p)
+    let u = putB{n}(f, fl, q, x)
+    tail bipPut{n, k}(c1, kv, (p + 1), f, fl, (q + 1))
+
+def bipCheck{n, k}(a : {Loc own Array[k] U8 | ini >= k} * Int[k] * {Loc pub Array[n] U8 | ini >= n} * Int[n]) : {Loc own Array[k] U8 | ini >= k} * Int =
+  let (c, kv, f, fl) = a
+  if (bipShape{n}(f, fl)) = 0 then
+    ret (c, 2)
+  else
+    let c1 = cmacM{n, k}(c, kv, f, fl, 0, (aesSub(fl, 4)), 1)
+    let (c2, acc) = bipAcc{n, k}(c1, kv, 688, f, fl, (aesSub(fl, 8)), (cvt U8 0))
+    if (fcmp eq acc (cvt U8 0)) = 1 then
+      ret (c2, 0)
+    else
+      ret (c2, 1)
+
+def bipSet{n, k}(a : {Loc own Array[k] U8 | ini >= k} * Int[k] * {Loc pub Array[n] U8 | ini >= n} * Int[n]) : {Loc own Array[k] U8 | ini >= k} * Int =
+  let (c, kv, f, fl) = a
+  if (bipShape{n}(f, fl)) = 0 then
+    ret (c, 2)
+  else
+    let c1 = cmacM{n, k}(c, kv, f, fl, 0, (aesSub(fl, 4)), 1)
+    ret ((bipPut{n, k}(c1, kv, 688, f, fl, (aesSub(fl, 8)))), 0)

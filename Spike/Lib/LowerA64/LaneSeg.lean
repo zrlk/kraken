@@ -57,11 +57,12 @@ theorem CdOf.right {exe : _root_.Executable} {endPc pc : Int64} {a b : List Dire
 /-- **The items of a lane store's load**: the base's load into `x10`, the
 word load into `x9`, `x9`'s store into `d`. -/
 theorem inst_xchgLoad_inv {cx : FnCtx} {k : Nat} {d : Scc.IR.Reg} {a : Scc.IR.Addr} {ci : List Item}
-    (h : cx.inst k (xchgLoad d a) = .ok ci) :
+    (hdv : cx.devRegs.contains a.base = false) (h : cx.inst k (xchgLoad d a) = .ok ci) :
     ∃ lb ls, cx.getReg .X10 a.base = .ok lb ∧ cx.setReg d .X9 = .ok ls ∧
       ci = lb ++ ldrOff .W64 .X9 (xs .X10) a.disp ++ ls := by
   simp only [xchgLoad, FnCtx.inst] at h
   obtain ⟨lb, hb, h⟩ := bind_eq_ok h
+  simp only [hdv, Bool.false_eq_true, ↓reduceIte] at h
   obtain ⟨lp, hp, h⟩ := bind_eq_ok h
   cases ok_inj hp
   obtain ⟨ls, hs, h⟩ := bind_eq_ok h
@@ -160,7 +161,7 @@ represents `v`'s word, and `J'` holds of every state with those slots and
 theorem lane_segW {cx : FnCtx} (hf : FrameOk cx) (h1 : cx.frame ≤ 4095) (h16 : cx.frame % 16 = 0)
     (hF : FStable R F) (hR : R.OK) (hal : R.base.toNat % 16 = 0) (hlo : R.lo ≤ -(cx.frame : Int))
     (hhi : 0 ≤ R.hi) {k : Nat} {d : Scc.IR.Reg} {a : Scc.IR.Addr} {w : Scc.IR.Operand} {l1 l2 : List Item}
-    {off : Int} (hd : cx.slotOff d = .ok off)
+    {off : Int} (hd : cx.slotOff d = .ok off) (hdv : cx.devRegs.contains a.base = false)
     (hl1 : cx.inst k (xchgLoad d a) = .ok l1) (hl2 : cx.inst (k + 1) (xchgStore a w) = .ok l2) {pc : Int64}
     {Cd : Int64 → List Directive → Prop} (hCd : ∀ pc blk, Cd pc blk → CdOf exe endPc pc blk)
     (hC1 : Cd pc (directives l1)) (hC2 : Cd (pc + Int64.ofNat (4 * (directives l1).length)) (directives l2))
@@ -183,7 +184,7 @@ theorem lane_segW {cx : FnCtx} (hf : FrameOk cx) (h1 : cx.frame ≤ 4095) (h16 :
       (At exe endPc R F ⟨pc + Int64.ofNat (4 * ((directives l1).length + (directives l2).length)), oF cx, J'⟩) := by
   have hc1 := hCd _ _ hC1
   have hc2 := hCd _ _ hC2
-  obtain ⟨lb, ls, hb, hs, rfl⟩ := inst_xchgLoad_inv hl1
+  obtain ⟨lb, ls, hb, hs, rfl⟩ := inst_xchgLoad_inv hdv hl1
   obtain ⟨lv, lb', hv, hb', rfl⟩ := inst_xchgStore_inv hl2
   obtain ⟨preL, dL, adL, heL, hLd, hpL, haL⟩ := ldrOff_form .X9 (b := .X10) (by decide) a.disp
   obtain ⟨preS, dS, adS, heS, hSt, hpS, haS⟩ := strOff_form .X9 (b := .X10) (by decide) a.disp

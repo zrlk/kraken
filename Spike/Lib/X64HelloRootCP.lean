@@ -49,6 +49,8 @@ import Spike.Lib.X64HelloChildX1
 import Spike.Lib.X64HelloCPWords
 import Spike.Lib.X64HelloStackB
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloRootCP
 
 open CoreLang CoreTerm
@@ -100,7 +102,7 @@ set_option hygiene false in
 local notation "Ly" => LH hp i
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
 
 /-- **The two child stores' words are off both self words**: `pinA + 24` and `pinA + 168` miss `pinA + 8`'s and
 `pinA + 144`'s words. -/
@@ -136,7 +138,7 @@ fragment is in the third level, at the start's placement extended twice; `CloneI
 theorem r9_r8_ofR (hN : NodesA (Ly).Λ helloSrc μ Dd.rd Dd.G Dd.own Dd.ar (IH Dd) ab Cl)
     (hT : TakeSiteS helloSrc μ (IH Dd)) (hCl : ∀ s, Cl s → pcOf s = clonePcH (Ly))
     (h0 : H0StmtH W0 K Dd.L0 ms0 (Ly) Start Dd.inv0) (h1 : H1StmtHF W1 K Dd.ar Dd.L0 ms1 (Ly) Rd Dd.inv1 fr)
-    (hinv2 : Dd.inv2 = inv2H W2 K ms2 (Ly) a (Ly).endPc Dd.L0 ls0) (hL0 : Dd.L0 = LB)
+    (hinv2 : Dd.inv2 = inv2H lbs W2 K ms2 (Ly) a (Ly).endPc Dd.L0 ls0) (hL0 : Dd.L0 = LB)
     {lbl : Lbl} {lsize : Lsize} {th : Thread isa} {s : TermRun.Cfg} {stack tls : Nat}
     (hFr : Spike.Lib.X64HelloHPre.FrH Dd lbl lsize th s) (hsys : Scc.Sem.X64.abi.atSys th.st = true)
     (hcall : callOf Scc.Sem.X64.abi th = some (.clone stack tls)) :
@@ -149,12 +151,12 @@ theorem r9_r8_ofR (hN : NodesA (Ly).Λ helloSrc μ Dd.rd Dd.G Dd.own Dd.ar (IH D
   · exact absurd hpc (h0.2.2 _ _ _ hi)
   · exact absurd hpc ((h1 l1 b1 n1 hl1 hb1).2.2 _ _ _ hi)
   rw [hinv2] at hi
-  refine ⟨?_, ((x2H_of hi).1 hpc).2.2.2.2.2.1⟩
-  obtain ⟨-, -, -, -, -, -, -, hmt, -⟩ := cloneInv2_of hi hpc
+  refine ⟨?_, ((x2H_of (lbs := lbs) hi).1 hpc).2.2.2.2.2.1⟩
+  obtain ⟨-, -, -, -, -, -, -, hmt, -⟩ := cloneInv2_of (lbs := lbs) hi hpc
   rw [hL0] at hl1 hl' hmt
-  have hme := Spike.Lib.X64.HelloPh.ChildRoot.meW_H hp i
-  have hne1 : mainTidLbl 2 ≠ l1 := fun h => by rw [← h, hme] at hl1; cases hl1
-  have hne' : mainTidLbl 2 ≠ l' := fun h => by
+  have hme := Spike.Lib.X64.HelloPh.ChildRoot.meW_H (lbs := lbs) hp i
+  have hne1 : mainTidLbl lbs ≠ l1 := fun h => by rw [← h, hme] at hl1; cases hl1
+  have hne' : mainTidLbl lbs ≠ l' := fun h => by
     rw [← h] at hl'
     simp only [Spike.Lib.X64ConsumerA.upd, hne1, ite_false, hme] at hl'
     cases hl'
@@ -165,9 +167,9 @@ end Frag
 
 section Root
 
-variable {arch : WeakMem.Arch} {R1 : Cfg → TermRun.Cfg → Prop} {cT : ιH hp i → Loc} {cS : ιH hp i → WeakMem.Address}
-  {pT : ιH hp i → Loc} {Pa : ιH hp i → Spike.Lib.Inv2Core.Inv2Params isa} {passT : State → Prop}
-  {M : Spike.Lib.X64WakeM0.MSide (ιH hp i)} {D : WSideH (ιH hp i)} {r0 r1 : ιH hp i → Range} {asm : Asm}
+variable {arch : WeakMem.Arch} {R1 : Cfg → TermRun.Cfg → Prop} {cT : ιH lbs hp i → Loc} {cS : ιH lbs hp i → WeakMem.Address}
+  {pT : ιH lbs hp i → Loc} {Pa : ιH lbs hp i → Spike.Lib.Inv2Core.Inv2Params isa} {passT : State → Prop}
+  {M : Spike.Lib.X64WakeM0.MSide (ιH lbs hp i)} {D : WSideH (ιH lbs hp i)} {r0 r1 : ιH lbs hp i → Range} {asm : Asm}
   {E : Entry} {μ : Marks} {Dd : ODataH} {ab : Option (State → Prop)} {Cl : State → Prop}
   {W0 : FragS isa} {K : State → State → Prop} {ms0 : List TermRun.Frame → MemSide isa}
   {Start : FragS isa} {W1 : WeakMem.AllocLabel → Nat → Nat → FragS isa}
@@ -184,24 +186,24 @@ theorem hCP_root (hpa : Scc.Sem.X64.cellsOf asm = some o.prog) (hhp : Scc.Sem.X6
     (hn3 : 208 ≤ nZ)
     /- layout fact (as wake's root): the second limit word starts at `0` -/
     (hinit2 : (m0Of (Ly).Λ o.prog o.secs).initVal ⟨lim2AH (Ly), 8⟩ = 0)
-    (hR1 : ∀ d s, R1 d s → R1OH arch (Ly).Λ μ Dd XH d s)
+    (hR1 : ∀ d s, R1 d s → R1OH arch (Ly).Λ μ Dd (XH lbs) d s)
     (hDcw : ∀ w, D.cw w = w.1.cwW) (hcS : ∀ w, cS w = w.1.cS) (hr1 : ∀ w, r1 w = r1Of (Ly).lab)
     (hL0 : Dd.L0 = LB)
     (hN : NodesA (Ly).Λ helloSrc μ Dd.rd Dd.G Dd.own Dd.ar (IH Dd) ab Cl) (hT : TakeSiteS helloSrc μ (IH Dd))
     (hCl : ∀ s, Cl s → pcOf s = clonePcH (Ly))
     (h0 : H0StmtH W0 K Dd.L0 ms0 (Ly) Start Dd.inv0) (h1 : H1StmtHF W1 K Dd.ar Dd.L0 ms1 (Ly) Rd Dd.inv1 fr)
-    (hinv2 : Dd.inv2 = inv2H W2 K ms2 (Ly) a (Ly).endPc Dd.L0 ls0) :
+    (hinv2 : Dd.inv2 = inv2H lbs W2 K ms2 (Ly) a (Ly).endPc Dd.L0 ls0) :
     ∀ d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ l,
-      SpawnPrem (helloQ arch R1 (ιH hp i) (SRH hp i) cT cS pT Pa (GH hp i (G0H hp i)) passT M D r0 r1) (Ly).Λ asm E 0
+      SpawnPrem (helloQ lbs arch R1 (ιH lbs hp i) (SRH lbs hp i) cT cS pT Pa (GH lbs hp i (G0H lbs hp i)) passT M D r0 r1) (Ly).Λ asm E 0
         d s th stack tls r →
       (helloS arch).Run s [] s' →
-      PreRH arch R1 (SRH hp i) cT cS pT Pa (GH hp i (G0H hp i)) passT M D r0 r1 (Ly).Λ w d th stack s s' s0 s1 lbl
+      PreRH lbs arch R1 (SRH lbs hp i) cT cS pT Pa (GH lbs hp i (G0H lbs hp i)) passT M D r0 r1 (Ly).Λ w d th stack s s' s0 s1 lbl
         lsize ts j own₀ l →
       Spike.Lib.X64HelloHPre.FrH Dd lbl lsize th s →
       ∀ (T : Ty) (w0 w1 w2 w4 : TermRun.Word), s1.env = [("a", T, [w0, w1, w2, w.1.cwW, w4])] →
-        w4.val = mainTidW → w0.val = .loc ⟨lBH, 0⟩ 0 → w1.val = .num 2 → w2.val = .num 13 →
-        ChildPrem (Ly).exe (endH hp i) (Ly).pfx (SRH hp i w).lbl
-          (fun _ => msWHX (Ly) (GH hp i (G0H hp i)) (SRH hp i) w)
+        w4.val = mainTidW lbs → w0.val = .loc ⟨lBH lbs, 0⟩ 0 → w1.val = .num 2 → w2.val = .num 13 →
+        ChildPrem (Ly).exe (endH hp i) (Ly).pfx (SRH lbs hp i w).lbl
+          (fun _ => msWHX (Ly) (GH lbs hp i (G0H lbs hp i)) (SRH lbs hp i) w)
           (DFrame (childR stack (-272)) (childAfter Scc.Sem.X64.abi d.2 0 th stack tls).st.st.1)
           ⟨th.st.st.1.regs.get64 .r12, th.st.st.1.regs.get64 .rbx, th.st.st.1.regs.get64 .r13,
             th.st.st.1.regs.get64 .r14, th.st.st.1.regs.get64 .r15, th.st.st.1.regs.get64 .r9⟩
@@ -209,7 +211,7 @@ theorem hCP_root (hpa : Scc.Sem.X64.cellsOf asm = some o.prog) (hhp : Scc.Sem.X6
   intro d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ l hP _ hR hFr T w0 w1 w2 w4 _ h4w h0w h1w h2w
   have ho : o.prog = SccCode.helloCells := Option.some.inj (hpa.symm.trans hhp)
   obtain ⟨h1R, -, -, hsys, -, -, h7, -⟩ := id hP
-  have hV : Spike.Lib.X64HelloVBuf.VBufR s := (hR1 _ _ h1R).2.2.2.2.2
+  have hV : Spike.Lib.X64HelloVBuf.VBufR lbs s := (hR1 _ _ h1R).2.2.2.2.2
   have hth := hR.pre.threads
   obtain ⟨X, hC⟩ := hR.clone
   have hlb := Spike.Lib.X64HelloSpawnR.lbl_clone hR
@@ -240,7 +242,7 @@ theorem hCP_root (hpa : Scc.Sem.X64.cellsOf asm = some o.prog) (hhp : Scc.Sem.X6
   have hv' := hv
   rw [hcw] at hv'
   -- the cell's placed address
-  obtain ⟨-, x, hx, hx15⟩ := hv'
+  obtain ⟨-, x, hx, hx15⟩ := Scc.Sem.RefRep.exact_iff.mp hv'
   rw [hR.hcS] at hx
   have hcA : lbl l = some x := by
     simp only [Scc.Sem.wordAddr, Option.map_eq_some_iff, Nat.mul_zero, Nat.add_zero] at hx
@@ -261,7 +263,7 @@ theorem hCP_root (hpa : Scc.Sem.X64.cellsOf asm = some o.prog) (hhp : Scc.Sem.X6
   have htlsB : BitVec.ofNat 64 tls = (Ly).pinA + 144#64 := Spike.Lib.X64HelloChildLimX.tls_tcbWH hp i htls
   obtain ⟨hS, htp4, hSx⟩ := Spike.Lib.X64HelloChildStW.childPrem_St hp i hm
     (Spike.Lib.X64.HelloPh.ChildRoot.hpin2_H hp i hz (by omega))
-    (G := GH hp i (G0H hp i) w) (fun a ha => Spike.Lib.X64.HelloPh.ChildRoot.hG_childH' hp i w.1.cT ha)
+    (G := GH lbs hp i (G0H lbs hp i) w) (fun a ha => Spike.Lib.X64.HelloPh.ChildRoot.hG_childH' hp i w.1.cT ha)
     hmeW htlsB (x := d.2) (tid := 0) (th := th) (lo := -272) hh0 hsub (by omega)
     (AbW := Spike.Lib.X64.WriteAb.Ab (_root_.Executable.labels (Ly).exe).label)
   have e9 : BitVec.ofNat 64 (th.st.st.1.regs.get64 .r9).toNat = th.st.st.1.regs.get64 .r9 := by simp
@@ -283,7 +285,7 @@ theorem hCP_root (hpa : Scc.Sem.X64.cellsOf asm = some o.prog) (hhp : Scc.Sem.X6
     hwm := h1w
     hm0 := by decide
     hwn := h2w
-    hsvc := Spike.Lib.X64HelloAssemblyI.hsvc_preRHX hp i ho (G0H hp i) hV hR h0w h2w
+    hsvc := Spike.Lib.X64HelloAssemblyI.hsvc_preRHX hp i ho (G0H lbs hp i) hV hR h0w h2w
     hdm := by
       show ∀ m : MachineData, _ → Mem.loadInt m.dmem (th.st.st.1.regs.get64 .r15) 8 = none
       rw [e15, ← htop]
@@ -301,7 +303,7 @@ theorem hCP_root (hpa : Scc.Sem.X64.cellsOf asm = some o.prog) (hhp : Scc.Sem.X6
     hSx := by
       rw [e168] at hSx ⊢
       exact stOk_msXW hSx (offTcb_childSt hp i (.inr rfl)).1 (offTcb_childSt hp i (.inr rfl)).2
-    habt := Spike.Lib.X64HelloAssemblyI.habt_I hp i (G0H hp i) w }
+    habt := Spike.Lib.X64HelloAssemblyI.habt_I hp i (G0H lbs hp i) w }
 
 end Root
 

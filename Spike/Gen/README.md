@@ -90,10 +90,10 @@ outside `Accepted0`, so they make no correctness claim:
 
 `hello.w` (copied to `Spike/Gen/hello.w`) and `wake.w` spawn; their
 `scc_rt_print` is the one every AArch64 program has (the write block led by
-`dmb ish`), so `hello_print` and `wake_print` are the trusted `printIn`:
+`dmb sy`), so `hello_print` and `wake_print` are the trusted `printIn`:
 
     Spike/Gen/regen_a64.sh hello A64Hello
 
-`Spike/Gen/drift.sh` runs all nine staleness checks (`ret0`, `hello1` and
-`call1` on both ISAs, `frame0` on x86-64, `hello` and `chain5` on AArch64) and exits
+`Spike/Gen/drift.sh` runs all twelve staleness checks (`ret0`, `hello1`, `hello`,
+`wake` and `call1` on both ISAs, `frame0` on x86-64, `chain5` on AArch64) and exits
 0 when every generated file matches scc's output, 1 otherwise.

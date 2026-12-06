@@ -1,0 +1,54 @@
+Promises.Knobs : Type
+Promises.Thread : Type
+Promises.Thread.promises : Promises.Thread → List WeakMem.Ts
+Promises.Thread.vs : Promises.Thread → WeakMem.VState
+Promises.stepStore : Promises.Knobs →
+  WeakMem.Arch →
+    WeakMem.Memory →
+      Promises.Thread →
+        WeakMem.Address → WeakMem.Expr → List WeakMem.Reg → Bool → List (WeakMem.Memory × Promises.Thread)
+Promises.stepStorePair : WeakMem.Memory →
+  List WeakMem.Ts →
+    Promises.Thread →
+      WeakMem.Address →
+        WeakMem.Expr → WeakMem.Expr → List WeakMem.Reg → Bool → WeakMem.Memory × List WeakMem.Ts × Promises.Thread
+TermRun.Acc : Type
+TermRun.St : Type
+TermRun.St.mem : TermRun.St → WeakMem.Memory
+TermRun.St.nalloc : TermRun.St → Nat
+TermRun.St.pairs : TermRun.St → List WeakMem.Ts
+TermRun.St.undefs : TermRun.St → Nat
+TermRun.Word : Type
+TermRun.dataE : WeakMem.Reg → TermRun.Word → WeakMem.Expr
+TermRun.mth : TermRun.St → TermRun.Word → TermRun.Word → TermRun.Word → Promises.Thread
+TermRun.offs : WeakMem.Address → Nat → WeakMem.Address
+TermRun.storeUnits : Promises.Knobs →
+  WeakMem.Arch →
+    TermRun.Word → WeakMem.Address → Bool → List TermRun.Acc → List TermRun.Word → Nat → TermRun.St → List TermRun.St
+  eq_def ∀ (k : Promises.Knobs) (arch : WeakMem.Arch) (pw : TermRun.Word) (a : WeakMem.Address) (rel : Bool)
+  (x : List TermRun.Acc) (x_1 : List TermRun.Word) (x_2 : Nat) (x_3 : TermRun.St),
+  TermRun.storeUnits k arch pw a rel x x_1 x_2 x_3 =
+    match x, x_1, x_2, x_3 with
+    | [], x, x_4, s => [s]
+    | TermRun.Acc.one :: us, w :: ws, i, s =>
+      List.flatMap
+        (fun x =>
+          match x with
+          | (mem', th) =>
+            TermRun.storeUnits k arch pw a rel us ws (i + 1)
+              { mem := mem', pairs := s.pairs, vs := th.vs, promises := th.promises, nalloc := s.nalloc,
+                undefs := s.undefs })
+        (Promises.stepStore k arch s.mem (TermRun.mth s pw w w) (TermRun.offs a i) (TermRun.dataE 1 w) [0] rel)
+    | TermRun.Acc.two :: us, w0 :: w1 :: ws, i, s =>
+      match
+        Promises.stepStorePair s.mem s.pairs (TermRun.mth s pw w0 w1) (TermRun.offs a i) (TermRun.dataE 1 w0)
+          (TermRun.dataE 2 w1) [0] rel with
+      | (mem', pairs', th) =>
+        TermRun.storeUnits k arch pw a rel us ws (i + 2)
+          { mem := mem', pairs := pairs', vs := th.vs, promises := th.promises, nalloc := s.nalloc, undefs := s.undefs }
+    | x, x_4, x_5, x_6 => []
+WeakMem.Address : Type
+WeakMem.Arch : Type
+WeakMem.Memory : Type
+WeakMem.Reg : Type
+WeakMem.Ts : Type

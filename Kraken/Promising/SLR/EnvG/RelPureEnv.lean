@@ -160,7 +160,7 @@ theorem relWrites_reach [I.LawfulState] {A : Arch} {fuel : Nat} {states : List I
 /-- **`final_of_relWrites` from a per-thread step property** (`relWrites_reach`):
 `Jinv st := ∃ tid, J tid st`, its reachability and the cell condition all
 come from `hstep` and `h0`. -/
-theorem final_of_relWritesJ [I.LawfulState] (A : Arch) (fuel : Nat) {states : List I.State}
+theorem final_of_relWritesJ [I.LawfulState] [I.NoDev] (A : Arch) (fuel : Nat) {states : List I.State}
     {initMem : List (Loc × Val)} {rF : Nat → Res} {g₀ : Ghost} {B : Config I → Res → Ghost → Prop}
     {Φ : Config I → Prop}
     (hH : ∀ c, Reachable A fuel (Config.init states initMem) c → c.NTFree A)

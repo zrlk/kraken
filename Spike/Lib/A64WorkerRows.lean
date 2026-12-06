@@ -139,8 +139,8 @@ theorem dmb_nd {n : ND} {k : FenceKind}
   · exact .inl ⟨j, hj.at he hn hdc hA hD⟩
   · exact .inr ⟨y, hy.at he hn hdc hA hD⟩
 
-/-- `dmb ish` parses to the full fence. -/
-example : parseAArch64("dmb ish") = [.instr ⟨.W64, .DMB .sy⟩] := by decide
+/-- `dmb sy` parses to the full fence. -/
+example : parseAArch64("dmb sy") = [.instr ⟨.W64, .DMB .sy⟩] := by decide
 
 /-- **`x8 = 93` decodes to the thread's `exit`.** -/
 theorem svcCall_exit {r : Reg64s} (h : r.X8.toNat = 93) : svcCall r = some .exit := by

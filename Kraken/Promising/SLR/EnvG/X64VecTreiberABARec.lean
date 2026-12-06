@@ -68,16 +68,16 @@ theorem NoW.le_of {m : Memory} {l : Loc} {tr hi t : Time} (hw : NoW m l tr hi) (
 
 /-- What `read?` says of a timestamp: `0`, or a message of the location. -/
 theorem read?_cases {m : Memory} {l : Loc} {t : Time} {v : Val} (h : m.read? l t = some v) :
-    (t = 0 ∧ v = m.initVal l) ∨ (t ≠ 0 ∧ ∃ tid, m.get? t = some ⟨l, v, tid⟩) := by
+    (t = 0 ∧ v = m.initVal l) ∨ (t ≠ 0 ∧ ∃ tid d, m.get? t = some ⟨l, v, tid, d⟩) := by
   by_cases h0 : t = 0
   · subst h0; simp [Memory.read?] at h; exact .inl ⟨rfl, h.symm⟩
   · obtain ⟨w, hw, hl, hv⟩ := get?_of_read? h0 h
-    refine .inr ⟨h0, w.tid, ?_⟩
+    refine .inr ⟨h0, w.tid, w.dev, ?_⟩
     rw [hw]; cases w; simp_all
 
 theorem read?_msg {m : Memory} {l : Loc} {t : Time} {v : Val} (h : m.read? l t = some v) :
     t = 0 ∨ ∃ wm, m.get? t = some wm ∧ wm.loc = l := by
-  rcases read?_cases h with ⟨rfl, -⟩ | ⟨-, tid, hg⟩
+  rcases read?_cases h with ⟨rfl, -⟩ | ⟨-, tid, d, hg⟩
   · exact .inl rfl
   · exact .inr ⟨_, hg, rfl⟩
 
@@ -139,7 +139,7 @@ structure PopR (P : Params) (S : BitVec 64 → Prop) (w : Nat) (m : Memory) (K :
   rdm : m.read? P.hd tm = some v
   rd : m.read? P.hd tr = some v
   lt : tr < W
-  wr : m.get? W = some ⟨P.hd, (hi v + 1) ++ x, w⟩
+  wr : m.get? W = some ⟨P.hd, (hi v + 1) ++ x, w, Option.none⟩
   atm : AtomicT m P.hd tr W w
   node : NodeRd S m K (lo v) tm x
   tmr : tm ≤ tr
@@ -272,8 +272,8 @@ before it went to the stack, or is the message `Tn < W3` of `⟨r12, 8⟩` with
 value `lo v`. -/
 def R3 (P : Params) (S : BitVec 64 → Prop) (m : Memory) (r12 : BitVec 64) (W2 W3 : Time) (n3 : Val) (Tn : Time) :
     Prop :=
-  ∃ v tr, n3 = (hi v + 1) ++ r12 ∧ m.read? P.hd tr = some v ∧ tr < W3 ∧ m.get? W3 = some ⟨P.hd, n3, 1⟩ ∧
-    AtomicT m P.hd tr W3 1 ∧ W2 ≤ tr ∧ (S r12 ∨ (m.get? Tn = some ⟨nd r12, BitVec.setWidth 128 (lo v), 1⟩ ∧ Tn < W3))
+  ∃ v tr, n3 = (hi v + 1) ++ r12 ∧ m.read? P.hd tr = some v ∧ tr < W3 ∧ m.get? W3 = some ⟨P.hd, n3, 1, Option.none⟩ ∧
+    AtomicT m P.hd tr W3 1 ∧ W2 ≤ tr ∧ (S r12 ∨ (m.get? Tn = some ⟨nd r12, BitVec.setWidth 128 (lo v), 1, Option.none⟩ ∧ Tn < W3))
 
 /-- Thread `1`'s `head` writes: the first pop's (if any), `(n2, W2)` and
 `(n3, W3)` (a `0` timestamp standing for none). -/
@@ -450,7 +450,7 @@ theorem Push1.run {σ0 σ1 σ2 σ3 σ4 σ5 : EStateX} {v old : Val} {r12 r13 : B
   -- the node store
   obtain ⟨hc3, htr23, hx3, hst3⟩ : Com P 1 σ3 ∧ Tr σ2 σ3 ∧ ExH P σ3.r (H1 r12 T1 n1 W2 n2 0 0) ∧
       ((S r12 ∧ ExN σ3.r (fun x t => K x < t ∧ x = nd r12 ∧ t ≤ σ3.vs.getCoh x)) ∨
-        ∃ tn, σ3.snap.mem.get? tn = some ⟨nd r12, BitVec.setWidth 128 (lo v), 1⟩ ∧ tn ≤ σ3.vs.vwOld ∧
+        ∃ tn, σ3.snap.mem.get? tn = some ⟨nd r12, BitVec.setWidth 128 (lo v), 1, Option.none⟩ ∧ tn ≤ σ3.vs.vwOld ∧
           tn ≤ σ3.vs.getCoh (nd r12) ∧ ExN σ3.r (fun x t => K x < t ∧ x = nd r12 ∧ t ≤ tn)) := by
     have hx2 : ExH P σ2.r (H1 r12 T1 n1 W2 n2 0 0) := by rw [hr2']; exact hx
     have hn2 : ExN σ2.r (fun x t => K x < t ∧ x = nd r12 ∧ t ≤ σ2.vs.getCoh x) := by
@@ -486,7 +486,7 @@ theorem Push1.run {σ0 σ1 σ2 σ3 σ4 σ5 : EStateX} {v old : Val} {r12 r13 : B
       · rw [h0']; exact Nat.zero_le _
       · exact hown W2 wm (Memory.get?_of_prefix htr04.pre.2 hg') hl (Nat.le_trans hW2 (htr04.coh _))
     obtain ⟨Tn, hsto, hnT⟩ : ∃ Tn, (S r12 ∨ (σ5.snap.mem.get? Tn =
-        some ⟨nd r12, BitVec.setWidth 128 (lo old), 1⟩ ∧ Tn < tw)) ∧
+        some ⟨nd r12, BitVec.setWidth 128 (lo old), 1, Option.none⟩ ∧ Tn < tw)) ∧
         ExN σ3.r (fun x t => K x < t ∧ x = nd r12 ∧ t ≤ Tn) := by
       rcases hst3 with ⟨hS, -⟩ | ⟨tn, hg', hvw', -, hn3⟩
       · exact ⟨σ5.vs.getCoh (nd r12), .inl hS, hn5.mono fun x t ⟨a, b, c⟩ => ⟨a, b, by subst b; exact c⟩⟩

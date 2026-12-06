@@ -11,6 +11,8 @@ stack `r1Of` unmapped) is in `I3` at the extended placement, from `h1 : H1StmtHF
 import Spike.Lib.A64HelloStartH0U
 import Spike.Lib.A64HelloWcInv3F
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.StartH0H1
 
 variable {asm : String}
@@ -58,20 +60,21 @@ set_option hygiene false in
 local notation "R1" => Spike.Lib.A64.Rt.PreChild.r1Of (Ly).lab
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
 
 set_option hygiene false in
-local notation "JW" => JS (Ly) 0#64 c0S
+local notation "JW" => JS (Ly) 0#64 (c0S lbs)
 
 set_option hygiene false in
 local notation "J'" => rdJH (Ly).lab (JW)
 
 set_option hygiene false in
-local notation "FR" => Spike.Lib.HelloRdCf.frH c0S.env
+local notation "FR" => Spike.Lib.HelloRdCf.frH (c0S lbs).env
 
 set_option hygiene false in
-local notation "MSU" => msUH (asm := asm) hpw i0 E rd I ls
+local notation "MSU" => msUH lbs (asm := asm) hpw i0 E rd I ls
 
+variable (lbs) in
 /-- **rodata's fresh-label landing at the root's choices** (`h1`'s `Rd`): at `wc_rodata`'s allocator return `Ea`
 for a call `q` under `ms [FR]` (at `msUH`), the frame condition `F'` `wc_rodata`'s call context's, the child's
 stack `r1Of` unmapped, main's thread pointer `pinA + 8` (`TP`, kept through level 0 by
@@ -95,8 +98,8 @@ theorem hRdU_of_h1F (E : Entry) {rd : TermRun.Word → Prop} {ls : Lsize} {J1 : 
     {W1 : WeakMem.AllocLabel → Nat → Nat → FragS isaLSE2} {K : State → State → Prop}
     {ms1 : WeakMem.AllocLabel → Nat → Nat → List TermRun.Frame → MemSide isaLSE2}
     (h1 : Spike.Lib.HelloPreA.H1StmtHF W1 K (AR) (LB) ms1 (Ly)
-      (RdLandH (asm := asm) hpw i0 E rd (I3 (AR) (LB) (ls0T ls) inv0 inv1 inv2) ls J1) inv1 [FR]) :
-    let I := I3 (AR) (LB) (ls0T ls) inv0 inv1 inv2
+      (RdLandH lbs (asm := asm) hpw i0 E rd (I3 (AR) (LB) (ls0T lbs ls) inv0 inv1 inv2) ls J1) inv1 [FR]) :
+    let I := I3 (AR) (LB) (ls0T lbs ls) inv0 inv1 inv2
     ∀ v m0 σC, ∀ q : AG ((MSU) [FR]) (Ly).lab, ∀ F' : MachineData → Prop,
       (∀ m, F' m → mF (swR v (-helloLsw) 0) (FS (Ly) RS helloLsw 0#64 v) m0 σC m) →
       (∀ m, F' m → ∃ mC σ c, Spike.Lib.A64.Flow.Abs (mR (swR v (-helloLsw) 0)) ⟨-48, []⟩ mC σ ∧
@@ -107,7 +110,7 @@ theorem hRdU_of_h1F (E : Entry) {rd : TermRun.Word → Prop} {ls : Lsize} {J1 : 
         At (Ly).exe (Ly).endPc (aR (mR (swR v (-helloLsw) 0))) F' (Ea ((MSU) [FR]) q.1 l b w) s c →
         AllocLand (AR).heap (AR).cells b w → U R1 s →
         TP (UInt64.ofBitVec (Spike.Lib.A64.Flow.Ret0.pinA (Ly).lab + 0#64 + 8#64)) s →
-        I (fun l' => if l' = l then some b else (LB) l') (fun l' => if l' = l then w else ls0T ls l') s c [FR] :=
+        I (fun l' => if l' = l then some b else (LB) l') (fun l' => if l' = l then w else ls0T lbs ls l') s c [FR] :=
   fun v m0 σC q F' hF1 hF2 _ b w s c hl hA hAL hU ht =>
     Spike.Lib.HelloPreA.land_I3aHF h1 hl hAL ⟨v, m0, σC, q, F', hF1, hF2, hA, hU, ht⟩
 

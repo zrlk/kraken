@@ -9,11 +9,11 @@ namespace SpawnShapeZ
 open CoreLang CoreTerm TermRun TermSpawn TermSpawnStep
 open WeakMem (Val Msg Memory Address VState Ts Arch AllocLabel)
 
-theorem spawn_shapeT {p : Prog} {k : Promises.Knobs} {arch : Arch} {cap : Nat} {c c' : Cfg}
-    (h : Spawn p k arch cap c c') : ∃ (i : Nat) (th par kid : TTh), c.ths[i]? = some th ∧
+theorem spawn_shapeT {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg}
+    (h : TrustedStep p k arch c c') : ∃ (i : Nat) (th par kid : TTh), c.ths[i]? = some th ∧
       par.promises = th.promises ∧ kid.promises = [] ∧ c' = spawnT c i par kid := by
-  rcases TermSpawnStep.Spawn.elim h with ⟨i, _, _, _, _, _, _, th, _, _, hth, -, -, -, -, rfl⟩ |
-      ⟨i, _, _, _, _, _, _, _, th, _, _, _, hth, -, -, -, -, -, rfl⟩
+  rcases TermSpawnStep.TrustedStep.elim h with ⟨i, _, _, _, _, _, _, th, _, _, hth, -, -, -, rfl⟩ |
+      ⟨i, _, _, _, _, _, _, _, th, _, _, _, hth, -, -, -, -, rfl⟩
   · exact ⟨i, th, _, _, hth, by simp [spawnPar, withS, spawnS, fenceS, stOf], rfl, rfl⟩
   · exact ⟨i, th, _, _, hth, by simp [spawnPar, withS, spawnS, fenceS, stOf], rfl, rfl⟩
 

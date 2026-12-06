@@ -1,0 +1,14 @@
+CoreTerm.Decl : Type
+CoreTerm.Decl.body : CoreTerm.Decl → CoreTerm.Expr
+CoreTerm.Decl.kind : CoreTerm.Decl → CoreTerm.DeclKind
+CoreTerm.Decl.name : CoreTerm.Decl → String
+CoreTerm.DeclKind : Type
+CoreTerm.Prog : Type
+CoreTerm.restrictedLowerDeclOK : CoreTerm.Prog → CoreTerm.Decl → Bool
+  := fun p d =>
+  match d.kind with
+  | CoreTerm.DeclKind.restricted fuel stack ro loop =>
+    CoreTerm.restrictedLowerOK ro d.name (fun f => Option.map (fun x => x.kind) (List.find? (fun x => x.name == f) p))
+      d.body
+  | x => true
+CoreTerm.restrictedLowerOK : Bool → String → (String → Option CoreTerm.DeclKind) → CoreTerm.Expr → Bool

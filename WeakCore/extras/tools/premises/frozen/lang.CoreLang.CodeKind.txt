@@ -1,0 +1,3 @@
+CoreLang.CodeKind : Type
+  | CoreLang.CodeKind.plain : CoreLang.CodeKind
+  | CoreLang.CodeKind.restricted : Nat → Nat → Bool → CoreLang.CodeKind

@@ -154,6 +154,7 @@ def regsAll (f : Scc.IR.Func) : List Scc.IR.Reg :=
     | .load _ _ d a => [d, a.base]
     | .store _ _ a v => a.base :: op v
     | .rmw _ d a v => d :: a.base :: op v
+    | .cas d a e n => d :: a.base :: op e ++ op n
     | .fence _ => []
     | .call ds _ args => ds ++ args.flatMap op
     | .syscall d _ args _ => d :: args.flatMap op
@@ -225,7 +226,7 @@ def fnCtxK (abortFn : String) (growth : Option Scc.IR.Growth) (areas : List (Scc
   { fi, name := f.name, slots, blocks := f.blocks.map (·.label),
     frame := 8 * out + align16 (8 * slots.length + 16), out,
     inArea := ((areas.find? (·.1 == f.name)).map (·.2)).getD 0, abortFn,
-    maps := growth.isSome }
+    maps := growth.isSome, devRegs := f.devRegs, cellRegs := f.cellRegs }
 
 theorem fnCtxK_eq (abortFn : String) (growth : Option Scc.IR.Growth) (areas : List (Scc.IR.Sym × Nat))
     (fi : Nat) (f : Scc.IR.Func) : fnCtxK abortFn growth areas fi f = fnCtx abortFn growth areas fi f := by

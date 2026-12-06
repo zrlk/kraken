@@ -1,0 +1,1 @@
+reject_restricted_bytes.w: error: 'chain': a restricted function needs 272 bytes of stack on arm, more than its stack budget of 3 cells allows (64 bytes per cell, 192 bytes); a budget of 5 cells fits

@@ -54,15 +54,14 @@ theorem mOf_header_elem2 {o : Scc.ObjLayout} (hobj : Scc.Obj.nShift o < 22) {τ 
   split at hhd
   · rename_i hfit
     cases hhd
-    have hc : Scc.Obj.HeaderKind.array.code < 2 ^ o.kindBits := hfit.1
-    have hk : 2 ^ o.kindBits ≤ 2 ^ Scc.Obj.nShift o :=
-      Nat.pow_le_pow_right (by decide) (by simp [Scc.Obj.nShift])
+    have hlo := Scc.Obj.header_low_lt o hfit.1
     have hn : 2 ^ Scc.Obj.nShift o ≤ 2 ^ 21 :=
       Nat.pow_le_pow_right (n := 2) (by decide) (Nat.le_of_lt_succ hobj)
-    have hlt : Scc.Obj.HeaderKind.array.code + 1 * 2 ^ Scc.Obj.nShift o + 0 * 2 ^ Scc.Obj.mShift o < 2 ^ 22 := by
+    have hlt : Scc.Obj.headerTag o + Scc.Obj.HeaderKind.array.code * 2 ^ Scc.Obj.kindShift o +
+        1 * 2 ^ Scc.Obj.nShift o + 0 * 2 ^ Scc.Obj.mShift o < 2 ^ 22 := by
       omega
-    have hz : BitVec.ofNat 64 (Scc.Obj.HeaderKind.array.code + 1 * 2 ^ Scc.Obj.nShift o + 0 * 2 ^ Scc.Obj.mShift o)
-        >>> 22 = 0#64 := by
+    have hz : BitVec.ofNat 64 (Scc.Obj.headerTag o + Scc.Obj.HeaderKind.array.code * 2 ^ Scc.Obj.kindShift o +
+        1 * 2 ^ Scc.Obj.nShift o + 0 * 2 ^ Scc.Obj.mShift o) >>> 22 = 0#64 := by
       apply BitVec.eq_of_toNat_eq
       simp only [BitVec.toNat_ushiftRight, BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow]
       rw [Nat.mod_eq_of_lt (by omega)]

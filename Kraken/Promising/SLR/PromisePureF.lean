@@ -85,6 +85,8 @@ def RelWritesF {σ : Type} (A : Arch) (Q : Loc → Val → Prop) : Prop → EvTr
     (A.storeKind (A.rmwKind k).storeKind ≠ .rel → ∀ old new, op old = some new → Q l new) ∧
       ∀ v, (ret v).RelWritesF A Q False
   | F, .fence k ret => ∀ u, (ret u).RelWritesF A Q (F ∨ k = .sy)
+  | _, .devRead _ pr dl vals ret => (∀ v ∈ vals, Q (dl) v) ∧ ∀ v, (ret v).RelWritesF A Q False
+  | _, .devWrite _ pr dl wv ret => Q dl wv ∧ ∀ u, (ret u).RelWritesF A Q False
 
 variable {σ : Type} {A : Arch}
 
@@ -100,6 +102,8 @@ theorem RelWritesF.mono {Q Q' : Loc → Val → Prop} (hQ : ∀ l v, Q l v → Q
   | .rmw _ _ _ _ _, _, _, _, h =>
     ⟨fun hk old new hn => hQ _ _ (h.1 hk old new hn), fun v => RelWritesF.mono hQ id (h.2 v)⟩
   | .fence _ _, _, _, hF, h => fun u => RelWritesF.mono hQ (Or.imp_left hF) (h u)
+  | .devRead .., _, _, _, h => ⟨fun v hv => hQ _ _ (h.1 v hv), fun v => RelWritesF.mono hQ id (h.2 v)⟩
+  | .devWrite .., _, _, _, h => ⟨hQ _ _ h.1, fun u => RelWritesF.mono hQ id (h.2 u)⟩
 
 /-- **`RelWrites` gives `RelWritesF` at every flag**: every existing cell
 proof transfers. -/
@@ -112,6 +116,8 @@ theorem RelWrites.relWritesF {Q : Loc → Val → Prop} :
   | .store _ _ _ _ _, _, h => ⟨fun hk _ => h.1 hk, fun b => RelWrites.relWritesF (h.2 b)⟩
   | .rmw _ _ _ _ _, _, h => ⟨h.1, fun v => RelWrites.relWritesF (h.2 v)⟩
   | .fence _ _, _, h => fun u => RelWrites.relWritesF (h u)
+  | .devRead .., _, h => ⟨h.1, fun v => RelWrites.relWritesF (h.2 v)⟩
+  | .devWrite .., _, h => ⟨h.1, fun u => RelWrites.relWritesF (h.2 u)⟩
 
 end EvTree
 
@@ -175,7 +181,7 @@ theorem runTree_relFulfilsLiveF_of_relWritesF (A : Arch) (tid : Nat) (iv : Instr
           · exact .inl hr
           · exact .inr (hF (Classical.byContradiction fun hnF => hb (hl ▸ hv ▸ hQ.1 hr hnF)))
         exact .inl ⟨c'', hc'', .inl ⟨⟨hrel, hin, hk⟩,
-          hnd.back (runTree_dord A tid iv _ _ s c' h) (runTree_word A tid iv _ _ s c' h)⟩⟩
+          runTree_noDead_back A tid iv _ _ s c' h hnd⟩⟩
     · split at h
       · exact .inr (runTree_relFulfilsLiveF_of_relWritesF A tid iv _ False _ s c' h (hQ.2 false) False.elim
           hin hout hw hb hnd)
@@ -223,11 +229,59 @@ theorem runTree_relFulfilsLiveF_of_relWritesF (A : Arch) (tid : Nat) (iv : Instr
         cases hw''
         have hrel : A.storeKind (A.rmwKind k).storeKind = .rel :=
           Classical.byContradiction fun hne => hb (hl ▸ hv ▸ hQ.1 hne _ _ hnew)
-        refine .inl ⟨⟨.inl hrel, hin', hk⟩, hnd.back ?_ ?_⟩
-        · exact ((Ctx.DOrd.rmwPost A c'' k noRet l).trans (Ctx.DOrd.fenceOpt _ A.rmwFence .sy)).trans
-            (runTree_dord A tid iv _ _ s c' h)
-        · exact ((Ctx.WOrd.rmwPost A c'' k noRet l).trans (Ctx.WOrd.fenceOpt _ A.rmwFence .sy)).trans
-            (runTree_word A tid iv _ _ s c' h)
+        refine .inl ⟨⟨.inl hrel, hin', hk⟩, ?_⟩
+        exact ((runTree_noDead_back A tid iv _ _ s c' h hnd).back (Ctx.DOrd.fenceOpt _ A.rmwFence .sy)
+          (Ctx.WOrd.fenceOpt _ A.rmwFence .sy)).back (Ctx.DOrd.rmwPost A c'' k noRet l) (Ctx.WOrd.rmwPost A c'' k noRet l)
+  | .devRead k p dl vals ret, _, c, s, c', h, hQ, _, hin, hout, hw, hb, hnd => by
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨⟨v, c''⟩, hx, h⟩ := h
+    obtain ⟨hv, hx'⟩ := (mem_devSuccs_iff A tid iv).mp hx
+    refine ⟨(v, c''), hx, ?_⟩
+    by_cases hk : ts ∈ c''.prom
+    · have hw' : c''.mem.get? ts = some w := by
+        rcases devSuccs_mem A tid iv hx with h0 | h0
+        · rw [h0]; exact hw
+        · rw [h0, Memory.get?_append_of_le _ _ _ (c.mem.last_le_of_get?_eq_some hw)]; exact hw
+      exact runTree_relFulfilsLiveF_of_relWritesF A tid iv (ret v) False c'' s c' h (hQ.2 v) False.elim hk hout
+        hw' hb hnd
+    · exfalso
+      rcases hx' with ⟨t, -, ht, -, rfl⟩ | ⟨-, rfl⟩
+      · have hts : ts = t := by
+          by_cases hne : ts = t
+          · exact hne
+          · exact absurd ((List.mem_erase_of_ne hne).mpr hin) hk
+        subst hts
+        rw [hw] at ht; cases ht
+        exact hb (hQ.1 v hv)
+      · apply hk
+        have hl := c.mem.last_le_of_get?_eq_some hw
+        show ts ∈ (c.prom ++ [c.mem.last + 1]).erase (c.mem.last + 1)
+        exact (List.mem_erase_of_ne (Nat.ne_of_lt (Nat.lt_succ_of_le hl))).mpr (List.mem_append_left _ hin)
+  | .devWrite k p dl wv ret, _, c, s, c', h, hQ, _, hin, hout, hw, hb, hnd => by
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨⟨v, c''⟩, hx, h⟩ := h
+    obtain ⟨hv, hx'⟩ := (mem_devSuccs_iff A tid iv).mp hx
+    refine ⟨(v, c''), hx, ?_⟩
+    by_cases hk : ts ∈ c''.prom
+    · have hw' : c''.mem.get? ts = some w := by
+        rcases devSuccs_mem A tid iv hx with h0 | h0
+        · rw [h0]; exact hw
+        · rw [h0, Memory.get?_append_of_le _ _ _ (c.mem.last_le_of_get?_eq_some hw)]; exact hw
+      exact runTree_relFulfilsLiveF_of_relWritesF A tid iv (ret ()) False c'' s c' h (hQ.2 ()) False.elim hk hout
+        hw' hb hnd
+    · exfalso
+      rcases hx' with ⟨t, -, ht, -, rfl⟩ | ⟨-, rfl⟩
+      · have hts : ts = t := by
+          by_cases hne : ts = t
+          · exact hne
+          · exact absurd ((List.mem_erase_of_ne hne).mpr hin) hk
+        subst hts
+        rw [hw] at ht; cases ht
+        exact hb ((List.mem_singleton.mp hv) ▸ hQ.1)
+      · apply hk
+        have hl := c.mem.last_le_of_get?_eq_some hw
+        show ts ∈ (c.prom ++ [c.mem.last + 1]).erase (c.mem.last + 1)
+        exact (List.mem_erase_of_ne (Nat.ne_of_lt (Nat.lt_succ_of_le hl))).mpr (List.mem_append_left _ hin)
 
 /-- **One instruction** (the F-analogue of
 `stepOne_relFulfilsLive_of_relWrites`): a step of thread `tid` whose tree
@@ -360,7 +414,7 @@ final configuration a promise of an impure value is removed by an instruction
 of its thread, at a held state, that writes the promised message, hence with
 a release or fence-released write, leaving no promise dead: a fence-aware
 live fulfilment, which `G` covers. -/
-theorem promisePure'_of_fulfilCellF [I.LawfulState] {G : PrepayGuard I} {A : Arch} {fuel : Nat}
+theorem promisePure'_of_fulfilCellF [I.LawfulState] [I.NoDev] {G : PrepayGuard I} {A : Arch} {fuel : Nat}
     {states : List I.State} {initMem : List (Loc × Val)} {rel : Loc → Pred} (hG : GuardCoversF G rel)
     (hcell : FulfilCellF A fuel states initMem rel) :
     PromisePure' G A fuel states initMem rel := by
@@ -400,7 +454,7 @@ reachable at position `tid` satisfies `Jinv tid t`, and under it the next
 instruction's writes that are neither release nor fence-released (from `t`'s
 views) write values pure for `rel`. The invariant must range over whole
 threads: whether the views are `FenceRel` is a fact about `t.views`. -/
-theorem promisePure'_of_relWritesFT [I.LawfulState] {G : PrepayGuard I} {A : Arch} {fuel : Nat}
+theorem promisePure'_of_relWritesFT [I.LawfulState] [I.NoDev] {G : PrepayGuard I} {A : Arch} {fuel : Nat}
     {states : List I.State} {initMem : List (Loc × Val)} {rel : Loc → Pred} (hG : GuardCoversF G rel)
     (Jinv : Nat → Thread I → Prop)
     (hJ : ∀ c, Reachable A fuel (Config.init states initMem) c → ∀ (tid : Nat) (t : Thread I),
@@ -412,7 +466,7 @@ theorem promisePure'_of_relWritesFT [I.LawfulState] {G : PrepayGuard I} {A : Arc
     hcell j tf tree (hJ _ (h0 ▸ π.reachable f (by omega)) j tf htf) hex
 
 /-- `promisePure'_of_relWritesFT` at the strongest invariant (`ThreadReach`). -/
-theorem promisePure'_of_relWritesFReach [I.LawfulState] {G : PrepayGuard I} {A : Arch} {fuel : Nat}
+theorem promisePure'_of_relWritesFReach [I.LawfulState] [I.NoDev] {G : PrepayGuard I} {A : Arch} {fuel : Nat}
     {states : List I.State} {initMem : List (Loc × Val)} {rel : Loc → Pred} (hG : GuardCoversF G rel)
     (hcell : ∀ tid t tree, ThreadReach A fuel states initMem tid t → I.exec t.st = some tree →
       tree.RelWritesF A (fun l v => Pred.Pure (rel l) v) t.views.FenceRel) :
@@ -421,7 +475,7 @@ theorem promisePure'_of_relWritesFReach [I.LawfulState] {G : PrepayGuard I} {A :
 
 /-- **The producer at `GF`**: `PromisePure' GF` from release-or-fence-released
 writes (thread-local invariant). -/
-theorem promisePure_of_relWritesF [I.LawfulState] {A : Arch} {fuel : Nat} {states : List I.State}
+theorem promisePure_of_relWritesF [I.LawfulState] [I.NoDev] {A : Arch} {fuel : Nat} {states : List I.State}
     {initMem : List (Loc × Val)} {rel : Loc → Pred} (Jinv : Nat → Thread I → Prop)
     (hJ : ∀ c, Reachable A fuel (Config.init states initMem) c → ∀ (tid : Nat) (t : Thread I),
       c.threads[tid]? = some t → Jinv tid t)
@@ -432,7 +486,7 @@ theorem promisePure_of_relWritesF [I.LawfulState] {A : Arch} {fuel : Nat} {state
 
 /-- **The producer at `GHyb rel`**: `PromisePure' (GHyb rel)` from
 release-or-fence-released writes (thread-local invariant). -/
-theorem promisePureHyb_of_relWritesF [I.LawfulState] {A : Arch} {fuel : Nat} {states : List I.State}
+theorem promisePureHyb_of_relWritesF [I.LawfulState] [I.NoDev] {A : Arch} {fuel : Nat} {states : List I.State}
     {initMem : List (Loc × Val)} {rel : Loc → Pred} (Jinv : Nat → Thread I → Prop)
     (hJ : ∀ c, Reachable A fuel (Config.init states initMem) c → ∀ (tid : Nat) (t : Thread I),
       c.threads[tid]? = some t → Jinv tid t)
@@ -472,7 +526,7 @@ def Theorem1IIRelWritesF (A : Arch) (fuel : Nat) [I.LawfulState] : Prop :=
 
 /-- **Theorem 1′, release-or-fence-released form** (`theorem1IIPure_Hyb_S`
 through `promisePureHyb_of_relWritesF`). -/
-theorem theorem1IIPure_of_relWritesF [I.LawfulState] (A : Arch) (fuel : Nat) :
+theorem theorem1IIPure_of_relWritesF [I.LawfulState] [I.NoDev] (A : Arch) (fuel : Nat) :
     Theorem1IIRelWritesF (I := I) A fuel := by
   intro B states initMem rF g hH E hnp Jinv hJ hcell hsafe c hc hlive
   exact theorem1IIPure_Hyb_S g.rel A fuel B states initMem rF g hH E hnp
@@ -501,7 +555,7 @@ def Theorem1IIRelWritesF_GF (A : Arch) (fuel : Nat) [I.LawfulState] : Prop :=
 
 /-- `Theorem1IIRelWritesF_GF` (`theorem1IIPure_F_S` through
 `promisePure_of_relWritesF`). -/
-theorem theorem1IIPure_of_relWritesF_GF [I.LawfulState] (A : Arch) (fuel : Nat) :
+theorem theorem1IIPure_of_relWritesF_GF [I.LawfulState] [I.NoDev] (A : Arch) (fuel : Nat) :
     Theorem1IIRelWritesF_GF (I := I) A fuel := by
   intro B states initMem rF g hH E hnp Jinv hJ hcell hsafe c hc hlive
   exact theorem1IIPure_F_S A fuel B states initMem rF g hH E hnp
@@ -543,7 +597,7 @@ theorem relWritesF_hyps_of_relWrites [I.LawfulState] {A : Arch} {fuel : Nat}
 
 /-- `theorem1IIPure_of_relWritesF` from the release-write form's hypotheses
 (rules with `RelPure`; `relWritesF_hyps_of_relWrites`). -/
-theorem theorem1IIPure_of_relWrites_viaF [I.LawfulState] (A : Arch) (fuel : Nat)
+theorem theorem1IIPure_of_relWrites_viaF [I.LawfulState] [I.NoDev] (A : Arch) (fuel : Nat)
     (B : Config I → Res → Ghost → Prop) (states : List I.State) (initMem : List (Loc × Val))
     (rF : Nat → Res) (g : Ghost)
     (hH : ∀ c, Reachable A fuel (Config.init states initMem) c → c.NTFree A)

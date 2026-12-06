@@ -269,7 +269,7 @@ theorem TidOk.of_eq {c c' : Ctx} (h : TidOk tid c) (hp : c'.promisedNow = c.prom
 theorem writeSuccs_tidOk {xr : View} {c : Ctx} {k : StoreKind} {xcl : Bool} {l : Loc} {v : Val} {tr : Option Time}
     {extra : View} {c' : Ctx} (hc : TidOk tid c) (h : c' ∈ writeSuccs A tid iv c k xcl l v tr extra xr) :
     TidOk tid c' := by
-  rcases (mem_writeSuccs A tid).mp h with ⟨_, _, _, _, _, _, _, _, rfl⟩ | ⟨_, rfl⟩
+  rcases (mem_writeSuccs A tid).mp h with ⟨_, _, _, _, _, _, _, hwdv, _, rfl⟩ | ⟨_, rfl⟩
   · exact hc.of_eq tid rfl
   · intro p hp
     rcases List.mem_append.mp hp with hp | hp
@@ -303,6 +303,30 @@ theorem runTree_tidOk {σ : Type} (tree : EvTree σ) :
     simp only [runTree, List.mem_flatMap] at h
     obtain ⟨⟨t, v, c0⟩, h0, h⟩ := h
     exact ih v c0 s c' (hc.of_eq tid (readSuccs_mp A iv h0).2) h
+  | devRead k pr dl vals ret ih =>
+    intro c s c' hc h
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨x, hx, h⟩ := h
+    refine ih x.1 x.2 s c' ?_ h
+    rcases ((mem_devSuccs_iff A tid iv).mp hx).2 with ⟨_, _, _, _, he⟩ | ⟨_, he⟩ <;> rw [he]
+    · exact hc
+    · intro p hp
+      simp only [afterDev_promisedNow, devNowCtx] at hp
+      rcases List.mem_append.mp hp with hp | hp
+      · exact hc p hp
+      · rw [List.mem_singleton] at hp; subst hp; rfl
+  | devWrite k pr dl wv ret ih =>
+    intro c s c' hc h
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨x, hx, h⟩ := h
+    refine ih () x.2 s c' ?_ h
+    rcases ((mem_devSuccs_iff A tid iv).mp hx).2 with ⟨_, _, _, _, he⟩ | ⟨_, he⟩ <;> rw [he]
+    · exact hc
+    · intro p hp
+      simp only [afterDev_promisedNow, devNowCtx] at hp
+      rcases List.mem_append.mp hp with hp | hp
+      · exact hc p hp
+      · rw [List.mem_singleton] at hp; subst hp; rfl
   | store k xcl l v ret ih =>
     intro c s c' hc h
     simp only [runTree, List.mem_append] at h

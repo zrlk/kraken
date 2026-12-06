@@ -23,6 +23,8 @@ import Spike.Lib.A64OwnedPz
 import Spike.Lib.WakeOHinit
 import Spike.Lib.A64WakeStartPlaceLy
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.WakePh.StartH0U
 
 open CoreLang CoreTerm
@@ -74,26 +76,28 @@ set_option hygiene false in
 local notation "R1" => Spike.Lib.A64.Rt.PreChild.r1Of (Ly).lab
 
 set_option hygiene false in
-local notation "MS" => Spike.Lib.WakeRoot.msBot hp IW ls0 Ctx E []
+local notation "MS" => Spike.Lib.WakeRoot.msBot lbs hp IW ls0 Ctx E []
 
+variable (lbs) in
 /-- **`msBot E []`'s fragment asked only with the child's stack unmapped.** -/
 abbrev invU (E : Entry) : Spike.Lib.A64ConsumerS.InvS := fun lbl lsize s c fs =>
-  U R1 s → I2 (Spike.Lib.WakeOD.arW hp IW) (L0T (Ly).Λ) (ls0T (ls0 E)) (fun _ _ _ => False)
-    (Spike.Lib.WakeRoot.inv1R hp IW ls0 Ctx E) lbl lsize s c fs
+  U R1 s → I2 (Spike.Lib.WakeOD.arW hp IW) (L0T lbs (Ly).Λ) (ls0T lbs (ls0 E)) (fun _ _ _ => False)
+    (Spike.Lib.WakeRoot.inv1R lbs hp IW ls0 Ctx E) lbl lsize s c fs
 
+variable (lbs) in
 /-- **`msBot E fs` at `invU`.** -/
 noncomputable abbrev msU (E : Entry) (fs : List TermRun.Frame) : MemSide isaLSE2 :=
   msOfA (Ly).Λ ((Scc.Sem.A64.target (Scc.Sem.A64.kernel 2) E).marks SccCertificate.asm (Ly).Λ) (fun _ => True)
     (Spike.Lib.WakeOG.gW hp IW (Spike.Lib.WakeHG.cTW hp IW))
     (fun s _ => Spike.Lib.A64.WakePh.ownG (Ly) (Spike.Lib.A64.Rt.Reserve.ntA (Ly).lab) s)
-    (Spike.Lib.WakeOD.arW hp IW) (invU hp ls0 Ctx E) (L0T (Ly).Λ) (ls0T (ls0 E)) fs
+    (Spike.Lib.WakeOD.arW hp IW) (invU lbs hp ls0 Ctx E) (L0T lbs (Ly).Λ) (ls0T lbs (ls0 E)) fs
 
 set_option hygiene false in
-local notation "MU" => msU hp ls0 Ctx E []
+local notation "MU" => msU lbs hp ls0 Ctx E []
 
 set_option hygiene false in
 local notation "WSE" => Spike.Lib.A64.WakePh.StartWf.WS (Ly) (Spike.Lib.A64.Rt.Reserve.ntA (Ly).lab)
-  (Spike.Lib.WakeOD.arW hp IW) wakeSrc DtW (Spike.Lib.WakeOD.ClW hp IW) (Ctx E) (L0T (Ly).Λ) (ls0T (ls0 E)) (frM E)
+  (Spike.Lib.WakeOD.arW hp IW) wakeSrc DtW (Spike.Lib.WakeOD.ClW hp IW) (Ctx E) (L0T lbs (Ly).Λ) (ls0T lbs (ls0 E)) (frM E)
   (Spike.Lib.A64.WakeWf.X0W (Ly) (Spike.Lib.WakeOSide.aW hp IW E))
 
 set_option hygiene false in
@@ -101,7 +105,7 @@ set_option hygiene false in
 local notation "TGE" => Spike.Lib.A64.Flow.WakeWc.tpG (UInt64.ofBitVec (pinA (Ly).lab + 0#64 + 8#64)) (WSE)
 
 set_option hygiene false in
-local notation "JW" => fun σC => wJ0 (wNC (Ly).lab (JS (Ly) 0#64 c0W)).J σC
+local notation "JW" => fun σC => wJ0 (wNC (Ly).lab (JS (Ly) 0#64 (c0W lbs))).J σC
 
 set_option hygiene false in
 local notation "TPW" => TP (UInt64.ofBitVec (pinA (Ly).lab + 0#64 + 8#64))
@@ -116,7 +120,7 @@ theorem hst0_ofU (E : Entry) (hE : E.Ok (Ly).Λ)
     (hpin2 : (Ly).pinA.toNat + 200 ≤ (Ly).Λ.pinned.lo + (Ly).Λ.pinned.size)
     (hctrD : ∀ a ∈ [(Ly).pnA, (Ly).lockA, (Ly).freeNA, (Ly).nextA], (Ly).Λ.data.contains a.toNat)
     (hc : Spike.Lib.A64.Rt.CtrZ o)
-    {F0 : MachineData → Prop} (h1 : Spike.Lib.WakeRoot.H1R hp IW ls0 Ctx MS F0 E)
+    {F0 : MachineData → Prop} (h1 : Spike.Lib.WakeRoot.H1R lbs hp IW ls0 Ctx MS F0 E)
     (hF0 : ∀ v m0 σC m, wF (swR v (-384) 0) 336 (FS (Ly) RS 384 0#64 v) m0 σC m → F0 m)
     (hWp : ∀ v m0 σC, WcPreW (Spike.Lib.A64.Flow.NoMsrW (TGE) (Spike.Lib.A64.PhRec.K (Ly) RS))
       (Spike.Lib.A64.PhRec.K (Ly) RS) (Ly).exe (Ly).endPc (wR (swR v (-384) 0) 336)
@@ -126,10 +130,10 @@ theorem hst0_ofU (E : Entry) (hE : E.Ok (Ly).Λ)
       (Spike.Lib.A64.PhRec.K (Ly) RS) (Ly).exe (Ly).endPc (wR (swR v (-384) 0) 336)
       (wF (swR v (-384) 0) 336 (FS (Ly) RS 384 0#64 v) m0 σC)
       (tpXa MU (UInt64.ofBitVec (pinA (Ly).lab + 0#64 + 8#64))) ((JW) σC)) :
-    SegWS (W0W hp IW E DtW (Ctx E) (ls0 E) (frM E))
+    SegWS (W0W lbs hp IW E DtW (Ctx E) (ls0 E) (frM E))
       (TakeCKS (Spike.Lib.WakeOSide.aW hp IW E) (Spike.Lib.WakeOD.ClW hp IW))
-      wakeSrc (L0T (Ly).Λ) (Spike.Lib.WakeRoot.msBot hp IW ls0 Ctx E)
-      (Spike.Lib.WakeRoot.StartP hp IW E) (fun _ _ _ => False) := by
+      wakeSrc (L0T lbs (Ly).Λ) (Spike.Lib.WakeRoot.msBot lbs hp IW ls0 Ctx E)
+      (Spike.Lib.WakeRoot.StartP lbs hp IW E) (fun _ _ _ => False) := by
   -- the ranges: `r1Of` in the pool, disjoint from `rS0`, both in the address space
   have hsub1 := Spike.Lib.A64.WakePh.StartPlaceLy.hsub1_W hp IW hA13
   have hbd' : (Spike.Lib.A64.Flow.Ret0.stacksA (Ly).lab).toNat + 32768 < 2 ^ 64 := by
@@ -146,7 +150,7 @@ theorem hst0_ofU (E : Entry) (hE : E.Ok (Ly).Λ)
   have hwS : (RS).lo + (RS).size ≤ 2 ^ 64 := by omega
   have hd : (R1).Disjoint (RS) := by unfold Scc.Sem.Range.Disjoint; omega
   -- `hxa` at `msU`: the landing is a `Box` given `U r1Of`
-  have hxa : ∀ v m0 σC l A s c, L0T (Ly).Λ l = none →
+  have hxa : ∀ v m0 σC l A s c, L0T lbs (Ly).Λ l = none →
       At (Ly).exe (Ly).endPc (wR (swR v (-384) 0) 336) (wF (swR v (-384) 0) 336 (FS (Ly) RS 384 0#64 v) m0 σC)
         (bX MU (Ly).lab ((JW) σC) l A) s c → TPW s → (MU).xa l A 1 s c := by
     intro v m0 σC l A s c hl hA htp
@@ -165,7 +169,7 @@ theorem hst0_ofU (E : Entry) (hE : E.Ok (Ly).Λ)
     refine ⟨hAL, fun hU => .inr ⟨l, A, 1, hl, hAL, rfl, rfl, (h1 l A 1 hl hAL).2.1 s c ?_⟩⟩
     exact Spike.Lib.A64.WakePh.Hxa.box_landing hp ls0 Ctx E hA13 hF0 hA' htp hU
   -- the start segment at `msU`, then at `unXa (msBot E []) r1Of`, then `keepUn`
-  have hG0 := Spike.Lib.A64.WakePh.StartH0G.wake_start_wc_h0W hp IW (I := invU hp ls0 Ctx E) (pS := wakeSrc)
+  have hG0 := Spike.Lib.A64.WakePh.StartH0G.wake_start_wc_h0W hp IW (I := invU lbs hp ls0 Ctx E) (pS := wakeSrc)
     hE hpa hwp hlo0 hstat hA13 hpin2 hctrD hc (Spike.Lib.WakeImmsC0.placedSE_c0WW hp)
     (Spike.Lib.A64.WakeC0CF.cfacts_c0WW hp)
     hWp hWs hxa

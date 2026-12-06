@@ -10,6 +10,8 @@ worker's entry block puts `min n (8 m)` in `x1` at `print`'s call (`WorkerBody.w
 import Spike.Lib.HelloChildWords
 import Spike.Lib.A64HelloChildX
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloChildX1
 
 open Kraken Kraken.Promising Kraken.Promising.AArch64
@@ -21,7 +23,7 @@ open Spike.Lib.A64.Flow.Worker.Hello.SegR (wordsX)
 
 /-- **`ChildPrem.hx1` at the clone** (module doc): at any entry control `c0`, caller cells and thread pointer. -/
 theorem hx1_clone {pfx : String} {Λ : Scc.Sem.Layout} {r0 r1 : Scc.Sem.Range} {X : State → Prop}
-    {lbl : WeakMem.AllocLabel → Option Nat} {t : Cfg} {s : TermRun.Cfg} (h : ClonePreH pfx Λ r0 r1 X lbl t s)
+    {lbl : WeakMem.AllocLabel → Option Nat} {t : Cfg} {s : TermRun.Cfg} (h : ClonePreH lbs pfx Λ r0 r1 X lbl t s)
     {th : Thread isaLSE2} (hth : t.1.threads = #[th]) (lab : Label → Int64) (c0 : Spike.Lib.Ctl)
     (tp x29 ra : BitVec 64) (σ : Spike.Lib.A64.Flow.AS) (hJ : wkJ c0 (wordsX th) x29 ra tp σ c0) :
     (Spike.Lib.A64.Flow.Worker.Body.wkC lab σ).regs.X1.toBitVec.toNat = printN 13 2 := by

@@ -1,0 +1,12 @@
+CoreLang.Wd : Type
+CoreLang.Wd.w32 : CoreLang.Wd
+CoreLang.Wd.w64 : CoreLang.Wd
+CoreLang.instDecidableEqWd : DecidableEq CoreLang.Wd
+CoreTerm.FetchOp : Type
+CoreTerm.FetchOp.fixOK : CoreTerm.FetchOp → CoreLang.Wd → Bool
+  := fun o w =>
+  (w == CoreLang.Wd.w32 || w == CoreLang.Wd.w64) &&
+    match o with
+    | CoreTerm.FetchOp.addW w' => w' == w
+    | CoreTerm.FetchOp.add => false
+    | x => true

@@ -1,0 +1,8 @@
+CoreLang.Ty : Type
+CoreLang.Ty.mu : CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.substT : Nat → CoreLang.Ty → CoreLang.Ty → CoreLang.Ty
+CoreTerm.unfold1 : CoreLang.Ty → CoreLang.Ty
+  := fun x =>
+  match x with
+  | t.mu => CoreLang.Ty.substT 0 t.mu t
+  | t => t

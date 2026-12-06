@@ -28,6 +28,8 @@ import Spike.Lib.X64WakeQ
 import Spike.Lib.X64WakeInst
 import Spike.Lib.X64PlaceWRt
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64WakeInst
 
 open Kraken Kraken.Promising Kraken.Promising.X64
@@ -66,13 +68,13 @@ theorem handover_I {ok : Gh → Prop} {arch : WeakMem.Arch} {R1 : Cfg → TermRu
     {s : State}
     (hlab : ∀ l x, codeLabel Spike.Lib.X64.WakePh.lo wakeCells l = some x → (Ly).lab l = Int64.ofNat x)
     (hsp : spPool (Ly) s) (hpc : s.st.2 = (Ly).lab ".Lwc_main.x3" + 46) :
-    (wakeQI hp i (tcbM (Ly)) (tcb2 (Ly)) ok arch R1 μT M D r0 r1 passT).own =
+    (wakeQI lbs hp i (tcbM (Ly)) (tcb2 (Ly)) ok arch R1 μT M D r0 r1 passT).own =
         wakeOwnXW (tcbM (Ly)) (tcb2 (Ly)) ∧
       (⟨tcbM (Ly), 8⟩ : Loc) ≠ ⟨tcb2 (Ly), 8⟩ ∧
       ((⟨tcbM (Ly), 8⟩ : Loc), (tcbM (Ly)).setWidth 128) ∈ ownGXW (Ly) a s ∧
       ((⟨tcb2 (Ly), 8⟩ : Loc), (tcb2 (Ly)).setWidth 128) ∈ ownGXW (Ly) a s ∧
-      ((wakeQI hp i (tcbM (Ly)) (tcb2 (Ly)) ok arch R1 μT M D r0 r1 passT).P w).cov 0 ⟨tcbM (Ly), 8⟩ ∧
-      ((wakeQI hp i (tcbM (Ly)) (tcb2 (Ly)) ok arch R1 μT M D r0 r1 passT).P w).cov 1 ⟨tcb2 (Ly), 8⟩ :=
+      ((wakeQI lbs hp i (tcbM (Ly)) (tcb2 (Ly)) ok arch R1 μT M D r0 r1 passT).P w).cov 0 ⟨tcbM (Ly), 8⟩ ∧
+      ((wakeQI lbs hp i (tcbM (Ly)) (tcb2 (Ly)) ok arch R1 μT M D r0 r1 passT).P w).cov 1 ⟨tcb2 (Ly), 8⟩ :=
   ⟨X64WakeQ.hown, fun h => Spike.Lib.X64.WakePh.tcb2_ne_tcbM (Ly) (congrArg Loc.addr h).symm,
     (Spike.Lib.X64.WakePh.clone_ownGXW hlab hsp hpc).1, (Spike.Lib.X64.WakePh.clone_ownGXW hlab hsp hpc).2,
     WakeP.wakeP_own_cov (.inl ⟨rfl, rfl⟩), WakeP.wakeP_own_cov (.inr ⟨rfl, rfl⟩)⟩
@@ -82,7 +84,7 @@ theorem handover_I {ok : Gh → Prop} {arch : WeakMem.Arch} {R1 : Cfg → TermRu
 `ownGXW L a`, for every `a`. -/
 theorem handover_clone (hlo : (Ly).Λ.code.lo = Spike.Lib.X64.WakePh.lo) (hprog : o.prog = wakeCells)
     {r0 r1 : Range} {X : State → Prop} {lbl : WeakMem.AllocLabel → Option Nat} {d : Cfg} {s : TermRun.Cfg}
-    (h : X64WakePreA.ClonePre (Ly).Λ r0 r1 X lbl d s) (hX : ∀ st, X st → st.exe = (Ly).exe) :
+    (h : X64WakePreA.ClonePre lbs (Ly).Λ r0 r1 X lbl d s) (hX : ∀ st, X st → st.exe = (Ly).exe) :
     ∃ th : Thread isa, d.1.threads = #[th] ∧ ∀ a : BitVec 64,
       ((⟨tcbM (Ly), 8⟩ : Loc), (tcbM (Ly)).setWidth 128) ∈ ownGXW (Ly) a th.st ∧
       ((⟨tcb2 (Ly), 8⟩ : Loc), (tcb2 (Ly)).setWidth 128) ∈ ownGXW (Ly) a th.st := by
@@ -106,38 +108,38 @@ theorem post_start_I {ok : Gh → Prop} {arch : WeakMem.Arch} {R1 : Cfg → Term
     {ts : Nat → Option Nat} {d : Cfg} {th : Thread isa} {stack tls : Nat} {r : BitVec 64}
     {s : TermRun.Cfg} {s0 s1 : TermRun.TTh}
     (hsp : spPool (Ly) th.st) (hpc : th.st.st.2 = (Ly).lab ".Lwc_main.x3" + 46)
-    (hSR : (wakeQI hp i (tcbM (Ly)) (tcb2 (Ly)) ok arch R1 μT M D r0 r1 passT).SR w =
+    (hSR : (wakeQI lbs hp i (tcbM (Ly)) (tcb2 (Ly)) ok arch R1 μT M D r0 r1 passT).SR w =
       ⟨d.1.mem.last, s.mem.size, lbl, lsize⟩)
     (h1 : d.1.threads = #[th]) (hs : s.ths = #[s0, s1])
     (hi : Inv1 Λ lbl lsize ts th d.1.mem s.mem) (hpr : th.prom = []) (hmsgs : Consumer1.OwnMsgs d.1.mem)
     (hin : Consumer1.MemIn Λ d.1.mem) (hfits : Consumer1.MemFits d.1.mem)
-    (hG : MemInv ((wakeQI hp i (tcbM (Ly)) (tcb2 (Ly)) ok arch R1 μT M D r0 r1 passT).G w) d.1.mem)
+    (hG : MemInv ((wakeQI lbs hp i (tcbM (Ly)) (tcb2 (Ly)) ok arch R1 μT M D r0 r1 passT).G w) d.1.mem)
     (hb : th.Bnd d.1.mem.last) (hown : ExtRows.OwnOk (ownGXW (Ly) a th.st) d.1.mem th.prom)
     (hsp0 : s0.promises = []) (hsp1 : s1.promises = [])
     (hs0 : ∀ k m, s.mem[k]? = some m →
-      ((wakeQI hp i (tcbM (Ly)) (tcb2 (Ly)) ok arch R1 μT M D r0 r1 passT).P w).frzS m.loc → k ≤ s0.vs.coh m.loc)
+      ((wakeQI lbs hp i (tcbM (Ly)) (tcb2 (Ly)) ok arch R1 μT M D r0 r1 passT).P w).frzS m.loc → k ≤ s0.vs.coh m.loc)
     (hs1 : ∀ k m, s.mem[k]? = some m →
-      ((wakeQI hp i (tcbM (Ly)) (tcb2 (Ly)) ok arch R1 μT M D r0 r1 passT).P w).frzS m.loc → k ≤ s1.vs.coh m.loc)
-    (hfrz : ∀ i' l, i' < 2 → ((wakeQI hp i (tcbM (Ly)) (tcb2 (Ly)) ok arch R1 μT M D r0 r1 passT).P w).frz l →
-      ((wakeQI hp i (tcbM (Ly)) (tcb2 (Ly)) ok arch R1 μT M D r0 r1 passT).P w).cov i' l)
+      ((wakeQI lbs hp i (tcbM (Ly)) (tcb2 (Ly)) ok arch R1 μT M D r0 r1 passT).P w).frzS m.loc → k ≤ s1.vs.coh m.loc)
+    (hfrz : ∀ i' l, i' < 2 → ((wakeQI lbs hp i (tcbM (Ly)) (tcb2 (Ly)) ok arch R1 μT M D r0 r1 passT).P w).frz l →
+      ((wakeQI lbs hp i (tcbM (Ly)) (tcb2 (Ly)) ok arch R1 μT M D r0 r1 passT).P w).cov i' l)
     (hfoot : ∀ i' j l, i' < 2 → j < 2 → i' ≠ j →
-      ((wakeQI hp i (tcbM (Ly)) (tcb2 (Ly)) ok arch R1 μT M D r0 r1 passT).P w).foot j l →
-      ¬ ((wakeQI hp i (tcbM (Ly)) (tcb2 (Ly)) ok arch R1 μT M D r0 r1 passT).P w).cov i' l)
+      ((wakeQI lbs hp i (tcbM (Ly)) (tcb2 (Ly)) ok arch R1 μT M D r0 r1 passT).P w).foot j l →
+      ¬ ((wakeQI lbs hp i (tcbM (Ly)) (tcb2 (Ly)) ok arch R1 μT M D r0 r1 passT).P w).cov i' l)
     {j : Nat}
-    (hj : d.1.mem.read? ((wakeQI hp i (tcbM (Ly)) (tcb2 (Ly)) ok arch R1 μT M D r0 r1 passT).C w).cT j = some 0)
+    (hj : d.1.mem.read? ((wakeQI lbs hp i (tcbM (Ly)) (tcb2 (Ly)) ok arch R1 μT M D r0 r1 passT).C w).cT j = some 0)
     (hjl : ∀ k w', j < k → d.1.mem.get? k = some w' →
-      w'.loc ≠ ((wakeQI hp i (tcbM (Ly)) (tcb2 (Ly)) ok arch R1 μT M D r0 r1 passT).C w).cT)
-    (hPT0 : (wakeQI hp i (tcbM (Ly)) (tcb2 (Ly)) ok arch R1 μT M D r0 r1 passT).PT0 w d.1.mem s.mem
+      w'.loc ≠ ((wakeQI lbs hp i (tcbM (Ly)) (tcb2 (Ly)) ok arch R1 μT M D r0 r1 passT).C w).cT)
+    (hPT0 : (wakeQI lbs hp i (tcbM (Ly)) (tcb2 (Ly)) ok arch R1 μT M D r0 r1 passT).PT0 w d.1.mem s.mem
       (retThread abi (parentPre abi d.2 0 th stack) r) s0)
-    (hPT1 : (wakeQI hp i (tcbM (Ly)) (tcb2 (Ly)) ok arch R1 μT M D r0 r1 passT).PT1 w d.1.mem s.mem
+    (hPT1 : (wakeQI lbs hp i (tcbM (Ly)) (tcb2 (Ly)) ok arch R1 μT M D r0 r1 passT).PT1 w d.1.mem s.mem
       (childAfter abi d.2 0 th stack tls) s1)
-    (hProt : HelloProt ((wakeQI hp i (tcbM (Ly)) (tcb2 (Ly)) ok arch R1 μT M D r0 r1 passT).SR w)
-      ((wakeQI hp i (tcbM (Ly)) (tcb2 (Ly)) ok arch R1 μT M D r0 r1 passT).C w)
-      ((wakeQI hp i (tcbM (Ly)) (tcb2 (Ly)) ok arch R1 μT M D r0 r1 passT).pT w) d.1.mem
+    (hProt : HelloProt ((wakeQI lbs hp i (tcbM (Ly)) (tcb2 (Ly)) ok arch R1 μT M D r0 r1 passT).SR w)
+      ((wakeQI lbs hp i (tcbM (Ly)) (tcb2 (Ly)) ok arch R1 μT M D r0 r1 passT).C w)
+      ((wakeQI lbs hp i (tcbM (Ly)) (tcb2 (Ly)) ok arch R1 μT M D r0 r1 passT).pT w) d.1.mem
       (retThread abi (parentPre abi d.2 0 th stack) r) (childAfter abi d.2 0 th stack tls) s.mem s0 s1 ts [] [])
-    (hKR : (wakeQI hp i (tcbM (Ly)) (tcb2 (Ly)) ok arch R1 μT M D r0 r1 passT).KR w
+    (hKR : (wakeQI lbs hp i (tcbM (Ly)) (tcb2 (Ly)) ok arch R1 μT M D r0 r1 passT).KR w
       (afterClone abi d 0 th stack tls r) s) :
-    (wakeQI hp i (tcbM (Ly)) (tcb2 (Ly)) ok arch R1 μT M D r0 r1 passT).Post Λ
+    (wakeQI lbs hp i (tcbM (Ly)) (tcb2 (Ly)) ok arch R1 μT M D r0 r1 passT).Post Λ
       (afterClone abi d 0 th stack tls r) s := by
   obtain ⟨hQ, hTW, hT0, hW0, hcovT, hcovW⟩ :=
     handover_I hp i (arch := arch) (R1 := R1) (μT := μT) (M := M) (D := D) (r0 := r0) (r1 := r1)

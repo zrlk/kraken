@@ -20,7 +20,7 @@ open Spike.Test.X64Ret0GOut (oFLit textF sizesFLit offsFLit)
 
 def elf : Scc.Sem.Layout × String := scc_elf_layout% "Scc/Test/elf/ret0x64lldg/ret0"
 
-#guard elf.2 == "e6c1e5e3ff9a9a3a4e96194fc5aab909a407bb7e8273173c46a7f1d49ee47326"
+#guard elf.2 == "e4f01663e23cdff0683c27f47805f3a98ca5493677cacb113054d2e2ba41d1d4"
 
 abbrev ΛF : Scc.Sem.Layout := elf.1
 
@@ -74,9 +74,9 @@ theorem ret0G_placeOKAt : X64.placeOKAt placeCfg ΛF oFLit = true :=
 
 /-- **`ret0.w`'s post-pass text is correct at the `ld.lld`-linked post-pass executable's layout**,
 given the loader's parse of the text (the compiled `#guard` above). -/
-theorem lld_linked_correctG (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
+theorem lld_linked_correctG {lbs : Nat} (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
     (hpa : Scc.Cert.Link.X64.parsesTo ⟨textF, sizesFLit, offsFLit⟩ oFLit.prog oFLit.secs = true) :
-    Scc.Sem.X64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) prog_src)
+    Scc.Sem.X64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) prog_src)
       { ΛF with static := fun _ => none, imms := Spike.Lib.LowerNode.immsOf Spike.Test.Ret0ReleaseX64.main }
       B ⟨textF, sizesFLit, offsFLit⟩ :=
   Spike.Test.X64Ret0GOut.ret0_correctG ΛF B arch ret0G_placeOKAt hpa

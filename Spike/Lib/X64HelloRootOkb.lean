@@ -28,6 +28,8 @@ import Spike.Lib.X64HelloLand1
 import Spike.Lib.X64HelloH2Rt
 import Spike.Lib.X64WakeBoxW
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.RootOkb
 
 variable {asm : Scc.Sem.X64.Asm}
@@ -52,21 +54,22 @@ set_option hygiene false in
 local notation "AW" => Spike.Lib.X64.WakeOD.arW hp (IH0)
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
 
 set_option hygiene false in
-local notation "MS2" => Spike.Lib.X64.HelloPh.H2Rt.ms2H asm hp (IH0) E ls
+local notation "MS2" => Spike.Lib.X64.HelloPh.H2Rt.ms2H lbs asm hp (IH0) E ls
 
+variable (lbs) in
 /-- **The root's box side** (wake's `wake_h1` `ms0`): level 1's reference memory side after rodata's allocation
 of `l` at `b` with `n` cells, every word admitted, at no frames (`Land.ref1H`). -/
 noncomputable abbrev msBH (l : WeakMem.AllocLabel) (b n : Nat) : MemSide isa :=
-  Spike.Lib.X64.HelloPh.Land.ref1H (asm := asm) hp i0 E (fun _ => True) ls l b n []
+  Spike.Lib.X64.HelloPh.Land.ref1H lbs (asm := asm) hp i0 E (fun _ => True) ls l b n []
 
 /-- **The root's `hokb` at `msBH`** (wake's `WakeRoot.hokb_R`, `WakeBoxW.okb_ms1`): the box call's premises at
 level 1's side carry to `h2`'s, given the counter's zeroed item. -/
 theorem hokb_H (hc : Spike.Lib.X64.Rt.CtrZ o) :
     ∀ l b n l' b' n', Spike.Lib.X64.HelloPh.Fresh2H (AW) (LB) l b n l' b' n' →
-      ∀ q : Spike.Lib.X64.Alloc.Call, q.OKB (msBH (asm := asm) hp i0 E ls l b n) (Ly).lab →
+      ∀ q : Spike.Lib.X64.Alloc.Call, q.OKB (msBH lbs (asm := asm) hp i0 E ls l b n) (Ly).lab →
         q.OKB (MS2 l b n l' b' n' []) (Ly).lab := by
   intro l b n l' b' n' hf q h
   have h0 := Spike.Lib.X64.Rt.ArenaW.arOf_ok (PlaceWX.link (IH0) hp) hc
@@ -77,10 +80,10 @@ theorem hokb_H (hc : Spike.Lib.X64.Rt.CtrZ o) :
 geometry off `arW`. -/
 theorem hg_H :
     ∀ l b n l' b' n', Spike.Lib.X64.HelloPh.Fresh2H (AW) (LB) l b n l' b' n' →
-      (MS2 l b n l' b' n' []).heap = (msBH (asm := asm) hp i0 E ls l b n).heap ∧
-        (MS2 l b n l' b' n' []).cells = (msBH (asm := asm) hp i0 E ls l b n).cells ∧
-        (MS2 l b n l' b' n' []).off = (msBH (asm := asm) hp i0 E ls l b n).off ∧
-        (MS2 l b n l' b' n' []).units = (msBH (asm := asm) hp i0 E ls l b n).units :=
+      (MS2 l b n l' b' n' []).heap = (msBH lbs (asm := asm) hp i0 E ls l b n).heap ∧
+        (MS2 l b n l' b' n' []).cells = (msBH lbs (asm := asm) hp i0 E ls l b n).cells ∧
+        (MS2 l b n l' b' n' []).off = (msBH lbs (asm := asm) hp i0 E ls l b n).off ∧
+        (MS2 l b n l' b' n' []).units = (msBH lbs (asm := asm) hp i0 E ls l b n).units :=
   fun _ _ _ _ _ _ _ => ⟨rfl, rfl, rfl, rfl⟩
 
 end Spike.Lib.X64.HelloPh.RootOkb

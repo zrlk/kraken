@@ -191,7 +191,7 @@ theorem Prov.mono {P : Params} {m m' : Memory} (h : m.Prefix m') {V : View} {v :
 
 /-- **The predicate of the queue words** (`head`, `tail`, the links). -/
 def form (P : Params) : Pred where
-  P v m V R := V ≠ 0 → ∃ x w, m.get? V = some ⟨x, v, w⟩ ∧
+  P v m V R := V ≠ 0 → ∃ x w, m.get? V = some ⟨x, v, w, Option.none⟩ ∧
     (P.IsN x → BitVec.setWidth 64 v = P.n1 ∧ NodeFrozen P R V) ∧
     (¬ P.IsN x → BitVec.setWidth 64 v = P.n1 ∨ Prov P m V v)
   mono v m m' V R hpre h := by

@@ -46,6 +46,8 @@ import Spike.Lib.X64WakeWorkerLabels
 import Spike.Lib.Rt.X64RtPreChild
 import Spike.Lib.X64WakePreA
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.Flow.Worker.Wake.Child
 
 open CoreLang CoreTerm
@@ -188,7 +190,7 @@ theorem seg_childPre {p : Prog} {lbl : WeakMem.AllocLabel → Option Nat} {ms : 
     {exe : _root_.Executable} [Kraken.Executable.ValidLayout exe] {endPc : Int64} {kp : Nat}
     {Q : Frag isa} (hp : Lays exe SccCode.wakeCells kp) (hend : endPc = endOf exe SccCode.wakeCells kp)
     {Λ : Scc.Sem.Layout} {r0 r1 : Range} {X : State → Prop} {t : Spike.Lib.X64WakeA64.Cfg} {s : TermRun.Cfg}
-    (h : Spike.Lib.X64WakePreA.ClonePre Λ r0 r1 X lbl t s)
+    (h : Spike.Lib.X64WakePreA.ClonePre lbs Λ r0 r1 X lbl t s)
     (hX : ∀ st, X st → st.exe = exe ∧ st.endPc = endPc ∧ st.decls = {})
     {own : Own} {lab : Label → Int64} {q : TcbGG} (hPC : ∀ st, X st → PreChild ms own lab q st)
     (hr1 : r1 = r1Of lab) (hbd : (stacksA lab).toNat + 32768 < 2 ^ 64)
@@ -264,7 +266,7 @@ theorem seg_childPre {p : Prog} {lbl : WeakMem.AllocLabel → Option Nat} {ms : 
     ⟨l1, l2, l3, fun v hv => ?_⟩ ⟨l1, l2, l3, fun v hv => ?_⟩
     (kid_split hdf hb ha hty w1 w2) ?_ (d := "d") (a := .var "c") (b := .lit 1)
     (e1 := .let_ "w" (.ext .unpark (.var "j")) (.ret .unit)) rfl rfl
-    (by rwa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcA]) htag rfl (by simp [TermRun.cst, Promises.TVal.mk0, ValRep])
+    (by rwa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcA]) htag rfl (by simp [TermRun.cst, Promises.TVal.mk0, ValRep, ValRepT])
     rfl hK hS htp4 (x := "w") (au := .var "j") (e := .ret .unit) rfl rfl rfl
     (by rwa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hmW]) rfl rfl hT hown hSx
   · have := (l4 v hv).1

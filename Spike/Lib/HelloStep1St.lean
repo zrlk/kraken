@@ -18,6 +18,8 @@ worker was in the print phase, so not past its store point.
 -/
 import Spike.Lib.HelloStep1Rt
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloStep1St
 
 open CoreLang CoreTerm
@@ -36,7 +38,7 @@ open Spike.Lib.WakeOwn (wakeOwn)
 
 variable {arch : WeakMem.Arch} {Λ : Scc.Sem.Layout} {Q : WakeRel} {μ : Marks} {D : WSideH Q.ι}
   {M : WakeM0.MSide Q.ι} {AbW : isaLSE2.State → Prop} {hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0}
-  {hem : NoWrite D} {w : Q.ι} {t : Cfg} {s : TermRun.Cfg} {t0 t1 : Thread isaLSE2} {s0 s1 : TermRun.TTh}
+  {hem : NoWrite lbs D} {w : Q.ι} {t : Cfg} {s : TermRun.Cfg} {t0 t1 : Thread isaLSE2} {s0 s1 : TermRun.TTh}
   {ts : Nat → Option Nat} {tp sp : List Nat} {oc : Option (Nat × Nat)}
 
 /-- **The store row after a frame run into the store phase keeps `Post`**:
@@ -44,15 +46,15 @@ from the print phase the source worker runs to the store `c₁` (the store
 phase on an empty stack, at `wkStore`), where the target's store is the
 worker's `store rel c 1` (`WakeW1.post_store`, the source's frame run
 first). -/
-theorem post_storeH (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hwf : Λ.WF)
-    (h : PartsH Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hown : Q.own = wakeOwn) (hex : SrcSem.mainExit s = [])
+theorem post_storeH (hC : HelloCompat lbs Q D M μ Λ arch AbW hcw hem) (hwf : Λ.WF)
+    (h : PartsH lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hown : Q.own = wakeOwn) (hex : SrcSem.mainExit s = [])
     (hwr : t.2.wr 1 = 0)
-    (hP : PrintPh (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1)
+    (hP : PrintPh lbs (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1)
     {outs : List (Except String (Outcome isaLSE2))} {o : Outcome isaLSE2}
     (hso : stepOne Arch.armv8 t1 1 t.1.mem = some outs) (ho : .ok o ∈ outs)
     (hco : CertOkC Arch.armv8 (certSem abi Arch.armv8 μ t.2 1) 1 o.thread o.mem)
     {c₁ : Ctl} (hr₁ : FrameRun helloSrc (Ctl.of s1, s1.stack) (c₁, []))
-    (hS₁ : StorePh (D.cw w) (atQ s1 (c₁, []))) (ht₁ : c₁.term = wkStore)
+    (hS₁ : StorePh lbs (D.cw w) (atQ s1 (c₁, []))) (ht₁ : c₁.term = wkStore)
     {kr : Kraken.StoreKind} {A : BitVec 64} {V : Val} {s' : isaLSE2.State} {x : String}
     {a b : At} {e : Expr} {ty tb : Ty} {wa wb : TermRun.Word}
     (he : isaLSE2.exec t1.st = some (.store kr false ⟨A, 8⟩ V fun _ => .done s'))
@@ -66,7 +68,7 @@ theorem post_storeH (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hwf : Λ.WF
   have hx := hC.2.2.1
   -- the source worker at the store, after the frame run
   let th1 : TermRun.TTh := atQ s1 (c₁, [])
-  have hcj : WakeW1.EnvCJ (D.cw w) c₁.env := hS₁.2.2
+  have hcj : WakeW1.EnvCJ lbs (D.cw w) c₁.env := hS₁.2.2
   rw [ht₁] at ht
   simp only [wkStore, Expr.let_.injEq] at ht
   obtain ⟨rfl, hop, rfl⟩ := ht
@@ -82,7 +84,7 @@ theorem post_storeH (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hwf : Λ.WF
       (Q.C w).cS.offset < (Q.SR w).lsize (Q.C w).cS.label := hC2.cT w
   have hlbl : D.lbl w = (Q.SR w).lbl := hC2.lbl w
   rw [hC1.cwv w, hlbl] at hva
-  obtain ⟨-, x0, hx0, hA⟩ := hva
+  obtain ⟨-, x0, hx0, hA⟩ := Scc.Sem.RefRep.exact_iff.mp hva
   rw [hcTa] at hx0; cases hx0
   have hA' : A = BitVec.ofNat 64 a' := by
     apply BitVec.eq_of_toNat_eq
@@ -105,7 +107,7 @@ theorem post_storeH (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hwf : Λ.WF
   have hAt : AtStore (D.cw w) (Q.C w).cS th1 := ⟨ht₁, rfl, h.pt1.2.1, ⟨cty, cμ, cu, hcv, hcell, hcu⟩, hcw'⟩
   obtain ⟨hst, hc⟩ := stepOne_store_cases Arch.armv8 he' hso ho (HelloStep1Rt.prom_leH h)
   have hwi : D.Wi w o.thread.st ⟨wkUnpark, ("d", .unit, []) :: c₁.env, none⟩ [] := by rw [hst]; exact hX
-  have hSa : ∀ vs, StorePh (D.cw w) (afterStore th1 vs []) := fun _ =>
+  have hSa : ∀ vs, StorePh lbs (D.cw w) (afterStore th1 vs []) := fun _ =>
     ⟨rfl, .inr (.inl rfl), WakeW1.envCJ_cons hcj _ _⟩
   have hpost : (Q.C w).passT o.thread.st :=
     (hC1.pass w _ (afterStore th1 th1.vs []) hwi (.inr (hSa _))).mpr (wPass_afterStore rfl _ _)
@@ -128,7 +130,7 @@ theorem post_storeH (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hwf : Λ.WF
       (Q.P w).cov 1 L := by
     intro L v h1; simp [hO] at h1
   have hpt1 : ∀ (vs : WeakMem.VState) (mem' : Memory) (sm' : WeakMem.Memory), o.thread.prom.Nodup →
-      PT1h D w mem' sm' o.thread (afterStore th1 vs []) := fun vs _ _ hnd =>
+      PT1h lbs D w mem' sm' o.thread (afterStore th1 vs []) := fun vs _ _ hnd =>
     ⟨hwi, h.pt1.2.1, .inr (hSa vs), by simp [afterStore], fun k hk => by simp [afterStore] at hk, hnd⟩
   have hscS : ∀ (vs : WeakMem.VState), (∀ b, b ≠ (Q.C w).cS → vs.coh b = s1.vs.coh b) →
       ∀ (sm' : WeakMem.Memory), (∀ k m, sm'[k]? = some m → (Q.P w).frzS m.loc → k ≤ s1.vs.coh m.loc) →

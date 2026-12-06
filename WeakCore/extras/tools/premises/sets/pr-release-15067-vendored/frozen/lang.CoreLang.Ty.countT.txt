@@ -1,0 +1,16 @@
+CoreLang.Kind : Type
+CoreLang.Pred : Type
+CoreLang.Ty : Type
+CoreLang.Ty.countT : Nat → CoreLang.Ty → Nat
+  eq_def ∀ (k : Nat) (x : CoreLang.Ty),
+  CoreLang.Ty.countT k x =
+    match x with
+    | a.prod b => CoreLang.Ty.countT k a + CoreLang.Ty.countT k b
+    | t.refine ψ => CoreLang.Ty.countT k t
+    | t.iall => CoreLang.Ty.countT k t
+    | t.iex => CoreLang.Ty.countT k t
+    | CoreLang.Ty.tex κ t => CoreLang.Ty.countT (k + 1) t
+    | t.mu =>
+      CoreLang.Ty.countT (k + 1) t + if CoreLang.Ty.tyMentions (k + 1) t = true then CoreLang.Ty.countT 0 t else 0
+    | t => if CoreLang.Ty.tyMentions k t = true then 1 else 0
+CoreLang.Ty.tyMentions : Nat → CoreLang.Ty → Bool

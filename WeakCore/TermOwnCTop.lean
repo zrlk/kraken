@@ -88,6 +88,25 @@ def CaseBCov (p : Prog) (k : Promises.Knobs) (arch : Arch) (Sp : Cfg → Cfg →
           th.vs.coh ⟨l, o⟩ < r.2.2.vs.coh ⟨l, o⟩ → r.2.2.vs.coh ⟨l, o⟩ ∈ th.promises →
           TermOwnCGlue.AltCov E' (stOf r.1 r.2.1 r.2.2) l cl (RSc ++ RSh) o tw
 
+/-- `CaseBCov` at guard `G` (`CaseBCov` at `winGg`). -/
+def CaseBCovG (p : Prog) (k : Promises.Knobs) (arch : Arch) (Sp : Cfg → Cfg → Prop) (Init : Res) (MintOK : Res → Prop) (c0 : Cfg)
+    (G : TermGuardG.Guard) :
+    Prop :=
+  ∀ {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db : Nat → Ts → Res} {i : Nat}
+    {th : TTh} {r : Memory × List Ts × TTh} {S : AllocLabel → Prop} {ρ : Nat → Nat} {η : TEnv} {cx : Cx}
+    {Rf Rs : Res},
+    TCtxX p k arch Sp Init MintOK c0 c c' Eg Tot HP HS cr db i th r → EnvAt p Eg i th (Tot i) S ρ η cx Rf Rs →
+    KindC (CE η) cx th → PromAbove (stOf r.1 r.2.1 r.2.2) → (∀ x a e, th.term ≠ .let_ x (.publish a) e) →
+    ∀ (E' : TEnv) (RSc RSh : List (AllocLabel × Cell × TermPiece.CrIt)),
+      EFoot (gOf p k arch c i) (CE η) E' (stOf c.mem c.pairs th) (stOf r.1 r.2.1 r.2.2) →
+      MemInv (gOf p k arch c i) E' (stOf r.1 r.2.1 r.2.2) →
+      TermPiece.RepinCovS (CE η) E' (stOf c.mem c.pairs th) (stOf r.1 r.2.1 r.2.2) th RSc RSh →
+      ∀ (l : AllocLabel) (cl : Cell), (CE η).sto l = some cl → cl.owner = some i → (CE η).pfr l ≠ none →
+        E'.sto l = some cl → E'.pfr l = (CE η).pfr l →
+        ∀ o tw, TermOwnCGlue.PostDG G E' (stOf r.1 r.2.1 r.2.2) l cl o tw →
+          th.vs.coh ⟨l, o⟩ < r.2.2.vs.coh ⟨l, o⟩ → r.2.2.vs.coh ⟨l, o⟩ ∈ th.promises →
+          TermOwnCGlue.AltCov E' (stOf r.1 r.2.1 r.2.2) l cl (RSc ++ RSh) o tw
+
 /-- (open) **Case C, the read cover**: at an old own frontier cell `l`, a demanded unit whose
 coherence the step raises to an old message that is no own promise (a read) carries a zero item. -/
 def CaseCCov (p : Prog) (k : Promises.Knobs) (arch : Arch) (Sp : Cfg → Cfg → Prop) (Init : Res) (MintOK : Res → Prop) (c0 : Cfg) :
@@ -106,15 +125,34 @@ def CaseCCov (p : Prog) (k : Promises.Knobs) (arch : Arch) (Sp : Cfg → Cfg →
           th.vs.coh ⟨l, o⟩ < r.2.2.vs.coh ⟨l, o⟩ → r.2.2.vs.coh ⟨l, o⟩ < c.mem.size →
           r.2.2.vs.coh ⟨l, o⟩ ∉ th.promises → ∃ x, TermOwnCOld.ZeroIt E' (stOf r.1 r.2.1 r.2.2) l cl tw x
 
+/-- `CaseCCov` at guard `G` (`CaseCCov` at `winGg`). -/
+def CaseCCovG (p : Prog) (k : Promises.Knobs) (arch : Arch) (Sp : Cfg → Cfg → Prop) (Init : Res) (MintOK : Res → Prop) (c0 : Cfg)
+    (G : TermGuardG.Guard) :
+    Prop :=
+  ∀ {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db : Nat → Ts → Res} {i : Nat}
+    {th : TTh} {r : Memory × List Ts × TTh} {S : AllocLabel → Prop} {ρ : Nat → Nat} {η : TEnv} {cx : Cx}
+    {Rf Rs : Res},
+    TCtxX p k arch Sp Init MintOK c0 c c' Eg Tot HP HS cr db i th r → EnvAt p Eg i th (Tot i) S ρ η cx Rf Rs →
+    PromAbove (stOf r.1 r.2.1 r.2.2) →
+    ∀ (E' : TEnv),
+      EFoot (gOf p k arch c i) (CE η) E' (stOf c.mem c.pairs th) (stOf r.1 r.2.1 r.2.2) →
+      MemInv (gOf p k arch c i) E' (stOf r.1 r.2.1 r.2.2) →
+      ∀ (l : AllocLabel) (cl : Cell), (CE η).sto l = some cl → cl.owner = some i → (CE η).pfr l ≠ none →
+        E'.sto l = some cl → E'.pfr l = (CE η).pfr l →
+        ∀ o tw, TermOwnCGlue.PostDG G E' (stOf r.1 r.2.1 r.2.2) l cl o tw →
+          th.vs.coh ⟨l, o⟩ < r.2.2.vs.coh ⟨l, o⟩ → r.2.2.vs.coh ⟨l, o⟩ < c.mem.size →
+          r.2.2.vs.coh ⟨l, o⟩ ∉ th.promises → ∃ x, TermOwnCOld.ZeroIt E' (stOf r.1 r.2.1 r.2.2) l cl tw x
+
 /-! ## The member -/
 
-theorem openOverCrOwnC_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {MintOK : Res → Prop}
+/-- `openOverCrOwnC_of` at any guard `G` with `GuardOK G` (`openOverCrOwnC_of` is its `WinG` instance). -/
+theorem openOverCrOwnC_ofG {G : TermGuardG.Guard} (hGd : TermGuardG.GuardOK G) {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {MintOK : Res → Prop}
     {c0 : Cfg} (hsc : TermInterf.StepScopeF p k arch Sp Init MintOK c0)
     (hNC : TermReadClsDefs.NewCohF p k arch Sp Init MintOK c0)
-    (hCaseB : CaseBCov p k arch Sp Init MintOK c0) (hCaseC : CaseCCov p k arch Sp Init MintOK c0) :
-    OpenOverCrOwnC p k arch Sp Init MintOK c0 := by
+    (hCaseB : CaseBCovG p k arch Sp Init MintOK c0 G) (hCaseC : CaseCCovG p k arch Sp Init MintOK c0 G) :
+    OpenOverCrOwnKG p k arch Sp Init MintOK c0 G KindC := by
   intro c c' Eg Tot HP HS cr db i th r S ρ η cx Rf Rs pl X Y hK hPA hG hPT crS hQ Tot' H' C F cr' db' plh Gd E' hBi hKQ
-    hIZ hOF hF hSO hRE hMI hMH hPC hMS hDr hineq hplp hplk hPfr Sj l cl hs ho hp
+    hIZ hOF hF hSO hRE hMI hMH hPC hMS hDr hineq hplp hplk hPfr hnL Sj l cl hs ho hp
   replace hKQ := TermPlant.keepQRS_of_B hKQ
   -- (a‴) the stepper's credits `crS`: `cr i` at the post promises, at most `cr i + pl i` everywhere
   obtain ⟨plq, hq1, hq2, hq3⟩ := hQ
@@ -130,15 +168,15 @@ theorem openOverCrOwnC_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : 
   have hcut := TermOverCrOwnCommon.cutT_self X Y hF hRE
   have hs1 : E'.sto l = some cl := by rw [← TermOverCrOwnCommon.cutT_sto hcut Sj]; exact hs
   have hp1 : E'.pfr l ≠ none := by rw [← TermOverCrOwnCommon.cutT_pfr hcut]; exact hp
-  obtain ⟨hold, hpo⟩ := TermOverCrOwnCommon.old_of_new X Y hF hs1 hp1
   by_cases hnone : (CE η).pfr l = none
-  · exact TermOwnCPub.ownC_pub pl X Y hPA hPT hKQ hF hRE hPC hPfr hs ho hp hnone
+  · exact TermOwnCPub.ownC_pubG pl X Y hPA hPT hKQ hF hRE hPC hPfr hnL hs ho hp hnone
+  obtain ⟨hold, hpo⟩ := TermOverCrOwnCommon.old_of_new X Y hF hs1 hp1 (.inr hnone)
   have hpe : (CE η).pfr l = E'.pfr l := hpo.resolve_right hnone
-  refine (TermOverCrOwnCommon.overCrE_cutT hcut Sj).2 ?_
+  refine (TermOverCrOwnCommon.overCrEG_cutT hGd hcut Sj).2 ?_
   rw [X.e1, X.e2]
   obtain ⟨cr0, RSc, RSh, hKq, hcr', hQU, -, hQh, -, hplh, -, -, hcovS, -, -, hPKt⟩ := hKQ
   have hpf0 : (CE η).pfr l ≠ none := by rw [hpe]; exact hp1
-  have hpre0 := TermOverCrOwnCommon.pre_overCrE (pl := pl) X Y hG hold ho hpf0
+  have hpre0 := TermOverCrOwnCommon.pre_overCrEG (pl := pl) X Y hG hold ho hpf0
   obtain ⟨S0, ρ0, η0, cx0, Rf0, Rs0, hCE0, htid0, hE0, hT0, htv0, hFI0, hsum0, -, hm0, -, hC0⟩ :=
     (X.inv.thr i th X.hth).env X.inv.clo
   have Y0 : EnvAt p Eg i th (Tot i) S0 ρ0 η0 cx0 Rf0 Rs0 := ⟨hCE0, htid0, hE0, hT0, htv0, hFI0, hsum0⟩
@@ -257,7 +295,7 @@ theorem openOverCrOwnC_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : 
       m.loc.label = l → t ≤ (stOf r.1 r.2.1 r.2.2).vs.coh m.loc :=
     fun t m h1 h2 h3 => hNC X Y t m cl h1 h2 (by rw [h3]; exact hold)
   have hcovN := fun (RS : List (AllocLabel × Cell × TermPiece.CrIt)) hB hC =>
-    TermOwnCGlue.hcovN_of (RS := RS) (c := cl) hpre hP hsub hFC (X.inv.promAbove i th X.hth) hPA hNCl hstoL hF.2.1
+    TermOwnCGlue.hcovN_ofG hGd (RS := RS) (c := cl) hpre hP hsub hFC (X.inv.promAbove i th X.hth) hPA hNCl hstoL hF.2.1
       hpe.symm hF.2.2.2.2.2.2.2.2.1 hSame hB hC
   -- total credits
   have hcrS : ∀ t, cr' t + plStep pl i (stOf r.1 r.2.1 r.2.2) plh t =
@@ -288,7 +326,7 @@ theorem openOverCrOwnC_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : 
       fun t m ht hm hl => (hPKt hpub t m ht hm (by rw [hl]; exact hpf0)
         (by rw [hSe t ht]; exact hCF t m (hsub t ht) hm)).trans (hSe t ht)
     have hcoh : (stOf r.1 r.2.1 r.2.2).vs.coh = (stOf c.mem c.pairs th).vs.coh := hCo
-    refine TermOwnCOldR.overCr_oldR (RS := RSh) (cr := fun t => cr i t + pl i t) hpre hP hsub hold hcpl hni
+    refine TermOwnCOldR.overCr_oldRG (RS := RSh) (cr := fun t => cr i t + pl i t) hpre hP hsub hold hcpl hni
       hstoL hV hPU hFP hQh ?_ ?_ ?_ ?_ hpre0
     · intro t m ht hm hl _
       show cr i t + pl i t + TermPiece.rpSum RSh t ≤ cr' t + plStep pl i (stOf r.1 r.2.1 r.2.2) plh t
@@ -368,7 +406,7 @@ theorem openOverCrOwnC_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : 
         have e := (hKq hnp hnr hnir).1 t ht (.inr ⟨m, hm', by rw [hSe t ht]; exact hpc', by rw [hSe t ht]; exact hk⟩)
         rw [e, hSe t ht]
         exact Res.le_refl _
-    refine TermOwnCOldR.overCr_oldR (RS := RSc ++ RSh) (cr := fun t => cr i t + pl i t) hpre hP hsub hold hcpl
+    refine TermOwnCOldR.overCr_oldRG (RS := RSc ++ RSh) (cr := fun t => cr i t + pl i t) hpre hP hsub hold hcpl
       hni hstoL hV hPU hFP hRS ?_ ?_ ?_ ?_ hpre0
     · intro t m ht hm hl hw
       show cr i t + pl i t + TermPiece.rpSum (RSc ++ RSh) t ≤ cr' t + plStep pl i (stOf r.1 r.2.1 r.2.2) plh t
@@ -403,6 +441,15 @@ theorem openOverCrOwnC_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : 
         (fun o tw hD hgt hK' => hCaseB X Y hK hPA hnp E' RSc RSh hF hMI hcovS l cl hold ho hpf0 hs1 hpe.symm o tw
           hD hgt hK')
         (fun o tw hD hgt hlt hK' => .inl (hCaseC X Y hPA E' hF hMI l cl hold ho hpf0 hs1 hpe.symm o tw hD hgt hlt hK'))
+
+#print axioms openOverCrOwnC_ofG
+
+theorem openOverCrOwnC_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {MintOK : Res → Prop}
+    {c0 : Cfg} (hsc : TermInterf.StepScopeF p k arch Sp Init MintOK c0)
+    (hNC : TermReadClsDefs.NewCohF p k arch Sp Init MintOK c0)
+    (hCaseB : CaseBCov p k arch Sp Init MintOK c0) (hCaseC : CaseCCov p k arch Sp Init MintOK c0) :
+    OpenOverCrOwnC p k arch Sp Init MintOK c0 :=
+  openOverCrOwnC_ofG TermGuardG.guardOK_winG hsc hNC hCaseB hCaseC
 
 #print axioms openOverCrOwnC_of
 

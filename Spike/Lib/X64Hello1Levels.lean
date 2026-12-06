@@ -58,7 +58,7 @@ theorem rX_x13_none {ms : MemSide isa} {lab : Label → Int64} {lbl : WeakMem.Al
     (hnone : ∀ l, lbl l = none) {R : Region} {J0 : AS → Ctl → Prop} {σ : AS} {c : Ctl} :
     ¬ (rX ms lab lbl R J0 .x13).J σ c := by
   rintro ⟨q, -, -, l, ini, old, hv, -⟩
-  obtain ⟨-, x, hx, -⟩ := hv
+  obtain ⟨-, x, hx, -⟩ := Scc.Sem.RefRep.exact_iff.mp hv
   simp [Scc.Sem.wordAddr, hnone] at hx
 
 /-! ## The level before the allocation -/

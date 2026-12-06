@@ -12,6 +12,8 @@ at one it is a choice of resumed states, or the ISA's fault
 -/
 import Spike.Lib.WakeConv0
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeConv1
 
 open Kraken Kraken.Promising Kraken.Promising.AArch64 Scc.Sem Scc.Sem.A64 Scc.Sem.Kernel
@@ -23,7 +25,7 @@ variable {Q : WakeRel} {D : WSide Q.ι} {M : MSide Q.ι} {r0 r1 : Q.ι → Range
 /-- **The worker's instructions under the certification semantics are
 `RelW1`** at a state in `Wi`, at any kernel state, given that its ISA
 instructions are (`hW1`). -/
-theorem relW1_worker (hC : WCompat Q D μ Λ arch)
+theorem relW1_worker (hC : WCompat lbs Q D μ Λ arch)
     (hW1 : ∀ w s c e, D.Wi w s c → isaLSE2.exec s = some e → EvTree.RelW1 Arch.armv8 e)
     {k : KState} {w : Q.ι} {s : isaLSE2.State} {c : Ctl}
     (hwi : D.Wi w s c) {e : EvTree isaLSE2.State} (he : soloExec abi Arch.armv8 μ k 1 s = some e) :
@@ -41,7 +43,7 @@ theorem relW1_worker (hC : WCompat Q D μ Λ arch)
       | (obtain ⟨m, rfl⟩ := hC.sysExec w _ _ _ hwi hat he; exact .noW (.fault m))
 
 /-- **The worker's certification is append-free at `Post`.** -/
-theorem hconv_worker (hC : WCompat Q D μ Λ arch) (hx : WCompatX Q D) (hwf : Λ.WF)
+theorem hconv_worker (hC : WCompat lbs Q D μ Λ arch) (hx : WCompatX Q D) (hwf : Λ.WF)
     (hW1 : ∀ w s c e, D.Wi w s c → isaLSE2.exec s = some e → EvTree.RelW1 Arch.armv8 e)
     {t : Cfg} {s : TermRun.Cfg} (hP : Q.Post Λ t s) {th : Thread isaLSE2} (ht : t.1.threads[1]? = some th)
     (hc : CertOkC Arch.armv8 (certSem abi Arch.armv8 μ t.2 1) 1 th t.1.mem) :
@@ -52,18 +54,18 @@ theorem hconv_worker (hC : WCompat Q D μ Λ arch) (hx : WCompatX Q D) (hwf : Λ
   have hcTin : InLabel (Q.SR w).lbl (Q.SR w).lsize (Q.C w).cT := by
     obtain ⟨a', hcT, hx', ho⟩ := hC.cT w
     rw [hcT]; exact inLabel_wordLoc h.core.mem hwf hx' ho
-  have hq : CInv Q D w (th, t.1.mem) :=
+  have hq : CInv lbs Q D w (th, t.1.mem) :=
     { wi := ⟨Ctl.of s1, h.pt1.1, h.wCtl⟩
       msgs := Scc.Sem.MemInv.msgsExcept h.core.memInv _
       init := h.core.memInv.1
       le := h.prom_le }
-  exact CertReplay.certOkCNA_of_certOkC (P := CInv Q D w) (fun x y hx' hs _ => (cstep hC hx hcTin hx' hs).1)
+  exact CertReplay.certOkCNA_of_certOkC (P := CInv lbs Q D w) (fun x y hx' hs _ => (cstep hC hx hcTin hx' hs).1)
     (fun x e hx' he => let ⟨_, hwi, _⟩ := hx'.wi; relW1_worker hC hW1 hwi he) hq h.prom_le hc
 
 /-- **`hconv`** for both threads: main by `WakeConv0.hconv_main`, the worker
 by `hconv_worker` (given `hW1`). -/
-theorem hconv_of' (hC : WCompat Q D μ Λ arch) (hC0 : WCompat0 Q M μ Λ) (hx : WCompatX Q D) (hwf : Λ.WF)
-    (hPT0 : Q.PT0 = PT0 M) (hKR : Q.KR = WakeKR.KR r0 r1)
+theorem hconv_of' (hC : WCompat lbs Q D μ Λ arch) (hC0 : WCompat0 Q M μ Λ) (hx : WCompatX Q D) (hwf : Λ.WF)
+    (hPT0 : Q.PT0 = PT0 lbs M) (hKR : Q.KR = WakeKR.KR r0 r1)
     (hW1 : ∀ w s c e, D.Wi w s c → isaLSE2.exec s = some e → EvTree.RelW1 Arch.armv8 e) :
     ∀ t s, Q.Post Λ t s → CertConv μ t :=
   WakeConv0.hconv_of hC hC0 hPT0 hKR fun _ _ hP _ _ ht _ _ hc => hconv_worker hC hx hwf hW1 hP ht hc

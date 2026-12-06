@@ -24,6 +24,8 @@ import Spike.Lib.X64WakePost1
 import Spike.Lib.SegThr
 import Spike.Lib.WorkerSrc
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64WakeW1
 
 open CoreLang CoreTerm
@@ -86,24 +88,28 @@ theorem closed_of_segT {p : Prog} {lbl : WeakMem.AllocLabel → Option Nat} {ms 
 
 variable {ι : Type}
 
+variable (lbs) in
 /-- main's thread id word (`WakeT1.wake_me`). -/
-def mainTidW : WeakMem.Val := .loc ⟨mainTidLbl 2, 0⟩ 0
+def mainTidW : WeakMem.Val := .loc ⟨mainTidLbl lbs, 0⟩ 0
 
+variable (lbs) in
 /-- **The worker's environment at its body**: `a` is the pair of the
 pointer word `cw` for `c` (a one-word cell, one word wide) and main's
 thread id. -/
 def EnvBody (cw : TermRun.Word) (env : TermRun.Env) : Prop :=
   ∃ u v us jw, TermRun.evalAt env (.var "a") = some (.prod u v, [cw, jw]) ∧ TermRun.accs u = some us ∧
     TermRun.nWords us = 1 ∧ (∃ μ u', CoreTerm.cellOf u = some (μ, u') ∧ TermRun.accs u' = some [.one]) ∧
-    jw.val = mainTidW
+    jw.val = mainTidW lbs
 
+variable (lbs) in
 /-- **The worker's environment after the split**: `c` is `cw`, a one-word
 cell, and `j` main's thread id. -/
 def EnvCJ (cw : TermRun.Word) (env : TermRun.Env) : Prop :=
   (∃ t μ u, TermRun.evalAt env (.var "c") = some (t, [cw]) ∧ CoreTerm.cellOf t = some (μ, u) ∧
     TermRun.accs u = some [.one]) ∧
-  ∃ rt jw, TermRun.evalAt env (.var "j") = some (rt, [jw]) ∧ jw.val = mainTidW
+  ∃ rt jw, TermRun.evalAt env (.var "j") = some (rt, [jw]) ∧ jw.val = mainTidW lbs
 
+variable (lbs) in
 /-- **The worker's per-thread relation** (`WakeRel.PT1`): its state and the
 source worker's control in the invariant, the source worker on one frame,
 with no type variables, at a worker term, its environment binding `c` and
@@ -116,7 +122,7 @@ conjunct is `fun k hk => by simp at hk`, the last `List.nodup_nil`). -/
 def PT1 (D : WSide ι) (w : ι) (_tm : Memory) (sm : WeakMem.Memory) (t1 : Thread isa)
     (s1 : TermRun.TTh) : Prop :=
   D.Wi w t1.st (Ctl.of s1) ∧ s1.stack = [] ∧ s1.σs = [] ∧ WTerm s1.term ∧
-    (PreSplit s1.term → EnvBody (D.cw w) s1.env) ∧ (¬ PreSplit s1.term → EnvCJ (D.cw w) s1.env) ∧
+    (PreSplit s1.term → EnvBody lbs (D.cw w) s1.env) ∧ (¬ PreSplit s1.term → EnvCJ lbs (D.cw w) s1.env) ∧
     s1.promises.length ≤ 1 ∧
     (∀ k ∈ s1.promises, D.S w ≤ k ∧ ∃ m : WeakMem.Msg, sm[k]? = some m ∧ (D.cw w).val = .loc m.loc 0) ∧
     t1.prom.Nodup

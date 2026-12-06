@@ -1,0 +1,7 @@
+-- A whole program as a unit: an interface, the module implementing it, and
+-- the root module.  main returns Ring.twice(40) = 42.
+unit ring
+interface "Ring.i"
+module "RingImpl.u"
+module "Main.u"
+root Main

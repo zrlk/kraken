@@ -1,0 +1,9 @@
+CoreLang.Idx : Type
+CoreLang.Opq : Type
+CoreLang.Opq.idx2 : CoreLang.Opq → Option CoreLang.Idx
+  := fun x =>
+  match x with
+  | CoreLang.Opq.winD d l al wr mw => some l
+  | CoreLang.Opq.swin d l al wr mw => some l
+  | x => none
+CoreLang.Wd : Type

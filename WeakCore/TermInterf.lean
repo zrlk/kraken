@@ -22,7 +22,9 @@ open WeakMem (Msg Memory Address VState Ts Arch AllocLabel)
 same program, thread and a larger `seen` (the frame part of `S8c`). -/
 theorem ThInvRE_incl {p : Prog} {E E' : TEnv} {th : TTh} {Tot : Res} (hce' : CE E' = E')
     (hp : E'.prog = E.prog) (ht : E'.tid = E.tid) (hI : Incl E E') (hS : ∀ l, E.seen l → E'.seen l)
-    (h : ThInvRE p E th Tot) : ThInvRE p E' th Tot := by
+    (h : ThInvRE p E th Tot) (hK : DevKeep E E') (hdv : E'.devOf = E.devOf := by first | rfl | assumption)
+    (hwl : E'.wal = E.wal := by first | rfl | assumption) :
+    ThInvRE p E' th Tot := by
   obtain ⟨ρ, η, cx, Rf, Rs, hce, hEO, hT, htv, hFI, hsum⟩ := h
   have hs : η.sto = E.sto := by rw [← hce]; rfl
   have hi : η.ini = E.ini := by rw [← hce]; rfl
@@ -36,18 +38,31 @@ theorem ThInvRE_incl {p : Prog} {E E' : TEnv} {th : TTh} {Tot : Res} (hce' : CE 
     Ext_withSto hEO.2.1 (fun l c h => hI.sto l c (hs ▸ h)) (fun l => hi ▸ hI.ini l)
       (fun l f h => hI.pfr l f (hpf ▸ h)) (fun l h => hS l (hse ▸ h)) (fun l B h => hI.box l B (hbx ▸ h))
       (Nat.le_refl _) E'.fp E'.rini (fun l => hri ▸ hI.rini l)
+      (hBd := fun l B h h' => by
+        have := hK.box l B h (hbx ▸ h'); unfold TEnv.DevL at this ⊢; rw [← hce] at this; exact this)
+      (hSd := fun l c h h' => by
+        have := hK.sto l c h (hs ▸ h'); unfold TEnv.DevL at this ⊢; rw [← hce] at this; exact this)
+      (hIPd := fun l hl h' => by
+        have hl' : E.DevL l := by unfold TEnv.DevL at hl ⊢; rw [← hce]; exact hl
+        have := hK.iniPfr l hl' (hs ▸ h'); rw [hi, hpf]; exact this)
   refine ⟨ρ, η.withSto E'.sto E'.ini E'.pfr E'.seen E'.box η.rid E'.fp E'.rini, cx, Rf, Rs, ?_,
-    ⟨hEO.1, he.1, he.2.2.2.2.2.2.2.2.2.2.1⟩, hT, htv, FInvR_ext hEO.2.1 hEO.2.2 he hFI, hsum⟩
+    ⟨hEO.1, he.1, he.2.2.2.2.2.2.2.2.2.2.1, hEO.2.2.2.ext he⟩, hT, htv, FInvR_ext hEO.2.1 hEO.2.2.1 he hFI, hsum⟩
   rw [← hce']
   have e1 : η.prog = E'.prog := hpr.trans hp.symm
   have e2 : η.tid = E'.tid := htd.trans ht.symm
+  have e3 : η.devOf = E'.devOf := by rw [hdv, ← hce]; rfl
+  have e4 : η.devLo = E'.devLo := by rw [hK.lo, ← hce]; rfl
+  have e5 : η.nDev = E'.nDev := by rw [hK.n, ← hce]; rfl
+  have e6 : η.wal = E'.wal := by rw [hwl, ← hce]; rfl
   unfold CE TEnv.withSto
-  simp only [e1, e2]
+  simp only [e1, e2, e3, e4, e5, e6]
 
 /-- `ThInvRE_incl` for the plain invariant. -/
 theorem ThInvE_incl {p : Prog} {E E' : TEnv} {th : TTh} (hce' : CE E' = E')
     (hp : E'.prog = E.prog) (ht : E'.tid = E.tid) (hI : Incl E E') (hS : ∀ l, E.seen l → E'.seen l)
-    (h : ThInvE p E th) : ThInvE p E' th := by
+    (h : ThInvE p E th) (hK : DevKeep E E') (hdv : E'.devOf = E.devOf := by first | rfl | assumption)
+    (hwl : E'.wal = E.wal := by first | rfl | assumption) :
+    ThInvE p E' th := by
   obtain ⟨ρ, η, cx, hce, hEO, hT, htv, hFI, hrp⟩ := h
   have hs : η.sto = E.sto := by rw [← hce]; rfl
   have hi : η.ini = E.ini := by rw [← hce]; rfl
@@ -61,13 +76,24 @@ theorem ThInvE_incl {p : Prog} {E E' : TEnv} {th : TTh} (hce' : CE E' = E')
     Ext_withSto hEO.2.1 (fun l c h => hI.sto l c (hs ▸ h)) (fun l => hi ▸ hI.ini l)
       (fun l f h => hI.pfr l f (hpf ▸ h)) (fun l h => hS l (hse ▸ h)) (fun l B h => hI.box l B (hbx ▸ h))
       (Nat.le_refl _) E'.fp E'.rini (fun l => hri ▸ hI.rini l)
+      (hBd := fun l B h h' => by
+        have := hK.box l B h (hbx ▸ h'); unfold TEnv.DevL at this ⊢; rw [← hce] at this; exact this)
+      (hSd := fun l c h h' => by
+        have := hK.sto l c h (hs ▸ h'); unfold TEnv.DevL at this ⊢; rw [← hce] at this; exact this)
+      (hIPd := fun l hl h' => by
+        have hl' : E.DevL l := by unfold TEnv.DevL at hl ⊢; rw [← hce]; exact hl
+        have := hK.iniPfr l hl' (hs ▸ h'); rw [hi, hpf]; exact this)
   refine ⟨ρ, η.withSto E'.sto E'.ini E'.pfr E'.seen E'.box η.rid E'.fp E'.rini, cx, ?_,
-    ⟨hEO.1, he.1, he.2.2.2.2.2.2.2.2.2.2.1⟩, hT, htv, FInv_ext hEO.2.1 he hFI, hrp⟩
+    ⟨hEO.1, he.1, he.2.2.2.2.2.2.2.2.2.2.1, hEO.2.2.2.ext he⟩, hT, htv, FInv_ext hEO.2.1 he hFI, hrp⟩
   rw [← hce']
   have e1 : η.prog = E'.prog := hpr.trans hp.symm
   have e2 : η.tid = E'.tid := htd.trans ht.symm
+  have e3 : η.devOf = E'.devOf := by rw [hdv, ← hce]; rfl
+  have e4 : η.devLo = E'.devLo := by rw [hK.lo, ← hce]; rfl
+  have e5 : η.nDev = E'.nDev := by rw [hK.n, ← hce]; rfl
+  have e6 : η.wal = E'.wal := by rw [hwl, ← hce]; rfl
   unfold CE TEnv.withSto
-  simp only [e1, e2]
+  simp only [e1, e2, e3, e4, e5, e6]
 
 /-- Only `fp` differs between a cut of `X` and of `X.withFp f`. -/
 theorem Incl_cut_withFp (X : GEnv) (f : Nat → List Ts) (j : Nat) (S : AllocLabel → Prop) :
@@ -77,10 +103,12 @@ theorem Incl_cut_withFp (X : GEnv) (f : Nat → List Ts) (j : Nat) (S : AllocLab
 /-- A cut moves along a growing `E_g`, keeping both invariants of a frame. -/
 theorem frame_move {p : Prog} {Eg Eg' : GEnv} {j : Nat} {S : AllocLabel → Prop} {th : TTh} {Tot : Res}
     (hp : Eg'.prog = Eg.prog) (hI : Incl (Cut Eg j S) (Cut Eg' j S))
-    (h1 : ThInvRE p (Cut Eg j S) th Tot) (h2 : ThInvE p (Cut Eg j S) th) :
+    (h1 : ThInvRE p (Cut Eg j S) th Tot) (h2 : ThInvE p (Cut Eg j S) th) (hK : DevKeep (Cut Eg j S) (Cut Eg' j S))
+    (hdv : Eg'.devOf = Eg.devOf := by first | rfl | assumption)
+    (hwl : Eg'.wal = Eg.wal := by first | rfl | assumption) :
     ThInvRE p (Cut Eg' j S) th Tot ∧ ThInvE p (Cut Eg' j S) th :=
-  ⟨ThInvRE_incl (E := Cut Eg j S) (CE_Cut _ _ _) hp rfl hI (fun _ h => h) h1,
-    ThInvE_incl (E := Cut Eg j S) (CE_Cut _ _ _) hp rfl hI (fun _ h => h) h2⟩
+  ⟨ThInvRE_incl (E := Cut Eg j S) (CE_Cut _ _ _) hp rfl hI (fun _ h => h) h1 hK hdv hwl,
+    ThInvE_incl (E := Cut Eg j S) (CE_Cut _ _ _) hp rfl hI (fun _ h => h) h2 hK hdv hwl⟩
 
 /-! ## The global footprint of a thread step -/
 
@@ -100,6 +128,67 @@ theorem gfoot_of {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr 
     rw [← Y.1]; exact Z.1
   exact EFoot_post hF0 (X.inv.gfresh X.hth _) (X.inv.vwr i th X.hth)
 
+/-- (Dev) A global footprint whose fresh labels lie outside the device range, on a device-free `E_g`,
+adds nothing in the device range of any cut. -/
+theorem devKeep_gfoot {g : G} {Eg Eg' : GEnv} {n n' : Nat} {v : Ts} (h : GFoot g Eg Eg' n n' v)
+    (hlo : Eg'.devLo = Eg.devLo) (hnd : Eg'.nDev = Eg.nDev)
+    (hfr : ∀ l, FreshIn g n n' l → ¬ (Eg.devLo ≤ l ∧ l < Eg.devLo + Eg.nDev))
+    (hD : ∀ l, Eg.devLo ≤ l ∧ l < Eg.devLo + Eg.nDev → Eg.sto l = none) (j : Nat) (S : AllocLabel → Prop) :
+    DevKeep (Cut Eg j S) (Cut Eg' j S) := by
+  obtain ⟨-, hsto, hbox, hini, hpfr, -⟩ := h
+  refine ⟨hlo, hnd, fun l B hB h0 hl => ?_, fun l c hc h0 hl => ?_, fun l hl _ => ⟨?_, ?_⟩⟩
+  · have hB' : Eg'.box l = some B := hB
+    have h0' : Eg.box l = none := h0
+    rcases hbox l with e | ⟨hF, -⟩
+    · rw [e, h0'] at hB'; cases hB'
+    · exact hfr l hF hl
+  · have hl' : Eg.devLo ≤ l ∧ l < Eg.devLo + Eg.nDev := hl
+    have hc' := cutSto_sub hc
+    rcases hsto l with e | ⟨hF, -⟩
+    · rw [e, hD l hl'] at hc'; cases hc'
+    · exact hfr l hF hl'
+  · have hl' : Eg.devLo ≤ l ∧ l < Eg.devLo + Eg.nDev := hl
+    show Eg'.ini l = Eg.ini l
+    rcases (hini l).2 with e | hF | ⟨c, hc, -⟩
+    · exact e
+    · exact absurd hl' (hfr l hF)
+    · rw [hD l hl'] at hc; cases hc
+  · have hl' : Eg.devLo ≤ l ∧ l < Eg.devLo + Eg.nDev := hl
+    show Eg'.pfr l = Eg.pfr l
+    rcases hpfr l with e | ⟨-, -, -, -, c, hc, -⟩ | ⟨hF, -⟩ | ⟨hF, -⟩
+    · exact e
+    · rw [hD l hl'] at hc; cases hc
+    · exact absurd hl' (hfr l hF)
+    · exact absurd hl' (hfr l hF)
+
+/-- (Dev) Only `fp` moves: nothing new anywhere. -/
+theorem devKeep_withFp (X : GEnv) (f : Nat → List Ts) (j : Nat) (S : AllocLabel → Prop) :
+    DevKeep (Cut X j S) (Cut (X.withFp f) j S) :=
+  DevKeep.of_eq rfl rfl rfl rfl rfl rfl
+
+/-- (Dev) A plant (frontiers and counts at own cells) adds nothing in the device range. -/
+theorem devKeep_plant {Eg : GEnv} {P : AllocLabel → Option Ts} {N : AllocLabel → Nat} {j n : Nat}
+    (hP : PlantSpec Eg P j n)
+    (hD : ∀ l, Eg.devLo ≤ l ∧ l < Eg.devLo + Eg.nDev → Eg.sto l = none) (i : Nat) (S : AllocLabel → Prop) :
+    DevKeep (Cut Eg i S) (Cut (plantG Eg P N) i S) := by
+  refine ⟨rfl, rfl, fun l B hB h0 => ?_, fun l c hc h0 => ?_, fun l hl _ => ?_⟩
+  · have h0' : Eg.box l = none := h0
+    have hB' : Eg.box l = some B := hB
+    rw [h0'] at hB'; cases hB'
+  · intro hl
+    have hc' : cutSto (plantG Eg P N) i l = some c := hc
+    have := cutSto_sub hc'
+    have hl' : Eg.devLo ≤ l ∧ l < Eg.devLo + Eg.nDev := hl
+    simp only [plantG] at this
+    rw [hD l hl'] at this; cases this
+  have hl' : Eg.devLo ≤ l ∧ l < Eg.devLo + Eg.nDev := hl
+  cases e : P l with
+  | none => exact ⟨by show (plantG Eg P N).ini l = Eg.ini l; simp only [plantG, e],
+      by show (plantG Eg P N).pfr l = Eg.pfr l; simp only [plantG, e]⟩
+  | some f =>
+    obtain ⟨-, ⟨c, hc, -⟩, -⟩ := hP l f e
+    rw [hD l hl'] at hc; cases hc
+
 /-- **T16a `interfFrameT`.** -/
 theorem interfFrameT_holds : ∀ {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db : Nat → Ts → Res} {i : Nat}
     {th : TTh} {r : Memory × List Ts × TTh} {S : AllocLabel → Prop} {ρ : Nat → Nat} {η : TEnv} {cx : Cx}
@@ -112,7 +201,13 @@ theorem interfFrameT_holds : ∀ {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res}
   intro c c' Eg Tot HP HS cr db i th r S ρ η cx Rf Rs E' Tot' HP' HS' C F cr' db' δ X Y Z j thj Sj hji _ hold
   have hgf := gfoot_of X Y Z
   have hI := (Cut_other hgf (j := j) hji Sj).1
-  exact frame_move hgf.1 (hI.trans (Incl_cut_withFp _ _ j Sj)) hold.1 hold.2.1
+  obtain ⟨S0, hSS0⟩ := X.inv.thr i th X.hth
+  obtain ⟨-, -, hm0, -⟩ := id hSS0
+  have hD : ∀ l, Eg.devLo ≤ l ∧ l < Eg.devLo + Eg.nDev → Eg.sto l = none := fun l hl =>
+    (X.inv.devFree l hl).1
+  have hK := (devKeep_gfoot hgf rfl rfl (fun l hF => by obtain ⟨q, -, -, hq⟩ := hF; rw [hq]; exact FreshLP.notDev hm0.2.2.2.1 q) hD j Sj).trans
+    (devKeep_withFp _ (fpSync Eg c') j Sj)
+  exact frame_move hgf.1 (hI.trans (Incl_cut_withFp _ _ j Sj)) hold.1 hold.2.1 hK
 
 end
 
@@ -152,7 +247,10 @@ theorem interfFrameP_holds (hspec : PlantSpecF p k arch Sp Init MintOK c0 plantO
       ThSysAt p (gOf p k arch c j') c.mem c.pairs thj Eg (Tot j') (HP j') HS (cr j') (db j') Sj →
       ThInvRE p (Cut (EgP Eg (plantOf c Eg j a v w) (plantN c Eg j a v w) j c.mem.size) j' Sj) thj (Tot j') ∧ ThInvE p (Cut (EgP Eg (plantOf c Eg j a v w) (plantN c Eg j a v w) j c.mem.size) j' Sj) thj := by
   intro c Eg Tot HP HS cr db j th a v w X j' thj Sj _ _ hold
+  have hD : ∀ l, Eg.devLo ≤ l ∧ l < Eg.devLo + Eg.nDev → Eg.sto l = none := fun l hl =>
+    (X.inv.devFree l hl).1
   exact frame_move (Eg := Eg) rfl ((Incl_cut_plant (N := plantN c Eg j a v w) (hspec X) j' Sj).trans (Incl_cut_withFp _ _ j' Sj)) hold.1 hold.2.1
+    ((devKeep_plant (N := plantN c Eg j a v w) (hspec X) hD j' Sj).trans (devKeep_withFp _ _ j' Sj))
 
 end
 
@@ -174,7 +272,7 @@ theorem LatestNP_grow {mem mem' : Memory} {P : List Ts} {a : Address} {w : Word}
   · exact absurd (congrArg Address.label hl') (hnew t' m' h1 hm')
 
 theorem CellOKR_mono {η₁ η₂ : TEnv} (hp : η₁.prog = η₂.prog) (ht : η₁.tid = η₂.tid) (hI : Incl η₁ η₂)
-    {n nr : Nat} {T : Ty} {vals : List Word} {R : Res} (h : CellOKR η₁ n nr T vals R) : CellOKR η₂ n nr T vals R := by
+    {n nr : Nat} {T : Ty} {vals : List Word} {R : Res} (h : CellOKR η₁ n nr T vals R) (hdv : DevLe η₁ η₂ := by devOf_le) : CellOKR η₂ n nr T vals R := by
   rcases h with ⟨h1, h2⟩ | ⟨N, e, us, Rs, hTe, hu, hn, hl, hRs, hR, hj⟩
   · exact Or.inl ⟨h1, ValOfR_mono hp ht hI.sto hI.ini h2 hI.pfr hI.box hI.rini⟩
   · exact Or.inr ⟨N, e, us, Rs, hTe, hu, hn, hl, hRs, hR,
@@ -188,7 +286,8 @@ theorem HeldEntry_priv_move {E E' : TEnv} {s s' : St} {l : AllocLabel} {R : Res}
     (hsto : E'.sto l = E.sto l) (hini : E'.ini l = E.ini l) (hri : E'.rini l = E.rini l) (hpr : s'.promises = s.promises)
     (hpre : ∀ t, t < s.mem.size → s'.mem[t]? = s.mem[t]?)
     (hnew : ∀ (t : Nat) (m : Msg), s.mem.size ≤ t → s'.mem[t]? = some m → m.loc.label ≠ l)
-    (h : HeldEntry E s l R) : HeldEntry E' s' l R := by
+    (h : HeldEntry E s l R)
+    (hdv : DevLe E E' := by devOf_le) : HeldEntry E' s' l R := by
   refine ⟨fun h0 => h.1 (hsto ▸ h0), fun c hc => ?_⟩
   obtain ⟨vals, hv, hk⟩ := h.2 c (hsto ▸ hc)
   refine ⟨vals, fun o w hw => ?_, by rw [hini, TEnv.rc_congr hini hri]; exact CellOKR_mono hp ht hI hk⟩
@@ -201,7 +300,7 @@ theorem HeldEntry_priv_move {E E' : TEnv} {s s' : St} {l : AllocLabel} {R : Res}
 theorem gfoot_rini_other {g : G} {Eg Eg' : GEnv} {n n' : Nat} {v : Ts} (hf : GFoot g Eg Eg' n n' v)
     (hfr : GFreshE g Eg n n') {l : AllocLabel} {cl : Cell} (hc : Eg.sto l = some cl)
     (ho : cl.owner ≠ some g.i) : Eg'.rini l = Eg.rini l := by
-  rcases hf.2.2.2.2.2.2 l with e | hF | ⟨c', hc', ho'⟩
+  rcases hf.2.2.2.2.2.2.1 l with e | hF | ⟨c', hc', ho'⟩
   · exact e
   · rw [(hfr l hF).1] at hc; cases hc
   · rw [hc] at hc'; cases hc'; exact absurd ho' ho
@@ -243,10 +342,11 @@ theorem Priv_gfoot {g : G} {Eg Eg2 : GEnv} {n n' : Nat} {v : Ts} (hf : GFoot g E
     have hp1 : Eg.pfr l = none := hp
     refine ⟨⟨c, cutSto_own (Eg := Eg2.withFp f) hc2 ho', ho'⟩, ?_⟩
     show Eg2.pfr l = none
-    rcases hf.2.2.2.2.1 l with e | ⟨-, f0, -, -, c', hc', ho2⟩ | ⟨-, -, hs0⟩
+    rcases hf.2.2.2.2.1 l with e | ⟨-, f0, -, -, c', hc', ho2⟩ | ⟨-, -, hs0⟩ | ⟨-, hs0x, -⟩
     · rw [e]; exact hp1
     · rw [hc1] at hc'; cases hc'; rw [ho'] at ho2; cases ho2; exact absurd rfl hj
     · rw [hc2] at hs0; cases hs0
+    · rw [hc1] at hs0x; cases hs0x
 
 /-- At a private label of `j`, the cut's cell is unchanged. -/
 theorem cutSto_gfoot_priv {g : G} {Eg Eg2 : GEnv} {n n' : Nat} {v : Ts} (hf : GFoot g Eg Eg2 n n' v)
@@ -362,13 +462,7 @@ theorem fpokVisT_holds : ∀ {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS
 /-- Distinct threads' fresh labels are distinct, and one thread's are injective. -/
 theorem freshLabel_inj {b n i j k k' : Nat} (hi : i < n) (hj : j < n)
     (e : freshLabel b n i k = freshLabel b n j k') : i = j ∧ k = k' := by
-  unfold freshLabel at e
-  have e1 : i + n * k = j + n * k' := by
-    rw [Nat.add_assoc, Nat.add_assoc] at e; exact Nat.add_left_cancel e
-  have hm : (i + n * k) % n = (j + n * k') % n := by rw [e1]
-  rw [Nat.add_mul_mod_self_left, Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hi, Nat.mod_eq_of_lt hj] at hm
-  subst hm
-  exact ⟨rfl, Nat.eq_of_mul_eq_mul_left (by omega) (Nat.add_left_cancel e1)⟩
+  exact freshLabel_inj2 e
 
 /-- **T15 `freshT`.** -/
 theorem freshT_holds : ∀ {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db : Nat → Ts → Res} {i : Nat}
@@ -390,7 +484,7 @@ theorem freshT_holds : ∀ {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS :
     rw [X.e3] at hj; cases hj
     have hnF : ¬ FreshIn (gOf p k arch c j) th.nalloc r.2.2.nalloc (freshLabel c.lbase c.n j m) := by
       rintro ⟨jj, -, h2, e⟩
-      have := (freshLabel_inj (Cfg.lt_n hjlt) (Cfg.lt_n hjlt) e).2
+      have := (freshLabel_inj2 e).2
       omega
     have hnal : th.nalloc ≤ r.2.2.nalloc := (TermTyped.tstep_wrUp _ _ _ _ r X.hr).2.2.1
     have old := X.inv.fresh j th X.hth m (Nat.le_trans hnal hm)
@@ -404,7 +498,7 @@ theorem freshT_holds : ∀ {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS :
     have old := X.inv.fresh j thj hj0 m hm
     have hnF : ¬ FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc (freshLabel c.lbase c.n j m) := by
       rintro ⟨jj, -, -, e⟩
-      exact hji (freshLabel_inj (Cfg.lt_n hjlt) (Cfg.lt_n hilt) e).1
+      exact hji (freshLabel_inj2 e).1
     have hnO : ¬ Eg.OwnAt i (freshLabel c.lbase c.n j m) := fun ⟨cl, hc, _⟩ => by rw [old.1] at hc; cases hc
     refine ⟨?_, ?_, ?_, ?_, fun t m' hm' hl => ?_⟩
     · show (Eg.post (gOf p k arch c i) th.nalloc r.2.2.nalloc E').sto _ = none
@@ -421,9 +515,10 @@ theorem freshT_holds : ∀ {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS :
       · exact absurd hF hnF
       · exact absurd hO hnO
     · show (Eg.post (gOf p k arch c i) th.nalloc r.2.2.nalloc E').pfr _ = none
-      rcases hgf.2.2.2.2.1 (freshLabel c.lbase c.n j m) with e | ⟨-, -, -, -, hO⟩ | ⟨hF, -⟩
+      rcases hgf.2.2.2.2.1 (freshLabel c.lbase c.n j m) with e | ⟨-, -, -, -, hO⟩ | ⟨hF, -⟩ | ⟨hF, -⟩
       · rw [e]; exact old.2.2.2.1
       · exact absurd hO hnO
+      · exact absurd hF hnF
       · exact absurd hF hnF
     · rcases Nat.lt_or_ge t c.mem.size with h1 | h1
       · rw [tctx_pre X t h1] at hm'; exact old.2.2.2.2 t m' hm' hl
@@ -541,9 +636,10 @@ theorem interfCrT_cond (hA0 : PromTyA0F p k arch Sp Init MintOK c0) {c c' : Cfg}
     hgf.sto_old hnF
   have hnO : (∀ cl, Eg.sto m.loc.label = some cl → cl.owner ≠ some i) →
       (Eg.post (gOf p k arch c i) th.nalloc r.2.2.nalloc E').pfr m.loc.label = Eg.pfr m.loc.label := fun hno => by
-    rcases hgf.2.2.2.2.1 m.loc.label with e | ⟨-, -, -, -, cl, hc, ho⟩ | ⟨hF, -⟩
+    rcases hgf.2.2.2.2.1 m.loc.label with e | ⟨-, -, -, -, cl, hc, ho⟩ | ⟨hF, -⟩ | ⟨hF, -⟩
     · exact e
     · exact absurd ho (hno cl hc)
+    · exact absurd hF hnF
     · exact absurd hF hnF
   cases hsl : Eg.sto m.loc.label with
   | none =>
@@ -714,7 +810,7 @@ theorem boxtopT_holds (hnb : NoBoxPromF p k arch Sp Init MintOK c0) :
         obtain ⟨jj, hjj, -, e⟩ := hF
         exact X.inv.disj j i thj th t hji hj0 X.hth htj
           ((X.inv.fresh i th X.hth jj hjj).2.2.2.2 t m hm0 (hl.trans e))
-    refine (Z.2.2.1.2.2.2.2.2.2.2.2.2.1.2.1 l B hB').imp fun o w ⟨t, ht, hl⟩ => ⟨t, ht, ?_, ?_⟩
+    refine (Z.2.2.1.2.2.2.2.2.2.2.2.2.1.2.1.1 l B hB').imp fun o w ⟨t, ht, hl⟩ => ⟨t, ht, ?_, ?_⟩
     · intro hta
       obtain ⟨⟨m, hm, hma, -⟩, -, -⟩ := hl
       exact hall t m hta (by rw [X.e1]; exact hm) (by rw [hma])
@@ -949,7 +1045,7 @@ theorem freshP_holds (hspec : PlantSpecF p k arch Sp Init MintOK c0 plantOf) (hp
         · have hl' : a.label = freshLabel c.lbase c.n i m := hl
           rw [hl', old.1] at hc; cases hc
         · have hl' : a.label = freshLabel c.lbase c.n i m := hl
-          exact hij (freshLabel_inj (Cfg.lt_n hilt) (Cfg.lt_n hjlt) (hl'.symm.trans e)).1
+          exact hij (freshLabel_inj2 (hl'.symm.trans e)).1
 
 /-- The plant changes nothing at a label that is no private cell of `j`. -/
 theorem plant_none {Eg : GEnv} {P : AllocLabel → Option Ts} {j n : Nat} (hP : PlantSpec Eg P j n)
@@ -1113,7 +1209,7 @@ theorem interfCrPK_holds (hspec : PlantSpecF p k arch Sp Init MintOK c0 plantOf)
       · rw [List.mem_singleton] at h2; subst h2; exact absurd ht (Nat.lt_irrefl _)
 
 
-/-- **T16d `interfCrT`** (D2 §11, `PromCrK`), given B4 (a0): an idle thread's
+/-- **T16d `interfCrT`** (`PromCrK`), given B4 (a0): an idle thread's
 credits move (old credits by `interfCrT_mover`, plant credits by
 `PlantCr_mono`), and a `δ`-point is the thread's own promise whose old credit
 plus `δ` is its `CrShiftP` plant credit (H8). -/
@@ -1187,7 +1283,7 @@ theorem interfCrTK_holds (hA0 : PromTyA0F p k arch Sp Init MintOK c0) :
     obtain ⟨hpc, hk⟩ := hpl Sj thj0 ((X.ho _ hji).trans hj)
     exact .inr ⟨hpc, hk⟩
 
-/-- **P3′ `promSelfK`** (D2 §11): the promiser's plant credits survive its own
+/-- **P3′ `promSelfK`**: the promiser's plant credits survive its own
 promise.  The new promise lies above every window bound (`wb < size`), so the
 window, its pinned words and the lowest-promise clause are unchanged. -/
 theorem promSelfK_holds :
@@ -1322,7 +1418,14 @@ theorem pairsUp_load {s s' : St} (h : s'.mem = s.mem ∧ s'.pairs = s.pairs ∧ 
 
 theorem evalOp_pairsUp {g : G} {env : Env} {σs : List Ty} {s : St} {op : Op}
     {r : St × Ty × List Word} (h : r ∈ evalOp g env σs s op) : PairsUp s.pairs r.1.pairs := by
-  cases op <;> simp only [evalOp] at h
+  cases op
+  case devNew =>
+    rcases evalOp_devNew h with rfl | ⟨_, _, _, _, -, -, -, hx, rfl⟩ | ⟨_, _, _, -, -, -, rfl | rfl⟩
+    · exact PairsUp.refl _
+    · exact alloc_pairsUp hx
+    · exact PairsUp.refl _
+    · dsimp only [fenceS]; exact allocBuf_pairsUp
+  all_goals simp only [evalOp] at h
   all_goals (try simp only [ol, bind, Option.bind, pure, Option.map] at h)
   all_goals (repeat' (first | (split at h) | (dsimp only at h; split at h)))
   all_goals first
@@ -1488,9 +1591,10 @@ theorem tctx_other_cell {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Re
   have hnF : ¬ FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc l := fun hF => by
     rw [(hfr l hF).1] at hc; cases hc
   refine ⟨(hgf.sto_old hnF).trans hc, ?_, gfoot_ini_other hgf hfr hc ho⟩
-  rcases hgf.2.2.2.2.1 l with e | ⟨-, -, -, -, cl', hc', ho'⟩ | ⟨hF, -⟩
+  rcases hgf.2.2.2.2.1 l with e | ⟨-, -, -, -, cl', hc', ho'⟩ | ⟨hF, -⟩ | ⟨hF, -⟩
   · exact e
   · rw [hc] at hc'; cases hc'; exact absurd ho' ho
+  · exact absurd hF hnF
   · exact absurd hF hnF
 
 /-- With `RiniFootF`, the real count too. -/
@@ -1540,9 +1644,10 @@ theorem tctx_notI {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr
     (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c').box l = Eg.box l := by
   have hgf := gfoot_of X Y Z
   refine ⟨hgf.sto_old hnF, ?_, ?_, post_box_old hnF⟩
-  · rcases hgf.2.2.2.2.1 l with e | ⟨-, -, -, -, hO⟩ | ⟨hF, -⟩
+  · rcases hgf.2.2.2.2.1 l with e | ⟨-, -, -, -, hO⟩ | ⟨hF, -⟩ | ⟨hF, -⟩
     · exact e
     · exact absurd hO hnO
+    · exact absurd hF hnF
     · exact absurd hF hnF
   · rcases (hgf.2.2.2.1 l).2 with e | hF | hO
     · exact e
@@ -1557,11 +1662,26 @@ theorem cl10_boxInv (hnb : NoBoxPromF p k arch Sp Init MintOK c0) :
   have hold10 := hold.2.2.1.2.2.2.2.2.2.2.2.2.1
   obtain ⟨S0, -, -, hm0, -⟩ := X.inv.thr i th X.hth
   have hfr := X.inv.gfresh X.hth r.2.2.nalloc
-  refine ⟨fun jj hjj => ?_, BoxTopP_of_G (boxtopT_holds hnb X Y Z hS hPfr) (fun t ht => mem_allProms.2 ⟨j, thj, hj', ht⟩),
-    fun l B hB => ?_⟩
+  refine ⟨fun jj hjj => ?_, ⟨BoxTopP_of_G (boxtopT_holds hnb X Y Z hS hPfr) (fun t ht => mem_allProms.2 ⟨j, thj, hj', ht⟩),
+    ?_, fun x hx => ?_⟩, fun l B hB => ?_⟩
   · have hG := freshT_holds X Y Z j thj hj' jj hjj
     rw [(threadSteps_lbase X.hc').1, TermStep.threadSteps_n X.hc'] at hG
     exact hG.2.1
+  · exact hold10.2.1.2.1
+  · have hx' : x < Eg.prog.length := hx
+    obtain ⟨c1, c2, c3, c4⟩ := hold10.2.1.2.2 x hx'
+    have hci : cutSto Eg i x = none := (hm0.2.2.2.2.2.2.2.2.2.1.2.1.2.2 x hx').1
+    have hnO : ¬ Eg.OwnAt i x := fun ⟨cl, hc, ho⟩ => by rw [cutSto_own hc ho] at hci; cases hci
+    have hnF : ¬ FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc x := fun hF => by
+      have h1 := freshIn_ge hF
+      have h2 : Eg.prog.length ≤ (gOf p k arch c i).lbase := hm0.2.2.2.2.2.2.2.2.2.1.2.1.2.1
+      omega
+    obtain ⟨hs1, hp1, hi1, hb1⟩ := tctx_notI X Y Z hnF hnO
+    refine ⟨?_, hi1.trans c2, hp1.trans c3, hb1.trans c4⟩
+    show cutSto _ j x = none
+    have hcj' : cutSto Eg j x = none := c1
+    rw [cutSto_congr hs1 (fun _ _ _ => by unfold GEnv.Shared; rw [hp1])]
+    exact hcj'
   · have hB' : (Eg.post (gOf p k arch c i) th.nalloc r.2.2.nalloc E').box l = some B := hB
     by_cases hF : FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc l
     · rw [post_box_fresh hF] at hB'
@@ -2008,10 +2128,11 @@ theorem riniFoot_holds : RiniFootF p k arch Sp Init MintOK c0 := by
 /-- **`PubFrontierF` holds** (EFoot's publish/plant disjunct). -/
 theorem pubFrontier_holds : PubFrontierF p k arch Sp Init MintOK c0 := by
   intro c c' Eg Tot HP HS cr db i th r S ρ η cx Rf Rs E' Tot' HP' HS' C F cr' db' δ X Y Z l f cl h0 hf hs
-  rcases Z.1.2.2.2.2.2.1 l with e | ⟨-, F', e, -, -, -, hv, -⟩ | ⟨-, -, e⟩
+  rcases Z.1.2.2.2.2.2.1 l with e | ⟨-, F', e, -, -, -, hv, -⟩ | ⟨-, -, e⟩ | ⟨-, -, -, F', e, -, hv, -⟩
   · rw [e, h0] at hf; cases hf
   · rw [e] at hf; cases hf; exact hv
   · rw [e] at hs; cases hs
+  · rw [e] at hf; cases hf; exact hv
 
 theorem HiddenP_bound {η : TEnv} {T : Ty} {mem : Memory} {P : List Ts} {l : AllocLabel} {o : Nat} {V V' : Ts}
     (hV : V ≤ V') (h : HiddenP η T mem P l o V) : HiddenP η T mem P l o V' := fun t m h1 h2 h3 h4 =>
@@ -2100,12 +2221,13 @@ theorem tctx_newOwn {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {
       rw [e2] at hsto2; cases hsto2
       intro n hn; have := hwc' n hn; rw [hl] at this; exact this
   have hft : ∀ f, E'.pfr l = some f → f ≤ t := fun f hpf' => by
-    rcases hF0.2.2.2.2.2.1 l with e | ⟨-, F', e, -, hF2, -⟩ | ⟨hF, -, -⟩
+    rcases hF0.2.2.2.2.2.1 l with e | ⟨-, F', e, -, hF2, -⟩ | ⟨hF, -, -⟩ | ⟨hF, -⟩
     · rw [e] at hpf'
       exact Nat.le_trans (X.inv.frle l cl f hc hpf') ht
     · rw [e] at hpf'
       obtain rfl := Option.some.inj hpf'
       exact Nat.le_trans hF2 (Nat.le_trans (Nat.max_le.2 ⟨X.inv.vwr i th X.hth, Nat.le_refl _⟩) ht)
+    · exact absurd hF hnF
     · exact absurd hF hnF
   exact newMsg_wordOK_ownInit Z.2.2.1 hsto' (by rw [htid]; exact hoi) hI hwc ht hnp hmt hl
     (fun t' m' ht' hm'' hl' => tstep_once hm0.2.2.1 X.hr t' t m' m ht' ht hm'' hmt (hl'.trans hl.symm)
@@ -2148,22 +2270,19 @@ theorem cl7_pubDefP (hpf : PlantFrozenF p k arch Sp Init MintOK c0) (hsc : StepS
     · exact tctx_newOK_other X Y ZC j Sj hc1 hoi ep hio h1 h2 h3
   | none =>
     -- a cell newly shared by the step: the stepper's own, hidden by its `OwnHidP`
-    have hnF : ¬ FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc l := by
-      intro hF
-      have hF0 : EFoot (gOf p k arch c i) (Cut Eg i S) E' (stOf c.mem c.pairs th) (stOf r.1 r.2.1 r.2.2) := by
-        rw [← Y.1]; exact ZC.1
-      rcases hF0.2.2.2.2.2.1 l with e | ⟨-, -, -, -, -, ⟨c1, hc1, -⟩, -⟩ | ⟨-, -, hs0⟩
-      · rw [e] at hf'; exact absurd (hf'.symm.trans ep) (by simp)
-      · have h2 : Eg.sto l = some c1 := cutSto_sub hc1
-        rw [(hfrE l hF).1] at h2; cases h2
-      · rw [hs0] at hs'; cases hs'
-    have hc1 : Eg.sto l = some cl := by rw [← hgf.sto_old hnF]; exact hs2
     have hoi : cl.owner = some i := by
-      rcases hgf.2.2.2.2.1 l with e | ⟨-, -, -, -, c1, hc1', ho1⟩ | ⟨hF, -⟩
+      rcases hgf.2.2.2.2.1 l with e | ⟨-, -, -, -, c1, hc1', ho1⟩ | ⟨-, -, e⟩ | ⟨-, -, -, -, -, c1, hc1', ho1⟩
       · have h3 : (Eg.post (gOf p k arch c i) th.nalloc r.2.2.nalloc E').pfr l = some f := hf2
         rw [e, ep] at h3; cases h3
-      · rw [hc1] at hc1'; cases hc1'; exact ho1
-      · exact absurd hF hnF
+      · have hnF : ¬ FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc l := fun hF => by
+          rw [(hfrE l hF).1] at hc1'; cases hc1'
+        have hc1 : Eg.sto l = some cl := by rw [← hgf.sto_old hnF]; exact hs2
+        rw [hc1] at hc1'; cases hc1'; exact ho1
+      · have h3 : (Eg.post (gOf p k arch c i) th.nalloc r.2.2.nalloc E').sto l = some cl := hs2
+        rw [e] at h3; cases h3
+      · -- (Dev) a fresh cell published by the step that creates it (`devNew`)
+        have h3 : (Eg.post (gOf p k arch c i) th.nalloc r.2.2.nalloc E').sto l = some cl := hs2
+        rw [h3] at hc1'; cases hc1'; exact ho1
     have hown : cl.owner = some E'.tid := by rw [htid]; exact hoi
     have hPi : ∀ (t : Ts) (m : Msg), t ∈ r.2.2.promises → r.1[t]? = some m → m.loc = ⟨l, o⟩ →
         WordOK (Cut (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') j Sj) cl.ty o (mw m) := by
@@ -2270,7 +2389,7 @@ theorem cl9d_pubPair (hnt : PromNoTwoPostF p k arch Sp Init MintOK c0) (hst : Pa
 
 theorem CellOK_mono {η₁ η₂ : TEnv} (hp : η₁.prog = η₂.prog) (ht : η₁.tid = η₂.tid) (hI : Incl η₁ η₂)
     (hS : ∀ l, η₁.seen l → η₂.seen l)
-    {n : Nat} {T : Ty} {vals : List Word} (h : CellOK η₁ n T vals) : CellOK η₂ n T vals := by
+    {n : Nat} {T : Ty} {vals : List Word} (h : CellOK η₁ n T vals) (hdv : DevLe η₁ η₂ := by devOf_le) : CellOK η₂ n T vals := by
   rcases h with ⟨h1, h2⟩ | ⟨N, e, us, hT, hu, hn, hl, hj⟩
   · exact Or.inl ⟨h1, ValOf_mono hp ht hI.sto hI.ini h2 hI.pfr hS hI.box hI.rini⟩
   · exact Or.inr ⟨N, e, us, hT, hu, hn, hl,
@@ -2480,22 +2599,7 @@ theorem pairStepper_holds (hnp : NewPairF p k arch Sp Init MintOK c0) (hco : Own
   obtain ⟨hs', hf', hT⟩ := tctx_shared X Y Z hs2 hf2
   have htid : E'.tid = i := by rw [← tctx_cut X Y Z]; rfl
   have hfrE := X.inv.gfresh X.hth r.2.2.nalloc
-  have hnF : ¬ FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc l := by
-    intro hF
-    have hF0 : EFoot (gOf p k arch c i) (Cut Eg i S) E' (stOf c.mem c.pairs th) (stOf r.1 r.2.1 r.2.2) := by
-      rw [← Y.1]; exact Z.1
-    rcases hF0.2.2.2.2.2.1 l with e | ⟨-, -, -, -, -, ⟨c1, hc1, -⟩, -⟩ | ⟨-, -, hs0⟩
-    · have h4 : Eg.pfr l = none := (hfrE l hF).2.2
-      rw [e] at hf'; exact absurd (hf'.symm.trans h4) (by simp)
-    · have h2 : Eg.sto l = some c1 := cutSto_sub hc1
-      rw [(hfrE l hF).1] at h2; cases h2
-    · rw [hs0] at hs'; cases hs'
-  have hc1 : Eg.sto l = some cl := by rw [← hgf.sto_old hnF]; exact hs2
   obtain ⟨S0, -, -, hm0, -⟩ := X.inv.thr i th X.hth
-  have honce : ∀ (u1 u2 : Nat) (n1 n2 : Msg), c.mem.size ≤ u1 → c.mem.size ≤ u2 → c'.mem[u1]? = some n1 →
-      c'.mem[u2]? = some n2 → n1.loc = n2.loc → n1.loc.label = l → u1 = u2 := fun u1 u2 n1 n2 a1 a2 a3 a4 a5 a6 =>
-    tstep_once hm0.2.2.1 X.hr u1 u2 n1 n2 a1 a2 (by rw [← X.e1]; exact a3) (by rw [← X.e1]; exact a4) a5
-      (by rw [a6]; exact hnF)
   have hnP : ∀ t m, c'.mem[t]? = some m → (m.loc = ⟨l, o⟩ ∨ m.loc = ⟨l, o + 1⟩) → t ∉ r.2.2.promises :=
     fun t m hm hl ht => by
       have hl' : m.loc.label = l := by rcases hl with e | e <;> rw [e]
@@ -2515,6 +2619,13 @@ theorem pairStepper_holds (hnp : NewPairF p k arch Sp Init MintOK c0) (hco : Own
     exact PairOK_transferS hIS hT hpo
   cases ep : Eg.pfr l with
   | some f0 =>
+    have hnF : ¬ FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc l := fun hF => by
+      rw [(hfrE l hF).2.2] at ep; cases ep
+    have hc1 : Eg.sto l = some cl := by rw [← hgf.sto_old hnF]; exact hs2
+    have honce : ∀ (u1 u2 : Nat) (n1 n2 : Msg), c.mem.size ≤ u1 → c.mem.size ≤ u2 → c'.mem[u1]? = some n1 →
+        c'.mem[u2]? = some n2 → n1.loc = n2.loc → n1.loc.label = l → u1 = u2 := fun u1 u2 n1 n2 a1 a2 a3 a4 a5 a6 =>
+      tstep_once hm0.2.2.1 X.hr u1 u2 n1 n2 a1 a2 (by rw [← X.e1]; exact a3) (by rw [← X.e1]; exact a4) a5
+        (by rw [a6]; exact hnF)
     have hff : f0 = f := Option.some.inj ((hgf.le.pfr l f0 ep).symm.trans hf2)
     subst hff
     have hc0 : cutSto Eg j l = some cl := cutSto_shared hc1 ⟨f0, ep⟩
@@ -2632,7 +2743,7 @@ theorem cl4_privCoh : MemClT p k arch Sp Init MintOK c0 fun _ E s => PrivCoh E s
     have hoi : cl.owner ≠ some i := by rw [ho]; intro h; exact hji (Option.some.inj h)
     obtain ⟨-, hp2, -⟩ := tctx_other_cell X Y Z hc1 hoi
     exact ⟨cl, hc1, hc0, ho, by rw [← hp2]; exact hpf⟩
-  refine PrivCoh_of (E := Cut Eg j Sj) (s := stOf c.mem c.pairs thj) hold.2.2.1.2.2.2.1.2 (fun a hu => ?_)
+  refine PrivCoh_of (E := Cut Eg j Sj) (s := stOf c.mem c.pairs thj) hold.2.2.1.2.2.2.1.2.1 (fun a hu => ?_)
     (fun _ _ => rfl) (fun t m h1 h2 hu => ?_)
   · obtain ⟨cl, N, e, us, hc, ho, hpf, h4, h5, h6, h7⟩ := hu
     obtain ⟨cl', -, hc0, -, hpf'⟩ := hold' a ⟨cl, N, e, us, hc, ho, hpf, h4, h5, h6, h7⟩
@@ -2650,7 +2761,9 @@ theorem cl4_privCoh : MemClT p k arch Sp Init MintOK c0 fun _ E s => PrivCoh E s
 /-- Clause 4 (`FreshLP`), from T15. -/
 theorem cl4_freshLP : MemClT p k arch Sp Init MintOK c0 fun g E s => FreshLP g E s := by
   intro c c' Eg Tot HP HS cr db i th r S ρ η cx Rf Rs E' Tot' HP' HS' C F cr' db' δ X Y Z j thj Sj hji hj hold
-  refine ⟨fun jj hjj => ?_, cl4_privCoh X Y Z j thj Sj hji hj hold⟩
+  refine ⟨fun jj hjj => ?_, cl4_privCoh X Y Z j thj Sj hji hj hold, ?_⟩
+  rotate_left
+  · exact hold.2.2.1.2.2.2.1.2.2
   have hj' : c'.ths[j]? = some thj := by rw [X.ho j hji]; exact hj
   have hG := freshT_holds X Y Z j thj hj' jj hjj
   rw [(threadSteps_lbase X.hc').1, TermStep.threadSteps_n X.hc'] at hG
@@ -2790,7 +2903,7 @@ theorem pcl4_privCoh (hspec : PlantSpecF p k arch Sp Init MintOK c0 plantOf) (hp
       show (plantG Eg (plantOf c Eg j a v w) (plantN c Eg j a v w)).pfr b.label = Eg.pfr b.label
       simp only [plantG, hn]
     exact ⟨cl, hc1, cutSto_own hc1 ho, ho, by rw [← hpf']; exact hpf⟩
-  refine PrivCoh_of (E := Cut Eg j' Sj) (s := stOf c.mem c.pairs thj) hold.2.2.1.2.2.2.1.2 (fun b hu => ?_)
+  refine PrivCoh_of (E := Cut Eg j' Sj) (s := stOf c.mem c.pairs thj) hold.2.2.1.2.2.2.1.2.1 (fun b hu => ?_)
     (fun _ _ => rfl) (fun t m h1 h2 hu => ?_)
   · obtain ⟨cl, N, e, us, hc, ho, hpf, h4, h5, h6, h7⟩ := hu
     obtain ⟨-, -, -, -, hpf'⟩ := hold' b ⟨cl, N, e, us, hc, ho, hpf, h4, h5, h6, h7⟩
@@ -2806,7 +2919,9 @@ theorem pcl4_privCoh (hspec : PlantSpecF p k arch Sp Init MintOK c0 plantOf) (hp
 theorem pcl4_freshLP (hspec : PlantSpecF p k arch Sp Init MintOK c0 plantOf) (hpl : PromLocF p k arch Sp Init MintOK c0) :
     MemClP p k arch Sp Init MintOK c0 plantOf plantN fun g E s => FreshLP g E s := by
   intro c Eg Tot HP HS cr db j th a v w X j' thj Sj hjj hj hold
-  refine ⟨fun jj hjj' => ?_, pcl4_privCoh hspec hpl X j' thj Sj hjj hj hold⟩
+  refine ⟨fun jj hjj' => ?_, pcl4_privCoh hspec hpl X j' thj Sj hjj hj hold, ?_⟩
+  rotate_left
+  · exact hold.2.2.1.2.2.2.1.2.2
   have hj2 : (promise c j a v w).ths[j']? = some thj := by rw [promise_other X.hth hjj]; exact hj
   have hG := freshP_holds (plantN := plantN) hspec hpl X j' thj hj2 jj hjj'
   have hlb : (promise c j a v w).lbase = c.lbase := by
@@ -3397,13 +3512,29 @@ theorem pcl10_boxInv (hspec : PlantSpecF p k arch Sp Init MintOK c0 plantOf) (hp
   obtain ⟨S0, -, -, hm0, -⟩ := X.inv.thr j th X.hth
   have hlb : (promise c j a v w).lbase = c.lbase := by
     rw [(promise_inv (a := a) (v := v) (w := w) X.hth).1]
-  refine ⟨fun jj hjj' => ?_, ?_, fun l B hB => ?_⟩
+  refine ⟨fun jj hjj' => ?_, ⟨?_, ?_, fun x hx => ?_⟩, fun l B hB => ?_⟩
   · have hG := freshP_holds (plantN := plantN) hspec hpl X j' thj hj2 jj hjj'
     rw [hlb, TermStep.promise_n] at hG
     exact hG.2.1
   · have h := BoxTopP_of_G (i := j') (S := Sj) (P := thj.promises) (boxtopP_holds (plantOf := plantOf) (plantN := plantN) hpl X)
       (fun t ht => mem_allProms.2 ⟨j', thj, hj2, ht⟩)
     rw [prom_mem X.hth] at h; exact h
+  · exact hold10.2.1.2.1
+  · have hx' : x < Eg.prog.length := hx
+    obtain ⟨c1, c2, c3, c4⟩ := hold10.2.1.2.2 x hx'
+    have hcj0 : cutSto Eg j x = none := (hm0.2.2.2.2.2.2.2.2.2.1.2.1.2.2 x hx').1
+    have hn : plantOf c Eg j a v w x = none := by
+      cases e : plantOf c Eg j a v w x with
+      | none => rfl
+      | some f =>
+        obtain ⟨-, ⟨cl, hc, ho⟩, -⟩ := hspec X x f e
+        rw [cutSto_own hc ho] at hcj0; cases hcj0
+    have hpf : (plantG Eg (plantOf c Eg j a v w) (plantN c Eg j a v w)).pfr x = Eg.pfr x := by simp only [plantG, hn]
+    refine ⟨?_, (cutP_ini hn).trans c2, hpf.trans c3, c4⟩
+    show cutSto (plantG Eg (plantOf c Eg j a v w) (plantN c Eg j a v w)) j' x = none
+    have hcj' : cutSto Eg j' x = none := c1
+    exact (cutSto_congr (Eg' := plantG Eg (plantOf c Eg j a v w) (plantN c Eg j a v w)) (Eg := Eg) rfl
+      (fun _ _ _ => by unfold GEnv.Shared; rw [hpf])).trans hcj'
   · have hB0 : Eg.box l = some B := hB
     obtain ⟨hcj, hij, hsj⟩ := hold10.2.2 l B hB0
     have hcj0 : cutSto Eg j l = none := (hm0.2.2.2.2.2.2.2.2.2.1.2.2 l B hB0).1

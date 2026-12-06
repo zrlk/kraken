@@ -43,6 +43,8 @@ import Spike.Lib.WakePostWit
 import Spike.Lib.WakeWorkerX
 import Spike.Lib.PlaceWRt
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeAssemblyI
 
 open Kraken.Promising Kraken.Promising.AArch64 Scc.Sem Scc.Sem.A64 Scc.Sem.Kernel
@@ -65,11 +67,11 @@ theorem wake_obligations_I {Ab Ac : State → Prop}
     (hoff : ∀ s c, Spike.Lib.A64WakeOff.AbOffA lab s c →
       ∀ k a, ((target (kernel 2) E).marks asm (RuntimeLayout.ofPlaceW hp i).Λ).abortAt k = some a → pcOf s ≠ a)
     /- (worker side; `wCompat_of` / `wCompatX_of`) -/
-    (hC : WCompat (WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff) D r0 r1) D
+    (hC : WCompat lbs (WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff) D r0 r1) D
       ((target (kernel 2) E).marks asm (RuntimeLayout.ofPlaceW hp i).Λ) (RuntimeLayout.ofPlaceW hp i).Λ arch)
-    (hx : WCompatX (WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff) D r0 r1) D)
+    (hx : WCompatX (WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff) D r0 r1) D)
     /- (its `relW0` is `WakeInst.relW0_I`) OPEN -/
-    (hC0 : WakeM0.WCompat0 (WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff) D r0 r1)
+    (hC0 : WakeM0.WCompat0 (WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff) D r0 r1)
       (wakeM hp i ok lab _ hoff)
       ((target (kernel 2) E).marks asm (RuntimeLayout.ofPlaceW hp i).Λ) (RuntimeLayout.ofPlaceW hp i).Λ)
     /- OPEN -/
@@ -83,7 +85,7 @@ theorem wake_obligations_I {Ab Ac : State → Prop}
       CertAfter abi Arch.armv8 ((target (kernel 2) E).marks asm (RuntimeLayout.ofPlaceW hp i).Λ) tid
         (afterClone abi d tid th stack tls r) →
       ∃ s', (wakeS arch).Run s [] s' ∧
-        (WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff) D r0 r1).Post
+        (WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff) D r0 r1).Post
           (RuntimeLayout.ofPlaceW hp i).Λ (afterClone abi d tid th stack tls r) s')
     /- OPEN: the worker's facts (planned: one `hW`) -/
     (hhalt1 : ∀ w s c, D.Wi w s c → abi.atSys s = true → (isaLSE2.exec s).isSome)
@@ -96,12 +98,12 @@ theorem wake_obligations_I {Ab Ac : State → Prop}
     (hpl : PlaceW pcfg' (RuntimeLayout.ofPlaceW hp i).Λ po)
     (hpa : textProgram asm = .ok po.prog)
     /- OPEN -/
-    (post_wit : ∀ t s, (WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff) D r0 r1).Post
+    (post_wit : ∀ t s, (WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff) D r0 r1).Post
       (RuntimeLayout.ofPlaceW hp i).Λ t s → WakeRunInv.RunInv (RuntimeLayout.ofPlaceW hp i).Λ E t →
       ∃ w, Components (machine (kernel 2)) (RuntimeLayout.ofPlaceW hp i).Λ w t s)
     /- (`rfl` at wake's worker sides) -/ (hDp : D.p = Spike.Lib.WakeT1.wakeSrc := by rfl) :
     WakeObligations arch (RuntimeLayout.ofPlaceW hp i).Λ B asm
-      (WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff) D r0 r1) E (TiPre Ab Ac) :=
+      (WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff) D r0 r1) E (TiPre Ab Ac) :=
   WakeAssembly.wake_obligations (WakeQ.hwf_ofPlaceOK hp i) rfl rfl rfl hC hx hC0 hstart O spawn
     (hhalt0_I hp i) hhalt1 (hmapM_I hp i) hmapW (hMμ_I hp i) hpl hpa hW1 post_wit hDp
 
@@ -119,11 +121,11 @@ theorem wake_obligations_IW {Ab Ac : State → Prop}
     (hoff : ∀ s c, Spike.Lib.A64WakeOff.AbOffA lab s c →
       ∀ k a, ((target (kernel 2) E).marks asm (RuntimeLayout.ofPlaceW hp i).Λ).abortAt k = some a → pcOf s ≠ a)
     /- (worker side; `wCompat_of` / `wCompatX_of`) -/
-    (hC : WCompat (WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff) D r0 r1) D
+    (hC : WCompat lbs (WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff) D r0 r1) D
       ((target (kernel 2) E).marks asm (RuntimeLayout.ofPlaceW hp i).Λ) (RuntimeLayout.ofPlaceW hp i).Λ arch)
-    (hx : WCompatX (WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff) D r0 r1) D)
+    (hx : WCompatX (WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff) D r0 r1) D)
     /- (its `relW0` is `WakeInst.relW0_I`) OPEN -/
-    (hC0 : WakeM0.WCompat0 (WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff) D r0 r1)
+    (hC0 : WakeM0.WCompat0 (WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff) D r0 r1)
       (wakeM hp i ok lab _ hoff)
       ((target (kernel 2) E).marks asm (RuntimeLayout.ofPlaceW hp i).Λ) (RuntimeLayout.ofPlaceW hp i).Λ)
     /- OPEN -/
@@ -137,7 +139,7 @@ theorem wake_obligations_IW {Ab Ac : State → Prop}
       CertAfter abi Arch.armv8 ((target (kernel 2) E).marks asm (RuntimeLayout.ofPlaceW hp i).Λ) tid
         (afterClone abi d tid th stack tls r) →
       ∃ s', (wakeS arch).Run s [] s' ∧
-        (WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff) D r0 r1).Post
+        (WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff) D r0 r1).Post
           (RuntimeLayout.ofPlaceW hp i).Λ (afterClone abi d tid th stack tls r) s')
     /- (`Child.seg_childPreNNA'` at `wakeZX`, through `WorkerSide.side`)
     OPEN: the worker's states keep `wakeZX`, one flag for the family -/
@@ -155,12 +157,12 @@ theorem wake_obligations_IW {Ab Ac : State → Prop}
     (hpl : PlaceW pcfg' (RuntimeLayout.ofPlaceW hp i).Λ po)
     (hpa : textProgram asm = .ok po.prog)
     /- OPEN -/
-    (post_wit : ∀ t s, (WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff) D r0 r1).Post
+    (post_wit : ∀ t s, (WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff) D r0 r1).Post
       (RuntimeLayout.ofPlaceW hp i).Λ t s → WakeRunInv.RunInv (RuntimeLayout.ofPlaceW hp i).Λ E t →
       ∃ w, Components (machine (kernel 2)) (RuntimeLayout.ofPlaceW hp i).Λ w t s)
     /- (`rfl` at wake's worker sides) -/ (hDp : D.p = Spike.Lib.WakeT1.wakeSrc := by rfl) :
     WakeObligations arch (RuntimeLayout.ofPlaceW hp i).Λ B asm
-      (WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff) D r0 r1) E (TiPre Ab Ac) :=
+      (WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff) D r0 r1) E (TiPre Ab Ac) :=
   wake_obligations_I hp i hoff hC hx hC0 hstart O spawn
     (Spike.Lib.A64.Flow.Worker.Wake.ZX.hhalt1_ofX hend (cOf := id) hW)
     (WakeMappedRow.hW_of hC.K hmp fun w s c hi => by
@@ -185,11 +187,11 @@ theorem wake_obligations_IWP {Ab Ac : State → Prop}
     (hoff : ∀ s c, Spike.Lib.A64WakeOff.AbOffA lab s c →
       ∀ k a, ((target (kernel 2) E).marks asm (RuntimeLayout.ofPlaceW hp i).Λ).abortAt k = some a → pcOf s ≠ a)
     /- (worker side; `wCompat_of` / `wCompatX_of`) -/
-    (hC : WCompat (WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff) D r0 r1) D
+    (hC : WCompat lbs (WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff) D r0 r1) D
       ((target (kernel 2) E).marks asm (RuntimeLayout.ofPlaceW hp i).Λ) (RuntimeLayout.ofPlaceW hp i).Λ arch)
-    (hx : WCompatX (WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff) D r0 r1) D)
+    (hx : WCompatX (WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff) D r0 r1) D)
     /- (its `relW0` is `WakeInst.relW0_I`) OPEN -/
-    (hC0 : WakeM0.WCompat0 (WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff) D r0 r1)
+    (hC0 : WakeM0.WCompat0 (WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff) D r0 r1)
       (wakeM hp i ok lab _ hoff)
       ((target (kernel 2) E).marks asm (RuntimeLayout.ofPlaceW hp i).Λ) (RuntimeLayout.ofPlaceW hp i).Λ)
     /- OPEN -/
@@ -203,7 +205,7 @@ theorem wake_obligations_IWP {Ab Ac : State → Prop}
       CertAfter abi Arch.armv8 ((target (kernel 2) E).marks asm (RuntimeLayout.ofPlaceW hp i).Λ) tid
         (afterClone abi d tid th stack tls r) →
       ∃ s', (wakeS arch).Run s [] s' ∧
-        (WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff) D r0 r1).Post
+        (WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff) D r0 r1).Post
           (RuntimeLayout.ofPlaceW hp i).Λ (afterClone abi d tid th stack tls r) s')
     /- (`Child.seg_childPreNNA'` at `wakeZX`, through `WorkerSide.side`)
     OPEN: the worker's states keep `wakeZX` at the instance's layout, one
@@ -226,7 +228,7 @@ theorem wake_obligations_IWP {Ab Ac : State → Prop}
     (hpa : textProgram asm = .ok po.prog)
     /- (`rfl` at wake's worker sides) -/ (hDp : D.p = Spike.Lib.WakeT1.wakeSrc := by rfl) :
     WakeObligations arch (RuntimeLayout.ofPlaceW hp i).Λ B asm
-      (WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff) D r0 r1) E (TiPre Ab Ac) :=
+      (WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff) D r0 r1) E (TiPre Ab Ac) :=
   wake_obligations_IW hp i hoff hC hx hC0 hstart O spawn hend hW hcS hmp hpl hpa
     (WakePostWit.post_wit_of rfl rfl (WakeQ.hwf_ofPlaceOK hp i)
       (fun w s c h => (hSR w).symm ▸ placed_I hp i w s c h)
@@ -250,14 +252,14 @@ theorem wake_obligations_IWW {Ab Ac : State → Prop}
     {exe : _root_.Executable} [Kraken.Executable.ValidLayout exe] {endPc : Int64} {kp : Nat}
     {lbl' : WeakMem.AllocLabel → Option Nat} {cSf : WeakMem.Address}
     /- (worker side; `wCompat_of` / `wCompatX_of`) -/
-    (hC : WCompat (WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff)
+    (hC : WCompat lbs (WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff)
       (WakeWorkerX.wakeD hp i ok exe endPc kp lbl' cSf) r0 r1) (WakeWorkerX.wakeD hp i ok exe endPc kp lbl' cSf)
       ((target (kernel 2) E).marks asm (RuntimeLayout.ofPlaceW hp i).Λ) (RuntimeLayout.ofPlaceW hp i).Λ arch)
-    (hx : WCompatX (WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff)
+    (hx : WCompatX (WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff)
       (WakeWorkerX.wakeD hp i ok exe endPc kp lbl' cSf) r0 r1)
       (WakeWorkerX.wakeD hp i ok exe endPc kp lbl' cSf))
     /- (its `relW0` is `WakeInst.relW0_I`) OPEN -/
-    (hC0 : WakeM0.WCompat0 (WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff)
+    (hC0 : WakeM0.WCompat0 (WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff)
       (WakeWorkerX.wakeD hp i ok exe endPc kp lbl' cSf) r0 r1)
       (wakeM hp i ok lab _ hoff)
       ((target (kernel 2) E).marks asm (RuntimeLayout.ofPlaceW hp i).Λ) (RuntimeLayout.ofPlaceW hp i).Λ)
@@ -272,7 +274,7 @@ theorem wake_obligations_IWW {Ab Ac : State → Prop}
       CertAfter abi Arch.armv8 ((target (kernel 2) E).marks asm (RuntimeLayout.ofPlaceW hp i).Λ) tid
         (afterClone abi d tid th stack tls r) →
       ∃ s', (wakeS arch).Run s [] s' ∧
-        (WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff)
+        (WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff)
           (WakeWorkerX.wakeD hp i ok exe endPc kp lbl' cSf) r0 r1).Post
           (RuntimeLayout.ofPlaceW hp i).Λ (afterClone abi d tid th stack tls r) s')
     /- `wakeZX`'s end; one flag for the family -/
@@ -287,7 +289,7 @@ theorem wake_obligations_IWW {Ab Ac : State → Prop}
     (hpl : PlaceW pcfg' (RuntimeLayout.ofPlaceW hp i).Λ po)
     (hpa : textProgram asm = .ok po.prog) :
     WakeObligations arch (RuntimeLayout.ofPlaceW hp i).Λ B asm
-      (WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff)
+      (WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff)
         (WakeWorkerX.wakeD hp i ok exe endPc kp lbl' cSf) r0 r1) E (TiPre Ab Ac) :=
   wake_obligations_IWP hp i hoff hC hx hC0 hstart O spawn hend (WakeWorkerX.hW_I hp i ok exe endPc kp lbl' cSf) hcS
     hSR hlbl (WakeWorkerX.hmp_I hp i ok exe endPc kp lbl' cSf) hpl hpa

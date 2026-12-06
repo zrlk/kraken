@@ -45,8 +45,8 @@ start configurations (a WeakCore program and its setup block; a `main` taking
 `ThreadId` or `S * ThreadId` starts with that argument naming thread 0's own
 `ThreadId` box, `SrcSem.tidStartT` / `SrcSem.setupStartT`). For WeakCore
 with its extern step (designed upstream, not yet in the tree) `S` is
-`SrcSem.ofStepsG p k arch (Spawn ∨ Ext) (srcObs trace)`: runs are WeakCore's
-`StepsG p k arch (Spawn ∨ Ext)` runs, and each step is labelled with the
+`SrcSem.ofStepsG p k arch (TrustedStep ∨ Ext) (srcObs trace)`: runs are WeakCore's
+`StepsG p k arch (TrustedStep ∨ Ext)` runs, and each step is labelled with the
 growth of the observable trace, i.e. the configuration's append-only event
 list (`out b`, `exit n ↦ exit (n % 256)`) followed by `main`'s exit once
 thread 0 has returned with an empty stack, cut at the first exit
@@ -66,7 +66,7 @@ budget; the source's thread capacity is at least the target's thread slots,
 `Target.threadSlots`, the size of the loaded thread array, and above
 `B.threads`, without which no `threads` abort is justified,
 `threads_abort_unjustified`). The source
-instance `SrcSem.source P p` is `ofStepsG p k arch (Spawn ∨ ext) (srcObs
+instance `SrcSem.source P p` is `ofStepsG p k arch (TrustedStep ∨ ext) (srcObs
 trace)` (`SrcSem.sourceG`) with every step gated on `main` not having
 returned (`mainExit c = []`), and the extern step and its event list a hook
 (`SrcHooks`, empty in `SrcHooks.none` until WeakCore's lands); for every
@@ -173,7 +173,7 @@ abort, with the abort kind of the part of `B` the source crosses".
   waiting thread takes no steps, and progress (clause 2) holds because the
   collector thread is live. `Within` is
   every part for every thread. The source's own thread cap
-  (`Spawn` needs `ths.size < cap`) is set to `B.threads + 1`: a spawn beyond
+  (`TrustedStep` needs `ths.size < cap`) is set to `B.threads + 1`: a spawn beyond
   the budget is then a source step that leaves it, which is what justifies
   the target's `threads` abort at that spawn (with `cap = B.threads` the
   source would block there and the abort would be unjustified). The target
@@ -192,6 +192,9 @@ abort, with the abort kind of the part of `B` the source crosses".
   `n < 2^64` (a larger number has no representation). `loc a tag`:
   `v = lbl a.label + 8 · a.offset + tag` with `tag < 8` (source offsets count
   words; a tagged pointer keeps its tag in the low bits). `null`: `v = 0`.
+  `ValRep` is `ValRepT Tint.exact`; `ValRepT T` (and `LocRepT T` for
+  locatives) represents a pointer up to a collector's tint `T`, which no
+  statement uses yet.
 
 ### 1.2 The clauses
 
@@ -529,12 +532,27 @@ that ends at the `stack` argument, with its bytes, or none (§2.6: the
 runtime takes the child's stack at the take site in the parent before the
 `clone` and only writes the control block, in the heap). The parent's return
 register gets a positive kernel thread id that the runtime ignores. The
-emitter puts a full fence (`dmb ish`, `mfence`) immediately before the
+emitter puts a full fence (`dmb sy`, `mfence`) immediately before the
 `clone` system call, so the parent's views at the call are post-barrier
 views; the model's step adds no fence of its own. This matches WeakCore's
-`Spawn` (`spawnCfg`): the parent takes a full barrier and the child starts
+`TrustedStep` (`spawnCfg`): the parent takes a full barrier and the child starts
 at the parent's post-barrier views, with no outstanding promises and memory
 unchanged.
+
+**`spawnI`.** scc accepts WeakCore's index-parameter spawn `spawnI f{is}(a) : T`
+and lowers it exactly as `spawn` (`Scc/Lower/Term.lean`, the same `Term.spawn`).
+WeakCore's step for it (`TrustedStep.ofSpawnI`, `spawnKidI`) has the same parent and the
+same argument words as `spawnCfg`; the child tails into `f` at `f`'s own index
+parameters, and a `tail` ignores its index arguments (`TermRun`'s `tail` step
+and `enter`), so the child runs as a `spawn`'s. The hand-off of the
+capabilities in `T` (`Cx.handOffR`) is static, and on the fragment's types (no
+capability, no key) the identity. No compiler theorem covers a `spawnI` program
+yet: the source semantics our statements use has a spawn step for `spawn` only
+(`SrcSem.SpawnBy`, `Scc/Sem/SrcExt.lean`), so `Scc/Test/certify.sh` reports it
+not certifiable (exit 3 with `--instantiate`). The frontend's layout guard
+(`Frontend.spawnILayoutBad`: `T`'s runtime layout is the callee's argument
+type's) is defensive: on the fragment's types WeakCore's subsumption keeps the
+layout, so a checked program does not reach it.
 
 ### 2.2 System-call instructions and certification through them
 
@@ -752,7 +770,7 @@ definition there. Linux, one process, threads created only by the runtime.
   condition.
 - **K6 (`clone`)**, flags exactly `CLONE_VM | CLONE_FS | CLONE_FILES |
   CLONE_SIGHAND | CLONE_THREAD | CLONE_SYSVSEM | CLONE_SETTLS`, `ptid` and
-  `ctid` null, always issued right after an emitted full fence (`dmb ish` /
+  `ctid` null, always issued right after an emitted full fence (`dmb sy` /
   `mfence`). **K6a (child's view):** the child starts with the parent's views
   at the call, i.e. it observes everything the parent had observed or
   written before the fence (the kernel's hand-off of the new task to a CPU
@@ -798,8 +816,8 @@ have no source counterpart, so the emitter must not produce these forms:
 | Pattern (herd7 allows, `TermRun` forbids) | Obligation |
 |---|---|
 | `SB+cas{,a,l}-rfi-ldr-addrs`, `SB+cas{,a}-rfi-ldar-addrs`: an RMW's write read back by the same thread and used as an address | such an RMW must be an acquire-release (`-AL`) RMW, or the write a release store re-read by `LDAR`; never `LDAPR` |
-| `LB+casp` (`TermRun` makes single-word promises only) | lower `casPair` as `CASPAL`, or `CASP` preceded by `DMB ISH` |
-| `MP+str-stp+dmb.sy` (pair store) | a pair store `STP` preceded by `DMB ISH` |
+| `LB+casp` (`TermRun` makes single-word promises only) | lower `casPair` as `CASPAL`, or `CASP` preceded by `DMB SY` |
+| `MP+str-stp+dmb.sy` (pair store) | a pair store `STP` preceded by `DMB SY` |
 
 These are also the first instruction forms the spike (§5) checks.
 
@@ -857,7 +875,7 @@ Where the implementation is more specific than the list above:
   | the pool bytes are the kernel state's at the step, fixed for the run: a range released and re-taken in one certification run reads stale bytes | under-approximates | obligation `NoRetakeAfterRelease` (no certification run takes a range it released earlier in the same run); unreachable for the programs certified so far (no release site reached) |
   | the thread's own held ranges at `clone` | under-approximates | obligation `NoTouchAfterHandoff`; moot while `clone` is a dead end |
   | `clone` a dead end (no promise across it) | under-approximates | argued hardware claim (§4, *No promise across `clone`*; §6, 44) |
-  | `write` a dead end (no promise across it) | under-approximates | argued hardware claim (§4, *No promise across `clone`*; §6, 44); on AArch64 with the `dmb ish` that `printF` emits before `write`'s `svc`, subject to the known remaining points of §4 (unproved §9.0 *Verdict* (i) obligation; kernel reads of a `pub` buffer another thread may write; output serialisation) |
+  | `write` a dead end (no promise across it) | under-approximates | argued hardware claim (§4, *No promise across `clone`*; §6, 44); on AArch64 with the `dmb sy` that `printF` emits before `write`'s `svc`, subject to the known remaining points of §4 (unproved §9.0 *Verdict* (i) obligation; kernel reads of a `pub` buffer another thread may write; output serialisation) |
 
   What the proofs give on top (`Scc/Sem/CertLift.lean`,
   `Scc/Sem/CertSys.lean`): after a take whose range's pool bytes are zero,
@@ -944,7 +962,7 @@ Where the implementation is more specific than the list above:
   shapes across the call that the dead end removes from the model.
   `write` is a dead end too (§6, 44). On x64 fact (1) and TSO suffice
   (§9.0, *x86-64*). On AArch64 fact (2) holds for `scc_rt_print`'s
-  `write`: `printF` emits `dmb ish` immediately before its `svc` in every
+  `write`: `printF` emits `dmb sy` immediately before its `svc` in every
   AArch64 program, and the placement check verifies it (`printIn`), which
   excludes `MP+svceret+addr` and `LB+svc-erets` across the call (§9.0).
   The abort routines' `write` needs no barrier, since only `exit_group`
@@ -1084,7 +1102,7 @@ two machines' ordering rules for the instruction form shows up.
 **Expected breakers** (to be confirmed by the spike and folded into
 `WCLowerable`): the emitter obligations of §3 (an RMW's write re-read and
 dereferenced: `-AL` RMW or release store + `LDAR`, never `LDAPR`;
-`casPair`: `CASPAL` or `DMB ISH; CASP`; pair store: `DMB ISH; STP`), plus
+`casPair`: `CASPAL` or `DMB SY; CASP`; pair store: `DMB SY; STP`), plus
 `ldapr` for a source acquire in general (Kraken's RCpc acquire is weaker than
 the `ldar` the source acquire corresponds to; emit `ldar`) and 64-bit
 `LDP`/`STP` (a pair store cannot fulfil a promise in `TermRun`). At each, the
@@ -1172,8 +1190,12 @@ and are to be reopened at the trigger given:
     any other result (`mainExit`); a source step's events are the growth of
     the observable trace (`ofStepsG`).
 24. Source steps are thread-indexed (`SrcSem.step i`; `StepBy`, `SpawnBy`
-    expose the thread of a `TermRun.Step` / `Spawn`); runs quantify over
-    the thread.
+    expose the thread of a `TermRun.Step` / `TrustedStep`); runs quantify over
+    the thread. `StepBy` covers `TermRun.Step`'s thread and promise cases only,
+    not its havoc case (a read of device memory, `TermRun.HavocStep`): the front
+    end refuses device memory until S10, and no proof shows that scc's runs
+    have no havoc move. `StepBy.of_step` takes the absence of a havoc move as a
+    hypothesis, so that dropping it marks where the case is added.
 25. `AbortKind` is carried by the `abort` event and outcome.
 26. No overflow check is elided (see §1.2, 4).
 27. Budget parts are crossed, not merely exceeded (`AbortJustified`); the
@@ -1261,7 +1283,7 @@ and are to be reopened at the trigger given:
     (`soloHeld none` was read only at `clone`), which is the congruence the
     certification lift after a take needs, and the spawn handover starts
     with no outstanding promise. The fallback, should the claim fail, is
-    to relax WeakCore's `Spawn` instead. Checked: a store after `clone` is
+    to relax WeakCore's `TrustedStep` instead. Checked: a store after `clone` is
     promisable with nothing, after `futex` wake with every count
     (`Spike/Test/{A64,X64}CloneCert.lean`); the take-mark promise sets of
     `ret0`/`hello1` (AArch64 six writes, x64 one), the `OwnDom` runs and
@@ -1273,7 +1295,7 @@ and are to be reopened at the trigger given:
     of `sysStep_solo` at `write` (the buffer loaded in one certification
     step against one byte per kernel step, views raised by `readByte`,
     and mid-write `wr > 0`) is not needed. Justification: on x64 as for
-    `clone`; on AArch64 fact (2) of §4 holds with the `dmb ish` that
+    `clone`; on AArch64 fact (2) of §4 holds with the `dmb sy` that
     `printF` emits before the `svc` (§9.0, *Verdict* (i)), subject to the
     known remaining points of §4: the unproved model obligation, the
     kernel's reads of a buffer another thread may write after observing a
@@ -1287,7 +1309,7 @@ and are to be reopened at the trigger given:
    address, so `ValRep (num i) v` would be false for it. `R` cannot cover
    thread-id values until `ThreadId` is a reference value (as WeakCore
    decided); until then they must stay out of the environment map.
-2. The extern step and trace as designed upstream (`Ext` beside `Spawn`,
+2. The extern step and trace as designed upstream (`Ext` beside `TrustedStep`,
    append-only `Cfg.trace`, behaviours cut at the first `exit` or at `main`'s
    return) are what `ofStepsG`/`srcObs` abstract, through the hook
    `SrcHooks` of `SrcSem.source`. To confirm: the exit code of
@@ -2541,7 +2563,7 @@ results are stated over promise-free `Arch.tso` runs, and no general
 - x64: the fix is faithful.
 - AArch64: the fix alone is not faithful from M2 on. Faithful
   alternatives:
-  - (i) The emitter places a full barrier (`dmb ish`) immediately before
+  - (i) The emitter places a full barrier (`dmb sy`) immediately before
     every `svc`, and `certExec` becomes a dead end at the `svc`. Hardware
     then forbids the shapes above. One proof obligation remains: on
     `Arch.armv8`, a promise of a write that is program-order after a

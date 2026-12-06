@@ -17,6 +17,8 @@ e.g. the pool band of the call's slots, `takeMem`/`StackOff` stability of the fr
 import Spike.Lib.A64HelloLandR1
 import Spike.Lib.HelloGOf2H
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.Box
 
 variable {asm : String}
@@ -78,7 +80,7 @@ set_option hygiene false in
 local notation "AR" => Spike.Lib.WakeOD.arW hpw IH
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
 
 set_option hygiene false in
 /-- main's thread pointer. -/
@@ -97,11 +99,11 @@ theorem box_regH {F0 : MachineData → Prop}
     {Jc : FAS → Spike.Lib.Ctl → Prop} {l' : WeakMem.AllocLabel} {A : Nat} {s : State} {c : Spike.Lib.Ctl}
     (hA : At (Ly).exe (Ly).endPc (wcR (swR v (-helloLsw) 0) helloD)
       (wcF (swR v (-helloLsw) 0) helloD (FS (Ly) (RS) helloLsw 0#64 v) m1 σ1)
-      (bXH (ref1H (asm := asm) hpw i0 E rd ls l b n []) (Ly).lab (wcJ0 (mWC (Ly).lab σC Jc).J σ1) l' A) s c) :
+      (bXH (ref1H lbs (asm := asm) hpw i0 E rd ls l b n []) (Ly).lab (wcJ0 (mWC (Ly).lab σC Jc).J σ1) l' A) s c) :
     ∃ (R : Region) (F : MachineData → Prop),
       (R.OK ∧ R.base.toNat % 16 = 0 ∧ FStable R F ∧ R.lo ≤ -helloD ∧ 0 ≤ R.hi ∧
         R.base.toNat + 80 = (Ly).stacksA.toNat + 16384) ∧ (∀ m, F m → F0 m) ∧
-      At (Ly).exe (Ly).endPc R F (bXH (ref1H (asm := asm) hpw i0 E rd ls l b n []) (Ly).lab (wcJ0 (mWC (Ly).lab σC
+      At (Ly).exe (Ly).endPc R F (bXH (ref1H lbs (asm := asm) hpw i0 E rd ls l b n []) (Ly).lab (wcJ0 (mWC (Ly).lab σC
           Jc).J σ1) l' A)
         s c := by
   have hA0 := hA
@@ -138,9 +140,9 @@ theorem box_landingH {F0 : MachineData → Prop}
     {Jr1 : FAS → Spike.Lib.Ctl → Prop} {l' : WeakMem.AllocLabel} {A : Nat} {s : State} {c : Spike.Lib.Ctl}
     (hA : At (Ly).exe (Ly).endPc (wcR (swR v (-helloLsw) 0) helloD)
       (wcF (swR v (-helloLsw) 0) helloD (FS (Ly) (RS) helloLsw 0#64 v) m1 σ1)
-      (bXH (ref1H (asm := asm) hpw i0 E rd ls l b n []) (Ly).lab (wcJ0 (mWC (Ly).lab σC Jr1).J σ1) l' A) s c)
+      (bXH (ref1H lbs (asm := asm) hpw i0 E rd ls l b n []) (Ly).lab (wcJ0 (mWC (Ly).lab σC Jr1).J σ1) l' A) s c)
     (htp : TP (TV) s) (hu : Spike.Lib.A64.KeepUn.U (R1) s) :
-    BoxH (Ly) (ref1H (asm := asm) hpw i0 E rd ls l b n []) F0 l' A 1 s c := by
+    BoxH (Ly) (ref1H lbs (asm := asm) hpw i0 E rd ls l b n []) F0 l' A 1 s c := by
   obtain ⟨R, F, hR, hF, hA'⟩ := box_regH hpw i0 E rd ls hF0 hA
   exact ⟨R, F, _, _, hR, hF, ⟨Jr1, σC, σ1, rfl⟩, ⟨hA', htp, tv_toNat hpw i0⟩, rfl, hu⟩
 

@@ -2,7 +2,7 @@
 **The second TCB's words at wake's memory side on x86-64** (in the manner
 of `Spike/Lib/WakeTcbArea.lean`): `Rt.PreChild.TcbArea (wakeMs hpl i g)
 L.lab q` for main's second `scc_rt_alloc_tcb` (`q.n0 = 112`,
-`q.h = 8391939`: header `pinA + 128`, TCB `pinA + 136`, its limit word
+`q.h = 8391967`: header `pinA + 128`, TCB `pinA + 136`, its limit word
 `lim2A = pinA + 144`, its id word `pinA + 192`), the `TcbArea` part of
 `ClonePre`'s `X` (`PreChild`).
 
@@ -29,7 +29,7 @@ the concrete layout, decided there.
   base is `pinA` by `PlaceWX.pinA_toNat_ofPlaceWX`.
 - `PreChild`'s register fact is `%r8` the second TCB (the `clone` stub's
   `tls` argument), not `x3`.
-- The header comes from `%rdi` (`movq $8391939, %rdi`), not `x0`.
+- The header comes from `%rdi` (`movq $8391967, %rdi`), not `x0`.
 - `GhOK` is `X64WakeInstFields.GhOK`, the same five conjuncts.
 -/
 import Spike.Lib.X64WakeInstFields
@@ -50,8 +50,8 @@ open Spike.Lib.X64.PhRec (m0Of pin_ne)
 open Spike.Lib.X64WakeGOf2 (lim2A lim2Off lim2V GOf2 gOf2_ne pin_ne2 gOf2_lim2V gOf2_lim2_le)
 open Spike.Lib.X64WakeInst (Gh wakeMs)
 
-/-- **wake's second TCB request**: header `8391939`, at `scc_rt_pinned_next = 112`. -/
-def Q2 (q : TcbGG) : Prop := q.n0 = 112#64 ∧ q.h = 8391939#64
+/-- **wake's second TCB request**: header `8391967`, at `scc_rt_pinned_next = 112`. -/
+def Q2 (q : TcbGG) : Prop := q.n0 = 112#64 ∧ q.h = 8391967#64
 
 /-- **`Q2` of the request the second call fixes** (header `hdr2`, counter
 `112`): any ghost and control. -/
@@ -62,7 +62,7 @@ theorem q2_mk (g : Spike.Lib.X64.Flow.Ret0.AllocTcb.G) (c0 : Ctl) :
 `call scc_rt_alloc_tcb` (`hx0`; `q.h` is it), the counter's old value the
 owned `scc_rt_pinned_next` (`hn0`, from the first call's post; `q.n0` is
 it). -/
-theorem q2_of {q : TcbGG} {x0 n : BitVec 64} (hh : q.h = x0) (hx0 : x0 = 8391939#64) (hn : q.n0 = n)
+theorem q2_of {q : TcbGG} {x0 n : BitVec 64} (hh : q.h = x0) (hx0 : x0 = 8391967#64) (hn : q.n0 = n)
     (hn0 : n = 112#64) : Q2 q :=
   ⟨hn.trans hn0, hh.trans hx0⟩
 
@@ -76,10 +76,10 @@ set_option hygiene false in
 /-- The layout of `ofPlaceWX`. -/
 local notation "Ly" => RuntimeLayout.ofPlaceWX hp i
 
-/-- **The header** at `q`: `pinA + 112 + 8·mOf 8391939 = pinA + 128`. -/
+/-- **The header** at `q`: `pinA + 112 + 8·mOf 8391967 = pinA + 128`. -/
 theorem hdrA_q2 {q : TcbGG} (hq : Q2 q) : hdrA (Ly).lab q = (Ly).pinA + 128#64 := by
   obtain ⟨hn, hh⟩ := hq
-  have hm : Spike.Lib.X64.Flow.Ret0.AllocTcb.mOf 8391939#64 <<< 3 = 16#64 := by decide
+  have hm : Spike.Lib.X64.Flow.Ret0.AllocTcb.mOf 8391967#64 <<< 3 = 16#64 := by decide
   simp only [hdrA, hn, hh, hm, (Ly).lab_pin, BitVec.add_assoc]
   rfl
 

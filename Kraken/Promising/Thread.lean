@@ -50,6 +50,10 @@ structure Views where
   fwdb : List (Loc × FwdItem) := []
   /-- The last load exclusive: its timestamp, post-view and location. -/
   xclb : Option (Time × View × Loc) := none
+  /-- Per peripheral (by base address), the timestamp of this thread's latest
+  arrival there: non-Reordering program order of device accesses (Arm ARM M.d
+  B2.4.1.1, p. B2-288). Every device access is above it and raises it. -/
+  pcoh : List (BitVec 64 × View) := []
   deriving Repr, BEq, Hashable, Inhabited
 
 namespace Views
@@ -77,6 +81,34 @@ def getFwd (v : Views) (l : Loc) : Option FwdItem :=
 
 def setFwd (v : Views) (l : Loc) (f : FwdItem) : Views :=
   { v with fwdb := setSorted v.fwdb l f }
+
+/-- Insert into an association list sorted by peripheral address, replacing an
+existing entry, so that equal maps are equal lists. -/
+def setSortedP {β} (xs : List (BitVec 64 × β)) (p : BitVec 64) (b : β) : List (BitVec 64 × β) :=
+  match xs with
+  | [] => [(p, b)]
+  | (p', b') :: rest =>
+    match compare p.toNat p'.toNat with
+    | .lt => (p, b) :: (p', b') :: rest
+    | .eq => (p, b) :: rest
+    | .gt => (p', b') :: setSortedP rest p b
+
+def getPcoh (v : Views) (p : BitVec 64) : View :=
+  ((v.pcoh.find? (·.1 == p)).map (·.2)).getD 0
+
+def setPcoh (v : Views) (p : BitVec 64) (t : View) : Views :=
+  { v with pcoh := setSortedP v.pcoh p (max (v.getPcoh p) t) }
+
+/-- The bound an outstanding promise of `w` must stay above to remain fulfillable:
+an untagged message is fulfilled by a store (`writeSuccs`: above `coh` of its
+location, `vwNew` and `vCAP`); a device arrival by its device access (`devSuccs`:
+above `coh` of its register, `pcoh` of its peripheral and, for a read, `vrNew`,
+for a write, `vwNew` and `vCAP`). -/
+def deadBound (v : Views) (w : Msg) : View :=
+  max (v.getCoh w.loc) (match w.dev with
+    | none => max v.vwNew v.vCAP
+    | some ⟨p, .rd⟩ => max (v.getPcoh p) v.vrNew
+    | some ⟨p, .wr⟩ => max (v.getPcoh p) (max v.vwNew v.vCAP))
 
 end Views
 
@@ -113,13 +145,14 @@ def init (st : I.State) : Thread I :=
   { st, rview := Array.replicate I.numRegs 0, wview := Array.replicate I.numRegs 0 }
 
 /-- Some outstanding promise can no longer be fulfilled: `fulfil` needs the
-promise's timestamp above `coh l`, `vwNew` and `vCAP` (part of every
-write's pre-view), and these views only grow. A thread in this state can
-never empty its promise set, so it is dead for certification and for
-reaching a final configuration. -/
+promise's timestamp above `coh` of its location, `vwNew` and `vCAP` (part of every
+write's pre-view), a device access above `pcoh` of its peripheral and its own
+views (`Views.deadBound`), and these views only grow. A thread in this state can
+never empty its promise set, so it is dead for certification and for reaching a
+final configuration. -/
 def hasDeadPromise (t : Thread I) (mem : Memory) : Bool :=
   t.prom.any fun p => match mem.get? p with
-    | some w => p ≤ max (t.views.getCoh w.loc) (max t.views.vwNew t.views.vCAP)
+    | some w => p ≤ t.views.deadBound w
     | none => false
 
 def rviewOf (t : Thread I) (r : I.RegId) : View := t.rview[(I.regIndex r).val]!
@@ -326,7 +359,7 @@ def writeSuccs (c : Ctx) (k : StoreKind) (xcl : Bool) (l : Loc) (v : Val)
   -- fulfil an existing promise
   let fulfils := c.prom.filterMap fun t =>
     match c.mem.get? t with
-    | some w => if w.loc == l && w.val == v && w.tid == tid && ok t
+    | some w => if w.loc == l && w.val == v && w.tid == tid && w.dev.isNone && ok t
                 then some (afterWrite A iv c k xcl l v t νfwd true xclRead) else none
     | none => none
   -- promise now
@@ -338,6 +371,98 @@ def writeSuccs (c : Ctx) (k : StoreKind) (xcl : Bool) (l : Loc) (v : Val)
          k xcl l v t νfwd false xclRead]
     else []
   fulfils ++ now
+
+/-- A device access: a read of kind `k` or a write of kind `k`. -/
+inductive DevOp | rd (k : LoadKind) | wr (k : StoreKind)
+  deriving Repr, DecidableEq
+
+/-- The direction of a device access. -/
+def DevOp.dir : DevOp → DevDir
+  | .rd _ => .rd
+  | .wr _ => .wr
+
+/-- The access kind under the architecture's profile (`Arch.loadKind`,
+`Arch.storeKind`). -/
+def DevOp.prof (A : Arch) : DevOp → DevOp
+  | .rd k => .rd (A.loadKind k)
+  | .wr k => .wr (A.storeKind k)
+
+/-- The arrival message of a device access of `v` to register `l` of peripheral `p`. -/
+def devMsg (op : DevOp) (p : BitVec 64) (l : Loc) (v : Val) : Msg :=
+  { loc := l, val := v, tid, dev := some ⟨p, op.dir⟩ }
+
+/-- The context after a device access `op` (kind already the profile's) of `v` to
+register `l` of peripheral `p`, arriving at timestamp `t` (see `devSuccs`). -/
+def afterDev (c : Ctx) (op : DevOp) (p : BitVec 64) (l : Loc) (v : Val) (t : Time) (ful : Bool) : Ctx :=
+  let vs := c.views
+  let base := (vs.setPcoh p t).setCoh l t
+  { c with
+    views := match op with
+      | .rd k =>
+        { base with
+          vrOld := max vs.vrOld t
+          vrNew := if k.isAcquire then max vs.vrNew t else vs.vrNew
+          vwNew := if k.isAcquire then max vs.vwNew t else vs.vwNew
+          vCAP := max vs.vCAP iv.addrW }
+      | .wr k =>
+        { base with
+          vwOld := max vs.vwOld t
+          vRel := if k == .rel then max vs.vRel t else vs.vRel
+          vCAP := max vs.vCAP iv.addrW }
+    prom := c.prom.erase t
+    loadViews := match op with
+      | .rd _ => c.loadViews ++ [t]
+      | .wr _ => c.loadViews
+    log := c.log ++ [.write l t v ful] }
+
+/-- The bound a device access's arrival timestamp must exceed: a read's pre-view
+(address, `vrNew`, `vRel` for a strong acquire, as `readSuccs`) or a write's
+(address, data and condition views, `vwNew`, `vCAP`, and for a release the earlier
+reads and writes, as `writeSuccs`), `pcoh` of the peripheral, and `coh` of the
+register. -/
+def devBound (c : Ctx) (op : DevOp) (p : BitVec 64) (l : Loc) : View :=
+  let vs := c.views
+  max (max (match op with
+    | .rd k => max iv.addrR (max vs.vrNew (if k == .acq then vs.vRel else 0))
+    | .wr k => max (max iv.addrW (max iv.dataW iv.condW)) (max (max vs.vwNew vs.vCAP)
+        (if k == .rel then max (max vs.vrOld vs.vrOldNR) vs.vwOld
+         else if k == .nt then max vs.vrOld vs.vrOldNR else 0))) (vs.getPcoh p)) (vs.getCoh l)
+
+/-- A device access arriving now: its message appended (timestamp `|M| + 1`),
+promised, and recorded in `promisedNow` with its bound. -/
+def devNowCtx (c : Ctx) (op : DevOp) (p : BitVec 64) (l : Loc) (v : Val) : Ctx :=
+  let w := devMsg tid op p l v
+  { c with mem := (c.mem.append w).1, prom := c.prom ++ [c.mem.last + 1],
+           promisedNow := c.promisedNow ++ [(w, devBound iv c op p l)] }
+
+/-- A device access (`EvTree.devRead`, `EvTree.devWrite`): for every value in `vals`
+(a read's oracle; a write's one value), the context after the access's arrival at
+its peripheral (Arm ARM M.d B2.4.1.1, p. B2-288).
+
+The arrival timestamp `t` is above the access's pre-view and above `pcoh` of the
+peripheral (non-Reordering program order, B2-288) and `coh` of the register (`devBound`). The access arrives
+as its tagged message (`devMsg`): an own outstanding promise of that message
+(fulfil) or a fresh one ("promise now"); so a device access can be promised, which
+lets it arrive before accesses of other threads that it is not ordered after. `t`
+then raises `pcoh` and the register's `coh`; for a read also `vrOld` (ordered by `DMB LD`/`DMB SY` and a
+later release, not by `DMB ST`, B2-279), `vrNew`/`vwNew` for an acquire
+(B2-279/280) and the destination register's view (`loadViews`); for a write
+`vwOld` and `vRel` for a release (a device write is never non-temporal: the
+adapters refuse one, and `afterDev` orders it as an ordinary write). The address
+raises `vCAP`. -/
+def devSuccs (c : Ctx) (op : DevOp) (p : BitVec 64) (l : Loc) (vals : List Val) :
+    List (Val × Ctx) :=
+  let op := op.prof A
+  vals.flatMap fun v =>
+    -- fulfil an own promise of the arrival
+    (c.prom.filterMap fun t =>
+      if c.mem.get? t = some (devMsg tid op p l v) ∧ devBound iv c op p l < t then
+        some (v, afterDev iv c op p l v t true)
+      else none) ++
+    -- arrive now
+    (if devBound iv c op p l < c.mem.last + 1 then
+      [(v, afterDev iv (devNowCtx tid iv c op p l v) op p l v (c.mem.last + 1) false)]
+    else [])
 
 /-- The `fence` rule, `fence_{K1,K2}`: `dmb.sy = RW,RW`, `dmb.ld = R,RW`,
 `dmb.st = W,W`; `isb` folds `vCAP` into `vrNew`. `stAll` (`DSB ST`, not in the
@@ -383,6 +508,10 @@ def runTree {σ : Type} (c : Ctx) : EvTree σ → List (Except String (σ × Ctx
       | none => false
     (if xcl && !paired then [] else succ) ++ fail
   | .fence k ret => runTree (fenceStep c k) (ret ())
+  | .devRead k p l vals ret =>
+    (devSuccs A tid iv c (.rd k) p l vals).flatMap fun (v, c') => runTree c' (ret v)
+  | .devWrite k p l v ret =>
+    (devSuccs A tid iv c (.wr k) p l [v]).flatMap fun (_, c') => runTree c' (ret ())
   | .rmw k noRet l op ret =>
     let k := A.rmwKind k
     let c := if A.rmwFence then fenceStep c .sy else c

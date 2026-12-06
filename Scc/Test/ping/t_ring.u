@@ -1,0 +1,148 @@
+-- Ring.u: post and reap round trips, the refusals, size 1 and size 3 (untrusted test).
+-- RingDev.u plays the device.  Expected output: t_ring.out, from ref.py.  Lines: pRes
+-- (status byte, value), pSVW (status, id, len), pState (avail index, used index,
+-- outstanding), pDesc (ok, addr, len, flags).
+import Ring
+import Out
+import RingDev
+
+-- One round trip on a ring with nothing outstanding: post id with len, the device takes
+-- the avail entry dl, completes it as used element ul with length dlen, the driver
+-- reaps.  Prints the post status, the device's view, the reap and the state.
+def trip(a : Ring * Int * Int * Int * Int * Int) : Unit =
+  let (r, id, len, dl, ul, dlen) = a
+  let _ = pRes(ringPost(r, id, len), 0, 0)
+  let (st, got) = devAvail(r, dl)
+  let _ = pRes(st, got, 4)
+  let _ = devUsed(r, ul, got, dlen)
+  let (s2, i2, l2) = ringReap(r)
+  let _ = pSVW(s2, i2, l2)
+  tail pState(r)
+
+def main(u : Unit) : Int =
+  -- size 4, receive buffers of 2048 bytes from 4096
+  let (rc, ok) = ringNew(4, 0, 4096, 2048, 2)
+  let r = load rc
+  let _ = pRes(ok, ringSize(r), 2)
+  let _ = pDesc(r, 0)
+  let _ = pDesc(r, 3)
+  let _ = pDesc(r, 4)
+  let _ = pState(r)
+  -- post 0 and 1; the device sees both, in order, then nothing
+  let _ = pRes(ringPost(r, 0, 2048), 0, 0)
+  let _ = pRes(ringPost(r, 1, 100), 0, 0)
+  let _ = pState(r)
+  let (a0, g0) = devAvail(r, 0)
+  let _ = pRes(a0, g0, 4)
+  let (a1, g1) = devAvail(r, 1)
+  let _ = pRes(a1, g1, 4)
+  let (a2, g2) = devAvail(r, 2)
+  let _ = pRes(a2, g2, 4)
+  let _ = pDesc(r, 1)
+  -- the device completes them out of order; the driver reaps 1, then 0, then nothing
+  let _ = devUsed(r, 0, 1, 60)
+  let _ = devUsed(r, 1, 0, 2048)
+  let (s0, i0, l0) = ringReap(r)
+  let _ = pSVW(s0, i0, l0)
+  let (s1, i1, l1) = ringReap(r)
+  let _ = pSVW(s1, i1, l1)
+  let (s2, i2, l2) = ringReap(r)
+  let _ = pSVW(s2, i2, l2)
+  let _ = pState(r)
+  -- post refusals: id = s, id far above s, id in flight, length 2^32
+  let _ = pRes(ringPost(r, 4, 10), 0, 0)
+  let _ = pRes(ringPost(r, 4294967296, 10), 0, 0)
+  let _ = pRes(ringPost(r, 0, 10), 0, 0)
+  let _ = pRes(ringPost(r, 0, 10), 0, 0)
+  let _ = pRes(ringPost(r, 2, 4294967296), 0, 0)
+  let _ = pState(r)
+  -- reap refusals on element 2 (descriptor 0 in flight with length 10); none consumes
+  let _ = devElem(r, 2, 4, 0)
+  let _ = devIdx(r, 3)
+  let (s3, i3, l3) = ringReap(r)
+  let _ = pSVW(s3, i3, l3)
+  let _ = devElem(r, 2, 65536, 0)
+  let (s4, i4, l4) = ringReap(r)
+  let _ = pSVW(s4, i4, l4)
+  let _ = devElem(r, 2, 2, 0)
+  let (s5, i5, l5) = ringReap(r)
+  let _ = pSVW(s5, i5, l5)
+  let _ = devElem(r, 2, 0, 11)
+  let (s6, i6, l6) = ringReap(r)
+  let _ = pSVW(s6, i6, l6)
+  let _ = devIdx(r, 5)
+  let (s7, i7, l7) = ringReap(r)
+  let _ = pSVW(s7, i7, l7)
+  let _ = devIdx(r, 2)
+  let (s8, i8, l8) = ringPoll(r, 5)
+  let _ = pSVW(s8, i8, l8)
+  let _ = pState(r)
+  -- the element made good: consumed, then the ring is empty and a poll times out
+  let _ = devElem(r, 2, 0, 10)
+  let _ = devIdx(r, 3)
+  let (s9, i9, l9) = ringPoll(r, 5)
+  let _ = pSVW(s9, i9, l9)
+  let (sa, ia, la) = ringPoll(r, 5)
+  let _ = pSVW(sa, ia, la)
+  let _ = pState(r)
+  -- size 1: the one descriptor goes round three times; a second post waits for the reap
+  let (qc, okq) = ringNew(1, 0, 65536, 1514, 0)
+  let q = load qc
+  let _ = pRes(okq, ringSize(q), 2)
+  let _ = pDesc(q, 0)
+  let _ = pDesc(q, 1)
+  let _ = trip(q, 0, 98, 0, 0, 0)
+  let _ = pRes(ringPost(q, 0, 60), 0, 0)
+  let _ = pRes(ringPost(q, 0, 60), 0, 0)
+  let _ = pRes(ringPost(q, 1, 60), 0, 0)
+  let (b1, h1) = devAvail(q, 1)
+  let _ = pRes(b1, h1, 4)
+  let _ = devUsed(q, 1, h1, 0)
+  let (sb, ib, lb) = ringReap(q)
+  let _ = pSVW(sb, ib, lb)
+  let _ = trip(q, 0, 1514, 2, 2, 0)
+  -- size 3 (not a power of two): all three in flight, completed 2, 0, 1
+  let (wc, okw) = ringNew(3, 0, 8192, 512, 2)
+  let w = load wc
+  let _ = pRes(okw, ringSize(w), 2)
+  let _ = pDesc(w, 2)
+  let _ = pRes(ringPost(w, 0, 512), 0, 0)
+  let _ = pRes(ringPost(w, 1, 512), 0, 0)
+  let _ = pRes(ringPost(w, 2, 512), 0, 0)
+  let _ = pRes(ringPost(w, 3, 512), 0, 0)
+  let (c0, e0) = devAvail(w, 0)
+  let _ = pRes(c0, e0, 4)
+  let (c1, e1) = devAvail(w, 1)
+  let _ = pRes(c1, e1, 4)
+  let (c2, e2) = devAvail(w, 2)
+  let _ = pRes(c2, e2, 4)
+  let _ = devUsed(w, 0, 2, 512)
+  let _ = devUsed(w, 1, 0, 1)
+  let _ = devUsed(w, 2, 1, 0)
+  let (t0, j0, m0) = ringReap(w)
+  let _ = pSVW(t0, j0, m0)
+  let (t1, j1, m1) = ringReap(w)
+  let _ = pSVW(t1, j1, m1)
+  let (t2, j2, m2) = ringReap(w)
+  let _ = pSVW(t2, j2, m2)
+  let _ = pState(w)
+  -- the next post uses avail slot 3 mod 3 = 0
+  let _ = trip(w, 1, 64, 3, 3, 64)
+  -- ringNew refusals: size 0, size 2^15 + 1, start index 2^16, flags 2^16; size 2^15 is accepted
+  let (x0c, k0) = ringNew(0, 0, 0, 0, 0)
+  let x0 = load x0c
+  let _ = pRes(k0, ringSize(x0), 2)
+  let (x1c, k1) = ringNew(32769, 0, 0, 0, 0)
+  let x1 = load x1c
+  let _ = pRes(k1, ringSize(x1), 2)
+  let (x2c, k2) = ringNew(4, 65536, 0, 0, 0)
+  let x2 = load x2c
+  let _ = pRes(k2, ringSize(x2), 2)
+  let (x3c, k3) = ringNew(4, 0, 0, 0, 65536)
+  let x3 = load x3c
+  let _ = pRes(k3, ringSize(x3), 2)
+  let (x4c, k4) = ringNew(32768, 0, 1048576, 4096, 2)
+  let x4 = load x4c
+  let _ = pRes(k4, ringSize(x4), 2)
+  let _ = pDesc(x4, 32767)
+  ret 0

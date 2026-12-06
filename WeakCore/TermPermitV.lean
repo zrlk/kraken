@@ -19,7 +19,7 @@ open WeakMem (Memory Ts Arch)
 /-- Every permit is at most the memory size. -/
 def PermV (c : Cfg) : Prop := ∀ (i : Nat) (th : TTh), c.ths[i]? = some th → ∀ (v : Ts), th.permit = some v → v ≤ c.mem.size
 
-theorem permV_startW (p : Prog) (cap : Nat) : PermV (TermStartW.startW p cap) := by
+theorem permV_startW (p : Prog) : PermV (TermStartW.startW p) := by
   intro i th h v hv
   obtain ⟨-, rfl⟩ := TermStartW.startW_get h
   simp [TermStartW.wrapTh] at hv
@@ -63,10 +63,11 @@ theorem permV_prom {c : Cfg} {i : Nat} {a : WeakMem.Address} {v : WeakMem.Val} {
     · exact Nat.le_trans (h0 i th hth u hu) hle
     · exact Nat.le_trans (h0 j t hj u hu) hle
 
-theorem permV_spawn {p : Prog} {k : Promises.Knobs} {arch : Arch} {cap : Nat} {c c' : Cfg}
-    (h : Spawn p k arch cap c c') (h0 : PermV c) : PermV c' := by
-  cases h with
-  | mk i x f a T ts e th rt ws h1 _ _ _ _ =>
+theorem permV_spawn {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg}
+    (h : TrustedStep p k arch c c') (h0 : PermV c) : PermV c' := by
+  rcases TermSpawnStep.TrustedStep.elim h with ⟨i, x, f, a, T, ts, e, th, rt, ws, h1, _, _, _, rfl⟩ |
+      ⟨i, x, f, is, a, T, ts, e, th, d, rt, ws, h1, _, _, _, _, rfl⟩
+  ·
     intro j t hj u hu
     simp only [spawnCfg, spawnT] at hj
     rw [Array.getElem?_push] at hj
@@ -75,7 +76,7 @@ theorem permV_spawn {p : Prog} {k : Promises.Knobs} {arch : Arch} {cap : Nat} {c
     · rcases getElem?_set!_cases hj with rfl | hj
       · exact h0 i th h1 u hu
       · exact h0 j t hj u hu
-  | mkI i x f is a T ts e th d rt ws h1 _ _ _ _ _ =>
+  ·
     intro j t hj u hu
     simp only [spawnT] at hj
     rw [Array.getElem?_push] at hj
@@ -132,14 +133,31 @@ theorem permV_ext {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} (h 
   obtain ⟨h1, h2, -, -, h5⟩ := (hv.2 i th hth).2.2
   exact Nat.max_le.2 ⟨h5, Nat.max_le.2 ⟨h1, h2⟩⟩
 
+/-- (Dev) A havoc move keeps `PermV`: memory only grows and no permit changes. -/
+theorem permV_havoc {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} {i : Nat} (h0 : PermV c)
+    (hh : HavocStep k arch c i c') : PermV c' := by
+  obtain ⟨th, -, hth, -⟩ := hh.st
+  obtain ⟨-, -, hm, -⟩ := TermCert.havoc_keep
+    (fun m _ P => TermCert.MemExt c.mem m ∧ ∀ t ∈ P, t ∈ th.promises) hh hth
+    ⟨TermCert.MemExt.rfl' _, fun _ h => h⟩ fun _ _ _ _ _ _ hs hq =>
+      ⟨hq.1.trans (TermFul.stepStore_ful hs).1, fun t ht => hq.2 t ((TermFul.stepStore_ful hs).2.1.subset ht)⟩
+  have hle := TermFul.memExt_size hm
+  obtain ⟨th1, e, env, vs, ps, m, hth1, rfl, -⟩ := hh.frame
+  rw [hth] at hth1; cases hth1
+  intro j t hj u hu
+  rcases getElem?_set!_cases hj with rfl | hj
+  · exact Nat.le_trans (h0 i th hth u hu) hle
+  · exact Nat.le_trans (h0 j t hj u hu) hle
+
 /-- **Permits stay below the memory size** along every `StepsE` run from a start with `ViewInv` and `PermV`. -/
-theorem permit_le_size {p : Prog} {k : Promises.Knobs} {arch : Arch} {cap : Nat} {c0 c : Cfg} (hv : ViewInv c0)
-    (h0 : PermV c0) (hr : StepsE p k arch cap c0 c) : PermV c :=
+theorem permit_le_size {p : Prog} {k : Promises.Knobs} {arch : Arch} {c0 c : Cfg} (hv : ViewInv c0)
+    (h0 : PermV c0) (hr : StepsE p k arch c0 c) : PermV c :=
   (stepsG_pres (P := fun c => ViewInv c ∧ PermV c)
     (fun _ _ hs hp => ⟨viewInv_step hp.1 hs, by
       cases hs with
       | thread i hc _ => exact permV_thread hp.1 hp.2 hc
-      | prom i a v w _ _ _ => exact permV_prom hp.2⟩)
+      | prom i a v w _ _ _ => exact permV_prom hp.2
+      | havoc i _ hh _ => exact permV_havoc hp.2 hh⟩)
     (fun _ _ hs hp => hs.elim
       (fun h => ⟨Z2SpawnV.viewInv_spawnStep h hp.1, permV_spawn h hp.2⟩)
       (fun h => ⟨ExtArmZ.viewInv_ext h hp.1, permV_ext h hp.1 hp.2⟩))

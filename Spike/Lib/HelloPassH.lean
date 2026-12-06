@@ -28,6 +28,8 @@ import Spike.Lib.HelloWorkerRR
 import Spike.Lib.HelloW1Store
 import Spike.Lib.Frames1
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloPassH
 
 open CoreLang CoreTerm
@@ -44,11 +46,12 @@ open Spike.Lib.WakeW1 (EnvCJ mainTidW)
 
 /-! ## The pairs reachable from the print phase -/
 
+variable (lbs) in
 /-- **The frame pairs reachable from the print phase** on the slice of label
 `l`, `n` bytes, `m` words, at `c`'s word `cw`: `PrintPh`'s two cases on
 pairs, and `print`'s return point `wcR` on no frame. -/
 def PrR (l : WeakMem.AllocLabel) (n m : Nat) (cw : TermRun.Word) (q : Ctl × List TermRun.Frame) : Prop :=
-  ∃ w0 w1 w2 w4 : TermRun.Word, w4.val = mainTidW ∧
+  ∃ w0 w1 w2 w4 : TermRun.Word, w4.val = mainTidW lbs ∧
     w0.val = .loc ⟨l, 0⟩ 0 ∧ w1.val = .num m ∧ m ≠ 0 ∧ w2.val = .num n ∧
     ((q.2 = [] ∧ LocalRunS helloSrc q.1 (wcP w0 w1 w2 cw w4)) ∨
       (q.2 = [uFrame w0 w1 w2 cw w4] ∧ ∃ a, LocalRunS helloSrc q.1 a ∧ PAnchor w0 w2 l n m a) ∨
@@ -57,14 +60,14 @@ def PrR (l : WeakMem.AllocLabel) (n m : Nat) (cw : TermRun.Word) (q : Ctl × Lis
 variable {l : WeakMem.AllocLabel} {n m : Nat} {cw : TermRun.Word}
 
 /-- **The print phase is in `PrR`.** -/
-theorem prR_of {s1 : TermRun.TTh} (h : PrintPh l n m cw s1) : PrR l n m cw (Ctl.of s1, s1.stack) := by
+theorem prR_of {s1 : TermRun.TTh} (h : PrintPh lbs l n m cw s1) : PrR lbs l n m cw (Ctl.of s1, s1.stack) := by
   obtain ⟨w0, w1, w2, w4, hj, h0, h1, hm, h2, ⟨hst, hr⟩ | ⟨hst, a, hr, ha⟩⟩ := h
   · exact ⟨w0, w1, w2, w4, hj, h0, h1, hm, h2, .inl ⟨hst, hr⟩⟩
   · exact ⟨w0, w1, w2, w4, hj, h0, h1, hm, h2, .inr (.inl ⟨hst, a, hr, ha⟩)⟩
 
 /-- **`PrR` is closed under a frame step** (`c` an untagged locative). -/
 theorem prR_step {cS : WeakMem.Address} (hcw : cw.val = .loc cS 0) {q q' : Ctl × List TermRun.Frame}
-    (h : PrR l n m cw q) (hs : FrameStep helloSrc q q') : PrR l n m cw q' := by
+    (h : PrR lbs l n m cw q) (hs : FrameStep helloSrc q q') : PrR lbs l n m cw q' := by
   obtain ⟨w0, w1, w2, w4, hj, h0, h1, hm, h2, ⟨hst, hr⟩ | ⟨hst, a, hr, ha⟩ | ⟨hst, hc⟩⟩ := h
   · cases hs with
     | loc hl =>
@@ -118,7 +121,7 @@ theorem prR_step {cS : WeakMem.Address} (hcw : cw.val = .loc cS 0) {q q' : Ctl �
           obtain ⟨-, rfl⟩ := hev
           exact ⟨w0, w1, w2, w4, hj, h0, h1, hm, h2, .inr (.inr ⟨rfl, rfl⟩)⟩
       · exact (HelloW1.localStepS_not_ret hl _ hc).elim
-  · have hE : EnvCJ cw (wcR w0 w1 w2 cw w4).env :=
+  · have hE : EnvCJ lbs cw (wcR w0 w1 w2 cw w4).env :=
       (HelloW1.storePh_pop (w0 := w0) (w1 := w1) (w2 := w2) hj ({ term := .ret .unit, env := [] } : TermRun.TTh)).2.2
     have hT : StoreT (wcR w0 w1 w2 cw w4).term := .inl rfl
     cases hs with
@@ -134,14 +137,14 @@ theorem prR_step {cS : WeakMem.Address} (hcw : cw.val = .loc cS 0) {q q' : Ctl �
 
 /-- **`PrR` is closed under a frame run.** -/
 theorem prR_run {cS : WeakMem.Address} (hcw : cw.val = .loc cS 0) :
-    ∀ {q q' : Ctl × List TermRun.Frame}, FrameRun helloSrc q q' → PrR l n m cw q → PrR l n m cw q' := by
+    ∀ {q q' : Ctl × List TermRun.Frame}, FrameRun helloSrc q q' → PrR lbs l n m cw q → PrR lbs l n m cw q' := by
   intro q q' hr
   induction hr with
   | refl => exact id
   | step hs _ ih => exact fun h => ih (prR_step hcw h hs)
 
 /-- **No `PrR` pair is past the store point.** -/
-theorem prR_not_pass {q : Ctl × List TermRun.Frame} (h : PrR l n m cw q) :
+theorem prR_not_pass {q : Ctl × List TermRun.Frame} (h : PrR lbs l n m cw q) :
     ¬ (q.2 = [] ∧ (q.1.term = wkUnpark ∨ q.1.term = .ret .unit)) := by
   rintro ⟨hfs, ht⟩
   obtain ⟨w0, w1, w2, w4, -, -, -, -, -, ⟨-, hr⟩ | ⟨hst, -⟩ | ⟨-, hc⟩⟩ := h
@@ -171,7 +174,7 @@ every pair it reaches is in `PrR`, before the store point (as `s1`,
 theorem passH_of_pend {ι : Type} {D : WSideH ι} {passT : isaLSE2.State → Prop} {Z : ι → FragS isaLSE2}
     (hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0)
     (hpend : ∀ w s c fs, D.Wi w s c fs → Pend helloSrc (Z w) s c fs) (hZ : ∀ w, PassZ passT (Z w)) :
-    PassH D passT := by
+    PassH lbs D passT := by
   intro w s s1 hwi hph
   obtain ⟨cS, hcS⟩ := hcw w
   obtain ⟨c', fs', hr, hz⟩ := hpend w s _ _ hwi
@@ -200,7 +203,7 @@ store points (`PassZ`) and `c`'s word is an untagged locative (the spawn
 rows' `cwv`). -/
 theorem passH_DR {passT : isaLSE2.State → Prop} {cS : ι → WeakMem.Address}
     (hcwv : ∀ w, (cw w).val = .loc (cS w) 0) (hZ : ∀ w, PassZ passT (Z w)) :
-    PassH (HelloWorkerRR.helloDR exe endPc SR lbl ms P Z X hK hseg cw bufL nB mB) passT :=
+    PassH lbs (HelloWorkerRR.helloDR exe endPc SR lbl ms P Z X hK hseg cw bufL nB mB) passT :=
   passH_of_pend (fun w => ⟨_, hcwv w⟩)
     (fun w s c fs h => (HelloWorkerRR.helloDR_inv exe endPc SR lbl ms P Z X hK hseg cw bufL nB mB w s c fs h).2.2)
     hZ
@@ -212,22 +215,22 @@ end DR
 /-- The spawned child (`HelloSpawnR.spawn_RH`'s `hpass`) is in the print
 phase, at hello's slice (13 bytes, 2 words). -/
 example (l : WeakMem.AllocLabel) (cw : TermRun.Word) :
-    PrintPh l 13 2 cw
+    PrintPh lbs l 13 2 cw
       { term := .tail "worker" [] (.var "a") [],
         env := [("a", HelloSplit.workerTyH, [TermRun.cst (.loc ⟨l, 0⟩ 0), TermRun.cst (.num 2),
-          TermRun.cst (.num 13), cw, TermRun.cst mainTidW])] } :=
+          TermRun.cst (.num 13), cw, TermRun.cst (mainTidW lbs)])] } :=
   HelloW1.printPh_spawn rfl rfl rfl (by decide) rfl rfl rfl rfl
 
 /-- `print`'s return (`HelloW1.post_retP`) lands in the store phase. -/
 example (cw w0 w1 w2 : TermRun.Word) (th : TermRun.TTh) :
-    StorePh cw (SrcCalls.popTh th (uFrame w0 w1 w2 cw (TermRun.cst mainTidW)) [] []) :=
+    StorePh lbs cw (SrcCalls.popTh th (uFrame w0 w1 w2 cw (TermRun.cst (mainTidW lbs))) [] []) :=
   HelloW1.storePh_pop rfl th
 
 /-- At an invariant pair in the print phase, `PassH` puts the target before
 its store point. -/
-example {ι : Type} {D : WSideH ι} {passT : isaLSE2.State → Prop} (hp : PassH D passT) (w : ι)
+example {ι : Type} {D : WSideH ι} {passT : isaLSE2.State → Prop} (hp : PassH lbs D passT) (w : ι)
     (s : isaLSE2.State) (s1 : TermRun.TTh) (hwi : D.Wi w s (Ctl.of s1) s1.stack)
-    (hP : PrintPh (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1) : ¬ passT s :=
+    (hP : PrintPh lbs (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1) : ¬ passT s :=
   fun h => HelloW1.printPh_not_pass hP ((hp w s s1 hwi (.inl hP)).mp h)
 
 /-- info: 'Spike.Lib.HelloPassH.passH_of_pend' depends on axioms: [propext, Classical.choice, Quot.sound] -/

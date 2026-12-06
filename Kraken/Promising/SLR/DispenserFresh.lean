@@ -335,7 +335,7 @@ theorem promise_xFresh [I.LawfulState] {π : Path A fuel I} (D : Dispenser) (hS 
       exact hnA h2
   -- the hand-out reads the rank and writes it plus one
   obtain ⟨m1, m2, tr, old, new, hX1, hrd, htr, hat, hop, hwr, -, -⟩ := H
-  have hwnew : ({ pw.1 with tid := j } : Msg) = ⟨D.x, new, j⟩ := by
+  have hwnew : ({ pw.1 with tid := j } : Msg) = ⟨D.x, new, j, Option.none⟩ := by
     rcases hwr with ⟨hg, -⟩ | ⟨he, -⟩
     · rw [hwf] at hg; exact Option.some.inj hg
     · exfalso
@@ -399,7 +399,7 @@ theorem countInv_path [I.LawfulState] {π : Path A fuel I} (D : Dispenser) (hS :
               fun ts w hw hl => hown ts w (hX1.2 ts w hw hl) hl
             have hlt := (hC1.old_lt (c := c1) hrd (lt_size_of_get? hj) fun ts w _ => hown1 ts w).1
             have hfr := (hC1.xFresh_of_atomic (c := c1) hrd hat hown1 (lt_size_of_get? hj) (hop hlt)).2
-            have hC2 : D.CountInv (⟨(π.cfg q).threads, (m1.append ⟨D.x, new, j⟩).1⟩ : Config I) :=
+            have hC2 : D.CountInv (⟨(π.cfg q).threads, (m1.append ⟨D.x, new, j, Option.none⟩).1⟩ : Config I) :=
               hC1.append (c := c1) rfl hfr rfl fun _ => lt_size_of_get? hj
             exact hC2.xsame (by rw [hm]; exact hX2) hsz
     · have hfr := promise_xFresh D hS h0 hfin hP hqlen hC hj he
@@ -425,7 +425,7 @@ theorem promiseFresh_of_singleRmwDispenser [I.LawfulState] {A : Arch} {fuel : Na
 /-- **Theorem 1′ over `Erase ∧ TX D` for single-RMW dispenser programs**:
 `theorem1IIPureX_G₀_S (tx_promiseLaw D)` with `PromiseFresh'` discharged by
 `promiseFresh_of_singleRmwDispenser`. -/
-theorem theorem1IIPureX_G₀_S_singleRmw [I.LawfulState] (A : Arch) (fuel : Nat) (D : Dispenser)
+theorem theorem1IIPureX_G₀_S_singleRmw [I.LawfulState] [I.NoDev] (A : Arch) (fuel : Nat) (D : Dispenser)
     (B : Config I → Res → Ghost → Prop) (states : List I.State) (initMem : List (Loc × Val))
     (rF : Nat → Res) (g : Ghost) {Bef Aft : Nat → I.State → Prop}
     (hNT : ∀ c, Reachable A fuel (Config.init states initMem) c → c.NTFree A)

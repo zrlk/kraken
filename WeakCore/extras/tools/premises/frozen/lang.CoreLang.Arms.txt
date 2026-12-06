@@ -1,0 +1,3 @@
+CoreLang.Arms : Type
+  | CoreLang.Arms.mk : Nat → Nat → Nat → Option Nat → CoreLang.Arms
+  fields #[ptrs, units, wide, maxW]

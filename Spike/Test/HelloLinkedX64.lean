@@ -50,6 +50,9 @@ theorem helloS_eq (arch : WeakMem.Arch) : Spike.Lib.X64HelloSrc.helloS arch = he
 -- `helloSrc` is the frontend's reading of `Scc/Test/hello.w` (evaluation).
 #guard Scc.Cert.SrcTerm.reads (w_src% "Scc/Test/hello.w") Spike.Lib.X64HelloSrc.helloSrc
 
+-- hello's listing is the checked-in x86-64 fixture, byte for byte (evaluation).
+#guard SccCode.helloAsm.text == w_src% "Scc/Test/elf/hellox64/hello.s"
+
 -- The loader check holds (evaluation; the goal takes it as `hparse`).
 #guard Scc.Cert.Link.X64.parsesTo SccCode.helloAsm SccCode.helloCells SccCode.helloSecs
 
@@ -70,11 +73,11 @@ def HelloLinkedXGoal (Λ0 : Scc.Sem.Layout) (iH : CoreTerm.Expr → String → N
 
 /-- The static link of hello's listing with GNU `ld`'s section bases: the code at `0x401000`
 (`X64.HelloPh.lo`, `ld`'s default `.text`) of the listing's `5651` bytes, `.rodata` at `0x403000`,
-`.data` at `0x407a10`, the arena, pool and pinned region at the canonical bases. A concrete
+`.data` at `0x407a30`, the arena, pool and pinned region at the canonical bases. A concrete
 layout at which the placement checks pass, no executable needed. -/
 def Λ1 : Scc.Sem.Layout :=
   Scc.Cert.Link.link
-    { Scc.Cert.Link.canonical with codeLo := 0x401000, codeSize := 5651, roLo := 0x403000, dataLo := 0x407a10 }
+    { Scc.Cert.Link.canonical with codeLo := 0x401000, codeSize := 5651, roLo := 0x403000, dataLo := 0x407a30 }
     SccCode.helloSecs (Scc.Sem.X64.codeLabel 0x401000 SccCode.helloCells)
 
 -- hello's output passes `placeOK2At` at `Λ1` (evaluation; the components are decided by the layout modules).

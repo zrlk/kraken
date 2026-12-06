@@ -18,6 +18,8 @@
 import Spike.Lib.X64HelloBox
 import Spike.Lib.X64WakeLoadT
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.Box
 
 open Spike.Lib.X64.Rt (RuntimeLayout)
@@ -34,19 +36,19 @@ set_option hygiene false in
 local notation "Ly" => RuntimeLayout.ofPlaceWX hpw IH
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
 
 /-- **main's id at its TCB** at the level's labels `upd LB l b` (`WakeHClW.hme_W`'s twin; `l` fresh at `LB`, so not
 main's id label). -/
 theorem hmt_H {l : WeakMem.AllocLabel} {b : Nat} (hl : (LB) l = none) :
-    Spike.Lib.X64ConsumerA.upd (LB) l b (Spike.Lib.X64WakeT1.mainTidLbl 2) = some ((Ly).pinA.toNat + 8) := by
+    Spike.Lib.X64ConsumerA.upd (LB) l b (Spike.Lib.X64WakeT1.mainTidLbl lbs) = some ((Ly).pinA.toNat + 8) := by
   have hp0 := Spike.Lib.PlaceWX.pinA_toNat_ofPlaceWX hpw IH
   have hsm := (Ly).words_small _ (Ly).pin_mem
-  have hme : (LB) (Spike.Lib.X64WakeT1.mainTidLbl 2) = some ((Ly).pinA.toNat + 8) := by
+  have hme : (LB) (Spike.Lib.X64WakeT1.mainTidLbl lbs) = some ((Ly).pinA.toNat + 8) := by
     simp only [Spike.Lib.X64WakeLoadT.L0T, Spike.Lib.X64ConsumerA.upd, ↓reduceIte, Spike.Lib.X64WakeLoadT.tcb0,
       Option.some.injEq]
     omega
-  have hne : Spike.Lib.X64WakeT1.mainTidLbl 2 ≠ l := by intro h; rw [h, hl] at hme; cases hme
+  have hne : Spike.Lib.X64WakeT1.mainTidLbl lbs ≠ l := by intro h; rw [h, hl] at hme; cases hme
   show (if _ = l then _ else _) = _
   split
   · exact absurd ‹_› hne

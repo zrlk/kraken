@@ -25,6 +25,8 @@ No absolute address appears in this file.
 import Spike.Lib.A64WakeWcK1
 import Spike.Lib.WakeOPremW
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.Flow.WakeWc
 
 open Kraken Kraken.Promising Kraken.Promising.AArch64
@@ -100,19 +102,19 @@ theorem wcMidW_w1 (hp : PlaceW pcfg Λ0 o) (i : CoreTerm.Expr → String → Nat
     (Dt : State → Prop) (Ctx : FragS isaLSE2) (ls0 : A64Consumer.Lsize) (l : WeakMem.AllocLabel) (b n : Nat)
     {exe : _root_.Executable} {endPc : Int64} {R : Region} {F F₂ : MachineData → Prop} {ms : MemSide isaLSE2}
     {J0 : AS → Ctl → Prop} {S Q : WeakMem.AllocLabel → Nat → Ctl → Prop}
-    (hwcWf : WcMainW (fun s c => WakeOPremW.W1W hp i E Dt Ctx ls0 l b n s c []) (fun _ _ => False)
+    (hwcWf : WcMainW (fun s c => WakeOPremW.W1W lbs hp i E Dt Ctx ls0 l b n s c []) (fun _ _ => False)
       exe endPc R F F₂ ms J0 S Q)
     (hres : ∀ g : Flow.Reserve.G × Ctl, g.1.ra = ((_root_.Executable.labels exe).label ".L21_wc_main.sp3").toBitVec →
-      ∀ nd, ReserveW (fun s c => WakeOPremW.W1W hp i E Dt Ctx ls0 l b n s c []) (fun _ _ => False) exe endPc (rAR R)
+      ∀ nd, ReserveW (fun s c => WakeOPremW.W1W lbs hp i E Dt Ctx ls0 l b n s c []) (fun _ _ => False) exe endPc (rAR R)
         (fun m => F m ∧ CallerCells R (-80) (-48) 0 m ∧ ResCtx (_root_.Executable.labels exe).label R
           (rN ms (_root_.Executable.labels exe).label J0 S .call).J g m) ⟨g.1, 0#64, g.2⟩ nd)
     (htcb : ∀ c0 cA m fr, MidG S c0 cA ∧ FrG J0 fr ∧ FrMG J0 fr m →
       ∀ g : Ret0.AllocTcb.G, g.ra = ((_root_.Executable.labels exe).label ".L21_wc_main.sp4").toBitVec →
-      ∀ nd, TcbWG (fun s c => WakeOPremW.W1W hp i E Dt Ctx ls0 l b n s c []) (fun _ _ => False) exe endPc
+      ∀ nd, TcbWG (fun s c => WakeOPremW.W1W lbs hp i E Dt Ctx ls0 l b n s c []) (fun _ _ => False) exe endPc
         (R.callee (-80) (-192) 0) (fun mm => F mm ∧ CallerCells R (-80) (-192) 0 mm ∧
           TcbCtx (_root_.Executable.labels exe).label R (wcNC' (_root_.Executable.labels exe).label c0 cA m fr).J
             c0 g mm) (tcb2Q g c0) nd) :
-    WcMidW (fun s c => WakeOPremW.W1W hp i E Dt Ctx ls0 l b n s c []) (fun _ _ => False) exe endPc R F F₂ ms J0 S Q :=
+    WcMidW (fun s c => WakeOPremW.W1W lbs hp i E Dt Ctx ls0 l b n s c []) (fun _ _ => False) exe endPc R F F₂ ms J0 S Q :=
   WcMidW.of_main hwcWf hres htcb
 
 end W1

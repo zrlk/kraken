@@ -1,0 +1,8 @@
+CoreLang.Ty : Type
+CoreLang.Ty.shiftI : Nat → CoreLang.Ty → CoreLang.Ty
+CoreTerm.shiftIN : Nat → CoreLang.Ty → CoreLang.Ty
+  eq_def ∀ (x : Nat) (x_1 : CoreLang.Ty),
+  CoreTerm.shiftIN x x_1 =
+    match x, x_1 with
+    | 0, t => t
+    | n.succ, t => CoreLang.Ty.shiftI 0 (CoreTerm.shiftIN n t)

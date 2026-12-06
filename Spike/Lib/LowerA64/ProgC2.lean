@@ -79,6 +79,8 @@ structure FnCode2 (exe : _root_.Executable) (prog : List Directive) (endPc : Int
   ps : List (XReg × Int64)
   lits : List (String × Scc.Lower.LitV)
   hf : FrameOk cx
+  /-- No device registers (`IR.Func.devRegs`): every load is the plain `ldr` of its width. -/
+  hdv : cx.devRegs = []
   h1 : cx.frame ≤ 4095
   h16 : cx.frame % 16 = 0
   hp : Lays exe prog kp

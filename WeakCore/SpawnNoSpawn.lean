@@ -1,5 +1,5 @@
 /- **spawn-free programs keep their meaning.**
-`stepsX_iff_steps_of_noSpawn : NoSpawnP p → NoSpawnC c0 → (StepsX p k arch cap c0 c ↔ TermStep.Steps p k arch c0 c)`
+`stepsX_iff_steps_of_noSpawn : NoSpawnP p → NoSpawnC c0 → (StepsX p k arch c0 c ↔ TermStep.Steps p k arch c0 c)`
 over the real `TermSpawnStep.StepsX`/`Spawn`/`NoSpawnP`/`NoSpawnC` and the pre-spawn `TermStep.Steps`.
 Also `noSpawnC_spawnS : NoSpawnC (TermSpawn.spawnS cs res kids)` (review).
 `NoS bad` is an internal Prop-level helper (bridged to the Bool `exprNoSpawn` by `noS_iff_expr`). -/
@@ -24,6 +24,7 @@ def NoS : Expr → Prop
   | .ifnull _ e₁ _ e₂ => NoS e₁ ∧ NoS e₂
   | .parity _ _ e₁ e₂ => NoS e₁ ∧ NoS e₂
   | .ifeq _ _ e₁ e₂ => NoS e₁ ∧ NoS e₂
+  | .iflt _ _ _ e₁ e₂ => NoS e₁ ∧ NoS e₂
   | .cas _ _ _ _ _ _ e₁ e₂ => NoS e₁ ∧ NoS e₂
   | .casp _ _ _ _ _ _ _ _ e₁ e₂ => NoS e₁ ∧ NoS e₂
   | .ret _ => True
@@ -127,6 +128,7 @@ theorem noS_iff_expr (e : Expr) : NoS isSpawn e ↔ exprNoSpawn e = true := by
   | split _ _ _ e ih | unpack _ _ _ e ih | unpackT _ _ _ e ih | region _ _ _ _ e ih
   | openPub _ _ _ _ e ih => simp only [NoS, exprNoSpawn, ih]
   | case _ _ e₁ _ e₂ ih1 ih2 | ifnull _ e₁ _ e₂ ih1 ih2 | parity _ _ e₁ e₂ ih1 ih2 | ifeq _ _ e₁ e₂ ih1 ih2
+  | iflt _ _ _ e₁ e₂ ih1 ih2
   | cas _ _ _ _ _ _ e₁ e₂ ih1 ih2 | casp _ _ _ _ _ _ _ _ e₁ e₂ ih1 ih2 =>
       simp only [NoS, exprNoSpawn, Bool.and_eq_true, ih1, ih2]
   | ret _ => simp [NoS, exprNoSpawn]
@@ -180,17 +182,38 @@ theorem cfgNoS_prom {c : Cfg} {i : Nat} {a : Address} {v : Val} {w : Ts} (hc : C
     · exact hc i th hth
     · exact hc j th0 hj
 
+/-- (Dev) A havoc move keeps a configuration spawn-free: the new term is a branch of the old one. -/
+theorem cfgNoS_havoc {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} {i : Nat} (hc : CfgNoS isSpawn c)
+    (h : HavocStep k arch c i c') : CfgNoS isSpawn c' := by
+  cases h with
+  | load hth ht | fetch hth ht =>
+    intro j th0 hj
+    rcases getElem?_set!_or hj with rfl | hj
+    · have h1 := hc i _ hth; rw [ThNoS, ht] at h1; exact ⟨h1.1.2, h1.2⟩
+    · exact hc j th0 hj
+  | casEq hth ht =>
+    intro j th0 hj
+    rcases getElem?_set!_or hj with rfl | hj
+    · have h1 := hc i _ hth; rw [ThNoS, ht] at h1; exact ⟨h1.1.1, h1.2⟩
+    · exact hc j th0 hj
+  | casNe hth ht =>
+    intro j th0 hj
+    rcases getElem?_set!_or hj with rfl | hj
+    · have h1 := hc i _ hth; rw [ThNoS, ht] at h1; exact ⟨h1.1.2, h1.2⟩
+    · exact hc j th0 hj
+
 theorem cfgNoS_step {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg}
     (hp : ProgNoS isSpawn p) (hc : CfgNoS isSpawn c) (h : Step p k arch c c') : CfgNoS isSpawn c' := by
   cases h with
   | thread i hc' _ => exact cfgNoS_thread hp hc hc'
   | prom i a v w _ _ _ => exact cfgNoS_prom hc
+  | havoc i _ hh _ => exact cfgNoS_havoc hc hh
 
 /-- A spawn-free configuration has no spawn step. -/
-theorem no_spawn {p : Prog} {k : Promises.Knobs} {arch : Arch} {cap : Nat} {c c' : Cfg}
-    (hc : CfgNoS isSpawn c) (h : Spawn p k arch cap c c') : False := by
+theorem no_spawn {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg}
+    (hc : CfgNoS isSpawn c) (h : TrustedStep p k arch c c') : False := by
   -- version-independent destructuring (survives the `spawn f a ts` → `spawn f a T ts`)
-  rcases TermSpawnStep.Spawn.elim h with ⟨_, _, _, _, _, _, _, _, _, _, hth, hterm, -⟩ |
+  rcases TermSpawnStep.TrustedStep.elim h with ⟨_, _, _, _, _, _, _, _, _, _, hth, hterm, -⟩ |
       ⟨_, _, _, _, _, _, _, _, _, _, _, _, hth, hterm, -⟩
   · have := (hc _ _ hth).1
     rw [hterm] at this
@@ -205,8 +228,8 @@ theorem no_spawn {p : Prog} {k : Promises.Knobs} {arch : Arch} {cap : Nat} {c c'
 abbrev StepsNo (p : Prog) (k : Promises.Knobs) (arch : Arch) : Cfg → Cfg → Prop :=
   StepsG p k arch (fun _ _ => False)
 
-theorem stepsR_of_stepsX_aux {p : Prog} {k : Promises.Knobs} {arch : Arch} {cap : Nat} {c0 c : Cfg}
-    (hp : ProgNoS isSpawn p) (h : StepsX p k arch cap c0 c) (h0 : CfgNoS isSpawn c0) :
+theorem stepsR_of_stepsX_aux {p : Prog} {k : Promises.Knobs} {arch : Arch} {c0 c : Cfg}
+    (hp : ProgNoS isSpawn p) (h : StepsX p k arch c0 c) (h0 : CfgNoS isSpawn c0) :
     StepsNo p k arch c0 c ∧ CfgNoS isSpawn c := by
   induction h with
   | refl => exact ⟨.refl _, h0⟩
@@ -218,9 +241,9 @@ theorem stepsR_of_stepsX_aux {p : Prog} {k : Promises.Knobs} {arch : Arch} {cap 
 
 /-- **`stepsX_iff_steps_of_noSpawn`**: for a spawn-free program from a spawn-free start, runs with
 spawns are exactly runs without, and every reachable configuration is spawn-free. -/
-theorem stepsX_iff_stepsNo_of_noSpawn {p : Prog} {k : Promises.Knobs} {arch : Arch} {cap : Nat} {c0 c : Cfg}
+theorem stepsX_iff_stepsNo_of_noSpawn {p : Prog} {k : Promises.Knobs} {arch : Arch} {c0 c : Cfg}
     (hp : NoSpawnP p) (h0 : NoSpawnC c0) :
-    StepsX p k arch cap c0 c ↔ StepsNo p k arch c0 c := by
+    StepsX p k arch c0 c ↔ StepsNo p k arch c0 c := by
   have hp' : ProgNoS isSpawn p := fun d hd => noS_of_expr (hp d hd)
   constructor
   · exact fun h => (stepsR_of_stepsX_aux hp' h (cfgNoS_iff.1 h0)).1
@@ -229,7 +252,7 @@ theorem stepsX_iff_stepsNo_of_noSpawn {p : Prog} {k : Promises.Knobs} {arch : Ar
     exact StepsG.mono (fun _ _ h => h.elim) h
 
 /-- `StepsNo` (machine steps only, as `StepsG … ⊥`) is exactly `TermStep.Steps`.
-(Private bridge: the `StepsG.ofSteps`/`toSteps_bot` live in its TermStep overlay, absent on plain M0.) -/
+(Private bridge: the `StepsG.ofSteps`/`toSteps_bot` live in its TermStep overlay, absent from the plain base.) -/
 private theorem stepsNo_iff_steps {p : Prog} {k : Promises.Knobs} {arch : Arch} {c0 c : Cfg} :
     StepsNo p k arch c0 c ↔ TermStep.Steps p k arch c0 c := by
   constructor
@@ -244,14 +267,14 @@ private theorem stepsNo_iff_steps {p : Prog} {k : Promises.Knobs} {arch : Arch} 
 
 /-- **Spawn-free programs keep their meaning**: from a spawn-free configuration of a spawn-free
 program, the `StepX` runs (machine steps or spawns) are exactly the machine-step runs `TermStep.Steps`. -/
-theorem stepsX_iff_steps_of_noSpawn {p : Prog} {k : Promises.Knobs} {arch : Arch} {cap : Nat} {c0 c : Cfg}
+theorem stepsX_iff_steps_of_noSpawn {p : Prog} {k : Promises.Knobs} {arch : Arch} {c0 c : Cfg}
     (hp : NoSpawnP p) (h0 : NoSpawnC c0) :
-    StepsX p k arch cap c0 c ↔ TermStep.Steps p k arch c0 c :=
+    StepsX p k arch c0 c ↔ TermStep.Steps p k arch c0 c :=
   (stepsX_iff_stepsNo_of_noSpawn hp h0).trans stepsNo_iff_steps
 
 /-- Reachable configurations of a spawn-free program are spawn-free. -/
-theorem noSpawnC_run {p : Prog} {k : Promises.Knobs} {arch : Arch} {cap : Nat} {c0 c : Cfg}
-    (hp : NoSpawnP p) (h0 : NoSpawnC c0) (h : StepsX p k arch cap c0 c) : NoSpawnC c :=
+theorem noSpawnC_run {p : Prog} {k : Promises.Knobs} {arch : Arch} {c0 c : Cfg}
+    (hp : NoSpawnP p) (h0 : NoSpawnC c0) (h : StepsX p k arch c0 c) : NoSpawnC c :=
   cfgNoS_iff.2 (stepsR_of_stepsX_aux (fun d hd => noS_of_expr (hp d hd)) h (cfgNoS_iff.1 h0)).2
 
 /-- **Spawn-era roots are spawn-free**: the post-setup reshape `TermSpawn.spawnS cs res kids` satisfies

@@ -29,6 +29,8 @@ import Spike.Lib.X64HelloRootLit
 import Spike.Lib.X64HelloLayoutE
 import Spike.Lib.X64HelloCorrectEQ
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.RootFinal
 
 open Spike.Lib.X64.Rt (RuntimeLayout)
@@ -48,7 +50,7 @@ theorem hello_root_final {Λ0 : Scc.Sem.Layout} (F : LayoutEX Λ0) {arch : WeakM
     (hparse : parsesTo SccCode.helloAsm SccCode.helloCells SccCode.helloSecs = true)
     (hB : B.cells = Scc.Cert.PlaceOK.allocCells) (hE : E.Ok (RuntimeLayout.ofPlaceWX F.hp (iRdM Λ0)).Λ) :
     WakeObligationsR arch (RuntimeLayout.ofPlaceWX F.hp (iRdM Λ0)).Λ B SccCode.helloAsm
-      (RootLit.QRoot (arch := arch) (E := E) (ls := ls) F.hp (i0M Λ0) hparse F.hlo
+      (RootLit.QRoot Spike.Lib.X64HelloSrc.helloLbs (arch := arch) (E := E) (ls := ls) F.hp (i0M Λ0) hparse F.hlo
         ⟨Spike.Lib.X64.HelloImms.kid_root F.hp, Spike.Lib.X64.HelloImms.wcall_root F.hp⟩) E
       (fun t tr => TiPre (AbH F.hp (iRdM Λ0)) (AcH F.hp (iRdM Λ0)) t tr ∧
         TwH (RuntimeLayout.ofPlaceWX F.hp (iRdM Λ0)).Λ E (AbH F.hp (iRdM Λ0)) t tr)

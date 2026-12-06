@@ -71,6 +71,8 @@ theorem wide8Tree_map {σ τ : Type} (f : σ → τ) : ∀ {t : EvTree σ}, Wide
   | .store _ _ _ _ _, h => ⟨h.1, fun b => wide8Tree_map f (h.2 b)⟩
   | .rmw _ _ _ _ _, h => ⟨h.1, fun v => wide8Tree_map f (h.2 v)⟩
   | .fence _ _, h => fun u => wide8Tree_map f (h u)
+  | .devRead _ _ _ _ _, h => ⟨h.1, fun v => wide8Tree_map f (h.2 v)⟩
+  | .devWrite _ _ _ _ _, h => ⟨h.1, fun u => wide8Tree_map f (h.2 u)⟩
 
 /-- **No declaration is unsized** and an undeclared address is its own
 footprint: an 8-byte access resolves to an 8-byte location or faults. -/
@@ -430,6 +432,8 @@ theorem fit64Tree_map {σ τ : Type} (f : σ → τ) : ∀ {t : EvTree σ}, Fit6
   | .store _ _ _ _ _, h => ⟨h.1, fun b => fit64Tree_map f (h.2 b)⟩
   | .rmw _ _ _ _ _, h => ⟨h.1, fun v => fit64Tree_map f (h.2 v)⟩
   | .fence _ _, h => fun u => fit64Tree_map f (h u)
+  | .devRead _ _ _ _ _, h => ⟨h.1, fun v => fit64Tree_map f (h.2 v)⟩
+  | .devWrite _ _ _ _ _, h => ⟨h.1, fun u => fit64Tree_map f (h.2 u)⟩
 
 theorem access_fit {σ : Type} {ds : Decls} {a : BitVec 64} {n : Nat} {k : Loc → EvTree σ}
     (h : ∀ l, Fit64Tree (k l)) : Fit64Tree (EvTree.access ds a n k) := by
@@ -515,6 +519,8 @@ theorem leaf_map {σ τ : Type} (f : σ → τ) : ∀ {t : EvTree σ} {y : τ}, 
   | .store _ _ _ _ _, _, ⟨_, h⟩ => leaf_map f h
   | .rmw _ _ _ _ _, _, ⟨_, h⟩ => leaf_map f h
   | .fence _ _, _, ⟨_, h⟩ => leaf_map f h
+  | .devRead _ _ _ _ _, _, ⟨_, h⟩ => leaf_map f h
+  | .devWrite _ _ _ _ _, _, ⟨_, h⟩ => leaf_map f h
 
 /-- Every leaf of `X64.exec` keeps the executable and the declarations: an
 instruction changes the machine state only. -/

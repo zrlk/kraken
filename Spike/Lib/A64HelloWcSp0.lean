@@ -7,7 +7,7 @@ valid layout of `helloProg`, from checks decided once on the program (`decide +k
     .L22_wc_main.sp0:                   -- x0 = the box's cell (Alloc.EB)
       str x0, [sp, #40]; movz x9, #0; ldr x10, [sp, #40]        (wcS0H)
       str x9, [x10]                     -- row: the box's store (Out.newStore)
-      dmb ishst                         -- row: the source's `publish o` (FenceRun.pub)
+      dmb st                         -- row: the source's `publish o` (FenceRun.pub)
       bl scc_rt_thread_reserve          -- (resBH), x30 = .sp3
     .L22_wc_main.sp3:                   -- x0 = n + 1 = 1
 

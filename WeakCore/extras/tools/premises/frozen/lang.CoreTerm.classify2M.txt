@@ -1,0 +1,28 @@
+CoreLang.Idx : Type
+CoreLang.Proto2 : Type
+CoreTerm.Cx : Type
+CoreTerm.Cx.norm : CoreTerm.Cx → CoreLang.Idx → Option CoreTerm.Lin
+CoreTerm.Lin : Type
+CoreTerm.M : Type u_1 → Type u_1
+CoreTerm.classify2 : CoreLang.Proto2 → CoreTerm.Lin → CoreTerm.Lin → Option (Nat × CoreTerm.Lin × CoreTerm.Lin)
+CoreTerm.classify2M : CoreTerm.Cx → CoreLang.Proto2 → CoreLang.Idx → CoreLang.Idx → CoreTerm.M (Nat × CoreTerm.Lin × CoreTerm.Lin)
+  := fun cx P i0 i1 =>
+  have __do_jp := fun a0 =>
+    have __do_jp := fun a1 =>
+      match CoreTerm.classify2 P a0 a1 with
+      | some m => pure m
+      | none => throw "the pair is in no single state of the protocol (is the relation between its halves known?)";
+    match cx.norm i1 with
+    | some a => do
+      let a1 ← pure a
+      __do_jp a1
+    | none => do
+      let a1 ← throw "index outside the decidable fragment"
+      __do_jp a1;
+  match cx.norm i0 with
+  | some a => do
+    let a0 ← pure a
+    __do_jp a0
+  | none => do
+    let a0 ← throw "index outside the decidable fragment"
+    __do_jp a0

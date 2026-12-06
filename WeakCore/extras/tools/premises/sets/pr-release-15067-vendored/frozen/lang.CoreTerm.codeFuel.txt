@@ -1,0 +1,6 @@
+CoreLang.Ty : Type
+CoreTerm.codeFuel : CoreLang.Ty → Option Nat
+  := fun x =>
+  match x with
+  | σ.code τ (CoreLang.CodeKind.restricted f stack ro) => some f
+  | x => none

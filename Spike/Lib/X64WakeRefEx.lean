@@ -15,6 +15,8 @@ exit label's pc (decided on the certificate's code, read through `hlab`).
 import Spike.Lib.X64WakeRefAbW
 import Spike.Lib.X64WakeAbOffW
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.WakeRefEx
 
 open Kraken Kraken.Promising Kraken.Promising.X64 Scc.Sem Scc.Sem.X64
@@ -39,7 +41,7 @@ theorem threads_exit_pc : Scc.Cert.Rt.X64.pcAt (codeLabel lo wakeCells) Spike.Li
 /-- **`RefEx`**: the exit call's pc is `PhRec.μ`'s `.threads` abort. -/
 theorem refEx (asm : Asm) (hpa : cellsOf asm = some o.prog) (hwp : cellsOf asm = some wakeCells)
     (hlo0 : Λ0.code.lo = lo) (E : Entry) (cT : Loc) (ls0 : Spike.Lib.X64Consumer.Lsize) (l : WeakMem.AllocLabel)
-    (b n : Nat) : RefEx asm hp i E cT ls0 l b n := by
+    (b n : Nat) : RefEx lbs asm hp i E cT ls0 l b n := by
   intro s hs
   have hprog := Spike.Lib.X64.WakeSrcCtl.prog_W hp i hpa hwp
   have hpL : cellsOf asm = some (Ly).prog := by rw [hprog]; exact hwp

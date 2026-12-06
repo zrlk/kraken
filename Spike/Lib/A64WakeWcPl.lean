@@ -16,6 +16,8 @@ import Spike.Lib.A64WakeHClW
 import Spike.Lib.WakeImmsC0
 import Spike.Lib.A64WakeWcWfS
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.WakePh.WcPl
 
 open CoreLang CoreTerm
@@ -39,27 +41,27 @@ set_option hygiene false in
 local notation "Ly" => RuntimeLayout.ofPlaceW hp IW
 
 set_option hygiene false in
-local notation "JW" => fun σC => wJ0 (wNC (Ly).lab (JS (Ly) 0#64 c0W)).J σC
+local notation "JW" => fun σC => wJ0 (wNC (Ly).lab (JS (Ly) 0#64 (c0W lbs))).J σC
 
 set_option hygiene false in
 /-- The placement at the start's labels, no frame. -/
-local notation "PL" => fun s c => Spike.Lib.A64ConsumerS.PlacedSE (Ly).Λ (L0T (Ly).Λ) s c []
+local notation "PL" => fun s c => Spike.Lib.A64ConsumerS.PlacedSE (Ly).Λ (L0T lbs (Ly).Λ) s c []
 
 section Nodes
 
 variable {exe : _root_.Executable} {endPc : Int64} {R : Spike.Lib.Region} {F : MachineData → Prop}
 
 /-- **A block whose controls are `c0W` with some hold is placed.** -/
-theorem blkW_pl {n : ND} {blk : List Directive} (h : ∀ σ c, n.J σ c → ∃ hd, c = { c0W with hold := hd }) :
+theorem blkW_pl {n : ND} {blk : List Directive} (h : ∀ σ c, n.J σ c → ∃ hd, c = { c0W lbs with hold := hd }) :
     BlkW (PL) (fun _ _ => False) exe endPc R F n blk :=
-  Spike.Lib.A64.AllocG.BlkW.imp (Spike.Lib.A64WakeMainL.blkW_ctl (P := fun c => ∃ hd, c = { c0W with hold := hd }) h)
+  Spike.Lib.A64.AllocG.BlkW.imp (Spike.Lib.A64WakeMainL.blkW_ctl (P := fun c => ∃ hd, c = { c0W lbs with hold := hd }) h)
     Spike.Lib.A64.Flow.BlkW.triv fun s _ ⟨_, hc⟩ _ => hc ▸ Spike.Lib.A64.WakePh.WcWf.PlacedSE.hold.2
       (Spike.Lib.WakeImmsC0.placedSE_c0WW hp s)
 
 /-- **A node whose controls are `c0W` with some hold is placed.** -/
-theorem nodeW_pl {n : ND} (h : ∀ σ c, n.J σ c → ∃ hd, c = { c0W with hold := hd }) :
+theorem nodeW_pl {n : ND} (h : ∀ σ c, n.J σ c → ∃ hd, c = { c0W lbs with hold := hd }) :
     NodeW (PL) (fun _ _ => False) exe endPc R F n :=
-  Spike.Lib.A64.AllocG.NodeW.imp (Spike.Lib.A64WakeMainL.nodeW_ctl (P := fun c => ∃ hd, c = { c0W with hold := hd }) h)
+  Spike.Lib.A64.AllocG.NodeW.imp (Spike.Lib.A64WakeMainL.nodeW_ctl (P := fun c => ∃ hd, c = { c0W lbs with hold := hd }) h)
     Spike.Lib.A64.Flow.NodeW.triv fun s _ ⟨_, hc⟩ _ => hc ▸ Spike.Lib.A64.WakePh.WcWf.PlacedSE.hold.2
       (Spike.Lib.WakeImmsC0.placedSE_c0WW hp s)
 
@@ -67,11 +69,11 @@ end Nodes
 
 /-- `JW`'s controls are `c0W` (no hold). -/
 theorem c0_JW {σC σ : Spike.Lib.A64.Flow.AS} {c : Spike.Lib.Ctl} (h : (JW) σC σ c) :
-    ∃ hd, c = { c0W with hold := hd } :=
-  ⟨c0W.hold, (Spike.Lib.A64.WakePh.WcWfS.wJ0_wNC_JS h).1⟩
+    ∃ hd, c = { c0W lbs with hold := hd } :=
+  ⟨(c0W lbs).hold, (Spike.Lib.A64.WakePh.WcWfS.wJ0_wNC_JS h).1⟩
 
 /-- `wcJ JW`'s controls are `c0W`. -/
-theorem c0_wcJ {σC σ : Spike.Lib.A64.Flow.AS} {c : Spike.Lib.Ctl} (h : wcJ ((JW) σC) σ c) : c = c0W :=
+theorem c0_wcJ {σC σ : Spike.Lib.A64.Flow.AS} {c : Spike.Lib.Ctl} (h : wcJ ((JW) σC) σ c) : c = c0W lbs :=
   let ⟨_, hJ, _⟩ := h
   (Spike.Lib.A64.WakePh.WcWfS.wJ0_wNC_JS hJ).1
 
@@ -80,7 +82,7 @@ region `R` with room for the allocator's call (`hR`, `hlo`, `hhi`). -/
 theorem hplP_W {R : Spike.Lib.Region} {F : MachineData → Prop} (hR : R.OK) (hlo : R.lo ≤ -80) (hhi : 0 ≤ R.hi)
     {ms : Spike.Lib.MemSide isaLSE2} (σC : Spike.Lib.A64.Flow.AS) :
     WcPreW (PL) (fun _ _ => False) (Ly).exe (Ly).endPc R F ms ((JW) σC) ((JW) σC) := by
-  have hJc : ∀ σe c, (JW) σC σe c → L0T (Ly).Λ (Spike.Lib.WakeT1.mainTidLbl 2) = some σe.regs.X0.toNat :=
+  have hJc : ∀ σe c, (JW) σC σe c → L0T lbs (Ly).Λ (Spike.Lib.WakeT1.mainTidLbl lbs) = some σe.regs.X0.toNat :=
     fun σe c h => by
       rw [Spike.Lib.WakeHClW.hme_W hp IW, ← UInt64.toNat_toBitVec,
         (Spike.Lib.A64.WakePh.WcWfS.wJ0_wNC_JS h).2.2, (Ly).lab_pin]
@@ -88,7 +90,7 @@ theorem hplP_W {R : Spike.Lib.Region} {F : MachineData → Prop} (hR : R.OK) (hl
   have hJs : ∀ σe c, (JW) σC σe c → c.term = .let_ "o" (.new (.var "z") (some .int)) Spike.Lib.A64.Flow.WakeWc.boxTerm ∧
       (∃ tz, TermRun.lookupE c.env "z" = some (tz, [TermRun.cst (.num 0)])) ∧
       TermRun.evalAt c.env (.var "me") =
-        some (.tid, [TermRun.cst (.loc ⟨Spike.Lib.WakeT1.mainTidLbl 2, 0⟩ 0)]) := fun σe c h => by
+        some (.tid, [TermRun.cst (.loc ⟨Spike.Lib.WakeT1.mainTidLbl lbs, 0⟩ 0)]) := fun σe c h => by
     rw [(Spike.Lib.A64.WakePh.WcWfS.wJ0_wNC_JS h).1]
     exact ⟨Spike.Lib.WakeC0.c0W_term, Spike.Lib.WakeC0.c0W_z, Spike.Lib.WakeC0.c0W_me⟩
   have hiz : (Ly).Λ.imms (.let_ "o" (.new (.var "z") (some .int)) Spike.Lib.A64.Flow.WakeWc.boxTerm) "z" 0 = some 0 := by
@@ -97,7 +99,7 @@ theorem hplP_W {R : Spike.Lib.Region} {F : MachineData → Prop} (hR : R.OK) (hl
     simp [SccCode.wakeImms]
   refine ⟨⟨blkW_pl hp fun σ c h => c0_JW hp h, nodeW_pl hp fun σ c ⟨_, h, _⟩ => c0_JW hp h,
       blkW_pl hp fun σ c ⟨_, _, h, _⟩ => c0_JW hp h, blkW_pl hp fun σ c ⟨_, _, h, _⟩ => c0_JW hp h⟩,
-    blkW_pl hp fun σ c h => ⟨c0W.hold, c0_wcJ hp h⟩,
+    blkW_pl hp fun σ c h => ⟨(c0W lbs).hold, c0_wcJ hp h⟩,
     fun q _ _ => Spike.Lib.A64.WakePh.PlacedAlloc.allocW_placed_new hR hlo hhi hJc hJs hiz⟩
 
 /-- **`.sp0` inside the placement**: its controls are `c0W` with the

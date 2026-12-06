@@ -1,0 +1,9 @@
+CoreTerm.Lin : Type
+CoreTerm.Lin.asVar? : CoreTerm.Lin → Option Nat
+CoreTerm.Lin.succVar? : CoreTerm.Lin → Option Nat
+CoreTerm.ltBound? : CoreTerm.Lin → Option (Nat × Nat)
+  := fun l =>
+  match l.asVar?, l.succVar? with
+  | some v, x => some (v, 1)
+  | none, some v => some (v, 0)
+  | none, none => none

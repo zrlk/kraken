@@ -171,7 +171,7 @@ abbrev ecxOf (st : State) : BitVec 32 := st.st.1.regs.get (.low .rcx .W32)
 def PrepaidProm (P : Params) (tid : Nat) (cl : Prop) (i : Nat) (t : Thread isa) (m : Memory) (r : Res) : Prop :=
   (i = 10 → cl → (r.wr P.Lk).q ≤ 1 / P.N → ∀ p, (r.wr P.C).X p → t.views.getCoh P.C < p.2 →
     ∃ w, m.get? p.2 = some w ∧ w.tid = tid) ∧
-  (i = 11 → (r.wr P.C).q = 0 → ∃ ts ∈ t.prom, m.get? ts = some ⟨P.Lk, 0, tid⟩)
+  (i = 11 → (r.wr P.C).q = 0 → ∃ ts ∈ t.prom, m.get? ts = some ⟨P.Lk, 0, tid, none⟩)
 
 /-- **The invariant of thread `tid`** at clean flag `cl`. -/
 def Inv (P : Params) (tid : Nat) (cl : Prop) (c : Config isa) (r : Res) (g : Ghost) : Prop :=
@@ -193,9 +193,9 @@ are above `|M|`). So the instruction's writes other than its fulfilment
 overtake it. -/
 def OwnPend (P : Params) (tid : Nat) (c : Config isa) (r : Res) (g : Ghost) : Prop :=
   ∀ t, c.threads[tid]? = some t → ∀ ts ∈ t.prom, ts ∈ g.pend →
-    ((AtPos t.st 5 ∧ c.mem.get? ts = some ⟨P.Lk, BitVec.setWidth 128 (eaxOf t.st), tid⟩) ∨
-      (AtPos t.st 10 ∧ c.mem.get? ts = some ⟨P.C, BitVec.setWidth 128 (ecxOf t.st), tid⟩) ∨
-      (AtPos t.st 11 ∧ (r.wr P.C).q = 0 ∧ c.mem.get? ts = some ⟨P.Lk, 0, tid⟩)) ∧
+    ((AtPos t.st 5 ∧ c.mem.get? ts = some ⟨P.Lk, BitVec.setWidth 128 (eaxOf t.st), tid, none⟩) ∨
+      (AtPos t.st 10 ∧ c.mem.get? ts = some ⟨P.C, BitVec.setWidth 128 (ecxOf t.st), tid, none⟩) ∨
+      (AtPos t.st 11 ∧ (r.wr P.C).q = 0 ∧ c.mem.get? ts = some ⟨P.Lk, 0, tid, none⟩)) ∧
     (∀ ts' ∈ t.prom, ts' ∈ g.pend → ts' = ts) ∧
     (∀ p ∈ t.prom, p ≠ ts → ∀ w w', c.mem.get? p = some w → c.mem.get? ts = some w' → w.loc = w'.loc → ts < p)
 

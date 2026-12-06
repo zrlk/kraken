@@ -15,6 +15,8 @@ import Spike.Lib.HelloWorkerRRXF
 import Spike.Lib.HelloHaltMapW
 import Spike.Lib.HelloAssemblyI
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloMapWF
 
 open CoreLang CoreTerm
@@ -57,10 +59,10 @@ theorem hmapW_DRF_H {Λ : Scc.Sem.Layout} {hI : Spike.Lib.A64.HelloPh.XHFSeg.Imm
     {μ : Marks} {hlab : ∀ l x, Scc.Cert.Link.A64.codeOf Spike.Lib.A64.HelloPh.lo helloProg l = some x →
       (_root_.Executable.labels exe).label l = Int64.ofNat x}
     {hμ : Spike.Lib.A64.Flow.Worker.Hello.AbObl.MarksL μ (_root_.Executable.labels exe).label}
-    (G0 : ιH hpw i → Loc → Val → Prop) {cw : ιH hpw i → TermRun.Word} {bufL : ιH hpw i → WeakMem.AllocLabel}
-    {nB mB : ιH hpw i → Nat} :
-    ∀ w s c fs, (helloDRF hI exe endPc kp (SRH hpw i) (fun w => (SRH hpw i w).lbl)
-        (fun w _ => Spike.Lib.HelloMsW.msWH (LH hpw i) (GH hpw i G0) (SRH hpw i) w) (fun w => w.1.cS) hp hend
+    (G0 : ιH lbs hpw i → Loc → Val → Prop) {cw : ιH lbs hpw i → TermRun.Word} {bufL : ιH lbs hpw i → WeakMem.AllocLabel}
+    {nB mB : ιH lbs hpw i → Nat} :
+    ∀ w s c fs, (helloDRF hI exe endPc kp (SRH lbs hpw i) (fun w => (SRH lbs hpw i w).lbl)
+        (fun w _ => Spike.Lib.HelloMsW.msWH (LH hpw i) (GH lbs hpw i G0) (SRH lbs hpw i) w) (fun w => w.1.cS) hp hend
         hlab hμ (fun _ _ => rfl) cw bufL nB mB).Wi w s c fs →
       abi.atSys s = false → ∀ e, isaLSE2.exec s = some e →
         ¬ Touches (fun l w => mapped (K0 (LH hpw i).Λ) w l = false) e :=

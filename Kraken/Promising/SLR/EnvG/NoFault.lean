@@ -40,6 +40,8 @@ def FaultFreeAF {σ : Type} : EvTree σ → Prop
   | .load .. => True
   | .store .. => True
   | .rmw .. => True
+  | .devRead .. => True
+  | .devWrite .. => True
 
 /-- An access-free tree with no fault leaf has no faulting run, from any
 context. -/
@@ -60,6 +62,8 @@ theorem FaultFreeAF.noFaultRun (A : Arch) (tid : Nat) (iv : InstrViews) {σ : Ty
   | load => exact ha.elim
   | store => exact ha.elim
   | rmw => exact ha.elim
+  | devRead => exact ha.elim
+  | devWrite => exact ha.elim
 
 /-! ## The missing fact -/
 

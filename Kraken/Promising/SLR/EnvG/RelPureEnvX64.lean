@@ -147,6 +147,8 @@ theorem _root_.Kraken.Promising.EvTree.noNT_tso_of_relWrites_false {σ : Type} :
   | .store _ _ _ _ _, h => ⟨fun hk => h.1 (by rw [hk]; decide), fun b => EvTree.noNT_tso_of_relWrites_false (h.2 b)⟩
   | .rmw k _ _ _ _, h => ⟨by cases k <;> decide, fun v => EvTree.noNT_tso_of_relWrites_false (h.2 v)⟩
   | .fence _ ret, h => show EvTree.NoNT _ (ret ()) from EvTree.noNT_tso_of_relWrites_false (t := ret ()) (h ())
+  | .devRead .., h => fun v => EvTree.noNT_tso_of_relWrites_false (h.2 v)
+  | .devWrite .., h => fun u => EvTree.noNT_tso_of_relWrites_false (h.2 u)
 
 private theorem all_mono {σ : Type} {P P' : σ → Prop} (hP : ∀ s, P s → P' s) :
     ∀ {t : EvTree σ}, t.All P → t.All P'
@@ -157,6 +159,8 @@ private theorem all_mono {σ : Type} {P P' : σ → Prop} (hP : ∀ s, P s → P
   | .store _ _ _ _ _, h => fun b => all_mono hP (h b)
   | .rmw _ _ _ _ _, h => fun v => all_mono hP (h v)
   | .fence _ _, h => fun u => all_mono hP (h u)
+  | .devRead .., h => fun v => all_mono hP (h v)
+  | .devWrite .., h => fun u => all_mono hP (h u)
 
 /-- **A thread's specification in `relPureQ A Q`, x64** (`RelPureSpecX` at a
 general write condition `Q`). -/

@@ -25,7 +25,7 @@ variable {I : ISA}
 
 /-- **Adequacy for programs with taking threads, from a per-thread purity
 step**: `final_of_relWritesJ` at `NPSafeP … G₀ (K2Scope AllocIds)`. -/
-theorem final_of_relWritesJS [I.LawfulState] (A : Arch) (fuel : Nat) {states : List I.State}
+theorem final_of_relWritesJS [I.LawfulState] [I.NoDev] (A : Arch) (fuel : Nat) {states : List I.State}
     {initMem : List (Loc × Val)} {rF : Nat → Res} {g₀ : Ghost} {B : Config I → Res → Ghost → Prop}
     {Φ : Config I → Prop}
     (hH : ∀ c, Reachable A fuel (Config.init states initMem) c → c.NTFree A)

@@ -362,6 +362,8 @@ def TAll {σ : Type} (P : σ → Prop) : EvTree σ → Prop
   | .store _ _ _ _ ret => ∀ b, TAll P (ret b)
   | .rmw _ _ _ _ ret => ∀ v, TAll P (ret v)
   | .fence _ ret => ∀ u, TAll P (ret u)
+  | .devRead _ _ _ _ ret => ∀ v, TAll P (ret v)
+  | .devWrite _ _ _ _ ret => ∀ u, TAll P (ret u)
 
 theorem tall_access {σ : Type} {P : σ → Prop} {ds : Decls} {a : BitVec 64} {n : Nat} {k : Loc → EvTree σ}
     (h : ∀ l, TAll P (k l)) : TAll P (EvTree.access ds a n k) := by
@@ -379,6 +381,8 @@ theorem tall_map {σ τ : Type} {P : τ → Prop} (f : σ → τ) :
   | .store .., h => fun b => tall_map f (h b)
   | .rmw .., h => fun v => tall_map f (h v)
   | .fence .., h => fun u => tall_map f (h u)
+  | .devRead .., h => fun v => tall_map f (h v)
+  | .devWrite .., h => fun u => tall_map f (h u)
 
 theorem tall_caspTree {σ : Type} {P : σ → Prop} {ds : Decls} {k : RmwKind} {addr : BitVec 64} {w : MemWidth}
     {c1 c2 n1 n2 : w.type} {ret : w.type → w.type → EvTree σ} (h : ∀ o1 o2, TAll P (ret o1 o2)) :

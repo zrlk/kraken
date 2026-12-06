@@ -523,7 +523,10 @@ inductive Operation : RegWidth → Type
   -- `rs1`, `rs2` receive the old values either way.
   | CASP {w} (k : Kraken.RmwKind) (rs1 rs2 : RegOrZr w) (rt1 rt2 : RegOrZr w) (base : RegOrSp .W64) : Operation w
   -- Barriers. `DMB`/`DSB` options `SY ISH OSH NSH` ⇒ `.sy`, `LD ISHLD OSHLD NSHLD` ⇒ `.ld`,
-  -- `ST ISHST OSHST NSHST` ⇒ `.st` (the shareability domain is not modelled); `ISB` ⇒ `.isb`.
+  -- `ST ISHST OSHST NSHST` ⇒ `.st` (the shareability domain is not modelled: for `DMB`, Arm ARM M.d
+  -- C6.2.150 gives every domain option the behavior of `SY`/`LD`/`ST`; for `DSB`, C6.2.152, it sets
+  -- only the maintenance scope, and no maintenance instruction is modelled); `ISB` ⇒ `.isb`.
+  -- For device accesses see "Barrier shareability domains" in `Kraken/Litmus/KNOWN_GAPS.md`.
   | DMB (k : Kraken.FenceKind) : Operation .W64
   | DSB (k : Kraken.FenceKind) : Operation .W64
   | ISB : Operation .W64

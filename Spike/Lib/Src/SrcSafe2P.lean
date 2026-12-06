@@ -19,7 +19,7 @@ namespace Spike.Lib.LowerNode
 open CoreLang CoreTerm A9NoSpawn TermRun Scc.Sem
 
 /-- `main`'s start keeps the invariant: its one thread is a tail call. -/
-theorem cfgB_mainStart (cap : Nat) : CfgB { SrcSem.mainStart with cap := cap } := by
+theorem cfgB_mainStart {b : Nat} : CfgB { SrcSem.mainStart with lbase := b } := by
   intro j th hj
   have : j = 0 := by
     rcases j with _ | j
@@ -31,7 +31,7 @@ theorem cfgB_mainStart (cap : Nat) : CfgB { SrcSem.mainStart with cap := cap } :
   exact ⟨Or.inr (by simp [NoS]), by simp⟩
 
 /-- `main`'s start is free of `AcqOp`. -/
-theorem mainStart_noAcq (cap : Nat) : CfgNoS AcqOp { SrcSem.mainStart with cap := cap } := by
+theorem mainStart_noAcq {b : Nat} : CfgNoS AcqOp { SrcSem.mainStart with lbase := b } := by
   intro j th hj
   have : j = 0 := by
     rcases j with _ | j
@@ -44,8 +44,8 @@ theorem mainStart_noAcq (cap : Nat) : CfgNoS AcqOp { SrcSem.mainStart with cap :
 
 /-- **Every start of an `Accepted2` program** keeps the invariant and is
 free of `AcqOp`. -/
-theorem progInit_cfgB {p : Prog} (hA : Scc.Lower.Accepted2 p = true) {cap : Nat} {c : Cfg}
-    (h : SrcSem.progInit p cap c) : CfgB c ∧ CfgNoS AcqOp c := by
+theorem progInit_cfgB {p : Prog} (hA : Scc.Lower.Accepted2 p = true) {c : Cfg}
+    (h : SrcSem.progInit p c) : CfgB c ∧ CfgNoS AcqOp c := by
   cases hs : Scc.Lower.setupOf p with
   | some _ =>
     rw [progInit_of_setupOf_some hs] at h
@@ -54,7 +54,7 @@ theorem progInit_cfgB {p : Prog} (hA : Scc.Lower.Accepted2 p = true) {cap : Nat}
     rw [progInit_of_setupOf_none hA hs] at h
     change c = _ at h
     subst h
-    exact ⟨cfgB_mainStart cap, mainStart_noAcq cap⟩
+    exact ⟨cfgB_mainStart, mainStart_noAcq⟩
 
 /--
 info: 'Spike.Lib.LowerNode.progInit_cfgB' depends on axioms: [propext, Classical.choice, Quot.sound]

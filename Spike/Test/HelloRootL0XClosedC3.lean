@@ -20,28 +20,28 @@ open Spike.Lib.Fwd
 
 set_option maxRecDepth 100000
 
-abbrev R76 : Reg64s := { rax := 71859008, rcx := 163840, rsi := 1, rdi := 3331, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
-abbrev R79 : Reg64s := { rax := 71859008, rsi := 1, rdi := 3331, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
-abbrev R84 : Reg64s := { rsi := 1, rdi := 3331, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
-abbrev R87 : Reg64s := { rcx := 3, rsi := 1, rdi := 3331, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
-abbrev R90 : Reg64s := { rax := 1, rcx := 3, rsi := 1, rdi := 3331, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
-abbrev R91 : Reg64s := { rax := 1, rcx := 36, rsi := 1, rdi := 3331, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
-abbrev R92 : Reg64s := { rax := 68719476736, rcx := 36, rsi := 1, rdi := 3331, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
-abbrev R94 : Reg64s := { rax := 3331, rcx := 36, rsi := 1, rdi := 3331, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
-abbrev R95 : Reg64s := { rax := 3331, rcx := 68719476736, rsi := 1, rdi := 3331, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
-abbrev R96 : Reg64s := { rax := 68719480067, rcx := 68719476736, rsi := 1, rdi := 3331, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
-abbrev R98 : Reg64s := { rax := 71859008, rcx := 68719476736, rsi := 1, rdi := 3331, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
-abbrev R102 : Reg64s := { rax := 71859008, rcx := 71859008, rsi := 1, rdi := 3331, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
-abbrev R103 : Reg64s := { rax := 68719480067, rcx := 71859008, rsi := 1, rdi := 3331, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
-abbrev L76 : List (BitVec 64 × BitVec 64) := (140737488351056#64, 71859008#64) :: L69
-abbrev L80 : List (BitVec 64 × BitVec 64) := (140737488351048#64, 71859008#64) :: L76
+abbrev R76 : Reg64s := { rax := 71860592, rcx := 163840, rsi := 1, rdi := 3359, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
+abbrev R79 : Reg64s := { rax := 71860592, rsi := 1, rdi := 3359, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
+abbrev R84 : Reg64s := { rsi := 1, rdi := 3359, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
+abbrev R87 : Reg64s := { rcx := 3, rsi := 1, rdi := 3359, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
+abbrev R90 : Reg64s := { rax := 1, rcx := 3, rsi := 1, rdi := 3359, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
+abbrev R91 : Reg64s := { rax := 1, rcx := 36, rsi := 1, rdi := 3359, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
+abbrev R92 : Reg64s := { rax := 68719476736, rcx := 36, rsi := 1, rdi := 3359, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
+abbrev R94 : Reg64s := { rax := 3359, rcx := 36, rsi := 1, rdi := 3359, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
+abbrev R95 : Reg64s := { rax := 3359, rcx := 68719476736, rsi := 1, rdi := 3359, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
+abbrev R96 : Reg64s := { rax := 68719480095, rcx := 68719476736, rsi := 1, rdi := 3359, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
+abbrev R98 : Reg64s := { rax := 71860592, rcx := 68719476736, rsi := 1, rdi := 3359, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
+abbrev R102 : Reg64s := { rax := 71860592, rcx := 71860592, rsi := 1, rdi := 3359, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
+abbrev R103 : Reg64s := { rax := 68719480095, rcx := 71860592, rsi := 1, rdi := 3359, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
+abbrev L76 : List (BitVec 64 × BitVec 64) := (140737488351056#64, 71860592#64) :: L69
+abbrev L80 : List (BitVec 64 × BitVec 64) := (140737488351048#64, 71860592#64) :: L76
 abbrev L84 : List (BitVec 64 × BitVec 64) := (140737488351040#64, 0#64) :: L80
 abbrev L88 : List (BitVec 64 × BitVec 64) := (140737488351032#64, 0#64) :: L84
 abbrev L92 : List (BitVec 64 × BitVec 64) := (140737488351024#64, 68719476736#64) :: L88
-abbrev L96 : List (BitVec 64 × BitVec 64) := (140737488351016#64, 68719480067#64) :: L92
-abbrev L100 : List (BitVec 64 × BitVec 64) := (140737488351008#64, 71859008#64) :: L96
-abbrev L107 : List (BitVec 64 × BitVec 64) := (140737488351000#64, 71859008#64) :: L100
-abbrev M103 : Memory := (M64.append { loc := ⟨71859008#64, 8⟩, val := 68719480067#128, tid := 0 }).1
+abbrev L96 : List (BitVec 64 × BitVec 64) := (140737488351016#64, 68719480095#64) :: L92
+abbrev L100 : List (BitVec 64 × BitVec 64) := (140737488351008#64, 71860592#64) :: L96
+abbrev L107 : List (BitVec 64 × BitVec 64) := (140737488351000#64, 71860592#64) :: L100
+abbrev M103 : Memory := (M64.append { loc := ⟨71860592#64, 8⟩, val := 68719480095#128, tid := 0 }).1
 
 /-! ## Steps -/
 
@@ -63,11 +63,11 @@ theorem s75 (hparse : Parse) {M : Memory} {X : Kernel.KState} :
 
 theorem s76 (hparse : Parse) {M : Memory} {X : Kernel.KState} :
     Sg (· = mk R76 F_100010 (stores Ent L69) 4199291) M X (· = mk R76 F_100010 (stores Ent L76) 4199295) M X :=
-  sgX hparse (cellM 250 4199291 rfl rfl (by decide +kernel) R76 F_100010 (stores Ent L69)) (by intro _ _ h; cases h) (by decide) (lf (hx_st (cellM 250 4199291 rfl rfl (by decide +kernel) R76 F_100010 (stores Ent L69)) (a := 140737488351056#64) (v := 71859008#64) (by decide) (ex_base (B := Ent) (L := L69) (b := 140737488351056#64) (by decide) (by decide) (by decide) (stack_some (by decide) (by decide))) (by decide) rfl))
+  sgX hparse (cellM 250 4199291 rfl rfl (by decide +kernel) R76 F_100010 (stores Ent L69)) (by intro _ _ h; cases h) (by decide) (lf (hx_st (cellM 250 4199291 rfl rfl (by decide +kernel) R76 F_100010 (stores Ent L69)) (a := 140737488351056#64) (v := 71860592#64) (by decide) (ex_base (B := Ent) (L := L69) (b := 140737488351056#64) (by decide) (by decide) (by decide) (stack_some (by decide) (by decide))) (by decide) rfl))
 
 theorem s77 (hparse : Parse) {M : Memory} {X : Kernel.KState} :
     Sg (· = mk R76 F_100010 (stores Ent L76) 4199295) M X (· = mk R76 F_100010 (stores Ent L76) 4199299) M X :=
-  sgX hparse (cellM 251 4199295 rfl rfl (by decide +kernel) R76 F_100010 (stores Ent L76)) (by intro _ _ h; cases h) (by decide) (lf (hx_ld (cellM 251 4199295 rfl rfl (by decide +kernel) R76 F_100010 (stores Ent L76)) (a := 140737488351056#64) (by decide) (loadInt_look (B := Ent) (L := L76) (b := 140737488351056#64) (v := 71859008#64) (by decide) (by decide) (by decide)) (by decide) rfl))
+  sgX hparse (cellM 251 4199295 rfl rfl (by decide +kernel) R76 F_100010 (stores Ent L76)) (by intro _ _ h; cases h) (by decide) (lf (hx_ld (cellM 251 4199295 rfl rfl (by decide +kernel) R76 F_100010 (stores Ent L76)) (a := 140737488351056#64) (by decide) (loadInt_look (B := Ent) (L := L76) (b := 140737488351056#64) (v := 71860592#64) (by decide) (by decide) (by decide)) (by decide) rfl))
 
 theorem s78 (hparse : Parse) {M : Memory} {X : Kernel.KState} :
     Sg (· = mk R76 F_100010 (stores Ent L76) 4199299) M X (· = mk R79 F_100010 (stores Ent L76) 4199303) M X :=
@@ -79,7 +79,7 @@ theorem s79 (hparse : Parse) {M : Memory} {X : Kernel.KState} :
 
 theorem s80 (hparse : Parse) {M : Memory} {X : Kernel.KState} :
     Sg (· = mk R79 F_000000 (stores Ent L76) 4199306) M X (· = mk R79 F_000000 (stores Ent L80) 4199310) M X :=
-  sgX hparse (cellM 254 4199306 rfl rfl (by decide +kernel) R79 F_000000 (stores Ent L76)) (by intro _ _ h; cases h) (by decide) (lf (hx_st (cellM 254 4199306 rfl rfl (by decide +kernel) R79 F_000000 (stores Ent L76)) (a := 140737488351048#64) (v := 71859008#64) (by decide) (ex_base (B := Ent) (L := L76) (b := 140737488351048#64) (by decide) (by decide) (by decide) (stack_some (by decide) (by decide))) (by decide) rfl))
+  sgX hparse (cellM 254 4199306 rfl rfl (by decide +kernel) R79 F_000000 (stores Ent L76)) (by intro _ _ h; cases h) (by decide) (lf (hx_st (cellM 254 4199306 rfl rfl (by decide +kernel) R79 F_000000 (stores Ent L76)) (a := 140737488351048#64) (v := 71860592#64) (by decide) (ex_base (B := Ent) (L := L76) (b := 140737488351048#64) (by decide) (by decide) (by decide) (stack_some (by decide) (by decide))) (by decide) rfl))
 
 theorem s81 (hparse : Parse) {M : Memory} {X : Kernel.KState} :
     Sg (· = mk R79 F_000000 (stores Ent L80) 4199310) M X (· = mk R49 F_000000 (stores Ent L80) 4199314) M X :=
@@ -131,51 +131,51 @@ theorem s92 (hparse : Parse) {M : Memory} {X : Kernel.KState} :
 
 theorem s93 (hparse : Parse) {M : Memory} {X : Kernel.KState} :
     Sg (· = mk R92 F_010000 (stores Ent L92) 4199368) M X (· = mk R94 F_010000 (stores Ent L92) 4199372) M X :=
-  sgX hparse (cellM 267 4199368 rfl rfl (by decide +kernel) R92 F_010000 (stores Ent L92)) (by intro _ _ h; cases h) (by decide) (lf (hx_ld (cellM 267 4199368 rfl rfl (by decide +kernel) R92 F_010000 (stores Ent L92)) (a := 140737488351160#64) (by decide) (loadInt_look (B := Ent) (L := L92) (b := 140737488351160#64) (v := 3331#64) (by decide) (by decide) (by decide)) (by decide) rfl))
+  sgX hparse (cellM 267 4199368 rfl rfl (by decide +kernel) R92 F_010000 (stores Ent L92)) (by intro _ _ h; cases h) (by decide) (lf (hx_ld (cellM 267 4199368 rfl rfl (by decide +kernel) R92 F_010000 (stores Ent L92)) (a := 140737488351160#64) (by decide) (loadInt_look (B := Ent) (L := L92) (b := 140737488351160#64) (v := 3359#64) (by decide) (by decide) (by decide)) (by decide) rfl))
 
 theorem s94 (hparse : Parse) {M : Memory} {X : Kernel.KState} :
     Sg (· = mk R94 F_010000 (stores Ent L92) 4199372) M X (· = mk R95 F_010000 (stores Ent L92) 4199379) M X :=
   sgX hparse (cellM 268 4199372 rfl rfl (by decide +kernel) R94 F_010000 (stores Ent L92)) (by intro _ _ h; cases h) (by decide) (lf (hx_ld (cellM 268 4199372 rfl rfl (by decide +kernel) R94 F_010000 (stores Ent L92)) (a := 140737488351024#64) (by decide) (loadInt_look (B := Ent) (L := L92) (b := 140737488351024#64) (v := 68719476736#64) (by decide) (by decide) (by decide)) (by decide) rfl))
 
 theorem s95 (hparse : Parse) {M : Memory} {X : Kernel.KState} :
-    Sg (· = mk R95 F_010000 (stores Ent L92) 4199379) M X (· = mk R96 F_010000 (stores Ent L92) 4199382) M X :=
+    Sg (· = mk R95 F_010000 (stores Ent L92) 4199379) M X (· = mk R96 F_000000 (stores Ent L92) 4199382) M X :=
   sgX hparse (cellM 269 4199379 rfl rfl (by decide +kernel) R95 F_010000 (stores Ent L92)) (by intro _ _ h; cases h) (by decide) (lx_logic (exec_or_rr (cellM 269 4199379 rfl rfl (by decide +kernel) R95 F_010000 (stores Ent L92))) (by decide) (by decide) rfl)
 
 theorem s96 (hparse : Parse) {M : Memory} {X : Kernel.KState} :
-    Sg (· = mk R96 F_010000 (stores Ent L92) 4199382) M X (· = mk R96 F_010000 (stores Ent L96) 4199389) M X :=
-  sgX hparse (cellM 270 4199382 rfl rfl (by decide +kernel) R96 F_010000 (stores Ent L92)) (by intro _ _ h; cases h) (by decide) (lf (hx_st (cellM 270 4199382 rfl rfl (by decide +kernel) R96 F_010000 (stores Ent L92)) (a := 140737488351016#64) (v := 68719480067#64) (by decide) (ex_base (B := Ent) (L := L92) (b := 140737488351016#64) (by decide) (by decide) (by decide) (stack_some (by decide) (by decide))) (by decide) rfl))
+    Sg (· = mk R96 F_000000 (stores Ent L92) 4199382) M X (· = mk R96 F_000000 (stores Ent L96) 4199389) M X :=
+  sgX hparse (cellM 270 4199382 rfl rfl (by decide +kernel) R96 F_000000 (stores Ent L92)) (by intro _ _ h; cases h) (by decide) (lf (hx_st (cellM 270 4199382 rfl rfl (by decide +kernel) R96 F_000000 (stores Ent L92)) (a := 140737488351016#64) (v := 68719480095#64) (by decide) (ex_base (B := Ent) (L := L92) (b := 140737488351016#64) (by decide) (by decide) (by decide) (stack_some (by decide) (by decide))) (by decide) rfl))
 
 theorem s97 (hparse : Parse) {M : Memory} {X : Kernel.KState} :
-    Sg (· = mk R96 F_010000 (stores Ent L96) 4199389) M X (· = mk R98 F_010000 (stores Ent L96) 4199393) M X :=
-  sgX hparse (cellM 271 4199389 rfl rfl (by decide +kernel) R96 F_010000 (stores Ent L96)) (by intro _ _ h; cases h) (by decide) (lf (hx_ld (cellM 271 4199389 rfl rfl (by decide +kernel) R96 F_010000 (stores Ent L96)) (a := 140737488351048#64) (by decide) (loadInt_look (B := Ent) (L := L96) (b := 140737488351048#64) (v := 71859008#64) (by decide) (by decide) (by decide)) (by decide) rfl))
+    Sg (· = mk R96 F_000000 (stores Ent L96) 4199389) M X (· = mk R98 F_000000 (stores Ent L96) 4199393) M X :=
+  sgX hparse (cellM 271 4199389 rfl rfl (by decide +kernel) R96 F_000000 (stores Ent L96)) (by intro _ _ h; cases h) (by decide) (lf (hx_ld (cellM 271 4199389 rfl rfl (by decide +kernel) R96 F_000000 (stores Ent L96)) (a := 140737488351048#64) (by decide) (loadInt_look (B := Ent) (L := L96) (b := 140737488351048#64) (v := 71860592#64) (by decide) (by decide) (by decide)) (by decide) rfl))
 
 theorem s98 (hparse : Parse) {M : Memory} {X : Kernel.KState} :
-    Sg (· = mk R98 F_010000 (stores Ent L96) 4199393) M X (· = mk R79 F_010000 (stores Ent L96) 4199400) M X :=
-  sgX hparse (cellM 272 4199393 rfl rfl (by decide +kernel) R98 F_010000 (stores Ent L96)) (by intro _ _ h; cases h) (by decide) (lf (hx_ld (cellM 272 4199393 rfl rfl (by decide +kernel) R98 F_010000 (stores Ent L96)) (a := 140737488351032#64) (by decide) (loadInt_look (B := Ent) (L := L96) (b := 140737488351032#64) (v := 0#64) (by decide) (by decide) (by decide)) (by decide) rfl))
+    Sg (· = mk R98 F_000000 (stores Ent L96) 4199393) M X (· = mk R79 F_000000 (stores Ent L96) 4199400) M X :=
+  sgX hparse (cellM 272 4199393 rfl rfl (by decide +kernel) R98 F_000000 (stores Ent L96)) (by intro _ _ h; cases h) (by decide) (lf (hx_ld (cellM 272 4199393 rfl rfl (by decide +kernel) R98 F_000000 (stores Ent L96)) (a := 140737488351032#64) (by decide) (loadInt_look (B := Ent) (L := L96) (b := 140737488351032#64) (v := 0#64) (by decide) (by decide) (by decide)) (by decide) rfl))
 
 theorem s99 (hparse : Parse) {M : Memory} {X : Kernel.KState} :
-    Sg (· = mk R79 F_010000 (stores Ent L96) 4199400) M X (· = mk R79 F_000000 (stores Ent L96) 4199403) M X :=
-  sgX hparse (cellM 273 4199400 rfl rfl (by decide +kernel) R79 F_010000 (stores Ent L96)) (by intro _ _ h; cases h) (by decide) (lf (hx_reg rfl (cellM 273 4199400 rfl rfl (by decide +kernel) R79 F_010000 (stores Ent L96)) (by decide) (by decide) rfl))
+    Sg (· = mk R79 F_000000 (stores Ent L96) 4199400) M X (· = mk R79 F_000000 (stores Ent L96) 4199403) M X :=
+  sgX hparse (cellM 273 4199400 rfl rfl (by decide +kernel) R79 F_000000 (stores Ent L96)) (by intro _ _ h; cases h) (by decide) (lf (hx_reg rfl (cellM 273 4199400 rfl rfl (by decide +kernel) R79 F_000000 (stores Ent L96)) (by decide) (by decide) rfl))
 
 theorem s100 (hparse : Parse) {M : Memory} {X : Kernel.KState} :
     Sg (· = mk R79 F_000000 (stores Ent L96) 4199403) M X (· = mk R79 F_000000 (stores Ent L100) 4199410) M X :=
-  sgX hparse (cellM 274 4199403 rfl rfl (by decide +kernel) R79 F_000000 (stores Ent L96)) (by intro _ _ h; cases h) (by decide) (lf (hx_st (cellM 274 4199403 rfl rfl (by decide +kernel) R79 F_000000 (stores Ent L96)) (a := 140737488351008#64) (v := 71859008#64) (by decide) (ex_base (B := Ent) (L := L96) (b := 140737488351008#64) (by decide) (by decide) (by decide) (stack_some (by decide) (by decide))) (by decide) rfl))
+  sgX hparse (cellM 274 4199403 rfl rfl (by decide +kernel) R79 F_000000 (stores Ent L96)) (by intro _ _ h; cases h) (by decide) (lf (hx_st (cellM 274 4199403 rfl rfl (by decide +kernel) R79 F_000000 (stores Ent L96)) (a := 140737488351008#64) (v := 71860592#64) (by decide) (ex_base (B := Ent) (L := L96) (b := 140737488351008#64) (by decide) (by decide) (by decide) (stack_some (by decide) (by decide))) (by decide) rfl))
 
 theorem s101 (hparse : Parse) {M : Memory} {X : Kernel.KState} :
     Sg (· = mk R79 F_000000 (stores Ent L100) 4199410) M X (· = mk R102 F_000000 (stores Ent L100) 4199417) M X :=
-  sgX hparse (cellM 275 4199410 rfl rfl (by decide +kernel) R79 F_000000 (stores Ent L100)) (by intro _ _ h; cases h) (by decide) (lf (hx_ld (cellM 275 4199410 rfl rfl (by decide +kernel) R79 F_000000 (stores Ent L100)) (a := 140737488351008#64) (by decide) (loadInt_look (B := Ent) (L := L100) (b := 140737488351008#64) (v := 71859008#64) (by decide) (by decide) (by decide)) (by decide) rfl))
+  sgX hparse (cellM 275 4199410 rfl rfl (by decide +kernel) R79 F_000000 (stores Ent L100)) (by intro _ _ h; cases h) (by decide) (lf (hx_ld (cellM 275 4199410 rfl rfl (by decide +kernel) R79 F_000000 (stores Ent L100)) (a := 140737488351008#64) (by decide) (loadInt_look (B := Ent) (L := L100) (b := 140737488351008#64) (v := 71860592#64) (by decide) (by decide) (by decide)) (by decide) rfl))
 
 theorem s102 (hparse : Parse) {M : Memory} {X : Kernel.KState} :
     Sg (· = mk R102 F_000000 (stores Ent L100) 4199417) M X (· = mk R103 F_000000 (stores Ent L100) 4199424) M X :=
-  sgX hparse (cellM 276 4199417 rfl rfl (by decide +kernel) R102 F_000000 (stores Ent L100)) (by intro _ _ h; cases h) (by decide) (lf (hx_ld (cellM 276 4199417 rfl rfl (by decide +kernel) R102 F_000000 (stores Ent L100)) (a := 140737488351016#64) (by decide) (loadInt_look (B := Ent) (L := L100) (b := 140737488351016#64) (v := 68719480067#64) (by decide) (by decide) (by decide)) (by decide) rfl))
+  sgX hparse (cellM 276 4199417 rfl rfl (by decide +kernel) R102 F_000000 (stores Ent L100)) (by intro _ _ h; cases h) (by decide) (lf (hx_ld (cellM 276 4199417 rfl rfl (by decide +kernel) R102 F_000000 (stores Ent L100)) (a := 140737488351016#64) (by decide) (loadInt_look (B := Ent) (L := L100) (b := 140737488351016#64) (v := 68719480095#64) (by decide) (by decide) (by decide)) (by decide) rfl))
 
 theorem s103 (hparse : Parse) {X : Kernel.KState} :
     Sg (· = mk R103 F_000000 (stores Ent L100) 4199424) M64 X (· = mk R103 F_000000 (stores Ent L100) 4199427) M103 X :=
-  sgStSh hparse (cellM 277 4199424 rfl rfl (by decide +kernel) R103 F_000000 (stores Ent L100)) (by decide) (a := 71859008#64) ((eaddr_reg_disp _ _ _ _).trans (by decide)) ((loadInt_look_none (B := Ent) (L := L100) (b := 71859008#64) (by decide) (by decide) (by decide)).trans (ent_none (by decide))) (val := 68719480067#128) (by decide) rfl
+  sgStSh hparse (cellM 277 4199424 rfl rfl (by decide +kernel) R103 F_000000 (stores Ent L100)) (by decide) (a := 71860592#64) ((eaddr_reg_disp _ _ _ _).trans (by decide)) ((loadInt_look_none (B := Ent) (L := L100) (b := 71860592#64) (by decide) (by decide) (by decide)).trans (ent_none (by decide))) (val := 68719480095#128) (by decide) rfl
 
 theorem s104 (hparse : Parse) {M : Memory} {X : Kernel.KState} :
     Sg (· = mk R103 F_000000 (stores Ent L100) 4199427) M X (· = mk R102 F_000000 (stores Ent L100) 4199431) M X :=
-  sgX hparse (cellM 278 4199427 rfl rfl (by decide +kernel) R103 F_000000 (stores Ent L100)) (by intro _ _ h; cases h) (by decide) (lf (hx_ld (cellM 278 4199427 rfl rfl (by decide +kernel) R103 F_000000 (stores Ent L100)) (a := 140737488351048#64) (by decide) (loadInt_look (B := Ent) (L := L100) (b := 140737488351048#64) (v := 71859008#64) (by decide) (by decide) (by decide)) (by decide) rfl))
+  sgX hparse (cellM 278 4199427 rfl rfl (by decide +kernel) R103 F_000000 (stores Ent L100)) (by intro _ _ h; cases h) (by decide) (lf (hx_ld (cellM 278 4199427 rfl rfl (by decide +kernel) R103 F_000000 (stores Ent L100)) (a := 140737488351048#64) (by decide) (loadInt_look (B := Ent) (L := L100) (b := 140737488351048#64) (v := 71860592#64) (by decide) (by decide) (by decide)) (by decide) rfl))
 
 theorem s105 (hparse : Parse) {M : Memory} {X : Kernel.KState} :
     Sg (· = mk R102 F_000000 (stores Ent L100) 4199431) M X (· = mk R79 F_000000 (stores Ent L100) 4199438) M X :=
@@ -187,7 +187,7 @@ theorem s106 (hparse : Parse) {M : Memory} {X : Kernel.KState} :
 
 theorem s107 (hparse : Parse) {M : Memory} {X : Kernel.KState} :
     Sg (· = mk R79 F_000000 (stores Ent L100) 4199441) M X (· = mk R79 F_000000 (stores Ent L107) 4199448) M X :=
-  sgX hparse (cellM 281 4199441 rfl rfl (by decide +kernel) R79 F_000000 (stores Ent L100)) (by intro _ _ h; cases h) (by decide) (lf (hx_st (cellM 281 4199441 rfl rfl (by decide +kernel) R79 F_000000 (stores Ent L100)) (a := 140737488351000#64) (v := 71859008#64) (by decide) (ex_base (B := Ent) (L := L100) (b := 140737488351000#64) (by decide) (by decide) (by decide) (stack_some (by decide) (by decide))) (by decide) rfl))
+  sgX hparse (cellM 281 4199441 rfl rfl (by decide +kernel) R79 F_000000 (stores Ent L100)) (by intro _ _ h; cases h) (by decide) (lf (hx_st (cellM 281 4199441 rfl rfl (by decide +kernel) R79 F_000000 (stores Ent L100)) (a := 140737488351000#64) (v := 71860592#64) (by decide) (ex_base (B := Ent) (L := L100) (b := 140737488351000#64) (by decide) (by decide) (by decide) (stack_some (by decide) (by decide))) (by decide) rfl))
 
 /-- **Steps 72 … 107.** -/
 theorem c3 (hparse : Parse) {X : Kernel.KState} :

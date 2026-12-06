@@ -20,6 +20,8 @@ import Spike.Lib.A64HelloSpawnPl
 import Spike.Lib.A64HelloWcSp3
 import Spike.Lib.A64WakePlacedCal
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.CalPl
 
 open CoreLang CoreTerm
@@ -80,12 +82,12 @@ set_option hygiene false in
 /-- The reserve's frame condition at the call (`WcResWH.res`'s). -/
 local notation "FR" => fun m => F m ∧ CallerCells R (-144) (-48) 0 m ∧
   ResCtxH (_root_.Executable.labels exe).label R
-    (rNH ms (_root_.Executable.labels exe).label J1 (SBH l b ws) (QBH l b ws) .call).J g m
+    (rNH ms (_root_.Executable.labels exe).label J1 (SBH lbs l b ws) (QBH lbs l b ws) .call).J g m
 
 /-- **Placed in the reserve** at a state whose memory is outside the callee's region as at `m'` (a node's), with
 `FR m'`: the call's control `g.2`, placed by `Hs` at the call's slots. -/
 theorem placed_resH (hR : R.OK) (hlo : R.lo ≤ -144) (hhi : 0 ≤ R.hi)
-    (Hs : ∀ c0 sl me cA fr, MidG (SBH l b ws) c0 cA ∧ FrMGH J1 fr sl me → ∀ s : State,
+    (Hs : ∀ c0 sl me cA fr, MidG (SBH lbs l b ws) c0 cA ∧ FrMGH J1 fr sl me → ∀ s : State,
       SlotPH R b me.toNat s.st.1 ∧ SlotSlH R sl.1.toNat sl.2.2.1.toNat sl.2.2.2.toNat s.st.1 →
       PlacedSE Λ lbl s c0 [])
     {m' : MachineData} (hF : FR m') {s : State} (hD : Spike.Lib.A64.Flow.DFrame (rARH R) m' s.st.1) :
@@ -101,7 +103,7 @@ theorem placed_resH (hR : R.OK) (hlo : R.lo ≤ -144) (hhi : 0 ≤ R.hi)
 /-- (row hP-res, `hpl`) **main's source placed at every node of `scc_rt_thread_reserve`**
 (`H1GAH0V.res`'s placement half), from the clone's source placed at the slots (`Hs`). -/
 theorem reserveW_placedH (hR : R.OK) (hlo : R.lo ≤ -144) (hhi : 0 ≤ R.hi)
-    (Hs : ∀ c0 sl me cA fr, MidG (SBH l b ws) c0 cA ∧ FrMGH J1 fr sl me → ∀ s : State,
+    (Hs : ∀ c0 sl me cA fr, MidG (SBH lbs l b ws) c0 cA ∧ FrMGH J1 fr sl me → ∀ s : State,
       SlotPH R b me.toNat s.st.1 ∧ SlotSlH R sl.1.toNat sl.2.2.1.toNat sl.2.2.2.toNat s.st.1 →
       PlacedSE Λ lbl s c0 [])
     (nd : Spike.Lib.A64.Rt.Reserve.RN) :
@@ -136,10 +138,10 @@ local notation "FT" => fun mm => F mm ∧ CallerCells R (-144) (-192) 0 mm ∧
 /-- **Placed in the second TCB call** at a state whose memory is outside the callee's region as at `m'` (a
 node's), with `FT m'`: the call's control `c0`, placed by `Hs` at the call's slots (the frame's words `FrWH`). -/
 theorem placed_tcbH (hR : R.OK) (hlo : R.lo ≤ -144) (hhi : 0 ≤ R.hi)
-    (Hs : ∀ c0 sl me cA fr, MidG (SBH l b ws) c0 cA ∧ FrMGH J1 fr sl me → ∀ s : State,
+    (Hs : ∀ c0 sl me cA fr, MidG (SBH lbs l b ws) c0 cA ∧ FrMGH J1 fr sl me → ∀ s : State,
       SlotPH R b me.toNat s.st.1 ∧ SlotSlH R sl.1.toNat sl.2.2.1.toNat sl.2.2.2.toNat s.st.1 →
       PlacedSE Λ lbl s c0 [])
-    (hM : MidG (SBH l b ws) c0 cA ∧ FrMGH J1 fr sl me) {m' : MachineData} (hF : FT m') {s : State}
+    (hM : MidG (SBH lbs l b ws) c0 cA ∧ FrMGH J1 fr sl me) {m' : MachineData} (hF : FT m') {s : State}
     (hD : Spike.Lib.A64.Flow.DFrame (R.callee (-144) (-192) 0) m' s.st.1) : PlacedSE Λ lbl s c0 [] := by
   obtain ⟨-, -, mC, σC, c, hA, ⟨-, -, -, -, ⟨h144, -, h128, h120, h112, h104, -, -⟩, -⟩, -, hK⟩ := hF
   have hs := slots_kept hA hK hD hR hlo hhi
@@ -151,10 +153,10 @@ theorem placed_tcbH (hR : R.OK) (hlo : R.lo ≤ -144) (hhi : 0 ≤ R.hi)
 (`H1GAH0V.tcb`'s placement half), at every ghost it quantifies (`MidG (SBH …)`, `FrMGH J1`), from the clone's
 source placed at the slots (`Hs`). -/
 theorem tcbWG_placedH (hR : R.OK) (hlo : R.lo ≤ -144) (hhi : 0 ≤ R.hi)
-    (Hs : ∀ c0 sl me cA fr, MidG (SBH l b ws) c0 cA ∧ FrMGH J1 fr sl me → ∀ s : State,
+    (Hs : ∀ c0 sl me cA fr, MidG (SBH lbs l b ws) c0 cA ∧ FrMGH J1 fr sl me → ∀ s : State,
       SlotPH R b me.toNat s.st.1 ∧ SlotSlH R sl.1.toNat sl.2.2.1.toNat sl.2.2.2.toNat s.st.1 →
       PlacedSE Λ lbl s c0 [])
-    (hM : MidG (SBH l b ws) c0 cA ∧ FrMGH J1 fr sl me) (nd : Spike.Lib.A64.Flow.Ret0.TN) :
+    (hM : MidG (SBH lbs l b ws) c0 cA ∧ FrMGH J1 fr sl me) (nd : Spike.Lib.A64.Flow.Ret0.TN) :
     TcbWG (fun s c => PlacedSE Λ lbl s c []) (fun _ _ => False) exe endPc (R.callee (-144) (-192) 0) FT
       (tcb2QH g c0) nd := by
   have hB : ∀ i blk, BlkW (fun s c => PlacedSE Λ lbl s c []) (fun _ _ => False) exe endPc

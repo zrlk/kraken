@@ -31,8 +31,8 @@ extending the table):
   followed by an `ldar` re-read; never `ldapr` (the IR's `rmw` is always
   `swpal`/`ldaddal`);
 * `spawn` is a full barrier on the parent: the lowering puts an IR
-  `fence full` (`dmb ish`) before every `clone`;
-* not in the fragment yet: a pair store needs `dmb ish` before the `stp` (and
+  `fence full` (`dmb sy`) before every `clone`;
+* not in the fragment yet: a pair store needs `dmb sy` before the `stp` (and
   64-bit `stp` is excluded by clause 1 anyway), and `casPair` would be
   `caspal` (excluded by clause 5 until the pair findings are resolved).
 

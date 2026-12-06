@@ -124,13 +124,20 @@ def successorsLT (p : Prog) (k : Promises.Knobs) (arch : Arch) (b : Bounds) (spa
               (q.1, q.2, candCut p k arch i b.solo c)
             else ([], [], false)
         | none => ([], [], false)
+      -- (arrays, P2) the candidate search ran (`soloWrites`) and passed a `devMap` (`TermRun.thMovesT`'s `pm`)
+      let pm : Bool :=
+        match c.ths[i]? with
+        | some th => th.promises.length < b.maxP && !isDone th && soloMap p k arch i b.solo c
+        | none => false
       ((ts.1.map fun c' => (i, true, c')) ++ (ps.1.map fun c' => (i, false, c')) ++
           ((extSuccs p k arch b c i).map fun c' => (i, true, c')) ++
           (wakeSuccs p k arch b c i).map fun c' => (i, false, c'),
         ({ cert := (ts.2 ++ ps.2.1).any (fun c' => certCut p k arch b.solo c' i) ||
               extCut p k arch b c i ||
               wakeCut p k arch b c i
-           cand := ps.2.2 } : Trunc))
+           cand := ps.2.2
+           map := (ts.2 ++ ps.2.1).any (fun c' => soloMap p k arch i b.solo c') || pm ||
+              extMapCut p k arch b c i || wakeMapCut p k arch b c i } : Trunc))
     (rs.flatMap (·.1), rs.foldl (fun t r => t.or r.2) nt)
 
 /-- The flags change nothing else: `successorsLT` offers exactly `successorsL`'s moves. -/

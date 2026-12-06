@@ -1,0 +1,257 @@
+-- Ring: one virtio split virtqueue, driver side (setup, post, reap, poll), on ordinary
+-- shared (pub) buffers.  Untrusted test code for the polled ping; later only the buffer
+-- type changes (device arrays), not the code.
+--
+-- The ring size s is named at run time (nameI of s - 1, so its index value has the type
+-- Int[n+1] and s >= 1); no size is a literal.  Any 1 <= s <= 32768 is accepted, powers of
+-- two or not: the slot of free-running index i is i mod s on both sides.  A virtio device
+-- takes only a power of two (queue_size is "read-write, power of 2"), which is the
+-- caller's choice when it writes queue_size, not this module's.
+--
+-- Layout.  Three areas, each one buffer, as virtio 1.x's split ring with separate
+-- addresses.  Cell c is a cell of the buffer's element type; in ordinary memory every
+-- cell is one 64-bit word, and the byte offsets below are where the device version puts
+-- the same cells (each cell at its own width, little-endian):
+--   desc   U64[4s]   descriptor k = cells 4k .. 4k+3:
+--            4k+0 addr (le64, byte 16k+0), 4k+1 len (le32, byte 16k+8),
+--            4k+2 flags (le16, byte 16k+12), 4k+3 next (le16, byte 16k+14)
+--   avail  U16[s+3]  0 flags (byte 0), 1 idx (byte 2), 2+j ring[j] (byte 4+2j),
+--            s+2 used_event (byte 2s+4, never accessed)
+--   used   U16[4s+3] 0 flags (byte 0), 1 idx (byte 2), element j = {id: le32, len: le32}
+--            at byte 4+8j as four 16-bit cells: 2+4j id low half, 3+4j id high half,
+--            4+4j len low half, 5+4j len high half; 4s+2 avail_event (byte 8s+4, never
+--            accessed)
+-- The driver's own state is a fourth buffer, sh: Int[s+3]: 0 the next avail index,
+-- 1 the last used index consumed, 2 the number outstanding, 3+k descriptor k's state
+-- (0 free, else its posted length + 1).
+--
+-- Order: avail.idx is written with a release store after the descriptor length and the
+-- ring entry, and used.idx is read with an acquire load before the element.  The driver
+-- writes avail.flags := 1 (VRING_AVAIL_F_NO_INTERRUPT) at setup and never reads
+-- used.flags: the ring is polled, and the caller always notifies.  Every cell the device
+-- writes is read once and checked: used.idx may move by at most the number outstanding,
+-- an element's id must be below s and in flight, and its length at most the posted one.
+--
+-- Index shapes: a block that names a slot i mod s does not also test an id against s
+-- (the checker refuses the two together), so post tests the id and calls rgPub for the
+-- slot, and reap reads the slot and calls rgTake for the id test.
+--
+-- Status codes (0 = ok):
+--   ringNew:  ok flag 1, or 0 when s is not in 1 .. 32768, the start index not below 2^16,
+--             the base not below 2^48, the length not below 2^32 or the flags not below
+--             2^16 (a size-1 ring with every field 0 is returned)
+--   ringPost: 1 id not below s, 2 descriptor id in flight, 3 length not below 2^32
+--   ringReap: 1 empty, 2 used.idx moved by more than the number outstanding (the id
+--             result is the distance), 3 id not below s, 4 descriptor id not in flight,
+--             5 length above the posted one (nothing consumed on 2 .. 5)
+--   ringPoll: as ringReap, and 6 when nothing arrived within the bound
+
+import Frame
+
+type Ring = exists a. {Loc pub Array[4*a+4] U64 | ini >= 4*a+4} * {Loc pub Array[a+4] U16 | ini >= a+4} * {Loc pub Array[4*a+7] U16 | ini >= 4*a+7} * {Loc pub Array[a+4] Int | ini >= a+4} * Int[a+1]
+
+-- Descriptors k .. s-1: addr base + k * blen, len blen, flags fl, next 0.
+def rgInitD{n}(a : {Loc pub Array[4*n+4] U64 | ini >= 4*n+4} * Int[n+1] * Int * Int * Int * Int) : Unit =
+  let (d, sv, k0, addr, blen, fl) = a
+  let k = nameI k0
+  iflt k < sv as e then
+    let e2 = e + e
+    let e4 = e2 + e2
+    let p0 = d[e4]
+    let _ = store p0 (cvt U64 addr)
+    let j1 = e4 + 1
+    let p1 = d[j1]
+    let _ = store p1 (cvt U64 blen)
+    let j2 = e4 + 2
+    let p2 = d[j2]
+    let _ = store p2 (cvt U64 fl)
+    let j3 = e4 + 3
+    let p3 = d[j3]
+    let _ = store p3 (cvt U64 0)
+    tail rgInitD{n}(d, sv, k0 + 1, addr + blen, blen, fl)
+  else
+    ret ()
+
+-- A ring of size m + 1 whose avail and used indices start at i0; ok is passed through.
+def rgMake(a : Int * Int * Int * Int * Int * Int) : Ptr own Ring * Int =
+  let (m, i0, base, blen, fl, ok) = a
+  let n = nameI m
+  let sv = n + 1
+  let s2 = sv + sv
+  let s4 = s2 + s2
+  let d0 = newBuf[U64] s4
+  let d = publish d0
+  let al = n + 4
+  let av0 = newBuf[U16] al
+  let av = publish av0
+  let ul = s4 + 3
+  let us0 = newBuf[U16] ul
+  let us = publish us0
+  let sh0 = newBuf[Int] al
+  let sh = publish sh0
+  let pf = av[0]
+  let _ = store pf (cvt U16 1)
+  let pa = av[1]
+  let _ = store pa (cvt U16 i0)
+  -- used.idx belongs to the device; a device starts it at 0, a test may start it near the wrap
+  let pu = us[1]
+  let _ = store pu (cvt U16 i0)
+  let q0 = sh[0]
+  let _ = store q0 i0
+  let q1 = sh[1]
+  let _ = store q1 i0
+  let q2 = sh[2]
+  let _ = store q2 0
+  let _ = rgInitD{n}(d, sv, 0, base, blen, fl)
+  let r = pack (d, av, us, sh, sv) at n : Ring
+  let c = new[Ring] r
+  ret (c, ok)
+
+-- A ring of size s: descriptor k is the buffer at base + k * blen of blen bytes, with
+-- flags fl (2 = device-writable, for receive; 0 for transmit).  The avail and used
+-- indices start at i0 (0 for a device; a test may start near 2^16).  The ring comes in an
+-- owned cell (`let r = load c`): it is 9 words, and a block returns at most 6.
+def ringNew(a : Int * Int * Int * Int * Int) : Ptr own Ring * Int =
+  let (s0, i0, base, blen, fl) = a
+  let ok1 = bits and (below(bits wsub s0 1, 32768)) (below(i0, 65536))
+  let ok2 = bits and (below(base, 281474976710656)) (below(blen, 4294967296))
+  let ok = bits and (bits and ok1 ok2) (below(fl, 65536))
+  if ok = 1 then
+    tail rgMake(bits wsub s0 1, i0, base, blen, fl, 1)
+  else
+    tail rgMake(0, 0, 0, 0, 0, 0)
+
+-- The ring size s.
+def ringSize(r : Ring) : Int =
+  let <n, t> = unpack r
+  let (d, av, us, sh, sv) = t
+  ret sv
+
+-- The driver state: the next avail index, the last used index consumed, the number
+-- outstanding.
+def ringState(r : Ring) : Int * Int * Int =
+  let <n, t> = unpack r
+  let (d, av, us, sh, sv) = t
+  let p0 = sh[0]
+  let p1 = sh[1]
+  let p2 = sh[2]
+  ret (load p0, load p1, load p2)
+
+-- Post, second half: put id in the next avail slot and publish the index.
+def rgPub{n}(a : ({Loc pub Array[4*n+4] U64 | ini >= 4*n+4} * {Loc pub Array[n+4] U16 | ini >= n+4} * {Loc pub Array[4*n+7] U16 | ini >= 4*n+7} * {Loc pub Array[n+4] Int | ini >= n+4} * Int[n+1]) * Int) : Int =
+  let (t, id) = a
+  let (d, av, us, sh, sv) = t
+  let p0 = sh[0]
+  let ai = load p0
+  let k = ai mod sv
+  let j = 2 + k
+  let pr = av[j]
+  let _ = store pr (cvt U16 id)
+  let a1 = bits and (ai + 1) 65535
+  let pi = av[1]
+  let _ = store rel pi (cvt U16 a1)
+  let _ = store p0 a1
+  let p2 = sh[2]
+  let o = load p2
+  let _ = store p2 (o + 1)
+  ret 0
+
+-- Post descriptor id with length len (the bytes to send, or the room to receive into).
+-- The caller notifies the device afterwards.
+def ringPost(a : Ring * Int * Int) : Int =
+  let (r, id, len) = a
+  let <n, t> = unpack r
+  let (d, av, us, sh, sv) = t
+  if below(len, 4294967296) = 1 then
+    if below(id, 4294967296) = 1 then
+      let idn = nameI id
+      iflt idn < sv as e then
+        let j = e + 3
+        let pb = sh[j]
+        let b = load pb
+        if b = 0 then
+          let e2 = e + e
+          let e4 = e2 + e2
+          let j1 = e4 + 1
+          let pl = d[j1]
+          let _ = store pl (cvt U64 len)
+          let _ = store pb (len + 1)
+          tail rgPub{n}(t, id)
+        else
+          ret 2
+      else
+        ret 1
+    else
+      ret 1
+  else
+    ret 3
+
+-- Reap, second half: check the element's id and length and consume it.
+def rgTake{n}(a : ({Loc pub Array[4*n+4] U64 | ini >= 4*n+4} * {Loc pub Array[n+4] U16 | ini >= n+4} * {Loc pub Array[4*n+7] U16 | ini >= 4*n+7} * {Loc pub Array[n+4] Int | ini >= n+4} * Int[n+1]) * Int * Int * Int * Int) : Int * Int * Int =
+  let (t, last, out, id, len) = a
+  let (d, av, us, sh, sv) = t
+  let idn = nameI id
+  iflt idn < sv as e then
+    let j = e + 3
+    let pb = sh[j]
+    let b = load pb
+    if b = 0 then
+      ret (4, id, len)
+    else
+      if below(len, b) = 1 then
+        let _ = store pb 0
+        let p1 = sh[1]
+        let _ = store p1 (bits and (last + 1) 65535)
+        let p2 = sh[2]
+        let _ = store p2 (bits wsub out 1)
+        ret (0, id, len)
+      else
+        ret (5, id, len)
+  else
+    ret (3, id, len)
+
+-- Reap one used element: (0, id, len), or a status from the header with nothing consumed.
+def ringReap(r : Ring) : Int * Int * Int =
+  let <n, t> = unpack r
+  let (d, av, us, sh, sv) = t
+  let pu = us[1]
+  let u = toInt (load acq pu)
+  let p1 = sh[1]
+  let last = load p1
+  if u = last then
+    ret (1, 0, 0)
+  else
+    let m = bits and (bits wsub u last) 65535
+    let p2 = sh[2]
+    let out = load p2
+    if below(out, m) = 1 then
+      ret (2, m, 0)
+    else
+      let k = last mod sv
+      let k2 = k + k
+      let k4 = k2 + k2
+      let j0 = k4 + 2
+      let c0 = us[j0]
+      let j1 = k4 + 3
+      let c1 = us[j1]
+      let j2 = k4 + 4
+      let c2 = us[j2]
+      let j3 = k4 + 5
+      let c3 = us[j3]
+      let il = toInt (load c0)
+      let ih = toInt (load c1)
+      let ll = toInt (load c2)
+      let lh = toInt (load c3)
+      tail rgTake{n}(t, last, out, bits or il (bits shl ih 16), bits or ll (bits shl lh 16))
+
+-- Reap, retrying while the ring is empty, at most bound + 1 times.
+def ringPoll(a : Ring * Int) : Int * Int * Int =
+  let (r, bound) = a
+  let (st, id, len) = ringReap(r)
+  if st = 1 then
+    if bound = 0 then
+      ret (6, 0, 0)
+    else
+      tail ringPoll(r, bits wsub bound 1)
+  else
+    ret (st, id, len)

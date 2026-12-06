@@ -272,6 +272,17 @@ theorem ifnull_def (h : ThreadTyped p th) {a : At} {y : String} {e₁ e₂ : Exp
       rcases hvr with hn | ⟨l, c, hl, -⟩
       · exact .inl (by simpa using hn)
       · exact .inr ⟨l, 0, by simpa using hl⟩
+  | ifnullDevArr hu _ _ _ =>
+    have hp := peek_of_use hu
+    cases a with
+    | lit n => simp [Cx.peek] at hp
+    | unit => simp [Cx.peek] at hp
+    | var x =>
+      have hvr := atom_vr hf.2.1 hp he
+      simp only [VR] at hvr
+      rcases hvr with hn | ⟨l, c, hl, -⟩
+      · exact .inl (by simpa using hn)
+      · exact .inr ⟨l, 0, by simpa using hl⟩
 
 end ThreadTyped
 

@@ -1,0 +1,50 @@
+CoreLang.Ty : Type
+CoreTerm.At : Type
+CoreTerm.DeclKind : Type
+CoreTerm.Expr : Type
+CoreTerm.ExtName : Type
+CoreTerm.ExtName.deviceOnly : CoreTerm.ExtName → Bool
+CoreTerm.ExtName.pure : CoreTerm.ExtName → Bool
+CoreTerm.Op : Type
+CoreTerm.opWrites : CoreTerm.Op → Bool
+CoreTerm.restrictedLowerOK : Bool → String → (String → Option CoreTerm.DeclKind) → CoreTerm.Expr → Bool
+  eq_def ∀ (ro : Bool) (self : String) (kindOf : String → Option CoreTerm.DeclKind) (x : CoreTerm.Expr),
+  CoreTerm.restrictedLowerOK ro self kindOf x =
+    match x with
+    | CoreTerm.Expr.let_ x op e =>
+      ((!ro || !CoreTerm.opWrites op) &&
+          match op with
+          | CoreTerm.Op.call f is a ts =>
+            match kindOf f with
+            | some (CoreTerm.DeclKind.restricted fuel stack r loop) => !ro || r
+            | x => true
+          | CoreTerm.Op.callc f a => !ro
+          | CoreTerm.Op.ext n a => !n.deviceOnly && (!ro || n.pure)
+          | x => true) &&
+        CoreTerm.restrictedLowerOK ro self kindOf e
+    | CoreTerm.Expr.region a r p t e => false
+    | CoreTerm.Expr.split a x y e => CoreTerm.restrictedLowerOK ro self kindOf e
+    | CoreTerm.Expr.unpack a i x e => CoreTerm.restrictedLowerOK ro self kindOf e
+    | CoreTerm.Expr.unpackT a α x e => CoreTerm.restrictedLowerOK ro self kindOf e
+    | CoreTerm.Expr.openPub a r p c e => CoreTerm.restrictedLowerOK ro self kindOf e
+    | CoreTerm.Expr.case a x e₁ y e₂ =>
+      CoreTerm.restrictedLowerOK ro self kindOf e₁ && CoreTerm.restrictedLowerOK ro self kindOf e₂
+    | CoreTerm.Expr.ifnull a e₁ x e₂ =>
+      CoreTerm.restrictedLowerOK ro self kindOf e₁ && CoreTerm.restrictedLowerOK ro self kindOf e₂
+    | CoreTerm.Expr.parity a k e₁ e₂ =>
+      CoreTerm.restrictedLowerOK ro self kindOf e₁ && CoreTerm.restrictedLowerOK ro self kindOf e₂
+    | CoreTerm.Expr.ifeq a b e₁ e₂ =>
+      CoreTerm.restrictedLowerOK ro self kindOf e₁ && CoreTerm.restrictedLowerOK ro self kindOf e₂
+    | CoreTerm.Expr.iflt a b x e₁ e₂ =>
+      CoreTerm.restrictedLowerOK ro self kindOf e₁ && CoreTerm.restrictedLowerOK ro self kindOf e₂
+    | CoreTerm.Expr.cas acq rel w e v t ok fail =>
+      !ro && CoreTerm.restrictedLowerOK ro self kindOf ok && CoreTerm.restrictedLowerOK ro self kindOf fail
+    | CoreTerm.Expr.casp acq rel w e0 e1 v0 v1 t ok fail =>
+      !ro && CoreTerm.restrictedLowerOK ro self kindOf ok && CoreTerm.restrictedLowerOK ro self kindOf fail
+    | CoreTerm.Expr.ret a => true
+    | CoreTerm.Expr.tail f is a ts =>
+      if (f == self) = true then true
+      else
+        match kindOf f with
+        | some (CoreTerm.DeclKind.restricted fuel stack r loop) => !ro || r
+        | x => true

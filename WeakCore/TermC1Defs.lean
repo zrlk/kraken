@@ -42,6 +42,7 @@ def allOK1 : Expr → Bool
   | .ifnull _ e₁ _ e₂ => allOK1 e₁ && allOK1 e₂
   | .parity _ _ e₁ e₂ => allOK1 e₁ && allOK1 e₂
   | .ifeq _ _ e₁ e₂ => allOK1 e₁ && allOK1 e₂
+  | .iflt _ _ _ e₁ e₂ => allOK1 e₁ && allOK1 e₂
   | .cas _ _ _ _ _ _ ok fail => allOK1 ok && allOK1 fail
   | .casp _ _ _ _ _ _ _ _ ok fail => allOK1 ok && allOK1 fail
   | .ret _ => true
@@ -94,12 +95,12 @@ theorem opOK1_share {op : Op} (h : opOK1 op = true) : opShareOK op = true := by
 
 /-- A spawn admitted by `opOK1` moves no second-class type argument (N2 δ: the value itself may be
 second-class). -/
-theorem opShareOK_spawn {f a T ts} (h : opShareOK (.spawn f a T ts) = true) :
+theorem opShareOK_spawn {f a T ts} (h : opShareOK (.tcall .spawn f [] a T ts) = true) :
     ∀ t ∈ ts, t.secondClass = false := by
   simp only [opShareOK, Bool.and_eq_true, List.all_eq_true] at h
   exact fun t ht => by simpa using h.2 t ht
 
-theorem opOK1_spawn {f a T ts} (h : opOK1 (.spawn f a T ts) = true) :
+theorem opOK1_spawn {f a T ts} (h : opOK1 (.tcall .spawn f [] a T ts) = true) :
     ∀ t ∈ ts, t.secondClass = false :=
   opShareOK_spawn (opOK1_share h)
 
@@ -122,13 +123,13 @@ open CoreLang CoreTerm TermC1
 -- r-simple at spawn / tail; a region-ref type argument is admitted at call
 #guard opOK1 (.call "f" [] (.var "x") [.ptr (.rgn (.lit 0)) .int]) = true
 #guard opOK1 (.call "f" [] (.var "x") [.int]) = true
-#guard opOK1 (.spawn "f" (.var "x") .int [.ptr (.rgn (.lit 0)) .int]) = false
+#guard opOK1 (.tcall .spawn "f" [] (.var "x") .int [.ptr (.rgn (.lit 0)) .int]) = false
 -- spawn scope (N2 δ): a second-class value is admitted at spawn; a second-class type argument is refused
-#guard opOK1 (.spawn "f" (.var "x") (.tex {} (.cap .bor (.var 0))) []) = true
-#guard opOK1 (.spawn "f" (.var "x") (.cap .rd (.lit 0)) []) = true
-#guard opOK1 (.spawn "f" (.var "x") .int [.cap .bor (.lit 0)]) = false
-#guard opOK1 (.spawn "f" (.var "x") (.cap .pub (.lit 0)) [.cap .frz (.lit 0)]) = true
-#guard opOK1 (.spawn "f" (.var "x") .int [.int]) = true
+#guard opOK1 (.tcall .spawn "f" [] (.var "x") (.tex {} (.cap .bor (.var 0))) []) = true
+#guard opOK1 (.tcall .spawn "f" [] (.var "x") (.cap .rd (.lit 0)) []) = true
+#guard opOK1 (.tcall .spawn "f" [] (.var "x") .int [.cap .bor (.lit 0)]) = false
+#guard opOK1 (.tcall .spawn "f" [] (.var "x") (.cap .pub (.lit 0)) [.cap .frz (.lit 0)]) = true
+#guard opOK1 (.tcall .spawn "f" [] (.var "x") .int [.int]) = true
 #guard allOK1 (.tail "f" [] (.var "x") [.ptr (.rgn (.lit 0)) .int]) = false
 #guard allOK1 (.tail "f" [] (.var "x") [.ptr .pub .int]) = true
 -- syntactic token arms: a token for `s` with the fact `r = s` licenses no access at `r` (eqI would)

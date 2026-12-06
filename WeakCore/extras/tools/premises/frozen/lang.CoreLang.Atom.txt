@@ -1,0 +1,4 @@
+CoreLang.Atom : Type
+  | CoreLang.Atom.none : CoreLang.Atom
+  | CoreLang.Atom.word : CoreLang.Atom
+  | CoreLang.Atom.pair : CoreLang.Atom

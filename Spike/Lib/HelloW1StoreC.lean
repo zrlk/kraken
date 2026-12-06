@@ -15,6 +15,8 @@ hello's `WCompatH` and the facts it does not state.
 -/
 import Spike.Lib.HelloW1Store
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloW1Store
 
 open CoreLang CoreTerm
@@ -54,6 +56,7 @@ theorem sysOk_of_sysOkH {AbW : isaLSE2.State → Prop} {s : isaLSE2.State} {call
 
 /-! ## The facts `WCompatH` does not state -/
 
+variable (lbs) in
 /-- **The store phase's compatibility facts beyond `WCompatH`**, per ghost
 record `w`, at depth `0` and the store-phase invariant `WiS`; each field
 names its owner (as `WakeW1.WCompat`'s field of the same name). -/
@@ -76,12 +79,12 @@ structure WStoreX (Q : WakeRel) (D : WSideH Q.ι) (μ : Marks) (Λ : Scc.Sem.Lay
     (Q.P w).foot 1 L ∧ ¬ InLabel (Q.SR w).lbl (Q.SR w).lsize L ∧ Consumer1.LocIn Λ.shared L
   /-- (with `NoWrite`) The store phase is outside the abort-write
   phase. -/
-  noAbW : ∀ w s c, WiS D w s c → ¬ AbW s
+  noAbW : ∀ w s c, WiS lbs D w s c → ¬ AbW s
   /-- The store phase's instructions keep the worker's owned words ... -/
-  ownInstr : ∀ w s c tree, WiS D w s c → abi.atSys s = false → isaLSE2.exec s = some tree →
+  ownInstr : ∀ w s c tree, WiS lbs D w s c → abi.atSys s = false → isaLSE2.exec s = some tree →
     Consumer1.OwnTree (fun s => Q.own w 1 s []) (Q.own w 1 s []) tree
   /-- ... and so do its system calls' returns. -/
-  ownSys : ∀ w s c call, WiS D w s c → abi.atSys s = true → decode abi.nrs (abi.nr s) (abi.arg s) = some call →
+  ownSys : ∀ w s c call, WiS lbs D w s c → abi.atSys s = true → decode abi.nrs (abi.nr s) (abi.arg s) = some call →
     ∀ s' ∈ certSuccs abi s call, Q.own w 1 s' [] = Q.own w 1 s []
   /-- `WakeW1.WCompat.cT`, `cTin`, `cTfoot`, `cSfrz`. -/
   cT : ∀ w, ∃ a, (Q.C w).cT = wordLoc a ∧ wordAddr (Q.SR w).lbl (Q.C w).cS = some a ∧
@@ -100,7 +103,7 @@ structure WStoreX (Q : WakeRel) (D : WSideH Q.ι) (μ : Marks) (Λ : Scc.Sem.Lay
   which `relW`'s implies, `post_ofW`) ... -/
   mainLive : ∀ t s, Q.Post Λ t s → t.2.exited = none → SrcSem.mainExit s = []
   /-- ... and main's source thread id is its own. -/
-  tid0 : ∀ w tm sm t0 s0, Q.PT0 w tm sm t0 s0 → s0.tidLbl = some (WakeT1.mainTidLbl 2)
+  tid0 : ∀ w tm sm t0 s0, Q.PT0 w tm sm t0 s0 → s0.tidLbl = some (WakeT1.mainTidLbl lbs)
 
 /-! ## Wake's facts at `relW` -/
 
@@ -110,9 +113,9 @@ store phase's further facts (`WStoreX`) and `NoWrite`. `sysOk` is
 `WStoreX.noAbW`); `pass`, `wide`, `noSite`, `sysExec`, `ownCov`, `ownDisj`
 are `WCompatH`'s at depth `0`. -/
 theorem wcompat_relW {Q : WakeRel} {D : WSideH Q.ι} {μ : Marks} {Λ : Scc.Sem.Layout} {arch : WeakMem.Arch}
-    {AbW : isaLSE2.State → Prop} {hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0} {hem : NoWrite D}
-    (hH : WCompatH Q D μ Λ arch AbW) (hX : WStoreX Q D μ Λ AbW) (hkrp : KrpW Q D) :
-    WakeW1.WCompat (relW Q D hcw hem) (wsideW D hcw hem) μ Λ arch where
+    {AbW : isaLSE2.State → Prop} {hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0} {hem : NoWrite lbs D}
+    (hH : WCompatH lbs Q D μ Λ arch AbW) (hX : WStoreX lbs Q D μ Λ AbW) (hkrp : KrpW Q D) :
+    WakeW1.WCompat lbs (relW lbs Q D hcw hem) (wsideW lbs D hcw hem) μ Λ arch where
   pt1 := rfl
   atUnpk := hX.atUnpk
   atTexit := hX.atTexit

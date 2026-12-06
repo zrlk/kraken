@@ -6,7 +6,7 @@
 `RdBuf.boxOkH_cellX0` asks its block-room premise (`ho`) of every allocator call at the memory side, which fails
 at the root for calls of no element (one unit, one header word). Here it is asked of rodata's call only: below
 `rdCN` the call allocates two one-word lanes (`q_rdCN`), three units at the root's arena (`hu`), the header word
-`8` (`Call.OK.off` at header `257`), so `8 + 16 ≤ 48`; the block's room comes from `Call.OK.room`/`cells`.
+`8` (`Call.OK.off` at header `271`), so `8 + 16 ≤ 48`; the block's room comes from `Call.OK.room`/`cells`.
 
 - `q_rdCN`: an allocator call at `rdCN` is rodata's `newBuf` (`Hello1.rdQ_facts`'s twin).
 - `CellX0Q`, `cellX0Q_jpL`: `.sp0`'s `x0` is rodata's call's block, with its room, at `JpL`.
@@ -17,6 +17,8 @@ at the root for calls of no element (one unit, one header word). Here it is aske
 import Spike.Lib.A64HelloMainWcL1W
 import Spike.Lib.A64HelloHrdArena
 import Spike.Lib.A64HelloLevel1I
+
+variable {lbs : Nat}
 
 namespace Spike.Lib.A64.HelloPh.MainWcL1B
 
@@ -75,13 +77,13 @@ def CellX0Q (ms : MemSide isaLSE2) (lab : Label → Int64) (σ : FAS) : Prop :=
 theorem cellX0Q_jpL {R : Region} {ms₀ : MemSide isaLSE2} {lab : Label → Int64} {J0 J1 : FAS → Ctl → Prop}
     {l : WeakMem.AllocLabel} {b w : Nat} {σ : FAS} {c : Ctl} (hJ1 : ∀ σ c, J1 σ c → c = rdCN)
     (hu : ms₀.units 2 τ8 = 3) (h : JpL (R := R) ms₀ lab J0 J1 l b w σ c) : CellX0Q ms₀ lab σ := by
-  obtain ⟨q, σx, σ', c0, ⟨ini, old, -, hx0, hb, hle, -⟩, ⟨⟨σe, hJe, -, -⟩, h257, -⟩,
+  obtain ⟨q, σx, σ', c0, ⟨ini, old, -, hx0, hb, hle, -⟩, ⟨⟨σe, hJe, -, -⟩, h271, -⟩,
     ⟨hc0, -, -, hh, -⟩, rfl⟩ := h
   have hq : q.1.c0 = rdCN := hc0.symm.trans (hJ1 _ _ hJe)
-  have hqh : q.1.h = 257#64 := hh.symm.trans h257
+  have hqh : q.1.h = 271#64 := hh.symm.trans h271
   obtain ⟨-, hτ, -, hn⟩ := q_rdCN q hq
   have hoff := q.2.off
-  rw [hqh, show (Spike.Lib.A64.Alloc.mOf 257#64).toNat = 0 by decide] at hoff
+  rw [hqh, show (Spike.Lib.A64.Alloc.mOf 271#64).toNat = 0 by decide] at hoff
   refine ⟨q, old, hx0.trans hb, hle, ?_⟩
   rw [hn, hτ] at hoff
   rw [hn, hτ, hu]
@@ -148,7 +150,7 @@ set_option hygiene false in
 local notation "RS" => Spike.Lib.A64.Rt.rS0 (Ly)
 
 set_option hygiene false in
-local notation "FR" => Spike.Lib.HelloRdCf.frH c0S.env
+local notation "FR" => Spike.Lib.HelloRdCf.frH (c0S lbs).env
 
 set_option hygiene false in
 local notation "TOP" => Spike.Lib.A64.Flow.Ret0.stacksA (Ly).lab + 0#64 + 16384#64
@@ -157,10 +159,10 @@ set_option hygiene false in
 local notation "TV" => UInt64.ofBitVec (Spike.Lib.A64.Flow.Ret0.pinA (Ly).lab + 0#64 + 8#64)
 
 set_option hygiene false in
-local notation "J'" => rdJH (Ly).lab (JS (Ly) 0#64 c0S)
+local notation "J'" => rdJH (Ly).lab (JS (Ly) 0#64 (c0S lbs))
 
 set_option hygiene false in
-local notation "MSU" => msUH (asm := asm) hpw i0 E rd I ls [FR]
+local notation "MSU" => msUH lbs (asm := asm) hpw i0 E rd I ls [FR]
 
 /-- **`rdPostW_L1`'s `hbuf` at `Level1I`'s choices** (module doc): at every `.sp0` state of `Level1I`'s invariant,
 both buffer words are box cells under `wc_rodata`'s frame condition at the start's `FS`. -/

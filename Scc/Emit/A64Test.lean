@@ -91,7 +91,7 @@ info: 	movz x3, #57072
 	casal x1, x2, [x3]
 	swpal w1, w2, [x3]
 	ldaddal x1, x2, [x3]
-	dmb ish
+	dmb sy
 	b.hs a_label
 	ret
 	svc #0
@@ -203,6 +203,7 @@ def allOpsIR : IR.Program where
           .store .rel .w8 ⟨"m", 1⟩ (r "x"), .store .rel .w16 ⟨"m", 2⟩ (r "x"),
           .store .rel .w32 ⟨"m", 4⟩ (r "x"), .store .rel .w64 ⟨"m", 8⟩ (r "x"),
           .rmw .xchg "z" ⟨"m", 0⟩ (r "x"), .rmw .add "z" ⟨"m", 8⟩ (k 1),
+          .cas "z" ⟨"m", 8⟩ (r "x") (k 1), .cas "z" ⟨"m", 100000⟩ (.imm (UInt64.ofInt (-2))) (.imm (UInt64.ofInt (-3))),
           .fence .ld, .fence .st, .fence .full,
           .comment "calls",
           .call ["p", "q"] "t_callee" [r "a", r "b", r "c", r "d", r "e", k 6],
@@ -326,6 +327,11 @@ def checksIR : IR.Program where
       ([.la "b" "t_buf", .rmw .add "o" ⟨"b", 8⟩ (k 1), .bin .add "got" (r "o") (k 0)],
         k 0x1234567800001100),
       ([.la "b" "t_buf", .rmw .xchg "o" ⟨"b", 8⟩ (k 5), .load .plain .w64 "got" ⟨"b", 8⟩], k 5),
+      -- compare-and-swap: a success writes the new value; a failure returns the old one and
+      -- writes nothing
+      ([.la "b" "t_buf", .cas "o" ⟨"b", 8⟩ (k 5) (k 9), .load .plain .w64 "got" ⟨"b", 8⟩], k 9),
+      ([.la "b" "t_buf", .cas "got" ⟨"b", 8⟩ (k 5) (k 1)], k 9),
+      ([.la "b" "t_buf", .load .plain .w64 "got" ⟨"b", 8⟩], k 9),
       ([.call ["x", "y"] "t_two" [k 1, k 2, k 3, k 4, k 5, k 6], .bin .sub "got" (r "y") (r "x")], k 9),
       ([.call ["x", "y"] "t_tailer" [k 4], .bin .add "got" (r "x") (r "y")], k 8),
       ([.getTp "t", .load .plain .w64 "got" ⟨"t", Tcb.self⟩, .la "u" "scc_tcb0",

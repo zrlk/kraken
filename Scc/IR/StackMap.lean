@@ -80,11 +80,14 @@ empty lists).
 (stack list) and `Func.heapRegs` (heap list) that are live after the call,
 other than the call's results (their slots are written only when the call
 returns), plus every register whose address is taken (`Inst.slotAddr`),
-which may be read through a pointer at any time.  At a prologue check: the
-parameters of those kinds that are live on entry, at their save-area words
+which may be read through a pointer at any time.  At a prologue check: every
+parameter of those kinds, live on entry or not, at their save-area words
 (register parameters) or in place in the caller's outgoing area (stack
 parameters, `16 + 8·j` above the frame record; see `IR.Core`'s calling
-convention).  No other map lists outgoing or incoming argument words: the
+convention).  These are the parameters the function symbol's and the stack
+check's maps list (by signature, `Scc.Cert.Maps` `paramTags`), so the stub
+reloads no parameter that the collector or the grow routine did not see.  No
+other map lists outgoing or incoming argument words: the
 callee copies its stack arguments into its own slots in the prologue, right
 after the check, and they are dead from then on.  They lie above the callee's
 frame record and below the caller's slots, so the move copies them raw with
@@ -136,6 +139,7 @@ def instUses : Inst → List Reg
   | .la _ _ | .getTp _ | .fence _ | .comment _ | .slotAddr _ _ => []
   | .load _ _ _ a => [a.base]
   | .store _ _ a v | .rmw _ _ a v => a.base :: opRegs v
+  | .cas _ a e n => a.base :: opRegs e ++ opRegs n
   | .call _ _ args | .syscall _ _ args _ | .site _ args => args.flatMap opRegs
   | .clone _ s t _ a => opRegs s ++ opRegs t ++ opRegs a
 
@@ -143,7 +147,8 @@ def instUses : Inst → List Reg
 def instDefs : Inst → List Reg
   | .mov d _ | .bin _ d _ _ | .un _ d _ | .ext _ _ d _ | .setc _ d _ _
   | .select _ d _ _ _ _ | .addChk d _ _ | .subSat d _ _ | .la d _ | .getTp d
-  | .load _ _ d _ | .rmw _ d _ _ | .syscall d _ _ _ | .clone d _ _ _ _ | .slotAddr d _ => [d]
+  | .load _ _ d _ | .rmw _ d _ _ | .cas d _ _ _ | .syscall d _ _ _ | .clone d _ _ _ _
+  | .slotAddr d _ => [d]
   | .call ds _ _ => ds
   | .store .. | .fence _ | .comment _ | .site .. => []
 
@@ -237,15 +242,12 @@ def entryLive (f : Func) : List Reg :=
     | [] => []
   live.filter f.params.contains
 
-/-- The map of a function's prologue check: its parameters of a listed kind
-that are live on entry (to be found at their argument save-area words, or
-for stack parameters at their incoming argument words). -/
+/-- The map of a function's prologue check: every parameter of a listed kind,
+live on entry or not (to be found at its argument save-area word, or for a
+stack parameter at its incoming argument word). The stub reloads every
+argument register after its call, so a dead one must be listed too. -/
 def checkMap (f : Func) : Entry :=
-  let live := match f.blocks with
-    | b :: _ => ((liveIns f).find? (·.1 == b.label)).map (·.2) |>.getD []
-    | [] => []
-  let e := entryOf f live
-  { stack := e.stack.filter f.params.contains, heap := e.heap.filter f.params.contains }
+  { stack := f.stackRegs.filter f.params.contains, heap := f.heapRegs.filter f.params.contains }
 
 /-! ## Argument areas
 
@@ -317,6 +319,7 @@ def checkFunc (callee : Sym → Option (List Reg × List Reg)) (f : Func) : Exce
       | .setc .. | .la .. | .getTp _ | .load .. | .fence _ | .comment _ => pure ()
       | .store _ _ _ v => if isS v then err "is stored to memory" else pure ()
       | .rmw _ _ _ v => if isS v then err "is written by a read-modify-write" else pure ()
+      | .cas _ _ _ n => if isS n then err "is written by a compare-and-swap" else pure ()
       | .slotAddr d s =>
           if !S.contains d then throw s!"{f.name}: slotAddr into {d}, which is not in stackRegs"
           else if S.contains s then throw s!"{f.name}: slotAddr of {s}, a stack register"

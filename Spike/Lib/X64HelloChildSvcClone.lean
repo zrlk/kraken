@@ -18,6 +18,8 @@ a premise on `%r12`).
 import Spike.Lib.X64HelloClonePreH
 import Spike.Lib.X64HelloChild
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloPreA
 
 open CoreLang CoreTerm
@@ -33,12 +35,12 @@ variable {Λ : Scc.Sem.Layout} {r0 r1 : Range} {X : State → Prop}
 /-- **The child's `print` data at the clone's words**: main's source at the `spawn` with the slice words
 `[lb, 2, 13]` (`SpawnSrcH`), the buffer word `cst (loc lb)` placed at the buffer address `w'.w0 + w'.w1`'s low half
 `= w'.w0`, the count word `13`, `print`'s count fitting (from `%r12 + 13 < 2^64`) and below `2^63`. -/
-theorem hsvc_clone (h : ClonePreH Λ r0 r1 X lbl t s) {th : Thread isa} (hth : t.1.threads = #[th])
+theorem hsvc_clone (h : ClonePreH lbs Λ r0 r1 X lbl t s) {th : Thread isa} (hth : t.1.threads = #[th])
     (hfit : (th.st.st.1.regs.get64 .r12).toNat + 13 < 2 ^ 64) :
     let w' : Words := ⟨th.st.st.1.regs.get64 .r12, th.st.st.1.regs.get64 .rbx, th.st.st.1.regs.get64 .r13,
       th.st.st.1.regs.get64 .r14, th.st.st.1.regs.get64 .r15, th.st.st.1.regs.get64 .r9⟩
     ∃ lb : WeakMem.AllocLabel, (∃ th0 hd l, s.ths = #[th0] ∧
-        SpawnSrcH l [TermRun.cst (.loc ⟨lb, 0⟩ 0), TermRun.cst (.num 2), TermRun.cst (.num 13)]
+        SpawnSrcH lbs l [TermRun.cst (.loc ⟨lb, 0⟩ 0), TermRun.cst (.num 2), TermRun.cst (.num 13)]
           ⟨th0.term, th0.env, hd⟩) ∧
       w'.w0 + BitVec.setWidth 64 (w'.w1.take 32) = w'.w0 ∧
       (TermRun.cst (.loc ⟨lb, 0⟩ 0)).val = .loc ⟨lb, 0⟩ 0 ∧

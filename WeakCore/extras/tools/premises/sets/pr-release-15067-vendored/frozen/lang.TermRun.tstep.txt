@@ -1,0 +1,359 @@
+CoreLang.Cap.pub : CoreLang.Cap
+CoreLang.Idx : Type
+CoreLang.Idx.lit : Nat → CoreLang.Idx
+CoreLang.Kind : Type
+CoreLang.Mode : Type
+CoreLang.Mode.dev : CoreLang.Mode
+CoreLang.Mode.rgn : CoreLang.Idx → CoreLang.Mode
+CoreLang.Pred : Type
+CoreLang.Pred.ini : CoreLang.Idx → CoreLang.Pred
+CoreLang.Proto : Type
+CoreLang.Ty : Type
+CoreLang.Ty.array : CoreLang.Idx → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.cap : CoreLang.Cap → CoreLang.Idx → CoreLang.Ty
+CoreLang.Ty.loc : CoreLang.Mode → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.ptr : CoreLang.Mode → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.refine : CoreLang.Ty → CoreLang.Pred → CoreLang.Ty
+CoreLang.Ty.substT : Nat → CoreLang.Ty → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.sum : CoreLang.Ty → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.tok : CoreLang.Idx → Option (CoreLang.Proto × CoreLang.Idx) → CoreLang.Ty
+CoreLang.Ty.unit : CoreLang.Ty
+CoreLang.Ty.wf : Nat → Nat → CoreLang.Ty → Bool
+CoreLang.instDecidableEqTy : DecidableEq CoreLang.Ty
+CoreTerm.At : Type
+CoreTerm.Decl : Type
+CoreTerm.Decl.name : CoreTerm.Decl → String
+CoreTerm.Expr : Type
+CoreTerm.Op : Type
+CoreTerm.Op.new : CoreTerm.At → Option CoreLang.Ty → CoreTerm.Op
+CoreTerm.Prog : Type
+CoreTerm.progTgts : CoreTerm.Prog → List CoreLang.Ty
+Promises.TVal : Type
+Promises.TVal.val : Promises.TVal → WeakMem.Val
+Promises.Thread : Type
+Promises.Thread.promises : Promises.Thread → List WeakMem.Ts
+Promises.Thread.regs : Promises.Thread → WeakMem.Reg → Promises.TVal
+Promises.Thread.vs : Promises.Thread → WeakMem.VState
+Promises.stepRmw : Promises.Knobs →
+  WeakMem.Arch →
+    WeakMem.Memory →
+      List WeakMem.Ts →
+        Promises.Thread →
+          WeakMem.Reg →
+            WeakMem.Address →
+              WeakMem.RmwKind → WeakMem.Expr → List WeakMem.Reg → Bool → Bool → List (WeakMem.Memory × Promises.Thread)
+Promises.stepRmwPair : WeakMem.Arch →
+  WeakMem.Memory →
+    List WeakMem.Ts →
+      Promises.Thread →
+        WeakMem.Reg →
+          WeakMem.Reg →
+            WeakMem.Address →
+              WeakMem.Val →
+                WeakMem.Val →
+                  WeakMem.Expr →
+                    WeakMem.Expr →
+                      List WeakMem.Reg → Bool → Bool → List (WeakMem.Memory × List WeakMem.Ts × Promises.Thread)
+TermRun.Acc : Type
+TermRun.Frame : Type
+TermRun.Frame.body : TermRun.Frame → CoreTerm.Expr
+TermRun.Frame.env : TermRun.Frame → TermRun.Env
+TermRun.Frame.ty : TermRun.Frame → CoreLang.Ty
+TermRun.Frame.x : TermRun.Frame → String
+TermRun.Frame.σs : TermRun.Frame → List CoreLang.Ty
+TermRun.G : Type
+TermRun.G.arch : TermRun.G → WeakMem.Arch
+TermRun.G.k : TermRun.G → Promises.Knobs
+TermRun.G.p : TermRun.G → CoreTerm.Prog
+TermRun.St : Type
+TermRun.St.mem : TermRun.St → WeakMem.Memory
+TermRun.St.nalloc : TermRun.St → Nat
+TermRun.St.pairs : TermRun.St → List WeakMem.Ts
+TermRun.St.undefs : TermRun.St → Nat
+TermRun.TTh : Type
+TermRun.TTh.env : TermRun.TTh → TermRun.Env
+TermRun.TTh.nalloc : TermRun.TTh → Nat
+TermRun.TTh.permit : TermRun.TTh → Option WeakMem.Ts
+TermRun.TTh.promises : TermRun.TTh → List WeakMem.Ts
+TermRun.TTh.stack : TermRun.TTh → List TermRun.Frame
+TermRun.TTh.term : TermRun.TTh → CoreTerm.Expr
+TermRun.TTh.tidLbl : TermRun.TTh → Option WeakMem.AllocLabel
+TermRun.TTh.tys : TermRun.TTh → List (WeakMem.AllocLabel × CoreLang.Ty × Bool)
+TermRun.TTh.undefs : TermRun.TTh → Nat
+TermRun.TTh.vs : TermRun.TTh → WeakMem.VState
+TermRun.TTh.σs : TermRun.TTh → List CoreLang.Ty
+TermRun.Word : Type
+TermRun.accs : CoreLang.Ty → Option (List TermRun.Acc)
+TermRun.addrOf : TermRun.Word → Option WeakMem.Address
+TermRun.armsOf : CoreLang.Ty → List CoreLang.Ty
+TermRun.callFrame : TermRun.G → TermRun.TTh → String → List CoreLang.Ty → String → CoreTerm.Expr → Option TermRun.Frame
+TermRun.close : List CoreLang.Ty → CoreLang.Ty → CoreLang.Ty
+TermRun.countUndef : List TermRun.Word → Nat
+TermRun.dataE : WeakMem.Reg → TermRun.Word → WeakMem.Expr
+TermRun.enter : TermRun.G → TermRun.TTh → String → List CoreLang.Ty → CoreTerm.At → Option TermRun.TTh
+TermRun.evalAt : TermRun.Env → CoreTerm.At → Option (CoreLang.Ty × List TermRun.Word)
+TermRun.evalOp : TermRun.G →
+  TermRun.Env → List CoreLang.Ty → TermRun.St → CoreTerm.Op → List (TermRun.St × CoreLang.Ty × List TermRun.Word)
+TermRun.fenceS : TermRun.St → WeakMem.Fence → TermRun.St
+TermRun.injM : TermRun.G → TermRun.St → CoreLang.Ty → Nat → List TermRun.Word → List (TermRun.St × List TermRun.Word)
+TermRun.mth : TermRun.St → TermRun.Word → TermRun.Word → TermRun.Word → Promises.Thread
+TermRun.nWords : List TermRun.Acc → Nat
+TermRun.ol : {α : Type} → Option α → List α
+TermRun.projM : TermRun.G → TermRun.St → CoreLang.Ty → List TermRun.Word → List (TermRun.St × Nat × List TermRun.Word)
+TermRun.retOf : CoreLang.Ty → CoreLang.Ty → CoreLang.Ty
+TermRun.stOf : WeakMem.Memory → List WeakMem.Ts → TermRun.TTh → TermRun.St
+TermRun.tstep : TermRun.G → WeakMem.Memory → List WeakMem.Ts → TermRun.TTh → List (WeakMem.Memory × List WeakMem.Ts × TermRun.TTh)
+  := fun g mem pairs th =>
+  have s := TermRun.stOf mem pairs th;
+  have same := fun th' => [(mem, pairs, th')];
+  have bind := fun x t ws e =>
+    { term := e, env := (x, t, ws) :: th.env, σs := th.σs, stack := th.stack, vs := th.vs, promises := th.promises,
+      nalloc := th.nalloc, undefs := th.undefs, tidLbl := th.tidLbl, permit := th.permit, tys := th.tys };
+  match th.term with
+  | CoreTerm.Expr.let_ x (CoreTerm.Op.call f is a ts) e =>
+    TermRun.ol
+      (Option.map (fun th' => (mem, pairs, th'))
+        ((TermRun.callFrame g th f ts x e).bind fun fr =>
+          TermRun.enter g
+            { term := th.term, env := th.env, σs := th.σs, stack := fr :: th.stack, vs := th.vs,
+              promises := th.promises, nalloc := th.nalloc, undefs := th.undefs, tidLbl := th.tidLbl,
+              permit := th.permit, tys := th.tys }
+            f ts a))
+  | CoreTerm.Expr.let_ x (CoreTerm.Op.callc f a) e =>
+    match TermRun.evalAt th.env f with
+    | some (tf, [w]) =>
+      match w.val with
+      | WeakMem.Val.loc ca tag =>
+        match g.p[ca.label]? with
+        | some d =>
+          TermRun.ol
+            (Option.map (fun th' => (mem, pairs, th'))
+              ((TermRun.callFrame g th d.name [] x e).bind fun fr =>
+                TermRun.enter g
+                  { term := th.term, env := th.env, σs := th.σs,
+                    stack :=
+                      { x := fr.x, body := fr.body, env := fr.env, σs := fr.σs, ty := TermRun.retOf tf fr.ty } ::
+                        th.stack,
+                    vs := th.vs, promises := th.promises, nalloc := th.nalloc, undefs := th.undefs, tidLbl := th.tidLbl,
+                    permit := th.permit, tys := th.tys }
+                  d.name [] a))
+        | none => []
+      | x => []
+    | x => []
+  | CoreTerm.Expr.let_ x (CoreTerm.Op.new a T) e =>
+    List.map
+      (fun x_1 =>
+        match x_1 with
+        | (s', t, ws) =>
+          have th' := TermRun.withS (bind x t ws e) s';
+          (s'.mem, s'.pairs,
+            match T, List.map (fun x => x.val) ws with
+            | some T, [WeakMem.Val.loc l tag] =>
+              have u := TermRun.close th.σs T;
+              { term := th'.term, env := th'.env, σs := th'.σs, stack := th'.stack, vs := th'.vs,
+                promises := th'.promises, nalloc := th'.nalloc, undefs := th'.undefs, tidLbl := th'.tidLbl,
+                permit := th'.permit,
+                tys := th.tys ++ [(l.label, u, CoreLang.Ty.wf 0 0 u && (CoreTerm.progTgts g.p).contains u)] }
+            | x, x_2 => th'))
+      (TermRun.evalOp g th.env th.σs s (CoreTerm.Op.new a T))
+  | CoreTerm.Expr.let_ x op e =>
+    List.map
+      (fun x_1 =>
+        match x_1 with
+        | (s', t, ws) => (s'.mem, s'.pairs, TermRun.withS (bind x t ws e) s'))
+      (TermRun.evalOp g th.env th.σs s op)
+  | CoreTerm.Expr.split a x y e =>
+    match TermRun.evalAt th.env a with
+    | some (u.prod w, ws) =>
+      match TermRun.accs u with
+      | some us =>
+        have n := TermRun.nWords us;
+        same
+          { term := e, env := (y, w, List.drop n ws) :: (x, u, List.take n ws) :: th.env, σs := th.σs,
+            stack := th.stack, vs := th.vs, promises := th.promises, nalloc := th.nalloc, undefs := th.undefs,
+            tidLbl := th.tidLbl, permit := th.permit, tys := th.tys }
+      | none => []
+    | x => []
+  | CoreTerm.Expr.unpack a i x e =>
+    match TermRun.evalAt th.env a with
+    | some (b.iex, ws) => same (bind x b ws e)
+    | x => []
+  | CoreTerm.Expr.unpackT a α x e =>
+    match TermRun.evalAt th.env a with
+    | some (CoreLang.Ty.tex κ b, ws) =>
+      same
+        { term := e, env := (x, CoreLang.Ty.substT 0 CoreLang.Ty.unit b, ws) :: th.env, σs := CoreLang.Ty.unit :: th.σs,
+          stack := th.stack, vs := th.vs, promises := th.promises, nalloc := th.nalloc, undefs := th.undefs,
+          tidLbl := th.tidLbl, permit := th.permit, tys := th.tys }
+    | x => []
+  | CoreTerm.Expr.region a r pn tn e =>
+    have s' := TermRun.fenceS s WeakMem.Fence.st;
+    have fenced := fun th' => [(s'.mem, s'.pairs, TermRun.withS th' s')];
+    match TermRun.evalAt th.env a with
+    | some (CoreLang.Ty.ptr μ u, ws) =>
+      fenced
+        { term := e,
+          env :=
+            (tn, CoreLang.Ty.tok (CoreLang.Idx.lit 0) none, []) ::
+              (pn, CoreLang.Ty.ptr (CoreLang.Mode.rgn (CoreLang.Idx.lit 0)) u, ws) :: th.env,
+          σs := th.σs, stack := th.stack, vs := th.vs, promises := th.promises, nalloc := th.nalloc,
+          undefs := th.undefs, tidLbl := th.tidLbl, permit := th.permit, tys := th.tys }
+    | some ((CoreLang.Ty.loc μ u).refine ψ, ws) =>
+      fenced
+        { term := e,
+          env :=
+            (tn, CoreLang.Ty.tok (CoreLang.Idx.lit 0) none, []) ::
+              (pn, (CoreLang.Ty.loc (CoreLang.Mode.rgn (CoreLang.Idx.lit 0)) u).refine ψ, ws) :: th.env,
+          σs := th.σs, stack := th.stack, vs := th.vs, promises := th.promises, nalloc := th.nalloc,
+          undefs := th.undefs, tidLbl := th.tidLbl, permit := th.permit, tys := th.tys }
+    | x => []
+  | CoreTerm.Expr.openPub a r pn cn e =>
+    match TermRun.evalAt th.env a with
+    | some (CoreLang.Ty.ptr μ u, ws) =>
+      same
+        { term := e,
+          env :=
+            (cn, CoreLang.Ty.cap CoreLang.Cap.pub (CoreLang.Idx.lit 0), []) ::
+              (pn, CoreLang.Ty.ptr (CoreLang.Mode.rgn (CoreLang.Idx.lit 0)) u, ws) :: th.env,
+          σs := th.σs, stack := th.stack, vs := th.vs, promises := th.promises, nalloc := th.nalloc,
+          undefs := th.undefs, tidLbl := th.tidLbl, permit := th.permit, tys := th.tys }
+    | x => []
+  | CoreTerm.Expr.case a x e₁ y e₂ =>
+    match TermRun.evalAt th.env a with
+    | some (t@h:(u.sum w), ws) =>
+      List.flatMap
+        (fun x_1 =>
+          match x_1 with
+          | (s1, j, p) =>
+            have n := (TermRun.armsOf u).length;
+            match if j < n then (u, j, x, e₁) else (w, j - n, y, e₂) with
+            | (ty, j', x', e') =>
+              List.map
+                (fun x =>
+                  match x with
+                  | (s2, q) => (s2.mem, s2.pairs, TermRun.withS (bind x' ty q e') s2))
+                (TermRun.injM g s1 ty j' p))
+        (TermRun.projM g s t ws)
+    | x => []
+  | CoreTerm.Expr.ifnull a e₁ y e₂ =>
+    match TermRun.evalAt th.env a with
+    | some (CoreLang.Ty.ptrOpt μ u, [w]) =>
+      match w.val with
+      | WeakMem.Val.null =>
+        same
+          { term := e₁, env := th.env, σs := th.σs, stack := th.stack, vs := th.vs, promises := th.promises,
+            nalloc := th.nalloc, undefs := th.undefs, tidLbl := th.tidLbl, permit := th.permit, tys := th.tys }
+      | WeakMem.Val.loc a tag =>
+        match μ, u with
+        | CoreLang.Mode.dev, CoreLang.Ty.array n τ =>
+          same
+            (bind y ((CoreLang.Ty.loc CoreLang.Mode.dev (CoreLang.Ty.array n τ)).refine (CoreLang.Pred.ini n)) [w] e₂)
+        | x, x_1 => same (bind y (CoreLang.Ty.ptr μ u) [w] e₂)
+      | x => []
+    | x => []
+  | CoreTerm.Expr.parity a k ev od =>
+    match TermRun.evalAt th.env a with
+    | some (fst, [w]) =>
+      match w.val with
+      | WeakMem.Val.num n =>
+        same
+          { term := if (n % 2 == 0) = true then ev else od, env := th.env, σs := th.σs, stack := th.stack, vs := th.vs,
+            promises := th.promises, nalloc := th.nalloc, undefs := th.undefs, tidLbl := th.tidLbl, permit := th.permit,
+            tys := th.tys }
+      | x => []
+    | x => []
+  | CoreTerm.Expr.iflt a b x lt ge =>
+    match TermRun.evalAt th.env a, TermRun.evalAt th.env b with
+    | some (t, [w]), some (fst, [y]) =>
+      match w.val, y.val with
+      | WeakMem.Val.num n, WeakMem.Val.num m =>
+        same
+          { term := if n < m then lt else ge, env := (x, t, [w]) :: th.env, σs := th.σs, stack := th.stack, vs := th.vs,
+            promises := th.promises, nalloc := th.nalloc, undefs := th.undefs, tidLbl := th.tidLbl, permit := th.permit,
+            tys := th.tys }
+      | x, x_1 => []
+    | x, x_1 => []
+  | CoreTerm.Expr.ifeq a b yes no =>
+    match TermRun.evalAt th.env a, TermRun.evalAt th.env b with
+    | some (fst, [x]), some (fst_1, [y]) =>
+      match x.val, y.val with
+      | WeakMem.Val.num n, WeakMem.Val.num m =>
+        same
+          { term := if (n == m) = true then yes else no, env := th.env, σs := th.σs, stack := th.stack, vs := th.vs,
+            promises := th.promises, nalloc := th.nalloc, undefs := th.undefs, tidLbl := th.tidLbl, permit := th.permit,
+            tys := th.tys }
+      | WeakMem.Val.loc a tag, WeakMem.Val.loc b tag_1 =>
+        same
+          { term := if (a.label == b.label) = true then yes else no, env := th.env, σs := th.σs, stack := th.stack,
+            vs := th.vs, promises := th.promises, nalloc := th.nalloc, undefs := th.undefs, tidLbl := th.tidLbl,
+            permit := th.permit, tys := th.tys }
+      | x, x_1 => []
+    | x, x_1 => []
+  | CoreTerm.Expr.cas acq rel w e v t ok fail =>
+    match TermRun.evalAt th.env w, TermRun.evalAt th.env e, TermRun.evalAt th.env v with
+    | some (fst, [pw]), some (fst_1, [ew]), some (fst_2, [nw]) =>
+      match TermRun.addrOf pw with
+      | some b =>
+        List.map
+          (fun x =>
+            match x with
+            | (mem', th') =>
+              have rd := th'.regs 1;
+              have s' :=
+                { mem := mem', pairs := s.pairs, vs := th'.vs, promises := th'.promises, nalloc := s.nalloc,
+                  undefs := s.undefs + TermRun.countUndef [rd] };
+              have next :=
+                if (rd.val == ew.val) = true then bind t CoreLang.Ty.unit [] ok
+                else
+                  { term := fail, env := th.env, σs := th.σs, stack := th.stack, vs := th.vs, promises := th.promises,
+                    nalloc := th.nalloc, undefs := th.undefs, tidLbl := th.tidLbl, permit := th.permit, tys := th.tys };
+              (mem', pairs, TermRun.withS next s'))
+          (Promises.stepRmw g.k g.arch mem pairs (TermRun.mth s pw nw nw) 1 b (WeakMem.RmwKind.cas ew.val)
+            (TermRun.dataE 1 nw) [0] acq rel)
+      | none => []
+    | x, x_1, x_2 => []
+  | CoreTerm.Expr.casp acq rel w e0 e1 v0 v1 t ok fail =>
+    match TermRun.evalAt th.env w, TermRun.evalAt th.env e0, TermRun.evalAt th.env e1, TermRun.evalAt th.env v0,
+      TermRun.evalAt th.env v1 with
+    | some (fst, [pw]), some (fst_1, [x0]), some (fst_2, [x1]), some (fst_3, [n0]), some (fst_4, [n1]) =>
+      match TermRun.addrOf pw with
+      | some b =>
+        List.map
+          (fun x =>
+            match x with
+            | (mem', pairs', th') =>
+              have r0 := th'.regs 1;
+              have r1 := th'.regs 2;
+              have s' :=
+                { mem := mem', pairs := s.pairs, vs := th'.vs, promises := th'.promises, nalloc := s.nalloc,
+                  undefs := s.undefs + TermRun.countUndef [r0, r1] };
+              have next :=
+                if (r0.val == x0.val && r1.val == x1.val) = true then bind t CoreLang.Ty.unit [] ok
+                else
+                  { term := fail, env := th.env, σs := th.σs, stack := th.stack, vs := th.vs, promises := th.promises,
+                    nalloc := th.nalloc, undefs := th.undefs, tidLbl := th.tidLbl, permit := th.permit, tys := th.tys };
+              (mem', pairs', TermRun.withS next s'))
+          (Promises.stepRmwPair g.arch mem pairs (TermRun.mth s pw n0 n1) 1 2 b x0.val x1.val (TermRun.dataE 1 n0)
+            (TermRun.dataE 2 n1) [0] acq rel)
+      | none => []
+    | x, x_1, x_2, x_3, x_4 => []
+  | CoreTerm.Expr.ret a =>
+    match th.stack, TermRun.evalAt th.env a with
+    | f :: rest, some (fst, ws) =>
+      same
+        { term := f.body, env := (f.x, f.ty, ws) :: f.env, σs := f.σs, stack := rest, vs := th.vs,
+          promises := th.promises, nalloc := th.nalloc, undefs := th.undefs, tidLbl := th.tidLbl, permit := th.permit,
+          tys := th.tys }
+    | x, x_1 => []
+  | CoreTerm.Expr.tail f is a ts => TermRun.ol (Option.map (fun th' => (mem, pairs, th')) (TermRun.enter g th f ts a))
+TermRun.withS : TermRun.TTh → TermRun.St → TermRun.TTh
+WeakMem.Address : Type
+WeakMem.Address.label : WeakMem.Address → WeakMem.AllocLabel
+WeakMem.AllocLabel : Type
+WeakMem.Fence.st : WeakMem.Fence
+WeakMem.Memory : Type
+WeakMem.Reg : Type
+WeakMem.RmwKind.cas : WeakMem.Val → WeakMem.RmwKind
+WeakMem.Ts : Type
+WeakMem.Val : Type
+WeakMem.instDecidableEqVal : DecidableEq WeakMem.Val

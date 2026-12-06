@@ -11,9 +11,10 @@ the `.kl` runner's declarations of a typed header) a thread's tree is its
 a declared footprint, or at an undeclared address, is unchanged; a mixed-size
 access is a fault. One exception: a **pair** effect (`sync_load_pair` /
 `sync_store_pair`, from `LDXP`/`STXP` with both halves shared) is *one*
-`2w`-byte access when the pair is a declared `2w`-byte location
-(`pairIsOneLoc ds addr w`) and two `w`-byte accesses otherwise; with `ds = {}`
-it is always two. So the node-by-node agreement needs the side condition
+`2w`-byte access when the pair is a declared `2w`-byte location, or (with
+`Decls.pairUndeclOne`) an `X` pair at an undeclared 16-aligned granule no
+declaration touches (`pairIsOneLoc ds addr w`), and two `w`-byte accesses
+otherwise; with `ds = {}` it is always two. So the node-by-node agreement needs the side condition
 that no pair node of the effect tree merges under `ds`:
 
 - `Effects.NoPairMerge ds eff`: every `sync_load_pair`/`sync_store_pair`

@@ -1,0 +1,13 @@
+CoreLang.Arms : Type
+CoreLang.Arms.maxW : CoreLang.Arms → Option Nat
+CoreLang.Arms.slots : CoreLang.Arms → Nat
+CoreLang.Arms.tier : CoreLang.Arms → CoreLang.Tier
+  := fun a =>
+  if a.wide = 0 ∧ a.slots ≤ CoreLang.tagSlots then CoreLang.Tier.niche
+  else if Option.any (fun x => decide (x ≤ 1)) a.maxW = true then CoreLang.Tier.wide else CoreLang.Tier.boxed
+CoreLang.Arms.wide : CoreLang.Arms → Nat
+CoreLang.Tier : Type
+CoreLang.Tier.boxed : CoreLang.Tier
+CoreLang.Tier.niche : CoreLang.Tier
+CoreLang.Tier.wide : CoreLang.Tier
+CoreLang.tagSlots : Nat

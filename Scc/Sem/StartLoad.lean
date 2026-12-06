@@ -23,9 +23,9 @@ namespace Scc.Sem
 
 open Kraken Kraken.Promising
 
-/-- **Nothing is live at the source start**: its thread's only variable is
+/-- **Nothing is live at the source start** (at every label base): its thread's only variable is
 the unit argument, which has no word, and its memory is empty. -/
-theorem not_live_start {cap : Nat} {l : WeakMem.AllocLabel} : ¬ Live (SrcStart.start cap) l := by
+theorem not_live_start {b : Nat} {l : WeakMem.AllocLabel} : ¬ Live (SrcStart.start b) l := by
   intro hl
   induction hl with
   | root hr =>

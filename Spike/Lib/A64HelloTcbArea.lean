@@ -27,6 +27,8 @@ import Spike.Lib.WakeChildXI
 import Spike.Lib.A64HelloWcSp3
 import Spike.Lib.A64HelloHMid
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloTcbArea
 
 open Kraken Kraken.Promising Kraken.Promising.AArch64
@@ -95,12 +97,12 @@ theorem pin3_unplaced {lbl : WeakMem.AllocLabel → Option Nat} {lsize : WeakMem
   omega
 
 /-- **A word of `[pinA, pinA + 208)` at `msH`**: runtime, mapped for a write and for a read. -/
-theorem pin3_word (G : ιH hp i → Loc → Val → Prop) (w : ιH hp i) {ts : Nat → Option Nat} {tm : Memory}
+theorem pin3_word (G : ιH lbs hp i → Loc → Val → Prop) (w : ιH lbs hp i) {ts : Nat → Option Nat} {tm : Memory}
     {sm : WeakMem.Memory} {tp tq sp : List Nat}
-    (hm : MemRelP (LH hp i).Λ (SRH hp i w).lbl (SRH hp i w).lsize ts tm sm tp tq sp) {c : Nat} (hc1 : c + 8 ≤ 208) :
-    (msH (LH hp i) G (SRH hp i) w).rt ((LH hp i).pinA + BitVec.ofNat 64 c).toNat ∧
-      (msH (LH hp i) G (SRH hp i) w).mp ⟨(LH hp i).pinA + BitVec.ofNat 64 c, 8⟩ true ∧
-      (msH (LH hp i) G (SRH hp i) w).mp ⟨(LH hp i).pinA + BitVec.ofNat 64 c, 8⟩ false := by
+    (hm : MemRelP (LH hp i).Λ (SRH lbs hp i w).lbl (SRH lbs hp i w).lsize ts tm sm tp tq sp) {c : Nat} (hc1 : c + 8 ≤ 208) :
+    (msH (LH hp i) G (SRH lbs hp i) w).rt ((LH hp i).pinA + BitVec.ofNat 64 c).toNat ∧
+      (msH (LH hp i) G (SRH lbs hp i) w).mp ⟨(LH hp i).pinA + BitVec.ofNat 64 c, 8⟩ true ∧
+      (msH (LH hp i) G (SRH lbs hp i) w).mp ⟨(LH hp i).pinA + BitVec.ofNat 64 c, 8⟩ false := by
   have ht := pin3_toNat hp i (c := c) (by omega)
   have hin : ∀ j < 8, (LH hp i).Λ.pinned.contains (((LH hp i).pinA + BitVec.ofNat 64 c).toNat + j) :=
     fun j hj => pin3_contains hp i hpin3 (by omega) (by omega)
@@ -115,8 +117,8 @@ theorem pin3_word (G : ιH hp i → Loc → Val → Prop) (w : ιH hp i) {ts : N
       ⟨l, b, hl, hx⟩
 
 /-- **The flag is not the second limit word**: `GhOK` places it (in the heap or `.data`). -/
-theorem cT_ne_lim2H (w : ιH hp i) {ts : Nat → Option Nat} {tm : Memory} {sm : WeakMem.Memory} {tp tq sp : List Nat}
-    (hm : MemRelP (LH hp i).Λ (SRH hp i w).lbl (SRH hp i w).lsize ts tm sm tp tq sp) :
+theorem cT_ne_lim2H (w : ιH lbs hp i) {ts : Nat → Option Nat} {tm : Memory} {sm : WeakMem.Memory} {tp tq sp : List Nat}
+    (hm : MemRelP (LH hp i).Λ (SRH lbs hp i w).lbl (SRH lbs hp i w).lsize ts tm sm tp tq sp) :
     (⟨lim2AH (LH hp i), 8⟩ : Loc) ≠ w.1.cT := by
   obtain ⟨-, -, -, ⟨b, hl, ho, hT⟩, -⟩ := w.2.1
   intro he
@@ -145,11 +147,11 @@ theorem cT_ne_lim2H (w : ιH hp i) {ts : Nat → Option Nat} {tm : Memory} {sm :
 `scc_rt_alloc_tcb` (`tcb2QH g c0`), given `hpin3`, the second limit word's initial value `0` (`hinit2`) and a
 memory relation at the record's placement (`hm`). -/
 theorem tcbArea_H (hinit2 : (m0Of (LH hp i).Λ o.prog o.secs).initVal ⟨lim2AH (LH hp i), 8⟩ = 0)
-    (w : ιH hp i) {ts : Nat → Option Nat} {tm : Memory} {sm : WeakMem.Memory} {tp tq sp : List Nat}
-    (hm : MemRelP (LH hp i).Λ (SRH hp i w).lbl (SRH hp i w).lsize ts tm sm tp tq sp)
+    (w : ιH lbs hp i) {ts : Nat → Option Nat} {tm : Memory} {sm : WeakMem.Memory} {tp tq sp : List Nat}
+    (hm : MemRelP (LH hp i).Λ (SRH lbs hp i w).lbl (SRH lbs hp i w).lsize ts tm sm tp tq sp)
     (g : Spike.Lib.A64.Flow.Ret0.AllocTcb.G) (c0 : Ctl) :
-    TcbArea (msH (LH hp i) (GH hp i (G0H hp i)) (SRH hp i) w) (LH hp i).lab (tcb2QH g c0) := by
-  have hW := fun c (h1 : c + 8 ≤ 208) => pin3_word hp i hpin3 (GH hp i (G0H hp i)) w hm h1
+    TcbArea (msH (LH hp i) (GH lbs hp i (G0H lbs hp i)) (SRH lbs hp i) w) (LH hp i).lab (tcb2QH g c0) := by
+  have hW := fun c (h1 : c + 8 ≤ 208) => pin3_word hp i hpin3 (GH lbs hp i (G0H lbs hp i)) w hm h1
   have hT : tcbOf (LH hp i).lab (tcb2QH g c0) = (LH hp i).pinA + 144#64 := by
     rw [tcb2QH_tcbOf]; show Spike.Lib.A64.Flow.Ret0.pinA (LH hp i).lab + 144#64 = _; rw [(LH hp i).lab_pin]
   have hH : hdrA (LH hp i).lab (tcb2QH g c0) = (LH hp i).pinA + 136#64 := by
@@ -159,7 +161,7 @@ theorem tcbArea_H (hinit2 : (m0Of (LH hp i).Λ o.prog o.secs).initVal ⟨lim2AH 
     intro c; rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add]
   have hstk : Spike.Lib.A64.Flow.Ret0.stacksA (LH hp i).lab = (LH hp i).stacksA := (LH hp i).lab_stacks
   have hG : ∀ c : Nat, BitVec.ofNat 64 c ≠ 16#64 → BitVec.ofNat 64 c ≠ 152#64 → ∀ v,
-      (msH (LH hp i) (GH hp i (G0H hp i)) (SRH hp i) w).G ⟨(LH hp i).pinA + BitVec.ofNat 64 c, 8⟩ v :=
+      (msH (LH hp i) (GH lbs hp i (G0H lbs hp i)) (SRH lbs hp i) w).G ⟨(LH hp i).pinA + BitVec.ofNat 64 c, 8⟩ v :=
     fun c h16 h152 v => .inr (gOf2H_ne (pin_ne h16) (pin_ne2H h152) v)
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro a ha
@@ -201,10 +203,10 @@ theorem tcbArea_H (hinit2 : (m0Of (LH hp i).Λ o.prog o.secs).initVal ⟨lim2AH 
 `hsub1`; the pool disjoint from `pinned`), and the frames' room at `r1Of` (`room_r1Of`). -/
 theorem tlsTcb_H (hinit2 : (m0Of (LH hp i).Λ o.prog o.secs).initVal ⟨lim2AH (LH hp i), 8⟩ = 0)
     (hsub1 : (r1Of (LH hp i).lab).Sub (LH hp i).Λ.stackPool)
-    (w : ιH hp i) {ts : Nat → Option Nat} {tm : Memory} {sm : WeakMem.Memory} {tp tq sp : List Nat}
-    (hm : MemRelP (LH hp i).Λ (SRH hp i w).lbl (SRH hp i w).lsize ts tm sm tp tq sp)
+    (w : ιH lbs hp i) {ts : Nat → Option Nat} {tm : Memory} {sm : WeakMem.Memory} {tp tq sp : List Nat}
+    (hm : MemRelP (LH hp i).Λ (SRH lbs hp i w).lbl (SRH lbs hp i w).lsize ts tm sm tp tq sp)
     (g : Spike.Lib.A64.Flow.Ret0.AllocTcb.G) (c0 : Ctl) {tls : Nat} (htls : tls = (tH (LH hp i).lab).toNat) :
-    TlsTcb (msH (LH hp i) (GH hp i (G0H hp i)) (SRH hp i) w) (LH hp i).lab (tcb2QH g c0) tls (r1Of (LH hp i).lab) := by
+    TlsTcb (msH (LH hp i) (GH lbs hp i (G0H lbs hp i)) (SRH lbs hp i) w) (LH hp i).lab (tcb2QH g c0) tls (r1Of (LH hp i).lab) := by
   have hT : tH (LH hp i).lab = (LH hp i).pinA + BitVec.ofNat 64 144 := by
     show Spike.Lib.A64.Flow.Ret0.pinA (LH hp i).lab + 144#64 = _; rw [(LH hp i).lab_pin]
   have ht : tls = (LH hp i).pinA.toNat + 144 := by rw [htls, hT, pin3_toNat hp i (by decide)]
@@ -246,7 +248,7 @@ theorem x3_of_cloneMidH {L : RuntimeLayout} {F0 : MachineData → Prop}
     {G : Spike.Lib.Region → (MachineData → Prop) → (Spike.Lib.A64.Flow.AS → Ctl → Prop) → UInt64 → Prop}
     {W : Spike.Lib.FragS isaLSE2} {Wc : Spike.Lib.Frag isaLSE2} {l : WeakMem.AllocLabel} {b : Nat}
     {ws : List TermRun.Word} {n : Nat} {s : State} {c : Ctl} {fs : List TermRun.Frame}
-    (h : Spike.Lib.HelloHMid.CloneMidH L F0 G W Wc l b ws n s c fs) :
+    (h : Spike.Lib.HelloHMid.CloneMidH lbs L F0 G W Wc l b ws n s c fs) :
     (s.st.1.regs.getXReg .X3).toBitVec = tH L.lab := by
   obtain ⟨-, -, -, R, F, J1, t, sl, me, cA, fr, -, -, -, -, -, hA, -⟩ := h
   exact x3_of_wcNSH hA

@@ -86,12 +86,12 @@ theorem res_move {Eg Eg2 : GEnv} {S S2 : AllocLabel → Prop} {j : Nat} {V : Ts}
       (fun _ _ h => h) (fun _ => Nat.le_refl _) (fun _ _ h => h) (fun l hl => Or.inr (hS l hl))
       (fun _ _ h => h) (LocAbove_bumpS V res) h1 (fun _ => Nat.le_refl _)
   exact VR_transferS R0 (Cut Eg 0 (fun _ => False)) (Cut Eg2 j S2) _ _ _ hn (fun _ _ _ h => h) (fun _ _ _ h => h)
-    rfl hI.prog hI.sto hI.ini hI.rini hI.pfr (fun _ h => (h : False).elim) hI.box h2
+    rfl hI.prog hI.sto hI.ini hI.rini hI.pfr (fun _ h => (h : False).elim) hI.box hI.devOf h2
 
 theorem inclS_Eg0 {p : Prog} {Eg2 : GEnv} {j : Nat} {S2 : AllocLabel → Prop} (hp : Eg2.prog = p) :
     InclS (Cut (TermInit.Eg0 p) 0 TermInit.S0) (Cut Eg2 j S2) :=
   ⟨hp.symm, (fun l c _ hc _ => by rw [TermInit.cut_sto] at hc; cases hc), (fun _ => Nat.zero_le _),
-    (fun _ _ h => by cases h), (fun _ _ h => by cases h), (fun _ => Nat.zero_le _)⟩
+    (fun _ _ h => by cases h), (fun _ _ h => by cases h), (fun _ => Nat.zero_le _), DevSub.of_nDev rfl (fun _ _ h => by cases h) (Or.inl fun _ => rfl)⟩
 
 /-- Constants, bumped, at any cut. -/
 theorem const_move {p : Prog} {Eg2 : GEnv} {j : Nat} {S2 : AllocLabel → Prop} {V : Ts} {t : Ty}
@@ -102,7 +102,7 @@ theorem const_move {p : Prog} {Eg2 : GEnv} {j : Nat} {S2 : AllocLabel → Prop} 
   have hv := VRR_VR t hRL h.1
   have hI := inclS_Eg0 (j := j) (S2 := S2) hp
   have h2 := VR_transferS t (Cut (TermInit.Eg0 p) 0 TermInit.S0) (Cut Eg2 j S2) _ _ _ hn (fun _ _ _ h => h)
-    (fun _ _ _ h => h) rfl hI.prog hI.sto hI.ini hI.rini hI.pfr (fun _ h => (h : False).elim) hI.box hv
+    (fun _ _ _ h => h) rfl hI.prog hI.sto hI.ini hI.rini hI.pfr (fun _ h => (h : False).elim) hI.box hI.devOf hv
   exact ⟨VR_up _ _ _ _ (WLe_bumpS V _) h2, Lay_bumpS V h.2⟩
 
 /-- **A kid's argument** is a resource-free laid-out value of its type at any cut containing the setup's

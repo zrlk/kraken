@@ -217,6 +217,8 @@ private theorem allMono_vecD {σ : Type} {P P' : σ → Prop} (hP : ∀ s, P s �
   | .store _ _ _ _ _, h => fun b => allMono_vecD hP (h b)
   | .rmw _ _ _ _ _, h => fun v => allMono_vecD hP (h v)
   | .fence _ _, h => fun u => allMono_vecD hP (h u)
+  | .devRead .., h => fun v => allMono_vecD hP (h v)
+  | .devWrite .., h => fun v => allMono_vecD hP (h v)
 
 /-- **The no-NT invariant, `Arch.tso`** (`noNTInv_of_specQX`). -/
 theorem noNTInv_of_specVecD (sp : Nat → RelPureSpecVecD) :

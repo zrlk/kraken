@@ -1,0 +1,7 @@
+CoreLang.Wd : Type
+TermRun.fmask : CoreLang.Wd → Nat → Nat
+TermRun.fval : Bool → CoreLang.Wd → Nat → Int
+  := fun sg w x =>
+  have m := TermRun.fmask w x;
+  if (sg && decide (2 * m ≥ TermRun.pw2 w)) = true then ↑m - ↑(TermRun.pw2 w) else ↑m
+TermRun.pw2 : CoreLang.Wd → Nat

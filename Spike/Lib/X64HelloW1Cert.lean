@@ -33,6 +33,8 @@ live constants): `ck_ld`, `ck_run`.
 import Spike.Lib.X64HelloW1Anchor
 import Spike.Lib.WorkerSrc
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloW1
 
 open CoreLang CoreTerm TermRun TermExtStep
@@ -232,7 +234,7 @@ reads no memory and keeps the views, so the buffer (`BufV`) is not read:
 the run through the loads and `emit`s is not needed, as no promise is held
 across an `emit` (WeakCore 621ec97a: an extern step needs no promise). -/
 theorem certified_printPh {cw : Word} {s : Cfg} {s1 : TTh} {cS : WeakMem.Address} {t w : Nat}
-    (hN : NoEmit cw s1) (hi : s.ths[1]? = some s1) (hσ : s1.σs = []) (hp : s1.promises = [t])
+    (hN : NoEmit lbs cw s1) (hi : s.ths[1]? = some s1) (hσ : s1.σs = []) (hp : s1.promises = [t])
     (hmt : s.mem[t]? = some ⟨cS, .num 1, w⟩) (hcw : cw.val = .loc cS 0)
     (hmv : Promises.storeMview (wTh s1.vs cw) (dataE 1 one) [0] true ≤ w)
     (hob : Promises.storeOb kn arch (wTh s1.vs cw) cS (dataE 1 one) [0] < t) :

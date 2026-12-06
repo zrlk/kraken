@@ -25,6 +25,8 @@ import Spike.Lib.WakeW1Instr
 import Scc.Sem.FixInv
 import Scc.Cert.Rt.WideA64
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeW1
 
 open CoreLang CoreTerm
@@ -129,7 +131,7 @@ target state with the mirrored promises `tp' ⊆ tp`, the target part of the
 protocol at the new memory (with thread 1's old state for its store point),
 the source worker after a local run from its control to `c'` with
 `Wi w t1'.st c'`. -/
-theorem post_local (hC : WCompat Q D μ Λ arch) (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
+theorem post_local (hC : WCompat lbs Q D μ Λ arch) (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
     (hex : SrcSem.mainExit s = []) {t1' : Thread isaLSE2} {mem' : Memory} {tp' : List Nat} {c' : Ctl}
     (hm : mem' = t.1.mem ∨ ∃ m : Msg, mem' = (t.1.mem.append m).1 ∧ m.tid = 1 ∧ (Q.P w).foot 1 m.loc)
     (hcore : Inv2Core Λ (Q.SR w) (Q.P w) (Q.G w)
@@ -185,11 +187,11 @@ and outside every label; `V` a 64-bit `G` value) appended, or one of the
 worker's promises of it fulfilled; the new thread's bound, cover, owned
 words and no-promise fact at the new memory; the source worker after a
 local run into `Wi`. -/
-theorem post_rtw (hC : WCompat Q D μ Λ arch) (hwf : Λ.WF) (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
+theorem post_rtw (hC : WCompat lbs Q D μ Λ arch) (hwf : Λ.WF) (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
     (hex : SrcSem.mainExit s = []) {t1' : Thread isaLSE2} {mem' : Memory} {a : Nat} {V : Val} {c' : Ctl}
     (hmp : (D.ms w).mp (wordLoc a) true) (hfit : V.toNat < 2 ^ 64) (hG : Q.G w (wordLoc a) V)
-    (hcase : (mem' = (t.1.mem.append ⟨wordLoc a, V, 1⟩).1 ∧ t1'.prom = t1.prom) ∨
-      (∃ q ∈ t1.prom, t.1.mem.get? q = some ⟨wordLoc a, V, 1⟩ ∧ mem' = t.1.mem ∧ t1'.prom = t1.prom.erase q))
+    (hcase : (mem' = (t.1.mem.append ⟨wordLoc a, V, 1, none⟩).1 ∧ t1'.prom = t1.prom) ∨
+      (∃ q ∈ t1.prom, t.1.mem.get? q = some ⟨wordLoc a, V, 1, none⟩ ∧ mem' = t.1.mem ∧ t1'.prom = t1.prom.erase q))
     (hb : t1'.Bnd mem'.last) (hcov : CohCoversL t1'.views t1'.prom mem' ((Q.P w).cov 1))
     (hown : ExtRows.OwnOk (Q.own w 1 t1'.st []) mem' t1'.prom)
     (hnp : (Q.P w).noProm t1'.st → t1'.prom = [])
@@ -221,7 +223,7 @@ theorem post_rtw (hC : WCompat Q D μ Λ arch) (hwf : Λ.WF) (h : Parts Q D Λ w
   rcases hcase with ⟨rfl, hp⟩ | ⟨q, hq, hg, rfl, hp⟩
   · -- the append
     have hpl := h.prom_le
-    have hT' : CProtT (Q.SR w) (Q.C w) oc (t.1.mem.append ⟨wordLoc a, V, 1⟩).1 t1 ts tp :=
+    have hT' : CProtT (Q.SR w) (Q.C w) oc (t.1.mem.append ⟨wordLoc a, V, 1, none⟩).1 t1 ts tp :=
       { hT0 with
         tmsg := fun k w' hk hTk hl => by
           by_cases hk' : k = t.1.mem.last + 1
@@ -236,7 +238,7 @@ theorem post_rtw (hC : WCompat Q D μ Λ arch) (hwf : Λ.WF) (h : Parts Q D Λ w
             h3⟩ }
     have hcore := core1_append h.core
       (own' := fun i => if i = 0 then Q.own w 0 t0.st s0.stack else Q.own w 1 t1'.st s1.stack)
-      (w := ⟨wordLoc a, V, 1⟩) (t1' := t1') (sm' := s.mem) (s1' := s1) (ts' := ts) (tp' := tp) (sp' := sp)
+      (w := ⟨wordLoc a, V, 1, none⟩) (t1' := t1') (sm' := s.mem) (s1' := s1) (ts' := ts) (tp' := tp) (sp' := sp)
       (by simp) rfl hf (.inl rfl) (h.core.mem.runtime_write hout)
       (fun k hk => by rw [hp]; exact h.core.tp_prom k hk)
       (fun k w' hk hg' hin' => by
@@ -296,8 +298,8 @@ theorem stepOne_rmw_casesR {I : ISA} (A : Arch) {t : Thread I} {tid : Nat} {mem 
     ∃ old tr, o.thread.st = g old ∧ mem.read? (wordLoc a) tr = some old ∧
       ((op old = none ∧ o.mem = mem ∧ o.thread.prom = t.prom) ∨
        (∃ new, op old = some new ∧
-        ((∃ q ∈ t.prom, mem.get? q = some ⟨wordLoc a, new, tid⟩ ∧ o.mem = mem ∧ o.thread.prom = t.prom.erase q) ∨
-          (o.mem = (mem.append ⟨wordLoc a, new, tid⟩).1 ∧ o.thread.prom = t.prom)))) := by
+        ((∃ q ∈ t.prom, mem.get? q = some ⟨wordLoc a, new, tid, none⟩ ∧ o.mem = mem ∧ o.thread.prom = t.prom.erase q) ∨
+          (o.mem = (mem.append ⟨wordLoc a, new, tid, none⟩).1 ∧ o.thread.prom = t.prom)))) := by
   obtain ⟨st, c', hr, hth, hm⟩ := (Lower.stepOne_ok_iff A tid hex).mp ⟨outs, o, hstep, ho, rfl, rfl⟩
   rw [Lower.run_rmw_iff] at hr
   obtain ⟨tr, old, c1, hx, rfl, hcase⟩ := hr
@@ -337,7 +339,7 @@ theorem stepOne_rmw_casesR {I : ISA} (A : Arch) {t : Thread I} {tid : Nat} {mem 
 
 section Rows
 
-variable (hC : WCompat Q D μ Λ arch) (hwf : Λ.WF) (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
+variable (hC : WCompat lbs Q D μ Λ arch) (hwf : Λ.WF) (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
   (hex : SrcSem.mainExit s = []) (hns : abi.atSys t1.st = false)
   {outs : List (Except String (Outcome isaLSE2))} {o : Outcome isaLSE2}
   (hso : stepOne Arch.armv8 t1 1 t.1.mem = some outs) (ho : .ok o ∈ outs)
@@ -386,9 +388,9 @@ theorem post_rtRmw {k : Kraken.RmwKind} {L : Loc} {op : Val → Option Val} {g :
       (∀ u, (wordLoc a, u) ∈ Q.own w 1 t1.st [] → old = u) ∧
       ((op old = none ∧ o.mem = t.1.mem ∧ o.thread.prom = t1.prom) ∨
        (∃ new, op old = some new ∧
-        ((∃ q ∈ t1.prom, t.1.mem.get? q = some ⟨wordLoc a, new, 1⟩ ∧ o.mem = t.1.mem ∧
+        ((∃ q ∈ t1.prom, t.1.mem.get? q = some ⟨wordLoc a, new, 1, none⟩ ∧ o.mem = t.1.mem ∧
             o.thread.prom = t1.prom.erase q) ∨
-          (o.mem = (t.1.mem.append ⟨wordLoc a, new, 1⟩).1 ∧ o.thread.prom = t1.prom)))) := by
+          (o.mem = (t.1.mem.append ⟨wordLoc a, new, 1, none⟩).1 ∧ o.thread.prom = t1.prom)))) := by
     by_cases hL : ∃ v0, (wordLoc a, v0) ∈ Q.own w 1 t1.st []
     · obtain ⟨v0, hv0⟩ := hL
       have hcL := hC.ownCov w _ _ v0 hv0

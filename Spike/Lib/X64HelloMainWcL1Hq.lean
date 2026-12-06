@@ -17,6 +17,8 @@ second limit word pinned), any marks `μ` (so no certificate text), and the leve
 import Spike.Lib.X64HelloMainWcL1Q
 import Spike.Lib.X64HelloArWCall
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.MainWcL1Hq
 
 open CoreLang CoreTerm
@@ -45,7 +47,7 @@ set_option hygiene false in
 /-- The memory side at hello's choices and the level's labels, any marks, fragment and frames. -/
 local notation "MS1" => Spike.Lib.X64ConsumerA.msOfA (Ly).Λ μ rd
   (Spike.Lib.X64HelloGOf2H.gWH hpw i (Spike.Lib.X64WakeHG.cTW hpw i)) own (AR) I
-  (Spike.Lib.X64ConsumerA.upd (L0T (Ly).Λ) l b) (Spike.Lib.X64ConsumerA.updN (ls0T ls) l n) fs
+  (Spike.Lib.X64ConsumerA.upd (L0T lbs (Ly).Λ) l b) (Spike.Lib.X64ConsumerA.updN (ls0T lbs ls) l n) fs
 
 variable {μ : Scc.Sem.Marks} {rd : TermRun.Word → Prop} {own : Spike.Lib.X64ConsumerS.OwnS}
   {I : Spike.Lib.X64ConsumerS.InvS} {fs : List TermRun.Frame} {ls : Lsize} {l : WeakMem.AllocLabel} {b n : Nat}
@@ -86,7 +88,7 @@ theorem hq_L1 (hstat : Λ0.static = fun _ => none) (hc : Spike.Lib.X64.Rt.CtrZ o
     (hb : AllocLand (AR).heap (AR).cells b n) {Jr1 : FAS → Spike.Lib.Ctl → Prop}
     (hJ : ∀ σ c, Jr1 σ c → ∃ w0 w1 w2 mw, c = Spike.Lib.X64HelloMainPreSrc.c0H w0 w1 w2 mw) :
     ∀ σ c, Jr1 σ c → ∃ q : Call, q.OKB (MS1) (Ly).lab ∧ q.c0 = c ∧
-      q.h = 256#64 ∧ q.k = 1#64 ∧ q.u (MS1) = 2#64 := by
+      q.h = 263#64 ∧ q.k = 1#64 ∧ q.u (MS1) = 2#64 := by
   intro σ c h
   obtain ⟨w0, w1, w2, mw, rfl⟩ := hJ σ c h
   exact Spike.Lib.X64.ArWCall.okb_arW hpw i hc

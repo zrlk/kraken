@@ -21,7 +21,8 @@ namespace Spike.Lib.LowerNode
 
 open CoreLang CoreTerm
 open Spike.Lib
-open Spike.Lib.Form (opdVal NodeJ SEnv sevalAt lookupS WordPl WordsRep WordRep SRep)
+open Spike.Lib.Form (opdVal NodeJ SEnv sevalAt lookupS WordPl WordsRep WordRep SRep irVal slotVal NodeI
+  nodeJ_iff_slot)
 open Scc.Sem (ValRep)
 
 /-! ## Numeric bindings -/
@@ -113,31 +114,49 @@ theorem NJ'.pre {t : Expr} {s : SEnv} {sl : Int → BitVec 64} {c c0 : Ctl} (h0 
   let ⟨c', hr, hj, hn⟩ := h
   ⟨c', h0.trans hr, hj, hn⟩
 
+/-- **The ISA-free node invariant with locatives**: `NJ'` over the IR
+valuation `ι` (`Spike.Lib.Form.NodeI`). -/
+def NI' (p : Prog) (lbl : WeakMem.AllocLabel → Option Nat) (t : Expr) (s : SEnv) (ι : Scc.IR.Reg → Option Nat)
+    (c : Ctl) : Prop :=
+  ∃ c', LocalRun p c c' ∧ NodeI lbl t s ι c' ∧ EnvNum' c'.env
+
+/-- **`NJ'` is `NI'` at the slot valuation**; the edges below are stated over
+`NI'`, their `NJ'` forms instances. -/
+theorem nj'_iff_slot {t : Expr} {s : SEnv} {sl : Int → BitVec 64} {c : Ctl} :
+    NJ' p lbl rs t s sl c ↔ NI' p lbl t s (slotVal rs sl) c :=
+  ⟨fun ⟨c', hr, hj, hn⟩ => ⟨c', hr, nodeJ_iff_slot.mp hj, hn⟩,
+    fun ⟨c', hr, hj, hn⟩ => ⟨c', hr, nodeJ_iff_slot.mpr hj, hn⟩⟩
+
+theorem NI'.pre {t : Expr} {s : SEnv} {ι : Scc.IR.Reg → Option Nat} {c c0 : Ctl} (h0 : LocalRun p c0 c)
+    (h : NI' p lbl t s ι c) : NI' p lbl t s ι c0 :=
+  let ⟨c', hr, hj, hn⟩ := h
+  ⟨c', h0.trans hr, hj, hn⟩
+
 /-- **`let x = a` emits nothing**: the node invariant moves past it, `x`
 bound to `a`'s placements. -/
-theorem NJ'.atom {x : String} {a : At} {e : Expr} {s : SEnv} {sl : Int → BitVec 64} {c : Ctl} {t : Ty}
-    {pls : List WordPl} (h : NJ' p lbl rs (.let_ x (.atom a) e) s sl c) (ha : sevalAt s a = some (t, pls)) :
-    NJ' p lbl rs e ((x, t, pls) :: s) sl c := by
+theorem NI'.atom {x : String} {a : At} {e : Expr} {s : SEnv} {ι : Scc.IR.Reg → Option Nat} {c : Ctl} {t : Ty}
+    {pls : List WordPl} (h : NI' p lbl (.let_ x (.atom a) e) s ι c) (ha : sevalAt s a = some (t, pls)) :
+    NI' p lbl e ((x, t, pls) :: s) ι c := by
   obtain ⟨c1, hr, hj, hn⟩ := h
-  obtain ⟨ws, he, hw⟩ := hj.2.2.evalAt (Spike.Lib.Form.opdVal_imm rs sl) ha
+  obtain ⟨ws, he, hw⟩ := hj.2.2.evalAt (Spike.Lib.Form.irVal_imm ι) ha
   obtain ⟨hr2, hj2⟩ := hj.step (Spike.Lib.Form.localStep_atom hj.1 he) hw (fun _ _ _ _ _ _ => rfl)
   exact ⟨_, hr.trans hr2, hj2, hn.cons_evalAt ha he x⟩
 
 /-- **Two numeric one-word operands at a node**: each placed at one
 operand, valued `va`, `vb`; the source reaches a control at the node's term
 whose operand words are the numbers `va`, `vb` (below `2^64`). -/
-theorem NJ'.ops {t : Expr} {a b : At} {s : SEnv} {sl : Int → BitVec 64} {c : Ctl} {ta tb : Ty}
-    {pa pb : Scc.IR.Operand} {va vb : Nat} (h : NJ' p lbl rs t s sl c)
+theorem NI'.ops {t : Expr} {a b : At} {s : SEnv} {ι : Scc.IR.Reg → Option Nat} {c : Ctl} {ta tb : Ty}
+    {pa pb : Scc.IR.Operand} {va vb : Nat} (h : NI' p lbl t s ι c)
     (ha : sevalAt s a = some (ta, [.one pa])) (hb : sevalAt s b = some (tb, [.one pb]))
     (hta : numTy ta = true) (htb : numTy tb = true)
-    (hva : opdVal rs sl pa = some va) (hvb : opdVal rs sl pb = some vb) :
-    ∃ c1 wa wb, LocalRun p c c1 ∧ NodeJ lbl rs t s sl c1 ∧ EnvNum' c1.env ∧
+    (hva : irVal ι pa = some va) (hvb : irVal ι pb = some vb) :
+    ∃ c1 wa wb, LocalRun p c c1 ∧ NodeI lbl t s ι c1 ∧ EnvNum' c1.env ∧
       TermRun.evalAt c1.env a = some (ta, [wa]) ∧ TermRun.evalAt c1.env b = some (tb, [wb]) ∧
       ValRep lbl wa.val va ∧ ValRep lbl wb.val vb ∧ wa.val = .num va ∧ wb.val = .num vb ∧
       va < 2 ^ 64 ∧ vb < 2 ^ 64 := by
   obtain ⟨c1, hr, hj, hn⟩ := h
-  obtain ⟨wsa, hea, hwa⟩ := hj.2.2.evalAt (Spike.Lib.Form.opdVal_imm rs sl) ha
-  obtain ⟨wsb, heb, hwb⟩ := hj.2.2.evalAt (Spike.Lib.Form.opdVal_imm rs sl) hb
+  obtain ⟨wsa, hea, hwa⟩ := hj.2.2.evalAt (Spike.Lib.Form.irVal_imm ι) ha
+  obtain ⟨wsb, heb, hwb⟩ := hj.2.2.evalAt (Spike.Lib.Form.irVal_imm ι) hb
   have hna := hn.evalAt ha hea hta
   have hnb := hn.evalAt hb heb htb
   match wsa, wsb, hwa, hwb, hna, hnb with
@@ -151,6 +170,59 @@ theorem NJ'.ops {t : Expr} {a b : At} {s : SEnv} {sl : Int → BitVec 64} {c : C
     rw [valRep_num e1] at hra ⊢; rw [valRep_num e2] at hrb ⊢
     exact ⟨c1, wa, wb, hr, hj, hn, hea, heb, hra, hrb, hn1, hm1, hn2, hm2⟩
 
+/-- **The integer `if`**: at a node at `if a = b then yes else no`, numeric
+operands valued `va`, `vb`, the node invariant moves to the branch `va = vb`
+selects, the symbolic environment and slots unchanged. -/
+theorem NI'.ifeq {a b : At} {yes no : Expr} {s : SEnv} {ι : Scc.IR.Reg → Option Nat} {c : Ctl} {ta tb : Ty}
+    {pa pb : Scc.IR.Operand} {va vb : Nat} (h : NI' p lbl (.ifeq a b yes no) s ι c)
+    (ha : sevalAt s a = some (ta, [.one pa])) (hb : sevalAt s b = some (tb, [.one pb]))
+    (hta : numTy ta = true) (htb : numTy tb = true)
+    (hva : irVal ι pa = some va) (hvb : irVal ι pb = some vb) :
+    NI' p lbl (if va = vb then yes else no) s ι c := by
+  obtain ⟨c1, wa, wb, hr, hj, hn, hea, heb, -, -, hna, hnb, -, -⟩ := h.ops ha hb hta htb hva hvb
+  have hst := localStep_ifeq (p := p) hj.1 hea heb hna hnb
+  exact ⟨_, hr.trans (.single hst), ⟨rfl, rfl, hj.2.2⟩, hn⟩
+
+/-- **`let x = a` emits nothing**: the node invariant moves past it, `x`
+bound to `a`'s placements. -/
+theorem NJ'.atom {x : String} {a : At} {e : Expr} {s : SEnv} {sl : Int → BitVec 64} {c : Ctl} {t : Ty}
+    {pls : List WordPl} (h : NJ' p lbl rs (.let_ x (.atom a) e) s sl c) (ha : sevalAt s a = some (t, pls)) :
+    NJ' p lbl rs e ((x, t, pls) :: s) sl c :=
+  nj'_iff_slot.mpr (NI'.atom (nj'_iff_slot.mp h) ha)
+
+/-- **Two numeric one-word operands at a node**: each placed at one
+operand, valued `va`, `vb`; the source reaches a control at the node's term
+whose operand words are the numbers `va`, `vb` (below `2^64`). -/
+theorem NJ'.ops {t : Expr} {a b : At} {s : SEnv} {sl : Int → BitVec 64} {c : Ctl} {ta tb : Ty}
+    {pa pb : Scc.IR.Operand} {va vb : Nat} (h : NJ' p lbl rs t s sl c)
+    (ha : sevalAt s a = some (ta, [.one pa])) (hb : sevalAt s b = some (tb, [.one pb]))
+    (hta : numTy ta = true) (htb : numTy tb = true)
+    (hva : opdVal rs sl pa = some va) (hvb : opdVal rs sl pb = some vb) :
+    ∃ c1 wa wb, LocalRun p c c1 ∧ NodeJ lbl rs t s sl c1 ∧ EnvNum' c1.env ∧
+      TermRun.evalAt c1.env a = some (ta, [wa]) ∧ TermRun.evalAt c1.env b = some (tb, [wb]) ∧
+      ValRep lbl wa.val va ∧ ValRep lbl wb.val vb ∧ wa.val = .num va ∧ wb.val = .num vb ∧
+      va < 2 ^ 64 ∧ vb < 2 ^ 64 := by
+  obtain ⟨c1, wa, wb, hr, hj, hrest⟩ := NI'.ops (nj'_iff_slot.mp h) ha hb hta htb
+    (by rw [Spike.Lib.Form.irVal_slotVal_apply]; exact hva) (by rw [Spike.Lib.Form.irVal_slotVal_apply]; exact hvb)
+  exact ⟨c1, wa, wb, hr, nodeJ_iff_slot.mpr hj, hrest⟩
+
+theorem NI'.add_ok {x : String} {a b : At} {e : Expr} {s : SEnv} {ι ι' : Scc.IR.Reg → Option Nat} {c : Ctl}
+    {ta tb : Ty} {pa pb : Scc.IR.Operand} {va vb : Nat} (h : NI' p lbl (.let_ x (.add a b) e) s ι c)
+    (ha : sevalAt s a = some (ta, [.one pa])) (hb : sevalAt s b = some (tb, [.one pb]))
+    (hta : numTy ta = true) (htb : numTy tb = true)
+    (hva : irVal ι pa = some va) (hvb : irVal ι pb = some vb) (hlt : va + vb < 2 ^ 64)
+    {d : Scc.IR.Reg} (hd : ι' d = some (va + vb))
+    (hι : ∀ q ∈ s, ∀ pl ∈ q.2.2, ∀ o ∈ pl.opds, irVal ι' o = irVal ι o) :
+    NI' p lbl e ((x, .int, [.one (.reg d)]) :: s) ι' c := by
+  obtain ⟨c1, wa, wb, hr, hj, hn, hea, heb, hra, hrb, hna, hnb, -, -⟩ := h.ops ha hb hta htb hva hvb
+  have hst := localStep_add (p := p) hj.1 hea heb
+  refine ⟨_, hr.trans (.single hst), (hj.step hst ?_ hι).2, hn.cons fun _ => ?_⟩
+  · exact ⟨⟨va + vb, hd, Scc.Sem.valRep_addW hra hrb hlt⟩, trivial⟩
+  · intro w hw
+    simp only [List.mem_singleton] at hw
+    subst hw
+    exact ⟨va + vb, by simp [TermRun.addW, hna, hnb, TermRun.cst]; rfl, hlt⟩
+
 /-- **The checked `+`, fall-through**: without carry the source adds; `x`
 bound to the sum, placed at IR register `d` whose cell `k` holds it (the
 other placed operands' cells off `k`). -/
@@ -162,19 +234,31 @@ theorem NJ'.add_ok {x : String} {a b : At} {e : Expr} {s : SEnv} {sl : Int → B
     {d : Scc.IR.Reg} {k : Int} (hd : rs d = some k)
     (hfr : ∀ q ∈ s, ∀ pl ∈ q.2.2, ∀ o ∈ pl.opds, ∀ r k', o = .reg r → rs r = some k' → k' ≠ k)
     {v : BitVec 64} (hv : v.toNat = va + vb) :
-    NJ' p lbl rs e ((x, .int, [.one (.reg d)]) :: s) (upd sl k v) c := by
-  obtain ⟨c1, wa, wb, hr, hj, hn, hea, heb, hra, hrb, hna, hnb, -, -⟩ := h.ops ha hb hta htb hva hvb
-  have hst := localStep_add (p := p) hj.1 hea heb
-  refine ⟨_, hr.trans (.single hst), (hj.step hst ?_ ?_).2, hn.cons fun _ => ?_⟩
-  · refine ⟨⟨va + vb, ?_, Scc.Sem.valRep_addW hra hrb hlt⟩, trivial⟩
-    simp [opdVal, hd, upd_apply, hv]
-  · intro q hq pl hpl o ho
-    exact Spike.Lib.Form.opdVal_upd fun r k' hor hr' => by
-      simp [upd_apply, hfr q hq pl hpl o ho r k' hor hr']
+    NJ' p lbl rs e ((x, .int, [.one (.reg d)]) :: s) (upd sl k v) c :=
+  nj'_iff_slot.mpr <| NI'.add_ok (ι' := slotVal rs (upd sl k v)) (nj'_iff_slot.mp h) ha hb hta htb
+    (by rw [Spike.Lib.Form.irVal_slotVal_apply]; exact hva) (by rw [Spike.Lib.Form.irVal_slotVal_apply]; exact hvb)
+    hlt (by simp [slotVal, hd, upd_apply, hv])
+    (fun q hq pl hpl o ho => by
+      rw [Spike.Lib.Form.irVal_slotVal_apply, Spike.Lib.Form.irVal_slotVal_apply]
+      exact Spike.Lib.Form.opdVal_upd fun r k' hor hr' => by
+        simp [upd_apply, hfr q hq pl hpl o ho r k' hor hr'])
+
+theorem NI'.sub_ok {x : String} {a b : At} {e : Expr} {s : SEnv} {ι ι' : Scc.IR.Reg → Option Nat} {c : Ctl}
+    {ta tb : Ty} {pa pb : Scc.IR.Operand} {va vb : Nat} (h : NI' p lbl (.let_ x (.sub a b) e) s ι c)
+    (ha : sevalAt s a = some (ta, [.one pa])) (hb : sevalAt s b = some (tb, [.one pb]))
+    (hta : numTy ta = true) (htb : numTy tb = true)
+    (hva : irVal ι pa = some va) (hvb : irVal ι pb = some vb)
+    {d : Scc.IR.Reg} (hd : ι' d = some (va - vb))
+    (hι : ∀ q ∈ s, ∀ pl ∈ q.2.2, ∀ o ∈ pl.opds, irVal ι' o = irVal ι o) :
+    NI' p lbl e ((x, .int, [.one (.reg d)]) :: s) ι' c := by
+  obtain ⟨c1, wa, wb, hr, hj, hn, hea, heb, hra, hrb, hna, hnb, hlta, -⟩ := h.ops ha hb hta htb hva hvb
+  have hst := localStep_sub (p := p) hj.1 hea heb
+  refine ⟨_, hr.trans (.single hst), (hj.step hst ?_ hι).2, hn.cons fun _ => ?_⟩
+  · exact ⟨⟨va - vb, hd, Scc.Sem.valRep_subW hra hrb⟩, trivial⟩
   · intro w hw
     simp only [List.mem_singleton] at hw
     subst hw
-    exact ⟨va + vb, by simp [TermRun.addW, hna, hnb, TermRun.cst]; rfl, hlt⟩
+    exact ⟨va - vb, by simp [TermRun.subW, hna, hnb, TermRun.cst]; rfl, by omega⟩
 
 /-- **The saturating `-`**: the source subtracts (truncated); `x` bound to
 the difference, placed at IR register `d` whose cell `k` holds it. -/
@@ -186,19 +270,14 @@ theorem NJ'.sub_ok {x : String} {a b : At} {e : Expr} {s : SEnv} {sl : Int → B
     {d : Scc.IR.Reg} {k : Int} (hd : rs d = some k)
     (hfr : ∀ q ∈ s, ∀ pl ∈ q.2.2, ∀ o ∈ pl.opds, ∀ r k', o = .reg r → rs r = some k' → k' ≠ k)
     {v : BitVec 64} (hv : v.toNat = va - vb) :
-    NJ' p lbl rs e ((x, .int, [.one (.reg d)]) :: s) (upd sl k v) c := by
-  obtain ⟨c1, wa, wb, hr, hj, hn, hea, heb, hra, hrb, hna, hnb, hlta, -⟩ := h.ops ha hb hta htb hva hvb
-  have hst := localStep_sub (p := p) hj.1 hea heb
-  refine ⟨_, hr.trans (.single hst), (hj.step hst ?_ ?_).2, hn.cons fun _ => ?_⟩
-  · refine ⟨⟨va - vb, ?_, Scc.Sem.valRep_subW hra hrb⟩, trivial⟩
-    simp [opdVal, hd, upd_apply, hv]
-  · intro q hq pl hpl o ho
-    exact Spike.Lib.Form.opdVal_upd fun r k' hor hr' => by
-      simp [upd_apply, hfr q hq pl hpl o ho r k' hor hr']
-  · intro w hw
-    simp only [List.mem_singleton] at hw
-    subst hw
-    exact ⟨va - vb, by simp [TermRun.subW, hna, hnb, TermRun.cst]; rfl, by omega⟩
+    NJ' p lbl rs e ((x, .int, [.one (.reg d)]) :: s) (upd sl k v) c :=
+  nj'_iff_slot.mpr <| NI'.sub_ok (ι' := slotVal rs (upd sl k v)) (nj'_iff_slot.mp h) ha hb hta htb
+    (by rw [Spike.Lib.Form.irVal_slotVal_apply]; exact hva) (by rw [Spike.Lib.Form.irVal_slotVal_apply]; exact hvb)
+    (by simp [slotVal, hd, upd_apply, hv])
+    (fun q hq pl hpl o ho => by
+      rw [Spike.Lib.Form.irVal_slotVal_apply, Spike.Lib.Form.irVal_slotVal_apply]
+      exact Spike.Lib.Form.opdVal_upd fun r k' hor hr' => by
+        simp [upd_apply, hfr q hq pl hpl o ho r k' hor hr'])
 
 /-- **The integer `if`**: at a node at `if a = b then yes else no`, numeric
 operands valued `va`, `vb`, the node invariant moves to the branch `va = vb`
@@ -208,10 +287,9 @@ theorem NJ'.ifeq {a b : At} {yes no : Expr} {s : SEnv} {sl : Int → BitVec 64} 
     (ha : sevalAt s a = some (ta, [.one pa])) (hb : sevalAt s b = some (tb, [.one pb]))
     (hta : numTy ta = true) (htb : numTy tb = true)
     (hva : opdVal rs sl pa = some va) (hvb : opdVal rs sl pb = some vb) :
-    NJ' p lbl rs (if va = vb then yes else no) s sl c := by
-  obtain ⟨c1, wa, wb, hr, hj, hn, hea, heb, -, -, hna, hnb, -, -⟩ := h.ops ha hb hta htb hva hvb
-  have hst := localStep_ifeq (p := p) hj.1 hea heb hna hnb
-  exact ⟨_, hr.trans (.single hst), ⟨rfl, rfl, hj.2.2⟩, hn⟩
+    NJ' p lbl rs (if va = vb then yes else no) s sl c :=
+  nj'_iff_slot.mpr (NI'.ifeq (nj'_iff_slot.mp h) ha hb hta htb
+    (by rw [Spike.Lib.Form.irVal_slotVal_apply]; exact hva) (by rw [Spike.Lib.Form.irVal_slotVal_apply]; exact hvb))
 
 /-- **The source at the overflow abort, with locatives**: `AbSrc` with
 `EnvNum'` for `EnvNum`. -/

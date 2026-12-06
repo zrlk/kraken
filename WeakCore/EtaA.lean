@@ -34,9 +34,7 @@ variable {P}
 theorem fl_inj {k₁ k₂ : Nat} (e : P.fl k₁ = P.fl k₂) : k₁ = k₂ := freshLabel_inj P.hn e
 
 theorem fl_ge (k : Nat) : k ≤ P.fl k := by
-  unfold fl freshLabel
-  have := Nat.le_mul_of_pos_left k P.hn
-  omega
+  exact Nat.le_trans (Nat.le_add_left k P.base) (le_freshLabel P.base P.n P.i k)
 
 theorem Used_mono {c c' : Nat} (h : c ≤ c') {l : WeakMem.AllocLabel} (hl : P.Used c l) : P.Used c' l := by
   obtain ⟨k, h1, h2, h3⟩ := hl; exact ⟨k, h1, Nat.lt_of_lt_of_le h2 h, h3⟩

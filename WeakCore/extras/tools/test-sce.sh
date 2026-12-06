@@ -65,7 +65,7 @@ out=$(cat "$T/out"); err=$(cat "$T/err")
   || bad "ep.u --live-proof: stderr: $err"
 [ "$(head -1 "$T/ep.live.lean" 2>/dev/null)" = "-- sce: the liveness instance of ep" ] || bad "ep.live.lean: no header"
 
-# 8. --live-proof with a certificate (item 38): root.cert/ is written and built after the instance file; the
+# 8. --live-proof with a certificate: root.cert/ is written and built after the instance file; the
 # certificate's PROVED lines come last, each with its re-checked line
 printf 'scenario S = { setup = init(()) ; threads = [spin(()), setter(())] ; depth = 60 ; live = 0 ; cert = 1000 }\ndef init(u : Unit) : Ptr pub Int =\n  let z = zero[Int]\n  let o = new[Int] z\n  let c = publish o\n  ret c\nlive[S] def spin(c : Ptr pub Int) : Int =\n  let d = load acq c\n  if d = 1 then\n    ret 0\n  else\n    tail spin(c)\nlive def setter(c : Ptr pub Int) : Unit =\n  let d = store rel c 1\n  ret ()\ndef main(u : Unit) : Int =\n  ret 0\n' > "$T/cert.u"
 tools/sce --live-proof -o "$T/cert.w" "$T/cert.u" >"$T/out" 2>"$T/err"; rc=$?

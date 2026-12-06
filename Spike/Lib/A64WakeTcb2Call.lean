@@ -4,8 +4,8 @@ block at `.sp3`, in its 80-byte frame,
 
     .L21_wc_main.sp3:
       str x0, [sp, #16]                 -- the reserve's result
-      movz x0, #3331
-      movk x0, #128, lsl #16            -- x0 = hdr2 = 8391939 (n = 13, m = 2)
+      movz x0, #3359
+      movk x0, #128, lsl #16            -- x0 = hdr2 = 8391967 (n = 13, m = 2)
       movz x1, #1
       bl scc_rt_alloc_tcb               -- x30 = .sp4
     .L21_wc_main.sp4:
@@ -48,7 +48,7 @@ abbrev oW : SO := ⟨-80, []⟩
 
 /-- **The second call's block** at `.sp3`. -/
 def tcb2Call : List Directive := parseAArch64("str x0, [sp, #16]
-movz x0, #3331
+movz x0, #3359
 movk x0, #128, lsl #16
 movz x1, #1
 bl scc_rt_alloc_tcb")

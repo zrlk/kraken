@@ -97,4 +97,12 @@ def callG (k : Nat) (gArg gRet : CoreLang.Ty := .int) : CoreTerm.Prog :=
 #guard !Accepted2 (callG 3 (.prod .int .int)) && agrees (callG 3 (.prod .int .int))
 #guard !Accepted2 (callG 3 .int (.prod .int .int)) && agrees (callG 3 .int (.prod .int .int))
 
+
+/-- `iflt` (the unsigned comparison form) is outside `Accepted2`: `body2` refuses it, even with
+every operand in scope and both branches accepted. -/
+example :
+    body2 ⟨true, [], [], true⟩ [] [] ["a", "b"]
+      (.iflt (.var "a") (.var "b") "x" (.ret (.var "x")) (.ret (.lit 0))) = false := by
+  decide
+
 end Scc.Test.Spec2

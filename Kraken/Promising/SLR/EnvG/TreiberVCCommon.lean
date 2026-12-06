@@ -112,7 +112,7 @@ theorem WriteSnap.get?_old {tid : Nat} {c c' : Config I} {l : Loc} {v : Val} {tw
     simp [Memory.append, Array.toList_push]
 
 theorem WriteSnap.get?_new {tid : Nat} {c c' : Config I} {l : Loc} {v : Val} {tw : Time}
-    (h : WriteSnap tid c c' l v tw) : c'.mem.get? tw = some ⟨l, v, tid⟩ := by
+    (h : WriteSnap tid c c' l v tw) : c'.mem.get? tw = some ⟨l, v, tid, Option.none⟩ := by
   rcases h.mem with ⟨hm, hg, -⟩ | ⟨hm, rfl⟩
   · rw [hm]; exact hg
   · rw [hm]; exact Memory.get?_append_last _ _
@@ -291,7 +291,7 @@ token whole. -/
 theorem other_absurd {P : Params} {rF : Nat → Res} {g : Ghost} {T : Nat → Prop} {c : Config I} {r : Res}
     (E : Erase (setRes rF 1 r) g T c) (hn : 1 < c.threads.size) (hW : GW P g) (hacq : 1 ≤ r.acq P.top 0)
     {tr tw : Time} {w : Msg} {new : Val} (hne : tr ≠ tw) (hw : c.mem.get? tr = some w) (hl : w.loc = P.top)
-    (ht : w.tid ≠ 0) (hw' : c.mem.get? tw = some ⟨P.top, new, 1⟩) : False := by
+    (ht : w.tid ≠ 0) (hw' : c.mem.get? tw = some ⟨P.top, new, 1, Option.none⟩) : False := by
   have htot : (total (setRes rF 1 r) g c).acq P.top 0 = 1 :=
     total_acq_of_ge E hn (by rw [setRes_self]; exact hacq)
   have himp : ∀ v, ¬ Pred.Pure (g.rel P.top) v := fun v => by rw [hW.rel_top]; exact relTop_not_pure P v
@@ -329,7 +329,7 @@ def Pc (P : Params) (x2 : BitVec 64) (σ : State I) : Prop :=
     ((BitVec.setWidth 64 P.n1 = x2 ∧ ∃ A S : Res, ∃ t : Time, σ.r = A.op S ∧ (S.wr P.n1d).q = 1 ∧
         (S.wr P.n1d).X (1#128, t) ∧ (∀ p, (S.wr P.n1d).X p → p.2 ≤ t) ∧ t ≤ σ.vs.vrNew) ∨
       (∃ tr tw : Time, ∃ w : Msg, ∃ new : Val, tr ≠ tw ∧ σ.snap.mem.get? tr = some w ∧ w.loc = P.top ∧
-        w.tid ≠ 0 ∧ σ.snap.mem.get? tw = some ⟨P.top, new, 1⟩))
+        w.tid ≠ 0 ∧ σ.snap.mem.get? tw = some ⟨P.top, new, 1, Option.none⟩))
 
 /-- **The pusher at its start**: the node whole at its initial messages, more
 than half of `top`. -/

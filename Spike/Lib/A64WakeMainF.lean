@@ -72,11 +72,12 @@ theorem flag0_of {x : String} {a : At} {e : Expr} {ty : Ty} {w : TermRun.Word} (
   obtain ⟨sa, hw, hsz⟩ := hin
   rw [hw] at hloc
   obtain ⟨-, hb, ho⟩ := hloc
+  replace hb := Scc.Sem.RefBase.exact_iff.mp hb
   refine ⟨hwb, ⟨ty, w, sa, hl, hw, by rw [hb]; rfl, hsz⟩, fun t w' A' hl' hv => ?_⟩
   rw [hl] at hl'
   cases hl'
   rw [hw] at hv
-  obtain ⟨-, y, hy, hA'⟩ := hv
+  obtain ⟨-, y, hy, hA'⟩ := Scc.Sem.RefRep.exact_iff.mp hv
   have hy' : (lbl sa.label).map (· + 8 * sa.offset) = some y := hy
   rw [hb, Option.map_some, Option.some.injEq] at hy'
   have h1 : @Eq Nat 0 (8 * sa.offset) := ho
@@ -199,6 +200,7 @@ theorem tp8_ne {tp : BitVec 64} {w : TermRun.Word}
   obtain ⟨sa, hw, hsz⟩ := hin
   rw [hw] at hloc
   obtain ⟨-, hb, -⟩ := hloc
+  replace hb := Scc.Sem.RefBase.exact_iff.mp hb
   have h1 : @LT.lt Nat _ sa.offset (lsize sa.label) := hsz
   refine hrt ⟨sa.label, A.toNat, hb, ?_⟩
   show A.toNat ≤ (tp + 8#64).toNat ∧ (tp + 8#64).toNat < A.toNat + 8 * lsize sa.label

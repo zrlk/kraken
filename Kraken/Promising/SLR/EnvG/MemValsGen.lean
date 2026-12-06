@@ -47,6 +47,8 @@ def ValXA {σ : Type} (L : Loc → Prop) (V : Val → Prop) (P : σ → Prop) : 
   | .rmw _ _ l op ret => ∀ old, (L l → V old) →
       (∀ new, op old = some new → L l → V new) ∧ ValXA L V P (ret old)
   | .fence _ ret => ∀ u, ValXA L V P (ret u)
+  | .devRead _ _ dl vals ret => ∀ v ∈ vals, (L dl → V v) ∧ ValXA L V P (ret v)
+  | .devWrite _ _ dl wv ret => (L dl → V wv) ∧ ∀ u, ValXA L V P (ret u)
 
 /-- Every `ValX` tree is `ValXA`. -/
 theorem ValX.toValXA {σ : Type} {P : σ → Prop} : ∀ {t : EvTree σ}, ValX L V P t → ValXA L V P t
@@ -57,6 +59,8 @@ theorem ValX.toValXA {σ : Type} {P : σ → Prop} : ∀ {t : EvTree σ}, ValX L
   | .store _ _ _ _ _, h => ⟨h.1, fun b _ => ValX.toValXA (h.2 b)⟩
   | .rmw _ _ _ _ _, h => fun old ho => ⟨(h old ho).1, ValX.toValXA (h old ho).2⟩
   | .fence _ _, h => fun u => ValX.toValXA (h u)
+  | .devRead .., h => fun v hv => ⟨(h v hv).1, ValX.toValXA (h v hv).2⟩
+  | .devWrite .., h => ⟨h.1, fun u => ValX.toValXA (h.2 u)⟩
 
 /-- `ValXA` is monotone in the leaf condition. -/
 theorem ValXA.mono {σ : Type} {P P' : σ → Prop} (hP : ∀ s, P s → P' s) :
@@ -68,6 +72,8 @@ theorem ValXA.mono {σ : Type} {P P' : σ → Prop} (hP : ∀ s, P s → P' s) :
   | .store _ _ _ _ _, h => ⟨h.1, fun b hb => ValXA.mono hP (h.2 b hb)⟩
   | .rmw _ _ _ _ _, h => fun old ho => ⟨(h old ho).1, ValXA.mono hP (h old ho).2⟩
   | .fence _ _, h => fun u => ValXA.mono hP (h u)
+  | .devRead .., h => fun v hv => ⟨(h v hv).1, ValXA.mono hP (h v hv).2⟩
+  | .devWrite .., h => ⟨h.1, fun u => ValXA.mono hP (h.2 u)⟩
 
 section Steps
 
@@ -108,6 +114,25 @@ theorem runTree_valXA (A : Arch) (tid : Nat) (iv : InstrViews) {σ : Type} {P : 
   | .fence k ret, c, s, c', h, hA, hm => by
     simp only [runTree] at h
     exact runTree_valXA A tid iv _ _ s c' h (hA ()) ((fenceStep_mem_prom c k).1 ▸ hm)
+  | .devRead k pr dl vals ret, c, s, c', h, hA, hm => by
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨⟨v, c2⟩, hx, h⟩ := h
+    have hv := ((mem_devSuccs_iff A tid iv).mp hx).1
+    have hm2 : MemVals L V c2.mem := by
+      rcases devSuccs_mem A tid iv hx with h0 | h0
+      · rw [h0]; exact hm
+      · rw [h0]; exact hm.append (hA v hv).1
+    exact runTree_valXA A tid iv _ _ s c' h (hA v hv).2 hm2
+  | .devWrite k pr dl wv ret, c, s, c', h, hA, hm => by
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨⟨v, c2⟩, hx, h⟩ := h
+    have hv : v = wv := List.mem_singleton.mp ((mem_devSuccs_iff A tid iv).mp hx).1
+    subst hv
+    have hm2 : MemVals L V c2.mem := by
+      rcases devSuccs_mem A tid iv hx with h0 | h0
+      · rw [h0]; exact hm
+      · rw [h0]; exact hm.append hA.1
+    exact runTree_valXA A tid iv _ _ s c' h (hA.2 ()) hm2
   | .rmw k noRet l op ret, c, s, c', h, hA, hm => by
     simp only [runTree] at h
     have h1 := (optFence_mem_prom c A.rmwFence .sy).1

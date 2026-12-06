@@ -13,7 +13,7 @@ inside `W`, in any valid layout of `hello1Prog`
   `wc_rodata`'s 48: the region reaches `-208`). Exits: the allocator's
   return to `.sp0` (the label already placed), and its heap abort; an
   allocation of a fresh label lands in `ms.xa` (`hxa`). The source is at a
-  buffer allocation of two words with header `257` from the entry on
+  buffer allocation of two words with header `271` from the entry on
   (`hq`).
 - `hello1_rodata_post_segW`: `wc_rodata` from `.sp0` to its return: the two
   exchanges of the buffer's words (each load a hold, `holdLd_ndW`; each
@@ -134,7 +134,7 @@ open Spike.Lib.A64.Flow.Ret0 (CallerCells LimOk)
 open Spike.Lib.A64.Alloc (Call AllocW Ea Jfull)
 
 /-- `wc_rodata`'s `.0_entry` block: the allocation's arguments, the call. -/
-def rdE : List Directive := parseAArch64("movz x0, #257
+def rdE : List Directive := parseAArch64("movz x0, #271
 movz x1, #2
 movz x2, #3
 bl scc_rt_alloc")
@@ -170,7 +170,7 @@ variable (ms : MemSide isaLSE2) (lab : Label → Int64) (lbl : WeakMem.AllocLabe
 /-- **The nodes**: `.0_entry` and the allocator's entry with its arguments. -/
 def rN : RN → ND
   | .e => ⟨lab ".L18_wc_rodata.0_entry", ⟨-48, []⟩, rdJ J0⟩
-  | .call => ⟨lab "scc_rt_alloc", ⟨-48, []⟩, fun σ c => rdJ J0 σ c ∧ σ.regs.X0.toBitVec = 257#64 ∧
+  | .call => ⟨lab "scc_rt_alloc", ⟨-48, []⟩, fun σ c => rdJ J0 σ c ∧ σ.regs.X0.toBitVec = 271#64 ∧
       σ.regs.X1.toBitVec = 2#64 ∧ σ.regs.X2.toBitVec = 3#64 ∧
       σ.regs.X30.toBitVec = (lab ".L18_wc_rodata.sp0").toBitVec⟩
 
@@ -230,7 +230,7 @@ in any valid layout of `hello1Prog`: from its entry (invariant `J0`, `sp`
 at the region's base, the limit word's facts for its frame of 48, `hlim`)
 to the allocator's return at `.sp0` or its heap abort. The source at the
 entry is at a buffer allocation the allocator's premises hold for, with
-header `257`, two elements of three units (`hq`); the counter and the
+header `271`, two elements of three units (`hq`); the counter and the
 headers it may store are unmapped in private memory under `F`
 (`hmem`); an allocation of a fresh label lands in `ms.xa` (`hxa`, for every frame
 condition the call hands the allocator: with its states, the caller's at
@@ -243,7 +243,7 @@ theorem hello1_rodata_pre_segW {W : Frag isaLSE2} {K : State → State → Prop}
     {J0 : AS → Ctl → Prop} (hW : RdPreW W K exe endPc R F ms J0 J0)
     (hlim : ∀ σ c, J0 σ c → LimOk ms F exe endPc (tcbA σ.regs 8) (σ.regs.SP.toBitVec - (48 : Int64).toBitVec))
     (hq : ∀ σ c, J0 σ c → ∃ q : Call, q.OK ms (_root_.Executable.labels exe).label ∧ q.c0 = c ∧
-      q.h = 257#64 ∧ q.k = 2#64 ∧ q.u ms = 3#64)
+      q.h = 271#64 ∧ q.k = 2#64 ∧ q.u ms = 3#64)
     (hmem : ∀ q : Call, q.OK ms (_root_.Executable.labels exe).label → ∀ a : BitVec 64,
       (a = BitVec.ofNat 64 ms.ctr ∨ ∃ o, o + ms.units q.n q.τ ≤ ms.cells ∧ a.toNat = q.hdrAt ms o) →
       ∀ m, F m → Mem.loadInt m.dmem a 8 = none)

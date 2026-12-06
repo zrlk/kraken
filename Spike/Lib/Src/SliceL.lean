@@ -24,9 +24,8 @@ count) reads its buffer's cells (`print_arg_slAt`).
 - `envSl_entry`, `envSl_call`, `envSl_ret`: across calls and returns that
   pass `callsOk2`;
 - `print_arg_slAt`: the extern's operand;
-- `LabelsIn sm L B`: `L`'s labels and every message's below `B`; `.push`,
-  `.fresh` (the next label fresh and outside `L`), `.allocBuf` (one
-  thread's allocation moves `B` to the next label).
+- `LabelsIn sm L B`: `L`'s labels and every message's below `B`; `.mono`,
+  `.push`.
 -/
 
 namespace Spike.Lib.LowerNode
@@ -381,27 +380,6 @@ theorem LabelsIn.mono {sm : WeakMem.Memory} {L : WeakMem.AllocLabel → Prop} {B
 theorem LabelsIn.push {sm : WeakMem.Memory} {L : WeakMem.AllocLabel → Prop} {B : Nat} (h : LabelsIn sm L B)
     {m : WeakMem.Msg} (hm : L m.loc.label) : LabelsIn (sm.push m) L B :=
   ⟨h.1.push (h.2 _ hm), h.2⟩
-
-/-- **The next label is fresh and outside `L`.** -/
-theorem LabelsIn.fresh {sm : WeakMem.Memory} {L : WeakMem.AllocLabel → Prop} {b k : Nat}
-    (h : LabelsIn sm L (b + k)) : FreshIn sm (TermRun.freshLabel b 1 0 k) ∧ ¬L (TermRun.freshLabel b 1 0 k) :=
-  ⟨freshIn_one h.1, fun hl => by
-    have := h.2 _ hl
-    rw [freshLabel_one] at this
-    exact Nat.lt_irrefl _ this⟩
-
-/-- **One thread's allocation** at its `k`-th label: the label joins `L` and
-the bound moves to `b + (k + 1)`. -/
-theorem LabelsIn.allocBuf {s : TermRun.St} {L : WeakMem.AllocLabel → Prop} {b k : Nat}
-    (h : LabelsIn s.mem L (b + k)) (n : Nat) (z : Option (List WeakMem.Val)) :
-    LabelsIn (TermRun.allocBuf (TermRun.freshLabel b 1 0 k) n z s).1.mem
-      (fun l => L l ∨ l = TermRun.freshLabel b 1 0 k) (b + (k + 1)) := by
-  have hb := labelsBelow_allocBuf h.1 (Nat.le_of_eq (freshLabel_one b k).symm) n z
-  rw [freshLabel_one] at hb ⊢
-  refine ⟨hb, fun l hl => ?_⟩
-  rcases hl with hl | rfl
-  · exact Nat.lt_succ_of_lt (h.2 l hl)
-  · exact Nat.lt_succ_self _
 
 /-! ## Tests -/
 

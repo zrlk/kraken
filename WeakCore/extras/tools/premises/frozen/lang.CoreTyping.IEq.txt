@@ -1,0 +1,5 @@
+CoreLang.Idx : Type
+CoreTerm.Cx : Type
+CoreTyping.EqI : CoreTerm.Cx → CoreLang.Idx → CoreLang.Idx → Prop
+CoreTyping.IEq : CoreTerm.Cx → Nat → CoreLang.Idx → CoreLang.Idx → Prop
+  := fun cx d i j => i = j ∨ d = 0 ∧ CoreTyping.EqI cx i j

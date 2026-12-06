@@ -1,7 +1,7 @@
 import WeakCore.TermLiveC
-/-! # Liveness item 15 C, critical-section form (G3)
+/-! # Liveness, the held branch: critical-section form (G3)
 
-The held branch of liveness item 15 C, extended from the single release store to a *critical section*: a
+The held branch of liveness, extended from the single release store to a *critical section*: a
 thread anywhere on a decidable straight-line path that ends in the token release store (scope 1), or ends in a
 call `f (mv, tk)` to an `unlockD`-shaped library release (scope 2), is the holder.
 
@@ -11,7 +11,7 @@ LIMITS:
   steps before its store, are NOT covered.
 * Ticket locks: no ticket-lock instance is claimed (the release of a ticket lock is not a single token store;
   see `NoTicket` at TermMain:513).
-* Reachability / non-vacuity is OPEN: no concrete mutex/seqlock `Setting` is constructed.
+* Reachability / non-vacuity: a concrete mutex `Setting` exists (`TermLiveRelWitM.setting`, start `startW mutexLibM`); not shown: a seqlock `Setting`, or a run meeting this module's held-path premises.
 * No soundness-API change. -/
 
 namespace TermLiveC
@@ -185,7 +185,7 @@ theorem opT_stable {p : Prog} {cx c' : Cx} {x : String} {op : Op}
     have hp2 := h2 y u hy hp
     exact push_back ((peek_vars (c' := observeCx cx x _ _) (c := cx.push x) rfl (.var y)).symm.trans hp2)
   | loadOwn _ _ _ _ hb => exact ⟨.inl (stab_b hb).1, (stab_b hb).2⟩
-  | loadPub _ _ _ _ _ hb => exact ⟨.inl (stab_b hb).1, (stab_b hb).2⟩
+  | loadPub _ _ _ _ _ hb | loadDev _ _ _ _ _ hb => exact ⟨.inl (stab_b hb).1, (stab_b hb).2⟩
   | loadRgn _ _ _ _ _ hb => exact ⟨.inl (stab_b hb).1, (stab_b hb).2⟩
   | loadCap _ _ _ _ _ _ hb => exact ⟨.inl (stab_b hb).1, (stab_b hb).2⟩
   | loadTorn _ _ _ _ _ _ =>
@@ -194,7 +194,7 @@ theorem opT_stable {p : Prog} {cx c' : Cx} {x : String} {op : Op}
   | storeWordKeep _ _ hu _ _ _ _ _ _ _ _ _ _ hb => exact ⟨.inl (stab_ub hu hb).1, (stab_ub hu hb).2⟩
   | storeWordHand _ _ hu _ _ _ _ _ _ _ _ _ _ _ hb => exact ⟨.inl (stab_ub hu hb).1, (stab_ub hu hb).2⟩
   | storeOwn _ _ _ _ hu _ hb => exact ⟨.inl (stab_ub hu hb).1, (stab_ub hu hb).2⟩
-  | storePub _ _ _ _ hu _ _ hb => exact ⟨.inl (stab_ub hu hb).1, (stab_ub hu hb).2⟩
+  | storePub _ _ _ _ hu _ _ hb | storeDev _ _ _ _ hu _ _ hb => exact ⟨.inl (stab_ub hu hb).1, (stab_ub hu hb).2⟩
   | storeRgn _ _ _ _ hu _ _ hb => exact ⟨.inl (stab_ub hu hb).1, (stab_ub hu hb).2⟩
   | storeCap _ _ _ _ hu _ _ _ hb => exact ⟨.inl (stab_ub hu hb).1, (stab_ub hu hb).2⟩
   | fence hb =>
@@ -297,6 +297,7 @@ theorem typed_tokpath_inv {p : Prog} {cx : Cx} {a tk : String} {e : Expr}
           exact .inl ⟨_, _, _, _, _, hpk, hwd, (use_cases hu).1, eqI_same (use_back hu).2.1 hrr⟩
         | storeOwn hpk _ hc hwf => exact .inr ⟨_, _, _, hpk, hc, hwf⟩
         | storePub hpk _ hc hwf => exact .inr ⟨_, _, _, hpk, hc, hwf⟩
+        | storeDev hpk _ hc hwf => exact .inr ⟨_, _, _, hpk, hc, hwf⟩
         | storeRgn hpk _ hc hwf => exact .inr ⟨_, _, _, hpk, hc, hwf⟩
         | storeCap hpk _ hc hwf => exact .inr ⟨_, _, _, hpk, hc, hwf⟩
       · obtain ⟨hxa, hxt, hsafe⟩ := pathStep_inv hstep
@@ -378,7 +379,7 @@ theorem heldBy_of_tokpath {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : 
     · exact h1
     · simp [h1] at hth
   rcases typed_tokpath_inv hT.1 hte with ⟨t, r, r', i, P0, hpk, hwd, hpt, hrr⟩ | ⟨t, u, μ, hpk, hc, hwf⟩
-  · obtain ⟨hle, hsat⟩ := peek_tok_frame hFR hE.2.2 hpt
+  · obtain ⟨hle, hsat⟩ := peek_tok_frame hFR hE.2.2.1 hpt
     have he : ev ρ r = ev ρ r' := hrr ρ hsat
     obtain ⟨rt', ws, hea', -, hl⟩ := peek_VR hFR.1.2.1 hpk
     rw [hea] at hea'
@@ -430,7 +431,7 @@ theorem wit_of_run {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : TermSou
       rw [hl] at hmv
       have hmv' : mstepE p k arch (r.cfg n) l (r.cfg (n + 1)) := hmv
       obtain ⟨Eg', Tot', HP', HS', cr', db', h1, h2, h3, -⟩ :=
-        sysInvO_mstepE_ext S hreach.1 hreach.2 hN hOL hObs hmv'
+        sysInvO_mstepE_ext S hreach hN hOL hObs hmv'
       exact ⟨Eg', Tot', HP', HS', cr', db', h1, h2, h3⟩
 
 
@@ -647,7 +648,7 @@ theorem heldBy_of_tokpathcall {p : Prog} {k : Promises.Knobs} {arch : Arch} {Ini
     · exact h1
     · simp [h1] at hth
   obtain ⟨t, tt, c20, μ0, r, r', i, hpk, hc, hpt, htk, hrr⟩ := typed_tokpathcall_inv hT.1 hte hf hdt hda
-  obtain ⟨hle, hsat⟩ := peek_tok_frameR hFR hE.2.2 hpt htk
+  obtain ⟨hle, hsat⟩ := peek_tok_frameR hFR hE.2.2.1 hpt htk
   have he : ev ρ r = ev ρ r' := hrr ρ hsat
   obtain ⟨rt', ws, hea', hvr, hl⟩ := peek_VR hFR.1.2.1 hpk
   rw [hea] at hea'
@@ -706,15 +707,11 @@ theorem heldBy_of_tokpathcall {p : Prog} {k : Promises.Knobs} {arch : Arch} {Ini
     omega
 /-! ## C, critical-section form -/
 
-/-- **C, critical-section form (scope 1).** A thread crashed anywhere on a straight-line `TokPath` to the token
-release store of a held, non-ghost protocol word leaves every thread that keeps touching the word `StuckOnW`
-on it (from a promise-free point on).
-Allowed path steps include loads and plain stores to OTHER cells (see `opSafe`).
-LIMITS: straight-line paths only (the `cas → ret` window inside `lock` stays open); no ticket-lock instance is
-claimed (the release of a ticket lock is not a single token store; see `NoTicket` at TermMain:513); reachability open. -/
-theorem forced_wait_in_critical_section {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : TermSound.Res}
-    {c₀ : Cfg} (S : Setting p k arch Init c₀) {r : LRun (machineE p k arch).L} (hr : (machineE p k arch).Run r)
-    (h0 : r.cfg 0 = c₀) {D : Nat → Option Nat} (hD : CrashOK (machineE p k arch) r D)
+/-- The companion of `forced_wait_in_critical_section` over `machineH` runs (`machineE` plus havoc moves of device cells). -/
+theorem forced_wait_in_critical_section_H {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : TermSound.Res}
+    {c₀ : Cfg} (S : Setting p k arch Init c₀) {r : LRun (TermLiveCert.machineH p k arch).L}
+    (hr : (TermLiveCert.machineH p k arch).Run r)
+    (h0 : r.cfg 0 = c₀) {D : Nat → Option Nat} (hD : CrashOK (TermLiveCert.machineH p k arch) r D)
     {i h m n₀ : Nat} (hm : D h = some m) (hmn : m ≤ n₀)
     {th : TTh} (hth : (r.cfg n₀).ths[h]? = some th)
     {a tk : String} (hte : TokPath a tk th.term = true)
@@ -722,20 +719,18 @@ theorem forced_wait_in_critical_section {p : Prog} {k : Promises.Knobs} {arch : 
     {ri : Idx} {P : Proto} (hwo : wordOf rt = some (ri, P)) (hg : P.ghost = false)
     {vv : WeakMem.Val} (hv : Latest (r.cfg n₀) b vv) (hheld : TermLiveHeld.HeldV P vv)
     (hpf : PromFreeFrom r n₀)
-    (hs : Often (fun n => r.lbl n = some ((machineE p k arch).thr i)))
+    (hs : Often (fun n => r.lbl n = some ((TermLiveCert.machineH p k arch).thr i)))
     (ht : Often (fun n => TouchesW (r.cfg n) i b)) :
-    StuckOnW (machineE p k arch) r i b := by
-  obtain ⟨Eg, Tot, HP, HS, cr, db, hN, hOL, hObs⟩ := wit_of_run S hr h0 n₀
+    StuckOnW (TermLiveCert.machineH p k arch) r i b := by
+  obtain ⟨Eg, Tot, HP, HS, cr, db, hN, hOL, hObs⟩ := wit_of_runH S hr h0 n₀
   obtain ⟨n, hH⟩ := heldBy_of_tokpath hN hOL hObs hth hte hea hA hwo hg hv hheld (hpf n₀ (Nat.le_refl _))
-  exact forced_wait_held_thm p k arch Init c₀ S r D i b n P h m n₀ hr h0 hD hm hmn hH hpf hs ht
+  exact forced_wait_held_thm_H p k arch Init c₀ S r D i b n P h m n₀ hr h0 hD hm hmn hH hpf hs ht
 
-/-- **C, critical-section form (scope 2: library release).** As `forced_wait_in_critical_section`, the path
-ending in `call f (pair mv tk)` for an `unlockD`-shaped `f`; the word is `mv`'s first component.
-LIMITS: as above; additionally `unlockD`'s own `split`/`fld 0` steps (inside the callee frame) are not covered. -/
-theorem forced_wait_in_critical_section_call {p : Prog} {k : Promises.Knobs} {arch : Arch}
-    {Init : TermSound.Res} {c₀ : Cfg} (S : Setting p k arch Init c₀) {r : LRun (machineE p k arch).L}
-    (hr : (machineE p k arch).Run r) (h0 : r.cfg 0 = c₀) {D : Nat → Option Nat}
-    (hD : CrashOK (machineE p k arch) r D) {i h m n₀ : Nat} (hm : D h = some m) (hmn : m ≤ n₀)
+/-- The companion of `forced_wait_in_critical_section_call` over `machineH` runs (`machineE` plus havoc moves of device cells). -/
+theorem forced_wait_in_critical_section_call_H {p : Prog} {k : Promises.Knobs} {arch : Arch}
+    {Init : TermSound.Res} {c₀ : Cfg} (S : Setting p k arch Init c₀) {r : LRun (TermLiveCert.machineH p k arch).L}
+    (hr : (TermLiveCert.machineH p k arch).Run r) (h0 : r.cfg 0 = c₀) {D : Nat → Option Nat}
+    (hD : CrashOK (TermLiveCert.machineH p k arch) r D) {i h m n₀ : Nat} (hm : D h = some m) (hmn : m ≤ n₀)
     {th : TTh} (hth : (r.cfg n₀).ths[h]? = some th)
     {f mv tk : String} (hte : TokPathCall f mv tk th.term = true)
     {d : Decl} {Pd : Proto} {τd : Ty} {jd : Idx} (hf : p.find f = .ok d)
@@ -745,13 +740,13 @@ theorem forced_wait_in_critical_section_call {p : Prog} {k : Promises.Knobs} {ar
     (hpr : unfold1 u = .prod (.word ri P) c2) (hg : P.ghost = false)
     {vv : WeakMem.Val} (hv : Latest (r.cfg n₀) b vv) (hheld : TermLiveHeld.HeldV P vv)
     (hpf : PromFreeFrom r n₀)
-    (hs : Often (fun n => r.lbl n = some ((machineE p k arch).thr i)))
+    (hs : Often (fun n => r.lbl n = some ((TermLiveCert.machineH p k arch).thr i)))
     (ht : Often (fun n => TouchesW (r.cfg n) i b)) :
-    StuckOnW (machineE p k arch) r i b := by
-  obtain ⟨Eg, Tot, HP, HS, cr, db, hN, hOL, hObs⟩ := wit_of_run S hr h0 n₀
+    StuckOnW (TermLiveCert.machineH p k arch) r i b := by
+  obtain ⟨Eg, Tot, HP, HS, cr, db, hN, hOL, hObs⟩ := wit_of_runH S hr h0 n₀
   obtain ⟨n, hH⟩ := heldBy_of_tokpathcall hN hOL hObs hth hte hf hdt hda hea hA hcl hpr hg hv hheld
     (hpf n₀ (Nat.le_refl _))
-  exact forced_wait_held_thm p k arch Init c₀ S r D i b n P h m n₀ hr h0 hD hm hmn hH hpf hs ht
+  exact forced_wait_held_thm_H p k arch Init c₀ S r D i b n P h m n₀ hr h0 hD hm hmn hH hpf hs ht
 
 /-! ## Instances -/
 
@@ -789,6 +784,97 @@ example : TokPath "w" "t" (.cas true false (.var "w") (.lit 0) (.lit 1) "t" seqW
 example : TokPathCall "unlock" "m" "t" (.let_ "z" (.call "g" [] (.lit 0)) incrAfterLock) = false := by decide
 /-- Negative: a call step breaks the path. -/
 example : TokPath "w" "t" (.let_ "z" (.call "g" [] (.lit 0)) (.let_ "u" (.store true (.var "w") (.lit 0) (some (.var "t"))) (.ret .unit))) = false := by decide
+
+/-- **Seqlock instance (scope 1).** A writer crashed between its successful `cas` and its closing store (counter
+odd): every thread that keeps touching the counter is stuck on it.  LIMITS as `forced_wait_in_critical_section`. -/
+theorem seqlock_forced_wait_in_critical_section_H {p : Prog} {k : Promises.Knobs} {arch : Arch}
+    {Init : TermSound.Res} {c₀ : Cfg} (S : Setting p k arch Init c₀) {r : LRun (TermLiveCert.machineH p k arch).L}
+    (hr : (TermLiveCert.machineH p k arch).Run r) (h0 : r.cfg 0 = c₀) {D : Nat → Option Nat}
+    (hD : CrashOK (TermLiveCert.machineH p k arch) r D) {i h m n₀ : Nat} (hm : D h = some m) (hmn : m ≤ n₀)
+    {th : TTh} (hth : (r.cfg n₀).ths[h]? = some th)
+    {a tk : String} (hte : TokPath a tk th.term = true)
+    {rt : Ty} {pw : Word} {b : Address} (hea : evalAt th.env (.var a) = some (rt, [pw])) (hA : addrOf pw = some b)
+    {ri : Idx} (hwo : wordOf rt = some (ri, seqP)) {j : Nat} (hv : Latest (r.cfg n₀) b (.num (2 * j + 1)))
+    (hpf : PromFreeFrom r n₀)
+    (hs : Often (fun n => r.lbl n = some ((TermLiveCert.machineH p k arch).thr i)))
+    (ht : Often (fun n => TouchesW (r.cfg n) i b)) :
+    StuckOnW (TermLiveCert.machineH p k arch) r i b :=
+  forced_wait_in_critical_section_H S hr h0 hD hm hmn hth hte hea hA hwo rfl hv (heldV_seqP_odd j) hpf hs ht
+
+/-- The companion of `mutex_forced_wait_in_critical_section` over `machineH` runs (`machineE` plus havoc moves of device cells). -/
+theorem mutex_forced_wait_in_critical_section_H {p : Prog} {k : Promises.Knobs} {arch : Arch}
+    {Init : TermSound.Res} {c₀ : Cfg} (S : Setting p k arch Init c₀) {r : LRun (TermLiveCert.machineH p k arch).L}
+    (hr : (TermLiveCert.machineH p k arch).Run r) (h0 : r.cfg 0 = c₀) {D : Nat → Option Nat}
+    (hD : CrashOK (TermLiveCert.machineH p k arch) r D) {i h m n₀ : Nat} (hm : D h = some m) (hmn : m ≤ n₀)
+    {th : TTh} (hth : (r.cfg n₀).ths[h]? = some th)
+    {a tk : String} (hte : TokPath a tk th.term = true)
+    {rt : Ty} {pw : Word} {b : Address} (hea : evalAt th.env (.var a) = some (rt, [pw])) (hA : addrOf pw = some b)
+    {ri : Idx} (hwo : wordOf rt = some (ri, mutexP)) (hv : Latest (r.cfg n₀) b (.num 1))
+    (hpf : PromFreeFrom r n₀)
+    (hs : Often (fun n => r.lbl n = some ((TermLiveCert.machineH p k arch).thr i)))
+    (ht : Often (fun n => TouchesW (r.cfg n) i b)) :
+    StuckOnW (TermLiveCert.machineH p k arch) r i b :=
+  forced_wait_in_critical_section_H S hr h0 hD hm hmn hth hte hea hA hwo rfl hv heldV_mutexP_one hpf hs ht
+
+/-- The companion of `mutex_incr_forced_wait_in_critical_section` over `machineH` runs (`machineE` plus havoc moves of device cells). -/
+theorem mutex_incr_forced_wait_in_critical_section_H {p : Prog} {k : Promises.Knobs} {arch : Arch}
+    {Init : TermSound.Res} {c₀ : Cfg} (S : Setting p k arch Init c₀) {r : LRun (TermLiveCert.machineH p k arch).L}
+    (hr : (TermLiveCert.machineH p k arch).Run r) (h0 : r.cfg 0 = c₀) {D : Nat → Option Nat}
+    (hD : CrashOK (TermLiveCert.machineH p k arch) r D) {i h m n₀ : Nat} (hm : D h = some m) (hmn : m ≤ n₀)
+    {th : TTh} (hth : (r.cfg n₀).ths[h]? = some th)
+    {mv tk : String} (hte : TokPathCall "unlock" mv tk th.term = true) (hf : p.find "unlock" = .ok unlockD)
+    {rt u c2 : Ty} {μ : Mode} {pw : Word} {b : Address} (hea : evalAt th.env (.var mv) = some (rt, [pw]))
+    (hA : addrOf pw = some b) {ri : Idx} (hcl : cellOf rt = some (μ, u))
+    (hpr : unfold1 u = .prod (.word ri mutexP) c2) (hv : Latest (r.cfg n₀) b (.num 1))
+    (hpf : PromFreeFrom r n₀)
+    (hs : Often (fun n => r.lbl n = some ((TermLiveCert.machineH p k arch).thr i)))
+    (ht : Often (fun n => TouchesW (r.cfg n) i b)) :
+    StuckOnW (TermLiveCert.machineH p k arch) r i b :=
+  forced_wait_in_critical_section_call_H (Pd := mutexP) (τd := .int) (jd := .lit 1) S hr h0 hD hm hmn hth hte hf
+    rfl rfl hea hA hcl hpr rfl hv heldV_mutexP_one hpf hs ht
+
+
+/-- **C, critical-section form (scope 1).** A thread crashed anywhere on a straight-line `TokPath` to the token
+release store of a held, non-ghost protocol word leaves every thread that keeps touching the word `StuckOnW`
+on it (from a promise-free point on).
+Allowed path steps include loads and plain stores to OTHER cells (see `opSafe`).
+LIMITS: straight-line paths only (the `cas → ret` window inside `lock` stays open); no ticket-lock instance is
+claimed (the release of a ticket lock is not a single token store; see `NoTicket` at TermMain:513); reachability open. -/
+theorem forced_wait_in_critical_section {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : TermSound.Res}
+    {c₀ : Cfg} (S : Setting p k arch Init c₀) {r : LRun (machineE p k arch).L} (hr : (machineE p k arch).Run r)
+    (h0 : r.cfg 0 = c₀) {D : Nat → Option Nat} (hD : CrashOK (machineE p k arch) r D)
+    {i h m n₀ : Nat} (hm : D h = some m) (hmn : m ≤ n₀)
+    {th : TTh} (hth : (r.cfg n₀).ths[h]? = some th)
+    {a tk : String} (hte : TokPath a tk th.term = true)
+    {rt : Ty} {pw : Word} {b : Address} (hea : evalAt th.env (.var a) = some (rt, [pw])) (hA : addrOf pw = some b)
+    {ri : Idx} {P : Proto} (hwo : wordOf rt = some (ri, P)) (hg : P.ghost = false)
+    {vv : WeakMem.Val} (hv : Latest (r.cfg n₀) b vv) (hheld : TermLiveHeld.HeldV P vv)
+    (hpf : PromFreeFrom r n₀)
+    (hs : Often (fun n => r.lbl n = some ((machineE p k arch).thr i)))
+    (ht : Often (fun n => TouchesW (r.cfg n) i b)) :
+    StuckOnW (machineE p k arch) r i b :=
+  forced_wait_in_critical_section_H S (TermLiveCert.machineH_run_of_E hr) h0 hD hm hmn hth hte hea hA hwo hg hv hheld hpf hs ht
+
+/-- **C, critical-section form (scope 2: library release).** As `forced_wait_in_critical_section`, the path
+ending in `call f (pair mv tk)` for an `unlockD`-shaped `f`; the word is `mv`'s first component.
+LIMITS: as above; additionally `unlockD`'s own `split`/`fld 0` steps (inside the callee frame) are not covered. -/
+theorem forced_wait_in_critical_section_call {p : Prog} {k : Promises.Knobs} {arch : Arch}
+    {Init : TermSound.Res} {c₀ : Cfg} (S : Setting p k arch Init c₀) {r : LRun (machineE p k arch).L}
+    (hr : (machineE p k arch).Run r) (h0 : r.cfg 0 = c₀) {D : Nat → Option Nat}
+    (hD : CrashOK (machineE p k arch) r D) {i h m n₀ : Nat} (hm : D h = some m) (hmn : m ≤ n₀)
+    {th : TTh} (hth : (r.cfg n₀).ths[h]? = some th)
+    {f mv tk : String} (hte : TokPathCall f mv tk th.term = true)
+    {d : Decl} {Pd : Proto} {τd : Ty} {jd : Idx} (hf : p.find f = .ok d)
+    (hdt : d.tparams = []) (hda : d.argTy = .prod (cell Pd τd) (.tok (.var 0) (some (Pd, jd))))
+    {rt u c2 : Ty} {μ : Mode} {pw : Word} {b : Address} (hea : evalAt th.env (.var mv) = some (rt, [pw]))
+    (hA : addrOf pw = some b) {ri : Idx} {P : Proto} (hcl : cellOf rt = some (μ, u))
+    (hpr : unfold1 u = .prod (.word ri P) c2) (hg : P.ghost = false)
+    {vv : WeakMem.Val} (hv : Latest (r.cfg n₀) b vv) (hheld : TermLiveHeld.HeldV P vv)
+    (hpf : PromFreeFrom r n₀)
+    (hs : Often (fun n => r.lbl n = some ((machineE p k arch).thr i)))
+    (ht : Often (fun n => TouchesW (r.cfg n) i b)) :
+    StuckOnW (machineE p k arch) r i b :=
+  forced_wait_in_critical_section_call_H S (TermLiveCert.machineH_run_of_E hr) h0 hD hm hmn hth hte hf hdt hda hea hA hcl hpr hg hv hheld hpf hs ht
 
 /-- **Seqlock instance (scope 1).** A writer crashed between its successful `cas` and its closing store (counter
 odd): every thread that keeps touching the counter is stuck on it.  LIMITS as `forced_wait_in_critical_section`. -/
@@ -889,3 +975,8 @@ end TermLiveC
 #print axioms TermLiveC.seqlock_forced_wait_in_critical_section
 #print axioms TermLiveC.mutex_forced_wait_in_critical_section
 #print axioms TermLiveC.mutex_incr_forced_wait_in_critical_section
+#print axioms TermLiveC.forced_wait_in_critical_section_H
+#print axioms TermLiveC.forced_wait_in_critical_section_call_H
+#print axioms TermLiveC.seqlock_forced_wait_in_critical_section_H
+#print axioms TermLiveC.mutex_forced_wait_in_critical_section_H
+#print axioms TermLiveC.mutex_incr_forced_wait_in_critical_section_H

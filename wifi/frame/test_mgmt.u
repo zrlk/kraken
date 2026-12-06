@@ -1,0 +1,320 @@
+-- Management frames (Mgmt.u).  Session: AA 02:00:4b:52:4b:01 (a made-up address), SPA
+-- 02:00:00:00:00:01, the station's RSN element (rsnBuild, MFP) at sp[88..110); SSID "kraken".
+-- Expected frames are written byte for byte from the 802.11 layouts by a separate program (O21
+-- class: no published frames for these).
+--   1 probe request (seq 1, 42 bytes).   2 authentication (seq 2, 30).   3 association request
+--   (seq 3, 68).   4 deauthentication (seq 4, reason 3, 26).   5 authentication into 29 bytes: 0.
+--   6 beacon (82 bytes; the elements of test_ie.u): (0, 47, 100).   7 the same with SSID "krake":
+--   6.   8 the beacon cut to 81 bytes: 5.   9 authentication response: (0, 0); 10 with status 17:
+--   (0, 17); 11 from another address: 3; 12 transaction 4: 4.   13 association response: (0, 0,
+--   1).   14 deauthentication: (0, 15); 15 with the protected bit: 1.   16 mKind: authentication
+--   response (0, 11); n above rl: 1; a data frame: 1.   17 mBssid copies the beacon's address 3.
+-- Exit status 0 when all pass; otherwise 10 * test + r: r = 1 code, 2 first value, 3 second
+-- value, 4 length, 5 bytes.
+
+import Bytes
+import Fb
+import Rsn
+import Mgmt
+import Tcheck
+
+-- 42 bytes: 40000000ffffffffffff020000000001ffffffffffff100000066b72616b656e01088c129824b048606c
+def f_probe{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n]) : Int =
+  let (b, nv) = a
+  let z1 = put4c{n}(b, nv, 0, (cvt U32 1073741824))
+  let z2 = z1 + (put4c{n}(b, nv, 4, (cvt U32 4294967295)))
+  let z3 = z2 + (put4c{n}(b, nv, 8, (cvt U32 4294902272)))
+  let z4 = z3 + (put4c{n}(b, nv, 12, (cvt U32 1)))
+  let z5 = z4 + (put4c{n}(b, nv, 16, (cvt U32 4294967295)))
+  let z6 = z5 + (put4c{n}(b, nv, 20, (cvt U32 4294905856)))
+  let z7 = z6 + (put4c{n}(b, nv, 24, (cvt U32 420722)))
+  let z8 = z7 + (put4c{n}(b, nv, 28, (cvt U32 1634428270)))
+  let z9 = z8 + (put4c{n}(b, nv, 32, (cvt U32 17337362)))
+  let z10 = z9 + (put4c{n}(b, nv, 36, (cvt U32 2552541256)))
+  let z11 = z10 + (put2c{n}(b, nv, 40, 24684))
+  ret z11
+
+-- 30 bytes: b000000002004b524b0102000000000102004b524b012000000001000000
+def f_auth{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n]) : Int =
+  let (b, nv) = a
+  let z1 = put4c{n}(b, nv, 0, (cvt U32 2952790016))
+  let z2 = z1 + (put4c{n}(b, nv, 4, (cvt U32 33573714)))
+  let z3 = z2 + (put4c{n}(b, nv, 8, (cvt U32 1258357248)))
+  let z4 = z3 + (put4c{n}(b, nv, 12, (cvt U32 1)))
+  let z5 = z4 + (put4c{n}(b, nv, 16, (cvt U32 33573714)))
+  let z6 = z5 + (put4c{n}(b, nv, 20, (cvt U32 1258364928)))
+  let z7 = z6 + (put4c{n}(b, nv, 24, (cvt U32 256)))
+  let z8 = z7 + (put2c{n}(b, nv, 28, 0))
+  ret z8
+
+-- 68 bytes: 0000000002004b524b0102000000000102004b524b01300011000a0000066b72616b656e01088c129824b048606c30140100000fac040100000fac040100000fac028000
+def f_assoc{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n]) : Int =
+  let (b, nv) = a
+  let z1 = put4c{n}(b, nv, 0, (cvt U32 0))
+  let z2 = z1 + (put4c{n}(b, nv, 4, (cvt U32 33573714)))
+  let z3 = z2 + (put4c{n}(b, nv, 8, (cvt U32 1258357248)))
+  let z4 = z3 + (put4c{n}(b, nv, 12, (cvt U32 1)))
+  let z5 = z4 + (put4c{n}(b, nv, 16, (cvt U32 33573714)))
+  let z6 = z5 + (put4c{n}(b, nv, 20, (cvt U32 1258369024)))
+  let z7 = z6 + (put4c{n}(b, nv, 24, (cvt U32 285215232)))
+  let z8 = z7 + (put4c{n}(b, nv, 28, (cvt U32 420722)))
+  let z9 = z8 + (put4c{n}(b, nv, 32, (cvt U32 1634428270)))
+  let z10 = z9 + (put4c{n}(b, nv, 36, (cvt U32 17337362)))
+  let z11 = z10 + (put4c{n}(b, nv, 40, (cvt U32 2552541256)))
+  let z12 = z11 + (put4c{n}(b, nv, 44, (cvt U32 1617702932)))
+  let z13 = z12 + (put4c{n}(b, nv, 48, (cvt U32 16777231)))
+  let z14 = z13 + (put4c{n}(b, nv, 52, (cvt U32 2885943552)))
+  let z15 = z14 + (put4c{n}(b, nv, 56, (cvt U32 1027076)))
+  let z16 = z15 + (put4c{n}(b, nv, 60, (cvt U32 16777231)))
+  let z17 = z16 + (put4c{n}(b, nv, 64, (cvt U32 2885844992)))
+  ret z17
+
+-- 26 bytes: c000000002004b524b0102000000000102004b524b0140000300
+def f_deauth{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n]) : Int =
+  let (b, nv) = a
+  let z1 = put4c{n}(b, nv, 0, (cvt U32 3221225472))
+  let z2 = z1 + (put4c{n}(b, nv, 4, (cvt U32 33573714)))
+  let z3 = z2 + (put4c{n}(b, nv, 8, (cvt U32 1258357248)))
+  let z4 = z3 + (put4c{n}(b, nv, 12, (cvt U32 1)))
+  let z5 = z4 + (put4c{n}(b, nv, 16, (cvt U32 33573714)))
+  let z6 = z5 + (put4c{n}(b, nv, 20, (cvt U32 1258373120)))
+  let z7 = z6 + (put2c{n}(b, nv, 24, 768))
+  ret z7
+
+-- 82 bytes: 80000000ffffffffffff02004b524b0102004b524b01400601020304050607086400111100066b72616b656e03016430180100000fac040100000fac040200000fac02000fac088c00dd070050f202000100
+def f_beacon{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n]) : Int =
+  let (b, nv) = a
+  let z1 = put4c{n}(b, nv, 0, (cvt U32 2147483648))
+  let z2 = z1 + (put4c{n}(b, nv, 4, (cvt U32 4294967295)))
+  let z3 = z2 + (put4c{n}(b, nv, 8, (cvt U32 4294902272)))
+  let z4 = z3 + (put4c{n}(b, nv, 12, (cvt U32 1263684353)))
+  let z5 = z4 + (put4c{n}(b, nv, 16, (cvt U32 33573714)))
+  let z6 = z5 + (put4c{n}(b, nv, 20, (cvt U32 1258373126)))
+  let z7 = z6 + (put4c{n}(b, nv, 24, (cvt U32 16909060)))
+  let z8 = z7 + (put4c{n}(b, nv, 28, (cvt U32 84281096)))
+  let z9 = z8 + (put4c{n}(b, nv, 32, (cvt U32 1677725969)))
+  let z10 = z9 + (put4c{n}(b, nv, 36, (cvt U32 420722)))
+  let z11 = z10 + (put4c{n}(b, nv, 40, (cvt U32 1634428270)))
+  let z12 = z11 + (put4c{n}(b, nv, 44, (cvt U32 50422832)))
+  let z13 = z12 + (put4c{n}(b, nv, 48, (cvt U32 402718720)))
+  let z14 = z13 + (put4c{n}(b, nv, 52, (cvt U32 262931457)))
+  let z15 = z14 + (put4c{n}(b, nv, 56, (cvt U32 4012)))
+  let z16 = z15 + (put4c{n}(b, nv, 60, (cvt U32 67239936)))
+  let z17 = z16 + (put4c{n}(b, nv, 64, (cvt U32 262930944)))
+  let z18 = z17 + (put4c{n}(b, nv, 68, (cvt U32 262932620)))
+  let z19 = z18 + (put4c{n}(b, nv, 72, (cvt U32 14485248)))
+  let z20 = z19 + (put4c{n}(b, nv, 76, (cvt U32 1358037504)))
+  let z21 = z20 + (put2c{n}(b, nv, 80, 256))
+  ret z21
+
+-- 30 bytes: b000000002000000000102004b524b0102004b524b017000000002000000
+def f_authr{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n]) : Int =
+  let (b, nv) = a
+  let z1 = put4c{n}(b, nv, 0, (cvt U32 2952790016))
+  let z2 = z1 + (put4c{n}(b, nv, 4, (cvt U32 33554432)))
+  let z3 = z2 + (put4c{n}(b, nv, 8, (cvt U32 66048)))
+  let z4 = z3 + (put4c{n}(b, nv, 12, (cvt U32 1263684353)))
+  let z5 = z4 + (put4c{n}(b, nv, 16, (cvt U32 33573714)))
+  let z6 = z5 + (put4c{n}(b, nv, 20, (cvt U32 1258385408)))
+  let z7 = z6 + (put4c{n}(b, nv, 24, (cvt U32 512)))
+  let z8 = z7 + (put2c{n}(b, nv, 28, 0))
+  ret z8
+
+-- 40 bytes: 1000000002000000000102004b524b0102004b524b0180001111000001c001088c129824b048606c
+def f_assocr{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n]) : Int =
+  let (b, nv) = a
+  let z1 = put4c{n}(b, nv, 0, (cvt U32 268435456))
+  let z2 = z1 + (put4c{n}(b, nv, 4, (cvt U32 33554432)))
+  let z3 = z2 + (put4c{n}(b, nv, 8, (cvt U32 66048)))
+  let z4 = z3 + (put4c{n}(b, nv, 12, (cvt U32 1263684353)))
+  let z5 = z4 + (put4c{n}(b, nv, 16, (cvt U32 33573714)))
+  let z6 = z5 + (put4c{n}(b, nv, 20, (cvt U32 1258389504)))
+  let z7 = z6 + (put4c{n}(b, nv, 24, (cvt U32 286326784)))
+  let z8 = z7 + (put4c{n}(b, nv, 28, (cvt U32 29360392)))
+  let z9 = z8 + (put4c{n}(b, nv, 32, (cvt U32 2350028836)))
+  let z10 = z9 + (put4c{n}(b, nv, 36, (cvt U32 2957533292)))
+  ret z10
+
+-- 26 bytes: c000000002000000000102004b524b0102004b524b0190000f00
+def f_deauthr{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n]) : Int =
+  let (b, nv) = a
+  let z1 = put4c{n}(b, nv, 0, (cvt U32 3221225472))
+  let z2 = z1 + (put4c{n}(b, nv, 4, (cvt U32 33554432)))
+  let z3 = z2 + (put4c{n}(b, nv, 8, (cvt U32 66048)))
+  let z4 = z3 + (put4c{n}(b, nv, 12, (cvt U32 1263684353)))
+  let z5 = z4 + (put4c{n}(b, nv, 16, (cvt U32 33573714)))
+  let z6 = z5 + (put4c{n}(b, nv, 20, (cvt U32 1258393600)))
+  let z7 = z6 + (put2c{n}(b, nv, 24, 3840))
+  ret z7
+
+-- 12 bytes: 02004b524b01020000000001
+def f_sess{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n]) : Int =
+  let (b, nv) = a
+  let z1 = put4c{n}(b, nv, 0, (cvt U32 33573714))
+  let z2 = z1 + (put4c{n}(b, nv, 4, (cvt U32 1258357248)))
+  let z3 = z2 + (put4c{n}(b, nv, 8, (cvt U32 1)))
+  ret z3
+
+def ssid{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n]) : Int =
+  let (b, nv) = a
+  let z1 = put4c{n}(b, nv, 0, (cvt U32 1802658155))
+  let z2 = z1 + (fPutc{n}(b, nv, 4, 101))
+  let z3 = z2 + (fPutc{n}(b, nv, 5, 110))
+  ret z3
+
+-- 0 when the built length l = w and tx[0..w) = e[0..w), else 4 or 5.
+def same{t, e}(a : {Loc pub Array[t] U8 | ini >= t} * Int[t] * Int * {Loc pub Array[e] U8 | ini >= e} * Int[e] * Int) : Int =
+  let (tx, tl, l, ex, el, w) = a
+  if l = w then
+    tail tBytes{t, e}(tx, tl, ex, el, w, 5)
+  else
+    ret 4
+
+-- (c, x, y) against (wc, wx, wy): 0, 1, 2 or 3.
+def tri(a : Int * Int * Int * Int * Int * Int) : Int =
+  let (c, wc, x, wx, y, wy) = a
+  if c = wc then
+    if x = wx then
+      tail tEq(y, wy, 3)
+    else
+      ret 2
+  else
+    ret 1
+
+def t1{s, i}(a : {Loc pub Array[s] U8 | ini >= s} * Int[s] * {Loc pub Array[i] U8 | ini >= i} * Int[i]) : Int =
+  let (sp, sl, ss, il) = a
+  let tl = nameI 128
+  let tx = publish (newBuf[U8] tl)
+  let el = nameI 42
+  let e = publish (newBuf[U8] el)
+  let fz1 = f_probe{el}(e, el)
+  ret (bFixed(fz1, (same{tl, el}(tx, tl, (mProbeReq{i, s, tl}(ss, il, sp, sl, tx, tl, 1)), e, el, 42))))
+
+def t2{s}(a : {Loc pub Array[s] U8 | ini >= s} * Int[s]) : Int =
+  let (sp, sl) = a
+  let tl = nameI 128
+  let tx = publish (newBuf[U8] tl)
+  let el = nameI 30
+  let e = publish (newBuf[U8] el)
+  let fz1 = f_auth{el}(e, el)
+  ret (bFixed(fz1, (same{tl, el}(tx, tl, (mAuthReq{s, tl}(sp, sl, tx, tl, 2)), e, el, 30))))
+
+def t3{s, i}(a : {Loc pub Array[s] U8 | ini >= s} * Int[s] * {Loc pub Array[i] U8 | ini >= i} * Int[i]) : Int =
+  let (sp, sl, ss, il) = a
+  let tl = nameI 128
+  let tx = publish (newBuf[U8] tl)
+  let el = nameI 68
+  let e = publish (newBuf[U8] el)
+  let fz1 = f_assoc{el}(e, el)
+  ret (bFixed(fz1, (same{tl, el}(tx, tl, (mAssocReq{i, s, tl}(ss, il, sp, sl, tx, tl, 3)), e, el, 68))))
+
+def t4{s}(a : {Loc pub Array[s] U8 | ini >= s} * Int[s]) : Int =
+  let (sp, sl) = a
+  let tl = nameI 128
+  let tx = publish (newBuf[U8] tl)
+  let el = nameI 26
+  let e = publish (newBuf[U8] el)
+  let fz1 = f_deauth{el}(e, el)
+  ret (bFixed(fz1, (same{tl, el}(tx, tl, (mDeauth{s, tl}(sp, sl, tx, tl, 4, 3)), e, el, 26))))
+
+def t5{s}(a : {Loc pub Array[s] U8 | ini >= s} * Int[s]) : Int =
+  let (sp, sl) = a
+  let tl = nameI 29
+  let tx = publish (newBuf[U8] tl)
+  tail tEq((mAuthReq{s, tl}(sp, sl, tx, tl, 2)), 0, 4)
+
+def beacon{r, i}(a : {Loc pub Array[r] U8 | ini >= r} * Int[r] * Int * {Loc pub Array[i] U8 | ini >= i} * Int[i] * Int * Int * Int) : Int =
+  let (rx, rl, n, ss, il, wc, wq, wch) = a
+  let (c, q, ch) = mBeacon{r, i}(rx, rl, n, ss, il)
+  tail tri(c, wc, q, wq, ch, wch)
+
+def authr{r, s}(a : {Loc pub Array[r] U8 | ini >= r} * Int[r] * {Loc pub Array[s] U8 | ini >= s} * Int[s] * Int * Int) : Int =
+  let (rx, rl, sp, sl, wc, ws) = a
+  let (c, st) = mAuthResp{r, s}(rx, rl, 30, sp, sl)
+  tail tri(c, wc, st, ws, 0, 0)
+
+def t9{s}(a : {Loc pub Array[s] U8 | ini >= s} * Int[s]) : Int =
+  let (sp, sl) = a
+  let rl = nameI 30
+  let rx = publish (newBuf[U8] rl)
+  let fz1 = f_authr{rl}(rx, rl)
+  let r9 = tCode(9, (authr{rl, s}(rx, rl, sp, sl, 0, 0)))
+  let fz2 = fz1 + (fPutc{rl}(rx, rl, 28, 17))
+  let r10 = tCode(10, (authr{rl, s}(rx, rl, sp, sl, 0, 17)))
+  let fz3 = fz2 + (fPutc{rl}(rx, rl, 26, 4))
+  let r12 = tCode(12, (authr{rl, s}(rx, rl, sp, sl, 4, 0)))
+  let fz4 = fz3 + (fPutc{rl}(rx, rl, 26, 2))
+  let fz5 = fz4 + (fPutc{rl}(rx, rl, 15, 230))
+  let r11 = tCode(11, (authr{rl, s}(rx, rl, sp, sl, 3, 0)))
+  ret (bFixed(fz5, (tFirst(r9, (tFirst(r10, (tFirst(r11, r12))))))))
+
+def t13{s}(a : {Loc pub Array[s] U8 | ini >= s} * Int[s]) : Int =
+  let (sp, sl) = a
+  let rl = nameI 40
+  let rx = publish (newBuf[U8] rl)
+  let fz1 = f_assocr{rl}(rx, rl)
+  let (c, st, aid) = mAssocResp{rl, s}(rx, rl, 40, sp, sl)
+  ret (bFixed(fz1, (tCode(13, (tri(c, 0, st, 0, aid, 1))))))
+
+def t14{s}(a : {Loc pub Array[s] U8 | ini >= s} * Int[s]) : Int =
+  let (sp, sl) = a
+  let rl = nameI 26
+  let rx = publish (newBuf[U8] rl)
+  let fz1 = f_deauthr{rl}(rx, rl)
+  let (c, re) = mDeauthRx{rl, s}(rx, rl, 26, sp, sl)
+  let r14 = tCode(14, (tri(c, 0, re, 15, 0, 0)))
+  let fz2 = fz1 + (fPutc{rl}(rx, rl, 1, 64))
+  let (c2, re2) = mDeauthRx{rl, s}(rx, rl, 26, sp, sl)
+  let r15 = tCode(15, (tEq(c2, 1, 1)))
+  ret (bFixed(fz2, (tFirst(r14, r15))))
+
+def t16(u : Unit) : Int =
+  let rl = nameI 30
+  let rx = publish (newBuf[U8] rl)
+  let fz1 = f_authr{rl}(rx, rl)
+  let (c1, s1) = mKind{rl}(rx, rl, 30)
+  let (c2, s2) = mKind{rl}(rx, rl, 31)
+  let fz2 = fz1 + (fPutc{rl}(rx, rl, 0, 8))
+  let (c3, s3) = mKind{rl}(rx, rl, 30)
+  let a = tri(c1, 0, s1, 11, c2, 1)
+  ret (bFixed(fz2, (tCode(16, (tFirst(a, (tEq(c3, 1, 3))))))))
+
+def t17{r, s}(a : {Loc pub Array[r] U8 | ini >= r} * Int[r] * {Loc pub Array[s] U8 | ini >= s} * Int[s]) : Int =
+  let (rx, rl, sp, sl) = a
+  let ql = nameI 12
+  let q = publish (newBuf[U8] ql)
+  let u = mBssid{r, ql}(rx, rl, q, ql)
+  tail tCode(17, (tEq((diffB{ql, s}(q, ql, 0, sp, sl, 0, 6)), 0, 5)))
+
+def main(u : Unit) : Int =
+  let sl = nameI 112
+  let sp = publish (newBuf[U8] sl)
+  let fz1 = f_sess{sl}(sp, sl)
+  let n0 = rsnBuild{sl}(sp, sl, 88, 1)
+  let il = nameI 6
+  let ss = publish (newBuf[U8] il)
+  let fz2 = fz1 + (ssid{il}(ss, il))
+  let jl = nameI 5
+  let s5 = publish (newBuf[U8] jl)
+  let fz3 = fz2 + ((put4c{jl}(s5, jl, 0, (cvt U32 1802658155))) + (fPutc{jl}(s5, jl, 4, 101)))
+  let r1 = tCode(1, (t1{sl, il}(sp, sl, ss, il)))
+  let r2 = tCode(2, (t2{sl}(sp, sl)))
+  let r3 = tCode(3, (t3{sl, il}(sp, sl, ss, il)))
+  let r4 = tCode(4, (t4{sl}(sp, sl)))
+  let r5 = tCode(5, (t5{sl}(sp, sl)))
+  let bl = nameI 82
+  let bx = publish (newBuf[U8] bl)
+  let fz4 = fz3 + (f_beacon{bl}(bx, bl))
+  let r6 = tCode(6, (beacon{bl, il}(bx, bl, 82, ss, il, 0, 47, 100)))
+  let r7 = tCode(7, (beacon{bl, jl}(bx, bl, 82, s5, jl, 6, 0, 0)))
+  let r8 = tCode(8, (beacon{bl, il}(bx, bl, 81, ss, il, 5, 0, 0)))
+  let r9 = t9{sl}(sp, sl)
+  let r13 = t13{sl}(sp, sl)
+  let r14 = t14{sl}(sp, sl)
+  let r16 = t16(())
+  let r17 = t17{bl, sl}(bx, bl, sp, sl)
+  let a5 = tFirst(r16, r17)
+  let a4 = tFirst(r13, (tFirst(r14, a5)))
+  let a3 = tFirst(r7, (tFirst(r8, (tFirst(r9, a4)))))
+  let a2 = tFirst(r4, (tFirst(r5, (tFirst(r6, a3)))))
+  ret (bFixed(fz4, (tFirst(r1, (tFirst(r2, (tFirst(r3, a2))))))))

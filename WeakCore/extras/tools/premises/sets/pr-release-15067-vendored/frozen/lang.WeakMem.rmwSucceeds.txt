@@ -1,0 +1,5 @@
+WeakMem.RmwKind : Type
+WeakMem.RmwKind.succeeds : WeakMem.RmwKind → WeakMem.Val → Bool
+WeakMem.Val : Type
+WeakMem.rmwSucceeds : WeakMem.RmwKind → WeakMem.Val → Bool
+  := fun kind v => kind.succeeds v

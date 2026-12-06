@@ -17,6 +17,8 @@ Soundness of the extra entry: the table only permits immediates (`Components.env
 import Spike.Lib.A64HelloC0S
 import Spike.Lib.A64HelloCode
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.ImmsH
 
 open CoreLang CoreTerm
@@ -53,7 +55,7 @@ theorem hme_iH {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.A64.Out} {
 theorem placedSE_c0SW {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.A64.Out} {Λ0 : Scc.Sem.Layout}
     (hp : PlaceW pcfg Λ0 o) (s : State) :
     let Λ := (Spike.Lib.A64.Rt.RuntimeLayout.ofPlaceW hp (iH Λ0)).Λ
-    PlacedSE Λ (L0T Λ) s c0S [] :=
+    PlacedSE Λ (L0T lbs Λ) s (c0S lbs) [] :=
   placedSE_c0S (hme_iH hp) s
 
 end Spike.Lib.A64.HelloPh.ImmsH

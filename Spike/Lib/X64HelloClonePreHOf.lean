@@ -33,6 +33,8 @@ import Spike.Lib.X64HelloClonePreH
 import Spike.Lib.Rt.X64Layout
 import Spike.Lib.SegS
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloPreA
 
 open Kraken Kraken.Promising Kraken.Promising.X64 Scc.Sem Scc.Sem.X64 Scc.Sem.Kernel
@@ -58,14 +60,15 @@ def ClonePostH (L : RuntimeLayout) (endPc : Int64) (t : UInt64) (s : State) (c :
     (s.st.1.regs.get64 .rsp).toNat + 224 = L.stacksA.toNat + 16384 ∧
     s.st.1.regs.fsBase = t ∧ t.toBitVec = L.pinA + 0#64 + 8#64
 
+variable (lbs) in
 /-- **The pair at main's `clone`** at the placement `lbl` (wake's `CloneInv`): the source stack empty,
 `ClonePostH`, the source at `SpawnSrcH l ws`, `c`'s label placed at `%r15`, main's id label at `%r9`, the
 slice's words at `%r12, %rbx, %r13, %r14`. -/
 def CloneInvH (L : RuntimeLayout) (endPc : Int64) (lbl : WeakMem.AllocLabel → Option Nat) : FragS isa :=
   fun s c fs =>
     fs = [] ∧ ∃ (t : UInt64) (l : WeakMem.AllocLabel) (ws : List TermRun.Word), ClonePostH L endPc t s c ∧
-      SpawnSrcH l ws c ∧ lbl l = some (s.st.1.regs.get64 .r15).toNat ∧
-      lbl (mainTidLbl 2) = some (s.st.1.regs.get64 .r9).toNat ∧
+      SpawnSrcH lbs l ws c ∧ lbl l = some (s.st.1.regs.get64 .r15).toNat ∧
+      lbl (mainTidLbl lbs) = some (s.st.1.regs.get64 .r9).toNat ∧
       SlRep lbl ws (s.st.1.regs.get64 .r12).toNat (s.st.1.regs.get64 .rbx).toNat
         (s.st.1.regs.get64 .r13).toNat (s.st.1.regs.get64 .r14).toNat
 
@@ -93,14 +96,14 @@ theorem clonePreH_of {L : RuntimeLayout} {endPc : Int64} {lbl : WeakMem.AllocLab
     {hd : Option (Nat × TermRun.Word)} (hth : d.1.threads = #[th]) (hs : s.ths = #[th0])
     (hsys : abi.atSys th.st = true) {st tl : Nat} (hcall : callOf abi th = some (.clone st tl))
     (hprom : th.prom = [])
-    (hci : CloneInvH L endPc lbl th.st ⟨th0.term, th0.env, hd⟩ th0.stack)
+    (hci : CloneInvH lbs L endPc lbl th.st ⟨th0.term, th0.env, hd⟩ th0.stack)
     (hheld : d.2.held = [(0, r1), (0, r0)]) (hdisj : r1.Disjoint r0) (hO0 : Owned L.Λ r0 th.st)
     (hO1 : Owned L.Λ r1 th.st) (hr0 : r0.lo = L.stacksA.toNat ∧ r0.size = 16384)
     (hk : (th.st.st.1.regs.get64 .rsi).toNat = r1.lo + r1.size)
-    (htid : th0.tidLbl = some (mainTidLbl 2))
-    (hbuf : ∀ l ws lb, SpawnSrcH l ws ⟨th0.term, th0.env, hd⟩ →
+    (htid : th0.tidLbl = some (mainTidLbl lbs))
+    (hbuf : ∀ l ws lb, SpawnSrcH lbs l ws ⟨th0.term, th0.env, hd⟩ →
       ws.head? = some (TermRun.cst (.loc ⟨lb, 0⟩ 0)) → BufAtSpawn s lb) :
-    ClonePreH L.Λ r0 r1 (· = th.st) lbl d s := by
+    ClonePreH lbs L.Λ r0 r1 (· = th.st) lbl d s := by
   obtain ⟨-, t, l, ws, hcp, hS, h13, h14, hR⟩ := hci
   obtain ⟨R, F₂, tc, k, sl, me, cA, fr, -, hat, -, hsp, -, -⟩ := hcp
   obtain ⟨hexe, -, -, hpcS, -⟩ := hat
@@ -112,7 +115,7 @@ theorem clonePreH_of {L : RuntimeLayout} {endPc : Int64} {lbl : WeakMem.AllocLab
     (th.st.st.1.regs.get64 .rbx).toNat, (th.st.st.1.regs.get64 .r13).toNat,
     (th.st.st.1.regs.get64 .r14).toNat, l, ws, hth, hs, ?_, hsys, hprom, hcall', hk, rfl, rfl, rfl, rfl, rfl,
     rfl, rfl, hheld, hdisj, hO0, hO1, rfl, by omega, by omega, by omega, hr0.2, hS, htid, hR,
-    ⟨by decide, _, by simp [Scc.Sem.wordAddr, h13], rfl⟩, ⟨by decide, _, by simp [Scc.Sem.wordAddr, h14], rfl⟩,
+    Scc.Sem.RefRep.intro (by decide) (by simp [Scc.Sem.wordAddr, h13]) rfl, Scc.Sem.RefRep.intro (by decide) (by simp [Scc.Sem.wordAddr, h14]) rfl,
     fun lb hh => hbuf l ws lb hS hh⟩
   rw [hpcS, hexe]; rfl
 

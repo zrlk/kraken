@@ -257,8 +257,8 @@ theorem bh1_of {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
     · simp at hbuf
   subst ht
   have htu := use_TvOK hu htv
-  obtain ⟨rb, wsb, Rb, Rr1, hea, hvb, hlb, hvrb, hi1, hle1⟩ := useR hu hi hE.2.2
-  obtain ⟨rv, wsv, Rv, Rr2, hev, hvv, hlv, hvrv, hi2, hle2⟩ := useR hu2 hi1 hE.2.2
+  obtain ⟨rb, wsb, Rb, Rr1, hea, hvb, hlb, hvrb, hi1, hle1⟩ := useR hu hi hE.2.2.1
+  obtain ⟨rv, wsv, Rv, Rr2, hev, hvv, hlv, hvrv, hi2, hle2⟩ := useR hu2 hi1 hE.2.2.1
   have hJK : ev ρ j = ev ρ k := heq ρ hi1.1.1
   have hKN : ev ρ k < ev ρ n := hlt ρ hi1.1.1
   obtain ⟨ti, hpi', hti⟩ := hint

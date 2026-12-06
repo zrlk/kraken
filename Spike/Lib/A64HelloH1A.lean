@@ -29,6 +29,8 @@ import Spike.Lib.A64HelloTi2Hat
 import Spike.Lib.A64HelloTi2HatO
 import Spike.Lib.A64HelloW2Weak
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloH1A
 
 open CoreLang CoreTerm
@@ -77,7 +79,7 @@ theorem frameRun_spawnH {p : Prog} {c : Ctl} {q : Ctl × List TermRun.Frame}
 /-- **The source premise at `SpawnSrcH`**: not at a `ret`, its runs well
 formed, vacuously (wake's `WakeSrcCtl.spawnSrc_ctl`). -/
 theorem spawnSrcH_ctl {p : Prog} {l : WeakMem.AllocLabel} {ws : List TermRun.Word} {c : Ctl}
-    (h : SpawnSrcH l ws c) :
+    (h : SpawnSrcH lbs l ws c) :
     (∀ a, c.term ≠ .ret a) ∧ RunWf p c [] := by
   have ht := h.1
   refine ⟨fun a e => (by rw [ht] at e; simp [spawnTermH] at e), ⟨?_, ?_⟩⟩
@@ -90,11 +92,12 @@ theorem spawnSrcH_ctl {p : Prog} {l : WeakMem.AllocLabel} {ws : List TermRun.Wor
 
 /-- **`hti_H`'s `hSctl`** at the source at the clone (`SBH`). -/
 theorem sctl_SBH {p : Prog} {l : WeakMem.AllocLabel} {b : Nat} {ws : List TermRun.Word} :
-    ∀ c0 cA, MidG (SBH l b ws) c0 cA → (∀ a, c0.term ≠ .ret a) ∧ RunWf p c0 [] :=
+    ∀ c0 cA, MidG (SBH lbs l b ws) c0 cA → (∀ a, c0.term ≠ .ret a) ∧ RunWf p c0 [] :=
   fun _ _ ⟨_, _, ⟨_, _, h⟩, _⟩ => spawnSrcH_ctl h
 
 /-! ## The open premises at one ghost -/
 
+variable (lbs) in
 /-- **`h1`'s open premises at one ghost of the box** (`R`, `F`, `J1`, `tp`)
 with the callee's take, inside the level `W`, its fence's extra `X`, the
 clone's extra `Wc`, under `ms`, for the source `p`, the placement `lbl`,
@@ -107,15 +110,15 @@ structure H1GAH (L : RuntimeLayout) (W X : FragS isaLSE2) (Wc : Frag isaLSE2)
     (frM : Ctl → TermRun.Frame) (R : Region) (F : MachineData → Prop) (J1 : AS → Ctl → Prop) (tp : UInt64) :
     Prop where
   /-- `HMidPAH.wcWf`. -/
-  wcWf : WcMainWH (fun s c => W s c []) (fun _ _ => False) L.exe L.endPc R F F (tpXa (ms []) tp) J1 (SBH l b ws)
-    (QBH l b ws)
+  wcWf : WcMainWH (fun s c => W s c []) (fun _ _ => False) L.exe L.endPc R F F (tpXa (ms []) tp) J1 (SBH lbs l b ws)
+    (QBH lbs l b ws)
   /-- `HMidPAH.res`. -/
   res : ∀ g : Reserve.G × Ctl, g.1.ra = (L.lab ".L22_wc_main.sp3").toBitVec →
     ∀ nd, ReserveW (fun s c => W s c []) (fun _ _ => False) L.exe L.endPc (rARH R)
       (fun m => F m ∧ CallerCells R (-144) (-48) 0 m ∧ ResCtxH L.lab R
-        (rNH (tpXa (ms []) tp) L.lab J1 (SBH l b ws) (QBH l b ws) .call).J g m) ⟨g.1, 0#64, g.2⟩ nd
+        (rNH (tpXa (ms []) tp) L.lab J1 (SBH lbs l b ws) (QBH lbs l b ws) .call).J g m) ⟨g.1, 0#64, g.2⟩ nd
   /-- `HMidPAH.tcb`. -/
-  tcb : ∀ c0 sl me cA fr, MidG (SBH l b ws) c0 cA ∧ FrMGH J1 fr sl me →
+  tcb : ∀ c0 sl me cA fr, MidG (SBH lbs l b ws) c0 cA ∧ FrMGH J1 fr sl me →
     ∀ g : Ret0.AllocTcb.G, g.ra = (L.lab ".L22_wc_main.sp4").toBitVec →
     ∀ nd, TcbWG (fun s c => W s c []) (fun _ _ => False) L.exe L.endPc (R.callee (-144) (-192) 0)
       (fun mm => F mm ∧ CallerCells R (-144) (-192) 0 mm ∧ TcbCtxH L.lab R (wcNCH L.lab c0 sl me cA fr).J c0 g mm)
@@ -132,7 +135,7 @@ structure H1GAH (L : RuntimeLayout) (W X : FragS isaLSE2) (Wc : Frag isaLSE2)
     ∀ m', F m' → Mem.loadInt m'.dmem (tH L.lab + 56#64) 8 = none
   /-- `HMidPAH.wcl`. -/
   wcl : ∀ s c sl me cA fr, At L.exe L.endPc R F (wcNSH L.lab c (tH L.lab) (kOf L.lab) sl me cA fr) s c →
-    SpawnSrcH l ws c → cA.toNat = b → FrMGH J1 fr sl me → StackM (r1Of L.lab) s.st.1 → W s c [] ∧ Wc s c
+    SpawnSrcH lbs l ws c → cA.toNat = b → FrMGH J1 fr sl me → StackM (r1Of L.lab) s.st.1 → W s c [] ∧ Wc s c
   /-- `HMidPAH.hi80`. -/
   hi80 : R.hi ≤ 80
   /-- `HMidPAH.fcl`. -/
@@ -143,11 +146,11 @@ structure H1GAH (L : RuntimeLayout) (W X : FragS isaLSE2) (Wc : Frag isaLSE2)
   hR8 : R.lo % 8 = 0 ∧ R.hi % 8 = 0
   /-- The level lift from `WSH` at main's frame, at a state writing off the arena (`HelloTi2HatO.hti_HO`'s `hWX`;
   the segment supplies the writes off the arena, `Ti2OffW.ti2_WSH_off`). -/
-  hWX : ∀ c0 cA, MidG (SBH l b ws) c0 cA → ∀ s c,
+  hWX : ∀ c0 cA, MidG (SBH lbs l b ws) c0 cA → ∀ s c,
     WSH L a ar p Dt Cw Ctx lbl lsize (frM c0) (X0TH L (L.lab siteL)) s c → Spike.Lib.A64.HelloW2.OffW ar s →
       W s c [] ∧ X s c []
   /-- `c0` placed at main's slots, the box's cell's, main's id's and the slice's (`hti_H`'s `hpl`). -/
-  hpl : ∀ c0 sl me cA fr, MidG (SBH l b ws) c0 cA ∧ FrMGH J1 fr sl me → ∀ s : State,
+  hpl : ∀ c0 sl me cA fr, MidG (SBH lbs l b ws) c0 cA ∧ FrMGH J1 fr sl me → ∀ s : State,
     SlotPH R b me.toNat s.st.1 ∧ SlotSlH R sl.1.toNat sl.2.2.1.toNat sl.2.2.2.toNat s.st.1 →
     Spike.Lib.A64ConsumerS.PlacedSE L.Λ lbl s c0 []
   /-- `F` inside the runtime's frame (`hti_H`'s `hFr`). -/
@@ -192,8 +195,8 @@ theorem hMidPAH_of {L : RuntimeLayout} {W X : FragS isaLSE2} {Wc : Frag isaLSE2}
       (⟨L.lockA, 8⟩ : Loc) ≠ ar.ctrLoc)
     (hoffX : ¬ (ar.heap ≤ L.nextA.toNat ∧ L.nextA.toNat < ar.heap + 16 * ar.cells) ∧
       (⟨L.nextA, 8⟩ : Loc) ≠ ar.ctrLoc)
-    (hB : BoxPureH L F0 n R F J1 tp) (hG : H1GAH L W X Wc ms p lbl l b ws a ar Dt Cw Ctx lsize frM R F J1 tp) :
-    HMidPAH L W X Wc ms p lbl Cl l b ws R F J1 tp := by
+    (hB : BoxPureH L F0 n R F J1 tp) (hG : H1GAH lbs L W X Wc ms p lbl l b ws a ar Dt Cw Ctx lsize frM R F J1 tp) :
+    HMidPAH lbs L W X Wc ms p lbl Cl l b ws R F J1 tp := by
   obtain ⟨-, -, -, hRlo, hhi, hbase, -⟩ := hB
   exact ⟨hG.wcWf, hG.res, hG.tcb, hG.resA, hG.hdrA, hG.tcbA, hG.tid, hG.hi80, hG.fcl, hG.fcg,
     Spike.Lib.HelloTi2HatO.hti_HO hp hlo hlab hsite hΛ hcl hCl hG.hWX hs hro sctl_SBH hG.hpl hG.hFr hmF
@@ -233,9 +236,9 @@ theorem hmid_h1AH {L : RuntimeLayout} {ms0 : MemSide isaLSE2} {F0 : MachineData 
     (hg : (ms []).heap = ms0.heap ∧ (ms []).cells = ms0.cells ∧ (ms []).off = ms0.off ∧
       (ms []).units = ms0.units) :
     SegWS (fun s c fs => W s c fs ∧ X s c fs) (TakeCKS (L.lab siteL) Cl) p lbl ms
-      (fun s c fs => BoxMH L ms0 F0 (H1GAH L W X Wc ms p lbl l b ws a ar Dt Cw Ctx lsize frM) l b ws n s c ∧
+      (fun s c fs => BoxMH lbs L ms0 F0 (H1GAH lbs L W X Wc ms p lbl l b ws a ar Dt Cw Ctx lsize frM) l b ws n s c ∧
         A64.KeepUn.U (r1Of L.lab) s ∧ fs = [])
-      (CloneMidH L F0 (H1GAH L W X Wc ms p lbl l b ws a ar Dt Cw Ctx lsize frM) W Wc l b ws n) :=
+      (CloneMidH lbs L F0 (H1GAH lbs L W X Wc ms p lbl l b ws a ar Dt Cw Ctx lsize frM) W Wc l b ws n) :=
   Spike.Lib.HelloHatA.hmid_boxAH hp hK hpub hCl hX hXr (Spike.Lib.A64.Rt.fitS_of_sub L hsub) hokb hg
     fun _ _ _ _ hB hG => hMidPAH_of hp hlo hlab hsite hΛ hcl hCl hs hro hsub hmF hnoF hoffT hoffL hoffX hB hG
 

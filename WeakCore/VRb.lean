@@ -12,8 +12,9 @@ def ModeOKb (i : Nat) (P : WeakMem.AllocLabel → Option WeakMem.Ts) (S : WeakMe
   | .own, _, c, _ => c.owner = some i
   | .pub, l, c, ws => ∃ f, P l = some f ∧ (S l ∨ (∀ w ∈ ws, f ≤ w.view) ∨ (c.owner = some i ∧ bk))
   | .rgn _, l, c, ws => ∃ f, P l = some f ∧ (S l ∨ (∀ w ∈ ws, f ≤ w.view) ∨ (c.owner = some i ∧ bk))
-    -- g1m7 (parent, route (a)): `.rgn` is the `.pub` clause, as M7 makes W `ModeOK .rgn` the pub
+    -- (route (a)): `.rgn` is the `.pub` clause, as M7 makes W `ModeOK .rgn` the pub
     -- clause (TermSound:601); no pfr-free owner disjunct (the pub owner case has a W lift, LiftPosZero:43)
+  | .dev, l, c, ws => ∃ f, P l = some f ∧ (S l ∨ (∀ w ∈ ws, f ≤ w.view) ∨ (c.owner = some i ∧ bk))
 
 /-- a published label's frontier. -/
 theorem pfrSomeB {P : WeakMem.AllocLabel → Option WeakMem.Ts} {l : WeakMem.AllocLabel} (h : P l ≠ none) :
@@ -28,11 +29,11 @@ def IniRc (ρ : Nat → Nat) (rc : WeakMem.AllocLabel → Nat) : Pred → List W
   | .and p q, ws => IniRc ρ rc p ws ∨ IniRc ρ rc q ws
   | _, _ => False
 
-/-- C7a probe (S11 form): the bridge from the c1 mode clause `ModeOK1` (= `ModeOK` after the switch, M7). -/
+/-- The bridge from the c1 mode clause `ModeOK1` (= `ModeOK` after the switch, M7). -/
 theorem ModeOK_b {i P S} (bk : Prop) {μ l c ws} (h : TermC1.ModeOK1 i P S μ l c ws) : ModeOKb i P S bk μ l c ws := by
   cases μ with
   | own => exact h
-  | pub | rgn _ => obtain ⟨f, hf, h⟩ := h; exact ⟨f, hf, h.elim Or.inl (fun h => Or.inr (Or.inl h))⟩
+  | pub | rgn _ | dev => obtain ⟨f, hf, h⟩ := h; exact ⟨f, hf, h.elim Or.inl (fun h => Or.inr (Or.inl h))⟩
 
 /-- base `ModeOK` is `ModeOK1` arm-for-arm. -/
 theorem ModeOK_toC1 {i P S μ l c ws} (h : ModeOK i P S μ l c ws) : TermC1.ModeOK1 i P S μ l c ws := by
@@ -71,15 +72,17 @@ theorem ModeOKb_offFr {i P S} {bk : Prop} {μ l c ws} (h : ModeOKb i P S bk μ l
   | own => exact absurd h hown
   | pub => exact ModeOKb_pubFr h hown
   | rgn _ => exact ModeOKb_rgnFr h hown
+  | dev => exact ModeOKb_pubFr h hown
 
 
-/-- E3b P1 (user, route (L)): the locative mode clause. Same as `ModeOKb` off `rgn`; at `rgn` the owner
+/-- P1 (route (L)): the locative mode clause. Same as `ModeOKb` off `rgn`; at `rgn` the owner
 needs the flag (`bk ∨ IniAt rc`, set by the `.loc` arm), else the frontier. `ModeOKb` itself is unchanged. -/
 def ModeOKbLoc (i : Nat) (P : WeakMem.AllocLabel → Option WeakMem.Ts) (S : WeakMem.AllocLabel → Prop) (bk : Prop) :
     Mode → WeakMem.AllocLabel → Cell → List Word → Prop
   | .own, l, c, ws => ModeOKb i P S bk .own l c ws
   | .pub, l, c, ws => ModeOKb i P S bk .pub l c ws
   | .rgn _, l, c, ws => ModeOKb i P S bk .pub l c ws
+  | .dev, l, c, ws => ModeOKb i P S bk .pub l c ws
 
 /-- the locative clause gives the plain clause. -/
 theorem ModeOKbLoc.toB {i P S} {bk : Prop} {μ l c ws} (h : ModeOKbLoc i P S bk μ l c ws) : ModeOKb i P S bk μ l c ws := by
@@ -87,6 +90,7 @@ theorem ModeOKbLoc.toB {i P S} {bk : Prop} {μ l c ws} (h : ModeOKbLoc i P S bk 
   | own => exact h
   | pub => exact h
   | rgn _ => exact h
+  | dev => exact h
 
 /-- the plain clause plus the owner's flag at `rgn` gives the locative clause. -/
 theorem ModeOKbLoc.of {i P S} {bk : Prop} {μ l c ws} (h : ModeOKb i P S bk μ l c ws)
@@ -95,6 +99,7 @@ theorem ModeOKbLoc.of {i P S} {bk : Prop} {μ l c ws} (h : ModeOKb i P S bk μ l
   | own => exact h
   | pub => exact h
   | rgn _ => exact h
+  | dev => exact h
 
 /-- at `rgn`, the owner gets the flag or the frontier. -/
 theorem ModeOKbLoc.rgnOwn {i P S} {bk : Prop} {r l c ws} (h : ModeOKbLoc i P S bk (.rgn r) l c ws) :
@@ -115,13 +120,14 @@ theorem ModeOKbLoc.lift {i P S i' P' S'} {bk bk' : Prop} {l c ws l' c' ws'}
   | own => exact Ho h
   | pub => exact Hp h
   | rgn _ => exact Hp h
+  | dev => exact Hp h
 
 /-- the flag is monotone. -/
 theorem ModeOKbLoc.flag {i P S} {bk bk' : Prop} (hb : bk → bk') {μ l c ws} (h : ModeOKbLoc i P S bk μ l c ws) :
     ModeOKbLoc i P S bk' μ l c ws := by
   cases μ with
   | own => exact h
-  | pub | rgn _ => obtain ⟨f, hf, h⟩ := h; exact ⟨f, hf, h.imp id (Or.imp id (And.imp id hb))⟩
+  | pub | rgn _ | dev => obtain ⟨f, hf, h⟩ := h; exact ⟨f, hf, h.imp id (Or.imp id (And.imp id hb))⟩
 
 /-- off the owner, the locative clause gives the frontier. -/
 theorem ModeOKbLoc.offFr {i P S} {bk : Prop} {μ l c ws} (h : ModeOKbLoc i P S bk μ l c ws) (hown : c.owner ≠ some i) :
@@ -133,7 +139,7 @@ theorem ModeOKbLoc.toRgn {i P S} {bk bk' : Prop} {μ l c ws} (r : Idx) (h : Mode
     (hR : μ = .own → P l ≠ none ∧ S l) (hbb : bk → bk') : ModeOKbLoc i P S bk' (.rgn r) l c ws := by
   cases μ with
   | own => obtain ⟨f, hf⟩ := pfrSomeB (hR rfl).1; exact ⟨f, hf, Or.inl (hR rfl).2⟩
-  | pub | rgn _ => obtain ⟨f, hf, h⟩ := h; exact ⟨f, hf, h.imp id (Or.imp id (And.imp id hbb))⟩
+  | pub | rgn _ | dev => obtain ⟨f, hf, h⟩ := h; exact ⟨f, hf, h.imp id (Or.imp id (And.imp id hbb))⟩
 
 /-- the W→♭ bridge at a locative (`rgn`: the frontier, `Or.inr`, as `ModeOK_b`). -/
 theorem ModeOK_bLoc {i P S} (bk : Prop) {μ l c ws} (h : TermC1.ModeOK1 i P S μ l c ws) : ModeOKbLoc i P S bk μ l c ws := by
@@ -141,13 +147,14 @@ theorem ModeOK_bLoc {i P S} (bk : Prop) {μ l c ws} (h : TermC1.ModeOK1 i P S μ
   | own => exact h
   | pub => exact ModeOK_b bk h
   | rgn _ => exact ModeOK_b (μ := .rgn _) bk h
+  | dev => exact ModeOK_b bk h
 /-- the locative bridge from base `ModeOK`. -/
 theorem ModeOK_bLoc0 {i P S} (bk : Prop) {μ l c ws} (h : ModeOK i P S μ l c ws) : ModeOKbLoc i P S bk μ l c ws :=
   ModeOK_bLoc bk (ModeOK_toC1 h)
 def VRb (ρ : Nat → Nat) (η : TEnv) : Prop → Ty → Shp → List Word → Prop
   | _bk, .intS i, _, ws => ws.map (·.val) = [.num (ev ρ i)]
   | _bk, .int, _, ws => ∃ n, ws.map (·.val) = [.num n]
-  | _bk, .opq _, _, ws => ∃ n, ws.map (·.val) = [.num n]
+  | _bk, .opq o, _, ws => OpqR ρ η o ws   -- (Dev) as `VR`'s arm
   | _bk, .tid, _, ws => ∃ l c, ws.map (·.val) = [.loc ⟨l, 0⟩ 0] ∧ η.sto l = some c ∧ c.ty = .unit ∧
       ModeOKb η.tid η.pfr η.seen False .pub l c ws
   | _bk, .fix sg w, rt, ws => rt = .fix sg w ∧ ∃ n, ws.map (·.val) = [.num n] ∧ n < pw2 w
@@ -176,7 +183,7 @@ def VRb (ρ : Nat → Nat) (η : TEnv) : Prop → Ty → Shp → List Word → P
         (j < (armsOf Ra).length → ∃ q, ofArm Ra j p = some q ∧ VRb ρ η False a (shp Ra) q) ∧
         ((armsOf Ra).length ≤ j → ∃ q, ofArm Rb (j - (armsOf Ra).length) p = some q ∧ VRb ρ η False b (shp Rb) q))
   | _bk, .tvar k, rt, ws => ∃ ws', WLe ws' ws ∧ η.get k rt ws'
-  | _bk, .code σ τ _, rt, ws => ∃ i d, ws.map (·.val) = [.num i] ∧ η.prog[i]? = some d ∧
+  | _bk, .code σ τ _, rt, ws => ∃ i d, ws.map (·.val) = [.loc ⟨i, 0⟩ 0] ∧ η.prog[i]? = some d ∧
       η.prog.find? (·.name == d.name) = some d ∧ d.tparams = [] ∧ d.idx = [] ∧
       cl ρ η.wit 0 0 σ = clD d.argTy ∧ cl ρ η.wit 0 0 τ = clD d.retTy
   -- T3c-3: a reference's cell is in Σ, holds exactly the closure of the target
@@ -191,7 +198,7 @@ def VRb (ρ : Nat → Nat) (η : TEnv) : Prop → Ty → Shp → List Word → P
           IniAt (modeIni μ η.ini η.rini) c a U
   | bk, .ptrOpt μ u, _, ws => ws.map (·.val) = [.null] ∨
       ∃ a c, ws.map (·.val) = [.loc a 0] ∧ a.offset = 0 ∧ η.sto a.label = some c ∧
-        Fd c.ty (cl ρ η.wit 0 0 u) ∧ ModeOKb η.tid η.pfr η.seen bk μ a.label c ws ∧ accs c.ty ≠ none
+        Fd c.ty (cl ρ η.wit 0 0 u) ∧ ModeOKb η.tid η.pfr η.seen bk μ a.label c ws ∧ (accs c.ty ≠ none ∨ (μ = .dev ∧ ∃ N e, c.ty = .array (.lit N) e ∧ accs e ≠ none ∧ N ≤ η.ini a.label))
   | _bk, .void, _, _ => False
   -- T3c: some closed witness `s`; its variable has no values (`push0`), which
   -- `guardT` keeps where `VR` reads only witnesses (code signatures, and from

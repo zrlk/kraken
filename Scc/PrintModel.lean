@@ -45,7 +45,7 @@ theorem opEqT_eq {o o' : Op} (h : opEqT o o' = true) : o = o' := by
   all_goals split at h <;> simp_all
 
 /-- **Equality of terms of the extern's model**: `let`s of `opEqT`
-operations, `split`, `ifeq`, `ret`, `tail` without type arguments; `false`
+operations, `split`, `ifeq`, `iflt`, `ret`, `tail` without type arguments; `false`
 off them. `Expr` has no decidable equality; `exprEqT_eq` makes this one. -/
 def exprEqT : Expr → Expr → Bool
   | .let_ x op e, t => match t with
@@ -56,6 +56,9 @@ def exprEqT : Expr → Expr → Bool
     | _ => false
   | .ifeq a b y n, t => match t with
     | .ifeq a' b' y' n' => a == a' && b == b' && exprEqT y y' && exprEqT n n'
+    | _ => false
+  | .iflt a b x y n, t => match t with
+    | .iflt a' b' x' y' n' => a == a' && b == b' && x == x' && exprEqT y y' && exprEqT n n'
     | _ => false
   | .ret a, t => match t with
     | .ret a' => a == a'
@@ -81,6 +84,11 @@ theorem exprEqT_eq {e e' : Expr} (h : exprEqT e e' = true) : e = e' := by
     simp only [exprEqT] at h; split at h
     · simp only [Bool.and_eq_true, beq_iff_eq] at h
       rw [h.1.1.1, h.1.1.2, ihy h.1.2, ihn h.2]
+    · simp at h
+  | iflt a b x y n ihy ihn =>
+    simp only [exprEqT] at h; split at h
+    · simp only [Bool.and_eq_true, beq_iff_eq] at h
+      rw [h.1.1.1.1, h.1.1.1.2, h.1.1.2, ihy h.1.2, ihn h.2]
     · simp at h
   | ret a =>
     simp only [exprEqT] at h; split at h

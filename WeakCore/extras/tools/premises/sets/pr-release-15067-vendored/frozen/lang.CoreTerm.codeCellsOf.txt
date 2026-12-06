@@ -1,0 +1,16 @@
+CoreLang.Ty : Type
+CoreTerm.At : Type
+CoreTerm.codeCellsOf : List (String × CoreLang.Ty) → CoreTerm.At → Nat
+  := fun tbl x =>
+  match x with
+  | CoreTerm.At.var y =>
+    List.foldl max 0
+      (List.filterMap
+        (fun x =>
+          match x with
+          | (fst, t) =>
+            match t with
+            | σ.code τ (CoreLang.CodeKind.restricted fuel s ro) => some s
+            | x => none)
+        (List.filter (fun x => x.fst == y) tbl))
+  | x => 0

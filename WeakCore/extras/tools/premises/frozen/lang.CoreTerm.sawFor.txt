@@ -1,0 +1,10 @@
+CoreLang.Idx : Type
+CoreLang.Idx.add : CoreLang.Idx → CoreLang.Idx → CoreLang.Idx
+CoreLang.Idx.lit : Nat → CoreLang.Idx
+CoreTerm.Cx : Type
+CoreTerm.Cx.eqI : CoreTerm.Cx → CoreLang.Idx → CoreLang.Idx → Bool
+CoreTerm.Cx.saws : CoreTerm.Cx → List (String × CoreLang.Idx × Bool)
+CoreTerm.sawFor : CoreTerm.Cx → String → CoreLang.Idx → Option CoreLang.Idx
+  := fun cx w j =>
+  Option.map (fun x => x.snd.fst)
+    (List.find? (fun p => p.fst == w && p.snd.snd && cx.eqI (p.snd.fst.add (CoreLang.Idx.lit 1)) j) cx.saws)

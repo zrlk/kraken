@@ -52,6 +52,8 @@ import Spike.Lib.X64Handover
 import Spike.Lib.X64AbOffL
 import Spike.Lib.X64WakeOwnInstrW
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64WakeW1.WorkerSide
 
 open CoreLang CoreTerm
@@ -152,7 +154,7 @@ untagged locative `cst (.loc ⟨l, 0⟩ 0)`, which `cA` (`%r12`) represents
 its `htag`). -/
 theorem clonePre_cw {Λ : Scc.Sem.Layout} {r0 r1 : Scc.Sem.Range} {X : State → Prop}
     {lbl : WeakMem.AllocLabel → Option Nat} {t : Spike.Lib.X64WakeA64.Cfg} {s : TermRun.Cfg}
-    (h : Spike.Lib.X64WakePreA.ClonePre Λ r0 r1 X lbl t s) :
+    (h : Spike.Lib.X64WakePreA.ClonePre lbs Λ r0 r1 X lbl t s) :
     ∃ (th : Thread isa) (th0 : TermRun.TTh) (l : WeakMem.AllocLabel), t.1.threads = #[th] ∧
       s.ths = #[th0] ∧
       TermRun.evalAt th0.env (.var "c") = some (.ptr .pub .int, [TermRun.cst (.loc ⟨l, 0⟩ 0)]) ∧
@@ -163,15 +165,15 @@ theorem clonePre_cw {Λ : Scc.Sem.Layout} {r0 r1 : Scc.Sem.Range} {X : State →
   exact ⟨th, th0, l, hth, hs, hc, rfl, h12 ▸ hv⟩
 
 /-- **Main's `ThreadId` word at the clone**: main's `me` is bound to the
-locative of its tid label `mainTidLbl 2`, which `meW` (`%rbx`) represents
+locative of its tid label `mainTidLbl lbs`, which `meW` (`%rbx`) represents
 (the word `w2` of the worker's argument). -/
 theorem clonePre_me {Λ : Scc.Sem.Layout} {r0 r1 : Scc.Sem.Range} {X : State → Prop}
     {lbl : WeakMem.AllocLabel → Option Nat} {t : Spike.Lib.X64WakeA64.Cfg} {s : TermRun.Cfg}
-    (h : Spike.Lib.X64WakePreA.ClonePre Λ r0 r1 X lbl t s) :
+    (h : Spike.Lib.X64WakePreA.ClonePre lbs Λ r0 r1 X lbl t s) :
     ∃ (th : Thread isa) (th0 : TermRun.TTh), t.1.threads = #[th] ∧ s.ths = #[th0] ∧
       TermRun.evalAt th0.env (.var "me") =
-        some (.tid, [TermRun.cst (.loc ⟨Spike.Lib.X64WakeSrcDefs.mainTidLbl 2, 0⟩ 0)]) ∧
-      Scc.Sem.ValRep lbl (.loc ⟨Spike.Lib.X64WakeSrcDefs.mainTidLbl 2, 0⟩ 0) (th.st.st.1.regs.get64 .rbx).toNat := by
+        some (.tid, [TermRun.cst (.loc ⟨Spike.Lib.X64WakeSrcDefs.mainTidLbl lbs, 0⟩ 0)]) ∧
+      Scc.Sem.ValRep lbl (.loc ⟨Spike.Lib.X64WakeSrcDefs.mainTidLbl lbs, 0⟩ 0) (th.st.st.1.regs.get64 .rbx).toNat := by
   obtain ⟨th, th0, -, -, meW, -, hth, hs, -, -, -, -, -, -, -, hbx, -, -, -, -, -, -, -, -, -, -, -, hme, -, -, hv⟩ :=
     h
   exact ⟨th, th0, hth, hs, hme, hbx ▸ hv⟩
@@ -286,7 +288,7 @@ theorem wake_exeWide (E : Scc.Sem.Entry) (base : Nat) (syms : List (String × Na
 `seg_childPreNN`) and a fragment executable `hw` (`wake_exeWide`). -/
 theorem clonePre_childWide {Λ : Scc.Sem.Layout} {r0 r1 : Scc.Sem.Range} {X : State → Prop}
     {lbl : WeakMem.AllocLabel → Option Nat} {t : Spike.Lib.X64WakeA64.Cfg} {s : TermRun.Cfg}
-    (h : Spike.Lib.X64WakePreA.ClonePre Λ r0 r1 X lbl t s)
+    (h : Spike.Lib.X64WakePreA.ClonePre lbs Λ r0 r1 X lbl t s)
     (hX : ∀ st, X st → st.exe = exe ∧ st.endPc = endPc ∧ st.decls = {})
     (hw : Scc.Cert.WideX64.ExeWide exe) :
     ∃ th : Thread isa, t.1.threads = #[th] ∧

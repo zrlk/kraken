@@ -1,0 +1,93 @@
+CoreLang.Cap : Type
+CoreLang.ECounter : Type
+CoreLang.Mode : Type
+CoreLang.Proto : Type
+CoreLang.Proto2 : Type
+CoreLang.Ty : Type
+CoreLang.Wd : Type
+CoreTerm.At : Type
+CoreTerm.At.names : CoreTerm.At → List String
+CoreTerm.BitOp : Type
+CoreTerm.BitOp1 : Type
+CoreTerm.ExtName : Type
+CoreTerm.FCmp : Type
+CoreTerm.FOp : Type
+CoreTerm.FOp1 : Type
+CoreTerm.Fence : Type
+CoreTerm.FetchOp : Type
+CoreTerm.Op : Type
+CoreTerm.Op.names : CoreTerm.Op → List String
+  := fun x =>
+  match x with
+  | CoreTerm.Op.atom a => a.names
+  | CoreTerm.Op.inl other a => a.names
+  | CoreTerm.Op.inr other a => a.names
+  | CoreTerm.Op.new a T => a.names
+  | CoreTerm.Op.fold a target => a.names
+  | CoreTerm.Op.publish a => a.names
+  | CoreTerm.Op.intoRgn r a => a.names
+  | CoreTerm.Op.newBuf a τ => a.names
+  | CoreTerm.Op.fld i a => a.names
+  | CoreTerm.Op.load acq a => a.names
+  | CoreTerm.Op.pack a w target => a.names
+  | CoreTerm.Op.packT a σ target => a.names
+  | CoreTerm.Op.call f is a ts => a.names
+  | CoreTerm.Op.borrow s a => a.names
+  | CoreTerm.Op.endBorrow a => a.names
+  | CoreTerm.Op.nameI a => a.names
+  | CoreTerm.Op.bit1 o a => a.names
+  | CoreTerm.Op.freeze a => a.names
+  | CoreTerm.Op.cvt sg w a => a.names
+  | CoreTerm.Op.toInt a => a.names
+  | CoreTerm.Op.asLanes sg w a => a.names
+  | CoreTerm.Op.fop1 o a => a.names
+  | CoreTerm.Op.tcall t f is a T ts => a.names
+  | CoreTerm.Op.ext n a => a.names
+  | CoreTerm.Op.isTy a τ => a.names
+  | CoreTerm.Op.pair a b => a.names ++ b.names
+  | CoreTerm.Op.add a b => a.names ++ b.names
+  | CoreTerm.Op.sub a b => a.names ++ b.names
+  | CoreTerm.Op.idx a b => a.names ++ b.names
+  | CoreTerm.Op.xchg a b => a.names ++ b.names
+  | CoreTerm.Op.callc a b => a.names ++ b.names
+  | CoreTerm.Op.rem a b => a.names ++ b.names
+  | CoreTerm.Op.loadAt a b => a.names ++ b.names
+  | CoreTerm.Op.bits o a b => a.names ++ b.names
+  | CoreTerm.Op.band a b => a.names ++ b.names
+  | CoreTerm.Op.loadAtF a b p => a.names ++ b.names
+  | CoreTerm.Op.fop o a b => a.names ++ b.names
+  | CoreTerm.Op.fcmp o a b => a.names ++ b.names
+  | CoreTerm.Op.lane a b => a.names ++ b.names
+  | CoreTerm.Op.ldl a b => a.names ++ b.names
+  | CoreTerm.Op.claim a b => a.names ++ b.names
+  | CoreTerm.Op.mkWord r P a b => a.names ++ b.names
+  | CoreTerm.Op.mkEPair r P a b => a.names ++ b.names
+  | CoreTerm.Op.mkTicket r N P a b => a.names ++ b.names
+  | CoreTerm.Op.bufInit a b c => a.names ++ b.names ++ c.names
+  | CoreTerm.Op.xchgAt a b c => a.names ++ b.names ++ c.names
+  | CoreTerm.Op.vmatch a b c => a.names ++ b.names ++ c.names
+  | CoreTerm.Op.xchgAtF a b p c => a.names ++ b.names ++ c.names
+  | CoreTerm.Op.setLane a b c => a.names ++ b.names ++ c.names
+  | CoreTerm.Op.stl a b c => a.names ++ b.names ++ c.names
+  | CoreTerm.Op.ldlw a b c => a.names ++ b.names ++ c.names
+  | CoreTerm.Op.ldp acq a n0 n1 => a.names
+  | CoreTerm.Op.store rel a v tok =>
+    a.names ++ v.names ++
+      match tok with
+      | some t => t.names
+      | none => []
+  | CoreTerm.Op.stlw a b c v => a.names ++ b.names ++ c.names ++ v.names
+  | CoreTerm.Op.stp rel a b c v => a.names ++ b.names ++ c.names ++ v.names
+  | CoreTerm.Op.mkWord2 r P a b v => a.names ++ b.names ++ v.names
+  | CoreTerm.Op.fetch o acq rel a b => a.names ++ b.names
+  | CoreTerm.Op.validate y => [y]
+  | CoreTerm.Op.null μ target => []
+  | CoreTerm.Op.fence f => []
+  | CoreTerm.Op.fnptr f => []
+  | CoreTerm.Op.zero τ => []
+  | CoreTerm.Op.devNew a l τ =>
+    a.names ++
+      match l with
+      | some t => t.names
+      | none => []
+CoreTerm.Trusted : Type

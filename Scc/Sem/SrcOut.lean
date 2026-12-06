@@ -15,17 +15,19 @@ hook `SrcHooks.none`, start `mainInit`) are unaffected.
 - `wcHooks p k arch`: the source hook made of the two (`ext := ExtBy`,
   `trace := traceOf`).
 - `setupStart`, `setupInit`: the start before the setup block: thread 0 calls `rodata` on
-  ``, pairs its result with the main thread's `Ptr pub Void` word and enters `main`.
+  `()`, pairs its result with the main thread's `Ptr pub Void` word and enters `main`.
 - `tidStart`, `tidInit`: the start of `main(a : Ptr pub Void)`: thread 0 enters `main` on
   the main thread's word.
 - `tidStartT`, `setupStartT`: the starts of `main(a : ThreadId)` and
   `main(a : S * ThreadId)`: the main thread holds its own `ThreadId` (`tidLbl` set, the
   box at its first label, `mainTidLbl`), so `unpark` of it names thread 0.
-- `progInit p cap`: the start of program `p`, chosen by `main`'s argument type as `scc`'s
-  entry check (`Scc.Frontend.entryOf`) classifies it.
+- Each start takes a label base `b` (`TermRun.Cfg.lbase`); a program's starts are at
+  `labelBase p`.
+- `progInit p`: the start of program `p`, chosen by `main`'s argument type as `scc`'s
+  entry check (`Scc.Frontend.entryOf`) classifies it, at the label base `labelBase p`.
 - `srcP1o arch p`: the single-thread parameters of `p` with output: memory model `arch`,
-  one thread, start `progInit p 1`, hook `wcHooks p .all arch`.
-- `srcPo n arch p`: as `srcP1o` with `n` threads (capacity and label stripe `n`).
+  one thread, start `progInit p`, hook `wcHooks p .all arch`.
+- `srcPo n arch p`: as `srcP1o` with scc's thread bound `n`.
 -/
 import Scc.Sem.SrcExt
 
@@ -76,84 +78,85 @@ def setupTerm : Expr :=
   .let_ "r" (.call "rodata" [] (.var "u")) (.let_ "a" (.pair (.var "r") (.var "me")) (.tail "main" [] (.var "a")))
 
 /-- **The start before the setup block**: one thread at `setupTerm`, `u` the unit and
-`me` the main thread's `Ptr pub Void` word `meW`; empty memory; label stripe width
-`cap`. The setup is an ordinary call: its `ret` returns into the wrapper, so `main` has
-not returned (`mainExit = []`) until `main` itself returns. -/
-def setupStart (cap : Nat) (meW : Word) : TermRun.Cfg where
+`me` the main thread's `Ptr pub Void` word `meW`; empty memory; label base `b`. The
+setup is an ordinary call: its `ret` returns into the wrapper, so `main` has not returned
+(`mainExit = []`) until `main` itself returns. -/
+def setupStart (meW : Word) (b : Nat) : TermRun.Cfg where
   mem := #[]
   ths := #[{ term := setupTerm, env := [("me", .ptr .pub .void, [meW]), ("u", .unit, [])] }]
-  cap := cap
+  lbase := b
 
 /-- The starts before the setup block: `setupStart` at any word for `me`. -/
-def setupInit (cap : Nat) : TermRun.Cfg → Prop := fun s => ∃ meW, s = setupStart cap meW
+def setupInit (b : Nat) : TermRun.Cfg → Prop := fun s => ∃ meW, s = setupStart meW b
 
 /-- **The start of `main(a : Ptr pub Void)`**: one thread entering `main` on the main
-thread's word `meW`; empty memory; label stripe width `cap`. -/
-def tidStart (cap : Nat) (meW : Word) : TermRun.Cfg where
+thread's word `meW`; empty memory; label base `b`. -/
+def tidStart (meW : Word) (b : Nat) : TermRun.Cfg where
   mem := #[]
   ths := #[{ term := .tail "main" [] (.var "me"), env := [("me", .ptr .pub .void, [meW])] }]
-  cap := cap
+  lbase := b
 
 /-- The starts of `main(a : Ptr pub Void)`: `tidStart` at any word for `me`. -/
-def tidInit (cap : Nat) : TermRun.Cfg → Prop := fun s => ∃ meW, s = tidStart cap meW
+def tidInit (b : Nat) : TermRun.Cfg → Prop := fun s => ∃ meW, s = tidStart meW b
 
-/-- **The main thread's own `ThreadId`** in a start of label stripe `cap`: its box label
-`freshLabel 0 (max cap 1) 0 0` (thread 0's first allocation, as `current` would allocate
-it, `TermRun.curCfg`), and the word `cst (.loc ⟨l, 0⟩ 0)` naming it (`thrOfTid`). -/
-def mainTidLbl (cap : Nat) : WeakMem.AllocLabel := freshLabel 0 (max cap 1) 0 0
+/-- **The main thread's own `ThreadId`** in a start of label base `b`: its box label
+`freshLabel b 1 0 0` (thread 0's first allocation, as `current()` would allocate it,
+`TermRun.curCfg`; WeakCore's label stripe width is the constant `1`, `TermRun.Cfg.n`), and
+the word `cst (.loc ⟨l, 0⟩ 0)` naming it (`thrOfTid`). -/
+def mainTidLbl (b : Nat) : WeakMem.AllocLabel := freshLabel b 1 0 0
 
 /-- **The start of `main(a : ThreadId)`**: one thread entering `main` on its own
-`ThreadId` (`tidLbl` set, one allocation made: the box); empty memory; stripe `cap`. -/
-def tidStartT (cap : Nat) : TermRun.Cfg where
+`ThreadId` (`tidLbl` set, one allocation made: the box); empty memory; label base `b`. -/
+def tidStartT (b : Nat) : TermRun.Cfg where
   mem := #[]
-  ths := #[{ term := .tail "main" [] (.var "me"), env := [("me", .tid, [cst (.loc ⟨mainTidLbl cap, 0⟩ 0)])],
-             tidLbl := some (mainTidLbl cap), nalloc := 1 }]
-  cap := cap
+  ths := #[{ term := .tail "main" [] (.var "me"), env := [("me", .tid, [cst (.loc ⟨mainTidLbl b, 0⟩ 0)])],
+             tidLbl := some (mainTidLbl b), nalloc := 1 }]
+  lbase := b
 
 /-- **The start before the setup block of `main(a : S * ThreadId)`**: as `setupStart`,
 with `me` the main thread's own `ThreadId` (as `tidStartT`). -/
-def setupStartT (cap : Nat) : TermRun.Cfg where
+def setupStartT (b : Nat) : TermRun.Cfg where
   mem := #[]
-  ths := #[{ term := setupTerm, env := [("me", .tid, [cst (.loc ⟨mainTidLbl cap, 0⟩ 0)]), ("u", .unit, [])],
-             tidLbl := some (mainTidLbl cap), nalloc := 1 }]
-  cap := cap
+  ths := #[{ term := setupTerm, env := [("me", .tid, [cst (.loc ⟨mainTidLbl b, 0⟩ 0)]), ("u", .unit, [])],
+             tidLbl := some (mainTidLbl b), nalloc := 1 }]
+  lbase := b
 
 /-- **The start of program `p`**, by `main`'s argument type (the classes of
 `Scc.Frontend.entryOf`): `Unit` starts at `main` (`mainInit`), `Ptr pub Void` at `main`
 on the thread's word (`tidInit`), `S * Ptr pub Void` before the setup block
 (`setupInit`), `ThreadId` at `main` on the thread's own `ThreadId` (`tidStartT`),
 `S * ThreadId` before the setup block with it (`setupStartT`). Any other program has no
-start. -/
-def progInit (p : Prog) (cap : Nat) : TermRun.Cfg → Prop :=
+start. Each start is at the label base `labelBase p`. -/
+def progInit (p : Prog) : TermRun.Cfg → Prop :=
   match p.find? (·.name == "main") with
   | some d =>
     match d.argTy with
-    | .unit => mainInit cap
-    | .ptr .pub .void => tidInit cap
-    | .prod _ (.ptr .pub .void) => setupInit cap
-    | .tid => (· = tidStartT cap)
-    | .prod _ .tid => (· = setupStartT cap)
+    | .unit => mainInit (labelBase p)
+    | .ptr .pub .void => tidInit (labelBase p)
+    | .prod _ (.ptr .pub .void) => setupInit (labelBase p)
+    | .tid => (· = tidStartT (labelBase p))
+    | .prod _ .tid => (· = setupStartT (labelBase p))
     | _ => fun _ => False
   | none => fun _ => False
 
 /-! ## Parameters -/
 
 /-- **The single-thread source parameters of program `p` with output**: the memory model
-`arch`, all knobs, one thread, the program's start (`progInit p 1`), WeakCore's extern
+`arch`, all knobs, one thread, the program's start (`progInit p`), WeakCore's extern
 step and event list (`wcHooks p .all arch`). -/
 def srcP1o (arch : WeakMem.Arch) (p : Prog) : SrcParams where
   arch := arch
   cap := 1
-  init := progInit p 1
+  init := progInit p
   hooks := wcHooks p .all arch
 
 /-- **The source parameters of program `p` with output and `n` threads** (`n ≥ 1`; the
 statement takes `n` at least the target's thread slots and above `B.threads`): as
-`srcP1o`, with capacity and label stripe `n`. -/
+`srcP1o`, with scc's thread bound `n` (`SrcParams.cap`). -/
 def srcPo (n : Nat) (arch : WeakMem.Arch) (p : Prog) : SrcParams where
   arch := arch
   cap := n
-  init := progInit p n
+  init := progInit p
   hooks := wcHooks p .all arch
 
 end Scc.Sem.SrcSem

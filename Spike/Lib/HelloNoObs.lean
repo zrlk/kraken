@@ -6,7 +6,7 @@ starts before its setup block, `HelloSrc.hello_start`).
 - `NoObs.runH` / `NoObs.run_nilH`: `NoObs` along a `helloS` run with no
   observable event, and the empty observed list after a run with the empty
   trace;
-- `noObs_startH`: `NoObs` at hello.w's start (`setupStartT 2`);
+- `noObs_startH`: `NoObs` at hello.w's start (`setupStartT lbs`);
 - `Pre1T.noObsH`: any `Pre1T … R1 … helloSrc` whose `R1` sees no
   `write(1, …)` while the process runs (`hw`) is a `Pre1T` at
   `fun d s => R1 d s ∧ NoObs d s`. At `RSAH` `hw` is
@@ -14,6 +14,8 @@ starts before its setup block, `HelloSrc.hello_start`).
 -/
 import Spike.Lib.WakeNoObs
 import Spike.Lib.HelloSrc
+
+variable {lbs : Nat}
 
 namespace Spike.Lib.HelloNoObs
 
@@ -43,8 +45,8 @@ theorem NoObs.run_nilH {arch : WeakMem.Arch} {d : Cfg} {s s' : TermRun.Cfg} (h :
 theorem noObs_startH {arch : WeakMem.Arch} {d : Cfg} {s0 : TermRun.Cfg} (h : (helloS arch).init s0) :
     NoObs d s0 := by
   intro _
-  have h0 : s0 = setupStartT 2 := by
-    have h' : progInitT helloSrc 2 s0 := h
+  have h0 : s0 = setupStartT Spike.Lib.HelloSrc.helloLbs := by
+    have h' : progInitT helloSrc s0 := h
     rw [hello_start] at h'
     exact h'
   subst h0

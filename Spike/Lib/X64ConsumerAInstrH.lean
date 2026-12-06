@@ -81,7 +81,7 @@ theorem instr_stepAH_of_row {ab : Option (State → Prop)} {Cl : State → Prop}
   have hheap1 : heapUse { s with ths := #[thAt th0 c₁ fs₁] } = heapUse s := heapUse_one hs0 rfl rfl
   have hfr1 : AllocInv.FreshInv lbl ({ s with ths := #[thAt th0 c₁ fs₁] } : TermRun.Cfg).lbase
       ({ s with ths := #[thAt th0 c₁ fs₁] } : TermRun.Cfg).n 0 (thAt th0 c₁ fs₁).nalloc :=
-    freshInv_one hs0 rfl rfl rfl rfl hfr
+    freshInv_one hs0 rfl rfl rfl hfr
   rcases out_unpubL hout with ⟨kf, sf, cp, cf, hef, -, hps, hrL, hxf⟩ | hout
   · -- the fence with the source's publication: the source publishes, then runs locally
     obtain ⟨hm, hpr, hst, hinv'⟩ := ExtRows.inv1_fence hinv hef hso ho
@@ -110,7 +110,7 @@ theorem instr_stepAH_of_row {ab : Option (State → Prop)} {Cl : State → Prop}
             ths := (#[thAt th0 c₁ fs₁] : Array TermRun.TTh).set! 0 th' }) (th' := th') (i := 0) rfl rfl rfl hna htl,
           hheap1]
         exact hai2)
-      (freshInv_one hs0 hs2 rfl rfl hna hfr) hco ⟨_, reach_run hreach hrun⟩ (.inl trivial)
+      (freshInv_one hs0 hs2 rfl hna hfr) hco ⟨_, reach_run hreach hrun⟩ (.inl trivial)
       (fun h a => by rw [hte]; exact hnr (hsk.symm.trans h) a) hX.noRet hrL'
     exact pend_landAH hP hN (run_trans0 hrun hrun3) hpre
   -- no publication: the row is one under the memory side with none
@@ -152,7 +152,7 @@ theorem instr_stepAH_of_row {ab : Option (State → Prop)} {Cl : State → Prop}
       hwr⟩ := newSt_src hP hN hsafe hGpl hok hs0 hσ hp hinv hai1 hfr hco hreach (hsrc fun _ => hNS.not_ret) hso ho hNS
     have hmg : MemIn Λ o.mem ∧ MemInv G o.mem := by
       rcases hwr with ⟨hm, -⟩ | ⟨-, -, -, hm, -⟩
-      · rw [hm]; exact ⟨memIn_append (w := ⟨L, V, 0⟩) hL hmi, hgi.append hG⟩
+      · rw [hm]; exact ⟨memIn_append (w := ⟨L, V, 0, none⟩) hL hmi, hgi.append hG⟩
       · rw [hm]; exact ⟨hmi, hgi⟩
     obtain ⟨s₃, hrun3, hpre⟩ := pre_localJAH (J := I) (t' := (t.1.withThread 0 o.thread o.mem, t.2))
       (s := { s with mem := sm, ths := #[th'] })
@@ -255,7 +255,7 @@ theorem instr_stepAH_of_row {ab : Option (State → Prop)} {Cl : State → Prop}
     have hrun := run_trans0 hrun1 (run_one hstep)
     refine pend_landAH hP hN hrun ⟨o.thread, th', 0, lbl, lsize, ts, hl, pm, none, hth', ⟨E, hk⟩, hz,
       (hHA (by rw [hgv]; exact hX')), .inl rfl, hc, rfl, hσ'.trans hσ, hp', ?_, .inl trivial,
-      hw', hb', hinv', hown', hmi', hfi', hgi', ?_, ?_, freshInv_one hs0 rfl rfl rfl hna' hfr, hco, _,
+      hw', hb', hinv', hown', hmi', hfi', hgi', ?_, ?_, freshInv_one hs0 rfl rfl hna' hfr, hco, _,
       reach_run hreach hrun⟩
     · show PendA p I lbl lsize o.thread.st ⟨th'.term, th'.env, none⟩ th'.stack
       rw [hte, hen, hst', hgv]; exact hX'
@@ -278,7 +278,7 @@ theorem instr_stepAH_of_row {ab : Option (State → Prop)} {Cl : State → Prop}
     have hrun := run_trans0 hrun1 (run_one hstep)
     refine pend_landAH hP hN hrun ⟨o.thread, th', 0, lbl, lsize, _, hl, pm, none, hth', ⟨E, hk⟩, hz,
       (hHA (by rw [hst'']; exact hX)), .inl rfl, hc, rfl, hσ'.trans hσ, hp', ?_, .inl trivial,
-      hw', hb', hinv', hown', hmi', hfi', hgi', ?_, ?_, freshInv_one hs0 rfl rfl rfl hna' hfr, hco, _,
+      hw', hb', hinv', hown', hmi', hfi', hgi', ?_, ?_, freshInv_one hs0 rfl rfl hna' hfr, hco, _,
       reach_run hreach hrun⟩
     · show PendA p I lbl lsize o.thread.st ⟨th'.term, th'.env, none⟩ th'.stack
       rw [hte, hen, hst', hst'']; exact hX
@@ -329,7 +329,7 @@ theorem instr_stepAH_of_row {ab : Option (State → Prop)} {Cl : State → Prop}
     have hrun := run_trans0 hrun1 (run_one hstep)
     refine pend_landAH hP hN hrun ⟨o.thread, th', 0, lbl, lsize, _, hl, pm, none, hth', ⟨E, hk⟩, hz,
       (hHA (by rw [hst'']; exact hX)), .inl rfl, hc, rfl, hσ'.trans hσ, hp', ?_, .inl trivial,
-      hw', hb', hinv', hown', hmi', hfi', hgi', ?_, ?_, freshInv_one hs0 rfl rfl rfl hna' hfr, hco, _,
+      hw', hb', hinv', hown', hmi', hfi', hgi', ?_, ?_, freshInv_one hs0 rfl rfl hna' hfr, hco, _,
       reach_run hreach hrun⟩
     · show PendA p I lbl lsize o.thread.st ⟨th'.term, th'.env, none⟩ th'.stack
       rw [hte, hen, hst', hst'']; exact hX
@@ -352,7 +352,7 @@ theorem instr_stepAH_of_row {ab : Option (State → Prop)} {Cl : State → Prop}
     obtain ⟨hoff, -, hoffit⟩ := hok.off k τ us hus hfit
     obtain ⟨hold', th', hstep, hte, hen, hp', hσ', hst', hna', hheap', hinv'', hai'', hfr''⟩ :=
       HeapLand.alloc_rowS (kn := P.k) (arch := P.arch) (p := p) (c' := ⟨e, [], none⟩) hai1' hinv' h1 rfl rfl hσ
-        hfr1 (TermRun.Cfg.lt_n (by simp)) ht hev hk' hh0 hold hcl hus (hok.units k τ us hus hfit)
+        hfr1 (TermRun.Cfg.n_pos _) ht hev hk' hh0 hold hcl hus (hok.units k τ us hus hfit)
         hoff hoffit (hN.zero _ _ _ _ _ hI1 x a τ e ht) rfl (hsafe.box _ _ (reach_run hreach hrun1))
     have hσ0 : (thAt th0 c₁ fs₁).σs = [] := hσ
     rw [hσ0] at hen

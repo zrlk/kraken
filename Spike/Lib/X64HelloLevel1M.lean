@@ -18,6 +18,8 @@
 import Spike.Lib.X64HelloLevel1I
 import Spike.Lib.LowerX64.ArCallMs
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.Level1I
 
 variable {asm : Scc.Sem.X64.Asm}
@@ -50,7 +52,7 @@ set_option hygiene false in
 local notation "RS0" => Spike.Lib.X64.Rt.rS0 (Ly)
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
 
 set_option hygiene false in
 /-- The first stack's top (the start's `v`). -/
@@ -64,7 +66,7 @@ local notation "MS1g" => fun (own : Spike.Lib.X64ConsumerS.OwnS) (l : WeakMem.Al
   Spike.Lib.X64ConsumerA.msOfA (Ly).Λ
     ((Scc.Sem.X64.target (Scc.Sem.X64.kernel 2) E).marks asm (Ly).Λ) rd
     (Spike.Lib.X64HelloGOf2H.gWH hpw IH (Spike.Lib.X64WakeHG.cTW hpw IH))
-    own (AR) I (Spike.Lib.X64ConsumerA.upd (LB) l b) (Spike.Lib.X64ConsumerA.updN (ls0T ls) l n) fs
+    own (AR) I (Spike.Lib.X64ConsumerA.upd (LB) l b) (Spike.Lib.X64ConsumerA.updN (ls0T lbs ls) l n) fs
 
 /-- **`hmem0` at level 1 at any owned words `own`** (module doc): at every allocation `l b n` of rodata, a box
 call's counter and headers at the level's memory side are unloaded under the start's `FS` at the first stack's

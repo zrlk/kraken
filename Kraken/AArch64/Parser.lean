@@ -2049,7 +2049,11 @@ where
   op_allowed (op : AtomicOp) (k : Kraken.RmwKind) : Bool :=
     (op matches .ADD | .CLR | .EOR | .SET) && (k matches .plain | .rel)
 
-/-- Map a `DMB`/`DSB` option to its barrier kind; the shareability domain is dropped. -/
+/-- Map a `DMB`/`DSB` option to its barrier kind; the shareability domain is dropped. For `DMB`,
+Arm ARM DDI 0487 M.d, C6.2.150, gives every domain option (`ISH`, `OSH`, `NSH` and their `LD`/`ST`
+forms) the behavior of `SY`, `LD` or `ST`; for `DSB` (C6.2.152) the domain sets only the
+maintenance scope, and Kraken models no maintenance instruction. Limits:
+`Kraken/Litmus/KNOWN_GAPS.md`, "Barrier shareability domains". -/
 def parseBarrierOption (s : String) : Option Kraken.FenceKind :=
   match s.toLower with
   | "sy" | "ish" | "osh" | "nsh" => some .sy

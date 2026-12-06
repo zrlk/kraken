@@ -167,7 +167,7 @@ theorem seg_childR (hp : Lays exe helloProg kp) (hend : endPc = endOf exe helloP
     (fun _ _ _ _ _ _ h hc hP => kcW_done h hc hP) hK (fun fr R'' F'' hR'' hal'' hlo'' hhi'' hF'' hFF'' _ =>
       hsvc x29 ra fr R'' F'' hR'' hal'' hlo'' hhi'' hF'' fun m h => hFF m (hFF'' m h))
     (fun m h => hdm m (hFF m h))
-    rfl rfl hv htag rfl (by simp [TermRun.cst, Promises.TVal.mk0, Scc.Sem.ValRep]) rfl
+    rfl rfl hv htag rfl (by simp [TermRun.cst, Promises.TVal.mk0, Scc.Sem.ValRep, Scc.Sem.ValRepT]) rfl
     (hS.mono hFF) htp4 rfl rfl rfl hvu rfl
     (Z.wcR_hz hp hend hR' hal' (Int.le_trans hlo' (by decide)) hhi' (wcP_notPass w0 w1 w2 w3 w4))
     (Z.wcR_hZE hp hend hR' hal' (Int.le_trans hlo' (by decide)) hhi' (wcP_notPass w0 w1 w2 w3 w4))

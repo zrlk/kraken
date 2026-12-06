@@ -1,0 +1,5 @@
+CoreLang.Wd : Type
+TermRun.fenc : CoreLang.Wd → Int → Nat
+  := fun w z => TermRun.fmask w (z % ↑(TermRun.pw2 w)).toNat
+TermRun.fmask : CoreLang.Wd → Nat → Nat
+TermRun.pw2 : CoreLang.Wd → Nat

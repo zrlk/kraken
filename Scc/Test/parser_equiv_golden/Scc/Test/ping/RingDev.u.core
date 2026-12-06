@@ -1,0 +1,2022 @@
+-- sce: from Scc/Test/ping/RingDev.u
+def newFrm(n : Int) : exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int =
+  let «%0» = n + 7
+  let «%1» = bits shr «%0» 3
+  let w = nameI «%1»
+  let b = newBuf[LanesU8] w
+  let «%2» = (b, w)
+  let «%3» = («%2», n)
+  let «%4» = pack «%3» at w : exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int
+  ret «%4»
+
+def below(a : Int * Int) : Int =
+  let (v, lim) = a
+  let «%0» = cvt U64 v
+  let «%1» = cvt U64 lim
+  let «%2» = fcmp lt «%0» «%1»
+  ret «%2»
+
+def vd(a : Int * Int) : Int =
+  let (ok, v) = a
+  if ok = 1 then
+    ret v
+  else
+    ret 50
+
+def flen(f : exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int =
+  let <n, s> = unpack f
+  let («%0», len) = s
+  let (b, nv) = «%0»
+  let «%1» = (b, nv)
+  let «%2» = («%1», len)
+  let «%3» = pack «%2» at n : exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int
+  let «%4» = («%3», len)
+  ret «%4»
+
+def room(f : exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int =
+  let <n, s> = unpack f
+  let («%0», len) = s
+  let (b, nv) = «%0»
+  let cap = bits shl nv 3
+  let «%1» = (len, cap)
+  let «%2» = below(«%1»)
+  if «%2» = 1 then
+    let «%3» = (b, nv)
+    let «%4» = («%3», len)
+    let «%5» = pack «%4» at n : exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int
+    let «%6» = («%5», len)
+    ret «%6»
+  else
+    let «%3» = (b, nv)
+    let «%4» = («%3», len)
+    let «%5» = pack «%4» at n : exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int
+    let «%6» = («%5», cap)
+    ret «%6»
+
+def span(a : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int * Int) : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int =
+  let (f, «%0») = a
+  let (k, e) = «%0»
+  let «%1» = room(f)
+  let (f1, r) = «%1»
+  let «%2» = (r, e)
+  let «%3» = below(«%2»)
+  if «%3» = 1 then
+    let «%4» = (f1, 0)
+    ret «%4»
+  else
+    let «%4» = (e, k)
+    let «%5» = below(«%4»)
+    if «%5» = 1 then
+      let «%6» = (f1, 0)
+      ret «%6»
+    else
+      let «%6» = (f1, 1)
+      ret «%6»
+
+def rd8(a : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int) : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int * Int =
+  let (f, k) = a
+  let <n, s> = unpack f
+  let («%0», len) = s
+  let (b, nv) = «%0»
+  let «%1» = (k, len)
+  let «%2» = below(«%1»)
+  if «%2» = 1 then
+    let «%3» = bits shr k 3
+    let wi = nameI «%3»
+    iflt wi < nv as i then
+      let «%4» = load b[i]
+      let «%5» = lane «%4» k
+      let x = toInt «%5»
+      let «%6» = (b, nv)
+      let «%7» = («%6», len)
+      let «%8» = pack «%7» at n : exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int
+      let «%9» = (1, x)
+      let «%10» = («%8», «%9»)
+      ret «%10»
+    else
+      let «%4» = (b, nv)
+      let «%5» = («%4», len)
+      let «%6» = pack «%5» at n : exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int
+      let «%7» = (0, 0)
+      let «%8» = («%6», «%7»)
+      ret «%8»
+  else
+    let «%3» = (b, nv)
+    let «%4» = («%3», len)
+    let «%5» = pack «%4» at n : exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int
+    let «%6» = (0, 0)
+    let «%7» = («%5», «%6»)
+    ret «%7»
+
+def wr8(a : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int * Int) : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int =
+  let (f, «%0») = a
+  let (k, v) = «%0»
+  let <n, s> = unpack f
+  let («%1», len) = s
+  let (b, nv) = «%1»
+  let «%2» = (k, len)
+  let «%3» = below(«%2»)
+  if «%3» = 1 then
+    let «%4» = bits shr k 3
+    let wi = nameI «%4»
+    iflt wi < nv as i then
+      let «%5» = load b[i]
+      let «%6» = cvt U8 v
+      let «%7» = setLane «%5» k «%6»
+      let «%8» = xchg b[i] «%7»
+      let «%9» = (b, nv)
+      let «%10» = («%9», len)
+      let «%11» = pack «%10» at n : exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int
+      let «%12» = («%11», 1)
+      ret «%12»
+    else
+      let «%5» = (b, nv)
+      let «%6» = («%5», len)
+      let «%7» = pack «%6» at n : exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int
+      let «%8» = («%7», 0)
+      ret «%8»
+  else
+    let «%4» = (b, nv)
+    let «%5» = («%4», len)
+    let «%6» = pack «%5» at n : exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int
+    let «%7» = («%6», 0)
+    ret «%7»
+
+def rdBEL(a : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int * Int * Int * Int) : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int * Int =
+  let (f, «%0») = a
+  let (ok, «%1») = «%0»
+  let (off, «%2») = «%1»
+  let (n0, acc) = «%2»
+  let n = nameI n0
+  if n = 0 then
+    let «%3» = (ok, acc)
+    let «%4» = (f, «%3»)
+    ret «%4»
+  else
+    let «%3» = (f, off)
+    let «%4» = rd8(«%3»)
+    let (f1, «%5») = «%4»
+    let (o, x) = «%5»
+    let «%6» = bits and ok o
+    let «%7» = off + 1
+    let «%8» = n - 1
+    let «%9» = bits shl acc 8
+    let «%10» = bits or «%9» x
+    let «%11» = («%8», «%10»)
+    let «%12» = («%7», «%11»)
+    let «%13» = («%6», «%12»)
+    let «%14» = (f1, «%13»)
+    tail rdBEL(«%14»)
+
+def rdBE(a : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int * Int) : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int * Int =
+  let (f, «%0») = a
+  let (off, n) = «%0»
+  let «%1» = off + n
+  let «%2» = (off, «%1»)
+  let «%3» = (f, «%2»)
+  let «%4» = span(«%3»)
+  let (f1, ok) = «%4»
+  if ok = 1 then
+    let «%5» = (n, 0)
+    let «%6» = (off, «%5»)
+    let «%7» = (1, «%6»)
+    let «%8» = (f1, «%7»)
+    tail rdBEL(«%8»)
+  else
+    let «%5» = (0, 0)
+    let «%6» = (f1, «%5»)
+    ret «%6»
+
+def wrBEL(a : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int * Int * Int * Int) : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int =
+  let (f, «%0») = a
+  let (ok, «%1») = «%0»
+  let (off, «%2») = «%1»
+  let (n0, v) = «%2»
+  let n = nameI n0
+  if n = 0 then
+    let «%3» = (f, ok)
+    ret «%3»
+  else
+    let m = n - 1
+    let «%3» = off + m
+    let «%4» = («%3», v)
+    let «%5» = (f, «%4»)
+    let «%6» = wr8(«%5»)
+    let (f1, o) = «%6»
+    let «%7» = bits and ok o
+    let «%8» = bits shr v 8
+    let «%9» = (m, «%8»)
+    let «%10» = (off, «%9»)
+    let «%11» = («%7», «%10»)
+    let «%12» = (f1, «%11»)
+    tail wrBEL(«%12»)
+
+def wrBE(a : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int * Int * Int) : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int =
+  let (f, «%0») = a
+  let (off, «%1») = «%0»
+  let (n, v) = «%1»
+  let «%2» = off + n
+  let «%3» = (off, «%2»)
+  let «%4» = (f, «%3»)
+  let «%5» = span(«%4»)
+  let (f1, ok) = «%5»
+  if ok = 1 then
+    let «%6» = (n, v)
+    let «%7» = (off, «%6»)
+    let «%8» = (1, «%7»)
+    let «%9» = (f1, «%8»)
+    tail wrBEL(«%9»)
+  else
+    let «%6» = (f1, 0)
+    ret «%6»
+
+def r8(a : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int * Int) : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int * Int =
+  let (f, «%0») = a
+  let (ok, k) = «%0»
+  let «%1» = (f, k)
+  let «%2» = rd8(«%1»)
+  let (f1, «%3») = «%2»
+  let (o, x) = «%3»
+  let «%4» = bits and ok o
+  let «%5» = («%4», x)
+  let «%6» = (f1, «%5»)
+  ret «%6»
+
+def rBE(a : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int * Int * Int) : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int * Int =
+  let (f, «%0») = a
+  let (ok, «%1») = «%0»
+  let (off, n) = «%1»
+  let «%2» = (off, n)
+  let «%3» = (f, «%2»)
+  let «%4» = rdBE(«%3»)
+  let (f1, «%5») = «%4»
+  let (o, x) = «%5»
+  let «%6» = bits and ok o
+  let «%7» = («%6», x)
+  let «%8» = (f1, «%7»)
+  ret «%8»
+
+def w8(a : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int * Int * Int) : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int =
+  let (f, «%0») = a
+  let (ok, «%1») = «%0»
+  let (k, v) = «%1»
+  let «%2» = (k, v)
+  let «%3» = (f, «%2»)
+  let «%4» = wr8(«%3»)
+  let (f1, o) = «%4»
+  let «%5» = bits and ok o
+  let «%6» = (f1, «%5»)
+  ret «%6»
+
+def wBE(a : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int * Int * Int * Int) : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int =
+  let (f, «%0») = a
+  let (ok, «%1») = «%0»
+  let (off, «%2») = «%1»
+  let (n, v) = «%2»
+  let «%3» = (n, v)
+  let «%4» = (off, «%3»)
+  let «%5» = (f, «%4»)
+  let «%6» = wrBE(«%5»)
+  let (f1, o) = «%6»
+  let «%7» = bits and ok o
+  let «%8» = (f1, «%7»)
+  ret «%8»
+
+def csFold(s : Int) : Int =
+  let hi = bits shr s 16
+  if hi = 0 then
+    ret s
+  else
+    let «%0» = bits and s 65535
+    let «%1» = «%0» + hi
+    tail csFold(«%1»)
+
+def csumL(a : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int * Int * Int * Int) : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int * Int =
+  let (f, «%0») = a
+  let (ok, «%1») = «%0»
+  let (k, «%2») = «%1»
+  let (e, sum) = «%2»
+  if k = e then
+    let «%3» = (ok, sum)
+    let «%4» = (f, «%3»)
+    ret «%4»
+  else
+    let «%3» = k + 1
+    if «%3» = e then
+      let «%4» = (f, k)
+      let «%5» = rd8(«%4»)
+      let (f1, «%6») = «%5»
+      let (o, x) = «%6»
+      let «%7» = bits and ok o
+      let «%8» = bits shl x 8
+      let «%9» = sum + «%8»
+      let «%10» = («%7», «%9»)
+      let «%11» = (f1, «%10»)
+      ret «%11»
+    else
+      let «%4» = (2, 0)
+      let «%5» = (k, «%4»)
+      let «%6» = (ok, «%5»)
+      let «%7» = (f, «%6»)
+      let «%8» = rdBEL(«%7»)
+      let (f1, «%9») = «%8»
+      let (o, w) = «%9»
+      let «%10» = k + 2
+      let «%11» = sum + w
+      let «%12» = (e, «%11»)
+      let «%13» = («%10», «%12»)
+      let «%14» = (o, «%13»)
+      let «%15» = (f1, «%14»)
+      tail csumL(«%15»)
+
+def csumR(a : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int * Int) : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int * Int =
+  let (f, «%0») = a
+  let (k, e) = «%0»
+  let «%1» = (k, e)
+  let «%2» = (f, «%1»)
+  let «%3» = span(«%2»)
+  let (f1, ok) = «%3»
+  if ok = 1 then
+    let «%4» = (e, 0)
+    let «%5» = (k, «%4»)
+    let «%6» = (1, «%5»)
+    let «%7» = (f1, «%6»)
+    let «%8» = csumL(«%7»)
+    let (f2, «%9») = «%8»
+    let (o, s) = «%9»
+    let c = csFold(s)
+    let «%10» = bits xor c 65535
+    let «%11» = (o, «%10»)
+    let «%12» = (f2, «%11»)
+    ret «%12»
+  else
+    let «%4» = (0, 0)
+    let «%5» = (f1, «%4»)
+    ret «%5»
+
+def csum(a : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int * Int) : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int * Int =
+  let (f, «%0») = a
+  let (off, n) = «%0»
+  let «%1» = off + n
+  let «%2» = (off, «%1»)
+  let «%3» = (f, «%2»)
+  tail csumR(«%3»)
+
+def cs(a : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int * Int * Int) : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int * Int =
+  let (f, «%0») = a
+  let (ok, «%1») = «%0»
+  let (k, e) = «%1»
+  let «%2» = (k, e)
+  let «%3» = (f, «%2»)
+  let «%4» = csumR(«%3»)
+  let (f1, «%5») = «%4»
+  let (o, c) = «%5»
+  let «%6» = bits and ok o
+  let «%7» = («%6», c)
+  let «%8» = (f1, «%7»)
+  ret «%8»
+
+def fillL(a : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int * Int * Int * Int) : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int =
+  let (f, «%0») = a
+  let (ok, «%1») = «%0»
+  let (k, «%2») = «%1»
+  let (v, e) = «%2»
+  if k = e then
+    let «%3» = (f, ok)
+    ret «%3»
+  else
+    let «%3» = (k, v)
+    let «%4» = (f, «%3»)
+    let «%5» = wr8(«%4»)
+    let (f1, o) = «%5»
+    let «%6» = bits and ok o
+    let «%7» = k + 1
+    let «%8» = v + 1
+    let «%9» = («%8», e)
+    let «%10» = («%7», «%9»)
+    let «%11» = («%6», «%10»)
+    let «%12» = (f1, «%11»)
+    tail fillL(«%12»)
+
+def fill(a : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int * Int * Int) : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int =
+  let (f, «%0») = a
+  let (k, «%1») = «%0»
+  let (v, e) = «%1»
+  let «%2» = (k, e)
+  let «%3» = (f, «%2»)
+  let «%4» = span(«%3»)
+  let (f1, ok) = «%4»
+  if ok = 1 then
+    let «%5» = (v, e)
+    let «%6» = (k, «%5»)
+    let «%7» = (1, «%6»)
+    let «%8» = (f1, «%7»)
+    tail fillL(«%8»)
+  else
+    let «%5» = (f1, 0)
+    ret «%5»
+
+def ethWrite(a : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int * Int * Int) : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int =
+  let (f, «%0») = a
+  let (dst, «%1») = «%0»
+  let (src, ty) = «%1»
+  let «%2» = flen(f)
+  let (f1, len) = «%2»
+  let «%3» = (len, 14)
+  let «%4» = below(«%3»)
+  if «%4» = 1 then
+    let «%5» = (f1, 42)
+    ret «%5»
+  else
+    let «%5» = (dst, 281474976710656)
+    let «%6» = below(«%5»)
+    let «%7» = (src, 281474976710656)
+    let «%8» = below(«%7»)
+    let okm = bits and «%6» «%8»
+    if okm = 1 then
+      let «%9» = (ty, 65536)
+      let «%10» = below(«%9»)
+      if «%10» = 1 then
+        let «%11» = (6, dst)
+        let «%12» = (0, «%11»)
+        let «%13» = (1, «%12»)
+        let «%14» = (f1, «%13»)
+        let «%15» = wBE(«%14»)
+        let (f2, k2) = «%15»
+        let «%16» = (6, src)
+        let «%17» = (6, «%16»)
+        let «%18» = (k2, «%17»)
+        let «%19» = (f2, «%18»)
+        let «%20» = wBE(«%19»)
+        let (f3, k3) = «%20»
+        let «%21» = (2, ty)
+        let «%22» = (12, «%21»)
+        let «%23» = (k3, «%22»)
+        let «%24» = (f3, «%23»)
+        let «%25» = wBE(«%24»)
+        let (f4, k4) = «%25»
+        let «%26» = (k4, 0)
+        let «%27» = vd(«%26»)
+        let «%28» = (f4, «%27»)
+        ret «%28»
+      else
+        let «%11» = (f1, 43)
+        ret «%11»
+    else
+      let «%9» = (f1, 40)
+      ret «%9»
+
+def arpBody(a : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int * Int * Int * Int * Int * Int) : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int =
+  let (f, «%0») = a
+  let (ok, «%1») = «%0»
+  let (op, «%2») = «%1»
+  let (sha, «%3») = «%2»
+  let (spa, «%4») = «%3»
+  let (tha, tpa) = «%4»
+  let «%5» = (2, 1)
+  let «%6» = (14, «%5»)
+  let «%7» = (ok, «%6»)
+  let «%8» = (f, «%7»)
+  let «%9» = wBE(«%8»)
+  let (f1, k1) = «%9»
+  let «%10» = (2, 2048)
+  let «%11» = (16, «%10»)
+  let «%12» = (k1, «%11»)
+  let «%13» = (f1, «%12»)
+  let «%14» = wBE(«%13»)
+  let (f2, k2) = «%14»
+  let «%15» = (18, 6)
+  let «%16» = (k2, «%15»)
+  let «%17» = (f2, «%16»)
+  let «%18» = w8(«%17»)
+  let (f3, k3) = «%18»
+  let «%19» = (19, 4)
+  let «%20» = (k3, «%19»)
+  let «%21» = (f3, «%20»)
+  let «%22» = w8(«%21»)
+  let (f4, k4) = «%22»
+  let «%23» = (2, op)
+  let «%24» = (20, «%23»)
+  let «%25» = (k4, «%24»)
+  let «%26» = (f4, «%25»)
+  let «%27» = wBE(«%26»)
+  let (f5, k5) = «%27»
+  let «%28» = (6, sha)
+  let «%29» = (22, «%28»)
+  let «%30» = (k5, «%29»)
+  let «%31» = (f5, «%30»)
+  let «%32» = wBE(«%31»)
+  let (f6, k6) = «%32»
+  let «%33» = (4, spa)
+  let «%34» = (28, «%33»)
+  let «%35» = (k6, «%34»)
+  let «%36» = (f6, «%35»)
+  let «%37» = wBE(«%36»)
+  let (f7, k7) = «%37»
+  let «%38» = (6, tha)
+  let «%39» = (32, «%38»)
+  let «%40» = (k7, «%39»)
+  let «%41» = (f7, «%40»)
+  let «%42» = wBE(«%41»)
+  let (f8, k8) = «%42»
+  let «%43» = (4, tpa)
+  let «%44» = (38, «%43»)
+  let «%45» = (k8, «%44»)
+  let «%46» = (f8, «%45»)
+  tail wBE(«%46»)
+
+def arpRequest(a : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int * Int * Int) : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int =
+  let (f, «%0») = a
+  let (mac, «%1») = «%0»
+  let (ip, tip) = «%1»
+  let «%2» = flen(f)
+  let (f1, len) = «%2»
+  let «%3» = (len, 42)
+  let «%4» = below(«%3»)
+  if «%4» = 1 then
+    let «%5» = (f1, 42)
+    ret «%5»
+  else
+    let «%5» = (ip, 4294967296)
+    let «%6» = below(«%5»)
+    let «%7» = (tip, 4294967296)
+    let «%8» = below(«%7»)
+    let oki = bits and «%6» «%8»
+    if oki = 1 then
+      let «%9» = (mac, 2054)
+      let «%10» = (281474976710655, «%9»)
+      let «%11» = (f1, «%10»)
+      let «%12» = ethWrite(«%11»)
+      let (f2, e) = «%12»
+      if e = 0 then
+        let «%13» = (0, tip)
+        let «%14» = (ip, «%13»)
+        let «%15» = (mac, «%14»)
+        let «%16» = (1, «%15»)
+        let «%17» = (1, «%16»)
+        let «%18» = (f2, «%17»)
+        let «%19» = arpBody(«%18»)
+        let (f3, k3) = «%19»
+        let «%20» = (k3, 0)
+        let «%21» = vd(«%20»)
+        let «%22» = (f3, «%21»)
+        ret «%22»
+      else
+        let «%13» = (f2, e)
+        ret «%13»
+    else
+      let «%9» = (f1, 41)
+      ret «%9»
+
+def arpCheck(a : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int) : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int =
+  let (f, ip) = a
+  let «%0» = flen(f)
+  let (f1, len) = «%0»
+  let «%1» = (len, 42)
+  let «%2» = below(«%1»)
+  if «%2» = 1 then
+    let «%3» = (f1, 10)
+    ret «%3»
+  else
+    let «%3» = (12, 2)
+    let «%4» = (1, «%3»)
+    let «%5» = (f1, «%4»)
+    let «%6» = rBE(«%5»)
+    let (f2, «%7») = «%6»
+    let (k2, ty) = «%7»
+    if ty = 2054 then
+      let «%8» = (14, 4)
+      let «%9» = (k2, «%8»)
+      let «%10» = (f2, «%9»)
+      let «%11» = rBE(«%10»)
+      let (f3, «%12») = «%11»
+      let (k3, hp) = «%12»
+      let «%13» = (18, 2)
+      let «%14» = (k3, «%13»)
+      let «%15» = (f3, «%14»)
+      let «%16» = rBE(«%15»)
+      let (f4, «%17») = «%16»
+      let (k4, ln) = «%17»
+      let «%18» = (hp, 67585)
+      let «%19» = below(«%18»)
+      let «%20» = (67583, hp)
+      let «%21» = below(«%20»)
+      let okh = bits and «%19» «%21»
+      let «%22» = (ln, 1541)
+      let «%23» = below(«%22»)
+      let «%24» = (1539, ln)
+      let «%25» = below(«%24»)
+      let okl = bits and «%23» «%25»
+      let «%26» = bits and okh okl
+      if «%26» = 1 then
+        let «%27» = (38, 4)
+        let «%28» = (k4, «%27»)
+        let «%29» = (f4, «%28»)
+        let «%30» = rBE(«%29»)
+        let (f5, «%31») = «%30»
+        let (k5, tpa) = «%31»
+        if tpa = ip then
+          let «%32» = (20, 2)
+          let «%33» = (k5, «%32»)
+          let «%34» = (f5, «%33»)
+          let «%35» = rBE(«%34»)
+          let (f6, «%36») = «%35»
+          let (k6, op) = «%36»
+          if op = 1 then
+            let «%37» = (k6, 1)
+            let «%38» = vd(«%37»)
+            let «%39» = (f6, «%38»)
+            ret «%39»
+          else
+            if op = 2 then
+              let «%37» = (k6, 2)
+              let «%38» = vd(«%37»)
+              let «%39» = (f6, «%38»)
+              ret «%39»
+            else
+              let «%37» = (k6, 14)
+              let «%38» = vd(«%37»)
+              let «%39» = (f6, «%38»)
+              ret «%39»
+        else
+          let «%32» = (k5, 13)
+          let «%33» = vd(«%32»)
+          let «%34» = (f5, «%33»)
+          ret «%34»
+      else
+        let «%27» = (k4, 12)
+        let «%28» = vd(«%27»)
+        let «%29» = (f4, «%28»)
+        ret «%29»
+    else
+      let «%8» = (k2, 11)
+      let «%9» = vd(«%8»)
+      let «%10» = (f2, «%9»)
+      ret «%10»
+
+def arpReply(a : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int * Int) : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int =
+  let (f, «%0») = a
+  let (mac, ip) = «%0»
+  let «%1» = (mac, 281474976710656)
+  let okm = below(«%1»)
+  let «%2» = (ip, 4294967296)
+  let oki = below(«%2»)
+  if okm = 1 then
+    if oki = 1 then
+      let «%3» = (f, ip)
+      let «%4» = arpCheck(«%3»)
+      let (f1, v) = «%4»
+      if v = 1 then
+        let «%5» = (22, 6)
+        let «%6» = (1, «%5»)
+        let «%7» = (f1, «%6»)
+        let «%8» = rBE(«%7»)
+        let (f2, «%9») = «%8»
+        let (k2, sha) = «%9»
+        let «%10» = (28, 4)
+        let «%11» = (k2, «%10»)
+        let «%12» = (f2, «%11»)
+        let «%13» = rBE(«%12»)
+        let (f3, «%14») = «%13»
+        let (k3, spa) = «%14»
+        let «%15» = (mac, 2054)
+        let «%16» = (sha, «%15»)
+        let «%17» = (f3, «%16»)
+        let «%18» = ethWrite(«%17»)
+        let (f4, e) = «%18»
+        let «%19» = (sha, spa)
+        let «%20» = (ip, «%19»)
+        let «%21» = (mac, «%20»)
+        let «%22» = (2, «%21»)
+        let «%23» = (k3, «%22»)
+        let «%24» = (f4, «%23»)
+        let «%25» = arpBody(«%24»)
+        let (f5, k5) = «%25»
+        let «%26» = (k5, e)
+        let «%27» = vd(«%26»)
+        let «%28» = (f5, «%27»)
+        ret «%28»
+      else
+        let «%5» = (f1, v)
+        ret «%5»
+    else
+      let «%3» = (f, 41)
+      ret «%3»
+  else
+    let «%3» = (f, 40)
+    ret «%3»
+
+def arpSender(a : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int) : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int * Int =
+  let (f, ip) = a
+  let «%0» = (f, ip)
+  let «%1» = arpCheck(«%0»)
+  let (f1, v) = «%1»
+  if v = 2 then
+    let «%2» = (22, 6)
+    let «%3» = (1, «%2»)
+    let «%4» = (f1, «%3»)
+    let «%5» = rBE(«%4»)
+    let (f2, «%6») = «%5»
+    let (k2, mac) = «%6»
+    if k2 = 1 then
+      let «%7» = (0, mac)
+      let «%8» = (f2, «%7»)
+      ret «%8»
+    else
+      let «%7» = (50, 0)
+      let «%8» = (f2, «%7»)
+      ret «%8»
+  else
+    let «%2» = (v, 0)
+    let «%3» = (f1, «%2»)
+    ret «%3»
+
+def ipWrite(a : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int * Int * Int * Int * Int * Int) : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int =
+  let (f, «%0») = a
+  let (tot, «%1») = «%0»
+  let (id, «%2») = «%1»
+  let (ttl, «%3») = «%2»
+  let (pr, «%4») = «%3»
+  let (src, dst) = «%4»
+  let «%5» = flen(f)
+  let (f1, len) = «%5»
+  let «%6» = tot + 14
+  let «%7» = (len, «%6»)
+  let «%8» = below(«%7»)
+  if «%8» = 1 then
+    let «%9» = (f1, 42)
+    ret «%9»
+  else
+    let «%9» = (19, tot)
+    let «%10» = below(«%9»)
+    let «%11» = (tot, 65536)
+    let «%12» = below(«%11»)
+    let okt = bits and «%10» «%12»
+    let «%13» = (src, 4294967296)
+    let «%14» = below(«%13»)
+    let «%15» = (dst, 4294967296)
+    let «%16» = below(«%15»)
+    let oki = bits and «%14» «%16»
+    let «%17» = (ttl, 256)
+    let «%18» = below(«%17»)
+    let «%19» = (pr, 256)
+    let «%20» = below(«%19»)
+    let okb = bits and «%18» «%20»
+    if okt = 1 then
+      let «%21» = (id, 65536)
+      let «%22» = below(«%21»)
+      if «%22» = 1 then
+        if okb = 1 then
+          if oki = 1 then
+            let «%23» = (14, 69)
+            let «%24» = (1, «%23»)
+            let «%25» = (f1, «%24»)
+            let «%26» = w8(«%25»)
+            let (f2, k2) = «%26»
+            let «%27» = (15, 0)
+            let «%28» = (k2, «%27»)
+            let «%29» = (f2, «%28»)
+            let «%30» = w8(«%29»)
+            let (f3, k3) = «%30»
+            let «%31» = (2, tot)
+            let «%32» = (16, «%31»)
+            let «%33» = (k3, «%32»)
+            let «%34» = (f3, «%33»)
+            let «%35» = wBE(«%34»)
+            let (f4, k4) = «%35»
+            let «%36» = (2, id)
+            let «%37» = (18, «%36»)
+            let «%38» = (k4, «%37»)
+            let «%39» = (f4, «%38»)
+            let «%40» = wBE(«%39»)
+            let (f5, k5) = «%40»
+            let «%41» = (2, 0)
+            let «%42» = (20, «%41»)
+            let «%43» = (k5, «%42»)
+            let «%44» = (f5, «%43»)
+            let «%45» = wBE(«%44»)
+            let (f6, k6) = «%45»
+            let «%46» = (22, ttl)
+            let «%47» = (k6, «%46»)
+            let «%48» = (f6, «%47»)
+            let «%49» = w8(«%48»)
+            let (f7, k7) = «%49»
+            let «%50» = (23, pr)
+            let «%51» = (k7, «%50»)
+            let «%52» = (f7, «%51»)
+            let «%53» = w8(«%52»)
+            let (f8, k8) = «%53»
+            let «%54» = (2, 0)
+            let «%55» = (24, «%54»)
+            let «%56» = (k8, «%55»)
+            let «%57» = (f8, «%56»)
+            let «%58» = wBE(«%57»)
+            let (f9, k9) = «%58»
+            let «%59» = (4, src)
+            let «%60» = (26, «%59»)
+            let «%61» = (k9, «%60»)
+            let «%62» = (f9, «%61»)
+            let «%63» = wBE(«%62»)
+            let (f10, k10) = «%63»
+            let «%64» = (4, dst)
+            let «%65» = (30, «%64»)
+            let «%66» = (k10, «%65»)
+            let «%67» = (f10, «%66»)
+            let «%68» = wBE(«%67»)
+            let (f11, k11) = «%68»
+            let «%69» = (14, 34)
+            let «%70» = (k11, «%69»)
+            let «%71» = (f11, «%70»)
+            let «%72» = cs(«%71»)
+            let (f12, «%73») = «%72»
+            let (k12, c) = «%73»
+            let «%74» = (2, c)
+            let «%75» = (24, «%74»)
+            let «%76» = (k12, «%75»)
+            let «%77» = (f12, «%76»)
+            let «%78» = wBE(«%77»)
+            let (f13, k13) = «%78»
+            let «%79» = (k13, 0)
+            let «%80» = vd(«%79»)
+            let «%81» = (f13, «%80»)
+            ret «%81»
+          else
+            let «%23» = (f1, 41)
+            ret «%23»
+        else
+          let «%23» = (f1, 46)
+          ret «%23»
+      else
+        let «%23» = (f1, 45)
+        ret «%23»
+    else
+      let «%21» = (f1, 44)
+      ret «%21»
+
+def ipCheck(a : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int) : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int =
+  let (f, pr) = a
+  let «%0» = flen(f)
+  let (f1, len) = «%0»
+  let «%1» = (len, 34)
+  let «%2» = below(«%1»)
+  if «%2» = 1 then
+    let «%3» = (f1, 20)
+    ret «%3»
+  else
+    let «%3» = (12, 2)
+    let «%4» = (1, «%3»)
+    let «%5» = (f1, «%4»)
+    let «%6» = rBE(«%5»)
+    let (f2, «%7») = «%6»
+    let (k2, ty) = «%7»
+    if ty = 2048 then
+      let «%8» = (k2, 14)
+      let «%9» = (f2, «%8»)
+      let «%10» = r8(«%9»)
+      let (f3, «%11») = «%10»
+      let (k3, vi) = «%11»
+      let «%12» = bits shr vi 4
+      if «%12» = 4 then
+        let «%13» = bits and vi 15
+        if «%13» = 5 then
+          let «%14» = (16, 2)
+          let «%15» = (k3, «%14»)
+          let «%16» = (f3, «%15»)
+          let «%17» = rBE(«%16»)
+          let (f4, «%18») = «%17»
+          let (k4, tot) = «%18»
+          let «%19» = (tot, 20)
+          let «%20» = below(«%19»)
+          if «%20» = 1 then
+            let «%21» = (k4, 24)
+            let «%22» = vd(«%21»)
+            let «%23» = (f4, «%22»)
+            ret «%23»
+          else
+            let «%21» = tot + 14
+            let «%22» = (len, «%21»)
+            let «%23» = below(«%22»)
+            if «%23» = 1 then
+              let «%24» = (k4, 24)
+              let «%25» = vd(«%24»)
+              let «%26» = (f4, «%25»)
+              ret «%26»
+            else
+              let «%24» = (14, 34)
+              let «%25» = (k4, «%24»)
+              let «%26» = (f4, «%25»)
+              let «%27» = cs(«%26»)
+              let (f5, «%28») = «%27»
+              let (k5, c) = «%28»
+              if c = 0 then
+                let «%29» = (20, 2)
+                let «%30» = (k5, «%29»)
+                let «%31» = (f5, «%30»)
+                let «%32» = rBE(«%31»)
+                let (f6, «%33») = «%32»
+                let (k6, ff) = «%33»
+                let «%34» = bits and ff 16383
+                if «%34» = 0 then
+                  let «%35» = (k6, 23)
+                  let «%36» = (f6, «%35»)
+                  let «%37» = r8(«%36»)
+                  let (f7, «%38») = «%37»
+                  let (k7, p) = «%38»
+                  if p = pr then
+                    let «%39» = (k7, 0)
+                    let «%40» = vd(«%39»)
+                    let «%41» = (f7, «%40»)
+                    ret «%41»
+                  else
+                    let «%39» = (k7, 27)
+                    let «%40» = vd(«%39»)
+                    let «%41» = (f7, «%40»)
+                    ret «%41»
+                else
+                  let «%35» = (k6, 26)
+                  let «%36» = vd(«%35»)
+                  let «%37» = (f6, «%36»)
+                  ret «%37»
+              else
+                let «%29» = (k5, 25)
+                let «%30» = vd(«%29»)
+                let «%31» = (f5, «%30»)
+                ret «%31»
+        else
+          let «%14» = (k3, 23)
+          let «%15» = vd(«%14»)
+          let «%16» = (f3, «%15»)
+          ret «%16»
+      else
+        let «%13» = (k3, 22)
+        let «%14» = vd(«%13»)
+        let «%15» = (f3, «%14»)
+        ret «%15»
+    else
+      let «%8» = (k2, 21)
+      let «%9» = vd(«%8»)
+      let «%10» = (f2, «%9»)
+      ret «%10»
+
+def icmpEcho(a : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int * Int * Int * Int * Int * Int * Int) : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int =
+  let (f, «%0») = a
+  let (smac, «%1») = «%0»
+  let (dmac, «%2») = «%1»
+  let (sip, «%3») = «%2»
+  let (dip, «%4») = «%3»
+  let (id, «%5») = «%4»
+  let (seq, plen) = «%5»
+  let «%6» = flen(f)
+  let (f1, len) = «%6»
+  let «%7» = plen + 42
+  let «%8» = (len, «%7»)
+  let «%9» = below(«%8»)
+  if «%9» = 1 then
+    let «%10» = (f1, 42)
+    ret «%10»
+  else
+    let «%10» = (id, 65536)
+    let «%11» = below(«%10»)
+    let «%12» = (seq, 65536)
+    let «%13» = below(«%12»)
+    let oks = bits and «%11» «%13»
+    if oks = 1 then
+      let «%14» = (smac, 2048)
+      let «%15» = (dmac, «%14»)
+      let «%16» = (f1, «%15»)
+      let «%17» = ethWrite(«%16»)
+      let (f2, e) = «%17»
+      if e = 0 then
+        let «%18» = plen + 28
+        let «%19» = (sip, dip)
+        let «%20» = (1, «%19»)
+        let «%21» = (64, «%20»)
+        let «%22» = (seq, «%21»)
+        let «%23» = («%18», «%22»)
+        let «%24» = (f2, «%23»)
+        let «%25» = ipWrite(«%24»)
+        let (f3, e2) = «%25»
+        if e2 = 0 then
+          let «%26» = (34, 8)
+          let «%27» = (1, «%26»)
+          let «%28» = (f3, «%27»)
+          let «%29» = w8(«%28»)
+          let (f4, k4) = «%29»
+          let «%30» = (35, 0)
+          let «%31» = (k4, «%30»)
+          let «%32» = (f4, «%31»)
+          let «%33» = w8(«%32»)
+          let (f5, k5) = «%33»
+          let «%34» = (2, 0)
+          let «%35» = (36, «%34»)
+          let «%36» = (k5, «%35»)
+          let «%37» = (f5, «%36»)
+          let «%38» = wBE(«%37»)
+          let (f6, k6) = «%38»
+          let «%39» = (2, id)
+          let «%40» = (38, «%39»)
+          let «%41» = (k6, «%40»)
+          let «%42» = (f6, «%41»)
+          let «%43» = wBE(«%42»)
+          let (f7, k7) = «%43»
+          let «%44» = (2, seq)
+          let «%45» = (40, «%44»)
+          let «%46» = (k7, «%45»)
+          let «%47» = (f7, «%46»)
+          let «%48» = wBE(«%47»)
+          let (f8, k8) = «%48»
+          let «%49» = plen + 42
+          let «%50» = (0, «%49»)
+          let «%51» = (42, «%50»)
+          let «%52» = (f8, «%51»)
+          let «%53» = fill(«%52»)
+          let (f9, o9) = «%53»
+          let «%54» = bits and k8 o9
+          let «%55» = plen + 42
+          let «%56» = (34, «%55»)
+          let «%57» = («%54», «%56»)
+          let «%58» = (f9, «%57»)
+          let «%59» = cs(«%58»)
+          let (f10, «%60») = «%59»
+          let (k10, c) = «%60»
+          let «%61» = (2, c)
+          let «%62» = (36, «%61»)
+          let «%63» = (k10, «%62»)
+          let «%64» = (f10, «%63»)
+          let «%65» = wBE(«%64»)
+          let (f11, k11) = «%65»
+          let «%66» = (k11, 0)
+          let «%67» = vd(«%66»)
+          let «%68» = (f11, «%67»)
+          ret «%68»
+        else
+          let «%26» = (f3, e2)
+          ret «%26»
+      else
+        let «%18» = (f2, e)
+        ret «%18»
+    else
+      let «%14» = (f1, 45)
+      ret «%14»
+
+def icmpEnd(f : exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int * Int =
+  let «%0» = (16, 2)
+  let «%1» = (1, «%0»)
+  let «%2» = (f, «%1»)
+  let «%3» = rBE(«%2»)
+  let (f1, «%4») = «%3»
+  let (k1, tot) = «%4»
+  let «%5» = (tot, 28)
+  let «%6» = below(«%5»)
+  if «%6» = 1 then
+    let «%7» = (k1, 30)
+    let «%8» = vd(«%7»)
+    let «%9» = («%8», 0)
+    let «%10» = (f1, «%9»)
+    ret «%10»
+  else
+    let e = tot + 14
+    let «%7» = (34, e)
+    let «%8» = (k1, «%7»)
+    let «%9» = (f1, «%8»)
+    let «%10» = cs(«%9»)
+    let (f2, «%11») = «%10»
+    let (k2, c) = «%11»
+    if k2 = 1 then
+      if c = 0 then
+        let «%12» = (0, e)
+        let «%13» = (f2, «%12»)
+        ret «%13»
+      else
+        let «%12» = (32, 0)
+        let «%13» = (f2, «%12»)
+        ret «%13»
+    else
+      let «%12» = (50, 0)
+      let «%13» = (f2, «%12»)
+      ret «%13»
+
+def icmpReply(f : exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int =
+  let «%0» = (f, 1)
+  let «%1» = ipCheck(«%0»)
+  let (f1, v) = «%1»
+  if v = 0 then
+    let «%2» = icmpEnd(f1)
+    let (f2, «%3») = «%2»
+    let (v2, e) = «%3»
+    if v2 = 0 then
+      let «%4» = (34, 2)
+      let «%5» = (1, «%4»)
+      let «%6» = (f2, «%5»)
+      let «%7» = rBE(«%6»)
+      let (f3, «%8») = «%7»
+      let (k3, tc) = «%8»
+      if tc = 2048 then
+        let «%9» = (0, 6)
+        let «%10» = (k3, «%9»)
+        let «%11» = (f3, «%10»)
+        let «%12» = rBE(«%11»)
+        let (f4, «%13») = «%12»
+        let (k4, dm) = «%13»
+        let «%14» = (6, 6)
+        let «%15» = (k4, «%14»)
+        let «%16» = (f4, «%15»)
+        let «%17» = rBE(«%16»)
+        let (f5, «%18») = «%17»
+        let (k5, sm) = «%18»
+        let «%19» = (26, 4)
+        let «%20» = (k5, «%19»)
+        let «%21» = (f5, «%20»)
+        let «%22» = rBE(«%21»)
+        let (f6, «%23») = «%22»
+        let (k6, si) = «%23»
+        let «%24» = (30, 4)
+        let «%25» = (k6, «%24»)
+        let «%26» = (f6, «%25»)
+        let «%27» = rBE(«%26»)
+        let (f7, «%28») = «%27»
+        let (k7, di) = «%28»
+        let «%29» = (6, sm)
+        let «%30» = (0, «%29»)
+        let «%31» = (k7, «%30»)
+        let «%32» = (f7, «%31»)
+        let «%33» = wBE(«%32»)
+        let (f8, k8) = «%33»
+        let «%34» = (6, dm)
+        let «%35» = (6, «%34»)
+        let «%36» = (k8, «%35»)
+        let «%37» = (f8, «%36»)
+        let «%38» = wBE(«%37»)
+        let (f9, k9) = «%38»
+        let «%39» = (4, di)
+        let «%40» = (26, «%39»)
+        let «%41» = (k9, «%40»)
+        let «%42» = (f9, «%41»)
+        let «%43» = wBE(«%42»)
+        let (f10, k10) = «%43»
+        let «%44» = (4, si)
+        let «%45» = (30, «%44»)
+        let «%46» = (k10, «%45»)
+        let «%47» = (f10, «%46»)
+        let «%48» = wBE(«%47»)
+        let (f11, k11) = «%48»
+        let «%49» = (22, 64)
+        let «%50» = (k11, «%49»)
+        let «%51» = (f11, «%50»)
+        let «%52» = w8(«%51»)
+        let (f12, k12) = «%52»
+        let «%53» = (2, 0)
+        let «%54» = (24, «%53»)
+        let «%55» = (k12, «%54»)
+        let «%56» = (f12, «%55»)
+        let «%57» = wBE(«%56»)
+        let (f13, k13) = «%57»
+        let «%58» = (14, 34)
+        let «%59» = (k13, «%58»)
+        let «%60» = (f13, «%59»)
+        let «%61» = cs(«%60»)
+        let (f14, «%62») = «%61»
+        let (k14, ic) = «%62»
+        let «%63» = (2, ic)
+        let «%64» = (24, «%63»)
+        let «%65» = (k14, «%64»)
+        let «%66» = (f14, «%65»)
+        let «%67» = wBE(«%66»)
+        let (f15, k15) = «%67»
+        let «%68» = (34, 0)
+        let «%69» = (k15, «%68»)
+        let «%70» = (f15, «%69»)
+        let «%71» = w8(«%70»)
+        let (f16, k16) = «%71»
+        let «%72» = (2, 0)
+        let «%73» = (36, «%72»)
+        let «%74» = (k16, «%73»)
+        let «%75» = (f16, «%74»)
+        let «%76» = wBE(«%75»)
+        let (f17, k17) = «%76»
+        let «%77» = (34, e)
+        let «%78» = (k17, «%77»)
+        let «%79» = (f17, «%78»)
+        let «%80» = cs(«%79»)
+        let (f18, «%81») = «%80»
+        let (k18, cc) = «%81»
+        let «%82» = (2, cc)
+        let «%83» = (36, «%82»)
+        let «%84» = (k18, «%83»)
+        let «%85» = (f18, «%84»)
+        let «%86» = wBE(«%85»)
+        let (f19, k19) = «%86»
+        let «%87» = (k19, 0)
+        let «%88» = vd(«%87»)
+        let «%89» = (f19, «%88»)
+        ret «%89»
+      else
+        let «%9» = (k3, 31)
+        let «%10» = vd(«%9»)
+        let «%11» = (f3, «%10»)
+        ret «%11»
+    else
+      let «%4» = (f2, v2)
+      ret «%4»
+  else
+    let «%2» = (f1, v)
+    ret «%2»
+
+def icmpIsReply(a : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int * Int) : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int =
+  let (f, «%0») = a
+  let (id, seq) = «%0»
+  let «%1» = (f, 1)
+  let «%2» = ipCheck(«%1»)
+  let (f1, v) = «%2»
+  if v = 0 then
+    let «%3» = icmpEnd(f1)
+    let (f2, «%4») = «%3»
+    let (v2, e) = «%4»
+    if v2 = 0 then
+      let «%5» = (34, 2)
+      let «%6» = (1, «%5»)
+      let «%7» = (f2, «%6»)
+      let «%8» = rBE(«%7»)
+      let (f3, «%9») = «%8»
+      let (k3, tc) = «%9»
+      if tc = 0 then
+        let «%10» = (38, 4)
+        let «%11» = (k3, «%10»)
+        let «%12» = (f3, «%11»)
+        let «%13» = rBE(«%12»)
+        let (f4, «%14») = «%13»
+        let (k4, is) = «%14»
+        let «%15» = bits shl id 16
+        let «%16» = bits or «%15» seq
+        if is = «%16» then
+          let «%17» = (k4, 0)
+          let «%18» = vd(«%17»)
+          let «%19» = (f4, «%18»)
+          ret «%19»
+        else
+          let «%17» = (k4, 34)
+          let «%18» = vd(«%17»)
+          let «%19» = (f4, «%18»)
+          ret «%19»
+      else
+        let «%10» = (k3, 33)
+        let «%11» = vd(«%10»)
+        let «%12» = (f3, «%11»)
+        ret «%12»
+    else
+      let «%5» = (f2, v2)
+      ret «%5»
+  else
+    let «%3» = (f1, v)
+    ret «%3»
+
+def rgInitD{n}(a : {Loc pub Array[4*n + 4] U64 | ini >= 4*n + 4} * Int[n + 1] * Int * Int * Int * Int) : Unit =
+  let (d, «%0») = a
+  let (sv, «%1») = «%0»
+  let (k0, «%2») = «%1»
+  let (addr, «%3») = «%2»
+  let (blen, fl) = «%3»
+  let k = nameI k0
+  iflt k < sv as e then
+    let e2 = e + e
+    let e4 = e2 + e2
+    let p0 = d[e4]
+    let «%4» = cvt U64 addr
+    let «%5» = store p0 «%4»
+    let j1 = e4 + 1
+    let p1 = d[j1]
+    let «%6» = cvt U64 blen
+    let «%7» = store p1 «%6»
+    let j2 = e4 + 2
+    let p2 = d[j2]
+    let «%8» = cvt U64 fl
+    let «%9» = store p2 «%8»
+    let j3 = e4 + 3
+    let p3 = d[j3]
+    let «%10» = cvt U64 0
+    let «%11» = store p3 «%10»
+    let «%12» = k0 + 1
+    let «%13» = addr + blen
+    let «%14» = (blen, fl)
+    let «%15» = («%13», «%14»)
+    let «%16» = («%12», «%15»)
+    let «%17» = (sv, «%16»)
+    let «%18» = (d, «%17»)
+    tail rgInitD{n}(«%18»)
+  else
+    ret ()
+
+def rgMake(a : Int * Int * Int * Int * Int * Int) : Ptr own (exists a. {Loc pub Array[4*a + 4] U64 | ini >= 4*a + 4} * {Loc pub Array[a + 4] U16 | ini >= a + 4} * {Loc pub Array[4*a + 7] U16 | ini >= 4*a + 7} * {Loc pub Array[a + 4] Int | ini >= a + 4} * Int[a + 1]) * Int =
+  let (m, «%0») = a
+  let (i0, «%1») = «%0»
+  let (base, «%2») = «%1»
+  let (blen, «%3») = «%2»
+  let (fl, ok) = «%3»
+  let n = nameI m
+  let sv = n + 1
+  let s2 = sv + sv
+  let s4 = s2 + s2
+  let d0 = newBuf[U64] s4
+  let d = publish d0
+  let al = n + 4
+  let av0 = newBuf[U16] al
+  let av = publish av0
+  let ul = s4 + 3
+  let us0 = newBuf[U16] ul
+  let us = publish us0
+  let sh0 = newBuf[Int] al
+  let sh = publish sh0
+  let pf = av[0]
+  let «%4» = cvt U16 1
+  let «%5» = store pf «%4»
+  let pa = av[1]
+  let «%6» = cvt U16 i0
+  let «%7» = store pa «%6»
+  let pu = us[1]
+  let «%8» = cvt U16 i0
+  let «%9» = store pu «%8»
+  let q0 = sh[0]
+  let «%10» = store q0 i0
+  let q1 = sh[1]
+  let «%11» = store q1 i0
+  let q2 = sh[2]
+  let «%12» = store q2 0
+  let «%13» = (blen, fl)
+  let «%14» = (base, «%13»)
+  let «%15» = (0, «%14»)
+  let «%16» = (sv, «%15»)
+  let «%17» = (d, «%16»)
+  let «%18» = rgInitD{n}(«%17»)
+  let «%19» = (sh, sv)
+  let «%20» = (us, «%19»)
+  let «%21» = (av, «%20»)
+  let «%22» = (d, «%21»)
+  let r = pack «%22» at n : exists a. {Loc pub Array[4*a + 4] U64 | ini >= 4*a + 4} * {Loc pub Array[a + 4] U16 | ini >= a + 4} * {Loc pub Array[4*a + 7] U16 | ini >= 4*a + 7} * {Loc pub Array[a + 4] Int | ini >= a + 4} * Int[a + 1]
+  let c = new[exists a. {Loc pub Array[4*a + 4] U64 | ini >= 4*a + 4} * {Loc pub Array[a + 4] U16 | ini >= a + 4} * {Loc pub Array[4*a + 7] U16 | ini >= 4*a + 7} * {Loc pub Array[a + 4] Int | ini >= a + 4} * Int[a + 1]] r
+  let «%23» = (c, ok)
+  ret «%23»
+
+def ringNew(a : Int * Int * Int * Int * Int) : Ptr own (exists a. {Loc pub Array[4*a + 4] U64 | ini >= 4*a + 4} * {Loc pub Array[a + 4] U16 | ini >= a + 4} * {Loc pub Array[4*a + 7] U16 | ini >= 4*a + 7} * {Loc pub Array[a + 4] Int | ini >= a + 4} * Int[a + 1]) * Int =
+  let (s0, «%0») = a
+  let (i0, «%1») = «%0»
+  let (base, «%2») = «%1»
+  let (blen, fl) = «%2»
+  let «%3» = bits wsub s0 1
+  let «%4» = («%3», 32768)
+  let «%5» = below(«%4»)
+  let «%6» = (i0, 65536)
+  let «%7» = below(«%6»)
+  let ok1 = bits and «%5» «%7»
+  let «%8» = (base, 281474976710656)
+  let «%9» = below(«%8»)
+  let «%10» = (blen, 4294967296)
+  let «%11» = below(«%10»)
+  let ok2 = bits and «%9» «%11»
+  let «%12» = bits and ok1 ok2
+  let «%13» = (fl, 65536)
+  let «%14» = below(«%13»)
+  let ok = bits and «%12» «%14»
+  if ok = 1 then
+    let «%15» = bits wsub s0 1
+    let «%16» = (fl, 1)
+    let «%17» = (blen, «%16»)
+    let «%18» = (base, «%17»)
+    let «%19» = (i0, «%18»)
+    let «%20» = («%15», «%19»)
+    tail rgMake(«%20»)
+  else
+    let «%15» = (0, 0)
+    let «%16» = (0, «%15»)
+    let «%17» = (0, «%16»)
+    let «%18» = (0, «%17»)
+    let «%19» = (0, «%18»)
+    tail rgMake(«%19»)
+
+def ringSize(r : exists a. {Loc pub Array[4*a + 4] U64 | ini >= 4*a + 4} * {Loc pub Array[a + 4] U16 | ini >= a + 4} * {Loc pub Array[4*a + 7] U16 | ini >= 4*a + 7} * {Loc pub Array[a + 4] Int | ini >= a + 4} * Int[a + 1]) : Int =
+  let <n, t> = unpack r
+  let (d, «%0») = t
+  let (av, «%1») = «%0»
+  let (us, «%2») = «%1»
+  let (sh, sv) = «%2»
+  ret sv
+
+def ringState(r : exists a. {Loc pub Array[4*a + 4] U64 | ini >= 4*a + 4} * {Loc pub Array[a + 4] U16 | ini >= a + 4} * {Loc pub Array[4*a + 7] U16 | ini >= 4*a + 7} * {Loc pub Array[a + 4] Int | ini >= a + 4} * Int[a + 1]) : Int * Int * Int =
+  let <n, t> = unpack r
+  let (d, «%0») = t
+  let (av, «%1») = «%0»
+  let (us, «%2») = «%1»
+  let (sh, sv) = «%2»
+  let p0 = sh[0]
+  let p1 = sh[1]
+  let p2 = sh[2]
+  let «%3» = load p0
+  let «%4» = load p1
+  let «%5» = load p2
+  let «%6» = («%4», «%5»)
+  let «%7» = («%3», «%6»)
+  ret «%7»
+
+def rgPub{n}(a : ({Loc pub Array[4*n + 4] U64 | ini >= 4*n + 4} * {Loc pub Array[n + 4] U16 | ini >= n + 4} * {Loc pub Array[4*n + 7] U16 | ini >= 4*n + 7} * {Loc pub Array[n + 4] Int | ini >= n + 4} * Int[n + 1]) * Int) : Int =
+  let (t, id) = a
+  let (d, «%0») = t
+  let (av, «%1») = «%0»
+  let (us, «%2») = «%1»
+  let (sh, sv) = «%2»
+  let p0 = sh[0]
+  let ai = load p0
+  let k = ai mod sv
+  let j = 2 + k
+  let pr = av[j]
+  let «%3» = cvt U16 id
+  let «%4» = store pr «%3»
+  let «%5» = ai + 1
+  let a1 = bits and «%5» 65535
+  let pi = av[1]
+  let «%6» = cvt U16 a1
+  let «%7» = store rel pi «%6»
+  let «%8» = store p0 a1
+  let p2 = sh[2]
+  let o = load p2
+  let «%9» = o + 1
+  let «%10» = store p2 «%9»
+  ret 0
+
+def ringPost(a : (exists a. {Loc pub Array[4*a + 4] U64 | ini >= 4*a + 4} * {Loc pub Array[a + 4] U16 | ini >= a + 4} * {Loc pub Array[4*a + 7] U16 | ini >= 4*a + 7} * {Loc pub Array[a + 4] Int | ini >= a + 4} * Int[a + 1]) * Int * Int) : Int =
+  let (r, «%0») = a
+  let (id, len) = «%0»
+  let <n, t> = unpack r
+  let (d, «%1») = t
+  let (av, «%2») = «%1»
+  let (us, «%3») = «%2»
+  let (sh, sv) = «%3»
+  let «%4» = (len, 4294967296)
+  let «%5» = below(«%4»)
+  if «%5» = 1 then
+    let «%6» = (id, 4294967296)
+    let «%7» = below(«%6»)
+    if «%7» = 1 then
+      let idn = nameI id
+      iflt idn < sv as e then
+        let j = e + 3
+        let pb = sh[j]
+        let b = load pb
+        if b = 0 then
+          let e2 = e + e
+          let e4 = e2 + e2
+          let j1 = e4 + 1
+          let pl = d[j1]
+          let «%8» = cvt U64 len
+          let «%9» = store pl «%8»
+          let «%10» = len + 1
+          let «%11» = store pb «%10»
+          let «%12» = (t, id)
+          tail rgPub{n}(«%12»)
+        else
+          ret 2
+      else
+        ret 1
+    else
+      ret 1
+  else
+    ret 3
+
+def rgTake{n}(a : ({Loc pub Array[4*n + 4] U64 | ini >= 4*n + 4} * {Loc pub Array[n + 4] U16 | ini >= n + 4} * {Loc pub Array[4*n + 7] U16 | ini >= 4*n + 7} * {Loc pub Array[n + 4] Int | ini >= n + 4} * Int[n + 1]) * Int * Int * Int * Int) : Int * Int * Int =
+  let (t, «%0») = a
+  let (last, «%1») = «%0»
+  let (out, «%2») = «%1»
+  let (id, len) = «%2»
+  let (d, «%3») = t
+  let (av, «%4») = «%3»
+  let (us, «%5») = «%4»
+  let (sh, sv) = «%5»
+  let idn = nameI id
+  iflt idn < sv as e then
+    let j = e + 3
+    let pb = sh[j]
+    let b = load pb
+    if b = 0 then
+      let «%6» = (id, len)
+      let «%7» = (4, «%6»)
+      ret «%7»
+    else
+      let «%6» = (len, b)
+      let «%7» = below(«%6»)
+      if «%7» = 1 then
+        let «%8» = store pb 0
+        let p1 = sh[1]
+        let «%9» = last + 1
+        let «%10» = bits and «%9» 65535
+        let «%11» = store p1 «%10»
+        let p2 = sh[2]
+        let «%12» = bits wsub out 1
+        let «%13» = store p2 «%12»
+        let «%14» = (id, len)
+        let «%15» = (0, «%14»)
+        ret «%15»
+      else
+        let «%8» = (id, len)
+        let «%9» = (5, «%8»)
+        ret «%9»
+  else
+    let «%6» = (id, len)
+    let «%7» = (3, «%6»)
+    ret «%7»
+
+def ringReap(r : exists a. {Loc pub Array[4*a + 4] U64 | ini >= 4*a + 4} * {Loc pub Array[a + 4] U16 | ini >= a + 4} * {Loc pub Array[4*a + 7] U16 | ini >= 4*a + 7} * {Loc pub Array[a + 4] Int | ini >= a + 4} * Int[a + 1]) : Int * Int * Int =
+  let <n, t> = unpack r
+  let (d, «%0») = t
+  let (av, «%1») = «%0»
+  let (us, «%2») = «%1»
+  let (sh, sv) = «%2»
+  let pu = us[1]
+  let «%3» = load acq pu
+  let u = toInt «%3»
+  let p1 = sh[1]
+  let last = load p1
+  if u = last then
+    let «%4» = (0, 0)
+    let «%5» = (1, «%4»)
+    ret «%5»
+  else
+    let «%4» = bits wsub u last
+    let m = bits and «%4» 65535
+    let p2 = sh[2]
+    let out = load p2
+    let «%5» = (out, m)
+    let «%6» = below(«%5»)
+    if «%6» = 1 then
+      let «%7» = (m, 0)
+      let «%8» = (2, «%7»)
+      ret «%8»
+    else
+      let k = last mod sv
+      let k2 = k + k
+      let k4 = k2 + k2
+      let j0 = k4 + 2
+      let c0 = us[j0]
+      let j1 = k4 + 3
+      let c1 = us[j1]
+      let j2 = k4 + 4
+      let c2 = us[j2]
+      let j3 = k4 + 5
+      let c3 = us[j3]
+      let «%7» = load c0
+      let il = toInt «%7»
+      let «%8» = load c1
+      let ih = toInt «%8»
+      let «%9» = load c2
+      let ll = toInt «%9»
+      let «%10» = load c3
+      let lh = toInt «%10»
+      let «%11» = bits shl ih 16
+      let «%12» = bits or il «%11»
+      let «%13» = bits shl lh 16
+      let «%14» = bits or ll «%13»
+      let «%15» = («%12», «%14»)
+      let «%16» = (out, «%15»)
+      let «%17» = (last, «%16»)
+      let «%18» = (t, «%17»)
+      tail rgTake{n}(«%18»)
+
+def ringPoll(a : (exists a. {Loc pub Array[4*a + 4] U64 | ini >= 4*a + 4} * {Loc pub Array[a + 4] U16 | ini >= a + 4} * {Loc pub Array[4*a + 7] U16 | ini >= 4*a + 7} * {Loc pub Array[a + 4] Int | ini >= a + 4} * Int[a + 1]) * Int) : Int * Int * Int =
+  let (r, bound) = a
+  let «%0» = ringReap(r)
+  let (st, «%1») = «%0»
+  let (id, len) = «%1»
+  if st = 1 then
+    if bound = 0 then
+      let «%2» = (0, 0)
+      let «%3» = (6, «%2»)
+      ret «%3»
+    else
+      let «%2» = bits wsub bound 1
+      let «%3» = (r, «%2»)
+      tail ringPoll(«%3»)
+  else
+    let «%2» = (id, len)
+    let «%3» = (st, «%2»)
+    ret «%3»
+
+def print{m}(a : ({Loc own Array[m] LanesU8 | ini >= m} * Int[m]) * Int) : Unit =
+  ret ()
+
+def newOut(cap : Int) : exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int =
+  let «%0» = cap + 7
+  let «%1» = bits shr «%0» 3
+  let w = nameI «%1»
+  let b = newBuf[LanesU8] w
+  let «%2» = (b, w)
+  let «%3» = («%2», 0)
+  let «%4» = pack «%3» at w : exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int
+  ret «%4»
+
+def oPut(a : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int * Int) : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int =
+  let (o, «%0») = a
+  let (ok, c) = «%0»
+  let <n, s> = unpack o
+  let («%1», len) = s
+  let (b, nv) = «%1»
+  let «%2» = bits shr len 3
+  let wi = nameI «%2»
+  iflt wi < nv as i then
+    let «%3» = load b[i]
+    let «%4» = cvt U8 c
+    let «%5» = setLane «%3» len «%4»
+    let «%6» = xchg b[i] «%5»
+    let «%7» = (b, nv)
+    let «%8» = len + 1
+    let «%9» = («%7», «%8»)
+    let «%10» = pack «%9» at n : exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int
+    let «%11» = («%10», ok)
+    ret «%11»
+  else
+    let «%3» = (b, nv)
+    let «%4» = («%3», len)
+    let «%5» = pack «%4» at n : exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int
+    let «%6» = («%5», 0)
+    ret «%6»
+
+def hexd(d : Int) : Int =
+  let «%0» = (d, 10)
+  let «%1» = below(«%0»)
+  if «%1» = 1 then
+    let «%2» = d + 48
+    ret «%2»
+  else
+    let «%2» = d + 87
+    ret «%2»
+
+def oHex8(a : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int * Int) : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int =
+  let (o, «%0») = a
+  let (ok, v) = «%0»
+  let «%1» = bits shr v 4
+  let «%2» = bits and «%1» 15
+  let «%3» = hexd(«%2»)
+  let «%4» = (ok, «%3»)
+  let «%5» = (o, «%4»)
+  let «%6» = oPut(«%5»)
+  let (o1, k1) = «%6»
+  let «%7» = bits and v 15
+  let «%8» = hexd(«%7»)
+  let «%9» = (k1, «%8»)
+  let «%10» = (o1, «%9»)
+  tail oPut(«%10»)
+
+def oHexBE(a : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int * Int * Int) : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int =
+  let (o, «%0») = a
+  let (ok, «%1») = «%0»
+  let (v, n0) = «%1»
+  let n = nameI n0
+  if n = 0 then
+    let «%2» = (o, ok)
+    ret «%2»
+  else
+    let m = n - 1
+    let «%2» = bits shl m 3
+    let «%3» = bits shr v «%2»
+    let «%4» = (ok, «%3»)
+    let «%5» = (o, «%4»)
+    let «%6» = oHex8(«%5»)
+    let (o1, k1) = «%6»
+    let «%7» = (v, m)
+    let «%8» = (k1, «%7»)
+    let «%9» = (o1, «%8»)
+    tail oHexBE(«%9»)
+
+def flush(o : exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) : Unit =
+  let <q, sl> = unpack o
+  let «%0» = print{q}(sl)
+  ret ()
+
+def pErr(u : Unit) : Unit =
+  let «%0» = newOut(2)
+  let «%1» = (1, 33)
+  let «%2» = («%0», «%1»)
+  let «%3» = oPut(«%2»)
+  let (o1, k1) = «%3»
+  let «%4» = (k1, 10)
+  let «%5» = (o1, «%4»)
+  let «%6» = oPut(«%5»)
+  let (o2, k2) = «%6»
+  tail flush(o2)
+
+def flushK(a : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int) : Unit =
+  let (o, ok) = a
+  let «%0» = flush(o)
+  if ok = 1 then
+    ret ()
+  else
+    tail pErr(())
+
+def pVal(a : Int * Int) : Unit =
+  let (v, n) = a
+  let «%0» = newOut(32)
+  let «%1» = (v, n)
+  let «%2» = (1, «%1»)
+  let «%3» = («%0», «%2»)
+  let «%4» = oHexBE(«%3»)
+  let (o, k) = «%4»
+  let «%5» = (k, 10)
+  let «%6» = (o, «%5»)
+  let «%7» = oPut(«%6»)
+  let (o1, k1) = «%7»
+  let «%8» = (o1, k1)
+  tail flushK(«%8»)
+
+def pRes(a : Int * Int * Int) : Unit =
+  let (ok, «%0») = a
+  let (v, n) = «%0»
+  let «%1» = newOut(32)
+  let «%2» = (1, ok)
+  let «%3» = («%1», «%2»)
+  let «%4» = oHex8(«%3»)
+  let (o, k) = «%4»
+  let «%5» = (v, n)
+  let «%6» = (k, «%5»)
+  let «%7» = (o, «%6»)
+  let «%8» = oHexBE(«%7»)
+  let (o1, k1) = «%8»
+  let «%9» = (k1, 10)
+  let «%10» = (o1, «%9»)
+  let «%11» = oPut(«%10»)
+  let (o2, k2) = «%11»
+  let «%12» = (o2, k2)
+  tail flushK(«%12»)
+
+def oBytes(a : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int * (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int * Int) : exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int =
+  let (o, «%0») = a
+  let (ok, «%1») = «%0»
+  let (f, «%2») = «%1»
+  let (k, e) = «%2»
+  if k = e then
+    let «%3» = (ok, 10)
+    let «%4» = (o, «%3»)
+    let «%5» = oPut(«%4»)
+    let (o1, k1) = «%5»
+    let «%6» = (o1, k1)
+    let «%7» = flushK(«%6»)
+    ret f
+  else
+    let «%3» = (f, k)
+    let «%4» = rd8(«%3»)
+    let (f1, «%5») = «%4»
+    let (r, x) = «%5»
+    let «%6» = bits and ok r
+    let «%7» = («%6», x)
+    let «%8» = (o, «%7»)
+    let «%9» = oHex8(«%8»)
+    let (o1, k1) = «%9»
+    let «%10» = k + 1
+    let «%11» = («%10», e)
+    let «%12» = (f1, «%11»)
+    let «%13» = (k1, «%12»)
+    let «%14» = (o1, «%13»)
+    tail oBytes(«%14»)
+
+def pFrm(f : exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) : exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int =
+  let «%0» = flen(f)
+  let (f1, len) = «%0»
+  let «%1» = bits shl len 1
+  let «%2» = «%1» + 1
+  let «%3» = newOut(«%2»)
+  let «%4» = (0, len)
+  let «%5» = (f1, «%4»)
+  let «%6» = (1, «%5»)
+  let «%7» = («%3», «%6»)
+  tail oBytes(«%7»)
+
+def poke(a : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int * Int) : exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int =
+  let (f, «%0») = a
+  let (k, v) = «%0»
+  let «%1» = (k, v)
+  let «%2» = (f, «%1»)
+  let «%3» = wr8(«%2»)
+  let (f1, ok) = «%3»
+  if ok = 1 then
+    ret f1
+  else
+    let «%4» = pErr(())
+    ret f1
+
+def pokeBE(a : (exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int) * Int * Int * Int) : exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int =
+  let (f, «%0») = a
+  let (off, «%1») = «%0»
+  let (n, v) = «%1»
+  let «%2» = (n, v)
+  let «%3» = (off, «%2»)
+  let «%4» = (f, «%3»)
+  let «%5» = wrBE(«%4»)
+  let (f1, ok) = «%5»
+  if ok = 1 then
+    ret f1
+  else
+    let «%6» = pErr(())
+    ret f1
+
+def badFrm(a : Int * Int) : exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int =
+  let (w0, len) = a
+  let w = nameI w0
+  let b = newBuf[LanesU8] w
+  let «%0» = (b, w)
+  let «%1» = («%0», len)
+  let «%2» = pack «%1» at w : exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int
+  ret «%2»
+
+def devAvail(a : (exists a. {Loc pub Array[4*a + 4] U64 | ini >= 4*a + 4} * {Loc pub Array[a + 4] U16 | ini >= a + 4} * {Loc pub Array[4*a + 7] U16 | ini >= 4*a + 7} * {Loc pub Array[a + 4] Int | ini >= a + 4} * Int[a + 1]) * Int) : Int * Int =
+  let (r, dl) = a
+  let <n, t> = unpack r
+  let (d, «%0») = t
+  let (av, «%1») = «%0»
+  let (us, «%2») = «%1»
+  let (sh, sv) = «%2»
+  let pa = av[1]
+  let «%3» = load acq pa
+  let ai = toInt «%3»
+  if ai = dl then
+    let «%4» = (1, 0)
+    ret «%4»
+  else
+    let k = dl mod sv
+    let j = 2 + k
+    let p = av[j]
+    let «%4» = load p
+    let «%5» = toInt «%4»
+    let «%6» = (0, «%5»)
+    ret «%6»
+
+def devDesc(a : (exists a. {Loc pub Array[4*a + 4] U64 | ini >= 4*a + 4} * {Loc pub Array[a + 4] U16 | ini >= a + 4} * {Loc pub Array[4*a + 7] U16 | ini >= 4*a + 7} * {Loc pub Array[a + 4] Int | ini >= a + 4} * Int[a + 1]) * Int) : Int * Int * Int * Int =
+  let (r, id) = a
+  let <n, t> = unpack r
+  let (d, «%0») = t
+  let (av, «%1») = «%0»
+  let (us, «%2») = «%1»
+  let (sh, sv) = «%2»
+  let idn = nameI id
+  iflt idn < sv as e then
+    let e2 = e + e
+    let e4 = e2 + e2
+    let p0 = d[e4]
+    let j1 = e4 + 1
+    let p1 = d[j1]
+    let j2 = e4 + 2
+    let p2 = d[j2]
+    let «%3» = load p0
+    let «%4» = toInt «%3»
+    let «%5» = load p1
+    let «%6» = toInt «%5»
+    let «%7» = load p2
+    let «%8» = toInt «%7»
+    let «%9» = («%6», «%8»)
+    let «%10» = («%4», «%9»)
+    let «%11» = (1, «%10»)
+    ret «%11»
+  else
+    let «%3» = (0, 0)
+    let «%4» = (0, «%3»)
+    let «%5» = (0, «%4»)
+    ret «%5»
+
+def devElem(a : (exists a. {Loc pub Array[4*a + 4] U64 | ini >= 4*a + 4} * {Loc pub Array[a + 4] U16 | ini >= a + 4} * {Loc pub Array[4*a + 7] U16 | ini >= 4*a + 7} * {Loc pub Array[a + 4] Int | ini >= a + 4} * Int[a + 1]) * Int * Int * Int) : Unit =
+  let (r, «%0») = a
+  let (ul, «%1») = «%0»
+  let (id, len) = «%1»
+  let <n, t> = unpack r
+  let (d, «%2») = t
+  let (av, «%3») = «%2»
+  let (us, «%4») = «%3»
+  let (sh, sv) = «%4»
+  let k = ul mod sv
+  let k2 = k + k
+  let k4 = k2 + k2
+  let j0 = k4 + 2
+  let c0 = us[j0]
+  let «%5» = bits and id 65535
+  let «%6» = cvt U16 «%5»
+  let «%7» = store c0 «%6»
+  let j1 = k4 + 3
+  let c1 = us[j1]
+  let «%8» = bits shr id 16
+  let «%9» = cvt U16 «%8»
+  let «%10» = store c1 «%9»
+  let j2 = k4 + 4
+  let c2 = us[j2]
+  let «%11» = bits and len 65535
+  let «%12» = cvt U16 «%11»
+  let «%13» = store c2 «%12»
+  let j3 = k4 + 5
+  let c3 = us[j3]
+  let «%14» = bits shr len 16
+  let «%15» = cvt U16 «%14»
+  let «%16» = store c3 «%15»
+  ret ()
+
+def devIdx(a : (exists a. {Loc pub Array[4*a + 4] U64 | ini >= 4*a + 4} * {Loc pub Array[a + 4] U16 | ini >= a + 4} * {Loc pub Array[4*a + 7] U16 | ini >= 4*a + 7} * {Loc pub Array[a + 4] Int | ini >= a + 4} * Int[a + 1]) * Int) : Unit =
+  let (r, v) = a
+  let <n, t> = unpack r
+  let (d, «%0») = t
+  let (av, «%1») = «%0»
+  let (us, «%2») = «%1»
+  let (sh, sv) = «%2»
+  let pu = us[1]
+  let «%3» = cvt U16 v
+  let «%4» = store rel pu «%3»
+  ret ()
+
+def devUsed(a : (exists a. {Loc pub Array[4*a + 4] U64 | ini >= 4*a + 4} * {Loc pub Array[a + 4] U16 | ini >= a + 4} * {Loc pub Array[4*a + 7] U16 | ini >= 4*a + 7} * {Loc pub Array[a + 4] Int | ini >= a + 4} * Int[a + 1]) * Int * Int * Int) : Unit =
+  let (r, «%0») = a
+  let (ul, «%1») = «%0»
+  let (id, len) = «%1»
+  let «%2» = (id, len)
+  let «%3» = (ul, «%2»)
+  let «%4» = (r, «%3»)
+  let «%5» = devElem(«%4»)
+  let «%6» = ul + 1
+  let «%7» = bits and «%6» 65535
+  let «%8» = (r, «%7»)
+  tail devIdx(«%8»)
+
+def pSVW(a : Int * Int * Int) : Unit =
+  let (st, «%0») = a
+  let (v, w) = «%0»
+  let «%1» = newOut(32)
+  let «%2» = (1, st)
+  let «%3» = («%1», «%2»)
+  let «%4» = oHex8(«%3»)
+  let (o, k) = «%4»
+  let «%5» = (v, 4)
+  let «%6» = (k, «%5»)
+  let «%7» = (o, «%6»)
+  let «%8» = oHexBE(«%7»)
+  let (o1, k1) = «%8»
+  let «%9» = (w, 4)
+  let «%10» = (k1, «%9»)
+  let «%11» = (o1, «%10»)
+  let «%12» = oHexBE(«%11»)
+  let (o2, k2) = «%12»
+  let «%13» = (k2, 10)
+  let «%14» = (o2, «%13»)
+  let «%15» = oPut(«%14»)
+  let (o3, k3) = «%15»
+  let «%16» = (o3, k3)
+  tail flushK(«%16»)
+
+def pState(r : exists a. {Loc pub Array[4*a + 4] U64 | ini >= 4*a + 4} * {Loc pub Array[a + 4] U16 | ini >= a + 4} * {Loc pub Array[4*a + 7] U16 | ini >= 4*a + 7} * {Loc pub Array[a + 4] Int | ini >= a + 4} * Int[a + 1]) : Unit =
+  let «%0» = ringState(r)
+  let (ai, «%1») = «%0»
+  let (la, out) = «%1»
+  let «%2» = newOut(32)
+  let «%3» = (ai, 2)
+  let «%4» = (1, «%3»)
+  let «%5» = («%2», «%4»)
+  let «%6» = oHexBE(«%5»)
+  let (o, k) = «%6»
+  let «%7» = (la, 2)
+  let «%8» = (k, «%7»)
+  let «%9» = (o, «%8»)
+  let «%10» = oHexBE(«%9»)
+  let (o1, k1) = «%10»
+  let «%11» = (out, 2)
+  let «%12» = (k1, «%11»)
+  let «%13» = (o1, «%12»)
+  let «%14» = oHexBE(«%13»)
+  let (o2, k2) = «%14»
+  let «%15» = (k2, 10)
+  let «%16» = (o2, «%15»)
+  let «%17» = oPut(«%16»)
+  let (o3, k3) = «%17»
+  let «%18» = (o3, k3)
+  tail flushK(«%18»)
+
+def pDesc(a : (exists a. {Loc pub Array[4*a + 4] U64 | ini >= 4*a + 4} * {Loc pub Array[a + 4] U16 | ini >= a + 4} * {Loc pub Array[4*a + 7] U16 | ini >= 4*a + 7} * {Loc pub Array[a + 4] Int | ini >= a + 4} * Int[a + 1]) * Int) : Unit =
+  let (r, id) = a
+  let «%0» = (r, id)
+  let «%1» = devDesc(«%0»)
+  let (ok, «%2») = «%1»
+  let (ad, «%3») = «%2»
+  let (len, fl) = «%3»
+  let «%4» = newOut(48)
+  let «%5» = (1, ok)
+  let «%6» = («%4», «%5»)
+  let «%7» = oHex8(«%6»)
+  let (o, k) = «%7»
+  let «%8» = (ad, 8)
+  let «%9» = (k, «%8»)
+  let «%10» = (o, «%9»)
+  let «%11» = oHexBE(«%10»)
+  let (o1, k1) = «%11»
+  let «%12» = (len, 4)
+  let «%13» = (k1, «%12»)
+  let «%14» = (o1, «%13»)
+  let «%15» = oHexBE(«%14»)
+  let (o2, k2) = «%15»
+  let «%16» = (fl, 2)
+  let «%17» = (k2, «%16»)
+  let «%18» = (o2, «%17»)
+  let «%19» = oHexBE(«%18»)
+  let (o3, k3) = «%19»
+  let «%20» = (k3, 10)
+  let «%21» = (o3, «%20»)
+  let «%22» = oPut(«%21»)
+  let (o4, k4) = «%22»
+  let «%23» = (o4, k4)
+  tail flushK(«%23»)

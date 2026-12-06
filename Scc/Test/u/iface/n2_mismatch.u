@@ -1,0 +1,9 @@
+-- A call that agrees with the interface's signature (Bad.i) but not with the
+-- block in Bad.u: the importer checks, the whole program does not; exit 1.
+import Bad
+
+def main(u : Unit) : Int =
+  let a = 41
+  let b = 0
+  let p = (a, b)
+  tail succ(p)

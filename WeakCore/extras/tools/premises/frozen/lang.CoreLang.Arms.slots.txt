@@ -1,0 +1,4 @@
+CoreLang.Arms : Type
+CoreLang.Arms.ptrs : CoreLang.Arms → Nat
+CoreLang.Arms.slots : CoreLang.Arms → Nat
+  := fun a => a.ptrs + 1

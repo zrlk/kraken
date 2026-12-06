@@ -132,7 +132,7 @@ theorem sb_not_both_init {m : Memory} {f0 f1 : Loc} {t0 t1 r0 r1 : Time} {w0 w1 
 `tw`, and its load of `l` read `v'` at `tr` with no write to `l` in
 `(tr, tw]`. -/
 structure SBFact (m : Memory) (tid : Nat) (f : Loc) (v : Val) (l : Loc) (v' : Val) (tw tr : Time) : Prop where
-  own : m.get? tw = some ⟨f, v, tid⟩
+  own : m.get? tw = some ⟨f, v, tid, none⟩
   read : m.read? l tr = some v'
   window : NoWriteIn m l tr tw
 
@@ -162,7 +162,7 @@ theorem SBFact.of_envRel {tid' : Nat} {pl : Plan} {σ : State I} {c : Config I} 
 the own message `f := v` at `tw` and `vrNew` is at least `tw` (after a full
 fence); the load's `LoadFacts` give the `SBFact` at its snapshot. -/
 theorem sbFact_of_load {A : Arch} {σ σ' : State I} {kl : LoadKind}
-    (hown : σ.snap.mem.get? tw = some ⟨f, v, tid⟩) (hvr : tw ≤ σ.vs.vrNew) (hl : LoadFacts A tid σ σ' kl l v') :
+    (hown : σ.snap.mem.get? tw = some ⟨f, v, tid, none⟩) (hvr : tw ≤ σ.vs.vrNew) (hl : LoadFacts A tid σ σ' kl l v') :
     ∃ tr, SBFact σ'.snap.mem tid f v l v' tw tr := by
   obtain ⟨hanc, -, -, tr, hread, -⟩ := hl
   have hb : σ.vs.vrNew ≤ readBound A σ.vs kl l := by
@@ -184,7 +184,7 @@ theorem sbFact_of_steps {A : Arch} {pl : Plan} {σ0 σ1 σ2 σ3 : State I} {k : 
     (hnt : A.storeKind k ≠ .nt) (hs : StoreFacts A tid pl σ0 σ1 k f v) (hfe : FenceFacts σ1 σ2 .sy)
     (hl : LoadFacts A tid σ2 σ3 kl l v') : ∃ tw tr, SBFact σ3.snap.mem tid f v l v' tw tr := by
   obtain ⟨c, tw, -, hsnap, -, hwv, -⟩ := hs
-  have hown : σ1.snap.mem.get? tw = some ⟨f, v, tid⟩ := WriteSnap.get?_new' hsnap
+  have hown : σ1.snap.mem.get? tw = some ⟨f, v, tid, none⟩ := WriteSnap.get?_new' hsnap
   have hsn : σ2.snap = σ1.snap := by rw [show σ2 = _ from hfe]
   rw [← hsn] at hown
   obtain ⟨tr, h⟩ := sbFact_of_load hown (Nat.le_trans (hwv.vwOld hnt) (vwOld_le_vrNew_of_fence hfe)) hl

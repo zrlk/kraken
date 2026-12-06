@@ -145,7 +145,15 @@ theorem rmw_ext {k : Promises.Knobs} {arch : Arch} {mem : Memory} {pairs : List 
 
 theorem evalOp_ext (g : G) (env : Env) (σs : List Ty) (s : St) (op : Op) :
     ∀ r ∈ evalOp g env σs s op, Ext s r.1 := by
-  cases op <;> simp only [evalOp]
+  cases op
+  case devNew =>
+    intro r hin
+    rcases evalOp_devNew hin with rfl | ⟨_, _, _, _, -, -, -, hx, rfl⟩ | ⟨_, _, _, -, -, -, rfl | rfl⟩
+    · exact Ext.rfl' s
+    · exact Ext.trans (alloc_ext hx) (fenceS_ext _ _)
+    · exact Ext.rfl' s
+    · exact Ext.trans (allocBuf_ext _ _ _ _) (fenceS_ext _ _)
+  all_goals simp only [evalOp]
   all_goals crush
   all_goals first
     | exact Ext.trans (projM_ext _ _ _ _ _ (by assumption)) (injM_ext _ _ _ _ _ _ (by assumption))
@@ -215,11 +223,20 @@ theorem promise_ext (c : Cfg) (i : Nat) (a : Address) (v : Val) (w : Ts) :
   · exact Promises.Sim.MemExt.refl _
   · exact Promises.Sim.MemExt.push _ _
 
+/-- (Dev) A havoc move extends memory. -/
+theorem havoc_ext {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} {i : Nat} (h : HavocStep k arch c i c') :
+    MemExt c.mem c'.mem := by
+  obtain ⟨th, th', -, -, -, -, -, -, -, hm⟩ := h.st
+  rcases hm with ⟨e1, -⟩ | ⟨pw, nw, b, ex, rel, th'', hs, -⟩
+  · rw [e1]; exact Promises.Sim.MemExt.refl _
+  · exact (Promises.Sim.stepStore_ext k arch _ _ _ _ _ _ hs).1
+
 theorem Step_ext {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg}
     (h : Step p k arch c c') : MemExt c.mem c'.mem := by
   cases h with
   | thread i hs _ => exact threadSteps_ext hs
   | prom i a v w _ _ _ => exact promise_ext c i a v w
+  | havoc i _ hs _ => exact havoc_ext hs
 
 /-! ## A2 Memory is constant on a class -/
 
@@ -905,7 +922,15 @@ theorem rmw_mono {k : Promises.Knobs} {arch : Arch} {mem : Memory} {pairs : List
 
 theorem evalOp_mono (g : G) (env : Env) (σs : List Ty) (s : St) (op : Op) :
     ∀ r ∈ evalOp g env σs s op, Mono s r.1 := by
-  cases op <;> simp only [evalOp]
+  cases op
+  case devNew =>
+    intro r hin
+    rcases evalOp_devNew hin with rfl | ⟨_, _, _, _, -, -, -, hx, rfl⟩ | ⟨_, _, _, -, -, -, rfl | rfl⟩
+    · exact Mono.refl' s
+    · exact Mono.trans (alloc_mono hx) (fenceS_mono _ _)
+    · exact Mono.refl' s
+    · exact Mono.trans (allocBuf_mono _ _ _ _) (fenceS_mono _ _)
+  all_goals simp only [evalOp]
   all_goals crushM
   all_goals first
     | exact Mono.trans (projM_mono _ _ _ _ _ (by assumption)) (injM_mono _ _ _ _ _ _ (by assumption))
@@ -1014,11 +1039,29 @@ theorem promise_coh (c : Cfg) (i : Nat) (a : Address) (v : Val) (w : Ts) (hc : C
         rw [hth] at hj; cases hj; exact Nat.le_refl _
       · simp only [e, ↓reduceIte] at hj2; rw [hj] at hj2; cases hj2; exact Nat.le_refl _
 
+/-- (Dev) A havoc move keeps coherence and does not lower a coherence view. -/
+theorem havoc_coh {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} {i : Nat} (h : HavocStep k arch c i c')
+    (hc : CfgCoh c) : CfgCoh c' ∧ CohLe c c' := by
+  have he := havoc_ext h
+  obtain ⟨th, th', hth, hth', -, hsz, hoth, -, -, hm⟩ := h.st
+  have hi : CohAt c'.mem th'.vs ∧ ∀ b, th.vs.coh b ≤ th'.vs.coh b := by
+    rcases hm with ⟨e1, e2, -⟩ | ⟨pw, nw, b, ex, rel, th'', hs, e2, -⟩
+    · rw [e1, e2]; exact ⟨hc _ _ hth, fun _ => Nat.le_refl _⟩
+    · rw [e2]; exact stepStore_coh hs (hc _ _ hth)
+  refine ⟨fun j t hj => ?_, hsz.symm, fun j t t2 hj hj2 b => ?_⟩
+  · by_cases e : j = i
+    · subst e; rw [hth'] at hj; cases hj; exact hi.1
+    · rw [hoth j e] at hj; exact CohAt.ext he (hc _ _ hj)
+  · by_cases e : j = i
+    · subst e; rw [hth] at hj; rw [hth'] at hj2; cases hj; cases hj2; exact hi.2 b
+    · rw [hoth j e, hj] at hj2; cases hj2; exact Nat.le_refl _
+
 theorem Step_coh {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg}
     (h : Step p k arch c c') (hc : CfgCoh c) : CfgCoh c' ∧ CohLe c c' := by
   cases h with
   | thread i hs _ => exact threadSteps_coh hs hc
   | prom i a v w _ _ _ => exact promise_coh c i a v w hc
+  | havoc i _ hs _ => exact havoc_coh hs hc
 
 theorem Reach_coh {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg}
     (h : Reach p k arch c c') (hc : CfgCoh c) : CfgCoh c' ∧ CohLe c c' := by

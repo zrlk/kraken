@@ -166,7 +166,7 @@ theorem allocA_closedWS {W : FragS isa} {inv1 : WeakMem.AllocLabel → Nat → N
     rintro s c fs ⟨⟨x, h⟩, hfs⟩
     cases x
     · obtain ⟨-, -, -, -, σ, -, -, l, ini, old, hv, -⟩ := h
-      obtain ⟨-, x, hx, -⟩ := hv
+      obtain ⟨-, x, hx, -⟩ := Scc.Sem.RefRep.exact_iff.mp hv
       simp only [Scc.Sem.wordAddr] at hx
       exact absurd hx (by rw [show hello1Λ.static _ = none from rfl]; exact nofun)
     · have h' : At exe endPc (aR (mR (mainR v L)))
@@ -212,7 +212,7 @@ and units agree, being the call node's registers. -/
 theorem qswap {ms : MemSide isa} {R0 : Region} {F0 : MachineData → Prop} {m0 : MachineData} {σC : AS}
     {g : MainG} {q : Call} {s : State} {c : Spike.Lib.Ctl}
     (hq : ∀ σ c, rdJ' g σ c → ∃ q1 : Call, q1.OK ms (_root_.Executable.labels exe).label ∧ q1.c0 = c ∧
-      q1.h = 257#64 ∧ q1.k = 2#64 ∧ q1.u ms = 3#64)
+      q1.h = 271#64 ∧ q1.k = 2#64 ∧ q1.u ms = 3#64)
     (hAt : At exe endPc (aR (mR R0)) (fun m => mF R0 F0 m0 σC m ∧ CallerCells (mR R0) (-48) (-160) 8 m ∧
       RdCtx ms (_root_.Executable.labels exe).label (mR R0)
         (mRdJ0 (mNC (_root_.Executable.labels exe).label R0 (rdJ' g)).J σC) q m)

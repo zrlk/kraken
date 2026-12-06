@@ -14,6 +14,8 @@ frame), converted by `H1StmtHF.toH` as `A64HelloHClWF` does.
 import Spike.Lib.A64HelloHClWF
 import Spike.Lib.A64HelloH2Inv
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloHClW
 
 open CoreLang CoreTerm
@@ -51,25 +53,25 @@ child's stack owned and `x1` its top at the clone are `X2H`'s (`own2_of`,
 `hClH_of`'s: the fragment's nodes and take site, the clone's pc, the levels'
 statements, the stacks not wrapping (`hbd`), main's state and call, the
 certificate, `HeldOk2`, main's source id and the buffer fact `hbuf`. -/
-theorem hClH_ofI (hN : NodesA Λ helloSrc μ rd G own ar (I3 ar L0 ls0 inv0 inv1 (inv2H W2 K ms2 L a endPc L0 ls0)) ab
+theorem hClH_ofI (hN : NodesA Λ helloSrc μ rd G own ar (I3 ar L0 ls0 inv0 inv1 (inv2H lbs W2 K ms2 L a endPc L0 ls0)) ab
       Cl)
-    (hT : TakeSiteS helloSrc μ (I3 ar L0 ls0 inv0 inv1 (inv2H W2 K ms2 L a endPc L0 ls0)))
+    (hT : TakeSiteS helloSrc μ (I3 ar L0 ls0 inv0 inv1 (inv2H lbs W2 K ms2 L a endPc L0 ls0)))
     (hCl : ∀ s, Cl s → pcOf s = clonePcH L)
     (h0 : H0StmtH W0 K L0 ms0 L Start inv0) (h1 : H1StmtHF W1 K ar L0 ms1 L Rd inv1 fr)
-    (h2 : H2StmtH W2 K ar L0 ms2 L endPc Box (inv2H W2 K ms2 L a endPc L0 ls0))
+    (h2 : H2StmtH lbs W2 K ar L0 ms2 L endPc Box (inv2H lbs W2 K ms2 L a endPc L0 ls0))
     (hbd : L.stacksA.toNat + 32768 < 2 ^ 64)
     {A : Arch} {x : Scc.Sem.Kernel.KState} {mem : Memory}
     {d : Spike.Lib.WakeA64.Cfg} {s : TermRun.Cfg} {th : Thread isaLSE2} {th0 : TermRun.TTh} {hd : Option (Nat × TermRun.Word)}
     {lbl : Lbl} {lsize : Lsize} (hth : d.1.threads = #[th]) (hs : s.ths = #[th0])
-    (hI : I3 ar L0 ls0 inv0 inv1 (inv2H W2 K ms2 L a endPc L0 ls0) lbl lsize th.st ⟨th0.term, th0.env, hd⟩ th0.stack)
+    (hI : I3 ar L0 ls0 inv0 inv1 (inv2H lbs W2 K ms2 L a endPc L0 ls0) lbl lsize th.st ⟨th0.term, th0.env, hd⟩ th0.stack)
     (hsys : abi.atSys th.st = true) {st tl : Nat}
     (hcall : Scc.Sem.Kernel.callOf abi th = some (.clone st tl))
     (hcert : Scc.Sem.CertOkC A (Scc.Sem.Kernel.certSem abi A μ x 0) 0 th mem)
     (hH : HeldOk2 L.Λ (r0Of L.lab) (r1Of L.lab) th.st d.2.held)
-    (htid : th0.tidLbl = some (mainTidLbl 2))
-    (hbuf : ∀ l ws lb, SpawnSrcH l ws ⟨th0.term, th0.env, hd⟩ →
+    (htid : th0.tidLbl = some (mainTidLbl lbs))
+    (hbuf : ∀ l ws lb, SpawnSrcH lbs l ws ⟨th0.term, th0.env, hd⟩ →
       ws.head? = some (TermRun.cst (.loc ⟨lb, 0⟩ 0)) → BufAtSpawn s lb) :
-    ClonePreH pfxM L.Λ (r0Of L.lab) (r1Of L.lab) (· = th.st) lbl d s :=
+    ClonePreH lbs pfxM L.Λ (r0Of L.lab) (r1Of L.lab) (· = th.st) lbl d s :=
   hClH_of hN hT hCl h0 h1.toH h2 hbd
     (fun _ _ _ _ _ _ _ _ _ hi hpc => own2_of hi hpc)
     (fun _ _ _ _ _ _ _ _ _ hi hpc => x1_2_of hi hpc)

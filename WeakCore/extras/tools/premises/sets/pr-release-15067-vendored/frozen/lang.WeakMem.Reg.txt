@@ -1,0 +1,2 @@
+WeakMem.Reg : Type
+  := Nat

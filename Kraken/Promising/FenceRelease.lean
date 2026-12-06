@@ -141,6 +141,10 @@ def EvTree.RelFulfilsF {σ : Type} (ts : Time) : Ctx → EvTree σ → Prop
     RelFulfilsF ts
       { c with views := { c.views with xclb := none }, succView := 0, log := c.log ++ [.xclFail l] } (ret false)
   | c, .fence k ret => RelFulfilsF ts (fenceStep c k) (ret ())
+  | c, .devRead k pr dl vals ret =>
+    ∃ x ∈ devSuccs A tid iv c (.rd k) pr dl vals, RelFulfilsF ts x.2 (ret x.1)
+  | c, .devWrite k pr dl wv ret =>
+    ∃ x ∈ devSuccs A tid iv c (.wr k) pr dl [wv], RelFulfilsF ts x.2 (ret ())
   | c, .rmw k noRet l op ret =>
     ∃ x ∈ readSuccs A iv (if A.rmwFence then fenceStep c .sy else c)
         (if noRet then .plain else (A.rmwKind k).loadKind) false l noRet,
@@ -164,6 +168,8 @@ theorem EvTree.RelFulfils.toF {ts : Time} {σ : Type} :
     · exact .inl ⟨c', hc', .inr (toF (ret true) _ h)⟩
     · exact .inr (toF (ret false) _ h)
   | .fence _ ret, _, h => toF (ret ()) _ h
+  | .devRead _ _ _ _ ret, _, ⟨x, hx, h⟩ => ⟨x, hx, toF (ret x.1) _ h⟩
+  | .devWrite _ _ _ _ ret, _, ⟨x, hx, h⟩ => ⟨x, hx, toF (ret ()) _ h⟩
   | .rmw _ _ _ _ ret, _, ⟨x, hx, h⟩ => by
     rcases h with h | ⟨new, hop, c', hc', ⟨hk, h⟩ | h⟩
     · exact ⟨x, hx, .inl (toF (ret x.2.1) _ h)⟩
@@ -200,6 +206,14 @@ theorem EvTree.RelFulfilsF.relPre_lt {ts : Time} {σ : Type} (tree : EvTree σ) 
     intro c hf h
     have hs := Ctx.Silent.fenceStep hf k
     exact Nat.lt_of_le_of_lt hs.relPre (ih () _ hs.fwd h)
+  | devRead k pr dl vals ret ih =>
+    intro c hf ⟨x, hx, h⟩
+    have hs := devSuccs_silent A tid iv hf hx
+    exact Nat.lt_of_le_of_lt hs.relPre (ih x.1 x.2 hs.fwd h)
+  | devWrite k pr dl wv ret ih =>
+    intro c hf ⟨x, hx, h⟩
+    have hs := devSuccs_silent A tid iv hf hx
+    exact Nat.lt_of_le_of_lt hs.relPre (ih () x.2 hs.fwd h)
   | rmw k noRet l op ret ih =>
     intro c hf ⟨x, hx, h⟩
     have h1 := Ctx.Silent.fenceOpt hf A.rmwFence .sy

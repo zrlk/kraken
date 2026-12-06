@@ -34,7 +34,9 @@ non-recursive calls between them, the integer `if` and the integer `-`:
   it is.
 
 Not in the fragment: tail calls, externs (output, `park`), allocation,
-memory operations, spawn, setup blocks, loops (a loop is a tail call). The
+memory operations, spawn, setup blocks, loops (a loop is a tail call), the
+comparison form `iflt` (scc lowers it, but no compiler theorem covers it: `body1`
+refuses it, so the other walkers here never meet it in an accepted program). The
 number of `let`s is bounded only per block (`blocksOk1`): the frames' sizes
 are a placement fact of the output (`Scc.Cert.PlaceOK.A64.fnCode1Ok`), not a
 count here.
@@ -67,6 +69,7 @@ def body1 (earlier : List String) (scope : List String) : Expr → Bool
   | .let_ x (.call g is a ts) e =>
       callee1 earlier g && is.isEmpty && ts.isEmpty && atom1 scope a && body1 earlier (x :: scope) e
   | .ifeq a b yes no => atom1 scope a && atom1 scope b && body1 earlier scope yes && body1 earlier scope no
+  | .iflt .. => false
   | .ret a => atom1 scope a
   | _ => false
 

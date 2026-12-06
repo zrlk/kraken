@@ -90,6 +90,7 @@ def bufWalk (T : List (String × List (Nat × Bool))) (nT : Nat) : KEnv → Nat 
   | ke, dep, .ifnull _ e₁ _ e₂ => oapp (bufWalk T nT ke dep e₁) (bufWalk T nT ke dep e₂)
   | ke, dep, .parity _ _ e₁ e₂ => oapp (bufWalk T nT ke dep e₁) (bufWalk T nT ke dep e₂)
   | ke, dep, .ifeq _ _ e₁ e₂ => oapp (bufWalk T nT ke dep e₁) (bufWalk T nT ke dep e₂)
+  | ke, dep, .iflt _ _ _ e₁ e₂ => oapp (bufWalk T nT ke dep e₁) (bufWalk T nT ke dep e₂)
   | ke, dep, .cas _ _ _ _ _ _ e₁ e₂ => oapp (bufWalk T nT ke dep e₁) (bufWalk T nT ke dep e₂)
   | ke, dep, .casp _ _ _ _ _ _ _ _ e₁ e₂ => oapp (bufWalk T nT ke dep e₁) (bufWalk T nT ke dep e₂)
   | _, _, .ret _ => some []

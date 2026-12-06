@@ -1,5 +1,6 @@
 import WeakCore.TermBoxT
 import WeakCore.TermSetTh
+import WeakCore.TermMain
 import WeakCore.TermSpawnRun
 /-! # TermBoxO — (E2) the ghost box keeps the spawn side conditions `OwnLive` and `ObsAll`. -/
 namespace TermBox

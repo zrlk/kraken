@@ -1,0 +1,3 @@
+Scc/Test/u/reject_bytes.u:4:24: U8 value 380 is out of range (0 to 255)
+4 |   let s = bytes [0x63, 0x17c]
+  |                        ^

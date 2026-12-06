@@ -74,6 +74,8 @@ import Spike.Lib.X64WakeSelfOK
 import Spike.Lib.X64WakeHandover
 import Spike.Lib.X64WakeWcSegM
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64WakeSpawnR
 
 open CoreLang CoreTerm
@@ -204,12 +206,14 @@ noncomputable abbrev DR : WSide (ιR hp i) :=
   X64WakeWorkerR.wakeDR hp i (tcbM (Ly)) (tcb2 (Ly)) (X64WakeAssemblyR.GhOKR (Ly)) (Ly).exe (X64WakeAssemblyR.endR hp i)
     (Ly).pfx
 
+variable (lbs) in
 /-- The relation at the layout (`X64WakeAssemblyR.QR` at `μ`, `M`). -/
 noncomputable abbrev QG (arch : WeakMem.Arch) (R1 : Cfg → TermRun.Cfg → Prop) (μ : Marks)
     (M : X64WakeM0.MSide (ιR hp i)) (r0 r1 : ιR hp i → Range) : WakeRel :=
-  X64WakeWorkerR.QIR hp i (tcbM (Ly)) (tcb2 (Ly)) (X64WakeAssemblyR.GhOKR (Ly)) (Ly).exe (X64WakeAssemblyR.endR hp i)
+  X64WakeWorkerR.QIR lbs hp i (tcbM (Ly)) (tcb2 (Ly)) (X64WakeAssemblyR.GhOKR (Ly)) (Ly).exe (X64WakeAssemblyR.endR hp i)
     (Ly).pfx arch R1 μ M r0 r1 Spike.Lib.X64.Flow.Worker.Wake.Pass.wakePassT
 
+variable (lbs) in
 /-- **The pre side's facts at main's clone** (the segment's end): the
 clone `ClonePre` at `X` (the clone's `syscall` with `%r8` the TCB of a `Q2`
 request `q`), `c`'s label `l`, the record `w` the clone's `recW` with
@@ -222,25 +226,25 @@ structure PreR (arch : WeakMem.Arch) (R1 : Cfg → TermRun.Cfg → Prop) (μ : M
     (lsize : WeakMem.AllocLabel → Nat) (ts : Nat → Option Nat) (j : Nat) (own₀ : List (Loc × Val))
     (T S : Nat) (l : WeakMem.AllocLabel) (pT : Loc) (w1 w2 : TermRun.Word) (Ty : Ty) (r0' : Range)
     (X : State → Prop) (q : TcbGG) : Prop where
-  clone : ClonePre (Ly).Λ r0' (r1Of (Ly).lab) X lbl d s
+  clone : ClonePre lbs (Ly).Λ r0' (r1Of (Ly).lab) X lbl d s
   hX : ∀ st, X st → st.exe = (Ly).exe ∧ st.endPc = X64WakeAssemblyR.endR hp i ∧ st.decls = {}
   hXq : ∀ st, X st → st.st.2 = cloneAt (Ly).exe ∧ st.st.1.regs.get64 .r8 = tcbOf (Ly).lab q
   hq : Q2 q
   hc : ∃ th0, s.ths = #[th0] ∧
     TermRun.evalAt th0.env (.var "c") = some (.ptr .pub .int, [TermRun.cst (.loc ⟨l, 0⟩ 0)])
   hw : w.1 = recW T S lbl lsize l pT w1
-  pre : SpawnPre (QG hp i arch R1 μ M r0 r1) (Ly).Λ (DR hp i) r0 r1 w d th stack s' s0 s1 lbl lsize ts j own₀
+  pre : SpawnPre lbs (QG lbs hp i arch R1 μ M r0 r1) (Ly).Λ (DR hp i) r0 r1 w d th stack s' s0 s1 lbl lsize ts j own₀
   hin : 0 < lsize l
   hS : 0 < S
   env1 : s1.env = [("a", Ty, [w1, w2])]
   hw1 : w1.val = .loc ⟨l, 0⟩ 0
-  hw2 : w2.val = mainTidW
+  hw2 : w2.val = mainTidW lbs
   stack0 : s0.stack = []
   σ0 : s0.σs = []
   term0 : MTerm s0.term
   env0 : EnvC (TermRun.cst (.loc ⟨l, 0⟩ 0)) s0.env
   prom0 : s0.promises = []
-  tid0 : s0.tidLbl = some (mainTidLbl 2)
+  tid0 : s0.tidLbl = some (mainTidLbl lbs)
   /-- `c`'s cell in the heap, main's id word main's TCB (the spawn's memory relation). -/
   hcm : (Ly).Λ.heap.contains (th.st.st.1.regs.get64 .r12).toNat ∧
     BitVec.ofNat 64 (th.st.st.1.regs.get64 .rbx).toNat = tcbM (Ly)
@@ -252,39 +256,42 @@ structure PreR (arch : WeakMem.Arch) (R1 : Cfg → TermRun.Cfg → Prop) (μ : M
   hsp : ∃ th0 ws, s.ths = #[th0] ∧
     s' = TermSpawnStep.spawnCfg s 0 th0 "t" X64WakeM0.mTail "worker" [] (.prod (.ptr .pub .int) .tid) ws
 
+variable (lbs) in
 /-- **The open premise of the pre-spawn segment's end**: at the clone of
 thread `tid`, `tid = 0`, a source run to the spawned configuration and
 `PreR`. -/
 def HPre (asm : Asm) (E : Entry) (arch : WeakMem.Arch) (R1 : Cfg → TermRun.Cfg → Prop) (μ : Marks)
     (M : X64WakeM0.MSide (ιR hp i)) (r0 r1 : ιR hp i → Range) : Prop :=
   ∀ tid d s th stack tls r,
-    SpawnPrem (QG hp i arch R1 μ M r0 r1) (Ly).Λ asm E tid d s th stack tls r →
+    SpawnPrem (QG lbs hp i arch R1 μ M r0 r1) (Ly).Λ asm E tid d s th stack tls r →
     tid = 0 ∧ ∃ s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q, (wakeS arch).Run s [] s' ∧
-      PreR hp i arch R1 μ M r0 r1 d th stack s s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q
+      PreR lbs hp i arch R1 μ M r0 r1 d th stack s s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q
 
+variable (lbs) in
 /-- **The open premise of main's facts past the clone**: `main_closed_ws`'s
 hypotheses, `MainWS`, at main's source thread's control `cP`. -/
 def HMainR (asm : Asm) (E : Entry) (arch : WeakMem.Arch) (R1 : Cfg → TermRun.Cfg → Prop) (μ : Marks)
     (M : X64WakeM0.MSide (ιR hp i)) (r0 r1 : ιR hp i → Range) : Prop :=
   ∀ d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q,
-    SpawnPrem (QG hp i arch R1 μ M r0 r1) (Ly).Λ asm E 0 d s th stack tls r →
+    SpawnPrem (QG lbs hp i arch R1 μ M r0 r1) (Ly).Λ asm E 0 d s th stack tls r →
     (wakeS arch).Run s [] s' →
-    PreR hp i arch R1 μ M r0 r1 d th stack s s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q →
+    PreR lbs hp i arch R1 μ M r0 r1 d th stack s s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q →
     ∃ (cP : Ctl) (R : Region) (F0 F : MachineData → Prop) (A fp ra tp : BitVec 64) (cw : TermRun.Word)
       (tyP : Ty), Ctl.of s0 = cP ∧
       MainWS (Ly).exe (X64WakeAssemblyR.endR hp i) (Ly).Λ lbl lsize (msM hp i (tcbM (Ly)) (tcb2 (Ly)) w.1) d
         (r1Of (Ly).lab) r cP R F0 F A fp ra tp cw tyP
 
+variable (lbs) in
 /-- **The open premise of the worker's view at the spawn**: its store view
 and ordering bound below the source memory's size. -/
 def HView (asm : Asm) (E : Entry) (arch : WeakMem.Arch) (R1 : Cfg → TermRun.Cfg → Prop) (μ : Marks)
     (M : X64WakeM0.MSide (ιR hp i)) (r0 r1 : ιR hp i → Range) : Prop :=
   ∀ d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q,
-    SpawnPrem (QG hp i arch R1 μ M r0 r1) (Ly).Λ asm E 0 d s th stack tls r →
+    SpawnPrem (QG lbs hp i arch R1 μ M r0 r1) (Ly).Λ asm E 0 d s th stack tls r →
     (wakeS arch).Run s [] s' →
-    PreR hp i arch R1 μ M r0 r1 d th stack s s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q →
-    ((QG hp i arch R1 μ M r0 r1).C w).mviewS s1 < ((QG hp i arch R1 μ M r0 r1).SR w).S ∧
-      ((QG hp i arch R1 μ M r0 r1).C w).obS s1 < ((QG hp i arch R1 μ M r0 r1).SR w).S
+    PreR lbs hp i arch R1 μ M r0 r1 d th stack s s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q →
+    ((QG lbs hp i arch R1 μ M r0 r1).C w).mviewS s1 < ((QG lbs hp i arch R1 μ M r0 r1).SR w).S ∧
+      ((QG lbs hp i arch R1 μ M r0 r1).C w).obS s1 < ((QG lbs hp i arch R1 μ M r0 r1).SR w).S
 
 /-- **`HView` at main's spawn** (A64's `WakeSpawnLt.hview_R` folded into
 its use at `PreR.hlt`): `SpawnViewLt.hview_of_spawnCfg` at the spawned
@@ -297,7 +304,7 @@ and `cS = ⟨l, 0⟩` (`PreR.hw`).
 separate `hview_R` at `X64WakeWorkerR.QIR` in `X64WakeSpawnLt` (which does
 not import the worker's relation). -/
 theorem hView {asm : Asm} {E : Entry} {arch : WeakMem.Arch} {R1 : Cfg → TermRun.Cfg → Prop} {μ : Marks}
-    {M : X64WakeM0.MSide (ιR hp i)} {r0 r1 : ιR hp i → Range} : HView hp i asm E arch R1 μ M r0 r1 := by
+    {M : X64WakeM0.MSide (ιR hp i)} {r0 r1 : ιR hp i → Range} : HView lbs hp i asm E arch R1 μ M r0 r1 := by
   intro d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q _ _ hR
   obtain ⟨th0, x, e, f, tys, ws, hs0, rfl, hv, hws⟩ := hR.hlt
   rw [hR.pre.SR]
@@ -325,21 +332,21 @@ theorem spawn_R {asm : Asm} {E : Entry} {arch : WeakMem.Arch} {R1 : Cfg → Term
       ⟨Spike.Lib.X64WakeGOf2.lim2A (Ly), 8⟩ = 0)
     (hwide : Scc.Cert.WideX64.ExeWide (Ly).exe)
     (hpass : ∀ w s c, (DR hp i).Wi w s c →
-      (((QG hp i arch R1 μ M r0 r1).C w).passT s ↔ (c.term = WorkerSrc.wkUnpark ∨ c.term = .ret .unit)))
+      (((QG lbs hp i arch R1 μ M r0 r1).C w).passT s ↔ (c.term = WorkerSrc.wkUnpark ∨ c.term = .ret .unit)))
     /- OPEN: the pre-spawn segment's end -/
-    (hpre : HPre hp i asm E arch R1 μ M r0 r1)
+    (hpre : HPre lbs hp i asm E arch R1 μ M r0 r1)
     /- OPEN: main's facts past the clone -/
-    (hMainR : HMainR hp i asm E arch R1 μ M r0 r1) :
-    ∀ tid d s th stack tls (r : BitVec 64), (QG hp i arch R1 μ M r0 r1).R1 d s →
+    (hMainR : HMainR lbs hp i asm E arch R1 μ M r0 r1) :
+    ∀ tid d s th stack tls (r : BitVec 64), (QG lbs hp i arch R1 μ M r0 r1).R1 d s →
       d.1.threads.size = d.2.slots.size → d.1.threads[tid]? = some th → abi.atSys th.st = true →
       d.2.runs tid = true → d.2.exited = none → callOf abi th = some (.clone stack tls) → 0 < r.toNat →
       r.toNat < pidMax →
       CertAfter abi Arch.tso ((target (kernel 2) E).marks asm (Ly).Λ) tid
         (afterClone abi d tid th stack tls r) →
       ∃ s', (wakeS arch).Run s [] s' ∧
-        (QG hp i arch R1 μ M r0 r1).Post (Ly).Λ (afterClone abi d tid th stack tls r) s' := by
+        (QG lbs hp i arch R1 μ M r0 r1).Post (Ly).Λ (afterClone abi d tid th stack tls r) s' := by
   intro tid d s th stack tls r h1 h2 h3 h4 h5 h6 h7 h8 h9 h10
-  have hP : SpawnPrem (QG hp i arch R1 μ M r0 r1) (Ly).Λ asm E tid d s th stack tls r :=
+  have hP : SpawnPrem (QG lbs hp i arch R1 μ M r0 r1) (Ly).Λ asm E tid d s th stack tls r :=
     ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩
   obtain ⟨rfl, s', w, s0, s1, lbl, lsize, ts, j, own₀, T, S, l, pT, w1, w2, Ty, r0', X, q, hrun, hR⟩ :=
     hpre _ _ _ _ _ _ _ hP
@@ -405,7 +412,7 @@ theorem spawn_R {asm : Asm} {E : Entry} {arch : WeakMem.Arch} {R1 : Cfg → Term
   have e' : th' = th := by
     rw [hS.threads] at hth'; exact (List.singleton_inj.mp (congrArg Array.toList hth')).symm
   subst th'
-  have hPT0 : (QG hp i arch R1 μ M r0 r1).PT0 ⟨recW T S lbl lsize l' pT w1, hg⟩ d.1.mem s'.mem
+  have hPT0 : (QG lbs hp i arch R1 μ M r0 r1).PT0 ⟨recW T S lbl lsize l' pT w1, hg⟩ d.1.mem s'.mem
       (retThread abi (parentPre abi d.2 0 th ((r1Of (Ly).lab).lo + (r1Of (Ly).lab).size)) r) s0 := by
     refine ⟨.inl ?_, hR.stack0, hR.σ0, hR.term0, ?_, hR.prom0, hR.tid0⟩
     · show M.Mi _ _ _
@@ -413,20 +420,20 @@ theorem spawn_R {asm : Asm} {E : Entry} {arch : WeakMem.Arch} {R1 : Cfg → Term
     · show EnvC (M.cw _) _
       rw [hMcw]; exact hR.env0
   -- the protocol at the start
-  have hpT : ¬ ((QG hp i arch R1 μ M r0 r1).C ⟨recW T S lbl lsize l' pT w1, hg⟩).passT
+  have hpT : ¬ ((QG lbs hp i arch R1 μ M r0 r1).C ⟨recW T S lbl lsize l' pT w1, hg⟩).passT
       (childAfter abi d.2 0 th ((r1Of (Ly).lab).lo + (r1Of (Ly).lab).size) (tcbOf (Ly).lab q).toNat).st := by
     rw [hpass _ _ _ hW1]
     simp [Ctl.of, hS.term1, wkTail, WorkerSrc.wkUnpark]
-  have hpS : ¬ ((QG hp i arch R1 μ M r0 r1).C ⟨recW T S lbl lsize l' pT w1, hg⟩).passS s1 := by
+  have hpS : ¬ ((QG lbs hp i arch R1 μ M r0 r1).C ⟨recW T S lbl lsize l' pT w1, hg⟩).passS s1 := by
     show ¬ WorkerSrc.WPass s1
     simp [WorkerSrc.WPass, hS.term1, wkTail, WorkerSrc.wkUnpark]
   obtain ⟨k, hsl⟩ := hS.slots
-  have hK : (QG hp i arch R1 μ M r0 r1).KR ⟨recW T S lbl lsize l' pT w1, hg⟩
+  have hK : (QG lbs hp i arch R1 μ M r0 r1).KR ⟨recW T S lbl lsize l' pT w1, hg⟩
       (afterClone abi d 0 th _ (tcbOf (Ly).lab q).toNat r) s' :=
     X64WakeKR.kr_start hsl hS.held hS.top hS.live hS.trace
-  have hT : d.1.mem.last ≤ ((QG hp i arch R1 μ M r0 r1).SR ⟨recW T S lbl lsize l' pT w1, hg⟩).T := by
+  have hT : d.1.mem.last ≤ ((QG lbs hp i arch R1 μ M r0 r1).SR ⟨recW T S lbl lsize l' pT w1, hg⟩).T := by
     rw [hS.SR]; exact Nat.le_refl _
-  have hSz : s'.mem.size ≤ ((QG hp i arch R1 μ M r0 r1).SR ⟨recW T S lbl lsize l' pT w1, hg⟩).S := by
+  have hSz : s'.mem.size ≤ ((QG lbs hp i arch R1 μ M r0 r1).SR ⟨recW T S lbl lsize l' pT w1, hg⟩).S := by
     rw [hS.SR]; exact Nat.le_refl _
   have hTW : (⟨tcbM (Ly), 8⟩ : Loc) ≠ ⟨tcb2 (Ly), 8⟩ := fun h =>
     Spike.Lib.X64.WakePh.tcb2_ne_tcbM (Ly) (congrArg Loc.addr h).symm
@@ -474,19 +481,19 @@ theorem wake_obligations_RE {Ab Ac : State → Prop} {arch : WeakMem.Arch} {B : 
       callOf abi th = some (.clone stack tls) → 0 < r.toNat → r.toNat < pidMax →
       CertAfter abi Arch.tso ((target (kernel 2) E).marks asm (Ly).Λ)
         tid (afterClone abi d tid th stack tls r) →
-      ∃ s', (wakeS arch).Run s [] s' ∧ (X64WakeAssemblyR.QR hp i asm hpa arch R1 r0 r1).Post
+      ∃ s', (wakeS arch).Run s [] s' ∧ (X64WakeAssemblyR.QR Spike.Lib.X64WakeT1.wakeLbs hp i asm hpa arch R1 r0 r1).Post
         (Ly).Λ (afterClone abi d tid th stack tls r) s') :
-    WakeObligations arch (Ly).Λ B asm (X64WakeAssemblyR.QR hp i asm hpa arch R1 r0 r1) E (TiPre Ab Ac) := by
+    WakeObligations arch (Ly).Λ B asm (X64WakeAssemblyR.QR Spike.Lib.X64WakeT1.wakeLbs hp i asm hpa arch R1 r0 r1) E (TiPre Ab Ac) := by
   have ho : o.prog = wakeCells := Option.some.inj (hpa.symm.trans hwp)
   have hl : Scc.Cert.Rt.X64.Lays (Ly).exe wakeCells (Ly).pfx := by
     rw [← ho]; exact (Ly).lays
   have hTW : (⟨tcbM (Ly), 8⟩ : Loc) ≠ ⟨tcb2 (Ly), 8⟩ := fun h =>
     Spike.Lib.X64.WakePh.tcb2_ne_tcbM (Ly) (congrArg Loc.addr h).symm
-  have hC := X64WakeWorkerR.hC_IRX hp i (tcbM (Ly)) (tcb2 (Ly)) (X64WakeAssemblyR.GhOKR (Ly))
+  have hC := X64WakeWorkerR.hC_IRX (lbs := Spike.Lib.X64WakeT1.wakeLbs) hp i (tcbM (Ly)) (tcb2 (Ly)) (X64WakeAssemblyR.GhOKR (Ly))
     (X64WakeAssemblyR.endR hp i) (Ly).pfx (arch := arch) (R1 := R1) (μ := X64WakeAssemblyR.μR hp i asm)
     (M := X64WakeAssemblyR.MR hp i asm hpa) (r0 := r0) (r1 := r1) (fun _ h => h.1) (fun w => w.2.2) hTW hl rfl
     (X64WakeAssemblyR.μR_eq hp i asm hpa)
-  have hC0 := X64WakeAssemblyR.hC0R hp i asm hpa (arch := arch) (R1 := R1) (r0 := r0) (r1 := r1)
+  have hC0 := X64WakeAssemblyR.hC0R (lbs := Spike.Lib.X64WakeT1.wakeLbs) hp i asm hpa (arch := arch) (R1 := R1) (r0 := r0) (r1 := r1)
   -- the marks at `E` are `μR` (`marks_target`): abstract them
   have hm : (target (kernel 2) E).marks asm (Ly).Λ = X64WakeAssemblyR.μR hp i asm :=
     (Spike.Lib.X64.Flow.Worker.Wake.AbOffW.marks_target _ hpa).trans
@@ -495,7 +502,7 @@ theorem wake_obligations_RE {Ab Ac : State → Prop} {arch : WeakMem.Arch} {B : 
   generalize X64WakeAssemblyR.hoffR hp i asm hpa = hoff at hC hC0 spawn ⊢
   generalize X64WakeAssemblyR.μR hp i asm = μ at hoff hC hC0 spawn hm ⊢
   subst hm
-  exact X64WakeWorkerR.wake_obligations_IWR hp i hoff hC (X64WakeWorkerR.hx_IR hp i _ _ _ _ _ _) hC0
+  exact X64WakeWorkerR.wake_obligations_IWR (lbs := Spike.Lib.X64WakeT1.wakeLbs) hp i hoff hC (X64WakeWorkerR.hx_IR (lbs := Spike.Lib.X64WakeT1.wakeLbs) hp i _ _ _ _ _ _) hC0
     (X64WakeHStart.hstart_ofPlaceOKAt (PlaceWX.link i hp) hpa hd hoffs hE) O spawn rfl
     (X64WakeWorkerR.hW_IR hp i _ _ _ _ _ _) (fun _ => rfl) (X64WakeWorkerR.hmp_IR hp i _ _ _ _ _ _)
     (pcfg' := pcfg) (PlaceWX.link i hp) hpa
@@ -518,9 +525,9 @@ theorem wake_obligations_RS {Ab Ac : State → Prop} {arch : WeakMem.Arch} {B : 
       ⟨Spike.Lib.X64WakeGOf2.lim2A (Ly), 8⟩ = 0)
     (hwide : Scc.Cert.WideX64.ExeWide (Ly).exe)
     /- OPEN -/
-    (hpre : HPre hp i asm E arch R1 (X64WakeAssemblyR.μR hp i asm) (X64WakeAssemblyR.MR hp i asm hpa) r0 r1)
-    (hMainR : HMainR hp i asm E arch R1 (X64WakeAssemblyR.μR hp i asm) (X64WakeAssemblyR.MR hp i asm hpa) r0 r1) :
-    WakeObligations arch (Ly).Λ B asm (X64WakeAssemblyR.QR hp i asm hpa arch R1 r0 r1) E (TiPre Ab Ac) := by
+    (hpre : HPre Spike.Lib.X64WakeT1.wakeLbs hp i asm E arch R1 (X64WakeAssemblyR.μR hp i asm) (X64WakeAssemblyR.MR hp i asm hpa) r0 r1)
+    (hMainR : HMainR Spike.Lib.X64WakeT1.wakeLbs hp i asm E arch R1 (X64WakeAssemblyR.μR hp i asm) (X64WakeAssemblyR.MR hp i asm hpa) r0 r1) :
+    WakeObligations arch (Ly).Λ B asm (X64WakeAssemblyR.QR Spike.Lib.X64WakeT1.wakeLbs hp i asm hpa arch R1 r0 r1) E (TiPre Ab Ac) := by
   have ho : o.prog = wakeCells := Option.some.inj (hpa.symm.trans hwp)
   have hl : Scc.Cert.Rt.X64.Lays (Ly).exe wakeCells (Ly).pfx := by
     rw [← ho]; exact (Ly).lays
@@ -546,14 +553,14 @@ frame is `⟨Rm.base, -64, 16⟩` and the guard bound holds at every offset. -/
 theorem hpc_of {asm : Asm} {E : Entry} {arch : WeakMem.Arch} {R1 : Cfg → TermRun.Cfg → Prop} {μ : Marks}
     {M : X64WakeM0.MSide (ιR hp i)} {r0 r1 : ιR hp i → Range}
     (hpost : ∀ d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q,
-      SpawnPrem (QG hp i arch R1 μ M r0 r1) (Ly).Λ asm E 0 d s th stack tls r →
+      SpawnPrem (QG lbs hp i arch R1 μ M r0 r1) (Ly).Λ asm E 0 d s th stack tls r →
       (wakeS arch).Run s [] s' →
-      PreR hp i arch R1 μ M r0 r1 d th stack s s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q →
+      PreR lbs hp i arch R1 μ M r0 r1 d th stack s s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q →
       ∃ c J t, Spike.Lib.X64.Flow.WakeWc.ClonePost (Ly) (X64WakeAssemblyR.endR hp i) J t th.st c) :
     ∀ d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q,
-      SpawnPrem (QG hp i arch R1 μ M r0 r1) (Ly).Λ asm E 0 d s th stack tls r →
+      SpawnPrem (QG lbs hp i arch R1 μ M r0 r1) (Ly).Λ asm E 0 d s th stack tls r →
       (wakeS arch).Run s [] s' →
-      PreR hp i arch R1 μ M r0 r1 d th stack s s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q →
+      PreR lbs hp i arch R1 μ M r0 r1 d th stack s s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q →
       ∃ c Rm F₂ cA fp ra tp, X64WakeMainHRD.MainSeg (Ly) (X64WakeAssemblyR.endR hp i) th c Rm F₂ cA fp ra tp ∧
         lbl l = some cA.toNat ∧
         ∀ k, -64 ≤ k → k < 16 → (Ly).stacksA.toNat + 4096 ≤ ((⟨Rm.base, -64, 16⟩ : Region).addr k).toNat := by

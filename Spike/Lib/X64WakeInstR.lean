@@ -38,6 +38,8 @@ statement is `mainInv`'s body (no x64 `mainInv` yet).
 import Spike.Lib.X64WakeMainF
 import Spike.Lib.X64WakeMainClosedW
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64WakeInst
 
 open CoreLang CoreTerm
@@ -98,6 +100,7 @@ theorem ne_of_rt {lbl : WeakMem.AllocLabel → Option Nat} {lsize : WeakMem.Allo
   obtain ⟨sa, hw, hsz⟩ := hin
   rw [hw] at hloc
   obtain ⟨-, hb, -⟩ := hloc
+  replace hb := Scc.Sem.RefBase.exact_iff.mp hb
   have h1 : @LT.lt Nat _ sa.offset (lsize sa.label) := hsz
   refine hrt ⟨sa.label, A.toNat, hb, ?_⟩
   show A.toNat ≤ a.toNat ∧ a.toNat < A.toNat + 8 * lsize sa.label
@@ -243,7 +246,7 @@ theorem main_closed_wakeWR {exe : _root_.Executable} [Kraken.Executable.ValidLay
     {kp : Nat} (hp : Lays exe SccCode.wakeCells kp) (hend : endPc = endOf exe SccCode.wakeCells kp)
     {Λ Λ' : Scc.Sem.Layout} {r0 r1 : Range} {X : State → Prop} {lbl : WeakMem.AllocLabel → Option Nat}
     {lsize : WeakMem.AllocLabel → Nat} {ms : MemSide isa}
-    {t : Spike.Lib.X64WakeA64.Cfg} {s : TermRun.Cfg} (h : ClonePre Λ r0 r1 X lbl t s)
+    {t : Spike.Lib.X64WakeA64.Cfg} {s : TermRun.Cfg} (h : ClonePre lbs Λ r0 r1 X lbl t s)
     {R : Region} {F F0 : MachineData → Prop} {cP : Ctl} {A fp ra tp : BitVec 64}
     (hat : ∀ th, t.1.threads = #[th] → At exe endPc R F0 ⟨cloneAt exe, oW, JS cP A fp ra tp⟩ th.st cP)
     (hRb : ∀ th : Thread isa, t.1.threads = #[th] →

@@ -1,0 +1,10 @@
+\documentclass{article}
+\begin{document}
+\begin{cl}[check, threads={mkMutex}{.int}{[0]}{[("useMutex", mutex .int, []), ("useMutex", mutex .int, [])]}, watch={[("c", 0, 0)]}, final={[[1]]}, show=results]
+mutexLib
+\end{cl}
+\end{document}
+% EXPECT 3: final outcomes
+% A cldoc negative test: final= pins the final states (thread results, then
+% the watched memory); two increments leave the counter at 2, not 1.  Run by
+% tools/test-cldoc.sh.

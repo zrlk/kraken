@@ -1,0 +1,2 @@
+TermRun.splitPt : Nat → Nat → Nat → Nat
+  := fun A o k => if o ≤ A ∧ o % 2 ^ k = 0 then o else 0

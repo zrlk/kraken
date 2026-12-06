@@ -1,0 +1,12 @@
+CoreLang.Idx : Type
+CoreLang.Idx.inScope : Nat → CoreLang.Idx → Bool
+CoreLang.Pred : Type
+CoreLang.Pred.inScope : Nat → CoreLang.Pred → Bool
+  eq_def ∀ (n : Nat) (x : CoreLang.Pred),
+  CoreLang.Pred.inScope n x =
+    match x with
+    | CoreLang.Pred.tt => true
+    | CoreLang.Pred.le i j => CoreLang.Idx.inScope n i && CoreLang.Idx.inScope n j
+    | CoreLang.Pred.eq i j => CoreLang.Idx.inScope n i && CoreLang.Idx.inScope n j
+    | p.and q => CoreLang.Pred.inScope n p && CoreLang.Pred.inScope n q
+    | CoreLang.Pred.ini i => CoreLang.Idx.inScope n i

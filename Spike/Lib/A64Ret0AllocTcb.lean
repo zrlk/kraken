@@ -1,7 +1,7 @@
 /-
 **`scc_rt_alloc_tcb` in `ret0.w` on AArch64, block by block**: the walks
 of the runtime's TCB allocator along its one feasible path when
-`scc_rt_start` calls it with the header `3331` and `k = 1`, the named entry
+`scc_rt_start` calls it with the header `3359` and `k = 1`, the named entry
 and exit predicates of its segment (S2), and the pcs of its writes outside
 the frame. The nodes at its single instructions (the label addresses, the
 counter's add, the header's store) are the composition's; each walk takes
@@ -188,12 +188,12 @@ structure G where
   ra : BitVec 64
 
 /-- The header `scc_rt_start` passes. -/
-abbrev hdr0 : BitVec 64 := 3331#64
+abbrev hdr0 : BitVec 64 := 3359#64
 
 /-- The TCB's length in bytes the code computes for `hdr0` and `k = 1`. -/
 abbrev tcbLen : BitVec 64 := 112#64
 
-/-- **Entry**: `sp`, `x29`, `x30` the ghosts', `x0 = 3331`, `x1 = 1`. The
+/-- **Entry**: `sp`, `x29`, `x30` the ghosts', `x0 = 3359`, `x1 = 1`. The
 own word `scc_rt_pinned_next` holds `n0` (the map's, not the state's). -/
 def Pre (g : G) (_n0 : BitVec 64) (σ : AS) : Prop :=
   σ.regs.SP.toBitVec = g.sp ∧ σ.regs.X29.toBitVec = g.fp ∧ σ.regs.X30.toBitVec = g.ra ∧

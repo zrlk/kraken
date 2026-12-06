@@ -19,7 +19,8 @@ program (`checkTables` fails, so the CLI exits with status 2). A wrong constant 
 therefore causes a refusal, never a wrong table. It also refuses a call whose read result's
 tag in the caller differs from the callee's result tag (`checkResultTags`), and tables whose
 frame state (`RootMap.frameless`) disagrees with the text's prologues and epilogues
-(`frameCheck`).
+(`frameCheck`), and a text where morestack's ret label, whose map the serialiser appends, is
+not on a `ret` after `popq %rbp` above every map (`msRetCheck`).
 
 Instruction sizes are all 1 (`unitSizes`). A table is keyed by addresses, but neither the
 constants (routine-relative keys, `Scc.Cert.Maps.RKey`) nor the split depend on the sizes, so
@@ -137,9 +138,26 @@ def frameCheck (p : IR.Program) (its : List Scc.Emit.X64.Item) (sizes : List Nat
     else if (at? a).any isPushRbp then
       throw s!"tables: the map at {a} is on pushq %rbp but not frameless"
 
+/-- **Morestack's `ret` against the text and the tables**: the serialiser appends a rootless
+frameless `ret` map at morestack's ret label after the tables' maps (`Scc.Cert.Maps.msRetEntry`),
+so the label must be in the text, on a `ret` right after `popq %rbp` (the trampoline's frame is
+torn down, as at every frameless `ret` map), and every map of the tables must be below it (the
+appended entry keeps the maps sorted). -/
+def msRetCheck (its : List Scc.Emit.X64.Item) (sizes : List Nat) (items : List Item) (t : Tables) :
+    Except String Unit := do
+  let some a := labelAddr items IR.StackMap.msRetLabel
+    | throw s!"tables: no label {IR.StackMap.msRetLabel} (morestack's ret)"
+  let ds := insDirs its sizes 0
+  unless (ds.lookup a).any isRet && (((ds.takeWhile (·.1 != a)).getLast?).map (·.2)).any isPopRbp do
+    throw s!"tables: morestack's ret label at {a} is not on popq %rbp; ret"
+  for m in t.maps do
+    unless m.pt.addr < a do
+      throw s!"tables: the map at {m.pt.addr} is not below morestack's ret label at {a}"
+
 /-- **The check with constants `c`**: the constant routines' tables (`c` resolved on the text,
 else `rtTablesOf`) merged with `computeSplit`'s equal `computeX64`'s tables, which are
-`g1Ok`, their frame state agrees with the text (`frameCheck`), the certificate's checker
+`g1Ok`, their frame state agrees with the text (`frameCheck`), morestack's ret label is
+above every map on a frameless `ret` (`msRetCheck`), the certificate's checker
 accepts them with scc's liveness witnesses (`checkW`, `witness`), and the program's result tags
 agree (`checkResultTags`). -/
 def checkTablesWith (c : Option RTables) (p : IR.Program) (its : List Scc.Emit.X64.Item)
@@ -155,6 +173,7 @@ def checkTablesWith (c : Option RTables) (p : IR.Program) (its : List Scc.Emit.X
     throw "tables: the constant routines' and the split tables differ from the text's"
   unless full.g1Ok do throw "tables: not of the format's shape"
   frameCheck p its sizes items full
+  msRetCheck its sizes items full
   -- the certificate's checker accepts these tables with scc's liveness witnesses (the
   -- reference liveness is a post-fixpoint: its iteration converged)
   let (items', fns) ← fnTagsX64 p its sizes

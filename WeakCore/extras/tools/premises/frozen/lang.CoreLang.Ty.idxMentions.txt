@@ -1,0 +1,44 @@
+CoreLang.Cap : Type
+CoreLang.CodeKind : Type
+CoreLang.ECounter : Type
+CoreLang.Idx : Type
+CoreLang.Idx.mentions : Nat → CoreLang.Idx → Bool
+CoreLang.Kind : Type
+CoreLang.Mode : Type
+CoreLang.Mode.mentions : Nat → CoreLang.Mode → Bool
+CoreLang.Opq : Type
+CoreLang.Opq.idx : CoreLang.Opq → Option CoreLang.Idx
+CoreLang.Opq.idx2 : CoreLang.Opq → Option CoreLang.Idx
+CoreLang.Pred : Type
+CoreLang.Pred.mentions : Nat → CoreLang.Pred → Bool
+CoreLang.Proto : Type
+CoreLang.Proto2 : Type
+CoreLang.Ty : Type
+CoreLang.Ty.idxMentions : Nat → CoreLang.Ty → Bool
+  eq_def ∀ (k : Nat) (x : CoreLang.Ty),
+  CoreLang.Ty.idxMentions k x =
+    match x with
+    | CoreLang.Ty.intS i => CoreLang.Idx.mentions k i
+    | a.prod b => CoreLang.Ty.idxMentions k a || CoreLang.Ty.idxMentions k b
+    | a.sum b => CoreLang.Ty.idxMentions k a || CoreLang.Ty.idxMentions k b
+    | a.code b k_1 => CoreLang.Ty.idxMentions k a || CoreLang.Ty.idxMentions k b
+    | CoreLang.Ty.array i t => CoreLang.Idx.mentions k i || CoreLang.Ty.idxMentions k t
+    | CoreLang.Ty.ptr μ t => CoreLang.Mode.mentions k μ || CoreLang.Ty.idxMentions k t
+    | CoreLang.Ty.ptrOpt μ t => CoreLang.Mode.mentions k μ || CoreLang.Ty.idxMentions k t
+    | CoreLang.Ty.loc μ t => CoreLang.Mode.mentions k μ || CoreLang.Ty.idxMentions k t
+    | CoreLang.Ty.word r P => CoreLang.Idx.mentions k r
+    | CoreLang.Ty.tok r st => CoreLang.Idx.mentions k r || Option.any (fun x => CoreLang.Idx.mentions k x.snd) st
+    | CoreLang.Ty.word2 r P => CoreLang.Idx.mentions k r
+    | CoreLang.Ty.tok2 r P i j => CoreLang.Idx.mentions k r || CoreLang.Idx.mentions k i || CoreLang.Idx.mentions k j
+    | CoreLang.Ty.epair r P => CoreLang.Idx.mentions k r
+    | CoreLang.Ty.tokE r P e => CoreLang.Idx.mentions k r || CoreLang.Idx.mentions k e
+    | CoreLang.Ty.share r => CoreLang.Idx.mentions k r
+    | CoreLang.Ty.cap s r => CoreLang.Idx.mentions k r
+    | CoreLang.Ty.opq o =>
+      Option.any (fun x => CoreLang.Idx.mentions k x) o.idx || Option.any (fun x => CoreLang.Idx.mentions k x) o.idx2
+    | t.mu => CoreLang.Ty.idxMentions k t
+    | CoreLang.Ty.tex κ t => CoreLang.Ty.idxMentions k t
+    | t.iall => CoreLang.Ty.idxMentions (k + 1) t
+    | t.iex => CoreLang.Ty.idxMentions (k + 1) t
+    | t.refine ψ => CoreLang.Ty.idxMentions k t || CoreLang.Pred.mentions k ψ
+    | x => false

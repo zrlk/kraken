@@ -1,0 +1,157 @@
+CoreLang.Mode : Type
+CoreLang.Mode.dev : CoreLang.Mode
+CoreLang.Ty : Type
+CoreLang.Ty.devMemCellOK : CoreLang.Ty → Bool
+CoreLang.Ty.fix : Bool → CoreLang.Wd → CoreLang.Ty
+CoreLang.Ty.unit : CoreLang.Ty
+CoreLang.Wd : Type
+CoreLang.Wd.wide32 : CoreLang.Wd → Bool
+CoreTerm.At : Type
+CoreTerm.Expr : Type
+CoreTerm.Expr.cas : Bool → Bool → CoreTerm.At → CoreTerm.At → CoreTerm.At → String → CoreTerm.Expr → CoreTerm.Expr → CoreTerm.Expr
+CoreTerm.Expr.let_ : String → CoreTerm.Op → CoreTerm.Expr → CoreTerm.Expr
+CoreTerm.FetchOp : Type
+CoreTerm.FetchOp.kind : CoreTerm.FetchOp → WeakMem.RmwKind
+CoreTerm.Op.fetch : CoreTerm.FetchOp → Bool → Bool → CoreTerm.At → CoreTerm.At → CoreTerm.Op
+CoreTerm.Op.load : Bool → CoreTerm.At → CoreTerm.Op
+CoreTerm.cellOf : CoreLang.Ty → Option (CoreLang.Mode × CoreLang.Ty)
+Promises.Knobs : Type
+Promises.TVal.val : Promises.TVal → WeakMem.Val
+Promises.Thread : Type
+Promises.Thread.promises : Promises.Thread → List WeakMem.Ts
+Promises.Thread.vs : Promises.Thread → WeakMem.VState
+Promises.stepStore : Promises.Knobs →
+  WeakMem.Arch →
+    WeakMem.Memory →
+      Promises.Thread →
+        WeakMem.Address → WeakMem.Expr → List WeakMem.Reg → Bool → List (WeakMem.Memory × Promises.Thread)
+TermRun.Cfg : Type
+TermRun.Cfg.boxFence : TermRun.Cfg → Bool
+TermRun.Cfg.devLo : TermRun.Cfg → Nat
+TermRun.Cfg.lbase : TermRun.Cfg → Nat
+TermRun.Cfg.mem : TermRun.Cfg → WeakMem.Memory
+TermRun.Cfg.nDev : TermRun.Cfg → Nat
+TermRun.Cfg.pairs : TermRun.Cfg → List WeakMem.Ts
+TermRun.Cfg.ths : TermRun.Cfg → Array TermRun.TTh
+TermRun.Cfg.trace : TermRun.Cfg → List TermRun.Event
+TermRun.HavocStep : Promises.Knobs → WeakMem.Arch → TermRun.Cfg → Nat → TermRun.Cfg → Prop
+  | TermRun.HavocStep.load : ∀ {k : Promises.Knobs} {arch : WeakMem.Arch} {c : TermRun.Cfg} {i : Nat} {th : TermRun.TTh} {x : String} {acq : Bool}
+  {a : CoreTerm.At} {e : CoreTerm.Expr} {t u : CoreLang.Ty} {pw : TermRun.Word} {b : WeakMem.Address}
+  {ws : List TermRun.Word},
+  c.ths[i]? = some th →
+    th.term = CoreTerm.Expr.let_ x (CoreTerm.Op.load acq a) e →
+      TermRun.evalAt th.env a = some (t, [pw]) →
+        TermRun.addrOf pw = some b →
+          CoreTerm.cellOf t = some (CoreLang.Mode.dev, u) →
+            u.devMemCellOK = true →
+              TermRun.HavocW u ws →
+                TermRun.HavocStep k arch c i
+                  { mem := c.mem, pairs := c.pairs,
+                    ths :=
+                      c.ths.set! i
+                        { term := e, env := (x, u, ws) :: th.env, σs := th.σs, stack := th.stack, vs := th.vs,
+                          promises := th.promises, nalloc := th.nalloc, undefs := th.undefs, tidLbl := th.tidLbl,
+                          permit := th.permit, tys := th.tys },
+                    lbase := c.lbase, devLo := c.devLo, nDev := c.nDev, boxFence := c.boxFence, trace := c.trace }
+  | TermRun.HavocStep.casEq : ∀ {k : Promises.Knobs} {arch : WeakMem.Arch} {c : TermRun.Cfg} {i : Nat} {th : TermRun.TTh} {acq rel : Bool}
+  {w ea v : CoreTerm.At} {tv : String} {ok fail : CoreTerm.Expr} {t te tn : CoreLang.Ty} {sg : Bool} {wd : CoreLang.Wd}
+  {pw ew nw : TermRun.Word} {b : WeakMem.Address} {n : Nat} {mem' : WeakMem.Memory} {th' : Promises.Thread},
+  c.ths[i]? = some th →
+    th.term = CoreTerm.Expr.cas acq rel w ea v tv ok fail →
+      TermRun.evalAt th.env w = some (t, [pw]) →
+        TermRun.evalAt th.env ea = some (te, [ew]) →
+          TermRun.evalAt th.env v = some (tn, [nw]) →
+            TermRun.addrOf pw = some b →
+              CoreTerm.cellOf t = some (CoreLang.Mode.dev, CoreLang.Ty.fix sg wd) →
+                wd.wide32 = true →
+                  n < TermRun.pw2 wd →
+                    ew.val = WeakMem.Val.num n →
+                      (mem', th') ∈
+                          Promises.stepStore k arch c.mem (TermRun.mth (TermRun.stOf c.mem c.pairs th) pw nw nw) b
+                            (TermRun.dataE 1 nw) [0] rel →
+                        TermRun.HavocStep k arch c i
+                          { mem := mem', pairs := c.pairs,
+                            ths :=
+                              c.ths.set! i
+                                { term := ok, env := (tv, CoreLang.Ty.unit, []) :: th.env, σs := th.σs,
+                                  stack := th.stack, vs := th'.vs, promises := th'.promises, nalloc := th.nalloc,
+                                  undefs := th.undefs, tidLbl := th.tidLbl, permit := th.permit, tys := th.tys },
+                            lbase := c.lbase, devLo := c.devLo, nDev := c.nDev, boxFence := c.boxFence,
+                            trace := c.trace }
+  | TermRun.HavocStep.casNe : ∀ {k : Promises.Knobs} {arch : WeakMem.Arch} {c : TermRun.Cfg} {i : Nat} {th : TermRun.TTh} {acq rel : Bool}
+  {w ea v : CoreTerm.At} {tv : String} {ok fail : CoreTerm.Expr} {t te tn : CoreLang.Ty} {sg : Bool} {wd : CoreLang.Wd}
+  {pw ew nw : TermRun.Word} {b : WeakMem.Address} {n : Nat},
+  c.ths[i]? = some th →
+    th.term = CoreTerm.Expr.cas acq rel w ea v tv ok fail →
+      TermRun.evalAt th.env w = some (t, [pw]) →
+        TermRun.evalAt th.env ea = some (te, [ew]) →
+          TermRun.evalAt th.env v = some (tn, [nw]) →
+            TermRun.addrOf pw = some b →
+              CoreTerm.cellOf t = some (CoreLang.Mode.dev, CoreLang.Ty.fix sg wd) →
+                wd.wide32 = true →
+                  n < TermRun.pw2 wd →
+                    ew.val ≠ WeakMem.Val.num n →
+                      TermRun.HavocStep k arch c i
+                        { mem := c.mem, pairs := c.pairs,
+                          ths :=
+                            c.ths.set! i
+                              { term := fail, env := th.env, σs := th.σs, stack := th.stack, vs := th.vs,
+                                promises := th.promises, nalloc := th.nalloc, undefs := th.undefs, tidLbl := th.tidLbl,
+                                permit := th.permit, tys := th.tys },
+                          lbase := c.lbase, devLo := c.devLo, nDev := c.nDev, boxFence := c.boxFence, trace := c.trace }
+  | TermRun.HavocStep.fetch : ∀ {k : Promises.Knobs} {arch : WeakMem.Arch} {c : TermRun.Cfg} {i : Nat} {th : TermRun.TTh} {x : String}
+  {o : CoreTerm.FetchOp} {acq rel : Bool} {a v : CoreTerm.At} {e : CoreTerm.Expr} {t tn : CoreLang.Ty} {sg : Bool}
+  {wd : CoreLang.Wd} {pw nw : TermRun.Word} {b : WeakMem.Address} {n : Nat} {mem' : WeakMem.Memory}
+  {th' : Promises.Thread},
+  c.ths[i]? = some th →
+    th.term = CoreTerm.Expr.let_ x (CoreTerm.Op.fetch o acq rel a v) e →
+      TermRun.evalAt th.env a = some (t, [pw]) →
+        TermRun.evalAt th.env v = some (tn, [nw]) →
+          TermRun.addrOf pw = some b →
+            CoreTerm.cellOf t = some (CoreLang.Mode.dev, CoreLang.Ty.fix sg wd) →
+              wd.wide32 = true →
+                n < TermRun.pw2 wd →
+                  (mem', th') ∈
+                      Promises.stepStore k arch c.mem (TermRun.mth (TermRun.stOf c.mem c.pairs th) pw nw nw) b
+                        (WeakMem.Expr.const (o.kind.apply (WeakMem.Val.num n) nw.val)) [0] rel →
+                    TermRun.HavocStep k arch c i
+                      { mem := mem', pairs := c.pairs,
+                        ths :=
+                          c.ths.set! i
+                            { term := e,
+                              env :=
+                                (x, TermRun.fetchRtTy t, [{ val := WeakMem.Val.num n, view := 0, rts := 0 }]) :: th.env,
+                              σs := th.σs, stack := th.stack, vs := th'.vs, promises := th'.promises,
+                              nalloc := th.nalloc, undefs := th.undefs, tidLbl := th.tidLbl, permit := th.permit,
+                              tys := th.tys },
+                        lbase := c.lbase, devLo := c.devLo, nDev := c.nDev, boxFence := c.boxFence, trace := c.trace }
+TermRun.HavocW : CoreLang.Ty → List TermRun.Word → Prop
+TermRun.TTh : Type
+TermRun.TTh.env : TermRun.TTh → TermRun.Env
+TermRun.TTh.nalloc : TermRun.TTh → Nat
+TermRun.TTh.permit : TermRun.TTh → Option WeakMem.Ts
+TermRun.TTh.promises : TermRun.TTh → List WeakMem.Ts
+TermRun.TTh.stack : TermRun.TTh → List TermRun.Frame
+TermRun.TTh.term : TermRun.TTh → CoreTerm.Expr
+TermRun.TTh.tidLbl : TermRun.TTh → Option WeakMem.AllocLabel
+TermRun.TTh.tys : TermRun.TTh → List (WeakMem.AllocLabel × CoreLang.Ty × Bool)
+TermRun.TTh.undefs : TermRun.TTh → Nat
+TermRun.TTh.vs : TermRun.TTh → WeakMem.VState
+TermRun.TTh.σs : TermRun.TTh → List CoreLang.Ty
+TermRun.Word : Type
+TermRun.addrOf : TermRun.Word → Option WeakMem.Address
+TermRun.dataE : WeakMem.Reg → TermRun.Word → WeakMem.Expr
+TermRun.evalAt : TermRun.Env → CoreTerm.At → Option (CoreLang.Ty × List TermRun.Word)
+TermRun.fetchRtTy : CoreLang.Ty → CoreLang.Ty
+TermRun.mth : TermRun.St → TermRun.Word → TermRun.Word → TermRun.Word → Promises.Thread
+TermRun.pw2 : CoreLang.Wd → Nat
+TermRun.stOf : WeakMem.Memory → List WeakMem.Ts → TermRun.TTh → TermRun.St
+WeakMem.Address : Type
+WeakMem.Arch : Type
+WeakMem.Expr.const : WeakMem.Val → WeakMem.Expr
+WeakMem.Memory : Type
+WeakMem.Reg : Type
+WeakMem.RmwKind.apply : WeakMem.RmwKind → WeakMem.Val → WeakMem.Val → WeakMem.Val
+WeakMem.Ts : Type
+WeakMem.Val : Type
+WeakMem.Val.num : Nat → WeakMem.Val

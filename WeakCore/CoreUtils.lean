@@ -165,6 +165,7 @@ def fmtMode (n : Names) : Mode → String
   | .own   => md "own"
   | .pub   => md "pub"
   | .rgn r => fmtIdx n 0 r
+  | .dev   => md "dev"
 
 def fmtPred (n : Names) : Pred → String
   | .tt      => "\\top"
@@ -284,6 +285,17 @@ def fmtTy (n : Names) (p : Nat) (t : Ty) : String :=
   | _, .opq (.blk m w a st tk) => ty "Blk" ++ "[" ++ toString m ++ ", " ++ toString w.bits ++ ", " ++ a.name ++ ", stride " ++ toString st ++ (if tk.isEmpty then "" else "; " ++ " ".intercalate (tk.map toString)) ++ "]"
   | _, .opq .bus   => ty "Bus"
   | _, .opq .irq   => ty "Irq"
+  | _, .opq (.dev d) => ty "Dev" ++ "[" ++ fmtIdx n 0 d ++ "]"
+  | _, .opq (.regD d w a) => ty "Reg" ++ "[" ++ fmtIdx n 0 d ++ ", " ++ toString w.bits ++ ", " ++ a.name ++ "]"
+  | _, .opq (.blkD d m w a st tk) => ty "Blk" ++ "[" ++ fmtIdx n 0 d ++ ", " ++ toString m ++ ", " ++ toString w.bits ++ ", " ++
+      a.name ++ ", stride " ++ toString st ++ (if tk.isEmpty then "" else "; " ++ " ".intercalate (tk.map toString)) ++ "]"
+  | _, .opq (.busD d) => ty "Bus" ++ "[" ++ fmtIdx n 0 d ++ "]"
+  | _, .opq (.winD d l al wr mw) => ty "Win" ++ "[" ++ fmtIdx n 0 d ++ ", " ++ fmtIdx n 0 l ++ ", align " ++
+      toString al ++ ", " ++ (if wr then "rw" else "ro") ++ ", " ++ toString mw.bits ++ "]"
+  | _, .opq (.swin d l al wr mw) => ty "SWin" ++ "[" ++ fmtIdx n 0 d ++ ", " ++ fmtIdx n 0 l ++ ", align " ++
+      toString al ++ ", " ++ (if wr then "rw" else "ro") ++ ", " ++ toString mw.bits ++ "]"
+  | _, .opq (.sreg d w a) => ty "SReg" ++ "[" ++ fmtIdx n 0 d ++ ", " ++ toString w.bits ++ ", " ++ a.name ++ "]"
+  | _, .opq (.line d) => ty "Line" ++ "[" ++ fmtIdx n 0 d ++ "]"
   | _, .fix sg w   => ty ((if sg then "I" else "U") ++ w.name)
   | _, .lanes sg w => ty ("Lanes" ++ (if sg then "I" else "U") ++ w.name)
   | _, .intS i     => ty "Int" ++ "(" ++ fmtIdx n 0 i ++ ")"
@@ -434,10 +446,12 @@ def fmtOp (n : Names) : Op → String
   | .mkTicket r N P v tok => opn "ticket" ++ "_" ++ br (ident r) ++ "[" ++ fmtProto N ++ ", " ++ fmtProto P ++ "]" ++
                             sp ++ fmtAtN n v ++ sp ++ kw "with" ++ sp ++ fmtAtN n tok
   | .claim a tok       => opn "claim" ++ sp ++ fmtAtN n a ++ sp ++ kw "with" ++ sp ++ fmtAtN n tok
-  | .spawn f a _ _ => opn "spawn" ++ sp ++ ident f ++ sp ++ fmtAtN n a
-  | .spawnI f is a _ ts => opn "spawnI" ++ sp ++ fmtCall n f is a ts
+  | .tcall .spawn f _ a _ _ => opn "spawn" ++ sp ++ ident f ++ sp ++ fmtAtN n a
+  | .tcall .spawnI f is a _ ts => opn "spawnI" ++ sp ++ fmtCall n f is a ts
   | .ext e a => opn e.name ++ sp ++ fmtAtN n a
   | .isTy a τ => opn "isTy" ++ "_" ++ br (fmtTyT n τ) ++ sp ++ fmtAtN n a
+  | .devNew hd len τ => opn "devNew" ++ "_" ++ br (fmtTyT n τ) ++ sp ++ fmtAtN n hd ++
+      (match len with | some l => sp ++ fmtAtN n l | none => "")
   | .fetch o acq rel a v => opn "fetch" ++ "_" ++ o.name ++ ord acq rel ++ sp ++ fmtAtN n a ++ sp ++ fmtAtN n v
   | .mkWord2 r P v0 v1 tok => opn "pair" ++ "_" ++ br (ident r) ++ "[" ++ fmtProto2 P n.protos2 ++ "]" ++ sp ++
                             "(" ++ fmtAtN n v0 ++ ", " ++ fmtAtN n v1 ++ ")" ++ sp ++ kw "with" ++ sp ++ fmtAtN n tok
@@ -542,6 +556,12 @@ def fmtExpr (n : Names) (d : Nat) : Expr → List (Nat × String)
       [(d, kw "if" ++ sp ++ fmtAtN n a ++ " = " ++ fmtAtN n b ++ sp ++ kw "then")] ++
       fmtExpr (n.step hd 0 id) (d + 1) yes ++ [(d, kw "else")] ++
       fmtExpr (n.step hd 1 fun n => { n with exact := false }) (d + 1) no
+  | .iflt a b x lt ge =>
+      let hd : Expr := .iflt a b x lt ge
+      let n0 := n.step hd 0 fun n => (n.pushI (x ++ "_d")).pushI x
+      [(d, kw "iflt" ++ sp ++ fmtAtN n a ++ " < " ++ fmtAtN n b ++ sp ++ kw "as" ++ sp ++ n0.bindTip x ++ sp ++
+           kw "then")] ++
+      fmtExpr n0 (d + 1) lt ++ [(d, kw "else")] ++ fmtExpr (n.step hd 1 fun s => (s.pushI (x ++ "»e")).pushI x) (d + 1) ge
   | .ifnull a e₁ x e₂ =>
       let hd : Expr := .ifnull a e₁ x e₂
       let n1 := n.step hd 1 id

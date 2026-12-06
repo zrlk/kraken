@@ -308,7 +308,7 @@ theorem ownXStepPkg_of_local {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : 
   rw [hth] at hth1
   cases hth1
   have hS := h (gOf p k arch c0 i) c0.mem c0.pairs th r rfl
-    (Nat.lt_of_le_of_lt (Nat.zero_le _) (Cfg.lt_n (arr_lt hth))) hq E0 (hsc th hth (TermTyped.not_spawnT_of_steps hth hs)) (hw th hth) (TermViewInv.envVR_solo (p := p) (k := k) (arch := arch) hvI (.refl _) hth)
+    Nat.one_pos hq E0 (hsc th hth (TermTyped.not_spawnT_of_steps hth hs)) (hw th hth) (TermViewInv.envVR_solo (p := p) (k := k) (arch := arch) hvI (.refl _) hth)
     ⟨E, Tot, HP, hT, hm, hP, hb, hni, hsx, hle, hx0, hA, hTy, hRc⟩ hr hpa (PAx_of_step hs hc hth)
   obtain ⟨E', Tot', HP', hT', hm', hP', hb', hni', hsx', hle', hx', hA', hTy', hRc'⟩ := hS
   have hsub := TermTyped.tysOf_thread hs hth e3 hRc

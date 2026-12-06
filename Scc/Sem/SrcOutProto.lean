@@ -65,7 +65,7 @@ theorem grow_wc {P : SrcParams} {p : Prog} (hP : UsesWc P p) :
   rintro i c c' (h | h | h)
   · simp only [wcHooks, traceOf, stepBy_trace h]; exact List.prefix_refl _
   · simp only [wcHooks, traceOf, spawnBy_trace h]; exact List.prefix_refl _
-  · exact (Ext.frame h.ext).2.2.2.2.2.filterMap _
+  · exact (Ext.frame h.ext).2.2.2.2.filterMap _
 
 /-- **The trace of a run of the source with WeakCore's hook is the growth of
 its observable trace** (`source_run_trace` at `grow_wc`). -/
@@ -94,10 +94,10 @@ theorem ext_wc {P : SrcParams} {p : Prog} (hP : UsesWc P p) :
   · rw [h2'] at h'; cases h'; exact H' t0 h1' (by simpa [TermRun.isDone] using hd)
 
 /-- **With WeakCore's hook, the runs of `source P p` are WeakCore's `StepsE`
-runs** (machine steps, spawns at capacity `P.cap`, extern steps). -/
+runs** (machine steps, spawns, extern steps; scc's thread bound `P.cap` is forgotten). -/
 theorem run_wc {P : SrcParams} {p : Prog} (hP : UsesWc P p) {c c' : Cfg} {tr : List Ev}
     (h : (source P p).Run c tr c') : TermSpawnStep.StepsG p P.k P.arch
-      (fun c c' => TermSpawnStep.Spawn p P.k P.arch P.cap c c' ∨ Ext p P.k P.arch c c') c c' := by
+      (fun c c' => TermSpawnStep.TrustedStep p P.k P.arch c c' ∨ Ext p P.k P.arch c c') c c' := by
   have h' := source_run_stepsG h
   rw [hP] at h'
   exact h'.mono fun _ _ ⟨i, hs⟩ => hs.elim (fun h => .inl h.spawn) (fun h => .inr h.ext)

@@ -1,0 +1,6 @@
+CoreTerm.Cx.posOf : String → List String → Nat → Option Nat
+  eq_def ∀ (n : String) (x : List String) (x_1 : Nat),
+  CoreTerm.Cx.posOf n x x_1 =
+    match x, x_1 with
+    | [], x => none
+    | m :: ms, i => if (m == n) = true then some i else CoreTerm.Cx.posOf n ms (i + 1)

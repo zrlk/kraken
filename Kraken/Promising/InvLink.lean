@@ -53,6 +53,8 @@ def EvTree.AllInv {σ : Type} (G : Loc → Val → Prop) (Q : σ → Prop) : EvT
   | .store _ xcl l v ret => G l v ∧ ∀ b, (b = true ∨ xcl = true) → (ret b).AllInv G Q
   | .rmw _ _ l op ret => ∀ old, G l old → (∀ v, op old = some v → G l v) ∧ (ret old).AllInv G Q
   | .fence _ ret => ∀ u, (ret u).AllInv G Q
+  | .devRead _ _ dl vals ret => ∀ v ∈ vals, G dl v ∧ (ret v).AllInv G Q
+  | .devWrite _ _ dl wv ret => G dl wv ∧ ∀ u, (ret u).AllInv G Q
 
 theorem EvTree.allInv_map {σ τ : Type} (G : Loc → Val → Prop) (f : σ → τ) (Q : τ → Prop) :
     ∀ t : EvTree σ, (t.map f).AllInv G Q ↔ t.AllInv G (fun s => Q (f s))
@@ -65,6 +67,9 @@ theorem EvTree.allInv_map {σ τ : Type} (G : Loc → Val → Prop) (f : σ → 
   | .rmw _ _ _ _ ret => forall_congr' fun v => imp_congr_right fun _ =>
       and_congr_right fun _ => allInv_map G f Q (ret v)
   | .fence _ ret => forall_congr' fun u => allInv_map G f Q (ret u)
+  | .devRead _ _ _ _ ret => forall_congr' fun v => imp_congr_right fun _ =>
+      and_congr_right fun _ => allInv_map G f Q (ret v)
+  | .devWrite _ _ _ _ ret => and_congr_right fun _ => forall_congr' fun u => allInv_map G f Q (ret u)
 
 theorem EvTree.AllInv.mono {σ : Type} {G : Loc → Val → Prop} {Q Q' : σ → Prop} (hQ : ∀ s, Q s → Q' s) :
     ∀ {t : EvTree σ}, t.AllInv G Q → t.AllInv G Q'
@@ -75,6 +80,8 @@ theorem EvTree.AllInv.mono {σ : Type} {G : Loc → Val → Prop} {Q Q' : σ →
   | .store _ _ _ _ _, h => ⟨h.1, fun b hb => mono hQ (h.2 b hb)⟩
   | .rmw _ _ _ _ _, h => fun v hv => ⟨(h v hv).1, mono hQ (h v hv).2⟩
   | .fence _ _, h => fun u => mono hQ (h u)
+  | .devRead _ _ _ _ _, h => fun v hv => ⟨(h v hv).1, mono hQ (h v hv).2⟩
+  | .devWrite _ _ _ _ _, h => ⟨h.1, fun u => mono hQ (h.2 u)⟩
 
 section Rules
 
@@ -177,6 +184,26 @@ theorem runTree_allInv {σ : Type} {G : Loc → Val → Prop} {Q : σ → Prop} 
     intro c s c' h hQ hm
     simp only [runTree] at h
     exact ih () _ s c' h (hQ ()) ((fenceStep_mem c k).symm ▸ hm)
+  | devRead k pr dl vals ret ih =>
+    intro c s c' h hQ hm
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨⟨v, c0⟩, h0, h⟩ := h
+    have hv := ((mem_devSuccs_iff A tid iv).mp h0).1
+    obtain ⟨hG, hret⟩ := hQ v hv
+    refine ih v c0 s c' h hret ?_
+    rcases devSuccs_mem A tid iv h0 with hm0 | hm0
+    · exact hm0 ▸ hm
+    · exact hm0 ▸ hm.append (w := devMsg tid ((DevOp.rd k).prof A) pr dl v) hG
+  | devWrite k pr dl wv ret ih =>
+    intro c s c' h hQ hm
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨⟨v, c0⟩, h0, h⟩ := h
+    have hv : v = wv := List.mem_singleton.mp ((mem_devSuccs_iff A tid iv).mp h0).1
+    subst hv
+    refine ih () c0 s c' h (hQ.2 ()) ?_
+    rcases devSuccs_mem A tid iv h0 with hm0 | hm0
+    · exact hm0 ▸ hm
+    · exact hm0 ▸ hm.append (w := devMsg tid ((DevOp.wr k).prof A) pr dl v) hQ.1
   | rmw k noRet l op ret ih =>
     intro c s c' h hQ hm
     simp only [runTree] at h

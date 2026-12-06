@@ -19,6 +19,8 @@ emit row's clauses (`EmitCl`) at the frames reached (`EmitShapeF`).
 import Spike.Lib.HelloEmitPh
 import Spike.Lib.HelloAssemblyI
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloEmitShapeF
 
 open CoreLang CoreTerm
@@ -139,15 +141,15 @@ open Spike.Lib.HelloAssemblyI
 
 variable {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.A64.Out} {Λ0 : Scc.Sem.Layout}
   (hp : PlaceW pcfg Λ0 o) (i : CoreTerm.Expr → String → Nat → Option Nat)
-  (G0 : ιH hp i → Loc → Val → Prop) (P Z X : ιH hp i → FragS isaLSE2)
+  (G0 : ιH lbs hp i → Loc → Val → Prop) (P Z X : ιH lbs hp i → FragS isaLSE2)
   (hseg : ∀ w, HelloSegTCSX.SegTCSX (fun s c fs => A64.Flow.Worker.NNH (LH hp i).exe (endH hp i) s ∧ Z w s c fs) (X w)
-    helloSrc (SRH hp i w).lbl (fun _ => Spike.Lib.HelloMsW.msWH (LH hp i) (GH hp i G0) (SRH hp i) w) (P w)
+    helloSrc (SRH lbs hp i w).lbl (fun _ => Spike.Lib.HelloMsW.msWH (LH hp i) (GH lbs hp i G0) (SRH lbs hp i) w) (P w)
     (fun _ _ _ => False))
 
 /-- **The emit row's shape at the placed instance** (`DH`, any entry `P`, control fact `Z` and segment
 `hseg`): `msWH`'s kernel model is `abi`, and the invariant's system-call instructions fault
 (`HelloWorkerFields.sysExecH` at `HelloWorkerRR.helloDR_nn`). -/
-theorem emitShapeF_I : EmitShapeF (DH hp i G0 P Z X hseg) :=
+theorem emitShapeF_I : EmitShapeF (DH lbs hp i G0 P Z X hseg) :=
   haveI := (LH hp i).valid
   emitShapeF (fun _ _ => rfl) (HelloWorkerFields.sysExecH (HelloWorkerRR.helloDR_nn _ _ _ _ _ _ _ _ _ _ _ _ _ _))
 

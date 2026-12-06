@@ -37,6 +37,8 @@ import Spike.Lib.X64HelloGOf2H
 import Spike.Lib.X64HelloTake1X
 import Spike.Lib.X64HelloOInitX
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloRootO
 
 variable {asm : Scc.Sem.X64.Asm}
@@ -64,6 +66,7 @@ local notation "Ly" => RuntimeLayout.ofPlaceWX hp i
 set_option hygiene false in
 local notation "AX" => (Ly).lab Spike.Lib.X64.Flow.Ret0.StackTake.siteL
 
+variable (lbs) in
 /-- **The root's instance data of one entry at an own map `own`** (see the module doc; wake's `WakeOD.wakeD`):
 the level before the allocation `W0Hg own` with its invariant `inv0Hg own`. -/
 noncomputable def helloDRg (own : State → List (Loc × Val)) (E : Entry) (Ctx : FragS isa) (ls : Lsize)
@@ -76,11 +79,11 @@ noncomputable def helloDRg (own : State → List (Loc × Val)) (E : Entry) (Ctx 
   ar := Spike.Lib.X64.WakeOD.arW hp i
   Cl := Spike.Lib.X64.HelloPh.ClH (Ly)
   Dt := DtW
-  L0 := L0T (Ly).Λ
-  ls0 := ls0T ls
+  L0 := L0T lbs (Ly).Λ
+  ls0 := ls0T lbs ls
   a := AX
-  W0 := W0Hg (asm := asm) hp i own E DtW Ctx (ls0T ls) frM
-  inv0 := inv0Hg (asm := asm) hp i E (fun _ => True) Ctx ls ls frM inv1 inv2 own
+  W0 := W0Hg lbs (asm := asm) hp i own E DtW Ctx (ls0T lbs ls) frM
+  inv0 := inv0Hg lbs (asm := asm) hp i E (fun _ => True) Ctx ls ls frM inv1 inv2 own
   W1 := W1
   inv1 := inv1
   W2 := W2
@@ -92,13 +95,13 @@ noncomputable def helloDRg (own : State → List (Loc × Val)) (E : Entry) (Ctx 
 example (own : State → List (Loc × Val)) (E : Entry) (Ctx : FragS isa) (ls : Lsize) (frM : TermRun.Frame)
     (W1 inv1 : WeakMem.AllocLabel → Nat → Nat → FragS isa)
     (W2 inv2 : WeakMem.AllocLabel → Nat → Nat → WeakMem.AllocLabel → Nat → Nat → FragS isa) :
-    (helloDRg (asm := asm) hp i own E Ctx ls frM W1 inv1 W2 inv2).L0 = L0T (Ly).Λ := rfl
+    (helloDRg lbs (asm := asm) hp i own E Ctx ls frM W1 inv1 W2 inv2).L0 = L0T lbs (Ly).Λ := rfl
 
 set_option hygiene false in
 local notation "μE" => (target (kernel 2) E).marks asm (Ly).Λ
 
 set_option hygiene false in
-local notation "DG" => helloDRg (asm := asm) hp i own E Ctx ls frM W1 inv1 W2 inv2
+local notation "DG" => helloDRg lbs (asm := asm) hp i own E Ctx ls frM W1 inv1 W2 inv2
 
 /-- **`OPremH` at the root's data at an own map `own`** (see the module doc), given the start's relation at the
 load (`hinit`; at `ownGHXW`, `oPremH_RX`). -/
@@ -193,7 +196,7 @@ set_option hygiene false in
 local notation "OX" => Spike.Lib.X64.HelloPh.ownGHXW (Ly) (Spike.Lib.X64.Rt.Reserve.ntA (Ly).lab)
 
 set_option hygiene false in
-local notation "DX" => helloDRg (asm := asm) hp i (OX) E Ctx ls frM W1 inv1 W2 inv2
+local notation "DX" => helloDRg Spike.Lib.X64HelloSrc.helloLbs (asm := asm) hp i (OX) E Ctx ls frM W1 inv1 W2 inv2
 
 /-- **`OPremH` at the root's data at `ownGHXW`** (both TCB self words owned): `oPremH_Rg` at `ownGHXW … ntA`, the
 start's relation by `X64HelloOHinit.hinit_Hg` with `own` initially owned by `X64HelloOInitX.hown0_HX` and the start
@@ -212,9 +215,9 @@ theorem oPremH_RX (hpa : cellsOf asm = some o.prog)
     {W1 inv1 : WeakMem.AllocLabel → Nat → Nat → FragS isa}
     {W2 inv2 : WeakMem.AllocLabel → Nat → Nat → WeakMem.AllocLabel → Nat → Nat → FragS isa}
     /- the start segment at `msBotHg … ownGHXW`, no exit -/
-    (hst0 : Spike.Lib.SegWS (W0Hg (asm := asm) hp i (OX) E DtW Ctx (ls0T ls) frM)
-      (TakeCKS (AX) (Spike.Lib.X64.HelloPh.ClH (Ly))) helloSrc (L0T (Ly).Λ)
-      (Spike.Lib.X64.HelloPh.RootH0.msBotHg (asm := asm) hp i E (fun _ => True) ls inv1 inv2 (OX)) (StartPH hp i E)
+    (hst0 : Spike.Lib.SegWS (W0Hg Spike.Lib.X64HelloSrc.helloLbs (asm := asm) hp i (OX) E DtW Ctx (ls0T Spike.Lib.X64HelloSrc.helloLbs ls) frM)
+      (TakeCKS (AX) (Spike.Lib.X64.HelloPh.ClH (Ly))) helloSrc (L0T Spike.Lib.X64HelloSrc.helloLbs (Ly).Λ)
+      (Spike.Lib.X64.HelloPh.RootH0.msBotHg Spike.Lib.X64HelloSrc.helloLbs (asm := asm) hp i E (fun _ => True) ls inv1 inv2 (OX)) (StartPH Spike.Lib.X64HelloSrc.helloLbs hp i E)
       (fun _ _ _ => False))
     /- the segments after the allocations -/
     (h2 : ∀ l b n l' b' n', (DX).L0 l = none → AllocLand (DX).ar.heap (DX).ar.cells b n →

@@ -8,7 +8,7 @@ import Spike.Lib.A64Print
 block of the function is the run of instructions at its label and offset
 (`blockAt`), and `.0_entry` is six instructions behind `scc_rt_print`
 (`labelGap`), decided once per program by `decide +kernel`. On AArch64
-every program's write block `.2_write` is led by the barrier `dmb ish`
+every program's write block `.2_write` is led by the barrier `dmb sy`
 (`Print.bF`, `Runtime.printF`), the rest of the block one instruction on.
 `code_field` gives a block's code from `blockAt` in every state of a valid
 layout, for the segment proofs.
@@ -29,7 +29,7 @@ in `scc_rt_print` (12). -/
 abbrev retL : Label := ".L9_scc_rt_print.x12"
 
 /-- **The code of `scc_rt_print` in `prog`**: its blocks at their labels
-and offsets (`.2_write` led by the barrier `bF`, `dmb ish`, the `write`
+and offsets (`.2_write` led by the barrier `bF`, `dmb sy`, the `write`
 system call 5 instructions after `.2_write` among them; the last block
 `b16` across the return label `retL`: its teardown at `.7_done`, `retL`
 right after it, its `ret` at `retL`, `blockAcross`), and the prologue's fall-through. -/

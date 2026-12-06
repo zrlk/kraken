@@ -1,0 +1,5 @@
+CoreLang.Idx : Type
+CoreLang.Idx.lower : Nat → CoreLang.Idx → CoreLang.Idx
+CoreLang.Idx.mentions : Nat → CoreLang.Idx → Bool
+CoreLang.lowerW : Option CoreLang.Idx → Option CoreLang.Idx
+  := fun w => w.bind fun w => if CoreLang.Idx.mentions 0 w = true then none else some (CoreLang.Idx.lower 0 w)

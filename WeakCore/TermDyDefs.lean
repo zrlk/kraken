@@ -1,7 +1,7 @@
 import WeakCore.CoreTerm
 
 /-!
-# TermDyDefs — the type-test cleanliness premise (CHECKED r3)
+# TermDyDefs — the type-test cleanliness premise
 
 `TaintClosed` and `HidClean` (moved verbatim from TermSound, same names `TermSound.*`, so that the
 classes `TermTv.ProgRetIall` / `TermA4.ProgCkWC` upstream of TermSound can carry `DyClean`) and the

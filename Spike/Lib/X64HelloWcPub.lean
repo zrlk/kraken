@@ -22,7 +22,7 @@ is parametric in the source control.
 
 ## Differences from the AArch64 version
 
-- AArch64's hello publishes at the `dmb ishst` past the box's store (`HelloWcMid`'s `hfr`, the source's `S`); here
+- AArch64's hello publishes at the `dmb st` past the box's store (`HelloWcMid`'s `hfr`, the source's `S`); here
   the publication is at `.x25`'s `mfence`, as in wake's x86-64 `X64WakeWcPub`.
 - `WcSp6PW` takes the published control `c1` as a parameter (wake's `WcClonePW` takes `ty`, `l` and builds
   `boxPubCtl c0 ty l`); the users instantiate `c1 := boxPubCtlH c0 ty l`.

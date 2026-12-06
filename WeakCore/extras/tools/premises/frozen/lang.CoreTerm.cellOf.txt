@@ -1,0 +1,8 @@
+CoreLang.Mode : Type
+CoreLang.Ty : Type
+CoreTerm.cellOf : CoreLang.Ty → Option (CoreLang.Mode × CoreLang.Ty)
+  := fun x =>
+  match x with
+  | CoreLang.Ty.ptr μ t => some (μ, t)
+  | CoreLang.Ty.loc μ t => some (μ, t)
+  | x => none

@@ -86,7 +86,7 @@ theorem emitInst_tg {Ls : List String} (fr : Frame) (sm : Option Scc.IR.StackMap
     simp only [emitInst]
     repeat tg_step
   all_goals simp only [emitInst, Spike.Lib.LowerShape.newBufCall, Spike.Lib.LowerShape.xchgLoad,
-    Spike.Lib.LowerShape.xchgStore]
+    Spike.Lib.LowerShape.xchgStore, Scc.Emit.X64.loadIns]
   all_goals repeat tg_step
 
 /-- **A terminator of `lowerC2`'s shape jumps to its targets' labels only.** -/

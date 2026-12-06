@@ -52,7 +52,7 @@ cells `H tid b` (phase `b`) kept by every instruction under `TreeJ.disp` at
 the purity predicate of `tkGhost`, holding in phase `false` at every start
 state, the `NTFree` invariant `hNT` and each thread's `NPSafeP`,
 `counter = N` at every final reachable configuration. -/
-theorem ticket_counter_core (A : Arch) {fuel : Nat}
+theorem ticket_counter_core [I.NoDev] (A : Arch) {fuel : Nat}
     (N : Nat) (x o c : BitVec 64) (hxo : Decls.overlaps x 4 o 4 = false) (hxc : Decls.overlaps x 4 c 4 = false)
     (hoc : Decls.overlaps o 4 c 4 = false) (hN32 : N + 1 < 2 ^ 32)
     {states : List I.State} {initMem : List (Loc × Val)} (hN : states.length = N)

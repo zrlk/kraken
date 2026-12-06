@@ -1,0 +1,134 @@
+-- AES-128 against FIPS-197: the example vector of appendix C.1 and the cipher example of
+-- appendix B (encryption and decryption of each), the last round key of the key expansion
+-- example of appendix A.1, and the S-box against its inverse.  Exit status 0 when all agree;
+-- otherwise 8 * check + the first word that differs (1-4): check 1 C.1 encryption, 2 C.1
+-- decryption, 3 B encryption, 4 B decryption, 5 round key 10 of A.1, 6 S-box (word 1: the first
+-- x with InvS(S(x)) != x; word 2: S(0x53) != 0xed).
+
+import Bytes
+import OBytes
+import Aes
+
+-- 0 when c[p..p+16) holds the big-endian words e0..e3, else 1 + the first that differs.
+def chk4{k}(a : {Loc own Array[k] U8 | ini >= k} * Int[k] * Int * U32 * U32 * U32 * U32) : Int =
+  let (c, kv, p, e0, e1, e2, e3) = a
+  let (c1, w0) = get4O{k}(c, kv, p)
+  let (c2, w1) = get4O{k}(c1, kv, (p + 4))
+  let (c3, w2) = get4O{k}(c2, kv, (p + 8))
+  let (c4, w3) = get4O{k}(c3, kv, (p + 12))
+  if (fcmp eq w0 e0) = 0 then
+    ret 1
+  else if (fcmp eq w1 e1) = 0 then
+    ret 2
+  else if (fcmp eq w2 e2) = 0 then
+    ret 3
+  else if (fcmp eq w3 e3) = 0 then
+    ret 4
+  else
+    ret 0
+
+-- c[p..p+16) := the big-endian words x0..x3.
+def set4{k}(a : {Loc own Array[k] U8 | ini >= k} * Int[k] * Int * U32 * U32 * U32 * U32) : {Loc own Array[k] U8 | ini >= k} * Int =
+  let (c, nv, p, x0, x1, x2, x3) = a
+  if (bFits(p, 16, nv)) = 1 then
+    let c1 = put4O{k}(c, nv, p, x0)
+    let c2 = put4O{k}(c1, nv, (p + 4), x1)
+    let c3 = put4O{k}(c2, nv, (p + 8), x2)
+    ret ((put4O{k}(c3, nv, (p + 12), x3)), 0)
+  else
+    ret (c, 1)
+
+-- 8 * id + r when r != 0, else 0.
+def code(a : Int * Int) : Int =
+  let (id, r) = a
+  if r = 0 then
+    ret 0
+  else
+    ret ((id + (id + (id + (id + (id + (id + (id + id))))))) + r)
+
+-- Encrypt pt under key, compare with ct (check e); decrypt, compare with pt (check d).
+def encDec(a : U32 * U32 * U32 * U32 * U32 * U32 * U32 * U32 * U32 * U32 * U32 * U32 * Int * Int) : Int =
+  let (k0, k1, k2, k3, p0, p1, p2, p3, x0, x1, x2, x3, e, d) = a
+  let kv = nameI 768
+  let c0 = aesInit{kv}((newBuf[U8] kv), kv)
+  let kl = nameI 16
+  let (key, fz1s) = set4{kl}((newBuf[U8] kl), kl, 0, k0, k1, k2, k3)
+  let fz1 = fz1s
+  let (c1, key1) = aesKey{kv, kl}(c0, kv, key, kl)
+  let (c2, fz2s) = set4{kv}(c1, kv, 688, p0, p1, p2, p3)
+  let fz2 = fz1 + fz2s
+  let c3 = aesEnc{kv}(c2, kv)
+  let (c4, r1) = chk4c{kv}(c3, kv, 688, x0, x1, x2, x3)
+  if r1 = 0 then
+    let c5 = aesDec{kv}(c4, kv)
+    ret (bFixed(fz2, (code(d, (chk4{kv}(c5, kv, 688, p0, p1, p2, p3))))))
+  else
+    ret (bFixed(fz2, (code(e, r1))))
+
+-- chk4 that hands the context back.
+def chk4c{k}(a : {Loc own Array[k] U8 | ini >= k} * Int[k] * Int * U32 * U32 * U32 * U32) : {Loc own Array[k] U8 | ini >= k} * Int =
+  let (c, kv, p, e0, e1, e2, e3) = a
+  let (c1, w0) = get4O{k}(c, kv, p)
+  let (c2, w1) = get4O{k}(c1, kv, (p + 4))
+  let (c3, w2) = get4O{k}(c2, kv, (p + 8))
+  let (c4, w3) = get4O{k}(c3, kv, (p + 12))
+  if (fcmp eq w0 e0) = 0 then
+    ret (c4, 1)
+  else if (fcmp eq w1 e1) = 0 then
+    ret (c4, 2)
+  else if (fcmp eq w2 e2) = 0 then
+    ret (c4, 3)
+  else if (fcmp eq w3 e3) = 0 then
+    ret (c4, 4)
+  else
+    ret (c4, 0)
+
+-- Round key 10 of the key expansion example (FIPS-197 A.1).
+def rk10(u : Unit) : Int =
+  let kv = nameI 768
+  let c0 = aesInit{kv}((newBuf[U8] kv), kv)
+  let kl = nameI 16
+  let (key, fz1s) = set4{kl}((newBuf[U8] kl), kl, 0, (cvt U32 729683222), (cvt U32 682545830), (cvt U32 2885096840), (cvt U32 164581180))
+  let fz1 = fz1s
+  let (c1, key1) = aesKey{kv, kl}(c0, kv, key, kl)
+  ret (bFixed(fz1, (code(5, (chk4{kv}(c1, kv, 672, (cvt U32 3491035560), (cvt U32 3387827593), (cvt U32 3779005640), (cvt U32 3059944614)))))))
+
+-- 1 + x for the first x in [x, 256) with InvS(S(x)) != x, else 0.
+def sboxL{k}(a : {Loc own Array[k] U8 | ini >= k} * Int[k] * Int) : Int =
+  let (c, kv, x) = a
+  if x = 256 then
+    ret 0
+  else
+    let (c1, s) = getO{k}(c, kv, x)
+    let (c2, y) = getO{k}(c1, kv, (256 + (toInt (cvt U64 s))))
+    if (toInt (cvt U64 y)) = x then
+      tail sboxL{k}(c2, kv, (x + 1))
+    else
+      ret (x + 1)
+
+def sbox(u : Unit) : Int =
+  let kv = nameI 768
+  let c0 = aesInit{kv}((newBuf[U8] kv), kv)
+  let (c1, s) = getO{kv}(c0, kv, 83)
+  if (fcmp eq s (cvt U8 237)) = 1 then
+    if (sboxL{kv}(c1, kv, 0)) = 0 then
+      ret 0
+    else
+      ret 49
+  else
+    ret 50
+
+def main(u : Unit) : Int =
+  let r1 = encDec((cvt U32 66051), (cvt U32 67438087), (cvt U32 134810123), (cvt U32 202182159), (cvt U32 1122867), (cvt U32 1146447479), (cvt U32 2291772091), (cvt U32 3437096703), (cvt U32 1774510296), (cvt U32 1786446896), (cvt U32 3637360512), (cvt U32 1890895194), 1, 2)
+  if r1 = 0 then
+    let r2 = encDec((cvt U32 729683222), (cvt U32 682545830), (cvt U32 2885096840), (cvt U32 164581180), (cvt U32 843314856), (cvt U32 2287612045), (cvt U32 825333922), (cvt U32 3761702708), (cvt U32 958759965), (cvt U32 47974907), (cvt U32 3692135831), (cvt U32 426380082), 3, 4)
+    if r2 = 0 then
+      let r3 = rk10(())
+      if r3 = 0 then
+        tail sbox(())
+      else
+        ret r3
+    else
+      ret r2
+  else
+    ret r1

@@ -22,6 +22,8 @@ so `tw_load_hello`'s `hw` is on `cellsOf asm`; the rest is AArch64's at x86-64's
 import Spike.Lib.X64HelloAssembly
 import Spike.Lib.X64HelloPostAbW
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloPostAbH
 
 open Kraken.Promising Kraken.Promising.X64 Scc.Sem Scc.Sem.X64 Scc.Sem.Kernel
@@ -36,7 +38,7 @@ open Scc.Cert.WideX64 (wideIn)
 
 variable {arch : WeakMem.Arch} {Λ : Scc.Sem.Layout} {B : Budget} {asm : Asm} {Q : WakeRel} {E : Entry}
   {D : WSideH Q.ι} {M : X64WakeM0.MSide Q.ι} {r0 r1 : Q.ι → Range} {AbW : isa.State → Prop}
-  {hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0} {hem : NoWrite D} {AbT : State → Prop}
+  {hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0} {hem : NoWrite lbs D} {AbT : State → Prop}
 
 /-- **`hello_obligations`' `tw_load` at `TwH`.** -/
 theorem tw_load_hello (hw : ∀ cells, cellsOf asm = some cells → wideIn (cells.map (·.1)) = true) :
@@ -45,7 +47,7 @@ theorem tw_load_hello (hw : ∀ cells, cellsOf asm = some cells → wideIn (cell
 
 /-- **`hello_obligations`' `tw_step` at `TwH`.** -/
 theorem tw_step_hello (hKR : Q.KR = KRHE D r0 r1)
-    (hC : HelloCompat Q D M ((target (kernel 2) E).marks asm Λ) Λ arch AbW hcw hem)
+    (hC : HelloCompat lbs Q D M ((target (kernel 2) E).marks asm Λ) Λ arch AbW hcw hem)
     /- Hypothesis: the worker's states keep `AbT` but at a refused
     `write`, and are at an abort site only at `writeErr`, in `AbT`. True only
     under the worker/thread prologues' stack-limit hedge (else `scc_rt_grow`
@@ -66,7 +68,7 @@ theorem tw_step_hello (hKR : Q.KR = KRHE D r0 r1)
       rw [hC.1.pt1] at h; obtain ⟨_, _, hw⟩ := h.wi; exact hC.1.noSite w _ _ _ hw) hcl
 
 /-- **`hello_obligations`' `post_abort` at `TiPre Ab Ac ∧ TwH`.** -/
-theorem post_abort_hello {Ab Ac : State → Prop} (hKR : Q.KR = KRHE D r0 r1) (hPT0 : Q.PT0 = X64WakeM0.PT0 M)
+theorem post_abort_hello {Ab Ac : State → Prop} (hKR : Q.KR = KRHE D r0 r1) (hPT0 : Q.PT0 = X64WakeM0.PT0 lbs M)
     (hMμ : M.μ = (target (kernel 2) E).marks asm Λ)
     /- Hypothesis, as at `tw_step_hello`: true only under the
     worker/thread prologues' stack-limit hedge (else `scc_rt_grow` →
@@ -74,7 +76,7 @@ theorem post_abort_hello {Ab Ac : State → Prop} (hKR : Q.KR = KRHE D r0 r1) (h
     step. -/
     (hab1W : ∀ w s c fs, D.Wi w s c fs → AbFacts ((target (kernel 2) E).marks asm Λ) AbT s)
     (hwit : ∀ t s, Q.Post Λ t s → X64WakeRunInv.RunInv Λ E t → ∃ w, Components (machine (kernel 2)) Λ w t s) :
-    HelloCompat Q D M ((target (kernel 2) E).marks asm Λ) Λ arch AbW hcw hem →
+    HelloCompat lbs Q D M ((target (kernel 2) E).marks asm Λ) Λ arch AbW hcw hem →
       ∀ tr t s tid es t' k, (srcS helloSrc arch).Reach (obs tr) s → Q.Post Λ t s →
         TiPre Ab Ac t tr ∧ TwH Λ E AbT t tr →
         (machine (kernel 2)).Step ((target (kernel 2) E).marks asm Λ) tid t es t' → Ev.abort k ∈ es →

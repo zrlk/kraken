@@ -1,0 +1,8 @@
+CoreLang.Idx : Type
+CoreLang.Idx.shift : Nat → CoreLang.Idx → CoreLang.Idx
+CoreTerm.shiftN : Nat → CoreLang.Idx → CoreLang.Idx
+  eq_def ∀ (x : Nat) (x_1 : CoreLang.Idx),
+  CoreTerm.shiftN x x_1 =
+    match x, x_1 with
+    | 0, i => i
+    | n.succ, i => CoreLang.Idx.shift 0 (CoreTerm.shiftN n i)

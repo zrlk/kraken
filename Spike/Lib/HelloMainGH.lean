@@ -21,6 +21,8 @@ import Spike.Lib.HelloMainG
 import Spike.Lib.HelloAssemblyI
 import Spike.Lib.HelloGOf2H
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloMainGH
 
 open CoreLang CoreTerm
@@ -42,10 +44,10 @@ section Inst
 
 variable {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.A64.Out} {Λ0 : Scc.Sem.Layout}
   (hp : PlaceW pcfg Λ0 o) (i : CoreTerm.Expr → String → Nat → Option Nat)
-  {arch : WeakMem.Arch} {R1 : Cfg → TermRun.Cfg → Prop} {cS : ιH hp i → WeakMem.Address}
-  {pT : ιH hp i → Loc} {Pa : ιH hp i → Inv2Params isaLSE2} {G : ιH hp i → Loc → Val → Prop}
-  {passT : State → Prop} {D : WSideH (ιH hp i)} {r0 r1 : ιH hp i → Range} {asm : String} {E : Entry}
-  {G0 : ιH hp i → Loc → Val → Prop}
+  {arch : WeakMem.Arch} {R1 : Cfg → TermRun.Cfg → Prop} {cS : ιH lbs hp i → WeakMem.Address}
+  {pT : ιH lbs hp i → Loc} {Pa : ιH lbs hp i → Inv2Params isaLSE2} {G : ιH lbs hp i → Loc → Val → Prop}
+  {passT : State → Prop} {D : WSideH (ιH lbs hp i)} {r0 r1 : ιH lbs hp i → Range} {asm : String} {E : Entry}
+  {G0 : ιH lbs hp i → Loc → Val → Prop}
 
 /-- **`HMainRH` at `HelloAssemblyI`'s `MH`** (see the module doc): the
 form `hello_obligations_I`'s `hMainR` takes, at `R1 ∧ VPriv`. -/
@@ -59,23 +61,23 @@ theorem hMainRH_ofGH {Fr : HelloSpawnR.FrP}
     (hsub1 : ∀ w, (r1 w).Sub (RuntimeLayout.ofPlaceW hp i).Λ.stackPool)
     /- row: 5j-segEnd (the segment end, per clone) -/
     (hpc : ∀ d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ l,
-      SpawnPrem (Spike.Lib.HelloQ.helloQ arch (fun d s => R1 d s ∧ VPriv (RuntimeLayout.ofPlaceW hp i).Λ E d)
-        (ιH hp i) (SRH hp i) (fun w => w.1.cT) cS pT Pa G passT (MH hp i G0 E hpa) D r0 r1)
+      SpawnPrem (Spike.Lib.HelloQ.helloQ lbs arch (fun d s => R1 d s ∧ VPriv (RuntimeLayout.ofPlaceW hp i).Λ E d)
+        (ιH lbs hp i) (SRH lbs hp i) (fun w => w.1.cT) cS pT Pa G passT (MH lbs hp i G0 E hpa) D r0 r1)
         (RuntimeLayout.ofPlaceW hp i).Λ asm E 0
         d s th stack tls r →
       (helloS arch).Run s [] s' →
-      PreRH arch (fun d s => R1 d s ∧ VPriv (RuntimeLayout.ofPlaceW hp i).Λ E d) (SRH hp i) (fun w => w.1.cT) cS pT
+      PreRH lbs arch (fun d s => R1 d s ∧ VPriv (RuntimeLayout.ofPlaceW hp i).Λ E d) (SRH lbs hp i) (fun w => w.1.cT) cS pT
         Pa G passT
-        (MH hp i G0 E hpa) D r0 r1 (RuntimeLayout.ofPlaceW hp i).Λ w d th stack s s' s0 s1 lbl lsize ts j own₀ l →
+        (MH lbs hp i G0 E hpa) D r0 r1 (RuntimeLayout.ofPlaceW hp i).Λ w d th stack s s' s0 s1 lbl lsize ts j own₀ l →
       Fr lbl lsize th s →
       ∃ c Rm F₂ cA x29 ra tp, MainSegH (RuntimeLayout.ofPlaceW hp i).exe
           (endOf (RuntimeLayout.ofPlaceW hp i).exe helloProg (RuntimeLayout.ofPlaceW hp i).pfx)
           th c Rm F₂ cA x29 ra tp ∧
         lbl l = some cA.toNat ∧ tp = (RuntimeLayout.ofPlaceW hp i).pinA + 0#64 + 8#64 ∧
         (RuntimeLayout.ofPlaceW hp i).stacksA.toNat + 4096 ≤ ((⟨Rm.base, -144, 48⟩ : Region).addr (-32)).toNat) :
-    HMainRH arch (fun d s => R1 d s ∧ VPriv (RuntimeLayout.ofPlaceW hp i).Λ E d) (SRH hp i) (fun w => w.1.cT) cS pT
+    HMainRH lbs arch (fun d s => R1 d s ∧ VPriv (RuntimeLayout.ofPlaceW hp i).Λ E d) (SRH lbs hp i) (fun w => w.1.cT) cS pT
       Pa G passT
-      (MH hp i G0 E hpa) D r0 r1 (RuntimeLayout.ofPlaceW hp i).Λ asm E Fr :=
+      (MH lbs hp i G0 E hpa) D r0 r1 (RuntimeLayout.ofPlaceW hp i).Λ asm E Fr :=
   HelloMainHRI.hMainRH_ofI hp i (HelloMainG.hprog_IH hpa hhp)
     (fun w => by
       show HelloMainInv.mainInvP _ _

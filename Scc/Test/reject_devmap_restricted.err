@@ -1,0 +1,1 @@
+reject_devmap_restricted.w: error: type error in 'f': f: a restricted function violates the restricted rules

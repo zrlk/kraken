@@ -1,0 +1,4 @@
+CoreTerm.BitOp1 : Type
+  | CoreTerm.BitOp1.not : CoreTerm.BitOp1
+  | CoreTerm.BitOp1.ctz : CoreTerm.BitOp1
+  | CoreTerm.BitOp1.popcnt : CoreTerm.BitOp1

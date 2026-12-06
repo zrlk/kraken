@@ -67,7 +67,7 @@ theorem wp_str_c {P : Params} {A : Arch} {tid : Nat} (hne : P.c ≠ P.l) (hN32 :
   refine EvTree.eraseWPR_store_pure hn (by show 0 < (r.wr P.C).q; rw [hq]; decide) (hW.2.1 _) ?_ ?_
   · -- a pending promise of `C` is fulfilled: impossible under the clean flag
     intro cx' tw hc hev hpd'
-    have hget : c.mem.get? tw = some ⟨P.C, BitVec.setWidth 128 (BitVec.setWidth 32 t.st.st.1.regs.X5.toBitVec), tid⟩ ∧ tw ∈ t.prom ∧ cx'.mem = c.mem := by
+    have hget : c.mem.get? tw = some ⟨P.C, BitVec.setWidth 128 (BitVec.setWidth 32 t.st.st.1.regs.X5.toBitVec), tid, none⟩ ∧ tw ∈ t.prom ∧ cx'.mem = c.mem := by
       rcases hev.cases with ⟨hm', htw, hg⟩ | ⟨-, rfl⟩
       · exact ⟨hg, htw, hm'⟩
       · obtain ⟨⟨w, hw⟩, -⟩ := E.pend _ hpd'

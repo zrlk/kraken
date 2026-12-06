@@ -284,11 +284,11 @@ theorem write (h : CtxLe iv cx cxe) (hi : cx.Inv tid) {ivs ivs' : InstrViews}
     obtain ⟨cxe₂, hc', hr, hm, hp⟩ := hex
     exact ⟨cxe₂, tw, hc', hev, hev.congr h.mem h.prom hm hp,
       mk' hr hb2 hp2 (h.sim.ivb.mono (writeSuccs_bnd A tid ivs h.sim.bnd hivsb hexb hc).2) hm hp⟩
-  rcases (mem_writeSuccs A tid).mp hc with ⟨t, htp, w, hw, hl, hvv, htid, ⟨hok1, hok2⟩, rfl⟩ |
+  rcases (mem_writeSuccs A tid).mp hc with ⟨t, htp, w, hw, hl, hvv, htid, hwdv, ⟨hok1, hok2⟩, rfl⟩ |
     ⟨⟨hok1, hok2⟩, rfl⟩
   · -- fulfil the same promise
     have ht : (TMap.idUpTo cx.mem.last).dom t := h.sim.promDom t htp
-    refine ⟨_, (mem_writeSuccs A tid).mpr (.inl ⟨t, h.prom ▸ htp, w, by rw [h.mem]; exact hw, hl, hvv, htid,
+    refine ⟨_, (mem_writeSuccs A tid).mpr (.inl ⟨t, h.prom ▸ htp, w, by rw [h.mem]; exact hw, hl, hvv, htid, hwdv,
       ⟨Nat.lt_of_le_of_lt hB hok1, fun a ha => by rw [h.mem]; exact hok2 a ha⟩, rfl⟩),
       Sim.afterWrite_rel A h.sim.rel hivs.addrW _ xcl l v ht hfwd true true (Nat.zero_le _), h.mem, ?_⟩
     show cxe.prom.erase t = cx.prom.erase t

@@ -1,0 +1,8 @@
+CoreLang.Tier : Type
+CoreLang.Tier.boxed : CoreLang.Tier
+CoreLang.Ty : Type
+CoreLang.Ty.tier : CoreLang.Ty → CoreLang.Tier
+CoreLang.instDecidableEqTier : DecidableEq CoreLang.Tier
+CoreTerm.armOK : CoreLang.Ty → Bool
+  := fun U => !CoreTerm.headSV U || U.tier != CoreLang.Tier.boxed
+CoreTerm.headSV : CoreLang.Ty → Bool

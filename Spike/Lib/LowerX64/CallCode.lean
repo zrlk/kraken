@@ -7,8 +7,8 @@ the instructions of `depthPre`, `depthTerm`, `deepBlock` and `callPost`
 model covers (`classify`).
 
 - `emitInst_getTp`: `getTp d` is `movq %fs:0, %rax` then `%rax` into `d`;
-- `emitInst_load64`, `emitInst_store64`: a 64-bit load or store through an
-  IR register's address is its base into `%rcx`, then `movq disp(%rcx),
+- `emitInst_load64`, `emitInst_store64`: a 64-bit load (not through a device
+  register) or store through an IR register's address is its base into `%rcx`, then `movq disp(%rcx),
   %rax` and `%rax` into `d`, or the value into `%rax` and `movq %rax,
   disp(%rcx)`;
 - `emitInst_bin_add`, `addItems`, `okBlk_add`, `arun_add`: the depth's bump
@@ -46,14 +46,16 @@ set_option linter.unusedSimpArgs false
 theorem emitInst_getTp (fr : Scc.Emit.X64.Frame) (sm : Option Scc.IR.StackMap.Entry) (d : Scc.IR.Reg) :
     emitInst fr sm (.getTp d) = (do movFs .rax Scc.IR.Tcb.self; st fr .rax d) := rfl
 
-/-- **The code of a 64-bit load** `d := [a.base + a.disp]`: the base into
-`%rcx`, `movq disp(%rcx), %rax`, `%rax` into `d`. -/
+/-- **The code of a 64-bit load** `d := [a.base + a.disp]` through a register
+that is not a device register: the base into `%rcx`, `movq disp(%rcx), %rax`,
+`%rax` into `d`. -/
 theorem emitInst_load64 (fr : Scc.Emit.X64.Frame) (sm : Option Scc.IR.StackMap.Entry) (k : Scc.IR.Order)
-    (d : Scc.IR.Reg) (a : Scc.IR.Addr) :
+    (d : Scc.IR.Reg) (a : Scc.IR.Addr) (hd : fr.devRegs.contains a.base = false) :
     emitInst fr sm (.load k .w64 d a) = (do
       ld fr (.reg a.base) .rcx
       ins (i64 (.mov (xr .rax) (om (mem .rcx a.disp))))
-      st fr .rax d) := rfl
+      st fr .rax d) := by
+  simp only [emitInst, hd]; rfl
 
 /-- **The code of a 64-bit store** `[a.base + a.disp] := v`: the base into
 `%rcx`, `v` into `%rax`, `movq %rax, disp(%rcx)`. -/

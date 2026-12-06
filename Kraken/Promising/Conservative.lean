@@ -34,6 +34,7 @@ determinism needs is only that `coh(l)` is at or past the last write and at
 most `|M|`.
 -/
 import Kraken.Promising.Rel
+import Kraken.Promising.DevFacts
 
 namespace Kraken.Promising
 
@@ -57,6 +58,10 @@ def seqRun {σ : Type} (tid : Nat) (mem : Memory) : EvTree σ → List (σ × Me
     | some v => seqRun tid (mem.append { loc := l, val := v, tid }).1 (ret old)
     | none => seqRun tid mem (ret old)
   | .fence _ ret => seqRun tid mem (ret ())
+  | .devRead k pr dl vals ret =>
+    vals.flatMap fun v => seqRun tid (mem.append (devMsg tid (.rd k) pr dl v)).1 (ret v)
+  | .devWrite k pr dl wv ret =>
+    [wv].flatMap fun v => seqRun tid (mem.append (devMsg tid (.wr k) pr dl v)).1 (ret ())
 
 /-- A tree with no store exclusive and no RMW: the fragment on which the
 promising and sequential runs coincide exactly. -/
@@ -68,6 +73,8 @@ def EvTree.NoExcl {σ : Type} : EvTree σ → Prop
   | .store _ xcl _ _ ret => xcl = false ∧ ∀ b, NoExcl (ret b)
   | .rmw .. => False
   | .fence _ ret => NoExcl (ret ())
+  | .devRead _ _ _ _ ret => ∀ v, NoExcl (ret v)
+  | .devWrite _ _ _ _ ret => ∀ v, NoExcl (ret v)
 
 /-! ## Memory: the last write to a location -/
 
@@ -292,49 +299,7 @@ end Memory
 
 /-! ## Views -/
 
-theorem Loc.compare_eq_eq_iff {a b : Loc} : compare a b = .eq ↔ a = b := by
-  show (compare a.addr.toNat b.addr.toNat).then (compare a.bytes b.bytes) = .eq ↔ _
-  rw [Ordering.then_eq_eq, Nat.compare_eq_eq, Nat.compare_eq_eq]
-  constructor
-  · rintro ⟨h1, h2⟩
-    cases a; cases b
-    simp only at h1 h2
-    rw [BitVec.eq_of_toNat_eq h1, h2]
-  · rintro rfl; exact ⟨rfl, rfl⟩
-
 namespace Views
-
-theorem find?_setSorted {β} (xs : List (Loc × β)) (l l' : Loc) (b : β) :
-    (setSorted xs l b).find? (·.1 == l') = if l' = l then some (l, b) else xs.find? (·.1 == l') := by
-  induction xs with
-  | nil =>
-    by_cases h : l' = l
-    · subst h; simp [setSorted]
-    · simp [setSorted, h, Ne.symm h]
-  | cons p rest ih =>
-    obtain ⟨l₀, b₀⟩ := p
-    simp only [setSorted]
-    split
-    · by_cases h : l' = l
-      · subst h; simp
-      · simp [h, Ne.symm h]
-    · next hc =>
-      have : l = l₀ := Loc.compare_eq_eq_iff.mp hc
-      subst this
-      by_cases h : l' = l
-      · subst h; simp
-      · simp [h, Ne.symm h]
-    · next hc =>
-      have hne : l ≠ l₀ := fun h => by
-        subst h; rw [Loc.compare_eq_eq_iff.mpr rfl] at hc; cases hc
-      by_cases h0 : l₀ = l'
-      · subst h0; simp [Ne.symm hne]
-      · simp [h0, ih]
-
-theorem getCoh_setCoh (v : Views) (l l' : Loc) (t : View) :
-    (v.setCoh l t).getCoh l' = if l' = l then max (v.getCoh l) t else v.getCoh l' := by
-  simp only [getCoh, setCoh, find?_setSorted]
-  split <;> simp
 
 theorem getFwd_setFwd (v : Views) (l l' : Loc) (f : FwdItem) :
     (v.setFwd l f).getFwd l' = if l' = l then some f else v.getFwd l' := by
@@ -357,6 +322,7 @@ structure Views.Le (vs : Views) (n : Nat) : Prop where
   vRel : vs.vRel ≤ n
   fwd : ∀ l f, vs.getFwd l = some f → f.view ≤ n
   vwOldNT : vs.vwOldNT ≤ n
+  pcoh : ∀ p, vs.getPcoh p ≤ n
 
 /-- Every view of an instruction's dependencies is at most `n`. -/
 structure InstrViews.Le (iv : InstrViews) (n : Nat) : Prop where
@@ -456,7 +422,7 @@ theorem Views.Seq.read {vs : Views} {m : Memory} (hs : vs.Seq tid m) {l : Loc} {
         vCAP := max vs.vCAP a
         xclb := if xcl then some (t, νpost, l) else vs.xclb } m := by
   have hle := hs.le
-  refine ⟨?_, ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_⟩
+  refine ⟨?_, ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hle.pcoh⟩, ?_⟩
   · intro l'
     show m.lastWrite l' ≤ (vs.setCoh l νpost).getCoh l'
     rw [Views.getCoh_setCoh]
@@ -544,7 +510,8 @@ theorem Ctx.Seq.write {c : Ctx} {m : Memory} {k : StoreKind} {xcl : Bool} {l : L
     rw [hprom]; simp
   · show Views.Seq tid _ c.mem
     rw [hmem]
-    refine ⟨?_, ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_⟩
+    refine ⟨?_, ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+      fun p => by have := hle.pcoh p; show c.views.getPcoh p ≤ _; rw [hlast]; omega_t⟩, ?_⟩
     · intro l'
       show (m.append _).1.lastWrite l' ≤ (c.views.setCoh l (m.last + 1)).getCoh l'
       rw [Memory.lastWrite_append, Views.getCoh_setCoh]
@@ -666,11 +633,109 @@ theorem writeSuccs_plain {c : Ctx} (k : StoreKind) (l : Loc) (v : Val) (hc : c.S
   subst hc''
   exact ⟨hm, hs⟩
 
+/-! ### Device reads under the invariant -/
+
+/-- A device access keeps every view at most `n` when the arrival is. -/
+theorem afterDev_le {c : Ctx} {n : Nat} (hle : c.views.Le n) (hiv : iv.Le n) (op : DevOp) (pr : BitVec 64)
+    (dl : Loc) (v : Val) {t : Time} (ht : t ≤ n) (ful : Bool) : (afterDev iv c op pr dl v t ful).views.Le n := by
+  have hcoh : ∀ l', ((c.views.setPcoh pr t).setCoh dl t).getCoh l' ≤ n := fun l' => by
+    rw [Views.getCoh_setCoh]; simp only [Views.getCoh_setPcoh]
+    have := hle.coh dl; have := hle.coh l'
+    split <;> omega_t
+  have hpc : ∀ p, ((c.views.setPcoh pr t).setCoh dl t).getPcoh p ≤ n := fun p => by
+    show (c.views.setPcoh pr t).getPcoh p ≤ n
+    rw [Views.getPcoh_setPcoh]
+    have := hle.pcoh pr; have := hle.pcoh p
+    split <;> omega_t
+  have hfwd : ∀ l f, ((c.views.setPcoh pr t).setCoh dl t).getFwd l = some f → f.view ≤ n :=
+    fun l f h => hle.fwd l f h
+  have := hiv.addrW
+  cases op with
+  | rd k =>
+    exact ⟨hcoh, by simp only [afterDev]; have := hle.vrNew; split <;> omega_t,
+      by simp only [afterDev]; have := hle.vrOld; omega_t, hle.vrOldNR,
+      by simp only [afterDev]; have := hle.vwNew; split <;> omega_t, hle.vwOld,
+      by simp only [afterDev]; have := hle.vCAP; omega_t, hle.vRel, hfwd, hle.vwOldNT, hpc⟩
+  | wr k =>
+    exact ⟨hcoh, hle.vrNew, hle.vrOld, hle.vrOldNR, hle.vwNew,
+      by simp only [afterDev]; have := hle.vwOld; omega_t,
+      by simp only [afterDev]; have := hle.vCAP; omega_t,
+      by simp only [afterDev]; have := hle.vRel; split <;> omega_t, hfwd, hle.vwOldNT, hpc⟩
+
+/-- A device access arriving at `|M| + 1` from a `Seq` context is `Seq`. -/
+theorem Ctx.Seq.dev {c : Ctx} {m : Memory} {op : DevOp} {pr : BitVec 64} {dl : Loc} {v : Val}
+    {ful : Bool} (hprom : c.prom = [m.last + 1]) (hmem : c.mem = (m.append (devMsg tid op pr dl v)).1)
+    (hv : c.views.Seq tid m) (hload : ∀ ν ∈ c.loadViews, ν ≤ m.last) (hsucc : c.succView ≤ m.last)
+    (hiv : iv.Le m.last) :
+    (afterDev iv c op pr dl v (m.last + 1) ful).Seq tid := by
+  have hlast : (m.append (devMsg tid op pr dl v)).1.last = m.last + 1 := Memory.last_append _ _
+  have hle : c.views.Le (m.last + 1) :=
+    ⟨fun l => Nat.le_succ_of_le (hv.le.coh l), Nat.le_succ_of_le hv.le.vrNew, Nat.le_succ_of_le hv.le.vrOld,
+     Nat.le_succ_of_le hv.le.vrOldNR, Nat.le_succ_of_le hv.le.vwNew, Nat.le_succ_of_le hv.le.vwOld,
+     Nat.le_succ_of_le hv.le.vCAP, Nat.le_succ_of_le hv.le.vRel, fun l f h => Nat.le_succ_of_le (hv.le.fwd l f h),
+     Nat.le_succ_of_le hv.le.vwOldNT, fun p => Nat.le_succ_of_le (hv.le.pcoh p)⟩
+  have hL := afterDev_le iv hle (hiv.mono (Nat.le_succ _)) op pr dl v (Nat.le_refl _) ful
+  have hgrow := afterDev_grow iv c op pr dl v (m.last + 1) ful
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · rw [afterDev_prom, hprom]; simp
+  · rw [afterDev_mem, hmem]
+    refine ⟨fun l' => ?_, hlast ▸ hL, ?_⟩
+    · rw [Memory.lastWrite_append]
+      by_cases h : (devMsg tid op pr dl v).loc = l'
+      · rw [ite_eq_left h]; have : dl = l' := h; subst this; exact hgrow.2.2.1
+      · rw [ite_eq_right h]; exact Nat.le_trans (hv.coh l') (hgrow.1 l')
+    · intro t0 ν l0 h
+      have h' : c.views.xclb = some (t0, ν, l0) := by cases op <;> exact h
+      obtain ⟨h1, h2⟩ := hv.xclb t0 ν l0 h'
+      refine ⟨by rw [hlast]; omega_t, fun t' w hlt hw hl => ?_⟩
+      rcases m.get?_append_eq_some _ hw with ⟨_, hw'⟩ | ⟨_, rfl⟩
+      · exact h2 t' w hlt hw' hl
+      · rfl
+  · intro ν hν
+    rw [afterDev_mem, hmem, hlast]
+    cases op with
+    | rd k =>
+      rcases List.mem_append.mp hν with hν | hν
+      · have := hload ν hν; omega_t
+      · rw [List.mem_singleton] at hν; omega_t
+    | wr k => have := hload ν hν; omega_t
+  · show _ ≤ (afterDev iv c op pr dl v (m.last + 1) ful).mem.last
+    rw [afterDev_mem, hmem, hlast]
+    have : (afterDev iv c op pr dl v (m.last + 1) ful).succView = c.succView := by cases op <;> rfl
+    rw [this]; omega_t
+
+/-- From a `Seq` context every device-read successor appends its arrival and is `Seq`. -/
+theorem devSuccs_sound {c : Ctx} {op : DevOp} {pr : BitVec 64} {dl : Loc} {vals : List Val}
+    (hc : c.Seq tid) (hiv : iv.Le c.mem.last) {v : Val} {c' : Ctx}
+    (h : (v, c') ∈ devSuccs A tid iv c op pr dl vals) :
+    v ∈ vals ∧ c'.mem = (c.mem.append (devMsg tid (op.prof A) pr dl v)).1 ∧ c'.Seq tid := by
+  obtain ⟨hv, h⟩ := (mem_devSuccs_iff A tid iv).mp h
+  rcases h with ⟨t, ht, _⟩ | ⟨_, rfl⟩
+  · rw [hc.prom] at ht; cases ht
+  · refine ⟨hv, by rw [afterDev_mem, devNowCtx_mem], ?_⟩
+    exact Ctx.Seq.dev tid iv (by simp [hc.prom]) rfl hc.views hc.loadViews hc.succView hiv
+
+/-- From a `Seq` context every value of `vals` has a device-read successor. -/
+theorem devSuccs_complete {c : Ctx} {op : DevOp} {pr : BitVec 64} {dl : Loc} {vals : List Val}
+    (hc : c.Seq tid) (hiv : iv.Le c.mem.last) {v : Val} (hv : v ∈ vals) :
+    ∃ c', (v, c') ∈ devSuccs A tid iv c op pr dl vals ∧
+      c'.mem = (c.mem.append (devMsg tid (op.prof A) pr dl v)).1 ∧ c'.Seq tid := by
+  have hb : devBound iv c (op.prof A) pr dl < c.mem.last + 1 := by
+    have hl := hc.views.le
+    have := hiv.addrR; have := hiv.addrW; have := hiv.dataW; have := hiv.condW
+    have := hl.vrNew; have := hl.vRel; have := hl.pcoh pr; have := hl.vwNew; have := hl.vCAP
+    have := hl.vrOld; have := hl.vrOldNR; have := hl.vwOld; have := hl.coh dl
+    cases op <;> simp only [DevOp.prof, devBound] <;> (repeat' split) <;> omega_t
+  have hmem := (mem_devSuccs_iff A tid iv (c := c) (op := op) (pr := pr) (dl := dl) (vals := vals)).mpr
+    ⟨hv, .inr ⟨hb, rfl⟩⟩
+  obtain ⟨_, hm, hs⟩ := devSuccs_sound A tid iv hc hiv hmem
+  exact ⟨_, hmem, hm, hs⟩
+
 /-! ### Small view updates -/
 
 theorem Views.Le.xclb {vs : Views} {n : Nat} (h : vs.Le n) (x : Option (Time × View × Loc)) :
     ({ vs with xclb := x } : Views).Le n :=
-  ⟨h.coh, h.vrNew, h.vrOld, h.vrOldNR, h.vwNew, h.vwOld, h.vCAP, h.vRel, h.fwd, h.vwOldNT⟩
+  ⟨h.coh, h.vrNew, h.vrOld, h.vrOldNR, h.vwNew, h.vwOld, h.vCAP, h.vRel, h.fwd, h.vwOldNT, h.pcoh⟩
 
 /-- Dropping the pending load exclusive. -/
 theorem Views.Seq.xclbNone {vs : Views} {m : Memory} (hs : vs.Seq tid m) :
@@ -680,7 +745,7 @@ theorem Views.Seq.xclbNone {vs : Views} {m : Memory} (hs : vs.Seq tid m) :
 /-- Raising `vrNew`/`vwNew` to anything at most `|M|`. -/
 theorem Views.Seq.setNew {vs : Views} {m : Memory} (hs : vs.Seq tid m) {r w : View} (hr : r ≤ m.last)
     (hw : w ≤ m.last) : ({ vs with vrNew := r, vwNew := w } : Views).Seq tid m :=
-  ⟨hs.coh, ⟨hs.le.coh, hr, hs.le.vrOld, hs.le.vrOldNR, hw, hs.le.vwOld, hs.le.vCAP, hs.le.vRel, hs.le.fwd, hs.le.vwOldNT⟩, hs.xclb⟩
+  ⟨hs.coh, ⟨hs.le.coh, hr, hs.le.vrOld, hs.le.vrOldNR, hw, hs.le.vwOld, hs.le.vCAP, hs.le.vRel, hs.le.fwd, hs.le.vwOldNT, hs.le.pcoh⟩, hs.xclb⟩
 
 theorem fenceStep_mem (c : Ctx) (k : FenceKind) : (fenceStep c k).mem = c.mem := by
   cases k <;> rfl
@@ -846,6 +911,26 @@ theorem runTree_sound {σ : Type} (tree : EvTree σ) :
       have := ih _ _ hc5 (by rw [hm5]; exact hiv.mono hlast) s c' h
       rw [hm5, hm3, hm2] at this
       exact this
+  | devRead k pr dl vals ret ih =>
+    intro c hc hiv s c' h
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨⟨v, c0⟩, hc0, h⟩ := h
+    obtain ⟨hv, hm0, hs0⟩ := devSuccs_sound A tid iv hc hiv hc0
+    have hlast : c.mem.last ≤ c0.mem.last := by rw [hm0, Memory.last_append]; omega_t
+    have := ih v c0 hs0 (hiv.mono hlast) s c' h
+    refine ⟨?_, this.2⟩
+    simp only [seqRun, List.mem_flatMap]
+    exact ⟨v, hv, hm0 ▸ this.1⟩
+  | devWrite k pr dl wv ret ih =>
+    intro c hc hiv s c' h
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨⟨v, c0⟩, hc0, h⟩ := h
+    obtain ⟨hv, hm0, hs0⟩ := devSuccs_sound A tid iv hc hiv hc0
+    have hlast : c.mem.last ≤ c0.mem.last := by rw [hm0, Memory.last_append]; omega_t
+    have := ih () c0 hs0 (hiv.mono hlast) s c' h
+    refine ⟨?_, this.2⟩
+    simp only [seqRun, List.mem_flatMap]
+    exact ⟨v, hv, hm0 ▸ this.1⟩
 
 /-! ## Completeness on the exclusive-free fragment -/
 
@@ -903,6 +988,30 @@ theorem runTree_complete {σ : Type} (tree : EvTree σ) :
     rw [← fenceStep_mem c k] at h
     obtain ⟨c', h1, h2, h3⟩ := ih () _ hne (fenceStep_seq tid k hc) (by rw [fenceStep_mem]; exact hiv) s m h
     exact ⟨c', by simp only [runTree]; exact h1, h2, h3⟩
+  | devRead k pr dl vals ret ih =>
+    intro c hne hc hiv s m h
+    simp only [seqRun, List.mem_flatMap] at h
+    obtain ⟨v, hv, h⟩ := h
+    obtain ⟨c0, hc0, hm0, hs0⟩ := devSuccs_complete A tid iv (op := .rd k) (pr := pr) (dl := dl) hc hiv hv
+    rw [devMsg_prof] at hm0
+    rw [← hm0] at h
+    have hlast : c.mem.last ≤ c0.mem.last := by rw [hm0, Memory.last_append]; omega_t
+    obtain ⟨c', h1, h2, h3⟩ := ih v c0 (hne v) hs0 (hiv.mono hlast) s m h
+    refine ⟨c', ?_, h2, h3⟩
+    simp only [runTree, List.mem_flatMap]
+    exact ⟨(v, c0), hc0, h1⟩
+  | devWrite k pr dl wv ret ih =>
+    intro c hne hc hiv s m h
+    simp only [seqRun, List.mem_flatMap] at h
+    obtain ⟨v, hv, h⟩ := h
+    obtain ⟨c0, hc0, hm0, hs0⟩ := devSuccs_complete A tid iv (op := .wr k) (pr := pr) (dl := dl) hc hiv hv
+    rw [devMsg_prof] at hm0
+    rw [← hm0] at h
+    have hlast : c.mem.last ≤ c0.mem.last := by rw [hm0, Memory.last_append]; omega_t
+    obtain ⟨c', h1, h2, h3⟩ := ih () c0 (hne ()) hs0 (hiv.mono hlast) s m h
+    refine ⟨c', ?_, h2, h3⟩
+    simp only [runTree, List.mem_flatMap]
+    exact ⟨(v, c0), hc0, h1⟩
 
 end Rules
 
@@ -943,6 +1052,18 @@ theorem seqRun_last_le {σ : Type} (tid : Nat) (tree : EvTree σ) :
   | fence k ret ih =>
     intro m s m' h
     exact ih () m s m' h
+  | devRead k pr dl vals ret ih =>
+    intro m s m' h
+    simp only [seqRun, List.mem_flatMap] at h
+    obtain ⟨v, _, h⟩ := h
+    have := ih v _ s m' h
+    rw [Memory.last_append] at this; omega_t
+  | devWrite k pr dl wv ret ih =>
+    intro m s m' h
+    simp only [seqRun, List.mem_flatMap] at h
+    obtain ⟨v, _, h⟩ := h
+    have := ih () _ s m' h
+    rw [Memory.last_append] at this; omega_t
 
 /-! ## One instruction of a thread -/
 
@@ -1094,7 +1215,7 @@ theorem finishInstr_seq {tid : Nat} {t : Thread I} {d : InstrDeps I.RegId} {iv :
       have hle := hvs.le
       have := hiv.condW; have := hle.vCAP
       exact ⟨hvs.coh, ⟨hle.coh, hle.vrNew, hle.vrOld, hle.vrOldNR, hle.vwNew, hle.vwOld, by show max _ _ ≤ _; omega_t,
-        hle.vRel, hle.fwd, hle.vwOldNT⟩, hvs.xclb⟩
+        hle.vRel, hle.fwd, hle.vwOldNT, hle.pcoh⟩, hvs.xclb⟩
     · exact ⟨hst, hprom', hvs, hregs.1, hregs.2⟩
   -- `fromLoads`
   have h3 : ∀ t2 : Thread I, SetRegInv t1 c.mem.last t2 → SetRegInv t1 c.mem.last
@@ -1293,7 +1414,7 @@ end Machine
 
 private def testMem : Memory :=
   { init := [(⟨0x10, 8⟩, 7)],
-    msgs := #[⟨⟨0x10, 8⟩, 1, 0⟩, ⟨⟨0x18, 8⟩, 2, 0⟩, ⟨⟨0x10, 8⟩, 3, 1⟩, ⟨⟨0x20, 8⟩, 4, 0⟩] }
+    msgs := #[⟨⟨0x10, 8⟩, 1, 0, none⟩, ⟨⟨0x18, 8⟩, 2, 0, none⟩, ⟨⟨0x10, 8⟩, 3, 1, none⟩, ⟨⟨0x20, 8⟩, 4, 0, none⟩] }
 
 /-- info: [3, 2, 4, 0] -/
 #guard_msgs in

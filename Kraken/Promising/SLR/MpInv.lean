@@ -142,7 +142,7 @@ def WorldW (P : Params) (g : Ghost) : Prop := g.rel P.Fl = P.φ ∧ ∀ v, Pred.
 /-- A prepaid writer (position 3 without `Dt`) has the flag promise
 outstanding. -/
 def PrepaidProm (P : Params) (tid : Nat) (i : Nat) (t : Thread isa) (m : Memory) (r : Res) : Prop :=
-  i = 3 → (r.wr P.Dt).q = 0 → ∃ ts ∈ t.prom, m.get? ts = some ⟨P.Fl, 1#128, tid⟩
+  i = 3 → (r.wr P.Dt).q = 0 → ∃ ts ∈ t.prom, m.get? ts = some ⟨P.Fl, 1#128, tid, none⟩
 
 /-- **The writer's invariant** at clean flag `cl` (the writer's facts do not
 depend on it: it reads nothing). -/

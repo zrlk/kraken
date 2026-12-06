@@ -140,7 +140,7 @@ theorem store (h : MemRelP Λ lbl lsize ts tm sm tp tq sp) {a : Nat} {v : Val} {
     (ha : wordAddr lbl m.loc = some a) (ho : m.loc.offset < lsize m.loc.label) (hv : ValRep lbl m.val v.toNat)
     (b : Bool) :
     MemRelP Λ lbl lsize (fun k => if k = sm.size then some (tm.last + 1) else ts k)
-      (tm.append ⟨wordLoc a, v, tid⟩).1 (sm.push m)
+      (tm.append ⟨wordLoc a, v, tid, none⟩).1 (sm.push m)
       (if b then tp ++ [tm.last + 1] else tp) tq (if b then sp ++ [sm.size] else sp) := by
   have hlast : ∀ k k', ts k = some k' → k' ≤ tm.last := fun k k' ht => h.ts_le_last (h.lt_of_ts ht) ht
   have pushGet : ∀ k m', (sm.push m)[k]? = some m' → (k < sm.size ∧ sm[k]? = some m') ∨ (k = sm.size ∧ m' = m) := by
@@ -153,7 +153,7 @@ theorem store (h : MemRelP Λ lbl lsize ts tm sm tp tq sp) {a : Nat} {v : Val} {
       · exact h'
       · rename_i hne
         simp [Array.getElem?_eq_none (by omega : sm.size ≤ k)] at hk
-  have hlastA : (tm.append ⟨wordLoc a, v, tid⟩).1.last = tm.last + 1 := by
+  have hlastA : (tm.append ⟨wordLoc a, v, tid, none⟩).1.last = tm.last + 1 := by
     simp [Memory.last, Memory.append]
   have tpNew : tm.last + 1 ∉ tp := fun hm => by have := (h.tp_le _ hm).2; omega
   have spNew : sm.size ∉ sp := fun hm => by have := h.sp_lt _ hm; omega
@@ -608,7 +608,7 @@ earlier source message to that address must map below `q` (`hmono`: Kraken
 fulfils above the thread's coherence view of the location, which covers
 every earlier write to it in one thread). -/
 theorem fulfil_unmirrored (h : MemRelP Λ lbl lsize ts tm sm tp tq sp) {q a : Nat} {v : Val} {tid : Nat}
-    {m : WeakMem.Msg} (hq : q ∈ tq) (hg : tm.get? q = some ⟨wordLoc a, v, tid⟩)
+    {m : WeakMem.Msg} (hq : q ∈ tq) (hg : tm.get? q = some ⟨wordLoc a, v, tid, none⟩)
     (ha : wordAddr lbl m.loc = some a) (ho : m.loc.offset < lsize m.loc.label) (hv : ValRep lbl m.val v.toNat)
     (hmono : ∀ k mk k', sm[k]? = some mk → mk.loc = m.loc → ts k = some k' → k' < q) :
     MemRelP Λ lbl lsize (fun k => if k = sm.size then some q else ts k) tm (sm.push m) tp (tq.erase q) sp := by

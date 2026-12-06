@@ -41,6 +41,8 @@ def SingleAccessS (Lok : Prop) (Sok : Loc → Val → Prop) (Rok : RmwKind → P
   | .load _ _ _ ret => Lok ∧ ∀ v, AccessFree (ret v)
   | .store _ _ l v ret => Sok l v ∧ ∀ b, AccessFree (ret b)
   | .rmw k _ _ _ ret => Rok k ∧ ∀ v, AccessFree (ret v)
+  | .devRead .. => False
+  | .devWrite .. => False
 
 /-- A single-access tree satisfies the trivial side conditions. -/
 theorem SingleAccess.toS {σ : Type} {tree : EvTree σ} (h : SingleAccess tree) :
@@ -53,6 +55,8 @@ theorem SingleAccess.toS {σ : Type} {tree : EvTree σ} (h : SingleAccess tree) 
   | load => exact ⟨trivial, h⟩
   | store => exact ⟨trivial, h⟩
   | rmw => exact ⟨trivial, h⟩
+  | devRead => exact h.elim
+  | devWrite => exact h.elim
 
 theorem SingleAccessS.singleAccess {Lok : Prop} {Sok : Loc → Val → Prop} {Rok : RmwKind → Prop} {D : Prop}
     {σ : Type} {tree : EvTree σ} (h : SingleAccessS Lok Sok Rok D tree) : SingleAccess tree := by
@@ -64,6 +68,8 @@ theorem SingleAccessS.singleAccess {Lok : Prop} {Sok : Loc → Val → Prop} {Ro
   | load => exact h.2
   | store => exact h.2
   | rmw => exact h.2
+  | devRead => exact h.elim
+  | devWrite => exact h.elim
 
 /-! ## The per-node transport with side conditions -/
 
@@ -186,6 +192,8 @@ def SingleAccessS2 (Lok : Prop) (Sok : Loc → Val → Prop) (Rok : RmwKind → 
   | .load _ _ _ ret => Lok ∧ ∀ v, AccessFree (ret v)
   | .store _ _ l v ret => Sok l v ∧ ∀ b, AccessFree (ret b)
   | .rmw k _ l op ret => Rok k l op ∧ ∀ v, AccessFree (ret v)
+  | .devRead .. => False
+  | .devWrite .. => False
 
 theorem SingleAccessS.toS2 {Lok : Prop} {Sok : Loc → Val → Prop} {Rok : RmwKind → Prop} {D : Prop} {σ : Type} :
     ∀ {tree : EvTree σ}, SingleAccessS Lok Sok Rok D tree → SingleAccessS2 Lok Sok (fun k _ _ => Rok k) D tree
@@ -196,6 +204,8 @@ theorem SingleAccessS.toS2 {Lok : Prop} {Sok : Loc → Val → Prop} {Rok : RmwK
   | .load .., h => h
   | .store .., h => h
   | .rmw .., h => h
+  | .devRead .., h => h.elim
+  | .devWrite .., h => h.elim
 
 theorem SingleAccessS2.singleAccess {Lok : Prop} {Sok : Loc → Val → Prop}
     {Rok : RmwKind → Loc → (Val → Option Val) → Prop} {D : Prop} {σ : Type} :
@@ -207,6 +217,8 @@ theorem SingleAccessS2.singleAccess {Lok : Prop} {Sok : Loc → Val → Prop}
   | .load .., h => h.2
   | .store .., h => h.2
   | .rmw .., h => h.2
+  | .devRead .., h => h.elim
+  | .devWrite .., h => h.elim
 
 /-- `SingleAccessS2` is monotone in its side conditions. -/
 theorem SingleAccessS2.mono {Lok Lok' : Prop} {Sok Sok' : Loc → Val → Prop}
@@ -220,6 +232,8 @@ theorem SingleAccessS2.mono {Lok Lok' : Prop} {Sok Sok' : Loc → Val → Prop}
   | .load .., h => ⟨hL h.1, h.2⟩
   | .store .., h => ⟨hS _ _ h.1, h.2⟩
   | .rmw .., h => ⟨hR _ _ _ h.1, h.2⟩
+  | .devRead .., h => h.elim
+  | .devWrite .., h => h.elim
 
 /-- **Per-node transport with side conditions on an RMW's kind, location and
 operation** (`NodeSimS` with `Rok k l op`). -/

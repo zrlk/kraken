@@ -101,6 +101,7 @@ theorem InvG.prepayTU (H : LinkHypsTU A tid pl Q) {cl : Prop} {c₀ c : Config I
       (∀ b, b ≤ c.mem.last → ∀ ρ x, reachB ρ g' x b → reachB ρ g x b) ∧
       (∀ b, b ≤ c.mem.last → (∀ t, c.threads[tid]? = some t → max t.views.vwNew t.views.vCAP ≤ b) →
         ∀ x, reachB r' g' x b → reachB r g x b) := by
+  have hwd : w.dev = none := Thread.RelFulfilsLive.dev_none (m := { w with tid }) hrel (Memory.get?_append_last _ _)
   obtain ⟨tree, hex, hrfl⟩ := hrel
   have hsh : Phase1Shape A tree := by
     obtain ⟨σ, t₀, hC₀, hQ₀⟩ := h
@@ -108,7 +109,7 @@ theorem InvG.prepayTU (H : LinkHypsTU A tid pl Q) {cl : Prop} {c₀ c : Config I
     exact H.shape _ _ (hst ▸ hQ₀) tree hex
   exact InvG.prepay_of_firstStoreG H.valid
     (fun st σ tree hQ hex => H.link (TreeJLive.storeOkTU A tid pl I.State) st σ tree hQ hex (fun _ _ _ => trivial))
-    rF t₁ w h he hg ht E hm hnp tree hex hsh
+    rF t₁ w hwd h he hg ht E hm hnp tree hex hsh
     (relFulfilsLive_firstStore (List.mem_append_right _ (List.mem_singleton_self _)) (Memory.get?_append_last _ _)
       tree _ rfl rfl hsh hrfl)
 

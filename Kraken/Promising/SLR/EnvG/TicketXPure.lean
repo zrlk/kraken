@@ -131,6 +131,8 @@ private theorem all_monoX {σ : Type} {P P' : σ → Prop} (hP : ∀ s, P s → 
   | .store _ _ _ _ _, h => fun b => all_monoX hP (h b)
   | .rmw _ _ _ _ _, h => fun v => all_monoX hP (h v)
   | .fence _ _, h => fun u => all_monoX hP (h u)
+  | .devRead .., h => fun v => all_monoX hP (h v)
+  | .devWrite .., h => fun v => all_monoX hP (h v)
 
 /-- **The no-NT invariant of a dispenser program, x64, `Arch.tso`**: the
 threads' all-release purity-and-phase specifications (any phase). -/

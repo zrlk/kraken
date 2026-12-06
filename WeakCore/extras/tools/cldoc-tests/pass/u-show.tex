@@ -1,0 +1,61 @@
+%!cl syntax u
+\documentclass{article}
+\begin{document}
+% The UnElab source, typeset as written, with tooltips through the position table.
+\begin{cl}[check, name=emit8U]
+def emit8(a : LanesU8 * U64 * Int) : U64 =
+  let (w, cnt, j) = a
+  if (fcmp eq cnt (cvt U64 0)) = 1 then ret cnt
+  else
+    let _ = emit (lane w j)
+    let cnt1 = fop sub cnt (cvt U64 1)
+    if j = 7 then ret cnt1 else tail emit8(w, cnt1, j + 1)
+\end{cl}
+% style=source is the same as the default for syntax=u.
+\begin{cl}[check, style=source]
+def f(m : Ptr pub (Int * Int)) : Int =
+  let y = load acq (fld 0 m)
+  ret (y + 1)
+\end{cl}
+% The elaboration instead of the source (math, then text), and both.
+\begin{cl}[check, show=lowered]
+def g(m : Ptr pub (Int * Int)) : Int = ret ((load acq (fld 1 m)) + 1)
+\end{cl}
+\begin{cl}[check, show=lowered, style=text]
+def g2(m : Ptr pub (Int * Int)) : Int = ret ((load acq (fld 1 m)) + 1)
+\end{cl}
+\begin{cl}[check, show=both]
+def g3(m : Ptr pub (Int * Int)) : Int = ret ((load acq (fld 1 m)) + 1)
+\end{cl}
+% same= compares the elaboration.
+\begin{cl}[syntax=cl, name=add2C, show=no]
+def add2(x : Int) : Int =
+  let «%0» = x + 1
+  let «%1» = «%0» + 1
+  ret «%1»
+\end{cl}
+\begin{cl}[check, run={add2}{.int}{[3]}, expect={[5]}, same={add2C}]
+def add2(x : Int) : Int = ret ((x + 1) + 1)
+\end{cl}
+% A refusal whose message names a temporary: «%k» matches it.
+\begin{cl}[reject="«%k» is not a torn read"]
+def v(c : Ptr pub Int) : Int =
+  let y = validate (load acq c)
+  ret 0
+\end{cl}
+% A program, checked against a library block defined above.
+\begin{cl}[check={[emit8U]}]
+def one(w : LanesU8) : U64 = ret emit8(w, cvt U64 1, 0)
+def two(w : LanesU8) : U64 = tail one(w)
+\end{cl}
+% An Expr snippet (no tooltips), and inline items.
+\begin{cl}[as=Expr]
+let y = (x, (x, x))
+ret y
+\end{cl}
+Inline \clexpr{let y = (x, (x, x)) ret y} and \clop{load acq w}.
+\end{document}
+% EXPECT-TEX: \cltip{(}
+% EXPECT-TEX: \claccepted
+% EXPECT-TEX: \clrefused{\%0 is not a torn read}
+% EXPECT-HTML: refused by the checker: <i>%0 is not a torn read</i>

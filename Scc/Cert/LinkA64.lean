@@ -47,13 +47,7 @@ elab "scc_arm_text% " id:ident : term => do
   | .ok p => return toExpr p
   | .error msg => throwError "Kraken's AArch64 parser rejects the text: {msg}"
 
-/-- **The loader's parse of `asm`** is `prog` and `secs` (`textProgram`,
-`dataSections`): the trust boundary of a generated file, checked there by
-evaluation (`#guard`). -/
-def parsesTo (asm : String) (prog : Program) (secs : DataSecs) : Bool :=
-  (match textProgram asm with
-   | .ok p => decide (p = prog)
-   | .error _ => false) && decide (dataSections asm = some secs)
+-- `parsesTo`, the trust boundary, is defined in the trusted `Scc/Sem/LoadA64.lean`.
 
 /-- The parse equations from `parsesTo`. -/
 theorem parsed_of_parsesTo {asm : String} {prog : Program} {secs : DataSecs}

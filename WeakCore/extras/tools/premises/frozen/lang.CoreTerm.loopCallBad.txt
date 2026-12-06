@@ -44,6 +44,10 @@ CoreTerm.loopCallBad : CoreTerm.Prog → String → List String → List (String
       match CoreTerm.loopCallBad p self bs lits nam e₁ with
       | some r => some r
       | none => CoreTerm.loopCallBad p self bs lits nam e₂
+    | CoreTerm.Expr.iflt a b x e₁ e₂ =>
+      match CoreTerm.loopCallBad p self bs lits nam e₁ with
+      | some r => some r
+      | none => CoreTerm.loopCallBad p self bs lits nam e₂
     | CoreTerm.Expr.cas acq rel w e v t e₁ e₂ =>
       match CoreTerm.loopCallBad p self bs lits nam e₁ with
       | some r => some r

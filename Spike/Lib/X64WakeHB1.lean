@@ -20,6 +20,8 @@ on its own; `H1G` is `H1GA` (`wake_h1A`), whose unmapped words come from
 -/
 import Spike.Lib.X64WakeRootU
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.WakeHB1
 
 open CoreLang CoreTerm
@@ -42,33 +44,34 @@ set_option hygiene false in
 /-- The layout of `ofPlaceWX`. -/
 local notation "Ly" => RuntimeLayout.ofPlaceWX hp i
 
+variable (lbs) in
 /-- **The start's memory side** at `inv0`: `msOfA` at the root's guarantee
 and owned words, the arena `arW`, `I2`'s `inv1` disjunct `inv1W`. -/
 abbrev msS : MemSide isa :=
   msOfA (Ly).Λ ((target (kernel 2) E).marks asm (Ly).Λ) (fun _ => True) (Spike.Lib.X64WakeOG.gW hp i cT)
     (fun s _ => Spike.Lib.X64.WakePh.ownGXW (Ly) (Spike.Lib.X64.Rt.Reserve.ntA (Ly).lab) s)
     (Spike.Lib.X64.WakeOD.arW hp i)
-    (I2 (Spike.Lib.X64.WakeOD.arW hp i) (L0T (Ly).Λ) (ls0T ls0) inv0
-      (Spike.Lib.X64.WakeH1Inv.inv1W asm hp i E cT Dt Ctx ls0))
-    (L0T (Ly).Λ) (ls0T ls0) []
+    (I2 (Spike.Lib.X64.WakeOD.arW hp i) (L0T lbs (Ly).Λ) (ls0T lbs ls0) inv0
+      (Spike.Lib.X64.WakeH1Inv.inv1W lbs asm hp i E cT Dt Ctx ls0))
+    (L0T lbs (Ly).Λ) (ls0T lbs ls0) []
 
 /-- **`wake_h1A`'s `hokb` at `msS`** (`WakeBoxW.okb_ms1`; the arena's facts
 from the counter's zeroed item). -/
 theorem hokb_S (hc : Spike.Lib.X64.Rt.CtrZ o) :
-    ∀ l b n, L0T (Ly).Λ l = none →
+    ∀ l b n, L0T lbs (Ly).Λ l = none →
       AllocLand (Spike.Lib.X64.WakeOD.arW hp i).heap (Spike.Lib.X64.WakeOD.arW hp i).cells b n →
-      ∀ q : Spike.Lib.X64.Alloc.Call, q.OKB (msS asm hp i E cT Dt Ctx ls0 inv0) (Ly).lab →
-        q.OKB (Spike.Lib.X64.WakeH1Inv.ms1W asm hp i E cT ls0 l b n []) (Ly).lab :=
+      ∀ q : Spike.Lib.X64.Alloc.Call, q.OKB (msS lbs asm hp i E cT Dt Ctx ls0 inv0) (Ly).lab →
+        q.OKB (Spike.Lib.X64.WakeH1Inv.ms1W lbs asm hp i E cT ls0 l b n []) (Ly).lab :=
   fun _ _ _ hl hb _ h => Spike.Lib.X64.WakeBoxW.okb_ms1
-    (Spike.Lib.X64.WakeOD.hok_W hp i E cT (fun _ => False) ls0 (fun _ _ _ => False) (fun _ _ _ => False)
+    (Spike.Lib.X64.WakeOD.hok_W (lbs := lbs) hp i E cT (fun _ => False) ls0 (fun _ _ _ => False) (fun _ _ _ => False)
       (fun _ _ _ _ _ _ => False) (fun _ _ _ _ _ _ => False) hc)
     (Spike.Lib.X64.WakeOD.arW_newOk hp i) hl hb h
 
 /-- **`wake_h1A`'s `hg` at `msS`**: its arena fields are `arW`'s. -/
-theorem hg_S : (msS asm hp i E cT Dt Ctx ls0 inv0).heap = (Spike.Lib.X64.WakeOD.arW hp i).heap ∧
-    (msS asm hp i E cT Dt Ctx ls0 inv0).cells = (Spike.Lib.X64.WakeOD.arW hp i).cells ∧
-    (msS asm hp i E cT Dt Ctx ls0 inv0).off = (Spike.Lib.X64.WakeOD.arW hp i).off ∧
-    (msS asm hp i E cT Dt Ctx ls0 inv0).units = (Spike.Lib.X64.WakeOD.arW hp i).units :=
+theorem hg_S : (msS lbs asm hp i E cT Dt Ctx ls0 inv0).heap = (Spike.Lib.X64.WakeOD.arW hp i).heap ∧
+    (msS lbs asm hp i E cT Dt Ctx ls0 inv0).cells = (Spike.Lib.X64.WakeOD.arW hp i).cells ∧
+    (msS lbs asm hp i E cT Dt Ctx ls0 inv0).off = (Spike.Lib.X64.WakeOD.arW hp i).off ∧
+    (msS lbs asm hp i E cT Dt Ctx ls0 inv0).units = (Spike.Lib.X64.WakeOD.arW hp i).units :=
   ⟨rfl, rfl, rfl, rfl⟩
 
 /-- **`Box ⊆ inv1W` at `msS` and `F0 := wFU`** (`hxa_R`'s `hB1`): `h1`'s
@@ -78,19 +81,19 @@ theorem hB1_W (hpa : Scc.Sem.X64.cellsOf asm = some o.prog) (hwp : Scc.Sem.X64.c
     (hlo0 : Λ0.code.lo = Spike.Lib.X64.WakePh.lo) (hstat : Λ0.static = fun _ => none)
     (hA13 : Scc.Cert.Spawn.X64.a13data (Ly).Λ o.prog o.secs = true)
     (hpin2 : (Ly).pinA.toNat + 200 ≤ (Ly).Λ.pinned.lo + (Ly).Λ.pinned.size) (hc : Spike.Lib.X64.Rt.CtrZ o)
-    (hti : ∀ l b n, L0T (Ly).Λ l = none →
+    (hti : ∀ l b n, L0T lbs (Ly).Λ l = none →
       AllocLand (Spike.Lib.X64.WakeOD.arW hp i).heap (Spike.Lib.X64.WakeOD.arW hp i).cells b n →
       ∀ (R : Region) (F : MachineData → Prop) (J0 : AS → Ctl → Prop) (t : UInt64),
         BoxPure (Ly) (Spike.Lib.X64.WakePh.RootU.wFU hp i) n R F J0 t →
-        Spike.Lib.X64.WakeH1GOf.TiG asm hp i E cT Dt Ctx ls0 l b n R F t)
-    (hobl : ∀ l b n, L0T (Ly).Λ l = none →
+        Spike.Lib.X64.WakeH1GOf.TiG lbs asm hp i E cT Dt Ctx ls0 l b n R F t)
+    (hobl : ∀ l b n, L0T lbs (Ly).Λ l = none →
       AllocLand (Spike.Lib.X64.WakeOD.arW hp i).heap (Spike.Lib.X64.WakeOD.arW hp i).cells b n →
-      Spike.Lib.X64.WakeRefSeg.RefObl asm hp i E cT Dt Ctx ls0 l b n) :
-    ∀ l b n, L0T (Ly).Λ l = none →
+      Spike.Lib.X64.WakeRefSeg.RefObl lbs asm hp i E cT Dt Ctx ls0 l b n) :
+    ∀ l b n, L0T lbs (Ly).Λ l = none →
       AllocLand (Spike.Lib.X64.WakeOD.arW hp i).heap (Spike.Lib.X64.WakeOD.arW hp i).cells b n →
-      ∀ s c, Spike.Lib.X64.Flow.WakeWc.Box (Ly) (msS asm hp i E cT Dt Ctx ls0 inv0)
+      ∀ s c, Spike.Lib.X64.Flow.WakeWc.Box lbs (Ly) (msS lbs asm hp i E cT Dt Ctx ls0 inv0)
           (Spike.Lib.X64.WakePh.RootU.wFU hp i) l b n s c →
-        Spike.Lib.X64.WakeH1Inv.inv1W asm hp i E cT Dt Ctx ls0 l b n s c [] :=
+        Spike.Lib.X64.WakeH1Inv.inv1W lbs asm hp i E cT Dt Ctx ls0 l b n s c [] :=
   fun l b n hl hb =>
     (Spike.Lib.X64.WakeH1A.wake_h1A asm hp i E cT Dt Ctx ls0 hpa hwp hlo0 hA13 hpin2 hc
       (hokb_S asm hp i E cT Dt Ctx ls0 inv0 hc) (hg_S asm hp i E cT Dt Ctx ls0 inv0)

@@ -194,7 +194,7 @@ def OwnMsgs (mem : Memory) : Prop := ∀ k m, mem.get? k = some m → m.tid = 0
 
 /-- An instruction of thread 0 keeps `OwnMsgs`: its new messages are its
 own, the old ones are kept. -/
-theorem ownMsgs_step {I : ISA} {A : Arch} {t : Thread I} {mem : Memory} {outs : List (Except String (Outcome I))}
+theorem ownMsgs_step {I : ISA} [I.NoDev] {A : Arch} {t : Thread I} {mem : Memory} {outs : List (Except String (Outcome I))}
     {o : Outcome I} (hs : stepOne A t 0 mem = some outs) (ho : .ok o ∈ outs) (h : OwnMsgs mem) :
     OwnMsgs o.mem := by
   intro k m hk
@@ -229,6 +229,8 @@ theorem writeTree_mono {G G' : Loc → Val → Prop} (h : ∀ l v, G l v → G' 
   | .store _ _ _ _ _, hw => ⟨h _ _ hw.1, fun b => writeTree_mono h (hw.2 b)⟩
   | .rmw _ _ _ _ _, hw => ⟨fun o v hv => h _ _ (hw.1 o v hv), fun v => writeTree_mono h (hw.2 v)⟩
   | .fence _ _, hw => fun u => writeTree_mono h (hw u)
+  | .devRead _ _ _ _ _, hw => ⟨fun v hv => h _ _ (hw.1 v hv), fun v => writeTree_mono h (hw.2 v)⟩
+  | .devWrite _ _ _ _ _, hw => ⟨h _ _ hw.1, fun u => writeTree_mono h (hw.2 u)⟩
 
 /-- Every tree writes as the trivial predicate says. -/
 theorem writeTree_true {σ : Type} : ∀ t : EvTree σ, WriteTree (fun _ _ => True) t
@@ -239,6 +241,8 @@ theorem writeTree_true {σ : Type} : ∀ t : EvTree σ, WriteTree (fun _ _ => Tr
   | .store _ _ _ _ ret => ⟨trivial, fun b => writeTree_true (ret b)⟩
   | .rmw _ _ _ _ ret => ⟨fun _ _ _ => trivial, fun v => writeTree_true (ret v)⟩
   | .fence _ ret => fun u => writeTree_true (ret u)
+  | .devRead _ _ _ _ ret => ⟨fun _ _ => trivial, fun v => writeTree_true (ret v)⟩
+  | .devWrite _ _ _ _ ret => ⟨trivial, fun u => writeTree_true (ret u)⟩
 
 /-- Every tree keeps the trivial invariant. -/
 theorem allInv_true {σ : Type} : ∀ t : EvTree σ, t.AllInv (fun _ _ => True) (fun _ => True)
@@ -249,6 +253,8 @@ theorem allInv_true {σ : Type} : ∀ t : EvTree σ, t.AllInv (fun _ _ => True) 
   | .store _ _ _ _ ret => ⟨trivial, fun b _ => allInv_true (ret b)⟩
   | .rmw _ _ _ _ ret => fun old _ => ⟨fun _ _ => trivial, allInv_true (ret old)⟩
   | .fence _ ret => fun u => allInv_true (ret u)
+  | .devRead _ _ _ _ ret => fun v _ => ⟨trivial, allInv_true (ret v)⟩
+  | .devWrite _ _ _ _ ret => ⟨trivial, fun u => allInv_true (ret u)⟩
 
 /-- **The words owned after a write of `V` to the word `L`** (`ow'`, from
 `ow` before it): `L` holding `V`, or a word other than `L` owned before
@@ -512,6 +518,10 @@ theorem touches_mono {σ : Type} {p q : Loc → Bool → Prop} (hpq : ∀ l w, p
   | rmwRet v _ ih => exact .rmwRet v ih
   | choose i _ ih => exact .choose i ih
   | fence _ ih => exact .fence ih
+  | devRead h => exact .devRead (hpq _ _ h)
+  | devReadRet v _ ih => exact .devReadRet v ih
+  | devWrite h => exact .devWrite (hpq _ _ h)
+  | devWriteRet _ ih => exact .devWriteRet ih
 
 /-- A range in the stack pool contains only addresses of the pool. -/
 theorem sub_contains {r s : Range} (h : r.Sub s) {a : Nat} (ha : r.contains a) : s.contains a := by

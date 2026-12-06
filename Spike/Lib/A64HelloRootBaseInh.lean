@@ -23,6 +23,8 @@ root-imms), and the output and configuration are the listing's `RootLit.oH`, `pc
 import Spike.Lib.A64HelloRootLit
 import Spike.Lib.A64HelloHabCtlA
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.RootBaseInh
 
 open Kraken.Promising Kraken.Promising.AArch64
@@ -63,7 +65,7 @@ set_option hygiene false in
 local notation "AW" => Spike.Lib.WakeOD.arW F.hp (iRdM Λ0)
 
 set_option hygiene false in
-local notation "MS2" => Spike.Lib.A64.HelloPh.H2Rt.ms2H (asm := SccCode.helloAsm) F.hp (iRdM Λ0) E
+local notation "MS2" => Spike.Lib.A64.HelloPh.H2Rt.ms2H lbs (asm := SccCode.helloAsm) F.hp (iRdM Λ0) E
 
 /-- **The first TCB in the pinned region** (`hpin2`): `ChildRoot.hpin2_H` at the listing's `.zero`. -/
 theorem hpin2 : (Ly).pinA.toNat + 200 ≤ (Ly).Λ.pinned.lo + (Ly).Λ.pinned.size :=
@@ -86,37 +88,40 @@ theorem hme : (Ly).Λ.imms Spike.Lib.SrcCalls.setupCont "me" 0 = some (Spike.Lib
 theorem hzI : i0M Λ0 Spike.Lib.HelloMainPreSrc.newTerm "z" 0 = some 0 :=
   HabCtlA.hz_i0M Λ0
 
+variable (lbs) in
 /-- **The base's rest at `hello_root_inv`'s choices** (its `let R`). -/
 noncomputable def restE (E : Scc.Sem.Entry) (ls : Spike.Lib.A64Consumer.Lsize) :
-    RootPlug.RootRest (Ly) (L0T (Ly).Λ) (AW) (MS2) where
+    RootPlug.RootRest (Ly) (L0T lbs (Ly).Λ) (AW) (MS2) where
   W1 := fun _ _ _ => True
   Dt := Spike.Lib.A64.WakeWf.DtW
-  Ctx := Spike.Lib.A64.HelloPh.LandRU.CtxRdU (asm := SccCode.helloAsm) F.hp (i0M Λ0) E (fun _ => True) ls
+  Ctx := Spike.Lib.A64.HelloPh.LandRU.CtxRdU lbs (asm := SccCode.helloAsm) F.hp (i0M Λ0) E (fun _ => True) ls
   ls := ls
-  frM := Spike.Lib.HelloRdCf.frH Spike.Lib.A64.HelloPh.C0S.c0S.env
-  msB := RootOkb.msBH (asm := SccCode.helloAsm) F.hp (i0M Λ0) E ls
+  frM := Spike.Lib.HelloRdCf.frH (Spike.Lib.A64.HelloPh.C0S.c0S lbs).env
+  msB := RootOkb.msBH lbs (asm := SccCode.helloAsm) F.hp (i0M Λ0) E ls
   F0 := RootInv.F0H F.hp (i0M Λ0)
   hokb := RootOkb.hokb_H (asm := SccCode.helloAsm) F.hp (i0M Λ0) E ls RootLit.hc_H
   hg := RootOkb.hg_H (asm := SccCode.helloAsm) F.hp (i0M Λ0) E ls
 
+variable (lbs) in
 /-- **The root's base** at the linked layout, from the listing's parse (`RootRest.toBase` of `restE`). -/
 noncomputable def baseE (hparse : parsesTo SccCode.helloAsm SccCode.helloProg SccCode.helloSecs = true)
     (E : Scc.Sem.Entry) (ls : Spike.Lib.A64Consumer.Lsize) :
-    HelloRootBase (Ly) (L0T (Ly).Λ) (AW) (MS2) :=
-  (F.restE E ls).toBase F.hp (i0M Λ0) E (parsed_of_parsesTo hparse).1 (parsed_of_parsesTo hparse).1 F.hlo F.hA13
+    HelloRootBase (Ly) (L0T lbs (Ly).Λ) (AW) (MS2) :=
+  (F.restE lbs E ls).toBase lbs F.hp (i0M Λ0) E (parsed_of_parsesTo hparse).1 (parsed_of_parsesTo hparse).1 F.hlo F.hA13
     RootLit.hc_H
 
+variable (lbs) in
 /-- **The root's premises** at the linked layout (`HelloRootBase.toPrem` of `baseE`). -/
 noncomputable def premE (hparse : parsesTo SccCode.helloAsm SccCode.helloProg SccCode.helloSecs = true)
-    (E : Scc.Sem.Entry) (ls : Spike.Lib.A64Consumer.Lsize) : HelloRootPrem (Ly) (L0T (Ly).Λ) :=
-  (F.baseE hparse E ls).toPrem F.hp (i0M Λ0) E F.hA13 F.hpin2 F.hstat
+    (E : Scc.Sem.Entry) (ls : Spike.Lib.A64Consumer.Lsize) : HelloRootPrem lbs (Ly) (L0T lbs (Ly).Λ) :=
+  (F.baseE lbs hparse E ls).toPrem lbs F.hp (i0M Λ0) E F.hA13 F.hpin2 F.hstat
 
 /-- `premE`'s third level is the root's `W2I` at `DtW` and `CtxRdU` (by `rfl`). -/
 example (hparse : parsesTo SccCode.helloAsm SccCode.helloProg SccCode.helloSecs = true)
     (E : Scc.Sem.Entry) (ls : Spike.Lib.A64Consumer.Lsize) :
-    (F.premE hparse E ls).W2 = Spike.Lib.A64.HelloPh.W2I (Ly) (AW) Spike.Lib.A64.WakeWf.DtW
-      (Spike.Lib.A64.HelloPh.LandRU.CtxRdU (asm := SccCode.helloAsm) F.hp (i0M Λ0) E (fun _ => True) ls)
-      (L0T (Ly).Λ) (Spike.Lib.WakeLoadT.ls0T ls) := rfl
+    (F.premE lbs hparse E ls).W2 = Spike.Lib.A64.HelloPh.W2I (Ly) (AW) Spike.Lib.A64.WakeWf.DtW
+      (Spike.Lib.A64.HelloPh.LandRU.CtxRdU lbs (asm := SccCode.helloAsm) F.hp (i0M Λ0) E (fun _ => True) ls)
+      (L0T lbs (Ly).Λ) (Spike.Lib.WakeLoadT.ls0T lbs ls) := rfl
 
 /-- **`hello_root_lit` at the linked layout**: the layout facts (`hlo`, `hstat`, `hnz`, `hA13`) and the table's
 (`hm`, `hRdI`, `hme`, `hzI`) discharged; the rest are the per-entry premises (`hB`, `hE`) and the root's open

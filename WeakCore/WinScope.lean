@@ -59,7 +59,7 @@ theorem scope_termVB {p : Prog} {cx : Cx} {t : Expr} {ρ : Nat → Nat} {η : TE
     case fetch o acq rel a v =>
       refine .inl (fun ty hp => ?_)
       cases hop with
-      | fetchCell hp' hnw hc =>
+      | fetchCell hp' hnw hc | fetchFix hp' hnw hc =>
         rw [hp] at hp'; cases hp'
         rcases hc with hc | ⟨r, hc, -⟩
         · exact ⟨_, _, cell_cases hc⟩
@@ -103,8 +103,7 @@ theorem scope_termVB {p : Prog} {cx : Cx} {t : Expr} {ρ : Nat → Nat} {η : TE
     case endBorrow a => exact .inr trivial
     case mkTicket r N P v tk => simp [opOK] at hok
     case claim a tk => simp [opOK] at hok
-    case spawn f a T ts => exact (hns trivial).elim
-    case spawnI f is a T ts => exact (hns trivial).elim
+    case tcall => exact (hns trivial).elim
     case ext n a => exact (hns trivial).elim
     all_goals exact .inl trivial
   | cas acq rel w e v t' ok fail =>

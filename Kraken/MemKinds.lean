@@ -58,13 +58,18 @@ structure InstrDeps (RegId : Type) where
   addrRegs : List RegId := []
   /-- Registers that feed store data, or an ALU/compare input. -/
   dataRegs : List RegId := []
-  /-- For an instruction that performs several stores (`STP`), the data
+  /-- For an instruction that performs several stores (`STP`), or a single
+  store with pre- or post-index write-back (`STR`, `STRB`, `STRH`), the data
   registers of each store, in the order the stores are performed; `dataRegs`
   is then their union (for the coverage tests), and the data feeds the stores
   only, not a written-back base. Empty (the default) means every store's data
   is `dataRegs`, which also feeds the other results. herd tracks data
   dependencies per access, so the second write of `STP X4, X5, [X0]` does not
-  depend on `X4`, and `STP`'s write-back (`stp_wback`) on neither. -/
+  depend on `X4`, and `STP`'s write-back (`stp_wback`) on neither. A
+  written-back `STR` base does not depend on the data either: the pseudocode
+  computes it from the base and the offset only, and Arm ARM B2.3.2 makes a
+  dependency only through a value an instruction consumes (herd, unlike for
+  `STP`, makes it depend on the data). -/
   dataRegsPer : List (List RegId) := []
   /-- Registers (including flags) read by a conditional branch, the `CSEL`
   family, or `CCMP`. -/

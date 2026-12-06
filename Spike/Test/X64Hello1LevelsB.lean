@@ -119,7 +119,7 @@ structure PreP (W : FragS isa) (K : State → State → Prop) (ms : List TermRun
   hlimR : ∀ σ c, J' σ c → LimOk (ms fs1) F (σ.regs.fsBase.toBitVec + (8 : Int64).toBitVec)
     (σ.regs.rsp.toBitVec - 8#64 - 64#64 - 8#64 - 8#64 - (32 : Int64).toBitVec)
   hq : ∀ σ c, J' σ c → ∃ q : Call, q.OK (ms fs1) (_root_.Executable.labels exe).label ∧ q.c0 = c ∧
-    q.h = 257#64 ∧ q.k = 2#64 ∧ q.u (ms fs1) = 3#64
+    q.h = 271#64 ∧ q.k = 2#64 ∧ q.u (ms fs1) = 3#64
   hmem : ∀ q : Call, q.OK (ms fs1) (_root_.Executable.labels exe).label → ∀ a : BitVec 64,
     (a = BitVec.ofNat 64 (ms fs1).ctr ∨
       ∃ o, o + (ms fs1).units q.n q.τ ≤ (ms fs1).cells ∧ a.toNat = q.hdrAt (ms fs1) o) →
@@ -229,7 +229,7 @@ open Spike.Test.X64Hello1Load in
 cut A's and cut B's premises and the abort tails' obligations at the
 levels' `W0`, `W1`. `rT` is the stack range of the start's switch, `rS`
 `TakeK`'s. -/
-theorem hello1_correctKLS_levelsB {p : Prog} {rd : TermRun.Word → Prop} {Fix : List (Nat × Val)}
+theorem hello1_correctKLS_levelsB {b : Nat} {p : Prog} {rd : TermRun.Word → Prop} {Fix : List (Nat × Val)}
     {lsize : Lsize} {rS : Range} {W0 P0 : FragS isa} {W1 : WeakMem.AllocLabel → Nat → Nat → FragS isa}
     {meW : TermRun.Word} {exe : _root_.Executable} [Kraken.Executable.ValidLayout exe] {endPc : Int64}
     {rT : Scc.Sem.Range} {tcb top : BitVec 64} {c0 : Spike.Lib.Ctl} {L : Int} {e : Expr} {env : TermRun.Env}
@@ -287,8 +287,8 @@ theorem hello1_correctKLS_levelsB {p : Prog} {rd : TermRun.Word → Prop} {Fix :
       ∀ (P : SrcSem.SrcParams) (B : Budget) (Dt Ab : State → Prop), B.cells = ar.cells →
         cellsOf hello1Asm = some hello1Cells → dataSections hello1Asm.text = some hello1Secs →
         (∀ a w, (a, w) ∈ Fix → a < 2 ^ 64 ∧ ¬ hello1Λ.heap.contains a ∧ ¬ hello1Λ.data.contains a) →
-        P.hooks = SrcSem.SrcHooks.none → P.init (Scc.Sem.SrcSem.setupStart P.cap meW) →
-        (∀ c, P.init c → ∃ meW, c = Scc.Sem.SrcSem.setupStart P.cap meW) →
+        P.hooks = SrcSem.SrcHooks.none → P.init (Scc.Sem.SrcSem.setupStart meW b) →
+        (∀ c, P.init c → ∃ meW, c = Scc.Sem.SrcSem.setupStart meW b) →
         (∀ w, rd w) →
         (∀ s c fs, inv0 s c fs → W0 s c fs →
           SFactsA hello1Λ (T.marks hello1Asm hello1Λ) p rd (FixG Fix hello1M0) (fun s _ => own s) rS Tk ar

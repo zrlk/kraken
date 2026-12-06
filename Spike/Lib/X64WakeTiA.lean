@@ -30,6 +30,8 @@ import Spike.Lib.X64WakeTiF
 import Spike.Lib.X64WakeBoxCtl
 import Spike.Lib.X64WakeH1GOf
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.WakeTiA
 
 open CoreLang CoreTerm
@@ -56,11 +58,11 @@ theorem tiA_of (hpa : cellsOf asm = some o.prog) (hwp : cellsOf asm = some wakeC
     (hA13 : Scc.Cert.Spawn.X64.a13data (Ly).Λ o.prog o.secs = true)
     (hpin2 : (Ly).pinA.toNat + 200 ≤ (Ly).Λ.pinned.lo + (Ly).Λ.pinned.size) (hcz : Spike.Lib.X64.Rt.CtrZ o)
     (hctrD : ∀ a ∈ [(Ly).pnA, (Ly).lockA, (Ly).freeNA, (Ly).nextA], (Ly).Λ.data.contains a.toNat) :
-    ∀ E : Entry, E.Ok (Ly).Λ → ∀ l b n, L0T (Ly).Λ l = none →
+    ∀ E : Entry, E.Ok (Ly).Λ → ∀ l b n, L0T lbs (Ly).Λ l = none →
       AllocLand (WakeOD.arW hp i).heap (WakeOD.arW hp i).cells b n →
       ∀ (R : Region) (F : MachineData → Prop) (J0 : AS → Ctl → Prop) (t : UInt64),
         BoxPure (Ly) (Spike.Lib.X64.WakePh.RootU.wFU hp i) n R F J0 t →
-        Spike.Lib.X64.WakeH1GOf.TiG asm hp i E cT Dt (Ctx E) (ls0 E) l b n R F t := by
+        Spike.Lib.X64.WakeH1GOf.TiG lbs asm hp i E cT Dt (Ctx E) (ls0 E) l b n R F t := by
   intro E _ l b n hl hland R F J0 t hB
   have hpg := Spike.Lib.X64.WakeSrcCtl.oprog_W hpa hwp
   have hlo := Spike.Lib.X64.WakePh.StartPlaceLy.hlo_W hp i hlo0

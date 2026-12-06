@@ -19,6 +19,8 @@ No absolute address appears in this file.
 import Spike.Lib.A64HelloSpawnPl
 import Spike.Lib.A64HelloWcW1
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.WcPl2
 
 open CoreLang CoreTerm
@@ -100,11 +102,11 @@ variable {ms : Spike.Lib.MemSide isaLSE2} {J1 : Spike.Lib.A64.Flow.AS → Ctl �
 /-- **A node past the fence placed at the slots**: its states at the ghost's source `c0` and frame's words
 (`FrWH`), placed wherever the slots read `b`, `me` and `sl` (`Hs`). -/
 theorem plH_mid
-    (Hs : ∀ c0 sl me cA fr, MidG (SBH l b ws) c0 cA ∧ FrMGH J1 fr sl me → ∀ s : State,
+    (Hs : ∀ c0 sl me cA fr, MidG (SBH lbs l b ws) c0 cA ∧ FrMGH J1 fr sl me → ∀ s : State,
       SlotPH R b me.toNat s.st.1 ∧ SlotSlH R sl.1.toNat sl.2.2.1.toNat sl.2.2.2.toNat s.st.1 →
       PlacedSE Λ lbl s c0 [])
     {c0 : Ctl} {sl : BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64} {me cA : BitVec 64} {fr : BitVec 64 × BitVec 64}
-    (hM : MidG (SBH l b ws) c0 cA ∧ FrMGH J1 fr sl me) {n : ND}
+    (hM : MidG (SBH lbs l b ws) c0 cA ∧ FrMGH J1 fr sl me) {n : ND}
     (hJ : ∀ σ c, n.J σ c → c = c0 ∧ FrWH sl me cA fr σ) : PlH Λ lbl R n := by
   intro σ c hj s hs
   obtain ⟨rfl, h144, -, h128, h120, h112, h104, -, -⟩ := hJ σ c hj
@@ -116,14 +118,14 @@ theorem plH_mid
 clone's source (`Hs`, at `SBH`) and the box's (`HsQ`, at `QBH`) placed wherever the slots read the cell `b`,
 main's word `me` and the slice `sl` (`SpawnPl.hpl_GJ1H`, `SpawnPl.hplQ_GJ1H`). -/
 theorem wcMainW_plH (hlo : R.lo ≤ -144) (hhi : 0 ≤ R.hi)
-    (Hs : ∀ c0 sl me cA fr, MidG (SBH l b ws) c0 cA ∧ FrMGH J1 fr sl me → ∀ s : State,
+    (Hs : ∀ c0 sl me cA fr, MidG (SBH lbs l b ws) c0 cA ∧ FrMGH J1 fr sl me → ∀ s : State,
       SlotPH R b me.toNat s.st.1 ∧ SlotSlH R sl.1.toNat sl.2.2.1.toNat sl.2.2.2.toNat s.st.1 →
       PlacedSE Λ lbl s c0 [])
-    (HsQ : ∀ c0 sl me cA fr, MidG (QBH l b ws) c0 cA ∧ FrMGH J1 fr sl me → ∀ s : State,
+    (HsQ : ∀ c0 sl me cA fr, MidG (QBH lbs l b ws) c0 cA ∧ FrMGH J1 fr sl me → ∀ s : State,
       SlotPH R b me.toNat s.st.1 ∧ SlotSlH R sl.1.toNat sl.2.2.1.toNat sl.2.2.2.toNat s.st.1 →
       PlacedSE Λ lbl s c0 []) :
-    WcMainWH (fun s c => PlacedSE Λ lbl s c []) (fun _ _ => False) exe endPc R F F₂ ms J1 (SBH l b ws)
-      (QBH l b ws) := by
+    WcMainWH (fun s c => PlacedSE Λ lbl s c []) (fun _ _ => False) exe endPc R F F₂ ms J1 (SBH lbs l b ws)
+      (QBH lbs l b ws) := by
   refine ⟨nodeW_plH hlo hhi ?_, blkW_plH hlo hhi ?_ keepsH_res, fun c0 sl me cA fr hM => ?_,
     fun c0 sl me cA fr hM => ⟨?_, ?_, ?_⟩, fun c0 sl me cA fr hM => ⟨?_, ?_, ?_⟩⟩
   -- the fence
@@ -155,10 +157,10 @@ id at the TCB): `wc_main`'s own nodes placed at the twice extended placement `up
 theorem wcMainW_plGJ1H {L : RuntimeLayout} {ms : Spike.Lib.MemSide isaLSE2}
     {J1 : Spike.Lib.A64.Flow.AS → Ctl → Prop} {lbl1 : Lbl} {lr l' : WeakMem.AllocLabel} {b' : Nat}
     {F' : MachineData → Prop} {t : UInt64} (hlo : R.lo ≤ -144) (hhi : 0 ≤ R.hi)
-    (hl' : lbl1 l' = none) (hmt : lbl1 (Spike.Lib.WakeT1.mainTidLbl 2) = some (L.pinA.toNat + 8))
+    (hl' : lbl1 l' = none) (hmt : lbl1 (Spike.Lib.WakeT1.mainTidLbl lbs) = some (L.pinA.toNat + 8))
     (hG : Spike.Lib.HelloH2G.GJ1H L lbl1 lr R F' J1 t) :
     WcMainWH (fun s c => PlacedSE L.Λ (Spike.Lib.A64ConsumerA.upd lbl1 l' b') s c []) (fun _ _ => False) exe endPc
-      R F F₂ ms J1 (SBH l' b' (slWsH lr)) (QBH l' b' (slWsH lr)) :=
+      R F F₂ ms J1 (SBH lbs l' b' (slWsH lr)) (QBH lbs l' b' (slWsH lr)) :=
   wcMainW_plH hlo hhi (SpawnPl.hpl_GJ1H hl' hmt hG) (SpawnPl.hplQ_GJ1H hl' hmt hG)
 
 end Spike.Lib.A64.HelloPh.WcPl2

@@ -81,11 +81,11 @@ the value `x4`, with only its own messages of `top` strictly between; its
 after it up to `tr0`. -/
 def DonePopAt (P : Params) (w : Nat) (m : Memory) (v : BitVec 64) (Pw tr0 : Time) : Prop :=
   ∃ (tr Q : Time) (y0 y1 : Val) (x4 : BitVec 64) (tl : Time) (u : Val),
-    m.get? Pw = some ⟨P.top, P.nv w, w⟩ ∧ Pw ≤ tr0 ∧ tr0 ≤ tr ∧ tr < Q ∧
+    m.get? Pw = some ⟨P.top, P.nv w, w, Option.none⟩ ∧ Pw ≤ tr0 ∧ tr0 ≤ tr ∧ tr < Q ∧
     m.read? P.top tr0 = some y0 ∧ BitVec.setWidth 64 y0 = v ∧
     m.read? P.top tr = some y1 ∧ BitVec.setWidth 64 y1 = v ∧ v ≠ 0 ∧
     (∀ p wm, tr < p → p < Q → m.get? p = some wm → wm.loc = P.top → wm.tid = w) ∧
-    m.get? Q = some ⟨P.top, BitVec.setWidth 128 x4, w⟩ ∧
+    m.get? Q = some ⟨P.top, BitVec.setWidth 128 x4, w, Option.none⟩ ∧
     m.read? ⟨v + 8, 8⟩ tl = some u ∧ BitVec.setWidth 64 u = x4 ∧
     (∀ p wm, tl < p → p ≤ tr0 → m.get? p = some wm → wm.loc ≠ ⟨v + 8, 8⟩)
 
@@ -96,7 +96,7 @@ def DonePop (P : Params) (w : Nat) (m : Memory) (v : BitVec 64) : Prop :=
 /-- **A thread that found the stack empty**: it keeps its pop token; its
 push message `Pw`, and its `ldar` read a 64-bit `0` at `r ≥ Pw`. -/
 def DoneCbz (P : Params) (w : Nat) (m : Memory) (R : Res) : Prop :=
-  1 ≤ (R.wr (P.pt w)).q ∧ ∃ (Pw r : Time) (y0 : Val), m.get? Pw = some ⟨P.top, P.nv w, w⟩ ∧ Pw ≤ r ∧
+  1 ≤ (R.wr (P.pt w)).q ∧ ∃ (Pw r : Time) (y0 : Val), m.get? Pw = some ⟨P.top, P.nv w, w, Option.none⟩ ∧ Pw ≤ r ∧
     m.read? P.top r = some y0 ∧ BitVec.setWidth 64 y0 = 0
 
 /-- **Thread `w` done** with resource `R` and `X10 = v`: its acquire id of
@@ -113,7 +113,7 @@ variable {P : Params} {rF : Nat → Res} {g : Ghost} {TT : Nat → Prop} {c : Co
 /-- **Every non-initial message of `top` has an id-`0` slot in push or pop
 form of its writer.** -/
 theorem msg_form (E : Erase rF g TT c) (hW : GW P g) (htot : (total rF g c).acq P.top 0 = 1) {V : Time}
-    {v : Val} {w : Nat} (hV : c.mem.get? V = some ⟨P.top, v, w⟩) :
+    {v : Val} {w : Nat} {d : Option DevTag} (hV : c.mem.get? V = some ⟨P.top, v, w, d⟩) :
     ∃ s ∈ g.u, s.key = (P.top, V) ∧ w < 2 ∧ (PushF P w v c.mem V s.res ∨ PopF P w c.mem V s.res) := by
   have hrd : c.mem.read? (P.top, V).1 (P.top, V).2 = some v := read?_of_get? hV
   obtain ⟨s, hs, hk, -, hP⟩ := slot_of_held E htot hrd (hW.impure v)
@@ -193,13 +193,13 @@ end Forms
 /-- **A thread's final data as a side** (`y` still free): the message facts
 of `DonePop` / `DoneCbz` on the side's fields. -/
 structure RawSide (P : Params) (w : Nat) (m : Memory) (R : Res) (X : Side) : Prop where
-  pm : m.get? X.p = some ⟨P.top, P.nv w, w⟩
+  pm : m.get? X.p = some ⟨P.top, P.nv w, w, Option.none⟩
   n : X.n = P.n w
   pop : X.popped → X.p ≤ X.tr0 ∧ X.tr0 ≤ X.tr ∧ X.tr < X.q ∧
     (∃ y0, m.read? P.top X.tr0 = some y0 ∧ BitVec.setWidth 64 y0 = X.v) ∧
     (∃ y1, m.read? P.top X.tr = some y1 ∧ BitVec.setWidth 64 y1 = X.v) ∧ X.v ≠ 0 ∧
     (∀ p wm, X.tr < p → p < X.q → m.get? p = some wm → wm.loc = P.top → wm.tid = w) ∧
-    m.get? X.q = some ⟨P.top, BitVec.setWidth 128 X.x4, w⟩ ∧
+    m.get? X.q = some ⟨P.top, BitVec.setWidth 128 X.x4, w, Option.none⟩ ∧
     ∃ tl u, m.read? ⟨X.v + 8, 8⟩ tl = some u ∧ BitVec.setWidth 64 u = X.x4 ∧
       ∀ p wm, tl < p → p ≤ X.tr0 → m.get? p = some wm → wm.loc ≠ ⟨X.v + 8, 8⟩
   cbz : ¬ X.popped → 1 ≤ (R.wr (P.pt w)).q ∧ ∃ r y0, X.p ≤ r ∧ m.read? P.top r = some y0 ∧
@@ -260,7 +260,7 @@ theorem forms_of_raw (E : Erase rF g TT c) (hW : GW P g) (htot : (total rF g c).
 /-- **`top`'s messages by thread `w`** are its push and its pop. -/
 theorem own_msg (E : Erase rF g TT c) (hW : GW P g) (htot : (total rF g c).acq P.top 0 = 1) {w i : Nat}
     (hi : i < c.threads.size) {X : Side} (hX : RawSide P w c.mem (rF i) X) {V : Time} {v : Val}
-    (hV : c.mem.get? V = some ⟨P.top, v, w⟩) : V = X.p ∨ (X.popped ∧ V = X.q) := by
+    {d : Option DevTag} (hV : c.mem.get? V = some ⟨P.top, v, w, d⟩) : V = X.p ∨ (X.popped ∧ V = X.q) := by
   obtain ⟨⟨s, hs, hk, hpush⟩, hpop⟩ := forms_of_raw E hW htot hi hX
   obtain ⟨s', hs', hk', -, hf⟩ := msg_form E hW htot hV
   rcases hf with hf | hf
@@ -303,9 +303,9 @@ theorem final_core (E : Erase rF g TT c) (hW : GW P g) (hL : TLocs P) (hno : ∀
     · obtain ⟨-, -, -, -, -, -, -, h3, -⟩ := hB.pop hp; exact .inr ⟨_, h ▸ h3, rfl⟩
   have hmT : ∀ u wm, c.mem.get? u = some wm → wm.loc = P.top → T A B u := by
     intro u wm hg hl
-    obtain ⟨s, -, -, hw2, -⟩ := msg_form E hW htot (show c.mem.get? u = some ⟨P.top, wm.val, wm.tid⟩ by
+    obtain ⟨s, -, -, hw2, -⟩ := msg_form E hW htot (show c.mem.get? u = some ⟨P.top, wm.val, wm.tid, wm.dev⟩ by
       rw [hg, ← hl])
-    have hg' : c.mem.get? u = some ⟨P.top, wm.val, wm.tid⟩ := by rw [hg, ← hl]
+    have hg' : c.mem.get? u = some ⟨P.top, wm.val, wm.tid, wm.dev⟩ := by rw [hg, ← hl]
     rcases (show wm.tid = 0 ∨ wm.tid = 1 by omega) with ht | ht
     · rw [ht] at hg'
       rcases own_msg E hW htot hi0 hA hg' with h | ⟨hp, h⟩
@@ -341,7 +341,7 @@ theorem final_core (E : Erase rF g TT c) (hW : GW P g) (hL : TLocs P) (hno : ∀
         rcases hTm u' hu' with h | ⟨wm, hg, hl⟩
         · omega_t
         · have ht := h8 u' wm h1' h2' hg hl
-          have hg' : c.mem.get? u' = some ⟨P.top, wm.val, w⟩ := by rw [hg, ← hl, ← ht]
+          have hg' : c.mem.get? u' = some ⟨P.top, wm.val, w, wm.dev⟩ := by rw [hg, ← hl, ← ht]
           rcases own_msg E hW htot hi hX hg' with h | ⟨-, h⟩ <;> omega_t
       · rw [hval (read?_of_get? h9)]; simp
       · intro hv hle
@@ -360,8 +360,8 @@ theorem final_core (E : Erase rF g TT c) (hW : GW P g) (hL : TLocs P) (hno : ∀
         exact slot_read E hno hsB hqdB hXB hmB h10 h12 (by omega_t)
     · obtain ⟨-, r, y0, h1, h2, h3⟩ := hX.cbz hp
       exact ⟨r, hrT _ _ h2, h1, by rw [hval h2, h3]⟩
-  have hne : ∀ {u u' : Time} {v v' : Val}, c.mem.get? u = some ⟨P.top, v, 0⟩ →
-      c.mem.get? u' = some ⟨P.top, v', 1⟩ → u ≠ u' := by
+  have hne : ∀ {u u' : Time} {v v' : Val}, c.mem.get? u = some ⟨P.top, v, 0, Option.none⟩ →
+      c.mem.get? u' = some ⟨P.top, v', 1, Option.none⟩ → u ≠ u' := by
     intro u u' v v' h h' he
     rw [he, h'] at h
     cases h

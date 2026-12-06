@@ -1,9 +1,9 @@
 /-
-**wake's publication at `wc_main`'s `dmb ishst` is a row** (non-vacuity of
+**wake's publication at `wc_main`'s `dmb st` is a row** (non-vacuity of
 `Arena.pub`; wake.w, AArch64): at the fence node past the box's store
 (`WakeWc.bX`, the pair `h0`'s segment hands to `h1`'s, `A64WakeBox.Box`)
 with the source at `boxTerm` (`let c = publish o in …`, `o` bound to the
-box's owned locative, no hold), the target's `dmb ishst` is an `Out.fence`
+box's owned locative, no hold), the target's `dmb st` is an `Out.fence`
 row whose source run is the publication step (`FenceRun.pub`) under any
 memory side admitting it, in particular wake's (`msOfA` at `WakeOD.arW`,
 `arW_pub`). Under hello1's memory sides (`pub := False`) that fence has no
@@ -42,7 +42,7 @@ theorem boxPub {c : Ctl} {ty : Ty} {l : WeakMem.AllocLabel} (ht : c.term = boxTe
 /-- **wake's fence row with the publication**: in a valid layout of
 `wakeProg`, at the fence node past the box's store (`bX`) with the source at
 `boxTerm`, under a memory side admitting the publication (`ms.pub`), the
-target's `dmb ishst` is an `Out.fence` row whose source run is the
+target's `dmb st` is an `Out.fence` row whose source run is the
 publication step (`FenceRun.pub`, no local run after it), the target at
 `pc + 4`. -/
 theorem wake_pub_fence {p : Prog} {lbl : WeakMem.AllocLabel → Option Nat} {ms : MemSide isaLSE2}

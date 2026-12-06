@@ -23,6 +23,8 @@ import Spike.Lib.A64HelloHrdR
 import Spike.Lib.A64HelloHrdTp
 import Spike.Lib.A64HelloLandRU
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.HrdRoot
 
 variable {asm : String}
@@ -90,21 +92,21 @@ set_option hygiene false in
 local notation "RS" => Spike.Lib.A64.Rt.rS0 (Ly)
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
 
 set_option hygiene false in
 local notation "AX" => (Ly).lab Spike.Lib.A64.Flow.Ret0.StackTake.siteL
 
 set_option hygiene false in
 /-- main's frame at the root (`StartH0U`'s `FR`). -/
-local notation "FR" => Spike.Lib.HelloRdCf.frH c0S.env
+local notation "FR" => Spike.Lib.HelloRdCf.frH (c0S lbs).env
 
 set_option hygiene false in
 local notation "KR" => Spike.Lib.A64.PhRec.K (Ly) RS
 
 set_option hygiene false in
 /-- `wc_rodata`'s caller's entry invariant at the root (`StartH0U`'s `J'`). -/
-local notation "J'" => rdJH (Ly).lab (JS (Ly) 0#64 c0S)
+local notation "J'" => rdJH (Ly).lab (JS (Ly) 0#64 (c0S lbs))
 
 set_option hygiene false in
 /-- The first stack's top. -/
@@ -116,11 +118,11 @@ local notation "TV" => UInt64.ofBitVec (pinA (Ly).lab + 0#64 + 8#64)
 
 set_option hygiene false in
 /-- The root's memory side under main's frame (`hlandRd_U`'s `MSU [FR]`, any fragment `I`). -/
-local notation "MSU" => msUH (asm := asm) hpw i0 E rd I ls [FR]
+local notation "MSU" => msUH lbs (asm := asm) hpw i0 E rd I ls [FR]
 
 set_option hygiene false in
 /-- The start's level at the root's choices (`hlandRd_U`'s `WP`). -/
-local notation "WP" => WS (Ly) NT (AR) helloSrc DtW (Spike.Lib.A64.HelloPh.ClH (Ly)) Ctx (LB) (ls0T ls0) (FR)
+local notation "WP" => WS (Ly) NT (AR) helloSrc DtW (Spike.Lib.A64.HelloPh.ClH (Ly)) Ctx (LB) (ls0T lbs ls0) (FR)
   (X0WH (Ly) (AX))
 
 /-- **The root's `hrd` at any context** (module doc): `wc_rodata` up to the allocator's return inside the start's
@@ -160,10 +162,10 @@ theorem hrd_R (hpa : textProgram asm = .ok o.prog) (hhp : textProgram asm = .ok 
   -- `hrd_WSHF` at the context guarded by the thread pointer, then the guard discharged inside `tpG`
   have h := Spike.Lib.A64.HelloPh.HrdS.hrd_WSHF (rS := RS) (a := NT) (ar := AR) (Dt := DtW)
     (Cl := Spike.Lib.A64.HelloPh.ClH (Ly)) (Ctx := fun s c fs => TP (TV) s → Ctx s c fs) (lbl := LB)
-    (lsize := ls0T ls0) (X0 := X0WH (Ly) (AX)) hprog hlo hΛ hlab hsite hcl hX0 hok hal
+    (lsize := ls0T lbs ls0) (X0 := X0WH (Ly) (AX)) hprog hlo hΛ hlab hsite hcl hX0 hok hal
     (show (-helloLsw : Int) ≤ -288 by decide) (show (0 : Int) ≤ 0 by decide)
-    (Spike.Lib.A64.HelloPh.HrdArena.hpool_U hpw i0) (ms := MSU) (J := JS (Ly) 0#64 c0S) (tp := TV)
-    (w := TermRun.cst (.loc ⟨Spike.Lib.WakeT1.mainTidLbl 2, 0⟩ 0)) (env := c0S.env) (m0 := m0) (σC := σC)
+    (Spike.Lib.A64.HelloPh.HrdArena.hpool_U hpw i0) (ms := MSU) (J := JS (Ly) 0#64 (c0S lbs)) (tp := TV)
+    (w := TermRun.cst (.loc ⟨Spike.Lib.WakeT1.mainTidLbl lbs, 0⟩ 0)) (env := (c0S lbs).env) (m0 := m0) (σC := σC)
     (Spike.Lib.A64.HelloPh.HrdR.hJ_JS hpw i0) Spike.Lib.A64.HelloPh.HrdR.hme_c0S
     hm ?hmr Spike.Lib.A64.HelloPh.HrdR.hun_FS
     (Spike.Lib.A64.HelloPh.HrdArena.hmp_U hpw i0)
@@ -186,7 +188,7 @@ theorem hrd_RH (hpa : textProgram asm = .ok o.prog) (hhp : textProgram asm = .ok
     (hA13 : Scc.Cert.Spawn.A64.a13data (Ly).Λ o.prog o.secs = true)
     (hm : (Ly).Λ.imms Spike.Lib.HelloRodataSrc.eB "m" 0 = some 2) {ls0 : Lsize} :
     ∀ v m0 σC, RdPreW (tpG (TV) fun s c => WS (Ly) NT (AR) helloSrc DtW (Spike.Lib.A64.HelloPh.ClH (Ly))
-        (CtxRH (asm := asm) hpw i0 E rd ls) (LB) (ls0T ls0) (FR) (X0WH (Ly) (AX)) s c [FR])
+        (CtxRH lbs (asm := asm) hpw i0 E rd ls) (LB) (ls0T lbs ls0) (FR) (X0WH (Ly) (AX)) s c [FR])
       KR (Ly).exe (Ly).endPc (mR (swR v (-helloLsw) 0))
       (mF (swR v (-helloLsw) 0) (FS (Ly) RS helloLsw 0#64 v) m0 σC) (MSU) (mRdJ0 (J') σC) (mRdJ0 (J') σC) :=
   hrd_R hpw i0 E rd I ls hpa hhp hlo0 hc hA13 hm fun v m0 σC =>
@@ -198,7 +200,7 @@ theorem hrd_RdH (hpa : textProgram asm = .ok o.prog) (hhp : textProgram asm = .o
     (hA13 : Scc.Cert.Spawn.A64.a13data (Ly).Λ o.prog o.secs = true)
     (hm : (Ly).Λ.imms Spike.Lib.HelloRodataSrc.eB "m" 0 = some 2) {ls0 : Lsize} :
     ∀ v m0 σC, RdPreW (tpG (TV) fun s c => WS (Ly) NT (AR) helloSrc DtW (Spike.Lib.A64.HelloPh.ClH (Ly))
-        (CtxRdH (asm := asm) hpw i0 E rd ls) (LB) (ls0T ls0) (FR) (X0WH (Ly) (AX)) s c [FR])
+        (CtxRdH lbs (asm := asm) hpw i0 E rd ls) (LB) (ls0T lbs ls0) (FR) (X0WH (Ly) (AX)) s c [FR])
       KR (Ly).exe (Ly).endPc (mR (swR v (-helloLsw) 0))
       (mF (swR v (-helloLsw) 0) (FS (Ly) RS helloLsw 0#64 v) m0 σC) (MSU) (mRdJ0 (J') σC) (mRdJ0 (J') σC) :=
   hrd_R hpw i0 E rd I ls hpa hhp hlo0 hc hA13 hm fun v m0 σC =>

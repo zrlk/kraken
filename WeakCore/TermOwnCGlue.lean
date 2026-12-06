@@ -1,6 +1,7 @@
 import WeakCore.TermOwnCOldR
+import WeakCore.TermGuardG
 
-/-! # TermOwnCGlue: the post-demand trichotomy of the owner's cover (ownC item 3)
+/-! # TermOwnCGlue: the post-demand trichotomy of the owner's cover
 
 `hcovN_of`: `overCr_oldR`'s `hcovN` at the state level.  At a unit `a = ⟨l, o⟩` carrying a
 post-step demand, compare the stepper's coherence at `a` before and after the step:
@@ -21,12 +22,18 @@ def PostD (E' : TEnv) (s' : St) (l : AllocLabel) (c : Cell) (o : Nat) (tw : Ts) 
   TermOverCr.CovU E' c l o ∧ ¬ VisU E' ⟨l, o⟩ ∧ TermPlant.LowOwn s' ⟨l, o⟩ tw ∧
     TermOverCr.WinG E' s' l o tw ∧ TermPlant.OverT E' s' ⟨l, o⟩ tw
 
+/-- The post-step demand at unit `⟨l, o⟩`, at guard `G` (`PostD` at `winGg`). -/
+def PostDG (G : TermGuardG.Guard) (E' : TEnv) (s' : St) (l : AllocLabel) (c : Cell) (o : Nat) (tw : Ts) : Prop :=
+  TermOverCr.CovU E' c l o ∧ ¬ VisU E' ⟨l, o⟩ ∧ TermPlant.LowOwn s' ⟨l, o⟩ tw ∧
+    G E' s' l c o tw ∧ TermPlant.OverT E' s' ⟨l, o⟩ tw
+
 /-- The cover alternatives other than a pre-step demand. -/
 def AltCov (E' : TEnv) (s' : St) (l : AllocLabel) (c : Cell)
     (RS : List (AllocLabel × Cell × TermPiece.CrIt)) (o : Nat) (tw : Ts) : Prop :=
   (∃ x, TermOwnCOld.ZeroIt E' s' l c tw x) ∨ ∃ y ∈ RS, y.1 = l ∧ TermPiece.CrCov y.2.2 o
 
-theorem hcovN_of {E E' : TEnv} {s s' : St} {l : AllocLabel} {c : Cell}
+/-- `hcovN_of` at any guard `G` with `GuardOK G` (`hcovN_of` is its `WinG` instance). -/
+theorem hcovN_ofG {G : TermGuardG.Guard} (hGd : TermGuardG.GuardOK G) {E E' : TEnv} {s s' : St} {l : AllocLabel} {c : Cell}
     {RS : List (AllocLabel × Cell × TermPiece.CrIt)}
     (hpre : ∀ t, t < s.mem.size → s'.mem[t]? = s.mem[t]?)
     (hP : ∀ t, t ∈ s.promises → t < s.mem.size)
@@ -36,17 +43,17 @@ theorem hcovN_of {E E' : TEnv} {s s' : St} {l : AllocLabel} {c : Cell}
     (hsto : E'.sto l = E.sto l) (htid : E'.tid = E.tid) (hpfe : E'.pfr l = E.pfr l) (hfpe : E'.fp = E.fp)
     (hSame : ∀ o tw, TermPlant.LowOwn s ⟨l, o⟩ tw → s'.vs.coh ⟨l, o⟩ ≤ s.vs.coh ⟨l, o⟩ →
       (PredU E' ⟨l, o⟩ → PredU E ⟨l, o⟩) ∧ (TermOverCr.CovU E' c l o → TermOverCr.CovU E c l o))
-    (hB : ∀ o tw, PostD E' s' l c o tw → s.vs.coh ⟨l, o⟩ < s'.vs.coh ⟨l, o⟩ →
+    (hB : ∀ o tw, PostDG G E' s' l c o tw → s.vs.coh ⟨l, o⟩ < s'.vs.coh ⟨l, o⟩ →
       s'.vs.coh ⟨l, o⟩ ∈ s.promises → AltCov E' s' l c RS o tw)
-    (hC : ∀ o tw, PostD E' s' l c o tw → s.vs.coh ⟨l, o⟩ < s'.vs.coh ⟨l, o⟩ →
+    (hC : ∀ o tw, PostDG G E' s' l c o tw → s.vs.coh ⟨l, o⟩ < s'.vs.coh ⟨l, o⟩ →
       s'.vs.coh ⟨l, o⟩ < s.mem.size → s'.vs.coh ⟨l, o⟩ ∉ s.promises → AltCov E' s' l c RS o tw) :
     ∀ o tw, TermOverCr.CovU E' c l o → ¬ VisU E' ⟨l, o⟩ → TermPlant.LowOwn s' ⟨l, o⟩ tw →
-      TermOverCr.WinG E' s' l o tw → TermPlant.OverT E' s' ⟨l, o⟩ tw →
+      G E' s' l c o tw → TermPlant.OverT E' s' ⟨l, o⟩ tw →
       (TermOverCr.CovU E c l o ∧ ¬ VisU E ⟨l, o⟩ ∧ TermPlant.LowOwn s ⟨l, o⟩ tw ∧
-        TermOverCr.WinG E s l o tw ∧ TermPlant.OverT E s ⟨l, o⟩ tw) ∨
+        G E s l c o tw ∧ TermPlant.OverT E s ⟨l, o⟩ tw) ∨
       (∃ x, TermOwnCOld.ZeroIt E' s' l c tw x) ∨ ∃ y ∈ RS, y.1 = l ∧ TermPiece.CrCov y.2.2 o := by
   intro o tw hcov hv hlo hg hov
-  have hD : PostD E' s' l c o tw := ⟨hcov, hv, hlo, hg, hov⟩
+  have hD : PostDG G E' s' l c o tw := ⟨hcov, hv, hlo, hg, hov⟩
   obtain ⟨htw', ⟨mw, hmw', hlw⟩, hmin'⟩ := id hlo
   have htw : tw ∈ s.promises := hsub tw htw'
   have htwS : tw < s.mem.size := hP tw htw
@@ -92,7 +99,7 @@ theorem hcovN_of {E E' : TEnv} {s s' : St} {l : AllocLabel} {c : Cell}
     have hvE : ¬ VisU E ⟨l, o⟩ := fun h => hv ((VisU_congr (a := ⟨l, o⟩) hsto htid hpfe).2 h)
     have hFa : ∀ o', FpAt E' ⟨l, o'⟩ = FpAt E ⟨l, o'⟩ := fun o' => FpAt_congr hsto htid hpfe hfpe
     refine ⟨hcb hcov, hvE, hloS, ?_, ?_⟩
-    · refine TermOwnCF.winG_back hpre hsub hle (fun t m ht _ _ => ?_) hg
+    · refine hGd.back hpre hsub hle (fun t m ht _ _ => ?_) hg
       rw [hFa]; exact ht
     · obtain ⟨t, m, h1, h2, h3, h4⟩ := hov
       have ht : t < s.mem.size := by
@@ -130,6 +137,29 @@ theorem hcovN_of {E E' : TEnv} {s s' : St} {l : AllocLabel} {c : Cell}
     by_cases hK : s'.vs.coh ⟨l, o⟩ ∈ s.promises
     · exact hB o tw hD hgt hK
     · exact hC o tw hD hgt (Nat.lt_trans hlt' htwS) hK
+
+#print axioms hcovN_ofG
+
+theorem hcovN_of {E E' : TEnv} {s s' : St} {l : AllocLabel} {c : Cell}
+    {RS : List (AllocLabel × Cell × TermPiece.CrIt)}
+    (hpre : ∀ t, t < s.mem.size → s'.mem[t]? = s.mem[t]?)
+    (hP : ∀ t, t ∈ s.promises → t < s.mem.size)
+    (hsub : ∀ t, t ∈ s'.promises → t ∈ s.promises)
+    (hFC : TermTyped.FulC s s') (hPA : PromAbove s) (hPA' : PromAbove s')
+    (hNC : ∀ t m, s.mem.size ≤ t → s'.mem[t]? = some m → m.loc.label = l → t ≤ s'.vs.coh m.loc)
+    (hsto : E'.sto l = E.sto l) (htid : E'.tid = E.tid) (hpfe : E'.pfr l = E.pfr l) (hfpe : E'.fp = E.fp)
+    (hSame : ∀ o tw, TermPlant.LowOwn s ⟨l, o⟩ tw → s'.vs.coh ⟨l, o⟩ ≤ s.vs.coh ⟨l, o⟩ →
+      (PredU E' ⟨l, o⟩ → PredU E ⟨l, o⟩) ∧ (TermOverCr.CovU E' c l o → TermOverCr.CovU E c l o))
+    (hB : ∀ o tw, PostD E' s' l c o tw → s.vs.coh ⟨l, o⟩ < s'.vs.coh ⟨l, o⟩ →
+      s'.vs.coh ⟨l, o⟩ ∈ s.promises → AltCov E' s' l c RS o tw)
+    (hC : ∀ o tw, PostD E' s' l c o tw → s.vs.coh ⟨l, o⟩ < s'.vs.coh ⟨l, o⟩ →
+      s'.vs.coh ⟨l, o⟩ < s.mem.size → s'.vs.coh ⟨l, o⟩ ∉ s.promises → AltCov E' s' l c RS o tw) :
+    ∀ o tw, TermOverCr.CovU E' c l o → ¬ VisU E' ⟨l, o⟩ → TermPlant.LowOwn s' ⟨l, o⟩ tw →
+      TermOverCr.WinG E' s' l o tw → TermPlant.OverT E' s' ⟨l, o⟩ tw →
+      (TermOverCr.CovU E c l o ∧ ¬ VisU E ⟨l, o⟩ ∧ TermPlant.LowOwn s ⟨l, o⟩ tw ∧
+        TermOverCr.WinG E s l o tw ∧ TermPlant.OverT E s ⟨l, o⟩ tw) ∨
+      (∃ x, TermOwnCOld.ZeroIt E' s' l c tw x) ∨ ∃ y ∈ RS, y.1 = l ∧ TermPiece.CrCov y.2.2 o :=
+  hcovN_ofG TermGuardG.guardOK_winG hpre hP hsub hFC hPA hPA' hNC hsto htid hpfe hfpe hSame hB hC
 
 #print axioms hcovN_of
 

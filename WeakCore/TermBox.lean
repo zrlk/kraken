@@ -74,13 +74,34 @@ theorem incl_box (hf : BoxFresh Eg mem l) (j : Nat) (S : AllocLabel → Prop) :
   box := fun _ _ h => h
   rini := fun _ => Nat.le_refl _
 
-theorem thInvRE_box (hf : BoxFresh Eg mem l) {p : Prog} {j : Nat} {S : AllocLabel → Prop} {th : TTh} {T : Res}
-    (h : ThInvRE p (Cut Eg j S) th T) : ThInvRE p (Cut (EgB Eg l) j S) th T :=
-  ThInvRE_incl (E := Cut Eg j S) (CE_Cut _ _ _) rfl rfl (incl_box hf j S) (fun _ h => h) h
+/-- (Dev) The box label lies outside the device range: `EgB` adds nothing there. -/
+theorem devKeep_box (hf : BoxFresh Eg mem l) (hl : ¬ (Eg.devLo ≤ l ∧ l < Eg.devLo + Eg.nDev)) (j : Nat)
+    (S : AllocLabel → Prop) : DevKeep (Cut Eg j S) (Cut (EgB Eg l) j S) := by
+  refine ⟨rfl, rfl, fun x B h h0 => (by
+    have h0' : Eg.box x = none := h0; have h' : Eg.box x = some B := h
+    rw [h0'] at h'; cases h'), fun x c hc _ hx => ?_, fun x hx _ => ⟨rfl, ?_⟩⟩
+  · by_cases e : x = l
+    · subst e; exact hl hx
+    · have : cutSto Eg j x = none := by assumption
+      have hc' := cutSto_sub hc
+      simp only [EgB, e, ↓reduceIte] at hc'
+      rcases cutSto_some.1 hc with ⟨-, hco⟩
+      exact absurd (cutSto_some.2 ⟨hc', hco.imp id fun ⟨f, hf'⟩ => ⟨f, by simpa [EgB, e] using hf'⟩⟩)
+        (by rw [this]; exact nofun)
+  · show (EgB Eg l).pfr x = Eg.pfr x
+    by_cases e : x = l
+    · subst e; exact absurd hx hl
+    · simp only [EgB, e, ↓reduceIte]
 
-theorem thInvE_box (hf : BoxFresh Eg mem l) {p : Prog} {j : Nat} {S : AllocLabel → Prop} {th : TTh}
+theorem thInvRE_box (hf : BoxFresh Eg mem l) (hl : ¬ (Eg.devLo ≤ l ∧ l < Eg.devLo + Eg.nDev))
+    {p : Prog} {j : Nat} {S : AllocLabel → Prop} {th : TTh} {T : Res}
+    (h : ThInvRE p (Cut Eg j S) th T) : ThInvRE p (Cut (EgB Eg l) j S) th T :=
+  ThInvRE_incl (E := Cut Eg j S) (CE_Cut _ _ _) rfl rfl (incl_box hf j S) (fun _ h => h) h (devKeep_box hf hl j S)
+
+theorem thInvE_box (hf : BoxFresh Eg mem l) (hl : ¬ (Eg.devLo ≤ l ∧ l < Eg.devLo + Eg.nDev))
+    {p : Prog} {j : Nat} {S : AllocLabel → Prop} {th : TTh}
     (h : ThInvE p (Cut Eg j S) th) : ThInvE p (Cut (EgB Eg l) j S) th :=
-  ThInvE_incl (E := Cut Eg j S) (CE_Cut _ _ _) rfl rfl (incl_box hf j S) (fun _ h => h) h
+  ThInvE_incl (E := Cut Eg j S) (CE_Cut _ _ _) rfl rfl (incl_box hf j S) (fun _ h => h) h (devKeep_box hf hl j S)
 
 end TermBox
 

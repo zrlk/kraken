@@ -30,6 +30,8 @@ import Spike.Lib.A64SFactsACH
 import Spike.Lib.Rt.A64RtTi2
 import Spike.Lib.A64OwnedPz
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.Flow.WakeWc
 
 open CoreLang CoreTerm
@@ -48,6 +50,7 @@ open Spike.Lib.WakePreA (cloneAt spawnTerm)
 /-- **The clone's pc** in `L`'s executable, as `pcOf` reads it. -/
 def clonePc (L : RuntimeLayout) : Nat := (cloneAt pfxM L.exe).toBitVec.toNat
 
+variable (lbs) in
 /-- **The pair at main's `clone`** at the placement `lbl`: the source stack
 empty, the machine side `ClonePost` (for some caller node `J` and thread
 pointer `t`), the source at `spawnTerm` with no hold, `c` bound to the
@@ -59,9 +62,9 @@ def CloneInv (L : RuntimeLayout) (endPc : Int64) (lbl : Lbl) : FragS isaLSE2 := 
   fs = [] ∧ ∃ (J : AS → Ctl → Prop) (t : UInt64) (l : WeakMem.AllocLabel), ClonePost L endPc J t s c ∧
     c.term = spawnTerm ∧ c.hold = none ∧
     TermRun.evalAt c.env (.var "c") = some (.ptr .pub .int, [TermRun.cst (.loc ⟨l, 0⟩ 0)]) ∧
-    TermRun.evalAt c.env (.var "me") = some (.tid, [TermRun.cst (.loc ⟨mainTidLbl 2, 0⟩ 0)]) ∧
+    TermRun.evalAt c.env (.var "me") = some (.tid, [TermRun.cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)]) ∧
     (∃ rt ws, TermRun.evalAt c.env (.var "p") = some (rt, ws)) ∧
-    lbl l = some (s.st.1.regs.getXReg .X9).toNat ∧ lbl (mainTidLbl 2) = some (s.st.1.regs.getXReg .X10).toNat
+    lbl l = some (s.st.1.regs.getXReg .X9).toNat ∧ lbl (mainTidLbl lbs) = some (s.st.1.regs.getXReg .X10).toNat
 
 /-- **`h0` as this branch proves it**: the segment before the box's
 allocation with its invariant `inv0` (`pre1T_of_seg`'s `h0` at `ms0`, the
@@ -72,6 +75,7 @@ def H0Stmt (W0 : FragS isaLSE2) (K : State → State → Prop) (L0 : Lbl)
   SegInvS W0 K wakeSrc L0 ms0 inv0 ∧ (∀ s c fs, Start s c fs → inv0 s c fs) ∧
     ∀ s c fs, inv0 s c fs → pcOf s ≠ clonePc L
 
+variable (lbs) in
 /-- **`h1` as this branch proves it**: for every fresh `l` the arena places
 at `b` with `n` bytes, the segment after the allocation with its invariant
 `inv1 l b n` (`pre1T_of_seg`'s `h1` at `ms1 l b n`, the memory side with no
@@ -90,7 +94,7 @@ def H1Stmt (W1 : WeakMem.AllocLabel → Nat → Nat → FragS isaLSE2) (K : Stat
   ∀ l b n, L0 l = none → AllocLand ar.heap ar.cells b n →
     SegInvS (W1 l b n) K wakeSrc (A64ConsumerA.upd L0 l b) (ms1 l b n) (inv1 l b n) ∧
     (∀ s c, Box l b n s c → inv1 l b n s c []) ∧
-    ∀ s c fs, inv1 l b n s c fs → pcOf s = clonePc L → CloneInv L endPc (A64ConsumerA.upd L0 l b) s c fs
+    ∀ s c fs, inv1 l b n s c fs → pcOf s = clonePc L → CloneInv lbs L endPc (A64ConsumerA.upd L0 l b) s c fs
 
 /-- **`HPre`'s fact from `R1`'s fragment**: every pair of `I2` at the clone
 is in `CloneInv` at its placement (`h0`'s never there, `h1`'s in it). -/
@@ -99,9 +103,9 @@ theorem i2_cloneInv {W0 : FragS isaLSE2} {K : State → State → Prop} {L0 : Lb
     {W1 : WeakMem.AllocLabel → Nat → Nat → FragS isaLSE2} {ar : Arena}
     {ms1 : WeakMem.AllocLabel → Nat → Nat → List TermRun.Frame → MemSide isaLSE2}
     {Box : WeakMem.AllocLabel → Nat → Nat → State → Ctl → Prop} {inv1 : WeakMem.AllocLabel → Nat → Nat → FragS isaLSE2}
-    (h0 : H0Stmt W0 K L0 ms0 L Start inv0) (h1 : H1Stmt W1 K ar L0 ms1 L endPc Box inv1)
+    (h0 : H0Stmt W0 K L0 ms0 L Start inv0) (h1 : H1Stmt lbs W1 K ar L0 ms1 L endPc Box inv1)
     {lbl : Lbl} {lsize : Lsize} {s : State} {c : Ctl} {fs : List TermRun.Frame}
-    (hI : I2 ar L0 ls0 inv0 inv1 lbl lsize s c fs) (hpc : pcOf s = clonePc L) : CloneInv L endPc lbl s c fs := by
+    (hI : I2 ar L0 ls0 inv0 inv1 lbl lsize s c fs) (hpc : pcOf s = clonePc L) : CloneInv lbs L endPc lbl s c fs := by
   rcases hI with ⟨-, -, hi⟩ | ⟨l, b, n, hl, hb, rfl, -, hi⟩
   · exact absurd hpc (h0.2.2 s c fs hi)
   · exact (h1 l b n hl hb).2.2 s c fs hi hpc
@@ -112,7 +116,7 @@ theorem land_I2 {W1 : WeakMem.AllocLabel → Nat → Nat → FragS isaLSE2} {K :
     {L0 : Lbl} {ls0 : Lsize} {ms1 : WeakMem.AllocLabel → Nat → Nat → List TermRun.Frame → MemSide isaLSE2}
     {L : RuntimeLayout} {endPc : Int64} {Box : WeakMem.AllocLabel → Nat → Nat → State → Ctl → Prop}
     {inv0 : FragS isaLSE2} {inv1 : WeakMem.AllocLabel → Nat → Nat → FragS isaLSE2}
-    (h1 : H1Stmt W1 K ar L0 ms1 L endPc Box inv1) {l : WeakMem.AllocLabel} {b n : Nat} {s : State} {c : Ctl}
+    (h1 : H1Stmt lbs W1 K ar L0 ms1 L endPc Box inv1) {l : WeakMem.AllocLabel} {b n : Nat} {s : State} {c : Ctl}
     (hl : L0 l = none) (hb : AllocLand ar.heap ar.cells b n) (hB : Box l b n s c) :
     I2 ar L0 ls0 inv0 inv1 (A64ConsumerA.upd L0 l b) (A64ConsumerA.updN ls0 l n) s c [] :=
   .inr ⟨l, b, n, hl, hb, rfl, rfl, (h1 l b n hl hb).2.1 s c hB⟩
@@ -166,7 +170,7 @@ theorem clone_decode_of_post {L : RuntimeLayout} {endPc : Int64} {J : AS → Ctl
 
 /-- **The clone's call decodes** at `CloneInv`. -/
 theorem clone_decode {L : RuntimeLayout} {endPc : Int64} {lbl : Lbl} {s : State} {c : Ctl} {fs : List TermRun.Frame}
-    (h : CloneInv L endPc lbl s c fs) :
+    (h : CloneInv lbs L endPc lbl s c fs) :
     ∃ st tl, Scc.Sem.Kernel.decode Scc.Sem.A64.abi.nrs (Scc.Sem.A64.abi.nr s) (Scc.Sem.A64.abi.arg s) =
       some (.clone st tl) := by
   obtain ⟨-, _, _, _, hP, -⟩ := h

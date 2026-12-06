@@ -123,7 +123,7 @@ macro "prep_step" : tactic => `(tactic| first
   | (unfold ins) | (unfold lbl) | (unfold sysc) | (unfold ud2) | (unfold movFs)
   | (unfold ld) | (unfold st) | (unfold movRR) | (unfold movl) | (unfold zero32) | (unfold callSym)
   | (unfold jmpTo) | (unfold cmpAB) | (unfold loadArgs) | (unfold callArgs) | (unfold safepoint)
-  | (unfold epilogue)
+  | (unfold epilogue) | (unfold Scc.Emit.X64.loadIns)
   | (with_reducible apply PreP.bind') | (with_reducible apply PreP.forIn') | (with_reducible apply PreP.mapM')
   | (intro _) | (split))
 

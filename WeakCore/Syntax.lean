@@ -320,15 +320,16 @@ def pNat : P Nat := do
 
 /-- Words with a meaning in terms; as names they are written `«…»`. -/
 def keywords : List String :=
-  ["let", "case", "of", "inl", "inr", "parity", "if", "then", "else", "ifnull", "cas", "acq",
+  ["let", "case", "of", "inl", "inr", "parity", "if", "iflt", "then", "else", "ifnull", "cas", "acq",
    "rel", "as", "ret", "tail", "def", "with", "at", "mod", "new", "publish", "intoRgn", "newBuf", "bufInit",
    "null", "fold", "fld", "load", "store", "fence", "mkWord", "pack", "validate", "borrow",
    "endBorrow", "xchg", "fnptr", "callc", "nameI", "bits", "bit1", "vmatch", "zero", "freeze",
    "cvt", "toInt", "asLanes", "fop", "fcmp", "fop1", "lane", "setLane", "ldl", "stl", "ldlw",
    "stlw", "unpack", "region", "openPub", "type", "proto", "exists", "forall", "mu",
    "mkWord2", "ldp", "stp", "casp", "mkEPair", "mkTicket", "claim", "fetch",
-   "spawn", "spawnI", "isTy", "emit", "current", "exitEv",
-   "park", "unpark", "mmioRead", "mmioWrite", "regAt", "devRecv", "devWrite", "devChoice", "devIrq", "devOut", "swap"]
+   "spawn", "spawnI", "isTy", "devNew", "emit", "current", "exitEv",
+   "park", "unpark", "mmioRead", "mmioWrite", "regAt", "devRecv", "devWrite", "devChoice", "devIrq", "devOut", "devWriteE", "busWord", "swap",
+   "mmioReadD", "mmioWriteD", "regAtD", "devMap", "devUnmap"]
 
 def validName (s : String) : Bool :=
   match s.toList with
@@ -383,8 +384,9 @@ end
 def pMode (sc : Sc) : P Mode := do
   if ← eatKw "own" then pure .own
   else if ← eatKw "pub" then pure .pub
+  else if ← eatKw "dev" then pure .dev
   else if ← eatSym "[" then let r ← pIdx sc; expectSym "]"; pure (.rgn r)
-  else failP s!"expected a mode (own, pub or [r]), found {(← cur).tk.show}"
+  else failP s!"expected a mode (own, pub, dev or [r]), found {(← cur).tk.show}"
 
 def pCap : P Cap := do
   if ← eatKw "pub" then pure .pub
@@ -624,7 +626,8 @@ def pAcc : P RegAcc := do
   | .id "ro" => bump; pure .ro
   | .id "wo" => bump; pure .wo
   | .id "rw" => bump; pure .rw
-  | t => failP s!"expected a register access (ro, wo, rw), found {t.show}"
+  | .id "re" => bump; pure .re
+  | t => failP s!"expected a register access (ro, wo, rw, re), found {t.show}"
 
 /-- (M1) An ordering mode: `plain`, `rel`, `acq`. -/
 def pMo : P Mo := do
@@ -683,15 +686,29 @@ partial def pTyAtom (env : Env) (sc : Sc) : P Ty := do
   | .id "Unit" => bump; pure .unit
   | .id "Void" => bump; pure .void
   | .id "ThreadId" => bump; pure .tid
+  | .id "Dev" => bump; expectSym "["; let d ← pIdx sc; expectSym "]"; pure (.opq (.dev d))
   | .id "Reg" =>
-      bump; expectSym "["; let w ← pWd; expectSym ","; let acc ← pAcc; expectSym "]"; pure (.opq (.reg w acc))
+      -- `Reg[w, acc]`, else the device-indexed `Reg[d, w, acc]`: the forms differ in arity, so at most one fits
+      bump; expectSym "["
+      let save ← get
+      (do let w ← pWd; expectSym ","; let acc ← pAcc; expectSym "]"; pure (Ty.opq (.reg w acc))) <|>
+        (do set save; let d ← pIdx sc; expectSym ","; let w ← pWd; expectSym ","; let acc ← pAcc; expectSym "]"
+            pure (.opq (.regD d w acc)))
   | .id "Blk" =>
-      bump; expectSym "["; let n ← pNat; expectSym ","; let w ← pWd; expectSym ","; let acc ← pAcc
-      let st ← if ← eatSym "," then do expectKw "stride"; pNat else pure (Wd.bits w / 8)
-      let tk ← if ← eatSym ";" then pNatsTill "]" else pure []
-      expectSym "]"; pure (.opq (.blk n w acc st tk))
-  | .id "Bus" => bump; pure (.opq .bus)
+      -- `Blk[n, w, acc …]`, else the device-indexed `Blk[d, n, w, acc …]` (third field: an access, resp. a width)
+      bump; expectSym "["
+      let rest (mk : Nat → Wd → RegAcc → Nat → List Nat → Opq) : P Ty := do
+        let n ← pNat; expectSym ","; let w ← pWd; expectSym ","; let acc ← pAcc
+        let st ← if ← eatSym "," then do expectKw "stride"; pNat else pure (Wd.bits w / 8)
+        let tk ← if ← eatSym ";" then pNatsTill "]" else pure []
+        expectSym "]"; pure (.opq (mk n w acc st tk))
+      let save ← get
+      rest .blk <|> (do set save; let d ← pIdx sc; expectSym ","; rest (.blkD d))
+  | .id "Bus" =>
+      bump
+      if ← eatSym "[" then let d ← pIdx sc; expectSym "]"; pure (.opq (.busD d)) else pure (.opq .bus)
   | .id "Irq" => bump; pure (.opq .irq)
+  | .id "Line" => bump; expectSym "["; let l ← pIdx sc; expectSym "]"; pure (.opq (.line l))
   | .id "Int" =>
       bump
       if ← eatSym "[" then let i ← pIdx sc; expectSym "]"; pure (.intS i) else pure .int
@@ -769,6 +786,13 @@ def pAt : P At := do
   | .sym "(" => bump; expectSym ")"; pure .unit
   | _ => .var <$> pName
 
+/-- (arrays) Does a token start an atom (`pAt`): a number, `()`, or a name (never a keyword)?  After an operation
+the core grammar has only a term keyword or `;`, so such a token after `devNew[τ] h` can only be its length. -/
+def atStartsAt : Tk → Bool
+  | .num _ | .qid _ | .sym "(" => true
+  | .id s => !keywords.contains s
+  | _ => false
+
 def pBrTy (env : Env) (sc : Sc) : P Ty := do
   expectSym "["; let t ← pTy env sc; expectSym "]"; pure t
 
@@ -803,7 +827,8 @@ def bitNames : List (String × BitOp) :=
    ("wsub", .wsub), ("wmul", .wmul), ("mulhi", .mulhi), ("msb16", .msb16)]
 def bit1Names : List (String × BitOp1) := [("not", .not), ("ctz", .ctz), ("popcnt", .popcnt)]
 def fenceNames : List (String × Fence) := [("ld", .ld), ("st", .st), ("full", .full)]
-def fetchNames : List (String × FetchOp) := [("add", .add), ("or", .or), ("and", .and), ("xor", .xor)]
+def fetchNames : List (String × FetchOp) := [("add", .add), ("or", .or), ("and", .and), ("xor", .xor),
+  ("addw32", .addW .w32), ("addw64", .addW .w64)]
 
 def pFix : P (Bool × Wd) := do
   match (← cur).tk with
@@ -931,16 +956,23 @@ def pOp (env : Env) (sc : Sc) : P Op := do
     | "fop1" => bump; let o ← pWordOf fop1Names "a unary fixed-width operation"; pure (.fop1 o (← a1))
     | "lane" => bump; pure (.lane (← a1) (← a1))
     | "spawn" =>
-        -- (E1) `spawn f[ts] a : T`: the child's entry `f`, its type arguments, the argument and its checked type
+        -- (E1) `spawn f[ts] a : T`: the child's entry `f`, its type arguments, the argument and its checked type.
+        -- `{is}` after `[ts]` is read back as `showOp` prints it; the checker refuses a non-empty `is`.
         bump; let f ← pName
         let ts ← if ← eatSym "[" then do let ts ← sepBy (pTy env sc) ","; expectSym "]"; pure ts else pure []
-        let a ← a1; expectSym ":"; pure (.spawn f a (← pTy env sc) ts)
+        let is ← if ← eatSym "{" then do let is ← sepBy pName ","; expectSym "}"; pure is else pure []
+        let a ← a1; expectSym ":"; pure (.tcall .spawn f is a (← pTy env sc) ts)
     | "spawnI" =>
         -- `spawnI f[ts]{is}(a) : T`: the call form `f[ts]{is}(a)` (as `showCall` prints it), then the checked type
         bump; let f ← pName
         let (ts, is, a) ← pCallRest env sc
-        expectSym ":"; pure (.spawnI f is a (← pTy env sc) ts)
+        expectSym ":"; pure (.tcall .spawnI f is a (← pTy env sc) ts)
     | "isTy" => bump; let t ← pBrTy env sc; pure (.isTy (← a1) t)
+    | "devNew" =>
+        -- `devNew[τ] h` or (arrays) `devNew[τ] h n`: the optional length, as the printer writes it
+        bump; let t ← pBrTy env sc; let h ← a1
+        let len ← if atStartsAt (← cur).tk then some <$> a1 else pure none
+        pure (.devNew h len t)
     | "emit" => bump; pure (.ext .emit (← a1))
     | "current" => bump; pure (.ext .current (← a1))
     | "exitEv" => bump; pure (.ext .exitEv (← a1))
@@ -957,9 +989,29 @@ def pOp (env : Env) (sc : Sc) : P Op := do
         match ← pTyAtom env sc with
         | .opq (.blk n w acc st tk) => expectSym "]"; pure (.ext (.regAt n w acc st tk k) (← a1))
         | _ => failP "regAt: expected a block type `Blk[…]` after `of`"
+    | "mmioReadD" =>
+        bump; expectSym "["; let d ← pIdx sc; expectSym ","; let w ← pWd; expectSym ","; let acc ← pAcc; expectSym ","
+        let mo ← pMo; expectSym "]"; pure (.ext (.mmioRD d w acc mo) (← a1))
+    | "mmioWriteD" =>
+        bump; expectSym "["; let d ← pIdx sc; expectSym ","; let w ← pWd; expectSym ","; let acc ← pAcc; expectSym ","
+        let mo ← pMo; expectSym "]"; pure (.ext (.mmioWD d w acc mo) (← a1))
+    | "regAtD" =>
+        bump; expectSym "["; let k ← pNat; expectKw "of"
+        match ← pTyAtom env sc with
+        | .opq (.blkD d n w acc st tk) => expectSym "]"; pure (.ext (.regAtD d n w acc st tk k) (← a1))
+        | _ => failP "regAtD: expected a device-indexed block type `Blk[d, …]` after `of`"
     | "devRecv" => bump; let w ← pWdB; pure (.ext (.devRecv w) (← a1))
     | "devWrite" => bump; let w ← pWdB; pure (.ext (.devWrite w) (← a1))
+    | "devWriteE" => bump; let w ← pWdB; pure (.ext (.devWriteE w) (← a1))
+    | "busWord" => bump; pure (.ext .busWord (← a1))
     | "devChoice" => bump; let w ← pWdB; pure (.ext (.devChoice w) (← a1))
+    | "devMap" =>
+        -- (arrays M1) `devMap[d, τ, k] hq` (a buffer of length `k`) or `devMap[d, τ] hq` (one cell)
+        bump; expectSym "["; let d ← pIdx sc; expectSym ","; let t ← pTy env sc
+        let k ← if ← eatSym "," then some <$> pIdx sc else pure none
+        expectSym "]"; pure (.ext (.devMap d t k) (← a1))
+    | "devUnmap" =>
+        bump; expectSym "["; let d ← pIdx sc; expectSym "]"; pure (.ext (.devUnmap d) (← a1))
     | "devIrq" => bump; pure (.ext .devIrq (← a1))
     | "devOut" => bump; let w ← pWdB; pure (.ext (.devOut w) (← a1))
     | "setLane" => bump; pure (.setLane (← a1) (← a1) (← a1))
@@ -1059,6 +1111,12 @@ partial def pExpr (env : Env) (sc : Sc) : P Expr := do
       let yes ← pExpr env (sc.step env.lib hd 0 id)
       expectKw "else"
       pure (.ifeq a b yes (← pExpr env (sc.step env.lib hd 1 Sc.barrier)))
+  | .id "iflt" =>
+      bump; let a ← pAt; expectSym "<"; let b ← pAt; expectKw "as"; let x ← pName; expectKw "then"
+      let hd : Expr := .iflt a b x Scope.hole Scope.hole
+      let lt ← pExpr env (sc.step env.lib hd 0 fun s => (s.pushI (x ++ "_d")).pushI x)
+      expectKw "else"
+      pure (.iflt a b x lt (← pExpr env (sc.step env.lib hd 1 fun s => (s.pushI (x ++ "»e")).pushI x)))
   | .id "ifnull" =>
       bump; let a ← pAt; expectKw "then"
       let e₁ ← pExpr env (sc.step env.lib (.ifnull a Scope.hole "" Scope.hole) 0 id)
@@ -1200,9 +1258,9 @@ def showIdx (sc : Sc) : Nat → Idx → String
   | p, .sub i j => paren (p > 0) (showIdx sc 0 i ++ " - " ++ showIdx sc 1 j)
   | p, .smul n i => paren (p > 1) (toString n ++ "*" ++ showIdx sc 2 i)
 
-/-- A mode after `Ptr`/`Ptr?`/`Loc`: ` own`, ` pub`, or `[r]` (no space). -/
+/-- A mode after `Ptr`/`Ptr?`/`Loc`: ` own`, ` pub`, ` dev`, or `[r]` (no space). -/
 def showMode (sc : Sc) : Mode → String
-  | .own => " own" | .pub => " pub" | .rgn r => "[" ++ showIdx sc 0 r ++ "]"
+  | .own => " own" | .pub => " pub" | .rgn r => "[" ++ showIdx sc 0 r ++ "]" | .dev => " dev"
 
 def showCap : Cap → String
   | .pub => "pub" | .bor => "bor" | .rd => "rd" | .frz => "frz"
@@ -1285,6 +1343,17 @@ partial def showTy (env : Env) (sc : Sc) (p : Nat) : Ty → String
       (if st == Wd.bits w / 8 then "" else s!", stride {st}") ++
       (if tk.isEmpty then "" else "; " ++ " ".intercalate (tk.map toString)) ++ "]"
   | .opq .bus => "Bus" | .opq .irq => "Irq"
+  | .opq (.dev d) => "Dev[" ++ showIdx sc 0 d ++ "]"
+  | .opq (.regD d w acc) => "Reg[" ++ showIdx sc 0 d ++ s!", {w.bits}, {acc.name}]"
+  | .opq (.blkD d n w acc st tk) => "Blk[" ++ showIdx sc 0 d ++ s!", {n}, {w.bits}, {acc.name}, stride {st}" ++
+      (if tk.isEmpty then "" else "; " ++ " ".intercalate (tk.map toString)) ++ "]"
+  | .opq (.busD d) => "Bus[" ++ showIdx sc 0 d ++ "]"
+  | .opq (.winD d l al wr mw) => "Win[" ++ showIdx sc 0 d ++ ", " ++ showIdx sc 0 l ++
+      s!", align {al}, {if wr then "rw" else "ro"}, {mw.bits}]"
+  | .opq (.swin d l al wr mw) => "SWin[" ++ showIdx sc 0 d ++ ", " ++ showIdx sc 0 l ++
+      s!", align {al}, {if wr then "rw" else "ro"}, {mw.bits}]"
+  | .opq (.sreg d w acc) => "SReg[" ++ showIdx sc 0 d ++ s!", {w.bits}, {acc.name}]"
+  | .opq (.line d) => "Line[" ++ showIdx sc 0 d ++ "]"
   | .intS i => "Int[" ++ showIdx sc 0 i ++ "]"
   | .fix sg w => fixName sg w
   | .lanes sg w => "Lanes" ++ fixName sg w
@@ -1355,14 +1424,27 @@ def showOp (env : Env) (sc : Sc) : Op → String
   | .mkTicket r N P v t => "mkTicket " ++ nameStr r ++ " " ++ showProto env N ++ " " ++ showProto env P ++ " " ++
       showAt v ++ " " ++ showAt t
   | .claim a t => "claim " ++ showAt a ++ " with " ++ showAt t
-  | .spawn f a T ts => "spawn " ++ nameStr f ++
+  | .tcall .spawn f is a T ts => "spawn " ++ nameStr f ++
       (if ts.isEmpty then "" else "[" ++ ", ".intercalate (ts.map (showTy env sc 0)) ++ "]") ++
+      (if is.isEmpty then "" else "{" ++ ", ".intercalate (is.map nameStr) ++ "}") ++
       " " ++ showAt a ++ " : " ++ showTy env sc 0 T
-  | .spawnI f is a T ts => "spawnI " ++ showCall env sc f is a ts ++ " : " ++ showTy env sc 0 T
+  | .tcall .spawnI f is a T ts => "spawnI " ++ showCall env sc f is a ts ++ " : " ++ showTy env sc 0 T
   | .ext (.regAt n w acc st tk k) a =>
       "regAt[" ++ toString k ++ " of " ++ showTy env sc 0 (.opq (.blk n w acc st tk)) ++ "] " ++ showAt a
+  | .ext (.mmioRD d w acc mo) a =>
+      "mmioReadD[" ++ showIdx sc 0 d ++ s!", {w.bits}, {acc.name}, {mo.name}] " ++ showAt a
+  | .ext (.mmioWD d w acc mo) a =>
+      "mmioWriteD[" ++ showIdx sc 0 d ++ s!", {w.bits}, {acc.name}, {mo.name}] " ++ showAt a
+  | .ext (.regAtD d n w acc st tk k) a =>
+      "regAtD[" ++ toString k ++ " of " ++ showTy env sc 0 (.opq (.blkD d n w acc st tk)) ++ "] " ++ showAt a
+  | .ext (.devMap d τ k) a =>
+      "devMap[" ++ showIdx sc 0 d ++ ", " ++ showTy env sc 0 τ ++
+        (match k with | some k => ", " ++ showIdx sc 0 k | none => "") ++ "] " ++ showAt a
+  | .ext (.devUnmap d) a => "devUnmap[" ++ showIdx sc 0 d ++ "] " ++ showAt a
   | .ext n a => n.name ++ " " ++ showAt a
   | .isTy a τ => "isTy[" ++ showTy env sc 0 τ ++ "] " ++ showAt a
+  | .devNew hd len τ => "devNew[" ++ showTy env sc 0 τ ++ "] " ++ showAt hd ++
+      (match len with | some l => " " ++ showAt l | none => "")
   | .fetch o acq rel a v => "fetch " ++ nameOf fetchNames o ++ " " ++ (if acq then "acq " else "") ++
       (if rel then "rel " else "") ++ showAt a ++ " " ++ showAt v
   | .mkWord2 r P v0 v1 t => "mkWord2 " ++ nameStr r ++ " " ++ showProto2 env P ++ " (" ++ showAt v0 ++ ", " ++
@@ -1441,6 +1523,11 @@ def showExprLines (env : Env) (sc : Sc) (d : Nat) : Expr → List (Nat × String
       [(d, "if " ++ showAt a ++ " = " ++ showAt b ++ " then")] ++
       showExprLines env (sc.step env.lib hd 0 id) (d + 1) yes ++
       [(d, "else")] ++ showExprLines env (sc.step env.lib hd 1 Sc.barrier) (d + 1) no
+  | .iflt a b x lt ge =>
+      let hd : Expr := .iflt a b x lt ge
+      [(d, "iflt " ++ showAt a ++ " < " ++ showAt b ++ " as " ++ nameStr x ++ " then")] ++
+      showExprLines env (sc.step env.lib hd 0 fun s => (s.pushI (x ++ "_d")).pushI x) (d + 1) lt ++
+      [(d, "else")] ++ showExprLines env (sc.step env.lib hd 1 fun s => (s.pushI (x ++ "»e")).pushI x) (d + 1) ge
   | .ifnull a e₁ x e₂ =>
       let hd : Expr := .ifnull a e₁ x e₂
       [(d, "ifnull " ++ showAt a ++ " then")] ++ showExprLines env (sc.step env.lib hd 0 id) (d + 1) e₁ ++
@@ -1535,6 +1622,49 @@ def roundTripReport (d : Decl) (env : Env := {}) : String :=
   | .ok d => d.kind == .device && roundTrips d | .error _ => false
 #guard match parseDecl "restricted[fuel 64, stack 8] def g(x : Int) : Unit = ret ()" with
   | .ok d => d.kind == .restricted 64 8 false none && roundTrips d | .error _ => false
+-- the device-indexed types print and reparse to themselves; the unindexed forms keep their meaning
+#guard ["Dev[0]", "Reg[0, 32, rw]", "Reg[8, 32, rw]", "Blk[1, 16, 32, rw, stride 4]",
+    "Blk[2, 16, 32, rw, stride 8; 0 3]", "Bus[3]"].all fun s =>
+  match parseTy s with | .ok t => showType t == s && (parseTy (showType t)).toOption == some t | .error _ => false
+-- the device-memory mode `dev` (the mode of the cell `devNew` creates): it prints and reparses to itself after
+-- `Ptr`, `Ptr?` and `Loc`; `dev` is not a keyword, so it is still a name
+#guard ["Ptr dev Int", "Ptr? dev Int", "Loc dev Int", "Ptr? dev (Int * Int)"].all fun s =>
+  match parseTy s with | .ok t => showType t == s && (parseTy (showType t)).toOption == some t | .error _ => false
+#guard (parseTy "Ptr dev Int").toOption == some (.ptr .dev .int) &&
+  (parseTy "Ptr? dev Int").toOption == some (.ptrOpt .dev .int) &&
+  (parseTy "Loc dev Int").toOption == some (.loc .dev .int)
+-- (arrays) `devNew[τ] h n`: the optional length; parse and print only (the checker
+-- still refuses a length). C-g1: the scalar form is unchanged
+#guard match parseOp "devNew[U32] h" with
+  | .ok o => sameOp o (.devNew (.var "h") none (.fix false .w32)) | .error _ => false
+-- C-g2: a name, a number and `()` as the length
+#guard match parseOp "devNew[U32] h n", parseOp "devNew[U32] h 16", parseOp "devNew[U32] h ()" with
+  | .ok o1, .ok o2, .ok o3 => sameOp o1 (.devNew (.var "h") (some (.var "n")) (.fix false .w32)) &&
+      sameOp o2 (.devNew (.var "h") (some (.lit 16)) (.fix false .w32)) &&
+      sameOp o3 (.devNew (.var "h") (some .unit) (.fix false .w32))
+  | _, _, _ => false
+-- C-g3: the printer's text (`showOp`, both forms) reads back to the same operation
+#guard [Op.devNew (.var "h") none (.fix false .w32), Op.devNew (.var "h") (some (.var "n")) (.fix false .w32)].all
+  fun o => match parseOp (showOp {} {} o) with | .ok o' => sameOp o o' | .error _ => false
+-- C-g4: a block with a length round-trips
+#guard match parseDecl "def f{d}(a : Dev[d] * Int) : Ptr? dev U32 = let (h, n) = a let p = devNew[U32] h n ret p" with
+  | .ok d => roundTrips d | .error _ => false
+-- C-g5: the boundary: a term keyword after the handle is not a length; a second extra atom is refused
+#guard match parseExpr "let p = devNew[U32] h ret p" with
+  | .ok (.let_ _ o _) => sameOp o (.devNew (.var "h") none (.fix false .w32)) | _ => false
+#guard match parseOp "devNew[U32] h n m" with
+  | .error e => (e.msg.splitOn "after the end").length > 1 | .ok _ => false
+-- C-g6: `;` after the operation (pExpr's optional separator) is not a length
+#guard match parseExpr "let p = devNew[U32] h; ret p" with
+  | .ok (.let_ _ o _) => sameOp o (.devNew (.var "h") none (.fix false .w32)) | _ => false
+#guard match parseDecl "def f(dev : Int) : Int = ret dev" with | .ok d => roundTrips d | .error _ => false
+#guard (parseTy "Reg[32, rw]").toOption == some (.opq (.reg .w32 .rw)) &&
+  (parseTy "Reg[8, 32, rw]").toOption == some (.opq (.regD (.lit 8) .w32 .rw)) &&
+  (parseTy "Blk[16, 32, rw]").toOption == some (.opq (.blk 16 .w32 .rw 4 [])) &&
+  (parseTy "Blk[16, 8, 32, rw]").toOption == some (.opq (.blkD (.lit 16) 8 .w32 .rw 4 [])) &&
+  (parseTy "Bus").toOption == some (.opq .bus)
+#guard (parseTy "Dev[d] * Reg[d + 1, 32, ro]" (idx := ["d"])).toOption ==
+  some (.prod (.opq (.dev (.var 0))) (.opq (.regD (.add (.var 0) (.lit 1)) .w32 .ro)))
 -- `{swap r, …}`: swap-flagged index binders, in binder order; they print and reparse to themselves
 #guard match parseDecl "def f{swap r, i, d}(x : Int) : Int = ret x" with
   | .ok d => d.idx == ["r", "i", "d"] && d.swapIdx == ["r"] && roundTrips d | .error _ => false
@@ -1619,7 +1749,7 @@ def read{r}(m : Ptr pub (Word[r, Seq] * Ptr[r] (Int * Int))) : Int * Int =
 #guard polyQueueLib.all (roundTrips ·)
 #guard pcLib.all (roundTrips ·)
 
-/-! ### `fetch` (item 18): accepted and refused forms, from source -/
+/-! ### `fetch`: accepted and refused forms, from source -/
 
 /-- Parse and check a program; `none` if accepted, else the first message. -/
 def fetchChk (s : String) : Option String :=
@@ -1634,7 +1764,7 @@ def fetchChk (s : String) : Option String :=
 #guard fetchChk "def f(x : Ptr pub Int) : Int = let o = fetch and x () ret o" ==
   some "fetch: the operand is not an Int"
 #guard fetchChk "def f(x : Ptr pub (Int * Int)) : Int = let o = fetch add x 3 ret o" ==
-  some "fetch needs an Int cell or a protocol word"
+  some "fetch needs an Int cell, an unsigned 32- or 64-bit cell, or a protocol word"
 -- The dispenser: `fetch add acq w 1` on an epoch counter yields the ticket.
 #guard fetchChk "proto Nx = <k! ; 0->0+1 ; robust, epoch>
 def g{r}(w : Ptr pub Word[r, Nx]) : exists n. Int[n] * Tok[r, Nx, n+1] = let p = fetch add acq w 1 ret p" == none

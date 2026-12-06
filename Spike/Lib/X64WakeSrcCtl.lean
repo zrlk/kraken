@@ -47,6 +47,8 @@ import Spike.Lib.X64WakeAWSite
 import Spike.Lib.X64WakeSpawnFail
 import Spike.Lib.FrameNew
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.WakeSrcCtl
 
 open CoreLang CoreTerm
@@ -82,7 +84,7 @@ theorem frameRun_spawn {p : Prog} {c : Ctl} {q : Ctl × List TermRun.Frame}
 
 /-- **The source premise at `SpawnSrc`** (`hSctl`, `hrun`): not at a `ret`,
 and its runs well formed, vacuously: it runs nowhere. -/
-theorem spawnSrc_ctl {l : WeakMem.AllocLabel} {c : Ctl} (h : SpawnSrc l c) :
+theorem spawnSrc_ctl {l : WeakMem.AllocLabel} {c : Ctl} (h : SpawnSrc lbs l c) :
     (∀ a, c.term ≠ .ret a) ∧ RunWf wakeSrc c [] := by
   have ht := h.1
   refine ⟨fun a e => (by rw [ht] at e; simp [spawnTerm] at e), ⟨?_, ?_⟩⟩
@@ -142,16 +144,16 @@ theorem rep_at {lbl : Lbl} {s : State} {l : WeakMem.AllocLabel} {pl : Place (mac
     (h : ∃ v, placeVal (machine (kernel 1)) s pl = some v ∧ lbl l = some v) :
     WordPlaceRep (machine (kernel 1)) lbl s (.one pl) (TermRun.cst (.loc ⟨l, 0⟩ 0)).val := by
   obtain ⟨v, hv, hl⟩ := h
-  exact ⟨v, hv, by decide, v, by simp [Scc.Sem.wordAddr, hl], by simp⟩
+  exact ⟨v, hv, Scc.Sem.RefRep.intro (x := v) (by decide) (by simp [Scc.Sem.wordAddr, hl]) (by simp)⟩
 
 /-- **main's source at the spawn placed at any two places**: `c` at `pc`,
 `p` at `pc` and `pm`, given `lbl` puts `l` at `pc`'s word and main's id at
 `pm`'s (registers at the clone, `%r12`/`%rbx`; main's frame slots on the
 refusal path, where the registers are reused). -/
 theorem placedSE_spawnAt {Λ : Scc.Sem.Layout} {lbl : Lbl} {s : State} {c : Ctl} {l : WeakMem.AllocLabel}
-    (pc pm : Place (machine (kernel 1)).I.RegId) (hsrc : SpawnSrc l c)
+    (pc pm : Place (machine (kernel 1)).I.RegId) (hsrc : SpawnSrc lbs l c)
     (h9 : ∃ v, placeVal (machine (kernel 1)) s pc = some v ∧ lbl l = some v)
-    (h10 : ∃ v, placeVal (machine (kernel 1)) s pm = some v ∧ lbl (mainTidLbl 2) = some v) :
+    (h10 : ∃ v, placeVal (machine (kernel 1)) s pm = some v ∧ lbl (mainTidLbl lbs) = some v) :
     PlacedSE Λ lbl s c [] := by
   obtain ⟨ht, -, hc, -, hpp⟩ := hsrc
   simp only [TermRun.evalAt] at hc hpp
@@ -189,8 +191,8 @@ theorem placedSE_spawnAt {Λ : Scc.Sem.Layout} {lbl : Lbl} {s : State} {c : Ctl}
 `p` at `%r12` and `%rbx`, given `lbl` puts `l` at `%r12` and main's id at
 `%rbx`. -/
 theorem placedSE_spawn {Λ : Scc.Sem.Layout} {lbl : Lbl} {s : State} {c : Ctl} {l : WeakMem.AllocLabel}
-    (hsrc : SpawnSrc l c) (h12 : lbl l = some (regVal s (.r .r12)).toNat)
-    (hbx : lbl (mainTidLbl 2) = some (regVal s (.r .rbx)).toNat) : PlacedSE Λ lbl s c [] :=
+    (hsrc : SpawnSrc lbs l c) (h12 : lbl l = some (regVal s (.r .r12)).toNat)
+    (hbx : lbl (mainTidLbl lbs) = some (regVal s (.r .rbx)).toNat) : PlacedSE Λ lbl s c [] :=
   placedSE_spawnAt (.reg (.r .r12)) (.reg (.r .rbx)) hsrc ⟨_, rfl, h12⟩ ⟨_, rfl, hbx⟩
 
 /-- **A region cell as a `Place.slot`**: at a state whose machine data is
@@ -250,10 +252,10 @@ open Spike.Lib.X64.WakePh.SpawnFail (MS) in
 the block, `lbl` putting `l` at `cA` and main's id at `mT`. -/
 theorem placedSE_blkMS {Λ : Scc.Sem.Layout} {lbl : Lbl} {l : WeakMem.AllocLabel} {cP : Ctl} {cA mT : BitVec 64}
     {exe : _root_.Executable} {endPc : Int64} {R : Region} {F : MachineData → Prop}
-    {n : ND} {blk : List (Directive × Nat)} (hsrc : SpawnSrc l cP)
+    {n : ND} {blk : List (Directive × Nat)} (hsrc : SpawnSrc lbs l cP)
     (h16 : R.Off (-16)) (h8 : R.Off (-8)) (hJ : ∀ σ c, n.J σ c → c = cP ∧ MS cA mT σ)
     (hk : keepsSlot (-16) n.o blk = true ∧ keepsSlot (-8) n.o blk = true)
-    (hlc : lbl l = some cA.toNat) (hlm : lbl (mainTidLbl 2) = some mT.toNat) :
+    (hlc : lbl l = some cA.toNat) (hlm : lbl (mainTidLbl lbs) = some mT.toNat) :
     BlkW (fun s c => PlacedSE Λ lbl s c []) (fun _ _ => False) exe endPc R F n blk := by
   intro s σ c _ _ _ _ _ _ hj k _ m hA _
   obtain ⟨rfl, h1, h2⟩ := hJ σ c hj
@@ -267,9 +269,9 @@ open Spike.Lib.X64.WakePh.SpawnFail (MS) in
 at `cP` and main's slots `MS cA mT` at the node. -/
 theorem placedSE_nodeMS {Λ : Scc.Sem.Layout} {lbl : Lbl} {l : WeakMem.AllocLabel} {cP : Ctl}
     {cA mT : BitVec 64} {exe : _root_.Executable} {endPc : Int64} {R : Region} {F : MachineData → Prop}
-    {n : ND} (hsrc : SpawnSrc l cP) (h16 : R.Off (-16)) (h8 : R.Off (-8))
+    {n : ND} (hsrc : SpawnSrc lbs l cP) (h16 : R.Off (-16)) (h8 : R.Off (-8))
     (hJ : ∀ σ c, n.J σ c → c = cP ∧ MS cA mT σ) (hlc : lbl l = some cA.toNat)
-    (hlm : lbl (mainTidLbl 2) = some mT.toNat) :
+    (hlm : lbl (mainTidLbl lbs) = some mT.toNat) :
     NodeW (fun s c => PlacedSE Λ lbl s c []) (fun _ _ => False) exe endPc R F n := by
   intro s c ⟨_, _, _, _, σ, hA, _, hj⟩
   obtain ⟨rfl, h1, h2⟩ := hJ σ c hj
@@ -306,11 +308,11 @@ open Spike.Lib.X64.WakePh.SpawnFail (fE) in
 frame): at the call `fE`'s `σC` pins main's slots, which the callee keeps. -/
 theorem placedSE_stub {Λ : Scc.Sem.Layout} {lbl : Lbl} {l : WeakMem.AllocLabel} {cP c0 c : Ctl}
     {cA mT : BitVec 64} {lab : String → Int64} {R : Region} {F : MachineData → Prop} {o : SO}
-    {m0 m' : MachineData} {σC : AS} {s : State} (hsrc : SpawnSrc l cP) (hR : R.OK) (hlo : R.lo ≤ -80)
+    {m0 m' : MachineData} {σC : AS} {s : State} (hsrc : SpawnSrc lbs l cP) (hR : R.OK) (hlo : R.lo ≤ -80)
     (hhi : 16 ≤ R.hi) (hE : (fE lab cP cA mT).J σC c0)
     (hF : F m' ∧ CKept R (-72 - 8) (-24) 16 m0 m' ∧ Abs R o m0 σC)
     (hD : DFrame (R.callee (-72 - 8) (-24) 16) m' s.st.1) (hc : c = c0)
-    (hlc : lbl l = some cA.toNat) (hlm : lbl (mainTidLbl 2) = some mT.toNat) : PlacedSE Λ lbl s c [] := by
+    (hlc : lbl l = some cA.toNat) (hlm : lbl (mainTidLbl lbs) = some mT.toNat) : PlacedSE Λ lbl s c [] := by
   obtain ⟨hc0, -, -, h1, h2⟩ := hE
   have h16 : R.Off (-16) := ⟨by decide, by omega, by omega⟩
   have h8 : R.Off (-8) := ⟨by decide, by omega, by omega⟩
@@ -335,17 +337,17 @@ local notation "HE" => (Spike.Lib.X64.WakePh.SpawnFail.fE (_root_.Executable.lab
 
 /-- `placedSE_stub` at a block node of the callee (`BlkW`, the node's
 invariant pinning the source at `c0`). -/
-theorem placedSE_stubBlk {blk : List (Directive × Nat)} (hsrc : SpawnSrc l cP) (hR : R.OK) (hlo : R.lo ≤ -80)
+theorem placedSE_stubBlk {blk : List (Directive × Nat)} (hsrc : SpawnSrc lbs l cP) (hR : R.OK) (hlo : R.lo ≤ -80)
     (hhi : 16 ≤ R.hi) (hE : HE) (hc : ∀ σ c, n.J σ c → c = c0) (hlc : lbl l = some cA.toNat)
-    (hlm : lbl (mainTidLbl 2) = some mT.toNat) :
+    (hlm : lbl (mainTidLbl lbs) = some mT.toNat) :
     BlkW (fun s c => PlacedSE Λ lbl s c []) (fun _ _ => False) exe endPc (R.callee (-72 - 8) (-24) 16)
       FC n blk :=
   fun _ σ c _ _ _ _ _ hF hj _ _ _ _ hD =>
     ⟨placedSE_stub hsrc hR hlo hhi hE hF hD (hc σ c hj) hlc hlm, fun _ h => h⟩
 
 /-- `placedSE_stub` at a node of the callee (`NodeW`). -/
-theorem placedSE_stubNode (hsrc : SpawnSrc l cP) (hR : R.OK) (hlo : R.lo ≤ -80) (hhi : 16 ≤ R.hi) (hE : HE)
-    (hc : ∀ σ c, n.J σ c → c = c0) (hlc : lbl l = some cA.toNat) (hlm : lbl (mainTidLbl 2) = some mT.toNat) :
+theorem placedSE_stubNode (hsrc : SpawnSrc lbs l cP) (hR : R.OK) (hlo : R.lo ≤ -80) (hhi : 16 ≤ R.hi) (hE : HE)
+    (hc : ∀ σ c, n.J σ c → c = c0) (hlc : lbl l = some cA.toNat) (hlm : lbl (mainTidLbl lbs) = some mT.toNat) :
     NodeW (fun s c => PlacedSE Λ lbl s c []) (fun _ _ => False) exe endPc (R.callee (-72 - 8) (-24) 16)
       FC n :=
   fun _ c ⟨_, _, _, _, σ, _, hF, hj⟩ =>
@@ -357,8 +359,8 @@ end Stub
 `SpawnSrc l`): `CloneInv`'s labels put `c`'s label at `%r12` and main's id at
 `%rbx`. -/
 theorem placedSE_clone {L : RuntimeLayout} {endPc : Int64} {lbl : Lbl} {s : State} {c : Ctl}
-    {l : WeakMem.AllocLabel} (hci : Spike.Lib.X64.Flow.WakeWc.CloneInv L endPc lbl s c [])
-    (hsrc : SpawnSrc l c) : PlacedSE L.Λ lbl s c [] := by
+    {l : WeakMem.AllocLabel} (hci : Spike.Lib.X64.Flow.WakeWc.CloneInv lbs L endPc lbl s c [])
+    (hsrc : SpawnSrc lbs l c) : PlacedSE L.Λ lbl s c [] := by
   obtain ⟨-, J, t, l', -, -, -, hc', -, -, h12, hbx⟩ := hci
   have e : l' = l := by
     have := hsrc.2.2.1; rw [hc'] at this; simpa [TermRun.cst, Promises.TVal.mk0] using this
@@ -369,8 +371,8 @@ theorem placedSE_clone {L : RuntimeLayout} {endPc : Int64} {lbl : Lbl} {s : Stat
 threads-abort path's entry): the return writes `%rax`, `%rcx`, `%r11` only
 (`retRegs64`), so `%r12` and `%rbx` are as at the clone. -/
 theorem placedSE_ret {L : RuntimeLayout} {endPc : Int64} {lbl : Lbl} {s : State} {c : Ctl}
-    {l : WeakMem.AllocLabel} (hci : Spike.Lib.X64.Flow.WakeWc.CloneInv L endPc lbl s c [])
-    (hsrc : SpawnSrc l c) (r : BitVec 64) : PlacedSE L.Λ lbl (abi.ret s r) c [] := by
+    {l : WeakMem.AllocLabel} (hci : Spike.Lib.X64.Flow.WakeWc.CloneInv lbs L endPc lbl s c [])
+    (hsrc : SpawnSrc lbs l c) (r : BitVec 64) : PlacedSE L.Λ lbl (abi.ret s r) c [] := by
   obtain ⟨-, J, t, l', -, -, -, hc', -, -, h12, hbx⟩ := hci
   have e : l' = l := by
     have := hsrc.2.2.1; rw [hc'] at this; simpa [TermRun.cst, Promises.TVal.mk0] using this

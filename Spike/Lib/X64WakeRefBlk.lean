@@ -60,6 +60,8 @@ import Spike.Lib.X64WakeWcl
 import Spike.Lib.X64WakeSrcCtl
 import Spike.Lib.X64WakeWcK1
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.WakeRefStub
 
 open CoreLang CoreTerm
@@ -267,9 +269,9 @@ theorem clone_eq (hlab : ∀ l x, codeLabel lo wakeCells l = some x → (Ly).lab
 theorem x1k1_ref (hpa : cellsOf asm = some o.prog)
     (hlab : ∀ l x, codeLabel lo wakeCells l = some x → (Ly).lab l = Int64.ofNat x)
     {l : WeakMem.AllocLabel} {b n : Nat} {s : State} {c : Spike.Lib.Ctl} (h : refPc (pcOf s) = true) :
-    Spike.Lib.X64.WakeH1Inv.X1W (Ly) (Spike.Lib.X64WakeOSide.aW hp i E) (endR hp i) l
-        (Spike.Lib.X64ConsumerA.upd (L0T (Ly).Λ) l b)
-        (Spike.Lib.X64ConsumerA.updN (Spike.Lib.X64WakeLoadT.ls0T ls0) l n) s c [] ∧
+    Spike.Lib.X64.WakeH1Inv.X1W lbs (Ly) (Spike.Lib.X64WakeOSide.aW hp i E) (endR hp i) l
+        (Spike.Lib.X64ConsumerA.upd (L0T lbs (Ly).Λ) l b)
+        (Spike.Lib.X64ConsumerA.updN (Spike.Lib.X64WakeLoadT.ls0T lbs ls0) l n) s c [] ∧
       ∀ s', ¬ K1W hp i E s s' := by
   obtain ⟨h1, h2, -, -⟩ := refPc_spec h
   have hc : pcOf s ≠ Spike.Lib.X64.Flow.WakeWc.clonePc (Ly) := by rw [clone_eq hp i hlab]; omega
@@ -290,8 +292,8 @@ abort's phase kept (`hab`), its states in `Ac` (`hac`), main's slots kept
 (`hlast`). -/
 theorem blk1 (hpa : cellsOf asm = some o.prog) (hwp : cellsOf asm = some wakeCells) (hlo0 : Λ0.code.lo = lo)
     (hA13 : Scc.Cert.Spawn.X64.a13data (Ly).Λ o.prog o.secs = true) {l : WeakMem.AllocLabel} {b n : Nat}
-    (hl : L0T (Ly).Λ l = none) {R : Region} {m0 : MachineData} {cP : Spike.Lib.Ctl} {cA mT : BitVec 64}
-    (hpre : Pre hp i l b R cP cA mT) {nd : ND} {blk : List (Directive × Nat)} {lb : Label} {k : Nat}
+    (hl : L0T lbs (Ly).Λ l = none) {R : Region} {m0 : MachineData} {cP : Spike.Lib.Ctl} {cA mT : BitVec 64}
+    (hpre : Pre lbs hp i l b R cP cA mT) {nd : ND} {blk : List (Directive × Nat)} {lb : Label} {k : Nat}
     (hb : blockAtB wakeCells lb k blk = true) (he : lbW lb + Int64.ofNat k = nd.pc)
     (hok : okBlk (-72) 16 nd.o blk = true)
     (hcl : (blk.all fun dz => (Spike.Lib.X64.classify dz.1).isSome) = true)
@@ -310,7 +312,7 @@ theorem blk1 (hpa : cellsOf asm = some o.prog) (hwp : cellsOf asm = some wakeCel
     (hlast : ∀ σ c, nd.J σ c → ∀ (s : State) m, Abs R (arun lbW blk ⟨nd.pc, nd.o, σ⟩).so m
       (arun lbW blk ⟨nd.pc, nd.o, σ⟩).σ → s.st = (m, (arun lbW blk ⟨nd.pc, nd.o, σ⟩).pc) →
       SpAt R (-72) 8 s → ownG (Ly) aN s = own2b (Ly) aN 0 ∧ Cst (Ly) (tM (Ly)) (tW (Ly)) s) :
-    BlkW (fun s c => W1X asm hp i E Dt Ctx ls0 l b n s c []) (K1W hp i E) (Ly).exe (endR hp i) R (DFrame R m0)
+    BlkW (fun s c => W1X lbs asm hp i E Dt Ctx ls0 l b n s c []) (K1W hp i E) (Ly).exe (endR hp i) R (DFrame R m0)
       nd blk := by
   rw [← endR_eq hp i hpa hwp]
   obtain ⟨hsrc, hcA, hmT, hR, hlo', hhi, hbase⟩ := hpre
@@ -363,8 +365,8 @@ theorem blk1 (hpa : cellsOf asm = some o.prog) (hwp : cellsOf asm = some wakeCel
   obtain ⟨hlc, hlm⟩ := Spike.Lib.X64.WakeRefSeg.lbl_of_toNat hl hcA hmT
   have hW := Spike.Lib.X64.WakeWf.blkW_wf (ar := Spike.Lib.X64.WakeOD.arW hp i) (p := wakeSrc)
     (Cl := Spike.Lib.X64.WakeOD.ClW hp i) (Ctx := fun _ _ _ => False)
-    (lbl := Spike.Lib.X64ConsumerA.upd (L0T (Ly).Λ) l b)
-    (lsize := Spike.Lib.X64ConsumerA.updN (Spike.Lib.X64WakeLoadT.ls0T ls0) l n) (fs := []) hst hab
+    (lbl := Spike.Lib.X64ConsumerA.upd (L0T lbs (Ly).Λ) l b)
+    (lsize := Spike.Lib.X64ConsumerA.updN (Spike.Lib.X64WakeLoadT.ls0T lbs ls0) l n) (fs := []) hst hab
     (fun s σ c _ _ _ _ _ _ hj j hk m hA _ => ⟨Spike.Lib.X64ConsumerA.AcSt.of_ac (hac s σ c j m hj hk hA),
       fun _ h => h⟩) (fun _ h => h.2)
     (fun s σ c a1 a2 a3 a4 a5 a6 a7 j hj m a8 a9 => by
@@ -389,9 +391,9 @@ set_option maxHeartbeats 1600000 in
 /-- **The refusal path's `testq` row inside `W1X`**, no `K1W` move. -/
 theorem ts1 (hpa : cellsOf asm = some o.prog) (hwp : cellsOf asm = some wakeCells) (hlo0 : Λ0.code.lo = lo)
     (hA13 : Scc.Cert.Spawn.X64.a13data (Ly).Λ o.prog o.secs = true) {l : WeakMem.AllocLabel} {b n : Nat}
-    (hl : L0T (Ly).Λ l = none) {R : Region} {m0 : MachineData} {cP : Spike.Lib.Ctl} {cA mT : BitVec 64}
-    (hpre : Pre hp i l b R cP cA mT) :
-    NodeW (fun s c => W1X asm hp i E Dt Ctx ls0 l b n s c []) (K1W hp i E) (Ly).exe (endR hp i) R (DFrame R m0)
+    (hl : L0T lbs (Ly).Λ l = none) {R : Region} {m0 : MachineData} {cP : Spike.Lib.Ctl} {cA mT : BitVec 64}
+    (hpre : Pre lbs hp i l b R cP cA mT) :
+    NodeW (fun s c => W1X lbs asm hp i E Dt Ctx ls0 l b n s c []) (K1W hp i E) (Ly).exe (endR hp i) R (DFrame R m0)
       (fN lbW cP cA mT .ts) := by
   rw [← endR_eq hp i hpa hwp]
   obtain ⟨hsrc, hcA, hmT, hR, hlo', hhi, hbase⟩ := hpre
@@ -461,8 +463,8 @@ theorem ts1 (hpa : cellsOf asm = some o.prog) (hwp : cellsOf asm = some wakeCell
     ⟨by decide, by omega, by omega⟩ (fun σ c h => ⟨h.1, h.2.2⟩) hlc hlm
   have hW := Spike.Lib.X64.WakeWf.nodeW_wf (ar := Spike.Lib.X64.WakeOD.arW hp i) (p := wakeSrc)
     (Cl := Spike.Lib.X64.WakeOD.ClW hp i) (Ctx := fun _ _ _ => False)
-    (lbl := Spike.Lib.X64ConsumerA.upd (L0T (Ly).Λ) l b)
-    (lsize := Spike.Lib.X64ConsumerA.updN (Spike.Lib.X64WakeLoadT.ls0T ls0) l n) (fs := []) hst
+    (lbl := Spike.Lib.X64ConsumerA.upd (L0T lbs (Ly).Λ) l b)
+    (lsize := Spike.Lib.X64ConsumerA.updN (Spike.Lib.X64WakeLoadT.ls0T lbs ls0) l n) (fs := []) hst
     (Spike.Lib.X64.AllocG.nodeW_ab_fi hI hbP rfl rfl (by rw [Spike.Lib.X64.WakePh.okPc_eq hΛ]; exact hokc) hnx)
     (fun s c hAt => by
       obtain ⟨-, -, -, hpc, σ, hA, -, hJ⟩ := hAt
@@ -531,7 +533,7 @@ set_option maxHeartbeats 1600000 in
 blocks (`blk1`), inside `W1X` under no `K1W` move. -/
 theorem refBlk (hpa : cellsOf asm = some o.prog) (hwp : cellsOf asm = some wakeCells) (hlo0 : Λ0.code.lo = lo)
     (hA13 : Scc.Cert.Spawn.X64.a13data (Ly).Λ o.prog o.secs = true) {l : WeakMem.AllocLabel} {b n : Nat}
-    (hl : L0T (Ly).Λ l = none) : RefBlk asm hp i E Dt Ctx ls0 l b n := by
+    (hl : L0T lbs (Ly).Λ l = none) : RefBlk lbs asm hp i E Dt Ctx ls0 l b n := by
   intro R m0 cP cA mT hpre
   obtain ⟨-, -, -, hR, hlo', hhi, hbase⟩ := id hpre
   have hprog := Spike.Lib.X64.WakeSrcCtl.prog_W hp i hpa hwp

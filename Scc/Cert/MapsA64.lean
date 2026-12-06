@@ -16,7 +16,10 @@ AArch64: the inputs of `Scc.Cert.Maps.compute` from an emitted program
   `cbz`/`cbnz` and `ret` give the control flow. A `bl` after `movz x29, #0` in the same
   label-free run (`switchTo`, the child stubs) never returns and is not a safe point: it is
   classified as leaving the function and listed by `exemptions`. Before `R` is known (the
-  prologue's `str x29`/`str x30`) only the frame-record saves may address `sp`. Any other
+  prologue's `str x29`/`str x30`) only the frame-record saves may address `sp`. A constant
+  beyond the immediate range is read from `x16`, set by the `movz`/`movk x16` run right before
+  (`x16After`): `add xd, sp, x16, uxtx` and `[sp, x16, uxtx]` count like their immediate forms
+  (frames over 4 KiB, slots past the scaled offset range). Any other
   instruction that addresses `sp` (a register offset, an unknown `R`), `blr`, `br`, and any
   assembler line other than `.p2align`, `.type`, `.globl`, `.text` and `.arch` in the text fail
   the classification. Each `.type` line (and the end of the text) adds the synthetic label
@@ -24,7 +27,8 @@ AArch64: the inputs of `Scc.Cert.Maps.compute` from an emitted program
 * **Tags** (`tagsOf`), from the IR function (see the module docstring of `MapsCompute`: **tags
   trusted from the IR, tied to the text only via the certificates' `reproduces` guard; option B
   must discharge this**): the parameter and result registers `x0`… (`Scc.Emit.A64.argRegs`),
-  tagged by `Func.heapRegs` / `Func.stackRegs`; the result registers of each call
+  tagged by `Func.heapRegs` / `Func.stackRegs`, and the stack parameters in place at `16 + 8j`
+  (every tagged parameter, by signature, `paramTags`); the result registers of each call
   (`FnTags.callRes`) by the caller's own destination registers of that call (nothing from the
   callee); the slots of `Scc.Emit.A64.fnCtx` at `slotOff - (frame - 16)` from the frame
   record. The prologue's block entry is the function's symbol (its `stack_check` label, the grow
@@ -32,8 +36,8 @@ AArch64: the inputs of `Scc.Cert.Maps.compute` from an emitted program
   the first stub (`stack_grow` / `abort_stack`, `abort_overflow`, the child stubs) or the end of
   the function. The grow stub (`stack_grow`, under `Program.growth`) is `FnTags.growStub`: its
   call of `scc_rt_morestack` gets the map of its `scc_stackmap` entry (the save-area words of
-  the tagged parameter registers live on entry, `8i - 64` from the stub's frame record; stack
-  parameters in place).
+  the tagged parameter registers, `8i - 64` from the stub's frame record; stack parameters in
+  place; every tagged parameter, as at the symbol).
 * **Call maps** (`stackTable`): the `scc_stackmap` table of the text (its `.quad` lines), each
   entry's label resolved to its address.
 
@@ -75,11 +79,52 @@ def constInt : ConstExpr → Option Int
   | .int64 i => some i.toInt
   | _ => none
 
-/-- The `sp` offset `[sp, #k]` of an address with an immediate offset and no writeback. -/
-def spImm (a : AddrExpr) : Option (Option Int) :=
+/-- A 64-bit value read as a signed (two's complement) integer. -/
+def signed64 (v : Nat) : Int :=
+  if v < 2 ^ 63 then v else (v : Int) - 2 ^ 64
+
+/-- `xd := v` with halfword `c` written at `sh` (`movk`; `movz` from `v = 0`); `none` if `c` is
+no halfword. -/
+def movWide {w : RegWidth} (v : Nat) (c : ConstExpr) (sh : MovShift w) : Option Nat :=
+  match constInt c with
+  | some h =>
+    if 0 ≤ h && h < 65536 then
+      let s := sh.toNat
+      some (v - (((v >>> s) % 65536) <<< s) + (h.toNat <<< s))
+    else none
+  | none => none
+
+/-- The value of `x16` after directive `d`, `k` the value before it: known only after the
+`movz`/`movk x16` run of `Scc.Emit.A64.movImm`, by which `addImm`, `ldrOff` and `strOff` put a
+constant beyond the immediate range into `x16` (`scratch0`) right before its one use. Any other
+instruction forgets it, even one that does not write `x16`. -/
+def x16After (k : Option Nat) : Directive → Option Nat
+  | .instr ⟨.W64, .MOVZ d c sh⟩ => if zrReg d == some .X16 then movWide 0 c sh else none
+  | .instr ⟨.W64, .MOVK d c sh⟩ => if zrReg d == some .X16 then k.bind (movWide · c sh) else none
+  | _ => none
+
+/-- The signed value of register `r` if it is `x16` holding the known constant `k16`
+(`x16After`). -/
+def x16Val (k16 : Option Nat) (r : RegOrZrW) : Option Int :=
+  match r with
+  | ⟨.W64, x⟩ => if zrReg x == some .X16 then k16.map signed64 else none
+  | _ => none
+
+/-- The value an `add` adds to its source: `#c`, `#c, lsl #12`, or `x16, uxtx` holding a known
+constant (`x16Val`). -/
+def addend (k16 : Option Nat) : ExtOrImmReg → Option Int
+  | .imm ⟨c, .S0⟩ => constInt c
+  | .imm ⟨c, .S12⟩ => (constInt c).map (· * 4096)
+  | .ext ⟨r, ⟨.UXTX, .E0⟩⟩ => x16Val k16 r
+  | _ => none
+
+/-- The `sp` offset `[sp, #k]` of an address with an immediate offset and no writeback, or
+`[sp, x16, uxtx]` with `x16` known (`x16Val`). -/
+def spImm (k16 : Option Nat) (a : AddrExpr) : Option (Option Int) :=
   if isSp a.base then
     match a.off with
     | .imm ⟨c, none⟩ => some (constInt c)
+    | .reg ⟨r, ⟨.UXTX, .E0⟩⟩ => some (x16Val k16 r)
     | _ => some none
   else none
 
@@ -95,9 +140,10 @@ def slotOf (r : Option Int) : Option (Option Int) → Option (Option Int)
   | some none => some none
 
 /-- **The classification of one operation** (see the module docstring); `fpZero`: `x29` was
-zeroed in this label-free run; `r`: the frame record's offset from `sp`, if known. `none` for an
-unclassified instruction. -/
-def classifyOp (fpZero : Bool) (r : Option Int) {w : RegWidth} (op : Operation w) : Option Ins :=
+zeroed in this label-free run; `r`: the frame record's offset from `sp`, if known; `k16`: the
+value of `x16`, if known (`x16After`). `none` for an unclassified instruction. -/
+def classifyOp (fpZero : Bool) (r : Option Int) (k16 : Option Nat) {w : RegWidth}
+    (op : Operation w) : Option Ins :=
   let rd (acc : Option (Option Int)) : Option Ins := match acc with
     | none => some {}
     | some (some o) => some { reads := [o] }
@@ -110,26 +156,41 @@ def classifyOp (fpZero : Bool) (r : Option Int) {w : RegWidth} (op : Operation w
       -- the frame-record saves before `R` is known
       if r.isNone && (src == some .X29 || src == some .X30) then some {} else none
   match op with
-  | .LDR _ (.addr a) => rd (slotOf r (spImm a))
+  -- The epilogue's frame-record reloads, `ldr x29, [sp, #R]` and `ldr x30, [sp, #R + 8]` (64-bit),
+  -- are no slot reads, as the prologue's saves of the record are no slot writes (`wr`): slots 0
+  -- and 8 are the record, never a tagged slot (`tagsOf` refuses a tagged slot at or above it).
+  -- Counted as reads, they kept both live from every `ret` back to the entry, and `liveSlots`
+  -- needed a round per instruction of the function to converge.
+  | .LDR d (.addr a) => match slotOf r (spImm k16 a) with
+    | some (some o) =>
+      if w == .W64 && ((o == 0 && zrReg d == some .X29) || (o == 8 && zrReg d == some .X30)) then
+        some {}
+      else rd (some (some o))
+    | acc => rd acc
   | .LDR _ (.lit _) => some {}
   | .LDUR _ a => rd (slotOf r (spUnscaled a))
-  | .LDRB _ a | .LDRH _ a => rd (slotOf r (spImm a))
+  | .LDRB _ a | .LDRH _ a => rd (slotOf r (spImm k16 a))
   | .LDURB _ a | .LDURH _ a => rd (slotOf r (spUnscaled a))
-  | .STR s a => wr (w == .W64) (zrReg s) (slotOf r (spImm a))
+  | .STR s a => wr (w == .W64) (zrReg s) (slotOf r (spImm k16 a))
   | .STUR s a => wr (w == .W64) (zrReg s) (slotOf r (spUnscaled a))
   -- From `sp`: the frame's allocation and release (`sp := sp ± F`), the frame record
   -- (`add x29, sp, #R`), the stack check (`sub x9, sp, #F`), and a slot's address
-  -- (`add xd, sp, #k`, `slotAddr`); nothing else.
-  | .ADD_e d s (.imm ⟨c, sh⟩) =>
-    if !isSp s || spReg d == none || spReg d == some .X29 then some {}
-    else if sh == .S0 then
-      match slotOf r (some (constInt c)) with
-      | some (some o) => some { takes := [o] }
-      | _ => none
-    else none
+  -- (`add xd, sp, #k`, `slotAddr`); nothing else. Beyond the immediate range (`addImm`), the
+  -- `add` reads the constant from `x16` (`addend`): `add x9, sp, x16, uxtx` is the stack check
+  -- with `x16 < 0`, a slot's address otherwise.
+  | .ADD_e d s o =>
+    if !isSp s then some {}
+    else match addend k16 o with
+      | none => none
+      | some n =>
+        if spReg d == none || spReg d == some .X29 || (n < 0 && spReg d == some .X9) then some {}
+        else if n < 0 then none
+        else match slotOf r (some (some n)) with
+          | some (some o) => some { takes := [o] }
+          | _ => none
   | .SUB_e d s (.imm _) =>
     if !isSp s || spReg d == none || spReg d == some .X9 then some {} else none
-  | .ADD_e _ s _ | .SUB_e _ s _ => if isSp s then none else some {}
+  | .SUB_e _ s _ => if isSp s then none else some {}
   | .BL t => match t with
     | .label g => some { flow := if fpZero then .stop else .call g }
     | _ => none
@@ -147,10 +208,17 @@ def zeroesFp : Directive → Bool
   | .instr ⟨_, .MOVZ d (.int64 0) _⟩ => zrReg d == some .X29
   | _ => false
 
-/-- `add x29, sp, #R`: the frame record's offset from `sp`. -/
-def setsFp : Directive → Option Int
-  | .instr ⟨_, .ADD_e d s (.imm ⟨c, .S0⟩)⟩ =>
-    if spReg d == some .X29 && isSp s then constInt c else none
+/-- `add x29, sp, #R` (or `R` beyond the immediate range: `addend`, `x16` known as `k16`): the
+frame record's offset from `sp`. Only for `R ≥ 0`: the emitter never puts the frame record
+below `sp`, so a negative `R` (`add x29, sp, x16, uxtx` with `x16 < 0`) gives none and leaves
+`R` as it was (unknown in a prologue), so later `sp` accesses are refused. -/
+def setsFp (k16 : Option Nat) : Directive → Option Int
+  | .instr ⟨_, .ADD_e d s o⟩ =>
+    if spReg d == some .X29 && isSp s then
+      match addend k16 o with
+      | some v => if 0 ≤ v then some v else none
+      | none => none
+    else none
   | _ => none
 
 /-- The assembler lines allowed in the text (they place no bytes). -/
@@ -182,45 +250,48 @@ def kabiAfter (kb : Bool) (l : String) : Bool :=
 trampolines (`kb`, `kabiAfter`), a branch to a register (`br x16`, `Scc.Emit.A64.kabiItems`)
 leaves the unit (`.stop`). Anywhere else, in a function body in particular, it stays
 unclassified, so the tables refuse it. -/
-def classifyIn (kb fpZero : Bool) (r : Option Int) {w : RegWidth} (op : Operation w) : Option Ins :=
+def classifyIn (kb fpZero : Bool) (r : Option Int) (k16 : Option Nat) {w : RegWidth}
+    (op : Operation w) : Option Ins :=
   match kb, op with
   | true, .BR _ => some { flow := .stop }
-  | _, _ => classifyOp fpZero r op
+  | _, _ => classifyOp fpZero r k16 op
 
 /-- **The items of the text** (see the module docstring), and the calls classified as leaving
 the function after a zeroed frame pointer (`(address, callee)`). An error if an instruction or
 an assembler line is unclassified. The text starts at address `a0` (`itemsExits`: 0; a slice of
-the text, `Scc.Cert.MapsA64.slices`, at its own). -/
+the text, `Scc.Cert.MapsA64.slices`, at its own). The value of `x16` (`x16After`) is forgotten
+at every label and assembler line. -/
 def itemsExitsFrom (a0 : Nat) (its : List Scc.Emit.A64.Item) :
     Except String (List Maps.Item × List (Nat × String)) :=
   let close (cur : Option String) (a : Nat) (acc : List Maps.Item) : List Maps.Item :=
     match cur with | some f => .label a (endL f) :: acc | none => acc
-  let rec go : List Scc.Emit.A64.Item → Nat → Bool → Bool → Option Int → Option String →
-      List Maps.Item → List (Nat × String) → Except String (List Maps.Item × List (Nat × String))
-    | [], a, _, _, _, cur, acc, ex => .ok ((close cur a acc).reverse, ex.reverse)
-    | .raw s :: rest, a, fz, kb, r, cur, acc, ex =>
+  let rec go : List Scc.Emit.A64.Item → Nat → Bool → Bool → Option Int → Option Nat →
+      Option String → List Maps.Item → List (Nat × String) →
+      Except String (List Maps.Item × List (Nat × String))
+    | [], a, _, _, _, _, cur, acc, ex => .ok ((close cur a acc).reverse, ex.reverse)
+    | .raw s :: rest, a, fz, kb, r, _, cur, acc, ex =>
       if endsText s then .ok ((close cur a acc).reverse, ex.reverse)
       else if !rawOkInText s then .error s!"itemsOf: assembler line in the text at {a}: {s}"
       else match typeOf? s with
-        | some f => go rest a false kb none (some f) (close cur a acc) ex
+        | some f => go rest a false kb none none (some f) (close cur a acc) ex
         | none => match p2alignOf? s with
-          | some k => go rest ((a + 2 ^ k - 1) / 2 ^ k * 2 ^ k) fz kb r cur acc ex
-          | none => go rest a fz kb r cur acc ex
-    | .d (.label l) :: rest, a, _, kb, r, cur, acc, ex =>
-      go rest a false (kabiAfter kb l) r cur (.label a l :: acc) ex
-    | .d d@(.instr ⟨_, op⟩) :: rest, a, fz, kb, r, cur, acc, ex =>
-      match classifyIn kb fz r op with
+          | some k => go rest ((a + 2 ^ k - 1) / 2 ^ k * 2 ^ k) fz kb r none cur acc ex
+          | none => go rest a fz kb r none cur acc ex
+    | .d (.label l) :: rest, a, _, kb, r, _, cur, acc, ex =>
+      go rest a false (kabiAfter kb l) r none cur (.label a l :: acc) ex
+    | .d d@(.instr ⟨_, op⟩) :: rest, a, fz, kb, r, k16, cur, acc, ex =>
+      match classifyIn kb fz r k16 op with
       | some i =>
         let fz' := match i.flow with | .call _ | .stop => false | _ => fz || zeroesFp d
         let ex' := match op with
           | .BL (.label g) => if fz then (a, g) :: ex else ex
           | _ => ex
-        let r' := match setsFp d with | some v => some v | none => r
-        go rest (a + 4) fz' kb r' cur (.ins a 4 i :: acc) ex'
+        let r' := match setsFp k16 d with | some v => some v | none => r
+        go rest (a + 4) fz' kb r' (x16After k16 d) cur (.ins a 4 i :: acc) ex'
       | none => .error s!"itemsOf: unclassified instruction at {a}: {Scc.Emit.A64.ppDirective d}"
-    | .d d :: _, a, _, _, _, _, _, _ => .error s!"itemsOf: unexpected directive at {a}: {Scc.Emit.A64.ppDirective d}"
-    | .comment _ :: rest, a, fz, kb, r, cur, acc, ex => go rest a fz kb r cur acc ex
-  go its a0 false false none none [] []
+    | .d d :: _, a, _, _, _, _, _, _, _ => .error s!"itemsOf: unexpected directive at {a}: {Scc.Emit.A64.ppDirective d}"
+    | .comment _ :: rest, a, fz, kb, r, k16, cur, acc, ex => go rest a fz kb r k16 cur acc ex
+  go its a0 false false none none none [] []
 
 /-- **The items of the text** from address 0 (`itemsExitsFrom`). -/
 def itemsExits (its : List Scc.Emit.A64.Item) :
@@ -288,8 +359,14 @@ def regTags (f : IR.Func) (vs : List IR.Operand) : List (Loc × Tag) :=
     | (.reg v, m) => (tagOf f v).map ((.reg (xregNum m)), ·)
     | (.imm _, _) => none
 
-/-- The tagged parameter registers of `f`. -/
-def paramTags (f : IR.Func) : List (Loc × Tag) := regTags f (f.params.map .reg)
+/-- The tagged parameters of `f`, by signature (live on entry or not): the registers `x0`…
+of `argRegs`, then each stack parameter `j` in place in the caller's outgoing area, slot
+`16 + 8j`. At the frameless symbol the offset is from the frame record the prologue will
+build (`sp - 16`); the grow stub's record, at the same address, gives the same words. -/
+def paramTags (f : IR.Func) : List (Loc × Tag) :=
+  regTags f (f.params.map .reg) ++
+  (f.params.drop argRegs.length).zipIdx.filterMap fun (v, j) =>
+    (tagOf f v).map (.slot (16 + 8 * (j : Int)), ·)
 
 /-- The tagged result registers of `f`: those of its first `ret` (`tagsOf` checks that its `ret`s
 agree). -/
@@ -330,6 +407,10 @@ def tagsOf (p : IR.Program) (areas : List (IR.Sym × Nat)) (items : List Maps.It
     match tagOf f r with
     | some g => pure (some ((← c.slotOff r) - ((c.frame : Int) - 16), g))
     | none => pure none
+  -- every tagged slot is below the frame record (slots 0 and 8), which `classifyOp`'s reloads
+  -- of the record rely on: refuse a layout that breaks it rather than drop a root
+  if let some (o, _) := slots.find? (·.1 ≥ 0) then
+    throw s!"{f.name}: tagged slot {o} is not below the frame record"
   let growRa := if f.checkStack && p.growth.isSome then
       (growCall items (c.local "stack_grow")).map fun (a, z, _) => a + z
     else none
@@ -344,7 +425,18 @@ def tagsOf (p : IR.Program) (areas : List (IR.Sym × Nat)) (items : List Maps.It
     -- per call, in emission order: the caller's own tags of its destination registers
     callRes := f.blocks.flatMap fun b => b.insts.filterMap fun
       | .call ds _ _ => some (regTags f (ds.map .reg)) | _ => none
-    stackmap := tbl.filter fun (a, _, _) => (s ≤ a && a < e) || some a == growRa }
+    stackmap := tbl.filter fun (a, _, _) => (s ≤ a && a < e) || some a == growRa
+    -- the grow stub stores `argRegs` at `8i` above its sp, `8i - 64` from its frame record
+    -- (`Scc.Emit.A64.emitFunc`'s `growStub`)
+    argSaves := argRegs.zipIdx.map fun (r, i) => (xregNum r, 8 * (i : Int) - 64) }
+
+-- `paramTags` by signature: the tagged register parameters, then the tagged stack parameters
+-- at `16 + 8j`, `j` counting every stack parameter (here the untagged `s0` is `j = 0`).
+#guard paramTags
+    { name := "f", blocks := [],
+      params := ["a", "b", "c", "d", "e", "g", "h", "k", "s0", "s1", "s2"],
+      heapRegs := ["a", "s2"], stackRegs := ["s1"] } ==
+  [(.reg 0, .heap), (.slot 24, .stack), (.slot 32, .heap)]
 
 /-! ## The tables -/
 

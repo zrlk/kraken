@@ -38,6 +38,8 @@ import Spike.Lib.X64WakeWf
 import Spike.Lib.X64SFactsACH
 import Spike.Lib.X64HelloHrdArena
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.LandR1U
 
 variable {asm : Scc.Sem.X64.Asm}
@@ -79,7 +81,7 @@ set_option hygiene false in
 local notation "RS" => Spike.Lib.X64.Rt.rS0 (Ly)
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
 
 set_option hygiene false in
 /-- The level's labels. -/
@@ -87,7 +89,7 @@ local notation "L1" => Spike.Lib.X64ConsumerA.upd (LB) l b
 
 set_option hygiene false in
 /-- The level's sizes. -/
-local notation "S1" => Spike.Lib.X64ConsumerA.updN (ls0T ls) l n
+local notation "S1" => Spike.Lib.X64ConsumerA.updN (ls0T lbs ls) l n
 
 set_option hygiene false in
 /-- main's thread pointer. -/
@@ -122,23 +124,25 @@ local notation "OG" => Spike.Lib.X64.HelloPh.ownGH (Ly) (Spike.Lib.X64.Rt.Reserv
 
 set_option hygiene false in
 /-- The level-1 context with the child's stack unmapped. -/
-local notation "C1U" => CtxU hpw i0 (CtxR1H (asm := asm) hpw i0 E rd ls l b n)
+local notation "C1U" => CtxU hpw i0 (CtxR1H lbs (asm := asm) hpw i0 E rd ls l b n)
 
 /-! ## The carried landings with `r1Of` unmapped -/
 
+variable (lbs) in
 /-- **The box store's landings at level 1 with `r1Of` unmapped** (at landing states with `U r1Of`):
 every landing `GsH1` admits, at a state with the child's stack unmapped, is in `X`, for labels fresh at the
 level. -/
 def HLand2U (X : WeakMem.AllocLabel → Nat → Nat → Frag isa) : Prop :=
-  ∀ Lnd, GsH1 (asm := asm) hpw i0 E rd ls l b n Lnd → ∀ l' A s' c', (L1) l' = none → Lnd l' A 1 s' c' → U (R1) s' →
+  ∀ Lnd, GsH1 lbs (asm := asm) hpw i0 E rd ls l b n Lnd → ∀ l' A s' c', (L1) l' = none → Lnd l' A 1 s' c' → U (R1) s' →
     X l' A 1 s' c'
 
+variable (lbs) in
 /-- **`wc_main`'s box counter add's tail at level 1 with `r1Of` unmapped** (at `c2`, at the pinned call
 `Land.GcM1H`, `RootUL.ctrRow_ofFTU`'s `hland`): the add keeps `U r1Of` from the context into the allocator's next
 node. -/
 def HLandM1U (Q : FragS isa) : Prop :=
-  ∀ fs (ms0 : MemSide isa) R F q, ms0 = { ref1H (asm := asm) hpw i0 E rd ls l b n fs with xa := ms0.xa } →
-    Spike.Lib.X64.HelloPh.Land.GcM1H hpw i0 l b fs ms0 R F q →
+  ∀ fs (ms0 : MemSide isa) R F q, ms0 = { ref1H lbs (asm := asm) hpw i0 E rd ls l b n fs with xa := ms0.xa } →
+    Spike.Lib.X64.HelloPh.Land.GcM1H lbs hpw i0 l b fs ms0 R F q →
     Spike.Lib.X64.HelloPh.Land.CtrOkS ms0 (_root_.Executable.labels (Ly).exe).label R F q →
     ∀ s c, At (Ly).exe (Ly).endPc R F (Spike.Lib.X64.Alloc.N (_root_.Executable.labels (Ly).exe).label ms0 q .c2) s c →
       TP (TV) s → U (R1) s → Q s c fs
@@ -163,7 +167,7 @@ box counter add by `RootUL.ctrRow_ofFTU`, keeping `U r1Of` into the tail (`hM : 
 theorem hctr1_RUg {own : Spike.Lib.X64Consumer.Own} (hpa : Scc.Sem.X64.cellsOf asm = some o.prog)
     (hhp : Scc.Sem.X64.cellsOf asm = some SccCode.helloCells) (hc : Spike.Lib.X64.Rt.CtrZ o)
     (hown : ∀ s x, x ∈ (OG) s → x ∈ own s)
-    (hM : HLandM1U (asm := asm) hpw i0 E rd ls l b n (J (L1) (S1))) :
+    (hM : HLandM1U lbs (asm := asm) hpw i0 E rd ls l b n (J (L1) (S1))) :
     ∀ s c fs, P s c fs → (C1U) s c fs → WrAt s (AR).ctrLoc → ∀ c' fs',
       FrameRun helloSrc (c, fs) (c', fs') → abi.atSys s = false →
       CtrRow ((MS1g) own J fs') (fun s' c'' => PendA helloSrc J (L1) (S1) s' c'' fs') s c' := by
@@ -182,7 +186,7 @@ keeps `U r1Of` from the store's pre-state (`exec_un`, as wake's `RootUL.hnew0_U`
 no own map). -/
 theorem hnew1_RUg {own : Spike.Lib.X64Consumer.Own} (hpa : Scc.Sem.X64.cellsOf asm = some o.prog)
     (hhp : Scc.Sem.X64.cellsOf asm = some SccCode.helloCells)
-    (h2 : HLand2U (asm := asm) hpw i0 E rd ls l b n ((MS1g) own J []).xa) :
+    (h2 : HLand2U lbs (asm := asm) hpw i0 E rd ls l b n ((MS1g) own J []).xa) :
     ∀ s c fs, P s c fs → (C1U) s c fs → ¬ WrAt s (AR).ctrLoc → ∀ c' fs',
       FrameRun helloSrc (c, fs) (c', fs') → abi.atSys s = false → ∀ L, WrAt s L → ¬ ArenaW (AR) (L1) (S1) c' L →
         NewStM helloSrc (L1) ((MS1g) own J fs') s c' := by
@@ -207,8 +211,8 @@ theorem hW1_RUg {own : Spike.Lib.X64Consumer.Own} (hpa : Scc.Sem.X64.cellsOf asm
     (hhp : Scc.Sem.X64.cellsOf asm = some SccCode.helloCells) (hc : Spike.Lib.X64.Rt.CtrZ o)
     {Dt Ab Cl Ac : State → Prop} {frM : TermRun.Frame} {X1 : State → Prop}
     (hown : ∀ s x, x ∈ (OG) s → x ∈ own s)
-    (hM : HLandM1U (asm := asm) hpw i0 E rd ls l b n (J (L1) (S1)))
-    (h2 : HLand2U (asm := asm) hpw i0 E rd ls l b n ((MS1g) own J []).xa) :
+    (hM : HLandM1U lbs (asm := asm) hpw i0 E rd ls l b n (J (L1) (S1)))
+    (h2 : HLand2U lbs (asm := asm) hpw i0 E rd ls l b n ((MS1g) own J []).xa) :
     ∀ s c fs, P s c fs →
       Spike.Lib.X64.WakeWf.W0 (Ly).Λ (μE) own (AR) helloSrc Dt Ab Cl Ac (C1U) (L1) (S1) frM X1 s c fs →
       SFactsACH (Ly).Λ (μE) helloSrc rd (Spike.Lib.X64HelloGOf2H.gWH hpw TI (Spike.Lib.X64WakeHG.cTW hpw TI))
@@ -222,8 +226,8 @@ theorem hW1_RUμg {own : Spike.Lib.X64Consumer.Own} (hpa : Scc.Sem.X64.cellsOf a
     (hhp : Scc.Sem.X64.cellsOf asm = some SccCode.helloCells) (hc : Spike.Lib.X64.Rt.CtrZ o)
     {Dt Ab Cl Ac : State → Prop} {frM : TermRun.Frame} {X1 : State → Prop}
     (hown : ∀ s x, x ∈ (OG) s → x ∈ own s)
-    (hM : HLandM1U (asm := asm) hpw i0 E rd ls l b n (J (L1) (S1)))
-    (h2 : HLand2U (asm := asm) hpw i0 E rd ls l b n ((MS1g) own J []).xa) :
+    (hM : HLandM1U lbs (asm := asm) hpw i0 E rd ls l b n (J (L1) (S1)))
+    (h2 : HLand2U lbs (asm := asm) hpw i0 E rd ls l b n ((MS1g) own J []).xa) :
     ∀ s c fs, P s c fs →
       Spike.Lib.X64.WakeWf.W0 (Ly).Λ (Spike.Lib.X64.PhRec.μ (Ly)) own (AR) helloSrc Dt Ab Cl Ac (C1U) (L1) (S1) frM
         X1 s c fs →
@@ -246,27 +250,27 @@ theorem hland2_ofUg {own : Spike.Lib.X64Consumer.Own}
     {Box : WeakMem.AllocLabel → Nat → Nat → WeakMem.AllocLabel → Nat → Nat → State → Spike.Lib.Ctl → Prop}
     {inv0 : FragS isa} {inv1 : WeakMem.AllocLabel → Nat → Nat → FragS isa}
     {inv2 : WeakMem.AllocLabel → Nat → Nat → WeakMem.AllocLabel → Nat → Nat → FragS isa}
-    (h2 : Spike.Lib.X64HelloPreA.H2StmtH W2 K (AR) (LB) ms2 L endPc Box inv2) (hl : (LB) l = none)
+    (h2 : Spike.Lib.X64HelloPreA.H2StmtH lbs W2 K (AR) (LB) ms2 L endPc Box inv2) (hl : (LB) l = none)
     (hb : Spike.Lib.HeapLand.AllocLand (AR).heap (AR).cells b n)
-    (hB : ∀ Lnd, GsH1 (asm := asm) hpw i0 E rd ls l b n Lnd → ∀ l' A s c, (L1) l' = none → Lnd l' A 1 s c → U (R1) s →
+    (hB : ∀ Lnd, GsH1 lbs (asm := asm) hpw i0 E rd ls l b n Lnd → ∀ l' A s c, (L1) l' = none → Lnd l' A 1 s c → U (R1) s →
       Box l b n l' A 1 s c) :
-    HLand2U (asm := asm) hpw i0 E rd ls l b n
-      ((MS1g) own (Spike.Lib.X64ConsumerA.I3 (AR) (LB) (ls0T ls) inv0 inv1 inv2) []).xa := by
+    HLand2U lbs (asm := asm) hpw i0 E rd ls l b n
+      ((MS1g) own (Spike.Lib.X64ConsumerA.I3 (AR) (LB) (ls0T lbs ls) inv0 inv1 inv2) []).xa := by
   intro Lnd hG l' A s c hl' hL hu
   have hBx := hB Lnd hG l' A s c hl' hL hu
   obtain ⟨v, σC, m1, σ1, -, rfl⟩ := hG
   obtain ⟨-, ⟨-, -, -, -, -, -, -, q, -, -, -, ob, hAo, hlt⟩, -⟩ := hL
-  have hf : (ref1H (asm := asm) hpw i0 E rd ls l b n []).off 1 q.1.τ = 8 :=
+  have hf : (ref1H lbs (asm := asm) hpw i0 E rd ls l b n []).off 1 q.1.τ = 8 :=
     Spike.Lib.LowerX64.arOf_off_eq (Λ := (Ly).Λ) q.2.toS.accs
-  have hu : 1 ≤ (ref1H (asm := asm) hpw i0 E rd ls l b n []).units 1 q.1.τ :=
+  have hu : 1 ≤ (ref1H lbs (asm := asm) hpw i0 E rd ls l b n []).units 1 q.1.τ :=
     Spike.Lib.LowerX64.arOf_units_pos (Λ := (Ly).Λ) q.2.toS.accs
-  have hcl : 2 ≤ (ref1H (asm := asm) hpw i0 E rd ls l b n []).cells :=
+  have hcl : 2 ≤ (ref1H lbs (asm := asm) hpw i0 E rd ls l b n []).cells :=
     show 2 ≤ Scc.Cert.PlaceOK.allocCells by decide
   have hAL : Spike.Lib.HeapLand.AllocLand (AR).heap (AR).cells A 1 := by
-    show (ref1H (asm := asm) hpw i0 E rd ls l b n []).heap + 8 ≤ A ∧
-      A + 8 * 1 ≤ (ref1H (asm := asm) hpw i0 E rd ls l b n []).heap +
-        16 * (ref1H (asm := asm) hpw i0 E rd ls l b n []).cells ∧
-      1 + 1 ≤ (ref1H (asm := asm) hpw i0 E rd ls l b n []).cells
+    show (ref1H lbs (asm := asm) hpw i0 E rd ls l b n []).heap + 8 ≤ A ∧
+      A + 8 * 1 ≤ (ref1H lbs (asm := asm) hpw i0 E rd ls l b n []).heap +
+        16 * (ref1H lbs (asm := asm) hpw i0 E rd ls l b n []).cells ∧
+      1 + 1 ≤ (ref1H lbs (asm := asm) hpw i0 E rd ls l b n []).cells
     rw [hf] at hAo; omega
   exact ⟨hAL, Spike.Lib.X64ConsumerA.land_I3b hl hb hl' hAL ((h2 l b n l' A 1 hl hb hl' hAL).2.1 s c hBx)⟩
 

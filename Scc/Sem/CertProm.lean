@@ -92,6 +92,12 @@ inductive TreeWrite {σ : Type} : EvTree σ → Loc → Val → Prop
   | storeK {k xcl l' v' ret b l v} : TreeWrite (ret b) l v → TreeWrite (.store k xcl l' v' ret) l v
   | rmwK {k nr l' op ret x l v} : TreeWrite (ret x) l v → TreeWrite (.rmw k nr l' op ret) l v
   | fence {k ret u l v} : TreeWrite (ret u) l v → TreeWrite (.fence k ret) l v
+  -- a device access writes its arrival message (register, value), as a store
+  -- does (`devSuccs`): a read one of its possible values, a write its value
+  | devRead {k p l vals ret v} : v ∈ vals → TreeWrite (.devRead k p l vals ret) l v
+  | devWrite {k p l v ret} : TreeWrite (.devWrite k p l v ret) l v
+  | devReadK {k p l' vals ret x l v} : TreeWrite (ret x) l v → TreeWrite (.devRead k p l' vals ret) l v
+  | devWriteK {k p l' v' ret u l v} : TreeWrite (ret u) l v → TreeWrite (.devWrite k p l' v' ret) l v
 
 /-- A tree with no write of `l := v` writes only other location-value
 pairs. -/
@@ -108,6 +114,12 @@ theorem writeTree_of_not_treeWrite {σ : Type} {l : Loc} {v : Val} :
     ⟨fun old v' he ⟨hl, hv⟩ => by subst hl; subst hv; exact h (.rmw he),
       fun x => writeTree_of_not_treeWrite fun h' => h (.rmwK h')⟩
   | .fence _ _, h => fun u => writeTree_of_not_treeWrite fun h' => h (.fence h')
+  | .devRead _ _ _ _ _, h =>
+    ⟨fun v' hv ⟨hl, he⟩ => by subst hl; subst he; exact h (.devRead hv),
+      fun x => writeTree_of_not_treeWrite fun h' => h (.devReadK h')⟩
+  | .devWrite _ _ _ _ _, h =>
+    ⟨fun ⟨hl, hv⟩ => by subst hl; subst hv; exact h .devWrite,
+      fun u => writeTree_of_not_treeWrite fun h' => h (.devWriteK h')⟩
 
 /-- **A promise fulfilled during a run of a tree was fulfilled by one of
 its writes**: if `p`, of message `w`, leaves the promise set, the tree

@@ -22,6 +22,8 @@ import Spike.Lib.X64HelloStartH0H1
 import Spike.Lib.LowerX64.LandHu
 import Spike.Lib.LowerX64.ArCallMs
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.HxaX
 
 variable {asm : Scc.Sem.X64.Asm}
@@ -68,11 +70,11 @@ set_option hygiene false in
 local notation "R1" => Spike.Lib.X64.Rt.PreChild.r1Of (Ly).lab
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
 
 set_option hygiene false in
 /-- The root's memory sides at `invUH I`, owning `own`. -/
-local notation "MSU" => msUHg (asm := asm) hpw i0 own E rd I ls
+local notation "MSU" => msUHg lbs (asm := asm) hpw i0 own E rd I ls
 
 set_option hygiene false in
 /-- `scc_rt_main`'s region at the new stack's base `v`. -/
@@ -97,7 +99,7 @@ theorem hxa_ofRdU (own : State → List (Loc × Val)) (E : Entry) {rd : TermRun.
       ∀ l b w s c, (LB) l = none →
         At (Ly).exe (Ly).endPc (aR (mR (RM v))) F' (Ea ((MSU) fs) q.1 l b w) s c →
         AllocLand (AR).heap (AR).cells b w → U (R1) s → TP (TV) s →
-        I (fun l' => if l' = l then some b else (LB) l') (fun l' => if l' = l then w else ls0T ls l') s c fs) :
+        I (fun l' => if l' = l then some b else (LB) l') (fun l' => if l' = l then w else ls0T lbs ls l') s c fs) :
     ∀ v m0 σC, ∀ q : AG ((MSU) fs) (Ly).lab, ∀ F' : MachineData → Prop,
       (∀ m, F' m → mF (RM v) (FS (Ly) (RS0) helloLsw 0#64 v) m0 σC m) →
       (∀ m, F' m → ∃ mC σ c, Abs (mR (RM v)) ⟨-48, []⟩ mC σ ∧

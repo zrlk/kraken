@@ -1,0 +1,41 @@
+CoreLang.Cap : Type
+CoreLang.CodeKind : Type
+CoreLang.ECounter : Type
+CoreLang.Idx : Type
+CoreLang.Kind : Type
+CoreLang.Mode : Type
+CoreLang.Opq : Type
+CoreLang.Pred : Type
+CoreLang.Proto : Type
+CoreLang.Proto2 : Type
+CoreLang.Ty : Type
+  | CoreLang.Ty.unit : CoreLang.Ty
+  | CoreLang.Ty.void : CoreLang.Ty
+  | CoreLang.Ty.int : CoreLang.Ty
+  | CoreLang.Ty.intS : CoreLang.Idx → CoreLang.Ty
+  | CoreLang.Ty.fix : Bool → CoreLang.Wd → CoreLang.Ty
+  | CoreLang.Ty.lanes : Bool → CoreLang.Wd → CoreLang.Ty
+  | CoreLang.Ty.prod : CoreLang.Ty → CoreLang.Ty → CoreLang.Ty
+  | CoreLang.Ty.sum : CoreLang.Ty → CoreLang.Ty → CoreLang.Ty
+  | CoreLang.Ty.code : CoreLang.Ty → CoreLang.Ty → CoreLang.CodeKind → CoreLang.Ty
+  | CoreLang.Ty.array : CoreLang.Idx → CoreLang.Ty → CoreLang.Ty
+  | CoreLang.Ty.ptr : CoreLang.Mode → CoreLang.Ty → CoreLang.Ty
+  | CoreLang.Ty.ptrOpt : CoreLang.Mode → CoreLang.Ty → CoreLang.Ty
+  | CoreLang.Ty.loc : CoreLang.Mode → CoreLang.Ty → CoreLang.Ty
+  | CoreLang.Ty.share : CoreLang.Idx → CoreLang.Ty
+  | CoreLang.Ty.cap : CoreLang.Cap → CoreLang.Idx → CoreLang.Ty
+  | CoreLang.Ty.word : CoreLang.Idx → CoreLang.Proto → CoreLang.Ty
+  | CoreLang.Ty.tok : CoreLang.Idx → Option (CoreLang.Proto × CoreLang.Idx) → CoreLang.Ty
+  | CoreLang.Ty.word2 : CoreLang.Idx → CoreLang.Proto2 → CoreLang.Ty
+  | CoreLang.Ty.tok2 : CoreLang.Idx → CoreLang.Proto2 → CoreLang.Idx → CoreLang.Idx → CoreLang.Ty
+  | CoreLang.Ty.epair : CoreLang.Idx → CoreLang.ECounter → CoreLang.Ty
+  | CoreLang.Ty.tokE : CoreLang.Idx → CoreLang.ECounter → CoreLang.Idx → CoreLang.Ty
+  | CoreLang.Ty.tvar : Nat → CoreLang.Ty
+  | CoreLang.Ty.mu : CoreLang.Ty → CoreLang.Ty
+  | CoreLang.Ty.iall : CoreLang.Ty → CoreLang.Ty
+  | CoreLang.Ty.iex : CoreLang.Ty → CoreLang.Ty
+  | CoreLang.Ty.tex : CoreLang.Kind → CoreLang.Ty → CoreLang.Ty
+  | CoreLang.Ty.refine : CoreLang.Ty → CoreLang.Pred → CoreLang.Ty
+  | CoreLang.Ty.tid : CoreLang.Ty
+  | CoreLang.Ty.opq : CoreLang.Opq → CoreLang.Ty
+CoreLang.Wd : Type

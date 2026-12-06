@@ -55,6 +55,7 @@ def instWeight : Inst → Nat
   | .site _ args => 1 + args.length
   | .un .popcnt _ _ => 2
   | .select .. => 2
+  | .cas .. => 2
   | .store _ .w8 _ _ | .store _ .w16 _ _ => 2
   | _ => 1
 

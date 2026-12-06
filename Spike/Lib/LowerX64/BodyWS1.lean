@@ -2,7 +2,7 @@
 **An `Accepted1` body's blocks inside the consumer's facts at depth**
 (x86-64, H7a calls): `BodyW0` (`Spike/Lib/LowerX64/BodyW.lean`) over the
 source's real pairs with frames, the facts at the held-back pair `(c0, [])`
-(`c_design.md`'s lag of the whole user code), and its lag (`SegWS.lag`).
+(the lag of the whole user code), and its lag (`SegWS.lag`).
 
 - `BodyWS0`: at a real pair `(c, fs)` a frame run of the program reaches
   (`Good1`), with no hold, the state in `SFactsS` at `(c0, [])` (the owned

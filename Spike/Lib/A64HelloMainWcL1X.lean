@@ -15,6 +15,8 @@ it is a premise, the level's invariant `I` generic.
 import Spike.Lib.A64HelloLandR1U
 import Spike.Lib.A64HelloMainGlueS
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.MainWcL1X
 
 variable {asm : String}
@@ -52,7 +54,7 @@ set_option hygiene false in
 local notation "AR" => Spike.Lib.WakeOD.arW hpw TI
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
 
 set_option hygiene false in
 /-- The level's labels. -/
@@ -72,7 +74,7 @@ local notation "MS" => Spike.Lib.A64ConsumerA.msOfA (Ly).Λ
   ((Scc.Sem.A64.target (Scc.Sem.A64.kernel 2) E).marks asm (Ly).Λ) rd
   (Spike.Lib.HelloGOf2H.gWH hpw TI (Spike.Lib.WakeHG.cTW hpw TI))
   (fun s _ => Spike.Lib.A64.HelloPh.ownGH (Ly) (Spike.Lib.A64.Rt.Reserve.ntA (Ly).lab) s)
-  (AR) I (L1) (Spike.Lib.A64ConsumerA.updN (ls0T ls) l n) []
+  (AR) I (L1) (Spike.Lib.A64ConsumerA.updN (ls0T lbs ls) l n) []
 
 /-- **The box's landing does not read `xa`**: a state at `bXH` under `ms` with `xa` replaced is at `bXH` under
 `ms` (`HelloWc.at_bXH_of_tpXa`'s twin for any `xa`). -/
@@ -94,13 +96,13 @@ local notation "R1" => Spike.Lib.A64.Rt.PreChild.r1Of (Ly).lab
 child's stack unmapped (`KeepUn.unXa (MS) r1Of`), from `HLand2U` at the level's `xa` (`hX`), the caller's slot
 `-80` main's TCB (`hslot`). -/
 theorem hxa_L1
-    (hX : Spike.Lib.A64.HelloPh.LandR1U.HLand2U (asm := asm) hpw i0 E rd ls l b n (MS).xa)
+    (hX : Spike.Lib.A64.HelloPh.LandR1U.HLand2U lbs (asm := asm) hpw i0 E rd ls l b n (MS).xa)
     (hslot : σC.slot (-80) = pinA (Ly).lab + 0#64 + 8#64) :
     ∀ (m1 : MachineData) (σ1 : FAS) l' A s c, (L1) l' = none →
       At (Ly).exe (Ly).endPc (wcR (swR (TOP) (-helloLsw) 0) helloD)
         (wcF (swR (TOP) (-helloLsw) 0) helloD (FS (Ly) (Spike.Lib.A64.Rt.rS0 (Ly)) helloLsw 0#64 (TOP)) m1 σ1)
         (bXH (Spike.Lib.A64.KeepUn.unXa (MS) (R1)) (_root_.Executable.labels (Ly).exe).label
-          (wcJ0 (mWC (_root_.Executable.labels (Ly).exe).label σC (Spike.Lib.A64.HelloPh.Land.Jr1LH hpw i0 l b)).J σ1)
+          (wcJ0 (mWC (_root_.Executable.labels (Ly).exe).label σC (Spike.Lib.A64.HelloPh.Land.Jr1LH lbs hpw i0 l b)).J σ1)
           l' A) s c →
       TP (TV) s → (Spike.Lib.A64.KeepUn.unXa (MS) (R1)).xa l' A 1 s c :=
   fun m1 σ1 l' A s c hl h ht hu => hX _ ⟨TOP, σC, m1, σ1, hslot, rfl⟩ l' A s c hl

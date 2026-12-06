@@ -93,6 +93,14 @@ theorem winLe_gen {c1 : Cfg} {t : Nat} {m : Msg}
       · simp only [hk, ↓reduceIte] at h2; exact h2
     · exact ih hn hP1 { th with term := e1, env := (x1, .tid, [cst (.loc ⟨lb, 0⟩ 0)]) :: th.env }
         (set_self (tr := c.trace) hth) hB
+  | havoc hs hrest ih =>
+    rename_i c c3 c4
+    intro hn hP th hth hB
+    have hc1 : Certified p k arch c3 j := ⟨_, hrest, hn⟩
+    have hP1 := TermOwnG0.soloNP_snoc_havoc hP c3 hs
+    obtain ⟨th0, th1, h0, h1, hv, -⟩ := winInv_havoc (winInv_refl hth) hs
+    rw [hth] at h0; cases h0
+    exact Nat.le_trans hv (ih hn hP1 th1 h1 (hNo c3 th1 hP1 hc1 h1))
 
 end win
 
@@ -118,7 +126,8 @@ def PtrRtsThreadP (p : Prog) : Prop :=
         tminOf sto' (stOf r.1 r.2.1 r.2.2) a = some t
 
 /-- `EnvLbl` for a thread's frame and stack environments (`LblSto` at one thread). -/
-def ThLbl (Eg : GEnv) (th : TTh) : Prop := EnvLbl Eg th.env ∧ ∀ f ∈ th.stack, EnvLbl Eg f.env
+def ThLbl (Eg : GEnv) (th : TTh) (D : AllocLabel → Prop := fun _ => False) : Prop :=
+  EnvLbl Eg th.env D ∧ ∀ f ∈ th.stack, EnvLbl Eg f.env D
 
 /-- (B′) `GranuleW` with clause 2 restricted to messages outside `P` (the owner's
 outstanding promises): the Solo/`PtrRtsThreadGL` form of granW. -/
@@ -144,11 +153,11 @@ outside `sto` (`hfr`), every cell of `sto` is laid out (`hLay`), and a pair stor
 unit there holds no pointer or is a pair store's second half (`hNC4`; both from `FootNC`).
 (v3d, /) The program (`g.p = p`, `ProgT p`); the step's fresh labels are not `a`; `a` is
 no box of `E`; the stepper export `FootBP` (fresh labels named by a new binding are boxes of `E'`, or the
-binding is old; a published label has a frontier in `E'`); the `ret` frame link (staging, sig form,
+binding is old; a published label has a frontier in `E'`); the `ret` frame link (sig form,
 until RetPw); and `BoxSep` at the old `tmin` (the `boxPlantSep` field's per-thread projection). -/
 def PtrRtsThreadGL (p : Prog) : Prop :=
   ∀ (g : G) (E E' : TEnv) (Eg Eg' : GEnv) (sto sto' : Sto) (mem : Memory) (pairs : List Ts) (th : TTh)
-    (a : AllocLabel) (r : Memory × List Ts × TTh),
+    (a : AllocLabel) (r : Memory × List Ts × TTh) (D : AllocLabel → Prop),
     g.k.storeDepRts = true →
     (∀ l c, E.sto l = some c → sto l = some c) → (∀ l c, E'.sto l = some c → sto' l = some c) →
     (∀ l c, sto l = some c → sto' l = some c) →
@@ -161,7 +170,7 @@ def PtrRtsThreadGL (p : Prog) : Prop :=
     r ∈ tstep g mem pairs th → Foot g E E' (stOf mem pairs th) (stOf r.1 r.2.1 r.2.2) →
     ThInvE p E' r.2.2 → PromAbove (stOf r.1 r.2.1 r.2.2) →
     (∀ u ∈ r.2.2.promises, ∀ m, r.1[u]? = some m → sto m.loc.label = none → sto' m.loc.label = none) →
-    ThLbl Eg th →
+    (∀ l, E.DevL l ∨ l < E.prog.length → D l) → ThLbl Eg th D →
     TermTyped.ScopeOK p th → TermScope.ThScopeI th → TermScope.ProgScopeOK g.p = true →
     (∀ t, tminOf sto (stOf mem pairs th) a = some t → MemRtsC sto t a mem pairs th.promises) →
     GranuleWP sto mem pairs th.promises →
@@ -171,9 +180,9 @@ def PtrRtsThreadGL (p : Prog) : Prop :=
     (∀ (v : Nat) (mv : Msg) (cl : Cell) (o : Nat), r.1[v]? = some mv → v ∉ r.2.2.promises →
       sto' mv.loc.label = some cl → sto mv.loc.label = none → mv.loc.offset = o + 1 → TwoAtT cl.ty o →
       (∀ a g, mv.val ≠ .loc a g) ∨ ∃ q ∈ r.2.1, v = q + 1) →
-    g.p = p → ProgT p → (∀ l, FreshIn g th.nalloc r.2.2.nalloc l → l ≠ a) → E.box a = none →
+    g.p = p → ProgT p → (∀ l, FreshIn g th.nalloc r.2.2.nalloc l → l ≠ a) → E.box a = none → ¬ E.DevL a → ¬ a < E.prog.length →
     (∀ l, FreshIn g th.nalloc r.2.2.nalloc l → ∀ b ∈ r.2.2.env, ∀ w ∈ pubWords b.2.1 b.2.2, Names l w →
-      E'.box l ≠ none ∨ b ∈ th.env) →
+      E'.box l ≠ none ∨ b ∈ th.env ∨ E'.pfr l ≠ none) →
     (∀ l, PubAt th l → E'.pfr l ≠ none) →
     (∀ a0, th.term = .ret a0 → ∃ ρ η cx, CE η = E ∧ EnvOK p η ∧ Typed p cx th.term ∧ TvOK cx ∧
       FInv ρ η th.σs (Resume p th.stack) cx th.env ∧
@@ -181,7 +190,7 @@ def PtrRtsThreadGL (p : Prog) : Prop :=
     (∀ t, tminOf sto (stOf mem pairs th) a = some t → BoxSep E t a mem) →
     (PtrRtsE sto' (stOf r.1 r.2.1 r.2.2) r.2.2 a ∧
       ∀ t, tminOf sto (stOf mem pairs th) a = some t →
-        tminOf sto' (stOf r.1 r.2.1 r.2.2) a = some t) ∧ ThLbl Eg' r.2.2 ∧
+        tminOf sto' (stOf r.1 r.2.1 r.2.2) a = some t) ∧ ThLbl Eg' r.2.2 D ∧
       (∀ t, tminOf sto' (stOf r.1 r.2.1 r.2.2) a = some t → MemRtsC sto' t a r.1 r.2.1 r.2.2.promises) ∧
       GranuleWP sto' r.1 r.2.1 r.2.2.promises
 
@@ -200,7 +209,8 @@ theorem ptrRtsThreadGL_proj {p : Prog} (h : PtrRtsThreadGL p) (g : G) (E E' : TE
     (hnp : ¬ PubAt th a) (hr : r ∈ tstep g mem pairs th) (hF : Foot g E E' (stOf mem pairs th) (stOf r.1 r.2.1 r.2.2))
     (hI' : ThInvE p E' r.2.2) (hA : PromAbove (stOf r.1 r.2.1 r.2.2))
     (hNF : ∀ u ∈ r.2.2.promises, ∀ m, r.1[u]? = some m → sto m.loc.label = none → sto' m.loc.label = none)
-    (hL : ThLbl Eg th) (hsc : TermTyped.ScopeOK p th) (hdrf : TermScope.ThScope th)
+    {D : AllocLabel → Prop} (hDv : ∀ l, E.DevL l ∨ l < E.prog.length → D l)
+    (hL : ThLbl Eg th D) (hsc : TermTyped.ScopeOK p th) (hdrf : TermScope.ThScope th)
     (hps : TermScope.ProgScopeOK g.p = true)
     (hC : ∀ t, tminOf sto (stOf mem pairs th) a = some t → MemRtsC sto t a mem pairs th.promises)
     (hgw : GranuleWP sto mem pairs th.promises) (hfrS : ∀ l, FreshIn g th.nalloc r.2.2.nalloc l → sto l = none)
@@ -210,9 +220,10 @@ theorem ptrRtsThreadGL_proj {p : Prog} (h : PtrRtsThreadGL p) (g : G) (E E' : TE
     (hNC4 : ∀ (v : Nat) (mv : Msg) (cl : Cell) (o : Nat), r.1[v]? = some mv → v ∉ r.2.2.promises →
       sto' mv.loc.label = some cl → sto mv.loc.label = none → mv.loc.offset = o + 1 → TwoAtT cl.ty o →
       (∀ a g, mv.val ≠ .loc a g) ∨ ∃ q ∈ r.2.1, v = q + 1)
-    (hp : g.p = p) (hPT : ProgT p) (hfa : ∀ l, FreshIn g th.nalloc r.2.2.nalloc l → l ≠ a) (hBN : E.box a = none)
+    (hp : g.p = p) (hPT : ProgT p) (hfa : ∀ l, FreshIn g th.nalloc r.2.2.nalloc l → l ≠ a) (hBN : E.box a = none) (hBD : ¬ E.DevL a)
+    (hBC : ¬ a < E.prog.length)
     (hB1 : ∀ l, FreshIn g th.nalloc r.2.2.nalloc l → ∀ b ∈ r.2.2.env, ∀ w ∈ pubWords b.2.1 b.2.2, Names l w →
-      E'.box l ≠ none ∨ b ∈ th.env)
+      E'.box l ≠ none ∨ b ∈ th.env ∨ E'.pfr l ≠ none)
     (hB2 : ∀ l, PubAt th l → E'.pfr l ≠ none)
     (hRL : ∀ a0, th.term = .ret a0 → ∃ ρ η cx, CE η = E ∧ EnvOK p η ∧ Typed p cx th.term ∧ TvOK cx ∧
       FInv ρ η th.σs (Resume p th.stack) cx th.env ∧
@@ -220,12 +231,12 @@ theorem ptrRtsThreadGL_proj {p : Prog} (h : PtrRtsThreadGL p) (g : G) (E E' : TE
     (hBS : ∀ t, tminOf sto (stOf mem pairs th) a = some t → BoxSep E t a mem) :
     PtrRtsE sto' (stOf r.1 r.2.1 r.2.2) r.2.2 a ∧
       ∀ t, tminOf sto (stOf mem pairs th) a = some t → tminOf sto' (stOf r.1 r.2.1 r.2.2) a = some t :=
-  (h g E E' Eg Eg' sto sto' mem pairs th a r hk h1 h2 h3 h4 p1 p2 p3 p4 p5 p6 hI hM hP hnp hr hF hI' hA hNF hL hsc (TermScope.thScopeI_of hdrf) hps hC hgw hfrS hLay hNC hNC4
-    hp hPT hfa hBN hB1 hB2 hRL hBS).1
+  (h g E E' Eg Eg' sto sto' mem pairs th a r D hk h1 h2 h3 h4 p1 p2 p3 p4 p5 p6 hI hM hP hnp hr hF hI' hA hNF hDv hL hsc (TermScope.thScopeI_of hdrf) hps hC hgw hfrS hLay hNC hNC4
+    hp hPT hfa hBN hBD hBC hB1 hB2 hRL hBS).1
 
 /-- `LblSto` at a thread. -/
 theorem thLbl_of_lblSto {Eg : GEnv} {c : Cfg} {i : Nat} {th : TTh} (h : LblSto Eg c) (hth : c.ths[i]? = some th) :
-    ThLbl Eg th := h i th hth
+    ThLbl Eg th (fun l => DevR c l ∨ l < Eg.prog.length) := h i th hth
 
 /-- The K-3 statement: a thread step of the owner, not a `publish a`, keeps `tmin` outstanding. -/
 def NoFulStep (p : Prog) : Prop :=
@@ -407,21 +418,23 @@ theorem pubWords_lblSub : ∀ (t : Ty),
 /-! ## (I2) The alloc case: a fresh label is named by no frame or stack word -/
 
 /-- `EnvLbl` grows with the frontiers and the boxes. -/
-theorem envLbl_mono {Eg Eg2 : GEnv} {env : Env} (hs : ∀ l f, Eg.pfr l = some f → Eg2.pfr l = some f)
-    (hb : ∀ l B, Eg.box l = some B → Eg2.box l = some B) (h : EnvLbl Eg env) : EnvLbl Eg2 env := by
+theorem envLbl_mono {Eg Eg2 : GEnv} {env : Env} {D : AllocLabel → Prop}
+    (hs : ∀ l f, Eg.pfr l = some f → Eg2.pfr l = some f)
+    (hb : ∀ l B, Eg.box l = some B → Eg2.box l = some B) (h : EnvLbl Eg env D) : EnvLbl Eg2 env D := by
   intro x rt ws hm w hw l hn
-  rcases h x rt ws hm w hw l hn with h1 | h1
+  rcases h x rt ws hm w hw l hn with h1 | h1 | h1
   · left; intro h2
     obtain ⟨c, hc⟩ := Option.ne_none_iff_exists'.1 h1
     rw [hs l c hc] at h2; cases h2
-  · right; intro h2
+  · right; left; intro h2
     obtain ⟨B, hB⟩ := Option.ne_none_iff_exists'.1 h1
     rw [hb l B hB] at h2; cases h2
+  · exact .inr (.inr h1)
 
 /-- A binding whose words name only planted/published cells or boxes extends `EnvLbl`. -/
-theorem envLbl_cons {Eg : GEnv} {env : Env} {x : String} {rt : Ty} {ws : List Word} (h : EnvLbl Eg env)
-    (hw : ∀ w ∈ pubWords rt ws, ∀ l, Names l w → Eg.pfr l ≠ none ∨ Eg.box l ≠ none) :
-    EnvLbl Eg ((x, rt, ws) :: env) := by
+theorem envLbl_cons {Eg : GEnv} {env : Env} {x : String} {rt : Ty} {ws : List Word} {D : AllocLabel → Prop}
+    (h : EnvLbl Eg env D) (hw : ∀ w ∈ pubWords rt ws, ∀ l, Names l w → Eg.pfr l ≠ none ∨ Eg.box l ≠ none ∨ D l) :
+    EnvLbl Eg ((x, rt, ws) :: env) D := by
   intro y ry wy hm
   rcases List.mem_cons.1 hm with e | hm
   · cases e; exact hw
@@ -429,12 +442,13 @@ theorem envLbl_cons {Eg : GEnv} {env : Env} {x : String} {rt : Ty} {ws : List Wo
 
 /-- A label with no frontier and no box is named by no word of an `EnvLbl` environment, so (R) at
 it holds at every `t`. -/
-theorem envRts_of_unnamed {Eg : GEnv} {env : Env} {L : AllocLabel} (h : EnvLbl Eg env)
-    (hs : Eg.pfr L = none) (hb : Eg.box L = none) (t : Ts) : EnvRts t L env := by
+theorem envRts_of_unnamed {Eg : GEnv} {env : Env} {L : AllocLabel} {D : AllocLabel → Prop}
+    (h : EnvLbl Eg env D) (hs : Eg.pfr L = none) (hb : Eg.box L = none) (hD : ¬D L) (t : Ts) : EnvRts t L env := by
   intro x rt ws hm w hw hn
-  rcases h x rt ws hm w hw L hn with h1 | h1
+  rcases h x rt ws hm w hw L hn with h1 | h1 | h1
   · exact absurd hs h1
   · exact absurd hb h1
+  · exact absurd h1 hD
 
 /-- An `own` reference binding counts no word. -/
 theorem pubWords_ptr_own (u : Ty) (ws : List Word) : pubWords (.ptr .own u) ws = [] := by
@@ -454,16 +468,16 @@ theorem envRts_cons {t : Ts} {L : AllocLabel} {env : Env} {x : String} {rt : Ty}
 step; and the allocating thread's post-frame, which binds only the new `own` reference, too. -/
 theorem thRts_fresh {Eg : GEnv} {c : Cfg} {g : G} {n n' : Nat} {L : AllocLabel} (hL : LblSto Eg c)
     (hfr : GFreshE g Eg n n') (hin : FreshIn g n n' L) {i : Nat} {th : TTh} (hth : c.ths[i]? = some th)
-    (t : Ts) : ThRts t L th := by
+    (hnd : ¬(DevR c L ∨ L < Eg.prog.length)) (t : Ts) : ThRts t L th := by
   obtain ⟨-, hb, hs⟩ := hfr L hin
   obtain ⟨he, hst⟩ := hL i th hth
-  exact ⟨envRts_of_unnamed he hs hb t, fun f hf => envRts_of_unnamed (hst f hf) hs hb t⟩
+  exact ⟨envRts_of_unnamed he hs hb hnd t, fun f hf => envRts_of_unnamed (hst f hf) hs hb hnd t⟩
 
 theorem thRts_alloc {Eg : GEnv} {c : Cfg} {g : G} {n n' : Nat} {L : AllocLabel} (hL : LblSto Eg c)
     (hfr : GFreshE g Eg n n') (hin : FreshIn g n n' L) {i : Nat} {th th' : TTh} (hth : c.ths[i]? = some th)
     {x : String} {u : Ty} {ws : List Word} (he : th'.env = (x, .ptr .own u, ws) :: th.env)
-    (hst : th'.stack = th.stack) (t : Ts) : ThRts t L th' := by
-  obtain ⟨h1, h2⟩ := thRts_fresh hL hfr hin hth t
+    (hst : th'.stack = th.stack) (hnd : ¬(DevR c L ∨ L < Eg.prog.length)) (t : Ts) : ThRts t L th' := by
+  obtain ⟨h1, h2⟩ := thRts_fresh hL hfr hin hth hnd t
   refine ⟨?_, ?_⟩
   · rw [he]; exact envRts_cons h1 (by rw [pubWords_ptr_own]; intro w hw; cases hw)
   · rw [hst]; exact h2
@@ -512,6 +526,7 @@ theorem lnorm_lyt : ∀ (t : Ty) (d : Nat), lnorm (lyt d t) = lnorm t := by
   | iall t ih => intro d; simp only [lyt, lnorm, ih]
   | iex t ih => intro d; simp only [lyt, lnorm, ih]
   | refine t ψ ih => intro d; simp only [lyt]; split <;> simp only [lnorm, ih]
+  | opq o => intro d; simp only [lyt, lnorm, Opq.mapI_mapI]
   | _ => intro d; rfl
 
 theorem armsOf_len_lyt : ∀ (t : Ty) (d : Nat), (armsOf (lyt d t)).length = (armsOf t).length := by
@@ -758,11 +773,12 @@ of its word count) names a cell of Σ or a box.  (`locPub_VR` with the runtime t
 static one and every mode allowed: `VR` at a reference of any mode reads `η.sto`.) -/
 theorem labsIn_VR {G : AllocLabel → Prop} : ∀ (T : Ty) (ρ : Nat → Nat) (η : TEnv) (R : Ty) (ws : List Word),
     (∀ k r vs, ¬ η.rels k r vs) → (∀ l c, η.sto l = some c → G l) → (∀ l B, η.box l = some B → G l) →
+    (∀ l, η.DevL l ∨ l < η.prog.length → G l) →
     shp R = shp T → wc R = some ws.length → Valid R ws → VR ρ η T (shp R) ws → LabsIn G ws := by
   intro T
   induction T with
   | prod a b iha ihb =>
-    intro ρ η R ws hrel hS hB hshp hwc hval hv
+    intro ρ η R ws hrel hS hB hD hshp hwc hval hv
     obtain ⟨R0, e1, e2, e3, n1, n2, n3⟩ := unwrapR R ws
     have hval0 := e3 hval
     rw [hshp] at e1 hv
@@ -787,16 +803,16 @@ theorem labsIn_VR {G : AllocLabel → Prop} : ∀ (T : Ty) (ρ : Nat → Nat) (�
           intro w hw
           rw [← List.take_append_drop na ws] at hw
           rcases List.mem_append.1 hw with h | h
-          · exact iha ρ η Ra _ hrel hS hB ea (by rw [ha, List.length_take]; congr 1; omega) Va
+          · exact iha ρ η Ra _ hrel hS hB hD ea (by rw [ha, List.length_take]; congr 1; omega) Va
               (by rw [ea]; exact hva) w h
-          · exact ihb ρ η Rb _ hrel hS hB eb (by rw [hb, List.length_drop]; congr 1; omega) Vb
+          · exact ihb ρ η Rb _ hrel hS hB hD eb (by rw [hb, List.length_drop]; congr 1; omega) Vb
               (by rw [eb]; exact hvb) w h
     | refine t ψ => exact absurd rfl (n1 t ψ)
     | mu t => exact absurd rfl (n2 t)
     | iall t => exact absurd rfl (n3 t)
     | _ => simp [shp] at e1
   | sum a b iha ihb =>
-    intro ρ η R ws hrel hS hB hshp hwc hval hv
+    intro ρ η R ws hrel hS hB hD hshp hwc hval hv
     obtain ⟨R0, e1, e2, e3, n1, n2, n3⟩ := unwrapR R ws
     have hval0 := e3 hval
     rw [hshp] at e1 hv
@@ -842,7 +858,7 @@ theorem labsIn_VR {G : AllocLabel → Prop} : ∀ (T : Ty) (ρ : Nat → Nat) (�
               | none => simp [wc, hu] at hwq
               | some us => simp only [wc, hu, Option.map_some]; rw [hsq us hu]
             rw [shp_lnorm] at hvq
-            exact iha ρ η A q' hrel hS hB hsA hwcq hvalq hvq w2 hw2 y g2 hv2
+            exact iha ρ η A q' hrel hS hB hD hsA hwcq hvalq hvq w2 hw2 y g2 hv2
           · have hj2 : (armsOf A).length ≤ j := Nat.le_of_not_lt hj
             obtain ⟨q, hq, hvq⟩ := hB2 (by rw [hlenA]; exact hj2)
             obtain ⟨q', hq', hsq, hwq, hvalq⟩ := hB' hj2
@@ -855,22 +871,22 @@ theorem labsIn_VR {G : AllocLabel → Prop} : ∀ (T : Ty) (ρ : Nat → Nat) (�
               | none => simp [wc, hu] at hwq
               | some us => simp only [wc, hu, Option.map_some]; rw [hsq us hu]
             rw [shp_lnorm] at hvq
-            exact ihb ρ η B q' hrel hS hB hsB hwcq hvalq hvq w2 hw2 y g2 hv2
+            exact ihb ρ η B q' hrel hS hB hD hsB hwcq hvalq hvq w2 hw2 y g2 hv2
     | refine t ψ => exact absurd rfl (n1 t ψ)
     | mu t => exact absurd rfl (n2 t)
     | iall t => exact absurd rfl (n3 t)
     | _ => simp [shp] at e1
   | refine t ψ ih =>
-    intro ρ η R ws hrel hS hB hshp hwc hval hv
-    exact ih ρ η R ws hrel hS hB hshp hwc hval hv.1
+    intro ρ η R ws hrel hS hB hD hshp hwc hval hv
+    exact ih ρ η R ws hrel hS hB hD hshp hwc hval hv.1
   | iall t ih =>
-    intro ρ η R ws hrel hS hB hshp hwc hval hv
-    exact ih (vcons 0 ρ) η R ws hrel hS hB hshp hwc hval (hv 0)
+    intro ρ η R ws hrel hS hB hD hshp hwc hval hv
+    exact ih (vcons 0 ρ) η R ws hrel hS hB hD hshp hwc hval (hv 0)
   | mu t ih =>
-    intro ρ η R ws hrel hS hB hshp hwc hval hv
-    exact ih ρ (η.push0 (TermClose.cl ρ η.wit 0 0 (.mu t))) R ws (locPub_push0_rels hrel _) hS hB hshp hwc hval hv
+    intro ρ η R ws hrel hS hB hD hshp hwc hval hv
+    exact ih ρ (η.push0 (TermClose.cl ρ η.wit 0 0 (.mu t))) R ws (locPub_push0_rels hrel _) hS hB hD hshp hwc hval hv
   | iex t ih =>
-    intro ρ η R ws hrel hS hB hshp hwc hval hv
+    intro ρ η R ws hrel hS hB hD hshp hwc hval hv
     obtain ⟨R0, e1, e2, e3, n1, n2, n3⟩ := unwrapR R ws
     have hval0 := e3 hval
     rw [hshp] at e1 hv
@@ -882,13 +898,13 @@ theorem labsIn_VR {G : AllocLabel → Prop} : ∀ (T : Ty) (ρ : Nat → Nat) (�
     | iex Rb =>
       simp only [shp, Shp.iex.injEq] at e1
       rw [wc_iex] at hwc
-      exact ih (vcons w ρ) η Rb ws hrel hS hB e1.2 hwc hval0 (by rw [e1.2]; exact hv)
+      exact ih (vcons w ρ) η Rb ws hrel hS hB hD e1.2 hwc hval0 (by rw [e1.2]; exact hv)
     | refine t ψ => exact absurd rfl (n1 t ψ)
     | mu t => exact absurd rfl (n2 t)
     | iall t => exact absurd rfl (n3 t)
     | _ => simp [shp] at e1
   | tex κ t ih =>
-    intro ρ η R ws hrel hS hB hshp hwc hval hv
+    intro ρ η R ws hrel hS hB hD hshp hwc hval hv
     obtain ⟨R0, e1, e2, e3, n1, n2, n3⟩ := unwrapR R ws
     have hval0 := e3 hval
     rw [hshp] at e1 hv
@@ -900,23 +916,23 @@ theorem labsIn_VR {G : AllocLabel → Prop} : ∀ (T : Ty) (ρ : Nat → Nat) (�
     | tex κ' Rb =>
       simp only [shp, Shp.tex.injEq] at e1
       rw [wc_tex] at hwc
-      exact ih ρ (η.push0 s) Rb ws (locPub_push0_rels hrel s) hS hB e1.2 hwc hval0 (by rw [e1.2]; exact hv)
+      exact ih ρ (η.push0 s) Rb ws (locPub_push0_rels hrel s) hS hB hD e1.2 hwc hval0 (by rw [e1.2]; exact hv)
     | refine t ψ => exact absurd rfl (n1 t ψ)
     | mu t => exact absurd rfl (n2 t)
     | iall t => exact absurd rfl (n3 t)
     | _ => simp [shp] at e1
   | tvar k =>
-    intro ρ η R ws hrel hS hB hshp hwc hval hv
+    intro ρ η R ws hrel hS hB hD hshp hwc hval hv
     obtain ⟨ws', -, hg⟩ := hv
     exact absurd hg (hrel _ _ _)
   | ptr μ u =>
-    intro ρ η R ws hrel hS hB hshp hwc hval hv w hw x g hx
+    intro ρ η R ws hrel hS hB hD hshp hwc hval hv w hw x g hx
     obtain ⟨a, c, h1, -, h3, -⟩ := hv
     have hm := locPub_mem_val h1 hw
     rw [hx] at hm; simp at hm; obtain ⟨rfl, -⟩ := hm
     exact hS _ _ h3
   | ptrOpt μ u =>
-    intro ρ η R ws hrel hS hB hshp hwc hval hv w hw x g hx
+    intro ρ η R ws hrel hS hB hD hshp hwc hval hv w hw x g hx
     rcases hv with h0 | ⟨a, c, h1, -, h3, -⟩
     · have hm := locPub_mem_val h0 hw
       rw [hx] at hm; simp at hm
@@ -924,7 +940,7 @@ theorem labsIn_VR {G : AllocLabel → Prop} : ∀ (T : Ty) (ρ : Nat → Nat) (�
       rw [hx] at hm; simp at hm; obtain ⟨rfl, -⟩ := hm
       exact hS _ _ h3
   | loc μ u =>
-    intro ρ η R ws hrel hS hB hshp hwc hval hv w hw x g hx
+    intro ρ η R ws hrel hS hB hD hshp hwc hval hv w hw x g hx
     rcases hv with ⟨h0, -⟩ | ⟨a, c, U, h1, h3, -⟩
     · have hm := locPub_mem_val h0 hw
       rw [hx] at hm; simp at hm
@@ -932,45 +948,49 @@ theorem labsIn_VR {G : AllocLabel → Prop} : ∀ (T : Ty) (ρ : Nat → Nat) (�
       rw [hx] at hm; simp at hm; obtain ⟨rfl, -⟩ := hm
       exact hS _ _ h3
   | void =>
-    intro ρ η R ws hrel hS hB hshp hwc hval hv
+    intro ρ η R ws hrel hS hB hD hshp hwc hval hv
     simp [VR] at hv
   | intS i =>
-    intro ρ η R ws hrel hS hB hshp hwc hval hv w hw x g hx
+    intro ρ η R ws hrel hS hB hD hshp hwc hval hv w hw x g hx
     have hm := locPub_mem_val hv hw
     rw [hx] at hm; simp at hm
   | opq _ =>
-    intro ρ η R ws hrel hS hB hshp hwc hval hv w hw x g hx
-    obtain ⟨n, hn⟩ := hv
-    have hm := locPub_mem_val hn hw
-    rw [hx] at hm; simp at hm
+    intro ρ η R ws hrel hS hB hD hshp hwc hval hv w hw x g hx
+    rcases OpqR_one hv with ⟨n, hn⟩ | ⟨l, hl, hn⟩
+    · have hm := locPub_mem_val hn hw
+      rw [hx] at hm; simp at hm
+    · have hm := locPub_mem_val hn hw
+      rw [hx] at hm; simp only [List.mem_singleton, WeakMem.Val.loc.injEq] at hm
+      rw [hm.1]; exact hD l (.inl hl)
   | int =>
-    intro ρ η R ws hrel hS hB hshp hwc hval hv w hw x g hx
+    intro ρ η R ws hrel hS hB hD hshp hwc hval hv w hw x g hx
     obtain ⟨n, hn⟩ := hv
     have hm := locPub_mem_val hn hw
     rw [hx] at hm; simp at hm
   | tid =>
-    intro ρ η R ws hrel hS hB hshp hwc hval hv w hw x g hx
+    intro ρ η R ws hrel hS hB hD hshp hwc hval hv w hw x g hx
     obtain ⟨n, c, hn, h3, -⟩ := hv
     have hm := locPub_mem_val hn hw
     rw [hx] at hm; simp at hm; obtain ⟨rfl, -⟩ := hm
     exact hS _ _ h3
   | fix sg wd =>
-    intro ρ η R ws hrel hS hB hshp hwc hval hv w hw x g hx
+    intro ρ η R ws hrel hS hB hD hshp hwc hval hv w hw x g hx
     obtain ⟨-, n, hn, -⟩ := hv
     have hm := locPub_mem_val hn hw
     rw [hx] at hm; simp at hm
   | lanes sg wd =>
-    intro ρ η R ws hrel hS hB hshp hwc hval hv w hw x g hx
+    intro ρ η R ws hrel hS hB hD hshp hwc hval hv w hw x g hx
     obtain ⟨-, n, hn⟩ := hv
     have hm := locPub_mem_val hn hw
     rw [hx] at hm; simp at hm
   | code a b _ _ =>
-    intro ρ η R ws hrel hS hB hshp hwc hval hv w hw x g hx
-    obtain ⟨i, d, hn, -⟩ := hv
+    intro ρ η R ws hrel hS hB hD hshp hwc hval hv w hw x g hx
+    obtain ⟨i, d, hn, hp, -⟩ := hv
     have hm := locPub_mem_val hn hw
-    rw [hx] at hm; simp at hm
+    rw [hx] at hm; simp only [List.mem_singleton, WeakMem.Val.loc.injEq] at hm
+    rw [hm.1]; exact hD _ (.inr (List.getElem?_eq_some_iff.1 hp).1)
   | word r P =>
-    intro ρ η R ws hrel hS hB hshp hwc hval hv w hw x g hx
+    intro ρ η R ws hrel hS hB hD hshp hwc hval hv w hw x g hx
     have hlen : wc (.word r P) = some ws.length := by rw [← shp_wc, ← hshp, shp_wc]; exact hwc
     cases hg : P.ghost with
     | true =>
@@ -981,21 +1001,21 @@ theorem labsIn_VR {G : AllocLabel → Prop} : ∀ (T : Ty) (ρ : Nat → Nat) (�
       have hm := locPub_mem_val hn hw
       rw [hx] at hm; simp at hm
   | word2 r P =>
-    intro ρ η R ws hrel hS hB hshp hwc hval hv w hw x g hx
+    intro ρ η R ws hrel hS hB hD hshp hwc hval hv w hw x g hx
     obtain ⟨-, n0, n1, hn, -⟩ := hv
     have hm := locPub_mem_val hn hw
     rw [hx] at hm; simp at hm
   | epair r P =>
-    intro ρ η R ws hrel hS hB hshp hwc hval hv w hw x g hx
+    intro ρ η R ws hrel hS hB hD hshp hwc hval hv w hw x g hx
     obtain ⟨-, n0, n1, hn⟩ := hv
     have hm := locPub_mem_val hn hw
     rw [hx] at hm; simp at hm
   | array i t _ =>
-    intro ρ η R ws hrel hS hB hshp hwc
+    intro ρ η R ws hrel hS hB hD hshp hwc
     have hlen : wc (.array i t) = some ws.length := by rw [← shp_wc, ← hshp, shp_wc]; exact hwc
     simp [wc, accs] at hlen
   | unit | share _ | cap _ _ | tok _ _ | tok2 _ _ _ _ | tokE _ _ _ =>
-    intro ρ η R ws hrel hS hB hshp hwc hval hv w hw
+    intro ρ η R ws hrel hS hB hD hshp hwc hval hv w hw
     have hlen := hwc
     rw [← shp_wc, hshp, shp_wc] at hlen
     simp [wc, accs, nWords] at hlen
@@ -1008,7 +1028,7 @@ the closure `cl ρ η.wit 0 0 t` (`VR_close`), whose shape is `rt`'s (`Lay`'s sk
 `hsig`, which `sig_WitL` gives). -/
 theorem labsIn_binding {G : AllocLabel → Prop} {ρ : Nat → Nat} {η : TEnv} {σs : List Ty} {t rt : Ty}
     {ws : List Word} (hc : Coh η) (hS : ∀ l c, η.sto l = some c → G l) (hB : ∀ l B, η.box l = some B → G l)
-    (hsig : sig (close σs t) = sig (TermClose.cl ρ η.wit 0 0 t)) (hv : VR ρ η t (shp rt) ws)
+    (hD : ∀ l, η.DevL l ∨ l < η.prog.length → G l) (hsig : sig (close σs t) = sig (TermClose.cl ρ η.wit 0 0 t)) (hv : VR ρ η t (shp rt) ws)
     (hL : Lay σs t rt ws) : LabsIn G (pubWords rt ws) := by
   have hv' : VR ρ (CE η) (TermClose.cl ρ η.wit 0 0 t) (shp rt) ws :=
     (VR_close hc ρ t [] 0 ρ ρ (shp rt) ws (fun _ => rfl) (fun _ h => absurd h (Nat.not_lt_zero _))).1 hv
@@ -1018,16 +1038,16 @@ theorem labsIn_binding {G : AllocLabel → Prop} {ρ : Nat → Nat} {η : TEnv} 
     cases hu : accs rt with
     | none => simp [wc, hu] at h1
     | some us => simp only [wc, hu, Option.map_some]; rw [hL.1 us hu]
-  have hws := labsIn_VR (TermClose.cl ρ η.wit 0 0 t) ρ (CE η) rt ws (fun _ _ _ h => h) hS hB hshp hwc hL.2.2.2.1 hv'
+  have hws := labsIn_VR (TermClose.cl ρ η.wit 0 0 t) ρ (CE η) rt ws (fun _ _ _ h => h) hS hB hD hshp hwc hL.2.2.2.1 hv'
   exact (labsIn_pubWords rt).1 ws hws
 
 /-- `names_of_VR` with the closure's signature from the frame's witness list (`sig_WitL`). -/
 theorem labsIn_binding_WitL {G : AllocLabel → Prop} {ρ : Nat → Nat} {η : TEnv} {σs : List Ty} {opq : List Nat}
     {t rt : Ty} {ws : List Word} (hc : Coh η) (hS : ∀ l c, η.sto l = some c → G l)
-    (hB : ∀ l B, η.box l = some B → G l) (hW : WitL σs η.wit opq) (hg : opq.all (fun k => t.guardT k) = true)
+    (hB : ∀ l B, η.box l = some B → G l) (hD : ∀ l, η.DevL l ∨ l < η.prog.length → G l) (hW : WitL σs η.wit opq) (hg : opq.all (fun k => t.guardT k) = true)
     (hr : ∀ k, t.guardT k = false → k < σs.length) (hv : VR ρ η t (shp rt) ws) (hL : Lay σs t rt ws) :
     LabsIn G (pubWords rt ws) :=
-  labsIn_binding hc hS hB (sig_WitL hW ρ hg hr) hv hL
+  labsIn_binding hc hS hB hD (sig_WitL hW ρ hg hr) hv hL
 
 /-! ## The chunked reference reading: `pubWords` before (D1) -/
 
@@ -1229,11 +1249,12 @@ theorem pubWords_nonstruct {R : Ty} (hs : sNo R = false) (hn : IsStruct (sig R) 
 (`VR` at a `pub` or `rgn` reference reads `η.pfr`, `ModeOK`). -/
 theorem labsIn_VR_sNo {G : AllocLabel → Prop} : ∀ (T : Ty) (ρ : Nat → Nat) (η : TEnv) (R : Ty) (ws : List Word),
     (∀ k r vs, ¬ η.rels k r vs) → (∀ l f, η.pfr l = some f → G l) → (∀ l B, η.box l = some B → G l) →
+    (∀ l, η.DevL l ∨ l < η.prog.length → G l) →
     shp R = shp T → sNo T = true → wc R = some ws.length → Valid R ws → VR ρ η T (shp R) ws → LabsIn G ws := by
   intro T
   induction T with
   | prod a b iha ihb =>
-    intro ρ η R ws hrel hS hB hshp hsn hwc hval hv
+    intro ρ η R ws hrel hS hB hD hshp hsn hwc hval hv
     simp only [sNo, Bool.and_eq_true] at hsn
     obtain ⟨R0, e1, e2, e3, n1, n2, n3⟩ := unwrapR R ws
     have hval0 := e3 hval
@@ -1259,16 +1280,16 @@ theorem labsIn_VR_sNo {G : AllocLabel → Prop} : ∀ (T : Ty) (ρ : Nat → Nat
           intro w hw
           rw [← List.take_append_drop na ws] at hw
           rcases List.mem_append.1 hw with h | h
-          · exact iha ρ η Ra _ hrel hS hB ea hsn.1 (by rw [ha, List.length_take]; congr 1; omega) Va
+          · exact iha ρ η Ra _ hrel hS hB hD ea hsn.1 (by rw [ha, List.length_take]; congr 1; omega) Va
               (by rw [ea]; exact hva) w h
-          · exact ihb ρ η Rb _ hrel hS hB eb hsn.2 (by rw [hb, List.length_drop]; congr 1; omega) Vb
+          · exact ihb ρ η Rb _ hrel hS hB hD eb hsn.2 (by rw [hb, List.length_drop]; congr 1; omega) Vb
               (by rw [eb]; exact hvb) w h
     | refine t ψ => exact absurd rfl (n1 t ψ)
     | mu t => exact absurd rfl (n2 t)
     | iall t => exact absurd rfl (n3 t)
     | _ => simp [shp] at e1
   | sum a b iha ihb =>
-    intro ρ η R ws hrel hS hB hshp hsn hwc hval hv
+    intro ρ η R ws hrel hS hB hD hshp hsn hwc hval hv
     simp only [sNo, Bool.and_eq_true] at hsn
     obtain ⟨R0, e1, e2, e3, n1, n2, n3⟩ := unwrapR R ws
     have hval0 := e3 hval
@@ -1315,7 +1336,7 @@ theorem labsIn_VR_sNo {G : AllocLabel → Prop} : ∀ (T : Ty) (ρ : Nat → Nat
               | none => simp [wc, hu] at hwq
               | some us => simp only [wc, hu, Option.map_some]; rw [hsq us hu]
             rw [shp_lnorm] at hvq
-            exact iha ρ η A q' hrel hS hB hsA hsn.1 hwcq hvalq hvq w2 hw2 y g2 hv2
+            exact iha ρ η A q' hrel hS hB hD hsA hsn.1 hwcq hvalq hvq w2 hw2 y g2 hv2
           · have hj2 : (armsOf A).length ≤ j := Nat.le_of_not_lt hj
             obtain ⟨q, hq, hvq⟩ := hB2 (by rw [hlenA]; exact hj2)
             obtain ⟨q', hq', hsq, hwq, hvalq⟩ := hB' hj2
@@ -1328,22 +1349,22 @@ theorem labsIn_VR_sNo {G : AllocLabel → Prop} : ∀ (T : Ty) (ρ : Nat → Nat
               | none => simp [wc, hu] at hwq
               | some us => simp only [wc, hu, Option.map_some]; rw [hsq us hu]
             rw [shp_lnorm] at hvq
-            exact ihb ρ η B q' hrel hS hB hsB hsn.2 hwcq hvalq hvq w2 hw2 y g2 hv2
+            exact ihb ρ η B q' hrel hS hB hD hsB hsn.2 hwcq hvalq hvq w2 hw2 y g2 hv2
     | refine t ψ => exact absurd rfl (n1 t ψ)
     | mu t => exact absurd rfl (n2 t)
     | iall t => exact absurd rfl (n3 t)
     | _ => simp [shp] at e1
   | refine t ψ ih =>
-    intro ρ η R ws hrel hS hB hshp hsn hwc hval hv
-    exact ih ρ η R ws hrel hS hB hshp hsn hwc hval hv.1
+    intro ρ η R ws hrel hS hB hD hshp hsn hwc hval hv
+    exact ih ρ η R ws hrel hS hB hD hshp hsn hwc hval hv.1
   | iall t ih =>
-    intro ρ η R ws hrel hS hB hshp hsn hwc hval hv
-    exact ih (vcons 0 ρ) η R ws hrel hS hB hshp hsn hwc hval (hv 0)
+    intro ρ η R ws hrel hS hB hD hshp hsn hwc hval hv
+    exact ih (vcons 0 ρ) η R ws hrel hS hB hD hshp hsn hwc hval (hv 0)
   | mu t ih =>
-    intro ρ η R ws hrel hS hB hshp hsn hwc hval hv
-    exact ih ρ (η.push0 (TermClose.cl ρ η.wit 0 0 (.mu t))) R ws (locPub_push0_rels hrel _) hS hB hshp hsn hwc hval hv
+    intro ρ η R ws hrel hS hB hD hshp hsn hwc hval hv
+    exact ih ρ (η.push0 (TermClose.cl ρ η.wit 0 0 (.mu t))) R ws (locPub_push0_rels hrel _) hS hB hD hshp hsn hwc hval hv
   | iex t ih =>
-    intro ρ η R ws hrel hS hB hshp hsn hwc hval hv
+    intro ρ η R ws hrel hS hB hD hshp hsn hwc hval hv
     obtain ⟨R0, e1, e2, e3, n1, n2, n3⟩ := unwrapR R ws
     have hval0 := e3 hval
     rw [hshp] at e1 hv
@@ -1355,13 +1376,13 @@ theorem labsIn_VR_sNo {G : AllocLabel → Prop} : ∀ (T : Ty) (ρ : Nat → Nat
     | iex Rb =>
       simp only [shp, Shp.iex.injEq] at e1
       rw [wc_iex] at hwc
-      exact ih (vcons w ρ) η Rb ws hrel hS hB e1.2 hsn hwc hval0 (by rw [e1.2]; exact hv)
+      exact ih (vcons w ρ) η Rb ws hrel hS hB hD e1.2 hsn hwc hval0 (by rw [e1.2]; exact hv)
     | refine t ψ => exact absurd rfl (n1 t ψ)
     | mu t => exact absurd rfl (n2 t)
     | iall t => exact absurd rfl (n3 t)
     | _ => simp [shp] at e1
   | tex κ t ih =>
-    intro ρ η R ws hrel hS hB hshp hsn hwc hval hv
+    intro ρ η R ws hrel hS hB hD hshp hsn hwc hval hv
     simp only [sNo, Bool.and_eq_true] at hsn
     obtain ⟨R0, e1, e2, e3, n1, n2, n3⟩ := unwrapR R ws
     have hval0 := e3 hval
@@ -1374,28 +1395,28 @@ theorem labsIn_VR_sNo {G : AllocLabel → Prop} : ∀ (T : Ty) (ρ : Nat → Nat
     | tex κ' Rb =>
       simp only [shp, Shp.tex.injEq] at e1
       rw [wc_tex] at hwc
-      exact ih ρ (η.push0 s) Rb ws (locPub_push0_rels hrel s) hS hB e1.2 hsn.2 hwc hval0 (by rw [e1.2]; exact hv)
+      exact ih ρ (η.push0 s) Rb ws (locPub_push0_rels hrel s) hS hB hD e1.2 hsn.2 hwc hval0 (by rw [e1.2]; exact hv)
     | refine t ψ => exact absurd rfl (n1 t ψ)
     | mu t => exact absurd rfl (n2 t)
     | iall t => exact absurd rfl (n3 t)
     | _ => simp [shp] at e1
   | tvar k =>
-    intro ρ η R ws hrel hS hB hshp hsn hwc hval hv
+    intro ρ η R ws hrel hS hB hD hshp hsn hwc hval hv
     obtain ⟨ws', -, hg⟩ := hv
     exact absurd hg (hrel _ _ _)
   | ptr μ u =>
-    intro ρ η R ws hrel hS hB hshp hsn hwc hval hv w hw x g hx
+    intro ρ η R ws hrel hS hB hD hshp hsn hwc hval hv w hw x g hx
     cases μ with
-    | pub | rgn _ =>
+    | pub | rgn _ | dev =>
       obtain ⟨a, c, h1, -, -, -, ⟨f, hf, -⟩, -⟩ := hv
       have hm := locPub_mem_val h1 hw
       rw [hx] at hm; simp at hm; obtain ⟨rfl, -⟩ := hm
       exact hS _ _ hf
     | own => simp [sNo, mPub] at hsn
   | ptrOpt μ u =>
-    intro ρ η R ws hrel hS hB hshp hsn hwc hval hv w hw x g hx
+    intro ρ η R ws hrel hS hB hD hshp hsn hwc hval hv w hw x g hx
     cases μ with
-    | pub | rgn _ =>
+    | pub | rgn _ | dev =>
       rcases hv with h0 | ⟨a, c, h1, -, -, -, ⟨f, hf, -⟩, -⟩
       · have hm := locPub_mem_val h0 hw
         rw [hx] at hm; simp at hm
@@ -1404,9 +1425,9 @@ theorem labsIn_VR_sNo {G : AllocLabel → Prop} : ∀ (T : Ty) (ρ : Nat → Nat
         exact hS _ _ hf
     | own => simp [sNo, mPub] at hsn
   | loc μ u =>
-    intro ρ η R ws hrel hS hB hshp hsn hwc hval hv w hw x g hx
+    intro ρ η R ws hrel hS hB hD hshp hsn hwc hval hv w hw x g hx
     cases μ with
-    | pub | rgn _ =>
+    | pub | rgn _ | dev =>
       rcases hv with ⟨h0, -⟩ | ⟨a, c, U, h1, -, -, -, ⟨f, hf, -⟩, -⟩
       · have hm := locPub_mem_val h0 hw
         rw [hx] at hm; simp at hm
@@ -1415,45 +1436,49 @@ theorem labsIn_VR_sNo {G : AllocLabel → Prop} : ∀ (T : Ty) (ρ : Nat → Nat
         exact hS _ _ hf
     | own => simp [sNo, mPub] at hsn
   | void =>
-    intro ρ η R ws hrel hS hB hshp hsn hwc hval hv
+    intro ρ η R ws hrel hS hB hD hshp hsn hwc hval hv
     simp [VR] at hv
   | intS i =>
-    intro ρ η R ws hrel hS hB hshp hsn hwc hval hv w hw x g hx
+    intro ρ η R ws hrel hS hB hD hshp hsn hwc hval hv w hw x g hx
     have hm := locPub_mem_val hv hw
     rw [hx] at hm; simp at hm
   | opq _ =>
-    intro ρ η R ws hrel hS hB hshp hsn hwc hval hv w hw x g hx
-    obtain ⟨n, hn⟩ := hv
-    have hm := locPub_mem_val hn hw
-    rw [hx] at hm; simp at hm
+    intro ρ η R ws hrel hS hB hD hshp hsn hwc hval hv w hw x g hx
+    rcases OpqR_one hv with ⟨n, hn⟩ | ⟨l, hl, hn⟩
+    · have hm := locPub_mem_val hn hw
+      rw [hx] at hm; simp at hm
+    · have hm := locPub_mem_val hn hw
+      rw [hx] at hm; simp only [List.mem_singleton, WeakMem.Val.loc.injEq] at hm
+      rw [hm.1]; exact hD l (.inl hl)
   | int =>
-    intro ρ η R ws hrel hS hB hshp hsn hwc hval hv w hw x g hx
+    intro ρ η R ws hrel hS hB hD hshp hsn hwc hval hv w hw x g hx
     obtain ⟨n, hn⟩ := hv
     have hm := locPub_mem_val hn hw
     rw [hx] at hm; simp at hm
   | tid =>
-    intro ρ η R ws hrel hS hB hshp hsn hwc hval hv w hw x g hx
+    intro ρ η R ws hrel hS hB hD hshp hsn hwc hval hv w hw x g hx
     obtain ⟨n, c, hn, -, -, f, hf, -⟩ := hv
     have hm := locPub_mem_val hn hw
     rw [hx] at hm; simp at hm; obtain ⟨rfl, -⟩ := hm
     exact hS _ _ hf
   | fix sg wd =>
-    intro ρ η R ws hrel hS hB hshp hsn hwc hval hv w hw x g hx
+    intro ρ η R ws hrel hS hB hD hshp hsn hwc hval hv w hw x g hx
     obtain ⟨-, n, hn, -⟩ := hv
     have hm := locPub_mem_val hn hw
     rw [hx] at hm; simp at hm
   | lanes sg wd =>
-    intro ρ η R ws hrel hS hB hshp hsn hwc hval hv w hw x g hx
+    intro ρ η R ws hrel hS hB hD hshp hsn hwc hval hv w hw x g hx
     obtain ⟨-, n, hn⟩ := hv
     have hm := locPub_mem_val hn hw
     rw [hx] at hm; simp at hm
   | code a b _ _ =>
-    intro ρ η R ws hrel hS hB hshp hsn hwc hval hv w hw x g hx
-    obtain ⟨i, d, hn, -⟩ := hv
+    intro ρ η R ws hrel hS hB hD hshp hsn hwc hval hv w hw x g hx
+    obtain ⟨i, d, hn, hp, -⟩ := hv
     have hm := locPub_mem_val hn hw
-    rw [hx] at hm; simp at hm
+    rw [hx] at hm; simp only [List.mem_singleton, WeakMem.Val.loc.injEq] at hm
+    rw [hm.1]; exact hD _ (.inr (List.getElem?_eq_some_iff.1 hp).1)
   | word r P =>
-    intro ρ η R ws hrel hS hB hshp hsn hwc hval hv w hw x g hx
+    intro ρ η R ws hrel hS hB hD hshp hsn hwc hval hv w hw x g hx
     have hlen : wc (.word r P) = some ws.length := by rw [← shp_wc, ← hshp, shp_wc]; exact hwc
     cases hg : P.ghost with
     | true =>
@@ -1464,21 +1489,21 @@ theorem labsIn_VR_sNo {G : AllocLabel → Prop} : ∀ (T : Ty) (ρ : Nat → Nat
       have hm := locPub_mem_val hn hw
       rw [hx] at hm; simp at hm
   | word2 r P =>
-    intro ρ η R ws hrel hS hB hshp hsn hwc hval hv w hw x g hx
+    intro ρ η R ws hrel hS hB hD hshp hsn hwc hval hv w hw x g hx
     obtain ⟨-, n0, n1, hn, -⟩ := hv
     have hm := locPub_mem_val hn hw
     rw [hx] at hm; simp at hm
   | epair r P =>
-    intro ρ η R ws hrel hS hB hshp hsn hwc hval hv w hw x g hx
+    intro ρ η R ws hrel hS hB hD hshp hsn hwc hval hv w hw x g hx
     obtain ⟨-, n0, n1, hn⟩ := hv
     have hm := locPub_mem_val hn hw
     rw [hx] at hm; simp at hm
   | array i t _ =>
-    intro ρ η R ws hrel hS hB hshp hsn hwc
+    intro ρ η R ws hrel hS hB hD hshp hsn hwc
     have hlen : wc (.array i t) = some ws.length := by rw [← shp_wc, ← hshp, shp_wc]; exact hwc
     simp [wc, accs] at hlen
   | unit | share _ | cap _ _ | tok _ _ | tok2 _ _ _ _ | tokE _ _ _ =>
-    intro ρ η R ws hrel hS hB hshp hsn hwc hval hv w hw
+    intro ρ η R ws hrel hS hB hD hshp hsn hwc hval hv w hw
     have hlen := hwc
     rw [← shp_wc, hshp, shp_wc] at hlen
     simp [wc, accs, nWords] at hlen
@@ -1659,10 +1684,10 @@ theorem labsIn_pubArm {G : AllocLabel → Prop} : ∀ (A : Ty) (j : Nat) (p q : 
 /-- The shallow-pub case of `labsIn_pubVR`. -/
 theorem labsIn_pub_sNo {G : AllocLabel → Prop} {T : Ty} {ρ : Nat → Nat} {η : TEnv} {R : Ty} {ws : List Word}
     (hrel : ∀ k r vs, ¬ η.rels k r vs) (hP : ∀ l f, η.pfr l = some f → G l) (hB : ∀ l B, η.box l = some B → G l)
-    (hsig : sig R = sig T) (hs : sNo R = true) (hwc : wc R = some ws.length) (hval : Valid R ws)
+    (hD : ∀ l, η.DevL l ∨ l < η.prog.length → G l) (hsig : sig R = sig T) (hs : sNo R = true) (hwc : wc R = some ws.length) (hval : Valid R ws)
     (hv : VR ρ η T (shp R) ws) : LabsIn G (pubWords R ws) := by
   rw [pubWords_of_sNo hs]
-  exact labsIn_VR_sNo T ρ η R ws hrel hP hB (shp_of_sig hsig) (by rw [← sNo_sig T, ← hsig, sNo_sig]; exact hs)
+  exact labsIn_VR_sNo T ρ η R ws hrel hP hB hD (shp_of_sig hsig) (by rw [← sNo_sig T, ← hsig, sNo_sig]; exact hs)
     hwc hval hv
 
 /-- **EnvPub names**: in an env with no type-variable values, the counted words of a
@@ -1671,13 +1696,14 @@ with a frontier or boxes: a counted reference is `pub` (`ModeOK` reads `η.pfr`)
 `η.box`; `own`/region references are not counted. -/
 theorem labsIn_pubVR {G : AllocLabel → Prop} : ∀ (T : Ty) (ρ : Nat → Nat) (η : TEnv) (R : Ty) (ws : List Word),
     (∀ k r vs, ¬ η.rels k r vs) → (∀ l f, η.pfr l = some f → G l) → (∀ l B, η.box l = some B → G l) →
+    (∀ l, η.DevL l ∨ l < η.prog.length → G l) →
     sig R = sig T → wc R = some ws.length → Valid R ws → VR ρ η T (shp R) ws → LabsIn G (pubWords R ws) := by
   intro T
   induction T with
   | prod a b iha ihb =>
-    intro ρ η R ws hrel hP hB hsig hwc hval hv
+    intro ρ η R ws hrel hP hB hD hsig hwc hval hv
     by_cases hs : sNo R = true
-    · exact labsIn_pub_sNo hrel hP hB hsig hs hwc hval hv
+    · exact labsIn_pub_sNo hrel hP hB hD hsig hs hwc hval hv
     have hs' : sNo R = false := by simpa using hs
     obtain ⟨Ra, Rb, rfl, ha, hb⟩ := sig_inv_prod hsig
     obtain ⟨ra, rb, hr, hv⟩ := hv
@@ -1696,12 +1722,12 @@ theorem labsIn_pubVR {G : AllocLabel → Prop} : ∀ (T : Ty) (ρ : Nat → Nat)
         simp only [pubWords, hs', Bool.false_eq_true, ite_false, hwa]
         intro w hw
         rcases List.mem_append.1 hw with h | h
-        · exact iha ρ η Ra _ hrel hP hB ha (by rw [hwa, List.length_take]; congr 1; omega) Va hva w h
-        · exact ihb ρ η Rb _ hrel hP hB hb (by rw [hwb, List.length_drop]; congr 1; omega) Vb hvb w h
+        · exact iha ρ η Ra _ hrel hP hB hD ha (by rw [hwa, List.length_take]; congr 1; omega) Va hva w h
+        · exact ihb ρ η Rb _ hrel hP hB hD hb (by rw [hwb, List.length_drop]; congr 1; omega) Vb hvb w h
   | sum a b iha ihb =>
-    intro ρ η R ws hrel hP hB hsig hwc hval hv
+    intro ρ η R ws hrel hP hB hD hsig hwc hval hv
     by_cases hs : sNo R = true
-    · exact labsIn_pub_sNo hrel hP hB hsig hs hwc hval hv
+    · exact labsIn_pub_sNo hrel hP hB hD hsig hs hwc hval hv
     have hs' : sNo R = false := by simpa using hs
     obtain ⟨A, B, rfl, hA, hB'⟩ := sig_inv_sum hsig
     obtain ⟨n, Ra, Rb, hr, hcase⟩ := hv
@@ -1739,7 +1765,7 @@ theorem labsIn_pubVR {G : AllocLabel → Prop} : ∀ (T : Ty) (ρ : Nat → Nat)
           | none => simp [wc, hu] at hwq
           | some us => simp only [wc, hu, Option.map_some]; rw [hsq us hu]
         rw [shp_lnorm] at hvq
-        have hl := iha ρ η A q' hrel hP hB hA hwcq hvalq hvq
+        have hl := iha ρ η A q' hrel hP hB hD hA hwcq hvalq hvq
         refine labsIn_pubArm A j p q' hq' (fun _ => ⟨arm, ?_, hpay⟩) hl
         rw [← List.getElem?_append_left hj]; exact harm
       · simp only [hj, ite_false]
@@ -1754,13 +1780,13 @@ theorem labsIn_pubVR {G : AllocLabel → Prop} : ∀ (T : Ty) (ρ : Nat → Nat)
           | none => simp [wc, hu] at hwq
           | some us => simp only [wc, hu, Option.map_some]; rw [hsq us hu]
         rw [shp_lnorm] at hvq
-        have hl := ihb ρ η B q' hrel hP hB hB' hwcq hvalq hvq
+        have hl := ihb ρ η B q' hrel hP hB hD hB' hwcq hvalq hvq
         refine labsIn_pubArm B _ p q' hq' (fun _ => ⟨arm, ?_, hpay⟩) hl
         rw [← List.getElem?_append_right hj2]; exact harm
   | refine t ψ ih =>
-    intro ρ η R ws hrel hP hB hsig hwc hval hv
+    intro ρ η R ws hrel hP hB hD hsig hwc hval hv
     by_cases hs : sNo R = true
-    · exact labsIn_pub_sNo hrel hP hB hsig hs hwc hval hv
+    · exact labsIn_pub_sNo hrel hP hB hD hsig hs hwc hval hv
     rw [sig_refine] at hsig
     rcases rf_cases (sig t) with e | ⟨u, e⟩
     · exfalso; apply hs
@@ -1771,19 +1797,19 @@ theorem labsIn_pubVR {G : AllocLabel → Prop} : ∀ (T : Ty) (ρ : Nat → Nat)
       subst hu
       obtain ⟨R', ψ', rfl, hR'⟩ := sig_inv_refine hsig
       rw [pubWords_refine]
-      exact ih ρ η R' ws hrel hP hB hR' (by rw [← hwc]; simp only [wc, accs]) hval hv.1
+      exact ih ρ η R' ws hrel hP hB hD hR' (by rw [← hwc]; simp only [wc, accs]) hval hv.1
   | iall t ih =>
-    intro ρ η R ws hrel hP hB hsig hwc hval hv
+    intro ρ η R ws hrel hP hB hD hsig hwc hval hv
     by_cases hs : sNo R = true
-    · exact labsIn_pub_sNo hrel hP hB hsig hs hwc hval hv
+    · exact labsIn_pub_sNo hrel hP hB hD hsig hs hwc hval hv
     have hs' : sNo R = false := by simpa using hs
     obtain ⟨R', rfl, hR'⟩ := sig_inv_iall hsig
     simp only [pubWords, hs', Bool.false_eq_true, ite_false]
-    exact ih (vcons 0 ρ) η R' ws hrel hP hB hR' (by rw [← hwc]; simp only [wc, accs]) hval (hv 0)
+    exact ih (vcons 0 ρ) η R' ws hrel hP hB hD hR' (by rw [← hwc]; simp only [wc, accs]) hval (hv 0)
   | iex t ih =>
-    intro ρ η R ws hrel hP hB hsig hwc hval hv
+    intro ρ η R ws hrel hP hB hD hsig hwc hval hv
     by_cases hs : sNo R = true
-    · exact labsIn_pub_sNo hrel hP hB hsig hs hwc hval hv
+    · exact labsIn_pub_sNo hrel hP hB hD hsig hs hwc hval hv
     have hs' : sNo R = false := by simpa using hs
     obtain ⟨R', rfl, hR'⟩ := sig_inv_iex hsig
     obtain ⟨n, rb, w, hr, hv⟩ := hv
@@ -1791,19 +1817,19 @@ theorem labsIn_pubVR {G : AllocLabel → Prop} : ∀ (T : Ty) (ρ : Nat → Nat)
     obtain ⟨-, rfl⟩ := hr
     simp only [pubWords, hs', Bool.false_eq_true, ite_false]
     rw [wc_iex] at hwc
-    exact ih (vcons w ρ) η R' ws hrel hP hB hR' hwc hval hv
+    exact ih (vcons w ρ) η R' ws hrel hP hB hD hR' hwc hval hv
   | mu t ih =>
-    intro ρ η R ws hrel hP hB hsig hwc hval hv
+    intro ρ η R ws hrel hP hB hD hsig hwc hval hv
     by_cases hs : sNo R = true
-    · exact labsIn_pub_sNo hrel hP hB hsig hs hwc hval hv
+    · exact labsIn_pub_sNo hrel hP hB hD hsig hs hwc hval hv
     have hs' : sNo R = false := by simpa using hs
     obtain ⟨R', rfl, hR'⟩ := sig_inv_mu hsig
     simp only [pubWords, hs', Bool.false_eq_true, ite_false]
-    exact ih ρ _ R' ws (locPub_push0_rels hrel _) hP hB hR' (by rw [← hwc]; simp only [wc, accs]) hval hv
+    exact ih ρ _ R' ws (locPub_push0_rels hrel _) hP hB hD hR' (by rw [← hwc]; simp only [wc, accs]) hval hv
   | tex κ t ih =>
-    intro ρ η R ws hrel hP hB hsig hwc hval hv
+    intro ρ η R ws hrel hP hB hD hsig hwc hval hv
     by_cases hs : sNo R = true
-    · exact labsIn_pub_sNo hrel hP hB hsig hs hwc hval hv
+    · exact labsIn_pub_sNo hrel hP hB hD hsig hs hwc hval hv
     have hs' : sNo R = false := by simpa using hs
     obtain ⟨R', rfl, hR'⟩ := sig_inv_tex hsig
     obtain ⟨n, rb, s, hr, -, -, hv⟩ := hv
@@ -1811,11 +1837,11 @@ theorem labsIn_pubVR {G : AllocLabel → Prop} : ∀ (T : Ty) (ρ : Nat → Nat)
     obtain ⟨-, rfl⟩ := hr
     simp only [pubWords, hs', Bool.false_eq_true, ite_false]
     rw [wc_tex] at hwc
-    exact ih ρ (η.push0 s) R' ws (locPub_push0_rels hrel s) hP hB hR' hwc hval hv
+    exact ih ρ (η.push0 s) R' ws (locPub_push0_rels hrel s) hP hB hD hR' hwc hval hv
   | _ =>
-    intro ρ η R ws hrel hP hB hsig hwc hval hv
+    intro ρ η R ws hrel hP hB hD hsig hwc hval hv
     by_cases hs : sNo R = true
-    · exact labsIn_pub_sNo hrel hP hB hsig hs hwc hval hv
+    · exact labsIn_pub_sNo hrel hP hB hD hsig hs hwc hval hv
     have hs' : sNo R = false := by simpa using hs
     rw [pubWords_nonstruct hs' (by rw [hsig]; rfl)]
     intro w hw; cases hw
@@ -1826,10 +1852,11 @@ theorem labsIn_pubVR {G : AllocLabel → Prop} : ∀ (T : Ty) (ρ : Nat → Nat)
 read at the closure `cl ρ η.wit 0 0 t` (`VR_close`), of `rt`'s signature (`Lay`'s skeleton equation
 and `hsig`), and `labsIn_pubVR` names only `pfr`/`box` labels. -/
 theorem envLbl_cons_VR {Eg : GEnv} {env : Env} {x : String} {ρ : Nat → Nat} {η : TEnv} {σs : List Ty}
-    {t rt : Ty} {ws : List Word} (h : EnvLbl Eg env) (hc : Coh η)
+    {t rt : Ty} {ws : List Word} {D : AllocLabel → Prop} (h : EnvLbl Eg env D) (hc : Coh η)
     (hP : ∀ l f, η.pfr l = some f → Eg.pfr l ≠ none) (hB : ∀ l B, η.box l = some B → Eg.box l ≠ none)
+    (hD : ∀ l, η.DevL l ∨ l < η.prog.length → D l)
     (hsig : sig (close σs t) = sig (TermClose.cl ρ η.wit 0 0 t)) (hv : VR ρ η t (shp rt) ws)
-    (hL : Lay σs t rt ws) : EnvLbl Eg ((x, rt, ws) :: env) := by
+    (hL : Lay σs t rt ws) : EnvLbl Eg ((x, rt, ws) :: env) D := by
   have hv' : VR ρ (CE η) (TermClose.cl ρ η.wit 0 0 t) (shp rt) ws :=
     (VR_close hc ρ t [] 0 ρ ρ (shp rt) ws (fun _ => rfl) (fun _ h => absurd h (Nat.not_lt_zero _))).1 hv
   have hsg : sig rt = sig (TermClose.cl ρ η.wit 0 0 t) := (sig_of_eskel hL.2.1).trans hsig
@@ -1838,9 +1865,9 @@ theorem envLbl_cons_VR {Eg : GEnv} {env : Env} {x : String} {ρ : Nat → Nat} {
     cases hu : accs rt with
     | none => simp [wc, hu] at h1
     | some us => simp only [wc, hu, Option.map_some]; rw [hL.1 us hu]
-  have hl := labsIn_pubVR (G := fun l => Eg.pfr l ≠ none ∨ Eg.box l ≠ none)
+  have hl := labsIn_pubVR (G := fun l => Eg.pfr l ≠ none ∨ Eg.box l ≠ none ∨ D l)
     (TermClose.cl ρ η.wit 0 0 t) ρ (CE η) rt ws (fun _ _ _ h => h)
-    (fun l f h => Or.inl (hP l f h)) (fun l B h => Or.inr (hB l B h)) hsg hwc hL.2.2.2.1 hv'
+    (fun l f h => Or.inl (hP l f h)) (fun l B h => Or.inr (Or.inl (hB l B h))) (fun l h => .inr (.inr (hD l h))) hsg hwc hL.2.2.2.1 hv'
   refine envLbl_cons h (fun w hw l hn => ?_)
   obtain ⟨a, g, hva, rfl⟩ := hn
   exact hl w hw a g hva
@@ -1852,12 +1879,14 @@ planted/published cell or a box (`wordOK_locPub`). -/
 theorem names_of_memOKP {η : TEnv} {mem : Memory} {pairs P : List Ts} {u : Ts} {m : Msg} {cl : Cell}
     {a : Address} {g : Nat} (hm : MemOKP η mem pairs P) (hu : u ∉ P) (hmu : mem[u]? = some m)
     (hc : η.sto m.loc.label = some cl) (hno : Ty.noOwnIn [] cl.ty = true)
-    (hv : m.val = .loc a g) : η.pfr a.label ≠ none ∨ η.box a.label ≠ none := by
+    (hv : m.val = .loc a g) :
+    η.pfr a.label ≠ none ∨ η.box a.label ≠ none ∨ η.DevL a.label ∨ a.label < η.prog.length := by
   rcases hm.1 u m cl hu hmu hc with h | h
   · rw [hv] at h; cases h
-  · rcases wordOK_locPub h hno (show (mw m).val = .loc a g from hv) with ⟨_, f, -, hf⟩ | ⟨B, hB⟩
+  · rcases wordOK_locPub h hno (show (mw m).val = .loc a g from hv) with ⟨_, f, -, hf⟩ | ⟨B, hB⟩ | hd
     · left; rw [hf]; exact fun h => by cases h
-    · right; rw [hB]; exact fun h => by cases h
+    · right; left; rw [hB]; exact fun h => by cases h
+    · exact .inr (.inr hd)
 
 /-- The cut form: a plant edge (at `Eg.sto`) carried by a message that is no promise of a thread
 whose cut holds the cell names a planted/published label or a box. -/
@@ -1866,7 +1895,7 @@ theorem plantEdge_lbl_of_thSys {p : Prog} {g : G} {mem : Memory} {pairs : List T
     (hT : TermSys.ThSys p g mem pairs th Eg Tot HP HS cr db) (hu : u ∉ th.promises) (hmu : mem[u]? = some m)
     (hE : PlantEdge Eg.sto m L)
     (hin : ∀ ca, Eg.sto m.loc.label = some ca → ca.owner = some g.i ∨ Eg.Shared m.loc.label) :
-    Eg.pfr L ≠ none ∨ Eg.box L ≠ none := by
+    Eg.pfr L ≠ none ∨ Eg.box L ≠ none ∨ (Eg.devLo ≤ L ∧ L < Eg.devLo + Eg.nDev) ∨ L < Eg.prog.length := by
   obtain ⟨S, -, -, hm, -⟩ := hT
   obtain ⟨⟨ca, hca, hno⟩, a, gg, hv, rfl⟩ := hE
   have hc : (Cut Eg g.i S).sto m.loc.label = some ca := by
@@ -1885,7 +1914,7 @@ theorem pfrNew_pub {g : G} {Eg Eg' : GEnv} {n n' : Nat} {v : Ts} {E' : TEnv} {S 
     (hpf : ∀ l, (Cut Eg g.i S).sto l ≠ none → E'.pfr l ≠ (Cut Eg g.i S).pfr l → TermOwnG0Defs.PubAt th l)
     {l : AllocLabel} {cl : Cell} (hs : Eg.sto l = some cl) (hn : Eg.pfr l = none) (h' : Eg'.pfr l ≠ none) :
     TermOwnG0Defs.PubAt th l := by
-  rcases hG.2.2.2.2.1 l with e | ⟨-, f, -, -, ⟨c, hc, ho⟩⟩ | ⟨-, -, hs'⟩
+  rcases hG.2.2.2.2.1 l with e | ⟨-, f, -, -, ⟨c, hc, ho⟩⟩ | ⟨-, -, hs'⟩ | ⟨-, hs0x, -⟩
   · exact absurd (e.trans hn) h'
   · rw [hs] at hc; cases hc
     refine hpf l (by rw [Cut_sto, cutSto_some.2 ⟨hs, Or.inl ho⟩]; exact fun h => by cases h) ?_
@@ -1894,5 +1923,6 @@ theorem pfrNew_pub {g : G} {Eg Eg' : GEnv} {n n' : Nat} {v : Ts} {E' : TEnv} {S 
     rcases this with e | ⟨-, e, -⟩
     · rw [e, hs] at hs'; cases hs'
     · rw [hs] at e; cases e
+  · rw [hs] at hs0x; cases hs0x
 
 end TermPtrRts

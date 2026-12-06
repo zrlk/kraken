@@ -1,0 +1,19 @@
+CoreLang.Ty : Type
+CoreTerm.Expr : Type
+TermRun.Env : Type
+TermRun.Frame : Type
+TermRun.TTh : Type
+  | TermRun.TTh.mk : CoreTerm.Expr →
+  TermRun.Env →
+    List CoreLang.Ty →
+      List TermRun.Frame →
+        WeakMem.VState →
+          List WeakMem.Ts →
+            Nat →
+              Nat →
+                Option WeakMem.AllocLabel →
+                  Option WeakMem.Ts → List (WeakMem.AllocLabel × CoreLang.Ty × Bool) → TermRun.TTh
+  fields #[term, env, σs, stack, vs, promises, nalloc, undefs, tidLbl, permit, tys]
+WeakMem.AllocLabel : Type
+WeakMem.Ts : Type
+WeakMem.VState : Type

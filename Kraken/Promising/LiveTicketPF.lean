@@ -27,7 +27,7 @@ Without it liveness fails even for a single thread: a `B.NE` cell of size
 `2^64 - 8` makes its fall-through address wrap back to the `LDAR`, so the
 thread spins forever.
 
-**Hardware basis for `MemFair`.** Arm ARM (DDI 0487) B2.7.1 "Normal memory": "A write to a memory location with the Normal attribute completes in finite time" (verbatim in issues C.a and G.a; C.a adds that it "is globally observed for the shareability domain … in finite time", a sentence removed in later issues with the axiomatic memory model).
+**`MemFair` is an assumption about the platform.** The architecture text supports it: Arm ARM (DDI 0487) B2.7.1 "Normal memory": "A write to a memory location with the Normal attribute completes in finite time" (verbatim in issues C.a and G.a; C.a adds that it "is globally observed for the shareability domain … in finite time", a sentence removed in later issues with the axiomatic memory model). It can fail on a real core: Cortex-A720 erratum 2659723, "A continuous flow of snoops and other instructions might prevent a store from becoming visible in finite time" (present in r0p0, r0p1 and r0p2, Open, no workaround from Arm). The liveness theorems apply to a machine only if its runs meet `MemFair` (see the `MemFair` docstring in `Promising/LiveTrace.lean`).
 -/
 import Kraken.Promising.LiveTicketInv
 import Kraken.Promising.LiveRank

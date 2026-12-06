@@ -36,6 +36,12 @@ structure LiftOKQ (cpy σ τ : WeakMem.AllocLabel → WeakMem.AllocLabel) (Cp : 
   vseen : ∀ x k, η₁.seen x → η₂.seen (bv x k)
   vini : ∀ x k, η₁.ini x ≤ η₂.ini (bv x k)
   vrini : ∀ x k, η₁.rini x ≤ η₂.rini (bv x k)
+  /-- (Dev) the register→device map only grows along the lift. -/
+  devOf : DevLe η₁ η₂
+  /-- (Dev) the relabelling is the identity on the device range. -/
+  dfix : ∀ l, η₁.DevL l → σ l = l
+  /-- (Code) the relabelling is the identity on the code labels. -/
+  cfix : ∀ l, l < η₁.prog.length → σ l = l
 
 /-- (LiftCini′, restated) the copy's `ini` dominates the original's `rc`
 (the copy is seeded with `rc`, so this holds by construction; it is not a temporary). -/
@@ -62,14 +68,14 @@ theorem LiftOKQ.push0 {η₁ η₂ : TEnv} (h : LiftOKQ cpy σ τ Cp bv η₁ η
   { wit := by simp [TEnv.push0, TEnv.ins, TEnv.insR, h.wit], prog := h.prog, tid := h.tid, sl := h.sl, sr := h.sr,
     sto := h.sto, ini := h.ini, rini := h.rini, pfr := h.pfr, seen := h.seen, cown := h.cown,
     csto := h.csto, crini := h.crini, cpfr := h.cpfr, box := h.box, cbox := h.cbox, vbox := h.vbox, vpfr := h.vpfr, vseen := h.vseen,
-    vini := h.vini, vrini := h.vrini }
+    vini := h.vini, vrini := h.vrini, devOf := h.devOf, dfix := h.dfix, cfix := h.cfix }
 
 theorem LiftOKQ.unsee {η₁ η₂ : TEnv} (h : LiftOKQ cpy σ τ Cp bv η₁ η₂) :
     LiftOKQ cpy σ τ Cp bv η₁.unsee η₂.unsee :=
   { wit := h.wit, prog := h.prog, tid := h.tid, sl := h.sl, sr := h.sr,
     sto := h.sto, ini := h.ini, rini := h.rini, pfr := h.pfr, seen := fun _ hs => hs.elim, cown := h.cown,
     csto := h.csto, crini := h.crini, cpfr := h.cpfr, box := h.box, cbox := h.cbox, vbox := h.vbox, vpfr := h.vpfr, vseen := fun _ _ hs => hs.elim,
-    vini := h.vini, vrini := h.vrini }
+    vini := h.vini, vrini := h.vrini, devOf := h.devOf, dfix := h.dfix, cfix := h.cfix }
 
 theorem LiftCini.push0 {η₁ η₂ : TEnv} (h : LiftCini cpy Cp η₁ η₂) (s : Ty) :
     LiftCini cpy Cp (η₁.push0 s) (η₂.push0 s) := h

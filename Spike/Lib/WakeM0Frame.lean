@@ -18,6 +18,8 @@ import Spike.Lib.WakeW1Frame
 import Spike.Lib.WakeM0
 import Spike.Lib.WakeKR
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeM0
 
 open CoreLang CoreTerm
@@ -51,20 +53,20 @@ theorem cProt_append0 {I : ISA} {R : SpawnRec} {C : CRec I} {oc : Option (Nat ×
 appended, the source memory kept, and the new core, `PreC` and `PT0`, with
 the kernel state kept and main's source off its return. -/
 theorem post_frame0' {Q : WakeRel} {D : WSide Q.ι} {M : MSide Q.ι} {r0 r1 : Q.ι → Range} {μ : Marks}
-    {Λ : Scc.Sem.Layout} {arch : WeakMem.Arch} (hC : WCompat Q D μ Λ arch) (hPT0 : Q.PT0 = PT0 M)
+    {Λ : Scc.Sem.Layout} {arch : WeakMem.Arch} (hC : WCompat lbs Q D μ Λ arch) (hPT0 : Q.PT0 = PT0 lbs M)
     (hKR : Q.KR = WakeKR.KR r0 r1) {w : Q.ι} {t : Cfg} {s s' : TermRun.Cfg} {t0 t1 t0' : Thread isaLSE2}
     {s1 s0' : TermRun.TTh} {mem' : Memory} {ts' : Nat → Option Nat} {tp' sp' : List Nat}
     {oc : Option (Nat × Nat)} {ts : Nat → Option Nat} {tp sp : List Nat}
     (hth : t.1.threads = #[t0, t1]) (hs' : s'.ths = #[s0', s1]) (hsm : s'.mem = s.mem)
     (hstr : s'.trace = s.trace)
-    (hpt1 : PT1 D w t.1.mem s.mem t1 s1) (hprot : CProt (Q.SR w) (Q.C w) oc t.1.mem t1 s.mem s1 ts tp sp)
+    (hpt1 : PT1 lbs D w t.1.mem s.mem t1 s1) (hprot : CProt (Q.SR w) (Q.C w) oc t.1.mem t1 s.mem s1 ts tp sp)
     (hkr : Q.KR w t s)
     (hm : mem' = t.1.mem ∨ ∃ m : Msg, mem' = (t.1.mem.append m).1 ∧ m.loc ≠ (Q.C w).cT)
     (hbk : ts' = ts ∧ tp' = tp ∧ sp' = sp)
     (hcore : Inv2Core Λ (Q.SR w) (Q.P w) (Q.G w)
       (fun i => if i = 0 then Q.own w 0 t0'.st s0'.stack else Q.own w 1 t1.st s1.stack)
       mem' t0' t1 s'.mem s0' s1 ts' tp' sp')
-    (hpre : PreC (Q.SR w) (Q.C w).cT mem' t0'.views) (hpt0 : PT0 M w mem' s'.mem t0' s0')
+    (hpre : PreC (Q.SR w) (Q.C w).cT mem' t0'.views) (hpt0 : PT0 lbs M w mem' s'.mem t0' s0')
     (hlive : s0'.term ≠ wlRet) :
     Q.Post Λ (t.1.withThread 0 t0' mem', t.2) s' := by
   obtain ⟨rfl, rfl, rfl⟩ := hbk

@@ -33,6 +33,8 @@ import Spike.Lib.A64HelloTcb2CallW
 import Spike.Lib.A64HelloWcSp3
 import Spike.Lib.A64HelloClH
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.H2Rt
 
 variable {asm : String}
@@ -62,6 +64,7 @@ set_option hygiene false in
 /-- The layout of `ofPlaceW`. -/
 local notation "Ly" => RuntimeLayout.ofPlaceW hp i
 
+variable (lbs) in
 /-- **`h2`'s memory side** at the root's data (`helloDR`'s `G`, `own`, `ar`; no allocation fragment), the start's
 labels twice extended (`lbl2H`) and its sizes (wake's `WakeH1Inv.ms1W`). -/
 noncomputable def ms2H (l : WeakMem.AllocLabel) (b n : Nat) (l' : WeakMem.AllocLabel) (b' n' : Nat) :
@@ -69,19 +72,19 @@ noncomputable def ms2H (l : WeakMem.AllocLabel) (b n : Nat) (l' : WeakMem.AllocL
   Spike.Lib.A64ConsumerA.msOfA (Ly).Λ
     ((Scc.Sem.A64.target (Scc.Sem.A64.kernel 2) E).marks asm (Ly).Λ) (fun _ => True)
     (gWH hp i (Spike.Lib.WakeHG.cTW hp i)) (fun s _ => ownGH (Ly) (ntA (Ly).lab) s) (Spike.Lib.WakeOD.arW hp i)
-    (fun _ _ _ _ _ => False) (lbl2H (Spike.Lib.WakeLoadT.L0T (Ly).Λ) l b l' b')
-    (Spike.Lib.A64ConsumerA.updN (Spike.Lib.A64ConsumerA.updN (Spike.Lib.WakeLoadT.ls0T ls) l n) l' n')
+    (fun _ _ _ _ _ => False) (lbl2H (Spike.Lib.WakeLoadT.L0T lbs (Ly).Λ) l b l' b')
+    (Spike.Lib.A64ConsumerA.updN (Spike.Lib.A64ConsumerA.updN (Spike.Lib.WakeLoadT.ls0T lbs ls) l n) l' n')
 
 variable {l : WeakMem.AllocLabel} {b n : Nat} {l' : WeakMem.AllocLabel} {b' n' : Nat}
 
 set_option hygiene false in
 /-- `h2`'s memory side at no frames. -/
-local notation "ms2" => ms2H (asm := asm) hp i E ls l b n l' b' n' []
+local notation "ms2" => ms2H lbs (asm := asm) hp i E ls l b n l' b' n' []
 
 /-- **A word of `.data` or `pinned` is in no label of `h2`'s placement**: the box's and rodata's labels land in
 the arena's heap (`Fresh2H`), main's `ThreadId` box has no cells, and there is no static label (`hstat`). -/
 theorem rt_H (hstat : Λ0.static = fun _ => none)
-    (hf : Fresh2H (Spike.Lib.WakeOD.arW hp i) (Spike.Lib.WakeLoadT.L0T (Ly).Λ) l b n l' b' n') {x : Nat}
+    (hf : Fresh2H (Spike.Lib.WakeOD.arW hp i) (Spike.Lib.WakeLoadT.L0T lbs (Ly).Λ) l b n l' b' n') {x : Nat}
     (hx : (Ly).Λ.data.contains x ∨ (Ly).Λ.pinned.contains x) : (ms2).rt x := by
   rintro ⟨l'', b'', hl', hc⟩
   have hs : 16 * Scc.Cert.PlaceOK.allocCells ≤ (Ly).Λ.heap.size :=
@@ -103,15 +106,15 @@ theorem rt_H (hstat : Λ0.static = fun _ => none)
     split at hl'
     · cases hl'; rw [ite_eq_left ‹_›] at hc
       simp only [Scc.Sem.Range.contains] at hc; omega
-    · obtain ⟨rfl, -⟩ := Spike.Lib.WakeLoadT.l0T_some hstat hl'
+    · obtain ⟨hlT0, -⟩ := Spike.Lib.WakeLoadT.l0T_some hstat hl'
       rw [ite_eq_right ‹_›] at hc
-      simp [Spike.Lib.WakeLoadT.ls0T, Spike.Lib.A64ConsumerA.updN, Scc.Sem.Range.contains] at hc
+      simp [hlT0, Spike.Lib.WakeLoadT.ls0T, Spike.Lib.A64ConsumerA.updN, Scc.Sem.Range.contains] at hc
       omega
 
 /-- **A runtime store's word at `h2`'s side** (`Ret0.StOk`), its value allowed by `gWH` (`hG`): in `.data` or
 `pinned` byte by byte, unmapped under `F`. -/
 theorem stOkG_H (hstat : Λ0.static = fun _ => none)
-    (hf : Fresh2H (Spike.Lib.WakeOD.arW hp i) (Spike.Lib.WakeLoadT.L0T (Ly).Λ) l b n l' b' n')
+    (hf : Fresh2H (Spike.Lib.WakeOD.arW hp i) (Spike.Lib.WakeLoadT.L0T lbs (Ly).Λ) l b n l' b' n')
     {F : MachineData → Prop} {exe : _root_.Executable} {endPc : Int64} {a v : BitVec 64}
     (hby : ∀ j < 8, (Ly).Λ.data.contains (a.toNat + j) ∨ (Ly).Λ.pinned.contains (a.toNat + j))
     (hG : gWH hp i (Spike.Lib.WakeHG.cTW hp i) ⟨a, 8⟩ (v.setWidth 128))
@@ -123,7 +126,7 @@ theorem stOkG_H (hstat : Λ0.static = fun _ => none)
 
 /-- **`stOkG_H` off both limit words** (any value). -/
 theorem stOk_H (hstat : Λ0.static = fun _ => none)
-    (hf : Fresh2H (Spike.Lib.WakeOD.arW hp i) (Spike.Lib.WakeLoadT.L0T (Ly).Λ) l b n l' b' n')
+    (hf : Fresh2H (Spike.Lib.WakeOD.arW hp i) (Spike.Lib.WakeLoadT.L0T lbs (Ly).Λ) l b n l' b' n')
     {F : MachineData → Prop} {exe : _root_.Executable} {endPc : Int64} {a v : BitVec 64}
     (hby : ∀ j < 8, (Ly).Λ.data.contains (a.toNat + j) ∨ (Ly).Λ.pinned.contains (a.toNat + j))
     (h1 : a ≠ (Ly).pinA + 16#64) (h2 : a ≠ lim2AH (Ly)) (hun : ∀ m, F m → Mem.loadInt m.dmem a 8 = none) :
@@ -195,7 +198,7 @@ section Fields
 
 variable (hlab : ∀ l x, codeOf lo SccCode.helloProg l = some x → (Ly).lab l = Int64.ofNat x)
   (hstat : Λ0.static = fun _ => none) (hA13 : Scc.Cert.Spawn.A64.a13data (Ly).Λ o.prog o.secs = true)
-  (hf : Fresh2H (Spike.Lib.WakeOD.arW hp i) (Spike.Lib.WakeLoadT.L0T (Ly).Λ) l b n l' b' n')
+  (hf : Fresh2H (Spike.Lib.WakeOD.arW hp i) (Spike.Lib.WakeLoadT.L0T lbs (Ly).Λ) l b n l' b' n')
   {F : MachineData → Prop} {R : Spike.Lib.Region}
 
 include hlab hstat hA13 hf
@@ -389,7 +392,7 @@ section Tk
 
 variable (hlab : ∀ l x, codeOf lo SccCode.helloProg l = some x → (Ly).lab l = Int64.ofNat x)
   (hstat : Λ0.static = fun _ => none) (hA13 : Scc.Cert.Spawn.A64.a13data (Ly).Λ o.prog o.secs = true)
-  (hf : Fresh2H (Spike.Lib.WakeOD.arW hp i) (Spike.Lib.WakeLoadT.L0T (Ly).Λ) l b n l' b' n')
+  (hf : Fresh2H (Spike.Lib.WakeOD.arW hp i) (Spike.Lib.WakeLoadT.L0T lbs (Ly).Λ) l b n l' b' n')
   {F : MachineData → Prop} {R : Spike.Lib.Region}
 
 include hlab hstat hA13 hf

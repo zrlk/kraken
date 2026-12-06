@@ -86,6 +86,13 @@ model `x86_64-nt/sdm_model.py`, replaces `.herd`. `litmus_tests.py` checks
 that it contains every herd state and marks the row `(SDM, weaker than
 herd)`; see its [README](x86_64-nt/README.md).
 
+`aarch64-views/MP+dmb.st+wb` likewise has a hand-argued
+`<test>.litmus.arm` oracle that replaces `.herd`: a pre- or post-indexed
+`STR`'s written-back base does not depend on the stored data (Arm ARM B2.3.2),
+whereas herd makes it depend on the data. `litmus_tests.py` checks it the same
+way and marks the row `(Arm ARM, weaker than herd)`; see
+`../KNOWN_GAPS.md`.
+
 ## Running
 
     lake build krakenlitmus_aarch64 krakenlitmus_x64

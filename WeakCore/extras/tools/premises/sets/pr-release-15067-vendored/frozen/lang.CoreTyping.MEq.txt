@@ -1,0 +1,14 @@
+CoreLang.Idx : Type
+CoreLang.Mode : Type
+CoreLang.Mode.dev : CoreLang.Mode
+CoreLang.Mode.own : CoreLang.Mode
+CoreLang.Mode.pub : CoreLang.Mode
+CoreLang.Mode.rgn : CoreLang.Idx → CoreLang.Mode
+CoreTerm.Cx : Type
+CoreTyping.IEq : CoreTerm.Cx → Nat → CoreLang.Idx → CoreLang.Idx → Prop
+CoreTyping.MEq : CoreTerm.Cx → Nat → CoreLang.Mode → CoreLang.Mode → Prop
+  | CoreTyping.MEq.own : ∀ {cx : CoreTerm.Cx} {d : Nat}, CoreTyping.MEq cx d CoreLang.Mode.own CoreLang.Mode.own
+  | CoreTyping.MEq.pub : ∀ {cx : CoreTerm.Cx} {d : Nat}, CoreTyping.MEq cx d CoreLang.Mode.pub CoreLang.Mode.pub
+  | CoreTyping.MEq.rgn : ∀ {cx : CoreTerm.Cx} {d : Nat} {r s : CoreLang.Idx},
+  CoreTyping.IEq cx d r s → CoreTyping.MEq cx d (CoreLang.Mode.rgn r) (CoreLang.Mode.rgn s)
+  | CoreTyping.MEq.dev : ∀ {cx : CoreTerm.Cx} {d : Nat}, CoreTyping.MEq cx d CoreLang.Mode.dev CoreLang.Mode.dev

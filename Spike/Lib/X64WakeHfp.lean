@@ -26,6 +26,8 @@ through `%rbp`, so `MainWS` pins `fp` at `R.addr 48`.
 import Spike.Lib.X64WakeHClW
 import Spike.Lib.X64WakeMainHR
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64WakeHfp
 
 open CoreLang CoreTerm
@@ -118,8 +120,8 @@ variable {asm : Scc.Sem.X64.Asm} {E : Scc.Sem.Entry} {arch : WeakMem.Arch} {R1 :
 set_option hygiene false in
 /-- `wakeD` at the levels `W0W`, `W1W` and `h1`'s invariant `inv1W`. -/
 local notation "DH" =>
-  X64.WakeOD.wakeD hp i E cT Dt ls0 (X64.WakeOPremW.W0W asm hp i E Dt Ctx ls0 frM) inv0
-    (X64.WakeOPremW.W1W asm hp i E Dt Ctx ls0) (X64.WakeH1Inv.inv1W asm hp i E cT Dt Ctx ls0)
+  X64.WakeOD.wakeD lbs hp i E cT Dt ls0 (X64.WakeOPremW.W0W lbs asm hp i E Dt Ctx ls0 frM) inv0
+    (X64.WakeOPremW.W1W lbs asm hp i E Dt Ctx ls0) (X64.WakeH1Inv.inv1W lbs asm hp i E cT Dt Ctx ls0)
 
 /-- **`X64WakeMainHRI.hMainR_I`'s `hfp`** at `wakeD` with `inv1W`, from
 `OPrem` (`X64WakeHClW.hpostC_W`, `hfp_of_clonePost`). -/
@@ -128,9 +130,9 @@ theorem hfp_W
       DH d s)
     (hO : X64WakeO.OPrem arch (Ly).Λ B asm E Ab Ac DH) :
     ∀ d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q,
-      SpawnPrem (QG hp i arch R1 μ M r0 r1) (Ly).Λ asm E 0 d s th stack tls r →
+      SpawnPrem (QG lbs hp i arch R1 μ M r0 r1) (Ly).Λ asm E 0 d s th stack tls r →
       (wakeS arch).Run s [] s' →
-      PreR hp i arch R1 μ M r0 r1 d th stack s s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q →
+      PreR lbs hp i arch R1 μ M r0 r1 d th stack s s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q →
       ∀ Rm F₂ cA fp ra tp,
         X64WakeMainHRD.MainSeg (Ly) (X64WakeAssemblyR.endR hp i) th (Ctl.of s0) Rm F₂ cA fp ra tp →
         fp = (RW Rm).addr 48 := by

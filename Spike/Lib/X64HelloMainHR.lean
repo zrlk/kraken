@@ -24,6 +24,8 @@
 import Spike.Lib.X64HelloSpawnR
 import Spike.Lib.X64HelloMainClosedWS
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloMainHR
 
 open CoreLang CoreTerm
@@ -106,14 +108,14 @@ theorem hMainRH_of {Fr : X64HelloSpawnR.FrP}
       (mainWRH (_root_.Executable.labels exe).label exe Λ' (SR w).lbl (SR w).lsize))
     /- `MainWSH` at main's source control past the clone -/
     (hMR : ∀ d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ l,
-      SpawnPrem (helloQ arch R1 ι SR cT cS pT Pa G passT M D r0 r1) Λ asm E 0 d s th stack tls r →
+      SpawnPrem (helloQ lbs arch R1 ι SR cT cS pT Pa G passT M D r0 r1) Λ asm E 0 d s th stack tls r →
       (helloS arch).Run s [] s' →
-      PreRH arch R1 SR cT cS pT Pa G passT M D r0 r1 Λ w d th stack s s' s0 s1 lbl lsize ts j own₀ l →
+      PreRH lbs arch R1 SR cT cS pT Pa G passT M D r0 r1 Λ w d th stack s s' s0 s1 lbl lsize ts j own₀ l →
       Fr lbl lsize th s →
       ∃ (cP : Ctl) (R : Region) (F0 F : MachineData → Prop) (A fp ra tp : BitVec 64)
         (cw : TermRun.Word) (tyP : Ty), Ctl.of s0 = cP ∧
         MainWSH exe endPc Λ' lbl lsize (ms w) d (r1 w) r cP R F0 F A fp ra tp cw tyP) :
-    HMainRH arch R1 SR cT cS pT Pa G passT M D r0 r1 Λ asm E Fr := by
+    HMainRH lbs arch R1 SR cT cS pT Pa G passT M D r0 r1 Λ asm E Fr := by
   intro d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ l hP hrun hR hFr
   obtain ⟨cP, R, F0, F, A, fp, ra, tp, cw, tyP, hcP, hM⟩ :=
     hMR _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hP hrun hR hFr

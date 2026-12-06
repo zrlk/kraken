@@ -60,7 +60,7 @@ theorem noBoxProm_of (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p]
     have hsz : c'.ths.size = c.ths.size := TermStep.threadSteps_size X.hc'
     have hlb : c'.lbase = c.lbase := (threadSteps_lbase X.hc').1
     rw [TermStep.threadSteps_n X.hc', hlb] at hlj
-    have e := freshLabel_inj (base := c.lbase) (Cfg.lt_n hi) (Cfg.lt_n hi) (hlj.symm.trans hl0)
+    have e := freshLabel_inj2 (hlj.symm.trans hl0)
     omega
 
 end
@@ -166,8 +166,9 @@ theorem promNoTwoP_of (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p
     ⟨th0, E, hth0, hx, hTE0, hm0, hSC0, hbo0, hfb, hfr, fun _ _ _ h => h.elim, hIH0, hTyP, hRcP⟩
   have hsc := fun c1 h1 h2 => (hrun X S hS_S c1 h1 h2).1
   have hwin := fun c1 h1 h2 => (hrun X S hS_S c1 h1 h2).2
-  obtain ⟨c1, c2, th1, th2, ρ, η, cx, E2, -, -, -, -, -, -, hx1, hE, hT, htv, hi, hmi, hscope, hpa, -, -, -, -, -,
-    -, -, hsw, -⟩ := certified_promTypedX (hPS := hPS) (hSub := hSub) (hSig := hSig) hP hsc (by first | exact TermViewInv.viewInv_prom (TermViewInv.viewInv_run hV0 X.run) X.hw | exact TermViewInv.viewInv_run hV0 X.run | exact TermViewInv.viewInv_thread (TermViewInv.viewInv_run hV0 X.run) X.hc') hwin hX (TermMain.tidAt_cutP X.inv j S) X.cert ht hmt
+  obtain ⟨c1, c2, th1, th2, ρ, η, cx, E2, -, -, -, -, -, hx1, hE, hT, htv, hi, hmi, hscope, hpa, -, -, -, -, -,
+    -, -, hfs, -⟩ := certified_promTypedX (hPS := hPS) (hSub := hSub) (hSig := hSig) hP hsc (by first | exact TermViewInv.viewInv_prom (TermViewInv.viewInv_run hV0 X.run) X.hw | exact TermViewInv.viewInv_run hV0 X.run | exact TermViewInv.viewInv_thread (TermViewInv.viewInv_run hV0 X.run) X.hc') hwin hX (TermMain.tidAt_cutP X.inv j S) X.cert ht hmt
+  have hsw := ((TermTyped.FulStep.sw_of_typed hT hi hfs)).2
   obtain ⟨cl1, o1, U, us, j1, hcl1, h1o, hus, hj, ho⟩ :=
     SWOne_holds p _ _ _ _ ρ η cx _ _ hE hT htv hi hmi (TermTyped.scopeD_SW hscope hsw) hpa hsw
   have e : (Cut Eg j S).sto a.label = some cl := hcut
@@ -486,7 +487,8 @@ theorem promT_cases
     {k' : Nat} {thk : TTh} {t : Ts} {m : Msg} (hk : c'.ths[k']? = some thk) (ht : t ∈ thk.promises)
     (hm : c'.mem[t]? = some m) {cl : Cell}
     (hcl : (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c').sto m.loc.label = some cl)
-    (hsh : (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c').Shared m.loc.label) :
+    (hsh : (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c').Shared m.loc.label)
+    (hnL : t ∈ r.2.2.promises → ¬ FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc m.loc.label) :
     Eg.sto m.loc.label = some cl ∧
     ((∃ th0, c.ths[k']? = some th0 ∧ t ∈ th0.promises ∧ c.mem[t]? = some m ∧ Eg.Shared m.loc.label) ∨
      (k' = i ∧ t ∈ r.2.2.promises ∧ Eg.pfr m.loc.label = none ∧ ∃ f, E'.pfr m.loc.label = some f)) := by
@@ -513,29 +515,21 @@ theorem promT_cases
   obtain ⟨f, hf⟩ := hsh
   have hfE : E'.pfr m.loc.label = some f := hf
   have hnf : ¬ FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc m.loc.label := by
-    rintro hfr
-    rcases hF.2.2.2.2.2.1 m.loc.label with e | ⟨-, F0, -, -, -, ⟨c1, hc1, -⟩, -⟩ | ⟨-, -, hsn⟩
+    intro hfr
+    by_cases hki : k' = i
+    · obtain ⟨-, rfl⟩ := hk' hki
+      exact hnL ht hfr
     · obtain ⟨jj, hjj, -, hl⟩ := hfr
       have hl' : m.loc.label = freshLabel c.lbase c.n i jj := hl
-      have hg := (X.inv.fresh i th X.hth jj hjj).2.2.2.1
-      have e2 : (CE η).pfr m.loc.label = Eg.pfr m.loc.label := by rw [hCE]; rfl
-      rw [e, e2, hl', hg] at hfE; cases hfE
-    · obtain ⟨jj, hjj, -, hl⟩ := hfr
-      have hl' : m.loc.label = freshLabel c.lbase c.n i jj := hl
-      have hg := (X.inv.fresh i th X.hth jj hjj).1
-      have e2 : (CE η).sto m.loc.label = cutSto Eg i m.loc.label := by rw [hCE]; rfl
-      rw [e2, hl'] at hc1
-      rw [cutSto_sub hc1] at hg; cases hg
-    · have h1 : (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c').sto m.loc.label = E'.sto m.loc.label := by
-        simp [EgT, GEnv.withFp, GEnv.post, hfr]
-      rw [h1, hsn] at hcl; cases hcl
+      have hT := (X.inv.fresh i th X.hth jj hjj).2.2.2.2 t m hm0 hl'
+      exact X.inv.disj k' i th0 th t hki h0 X.hth ht0 hT
   have hsto : Eg.sto m.loc.label = some cl := by
     have h1 : (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c').sto m.loc.label = Eg.sto m.loc.label := by
       simp [EgT, GEnv.withFp, GEnv.post, hnf]
     rw [← h1]; exact hcl
   refine ⟨hsto, ?_⟩
   have e2 : (CE η).pfr m.loc.label = Eg.pfr m.loc.label := by rw [hCE]; rfl
-  rcases hF.2.2.2.2.2.1 m.loc.label with e | ⟨hn0, F0, -, -, -, ⟨cc, hcc, hoc⟩, -⟩ | ⟨hfr, -⟩
+  rcases hF.2.2.2.2.2.1 m.loc.label with e | ⟨hn0, F0, -, -, -, ⟨cc, hcc, hoc⟩, -⟩ | ⟨hfr, -⟩ | ⟨hfr, -⟩
   · rw [e, e2] at hfE
     exact .inl ⟨th0, h0, ht0, hm0, f, hfE⟩
   · rw [e2] at hn0
@@ -552,6 +546,7 @@ theorem promT_cases
       have hv := (X.inv.fpok i th S X.hth).2 t m hfp hm0
       rw [hCE] at hcc hoc
       exact hv ⟨⟨cc, hcc, hoc⟩, by show Eg.pfr _ = none; exact hn0⟩
+  · exact absurd hfr hnf
   · exact absurd hfr hnf
 
 
@@ -577,9 +572,10 @@ theorem pubE_post_facts
     rw [hl']; exact ⟨h1, h2, h4⟩
   have hpfr : ∀ l f, Eg.pfr l = some f → E'.pfr l = some f := fun l f hf => by
     have e2 : (CE η).pfr l = Eg.pfr l := by rw [hCE]; rfl
-    rcases hF.2.2.2.2.2.1 l with e | ⟨hn0, -⟩ | ⟨hfr, -⟩
+    rcases hF.2.2.2.2.2.1 l with e | ⟨hn0, -⟩ | ⟨hfr, -⟩ | ⟨hfr, -⟩
     · rw [e, e2]; exact hf
     · rw [e2, hf] at hn0; cases hn0
+    · rw [(hfr0 l hfr).2.2] at hf; cases hf
     · rw [(hfr0 l hfr).2.2] at hf; cases hf
   have hsto : ∀ l cl, Eg.sto l = some cl → (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c').sto l = some cl :=
     fun l cl h => by
@@ -607,20 +603,36 @@ theorem pubE_post_facts
     have := hF.2.2.2.2.2.2.2.2.2.1 l
     rw [e2] at this; exact this
 
+/-- The location half of `TermPromClos.PromAllocF` (stated here, before that
+module): a step's fresh label is not the location of a promise the stepper still
+has outstanding after the step. -/
+def PromAllocLocF (p : Prog) (k : Promises.Knobs) (arch : Arch) (Sp : Cfg → Cfg → Prop) (Init : Res) (MintOK : Res → Prop) (c0 : Cfg) : Prop :=
+  ∀ {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db : Nat → Ts → Res} {i : Nat}
+    {th : TTh} {r : Memory × List Ts × TTh} {S : AllocLabel → Prop} {ρ : Nat → Nat} {η : TEnv} {cx : Cx}
+    {Rf Rs : Res} {E' : TEnv} {Tot' HP' HS' C F : Res} {cr' db' δ : Ts → Res},
+    TCtxX p k arch Sp Init MintOK c0 c c' Eg Tot HP HS cr db i th r → EnvAt p Eg i th (Tot i) S ρ η cx Rf Rs →
+    TOutC p (gOf p k arch c i) η (stOf c.mem c.pairs th) th r E' Tot' HP' HS' C F cr' db' Rf Rs (HP i + HS) (cr i) (db i) δ →
+    ThSysAt p (gOf p k arch c i) c.mem c.pairs th Eg (Tot i) (HP i) HS (cr i) (db i) S →
+    PfrG { gOf p k arch c i with pf := fun l => TermOwnG0Defs.PubAt th l } (CE η) E' →
+    ∀ L, FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc L → ∀ (t : Ts) (m : Msg), t ∈ r.2.2.promises →
+      c'.mem[t]? = some m → m.loc.label ≠ L
+
 /-- **T16b `promTyAPost`**, from the clause at the source and `PubPromOKF`. -/
-theorem promTyAPost_of (hres : PubPromOKF p k arch Sp Init MintOK c0) : PromTyAPostF p k arch Sp Init MintOK c0 := by
+theorem promTyAPost_of (hA : PromAllocLocF p k arch Sp Init MintOK c0) (hres : PubPromOKF p k arch Sp Init MintOK c0) : PromTyAPostF p k arch Sp Init MintOK c0 := by
   intro c c' Eg Tot HP HS cr db i th r S ρ η cx Rf Rs E' Tot' HP' HS' C F cr' db' δ crS X Y Z hPub hPfrP hS k' thk t m hk ht hm cl hcl hsh
   have ZC := Z.toC Rf Rs (HP i + HS) (cr i) (db i)
   obtain ⟨hsto, ⟨th0, h0, ht0, hm0, hs0⟩ | ⟨-, ht', hn0, f, hf⟩⟩ := promT_cases X Y ZC hk ht hm hcl hsh
+      (fun ht2 hfr => hA X Y ZC hS hPfrP _ hfr t m ht2 hm rfl)
   · obtain ⟨h1, h2, h3, h4, h5⟩ := pubE_post_facts X Y ZC
     exact WordOK_mono (η₁ := PubE Eg) (η₂ := PubE (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c')) rfl rfl h1 h2 h3 (fun _ h => h) (X.inv.promTy k' th0 t m h0 ht0 hm0 cl hsto hs0) h4 h5
   · exact (hres X Y Z hPub hPfrP hS _ f hn0 hf t m ht' hm rfl cl hsto).2
 
 /-- **T16b/T16d `promIniPost`**, from the clause at the source and `PubPromOKF`. -/
-theorem promIniPost_of (hres : PubPromOKF p k arch Sp Init MintOK c0) : PromIniPostF p k arch Sp Init MintOK c0 := by
+theorem promIniPost_of (hA : PromAllocLocF p k arch Sp Init MintOK c0) (hres : PubPromOKF p k arch Sp Init MintOK c0) : PromIniPostF p k arch Sp Init MintOK c0 := by
   intro c c' Eg Tot HP HS cr db i th r S ρ η cx Rf Rs E' Tot' HP' HS' C F cr' db' δ crS X Y Z hPub hPfrP hS k' thk t m hk ht hm cl hcl hsh
   have ZC := Z.toC Rf Rs (HP i + HS) (cr i) (db i)
   obtain ⟨hsto, ⟨th0, h0, ht0, hm0, hs0⟩ | ⟨-, ht', hn0, f, hf⟩⟩ := promT_cases X Y ZC hk ht hm hcl hsh
+      (fun ht2 hfr => hA X Y ZC hS hPfrP _ hfr t m ht2 hm rfl)
   · obtain ⟨-, h2, -⟩ := pubE_post_facts X Y ZC
     have h := X.inv.promIni k' th0 t m h0 ht0 hm0 cl hsto hs0
     exact fun N e us e1 e2 => Nat.lt_of_lt_of_le (h N e us e1 e2) (Nat.mul_le_mul_right _ (h2 _))
@@ -675,6 +687,25 @@ theorem promViewLt_step {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cf
       refine ⟨m, ?_, hv⟩
       rw [hpi.1]; show (c.mem.push _)[t]? = some m
       rw [Array.getElem?_push_lt hlt]; simpa [hlt] using hm
+  | havoc i _ hs _ =>
+    obtain ⟨th, th', hth, hth', -, -, ho, -, -, hm⟩ := hs.st
+    have hME : MemExt c.mem c'.mem := by
+      rcases hm with ⟨e1, -, -⟩ | ⟨pw, nw, b, ex, rel, th'', hs', -, -⟩
+      · rw [e1]; exact MemExt.rfl' _
+      · exact (TermCert.stepStore_appUp hs').2.1
+    intro i' th2 t hi' ht
+    by_cases hii : i' = i
+    · subst hii
+      obtain ⟨th3, hth3, hq⟩ := TermCert.havoc_keep
+        (fun mem _ P => ∀ t ∈ P, ∃ m : Msg, mem[t]? = some m ∧ m.view < t) hs hth (fun t ht => h _ th t hth ht)
+        (fun mem' th0 th'' b ex rel hst hq0 t ht => by
+          obtain ⟨-, hme, hsub, -, -⟩ := TermCert.stepStore_appUp hst
+          obtain ⟨m, hm, hv⟩ := hq0 t (hsub t ht)
+          exact ⟨m, hme t m hm, hv⟩)
+      rw [hi'] at hth3; cases hth3; exact hq t ht
+    · rw [ho i' hii] at hi'
+      obtain ⟨m, hm, hv⟩ := h i' th2 t hi' ht
+      exact ⟨m, hME t m hm, hv⟩
 
 /-- (2b, closed form) `PromViewLt` along every `StepsG … Sp` run from `c0`. -/
 def PromViewLtR (p : Prog) (k : Promises.Knobs) (arch : Arch) (Sp : Cfg → Cfg → Prop) (c0 : Cfg) : Prop :=
@@ -762,6 +793,11 @@ stepper does not hold (`TermNoBufOwn.noBufT_noKey`). -/
 def IniZTK (Eg : GEnv) (Tot HP : Nat → Res) (i : Nat) (th : TTh) (l : AllocLabel) : Prop :=
   IniZT Eg i th l ∨ ∃ cl, Eg.sto l = some cl ∧ cl.owner = some i ∧ (Tot i + HP i) (.own l) = 0
 
+/-- (R4b-A) `l` is a device array the step `th → r` creates (fresh) and publishes, in the post-step env `E'`. -/
+def DevArrT (g : G) (th : TTh) (r : Memory × List Ts × TTh) (E' : TEnv) (l : AllocLabel) : Prop :=
+  FreshIn g th.nalloc r.2.2.nalloc l ∧ E'.pfr l ≠ none ∧
+    ∃ cl K e, E'.sto l = some cl ∧ cl.ty = .array (.lit K) e ∧ e.devMemCellOK = true
+
 /-- (iniop; named run fact, proved in `TermIniOpK` from `CertScopeP`/`CertWinP`) No `bufInit`
 along a promise step's certificate run targets a published cell, or an own cell of the promiser whose
 own key the promiser does not hold (`IniZK`). -/
@@ -804,10 +840,25 @@ def BufInitPubTR (p : Prog) (k : Promises.Knobs) (arch : Arch) (Sp : Cfg → Cfg
     TCtxX p k arch Sp Init MintOK c0 c c' Eg Tot HP HS cr db i th r → EnvAt p Eg i th (Tot i) S ρ η cx Rf Rs →
     TOut p (gOf p k arch c i) η (stOf c.mem c.pairs th) th r E' Tot' HP' HS' C F cr' db' Rf Rs (HP i + HS) (cr i) (db i) δ →
     PfrG { gOf p k arch c i with pf := fun l => TermOwnG0Defs.PubAt th l } (CE η) E' →
+    ThSysAt p (gOf p k arch c i) c.mem c.pairs th Eg (Tot i) (HP i) HS (cr i) (db i) S →
     ∀ c1 th1 c1' c3 th3 l cl f, TermOwnG0Defs.SoloNP p k arch i l c' c1 → c1.ths[i]? = some th1 →
       TermOwnG0Defs.PubAt th1 l → c1' ∈ threadSteps p k arch c1 i → Solo p k arch i c1' c3 →
       Certified p k arch c3 i → c3.ths[i]? = some th3 → E'.sto l = some cl → cl.owner = some E'.tid →
-      E'.pfr l = some f → ¬ BufInitOn th3 l
+      E'.pfr l = some f → (∃ o N U, AtOff cl.ty o (.array (.lit N) U)) → ¬ BufInitOn th3 l
+
+/-- (R4b-A; named run fact, proved in `TermNoBufOwn` (`bufInitDevT_of`, P-C `noBufT_devArr`)) No `bufInit` along a
+thread step's certificate run (from `c'`) targets a device array the step creates and publishes (`DevArrT`).  Named
+here, not called, because `TermNoBufOwn` imports this file. -/
+def BufInitDevT (p : Prog) (k : Promises.Knobs) (arch : Arch) (Sp : Cfg → Cfg → Prop) (Init : Res) (MintOK : Res → Prop) (c0 : Cfg) : Prop :=
+  ∀ {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db : Nat → Ts → Res} {i : Nat}
+    {th : TTh} {r : Memory × List Ts × TTh} {S : AllocLabel → Prop} {ρ : Nat → Nat} {η : TEnv} {cx : Cx}
+    {Rf Rs : Res} {E' : TEnv} {Tot' HP' HS' C F : Res} {cr' db' δ : Ts → Res},
+    TCtxX p k arch Sp Init MintOK c0 c c' Eg Tot HP HS cr db i th r → EnvAt p Eg i th (Tot i) S ρ η cx Rf Rs →
+    TOut p (gOf p k arch c i) η (stOf c.mem c.pairs th) th r E' Tot' HP' HS' C F cr' db' Rf Rs (HP i + HS) (cr i) (db i) δ →
+    PfrG { gOf p k arch c i with pf := fun l => TermOwnG0Defs.PubAt th l } (CE η) E' →
+    ThSysAt p (gOf p k arch c i) c.mem c.pairs th Eg (Tot i) (HP i) HS (cr i) (db i) S →
+    ∀ c1, Solo p k arch i c' c1 → Certified p k arch c1 i → ∀ th1, c1.ths[i]? = some th1 →
+      ∀ l, BufInitOn th1 l → ¬ DevArrT (gOf p k arch c i) th r E' l
 
 /-- (named run fact; = `hIniStab` + the `pfr`/`pay` items) `RunAgree` for the
 certificate environments of a promise step, at the promiser's cut (any seen set). -/
@@ -843,7 +894,8 @@ theorem inclS_plantE
     (S0 : AllocLabel → Prop) (j' : Nat) (Sj : AllocLabel → Prop) :
     InclS (plantE (Cut Eg j S0) (stOf c.mem c.pairs th) (PlantL c Eg j th a v w))
       (Cut (EgP Eg (plantOf c Eg j a v w) (plantN c Eg j a v w) j c.mem.size) j' Sj) := by
-  refine ⟨rfl, fun l2 c2 f2 hc2 hf2 => ?_, fun l2 => ?_, fun l2 f2 hf2 => ?_, fun _ _ h => h, fun _ => Nat.le_refl _⟩
+  refine ⟨rfl, fun l2 c2 f2 hc2 hf2 => ?_, fun l2 => ?_, fun l2 f2 hf2 => ?_, fun _ _ h => h, fun _ => Nat.le_refl _,
+    DevSub.refl _⟩
   · have hc2' : Eg.sto l2 = some c2 := cutSto_sub hc2
     refine cutSto_some.2 ⟨hc2', .inr ?_⟩
     by_cases hL : PlantL c Eg j th a v w l2
@@ -874,7 +926,7 @@ theorem inclS_plantE
 
 /-- (Z-alt (a)) The bare environment of a program sits inside every environment of it. -/
 theorem inclS_bare (E : TEnv) : InclS ({ prog := E.prog } : TEnv) E := by
-  refine ⟨rfl, ?_, fun _ => Nat.zero_le _, ?_, ?_, fun _ => Nat.zero_le _⟩
+  refine ⟨rfl, ?_, fun _ => Nat.zero_le _, ?_, ?_, fun _ => Nat.zero_le _, DevSub.of_nDev rfl (fun _ _ h => by cases h) (Or.inl fun _ => rfl)⟩
   · intro _ _ _ h; cases h
   · intro _ _ h; cases h
   · intro _ _ h; cases h
@@ -1079,6 +1131,9 @@ theorem store_uaI {p : Prog} {g : G} {s : St} {ρ : Nat → Nat} {η : TEnv} {σ
       exact cell_uaI hi hE htv hp hc (sub_opaqueOK hsub
         (peek_opaqueOK htv (use_inv (ρ := ρ) (η := η) (σs := σs) (env := env) hu').1)) hea hcr hb hus
   | storePub hp _ hc _ hu' hsub _ _ =>
+      exact cell_uaI hi hE htv hp hc (sub_opaqueOK hsub
+        (peek_opaqueOK htv (use_inv (ρ := ρ) (η := η) (σs := σs) (env := env) hu').1)) hea hcr hb hus
+  | storeDev hp _ hc _ hu' hsub _ _ =>
       exact cell_uaI hi hE htv hp hc (sub_opaqueOK hsub
         (peek_opaqueOK htv (use_inv (ρ := ρ) (η := η) (σs := σs) (env := env) hu').1)) hea hcr hb hus
   -- a region cell's store (TermTyped `store_ua` pattern)
@@ -1303,7 +1358,7 @@ theorem fetch_swI {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
     (hm : MemInv g (CE η) (stOf mem pairs th))
     (hea : evalAt th.env a = some (t, [pw])) (hb : addrOf pw = some loc) : UnitsAtI η loc [.one] := by
   cases hop with
-  | fetchCell hp _ hc =>
+  | fetchCell hp _ hc | fetchFix hp _ hc =>
       rcases hc with hc | ⟨r, hc, -⟩
       · exact tgt_swI hi.2.1 hp (cell_cases hc) hea hb (by simp [cl, accs])
       · exact tgt_swI hi.2.1 hp (cell_cases hc) hea hb (by simp [cl, accs])
@@ -1485,15 +1540,16 @@ theorem promIniGen (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p] [
     rw [hpi.1]; exact hmm
   have hsc := fun c1 h1 h2 => (hrun X S0 hS_S0 c1 h1 h2).1
   have hwin := fun c1 h1 h2 => (hrun X S0 hS_S0 c1 h1 h2).2
-  obtain ⟨m', hm', c1, c2, th1, h1, h2, hc2, hth1, -, ht1, -, hsw⟩ :=
+  obtain ⟨m', hm', c1, c2, th1, h1, hc2, hth1, -, ht1, -, hfs⟩ :=
     certified_fulfilC X.cert (pwf_of_inv h0.toF.toInvAt) ht
   rw [hmt] at hm'
   cases hm'
-  have hc1 : Certified p k arch c1 j := certified_back (.thread h2 (.refl _)) hc2
+  have hc1 : Certified p k arch c1 j := certified_back (TermFul.FulStep.solo hfs) hc2
   obtain ⟨th1', E1, hth1', hx1, ⟨ρ, η, cx, rfl, hE, hT, htv, hi, -⟩, hmi1, -, -, hfb1, -, -, -, hIL1, hIH1, hPV1, hPO1, -, -⟩ :=
     solo_typedXFP (hPS := hPS) (hSub := hSub) (hSig := hSig) hP hsc (by first | exact TermViewInv.viewInv_prom (TermViewInv.viewInv_run hV0 X.run) X.hw | exact TermViewInv.viewInv_run hV0 X.run | exact TermViewInv.viewInv_thread (TermViewInv.viewInv_run hV0 X.run) X.hc') hwin h0 (TermMain.tidAt_cutP X.inv j S0) h1 hc1 (fun l => X.inv.rle l) (hbr X S0) (hbp X) (TermTyped.witP_run X.hth hm.2.2.1 (TermCert.winInv_prom (TermCert.winInv_refl X.hth)))
   rw [hth1] at hth1'
   cases hth1'
+  obtain ⟨h2, hsw⟩ := (TermTyped.FulStep.sw_of_typed hT.1 hi hfs)
   have hscope := hsc c1 h1 hc1 th1 hth1 (TermTyped.not_spawnT_of_steps hth1 h2) ρ η cx hE hT htv hi
   -- the global count at `m.loc.label` dominates the certificate's (`RunAgree.ini`)
   have hag := hagree X S0 c1 th1 (CE η) h1 hc1 hth1 hx1 hmi1 (by
@@ -1642,9 +1698,9 @@ theorem promWordGen (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p] 
   have hbi := hm2.2.2.2.2.2.2.2.2.2.1
   have hLc := hLc0
   have hV1 : ValOf (plantE (Cut Eg j S0) (stOf c.mem c.pairs th) (PlantL c Eg j th a v w)) S [w0] := by
-    refine ValOf_monoKL (G := PlantG (Cut Eg j S0) (PlantL c Eg j th a v w)) hnS hrS hus (by rw [h1]; rfl)
+    refine ValOf_monoKLD (hC := hbi.2.1.2.2) (G := PlantG (Cut Eg j S0) (PlantL c Eg j th a v w)) (hdv := DevLe.of_eq (by rw [Ext.devOf hx2]; rfl) (by rw [Ext.devLo hx2]; rfl) (by rw [Ext.nDev hx2]; rfl) (by rw [Ext.wal hx2]; rfl)) hnS hrS hus (by rw [h1]; rfl)
       hx2.2.2.1 hx2.2.2.2.1 (fun l c0 hG hc0 => ?_) (fun l hG => ?_) (fun l f hG hf => ?_) (fun l B hG hB => ?_)
-      hR.pay ?_ hv
+      hR.pay (DevFree.ext (devFree_cut X.inv.devFree j S0) hx2) ?_ hv
     · show (Cut Eg j S0).sto l = some c0
       rcases hG with ⟨c1, f, h1', -⟩ | hLa | ⟨B, hB⟩
       · rw [hx2.2.2.2.2.1 l c1 h1'] at hc0; rw [h1', hc0]
@@ -1684,7 +1740,11 @@ theorem promWordGen (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p] 
       have hfb2' : FrBound (Cut Eg j S0) (c.mem.size + 1) th.vs.vWr E2 := by
         have e : (promise c j a v w).mem.size = c.mem.size + 1 := by rw [hpi.1, Array.size_push]
         rw [e] at hfb2; exact hfb2
-      rcases FrBound_inspM hfb2' hJ (Nat.lt_of_le_of_lt hvm hpv) with ⟨c1, hc1⟩ | ⟨B, hB⟩
+      rcases FrBound_inspM hfb2' hJ (Nat.lt_of_le_of_lt hvm hpv) with hFB | hd
+      rotate_left
+      · exact .inr hd
+      refine .inl ?_
+      rcases hFB with ⟨c1, hc1⟩ | ⟨B, hB⟩
       · rcases hpf : (Cut Eg j S0).pfr a'.label with _ | f
         · -- an own private unplanted cell named by the new promise: a plant edge from `m.loc.label`
           have ho1 : c1.owner = some j := by
@@ -1792,7 +1852,7 @@ def RunAgreeT (p : Prog) (k : Promises.Knobs) (arch : Arch) (Sp : Cfg → Cfg �
     PfrG { gOf p k arch c i with pf := fun l => TermOwnG0Defs.PubAt th l } (CE η) E' →
     ∀ c1 th1 E1, Solo p k arch i c' c1 → Certified p k arch c1 i → c1.ths[i]? = some th1 → Ext E' E1 →
       MemInv (gOf p k arch c1 i) E1 (stOf c1.mem c1.pairs th1) → FrBound E' c'.mem.size r.2.2.vs.vWr E1 →
-      TermTyped.IniLoc (IniZTK Eg Tot HP i th) E' E1 →
+      TermTyped.IniLoc (fun l => IniZTK Eg Tot HP i th l ∨ DevArrT (gOf p k arch c i) th r E' l) E' E1 →
       TermTyped.IniHeld (TermTyped.WitP c'.mem r.2.2.promises) E' E1 th1.vs.vWr →
       TermK5O.PfrProvO p k arch i (TermTyped.WitP c'.mem r.2.2.promises) E' c' c1 E1 → RunAgree E' E' (fun _ => False) E1
 
@@ -1863,7 +1923,8 @@ theorem inclS_post
   have hF := Z.1
   have hCE : CE η = Cut Eg i S := Y.1
   refine ⟨hF.1.trans (by rw [hCE]; rfl), fun l c1 f hc hf => ?_, fun l => Nat.le_refl _, fun l f hf => hf,
-    fun l B hB => ?_, fun l => Nat.le_refl _⟩
+    fun l B hB => ?_, fun l => Nat.le_refl _, (DevLe.of_eq (by rw [EFootB.devOf hF, hCE]; rfl)
+      (by rw [EFootB.devLo hF, hCE]; rfl) (by rw [EFootB.nDev hF, hCE]; rfl) (by rw [EFootB.wal hF, hCE]; rfl)).sub⟩
   · have hsh : (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c').Shared l := ⟨f, hf⟩
     rw [PubE_sto hsh]
     by_cases hfr : FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc l
@@ -1894,10 +1955,12 @@ theorem post_own_of_nopfr
     rcases (cutSto_some.1 hc).2 with h | ⟨f, hf⟩
     · exact h
     · exfalso
-      rcases hF.2.2.2.2.2.1 l with e2 | ⟨h0, -⟩ | ⟨-, h0, -⟩
+      rcases hF.2.2.2.2.2.1 l with e2 | ⟨h0, -⟩ | ⟨-, h0, -⟩ | ⟨-, -, h0, -⟩
       · have h := e2.symm.trans hn
         rw [hCE] at h
         have : Eg.pfr l = none := h
+        rw [this] at hf; cases hf
+      · have : Eg.pfr l = none := by rw [hCE] at h0; exact h0
         rw [this] at hf; cases hf
       · have : Eg.pfr l = none := by rw [hCE] at h0; exact h0
         rw [this] at hf; cases hf
@@ -1950,7 +2013,7 @@ theorem pubCell_of {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {c
     rw [← hl', hcl] at this; cases this
   have hCl : (CE η).sto l = some cl := by
     rw [hCE]
-    rcases hF.2.2.2.2.2.1 l with e2 | ⟨-, -, -, -, -, ⟨cc, hcc, hoc⟩, -⟩ | ⟨hfr, -⟩
+    rcases hF.2.2.2.2.2.1 l with e2 | ⟨-, -, -, -, -, ⟨cc, hcc, hoc⟩, -⟩ | ⟨hfr, -⟩ | ⟨hfr, -⟩
     · exfalso
       have h := e2.symm.trans hf
       rw [hCE] at h
@@ -1958,6 +2021,7 @@ theorem pubCell_of {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {c
       rw [hn0] at this; cases this
     · rw [hCE] at hcc
       rw [cutSto_sub hcc] at hcl; cases hcl; exact hcc
+    · exact absurd hfr hnf
     · exact absurd hfr hnf
   have hcl' : E'.sto l = some cl := by
     rw [(hF.2.2.1 l).resolve_right (fun h => hnf h.1)]; exact hCl
@@ -1967,7 +2031,7 @@ theorem pubCell_of {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {c
 are initialised and typed in `PubE EgT`. -/
 theorem pubPromOK_of (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p] [TermA4.ProgCkWC p] [WrIniC] (hP : ProgT p) (hrunT : CertRunT p k arch Sp Init MintOK c0)
     (h0 : TermPlantF.PromViewLtR p k arch Sp c0) (hagree : RunAgreeT p k arch Sp Init MintOK c0) (hbp : BufInitPubT p k arch Sp Init MintOK c0)
-    (hbtr : BufInitPubTR p k arch Sp Init MintOK c0) (hbuf : BufInitIniT p k arch Sp Init MintOK c0)
+    (hbtr : BufInitPubTR p k arch Sp Init MintOK c0) (hbd : BufInitDevT p k arch Sp Init MintOK c0) (hbuf : BufInitIniT p k arch Sp Init MintOK c0)
     (hclos : PubClosT p k arch Sp Init MintOK c0) (hW2 : PubWordWF p k arch Sp Init MintOK c0) (hPS : PwSkel) (hSub : PwSubS) (hSig : PwSig) :
     PubPromOKF p k arch Sp Init MintOK c0 := by
   intro c c' Eg Tot HP HS cr db i th r S ρ η cx Rf Rs E' Tot' HP' HS' C F cr' db' δ crS X Y Z hPub hPfrP hS l f hn0 hf t m ht hm hl cl hcl
@@ -1981,7 +2045,7 @@ theorem pubPromOK_of (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p]
     rw [hCE]; exact fun l cl hl => X.inv.clo l cl (cutSto_sub hl)
   have hst : stOf c'.mem c'.pairs r.2.2 = stOf r.1 r.2.1 r.2.2 := by rw [X.e1, X.e2]
   have h0X := TermXFO.InvAtXFO_ofA (hTy := (TermNoHold.TCtxX.tyPost X hCE hF (TermMain.TOut.newTy Z)).1) (hRc := (TermNoHold.TCtxX.tyPost X hCE hF (TermMain.TOut.newTy Z)).2) (p := p) (k := k) (arch := arch) (Ea := Cut Eg i S) X.e3 hRE.thInvE (by rw [hg, hst]; exact hmE)
-    (StoClo_EFoot hF hSC0) (by rw [hg]; exact X.inv.bf) (by rw [hst]; exact hAP.1) (.inr hAP.2) (IniZTK Eg Tot HP i th) (TermTyped.WitP c'.mem r.2.2.promises)
+    (StoClo_EFoot hF hSC0) (by rw [hg]; exact X.inv.bf) (by rw [hst]; exact hAP.1) (.inr hAP.2) (fun l => IniZTK Eg Tot HP i th l ∨ DevArrT (gOf p k arch c i) th r E' l) (TermTyped.WitP c'.mem r.2.2.promises)
   have hrlE : ∀ l, E'.rini l ≤ E'.ini l := hF.2.2.2.2.2.2.2.2.2.2.1 (fun l => by rw [hCE]; exact X.inv.rle l)
   have hHrT := TermTyped.witP_run (p := p) (k := k) (arch := arch) X.e3
     (fun t ht => by rw [X.e1]; exact hmE.2.2.1 t ht) (TermCert.winInv_refl X.e3)
@@ -1998,16 +2062,17 @@ theorem pubPromOK_of (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p]
   have ZC := Z.toC Rf Rs (HP i + HS) (cr i) (db i)
   have hlt : t < c'.mem.size := TermPlant.lt_size_of_some hm
   have hI : InitR (PubE (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c')) cl l m.loc.offset := by
-    obtain ⟨m', hm'', c1, c2, th1, h1, h2, hc2, hth1, -, ht1, -, hsw⟩ :=
+    obtain ⟨m', hm'', c1, c2, th1, h1, hc2, hth1, -, ht1, -, hfs⟩ :=
       certified_fulfilC X.cert (pwf_of_inv h0X.toF.toInvAt) ht'
     rw [hm] at hm''
     cases hm''
-    have hc1 : Certified p k arch c1 i := certified_back (.thread h2 (.refl _)) hc2
+    have hc1 : Certified p k arch c1 i := certified_back (TermFul.FulStep.solo hfs) hc2
     obtain ⟨th1', E1, hth1', hx1, ⟨ρ1, η1, cx1, rfl, hE1, hT1, htv1, hi1, -⟩, hmi1, -, -, hfb1, -, -, -, hIL1, hIH1, hPO1, -, -⟩ :=
-      TermXFO.solo_typedXFO (hPS := hPS) (hSub := hSub) (hSig := hSig) hP hsc (by first | exact TermViewInv.viewInv_prom (TermViewInv.viewInv_run hV0 X.run) X.hw | exact TermViewInv.viewInv_run hV0 X.run | exact TermViewInv.viewInv_thread (TermViewInv.viewInv_run hV0 X.run) X.hc') hwin h0X (TermTyped.tidAt_mono hAP.2 (TermTyped.tidAt_thread X.hc' (TermMain.tidAt_cut X.inv i S))) h1 hc1 hrlE (hbtr X Y Z hPfrP)
-        (hbp X) hHrT
+      TermXFO.solo_typedXFO (hPS := hPS) (hSub := hSub) (hSig := hSig) hP hsc (by first | exact TermViewInv.viewInv_prom (TermViewInv.viewInv_run hV0 X.run) X.hw | exact TermViewInv.viewInv_run hV0 X.run | exact TermViewInv.viewInv_thread (TermViewInv.viewInv_run hV0 X.run) X.hc') hwin h0X (TermTyped.tidAt_mono hAP.2 (TermTyped.tidAt_thread X.hc' (TermMain.tidAt_cut X.inv i S))) h1 hc1 hrlE (hbtr X Y Z hPfrP hS)
+        (fun c1 h1 hc1 th1 hth1 l hb hz => hz.elim (hbp X c1 h1 hc1 th1 hth1 l hb) (hbd X Y Z hPfrP hS c1 h1 hc1 th1 hth1 l hb)) hHrT
     rw [hth1] at hth1'
     cases hth1'
+    obtain ⟨h2, hsw⟩ := (TermTyped.FulStep.sw_of_typed hT1.1 hi1 hfs)
     have hscope := hsc c1 h1 hc1 th1 hth1 (TermTyped.not_spawnT_of_steps hth1 h2) ρ1 η1 cx1 hE1 hT1 htv1 hi1
     have hag := hagree X Y Z hPfrP c1 th1 (CE η1) h1 hc1 hth1 hx1 hmi1 hfb1 hIL1 hIH1 hPO1
     have hgle : (CE η1).ini l ≤ (PubE (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c')).ini l :=
@@ -2027,7 +2092,7 @@ theorem pubPromOK_of (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p]
   · -- WordOK
     obtain ⟨-, c2, th2, E2, h2, hc2, hth2, hx2, -, hm2, hw2, hfb2, hIL2, hIH2, hPO2⟩ :=
       TermXFO.certified_promNotUndefXO (hPS := hPS) (hSub := hSub) (hSig := hSig) hP hsc (by first | exact TermViewInv.viewInv_prom (TermViewInv.viewInv_run hV0 X.run) X.hw | exact TermViewInv.viewInv_run hV0 X.run | exact TermViewInv.viewInv_thread (TermViewInv.viewInv_run hV0 X.run) X.hc') hwin h0X (TermTyped.tidAt_mono hAP.2 (TermTyped.tidAt_thread X.hc' (TermMain.tidAt_cut X.inv i S))) X.cert hrlE
-        (hbtr X Y Z hPfrP) ht' hm (hbp X) hHrT
+        (hbtr X Y Z hPfrP hS) ht' hm (fun c1 h1 hc1 th1 hth1 l hb hz => hz.elim (hbp X c1 h1 hc1 th1 hth1 l hb) (hbd X Y Z hPfrP hS c1 h1 hc1 th1 hth1 l hb)) hHrT
     obtain ⟨-, -, -, hnT, hrT⟩ := hmE.2.2.2.2.2.2.2.2.1.2.2.1 l cl f hcl' hf
     obtain ⟨b, S', ws, o', w0, hseg, ⟨hv, hshp⟩, hw0, hle, hbo⟩ := hw2 cl (by rw [hl]; exact hcl')
     obtain ⟨us, hus⟩ : ∃ us, accs S' = some us := by
@@ -2060,9 +2125,9 @@ theorem pubPromOK_of (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p]
       ⟨c'.mem.size - 1, (Nat.sub_add_cancel (Nat.lt_of_le_of_lt (Nat.zero_le _) hlt)).symm⟩
     have hfb2' : FrBound E' (n + 1) r.2.2.vs.vWr E2 := by rw [← hn]; exact hfb2
     have hV1 : ValOf E' S' [w0] := by
-      refine ValOf_monoKL (G := PlantG E' (fun _ => False)) hnS hrS hus (by rw [h1]; rfl)
+      refine ValOf_monoKLD (hC := hbi.2.1.2.2) (G := PlantG E' (fun _ => False)) (hdv := DevLe.of_eq hx2.devOf hx2.devLo hx2.nDev hx2.wal) hnS hrS hus (by rw [h1]; rfl)
         hx2.2.2.1 hx2.2.2.2.1 (fun l2 c0 hG hc0 => ?_) (fun l2 hG => ?_) (fun l2 f2 hG hf2 => ?_)
-        (fun l2 B hG hB => ?_) hR.pay ?_ hv
+        (fun l2 B hG hB => ?_) hR.pay (DevFree.ext Z.2.1.thInvE.devFree hx2) ?_ hv
       · rcases hG with ⟨c1, f1, h1', -⟩ | hF0 | ⟨B, hB⟩
         · rw [hx2.2.2.2.2.1 l2 c1 h1'] at hc0; rw [h1', hc0]
         · exact hF0.elim
@@ -2089,7 +2154,11 @@ theorem pubPromOK_of (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p]
         have hJ := noJunk_valOfL hv hnS hrS hus (by rw [h1]; rfl) w1 (List.mem_singleton_self _) a' g hv'
         have hvm : w1.view ≤ m.view := hle.2 a' g hv'
         have hmv : m.val = .loc a' g := by rw [← hv']; exact hle.1.symm
-        rcases FrBound_inspM hfb2' hJ (Nat.lt_of_le_of_lt hvm (Nat.lt_of_lt_of_le hpvl (Nat.le_of_lt_succ (show t < n + 1 by rw [← hn]; exact hlt)))) with ⟨c1, hc1⟩ | ⟨B, hB⟩
+        rcases FrBound_inspM hfb2' hJ (Nat.lt_of_le_of_lt hvm (Nat.lt_of_lt_of_le hpvl (Nat.le_of_lt_succ (show t < n + 1 by rw [← hn]; exact hlt)))) with hFB | hd
+        rotate_left
+        · exact .inr hd
+        refine .inl ?_
+        rcases hFB with ⟨c1, hc1⟩ | ⟨B, hB⟩
         · rcases hpf : E'.pfr a'.label with _ | f1
           · exfalso
             have ho1 := post_own_of_nopfr Y ZC hc1 hpf

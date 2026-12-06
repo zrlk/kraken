@@ -24,6 +24,8 @@ import Spike.Lib.X64HelloZStore
 import Spike.Lib.X64WakeEndOff
 import Spike.Lib.X64WakeLabMapped
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloRootDHF
 
 open CoreLang CoreTerm
@@ -38,7 +40,7 @@ open Spike.Lib.X64HelloWorkerDHF (PF ZF XF hsegFH DHF_zhr DHF_flag)
 section Inst
 
 variable {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.X64.Out} {Λ0 : Scc.Sem.Layout}
-  (hp : PlaceWX pcfg Λ0 o) (i : CoreTerm.Expr → String → Nat → Option Nat) (G0 : ιH hp i → Loc → Val → Prop)
+  (hp : PlaceWX pcfg Λ0 o) (i : CoreTerm.Expr → String → Nat → Option Nat) (G0 : ιH lbs hp i → Loc → Val → Prop)
   (hI : Spike.Lib.X64.HelloPh.XHFSeg.ImmsKid (LH hp i).Λ) {asm : Asm}
   (hpa : cellsOf asm = some o.prog) (hhp : cellsOf asm = some SccCode.helloCells) {μ : Marks}
   (hlab : ∀ l x, Scc.Sem.X64.codeLabel Spike.Lib.X64.HelloPh.lo SccCode.helloCells l = some x →
@@ -46,7 +48,7 @@ variable {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.X64.Out} {Λ0 : 
   (hμ : MarksL μ (_root_.Executable.labels (LH hp i).exe).label)
 
 set_option hygiene false in
-local notation "DF" => DH hp i G0 (PF hp i G0) (ZF hp i μ) (XF hp i μ) (hsegFH hp i G0 hI hpa hhp hlab hμ)
+local notation "DF" => DH lbs hp i G0 (PF lbs hp i G0) (ZF lbs hp i μ) (XF lbs hp i μ) (hsegFH hp i G0 hI hpa hhp hlab hμ)
 
 include hI hpa hhp hlab hμ
 
@@ -68,14 +70,14 @@ theorem DHF_hRW1 : ∀ w s c fs e, (DF).Wi w s c fs → isa.exec s = some e → 
 
 /-- **`pass` at the instance** (`helloPassT`): `PassH` from `DHF_zhr`'s pending `ZHR` (`passZ_ZHR`) and `c`'s word
 an untagged locative (`cwvH`). -/
-theorem DHF_pass : X64HelloW1.PassH (DF) Spike.Lib.X64.Flow.Worker.Hello.Pass.helloPassT :=
+theorem DHF_pass : X64HelloW1.PassH lbs (DF) Spike.Lib.X64.Flow.Worker.Hello.Pass.helloPassT :=
   X64HelloPassH.passH_of_pend (fun w => ⟨_, cwvH hp i w⟩)
     (fun w s c fs h => (DHF_zhr hp i G0 hI hpa hhp hlab hμ w s c fs h).2.2)
     fun _ => Spike.Lib.X64.Flow.Worker.Hello.Z.passZ_ZHR
 
 omit hI hpa hhp hlab hμ in
 /-- **`hZ` at the instance**: `ZStoreOk` at `ZF` (its first conjunct `ZHR`, `Z.zStoreOk_ZHR`). -/
-theorem DHF_hZ : X64HelloW1Store.ZStoreOk (LH hp i).exe (ZF hp i μ) :=
+theorem DHF_hZ : X64HelloW1Store.ZStoreOk (LH hp i).exe (ZF lbs hp i μ) :=
   fun w s c h => Spike.Lib.X64.Flow.Worker.Hello.Z.zStoreOk_ZHR w s c h.1
 
 /-- **`hmapW` at the instance**: no step of a worker's state touches a location `K0` leaves unmapped

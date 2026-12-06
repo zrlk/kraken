@@ -45,6 +45,8 @@ import Spike.Lib.X64HelloSpawnFailS
 import Spike.Lib.X64HelloWcWf
 import Spike.Lib.X64WakeRefBlk
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.RefBlkH
 
 open CoreLang CoreTerm
@@ -221,9 +223,9 @@ node's entry, kept by the block (`hk`), represented under `lbl` (`hsl`, `hcA`, `
 theorem placedSE_blkMSS {Λ : Scc.Sem.Layout} {lbl : Lbl} {l : WeakMem.AllocLabel} {ws : List TermRun.Word}
     {cP : Spike.Lib.Ctl} {sl : BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64} {cA me : BitVec 64}
     {exe : _root_.Executable} {endPc : Int64} {R : Region} {F : MachineData → Prop} {n : ND}
-    {blk : List (Directive × Nat)} (hsrc : SpawnSrcH l ws cP)
+    {blk : List (Directive × Nat)} (hsrc : SpawnSrcH lbs l ws cP)
     (hsl : SlRep lbl ws sl.1.toNat sl.2.1.toNat sl.2.2.1.toNat sl.2.2.2.toNat)
-    (hcA : lbl l = some cA.toNat) (hme : lbl (mainTidLbl 2) = some me.toNat)
+    (hcA : lbl l = some cA.toNat) (hme : lbl (mainTidLbl lbs) = some me.toNat)
     (o0 : R.Off (-8)) (o2 : R.Off (-24)) (o3 : R.Off (-32)) (o4 : R.Off (-48)) (o5 : R.Off (-40))
     (hJ : ∀ σ c, n.J σ c → c = cP ∧ MSS sl cA me σ)
     (hk : ([-8, -24, -32, -48, -40] : List Int).all (fun j => keepsSlot j n.o blk) = true) :
@@ -236,7 +238,7 @@ theorem placedSE_blkMSS {Λ : Scc.Sem.Layout} {lbl : Lbl} {l : WeakMem.AllocLabe
   refine ⟨Spike.Lib.X64.HelloPh.SpawnPl.placedSE_spawnAtH (.slot (R.addr (-8)).toNat)
     (.slot (R.addr (-24)).toNat) (.slot (R.addr (-32)).toNat) (.slot (R.addr (-48)).toNat)
     (.slot (R.addr (-40)).toNat) hsrc ?_ ?_ ?_ ?_ ?_, fun _ h => h⟩
-  · refine ⟨_, placeVal_slot_abs hA o0, by decide, sl.1.toNat, by simp [Scc.Sem.wordAddr, hl], ?_⟩
+  · refine ⟨_, placeVal_slot_abs hA o0, Scc.Sem.RefRep.intro (x := sl.1.toNat) (by decide) (by simp [Scc.Sem.wordAddr, hl]) ?_⟩
     rw [arun_slot_keep _ _ blk ⟨n.pc, n.o, σ⟩ k k0, h0]; rfl
   · refine ⟨_, placeVal_slot_abs hA o2, by decide, ?_⟩
     rw [arun_slot_keep _ _ blk ⟨n.pc, n.o, σ⟩ k k2, h2]; exact hw2
@@ -249,8 +251,8 @@ theorem placedSE_blkMSS {Λ : Scc.Sem.Layout} {lbl : Lbl} {l : WeakMem.AllocLabe
 theorem placedSE_nodeMSS {Λ : Scc.Sem.Layout} {lbl : Lbl} {l : WeakMem.AllocLabel} {ws : List TermRun.Word}
     {cP : Spike.Lib.Ctl} {sl : BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64} {cA me : BitVec 64}
     {exe : _root_.Executable} {endPc : Int64} {R : Region} {F : MachineData → Prop} {n : ND}
-    (hsrc : SpawnSrcH l ws cP) (hsl : SlRep lbl ws sl.1.toNat sl.2.1.toNat sl.2.2.1.toNat sl.2.2.2.toNat)
-    (hcA : lbl l = some cA.toNat) (hme : lbl (mainTidLbl 2) = some me.toNat)
+    (hsrc : SpawnSrcH lbs l ws cP) (hsl : SlRep lbl ws sl.1.toNat sl.2.1.toNat sl.2.2.1.toNat sl.2.2.2.toNat)
+    (hcA : lbl l = some cA.toNat) (hme : lbl (mainTidLbl lbs) = some me.toNat)
     (o0 : R.Off (-8)) (o2 : R.Off (-24)) (o3 : R.Off (-32)) (o4 : R.Off (-48)) (o5 : R.Off (-40))
     (hJ : ∀ σ c, n.J σ c → c = cP ∧ MSS sl cA me σ) :
     NodeW (fun s c => PlacedSE Λ lbl s c []) (fun _ _ => False) exe endPc R F n := by
@@ -260,7 +262,7 @@ theorem placedSE_nodeMSS {Λ : Scc.Sem.Layout} {lbl : Lbl} {l : WeakMem.AllocLab
   refine ⟨Spike.Lib.X64.HelloPh.SpawnPl.placedSE_spawnAtH (.slot (R.addr (-8)).toNat)
     (.slot (R.addr (-24)).toNat) (.slot (R.addr (-32)).toNat) (.slot (R.addr (-48)).toNat)
     (.slot (R.addr (-40)).toNat) hsrc ?_ ?_ ?_ ?_ ?_, fun _ h => h⟩
-  · refine ⟨_, placeVal_slot_abs hA o0, by decide, sl.1.toNat, by simp [Scc.Sem.wordAddr, hl], ?_⟩
+  · refine ⟨_, placeVal_slot_abs hA o0, Scc.Sem.RefRep.intro (x := sl.1.toNat) (by decide) (by simp [Scc.Sem.wordAddr, hl]) ?_⟩
     rw [h0]; rfl
   · exact ⟨_, placeVal_slot_abs hA o2, by decide, by rw [h2]; exact hw2⟩
   · exact ⟨_, placeVal_slot_abs hA o3, by decide, by rw [h3]; exact hw3⟩
@@ -305,7 +307,7 @@ theorem blk1H {R : Region} {F : MachineData → Prop} (hR : R.OK) {blo : Int} (h
       Abs R (arun L.lab blk ⟨nd.pc, nd.o, σ⟩).so m (arun L.lab blk ⟨nd.pc, nd.o, σ⟩).σ →
       s.st = (m, (arun L.lab blk ⟨nd.pc, nd.o, σ⟩).pc) → ownGH L a s = own2bH L a 0) :
     BlkW (fun s c => RootWX.W2H L a ar helloSrc Dt (ClH L) Ctx lbl lsize s c [] ∧
-        Spike.Lib.X64HelloH2Inv.X2H L (L.lab siteL) endX lbl' lsize' s c [])
+        Spike.Lib.X64HelloH2Inv.X2H lbs L (L.lab siteL) endX lbl' lsize' s c [])
       (Spike.Lib.X64ConsumerA.TakeCKS (L.lab siteL) (ClH L)) L.exe L.endPc R F nd blk := by
   have hsite := Spike.Lib.X64.HelloPh.siteH hp hlo hlab
   have hbP : blockAtB L.prog lb k blk = true := by rw [hp]; exact hb
@@ -344,9 +346,9 @@ set_option maxHeartbeats 1600000 in
 /-- **The refusal path's `testq` row inside `W2H ∧ X2H`**, no `TakeCKS` move. -/
 theorem ts1H {l : WeakMem.AllocLabel} {ws : List TermRun.Word} {R : Region} {m0 : MachineData} {cP : Spike.Lib.Ctl}
     {sl : BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64} {cA me : BitVec 64}
-    (hpre : RefO.PreH L lbl l ws R cP sl cA me) :
+    (hpre : RefO.PreH lbs L lbl l ws R cP sl cA me) :
     NodeW (fun s c => RootWX.W2H L a ar helloSrc Dt (ClH L) Ctx lbl lsize s c [] ∧
-        Spike.Lib.X64HelloH2Inv.X2H L (L.lab siteL) endX lbl' lsize' s c [])
+        Spike.Lib.X64HelloH2Inv.X2H lbs L (L.lab siteL) endX lbl' lsize' s c [])
       (Spike.Lib.X64ConsumerA.TakeCKS (L.lab siteL) (ClH L)) L.exe L.endPc R (DFrame R m0)
       (fNS L.lab cP sl cA me .ts) := by
   obtain ⟨hsrc, hsl, hcA, hme, hR, -, hRlo, hhi, -⟩ := hpre
@@ -452,8 +454,8 @@ set_option maxHeartbeats 1600000 in
 (the `jl` taken) and `.spawnfail5`'s (its run ending at `scc_rt_abort` with `.x27`'s return address); the source
 placed from `PreH`'s slice and slots (`placedSE_blkMSS`). -/
 theorem refBlkH {l : WeakMem.AllocLabel} {ws : List TermRun.Word} :
-    RefO.BlkH L lbl l ws (fun s c => RootWX.W2H L a ar helloSrc Dt (ClH L) Ctx lbl lsize s c [] ∧
-        Spike.Lib.X64HelloH2Inv.X2H L (L.lab siteL) endX lbl' lsize' s c [])
+    RefO.BlkH lbs L lbl l ws (fun s c => RootWX.W2H L a ar helloSrc Dt (ClH L) Ctx lbl lsize s c [] ∧
+        Spike.Lib.X64HelloH2Inv.X2H lbs L (L.lab siteL) endX lbl' lsize' s c [])
       (Spike.Lib.X64ConsumerA.TakeCKS (L.lab siteL) (ClH L)) := by
   intro R m0 cP sl cA me hpre
   obtain ⟨hsrc, hsl, hcA, hme, hR, -, hRlo, hhi, -⟩ := id hpre

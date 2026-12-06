@@ -27,6 +27,8 @@ import Spike.Lib.A64SiteOfPlaceW
 import Spike.Lib.FrameNew
 import Spike.Lib.A64WakeSpawnFail
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeSrcCtl
 
 open CoreLang CoreTerm
@@ -61,7 +63,7 @@ theorem frameRun_spawn {p : Prog} {c : Ctl} {q : Ctl × List TermRun.Frame}
 
 /-- **The source premise at `SpawnSrc`** (`hSctl`, `hrun`): not at a `ret`,
 and its runs well formed, vacuously: it runs nowhere. -/
-theorem spawnSrc_ctl {l : WeakMem.AllocLabel} {c : Ctl} (h : SpawnSrc l c) :
+theorem spawnSrc_ctl {l : WeakMem.AllocLabel} {c : Ctl} (h : SpawnSrc lbs l c) :
     (∀ a, c.term ≠ .ret a) ∧ RunWf wakeSrc c [] := by
   have ht := h.1
   refine ⟨fun a e => (by rw [ht] at e; simp [Spike.Lib.WakePreA.spawnTerm] at e), ⟨?_, ?_⟩⟩
@@ -121,16 +123,16 @@ theorem rep_at {lbl : Lbl} {s : State} {l : WeakMem.AllocLabel} {pl : Place (mac
     (h : ∃ v, placeVal (machine (kernel 1)) s pl = some v ∧ lbl l = some v) :
     WordPlaceRep (machine (kernel 1)) lbl s (.one pl) (TermRun.cst (.loc ⟨l, 0⟩ 0)).val := by
   obtain ⟨v, hv, hl⟩ := h
-  exact ⟨v, hv, by decide, v, by simp [Scc.Sem.wordAddr, hl], by simp⟩
+  exact ⟨v, hv, Scc.Sem.RefRep.intro (x := v) (by decide) (by simp [Scc.Sem.wordAddr, hl]) (by simp)⟩
 
 /-- **main's source at the spawn placed at any two places**: `c` at `pc`,
 `p` at `pc` and `pm`, given `lbl` puts `l` at `pc`'s word and main's id at
 `pm`'s (registers at the clone, `x9`/`x10`; main's frame slots on the
 refusal path, where the registers are reused). -/
 theorem placedSE_spawnAt {Λ : Scc.Sem.Layout} {lbl : Lbl} {s : State} {c : Ctl} {l : WeakMem.AllocLabel}
-    (pc pm : Place (machine (kernel 1)).I.RegId) (hsrc : SpawnSrc l c)
+    (pc pm : Place (machine (kernel 1)).I.RegId) (hsrc : SpawnSrc lbs l c)
     (h9 : ∃ v, placeVal (machine (kernel 1)) s pc = some v ∧ lbl l = some v)
-    (h10 : ∃ v, placeVal (machine (kernel 1)) s pm = some v ∧ lbl (mainTidLbl 2) = some v) :
+    (h10 : ∃ v, placeVal (machine (kernel 1)) s pm = some v ∧ lbl (mainTidLbl lbs) = some v) :
     PlacedSE Λ lbl s c [] := by
   obtain ⟨ht, -, hc, -, hpp⟩ := hsrc
   simp only [TermRun.evalAt] at hc hpp
@@ -167,8 +169,8 @@ theorem placedSE_spawnAt {Λ : Scc.Sem.Layout} {lbl : Lbl} {s : State} {c : Ctl}
 /-- **main's source at the spawn placed** at the registers: `c` at `x9`,
 `p` at `x9` and `x10`, given `lbl` puts `l` at `x9` and main's id at `x10`. -/
 theorem placedSE_spawn {Λ : Scc.Sem.Layout} {lbl : Lbl} {s : State} {c : Ctl} {l : WeakMem.AllocLabel}
-    (hsrc : SpawnSrc l c) (h9 : lbl l = some (regVal s (.x 9)).toNat)
-    (h10 : lbl (mainTidLbl 2) = some (regVal s (.x 10)).toNat) : PlacedSE Λ lbl s c [] :=
+    (hsrc : SpawnSrc lbs l c) (h9 : lbl l = some (regVal s (.x 9)).toNat)
+    (h10 : lbl (mainTidLbl lbs) = some (regVal s (.x 10)).toNat) : PlacedSE Λ lbl s c [] :=
   placedSE_spawnAt (.reg (.x 9)) (.reg (.x 10)) hsrc ⟨_, rfl, h9⟩ ⟨_, rfl, h10⟩
 
 /-- **A region cell as a `Place.slot`**: at a state whose machine data is
@@ -226,10 +228,10 @@ open Spike.Lib.A64.Flow.Worker.Wake.SpawnFail (MS) in
 the block, `lbl` putting `l` at `cA` and main's id at `mT`. -/
 theorem placedSE_blkMS {Λ : Scc.Sem.Layout} {lbl : Lbl} {l : WeakMem.AllocLabel} {cP : Ctl} {cA mT : BitVec 64}
     {exe : _root_.Executable} {endPc : Int64} {R : Spike.Lib.Region} {F : MachineData → Prop}
-    {n : Spike.Lib.A64.Flow.ND} {blk : List Directive} (hsrc : SpawnSrc l cP)
+    {n : Spike.Lib.A64.Flow.ND} {blk : List Directive} (hsrc : SpawnSrc lbs l cP)
     (h72 : R.Off (-72)) (h80 : R.Off (-80)) (hJ : ∀ σ c, n.J σ c → c = cP ∧ MS cA mT σ)
     (hk : keepsSlot (-72) n.o blk = true ∧ keepsSlot (-80) n.o blk = true)
-    (hlc : lbl l = some cA.toNat) (hlm : lbl (mainTidLbl 2) = some mT.toNat) :
+    (hlc : lbl l = some cA.toNat) (hlm : lbl (mainTidLbl lbs) = some mT.toNat) :
     Spike.Lib.A64.Flow.BlkW (fun s c => PlacedSE Λ lbl s c []) (fun _ _ => False) exe endPc R F n blk := by
   intro s σ c _ _ _ _ _ _ hj k _ m hA _
   obtain ⟨rfl, h1, h2⟩ := hJ σ c hj
@@ -269,12 +271,12 @@ open Spike.Lib.A64.Flow.Worker.Wake.SpawnFail (fE) in
 frame): at the call `fE`'s `σC` pins main's slots, which the callee keeps. -/
 theorem placedSE_stub {Λ : Scc.Sem.Layout} {lbl : Lbl} {l : WeakMem.AllocLabel} {cP c0 c : Ctl}
     {cA mT : BitVec 64} {lab : Label → Int64} {R : Spike.Lib.Region} {m0 m1 m' : MachineData}
-    {σC : Spike.Lib.A64.Flow.AS} {s : State} (hsrc : SpawnSrc l cP) (hR : R.OK) (hlo : R.lo ≤ -80)
+    {σC : Spike.Lib.A64.Flow.AS} {s : State} (hsrc : SpawnSrc lbs l cP) (hR : R.OK) (hlo : R.lo ≤ -80)
     (hhi : 0 ≤ R.hi) (hE : (fE Spike.Lib.A64.Flow.Worker.Wake.Child.pfxM lab cP cA mT).J σC c0)
     (hF : Spike.Lib.A64.Flow.DFrame R m0 m' ∧ Spike.Lib.A64.Flow.CKept R (-80) (-48) 0 m1 m' ∧
       Spike.Lib.A64.Flow.Abs R Spike.Lib.A64.Flow.Worker.Wake.Parent.oP m1 σC)
     (hD : Spike.Lib.A64.Flow.DFrame (R.callee (-80) (-48) 0) m' s.st.1) (hc : c = c0)
-    (hlc : lbl l = some cA.toNat) (hlm : lbl (mainTidLbl 2) = some mT.toNat) : PlacedSE Λ lbl s c [] := by
+    (hlc : lbl l = some cA.toNat) (hlm : lbl (mainTidLbl lbs) = some mT.toNat) : PlacedSE Λ lbl s c [] := by
   obtain ⟨hc0, -, -, h1, h2⟩ := hE
   have h72 : R.Off (-72) := ⟨by decide, by omega, by omega⟩
   have h80 : R.Off (-80) := ⟨by decide, by omega, by omega⟩
@@ -301,17 +303,17 @@ local notation "HE" => (Spike.Lib.A64.Flow.Worker.Wake.SpawnFail.fE Spike.Lib.A6
 
 /-- `placedSE_stub` at a block node of the callee (`BlkW`, the node's
 invariant pinning the source at `c0`). -/
-theorem placedSE_stubBlk {blk : List Directive} (hsrc : SpawnSrc l cP) (hR : R.OK) (hlo : R.lo ≤ -80)
+theorem placedSE_stubBlk {blk : List Directive} (hsrc : SpawnSrc lbs l cP) (hR : R.OK) (hlo : R.lo ≤ -80)
     (hhi : 0 ≤ R.hi) (hE : HE) (hc : ∀ σ c, n.J σ c → c = c0) (hlc : lbl l = some cA.toNat)
-    (hlm : lbl (mainTidLbl 2) = some mT.toNat) :
+    (hlm : lbl (mainTidLbl lbs) = some mT.toNat) :
     Spike.Lib.A64.Flow.BlkW (fun s c => PlacedSE Λ lbl s c []) (fun _ _ => False) exe endPc (R.callee (-80) (-48) 0)
       FC n blk :=
   fun _ σ c _ _ _ _ _ hF hj _ _ _ _ hD =>
     ⟨placedSE_stub hsrc hR hlo hhi hE hF hD (hc σ c hj) hlc hlm, fun _ h => h⟩
 
 /-- `placedSE_stub` at a node of the callee (`NodeW`). -/
-theorem placedSE_stubNode (hsrc : SpawnSrc l cP) (hR : R.OK) (hlo : R.lo ≤ -80) (hhi : 0 ≤ R.hi) (hE : HE)
-    (hc : ∀ σ c, n.J σ c → c = c0) (hlc : lbl l = some cA.toNat) (hlm : lbl (mainTidLbl 2) = some mT.toNat) :
+theorem placedSE_stubNode (hsrc : SpawnSrc lbs l cP) (hR : R.OK) (hlo : R.lo ≤ -80) (hhi : 0 ≤ R.hi) (hE : HE)
+    (hc : ∀ σ c, n.J σ c → c = c0) (hlc : lbl l = some cA.toNat) (hlm : lbl (mainTidLbl lbs) = some mT.toNat) :
     Spike.Lib.A64.Flow.NodeW (fun s c => PlacedSE Λ lbl s c []) (fun _ _ => False) exe endPc (R.callee (-80) (-48) 0)
       FC n :=
   fun _ c ⟨_, _, _, _, σ, _, hF, hj⟩ =>
@@ -322,8 +324,8 @@ end Stub
 /-- **Placed at the clone's `svc`** (`CloneInv`, the source at `SpawnSrc l`):
 `CloneInv`'s labels put `c`'s label at `x9` and main's id at `x10`. -/
 theorem placedSE_clone {L : RuntimeLayout} {endPc : Int64} {lbl : Lbl} {s : State} {c : Ctl}
-    {l : WeakMem.AllocLabel} (hci : Spike.Lib.A64.Flow.WakeWc.CloneInv L endPc lbl s c [])
-    (hsrc : SpawnSrc l c) : PlacedSE L.Λ lbl s c [] := by
+    {l : WeakMem.AllocLabel} (hci : Spike.Lib.A64.Flow.WakeWc.CloneInv lbs L endPc lbl s c [])
+    (hsrc : SpawnSrc lbs l c) : PlacedSE L.Λ lbl s c [] := by
   obtain ⟨-, J, t, l', -, -, -, hc', -, -, h9, h10⟩ := hci
   have e : l' = l := by
     have := hsrc.2.2.1; rw [hc'] at this; simpa [TermRun.cst, Promises.TVal.mk0] using this
@@ -334,8 +336,8 @@ theorem placedSE_clone {L : RuntimeLayout} {endPc : Int64} {lbl : Lbl} {s : Stat
 threads-abort path's entry): the return writes `x0` only, so `x9` and `x10`
 are as at the clone. -/
 theorem placedSE_ret {L : RuntimeLayout} {endPc : Int64} {lbl : Lbl} {s : State} {c : Ctl}
-    {l : WeakMem.AllocLabel} (hci : Spike.Lib.A64.Flow.WakeWc.CloneInv L endPc lbl s c [])
-    (hsrc : SpawnSrc l c) (r : Int) : PlacedSE L.Λ lbl (abi.ret s r) c [] := by
+    {l : WeakMem.AllocLabel} (hci : Spike.Lib.A64.Flow.WakeWc.CloneInv lbs L endPc lbl s c [])
+    (hsrc : SpawnSrc lbs l c) (r : Int) : PlacedSE L.Λ lbl (abi.ret s r) c [] := by
   obtain ⟨-, J, t, l', -, -, -, hc', -, -, h9, h10⟩ := hci
   have e : l' = l := by
     have := hsrc.2.2.1; rw [hc'] at this; simpa [TermRun.cst, Promises.TVal.mk0] using this

@@ -1,0 +1,3 @@
+Scc/Test/u/iface/Hdr.i:1:1: expected an item (def, live def, type, proto, scenario), found 'interface'
+1 | interface Hdr
+  | ^

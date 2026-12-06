@@ -51,6 +51,8 @@ import Spike.Lib.X64AbOffL
 import Spike.Lib.X64WakeGOf2
 import Spike.Lib.WakeG
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64WakeInst
 
 open CoreLang CoreTerm
@@ -187,13 +189,14 @@ def wakeM (ok : Gh → Prop) (lab : String → Int64) (μT : Marks)
   μ := μT
   off _ s c h := hoff s c (mainInv_W s c h).1.1
 
+variable (lbs) in
 /-- **wake's relation** at the instance (`R1`, the worker's side `D`, the
 marks `μT`, `KR`'s ranges and the store point `passT` given), over the ghost
 records satisfying `ok`. -/
 def wakeQI (ok : Gh → Prop) (arch : WeakMem.Arch) (R1 : Cfg → TermRun.Cfg → Prop) (μT : Marks)
     (M : X64WakeM0.MSide {g : Gh // ok g}) (D : X64WakeW1.WSide {g : Gh // ok g})
     (r0 r1 : {g : Gh // ok g} → Range) (passT : State → Prop) : WakeRel :=
-  X64WakeQ.wakeQ arch R1 {g : Gh // ok g} (wakeSR ·.1) (·.1.cT) (·.1.cS) (·.1.pT)
+  X64WakeQ.wakeQ lbs arch R1 {g : Gh // ok g} (wakeSR ·.1) (·.1.cT) (·.1.cS) (·.1.pT)
     (fun g => wakeP abi μT (wakeLocs hp i T W g.1)) (fun g => wakeG' hp i g.1) M D r0 r1 passT T W
 
 /-! ## The definitional fields -/
@@ -204,7 +207,7 @@ variable {ok : Gh → Prop} {lab : String → Int64} {μT : Marks}
   {r0 r1 : {g : Gh // ok g} → Range} {passT : State → Prop}
 
 local notation "MI" => wakeM hp i T W ok lab μT hoff
-local notation "QI" => wakeQI hp i T W ok arch R1 μT (wakeM hp i T W ok lab μT hoff) D r0 r1 passT
+local notation "QI" => wakeQI lbs hp i T W ok arch R1 μT (wakeM hp i T W ok lab μT hoff) D r0 r1 passT
 
 /-- `WCompat0.lbl0`. -/
 theorem lbl0_I : ∀ w, (MI).lbl w = ((QI).SR w).lbl := fun _ => rfl

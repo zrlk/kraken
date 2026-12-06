@@ -26,7 +26,7 @@ rest runs from `JrT`. The source's publication is taken as a stutter before `wc_
   (`hfen`, from `J4` into `J5`) is taken as a stutter before the last block's row, whose source invariant is
   `HelloRd.J4P J4 J4x` (the publication's targets in `J4x`, `hpubx`, each running locally into `J5`, `hlocx`);
   `hedge` is at `J5`, on `%rax`, `%rdx`, `%rcx`, `%rsi`, `%rbp`, `%rsp`. The segment is
-  a `SegWSP` (AArch64: a `SegWS`, the publication on the `dmb ishst` row).
+  a `SegWSP` (AArch64: a `SegWS`, the publication on the `dmb st` row).
 - `JrT` also pins `%rbp` at `R.addr (-8)`: the return restores `%rbp` from `.x15`'s `slot (-8)`, which `Jp`
   has at `R.addr (-8)` (`hsl`); `hello_rodata_post_runW`'s `hedge` sees `Jp`, so the return node's invariant is
   `retJH fr Jr` with that `%rbp` (`Jr` itself, the source's return, need not know it).

@@ -1,0 +1,23 @@
+CoreTerm.At : Type
+CoreTerm.Decl : Type
+CoreTerm.Decl.body : CoreTerm.Decl → CoreTerm.Expr
+CoreTerm.Decl.kind : CoreTerm.Decl → CoreTerm.DeclKind
+CoreTerm.Decl.name : CoreTerm.Decl → String
+CoreTerm.DeclKind : Type
+CoreTerm.Pos : Type
+CoreTerm.Prog : Type
+CoreTerm.Prs : Type
+CoreTerm.Tail : Type
+CoreTerm.argBad : CoreTerm.Prog → List String → List (String × Nat) → CoreTerm.Prs → String → CoreTerm.At → Option (String × Nat)
+  := fun p bs lits prs f a =>
+  match List.find? (fun x => x.name == f) p with
+  | some d =>
+    match d.kind with
+    | CoreTerm.DeclKind.restricted fuel stack ro (some B) =>
+      match CoreTerm.selfBound d d.body with
+      | CoreTerm.Tail.bounded q j => if CoreTerm.argLeN bs lits prs B q a = true then none else some (f, B)
+      | x => some (f, B)
+    | x => none
+  | none => none
+CoreTerm.argLeN : List String → List (String × Nat) → CoreTerm.Prs → Nat → CoreTerm.Pos → CoreTerm.At → Bool
+CoreTerm.selfBound : CoreTerm.Decl → CoreTerm.Expr → CoreTerm.Tail

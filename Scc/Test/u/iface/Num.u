@@ -1,0 +1,7 @@
+-- A module with an interface (Num.i): inc is exported, dbl is private.
+
+def inc(x : Int) : Int =
+  ret (x + 1)
+
+def dbl(x : Int) : Int =
+  ret (x + x)

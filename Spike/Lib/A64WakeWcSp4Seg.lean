@@ -8,7 +8,7 @@ two rows and the call:
               initCall                  (initCall_edge)
     thread_init                         -- the callee (`hti`, the instance's)
     .sp6:     sp6A                      (sp6A_edge)
-              dmb ish                   -- row: a fence, the source stuttering (dmb_ndW)
+              dmb sy                   -- row: a fence, the source stuttering (dmb_ndW)
               cloneArgs                 (cloneArgs_edge)
     .sp6+52:  svc #0                    -- the exit `wcNS`
 

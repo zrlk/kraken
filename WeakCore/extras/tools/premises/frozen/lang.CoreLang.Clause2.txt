@@ -1,0 +1,4 @@
+CoreLang.Clause2 : Type
+  | CoreLang.Clause2.mk : Nat → Nat → Nat → Nat → CoreLang.Rel2 → Bool → CoreLang.Clause2
+  fields #[s0, o0, s1, o1, rel, holds]
+CoreLang.Rel2 : Type

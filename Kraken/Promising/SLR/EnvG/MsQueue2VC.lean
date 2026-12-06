@@ -118,7 +118,7 @@ def Written (δ : Loc) (Dp : Val → Prop) (σ : State isa) : Prop :=
 
 /-- The enqueuer's own link message of `n`. -/
 def LinkS (P : Params2) (n : BitVec 64) (σ : State isa) : Prop :=
-  ∃ V' x' v' w', σ.snap.mem.get? V' = some ⟨x', v', w'⟩ ∧ BitVec.setWidth 64 v' = n ∧ TailLoc P σ.snap.mem V' x'
+  ∃ V' x' v' w', σ.snap.mem.get? V' = some ⟨x', v', w', Option.none⟩ ∧ BitVec.setWidth 64 v' = n ∧ TailLoc P σ.snap.mem V' x'
 
 /-- **A phase of the enqueuer.** -/
 structure Ph where
@@ -338,10 +338,10 @@ variable {P : Params2}
 
 /-- **`form2` of a message to `head`/`tail`**. -/
 theorem form2_ht (hL : QLocs2 P) {m : Memory} {l : Loc} {v : Val} {w : Nat} (R : Res) (hl : l = P.head ∨ l = P.tail)
-    (hh : l = P.head → HeadF P (m.append ⟨l, v, w⟩).1 (m.last + 1) v)
-    (ht : l = P.tail → SwingF P (m.append ⟨l, v, w⟩).1 (m.last + 1) v ∨
-      Prov P.toParams (m.append ⟨l, v, w⟩).1 (m.last + 1) v) :
-    (form2 P).P v (m.append ⟨l, v, w⟩).1 (m.last + 1) R := by
+    (hh : l = P.head → HeadF P (m.append ⟨l, v, w, Option.none⟩).1 (m.last + 1) v)
+    (ht : l = P.tail → SwingF P (m.append ⟨l, v, w, Option.none⟩).1 (m.last + 1) v ∨
+      Prov P.toParams (m.append ⟨l, v, w, Option.none⟩).1 (m.last + 1) v) :
+    (form2 P).P v (m.append ⟨l, v, w, Option.none⟩).1 (m.last + 1) R := by
   intro _
   refine ⟨l, w, Memory.get?_append_last _ _, fun hx => ?_, fun hx => .inl (hh hx), fun hx => (ht hx).imp_right .inl⟩
   rcases hl with rfl | rfl
@@ -477,7 +477,7 @@ theorem vc_e_link2 (hL : QLocs2 P) (hph : PhOk P ph) (σ : State isa) {y3 y4 : V
     rw [hW.rel_w hq, planE2_give]
     obtain ⟨rF, E⟩ := hanc.erase
     obtain ⟨ha, h1'⟩ := read_at_append hanc h1
-      ⟨⟨BitVec.setWidth 64 y3 + 8, 8⟩, BitVec.setWidth 128 ph.n, 0⟩
+      ⟨⟨BitVec.setWidth 64 y3 + 8, 8⟩, BitVec.setWidth 128 ph.n, 0, Option.none⟩
     have hTL : TailLoc P _ _ ⟨BitVec.setWidth 64 y3 + 8, 8⟩ := ⟨a, y3, ha, h1', rfl⟩
     intro _
     refine ⟨_, 0, Memory.get?_append_last _ _, fun hl => ⟨?_, hTL, tr, old, htr,
@@ -754,7 +754,7 @@ theorem vc_d_cas2 (hL : QLocs2 P) (hY : YOk P Y) (σ : State isa) {y3 y5 : Val} 
     rw [e, hW.rel_w hq]
     obtain ⟨rF, E⟩ := hanc.erase
     refine form2_ht hL _ (.inl rfl) (fun _ => ?_) fun hx => absurd hx hL.q1.head_tail
-    obtain ⟨hb, h2'⟩ := read_at_append hanc h2 ⟨P.head, BitVec.setWidth 128 (BitVec.setWidth 64 y5), 1⟩
+    obtain ⟨hb, h2'⟩ := read_at_append hanc h2 ⟨P.head, BitVec.setWidth 128 (BitVec.setWidth 64 y5), 1, Option.none⟩
     exact ⟨by simpa using hnz, tr, old, tr0, y5, htr, read?_mono (prefix_append _ _) hrd.val,
       noMsgIn_of_adj (hW.mono hanc.ghost) E hq hadj _, hb, by rw [ho]; exact h2', by simp⟩
   have hs' := envGCAdj_step_iff.mp hs
@@ -764,7 +764,7 @@ theorem vc_d_cas2 (hL : QLocs2 P) (hY : YOk P Y) (σ : State isa) {y3 y5 : Val} 
   · exact absurd heq (casOp64_none hon)
   obtain ⟨-, rfl⟩ := casOp64_some hon
   have hdq : Deq σ'.snap.mem P tw x :=
-    ⟨y3, y5, _, 1, hd.mono (rmw_snap_prefix hs'), Treiber.WriteSnap.get?_new hws, by simp⟩
+    ⟨y3, y5, _, 1, _, hd.mono (rmw_snap_prefix hs'), Treiber.WriteSnap.get?_new hws, by simp⟩
   have hV : σ.vs.vwOld < tw := Nat.lt_of_le_of_lt (Nat.le_max_right _ _) (hwb.rel (by decide))
   exact ⟨⟨tw, hdq, hvw (by decide)⟩, fun x0 ⟨V1, hd1, hv1⟩ =>
     ⟨V1, tw, Nat.lt_of_le_of_lt hv1 hV, hd1.mono (rmw_snap_prefix hs'), hdq⟩⟩

@@ -164,7 +164,7 @@ theorem NodeRel.store (h : NodeRel tid pl iv rF c t rv₀ g₀ cl₀ σ r g cx)
     rw [hev.prom] at hts; exact hpc ▸ List.mem_of_mem_erase hts
   by_cases hpd : tw ∈ g.pend
   · -- fulfilling the pending promise
-    obtain ⟨-, htp, hget⟩ : cx'.mem = cx.mem ∧ tw ∈ cx.prom ∧ cx.mem.get? tw = some ⟨l, v, tid⟩ := by
+    obtain ⟨-, htp, hget⟩ : cx'.mem = cx.mem ∧ tw ∈ cx.prom ∧ cx.mem.get? tw = some ⟨l, v, tid, none⟩ := by
       rcases hev.cases with h' | ⟨-, rfl⟩
       · exact h'
       · have h1 := h.erase.pend_le hpd; rw [← hmc] at h1; omega_t
@@ -204,7 +204,7 @@ theorem NodeRel.store (h : NodeRel tid pl iv rF c t rv₀ g₀ cl₀ σ r g cx)
       | true =>
         obtain ⟨-, himp, hgl, hob⟩ := hrel hrl
         have hnotown : tw ∉ cx.prom := fun htp => himp (hgr ▸ hown htp)
-        obtain ⟨hm', rfl⟩ : cx'.mem = (cx.mem.append ⟨l, v, tid⟩).1 ∧ tw = cx.mem.last + 1 := by
+        obtain ⟨hm', rfl⟩ : cx'.mem = (cx.mem.append ⟨l, v, tid, none⟩).1 ∧ tw = cx.mem.last + 1 := by
           rcases hev.cases with ⟨-, htp, -⟩ | h'
           · exact absurd htp hnotown
           · exact h'
@@ -336,7 +336,7 @@ theorem NodeRel.rmw (h : NodeRel tid pl iv rF c t rv₀ g₀ cl₀ σ r g cx)
     | true =>
       obtain ⟨-, himp, hgl, -, hob⟩ := hrel hrl
       have hnotown : tw ∉ cx₁.prom := fun htp => himp (hgr ▸ hown htp)
-      obtain ⟨hm', rfl⟩ : cx'.mem = (cx₁.mem.append ⟨l, new, tid⟩).1 ∧ tw = cx₁.mem.last + 1 := by
+      obtain ⟨hm', rfl⟩ : cx'.mem = (cx₁.mem.append ⟨l, new, tid, none⟩).1 ∧ tw = cx₁.mem.last + 1 := by
         rcases hev.cases with ⟨-, htp, -⟩ | h'
         · exact absurd htp hnotown
         · exact h'

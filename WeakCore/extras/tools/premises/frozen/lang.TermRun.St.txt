@@ -1,0 +1,6 @@
+TermRun.St : Type
+  | TermRun.St.mk : WeakMem.Memory → List WeakMem.Ts → WeakMem.VState → List WeakMem.Ts → Nat → Nat → TermRun.St
+  fields #[mem, pairs, vs, promises, nalloc, undefs]
+WeakMem.Memory : Type
+WeakMem.Ts : Type
+WeakMem.VState : Type

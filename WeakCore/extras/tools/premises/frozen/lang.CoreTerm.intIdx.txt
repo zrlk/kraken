@@ -1,0 +1,13 @@
+CoreLang.Idx : Type
+CoreLang.Ty : Type
+CoreTerm.At : Type
+CoreTerm.Cx : Type
+CoreTerm.Cx.peek : CoreTerm.Cx → CoreTerm.At → CoreTerm.M CoreLang.Ty
+CoreTerm.M : Type u_1 → Type u_1
+CoreTerm.intIdx : CoreTerm.Cx → CoreTerm.At → CoreTerm.M CoreLang.Idx
+  := fun cx a => do
+  let __do_lift ← cx.peek a
+  match CoreTerm.intOf __do_lift with
+    | some (some i) => pure i
+    | x => throw "expected an integer of known index"
+CoreTerm.intOf : CoreLang.Ty → Option (Option CoreLang.Idx)

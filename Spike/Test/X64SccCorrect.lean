@@ -21,6 +21,7 @@ example : SccCertificate.placeCfg = Scc.Cert.PlaceOK.Config.canonical := rfl
 /-- **`ret0`'s certificate gives the compiler theorem's premises.** -/
 example (B : Scc.Sem.Budget) (arch : WeakMem.Arch) :=
   x64_scc_correct (cfg := SccCertificate.config) (pcfg := SccCertificate.placeCfg) (B := B) (arch := arch)
+    (lbs := Scc.Sem.SrcSem.labelBase SccCertificate.prog_src)
     SccCertificate.prog_accepted
     SccCertificate.prog_placeOK
 
@@ -30,6 +31,7 @@ example (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
     (hpa : Scc.Cert.Link.X64.parsesTo ⟨SccCertificate.asm, SccCertificate.sizes, SccCertificate.labelOffs⟩
       SccCertificate.out.prog SccCertificate.out.secs = true) :=
   x64_scc_correct_text (cfg := SccCertificate.config) (pcfg := SccCertificate.placeCfg) (B := B) (arch := arch)
+    (lbs := Scc.Sem.SrcSem.labelBase SccCertificate.prog_src)
     SccCertificate.prog_accepted
     SccCertificate.prog_placeOK hpa
 
@@ -39,6 +41,7 @@ example (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
     (hpa : Scc.Cert.Link.X64.parsesTo ⟨SccCertificate.asm, SccCertificate.sizes, SccCertificate.labelOffs⟩
       SccCertificate.out.prog SccCertificate.out.secs = true) :=
   x64_scc_correctE_text (cfg := SccCertificate.config) (pcfg := SccCertificate.placeCfg) (B := B) (arch := arch)
+    (lbs := Scc.Sem.SrcSem.labelBase SccCertificate.prog_src)
     SccCertificate.prog_accepted
     SccCertificate.prog_placeOK hpa
 
@@ -49,7 +52,8 @@ example (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
     (hpa : Scc.Cert.Link.X64.parsesTo ⟨SccCertificate.asm, SccCertificate.sizes, SccCertificate.labelOffs⟩
       SccCertificate.out.prog SccCertificate.out.secs = true) :=
   x64_scc_correctE_text_closed (cfg := SccCertificate.config) (pcfg := SccCertificate.placeCfg) (B := B)
-    (arch := arch) SccCertificate.prog_accepted SccCertificate.prog_placeOK hpa
+    (arch := arch)
+    (lbs := Scc.Sem.SrcSem.labelBase SccCertificate.prog_src) SccCertificate.prog_accepted SccCertificate.prog_placeOK hpa
 
 /-- **`CorrectE` is not vacuous at `ret0`'s certificate**: the witness entry
 state (the 64 KiB stack at `2 ^ 32`, not Linux's) is admissible at the
@@ -67,7 +71,7 @@ example (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
     (hpa : Scc.Cert.Link.X64.parsesTo ⟨SccCertificate.asm, SccCertificate.sizes, SccCertificate.labelOffs⟩
       SccCertificate.out.prog SccCertificate.out.secs = true) :=
   show Scc.Sem.Correct (Scc.Sem.X64.target (Scc.Sem.X64.kernel 1) ⟨⟨2 ^ 32, 65536⟩⟩)
-      (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) SccCertificate.prog_src) _ B
+      (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch (Scc.Sem.SrcSem.labelBase SccCertificate.prog_src)) SccCertificate.prog_src) _ B
       ⟨SccCertificate.asm, SccCertificate.sizes, SccCertificate.labelOffs⟩ from
   x64_scc_correctE_text_closed (cfg := SccCertificate.config) (pcfg := SccCertificate.placeCfg) (B := B)
     (arch := arch) SccCertificate.prog_accepted SccCertificate.prog_placeOK hpa _

@@ -13,6 +13,8 @@ import Spike.Lib.WakeFinalCA
 import Spike.Lib.WakeMainHRD
 import Spike.Lib.PlaceWRt
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeFinalCAD
 
 open Kraken.Promising Kraken.Promising.AArch64 Scc.Sem Scc.Sem.A64 Scc.Sem.Kernel
@@ -43,21 +45,21 @@ theorem wake_obligations_RPD (hp : PlaceW pcfg Λ0 o)
     (hinit2 : (Spike.Lib.A64.PhRec.m0Of (RuntimeLayout.ofPlaceW hp i).Λ o.prog o.secs).initVal
       ⟨Spike.Lib.WakeGOf2.lim2A (RuntimeLayout.ofPlaceW hp i), 8⟩ = 0)
     (hwide : Scc.Cert.WideA64.ExeWide (RuntimeLayout.ofPlaceW hp i).exe)
-    (hpre : HPre hp i SccCertificate.asm E arch
+    (hpre : HPre Spike.Lib.WakeT1.wakeLbs hp i SccCertificate.asm E arch
       (fun d s => R1 d s ∧ VPriv (RuntimeLayout.ofPlaceW hp i).Λ E d)
       (WakeAssemblyR.μR hp i) (WakeAssemblyR.MR hp i hpa) r0 r1)
     (hpc : ∀ d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q,
-      SpawnPrem (QG hp i arch (fun d s => R1 d s ∧ VPriv (RuntimeLayout.ofPlaceW hp i).Λ E d)
+      SpawnPrem (QG Spike.Lib.WakeT1.wakeLbs hp i arch (fun d s => R1 d s ∧ VPriv (RuntimeLayout.ofPlaceW hp i).Λ E d)
         (WakeAssemblyR.μR hp i) (WakeAssemblyR.MR hp i hpa) r0 r1)
         (RuntimeLayout.ofPlaceW hp i).Λ SccCertificate.asm E 0 d s th stack tls r →
       (wakeS arch).Run s [] s' →
-      PreR hp i arch (fun d s => R1 d s ∧ VPriv (RuntimeLayout.ofPlaceW hp i).Λ E d)
+      PreR Spike.Lib.WakeT1.wakeLbs hp i arch (fun d s => R1 d s ∧ VPriv (RuntimeLayout.ofPlaceW hp i).Λ E d)
         (WakeAssemblyR.μR hp i) (WakeAssemblyR.MR hp i hpa) r0 r1 d th stack s s' w s0 s1 lbl lsize ts j own₀
         T S l pT w1 w2 ty1 r0' X q →
       ∃ c Rm F₂ cA x29 ra tp, MainSeg hp i th c Rm F₂ cA x29 ra tp ∧ lbl l = some cA.toNat ∧
         (RuntimeLayout.ofPlaceW hp i).stacksA.toNat + 4096 ≤ ((⟨Rm.base, -96, 16⟩ : Region).addr (-32)).toNat) :
     WakeObligations arch (RuntimeLayout.ofPlaceW hp i).Λ B SccCertificate.asm
-      (WakeAssemblyR.QR hp i hpa arch
+      (WakeAssemblyR.QR Spike.Lib.WakeT1.wakeLbs hp i hpa arch
         (fun d s => R1 d s ∧ VPriv (RuntimeLayout.ofPlaceW hp i).Λ E d) r0 r1)
       E (TiPre Ab Ac) := by
   have hw : ∀ prog, (textProgram SccCertificate.asm).toOption = some prog → Scc.Cert.WideA64.wideIn prog = true := by
@@ -88,17 +90,17 @@ theorem wake_finalCA_genD (hp : PlaceW pcfg Λ0 o)
     (O : ∀ E : Entry, E.Ok (RuntimeLayout.ofPlaceW hp i).Λ →
       Pre1T arch (RuntimeLayout.ofPlaceW hp i).Λ B SccCertificate.asm E (R1 E) Ab Ac)
     /- OPEN: the pre-spawn segment's end -/
-    (hpre : ∀ E : Entry, E.Ok (RuntimeLayout.ofPlaceW hp i).Λ → HPre hp i SccCertificate.asm E arch
+    (hpre : ∀ E : Entry, E.Ok (RuntimeLayout.ofPlaceW hp i).Λ → HPre Spike.Lib.WakeT1.wakeLbs hp i SccCertificate.asm E arch
       (fun d s => R1 E d s ∧ VPriv (RuntimeLayout.ofPlaceW hp i).Λ E d)
       (WakeAssemblyR.μR hp i) (WakeAssemblyR.MR hp i hpa) r0 r1)
     /- OPEN: main's segment end past the clone -/
     (hpc : ∀ E : Entry, E.Ok (RuntimeLayout.ofPlaceW hp i).Λ →
       ∀ d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q,
-      SpawnPrem (QG hp i arch (fun d s => R1 E d s ∧ VPriv (RuntimeLayout.ofPlaceW hp i).Λ E d)
+      SpawnPrem (QG Spike.Lib.WakeT1.wakeLbs hp i arch (fun d s => R1 E d s ∧ VPriv (RuntimeLayout.ofPlaceW hp i).Λ E d)
         (WakeAssemblyR.μR hp i) (WakeAssemblyR.MR hp i hpa) r0 r1)
         (RuntimeLayout.ofPlaceW hp i).Λ SccCertificate.asm E 0 d s th stack tls r →
       (wakeS arch).Run s [] s' →
-      PreR hp i arch (fun d s => R1 E d s ∧ VPriv (RuntimeLayout.ofPlaceW hp i).Λ E d)
+      PreR Spike.Lib.WakeT1.wakeLbs hp i arch (fun d s => R1 E d s ∧ VPriv (RuntimeLayout.ofPlaceW hp i).Λ E d)
         (WakeAssemblyR.μR hp i) (WakeAssemblyR.MR hp i hpa) r0 r1 d th stack s s' w s0 s1 lbl lsize ts j own₀
         T S l pT w1 w2 ty1 r0' X q →
       ∃ c Rm F₂ cA x29 ra tp, MainSeg hp i th c Rm F₂ cA x29 ra tp ∧ lbl l = some cA.toNat ∧

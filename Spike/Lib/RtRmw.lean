@@ -75,7 +75,7 @@ theorem inv1_rtRmw (h : Inv1 Λ lbl lsize ts t tm sm) {k : Kraken.RmwKind} {noRe
     (hout : ¬ ∃ l b, lbl l = some b ∧ (lrange lsize l b).contains (wordLoc a).addr.toNat)
     (hstep : stepOne A t tid tm = some outs) (ho : .ok o ∈ outs) :
     ∃ old, o.thread.st = g old ∧ (∃ tr, tm.read? (wordLoc a) tr = some old) ∧
-      (o.mem = tm ∨ ∃ new, op old = some new ∧ o.mem = (tm.append ⟨wordLoc a, new, tid⟩).1) ∧
+      (o.mem = tm ∨ ∃ new, op old = some new ∧ o.mem = (tm.append ⟨wordLoc a, new, tid, none⟩).1) ∧
       Inv1 Λ lbl lsize ts o.thread o.mem sm := by
   obtain ⟨old, tr, hst, -, hr, hc⟩ :=
     stepOne_rmw_cases A hex hstep ho h.coh fun p hp => (h.mem.tq_le p hp).2

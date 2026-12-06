@@ -1,0 +1,8 @@
+CoreLang.Idx : Type
+CoreLang.Idx.mentions : Nat → CoreLang.Idx → Bool
+CoreLang.Mode : Type
+CoreLang.Mode.mentions : Nat → CoreLang.Mode → Bool
+  := fun k x =>
+  match x with
+  | CoreLang.Mode.rgn r => CoreLang.Idx.mentions k r
+  | x => false

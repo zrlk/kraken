@@ -166,6 +166,14 @@ def _root_.Kraken.Promising.EvTree.EraseWP (A : Arch) (tid : Nat) (iv : InstrVie
         ∃ r' g', ErAt rF T c t tid r' g' cx' ∧ EvTree.EraseWP A tid iv rF T c t Post (ret true) r' g' cx') ∧
       (xcl = true → EvTree.EraseWP A tid iv rF T c t Post (ret false) r g (xclFailCtx cx l))
   | .fence k ret, r, g, cx => EvTree.EraseWP A tid iv rF T c t Post (ret ()) r g (fenceStep cx k)
+  | .devRead k pr dl vals ret, r, g, cx =>
+      ∀ x ∈ devSuccs A tid iv cx (.rd k) pr dl vals,
+        ErAt rF T c t tid r g cx → cx.Inv tid →
+        ∃ r' g', ErAt rF T c t tid r' g' x.2 ∧ EvTree.EraseWP A tid iv rF T c t Post (ret x.1) r' g' x.2
+  | .devWrite k pr dl wv ret, r, g, cx =>
+      ∀ x ∈ devSuccs A tid iv cx (.wr k) pr dl [wv],
+        ErAt rF T c t tid r g cx → cx.Inv tid →
+        ∃ r' g', ErAt rF T c t tid r' g' x.2 ∧ EvTree.EraseWP A tid iv rF T c t Post (ret ()) r' g' x.2
   | .rmw k noRet l op ret, r, g, cx =>
       ∀ x ∈ readSuccs A iv (fenceOptCtx A cx) (if noRet then .plain else (A.rmwKind k).loadKind) false l noRet,
         (op x.2.1 = none → EvTree.EraseWP A tid iv rF T c t Post (ret x.2.1) r g (fenceOptCtx A x.2.2)) ∧
@@ -231,6 +239,18 @@ theorem runTree_eraseWP {σ : Type} (Post : σ → Res → Ghost → Ctx → Pro
     · rw [List.mem_ite_nil_right] at h
       have hi' : (xclFailCtx cx l).Inv tid := (hi.of_views (c' := xclFailCtx cx l) rfl rfl rfl).1
       exact ih false r g _ s cx' h.2 (E.congr rfl rfl) hi' (hw.2 h.1)
+  | devRead k pr dl vals ret ih =>
+    intro r g cx s cx' h E hi hw
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨x, hx, h⟩ := h
+    obtain ⟨r', g', E', hw'⟩ := hw x hx E hi
+    exact ih x.1 r' g' x.2 s cx' h E' (devSuccs_inv A tid iv hx hi).1 hw'
+  | devWrite k pr dl wv ret ih =>
+    intro r g cx s cx' h E hi hw
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨x, hx, h⟩ := h
+    obtain ⟨r', g', E', hw'⟩ := hw x hx E hi
+    exact ih () r' g' x.2 s cx' h E' (devSuccs_inv A tid iv hx hi).1 hw'
   | fence k ret ih =>
     intro r g cx s cx' h E hi hw
     simp only [runTree] at h

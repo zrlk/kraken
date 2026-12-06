@@ -17,6 +17,7 @@ CoreTerm.FOp1 : Type
 CoreTerm.Fence : Type
 CoreTerm.FetchOp : Type
 CoreTerm.Op : Type
+CoreTerm.Trusted : Type
 CoreTerm.instDecidableEqAt : DecidableEq CoreTerm.At
 TermLiveC.TokPathCall : String → String → String → CoreTerm.Expr → Bool
   eq_def ∀ (f mv tk : String) (x : CoreTerm.Expr),
@@ -80,6 +81,7 @@ TermScope.opAts : CoreTerm.Op → List CoreTerm.At
   | CoreTerm.Op.sub a b => [a, b]
   | CoreTerm.Op.new a T => [a]
   | CoreTerm.Op.null μ target => []
+  | CoreTerm.Op.devNew hd len τ => hd :: len.toList
   | CoreTerm.Op.fold a target => [a]
   | CoreTerm.Op.publish a => [a]
   | CoreTerm.Op.intoRgn r a => [a]
@@ -95,8 +97,7 @@ TermScope.opAts : CoreTerm.Op → List CoreTerm.At
   | CoreTerm.Op.packT a σ target => [a]
   | CoreTerm.Op.validate y => [CoreTerm.At.var y]
   | CoreTerm.Op.call f is a ts => [a]
-  | CoreTerm.Op.spawn f a T ts => [a]
-  | CoreTerm.Op.spawnI f is a T ts => [a]
+  | CoreTerm.Op.tcall t f is a T ts => [a]
   | CoreTerm.Op.ext n a => [a]
   | CoreTerm.Op.borrow s t => [t]
   | CoreTerm.Op.endBorrow t => [t]

@@ -152,4 +152,10 @@ def loweredOk (p : CoreTerm.Prog) : Option Bool :=
    | .ok c => loweredOk c.prog == some true
    | .error _ => false)
 
+
+/-- `iflt` (the unsigned comparison form) is outside `Accepted1`: `body1` refuses it, even with
+every operand in scope and both branches accepted. -/
+example : body1 [] ["a", "b"] (.iflt (.var "a") (.var "b") "x" (.ret (.var "x")) (.ret (.lit 0))) = false := by
+  decide
+
 end Scc.Test.Spec1

@@ -5,7 +5,7 @@ clone's arguments, main's source is placed (`PlacedSE`) under the labels
 `upd (L0T Λ) l b` (`l` at `b`, main's id at `tcb0 Λ`), its words in main's
 frame slots `-72` (the box's cell) and `-80` (main's `ThreadId`).
 
-- `lbl_l`, `lbl_me`: the labels at `l` and at main's id (`l ≠ mainTidLbl 2`).
+- `lbl_l`, `lbl_me`: the labels at `l` and at main's id (`l ≠ mainTidLbl lbs`).
 - `keeps_main`: `wc_main`'s blocks past the box keep slots `-72`, `-80`.
 - `blkW_slots`, `nodeW_slots`: the generic block/node instance from a node
   invariant pinning `SpawnSrc l` and the two slots' labels.
@@ -25,6 +25,8 @@ No absolute address appears in this file.
 import Spike.Lib.A64WakeHMid
 import Spike.Lib.A64WakeSrcCtl
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.WakePh.PlacedLy
 
 open CoreLang CoreTerm
@@ -41,19 +43,20 @@ open Spike.Lib.WakeLoadT (L0T tcb0)
 open Spike.Lib.WakeHMid (BoxPure QB SB)
 open Spike.Lib.WakeSrcCtl (keepsSlot arun_slot_keep placeVal_slot_abs placedSE_spawnAt placedSE_of_tbl rep_at)
 
+variable (lbs) in
 /-- The labels past the box: `l` at `b` over the start's (`L0T`). -/
-abbrev lblL (Λ : Scc.Sem.Layout) (l : WeakMem.AllocLabel) (b : Nat) : Lbl := A64ConsumerA.upd (L0T Λ) l b
+abbrev lblL (Λ : Scc.Sem.Layout) (l : WeakMem.AllocLabel) (b : Nat) : Lbl := A64ConsumerA.upd (L0T lbs Λ) l b
 
-theorem lbl_l (Λ : Scc.Sem.Layout) (l : WeakMem.AllocLabel) (b : Nat) : lblL Λ l b l = some b := by
+theorem lbl_l (Λ : Scc.Sem.Layout) (l : WeakMem.AllocLabel) (b : Nat) : lblL lbs Λ l b l = some b := by
   simp [A64ConsumerA.upd]
 
-theorem lbl_me {Λ : Scc.Sem.Layout} {l : WeakMem.AllocLabel} (b : Nat) (hl : l ≠ mainTidLbl 2) :
-    lblL Λ l b (mainTidLbl 2) = some (tcb0 Λ) := by
+theorem lbl_me {Λ : Scc.Sem.Layout} {l : WeakMem.AllocLabel} (b : Nat) (hl : l ≠ mainTidLbl lbs) :
+    lblL lbs Λ l b (mainTidLbl lbs) = some (tcb0 Λ) := by
   simp [A64ConsumerA.upd, Ne.symm hl, L0T]
 
 /-- A label fresh at the start (`h1`'s `hl`) is not main's id. -/
-theorem ne_of_fresh {Λ : Scc.Sem.Layout} {l : WeakMem.AllocLabel} (hl : L0T Λ l = none) : l ≠ mainTidLbl 2 := by
-  rintro rfl; simp [L0T, A64ConsumerA.upd] at hl
+theorem ne_of_fresh {Λ : Scc.Sem.Layout} {l : WeakMem.AllocLabel} (hl : L0T lbs Λ l = none) : l ≠ mainTidLbl lbs := by
+  intro hlT0; rw [hlT0] at hl; simp [L0T, A64ConsumerA.upd] at hl
 
 /-- **`BoxPure`'s facts this file takes**: main's slots in `R`, `J0`'s `x0`
 main's id. -/
@@ -76,8 +79,8 @@ variable {Λ : Scc.Sem.Layout} {lbl : Lbl} {l : WeakMem.AllocLabel} {exe : _root
 set_option hygiene false in
 /-- A node invariant pinning the source at `SpawnSrc l` and main's slots'
 labels. -/
-local notation "HS" => ∀ σ c, n.J σ c → SpawnSrc l c ∧ lbl l = some (σ.slot (-72)).toNat ∧
-  lbl (mainTidLbl 2) = some (σ.slot (-80)).toNat
+local notation "HS" => ∀ σ c, n.J σ c → SpawnSrc lbs l c ∧ lbl l = some (σ.slot (-72)).toNat ∧
+  lbl (mainTidLbl lbs) = some (σ.slot (-80)).toNat
 
 /-- **Placed on a block keeping main's slots**. -/
 theorem blkW_slots {blk : List Directive} (h72 : R.Off (-72)) (h80 : R.Off (-80)) (hJ : HS)
@@ -85,7 +88,7 @@ theorem blkW_slots {blk : List Directive} (h72 : R.Off (-72)) (h80 : R.Off (-80)
     BlkW (fun s c => PlacedSE Λ lbl s c []) (fun _ _ => False) exe endPc R F n blk := by
   intro s σ c _ _ _ _ _ _ hj k _ m hA _
   obtain ⟨hsrc, h1, h2⟩ := hJ σ c hj
-  refine ⟨placedSE_spawnAt (.slot (R.addr (-72)).toNat) (.slot (R.addr (-80)).toNat) hsrc
+  refine ⟨placedSE_spawnAt (lbs := lbs) (.slot (R.addr (-72)).toNat) (.slot (R.addr (-80)).toNat) hsrc
     ⟨_, placeVal_slot_abs hA h72, ?_⟩ ⟨_, placeVal_slot_abs hA h80, ?_⟩, fun _ h => h⟩
   · rw [arun_slot_keep _ _ blk ⟨n.pc, n.o, σ⟩ k hk.1]; exact h1
   · rw [arun_slot_keep _ _ blk ⟨n.pc, n.o, σ⟩ k hk.2]; exact h2
@@ -95,12 +98,12 @@ theorem nodeW_slots (h72 : R.Off (-72)) (h80 : R.Off (-80)) (hJ : HS) :
     NodeW (fun s c => PlacedSE Λ lbl s c []) (fun _ _ => False) exe endPc R F n := by
   rintro s c ⟨-, -, -, -, σ, hA, -, hj⟩
   obtain ⟨hsrc, h1, h2⟩ := hJ σ c hj
-  exact ⟨placedSE_spawnAt _ _ hsrc ⟨_, placeVal_slot_abs hA h72, h1⟩ ⟨_, placeVal_slot_abs hA h80, h2⟩,
+  exact ⟨placedSE_spawnAt (lbs := lbs) _ _ hsrc ⟨_, placeVal_slot_abs hA h72, h1⟩ ⟨_, placeVal_slot_abs hA h80, h2⟩,
     fun _ h => h⟩
 
 /-- `HS` from the frame's words `FrW cA m fr` at the source `c0`. -/
 theorem hs_of_frW {c0 : Ctl} {cA m : BitVec 64} {fr : BitVec 64 × BitVec 64}
-    (hmid : SpawnSrc l c0 ∧ lbl l = some cA.toNat ∧ lbl (mainTidLbl 2) = some m.toNat)
+    (hmid : SpawnSrc lbs l c0 ∧ lbl l = some cA.toNat ∧ lbl (mainTidLbl lbs) = some m.toNat)
     (hJF : ∀ σ c, n.J σ c → c = c0 ∧ FrW cA m fr σ) : HS := by
   intro σ c hj
   obtain ⟨rfl, h1, h2, -, -⟩ := hJF σ c hj
@@ -113,9 +116,9 @@ end Gen
 theorem placedSE_boxAt {Λ : Scc.Sem.Layout} {lbl : Lbl} {s : State} {c : Ctl} {l : WeakMem.AllocLabel}
     (po pm : Place (machine (kernel 1)).I.RegId) (ht : c.term = boxTerm)
     (ho : TermRun.evalAt c.env (.var "o") = some (.ptr .own .int, [TermRun.cst (.loc ⟨l, 0⟩ 0)]))
-    (hme : TermRun.evalAt c.env (.var "me") = some (.tid, [TermRun.cst (.loc ⟨mainTidLbl 2, 0⟩ 0)]))
+    (hme : TermRun.evalAt c.env (.var "me") = some (.tid, [TermRun.cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)]))
     (h9 : ∃ v, placeVal (machine (kernel 1)) s po = some v ∧ lbl l = some v)
-    (h10 : ∃ v, placeVal (machine (kernel 1)) s pm = some v ∧ lbl (mainTidLbl 2) = some v) :
+    (h10 : ∃ v, placeVal (machine (kernel 1)) s pm = some v ∧ lbl (mainTidLbl lbs) = some v) :
     PlacedSE Λ lbl s c [] := by
   simp only [TermRun.evalAt] at ho hme
   refine placedSE_of_tbl [("o", [.one po]), ("me", [.one pm])] ?_ ?_ ?_
@@ -148,38 +151,38 @@ section Ly
 
 variable {Λ : Scc.Sem.Layout} {l : WeakMem.AllocLabel} {b : Nat} {exe : _root_.Executable} {endPc : Int64}
   {R : Region} {F : MachineData → Prop} {ms : MemSide isaLSE2} {lab : Label → Int64} {J0 : Flow.AS → Ctl → Prop}
-  (hlo : R.lo ≤ -80) (hhi : 0 ≤ R.hi) (hl : l ≠ mainTidLbl 2)
+  (hlo : R.lo ≤ -80) (hhi : 0 ≤ R.hi) (hl : l ≠ mainTidLbl lbs)
   (hJ0 : ∀ σe c, J0 σe c → σe.regs.X0.toNat = tcb0 Λ)
 include hlo hhi hl hJ0
 
 /-- **Placed at the fence** (`rNQ`'s, the box's facts `QB l b`): `o` at slot
 `-72` (`bX`'s cell `b`), `me` at slot `-80` (`wcJ`'s saved `x0`). -/
-theorem f_placed : NodeW (fun s c => PlacedSE Λ (lblL Λ l b) s c []) (fun _ _ => False) exe endPc R F
-    (rNQ ms lab J0 (SB l b) (QB l b) .f) := by
+theorem f_placed : NodeW (fun s c => PlacedSE Λ (lblL lbs Λ l b) s c []) (fun _ _ => False) exe endPc R F
+    (rNQ ms lab J0 (SB lbs l b) (QB lbs l b) .f) := by
   rintro s c ⟨-, -, -, -, σ, hA, -, l', A, ⟨q, ⟨σe, hj, -, -, h80⟩, h72, -⟩, e1, e2, ht, -, ho, hme⟩
   subst e1
-  refine ⟨placedSE_boxAt (.slot (R.addr (-72)).toNat) (.slot (R.addr (-80)).toNat) ht ho hme
+  refine ⟨placedSE_boxAt (lbs := lbs) (.slot (R.addr (-72)).toNat) (.slot (R.addr (-80)).toNat) ht ho hme
     ⟨_, placeVal_slot_abs hA ⟨by decide, by omega, by omega⟩, ?_⟩
     ⟨_, placeVal_slot_abs hA ⟨by decide, by omega, by omega⟩, ?_⟩, fun _ h => h⟩
-  · rw [lbl_l]; exact congrArg some (by omega)
-  · rw [lbl_me _ hl, h80]; exact congrArg some (hJ0 σe _ hj).symm
+  · rw [lbl_l (lbs := lbs)]; exact congrArg some (by omega)
+  · rw [lbl_me (lbs := lbs) _ hl, h80]; exact congrArg some (hJ0 σe _ hj).symm
 
 /-- **Placed on the reserve's call block** (`rN`'s `.bl` at `SB l b`). -/
-theorem bl_placed : BlkW (fun s c => PlacedSE Λ (lblL Λ l b) s c []) (fun _ _ => False) exe endPc R F
-    (rN ms lab J0 (SB l b) .bl) resB :=
-  blkW_slots (l := l) ⟨by decide, by omega, by omega⟩ ⟨by decide, by omega, by omega⟩
+theorem bl_placed : BlkW (fun s c => PlacedSE Λ (lblL lbs Λ l b) s c []) (fun _ _ => False) exe endPc R F
+    (rN ms lab J0 (SB lbs l b) .bl) resB :=
+  blkW_slots (lbs := lbs) (l := l) ⟨by decide, by omega, by omega⟩ ⟨by decide, by omega, by omega⟩
     (by
       rintro σ c ⟨l', A, ⟨e1, e2, hs⟩, q, ⟨σe, hj, -, -, h80⟩, h72⟩
       subst e1
-      exact ⟨hs, by rw [lbl_l]; exact congrArg some (by omega), by rw [lbl_me _ hl, h80]; exact congrArg some (hJ0 σe _ hj).symm⟩)
+      exact ⟨hs, by rw [lbl_l (lbs := lbs)]; exact congrArg some (by omega), by rw [lbl_me (lbs := lbs) _ hl, h80]; exact congrArg some (hJ0 σe _ hj).symm⟩)
     (keeps_main resB (by simp))
 
 /-- **Placed from `.sp3` to the clone's arguments** at a ghost with the
 strengthened guard (`MidG (SB l b) c0 cA`, `FrMG J0 fr m`): `WcMainW`'s
 `sp3`, `n4`, `n4s`, `n5`, `nI`, `n6`, `n6f`, `n6a` (any `F`, so `F₂`'s too). -/
 theorem mid_placed {c0 : Ctl} {t cA m : BitVec 64} {fr : BitVec 64 × BitVec 64}
-    (hG : MidG (SB l b) c0 cA) (hM : FrMG J0 fr m) :
-    let W := fun s c => PlacedSE Λ (lblL Λ l b) s c []
+    (hG : MidG (SB lbs l b) c0 cA) (hM : FrMG J0 fr m) :
+    let W := fun s c => PlacedSE Λ (lblL lbs Λ l b) s c []
     BlkW W (fun _ _ => False) exe endPc R F (wcN3 lab (j3 cA m fr) c0) tcb2Call ∧
     BlkW W (fun _ _ => False) exe endPc R F (aN lab c0 t cA m fr .n4) sp4A ∧
     NodeW W (fun _ _ => False) exe endPc R F (aN lab c0 t cA m fr .n4s) ∧
@@ -188,22 +191,22 @@ theorem mid_placed {c0 : Ctl} {t cA m : BitVec 64} {fr : BitVec 64 × BitVec 64}
     BlkW W (fun _ _ => False) exe endPc R F (bN lab c0 t cA m fr .n6) sp6A ∧
     NodeW W (fun _ _ => False) exe endPc R F (bN lab c0 t cA m fr .n6f) ∧
     BlkW W (fun _ _ => False) exe endPc R F (bN lab c0 t cA m fr .n6a) cloneArgs := by
-  have hmid : SpawnSrc l c0 ∧ lblL Λ l b l = some cA.toNat ∧
-      lblL Λ l b (mainTidLbl 2) = some m.toNat := by
+  have hmid : SpawnSrc lbs l c0 ∧ lblL lbs Λ l b l = some cA.toNat ∧
+      lblL lbs Λ l b (mainTidLbl lbs) = some m.toNat := by
     obtain ⟨l', A, ⟨e1, e2, hs⟩, hA⟩ := hG
     subst e1
     obtain ⟨σe, c, hj, -, rfl⟩ := hM
-    exact ⟨hs, by rw [lbl_l]; exact congrArg some (by omega), by rw [lbl_me _ hl]; exact congrArg some (hJ0 σe c hj).symm⟩
+    exact ⟨hs, by rw [lbl_l (lbs := lbs)]; exact congrArg some (by omega), by rw [lbl_me (lbs := lbs) _ hl]; exact congrArg some (hJ0 σe c hj).symm⟩
   have h72 : R.Off (-72) := ⟨by decide, by omega, by omega⟩
   have h80 : R.Off (-80) := ⟨by decide, by omega, by omega⟩
-  refine ⟨blkW_slots h72 h80 (hs_of_frW hmid fun _ _ h => ⟨h.1, h.2.2⟩) (keeps_main _ (by simp)),
-    blkW_slots h72 h80 (hs_of_frW hmid fun _ _ h => ⟨h.1.1, h.1.2.2⟩) (keeps_main _ (by simp)),
-    nodeW_slots h72 h80 (hs_of_frW hmid fun _ _ h => ⟨h.1.1, h.1.2.2.2.2⟩),
-    blkW_slots h72 h80 (hs_of_frW hmid fun _ _ h => ⟨h.1, h.2.2⟩) (keeps_main _ (by simp)),
-    nodeW_slots h72 h80 (hs_of_frW hmid fun _ _ h => ⟨h.1, h.2.2.2.2⟩),
-    blkW_slots h72 h80 (hs_of_frW hmid fun _ _ h => ⟨h.1, h.2.2.2⟩) (keeps_main _ (by simp)),
-    nodeW_slots h72 h80 (hs_of_frW hmid fun _ _ h => ⟨h.1, h.2.2.2.2⟩),
-    blkW_slots h72 h80 (hs_of_frW hmid fun _ _ h => ⟨h.1, h.2.2.2.2⟩) (keeps_main _ (by simp))⟩
+  refine ⟨blkW_slots (lbs := lbs) h72 h80 (hs_of_frW (lbs := lbs) hmid fun _ _ h => ⟨h.1, h.2.2⟩) (keeps_main _ (by simp)),
+    blkW_slots (lbs := lbs) h72 h80 (hs_of_frW (lbs := lbs) hmid fun _ _ h => ⟨h.1.1, h.1.2.2⟩) (keeps_main _ (by simp)),
+    nodeW_slots (lbs := lbs) h72 h80 (hs_of_frW (lbs := lbs) hmid fun _ _ h => ⟨h.1.1, h.1.2.2.2.2⟩),
+    blkW_slots (lbs := lbs) h72 h80 (hs_of_frW (lbs := lbs) hmid fun _ _ h => ⟨h.1, h.2.2⟩) (keeps_main _ (by simp)),
+    nodeW_slots (lbs := lbs) h72 h80 (hs_of_frW (lbs := lbs) hmid fun _ _ h => ⟨h.1, h.2.2.2.2⟩),
+    blkW_slots (lbs := lbs) h72 h80 (hs_of_frW (lbs := lbs) hmid fun _ _ h => ⟨h.1, h.2.2.2⟩) (keeps_main _ (by simp)),
+    nodeW_slots (lbs := lbs) h72 h80 (hs_of_frW (lbs := lbs) hmid fun _ _ h => ⟨h.1, h.2.2.2.2⟩),
+    blkW_slots (lbs := lbs) h72 h80 (hs_of_frW (lbs := lbs) hmid fun _ _ h => ⟨h.1, h.2.2.2.2⟩) (keeps_main _ (by simp))⟩
 
 end Ly
 
@@ -213,43 +216,43 @@ end Ly
 theorem placed_of_box {L : Spike.Lib.A64.Rt.RuntimeLayout} {F0 : MachineData → Prop} {n : Nat} {R : Region}
     {F : MachineData → Prop} {J0 : Flow.AS → Ctl → Prop} {t : UInt64} {l : WeakMem.AllocLabel} {b : Nat}
     {exe : _root_.Executable} {endPc : Int64} {ms : MemSide isaLSE2} {lab : Label → Int64}
-    (hB : BoxPure L F0 n R F J0 t) (hl : L0T L.Λ l = none) :
-    NodeW (fun s c => PlacedSE L.Λ (lblL L.Λ l b) s c []) (fun _ _ => False) exe endPc R F
-      (rNQ ms lab J0 (SB l b) (QB l b) .f) ∧
-    BlkW (fun s c => PlacedSE L.Λ (lblL L.Λ l b) s c []) (fun _ _ => False) exe endPc R F
-      (rN ms lab J0 (SB l b) .bl) resB ∧
-    ∀ (F' : MachineData → Prop) c0 t' cA m fr, MidG (SB l b) c0 cA → FrMG J0 fr m →
-      BlkW (fun s c => PlacedSE L.Λ (lblL L.Λ l b) s c []) (fun _ _ => False) exe endPc R F'
+    (hB : BoxPure L F0 n R F J0 t) (hl : L0T lbs L.Λ l = none) :
+    NodeW (fun s c => PlacedSE L.Λ (lblL lbs L.Λ l b) s c []) (fun _ _ => False) exe endPc R F
+      (rNQ ms lab J0 (SB lbs l b) (QB lbs l b) .f) ∧
+    BlkW (fun s c => PlacedSE L.Λ (lblL lbs L.Λ l b) s c []) (fun _ _ => False) exe endPc R F
+      (rN ms lab J0 (SB lbs l b) .bl) resB ∧
+    ∀ (F' : MachineData → Prop) c0 t' cA m fr, MidG (SB lbs l b) c0 cA → FrMG J0 fr m →
+      BlkW (fun s c => PlacedSE L.Λ (lblL lbs L.Λ l b) s c []) (fun _ _ => False) exe endPc R F'
         (wcN3 lab (j3 cA m fr) c0) tcb2Call ∧
-      BlkW (fun s c => PlacedSE L.Λ (lblL L.Λ l b) s c []) (fun _ _ => False) exe endPc R F'
+      BlkW (fun s c => PlacedSE L.Λ (lblL lbs L.Λ l b) s c []) (fun _ _ => False) exe endPc R F'
         (aN lab c0 t' cA m fr .n4) sp4A ∧
-      NodeW (fun s c => PlacedSE L.Λ (lblL L.Λ l b) s c []) (fun _ _ => False) exe endPc R F'
+      NodeW (fun s c => PlacedSE L.Λ (lblL lbs L.Λ l b) s c []) (fun _ _ => False) exe endPc R F'
         (aN lab c0 t' cA m fr .n4s) ∧
-      BlkW (fun s c => PlacedSE L.Λ (lblL L.Λ l b) s c []) (fun _ _ => False) exe endPc R F'
+      BlkW (fun s c => PlacedSE L.Λ (lblL lbs L.Λ l b) s c []) (fun _ _ => False) exe endPc R F'
         (aN lab c0 t' cA m fr .n5) initCall ∧
-      NodeW (fun s c => PlacedSE L.Λ (lblL L.Λ l b) s c []) (fun _ _ => False) exe endPc R F'
+      NodeW (fun s c => PlacedSE L.Λ (lblL lbs L.Λ l b) s c []) (fun _ _ => False) exe endPc R F'
         (wcNI lab c0 t' cA m fr) ∧
-      BlkW (fun s c => PlacedSE L.Λ (lblL L.Λ l b) s c []) (fun _ _ => False) exe endPc R F'
+      BlkW (fun s c => PlacedSE L.Λ (lblL lbs L.Λ l b) s c []) (fun _ _ => False) exe endPc R F'
         (bN lab c0 t' cA m fr .n6) sp6A ∧
-      NodeW (fun s c => PlacedSE L.Λ (lblL L.Λ l b) s c []) (fun _ _ => False) exe endPc R F'
+      NodeW (fun s c => PlacedSE L.Λ (lblL lbs L.Λ l b) s c []) (fun _ _ => False) exe endPc R F'
         (bN lab c0 t' cA m fr .n6f) ∧
-      BlkW (fun s c => PlacedSE L.Λ (lblL L.Λ l b) s c []) (fun _ _ => False) exe endPc R F'
+      BlkW (fun s c => PlacedSE L.Λ (lblL lbs L.Λ l b) s c []) (fun _ _ => False) exe endPc R F'
         (bN lab c0 t' cA m fr .n6a) cloneArgs := by
   obtain ⟨hlo, hhi, hJ0⟩ := boxPure_slots hB
-  exact ⟨f_placed hlo hhi (ne_of_fresh hl) hJ0, bl_placed hlo hhi (ne_of_fresh hl) hJ0,
-    fun _ _ _ _ _ _ hG hM => mid_placed hlo hhi (ne_of_fresh hl) hJ0 hG hM⟩
+  exact ⟨f_placed (lbs := lbs) hlo hhi (ne_of_fresh (lbs := lbs) hl) hJ0, bl_placed (lbs := lbs) hlo hhi (ne_of_fresh (lbs := lbs) hl) hJ0,
+    fun _ _ _ _ _ _ hG hM => mid_placed (lbs := lbs) hlo hhi (ne_of_fresh (lbs := lbs) hl) hJ0 hG hM⟩
 
 /-- **`WcMainW` placed** (the `PlacedSE` half of `HMidP.wcWf`): every node
 at `Box`'s ghosts, `S := SB l b`, `Q := QB l b`. -/
 theorem wcMainW_placed {L : Spike.Lib.A64.Rt.RuntimeLayout} {F0 : MachineData → Prop} {n : Nat} {R : Region}
     {F F₂ : MachineData → Prop} {J0 : Flow.AS → Ctl → Prop} {t : UInt64} {l : WeakMem.AllocLabel} {b : Nat}
     {exe : _root_.Executable} {endPc : Int64} {ms : MemSide isaLSE2}
-    (hB : BoxPure L F0 n R F J0 t) (hl : L0T L.Λ l = none) :
-    WcMainW (fun s c => PlacedSE L.Λ (lblL L.Λ l b) s c []) (fun _ _ => False) exe endPc R F F₂ ms J0
-      (SB l b) (QB l b) := by
-  have h := placed_of_box (exe := exe) (endPc := endPc) (ms := ms) (b := b)
+    (hB : BoxPure L F0 n R F J0 t) (hl : L0T lbs L.Λ l = none) :
+    WcMainW (fun s c => PlacedSE L.Λ (lblL lbs L.Λ l b) s c []) (fun _ _ => False) exe endPc R F F₂ ms J0
+      (SB lbs l b) (QB lbs l b) := by
+  have h := placed_of_box (lbs := lbs) (exe := exe) (endPc := endPc) (ms := ms) (b := b)
     (lab := (_root_.Executable.labels exe).label) hB hl
-  have hm := fun F' c0 cA m fr (g : MidG (SB l b) c0 cA ∧ WakeWc.FrG J0 fr ∧ FrMG J0 fr m) =>
+  have hm := fun F' c0 cA m fr (g : MidG (SB lbs l b) c0 cA ∧ WakeWc.FrG J0 fr ∧ FrMG J0 fr m) =>
     h.2.2 F' c0 (WakeWc.t2 (_root_.Executable.labels exe).label) cA m fr g.1 g.2.2
   exact ⟨h.1, h.2.1, fun _ _ _ _ g => (hm F _ _ _ _ g).1, fun _ _ _ _ g => (hm F _ _ _ _ g).2.1,
     fun _ _ _ _ g => (hm F _ _ _ _ g).2.2.1, fun _ _ _ _ g => (hm F _ _ _ _ g).2.2.2.1,
@@ -261,17 +264,17 @@ fresh at the start, as `hB_box` takes it): `Box`'s ghosts meet `BoxPure`, so
 `wcMainW_placed` applies there, and the box's own state is placed (it is
 `f_placed`'s node: `bX` at `l`, `b` and `QB l b`'s facts). -/
 theorem placed_at_box {L : Spike.Lib.A64.Rt.RuntimeLayout} {ms0 : MemSide isaLSE2} {F0 : MachineData → Prop}
-    {l : WeakMem.AllocLabel} {b n : Nat} {s : State} {c : Ctl} (hBx : WakeWc.Box L ms0 F0 l b n s c)
-    (hl : L0T L.Λ l = none) :
-    PlacedSE L.Λ (lblL L.Λ l b) s c [] ∧ ∃ R F J0 t, BoxPure L F0 n R F J0 t ∧
-      ∀ F₂ : MachineData → Prop, WcMainW (fun s c => PlacedSE L.Λ (lblL L.Λ l b) s c []) (fun _ _ => False)
-        L.exe L.endPc R F F₂ ms0 J0 (SB l b) (QB l b) := by
+    {l : WeakMem.AllocLabel} {b n : Nat} {s : State} {c : Ctl} (hBx : WakeWc.Box lbs L ms0 F0 l b n s c)
+    (hl : L0T lbs L.Λ l = none) :
+    PlacedSE L.Λ (lblL lbs L.Λ l b) s c [] ∧ ∃ R F J0 t, BoxPure L F0 n R F J0 t ∧
+      ∀ F₂ : MachineData → Prop, WcMainW (fun s c => PlacedSE L.Λ (lblL lbs L.Λ l b) s c []) (fun _ _ => False)
+        L.exe L.endPc R F F₂ ms0 J0 (SB lbs l b) (QB lbs l b) := by
   obtain ⟨R, F, J0, t, h1, h2, h3, h4, ⟨⟨he, hn, hd, hpc, σ, hA, hF, hj⟩, -, ht⟩, hn1, ⟨htm, hh, ho, hme⟩, -, h5⟩ :=
     hBx
   have hB : BoxPure L F0 n R F J0 t := ⟨h1, h2, h3, h4, ht, hn1, h5⟩
-  refine ⟨(wcMainW_placed (F₂ := F) (ms := ms0) hB hl).f s c
+  refine ⟨(wcMainW_placed (lbs := lbs) (F₂ := F) (ms := ms0) hB hl).f s c
     ⟨he, hn, hd, hpc, σ, hA, hF, l, b, hj, rfl, rfl, htm, hh, ho, hme⟩ |>.1,
-    R, F, J0, t, hB, fun _ => wcMainW_placed hB hl⟩
+    R, F, J0, t, hB, fun _ => wcMainW_placed (lbs := lbs) hB hl⟩
 
 end Spike.Lib.A64.WakePh.PlacedLy
 

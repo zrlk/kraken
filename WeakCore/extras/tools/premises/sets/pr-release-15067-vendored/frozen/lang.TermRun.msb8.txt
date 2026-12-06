@@ -1,0 +1,3 @@
+TermRun.byteAt : Nat → Nat → Nat
+TermRun.msb8 : Nat → Nat
+  := fun x => List.foldl (fun acc i => acc + TermRun.byteAt x i / 128 * 2 ^ i) 0 (List.range 8)

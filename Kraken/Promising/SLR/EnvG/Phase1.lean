@@ -49,6 +49,8 @@ def DetAccess {σ : Type} : EvTree σ → Prop
   | .load .. => True
   | .store .. => True
   | .rmw .. => True
+  | .devRead .. => True
+  | .devWrite .. => True
 
 /-- **The phase-1 tree shape** of an instruction tree: deterministic access,
 at most one access, and no release-kind RMW. -/
@@ -71,6 +73,8 @@ theorem FirstStore.exists {P : StoreKind → Bool → Loc → Val → Prop} {σ 
   | .choose _ _, h => h.elim
   | .load .., h => h.elim
   | .rmw .., h => h.elim
+  | .devRead .., h => h.elim
+  | .devWrite .., h => h.elim
 
 /-- A first store of a `SingleAccessS` tree satisfies the store side
 condition. -/
@@ -154,7 +158,7 @@ theorem relFulfilsLive_firstStore {A : Arch} {tid : Nat} {iv : InstrViews} {ts :
       · exact (AccessFree.not_relFulfilsLive (ret x.2.1) _ (hs.2.2 _) h).elim
   | .store k xcl l v ret, cx, hp, hm, hs, h => by
     rcases h with ⟨c', hc', ⟨⟨-, htc, htc'⟩, hnd⟩ | h⟩ | h
-    · rcases (mem_writeSuccs A tid).mp hc' with ⟨t0, ht0, w0, hw0, hl, hv, -, -, rfl⟩ | ⟨-, rfl⟩
+    · rcases (mem_writeSuccs A tid).mp hc' with ⟨t0, ht0, w0, hw0, hl, hv, -, hwdv, -, rfl⟩ | ⟨-, rfl⟩
       · -- the write fulfils `t0`, which must be `ts`
         obtain rfl : ts = t0 := Classical.byContradiction fun hne =>
           htc' ((List.mem_erase_of_ne hne).mpr htc)
@@ -163,7 +167,7 @@ theorem relFulfilsLive_firstStore {A : Arch} {tid : Nat} {iv : InstrViews} {ts :
         refine ⟨hl.symm, hv.symm, fun p hp' hne w' hw' hl' => ?_⟩
         have hpc : p ∈ cx.prom.erase ts := (List.mem_erase_of_ne hne).mpr (hp ▸ hp')
         have h1 := hnd p hpc w' (by rw [afterWrite_mem_eq, hm]; exact hw')
-        rw [afterWrite_getCoh, hl'] at h1
+        rw [Views.deadBound, afterWrite_getCoh, hl'] at h1
         simp only [↓reduceIte] at h1
         omega_t
       · -- a fresh write keeps `ts` outstanding
@@ -285,7 +289,7 @@ structure CoreAt (A : Arch) (tid : Nat) (pl : Plan) (cl : Prop) (c : Config I) (
     (t : Thread I) : Prop where
   rel : EnvRel tid pl σ c t r g cl
   pendLe : ∀ ts ∈ g.pend, ts ≤ c.mem.last
-  infl : ∀ ts l v, ts ∈ t.prom → ts ∈ g.pend → c.mem.get? ts = some ⟨l, v, tid⟩ → InflFact A c t r l v ts
+  infl : ∀ ts l v, ts ∈ t.prom → ts ∈ g.pend → c.mem.get? ts = some ⟨l, v, tid, Option.none⟩ → InflFact A c t r l v ts
 
 section Core
 
@@ -316,7 +320,7 @@ theorem CoreAt.transport (h : CoreAt A tid pl cl c₀ r g₀ σ t₀) (he : EnvE
     · have := hps ts h'; have := h.pendLe ts hpd; omega_t
   have h1 := h.rel.ext ⟨hinit, hmsgs, hth⟩ ht hnp₀
   -- the in-flight facts at `c`
-  have hinfl : ∀ ts l v, ts ∈ t₀.prom ++ ps → ts ∈ g₀.pend → c.mem.get? ts = some ⟨l, v, tid⟩ →
+  have hinfl : ∀ ts l v, ts ∈ t₀.prom ++ ps → ts ∈ g₀.pend → c.mem.get? ts = some ⟨l, v, tid, Option.none⟩ →
       InflFact A c { t₀ with prom := t₀.prom ++ ps } r l v ts := by
     intro ts l v hts hpd hget
     have hts₀ := hnp₀ ts hts hpd
@@ -424,7 +428,7 @@ theorem fulfil_write_facts {xr : View} {A : Arch} {tid : Nat} {iv : InstrViews} 
     {k : StoreKind} {xcl : Bool} {l : Loc} {v : Val} {trOpt : Option Time} {extra : View}
     (hc' : c' ∈ writeSuccs A tid iv cx k xcl l v trOpt extra xr) (htc : ts ∈ cx.prom) (htc' : ts ∉ c'.prom)
     (hnd : c'.NoDead) : l = w.loc ∧ v = w.val ∧ AboveAt prom mem ts l := by
-  rcases (mem_writeSuccs A tid).mp hc' with ⟨t0, ht0, w0, hw0, hl, hv, -, -, rfl⟩ | ⟨-, rfl⟩
+  rcases (mem_writeSuccs A tid).mp hc' with ⟨t0, ht0, w0, hw0, hl, hv, -, hwdv, -, rfl⟩ | ⟨-, rfl⟩
   · obtain rfl : ts = t0 := Classical.byContradiction fun hne =>
       htc' ((List.mem_erase_of_ne hne).mpr htc)
     rw [hm, hget] at hw0
@@ -432,7 +436,7 @@ theorem fulfil_write_facts {xr : View} {A : Arch} {tid : Nat} {iv : InstrViews} 
     refine ⟨hl.symm, hv.symm, fun p hp' hne w' hw' hl' => ?_⟩
     have hpc : p ∈ cx.prom.erase ts := (List.mem_erase_of_ne hne).mpr (hp ▸ hp')
     have h1 := hnd p hpc w' (by rw [afterWrite_mem_eq, hm]; exact hw')
-    rw [afterWrite_getCoh, hl'] at h1
+    rw [Views.deadBound, afterWrite_getCoh, hl'] at h1
     simp only [↓reduceIte] at h1
     omega_t
   · exfalso
@@ -633,7 +637,7 @@ structure CoreAtR (tid : Nat) (pl : Plan) (cl : Prop) (c : Config I) (r : Res) (
     (t : Thread I) : Prop where
   rel : EnvRel tid pl σ c t r g cl
   pendLe : ∀ ts ∈ g.pend, ts ≤ c.mem.last
-  infl : ∀ ts l v, ts ∈ t.prom → ts ∈ g.pend → c.mem.get? ts = some ⟨l, v, tid⟩ → InflFactR c t r l v ts
+  infl : ∀ ts l v, ts ∈ t.prom → ts ∈ g.pend → c.mem.get? ts = some ⟨l, v, tid, Option.none⟩ → InflFactR c t r l v ts
 
 section CoreR
 
@@ -660,7 +664,7 @@ theorem CoreAtR.transport (h : CoreAtR tid pl cl c₀ r g₀ σ t₀) (he : EnvE
     · exact h'
     · have := hps ts h'; have := h.pendLe ts hpd; omega_t
   have h1 := h.rel.ext ⟨hinit, hmsgs, hth⟩ ht hnp₀
-  have hinfl : ∀ ts l v, ts ∈ t₀.prom ++ ps → ts ∈ g₀.pend → c.mem.get? ts = some ⟨l, v, tid⟩ →
+  have hinfl : ∀ ts l v, ts ∈ t₀.prom ++ ps → ts ∈ g₀.pend → c.mem.get? ts = some ⟨l, v, tid, Option.none⟩ →
       InflFactR c { t₀ with prom := t₀.prom ++ ps } r l v ts := by
     intro ts l v hts hpd hget
     have hts₀ := hnp₀ ts hts hpd

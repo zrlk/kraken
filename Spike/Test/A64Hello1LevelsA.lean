@@ -188,7 +188,7 @@ per-pair facts, the abort phase and the source safety are at the chosen
 invariants, each of which contains its level's start; `inv0` contains
 every explicit-invariant segment inside `W0` (the pre-allocation level's
 `SFactsA` is asked at its pairs only). -/
-theorem hello1_correctKLS_levels {p : Prog} {rd : TermRun.Word → Prop} {Fix : List (Nat × Val)}
+theorem hello1_correctKLS_levels {b : Nat} {p : Prog} {rd : TermRun.Word → Prop} {Fix : List (Nat × Val)}
     {lsize : Lsize} {rS : Range} {W0 P0 : FragS isaLSE2} {W1 P1 : WeakMem.AllocLabel → Nat → Nat → FragS isaLSE2}
     {meW : TermRun.Word}
     (h1W : ∀ l b n, hello1Λ.static l = none → AllocLand ar.heap ar.cells b n →
@@ -215,8 +215,8 @@ theorem hello1_correctKLS_levels {p : Prog} {rd : TermRun.Word → Prop} {Fix : 
       ∀ (P : SrcSem.SrcParams) (B : Budget) (Dt Ab : State → Prop), B.cells = ar.cells →
         textProgram hello1Asm = .ok hello1Prog → dataSections hello1Asm = some hello1Secs →
         (∀ a w, (a, w) ∈ Fix → a < 2 ^ 64 ∧ ¬ hello1Λ.heap.contains a ∧ ¬ hello1Λ.data.contains a) →
-        P.hooks = SrcSem.SrcHooks.none → P.init (Scc.Sem.SrcSem.setupStart P.cap meW) →
-        (∀ c, P.init c → ∃ meW, c = Scc.Sem.SrcSem.setupStart P.cap meW) →
+        P.hooks = SrcSem.SrcHooks.none → P.init (Scc.Sem.SrcSem.setupStart meW b) →
+        (∀ c, P.init c → ∃ meW, c = Scc.Sem.SrcSem.setupStart meW b) →
         (∀ w, rd w) →
         (∀ s c fs, inv0 s c fs → W0 s c fs →
           SFactsA hello1Λ (T.marks hello1Asm hello1Λ) p rd (FixG Fix hello1M0) (fun s _ => own s) rS Tk ar

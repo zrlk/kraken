@@ -1,0 +1,63 @@
+-- Element walk (Ie.u) over 46 bytes of beacon elements: SSID "kraken" (at 0), DS parameter set
+-- channel 100 (at 8), the board AP's RSN element (at 11; I: rebuilt from `iw` output, see
+-- test_rsn.u), a WMM vendor element 00-50-F2 type 2 (at 37).
+--   1 find 48: (0, 11).   2 find 3: (0, 8).   3 find 7: code 1.
+--   4 vendor 00-50-F2:2: (0, 37).   5 vendor 00-50-F2:4: code 1.
+--   6 find 221 with the last byte cut off: (2, 37).   7 ieOk on all 46 bytes: 0.
+--   8 ieOk on 45 bytes: 2.   9 find 48 in [8, 12): (2, 11).
+-- Exit status 0 when all pass; otherwise 10 * test + r: r = 1 wrong code, 2 wrong position.
+
+import Bytes
+import Fb
+import Ie
+import Tcheck
+
+-- 46 bytes: 00066b72616b656e03016430180100000fac040100000fac040200000fac02000fac088c00dd070050f202000100
+def ies{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n]) : Int =
+  let (b, nv) = a
+  let z1 = put4c{n}(b, nv, 0, (cvt U32 420722))
+  let z2 = z1 + (put4c{n}(b, nv, 4, (cvt U32 1634428270)))
+  let z3 = z2 + (put4c{n}(b, nv, 8, (cvt U32 50422832)))
+  let z4 = z3 + (put4c{n}(b, nv, 12, (cvt U32 402718720)))
+  let z5 = z4 + (put4c{n}(b, nv, 16, (cvt U32 262931457)))
+  let z6 = z5 + (put4c{n}(b, nv, 20, (cvt U32 4012)))
+  let z7 = z6 + (put4c{n}(b, nv, 24, (cvt U32 67239936)))
+  let z8 = z7 + (put4c{n}(b, nv, 28, (cvt U32 262930944)))
+  let z9 = z8 + (put4c{n}(b, nv, 32, (cvt U32 262932620)))
+  let z10 = z9 + (put4c{n}(b, nv, 36, (cvt U32 14485248)))
+  let z11 = z10 + (put4c{n}(b, nv, 40, (cvt U32 1358037504)))
+  let z12 = z11 + (put2c{n}(b, nv, 44, 256))
+  ret z12
+
+-- tCode(t, tPair(ieFind(b[p..e), i), (wc, wp))).
+def find{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int * Int * Int * Int * Int) : Int =
+  let (b, nv, t, p, e, i, wc, wp) = a
+  let (c, q) = ieFind{n}(b, nv, p, e, i)
+  tail tCode(t, (tPair(c, wc, q, wp)))
+
+def vend{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int * Int * Int) : Int =
+  let (b, nv, t, ty, wc, wp) = a
+  let (c, q) = ieVendor{n}(b, nv, 0, 46, 20722, ty)
+  tail tCode(t, (tPair(c, wc, q, wp)))
+
+def main(u : Unit) : Int =
+  let nv = nameI 46
+  let b = publish (newBuf[U8] nv)
+  let fz1 = ies{nv}(b, nv)
+  let r1 = find{nv}(b, nv, 1, 0, 46, 48, 0, 11)
+  let r2 = find{nv}(b, nv, 2, 0, 46, 3, 0, 8)
+  let r3 = find{nv}(b, nv, 3, 0, 46, 7, 1, 0)
+  let r4 = vend{nv}(b, nv, 4, 2, 0, 37)
+  let r5 = vend{nv}(b, nv, 5, 4, 1, 0)
+  let r6 = find{nv}(b, nv, 6, 0, 45, 221, 2, 37)
+  let r7 = tCode(7, (tEq((ieOk{nv}(b, nv, 0, 46)), 0, 1)))
+  let r8 = tCode(8, (tEq((ieOk{nv}(b, nv, 0, 45)), 2, 1)))
+  let r9 = find{nv}(b, nv, 9, 8, 12, 48, 2, 11)
+  let s8 = tFirst(r8, r9)
+  let s7 = tFirst(r7, s8)
+  let s6 = tFirst(r6, s7)
+  let s5 = tFirst(r5, s6)
+  let s4 = tFirst(r4, s5)
+  let s3 = tFirst(r3, s4)
+  let s2 = tFirst(r2, s3)
+  ret (bFixed(fz1, (tFirst(r1, s2))))

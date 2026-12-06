@@ -479,7 +479,7 @@ nothing is claimed). Then erasure holds after the event, with the update
 slots of `(x, tr)` moved to the thread and the claim recorded
 (`rmwGhost`). -/
 theorem Erase.rmw (E : Erase rF g T c) (ht : c.threads[tid]? = some t)
-    (hw : WriteAt c tid t t' mem' tw ⟨x, new, tid⟩) (htr : tr < tw) {old : Val}
+    (hw : WriteAt c tid t t' mem' tw ⟨x, new, tid, none⟩) (htr : tr < tw) {old : Val}
     (hrd : c.mem.read? x tr = some old) (hat : c.mem.atomic x tid tr tw = true)
     (hpend : tw ∉ g.pend) (hun : ¬ g.Claimed (x, tr)) (hpos : 0 < ((rF tid).wr x).q)
     (hrel : rel = true → SlotsFor g (total rF g c).acq x tw new mem' ss ∧ ¬ g.Claimed (x, tw))
@@ -723,7 +723,7 @@ theorem Erase.rmw (E : Erase rF g T c) (ht : c.threads[tid]? = some t)
 thread half `OwnSeen` (from `ownSeen_of_readSuccs` and `Ctx.OwnCoh`) and no
 pending promise of the thread replace `hun`. -/
 theorem Erase.rmw_of_seen (E : Erase rF g T c) (ht : c.threads[tid]? = some t)
-    (hw : WriteAt c tid t t' mem' tw ⟨x, new, tid⟩) (htr : tr < tw) {old : Val}
+    (hw : WriteAt c tid t t' mem' tw ⟨x, new, tid, none⟩) (htr : tr < tw) {old : Val}
     (hrd : c.mem.read? x tr = some old) (hat : c.mem.atomic x tid tr tw = true)
     (hnp : ∀ p ∈ t.prom, p ∉ g.pend) (hseen : OwnSeen c tid t x tr) (hpos : 0 < ((rF tid).wr x).q)
     (hrel : rel = true → SlotsFor g (total rF g c).acq x tw new mem' ss ∧ ¬ g.Claimed (x, tw))
@@ -768,7 +768,7 @@ theorem mayWrite_rmw_of_noClaim (hcl : claimedSlots g x tr = []) {r : Res} {y : 
 RMW's thread is exempt (`NPSafe`'s weak erasure, `T = (· = tid)`): the other
 threads' promises are as before, and their `mayWrite` survives. -/
 theorem Erase.hval_of_noClaim (E : Erase rF g T c) (ht : c.threads[tid]? = some t)
-    (hw : WriteAt c tid t t' mem' tw ⟨x, new, tid⟩) (hT : T tid) (hcl : claimedSlots g x tr = []) (r' : Res) :
+    (hw : WriteAt c tid t t' mem' tw ⟨x, new, tid, none⟩) (hT : T tid) (hcl : claimedSlots g x tr = []) (r' : Res) :
     ∀ i t₁, (c.withThread tid t' mem').threads[i]? = some t₁ → ¬ T i → ∀ ts ∈ t₁.prom,
       ts ∉ g.pend → ∀ w, mem'.get? ts = some w → mayWrite (setRes rF tid r' i) (rmwGhost g x tr tw rel ss) w.loc := by
   intro i t₁ hi hTi ts hts hp w hw'

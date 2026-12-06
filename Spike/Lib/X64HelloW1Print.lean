@@ -35,6 +35,8 @@ import Spike.Lib.X64HelloW1Cert
 import Spike.Lib.X64HelloEmitPh
 import Spike.Lib.Frames1
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloW1
 
 open CoreLang CoreTerm
@@ -51,6 +53,7 @@ open Scc.Sem.MemRel (SLatest)
 
 /-! ## The compatibility facts -/
 
+variable (lbs) in
 /-- **The worker's compatibility facts in the print phase**, per ghost
 record `w` (as `X64WakeW1.WCompat`'s; the frame
 facts at the worker's frames).
@@ -66,7 +69,7 @@ structure WCompatH (Q : WakeRel) (D : WSideH Q.ι) (μ : Marks) (Λ : Scc.Sem.La
     (AbW : isa.State → Prop) : Prop where
   /-- `WakeRel`'s worker data is this file's, with the worker
   mid-`write` (`X64HelloEmitPh.PT1hE`). -/
-  pt1 : Q.PT1 = X64HelloEmitPh.PT1hE D
+  pt1 : Q.PT1 = X64HelloEmitPh.PT1hE lbs D
   /-- The flag's record is hello's, at the worker's pointer
   word `D.cw w` for `c`. -/
   C : ∀ w, Q.C w = helloC (Q.C w).cT (Q.C w).cS (Q.C w).passT Promises.Knobs.all arch (D.cw w)
@@ -80,7 +83,7 @@ structure WCompatH (Q : WakeRel) (D : WSideH Q.ι) (μ : Marks) (Λ : Scc.Sem.La
   (Restricted to `PrintPh ∨ StorePh`: `D.Wi` is closed only up to `Pend`,
   so it admits junk frame stacks outside the phases.) -/
   pass : ∀ w s (s1 : TermRun.TTh), D.Wi w s (Ctl.of s1) s1.stack →
-    (PrintPh (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1 ∨ StorePh (D.cw w) s1) →
+    (PrintPh lbs (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1 ∨ StorePh lbs (D.cw w) s1) →
     ((Q.C w).passT s ↔ WPass s1)
   /-- (worker side) The worker's states are in the wide fragment. -/
   wide : ∀ w s c fs, D.Wi w s c fs → Scc.Cert.WideX64.WideSt s
@@ -117,11 +120,12 @@ structure WCompatH (Q : WakeRel) (D : WSideH Q.ι) (μ : Marks) (Λ : Scc.Sem.La
     (∀ t1 s1, t'.1.threads[1]? = some t1 → s'.ths[1]? = some s1 → D.Wi w t1.st (Ctl.of s1) s1.stack) →
     Q.KR w t' s'
 
+variable (lbs) in
 /-- **`WCompatH.pass`'s shape** at a store-point predicate `passT` (the
 instances' premise). -/
 abbrev PassH {ι : Type} (D : WSideH ι) (passT : isa.State → Prop) : Prop :=
   ∀ w s (s1 : TermRun.TTh), D.Wi w s (Ctl.of s1) s1.stack →
-    (PrintPh (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1 ∨ StorePh (D.cw w) s1) → (passT s ↔ WPass s1)
+    (PrintPh lbs (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1 ∨ StorePh lbs (D.cw w) s1) → (passT s ↔ WPass s1)
 
 /-- **The published buffer, as the print phase reads it** (/C3,
 `helloSrc_frzL`): the `m` words at label `l` have latest messages of values
@@ -169,7 +173,7 @@ theorem wkUnpark_noStep {c c₁ : Ctl} (h : LocalStepS helloSrc c c₁) (ht : c.
 /-- **No local step at the store**: the store pushes a message (as
 `X64WakeW1.localStep_wkStore_false`, at `helloSrc` and any depth). -/
 theorem wkStore_noStep {cw : TermRun.Word} {cS : WeakMem.Address} {c c₁ : Ctl} (h : LocalStepS helloSrc c c₁)
-    (ht : c.term = wkStore) (hc : EnvCJ cw c.env) (hcw : cw.val = .loc cS 0) : False := by
+    (ht : c.term = wkStore) (hc : EnvCJ lbs cw c.env) (hcw : cw.val = .loc cS 0) : False := by
   obtain ⟨⟨t, μ, u, hev, hcell, hu⟩, -⟩ := hc
   let g : TermRun.G := { p := helloSrc, k := Promises.Knobs.all, arch := .arm, n := 2, i := 1, lbase := 0 }
   let th : TermRun.TTh := { term := c.term, env := c.env }
@@ -184,7 +188,7 @@ theorem wkStore_noStep {cw : TermRun.Word} {cS : WeakMem.Address} {c c₁ : Ctl}
 
 /-- **The store phase takes no local step.** -/
 theorem storePh_noStep {cw : TermRun.Word} {cS : WeakMem.Address} {s1 : TermRun.TTh} {c₁ : Ctl}
-    (h : StorePh cw s1) (hcw : cw.val = .loc cS 0) (hs : LocalStepS helloSrc (Ctl.of s1) c₁) : False := by
+    (h : StorePh lbs cw s1) (hcw : cw.val = .loc cS 0) (hs : LocalStepS helloSrc (Ctl.of s1) c₁) : False := by
   obtain ⟨-, ht | ht | ht, hcj⟩ := h
   · exact wkStore_noStep hs ht hcj hcw
   · exact wkUnpark_noStep hs ht
@@ -192,7 +196,7 @@ theorem storePh_noStep {cw : TermRun.Word} {cS : WeakMem.Address} {s1 : TermRun.
 
 /-- **The print phase is before the store point.** -/
 theorem printPh_not_pass {l : WeakMem.AllocLabel} {n m : Nat} {cw : TermRun.Word} {s1 : TermRun.TTh}
-    (h : PrintPh l n m cw s1) : ¬ WPass s1 := by
+    (h : PrintPh lbs l n m cw s1) : ¬ WPass s1 := by
   rintro ⟨hst, ht⟩
   obtain ⟨w0, w1, w2, w4, -, -, -, -, -, ⟨-, hr⟩ | ⟨hst', -⟩⟩ := h
   · rcases localRunS_cases hr with he | ⟨c₁, hs⟩
@@ -207,7 +211,7 @@ theorem printPh_not_pass {l : WeakMem.AllocLabel} {n m : Nat} {cw : TermRun.Word
 /-- **The store phase is not the print phase** (it takes no local step, and
 its control is not `print`'s call). -/
 theorem storePh_not_printPh {l : WeakMem.AllocLabel} {n m : Nat} {cw : TermRun.Word} {cS : WeakMem.Address}
-    {s1 : TermRun.TTh} (h : StorePh cw s1) (hcw : cw.val = .loc cS 0) : ¬ PrintPh l n m cw s1 := by
+    {s1 : TermRun.TTh} (h : StorePh lbs cw s1) (hcw : cw.val = .loc cS 0) : ¬ PrintPh lbs l n m cw s1 := by
   intro hP
   obtain ⟨w0, w1, w2, w4, -, -, -, -, -, ⟨-, hr⟩ | ⟨hst', -⟩⟩ := hP
   · rcases localRunS_cases hr with he | ⟨c₁, hs⟩
@@ -256,10 +260,10 @@ theorem frameRun_conf {p : Prog} {q r q' : Ctl × List TermRun.Frame} (hr : Fram
 thread id) a frame run is empty or the return itself, to the store, which
 takes no step. -/
 theorem retU_frameRun {cw w0 w1 w2 w4 : TermRun.Word} {cS : WeakMem.Address} (hcw : cw.val = .loc cS 0)
-    (hj : w4.val = X64WakeW1.mainTidW) {env : TermRun.Env} {q' : Ctl × List TermRun.Frame}
+    (hj : w4.val = X64WakeW1.mainTidW lbs) {env : TermRun.Env} {q' : Ctl × List TermRun.Frame}
     (h : FrameRun helloSrc (⟨.ret .unit, env, none⟩, [uFrame w0 w1 w2 cw w4]) q') :
     q' = (⟨.ret .unit, env, none⟩, [uFrame w0 w1 w2 cw w4]) ∨
-      (q'.2 = [] ∧ q'.1.term = wkStore ∧ EnvCJ cw q'.1.env) := by
+      (q'.2 = [] ∧ q'.1.term = wkStore ∧ EnvCJ lbs cw q'.1.env) := by
   cases h with
   | refl => exact .inl rfl
   | step hs h2 =>
@@ -268,7 +272,7 @@ theorem retU_frameRun {cw w0 w1 w2 w4 : TermRun.Word} {cS : WeakMem.Address} (hc
     | loc hl => exact (hl.not_ret .unit rfl).elim
     | call hc => cases hc
     | @ret _ _ _ a t ws hc hfr ha =>
-      have hcj : EnvCJ cw (("u", Ty.unit, ws) :: envP w0 w1 w2 cw w4) :=
+      have hcj : EnvCJ lbs cw (("u", Ty.unit, ws) :: envP w0 w1 w2 cw w4) :=
         ⟨⟨.ptr .pub .int, .pub, .int, by simp [envP, TermRun.evalAt, TermRun.lookupE], rfl, rfl⟩, .tid, w4,
           by simp [envP, TermRun.evalAt, TermRun.lookupE], hj⟩
       cases h2 with
@@ -281,10 +285,10 @@ theorem retU_frameRun {cw w0 w1 w2 w4 : TermRun.Word} {cS : WeakMem.Address} (hc
 /-- **No `emit` ahead is kept by a frame run**, to the print phase (or the
 run passes `print`'s return, into the store phase). -/
 theorem noEmit_frameRun {cw : TermRun.Word} {cS : WeakMem.Address} (hcw : cw.val = .loc cS 0) {s1 : TermRun.TTh}
-    (hN : NoEmit cw s1) {q' : Ctl × List TermRun.Frame} (hr : FrameRun helloSrc (Ctl.of s1, s1.stack) q')
+    (hN : NoEmit lbs cw s1) {q' : Ctl × List TermRun.Frame} (hr : FrameRun helloSrc (Ctl.of s1, s1.stack) q')
     (hh : q'.1.hold = none) :
-    NoEmit cw { s1 with term := q'.1.term, env := q'.1.env, stack := q'.2 } ∨
-      StorePh cw { s1 with term := q'.1.term, env := q'.1.env, stack := q'.2 } := by
+    NoEmit lbs cw { s1 with term := q'.1.term, env := q'.1.env, stack := q'.2 } ∨
+      StorePh lbs cw { s1 with term := q'.1.term, env := q'.1.env, stack := q'.2 } := by
   obtain ⟨w0, w1, w2, w4, env, hj, hN⟩ := hN
   have hc : Ctl.of { s1 with term := q'.1.term, env := q'.1.env, stack := q'.2 } = q'.1 := by
     obtain ⟨⟨_, _, _⟩, _⟩ := q'
@@ -300,10 +304,10 @@ theorem noEmit_frameRun {cw : TermRun.Word} {cS : WeakMem.Address} (hcw : cw.val
 /-- **The print phase's promise clause is kept by a frame run** to the print
 phase (`PT1h`'s `s1.promises = [] ∨ NoEmit`; the promises are kept). -/
 theorem clause_frameRun {l : WeakMem.AllocLabel} {n m : Nat} {cw : TermRun.Word} {cS : WeakMem.Address}
-    (hcw : cw.val = .loc cS 0) {s1 : TermRun.TTh} (hc : s1.promises = [] ∨ NoEmit cw s1)
+    (hcw : cw.val = .loc cS 0) {s1 : TermRun.TTh} (hc : s1.promises = [] ∨ NoEmit lbs cw s1)
     {q' : Ctl × List TermRun.Frame} (hr : FrameRun helloSrc (Ctl.of s1, s1.stack) q') (hh : q'.1.hold = none)
-    (hP : PrintPh l n m cw { s1 with term := q'.1.term, env := q'.1.env, stack := q'.2 }) :
-    s1.promises = [] ∨ NoEmit cw { s1 with term := q'.1.term, env := q'.1.env, stack := q'.2 } :=
+    (hP : PrintPh lbs l n m cw { s1 with term := q'.1.term, env := q'.1.env, stack := q'.2 }) :
+    s1.promises = [] ∨ NoEmit lbs cw { s1 with term := q'.1.term, env := q'.1.env, stack := q'.2 } :=
   hc.imp id fun hN => (noEmit_frameRun hcw hN hr hh).resolve_right fun hS => storePh_not_printPh hS hcw hP
 
 /-! ## `Post`, unpacked: the promise -/
@@ -315,15 +319,15 @@ variable {Q : WakeRel} {D : WSideH Q.ι} {μ : Marks} {Λ : Scc.Sem.Layout} {arc
   {w : Q.ι} {t : Cfg} {s : TermRun.Cfg} {t0 t1 : Thread isa} {s0 s1 : TermRun.TTh}
   {ts : Nat → Option Nat} {tp sp : List Nat} {oc : Option (Nat × Nat)}
 
-theorem s1_get (h : PartsH Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) : s.ths[1]? = some s1 := by
+theorem s1_get (h : PartsH lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) : s.ths[1]? = some s1 := by
   rw [h.ths]; rfl
 
 /-- `helloC`'s store point is `WPass`. -/
-theorem passS_iff (hC : WCompatH Q D μ Λ arch AbW) (th : TermRun.TTh) : (Q.C w).passS th ↔ WPass th := by
+theorem passS_iff (hC : WCompatH lbs Q D μ Λ arch AbW) (th : TermRun.TTh) : (Q.C w).passS th ↔ WPass th := by
   rw [hC.C w]; rfl
 
 /-- **A source promise of the worker is the protocol's `kc`.** -/
-theorem src_prom (hC : WCompatH Q D μ Λ arch AbW) (h : PartsH Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) {k : Nat}
+theorem src_prom (hC : WCompatH lbs Q D μ Λ arch AbW) (h : PartsH lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) {k : Nat}
     (hk : k ∈ s1.promises) : ∃ Tc, oc = some (Tc, k) := by
   obtain ⟨hS, m, hm, hl⟩ := h.pt1.2.2.2.2.1 k hk
   rw [hC.cwv w] at hl
@@ -333,7 +337,7 @@ theorem src_prom (hC : WCompatH Q D μ Λ arch AbW) (h : PartsH Q D Λ w t s t0 
 
 /-- **Past its store the source worker has no promise** (as
 `X64WakeW1.Parts.past_noProm`). -/
-theorem past_noProm (hC : WCompatH Q D μ Λ arch AbW) (h : PartsH Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
+theorem past_noProm (hC : WCompatH lbs Q D μ Λ arch AbW) (h : PartsH lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
     (hpast : WPass s1) : s1.promises = [] := by
   cases hp : s1.promises with
   | nil => rfl
@@ -356,10 +360,10 @@ run through `print` (`certified_printPh`, the buffer read by `hV`; `hSw`
 from `prom_view`, `hSt` from `some_msg` with `0 < S` by `pre_lt`'s
 `obS < S`), at the store by its
 fulfilment (`certified_store`); past the store `s1` has no promise. -/
-theorem certified_phase (hC : WCompatH Q D μ Λ arch AbW) (h : PartsH Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
-    {s1' : TermRun.TTh} (hN : PrintPh (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1' →
-      s1'.promises = [] ∨ NoEmit (D.cw w) s1')
-    (hph : PrintPh (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1' ∨ StorePh (D.cw w) s1') (hσ : s1'.σs = [])
+theorem certified_phase (hC : WCompatH lbs Q D μ Λ arch AbW) (h : PartsH lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
+    {s1' : TermRun.TTh} (hN : PrintPh lbs (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1' →
+      s1'.promises = [] ∨ NoEmit lbs (D.cw w) s1')
+    (hph : PrintPh lbs (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1' ∨ StorePh lbs (D.cw w) s1') (hσ : s1'.σs = [])
     (hsp : s1'.promises = s1.promises) (hvs : s1'.vs = s1.vs) (hpass : WPass s1' → WPass s1) :
     TermRun.Certified helloSrc Promises.Knobs.all arch { s with ths := s.ths.set! 1 s1' } 1 := by
   have hi' : ({ s with ths := s.ths.set! 1 s1' } : TermRun.Cfg).ths[1]? = some s1' :=
@@ -412,7 +416,7 @@ def KrW (Q : WakeRel) (D : WSideH Q.ι) (w : Q.ι) (t : Cfg) (s : TermRun.Cfg) (
 
 /-- **`KrW` from `WCompatH.kr`**, with no byte of a worker `write` out. -/
 theorem krW_of {Q : WakeRel} {D : WSideH Q.ι} {μ : Marks} {Λ : Scc.Sem.Layout} {arch : WeakMem.Arch}
-    {AbW : isa.State → Prop} (hC : WCompatH Q D μ Λ arch AbW) {w : Q.ι} {t : Cfg} {s : TermRun.Cfg}
+    {AbW : isa.State → Prop} (hC : WCompatH lbs Q D μ Λ arch AbW) {w : Q.ι} {t : Cfg} {s : TermRun.Cfg}
     {t0 t1 t1' : Thread isa} {mem' : Memory} (hkr : Q.KR w t s) (hwr : t.2.wr 1 = 0)
     {s1' : TermRun.TTh} (hth : t.1.threads = #[t0, t1]) : KrW Q D w t s t1' mem' s1' t.2 := by
   intro s' hs0 hs1 htr hW
@@ -427,7 +431,7 @@ theorem krW_of {Q : WakeRel} {D : WSideH Q.ι} {μ : Marks} {Λ : Scc.Sem.Layout
 
 /-- **`Post` after a worker step** (`X64WakeW1.post_frame` at `PT1h`). -/
 theorem post_frameH {Q : WakeRel} {D : WSideH Q.ι} {μ : Marks} {Λ : Scc.Sem.Layout} {arch : WeakMem.Arch}
-    {AbW : isa.State → Prop} (hC : WCompatH Q D μ Λ arch AbW) {w : Q.ι} {t : Cfg} {s s' : TermRun.Cfg}
+    {AbW : isa.State → Prop} (hC : WCompatH lbs Q D μ Λ arch AbW) {w : Q.ι} {t : Cfg} {s s' : TermRun.Cfg}
     {t0 t1 t1' : Thread isa} {k' : KState}
     {s0 s1' : TermRun.TTh} {mem' : Memory} {ts' : Nat → Option Nat} {tp' sp' : List Nat}
     {s1 : TermRun.TTh} (hth : t.1.threads = #[t0, t1]) (hs : s.ths = #[s0, s1]) (hs' : s'.ths = #[s0, s1'])
@@ -437,7 +441,7 @@ theorem post_frameH {Q : WakeRel} {D : WSideH Q.ι} {μ : Marks} {Λ : Scc.Sem.L
     (hcore : Inv2Core Λ (Q.SR w) (Q.P w) (Q.G w)
       (fun i => if i = 0 then Q.own w 0 t0.st s0.stack else Q.own w 1 t1'.st s1'.stack)
       mem' t0 t1' s'.mem s0 s1' ts' tp' sp')
-    (hpt1 : PT1h D w mem' s'.mem t1' s1')
+    (hpt1 : PT1h lbs D w mem' s'.mem t1' s1')
     (hprot : HelloProt (Q.SR w) (Q.C w) (Q.pT w) mem' t0 t1' s'.mem s0 s1' ts' tp' sp')
     (htr : s'.trace = s.trace) :
     Q.Post Λ (t.1.withThread 1 t1' mem', k') s' := by
@@ -459,14 +463,14 @@ source run (given its end's certificate) replacing thread 1 by `s1'` in a
 phase, with `s1`'s promises and views, on the same side of the store point;
 thread 1 replaced by `t1'` (same promises, its bound, cover, owned words and
 no-promise fact at the memory) with `Wi w t1'.st` at `s1'`. -/
-theorem post_setP (hC : WCompatH Q D μ Λ arch AbW) (h : PartsH Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
+theorem post_setP (hC : WCompatH lbs Q D μ Λ arch AbW) (h : PartsH lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
     {t1' : Thread isa} {s1' : TermRun.TTh} {k' : KState} (hkr : KrW Q D w t s t1' t.1.mem s1' k')
-    (hB : PrintPh (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1' → BufV (D.bufL w) (D.mB w) (D.S w) (D.cw w) s.mem)
-    (hT : PrintPh (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1' → PTermH s1')
-    (hN : PrintPh (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1' → s1'.promises = [] ∨ NoEmit (D.cw w) s1')
+    (hB : PrintPh lbs (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1' → BufV (D.bufL w) (D.mB w) (D.S w) (D.cw w) s.mem)
+    (hT : PrintPh lbs (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1' → PTermH s1')
+    (hN : PrintPh lbs (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1' → s1'.promises = [] ∨ NoEmit lbs (D.cw w) s1')
     (hrun : TermRun.Certified helloSrc Promises.Knobs.all arch { s with ths := s.ths.set! 1 s1' } 1 →
       (helloS arch).Run s [] { s with ths := s.ths.set! 1 s1' })
-    (hph : PrintPh (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1' ∨ StorePh (D.cw w) s1') (hσ : s1'.σs = [])
+    (hph : PrintPh lbs (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1' ∨ StorePh lbs (D.cw w) s1') (hσ : s1'.σs = [])
     (hsp : s1'.promises = s1.promises) (hvs : s1'.vs = s1.vs) (hpass : WPass s1' ↔ WPass s1)
     (hp : t1'.prom = t1.prom) (hb : t1'.Bnd t.1.mem.last)
     (hcov : CohCoversL t1'.views t1'.prom t.1.mem ((Q.P w).cov 1))

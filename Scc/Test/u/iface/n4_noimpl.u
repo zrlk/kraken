@@ -1,0 +1,6 @@
+-- An import with an interface but no module (Only.i, no Only.u): cannot be
+-- compiled, exit 1.
+import Only
+
+def main(u : Unit) : Int =
+  tail only(42)

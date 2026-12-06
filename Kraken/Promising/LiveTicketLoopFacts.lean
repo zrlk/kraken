@@ -202,7 +202,7 @@ def DeadW (t : Thread I) (mem : Memory) (p : Time) : Prop :=
   p ∈ t.prom ∧ (p ≤ t.views.vwNew ∨ ∃ w, mem.get? p = some w ∧ p ≤ t.views.getCoh w.loc)
 
 /-- **A dead promise stays dead** across any instruction step. -/
-theorem deadW_step (A : Arch) {t : Thread I} {tid : Nat} {mem : Memory} {outs : List (Except String (Outcome I))}
+theorem deadW_step [I.NoDev] (A : Arch) {t : Thread I} {tid : Nat} {mem : Memory} {outs : List (Except String (Outcome I))}
     {o : Outcome I} (hs : stepOne A t tid mem = some outs) (ho : .ok o ∈ outs) {p : Time}
     (h : DeadW t mem p) : DeadW o.thread o.mem p := by
   obtain ⟨hp, hd⟩ := h
@@ -219,7 +219,7 @@ theorem deadW_step (A : Arch) {t : Thread I} {tid : Nat} {mem : Memory} {outs : 
   · exact .inr ⟨w, by rw [hpre.get? (mem.last_le_of_get?_eq_some hw)]; exact hw, Nat.le_trans hd (hcoh _)⟩
 
 /-- A thread with a dead promise never empties its promise set. -/
-theorem deadW_run {A : Arch} {tid : Nat} : ∀ {n : Nat} {p q : Thread I × Memory}, ThreadNPn A tid n p q →
+theorem deadW_run [I.NoDev] {A : Arch} {tid : Nat} : ∀ {n : Nat} {p q : Thread I × Memory}, ThreadNPn A tid n p q →
     ∀ ts, DeadW p.1 p.2 ts → q.1.prom ≠ [] := by
   intro n p q h
   induction h with

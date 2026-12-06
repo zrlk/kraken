@@ -36,7 +36,7 @@ theorem writeSuccs_unpromise {xr : View} {A : Arch} {tid : Nat} {iv : InstrViews
     {l : Loc} {v : Val} {tr : Option Time} {extra : View} {c' : Ctx}
     (h : c' ∈ writeSuccs A tid iv c k xcl l v tr extra xr) {ts : Time} (hin : ts ∈ c.prom) (hout : ts ∉ c'.prom) :
     ∃ w, c.mem.get? ts = some w ∧ w.loc = l ∧ w.val = v := by
-  rcases (mem_writeSuccs A tid).mp h with ⟨t, -, w, hw, hl, hv, -, -, rfl⟩ | ⟨-, rfl⟩
+  rcases (mem_writeSuccs A tid).mp h with ⟨t, -, w, hw, hl, hv, -, hwdv, -, rfl⟩ | ⟨-, rfl⟩
   · simp only [afterWrite] at hout
     by_cases hne : ts = t
     · subst hne; exact ⟨w, hw, hl, hv⟩
@@ -50,12 +50,30 @@ theorem writeSuccs_unpromise {xr : View} {A : Arch} {tid : Nat} {iv : InstrViews
       exact List.mem_append_right _ (List.mem_singleton_self _)
     · exact (List.mem_erase_of_ne hne).mpr (List.mem_append_left _ hin)
 
+/-- `writeSuccs_unpromise` with the message's tag: a write fulfils only a
+message with no device tag. -/
+theorem writeSuccs_unpromise_dev {xr : View} {A : Arch} {tid : Nat} {iv : InstrViews} {c : Ctx} {k : StoreKind}
+    {xcl : Bool} {l : Loc} {v : Val} {tr : Option Time} {extra : View} {c' : Ctx}
+    (h : c' ∈ writeSuccs A tid iv c k xcl l v tr extra xr) {ts : Time} (hin : ts ∈ c.prom) (hout : ts ∉ c'.prom) :
+    ∃ w, c.mem.get? ts = some w ∧ w.loc = l ∧ w.val = v ∧ w.dev = none := by
+  rcases (mem_writeSuccs A tid).mp h with ⟨t, -, w, hw, hl, hv, -, hwdv, -, rfl⟩ | ⟨-, rfl⟩
+  · simp only [afterWrite] at hout
+    by_cases hne : ts = t
+    · subst hne; exact ⟨w, hw, hl, hv, hwdv⟩
+    · exact absurd ((List.mem_erase_of_ne hne).mpr hin) hout
+  · obtain ⟨w, hw, -⟩ := writeSuccs_unpromise h hin hout
+    exfalso
+    apply hout
+    simp only [afterWrite]
+    have hle := c.mem.last_le_of_get?_eq_some hw
+    exact (List.mem_erase_of_ne (Nat.ne_of_lt (Nat.lt_succ_of_le hle))).mpr (List.mem_append_left _ hin)
+
 /-- A write keeps the message at an existing timestamp. -/
 theorem writeSuccs_get? {xr : View} {A : Arch} {tid : Nat} {iv : InstrViews} {c : Ctx} {k : StoreKind} {xcl : Bool}
     {l : Loc} {v : Val} {tr : Option Time} {extra : View} {c' : Ctx}
     (h : c' ∈ writeSuccs A tid iv c k xcl l v tr extra xr) {ts : Time} {w : Msg} (hw : c.mem.get? ts = some w) :
     c'.mem.get? ts = some w := by
-  rcases (mem_writeSuccs A tid).mp h with ⟨t, -, -, -, -, -, -, -, rfl⟩ | ⟨-, rfl⟩
+  rcases (mem_writeSuccs A tid).mp h with ⟨t, -, -, -, -, -, -, hwdv, -, rfl⟩ | ⟨-, rfl⟩
   · exact hw
   · simp only [afterWrite]
     rw [Memory.get?_append_of_le _ _ _ (Memory.last_le_of_get?_eq_some _ hw)]
@@ -80,6 +98,9 @@ def _root_.Kraken.Promising.EvTree.Writes {σ : Type} (Q : Loc → Val → Prop)
   | .store _ _ l v ret => Q l v ∧ ∀ b, (ret b).Writes Q
   | .rmw _ _ l op ret => (∀ old new, op old = some new → Q l new) ∧ ∀ v, (ret v).Writes Q
   | .fence _ ret => ∀ u, (ret u).Writes Q
+  -- a device access's arrival is a write of its register
+  | .devRead _ _ dl vals ret => (∀ v ∈ vals, Q dl v) ∧ ∀ v, (ret v).Writes Q
+  | .devWrite _ _ dl wv ret => Q dl wv ∧ ∀ v, (ret v).Writes Q
 
 /-- A run of a tree writing only `Q` that removes the outstanding promise
 `ts` has `Q` at the message of `ts`. -/
@@ -120,6 +141,51 @@ theorem runTree_unpromise (A : Arch) (tid : Nat) (iv : InstrViews) {σ : Type} {
     simp only [runTree] at h
     obtain ⟨hm, hp⟩ := fenceStep_mem_prom c k
     exact runTree_unpromise A tid iv _ _ s c' h (hQ ()) (hp ▸ hin) hout (hm ▸ hw)
+  | .devRead k pr dl vals ret, c, s, c', h, hQ, hin, hout, hw => by
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨⟨v, c''⟩, hx, h⟩ := h
+    obtain ⟨hv, hx'⟩ := (mem_devSuccs_iff A tid iv).mp hx
+    have hw' : c''.mem.get? ts = some w := by
+      rcases devSuccs_mem A tid iv hx with h0 | h0
+      · rw [h0]; exact hw
+      · rw [h0, Memory.get?_append_of_le _ _ _ (c.mem.last_le_of_get?_eq_some hw)]; exact hw
+    by_cases hk : ts ∈ c''.prom
+    · exact runTree_unpromise A tid iv _ c'' s c' h (hQ.2 v) hk hout hw'
+    · rcases hx' with ⟨t, -, ht, -, rfl⟩ | ⟨-, rfl⟩
+      · have hts : ts = t := by
+          by_cases hne : ts = t
+          · exact hne
+          · exact absurd ((List.mem_erase_of_ne hne).mpr hin) hk
+        subst hts
+        rw [hw] at ht; cases ht
+        exact hQ.1 v hv
+      · exfalso; apply hk
+        have hl := c.mem.last_le_of_get?_eq_some hw
+        show ts ∈ (c.prom ++ [c.mem.last + 1]).erase (c.mem.last + 1)
+        exact (List.mem_erase_of_ne (Nat.ne_of_lt (Nat.lt_succ_of_le hl))).mpr (List.mem_append_left _ hin)
+  | .devWrite k pr dl wv ret, c, s, c', h, hQ, hin, hout, hw => by
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨⟨v, c''⟩, hx, h⟩ := h
+    obtain ⟨hv, hx'⟩ := (mem_devSuccs_iff A tid iv).mp hx
+    have hw' : c''.mem.get? ts = some w := by
+      rcases devSuccs_mem A tid iv hx with h0 | h0
+      · rw [h0]; exact hw
+      · rw [h0, Memory.get?_append_of_le _ _ _ (c.mem.last_le_of_get?_eq_some hw)]; exact hw
+    by_cases hk : ts ∈ c''.prom
+    · exact runTree_unpromise A tid iv _ c'' s c' h (hQ.2 ()) hk hout hw'
+    · rcases hx' with ⟨t, -, ht, -, rfl⟩ | ⟨-, rfl⟩
+      · have hts : ts = t := by
+          by_cases hne : ts = t
+          · exact hne
+          · exact absurd ((List.mem_erase_of_ne hne).mpr hin) hk
+        subst hts
+        rw [hw] at ht; cases ht
+        rw [List.mem_singleton] at hv; subst hv
+        exact hQ.1
+      · exfalso; apply hk
+        have hl := c.mem.last_le_of_get?_eq_some hw
+        show ts ∈ (c.prom ++ [c.mem.last + 1]).erase (c.mem.last + 1)
+        exact (List.mem_erase_of_ne (Nat.ne_of_lt (Nat.lt_succ_of_le hl))).mpr (List.mem_append_left _ hin)
   | .rmw k noRet l op ret, c, s, c', h, hQ, hin, hout, hw => by
     simp only [runTree, List.mem_flatMap] at h
     obtain ⟨x, hx, h⟩ := h
@@ -247,7 +313,7 @@ of its own thread (a promise step only adds promises, another thread's step
 leaves the thread alone), which writes the promised message: not a cell
 without `Bad` writes, so a release store, and the promise is
 `RelFulfilled`. -/
-theorem promisePure_of_cells [I.LawfulState] {A : Arch} {fuel : Nat} {states : List I.State}
+theorem promisePure_of_cells [I.LawfulState] [I.NoDev] {A : Arch} {fuel : Nat} {states : List I.State}
     {initMem : List (Loc × Val)} {rel : Loc → Pred} (Bad : Loc → Val → Prop)
     (hrel : ∀ l v, ¬ Bad l v → Pred.Pure (rel l) v) (Jinv : I.State → Prop)
     (hJ : ∀ c, Reachable A fuel (Config.init states initMem) c → ∀ (tid : Nat) (t : Thread I), c.threads[tid]? = some t → Jinv t.st)

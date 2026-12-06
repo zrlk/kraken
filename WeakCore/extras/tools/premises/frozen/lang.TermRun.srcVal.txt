@@ -1,0 +1,8 @@
+CoreLang.Ty : Type
+CoreLang.Wd : Type
+TermRun.fval : Bool → CoreLang.Wd → Nat → Int
+TermRun.srcVal : CoreLang.Ty → Nat → Int
+  := fun x x_1 =>
+  match x, x_1 with
+  | CoreLang.Ty.fix sg w, x => TermRun.fval sg w x
+  | x, x_2 => ↑x_2

@@ -205,12 +205,15 @@ GC tables' items after them (refused where the tables' stage fails, `tables`),
 and the stack need table; no placement data on x86-64. `--host raw`: refused unless the
 trampolines precede every block entry (`Scc.Emit.X64.kabiFirst`). With `granule`
 (`scc --granule`), the emitter's items go through the post-emission
-pipeline (`Scc.Emit.X64.postEmit`: the granule pass) before the tables are appended;
+pipeline (`Scc.Emit.X64.postEmit`: the granule pass) before the tables are appended,
+and under `--host raw` its output must still have the trampolines first (`kabiFirst`);
 `items`, `prog` and `secs` stay the emitter's. -/
 def Emitted.listing (e : Emitted) (granule : Bool := false) : Except String Listing := do
   if e.low.ir.host == .raw then kabiFirst e.items
   let (tits, _) ← e.tables
   let items ← if granule then Prod.fst <$> postEmit e.low.ir e.items e.safepoints else pure e.items
+  -- the granule pass keeps the trampolines first
+  if granule && e.low.ir.host == .raw then kabiFirst items
   pure { text := ← render (items ++ tits), need := e.need }
 
 /-- **A successful emission from its stages**: the emitter's items and

@@ -50,6 +50,8 @@ import Spike.Lib.WakeEnv
 import Spike.Lib.WakeConv1
 import Spike.Lib.PlaceWRt
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeAssembly
 
 open Kraken.Promising Kraken.Promising.AArch64 Scc.Sem Scc.Sem.A64 Scc.Sem.Kernel
@@ -63,7 +65,7 @@ variable {arch : WeakMem.Arch} {Λ : Scc.Sem.Layout} {B : Budget} {asm : String}
 /-! ## `WCompatX` -/
 
 /-- **`WCompatX`**: only `Gc` is open. -/
-theorem wCompatX_of (hPT0 : Q.PT0 = WakeM0.PT0 M) (hKR : Q.KR = WakeKR.KR r0 r1)
+theorem wCompatX_of (hPT0 : Q.PT0 = WakeM0.PT0 lbs M) (hKR : Q.KR = WakeKR.KR r0 r1)
     (hown : Q.own = WakeOwn.wakeOwn)
     /- OPEN: the worker's flag store value `1` is a `G` value at `cT` -/
     (Gc : ∀ w, Q.G w (Q.C w).cT 1) :
@@ -82,10 +84,10 @@ theorem wCompatX_of (hPT0 : Q.PT0 = WakeM0.PT0 M) (hKR : Q.KR = WakeKR.KR r0 r1)
 /-- **`WCompat`**: the fields fixed by the relation's data are
 proved; every other field is a hypothesis of the same name (as in
 `WCompat`'s docstrings). -/
-theorem wCompat_of {μ : Marks} (hPT0 : Q.PT0 = WakeM0.PT0 M) (hKR : Q.KR = WakeKR.KR r0 r1)
+theorem wCompat_of {μ : Marks} (hPT0 : Q.PT0 = WakeM0.PT0 lbs M) (hKR : Q.KR = WakeKR.KR r0 r1)
     (hown : Q.own = WakeOwn.wakeOwn)
     /- (`rfl` at `WakeQ.wakeQ`: `WakeQ.pt1`, `WakeQ.atUnpk`, `WakeQ.atTexit`) -/
-    (pt1 : Q.PT1 = PT1 D) (atUnpk : Q.atUnpk = WakeW1.atUnpk) (atTexit : Q.atTexit = WakeW1.atTexit)
+    (pt1 : Q.PT1 = PT1 lbs D) (atUnpk : Q.atUnpk = WakeW1.atUnpk) (atTexit : Q.atTexit = WakeW1.atTexit)
     /- (`WorkerSide.sideF_of`, at `D := side …`:
     `lbl`, `K`, `wide`, `noSite`, `sysExec`, `sysOk`, `cwv`, `S` and `pass`'s
     `hZ`) -/ (F : WorkerSide.SideF Q D μ)
@@ -108,7 +110,7 @@ theorem wCompat_of {μ : Marks} (hPT0 : Q.PT0 = WakeM0.PT0 M) (hKR : Q.KR = Wake
     /- (`WakeP.noProm_prom`) -/
     (noProm : ∀ w x (t : Thread isaLSE2) mem, (Q.P w).noProm t.st →
       CertOkC Arch.armv8 (certSem abi Arch.armv8 μ x 1) 1 t mem → t.prom = []) :
-    WCompat Q D μ Λ arch where
+    WCompat lbs Q D μ Λ arch where
   pt1 := pt1
   atUnpk := atUnpk
   atTexit := atTexit
@@ -147,7 +149,7 @@ theorem wCompat_of {μ : Marks} (hPT0 : Q.PT0 = WakeM0.PT0 M) (hKR : Q.KR = Wake
 
 /-- **`worker_done`'s facts**: the call by `WCompat.atTexit`, the kernel
 relation by `WakeKR.kr_exit1`. -/
-theorem texitFacts_of {μ : Marks} (hC : WCompat Q D μ Λ arch) (hKR : Q.KR = WakeKR.KR r0 r1) :
+theorem texitFacts_of {μ : Marks} (hC : WCompat lbs Q D μ Λ arch) (hKR : Q.KR = WakeKR.KR r0 r1) :
     TexitFacts Q where
   call t s h := by rw [hC.atTexit] at h; exact h
   kr_exit1 w t s h hx := by
@@ -185,9 +187,9 @@ theorem wake_obligations {Ab Ac : State → Prop}
     /- (at `Λ := (RuntimeLayout.ofPlaceW hp i).Λ`: `WakeQ.hwf_ofPlaceOK`) -/ (hwf : Λ.WF)
     /- (the relation's data, `rfl` at `WakeQ.wakeQ`: `WakeQ.hPT0`,
     `WakeQ.hKR`, `WakeQ.hown`) -/
-    (hPT0 : Q.PT0 = WakeM0.PT0 M) (hKR : Q.KR = WakeKR.KR r0 r1) (hown : Q.own = WakeOwn.wakeOwn)
+    (hPT0 : Q.PT0 = WakeM0.PT0 lbs M) (hKR : Q.KR = WakeKR.KR r0 r1) (hown : Q.own = WakeOwn.wakeOwn)
     /- (worker side; `wCompat_of` / `wCompatX_of`) -/
-    (hC : WCompat Q D ((target (kernel 2) E).marks asm Λ) Λ arch) (hx : WCompatX Q D)
+    (hC : WCompat lbs Q D ((target (kernel 2) E).marks asm Λ) Λ arch) (hx : WCompatX Q D)
     /- (main's side; 16 fields (16th `relW0`), field by field in
     `Spike/Lib/WakeM0Compat.lean`) OPEN -/
     (hC0 : WakeM0.WCompat0 Q M ((target (kernel 2) E).marks asm Λ) Λ)

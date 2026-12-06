@@ -6,6 +6,7 @@ noncomputable def gR (cpy σ : WeakMem.AllocLabel → WeakMem.AllocLabel) (Cp : 
     (E : TEnv) (ws : List Word) : Mode → Nat → WeakMem.AllocLabel → WeakMem.AllocLabel
   | .pub => pubG cpy σ Cp E ws
   | .rgn _ => pubG cpy σ Cp E ws
+  | .dev => pubG cpy σ Cp E ws
   | _ => fun _ => σ
 
 section
@@ -44,7 +45,7 @@ theorem ref_lift {ρ : Nat → Nat} {η₁ η₂ E : TEnv} (hm : LiftOKQ cpy σ 
     refine ⟨⟨⟨σ a.label, a.offset⟩, c, vals_rl_loc h1, h2, hm.sto _ _ h3, by rw [hm.wit]; exact h4, ?_, h5⟩,
       ownW_lift hm.sl hm.sr σ .own ws (fun _ => rfl)⟩
     simp only [ModeOK]; simp only [ModeOKb] at hmo; rw [hm.tid]; exact hmo
-  | pub | rgn _ =>
+  | pub | rgn _ | dev =>
     simp only [gR]
     by_cases hx : exmW Cp E ws
     · rw [pubG_of_exm hx]
@@ -72,6 +73,38 @@ theorem iniRc_of_exm {η₁ E : TEnv} (hE : SameV E η₁) {ws : List Word} {a :
     exact ⟨f, by rw [hE.2.1]; exact hf, Or.inr hv⟩
   · exact hb.resolve_left id
 
+/-- (arrays) `ref_lift` at `ptrOpt`'s device-array disjunct.  A copied (`exmW`) label: the ♭ owner flag gives
+`N ≤ η₁.rc` (`iniRc_of_exm`), and `LiftCini` lifts it to the copy's `ini`; a fresh one keeps its cell, and `ini` grows
+(`hm.ini`). -/
+theorem ref_lift_devArr {ρ : Nat → Nat} {η₁ η₂ E : TEnv} (hm : LiftOKQ cpy σ τ Cp bv η₁ η₂)
+    (hci : LiftCini cpy Cp η₁ η₂) (hE : SameV E η₁)
+    {u : Ty} {ws : List Word} {a : WeakMem.Address} {c : Cell} {N : Nat} {e : Ty}
+    (h1 : ws.map (·.val) = [.loc a 0]) (h2 : a.offset = 0) (h3 : η₁.sto a.label = some c)
+    (h4 : Fd c.ty (cl ρ η₁.wit 0 0 u))
+    (hmo : ModeOKb η₁.tid η₁.pfr η₁.seen (False ∨ ∀ N e, c.ty = .array (.lit N) e → N ≤ η₁.rc a.label) .dev a.label c ws)
+    (hT : c.ty = .array (.lit N) e) (he : accs e ≠ none) (hN : N ≤ η₁.ini a.label) :
+    (∃ (a : WeakMem.Address) (c : Cell), (rlI (gR cpy σ Cp E ws .dev) ws).map (·.val) = [.loc a 0] ∧
+      a.offset = 0 ∧ η₂.sto a.label = some c ∧ Fd c.ty (cl ρ η₂.wit 0 0 u) ∧
+      ModeOK η₂.tid η₂.pfr η₂.seen .dev a.label c (rlI (gR cpy σ Cp E ws .dev) ws) ∧
+      ∃ N e, c.ty = .array (.lit N) e ∧ accs e ≠ none ∧ N ≤ η₂.ini a.label) ∧
+    Res.sw τ (ownW .dev ws) = ownW .dev (rlI (gR cpy σ Cp E ws .dev) ws) := by
+  rw [rlI_single h1]
+  simp only [gR]
+  by_cases hx : exmW Cp E ws
+  · rw [pubG_of_exm hx]
+    obtain ⟨a', ha', hc, hnF⟩ := hx; rw [h1] at ha'; simp at ha'; subst ha'
+    obtain ⟨c₂, hs2, hty⟩ := hm.csto _ _ hc h3
+    have hrc : N ≤ η₁.rc a.label :=
+      iniRc_of_exm (Xp := ∀ N e, c.ty = .array (.lit N) e → N ≤ η₁.rc a.label) hE h1 hmo hnF N e hT
+    exact ⟨⟨⟨cpy a.label, a.offset⟩, c₂, vals_rl_loc h1, h2, hs2, by rw [hty, hm.wit]; exact h4,
+      modeOK_cpy hm hc (c := c₂) _, N, e, by rw [hty]; exact hT, he, Nat.le_trans hrc (hci _ hc)⟩,
+      ownW_lift hm.sl hm.sr cpy .pub ws (fun e => by cases e)⟩
+  · rw [pubG_of_nexm hx]
+    have hF := fresh_of_nexm hE hm.cown h1 h3 hmo hx
+    have hmo2 := modeOK_lift hm (c := c) hF (fun _ => σ); rw [rlI_cst] at hmo2
+    exact ⟨⟨⟨σ a.label, a.offset⟩, c, vals_rl_loc h1, h2, hm.sto _ _ h3, by rw [hm.wit]; exact h4, hmo2,
+      N, e, hT, he, Nat.le_trans hN (hm.ini a.label)⟩, ownW_lift hm.sl hm.sr σ .pub ws (fun e => by cases e)⟩
+
 theorem loc_lift {ρ : Nat → Nat} {η₁ η₂ E : TEnv} (hm : LiftOKQ cpy σ τ Cp bv η₁ η₂) (hci : LiftCini cpy Cp η₁ η₂)
     (hE : SameV E η₁) {μ : Mode}
     {u : Ty} {ws : List Word} {a : WeakMem.Address} {c : Cell} {U : Ty}
@@ -91,7 +124,7 @@ theorem loc_lift {ρ : Nat → Nat} {η₁ η₂ E : TEnv} (hm : LiftOKQ cpy σ 
       IniAt_at (a := a) rfl rfl ?_ hI⟩, ownW_lift hm.sl hm.sr σ .own ws (fun _ => rfl)⟩
     · simp only [ModeOK]; simp only [ModeOKb] at hmo; rw [hm.tid]; exact hmo
     · have := hm.ini a.label; have := hm.rini a.label; simp only [modeIni]; omega
-  | pub | rgn _ =>
+  | pub | rgn _ | dev =>
     simp only [gR]
     by_cases hx : exmW Cp E ws
     · rw [pubG_of_exm hx]
@@ -184,7 +217,7 @@ theorem VRR_lift (hsc : ∀ l, Cp l → σ l ≠ cpy l) (hbc : ∀ l k, Cp l →
     rw [rlI_cst]; obtain ⟨⟨n, hn⟩, hX⟩ := h; exact ⟨⟨n, vals_rl_num.2 hn⟩, by rw [hX]; rfl⟩
   | opq o =>
     intro T TU ρ η₁ η₂ E rt ws X hm hci hE hRL hT hTU hTx hTUx hTd hTUd h; simp only [VRRB, VRF, VRb2] at h; simp only [VRR, VR, gc]
-    rw [rlI_cst]; obtain ⟨⟨n, hn⟩, hX⟩ := h; exact ⟨⟨n, vals_rl_num.2 hn⟩, by rw [hX]; rfl⟩
+    rw [rlI_cst]; obtain ⟨hv, hX⟩ := h; exact ⟨OpqR_rl hm.devOf hm.dfix hv, by rw [hX]; rfl⟩
   | tid =>
     intro T TU ρ η₁ η₂ E rt ws X hm hci hE hRL hT hTU hTx hTUx hTd hTUd h; simp only [VRRB, VRF, VRb2] at h; simp only [VRR, VR, gc]
     obtain ⟨⟨l, c, h1, h2, h3, h4⟩, hX⟩ := h
@@ -397,7 +430,7 @@ theorem VRR_lift (hsc : ∀ l, Cp l → σ l ≠ cpy l) (hbc : ∀ l k, Cp l →
     intro T TU ρ η₁ η₂ E rt ws X hm hci hE hRL hT hTU hTx hTUx hTd hTUd h; simp only [VRRB] at h; simp only [VRR, gc]
     rw [rlI_cst]
     obtain ⟨⟨i, d, h1, h2⟩, hX⟩ := h
-    refine ⟨⟨i, d, vals_rl_num.2 h1, ?_⟩, by rw [hX]; rfl⟩
+    refine ⟨⟨i, d, (by rw [vals_rl, h1]; simp [rlv, hm.cfix i (List.getElem?_eq_some_iff.1 h2.1).1]), ?_⟩, by rw [hX]; rfl⟩
     rw [hm.prog, hm.wit]; exact h2
   | void => intro T TU ρ η₁ η₂ E rt ws X hm hci hE hRL hT hTU hTx hTUx hTd hTUd h; simp only [VRRB] at h
   | tex κ b ih =>
@@ -448,9 +481,13 @@ theorem VRR_lift (hsc : ∀ l, Cp l → σ l ≠ cpy l) (hbc : ∀ l k, Cp l →
     intro T TU ρ η₁ η₂ E rt ws X hm hci hE hRL hT hTU hTx hTUx hTd hTUd h; simp only [VRRB] at h; simp only [VRR]
     obtain ⟨hc, hX⟩ := h
     rw [hX, gc_ptrOpt]
-    rcases hc with hn | ⟨a, c, h1, h2, h3, h4, hmo, h5⟩
+    rcases hc with hn | ⟨a, c, h1, h2, h3, h4, hmo, h5 | ⟨hd, N, e, hT, he, hN⟩⟩
     · exact ⟨Or.inl (vals_rlI_null hn), ownW_null hn⟩
-    · obtain ⟨h, hR⟩ := ref_lift hm hE h1 h2 h3 h4 hmo h5; exact ⟨Or.inr h, hR⟩
+    · obtain ⟨⟨a', c', g1, g2, g3, g4, g5, g6⟩, hR⟩ := ref_lift hm hE h1 h2 h3 h4 hmo h5
+      exact ⟨Or.inr ⟨a', c', g1, g2, g3, g4, g5, Or.inl g6⟩, hR⟩
+    · subst hd
+      obtain ⟨⟨a', c', g1, g2, g3, g4, g5, g6⟩, hR⟩ := ref_lift_devArr hm hci hE h1 h2 h3 h4 hmo hT he hN
+      exact ⟨Or.inr ⟨a', c', g1, g2, g3, g4, g5, Or.inr ⟨rfl, g6⟩⟩, hR⟩
   | loc μ u _ =>
     intro T TU ρ η₁ η₂ E rt ws X hm hci hE hRL hT hTU hTx hTUx hTd hTUd h; simp only [VRRB] at h; simp only [VRR]
     obtain ⟨hc, hX⟩ := h

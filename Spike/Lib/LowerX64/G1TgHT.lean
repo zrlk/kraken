@@ -186,7 +186,7 @@ macro "ht_step0" : tactic => `(tactic| first
   | (unfold ins) | (unfold lbl) | (unfold dir) | (unfold sysc) | (unfold ud2) | (unfold movFs)
   | (unfold ld) | (unfold st) | (unfold movRR) | (unfold movl) | (unfold zero32) | (unfold callSym)
   | (unfold jmpTo) | (unfold cmpAB) | (unfold loadArgs) | (unfold callArgs) | (unfold safepoint)
-  | (unfold epilogue)
+  | (unfold epilogue) | (unfold Scc.Emit.X64.loadIns)
   | (with_reducible apply HT.bind')
   | (intro _) | (dsimp only) | (split))
 

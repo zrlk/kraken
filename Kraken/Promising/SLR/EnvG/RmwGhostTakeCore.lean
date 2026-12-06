@@ -189,7 +189,8 @@ theorem InvGR.prepayTRC (H : LinkHypsTRC A tid pl Q) {cl : Prop} {c₀ c : Confi
     (fun st σ tree hQ hex =>
       ⟨H.link (TreeJLive.storeOkTC A tid pl I.State) st σ tree hQ hex (fun _ _ _ => trivial),
         H.link (TreeJLive.rmwOkTC A tid pl I.State) st σ tree hQ hex (fun _ _ _ => trivial)⟩)
-    rF t₁ w h he hg ht E hm hnp hrel
+    rF t₁ w (Thread.RelFulfilsLive.dev_none (m := { w with tid }) hrel (Memory.get?_append_last _ _))
+    h he hg ht E hm hnp hrel
 
 end RuleTRC
 

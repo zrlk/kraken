@@ -9,7 +9,7 @@ import WeakCore.TermCut
 At a `wrapOK`, closed, `noOR` cell type, every positive-width solid piece `U` around a
 non-word unit is key-free and own-free (`freeP_of_piece`), so (`valOfR_zero_fillP`) a typed word
 at it fills a resource-free piece value.  `FreeP U` replaces `HWbRUp`'s first disjunct
-`tb 0 U ∧ ¬ affine U` (agreed with).
+`tb 0 U ∧ ¬ affine U`.
 -/
 
 namespace TermA4

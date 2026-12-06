@@ -628,7 +628,7 @@ theorem seg_add {pc : Int64} {x a b : String} {e : Expr} {oa ob : Int64} {L : St
       have hlt : (s.st.1.regs.get (.low .rax .W64)).toNat < 2 ^ 64 := BitVec.isLt _
       have h9' : s.st.1.regs.rax.toNat = n + m := by simpa using h9
       have := s.st.1.regs.rax.toNat_lt
-      simp [TermRun.addW, hna, hnb, TermRun.cst, Promises.TVal.mk0, ValRep, h9']
+      simp [TermRun.addW, hna, hnb, TermRun.cst, Promises.TVal.mk0, ValRep, Scc.Sem.ValRepT, h9']
       omega
     exact ⟨by simp only [after, hpc] <;> exact pc_add pc _ _, hcode.after _ _, hL, rfl,
       hS.store hod hfree hv rfl rfl rfl⟩

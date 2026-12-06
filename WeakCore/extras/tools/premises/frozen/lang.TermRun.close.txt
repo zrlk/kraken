@@ -1,0 +1,4 @@
+CoreLang.Ty : Type
+CoreTerm.substTs : List CoreLang.Ty → Nat → Nat → CoreLang.Ty → CoreLang.Ty
+TermRun.close : List CoreLang.Ty → CoreLang.Ty → CoreLang.Ty
+  := fun σs τ => CoreTerm.substTs σs 0 0 τ

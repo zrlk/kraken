@@ -33,6 +33,8 @@ import Spike.Lib.X64HelloBoxM
 import Spike.Lib.X64HelloSpawnPl
 import Spike.Lib.X64HelloH2CP
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.RootHP
 
 open CoreLang CoreTerm
@@ -58,6 +60,7 @@ local notation "FAS" => Spike.Lib.X64.AS
 
 /-! ## `H1GAHG` without its region and frame condition fields -/
 
+variable (lbs) in
 /-- **`H1GAHG` at `WSH` but its region and frame condition fields and `hpl`** (`hi96`, `fcl`, `fcg`, `hR8`, `hFr`,
 `hunF`, `hF0`, `hpl`, which the pinned ghost discharges). -/
 structure H1GAH0 (L : RuntimeLayout) (W X : FragS isa) (Wc : Frag isa)
@@ -66,14 +69,14 @@ structure H1GAH0 (L : RuntimeLayout) (W X : FragS isa) (Wc : Frag isa)
     (frM : Ctl → TermRun.Frame) (R : Region) (F : MachineData → Prop) (J1 : FAS → Ctl → Prop) (tp : UInt64) :
     Prop where
   /-- `HMidPAH.wcWf`. -/
-  wcWf : WcMainWH (fun s c => W s c []) (fun _ _ => False) L.exe L.endPc R F F (tpXa (ms []) tp) J1 (QBH l b ws)
+  wcWf : WcMainWH (fun s c => W s c []) (fun _ _ => False) L.exe L.endPc R F F (tpXa (ms []) tp) J1 (QBH lbs l b ws)
   /-- `HMidPAH.res`. -/
   res : ∀ g : Ret0.AllocTcb.G × Ctl, g.1.ra = (L.lab ".Lwc_main.x1").toBitVec →
     ∀ nd, ReserveW (fun s c => W s c []) (fun _ _ => False) L.exe L.endPc (rARH R)
       (fun m => F m ∧ CallerCells R (-136) (-40) 8 m ∧ ResCtxH L.lab R
-        (rNH (tpXa (ms []) tp) L.lab R J1 (QBH l b ws) .call).J g m) ⟨g.1, 0#64, g.2⟩ nd
+        (rNH (tpXa (ms []) tp) L.lab R J1 (QBH lbs l b ws) .call).J g m) ⟨g.1, 0#64, g.2⟩ nd
   /-- `HMidPAH.tcb`. -/
-  tcb : ∀ c0 sl me cA fr, MidG (QBH l b ws) c0 cA ∧ FrMGH J1 fr sl me →
+  tcb : ∀ c0 sl me cA fr, MidG (QBH lbs l b ws) c0 cA ∧ FrMGH J1 fr sl me →
     ∀ g : Ret0.AllocTcb.G, g.ra = (L.lab x24L).toBitVec →
     ∀ nd, TcbWG (fun s c => W s c []) (fun _ _ => False) L.exe L.endPc (R.callee (-136) (-184) 8)
       (fun mm => F mm ∧ CallerCells R (-136) (-184) 8 mm ∧
@@ -91,9 +94,9 @@ structure H1GAH0 (L : RuntimeLayout) (W X : FragS isa) (Wc : Frag isa)
     ∀ m', F m' → Mem.loadInt m'.dmem (tH L.lab + 56#64) 8 = none
   /-- `HMidPAH.wcl`. -/
   wcl : ∀ s c sl me cA fr, At L.exe L.endPc R F (wcNSH L.lab c (tH L.lab) (kOf L.lab) sl me cA fr) s c →
-    SpawnSrcH l ws c → cA.toNat = b → FrMGH J1 fr sl me → StackM (r1Of L.lab) s.st.1 → W s c [] ∧ Wc s c
+    SpawnSrcH lbs l ws c → cA.toNat = b → FrMGH J1 fr sl me → StackM (r1Of L.lab) s.st.1 → W s c [] ∧ Wc s c
   /-- The level lift from `WSH` at main's frame, at a state writing off the arena (`hti_HOX`'s `hWX`). -/
-  hWX : ∀ c0 cA, MidG (QBH l b ws) c0 cA → ∀ s c,
+  hWX : ∀ c0 cA, MidG (QBH lbs l b ws) c0 cA → ∀ s c,
     WSH L a ar p Dt Cw Ctx lbl lsize (frM c0) (X0TH L (L.lab siteL)) s c → Spike.Lib.X64.HelloW2.OffW ar s →
       W s c [] ∧ X s c []
   /-- The thread init's fields (`hti_HOX`'s `hfld`). -/
@@ -105,6 +108,7 @@ structure H1GAH0 (L : RuntimeLayout) (W X : FragS isa) (Wc : Frag isa)
     Spike.Lib.X64.Rt.TakeOkA (ms []) F L.exe L.endPc (R'.callee (-48 - 0) (-200) 8) F'
       (Ret0.tiTake (tiQ (tH L.lab) c0 g) g')
 
+variable (lbs) in
 /-- **`H1GAH0` but `hWX`** (the level lift, a projection at the root's choices); `toH0` adds it back. -/
 structure H1GAH0W (L : RuntimeLayout) (W X : FragS isa) (Wc : Frag isa)
     (ms : List TermRun.Frame → MemSide isa) (p : Prog) (lbl : Lbl) (l : WeakMem.AllocLabel) (b : Nat)
@@ -112,14 +116,14 @@ structure H1GAH0W (L : RuntimeLayout) (W X : FragS isa) (Wc : Frag isa)
     (frM : Ctl → TermRun.Frame) (R : Region) (F : MachineData → Prop) (J1 : FAS → Ctl → Prop) (tp : UInt64) :
     Prop where
   /-- `HMidPAH.wcWf`. -/
-  wcWf : WcMainWH (fun s c => W s c []) (fun _ _ => False) L.exe L.endPc R F F (tpXa (ms []) tp) J1 (QBH l b ws)
+  wcWf : WcMainWH (fun s c => W s c []) (fun _ _ => False) L.exe L.endPc R F F (tpXa (ms []) tp) J1 (QBH lbs l b ws)
   /-- `HMidPAH.res`. -/
   res : ∀ g : Ret0.AllocTcb.G × Ctl, g.1.ra = (L.lab ".Lwc_main.x1").toBitVec →
     ∀ nd, ReserveW (fun s c => W s c []) (fun _ _ => False) L.exe L.endPc (rARH R)
       (fun m => F m ∧ CallerCells R (-136) (-40) 8 m ∧ ResCtxH L.lab R
-        (rNH (tpXa (ms []) tp) L.lab R J1 (QBH l b ws) .call).J g m) ⟨g.1, 0#64, g.2⟩ nd
+        (rNH (tpXa (ms []) tp) L.lab R J1 (QBH lbs l b ws) .call).J g m) ⟨g.1, 0#64, g.2⟩ nd
   /-- `HMidPAH.tcb`. -/
-  tcb : ∀ c0 sl me cA fr, MidG (QBH l b ws) c0 cA ∧ FrMGH J1 fr sl me →
+  tcb : ∀ c0 sl me cA fr, MidG (QBH lbs l b ws) c0 cA ∧ FrMGH J1 fr sl me →
     ∀ g : Ret0.AllocTcb.G, g.ra = (L.lab x24L).toBitVec →
     ∀ nd, TcbWG (fun s c => W s c []) (fun _ _ => False) L.exe L.endPc (R.callee (-136) (-184) 8)
       (fun mm => F mm ∧ CallerCells R (-136) (-184) 8 mm ∧
@@ -137,7 +141,7 @@ structure H1GAH0W (L : RuntimeLayout) (W X : FragS isa) (Wc : Frag isa)
     ∀ m', F m' → Mem.loadInt m'.dmem (tH L.lab + 56#64) 8 = none
   /-- `HMidPAH.wcl`. -/
   wcl : ∀ s c sl me cA fr, At L.exe L.endPc R F (wcNSH L.lab c (tH L.lab) (kOf L.lab) sl me cA fr) s c →
-    SpawnSrcH l ws c → cA.toNat = b → FrMGH J1 fr sl me → StackM (r1Of L.lab) s.st.1 → W s c [] ∧ Wc s c
+    SpawnSrcH lbs l ws c → cA.toNat = b → FrMGH J1 fr sl me → StackM (r1Of L.lab) s.st.1 → W s c [] ∧ Wc s c
   /-- The thread init's fields (`hti_HOX`'s `hfld`). -/
   hfld : ∀ e ∈ Ret0.ThreadInit.fields (tH L.lab) (Ret0.stacksA L.lab + 16384#64),
     StOk (ms []) F (tH L.lab + BitVec.ofNat 64 e.1) e.2
@@ -152,13 +156,14 @@ theorem H1GAH0W.toH0 {L : RuntimeLayout} {W X : FragS isa} {Wc : Frag isa}
     {ms : List TermRun.Frame → MemSide isa} {p : Prog} {lbl : Lbl} {l : WeakMem.AllocLabel} {b : Nat}
     {ws : List TermRun.Word} {a : BitVec 64} {ar : Arena} {Dt Cw : State → Prop} {Ctx : FragS isa} {lsize : Lsize}
     {frM : Ctl → TermRun.Frame} {R : Region} {F : MachineData → Prop} {J1 : FAS → Ctl → Prop} {tp : UInt64}
-    (h : H1GAH0W L W X Wc ms p lbl l b ws a ar Dt Cw Ctx lsize frM R F J1 tp)
-    (hWX : ∀ c0 cA, MidG (QBH l b ws) c0 cA → ∀ s c,
+    (h : H1GAH0W lbs L W X Wc ms p lbl l b ws a ar Dt Cw Ctx lsize frM R F J1 tp)
+    (hWX : ∀ c0 cA, MidG (QBH lbs l b ws) c0 cA → ∀ s c,
       WSH L a ar p Dt Cw Ctx lbl lsize (frM c0) (X0TH L (L.lab siteL)) s c → Spike.Lib.X64.HelloW2.OffW ar s →
         W s c [] ∧ X s c []) :
-    H1GAH0 L W X Wc ms p lbl l b ws a ar Dt Cw Ctx lsize frM R F J1 tp :=
+    H1GAH0 lbs L W X Wc ms p lbl l b ws a ar Dt Cw Ctx lsize frM R F J1 tp :=
   ⟨h.wcWf, h.res, h.tcb, h.resA, h.hdrA, h.tcbA, h.tid, h.wcl, hWX, h.hfld, h.htk⟩
 
+variable (lbs) in
 /-- **`H1GAH0W` but its runtime fields** (`resA`, `hdrA`, `tcbA`, `tid`, `hfld`, `htk`, which `h2`'s runtime
 facts prove); `toW` adds them back. -/
 structure H1GAH0V (L : RuntimeLayout) (W : FragS isa) (Wc : Frag isa)
@@ -166,14 +171,14 @@ structure H1GAH0V (L : RuntimeLayout) (W : FragS isa) (Wc : Frag isa)
     (ws : List TermRun.Word) (R : Region) (F : MachineData → Prop) (J1 : FAS → Ctl → Prop) (tp : UInt64) :
     Prop where
   /-- `HMidPAH.wcWf`. -/
-  wcWf : WcMainWH (fun s c => W s c []) (fun _ _ => False) L.exe L.endPc R F F (tpXa (ms []) tp) J1 (QBH l b ws)
+  wcWf : WcMainWH (fun s c => W s c []) (fun _ _ => False) L.exe L.endPc R F F (tpXa (ms []) tp) J1 (QBH lbs l b ws)
   /-- `HMidPAH.res`. -/
   res : ∀ g : Ret0.AllocTcb.G × Ctl, g.1.ra = (L.lab ".Lwc_main.x1").toBitVec →
     ∀ nd, ReserveW (fun s c => W s c []) (fun _ _ => False) L.exe L.endPc (rARH R)
       (fun m => F m ∧ CallerCells R (-136) (-40) 8 m ∧ ResCtxH L.lab R
-        (rNH (tpXa (ms []) tp) L.lab R J1 (QBH l b ws) .call).J g m) ⟨g.1, 0#64, g.2⟩ nd
+        (rNH (tpXa (ms []) tp) L.lab R J1 (QBH lbs l b ws) .call).J g m) ⟨g.1, 0#64, g.2⟩ nd
   /-- `HMidPAH.tcb`. -/
-  tcb : ∀ c0 sl me cA fr, MidG (QBH l b ws) c0 cA ∧ FrMGH J1 fr sl me →
+  tcb : ∀ c0 sl me cA fr, MidG (QBH lbs l b ws) c0 cA ∧ FrMGH J1 fr sl me →
     ∀ g : Ret0.AllocTcb.G, g.ra = (L.lab x24L).toBitVec →
     ∀ nd, TcbWG (fun s c => W s c []) (fun _ _ => False) L.exe L.endPc (R.callee (-136) (-184) 8)
       (fun mm => F mm ∧ CallerCells R (-136) (-184) 8 mm ∧
@@ -181,8 +186,9 @@ structure H1GAH0V (L : RuntimeLayout) (W : FragS isa) (Wc : Frag isa)
       (tcb2QH g c0) nd
   /-- `HMidPAH.wcl`. -/
   wcl : ∀ s c sl me cA fr, At L.exe L.endPc R F (wcNSH L.lab c (tH L.lab) (kOf L.lab) sl me cA fr) s c →
-    SpawnSrcH l ws c → cA.toNat = b → FrMGH J1 fr sl me → StackM (r1Of L.lab) s.st.1 → W s c [] ∧ Wc s c
+    SpawnSrcH lbs l ws c → cA.toNat = b → FrMGH J1 fr sl me → StackM (r1Of L.lab) s.st.1 → W s c [] ∧ Wc s c
 
+variable (lbs) in
 /-- **`H1GAH0V.res`'s statement**, named so the root's base can carry it as a field. -/
 abbrev ResV (L : RuntimeLayout) (W : FragS isa) (ms : List TermRun.Frame → MemSide isa) (l : WeakMem.AllocLabel)
     (b : Nat) (ws : List TermRun.Word) (R : Region) (F : MachineData → Prop) (J1 : FAS → Ctl → Prop) (tp : UInt64) :
@@ -190,12 +196,13 @@ abbrev ResV (L : RuntimeLayout) (W : FragS isa) (ms : List TermRun.Frame → Mem
   ∀ g : Ret0.AllocTcb.G × Ctl, g.1.ra = (L.lab ".Lwc_main.x1").toBitVec →
     ∀ nd, ReserveW (fun s c => W s c []) (fun _ _ => False) L.exe L.endPc (rARH R)
       (fun m => F m ∧ CallerCells R (-136) (-40) 8 m ∧ ResCtxH L.lab R
-        (rNH (tpXa (ms []) tp) L.lab R J1 (QBH l b ws) .call).J g m) ⟨g.1, 0#64, g.2⟩ nd
+        (rNH (tpXa (ms []) tp) L.lab R J1 (QBH lbs l b ws) .call).J g m) ⟨g.1, 0#64, g.2⟩ nd
 
+variable (lbs) in
 /-- **`H1GAH0V.tcb`'s statement**, named so the root's base can carry it as a field. -/
 abbrev TcbV (L : RuntimeLayout) (W : FragS isa) (l : WeakMem.AllocLabel) (b : Nat) (ws : List TermRun.Word)
     (R : Region) (F : MachineData → Prop) (J1 : FAS → Ctl → Prop) : Prop :=
-  ∀ c0 sl me cA fr, MidG (QBH l b ws) c0 cA ∧ FrMGH J1 fr sl me →
+  ∀ c0 sl me cA fr, MidG (QBH lbs l b ws) c0 cA ∧ FrMGH J1 fr sl me →
     ∀ g : Ret0.AllocTcb.G, g.ra = (L.lab x24L).toBitVec →
     ∀ nd, TcbWG (fun s c => W s c []) (fun _ _ => False) L.exe L.endPc (R.callee (-136) (-184) 8)
       (fun mm => F mm ∧ CallerCells R (-136) (-184) 8 mm ∧
@@ -207,7 +214,7 @@ theorem H1GAH0V.toW {L : RuntimeLayout} {W X : FragS isa} {Wc : Frag isa}
     {ms : List TermRun.Frame → MemSide isa} {p : Prog} {lbl : Lbl} {l : WeakMem.AllocLabel} {b : Nat}
     {ws : List TermRun.Word} {a : BitVec 64} {ar : Arena} {Dt Cw : State → Prop} {Ctx : FragS isa} {lsize : Lsize}
     {frM : Ctl → TermRun.Frame} {R : Region} {F : MachineData → Prop} {J1 : FAS → Ctl → Prop} {tp : UInt64}
-    (h : H1GAH0V L W Wc ms l b ws R F J1 tp)
+    (h : H1GAH0V lbs L W Wc ms l b ws R F J1 tp)
     (resA : ∀ g : Ret0.AllocTcb.G × Ctl, ResOkA (ms []) F L.exe L.endPc (rARH R) F ⟨g.1, 0#64, g.2⟩)
     (hdrA : ∀ c0 g, StOk (ms []) F (hdrA L.lab (tcb2QH g c0)) ((tcb2QH g c0).h ||| 1#64 <<< 36))
     (tcbA : ∀ c0 g, TcbOkGA (ms []) F L.exe L.endPc (R.callee (-136) (-184) 8) F (tcb2QH g c0))
@@ -220,7 +227,7 @@ theorem H1GAH0V.toW {L : RuntimeLayout} {W X : FragS isa} {Wc : Frag isa}
       R' = R.callee (-136) (-248) 8 → ∀ (g g' : Ret0.AllocTcb.G),
       Spike.Lib.X64.Rt.TakeOkA (ms []) F L.exe L.endPc (R'.callee (-48 - 0) (-200) 8) F'
         (Ret0.tiTake (tiQ (tH L.lab) c0 g) g')) :
-    H1GAH0W L W X Wc ms p lbl l b ws a ar Dt Cw Ctx lsize frM R F J1 tp :=
+    H1GAH0W lbs L W X Wc ms p lbl l b ws a ar Dt Cw Ctx lsize frM R F J1 tp :=
   ⟨h.wcWf, h.res, h.tcb, resA, hdrA, tcbA, tid, h.wcl, hfld, htk⟩
 
 /-! ## `hCI` at the pinned ghost -/
@@ -237,16 +244,16 @@ set_option hygiene false in
 local notation "Ly" => RuntimeLayout.ofPlaceWX hpw IH
 
 set_option hygiene false in
-local notation "LB" => Spike.Lib.X64WakeLoadT.L0T (Ly).Λ
+local notation "LB" => Spike.Lib.X64WakeLoadT.L0T lbs (Ly).Λ
 
 /-- **`hCP_of`'s `hCI` at the pinned ghosts** (`X64HelloH2CP.cloneInvH_of_mid` at `GJ1RH`, `GJ1H`'s half read
 by `X64HelloH2G.hG_of`, main's id at its TCB by `Box.hmt_H`). -/
 theorem hCI_RH {F0 : MachineData → Prop} {W : FragS isa} {Wc : Frag isa}
     {l : WeakMem.AllocLabel} {b : Nat} {l' : WeakMem.AllocLabel} {b' n' : Nat}
     (hl : (LB) l = none) (hl' : Spike.Lib.X64ConsumerA.upd (LB) l b l' = none) :
-    ∀ s c fs, Spike.Lib.X64HelloHMid.CloneMidH (Ly) F0 (GJ1RH (Ly) (Spike.Lib.X64ConsumerA.upd (LB) l b) l) W Wc
+    ∀ s c fs, Spike.Lib.X64HelloHMid.CloneMidH lbs (Ly) F0 (GJ1RH (Ly) (Spike.Lib.X64ConsumerA.upd (LB) l b) l) W Wc
         l' b' (Spike.Lib.X64HelloHMid.slWsH l) n' s c fs →
-      Spike.Lib.X64HelloPreA.CloneInvH (Ly) (Ly).endPc
+      Spike.Lib.X64HelloPreA.CloneInvH lbs (Ly) (Ly).endPc
         (Spike.Lib.X64ConsumerA.upd (Spike.Lib.X64ConsumerA.upd (LB) l b) l' b') s c [] :=
   Spike.Lib.X64HelloH2CP.cloneInvH_of_mid (by simp [Spike.Lib.X64ConsumerA.upd])
     fun R F J1 t h => Spike.Lib.X64HelloH2G.hG_of hl' (Spike.Lib.X64.HelloPh.Box.hmt_H hpw i0 hl) R F J1 t h.1
@@ -275,13 +282,13 @@ theorem hP_ofG (hA13 : Scc.Cert.Spawn.X64.a13data (Ly).Λ o.prog o.secs = true)
     {l : WeakMem.AllocLabel} {b : Nat} {a : BitVec 64} {ar : Arena} {Dt Cw : State → Prop}
     {Ctx : FragS isa} {lsize : Lsize} {frM : Ctl → TermRun.Frame} {lbl1 : Lbl} {lr : WeakMem.AllocLabel}
     {V : Ctl → Frag isa} {R : Region} {F : MachineData → Prop} {J1 : FAS → Ctl → Prop} {tp : UInt64}
-    (hl : lbl1 l = none) (hmt : lbl1 (Spike.Lib.X64WakeSrcDefs.mainTidLbl 2) = some ((Ly).pinA.toNat + 8))
+    (hl : lbl1 l = none) (hmt : lbl1 (Spike.Lib.X64WakeSrcDefs.mainTidLbl lbs) = some ((Ly).pinA.toNat + 8))
     (hG : GJ1RH (Ly) lbl1 lr R F J1 tp)
-    (h0 : H1GAH0W (Ly) W X Wc ms p (Spike.Lib.X64ConsumerA.upd lbl1 l b) l b (Spike.Lib.X64HelloHMid.slWsH lr) a
+    (h0 : H1GAH0W lbs (Ly) W X Wc ms p (Spike.Lib.X64ConsumerA.upd lbl1 l b) l b (Spike.Lib.X64HelloHMid.slWsH lr) a
       ar Dt Cw Ctx lsize frM R F J1 tp)
-    (hWX : ∀ c0 cA, MidG (QBH l b (Spike.Lib.X64HelloHMid.slWsH lr)) c0 cA → ∀ s c, V c0 s c →
+    (hWX : ∀ c0 cA, MidG (QBH lbs l b (Spike.Lib.X64HelloHMid.slWsH lr)) c0 cA → ∀ s c, V c0 s c →
       Spike.Lib.X64.HelloW2.OffW ar s → W s c [] ∧ X s c []) :
-    Spike.Lib.X64.HelloH1A.H1GAHG (Ly) W X Wc ms p (Spike.Lib.X64ConsumerA.upd lbl1 l b) l b
+    Spike.Lib.X64.HelloH1A.H1GAHG lbs (Ly) W X Wc ms p (Spike.Lib.X64ConsumerA.upd lbl1 l b) l b
       (Spike.Lib.X64HelloHMid.slWsH lr) ar V R F J1 tp := by
   have hpl := Spike.Lib.X64.HelloPh.SpawnPl.hplQ_GJ1H (b' := b) hl hmt hG.1
   have hlh := gj1RH_lo hG

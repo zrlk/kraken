@@ -96,7 +96,7 @@ theorem wp_swpa {P : Params} {A : Arch} {tid : Nat} (htid : tid < P.N) (hN0 : 0 
       · obtain ⟨hpr', hvs⟩ := finishInstr_relKey ht'
         -- the lock's forwarding item is the swap's write of `1`, at `coh`
         have hfw4 : ∀ f, t'.views.getFwd P.Lk = some f →
-            (rmwAfter A .acq false ⟨P.l, 4⟩ cx').mem.get? f.time = some ⟨P.Lk, 1#128, tid⟩ ∧
+            (rmwAfter A .acq false ⟨P.l, 4⟩ cx').mem.get? f.time = some ⟨P.Lk, 1#128, tid, none⟩ ∧
               f.time ≤ t'.views.getCoh P.Lk := fun f hf => by
           have h5 : t'.views.fwdb = (rmwAfter A .acq false ⟨P.l, 4⟩ cx').views.fwdb := by
             simpa using congrArg Views.fwdb hvs

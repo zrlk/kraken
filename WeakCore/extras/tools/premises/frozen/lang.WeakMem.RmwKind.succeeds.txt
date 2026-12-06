@@ -1,0 +1,8 @@
+WeakMem.RmwKind : Type
+WeakMem.RmwKind.succeeds : WeakMem.RmwKind → WeakMem.Val → Bool
+  := fun x x_1 =>
+  match x, x_1 with
+  | WeakMem.RmwKind.cas e, v => decide (v = e)
+  | x, x_2 => true
+WeakMem.Val : Type
+WeakMem.instDecidableEqVal : DecidableEq WeakMem.Val

@@ -153,7 +153,7 @@ write tail (`hU`, for every switch value and frame condition of the switch
 region) at a depth `D` (`hD0`, `hD8`, `hD`) and limit room `ZU`
 (`hroomU`), the output is `Correct` over the target on parsed texts at
 `E`. -/
-theorem x64_lower_correctES_of_user (hp : Scc.Lower.Accepted1 p = true) {em : Scc.Lower.X64.Emitted}
+theorem x64_lower_correctES_of_user {lbs : Nat} (hp : Scc.Lower.Accepted1 p = true) {em : Scc.Lower.X64.Emitted}
     (hlow : Scc.Lower.X64.lowerAll? cfg p = .ok em) {Λ : Scc.Sem.Layout}
     (h : placeOKAt pcfg Λ (O) = true) (hs : ∀ l, Λ.static l = none) {B : Scc.Sem.Budget} {arch : WeakMem.Arch}
     {E : Entry} (hE : E.Ok (Ly h).Λ)
@@ -170,7 +170,7 @@ theorem x64_lower_correctES_of_user (hp : Scc.Lower.Accepted1 p = true) {em : Sc
         (UPostS p (Ly h).Λ.static Spike.Lib.X64Consumer.c0)
         (((_root_.Executable.labels (Ly h).exe).label bareMC.sp0).toBitVec) Spike.Lib.X64Consumer.c0
         (tpOf (Ret0.pinA (_root_.Executable.labels (Ly h).exe).label + 0#64 + 8#64))) :
-    Scc.Sem.Correct (TParE E) (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) p) (Ly h).Λ B
+    Scc.Sem.Correct (TParE E) (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) p) (Ly h).Λ B
       ((O).prog, (O).secs, (O).labelOffs) := by
   have hs' : (Ly h).Λ.static = fun _ => none := funext hs
   have htl := tail_bare_of_checked (Spike.Lib.LowerNode.checkedOf_accepted1 hp) hlow sizes labelOffs

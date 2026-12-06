@@ -200,6 +200,9 @@ theorem store_target {p : Prog} {ρ : Nat → Nat} {η : TEnv} {σs : List Ty} {
   | storePub hp _ hc _ hu hsub =>
     exact ⟨_, _, _, hp, hc, sub_opaqueOK hsub
       (peek_opaqueOK htv (use_inv (ρ := ρ) (η := η) (σs := σs) (env := env) hu).1)⟩
+  | storeDev hp _ hc _ hu hsub =>
+    exact ⟨_, _, _, hp, hc, sub_opaqueOK hsub
+      (peek_opaqueOK htv (use_inv (ρ := ρ) (η := η) (σs := σs) (env := env) hu).1)⟩
   | storeRgn hp _ hc _ hu _ hsub _ | storeCap hp _ hc _ hu _ _ hsub _ =>
     exact ⟨_, _, _, hp, hc, TermTyped.opaqueOK_subR
       (peek_opaqueOK htv (use_inv (ρ := ρ) (η := η) (σs := σs) (env := env) hu).1) hsub⟩
@@ -358,7 +361,7 @@ theorem seenHid_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {M
             Classical.byContradiction fun h3 => hx ⟨N, e, us', h1, h2, h3⟩
         cases μs with
         | own => exact absurd (slot_lt hini husU hj N e us' hty he) hge
-        | pub | rgn _ =>
+        | pub | rgn _ | dev =>
           have hI := slot_lt hini husU hj
           have hlt : (CE η).rc ad.label < (CE η).ini ad.label := by
             refine Nat.lt_of_not_le fun hle => hge ?_
@@ -372,7 +375,7 @@ theorem seenHid_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {M
             exact hid_of_hidden hnw (hh _ hI) hfB hnp (msg_of_undef hnw (hh _ hI) hfB hnp hU)
     · cases μs with
       | own => exact absurd hmode hown
-      | pub | rgn _ =>
+      | pub | rgn _ | dev =>
         obtain ⟨f, hf, hsv⟩ := hmode
         rcases hsv with hsn | hv
         · rcases hPI.1 ad.label hsn with ⟨c2, h2, h3⟩ | ⟨h2, -⟩
@@ -429,7 +432,7 @@ theorem seenHid_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {M
       exact ⟨_, mc, hcohV, hmc, hml⟩
     cases μs with
     | own => exact absurd (slot_lt hini husU hj N e us' hty he) hge
-    | pub | rgn _ =>
+    | pub | rgn _ | dev =>
       have hI := slot_lt hini husU hj
       have hlt : (CE η).rc ad.label < (CE η).ini ad.label := by
         refine Nat.lt_of_not_le fun hle => hge ?_
@@ -581,7 +584,7 @@ theorem seenHidX_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {
       · have hge := hge
         cases μs with
         | own => exact absurd (slot_lt hini husU hj N e us' hty he) hge
-        | pub | rgn _ =>
+        | pub | rgn _ | dev =>
           have hI := slot_lt hini husU hj
           have hlt : (CE η).rc ad.label < (CE η).ini ad.label := by
             refine Nat.lt_of_not_le fun hle => hge ?_
@@ -595,7 +598,7 @@ theorem seenHidX_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {
             exact hid_of_hidden hnw (hh _ hI) hfB hnp (msg_of_undef hnw (hh _ hI) hfB hnp hU)
     · cases μs with
       | own => exact absurd hmode hown
-      | pub | rgn _ =>
+      | pub | rgn _ | dev =>
         obtain ⟨f, hf, hsv⟩ := hmode
         rcases hsv with hsn | hv
         · rcases hPI.1 ad.label hsn with ⟨c2, h2, h3⟩ | ⟨h2, -⟩
@@ -652,7 +655,7 @@ theorem seenHidX_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {
       exact ⟨_, mc, hcohV, hmc, hml⟩
     cases μs with
     | own => exact absurd (slot_lt hini husU hj N e us' hty he) hge
-    | pub | rgn _ =>
+    | pub | rgn _ | dev =>
       have hI := slot_lt hini husU hj
       have hlt : (CE η).rc ad.label < (CE η).ini ad.label := by
         refine Nat.lt_of_not_le fun hle => hge ?_

@@ -188,7 +188,7 @@ def has (s t : String) : Bool := (s.splitOn t).length > 1
 -- a thread outside the kid shapes: the search still runs; exit 5; kid.u has no `main`, so no main instance either
 -- (a note; before, the main instance's PROVED line was vacuous: no start state)
 #guard run ["--check-only", "kid.u"] fs ==
-  { stderr := "kid.u:1:10: scenario K: scenario start: setup init(), threads h()\n  bounded search: promise-free runs only, 2 configurations, search complete\n  verdict: no fair livelock found\n  thread 0 h(…): results {ℓ0}\nkid.u:7:13: note: in h: live def h: no main-start instance: the start wrapper's call `main(())` is not accepted by the checker (no `main`, a `main` whose argument is not `Unit` or that takes index or type parameters, or a `main` whose call or result the checker refuses); at most the live[K] scenario instance is proved\n7 | live[K] def h(x : Int) : Int =\n  |             ^\nkid.u:7:13: in h: live: live[K] def h: no scenario instance: thread h's argument type Int is not the setup's result, a pair of it and the literals, or the literals alone\n7 | live[K] def h(x : Int) : Int =\n  |             ^\n",
+  { stderr := "kid.u:1:10: scenario K: scenario start: setup init(), threads h()\n  bounded search: promise-free runs only, 2 configurations, search complete\n  verdict: no fair livelock found\n  thread 0 h(…): results {ℓ2}\nkid.u:7:13: note: in h: live def h: no main-start instance: the start wrapper's call `main(())` is not accepted by the checker (no `main`, a `main` whose argument is not `Unit` or that takes index or type parameters, or a `main` whose call or result the checker refuses); at most the live[K] scenario instance is proved\n7 | live[K] def h(x : Int) : Int =\n  |             ^\nkid.u:7:13: in h: live: live[K] def h: no scenario instance: thread h's argument type Int is not the setup's result, a pair of it and the literals, or the literals alone\n7 | live[K] def h(x : Int) : Int =\n  |             ^\n",
     code := 5 }
 -- --check-only --live-proof: a usage error
 #guard run ["--check-only", "--live-proof", "ep.u"] fs ==
@@ -357,3 +357,188 @@ open SceFront in
 #guard (elaborate "dup.u" ["lib"] fs).diags.any fun d => d.cls == DiagClass.imports && SDiag.isError d
 
 end SceTest
+
+/-!
+## SceUnitTest — modules M0 + M1: the `.unit` mode, on an in-memory file system
+
+Unit files, headers, qualified names, privacy, conformance (K1–K5), the closure rule by construction, Form B core
+names, M-main, parametric aliases, and source names in messages.
+-/
+open CoreLang CoreTerm Syntax USyntax UDiag SceRun SceFront
+
+namespace SceUnitTest
+
+def fsOf (files : List (String × String)) : FS := fun f =>
+  match files.find? (·.1 == f) with
+  | some (_, s) => .ok s
+  | none => .error "no such file"
+
+def errs (u : UFront) : List String := (u.front.diags.filter isErr).map (·.d.msg)
+def hasErr (u : UFront) (pat : String) : Bool := (errs u).any fun m => (m.splitOn pat).length > 1
+
+def unitF : String := "unit net\ninterface \"Ring.i\"\nmodule \"RingImpl.u\"\nmodule \"Main.u\"\nroot Main\n"
+def ringI : String := "interface Ring\ntype P(a) = a * a\ndef push(x : Int) : Int\ndef peek(x : Int) : Int = ret x\ndef sw(p : P(Int)) : P(Int)\n"
+def ringU : String :=
+  "module RingImpl implements Ring\ndef get(x : Int) : Int = ret x\ndef push(x : Int) : Int = tail get(x)\n" ++
+  "def sw(p : Int * Int) : Int * Int =\n  let (a, b) = p\n  ret (b, a)\n"
+def mainU : String :=
+  "module Main\nimport Ring\ndef main(u : Unit) : Unit =\n  let a = Ring.push(1)\n  let b = Ring.peek(a)\n  ret ()\n"
+def files (ring main : String := "") : List (String × String) :=
+  [("net.unit", unitF), ("Ring.i", ringI), ("RingImpl.u", if ring.isEmpty then ringU else ring),
+   ("Main.u", if main.isEmpty then mainU else main)]
+def ufOf (ring main : String := "") (checkOnly := false) : UFront := elaborateUnit "net.unit" (fsOf (files ring main)) checkOnly
+
+-- T0/T6: the good unit elaborates; core names are Form B, `main` stays `main`; a whole checked program
+#guard errs (ufOf) == []
+#guard (ufOf).front.prog.map (·.name) == ["_4Ring_peek", "_8RingImpl_get", "_4Ring_push", "_4Ring_sw", "main"]
+#guard (ufOf).front.checked?.isSome
+#guard flatName "Ring" "push" == "_4Ring_push"
+-- `sce net.unit` emits the program, header from the unit file
+#guard (run ["net.unit"] (fsOf (files))).code == 0
+#guard (run ["net.unit"] (fsOf (files))).stdout.startsWith "-- sce: from net.unit\n"
+-- T3: a private name is invisible to importers; qualified only without `from`
+#guard hasErr (ufOf "" "module Main\nimport Ring\ndef main(u : Unit) : Unit =\n  let a = get(1)\n  ret ()\n") "unknown block 'get'"
+#guard hasErr (ufOf "" "module Main\nimport Ring\ndef main(u : Unit) : Unit =\n  let a = push(1)\n  ret ()\n") "unknown block 'push'"
+#guard errs (ufOf "" "module Main\nfrom Ring import push\ndef main(u : Unit) : Unit =\n  let a = push(1)\n  ret ()\n") == []
+#guard hasErr (ufOf "" "module Main\nfrom Ring import nope\ndef main(u : Unit) : Unit = ret ()\n") "declares no nope"
+-- T4: conformance
+#guard hasErr (ufOf ("module RingImpl implements Ring\ndef push(x : U64) : Int = ret 0\n" ++
+    "def sw(p : Int * Int) : Int * Int = ret p\n")) "does not match its signature in interface Ring: the argument type differs"
+#guard hasErr (ufOf "module RingImpl implements Ring\ndef sw(p : Int * Int) : Int * Int = ret p\n") "Ring.push has no implementation"
+#guard errs (ufOf "module RingImpl implements Ring\ndef sw(p : Int * Int) : Int * Int = ret p\n" "" true) == []
+#guard hasErr (ufOf (ringU ++ "def peek(x : Int) : Int = ret x\n")) "fully defined in interface Ring"
+#guard hasErr (ufOf ("module RingImpl implements Ring\nprivate def push(x : Int) : Int = ret x\n" ++
+    "def sw(p : Int * Int) : Int * Int = ret p\n")) "cannot be private"
+-- M-main and roots
+#guard hasErr (ufOf "" "module Main\nimport Ring\ndef start(u : Unit) : Unit = ret ()\n") "defines no main"
+#guard hasErr (elaborateUnit "lib.unit" (fsOf [("lib.unit", "unit lib\ninterface \"Ring.i\"\nmodule \"RingImpl.u\"\n"),
+    ("Ring.i", ringI), ("RingImpl.u", ringU)])) "has no root"
+#guard errs (elaborateUnit "lib.unit" (fsOf [("lib.unit", "unit lib\ninterface \"Ring.i\"\nmodule \"RingImpl.u\"\n"),
+    ("Ring.i", ringI), ("RingImpl.u", ringU)]) true) == []
+-- T1/T2: unit file and headers
+#guard hasErr (elaborateUnit "x.unit" (fsOf [("x.unit", "interface \"Ring.i\"\n")])) "begins with `unit NAME`"
+#guard hasErr (ufOf "" "def main(u : Unit) : Unit = ret ()\n") "begins with `interface N` or `module N`"
+#guard hasErr (ufOf "" "module Ring\ndef main(u : Unit) : Unit = ret ()\n") "module Ring has the name of an interface it does not implement"
+-- T8: messages in source names: a checker error on a call of an interface item names `Ring.push`
+#guard hasErr (ufOf "" "module Main\nimport Ring\ndef main(u : Unit) : Unit =\n  let a = Ring.push(())\n  ret ()\n") "Ring.push"
+#guard !((errs (ufOf "" "module Main\nimport Ring\ndef main(u : Unit) : Unit =\n  let a = Ring.push(())\n  ret ()\n")).any
+    fun m => (m.splitOn "_4Ring").length > 1)
+
+-- §15.1: constants in interfaces, in terms and in types; N6; N7; K3
+def ringIC : String := ringI ++ "const CAP = 16\n"
+def ufC (main : String) (ring : String := ringU) : UFront :=
+  elaborateUnit "net.unit" (fsOf [("net.unit", unitF), ("Ring.i", ringIC), ("RingImpl.u", ring), ("Main.u", main)])
+#guard errs (ufC "module Main\nimport Ring\ndef main(u : Unit) : Unit =\n  let a = Ring.push(Ring.CAP)\n  ret ()\n") == []
+#guard errs (ufC ("module Main\nfrom Ring import CAP\ndef g(b : {Loc pub Array[CAP] U32 | ini >= CAP}) : Unit = ret ()\n" ++
+    "def main(u : Unit) : Unit = ret ()\n")) == []
+#guard hasErr (ufC "module Main\nconst k = 3\ndef main(u : Unit) : Unit = ret ()\n") "a constant in a unit cannot have that name"
+#guard hasErr (ufC "module Main\nconst ONE = 1\nproto L = <0, 1!; 0->ONE>\ndef main(u : Unit) : Unit = ret ()\n") "name families by index"
+#guard hasErr (ufC "module Main\nimport Ring\ndef main(u : Unit) : Unit = ret ()\n" (ringU ++ "const CAP = 3\n")) "constant CAP is declared by interface Ring"
+
+-- T-C2: a constant in `lends(…)`; T-C3: a constant where a name is needed; T-C4: an imported constant as a binder
+#guard hasErr (ufC "module Main\nconst ONE = 1\nproto L = <0, 1!; 0->1; lends(ONE)>\ndef main(u : Unit) : Unit = ret ()\n") "name families by index"
+#guard hasErr (ufC ("module Main\nfrom Ring import CAP\ndef g{n}(x : Int) : Int = ret x\n" ++
+    "def main(u : Unit) : Unit =\n  let a = g{CAP}(1)\n  ret ()\n")) "'CAP' (a constant, 16)"
+#guard hasErr (ufC "module Main\nfrom Ring import CAP\ndef main(u : Unit) : Unit =\n  let CAP = 1\n  ret ()\n") "'CAP' (a constant, 16)"
+#guard hasErr (ufC "module Main\nimport Ring\ndef main(u : Unit) : Unit =\n  let Ring.CAP = 1\n  ret ()\n") "'Ring.CAP' (a constant, 16)"
+
+-- T2: the reserved forms
+#guard hasErr (ufOf "" "generic module Main\ndef main(u : Unit) : Unit = ret ()\n") "`generic` is reserved"
+#guard hasErr (ufOf "" "module Main = Ring\ndef main(u : Unit) : Unit = ret ()\n") "reserved for generic modules"
+#guard hasErr (ufOf "" "module Main\ntype T : Type\ndef main(u : Unit) : Unit = ret ()\n") "reserved for a later stage (M2)"
+
+-- T7: index aliases equal the hand-written type: own, qualified, through `from`, compound arguments, under a binder
+def ringIB : String := ringI ++ "type Buf{k} = {Loc own Array[k] U32 | ini >= k}\n"
+def ufB (main : String) : UFront :=
+  elaborateUnit "net.unit" (fsOf [("net.unit", unitF), ("Ring.i", ringIB), ("RingImpl.u", ringU), ("Main.u", main)])
+def mainOf (hdr sig : String) : String := hdr ++ "def g" ++ sig ++ " : Unit = ret ()\ndef main(u : Unit) : Unit = ret ()\n"
+def sameB (hdr a b : String) : Bool :=
+  let x := ufB (mainOf hdr a)
+  let y := ufB (mainOf hdr b)
+  showProg x.front.prog == showProg y.front.prog && errs x == [] && errs y == [] && !x.front.prog.isEmpty
+#guard sameB "module Main\nimport Ring\n" "{n}(b : Ring.Buf{n})" "{n}(b : {Loc own Array[n] U32 | ini >= n})"
+#guard sameB "module Main\nfrom Ring import Buf\n" "{n}(b : Buf{n})" "{n}(b : {Loc own Array[n] U32 | ini >= n})"
+#guard sameB "module Main\nfrom Ring import Buf\n" "{n}(b : Buf{n+1})" "{n}(b : {Loc own Array[n+1] U32 | ini >= n+1})"
+#guard sameB "module Main\nfrom Ring import Buf\n" "(b : Buf{4})" "(b : {Loc own Array[4] U32 | ini >= 4})"
+#guard sameB "module Main\nfrom Ring import Buf\n" "(b : exists j. Buf{j+1})" "(b : exists j. {Loc own Array[j+1] U32 | ini >= j+1})"
+-- under `forall` both spellings give the same program and the same (scope) refusal
+#guard let x := ufB (mainOf "module Main\nfrom Ring import Buf\n" "(b : forall j. Buf{j+1})")
+  let y := ufB (mainOf "module Main\nfrom Ring import Buf\n" "(b : forall j. {Loc own Array[j+1] U32 | ini >= j+1})")
+  showProg x.front.prog == showProg y.front.prog && errs x == errs y && !x.front.prog.isEmpty
+#guard sameB "module Main\ntype B2{k} = {Loc own Array[k] U32 | ini >= k}\n" "{n}(b : B2{n})" "{n}(b : {Loc own Array[n] U32 | ini >= n})"
+#guard hasErr (ufB (mainOf "module Main\nfrom Ring import Buf\n" "{n}(b : Buf)")) "takes index arguments"
+#guard hasErr (ufB ("module Main\ndef g{n}(b : B2{n}) : Unit = ret ()\ntype B2{k} = {Loc own Array[k] U32 | ini >= k}\n" ++
+    "def main(u : Unit) : Unit = ret ()\n")) "declared later"
+
+-- §15.2 (S2): clause labels
+def lockL : String := "proto Lock = <FREE: 0, HELD: 1!; FREE->HELD, HELD->FREE>\n"
+def lockN : String := "proto Lock = <0, 1!; 0->1, 1->0>\n"
+def ufL (main : String) (ring : String := ringI) : UFront :=
+  elaborateUnit "net.unit" (fsOf [("net.unit", unitF), ("Ring.i", ring), ("RingImpl.u", ringU), ("Main.u", main)])
+def mainL (proto sig : String) : String :=
+  "module Main\nimport Ring\n" ++ proto ++ "def f{r}(t : " ++ sig ++ ") : " ++ sig ++ " = ret t\ndef main(u : Unit) : Unit = ret ()\n"
+def sameL (a b : UFront) : Bool := showProg a.front.prog == showProg b.front.prog && errs a == [] && errs b == [] && !a.front.prog.isEmpty
+-- a label in a transition is the clause index; `Lock.HELD` is the value
+#guard sameL (ufL (mainL lockL "Tok[r, Lock, Lock.HELD]")) (ufL (mainL lockN "Tok[r, Lock, 1]"))
+#guard sameL (ufL (mainL lockL "Tok[r, Lock, Lock.FREE]")) (ufL (mainL lockN "Tok[r, Lock, 0]"))
+-- a family label is refused outside the literal
+#guard hasErr (ufL (mainL "proto Ev = <EVEN: 2k, ODD: 2k+1!; EVEN->ODD, ODD->EVEN+1>\n" "Tok[r, Ev, Ev.EVEN]"))
+  "names a family of states"
+-- a contextual word as a label; a label twice; a label with a constant's name (N1)
+#guard hasErr (ufL (mainL "proto L = <ghost: 0, H: 1!; 0->1, 1->0>\n" "Tok[r, L, 0]")) "a state label cannot have that name"
+#guard hasErr (ufL (mainL "proto L = <A: 0, A: 1!; 0->1, 1->0>\n" "Tok[r, L, 0]")) "label A is used twice"
+#guard hasErr (ufL (mainL ("const HELD = 1\n" ++ lockL) "Tok[r, Lock, 1]")) "has the name of a constant"
+-- imported: `Ring.Lock.HELD`, and `Lock.HELD` after `from Ring import Lock`
+#guard sameL (ufL ("module Main\nimport Ring\ndef f{r}(t : Tok[r, Ring.Lock, Ring.Lock.HELD]) : Tok[r, Ring.Lock, Ring.Lock.HELD] = ret t\n" ++
+    "def main(u : Unit) : Unit = ret ()\n") (ringI ++ lockL))
+  (ufL ("module Main\nimport Ring\ndef f{r}(t : Tok[r, Ring.Lock, 1]) : Tok[r, Ring.Lock, 1] = ret t\n" ++
+    "def main(u : Unit) : Unit = ret ()\n") (ringI ++ lockL))
+#guard sameL (ufL ("module Main\nfrom Ring import Lock\ndef f{r}(t : Tok[r, Lock, Lock.HELD]) : Tok[r, Lock, Lock.HELD] = ret t\n" ++
+    "def main(u : Unit) : Unit = ret ()\n") (ringI ++ lockL))
+  (ufL ("module Main\nfrom Ring import Lock\ndef f{r}(t : Tok[r, Lock, 1]) : Tok[r, Lock, 1] = ret t\n" ++
+    "def main(u : Unit) : Unit = ret ()\n") (ringI ++ lockL))
+-- T-L6: after a labelled protocol (tokens deleted), a renamed binder still maps back to its source name
+def shL : String := "module Main\n" ++ lockL ++
+  "def f(p : Ptr own Int) : Unit =\n  let p = p\n  let q = p\n  let r = p\n  ret ()\ndef main(u : Unit) : Unit = ret ()\n"
+#guard hasErr (ufL shL) "p was already used (affine)"
+#guard !((errs (ufL shL)).any fun m => (m.splitOn "p'1").length > 1)
+
+-- c21 (b): what a unit-mode file can call. Externs are operation keywords (never a block lookup); an own block
+-- defined later is visible; a module is not importable, so `RingImpl.get` is refused
+#guard errs (ufOf "" "module Main\nimport Ring\ndef main(u : Unit) : Unit =\n  let t = current()\n  let c = cvt U8 1\n  let _ = emit c\n  ret ()\n") == []
+#guard errs (ufOf "" "module Main\nimport Ring\ndef main(u : Unit) : Unit =\n  let a = later(1)\n  ret ()\ndef later(x : Int) : Int = ret x\n") == []
+#guard !(errs (ufOf "" "module Main\nimport Ring\ndef main(u : Unit) : Unit =\n  let a = RingImpl.get(1)\n  ret ()\n")).isEmpty
+
+
+-- T10: each multi-file program of the regression corpus, translated mechanically to unit mode, emits
+-- the legacy program up to the name map (core names mapped to their short source names)
+def errsL (f : Front) : List String := (f.diags.filter isErr).map (·.d.msg)
+def same10 (l : Front) (u : UFront) : Bool :=
+  errsL l == [] && errs u == [] && !u.front.prog.isEmpty &&
+  mapNames (u.names.map fun (c, s) => (c, USyntax.shortOf s)) (showProg u.front.prog) == showProg l.prog
+def qBody : String := "def inc(x : Int) : Int =\n  ret (x + 1)\n"
+def aBody : String := "def main(u : Unit) : Int =\n  tail inc(41)\n"
+#guard same10 (elaborate "a.u" ["lib"] (fsOf [("a.u", "import Q\n" ++ aBody), ("lib/Q.u", qBody)]))
+  (elaborateUnit "a.unit" (fsOf [("a.unit", "unit a\ninterface \"Q.i\"\nmodule \"a.u\"\nroot Main\n"),
+    ("Q.i", "interface Q\n" ++ qBody), ("a.u", "module Main\nfrom Q import inc\n" ++ aBody)]))
+#guard same10 (elaborate "em0.u" [] (fsOf [("EM0Prelude.u", USyntaxTest.preludeU), ("em0.u", USyntaxTest.em0U)]))
+  (elaborateUnit "em0.unit" (fsOf [("em0.unit", "unit em0\ninterface \"EM0Prelude.i\"\nmodule \"em0.u\"\nroot Main\n"),
+    ("EM0Prelude.i", "interface EM0Prelude\n" ++ USyntaxTest.preludeU),
+    ("em0.u", "module Main\n" ++ USyntaxTest.em0U.replace "import EM0Prelude\n" "from EM0Prelude import print\n")]))
+def e8Body : String :=
+  "def emit8(a : LanesU8 * U64 * Int) : U64 =\n  let (w, cnt, j) = a\n  if (fcmp eq cnt (cvt U64 0)) = 1 then ret cnt\n" ++
+  "  else\n    let _ = emit (lane w j)\n    let cnt1 = fop sub cnt (cvt U64 1)\n    if j = 7 then ret cnt1 else tail emit8(w, cnt1, j + 1)\n"
+def oneTwo : String := "def one(w : LanesU8) : U64 = ret emit8(w, cvt U64 1, 0)\ndef two(w : LanesU8) : U64 = tail one(w)\n"
+#guard same10 (elaborate "s.u" [] (fsOf [("emit8U.u", e8Body), ("s.u", "import emit8U\n" ++ oneTwo)]) true)
+  (elaborateUnit "s.unit" (fsOf [("s.unit", "unit s\ninterface \"E.i\"\nmodule \"s.u\"\n"),
+    ("E.i", "interface E\n" ++ e8Body), ("s.u", "module S\nfrom E import emit8\n" ++ oneTwo)]) true)
+
+
+-- a scenario in a module other than the root is not run, with a warning (no error)
+#guard let u := ufOf (ringU ++ "scenario W = { setup = get(1) ; threads = [get(2)] ; live = 0 }\n")
+  errs u == [] && u.front.diags.any fun d => (d.d.msg.splitOn "is not run").length > 1
+-- a «…» block name must consist of identifier characters
+#guard hasErr (ufOf "" "module Main\nimport Ring\ndef «a-b»(x : Int) : Int = ret x\ndef main(u : Unit) : Unit = ret ()\n")
+  "must consist of identifier characters"
+
+end SceUnitTest

@@ -356,7 +356,7 @@ def rgnTy : Ty → Option Ty
 /-- **The source's publication step at a fence of kind `k`**: `let x =
 publish a in e` (or `intoRgn r a`), no hold pending, `a`'s value bound to
 `x` at its published type; the source's release fence (`fenceS .st`), so the
-target's fence orders earlier stores (`dmb ishst`, `.st`; `dmb ish`, `.sy`). -/
+target's fence orders earlier stores (`dmb st`, `.st`; `dmb sy`, `.sy`). -/
 def PubStep (k : Kraken.FenceKind) (c c' : Ctl) : Prop :=
   (k = .st ∨ k = .sy) ∧ c.hold = none ∧ ∃ (x : String) (a : At) (e : Expr) (t t' : Ty) (ws : List TermRun.Word),
     ((c.term = .let_ x (.publish a) e ∧ pubTy t = some t') ∨

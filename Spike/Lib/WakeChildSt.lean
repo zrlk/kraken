@@ -15,7 +15,7 @@ under the frame of the child's first memory after the `clone` that handed
   off the child's handed range, which lies in the pool).
 - `childSt_I`: at main's permit word `pinA + 24` (`meW + 16`, `meW` the
   first TCB `pinA + 8`) and the second TCB's word `pinA + 160`
-  (`tcb2 + 24`, `tcb2 = pinA + 136`: the header `8391939` has `mOf = 2`),
+  (`tcb2 + 24`, `tcb2 = pinA + 136`: the header `8391967` has `mOf = 2`),
   value `1`; the value invariant off the limit words (`gOf_ne`, or `WakeGOf2.gOf2_ne` once `wakeG'` is at `GOf2`).
 - `childSt_al`: `pinA + 24` is 4-aligned (`htp4`).
 

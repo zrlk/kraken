@@ -15,7 +15,7 @@ as it (`Scc.Cert.SrcTerm.reads`).
 `helloS` is wake's two-thread source machine at `helloSrc`: `Scc.Sem.SrcSem.source` of
 `X64WakeT1.srcPo 2` (which is `Scc.Sem.SrcSem.srcPo`, `X64WakeT1.srcPo_eq`). Its `main` takes
 `S * ThreadId`, so it starts before the setup block on the main thread's own `ThreadId`
-(`hello_start`: `X64WakeT1.setupStartT 2`), where wake's starts at `main` (`X64WakeT1.wake_start`).
+(`hello_start`: `X64WakeT1.setupStartT lbs`), where wake's starts at `main` (`X64WakeT1.wake_start`).
 
 Unlike AArch64 (`Spike/Lib/HelloSrc.lean`), this module does not import `Spike.Lib.WakeA64`
 (it reaches AArch64's syntax), and there is no `srcS` abbreviation: `helloS` unfolds directly to the
@@ -403,8 +403,10 @@ def helloSrc : CoreTerm.Prog :=
                   (CoreTerm.Op.pair (CoreTerm.At.var "p0") (CoreTerm.At.var "me"))
                   (CoreTerm.Expr.let_
                     "t"
-                    (CoreTerm.Op.spawn
+                    (CoreTerm.Op.tcall
+                      (CoreTerm.Trusted.spawn)
                       "worker"
+                      []
                       (CoreTerm.At.var "p")
                       (CoreLang.Ty.prod
                         (CoreLang.Ty.prod
@@ -431,8 +433,14 @@ def helloSrcOk : Bool := Scc.Cert.SrcTerm.reads (w_src% "Scc/Test/hello.w") hell
 
 #guard helloSrcOk
 
+/-- **hello.w's label base**: the program's (`labelBase helloSrc`). A plain definition, kept folded: the
+theorems about hello's source machine are stated at it, and no proof relies on its value. -/
+def helloLbs : Nat := Scc.Sem.SrcSem.labelBase helloSrc
+
+theorem helloLbs_eq : helloLbs = Scc.Sem.SrcSem.labelBase helloSrc := rfl
+
 /-- **hello.w's start**: before the setup block, on the main thread's own `ThreadId`. -/
-theorem hello_start : progInitT helloSrc 2 = (· = setupStartT 2) := by unfold progInitT; rfl
+theorem hello_start : progInitT helloSrc = (· = setupStartT helloLbs) := by unfold progInitT; rfl
 
 /-- **The source semantics of hello.w** at `n = 2` (wake's source machine at `helloSrc`). -/
 abbrev helloS (arch : WeakMem.Arch) : Scc.Sem.SrcSem := Scc.Sem.SrcSem.source (srcPo 2 arch helloSrc) helloSrc

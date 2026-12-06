@@ -71,6 +71,16 @@ theorem EvTree.NoFault.run {σ : Type} {tree : EvTree σ} (h : tree.NoFault) :
     intro cx m hm
     simp only [runTree] at hm
     exact ih () h _ m hm
+  | devRead k pr dl vals ret ih =>
+    intro cx m hm
+    simp only [runTree, List.mem_flatMap] at hm
+    obtain ⟨x, -, hx⟩ := hm
+    exact ih _ (h.2 _) _ m hx
+  | devWrite k pr dl wv ret ih =>
+    intro cx m hm
+    simp only [runTree, List.mem_flatMap] at hm
+    obtain ⟨x, -, hx⟩ := hm
+    exact ih _ h _ m hx
   | rmw k noRet l op ret ih =>
     intro cx m hm
     simp only [runTree, List.mem_flatMap] at hm

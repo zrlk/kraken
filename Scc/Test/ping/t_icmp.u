@@ -1,0 +1,85 @@
+-- ICMP echo request and reply (untrusted test).  A = 52:54:00:12:34:56 / 10.0.2.15,
+-- B = 52:54:00:12:34:57 / 10.0.2.2.  Expected output: t_icmp.out, from ref.py.
+import Frame
+import Out
+
+def main(u : Unit) : Int =
+  let macA = 90520731923542
+  let macB = 90520731923543
+  let ipA = 167772687
+  let ipB = 167772674
+  -- A pings B with 9 payload bytes (odd: the ICMP checksum pads the last byte)
+  let (f, e) = icmpEcho(newFrm(51), macA, macB, ipA, ipB, 4919, 1, 9)
+  let _ = pVal(e, 1)
+  let f1 = pFrm(f)
+  let (f2, v1) = ipCheck(f1, 1)
+  let _ = pVal(v1, 1)
+  let (f3, v2) = icmpIsReply(f2, 4919, 1)
+  let _ = pVal(v2, 1)
+  -- B turns it into the reply; A recognises it, but not for another sequence or id
+  let (f4, r) = icmpReply(f3)
+  let _ = pVal(r, 1)
+  let f5 = pFrm(f4)
+  let (f6, v3) = icmpIsReply(f5, 4919, 1)
+  let _ = pVal(v3, 1)
+  let (f7, v4) = icmpIsReply(f6, 4919, 2)
+  let _ = pVal(v4, 1)
+  let (f8, v5) = icmpIsReply(f7, 4918, 1)
+  let _ = pVal(v5, 1)
+  -- a reply is not answered; a corrupted payload byte fails the ICMP checksum
+  let (f9, r2) = icmpReply(f8)
+  let _ = pVal(r2, 1)
+  let (f10, v6) = icmpIsReply(poke(f9, 50, 0), 4919, 1)
+  let _ = pVal(v6, 1)
+  let (f11, r3) = icmpReply(f10)
+  let _ = pVal(r3, 1)
+  -- an even payload (56 bytes, as ping sends) and an empty one in a padded 60-byte frame
+  let (g, e2) = icmpEcho(newFrm(98), macA, macB, ipA, ipB, 4919, 2, 56)
+  let _ = pVal(e2, 1)
+  let (g1, r4) = icmpReply(g)
+  let _ = pVal(r4, 1)
+  let g2 = pFrm(g1)
+  let (h, e3) = icmpEcho(newFrm(60), macA, macB, ipA, ipB, 65535, 65535, 0)
+  let _ = pVal(e3, 1)
+  let h1 = pFrm(h)
+  let (h2, r5) = icmpReply(h1)
+  let _ = pVal(r5, 1)
+  let h3 = pFrm(h2)
+  let (h4, v7) = icmpIsReply(h3, 65535, 65535)
+  let _ = pVal(v7, 1)
+  -- total length 27: too short for ICMP; an IPv4 error passes through (the protocol byte
+  -- changed without a new header checksum: 25)
+  let (k, ek) = ethWrite(newFrm(42), macA, macB, 2048)
+  let (k1, ek2) = ipWrite(k, 27, 1, 64, 1, ipA, ipB)
+  let (k2, r6) = icmpReply(k1)
+  let _ = pVal(r6, 1)
+  let (k3, r7) = icmpReply(poke(k2, 23, 17))
+  let _ = pVal(r7, 1)
+  -- builder errors: frame too short, identifier out of range, MAC and IP out of range
+  let (q1, e4) = icmpEcho(newFrm(50), macA, macB, ipA, ipB, 4919, 1, 9)
+  let _ = pVal(e4, 1)
+  let (q2, e5) = icmpEcho(newFrm(51), macA, macB, ipA, ipB, 65536, 1, 9)
+  let _ = pVal(e5, 1)
+  let (q3, e6) = icmpEcho(newFrm(51), macA, 281474976710656, ipA, ipB, 4919, 1, 9)
+  let _ = pVal(e6, 1)
+  let (q4, e7) = icmpEcho(newFrm(51), macA, macB, ipA, 4294967296, 4919, 1, 9)
+  let _ = pVal(e7, 1)
+  -- malformed: frames whose length exceeds their buffer
+  let (m1, e8) = icmpEcho(badFrm(1, 60), macA, macB, ipA, ipB, 4919, 1, 9)
+  let _ = pVal(e8, 1)
+  let (m2, e9) = icmpEcho(badFrm(5, 60), macA, macB, ipA, ipB, 4919, 1, 9)
+  let _ = pVal(e9, 1)
+  let (m3, r8v) = icmpReply(badFrm(1, 60))
+  let _ = pVal(r8v, 1)
+  let (m4, v8) = icmpIsReply(badFrm(1, 60), 4919, 1)
+  let _ = pVal(v8, 1)
+  -- valid Ethernet and IPv4 headers (5 words hold bytes 0..39), total length 28: the
+  -- ICMP checksum range 34..41 is not readable
+  let (n1, en) = ethWrite(badFrm(5, 60), macA, macB, 2048)
+  let (n2, en2) = ipWrite(n1, 28, 1, 64, 1, ipA, ipB)
+  let _ = pVal(en2, 1)
+  let (n3, r9) = icmpReply(n2)
+  let _ = pVal(r9, 1)
+  let (n4, v9) = icmpIsReply(n3, 4919, 1)
+  let _ = pVal(v9, 1)
+  ret 0

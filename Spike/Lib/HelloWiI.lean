@@ -31,6 +31,8 @@ import Spike.Lib.HelloMainG
 import Spike.Lib.WakeWorkerSide
 import Spike.Lib.Rt.A64RtPreChild
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloAssemblyI
 
 open CoreLang CoreTerm
@@ -84,26 +86,26 @@ theorem stacks_bd (L : Spike.Lib.A64.Rt.RuntimeLayout) {r1c : Range} (hsub : r1c
 section Inst
 
 variable {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.A64.Out} {Λ0 : Scc.Sem.Layout}
-  (hp : PlaceW pcfg Λ0 o) (i : CoreTerm.Expr → String → Nat → Option Nat) (G0 : ιH hp i → Loc → Val → Prop)
+  (hp : PlaceW pcfg Λ0 o) (i : CoreTerm.Expr → String → Nat → Option Nat) (G0 : ιH lbs hp i → Loc → Val → Prop)
 
 /-- **The child's entry at the instance, any worker fragments** (`hello_obligations_I`'s `hWi` at
 `DH hp i G0 P Z X hseg`; see the module doc): as `hWiH_I`, the entry fragment `P` holding at the child's data
 whose word 3 is the record's pointer word (`hP`; `PI` outright, `HelloWorkerDHF.PF` by `cwvH`). -/
 theorem hWiH_IG {arch : WeakMem.Arch} {asm : String} {E : Entry} {R1 : Cfg → TermRun.Cfg → Prop}
     {passT : State → Prop} {Dd : ODataH} {r1c : Range} {Fr : HelloSpawnR.FrP}
-    {P Z X : ιH hp i → Spike.Lib.FragS isaLSE2}
+    {P Z X : ιH lbs hp i → Spike.Lib.FragS isaLSE2}
     {hseg : ∀ w, Spike.Lib.HelloSegTCSX.SegTCSX
       (fun s c fs => Spike.Lib.A64.Flow.Worker.NNH (LH hp i).exe (endH hp i) s ∧ Z w s c fs) (X w)
-      Spike.Lib.HelloSrc.helloSrc (SRH hp i w).lbl
-      (fun _ => Spike.Lib.HelloMsW.msWH (LH hp i) (GH hp i G0) (SRH hp i) w) (P w) (fun _ _ _ => False)}
+      Spike.Lib.HelloSrc.helloSrc (SRH lbs hp i w).lbl
+      (fun _ => Spike.Lib.HelloMsW.msWH (LH hp i) (GH lbs hp i G0) (SRH lbs hp i) w) (P w) (fun _ _ _ => False)}
     (hpa : textProgram asm = .ok o.prog) (hhp : textProgram asm = .ok helloProg)
     /- row: 5j-misc-r1 (the handed stack: its top in the address space,
     16-aligned, at least the stub's 272 bytes) -/
     (htop : r1c.lo + r1c.size < 2 ^ 64) (hal : (r1c.lo + r1c.size) % 16 = 0) (hsz : 272 ≤ r1c.size)
     /- the entry fragment at the child's data (word 3 the record's pointer word) -/
     (hP : ∀ w s c (d : ChildD), d.w3 = w.1.cwW → d.ok →
-      ChildPrem (LH hp i).exe (endH hp i) (LH hp i).pfx (SRH hp i w).lbl
-        (fun _ => Spike.Lib.HelloMsW.msWH (LH hp i) (GH hp i G0) (SRH hp i) w) d.F d.w d.tp d.sp0 d.w0 d.w1 d.w2 d.w3
+      ChildPrem (LH hp i).exe (endH hp i) (LH hp i).pfx (SRH lbs hp i w).lbl
+        (fun _ => Spike.Lib.HelloMsW.msWH (LH hp i) (GH lbs hp i G0) (SRH lbs hp i) w) d.F d.w d.tp d.sp0 d.w0 d.w1 d.w2 d.w3
         d.w4 d.n d.m →
       At (LH hp i).exe (endH hp i) d.R d.F
         (childN pfxM (_root_.Executable.labels (LH hp i).exe).label (kidH d.T d.w0 d.w1 d.w2 d.w3 d.w4)
@@ -111,34 +113,34 @@ theorem hWiH_IG {arch : WeakMem.Arch} {asm : String} {E : Entry} {R1 : Cfg → T
       P w s c [])
     /- row: 5j-misc-X (main's runtime facts at the clone, given the frame fact `Fr`) -/
     (hX : ∀ d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ l,
-      SpawnPrem (QH hp i G0 P Z X hseg arch R1 E hpa passT Dd r1c)
+      SpawnPrem (QH lbs hp i G0 P Z X hseg arch R1 E hpa passT Dd r1c)
         (LH hp i).Λ asm E 0 d s th stack tls r →
       (Spike.Lib.HelloSrc.helloS arch).Run s [] s' →
-      HelloSpawnR.PreRH arch R1 (SRH hp i) (fun w => w.1.cT) (fun w => w.1.cS) (fun w => w.1.pT) (PaH hp i E asm)
-        (GH hp i G0) passT (MH hp i G0 E hpa) (DH hp i G0 P Z X hseg)
+      HelloSpawnR.PreRH lbs arch R1 (SRH lbs hp i) (fun w => w.1.cT) (fun w => w.1.cS) (fun w => w.1.pT) (PaH lbs hp i E asm)
+        (GH lbs hp i G0) passT (MH lbs hp i G0 E hpa) (DH lbs hp i G0 P Z X hseg)
         (fun _ => Dd.r0) (fun _ => r1c) (LH hp i).Λ w d th stack s s' s0 s1 lbl lsize ts j own₀ l →
       Fr lbl lsize th s →
       th.st.exe = (LH hp i).exe ∧ th.st.endPc = endH hp i ∧ th.st.decls = {})
     /- rows: the child segment's (`ChildPrem`'s fields) at
     the clone's data, given the frame fact and the packet -/
     (hCP : ∀ d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ l,
-      SpawnPrem (QH hp i G0 P Z X hseg arch R1 E hpa passT Dd r1c)
+      SpawnPrem (QH lbs hp i G0 P Z X hseg arch R1 E hpa passT Dd r1c)
         (LH hp i).Λ asm E 0 d s th stack tls r →
       (Spike.Lib.HelloSrc.helloS arch).Run s [] s' →
-      HelloSpawnR.PreRH arch R1 (SRH hp i) (fun w => w.1.cT) (fun w => w.1.cS) (fun w => w.1.pT) (PaH hp i E asm)
-        (GH hp i G0) passT (MH hp i G0 E hpa) (DH hp i G0 P Z X hseg)
+      HelloSpawnR.PreRH lbs arch R1 (SRH lbs hp i) (fun w => w.1.cT) (fun w => w.1.cS) (fun w => w.1.pT) (PaH lbs hp i E asm)
+        (GH lbs hp i G0) passT (MH lbs hp i G0 E hpa) (DH lbs hp i G0 P Z X hseg)
         (fun _ => Dd.r0) (fun _ => r1c) (LH hp i).Λ w d th stack s s' s0 s1 lbl lsize ts j own₀ l →
       Fr lbl lsize th s →
       ∀ (T : Ty) (w0 w1 w2 w4 : TermRun.Word), s1.env = [("a", T, [w0, w1, w2, w.1.cwW, w4])] →
-        w4.val = mainTidW → w0.val = .loc ⟨lBH, 0⟩ 0 → w1.val = .num 2 → w2.val = .num 13 →
-        ChildPrem (LH hp i).exe (endH hp i) (LH hp i).pfx (SRH hp i w).lbl
-          (fun _ => Spike.Lib.HelloMsW.msWH (LH hp i) (GH hp i G0) (SRH hp i) w)
+        w4.val = mainTidW lbs → w0.val = .loc ⟨lBH lbs, 0⟩ 0 → w1.val = .num 2 → w2.val = .num 13 →
+        ChildPrem (LH hp i).exe (endH hp i) (LH hp i).pfx (SRH lbs hp i w).lbl
+          (fun _ => Spike.Lib.HelloMsW.msWH (LH hp i) (GH lbs hp i G0) (SRH lbs hp i) w)
           (DFrame (childR stack (-272)) (childAfter abi d.2 0 th stack tls).st.st.1)
           ⟨th.st.st.1.regs.X9.toBitVec, th.st.st.1.regs.X10.toBitVec, th.st.st.1.regs.X11.toBitVec,
             th.st.st.1.regs.X12.toBitVec, th.st.st.1.regs.X13.toBitVec, th.st.st.1.regs.X14.toBitVec⟩
           (BitVec.ofNat 64 tls) (BitVec.ofNat 64 stack) w0 w1 w2 w.1.cwW w4 13 2) :
-    HWiH arch R1 (SRH hp i) (fun w => w.1.cT) (fun w => w.1.cS) (fun w => w.1.pT) (PaH hp i E asm)
-      (GH hp i G0) passT (MH hp i G0 E hpa) (DH hp i G0 P Z X hseg)
+    HWiH lbs arch R1 (SRH lbs hp i) (fun w => w.1.cT) (fun w => w.1.cS) (fun w => w.1.pT) (PaH lbs hp i E asm)
+      (GH lbs hp i G0) passT (MH lbs hp i G0 E hpa) (DH lbs hp i G0 P Z X hseg)
       (fun _ => Dd.r0) (fun _ => r1c) (LH hp i).Λ asm E Fr := by
   haveI := (LH hp i).valid
   have ho : o.prog = helloProg := Except.ok.inj (hpa.symm.trans hhp)
@@ -183,34 +185,34 @@ theorem hWiH_I {arch : WeakMem.Arch} {asm : String} {E : Entry} {R1 : Cfg → Te
     (htop : r1c.lo + r1c.size < 2 ^ 64) (hal : (r1c.lo + r1c.size) % 16 = 0) (hsz : 272 ≤ r1c.size)
     /- row: 5j-misc-X (main's runtime facts at the clone, given the frame fact `Fr`) -/
     (hX : ∀ d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ l,
-      SpawnPrem (QH hp i G0 (PI hp i G0) (ZI hp i) (XI hp i) (hsegXI hp i G0 hpa hhp) arch R1 E hpa passT Dd r1c)
+      SpawnPrem (QH lbs hp i G0 (PI lbs hp i G0) (ZI lbs hp i) (XI lbs hp i) (hsegXI hp i G0 hpa hhp) arch R1 E hpa passT Dd r1c)
         (LH hp i).Λ asm E 0 d s th stack tls r →
       (Spike.Lib.HelloSrc.helloS arch).Run s [] s' →
-      HelloSpawnR.PreRH arch R1 (SRH hp i) (fun w => w.1.cT) (fun w => w.1.cS) (fun w => w.1.pT) (PaH hp i E asm)
-        (GH hp i G0) passT (MH hp i G0 E hpa) (DH hp i G0 (PI hp i G0) (ZI hp i) (XI hp i) (hsegXI hp i G0 hpa hhp))
+      HelloSpawnR.PreRH lbs arch R1 (SRH lbs hp i) (fun w => w.1.cT) (fun w => w.1.cS) (fun w => w.1.pT) (PaH lbs hp i E asm)
+        (GH lbs hp i G0) passT (MH lbs hp i G0 E hpa) (DH lbs hp i G0 (PI lbs hp i G0) (ZI lbs hp i) (XI lbs hp i) (hsegXI hp i G0 hpa hhp))
         (fun _ => Dd.r0) (fun _ => r1c) (LH hp i).Λ w d th stack s s' s0 s1 lbl lsize ts j own₀ l →
       Fr lbl lsize th s →
       th.st.exe = (LH hp i).exe ∧ th.st.endPc = endH hp i ∧ th.st.decls = {})
     /- rows: the child segment's (`ChildPrem`'s fields) at
     the clone's data, given the frame fact and the packet -/
     (hCP : ∀ d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ l,
-      SpawnPrem (QH hp i G0 (PI hp i G0) (ZI hp i) (XI hp i) (hsegXI hp i G0 hpa hhp) arch R1 E hpa passT Dd r1c)
+      SpawnPrem (QH lbs hp i G0 (PI lbs hp i G0) (ZI lbs hp i) (XI lbs hp i) (hsegXI hp i G0 hpa hhp) arch R1 E hpa passT Dd r1c)
         (LH hp i).Λ asm E 0 d s th stack tls r →
       (Spike.Lib.HelloSrc.helloS arch).Run s [] s' →
-      HelloSpawnR.PreRH arch R1 (SRH hp i) (fun w => w.1.cT) (fun w => w.1.cS) (fun w => w.1.pT) (PaH hp i E asm)
-        (GH hp i G0) passT (MH hp i G0 E hpa) (DH hp i G0 (PI hp i G0) (ZI hp i) (XI hp i) (hsegXI hp i G0 hpa hhp))
+      HelloSpawnR.PreRH lbs arch R1 (SRH lbs hp i) (fun w => w.1.cT) (fun w => w.1.cS) (fun w => w.1.pT) (PaH lbs hp i E asm)
+        (GH lbs hp i G0) passT (MH lbs hp i G0 E hpa) (DH lbs hp i G0 (PI lbs hp i G0) (ZI lbs hp i) (XI lbs hp i) (hsegXI hp i G0 hpa hhp))
         (fun _ => Dd.r0) (fun _ => r1c) (LH hp i).Λ w d th stack s s' s0 s1 lbl lsize ts j own₀ l →
       Fr lbl lsize th s →
       ∀ (T : Ty) (w0 w1 w2 w4 : TermRun.Word), s1.env = [("a", T, [w0, w1, w2, w.1.cwW, w4])] →
-        w4.val = mainTidW → w0.val = .loc ⟨lBH, 0⟩ 0 → w1.val = .num 2 → w2.val = .num 13 →
-        ChildPrem (LH hp i).exe (endH hp i) (LH hp i).pfx (SRH hp i w).lbl
-          (fun _ => Spike.Lib.HelloMsW.msWH (LH hp i) (GH hp i G0) (SRH hp i) w)
+        w4.val = mainTidW lbs → w0.val = .loc ⟨lBH lbs, 0⟩ 0 → w1.val = .num 2 → w2.val = .num 13 →
+        ChildPrem (LH hp i).exe (endH hp i) (LH hp i).pfx (SRH lbs hp i w).lbl
+          (fun _ => Spike.Lib.HelloMsW.msWH (LH hp i) (GH lbs hp i G0) (SRH lbs hp i) w)
           (DFrame (childR stack (-272)) (childAfter abi d.2 0 th stack tls).st.st.1)
           ⟨th.st.st.1.regs.X9.toBitVec, th.st.st.1.regs.X10.toBitVec, th.st.st.1.regs.X11.toBitVec,
             th.st.st.1.regs.X12.toBitVec, th.st.st.1.regs.X13.toBitVec, th.st.st.1.regs.X14.toBitVec⟩
           (BitVec.ofNat 64 tls) (BitVec.ofNat 64 stack) w0 w1 w2 w.1.cwW w4 13 2) :
-    HWiH arch R1 (SRH hp i) (fun w => w.1.cT) (fun w => w.1.cS) (fun w => w.1.pT) (PaH hp i E asm)
-      (GH hp i G0) passT (MH hp i G0 E hpa) (DH hp i G0 (PI hp i G0) (ZI hp i) (XI hp i) (hsegXI hp i G0 hpa hhp))
+    HWiH lbs arch R1 (SRH lbs hp i) (fun w => w.1.cT) (fun w => w.1.cS) (fun w => w.1.pT) (PaH lbs hp i E asm)
+      (GH lbs hp i G0) passT (MH lbs hp i G0 E hpa) (DH lbs hp i G0 (PI lbs hp i G0) (ZI lbs hp i) (XI lbs hp i) (hsegXI hp i G0 hpa hhp))
       (fun _ => Dd.r0) (fun _ => r1c) (LH hp i).Λ asm E Fr :=
   hWiH_IG hp i G0 hpa hhp htop hal hsz (fun _ _ _ d _ ho hc ha => ⟨rfl, d, ho, hc, ha⟩) hX hCP
 

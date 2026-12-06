@@ -1,0 +1,6 @@
+-- A listed file that does not exist: refused (sce's message).
+unit missing
+interface "Ring.i"
+module "Nope.u"
+module "Main.u"
+root Main

@@ -1,0 +1,5 @@
+CoreLang.Kind : Type
+CoreLang.Ty : Type
+CoreLang.Ty.coupledOK : CoreLang.Ty → Bool
+  := fun τ => CoreLang.Ty.coupledOKIn [] τ
+CoreLang.Ty.coupledOKIn : CoreLang.KEnv → CoreLang.Ty → Bool

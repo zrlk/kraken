@@ -3,6 +3,8 @@ import Spike.Lib.X64WakeFinalCAO
 import Spike.Lib.X64WakeRootO
 import Spike.Lib.X64WakeC0
 
+variable {lbs : Nat}
+
 /-!
 # `wake.w` on x86-64 at `Λe`: the root's assembly
 
@@ -57,21 +59,21 @@ theorem wake_linkedXU {arch : WeakMem.Arch} {B : Budget} (ls0 : Entry → Lsize)
     (hlo : Λe.code.lo = Spike.Lib.X64.WakePh.lo)
     /- OPEN: the counter add's tail, per entry -/
     (hland : ∀ E : Entry, E.Ok Le.Λ →
-      HLandU placeWX_e ie c0W ls0 (inv0G placeWX_e ie cTR ls0 (CtxRU placeWX_e ie c0W ls0) frM E) E)
+      HLandU Spike.Lib.X64WakeT1.wakeLbs placeWX_e ie (c0W Spike.Lib.X64WakeT1.wakeLbs) ls0 (inv0G Spike.Lib.X64WakeT1.wakeLbs placeWX_e ie cTR ls0 (CtxRU Spike.Lib.X64WakeT1.wakeLbs placeWX_e ie (c0W Spike.Lib.X64WakeT1.wakeLbs) ls0) frM E) E)
     /- OPEN: the box store's landing, per entry -/
     (hland1 : ∀ E : Entry, E.Ok Le.Λ →
-      HLand1U placeWX_e ie c0W ls0 (inv0G placeWX_e ie cTR ls0 (CtxRU placeWX_e ie c0W ls0) frM E)
-        (inv1W certAsm placeWX_e ie E (Spike.Lib.X64WakeHG.cTW placeWX_e ie) DtW
-          (CtxRU placeWX_e ie c0W ls0 E) (ls0 E)) E)
+      HLand1U Spike.Lib.X64WakeT1.wakeLbs placeWX_e ie (c0W Spike.Lib.X64WakeT1.wakeLbs) ls0 (inv0G Spike.Lib.X64WakeT1.wakeLbs placeWX_e ie cTR ls0 (CtxRU Spike.Lib.X64WakeT1.wakeLbs placeWX_e ie (c0W Spike.Lib.X64WakeT1.wakeLbs) ls0) frM E)
+        (inv1W Spike.Lib.X64WakeT1.wakeLbs certAsm placeWX_e ie E (Spike.Lib.X64WakeHG.cTW placeWX_e ie) DtW
+          (CtxRU Spike.Lib.X64WakeT1.wakeLbs placeWX_e ie (c0W Spike.Lib.X64WakeT1.wakeLbs) ls0 E) (ls0 E)) E)
     /- OPEN: the start in `inv0G`, per entry -/
     (hst : ∀ E : Entry, E.Ok Le.Λ →
-      inv0G placeWX_e ie cTR ls0 (CtxRU placeWX_e ie c0W ls0) frM E
+      inv0G Spike.Lib.X64WakeT1.wakeLbs placeWX_e ie cTR ls0 (CtxRU Spike.Lib.X64WakeT1.wakeLbs placeWX_e ie (c0W Spike.Lib.X64WakeT1.wakeLbs) ls0) frM E
         (threadAt E Le.Λ.code.lo outLit.prog (loadSyms Le.Λ outLit.secs.rodata))
-        ⟨Spike.Lib.X64WakePreAsm.wakeTh0.term, Spike.Lib.X64WakePreAsm.wakeTh0.env, none⟩
-        Spike.Lib.X64WakePreAsm.wakeTh0.stack) :
+        ⟨(Spike.Lib.X64WakePreAsm.wakeTh0 Spike.Lib.X64WakeT1.wakeLbs).term, (Spike.Lib.X64WakePreAsm.wakeTh0 Spike.Lib.X64WakeT1.wakeLbs).env, none⟩
+        (Spike.Lib.X64WakePreAsm.wakeTh0 Spike.Lib.X64WakeT1.wakeLbs).stack) :
     Scc.Sem.X64.CorrectE 2 (wakeSX arch) { Λe with imms := ie } B ⟨asm, sizes, labelOffs⟩ := by
   rw [← wakeS_eq, ← Le_Λ]
-  exact Spike.Lib.X64WakeRootO.wake_finalX_LUO placeWX_e ie ls0 frM c0W hP hB hlo hstat hA13_e hpin2 hinit2_W
+  exact Spike.Lib.X64WakeRootO.wake_finalX_LUO placeWX_e ie ls0 frM (c0W Spike.Lib.X64WakeT1.wakeLbs) hP hB hlo hstat hA13_e hpin2 hinit2_W
     hsub1_W X64WakeFinalCAO.ctrZ_cert hnz_W hland hland1 hst
 
 end Spike.Test.WakeLinkedX64RootU

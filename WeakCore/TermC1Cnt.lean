@@ -16,6 +16,7 @@ open CoreLang CoreTerm CoreTyping TermRun TermTv TermSound TermPtrRts
 def mPub1 : Mode → Bool
   | .pub => true
   | .rgn _ => true -- c1
+  | .dev => true
   | _ => false
 
 /-- (c1) `TermPtrRts.sNo` over `mPub1`.  **Shallow pub-ness**: every reference at a value position is `pub` and every package kind

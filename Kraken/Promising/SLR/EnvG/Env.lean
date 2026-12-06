@@ -49,7 +49,7 @@ location's release predicate holds of `R` at the message. A prepayment uses
 it at the promise's configuration, a fresh store at its anchor. -/
 def RelOb (A : Arch) (tid : Nat) (σ : State I) (k : StoreKind) (l : Loc) (v : Val) (R : Res) : Prop :=
   ∀ (c : Config I) (g : Ghost), AnchorOk tid σ c g → WriteBound A σ.vs k l (c.mem.last + 1) →
-    (σ.g.rel l).P v (c.mem.append ⟨l, v, tid⟩).1 (c.mem.last + 1) R
+    (σ.g.rel l).P v (c.mem.append ⟨l, v, tid, none⟩).1 (c.mem.last + 1) R
 
 /-- **A store's permission**: non-exclusive, a positive permission for `l`,
 and a pure message (not a planned release) or a planned release of effective
@@ -93,7 +93,7 @@ def RmwOk (A : Arch) (tid : Nat) (pl : Plan) (σ : State I) (k : RmwKind) (l : L
       (pl.rel l new = false → Pred.Pure (σ.g.rel l) new) ∧
       (pl.rel l new = true → effRelRmw A k ∧ ¬ Pred.Pure (σ.g.rel l) new ∧ l ∉ pl.gives l new ∧ pl.Whole l new ∧
         (tr < c.mem.last + 1 → WriteBound A σ.vs (A.rmwKind k).storeKind l (c.mem.last + 1) →
-          (σ.g.rel l).P new (c.mem.append ⟨l, new, tid⟩).1 (c.mem.last + 1)
+          (σ.g.rel l).P new (c.mem.append ⟨l, new, tid, none⟩).1 (c.mem.last + 1)
             (pl.give l new σ.cl (σ.r.op (Res.prod ((claimedSlots g l tr).map (·.res)))))))
 
 /-! ## The environment -/
@@ -240,7 +240,7 @@ theorem writeSuccs_at (A : Arch) (tid : Nat) {iv : InstrViews} {c : Ctx} {k : St
     {v : Val} {trOpt : Option Time} {extra : View} {c2 : Ctx} {tw : Time}
     (hc : c2 ∈ writeSuccs A tid iv c k xcl l v trOpt extra) (hev : WriteEv tid c c2 l v trOpt tw) :
     WriteOk A tid iv c k l trOpt extra tw ∧ WriteViews A c.views c2.views k l tw := by
-  rcases (mem_writeSuccs A tid).mp hc with ⟨t, ht, w, hw, -, -, -, hok, rfl⟩ | ⟨hok, rfl⟩
+  rcases (mem_writeSuccs A tid).mp hc with ⟨t, ht, w, hw, -, -, -, hwdv, hok, rfl⟩ | ⟨hok, rfl⟩
   · -- fulfil
     rcases hev.cases with ⟨-, htw, -⟩ | ⟨hm, -⟩
     · have e : t = tw := count_erase_eq ht hev.prom
@@ -412,9 +412,9 @@ def PrepayGeneric (I : ISA) (A : Arch) : Prop :=
     pl.Valid → StoreOk A tid pl σ k false l v → AnchorOk tid σ c g → c.threads[tid]? = some t₁ →
     Erase (setRes rF tid σ.r) g (fun _ => True) c → WriteBound A σ.vs k l (c.mem.last + 1) →
     ∃ (r' : Res) (g' : Ghost),
-      Erase (setRes rF tid r') g' (fun _ => True) (PromisedBy c tid t₁ ⟨l, v, tid⟩) ∧ g.Le g' ∧
-      (c.mem.append ⟨l, v, tid⟩).2 ∈ g'.pend ∧ (∀ ts, ts ∈ g.pend → ts ∈ g'.pend) ∧
-      (∀ ts, ts ∈ g'.pend → ts ∈ g.pend ∨ ts = (c.mem.append ⟨l, v, tid⟩).2) ∧
+      Erase (setRes rF tid r') g' (fun _ => True) (PromisedBy c tid t₁ ⟨l, v, tid, none⟩) ∧ g.Le g' ∧
+      (c.mem.append ⟨l, v, tid, none⟩).2 ∈ g'.pend ∧ (∀ ts, ts ∈ g.pend → ts ∈ g'.pend) ∧
+      (∀ ts, ts ∈ g'.pend → ts ∈ g.pend ∨ ts = (c.mem.append ⟨l, v, tid, none⟩).2) ∧
       r' = pl.after l v (c.mem.last + 1) σ.cl σ.r ∧
       (∀ x, mayWrite r' g' x → mayWrite σ.r g x) ∧
       (∀ b, b ≤ c.mem.last → ∀ ρ x, reachB ρ g' x b → reachB ρ g x b) ∧

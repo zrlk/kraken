@@ -171,13 +171,13 @@ theorem poolTag_spawnT {pl : Nat → Ts → Res} (h : TermPool.PoolTag Eg c pl) 
       rw [extZT_lt hjl]
       exact h.2 j thj S hj' l cl hl ho hp hnpub
 
-/-- **`OverCrG`** after the spawn. -/
-theorem overCrG_spawnT {cr : Nat → Ts → Res} (h : TermOverCr.OverCrG Eg c cr) :
-    TermOverCr.OverCrG (EgK Eg c) (spawnT c i par kid) (extZT cr c.ths.size) := by
+/-- **`OverCrGA`** after the spawn. -/
+theorem overCrG_spawnT {cr : Nat → Ts → Res} (h : TermGuardA.OverCrGA Eg c cr) :
+    TermGuardA.OverCrGA (EgK Eg c) (spawnT c i par kid) (extZT cr c.ths.size) := by
   have hi : i < c.ths.size := TermSpawn.lt_of_get hth
   intro j thj S hj l cl hl ho hp
   rcases spawnT_get_cases hi hj with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨-, hjn, hj'⟩
-  · exact TermPool.overCr_noPromP hpp
+  · exact TermSpawn.overCrGA_nilP hpp
   · have := hOL.1 l cl _ (cutSto_sub hl) ho; omega
   · have hjl : j < c.ths.size := TermSpawn.lt_of_get hj'
     have e : Cut (EgK Eg c) j S = Cut Eg j S := cut_EgK_ne Eg c hjn S
@@ -187,13 +187,13 @@ theorem overCrG_spawnT {cr : Nat → Ts → Res} (h : TermOverCr.OverCrG Eg c cr
 
 /-- **`pool`** after the spawn. -/
 theorem pool_spawnT {Init : Res} {MintOK : Res → Prop} {Tot HP : Nat → Res} {HS : Res} {cr db : Nat → Ts → Res}
-    (h : ∃ pl : Nat → Ts → Res, TermPool.PoolTag Eg c pl ∧ TermOverCr.OverCrG Eg c (TermPool.crPl cr pl) ∧
+    (h : ∃ pl : Nat → Ts → Res, TermPool.PoolTag Eg c pl ∧ TermGuardA.OverCrGA Eg c (TermPool.crPl cr pl) ∧
       (∃ M, MintOK M ∧ thSum c.ths.size (fun j => Tot j + pSumAt c j (TermPool.crPl cr pl j) + HP j) + HS ≤
         Init + M + thSum c.ths.size (fun j => pSumAt c j (db j))) ∧
       (∀ key, ExclKey key → KeyNet c Tot HP HS (TermPool.crPl cr pl) db key) ∧
       (∃ rc, RidOK c Tot HP HS (TermPool.crPl cr pl) db rc)) :
     ∃ pl : Nat → Ts → Res, TermPool.PoolTag (EgK Eg c) (spawnT c i par kid) pl ∧
-      TermOverCr.OverCrG (EgK Eg c) (spawnT c i par kid) (TermPool.crPl (extZT cr c.ths.size) pl) ∧
+      TermGuardA.OverCrGA (EgK Eg c) (spawnT c i par kid) (TermPool.crPl (extZT cr c.ths.size) pl) ∧
       (∃ M, MintOK M ∧ thSum (spawnT c i par kid).ths.size (fun j => extZ Tot c.ths.size j +
           pSumAt (spawnT c i par kid) j (TermPool.crPl (extZT cr c.ths.size) pl j) + extZ HP c.ths.size j) + HS ≤
         Init + M + thSum (spawnT c i par kid).ths.size (fun j => pSumAt (spawnT c i par kid) j (extZT db c.ths.size j))) ∧
@@ -209,6 +209,22 @@ theorem pool_spawnT {Init : Res} {MintOK : Res → Prop} {Tot HP : Nat → Res} 
   · exact bal_spawnT hth hpp' hkp hB
   · exact fun key hk => keyNet_spawnT hth hpp' hkp (hK key hk)
   · exact ⟨rc, ridOK_spawnT hth hpp' hkp hR⟩
+
+/-- **`cohNPE`** after the spawn: the parent keeps `coh`, the kid owns nothing, the promises are the same. -/
+theorem cohNPE_spawnT (hcoh : par.vs.coh = th.vs.coh) (h : TermGuardA.OwnCohNoProm Eg c) :
+    TermGuardA.OwnCohNoProm (EgK Eg c) (spawnT c i par kid) := by
+  have hi : i < c.ths.size := TermSpawn.lt_of_get hth
+  intro j thj S l cl o m hj hcl ho hpf hw hep haff hm hloc hmem
+  rw [mem_allProms_spawnT hth hnp hpp hkp] at hmem
+  rcases spawnT_get_cases hi hj with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨-, hjn, hj'⟩
+  · have e : Cut (EgK Eg c) j S = Cut Eg j S := cut_EgK_ne Eg c (Nat.ne_of_lt hi) S
+    rw [e] at hcl hw hep
+    rw [hcoh] at hm hmem
+    exact h j th S l cl o m hth hcl ho hpf hw hep haff hm hloc hmem
+  · have := hOL.1 l cl _ (cutSto_sub hcl) ho; omega
+  · have e : Cut (EgK Eg c) j S = Cut Eg j S := cut_EgK_ne Eg c hjn S
+    rw [e] at hcl hw hep
+    exact h j thj S l cl o m hj' hcl ho hpf hw hep haff hm hloc hmem
 
 end pool
 
@@ -311,7 +327,8 @@ theorem spawnT_idx {j : Nat} {t : TTh} (hj : (spawnT c i par kid).ths[j]? = some
 
 /-- **`ptrGL`** after the spawn, given the parent's and the kid's labels (`LblSto`). -/
 theorem ptrGL_spawnT (h : TermPtrRts.PtrRtsGL Eg Tot HP c)
-    (hLp : TermPtrRts.ThLbl (EgK Eg c) par) (hLk : TermPtrRts.ThLbl (EgK Eg c) kid) :
+    (hLp : TermPtrRts.ThLbl (EgK Eg c) par (fun l => TermPtrRts.DevR c l ∨ l < Eg.prog.length))
+    (hLk : TermPtrRts.ThLbl (EgK Eg c) kid (fun l => TermPtrRts.DevR c l ∨ l < Eg.prog.length)) :
     TermPtrRts.PtrRtsGL (EgK Eg c) (extZ Tot c.ths.size) (extZ HP c.ths.size) (spawnT c i par kid) := by
   obtain ⟨hP, hL, hG, hM⟩ := h
   refine ⟨?_, ?_, ?_, ?_⟩
@@ -413,6 +430,7 @@ end TermSpawnGlobM
 #print axioms TermSpawnGlobM.ridOK_spawnT
 #print axioms TermSpawnGlobM.ownZ_spawnT
 #print axioms TermSpawnGlobM.pool_spawnT
+#print axioms TermSpawnGlobM.cohNPE_spawnT
 #print axioms TermSpawnGlobM.easy_spawnT
 #print axioms TermSpawnGlobM.ownKeyOwn_spawnT
 #print axioms TermSpawnGlobM.ownPub_spawnT

@@ -55,14 +55,14 @@ theorem runB_letStep_newBuf {c : At} {τ : Ty} {tk : Ty} {kv : UInt64} {en em h 
 theorem runB_letStep_xchg {b i v : At} {t : Ty} {bw : List Operand} {rb : Reg} {o : UInt64} {tj : Ty}
     {iv : UInt64} {μ : Mode} {u : Ty} {nu mu : Nat} {tv : Ty} {w : Operand} {s1 : Bool × Nat} {sc hq : List Reg}
     (hb : atomV env b = some (t, bw)) (hrf : refO bw = some (.reg rb, .imm o))
-    (hi : atomV env i = some (tj, [.imm iv])) (he : bufElem t = some (μ, u))
+    (hi : atomV env i = some (tj, [.imm iv])) (he : bufElem t = some (μ, u)) (hμ : μ ≠ .dev)
     (hg : Scc.Obj.regOf u = some (nu, mu)) (hv : atomV env v = some (tv, [w]))
     (hs : Scc.Obj.slots u 0 0 = some [s1]) (n : Nat)
     (hm : markR u [.reg (regName x n)] = some (sc, hq)) :
     runB (letStep cx env x (.xchgAt b i v) e) n = some ((u, [.reg (regName x n)]), n + 1) := by
   unfold runB
   simp only [letStep, setHere]
-  rw [bind_ok (modify_eq _ _), bind_ok (lowerOp_xchg cx env x hb hrf hi he hg hv hs rfl),
+  rw [bind_ok (modify_eq _ _), bind_ok (lowerOp_xchg cx env x hb hrf hi he hμ hg hv hs rfl),
     bind_ok (markWords_eq hm _)]
   rfl
 
@@ -159,12 +159,12 @@ theorem walk2_tail_newBuf {x : String} {c : At} {τ : Ty} {e : Expr} {tk : Ty} {
 theorem walk2_tail_xchg {x : String} {b i v : At} {e : Expr} {t : Ty} {bw : List Operand} {rb : Reg} {o : UInt64}
     {tj : Ty} {iv : UInt64} {μ : Mode} {u : Ty} {nu mu : Nat} {tv : Ty} {w : Operand} {s1 : Bool × Nat}
     {sc hq : List Reg} (hb : atomV env b = some (t, bw)) (hrf : refO bw = some (.reg rb, .imm o))
-    (hi : atomV env i = some (tj, [.imm iv])) (he : bufElem t = some (μ, u))
+    (hi : atomV env i = some (tj, [.imm iv])) (he : bufElem t = some (μ, u)) (hμ : μ ≠ .dev)
     (hg : Scc.Obj.regOf u = some (nu, mu)) (hv : atomV env v = some (tv, [w]))
     (hs : Scc.Obj.slots u 0 0 = some [s1]) (hm : markR u [.reg (regName x n)] = some (sc, hq))
     (h : ∀ q ∈ lowerEnvs2 cx env n (.let_ x (.xchgAt b i v) e), P q) :
     ∀ q ∈ lowerEnvs2 cx ((x, u, [.reg (regName x n)]) :: env) (n + 1) e, P q :=
-  walk2_tail_let (runB_letStep_xchg hb hrf hi he hg hv hs n hm) h
+  walk2_tail_let (runB_letStep_xchg hb hrf hi he hμ hg hv hs n hm) h
 
 theorem walk2_tail_pure {x : String} {op : Op} {e : Expr} {t : Ty} {ws : List Operand} {sc hq : List Reg}
     (hp : isPure op = true) (hpo : pureOp env op = some (t, ws)) (hm : markR t ws = some (sc, hq))

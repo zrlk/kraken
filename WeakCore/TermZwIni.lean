@@ -94,7 +94,7 @@ theorem zwIni_post {g : G} {Eg : GEnv} {S : AllocLabel → Prop} {E' : TEnv} {s 
     have hn0 : Eg.pfr l = none := (hfr l hF).2.2
     exact hnew l hn0 hp (hns hn0) cl N e us hs hT hus h0 hinh
   · rw [post_sto_old hF] at hs
-    rcases hpfr l with e1 | ⟨hn, F, -, -, -, ⟨c0, hc0, -⟩, -⟩ | ⟨hF2, -⟩
+    rcases hpfr l with e1 | ⟨hn, F, -, -, -, ⟨c0, hc0, -⟩, -⟩ | ⟨hF2, -⟩ | ⟨hF2, -⟩
     · have hp0 : Eg.pfr l ≠ none := by rw [e1] at hp; exact hp
       exact Nat.le_trans (hz l cl N e us hp0 hd0 hs hT hus h0 hinh) (hini l).1
     · have h1 := cutSto_sub hc0
@@ -105,6 +105,7 @@ theorem zwIni_post {g : G} {Eg : GEnv} {S : AllocLabel → Prop} {E' : TEnv} {s 
         · exact absurd hF2 hF
       exact hnew l hn hp (hns hn) cl N e us hs' hT hus h0 hinh
     · exact absurd hF2 hF
+    · exact absurd hF2 hF
 
 /-- (thread step, after the EFoot conjunct) **`hnew` from the footprint**: an unseen
 new frontier of the step is the second `pfr` disjunct (the first keeps `none`; the third has no cell). -/
@@ -113,10 +114,11 @@ theorem hnew_of_efoot {g : G} {Eg : GEnv} {S : AllocLabel → Prop} {E' : TEnv} 
     ∀ l, Eg.pfr l = none → E'.pfr l ≠ none → ¬ E'.seen l → ∀ cl N e us, E'.sto l = some cl →
       cl.ty = .array (.lit N) e → accs e = some us → nWords us = 0 → InhZ Eg.prog e → N ≤ E'.ini l := by
   intro l hn hp hns cl N e us hs hT hus h0 hinh
-  rcases hf.2.2.2.2.2.1 l with e1 | ⟨-, F, -, -, -, -, -, -, hz, -⟩ | ⟨-, -, hs0⟩
+  rcases hf.2.2.2.2.2.1 l with e1 | ⟨-, F, -, -, -, -, -, -, hz, -⟩ | ⟨-, -, hs0⟩ | ⟨-, -, -, F, -, -, -, -, hse, -⟩
   · exact absurd (e1.trans hn) hp
   · exact hz hns cl N e us hs hT hus h0 hinh
   · rw [hs0] at hs; cases hs
+  · exact absurd hse hns
 
 #print axioms hnew_of_efoot
 

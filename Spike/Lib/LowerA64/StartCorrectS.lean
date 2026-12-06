@@ -168,7 +168,7 @@ admissible entry state `E` (`hE`), given the user function `main`'s
 write tail (`hU`, for every switch value) at a depth `D` (`hD0`, `hD8`,
 `hD`) and limit room `ZU` (`hroomU`), the output is `Correct` over the
 target on parsed texts at `E`. -/
-theorem a64_lower_correctES_of_user (hp : Scc.Lower.Accepted1 p = true) {em : Scc.Lower.A64.Emitted}
+theorem a64_lower_correctES_of_user {lbs : Nat} (hp : Scc.Lower.Accepted1 p = true) {em : Scc.Lower.A64.Emitted}
     (hlow : Scc.Lower.A64.lowerAll? cfg p = .ok em) {Λ : Scc.Sem.Layout}
     (h : placeOKAt pcfg Λ (O) = true) (hs : ∀ l, Λ.static l = none) {B : Scc.Sem.Budget} {arch : WeakMem.Arch}
     {E : Entry} (hE : E.Ok (Ly h).Λ)
@@ -182,7 +182,7 @@ theorem a64_lower_correctES_of_user (hp : Scc.Lower.Accepted1 p = true) {em : Sc
       bareMC.fn bareMC.Z D ZU (UPostS p (Ly h).Λ.static Spike.Lib.A64Consumer.c0)
       ((Ly h).lab bareMC.e0 + 4).toBitVec Spike.Lib.A64Consumer.c0
       (UInt64.ofBitVec (Ret0.pinA (Ly h).lab + 0#64 + 8#64))) :
-    Scc.Sem.Correct (TParE E) (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) p) (Ly h).Λ B
+    Scc.Sem.Correct (TParE E) (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) p) (Ly h).Λ B
       ((O).prog, (O).secs) := by
   have hs' : (Ly h).Λ.static = fun _ => none := funext hs
   have htl := tail_bare_of_accepted1 hp hlow

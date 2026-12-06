@@ -1,0 +1,7 @@
+CoreLang.Ctx : Type
+CoreLang.Ctx.cons : Option CoreLang.Idx → CoreLang.Ctx → CoreLang.Ctx
+  := fun o ρ x =>
+  match x with
+  | 0 => o
+  | n.succ => ρ n
+CoreLang.Idx : Type

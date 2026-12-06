@@ -1,0 +1,136 @@
+-- Out: text output and test support for the frame tests (untrusted test code).  The
+-- text is built in a frame (Frame.u's Frm) whose byte length is the length of the text
+-- so far, and written to standard output by the output extern print (scc's owned
+-- signature, printOwnSig: its body here is not compiled), which consumes it.  Appends
+-- return an ok flag like Frame.u's helpers; a line whose text could not be built, and a
+-- failed poke, are followed by a line "!", so no failure is silent in the output.
+import Frame
+
+def print{m}(a : ({Loc own Array[m] LanesU8 | ini >= m} * Int[m]) * Int) : Unit =
+  ret ()
+
+-- An empty text with room for cap bytes.
+def newOut(cap : Int) : Frm =
+  let w = nameI (bits shr (cap + 7) 3)
+  let b = newBuf[LanesU8] w
+  ret (pack ((b, w), 0) at w : Frm)
+
+-- Append the byte c; ok accumulated (0, and nothing appended, when the text is full).
+def oPut(a : Frm * Int * Int) : Frm * Int =
+  let (o, ok, c) = a
+  let <n, s> = unpack o
+  let ((b, nv), len) = s
+  let wi = nameI (bits shr len 3)
+  iflt wi < nv as i then
+    let _ = xchg b[i] (setLane (load b[i]) len (cvt U8 c))
+    ret (pack ((b, nv), len + 1) at n : Frm, ok)
+  else
+    ret (pack ((b, nv), len) at n : Frm, 0)
+
+-- The lower-case hex digit of d < 16.
+def hexd(d : Int) : Int =
+  if below(d, 10) = 1 then
+    ret (d + 48)
+  else
+    ret (d + 87)
+
+-- Two hex digits of v mod 256.
+def oHex8(a : Frm * Int * Int) : Frm * Int =
+  let (o, ok, v) = a
+  let (o1, k1) = oPut(o, ok, hexd(bits and (bits shr v 4) 15))
+  tail oPut(o1, k1, hexd(bits and v 15))
+
+-- The low n bytes of v in hex, most significant first.
+def oHexBE(a : Frm * Int * Int * Int) : Frm * Int =
+  let (o, ok, v, n0) = a
+  let n = nameI n0
+  if n = 0 then
+    ret (o, ok)
+  else
+    let m = n - 1
+    let (o1, k1) = oHex8(o, ok, bits shr v (bits shl m 3))
+    tail oHexBE(o1, k1, v, m)
+
+-- Write the text to standard output.
+def flush(o : Frm) : Unit =
+  let <q, sl> = unpack o
+  let _ = print{q}(sl)
+  ret ()
+
+-- Print the line "!".  (Its one-word text has room for both bytes, so its own appends
+-- cannot fail.)
+def pErr(u : Unit) : Unit =
+  let (o1, k1) = oPut(newOut(2), 1, 33)
+  let (o2, k2) = oPut(o1, k1, 10)
+  tail flush(o2)
+
+-- Write the text, then "!" when ok is 0.
+def flushK(a : Frm * Int) : Unit =
+  let (o, ok) = a
+  let _ = flush(o)
+  if ok = 1 then
+    ret ()
+  else
+    tail pErr(())
+
+-- Print a line: v as n bytes of hex.
+def pVal(a : Int * Int) : Unit =
+  let (v, n) = a
+  let (o, k) = oHexBE(newOut(32), 1, v, n)
+  let (o1, k1) = oPut(o, k, 10)
+  tail flushK(o1, k1)
+
+-- Print a line: a helper's ok flag as one byte of hex, then v as n bytes.
+def pRes(a : Int * Int * Int) : Unit =
+  let (ok, v, n) = a
+  let (o, k) = oHex8(newOut(32), 1, ok)
+  let (o1, k1) = oHexBE(o, k, v, n)
+  let (o2, k2) = oPut(o1, k1, 10)
+  tail flushK(o2, k2)
+
+-- The bytes of f from k to e in hex after the text o, then a newline; print the text.
+-- (One function holds both buffers and returns only f: scc returns at most 6 words, and
+-- two frames are 8.)
+def oBytes(a : Frm * Int * Frm * Int * Int) : Frm =
+  let (o, ok, f, k, e) = a
+  if k = e then
+    let (o1, k1) = oPut(o, ok, 10)
+    let _ = flushK(o1, k1)
+    ret f
+  else
+    let (f1, r, x) = rd8(f, k)
+    let (o1, k1) = oHex8(o, bits and ok r, x)
+    tail oBytes(o1, k1, f1, k + 1, e)
+
+-- Print a line: the whole frame f in hex.
+def pFrm(f : Frm) : Frm =
+  let (f1, len) = flen(f)
+  tail oBytes(newOut((bits shl len 1) + 1), 1, f1, 0, len)
+
+-- Test steps that change a frame: wr8 and wrBE, with a line "!" when they fail.
+def poke(a : Frm * Int * Int) : Frm =
+  let (f, k, v) = a
+  let (f1, ok) = wr8(f, k, v)
+  if ok = 1 then
+    ret f1
+  else
+    let _ = pErr(())
+    ret f1
+
+def pokeBE(a : Frm * Int * Int * Int) : Frm =
+  let (f, off, n, v) = a
+  let (f1, ok) = wrBE(f, off, n, v)
+  if ok = 1 then
+    ret f1
+  else
+    let _ = pErr(())
+    ret f1
+
+-- An inconsistent frame: w zero words, but byte length len (> 8 * w).  newFrm never makes
+-- one; it is the input that passes the builders' and parsers' size checks and still
+-- makes their accesses fail (verdict 50).
+def badFrm(a : Int * Int) : Frm =
+  let (w0, len) = a
+  let w = nameI w0
+  let b = newBuf[LanesU8] w
+  ret (pack ((b, w), len) at w : Frm)

@@ -72,7 +72,7 @@ theorem writeSuccs_dead {xr : View} {c c2 : Ctx} {k : StoreKind} {xcl : Bool} {l
     (hd : Dead ts c.views c.prom c.mem) : Dead ts c2.views c2.prom c2.mem := by
   have hdo := writeSuccs_dord A tid iv h
   obtain ⟨hm, hd⟩ := hd
-  rcases (mem_writeSuccs A tid).mp h with ⟨t, -, x, hx, hxl, -, -, hok, rfl⟩ | ⟨hok, rfl⟩
+  rcases (mem_writeSuccs A tid).mp h with ⟨t, -, x, hx, hxl, -, -, hwdv, hok, rfl⟩ | ⟨hok, rfl⟩
   · -- fulfil `t`
     by_cases hts : ts = t
     · subst hts
@@ -110,6 +110,53 @@ theorem writeSuccs_dead {xr : View} {c c2 : Ctx} {k : StoreKind} {xcl : Bool} {l
         rw [Memory.get?_append_of_le _ _ _ (c.mem.last_le_of_get?_eq_some hy)]; exact hy
       · exact .inr (.inr ⟨by omega, by omega_t⟩)
 
+theorem devSuccs_dead {c c2 : Ctx} {op : DevOp} {pr : BitVec 64} {dl : Loc} {vals : List Val} {v : Val}
+    {ts : Time} (h : (v, c2) ∈ devSuccs A tid iv c op pr dl vals)
+    (hd : Dead ts c.views c.prom c.mem) : Dead ts c2.views c2.prom c2.mem := by
+  have hcoh : ∀ (c0 : Ctx) (t : Time) (ful : Bool), c0.views = c.views → ∀ l',
+      c.views.getCoh l' ≤ (afterDev iv c0 (op.prof A) pr dl v t ful).views.getCoh l' := by
+    intro c0 t ful h0 l'
+    rw [← h0]; exact (afterDev_grow iv c0 (op.prof A) pr dl v t ful).1 l'
+  have hself : ∀ (c0 : Ctx) (t : Time) (ful : Bool), c0.views = c.views →
+      t ≤ (afterDev iv c0 (op.prof A) pr dl v t ful).views.getCoh dl := by
+    intro c0 t ful _
+    exact (afterDev_grow iv c0 (op.prof A) pr dl v t ful).2.2.1
+  obtain ⟨hm, hd⟩ := hd
+  rcases ((mem_devSuccs_iff A tid iv).mp h).2 with ⟨t, -, hx, hb, rfl⟩ | ⟨-, rfl⟩
+  · by_cases hts : ts = t
+    · subst hts
+      rcases hd with hlt | ⟨y, hy, hle⟩ | ⟨hc, -⟩
+      · have := c.mem.last_le_of_get?_eq_some hx; omega_t
+      · rw [hx] at hy; cases hy
+        have : c.views.getCoh dl ≤ devBound iv c (op.prof A) pr dl := Nat.le_max_right _ _
+        simp only [devMsg] at hle; omega_t
+      · refine ⟨List.count_pos_iff.mp ?_, .inr (.inl ⟨_, hx, hself c ts true rfl⟩)⟩
+        show 0 < (c.prom.erase ts).count ts
+        rw [List.count_erase_self]; omega
+    · refine Dead.mono (vs := c.views) ⟨(List.mem_erase_of_ne hts).mpr hm, ?_⟩ (hcoh c t true rfl)
+      show c.mem.last < ts ∨ (∃ x, c.mem.get? ts = some x ∧ ts ≤ c.views.getCoh x.loc) ∨
+        (2 ≤ (c.prom.erase t).count ts ∧ ts ≤ c.mem.last)
+      rw [List.count_erase_of_ne hts]
+      exact hd
+  · by_cases hts : ts = c.mem.last + 1
+    · subst hts
+      refine ⟨List.count_pos_iff.mp ?_, .inr (.inl ⟨_, Memory.get?_append_last _ _, hself _ _ false rfl⟩)⟩
+      show 0 < ((c.prom ++ [c.mem.last + 1]).erase (c.mem.last + 1)).count (c.mem.last + 1)
+      rw [List.count_erase_self, List.count_append]
+      have := List.count_pos_iff.mpr hm
+      simp only [List.count_singleton_self]
+      omega
+    · refine Dead.mono (vs := c.views) ⟨(List.mem_erase_of_ne hts).mpr (List.mem_append_left _ hm), ?_⟩
+        (hcoh _ _ false rfl)
+      show (c.mem.append _).1.last < ts ∨ (∃ x, (c.mem.append _).1.get? ts = some x ∧ ts ≤ c.views.getCoh x.loc) ∨
+        (2 ≤ ((c.prom ++ [c.mem.last + 1]).erase (c.mem.last + 1)).count ts ∧ ts ≤ (c.mem.append _).1.last)
+      rw [List.count_erase_of_ne hts, List.count_append, Memory.last_append]
+      rcases hd with hlt | ⟨y, hy, hle⟩ | ⟨hc, hle⟩
+      · exact .inl (by omega_t)
+      · refine .inr (.inl ⟨y, ?_, hle⟩)
+        rw [Memory.get?_append_of_le _ _ _ (c.mem.last_le_of_get?_eq_some hy)]; exact hy
+      · exact .inr (.inr ⟨by omega, by omega_t⟩)
+
 theorem runTree_dead {σ : Type} {ts : Time} (tree : EvTree σ) :
     ∀ (c : Ctx) (s : σ) (c' : Ctx), .ok (s, c') ∈ runTree A tid iv c tree →
       Dead ts c.views c.prom c.mem → Dead ts c'.views c'.prom c'.mem := by
@@ -130,6 +177,16 @@ theorem runTree_dead {σ : Type} {ts : Time} (tree : EvTree σ) :
     simp only [runTree, List.mem_flatMap] at h
     obtain ⟨x, hx, h⟩ := h
     exact ih x.2.1 x.2.2 s c' h (readSuccs_dead A iv hx hd)
+  | devRead k pr dl vals ret ih =>
+    intro c s c' h hd
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨x, hx, h⟩ := h
+    exact ih x.1 x.2 s c' h (devSuccs_dead A tid iv hx hd)
+  | devWrite k pr dl wv ret ih =>
+    intro c s c' h hd
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨x, hx, h⟩ := h
+    exact ih () x.2 s c' h (devSuccs_dead A tid iv hx hd)
   | store k xcl l v ret ih =>
     intro c s c' h hd
     simp only [runTree, List.mem_append] at h

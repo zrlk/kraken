@@ -5,7 +5,7 @@ program (`decide +kernel`). It is the twin of `Spike/Lib/A64Hello1Rodata.lean`, 
 the source's local runs (`A64Hello1RodataS`, `A64Hello1RodataPostS`), at hello.w's labels
 (`.L19_wc_rodata`); hello1's blocks are reused.
 
-hello.w's `wc_rodata` is hello1.w's with one more instruction: a `dmb ishst` after the second
+hello.w's `wc_rodata` is hello1.w's with one more instruction: a `dmb st` after the second
 exchange's store. There the source publishes the buffer (`let s = publish b`, a `FenceRun.pub` row;
 the source half is `Spike.Lib.HelloRodataSrc.rdC4_fence`).
 
@@ -81,7 +81,7 @@ variable (ms : MemSide isaLSE2) (lab : Label → Int64) (lbl : WeakMem.AllocLabe
 arguments (at `J1`, the source advanced in the block). -/
 def rN : RN → ND
   | .e => ⟨lab ".L19_wc_rodata.0_entry", ⟨-48, []⟩, rdJ J0⟩
-  | .call => ⟨lab "scc_rt_alloc", ⟨-48, []⟩, fun σ c => rdJ J1 σ c ∧ σ.regs.X0.toBitVec = 257#64 ∧
+  | .call => ⟨lab "scc_rt_alloc", ⟨-48, []⟩, fun σ c => rdJ J1 σ c ∧ σ.regs.X0.toBitVec = 271#64 ∧
       σ.regs.X1.toBitVec = 2#64 ∧ σ.regs.X2.toBitVec = 3#64 ∧
       σ.regs.X30.toBitVec = (lab ".L19_wc_rodata.sp0").toBitVec⟩
 
@@ -135,7 +135,7 @@ variable {p : Prog} {lbl : WeakMem.AllocLabel → Option Nat} {ms : MemSide isaL
 allocator's return at `.sp0`, or to its heap abort.
 - The entry block takes a local run from each of `J0`'s controls to one of `J1` at the same state
   (`hloc`).
-- At `J1` the source is at a buffer allocation the allocator's premises hold for: header `257`,
+- At `J1` the source is at a buffer allocation the allocator's premises hold for: header `271`,
   two elements of three units (`hq`).
 - The counter and the headers the allocator may store are unmapped in private memory under `F`
   (`hmem`).
@@ -149,7 +149,7 @@ theorem hello_rodata_pre_runW {W : Frag isaLSE2} {K : State → State → Prop}
     (hlim : ∀ σ c, J0 σ c → LimOk ms F exe endPc (tcbA σ.regs 8) (σ.regs.SP.toBitVec - (48 : Int64).toBitVec))
     (hloc : ∀ σ c, J0 σ c → ∃ c', LocalRun p c c' ∧ J1 σ c')
     (hq : ∀ σ c, J1 σ c → ∃ q : Call, q.OK ms (_root_.Executable.labels exe).label ∧ q.c0 = c ∧
-      q.h = 257#64 ∧ q.k = 2#64 ∧ q.u ms = 3#64)
+      q.h = 271#64 ∧ q.k = 2#64 ∧ q.u ms = 3#64)
     (hmem : ∀ q : Call, q.OK ms (_root_.Executable.labels exe).label → ∀ a : BitVec 64,
       (a = BitVec.ofNat 64 ms.ctr ∨ ∃ o, o + ms.units q.n q.τ ≤ ms.cells ∧ a.toNat = q.hdrAt ms o) →
       ∀ m, F m → Mem.loadInt m.dmem a 8 = none)
@@ -254,7 +254,7 @@ theorem hello_rodata_pre_runWF {W : Frag isaLSE2} {K : State → State → Prop}
     (hlim : ∀ σ c, J0 σ c → LimOk ms F exe endPc (tcbA σ.regs 8) (σ.regs.SP.toBitVec - (48 : Int64).toBitVec))
     (hloc : ∀ σ c, J0 σ c → ∃ c', LocalRun p c c' ∧ J1 σ c')
     (hq : ∀ σ c, J1 σ c → ∃ q : Call, q.OK ms (_root_.Executable.labels exe).label ∧ q.c0 = c ∧
-      q.h = 257#64 ∧ q.k = 2#64 ∧ q.u ms = 3#64)
+      q.h = 271#64 ∧ q.k = 2#64 ∧ q.u ms = 3#64)
     (hmem : ∀ q : Call, q.OK ms (_root_.Executable.labels exe).label → ∀ a : BitVec 64,
       (a = BitVec.ofNat 64 ms.ctr ∨ ∃ o, o + ms.units q.n q.τ ≤ ms.cells ∧ a.toNat = q.hdrAt ms o) →
       ∀ m, F m → Mem.loadInt m.dmem a 8 = none)
@@ -401,7 +401,7 @@ node `x` (pc the saved return address, `hra`; offsets `⟨0, []⟩`). This is
 - The buffer's two words at `x0` and `x0 + 8` are unmapped in private memory under `F` (`hmem`).
 - The source runs locally in the first and third blocks (`hr0`, `hr2`), then the two exchanges
   (`h1` … `h4`, as in hello1).
-- At the `dmb ishst` the source takes its run under `ms.pub` (`hfen`): `publish b`, then a local
+- At the `dmb st` the source takes its run under `ms.pub` (`hfen`): `publish b`, then a local
   run.
 - At the return, `x`'s invariant holds after a local run of every state with `x0` the base,
   `x1 = 0`, `x2 = 2`, `x3 = 13`, and `x29`/`x30` the saved record (`hedge`).
@@ -526,7 +526,7 @@ theorem hello_rodata_post_runW {W : Frag isaLSE2} {K : State → State → Prop}
       by rw [Ret0.getRegOrZr_x9, h9]; exact hV, .inl ⟨PN.f, ?_, rfl, σ0, ⟨c0', hJp⟩, hk, hfr⟩⟩
     simp only [pN]; rw [Int64.add_assoc]; rfl
   case f =>
-    -- the publish row: `dmb ishst`, the source's `publish b` (C2's target half)
+    -- the publish row: `dmb st`, the source's `publish b` (C2's target half)
     refine dmb_ndW (code_of hp hend (WakeWc.pubF_eq ▸ cf) rfl) hW.f fun σ c ⟨σ0, hJp, hJ, hfr⟩ => ?_
     obtain ⟨c', hr, hJ5⟩ := hfen σ0 c hJ
     refine ⟨c', hr, .inl ⟨PN.s4, ?_, rfl, σ0, hJp, hJ5, hfr⟩⟩

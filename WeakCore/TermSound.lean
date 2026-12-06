@@ -3,6 +3,7 @@ import WeakCore.TermRun
 import WeakCore.TermClose
 import WeakCore.TermTv
 import WeakCore.TermCkB
+import WeakCore.TermScopeDefs
 
 /-!
 # TermSound — T3: the judgement against the machine
@@ -22,7 +23,7 @@ a substitution lemma for `VR`.
 Stage T3a: index soundness, integer fragment (P1 + P4 for `atom`, `add`,
 `sub`, `nameI`, `rem`, `ifeq`, `parity`).
 
-Stage T3b-1 (this revision): first-order values whose runtime shape is built
+Stage T3b-1: first-order values whose runtime shape is built
 in the frame.
 * `VR` constrains integers, pairs (with the runtime split point) and index
   existentials; `VR_shift`, `VR_tyEq` (`TyEqS`), `VR_sub` (`SubS`) and
@@ -184,6 +185,7 @@ def skel : Ty → Ty
   | .cap s _ => .cap s (.lit 0)
   | .mu t => .mu (skel t)
   | .tex κ t => .tex κ (skel t)
+  | .opq o => .opq (o.mapI fun _ => .lit 0)
   | .iall t => .iall (skel t)
   | .iex t => .iex (skel t)
   | .refine t _ => rf (skel t)
@@ -258,6 +260,7 @@ def lnorm : Ty → Ty
   | .tokE _ _ _ => .unit
   | .share _ => .unit
   | .cap _ _ => .unit
+  | .opq o => .opq (o.mapI fun _ => .lit 0)
   | .mu t => .mu (lnorm t)
   | .tex κ t => .tex κ (lnorm t)
   | .iall t => .iall (lnorm t)
@@ -592,13 +595,14 @@ inductive Fd : Ty → Ty → Prop
 /-- What a reference's mode says about its cell: `own` — this thread's (`tid`);
 `pub` — (T3c-5c) published, at frontier `f` (`P`), and the reference's word
 carries a view past `f` or the thread has seen the cell (`S`), so a dependent
-load through it reads no allocation placeholder (Σ-locality); `rgn r` — T3d
-(regions and capabilities), unconstrained. -/
+load through it reads no allocation placeholder (Σ-locality); `rgn r` (regions
+and capabilities) takes the `pub` clause (c1). -/
 def ModeOK (i : Nat) (P : WeakMem.AllocLabel → Option WeakMem.Ts) (S : WeakMem.AllocLabel → Prop) :
     Mode → WeakMem.AllocLabel → Cell → List Word → Prop
   | .own, _, c, _ => c.owner = some i
   | .pub, l, _, ws => ∃ f, P l = some f ∧ (S l ∨ ∀ w ∈ ws, f ≤ w.view)
   | .rgn _, l, _, ws => ∃ f, P l = some f ∧ (S l ∨ ∀ w ∈ ws, f ≤ w.view)
+  | .dev, l, _, ws => ∃ f, P l = some f ∧ (S l ∨ ∀ w ∈ ws, f ≤ w.view)
 
 theorem ModeOK_shift (i c : Nat) (P : WeakMem.AllocLabel → Option WeakMem.Ts) (S : WeakMem.AllocLabel → Prop)
     (μ : Mode) : ModeOK i P S (μ.shift c) = ModeOK i P S μ := by cases μ <;> rfl
@@ -621,7 +625,7 @@ theorem ModeOK_mono {i : Nat} {P P' : WeakMem.AllocLabel → Option WeakMem.Ts}
     ModeOK i P S μ l c ws → ModeOK i P' S' μ l c ws' := by
   cases μ with
   | own => exact id
-  | pub | rgn _ =>
+  | pub | rgn _ | dev =>
     rintro ⟨f, h1, h2 | h2⟩
     · exact ⟨f, hP l f h1, Or.inl (hS l h2)⟩
     · exact ⟨f, hP l f h1, Or.inr (hw f h2)⟩
@@ -638,14 +642,14 @@ structure Box where
   own : Nat
   fr : WeakMem.Ts
 
-/-! ### (T3d-2 A1) Resources
+/-! ### Resources
 
-A value's **resources** ("Decision and plan: A1"): how many of
+A value's **resources**: how many of
 each kind of token it carries, counted exactly.  `rg n`: a region token of
 region `n` (`tok`, `tok2`); `ep n j`: the epoch-`j` token of region `n`
 (`tokE`); `sh n`: a read share of region `n` (`share`).  Counts add over the
 parts of a value.  Exclusivity (at most one `rg n` in the whole
-configuration) is stages B and C; A1 only makes the counts exact. -/
+configuration) is stages B and C; this section only makes the counts exact. -/
 
 inductive Key
   | rg (n : Nat)
@@ -761,15 +765,27 @@ structure TEnv where
   only grows (`Ext`).  Not part of `CE`: nothing in memory reads it, so the
   memory invariant is untouched by a bump. -/
   rid : Nat := 0
-  /-- (T3d-2 A1) The resourceful `rels`: what each variable denotes, with the
+  /-- (resources) The resourceful `rels`: what each variable denotes, with the
   resources of the value (`VRR`).  Migrating: `rels` goes once `VRR` is `VR`. -/
   rrs : Nat → Shp → List Word → Res → Prop := fun _ _ _ _ => False
-  /-- (T3d-2 A1) The resourceful `urels`. -/
+  /-- (resources) The resourceful `urels`. -/
   urrs : Nat → Shp → List Word → Res → Prop := fun _ _ _ _ => False
   /-- Ghost: the other threads'
   outstanding promises.  Memory's reading skips them at the non-word units of
   shared cells (`PromAt`); `[]` for a thread alone (stage A builds it so). -/
   fp : List WeakMem.Ts := []
+  /-- (Dev) The start's register→device map: the device word of each register word. Fixed by the start;
+  no step changes it (`Ext` keeps it equal). -/
+  devOf : Nat → Option Nat := fun _ => none
+  /-- (Dev) The start's reserved device labels `devLo .. devLo+nDev-1`: copy-only, fixed by the start;
+  no step changes them (`Ext` keeps them equal). Memory-free: no cell, box or frontier there. -/
+  devLo : Nat := 0
+  nDev : Nat := 0
+  /-- (G′, windows) Ghost: the start windows, as a relation `W x m f`: byte `x` lies in a start window whose max
+  width is `m` bits; `f` says the window's extent is fixed by the start words (`false`: a lone `∃`-length window,
+  at any admissible extent). `none` (the default) makes every clause that reads it vacuous. Fixed by the start;
+  no step changes it (`Ext` keeps it equal). -/
+  wal : Option (Nat → Nat → Bool → Prop) := none
 
 def TEnv.get (η : TEnv) (k : Nat) : Shp → List Word → Prop := η.rels k
 
@@ -861,7 +877,7 @@ theorem push0_urels_mono {η₁ η₂ : TEnv} {s s' : Ty} (hr : ∀ k S vs, η�
 program, the store typing and the thread are the caller's. -/
 def CE (η : TEnv) : TEnv :=
   { prog := η.prog, sto := η.sto, tid := η.tid, ini := η.ini, rini := η.rini, pfr := η.pfr, seen := η.seen,
-    box := η.box, fp := η.fp }
+    box := η.box, fp := η.fp, devOf := η.devOf, devLo := η.devLo, nDev := η.nDev, wal := η.wal }
 
 theorem CE_prog (η : TEnv) : (CE η).prog = η.prog := rfl
 theorem CE_sto (η : TEnv) : (CE η).sto = η.sto := rfl
@@ -937,6 +953,22 @@ theorem pre_ini (η : TEnv) : ∀ P : List Ty, (TEnv.pre P η).ini = η.ini
 theorem pre_rini (η : TEnv) : ∀ P : List Ty, (TEnv.pre P η).rini = η.rini
   | [] => rfl
   | _ :: P => pre_rini η P
+
+theorem pre_devOf (η : TEnv) : ∀ P : List Ty, (TEnv.pre P η).devOf = η.devOf
+  | [] => rfl
+  | _ :: P => pre_devOf η P
+
+theorem pre_devLo (η : TEnv) : ∀ P : List Ty, (TEnv.pre P η).devLo = η.devLo
+  | [] => rfl
+  | _ :: P => pre_devLo η P
+
+theorem pre_nDev (η : TEnv) : ∀ P : List Ty, (TEnv.pre P η).nDev = η.nDev
+  | [] => rfl
+  | _ :: P => pre_nDev η P
+
+theorem pre_wal (η : TEnv) : ∀ P : List Ty, (TEnv.pre P η).wal = η.wal
+  | [] => rfl
+  | _ :: P => pre_wal η P
 
 theorem pre_pfr (η : TEnv) : ∀ P : List Ty, (TEnv.pre P η).pfr = η.pfr
   | [] => rfl
@@ -1288,24 +1320,6 @@ macro "rini_le" : tactic =>
     | exact Ext.rini (by assumption)
     | (intro l; simp))
 
-/-- (S7) No region reference reachable by `VR` (own references allowed; `VR`
-does not descend into a reference's target).  A published cell's type is
-`rgnFree` or `TermC1.drf1` (TermStep's `PubCpl`, M12 L1), and every `share`
-witness is region-free (`WitOK`, `WitR`). -/
-def rgnFree : Ty → Bool
-  | .ptr (.rgn _) _    => false
-  | .ptrOpt (.rgn _) _ => false
-  | .loc (.rgn _) _    => false
-  | .prod a b      => rgnFree a && rgnFree b
-  | .sum a b       => rgnFree a && rgnFree b
-  | .array _ t     => rgnFree t
-  | .mu t          => rgnFree t
-  | .tex _ t       => rgnFree t
-  | .iall t        => rgnFree t
-  | .iex t         => rgnFree t
-  | .refine t _    => rgnFree t
-  | _              => true
-
 /-- (T2) Closing keeps `noIallV` when the witnesses have it. -/
 theorem noIallV_cl {ρ : Nat → Nat} {W : Nat → Ty} (hW : ∀ k, noIallV (W k) = true) (t : Ty) :
     ∀ c d, noIallV t = true → noIallV (cl ρ W c d t) = true := by
@@ -1403,15 +1417,316 @@ def Word2Holds (P : Proto2) (vs : List WeakMem.Val) : Prop :=
   ∃ (n0 n1 c : Nat) (cl : Clause2) (k0 k1 : Nat), vs = [.num n0, .num n1] ∧ P.clauses[c]? = some cl ∧
     cl.holds = true ∧ n0 = cl.s0 * k0 + cl.o0 ∧ n1 = cl.s1 * k1 + cl.o1 ∧ Rel2Holds cl.rel k0 k1
 
+/-- `KindLe d k`: a code value at kind `k` may name the declaration `d`. Any declaration may appear at `plain`; at
+`restricted f s ro`, only a restricted declaration whose fuel is at most `f` and stack at most `s`, and that is
+read-only if `ro` is set. -/
+def KindLe (d : Decl) : CodeKind → Prop
+  | .plain => True
+  | .restricted f s ro => ∃ f₀ s₀ ro₀ l, d.kind = .restricted f₀ s₀ ro₀ l ∧ f₀ ≤ f ∧ s₀ ≤ s ∧ (ro → ro₀)
+
+/-- (Dev) `l` is one of the start's reserved device labels `devLo .. devLo+nDev-1`. Device labels
+are memory-free: no cell, box or frontier. -/
+def TEnv.DevL (η : TEnv) (l : WeakMem.AllocLabel) : Prop := η.devLo ≤ l ∧ l < η.devLo + η.nDev
+
+/-- No device labels when `nDev = 0`, whatever `devLo` is. -/
+theorem TEnv.not_devL_of_nDev {η : TEnv} (h : η.nDev = 0) (l : WeakMem.AllocLabel) : ¬ η.DevL l := by
+  unfold TEnv.DevL; rw [h, Nat.add_zero]; intro ⟨h1, h2⟩; exact absurd h1 (Nat.not_le.2 h2)
+
+/-- **The transfer side condition** (`VR_mono` and kin): the register→device map only grows; the device
+range is equal. -/
+def DevLe (η₁ η₂ : TEnv) : Prop :=
+  (∀ r v, η₁.devOf r = some v → η₂.devOf r = some v) ∧ η₁.devLo = η₂.devLo ∧ (η₁.nDev, η₁.wal) = (η₂.nDev, η₂.wal)
+
+theorem DevLe.refl (η : TEnv) : DevLe η η := ⟨fun _ _ h => h, rfl, rfl⟩
+
+theorem DevLe.of_eq {η₁ η₂ : TEnv} (h1 : η₁.devOf = η₂.devOf) (h2 : η₁.devLo = η₂.devLo) (h3 : η₁.nDev = η₂.nDev)
+    (h4 : η₁.wal = η₂.wal := by first | rfl | assumption | exact (by assumption : _ = _).symm) :
+    DevLe η₁ η₂ := ⟨fun r v h => h1 ▸ h, h2, by rw [h3, h4]⟩
+
+theorem DevLe.nDev {η₁ η₂ : TEnv} (h : DevLe η₁ η₂) : η₁.nDev = η₂.nDev := congrArg Prod.fst h.2.2
+
+theorem DevLe.wal {η₁ η₂ : TEnv} (h : DevLe η₁ η₂) : η₁.wal = η₂.wal := congrArg Prod.snd h.2.2
+
+theorem DevLe.devL {η₁ η₂ : TEnv} (h : DevLe η₁ η₂) {l : WeakMem.AllocLabel} (hl : η₁.DevL l) : η₂.DevL l := by
+  unfold TEnv.DevL at *; rw [← h.2.1, ← h.nDev]; exact hl
+
+/-- **The inclusion side condition** (`InclS`, `VR_transferS`): the register→device map only grows and every
+device label stays one (the range may grow, e.g. from the bare environment's empty range). -/
+def DevSub (η₁ η₂ : TEnv) : Prop :=
+  (∀ r v, η₁.devOf r = some v → η₂.devOf r = some v) ∧ (∀ l, η₁.DevL l → η₂.DevL l) ∧
+    ((∀ r, η₁.devOf r = none) ∨ η₁.wal = η₂.wal)
+
+theorem DevLe.sub {η₁ η₂ : TEnv} (h : DevLe η₁ η₂) : DevSub η₁ η₂ := ⟨h.1, fun _ hl => h.devL hl, .inr h.wal⟩
+
+theorem DevSub.refl (η : TEnv) : DevSub η η := ⟨fun _ _ h => h, fun _ h => h, .inr rfl⟩
+
+theorem DevSub.trans {η₁ η₂ η₃ : TEnv} (a : DevSub η₁ η₂) (b : DevSub η₂ η₃) : DevSub η₁ η₃ := by
+  refine ⟨fun r v h => b.1 r v (a.1 r v h), fun l h => b.2.1 l (a.2.1 l h), ?_⟩
+  rcases a.2.2 with h0 | hw
+  · exact .inl h0
+  · rcases b.2.2 with h0' | hw'
+    · refine .inl fun r => ?_
+      cases e : η₁.devOf r with
+      | none => rfl
+      | some v => have h2 := a.1 r v e; rw [h0' r] at h2; cases h2
+    · exact .inr (hw.trans hw')
+
+/-- From an environment with no device labels, `DevSub` needs only the register map (and the ghost, unless the
+map is empty). -/
+theorem DevSub.of_nDev {η₁ η₂ : TEnv} (h0 : η₁.nDev = 0) (h : ∀ r v, η₁.devOf r = some v → η₂.devOf r = some v)
+    (hw : (∀ r, η₁.devOf r = none) ∨ η₁.wal = η₂.wal) :
+    DevSub η₁ η₂ := ⟨h, fun _ hl => absurd hl (TEnv.not_devL_of_nDev h0 _), hw⟩
+
+/-- (G′) The register half of the start-window ghost: a register `r` of width `w` lying in a start window whose
+extent the start words fix (`∃ m, W r m true`) is aligned to its width in bytes, and lies in a start window whose
+max width is at least `w`. Vacuous with no ghost. -/
+def RegAl (η : TEnv) (w : Wd) (r : Nat) : Prop :=
+  ∀ W, η.wal = some W → (∃ m, W r m true) → Wd.bits w / 8 ∣ r ∧ ∃ m f, W r m f ∧ Wd.bits w ≤ m
+
+/-- (G′) The window half: a nonempty window `[b, b + len)` of alignment `al` and max width `mw` has its base a
+multiple of `2^al`, and each of its bytes lies in a start window whose max width is at least `mw`. Vacuous with
+no ghost. -/
+def WinAl (η : TEnv) (len al : Nat) (mw : Wd) (b : Nat) : Prop :=
+  ∀ W, η.wal = some W → len = 0 ∨ (2 ^ al ∣ b ∧ ∀ k < len, ∃ m f, W (b + k) m f ∧ Wd.bits mw ≤ m)
+
+theorem RegAl_devSub {η₁ η₂ : TEnv} (hd : DevSub η₁ η₂) {w : Wd} {r v : Nat} (hr : η₁.devOf r = some v)
+    (h : RegAl η₁ w r) : RegAl η₂ w r := by
+  rcases hd.2.2 with h0 | hw
+  · rw [h0 r] at hr; cases hr
+  · intro W hW; exact h W (hw.trans hW)
+
+theorem WinAl_devSub {η₁ η₂ : TEnv} (hd : DevSub η₁ η₂) {len al : Nat} {mw : Wd} {b v : Nat}
+    (hr : ∀ k < len, η₁.devOf (b + k) = some v) (h : WinAl η₁ len al mw b) : WinAl η₂ len al mw b := by
+  rcases hd.2.2 with h0 | hw
+  · intro W _
+    cases len with
+    | zero => exact .inl rfl
+    | succ n => have h2 := hr 0 (Nat.succ_pos n); rw [h0] at h2; cases h2
+  · intro W hW; exact h W (hw.trans hW)
+
+/-- (G′) A window's prefix keeps the window half. -/
+theorem WinAl.prefix {η : TEnv} {len n al : Nat} {mw : Wd} {b : Nat} (h : WinAl η len al mw b) (hn : n ≤ len) :
+    WinAl η n al mw b := by
+  intro W hW
+  rcases h W hW with h0 | ⟨ha, hc⟩
+  · exact .inl (by omega)
+  · exact .inr ⟨ha, fun k hk => hc k (by omega)⟩
+
+/-- (G′) A window's piece at offset `s` keeps the window half, at any alignment the base's gives. -/
+theorem WinAl.tail {η : TEnv} {len s n al al' : Nat} {mw : Wd} {b : Nat} (h : WinAl η len al mw b)
+    (hn : s + n ≤ len) (hd : 2 ^ al ∣ b → 2 ^ al' ∣ b + s) : WinAl η n al' mw (b + s) := by
+  intro W hW
+  rcases h W hW with h0 | ⟨ha, hc⟩
+  · exact .inl (by omega)
+  · refine .inr ⟨hd ha, fun k hk => ?_⟩
+    rw [Nat.add_assoc]; exact hc (s + k) (by omega)
+
+/-- A register width in bytes is a power of two: below `2^al`, it divides it. -/
+theorem wbytes_dvd_pow {w : Wd} {al : Nat} (h : Wd.bits w / 8 ≤ 2 ^ al) : Wd.bits w / 8 ∣ 2 ^ al := by
+  obtain ⟨j, hj⟩ : ∃ j, Wd.bits w / 8 = 2 ^ j := by
+    cases w
+    · exact ⟨0, rfl⟩
+    · exact ⟨1, rfl⟩
+    · exact ⟨2, rfl⟩
+    · exact ⟨3, rfl⟩
+  rw [hj] at h ⊢
+  exact Nat.pow_dvd_pow 2 ((Nat.pow_le_pow_iff_right (by decide)).1 h)
+
+/-- (G′) A register carved at offset 0 of a nonempty window whose alignment covers its width, and whose max width
+is at least its width, has the register half. -/
+theorem RegAl_of_win {η : TEnv} {len al : Nat} {mw w : Wd} {b : Nat} (h : WinAl η len al mw b) (hl : 0 < len)
+    (hw : Wd.bits w / 8 ≤ 2 ^ al) (hm : Wd.bits w ≤ Wd.bits mw) : RegAl η w b := by
+  intro W hW _
+  rcases h W hW with h0 | ⟨ha, hc⟩
+  · omega
+  · obtain ⟨m, f, hW0, hmw⟩ := hc 0 hl
+    exact ⟨Nat.dvd_trans (wbytes_dvd_pow hw) ha, m, f, by simpa using hW0, Nat.le_trans hm hmw⟩
+
+theorem ev_of_closed (ρ : Nat → Nat) : ∀ {o : Idx} {n : Nat}, o.closed = some n → ev ρ o = n
+  | .lit _, _, h => by simp only [Idx.closed, Option.some.injEq] at h; simp only [ev]; exact h
+  | .var _, _, h => by simp [Idx.closed] at h
+  | .add i j, n, h => by
+      cases hi : i.closed with
+      | none => simp [Idx.closed, hi] at h
+      | some a =>
+        cases hj : j.closed with
+        | none => simp [Idx.closed, hi, hj] at h
+        | some c =>
+          simp [Idx.closed, hi, hj] at h
+          simp only [ev, ev_of_closed ρ hi, ev_of_closed ρ hj]; exact h
+  | .sub i j, n, h => by
+      cases hi : i.closed with
+      | none => simp [Idx.closed, hi] at h
+      | some a =>
+        cases hj : j.closed with
+        | none => simp [Idx.closed, hi, hj] at h
+        | some c =>
+          simp [Idx.closed, hi, hj] at h
+          simp only [ev, ev_of_closed ρ hi, ev_of_closed ρ hj]; exact h
+  | .smul k i, n, h => by
+      cases hi : i.closed with
+      | none => simp [Idx.closed, hi] at h
+      | some a =>
+        simp [Idx.closed, hi] at h
+        simp only [ev, ev_of_closed ρ hi]; exact h
+
+theorem tzN_dvd : ∀ (f n : Nat), 2 ^ tzN f n ∣ n
+  | 0, n => by simp [tzN]
+  | f + 1, n => by
+    unfold tzN
+    split
+    · rename_i hc
+      simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, beq_iff_eq] at hc
+      obtain ⟨c, hcd⟩ := tzN_dvd f (n / 2)
+      refine ⟨c, ?_⟩
+      rw [Nat.pow_add, Nat.pow_one, Nat.mul_assoc, ← hcd]
+      omega
+    · simp
+
+/-- (G′) A static split's tail alignment `splitAl` divides the tail's base. -/
+theorem splitAl_dvd (ρ : Nat → Nat) {al b : Nat} (o : Idx) (h : 2 ^ al ∣ b) : 2 ^ splitAl al o ∣ b + ev ρ o := by
+  cases hc : o.closed with
+  | none => simp [splitAl, hc]
+  | some n =>
+    rw [ev_of_closed ρ hc]
+    cases n with
+    | zero => simpa [splitAl, hc] using h
+    | succ n =>
+      simp only [splitAl, hc]
+      exact Nat.dvd_add (Nat.dvd_trans (Nat.pow_dvd_pow 2 (Nat.min_le_left _ _)) h)
+        (Nat.dvd_trans (Nat.pow_dvd_pow 2 (Nat.min_le_right _ _)) (tzN_dvd 64 (n + 1)))
+
+theorem splitPt_dvd (A o k : Nat) : 2 ^ k ∣ splitPt A o k := by
+  unfold splitPt
+  split
+  · rename_i h; exact Nat.dvd_of_mod_eq_zero h.2
+  · exact Nat.dvd_zero _
+
+/-- (Dev) `VR` at a sealed handle: one word. At the device-indexed family the index means something:
+a device handle's word IS the device `ev ρ d`; a register's (each register of a block's) device, by the start's
+register→device map `η.devOf`, is `ev ρ d`. Bus handles stay erased (map state is keyed by the trace). -/
+def OpqR (ρ : Nat → Nat) (η : TEnv) : Opq → List Word → Prop
+  | .dev d, ws => η.DevL (ev ρ d) ∧ ws.map (·.val) = [.loc ⟨ev ρ d, 0⟩ 0]
+  | .regD d w _, ws => ∃ r, ws.map (·.val) = [.num r] ∧ η.devOf r = some (ev ρ d) ∧ RegAl η w r
+  | .blkD d n w _ st _, ws => ∃ b, ws.map (·.val) = [.num b] ∧ (∀ k < n, η.devOf (b + k * st) = some (ev ρ d)) ∧
+      ∀ k < n, RegAl η w (b + k * st)
+  | .winD d l al _ mw, ws => ∃ b, ws.map (·.val) = [.num b] ∧ (∀ k < ev ρ l, η.devOf (b + k) = some (ev ρ d)) ∧
+      WinAl η (ev ρ l) al mw b
+  | .swin d l al _ mw, ws => ∃ b, ws.map (·.val) = [.num b] ∧ (∀ k < ev ρ l, η.devOf (b + k) = some (ev ρ d)) ∧
+      WinAl η (ev ρ l) al mw b
+  | .sreg d w _, ws => ∃ r, ws.map (·.val) = [.num r] ∧ η.devOf r = some (ev ρ d) ∧ RegAl η w r
+  | _, ws => ∃ n, ws.map (·.val) = [.num n]
+
+/-- Every handle but a device's is one number word. -/
+theorem OpqR_num {ρ : Nat → Nat} {η : TEnv} {o : Opq} {ws : List Word} (h : OpqR ρ η o ws)
+    (hd : ∀ d, o ≠ .dev d) : ∃ n, ws.map (·.val) = [.num n] := by
+  cases o <;> simp only [OpqR] at h <;> first | exact absurd rfl (hd _) | exact h | exact ⟨_, h⟩ | exact ⟨_, h.choose_spec.1⟩
+
+/-- A device handle is the location word of its reserved label (as a `ThreadId` refers to its box). -/
+theorem OpqR_dev {ρ : Nat → Nat} {η : TEnv} {d : Idx} {ws : List Word} (h : OpqR ρ η (.dev d) ws) :
+    η.DevL (ev ρ d) ∧ ws.map (·.val) = [.loc ⟨ev ρ d, 0⟩ 0] := h
+
+/-- Every handle is one word: a number, or (a device's) the location word of a reserved device label. -/
+theorem OpqR_one {ρ : Nat → Nat} {η : TEnv} {o : Opq} {ws : List Word} (h : OpqR ρ η o ws) :
+    (∃ n, ws.map (·.val) = [.num n]) ∨ ∃ l, η.DevL l ∧ ws.map (·.val) = [.loc ⟨l, 0⟩ 0] := by
+  cases o <;> simp only [OpqR] at h <;> first | exact Or.inr ⟨_, h⟩ | exact Or.inl h | exact Or.inl ⟨_, h⟩ |
+    exact Or.inl ⟨_, h.choose_spec.1⟩
+
+/-- Every handle is one defined word. -/
+theorem OpqR_single {ρ : Nat → Nat} {η : TEnv} {o : Opq} {ws : List Word} (h : OpqR ρ η o ws) :
+    ∃ v, ws.map (·.val) = [v] ∧ v ≠ .undef := by
+  rcases OpqR_one h with ⟨n, e⟩ | ⟨l, -, e⟩
+  · exact ⟨_, e, nofun⟩
+  · exact ⟨_, e, nofun⟩
+
+/-- `OpqR` reads `η` only through `devOf`, positively. -/
+theorem OpqR_devSub {ρ : Nat → Nat} {η₁ η₂ : TEnv} (hd : DevSub η₁ η₂)
+    {o : Opq} {ws : List Word} (h : OpqR ρ η₁ o ws) : OpqR ρ η₂ o ws := by
+  cases o <;> simp only [OpqR] at h ⊢ <;> first
+    | exact h
+    | (obtain ⟨hl, h2⟩ := h; exact ⟨hd.2.1 _ hl, h2⟩)
+    | (obtain ⟨r, h1, h2, h3⟩ := h
+       first
+       | exact ⟨r, h1, hd.1 _ _ h2, RegAl_devSub hd h2 h3⟩
+       | exact ⟨r, h1, fun k hk => hd.1 _ _ (h2 k hk), fun k hk => RegAl_devSub hd (h2 k hk) (h3 k hk)⟩
+       | exact ⟨r, h1, fun k hk => hd.1 _ _ (h2 k hk), WinAl_devSub hd h2 h3⟩)
+
+theorem OpqR_devOf {ρ : Nat → Nat} {η₁ η₂ : TEnv} (hd : DevLe η₁ η₂)
+    {o : Opq} {ws : List Word} (h : OpqR ρ η₁ o ws) : OpqR ρ η₂ o ws := OpqR_devSub hd.sub h
+
+/-- `OpqR` reads only the words' values. -/
+theorem OpqR_vals {ρ : Nat → Nat} {η : TEnv} {o : Opq} {ws ws' : List Word} (e : VEq ws ws') (h : OpqR ρ η o ws) :
+    OpqR ρ η o ws' := by
+  cases o <;> simp only [OpqR, VEq] at h e ⊢ <;> rw [← e] <;> exact h
+
+/-- Re-indexing: a map on indices that `ev` sees through (shift, instantiation, closure). -/
+theorem OpqR_mapI {ρ ρ' : Nat → Nat} {η : TEnv} {f : Idx → Idx} (hf : ∀ d, ev ρ' (f d) = ev ρ d) (o : Opq)
+    (ws : List Word) : OpqR ρ' η (o.mapI f) ws ↔ OpqR ρ η o ws := by
+  cases o <;> simp only [OpqR, Opq.mapI, hf]
+
+/-- `OpqR` depends on the environment only through `devOf`. -/
+theorem OpqR_env {ρ : Nat → Nat} {η₁ η₂ : TEnv} (hd : η₁.devOf = η₂.devOf) (hlo : η₁.devLo = η₂.devLo)
+    (hn : η₁.nDev = η₂.nDev) (o : Opq) (ws : List Word) (hw : η₁.wal = η₂.wal := by first | rfl | assumption) :
+    OpqR ρ η₁ o ws ↔ OpqR ρ η₂ o ws := by
+  cases o <;> simp only [OpqR, TEnv.DevL, RegAl, WinAl, hd, hlo, hn, hw]
+
+/-- The `devOf` side condition of the transfer lemmas (`VR_mono` and kin): `devOf` only grows. Every discharge
+must be one of the trivial forms tried here (M1 census): definitional equality, a hypothesis, `Ext`'s equality,
+or the bare environment's `none`. -/
+macro "devOf_le0" : tactic =>
+  `(tactic| first
+    | exact fun _ _ h => h
+    | exact (by assumption : DevLe _ _).1
+    | (intro r v h; simp only [CE, TEnv.unsee] at h ⊢
+       first
+       | exact h
+       | exact (by assumption) r v h
+       | exact (by assumption : DevLe _ _).1 r v h
+       | (rw [Ext.devOf (by assumption)]; exact h)
+       | (rw [← Ext.devOf (by assumption)]; exact h)
+       | (rw [(by assumption : _ = _)]; exact h)
+       | (rw [← (by assumption : _ = _)]; exact h)
+       | cases h))
+
+/-- The device-range half of `devOf_le`: the range is copied (definitional), or carried by `Ext`/`DevLe`. -/
+macro "devRng_eq" : tactic =>
+  `(tactic| first
+    | rfl
+    | (simp only [CE, TEnv.unsee]; done)
+    | exact Ext.devLo (by assumption)
+    | exact (Ext.devLo (by assumption)).symm
+    | exact Ext.nDev (by assumption)
+    | exact (Ext.nDev (by assumption)).symm
+    | exact (by assumption : DevLe _ _).2.1
+    | exact (by assumption : DevLe _ _).2.2
+    | exact (by assumption : DevLe _ _).nDev
+    | exact Ext.nw (by assumption)
+    | exact (Ext.nw (by assumption)).symm
+    | assumption
+    | exact (by assumption : _ = _).symm
+    | (simp only [CE, TEnv.unsee]; first | exact Ext.devLo (by assumption) | exact (Ext.devLo (by assumption)).symm | exact Ext.nDev (by assumption) | exact (Ext.nDev (by assumption)).symm))
+
+macro "devOf_le" : tactic =>
+  `(tactic| first
+    | exact DevLe.refl _
+    | assumption
+    | exact ⟨by devOf_le0, by devRng_eq, by devRng_eq⟩)
+
+/-- `OpqR` at an unindexed handle (or with the index erased) is the old arm. -/
+theorem OpqR_eq_of_idx_none {ρ : Nat → Nat} {η : TEnv} {o : Opq} (h : o.idx = none) (ws : List Word) :
+    OpqR ρ η o ws ↔ ∃ n, ws.map (·.val) = [.num n] := by
+  cases o <;> simp_all [OpqR, Opq.idx, Opq.idx2]
+
 /-- `VR ρ η t rt ws`: the words `ws`, carried at a runtime type of shape `rt`,
 realise the static type `t` at `ρ` and `η`.  A pair must be a runtime pair,
 split where its left component's layout ends; an index existential must be a
-runtime package with some witness.  Other types are unconstrained until their
+runtime package with some witness.  A code word names a declaration of the program whose kind is no more
+restrictive than the code type's (`KindLe`).  Other types are unconstrained until their
 stage.  (The runtime side is a shape, not a type: see §2a.) -/
 def VR (ρ : Nat → Nat) (η : TEnv) : Ty → Shp → List Word → Prop
   | .intS i, _, ws => ws.map (·.val) = [.num (ev ρ i)]
   | .int, _, ws => ∃ n, ws.map (·.val) = [.num n]
-  | .opq _, _, ws => ∃ n, ws.map (·.val) = [.num n]
+  | .opq o, _, ws => OpqR ρ η o ws
   | .tid, _, ws => ∃ l c, ws.map (·.val) = [.loc ⟨l, 0⟩ 0] ∧ η.sto l = some c ∧ c.ty = .unit ∧
       ModeOK η.tid η.pfr η.seen .pub l c ws
   | .fix sg w, rt, ws => rt = .fix sg w ∧ ∃ n, ws.map (·.val) = [.num n] ∧ n < pw2 w
@@ -1440,9 +1755,9 @@ def VR (ρ : Nat → Nat) (η : TEnv) : Ty → Shp → List Word → Prop
         (j < (armsOf Ra).length → ∃ q, ofArm Ra j p = some q ∧ VR ρ η a (shp Ra) q) ∧
         ((armsOf Ra).length ≤ j → ∃ q, ofArm Rb (j - (armsOf Ra).length) p = some q ∧ VR ρ η b (shp Rb) q))
   | .tvar k, rt, ws => ∃ ws', WLe ws' ws ∧ η.get k rt ws'
-  | .code σ τ _, rt, ws => ∃ i d, ws.map (·.val) = [.num i] ∧ η.prog[i]? = some d ∧
+  | .code σ τ k, rt, ws => ∃ i d, ws.map (·.val) = [.loc ⟨i, 0⟩ 0] ∧ η.prog[i]? = some d ∧
       η.prog.find? (·.name == d.name) = some d ∧ d.tparams = [] ∧ d.idx = [] ∧
-      cl ρ η.wit 0 0 σ = clD d.argTy ∧ cl ρ η.wit 0 0 τ = clD d.retTy
+      cl ρ η.wit 0 0 σ = clD d.argTy ∧ cl ρ η.wit 0 0 τ = clD d.retTy ∧ KindLe d k
   -- T3c-3: a reference's cell is in Σ, holds exactly the closure of the target
   -- type (invariant: no strong update), and agrees with the mode
   | .ptr μ u, _, ws => ∃ a c, ws.map (·.val) = [.loc a 0] ∧ a.offset = 0 ∧ η.sto a.label = some c ∧
@@ -1455,13 +1770,13 @@ def VR (ρ : Nat → Nat) (η : TEnv) : Ty → Shp → List Word → Prop
           IniAt (modeIni μ η.ini η.rini) c a U
   | .ptrOpt μ u, _, ws => ws.map (·.val) = [.null] ∨
       ∃ a c, ws.map (·.val) = [.loc a 0] ∧ a.offset = 0 ∧ η.sto a.label = some c ∧
-        Fd c.ty (cl ρ η.wit 0 0 u) ∧ ModeOK η.tid η.pfr η.seen μ a.label c ws ∧ accs c.ty ≠ none
+        Fd c.ty (cl ρ η.wit 0 0 u) ∧ ModeOK η.tid η.pfr η.seen μ a.label c ws ∧ (accs c.ty ≠ none ∨ (μ = .dev ∧ ∃ N e, c.ty = .array (.lit N) e ∧ accs e ≠ none ∧ N ≤ η.ini a.label))
   | .void, _, _ => False
   -- T3c: some closed witness `s`; its variable has no values (`push0`), which
   -- `guardT` keeps where `VR` reads only witnesses (code signatures, and from
   -- T3c-3 reference targets)
   | .tex κ b, rt, ws => ∃ n rb s, rt = .tex n rb ∧ Clo s ∧ WitOK κ s ∧ VR ρ (η.push0 s) b rb ws
-  -- T3c-5a (notes §2a): the body, its variable the closed `μ` type itself; the
+  -- T3c-5a: the body, its variable the closed `μ` type itself; the
   -- variable is guarded (`guardT`), so its (empty, `push0`) relation is never
   -- read, and `VR` at a reference to it compares with the witness
   | .mu b, rt, ws => VR ρ (η.push0 (cl ρ η.wit 0 0 (.mu b))) b rt ws
@@ -1508,6 +1823,7 @@ def ownW (μ : Mode) (ws : List Word) : Res :=
 
 @[simp] theorem ownW_pub (ws : List Word) : ownW .pub ws = .zero := rfl
 @[simp] theorem ownW_rgn (r : Idx) (ws : List Word) : ownW (.rgn r) ws = .zero := rfl
+@[simp] theorem ownW_dev (ws : List Word) : ownW .dev ws = .zero := rfl
 theorem ownW_own_loc {ws : List Word} {a : WeakMem.Address} {g : Nat} (h : ws.map (·.val) = [.loc a g]) :
     ownW .own ws = .one (.own a.label) := by
   simp only [ownW, h]
@@ -1528,7 +1844,7 @@ theorem ownW_meq {cx : Cx} {d : Nat} {μ ν : Mode} (h : MEq cx d μ ν) (ws : L
     ownW μ ws = ownW ν ws := by
   cases h <;> rfl
 
-/-- (T3d-2 A1) `VRR ρ η t rt ws R`: `VR`, with `R` the resources the value
+/-- (resources) `VRR ρ η t rt ws R`: `VR`, with `R` the resources the value
 carries, counted exactly: a token is one key, a pair the sum of its parts, a
 sum its arm's, a package its body's at the witness, an array the sum of its
 elements'.  Everything else carries none.  (W1) Every word or pair value,
@@ -1563,9 +1879,9 @@ def VRR (ρ : Nat → Nat) (η : TEnv) : Ty → Shp → List Word → Res → Pr
         (j < (armsOf Ra).length → ∃ q, ofArm Ra j p = some q ∧ VRR ρ η a (shp Ra) q R) ∧
         ((armsOf Ra).length ≤ j → ∃ q, ofArm Rb (j - (armsOf Ra).length) p = some q ∧ VRR ρ η b (shp Rb) q R))
   | .tvar k, rt, ws, R => ∃ ws', WLe ws' ws ∧ η.rrs k rt ws' R
-  | .code σ τ _, _, ws, R => (∃ i d, ws.map (·.val) = [.num i] ∧ η.prog[i]? = some d ∧
+  | .code σ τ k, _, ws, R => (∃ i d, ws.map (·.val) = [.loc ⟨i, 0⟩ 0] ∧ η.prog[i]? = some d ∧
       η.prog.find? (·.name == d.name) = some d ∧ d.tparams = [] ∧ d.idx = [] ∧
-      cl ρ η.wit 0 0 σ = clD d.argTy ∧ cl ρ η.wit 0 0 τ = clD d.retTy) ∧ R = .zero
+      cl ρ η.wit 0 0 σ = clD d.argTy ∧ cl ρ η.wit 0 0 τ = clD d.retTy ∧ KindLe d k) ∧ R = .zero
   | .ptr μ u, _, ws, R => (∃ a c, ws.map (·.val) = [.loc a 0] ∧ a.offset = 0 ∧ η.sto a.label = some c ∧
       Fd c.ty (cl ρ η.wit 0 0 u) ∧ ModeOK η.tid η.pfr η.seen μ a.label c ws ∧ accs c.ty ≠ none) ∧ R = ownW μ ws
   | .loc μ u, _, ws, R => ((ws.map (·.val) = [.null] ∧ ∃ e, Fd (.array (.lit 0) e) (cl ρ η.wit 0 0 u)) ∨
@@ -1574,7 +1890,7 @@ def VRR (ρ : Nat → Nat) (η : TEnv) : Ty → Shp → List Word → Res → Pr
           IniAt (modeIni μ η.ini η.rini) c a U) ∧ R = ownW μ ws
   | .ptrOpt μ u, _, ws, R => (ws.map (·.val) = [.null] ∨
       ∃ a c, ws.map (·.val) = [.loc a 0] ∧ a.offset = 0 ∧ η.sto a.label = some c ∧
-        Fd c.ty (cl ρ η.wit 0 0 u) ∧ ModeOK η.tid η.pfr η.seen μ a.label c ws ∧ accs c.ty ≠ none) ∧ R = ownW μ ws
+        Fd c.ty (cl ρ η.wit 0 0 u) ∧ ModeOK η.tid η.pfr η.seen μ a.label c ws ∧ (accs c.ty ≠ none ∨ (μ = .dev ∧ ∃ N e, c.ty = .array (.lit N) e ∧ accs e ≠ none ∧ N ≤ η.ini a.label))) ∧ R = ownW μ ws
   | .void, _, _, _ => False
   | .tex κ b, rt, ws, R => ∃ n rb s, rt = .tex n rb ∧ Clo s ∧ WitOK κ s ∧ VRR ρ (η.push0 s) b rb ws R
   | .mu b, rt, ws, R => VRR ρ (η.push0 (cl ρ η.wit 0 0 (.mu b))) b rt ws R
@@ -1598,7 +1914,7 @@ def VRR (ρ : Nat → Nat) (η : TEnv) : Ty → Shp → List Word → Res → Pr
   | .array _ _, _, _, R => R = .zero
 
 
-/-- (T3d-2 A1) The resourceful relations refine the plain ones. -/
+/-- (resources) The resourceful relations refine the plain ones. -/
 def RLink (η : TEnv) : Prop :=
   (∀ k S ws R, η.rrs k S ws R → η.rels k S ws) ∧ ∀ k S ws R, η.urrs k S ws R → η.urels k S ws
 
@@ -1615,7 +1931,7 @@ theorem RLink_push0 {η : TEnv} (h : RLink η) (s : Ty) : RLink (η.push0 s) := 
 
 theorem RLink_unsee {η : TEnv} (h : RLink η) : RLink η.unsee := ⟨h.2, h.2⟩
 
-/-- (T3d-2 A1) The bridge: forgetting the resources, `VRR` is `VR`. -/
+/-- (resources) The bridge: forgetting the resources, `VRR` is `VR`. -/
 theorem VRR_VR : ∀ (t : Ty) {ρ : Nat → Nat} {η : TEnv} {rt : Shp} {ws : List Word} {R : Res},
     RLink η → VRR ρ η t rt ws R → VR ρ η t rt ws := by
   intro t
@@ -1838,6 +2154,7 @@ theorem VR_up {ρ : Nat → Nat} {η : TEnv} : ∀ (t : Ty) (rt : Shp) (ws ws' :
       obtain ⟨l, c, h1, h2, h3, h5⟩ := hv
       exact ⟨l, c, e.vals.symm.trans h1, h2, h3,
         ModeOK_mono (fun _ _ x => x) (fun _ x => x) (WLe_view e h1) h5⟩
+  | opq o => intro rt ws ws' e hv; simp only [VR] at hv ⊢; exact OpqR_vals e.vals hv
   | _ => intro rt ws ws' e hv; simp only [VR] at hv ⊢ <;> first | exact hv | (rw [← e.vals]; exact hv)
 
 /-- Words without pointers: `VR` reads only their values. -/
@@ -1849,11 +2166,17 @@ theorem VR_vals_nl {ρ : Nat → Nat} {η : TEnv} (t : Ty) (rt : Shp) {ws ws' : 
 theorem VR_agree {ρ : Nat → Nat} {η : TEnv} {t r r' : Ty} {ws : List Word} (h : Agree r r')
     (hv : VR ρ η t (shp r) ws) : VR ρ η t (shp r') ws := h ▸ hv
 
+/-- (Dev arrays, R4b) the mode maps fix `.dev`: the transports below move VR's ptrOpt dev disjunct. -/
+theorem vrdev_shift {c : Nat} {μ : Mode} : Mode.shift c μ = .dev ↔ μ = .dev := by cases μ <;> simp [Mode.shift]
+theorem vrdev_instM {us : List Idx} {d : Nat} {μ : Mode} : instM us d μ = .dev ↔ μ = .dev := by cases μ <;> simp [instM]
+theorem vrdev_clM {ρ : Nat → Nat} {d : Nat} {μ : Mode} : clM ρ d μ = .dev ↔ μ = .dev := by cases μ <;> simp [clM]
+theorem vrdev_meq {cx : Cx} {d : Nat} {μ ν : Mode} (h : MEq cx d μ ν) : μ = .dev ↔ ν = .dev := by cases h <;> simp
+
 theorem VR_shift (η : TEnv) : ∀ (t : Ty) (c w : Nat) (ρ : Nat → Nat) (rt : Shp) (ws : List Word),
     VR (vins c w ρ) η (t.shiftI c) rt ws ↔ VR ρ η t rt ws
   | .intS i, c, w, ρ, _, _ => by simp [Ty.shiftI, VR, ev_shift]
   | .int, _, _, _, _, _ => by simp [Ty.shiftI, VR]
-  | .opq _, _, _, _, _, _ => by simp [Ty.shiftI, VR]
+  | .opq o, c, w, ρ, _, _ => by simp only [Ty.shiftI, VR]; exact OpqR_mapI (ev_shift c w ρ) o _
   | .tid, _, _, _, _, _ => by simp [Ty.shiftI, VR]
   | .fix _ _, _, _, _, _, _ => by simp [Ty.shiftI, VR]
   | .lanes _ _, _, _, _, _, _ => by simp [Ty.shiftI, VR]
@@ -1880,7 +2203,7 @@ theorem VR_shift (η : TEnv) : ∀ (t : Ty) (c w : Nat) (ρ : Nat → Nat) (rt :
       simp only [Ty.shiftI, VR, cl_vins]
   | .array _ _, _, _, _, _, _ => by simp [Ty.shiftI, VR]
   | .ptr _ _, _, _, _, _, _ => by simp only [Ty.shiftI, VR, cl_vins, ModeOK_shift]
-  | .ptrOpt _ _, _, _, _, _, _ => by simp only [Ty.shiftI, VR, cl_vins, ModeOK_shift]
+  | .ptrOpt _ _, _, _, _, _, _ => by simp only [Ty.shiftI, VR, cl_vins, ModeOK_shift, vrdev_shift]
   | .loc _ _, _, _, _, _, _ => by simp only [Ty.shiftI, VR, cl_vins, ModeOK_shift, modeIni_shift, modeIni_shift]
   | .share _, _, _, _, _, _ => by simp [Ty.shiftI, VR]
   | .cap _ _, _, _, _, _, _ => by simp [Ty.shiftI, VR]
@@ -1964,6 +2287,13 @@ theorem VR_int {ρ : Nat → Nat} {η : TEnv} : ∀ {t : Ty} {rt : Shp} {o : Opt
   | .iex _, _, _, _, h, _ => by simp [intOf] at h
   | .tex _ _, _, _, _, h, _ => by simp [intOf] at h
 
+/-- (WIN) `IEq` gives equal values (as `IEq_ev`, needed before it). -/
+theorem IEq_evW {cx : Cx} {d : Nat} {r s : Idx} {ρ : Nat → Nat} (h : IEq cx d r s)
+    (hs : d = 0 → Sat cx.facts ρ) : ev ρ r = ev ρ s := by
+  rcases h with rfl | ⟨hd, he⟩
+  · rfl
+  · exact he ρ (hs hd)
+
 /-- **Type equality preserves `VR`.**  At depth 0 index equalities are
 entailed by the facts, so `ρ` must satisfy them; under a binder (`d ≥ 1`)
 `IEq` is syntactic and any valuation works. -/
@@ -1990,6 +2320,7 @@ theorem VR_tyEq {cx : Cx} {d : Nat} {t u : Ty} (h : TyEqS cx d t u) :
       exact exists_congr fun n => exists_congr fun rb => exists_congr fun w =>
         and_congr_right fun _ => ih (vcons w ρ) rb ws (fun h => absurd h (Nat.succ_ne_zero _))
   | refine h' ih => intro η ρ rt ws hs; simp only [VR]; exact and_congr (ih ρ rt ws hs) (by rw [TEnv.selIni_tyEq η h'])
+  | winD h1 h2 => intro η ρ rt ws hs; simp only [VR, OpqR, IEq_evW h1 hs, IEq_evW h2 hs]
   | refineIni h h' ih =>
       intro η ρ rt ws hs
       simp only [VR]
@@ -2015,7 +2346,7 @@ theorem VR_tyEq {cx : Cx} {d : Nat} {t u : Ty} (h : TyEqS cx d t u) :
       simp only [VR, cl_tyEq0 h η.wit 0 hs, ModeOK_meq (i := η.tid) hm]
   | ptrOpt hm h _ =>
       intro η ρ rt ws hs
-      simp only [VR, cl_tyEq0 h η.wit 0 hs, ModeOK_meq (i := η.tid) hm]
+      simp only [VR, cl_tyEq0 h η.wit 0 hs, ModeOK_meq (i := η.tid) hm, vrdev_meq hm]
   | loc hm h _ =>
       intro η ρ rt ws hs
       simp only [VR, cl_tyEq0 h η.wit 0 hs, ModeOK_meq (i := η.tid) hm, modeIni_meq hm]
@@ -2064,7 +2395,7 @@ theorem VR_sub {cx : Cx} {η : TEnv} {ρ : Nat → Nat} (hs : Sat cx.facts ρ) {
       intro rt ws hv
       simp only [VR] at hv ⊢
       obtain ⟨a, c, h1, h2, h3, h4, h5, h6⟩ := hv
-      refine Or.inr ⟨a, c, h1, h2, h3, (cl_tyEq0 h η.wit 0 (fun _ => hs)) ▸ h4, ?_, h6⟩
+      refine Or.inr ⟨a, c, h1, h2, h3, (cl_tyEq0 h η.wit 0 (fun _ => hs)) ▸ h4, ?_, Or.inl h6⟩
       rw [← ModeOK_meq (i := η.tid) hm]; exact h5
   | sum _ _ iha ihb =>
       intro rt ws hv
@@ -2080,12 +2411,15 @@ theorem VR_sub {cx : Cx} {η : TEnv} {ρ : Nat → Nat} (hs : Sat cx.facts ρ) {
         · obtain ⟨q, hq, hv⟩ := h2 hj; exact ⟨q, hq, ihb _ _ hv⟩
   | codeR h1 h2 =>
       intro rt ws hv
-      have e := VR_tyEq (TyEqS.code (k := .plain) h1 h2) (η := η) ρ rt ws (fun _ => hs)
-      simp only [VR, VR] at hv e ⊢; exact e.1 hv
-  | codeRR _ _ _ h1 h2 =>
+      simp only [VR] at hv ⊢
+      obtain ⟨i, d, h0, hp, hf, ht, hi, ha, hb, -⟩ := hv
+      exact ⟨i, d, h0, hp, hf, ht, hi, (cl_tyEq0 h1 η.wit 0 (fun _ => hs)).symm.trans ha, (cl_tyEq0 h2 η.wit 0 (fun _ => hs)).symm.trans hb, trivial⟩
+  | codeRR hfs hss hro h1 h2 =>
       intro rt ws hv
-      have e := VR_tyEq (TyEqS.code (k := .plain) h1 h2) (η := η) ρ rt ws (fun _ => hs)
-      simp only [VR, VR] at hv e ⊢; exact e.1 hv
+      simp only [VR] at hv ⊢
+      obtain ⟨i, d, h0, hp, hf, ht, hi, ha, hb, f₀, s₀, ro₀, l, hkd, hf0, hs0, hr0⟩ := hv
+      exact ⟨i, d, h0, hp, hf, ht, hi, (cl_tyEq0 h1 η.wit 0 (fun _ => hs)).symm.trans ha, (cl_tyEq0 h2 η.wit 0 (fun _ => hs)).symm.trans hb,
+        f₀, s₀, ro₀, l, hkd, Nat.le_trans hf0 hfs, Nat.le_trans hs0 hss, fun h => hr0 (hro h)⟩
   | cap => intros; simp [VR]
 
 /-- **Index instantiation.**  `VR` at `t[w/d]` is `VR` at `t` with `w`'s value
@@ -2095,7 +2429,7 @@ theorem VR_instT (w : Idx) (η : TEnv) :
       VR ρ η (instT [w] d t) rt ws ↔ VR (vins d (ev (fun k => ρ (k + d)) w) ρ) η t rt ws
   | .intS i, d, ρ, _, _ => by simp [instT, VR, ev_instI]
   | .int, _, _, _, _ => by simp [instT, VR]
-  | .opq _, _, _, _, _ => by simp [instT, VR]
+  | .opq o, d, ρ, _, _ => by simp only [instT, VR]; exact OpqR_mapI (ev_instI w d ρ) o _
   | .tid, _, _, _, _ => by simp [instT, VR]
   | .fix _ _, _, _, _, _ => by simp [instT, VR]
   | .lanes _ _, _, _, _, _ => by simp [instT, VR]
@@ -2123,7 +2457,7 @@ theorem VR_instT (w : Idx) (η : TEnv) :
       simp only [instT, VR, cl_inst1]
   | .array _ _, _, _, _, _ => by simp [instT, VR]
   | .ptr _ _, _, _, _, _ => by simp only [instT, VR, cl_inst1, ModeOK_inst]
-  | .ptrOpt _ _, _, _, _, _ => by simp only [instT, VR, cl_inst1, ModeOK_inst]
+  | .ptrOpt _ _, _, _, _, _ => by simp only [instT, VR, cl_inst1, ModeOK_inst, vrdev_instM]
   | .loc _ _, _, _, _, _ => by simp only [instT, VR, cl_inst1, ModeOK_inst, modeIni_inst, modeIni_inst]
   | .share _, _, _, _, _ => by simp [instT, VR]
   | .cap _ _, _, _, _, _ => by simp [instT, VR]
@@ -2169,7 +2503,7 @@ theorem VR_shiftTU : ∀ (t : Ty) (c : Nat) (η : TEnv) (R : Shp → List Word �
         simp [Ty.shiftT, h, VR, TEnv.get, TEnv.insR, h1]
   | .intS i, _, _, _, _, _, _, _, _ => by simp [Ty.shiftT, VR]
   | .int, _, _, _, _, _, _, _, _ => by simp [Ty.shiftT, VR]
-  | .opq _, _, _, _, _, _, _, _, _ => by simp only [Ty.shiftT, VR]
+  | .opq o, _, _, _, _, _, _, _, ws => by simp only [Ty.shiftT, VR]; exact OpqR_env rfl rfl rfl o ws
   | .tid, _, _, _, _, _, _, _, _ => by simp only [Ty.shiftT, VR, TEnv.insR_sto, TEnv.insR_tid, TEnv.insR_pfr, TEnv.insR_seen]
   | .fix _ _, _, _, _, _, _, _, _, _ => by simp [Ty.shiftT, VR]
   | .lanes _ _, _, _, _, _, _, _, _, _ => by simp [Ty.shiftT, VR]
@@ -2197,7 +2531,7 @@ theorem VR_shiftTU : ∀ (t : Ty) (c : Nat) (η : TEnv) (R : Shp → List Word �
   | .ptr _ _, _, _, _, _, _, _, _, _ => by
       simp only [Ty.shiftT, VR, cl_insR, TEnv.insR_sto, TEnv.insR_tid, TEnv.insR_pfr, TEnv.insR_seen, TEnv.insR_pfr, TEnv.insR_seen]
   | .ptrOpt _ _, _, _, _, _, _, _, _, _ => by
-      simp only [Ty.shiftT, VR, cl_insR, TEnv.insR_sto, TEnv.insR_tid, TEnv.insR_pfr, TEnv.insR_seen, TEnv.insR_pfr, TEnv.insR_seen]
+      simp only [Ty.shiftT, VR, cl_insR, TEnv.insR_sto, TEnv.insR_tid, TEnv.insR_pfr, TEnv.insR_seen, TEnv.insR_pfr, TEnv.insR_seen, TEnv.insR_ini]
   | .loc _ _, _, _, _, _, _, _, _, _ => by
       simp only [Ty.shiftT, VR, cl_insR, TEnv.insR_sto, TEnv.insR_tid, TEnv.insR_pfr, TEnv.insR_seen, TEnv.insR_ini, TEnv.insR_rini]
   | .share _, _, _, _, _, _, _, _, _ => by simp [Ty.shiftT, VR]
@@ -2301,7 +2635,7 @@ theorem VR_relsG : ∀ (t : Ty) (c : Nat) (η₁ η₂ : TEnv) (ρ : Nat → Nat
       · simp only [TEnv.push0, TEnv.ins, TEnv.insR, hw]
   | .intS _, _, _, _, _, _, _, _, _, _, _, _ => by simp [VR]
   | .int, _, _, _, _, _, _, _, _, _, _, _ => by simp [VR]
-  | .opq _, _, _, _, _, _, _, _, _, _, _, _ => by simp only [VR]
+  | .opq o, _, _, _, _, _, ws, _, _, _, _, hp => by simp only [VR]; exact OpqR_env (congrArg TEnv.devOf hp) (congrArg TEnv.devLo hp) (congrArg TEnv.nDev hp) o ws (congrArg TEnv.wal hp)
   | .tid, _, η₁, η₂, _, _, _, _, _, _, _, hp => by
       have e1 : η₁.sto = η₂.sto := by have h := congrArg TEnv.sto hp; exact h
       have e2 : η₁.tid = η₂.tid := by have h := congrArg TEnv.tid hp; exact h
@@ -2324,7 +2658,8 @@ theorem VR_relsG : ∀ (t : Ty) (c : Nat) (η₁ η₂ : TEnv) (ρ : Nat → Nat
       have e2 : η₁.tid = η₂.tid := by have h := congrArg TEnv.tid hp; exact h
       have e4 : η₁.pfr = η₂.pfr := by have h := congrArg TEnv.pfr hp; exact h
       have e5 : η₁.seen = η₂.seen := by have h := congrArg TEnv.seen hp; exact h
-      simp only [VR, hw, e1, e2, e4, e5]
+      have e3 : η₁.ini = η₂.ini := by have h := congrArg TEnv.ini hp; exact h
+      simp only [VR, hw, e1, e2, e4, e5, e3]
   | .loc _ _, _, η₁, η₂, ρ, rt, ws, _, _, _, hw, hp => by
       have e1 : η₁.sto = η₂.sto := by have h := congrArg TEnv.sto hp; exact h
       have e2 : η₁.tid = η₂.tid := by have h := congrArg TEnv.tid hp; exact h
@@ -2369,23 +2704,24 @@ theorem VR_mono : ∀ (t : Ty) (η₁ η₂ : TEnv) (ρ : Nat → Nat) (rt : Shp
     η₁.tid = η₂.tid → (∀ l c, η₁.sto l = some c → η₂.sto l = some c) →
     (∀ l, η₁.ini l ≤ η₂.ini l) → (∀ l f, η₁.pfr l = some f → η₂.pfr l = some f) →
     (∀ l, η₁.seen l → η₂.seen l) → (∀ l B, η₁.box l = some B → η₂.box l = some B) →
-    VR ρ η₁ t rt ws → (hri : ∀ l, η₁.rini l ≤ η₂.rini l := by rini_le) → VR ρ η₂ t rt ws
-  | .tvar k, η₁, η₂, ρ, rt, ws, hr, hur, _, _, _, _, _, hP, hS, hBx, hv, hri => by
+    VR ρ η₁ t rt ws → (hri : ∀ l, η₁.rini l ≤ η₂.rini l := by rini_le) →
+    (hdv : DevLe η₁ η₂ := by devOf_le) → VR ρ η₂ t rt ws
+  | .tvar k, η₁, η₂, ρ, rt, ws, hr, hur, _, _, _, _, _, hP, hS, hBx, hv, hri, hdv => by
       simp only [VR, TEnv.get] at hv ⊢
       obtain ⟨w0, h0, h1⟩ := hv; exact ⟨w0, h0, hr k rt _ h1⟩
-  | .refine t ψ, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hv, hri => by
+  | .refine t ψ, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hv, hri, hdv => by
       simp only [VR] at hv ⊢; exact ⟨VR_mono t η₁ η₂ ρ rt ws hr hur hw hp ht hs hi hP hS hBx hv.1, IniR_mono (TEnv.selIni_le hw hi hri t) hv.2⟩
-  | .iex b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hv, hri => by
+  | .iex b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hv, hri, hdv => by
       simp only [VR] at hv ⊢
       obtain ⟨n, rb, w, h1, h2⟩ := hv
       exact ⟨n, rb, w, h1, VR_mono b η₁ η₂ (vcons w ρ) rb ws hr hur hw hp ht hs hi hP hS hBx h2⟩
-  | .prod a b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hv, hri => by
+  | .prod a b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hv, hri, hdv => by
       simp only [VR] at hv ⊢
       obtain ⟨ra, rb, h1, hf⟩ := hv
       refine ⟨ra, rb, h1, fun n hn => ?_⟩
       obtain ⟨e1, e2, e3⟩ := hf n hn
       exact ⟨e1, VR_mono a η₁ η₂ ρ _ _ hr hur hw hp ht hs hi hP hS hBx e2, VR_mono b η₁ η₂ ρ _ _ hr hur hw hp ht hs hi hP hS hBx e3⟩
-  | .sum a b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hv, hri => by
+  | .sum a b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hv, hri, hdv => by
       simp only [VR] at hv ⊢
       obtain ⟨n, Ra, Rb, h1, ⟨hb, x, s, B, hx, ho, hB, hn, hsB, hm, hA, hA'⟩ | ⟨j, p, hd, h2, h3⟩⟩ := hv
       · refine ⟨n, Ra, Rb, h1, Or.inl ⟨hb, x, s, B, hx, ho, hBx _ _ hB, hn, hsB, hm.imp (fun ⟨h1, f, h2, h3⟩ => ⟨hS _ h1, f, hP _ _ h2, h3⟩) id,
@@ -2398,56 +2734,57 @@ theorem VR_mono : ∀ (t : Ty) (η₁ η₂ : TEnv) (ρ : Nat → Nat) (rt : Shp
       · refine ⟨n, Ra, Rb, h1, Or.inr ⟨j, p, hd, fun hj => ?_, fun hj => ?_⟩⟩
         · obtain ⟨q, hq, hv⟩ := h2 hj; exact ⟨q, hq, VR_mono a η₁ η₂ ρ _ _ hr hur hw hp ht hs hi hP hS hBx hv⟩
         · obtain ⟨q, hq, hv⟩ := h3 hj; exact ⟨q, hq, VR_mono b η₁ η₂ ρ _ _ hr hur hw hp ht hs hi hP hS hBx hv⟩
-  | .code a b _, η₁, η₂, ρ, rt, ws, _, _, hw, hp, _, _, _, hP, hS, hBx, hv, hri => by
+  | .code a b _, η₁, η₂, ρ, rt, ws, _, _, hw, hp, _, _, _, hP, hS, hBx, hv, hri, hdv => by
       simp only [VR] at hv ⊢; rw [← hw, ← hp]; exact hv
-  | .tex κ b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hv, hri => by
+  | .tex κ b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hv, hri, hdv => by
       simp only [VR] at hv ⊢
       obtain ⟨n, rb, s, h1, h2, haf, h3⟩ := hv
       refine ⟨n, rb, s, h1, h2, haf, VR_mono b (η₁.push0 s) (η₂.push0 s) ρ rb ws
         (push0_rels_mono hr) (push0_urels_mono hur) ?_ hp ht hs hi hP hS hBx h3⟩
       · simp only [TEnv.push0, TEnv.ins, TEnv.insR, hw]
-  | .ptr μ u, η₁, η₂, ρ, rt, ws, _, _, hw, _, ht, hs, _, hP, hS, hBx, hv, hri => by
+  | .ptr μ u, η₁, η₂, ρ, rt, ws, _, _, hw, _, ht, hs, _, hP, hS, hBx, hv, hri, hdv => by
       simp only [VR] at hv ⊢
       obtain ⟨a, c, h1, h2, h3, h4, h5, h6⟩ := hv
       exact ⟨a, c, h1, h2, hs _ _ h3, hw ▸ h4, ht ▸ ModeOK_mono hP hS (fun _ x => x) h5, h6⟩
-  | .ptrOpt μ u, η₁, η₂, ρ, rt, ws, _, _, hw, _, ht, hs, _, hP, hS, hBx, hv, hri => by
+  | .ptrOpt μ u, η₁, η₂, ρ, rt, ws, _, _, hw, _, ht, hs, hi, hP, hS, hBx, hv, hri, hdv => by
       simp only [VR] at hv ⊢
       rcases hv with hn | ⟨a, c, h1, h2, h3, h4, h5, h6⟩
       · exact Or.inl hn
-      · exact Or.inr ⟨a, c, h1, h2, hs _ _ h3, hw ▸ h4, ht ▸ ModeOK_mono hP hS (fun _ x => x) h5, h6⟩
-  | .loc μ u, η₁, η₂, ρ, rt, ws, _, _, hw, _, ht, hs, hi, hP, hS, hBx, hv, hri => by
+      · exact Or.inr ⟨a, c, h1, h2, hs _ _ h3, hw ▸ h4, ht ▸ ModeOK_mono hP hS (fun _ x => x) h5,
+          (h6.imp id fun ⟨hd, N, e, hT, he, hN⟩ => ⟨hd, N, e, hT, he, Nat.le_trans hN (hi _)⟩)⟩
+  | .loc μ u, η₁, η₂, ρ, rt, ws, _, _, hw, _, ht, hs, hi, hP, hS, hBx, hv, hri, hdv => by
       simp only [VR] at hv ⊢
       rcases hv with hn | ⟨a, c, U, h1, h3, h4, hF, h5, h6⟩
       · exact Or.inl ⟨hn.1, hw ▸ hn.2⟩
       · exact Or.inr ⟨a, c, U, h1, hs _ _ h3, h4, hw ▸ hF, ht ▸ ModeOK_mono hP hS (fun _ x => x) h5,
           IniAt_mono (modeIni_le hi hri μ) h6⟩
-  | .intS _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, hv, hri => by simpa only [VR] using hv
-  | .int, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, hv, hri => by simpa only [VR] using hv
-  | .opq _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hv, _ => by simp only [VR] at hv ⊢; exact hv
-  | .tid, _, _, _, _, _, _, _, _, _, ht, hs, _, hP, hS, _, hv, _ => by
+  | .intS _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, hv, hri, hdv => by simpa only [VR] using hv
+  | .int, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, hv, hri, hdv => by simpa only [VR] using hv
+  | .opq _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hv, _, hdv => by simp only [VR] at hv ⊢; exact OpqR_devOf hdv hv
+  | .tid, _, _, _, _, _, _, _, _, _, ht, hs, _, hP, hS, _, hv, _, hdv => by
         simp only [VR] at hv ⊢
         obtain ⟨l, c, h1, h2, h3, h5⟩ := hv
         exact ⟨l, c, h1, hs _ _ h2, h3, ht ▸ ModeOK_mono hP hS (fun _ x => x) h5⟩
-  | .fix _ _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, hv, hri => by simpa only [VR] using hv
-  | .lanes _ _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, hv, hri => by simpa only [VR] using hv
-  | .unit, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, _, hri => by simp [VR]
-  | .void, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, hv, hri => by simp [VR] at hv
-  | .array _ _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, _, hri => by simp [VR]
-  | .share _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, _, hri => by simp [VR]
-  | .cap _ _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, _, hri => by simp [VR]
-  | .word _ _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, hv, hri => by simpa only [VR] using hv
-  | .tok _ _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, _, hri => by simp [VR]
-  | .word2 _ _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, hv, hri => by simpa only [VR] using hv
-  | .tok2 _ _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, _, hri => by simp [VR]
-  | .epair _ _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, hv, hri => by simpa only [VR] using hv
-  | .tokE _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, _, hri => by simp [VR]
-  | .mu b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hv, hri => by
+  | .fix _ _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, hv, hri, hdv => by simpa only [VR] using hv
+  | .lanes _ _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, hv, hri, hdv => by simpa only [VR] using hv
+  | .unit, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, _, hri, hdv => by simp [VR]
+  | .void, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, hv, hri, hdv => by simp [VR] at hv
+  | .array _ _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, _, hri, hdv => by simp [VR]
+  | .share _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, _, hri, hdv => by simp [VR]
+  | .cap _ _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, _, hri, hdv => by simp [VR]
+  | .word _ _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, hv, hri, hdv => by simpa only [VR] using hv
+  | .tok _ _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, _, hri, hdv => by simp [VR]
+  | .word2 _ _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, hv, hri, hdv => by simpa only [VR] using hv
+  | .tok2 _ _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, _, hri, hdv => by simp [VR]
+  | .epair _ _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, hv, hri, hdv => by simpa only [VR] using hv
+  | .tokE _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, hP, hS, hBx, _, hri, hdv => by simp [VR]
+  | .mu b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hv, hri, hdv => by
       simp only [VR] at hv ⊢
       rw [← hw]
       refine VR_mono b (η₁.push0 (cl ρ η₁.wit 0 0 (.mu b))) (η₂.push0 (cl ρ η₁.wit 0 0 (.mu b))) ρ rt ws
         (push0_rels_mono hr) (push0_urels_mono hur) ?_ hp ht hs hi hP hS hBx hv
       · simp only [TEnv.push0, TEnv.ins, TEnv.insR, hw]
-  | .iall b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hv, hri => by
+  | .iall b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hv, hri, hdv => by
       simp only [VR] at hv ⊢
       exact fun n => VR_mono b η₁ η₂ (vcons n ρ) rt ws hr hur hw hp ht hs hi hP hS hBx (hv n)
 
@@ -2572,7 +2909,7 @@ theorem ModeOK_unsee {i : Nat} {P P' : WeakMem.AllocLabel → Option WeakMem.Ts}
     ModeOK i P S μ l c ws → ModeOK i P' S' μ l c ws := by
   cases μ with
   | own => exact id
-  | pub | rgn _ =>
+  | pub | rgn _ | dev =>
     rintro ⟨f, h1, h2 | h2⟩
     · rcases hS l h2 with h3 | ⟨f', h3, h4⟩
       · exact ⟨f, hP l f h1, Or.inl h3⟩
@@ -2609,25 +2946,26 @@ theorem VR_unsee (V : WeakMem.Ts) : ∀ (t : Ty) (η₁ η₂ : TEnv) (ρ : Nat 
     (∀ l, η₁.ini l ≤ η₂.ini l) → (∀ l f, η₁.pfr l = some f → η₂.pfr l = some f) →
     (∀ l, η₁.seen l → η₂.seen l ∨ ∃ f, η₁.pfr l = some f ∧ f ≤ V) →
     (∀ l B, η₁.box l = some B → η₂.box l = some B) →
-    LocAbove V ws → VR ρ η₁ t rt ws → (hri : ∀ l, η₁.rini l ≤ η₂.rini l := by rini_le) → VR ρ η₂ t rt ws
-  | .tvar k, η₁, η₂, ρ, rt, ws, hr, hur, _, _, _, _, _, _, _, hBx, _, hv, hri => by
+    LocAbove V ws → VR ρ η₁ t rt ws → (hri : ∀ l, η₁.rini l ≤ η₂.rini l := by rini_le) →
+    (hdv : DevLe η₁ η₂ := by devOf_le) → VR ρ η₂ t rt ws
+  | .tvar k, η₁, η₂, ρ, rt, ws, hr, hur, _, _, _, _, _, _, _, hBx, _, hv, hri, hdv => by
       simp only [VR, TEnv.get] at hv ⊢
       obtain ⟨w0, h0, h1⟩ := hv; exact ⟨w0, h0, hr k rt _ h1⟩
-  | .refine t ψ, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hL, hv, hri => by
+  | .refine t ψ, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hL, hv, hri, hdv => by
       simp only [VR] at hv ⊢
       exact ⟨VR_unsee V t η₁ η₂ ρ rt ws hr hur hw hp ht hs hi hP hS hBx hL hv.1, IniR_mono (TEnv.selIni_le hw hi hri t) hv.2⟩
-  | .iex b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hL, hv, hri => by
+  | .iex b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hL, hv, hri, hdv => by
       simp only [VR] at hv ⊢
       obtain ⟨n, rb, w, h1, h2⟩ := hv
       exact ⟨n, rb, w, h1, VR_unsee V b η₁ η₂ (vcons w ρ) rb ws hr hur hw hp ht hs hi hP hS hBx hL h2⟩
-  | .prod a b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hL, hv, hri => by
+  | .prod a b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hL, hv, hri, hdv => by
       simp only [VR] at hv ⊢
       obtain ⟨ra, rb, h1, hf⟩ := hv
       refine ⟨ra, rb, h1, fun n hn => ?_⟩
       obtain ⟨e1, e2, e3⟩ := hf n hn
       exact ⟨e1, VR_unsee V a η₁ η₂ ρ _ _ hr hur hw hp ht hs hi hP hS hBx (hL.take n) e2,
         VR_unsee V b η₁ η₂ ρ _ _ hr hur hw hp ht hs hi hP hS hBx (hL.drop n) e3⟩
-  | .sum a b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hL, hv, hri => by
+  | .sum a b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hL, hv, hri, hdv => by
       simp only [VR] at hv ⊢
       obtain ⟨n, Ra, Rb, h1, ⟨hb, x, s, B, hx, ho, hB, hn, hsB, hm, hA, hA'⟩ | ⟨j, p, hd, h2, h3⟩⟩ := hv
       · refine ⟨n, Ra, Rb, h1, Or.inl ⟨hb, x, s, B, hx, ho, hBx _ _ hB, hn, hsB, boxSeen_unsee hP hS hx hL hm,
@@ -2643,56 +2981,57 @@ theorem VR_unsee (V : WeakMem.Ts) : ∀ (t : Ty) (η₁ η₂ : TEnv) (ρ : Nat 
           exact ⟨q, hq, VR_unsee V a η₁ η₂ ρ _ _ hr hur hw hp ht hs hi hP hS hBx (LocAbove_ofArm hq hLp) hv⟩
         · obtain ⟨q, hq, hv⟩ := h3 hj
           exact ⟨q, hq, VR_unsee V b η₁ η₂ ρ _ _ hr hur hw hp ht hs hi hP hS hBx (LocAbove_ofArm hq hLp) hv⟩
-  | .code a b _, η₁, η₂, ρ, rt, ws, _, _, hw, hp, _, _, _, _, _, hBx, _, hv, hri => by
+  | .code a b _, η₁, η₂, ρ, rt, ws, _, _, hw, hp, _, _, _, _, _, hBx, _, hv, hri, hdv => by
       simp only [VR] at hv ⊢; rw [← hw, ← hp]; exact hv
-  | .tex κ b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hL, hv, hri => by
+  | .tex κ b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hL, hv, hri, hdv => by
       simp only [VR] at hv ⊢
       obtain ⟨n, rb, s, h1, h2, haf, h3⟩ := hv
       refine ⟨n, rb, s, h1, h2, haf, VR_unsee V b (η₁.push0 s) (η₂.push0 s) ρ rb ws
         (push0_rels_mono hr) (push0_urels_mono hur) ?_ hp ht hs hi hP hS hBx hL h3⟩
       · simp only [TEnv.push0, TEnv.ins, TEnv.insR, hw]
-  | .ptr μ u, η₁, η₂, ρ, rt, ws, _, _, hw, _, ht, hs, _, hP, hS, hBx, hL, hv, hri => by
+  | .ptr μ u, η₁, η₂, ρ, rt, ws, _, _, hw, _, ht, hs, _, hP, hS, hBx, hL, hv, hri, hdv => by
       simp only [VR] at hv ⊢
       obtain ⟨a, c, h1, h2, h3, h4, h5, h6⟩ := hv
       exact ⟨a, c, h1, h2, hs _ _ h3, hw ▸ h4, ht ▸ ModeOK_unsee hP hS h1 hL h5, h6⟩
-  | .ptrOpt μ u, η₁, η₂, ρ, rt, ws, _, _, hw, _, ht, hs, _, hP, hS, hBx, hL, hv, hri => by
+  | .ptrOpt μ u, η₁, η₂, ρ, rt, ws, _, _, hw, _, ht, hs, hi, hP, hS, hBx, hL, hv, hri, hdv => by
       simp only [VR] at hv ⊢
       rcases hv with hn | ⟨a, c, h1, h2, h3, h4, h5, h6⟩
       · exact Or.inl hn
-      · exact Or.inr ⟨a, c, h1, h2, hs _ _ h3, hw ▸ h4, ht ▸ ModeOK_unsee hP hS h1 hL h5, h6⟩
-  | .loc μ u, η₁, η₂, ρ, rt, ws, _, _, hw, _, ht, hs, hi, hP, hS, hBx, hL, hv, hri => by
+      · exact Or.inr ⟨a, c, h1, h2, hs _ _ h3, hw ▸ h4, ht ▸ ModeOK_unsee hP hS h1 hL h5,
+          (h6.imp id fun ⟨hd, N, e, hT, he, hN⟩ => ⟨hd, N, e, hT, he, Nat.le_trans hN (hi _)⟩)⟩
+  | .loc μ u, η₁, η₂, ρ, rt, ws, _, _, hw, _, ht, hs, hi, hP, hS, hBx, hL, hv, hri, hdv => by
       simp only [VR] at hv ⊢
       rcases hv with hn | ⟨a, c, U, h1, h3, h4, hF, h5, h6⟩
       · exact Or.inl ⟨hn.1, hw ▸ hn.2⟩
       · exact Or.inr ⟨a, c, U, h1, hs _ _ h3, h4, hw ▸ hF, ht ▸ ModeOK_unsee hP hS h1 hL h5,
           IniAt_mono (modeIni_le hi hri μ) h6⟩
-  | .intS _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, hv, hri => by simpa only [VR] using hv
-  | .int, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, hv, hri => by simpa only [VR] using hv
-  | .opq _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hv, _ => by simp only [VR] at hv ⊢; exact hv
-  | .tid, _, _, _, _, _, _, _, _, _, ht, hs, _, hP, hS, _, hL, hv, _ => by
+  | .intS _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, hv, hri, hdv => by simpa only [VR] using hv
+  | .int, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, hv, hri, hdv => by simpa only [VR] using hv
+  | .opq _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hv, _, hdv => by simp only [VR] at hv ⊢; exact OpqR_devOf hdv hv
+  | .tid, _, _, _, _, _, _, _, _, _, ht, hs, _, hP, hS, _, hL, hv, _, hdv => by
         simp only [VR] at hv ⊢
         obtain ⟨l, c, h1, h2, h3, h5⟩ := hv
         exact ⟨l, c, h1, hs _ _ h2, h3, ht ▸ ModeOK_unsee hP hS h1 hL h5⟩
-  | .fix _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, hv, hri => by simpa only [VR] using hv
-  | .lanes _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, hv, hri => by simpa only [VR] using hv
-  | .unit, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, _, hri => by simp [VR]
-  | .void, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, hv, hri => by simp [VR] at hv
-  | .array _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, _, hri => by simp [VR]
-  | .share _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, _, hri => by simp [VR]
-  | .cap _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, _, hri => by simp [VR]
-  | .word _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, hv, hri => by simpa only [VR] using hv
-  | .tok _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, _, hri => by simp [VR]
-  | .word2 _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, hv, hri => by simpa only [VR] using hv
-  | .tok2 _ _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, _, hri => by simp [VR]
-  | .epair _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, hv, hri => by simpa only [VR] using hv
-  | .tokE _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, _, hri => by simp [VR]
-  | .mu b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hL, hv, hri => by
+  | .fix _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, hv, hri, hdv => by simpa only [VR] using hv
+  | .lanes _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, hv, hri, hdv => by simpa only [VR] using hv
+  | .unit, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, _, hri, hdv => by simp [VR]
+  | .void, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, hv, hri, hdv => by simp [VR] at hv
+  | .array _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, _, hri, hdv => by simp [VR]
+  | .share _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, _, hri, hdv => by simp [VR]
+  | .cap _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, _, hri, hdv => by simp [VR]
+  | .word _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, hv, hri, hdv => by simpa only [VR] using hv
+  | .tok _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, _, hri, hdv => by simp [VR]
+  | .word2 _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, hv, hri, hdv => by simpa only [VR] using hv
+  | .tok2 _ _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, _, hri, hdv => by simp [VR]
+  | .epair _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, hv, hri, hdv => by simpa only [VR] using hv
+  | .tokE _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hBx, _, _, hri, hdv => by simp [VR]
+  | .mu b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hL, hv, hri, hdv => by
       simp only [VR] at hv ⊢
       rw [← hw]
       refine VR_unsee V b (η₁.push0 (cl ρ η₁.wit 0 0 (.mu b))) (η₂.push0 (cl ρ η₁.wit 0 0 (.mu b))) ρ rt ws
         (push0_rels_mono hr) (push0_urels_mono hur) ?_ hp ht hs hi hP hS hBx hL hv
       · simp only [TEnv.push0, TEnv.ins, TEnv.insR, hw]
-  | .iall b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hL, hv, hri => by
+  | .iall b, η₁, η₂, ρ, rt, ws, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hL, hv, hri, hdv => by
       simp only [VR] at hv ⊢
       exact fun n => VR_unsee V b η₁ η₂ (vcons n ρ) rt ws hr hur hw hp ht hs hi hP hS hBx hL (hv n)
 
@@ -2709,7 +3048,7 @@ def Coh (η : TEnv) : Prop :=
     η.urels k S ws ↔ VR ρ' (CE η.unsee) (η.wit k) S ws
 
 
-/-- (T3d-2 A1) `VR` does not read the resourceful relations. -/
+/-- (resources) `VR` does not read the resourceful relations. -/
 theorem VR_insR_rr {ρ : Nat → Nat} {η : TEnv} {c : Nat} {R UR : Shp → List Word → Prop} {s : Ty}
     {RR URR : Shp → List Word → Res → Prop} {t : Ty} {rt : Shp} {ws : List Word} :
     VR ρ (η.insR c R s UR RR URR) t rt ws ↔ VR ρ (η.insR c R s UR) t rt ws :=
@@ -2773,7 +3112,9 @@ theorem VR_close {η : TEnv} (hc : Coh η) (ρ₀ : Nat → Nat) :
   | .intS i, P, d, ρ, ρ', S, ws, hρ, hρ' => by
       simp only [cl, VR, ev_clI hρ hρ']
   | .int, _, _, _, _, _, _, _, _ => by simp [cl, VR]
-  | .opq _, _, _, _, _, _, _, _, _ => by simp only [cl, VR]
+  | .opq o, P, d, ρ, ρ', S, ws, hρ, hρ' => by
+      simp only [cl, VR]; rw [OpqR_mapI (ev_clI hρ hρ') o ws]
+      exact OpqR_env ((pre_devOf η P).trans (pre_devOf (CE η) P).symm) ((pre_devLo η P).trans (pre_devLo (CE η) P).symm) ((pre_nDev η P).trans (pre_nDev (CE η) P).symm) o ws ((pre_wal η P).trans (pre_wal (CE η) P).symm)
   | .tid, _, _, _, _, _, _, _, _ => by simp only [cl, VR, pre_sto, pre_tid, pre_pfr, pre_seen, CE_sto, CE_tid, CE_pfr, CE_seen]
   | .fix _ _, _, _, _, _, _, _, _, _ => by simp [cl, VR]
   | .lanes _ _, _, _, _, _, _, _, _, _ => by simp [cl, VR]
@@ -2819,7 +3160,7 @@ theorem VR_close {η : TEnv} (hc : Coh η) (ρ₀ : Nat → Nat) :
   | .ptr _ _, P, d, ρ, ρ', S, ws, hρ, hρ' => by
       simp only [cl, VR, cl_CE hc ρ₀ P d ρ ρ' hρ hρ', pre_sto, pre_tid, pre_pfr, pre_seen, CE_sto, CE_tid, CE_pfr, CE_seen, ModeOK_clM]
   | .ptrOpt _ _, P, d, ρ, ρ', S, ws, hρ, hρ' => by
-      simp only [cl, VR, cl_CE hc ρ₀ P d ρ ρ' hρ hρ', pre_sto, pre_tid, pre_pfr, pre_seen, CE_sto, CE_tid, CE_pfr, CE_seen, ModeOK_clM]
+      simp only [cl, VR, cl_CE hc ρ₀ P d ρ ρ' hρ hρ', pre_sto, pre_tid, pre_pfr, pre_seen, CE_sto, CE_tid, CE_pfr, CE_seen, ModeOK_clM, pre_ini, CE_ini, vrdev_clM]
   | .loc _ _, P, d, ρ, ρ', S, ws, hρ, hρ' => by
       simp only [cl, VR, cl_CE hc ρ₀ P d ρ ρ' hρ hρ', pre_sto, pre_tid, pre_pfr, pre_seen, pre_ini, pre_rini, CE_sto, CE_tid, CE_pfr, CE_seen, CE_ini, CE_rini, ModeOK_clM, modeIni_clM, modeIni_clM]
   | .share _, _, _, _, _, _, _, _, _ => by simp [cl, VR]
@@ -2873,7 +3214,7 @@ theorem VR_clo {η : TEnv} {s : Ty} (hs : Clo s) (ρ ρ' : Nat → Nat) (S : Shp
 def TEnv.relC (η : TEnv) (s : Ty) : Shp → List Word → Prop :=
   fun S ws => VR (fun _ => 0) (CE η) s S ws
 
-/-- (T3d-2 A1) `relC` with resources. -/
+/-- (resources) `relC` with resources. -/
 def TEnv.relCR (η : TEnv) (s : Ty) : Shp → List Word → Res → Prop :=
   fun S ws X => VRR (fun _ => 0) (CE η) s S ws X
 
@@ -2904,7 +3245,7 @@ theorem Coh_consC {η : TEnv} (hc : Coh η) {s : Ty} (hs : Clo s) : Coh (η.cons
       have e3 : CE (η.consC s).unsee = CE η.unsee := rfl
       rw [e, e3, e0, e1, e2]; exact hc k
 
-/-! ### (T3d-2 A1) The structural lemmas for `VRR`
+/-! ### The structural lemmas for `VRR`
 
 Each mirrors its `VR` counterpart above; `CohR` is `Coh` for the resourceful
 relations (kept separate until `VRR` replaces `VR`). -/
@@ -2977,7 +3318,7 @@ theorem VRR_up {ρ : Nat → Nat} {η : TEnv} : ∀ (t : Ty) (rt : Shp) (ws ws' 
         ModeOK_mono (fun _ _ x => x) (fun _ x => x) (WLe_view e h1) h5⟩, hR⟩
   | opq _ =>
       intro rt ws ws' R e hv; simp only [VRR, VR] at hv ⊢
-      obtain ⟨⟨n, hn⟩, hR⟩ := hv; exact ⟨⟨n, e.vals.symm.trans hn⟩, hR⟩
+      exact ⟨OpqR_vals e.vals hv.1, hv.2⟩
   | _ => intro rt ws ws' R e hv; simp only [VRR] at hv ⊢ <;> first | exact hv | (rw [← e.vals]; exact hv)
 
 
@@ -2985,7 +3326,7 @@ theorem VRR_shift (η : TEnv) : ∀ (t : Ty) (c w : Nat) (ρ : Nat → Nat) (rt 
     VRR (vins c w ρ) η (t.shiftI c) rt ws R ↔ VRR ρ η t rt ws R
   | .intS i, c, w, ρ, _, _, _ => by simp [Ty.shiftI, VRR, ev_shift]
   | .int, _, _, _, _, _, _ => by simp [Ty.shiftI, VRR]
-  | .opq _, _, _, _, _, _, _ => by simp [Ty.shiftI, VRR, VR]
+  | .opq o, c, w, ρ, _, _, _ => by simp only [Ty.shiftI, VRR, VR]; exact and_congr_left fun _ => OpqR_mapI (ev_shift c w ρ) o _
   | .tid, _, _, _, _, _, _ => by simp [Ty.shiftI, VRR, VR]
   | .fix _ _, _, _, _, _, _, _ => by simp [Ty.shiftI, VRR]
   | .lanes _ _, _, _, _, _, _, _ => by simp [Ty.shiftI, VRR]
@@ -3012,7 +3353,7 @@ theorem VRR_shift (η : TEnv) : ∀ (t : Ty) (c w : Nat) (ρ : Nat → Nat) (rt 
       simp only [Ty.shiftI, VRR, cl_vins]
   | .array _ _, _, _, _, _, _, _ => by simp [Ty.shiftI, VRR]
   | .ptr _ _, _, _, _, _, _, _ => by simp only [Ty.shiftI, VRR, cl_vins, ModeOK_shift, ownW_shift]
-  | .ptrOpt _ _, _, _, _, _, _, _ => by simp only [Ty.shiftI, VRR, cl_vins, ModeOK_shift, ownW_shift]
+  | .ptrOpt _ _, _, _, _, _, _, _ => by simp only [Ty.shiftI, VRR, cl_vins, ModeOK_shift, ownW_shift, vrdev_shift]
   | .loc _ _, _, _, _, _, _, _ => by simp only [Ty.shiftI, VRR, cl_vins, ModeOK_shift, modeIni_shift, ownW_shift]
   | .share _, _, _, _, _, _, _ => by simp [Ty.shiftI, VRR, ev_shift]
   | .cap _ _, _, _, _, _, _, _ => by simp [Ty.shiftI, VRR]
@@ -3044,7 +3385,7 @@ theorem VRR_instT (w : Idx) (η : TEnv) :
       VRR ρ η (instT [w] d t) rt ws R ↔ VRR (vins d (ev (fun k => ρ (k + d)) w) ρ) η t rt ws R
   | .intS i, d, ρ, _, _, _ => by simp [instT, VRR, ev_instI]
   | .int, _, _, _, _, _ => by simp [instT, VRR]
-  | .opq _, _, _, _, _, _ => by simp [instT, VRR, VR]
+  | .opq o, d, ρ, _, _, _ => by simp only [instT, VRR, VR]; exact and_congr_left fun _ => OpqR_mapI (ev_instI w d ρ) o _
   | .tid, _, _, _, _, _ => by simp [instT, VRR, VR]
   | .fix _ _, _, _, _, _, _ => by simp [instT, VRR]
   | .lanes _ _, _, _, _, _, _ => by simp [instT, VRR]
@@ -3072,7 +3413,7 @@ theorem VRR_instT (w : Idx) (η : TEnv) :
       simp only [instT, VRR, cl_inst1]
   | .array _ _, _, _, _, _, _ => by simp [instT, VRR]
   | .ptr _ _, _, _, _, _, _ => by simp only [instT, VRR, cl_inst1, ModeOK_inst, ownW_inst]
-  | .ptrOpt _ _, _, _, _, _, _ => by simp only [instT, VRR, cl_inst1, ModeOK_inst, ownW_inst]
+  | .ptrOpt _ _, _, _, _, _, _ => by simp only [instT, VRR, cl_inst1, ModeOK_inst, ownW_inst, vrdev_instM]
   | .loc _ _, _, _, _, _, _ => by simp only [instT, VRR, cl_inst1, ModeOK_inst, modeIni_inst, ownW_inst]
   | .share _, _, _, _, _, _ => by simp [instT, VRR, ev_instI]
   | .cap _ _, _, _, _, _, _ => by simp [instT, VRR]
@@ -3118,7 +3459,7 @@ theorem VRR_shiftTU : ∀ (t : Ty) (c : Nat) (η : TEnv) (R : Shp → List Word 
         simp [Ty.shiftT, h, VRR, TEnv.insR, h1]
   | .intS i, _, _, _, _, _, _, _, _, _, _, _ => by simp [Ty.shiftT, VRR]
   | .int, _, _, _, _, _, _, _, _, _, _, _ => by simp [Ty.shiftT, VRR]
-  | .opq _, _, _, _, _, _, _, _, _, _, _, _ => by simp only [Ty.shiftT, VRR, VR]
+  | .opq o, _, _, _, _, _, _, _, _, _, ws, _ => by simp only [Ty.shiftT, VRR, VR]; exact and_congr_left fun _ => OpqR_env rfl rfl rfl o ws
   | .tid, _, _, _, _, _, _, _, _, _, _, _ => by simp only [Ty.shiftT, VRR, VR, TEnv.insR_sto, TEnv.insR_tid, TEnv.insR_pfr, TEnv.insR_seen]
   | .fix _ _, _, _, _, _, _, _, _, _, _, _, _ => by simp [Ty.shiftT, VRR]
   | .lanes _ _, _, _, _, _, _, _, _, _, _, _, _ => by simp [Ty.shiftT, VRR]
@@ -3148,7 +3489,7 @@ theorem VRR_shiftTU : ∀ (t : Ty) (c : Nat) (η : TEnv) (R : Shp → List Word 
   | .ptr _ _, _, _, _, _, _, _, _, _, _, _, _ => by
       simp only [Ty.shiftT, VRR, cl_insR, TEnv.insR_sto, TEnv.insR_tid, TEnv.insR_pfr, TEnv.insR_seen]
   | .ptrOpt _ _, _, _, _, _, _, _, _, _, _, _, _ => by
-      simp only [Ty.shiftT, VRR, cl_insR, TEnv.insR_sto, TEnv.insR_tid, TEnv.insR_pfr, TEnv.insR_seen]
+      simp only [Ty.shiftT, VRR, cl_insR, TEnv.insR_sto, TEnv.insR_tid, TEnv.insR_pfr, TEnv.insR_seen, TEnv.insR_ini]
   | .loc _ _, _, _, _, _, _, _, _, _, _, _, _ => by
       simp only [Ty.shiftT, VRR, cl_insR, TEnv.insR_sto, TEnv.insR_tid, TEnv.insR_pfr, TEnv.insR_seen, TEnv.insR_ini, TEnv.insR_rini]
   | .share _, _, _, _, _, _, _, _, _, _, _, _ => by simp [Ty.shiftT, VRR]
@@ -3192,24 +3533,25 @@ theorem VRR_mono : ∀ (t : Ty) (η₁ η₂ : TEnv) (ρ : Nat → Nat) (rt : Sh
     η₁.tid = η₂.tid → (∀ l c, η₁.sto l = some c → η₂.sto l = some c) →
     (∀ l, η₁.ini l ≤ η₂.ini l) → (∀ l f, η₁.pfr l = some f → η₂.pfr l = some f) →
     (∀ l, η₁.seen l → η₂.seen l) → (∀ l B, η₁.box l = some B → η₂.box l = some B) →
-    VRR ρ η₁ t rt ws X → (hri : ∀ l, η₁.rini l ≤ η₂.rini l := by rini_le) → VRR ρ η₂ t rt ws X
-  | .tvar k, η₁, η₂, ρ, rt, ws, X, hr, hur, _, _, _, _, _, hP, hS, hBx, hv, hri => by
+    VRR ρ η₁ t rt ws X → (hri : ∀ l, η₁.rini l ≤ η₂.rini l := by rini_le) →
+    (hdv : DevLe η₁ η₂ := by devOf_le) → VRR ρ η₂ t rt ws X
+  | .tvar k, η₁, η₂, ρ, rt, ws, X, hr, hur, _, _, _, _, _, hP, hS, hBx, hv, hri, hdv => by
       simp only [VRR] at hv ⊢
       obtain ⟨w0, h0, h1⟩ := hv; exact ⟨w0, h0, hr k rt _ X h1⟩
-  | .refine t ψ, η₁, η₂, ρ, rt, ws, X, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hv, hri => by
+  | .refine t ψ, η₁, η₂, ρ, rt, ws, X, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hv, hri, hdv => by
       simp only [VRR] at hv ⊢; exact ⟨VRR_mono t η₁ η₂ ρ rt ws X hr hur hw hp ht hs hi hP hS hBx hv.1, IniR_mono (TEnv.selIni_le hw hi hri t) hv.2⟩
-  | .iex b, η₁, η₂, ρ, rt, ws, X, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hv, hri => by
+  | .iex b, η₁, η₂, ρ, rt, ws, X, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hv, hri, hdv => by
       simp only [VRR] at hv ⊢
       obtain ⟨n, rb, w, h1, h2⟩ := hv
       exact ⟨n, rb, w, h1, VRR_mono b η₁ η₂ (vcons w ρ) rb ws X hr hur hw hp ht hs hi hP hS hBx h2⟩
-  | .prod a b, η₁, η₂, ρ, rt, ws, X, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hv, hri => by
+  | .prod a b, η₁, η₂, ρ, rt, ws, X, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hv, hri, hdv => by
       simp only [VRR] at hv ⊢
       obtain ⟨ra, rb, h1, Ra, Rb, hR, hz, hf⟩ := hv
       refine ⟨ra, rb, h1, Ra, Rb, hR, hz, fun n hn => ?_⟩
       obtain ⟨e1, e2, e3⟩ := hf n hn
       exact ⟨e1, VRR_mono a η₁ η₂ ρ _ _ _ hr hur hw hp ht hs hi hP hS hBx e2,
         VRR_mono b η₁ η₂ ρ _ _ _ hr hur hw hp ht hs hi hP hS hBx e3⟩
-  | .sum a b, η₁, η₂, ρ, rt, ws, X, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hv, hri => by
+  | .sum a b, η₁, η₂, ρ, rt, ws, X, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hv, hri, hdv => by
       simp only [VRR] at hv ⊢
       obtain ⟨n, Ra, Rb, h1, ⟨hb, x, s, B, hx, ho, hB, hn, hsB, hm, hA, hA'⟩ | ⟨j, p, hd, h2, h3⟩⟩ := hv
       · refine ⟨n, Ra, Rb, h1, Or.inl ⟨hb, x, s, B, hx, ho, hBx _ _ hB, hn, hsB, hm.imp (fun ⟨h1, f, h2, h3⟩ => ⟨hS _ h1, f, hP _ _ h2, h3⟩) id,
@@ -3224,61 +3566,62 @@ theorem VRR_mono : ∀ (t : Ty) (η₁ η₂ : TEnv) (ρ : Nat → Nat) (rt : Sh
       · refine ⟨n, Ra, Rb, h1, Or.inr ⟨j, p, hd, fun hj => ?_, fun hj => ?_⟩⟩
         · obtain ⟨q, hq, hv⟩ := h2 hj; exact ⟨q, hq, VRR_mono a η₁ η₂ ρ _ _ _ hr hur hw hp ht hs hi hP hS hBx hv⟩
         · obtain ⟨q, hq, hv⟩ := h3 hj; exact ⟨q, hq, VRR_mono b η₁ η₂ ρ _ _ _ hr hur hw hp ht hs hi hP hS hBx hv⟩
-  | .code a b _, η₁, η₂, ρ, rt, ws, X, _, _, hw, hp, _, _, _, hP, hS, hBx, hv, hri => by
+  | .code a b _, η₁, η₂, ρ, rt, ws, X, _, _, hw, hp, _, _, _, hP, hS, hBx, hv, hri, hdv => by
       simp only [VRR] at hv ⊢; rw [← hw, ← hp]; exact hv
-  | .tex κ b, η₁, η₂, ρ, rt, ws, X, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hv, hri => by
+  | .tex κ b, η₁, η₂, ρ, rt, ws, X, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hv, hri, hdv => by
       simp only [VRR] at hv ⊢
       obtain ⟨n, rb, s, h1, h2, haf, h3⟩ := hv
       refine ⟨n, rb, s, h1, h2, haf, VRR_mono b (η₁.push0 s) (η₂.push0 s) ρ rb ws X
         (push0_rrs_mono hr) (push0_urrs_mono hur) ?_ hp ht hs hi hP hS hBx h3⟩
       · simp only [TEnv.push0, TEnv.ins, TEnv.insR, hw]
-  | .ptr μ u, η₁, η₂, ρ, rt, ws, X, _, _, hw, _, ht, hs, _, hP, hS, hBx, hv, hri => by
+  | .ptr μ u, η₁, η₂, ρ, rt, ws, X, _, _, hw, _, ht, hs, _, hP, hS, hBx, hv, hri, hdv => by
       simp only [VRR] at hv ⊢
       obtain ⟨⟨a, c, h1, h2, h3, h4, h5, h6⟩, hR⟩ := hv
       exact ⟨⟨a, c, h1, h2, hs _ _ h3, hw ▸ h4, ht ▸ ModeOK_mono hP hS (fun _ x => x) h5, h6⟩, hR⟩
-  | .ptrOpt μ u, η₁, η₂, ρ, rt, ws, X, _, _, hw, _, ht, hs, _, hP, hS, hBx, hv, hri => by
+  | .ptrOpt μ u, η₁, η₂, ρ, rt, ws, X, _, _, hw, _, ht, hs, hi, hP, hS, hBx, hv, hri, hdv => by
       simp only [VRR] at hv ⊢
       obtain ⟨hn | ⟨a, c, h1, h2, h3, h4, h5, h6⟩, hR⟩ := hv
       · exact ⟨Or.inl hn, hR⟩
-      · exact ⟨Or.inr ⟨a, c, h1, h2, hs _ _ h3, hw ▸ h4, ht ▸ ModeOK_mono hP hS (fun _ x => x) h5, h6⟩, hR⟩
-  | .loc μ u, η₁, η₂, ρ, rt, ws, X, _, _, hw, _, ht, hs, hi, hP, hS, hBx, hv, hri => by
+      · exact ⟨Or.inr ⟨a, c, h1, h2, hs _ _ h3, hw ▸ h4, ht ▸ ModeOK_mono hP hS (fun _ x => x) h5,
+          (h6.imp id fun ⟨hd, N, e, hT, he, hN⟩ => ⟨hd, N, e, hT, he, Nat.le_trans hN (hi _)⟩)⟩, hR⟩
+  | .loc μ u, η₁, η₂, ρ, rt, ws, X, _, _, hw, _, ht, hs, hi, hP, hS, hBx, hv, hri, hdv => by
       simp only [VRR] at hv ⊢
       obtain ⟨hn | ⟨a, c, U, h1, h3, h4, hF, h5, h6⟩, hR⟩ := hv
       · exact ⟨Or.inl ⟨hn.1, hw ▸ hn.2⟩, hR⟩
       · exact ⟨Or.inr ⟨a, c, U, h1, hs _ _ h3, h4, hw ▸ hF, ht ▸ ModeOK_mono hP hS (fun _ x => x) h5,
           IniAt_mono (modeIni_le hi hri μ) h6⟩, hR⟩
-  | .mu b, η₁, η₂, ρ, rt, ws, X, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hv, hri => by
+  | .mu b, η₁, η₂, ρ, rt, ws, X, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hv, hri, hdv => by
       simp only [VRR] at hv ⊢
       rw [← hw]
       refine VRR_mono b (η₁.push0 (cl ρ η₁.wit 0 0 (.mu b))) (η₂.push0 (cl ρ η₁.wit 0 0 (.mu b))) ρ rt ws X
         (push0_rrs_mono hr) (push0_urrs_mono hur) ?_ hp ht hs hi hP hS hBx hv
       · simp only [TEnv.push0, TEnv.ins, TEnv.insR, hw]
-  | .iall b, η₁, η₂, ρ, rt, ws, X, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hv, hri => by
+  | .iall b, η₁, η₂, ρ, rt, ws, X, hr, hur, hw, hp, ht, hs, hi, hP, hS, hBx, hv, hri, hdv => by
       simp only [VRR] at hv ⊢
       exact fun n => VRR_mono b η₁ η₂ (vcons n ρ) rt ws X hr hur hw hp ht hs hi hP hS hBx (hv n)
-  | .intS _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hv, hri => by simpa only [VRR] using hv
-  | .int, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hv, hri => by simpa only [VRR] using hv
-  | .opq _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hv, _ => by simp only [VRR, VR] at hv ⊢; exact hv
-  | .tid, _, _, _, _, _, _, _, _, _, _, ht, hs, _, hP, hS, _, hv, _ => by
+  | .intS _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hv, hri, hdv => by simpa only [VRR] using hv
+  | .int, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hv, hri, hdv => by simpa only [VRR] using hv
+  | .opq _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hv, _, hdv => by simp only [VRR, VR] at hv ⊢; exact ⟨OpqR_devOf hdv hv.1, hv.2⟩
+  | .tid, _, _, _, _, _, _, _, _, _, _, ht, hs, _, hP, hS, _, hv, _, hdv => by
         simp only [VRR, VR] at hv ⊢
         obtain ⟨⟨l, c, h1, h2, h3, h5⟩, hR⟩ := hv
         exact ⟨⟨l, c, h1, hs _ _ h2, h3, ht ▸ ModeOK_mono hP hS (fun _ x => x) h5⟩, hR⟩
-  | .fix _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hv, hri => by simpa only [VRR] using hv
-  | .lanes _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hv, hri => by simpa only [VRR] using hv
-  | .unit, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hv, hri => by simpa only [VRR] using hv
-  | .void, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hv, hri => by simp [VRR] at hv
-  | .array _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hv, hri => by simpa only [VRR] using hv
-  | .share _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hv, hri => by simpa only [VRR] using hv
-  | .cap _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hv, hri => by simpa only [VRR] using hv
-  | .word _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hv, hri => by simpa only [VRR] using hv
-  | .tok _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hv, hri => by simpa only [VRR] using hv
-  | .word2 _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hv, hri => by simpa only [VRR] using hv
-  | .tok2 _ _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hv, hri => by simpa only [VRR] using hv
-  | .epair _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hv, hri => by simpa only [VRR] using hv
-  | .tokE _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hv, hri => by simpa only [VRR] using hv
+  | .fix _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hv, hri, hdv => by simpa only [VRR] using hv
+  | .lanes _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hv, hri, hdv => by simpa only [VRR] using hv
+  | .unit, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hv, hri, hdv => by simpa only [VRR] using hv
+  | .void, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hv, hri, hdv => by simp [VRR] at hv
+  | .array _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hv, hri, hdv => by simpa only [VRR] using hv
+  | .share _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hv, hri, hdv => by simpa only [VRR] using hv
+  | .cap _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hv, hri, hdv => by simpa only [VRR] using hv
+  | .word _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hv, hri, hdv => by simpa only [VRR] using hv
+  | .tok _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hv, hri, hdv => by simpa only [VRR] using hv
+  | .word2 _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hv, hri, hdv => by simpa only [VRR] using hv
+  | .tok2 _ _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hv, hri, hdv => by simpa only [VRR] using hv
+  | .epair _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hv, hri, hdv => by simpa only [VRR] using hv
+  | .tokE _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hv, hri, hdv => by simpa only [VRR] using hv
 
 
-/-- (T3d-2 A1) Coherence of the resourceful relations: variable `k` denotes,
+/-- (resources) Coherence of the resourceful relations: variable `k` denotes,
 with resources, exactly its witness's values in `CE η`.  Kept beside `Coh`
 while `VR` migrates to `VRR`; folded into `Coh` at the end. -/
 def CohR (η : TEnv) : Prop :=
@@ -3314,7 +3657,9 @@ theorem VRR_close {η : TEnv} (hc : Coh η) (hr : CohR η) (ρ₀ : Nat → Nat)
   | .intS i, P, d, ρ, ρ', S, ws, X, hρ, hρ' => by
       simp only [cl, VRR, ev_clI hρ hρ']
   | .int, _, _, _, _, _, _, _, _, _ => by simp [cl, VRR]
-  | .opq _, _, _, _, _, _, _, _, _, _ => by simp only [cl, VRR, VR]
+  | .opq o, P, d, ρ, ρ', S, ws, X, hρ, hρ' => by
+      simp only [cl, VRR, VR]; rw [OpqR_mapI (ev_clI hρ hρ') o ws]
+      exact and_congr_left fun _ => OpqR_env ((pre_devOf η P).trans (pre_devOf (CE η) P).symm) ((pre_devLo η P).trans (pre_devLo (CE η) P).symm) ((pre_nDev η P).trans (pre_nDev (CE η) P).symm) o ws ((pre_wal η P).trans (pre_wal (CE η) P).symm)
   | .tid, _, _, _, _, _, _, _, _, _ => by simp only [cl, VRR, VR, pre_sto, pre_tid, pre_pfr, pre_seen, CE_sto, CE_tid, CE_pfr, CE_seen]
   | .fix _ _, _, _, _, _, _, _, _, _, _ => by simp [cl, VRR]
   | .lanes _ _, _, _, _, _, _, _, _, _, _ => by simp [cl, VRR]
@@ -3365,7 +3710,7 @@ theorem VRR_close {η : TEnv} (hc : Coh η) (hr : CohR η) (ρ₀ : Nat → Nat)
         CE_pfr, CE_seen, ModeOK_clM, ownW_clM]
   | .ptrOpt _ _, P, d, ρ, ρ', S, ws, X, hρ, hρ' => by
       simp only [cl, VRR, cl_CE hc ρ₀ P d ρ ρ' hρ hρ', pre_sto, pre_tid, pre_pfr, pre_seen, CE_sto, CE_tid,
-        CE_pfr, CE_seen, ModeOK_clM, ownW_clM]
+        CE_pfr, CE_seen, ModeOK_clM, ownW_clM, pre_ini, CE_ini, vrdev_clM]
   | .loc _ _, P, d, ρ, ρ', S, ws, X, hρ, hρ' => by
       simp only [cl, VRR, cl_CE hc ρ₀ P d ρ ρ' hρ hρ', pre_sto, pre_tid, pre_pfr, pre_seen, pre_ini, pre_rini, CE_sto,
         CE_tid, CE_pfr, CE_seen, CE_ini, CE_rini, ModeOK_clM, modeIni_clM, ownW_clM]
@@ -3442,7 +3787,7 @@ theorem RLink_of {η : TEnv} (hc : Coh η) (hr : CohR η) : RLink η :=
       (VRR_VR _ ⟨fun _ _ _ _ h => by simp [CE, TEnv.unsee] at h, fun _ _ _ _ h => by simp [CE, TEnv.unsee] at h⟩
         (((hr k).2 (fun _ => 0) S ws X).1 h))⟩
 
-/-- (T3d-2 A1 P3) **Copyable values carry nothing.**  A type that is not
+/-- (resources, P3) **Copyable values carry nothing.**  A type that is not
 affine, read where every copy-kinded variable denotes resource-free values,
 has only resource-free values. -/
 theorem VRR_copy_zero : ∀ (t : Ty) (ke : KEnv) (ρ : Nat → Nat) (η : TEnv) (rt : Shp) (ws : List Word) (X : Res),
@@ -3558,13 +3903,43 @@ def Ext (η η' : TEnv) : Prop :=
     (∀ l c, η.sto l = some c → η'.sto l = some c) ∧ (∀ l, η.ini l ≤ η'.ini l) ∧
     (∀ l f, η.pfr l = some f → η'.pfr l = some f) ∧ (∀ l, η.seen l → η'.seen l) ∧
     (∀ l B, η.box l = some B → η'.box l = some B) ∧ η.rid ≤ η'.rid ∧ CohR η' ∧
-    (∀ l, η.rini l ≤ η'.rini l)
+    (∀ l, η.rini l ≤ η'.rini l) ∧ η'.devOf = η.devOf ∧ η'.devLo = η.devLo ∧ (η'.nDev, η'.wal) = (η.nDev, η.wal) ∧
+    (∀ l B, η'.box l = some B → η.box l = none → ¬ (η.devLo ≤ l ∧ l < η.devLo + η.nDev)) ∧
+    (∀ l c, η'.sto l = some c → η.sto l = none → ¬ (η.devLo ≤ l ∧ l < η.devLo + η.nDev)) ∧
+    (∀ l, η.devLo ≤ l ∧ l < η.devLo + η.nDev → η.sto l = none → η'.ini l = η.ini l ∧ η'.pfr l = η.pfr l)
 
-theorem Ext.rini {η η' : TEnv} (h : Ext η η') : ∀ l, η.rini l ≤ η'.rini l := h.2.2.2.2.2.2.2.2.2.2.2
+theorem Ext.rini {η η' : TEnv} (h : Ext η η') : ∀ l, η.rini l ≤ η'.rini l := h.2.2.2.2.2.2.2.2.2.2.2.1
+
+theorem Ext.devOf {η η' : TEnv} (h : Ext η η') : η'.devOf = η.devOf := h.2.2.2.2.2.2.2.2.2.2.2.2.1
+
+theorem Ext.devLo {η η' : TEnv} (h : Ext η η') : η'.devLo = η.devLo := h.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+
+theorem Ext.nw {η η' : TEnv} (h : Ext η η') : (η'.nDev, η'.wal) = (η.nDev, η.wal) := h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+
+theorem Ext.nDev {η η' : TEnv} (h : Ext η η') : η'.nDev = η.nDev := congrArg Prod.fst h.nw
+
+theorem Ext.wal {η η' : TEnv} (h : Ext η η') : η'.wal = η.wal := congrArg Prod.snd h.nw
+
+/-- (Dev) An extension boxes no device label. -/
+theorem Ext.boxDev {η η' : TEnv} (h : Ext η η') : ∀ l B, η'.box l = some B → η.box l = none → ¬ η.DevL l :=
+  h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+
+/-- (Dev) An extension adds no cell at a device label. -/
+theorem Ext.stoDev {η η' : TEnv} (h : Ext η η') : ∀ l c, η'.sto l = some c → η.sto l = none → ¬ η.DevL l :=
+  h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+
+/-- (Dev) At a cell-free device label an extension keeps the count and the frontier. -/
+theorem Ext.iniPfrDev {η η' : TEnv} (h : Ext η η') :
+    ∀ l, η.DevL l → η.sto l = none → η'.ini l = η.ini l ∧ η'.pfr l = η.pfr l :=
+  h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+
+theorem Ext.devLe {η η' : TEnv} (h : Ext η η') : DevLe η η' :=
+  DevLe.of_eq h.devOf.symm h.devLo.symm h.nDev.symm h.wal.symm
 
 theorem Ext_refl {η : TEnv} (hc : Coh η) (hr : CohR η) : Ext η η :=
   ⟨hc, rfl, rfl, rfl, fun _ _ h => h, fun _ => Nat.le_refl _, fun _ _ h => h, fun _ h => h, fun _ _ h => h, Nat.le_refl _,
-    hr, fun _ => Nat.le_refl _⟩
+    hr, fun _ => Nat.le_refl _, rfl, rfl, rfl, fun _ _ h h' => (by rw [h'] at h; cases h),
+    fun _ _ h h' => (by rw [h'] at h; cases h), fun _ _ _ => ⟨rfl, rfl⟩⟩
 
 theorem Ext_trans {η₁ η₂ η₃ : TEnv} (a : Ext η₁ η₂) (b : Ext η₂ η₃) : Ext η₁ η₃ :=
   ⟨b.1, b.2.1.trans a.2.1, b.2.2.1.trans a.2.2.1, b.2.2.2.1.trans a.2.2.2.1,
@@ -3572,7 +3947,24 @@ theorem Ext_trans {η₁ η₂ η₃ : TEnv} (a : Ext η₁ η₂) (b : Ext η�
     fun l f h => b.2.2.2.2.2.2.1 l f (a.2.2.2.2.2.2.1 l f h), fun l h => b.2.2.2.2.2.2.2.1 l (a.2.2.2.2.2.2.2.1 l h),
     fun l B h => b.2.2.2.2.2.2.2.2.1 l B (a.2.2.2.2.2.2.2.2.1 l B h),
     Nat.le_trans a.2.2.2.2.2.2.2.2.2.1 b.2.2.2.2.2.2.2.2.2.1, b.2.2.2.2.2.2.2.2.2.2.1,
-    fun l => Nat.le_trans (a.rini l) (b.rini l)⟩
+    fun l => Nat.le_trans (a.rini l) (b.rini l), b.devOf.trans a.devOf, b.devLo.trans a.devLo, b.nw.trans a.nw,
+    fun l B h h1 => by
+      cases e : η₂.box l with
+      | none => have := b.boxDev l B h e; unfold TEnv.DevL at this; rw [a.devLo, a.nDev] at this; exact this
+      | some B' => exact a.boxDev l B' e h1,
+    fun l c h h1 => by
+      cases e : η₂.sto l with
+      | none => have := b.stoDev l c h e; unfold TEnv.DevL at this; rw [a.devLo, a.nDev] at this; exact this
+      | some c' => exact a.stoDev l c' e h1,
+    fun l hl hs => by
+      have e2 : η₂.sto l = none := by
+        cases e : η₂.sto l with
+        | none => rfl
+        | some c => exact absurd hl (a.stoDev l c e hs)
+      have hl2 : η₂.DevL l := by unfold TEnv.DevL; rw [a.devLo, a.nDev]; exact hl
+      obtain ⟨i1, p1⟩ := a.iniPfrDev l hl hs
+      obtain ⟨i2, p2⟩ := b.iniPfrDev l hl2 e2
+      exact ⟨i2.trans i1, p2.trans p1⟩⟩
 
 /-- `η` at another Σ (and initialised counts, frontiers, seen set), with its
 relations re-read there. -/
@@ -3630,21 +4022,43 @@ theorem Ext_withSto {η : TEnv} (hc : Coh η) {s : WeakMem.AllocLabel → Option
     (hS : ∀ l, η.seen l → S l := by intro _ h; exact h) {Bx : WeakMem.AllocLabel → Option Box}
     (hB : ∀ l B, η.box l = some B → Bx l = some B := by intro _ _ h; exact h) {Rd : Nat}
     (hR : η.rid ≤ Rd := by exact Nat.le_refl _) (F : List WeakMem.Ts := η.fp) (Ri : WeakMem.AllocLabel → Nat := η.rini)
-    (hRi : ∀ l, η.rini l ≤ Ri l := by rini_le) : Ext η (η.withSto s i P S Bx Rd F Ri) :=
-  ⟨Coh_withSto hc s i P S Bx Rd F Ri, rfl, rfl, rfl, hs, hi, hP, hS, hB, hR, CohR_withSto hc s i P S Bx Rd F Ri, hRi⟩
+    (hRi : ∀ l, η.rini l ≤ Ri l := by rini_le)
+    (hBd : ∀ l B, Bx l = some B → η.box l = none → ¬ η.DevL l := by
+      first | exact fun _ _ h h' => by rw [h'] at h; cases h | (intro _ _ h h'; simp_all))
+    (hSd : ∀ l c, s l = some c → η.sto l = none → ¬ η.DevL l := by
+      first | exact fun _ _ h h' => by rw [h'] at h; cases h | (intro _ _ h h'; simp_all))
+    (hIPd : ∀ l, η.DevL l → η.sto l = none → i l = η.ini l ∧ P l = η.pfr l := by
+      first | exact fun _ _ _ => ⟨rfl, rfl⟩ | (intro l hl hs; constructor <;> simp_all)) :
+    Ext η (η.withSto s i P S Bx Rd F Ri) :=
+  ⟨Coh_withSto hc s i P S Bx Rd F Ri, rfl, rfl, rfl, hs, hi, hP, hS, hB, hR, CohR_withSto hc s i P S Bx Rd F Ri, hRi, rfl,
+    rfl, rfl, hBd, hSd, hIPd⟩
 
 /-- Back from a callee's extension to the caller's view at the same Σ. -/
 theorem Ext_back {η η₁ η' : TEnv} (hc : Coh η) (hx : Ext η₁ η') (hs : η₁.sto = η.sto)
     (hp : η₁.prog = η.prog) (ht : η₁.tid = η.tid) (hn : η₁.ini = η.ini) (hf : η₁.pfr = η.pfr)
-    (hse : η₁.seen = η.seen) (hbx : η₁.box = η.box) (hrn : η₁.rini = η.rini) :
+    (hse : η₁.seen = η.seen) (hbx : η₁.box = η.box) (hrn : η₁.rini = η.rini)
+    (hdv : η₁.devOf = η.devOf := by first | rfl | assumption)
+    (hlo : η₁.devLo = η.devLo := by first | rfl | assumption) (hnd : η₁.nDev = η.nDev := by first | rfl | assumption)
+    (hwl : η₁.wal = η.wal := by first | rfl | assumption) :
     Ext η (η.withSto η'.sto η'.ini η'.pfr η'.seen η'.box (max η.rid η'.rid) η'.fp η'.rini) ∧
       CE (η.withSto η'.sto η'.ini η'.pfr η'.seen η'.box (max η.rid η'.rid) η'.fp η'.rini) = CE η' := by
   refine ⟨Ext_withSto hc (fun l c h => hx.2.2.2.2.1 l c (hs ▸ h)) (fun l => hn ▸ hx.2.2.2.2.2.1 l)
     (fun l f h => hx.2.2.2.2.2.2.1 l f (hf ▸ h)) (fun l h => hx.2.2.2.2.2.2.2.1 l (hse ▸ h))
-    (fun l B h => hx.2.2.2.2.2.2.2.2.1 l B (hbx ▸ h)) (Nat.le_max_left _ _) η'.fp η'.rini (fun l => hrn ▸ hx.rini l), ?_⟩
+    (fun l B h => hx.2.2.2.2.2.2.2.2.1 l B (hbx ▸ h)) (Nat.le_max_left _ _) η'.fp η'.rini (fun l => hrn ▸ hx.rini l)
+    (fun l B h h' => by
+      have := hx.boxDev l B h (hbx ▸ h'); unfold TEnv.DevL at this ⊢; rw [hlo, hnd] at this; exact this)
+    (fun l c h h' => by
+      have := hx.stoDev l c h (hs ▸ h'); unfold TEnv.DevL at this ⊢; rw [hlo, hnd] at this; exact this)
+    (fun l hl h' => by
+      have hl1 : η₁.DevL l := by unfold TEnv.DevL at hl ⊢; rw [hlo, hnd]; exact hl
+      have := hx.iniPfrDev l hl1 (hs ▸ h'); rw [← hn, ← hf]; exact this), ?_⟩
   have e1 : η'.prog = η.prog := hx.2.2.1.trans hp
   have e2 : η'.tid = η.tid := hx.2.2.2.1.trans ht
-  simp only [CE, TEnv.withSto, e1, e2]
+  have e3 : η'.devOf = η.devOf := hx.devOf.trans hdv
+  have e4 : η'.devLo = η.devLo := hx.devLo.trans hlo
+  have e5 : η'.nDev = η.nDev := hx.nDev.trans hnd
+  have e6 : η'.wal = η.wal := hx.wal.trans hwl
+  simp only [CE, TEnv.withSto, e1, e2, e3, e4, e5, e6]
 
 theorem VR_ext {η η' : TEnv} (hc : Coh η) (he : Ext η η') {ρ : Nat → Nat} {t : Ty} {S : Shp}
     {ws : List Word} (hv : VR ρ η t S ws) : VR ρ η' t S ws := by
@@ -3654,6 +4068,7 @@ theorem VR_ext {η η' : TEnv} (hc : Coh η) (he : Ext η η') {ρ : Nat → Nat
   have hv2 : VR ρ (CE η') (cl ρ η.wit 0 0 t) S ws :=
     VR_mono _ (CE η) (CE η') ρ S ws (fun _ _ _ h => h) (fun _ _ _ h => h) rfl he.2.2.1.symm he.2.2.2.1.symm
       he.2.2.2.2.1 he.2.2.2.2.2.1 he.2.2.2.2.2.2.1 he.2.2.2.2.2.2.2.1 he.2.2.2.2.2.2.2.2.1 hv1 he.rini
+      he.devLe
   rw [← he.2.1] at hv2
   exact b.2 hv2
 
@@ -3673,6 +4088,7 @@ theorem VRR_ext {η η' : TEnv} (hc : Coh η) (hr : CohR η) (he : Ext η η') {
   have hv2 : VRR ρ (CE η') (cl ρ η.wit 0 0 t) S ws X :=
     VRR_mono _ (CE η) (CE η') ρ S ws X (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) rfl he.2.2.1.symm
       he.2.2.2.1.symm he.2.2.2.2.1 he.2.2.2.2.2.1 he.2.2.2.2.2.2.1 he.2.2.2.2.2.2.2.1 he.2.2.2.2.2.2.2.2.1 hv1 he.rini
+      he.devLe
   rw [← he.2.1] at hv2
   exact b.2 hv2
 
@@ -3712,6 +4128,7 @@ theorem VRR_tyEq {cx : Cx} {d : Nat} {t u : Ty} (h : TyEqS cx d t u) :
       exact exists_congr fun n => exists_congr fun rb => exists_congr fun w =>
         and_congr_right fun _ => ih (vcons w ρ) rb ws R (fun h => absurd h (Nat.succ_ne_zero _))
   | refine h' ih => intro η ρ rt ws R hs; simp only [VRR]; exact and_congr (ih ρ rt ws R hs) (by rw [TEnv.selIni_tyEq η h'])
+  | winD h1 h2 => intro η ρ rt ws R hs; simp only [VRR, VR, OpqR, IEq_evW h1 hs, IEq_evW h2 hs]
   | refineIni h h' ih =>
       intro η ρ rt ws R hs
       simp only [VRR]
@@ -3734,7 +4151,7 @@ theorem VRR_tyEq {cx : Cx} {d : Nat} {t u : Ty} (h : TyEqS cx d t u) :
       simp only [VRR, cl_tyEq0 h η.wit 0 hs, ModeOK_meq (i := η.tid) hm, ownW_meq hm]
   | ptrOpt hm h _ =>
       intro η ρ rt ws R hs
-      simp only [VRR, cl_tyEq0 h η.wit 0 hs, ModeOK_meq (i := η.tid) hm, ownW_meq hm]
+      simp only [VRR, cl_tyEq0 h η.wit 0 hs, ModeOK_meq (i := η.tid) hm, ownW_meq hm, vrdev_meq hm]
   | loc hm h _ =>
       intro η ρ rt ws R hs
       simp only [VRR, cl_tyEq0 h η.wit 0 hs, ModeOK_meq (i := η.tid) hm, modeIni_meq hm, ownW_meq hm]
@@ -3781,7 +4198,7 @@ theorem VRR_sub {cx : Cx} {η : TEnv} {ρ : Nat → Nat} (hs : Sat cx.facts ρ) 
       intro rt ws R hv
       simp only [VRR] at hv ⊢
       obtain ⟨⟨a, c, h1, h2, h3, h4, h5, h6⟩, hR⟩ := hv
-      refine ⟨Or.inr ⟨a, c, h1, h2, h3, (cl_tyEq0 h η.wit 0 (fun _ => hs)) ▸ h4, ?_, h6⟩, hR.trans (ownW_meq hm _)⟩
+      refine ⟨Or.inr ⟨a, c, h1, h2, h3, (cl_tyEq0 h η.wit 0 (fun _ => hs)) ▸ h4, ?_, Or.inl h6⟩, hR.trans (ownW_meq hm _)⟩
       rw [← ModeOK_meq (i := η.tid) hm]; exact h5
   | sum _ _ iha ihb =>
       intro rt ws R hv
@@ -3799,12 +4216,15 @@ theorem VRR_sub {cx : Cx} {η : TEnv} {ρ : Nat → Nat} (hs : Sat cx.facts ρ) 
         · obtain ⟨q, hq, hv⟩ := h2 hj; exact ⟨q, hq, ihb _ _ _ hv⟩
   | codeR h1 h2 =>
       intro rt ws R hv
-      have e := VRR_tyEq (TyEqS.code (k := .plain) h1 h2) (η := η) ρ rt ws R (fun _ => hs)
-      simp only [VRR, VR] at hv e ⊢; exact e.1 hv
-  | codeRR _ _ _ h1 h2 =>
+      simp only [VRR] at hv ⊢
+      obtain ⟨⟨i, d, h0, hp, hf, ht, hi, ha, hb, -⟩, hR⟩ := hv
+      exact ⟨⟨i, d, h0, hp, hf, ht, hi, (cl_tyEq0 h1 η.wit 0 (fun _ => hs)).symm.trans ha, (cl_tyEq0 h2 η.wit 0 (fun _ => hs)).symm.trans hb, trivial⟩, hR⟩
+  | codeRR hfs hss hro h1 h2 =>
       intro rt ws R hv
-      have e := VRR_tyEq (TyEqS.code (k := .plain) h1 h2) (η := η) ρ rt ws R (fun _ => hs)
-      simp only [VRR, VR] at hv e ⊢; exact e.1 hv
+      simp only [VRR] at hv ⊢
+      obtain ⟨⟨i, d, h0, hp, hf, ht, hi, ha, hb, f₀, s₀, ro₀, l, hkd, hf0, hs0, hr0⟩, hR⟩ := hv
+      exact ⟨⟨i, d, h0, hp, hf, ht, hi, (cl_tyEq0 h1 η.wit 0 (fun _ => hs)).symm.trans ha, (cl_tyEq0 h2 η.wit 0 (fun _ => hs)).symm.trans hb,
+        f₀, s₀, ro₀, l, hkd, Nat.le_trans hf0 hfs, Nat.le_trans hs0 hss, fun h => hr0 (hro h)⟩, hR⟩
   | cap => intro rt ws R hv; simpa [VRR] using hv
 
 theorem VRR_relsG : ∀ (t : Ty) (c : Nat) (η₁ η₂ : TEnv) (ρ : Nat → Nat) (rt : Shp) (ws : List Word) (R : Res),
@@ -3869,7 +4289,7 @@ theorem VRR_relsG : ∀ (t : Ty) (c : Nat) (η₁ η₂ : TEnv) (ρ : Nat → Na
       · simp only [TEnv.push0, TEnv.ins, TEnv.insR, hw]
   | .intS _, _, _, _, _, _, _, _, _, _, _, _, _ => by simp [VRR]
   | .int, _, _, _, _, _, _, _, _, _, _, _, _ => by simp [VRR]
-  | .opq _, _, _, _, _, _, _, _, _, _, _, _, _ => by simp only [VRR, VR]
+  | .opq o, _, _, _, _, _, ws, _, _, _, _, _, hp => by simp only [VRR, VR]; exact and_congr_left fun _ => OpqR_env (congrArg TEnv.devOf hp) (congrArg TEnv.devLo hp) (congrArg TEnv.nDev hp) o ws (congrArg TEnv.wal hp)
   | .tid, _, η₁, η₂, _, _, _, _, _, _, _, _, hp => by
       have e1 : η₁.sto = η₂.sto := by have h := congrArg TEnv.sto hp; exact h
       have e2 : η₁.tid = η₂.tid := by have h := congrArg TEnv.tid hp; exact h
@@ -3892,7 +4312,8 @@ theorem VRR_relsG : ∀ (t : Ty) (c : Nat) (η₁ η₂ : TEnv) (ρ : Nat → Na
       have e2 : η₁.tid = η₂.tid := by have h := congrArg TEnv.tid hp; exact h
       have e4 : η₁.pfr = η₂.pfr := by have h := congrArg TEnv.pfr hp; exact h
       have e5 : η₁.seen = η₂.seen := by have h := congrArg TEnv.seen hp; exact h
-      simp only [VRR, hw, e1, e2, e4, e5]
+      have e3 : η₁.ini = η₂.ini := by have h := congrArg TEnv.ini hp; exact h
+      simp only [VRR, hw, e1, e2, e4, e5, e3]
   | .loc _ _, _, η₁, η₂, ρ, rt, ws, R, _, _, _, hw, hp => by
       have e1 : η₁.sto = η₂.sto := by have h := congrArg TEnv.sto hp; exact h
       have e2 : η₁.tid = η₂.tid := by have h := congrArg TEnv.tid hp; exact h
@@ -4209,6 +4630,7 @@ theorem idxMentions_shiftI : ∀ (t : Ty) (c k : Nat), k < c → (t.shiftI c).id
   | iall t ih => intro c k hk; simp only [Ty.shiftI, Ty.idxMentions, ih (c + 1) (k + 1) (by omega)]
   | iex t ih => intro c k hk; simp only [Ty.shiftI, Ty.idxMentions, ih (c + 1) (k + 1) (by omega)]
   | refine t ψ ih => intro c k hk; simp only [Ty.shiftI, Ty.idxMentions, ih c k hk, pred_mentions_shift c k hk]
+  | opq o => intro c k hk; cases o <;> simp [Ty.shiftI, Ty.idxMentions, Opq.mapI, Opq.idx, Opq.idx2, mentions_shift c k hk]
   | _ => intros; rfl
 
 theorem tyMentions_shiftI : ∀ (t : Ty) (c k : Nat), (t.shiftI c).tyMentions k = t.tyMentions k := by
@@ -4307,7 +4729,8 @@ theorem countI_shiftI : ∀ (t : Ty) (c k : Nat), k < c → (t.shiftI c).countI 
   | .int, c, k, hk => by
       have h := idxMentions_shiftI (.int) c k hk
       first | rfl | (simp only [Ty.shiftI] at h ⊢ <;> simp only [Ty.countI, h])
-  | .opq o, c, k, hk => by have h := idxMentions_shiftI (.int) c k hk; first | rfl | (simp only [Ty.shiftI] at h ⊢ <;> simp only [Ty.countI, h])
+  | .opq o, c, k, hk => by
+      have h := idxMentions_shiftI (.opq o) c k hk; simp only [Ty.shiftI] at h ⊢; simp only [Ty.countI, h]
   | .tid, c, k, hk => by
       have h := idxMentions_shiftI (.int) c k hk
       first | rfl | (simp only [Ty.shiftI] at h ⊢ <;> simp only [Ty.countI, h])
@@ -4494,6 +4917,7 @@ theorem skel_shiftI : ∀ (t : Ty) (c : Nat), skel (t.shiftI c) = skel t := by
   | iall t ih => intro c; simp only [Ty.shiftI, skel, ih]
   | iex t ih => intro c; simp only [Ty.shiftI, skel, ih]
   | refine t ψ ih => intro c; simp only [Ty.shiftI, skel, ih]
+  | opq o => intro c; cases o <;> rfl
   | _ => intro c; rfl
 
 theorem skelM_idem (μ : Mode) : skelM (skelM μ) = skelM μ := by cases μ <;> rfl
@@ -4515,6 +4939,7 @@ theorem skel_idem : ∀ t : Ty, skel (skel t) = skel t := by
   | iall t ih => simp only [skel, ih]
   | iex t ih => simp only [skel, ih]
   | refine t ψ ih => simp only [skel, skel_rf, ih]
+  | opq o => cases o <;> rfl
   | _ => rfl
 
 theorem er_rf (t : Ty) : er (rf t) = rf (er t) := by cases t <;> rfl
@@ -4696,6 +5121,7 @@ theorem skel_instT (us : List Idx) : ∀ (t : Ty) (d : Nat), skel (instT us d t)
   | iall t ih => intro d; simp only [instT, skel, ih]
   | iex t ih => intro d; simp only [instT, skel, ih]
   | refine t ψ ih => intro d; simp only [instT, skel, ih]
+  | opq o => intro d; cases o <;> rfl
   | _ => intro d; rfl
 
 theorem skel_shiftT : ∀ (t : Ty) (c : Nat), skel (t.shiftT c) = (skel t).shiftT c := by
@@ -5232,6 +5658,7 @@ theorem skel_tyEq {cx : Cx} {d : Nat} {t u : Ty} (h : TyEqS cx d t u) : skel t =
   | iex _ ih => simp only [skel, ih]
   | refine _ ih => simp only [skel, ih]
   | refineIni _ _ ih => simp only [skel, ih]
+  | winD => rfl
 
 /-- What a sum's tier reads from an arm: everything but the payload-free count. -/
 def InfoEqU (i j : Info) : Prop :=
@@ -6577,6 +7004,7 @@ theorem sig_close_cl (σs : List Ty) (ρ : Nat → Nat) (W : Nat → Ty) :
       have e1 := ih c d (fun k hk => H k (by simpa [Ty.guardT] using hk))
       simp only [sig] at e1
       simp only [substTs, cl, sig, skel, er_rf, e1]
+  | opq o => intro c d _; cases o <;> rfl
   | _ => intro c d _; rfl
 
 /-- A well-formed type's variables are below `nt`, so every variable from
@@ -6831,6 +7259,7 @@ theorem cl_shiftI_id (ρ : Nat → Nat) : ∀ (t : Ty) (e f c : Nat), f ≤ c �
       | eq i j => simp [clP, Pred.shift, clI_shift_id hf]
       | and p q ihp ihq => simp only [clP, Pred.shift, ihp, ihq]
       | ini i => simp [clP, Pred.shift, clI_shift_id hf]
+  | opq o => intro e f c hf; cases o <;> simp [cl, Ty.shiftI, Opq.mapI, clI_shift_id hf]
   | _ => intro e f c hf; rfl
 
 theorem Clo_shiftI {s : Ty} (hs : Clo s) (c : Nat) : s.shiftI c = s := by
@@ -7210,6 +7639,7 @@ def lyt (d : Nat) : Ty → Ty
   | .tokE r P i => .tokE (idxC d r) P (idxC d i)
   | .share r => .share (idxC d r)
   | .cap s r => .cap s (idxC d r)
+  | .opq o => .opq (o.mapI (idxC d))
   | .mu t => .mu (lyt d t)
   | .tex κ t => .tex κ (lyt d t)
   | .iall t => .iall (lyt (d + 1) t)
@@ -7236,6 +7666,7 @@ theorem lyt_idxMentions : ∀ (t : Ty) (d k : Nat), k < d → (lyt d t).idxMenti
       cases st with
       | none => simp [lyt, Ty.idxMentions, idxC_mentions _ hk]
       | some p => obtain ⟨P, i⟩ := p; simp [lyt, Ty.idxMentions, idxC_mentions _ hk]
+  | opq o => intro d k hk; cases o <;> simp [lyt, Ty.idxMentions, Opq.mapI, Opq.idx, Opq.idx2, idxC_mentions _ hk]
   | _ => intro d k hk; simp_all [lyt, Ty.idxMentions, idxC_mentions _ hk, modeC_mentions _ hk, Idx.mentions]
 
 theorem lyt_tyMentions : ∀ (t : Ty) (d k : Nat), (lyt d t).tyMentions k = t.tyMentions k := by
@@ -7273,6 +7704,7 @@ theorem lyt_countI : ∀ (t : Ty) (d k : Nat), k < d → (lyt d t).countI k = t.
       cases st with
       | none => simp [lyt, Ty.countI, Ty.idxMentions, idxC_mentions _ hk]
       | some p => obtain ⟨P, i⟩ := p; simp [lyt, Ty.countI, Ty.idxMentions, idxC_mentions _ hk]
+  | opq o => intro d k hk; have h := lyt_idxMentions (.opq o) d k hk; simp only [lyt, Ty.countI] at h ⊢; rw [h]
   | _ =>
       intro d k hk
       simp_all [lyt, Ty.countI, Ty.idxMentions, idxC_mentions _ hk, modeC_mentions _ hk,
@@ -7392,6 +7824,7 @@ theorem idxMentions_shiftI_self : ∀ (t : Ty) (c : Nat), (t.shiftI c).idxMentio
   | tok r i => intro c; rcases i with _ | ⟨_, _⟩ <;> simp [Ty.shiftI, Ty.idxMentions, ms_shift_self]
   | iall t ih => intro c; simp only [Ty.shiftI, Ty.idxMentions, ih (c + 1)]
   | iex t ih => intro c; simp only [Ty.shiftI, Ty.idxMentions, ih (c + 1)]
+  | opq o => intro c; cases o <;> simp [Ty.shiftI, Ty.idxMentions, Opq.mapI, Opq.idx, Opq.idx2, ms_shift_self]
   | _ => intro c; simp_all [Ty.shiftI, Ty.idxMentions, ms_shift_self, mms_shift_self, pms_shift_self]
 
 theorem idxMentions_shiftI_succ : ∀ (t : Ty) (c k : Nat), c ≤ k →
@@ -7401,6 +7834,7 @@ theorem idxMentions_shiftI_succ : ∀ (t : Ty) (c k : Nat), c ≤ k →
   | tok r i => intro c k hk; rcases i with _ | ⟨_, _⟩ <;> simp [Ty.shiftI, Ty.idxMentions, ms_shift_succ c k hk]
   | iall t ih => intro c k hk; simp only [Ty.shiftI, Ty.idxMentions, ih (c + 1) (k + 1) (by omega)]
   | iex t ih => intro c k hk; simp only [Ty.shiftI, Ty.idxMentions, ih (c + 1) (k + 1) (by omega)]
+  | opq o => intro c k hk; cases o <;> simp [Ty.shiftI, Ty.idxMentions, Opq.mapI, Opq.idx, Opq.idx2, ms_shift_succ c k hk]
   | _ => intro c k hk; simp_all [Ty.shiftI, Ty.idxMentions, ms_shift_succ c k hk, mms_shift_succ c k hk,
       pms_shift_succ c k hk]
 
@@ -7578,6 +8012,10 @@ theorem lyt_shiftI_gap : ∀ (t : Ty) (e D : Nat), e ≤ D → (∀ k, e ≤ k �
         (fun k hk => pred_mentions_shift e k hk ψ) (pms_shift_self e ψ)
         (fun k hk => pms_shift_succ e k hk ψ) (fun k h1 h2 => (orF (hI k h1 h2)).2)
       simp only [Ty.shiftI, lyt, ih e D he (fun k h1 h2 => (orF (hI k h1 h2)).1), anyB_gap hg, ofMs_gap hg]
+  | opq o => intro e D he hI; cases o <;> simp only [Ty.shiftI, lyt, Opq.mapI] <;> first
+      | rw [idxC_shift_gap _ he (fun k h1 h2 => by simpa [Ty.idxMentions, Opq.idx, Opq.idx2] using hI k h1 h2)]
+      | rw [idxC_shift_gap _ he (fun k h1 h2 => by have hh := hI k h1 h2; simp [Ty.idxMentions, Opq.idx, Opq.idx2] at hh; exact hh.1),
+            idxC_shift_gap _ he (fun k h1 h2 => by have hh := hI k h1 h2; simp [Ty.idxMentions, Opq.idx, Opq.idx2] at hh; exact hh.2)]
   | _ => intros; rfl
 
 theorem lyt_shiftIN : ∀ (n : Nat) (t : Ty), lyt n (shiftIN n t) = lyt 0 t
@@ -7615,6 +8053,7 @@ theorem lyt_shiftI_id : ∀ (t : Ty) (e c : Nat), e ≤ c → (lyt e t).shiftI c
       cases st with
       | none => simp [lyt, Ty.shiftI, idxC, ofMs_shift _ h]
       | some p => obtain ⟨P, i⟩ := p; simp [lyt, Ty.shiftI, idxC, ofMs_shift _ h]
+  | opq o => intro e c h; cases o <;> simp [lyt, Ty.shiftI, Opq.mapI, idxC, ofMs_shift _ h]
   | _ => intro e c h; simp_all [lyt, Ty.shiftI, idxC, ofMs_shift _ h, Idx.shift]
 
 theorem shiftIN_lyt0 : ∀ (n : Nat) (t : Ty), shiftIN n (lyt 0 t) = lyt 0 t
@@ -7741,6 +8180,10 @@ theorem lyt_gap2 : ∀ (t : Ty) (e D : Nat), e ≤ D → (∀ k, e ≤ k → k <
       intro e D he hI
       have hg : ∀ k, e ≤ k → k < D → (fun k => ψ.mentions k) k = false := fun k h1 h2 => (orF (hI k h1 h2)).2
       simp only [lyt, ih e D he (fun k h1 h2 => (orF (hI k h1 h2)).1), anyB_gap2 he hg, ofMs_gap2 he hg]
+  | opq o => intro e D he hI; cases o <;> simp only [lyt, Opq.mapI] <;> first
+      | rw [idxC_gap2 _ he (fun k h1 h2 => by simpa [Ty.idxMentions, Opq.idx, Opq.idx2] using hI k h1 h2)]
+      | rw [idxC_gap2 _ he (fun k h1 h2 => by have hh := hI k h1 h2; simp [Ty.idxMentions, Opq.idx, Opq.idx2] at hh; exact hh.1),
+            idxC_gap2 _ he (fun k h1 h2 => by have hh := hI k h1 h2; simp [Ty.idxMentions, Opq.idx, Opq.idx2] at hh; exact hh.2)]
   | _ => intros; rfl
 
 theorem lyt_shiftIN_le {d n : Nat} (t : Ty) (h : d ≤ n) : lyt d (shiftIN n t) = lyt 0 t := by
@@ -8449,6 +8892,11 @@ theorem idxMentions_cl (ρ : Nat → Nat) (W : Nat → Ty) (hW : ∀ j m, (W j).
       by_cases h : j < c
       · simp [cl, h, Ty.idxMentions]
       · simp only [cl, h, ↓reduceIte, hW]; simp
+  | opq o => intro c d k; cases o <;> simp [cl, Ty.idxMentions, Opq.mapI, Opq.idx, Opq.idx2] <;> first
+      | exact clI_mentions ρ d k _
+      | (intro h; rcases h with h | h
+         · exact ⟨(clI_mentions ρ d k _ h).1, Or.inl (clI_mentions ρ d k _ h).2⟩
+         · exact ⟨(clI_mentions ρ d k _ h).1, Or.inr (clI_mentions ρ d k _ h).2⟩)
   | _ => intro c d k; simp [cl, Ty.idxMentions]
 
 /-- Type mentions of a closure. -/
@@ -8611,6 +9059,7 @@ theorem countI_cl (ρ : Nat → Nat) (W : Nat → Ty) (hWT : ∀ j m, (W j).tyMe
   | ptr μ t _ => intro c d k h; exact leaf _ c d k (by simp only [cl, Ty.countI] <;> rfl) (by simp only [Ty.countI] <;> rfl)
   | ptrOpt μ t _ => intro c d k h; exact leaf _ c d k (by simp only [cl, Ty.countI] <;> rfl) (by simp only [Ty.countI] <;> rfl)
   | loc μ t _ => intro c d k h; exact leaf _ c d k (by simp only [cl, Ty.countI] <;> rfl) (by simp only [Ty.countI] <;> rfl)
+  | opq o => intro c d k h; exact leaf _ c d k (by simp only [cl, Ty.countI] <;> rfl) (by simp only [Ty.countI] <;> rfl)
   | _ => intro c d k h; simp [cl, Ty.countI, Ty.idxMentions]
 
 /-! ### coupledOKIn of a type with bound type variables depends only on the bound part -/
@@ -8944,18 +9393,21 @@ theorem noOwnIn_agree : ∀ (s : Ty) (c : Nat) (ke1 ke2 : KEnv), tb c s = true �
       | own => rfl
       | pub => simp only [Ty.noOwnIn]; exact ih c ke1 ke2 h ha
       | rgn _ => rfl
+      | dev => simp only [Ty.noOwnIn]; exact ih c ke1 ke2 h ha
   | ptrOpt m t ih =>
       intro c ke1 ke2 h ha; simp only [tb] at h
       cases m with
       | own => rfl
       | pub => simp only [Ty.noOwnIn]; exact ih c ke1 ke2 h ha
       | rgn _ => rfl
+      | dev => simp only [Ty.noOwnIn]; exact ih c ke1 ke2 h ha
   | loc m t ih =>
       intro c ke1 ke2 h ha; simp only [tb] at h
       cases m with
       | own => rfl
       | pub => simp only [Ty.noOwnIn]; exact ih c ke1 ke2 h ha
       | rgn _ => rfl
+      | dev => simp only [Ty.noOwnIn]; exact ih c ke1 ke2 h ha
   | _ => intro c ke1 ke2 h ha; rfl
 
 theorem noOwnIn_closed {s : Ty} (h : tb 0 s = true) (ke1 ke2 : KEnv) :
@@ -9027,6 +9479,7 @@ theorem noOwn_cl (ρ : Nat → Nat) (W : Nat → Ty) (ke : KEnv)
       | own => simp [Ty.noOwnIn] at h
       | pub => simp only [Ty.noOwnIn] at h; simp only [cl, clM, Ty.noOwnIn]; exact ih keB d h ht
       | rgn _ => simp [cl, clM, Ty.noOwnIn]
+      | dev => simp only [Ty.noOwnIn] at h; simp only [cl, clM, Ty.noOwnIn]; exact ih keB d h ht
   | ptrOpt m t ih =>
       intro keB d h ht
       simp only [tb] at ht
@@ -9034,6 +9487,7 @@ theorem noOwn_cl (ρ : Nat → Nat) (W : Nat → Ty) (ke : KEnv)
       | own => simp [Ty.noOwnIn] at h
       | pub => simp only [Ty.noOwnIn] at h; simp only [cl, clM, Ty.noOwnIn]; exact ih keB d h ht
       | rgn _ => simp [cl, clM, Ty.noOwnIn]
+      | dev => simp only [Ty.noOwnIn] at h; simp only [cl, clM, Ty.noOwnIn]; exact ih keB d h ht
   | loc m t ih =>
       intro keB d h ht
       simp only [tb] at ht
@@ -9041,6 +9495,7 @@ theorem noOwn_cl (ρ : Nat → Nat) (W : Nat → Ty) (ke : KEnv)
       | own => simp [Ty.noOwnIn] at h
       | pub => simp only [Ty.noOwnIn] at h; simp only [cl, clM, Ty.noOwnIn]; exact ih keB d h ht
       | rgn _ => simp [cl, clM, Ty.noOwnIn]
+      | dev => simp only [Ty.noOwnIn] at h; simp only [cl, clM, Ty.noOwnIn]; exact ih keB d h ht
   | _ => intro keB d h ht; simp [cl, Ty.noOwnIn]
 
 /-- (B.3) **Closing keeps `noOwn`** at closed, `noOwn` witnesses of `noOwn`
@@ -9095,8 +9550,98 @@ def FInv (ρ : Nat → Nat) (η : TEnv) (σs : List Ty) (K : TEnv → List Word 
     cx.ke.length ≤ σs.length ∧ KindsOK cx.ke σs ∧ WitAF η ∧ WitSh cx.ke η ∧ WitC cx.ke η ∧ WitN cx.ke η ∧
     WitR cx.ke η
 
+/-- (Dev) **No cell, box or frontier at a reserved device label** (device labels are memory-free). -/
+structure DevFree (η : TEnv) : Prop where
+  box : ∀ l B, η.box l = some B → ¬ η.DevL l
+  sto : ∀ l, η.DevL l → η.sto l = none
+  ini : ∀ l, η.DevL l → η.ini l = 0
+  pfr : ∀ l, η.DevL l → η.pfr l = none
+
+/-- `DevFree` reads only `box` and the device range. -/
+theorem DevFree.transport {η η' : TEnv} (h : DevFree η) (hb : η'.box = η.box) (hlo : η'.devLo = η.devLo)
+    (hn : η'.nDev = η.nDev) (hs : η'.sto = η.sto := by first | rfl | assumption)
+    (hi : η'.ini = η.ini := by first | rfl | assumption) (hp : η'.pfr = η.pfr := by first | rfl | assumption) :
+    DevFree η' where
+  box l B hB hl := h.box l B (by rw [← hb]; exact hB) (by unfold TEnv.DevL at hl ⊢; rw [← hlo, ← hn]; exact hl)
+  sto l hl := by rw [hs]; exact h.sto l (by unfold TEnv.DevL at hl ⊢; rw [← hlo, ← hn]; exact hl)
+  ini l hl := by rw [hi]; exact h.ini l (by unfold TEnv.DevL at hl ⊢; rw [← hlo, ← hn]; exact hl)
+  pfr l hl := by rw [hp]; exact h.pfr l (by unfold TEnv.DevL at hl ⊢; rw [← hlo, ← hn]; exact hl)
+
+/-- (nDev = 0) `DevFree` is vacuous without devices. -/
+theorem DevFree.of_nDev {η : TEnv} (h : η.nDev = 0) : DevFree η where
+  box _ _ _ hl := TEnv.not_devL_of_nDev h _ hl
+  sto _ hl := absurd hl (TEnv.not_devL_of_nDev h _)
+  ini _ hl := absurd hl (TEnv.not_devL_of_nDev h _)
+  pfr _ hl := absurd hl (TEnv.not_devL_of_nDev h _)
+
+/-- (Dev) **Nothing new in the device range** from `η` to `η'`: the range is kept; no new box or cell
+there; at a cell-free device label the count and the frontier are kept (`Ext`'s device clauses). -/
+structure DevKeep (η η' : TEnv) : Prop where
+  lo : η'.devLo = η.devLo
+  n : η'.nDev = η.nDev
+  box : ∀ l B, η'.box l = some B → η.box l = none → ¬ η.DevL l
+  sto : ∀ l c, η'.sto l = some c → η.sto l = none → ¬ η.DevL l
+  iniPfr : ∀ l, η.DevL l → η.sto l = none → η'.ini l = η.ini l ∧ η'.pfr l = η.pfr l
+
+/-- (nDev = 0) `DevKeep` is the range equality alone without devices. -/
+theorem DevKeep.of_nDev {η η' : TEnv} (h0 : η.nDev = 0) (hlo : η'.devLo = η.devLo) (hn : η'.nDev = η.nDev) :
+    DevKeep η η' :=
+  ⟨hlo, hn, fun _ _ _ _ hl => TEnv.not_devL_of_nDev h0 _ hl, fun _ _ _ _ hl => TEnv.not_devL_of_nDev h0 _ hl,
+    fun _ hl => absurd hl (TEnv.not_devL_of_nDev h0 _)⟩
+
+theorem Ext.devKeep {η η' : TEnv} (h : Ext η η') : DevKeep η η' :=
+  ⟨h.devLo, h.nDev, h.boxDev, h.stoDev, h.iniPfrDev⟩
+
+/-- `DevKeep` between two views of the same environment (only `seen`/`tid`/frames differ). -/
+theorem DevKeep.of_eq {η η' : TEnv} (hs : η'.sto = η.sto) (hb : η'.box = η.box) (hi : η'.ini = η.ini)
+    (hp : η'.pfr = η.pfr) (hlo : η'.devLo = η.devLo) (hn : η'.nDev = η.nDev) : DevKeep η η' :=
+  ⟨hlo, hn, fun l B h h' => (by rw [hb, h'] at h; cases h), fun l c h h' => (by rw [hs, h'] at h; cases h),
+    fun l _ _ => ⟨by rw [hi], by rw [hp]⟩⟩
+
+theorem DevKeep.trans {η η' η'' : TEnv} (a : DevKeep η η') (b : DevKeep η' η'') : DevKeep η η'' where
+  lo := b.lo.trans a.lo
+  n := b.n.trans a.n
+  box l B h h0 := by
+    cases e : η'.box l with
+    | none => have := b.box l B h e; unfold TEnv.DevL at this ⊢; rw [a.lo, a.n] at this; exact this
+    | some B' => exact a.box l B' e h0
+  sto l c h h0 := by
+    cases e : η'.sto l with
+    | none => have := b.sto l c h e; unfold TEnv.DevL at this ⊢; rw [a.lo, a.n] at this; exact this
+    | some c' => exact a.sto l c' e h0
+  iniPfr l hl hs := by
+    have e : η'.sto l = none := by
+      cases e : η'.sto l with
+      | none => rfl
+      | some c => exact absurd hl (a.sto l c e hs)
+    have hl' : η'.DevL l := by unfold TEnv.DevL at hl ⊢; rw [a.lo, a.n]; exact hl
+    obtain ⟨i1, p1⟩ := a.iniPfr l hl hs
+    obtain ⟨i2, p2⟩ := b.iniPfr l hl' e
+    exact ⟨i2.trans i1, p2.trans p1⟩
+
+/-- (Dev) `DevFree` survives an extension. -/
+theorem DevFree.ext {η η' : TEnv} (h : DevFree η) (he : Ext η η') : DevFree η' where
+  box l B hB hl := by
+    have hl' : η.DevL l := by unfold TEnv.DevL at hl ⊢; rw [← he.devLo, ← he.nDev]; exact hl
+    cases e : η.box l with
+    | none => exact he.boxDev l B hB e hl'
+    | some B' => exact h.box l B' e hl'
+  sto l hl := by
+    have hl' : η.DevL l := by unfold TEnv.DevL at hl ⊢; rw [← he.devLo, ← he.nDev]; exact hl
+    cases e : η'.sto l with
+    | none => rfl
+    | some c => exact absurd hl' (he.stoDev l c e (h.sto l hl'))
+  ini l hl := by
+    have hl' : η.DevL l := by unfold TEnv.DevL at hl ⊢; rw [← he.devLo, ← he.nDev]; exact hl
+    rw [(he.iniPfrDev l hl' (h.sto l hl')).1]; exact h.ini l hl'
+  pfr l hl := by
+    have hl' : η.DevL l := by unfold TEnv.DevL at hl ⊢; rw [← he.devLo, ← he.nDev]; exact hl
+    rw [(he.iniPfrDev l hl' (h.sto l hl')).2]; exact h.pfr l hl'
+
 /-- A frame's type environment is about the running program and coherent. -/
-def EnvOK (p : Prog) (η : TEnv) : Prop := η.prog = p ∧ Coh η ∧ CohR η
+def EnvOK (p : Prog) (η : TEnv) : Prop := η.prog = p ∧ Coh η ∧ CohR η ∧ DevFree η
+
+theorem EnvOK.devFree {p : Prog} {η : TEnv} (h : EnvOK p η) : DevFree η := h.2.2.2
 
 theorem VarsOK_ext {η η' : TEnv} (hc : Coh η) (he : Ext η η') {ρ : Nat → Nat} {σs : List Ty}
     {vars : List (String × Ty × Bool)} {env : Env} (h : VarsOK ρ η σs vars env) : VarsOK ρ η' σs vars env := by
@@ -9259,6 +9804,7 @@ open CoreLang CoreTerm CoreTyping TermRun TermTv TermSound
 def mPub : Mode → Bool
   | .pub => true
   | .rgn _ => true -- c1
+  | .dev => true
   | _ => false
 
 /-- **Shallow pub-ness**: every reference at a value position is `pub` and every package kind
@@ -9702,6 +10248,8 @@ theorem wf_shiftI_inv : ∀ (t : Ty) (nt c ni : Nat), (t.shiftI c).wf nt (ni + 1
   | refine t ψ ih =>
       intro nt c ni h hc; simp only [Ty.shiftI, Ty.wf, Bool.and_eq_true] at h ⊢
       exact ⟨pred_inScope_shift ψ c ni h.1 hc, ih nt c ni h.2 hc⟩
+  | opq o => intro nt c ni h hc; cases o <;> simp [Ty.shiftI, Ty.wf, Opq.mapI, Opq.idx, Opq.idx2] at h ⊢ <;> first | exact idx_inScope_shift _ c ni h hc |
+      exact ⟨idx_inScope_shift _ c ni h.1 hc, idx_inScope_shift _ c ni h.2 hc⟩
   | _ => intros; rfl
 
 theorem wf_shiftIN_inv (t : Ty) (nt ni : Nat) : ∀ d, (shiftIN d t).wf nt (ni + d) = true → t.wf nt ni = true
@@ -10114,7 +10662,7 @@ theorem handOffR_ret (T : Ty) (cx : Cx) : (cx.handOffR T).ret = cx.ret := iteH_r
 
 theorem OpT_ret3 {p : Prog} {cx c' : Cx} {x : String} {op : Op} (h : OpT p cx x op c') :
     c'.ret = cx.ret ∨ c'.ret = cx.ret.shiftI 0 ∨ c'.ret = (cx.ret.shiftI 0).shiftI 0 := by
-  cases h <;> first
+  cases h <;> (try cases ‹Trusted.CheckT _ _ _ _ _ _ _ _ _ _›) <;> first
     | exact Or.inl rfl
     | (obtain rfl := bind_eq ‹_›
        dsimp only
@@ -10509,11 +11057,15 @@ theorem pushT_FInv {K : TEnv → List Word → Prop} {ρ : Nat → Nat} {η : TE
     rw [e] at hl
     let η'' := η.withSto η'.sto η'.ini η'.pfr η'.seen η'.box η'.rid η'.fp η'.rini
     have h2 : Ext η η'' := Ext_withSto hc (fun l c h => he.2.2.2.2.1 l c h) he.2.2.2.2.2.1 he.2.2.2.2.2.2.1
-      he.2.2.2.2.2.2.2.1 he.2.2.2.2.2.2.2.2.1 he.2.2.2.2.2.2.2.2.2.1 η'.fp η'.rini he.rini
+      he.2.2.2.2.2.2.2.1 he.2.2.2.2.2.2.2.2.1 he.2.2.2.2.2.2.2.2.2.1 η'.fp η'.rini he.rini (hBd := he.boxDev) (hSd := he.stoDev) (hIPd := he.iniPfrDev)
     have hC : CE η'' = CE η' := by
       have hp : η'.prog = η.prog := he.2.2.1
       have ht : η'.tid = η.tid := he.2.2.2.1
-      simp only [CE, η'', TEnv.withSto, hp, ht]
+      have hd : η'.devOf = η.devOf := he.devOf
+      have hd2 : η'.devLo = η.devLo := he.devLo
+      have hd3 : η'.nDev = η.nDev := he.nDev
+      have hd4 : η'.wal = η.wal := he.wal
+      simp only [CE, η'', TEnv.withSto, hp, ht, hd, hd2, hd3, hd4]
     have hv' : VR ρ (η''.consC s) (cx.ret.shiftT 0) (shp (close σs cx.ret)) ws :=
       (VR_coh (Coh_consC h2.1 hs) he.1 he.2.1.symm hC ρ _ _ ws).2 hv
     have h3 := hi.2.2.1 η'' h2 ws ((VR_shiftTU cx.ret 0 η'' (η''.relC s) s (η''.unsee.relC s) ρ _ ws).1 (VR_insR_rr.1 hv')) ⟨hl.1, rfl, hl.2.2.1, hl.2.2.2.1, rfl⟩
@@ -10721,6 +11273,10 @@ def subE (ρ₀ : Nat → Nat) (η : TEnv) (σs : List Ty) : TEnv where
   rid := η.rid
   fp := η.fp
   rini := η.rini
+  devOf := η.devOf
+  devLo := η.devLo
+  nDev := η.nDev
+  wal := η.wal
 
 theorem subE_unsee (ρ₀ : Nat → Nat) (η : TEnv) (σs : List Ty) :
     (subE ρ₀ η σs).unsee = subE ρ₀ η.unsee σs := rfl
@@ -11114,6 +11670,7 @@ theorem scan_nil_tg (ann : Op → Option Ty) : ∀ (H : List Nat) (e : Expr), (s
   | H, .ifnull _ e₁ _ e₂ => by simp only [scan, both, scan_nil_tg ann H e₁, scan_nil_tg ann H e₂, List.append_nil]
   | H, .parity _ _ e₁ e₂ => by simp only [scan, both, scan_nil_tg ann H e₁, scan_nil_tg ann H e₂, List.append_nil]
   | H, .ifeq _ _ e₁ e₂ => by simp only [scan, both, scan_nil_tg ann H e₁, scan_nil_tg ann H e₂, List.append_nil]
+  | H, .iflt _ _ _ e₁ e₂ => by simp only [scan, both, scan_nil_tg ann H e₁, scan_nil_tg ann H e₂, List.append_nil]
   | H, .cas _ _ _ _ _ _ e₁ e₂ => by simp only [scan, both, scan_nil_tg ann H e₁, scan_nil_tg ann H e₂, List.append_nil]
   | H, .casp _ _ _ _ _ _ _ _ e₁ e₂ => by simp only [scan, both, scan_nil_tg ann H e₁, scan_nil_tg ann H e₂, List.append_nil]
   | _, .ret _ => rfl
@@ -11134,8 +11691,7 @@ theorem mem_subsL {l m : List Nat} (h : l.Sublist m) : l ∈ subsL m := by
 def sitesOf : Expr → List (String × Nat)
   | .let_ _ op e => (match op with
       | .call f _ _ ts => [(f, ts.length)]
-      | .spawn f _ _ ts => [(f, ts.length)]
-      | .spawnI f _ _ _ ts => [(f, ts.length)]
+      | .tcall _ f _ _ _ ts => [(f, ts.length)]
       | _ => []) ++ sitesOf e
   | .split _ _ _ e => sitesOf e
   | .unpack _ _ _ e => sitesOf e
@@ -11146,6 +11702,7 @@ def sitesOf : Expr → List (String × Nat)
   | .ifnull _ e₁ _ e₂ => sitesOf e₁ ++ sitesOf e₂
   | .parity _ _ e₁ e₂ => sitesOf e₁ ++ sitesOf e₂
   | .ifeq _ _ e₁ e₂ => sitesOf e₁ ++ sitesOf e₂
+  | .iflt _ _ _ e₁ e₂ => sitesOf e₁ ++ sitesOf e₂
   | .cas _ _ _ _ _ _ e₁ e₂ => sitesOf e₁ ++ sitesOf e₂
   | .casp _ _ _ _ _ _ _ _ e₁ e₂ => sitesOf e₁ ++ sitesOf e₂
   | .ret _ => []
@@ -11186,6 +11743,11 @@ theorem scan_sites (ann : Op → Option Ty) (tg : List Ty) :
       · obtain ⟨n, h1, h2⟩ := scan_sites ann tg H e₁ c hc; exact ⟨n, List.mem_append_left _ h1, h2⟩
       · obtain ⟨n, h1, h2⟩ := scan_sites ann tg H e₂ c hc; exact ⟨n, List.mem_append_right _ h1, h2⟩
   | H, .ifeq _ _ e₁ e₂, c, hc => by
+      simp only [scan, both, List.mem_append] at hc
+      rcases hc with hc | hc
+      · obtain ⟨n, h1, h2⟩ := scan_sites ann tg H e₁ c hc; exact ⟨n, List.mem_append_left _ h1, h2⟩
+      · obtain ⟨n, h1, h2⟩ := scan_sites ann tg H e₂ c hc; exact ⟨n, List.mem_append_right _ h1, h2⟩
+  | H, .iflt _ _ _ e₁ e₂, c, hc => by
       simp only [scan, both, List.mem_append] at hc
       rcases hc with hc | hc
       · obtain ⟨n, h1, h2⟩ := scan_sites ann tg H e₁ c hc; exact ⟨n, List.mem_append_left _ h1, h2⟩
@@ -11266,7 +11828,7 @@ theorem progDy_of_checked {p : Prog} (h : checkProg p = .ok ()) :
     obtain ⟨u, hu, -⟩ := h
     exact hu
 
-/-- (CHECKED r3) **Bridge**: a program the checker accepts meets the two new headline premises
+/-- **Bridge**: a program the checker accepts meets the two new headline premises
 (old ⇒ new, a strict widening; strictness: `TermSound.typed_dy_not_checked`, Complete). -/
 theorem typed_dy_of_checked {p : Prog} (h : checkProg p = .ok ()) : CoreTyping.ProgT p ∧ DyClean p :=
   ⟨CoreTyping.checkProg_sound p h, progDy_of_checked h⟩
@@ -11350,7 +11912,7 @@ theorem VR_substTs (σs : List Ty) (η : TEnv) (ρ₀ : Nat → Nat) :
   | .ptr _ _, P, d, ρ, rt, ws, hρ => by
       simp only [substTs, VR, pre_sto, pre_tid, pre_pfr, pre_seen, subE_sto, subE_tid, subE_pfr, subE_seen, cl_subE σs η ρ₀ P d ρ hρ]
   | .ptrOpt _ _, P, d, ρ, rt, ws, hρ => by
-      simp only [substTs, VR, pre_sto, pre_tid, pre_pfr, pre_seen, subE_sto, subE_tid, subE_pfr, subE_seen, cl_subE σs η ρ₀ P d ρ hρ]
+      simp only [substTs, VR, pre_sto, pre_tid, pre_pfr, pre_seen, subE_sto, subE_tid, subE_pfr, subE_seen, cl_subE σs η ρ₀ P d ρ hρ, pre_ini, subE_ini]
   | .loc _ _, P, d, ρ, rt, ws, hρ => by
       simp only [substTs, VR, pre_sto, pre_tid, pre_pfr, pre_seen, pre_ini, pre_rini, subE_sto, subE_tid, subE_pfr, subE_seen, subE_ini, subE_rini, cl_subE σs η ρ₀ P d ρ hρ]
   | .share _, _, _, _, _, _, _ => by simp [substTs, VR]
@@ -11372,7 +11934,8 @@ theorem VR_substTs (σs : List Ty) (η : TEnv) (ρ₀ : Nat → Nat) :
         VR_substTs σs η ρ₀ b P (d + 1) (vcons v ρ) rt ws (fun k => by rw [← Nat.add_assoc, vcons_succ]; exact hρ k)
   | .intS _, _, _, _, _, _, _ => by simp [substTs, VR]
   | .int, _, _, _, _, _, _ => by simp [substTs, VR]
-  | .opq _, _, _, _, _, _, _ => by simp [substTs, VR]
+  | .opq o, P, _, _, _, ws, _ => by
+      simp only [substTs, VR]; exact OpqR_env ((pre_devOf η P).trans (pre_devOf (subE ρ₀ η σs) P).symm) ((pre_devLo η P).trans (pre_devLo (subE ρ₀ η σs) P).symm) ((pre_nDev η P).trans (pre_nDev (subE ρ₀ η σs) P).symm) o ws ((pre_wal η P).trans (pre_wal (subE ρ₀ η σs) P).symm)
   | .tid, _, _, _, _, _, _ => by simp only [substTs, VR, pre_sto, pre_tid, pre_pfr, pre_seen, subE_sto, subE_tid, subE_pfr, subE_seen]
   | .fix _ _, _, _, _, _, _, _ => by simp [substTs, VR]
   | .lanes _ _, _, _, _, _, _, _ => by simp [substTs, VR]
@@ -11461,6 +12024,16 @@ theorem pure_pres {K : TEnv → List Word → Prop} {p : Prog} {cx c' : Cx} {x :
     refine ⟨vcons (ev ρ j) ρ, bind_FInv hbd ⟨Sat_cons hp.1 ?_, hp.2⟩ ?_ (Lay_retype hti rfl hsa)⟩
     · rw [vcons_zero, ev_shift]
     · simp [VR, ev, vcons_zero, hwa]
+  case nameIP a ta hpa hio hbd =>
+    -- (nameI) ρ is extended with x := the runtime value of `a`; no fact is added.
+    obtain ⟨rt, ws, hea, hiv, hsa⟩ := peek_VR hi.2.1 hpa
+    obtain ⟨na, hn⟩ := VR_int hio hiv
+    obtain ⟨wa, rfl, hwa⟩ := map_singleton hn
+    simp only [evalOp, hea, ol, Option.map_some, Option.toList_some, List.mem_singleton,
+      Prod.mk.injEq] at hr
+    obtain ⟨-, rfl, rfl⟩ := hr
+    exact ⟨vcons na ρ, bind_FInv hbd (push_FInv x na hi) (by simp [VR, ev, vcons_zero, hwa])
+      (Lay_retype hio rfl hsa)⟩
   case rem a n ta o j v hta hio hj hjv hbd =>
     obtain ⟨tn, hpn, htn⟩ := hj
     obtain ⟨ra, wa, na, hea, hwa⟩ := atom_int hi.2.1 hta hio
@@ -11682,6 +12255,9 @@ theorem pure_progress {K : TEnv → List Word → Prop} {p : Prog} {cx c' : Cx} 
     obtain ⟨t, hpt, hti⟩ := hj
     obtain ⟨ra, wa, hea, -⟩ := atom_num hi.2.1 hpt hti
     simp [evalOp, hea, ol]
+  case nameIP a ta hpa hio hbd =>
+    obtain ⟨ra, wa, na, hea, -⟩ := atom_int hi.2.1 hpa hio
+    simp [evalOp, hea, ol]
   case rem a n ta o j v hta hio hj hjv hbd =>
     obtain ⟨tn, hpn, htn⟩ := hj
     obtain ⟨ra, wa, na, hea, hwa⟩ := atom_int hi.2.1 hta hio
@@ -11776,6 +12352,132 @@ theorem noCx_pres {K : TEnv → List Word → Prop} {cx c' : Cx} {i j : Idx} {ρ
       have hp := push_FInv "_nz" (ρ u - 1) hi
       refine ⟨vcons (ρ u - 1) ρ, Sat_cons hp.1 ?_, hp.2⟩
       simp only [ev, vcons_succ, vcons_zero]; omega
+
+/-! ### `iflt`: the branch contexts are sound -/
+
+theorem ltCx_ret (cx : Cx) (x : String) (v k : Nat) : (ltCx cx x v k).ret = (cx.ret.shiftI 0).shiftI 0 := rfl
+
+/-- (iflt) The `lt` context holds at `ρ' = n, d, ρ` when `ρ v = n + d + k`: the recorded fact is the
+bound, and nothing is assumed. -/
+theorem ltCx_FInv {K : TEnv → List Word → Prop} {ρ : Nat → Nat} {η : TEnv} {σs : List Ty} {cx : Cx} {env : Env}
+    (x : String) {v k : Nat} (n d : Nat) (hi : FInv ρ η σs K cx env) (hf : ρ v = n + d + k) :
+    FInv (vcons n (vcons d ρ)) η σs K (ltCx cx x v k) env := by
+  have hp := push_FInv x n (push_FInv (x ++ "_d") d hi)
+  exact ⟨Sat_cons hp.1 (by simp only [ev, vcons_succ, vcons_zero]; omega), hp.2⟩
+
+/-- The `ge` context holds at `ρ' = n, n - ev ρ j, ρ` when `ev ρ j ≤ n` (or at `n, ρ` when the bound has no
+normal form): the recorded fact `w := j + e` is the comparison's outcome. -/
+theorem geCxQ_FInv {K : TEnv → List Word → Prop} {ρ : Nat → Nat} {η : TEnv} {σs : List Ty} {cx : Cx} {env : Env}
+    (x : String) {j : Idx} (n : Nat) (hi : FInv ρ η σs K cx env) (hle : ev ρ j ≤ n) :
+    ∃ ρ', ρ' 0 = n ∧ FInv ρ' η σs K (geCx? cx x j) env := by
+  cases hn : cx.norm j with
+  | none => exact ⟨vcons n ρ, vcons_zero n ρ, by simp only [geCx?, hn]; exact push_FInv x n hi⟩
+  | some nj =>
+    refine ⟨vcons n (vcons (n - ev ρ j) ρ), vcons_zero _ _, ?_⟩
+    simp only [geCx?, hn]
+    have hp := push_FInv x n (push_FInv (x ++ "»e") (n - ev ρ j) hi)
+    have hs := norm_sound cx.facts ρ hi.1 (cx.facts.length + 1) j nj hn
+    exact ⟨Sat_cons hp.1 (by simp only [ev, ev_shift, ev_toIdx, vcons_succ, vcons_zero, hs]; omega), hp.2⟩
+
+theorem geCxQ_TvOK {cx : Cx} (x : String) (j : Idx) (htv : TvOK cx) :
+    TvOK (geCx? cx x j) ∧ skel (geCx? cx x j).ret = skel cx.ret := by
+  cases hn : cx.norm j with
+  | none => simp only [geCx?, hn]; exact ⟨push_TvOK x htv, by rw [push_ret, skel_shiftI]⟩
+  | some nj =>
+    simp only [geCx?, hn]
+    exact ⟨push_TvOK x (push_TvOK (x ++ "»e") htv),
+      show skel ((cx.ret.shiftI 0).shiftI 0) = skel cx.ret by rw [skel_shiftI, skel_shiftI]⟩
+
+/-- `iflt`'s operands at run time, and the comparison's arithmetic: under `lt` (`n < m`), with
+`m = ρ v + (1 - k)` and `k ≤ 1`, the size `ρ v` is `n + (m - 1 - n) + k`. -/
+theorem iflt_atoms {ρ : Nat → Nat} {η : TEnv} {σs : List Ty} {cx : Cx} {env : Env}
+    {a b : At} {ta : Ty} {o : Option Idx} {j : Idx} {v k : Nat}
+    (hv : VarsOK ρ η σs cx.vars env) (hpa : cx.peek a = .ok ta) (hio : intOf ta = some o) (hb : IntIdx cx b j)
+    (hk : k ≤ 1) (hj : EqI cx j (.add (.var v) (.lit (1 - k)))) (hs : Sat cx.facts ρ) :
+    ∃ ra wa rb wb n m, evalAt env a = some (ra, [wa]) ∧ evalAt env b = some (rb, [wb]) ∧
+      wa.val = .num n ∧ wb.val = .num m ∧ Lay σs ta ra [wa] ∧ (n < m → ρ v = n + (m - 1 - n) + k) := by
+  obtain ⟨ra, ws, hea, hiv, hsa⟩ := peek_VR hv hpa
+  obtain ⟨na, hn⟩ := VR_int hio hiv
+  obtain ⟨wa, rfl, hwa⟩ := map_singleton hn
+  obtain ⟨tb, hpb, htb⟩ := hb
+  obtain ⟨rb, wb, heb, hwb, -⟩ := atom_num hv hpb htb
+  have e := hj ρ hs; simp only [ev] at e
+  exact ⟨ra, wa, rb, wb, na, _, hea, heb, hwa, hwb, hsa, fun h => by omega⟩
+
+/-- `iflt_atoms`, also naming the bound's value: `m = ev ρ j`. -/
+theorem iflt_atomsJ {ρ : Nat → Nat} {η : TEnv} {σs : List Ty} {cx : Cx} {env : Env}
+    {a b : At} {ta : Ty} {o : Option Idx} {j : Idx} {v k : Nat}
+    (hv : VarsOK ρ η σs cx.vars env) (hpa : cx.peek a = .ok ta) (hio : intOf ta = some o) (hb : IntIdx cx b j)
+    (hk : k ≤ 1) (hj : EqI cx j (.add (.var v) (.lit (1 - k)))) (hs : Sat cx.facts ρ) :
+    ∃ ra wa rb wb n m, evalAt env a = some (ra, [wa]) ∧ evalAt env b = some (rb, [wb]) ∧
+      wa.val = .num n ∧ wb.val = .num m ∧ Lay σs ta ra [wa] ∧ (n < m → ρ v = n + (m - 1 - n) + k) ∧ m = ev ρ j := by
+  obtain ⟨ra, ws, hea, hiv, hsa⟩ := peek_VR hv hpa
+  obtain ⟨na, hn⟩ := VR_int hio hiv
+  obtain ⟨wa, rfl, hwa⟩ := map_singleton hn
+  obtain ⟨tb, hpb, htb⟩ := hb
+  obtain ⟨rb, wb, heb, hwb, -⟩ := atom_num hv hpb htb
+  have e := hj ρ hs; simp only [ev] at e
+  exact ⟨ra, wa, rb, wb, na, _, hea, heb, hwa, hwb, hsa, fun h => by omega, rfl⟩
+
+theorem iflt_cl {cx cl : Cx} {x : String} {v k : Nat} (h1 : (ltCx cx x v k).bind x (.intS (.var 0)) = .ok cl)
+    (htv : TvOK cx) : TvOK cl ∧ skel cl.ret = skel cx.ret :=
+  ⟨(bind_TvOK h1 (push_TvOK x (push_TvOK (x ++ "_d") htv)) (by simp [tb]) (by simp [mg])).1,
+    by rw [bind_ret h1, ltCx_ret, skel_shiftI, skel_shiftI]⟩
+
+theorem iflt_cg {cx cg : Cx} {x : String} {j : Idx} (h3 : (geCx? cx x j).bind x (.intS (.var 0)) = .ok cg)
+    (htv : TvOK cx) : TvOK cg ∧ skel cg.ret = skel cx.ret :=
+  ⟨(bind_TvOK h3 (geCxQ_TvOK x j htv).1 (by simp [tb]) (by simp [mg])).1, by rw [bind_ret h3]; exact (geCxQ_TvOK x j htv).2⟩
+
+/-- **`iflt`, both branches**: `x` is bound to `a`'s word at a fresh index (VR: the index is the
+value); `lt` also gets the bound fact. -/
+theorem iflt_pres {K : TEnv → List Word → Prop} {ρ : Nat → Nat} {η : TEnv} {σs : List Ty} {cx cl cg : Cx} {env : Env}
+    {a b : At} {x : String} {ta : Ty} {o : Option Idx} {j : Idx} {v k : Nat}
+    (hpa : cx.peek a = .ok ta) (hio : intOf ta = some o) (hb : IntIdx cx b j) (hk : k ≤ 1)
+    (hj : EqI cx j (.add (.var v) (.lit (1 - k))))
+    (h1 : (ltCx cx x v k).bind x (.intS (.var 0)) = .ok cl) (h3 : (geCx? cx x j).bind x (.intS (.var 0)) = .ok cg)
+    (hi : FInv ρ η σs K cx env) :
+    ∃ ra wa rb wb n m, evalAt env a = some (ra, [wa]) ∧ evalAt env b = some (rb, [wb]) ∧
+      wa.val = .num n ∧ wb.val = .num m ∧
+      (n < m → ∃ ρ', FInv ρ' η σs K cl ((x, ra, [wa]) :: env)) ∧
+      (¬ n < m → ∃ ρ', FInv ρ' η σs K cg ((x, ra, [wa]) :: env)) := by
+  obtain ⟨ra, wa, rb, wb, n, m, hea, heb, hwa, hwb, hsa, hf, hm⟩ := iflt_atomsJ hi.2.1 hpa hio hb hk hj hi.1
+  refine ⟨ra, wa, rb, wb, n, m, hea, heb, hwa, hwb, fun h => ⟨vcons n (vcons (m - 1 - n) ρ), ?_⟩, fun hn => ?_⟩
+  · exact bind_FInv h1 (ltCx_FInv x n (m - 1 - n) hi (hf h)) (by simp [VR, ev, vcons_zero, hwa])
+      (Lay_retype hio rfl hsa)
+  · obtain ⟨ρ', h0, hg⟩ := geCxQ_FInv x (j := j) n hi (by omega)
+    exact ⟨ρ', bind_FInv h3 hg (by simp [VR, ev, h0, hwa]) (Lay_retype hio rfl hsa)⟩
+
+/-- **P1 + P4, `iflt`** . -/
+theorem iflt_step {K : TEnv → List Word → Prop} {p : Prog} {cx : Cx} {a b : At} {x : String} {lt ge : Expr}
+    {ρ : Nat → Nat} {η : TEnv} {σs : List Ty} {env : Env} (hT : Typed p cx (.iflt a b x lt ge))
+    (hi : FInv ρ η σs K cx env) (htv : TvOK cx) :
+    ∃ ra wa rb wb n m, evalAt env a = some (ra, [wa]) ∧ evalAt env b = some (rb, [wb]) ∧
+      wa.val = .num n ∧ wb.val = .num m ∧
+      (n < m → ∃ ρ' c, Typed p c lt ∧ TvOK c ∧ skel c.ret = skel cx.ret ∧ FInv ρ' η σs K c ((x, ra, [wa]) :: env)) ∧
+      (¬ n < m → ∃ ρ' c, Typed p c ge ∧ TvOK c ∧ skel c.ret = skel cx.ret ∧ FInv ρ' η σs K c ((x, ra, [wa]) :: env)) := by
+  cases hT with
+  | iflt hpa hio hb hk hj h1 hl h3 hg =>
+      obtain ⟨ra, wa, rb, wb, n, m, hea, heb, hwa, hwb, hL, hG⟩ := iflt_pres hpa hio hb hk hj h1 h3 hi
+      have tl := iflt_cl h1 htv; have tg := iflt_cg h3 htv
+      refine ⟨ra, wa, rb, wb, n, m, hea, heb, hwa, hwb, fun h => ?_, fun hn => ?_⟩
+      · obtain ⟨ρ', hf⟩ := hL h; exact ⟨ρ', _, hl, tl.1, tl.2, hf⟩
+      · obtain ⟨ρ', hf⟩ := hG hn; exact ⟨ρ', _, hg, tg.1, tg.2, hf⟩
+
+/-- `iflt_step` at `TypedK`. -/
+theorem iflt_stepK {K : TEnv → List Word → Prop} {p : Prog} {cx : Cx} {a b : At} {x : String} {lt ge : Expr}
+    {ρ : Nat → Nat} {η : TEnv} {σs : List Ty} {env : Env} (hT : TypedK p η cx (.iflt a b x lt ge))
+    (hi : FInv ρ η σs K cx env) (htv : TvOK cx) :
+    ∃ ra wa rb wb n m, evalAt env a = some (ra, [wa]) ∧ evalAt env b = some (rb, [wb]) ∧
+      wa.val = .num n ∧ wb.val = .num m ∧
+      (n < m → ∃ ρ' c, TypedK p η c lt ∧ TvOK c ∧ skel c.ret = skel cx.ret ∧ FInv ρ' η σs K c ((x, ra, [wa]) :: env)) ∧
+      (¬ n < m → ∃ ρ' c, TypedK p η c ge ∧ TvOK c ∧ skel c.ret = skel cx.ret ∧ FInv ρ' η σs K c ((x, ra, [wa]) :: env)) := by
+  cases TermA4.CkW_inv_iflt hT.2 with
+  | iflt hpa hio hb hk hj h1 hl h3 hg =>
+      obtain ⟨ra, wa, rb, wb, n, m, hea, heb, hwa, hwb, hL, hG⟩ := iflt_pres hpa hio hb hk hj h1 h3 hi
+      have tl := iflt_cl h1 htv; have tg := iflt_cg h3 htv
+      refine ⟨ra, wa, rb, wb, n, m, hea, heb, hwa, hwb, fun h => ?_, fun hn => ?_⟩
+      · obtain ⟨ρ', hf⟩ := hL h; exact ⟨ρ', _, hl.tk, tl.1, tl.2, hf⟩
+      · obtain ⟨ρ', hf⟩ := hG hn; exact ⟨ρ', _, hg.tk, tg.1, tg.2, hf⟩
 
 /-- **P1 + P4, `ifeq`.**  Both operands are one `num` word (so the machine steps),
 and whichever branch it takes is well typed in a context the run witnesses. -/
@@ -12161,6 +12863,258 @@ theorem skel_eq_ptrOpt {rt : Ty} {μ : Mode} {u : Ty} (h : skel rt = .ptrOpt μ 
   | refine t ψ => rcases rf_cases (skel t) with e | ⟨u, e⟩ <;> simp [skel, e] at h
   | _ => simp [skel] at h
 
+/-- (Dev arrays, class B) **The non-null `Ptr? dev (Array n τ)` value as the initialised whole-buffer
+device locative** `ifnull` binds (`ifnullTy .dev (.array n τ)`): the cell is the array itself (`Fd` to a
+non-`μ` is the identity, and `accs` of an array is `none`, so `VR`'s `.dev` array disjunct holds), the
+locative targets the whole buffer at offset 0 (`AtOff.here`, `IniAt`'s first disjunct), and the `ini n`
+refinement reads `N = ev ρ n ≤ ini` (the disjunct's count). -/
+theorem VR_devArrLoc_of_ptrOpt {ρ : Nat → Nat} {η : TEnv} {n : Idx} {τ : Ty} {S S' : Shp} {ws : List Word}
+    {ad : WeakMem.Address} (h : VR ρ η (.ptrOpt .dev (.array n τ)) S ws) (hw : ws.map (·.val) = [.loc ad 0]) :
+    VR ρ η (.refine (.loc .dev (.array n τ)) (.ini n)) S' ws := by
+  simp only [VR] at h
+  rcases h with hn | ⟨a', c, hw', ho, hs, hFd, hm, hacc⟩
+  · rw [hw] at hn; simp at hn
+  have key : ∀ {T V : Ty}, Fd T V → V = .array (.lit (ev ρ n)) (cl ρ η.wit 0 0 τ) → T = V := by
+    intro T V hF
+    induction hF with
+    | refl => intro _; rfl
+    | fold _ _ _ _ _ => intro hV; simp [cl] at hV
+  have hcl : cl ρ η.wit 0 0 (.array n τ) = .array (.lit (ev ρ n)) (cl ρ η.wit 0 0 τ) := by
+    simp only [cl, clI_zero]
+  have hct : c.ty = .array (.lit (ev ρ n)) (cl ρ η.wit 0 0 τ) := (key hFd hcl).trans hcl
+  rcases hacc with hacc | ⟨-, N, e, hT, he, hN⟩
+  · rw [hct] at hacc; simp [accs] at hacc
+  have hNe : N = ev ρ n := by
+    have h2 := hT
+    rw [hct] at h2
+    simp only [Ty.array.injEq, Idx.lit.injEq] at h2
+    exact h2.1.symm
+  have hsel : η.selIni (.loc .dev (.array n τ)) = η.ini := by
+    simp [TEnv.selIni, TEnv.ownTop, Ty.ownHead]
+  simp only [VR]
+  refine ⟨Or.inr ⟨a', c, c.ty, hw', hs, by rw [ho]; exact .here (.inr ⟨N, e, hT, he⟩), hFd, hm,
+    fun _ _ _ => Or.inl ⟨rfl, ho.symm⟩⟩, ?_⟩
+  intro a'' h''
+  rw [hw'] at h''
+  simp only [List.cons.injEq, WeakMem.Val.loc.injEq, and_true] at h''
+  rw [hsel, ← h'', ← hNe]
+  exact hN
+
+/-- (Dev arrays, class B) `VR_devArrLoc_of_ptrOpt` with resources: the same holding (`ownW .dev ws`). -/
+theorem VRR_devArrLoc_of_ptrOpt {ρ : Nat → Nat} {η : TEnv} {n : Idx} {τ : Ty} {S S' : Shp} {ws : List Word}
+    {R : Res} {ad : WeakMem.Address} (h : VRR ρ η (.ptrOpt .dev (.array n τ)) S ws R)
+    (hw : ws.map (·.val) = [.loc ad 0]) :
+    VRR ρ η (.refine (.loc .dev (.array n τ)) (.ini n)) S' ws R := by
+  simp only [VRR] at h
+  obtain ⟨hv, hR⟩ := h
+  have h' := VR_devArrLoc_of_ptrOpt (S := S) (S' := S') (by simp only [VR]; exact hv) hw
+  simp only [VR] at h'
+  simp only [VRR]
+  exact ⟨⟨h'.1, hR⟩, h'.2⟩
+
+/-! ### (Dev arrays, class B) `ifnull` helpers (CLASS_B_r0, w13-1)
+
+The plain rule's non-null branch must refute `VR`'s `.dev` array disjunct (R4b A).  It does so by
+`Fd` into an array-free closed type: the copies `*_snd` of TermStep's `arrFree_shiftT`/`arrFree_shiftI`/
+`arrFree_substT`/`Fd_arrFree` (TermStep comes after this file), with `accs_cl_unfold`'s route for the
+unfolding (`cl_substTs`, `substT_eq`). -/
+
+theorem arrFree_shiftT_snd : ∀ (t : Ty) (c : Nat), (t.shiftT c).arrFree = t.arrFree := by
+  intro t; induction t with
+  | tvar k => intro c; by_cases h : k ≥ c <;> simp [Ty.shiftT, h, Ty.arrFree]
+  | _ => intro c; simp_all [Ty.shiftT, Ty.arrFree]
+
+theorem arrFree_shiftI_snd : ∀ (t : Ty) (c : Nat), (t.shiftI c).arrFree = t.arrFree := by
+  intro t; induction t with
+  | _ => intro c; simp_all [Ty.shiftI, Ty.arrFree]
+
+theorem arrFree_substT_snd : ∀ (t : Ty) (j : Nat) (σ : Ty), t.arrFree = true → σ.arrFree = true →
+    (Ty.substT j σ t).arrFree = true := by
+  intro t; induction t with
+  | tvar k =>
+      intro j σ _ hσ
+      by_cases h1 : k = j
+      · simp [Ty.substT, h1, hσ]
+      · by_cases h2 : k > j <;> simp [Ty.substT, h1, h2, Ty.arrFree]
+  | _ => intro j σ h hσ; simp_all [Ty.substT, Ty.arrFree, arrFree_shiftT_snd, arrFree_shiftI_snd]
+
+/-- Closing at `W'` (variable `e` is `W' 0`, the rest `W`) keeps a type array-free (`accs_cl_succ`'s shape). -/
+theorem arrFree_cl_succ_snd {ρ : Nat → Nat} {W W' : Nat → Ty} (hW : ∀ k, W' (k + 1) = W k)
+    (h0 : (W' 0).arrFree = true) :
+    ∀ (s : Ty) (e f : Nat), (cl ρ W (e + 1) f s).arrFree = true → (cl ρ W' e f s).arrFree = true := by
+  intro s
+  induction s with
+  | tvar k =>
+      intro e f h
+      by_cases h1 : k < e
+      · have h2 : k < e + 1 := by omega
+        simpa [cl, h1, h2] using h
+      · by_cases h2 : k = e
+        · subst h2; simpa [cl] using h0
+        · have h3 : ¬ k < e + 1 := by omega
+          have h4 : k - e = (k - (e + 1)) + 1 := by omega
+          simp only [cl, h1, h3, ite_false] at h ⊢
+          rw [h4, hW]; exact h
+  | prod a b iha ihb =>
+      intro e f h; simp only [cl, Ty.arrFree, Bool.and_eq_true] at h ⊢; exact ⟨iha e f h.1, ihb e f h.2⟩
+  | sum a b iha ihb =>
+      intro e f h; simp only [cl, Ty.arrFree, Bool.and_eq_true] at h ⊢; exact ⟨iha e f h.1, ihb e f h.2⟩
+  | mu t ih => intro e f h; simp only [cl, Ty.arrFree] at h ⊢; exact ih (e + 1) f h
+  | tex κ t ih => intro e f h; simp only [cl, Ty.arrFree] at h ⊢; exact ih (e + 1) f h
+  | iall t ih => intro e f h; simp only [cl, Ty.arrFree] at h ⊢; exact ih e (f + 1) h
+  | iex t ih => intro e f h; simp only [cl, Ty.arrFree] at h ⊢; exact ih e (f + 1) h
+  | refine t ψ ih => intro e f h; simp only [cl, Ty.arrFree] at h ⊢; exact ih e f h
+  | array i t _ => intro e f h; simp [cl, Ty.arrFree] at h
+  | tok r i => intro e f _; rcases i with _ | ⟨_, _⟩ <;> simp [cl, Ty.arrFree]
+  | _ => intro e f _; simp [cl, Ty.arrFree]
+
+/-- (T3c-5h) Folding into an array-free type starts from one (TermStep `Fd_arrFree`). -/
+theorem Fd_arrFree_snd {T V : Ty} (h : Fd T V) (hV : V.arrFree = true) : T.arrFree = true := by
+  induction h with
+  | refl => exact hV
+  | @fold ρ W s _ _ _ _ _ ih =>
+      apply ih
+      have e1 : unfold1 (.mu s) = substTs [.mu s] 0 0 s := substT_eq (.mu s) s 0 0
+      have e2 := cl_substTs [.mu s] 0 0 (ρ := ρ) (W₀ := W)
+        (W₁ := fun k => if k = 0 then cl ρ W 0 0 (.mu s) else W (k - 1))
+        (fun k hk => absurd hk (Nat.not_lt_zero _))
+        (fun j σ hj => by
+          cases j with
+          | zero => simp at hj; subst hj; simp
+          | succ j => simp at hj)
+        (fun k => by simp) s 0 0
+      simp only [Nat.add_zero] at e2
+      rw [e1, e2]
+      have hV1 := hV
+      simp only [cl, Ty.arrFree] at hV1
+      exact arrFree_cl_succ_snd (W' := fun k => if k = 0 then cl ρ W 0 0 (.mu s) else W (k - 1))
+        (fun k => by simp) (by simpa using hV) s 0 0 hV1
+
+/-- A device array cell is no fold of an array-free closed type. -/
+theorem ptrOpt_devArr_absurd {ρ : Nat → Nat} {W : Nat → Ty} {u T e : Ty} {N : Nat}
+    (hF : Fd T (cl ρ W 0 0 u)) (hT : T = .array (.lit N) e) (hAF : (cl ρ W 0 0 u).arrFree = true) : False := by
+  have h := Fd_arrFree_snd hF hAF
+  rw [hT] at h
+  simp [Ty.arrFree] at h
+
+/-- (Dev arrays, class B) **The plain `ifnull` rule's dev target closes array-free.**  The rule's premise:
+a device target is array-free, and witnesses are (`WitAF`), so its closure is. -/
+theorem ifnull_devAF {ρ : Nat → Nat} {η : TEnv} {μ : Mode} {u : Ty} (hW : WitAF η)
+    (hdv : μ = .dev → u.arrFree = true) : μ = .dev → (cl ρ η.wit 0 0 u).arrFree = true :=
+  fun h => arrFree_cl hW.af u 0 0 (hdv h)
+
+/-- The plain rule's cell has an access list: `VR`'s `.dev` array disjunct is refuted. -/
+theorem ifnull_acc {ρ : Nat → Nat} {η : TEnv} {μ : Mode} {u T : Ty} {l : WeakMem.AllocLabel}
+    (hW : WitAF η) (hnd : μ = .dev → u.arrFree = true) (hF : Fd T (cl ρ η.wit 0 0 u))
+    (hacc : accs T ≠ none ∨ (μ = .dev ∧ ∃ N e, T = .array (.lit N) e ∧ accs e ≠ none ∧ N ≤ η.ini l)) :
+    accs T ≠ none := by
+  rcases hacc with h | ⟨hd, N, e, hT, -, -⟩
+  · exact h
+  · exact (ptrOpt_devArr_absurd hF hT (ifnull_devAF hW hnd hd)).elim
+
+/-- A static type whose closure has an array skeleton is an array (type arguments have layouts, `KindsL`). -/
+theorem close_arr_head {σs : List Ty} (hK : KindsL σs) {u : Ty} {i : Idx} {t : Ty}
+    (h : etok (skel (substTs σs 0 0 u)) = .array i t) : ∃ n τ, u = .array n τ := by
+  cases u with
+  | array n τ => exact ⟨n, τ, rfl⟩
+  | tvar k =>
+      exfalso
+      simp only [substTs, Nat.not_lt_zero, ↓reduceIte, Nat.sub_zero] at h
+      split at h
+      · rename_i σ hσ
+        have hσa := hK σ (List.mem_of_getElem? hσ)
+        simp only [shiftIN, shiftTN] at h
+        cases σ with
+        | array _ _ => simp [accs] at hσa
+        | refine t0 ψ => rcases rf_cases (skel t0) with e | ⟨v, e⟩ <;> simp [skel, etok, e] at h
+        | _ => simp [skel, etok] at h
+      · simp [skel, etok] at h
+  | refine t0 ψ =>
+      rcases rf_cases (skel (substTs σs 0 0 t0)) with e | ⟨v, e⟩ <;> simp [substTs, skel, etok, e] at h
+  | _ => simp [substTs, skel, etok] at h
+
+theorem eskel_eq_arrayS {rt : Ty} {i : Idx} {t : Ty} (h : etok (skel rt) = .array i t) :
+    ∃ n' τ', rt = .array n' τ' ∧ etok (skel τ') = t := by
+  cases rt with
+  | array n' τ' => simp only [skel, etok, Ty.array.injEq] at h; exact ⟨n', τ', rfl, h.2⟩
+  | refine t0 ψ => rcases rf_cases (skel t0) with e | ⟨v, e⟩ <;> simp [skel, etok, e] at h
+  | _ => simp [skel, etok] at h
+
+/-- The plain rule: the runtime `Ptr?` is no device array either (its skeleton is the static one's). -/
+theorem ifnull_rt_nd {σs : List Ty} {μ μ' : Mode} {u u' : Ty} (hK : KindsL σs)
+    (hnd : μ = .dev → u.arrFree = true) (hμ : skelM μ' = skelM μ)
+    (hsu : etok (skel u') = etok (skel (substTs σs 0 0 u))) : ¬ (μ' = .dev ∧ ∃ n τ, u' = .array n τ) := by
+  rintro ⟨rfl, n', τ', rfl⟩
+  have hd : μ = .dev := by cases μ <;> simp [skelM] at hμ ⊢
+  simp only [skel, etok] at hsu
+  obtain ⟨n'', τ'', hu⟩ := close_arr_head hK hsu.symm
+  first
+  | exact absurd (hnd hd) (by rw [hu]; simp [Ty.arrFree])
+  | (subst hu; simp [Ty.arrFree] at hnd; exact absurd hd hnd)
+
+/-- The device-array rule: the runtime `Ptr?` is a device array too. -/
+theorem ifnull_rt_devArr {σs : List Ty} {μ' : Mode} {u' : Ty} {n : Idx} {τ : Ty}
+    (hμ : skelM μ' = skelM .dev) (hsu : etok (skel u') = etok (skel (substTs σs 0 0 (.array n τ)))) :
+    μ' = .dev ∧ ∃ n' τ', u' = .array n' τ' ∧ etok (skel τ') = etok (skel (substTs σs 0 0 τ)) := by
+  refine ⟨by cases μ' <;> simp [skelM] at hμ ⊢, ?_⟩
+  simp only [substTs, skel, etok] at hsu
+  exact eskel_eq_arrayS hsu
+
+/-- The device-array rule's binding is laid out as its static type. -/
+theorem Lay_devArrLoc {σs : List Ty} {n n' : Idx} {τ τ' : Ty} {w : Word} {ad : WeakMem.Address}
+    (hl : Lay σs (.ptrOpt .dev (.array n τ)) (.ptrOpt .dev (.array n' τ')) [w])
+    (hτ : etok (skel τ') = etok (skel (substTs σs 0 0 τ))) (hw : w.val = .loc ad 0) :
+    Lay σs (.refine (.loc .dev (.array n τ)) (.ini n)) (.refine (.loc .dev (.array n' τ')) (.ini n')) [w] := by
+  refine ⟨fun us h => by simp [accs] at h; subst h; rfl, ?_, by simp [wc, accs], ?_, ?_⟩
+  · simp [close, substTs, skel, rf, etok, skelM, hτ]
+  · simp only [Valid]; exact Or.inr ⟨ad, by simp [hw]⟩
+  · have hy := hl.2.2.2.2
+    simp only [close, substTs, lyt, etok, Ty.ptrOpt.injEq] at hy
+    simp only [close, substTs, lyt, etok, anyB, List.range_zero, List.any_nil, Bool.false_eq_true,
+      ↓reduceIte, hy]
+
+theorem ifnullDevArr_TvOK {cx c₁ c₂ : Cx} {a : At} {y : String} {n : Idx} {τ : Ty}
+    (hu : cx.use a = .ok (.ptrOpt .dev (.array n τ), c₁))
+    (hb : c₁.bind y (.refine (.loc .dev (.array n τ)) (.ini n)) = .ok c₂) (hv : TvOK cx) :
+    TvOK c₁ ∧ TvOK c₂ := by
+  obtain ⟨h1, ht, hk⟩ := use_TvOK hu hv
+  exact ⟨h1, (bind_TvOK hb h1 (by rw [hk]; simpa [tb] using ht) (by simpa [mg] using use_mg hu hv)).1⟩
+
+open TermA4 TermScope in
+/-- `TermA4.CkW_ifnull`'s sibling at the device-array rule (checkW's `.dev, .array` arm). -/
+theorem CkW_ifnullDevArr {p : Prog} {ω : Nat → Ty} {cx c₁ c₂ : Cx} {a : At} {y : String} {e₁ e₂ : Expr}
+    {n : Idx} {τ : Ty} (h : CkW p ω cx (.ifnull a e₁ y e₂)) (hu : cx.use a = .ok (.ptrOpt .dev (.array n τ), c₁))
+    (hb : c₁.bind y (.refine (.loc .dev (.array n τ)) (.ini n)) = .ok c₂) : CkW p ω c₁ e₁ ∧ CkW p ω c₂ e₂ := by
+  obtain ⟨hW, hV, hA⟩ := h
+  obtain ⟨ht, hV1⟩ := VarsW_use hV hu
+  have hp : wrapOK (.refine (.loc .dev (.array n τ)) (.ini n)) = true := by
+    simpa [wrapOK, wrapOKE, rcarE] using ht
+  obtain ⟨k1, o1⟩ := ko_use hu; obtain ⟨k2, o2⟩ := ko_bind hb
+  simp only [checkW, bind_ok_iff] at hW
+  obtain ⟨⟨t, c₁'⟩, hu', hW⟩ := hW
+  rw [hu] at hu'; simp only [Except.ok.injEq, Prod.mk.injEq] at hu'
+  obtain ⟨rfl, rfl⟩ := hu'
+  simp only [bind_ok_iff] at hW
+  obtain ⟨_, hW1, c₂', hb', hW2⟩ := hW
+  rw [hb] at hb'; cases hb'
+  exact ⟨⟨hW1, hV1, WitA_of_eq k1 o1 hA⟩, ⟨hW2, VarsW_bind hV1 hp hb, WitA_of_eq (k2.trans k1) (o2.trans o1) hA⟩⟩
+
+/-- (Dev arrays) The type `tstep`'s `ifnull` binds on the non-null branch (TermRun `.ifnull`):
+a device array is the whole buffer as an initialised device locative, anything else a `Ptr`. -/
+def ifnullTy : Mode → Ty → Ty
+  | .dev, .array n τ => .refine (.loc .dev (.array n τ)) (.ini n)
+  | μ, u => .ptr μ u
+
+theorem ifnullTy_devArr (n : Idx) (τ : Ty) :
+    ifnullTy .dev (.array n τ) = .refine (.loc .dev (.array n τ)) (.ini n) := rfl
+
+theorem ifnullTy_ptr {μ : Mode} {u : Ty} (h : ¬ (μ = .dev ∧ ∃ n τ, u = .array n τ)) :
+    ifnullTy μ u = .ptr μ u := by
+  unfold ifnullTy
+  split
+  · exact absurd ⟨rfl, _, _, rfl⟩ h
+  · rfl
+
 /-- **P1 + P4, `ifnull`.**  The operand is one word at a runtime `Ptr?`: null,
 or a pointer, which the second branch holds at runtime `Ptr`. -/
 theorem ifnull_step {K : TEnv → List Word → Prop} {p : Prog} {cx : Cx} {a : At} {y : String} {e₁ e₂ : Expr} {ρ : Nat → Nat}
@@ -12168,25 +13122,43 @@ theorem ifnull_step {K : TEnv → List Word → Prop} {p : Prog} {cx : Cx} {a : 
     (htv : TvOK cx) :
     ∃ μ u w, evalAt env a = some (.ptrOpt μ u, [w]) ∧
       ((w.val = .null ∧ ∃ c, Typed p c e₁ ∧ TvOK c ∧ skel c.ret = skel cx.ret ∧ FInv ρ η σs K c env) ∨
-       (∃ ad, w.val = .loc ad 0 ∧ ∃ c, Typed p c e₂ ∧ TvOK c ∧ skel c.ret = skel cx.ret ∧ FInv ρ η σs K c ((y, .ptr μ u, [w]) :: env))) := by
+       (∃ ad, w.val = .loc ad 0 ∧ ∃ c, Typed p c e₂ ∧ TvOK c ∧ skel c.ret = skel cx.ret ∧ FInv ρ η σs K c ((y, ifnullTy μ u, [w]) :: env))) := by
   cases hT with
-  | ifnull hu he1 hb he2 =>
+  | ifnull hu hnd he1 hb he2 =>
       obtain ⟨hi1, rt, ws, hea, hv, hl⟩ := use_FInv hu hi
       have hs := hl.2.1
       simp only [close, substTs, skel, etok] at hs
       obtain ⟨μ', u', rfl, hμ, hsu⟩ := eskel_eq_ptrOpt hs
       simp only [VR] at hv
-      rcases hv with hn | ⟨ad, cc, hp, hrest⟩
+      rcases hv with hn | ⟨ad, cc, hp, ho, hsto, hFd, hm, hacc⟩
       · obtain ⟨w, rfl, hw⟩ := map_singleton hn
         exact ⟨μ', u', w, hea, Or.inl ⟨hw, _, he1, (ifnull_TvOK hu hb htv).1, by rw [use_ret hu], hi1⟩⟩
       · obtain ⟨w, rfl, hw⟩ := map_singleton hp
-        refine ⟨μ', u', w, hea, Or.inr ⟨ad, hw, _, he2, (ifnull_TvOK hu hb htv).2, by rw [bind_ret hb, use_ret hu], bind_FInv hb hi1 ⟨ad, cc, by simp [hw], hrest⟩ ?_⟩⟩
+        have hacc' := ifnull_acc hi.2.2.2.2.2.2.1 hnd hFd hacc
+        refine ⟨μ', u', w, hea, Or.inr ⟨ad, hw, _, he2, (ifnull_TvOK hu hb htv).2, by rw [bind_ret hb, use_ret hu], ?_⟩⟩
+        rw [ifnullTy_ptr (ifnull_rt_nd hi.2.2.2.2.2.1.2.2 hnd hμ hsu)]
+        refine bind_FInv hb hi1 ⟨ad, cc, by simp [hw], ho, hsto, hFd, hm, hacc'⟩ ?_
         refine ⟨fun us h => by simp [accs] at h; subst h; rfl, ?_, by simp [wc, accs], ⟨ad, by simp [hw]⟩, ?_⟩
         · show Ty.ptr (skelM μ') (etok (skel u')) = Ty.ptr _ _
           rw [hμ, hsu]
         · have hy := hl.2.2.2.2
           simp only [close, substTs, lyt, etok, Ty.ptrOpt.injEq] at hy
           simp only [close, substTs, lyt, etok, hy]
+  | ifnullDevArr hu he1 hb he2 =>
+      obtain ⟨hi1, rt, ws, hea, hv, hl⟩ := use_FInv hu hi
+      have hs := hl.2.1
+      simp only [close, substTs, skel, etok] at hs
+      obtain ⟨μ', u', rfl, hμ, hsu⟩ := eskel_eq_ptrOpt hs
+      obtain ⟨rfl, n', τ', rfl, hτ⟩ := ifnull_rt_devArr (n := .lit 0) hμ hsu
+      have hv0 := hv
+      simp only [VR] at hv
+      rcases hv with hn | ⟨ad, cc, hp, -⟩
+      · obtain ⟨w, rfl, hw⟩ := map_singleton hn
+        exact ⟨.dev, .array n' τ', w, hea, Or.inl ⟨hw, _, he1, (ifnullDevArr_TvOK hu hb htv).1, by rw [use_ret hu], hi1⟩⟩
+      · obtain ⟨w, rfl, hw⟩ := map_singleton hp
+        refine ⟨.dev, .array n' τ', w, hea, Or.inr ⟨ad, hw, _, he2, (ifnullDevArr_TvOK hu hb htv).2, by rw [bind_ret hb, use_ret hu], ?_⟩⟩
+        rw [ifnullTy_devArr]
+        exact bind_FInv hb hi1 (VR_devArrLoc_of_ptrOpt hv0 hp) (Lay_devArrLoc hl hτ hw)
 
 /-- (RgnCpl) `ifnull_step` at `TypedK`: the continuation is the checker's too (as `ifnull_stepR`). -/
 theorem ifnull_stepK {K : TEnv → List Word → Prop} {p : Prog} {cx : Cx} {a : At} {y : String} {e₁ e₂ : Expr} {ρ : Nat → Nat}
@@ -12194,25 +13166,43 @@ theorem ifnull_stepK {K : TEnv → List Word → Prop} {p : Prog} {cx : Cx} {a :
     (htv : TvOK cx) :
     ∃ μ u w, evalAt env a = some (.ptrOpt μ u, [w]) ∧
       ((w.val = .null ∧ ∃ c, TypedK p η c e₁ ∧ TvOK c ∧ skel c.ret = skel cx.ret ∧ FInv ρ η σs K c env) ∨
-       (∃ ad, w.val = .loc ad 0 ∧ ∃ c, TypedK p η c e₂ ∧ TvOK c ∧ skel c.ret = skel cx.ret ∧ FInv ρ η σs K c ((y, .ptr μ u, [w]) :: env))) := by
+       (∃ ad, w.val = .loc ad 0 ∧ ∃ c, TypedK p η c e₂ ∧ TvOK c ∧ skel c.ret = skel cx.ret ∧ FInv ρ η σs K c ((y, ifnullTy μ u, [w]) :: env))) := by
   cases hT.1 with
-  | ifnull hu he1 hb he2 =>
+  | ifnull hu hnd he1 hb he2 =>
       obtain ⟨hi1, rt, ws, hea, hv, hl⟩ := use_FInv hu hi
       have hs := hl.2.1
       simp only [close, substTs, skel, etok] at hs
       obtain ⟨μ', u', rfl, hμ, hsu⟩ := eskel_eq_ptrOpt hs
       simp only [VR] at hv
-      rcases hv with hn | ⟨ad, cc, hp, hrest⟩
+      rcases hv with hn | ⟨ad, cc, hp, ho, hsto, hFd, hm, hacc⟩
       · obtain ⟨w, rfl, hw⟩ := map_singleton hn
-        exact ⟨μ', u', w, hea, Or.inl ⟨hw, _, ⟨he1, (TermA4.CkW_ifnull hT.2 hu hb).1⟩, (ifnull_TvOK hu hb htv).1, by rw [use_ret hu], hi1⟩⟩
+        exact ⟨μ', u', w, hea, Or.inl ⟨hw, _, ⟨he1, (TermA4.CkW_ifnull hT.2 hu hnd hb).1⟩, (ifnull_TvOK hu hb htv).1, by rw [use_ret hu], hi1⟩⟩
       · obtain ⟨w, rfl, hw⟩ := map_singleton hp
-        refine ⟨μ', u', w, hea, Or.inr ⟨ad, hw, _, ⟨he2, (TermA4.CkW_ifnull hT.2 hu hb).2⟩, (ifnull_TvOK hu hb htv).2, by rw [bind_ret hb, use_ret hu], bind_FInv hb hi1 ⟨ad, cc, by simp [hw], hrest⟩ ?_⟩⟩
+        have hacc' := ifnull_acc hi.2.2.2.2.2.2.1 hnd hFd hacc
+        refine ⟨μ', u', w, hea, Or.inr ⟨ad, hw, _, ⟨he2, (TermA4.CkW_ifnull hT.2 hu hnd hb).2⟩, (ifnull_TvOK hu hb htv).2, by rw [bind_ret hb, use_ret hu], ?_⟩⟩
+        rw [ifnullTy_ptr (ifnull_rt_nd hi.2.2.2.2.2.1.2.2 hnd hμ hsu)]
+        refine bind_FInv hb hi1 ⟨ad, cc, by simp [hw], ho, hsto, hFd, hm, hacc'⟩ ?_
         refine ⟨fun us h => by simp [accs] at h; subst h; rfl, ?_, by simp [wc, accs], ⟨ad, by simp [hw]⟩, ?_⟩
         · show Ty.ptr (skelM μ') (etok (skel u')) = Ty.ptr _ _
           rw [hμ, hsu]
         · have hy := hl.2.2.2.2
           simp only [close, substTs, lyt, etok, Ty.ptrOpt.injEq] at hy
           simp only [close, substTs, lyt, etok, hy]
+  | ifnullDevArr hu he1 hb he2 =>
+      obtain ⟨hi1, rt, ws, hea, hv, hl⟩ := use_FInv hu hi
+      have hs := hl.2.1
+      simp only [close, substTs, skel, etok] at hs
+      obtain ⟨μ', u', rfl, hμ, hsu⟩ := eskel_eq_ptrOpt hs
+      obtain ⟨rfl, n', τ', rfl, hτ⟩ := ifnull_rt_devArr (n := .lit 0) hμ hsu
+      have hv0 := hv
+      simp only [VR] at hv
+      rcases hv with hn | ⟨ad, cc, hp, -⟩
+      · obtain ⟨w, rfl, hw⟩ := map_singleton hn
+        exact ⟨.dev, .array n' τ', w, hea, Or.inl ⟨hw, _, ⟨he1, (CkW_ifnullDevArr hT.2 hu hb).1⟩, (ifnullDevArr_TvOK hu hb htv).1, by rw [use_ret hu], hi1⟩⟩
+      · obtain ⟨w, rfl, hw⟩ := map_singleton hp
+        refine ⟨.dev, .array n' τ', w, hea, Or.inr ⟨ad, hw, _, ⟨he2, (CkW_ifnullDevArr hT.2 hu hb).2⟩, (ifnullDevArr_TvOK hu hb htv).2, by rw [bind_ret hb, use_ret hu], ?_⟩⟩
+        rw [ifnullTy_devArr]
+        exact bind_FInv hb hi1 (VR_devArrLoc_of_ptrOpt hv0 hp) (Lay_devArrLoc hl hτ hw)
 
 /-! ## §5b Sums: `inl`, `inr`, `case` (non-boxed) -/
 
@@ -12681,6 +13671,11 @@ def ThInvE (p : Prog) (E : TEnv) (th : TTh) : Prop :=
     FInv ρ η th.σs (Resume p th.stack) cx th.env ∧ RetPw th.σs th.stack cx.ret ∧
     DyFr p annNew (progTgts p) η th.σs th.term
 
+/-- (Dev) A thread's view carries nothing at a device label. -/
+theorem ThInvE.devFree {p : Prog} {E : TEnv} {th : TTh} (h : ThInvE p E th) : DevFree E := by
+  obtain ⟨_, η, _, rfl, hE, -⟩ := h
+  exact hE.2.2.2.transport rfl rfl rfl
+
 theorem ThInvE.thInv {p : Prog} {E : TEnv} {th : TTh} (h : ThInvE p E th) : ThInv p th := by
   obtain ⟨ρ, η, cx, -, hE, hT, hv, hF, -⟩ := h
   exact ⟨ρ, η, cx, hE, hT.1, hv, hF⟩
@@ -12947,6 +13942,25 @@ theorem tstep_parity {p : Prog} {g : G} {mem : WeakMem.Memory} {pairs : List Wea
   · obtain ⟨ρ', c, hc, hvc, hk, hf⟩ := ho h
     exact ⟨ρ', η, c, rfl, hE, by simpa [h] using hc, hvc, hf, retPw_skel hPS hpw (skel_subst_eq hk th.σs 0 0 0), hDy.iteW (fun _ => by rw [hterm]; rfl) rfl⟩
 
+/-- **P1 + P4 at the thread, `iflt`** . -/
+theorem tstep_iflt {p : Prog} {g : G} {mem : WeakMem.Memory} {pairs : List WeakMem.Ts} {th : TTh}
+    {cx : Cx} {ρ : Nat → Nat} {η : TEnv} {a b : At} {x : String} {lt ge : Expr}
+    (hterm : th.term = .iflt a b x lt ge) (hT : TypedK p η cx th.term) (hi : FInv ρ η th.σs (Resume p th.stack) cx th.env)
+    (hE : EnvOK p η) (htv : TvOK cx) (hpw : RetPw th.σs th.stack cx.ret) (hPS : PwSkel) (hDy : DyFr p annNew (progTgts p) η th.σs th.term) :
+    tstep g mem pairs th ≠ [] ∧ ∀ r ∈ tstep g mem pairs th, ThInvE p (CE η) r.2.2 := by
+  rw [hterm] at hT
+  obtain ⟨ra, wa, rb, wb, n, m, hea, heb, hwa, hwb, hl, hg⟩ := iflt_stepK hT hi htv
+  simp only [tstep, hterm, hea, heb, hwa, hwb]
+  refine ⟨by simp, ?_⟩
+  intro q hq
+  simp only [List.mem_singleton] at hq
+  subst hq
+  by_cases h : n < m
+  · obtain ⟨ρ', c, hc, hvc, hk, hf⟩ := hl h
+    exact ⟨ρ', η, c, rfl, hE, by simpa [h] using hc, hvc, hf, retPw_skel hPS hpw (skel_subst_eq hk th.σs 0 0 0), hDy.iteW (fun _ => by rw [hterm]; rfl) rfl⟩
+  · obtain ⟨ρ', c, hc, hvc, hk, hf⟩ := hg h
+    exact ⟨ρ', η, c, rfl, hE, by simpa [h] using hc, hvc, hf, retPw_skel hPS hpw (skel_subst_eq hk th.σs 0 0 0), hDy.iteW (fun _ => by rw [hterm]; rfl) rfl⟩
+
 /-- **P1 + P4 at the thread, `split`.** -/
 theorem tstep_split {p : Prog} {g : G} {mem : WeakMem.Memory} {pairs : List WeakMem.Ts} {th : TTh}
     {cx : Cx} {ρ : Nat → Nat} {η : TEnv} {a : At} {x y : String} {e : Expr}
@@ -12990,7 +14004,7 @@ theorem tstep_unpackT {p : Prog} {g : G} {mem : WeakMem.Memory} {pairs : List We
   intro r hr
   simp only [List.mem_singleton] at hr
   subst hr
-  exact ⟨ρ, η.consC s, c, rfl, ⟨hE.1, Coh_consC hE.2.1 hs, CohR_consC hE.2.2 hs⟩, hc, hvc, by simpa using hf, retPw_skel hPS hpw hk, by rw [hterm] at hDy; exact hDy.unpackT s⟩
+  exact ⟨ρ, η.consC s, c, rfl, ⟨hE.1, Coh_consC hE.2.1 hs, CohR_consC hE.2.2.1 hs, hE.2.2.2.transport rfl rfl rfl⟩, hc, hvc, by simpa using hf, retPw_skel hPS hpw hk, by rw [hterm] at hDy; exact hDy.unpackT s⟩
 
 /-- **P1 + P4 at the thread, `ifnull`.** -/
 theorem tstep_ifnull {p : Prog} {g : G} {mem : WeakMem.Memory} {pairs : List WeakMem.Ts} {th : TTh}
@@ -13008,11 +14022,20 @@ theorem tstep_ifnull {p : Prog} {g : G} {mem : WeakMem.Memory} {pairs : List Wea
     subst hr
     exact ⟨ρ, η, c, rfl, hE, hc, hvc, by simpa using hf, retPw_skel hPS hpw (skel_subst_eq hk th.σs 0 0 0), hDy.leftW (fun _ => by rw [hterm]; rfl) rfl⟩
   · simp only [tstep, hterm, hea, hw]
-    refine ⟨by simp, ?_⟩
-    intro r hr
-    simp only [List.mem_singleton] at hr
-    subst hr
-    exact ⟨ρ, η, c, rfl, hE, hc, hvc, by simpa using hf, retPw_skel hPS hpw (skel_subst_eq hk th.σs 0 0 0), hDy.rightW (fun _ => by rw [hterm]; rfl) rfl⟩
+    split
+    · rw [ifnullTy_devArr] at hf
+      refine ⟨by simp, ?_⟩
+      intro r hr
+      simp only [List.mem_singleton] at hr
+      subst hr
+      exact ⟨ρ, η, c, rfl, hE, hc, hvc, by simpa using hf, retPw_skel hPS hpw (skel_subst_eq hk th.σs 0 0 0), hDy.rightW (fun _ => by rw [hterm]; rfl) rfl⟩
+    · rename_i hne
+      rw [ifnullTy_ptr (fun ⟨h1, n, τ, h2⟩ => hne n τ h1 h2)] at hf
+      refine ⟨by simp, ?_⟩
+      intro r hr
+      simp only [List.mem_singleton] at hr
+      subst hr
+      exact ⟨ρ, η, c, rfl, hE, hc, hvc, by simpa using hf, retPw_skel hPS hpw (skel_subst_eq hk th.σs 0 0 0), hDy.rightW (fun _ => by rw [hterm]; rfl) rfl⟩
 
 /-- **P1 + P4 at the thread, `inl`** (non-boxed result; boxed sums are T3c). -/
 theorem tstep_inl {p : Prog} {g : G} {mem : WeakMem.Memory} {pairs : List WeakMem.Ts} {th : TTh}
@@ -13527,7 +14550,7 @@ theorem VR_instTs (us : List Idx) (η : TEnv) :
       VR ρ η (instT us d t) rt ws ↔ VR (vinsL d (us.map (ev (fun k => ρ (k + d)))) ρ) η t rt ws
   | .intS i, d, ρ, _, _ => by simp [instT, VR, ev_instIs]
   | .int, _, _, _, _ => by simp [instT, VR]
-  | .opq _, _, _, _, _ => by simp [instT, VR]
+  | .opq o, d, ρ, _, _ => by simp only [instT, VR]; exact OpqR_mapI (ev_instIs us d ρ) o _
   | .tid, _, _, _, _ => by simp [instT, VR]
   | .fix _ _, _, _, _, _ => by simp [instT, VR]
   | .lanes _ _, _, _, _, _ => by simp [instT, VR]
@@ -13555,7 +14578,7 @@ theorem VR_instTs (us : List Idx) (η : TEnv) :
       simp only [instT, VR, cl_instTs]
   | .array _ _, _, _, _, _ => by simp [instT, VR]
   | .ptr _ _, _, _, _, _ => by simp only [instT, VR, cl_instTs, ModeOK_inst]
-  | .ptrOpt _ _, _, _, _, _ => by simp only [instT, VR, cl_instTs, ModeOK_inst]
+  | .ptrOpt _ _, _, _, _, _ => by simp only [instT, VR, cl_instTs, ModeOK_inst, vrdev_instM]
   | .loc _ _, _, _, _, _ => by simp only [instT, VR, cl_instTs, ModeOK_inst, modeIni_inst, modeIni_inst]
   | .share _, _, _, _, _ => by simp [instT, VR]
   | .cap _ _, _, _, _, _ => by simp [instT, VR]
@@ -13698,7 +14721,7 @@ theorem VRR_substTs (σs : List Ty) (η : TEnv) (ρ₀ : Nat → Nat) :
         cl_subE σs η ρ₀ P d ρ hρ]
   | .ptrOpt _ _, P, d, ρ, rt, ws, X, hρ => by
       simp only [substTs, VRR, pre_sto, pre_tid, pre_pfr, pre_seen, subE_sto, subE_tid, subE_pfr, subE_seen,
-        cl_subE σs η ρ₀ P d ρ hρ]
+        cl_subE σs η ρ₀ P d ρ hρ, pre_ini, subE_ini]
   | .loc _ _, P, d, ρ, rt, ws, X, hρ => by
       simp only [substTs, VRR, pre_sto, pre_tid, pre_pfr, pre_seen, pre_ini, pre_rini, subE_sto, subE_tid, subE_pfr,
         subE_seen, subE_ini, subE_rini, cl_subE σs η ρ₀ P d ρ hρ]
@@ -13721,7 +14744,8 @@ theorem VRR_substTs (σs : List Ty) (η : TEnv) (ρ₀ : Nat → Nat) :
         VRR_substTs σs η ρ₀ b P (d + 1) (vcons v ρ) rt ws X (fun k => by rw [← Nat.add_assoc, vcons_succ]; exact hρ k)
   | .intS _, _, _, _, _, _, _, _ => by simp [substTs, VRR]
   | .int, _, _, _, _, _, _, _ => by simp [substTs, VRR]
-  | .opq _, _, _, _, _, _, _, _ => by simp [substTs, VRR, VR]
+  | .opq o, P, _, _, _, ws, _, _ => by
+      simp only [substTs, VRR, VR]; exact and_congr_left fun _ => OpqR_env ((pre_devOf η P).trans (pre_devOf (subE ρ₀ η σs) P).symm) ((pre_devLo η P).trans (pre_devLo (subE ρ₀ η σs) P).symm) ((pre_nDev η P).trans (pre_nDev (subE ρ₀ η σs) P).symm) o ws ((pre_wal η P).trans (pre_wal (subE ρ₀ η σs) P).symm)
   | .tid, _, _, _, _, _, _, _ => by simp only [substTs, VRR, VR, pre_sto, pre_tid, pre_pfr, pre_seen, subE_sto, subE_tid, subE_pfr, subE_seen]
   | .fix _ _, _, _, _, _, _, _, _ => by simp [substTs, VRR]
   | .lanes _ _, _, _, _, _, _, _, _ => by simp [substTs, VRR]
@@ -13859,6 +14883,15 @@ theorem pure_presR {p : Prog} {cx c' : Cx} {x : String} {op : Op} {ρ : Nat → 
     refine ⟨vcons (ev ρ j) ρ, bindR0 hbd ⟨⟨Sat_cons hp.1.1 ?_, hp.1.2⟩, hp.2.1, hp.2.2⟩ ?_ (Lay_retype hti rfl hsa) trivial⟩
     · rw [vcons_zero, ev_shift]
     · simp [VR, ev, vcons_zero, hwa]
+  case nameIP a ta hpa hio hbd =>
+    obtain ⟨rt, ws, hea, hiv, hsa⟩ := peek_VR hi.1.2.1 hpa
+    obtain ⟨na, hn⟩ := VR_int hio hiv
+    obtain ⟨wa, rfl, hwa⟩ := map_singleton hn
+    simp only [evalOp, hea, ol, Option.map_some, Option.toList_some, List.mem_singleton,
+      Prod.mk.injEq] at hr
+    obtain ⟨-, rfl, rfl⟩ := hr
+    exact ⟨vcons na ρ, bindR0 hbd (pushR x na hi) (by simp [VR, ev, vcons_zero, hwa])
+      (Lay_retype hio rfl hsa) trivial⟩
   case rem a n ta o j v hta hio hj hjv hbd =>
     obtain ⟨tn, hpn, htn⟩ := hj
     obtain ⟨ra, wa, na, hea, hwa⟩ := atom_int hi.1.2.1 hta hio
@@ -14069,7 +15102,7 @@ theorem tstep_pureR {p : Prog} {g : G} {mem : WeakMem.Memory} {pairs : List Weak
   intro r hr
   simp only [List.mem_map] at hr
   obtain ⟨⟨s', t, ws⟩, hm, rfl⟩ := hr
-  obtain ⟨ρ', h'⟩ := pure_presR hop hA hi hm (fun k => (hE.2.1 k).1) (RLink_of hE.2.1 hE.2.2) hE.2.2
+  obtain ⟨ρ', h'⟩ := pure_presR hop hA hi hm (fun k => (hE.2.1 k).1) (RLink_of hE.2.1 hE.2.2.1) hE.2.2.1
   exact ⟨ρ', η, c₁, Rf, Rs, rfl, hE, ⟨he, hck⟩, OpT_TvOK hP hop htv, h', rfl,
     retPw_skel hPS hpw (skel_subst_eq (OpT_retSk hop) th.σs 0 0 0), hDy.letW hterm rfl⟩
 
@@ -14104,6 +15137,62 @@ theorem noCx_presR {cx c' : Cx} {i j : Idx} {ρ : Nat → Nat} {η : TEnv} {σs 
       have hp := pushR "_nz" (ρ u - 1) hi
       refine ⟨vcons (ρ u - 1) ρ, ⟨Sat_cons hp.1.1 ?_, hp.1.2⟩, hp.2.1, hp.2.2⟩
       simp only [ev, vcons_succ, vcons_zero]; omega
+
+/-! ### `iflt` in a resourceful frame -/
+
+theorem ltCx_FInvR {ρ : Nat → Nat} {η : TEnv} {σs : List Ty} {K : TEnv → Nat → List Word → Res → Prop}
+    {cx : Cx} {env : Env} {Rf : Res} (x : String) {v k : Nat} (n d : Nat) (hi : FInvR ρ η σs K cx env Rf)
+    (hf : ρ v = n + d + k) : FInvR (vcons n (vcons d ρ)) η σs K (ltCx cx x v k) env Rf := by
+  have hp := pushR x n (pushR (x ++ "_d") d hi)
+  exact ⟨⟨Sat_cons hp.1.1 (by simp only [ev, vcons_succ, vcons_zero]; omega), hp.1.2⟩, hp.2.1, hp.2.2⟩
+
+/-- `geCxQ_FInv` in a resourceful frame. -/
+theorem geCxQ_FInvR {ρ : Nat → Nat} {η : TEnv} {σs : List Ty} {K : TEnv → Nat → List Word → Res → Prop}
+    {cx : Cx} {env : Env} {Rf : Res} (x : String) {j : Idx} (n : Nat) (hi : FInvR ρ η σs K cx env Rf)
+    (hle : ev ρ j ≤ n) : ∃ ρ', ρ' 0 = n ∧ FInvR ρ' η σs K (geCx? cx x j) env Rf := by
+  cases hn : cx.norm j with
+  | none => exact ⟨vcons n ρ, vcons_zero n ρ, by simp only [geCx?, hn]; exact pushR x n hi⟩
+  | some nj =>
+    refine ⟨vcons n (vcons (n - ev ρ j) ρ), vcons_zero _ _, ?_⟩
+    simp only [geCx?, hn]
+    have hp := pushR x n (pushR (x ++ "»e") (n - ev ρ j) hi)
+    have hs := norm_sound cx.facts ρ hi.1.1 (cx.facts.length + 1) j nj hn
+    exact ⟨⟨Sat_cons hp.1.1 (by simp only [ev, ev_shift, ev_toIdx, vcons_succ, vcons_zero, hs]; omega), hp.1.2⟩,
+      hp.2.1, hp.2.2⟩
+
+theorem iflt_presR {ρ : Nat → Nat} {η : TEnv} {σs : List Ty} {K : TEnv → Nat → List Word → Res → Prop}
+    {cx cl cg : Cx} {env : Env} {Rf : Res}
+    {a b : At} {x : String} {ta : Ty} {o : Option Idx} {j : Idx} {v k : Nat}
+    (hpa : cx.peek a = .ok ta) (hio : intOf ta = some o) (hb : IntIdx cx b j) (hk : k ≤ 1)
+    (hj : EqI cx j (.add (.var v) (.lit (1 - k))))
+    (h1 : (ltCx cx x v k).bind x (.intS (.var 0)) = .ok cl) (h3 : (geCx? cx x j).bind x (.intS (.var 0)) = .ok cg)
+    (hi : FInvR ρ η σs K cx env Rf) :
+    ∃ ra wa rb wb n m, evalAt env a = some (ra, [wa]) ∧ evalAt env b = some (rb, [wb]) ∧
+      wa.val = .num n ∧ wb.val = .num m ∧
+      (n < m → ∃ ρ', FInvR ρ' η σs K cl ((x, ra, [wa]) :: env) Rf) ∧
+      (¬ n < m → ∃ ρ', FInvR ρ' η σs K cg ((x, ra, [wa]) :: env) Rf) := by
+  obtain ⟨ra, wa, rb, wb, n, m, hea, heb, hwa, hwb, hsa, hf, hm⟩ := iflt_atomsJ hi.1.2.1 hpa hio hb hk hj hi.1.1
+  refine ⟨ra, wa, rb, wb, n, m, hea, heb, hwa, hwb, fun h => ⟨vcons n (vcons (m - 1 - n) ρ), ?_⟩, fun hn => ?_⟩
+  · exact bindR0 h1 (ltCx_FInvR x n (m - 1 - n) hi (hf h)) (by simp [VR, ev, vcons_zero, hwa])
+      (Lay_retype hio rfl hsa) trivial
+  · obtain ⟨ρ', h0, hg⟩ := geCxQ_FInvR x (j := j) n hi (by omega)
+    exact ⟨ρ', bindR0 h3 hg (by simp [VR, ev, h0, hwa]) (Lay_retype hio rfl hsa) trivial⟩
+
+/-- `iflt_step` in a resourceful frame. -/
+theorem iflt_stepR {p : Prog} {cx : Cx} {a b : At} {x : String} {lt ge : Expr} {ρ : Nat → Nat} {η : TEnv} {σs : List Ty}
+    {env : Env} (hT : TermA4.CkW p η.wit cx (.iflt a b x lt ge)) {K : TEnv → Nat → List Word → Res → Prop} {Rf : Res}
+    (hi : FInvR ρ η σs K cx env Rf) (htv : TvOK cx) :
+    ∃ ra wa rb wb n m, evalAt env a = some (ra, [wa]) ∧ evalAt env b = some (rb, [wb]) ∧
+      wa.val = .num n ∧ wb.val = .num m ∧
+      (n < m → ∃ ρ' c, TypedK p η c lt ∧ TvOK c ∧ skel c.ret = skel cx.ret ∧ FInvR ρ' η σs K c ((x, ra, [wa]) :: env) Rf) ∧
+      (¬ n < m → ∃ ρ' c, TypedK p η c ge ∧ TvOK c ∧ skel c.ret = skel cx.ret ∧ FInvR ρ' η σs K c ((x, ra, [wa]) :: env) Rf) := by
+  cases TermA4.CkW_inv_iflt hT with
+  | iflt hpa hio hb hk hj h1 hl h3 hg =>
+      obtain ⟨ra, wa, rb, wb, n, m, hea, heb, hwa, hwb, hL, hG⟩ := iflt_presR hpa hio hb hk hj h1 h3 hi
+      have tl := iflt_cl h1 htv; have tg := iflt_cg h3 htv
+      refine ⟨ra, wa, rb, wb, n, m, hea, heb, hwa, hwb, fun h => ?_, fun hn => ?_⟩
+      · obtain ⟨ρ', hf⟩ := hL h; exact ⟨ρ', _, hl.tk, tl.1, tl.2, hf⟩
+      · obtain ⟨ρ', hf⟩ := hG hn; exact ⟨ρ', _, hg.tk, tg.1, tg.2, hf⟩
 
 /-- **P1 + P4, `ifeq`.**  Both operands are one `num` word (so the machine steps),
 and whichever branch it takes is well typed in a context the run witnesses. -/
@@ -14263,27 +15352,47 @@ theorem ifnull_stepR {p : Prog} {cx : Cx} {a : At} {y : String} {e₁ e₂ : Exp
     (htv : TvOK cx) (hL : RLink η) (hcr : CohR η) :
     ∃ μ u w, evalAt env a = some (.ptrOpt μ u, [w]) ∧
       ((w.val = .null ∧ ∃ c, TypedK p η c e₁ ∧ TvOK c ∧ skel c.ret = skel cx.ret ∧ FInvR ρ η σs K c env Rf) ∨
-       (∃ ad, w.val = .loc ad 0 ∧ ∃ c, TypedK p η c e₂ ∧ TvOK c ∧ skel c.ret = skel cx.ret ∧ FInvR ρ η σs K c ((y, .ptr μ u, [w]) :: env) Rf)) := by
+       (∃ ad, w.val = .loc ad 0 ∧ ∃ c, TypedK p η c e₂ ∧ TvOK c ∧ skel c.ret = skel cx.ret ∧ FInvR ρ η σs K c ((y, ifnullTy μ u, [w]) :: env) Rf)) := by
   cases hT with
-  | ifnull hu he1 hb he2 =>
+  | ifnull hu hnd he1 hb he2 =>
       obtain ⟨rt, ws, R, Rr, hea, -, hl, hvr, hi1, hle⟩ := useR hu hi hcr
       have hs := hl.2.1
       simp only [close, substTs, skel, etok] at hs
       obtain ⟨μ', u', rfl, hμ, hsu⟩ := eskel_eq_ptrOpt hs
       simp only [VRR] at hvr
       obtain ⟨hv, hR⟩ := hvr
-      rcases hv with hn | ⟨ad, cc, hp, hrest⟩
+      rcases hv with hn | ⟨ad, cc, hp, ho, hsto, hFd, hm, hacc⟩
       · obtain ⟨w, rfl, hw⟩ := map_singleton hn
-        exact ⟨μ', u', w, hea, Or.inl ⟨hw, _, ⟨he1, (TermA4.CkW_ifnull hCk hu hb).1⟩, (ifnull_TvOK hu hb htv).1, by rw [use_ret hu], FInvR_mono hi1 (le_of_add_le hle)⟩⟩
+        exact ⟨μ', u', w, hea, Or.inl ⟨hw, _, ⟨he1, (TermA4.CkW_ifnull hCk hu hnd hb).1⟩, (ifnull_TvOK hu hb htv).1, by rw [use_ret hu], FInvR_mono hi1 (le_of_add_le hle)⟩⟩
       · obtain ⟨w, rfl, hw⟩ := map_singleton hp
-        refine ⟨μ', u', w, hea, Or.inr ⟨ad, hw, _, ⟨he2, (TermA4.CkW_ifnull hCk hu hb).2⟩, (ifnull_TvOK hu hb htv).2, by rw [bind_ret hb, use_ret hu],
-          FInvR_mono (bindR (R := R) hb hi1 hL ⟨⟨ad, cc, by simp [hw], hrest⟩, hR⟩ ?_) (by rw [Res.add_comm]; exact hle)⟩⟩
+        have hacc' := ifnull_acc hi.1.2.2.2.2.2.2.1 hnd hFd hacc
+        refine ⟨μ', u', w, hea, Or.inr ⟨ad, hw, _, ⟨he2, (TermA4.CkW_ifnull hCk hu hnd hb).2⟩, (ifnull_TvOK hu hb htv).2, by rw [bind_ret hb, use_ret hu], ?_⟩⟩
+        rw [ifnullTy_ptr (ifnull_rt_nd hi.1.2.2.2.2.2.1.2.2 hnd hμ hsu)]
+        refine FInvR_mono (bindR (R := R) hb hi1 hL ⟨⟨ad, cc, by simp [hw], ho, hsto, hFd, hm, hacc'⟩, hR⟩ ?_)
+          (by rw [Res.add_comm]; exact hle)
         refine ⟨fun us h => by simp [accs] at h; subst h; rfl, ?_, by simp [wc, accs], ⟨ad, by simp [hw]⟩, ?_⟩
         · show Ty.ptr (skelM μ') (etok (skel u')) = Ty.ptr _ _
           rw [hμ, hsu]
         · have hy := hl.2.2.2.2
           simp only [close, substTs, lyt, etok, Ty.ptrOpt.injEq] at hy
           simp only [close, substTs, lyt, etok, hy]
+  | ifnullDevArr hu he1 hb he2 =>
+      obtain ⟨rt, ws, R, Rr, hea, -, hl, hvr, hi1, hle⟩ := useR hu hi hcr
+      have hs := hl.2.1
+      simp only [close, substTs, skel, etok] at hs
+      obtain ⟨μ', u', rfl, hμ, hsu⟩ := eskel_eq_ptrOpt hs
+      obtain ⟨rfl, n', τ', rfl, hτ⟩ := ifnull_rt_devArr (n := .lit 0) hμ hsu
+      have hvr0 := hvr
+      simp only [VRR] at hvr
+      obtain ⟨hv, -⟩ := hvr
+      rcases hv with hn | ⟨ad, cc, hp, -⟩
+      · obtain ⟨w, rfl, hw⟩ := map_singleton hn
+        exact ⟨.dev, .array n' τ', w, hea, Or.inl ⟨hw, _, ⟨he1, (CkW_ifnullDevArr hCk hu hb).1⟩, (ifnullDevArr_TvOK hu hb htv).1, by rw [use_ret hu], FInvR_mono hi1 (le_of_add_le hle)⟩⟩
+      · obtain ⟨w, rfl, hw⟩ := map_singleton hp
+        refine ⟨.dev, .array n' τ', w, hea, Or.inr ⟨ad, hw, _, ⟨he2, (CkW_ifnullDevArr hCk hu hb).2⟩, (ifnullDevArr_TvOK hu hb htv).2, by rw [bind_ret hb, use_ret hu], ?_⟩⟩
+        rw [ifnullTy_devArr]
+        exact FInvR_mono (bindR (R := R) hb hi1 hL (VRR_devArrLoc_of_ptrOpt hvr0 hp) (Lay_devArrLoc hl hτ hw))
+          (by rw [Res.add_comm]; exact hle)
 
 theorem RetOKR_pushT {ρ : Nat → Nat} {η : TEnv} {σs : List Ty} {ret : Ty}
     {K : TEnv → Nat → List Word → Res → Prop} {s : Ty} (hc : Coh η) (hs : Clo s)
@@ -14294,11 +15403,15 @@ theorem RetOKR_pushT {ρ : Nat → Nat} {η : TEnv} {σs : List Ty} {ret : Ty}
   rw [e] at hl
   let η'' := η.withSto η'.sto η'.ini η'.pfr η'.seen η'.box η'.rid η'.fp η'.rini
   have h2 : Ext η η'' := Ext_withSto hc (fun l c h => he.2.2.2.2.1 l c h) he.2.2.2.2.2.1 he.2.2.2.2.2.2.1
-    he.2.2.2.2.2.2.2.1 he.2.2.2.2.2.2.2.2.1 he.2.2.2.2.2.2.2.2.2.1 η'.fp η'.rini he.rini
+    he.2.2.2.2.2.2.2.1 he.2.2.2.2.2.2.2.2.1 he.2.2.2.2.2.2.2.2.2.1 η'.fp η'.rini he.rini (hBd := he.boxDev) (hSd := he.stoDev) (hIPd := he.iniPfrDev)
   have hC : CE η'' = CE η' := by
     have hp : η'.prog = η.prog := he.2.2.1
     have ht : η'.tid = η.tid := he.2.2.2.1
-    simp only [CE, η'', TEnv.withSto, hp, ht]
+    have hd : η'.devOf = η.devOf := he.devOf
+    have hd2 : η'.devLo = η.devLo := he.devLo
+    have hd3 : η'.nDev = η.nDev := he.nDev
+    have hd4 : η'.wal = η.wal := he.wal
+    simp only [CE, η'', TEnv.withSto, hp, ht, hd, hd2, hd3, hd4]
   have hv' : VRR ρ (η''.consC s) (ret.shiftT 0) (shp (close σs ret)) ws R :=
     (VRR_coh (Coh_consC h2.1 hs) (CohR_consC h2.2.2.2.2.2.2.2.2.2.2.1 hs) he.1 he.2.2.2.2.2.2.2.2.2.2.1
       he.2.1.symm hC ρ _ _ ws R).2 hv
@@ -14385,6 +15498,26 @@ theorem unpackT_stepR {p : Prog} {cx : Cx} {a : At} {α x : String} {e : Expr} {
         congr 1
         rw [lyt_substT_unit, hy.2, ← lyt_substT_unit, substT_substTs_unit]
 
+/-- **P3 at the thread, `iflt`** . -/
+theorem tstep_ifltR {p : Prog} {g : G} {mem : WeakMem.Memory} {pairs : List WeakMem.Ts} {th : TTh}
+    {cx : Cx} {ρ : Nat → Nat} {η : TEnv} {a b : At} {x : String} {lt ge : Expr}
+    (hterm : th.term = .iflt a b x lt ge) (hT : Typed p cx th.term) (hCk : TermA4.CkW p η.wit cx th.term) {Rf Rs : Res} (hi : FInvR ρ η th.σs (ResumeR p th.stack Rs) cx th.env Rf)
+    (hE : EnvOK p η) (htv : TvOK cx) (hpw : RetPw th.σs th.stack cx.ret) (hPS : PwSkel) (hDy : DyFr p annNew (progTgts p) η th.σs th.term) :
+    tstep g mem pairs th ≠ [] ∧ ∀ r ∈ tstep g mem pairs th, ThInvRE p (CE η) r.2.2 (Rf + Rs) := by
+  have _ := hT
+  rw [hterm] at hCk
+  obtain ⟨ra, wa, rb, wb, n, m, hea, heb, hwa, hwb, hl, hg⟩ := iflt_stepR hCk hi htv
+  simp only [tstep, hterm, hea, heb, hwa, hwb]
+  refine ⟨by simp, ?_⟩
+  intro r hr
+  simp only [List.mem_singleton] at hr
+  subst hr
+  by_cases h : n < m
+  · obtain ⟨ρ', c, hc, hvc, hk, hf⟩ := hl h
+    exact ⟨ρ', η, c, Rf, Rs, rfl, hE, by simpa [h] using hc, hvc, hf, rfl, retPw_skel hPS hpw (skel_subst_eq hk th.σs 0 0 0), hDy.iteW (fun _ => by rw [hterm]; rfl) rfl⟩
+  · obtain ⟨ρ', c, hc, hvc, hk, hf⟩ := hg h
+    exact ⟨ρ', η, c, Rf, Rs, rfl, hE, by simpa [h] using hc, hvc, hf, rfl, retPw_skel hPS hpw (skel_subst_eq hk th.σs 0 0 0), hDy.iteW (fun _ => by rw [hterm]; rfl) rfl⟩
+
 /-- **P3 at the thread, `ifeq`.** -/
 theorem tstep_ifeqR {p : Prog} {g : G} {mem : WeakMem.Memory} {pairs : List WeakMem.Ts} {th : TTh}
     {cx : Cx} {ρ : Nat → Nat} {η : TEnv} {a b : At} {yes no : Expr}
@@ -14442,7 +15575,7 @@ theorem tstep_splitR {p : Prog} {g : G} {mem : WeakMem.Memory} {pairs : List Wea
     (hE : EnvOK p η) (htv : TvOK cx) (hpw : RetPw th.σs th.stack cx.ret) (hPS : PwSkel) (hDy : DyFr p annNew (progTgts p) η th.σs th.term) :
     tstep g mem pairs th ≠ [] ∧ ∀ r ∈ tstep g mem pairs th, ThInvRE p (CE η) r.2.2 (Rf + Rs) := by
   rw [hterm] at hT hCk
-  obtain ⟨ra, rb, ws, us, hea, hus, c, hc, hvc, hk, hf⟩ := split_stepR hT hCk hi htv (RLink_of hE.2.1 hE.2.2) hE.2.2
+  obtain ⟨ra, rb, ws, us, hea, hus, c, hc, hvc, hk, hf⟩ := split_stepR hT hCk hi htv (RLink_of hE.2.1 hE.2.2.1) hE.2.2.1
   simp only [tstep, hterm, hea, hus]
   refine ⟨by simp, ?_⟩
   intro r hr
@@ -14457,7 +15590,7 @@ theorem tstep_unpackR {p : Prog} {g : G} {mem : WeakMem.Memory} {pairs : List We
     (hE : EnvOK p η) (htv : TvOK cx) (hpw : RetPw th.σs th.stack cx.ret) (hPS : PwSkel) (hDy : DyFr p annNew (progTgts p) η th.σs th.term) :
     tstep g mem pairs th ≠ [] ∧ ∀ r ∈ tstep g mem pairs th, ThInvRE p (CE η) r.2.2 (Rf + Rs) := by
   rw [hterm] at hT hCk
-  obtain ⟨rb, ws, hea, ρ', c, hc, hvc, hk, hf⟩ := unpack_stepR hT hCk hi htv (RLink_of hE.2.1 hE.2.2) hE.2.2
+  obtain ⟨rb, ws, hea, ρ', c, hc, hvc, hk, hf⟩ := unpack_stepR hT hCk hi htv (RLink_of hE.2.1 hE.2.2.1) hE.2.2.1
   simp only [tstep, hterm, hea]
   refine ⟨by simp, ?_⟩
   intro r hr
@@ -14472,13 +15605,13 @@ theorem tstep_unpackTR {p : Prog} {g : G} {mem : WeakMem.Memory} {pairs : List W
     (hE : EnvOK p η) (htv : TvOK cx) (hpw : RetPw th.σs th.stack cx.ret) (hPS : PwSkel) (hDy : DyFr p annNew (progTgts p) η th.σs th.term) :
     tstep g mem pairs th ≠ [] ∧ ∀ r ∈ tstep g mem pairs th, ThInvRE p (CE η) r.2.2 (Rf + Rs) := by
   rw [hterm] at hT hCk
-  obtain ⟨κ, rb, ws, hea, s, hs, c, hc, hvc, hk, hf⟩ := unpackT_stepR hT hCk hi hE.2.1 hE.2.2 htv
+  obtain ⟨κ, rb, ws, hea, s, hs, c, hc, hvc, hk, hf⟩ := unpackT_stepR hT hCk hi hE.2.1 hE.2.2.1 htv
   simp only [tstep, hterm, hea]
   refine ⟨by simp, ?_⟩
   intro r hr
   simp only [List.mem_singleton] at hr
   subst hr
-  exact ⟨ρ, η.consC s, c, Rf, Rs, rfl, ⟨hE.1, Coh_consC hE.2.1 hs, CohR_consC hE.2.2 hs⟩, hc, hvc, by simpa using hf, rfl, retPw_skel hPS hpw hk, by rw [hterm] at hDy; exact hDy.unpackT s⟩
+  exact ⟨ρ, η.consC s, c, Rf, Rs, rfl, ⟨hE.1, Coh_consC hE.2.1 hs, CohR_consC hE.2.2.1 hs, hE.2.2.2.transport rfl rfl rfl⟩, hc, hvc, by simpa using hf, rfl, retPw_skel hPS hpw hk, by rw [hterm] at hDy; exact hDy.unpackT s⟩
 
 /-- **P3 at the thread, `ifnull`.** -/
 theorem tstep_ifnullR {p : Prog} {g : G} {mem : WeakMem.Memory} {pairs : List WeakMem.Ts} {th : TTh}
@@ -14487,7 +15620,7 @@ theorem tstep_ifnullR {p : Prog} {g : G} {mem : WeakMem.Memory} {pairs : List We
     (hE : EnvOK p η) (htv : TvOK cx) (hpw : RetPw th.σs th.stack cx.ret) (hPS : PwSkel) (hDy : DyFr p annNew (progTgts p) η th.σs th.term) :
     tstep g mem pairs th ≠ [] ∧ ∀ r ∈ tstep g mem pairs th, ThInvRE p (CE η) r.2.2 (Rf + Rs) := by
   rw [hterm] at hT hCk
-  obtain ⟨μ, u, w, hea, h⟩ := ifnull_stepR hT hCk hi htv (RLink_of hE.2.1 hE.2.2) hE.2.2
+  obtain ⟨μ, u, w, hea, h⟩ := ifnull_stepR hT hCk hi htv (RLink_of hE.2.1 hE.2.2.1) hE.2.2.1
   rcases h with ⟨hw, c, hc, hvc, hk, hf⟩ | ⟨ad, hw, c, hc, hvc, hk, hf⟩
   · simp only [tstep, hterm, hea, hw]
     refine ⟨by simp, ?_⟩
@@ -14496,11 +15629,20 @@ theorem tstep_ifnullR {p : Prog} {g : G} {mem : WeakMem.Memory} {pairs : List We
     subst hr
     exact ⟨ρ, η, c, Rf, Rs, rfl, hE, hc, hvc, by simpa using hf, rfl, retPw_skel hPS hpw (skel_subst_eq hk th.σs 0 0 0), hDy.leftW (fun _ => by rw [hterm]; rfl) rfl⟩
   · simp only [tstep, hterm, hea, hw]
-    refine ⟨by simp, ?_⟩
-    intro r hr
-    simp only [List.mem_singleton] at hr
-    subst hr
-    exact ⟨ρ, η, c, Rf, Rs, rfl, hE, hc, hvc, by simpa using hf, rfl, retPw_skel hPS hpw (skel_subst_eq hk th.σs 0 0 0), hDy.rightW (fun _ => by rw [hterm]; rfl) rfl⟩
+    split
+    · rw [ifnullTy_devArr] at hf
+      refine ⟨by simp, ?_⟩
+      intro r hr
+      simp only [List.mem_singleton] at hr
+      subst hr
+      exact ⟨ρ, η, c, Rf, Rs, rfl, hE, hc, hvc, by simpa using hf, rfl, retPw_skel hPS hpw (skel_subst_eq hk th.σs 0 0 0), hDy.rightW (fun _ => by rw [hterm]; rfl) rfl⟩
+    · rename_i hne
+      rw [ifnullTy_ptr (fun ⟨h1, n, τ, h2⟩ => hne n τ h1 h2)] at hf
+      refine ⟨by simp, ?_⟩
+      intro r hr
+      simp only [List.mem_singleton] at hr
+      subst hr
+      exact ⟨ρ, η, c, Rf, Rs, rfl, hE, hc, hvc, by simpa using hf, rfl, retPw_skel hPS hpw (skel_subst_eq hk th.σs 0 0 0), hDy.rightW (fun _ => by rw [hterm]; rfl) rfl⟩
 
 /-- **`inl`, value level, resourceful.** -/
 theorem inl_valueR {ρ : Nat → Nat} {η : TEnv} {σs : List Ty} {t τ rt : Ty} {ws : List Word} {R : Res}
@@ -14654,7 +15796,7 @@ theorem tstep_inlR {p : Prog} {g : G} {mem : WeakMem.Memory} {pairs : List WeakM
       have hk := OpT_retSk hop
       cases hop with
       | inl _ hu hb =>
-          obtain ⟨rt, ws, R, Rr, hea, -, hl, hv, hi1, hle⟩ := useR hu hi hE.2.2
+          obtain ⟨rt, ws, R, Rr, hea, -, hl, hv, hi1, hle⟩ := useR hu hi hE.2.2.1
           have hS : (Ty.sum rt (close th.σs τ)).tier ≠ .boxed := by
             rw [tier_of_eskel (u := close th.σs (.sum _ τ)) (by show Ty.sum (etok (skel rt)) _ = _; rw [hl.2.1]; rfl)]
             exact hnb _ _ hu
@@ -14667,7 +15809,7 @@ theorem tstep_inlR {p : Prog} {g : G} {mem : WeakMem.Memory} {pairs : List WeakM
           intro r hr
           simp only [List.mem_singleton] at hr
           subst hr
-          have hf := FInvR_mono (bindR hb hi1 (RLink_of hE.2.1 hE.2.2) hvr hlay) (res_swap_le hle)
+          have hf := FInvR_mono (bindR hb hi1 (RLink_of hE.2.1 hE.2.2.1) hvr hlay) (res_swap_le hle)
           exact ⟨ρ, η, c', Rf, Rs, rfl, hE, ⟨he, hck⟩, htv', by simpa [withS] using hf, rfl, retPw_skel hPS hpw (skel_subst_eq hk th.σs 0 0 0), hDy.letW hterm rfl⟩
 
 /-- **`inr` at the thread, resourceful.** -/
@@ -14687,7 +15829,7 @@ theorem tstep_inrR {p : Prog} {g : G} {mem : WeakMem.Memory} {pairs : List WeakM
       have hk := OpT_retSk hop
       cases hop with
       | inr _ hu hb =>
-          obtain ⟨rt, ws, R, Rr, hea, -, hl, hv, hi1, hle⟩ := useR hu hi hE.2.2
+          obtain ⟨rt, ws, R, Rr, hea, -, hl, hv, hi1, hle⟩ := useR hu hi hE.2.2.1
           have hS : (Ty.sum (close th.σs τ) rt).tier ≠ .boxed := by
             rw [tier_of_eskel (u := close th.σs (.sum τ _)) (by show Ty.sum _ (etok (skel rt)) = _; rw [hl.2.1]; rfl)]
             exact hnb _ _ hu
@@ -14700,7 +15842,7 @@ theorem tstep_inrR {p : Prog} {g : G} {mem : WeakMem.Memory} {pairs : List WeakM
           intro r hr
           simp only [List.mem_singleton] at hr
           subst hr
-          have hf := FInvR_mono (bindR hb hi1 (RLink_of hE.2.1 hE.2.2) hvr hlay) (res_swap_le hle)
+          have hf := FInvR_mono (bindR hb hi1 (RLink_of hE.2.1 hE.2.2.1) hvr hlay) (res_swap_le hle)
           exact ⟨ρ, η, c', Rf, Rs, rfl, hE, ⟨he, hck⟩, htv', by simpa [withS] using hf, rfl, retPw_skel hPS hpw (skel_subst_eq hk th.σs 0 0 0), hDy.letW hterm rfl⟩
 
 /-- **`case` at the thread, resourceful.** -/
@@ -14713,7 +15855,7 @@ theorem tstep_caseR {p : Prog} {g : G} {mem : WeakMem.Memory} {pairs : List Weak
     tstep g mem pairs th ≠ [] ∧ ∀ r ∈ tstep g mem pairs th, ThInvRE p (CE η) r.2.2 (Rf + Rs) := by
   rw [hterm] at hT hCk
   obtain ⟨ra, rb, ws, j, p', hea, hS, has, hA, hB⟩ :=
-    case_stepR hT hCk hi (RLink_of hE.2.1 hE.2.2) hE.2.2 hnb htv
+    case_stepR hT hCk hi (RLink_of hE.2.1 hE.2.2.1) hE.2.2.1 hnb htv
   obtain ⟨hta, htb⟩ := tier_sum hS
   by_cases hj : j < (armsOf ra).length
   · obtain ⟨q, hq, c, hc, hvc, hk, hf⟩ := hA hj
@@ -15074,7 +16216,7 @@ theorem tstep_capR {p : Prog} {g : G} {mem : WeakMem.Memory} {pairs : List WeakM
       intro r hr
       simp only [List.mem_map] at hr
       obtain ⟨⟨s', t, ws⟩, hm, rfl⟩ := hr
-      have h' := cap_presR hop hA hncl hi hm (RLink_of hE.2.1 hE.2.2) hE.2.2
+      have h' := cap_presR hop hA hncl hi hm (RLink_of hE.2.1 hE.2.2.1) hE.2.2.1
       exact ⟨ρ, η, c₁, Rf, Rs, rfl, hE, ⟨he, hck⟩, OpT_TvOK hP hop htv, h', rfl,
         retPw_skel hPS hpw (skel_subst_eq (OpT_retSk hop) th.σs 0 0 0), hDy.letW hterm rfl⟩
 
@@ -15097,7 +16239,7 @@ theorem tstep_claimR {p : Prog} {g : G} {mem : WeakMem.Memory} {pairs : List Wea
       intro r hr
       simp only [List.mem_map] at hr
       obtain ⟨⟨s', t, ws⟩, hm, rfl⟩ := hr
-      obtain ⟨n, j, Rf', h', hle⟩ := claim_presR hop hi hm (RLink_of hE.2.1 hE.2.2) hE.2.2
+      obtain ⟨n, j, Rf', h', hle⟩ := claim_presR hop hi hm (RLink_of hE.2.1 hE.2.2.1) hE.2.2.1
       refine ⟨n, j, Rf' + Rs, ⟨ρ, η, c₁, Rf', Rs, rfl, hE, ⟨he, hck⟩, OpT_TvOK hP hop htv, h', rfl,
         retPw_skel hPS hpw (skel_subst_eq (OpT_retSk hop) th.σs 0 0 0), hDy.letW hterm rfl⟩, ?_⟩
       intro k
@@ -15149,7 +16291,7 @@ theorem tstep_ret {p : Prog} {g : G} {mem : WeakMem.Memory} {pairs : List WeakMe
   | ret hu _ hsub =>
       obtain ⟨hi1, rt, ws, hea, hv, hl⟩ := use_FInv hu hi
       obtain ⟨hs, hl'⟩ := Lay_canon hsub hl
-      have hK := hi1.2.2.1 η (Ext_refl hE.2.1 hE.2.2) ws (by rw [← hs]; exact VR_sub hi1.1 hsub _ _ hv) hl'
+      have hK := hi1.2.2.1 η (Ext_refl hE.2.1 hE.2.2.1) ws (by rw [← hs]; exact VR_sub hi1.1 hsub _ _ hv) hl'
       cases hstk : th.stack with
       | nil => exact absurd hstk hst
       | cons f rest =>
@@ -15349,6 +16491,7 @@ theorem ty_shiftI_self : ∀ (t : Ty) (c : Nat), (t.shiftI c).idxMentions c = fa
   | iall t ih => intro c; simp only [Ty.shiftI, Ty.idxMentions, ih]
   | iex t ih => intro c; simp only [Ty.shiftI, Ty.idxMentions, ih]
   | refine t ψ ih => intro c; simp only [Ty.shiftI, Ty.idxMentions, ih, pred_shift_self]; rfl
+  | opq o => intro c; cases o <;> simp [Ty.shiftI, Ty.idxMentions, Opq.mapI, Opq.idx, Opq.idx2, idx_shift_self]
   | _ => intro c; rfl
 
 theorem ty_shiftI_succ : ∀ (t : Ty) (c k : Nat), k ≥ c → (t.shiftI c).idxMentions (k + 1) = t.idxMentions k := by
@@ -15377,6 +16520,7 @@ theorem ty_shiftI_succ : ∀ (t : Ty) (c k : Nat), k ≥ c → (t.shiftI c).idxM
   | iall t ih => intro c k hk; simp only [Ty.shiftI, Ty.idxMentions, ih (c + 1) (k + 1) (by omega)]
   | iex t ih => intro c k hk; simp only [Ty.shiftI, Ty.idxMentions, ih (c + 1) (k + 1) (by omega)]
   | refine t ψ ih => intro c k hk; simp only [Ty.shiftI, Ty.idxMentions, ih c k hk, pred_shift_succ c k hk]
+  | opq o => intro c k hk; cases o <;> simp [Ty.shiftI, Ty.idxMentions, Opq.mapI, Opq.idx, Opq.idx2, idx_shift_succ c k hk]
   | _ => intro c k hk; rfl
 
 theorem idxMentions_subst (σs : List Ty) : ∀ (t : Ty) (c d k : Nat), k < d →
@@ -15636,6 +16780,7 @@ theorem idxMentions_cl_eq (ρ : Nat → Nat) (W : Nat → Ty) (hW : ∀ j m, (W 
       intro c d k h
       rcases st with _ | ⟨P, i⟩ <;>
         simp [cl, Ty.idxMentions, Option.map, Option.any, clI_mentions_eq ρ d k h]
+  | opq o => intro c d k h; cases o <;> simp [cl, Ty.idxMentions, Opq.mapI, Opq.idx, Opq.idx2, clI_mentions_eq ρ d k h]
   | _ => intro c d k h; rfl
 
 /-- A closure keeps exactly the bound type mentions. -/
@@ -15727,6 +16872,7 @@ theorem countI_cl_eq (ρ : Nat → Nat) (W : Nat → Ty) (hWT : ∀ j m, (W j).t
   | ptr μ t _ => intro c d k h; have e := hm (.ptr μ t) c d k h; simp only [cl] at e ⊢; simp only [Ty.countI, e]
   | ptrOpt μ t _ => intro c d k h; have e := hm (.ptrOpt μ t) c d k h; simp only [cl] at e ⊢; simp only [Ty.countI, e]
   | loc μ t _ => intro c d k h; have e := hm (.loc μ t) c d k h; simp only [cl] at e ⊢; simp only [Ty.countI, e]
+  | opq o => intro c d k h; have e := hm (.opq o) c d k h; simp only [cl] at e ⊢; simp only [Ty.countI, e]
   | _ => intro c d k h; rfl
 
 theorem info_sig (t : Ty) : info Ty.top (sig t) = info Ty.top t := by
@@ -16304,7 +17450,7 @@ theorem tstep_call {p : Prog} {g : G} {mem : WeakMem.Memory} {pairs : List WeakM
           intro r hr
           simp only [List.mem_singleton] at hr
           subst hr
-          refine ⟨vinsL 0 (us.map (ev ρ)) ρ, subE ρ η ts.reverse, declCx d, rfl, ⟨hE.1, Coh_subE hE.2.1, CohR_subE hE.2.1 hE.2.2⟩, ⟨hbody, TermA4.CkW_call (ρ₀ := ρ) hT.2.2.2 (fun k => (hE.2.1 k).1.1) hinst
+          refine ⟨vinsL 0 (us.map (ev ρ)) ρ, subE ρ η ts.reverse, declCx d, rfl, ⟨hE.1, Coh_subE hE.2.1, CohR_subE hE.2.1 hE.2.2.1, hE.2.2.2.transport rfl rfl rfl⟩, ⟨hbody, TermA4.CkW_call (ρ₀ := ρ) hT.2.2.2 (fun k => (hE.2.1 k).1.1) hinst
               (TermA4.opArgOK_call hoa) (hPW.ck d (List.mem_of_find?_eq_some hd))⟩, declCx_TvOK hDT hRI,
             ⟨Sat_nil _, ?_, ?_, ?_, ?_⟩,
             fun f rest h ws => by injection h with h1 h2; subst h1; rfl, by rw [hterm] at hDy; obtain ⟨S, H, hS, hin, hσ, hX⟩ := hDy.callEdge; exact dyFr_enter (ProgRetIall.dy (p := p)) hS hin hσ hX (fun k => (hE.2.1 k).1) hd (ts_tb_of_inst hinst hi.2.2.2.2.1)⟩
@@ -16322,7 +17468,7 @@ theorem tstep_call {p : Prog} {g : G} {mem : WeakMem.Memory} {pairs : List WeakM
           · intro η' hx ws' hv' hl2
             obtain ⟨h2, hC⟩ := Ext_back (η₁ := subE ρ η ts.reverse) hE.2.1 hx rfl rfl rfl rfl rfl rfl rfl rfl
             have hv'' := (VR_coh (Coh_subE h2.1) hx.1 hx.2.1.symm hC _ _ _ _).2 hv'
-            refine ⟨ρ, η.withSto η'.sto η'.ini η'.pfr η'.seen η'.box (max η.rid η'.rid) η'.fp η'.rini, c', hC, ⟨hE.1, h2.1, h2.2.2.2.2.2.2.2.2.2.2.1⟩, ⟨he, hck⟩, htv',
+            refine ⟨ρ, η.withSto η'.sto η'.ini η'.pfr η'.seen η'.box (max η.rid η'.rid) η'.fp η'.rini, c', hC, ⟨hE.1, h2.1, h2.2.2.2.2.2.2.2.2.2.2.1, hE.2.2.2.ext h2⟩, ⟨he, hck⟩, htv',
               bind_FInv hb (FInv_ext hE.2.1 h2 (handOff_FInv _ _ hi1)) ((VR_call ts us _ ρ d.retTy _ ws').2 hv'') ?_, fun f rest h ws => by rw [bind_ret hb, iteH_ret, use_ret hu]; exact hpw f rest h ws, by rw [hterm] at hDy; exact hDy.let_.wit rfl⟩
             exact ⟨hl2.1, (eskel_of_skel Er).symm, hl2.2.2.1, hl2.2.2.2.1, (elyt_of_lyt Lr).symm⟩
           · exact WitL_call hi.2.2.2.1 hi.2.2.2.2.1 (fun k => (hE.2.1 k).1) (instantiate_ts hinst)
@@ -16364,7 +17510,7 @@ theorem tstep_tail {p : Prog} {g : G} {mem : WeakMem.Memory} {pairs : List WeakM
       intro r hr
       simp only [List.mem_singleton] at hr
       subst hr
-      refine ⟨vinsL 0 (us.map (ev ρ)) ρ, subE ρ η ts.reverse, declCx d, rfl, ⟨hE.1, Coh_subE hE.2.1, CohR_subE hE.2.1 hE.2.2⟩, ⟨hbody, TermA4.CkW_call (ρ₀ := ρ) hT.2.2.2 (fun k => (hE.2.1 k).1.1) hinst
+      refine ⟨vinsL 0 (us.map (ev ρ)) ρ, subE ρ η ts.reverse, declCx d, rfl, ⟨hE.1, Coh_subE hE.2.1, CohR_subE hE.2.1 hE.2.2.1, hE.2.2.2.transport rfl rfl rfl⟩, ⟨hbody, TermA4.CkW_call (ρ₀ := ρ) hT.2.2.2 (fun k => (hE.2.1 k).1.1) hinst
               (TermA4.checkW_tail_args hT.2.1) (hPW.ck d (List.mem_of_find?_eq_some hd))⟩, declCx_TvOK hDT hRI,
             ⟨Sat_nil _, ?_, ?_, ?_, ?_⟩,
             fun f rest h ws => by
@@ -16520,17 +17666,21 @@ theorem tstep_fnptr {p : Prog} {g : G} {mem : WeakMem.Memory} {pairs : List Weak
           have hwa' : d.argTy.wf 0 0 = true := by simpa [htp, hidx] using hwa
           have hwr' : d.retTy.wf 0 0 = true := by simpa [htp, hidx] using hwr
           have hn : d.name = f := by simpa using List.find?_some hd
-          have hvr : ∀ kd, VR ρ η (.code d.argTy d.retTy kd) (shp (.code d.argTy d.retTy kd)) [cst (.num i)] := by
-            intro kd
+          have hkd : ∀ k0, d.kind = k0 →
+              KindLe d (match k0 with | .restricted f s ro _ => .restricted f s ro | _ => .plain) := by
+            intro k0 hk0
+            cases k0 <;> simp only [KindLe] <;> exact ⟨_, _, _, _, hk0, Nat.le_refl _, Nat.le_refl _, id⟩
+          have hvr : ∀ kd, KindLe d kd → VR ρ η (.code d.argTy d.retTy kd) (shp (.code d.argTy d.retTy kd)) [cst (.loc ⟨i, 0⟩ 0)] := by
+            intro kd hk
             simp only [VR]
             refine ⟨i, d, rfl, by rw [hE.1]; exact hpi, by rw [hE.1, hn]; exact hd, htp, hidx,
-              cl_wf _ hwa', cl_wf _ hwr'⟩
+              cl_wf _ hwa', cl_wf _ hwr', hk⟩
           simp only [tstep, hterm, evalOp, hp, hix, hd, List.map_cons, List.map_nil]
           refine ⟨by simp, ?_⟩
           intro r hr
           simp only [List.mem_singleton] at hr
           subst hr
-          exact ⟨ρ, η, c', rfl, hE, ⟨he, hck⟩, htv', by (have h := bind_FInv hb hi (hvr _) (Lay_code th.σs hwa' hwr' _); (try simp only [withS] at h); (try simp only [withS]); revert h; cases d.kind <;> exact id), retPw_skel hPS hpw (skel_subst_eq hk th.σs 0 0 0), hDy.letW hterm rfl⟩
+          exact ⟨ρ, η, c', rfl, hE, ⟨he, hck⟩, htv', by (have h := bind_FInv hb hi (hvr _ (hkd _ rfl)) (Lay_code th.σs hwa' hwr' _); (try simp only [withS] at h); (try simp only [withS]); revert h; cases d.kind <;> exact id), retPw_skel hPS hpw (skel_subst_eq hk th.σs 0 0 0), hDy.letW hterm rfl⟩
 
 /-- **P1 + P4 at the thread, `callc`**: a call through a code value.  The
 value's `VR` names the block, whose declared signature is the closure of the
@@ -16557,7 +17707,7 @@ theorem tstep_callc {p : Prog} {g : G} {mem : WeakMem.Memory} {pairs : List Weak
           subst σ' τ'
           obtain ⟨rtf, wsf, hef, hvf, hlf⟩ := peek_VR hi.2.1 htf
           simp only [VR] at hvf
-          obtain ⟨i, D, hwv, hpi, hfd, htp, hidx, lσ, lτ⟩ := hvf
+          obtain ⟨i, D, hwv, hpi, hfd, htp, hidx, lσ, lτ, -⟩ := hvf
           obtain ⟨w, rfl, hw⟩ := map_singleton hwv
           rw [hE.1] at hpi hfd
           have hDT := hP D (List.mem_of_find?_eq_some hfd)
@@ -16595,7 +17745,7 @@ theorem tstep_callc {p : Prog} {g : G} {mem : WeakMem.Memory} {pairs : List Weak
           intro r hr
           simp only [List.mem_singleton] at hr
           subst hr
-          refine ⟨fun _ => 0, CE η, declCx D, rfl, ⟨hE.1, Coh_CE η, CohR_CE η⟩, ⟨hbody, TermA4.CkW_decl (hPW.ck D (List.mem_of_find?_eq_some hfd)) (TermA4.WitA_void (fun _ => rfl))⟩, declCx_TvOK hDT hRI, ⟨Sat_nil _, ?_, ?_, ?_, ?_⟩,
+          refine ⟨fun _ => 0, CE η, declCx D, rfl, ⟨hE.1, Coh_CE η, CohR_CE η, hE.2.2.2.transport rfl rfl rfl⟩, ⟨hbody, TermA4.CkW_decl (hPW.ck D (List.mem_of_find?_eq_some hfd)) (TermA4.WitA_void (fun _ => rfl))⟩, declCx_TvOK hDT hRI, ⟨Sat_nil _, ?_, ?_, ?_, ?_⟩,
             fun f rest h ws => by
               injection h with h1 h2; subst h1
               exact (hSig rr ws).symm.trans ((congrArg (fun t => TermPtrRts.pubWords t ws) Er).trans (hSig _ ws)), dyFr_enter_nil (ProgRetIall.dy (p := p)) (List.mem_of_find?_eq_some hfd)⟩
@@ -16615,7 +17765,7 @@ theorem tstep_callc {p : Prog} {g : G} {mem : WeakMem.Memory} {pairs : List Weak
             have hv'' : VR (fun _ => 0) (CE (η.withSto η'.sto η'.ini η'.pfr η'.seen η'.box (max η.rid η'.rid) η'.fp η'.rini)) D.retTy _ ws' :=
               (VR_coh hx.1 (Coh_CE (η.withSto η'.sto η'.ini η'.pfr η'.seen η'.box (max η.rid η'.rid) η'.fp η'.rini)) hx.2.1 hC.symm _ _ _ _).1 hv'
             have hw2 : wc (close [] D.retTy) = wc rr := (wc_of_sig Er).symm
-            refine ⟨ρ, η.withSto η'.sto η'.ini η'.pfr η'.seen η'.box (max η.rid η'.rid) η'.fp η'.rini, c', hC, ⟨hE.1, h2.1, h2.2.2.2.2.2.2.2.2.2.2.1⟩, ⟨he, hck⟩, htv', bind_FInv hb (FInv_ext hE.2.1 h2 (handOff_FInv _ _ hi1)) ?_
+            refine ⟨ρ, η.withSto η'.sto η'.ini η'.pfr η'.seen η'.box (max η.rid η'.rid) η'.fp η'.rini, c', hC, ⟨hE.1, h2.1, h2.2.2.2.2.2.2.2.2.2.2.1, hE.2.2.2.ext h2⟩, ⟨he, hck⟩, htv', bind_FInv hb (FInv_ext hE.2.1 h2 (handOff_FInv _ _ hi1)) ?_
               ⟨ShapeC_wc hw2 hl2.1, hsr, hw2 ▸ hl2.2.2.1, Valid_of_sig Er.symm hl2.2.2.2.1, by
                 have hy := hlf.2.2.2.2
                 simp only [close, substTs, lyt, etok, Ty.code.injEq] at hy
@@ -16638,7 +17788,7 @@ theorem VRR_instTs (us : List Idx) (η : TEnv) :
       VRR ρ η (instT us d t) rt ws R ↔ VRR (vinsL d (us.map (ev (fun k => ρ (k + d)))) ρ) η t rt ws R
   | .intS i, d, ρ, _, _, _ => by simp [instT, VRR, ev_instIs]
   | .int, _, _, _, _, _ => by simp [instT, VRR]
-  | .opq _, _, _, _, _, _ => by simp [instT, VRR, VR]
+  | .opq o, d, ρ, _, _, _ => by simp only [instT, VRR, VR]; exact and_congr_left fun _ => OpqR_mapI (ev_instIs us d ρ) o _
   | .tid, _, _, _, _, _ => by simp [instT, VRR, VR]
   | .fix _ _, _, _, _, _, _ => by simp [instT, VRR]
   | .lanes _ _, _, _, _, _, _ => by simp [instT, VRR]
@@ -16666,7 +17816,7 @@ theorem VRR_instTs (us : List Idx) (η : TEnv) :
       simp only [instT, VRR, cl_instTs]
   | .array _ _, _, _, _, _, _ => by simp [instT, VRR]
   | .ptr _ _, _, _, _, _, _ => by simp only [instT, VRR, cl_instTs, ModeOK_inst, ownW_inst]
-  | .ptrOpt _ _, _, _, _, _, _ => by simp only [instT, VRR, cl_instTs, ModeOK_inst, ownW_inst]
+  | .ptrOpt _ _, _, _, _, _, _ => by simp only [instT, VRR, cl_instTs, ModeOK_inst, ownW_inst, vrdev_instM]
   | .loc _ _, _, _, _, _, _ => by simp only [instT, VRR, cl_instTs, ModeOK_inst, modeIni_inst, ownW_inst]
   | .share _, _, _, _, _, _ => by simp [instT, VRR, ev_instIs]
   | .cap _ _, _, _, _, _, _ => by simp [instT, VRR]
@@ -16737,9 +17887,9 @@ theorem tstep_retR {p : Prog} {g : G} {mem : WeakMem.Memory} {pairs : List WeakM
   rw [hterm] at hT
   cases hT with
   | ret hu _ hsub =>
-      obtain ⟨rt, ws, R, Rr, hea, hv, hl, hvr, hi1, hle⟩ := useR hu hi hE.2.2
+      obtain ⟨rt, ws, R, Rr, hea, hv, hl, hvr, hi1, hle⟩ := useR hu hi hE.2.2.1
       obtain ⟨hs, hl'⟩ := Lay_canon hsub hl
-      have hK := hi1.2.1 η (Ext_refl hE.2.1 hE.2.2) ws R
+      have hK := hi1.2.1 η (Ext_refl hE.2.1 hE.2.2.1) ws R
         (by rw [← hs]; exact VRR_sub hi1.1.1 hsub _ _ _ hvr) hl'
       cases hstk : th.stack with
       | nil => exact absurd hstk hst
@@ -16787,7 +17937,7 @@ theorem tstep_callR {p : Prog} {g : G} {mem : WeakMem.Memory} {pairs : List Weak
           have hDT := hP d (List.mem_of_find?_eq_some hd)
           have hRI := ProgRetIall.ret d (List.mem_of_find?_eq_some hd)
           obtain ⟨hwa, hwr, -, -, hbody⟩ := id hDT
-          obtain ⟨rt0, ws, R, Rr, hea, hv, hl, hvr, hi1, hle⟩ := useR hu hi hE.2.2
+          obtain ⟨rt0, ws, R, Rr, hea, hv, hl, hvr, hi1, hle⟩ := useR hu hi hE.2.2.1
           obtain ⟨Rf', hR', hsum⟩ := Res_split hle
           have Ea := skel_call th.σs ts us d.argTy (hlen ▸ TvB_skel _ _ _ hwa)
           have Er := skel_call th.σs ts us d.retTy (hlen ▸ TvB_skel _ _ _ hwr)
@@ -16800,7 +17950,7 @@ theorem tstep_callR {p : Prog} {g : G} {mem : WeakMem.Memory} {pairs : List Weak
           simp only [List.mem_singleton] at hr
           subst hr
           refine ⟨vinsL 0 (us.map (ev ρ)) ρ, subE ρ η ts.reverse, declCx d, Rf', Rr + Rs, rfl,
-            ⟨hE.1, Coh_subE hE.2.1, CohR_subE hE.2.1 hE.2.2⟩, ⟨hbody, TermA4.CkW_call (ρ₀ := ρ) hCk.2.2 (fun k => (hE.2.1 k).1.1) hinst (TermA4.opArgOK_call hoa)
+            ⟨hE.1, Coh_subE hE.2.1, CohR_subE hE.2.1 hE.2.2.1, hE.2.2.2.transport rfl rfl rfl⟩, ⟨hbody, TermA4.CkW_call (ρ₀ := ρ) hCk.2.2 (fun k => (hE.2.1 k).1.1) hinst (TermA4.opArgOK_call hoa)
               (hPW.ck d (List.mem_of_find?_eq_some hd))⟩, declCx_TvOK hDT hRI,
             ⟨⟨Sat_nil _, ?_, fun _ _ _ _ _ => trivial, ?_, ?_⟩, ?_, HeldOK_mono (declCx_HeldOK ?_) hR'⟩, hsum Rs,
             fun f rest h ws => by injection h with h1 h2; subst h1; rfl, by rw [hterm] at hDy; obtain ⟨S, H, hS, hin, hσ, hX⟩ := hDy.callEdge; exact dyFr_enter (hPW.dy) hS hin hσ hX (fun k => (hE.2.1 k).1) hd (ts_tb_of_inst hinst hi.1.2.2.2.2.1)⟩
@@ -16832,8 +17982,8 @@ theorem tstep_callR {p : Prog} {g : G} {mem : WeakMem.Memory} {pairs : List Weak
             have hrid : (η.withSto η'.sto η'.ini η'.pfr η'.seen η'.box (max η.rid η'.rid) η'.fp η'.rini).rid = η'.rid :=
               Nat.max_eq_right hx.2.2.2.2.2.2.2.2.2.1
             refine ⟨Rr, Rs, rfl, ρ, η.withSto η'.sto η'.ini η'.pfr η'.seen η'.box (max η.rid η'.rid) η'.fp η'.rini, c', hC,
-              hrid, ⟨hE.1, h2.1, hr2⟩, ⟨he, hck⟩, htv',
-              bindR hb (FInvR_ext hE.2.1 hE.2.2 h2 (handOff_FInvR _ _ hi1)) (RLink_of h2.1 hr2)
+              hrid, ⟨hE.1, h2.1, hr2, hE.2.2.2.ext h2⟩, ⟨he, hck⟩, htv',
+              bindR hb (FInvR_ext hE.2.1 hE.2.2.1 h2 (handOff_FInvR _ _ hi1)) (RLink_of h2.1 hr2)
                 ((VRR_call ts us _ ρ d.retTy _ ws' R').2 hv'') ?_, fun f rest h ws => by rw [bind_ret hb, iteH_ret, use_ret hu]; exact hpw f rest h ws, by rw [hterm] at hDy; exact hDy.let_.wit rfl⟩
             exact ⟨hl2.1, (eskel_of_skel Er).symm, hl2.2.2.1, hl2.2.2.2.1, (elyt_of_lyt Lr).symm⟩
           · rw [← shp_of_skel Ea, ← hs]
@@ -16858,7 +18008,7 @@ theorem tstep_tailR {p : Prog} {g : G} {mem : WeakMem.Memory} {pairs : List Weak
       have hDT := hP d (List.mem_of_find?_eq_some hd)
       have hRI := ProgRetIall.ret d (List.mem_of_find?_eq_some hd)
       obtain ⟨hwa, hwr, -, -, hbody⟩ := id hDT
-      obtain ⟨rt0, ws, R, Rr, hea, hv, hl, hvr, hi1, hle⟩ := useR hu hi hE.2.2
+      obtain ⟨rt0, ws, R, Rr, hea, hv, hl, hvr, hi1, hle⟩ := useR hu hi hE.2.2.1
       have Ea := skel_call th.σs ts us d.argTy (hlen ▸ TvB_skel _ _ _ hwa)
       have Er := skel_call th.σs ts us d.retTy (hlen ▸ TvB_skel _ _ _ hwr)
       have Lr := lyt_call th.σs ts us d.retTy (hlen ▸ TvB_of_wf _ _ _ hwr)
@@ -16870,7 +18020,7 @@ theorem tstep_tailR {p : Prog} {g : G} {mem : WeakMem.Memory} {pairs : List Weak
       simp only [List.mem_singleton] at hr
       subst hr
       refine ⟨vinsL 0 (us.map (ev ρ)) ρ, subE ρ η ts.reverse, declCx d, Rf, Rs, rfl,
-        ⟨hE.1, Coh_subE hE.2.1, CohR_subE hE.2.1 hE.2.2⟩, ⟨hbody, TermA4.CkW_call (ρ₀ := ρ) hCk.2.2 (fun k => (hE.2.1 k).1.1) hinst (TermA4.checkW_tail_args hCk.1)
+        ⟨hE.1, Coh_subE hE.2.1, CohR_subE hE.2.1 hE.2.2.1, hE.2.2.2.transport rfl rfl rfl⟩, ⟨hbody, TermA4.CkW_call (ρ₀ := ρ) hCk.2.2 (fun k => (hE.2.1 k).1.1) hinst (TermA4.checkW_tail_args hCk.1)
           (hPW.ck d (List.mem_of_find?_eq_some hd))⟩, declCx_TvOK hDT hRI,
         ⟨⟨Sat_nil _, ?_, fun _ _ _ _ _ => trivial, ?_, ?_⟩, ?_,
           HeldOK_mono (declCx_HeldOK ?_) (Res_le_of_add_le hle)⟩, rfl,
@@ -16956,7 +18106,7 @@ theorem tstep_callcR {p : Prog} {g : G} {mem : WeakMem.Memory} {pairs : List Wea
           subst σ' τ'
           obtain ⟨rtf, wsf, hef, hvf, hlf⟩ := peek_VR hi.1.2.1 htf
           simp only [VR] at hvf
-          obtain ⟨i, D, hwv, hpi, hfd, htp, hidx, lσ, lτ⟩ := hvf
+          obtain ⟨i, D, hwv, hpi, hfd, htp, hidx, lσ, lτ, -⟩ := hvf
           obtain ⟨w, rfl, hw⟩ := map_singleton hwv
           rw [hE.1] at hpi hfd
           have hDT := hP D (List.mem_of_find?_eq_some hfd)
@@ -16981,7 +18131,7 @@ theorem tstep_callcR {p : Prog} {g : G} {mem : WeakMem.Memory} {pairs : List Wea
           have Er : sig rr = sig (close [] D.retTy) := by
             have e : sig rr = sig (close th.σs τ) := sig_of_eskel hsr
             rw [e, sig_WitL hi.1.2.2.2.1 ρ hoτ (lt_of_guardT htbf.2 hi.1.2.2.2.2.1), lτ, hD _ hwr']
-          obtain ⟨rt0, ws, R, Rr, hea, hv, hl, hvr, hi1, hle⟩ := useR hu hi hE.2.2
+          obtain ⟨rt0, ws, R, Rr, hea, hv, hl, hvr, hi1, hle⟩ := useR hu hi hE.2.2.1
           obtain ⟨Rf', hR', hsum⟩ := Res_split hle
           obtain ⟨hs, hl'⟩ := Lay_canon hsub hl
           simp only [tstep, hterm, hef, hw, hp, hpi, callFrame, enter, hfd, hea, retOf, Option.bind, bind, pure,
@@ -16990,7 +18140,7 @@ theorem tstep_callcR {p : Prog} {g : G} {mem : WeakMem.Memory} {pairs : List Wea
           intro r hr
           simp only [List.mem_singleton] at hr
           subst hr
-          refine ⟨fun _ => 0, CER η, declCx D, Rf', Rr + Rs, rfl, ⟨hE.1, Coh_CER η, CohR_CER η⟩, ⟨hbody, TermA4.CkW_decl (hPW.ck D (List.mem_of_find?_eq_some hfd)) (TermA4.WitA_void (fun _ => rfl))⟩,
+          refine ⟨fun _ => 0, CER η, declCx D, Rf', Rr + Rs, rfl, ⟨hE.1, Coh_CER η, CohR_CER η, hE.2.2.2.transport rfl rfl rfl⟩, ⟨hbody, TermA4.CkW_decl (hPW.ck D (List.mem_of_find?_eq_some hfd)) (TermA4.WitA_void (fun _ => rfl))⟩,
             declCx_TvOK hDT hRI,
             ⟨⟨Sat_nil _, ?_, fun _ _ _ _ _ => trivial, ?_, ?_⟩, ?_, HeldOK_mono (declCx_HeldOK ?_) hR'⟩, hsum Rs,
             fun f rest h ws => by
@@ -17026,15 +18176,15 @@ theorem tstep_callcR {p : Prog} {g : G} {mem : WeakMem.Memory} {pairs : List Wea
               Nat.max_eq_right hx.2.2.2.2.2.2.2.2.2.1
             have hw2 : wc (close [] D.retTy) = wc rr := (wc_of_sig Er).symm
             refine ⟨Rr, Rs, rfl, ρ, η.withSto η'.sto η'.ini η'.pfr η'.seen η'.box (max η.rid η'.rid) η'.fp η'.rini, c', hC,
-              hrid, ⟨hE.1, h2.1, hr2⟩, ⟨he, hck⟩, htv',
-              bindR hb (FInvR_ext hE.2.1 hE.2.2 h2 (handOff_FInvR _ _ hi1)) (RLink_of h2.1 hr2) ?_
+              hrid, ⟨hE.1, h2.1, hr2, hE.2.2.2.ext h2⟩, ⟨he, hck⟩, htv',
+              bindR hb (FInvR_ext hE.2.1 hE.2.2.1 h2 (handOff_FInvR _ _ hi1)) (RLink_of h2.1 hr2) ?_
               ⟨ShapeC_wc hw2 hl2.1, hsr, hw2 ▸ hl2.2.2.1, Valid_of_sig Er.symm hl2.2.2.2.1, by
                 have hy := hlf.2.2.2.2
                 simp only [close, substTs, lyt, etok, Ty.code.injEq] at hy
                 exact hy.2.1⟩, fun f rest h ws => by rw [bind_ret hb, iteH_ret, use_ret hu]; exact hpw f rest h ws, by rw [hterm] at hDy; exact hDy.let_.wit rfl⟩
             rw [shp_of_sig Er]; exact (VRR_code h2.1 hr2 lτ _ _ _).2 hv''
           · rw [← shp_of_sig Ea, ← hs]
-            exact (VRR_CER _ _ _ _ _).1 ((VRR_code hE.2.1 hE.2.2 lσ _ _ _).1 (VRR_sub hi1.1.1 hsub _ _ _ hvr))
+            exact (VRR_CER _ _ _ _ _).1 ((VRR_code hE.2.1 hE.2.2.1 lσ _ _ _).1 (VRR_sub hi1.1.1 hsub _ _ _ hvr))
 
 #print axioms VRR_call
 #print axioms declCx_HeldOK
@@ -17167,7 +18317,7 @@ box `x2` holding the same arm (`tag − s`) and a newer payload, read at `s2`, i
 theorem VR_ren0 (w1 w2 : Word) (x1 x2 : WeakMem.Address) (B1 B2 : Box)
     (h1 : w1.val = .loc x1 0) (h2 : w2.val = .loc x2 0) (ho2 : x2.offset = 0)
     (hpay : WLe B1.pay B2.pay) :
-    ∀ (t : Ty) (η : TEnv) (ρ : Nat → Nat) (R : Shp) (s1 s2 : Nat),
+    ∀ (t : Ty) (η : TEnv) (ρ : Nat → Nat) (R : Shp) (s1 s2 : Nat), (¬ η.DevL x1.label ∧ η.prog.length ≤ x1.label) →
       B1.tag + s2 = B2.tag + s1 →
       (∀ k S ws, ¬ η.rels k S ws) → bh R →
       η.box x1.label = some B1 → η.box x2.label = some B2 → η.sto x1.label = none →
@@ -17178,96 +18328,106 @@ theorem VR_ren0 (w1 w2 : Word) (x1 x2 : WeakMem.Address) (B1 B2 : Box)
   | unit | array | share | cap | tok | tok2 | tokE => intros; simp [VR]
   -- two words cannot be one
   | word2 | epair =>
-      intro η ρ R s1 s2 _ _ _ _ _ _ _ _ _ h
+      intro η ρ R s1 s2 hnd _ _ _ _ _ _ _ _ _ h
       simp [VR] at h
   | word r P =>
-      intro η ρ R s1 s2 _ _ _ _ _ _ _ _ _ h
+      intro η ρ R s1 s2 hnd _ _ _ _ _ _ _ _ _ h
       simp only [VR] at h ⊢
       refine ⟨h.1, fun hg => ?_⟩
       obtain ⟨n, hn, _⟩ := h.2 hg
       simp [h1] at hn
   | iall b ih =>
-      intro η ρ R s1 s2 ht hr hR hb1 hb2 hs hi hri hm h
+      intro η ρ R s1 s2 hnd ht hr hR hb1 hb2 hs hi hri hm h
       simp only [VR] at h ⊢
-      exact fun n => ih η (vcons n ρ) R s1 s2 ht hr hR hb1 hb2 hs hi hri hm (h n)
+      exact fun n => ih η (vcons n ρ) R s1 s2 hnd ht hr hR hb1 hb2 hs hi hri hm (h n)
   | void => intros; simp_all [VR]
-  | int => intro η ρ R s1 s2 _ _ _ _ _ _ _ _ _ h; simp [VR, h1] at h
+  | int => intro η ρ R s1 s2 hnd _ _ _ _ _ _ _ _ _ h; simp [VR, h1] at h
   | tid =>
-      intro η ρ R s1 s2 _ _ _ _ _ hs _ _ _ h
+      intro η ρ R s1 s2 hnd _ _ _ _ _ hs _ _ _ h
       simp only [VR] at h
       obtain ⟨l, c, he, hc, -⟩ := h
       simp only [List.map_cons, List.map_nil, h1, List.cons.injEq] at he
       have hl : x1.label = l := by cases he.1; rfl
       rw [hl, hc] at hs; cases hs
-  | intS => intro η ρ R s1 s2 _ _ _ _ _ _ _ _ _ h; simp [VR, h1] at h
-  | opq => intro η ρ R s1 s2 _ _ _ _ _ _ _ _ _ h; simp [VR, h1] at h
-  | code => intro η ρ R s1 s2 _ _ _ _ _ _ _ _ _ h; simp [VR, h1] at h
-  | tvar k => intro η ρ R s1 s2 _ hr _ _ _ _ _ _ _ h; simp only [VR, TEnv.get] at h; obtain ⟨_, _, h⟩ := h; exact absurd h (hr _ _ _)
+  | intS => intro η ρ R s1 s2 hnd _ _ _ _ _ _ _ _ _ h; simp [VR, h1] at h
+  | opq o =>
+      intro η ρ R s1 s2 hnd _ _ _ _ _ _ _ _ _ h
+      cases o <;> simp [VR, OpqR, h1] at h
+      obtain ⟨hd, rfl⟩ := h; exact absurd hd hnd.1
+  | code =>
+      intro η ρ R s1 s2 hnd _ _ _ _ _ _ _ _ _ h
+      simp only [VR] at h
+      obtain ⟨i, d, hx, hp, -⟩ := h
+      have hx' : x1 = ⟨i, 0⟩ := by simpa [h1] using hx
+      have hle : η.prog.length ≤ x1.label := hnd.2
+      rw [hx'] at hle
+      exact absurd (List.getElem?_eq_some_iff.1 hp).1 (Nat.not_lt.2 hle)
+  | tvar k => intro η ρ R s1 s2 hnd _ hr _ _ _ _ _ _ _ h; simp only [VR, TEnv.get] at h; obtain ⟨_, _, h⟩ := h; exact absurd h (hr _ _ _)
   | ptr _ _ =>
-      intro η ρ R s1 s2 _ _ _ _ _ hs _ _ _ h
+      intro η ρ R s1 s2 hnd _ _ _ _ _ hs _ _ _ h
       simp only [VR, List.map_cons, List.map_nil, List.cons.injEq, and_true, h1] at h
       obtain ⟨a, c, ha, _, hc, _⟩ := h; cases ha; rw [hs] at hc; cases hc
   | ptrOpt _ _ =>
-      intro η ρ R s1 s2 _ _ _ _ _ hs _ _ _ h
+      intro η ρ R s1 s2 hnd _ _ _ _ _ hs _ _ _ h
       simp only [VR, List.map_cons, List.map_nil, List.cons.injEq, and_true, h1] at h
       rcases h with h | ⟨a, c, ha, _, hc, _⟩
       · cases h
       · cases ha; rw [hs] at hc; cases hc
   | loc _ _ =>
-      intro η ρ R s1 s2 _ _ _ _ _ hs _ _ _ h
+      intro η ρ R s1 s2 hnd _ _ _ _ _ hs _ _ _ h
       simp only [VR, List.map_cons, List.map_nil, List.cons.injEq, and_true, h1] at h
       rcases h with ⟨h, _⟩ | ⟨a, c, _, ha, hc, _⟩
       · cases h
       · cases ha; rw [hs] at hc; cases hc
   | fix _ _ =>
-      intro η ρ R s1 s2 _ _ _ _ _ _ _ _ _ h
+      intro η ρ R s1 s2 hnd _ _ _ _ _ _ _ _ _ h
       simp only [VR] at h; obtain ⟨_, n, hn, _⟩ := h; simp [h1] at hn
   | lanes _ _ =>
-      intro η ρ R s1 s2 _ _ _ _ _ _ _ _ _ h
+      intro η ρ R s1 s2 hnd _ _ _ _ _ _ _ _ _ h
       simp only [VR] at h; obtain ⟨_, n, hn⟩ := h; simp [h1] at hn
   | refine t ψ ih =>
-      intro η ρ R s1 s2 ht hr hR hb1 hb2 hs hi hri hm h
+      intro η ρ R s1 s2 hnd ht hr hR hb1 hb2 hs hi hri hm h
       simp only [VR] at h ⊢
-      exact ⟨ih η ρ R s1 s2 ht hr hR hb1 hb2 hs hi hri hm h.1, IniR_ren h1 h2 (TEnv.selIni_le_at η t hi hri) ψ h.2⟩
+      exact ⟨ih η ρ R s1 s2 hnd ht hr hR hb1 hb2 hs hi hri hm h.1, IniR_ren h1 h2 (TEnv.selIni_le_at η t hi hri) ψ h.2⟩
   | mu b ih =>
-      intro η ρ R s1 s2 ht hr hR hb1 hb2 hs hi hri hm h
+      intro η ρ R s1 s2 hnd ht hr hR hb1 hb2 hs hi hri hm h
       simp only [VR] at h ⊢
-      refine ih _ ρ R s1 s2 ht ?_ hR hb1 hb2 hs hi hri hm h
+      refine ih _ ρ R s1 s2 hnd ht ?_ hR hb1 hb2 hs hi hri hm h
       intro k S ws hk
       cases k with
       | zero => simp [TEnv.push0, TEnv.ins, TEnv.insR] at hk
       | succ k => exact hr k S ws (by simpa [TEnv.push0, TEnv.ins, TEnv.insR] using hk)
   | prod a b _ _ =>
-      intro η ρ R s1 s2 _ _ hR _ _ _ _ _ _ h
+      intro η ρ R s1 s2 hnd _ _ hR _ _ _ _ _ _ h
       simp only [VR] at h
       obtain ⟨ra, rb, hr, _⟩ := h
       cases R <;> simp_all [vsh, bh]
   | iex b ih =>
-      intro η ρ R s1 s2 ht hr hR hb1 hb2 hs hi hri hm h
+      intro η ρ R s1 s2 hnd ht hr hR hb1 hb2 hs hi hri hm h
       simp only [VR] at h ⊢
       obtain ⟨n, rb, w, hrt, hv⟩ := h
       cases R with
       | iex m r0 =>
           simp only [vsh, Shp.iex.injEq] at hrt
           obtain ⟨rfl, rfl⟩ := hrt
-          exact ⟨m, vsh s2 r0, w, rfl, ih η _ r0 s1 s2 ht hr hR hb1 hb2 hs hi hri hm hv⟩
+          exact ⟨m, vsh s2 r0, w, rfl, ih η _ r0 s1 s2 hnd ht hr hR hb1 hb2 hs hi hri hm hv⟩
       | _ => simp [vsh] at hrt
   | tex κ b ih =>
-      intro η ρ R s1 s2 ht hr hR hb1 hb2 hs hi hri hm h
+      intro η ρ R s1 s2 hnd ht hr hR hb1 hb2 hs hi hri hm h
       simp only [VR] at h ⊢
       obtain ⟨n, rb, s, hrt, hc, hk, hv⟩ := h
       cases R with
       | tex m r0 =>
           simp only [vsh, Shp.tex.injEq] at hrt
           obtain ⟨rfl, rfl⟩ := hrt
-          refine ⟨m, vsh s2 r0, s, rfl, hc, hk, ih _ ρ r0 s1 s2 ht ?_ hR hb1 hb2 hs hi hri hm hv⟩
+          refine ⟨m, vsh s2 r0, s, rfl, hc, hk, ih _ ρ r0 s1 s2 hnd ht ?_ hR hb1 hb2 hs hi hri hm hv⟩
           intro k S ws hk
           cases k with
           | zero => simp [TEnv.push0, TEnv.ins, TEnv.insR] at hk
           | succ k => exact hr k S ws (by simpa [TEnv.push0, TEnv.ins, TEnv.insR] using hk)
       | _ => simp [vsh] at hrt
   | sum a b iha ihb =>
-      intro η ρ R s1 s2 ht hr hR hb1 hb2 hs hi hri hm h
+      intro η ρ R s1 s2 hnd ht hr hR hb1 hb2 hs hi hri hm h
       simp only [VR] at h ⊢
       obtain ⟨n, Ra, Rb, hrt, h⟩ := h
       cases R with
@@ -17287,14 +18447,14 @@ theorem VR_ren0 (w1 w2 : Word) (x1 x2 : WeakMem.Address) (B1 B2 : Box)
               by rcases hm with hm | hm; exact Or.inl hm; exact Or.inr (by simpa using hm), fun hj => ?_, fun hj => ?_⟩⟩
             · have e : B2.tag - s2 = B1.tag - s1 := by omega
               rw [e] at hj ⊢
-              refine ⟨fun hx => iha η ρ (shp Ra) s1 s2 ht hr (bh_shp Ra hx) hb1 hb2 hs hi hri hm ((hA hj).1 hx),
+              refine ⟨fun hx => iha η ρ (shp Ra) s1 s2 hnd ht hr (bh_shp Ra hx) hb1 hb2 hs hi hri hm ((hA hj).1 hx),
                 fun hx => ?_⟩
               obtain ⟨q, hq, hs1, hw1, hv1, hv⟩ := (hA hj).2 hx
               obtain ⟨q', hq', hw'⟩ := ofArm_wle hpay hq
               exact ⟨q', hq', ShapeC_vals hw'.vals hs1, hw1, Valid_vals _ _ _ hw'.vals hv1, VR_up _ _ _ _ hw' hv⟩
             · have e : B2.tag - s2 = B1.tag - s1 := by omega
               rw [e] at hj ⊢
-              refine ⟨fun hx => ihb η ρ (shp Rb) (s1 + (armsOf Ra).length) (s2 + (armsOf Ra).length) (by omega)
+              refine ⟨fun hx => ihb η ρ (shp Rb) (s1 + (armsOf Ra).length) (s2 + (armsOf Ra).length) hnd (by omega)
                 hr (bh_shp Rb hx) hb1 hb2 hs hi hri hm ((hB hj).1 hx), fun hx => ?_⟩
               obtain ⟨q, hq, hs1, hw1, hv1, hv⟩ := (hB hj).2 hx
               obtain ⟨q', hq', hw'⟩ := ofArm_wle hpay hq
@@ -17336,9 +18496,10 @@ theorem VR_ren {η : TEnv} (hc : Coh η) {ρ : Nat → Nat} {t : Ty} {R : Shp} {
     (hb1 : η.box x1.label = some B1) (hb2 : η.box x2.label = some B2) (hs : η.sto x1.label = none)
     (hi : η.ini x1.label ≤ η.ini x2.label) (ht : B1.tag + s2 = B2.tag + s1) (hpay : WLe B1.pay B2.pay)
     (hm : BoxSeen η x2.label B2 ∨ B2.fr ≤ w2.view) (hR : bh R)
-    (h : VR ρ η t (vsh s1 R) [w1]) (hri : min (η.ini x1.label) (η.rini x1.label) ≤ η.rini x2.label) : VR ρ η t (vsh s2 R) [w2] := by
+    (h : VR ρ η t (vsh s1 R) [w1]) (hri : min (η.ini x1.label) (η.rini x1.label) ≤ η.rini x2.label)
+    (hnd : ¬ η.DevL x1.label) (hcd : η.prog.length ≤ x1.label) : VR ρ η t (vsh s2 R) [w2] := by
   have c := fun S ws => VR_close hc ρ t [] 0 ρ ρ S ws (fun _ => rfl) (fun _ hk => absurd hk (Nat.not_lt_zero _))
-  exact (c _ _).2 (VR_ren0 w1 w2 x1 x2 B1 B2 h1 h2 ho2 hpay _ (CE η) ρ R s1 s2 ht (fun _ _ _ h => h) hR
+  exact (c _ _).2 (VR_ren0 w1 w2 x1 x2 B1 B2 h1 h2 ho2 hpay _ (CE η) ρ R s1 s2 ⟨hnd, hcd⟩ ht (fun _ _ _ h => h) hR
     hb1 hb2 hs hi hri hm ((c _ _).1 h))
 
 
@@ -18203,6 +19364,8 @@ end TermSound
 #print axioms TermSound.TEnv.ownTop_shiftTN
 #print axioms TermSound.TEnv.ownTop_shiftIN
 #print axioms TermSound.TEnv.ownHead_cl0
+#print axioms TermSound.VR_devArrLoc_of_ptrOpt
+#print axioms TermSound.VRR_devArrLoc_of_ptrOpt
 #print axioms TermSound.TEnv.ownTop_cl
 #print axioms TermSound.TEnv.selIni_cl
 #print axioms TermSound.TEnv.selIni_le_at

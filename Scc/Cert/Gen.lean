@@ -267,6 +267,10 @@ structure Placement where
   post-pass output `outF` (`Isa.final`), relates it to the emitter's by the pass check
   `final_check`, and its reproducibility check passes `(granule := true)`. -/
   granule : Bool := false
+  /-- `some u` when the input was the surface program `u` (a `.u` file): `source` is then the
+  core text sce's elaborator produced from it (the text `scc --emit-w` writes), which `scc`
+  compiled; the file says so where it describes `source`. Only the prose depends on it. -/
+  elabFrom : Option String := none
 
 /-- The programs with a release theorem (`Spike/Test/Ret0Release{A64,X64}.lean`):
 their certificate's docstring points at it (`docstring`). -/
@@ -381,6 +385,14 @@ def docstring (cfg : Config) (name srcHash asmHash : String) (sized : Bool := fa
    recomputed on it (`outF_out` relates it to `out`), equal to the literal `outFLit` (`outF_eq`),
    on which the components are decided; the loader's parse of `asm` is `outF`'s code and data
    sections (`parsesTo`). The reproducibility check passes `(granule := true)`." else ""
+  let sourceItem := match pl.elabFrom with
+    | none => s!"`source` and `asm` are the WeakCore source and the assembler text `scc`
+   wrote, verbatim (SHA-256 of their UTF-8 bytes: source `{srcHash}`, asm
+   `{asmHash}`)."
+    | some u => s!"`source` is the WeakCore core text that sce's elaborator produced from
+   `{u}` (the text `scc --emit-w` writes), which `scc` compiled, and `asm` the
+   assembler text `scc` wrote, both verbatim (SHA-256 of their UTF-8 bytes:
+   source `{srcHash}`, asm `{asmHash}`)."
   s!"/-!
 # scc certificate skeleton: `{name}`, `--arch {cfg.arch.name}`
 
@@ -395,9 +407,7 @@ for that future statement.
 
 What the file establishes:
 
-1. `source` and `asm` are the WeakCore source and the assembler text `scc`
-   wrote, verbatim (SHA-256 of their UTF-8 bytes: source `{srcHash}`, asm
-   `{asmHash}`).
+1. {sourceItem}
 2. *Reproducibility, by evaluation (a `#guard`, not a proof):* `source`, run
    through `scc`'s frontend, lowering and emitter at elaboration time
    (`{isa.ns}.reproduces`), gives exactly `asm`.  This trusts the Lean
@@ -1200,6 +1210,27 @@ theorem outF_out :
 #guard {isa.link}.parsesTo {asmArg} outF.prog outF.secs
 "
 
+/-- The fail-fast check of a certificate (`placePart`): an evaluation, not a proof, placed before
+the kernel's decisions. `test` is the head of an `if` (`if b` or `if let some n := e`) that holds
+when the statement the file makes is false of the literal the decisions read; the check then
+prints `msg` (a `String` term) and stops with exit status 1, instead of running decisions the
+kernel would refuse after minutes. The theorems do not depend on it. `msg` is written to the
+process's own standard error by a `sh` child that inherits it, not by `IO.eprintln` (`#eval`
+collects that into the message log, which `IO.Process.exit` discards unprinted) nor by a reopened
+`/dev/stderr` (its own file offset: a later write through the inherited descriptor, such as
+`scc --check`'s verdict into a redirected file, overwrites it). -/
+def failFastGuard (test msg : String) : String := s!"
+-- Fail fast (evaluation, not a proof): the statement below is checked on the literal first,
+-- so that a file that cannot check stops here, before the kernel's decisions.
+#eval show IO Unit from do
+  {test} then
+    let msg := {msg}
+    let child ← IO.Process.spawn
+      \{ cmd := \"sh\", args := #[\"-c\", \"printf '%s\\\\n' \\\"$1\\\" >&2\", \"sh\", msg], stdout := .null }
+    let _ ← child.wait
+    IO.Process.exit 1
+"
+
 /-- The acceptance and placement part of a certificate (`render`): the
 source program as a term, its acceptance, `out`, the parse check, the
 placement decisions and, for an accepted program, `prog_cert_ready`. -/
@@ -1472,8 +1503,10 @@ theorem prog_placeOK2 : {sns}.placeOK2 {can} {oT} = true := by
     prog_placeOK_6 prog_placeOK_7 prog_placeOK_8 prog_placeOK_9 prog_placeOK_11 prog_placeOK_12c
     prog_placeOK_12p prog_placeOK_13
 "
+  -- A4 also reads the configuration
+  let cfgArgOf (n : Nat) : String := if n == 4 then s!" {can}" else ""
   let negative (n : Nat) : String :=
-    let cfgArg := if n == 4 then s!" {can}" else ""
+    let cfgArg := cfgArgOf n
     s!"
 /-- A{n} of `{oL}` fails (kernel-checked). -/
 theorem prog_placeOK_{n} : {ns}.a{n}{cfgArg} {oL} {t} = false := by
@@ -1494,12 +1527,21 @@ theorem prog_not_placeOK : {ns}.placeOK {can} {oT} = false := by
 untrusted), trusted through `out_eq`. -/
 def outLit : {ns}.Out := scc_lit% out
 "
+  -- The fail-fast check (`failFastGuard`) of the statement the file makes, on `outLit`, before
+  -- `out_eq` and the decisions; none with `Placement.granule` (no `outLit`).
+  let checksT := if pl.spawn then s!"{sns}.checks2 {can}" else s!"{ns}.checks {can}"
+  let failFast := if pl.granule then "" else match pl.fails with
+    | some n => failFastGuard s!"if {ns}.a{n}{cfgArgOf n} {oL} {t}"
+      s!"\"scc certificate: A{n} holds of {oL} (by evaluation), so the statement that it fails cannot check\""
+    | none => failFastGuard
+      s!"if let some n := Scc.Cert.PlaceOK.Checks.firstFail ({checksT}) ({ns}.tablesOf {can}) {oL}"
+      s!"s!\"scc certificate: placeOK fails on {oL} at A\{n} (by evaluation), so the file cannot check (scc --cert-fails \{n} writes the file that proves the failure)\""
   let place := s!"
 /-- The configuration of the placement check: the canonical one, with the
 program's thread entries and their stack budget (`needOk`'s). -/
 def placeCfg : Scc.Cert.PlaceOK.Config :=
   \{ Scc.Cert.PlaceOK.Config.canonical with needBudget := {pl.budget}, entries := [{es}] }
-{outLitDef}{outEq}{tables}{match pl.fails with | some n => negative n | none => if pl.spawn then positive2 else positive}"
+{outLitDef}{failFast}{outEq}{tables}{match pl.fails with | some n => negative n | none => if pl.spawn then positive2 else positive}"
   -- With `Placement.granule` the parse is checked against `outF` (`granulePart`).
   let outGuard := if pl.granule then "" else s!"
 -- The loader's parse of `asm` is `out`'s code and data sections (evaluation,
@@ -1533,6 +1575,12 @@ computed from them. -/
 def out : {ns}.Out := {ns}.Out.ofEmitted ({isa.lower}.lowerAll config prog_src){outArgs}
 {outGuard}{place}{ready}"
 
+/-- The docstring of a certificate's `source`: the input file verbatim, or, for a surface
+program `u` (`Placement.elabFrom`), the core text sce's elaborator produced from it. -/
+def sourceDoc (name : String) : Option String → String
+  | none => s!"The WeakCore source `{name}`, verbatim."
+  | some u => s!"The WeakCore core text that sce's elaborator produced from `{u}` (the text `scc --emit-w` writes), verbatim."
+
 /-- The line that marks a file `render` writes for a program outside the
 certified fragment (`renderOutside`); `Scc/Test/run.sh` counts such files as
 not certifiable. -/
@@ -1542,7 +1590,7 @@ def outsideMark : String :=
 /-- The file `render` writes for a program without a stack need table (non-tail
 recursion): `placeOK`'s A4 cannot hold, so there is no certificate, and no
 partial one either. It embeds the source and says why (`outsideMark`). -/
-def renderOutside (cfg : Config) (name src : String) : String :=
+def renderOutside (cfg : Config) (name src : String) (elabFrom : Option String := none) : String :=
   let srcHash := Sha256.ofString src
   s!"/-!
 # scc: `{name}`, `--arch {cfg.arch.name}`: not certifiable
@@ -1557,7 +1605,7 @@ so `placeOK`'s A4 (the stack need) cannot hold, and the file states nothing.
 namespace SccCertificate
 
 -- SHA-256 (UTF-8): {srcHash}
-/-- The WeakCore source `{name}`, verbatim. -/
+/-- {sourceDoc name elabFrom} -/
 def source : String := {quote src}
 
 end SccCertificate
@@ -1582,7 +1630,8 @@ fragment `Scc.Lower.Accepted0` or not, with its stack need's configuration
 def render (cfg : Config) (name src asm : String)
     (sizes : Option (List Nat × List (String × Nat))) (prog : CoreTerm.Prog) (pl : Placement) :
     String :=
-  if !pl.hasNeed then renderOutside cfg name src else
+  if !pl.hasNeed then renderOutside cfg name src pl.elabFrom else
+  let elabFrom := pl.elabFrom
   let isa := isaOf cfg.arch
   let srcHash := Sha256.ofString src
   let asmHash := Sha256.ofString asm
@@ -1605,7 +1654,7 @@ namespace SccCertificate
 set_option maxRecDepth 100000
 
 -- SHA-256 (UTF-8): {srcHash}
-/-- The WeakCore source `{name}`, verbatim. -/
+/-- {sourceDoc name elabFrom} -/
 def source : String := {quote src}
 
 -- SHA-256 (UTF-8): {asmHash}

@@ -1,0 +1,1 @@
+reject_devcell.w:2:1: error: a device handle in a memory cell is not in the accepted fragment (in the signature of 'peek')

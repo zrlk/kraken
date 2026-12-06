@@ -9,6 +9,8 @@ well-formed layout `lbl lb + 16 ≤ 2^64` (`MemRelP.addr_lt` at `⟨lb, 1⟩`), 
 -/
 import Spike.Lib.HelloChildSvcClone
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloSvcFit
 
 open Kraken.Promising Kraken.Promising.AArch64 Scc.Sem Scc.Sem.A64
@@ -23,7 +25,7 @@ variable {pfx : String} {Λ : Scc.Sem.Layout} {r0 r1 : Range} {X : State → Pro
 
 /-- **main's `x9` at the clone has 13 bytes of room**: the buffer label holds a source message at
 offset `1`, so it is in bounds and placed below `2^64 - 16`. -/
-theorem x9_fit_clone (h : ClonePreH pfx Λ r0 r1 X lbl t s) {th : Thread isaLSE2} (hth : t.1.threads = #[th])
+theorem x9_fit_clone (h : ClonePreH lbs pfx Λ r0 r1 X lbl t s) {th : Thread isaLSE2} (hth : t.1.threads = #[th])
     {Λ' : Scc.Sem.Layout} {lsize : WeakMem.AllocLabel → Nat} {ts : Nat → Option Nat} {tm : Memory}
     {tp tq sp : List Nat} (hm : MemRelP Λ' lbl lsize ts tm s.mem tp tq sp) (hwf : Λ'.WF) :
     th.st.st.1.regs.X9.toBitVec.toNat + 13 < 2 ^ 64 := by
@@ -44,13 +46,13 @@ theorem x9_fit_clone (h : ClonePreH pfx Λ r0 r1 X lbl t s) {th : Thread isaLSE2
   omega
 
 /-- **`hsvc_clone` with its fit discharged** by `x9_fit_clone`. -/
-theorem hsvc_cloneM (h : ClonePreH pfx Λ r0 r1 X lbl t s) {th : Thread isaLSE2} (hth : t.1.threads = #[th])
+theorem hsvc_cloneM (h : ClonePreH lbs pfx Λ r0 r1 X lbl t s) {th : Thread isaLSE2} (hth : t.1.threads = #[th])
     {Λ' : Scc.Sem.Layout} {lsize : WeakMem.AllocLabel → Nat} {ts : Nat → Option Nat} {tm : Memory}
     {tp tq sp : List Nat} (hm : MemRelP Λ' lbl lsize ts tm s.mem tp tq sp) (hwf : Λ'.WF) :
     let w' : Words := ⟨th.st.st.1.regs.X9.toBitVec, th.st.st.1.regs.X10.toBitVec, th.st.st.1.regs.X11.toBitVec,
       th.st.st.1.regs.X12.toBitVec, th.st.st.1.regs.X13.toBitVec, th.st.st.1.regs.X14.toBitVec⟩
     ∃ lb : WeakMem.AllocLabel, (∃ th0 hd l, s.ths = #[th0] ∧
-        SpawnSrcH l [TermRun.cst (.loc ⟨lb, 0⟩ 0), TermRun.cst (.num 2), TermRun.cst (.num 13)]
+        SpawnSrcH lbs l [TermRun.cst (.loc ⟨lb, 0⟩ 0), TermRun.cst (.num 2), TermRun.cst (.num 13)]
           ⟨th0.term, th0.env, hd⟩) ∧
       w'.w0 + BitVec.setWidth 64 (w'.w1.take 32) = w'.w0 ∧
       (TermRun.cst (.loc ⟨lb, 0⟩ 0)).val = .loc ⟨lb, 0⟩ 0 ∧

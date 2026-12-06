@@ -1,0 +1,3 @@
+Syntax.Err : Type
+  | Syntax.Err.mk : Nat → Nat → String → Syntax.Err
+  fields #[line, col, msg]

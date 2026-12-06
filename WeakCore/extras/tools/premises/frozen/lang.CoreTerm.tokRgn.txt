@@ -1,0 +1,10 @@
+CoreLang.Idx : Type
+CoreLang.Proto : Type
+CoreLang.Proto2 : Type
+CoreLang.Ty : Type
+CoreTerm.tokRgn : CoreLang.Ty → Option CoreLang.Idx
+  := fun x =>
+  match x with
+  | CoreLang.Ty.tok r st => some r
+  | CoreLang.Ty.tok2 r P i0 i1 => some r
+  | x => none

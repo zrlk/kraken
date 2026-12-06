@@ -58,7 +58,7 @@ theorem VR_merge (t : Ty) : ∀ (ρ : Nat → Nat) (η₁ η₂ : TEnv) (rt : Sh
     obtain ⟨n, hn⟩ := h; exact ⟨n, by rw [vals_rl, hn]; rfl⟩
   | opq o =>
     intro ρ η₁ η₂ rt ws hm hR hr hur h; simp only [VR] at h; simp only [VRF, VRb2]
-    obtain ⟨n, hn⟩ := h; exact ⟨n, by rw [vals_rl, hn]; rfl⟩
+    exact OpqR_rl hm.devOf hm.dfix h
   | tid =>
     intro ρ η₁ η₂ rt ws hm hR hr hur h; simp only [VR] at h; simp only [VRF, VRb2]
     obtain ⟨l, c, h1, h2, h3, h4⟩ := h
@@ -135,9 +135,9 @@ theorem VR_merge (t : Ty) : ∀ (ρ : Nat → Nat) (η₁ η₂ : TEnv) (rt : Sh
     obtain ⟨ws', h1, h2⟩ := h; exact ⟨ws'.map (rl f), WLe_rl f h1, Or.inl (hr _ _ _ h2)⟩
   | code sg tau e =>
     intro ρ η₁ η₂ rt ws hm hR hr hur h; simp only [VR] at h; simp only [VRF, VRb2]
-    obtain ⟨i, d, h1, h2⟩ := h
-    refine ⟨i, d, by rw [vals_rl, h1]; rfl, ?_⟩
-    rw [← hm.prog, ← hm.wit]; exact h2
+    obtain ⟨i, d, h1, h2a, h2b, h2c, h2d, h2e, h2f, h2g⟩ := h
+    refine ⟨i, d, by rw [vals_rl, h1]; simp [rlv, hm.cfix i (List.getElem?_eq_some_iff.1 h2a).1], ?_⟩
+    rw [← hm.prog, ← hm.wit]; exact ⟨h2a, h2b, h2c, h2d, h2e, h2f, h2g⟩
   | ptr μ u _ =>
     intro ρ η₁ η₂ rt ws hm hR hr hur h; simp only [VR] at h; simp only [VRF, VRb2]
     obtain ⟨a, c, h1, h2, h3, h4, hmo, h5⟩ := h
@@ -149,10 +149,14 @@ theorem VR_merge (t : Ty) : ∀ (ρ : Nat → Nat) (η₁ η₂ : TEnv) (rt : Sh
     intro ρ η₁ η₂ rt ws hm hR hr hur h; simp only [VR] at h; simp only [VRF, VRb2]
     rcases h with hn | ⟨a, c, h1, h2, h3, h4, hmo, h5⟩
     · exact Or.inl (vals_rl_null.2 hn)
-    · obtain ⟨c₂, hs2, hty, hmo2, -, -⟩ := refAt hm (fun c₂ => ∀ N e, c₂.ty ≠ .array (.lit N) e) h1 h3 hmo
-        (fun c₂ hty _ _ _ N e he => h5 (by rw [← hty, he, accs_array_none]))
+    · obtain ⟨c₂, hs2, hty, hmo2, hle, -⟩ := refAt hm (fun c₂ => ∀ N e, c₂.ty = .array (.lit N) e → N ≤ η₂.rc (f a.label)) h1 h3 hmo
+        (fun c₂ hty _ _ hl N e he => by
+          rcases h5 with h5 | ⟨-, N', e', hT, -, hN⟩
+          · exact (h5 (by rw [← hty, he, accs_array_none])).elim
+          · rw [← hty, he] at hT; cases hT; exact Nat.le_trans hN hl)
       exact Or.inr ⟨⟨f a.label, a.offset⟩, c₂, vals_rl_loc h1, h2, hs2, by rw [hty, ← hm.wit]; exact h4, hmo2,
-        by rw [hty]; exact h5⟩
+        by rw [hty]; exact h5.imp id fun ⟨hd, N, e, hT, he, hN⟩ =>
+          ⟨hd, N, e, hT, he, Nat.le_trans hN (by subst hd; first | exact hle | simpa only [modeIni] using hle)⟩⟩
   | loc μ u _ =>
     intro ρ η₁ η₂ rt ws hm hR hr hur h; simp only [VR] at h; simp only [VRF, VRb2]
     rcases h with ⟨hn, e, he⟩ | ⟨a, c, U, h1, h3, h4, h5, hmo, hI⟩
@@ -160,7 +164,7 @@ theorem VR_merge (t : Ty) : ∀ (ρ : Nat → Nat) (η₁ η₂ : TEnv) (rt : Sh
     · obtain ⟨c₂, hs2, hty, hmo2, hle, -⟩ := refAt hm (fun c₂ => IniAt η₂.rc c₂ ⟨f a.label, a.offset⟩ U) h1 h3 hmo
         (fun c₂ hty _ hμ hl => by cases μ with
           | own => exact absurd rfl hμ
-          | pub | rgn _ => exact IniAt_at (a := a) hty rfl hl hI)
+          | pub | rgn _ | dev => exact IniAt_at (a := a) hty rfl hl hI)
       exact Or.inr ⟨⟨f a.label, a.offset⟩, c₂, U, vals_rl_loc h1, hs2, by rw [hty]; exact h4,
         by rw [← hm.wit]; exact h5, hmo2, IniAt_at (a := a) hty rfl hle hI⟩
   | void => intro ρ η₁ η₂ rt ws hm hR hr hur h; simp only [VR] at h

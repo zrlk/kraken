@@ -15,6 +15,8 @@ buffer the walk allocated. Every symbolic step the relation follows
 - `sstepE_sound`, `srunE_sound`: the symbolic steps sound for `SRepE`;
 - `NodeJE`, `NodeJ.toE`, `NodeJE.run`, `NodeJE.step`: the node invariant
   at `SRepE` (`NodeJ`'s twins);
+- `NodeIE`, `NodeI.toE`, `nodeJE_iff_slot`, `nodeJE_iff`, `NodeIE.run`,
+  `NodeIE.step`: the ISA-free invariant at `SRepE` (`NodeI`'s twins);
 - `SEnv.retype`, `lookupS_retype(_pls/_isSome/_word)`, `SRepE.toSRep`: back
   to `SRep` at the source's types, the placements kept.
 -/
@@ -223,7 +225,7 @@ theorem sstepE_sound {p : Prog} {c : Ctl} {s s' : SEnv} {t' : Expr} (h : SRepE l
       refine ⟨_, localStep_asLanes (n := n) rfl rfl (by simp [TermRun.numOf, TermRun.cst, Promises.TVal.mk0]),
         h.bind _ rfl ⟨⟨n, ?_, ?_⟩, trivial⟩⟩
       · rw [hval]; simp [Nat.mod_eq_of_lt hn]
-      · simp [TermRun.cst, Promises.TVal.mk0, ValRep, TermRun.W64, Nat.mod_eq_of_lt hn, hn]
+      · simp [TermRun.cst, Promises.TVal.mk0, ValRep, Scc.Sem.ValRepT, TermRun.W64, Nat.mod_eq_of_lt hn, hn]
     · cases hs
   · split at hs
     · rename_i u v pls ha
@@ -273,16 +275,73 @@ theorem NodeJ.toE {rs : Scc.IR.Reg → Option Int} {t : Expr} {s : SEnv} {sl : I
     (h : NodeJ lbl rs t s sl c) : NodeJE lbl rs t s sl c :=
   ⟨h.1, h.2.1, h.2.2.toE⟩
 
+/-! ### The IR-valuation ghost at `SRepE` (`NodeI`'s twin) -/
+
+/-- **The ISA-free invariant at a node up to the buffers' literal lengths**:
+`NodeI` at `SRepE`. -/
+def NodeIE (lbl : WeakMem.AllocLabel → Option Nat) (t : Expr) (s : SEnv) (ι : Scc.IR.Reg → Option Nat)
+    (c : Ctl) : Prop :=
+  c.term = t ∧ c.hold = none ∧ SRepE lbl (irVal ι) s c.env
+
+/-- **`NodeI` is `NodeIE`.** -/
+theorem NodeI.toE {t : Expr} {s : SEnv} {ι : Scc.IR.Reg → Option Nat} {c : Ctl} (h : NodeI lbl t s ι c) :
+    NodeIE lbl t s ι c :=
+  ⟨h.1, h.2.1, h.2.2.toE⟩
+
+/-- **`SRepE` under larger operand values.** -/
+theorem SRepE.mono_val {val' : Operand → Option Nat} (hv : ∀ o v, val o = some v → val' o = some v)
+    {s : SEnv} {env : TermRun.Env} (h : SRepE lbl val s env) : SRepE lbl val' s env := by
+  intro x t pls hx
+  obtain ⟨t', ws, hl, he, hr⟩ := h x t pls hx
+  exact ⟨t', ws, hl, he, hr.mono_val hv⟩
+
+/-- **`NodeJE` is `NodeIE` at the slot valuation.** -/
+theorem nodeJE_iff_slot {rs : Scc.IR.Reg → Option Int} {t : Expr} {s : SEnv} {sl : Int → BitVec 64} {c : Ctl} :
+    NodeJE lbl rs t s sl c ↔ NodeIE lbl t s (slotVal rs sl) c :=
+  ⟨fun ⟨ht, hc, hs⟩ => ⟨ht, hc, hs.mono_val fun o _ h => (irVal_slotVal_apply rs sl o).trans h⟩,
+    fun ⟨ht, hc, hs⟩ => ⟨ht, hc, hs.mono_val fun o _ h => (irVal_slotVal_apply rs sl o).symm.trans h⟩⟩
+
+/-- **The split at `SRepE`**: `NodeJE` is `NodeIE` at a valuation whose
+registers are at their slots. -/
+theorem nodeJE_iff {rs : Scc.IR.Reg → Option Int} {t : Expr} {s : SEnv} {sl : Int → BitVec 64} {c : Ctl} :
+    NodeJE lbl rs t s sl c ↔ ∃ ι, NodeIE lbl t s ι c ∧ LocOk rs ι sl := by
+  constructor
+  · intro h
+    exact ⟨_, nodeJE_iff_slot.mp h, locOk_slotVal rs sl⟩
+  · rintro ⟨ι, ⟨ht, hc, hs⟩, hl⟩
+    exact ⟨ht, hc, hs.mono_val (locOk_iff.mp hl)⟩
+
+/-- **An edge through code-free forms, ISA-free** (`NodeI.run` at `NodeIE`). -/
+theorem NodeIE.run {p : Prog} {t t' : Expr} {s s₁ s₂ : SEnv} {ι ι' : Scc.IR.Reg → Option Nat} {c : Ctl}
+    (h : NodeIE lbl t s ι c) (k : Nat) (hr : srun k s t = some (t', s₁))
+    (hsub : ∀ b ∈ s₂, lookupS s₁ b.1 = some b.2)
+    (hι : ∀ b ∈ s₂, ∀ pl ∈ b.2.2, ∀ o ∈ pl.opds, irVal ι' o = irVal ι o) :
+    ∃ c', LocalRun p c c' ∧ NodeIE lbl t' s₂ ι' c' := by
+  obtain ⟨ht, hc, hs⟩ := h
+  rw [← ht] at hr
+  obtain ⟨env', hl, hr'⟩ := srunE_sound (p := p) (irVal_imm ι) k hc hs hr
+  exact ⟨_, hl, rfl, rfl, (hr'.sub hsub).congr hι⟩
+
+/-- **A node's ISA-free invariant after one local step that binds `x`**
+(`NodeI.step` at `NodeIE`). -/
+theorem NodeIE.step {p : Prog} {t e : Expr} {s : SEnv} {ι ι' : Scc.IR.Reg → Option Nat} {c : Ctl} {x : String}
+    {ty ty' : Ty} {ws : List TermRun.Word} {pls : List WordPl} (h : NodeIE lbl t s ι c)
+    (hst : LocalStep p c ⟨e, (x, ty', ws) :: c.env, none⟩) (hE : ty'.eraseLen = ty.eraseLen)
+    (hw : WordsRep lbl (irVal ι') ws pls)
+    (hι : ∀ b ∈ s, ∀ pl ∈ b.2.2, ∀ o ∈ pl.opds, irVal ι' o = irVal ι o) :
+    LocalRun p c ⟨e, (x, ty', ws) :: c.env, none⟩ ∧
+      NodeIE lbl e ((x, ty, pls) :: s) ι' ⟨e, (x, ty', ws) :: c.env, none⟩ :=
+  ⟨.single hst, rfl, rfl, (h.2.2.congr hι).bind x hE hw⟩
+
 /-- **An edge through code-free forms** (`NodeJ.run` at `NodeJE`). -/
 theorem NodeJE.run {rs : Scc.IR.Reg → Option Int} {p : Prog}
     {t t' : Expr} {s s₁ s₂ : SEnv} {sl sl' : Int → BitVec 64} {c : Ctl} (h : NodeJE lbl rs t s sl c) (k : Nat)
     (hr : srun k s t = some (t', s₁)) (hsub : ∀ b ∈ s₂, lookupS s₁ b.1 = some b.2)
     (hsl : ∀ b ∈ s₂, ∀ pl ∈ b.2.2, ∀ o ∈ pl.opds, opdVal rs sl' o = opdVal rs sl o) :
     ∃ c', LocalRun p c c' ∧ NodeJE lbl rs t' s₂ sl' c' := by
-  obtain ⟨ht, hc, hs⟩ := h
-  rw [← ht] at hr
-  obtain ⟨env', hl, hr'⟩ := srunE_sound (p := p) (opdVal_imm rs sl) k hc hs hr
-  exact ⟨_, hl, rfl, rfl, (hr'.sub hsub).congr hsl⟩
+  obtain ⟨c', hl, hj⟩ := NodeIE.run (p := p) (ι' := slotVal rs sl') (nodeJE_iff_slot.mp h) k hr hsub
+    (fun b hb pl hp o ho => by simp only [irVal_slotVal_apply]; exact hsl b hb pl hp o ho)
+  exact ⟨c', hl, nodeJE_iff_slot.mpr hj⟩
 
 /-- **A node's invariant after one local step that binds `x`** (`NodeJ.step`
 at `NodeJE`, the symbolic type `ty` and the source's `ty'` equal up to the
@@ -295,7 +354,10 @@ theorem NodeJE.step {rs : Scc.IR.Reg → Option Int} {p : Prog}
     (hsl : ∀ b ∈ s, ∀ pl ∈ b.2.2, ∀ o ∈ pl.opds, opdVal rs sl' o = opdVal rs sl o) :
     LocalRun p c ⟨e, (x, ty', ws) :: c.env, none⟩ ∧
       NodeJE lbl rs e ((x, ty, pls) :: s) sl' ⟨e, (x, ty', ws) :: c.env, none⟩ :=
-  ⟨.single hst, rfl, rfl, (h.2.2.congr hsl).bind x hE hw⟩
+  let ⟨hl, hj⟩ := NodeIE.step (ι' := slotVal rs sl') (nodeJE_iff_slot.mp h) hst hE
+    (hw.mono_val fun o _ h => (irVal_slotVal_apply rs sl' o).trans h)
+    (fun b hb pl hp o ho => by simp only [irVal_slotVal_apply]; exact hsl b hb pl hp o ho)
+  ⟨hl, nodeJE_iff_slot.mpr hj⟩
 
 /-! ## Back to `SRep`, at the source's types -/
 

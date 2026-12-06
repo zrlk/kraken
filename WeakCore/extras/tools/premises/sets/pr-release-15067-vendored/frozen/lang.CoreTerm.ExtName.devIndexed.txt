@@ -1,0 +1,11 @@
+CoreLang.Idx : Type
+CoreLang.Mo : Type
+CoreLang.RegAcc : Type
+CoreLang.Wd : Type
+CoreTerm.ExtName : Type
+CoreTerm.ExtName.devIndexed : CoreTerm.ExtName → Bool
+  := fun x =>
+  match x with
+  | CoreTerm.ExtName.mmioRD d w acc mo => true
+  | CoreTerm.ExtName.mmioWD d w acc mo => true
+  | x => false

@@ -1,0 +1,10 @@
+module RingImpl implements Ring
+def step(x : Int) : Int =
+  ret (x + 1)
+
+def inc(x : Int) : Int =
+  tail step(x)
+
+def twice(x : Int) : Int =
+  let y = inc(x)
+  tail inc(y)

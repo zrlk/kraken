@@ -3,9 +3,9 @@ import WeakCore.TermOwnFresh
 import WeakCore.TermPoolThread
 import WeakCore.TermInit
 /-!
-# TermFreshU — preservation of the M0 clause `freshU`
+# TermFreshU — preservation of the clause `freshU`
 
-`TermSys.FreshU c.n Eg c Tot HP HS cr`: every unborn-stripe label `freshLabel lbase c.n q j`
+`TermSys.FreshU c.n Eg c Tot HP HS cr`: every unborn-stripe label `freshLabel lbase c.n q j` [`n` is the retired constant 1: no bound on threads or labels]
 (`ths.size ≤ q < c.n`) is fresh (`FreshX`) and its own key is unheld (`OwnZ`).  Preservation is
 label-generic (`freshX_thread`/`ownZ_thread`/`freshX_prom`/`ownZ_prom`); the stripe disjointness
 `hD` is `freshLabel_inj` at the single width `c.n` (`hD_thread`, `hD_prom`).
@@ -44,9 +44,10 @@ theorem freshX_thread {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res}
     · exact absurd hF hnF
     · exact absurd hO hnO
   · show (Eg.post (gOf p k arch c i) th.nalloc r.2.2.nalloc E').pfr _ = none
-    rcases hgf.2.2.2.2.1 x with e | ⟨-, -, -, -, hO⟩ | ⟨hF, -⟩
+    rcases hgf.2.2.2.2.1 x with e | ⟨-, -, -, -, hO⟩ | ⟨hF, -⟩ | ⟨hF, -⟩
     · rw [e]; exact old.2.2.2.1
     · exact absurd hO hnO
+    · exact absurd hF hnF
     · exact absurd hF hnF
   · rcases Nat.lt_or_ge t c.mem.size with h1 | h1
     · rw [tctx_pre X t h1] at hm'; exact old.2.2.2.2 t m' hm' hl
@@ -97,7 +98,7 @@ theorem ownZ_thread (hb1 : AllocGT p k arch Sp Init MintOK c0) (hN : PromNodupR 
     rw [pSumAt_add]
     omega
 
-/-- **Promise step, freshness** at a label outside the promiser's stripe (`freshP_holds`, label-generic). -/
+/-- **Promise step, freshness** at a label outside the promiser's stripe (`freshP_holds`, label-generic). [`n` is the retired constant 1: no bound on threads or labels] -/
 theorem freshX_prom {plantOf : Cfg → GEnv → Nat → Address → WeakMem.Val → Ts → AllocLabel → Option Ts}
     {plantN : Cfg → GEnv → Nat → Address → WeakMem.Val → Ts → AllocLabel → Nat} (hspec : PlantSpecF p k arch Sp Init MintOK c0 plantOf) (hpl : PromLocF p k arch Sp Init MintOK c0)
     {c : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db : Nat → Ts → Res} {j : Nat} {th : TTh}
@@ -160,7 +161,7 @@ theorem ownZ_prom {c : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db
 
 /-! ## `FreshU` wrappers -/
 
-/-- **Thread step.** `hD`: the step allocates in no unborn stripe (M0: `freshLabel_inj` at width `c.n`,
+/-- **Thread step.** `hD`: the step allocates in no unborn stripe (`freshLabel_inj` at width `c.n`, [`n` is the retired constant 1: no bound on threads or labels]
 `i < ths.size ≤ q`). Witnesses as in `ownFresh_thread` (pre-pool `updD`; see `ownZ_mono` for `cr2`). -/
 theorem freshU_thread (hb1 : AllocGT p k arch Sp Init MintOK c0) (hN : PromNodupR p k arch Sp c0) {N : Nat}
     {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db : Nat → Ts → Res} {i : Nat}
@@ -172,16 +173,16 @@ theorem freshU_thread (hb1 : AllocGT p k arch Sp Init MintOK c0) (hN : PromNodup
     (ZC : TOutC p (gOf p k arch c i) η (stOf c.mem c.pairs th) th r E' Tot' HP' HS' C F cr' db' Rf Rs (HP i + HS)
       (cr i) (db i) δ)
     (hK : ∀ t l, crS t (.own l) = cr i t (.own l))
-    (hD : ∀ q j, c.ths.size ≤ q → q < N → ¬ FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc (freshLabel c.lbase N q j))
+    (hD : ∀ q j, c.ths.size ≤ q → ¬ FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc (freshLabel c.lbase N q j))
     (h : FreshU N Eg c Tot HP HS cr) :
     FreshU N (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') c' (upd Tot i Tot') (upd HP i HP') HS'
       (updD cr i cr' δ) := by
   have hsz : c'.ths.size = c.ths.size := TermStep.threadSteps_size X.hc'
   have hlb : c'.lbase = c.lbase := (threadSteps_lbase X.hc').1
-  intro q j hq hqN
+  intro q j hq
   rw [hsz] at hq; rw [hlb]
-  obtain ⟨h1, h2⟩ := h q j hq hqN
-  exact ⟨freshX_thread X Y ZC (hD q j hq hqN) h1, ownZ_thread hb1 hN X Y Z hK (hD q j hq hqN) h2⟩
+  obtain ⟨h1, h2⟩ := h q j hq
+  exact ⟨freshX_thread X Y ZC (hD q j hq) h1, ownZ_thread hb1 hN X Y Z hK (hD q j hq) h2⟩
 
 /-- `OwnZ` is antitone in the credits (the pool re-split `cr2 ≤ updD cr …` keywise). -/
 theorem ownZ_mono {c : Cfg} {Tot HP : Nat → Res} {HS : Res} {cr cr2 : Nat → Ts → Res} {x : AllocLabel}
@@ -192,7 +193,7 @@ theorem ownZ_mono {c : Cfg} {Tot HP : Nat → Res} {HS : Res} {cr cr2 : Nat → 
   simp only [Res.add_apply] at h3 ⊢
   omega
 
-/-- **Promise step.** `hD`: no unborn label is in the promiser's stripe (M0: `freshLabel_inj`). -/
+/-- **Promise step.** `hD`: no unborn label is in the promiser's stripe (`freshLabel_inj`). [`n` is the retired constant 1: no bound on threads or labels] -/
 theorem freshU_prom {plantOf : Cfg → GEnv → Nat → Address → WeakMem.Val → Ts → AllocLabel → Option Ts}
     {plantN : Cfg → GEnv → Nat → Address → WeakMem.Val → Ts → AllocLabel → Nat}
     (hspec : PlantSpecF p k arch Sp Init MintOK c0 plantOf) (hpl : PromLocF p k arch Sp Init MintOK c0) {N : Nat}
@@ -201,45 +202,41 @@ theorem freshU_prom {plantOf : Cfg → GEnv → Nat → Address → WeakMem.Val 
     (X : PCtxX p k arch Sp Init MintOK c0 c Eg Tot HP HS cr db j th a v w)
     (hA : PAcct (stOf c.mem c.pairs th) a v w (HP j + HS) (HP' + HS') (cr j) (db j) cr' db')
     (hdb : ∀ l, pSum (promSt (stOf c.mem c.pairs th) a v w) db' (.own l) = 0)
-    (hD : ∀ q jj, c.ths.size ≤ q → q < N → ∀ m, freshLabel c.lbase N q jj ≠ freshLabel c.lbase c.n j m)
+    (hD : ∀ q jj, c.ths.size ≤ q → ∀ m, freshLabel c.lbase N q jj ≠ freshLabel c.lbase c.n j m)
     (h : FreshU N Eg c Tot HP HS cr) :
     FreshU N (EgP Eg (plantOf c Eg j a v w) (plantN c Eg j a v w) j c.mem.size) (promise c j a v w) Tot
       (upd HP j HP') HS' (upd cr j cr') := by
   have hsz : (promise c j a v w).ths.size = c.ths.size := TermStep.promise_size c j a v w
   have hlb : (promise c j a v w).lbase = c.lbase := by
     rw [(promise_inv (a := a) (v := v) (w := w) X.hth).1]
-  intro q jj hq hqN
+  intro q jj hq
   rw [hsz] at hq; rw [hlb]
-  obtain ⟨h1, h2⟩ := h q jj hq hqN
-  exact ⟨freshX_prom (plantN := plantN) hspec hpl X (hD q jj hq hqN) h1, ownZ_prom X hA hdb h2⟩
+  obtain ⟨h1, h2⟩ := h q jj hq
+  exact ⟨freshX_prom (plantN := plantN) hspec hpl X (hD q jj hq) h1, ownZ_prom X hA hdb h2⟩
 
-/-- **No unborn stripe** (e.g. an InitOK start with `n = ths.size`): `FreshU` is vacuous. -/
-theorem freshU_le {N : Nat} {Eg : GEnv} {c : Cfg} {Tot HP : Nat → Res} {HS : Res} {cr : Nat → Ts → Res}
-    (h : N ≤ c.ths.size) : FreshU N Eg c Tot HP HS cr :=
-  fun _ _ hq hqN => absurd (Nat.lt_of_lt_of_le hqN h) (Nat.not_lt.2 hq)
 
 end
 
 
-/-- (M0) The stepping thread `i < ths.size` allocates in no unborn stripe at width `c.n`. -/
+/-- The stepping thread `i < ths.size` allocates in no unborn stripe at width `c.n`. [`n` is the retired constant 1: no bound on threads or labels] -/
 theorem hD_thread {p : Prog} {k : Promises.Knobs} {arch : Arch} {c : Cfg} {i n n' : Nat}
     (hi : i < c.ths.size) :
-    ∀ q j, c.ths.size ≤ q → q < c.n → ¬ FreshIn (gOf p k arch c i) n n' (freshLabel c.lbase c.n q j) := by
-  rintro q j hq hqN ⟨m, -, -, e⟩
-  have := (TermRun.freshLabel_inj hqN (Cfg.lt_n hi) e).1
+    ∀ q j, c.ths.size ≤ q → ¬ FreshIn (gOf p k arch c i) n n' (freshLabel c.lbase c.n q j) := by
+  rintro q j hq ⟨m, -, -, e⟩
+  have : q = i := (TermRun.freshLabel_inj2 e).1
   omega
 
-/-- (M0) The promiser `j < ths.size`'s stripe misses every unborn stripe at width `c.n`. -/
+/-- The promiser `j < ths.size`'s stripe misses every unborn stripe at width `c.n`. [`n` is the retired constant 1: no bound on threads or labels] -/
 theorem hD_prom {c : Cfg} {j : Nat} (hj : j < c.ths.size) :
-    ∀ q jj, c.ths.size ≤ q → q < c.n → ∀ m, freshLabel c.lbase c.n q jj ≠ freshLabel c.lbase c.n j m := by
-  intro q jj hq hqN m e
-  have := (TermRun.freshLabel_inj hqN (Cfg.lt_n hj) e).1
+    ∀ q jj, c.ths.size ≤ q → ∀ m, freshLabel c.lbase c.n q jj ≠ freshLabel c.lbase c.n j m := by
+  intro q jj hq m e
+  have := (TermRun.freshLabel_inj2 e).1
   omega
 
 /-- **InitShape start** (`initOK_of`'s witnesses: `Eg0 p`, all-zero totals/credits): `FreshU` at any width. -/
-theorem freshU_init {p : Prog} {c0 : Cfg} (N : Nat) (hs : TermInit.InitShape p c0) :
-    FreshU N (TermInit.Eg0 p) c0 (fun _ => .zero) (fun _ => .zero) .zero (fun _ _ => .zero) := by
-  intro q j _ _
+theorem freshU_init {p : Prog} {c0 : Cfg} {dv : Nat → Option Nat} {gw : Option (Nat → Nat → Bool → Prop)} (N : Nat) (hs : TermInit.InitShapeD p c0 dv gw) :
+    FreshU N (TermInit.Eg0 p c0.devLo c0.nDev dv gw) c0 (fun _ => .zero) (fun _ => .zero) .zero (fun _ _ => .zero) := by
+  intro q j _
   refine ⟨⟨rfl, rfl, rfl, rfl, fun t m hm _ => ?_⟩, fun n _ => ?_, rfl⟩
   · rw [hs.mem] at hm; simp at hm
   · rw [TermInit.pSumAt_init (fun i th h => (hs.thr i th h).1)]; rfl
@@ -253,7 +250,6 @@ end TermFreshU
 #print axioms TermFreshU.freshU_thread
 #print axioms TermFreshU.freshU_prom
 #print axioms TermFreshU.ownZ_mono
-#print axioms TermFreshU.freshU_le
 #print axioms TermFreshU.hD_thread
 #print axioms TermFreshU.hD_prom
 #print axioms TermFreshU.freshU_init

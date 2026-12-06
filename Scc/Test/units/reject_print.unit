@@ -1,0 +1,6 @@
+-- The output extern in a unit: refused until scc recognises it there.
+unit print
+interface "Print.i"
+module "PrintImpl.u"
+module "PMain.u"
+root Main

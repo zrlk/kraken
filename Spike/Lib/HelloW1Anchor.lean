@@ -18,6 +18,8 @@ is kept by `print`'s call and left by its return.
 import Spike.Lib.HelloW1
 import Spike.Lib.Hello1RodataMem
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloW1
 
 open CoreLang CoreTerm
@@ -107,9 +109,9 @@ theorem call_noStep {c c₁ : Ctl} (ht : c.term = workerCallH) (hs : LocalStepS 
 
 /-- **Before the call, at the call**: in the print phase on an empty stack,
 the source worker at `print`'s call is at `wcP` itself. -/
-theorem printPh_wcP {cw : TermRun.Word} {s1 : TermRun.TTh} (h : PrintPh l n m cw s1) (hst : s1.stack = [])
+theorem printPh_wcP {cw : TermRun.Word} {s1 : TermRun.TTh} (h : PrintPh lbs l n m cw s1) (hst : s1.stack = [])
     (ht : s1.term = workerCallH) :
-    ∃ w0 w1 w2 w4 : TermRun.Word, w4.val = mainTidW ∧
+    ∃ w0 w1 w2 w4 : TermRun.Word, w4.val = mainTidW lbs ∧
       w0.val = .loc ⟨l, 0⟩ 0 ∧ w1.val = .num m ∧ m ≠ 0 ∧ w2.val = .num n ∧ s1.env = envP w0 w1 w2 cw w4 := by
   obtain ⟨w0, w1, w2, w4, hj, h0, h1, hm, h2, ⟨-, hr⟩ | ⟨hst', -⟩⟩ := h
   · refine ⟨w0, w1, w2, w4, hj, h0, h1, hm, h2, ?_⟩
@@ -122,10 +124,10 @@ theorem printPh_wcP {cw : TermRun.Word} {s1 : TermRun.TTh} (h : PrintPh l n m cw
 /-- **`print`'s call keeps the print phase**: from the call (`wcP`, in the
 print phase on an empty stack), the thread in `print`'s body on the
 slice's words with the call's frame pushed (`HelloPrintSrcPub.callTh`). -/
-theorem printPh_call {cw : TermRun.Word} {s1 : TermRun.TTh} (h : PrintPh l n m cw s1) (hst : s1.stack = [])
+theorem printPh_call {cw : TermRun.Word} {s1 : TermRun.TTh} (h : PrintPh lbs l n m cw s1) (hst : s1.stack = [])
     (ht : s1.term = workerCallH) :
     ∃ w0 w1 w2 : TermRun.Word, TermRun.evalAt s1.env (.var "sl") = some (HelloRodataSrc.sliceTyP, [w0, w1, w2]) ∧
-      PrintPh l n m cw (HelloPrintSrcPub.callTh s1 "u" workerRestH [w0, w1, w2]) := by
+      PrintPh lbs l n m cw (HelloPrintSrcPub.callTh s1 "u" workerRestH [w0, w1, w2]) := by
   obtain ⟨w0, w1, w2, w4, hj, h0, h1, hm, h2, he⟩ := printPh_wcP h hst ht
   refine ⟨w0, w1, w2, by rw [he]; rfl, w0, w1, w2, w4, hj, h0, h1, hm, h2, .inr ⟨?_, ?_⟩⟩
   · simp [HelloPrintSrcPub.callTh, hst, he, uFrame]
@@ -134,8 +136,8 @@ theorem printPh_call {cw : TermRun.Word} {s1 : TermRun.TTh} (h : PrintPh l n m c
 /-- **`print`'s return lands in the store phase**: in the print phase at
 `ret ()` inside `print`, the stack is the call's frame, and popping it
 (no result words) is in the store phase. -/
-theorem printPh_pop {cw : TermRun.Word} {s1 : TermRun.TTh} (h : PrintPh l n m cw s1) (hst : s1.stack ≠ []) :
-    ∃ fr, s1.stack = [fr] ∧ StorePh cw (SrcCalls.popTh s1 fr [] []) := by
+theorem printPh_pop {cw : TermRun.Word} {s1 : TermRun.TTh} (h : PrintPh lbs l n m cw s1) (hst : s1.stack ≠ []) :
+    ∃ fr, s1.stack = [fr] ∧ StorePh lbs cw (SrcCalls.popTh s1 fr [] []) := by
   obtain ⟨w0, w1, w2, w4, hj, -, -, -, -, ⟨hst', -⟩ | ⟨hst', -⟩⟩ := h
   · exact absurd hst' hst
   · exact ⟨_, hst', storePh_pop hj s1⟩

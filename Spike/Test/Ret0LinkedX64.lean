@@ -37,7 +37,7 @@ read at elaboration time, the reader evaluated by the elaborator). -/
 def elf : Scc.Sem.Layout × String := scc_elf_layout% "Scc/Test/elf/ret0x64/ret0"
 
 -- The file read is the executable linked (evaluation, not a proof).
-#guard elf.2 == "79c52e1aa6be931ee159283eb5730a84a1a5a907da66076e1e846182402193f6"
+#guard elf.2 == "6b39ca12c037c82d7e428a59da239d296b4bf58a7074d6287b464a6cbcf8bbdd"
 
 /-- The linked executable's layout. -/
 abbrev Λe : Scc.Sem.Layout := elf.1
@@ -116,9 +116,9 @@ theorem ret0_placeOKAt : X64.placeOKAt placeCfg Λe out = true := by
 layout**, at every admissible entry state, for every budget `B` and memory
 model `arch`: `Ret0ReleaseX64.ret0_correct` at `Λe`, given the
 certificate's parse check `hpa`. -/
-theorem ret0_linked_correct (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
+theorem ret0_linked_correct {lbs : Nat} (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
     (hpa : Scc.Cert.Link.X64.parsesTo ⟨asm, sizes, labelOffs⟩ out.prog out.secs = true) :
-    Scc.Sem.X64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) SccCertificate.prog_src)
+    Scc.Sem.X64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) SccCertificate.prog_src)
       { Λe with static := fun _ => none, imms := Spike.Lib.LowerNode.immsOf Spike.Test.Ret0ReleaseX64.main } B
       ⟨asm, sizes, labelOffs⟩ :=
   Spike.Test.Ret0ReleaseX64.ret0_correct Λe B arch ret0_placeOKAt hpa

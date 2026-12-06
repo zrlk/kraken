@@ -1,6 +1,6 @@
 import WeakCore.TermLiveMachE
 import WeakCore.TermSpawnSuccs
-/-! # TermLiveCert — item 38 v1: the certificate and its checker (definitions)
+/-! # TermLiveCert — the certificate and its checker (definitions)
 
 The theorem statements are in
 `TermLiveCertRun`. The `DecidableEq` instances below are global (a scoped variant is not possible
@@ -25,11 +25,120 @@ def canon (c : Cfg) : Cfg :=
   { c with ths := c.ths.map fun th =>
       { th with vs := { th.vs with coh := fun b => if b ∈ locs c then th.vs.coh b else 0 } } }
 
-/-- Thread `i`'s `machineE` thread-label moves from a promise-free configuration: thread, extern and spawn steps
+/-! ### (Dev, R5) Havoc reads of device memory with values from the scenario set `V` -/
+
+/-- (Dev, R5) The word lists a havoc read of a cell of type `u` may return when every leaf value is taken from `V`:
+one `⟨.num n, 0, 0⟩` per fixed-width leaf, `n ∈ V` in the leaf's range (`HavocW` restricted to `V`). -/
+def havocVals (V : List Nat) : Ty → List (List Word)
+  | .fix _ w => (V.filter (· < pw2 w)).map fun n => [⟨.num n, 0, 0⟩]
+  | .prod a b => (havocVals V a).flatMap fun ws1 => (havocVals V b).map (ws1 ++ ·)
+  | _ => []
+
+/-- (Dev, R5) Thread `i`'s havoc moves (`HavocStep`) at `c` whose read values lie in `V`: a `load` of a `.dev` cell
+binds one word list of `havocVals V u` each; a `cas` of a 32/64-bit `.dev` cell succeeds (stores) for a value of `V`
+equal to the expected one and fails if some value of `V` in range differs from it; a `fetch` reads `n ∈ V` and stores
+`o n v`. -/
+def havocSuccs (k : Promises.Knobs) (arch : Arch) (V : List Nat) (c : Cfg) (i : Nat) : List Cfg :=
+  match c.ths[i]? with
+  | none => []
+  | some th =>
+    match th.term with
+    | .let_ x (.load _ a) e =>
+      match evalAt th.env a with
+      | some (t, [pw]) =>
+        match addrOf pw, cellOf t with
+        | some _, some (.dev, u) =>
+          if u.devMemCellOK then
+            (havocVals V u).map fun ws => { c with ths := c.ths.set! i { th with term := e, env := (x, u, ws) :: th.env } }
+          else []
+        | _, _ => []
+      | _ => []
+    | .cas _ rel w ea v tv ok fail =>
+      match evalAt th.env w, evalAt th.env ea, evalAt th.env v with
+      | some (t, [pw]), some (_, [ew]), some (_, [nw]) =>
+        match addrOf pw, cellOf t with
+        | some b, some (.dev, .fix _ wd) =>
+          if wd.wide32 then
+            ((V.filter fun n => decide (n < pw2 wd) && decide (ew.val = .num n)).flatMap fun _ =>
+              (Promises.stepStore k arch c.mem (mth (stOf c.mem c.pairs th) pw nw nw) b (dataE 1 nw) [0] rel).map
+                fun mt =>
+                  { c with mem := mt.1,
+                           ths := c.ths.set! i { th with term := ok, env := (tv, .unit, []) :: th.env, vs := mt.2.vs,
+                                                         promises := mt.2.promises } }) ++
+            (if V.any (fun n => decide (n < pw2 wd) && decide (ew.val ≠ .num n)) then
+              [{ c with ths := c.ths.set! i { th with term := fail } }] else [])
+          else []
+        | _, _ => []
+      | _, _, _ => []
+    | .let_ x (.fetch o _ rel a v) e =>
+      match evalAt th.env a, evalAt th.env v with
+      | some (t, [pw]), some (_, [nw]) =>
+        match addrOf pw, cellOf t with
+        | some b, some (.dev, .fix _ wd) =>
+          if wd.wide32 then
+            (V.filter (· < pw2 wd)).flatMap fun n =>
+              (Promises.stepStore k arch c.mem (mth (stOf c.mem c.pairs th) pw nw nw) b
+                  (.const (o.kind.apply (.num n) nw.val)) [0] rel).map
+                fun mt =>
+                  { c with mem := mt.1,
+                           ths := c.ths.set! i { th with term := e, env := (x, fetchRtTy t, [⟨.num n, 0, 0⟩]) :: th.env,
+                                                         vs := mt.2.vs, promises := mt.2.promises } }
+          else []
+        | _, _ => []
+      | _, _ => []
+    | _ => []
+
+/-- (Dev, R5) The scenario guard: if thread `i` stands at a havoc site of `c` (a `load` of a `.dev` cell, or a
+`cas`/`fetch` of a 32/64-bit `.dev` cell), `V` offers a read value in range for it (`V' ≠ ∅`): `check` refuses a
+scenario whose `V` would silently remove every havoc move of a thread. -/
+def havocVOK (V : List Nat) (c : Cfg) (i : Nat) : Bool :=
+  match c.ths[i]? with
+  | none => true
+  | some th =>
+    match th.term with
+    | .let_ _ (.load _ a) _ =>
+      match evalAt th.env a with
+      | some (t, [pw]) =>
+        match addrOf pw, cellOf t with
+        | some _, some (.dev, u) => !u.devMemCellOK || !(havocVals V u).isEmpty
+        | _, _ => true
+      | _ => true
+    | .cas _ _ w _ _ _ _ _ =>
+      match evalAt th.env w with
+      | some (t, [pw]) =>
+        match addrOf pw, cellOf t with
+        | some _, some (.dev, .fix _ wd) => !wd.wide32 || V.any (· < pw2 wd)
+        | _, _ => true
+      | _ => true
+    | .let_ _ (.fetch _ _ _ a _) _ =>
+      match evalAt th.env a with
+      | some (t, [pw]) =>
+        match addrOf pw, cellOf t with
+        | some _, some (.dev, .fix _ wd) => !wd.wide32 || V.any (· < pw2 wd)
+        | _, _ => true
+      | _ => true
+    | _ => true
+
+/-- (Dev, R5) `machineE` with the havoc move as a further thread move: `(i, .thr)` is a `machineE` thread move, or a
+`HavocStep` of `i` after which `i` is certified (as `Step.havoc`). Promise and environment moves are `machineE`'s. -/
+def mstepH (p : Prog) (k : Promises.Knobs) (arch : Arch) (c : Cfg) : Nat × Lbl → Cfg → Prop
+  | (i, .thr), c' => mstepE p k arch c (i, .thr) c' ∨ (HavocStep k arch c i c' ∧ Certified p k arch c' i)
+  | l, c' => mstepE p k arch c l c'
+
+/-- (Dev, R5) The liveness system of the certificate theorems: `machineE` plus havoc reads of device memory. -/
+def machineH (p : Prog) (k : Promises.Knobs) (arch : Arch) : LSys where
+  L := Nat × Lbl
+  S := mstepH p k arch
+  actor l := some l.1
+  thr i := (i, .thr)
+
+/-- Thread `i`'s `machineH` thread-label moves from a promise-free configuration: thread, extern and spawn steps
 (a promise-free successor is certified by `Solo.refl`; `certB 0` is `noPromises`). (M1) Device values from the scenario
-set `V`: a `devChoice w` site offers one successor per in-range value of `V`. -/
+set `V`: a `devChoice w` site offers one successor per in-range value of `V`. (Dev, R5) Havoc moves with read values
+from `V` (`havocSuccs`). -/
 def movesPF (p : Prog) (k : Promises.Knobs) (arch : Arch) (V : List Nat) (c : Cfg) (i : Nat) : List Cfg :=
-  threadSteps p k arch c i ++ extSuccs p k arch { solo := 0, io := V } c i ++ TermSpawnSuccs.spawnSuccsAt p c i
+  threadSteps p k arch c i ++ extSuccs p k arch { solo := 0, io := V } c i ++ TermSpawnSuccs.spawnSuccsAt p c i ++
+    havocSuccs k arch V c i
 
 /-- (D4) Thread `i`'s `machineE` environment moves (spurious wakes) from a promise-free configuration. -/
 def wakesPF (p : Prog) (k : Promises.Knobs) (arch : Arch) (c : Cfg) (i : Nat) : List Cfg :=
@@ -92,6 +201,7 @@ def Cert.nodeOK (v : Nat) : Bool :=
   let c := ct.nd v
   pfB c && decide (ct.rk v < ct.just.size) &&
   ((List.range c.ths.size).all fun i =>
+    havocVOK V c i &&
     decide ((movesPF p k arch V c i).length = (ct.tg v i).length) &&
     (ct.mt p k arch V v i).all fun (e, w) =>
       decide (w < ct.nodes.size) && decide (cfgKey e = cfgKey (ct.nodes[w]?.getD default)) &&
@@ -148,13 +258,29 @@ def LivelockS (sys : LSys) (r : LRun sys.L) (D : Nat → Option Nat) : Prop :=
 def PromiseFreeRun {p : Prog} {k : Promises.Knobs} {arch : Arch} (r : LRun (machineE p k arch).L) : Prop :=
   ∀ n i, r.lbl n ≠ some (i, .prom)
 
+/-- (Dev, R5) The `machineH` run takes no promise step (environment wakes and havoc moves are allowed). -/
+def PromiseFreeRunH {p : Prog} {k : Promises.Knobs} {arch : Arch} (r : LRun (machineH p k arch).L) : Prop :=
+  ∀ n i, r.lbl n ≠ some (i, .prom)
+
 /-- The run's `devChoice` results lie in the scenario's device value set `V`: every thread move `(i, .thr)` taken at a
-`devChoice` site binds `cst (.num v)` with `v ∈ V`. Environment and promise moves are unconstrained; vacuous for programs
-without `devChoice`. (`V` is not `X`, the exempt thread set.) -/
-def ScriptedRun {p : Prog} {k : Promises.Knobs} {arch : Arch} (V : List Nat) (r : LRun (machineE p k arch).L) : Prop :=
-  ∀ n i th x w a e, r.lbl n = some (i, .thr) → (r.cfg n).ths[i]? = some th →
+`devChoice` site binds `cst (.num v)` with `v ∈ V`. Its `devMap` results are `0` or in `V`: every thread move taken at a
+`devMap` site binds `cst (.num v)` with `v = 0`, or `v ∈ V` and `v < 2 ^ 64`; with no value of `V` in range, no run past a `devChoice` site is covered, and with no nonzero value below `2 ^ 64` in `V`, only `devMap`'s
+failure result is covered. (Dev, R5) And every havoc move the run takes
+(a read of device memory) is a `machineE` move or one with read values from `V` (`havocSuccs`). Environment and promise
+moves are unconstrained; vacuous for programs without `devChoice` or `devMap` and runs without havoc moves. The theorems cover only havoc
+reads with values in `V`. (`V` is not `X`, the exempt thread set.) Liveness under havoc holds only when a poll's
+progress does not depend on the device: a thread polling a device cell may read "not ready" forever (havoc is
+adversarial within `V`), so `check` rejects it unless the poller is in `X` or `V` is restricted. -/
+def ScriptedRun {p : Prog} {k : Promises.Knobs} {arch : Arch} (V : List Nat) (r : LRun (machineH p k arch).L) : Prop :=
+  (∀ n i th x w a e, r.lbl n = some (i, .thr) → (r.cfg n).ths[i]? = some th →
     th.term = .let_ x (.ext (.devChoice w) a) e →
-    ∃ v, v ∈ V ∧ ((r.cfg (n + 1)).ths[i]?).bind (·.env.head?) = some (x, (ExtName.devChoice w).sig.2, [cst (.num v)])
+    ∃ v, v ∈ V ∧ ((r.cfg (n + 1)).ths[i]?).bind (·.env.head?) = some (x, (ExtName.devChoice w).sig.2, [cst (.num v)])) ∧
+  (∀ n i th x d τ kq a e, r.lbl n = some (i, .thr) → (r.cfg n).ths[i]? = some th →
+    th.term = .let_ x (.ext (.devMap d τ kq) a) e →
+    ∃ v, (v = 0 ∨ v ∈ V ∧ v < 2 ^ 64) ∧
+      ((r.cfg (n + 1)).ths[i]?).bind (·.env.head?) = some (x, (ExtName.devMap d τ kq).sig.2, [cst (.num v)])) ∧
+  ∀ n i, r.lbl n = some (i, .thr) → HavocStep k arch (r.cfg n) i (r.cfg (n + 1)) →
+    mstepE p k arch (r.cfg n) (i, .thr) (r.cfg (n + 1)) ∨ r.cfg (n + 1) ∈ havocSuccs k arch V (r.cfg n) i
 
 /-- `Doc.finalOutcomes`' row of a configuration: each thread's result, then the last value at each watched
 `(label, offset)`. -/

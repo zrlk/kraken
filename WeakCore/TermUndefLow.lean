@@ -289,7 +289,14 @@ theorem newOrd_projInj {g : G} {s : St} {t S : Ty} {ws : List Word} {j : Nat} {p
 /-- **(operation)** `NewOrdM` for every operation. -/
 theorem evalOp_newOrd {g : G} {env : Env} {σs : List Ty} {s : St} {op : Op} {r : St × Ty × List Word}
     (h : r ∈ evalOp g env σs s op) : NewOrdM s.mem r.1.mem := by
-  cases op <;> simp only [evalOp] at h
+  cases op
+  case devNew =>
+    rcases evalOp_devNew h with rfl | ⟨_, _, _, _, -, -, -, hx, rfl⟩ | ⟨_, _, _, -, -, -, rfl | rfl⟩
+    · exact newOrd_eq rfl
+    · exact newOrd_alloc hx
+    · exact newOrd_eq rfl
+    · dsimp only [fenceS]; exact newOrd_allocBuf
+  all_goals simp only [evalOp] at h
   all_goals (try simp only [ol, bind, Option.bind, pure, Option.map] at h)
   all_goals (repeat' (first | (split at h) | (dsimp only at h; split at h)))
   all_goals first
@@ -602,7 +609,7 @@ theorem evalOp_newV {g : G} {env : Env} {σs : List Ty} {s : St} {op : Op} {r : 
       FreshIn g s.nalloc r.1.nalloc m.loc.label ∨ OpNewV g env s op m.loc m.val := by
   intro t m ht hm
   cases op
-  case spawn => simp [evalOp] at h
+  case tcall => simp [evalOp] at h
   case store => exact .inr (evalOp_store_newV h t m ht hm)
   case xchg => exact .inr (evalOp_xchg_newV h t m ht hm)
   case xchgAt => exact .inr (evalOp_xchgAt_newV h t m ht hm)

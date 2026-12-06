@@ -5,7 +5,7 @@ admits (the consumer-side half: `X64ConsumerA.instr_stepA`,
 `instr_stepAH`, `core_stepA` through `pub_preA`, and `preJA_pub` in
 `Spike/Lib/X64ConsumerAPubKeep.lean`).
 
-Where x86-64 differs from AArch64: AArch64's `wc_rodata` has a `dmb ishst`
+Where x86-64 differs from AArch64: AArch64's `wc_rodata` has a `dmb st`
 after its two exchanges, a fence node at which the source takes its
 publication (`Out.fence`, `FenceRun.pub` under `MemSide.pub`). x86-64 lowers
 that fence to a comment (no instruction under TSO), so there is no fence

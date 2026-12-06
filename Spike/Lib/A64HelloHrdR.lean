@@ -3,7 +3,7 @@
 `ofPlaceW hp (C0S.immsH Λ0 i0)`, its start's choices (`JS (Ly) 0#64 c0`, `c0S`'s environment):
 
 - `hJ_JS`: every entry state of `scc_rt_main` after the switch is at the thread pointer `pinA + 8` and its `x0`
-  represents main's id (`L0T` puts `mainTidLbl 2` at the TCB, `WakeHClW.hme_W`);
+  represents main's id (`L0T` puts `mainTidLbl lbs` at the TCB, `WakeHClW.hme_W`);
 - `hme_c0S`: `me`'s one word in `c0S`'s environment is main's id;
 - `hm_i0`, `hm_iRd`: `m`'s immediate `2` at `rodata`'s allocation `eB` at any certificate table with it, at
   `ImmsRd.iRd` (`helloImm_t2 = eB`);
@@ -13,6 +13,8 @@
 import Spike.Lib.A64HelloHrdS
 import Spike.Lib.A64HelloImmsRd
 import Spike.Lib.A64WakeHClW
+
+variable {lbs : Nat}
 
 namespace Spike.Lib.A64.HelloPh.HrdR
 
@@ -27,8 +29,8 @@ open Spike.Lib.A64.WakePh.MainGlue (FS JS)
 local notation "FAS" => Spike.Lib.A64.Flow.AS
 
 /-- **`me`'s one word in `c0S`'s environment is main's id.** -/
-theorem hme_c0S : ∀ ty ws, lookupE Spike.Lib.A64.HelloPh.C0S.c0S.env "me" = some (ty, ws) →
-    ws = [cst (.loc ⟨mainTidLbl 2, 0⟩ 0)] := by
+theorem hme_c0S : ∀ ty ws, lookupE (Spike.Lib.A64.HelloPh.C0S.c0S lbs).env "me" = some (ty, ws) →
+    ws = [cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)] := by
   intro ty ws h
   simp [Spike.Lib.A64.HelloPh.C0S.c0S_env, lookupE] at h
   exact h.2.symm
@@ -68,9 +70,9 @@ theorem hm_iRd :
 representation at `L0T`. -/
 theorem hJ_JS {c0 : Spike.Lib.Ctl} : ∀ σ c, JS (Ly) 0#64 c0 σ c →
     σ.regs.TPIDR_EL0 = UInt64.ofBitVec (Spike.Lib.A64.Flow.Ret0.pinA (Ly).lab + 0#64 + 8#64) ∧
-      ValRep (L0T (Ly).Λ) (cst (.loc ⟨mainTidLbl 2, 0⟩ 0)).val σ.regs.X0.toBitVec.toNat := by
+      ValRep (L0T lbs (Ly).Λ) (cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)).val σ.regs.X0.toBitVec.toNat := by
   rintro σ c ⟨⟨-, -, ht⟩, hx⟩
-  refine ⟨ht, by decide, ((Ly).pinA + 8#64).toNat, ?_, ?_⟩
+  refine ⟨ht, Scc.Sem.RefRep.intro (x := ((Ly).pinA + 8#64).toNat) (by decide) ?_ ?_⟩
   · simp [wordAddr, Spike.Lib.WakeHClW.hme_W hpw _]
   · rw [hx]
     show (Spike.Lib.A64.Flow.Ret0.pinA (Ly).lab + 0#64 + 8#64).toNat = ((Ly).pinA + 8#64).toNat + 0

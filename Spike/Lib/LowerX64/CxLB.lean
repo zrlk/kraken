@@ -143,7 +143,7 @@ theorem fnSpecC2_ofCxLB (hI : InstOk exe endPc cells lab μ own Tk K okPc ph kp)
     FnSpecC2 (fun s c fs => W2 Λ μ p rd G own rS Tk ar Jv Dt (Ab lab) lbl lsize s c fs) K p lbl lsize ms CxOk c := by
   refine fnSpecC2_ofLaneBuf c hT hnc fun R F fs fp ra tp G0 Ab' hc hra => ?_
   have H := hcx R F fs fp ra tp G0 Ab' hc hra
-  refine ⟨laneC_w2E hI hpr hab c.hf c.h1 H.hR H.hR8 H.hloF H.hhi H.hl H.hh hsub hfit H.hFO H.hFS hp H.hrs
+  refine ⟨laneC_w2E hI hpr hab c.hf c.hdv c.h1 H.hR H.hR8 H.hloF H.hhi H.hl H.hh hsub hfit H.hFO H.hFS hp H.hrs
     H.hfp (lcx := c.lcx) (tp := tp) (fun _ _ h => h) H.hrd H.hroom H.hrg H.hwn H.hHW H.hG0F, ?_⟩
   exact newBufC_of c.hf c.h1 c.hp c.hend hA H.hFS H.hR H.hloA H.hhi (c.hCd ra hra) (hBl ra hra)
     (W₀ := fun lbl lsize s c => W2 Λ μ p rd G own rS Tk ar Jv Dt (Ab lab) lbl lsize s c fs) (fun _ _ h => h) H.hK

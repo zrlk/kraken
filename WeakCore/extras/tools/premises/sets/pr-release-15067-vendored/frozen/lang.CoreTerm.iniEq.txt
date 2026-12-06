@@ -1,0 +1,9 @@
+CoreLang.Idx : Type
+CoreLang.Pred : Type
+CoreTerm.Cx : Type
+CoreTerm.ieqD : CoreTerm.Cx → Nat → CoreLang.Idx → CoreLang.Idx → Bool
+CoreTerm.iniEq : CoreTerm.Cx → Nat → CoreLang.Pred → CoreLang.Pred → Bool
+  := fun cx d x x_1 =>
+  match x, x_1 with
+  | CoreLang.Pred.ini i, CoreLang.Pred.ini j => CoreTerm.ieqD cx d i j
+  | x, x_2 => false

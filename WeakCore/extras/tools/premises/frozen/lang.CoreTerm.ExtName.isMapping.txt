@@ -1,0 +1,9 @@
+CoreLang.Idx : Type
+CoreLang.Ty : Type
+CoreTerm.ExtName : Type
+CoreTerm.ExtName.isMapping : CoreTerm.ExtName → Bool
+  := fun x =>
+  match x with
+  | CoreTerm.ExtName.devMap d τ k => true
+  | CoreTerm.ExtName.devUnmap d => true
+  | x => false

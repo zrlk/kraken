@@ -160,7 +160,7 @@ theorem seg_childRPXY {X Y : FragS isa} (hp : Lays exe helloCells kp) (hend : en
         (fun s c => Y s c [fr] ∧ X s c [fr])
         (NodeZA.toW (hW.hZP fr R'' F'' hR'' hlo'' hhi'' hF'' hFF'' hFC σC c cE hJ hC .sys)))
     (fun m hm => h.hdm m (hFF m hm))
-    rfl rfl h.hv h.htag rfl (by simp [TermRun.cst, Promises.TVal.mk0, Scc.Sem.ValRep]) rfl
+    rfl rfl h.hv h.htag rfl (by simp [TermRun.cst, Promises.TVal.mk0, Scc.Sem.ValRep, Scc.Sem.ValRepT]) rfl
     (h.hS.mono hFF) h.htp4 rfl rfl rfl h.hvu rfl
     (XProW.and (Z.wcR_hz hp hend hR' (by omega) (by omega)
       fun _ _ hJ => by rw [hJ.1.1]; exact wcP_notPass w0 w1 w2 w3 w4) hW.hz)

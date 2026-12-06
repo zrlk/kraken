@@ -223,7 +223,15 @@ theorem injM_vlt (g : G) (s : St) (t : Ty) (j : Nat) (p : List Word) :
 
 theorem evalOp_vlt (g : G) (env : Env) (σs : List Ty) (s : St) (op : Op) :
     ∀ r ∈ evalOp g env σs s op, VLt s r.1 := by
-  cases op <;> simp only [evalOp]
+  cases op
+  case devNew =>
+    intro r h
+    rcases evalOp_devNew h with rfl | ⟨_, _, _, _, -, -, -, hx, rfl⟩ | ⟨_, _, _, -, -, -, rfl | rfl⟩
+    · exact VLt.refl' _
+    · exact VLt.trans (alloc_vlt hx) (fenceS_vlt _ _)
+    · exact VLt.refl' _
+    · exact VLt.trans (allocBuf_vlt _ _ _ _) (fenceS_vlt _ _)
+  all_goals simp only [evalOp]
   all_goals crushVL
   all_goals first
     | exact VLt.trans (projM_vlt _ _ _ _ _ (by assumption)) (injM_vlt _ _ _ _ _ _ (by assumption))

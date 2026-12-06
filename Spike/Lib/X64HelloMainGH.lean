@@ -25,6 +25,8 @@ import Spike.Lib.X64HelloMainG
 import Spike.Lib.X64HelloMainHRI
 import Spike.Lib.X64HelloAssemblyI
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloMainGH
 
 open CoreLang CoreTerm
@@ -100,10 +102,10 @@ theorem mainInstH_GX {lbl : WeakMem.AllocLabel → Option Nat} {lsize : WeakMem.
     exact X64HelloOwnLift.stOk_msXW_park h (X64HelloOwnLift.tcbM_roomH _ hpin)
       (X64HelloOwnLift.offTcb_park_tcbWH _ hpin)
 
-variable {arch : WeakMem.Arch} {R1 : Cfg → TermRun.Cfg → Prop} {cS : ιH hp i → WeakMem.Address}
-  {pT : ιH hp i → Loc} {Pa : ιH hp i → Inv2Params isa} {G : ιH hp i → Loc → Val → Prop}
-  {passT : State → Prop} {D : WSideH (ιH hp i)} {r0 r1 : ιH hp i → Range} {asm : Scc.Sem.X64.Asm} {E : Entry}
-  {G0 : ιH hp i → Loc → Val → Prop}
+variable {arch : WeakMem.Arch} {R1 : Cfg → TermRun.Cfg → Prop} {cS : ιH lbs hp i → WeakMem.Address}
+  {pT : ιH lbs hp i → Loc} {Pa : ιH lbs hp i → Inv2Params isa} {G : ιH lbs hp i → Loc → Val → Prop}
+  {passT : State → Prop} {D : WSideH (ιH lbs hp i)} {r0 r1 : ιH lbs hp i → Range} {asm : Scc.Sem.X64.Asm} {E : Entry}
+  {G0 : ιH lbs hp i → Loc → Val → Prop}
 
 /-- **`HMainRH` at `X64HelloAssemblyI`'s `MH`** (see the module doc): the form `hello_obligations_I`'s
 `hMainR` takes, at `R1 ∧ VPriv`. -/
@@ -115,20 +117,20 @@ theorem hMainRH_ofGH {Fr : X64HelloSpawnR.FrP}
     (hsub1 : ∀ w, (r1 w).Sub (Ly).Λ.stackPool)
     /- the segment end, per clone -/
     (hpc : ∀ d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ l,
-      SpawnPrem (Spike.Lib.X64HelloQ.helloQ arch (fun d s => R1 d s ∧ VPriv (Ly).Λ E d)
-        (ιH hp i) (SRH hp i) (fun w => w.1.cT) cS pT Pa G passT (MH hp i G0 E hpa) D r0 r1)
+      SpawnPrem (Spike.Lib.X64HelloQ.helloQ lbs arch (fun d s => R1 d s ∧ VPriv (Ly).Λ E d)
+        (ιH lbs hp i) (SRH lbs hp i) (fun w => w.1.cT) cS pT Pa G passT (MH lbs hp i G0 E hpa) D r0 r1)
         (Ly).Λ asm E 0 d s th stack tls r →
       (helloS arch).Run s [] s' →
-      PreRH arch (fun d s => R1 d s ∧ VPriv (Ly).Λ E d) (SRH hp i) (fun w => w.1.cT) cS pT Pa G passT
-        (MH hp i G0 E hpa) D r0 r1 (Ly).Λ w d th stack s s' s0 s1 lbl lsize ts j own₀ l →
+      PreRH lbs arch (fun d s => R1 d s ∧ VPriv (Ly).Λ E d) (SRH lbs hp i) (fun w => w.1.cT) cS pT Pa G passT
+        (MH lbs hp i G0 E hpa) D r0 r1 (Ly).Λ w d th stack s s' s0 s1 lbl lsize ts j own₀ l →
       Fr lbl lsize th s →
       ∃ c Rm F₂ cA fp ra tp, MainSegH (Ly).exe (endOf (Ly).exe SccCode.helloCells (Ly).pfx)
           th c Rm F₂ cA fp ra tp ∧
         lbl l = some cA.toNat ∧ tp = (Ly).pinA + 0#64 + 8#64 ∧
         (Ly).stacksA.toNat + 4096 ≤
           (((⟨Rm.base, -128, 40⟩ : Region).fp 8).addr 0 - 8#64 - (16 : Int64).toBitVec).toNat) :
-    HMainRH arch (fun d s => R1 d s ∧ VPriv (Ly).Λ E d) (SRH hp i) (fun w => w.1.cT) cS pT Pa G passT
-      (MH hp i G0 E hpa) D r0 r1 (Ly).Λ asm E Fr := by
+    HMainRH lbs arch (fun d s => R1 d s ∧ VPriv (Ly).Λ E d) (SRH lbs hp i) (fun w => w.1.cT) cS pT Pa G passT
+      (MH lbs hp i G0 E hpa) D r0 r1 (Ly).Λ asm E Fr := by
   haveI := (Ly).valid
   have hl : Lays (Ly).exe SccCode.helloCells (Ly).pfx := by
     rw [← X64HelloMainG.hprog_IH hpa hhp]; exact (Ly).lays
@@ -166,9 +168,9 @@ theorem hMainRH_ofGH {Fr : X64HelloSpawnR.FrP}
     X64WakeMainFlag.hA0_of hcI hE hwf hth0 hA ((r1 w).lo + (r1 w).size) r
   have hT : w.1.cT = Scc.Sem.wordLoc (cA.toNat + 8 * (⟨l, 0⟩ : WeakMem.Address).offset) := by
     rw [hR.hcT, hA]; rfl
-  have hSR : SRH hp i w = ⟨d.1.mem.last, s'.mem.size, lbl, lsize⟩ := hR.pre.SR
+  have hSR : SRH lbs hp i w = ⟨d.1.mem.last, s'.mem.size, lbl, lsize⟩ := hR.pre.SR
   refine ⟨c, Rm, F₂, cA, fp, ra, tp, hM, hA, hlsz, hsh, ?_⟩
-  show MainInstH _ _ lbl (msXW (helloMs (Ly) (WakeG.wakeG (G0 w) w.1.cT) (SRH hp i w).lbl (SRH hp i w).lsize)
+  show MainInstH _ _ lbl (msXW (helloMs (Ly) (WakeG.wakeG (G0 w) w.1.cT) (SRH lbs hp i w).lbl (SRH lbs hp i w).lsize)
     (WakePh.tcbM (Ly)) (WakePh.tcbM (Ly)) (tcbWH (Ly))) _ _ _ _
   rw [hSR, hG0 w]
   exact mainInstH_GX hp i hm (cS := ⟨l, 0⟩) hA hlsz hT htp (Rm := Rm)

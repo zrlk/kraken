@@ -87,11 +87,11 @@ theorem promIniGenB (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p] 
     rw [hpi.1]; exact hmm
   have hsc := fun c1 h1 h2 => (hrun X S0 hS0 c1 h1 h2).1
   have hwin := fun c1 h1 h2 => (hrun X S0 hS0 c1 h1 h2).2
-  obtain ⟨m', hm', c1, c2, th1, h1, h2, hc2, hth1, -, ht1, -, hsw⟩ :=
+  obtain ⟨m', hm', c1, c2, th1, h1, hc2, hth1, -, ht1, -, hfs⟩ :=
     certified_fulfilC X.cert (pwf_of_inv h0.toF.toInvAt) ht
   rw [hmt] at hm'
   cases hm'
-  have hc1 : Certified p k arch c1 j := certified_back (.thread h2 (.refl _)) hc2
+  have hc1 : Certified p k arch c1 j := certified_back (TermFul.FulStep.solo hfs) hc2
   have hHr : ∀ c1, Solo p k arch j (promise c j a v w) c1 → Certified p k arch c1 j → ∀ th1, c1.ths[j]? = some th1 →
       ∀ l o τ, (c1.mem.size ≤ τ ∨ (τ ∈ th1.promises ∧ ∃ m, c1.mem[τ]? = some m ∧ m.loc = ⟨l, o⟩)) →
         TermTyped.WitP c.mem th.promises l o τ :=
@@ -102,6 +102,7 @@ theorem promIniGenB (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p] 
   cases hth1'
   have hTE1' := hTE1
   obtain ⟨ρ, η, cx, rfl, hE, hT, htv, hi, -⟩ := hTE1'
+  obtain ⟨h2, hsw⟩ := (TermTyped.FulStep.sw_of_typed hT.1 hi hfs)
   have hscope := hsc c1 h1 hc1 th1 hth1 (TermTyped.not_spawnT_of_steps hth1 h2) ρ η cx hE hT htv hi
   have e : (promise c j a v w).mem.size = c.mem.size + 1 := by rw [hpi.1, Array.size_push]
   rcases SWIni hE hT.1 htv hi hmi1 (TermTyped.scopeD_SW hscope hsw) hsw with ⟨c', hc', hI⟩ | ⟨x, bb, i, v', e', hterm⟩
@@ -128,7 +129,7 @@ theorem promIniGenB (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p] 
     have hU := (hIH2 (fun l => X.inv.rle l)).2.1
     have hPV2 := TermK5P.pfrProv_thread hPV1 hF hfb1 (fun _ h => h) (fun _ h => .inr (.inl h)) hD h2 hth1 hvw hU
     have hPO2 := TermK5O.pfrProvO_thread hPO1 hF hfb1 hx1 (fun _ h => .inr (.inr h)) h2 hth1 hvw hU
-    have hag := hagree X S0 c2 th2 E2 (solo_trans h1 (.thread h2 (.refl _))) hc2 hth2 hx2 hm2
+    have hag := hagree X S0 c2 th2 E2 (solo_trans h1 (TermFul.FulStep.solo hfs)) hc2 hth2 hx2 hm2
       (by rw [e] at hfb2; exact hfb2) hIL2 hIH2 hPV2 hPO2
     obtain ⟨hcl0, hgle⟩ := plantIni_le (hV0 := hV0) hP hrun X hcl hsh hag hPS hSub hSig
     -- the written unit: in the slot `E2` counts

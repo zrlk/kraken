@@ -1,0 +1,5 @@
+-- Modules that import each other, both with interfaces: an import cycle, exit 1.
+import CycA
+
+def main(u : Unit) : Int =
+  tail ca(42)

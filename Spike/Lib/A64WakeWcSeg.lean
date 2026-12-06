@@ -19,6 +19,8 @@ the thread pointer's value), and from it with `ClonePre` the pieces of
 import Spike.Lib.WakeMainHRD
 import Spike.Lib.A64WakeWcMain
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.Flow.WakeWc
 
 open CoreLang CoreTerm
@@ -67,7 +69,7 @@ source thread to the locative of `l`. -/
 theorem hA_of_clone {pfx : String} {Λ : Scc.Sem.Layout} {r0 r1 : Range} {X : State → Prop}
     {lbl : WeakMem.AllocLabel → Option Nat} {d : Cfg} {s : TermRun.Cfg} {th : Thread isaLSE2}
     {th0 : TermRun.TTh} {l : WeakMem.AllocLabel} {cA : BitVec 64}
-    (hC : ClonePre pfx Λ r0 r1 X lbl d s) (hs : s.ths = #[th0])
+    (hC : ClonePre lbs pfx Λ r0 r1 X lbl d s) (hs : s.ths = #[th0])
     (hc : TermRun.evalAt th0.env (.var "c") = some (.ptr .pub .int, [TermRun.cst (.loc ⟨l, 0⟩ 0)]))
     (ht : d.1.threads = #[th]) (h9 : th.st.st.1.regs.X9.toBitVec = cA) : lbl l = some cA.toNat := by
   obtain ⟨th', th0', -, cA', -, l', ht', hs', -, -, -, -, -, -, h9', -, -, -, -, -, -, -, -, -, -, -, hc', -, -,
@@ -79,7 +81,7 @@ theorem hA_of_clone {pfx : String} {Λ : Scc.Sem.Layout} {r0 r1 : Range} {X : St
   rw [hc] at hc'
   have e := congrArg (fun w : TermRun.Word => w.val) (by simpa using hc')
   obtain rfl : l = l' := by simpa [Promises.TVal.mk0] using e
-  obtain ⟨-, x, hx, rfl⟩ := hv
+  obtain ⟨-, x, hx, rfl⟩ := Scc.Sem.RefRep.exact_iff.mp hv
   simp only [Scc.Sem.wordAddr, Option.map_eq_some_iff] at hx
   obtain ⟨y, hy, rfl⟩ := hx
   simp only [Nat.mul_zero, Nat.add_zero] at h9'
@@ -106,7 +108,7 @@ theorem mainSeg_of {th : Thread isaLSE2} {c : Ctl} {J : AS → Ctl → Prop} {t 
     (h : ClonePost (RuntimeLayout.ofPlaceW hp i) (endR hp i) J t th.st c)
     {r0 r1 : Range} {X : State → Prop} {lbl : WeakMem.AllocLabel → Option Nat} {d : Cfg} {s : TermRun.Cfg}
     {th0 : TermRun.TTh} {l : WeakMem.AllocLabel}
-    (hC : ClonePre pfxM (RuntimeLayout.ofPlaceW hp i).Λ r0 r1 X lbl d s) (hs : s.ths = #[th0])
+    (hC : ClonePre lbs pfxM (RuntimeLayout.ofPlaceW hp i).Λ r0 r1 X lbl d s) (hs : s.ths = #[th0])
     (hc : TermRun.evalAt th0.env (.var "c") = some (.ptr .pub .int, [TermRun.cst (.loc ⟨l, 0⟩ 0)]))
     (ht : d.1.threads = #[th]) :
     ∃ Rm F₂ cA x29 ra tp, MainSeg hp i th c Rm F₂ cA x29 ra tp ∧ lbl l = some cA.toNat ∧
@@ -122,16 +124,16 @@ thread at the clone in `ClonePost` at main's control there (`hpost`). -/
 theorem hpc_of {asm : String} {E : Entry} {arch : WeakMem.Arch} {R1 : Cfg → TermRun.Cfg → Prop} {μ : Marks}
     {M : WakeM0.MSide (ιR hp i)} {r0 r1 : ιR hp i → Range}
     (hpost : ∀ d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q,
-      Spike.Lib.WakeSpawn.SpawnPrem (QG hp i arch R1 μ M r0 r1) (RuntimeLayout.ofPlaceW hp i).Λ asm E 0 d s th
+      Spike.Lib.WakeSpawn.SpawnPrem (QG lbs hp i arch R1 μ M r0 r1) (RuntimeLayout.ofPlaceW hp i).Λ asm E 0 d s th
         stack tls r →
       (wakeS arch).Run s [] s' →
-      PreR hp i arch R1 μ M r0 r1 d th stack s s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q →
+      PreR lbs hp i arch R1 μ M r0 r1 d th stack s s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q →
       ∃ c J t, ClonePost (RuntimeLayout.ofPlaceW hp i) (endR hp i) J t th.st c) :
     ∀ d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q,
-      Spike.Lib.WakeSpawn.SpawnPrem (QG hp i arch R1 μ M r0 r1) (RuntimeLayout.ofPlaceW hp i).Λ asm E 0 d s th
+      Spike.Lib.WakeSpawn.SpawnPrem (QG lbs hp i arch R1 μ M r0 r1) (RuntimeLayout.ofPlaceW hp i).Λ asm E 0 d s th
         stack tls r →
       (wakeS arch).Run s [] s' →
-      PreR hp i arch R1 μ M r0 r1 d th stack s s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q →
+      PreR lbs hp i arch R1 μ M r0 r1 d th stack s s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q →
       ∃ c Rm F₂ cA x29 ra tp, MainSeg hp i th c Rm F₂ cA x29 ra tp ∧ lbl l = some cA.toNat ∧
         (RuntimeLayout.ofPlaceW hp i).stacksA.toNat + 4096 ≤ ((⟨Rm.base, -96, 16⟩ : Region).addr (-32)).toNat := by
   intro d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q hP hrun hR

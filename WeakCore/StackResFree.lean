@@ -38,8 +38,9 @@ end mirrorE
 /-- The ♭ partner for resource-free frames: `reB` with the frame's own `rid`. -/
 def reBE (ηf η : TEnv) : TEnv := { reB ηf η with rid := ηf.rid }
 
-theorem EnvOKB_reBE {p : Prog} {ηf η : TEnv} (hc : Coh ηf) (hp : η.prog = p) : EnvOKB p (reBE ηf η) :=
-  EnvOKB_reB (ηf := ηf) (η := η) hc hp
+theorem EnvOKB_reBE {p : Prog} {ηf η : TEnv} (hc : Coh ηf) (hp : η.prog = p) (hD : DevFree η) : EnvOKB p (reBE ηf η) :=
+  ⟨hp, (EnvOKB_reB (ηf := ηf) (η := η) hc hp hD).2.1, (EnvOKB_reB (ηf := ηf) (η := η) hc hp hD).2.2.1,
+    hD.transport rfl rfl rfl⟩
 
 namespace Lv
 variable {P : Plan} {L : Lv P} {b : Nat}
@@ -64,6 +65,11 @@ theorem lift_stepE (hM : L.c₀ + 3 ≤ P.M) {ηW ηB η' : TEnv} {b₀ : Nat} (
   have hp : ηW.prog = η'.prog := hr.prog.trans he.2.2.1.symm
   have ht : ηW.tid = η'.tid := hr.tid.trans he.2.2.2.1.symm
   obtain ⟨hm, hci⟩ := lift_ok η' ηW hM hb hs hw hp ht
+    ⟨fun r v h => hr.devOf.1 r v (by rw [ExtB.devOf he] at h; exact h), (ExtB.devLo he).trans hr.devOf.2.1,
+      (ExtB.nw he).trans hr.devOf.2.2⟩
+    (fun l hl => hr.dlow l (by
+      unfold TEnv.DevL at hl ⊢; rw [← (ExtB.devLo he).trans hr.devOf.2.1, ← (ExtB.nDev he).trans hr.devOf.nDev]; exact hl))
+    (fun l hl => hr.clow l (by rw [hp]; exact hl))
   have hext := ext_ok hM hb hbb hr he hs
   have hB : CohBW η' := he.1
   have hW : Coh (L.etaW b η' ηW) := hext.1
@@ -126,7 +132,7 @@ theorem f4E {p : Prog} {P : Plan} {Sup : TEnv → Prop}
       refine map_rl_fix ws' (fun w hw a g hv' => Lv.mg_low hM3 hbb ?_)
       exact hStk f List.mem_cons_self e' he' w (hws ▸ hw) a g hv'
     have hprog : η'.prog = p := he.2.2.1.trans (hr.prog.symm.trans hp)
-    refine ⟨ρf, reBE ηf η', c, rfl, EnvOKB_reBE hE.2.1 hprog, hT, hTv, ⟨h1, ?_, ?_, h4, h5, h6, h7, h8, h9, h10, h11⟩,
+    refine ⟨ρf, reBE ηf η', c, rfl, EnvOKB_reBE hE.2.1 hprog (hr.dfree.extB he), hT, hTv, ⟨h1, ?_, ?_, h4, h5, h6, h7, h8, h9, h10, h11⟩,
       hpw.1, hpw.2⟩
     · have hv2 := VarsOK_merge hmF (RelsSound.of_Coh hE.2.1) hrels hurels (hfix c.vars) h2
       rw [hback] at hv2
@@ -149,6 +155,6 @@ theorem contE_f4 {p : Prog} {P : Plan} {Sup : TEnv → Prop}
   intro ρ η cx hCE hE hK
   subst hCE
   have hM0 : (Lv.id0 P).c₀ + 3 * (stack.length + 1) ≤ P.M := by show 0 + _ ≤ _; omega
-  exact f4E hSup stack (Lv.id0 P) η (FlatAnchor.flat η) ρ σs cx.ret hM0 (relW_id0 hE.2.1 hbl) hE.1 hStk hK
+  exact f4E hSup stack (Lv.id0 P) η (FlatAnchor.flat η) ρ σs cx.ret hM0 (relW_id0 hE.2.1 hE.2.2.2 hbl) hE.1 hStk hK
 
 end TermSound.Flat

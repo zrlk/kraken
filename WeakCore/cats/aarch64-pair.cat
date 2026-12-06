@@ -1,6 +1,7 @@
 "AArch64 pair-atomic"
 
-(* Uses herd7's bundled aarch64.cat by `include' only and contains none of
+(* Uses the Arm ARM M.d edition's aarch64.cat (herd7's aarch64/ArmARM-M.d/,
+   found via -I; see check-herd.sh) by `include' only and contains none of
    its text; this file's own content is ours. *)
 
 (*

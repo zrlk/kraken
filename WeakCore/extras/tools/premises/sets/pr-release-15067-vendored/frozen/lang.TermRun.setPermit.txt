@@ -1,8 +1,9 @@
 TermRun.Cfg : Type
 TermRun.Cfg.boxFence : TermRun.Cfg → Bool
-TermRun.Cfg.cap : TermRun.Cfg → Nat
+TermRun.Cfg.devLo : TermRun.Cfg → Nat
 TermRun.Cfg.lbase : TermRun.Cfg → Nat
 TermRun.Cfg.mem : TermRun.Cfg → WeakMem.Memory
+TermRun.Cfg.nDev : TermRun.Cfg → Nat
 TermRun.Cfg.pairs : TermRun.Cfg → List WeakMem.Ts
 TermRun.Cfg.ths : TermRun.Cfg → Array TermRun.TTh
 TermRun.Cfg.trace : TermRun.Cfg → List TermRun.Event
@@ -28,6 +29,6 @@ TermRun.setPermit : TermRun.Cfg → Nat → WeakMem.Ts → TermRun.Cfg
           { term := th.term, env := th.env, σs := th.σs, stack := th.stack, vs := th.vs, promises := th.promises,
             nalloc := th.nalloc, undefs := th.undefs, tidLbl := th.tidLbl, permit := some (max (th.permit.getD 0) v),
             tys := th.tys },
-      lbase := c.lbase, boxFence := c.boxFence, cap := c.cap, trace := c.trace }
+      lbase := c.lbase, devLo := c.devLo, nDev := c.nDev, boxFence := c.boxFence, trace := c.trace }
   | none => c
 WeakMem.Ts : Type

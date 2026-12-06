@@ -1,0 +1,8 @@
+CoreLang.Ty : Type
+CoreTerm.At : Type
+CoreTerm.codeCallOK : List (String × CoreLang.Ty) → CoreTerm.At → Bool
+  := fun tbl x =>
+  match x with
+  | CoreTerm.At.var y => !(CoreTerm.codeEntries tbl y).isEmpty && (CoreTerm.codeEntries tbl y).all fun x => x.isSome
+  | x => false
+CoreTerm.codeEntries : List (String × CoreLang.Ty) → String → List (Option Nat)

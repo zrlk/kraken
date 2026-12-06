@@ -35,6 +35,8 @@ import Spike.Lib.X64HelloThreadsAb
 import Spike.Lib.X64HelloRdCf
 import Spike.Lib.X64WakeStartH0B
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.StartH0B
 
 variable {asm : Scc.Sem.X64.Asm}
@@ -57,7 +59,7 @@ open Spike.Lib.X64.DmemPriv (WordsNoneP)
 
 /-- **The root's two choices of `frM` agree at `c0S`**: `frH c0S.env` and `fun c => frH c.env` at `c0S`. -/
 theorem frM_agree :
-    (fun c : Spike.Lib.Ctl => Spike.Lib.X64HelloRdCf.frH c.env) c0S = Spike.Lib.X64HelloRdCf.frH c0S.env := rfl
+    (fun c : Spike.Lib.Ctl => Spike.Lib.X64HelloRdCf.frH c.env) (c0S lbs) = Spike.Lib.X64HelloRdCf.frH (c0S lbs).env := rfl
 
 section Place
 
@@ -74,11 +76,13 @@ set_option hygiene false in
 /-- The take site. -/
 local notation "AX" => (Ly).lab Spike.Lib.X64.Flow.Ret0.StackTake.siteL
 
+variable (lbs) in
 /-- **The start pair** (`WakeRoot.StartP`'s twin): the loaded thread, hello's start control `c0S` (thread 0 of
-`setupStartT 2`), its stack `[]`. -/
+`setupStartT lbs`), its stack `[]`. -/
 def StartPH (E : Entry) : FragS isa := fun s c fs =>
-  s = Scc.Sem.X64.threadAt E (Ly).Λ.code.lo o.prog (Scc.Sem.loadSyms (Ly).Λ o.secs.rodata) ∧ c = c0S ∧ fs = []
+  s = Scc.Sem.X64.threadAt E (Ly).Λ.code.lo o.prog (Scc.Sem.loadSyms (Ly).Λ o.secs.rodata) ∧ c = c0S lbs ∧ fs = []
 
+variable (lbs) in
 /-- **hello's level before the allocation at the entry's marks, at an own map `own`**: `W0` at `own`, `arW`,
 `helloSrc`, the write abort phase, `ClH`, hello's threads abort phase `AcH … pfxM`, `X0WH` at the take site.
 The start with both TCB self words owned is it at `ownGHXW`. -/
@@ -87,7 +91,7 @@ abbrev W0Hg (own : State → List (Loc × Val)) (E : Entry) (Dt : State → Prop
   Spike.Lib.X64.WakeWf.W0 (Ly).Λ ((Scc.Sem.X64.target (Scc.Sem.X64.kernel 2) E).marks asm (Ly).Λ)
     own (Spike.Lib.X64.WakeOD.arW hpw i)
     helloSrc Dt (Spike.Lib.X64.WriteAb.Ab (Ly).lab) (Spike.Lib.X64.HelloPh.ClH (Ly))
-    (Spike.Lib.X64.Hello.ThreadsAb.AcH (Ly).lab Spike.Lib.X64.HelloPh.StartWf.pfxM) Ctx (L0T (Ly).Λ) lsize frM
+    (Spike.Lib.X64.Hello.ThreadsAb.AcH (Ly).lab Spike.Lib.X64.HelloPh.StartWf.pfxM) Ctx (L0T lbs (Ly).Λ) lsize frM
     (X0WH (Ly) (AX))
 
 /-- **`Pz rS0` at the loaded thread**: main's stack, in the pool, is off the entry stack's memory
@@ -102,9 +106,9 @@ theorem pz_rS0_loadH (E : Entry) (hE : E.Ok (Ly).Λ) :
 theorem entry_atH (E : Entry) (hE : E.Ok (Ly).Λ) :
     At (Ly).exe (Ly).endPc (entryR E)
       (fun m => (WordsNoneP (Ly).Λ m.dmem ∧ rtF (Ly) m) ∧ Spike.Lib.X64Consumer.Pz (RS) m)
-      (Spike.Lib.X64.Rt.entryN0 (Ly).lab c0S)
-      (Scc.Sem.X64.threadAt E (Ly).Λ.code.lo o.prog (Scc.Sem.loadSyms (Ly).Λ o.secs.rodata)) c0S :=
-  Spike.Lib.X64.WakePh.StartH0B.entry_atW hpw i c0S hE (pz_rS0_loadH hpw i E hE)
+      (Spike.Lib.X64.Rt.entryN0 (Ly).lab (c0S lbs))
+      (Scc.Sem.X64.threadAt E (Ly).Λ.code.lo o.prog (Scc.Sem.loadSyms (Ly).Λ o.secs.rodata)) (c0S lbs) :=
+  Spike.Lib.X64.WakePh.StartH0B.entry_atW hpw i (c0S lbs) hE (pz_rS0_loadH hpw i E hE)
 
 /-- **The take at the site label is `PhRec.K` at `X0WH`'s states**: the site's range there is main's stack
 (`r0Of = rS0`), and `ClH` holds only at the clone's pc, which `X0WH` excludes. -/

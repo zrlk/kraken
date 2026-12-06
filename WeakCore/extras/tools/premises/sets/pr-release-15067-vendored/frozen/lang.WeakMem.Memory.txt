@@ -1,0 +1,3 @@
+WeakMem.Memory : Type
+  := Array WeakMem.Msg
+WeakMem.Msg : Type

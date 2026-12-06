@@ -30,6 +30,8 @@ the three facts `Post` does not carry as named hypotheses.
 import Spike.Lib.WakeM0Sys
 import Spike.Lib.WakeKR
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeProgress
 
 open CoreLang CoreTerm
@@ -347,7 +349,7 @@ theorem main_call (hC0 : WakeM0.WCompat0 Q M μ Λ)
 row is `Out.sys` (`SysOk`: not `exit` or `clone`; `WCompat.sysOk`: then
 neither `write` nor `exit_group`) or `OutT.texit` (`exit`); the `emit` row is
 a `write`, which `WCompat.sysOk` excludes. -/
-theorem worker_call (hC : WCompat Q D μ Λ arch) {w : Q.ι} {st : isaLSE2.State} {c : Ctl} (hwi : D.Wi w st c)
+theorem worker_call (hC : WCompat lbs Q D μ Λ arch) {w : Q.ι} {st : isaLSE2.State} {c : Ctl} (hwi : D.Wi w st c)
     (hat : abi.atSys st = true) :
     ∃ call, decode abi.nrs (abi.nr st) (abi.arg st) = some call ∧ CallOK μ st call := by
   have hx : CallOK μ st .exit := ⟨fun _ _ _ => nofun, fun _ _ => nofun, fun _ h => nomatch h⟩
@@ -397,8 +399,8 @@ worker's from its rows (`WSide.closed`, `WCompat`). `InLayout` is
   accesses): no running thread's instruction touches an unmapped location;
 - `hhalt0`, `hhalt1`: at a system call the state has an
   instruction (the `svc` cell, `Lower.A64.exec_svc`). -/
-theorem post_progress_of (hC : WCompat Q D μ Λ arch) (hC0 : WakeM0.WCompat0 Q M μ Λ)
-    (hPT0 : Q.PT0 = WakeM0.PT0 M) (hKR : Q.KR = WakeKR.KR r0 r1)
+theorem post_progress_of (hC : WCompat lbs Q D μ Λ arch) (hC0 : WakeM0.WCompat0 Q M μ Λ)
+    (hPT0 : Q.PT0 = WakeM0.PT0 lbs M) (hKR : Q.KR = WakeKR.KR r0 r1)
     (hoffM : ∀ w s c, M.Mi w s c → ∀ k a, μ.abortAt k = some a → pcOf s ≠ a)
     (hhalt0 : ∀ w s c, M.Mi w s c → abi.atSys s = true → (isaLSE2.exec s).isSome)
     (hhalt1 : ∀ w s c, D.Wi w s c → abi.atSys s = true → (isaLSE2.exec s).isSome)

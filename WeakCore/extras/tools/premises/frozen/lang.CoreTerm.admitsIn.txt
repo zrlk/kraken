@@ -1,0 +1,124 @@
+CoreLang.Arms : Type
+CoreLang.Arms.optArm : CoreLang.Arms
+CoreLang.Arms.ptrs : CoreLang.Arms → Nat
+CoreLang.Arms.wide : CoreLang.Arms → Nat
+CoreLang.Atom.holds : CoreLang.Atom → Option Nat → Bool
+CoreLang.Atom.implies : CoreLang.Atom → CoreLang.Atom → Bool
+CoreLang.Cap : Type
+CoreLang.CodeKind : Type
+CoreLang.ECounter : Type
+CoreLang.IEnv : Type
+CoreLang.Idx : Type
+CoreLang.Idx.closed : CoreLang.Idx → Option Nat
+CoreLang.Idx.evalIn : CoreLang.IEnv → CoreLang.Idx → Option Nat
+CoreLang.Info.arms : CoreLang.Info → CoreLang.Arms
+CoreLang.KEnv : Type
+CoreLang.KEnv.ask : CoreLang.KEnv → Nat → Bool → (CoreLang.Kind → Bool) → Bool
+CoreLang.Kind : Type
+CoreLang.Kind.atom : CoreLang.Kind → CoreLang.Atom
+CoreLang.Kind.copy : CoreLang.Kind → Bool
+CoreLang.Kind.insens : CoreLang.Kind → Bool
+CoreLang.Kind.noOwn : CoreLang.Kind → Bool
+CoreLang.Kind.noWord : CoreLang.Kind → Bool
+CoreLang.Kind.share : CoreLang.Kind → Bool
+CoreLang.Kind.zero : CoreLang.Kind → Bool
+CoreLang.Mode : Type
+CoreLang.Opq : Type
+CoreLang.Pred : Type
+CoreLang.Pred.zeroHolds : CoreLang.IEnv → CoreLang.Pred → Bool
+CoreLang.Proto : Type
+CoreLang.Proto2 : Type
+CoreLang.Tier : Type
+CoreLang.Ty : Type
+CoreLang.Ty.affineIn : CoreLang.KEnv → CoreLang.Ty → Bool
+CoreLang.Ty.arrFree : CoreLang.Ty → Bool
+CoreLang.Ty.coupledOKIn : CoreLang.KEnv → CoreLang.Ty → Bool
+CoreLang.Ty.noOwnIn : CoreLang.KEnv → CoreLang.Ty → Bool
+CoreLang.Ty.payloadFree : CoreLang.Ty → Bool
+  := fun t =>
+  have a := (CoreLang.info CoreLang.Ty.top t).arms;
+  a == CoreLang.Arms.optArm || a.wide == 0 && a.ptrs == 0
+CoreLang.Ty.secondClass : CoreLang.Ty → Bool
+CoreLang.Ty.sensitiveIn : CoreLang.KEnv → CoreLang.Ty → Bool
+CoreLang.Ty.sharedOKIn : CoreLang.KEnv → CoreLang.Ty → Bool
+CoreLang.Ty.sum : CoreLang.Ty → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.tier : CoreLang.Ty → CoreLang.Tier
+CoreLang.Ty.top : CoreLang.Ctx
+CoreLang.Ty.wf : Nat → Nat → CoreLang.Ty → Bool
+CoreLang.Ty.width : CoreLang.Ty → Option CoreLang.Idx
+CoreLang.Ty.wordFreeIn : CoreLang.KEnv → CoreLang.Ty → Bool
+CoreLang.Wd : Type
+CoreLang.info : CoreLang.Ctx → CoreLang.Ty → CoreLang.Info
+CoreLang.instDecidableEqArms : DecidableEq CoreLang.Arms
+CoreLang.zeroArmP : (CoreLang.Ty → Bool) → CoreLang.IEnv → CoreLang.KEnv → CoreLang.Ty → Option Bool
+  eq_def ∀ (sel : CoreLang.Ty → Bool) (env : CoreLang.IEnv) (ke : CoreLang.KEnv) (x : CoreLang.Ty),
+  CoreLang.zeroArmP sel env ke x =
+    match x with
+    | a.sum b => CoreLang.zeroArmP sel env ke a <|> CoreLang.zeroArmP sel env ke b
+    | CoreLang.Ty.void => none
+    | t.refine ψ => Option.map (fun x => x && CoreLang.Pred.zeroHolds env ψ) (CoreLang.zeroArmP sel env ke t)
+    | t.iall => CoreLang.zeroArmP sel (none :: env) ke t
+    | t.iex => CoreLang.zeroArmP sel (some 0 :: env) ke t
+    | t.mu => CoreLang.zeroArmP sel env (none :: ke) t
+    | CoreLang.Ty.tex κ t => Option.map (fun x => false) (CoreLang.zeroArmP sel env (none :: ke) t)
+    | t => if sel t = true then some (CoreLang.zeroableIn env ke t) else none
+CoreLang.zeroableIn : CoreLang.IEnv → CoreLang.KEnv → CoreLang.Ty → Bool
+  eq_def ∀ (env : CoreLang.IEnv) (ke : CoreLang.KEnv) (x : CoreLang.Ty),
+  CoreLang.zeroableIn env ke x =
+    match x with
+    | CoreLang.Ty.unit => true
+    | CoreLang.Ty.void => false
+    | CoreLang.Ty.int => true
+    | CoreLang.Ty.intS i => CoreLang.Idx.evalIn env i == some 0
+    | CoreLang.Ty.fix sg w => true
+    | CoreLang.Ty.lanes sg w => true
+    | a.prod b => CoreLang.zeroableIn env ke a && CoreLang.zeroableIn env ke b
+    | a.sum b =>
+      match (a.sum b).tier with
+      | CoreLang.Tier.niche =>
+        (CoreLang.zeroArmP CoreLang.Ty.payloadFree env ke a <|> CoreLang.zeroArmP CoreLang.Ty.payloadFree env ke b) ==
+          some true
+      | CoreLang.Tier.wide =>
+        (CoreLang.zeroArmP (fun x => true) env ke a <|> CoreLang.zeroArmP (fun x => true) env ke b) == some true
+      | CoreLang.Tier.boxed => false
+    | σ.code τ k => false
+    | CoreLang.Ty.tid => false
+    | CoreLang.Ty.opq o => false
+    | CoreLang.Ty.array i t => CoreLang.zeroableIn env ke t
+    | CoreLang.Ty.ptr μ τ => false
+    | CoreLang.Ty.ptrOpt μ τ => true
+    | CoreLang.Ty.loc μ (CoreLang.Ty.array i τ) => CoreLang.Idx.evalIn env i == some 0
+    | CoreLang.Ty.loc μ τ => false
+    | CoreLang.Ty.word r P => false
+    | CoreLang.Ty.tok r st => false
+    | CoreLang.Ty.word2 r P => false
+    | CoreLang.Ty.tok2 r P i0 i1 => false
+    | CoreLang.Ty.epair r P => false
+    | CoreLang.Ty.tokE r P e => false
+    | CoreLang.Ty.share r => false
+    | CoreLang.Ty.cap s r => false
+    | CoreLang.Ty.tvar k => ke.ask k false fun x => x.zero
+    | t.mu => CoreLang.zeroableIn env (none :: ke) t
+    | CoreLang.Ty.tex κ τ => false
+    | t.iall => CoreLang.zeroableIn (none :: env) ke t
+    | t.iex => CoreLang.zeroableIn (some 0 :: env) ke t
+    | t.refine ψ => CoreLang.zeroableIn env ke t && CoreLang.Pred.zeroHolds env ψ
+CoreTerm.Cx : Type
+CoreTerm.Cx.inames : CoreTerm.Cx → List String
+CoreTerm.Cx.ke : CoreTerm.Cx → CoreLang.KEnv
+CoreTerm.admitsIn : CoreTerm.Cx → CoreLang.Kind → CoreLang.Ty → Bool
+  := fun cx κ σ =>
+  have ke := cx.ke;
+  CoreLang.Ty.wf (List.length ke) cx.inames.length σ && σ.arrFree && CoreLang.Ty.sharedOKIn ke σ && !σ.secondClass &&
+                (!κ.zero || CoreLang.zeroableIn [] ke σ) &&
+              (!κ.insens || !CoreLang.Ty.sensitiveIn ke σ) &&
+            (!κ.share || CoreLang.Ty.coupledOKIn ke σ) &&
+          (!κ.noOwn || CoreLang.Ty.noOwnIn ke σ) &&
+        (!κ.copy || !CoreLang.Ty.affineIn ke σ) &&
+      (!κ.noWord || CoreLang.Ty.wordFreeIn ke σ) &&
+    match σ with
+    | CoreLang.Ty.tvar k =>
+      match ke[k]? with
+      | some (some κ') => κ'.atom.implies κ.atom
+      | x => false
+    | x => κ.atom.holds (σ.width.bind CoreLang.Idx.closed)

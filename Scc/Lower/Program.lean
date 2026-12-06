@@ -17,11 +17,14 @@ open Scc.IR
 
 namespace Scc.Lower
 
-/-- The blocks spawned anywhere in an expression. -/
+/-- The blocks spawned (`spawn` or `spawnI`) anywhere in an expression. -/
 def spawnedE : Expr → List String
-  | .let_ _ (.spawn f _ _ _) e => f :: spawnedE e
+  | .let_ _ (.tcall .spawn f _ _ _ _) e | .let_ _ (.tcall .spawnI f _ _ _ _) e => f :: spawnedE e
   | .let_ _ _ e | .split _ _ _ e | .unpack _ _ _ e | .unpackT _ _ _ e => spawnedE e
   | .ifeq _ _ e₁ e₂ => spawnedE e₁ ++ spawnedE e₂
+  | .iflt _ _ _ e₁ e₂ => spawnedE e₁ ++ spawnedE e₂
+  | .ifnull _ e₁ _ e₂ => spawnedE e₁ ++ spawnedE e₂
+  | .cas _ _ _ _ _ _ e₁ e₂ => spawnedE e₁ ++ spawnedE e₂
   | _ => []
 
 /-- Lower a checked program for configuration `cfg` (the calls of code
@@ -136,6 +139,7 @@ def frameRegs (f : Func) : List Reg :=
     | .load _ _ d a => [d, a.base]
     | .store _ _ a v => a.base :: op v
     | .rmw _ d a v => d :: a.base :: op v
+    | .cas d a e n => d :: a.base :: op e ++ op n
     | .fence _ => []
     | .call ds _ args => ds ++ args.flatMap op
     | .syscall d _ args _ => d :: args.flatMap op

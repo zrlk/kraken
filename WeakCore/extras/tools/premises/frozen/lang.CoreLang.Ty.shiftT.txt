@@ -1,0 +1,37 @@
+CoreLang.CodeKind : Type
+CoreLang.Idx : Type
+CoreLang.Kind : Type
+CoreLang.Mode : Type
+CoreLang.Pred : Type
+CoreLang.Ty : Type
+CoreLang.Ty.array : CoreLang.Idx → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.code : CoreLang.Ty → CoreLang.Ty → CoreLang.CodeKind → CoreLang.Ty
+CoreLang.Ty.iall : CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.iex : CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.loc : CoreLang.Mode → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.mu : CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.prod : CoreLang.Ty → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.ptr : CoreLang.Mode → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.ptrOpt : CoreLang.Mode → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.refine : CoreLang.Ty → CoreLang.Pred → CoreLang.Ty
+CoreLang.Ty.shiftT : Nat → CoreLang.Ty → CoreLang.Ty
+  eq_def ∀ (c : Nat) (x : CoreLang.Ty),
+  CoreLang.Ty.shiftT c x =
+    match x with
+    | CoreLang.Ty.tvar k => if k ≥ c then CoreLang.Ty.tvar (k + 1) else CoreLang.Ty.tvar k
+    | a.prod b => (CoreLang.Ty.shiftT c a).prod (CoreLang.Ty.shiftT c b)
+    | a.sum b => (CoreLang.Ty.shiftT c a).sum (CoreLang.Ty.shiftT c b)
+    | a.code b k => (CoreLang.Ty.shiftT c a).code (CoreLang.Ty.shiftT c b) k
+    | CoreLang.Ty.array i t => CoreLang.Ty.array i (CoreLang.Ty.shiftT c t)
+    | CoreLang.Ty.ptr μ t => CoreLang.Ty.ptr μ (CoreLang.Ty.shiftT c t)
+    | CoreLang.Ty.ptrOpt μ t => CoreLang.Ty.ptrOpt μ (CoreLang.Ty.shiftT c t)
+    | CoreLang.Ty.loc μ t => CoreLang.Ty.loc μ (CoreLang.Ty.shiftT c t)
+    | t.mu => (CoreLang.Ty.shiftT (c + 1) t).mu
+    | CoreLang.Ty.tex κ t => CoreLang.Ty.tex κ (CoreLang.Ty.shiftT (c + 1) t)
+    | t.iall => (CoreLang.Ty.shiftT c t).iall
+    | t.iex => (CoreLang.Ty.shiftT c t).iex
+    | t.refine ψ => (CoreLang.Ty.shiftT c t).refine ψ
+    | t => t
+CoreLang.Ty.sum : CoreLang.Ty → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.tex : CoreLang.Kind → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.tvar : Nat → CoreLang.Ty

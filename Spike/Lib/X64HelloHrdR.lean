@@ -4,7 +4,7 @@
 (`JS (Ly) 0#64 c0`, `c0S`'s environment):
 
 - `hJ_JS`: every entry state of `scc_rt_main` after the switch is at the thread pointer `tpOf (tcbS Ly)` and its
-  `%rdi` represents main's id (`L0T` puts `mainTidLbl 2` at the TCB `pinA + 8`);
+  `%rdi` represents main's id (`L0T` puts `mainTidLbl lbs` at the TCB `pinA + 8`);
 - `hme_c0S`: `me`'s one word in `c0S`'s environment is main's id;
 - `hun_FS`: the limit word unmapped in private memory under the switch's frame condition `FS`.
 
@@ -22,6 +22,8 @@ import Spike.Lib.X64HelloC0S
 import Spike.Lib.X64HelloImms
 import Spike.Lib.X64WakeMainGlue
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.HrdR
 
 open CoreLang CoreTerm TermRun
@@ -33,8 +35,8 @@ open Spike.Lib.X64.Flow.Ret0 (tpOf limA)
 open Spike.Lib.X64.WakePh.MainGlue (FS JS tcbS)
 
 /-- **`me`'s one word in `c0S`'s environment is main's id.** -/
-theorem hme_c0S : ∀ ty ws, lookupE Spike.Lib.X64.HelloPh.C0S.c0S.env "me" = some (ty, ws) →
-    ws = [cst (.loc ⟨mainTidLbl 2, 0⟩ 0)] := by
+theorem hme_c0S : ∀ ty ws, lookupE (Spike.Lib.X64.HelloPh.C0S.c0S lbs).env "me" = some (ty, ws) →
+    ws = [cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)] := by
   intro ty ws h
   simp [Spike.Lib.X64.HelloPh.C0S.c0S_env, lookupE] at h
   exact h.2.symm
@@ -52,17 +54,17 @@ local notation "Ly" => RuntimeLayout.ofPlaceWX hpw (Spike.Lib.X64.HelloImms.imms
 representation at `L0T`. -/
 theorem hJ_JS {c0 : Spike.Lib.Ctl} : ∀ σ c, JS (Ly) 0#64 c0 σ c →
     σ.regs.fsBase = tpOf (tcbS (Ly)) ∧
-      ValRep (L0T (Ly).Λ) (cst (.loc ⟨mainTidLbl 2, 0⟩ 0)).val σ.regs.rdi.toBitVec.toNat := by
+      ValRep (L0T lbs (Ly).Λ) (cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)).val σ.regs.rdi.toBitVec.toNat := by
   rintro σ c ⟨⟨-, -, ht⟩, hx⟩
   have hp0 := Spike.Lib.PlaceWX.pinA_toNat_ofPlaceWX hpw (Spike.Lib.X64.HelloImms.immsH Λ0 i0)
   have hsm := (Ly).words_small _ (Ly).pin_mem
-  have hme : L0T (Ly).Λ (mainTidLbl 2) = some ((Ly).pinA.toNat + 8) := by
+  have hme : L0T lbs (Ly).Λ (mainTidLbl lbs) = some ((Ly).pinA.toNat + 8) := by
     simp only [L0T, Spike.Lib.X64ConsumerA.upd, ↓reduceIte, Spike.Lib.X64WakeLoadT.tcb0, Option.some.injEq]
     omega
   have hpin8 : (tcbS (Ly)).toNat = (Ly).pinA.toNat + 8 := by
     show (Spike.Lib.X64.Flow.Ret0.pinA (Ly).lab + 0#64 + 8#64).toNat = _
     rw [Spike.Lib.X64.Rt.pinA_lab0, BitVec.add_zero, BitVec.toNat_add, BitVec.toNat_ofNat]; omega
-  refine ⟨ht, by decide, (Ly).pinA.toNat + 8, ?_, ?_⟩
+  refine ⟨ht, Scc.Sem.RefRep.intro (x := (Ly).pinA.toNat + 8) (by decide) ?_ ?_⟩
   · simp [wordAddr, hme]
   · rw [hx]
     show (UInt64.ofNat (tcbS (Ly)).toNat).toNat = (Ly).pinA.toNat + 8 + 0

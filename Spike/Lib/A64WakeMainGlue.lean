@@ -127,7 +127,7 @@ theorem wake_start_wc_segW (hΛ : L.Λ.abortLbl = Scc.Cert.Link.abortName)
       (stacksA L.lab + k0 + 16384#64 - (48 : Int64).toBitVec))
     (hlim128 : LimOk ms F L.exe L.endPc (limA (UInt64.ofBitVec (pinA L.lab + 0#64 + 8#64)))
       (stacksA L.lab + k0 + 16384#64 - (128 : Int64).toBitVec))
-    (hq0 : ∃ q : Call, q.OKB ms L.lab ∧ q.c0 = c0 ∧ q.h = 256#64 ∧ q.k = 1#64 ∧ q.u ms = 2#64)
+    (hq0 : ∃ q : Call, q.OKB ms L.lab ∧ q.c0 = c0 ∧ q.h = 263#64 ∧ q.k = 1#64 ∧ q.u ms = 2#64)
     (hH : L.Λ.heap.lo ≤ ms.heap) (hHi : ms.heap + 16 * ms.cells ≤ L.Λ.heap.lo + L.Λ.heap.size)
     (hroom : ms.heap + 16 * ms.cells ≤ 2 ^ 64)
     (hctr : WordIn L.Λ.heap ms.ctr ∨ WordIn L.Λ.data ms.ctr)
@@ -177,7 +177,7 @@ theorem wake_start_wc_segW (hΛ : L.Λ.abortLbl = Scc.Cert.Link.abortName)
     fun m0 σC hok' hal' hFS' => Spike.Lib.A64.Flow.WakeWc.wake_wc_entry_segJm hK hpS hendS hFS' hok' hal'
       (show -D ≤ -240 by omega) (Int.le_refl 0) (fun _ _ h => Spike.Lib.A64.Flow.WakeHtp.mainJ_tp h)
       (hWp v m0 σC) (hWs v m0 σC) (MainWf.limOk_mainE0 ⟨hlim128.rt, hlim128.mp, fun _ h => h.2.1.2, hlim128.room⟩)
-      (MainWf.ctl_mainE0 (P := fun c => ∃ q : Call, q.OKB ms L.lab ∧ q.c0 = c ∧ q.h = 256#64 ∧ q.k = 1#64 ∧
+      (MainWf.ctl_mainE0 (P := fun c => ∃ q : Call, q.OKB ms L.lab ∧ q.c0 = c ∧ q.h = 263#64 ∧ q.k = 1#64 ∧
         q.u ms = 2#64) hq0)
       (StartGlue.hmemB_of_wordsNone hwf (fun _ h => h.1.wn) hH hHi hctr hoff)
       (fun q ⟨σ, h⟩ => hbox q (MainWf.ctl_mainE0 (P := fun c => c = c0) rfl σ _ h))

@@ -1,0 +1,35 @@
+CoreLang.Idx : Type
+CoreLang.Ty : Type
+CoreLang.Ty.secondClass : CoreLang.Ty → Bool
+CoreTerm.Cx : Type
+CoreTerm.Cx.capRgnsD : Nat → CoreLang.Ty → List (Option CoreLang.Idx)
+CoreTerm.Cx.facts : CoreTerm.Cx → CoreTerm.Facts
+CoreTerm.Cx.firstKeep : List (String × CoreLang.Ty × Bool) → (String × CoreLang.Ty × Bool → Bool) → String × CoreLang.Ty × Bool → Bool
+CoreTerm.Cx.handOff : CoreTerm.Cx → CoreLang.Ty → CoreTerm.Cx
+CoreTerm.Cx.handOffR : CoreTerm.Cx → CoreLang.Ty → CoreTerm.Cx
+  := fun cx T =>
+  if ((CoreTerm.Cx.capRgnsD 0 T).isEmpty && CoreTerm.keyFreeT T) = true then cx
+  else
+    if ((CoreTerm.Cx.capRgnsD 0 T).any fun o => (cx.owners o).isEmpty) = true then cx.handOff T
+    else
+      { inames := cx.inames, facts := cx.facts,
+        vars :=
+          List.filter
+            (CoreTerm.Cx.firstKeep cx.vars fun e =>
+              !e.snd.fst.secondClass || cx.keepR (List.flatMap cx.owners (CoreTerm.Cx.capRgnsD 0 T)) e.snd.fst)
+            cx.vars,
+        saws := cx.saws, torn := cx.torn, unsealed := cx.unsealed, ke := cx.ke, opq := cx.opq,
+        lent := List.filter (fun y => !(List.flatMap cx.owners (CoreTerm.Cx.capRgnsD 0 T)).contains y) cx.lent,
+        ret := cx.ret }
+CoreTerm.Cx.inames : CoreTerm.Cx → List String
+CoreTerm.Cx.ke : CoreTerm.Cx → CoreLang.KEnv
+CoreTerm.Cx.keepR : CoreTerm.Cx → List String → CoreLang.Ty → Bool
+CoreTerm.Cx.lent : CoreTerm.Cx → List String
+CoreTerm.Cx.opq : CoreTerm.Cx → List Nat
+CoreTerm.Cx.owners : CoreTerm.Cx → Option CoreLang.Idx → List String
+CoreTerm.Cx.ret : CoreTerm.Cx → CoreLang.Ty
+CoreTerm.Cx.saws : CoreTerm.Cx → List (String × CoreLang.Idx × Bool)
+CoreTerm.Cx.torn : CoreTerm.Cx → List CoreTerm.Torn
+CoreTerm.Cx.unsealed : CoreTerm.Cx → List CoreLang.Idx
+CoreTerm.Cx.vars : CoreTerm.Cx → List (String × CoreLang.Ty × Bool)
+CoreTerm.keyFreeT : CoreLang.Ty → Bool

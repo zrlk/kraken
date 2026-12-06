@@ -11,6 +11,8 @@ import Spike.Lib.A64HelloStackB
 import Spike.Lib.A64HelloWcW2
 import Spike.Lib.A64HelloWorkerSegP
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.WcW2
 
 open CoreLang CoreTerm
@@ -59,10 +61,10 @@ theorem wcWf_W2Hb (hR : R.OK) (hal : R.base.toNat % 16 = 0) (hRlo : R.lo ≤ -33
       (∀ m', F m' → Mem.loadInt m'.dmem (tH L.lab + 56#64) 8 = none) ∧
       ∀ w, (⟨tH L.lab + 56#64, 8⟩, w) ∉ Spike.Lib.A64.HelloPh.own2aH L (ntA L.lab) 0)
     (hpl : WcMainWH (fun s c => PlacedSE L.Λ lbl s c []) (fun _ _ => False) L.exe L.endPc R F F ms J1
-      (SBH l b ws) (QBH l b ws))
+      (SBH lbs l b ws) (QBH lbs l b ws))
     (hoff56 : ¬ (ar.heap ≤ (tH L.lab + 56#64).toNat ∧ (tH L.lab + 56#64).toNat < ar.heap + 16 * ar.cells) ∧
       (⟨tH L.lab + 56#64, 8⟩ : Loc) ≠ ar.ctrLoc) :
-    WcMainWH W2 (fun _ _ => False) L.exe L.endPc R F F ms J1 (SBH l b ws) (QBH l b ws) :=
+    WcMainWH W2 (fun _ _ => False) L.exe L.endPc R F F ms J1 (SBH lbs l b ws) (QBH lbs l b ws) :=
   wcWf_W2H (Dt := Dt) (Ctx := Ctx) (lsize := lsize) hp hlo hΛ hlab hsite hR hal hRlo hhi hsepN hmN hunN hb hsep hhdr hmP hmH hunP hunH
     (Spike.Lib.A64.HelloPh.StackB.bandTiH_of hbase) htidW hpl hoff56
 
@@ -91,7 +93,7 @@ theorem childP_of_cloneR1 {lbl' : WeakMem.AllocLabel → Option Nat} {ms : List 
     (L : RuntimeLayout) (hsub : (Spike.Lib.A64.Rt.PreChild.r1Of L.lab).Sub L.Λ.stackPool)
     {Λ : Scc.Sem.Layout} {r0 : Scc.Sem.Range} {X : State → Prop} {lbl : WeakMem.AllocLabel → Option Nat}
     {t : Spike.Lib.WakeA64.Cfg} {s : TermRun.Cfg}
-    (h : ClonePreH pfxM Λ r0 (Spike.Lib.A64.Rt.PreChild.r1Of L.lab) X lbl t s)
+    (h : ClonePreH lbs pfxM Λ r0 (Spike.Lib.A64.Rt.PreChild.r1Of L.lab) X lbl t s)
     (hX : ∀ st, X st → st.exe = exe ∧ st.endPc = endPc ∧ st.decls = {})
     (T : Ty) (w0 w1 w2 w3 w4 : TermRun.Word) (n m : Nat) :
     let top := (Spike.Lib.A64.Rt.PreChild.r1Of L.lab).lo + (Spike.Lib.A64.Rt.PreChild.r1Of L.lab).size

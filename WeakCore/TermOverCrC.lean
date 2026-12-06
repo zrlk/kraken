@@ -26,7 +26,7 @@ theorem own_agree {g : G} {Eg Eg2 : GEnv} {n n' : Nat} {v : Ts} (hgf : GFoot g E
   have hpre : cutSto Eg j l = some cl := by
     cases e : cutSto Eg j l with
     | none =>
-        obtain ⟨-, ho, -⟩ := hO.2 l cl hc2 e
+        obtain ⟨ho, -⟩ := hO.2 l cl hc2 e
         rw [hown] at ho
         exact absurd (Option.some.inj ho) hji
     | some c1 =>
@@ -40,7 +40,7 @@ theorem own_agree {g : G} {Eg Eg2 : GEnv} {n n' : Nat} {v : Ts} (hgf : GFoot g E
     cases h1
     rw [hown] at h2
     exact hji (Option.some.inj h2)
-  obtain ⟨-, hsto, -, hini, hpfr, -, hrini⟩ := hgf
+  obtain ⟨-, hsto, -, hini, hpfr, -, hrini, -⟩ := hgf
   refine ⟨hpre, hs, ?_, ?_, ?_, ?_⟩
   · rcases hsto l with e | ⟨hF, -⟩
     · exact e
@@ -53,9 +53,10 @@ theorem own_agree {g : G} {Eg Eg2 : GEnv} {n n' : Nat} {v : Ts} (hgf : GFoot g E
     · exact e
     · exact absurd hF hnf
     · exact absurd hO' hno
-  · rcases hpfr l with e | ⟨-, -, -, -, hO'⟩ | ⟨hF, -⟩
+  · rcases hpfr l with e | ⟨-, -, -, -, hO'⟩ | ⟨hF, -⟩ | ⟨hF, -⟩
     · exact e
     · exact absurd hO' hno
+    · exact absurd hF hnf
     · exact absurd hF hnf
 
 #print axioms own_agree

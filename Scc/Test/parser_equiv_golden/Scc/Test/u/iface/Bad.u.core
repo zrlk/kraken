@@ -1,0 +1,7 @@
+-- sce: from Scc/Test/u/iface/Bad.u
+def succ(x : Int) : Int =
+  let «%0» = x + 1
+  ret «%0»
+
+def keep(x : Int) : Int =
+  ret x

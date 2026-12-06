@@ -32,6 +32,8 @@ import Spike.Lib.X64HelloStep1P
 import Spike.Lib.X64HelloNoCert
 import Spike.Lib.X64HelloOwn1
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloEmitStep
 
 open CoreLang CoreTerm
@@ -73,7 +75,7 @@ variable {Q : WakeRel} {D : WSideH Q.ι} {μ : Marks} {Λ : Scc.Sem.Layout} {arc
 /-- **The target's byte is the source's**: the kernel's read at thread 1 of
 byte `k` of the buffer (placed at `b0`) is lane `k % 8` of the value of the
 word's latest source message `jm`; thread 1's promises and cover kept. -/
-theorem byte_val (hfz : ByteFrz Q D Λ) (h : PartsC Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) {Ent : Entry}
+theorem byte_val (hfz : ByteFrz Q D Λ) (h : PartsC lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) {Ent : Entry}
     (hpk : DmemPriv.PrivKeys abi Λ Ent t1.st) (hE : Ent.clear Λ = true)
     {b0 k jm v rd : Nat} {msg : WeakMem.Msg} {bt : Fin 256} {t1' : Thread isa}
     (hl : (Q.SR w).lbl (D.bufL w) = some b0) (hk8 : k / 8 < D.mB w)
@@ -132,17 +134,17 @@ hold (the worker's invariant at the moved control is not known), and back
 abbrev Qt (Q : WakeRel) : WakeRel := { Q with KR := fun _ _ _ => True }
 
 /-- `WCompatH` at `Qt Q` (only `kr` reads the kernel relation). -/
-theorem wcompatH_qt (hC : WCompatH Q D μ Λ arch AbW) : WCompatH (Qt Q) D μ Λ arch AbW :=
+theorem wcompatH_qt (hC : WCompatH lbs Q D μ Λ arch AbW) : WCompatH lbs (Qt Q) D μ Λ arch AbW :=
   { hC with kr := by intros; trivial }
 
 /-- **The common parts at the source worker moved by a frame run** (to
 `atQ s1 q'`, in the print phase at a print-phase term, with no source
 promise), at `Qt Q`. -/
-theorem _root_.Spike.Lib.X64HelloEmitPost.PartsC.atQt (hC : WCompatH Q D μ Λ arch AbW) (hown : X64HelloOwn1.Own1H Q D Λ)
-    (h : PartsC Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) {q' : Ctl × List TermRun.Frame}
-    (hP : PrintPh (D.bufL w) (D.nB w) (D.mB w) (D.cw w) (atQ s1 q')) (hT : PTermH (atQ s1 q'))
+theorem _root_.Spike.Lib.X64HelloEmitPost.PartsC.atQt (hC : WCompatH lbs Q D μ Λ arch AbW) (hown : X64HelloOwn1.Own1H Q D Λ)
+    (h : PartsC lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) {q' : Ctl × List TermRun.Frame}
+    (hP : PrintPh lbs (D.bufL w) (D.nB w) (D.mB w) (D.cw w) (atQ s1 q')) (hT : PTermH (atQ s1 q'))
     (hpr : s1.promises = []) :
-    PartsC (Qt Q) D Λ w t { s with ths := s.ths.set! 1 (atQ s1 q') } t0 t1 s0 (atQ s1 q') ts tp sp oc := by
+    PartsC lbs (Qt Q) D Λ w t { s with ths := s.ths.set! 1 (atQ s1 q') } t0 t1 s0 (atQ s1 q') ts tp sp oc := by
   have hnp1 : ¬ WPass s1 := X64HelloW1.printPh_not_pass h.ph
   have hnp1' : ¬ WPass (atQ s1 q') := X64HelloW1.printPh_not_pass hP
   obtain ⟨hT', hS, hl⟩ := (cProt_iff _ _ _).mp h.prot
@@ -175,9 +177,9 @@ theorem _root_.Spike.Lib.X64HelloEmitPost.PartsC.atQt (hC : WCompatH Q D μ Λ a
     exact ⟨fun h' => absurd h' hnp1, fun h' => absurd h' hnp1'⟩
 
 /-- **`PartsE` at `Qt Q` with `Q`'s kernel relation is `PartsE` at `Q`.** -/
-theorem _root_.Spike.Lib.X64HelloEmitPh.PartsE.ofQt (h : PartsE (Qt Q) D Λ w t s t0 t1 s0 s1 ts tp sp oc)
+theorem _root_.Spike.Lib.X64HelloEmitPh.PartsE.ofQt (h : PartsE lbs (Qt Q) D Λ w t s t0 t1 s0 s1 ts tp sp oc)
     (hkr : Q.KR w t s) :
-    PartsE Q D Λ w t s t0 t1 s0 s1 ts tp sp oc :=
+    PartsE lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc :=
   ⟨h.th, h.ths, h.core, h.preC, h.pt0, h.pt1, h.prot, hkr⟩
 
 /-- **No source promise with no target promise**: the source worker's
@@ -185,8 +187,8 @@ promise is `c`'s message after the spawn (`pprom`), paired by `oc` with the
 worker's target message (`CProt`), which a mirrored promise makes a promise
 of thread 1 (`Inv2Core`: `prom_corr`, `tp_prom`; thread 0's are its own,
 `prom0`). -/
-theorem _root_.Spike.Lib.X64HelloEmitPost.PartsC.promises_nil (hC : WCompatH Q D μ Λ arch AbW)
-    (h : PartsC Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
+theorem _root_.Spike.Lib.X64HelloEmitPost.PartsC.promises_nil (hC : WCompatH lbs Q D μ Λ arch AbW)
+    (h : PartsC lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
     (ht1 : t1.prom = []) : s1.promises = [] := by
   rcases hp : s1.promises with _ | ⟨k, rest⟩
   · rfl
@@ -245,7 +247,7 @@ theorem preTerms_run {c c' : Ctl} (h : LocalRunS helloSrc c c') (ht : c.term ∈
 /-- **Inside `print`, a print-phase term is `print`'s or `printL`'s**: on a
 non-empty stack the print phase runs locally to an anchor, and no prelude
 term runs locally to one (`preTerms_run`). -/
-theorem pTermE_of {s : TermRun.TTh} (hP : PrintPh l n m cw s) (hT : PTermH s) (hne : s.stack ≠ []) :
+theorem pTermE_of {s : TermRun.TTh} (hP : PrintPh lbs l n m cw s) (hT : PTermH s) (hne : s.stack ≠ []) :
     PTermE s.term := by
   rcases hT with ht | ht | ht
   · exfalso
@@ -268,7 +270,7 @@ which takes no frame step). -/
 theorem emitFrS_run (hcw : cw.val = .loc cS 0) {q q' : Ctl × List TermRun.Frame}
     (hr : FrameRun helloSrc q q') :
     ∀ {s1 : TermRun.TTh}, Ctl.of s1 = q.1 → s1.stack = q.2 →
-      ((PrintPh l n m cw s1 ∧ PTermH s1) ∨ StorePh cw s1) →
+      ((PrintPh lbs l n m cw s1 ∧ PTermH s1) ∨ StorePh lbs cw s1) →
       q'.2 = [] ∨ q'.2 = q.2 ∨ (q.2 = [] ∧ ∃ c', LocalRunS helloSrc q.1 c' ∧ c'.term = workerCallH ∧
         q'.2 = [⟨"u", workerRestH, c'.env, [], .unit⟩]) := by
   induction hr with
@@ -278,7 +280,7 @@ theorem emitFrS_run (hcw : cw.val = .loc cS 0) {q q' : Ctl × List TermRun.Frame
     obtain ⟨c, fs⟩ := q
     simp only at hc hst
     subst hc hst
-    obtain ⟨hP, hT⟩ : PrintPh l n m cw s1 ∧ PTermH s1 := by
+    obtain ⟨hP, hT⟩ : PrintPh lbs l n m cw s1 ∧ PTermH s1 := by
       rcases hph with hP | hS
       · exact hP
       · exact (storePh_noFrame hS hcw hs).elim
@@ -288,7 +290,7 @@ theorem emitFrS_run (hcw : cw.val = .loc cS 0) {q q' : Ctl × List TermRun.Frame
       simp only at hh
       subst hh
       rfl
-    have hph₁ : (PrintPh l n m cw (atQ s1 q₁) ∧ PTermH (atQ s1 q₁)) ∨ StorePh cw (atQ s1 q₁) := by
+    have hph₁ : (PrintPh lbs l n m cw (atQ s1 q₁) ∧ PTermH (atQ s1 q₁)) ∨ StorePh lbs cw (atQ s1 q₁) := by
       rcases printPh_frameStep hP hs with hP₁ | ⟨hS₁, -⟩
       · exact .inl ⟨hP₁, pTermH_frameStep hcw hP hT hs hP₁⟩
       · exact .inr hS₁
@@ -365,10 +367,10 @@ the store phase, `X64HelloStoreNB.byteOutP_not_storePh`) and one byte of the
 published loop emitting `bt` (`emit_byte_src`, the same byte by
 `byte_val`), and both land at `PartsE` (`partsE_byte` at `Qt Q` after the
 frame run, `PartsE.ofQt`) with the link at `j + 1` (`krhe_byte`). -/
-theorem post_byte (hC : WCompatH Q D μ Λ arch AbW) (hKR : Q.KR = KRHE D r0 r1) (hpt1 : Q.PT1 = PT1hE D)
+theorem post_byte (hC : WCompatH lbs Q D μ Λ arch AbW) (hKR : Q.KR = KRHE D r0 r1) (hpt1 : Q.PT1 = PT1hE lbs D)
     (hlbl : ∀ w, D.lbl w = (Q.SR w).lbl) (hfz : ByteFrz Q D Λ) {Ent : Entry}
     (hpk : DmemPriv.DmemPriv abi Λ Ent t) (hE : Ent.clear Λ = true) (hown : X64HelloOwn1.Own1H Q D Λ)
-    (h : PartsC Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
+    (h : PartsC lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
     (hex : SrcSem.mainExit s = []) (hW : ∃ c fs, D.Wi w t1.st c fs) (hat : abi.atSys t1.st = true)
     {buf n : Nat} (hd : decode abi.nrs (abi.nr t1.st) (abi.arg t1.st) = some (.write 1 buf n))
     {Pw : Nat → Ctl → Prop} {Qw : Ctl → Prop} {q' : Ctl × List TermRun.Frame}
@@ -401,7 +403,7 @@ theorem post_byte (hC : WCompatH Q D μ Λ arch AbW) (hKR : Q.KR = KRHE D r0 r1)
   have hbyte' : ByteOutP helloSrc (D.lbl w) t1.st (buf + t.2.wr 1) (Ctl.of (atQ s1 q')) (Pw (t.2.wr 1 + 1)) := by
     rw [hc]; exact hbyte
   obtain ⟨hph, -, -⟩ := phase_frameRun (hC.cwv w) hr rfl rfl (.inl h.ph)
-  have hP : PrintPh (D.bufL w) (D.nB w) (D.mB w) (D.cw w) (atQ s1 q') :=
+  have hP : PrintPh lbs (D.bufL w) (D.nB w) (D.mB w) (D.cw w) (atQ s1 q') :=
     hph.resolve_right fun hS => X64HelloStoreNB.byteOutP_not_storePh hS (hC.cwv w) hbyte'
   have hT := pTermH_frameRun (hC.cwv w) hr rfl rfl (.inl ⟨h.ph, h.term⟩) hP
   have hm := h.atQt hC hown hP hT hpr
@@ -454,11 +456,11 @@ of the shape (`EmitShapeF`: a frame run to `(c', fs')` with `Pw 0 c'`, then
 byte `0`'s `ByteOutP`); with `j > 0` bytes out, the link's emit row
 (`EmitR`: the source worker at `Pw j`, an empty frame run; not `WrOth`, a
 `write` to fd 1). -/
-theorem post_byteC (hC : WCompatH Q D μ Λ arch AbW) (hKR : Q.KR = KRHE D r0 r1) (hpt1 : Q.PT1 = PT1hE D)
+theorem post_byteC (hC : WCompatH lbs Q D μ Λ arch AbW) (hKR : Q.KR = KRHE D r0 r1) (hpt1 : Q.PT1 = PT1hE lbs D)
     (hlbl : ∀ w, D.lbl w = (Q.SR w).lbl) (hfz : ByteFrz Q D Λ) {Ent : Entry}
     (hpk : DmemPriv.DmemPriv abi Λ Ent t) (hE : Ent.clear Λ = true) (hown : X64HelloOwn1.Own1H Q D Λ)
     (hbo : ∀ w fs, (D.ms w fs).bo = ByteOutP helloSrc (D.lbl w)) (hES : EmitShapeF D)
-    (h : PartsC Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hex : SrcSem.mainExit s = [])
+    (h : PartsC lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hex : SrcSem.mainExit s = [])
     (hW : ∃ c fs, D.Wi w t1.st c fs) (hat : abi.atSys t1.st = true)
     (hWi0 : t.2.wr 1 = 0 → D.Wi w t1.st (Ctl.of s1) s1.stack) (hF : X64HelloEmitPh.EmitFrS D w t1.st s1.stack)
     {buf n : Nat} (hd : decode abi.nrs (abi.nr t1.st) (abi.arg t1.st) = some (.write 1 buf n))
@@ -497,11 +499,11 @@ theorem post_byteC (hC : WCompatH Q D μ Λ arch AbW) (hKR : Q.KR = KRHE D r0 r1
 
 /-- **A byte pick from `PartsH` in the print phase** (`post_byteC`; the
 worker's invariant at the source worker's control). -/
-theorem post_byteH (hC : WCompatH Q D μ Λ arch AbW) (hKR : Q.KR = KRHE D r0 r1) (hpt1 : Q.PT1 = PT1hE D)
+theorem post_byteH (hC : WCompatH lbs Q D μ Λ arch AbW) (hKR : Q.KR = KRHE D r0 r1) (hpt1 : Q.PT1 = PT1hE lbs D)
     (hlbl : ∀ w, D.lbl w = (Q.SR w).lbl) (hfz : ByteFrz Q D Λ) {Ent : Entry}
     (hpk : DmemPriv.DmemPriv abi Λ Ent t) (hE : Ent.clear Λ = true) (hown : X64HelloOwn1.Own1H Q D Λ)
     (hbo : ∀ w fs, (D.ms w fs).bo = ByteOutP helloSrc (D.lbl w)) (hES : EmitShapeF D)
-    (h : PartsH Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hP : PrintPh (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1)
+    (h : PartsH lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hP : PrintPh lbs (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1)
     (hex : SrcSem.mainExit s = []) (hat : abi.atSys t1.st = true)
     {buf n : Nat} (hd : decode abi.nrs (abi.nr t1.st) (abi.arg t1.st) = some (.write 1 buf n))
     {rd : Nat} {es : List Ev} {t' : Cfg} (hs : sysStep abi Arch.tso 1 t (.byte rd) = some (es, t'))
@@ -512,11 +514,11 @@ theorem post_byteH (hC : WCompatH Q D μ Λ arch AbW) (hKR : Q.KR = KRHE D r0 r1
 
 /-- **A byte pick from `PartsE` off the worker's invariant** (`post_byteC`;
 bytes out by the link's converse). -/
-theorem post_byteE (hC : WCompatH Q D μ Λ arch AbW) (hKR : Q.KR = KRHE D r0 r1) (hpt1 : Q.PT1 = PT1hE D)
+theorem post_byteE (hC : WCompatH lbs Q D μ Λ arch AbW) (hKR : Q.KR = KRHE D r0 r1) (hpt1 : Q.PT1 = PT1hE lbs D)
     (hlbl : ∀ w, D.lbl w = (Q.SR w).lbl) (hfz : ByteFrz Q D Λ) {Ent : Entry}
     (hpk : DmemPriv.DmemPriv abi Λ Ent t) (hE : Ent.clear Λ = true) (hown : X64HelloOwn1.Own1H Q D Λ)
     (hbo : ∀ w fs, (D.ms w fs).bo = ByteOutP helloSrc (D.lbl w)) (hES : EmitShapeF D)
-    (h : PartsE Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hn : ¬ D.Wi w t1.st (Ctl.of s1) s1.stack)
+    (h : PartsE lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hn : ¬ D.Wi w t1.st (Ctl.of s1) s1.stack)
     (hex : SrcSem.mainExit s = []) {buf n : Nat}
     (hd : decode abi.nrs (abi.nr t1.st) (abi.arg t1.st) = some (.write 1 buf n))
     {rd : Nat} {es : List Ev} {t' : Cfg} (hs : sysStep abi Arch.tso 1 t (.byte rd) = some (es, t'))

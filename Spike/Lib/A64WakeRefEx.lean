@@ -10,6 +10,8 @@ read through `hlab`).
 import Spike.Lib.A64WakeRefAbW
 import Spike.Lib.A64WakeAbOffW
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeRefEx
 
 open Kraken Kraken.Promising Kraken.Promising.AArch64 Scc.Sem Scc.Sem.A64
@@ -35,7 +37,7 @@ theorem threads_exit_pc : Scc.Cert.Rt.A64.pcAt (codeOf lo wakeProg) Spike.Lib.A6
 theorem refEx (hpa : textProgram SccCertificate.asm = .ok o.prog)
     (hwp : textProgram SccCertificate.asm = .ok wakeProg) (hlo0 : Λ0.code.lo = lo)
     (E : Entry) (cT : Loc) (ls0 : Spike.Lib.A64Consumer.Lsize) (l : WeakMem.AllocLabel) (b n : Nat) :
-    RefEx hp i E cT ls0 l b n := by
+    RefEx lbs hp i E cT ls0 l b n := by
   intro s hs
   have hprog := Spike.Lib.WakeSrcCtl.prog_W hp i hpa hwp
   have hpL : textProgram SccCertificate.asm = .ok (Ly).prog := by rw [hprog]; exact hwp

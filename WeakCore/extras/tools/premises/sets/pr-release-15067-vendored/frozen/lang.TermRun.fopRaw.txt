@@ -1,0 +1,20 @@
+CoreLang.Wd : Type
+CoreLang.Wd.bits : CoreLang.Wd → Nat
+CoreTerm.FOp : Type
+TermRun.fenc : CoreLang.Wd → Int → Nat
+TermRun.fmask : CoreLang.Wd → Nat → Nat
+TermRun.fopRaw : Bool → CoreLang.Wd → CoreTerm.FOp → Nat → Nat → Nat
+  := fun sg w x x_1 x_2 =>
+  match x, x_1, x_2 with
+  | CoreTerm.FOp.add, x, y => x + y
+  | CoreTerm.FOp.sub, x, y => TermRun.fenc w (↑x - ↑y)
+  | CoreTerm.FOp.mul, x, y => x * y
+  | CoreTerm.FOp.div, x, y => TermRun.fenc w ((TermRun.fval sg w x).tdiv (TermRun.fval sg w y))
+  | CoreTerm.FOp.rem, x, y => TermRun.fenc w ((TermRun.fval sg w x).tmod (TermRun.fval sg w y))
+  | CoreTerm.FOp.and, x, y => x &&& y
+  | CoreTerm.FOp.or, x, y => x ||| y
+  | CoreTerm.FOp.xor, x, y => x ^^^ y
+  | CoreTerm.FOp.shl, x, y => x <<< (y % w.bits)
+  | CoreTerm.FOp.shr, x, y =>
+    if sg = true then TermRun.fenc w (TermRun.fval sg w x >>> (y % w.bits)) else TermRun.fmask w x >>> (y % w.bits)
+TermRun.fval : Bool → CoreLang.Wd → Nat → Int

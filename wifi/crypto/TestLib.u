@@ -1,0 +1,34 @@
+-- Helpers shared by the Wi-Fi library tests (wifi/crypto, wifi/sta): the exit code of a
+-- failing test, and filling a published byte buffer with a ramp of byte values.
+
+import Bytes
+import Sha1
+
+-- 16 * t + r for a failing test t (r what differed in it), else 0.
+def code(a : Int * Int) : Int =
+  let (t, r) = a
+  if r = 0 then
+    ret 0
+  else
+    let t2 = t + t
+    let t4 = t2 + t2
+    let t8 = t4 + t4
+    ret ((t8 + t8) + r)
+
+-- b[p..p+c) := v, v + 1, ... (putB skips a byte out of range).
+def rampU{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int * Int) : Unit =
+  let (b, nv, p, c, v) = a
+  if c = 0 then
+    ret ()
+  else
+    let u = putB{n}(b, nv, p, (cvt U8 v))
+    tail rampU{n}(b, nv, (p + 1), (back(c, 1)), (v + 1))
+
+-- b[p..p+c) := v, v + 1, ... when it fits (0), else 1 and nothing written.
+def ramp{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int * Int) : Int =
+  let (b, nv, p, c, v) = a
+  if (bFits(p, c, nv)) = 1 then
+    let u = rampU{n}(b, nv, p, c, v)
+    ret 0
+  else
+    ret 1

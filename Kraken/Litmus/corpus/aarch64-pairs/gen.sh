@@ -25,10 +25,22 @@
 set -euo pipefail
 BIN=${1:?herdtools7 bin dir}
 DST=$(cd "$(dirname "$0")" && pwd)
+# The AArch64 model is pinned by content (`../../herdpin.sh`: Arm ARM M.d,
+# `aarch64fences.cat` md5 192516e3... and a digest over all its `.cat`
+# files; herd gets `-I` and `-model`); the script stops if a digest differs.
+. "$DST/../../herdpin.sh"
+herdpin_version "$BIN/herd7"
+herdpin_aarch64 "$BIN/../share/herdtools7/herd"
 
 gen() {  # <family name> <edge alternatives...>
-  ( cd "$DST" && "$BIN/diycross7" -arch AArch64 -name "$@" >/dev/null 2>&1 \
-      || echo "diycross7 failed: $*" >&2 )
+  # diycross7 exits 0 after `Fatal error: Bad edge` (no test written), so its
+  # output is checked too: a family that vanishes is an error.
+  local log
+  log=$(cd "$DST" && "$BIN/diycross7" -arch AArch64 -name "$@" 2>&1) \
+    || { echo "diycross7 failed: $*: $log" >&2; exit 1; }
+  case "$log" in
+    *Fatal*|*"produced 0 tests"*) echo "diycross7 failed: $*: $log" >&2; exit 1 ;;
+  esac
   rm -f "$DST/@all"
 }
 
@@ -47,9 +59,10 @@ n=0
 for t in "$DST"/*.litmus; do
   v=()
   if grep -q '__int128\|int64_t' "$t"; then v=(-variant mixed); fi
-  ( cd "$DST" && "$BIN/herd7" "${v[@]}" "$(basename "$t")" 2>/dev/null || true ) \
+  ( herdpin_run "$BIN/herd7" "${HERD_AARCH64[@]}" "${v[@]}" "$t" 2>/dev/null || true ) \
     | grep -v '^Time \|^Hash=' > "$t.herd"
   n=$((n+1))
 done
 echo "aarch64-pairs: $n tests"
 echo "generated with $("$BIN/herd7" -version)" > "$DST/ORACLE.txt"
+herdpin_oracle_aarch64 >> "$DST/ORACLE.txt"

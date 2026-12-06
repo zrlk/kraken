@@ -1,0 +1,11 @@
+CoreLang.Wd : Type
+CoreTerm.FOp1 : Type
+TermRun.fenc : CoreLang.Wd → Int → Nat
+TermRun.fmask : CoreLang.Wd → Nat → Nat
+TermRun.fop1N : Bool → CoreLang.Wd → CoreTerm.FOp1 → Nat → Nat
+  := fun sg w x x_1 =>
+  match x, x_1 with
+  | CoreTerm.FOp1.not, x => TermRun.fmask w (TermRun.pw2 w - 1 - TermRun.fmask w x)
+  | CoreTerm.FOp1.neg, x => TermRun.fenc w (-TermRun.fval sg w x)
+TermRun.fval : Bool → CoreLang.Wd → Nat → Int
+TermRun.pw2 : CoreLang.Wd → Nat

@@ -123,8 +123,11 @@ Sub-word stores are the lowering's responsibility: a WeakCore sub-word store
 (`stl`/`stlw`, outside the current fragment) is only correct on a location
 the thread owns, and Kraken's AArch64 lowering conditions forbid sub-word
 stores to shared memory.  The lowering of the current fragment emits `w64`
-stores only (every WeakCore cell is a 64-bit word); emitters need not
-special-case narrower stores beyond printing them. -/
+stores only (every WeakCore cell is a 64-bit word), apart from lane stores into
+the writer's own buffer.  A store through a device register (`Func.devRegs`)
+or a cell register (`Func.cellRegs`) is the exception: it must be one access of
+exactly its width, which the AArch64 emitter makes with `strb`/`strh`
+(`stlrb`/`stlrh` for a release store through a cell register). -/
 inductive Width
   | w8 | w16 | w32 | w64
   deriving Repr, BEq, DecidableEq, Inhabited
@@ -139,14 +142,17 @@ def Width.bits (w : Width) : Nat := 8 * w.bytes
 /-- Memory order of a load or a store.  `acq` is meaningful on loads only and
 `rel` on stores only (the lowering never produces the other combinations; an
 emitter may reject them).  x64: every order is a plain `mov`.  AArch64:
-`plain` is `ldr`/`str`, `acq` is `ldar`, `rel` is `stlr`. -/
+`plain` is `ldr`/`str`, `acq` is `ldar`, `rel` is `stlr`.  Accesses through a device register
+(`Func.devRegs`) are lowered differently on both ISAs (`Scc.Lower.Device`). -/
 inductive Order
   | plain | acq | rel
   deriving Repr, BEq, DecidableEq, Inhabited
 
 /-- Fences.  `ld`: earlier loads before later loads and stores; `st`: earlier
 stores before later stores; `full`: everything.  x64: `ld`/`st` are no code,
-`full` is `mfence`.  AArch64: `dmb ishld`, `dmb ishst`, `dmb ish`. -/
+`full` is `mfence`.  AArch64: `dmb ld`, `dmb st`, `dmb sy` (`Scc.Emit.A64.barrierOption`; Arm ARM
+DDI 0487 M.d C6.2.150: the domain-qualified spellings behave the same and are deprecated; a DMB
+orders accesses to Device memory too, B2.10.2). -/
 inductive Fence
   | ld | st | full
   deriving Repr, BEq, DecidableEq, Inhabited
@@ -285,6 +291,19 @@ def kabiSlots : List (String × Nat) :=
    ("scc_rt_exit_process", 7), ("scc_rt_stack_take", 8), ("scc_rt_stack_release", 9),
    ("scc_rt_grow", 10), ("scc_rt_thread_reserve", 11), ("scc_rt_thread_init", 12),
    ("scc_rt_spawn", 13)]
+/-- `--host raw`: the device-memory routines' symbol for creation (slot 14,
+`scc_rt_devmem_create(device handle, bytes, alignment)`: the memory's address, or 0). -/
+def devmemCreateSym : String := "scc_rt_devmem_create"
+/-- `--host raw`: the device-memory slots, after `kabiSlots` (append-only, as `kabiSlots`). Map
+and unmap (15, 16) are WeakCore's `devMap` and `devUnmap`. Every x86-64 raw unit has them
+(`kabiSlotsX64`), whether or not it uses device memory; AArch64 units do not, until the AArch64
+runtime implements slots 14-16. -/
+def kabiSlotsDev : List (String × Nat) :=
+  [("scc_rt_devmem_create", 14), ("scc_rt_devmem_map", 15), ("scc_rt_devmem_unmap", 16)]
+theorem kabiSlotsDev_create : kabiSlotsDev.head? = some (devmemCreateSym, 14) := rfl
+/-- `--host raw`: the slots of every x86-64 unit: `kabiSlots`, then `kabiSlotsDev` (17 slots).
+AArch64 units have the slots of `kabiSlots`. -/
+def kabiSlotsX64 : List (String × Nat) := kabiSlots ++ kabiSlotsDev
 /-- `--host raw`: the global labels around the trampolines of `kabiSlots`
 (the first and the one after the last), right after the start of the text. -/
 def kabiStartSym : String := "scc_kabi_start"
@@ -347,6 +366,10 @@ inductive Inst
   /-- Atomic 64-bit read-modify-write at `a`: `d := old`, memory gets `v`
   (`xchg`) or `old + v` (`add`). -/
   | rmw (op : RmwOp) (d : Reg) (a : Addr) (v : Operand)
+  /-- Atomic 64-bit compare-and-swap at `a`, acquire-release whatever the source's
+  orders: `d := old`; memory gets `n` if `old = e`, else is unchanged.  The lowering
+  branches on `d = e`. -/
+  | cas (d : Reg) (a : Addr) (e n : Operand)
   /-- A fence. -/
   | fence (f : Fence)
   /-- `ds := f(args)`: a call; `ds` receives the first `ds.length` results. -/
@@ -438,6 +461,25 @@ structure Func where
   lists, and every register live across a safepoint of a lowered block is in
   one of them (`Scc/Test/StackTest.lean`). -/
   scalarRegs : List Reg := []
+  /-- The registers that hold device addresses (`Scc.Lower.Device`): every
+  `load` and `store` whose address base is one of them is a **device access**,
+  made as exactly one access of its width (on AArch64 a byte or halfword store
+  is `strb`/`strh`, never the doubleword read-modify-write of an ordinary
+  sub-word store).  Every device load waits for its value: it is followed by
+  `dsb ld` on AArch64 and `lfence` on x64 (`Scc.Lower.Device`, "Device loads wait for their
+  value").  A device address is not a trace word and not a stack
+  address.  The producer gives device addresses registers of their own;
+  `Scc.Lower.Device.check` states the rules.  The lowering sets one per device-indexed register
+  access (`Scc.Lower.devReg`). -/
+  devRegs : List Reg := []
+  /-- The registers that address narrow **device-memory cells** (cells of 8, 16, 32 or 64 bits,
+  `Scc.Lower.Device`, "Single-width cells"): every `load` and `store` whose address base is one
+  of them is one access of exactly its width (on AArch64 `strb`/`strh` for a byte or halfword
+  store, never the doubleword read-modify-write), each cell is accessed at one width only, and
+  nothing overlapping a cell is accessed at another width.  Ordered accesses carry the device
+  barriers (`ldar<w>; dmb ld`, `dmb sy; stlr<w>`).  Not a device register, a trace word or a
+  stack address.  Nothing produces them yet except tests. -/
+  cellRegs : List Reg := []
   deriving Repr, BEq, Inhabited
 
 /-- The contents of a data item. -/

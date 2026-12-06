@@ -1,0 +1,538 @@
+-- Frame: Ethernet II, ARP, IPv4 and ICMP echo frames over a byte buffer (the byte-level
+-- part of the polled ping's stages 3-5), on ordinary memory.  Untrusted test code.
+--
+-- A frame (Frm) is an owned buffer of words of eight byte lanes, its word count and its
+-- byte length L.  Byte k is lane k & 7 of word k >> 3: lanes are little-endian, so the
+-- words hold the bytes in memory order, as a DMA buffer would.  Every memory access is
+-- one 64-bit load or exchange of a whole word (one width).  Frm is the output extern's
+-- owned slice type, so a frame can be printed as it is.
+--
+-- Bounds are never missed silently.  Every helper that indexes the frame returns an ok
+-- flag (1 ok, 0 out of bounds): a byte is accessible when it is below L and inside the
+-- buffer (room = min(L, 8 * words)).  rd8 and wr8 check their byte; rdBE, wrBE, csumR and
+-- fill check their whole range first, so a failing helper leaves the frame unchanged.
+-- Builders and parsers check L against the sizes they touch first ("short", "too
+-- short"), and report any failed access as the verdict 50, malformed.  With a frame
+-- from newFrm (L <= 8 * words) they never do; a frame whose L exceeds its buffer does.
+-- The k-variants (r8, rBE, w8, wBE, cs) take and return an accumulated ok flag, and
+-- vd(ok, v) turns a verdict into 50 when an access failed.  (scc returns at most 6
+-- words: a frame is 4, so a helper returns the frame and at most two Ints.)
+--
+-- Values are Ints: a MAC address is 48 bits, an IPv4 address 32 bits, both read and
+-- written big-endian (network order).  Builders check the ranges of what they are given.
+--
+-- Verdict codes (0 = ok):
+--   ARP:   1 request for our IP, 2 reply addressed to our IP, 10 short (L < 42),
+--          11 EtherType not ARP, 12 not Ethernet/IPv4 (htype, ptype, hlen, plen),
+--          13 target IP not ours, 14 unknown operation
+--   IPv4:  20 short (L < 34), 21 EtherType not IPv4, 22 version not 4, 23 IHL not 5
+--          (options are refused), 24 bad total length, 25 bad header checksum,
+--          26 a fragment, 27 another protocol
+--   ICMP:  30 short (total length < 28), 31 not an echo request, 32 bad ICMP checksum,
+--          33 not an echo reply, 34 identifier or sequence differs
+--   input: 40 MAC not below 2^48, 41 IP not below 2^32, 42 frame too short for what is
+--          built, 43 EtherType not below 2^16, 44 bad total length, 45 identifier or
+--          sequence not below 2^16, 46 TTL or protocol not below 2^8
+--   50 malformed: an access out of bounds (the frame's length exceeds its buffer)
+
+type Frm = exists a. ({Loc own Array[a] LanesU8 | ini >= a} * Int[a]) * Int
+
+-- A frame of n zero bytes.
+def newFrm(n : Int) : Frm =
+  let w = nameI (bits shr (n + 7) 3)
+  let b = newBuf[LanesU8] w
+  ret (pack ((b, w), n) at w : Frm)
+
+-- 1 when v < lim, else 0 (unsigned 64-bit comparison; the values here are far below 2^64).
+def below(a : Int * Int) : Int =
+  let (v, lim) = a
+  ret (fcmp lt (cvt U64 v) (cvt U64 lim))
+
+-- The verdict v when ok is 1, else 50 (malformed).
+def vd(a : Int * Int) : Int =
+  let (ok, v) = a
+  if ok = 1 then
+    ret v
+  else
+    ret 50
+
+-- The byte length L.
+def flen(f : Frm) : Frm * Int =
+  let <n, s> = unpack f
+  let ((b, nv), len) = s
+  ret (pack ((b, nv), len) at n : Frm, len)
+
+-- The accessible length: min(L, 8 * words).
+def room(f : Frm) : Frm * Int =
+  let <n, s> = unpack f
+  let ((b, nv), len) = s
+  let cap = bits shl nv 3
+  if below(len, cap) = 1 then
+    ret (pack ((b, nv), len) at n : Frm, len)
+  else
+    ret (pack ((b, nv), len) at n : Frm, cap)
+
+-- 1 when k <= e <= room.
+def span(a : Frm * Int * Int) : Frm * Int =
+  let (f, k, e) = a
+  let (f1, r) = room(f)
+  if below(r, e) = 1 then
+    ret (f1, 0)
+  else
+    if below(e, k) = 1 then
+      ret (f1, 0)
+    else
+      ret (f1, 1)
+
+-- Byte k: (1, byte), or (0, 0) when k is not accessible.
+def rd8(a : Frm * Int) : Frm * Int * Int =
+  let (f, k) = a
+  let <n, s> = unpack f
+  let ((b, nv), len) = s
+  if below(k, len) = 1 then
+    let wi = nameI (bits shr k 3)
+    iflt wi < nv as i then
+      let x = toInt (lane (load b[i]) k)
+      ret (pack ((b, nv), len) at n : Frm, 1, x)
+    else
+      ret (pack ((b, nv), len) at n : Frm, 0, 0)
+  else
+    ret (pack ((b, nv), len) at n : Frm, 0, 0)
+
+-- Byte k := v mod 256: 1, or 0 (and nothing written) when k is not accessible.
+def wr8(a : Frm * Int * Int) : Frm * Int =
+  let (f, k, v) = a
+  let <n, s> = unpack f
+  let ((b, nv), len) = s
+  if below(k, len) = 1 then
+    let wi = nameI (bits shr k 3)
+    iflt wi < nv as i then
+      let _ = xchg b[i] (setLane (load b[i]) k (cvt U8 v))
+      ret (pack ((b, nv), len) at n : Frm, 1)
+    else
+      ret (pack ((b, nv), len) at n : Frm, 0)
+  else
+    ret (pack ((b, nv), len) at n : Frm, 0)
+
+-- The n bytes at off as a big-endian number, accumulated onto acc; ok accumulated.
+def rdBEL(a : Frm * Int * Int * Int * Int) : Frm * Int * Int =
+  let (f, ok, off, n0, acc) = a
+  let n = nameI n0
+  if n = 0 then
+    ret (f, ok, acc)
+  else
+    let (f1, o, x) = rd8(f, off)
+    tail rdBEL(f1, bits and ok o, off + 1, n - 1, bits or (bits shl acc 8) x)
+
+-- The n bytes at off as a big-endian number: (1, value), or (0, 0) when the range is not
+-- accessible.
+def rdBE(a : Frm * Int * Int) : Frm * Int * Int =
+  let (f, off, n) = a
+  let (f1, ok) = span(f, off, off + n)
+  if ok = 1 then
+    tail rdBEL(f1, 1, off, n, 0)
+  else
+    ret (f1, 0, 0)
+
+-- The low n bytes of v, big-endian, at off; ok accumulated.
+def wrBEL(a : Frm * Int * Int * Int * Int) : Frm * Int =
+  let (f, ok, off, n0, v) = a
+  let n = nameI n0
+  if n = 0 then
+    ret (f, ok)
+  else
+    let m = n - 1
+    let (f1, o) = wr8(f, off + m, v)
+    tail wrBEL(f1, bits and ok o, off, m, bits shr v 8)
+
+-- The low n bytes of v, big-endian, at off: 1, or 0 (and nothing written) when the range
+-- is not accessible.
+def wrBE(a : Frm * Int * Int * Int) : Frm * Int =
+  let (f, off, n, v) = a
+  let (f1, ok) = span(f, off, off + n)
+  if ok = 1 then
+    tail wrBEL(f1, 1, off, n, v)
+  else
+    ret (f1, 0)
+
+-- The k-variants: as rd8, rdBE, wr8, wrBE, with the ok flag accumulated.
+def r8(a : Frm * Int * Int) : Frm * Int * Int =
+  let (f, ok, k) = a
+  let (f1, o, x) = rd8(f, k)
+  ret (f1, bits and ok o, x)
+
+def rBE(a : Frm * Int * Int * Int) : Frm * Int * Int =
+  let (f, ok, off, n) = a
+  let (f1, o, x) = rdBE(f, off, n)
+  ret (f1, bits and ok o, x)
+
+def w8(a : Frm * Int * Int * Int) : Frm * Int =
+  let (f, ok, k, v) = a
+  let (f1, o) = wr8(f, k, v)
+  ret (f1, bits and ok o)
+
+def wBE(a : Frm * Int * Int * Int * Int) : Frm * Int =
+  let (f, ok, off, n, v) = a
+  let (f1, o) = wrBE(f, off, n, v)
+  ret (f1, bits and ok o)
+
+-- RFC 1071: the end-around-carry fold of a sum to 16 bits.
+def csFold(s : Int) : Int =
+  let hi = bits shr s 16
+  if hi = 0 then
+    ret s
+  else
+    tail csFold((bits and s 65535) + hi)
+
+-- RFC 1071: the sum of the bytes from k to e (exclusive) as 16-bit big-endian words, an
+-- odd last byte as the high byte of a word, added onto sum; ok accumulated.
+def csumL(a : Frm * Int * Int * Int * Int) : Frm * Int * Int =
+  let (f, ok, k, e, sum) = a
+  if k = e then
+    ret (f, ok, sum)
+  else
+    if (k + 1) = e then
+      let (f1, o, x) = rd8(f, k)
+      ret (f1, bits and ok o, sum + (bits shl x 8))
+    else
+      let (f1, o, w) = rdBEL(f, ok, k, 2, 0)
+      tail csumL(f1, o, k + 2, e, sum + w)
+
+-- RFC 1071: the Internet checksum of the bytes from k to e (the one's complement of the
+-- one's-complement sum): (1, checksum), or (0, 0) when the range is not accessible.  Over
+-- a region that holds a correct checksum it is 0.
+def csumR(a : Frm * Int * Int) : Frm * Int * Int =
+  let (f, k, e) = a
+  let (f1, ok) = span(f, k, e)
+  if ok = 1 then
+    let (f2, o, s) = csumL(f1, 1, k, e, 0)
+    let c = csFold(s)
+    ret (f2, o, bits xor c 65535)
+  else
+    ret (f1, 0, 0)
+
+-- The Internet checksum of the n bytes at off.
+def csum(a : Frm * Int * Int) : Frm * Int * Int =
+  let (f, off, n) = a
+  tail csumR(f, off, off + n)
+
+-- csumR with the ok flag accumulated.
+def cs(a : Frm * Int * Int * Int) : Frm * Int * Int =
+  let (f, ok, k, e) = a
+  let (f1, o, c) = csumR(f, k, e)
+  ret (f1, bits and ok o, c)
+
+def fillL(a : Frm * Int * Int * Int * Int) : Frm * Int =
+  let (f, ok, k, v, e) = a
+  if k = e then
+    ret (f, ok)
+  else
+    let (f1, o) = wr8(f, k, v)
+    tail fillL(f1, bits and ok o, k + 1, v + 1, e)
+
+-- Bytes v, v+1, ... (mod 256) from k to e (exclusive), the echo payload: 1, or 0 (and
+-- nothing written) when the range is not accessible.
+def fill(a : Frm * Int * Int * Int) : Frm * Int =
+  let (f, k, v, e) = a
+  let (f1, ok) = span(f, k, e)
+  if ok = 1 then
+    tail fillL(f1, 1, k, v, e)
+  else
+    ret (f1, 0)
+
+-- Ethernet II header: destination, source, EtherType.  Errors 42, 40, 43, 50.
+def ethWrite(a : Frm * Int * Int * Int) : Frm * Int =
+  let (f, dst, src, ty) = a
+  let (f1, len) = flen(f)
+  if below(len, 14) = 1 then
+    ret (f1, 42)
+  else
+    let okm = bits and (below(dst, 281474976710656)) (below(src, 281474976710656))
+    if okm = 1 then
+      if below(ty, 65536) = 1 then
+        let (f2, k2) = wBE(f1, 1, 0, 6, dst)
+        let (f3, k3) = wBE(f2, k2, 6, 6, src)
+        let (f4, k4) = wBE(f3, k3, 12, 2, ty)
+        ret (f4, vd(k4, 0))
+      else
+        ret (f1, 43)
+    else
+      ret (f1, 40)
+
+-- The 28 ARP bytes at 14 (RFC 826): Ethernet (1), IPv4 (0x0800), lengths 6 and 4, then
+-- op, sender MAC and IP, target MAC and IP; ok accumulated.  Ranges are the caller's.
+def arpBody(a : Frm * Int * Int * Int * Int * Int * Int) : Frm * Int =
+  let (f, ok, op, sha, spa, tha, tpa) = a
+  let (f1, k1) = wBE(f, ok, 14, 2, 1)
+  let (f2, k2) = wBE(f1, k1, 16, 2, 2048)
+  let (f3, k3) = w8(f2, k2, 18, 6)
+  let (f4, k4) = w8(f3, k3, 19, 4)
+  let (f5, k5) = wBE(f4, k4, 20, 2, op)
+  let (f6, k6) = wBE(f5, k5, 22, 6, sha)
+  let (f7, k7) = wBE(f6, k6, 28, 4, spa)
+  let (f8, k8) = wBE(f7, k7, 32, 6, tha)
+  tail wBE(f8, k8, 38, 4, tpa)
+
+-- An ARP request from (mac, ip) for tip, broadcast.  Errors 42, 40, 41, 50.
+def arpRequest(a : Frm * Int * Int * Int) : Frm * Int =
+  let (f, mac, ip, tip) = a
+  let (f1, len) = flen(f)
+  if below(len, 42) = 1 then
+    ret (f1, 42)
+  else
+    let oki = bits and (below(ip, 4294967296)) (below(tip, 4294967296))
+    if oki = 1 then
+      let (f2, e) = ethWrite(f1, 281474976710655, mac, 2054)
+      if e = 0 then
+        let (f3, k3) = arpBody(f2, 1, 1, mac, ip, 0, tip)
+        ret (f3, vd(k3, 0))
+      else
+        ret (f2, e)
+    else
+      ret (f1, 41)
+
+-- What an ARP frame is to the holder of ip (verdicts 1, 2, 10-14, 50).
+def arpCheck(a : Frm * Int) : Frm * Int =
+  let (f, ip) = a
+  let (f1, len) = flen(f)
+  if below(len, 42) = 1 then
+    ret (f1, 10)
+  else
+    let (f2, k2, ty) = rBE(f1, 1, 12, 2)
+    if ty = 2054 then
+      let (f3, k3, hp) = rBE(f2, k2, 14, 4)
+      let (f4, k4, ln) = rBE(f3, k3, 18, 2)
+      let okh = bits and (below(hp, 67585)) (below(67583, hp))
+      let okl = bits and (below(ln, 1541)) (below(1539, ln))
+      if (bits and okh okl) = 1 then
+        let (f5, k5, tpa) = rBE(f4, k4, 38, 4)
+        if tpa = ip then
+          let (f6, k6, op) = rBE(f5, k5, 20, 2)
+          if op = 1 then
+            ret (f6, vd(k6, 1))
+          else
+            if op = 2 then
+              ret (f6, vd(k6, 2))
+            else
+              ret (f6, vd(k6, 14))
+        else
+          ret (f5, vd(k5, 13))
+      else
+        ret (f4, vd(k4, 12))
+    else
+      ret (f2, vd(k2, 11))
+
+-- Turn an ARP request for ip into the reply from (mac, ip), in place: 0, or 40/41/50, or
+-- arpCheck's verdict when the frame is not a request for ip (then it is unchanged).
+def arpReply(a : Frm * Int * Int) : Frm * Int =
+  let (f, mac, ip) = a
+  let okm = below(mac, 281474976710656)
+  let oki = below(ip, 4294967296)
+  if okm = 1 then
+    if oki = 1 then
+      let (f1, v) = arpCheck(f, ip)
+      if v = 1 then
+        let (f2, k2, sha) = rBE(f1, 1, 22, 6)
+        let (f3, k3, spa) = rBE(f2, k2, 28, 4)
+        let (f4, e) = ethWrite(f3, sha, mac, 2054)
+        let (f5, k5) = arpBody(f4, k3, 2, mac, ip, sha, spa)
+        ret (f5, vd(k5, e))
+      else
+        ret (f1, v)
+    else
+      ret (f, 41)
+  else
+    ret (f, 40)
+
+-- The sender MAC of an ARP reply addressed to ip: (0, mac), or (verdict, 0).
+def arpSender(a : Frm * Int) : Frm * Int * Int =
+  let (f, ip) = a
+  let (f1, v) = arpCheck(f, ip)
+  if v = 2 then
+    let (f2, k2, mac) = rBE(f1, 1, 22, 6)
+    if k2 = 1 then
+      ret (f2, 0, mac)
+    else
+      ret (f2, 50, 0)
+  else
+    ret (f1, v, 0)
+
+-- The IPv4 header at 14 (RFC 791): version 4, IHL 5, no TOS, total length, identifier,
+-- no flags or fragment offset, TTL, protocol, header checksum, source, destination.
+-- Errors 42 (L < 14 + total length), 44 (total length not in 20..65535), 45, 46, 41, 50.
+def ipWrite(a : Frm * Int * Int * Int * Int * Int * Int) : Frm * Int =
+  let (f, tot, id, ttl, pr, src, dst) = a
+  let (f1, len) = flen(f)
+  if below(len, tot + 14) = 1 then
+    ret (f1, 42)
+  else
+    let okt = bits and (below(19, tot)) (below(tot, 65536))
+    let oki = bits and (below(src, 4294967296)) (below(dst, 4294967296))
+    let okb = bits and (below(ttl, 256)) (below(pr, 256))
+    if okt = 1 then
+      if below(id, 65536) = 1 then
+        if okb = 1 then
+          if oki = 1 then
+            let (f2, k2) = w8(f1, 1, 14, 69)
+            let (f3, k3) = w8(f2, k2, 15, 0)
+            let (f4, k4) = wBE(f3, k3, 16, 2, tot)
+            let (f5, k5) = wBE(f4, k4, 18, 2, id)
+            let (f6, k6) = wBE(f5, k5, 20, 2, 0)
+            let (f7, k7) = w8(f6, k6, 22, ttl)
+            let (f8, k8) = w8(f7, k7, 23, pr)
+            let (f9, k9) = wBE(f8, k8, 24, 2, 0)
+            let (f10, k10) = wBE(f9, k9, 26, 4, src)
+            let (f11, k11) = wBE(f10, k10, 30, 4, dst)
+            let (f12, k12, c) = cs(f11, k11, 14, 34)
+            let (f13, k13) = wBE(f12, k12, 24, 2, c)
+            ret (f13, vd(k13, 0))
+          else
+            ret (f1, 41)
+        else
+          ret (f1, 46)
+      else
+        ret (f1, 45)
+    else
+      ret (f1, 44)
+
+-- Validate the IPv4 header at 14 for protocol pr (verdicts 0, 20-27, 50).
+def ipCheck(a : Frm * Int) : Frm * Int =
+  let (f, pr) = a
+  let (f1, len) = flen(f)
+  if below(len, 34) = 1 then
+    ret (f1, 20)
+  else
+    let (f2, k2, ty) = rBE(f1, 1, 12, 2)
+    if ty = 2048 then
+      let (f3, k3, vi) = r8(f2, k2, 14)
+      if (bits shr vi 4) = 4 then
+        if (bits and vi 15) = 5 then
+          let (f4, k4, tot) = rBE(f3, k3, 16, 2)
+          if below(tot, 20) = 1 then
+            ret (f4, vd(k4, 24))
+          else
+            if below(len, tot + 14) = 1 then
+              ret (f4, vd(k4, 24))
+            else
+              let (f5, k5, c) = cs(f4, k4, 14, 34)
+              if c = 0 then
+                let (f6, k6, ff) = rBE(f5, k5, 20, 2)
+                if (bits and ff 16383) = 0 then
+                  let (f7, k7, p) = r8(f6, k6, 23)
+                  if p = pr then
+                    ret (f7, vd(k7, 0))
+                  else
+                    ret (f7, vd(k7, 27))
+                else
+                  ret (f6, vd(k6, 26))
+              else
+                ret (f5, vd(k5, 25))
+        else
+          ret (f3, vd(k3, 23))
+      else
+        ret (f3, vd(k3, 22))
+    else
+      ret (f2, vd(k2, 21))
+
+-- An ICMP echo request (RFC 792) from (smac, sip) to (dmac, dip) with identifier id,
+-- sequence seq and plen payload bytes 0, 1, 2, ...; the IPv4 identifier is seq, TTL 64.
+-- Errors 42 (L < 42 + plen), 45, 50, and those of ethWrite and ipWrite.
+def icmpEcho(a : Frm * Int * Int * Int * Int * Int * Int * Int) : Frm * Int =
+  let (f, smac, dmac, sip, dip, id, seq, plen) = a
+  let (f1, len) = flen(f)
+  if below(len, plen + 42) = 1 then
+    ret (f1, 42)
+  else
+    let oks = bits and (below(id, 65536)) (below(seq, 65536))
+    if oks = 1 then
+      let (f2, e) = ethWrite(f1, dmac, smac, 2048)
+      if e = 0 then
+        let (f3, e2) = ipWrite(f2, plen + 28, seq, 64, 1, sip, dip)
+        if e2 = 0 then
+          let (f4, k4) = w8(f3, 1, 34, 8)
+          let (f5, k5) = w8(f4, k4, 35, 0)
+          let (f6, k6) = wBE(f5, k5, 36, 2, 0)
+          let (f7, k7) = wBE(f6, k6, 38, 2, id)
+          let (f8, k8) = wBE(f7, k7, 40, 2, seq)
+          let (f9, o9) = fill(f8, 42, 0, plen + 42)
+          let (f10, k10, c) = cs(f9, bits and k8 o9, 34, plen + 42)
+          let (f11, k11) = wBE(f10, k10, 36, 2, c)
+          ret (f11, vd(k11, 0))
+        else
+          ret (f3, e2)
+      else
+        ret (f2, e)
+    else
+      ret (f1, 45)
+
+-- The ICMP part of a validated IPv4 frame: (verdict, its end 14 + total length).  30
+-- when the total length is below 28, 32 when the ICMP checksum is bad, 50.
+def icmpEnd(f : Frm) : Frm * Int * Int =
+  let (f1, k1, tot) = rBE(f, 1, 16, 2)
+  if below(tot, 28) = 1 then
+    ret (f1, vd(k1, 30), 0)
+  else
+    let e = tot + 14
+    let (f2, k2, c) = cs(f1, k1, 34, e)
+    if k2 = 1 then
+      if c = 0 then
+        ret (f2, 0, e)
+      else
+        ret (f2, 32, 0)
+    else
+      ret (f2, 50, 0)
+
+-- Turn an ICMP echo request into its reply, in place: swap the MAC and IPv4 addresses,
+-- TTL 64, type 0, both checksums recomputed.  0, or the verdict (frame unchanged unless
+-- it is 50).
+def icmpReply(f : Frm) : Frm * Int =
+  let (f1, v) = ipCheck(f, 1)
+  if v = 0 then
+    let (f2, v2, e) = icmpEnd(f1)
+    if v2 = 0 then
+      let (f3, k3, tc) = rBE(f2, 1, 34, 2)
+      if tc = 2048 then
+        let (f4, k4, dm) = rBE(f3, k3, 0, 6)
+        let (f5, k5, sm) = rBE(f4, k4, 6, 6)
+        let (f6, k6, si) = rBE(f5, k5, 26, 4)
+        let (f7, k7, di) = rBE(f6, k6, 30, 4)
+        let (f8, k8) = wBE(f7, k7, 0, 6, sm)
+        let (f9, k9) = wBE(f8, k8, 6, 6, dm)
+        let (f10, k10) = wBE(f9, k9, 26, 4, di)
+        let (f11, k11) = wBE(f10, k10, 30, 4, si)
+        let (f12, k12) = w8(f11, k11, 22, 64)
+        let (f13, k13) = wBE(f12, k12, 24, 2, 0)
+        let (f14, k14, ic) = cs(f13, k13, 14, 34)
+        let (f15, k15) = wBE(f14, k14, 24, 2, ic)
+        let (f16, k16) = w8(f15, k15, 34, 0)
+        let (f17, k17) = wBE(f16, k16, 36, 2, 0)
+        let (f18, k18, cc) = cs(f17, k17, 34, e)
+        let (f19, k19) = wBE(f18, k18, 36, 2, cc)
+        ret (f19, vd(k19, 0))
+      else
+        ret (f3, vd(k3, 31))
+    else
+      ret (f2, v2)
+  else
+    ret (f1, v)
+
+-- Whether a frame is the echo reply to (id, seq): 0, or a verdict (20-27, 30, 32-34, 50).
+def icmpIsReply(a : Frm * Int * Int) : Frm * Int =
+  let (f, id, seq) = a
+  let (f1, v) = ipCheck(f, 1)
+  if v = 0 then
+    let (f2, v2, e) = icmpEnd(f1)
+    if v2 = 0 then
+      let (f3, k3, tc) = rBE(f2, 1, 34, 2)
+      if tc = 0 then
+        let (f4, k4, is) = rBE(f3, k3, 38, 4)
+        if is = (bits or (bits shl id 16) seq) then
+          ret (f4, vd(k4, 0))
+        else
+          ret (f4, vd(k4, 34))
+      else
+        ret (f3, vd(k3, 33))
+    else
+      ret (f2, v2)
+  else
+    ret (f1, v)

@@ -51,8 +51,8 @@ variable {P : Params}
 
 /-- **`formW` of a swing of `tail`**. -/
 theorem formW_tail (hL : QLocs P) {m : Memory} {v : Val} {w : Nat} (R : Res)
-    (ht : TailF P (m.append ⟨P.tail, v, w⟩).1 (m.last + 1) v) :
-    (formW P).P v (m.append ⟨P.tail, v, w⟩).1 (m.last + 1) R := fun _ =>
+    (ht : TailF P (m.append ⟨P.tail, v, w, Option.none⟩).1 (m.last + 1) v) :
+    (formW P).P v (m.append ⟨P.tail, v, w, Option.none⟩).1 (m.last + 1) R := fun _ =>
   ⟨P.tail, w, Memory.get?_append_last _ _, fun hx => absurd hx hL.not_isL_tail,
     fun hx => absurd hx.symm hL.head_tail, fun _ => .inl ht, fun hx => absurd hx.symm hL.head_tail,
     fun hx => absurd hx.symm hL.head_tail⟩
@@ -63,9 +63,9 @@ theorem tailF_ofW {tid : Nat} {σ : EStateX} {c : Config isa} {g : Ghost} (hanc 
     (htr : tr < c.mem.last + 1) (hrd : c.mem.read? P.tail tr = some old)
     (hadj : AdjAt tid c g P.tail tr (c.mem.last + 1)) (hx : BitVec.setWidth 64 old = BitVec.setWidth 64 z) {b : Time}
     (h2 : σ.snap.mem.read? ⟨BitVec.setWidth 64 z, 8⟩ b = some y') (hnz : BitVec.setWidth 64 y' ≠ 0) (w : Nat) :
-    TailF P (c.mem.append ⟨P.tail, BitVec.setWidth 128 (BitVec.setWidth 64 y'), w⟩).1 (c.mem.last + 1)
+    TailF P (c.mem.append ⟨P.tail, BitVec.setWidth 128 (BitVec.setWidth 64 y'), w, Option.none⟩).1 (c.mem.last + 1)
       (BitVec.setWidth 128 (BitVec.setWidth 64 y')) := by
-  obtain ⟨hb, h2'⟩ := read_at_append hanc h2 ⟨P.tail, BitVec.setWidth 128 (BitVec.setWidth 64 y'), w⟩
+  obtain ⟨hb, h2'⟩ := read_at_append hanc h2 ⟨P.tail, BitVec.setWidth 128 (BitVec.setWidth 64 y'), w, Option.none⟩
   exact ⟨by simpa using hnz, tr, old, b, y', htr, read?_mono (prefix_append _ _) hrd,
     noMsgIn_of_adjG E (hW.impure (.inr (.inl rfl))) hadj _, hb, by rw [hx]; exact h2', by simp⟩
 
@@ -88,7 +88,7 @@ def E2W (P : Params) (n : BitVec 64) (y3 y4 : Val) (σ : EStateX) : Prop :=
 /-- **After the link** of `n` at `[y3]`. -/
 def LinkedW (P : Params) (n : BitVec 64) (y3 : Val) (σ : EStateX) : Prop :=
   ComEW P σ ∧ ((n = P.n1 ∧ TokFrozen P.tok2 σ.r) ∨ n = P.n2) ∧
-    (∃ L w, σ.snap.mem.get? L = some ⟨⟨BitVec.setWidth 64 y3, 8⟩, BitVec.setWidth 128 n, w⟩) ∧
+    (∃ L w, σ.snap.mem.get? L = some ⟨⟨BitVec.setWidth 64 y3, 8⟩, BitVec.setWidth 128 n, w, Option.none⟩) ∧
     ∃ a, σ.snap.mem.read? P.tail a = some y3
 
 section EnqKeep
@@ -212,7 +212,7 @@ theorem vc_e_linkW (hL : QLocs P) (σ : EStateX) {y3 y4 : Val} (h : E2W P n y3 y
     refine ⟨by decide, hW.impure hq _, tok_not_gives_8 _ _ _, fun htr hwb hadj => ?_⟩
     rw [hW.rel_w hq, planE_give]
     obtain ⟨rF, E⟩ := hanc.erase
-    obtain ⟨ha, h1'⟩ := read_at_append hanc h1 ⟨⟨BitVec.setWidth 64 y3, 8⟩, BitVec.setWidth 128 n, 0⟩
+    obtain ⟨ha, h1'⟩ := read_at_append hanc h1 ⟨⟨BitVec.setWidth 64 y3, 8⟩, BitVec.setWidth 128 n, 0, Option.none⟩
     have hTL : TailLoc P _ _ ⟨BitVec.setWidth 64 y3, 8⟩ := ⟨a, y3, ha, h1', rfl⟩
     intro _
     refine ⟨_, 0, Memory.get?_append_last _ _, fun hl => ⟨?_, hTL, tr, old, htr,
@@ -226,8 +226,8 @@ theorem vc_e_linkW (hL : QLocs P) (σ : EStateX) {y3 y4 : Val} (h : E2W P n y3 y
       · unfold TokFrozen at ht2 ⊢
         rw [gives_link_n2 hL hl]; simpa [Res.only] using ht2
       · obtain ⟨V', a', y', v', w', hg', hv', hr'⟩ := hls
-        obtain ⟨hV', hg''⟩ := get_at_append hanc hg' ⟨⟨BitVec.setWidth 64 y3, 8⟩, BitVec.setWidth 128 P.n2, 0⟩
-        obtain ⟨ha', hr''⟩ := read_at_append hanc hr' ⟨⟨BitVec.setWidth 64 y3, 8⟩, BitVec.setWidth 128 P.n2, 0⟩
+        obtain ⟨hV', hg''⟩ := get_at_append hanc hg' ⟨⟨BitVec.setWidth 64 y3, 8⟩, BitVec.setWidth 128 P.n2, 0, Option.none⟩
+        obtain ⟨ha', hr''⟩ := read_at_append hanc hr' ⟨⟨BitVec.setWidth 64 y3, 8⟩, BitVec.setWidth 128 P.n2, 0, Option.none⟩
         exact ⟨V', _, v', w', hV', hg'', hv', a', y', ha', hr'', rfl⟩
   intro old σ' hs
   have hs' := envGCAdj_step_iff.mp hs
@@ -328,7 +328,7 @@ theorem ComDW.rmw {addr : BitVec 64} {n : Nat} {op : Val → Option Val} {old : 
       split at hg
       · next he =>
         obtain ⟨hl, rfl⟩ := he
-        exact .inr ⟨tw, _, 1, by rw [TreiberCommon.WriteSnap.get?_new hws, hl], by simp⟩
+        exact .inr ⟨tw, _, 1, _, by rw [TreiberCommon.WriteSnap.get?_new hws, hl], by simp⟩
       · simp at hg
     · exact .inl (q_op_ge_one (by rw [Plan.after_q_of_not_mem _ (hwh new) _ _ _ hg]; exact ht))
   · exact .inr ⟨V, hd.mono hpre⟩
@@ -395,19 +395,19 @@ theorem vc_w_pop (hL : QLocs P) (hpt : P.trk = false) (hY : YOkW P Y) (σ : ESta
   · obtain ⟨hx, rfl⟩ := (cmpxOp64_casMatch _ _).some _ _ hon
     rw [e, hW.rel_w hq, Plan.give_of_whole _ (planDW_whole P _ _)]
     obtain ⟨rF, E⟩ := hanc.erase
-    obtain ⟨hbl, hl'⟩ := read_at_append hanc hl ⟨P.head, BitVec.setWidth 128 (BitVec.setWidth 64 u), 1⟩
+    obtain ⟨hbl, hl'⟩ := read_at_append hanc hl ⟨P.head, BitVec.setWidth 128 (BitVec.setWidth 64 u), 1, Option.none⟩
     have hz : (⟨BitVec.setWidth 64 old, 8⟩ : Loc) = ⟨BitVec.setWidth 64 y3, 8⟩ := by rw [hx]
     refine fun _ => ⟨P.head, 1, Memory.get?_append_last _ _, fun hx' => absurd hx' hL.not_isL_head,
       fun _ => .inl ⟨by simpa using hnz, tr, old, b, u, htr, read?_mono (prefix_append _ _) hrd.val,
         noMsgIn_of_adjG E ((hW.mono hanc.ghost).impure hq) hadj _, hbl, by rw [hz]; exact hl', by simp⟩,
       fun hx' => absurd hx' hL.head_tail, fun _ => .inr (.inl hpt), fun _ => .inr fun _ hn1 => ?_⟩
     simp only [BitVec.setWidth_setWidth_of_le, BitVec.setWidth_eq, show 64 ≤ 128 by decide] at hn1
-    rcases hc.2.2.2 with ht | ⟨V', vh, w', hg, hv⟩
+    rcases hc.2.2.2 with ht | ⟨V', vh, w', d', hg, hv⟩
     · refine .inl ?_
       unfold TokFrozen at ht ⊢
       rw [planDW_gives, ite_eq_left ⟨rfl, by rw [hn1]⟩]; simpa [Res.only] using ht
-    · obtain ⟨hV, hg'⟩ := get_at_append hanc hg ⟨P.head, BitVec.setWidth 128 (BitVec.setWidth 64 u), 1⟩
-      exact .inr ⟨V', hV, vh, w', hg', hv⟩
+    · obtain ⟨hV, hg'⟩ := get_at_append hanc hg ⟨P.head, BitVec.setWidth 128 (BitVec.setWidth 64 u), 1, Option.none⟩
+      exact .inr ⟨V', hV, vh, w', d', hg', hv⟩
   have hs' := envGCAdj_step_iff.mp hs
   refine ⟨hc.rmw hs', hY.rmw hy hs', ?_⟩
   obtain ⟨c, tr, hanc, -, -, -, -, -, -, -, hbr⟩ := step_rmwFactsC hs'
@@ -416,7 +416,7 @@ theorem vc_w_pop (hL : QLocs P) (hpt : P.trk = false) (hY : YOkW P Y) (σ : ESta
       fun ht => .inl (by unfold TokFrozen; rw [hr]; exact ht)⟩
   obtain ⟨hx, rfl⟩ := (cmpxOp64_casMatch _ _).some _ _ hon
   have hdq : Deq σ'.snap.mem P tw (BitVec.setWidth 64 u) :=
-    ⟨_, 1, TreiberCommon.WriteSnap.get?_new hws, by simp⟩
+    ⟨_, 1, _, TreiberCommon.WriteSnap.get?_new hws, by simp⟩
   have hV : σ.vs.vwOld < tw := Nat.lt_of_le_of_lt (Nat.le_max_right _ _) (hwb.rel (by decide))
   refine ⟨fun _ => ⟨⟨tw, hdq, hvw (by decide)⟩, fun x0 ⟨V1, hd1, hv1⟩ =>
     ⟨V1, tw, Nat.lt_of_le_of_lt hv1 hV, hd1.mono (rmw_snap_prefix hs'), hdq⟩⟩, fun ht => ?_⟩

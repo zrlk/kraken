@@ -38,9 +38,9 @@ budget `B` and memory model `arch`: `Ret0LinkedA64.ret0_linked_correct`'s
 statement at the post-pass text `asmG` and layout `ΛG`, given the parse
 check `hpa` (`a64_scc_correctE_text_closedAt_tail`; the lowering's success
 from `Ret0LinkedA64.ret0_placeOKAt`). -/
-theorem ret0_linked_correctG (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
+theorem ret0_linked_correctG {lbs : Nat} (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
     (hpa : Scc.Cert.Link.A64.parsesTo asmG (withTail out tailG).prog (withTail out tailG).secs = true) :
-    Scc.Sem.A64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) SccCertificate.prog_src)
+    Scc.Sem.A64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) SccCertificate.prog_src)
       { ΛG with static := fun _ => none, imms := Spike.Lib.LowerNode.immsOf Spike.Test.Ret0ReleaseA64.main } B
       asmG :=
   Spike.Lib.LowerA64.a64_scc_correctE_text_closedAt_tail (cfg := SccCertificate.config) ΛG

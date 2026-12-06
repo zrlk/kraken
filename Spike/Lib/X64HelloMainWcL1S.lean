@@ -34,6 +34,8 @@ import Spike.Lib.X64HelloRdPlS
 import Spike.Lib.X64HelloImms
 import Spike.Lib.X64HelloC0S
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.MainWcL1S
 
 open CoreLang CoreTerm
@@ -203,8 +205,8 @@ theorem valRep_upd {L : Lbl} {l : WeakMem.AllocLabel} {b : Nat} (hl : L l = none
     (h : ValRep L v n) : ValRep (Spike.Lib.X64ConsumerA.upd L l b) v n := by
   cases v with
   | loc a tag =>
-    obtain ⟨ht, x, hx, rfl⟩ := h
-    refine ⟨ht, x, ?_, rfl⟩
+    obtain ⟨ht, x, hx, rfl⟩ := Scc.Sem.RefRep.exact_iff.mp h
+    refine Scc.Sem.RefRep.intro (x := x) ht ?_ rfl
     have hne : a.label ≠ l := fun e => by
       simp only [Scc.Sem.wordAddr, e, hl, Option.map_none] at hx; cases hx
     simpa [Scc.Sem.wordAddr, Spike.Lib.X64ConsumerA.upd, hne] using hx
@@ -216,13 +218,13 @@ example {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.X64.Out} {Λ0 : S
     (hp : Spike.Lib.PlaceWX pcfg Λ0 o) {l : WeakMem.AllocLabel} {b : Nat} {exe : _root_.Executable}
     {endPc : Int64} {R R' : Region} {F : MachineData → Prop} {σC : AS} {t : UInt64}
     (hRlo : R.lo ≤ -48) (hhi : -16 ≤ R.hi)
-    (hl : Spike.Lib.X64WakeLoadT.L0T (RuntimeLayout.ofPlaceWX hp (Spike.Lib.X64.HelloImms.iRdM Λ0)).Λ l = none) :
+    (hl : Spike.Lib.X64WakeLoadT.L0T lbs (RuntimeLayout.ofPlaceWX hp (Spike.Lib.X64.HelloImms.iRdM Λ0)).Λ l = none) :
     let Λ := (RuntimeLayout.ofPlaceWX hp (Spike.Lib.X64.HelloImms.iRdM Λ0)).Λ
-    BlkW (fun s c => PlacedSE Λ (Spike.Lib.X64ConsumerA.upd (Spike.Lib.X64WakeLoadT.L0T Λ) l b) s c [])
+    BlkW (fun s c => PlacedSE Λ (Spike.Lib.X64ConsumerA.upd (Spike.Lib.X64WakeLoadT.L0T lbs Λ) l b) s c [])
       (fun _ _ => False) exe endPc R F
       (mS0 (_root_.Executable.labels exe).label R σC
-        (JrT (JrRL (Spike.Lib.X64ConsumerA.upd (Spike.Lib.X64WakeLoadT.L0T Λ) l b)
-          Spike.Lib.X64.HelloPh.C0S.c0S.env l) t R')) mB1 :=
+        (JrT (JrRL (Spike.Lib.X64ConsumerA.upd (Spike.Lib.X64WakeLoadT.L0T lbs Λ) l b)
+          (Spike.Lib.X64.HelloPh.C0S.c0S lbs).env l) t R')) mB1 :=
   hplB1_L1 hRlo hhi (tm := .tid) rfl (Spike.Lib.X64.HelloImms.hmeC_iRdM hp)
     (valRep_upd hl (Spike.Lib.X64.WakeImmsC0.valRep_me _))
 

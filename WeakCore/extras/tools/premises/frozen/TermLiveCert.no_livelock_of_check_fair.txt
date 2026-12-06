@@ -3,22 +3,26 @@ ROOT TermLiveCert.no_livelock_of_check_fair : ∀ {p : CoreTerm.Prog} {k : Promi
   TermLiveCert.check p k arch X V ct c0 = true →
     TermLiveCert.noSpawnB p ct = true →
       TermLiveProps.CfgCoh c0 →
-        ∀ (r : TermLiveMach.LRun (TermLiveL3.machineE p k arch).L) (D : Nat → Option Nat),
-          (TermLiveL3.machineE p k arch).Run r →
+        ∀ (r : TermLiveMach.LRun (TermLiveCert.machineH p k arch).L) (D : Nat → Option Nat),
+          (TermLiveCert.machineH p k arch).Run r →
             r.cfg 0 = c0 →
-              TermLiveCert.PromiseFreeRun r →
+              TermLiveCert.PromiseFreeRunH r →
                 TermLiveCert.ScriptedRun V r →
                   (∀ (i : Nat), D i ≠ none → i ∈ X) →
-                    (TermLiveMach.Fair (TermLiveL3.machineE p k arch) r D fun x => True) →
-                      ¬TermLiveMach.Livelock (TermLiveL3.machineE p k arch) r D
+                    (TermLiveMach.Fair (TermLiveCert.machineH p k arch) r D fun x => True) →
+                      ¬TermLiveMach.Livelock (TermLiveCert.machineH p k arch) r D
 CoreLang.Cap : Type
 CoreLang.ECounter : Type
+CoreLang.Idx : Type
 CoreLang.Mode : Type
 CoreLang.Proto : Type
 CoreLang.Proto2 : Type
 CoreLang.Ty : Type
+CoreLang.Ty.devMemCellOK : CoreLang.Ty → Bool
 CoreLang.Ty.tid : CoreLang.Ty
+CoreLang.Ty.unit : CoreLang.Ty
 CoreLang.Wd : Type
+CoreLang.Wd.wide32 : CoreLang.Wd → Bool
 CoreLang.instDecidableEqCap : DecidableEq CoreLang.Cap
 CoreLang.instDecidableEqECounter : DecidableEq CoreLang.ECounter
 CoreLang.instDecidableEqMode : DecidableEq CoreLang.Mode
@@ -43,6 +47,7 @@ CoreTerm.Expr.casp : Bool →
       CoreTerm.At → CoreTerm.At → CoreTerm.At → CoreTerm.At → String → CoreTerm.Expr → CoreTerm.Expr → CoreTerm.Expr
 CoreTerm.Expr.ctorIdx : CoreTerm.Expr → Nat
 CoreTerm.Expr.ifeq : CoreTerm.At → CoreTerm.At → CoreTerm.Expr → CoreTerm.Expr → CoreTerm.Expr
+CoreTerm.Expr.iflt : CoreTerm.At → CoreTerm.At → String → CoreTerm.Expr → CoreTerm.Expr → CoreTerm.Expr
 CoreTerm.Expr.ifnull : CoreTerm.At → CoreTerm.Expr → String → CoreTerm.Expr → CoreTerm.Expr
 CoreTerm.Expr.let_ : String → CoreTerm.Op → CoreTerm.Expr → CoreTerm.Expr
 CoreTerm.Expr.openPub : CoreTerm.At → String → String → String → CoreTerm.Expr → CoreTerm.Expr
@@ -56,6 +61,7 @@ CoreTerm.Expr.unpackT : CoreTerm.At → String → String → CoreTerm.Expr → 
 CoreTerm.ExtName : Type
 CoreTerm.ExtName.Admits : CoreTerm.ExtName → Nat → List TermRun.Word → List TermRun.Event → List TermRun.Word → Prop
 CoreTerm.ExtName.devChoice : CoreLang.Wd → CoreTerm.ExtName
+CoreTerm.ExtName.devMap : CoreLang.Idx → CoreLang.Ty → Option CoreLang.Idx → CoreTerm.ExtName
 CoreTerm.ExtName.park : CoreTerm.ExtName
 CoreTerm.ExtName.sig : CoreTerm.ExtName → CoreLang.Ty × CoreLang.Ty
 CoreTerm.FCmp : Type
@@ -63,6 +69,7 @@ CoreTerm.FOp : Type
 CoreTerm.FOp1 : Type
 CoreTerm.Fence : Type
 CoreTerm.FetchOp : Type
+CoreTerm.FetchOp.kind : CoreTerm.FetchOp → WeakMem.RmwKind
 CoreTerm.Op : Type
 CoreTerm.Op.add : CoreTerm.At → CoreTerm.At → CoreTerm.Op
 CoreTerm.Op.asLanes : Bool → CoreLang.Wd → CoreTerm.At → CoreTerm.Op
@@ -77,6 +84,7 @@ CoreTerm.Op.callc : CoreTerm.At → CoreTerm.At → CoreTerm.Op
 CoreTerm.Op.claim : CoreTerm.At → CoreTerm.At → CoreTerm.Op
 CoreTerm.Op.ctorIdx : CoreTerm.Op → Nat
 CoreTerm.Op.cvt : Bool → CoreLang.Wd → CoreTerm.At → CoreTerm.Op
+CoreTerm.Op.devNew : CoreTerm.At → Option CoreTerm.At → CoreLang.Ty → CoreTerm.Op
 CoreTerm.Op.endBorrow : CoreTerm.At → CoreTerm.Op
 CoreTerm.Op.ext : CoreTerm.ExtName → CoreTerm.At → CoreTerm.Op
 CoreTerm.Op.fcmp : CoreTerm.FCmp → CoreTerm.At → CoreTerm.At → CoreTerm.Op
@@ -114,13 +122,12 @@ CoreTerm.Op.pair : CoreTerm.At → CoreTerm.At → CoreTerm.Op
 CoreTerm.Op.publish : CoreTerm.At → CoreTerm.Op
 CoreTerm.Op.rem : CoreTerm.At → CoreTerm.At → CoreTerm.Op
 CoreTerm.Op.setLane : CoreTerm.At → CoreTerm.At → CoreTerm.At → CoreTerm.Op
-CoreTerm.Op.spawn : String → CoreTerm.At → CoreLang.Ty → optParam (List CoreLang.Ty) [] → CoreTerm.Op
-CoreTerm.Op.spawnI : String → List String → CoreTerm.At → CoreLang.Ty → optParam (List CoreLang.Ty) [] → CoreTerm.Op
 CoreTerm.Op.stl : CoreTerm.At → CoreTerm.At → CoreTerm.At → CoreTerm.Op
 CoreTerm.Op.stlw : CoreTerm.At → CoreTerm.At → CoreTerm.At → CoreTerm.At → CoreTerm.Op
 CoreTerm.Op.store : Bool → CoreTerm.At → CoreTerm.At → Option CoreTerm.At → CoreTerm.Op
 CoreTerm.Op.stp : Bool → CoreTerm.At → CoreTerm.At → CoreTerm.At → CoreTerm.At → CoreTerm.Op
 CoreTerm.Op.sub : CoreTerm.At → CoreTerm.At → CoreTerm.Op
+CoreTerm.Op.tcall : CoreTerm.Trusted → String → List String → CoreTerm.At → CoreLang.Ty → optParam (List CoreLang.Ty) [] → CoreTerm.Op
 CoreTerm.Op.toInt : CoreTerm.At → CoreTerm.Op
 CoreTerm.Op.validate : String → CoreTerm.Op
 CoreTerm.Op.vmatch : CoreTerm.At → CoreTerm.At → CoreTerm.At → CoreTerm.Op
@@ -129,6 +136,10 @@ CoreTerm.Op.xchgAt : CoreTerm.At → CoreTerm.At → CoreTerm.At → CoreTerm.Op
 CoreTerm.Op.xchgAtF : CoreTerm.At → CoreTerm.At → List Nat → CoreTerm.At → CoreTerm.Op
 CoreTerm.Op.zero : CoreLang.Ty → CoreTerm.Op
 CoreTerm.Prog : Type
+CoreTerm.Trusted : Type
+CoreTerm.Trusted.spawn : CoreTerm.Trusted
+CoreTerm.Trusted.spawnI : CoreTerm.Trusted
+CoreTerm.cellOf : CoreLang.Ty → Option (CoreLang.Mode × CoreLang.Ty)
 CoreTerm.instDecidableEqAt : DecidableEq CoreTerm.At
 CoreTerm.instDecidableEqBitOp : DecidableEq CoreTerm.BitOp
 CoreTerm.instDecidableEqBitOp1 : DecidableEq CoreTerm.BitOp1
@@ -138,11 +149,20 @@ CoreTerm.instDecidableEqFOp : DecidableEq CoreTerm.FOp
 CoreTerm.instDecidableEqFOp1 : DecidableEq CoreTerm.FOp1
 CoreTerm.instDecidableEqFence : DecidableEq CoreTerm.Fence
 CoreTerm.instDecidableEqFetchOp : DecidableEq CoreTerm.FetchOp
+CoreTerm.instDecidableEqTrusted : DecidableEq CoreTerm.Trusted
 Promises.Knobs : Type
 Promises.TVal : Type
 Promises.TVal.rts : Promises.TVal → WeakMem.Ts
 Promises.TVal.val : Promises.TVal → WeakMem.Val
 Promises.TVal.view : Promises.TVal → WeakMem.Ts
+Promises.Thread : Type
+Promises.Thread.promises : Promises.Thread → List WeakMem.Ts
+Promises.Thread.vs : Promises.Thread → WeakMem.VState
+Promises.stepStore : Promises.Knobs →
+  WeakMem.Arch →
+    WeakMem.Memory →
+      Promises.Thread →
+        WeakMem.Address → WeakMem.Expr → List WeakMem.Reg → Bool → List (WeakMem.Memory × Promises.Thread)
 TermLive.instInhabitedCfg_termLive : Inhabited TermRun.Cfg
   := { default := { mem := #[], ths := #[] } }
 TermLiveCert.Cert : Type
@@ -165,7 +185,7 @@ TermLiveCert.Cert.nodeOK : CoreTerm.Prog → Promises.Knobs → WeakMem.Arch →
   have c := ct.nd v;
   (TermLiveCert.pfB c && decide (ct.rk v < ct.just.size) &&
         (List.range c.ths.size).all fun i =>
-          decide ((TermLiveCert.movesPF p k arch V c i).length = (ct.tg v i).length) &&
+          TermLiveCert.havocVOK V c i && decide ((TermLiveCert.movesPF p k arch V c i).length = (ct.tg v i).length) &&
             (TermLiveCert.Cert.mt p k arch V ct v i).all fun x =>
               match x with
               | (e, w) =>
@@ -211,20 +231,34 @@ TermLiveCert.Just : Type
   | TermLiveCert.Just.unfair : Nat → TermLiveCert.Just
 TermLiveCert.Just.noSpin : TermLiveCert.Just
 TermLiveCert.Just.unfair : Nat → TermLiveCert.Just
-TermLiveCert.PromiseFreeRun : {p : CoreTerm.Prog} →
-  {k : Promises.Knobs} → {arch : WeakMem.Arch} → TermLiveMach.LRun (TermLiveL3.machineE p k arch).L → Prop
+TermLiveCert.PromiseFreeRunH : {p : CoreTerm.Prog} →
+  {k : Promises.Knobs} → {arch : WeakMem.Arch} → TermLiveMach.LRun (TermLiveCert.machineH p k arch).L → Prop
   := fun {p} {k} {arch} r => ∀ (n i : Nat), r.lbl n ≠ some (i, TermLiveL3.Lbl.prom)
 TermLiveCert.ScriptedRun : {p : CoreTerm.Prog} →
-  {k : Promises.Knobs} → {arch : WeakMem.Arch} → List Nat → TermLiveMach.LRun (TermLiveL3.machineE p k arch).L → Prop
+  {k : Promises.Knobs} → {arch : WeakMem.Arch} → List Nat → TermLiveMach.LRun (TermLiveCert.machineH p k arch).L → Prop
   := fun {p} {k} {arch} V r =>
-  ∀ (n i : Nat) (th : TermRun.TTh) (x : String) (w : CoreLang.Wd) (a : CoreTerm.At) (e : CoreTerm.Expr),
-    r.lbl n = some (i, TermLiveL3.Lbl.thr) →
-      (r.cfg n).ths[i]? = some th →
-        th.term = CoreTerm.Expr.let_ x (CoreTerm.Op.ext (CoreTerm.ExtName.devChoice w) a) e →
-          ∃ v,
-            v ∈ V ∧
-              ((r.cfg (n + 1)).ths[i]?.bind fun x => List.head? x.env) =
-                some (x, (CoreTerm.ExtName.devChoice w).sig.snd, [TermRun.cst (WeakMem.Val.num v)])
+  (∀ (n i : Nat) (th : TermRun.TTh) (x : String) (w : CoreLang.Wd) (a : CoreTerm.At) (e : CoreTerm.Expr),
+      r.lbl n = some (i, TermLiveL3.Lbl.thr) →
+        (r.cfg n).ths[i]? = some th →
+          th.term = CoreTerm.Expr.let_ x (CoreTerm.Op.ext (CoreTerm.ExtName.devChoice w) a) e →
+            ∃ v,
+              v ∈ V ∧
+                ((r.cfg (n + 1)).ths[i]?.bind fun x => List.head? x.env) =
+                  some (x, (CoreTerm.ExtName.devChoice w).sig.snd, [TermRun.cst (WeakMem.Val.num v)])) ∧
+    (∀ (n i : Nat) (th : TermRun.TTh) (x : String) (d : CoreLang.Idx) (τ : CoreLang.Ty) (kq : Option CoreLang.Idx)
+        (a : CoreTerm.At) (e : CoreTerm.Expr),
+        r.lbl n = some (i, TermLiveL3.Lbl.thr) →
+          (r.cfg n).ths[i]? = some th →
+            th.term = CoreTerm.Expr.let_ x (CoreTerm.Op.ext (CoreTerm.ExtName.devMap d τ kq) a) e →
+              ∃ v,
+                (v = 0 ∨ v ∈ V ∧ v < 2 ^ 64) ∧
+                  ((r.cfg (n + 1)).ths[i]?.bind fun x => List.head? x.env) =
+                    some (x, (CoreTerm.ExtName.devMap d τ kq).sig.snd, [TermRun.cst (WeakMem.Val.num v)])) ∧
+      ∀ (n i : Nat),
+        r.lbl n = some (i, TermLiveL3.Lbl.thr) →
+          TermRun.HavocStep k arch (r.cfg n) i (r.cfg (n + 1)) →
+            TermLiveL3.mstepE p k arch (r.cfg n) (i, TermLiveL3.Lbl.thr) (r.cfg (n + 1)) ∨
+              r.cfg (n + 1) ∈ TermLiveCert.havocSuccs k arch V (r.cfg n) i
 TermLiveCert.canon : TermRun.Cfg → TermRun.Cfg
   := fun c =>
   { mem := c.mem, pairs := c.pairs,
@@ -240,7 +274,7 @@ TermLiveCert.canon : TermRun.Cfg → TermRun.Cfg
             promises := th.promises, nalloc := th.nalloc, undefs := th.undefs, tidLbl := th.tidLbl, permit := th.permit,
             tys := th.tys })
         c.ths,
-    lbase := c.lbase, boxFence := c.boxFence, cap := c.cap, trace := c.trace }
+    lbase := c.lbase, devLo := c.devLo, nDev := c.nDev, boxFence := c.boxFence, trace := c.trace }
 TermLiveCert.check : CoreTerm.Prog → Promises.Knobs → WeakMem.Arch → List Nat → List Nat → TermLiveCert.Cert → TermRun.Cfg → Bool
   := fun p k arch X V ct c0 =>
   decide (0 < ct.nodes.size) && decide (ct.succ.size = ct.nodes.size) && decide (ct.rank.size = ct.nodes.size) &&
@@ -248,13 +282,137 @@ TermLiveCert.check : CoreTerm.Prog → Promises.Knobs → WeakMem.Arch → List 
     (List.range ct.nodes.size).all (TermLiveCert.Cert.nodeOK p k arch X V ct)
 TermLiveCert.envsPF : CoreTerm.Prog → Promises.Knobs → WeakMem.Arch → TermRun.Cfg → List TermRun.Cfg
   := fun p k arch c => List.flatMap (TermLiveCert.wakesPF p k arch c) (List.range c.ths.size)
+TermLiveCert.havocSuccs : Promises.Knobs → WeakMem.Arch → List Nat → TermRun.Cfg → Nat → List TermRun.Cfg
+  := fun k arch V c i =>
+  match c.ths[i]? with
+  | none => []
+  | some th =>
+    match th.term with
+    | CoreTerm.Expr.let_ x (CoreTerm.Op.load acq a) e =>
+      match TermRun.evalAt th.env a with
+      | some (t, [pw]) =>
+        match TermRun.addrOf pw, CoreTerm.cellOf t with
+        | some val, some (CoreLang.Mode.dev, u) =>
+          if u.devMemCellOK = true then
+            List.map
+              (fun ws =>
+                { mem := c.mem, pairs := c.pairs,
+                  ths :=
+                    c.ths.set! i
+                      { term := e, env := (x, u, ws) :: th.env, σs := th.σs, stack := th.stack, vs := th.vs,
+                        promises := th.promises, nalloc := th.nalloc, undefs := th.undefs, tidLbl := th.tidLbl,
+                        permit := th.permit, tys := th.tys },
+                  lbase := c.lbase, devLo := c.devLo, nDev := c.nDev, boxFence := c.boxFence, trace := c.trace })
+              (TermLiveCert.havocVals V u)
+          else []
+        | x, x_1 => []
+      | x => []
+    | CoreTerm.Expr.cas acq rel w ea v tv ok fail =>
+      match TermRun.evalAt th.env w, TermRun.evalAt th.env ea, TermRun.evalAt th.env v with
+      | some (t, [pw]), some (fst, [ew]), some (fst_1, [nw]) =>
+        match TermRun.addrOf pw, CoreTerm.cellOf t with
+        | some b, some (CoreLang.Mode.dev, CoreLang.Ty.fix sg wd) =>
+          if wd.wide32 = true then
+            List.flatMap
+                (fun x =>
+                  List.map
+                    (fun mt =>
+                      { mem := mt.fst, pairs := c.pairs,
+                        ths :=
+                          c.ths.set! i
+                            { term := ok, env := (tv, CoreLang.Ty.unit, []) :: th.env, σs := th.σs, stack := th.stack,
+                              vs := mt.snd.vs, promises := mt.snd.promises, nalloc := th.nalloc, undefs := th.undefs,
+                              tidLbl := th.tidLbl, permit := th.permit, tys := th.tys },
+                        lbase := c.lbase, devLo := c.devLo, nDev := c.nDev, boxFence := c.boxFence, trace := c.trace })
+                    (Promises.stepStore k arch c.mem (TermRun.mth (TermRun.stOf c.mem c.pairs th) pw nw nw) b
+                      (TermRun.dataE 1 nw) [0] rel))
+                (List.filter (fun n => decide (n < TermRun.pw2 wd) && decide (ew.val = WeakMem.Val.num n)) V) ++
+              if (V.any fun n => decide (n < TermRun.pw2 wd) && decide (ew.val ≠ WeakMem.Val.num n)) = true then
+                [{ mem := c.mem, pairs := c.pairs,
+                    ths :=
+                      c.ths.set! i
+                        { term := fail, env := th.env, σs := th.σs, stack := th.stack, vs := th.vs,
+                          promises := th.promises, nalloc := th.nalloc, undefs := th.undefs, tidLbl := th.tidLbl,
+                          permit := th.permit, tys := th.tys },
+                    lbase := c.lbase, devLo := c.devLo, nDev := c.nDev, boxFence := c.boxFence, trace := c.trace }]
+              else []
+          else []
+        | x, x_1 => []
+      | x, x_1, x_2 => []
+    | CoreTerm.Expr.let_ x (CoreTerm.Op.fetch o acq rel a v) e =>
+      match TermRun.evalAt th.env a, TermRun.evalAt th.env v with
+      | some (t, [pw]), some (fst, [nw]) =>
+        match TermRun.addrOf pw, CoreTerm.cellOf t with
+        | some b, some (CoreLang.Mode.dev, CoreLang.Ty.fix sg wd) =>
+          if wd.wide32 = true then
+            List.flatMap
+              (fun n =>
+                List.map
+                  (fun mt =>
+                    { mem := mt.fst, pairs := c.pairs,
+                      ths :=
+                        c.ths.set! i
+                          { term := e,
+                            env :=
+                              (x, TermRun.fetchRtTy t, [{ val := WeakMem.Val.num n, view := 0, rts := 0 }]) :: th.env,
+                            σs := th.σs, stack := th.stack, vs := mt.snd.vs, promises := mt.snd.promises,
+                            nalloc := th.nalloc, undefs := th.undefs, tidLbl := th.tidLbl, permit := th.permit,
+                            tys := th.tys },
+                      lbase := c.lbase, devLo := c.devLo, nDev := c.nDev, boxFence := c.boxFence, trace := c.trace })
+                  (Promises.stepStore k arch c.mem (TermRun.mth (TermRun.stOf c.mem c.pairs th) pw nw nw) b
+                    (WeakMem.Expr.const (o.kind.apply (WeakMem.Val.num n) nw.val)) [0] rel))
+              (List.filter (fun x => decide (x < TermRun.pw2 wd)) V)
+          else []
+        | x, x_1 => []
+      | x, x_1 => []
+    | x => []
+TermLiveCert.havocVOK : List Nat → TermRun.Cfg → Nat → Bool
+  := fun V c i =>
+  match c.ths[i]? with
+  | none => true
+  | some th =>
+    match th.term with
+    | CoreTerm.Expr.let_ x (CoreTerm.Op.load acq a) e =>
+      match TermRun.evalAt th.env a with
+      | some (t, [pw]) =>
+        match TermRun.addrOf pw, CoreTerm.cellOf t with
+        | some val, some (CoreLang.Mode.dev, u) => !u.devMemCellOK || !(TermLiveCert.havocVals V u).isEmpty
+        | x, x_1 => true
+      | x => true
+    | CoreTerm.Expr.cas acq rel w e v t ok fail =>
+      match TermRun.evalAt th.env w with
+      | some (t, [pw]) =>
+        match TermRun.addrOf pw, CoreTerm.cellOf t with
+        | some val, some (CoreLang.Mode.dev, CoreLang.Ty.fix sg wd) =>
+          !wd.wide32 || V.any fun x => decide (x < TermRun.pw2 wd)
+        | x, x_1 => true
+      | x => true
+    | CoreTerm.Expr.let_ x (CoreTerm.Op.fetch o acq rel a v) e =>
+      match TermRun.evalAt th.env a with
+      | some (t, [pw]) =>
+        match TermRun.addrOf pw, CoreTerm.cellOf t with
+        | some val, some (CoreLang.Mode.dev, CoreLang.Ty.fix sg wd) =>
+          !wd.wide32 || V.any fun x => decide (x < TermRun.pw2 wd)
+        | x, x_1 => true
+      | x => true
+    | x => true
+TermLiveCert.havocVals : List Nat → CoreLang.Ty → List (List TermRun.Word)
+  eq_def ∀ (V : List Nat) (x : CoreLang.Ty),
+  TermLiveCert.havocVals V x =
+    match x with
+    | CoreLang.Ty.fix sg w =>
+      List.map (fun n => [{ val := WeakMem.Val.num n, view := 0, rts := 0 }])
+        (List.filter (fun x => decide (x < TermRun.pw2 w)) V)
+    | a.prod b =>
+      List.flatMap (fun ws1 => List.map (fun x => ws1 ++ x) (TermLiveCert.havocVals V b)) (TermLiveCert.havocVals V a)
+    | x => []
 TermLiveCert.instDecidableEqCfgKey_termLiveCert : DecidableEq TermRun.CfgKey
   := TermLiveCert.instDecidableEqCfgKey_termLiveCert.decEq
 TermLiveCert.instDecidableEqCfgKey_termLiveCert.decEq : (x x_1 : TermRun.CfgKey) → Decidable (x = x_1)
   := fun x x_1 =>
   match x, x_1 with
-  | { mem := a, pairs := a_1, ths := a_2, trace := a_3, lbase := a_4, boxFence := a_5, cap := a_6 },
-    { mem := b, pairs := b_1, ths := b_2, trace := b_3, lbase := b_4, boxFence := b_5, cap := b_6 } =>
+  | { mem := a, pairs := a_1, ths := a_2, trace := a_3, lbase := a_4, boxFence := a_5, devLo := a_6, nDev := a_7 },
+    { mem := b, pairs := b_1, ths := b_2, trace := b_3, lbase := b_4, boxFence := b_5, devLo := b_6, nDev := b_7 } =>
     if h : a = b then
       h ▸
         if h : a_1 = b_1 then
@@ -264,7 +422,10 @@ TermLiveCert.instDecidableEqCfgKey_termLiveCert.decEq : (x x_1 : TermRun.CfgKey)
                 if h : a_3 = b_3 then
                   h ▸
                     if h : a_4 = b_4 then
-                      h ▸ if h : a_5 = b_5 then h ▸ if h : a_6 = b_6 then h ▸ isTrue ⋯ else isFalse ⋯ else isFalse ⋯
+                      h ▸
+                        if h : a_5 = b_5 then
+                          h ▸ if h : a_6 = b_6 then h ▸ if h : a_7 = b_7 then h ▸ isTrue ⋯ else isFalse ⋯ else isFalse ⋯
+                        else isFalse ⋯
                     else isFalse ⋯
                 else isFalse ⋯
             else isFalse ⋯
@@ -448,6 +609,27 @@ TermLiveCert.instDecidableEqExpr_termLiveCert.decEq : (x x_1 : CoreTerm.Expr) �
                       h ▸
                         have inst := TermLiveCert.instDecidableEqExpr_termLiveCert.decEq a_3 a_3;
                         isTrue ⋯
+                    else isFalse ⋯
+                else isFalse ⋯
+            else isFalse ⋯
+        else isFalse ⋯
+      | CoreTerm.Expr.iflt a a_1 a_2 a_3 a_4, CoreTerm.Expr.iflt b b_1 b_2 b_3 b_4, ⋯ =>
+        if h : a = b then
+          h ▸
+            if h : a_1 = b_1 then
+              h ▸
+                if h : a_2 = b_2 then
+                  h ▸
+                    have inst := TermLiveCert.instDecidableEqExpr_termLiveCert.decEq a_3 b_3;
+                    if h : a_3 = b_3 then
+                      h ▸
+                        have inst := TermLiveCert.instDecidableEqExpr_termLiveCert.decEq a_3 a_3;
+                        have inst := TermLiveCert.instDecidableEqExpr_termLiveCert.decEq a_4 b_4;
+                        if h : a_4 = b_4 then
+                          h ▸
+                            have inst := TermLiveCert.instDecidableEqExpr_termLiveCert.decEq a_4 a_4;
+                            isTrue ⋯
+                        else isFalse ⋯
                     else isFalse ⋯
                 else isFalse ⋯
             else isFalse ⋯
@@ -742,20 +924,16 @@ TermLiveCert.instDecidableEqOp_termLiveCert.decEq : (x x_1 : CoreTerm.Op) → De
               else isFalse ⋯
           else isFalse ⋯
       else isFalse ⋯
-    | CoreTerm.Op.spawn a a_1 a_2 a_3, CoreTerm.Op.spawn b b_1 b_2 b_3, ⋯ =>
-      if h : a = b then
-        h ▸
-          if h : a_1 = b_1 then
-            h ▸ if h : a_2 = b_2 then h ▸ if h : a_3 = b_3 then h ▸ isTrue ⋯ else isFalse ⋯ else isFalse ⋯
-          else isFalse ⋯
-      else isFalse ⋯
-    | CoreTerm.Op.spawnI a a_1 a_2 a_3 a_4, CoreTerm.Op.spawnI b b_1 b_2 b_3 b_4, ⋯ =>
+    | CoreTerm.Op.tcall a a_1 a_2 a_3 a_4 a_5, CoreTerm.Op.tcall b b_1 b_2 b_3 b_4 b_5, ⋯ =>
       if h : a = b then
         h ▸
           if h : a_1 = b_1 then
             h ▸
               if h : a_2 = b_2 then
-                h ▸ if h : a_3 = b_3 then h ▸ if h : a_4 = b_4 then h ▸ isTrue ⋯ else isFalse ⋯ else isFalse ⋯
+                h ▸
+                  if h : a_3 = b_3 then
+                    h ▸ if h : a_4 = b_4 then h ▸ if h : a_5 = b_5 then h ▸ isTrue ⋯ else isFalse ⋯ else isFalse ⋯
+                  else isFalse ⋯
               else isFalse ⋯
           else isFalse ⋯
       else isFalse ⋯
@@ -763,6 +941,9 @@ TermLiveCert.instDecidableEqOp_termLiveCert.decEq : (x x_1 : CoreTerm.Op) → De
       if h : a = b then h ▸ if h : a_1 = b_1 then h ▸ isTrue ⋯ else isFalse ⋯ else isFalse ⋯
     | CoreTerm.Op.isTy a a_1, CoreTerm.Op.isTy b b_1, ⋯ =>
       if h : a = b then h ▸ if h : a_1 = b_1 then h ▸ isTrue ⋯ else isFalse ⋯ else isFalse ⋯
+    | CoreTerm.Op.devNew a a_1 a_2, CoreTerm.Op.devNew b b_1 b_2, ⋯ =>
+      if h : a = b then h ▸ if h : a_1 = b_1 then h ▸ if h : a_2 = b_2 then h ▸ isTrue ⋯ else isFalse ⋯ else isFalse ⋯
+      else isFalse ⋯
   | isFalse h => isFalse ⋯
 TermLiveCert.instDecidableEqTVal_termLiveCert : DecidableEq Promises.TVal
   := TermLiveCert.instDecidableEqTVal_termLiveCert.decEq
@@ -823,10 +1004,22 @@ TermLiveCert.instDecidableEqThKey_termLiveCert.decEq : (x x_1 : TermRun.ThKey) �
     else isFalse ⋯
 TermLiveCert.locs : TermRun.Cfg → List WeakMem.Address
   := fun c => (List.map (fun x => x.loc) c.mem.toList).eraseDups
+TermLiveCert.machineH : CoreTerm.Prog → Promises.Knobs → WeakMem.Arch → TermLiveMach.LSys
+  := fun p k arch =>
+  { L := Nat × TermLiveL3.Lbl, S := TermLiveCert.mstepH p k arch, actor := fun l => some l.fst,
+    thr := fun i => (i, TermLiveL3.Lbl.thr) }
 TermLiveCert.movesPF : CoreTerm.Prog → Promises.Knobs → WeakMem.Arch → List Nat → TermRun.Cfg → Nat → List TermRun.Cfg
   := fun p k arch V c i =>
   TermRun.threadSteps p k arch c i ++ TermRun.extSuccs p k arch { solo := 0, io := V } c i ++
-    TermSpawnSuccs.spawnSuccsAt p c i
+      TermSpawnSuccs.spawnSuccsAt p c i ++
+    TermLiveCert.havocSuccs k arch V c i
+TermLiveCert.mstepH : CoreTerm.Prog → Promises.Knobs → WeakMem.Arch → TermRun.Cfg → Nat × TermLiveL3.Lbl → TermRun.Cfg → Prop
+  := fun p k arch c x x_1 =>
+  match x, x_1 with
+  | (i, TermLiveL3.Lbl.thr), c' =>
+    TermLiveL3.mstepE p k arch c (i, TermLiveL3.Lbl.thr) c' ∨
+      TermRun.HavocStep k arch c i c' ∧ TermRun.Certified p k arch c' i
+  | l, c' => TermLiveL3.mstepE p k arch c l c'
 TermLiveCert.noSpawnB : CoreTerm.Prog → TermLiveCert.Cert → Bool
   := fun p ct =>
   (List.range ct.nodes.size).all fun v =>
@@ -854,16 +1047,12 @@ TermLiveL3.SpuriousWake : CoreTerm.Prog → Promises.Knobs → WeakMem.Arch → 
           TermRun.evalAt th.env a = some (rt, ws) ∧
             TermRun.Certified p k arch (TermRun.extCfg c i th x CoreTerm.ExtName.park e ws []) i ∧
               c' = TermRun.extCfg c i th x CoreTerm.ExtName.park e ws []
-TermLiveL3.machineE : CoreTerm.Prog → Promises.Knobs → WeakMem.Arch → TermLiveMach.LSys
-  := fun p k arch =>
-  { L := Nat × TermLiveL3.Lbl, S := TermLiveL3.mstepE p k arch, actor := fun l => some l.fst,
-    thr := fun i => (i, TermLiveL3.Lbl.thr) }
 TermLiveL3.mstepE : CoreTerm.Prog → Promises.Knobs → WeakMem.Arch → TermRun.Cfg → Nat × TermLiveL3.Lbl → TermRun.Cfg → Prop
   := fun p k arch c x x_1 =>
   match x, x_1 with
   | (i, TermLiveL3.Lbl.thr), c' =>
     c' ∈ TermRun.threadSteps p k arch c i ∧ TermRun.Certified p k arch c' i ∨
-      TermProgress.SpawnBy p c.cap c i c' ∨ TermProgress.ExtBy p k arch c i c'
+      TermProgress.SpawnBy p c i c' ∨ TermProgress.ExtBy p k arch c i c'
   | (i, TermLiveL3.Lbl.prom), c' =>
     ∃ a v w,
       i < c.ths.size ∧
@@ -932,31 +1121,29 @@ TermProgress.ExtBy : CoreTerm.Prog → Promises.Knobs → WeakMem.Arch → TermR
               n.Admits i ws c.trace rs ∧
                 TermRun.Certified p k arch (TermRun.extCfg c i th x n e ws rs) i ∧
                   c' = TermRun.wake (TermRun.extCfg c i th x n e ws rs) i (TermRun.relView th.vs) n ws
-TermProgress.SpawnBy : CoreTerm.Prog → Nat → TermRun.Cfg → Nat → TermRun.Cfg → Prop
-  := fun p cap c i c' =>
+TermProgress.SpawnBy : CoreTerm.Prog → TermRun.Cfg → Nat → TermRun.Cfg → Prop
+  := fun p c i c' =>
   (∃ x f a T ts e th rt ws,
       c.ths[i]? = some th ∧
-        th.term = CoreTerm.Expr.let_ x (CoreTerm.Op.spawn f a T ts) e ∧
+        th.term = CoreTerm.Expr.let_ x (CoreTerm.Op.tcall CoreTerm.Trusted.spawn f [] a T ts) e ∧
           th.promises = [] ∧
-            c.ths.size < cap ∧
-              TermRun.evalAt th.env a = some (rt, ws) ∧ c' = TermSpawnStep.spawnCfg c i th x e f ts T ws) ∨
+            TermRun.evalAt th.env a = some (rt, ws) ∧ c' = TermSpawnStep.spawnCfg c i th x e f ts T ws) ∨
     ∃ x f is a T ts e th d rt ws,
       c.ths[i]? = some th ∧
-        th.term = CoreTerm.Expr.let_ x (CoreTerm.Op.spawnI f is a T ts) e ∧
+        th.term = CoreTerm.Expr.let_ x (CoreTerm.Op.tcall CoreTerm.Trusted.spawnI f is a T ts) e ∧
           th.promises = [] ∧
-            c.ths.size < cap ∧
-              List.find? (fun x => x.name == f) p = some d ∧
-                TermRun.evalAt th.env a = some (rt, ws) ∧
-                  c' =
-                    TermSpawnStep.spawnT c i (TermSpawnStep.spawnPar c i th x e)
-                      (TermSpawnStep.spawnKidI c i th d ts ws)
+            List.find? (fun x => x.name == f) p = some d ∧
+              TermRun.evalAt th.env a = some (rt, ws) ∧
+                c' =
+                  TermSpawnStep.spawnT c i (TermSpawnStep.spawnPar c i th x e) (TermSpawnStep.spawnKidI c i th d ts ws)
 TermRun.Certified : CoreTerm.Prog → Promises.Knobs → WeakMem.Arch → TermRun.Cfg → Nat → Prop
 TermRun.Cfg : Type
 TermRun.Cfg.boxFence : TermRun.Cfg → Bool
-TermRun.Cfg.cap : TermRun.Cfg → Nat
+TermRun.Cfg.devLo : TermRun.Cfg → Nat
 TermRun.Cfg.lbase : TermRun.Cfg → Nat
 TermRun.Cfg.mem : TermRun.Cfg → WeakMem.Memory
 TermRun.Cfg.n : TermRun.Cfg → Nat
+TermRun.Cfg.nDev : TermRun.Cfg → Nat
 TermRun.Cfg.pairs : TermRun.Cfg → List WeakMem.Ts
 TermRun.Cfg.ths : TermRun.Cfg → Array TermRun.TTh
 TermRun.Cfg.trace : TermRun.Cfg → List TermRun.Event
@@ -966,6 +1153,7 @@ TermRun.Event : Type
 TermRun.ExtEnabled : CoreTerm.ExtName → TermRun.TTh → Prop
 TermRun.ExtNeedsNoProm : CoreTerm.ExtName → TermRun.TTh → Prop
 TermRun.Frame : Type
+TermRun.HavocStep : Promises.Knobs → WeakMem.Arch → TermRun.Cfg → Nat → TermRun.Cfg → Prop
 TermRun.St : Type
 TermRun.St.vs : TermRun.St → WeakMem.VState
 TermRun.TTh : Type
@@ -982,17 +1170,22 @@ TermRun.TTh.vs : TermRun.TTh → WeakMem.VState
 TermRun.TTh.σs : TermRun.TTh → List CoreLang.Ty
 TermRun.ThKey : Type
 TermRun.Word : Type
+TermRun.addrOf : TermRun.Word → Option WeakMem.Address
 TermRun.cfgKey : TermRun.Cfg → TermRun.CfgKey
 TermRun.close : List CoreLang.Ty → CoreLang.Ty → CoreLang.Ty
 TermRun.cst : WeakMem.Val → TermRun.Word
+TermRun.dataE : WeakMem.Reg → TermRun.Word → WeakMem.Expr
 TermRun.evalAt : TermRun.Env → CoreTerm.At → Option (CoreLang.Ty × List TermRun.Word)
 TermRun.extCfg : TermRun.Cfg →
   Nat → TermRun.TTh → String → CoreTerm.ExtName → CoreTerm.Expr → List TermRun.Word → List TermRun.Word → TermRun.Cfg
 TermRun.extSuccs : CoreTerm.Prog → Promises.Knobs → WeakMem.Arch → TermRun.Bounds → TermRun.Cfg → Nat → List TermRun.Cfg
 TermRun.fenceS : TermRun.St → WeakMem.Fence → TermRun.St
+TermRun.fetchRtTy : CoreLang.Ty → CoreLang.Ty
 TermRun.freshLabel : Nat → Nat → Nat → Nat → WeakMem.AllocLabel
 TermRun.instDecidableEqEvent : DecidableEq TermRun.Event
+TermRun.mth : TermRun.St → TermRun.Word → TermRun.Word → TermRun.Word → Promises.Thread
 TermRun.promise : TermRun.Cfg → Nat → WeakMem.Address → WeakMem.Val → WeakMem.Ts → TermRun.Cfg
+TermRun.pw2 : CoreLang.Wd → Nat
 TermRun.relView : WeakMem.VState → WeakMem.Ts
 TermRun.stOf : WeakMem.Memory → List WeakMem.Ts → TermRun.TTh → TermRun.St
 TermRun.threadSteps : CoreTerm.Prog → Promises.Knobs → WeakMem.Arch → TermRun.Cfg → Nat → List TermRun.Cfg
@@ -1040,8 +1233,8 @@ TermSpawnStep.spawnS : TermRun.Cfg → TermRun.TTh → TermRun.St
   := fun c th => TermRun.fenceS (TermRun.stOf c.mem c.pairs th) WeakMem.Fence.sy
 TermSpawnStep.spawnT : TermRun.Cfg → Nat → TermRun.TTh → TermRun.TTh → TermRun.Cfg
   := fun c i par kid =>
-  { mem := c.mem, pairs := c.pairs, ths := (c.ths.set! i par).push kid, lbase := c.lbase, boxFence := c.boxFence,
-    cap := c.cap, trace := c.trace }
+  { mem := c.mem, pairs := c.pairs, ths := (c.ths.set! i par).push kid, lbase := c.lbase, devLo := c.devLo,
+    nDev := c.nDev, boxFence := c.boxFence, trace := c.trace }
 TermSpawnStep.tidLabel : TermRun.Cfg → Nat → TermRun.TTh → WeakMem.AllocLabel
   := fun c i th => TermRun.freshLabel c.lbase c.n i th.nalloc
 TermSpawnSuccs.spawnSuccsAt : CoreTerm.Prog → TermRun.Cfg → Nat → List TermRun.Cfg
@@ -1049,14 +1242,14 @@ TermSpawnSuccs.spawnSuccsAt : CoreTerm.Prog → TermRun.Cfg → Nat → List Ter
   match c.ths[i]? with
   | some th =>
     match th.term with
-    | CoreTerm.Expr.let_ x (CoreTerm.Op.spawn f a T ts) e =>
-      if (th.promises.isEmpty && decide (c.ths.size < c.cap)) = true then
+    | CoreTerm.Expr.let_ x (CoreTerm.Op.tcall CoreTerm.Trusted.spawn f [] a T ts) e =>
+      if th.promises.isEmpty = true then
         match TermRun.evalAt th.env a with
         | some (fst, ws) => [TermSpawnStep.spawnCfg c i th x e f ts T ws]
         | none => []
       else []
-    | CoreTerm.Expr.let_ x (CoreTerm.Op.spawnI f is a T ts) e =>
-      if (th.promises.isEmpty && decide (c.ths.size < c.cap)) = true then
+    | CoreTerm.Expr.let_ x (CoreTerm.Op.tcall CoreTerm.Trusted.spawnI f is a T ts) e =>
+      if th.promises.isEmpty = true then
         match List.find? (fun x => x.name == f) p with
         | some d =>
           match TermRun.evalAt th.env a with
@@ -1070,11 +1263,14 @@ TermSpawnSuccs.spawnSuccsAt : CoreTerm.Prog → TermRun.Cfg → Nat → List Ter
 WeakMem.Address : Type
 WeakMem.AllocLabel : Type
 WeakMem.Arch : Type
+WeakMem.Expr.const : WeakMem.Val → WeakMem.Expr
 WeakMem.Fence.sy : WeakMem.Fence
 WeakMem.Memory : Type
 WeakMem.Msg : Type
 WeakMem.Msg.loc : WeakMem.Msg → WeakMem.Address
 WeakMem.Offset : Type
+WeakMem.Reg : Type
+WeakMem.RmwKind.apply : WeakMem.RmwKind → WeakMem.Val → WeakMem.Val → WeakMem.Val
 WeakMem.Ts : Type
 WeakMem.VState : Type
 WeakMem.VState.coh : WeakMem.VState → WeakMem.Address → WeakMem.Ts

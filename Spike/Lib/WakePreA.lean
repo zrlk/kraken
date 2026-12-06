@@ -32,6 +32,8 @@ compiler numbers local labels per program: `.L21_wc_main` in wake.w), as
 import Spike.Lib.WakePre
 import Spike.Lib.A64WakeLabels
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakePreA
 
 open Kraken Kraken.Promising Kraken.Promising.AArch64 Scc.Sem Scc.Sem.A64 Scc.Sem.Kernel
@@ -49,7 +51,7 @@ def cloneAt (pfx : String) (exe : _root_.Executable) : Int64 :=
 `p`): `let t = spawn worker p in tail waitLoop c`. -/
 def spawnTerm : CoreTerm.Expr :=
   .let_ "t"
-    (.spawn "worker" (.var "p")
+    (.tcall .spawn "worker" [] (.var "p")
       (.prod (.ptr .pub .int) .tid) [])
     (.tail "waitLoop" [] (.var "c") [])
 
@@ -58,6 +60,7 @@ theorem main_body : (wakeSrc.find? (·.name = "main")).map (·.body) =
     some (.let_ "z" (.zero .int) (.let_ "o" (.new (.var "z") (some .int)) (.let_ "c" (.publish (.var "o"))
       (.let_ "p" (.pair (.var "c") (.var "me")) spawnTerm)))) := rfl
 
+variable (lbs) in
 /-- **main's state at its `clone`** in the one-slot configuration `t`, the
 source configuration `s`, the source label placement `lbl`, `wc_main`'s
 label prefix `pfx`, the layout `Λ`, main's stack range `r0` and the child's
@@ -75,7 +78,7 @@ and
   takes 48 bytes, `wc_main` 80), `r0` of `thread_init`'s 16 KiB;
 - `X th.st`;
 - `th0` at `spawnTerm`, `c` bound to the locative of a label `l` placed at
-  `cA`, and `me` to main's `ThreadId` locative (label `mainTidLbl 2`), placed
+  `cA`, and `me` to main's `ThreadId` locative (label `mainTidLbl lbs`), placed
   at `meW`.
 
 Use the projections (`ClonePre.held`, `disj`, `frame`, `spTop`); the field
@@ -93,14 +96,14 @@ def ClonePre (pfx : String) (Λ : Scc.Sem.Layout) (r0 r1 : Range) (X : State →
     th.st.st.1.regs.SP.toNat + 128 = r0.lo + r0.size ∧ r0.size = 16384 ∧
     th0.term = spawnTerm ∧
     TermRun.evalAt th0.env (.var "c") = some (.ptr .pub .int, [TermRun.cst (.loc ⟨l, 0⟩ 0)]) ∧
-    TermRun.evalAt th0.env (.var "me") = some (.tid, [TermRun.cst (.loc ⟨mainTidLbl 2, 0⟩ 0)]) ∧
-    th0.tidLbl = some (mainTidLbl 2) ∧
-    ValRep lbl (.loc ⟨l, 0⟩ 0) cA ∧ ValRep lbl (.loc ⟨mainTidLbl 2, 0⟩ 0) meW
+    TermRun.evalAt th0.env (.var "me") = some (.tid, [TermRun.cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)]) ∧
+    th0.tidLbl = some (mainTidLbl lbs) ∧
+    ValRep lbl (.loc ⟨l, 0⟩ 0) cA ∧ ValRep lbl (.loc ⟨mainTidLbl lbs, 0⟩ 0) meW
 
 /-- **Every range held at the clone is main's**, one of them ending at the
 child's stack top. -/
 theorem ClonePre.held {pfx : String} {Λ : Scc.Sem.Layout} {r0 r1 : Range} {X : State → Prop}
-    {lbl : WeakMem.AllocLabel → Option Nat} {t : Cfg} {s : TermRun.Cfg} (h : ClonePre pfx Λ r0 r1 X lbl t s) :
+    {lbl : WeakMem.AllocLabel → Option Nat} {t : Cfg} {s : TermRun.Cfg} (h : ClonePre lbs pfx Λ r0 r1 X lbl t s) :
     (∀ h ∈ t.2.held, h.1 = 0) ∧ (0, r1) ∈ t.2.held := by
   obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, hh, -⟩ := h
   rw [hh]; simp
@@ -108,7 +111,7 @@ theorem ClonePre.held {pfx : String} {Λ : Scc.Sem.Layout} {r0 r1 : Range} {X : 
 /-- **The child's stack range is off main's** (the second take's range is
 fresh: `Kernel.fresh` asks it off every range held). -/
 theorem ClonePre.disj {pfx : String} {Λ : Scc.Sem.Layout} {r0 r1 : Range} {X : State → Prop}
-    {lbl : WeakMem.AllocLabel → Option Nat} {t : Cfg} {s : TermRun.Cfg} (h : ClonePre pfx Λ r0 r1 X lbl t s) :
+    {lbl : WeakMem.AllocLabel → Option Nat} {t : Cfg} {s : TermRun.Cfg} (h : ClonePre lbs pfx Λ r0 r1 X lbl t s) :
     r1.Disjoint r0 := by
   obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, hd, -⟩ := h
   exact hd
@@ -116,7 +119,7 @@ theorem ClonePre.disj {pfx : String} {Λ : Scc.Sem.Layout} {r0 r1 : Range} {X : 
 /-- **main's frame is in its stack range** at the clone (`wc_main`'s 80
 bytes at `sp`), so off the child's (`ClonePre.disj`). -/
 theorem ClonePre.frame {pfx : String} {Λ : Scc.Sem.Layout} {r0 r1 : Range} {X : State → Prop}
-    {lbl : WeakMem.AllocLabel → Option Nat} {t : Cfg} {s : TermRun.Cfg} (h : ClonePre pfx Λ r0 r1 X lbl t s) :
+    {lbl : WeakMem.AllocLabel → Option Nat} {t : Cfg} {s : TermRun.Cfg} (h : ClonePre lbs pfx Λ r0 r1 X lbl t s) :
     ∃ th, t.1.threads = #[th] ∧ r0.lo ≤ th.st.st.1.regs.SP.toNat ∧
       th.st.st.1.regs.SP.toNat + 80 ≤ r0.lo + r0.size := by
   obtain ⟨th, -, -, -, -, -, ht, -, -, -, -, -, -, -, -, -, -, -, -, -, -, h1, h2, -⟩ := h
@@ -125,7 +128,7 @@ theorem ClonePre.frame {pfx : String} {Λ : Scc.Sem.Layout} {r0 r1 : Range} {X :
 /-- **main's `sp` at the clone is 128 bytes below its stack top**
 (`scc_rt_main`'s 48 and `wc_main`'s 80), the stack range of 16 KiB. -/
 theorem ClonePre.spTop {pfx : String} {Λ : Scc.Sem.Layout} {r0 r1 : Range} {X : State → Prop}
-    {lbl : WeakMem.AllocLabel → Option Nat} {t : Cfg} {s : TermRun.Cfg} (h : ClonePre pfx Λ r0 r1 X lbl t s) :
+    {lbl : WeakMem.AllocLabel → Option Nat} {t : Cfg} {s : TermRun.Cfg} (h : ClonePre lbs pfx Λ r0 r1 X lbl t s) :
     ∃ th, t.1.threads = #[th] ∧ th.st.st.1.regs.SP.toNat + 128 = r0.lo + r0.size ∧ r0.size = 16384 := by
   obtain ⟨th, -, -, -, -, -, ht, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, h1, h2, -⟩ := h
   exact ⟨th, ht, h1, h2⟩

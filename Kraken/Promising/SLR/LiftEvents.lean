@@ -34,13 +34,13 @@ unchanged) or is appended at `|M| + 1`; the promise set loses `tw`; for an
 exclusive write paired with a read at `tr` (`trOpt = some tr`), `tr < tw` and
 the `atomic` check holds. -/
 structure WriteEv (tid : Nat) (cx cx' : Ctx) (l : Loc) (v : Val) (trOpt : Option Time) (tw : Time) : Prop where
-  cases : (cx'.mem = cx.mem ∧ tw ∈ cx.prom ∧ cx.mem.get? tw = some ⟨l, v, tid⟩) ∨
-    (cx'.mem = (cx.mem.append ⟨l, v, tid⟩).1 ∧ tw = cx.mem.last + 1)
+  cases : (cx'.mem = cx.mem ∧ tw ∈ cx.prom ∧ cx.mem.get? tw = some ⟨l, v, tid, none⟩) ∨
+    (cx'.mem = (cx.mem.append ⟨l, v, tid, none⟩).1 ∧ tw = cx.mem.last + 1)
   prom : cx'.prom = cx.prom.erase tw
   tr : ∀ tr, trOpt = some tr → tr < tw ∧ cx.mem.atomic l tid tr tw = true
 
-private theorem msg_eq {w : Msg} {l : Loc} {v : Val} {tid : Nat} (h1 : w.loc = l) (h2 : w.val = v) (h3 : w.tid = tid) :
-    w = ⟨l, v, tid⟩ := by
+private theorem msg_eq {w : Msg} {l : Loc} {v : Val} {tid : Nat} (h1 : w.loc = l) (h2 : w.val = v) (h3 : w.tid = tid)
+    (h4 : w.dev = none) : w = ⟨l, v, tid, none⟩ := by
   cases w; simp_all
 
 /-- Every `writeSuccs` successor is a `WriteEv`. -/
@@ -55,9 +55,9 @@ theorem writeSuccs_writeEv {xr : View} (A : Arch) (tid : Nat) (iv : InstrViews) 
       obtain ⟨hcond, hc⟩ := Option.ite_none_right_eq_some.mp hc
       simp only [Option.some.injEq] at hc
       subst hc
-      simp only [Bool.and_eq_true, beq_iff_eq] at hcond
-      obtain ⟨⟨⟨hl, hv⟩, htid⟩, hok⟩ := hcond
-      refine ⟨t, ⟨.inl ⟨rfl, htp, hw.trans (congrArg some (msg_eq hl hv htid))⟩, rfl, fun tr htr => ?_⟩⟩
+      simp only [Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at hcond
+      obtain ⟨⟨⟨⟨hl, hv⟩, htid⟩, hdv⟩, hok⟩ := hcond
+      refine ⟨t, ⟨.inl ⟨rfl, htp, hw.trans (congrArg some (msg_eq hl hv htid hdv))⟩, rfl, fun tr htr => ?_⟩⟩
       subst htr
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hok
       exact hok.2
@@ -169,8 +169,8 @@ event is `r'` with `r' • ss = r` plus `(new, tw)` in `x`'s write set
 valid after the event (`Erase.hval_store` when the storing thread is
 exempt). Then erasure holds after the event, with the new slots in `u`
 (`storeGhost`). No message is claimed. -/
-theorem Erase.store (E : Erase rF g T c) (ht : c.threads[tid]? = some t)
-    (hw : WriteAt c tid t t' mem' tw ⟨x, new, tid⟩) (hpend : tw ∉ g.pend) (hpos : 0 < ((rF tid).wr x).q)
+theorem Erase.store {d : Option DevTag} (E : Erase rF g T c) (ht : c.threads[tid]? = some t)
+    (hw : WriteAt c tid t t' mem' tw ⟨x, new, tid, d⟩) (hpend : tw ∉ g.pend) (hpos : 0 < ((rF tid).wr x).q)
     (hrel : rel = true → SlotsFor g (total rF g c).acq x tw new mem' ss ∧ ¬ g.Claimed (x, tw))
     (hrlx : rel = false → ss = [] ∧ Pred.Pure (g.rel x) new)
     {r' : Res} (hres : r'.op (Res.prod (ss.map (·.res))) = (rF tid).addW x (new, tw))
@@ -379,7 +379,7 @@ theorem mayWrite_store {r : Res} {y : Loc} (h : mayWrite r g y) : mayWrite r (st
 (`NPSafe`'s weak erasure, `T = (· = tid)`): the other threads' promises are
 as before, and their `mayWrite` survives. -/
 theorem Erase.hval_store (E : Erase rF g T c) (ht : c.threads[tid]? = some t)
-    (hw : WriteAt c tid t t' mem' tw ⟨x, new, tid⟩) (hT : T tid) (r' : Res) :
+    (hw : WriteAt c tid t t' mem' tw ⟨x, new, tid, none⟩) (hT : T tid) (r' : Res) :
     ∀ i t₁, (c.withThread tid t' mem').threads[i]? = some t₁ → ¬ T i → ∀ ts ∈ t₁.prom,
       ts ∉ g.pend → ∀ w, mem'.get? ts = some w → mayWrite (setRes rF tid r' i) (storeGhost g x tw rel ss) w.loc := by
   intro i t₁ hi hTi ts hts hp w hw'
@@ -414,7 +414,7 @@ theorem total_withThread (rF : Nat → Res) (g : Ghost) (c : Config I) (tid : Na
 theorem WriteEv.writeAt {l : Loc} {v : Val} {trOpt : Option Time} {tw : Time} (h : WriteEv tid cx cx' l v trOpt tw)
     (hi : cx.Inv tid) :
     WriteAt (c.withThread tid { t with prom := cx.prom } cx.mem) tid { t with prom := cx.prom }
-      { t with prom := cx'.prom } cx'.mem tw ⟨l, v, tid⟩ where
+      { t with prom := cx'.prom } cx'.mem tw ⟨l, v, tid, none⟩ where
   sub p hp := by rw [h.prom] at hp; exact List.mem_of_mem_erase hp
   gone := by
     show tw ∉ cx'.prom

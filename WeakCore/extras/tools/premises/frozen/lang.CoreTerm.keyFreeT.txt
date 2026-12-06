@@ -1,0 +1,5 @@
+CoreLang.Kind : Type
+CoreLang.Ty : Type
+CoreTerm.keyFreeT : CoreLang.Ty → Bool
+  := fun T => CoreTerm.keyFreeTE [] T
+CoreTerm.keyFreeTE : CoreLang.KEnv → CoreLang.Ty → Bool

@@ -1,5 +1,5 @@
 /-
-**main's read of the flag `c` under the two-thread relation** (main's half; `s1_threads.md` §2.2 option B). ISA-generic.
+**main's read of the flag `c` under the two-thread relation** (main's half). ISA-generic.
 
 main's `waitLoop` reads `c` with an acquire load. Under the relation the
 target read returns one of two values:

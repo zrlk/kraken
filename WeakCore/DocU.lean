@@ -31,6 +31,7 @@ def headAts : Expr → List At
   | .split a .. | .unpack a .. | .unpackT a .. | .region a .. | .openPub a .. | .case a .. | .ifnull a ..
   | .parity a .. | .ret a | .tail _ _ a _ => [a]
   | .ifeq a b .. => [a, b]
+  | .iflt a b .. => [a, b]
   | .cas _ _ w e v .. => [w, e, v]
   | .casp _ _ w e0 e1 v0 v1 .. => [w, e0, e1, v0, v1]
 
@@ -135,7 +136,12 @@ partial def dispSourceU (st : Doc.Style) (env : Env) (src : String) : Doc.Out :=
       (perBlock.find? (·.1.name == blk)).bind fun (_, tvt, ns) =>
         (ns.find? (·.1 == path)).map fun n => (n.2.1, tvt)
     let ents : Array Ent := (perBlock.flatMap fun (d, tvt, ns) => ns.filterMap fun (path, cx, e) =>
-      (spanAt sp d.name path).map fun s => { sp := s, cx, tvt, node := e, left := uses e }).toArray
+      (spanAt sp d.name path).map fun s =>
+        -- a node a desugaring made has no source text of its own to line up with
+        { sp := s, cx, tvt, node := e, left := if r.gen.contains (d.name, path) then [] else uses e }).toArray
+    -- the core name of the source word `wd` at `ln:col` (a renamed binder or use), else `wd`
+    let coreAt (ln col : Nat) (wd : String) : String :=
+      ((r.renAt.toList.find? fun e => e.tok && e.line == ln && e.col == col && e.src == wd).map (·.core)).getD wd
     let tipFor (st' : Doc.Style) (cx : Option Cx) (tvt : List String) (x : String) : String × Bool :=
       match tipText st' tenv cx tvt x with
       | some t => (t, true)
@@ -158,18 +164,22 @@ partial def dispSourceU (st : Doc.Style) (env : Env) (src : String) : Doc.Out :=
           let wd := String.ofList (cs.takeWhile Syntax.isIdChar)
           let n := wd.length
           let bnd := r.binds.toList.find? fun b => b.line == ln && b.col == col && b.name == wd
+          let wc := coreAt ln col wd
+          -- whole-word replacement: only the identifier `wc` itself becomes `wd`
+          let shown (t : String) : String :=
+            if wc == wd then t else mapBack #[{ line := ln, col := col, src := wd, core := wc }] t
           let (tip, ok, w) : Option String × Bool × W := match bnd with
             | some b => match ctxAt b.block b.ctx with
-              | some (cx, tvt) => let (t, ok) := tipFor st cx tvt wd; (some t, ok, w)
+              | some (cx, tvt) => let (t, ok) := tipFor st cx tvt wc; (some (shown t), ok, w)
               | none => (some (wd ++ " : not in the checker's context here"), !st.strict, w)
             | none =>
-              let cands := (w.ents.toList.zipIdx.filter fun (en, _) => inSpan en.sp ln col && en.left.contains wd)
+              let cands := (w.ents.toList.zipIdx.filter fun (en, _) => inSpan en.sp ln col && en.left.contains wc)
               match cands.foldl (fun best (en, i) => match best with
                   | none => some (en, i)
                   | some (b, j) => if en.size < b.size then some (en, i) else some (b, j)) none with
               | some (en, i) =>
-                  let (t, ok) := tipFor st en.cx en.tvt wd
-                  (some t, ok, { w with ents := w.ents.set! i { en with left := eraseOne wd en.left } })
+                  let (t, ok) := tipFor st en.cx en.tvt wc
+                  (some (shown t), ok, { w with ents := w.ents.set! i { en with left := eraseOne wc en.left } })
               | none => (none, true, w)
           let all := (tip.toList ++ nestTxt)
           let piece := if all.isEmpty then Doc.alltt wd

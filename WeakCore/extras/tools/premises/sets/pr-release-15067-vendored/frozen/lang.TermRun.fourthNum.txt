@@ -1,0 +1,7 @@
+TermRun.Word : Type
+TermRun.fourthNum : List TermRun.Word → Nat
+  := fun x =>
+  match x with
+  | [head, head_1, head_2, v] => TermRun.wordNum v
+  | x => 0
+TermRun.wordNum : TermRun.Word → Nat

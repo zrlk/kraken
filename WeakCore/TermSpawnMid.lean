@@ -73,7 +73,7 @@ theorem cut_EgK_ne (Eg : GEnv) (c : Cfg) {j : Nat} (h : j ≠ c.ths.size) (S : A
 theorem InclS_cut_EgK (Eg : GEnv) (c : Cfg) (i j : Nat) (S S' : AllocLabel → Prop) :
     InclS (Cut Eg i S) (Cut (EgK Eg c) j S') :=
   ⟨rfl, fun _ _ f hc hf => cutSto_shared (Eg := EgK Eg c) (cutSto_sub hc) ⟨f, hf⟩, fun _ => Nat.le_refl _,
-    fun _ _ h => h, fun _ _ h => h, fun _ => Nat.le_refl _⟩
+    fun _ _ h => h, fun _ _ h => h, fun _ => Nat.le_refl _, DevSub.refl _⟩
 
 /-! ## Promises of the spawned configuration -/
 
@@ -176,7 +176,7 @@ theorem arg_move {Eg Eg2 : GEnv} {S S2 : AllocLabel → Prop} {i j : Nat} {V : T
       (fun _ _ h => h) (fun _ => Nat.le_refl _) (fun _ _ h => h) (fun l hl => Or.inr (hS l hl))
       (fun _ _ h => h) (LocAbove_bumpS V res) h1 (fun _ => Nat.le_refl _)
   exact VR_transferS R0 (Cut Eg i (fun _ => False)) (Cut Eg2 j S2) _ _ _ hn (fun _ _ _ h => h) (fun _ _ _ h => h)
-    rfl hI.prog hI.sto hI.ini hI.rini hI.pfr (fun _ h => (h : False).elim) hI.box h2
+    rfl hI.prog hI.sto hI.ini hI.rini hI.pfr (fun _ h => (h : False).elim) hI.box hI.devOf h2
 
 /-- `finv_entry` with the runtime type `rt` of the argument apart from its static type `t`. -/
 theorem finv_entryR {Eg : GEnv} {i : Nat} {S : AllocLabel → Prop} {th : TTh} {t rt r : Ty} {ws : List Word}
@@ -216,7 +216,8 @@ theorem entryR_ofR {p : Prog} {Eg : GEnv} {i : Nat} {S : AllocLabel → Prop} {t
     (hchk : check p { vars := [("a", t, true)], ret := r } (.tail f [] (.var "a") ts) = .ok ())
     (htv : TvOK { vars := [("a", t, true)], ret := r })
     (hv : VRR (fun _ => 0) (Cut Eg i S) t (shp rt) ws .zero) (hlay : Lay [] t rt ws)
-    (hts : ts.all TermScope.argOK = true) (hwt : TermScope.wrapOK t = true) :
+    (hts : ts.all TermScope.argOK = true) (hwt : TermScope.wrapOK t = true)
+    (hDF : DevFree (Cut Eg i S)) :
     ThInvRE p (Cut Eg i S) th Tot ∧ ThInvE p (Cut Eg i S) th := by
   have hfind : ∀ x e, ([("a", t, true)] : List (String × Ty × Bool)).find? (·.1 == x) = some e →
       x = "a" ∧ e = ("a", t, true) := by
@@ -225,7 +226,7 @@ theorem entryR_ofR {p : Prog} {Eg : GEnv} {i : Nat} {S : AllocLabel → Prop} {t
     · subst hx; simp at h; exact ⟨rfl, h.symm⟩
     · have : ("a" == x) = false := by simpa using hx
       simp [List.find?, this] at h
-  have hE : EnvOK p (Cut Eg i S) := ⟨hp, Coh_CE (Cut Eg i S), CohR_CE (Cut Eg i S)⟩
+  have hE : EnvOK p (Cut Eg i S) := ⟨hp, Coh_CE (Cut Eg i S), CohR_CE (Cut Eg i S), hDF⟩
   have hT : TypedK p (Cut Eg i S) { vars := [("a", t, true)], ret := r } th.term := by
     rw [hterm]
     exact ⟨check_sound p _ _ hchk, TermInit.checkW_tail_of hchk hts,
@@ -256,13 +257,14 @@ theorem kid_tyM {p : Prog} {Eg : GEnv} {c : Cfg} {i : Nat} {S : AllocLabel → P
     (hchk : check p { vars := [("a", t, true)], ret := r } (.tail f [] (.var "a") ts) = .ok ())
     (htv : TvOK { vars := [("a", t, true)], ret := r })
     (hv : VR (fun _ => 0) (Cut Eg i S) t (shp rt) ws) (hlay : Lay [] t rt ws)
-    (hS : SeenLE (Cut Eg i S) par.vs.vRelSt) :
+    (hS : SeenLE (Cut Eg i S) par.vs.vRelSt)
+    (hDF : DevFree (Cut (EgK Eg c) c.ths.size (fun _ => False))) :
     ThInvRE p (Cut (EgK Eg c) c.ths.size (fun _ => False)) kid .zero ∧
       ThInvE p (Cut (EgK Eg c) c.ths.size (fun _ => False)) kid := by
   have hn : noOR t = true := noOR_of_aff _ [] ha (TermScope.rgnFree_of_drf _ hd)
   have hv' := arg_move (InclS_cut_EgK Eg c i c.ths.size (fun _ => False) (fun _ => False)) hS hn hv
   exact entryR_ofR .zero hp hK.term hK.env hK.σs hK.stack hchk htv (VR_VRR_copy_closed htb ha hv')
-    (Lay_bumpS _ hlay) hts hwt
+    (Lay_bumpS _ hlay) hts hwt hDF
 
 /-! ## The parent and the other threads -/
 
@@ -284,7 +286,7 @@ theorem stOf_par {mem : Memory} {pairs : List Ts} {th par : TTh} (hnp : th.promi
   rw [h1, h2, h3, h4, hnp]
 
 /-- **The parent's `ThSys`** after the spawn, given its post-step typing (`hParTy`), at any striping `g`
-of the parent (no comparison of `gOf` before/after: on M0 both are `gOf c i`). -/
+of the parent (no comparison of `gOf` before/after: at the constant stride both are `gOf c i`). -/
 theorem thSys_parM {p : Prog} {g : G} {c : Cfg} {Eg : GEnv} {i : Nat}
     {th par kid : TTh} {T H HS : Res} {cr db : Ts → Res}
     (hT : ThSys p g c.mem c.pairs th Eg T H HS cr db) (hi : g.i ≠ c.ths.size)

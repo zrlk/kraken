@@ -1,0 +1,6 @@
+CoreLang.Idx : Type
+CoreLang.Idx.closed : CoreLang.Idx → Option Nat
+CoreLang.Ty : Type
+CoreLang.Ty.width : CoreLang.Ty → Option CoreLang.Idx
+CoreTerm.Ty.wordsClosed : CoreLang.Ty → Option Nat
+  := fun t => t.width.bind CoreLang.Idx.closed

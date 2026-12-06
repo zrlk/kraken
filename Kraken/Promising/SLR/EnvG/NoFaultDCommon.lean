@@ -58,6 +58,8 @@ def RootInS (S : SharedEnv.Layout) {σ : Type} : EvTree σ → Prop
   | .load _ _ l _ => (l.addr, l.bytes) ∈ S
   | .store _ _ l _ _ => (l.addr, l.bytes) ∈ S
   | .rmw _ _ l _ _ => (l.addr, l.bytes) ∈ S
+  | .devRead .. => False
+  | .devWrite .. => False
 
 /-- **Single access**: no access after an access. -/
 def RootOnlyD {σ : Type} : EvTree σ → Prop
@@ -68,6 +70,8 @@ def RootOnlyD {σ : Type} : EvTree σ → Prop
   | .load _ _ _ ret => ∀ v, SLR.EnvG.AccessFree (ret v)
   | .store _ _ _ _ ret => ∀ b, SLR.EnvG.AccessFree (ret b)
   | .rmw _ _ _ _ ret => ∀ v, SLR.EnvG.AccessFree (ret v)
+  | .devRead .. => False
+  | .devWrite .. => False
 
 end EvTree
 
@@ -88,6 +92,8 @@ theorem accessFree_mapD {τ : Type} (f : σ → τ) : ∀ t : EvTree σ, AccessF
   | .load .., h => h.elim
   | .store .., h => h.elim
   | .rmw .., h => h.elim
+  | .devRead .., h => h.elim
+  | .devWrite .., h => h.elim
 
 theorem rootOnlyD_map {τ : Type} (f : σ → τ) : ∀ t : EvTree σ, t.RootOnlyD → (t.map f).RootOnlyD
   | .done _, _ => trivial
@@ -97,6 +103,8 @@ theorem rootOnlyD_map {τ : Type} (f : σ → τ) : ∀ t : EvTree σ, t.RootOnl
   | .load _ _ _ ret, h => fun v => accessFree_mapD f (ret v) (h v)
   | .store _ _ _ _ ret, h => fun b => accessFree_mapD f (ret b) (h b)
   | .rmw _ _ _ _ ret, h => fun v => accessFree_mapD f (ret v) (h v)
+  | .devRead .., h => h.elim
+  | .devWrite .., h => h.elim
 
 theorem rootOnlyD_of_singleAccessS {Lok : Prop} {Sok : Loc → Val → Prop} {Rok : RmwKind → Prop} {D : Prop} :
     ∀ t : EvTree σ, SingleAccessS Lok Sok Rok D t → t.RootOnlyD
@@ -107,6 +115,8 @@ theorem rootOnlyD_of_singleAccessS {Lok : Prop} {Sok : Loc → Val → Prop} {Ro
   | .load .., h => h.2
   | .store .., h => h.2
   | .rmw .., h => h.2
+  | .devRead .., h => h.elim
+  | .devWrite .., h => h.elim
 
 theorem rootOnlyD_of_singleAccessS2 {Lok : Prop} {Sok : Loc → Val → Prop}
     {Rok : RmwKind → Loc → (Val → Option Val) → Prop} {D : Prop} :
@@ -118,6 +128,8 @@ theorem rootOnlyD_of_singleAccessS2 {Lok : Prop} {Sok : Loc → Val → Prop}
   | .load .., h => h.2
   | .store .., h => h.2
   | .rmw .., h => h.2
+  | .devRead .., h => h.elim
+  | .devWrite .., h => h.elim
 
 theorem atLocD_of_accessFree (l : Loc) : ∀ t : EvTree σ, AccessFree t → t.AtLocD l
   | .done _, _ => trivial
@@ -127,6 +139,8 @@ theorem atLocD_of_accessFree (l : Loc) : ∀ t : EvTree σ, AccessFree t → t.A
   | .load .., h => h.elim
   | .store .., h => h.elim
   | .rmw .., h => h.elim
+  | .devRead .., h => h.elim
+  | .devWrite .., h => h.elim
 
 /-- A single-access tree repeats its root's location (vacuously). -/
 theorem rootSameD_of_rootOnlyD : ∀ t : EvTree σ, t.RootOnlyD → t.RootSameD
@@ -137,6 +151,8 @@ theorem rootSameD_of_rootOnlyD : ∀ t : EvTree σ, t.RootOnlyD → t.RootSameD
   | .load _ _ l ret, h => fun v => atLocD_of_accessFree l (ret v) (h v)
   | .store _ _ l _ ret, h => fun b => atLocD_of_accessFree l (ret b) (h b)
   | .rmw _ _ l _ ret, h => fun v => atLocD_of_accessFree l (ret v) (h v)
+  | .devRead .., h => h.elim
+  | .devWrite .., h => h.elim
 
 /-- An access-free fault-free tree stays fault-free re-resolved
 (generic form of `X64NoFaultD.noFault_underDecls_accessFreeD`). -/

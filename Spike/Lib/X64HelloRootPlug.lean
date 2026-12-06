@@ -33,6 +33,8 @@ import Spike.Lib.X64HelloHrdOff
 import Spike.Lib.X64WakeOSide
 import Spike.Lib.X64WakeStartPlaceLy
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.RootPlug
 
 open Kraken Kraken.Promising Kraken.Promising.X64
@@ -181,14 +183,14 @@ theorem hoffX_H : ¬ ((AW).heap ≤ (Ly).nextA.toNat ∧ (Ly).nextA.toNat < (AW)
 
 /-- **`hK2`**: `h2`'s side `ms2H` has the ABI's kernel at no frames (`msOfA`'s, by `rfl`). -/
 theorem hK2_H (asm : Scc.Sem.X64.Asm) (E : Scc.Sem.Entry) (ls : Spike.Lib.X64Consumer.Lsize) :
-    ∀ l b n l' b' n', Spike.Lib.X64.HelloPh.Fresh2H (AW) (Spike.Lib.X64WakeLoadT.L0T (Ly).Λ) l b n l' b' n' →
-      (Spike.Lib.X64.HelloPh.H2Rt.ms2H asm hpw IH E ls l b n l' b' n' []).K = some Scc.Sem.X64.abi :=
+    ∀ l b n l' b' n', Spike.Lib.X64.HelloPh.Fresh2H (AW) (Spike.Lib.X64WakeLoadT.L0T lbs (Ly).Λ) l b n l' b' n' →
+      (Spike.Lib.X64.HelloPh.H2Rt.ms2H lbs asm hpw IH E ls l b n l' b' n' []).K = some Scc.Sem.X64.abi :=
   fun _ _ _ _ _ _ _ => rfl
 
 /-- **`hpub2`**: `h2`'s side `ms2H` admits the source's publication (`arW`'s `pub`). -/
 theorem hpub2_H (asm : Scc.Sem.X64.Asm) (E : Scc.Sem.Entry) (ls : Spike.Lib.X64Consumer.Lsize) :
-    ∀ l b n l' b' n', Spike.Lib.X64.HelloPh.Fresh2H (AW) (Spike.Lib.X64WakeLoadT.L0T (Ly).Λ) l b n l' b' n' →
-      (Spike.Lib.X64.HelloPh.H2Rt.ms2H asm hpw IH E ls l b n l' b' n' []).pub :=
+    ∀ l b n l' b' n', Spike.Lib.X64.HelloPh.Fresh2H (AW) (Spike.Lib.X64WakeLoadT.L0T lbs (Ly).Λ) l b n l' b' n' →
+      (Spike.Lib.X64.HelloPh.H2Rt.ms2H lbs asm hpw IH E ls l b n l' b' n' []).pub :=
   fun _ _ _ _ _ _ _ => trivial
 
 /-! ## The base from its rest -/
@@ -221,16 +223,17 @@ structure RootRest (L : RuntimeLayout) (lbl : Lbl) (ar : Spike.Lib.Arena)
       (ms2 ls l b n l' b' n' []).off = (msB l b n).off ∧
       (ms2 ls l b n l' b' n' []).units = (msB l b n).units
 
+variable (lbs) in
 /-- **The base from its rest** at `PlaceWX`'s layout, `arW` and `ms2H`: the layout fields by this module, `har` by
 `HelloRootBase.har_W` (`CtrZ`), `hK2`/`hpub2` at `ms2H`; the loader facts are the program's two parses (`hpa`,
 `hhp`), the code base (`hlo0`), A13's data part (`hA13`) and the counter's zeroed item (`hc`). -/
 noncomputable def RootRest.toBase (asm : Scc.Sem.X64.Asm) (E : Scc.Sem.Entry)
-    (B : RootRest (Ly) (Spike.Lib.X64WakeLoadT.L0T (Ly).Λ) (AW) (Spike.Lib.X64.HelloPh.H2Rt.ms2H asm hpw IH E))
+    (B : RootRest (Ly) (Spike.Lib.X64WakeLoadT.L0T lbs (Ly).Λ) (AW) (Spike.Lib.X64.HelloPh.H2Rt.ms2H lbs asm hpw IH E))
     (hpa : Scc.Sem.X64.cellsOf asm = some o.prog)
     (hhp : Scc.Sem.X64.cellsOf asm = some SccCode.helloCells) (hlo0 : Λ0.code.lo = lo)
     (hA13 : Scc.Cert.Spawn.X64.a13data (Ly).Λ o.prog o.secs = true) (hc : Spike.Lib.X64.Rt.CtrZ o) :
-    Spike.Lib.X64.HelloPh.HelloRootBase (Ly) (Spike.Lib.X64WakeLoadT.L0T (Ly).Λ) (AW)
-      (Spike.Lib.X64.HelloPh.H2Rt.ms2H asm hpw IH E) where
+    Spike.Lib.X64.HelloPh.HelloRootBase (Ly) (Spike.Lib.X64WakeLoadT.L0T lbs (Ly).Λ) (AW)
+      (Spike.Lib.X64.HelloPh.H2Rt.ms2H lbs asm hpw IH E) where
   hp := hp_H hpw i0 hpa hhp
   hlo := hlo_H hpw i0 hlo0
   hΛ := hΛ_H hpw i0

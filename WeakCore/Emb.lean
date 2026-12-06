@@ -1,6 +1,6 @@
 import WeakCore.VRb
 import WeakCore.TermC1VR1
-/-! P2: the embedding `VR → VRb` at any flag.  C7a probe (S11 form): stated over `TermC1.VR1` (= `VR` after the switch, M7). -/
+/-! P2: the embedding `VR → VRb` at any flag.  Stated over `TermC1.VR1` (= `VR` after the switch, M7). -/
 namespace TermSound.Flat
 open CoreLang CoreTerm CoreTyping TermRun TermClose TermTv TermSound
 

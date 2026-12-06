@@ -57,6 +57,7 @@ theorem run_ind_win {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : Nat} {Inv
     (hprom : ∀ c0 a v w, Solo p k arch i c c0 → Inv c0 → w < c0.mem.size →
       Certified p k arch (promise c0 i a v w) i → Inv (promise c0 i a v w))
     (hext : ∀ c0 c0', Solo p k arch i c c0 → Inv c0 → c0' ∈ extSteps c0 i → Inv c0')
+    (hhav : ∀ c0 c0', Solo p k arch i c c0 → Inv c0 → HavocStep k arch c0 i c0' → Inv c0')
     (h0 : Inv c) {c2 : Cfg} (h : Solo p k arch i c c2) (hc2 : Certified p k arch c2 i) : Inv c2 ∧ Q c2 := by
   suffices key : ∀ c1, Solo p k arch i c c1 → Inv c1 → ∀ {c2}, Solo p k arch i c1 c2 → Certified p k arch c2 i →
       Inv c2 ∧ Q c2 from key c (.refl _) h0 h hc2
@@ -70,6 +71,7 @@ theorem run_ind_win {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : Nat} {Inv
   | prom a v w hw hrest ih =>
     exact ih (solo_trans hc1 (.prom a v w hw (.refl _))) (hprom _ a v w hc1 hI hw (certified_back hrest hc2)) hc2
   | ext hs _ ih => exact ih (solo_trans hc1 (.ext hs (.refl _))) (hext _ _ hc1 hI hs) hc2
+  | havoc hs _ ih => exact ih (solo_trans hc1 (.havoc hs (.refl _))) (hhav _ _ hc1 hI hs) hc2
 
 /-! ## The invariant -/
 
@@ -139,7 +141,7 @@ theorem anchR_gen {g : G} {E0 E E' : TEnv} {s s' : St} (h : AnchR E0 E0 E s) (hf
       omega
   · intro l c N e us j hc' hown' hns' hty hus hw hjN hall
     by_cases hpf' : E'.pfr l = none
-    · refine riniMem_priv hm'.2.2.2.1.2 hpf' hc' hown' hty hus hw hjN fun o h1 h2 => ?_
+    · refine riniMem_priv hm'.2.2.2.1.2.1 hpf' hc' hown' hty hus hw hjN fun o h1 h2 => ?_
       obtain ⟨t, m, ht, hm, hl, hv, -⟩ := hall o h1 h2
       exact ⟨t, m, ht, hm, hl, hv⟩
     · exact riniMemA_old hL hR hP hK hfr (hwl.2 (noPfr E0)) rfl (hri l) hpf' (hsto l c hc' hpf')
@@ -153,7 +155,7 @@ theorem anchR_same {g : G} {E0 E : TEnv} {s s' : St} (h : AnchR E0 E0 E s) (hfr 
   refine ⟨hA, hL, ?_, fun l c N e us f h1 h2 h3 h4 h5 h6 h7 => Nat.lt_of_lt_of_le (hP l c N e us f h1 h2 h3 h4 h5 h6 h7) hwl.1, hK⟩
   intro l c N e us j hc hown hns hty hus hw hjN hall
   by_cases hpf : E.pfr l = none
-  · refine riniMem_priv hm'.2.2.2.1.2 hpf hc hown hty hus hw hjN fun o h1 h2 => ?_
+  · refine riniMem_priv hm'.2.2.2.1.2.1 hpf hc hown hty hus hw hjN fun o h1 h2 => ?_
     obtain ⟨t, m, ht, hm, hl, hv, -⟩ := hall o h1 h2
     exact ⟨t, m, ht, hm, hl, hv⟩
   · exact riniMemA_old hL hR hP hK hfr (hwl.2 (noPfr E0)) rfl (Nat.le_refl _) hpf hc hown hns hty hus hw hjN hall
@@ -260,7 +262,8 @@ theorem bumpIni_iniLe (ini rini : AllocLabel → Nat) (l0 : AllocLabel) (m : Nat
 /-- `Ext` of the code views. -/
 theorem ext_CE {η η' : TEnv} (hx : Ext η η') : Ext (CE η) (CE η') :=
   ⟨Coh_CE η', rfl, hx.2.2.1, hx.2.2.2.1, hx.2.2.2.2.1, hx.2.2.2.2.2.1, hx.2.2.2.2.2.2.1, hx.2.2.2.2.2.2.2.1,
-    hx.2.2.2.2.2.2.2.2.1, Nat.le_refl _, CohR_CE η', hx.rini⟩
+    hx.2.2.2.2.2.2.2.2.1, Nat.le_refl _, CohR_CE η', hx.rini, hx.devOf, hx.devLo, hx.nw, hx.boxDev, hx.stoDev,
+    hx.iniPfrDev⟩
 
 /-- A resourceful frame's environment is a code view, hence `Ext` of itself. -/
 theorem ext_RE {p : Prog} {E : TEnv} {th : TTh} {Tot : Res} (h : ThInvRE p E th Tot) : Ext E E := by
@@ -343,6 +346,14 @@ theorem ownXLe_ext {p : Prog} {k : Promises.Knobs} {arch : Arch} {E0 : TEnv} {i 
     exact ⟨_, E, Tot, HP, set_self (tr := c.trace) hth, TermTyped.ThInvRE_cur hterm hbs hbp hT,
       by rw [gOf_ext hs]; exact hm, hP, by rw [gOf_ext hs]; exact hb, hn, hsx, hle, hx, hA,
       by rw [gOf_ext hs]; exact hTy, by rw [gOf_ext hs]; exact hRc⟩
+
+/-- (Dev) A havoc move keeps `OwnXLe` (a typed havoc move is a `.dev` load: `havoc_typedR`). -/
+theorem ownXLe_havoc {p : Prog} {k : Promises.Knobs} {arch : Arch} {E0 : TEnv} {i : Nat} {x : AllocLabel} {n : Nat}
+    {c c' : Cfg} (h : OwnXLe p k arch E0 i x n c) (hs : HavocStep k arch c i c') : OwnXLe p k arch E0 i x n c' := by
+  obtain ⟨th, E, Tot, HP, hth, hT, hm, hP, hb, hn, hsx, hle, hx, hA, hTy, hRc⟩ := h
+  obtain ⟨th', hth', -, -, -, hg, hst, -, -, hna, -, -, -, -, hT'⟩ := TermTyped.havoc_typedR hth hT hs
+  exact ⟨th', E, Tot, HP, hth', hT', by rw [hg, hst]; exact hm, by rw [hst]; exact hP, by rw [hg]; exact hb, hn, hsx,
+    hle, hx, by rw [hst]; exact hA, by rw [hg]; exact hTy, by rw [hg, hna]; exact hRc⟩
 
 /-- At `n = 0` the frame part carries no `own x`. -/
 theorem OwnXLe.rf_zero {p : Prog} {k : Promises.Knobs} {arch : Arch} {E0 : TEnv} {i : Nat} {x : AllocLabel} {c : Cfg}
@@ -519,14 +530,15 @@ theorem thInvRE_ext {p : Prog} {E E' : TEnv} {th : TTh} {Tot : Res} (h : ThInvRE
   obtain ⟨ρ, η, cx, Rf, Rs, rfl, hE, hTy, htv, hFI, hsum⟩ := h
   have hext : Ext η (η.withSto E'.sto E'.ini E'.pfr E'.seen E'.box η.rid E'.fp E'.rini) :=
     Ext_withSto hE.2.1 hx.2.2.2.2.1 hx.2.2.2.2.2.1 hx.2.2.2.2.2.2.1 hx.2.2.2.2.2.2.2.1 hx.2.2.2.2.2.2.2.2.1
-      (Nat.le_refl _) E'.fp E'.rini hx.rini
+      (Nat.le_refl _) E'.fp E'.rini hx.rini (hBd := hx.boxDev) (hSd := hx.stoDev) (hIPd := hx.iniPfrDev)
   refine ⟨ρ, η.withSto E'.sto E'.ini E'.pfr E'.seen E'.box η.rid E'.fp E'.rini, cx, Rf, Rs, ?_,
-    ⟨hE.1, Coh_withSto hE.2.1 _ _ _ _ _ _ _ _, CohR_withSto hE.2.1 _ _ _ _ _ _ _ _⟩, hTy, htv,
-    FInvR_ext hE.2.1 hE.2.2 hext hFI, hsum⟩
+    ⟨hE.1, Coh_withSto hE.2.1 _ _ _ _ _ _ _ _, CohR_withSto hE.2.1 _ _ _ _ _ _ _ _, hE.2.2.2.ext hext⟩, hTy, htv,
+    FInvR_ext hE.2.1 hE.2.2.1 hext hFI, hsum⟩
   have e1 : E'.prog = η.prog := hx.2.2.1
   have e2 : E'.tid = η.tid := hx.2.2.2.1
+  have e3 : E'.devOf = η.devOf := hx.devOf
   rw [← hE']
-  simp only [CE, TEnv.withSto, e1, e2]
+  simp only [CE, TEnv.withSto, e1, e2, e3, hx.devLo, hx.nDev, hx.wal]
 
 /-! ## The publish of `x` (n = 1 → 0): obligation for package 4
 
@@ -566,16 +578,17 @@ theorem ownXLe_run {p : Prog} {k : Promises.Knobs} {arch : Arch} {E0 : TEnv} {i 
   (run_ind_win (Q := fun c0 => ScopeAt p i c0 ∧ NoHoldPubA p k arch E0 E0 i c0 ∧ TermViewInv.ViewInv c0)
     (fun c0 h1 h2 _ => ⟨(hQ c0 h1 h2).1, (hQ c0 h1 h2).2, TermViewInv.viewInv_solo hvI h1⟩)
     (fun c0 c0' _ hI hq hs hc => hT E0 c0 c0' hq.1 hq.2.1 hq.2.2 hI hs hc)
-    (fun c0 a v w _ hI hw hc => hPr E0 c0 a v w hI hw hc) (fun _ _ h1 hI hs => ownXLe_ext hI hs (TermTyped.tidAt_solo h1 hTA)) h0 h hc2).1
+    (fun c0 a v w _ hI hw hc => hPr E0 c0 a v w hI hw hc) (fun _ _ h1 hI hs => ownXLe_ext hI hs (TermTyped.tidAt_solo h1 hTA))
+    (fun _ _ _ hI hs => ownXLe_havoc hI hs) h0 h hc2).1
 
 /-! ## Package split of the thread-step obligation (the packages deliver, `TermOwnK5` assembles) -/
 
 /-- The package owning an op: 2 = own-cell loads/stores/xchg and the type test `isTy` (state-free; its proof
-uses `MemInv` and `TyOKE`), 3 = buffer ops, 4 = word/pub/cas/ldp/stp/sum ops, 1 = everything else (frame/control). -/
+uses `MemInv` and `TyOKE`), 3 = buffer ops and the allocating `new`/`newBuf`/`devNew` (R2), 4 = word/pub/cas/ldp/stp/sum ops, 1 = everything else (frame/control). -/
 def opPkg : Op → Nat
   | .load _ _ | .store _ _ _ _ | .xchg _ _ | .loadAt _ _ | .loadAtF _ _ _ | .isTy _ _ => 2
   | .bufInit _ _ _ | .xchgAt _ _ _ | .xchgAtF _ _ _ _ | .stl _ _ _ | .stlw _ _ _ _ | .ldl _ _
-  | .ldlw _ _ _ | .new _ _ | .newBuf _ _ => 3
+  | .ldlw _ _ _ | .new _ _ | .newBuf _ _ | .devNew _ _ _ => 3
   | .inl _ _ | .inr _ _ | .publish _ | .intoRgn _ _ | .mkWord _ _ _ _ | .mkWord2 _ _ _ _ _
   | .mkEPair _ _ _ _ | .mkTicket _ _ _ _ _ | .claim _ _ | .fetch _ _ _ _ _ | .ldp _ _ _ _
   | .stp _ _ _ _ _ => 4

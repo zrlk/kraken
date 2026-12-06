@@ -32,6 +32,8 @@ import Spike.Lib.X64HelloRootDHF
 import Spike.Lib.X64HelloImmsKid
 import Scc.Cert.LinkX64
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.RootLit
 
 open CoreLang CoreTerm
@@ -98,7 +100,10 @@ set_option hygiene false in
 local notation "Ly" => LH hp (IH0)
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
+
+set_option hygiene false in
+local notation "LBₛ" => L0T Spike.Lib.X64HelloSrc.helloLbs (Ly).Λ
 
 set_option hygiene false in
 local notation "AW" => Spike.Lib.X64.WakeOD.arW hp (IH0)
@@ -111,46 +116,89 @@ local notation "OW" => Spike.Lib.X64.HelloPh.ownGHXW (Ly) (Spike.Lib.X64.Rt.Rese
 
 set_option hygiene false in
 local notation "CR" => Spike.Lib.X64.HelloPh.RootUL.CtxU hp i0
-  (Spike.Lib.X64.HelloPh.LandRU.CtxRdHg (asm := helloAsm) hp i0 E (fun _ => True) ls (OW))
+  (Spike.Lib.X64.HelloPh.LandRU.CtxRdHg lbs (asm := helloAsm) hp i0 E (fun _ => True) ls (OW))
 
 set_option hygiene false in
-local notation "FM" => Spike.Lib.X64HelloRdCf.frH c0S.env
+local notation "CRₛ" => Spike.Lib.X64.HelloPh.RootUL.CtxU hp i0
+  (Spike.Lib.X64.HelloPh.LandRU.CtxRdHg Spike.Lib.X64HelloSrc.helloLbs (asm := helloAsm) hp i0 E (fun _ => True) ls (OW))
 
 set_option hygiene false in
-local notation "MS2" => Spike.Lib.X64.HelloPh.H2RtX.ms2HX helloAsm hp (IH0) E ls
+local notation "FM" => Spike.Lib.X64HelloRdCf.frH (c0S lbs).env
 
 set_option hygiene false in
-local notation "W2R" => Spike.Lib.X64.HelloPh.W2Ig (OW) (Ly) (AW) DtW (CR) (LB) (ls0T ls)
+local notation "FMₛ" => Spike.Lib.X64HelloRdCf.frH (c0S Spike.Lib.X64HelloSrc.helloLbs).env
 
 set_option hygiene false in
-local notation "inv2R" => Spike.Lib.X64HelloH2Inv.inv2H (W2R) (TakeCKS (AX) (Spike.Lib.X64.HelloPh.ClH (Ly))) (MS2)
-  (Ly) (AX) (Ly).endPc (LB) (ls0T ls)
+local notation "MS2" => Spike.Lib.X64.HelloPh.H2RtX.ms2HX lbs helloAsm hp (IH0) E ls
 
 set_option hygiene false in
-local notation "I0R" => Spike.Lib.X64.HelloPh.RootL1F.I0H (AW) (LB) (ls0T ls) (inv2R)
+local notation "MS2ₛ" => Spike.Lib.X64.HelloPh.H2RtX.ms2HX Spike.Lib.X64HelloSrc.helloLbs helloAsm hp (IH0) E ls
+
+set_option hygiene false in
+local notation "W2R" => Spike.Lib.X64.HelloPh.W2Ig (OW) (Ly) (AW) DtW (CR) (LB) (ls0T lbs ls)
+
+set_option hygiene false in
+local notation "W2Rₛ" => Spike.Lib.X64.HelloPh.W2Ig (OW) (Ly) (AW) DtW (CRₛ) (LBₛ) (ls0T Spike.Lib.X64HelloSrc.helloLbs ls)
+
+set_option hygiene false in
+local notation "inv2R" => Spike.Lib.X64HelloH2Inv.inv2H lbs (W2R) (TakeCKS (AX) (Spike.Lib.X64.HelloPh.ClH (Ly))) (MS2)
+  (Ly) (AX) (Ly).endPc (LB) (ls0T lbs ls)
+
+set_option hygiene false in
+local notation "inv2Rₛ" => Spike.Lib.X64HelloH2Inv.inv2H Spike.Lib.X64HelloSrc.helloLbs (W2Rₛ) (TakeCKS (AX) (Spike.Lib.X64.HelloPh.ClH (Ly))) (MS2ₛ)
+  (Ly) (AX) (Ly).endPc (LBₛ) (ls0T Spike.Lib.X64HelloSrc.helloLbs ls)
+
+set_option hygiene false in
+local notation "I0R" => Spike.Lib.X64.HelloPh.RootL1F.I0H (AW) (LB) (ls0T lbs ls) (inv2R)
+
+set_option hygiene false in
+local notation "I0Rₛ" => Spike.Lib.X64.HelloPh.RootL1F.I0H (AW) (LBₛ) (ls0T Spike.Lib.X64HelloSrc.helloLbs ls) (inv2Rₛ)
 
 set_option hygiene false in
 local notation "MS1R" => fun (l : WeakMem.AllocLabel) (b n : Nat) (fs : List TermRun.Frame) =>
   msOfA (Ly).Λ ((target (kernel 2) E).marks helloAsm (Ly).Λ) (fun _ => True)
     (Spike.Lib.X64HelloGOf2H.gWH hp (IH0) (Spike.Lib.X64WakeHG.cTW hp (IH0)))
     (fun s _ => (OW) s) (AW) (I0R)
-    (X64ConsumerA.upd (LB) l b) (X64ConsumerA.updN (ls0T ls) l n) fs
+    (X64ConsumerA.upd (LB) l b) (X64ConsumerA.updN (ls0T lbs ls) l n) fs
+
+set_option hygiene false in
+local notation "MS1Rₛ" => fun (l : WeakMem.AllocLabel) (b n : Nat) (fs : List TermRun.Frame) =>
+  msOfA (Ly).Λ ((target (kernel 2) E).marks helloAsm (Ly).Λ) (fun _ => True)
+    (Spike.Lib.X64HelloGOf2H.gWH hp (IH0) (Spike.Lib.X64WakeHG.cTW hp (IH0)))
+    (fun s _ => (OW) s) (AW) (I0Rₛ)
+    (X64ConsumerA.upd (LBₛ) l b) (X64ConsumerA.updN (ls0T Spike.Lib.X64HelloSrc.helloLbs ls) l n) fs
 
 set_option hygiene false in
 local notation "inv1GR" => Spike.Lib.X64HelloPreA.H1Gfp.inv1G
-  (Spike.Lib.X64.HelloPh.Level1I.W1Rg (asm := helloAsm) hp i0 E (fun _ => True) ls (OW))
+  (Spike.Lib.X64.HelloPh.Level1I.W1Rg lbs (asm := helloAsm) hp i0 E (fun _ => True) ls (OW))
   (Spike.Lib.X64.HelloPh.Level1I.XR hp i0)
   (TakeCKS (AX) (Spike.Lib.X64.HelloPh.ClH (Ly))) (LB) (MS1R)
 
 set_option hygiene false in
-local notation "W1R'" => Spike.Lib.X64.HelloPh.RootL1U.W1RUg (asm := helloAsm) hp i0 (OW) E ls (FM)
+local notation "inv1GRₛ" => Spike.Lib.X64HelloPreA.H1Gfp.inv1G
+  (Spike.Lib.X64.HelloPh.Level1I.W1Rg Spike.Lib.X64HelloSrc.helloLbs (asm := helloAsm) hp i0 E (fun _ => True) ls (OW))
+  (Spike.Lib.X64.HelloPh.Level1I.XR hp i0)
+  (TakeCKS (AX) (Spike.Lib.X64.HelloPh.ClH (Ly))) (LBₛ) (MS1Rₛ)
+
+set_option hygiene false in
+local notation "W1R'" => Spike.Lib.X64.HelloPh.RootL1U.W1RUg lbs (asm := helloAsm) hp i0 (OW) E ls (FM)
+
+set_option hygiene false in
+local notation "W1R'ₛ" => Spike.Lib.X64.HelloPh.RootL1U.W1RUg Spike.Lib.X64HelloSrc.helloLbs (asm := helloAsm) hp i0 (OW) E ls (FMₛ)
 
 set_option hygiene false in
 local notation "inv1R" => Spike.Lib.X64.HelloPh.RootL1U.inv1RU hp i0 (inv1GR)
 
 set_option hygiene false in
-local notation "D" => Spike.Lib.X64HelloRootO.helloDRg (asm := helloAsm) hp (IH0) (OW) E (CR) ls (FM) (W1R') (inv1R)
+local notation "inv1Rₛ" => Spike.Lib.X64.HelloPh.RootL1U.inv1RU hp i0 (inv1GRₛ)
+
+set_option hygiene false in
+local notation "D" => Spike.Lib.X64HelloRootO.helloDRg lbs (asm := helloAsm) hp (IH0) (OW) E (CR) ls (FM) (W1R') (inv1R)
   (W2R) (inv2R)
+
+set_option hygiene false in
+local notation "Dₛ" => Spike.Lib.X64HelloRootO.helloDRg Spike.Lib.X64HelloSrc.helloLbs (asm := helloAsm) hp (IH0) (OW) E (CRₛ) ls (FMₛ) (W1R'ₛ) (inv1Rₛ)
+  (W2Rₛ) (inv2Rₛ)
 
 set_option hygiene false in
 local notation "μE" => (target (kernel 2) E).marks helloAsm (Ly).Λ
@@ -167,23 +215,36 @@ local notation "TOPR" => Spike.Lib.X64.WakePh.MainGlue.topS (Ly) 0#64
 set_option hygiene false in
 local notation "J'R" => Spike.Lib.X64.HelloPh.StartWcS.rdJH (Ly).lab
   (Spike.Lib.X64.WakePh.MainGlue.RS Spike.Lib.X64.HelloPh.StartH0G.helloLsw (TOPR))
-  (Spike.Lib.X64.WakePh.MainGlue.JS (Ly) 0#64 c0S)
+  (Spike.Lib.X64.WakePh.MainGlue.JS (Ly) 0#64 (c0S lbs))
 
 set_option hygiene false in
-local notation "R1R" => fun d s => Spike.Lib.X64HelloO.R1OH arch (Ly).Λ (μH hp (IH0) E helloAsm) (D) XH d s ∧
+local notation "R1R" => fun d s => Spike.Lib.X64HelloO.R1OH arch (Ly).Λ (μH hp (IH0) E helloAsm) (D) (XH lbs) d s ∧
+  VPriv (Ly).Λ E d
+
+set_option hygiene false in
+local notation "R1Rₛ" => fun d s => Spike.Lib.X64HelloO.R1OH arch (Ly).Λ (μH hp (IH0) E helloAsm) (Dₛ) (XH Spike.Lib.X64HelloSrc.helloLbs) d s ∧
   VPriv (Ly).Λ E d
 
 set_option hygiene false in
 local notation "r1R" => Spike.Lib.X64WakeOSide.r1W hp (IH0)
 
 set_option hygiene false in
-local notation "PS" => Spike.Lib.X64HelloWorkerDHF.PF hp (IH0) (G0H hp (IH0))
+local notation "PS" => Spike.Lib.X64HelloWorkerDHF.PF lbs hp (IH0) (G0H lbs hp (IH0))
 
 set_option hygiene false in
-local notation "ZS" => Spike.Lib.X64HelloWorkerDHF.ZF hp (IH0) (μE)
+local notation "PSₛ" => Spike.Lib.X64HelloWorkerDHF.PF Spike.Lib.X64HelloSrc.helloLbs hp (IH0) (G0H Spike.Lib.X64HelloSrc.helloLbs hp (IH0))
 
 set_option hygiene false in
-local notation "XS" => Spike.Lib.X64HelloWorkerDHF.XF hp (IH0) (μE)
+local notation "ZS" => Spike.Lib.X64HelloWorkerDHF.ZF lbs hp (IH0) (μE)
+
+set_option hygiene false in
+local notation "ZSₛ" => Spike.Lib.X64HelloWorkerDHF.ZF Spike.Lib.X64HelloSrc.helloLbs hp (IH0) (μE)
+
+set_option hygiene false in
+local notation "XS" => Spike.Lib.X64HelloWorkerDHF.XF lbs hp (IH0) (μE)
+
+set_option hygiene false in
+local notation "XSₛ" => Spike.Lib.X64HelloWorkerDHF.XF Spike.Lib.X64HelloSrc.helloLbs hp (IH0) (μE)
 
 set_option hygiene false in
 local notation "HLBn" => Spike.Lib.X64HelloOInit.hlab_H hp (IH0) (hpaH) (hpaH) hlo
@@ -192,12 +253,20 @@ set_option hygiene false in
 local notation "HMUn" => Spike.Lib.X64HelloAssemblyI.marksL_HE hp (IH0) (hpaH) (hpaH) hlo (H := kernel 2) (E := E)
 
 set_option hygiene false in
-local notation "hS" => Spike.Lib.X64HelloWorkerDHF.hsegFH hp (IH0) (G0H hp (IH0)) hI (hpaH) (hpaH) (HLBn) (HMUn)
+local notation "hS" => Spike.Lib.X64HelloWorkerDHF.hsegFH hp (IH0) (G0H lbs hp (IH0)) hI (hpaH) (hpaH) (HLBn) (HMUn)
 
 set_option hygiene false in
-local notation "QQ" => QH hp (IH0) (G0H hp (IH0)) (PS) (ZS) (XS) (hS) arch (R1R) E (hpaH)
+local notation "hSₛ" => Spike.Lib.X64HelloWorkerDHF.hsegFH hp (IH0) (G0H Spike.Lib.X64HelloSrc.helloLbs hp (IH0)) hI (hpaH) (hpaH) (HLBn) (HMUn)
+
+set_option hygiene false in
+local notation "QQ" => QH lbs hp (IH0) (G0H lbs hp (IH0)) (PS) (ZS) (XS) (hS) arch (R1R) E (hpaH)
   Spike.Lib.X64.Flow.Worker.Hello.Pass.helloPassT (D) (r1R)
 
+set_option hygiene false in
+local notation "QQₛ" => QH Spike.Lib.X64HelloSrc.helloLbs hp (IH0) (G0H Spike.Lib.X64HelloSrc.helloLbs hp (IH0)) (PSₛ) (ZSₛ) (XSₛ) (hSₛ) arch (R1Rₛ) E (hpaH)
+  Spike.Lib.X64.Flow.Worker.Hello.Pass.helloPassT (Dₛ) (r1R)
+
+variable (lbs) in
 /-- **The root's relation** (`QQ`, `hello_root_lit`'s): `HelloAssemblyI.QH` at the root's table `i0`, the worker
 side `X64HelloWorkerDHF`'s `PF`, `ZF`, `XF`, `hsegFH` (from the listing's parse `hparse`, `hlo` and `ImmsKid` `hI`),
 the pre-spawn relation `R1R`, `passT := helloPassT`, the root's data `helloDRg` at `ownGHXW` and the handed stack
@@ -222,7 +291,7 @@ theorem hello_root_lit {arch : WeakMem.Arch} {B : Budget} {E : Entry} {ls : Lsiz
     (hzI : i0 Spike.Lib.X64HelloMainPreSrc.newTerm "z" 0 = some 0)
     (hinit2 : (Spike.Lib.X64.PhRec.m0Of (Ly).Λ oH.prog oH.secs).initVal ⟨Spike.Lib.X64HelloGOf2H.lim2AH (Ly), 8⟩ = 0)
     (hI : Spike.Lib.X64.HelloPh.XHFSeg.ImmsKid (Ly).Λ) :
-    WakeObligationsR arch (Ly).Λ B helloAsm (QQ) E
+    WakeObligationsR arch (Ly).Λ B helloAsm (QQₛ) E
       (fun t tr => TiPre (AbH hp (IH0)) (AcH hp (IH0)) t tr ∧ TwH (Ly).Λ E (AbH hp (IH0)) t tr) helloSrc :=
   hello_root_inv (asm := helloAsm) (o := oH) (nZ := 163840) (arch := arch) (B := B) (E := E)
     (ls := ls) hp i0 (hpaH) (hpaH) (parsed_of_parsesTo hparse).2 rfl hlo hstat

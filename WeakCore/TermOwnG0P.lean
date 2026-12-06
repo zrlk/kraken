@@ -33,6 +33,7 @@ theorem soloNP_trans {c c' c'' : Cfg} (h1 : SoloNP p k arch i r c c') (h2 : Solo
   | thread hs hn _ ih => exact .thread hs hn (ih h2)
   | prom a v w hw _ ih => exact .prom a v w hw (ih h2)
   | ext hs _ ih => exact .ext hs (ih h2)
+  | havoc hs _ ih => exact .havoc hs (ih h2)
 
 /-- `run_inv` over `SoloNP r`: the thread step carries the guard `¬ PubAt th r`. -/
 theorem runNP_inv {c1 : Cfg} {P : Cfg → Prop}
@@ -41,6 +42,7 @@ theorem runNP_inv {c1 : Cfg} {P : Cfg → Prop}
     (hprom : ∀ c0 a v w, P c0 → w < c0.mem.size → SoloNP p k arch i r (promise c0 i a v w) c1 →
       P (promise c0 i a v w))
     (hext : ∀ c0 c0', P c0 → c0' ∈ extSteps c0 i → SoloNP p k arch i r c0' c1 → P c0')
+    (hhav : ∀ c0 c0', P c0 → HavocStep k arch c0 i c0' → SoloNP p k arch i r c0' c1 → P c0')
     {c c2 : Cfg} (h : SoloNP p k arch i r c c2) (h2 : SoloNP p k arch i r c2 c1) (h0 : P c) : P c2 := by
   revert h0 h2
   induction h with
@@ -48,6 +50,7 @@ theorem runNP_inv {c1 : Cfg} {P : Cfg → Prop}
   | thread hs hn hrest ih => exact fun h2 h0 => ih h2 (hstep _ _ h0 hs hn (soloNP_trans hrest h2))
   | prom a v w hw hrest ih => exact fun h2 h0 => ih h2 (hprom _ a v w h0 hw (soloNP_trans hrest h2))
   | ext hs hrest ih => exact fun h2 h0 => ih h2 (hext _ _ h0 hs (soloNP_trans hrest h2))
+  | havoc hs hrest ih => exact fun h2 h0 => ih h2 (hhav _ _ h0 hs (soloNP_trans hrest h2))
 
 -- COPY of TermTyped.InvAtXR_prom
 theorem invAtXRB_prom {E0 : TEnv} {n0 v0 : Nat} {mem0 : Memory} {P0 : List Ts} {l : AllocLabel} {cl : Cell}
@@ -91,7 +94,7 @@ theorem solo_typedXRP {cP c : Cfg} {E0 : TEnv} {n0 v0 : Nat} {thP : TTh} {l : Al
       E.pfr r = none := by
   refine (runNP_inv (c1 := c2)
     (P := fun c0 => SoloNP p k arch i r c c0 ∧ ∃ th E, c0.ths[i]? = some th ∧
-      InvAtXRB p k arch i E0 n0 v0 cP.mem thP.promises l cl c0 th E ∧ E.pfr r = none) ?_ ?_ ?_ h
+      InvAtXRB p k arch i E0 n0 v0 cP.mem thP.promises l cl c0 th E ∧ E.pfr r = none) ?_ ?_ ?_ ?_ h
     (.refl _) ⟨.refl _, h0⟩).2
   · rintro c0 c0' ⟨hc0N, th, E, hth, ⟨hx, hTE, hm, hSC, hbo, hfb, hfr, hrh, hTyR, hRcR⟩, hpf0⟩ hs hnp hrest
     have hc0 := hc0N.toSolo
@@ -105,7 +108,7 @@ theorem solo_typedXRP {cP c : Cfg} {E0 : TEnv} {n0 v0 : Nat} {thP : TTh} {l : Al
     -- No plant builder (EFoot_plant / plantSet / plantE) is reachable from thread steps;
     -- at g′ = {gOf … with pf := (· ≠ r)} the footprint needs only `hPb`, from `¬ PubAt th r`.
     obtain ⟨-, hstep⟩ := tstep_footprintQN (hDy := hDy) (hTy := hTyR) (hRP := hrp) (hPS := hPS) (hSub := hSub) (hSig := hSig) (g := { gOf p k arch c0 i with pf := fun l' => l' ≠ r }) hP rfl
-      (Nat.lt_of_le_of_lt (Nat.zero_le _) (Cfg.lt_n (arr_lt hth)))
+      Nat.one_pos
       (tstep_notDone hr) hscope hT hi hE htv hm hbo (PAx_of_step hs hc0' hth)
       (hwin c0 hc0 hcert0 th hth ρ η cx hE hT htv hi hm (frRunA_ext hfr hx) hfr.2.1.1 hfr.2.1.2.2.1 hTyR hDy hrp)
       (hPb := fun y a e rt ws ad ht hea hws hEq => hnp th hth ⟨a, rt, ws, ad, Or.inl ⟨y, e, ht⟩, hea, hws, hEq⟩)
@@ -115,7 +118,7 @@ theorem solo_typedXRP {cP c : Cfg} {E0 : TEnv} {n0 v0 : Nat} {thP : TTh} {l : Al
         hnp th hth ⟨a, rt, ws, ad, Or.inr (Or.inr ⟨x, rn, e, ht⟩), hea, hws, hEq⟩)
     obtain ⟨E', hF, hx', hT', hm', hbB, hN⟩ := hstep rs hr hpa
     have hTyN := TermTyped.tyRun_thread (hDy := hDy) (hC := fun k => (hE.2.1 k).1) (hN := hN) (g := { gOf p k arch c0 i with pf := fun l' => l' ≠ r }) hs hth e3 rfl rfl rfl rfl
-      (Nat.lt_of_le_of_lt (Nat.zero_le _) (Cfg.lt_n (arr_lt hth))) hr hF.1 hTyR hRcR
+      Nat.one_pos hr hF.1 hTyR hRcR
     have hA' := anchR_tstep hF hm' hbB hE hT.1 htv hi hm hscope (TermViewInv.envVR_solo hvI hc0 hth) hr (frRunA_ext hfr hx) hfr.2.1
     have hcrE : (CE η).sto r ≠ none := by rw [hx.2.2.2.2.1 _ _ hcr]; exact fun h => by cases h
     have hpf' : E'.pfr r = none := Classical.byContradiction fun hne => by
@@ -156,6 +159,11 @@ theorem solo_typedXRP {cP c : Cfg} {E0 : TEnv} {n0 v0 : Nat} {thP : TTh} {l : Al
   · rintro c0 c0' ⟨hc0N, th, E, hth, hB, hpf0⟩ hs _
     obtain ⟨th', hth', hB'⟩ := invAtXRB_ext hth hB hs (TermTyped.tidAt_solo hc0N.toSolo hTA)
     exact ⟨soloNP_trans hc0N (.ext hs (.refl _)), th', E, hth', hB', hpf0⟩
+  · rintro c0 c0' ⟨hc0N, th, E, hth, ⟨hx, hTE, hm, hSC, hbo, hfb, hfr, hrh, hTy, hRc⟩, hpf0⟩ hs _
+    obtain ⟨th', hth', -, -, -, hg, hst, hvs, -, hna, -, -, -, -, hTE'⟩ := TermTyped.havoc_typed hth hTE hs
+    exact ⟨soloNP_trans hc0N (.havoc hs (.refl _)), th', E, hth', ⟨hx, hTE', by rw [hg, hst]; exact hm, hSC,
+      by rw [hg]; exact hbo, hfb, by rw [hst]; exact hfr, by rw [hvs]; exact hrh, by rw [hg]; exact hTy,
+      by rw [hg, hna]; exact hRc⟩, hpf0⟩
 
 /-- **`PfrX` discharged**: from a start witness at the plant with no frontier at `r`. -/
 theorem PfrX_of {cP : Cfg} {thP : TTh} {a0 : Address} {v0 : WeakMem.Val} {w : Ts} {E0 : TEnv} {n0 vw : Nat}

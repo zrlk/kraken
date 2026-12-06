@@ -24,18 +24,19 @@ namespace Spike.Lib.LowerNode
 
 open CoreLang CoreTerm
 open Spike.Lib
-open Spike.Lib.Form (opdVal NodeJ SEnv sevalAt lookupS WordPl WordsRep WordRep SRep)
+open Spike.Lib.Form (opdVal NodeJ SEnv sevalAt lookupS WordPl WordsRep WordRep SRep irVal slotVal NodeI
+  nodeJ_iff_slot)
 open Scc.Sem (ValRep)
 
 /-! ## Numeric layout leaves -/
 
 /-- **Which source words of a value of type `t` are at a numeric leaf**, in
 `plLen`'s shape: an integer, fixed-width number or lanes word `true`, a
-pointer or locative `false`. -/
+pointer, locative or device handle `false` (no number fact is asked of a device word). -/
 def numMask : Ty → Option (List Bool)
   | .unit | .void => some []
   | .int | .intS _ | .fix _ _ | .lanes _ _ => some [true]
-  | .ptr _ _ | .tid | .loc _ _ => some [false]
+  | .ptr _ _ | .ptrOpt _ _ | .tid | .loc _ _ | .opq _ => some [false]
   | .prod a b => do pure ((← numMask a) ++ (← numMask b))
   | .refine t _ | .iall t | .mu t => numMask t
   | t@(.iex b) | t@(.tex _ b) => if Scc.Obj.coupledPair t then none else numMask b
@@ -229,67 +230,85 @@ theorem NJ''.pre {t : Expr} {s : SEnv} {sl : Int → BitVec 64} {c c0 : Ctl} (h0
   let ⟨c', hr, hj, hn⟩ := h
   ⟨c', h0.trans hr, hj, hn⟩
 
+/-- **The ISA-free node invariant with numeric layout leaves**: `NJ''` over
+the IR valuation `ι` (`Spike.Lib.Form.NodeI`). -/
+def NI'' (p : Prog) (lbl : WeakMem.AllocLabel → Option Nat) (t : Expr) (s : SEnv) (ι : Scc.IR.Reg → Option Nat)
+    (c : Ctl) : Prop :=
+  ∃ c', LocalRun p c c' ∧ NodeI lbl t s ι c' ∧ EnvNum'' c'.env
+
+/-- **`NJ''` is `NI''` at the slot valuation**; the edges below are stated
+over `NI''`, their `NJ''` forms instances. -/
+theorem nj''_iff_slot {t : Expr} {s : SEnv} {sl : Int → BitVec 64} {c : Ctl} :
+    NJ'' p lbl rs t s sl c ↔ NI'' p lbl t s (slotVal rs sl) c :=
+  ⟨fun ⟨c', hr, hj, hn⟩ => ⟨c', hr, nodeJ_iff_slot.mp hj, hn⟩,
+    fun ⟨c', hr, hj, hn⟩ => ⟨c', hr, nodeJ_iff_slot.mpr hj, hn⟩⟩
+
+theorem NI''.pre {t : Expr} {s : SEnv} {ι : Scc.IR.Reg → Option Nat} {c c0 : Ctl} (h0 : LocalRun p c0 c)
+    (h : NI'' p lbl t s ι c) : NI'' p lbl t s ι c0 :=
+  let ⟨c', hr, hj, hn⟩ := h
+  ⟨c', h0.trans hr, hj, hn⟩
+
 /-! ### Code-free forms -/
 
-theorem NJ''.atom {x : String} {a : At} {e : Expr} {s : SEnv} {sl : Int → BitVec 64} {c : Ctl} {t : Ty}
-    {pls : List WordPl} (h : NJ'' p lbl rs (.let_ x (.atom a) e) s sl c) (ha : sevalAt s a = some (t, pls)) :
-    NJ'' p lbl rs e ((x, t, pls) :: s) sl c := by
+theorem NI''.atom {x : String} {a : At} {e : Expr} {s : SEnv} {ι : Scc.IR.Reg → Option Nat} {c : Ctl} {t : Ty}
+    {pls : List WordPl} (h : NI'' p lbl (.let_ x (.atom a) e) s ι c) (ha : sevalAt s a = some (t, pls)) :
+    NI'' p lbl e ((x, t, pls) :: s) ι c := by
   obtain ⟨c1, hr, hj, hn⟩ := h
-  obtain ⟨ws, he, hw⟩ := hj.2.2.evalAt (Spike.Lib.Form.opdVal_imm rs sl) ha
+  obtain ⟨ws, he, hw⟩ := hj.2.2.evalAt (Spike.Lib.Form.irVal_imm ι) ha
   obtain ⟨hr2, hj2⟩ := hj.step (Spike.Lib.Form.localStep_atom hj.1 he) hw (fun _ _ _ _ _ _ => rfl)
   exact ⟨_, hr.trans hr2, hj2, hn.cons (hn.evalAt ha he)⟩
 
-theorem NJ''.nameI {x : String} {a : At} {e : Expr} {s : SEnv} {sl : Int → BitVec 64} {c : Ctl} {t : Ty}
-    {pls : List WordPl} (h : NJ'' p lbl rs (.let_ x (.nameI a) e) s sl c) (ha : sevalAt s a = some (t, pls)) :
-    NJ'' p lbl rs e ((x, t, pls) :: s) sl c := by
+theorem NI''.nameI {x : String} {a : At} {e : Expr} {s : SEnv} {ι : Scc.IR.Reg → Option Nat} {c : Ctl} {t : Ty}
+    {pls : List WordPl} (h : NI'' p lbl (.let_ x (.nameI a) e) s ι c) (ha : sevalAt s a = some (t, pls)) :
+    NI'' p lbl e ((x, t, pls) :: s) ι c := by
   obtain ⟨c1, hr, hj, hn⟩ := h
-  obtain ⟨ws, he, hw⟩ := hj.2.2.evalAt (Spike.Lib.Form.opdVal_imm rs sl) ha
+  obtain ⟨ws, he, hw⟩ := hj.2.2.evalAt (Spike.Lib.Form.irVal_imm ι) ha
   obtain ⟨hr2, hj2⟩ := hj.step (Spike.Lib.Form.localStep_nameI hj.1 he) hw (fun _ _ _ _ _ _ => rfl)
   exact ⟨_, hr.trans hr2, hj2, hn.cons (hn.evalAt ha he)⟩
 
 /-- A pair, the first atom's placements one per placement of its type. -/
-theorem NJ''.pair {x : String} {a b : At} {e : Expr} {s : SEnv} {sl : Int → BitVec 64} {c : Ctl} {t u : Ty}
-    {pa pb : List WordPl} (h : NJ'' p lbl rs (.let_ x (.pair a b) e) s sl c) (ha : sevalAt s a = some (t, pa))
+theorem NI''.pair {x : String} {a b : At} {e : Expr} {s : SEnv} {ι : Scc.IR.Reg → Option Nat} {c : Ctl} {t u : Ty}
+    {pa pb : List WordPl} (h : NI'' p lbl (.let_ x (.pair a b) e) s ι c) (ha : sevalAt s a = some (t, pa))
     (hb : sevalAt s b = some (u, pb)) (hla : plLen t = some pa.length) :
-    NJ'' p lbl rs e ((x, .prod t u, pa ++ pb) :: s) sl c := by
+    NI'' p lbl e ((x, .prod t u, pa ++ pb) :: s) ι c := by
   obtain ⟨c1, hr, hj, hn⟩ := h
-  obtain ⟨ws, he, hw⟩ := hj.2.2.evalAt (Spike.Lib.Form.opdVal_imm rs sl) ha
-  obtain ⟨us, he', hw'⟩ := hj.2.2.evalAt (Spike.Lib.Form.opdVal_imm rs sl) hb
+  obtain ⟨ws, he, hw⟩ := hj.2.2.evalAt (Spike.Lib.Form.irVal_imm ι) ha
+  obtain ⟨us, he', hw'⟩ := hj.2.2.evalAt (Spike.Lib.Form.irVal_imm ι) hb
   obtain ⟨hr2, hj2⟩ :=
     hj.step (Spike.Lib.Form.localStep_pair hj.1 he he') (hw.append hw') (fun _ _ _ _ _ _ => rfl)
   exact ⟨_, hr.trans hr2, hj2, hn.cons ((hn.evalAt ha he).pair (hn.evalAt hb he') (by rw [hw.length]; exact hla))⟩
 
 /-- A `pack`, the packed type with the atom's type's mask. -/
-theorem NJ''.pack {x w : String} {a : At} {e : Expr} {s : SEnv} {sl : Int → BitVec 64} {c : Ctl} {t τ : Ty}
-    {pls : List WordPl} (h : NJ'' p lbl rs (.let_ x (.pack a w τ) e) s sl c) (ha : sevalAt s a = some (t, pls))
-    (hτ : numMask τ = numMask t) : NJ'' p lbl rs e ((x, τ, pls) :: s) sl c := by
+theorem NI''.pack {x w : String} {a : At} {e : Expr} {s : SEnv} {ι : Scc.IR.Reg → Option Nat} {c : Ctl} {t τ : Ty}
+    {pls : List WordPl} (h : NI'' p lbl (.let_ x (.pack a w τ) e) s ι c) (ha : sevalAt s a = some (t, pls))
+    (hτ : numMask τ = numMask t) : NI'' p lbl e ((x, τ, pls) :: s) ι c := by
   obtain ⟨c1, hr, hj, hn⟩ := h
-  obtain ⟨ws, he, hw⟩ := hj.2.2.evalAt (Spike.Lib.Form.opdVal_imm rs sl) ha
+  obtain ⟨ws, he, hw⟩ := hj.2.2.evalAt (Spike.Lib.Form.irVal_imm ι) ha
   have hst := Spike.Lib.Form.localStep_pack (p := p) hj.1 he
   rw [close_nil] at hst
   obtain ⟨hr2, hj2⟩ := hj.step hst hw (fun _ _ _ _ _ _ => rfl)
   exact ⟨_, hr.trans hr2, hj2, hn.cons ((hn.evalAt ha he).congr hτ)⟩
 
-theorem NJ''.packT {x : String} {a : At} {e : Expr} {s : SEnv} {sl : Int → BitVec 64} {c : Ctl} {t σ τ : Ty}
-    {pls : List WordPl} (h : NJ'' p lbl rs (.let_ x (.packT a σ τ) e) s sl c) (ha : sevalAt s a = some (t, pls))
-    (hτ : numMask τ = numMask t) : NJ'' p lbl rs e ((x, τ, pls) :: s) sl c := by
+theorem NI''.packT {x : String} {a : At} {e : Expr} {s : SEnv} {ι : Scc.IR.Reg → Option Nat} {c : Ctl} {t σ τ : Ty}
+    {pls : List WordPl} (h : NI'' p lbl (.let_ x (.packT a σ τ) e) s ι c) (ha : sevalAt s a = some (t, pls))
+    (hτ : numMask τ = numMask t) : NI'' p lbl e ((x, τ, pls) :: s) ι c := by
   obtain ⟨c1, hr, hj, hn⟩ := h
-  obtain ⟨ws, he, hw⟩ := hj.2.2.evalAt (Spike.Lib.Form.opdVal_imm rs sl) ha
+  obtain ⟨ws, he, hw⟩ := hj.2.2.evalAt (Spike.Lib.Form.irVal_imm ι) ha
   have hst := Spike.Lib.Form.localStep_packT (p := p) hj.1 he
   rw [close_nil] at hst
   obtain ⟨hr2, hj2⟩ := hj.step hst hw (fun _ _ _ _ _ _ => rfl)
   exact ⟨_, hr.trans hr2, hj2, hn.cons ((hn.evalAt ha he).congr hτ)⟩
 
-theorem NJ''.asLanes {x : String} {sg : Bool} {w : Wd} {n : Nat} {e : Expr} {s : SEnv} {sl : Int → BitVec 64}
-    {c : Ctl} (h : NJ'' p lbl rs (.let_ x (.asLanes sg w (.lit n)) e) s sl c) (hn : n < 2 ^ 64) :
-    NJ'' p lbl rs e ((x, .lanes sg w, [.one (.imm (UInt64.ofNat n))]) :: s) sl c := by
+theorem NI''.asLanes {x : String} {sg : Bool} {w : Wd} {n : Nat} {e : Expr} {s : SEnv}
+    {ι : Scc.IR.Reg → Option Nat} {c : Ctl} (h : NI'' p lbl (.let_ x (.asLanes sg w (.lit n)) e) s ι c) (hn : n < 2 ^ 64) :
+    NI'' p lbl e ((x, .lanes sg w, [.one (.imm (UInt64.ofNat n))]) :: s) ι c := by
   obtain ⟨c1, hr, hj, hnum⟩ := h
   have hst := Spike.Lib.Form.localStep_asLanes (p := p) (n := n) hj.1 rfl
     (by simp [TermRun.numOf, TermRun.cst, Promises.TVal.mk0])
-  have hw : WordsRep lbl (opdVal rs sl) [TermRun.cst (.num (n % TermRun.W64))] [.one (.imm (UInt64.ofNat n))] := by
+  have hw : WordsRep lbl (irVal ι) [TermRun.cst (.num (n % TermRun.W64))] [.one (.imm (UInt64.ofNat n))] := by
     refine ⟨⟨n, ?_, ?_⟩, trivial⟩
-    · rw [Spike.Lib.Form.opdVal_imm]; simp [Nat.mod_eq_of_lt hn]
-    · simp [TermRun.cst, Promises.TVal.mk0, ValRep, TermRun.W64, Nat.mod_eq_of_lt hn, hn]
+    · rw [Spike.Lib.Form.irVal_imm]; simp [Nat.mod_eq_of_lt hn]
+    · simp [TermRun.cst, Promises.TVal.mk0, ValRep, Scc.Sem.ValRepT, TermRun.W64, Nat.mod_eq_of_lt hn, hn]
   obtain ⟨hr2, hj2⟩ := hj.step hst hw (fun _ _ _ _ _ _ => rfl)
   refine ⟨_, hr.trans hr2, hj2, hnum.cons (NumOK.of_all fun w' hw' => ?_)⟩
   simp only [List.mem_singleton] at hw'
@@ -299,13 +318,13 @@ theorem NJ''.asLanes {x : String} {sg : Bool} {w : Wd} {n : Nat} {e : Expr} {s :
 /-- **`let (x, y) = a` emits nothing**: the first `nWords (accs u)`
 placements to `x`, the rest to `y`, where that count is `u`'s placements'
 and the pair has placements. -/
-theorem NJ''.split {a : At} {x y : String} {e : Expr} {s : SEnv} {sl : Int → BitVec 64} {c : Ctl} {u v : Ty}
-    {pls : List WordPl} {us : List TermRun.Acc} (h : NJ'' p lbl rs (.split a x y e) s sl c)
+theorem NI''.split {a : At} {x y : String} {e : Expr} {s : SEnv} {ι : Scc.IR.Reg → Option Nat} {c : Ctl} {u v : Ty}
+    {pls : List WordPl} {us : List TermRun.Acc} (h : NI'' p lbl (.split a x y e) s ι c)
     (ha : sevalAt s a = some (.prod u v, pls)) (hu : TermRun.accs u = some us)
     (hk : plLen u = some (TermRun.nWords us)) (hpl : (plLen (.prod u v)).isSome = true) :
-    NJ'' p lbl rs e ((y, v, pls.drop (TermRun.nWords us)) :: (x, u, pls.take (TermRun.nWords us)) :: s) sl c := by
+    NI'' p lbl e ((y, v, pls.drop (TermRun.nWords us)) :: (x, u, pls.take (TermRun.nWords us)) :: s) ι c := by
   obtain ⟨c1, hr, hj, hn⟩ := h
-  obtain ⟨ws, he, hw⟩ := hj.2.2.evalAt (Spike.Lib.Form.opdVal_imm rs sl) ha
+  obtain ⟨ws, he, hw⟩ := hj.2.2.evalAt (Spike.Lib.Form.irVal_imm ι) ha
   have hst := Spike.Lib.Form.localStep_split (p := p) (y := y) hj.1 he hu
   obtain ⟨h1, h2⟩ := (hn.evalAt ha he).split hpl hk
   exact ⟨_, hr.trans (.single hst), ⟨rfl, rfl, (hj.2.2.bind _ _ (hw.take _)).bind _ _ (hw.drop _)⟩,
@@ -313,28 +332,26 @@ theorem NJ''.split {a : At} {x y : String} {e : Expr} {s : SEnv} {sl : Int → B
 
 /-- **An index unpack emits nothing**: `x` bound to the package's
 placements at its body. -/
-theorem NJ''.unpack {a : At} {i x : String} {e : Expr} {s : SEnv} {sl : Int → BitVec 64} {c : Ctl} {b : Ty}
-    {pls : List WordPl} (h : NJ'' p lbl rs (.unpack a i x e) s sl c) (ha : sevalAt s a = some (.iex b, pls))
-    (hc : Scc.Obj.coupledPair (.iex b) = false) : NJ'' p lbl rs e ((x, b, pls) :: s) sl c := by
+theorem NI''.unpack {a : At} {i x : String} {e : Expr} {s : SEnv} {ι : Scc.IR.Reg → Option Nat} {c : Ctl} {b : Ty}
+    {pls : List WordPl} (h : NI'' p lbl (.unpack a i x e) s ι c) (ha : sevalAt s a = some (.iex b, pls))
+    (hc : Scc.Obj.coupledPair (.iex b) = false) : NI'' p lbl e ((x, b, pls) :: s) ι c := by
   obtain ⟨c1, hr, hj, hn⟩ := h
-  obtain ⟨ws, he, hw⟩ := hj.2.2.evalAt (Spike.Lib.Form.opdVal_imm rs sl) ha
+  obtain ⟨ws, he, hw⟩ := hj.2.2.evalAt (Spike.Lib.Form.irVal_imm ι) ha
   have hst := Spike.Lib.Form.localStep_unpack (p := p) (i := i) hj.1 he
   exact ⟨_, hr.trans (.single hst), ⟨rfl, rfl, hj.2.2.bind _ _ hw⟩, hn.cons ((hn.evalAt ha he).unpack hc)⟩
 
-/-! ### Checked arithmetic and the `if` -/
-
-theorem NJ''.ops {t : Expr} {a b : At} {s : SEnv} {sl : Int → BitVec 64} {c : Ctl} {ta tb : Ty}
-    {pa pb : Scc.IR.Operand} {va vb : Nat} (h : NJ'' p lbl rs t s sl c)
+theorem NI''.ops {t : Expr} {a b : At} {s : SEnv} {ι : Scc.IR.Reg → Option Nat} {c : Ctl} {ta tb : Ty}
+    {pa pb : Scc.IR.Operand} {va vb : Nat} (h : NI'' p lbl t s ι c)
     (ha : sevalAt s a = some (ta, [.one pa])) (hb : sevalAt s b = some (tb, [.one pb]))
     (hta : numTy ta = true) (htb : numTy tb = true)
-    (hva : opdVal rs sl pa = some va) (hvb : opdVal rs sl pb = some vb) :
-    ∃ c1 wa wb, LocalRun p c c1 ∧ NodeJ lbl rs t s sl c1 ∧ EnvNum'' c1.env ∧
+    (hva : irVal ι pa = some va) (hvb : irVal ι pb = some vb) :
+    ∃ c1 wa wb, LocalRun p c c1 ∧ NodeI lbl t s ι c1 ∧ EnvNum'' c1.env ∧
       TermRun.evalAt c1.env a = some (ta, [wa]) ∧ TermRun.evalAt c1.env b = some (tb, [wb]) ∧
       ValRep lbl wa.val va ∧ ValRep lbl wb.val vb ∧ wa.val = .num va ∧ wb.val = .num vb ∧
       va < 2 ^ 64 ∧ vb < 2 ^ 64 := by
   obtain ⟨c1, hr, hj, hn⟩ := h
-  obtain ⟨wsa, hea, hwa⟩ := hj.2.2.evalAt (Spike.Lib.Form.opdVal_imm rs sl) ha
-  obtain ⟨wsb, heb, hwb⟩ := hj.2.2.evalAt (Spike.Lib.Form.opdVal_imm rs sl) hb
+  obtain ⟨wsa, hea, hwa⟩ := hj.2.2.evalAt (Spike.Lib.Form.irVal_imm ι) ha
+  obtain ⟨wsb, heb, hwb⟩ := hj.2.2.evalAt (Spike.Lib.Form.irVal_imm ι) hb
   have hna := hn.evalAt ha hea
   have hnb := hn.evalAt hb heb
   match wsa, wsb, hwa, hwb, hna, hnb with
@@ -348,6 +365,100 @@ theorem NJ''.ops {t : Expr} {a b : At} {s : SEnv} {sl : Int → BitVec 64} {c : 
     rw [valRep_num e1] at hra ⊢; rw [valRep_num e2] at hrb ⊢
     exact ⟨c1, wa, wb, hr, hj, hn, hea, heb, hra, hrb, hn1, hm1, hn2, hm2⟩
 
+theorem NI''.ifeq {a b : At} {yes no : Expr} {s : SEnv} {ι : Scc.IR.Reg → Option Nat} {c : Ctl} {ta tb : Ty}
+    {pa pb : Scc.IR.Operand} {va vb : Nat} (h : NI'' p lbl (.ifeq a b yes no) s ι c)
+    (ha : sevalAt s a = some (ta, [.one pa])) (hb : sevalAt s b = some (tb, [.one pb]))
+    (hta : numTy ta = true) (htb : numTy tb = true)
+    (hva : irVal ι pa = some va) (hvb : irVal ι pb = some vb) :
+    NI'' p lbl (if va = vb then yes else no) s ι c := by
+  obtain ⟨c1, wa, wb, hr, hj, hn, hea, heb, -, -, hna, hnb, -, -⟩ := h.ops ha hb hta htb hva hvb
+  have hst := localStep_ifeq (p := p) hj.1 hea heb hna hnb
+  exact ⟨_, hr.trans (.single hst), ⟨rfl, rfl, hj.2.2⟩, hn⟩
+
+theorem NJ''.atom {x : String} {a : At} {e : Expr} {s : SEnv} {sl : Int → BitVec 64} {c : Ctl} {t : Ty}
+    {pls : List WordPl} (h : NJ'' p lbl rs (.let_ x (.atom a) e) s sl c) (ha : sevalAt s a = some (t, pls)) :
+    NJ'' p lbl rs e ((x, t, pls) :: s) sl c :=
+  nj''_iff_slot.mpr (NI''.atom (nj''_iff_slot.mp h) ha)
+
+theorem NJ''.nameI {x : String} {a : At} {e : Expr} {s : SEnv} {sl : Int → BitVec 64} {c : Ctl} {t : Ty}
+    {pls : List WordPl} (h : NJ'' p lbl rs (.let_ x (.nameI a) e) s sl c) (ha : sevalAt s a = some (t, pls)) :
+    NJ'' p lbl rs e ((x, t, pls) :: s) sl c :=
+  nj''_iff_slot.mpr (NI''.nameI (nj''_iff_slot.mp h) ha)
+
+/-- A pair, the first atom's placements one per placement of its type. -/
+theorem NJ''.pair {x : String} {a b : At} {e : Expr} {s : SEnv} {sl : Int → BitVec 64} {c : Ctl} {t u : Ty}
+    {pa pb : List WordPl} (h : NJ'' p lbl rs (.let_ x (.pair a b) e) s sl c) (ha : sevalAt s a = some (t, pa))
+    (hb : sevalAt s b = some (u, pb)) (hla : plLen t = some pa.length) :
+    NJ'' p lbl rs e ((x, .prod t u, pa ++ pb) :: s) sl c :=
+  nj''_iff_slot.mpr (NI''.pair (nj''_iff_slot.mp h) ha hb hla)
+
+/-- A `pack`, the packed type with the atom's type's mask. -/
+theorem NJ''.pack {x w : String} {a : At} {e : Expr} {s : SEnv} {sl : Int → BitVec 64} {c : Ctl} {t τ : Ty}
+    {pls : List WordPl} (h : NJ'' p lbl rs (.let_ x (.pack a w τ) e) s sl c) (ha : sevalAt s a = some (t, pls))
+    (hτ : numMask τ = numMask t) : NJ'' p lbl rs e ((x, τ, pls) :: s) sl c :=
+  nj''_iff_slot.mpr (NI''.pack (nj''_iff_slot.mp h) ha hτ)
+
+theorem NJ''.packT {x : String} {a : At} {e : Expr} {s : SEnv} {sl : Int → BitVec 64} {c : Ctl} {t σ τ : Ty}
+    {pls : List WordPl} (h : NJ'' p lbl rs (.let_ x (.packT a σ τ) e) s sl c) (ha : sevalAt s a = some (t, pls))
+    (hτ : numMask τ = numMask t) : NJ'' p lbl rs e ((x, τ, pls) :: s) sl c :=
+  nj''_iff_slot.mpr (NI''.packT (nj''_iff_slot.mp h) ha hτ)
+
+theorem NJ''.asLanes {x : String} {sg : Bool} {w : Wd} {n : Nat} {e : Expr} {s : SEnv} {sl : Int → BitVec 64}
+    {c : Ctl} (h : NJ'' p lbl rs (.let_ x (.asLanes sg w (.lit n)) e) s sl c) (hn : n < 2 ^ 64) :
+    NJ'' p lbl rs e ((x, .lanes sg w, [.one (.imm (UInt64.ofNat n))]) :: s) sl c :=
+  nj''_iff_slot.mpr (NI''.asLanes (nj''_iff_slot.mp h) hn)
+
+/-- **`let (x, y) = a` emits nothing**: the first `nWords (accs u)`
+placements to `x`, the rest to `y`, where that count is `u`'s placements'
+and the pair has placements. -/
+theorem NJ''.split {a : At} {x y : String} {e : Expr} {s : SEnv} {sl : Int → BitVec 64} {c : Ctl} {u v : Ty}
+    {pls : List WordPl} {us : List TermRun.Acc} (h : NJ'' p lbl rs (.split a x y e) s sl c)
+    (ha : sevalAt s a = some (.prod u v, pls)) (hu : TermRun.accs u = some us)
+    (hk : plLen u = some (TermRun.nWords us)) (hpl : (plLen (.prod u v)).isSome = true) :
+    NJ'' p lbl rs e ((y, v, pls.drop (TermRun.nWords us)) :: (x, u, pls.take (TermRun.nWords us)) :: s) sl c :=
+  nj''_iff_slot.mpr (NI''.split (nj''_iff_slot.mp h) ha hu hk hpl)
+
+/-- **An index unpack emits nothing**: `x` bound to the package's
+placements at its body. -/
+theorem NJ''.unpack {a : At} {i x : String} {e : Expr} {s : SEnv} {sl : Int → BitVec 64} {c : Ctl} {b : Ty}
+    {pls : List WordPl} (h : NJ'' p lbl rs (.unpack a i x e) s sl c) (ha : sevalAt s a = some (.iex b, pls))
+    (hc : Scc.Obj.coupledPair (.iex b) = false) : NJ'' p lbl rs e ((x, b, pls) :: s) sl c :=
+  nj''_iff_slot.mpr (NI''.unpack (nj''_iff_slot.mp h) ha hc)
+
+/-! ### Checked arithmetic and the `if` -/
+
+theorem NJ''.ops {t : Expr} {a b : At} {s : SEnv} {sl : Int → BitVec 64} {c : Ctl} {ta tb : Ty}
+    {pa pb : Scc.IR.Operand} {va vb : Nat} (h : NJ'' p lbl rs t s sl c)
+    (ha : sevalAt s a = some (ta, [.one pa])) (hb : sevalAt s b = some (tb, [.one pb]))
+    (hta : numTy ta = true) (htb : numTy tb = true)
+    (hva : opdVal rs sl pa = some va) (hvb : opdVal rs sl pb = some vb) :
+    ∃ c1 wa wb, LocalRun p c c1 ∧ NodeJ lbl rs t s sl c1 ∧ EnvNum'' c1.env ∧
+      TermRun.evalAt c1.env a = some (ta, [wa]) ∧ TermRun.evalAt c1.env b = some (tb, [wb]) ∧
+      ValRep lbl wa.val va ∧ ValRep lbl wb.val vb ∧ wa.val = .num va ∧ wb.val = .num vb ∧
+      va < 2 ^ 64 ∧ vb < 2 ^ 64 := by
+  obtain ⟨c1, wa, wb, hr, hj, hrest⟩ := NI''.ops (nj''_iff_slot.mp h) ha hb hta htb
+    (by rw [Spike.Lib.Form.irVal_slotVal_apply]; exact hva) (by rw [Spike.Lib.Form.irVal_slotVal_apply]; exact hvb)
+  exact ⟨c1, wa, wb, hr, nodeJ_iff_slot.mpr hj, hrest⟩
+
+/-- **The checked `+`, fall-through** (ISA-free): `x` bound to the result
+at IR register `d`, which the new valuation `ι'` values at it, `ι'` agreeing
+with `ι` on the other placed operands. -/
+theorem NI''.add_ok {x : String} {a b : At} {e : Expr} {s : SEnv} {ι ι' : Scc.IR.Reg → Option Nat} {c : Ctl}
+    {ta tb : Ty} {pa pb : Scc.IR.Operand} {va vb : Nat} (h : NI'' p lbl (.let_ x (.add a b) e) s ι c)
+    (ha : sevalAt s a = some (ta, [.one pa])) (hb : sevalAt s b = some (tb, [.one pb]))
+    (hta : numTy ta = true) (htb : numTy tb = true)
+    (hva : irVal ι pa = some va) (hvb : irVal ι pb = some vb) (hlt : va + vb < 2 ^ 64)
+    {d : Scc.IR.Reg} (hd : ι' d = some (va + vb))
+    (hι : ∀ q ∈ s, ∀ pl ∈ q.2.2, ∀ o ∈ pl.opds, irVal ι' o = irVal ι o) :
+    NI'' p lbl e ((x, .int, [.one (.reg d)]) :: s) ι' c := by
+  obtain ⟨c1, wa, wb, hr, hj, hn, hea, heb, hra, hrb, hna, hnb, -, -⟩ := h.ops ha hb hta htb hva hvb
+  have hst := localStep_add (p := p) hj.1 hea heb
+  refine ⟨_, hr.trans (.single hst), (hj.step hst ?_ hι).2, hn.cons (NumOK.of_all fun w hw => ?_)⟩
+  · exact ⟨⟨va + vb, hd, Scc.Sem.valRep_addW hra hrb hlt⟩, trivial⟩
+  · simp only [List.mem_singleton] at hw
+    subst hw
+    exact ⟨va + vb, by simp [TermRun.addW, hna, hnb, TermRun.cst]; rfl, hlt⟩
+
 theorem NJ''.add_ok {x : String} {a b : At} {e : Expr} {s : SEnv} {sl : Int → BitVec 64} {c : Ctl} {ta tb : Ty}
     {pa pb : Scc.IR.Operand} {va vb : Nat} (h : NJ'' p lbl rs (.let_ x (.add a b) e) s sl c)
     (ha : sevalAt s a = some (ta, [.one pa])) (hb : sevalAt s b = some (tb, [.one pb]))
@@ -356,18 +467,33 @@ theorem NJ''.add_ok {x : String} {a b : At} {e : Expr} {s : SEnv} {sl : Int → 
     {d : Scc.IR.Reg} {k : Int} (hd : rs d = some k)
     (hfr : ∀ q ∈ s, ∀ pl ∈ q.2.2, ∀ o ∈ pl.opds, ∀ r k', o = .reg r → rs r = some k' → k' ≠ k)
     {v : BitVec 64} (hv : v.toNat = va + vb) :
-    NJ'' p lbl rs e ((x, .int, [.one (.reg d)]) :: s) (upd sl k v) c := by
-  obtain ⟨c1, wa, wb, hr, hj, hn, hea, heb, hra, hrb, hna, hnb, -, -⟩ := h.ops ha hb hta htb hva hvb
-  have hst := localStep_add (p := p) hj.1 hea heb
-  refine ⟨_, hr.trans (.single hst), (hj.step hst ?_ ?_).2, hn.cons (NumOK.of_all fun w hw => ?_)⟩
-  · refine ⟨⟨va + vb, ?_, Scc.Sem.valRep_addW hra hrb hlt⟩, trivial⟩
-    simp [opdVal, hd, upd_apply, hv]
-  · intro q hq pl hpl o ho
-    exact Spike.Lib.Form.opdVal_upd fun r k' hor hr' => by
-      simp [upd_apply, hfr q hq pl hpl o ho r k' hor hr']
+    NJ'' p lbl rs e ((x, .int, [.one (.reg d)]) :: s) (upd sl k v) c :=
+  nj''_iff_slot.mpr <| NI''.add_ok (ι' := slotVal rs (upd sl k v)) (nj''_iff_slot.mp h) ha hb hta htb
+    (by rw [Spike.Lib.Form.irVal_slotVal_apply]; exact hva) (by rw [Spike.Lib.Form.irVal_slotVal_apply]; exact hvb)
+    hlt (by simp [slotVal, hd, upd_apply, hv])
+    (fun q hq pl hpl o ho => by
+      rw [Spike.Lib.Form.irVal_slotVal_apply, Spike.Lib.Form.irVal_slotVal_apply]
+      exact Spike.Lib.Form.opdVal_upd fun r k' hor hr' => by
+        simp [upd_apply, hfr q hq pl hpl o ho r k' hor hr'])
+
+/-- **The checked `-`, fall-through** (ISA-free): `x` bound to the result
+at IR register `d`, which the new valuation `ι'` values at it, `ι'` agreeing
+with `ι` on the other placed operands. -/
+theorem NI''.sub_ok {x : String} {a b : At} {e : Expr} {s : SEnv} {ι ι' : Scc.IR.Reg → Option Nat} {c : Ctl}
+    {ta tb : Ty} {pa pb : Scc.IR.Operand} {va vb : Nat} (h : NI'' p lbl (.let_ x (.sub a b) e) s ι c)
+    (ha : sevalAt s a = some (ta, [.one pa])) (hb : sevalAt s b = some (tb, [.one pb]))
+    (hta : numTy ta = true) (htb : numTy tb = true)
+    (hva : irVal ι pa = some va) (hvb : irVal ι pb = some vb)
+    {d : Scc.IR.Reg} (hd : ι' d = some (va - vb))
+    (hι : ∀ q ∈ s, ∀ pl ∈ q.2.2, ∀ o ∈ pl.opds, irVal ι' o = irVal ι o) :
+    NI'' p lbl e ((x, .int, [.one (.reg d)]) :: s) ι' c := by
+  obtain ⟨c1, wa, wb, hr, hj, hn, hea, heb, hra, hrb, hna, hnb, hlta, -⟩ := h.ops ha hb hta htb hva hvb
+  have hst := localStep_sub (p := p) hj.1 hea heb
+  refine ⟨_, hr.trans (.single hst), (hj.step hst ?_ hι).2, hn.cons (NumOK.of_all fun w hw => ?_)⟩
+  · exact ⟨⟨va - vb, hd, Scc.Sem.valRep_subW hra hrb⟩, trivial⟩
   · simp only [List.mem_singleton] at hw
     subst hw
-    exact ⟨va + vb, by simp [TermRun.addW, hna, hnb, TermRun.cst]; rfl, hlt⟩
+    exact ⟨va - vb, by simp [TermRun.subW, hna, hnb, TermRun.cst]; rfl, by omega⟩
 
 theorem NJ''.sub_ok {x : String} {a b : At} {e : Expr} {s : SEnv} {sl : Int → BitVec 64} {c : Ctl} {ta tb : Ty}
     {pa pb : Scc.IR.Operand} {va vb : Nat} (h : NJ'' p lbl rs (.let_ x (.sub a b) e) s sl c)
@@ -377,28 +503,23 @@ theorem NJ''.sub_ok {x : String} {a b : At} {e : Expr} {s : SEnv} {sl : Int → 
     {d : Scc.IR.Reg} {k : Int} (hd : rs d = some k)
     (hfr : ∀ q ∈ s, ∀ pl ∈ q.2.2, ∀ o ∈ pl.opds, ∀ r k', o = .reg r → rs r = some k' → k' ≠ k)
     {v : BitVec 64} (hv : v.toNat = va - vb) :
-    NJ'' p lbl rs e ((x, .int, [.one (.reg d)]) :: s) (upd sl k v) c := by
-  obtain ⟨c1, wa, wb, hr, hj, hn, hea, heb, hra, hrb, hna, hnb, hlta, -⟩ := h.ops ha hb hta htb hva hvb
-  have hst := localStep_sub (p := p) hj.1 hea heb
-  refine ⟨_, hr.trans (.single hst), (hj.step hst ?_ ?_).2, hn.cons (NumOK.of_all fun w hw => ?_)⟩
-  · refine ⟨⟨va - vb, ?_, Scc.Sem.valRep_subW hra hrb⟩, trivial⟩
-    simp [opdVal, hd, upd_apply, hv]
-  · intro q hq pl hpl o ho
-    exact Spike.Lib.Form.opdVal_upd fun r k' hor hr' => by
-      simp [upd_apply, hfr q hq pl hpl o ho r k' hor hr']
-  · simp only [List.mem_singleton] at hw
-    subst hw
-    exact ⟨va - vb, by simp [TermRun.subW, hna, hnb, TermRun.cst]; rfl, by omega⟩
+    NJ'' p lbl rs e ((x, .int, [.one (.reg d)]) :: s) (upd sl k v) c :=
+  nj''_iff_slot.mpr <| NI''.sub_ok (ι' := slotVal rs (upd sl k v)) (nj''_iff_slot.mp h) ha hb hta htb
+    (by rw [Spike.Lib.Form.irVal_slotVal_apply]; exact hva) (by rw [Spike.Lib.Form.irVal_slotVal_apply]; exact hvb)
+    (by simp [slotVal, hd, upd_apply, hv])
+    (fun q hq pl hpl o ho => by
+      rw [Spike.Lib.Form.irVal_slotVal_apply, Spike.Lib.Form.irVal_slotVal_apply]
+      exact Spike.Lib.Form.opdVal_upd fun r k' hor hr' => by
+        simp [upd_apply, hfr q hq pl hpl o ho r k' hor hr'])
 
 theorem NJ''.ifeq {a b : At} {yes no : Expr} {s : SEnv} {sl : Int → BitVec 64} {c : Ctl} {ta tb : Ty}
     {pa pb : Scc.IR.Operand} {va vb : Nat} (h : NJ'' p lbl rs (.ifeq a b yes no) s sl c)
     (ha : sevalAt s a = some (ta, [.one pa])) (hb : sevalAt s b = some (tb, [.one pb]))
     (hta : numTy ta = true) (htb : numTy tb = true)
     (hva : opdVal rs sl pa = some va) (hvb : opdVal rs sl pb = some vb) :
-    NJ'' p lbl rs (if va = vb then yes else no) s sl c := by
-  obtain ⟨c1, wa, wb, hr, hj, hn, hea, heb, -, -, hna, hnb, -, -⟩ := h.ops ha hb hta htb hva hvb
-  have hst := localStep_ifeq (p := p) hj.1 hea heb hna hnb
-  exact ⟨_, hr.trans (.single hst), ⟨rfl, rfl, hj.2.2⟩, hn⟩
+    NJ'' p lbl rs (if va = vb then yes else no) s sl c :=
+  nj''_iff_slot.mpr (NI''.ifeq (nj''_iff_slot.mp h) ha hb hta htb
+    (by rw [Spike.Lib.Form.irVal_slotVal_apply]; exact hva) (by rw [Spike.Lib.Form.irVal_slotVal_apply]; exact hvb))
 
 /-- **The source at the overflow abort, with numeric leaves**: `AbSrc'`
 with `EnvNum''`. -/

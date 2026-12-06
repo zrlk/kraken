@@ -1,0 +1,9 @@
+CoreLang.Idx : Type
+CoreLang.Ty : Type
+CoreTerm.Cx : Type
+CoreTerm.Cx.unsealed : CoreTerm.Cx → List CoreLang.Idx
+CoreTerm.Cx.vars : CoreTerm.Cx → List (String × CoreLang.Ty × Bool)
+CoreTerm.tokRgn : CoreLang.Ty → Option CoreLang.Idx
+CoreTyping.EqI : CoreTerm.Cx → CoreLang.Idx → CoreLang.Idx → Prop
+CoreTyping.HoldsSealed : CoreTerm.Cx → CoreLang.Idx → Prop
+  := fun cx r => ∃ y t s, (y, t, true) ∈ cx.vars ∧ CoreTerm.tokRgn t = some s ∧ CoreTyping.EqI cx r s ∧ ¬s ∈ cx.unsealed

@@ -21,6 +21,8 @@ import Spike.Lib.X64WakeChildAt
 import Spike.Lib.X64WakePreA
 import Spike.Lib.X64WakeCloneIn
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.WakePh
 
 open Kraken Kraken.Promising Kraken.Promising.X64 Kraken.Promising.Lower.X64
@@ -45,7 +47,7 @@ inside main's stack range `r0` (`hin`; `r1` is off `r0`: `ClonePre.disj`). -/
 theorem parent_at_preR {exe : _root_.Executable} [Kraken.Executable.ValidLayout exe] {endPc : Int64}
     {kp : Nat} (hp : Lays exe SccCode.wakeCells kp) (hend : endPc = endOf exe SccCode.wakeCells kp)
     {Λ : Scc.Sem.Layout} {r0 r1 : Range} {X : State → Prop} {lbl : WeakMem.AllocLabel → Option Nat}
-    {t : Spike.Lib.X64WakeA64.Cfg} {s : TermRun.Cfg} (h : ClonePre Λ r0 r1 X lbl t s)
+    {t : Spike.Lib.X64WakeA64.Cfg} {s : TermRun.Cfg} (h : ClonePre lbs Λ r0 r1 X lbl t s)
     {R : Region} {F : MachineData → Prop} {cP : Ctl} {A fp ra tp : BitVec 64}
     (hat : ∀ th, t.1.threads = #[th] → At exe endPc R F ⟨cloneAt exe, oW, JS cP A fp ra tp⟩ th.st cP)
     (hin : (r0.lo : Int) ≤ R.base.toNat + R.lo ∧ (R.base.toNat : Int) + R.hi ≤ r0.lo + r0.size)
@@ -73,7 +75,7 @@ region. -/
 theorem parent_at_pre {exe : _root_.Executable} [Kraken.Executable.ValidLayout exe] {endPc : Int64}
     {kp : Nat} (hp : Lays exe SccCode.wakeCells kp) (hend : endPc = endOf exe SccCode.wakeCells kp)
     {Λ : Scc.Sem.Layout} {r0 r1 : Range} {X : State → Prop} {lbl : WeakMem.AllocLabel → Option Nat}
-    {t : Spike.Lib.X64WakeA64.Cfg} {s : TermRun.Cfg} (h : ClonePre Λ r0 r1 X lbl t s)
+    {t : Spike.Lib.X64WakeA64.Cfg} {s : TermRun.Cfg} (h : ClonePre lbs Λ r0 r1 X lbl t s)
     {R : Region} {F : MachineData → Prop} {cP : Ctl} {A fp ra tp : BitVec 64}
     (hat : ∀ th, t.1.threads = #[th] → At exe endPc R F ⟨cloneAt exe, oW, JS cP A fp ra tp⟩ th.st cP)
     (hRb : ∀ th : Thread isa, t.1.threads = #[th] →
@@ -100,7 +102,7 @@ hands it `r1`, in `At` of `childN` for `childR` (no deeper than `r1`), with
 theorem clonePre_child_at {exe : _root_.Executable} [Kraken.Executable.ValidLayout exe] {endPc : Int64}
     {kp : Nat} (hp : Lays exe SccCode.wakeCells kp) (hend : endPc = endOf exe SccCode.wakeCells kp)
     {Λ : Scc.Sem.Layout} {r0 r1 : Range} {X : State → Prop} {lbl : WeakMem.AllocLabel → Option Nat}
-    {t : Spike.Lib.X64WakeA64.Cfg} {s : TermRun.Cfg} (h : ClonePre Λ r0 r1 X lbl t s)
+    {t : Spike.Lib.X64WakeA64.Cfg} {s : TermRun.Cfg} (h : ClonePre lbs Λ r0 r1 X lbl t s)
     (hX : ∀ st, X st → st.exe = exe ∧ st.endPc = endPc ∧ st.decls = {})
     (htop : r1.lo + r1.size < 2 ^ 64) {lo : Int} (hlo : lo ≤ 0) (hsz : -lo ≤ r1.size) (cW : Ctl) :
     ∃ (th : Thread isa) (tls cA meW : Nat), t.1.threads = #[th] ∧

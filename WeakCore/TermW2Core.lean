@@ -110,7 +110,7 @@ theorem oneAt_of_noTwoT {T S : Ty} {b o : Nat} {us : List Acc} (hseg : SegOf T b
 
 theorem ValOf_ext {E0 E2 : TEnv} (hx : Ext E0 E2) {T : Ty} {ws : List Word} (h : ValOf E0 T ws) :
     ValOf E2 T ws :=
-  ValOf_mono hx.2.2.1.symm hx.2.2.2.1.symm hx.2.2.2.2.1 hx.2.2.2.2.2.1 h hx.2.2.2.2.2.2.1 hx.2.2.2.2.2.2.2.1
+  ValOf_mono (hdv := hx.devLe) hx.2.2.1.symm hx.2.2.2.1.symm hx.2.2.2.2.1 hx.2.2.2.2.2.1 h hx.2.2.2.2.2.2.1 hx.2.2.2.2.2.2.2.1
     hx.2.2.2.2.2.2.2.2.1 hx.rini
 
 /-- Two segments of a cell covering one offset are the same segment. -/

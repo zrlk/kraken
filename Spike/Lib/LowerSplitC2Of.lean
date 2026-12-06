@@ -65,7 +65,7 @@ theorem retsLe_of_walk (cx : Scc.Lower.Ctx) (hf : cx.frames = none) (rw : Nat) :
     | xchgAt b j v =>
       obtain ⟨t, bw, rb, o, tj, iv, μ, u, nu, mu, tv, w, s1, sc, hq, r', hb, hrf, hj, he, hg, hv, hs, hm, hr', rfl⟩ :=
         lowerC2_xchg_inv hr
-      exact ih _ _ _ _ r' hr' (walk2_tail_xchg hb hrf hj he hg hv hs hm hW)
+      exact ih _ _ _ _ r' hr' (walk2_tail_xchg hb hrf hj he (Spike.Lib.LowerShape.lowerC2_xchg_mode hr hb he) hg hv hs hm hW)
     | _ => first | exact absurd rfl hp | simp [lowerC2, pureOp] at hr
   | split a x y e ih =>
     intro env n l k r hr hW

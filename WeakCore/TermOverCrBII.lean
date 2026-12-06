@@ -1,6 +1,7 @@
 import WeakCore.TermPoolDefs
 import WeakCore.TermMainDefs
 import WeakCore.TermOwnG0Defs
+import WeakCore.TermGuardG
 
 /-! # TermOverCrBII: the open staging obligations of the `pool` clause's cover
 
@@ -33,18 +34,15 @@ def StepCrQ (cr pl : Nat → Ts → Res) (i : Nat) (P' : List Ts) (crS : Ts → 
   ∃ plq : Ts → Res, (∀ t, crS t = cr i t + plq t) ∧ (∀ t, plq t = .zero ∨ plq t = pl i t) ∧
     ∀ t, plq t ≠ .zero → t ∉ P'
 
-/-- (staging, thread step, stepping thread `i`) **The own cover after the step**, restricted to
-the step kinds `K` (on the pre-step term).  Hypotheses: the step context, the stepper's output at
-its witness `E'` (with the new pool credits `plh`, the `KeepQRS` slot), and the pre-state's pool
-cover and tags. -/
-def OpenOverCrOwnK (p : Prog) (k : Promises.Knobs) (arch : Arch) (Sp : Cfg → Cfg → Prop) (Init : Res) (MintOK : Res → Prop) (c0 : Cfg)
-    (K : TEnv → Cx → TTh → Prop) : Prop :=
+/-- `OpenOverCrOwnK` at guard `G` (`OpenOverCrOwnK` is its `winGg` instance). -/
+def OpenOverCrOwnKG (p : Prog) (k : Promises.Knobs) (arch : Arch) (Sp : Cfg → Cfg → Prop) (Init : Res) (MintOK : Res → Prop) (c0 : Cfg)
+    (G : TermGuardG.Guard) (K : TEnv → Cx → TTh → Prop) : Prop :=
   ∀ {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db : Nat → Ts → Res} {i : Nat} {th : TTh}
     {r : Memory × List Ts × TTh} {S : AllocLabel → Prop} {ρ : Nat → Nat} {η : TEnv} {cx : Cx} {Rf Rs : Res}
     (pl : Nat → Ts → Res),
     TCtxX p k arch Sp Init MintOK c0 c c' Eg Tot HP HS cr db i th r → EnvAt p Eg i th (Tot i) S ρ η cx Rf Rs →
     K (CE η) cx th → PromAbove (stOf r.1 r.2.1 r.2.2) →
-    TermOverCr.OverCrG Eg c (crPl cr pl) → PoolTag Eg c pl →
+    TermGuardG.OverCrGG G Eg c (crPl cr pl) → PoolTag Eg c pl →
     ∀ (crS : Ts → Res), StepCrQ cr pl i r.2.2.promises crS →
     ∀ (Tot' H' C F : Res) (cr' db' plh : Ts → Res) (Gd : List TermPiece.GdE) (E' : TEnv),
     TermPlant.BiOut th E' → TermPlant.KeepQRSB (CE η) E' (stOf c.mem c.pairs th) (stOf r.1 r.2.1 r.2.2) th crS cr' plh →
@@ -61,11 +59,21 @@ def OpenOverCrOwnK (p : Prog) (k : Promises.Knobs) (arch : Arch) (Sp : Cfg → C
       Rf + Rs + (HP i + HS) + pSum (stOf c.mem c.pairs th) crS + pSum (stOf r.1 r.2.1 r.2.2) db' + F →
     (∀ t, plh t ≠ .zero → t ∈ r.2.2.promises) → (∀ t, TermPlant.CrKeys (plh t)) →
     PfrG { gOf p k arch c i with pf := fun l => TermOwnG0Defs.PubAt th l } (CE η) E' →
+    (∀ L, FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc L → ∀ (t : Ts) (m : Msg), t ∈ r.2.2.promises →
+      c'.mem[t]? = some m → m.loc.label ≠ L) →
     ∀ (Sj : AllocLabel → Prop) l cl,
       (Cut (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') i Sj).sto l = some cl → cl.owner = some i →
       (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c').pfr l ≠ none →
-      TermOverCr.OverCrE (Cut (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') i Sj)
+      TermGuardG.OverCrEG G (Cut (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') i Sj)
         (stOf c'.mem c'.pairs r.2.2) (fun t => cr' t + plStep pl i (stOf r.1 r.2.1 r.2.2) plh t) l cl
+
+/-- (thread step, stepping thread `i`) **The own cover after the step**, restricted to
+the step kinds `K` (on the pre-step term).  Hypotheses: the step context, the stepper's output at
+its witness `E'` (with the new pool credits `plh`, the `KeepQRS` slot), and the pre-state's pool
+cover and tags. -/
+def OpenOverCrOwnK (p : Prog) (k : Promises.Knobs) (arch : Arch) (Sp : Cfg → Cfg → Prop) (Init : Res) (MintOK : Res → Prop) (c0 : Cfg)
+    (K : TEnv → Cx → TTh → Prop) : Prop :=
+  OpenOverCrOwnKG p k arch Sp Init MintOK c0 TermGuardG.winGg K
 
 /-- The own-path op kinds (store, xchg, xchgAt, xchgAtF, stl, stlw, bufInit) at an own frontier
 target (`OwnFrOp`): the share. -/
@@ -76,15 +84,15 @@ def KindA (E : TEnv) (cx : Cx) (th : TTh) : Prop :=
 frontier target): the share. -/
 def KindC (E : TEnv) (cx : Cx) (th : TTh) : Prop := ¬ KindA E cx th
 
-/-- (staging) The own cover at the own-path op kinds. -/
+/-- The own cover at the own-path op kinds. -/
 def OpenOverCrOwnA (p : Prog) (k : Promises.Knobs) (arch : Arch) (Sp : Cfg → Cfg → Prop) (Init : Res) (MintOK : Res → Prop) (c0 : Cfg) :
     Prop := OpenOverCrOwnK p k arch Sp Init MintOK c0 KindA
 
-/-- (staging) The own cover at the remaining kinds. -/
+/-- The own cover at the remaining kinds. -/
 def OpenOverCrOwnC (p : Prog) (k : Promises.Knobs) (arch : Arch) (Sp : Cfg → Cfg → Prop) (Init : Res) (MintOK : Res → Prop) (c0 : Cfg) :
     Prop := OpenOverCrOwnK p k arch Sp Init MintOK c0 KindC
 
-/-- (staging) The own cover at every step kind. -/
+/-- The own cover at every step kind. -/
 def OpenOverCrOwn (p : Prog) (k : Promises.Knobs) (arch : Arch) (Sp : Cfg → Cfg → Prop) (Init : Res) (MintOK : Res → Prop) (c0 : Cfg) :
     Prop := OpenOverCrOwnK p k arch Sp Init MintOK c0 (fun _ _ _ => True)
 
@@ -97,7 +105,17 @@ theorem openOverCrOwn_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : R
   · exact hA pl X Y e
   · exact hC pl X Y e
 
-/-- (staging, promise step of `j`) **The cover after a promise step**: the pool is unchanged
+/-- The two shares give the whole, at any guard. -/
+theorem openOverCrOwnKG_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {MintOK : Res → Prop}
+    {c0 : Cfg} {G : TermGuardG.Guard} (hA : OpenOverCrOwnKG p k arch Sp Init MintOK c0 G KindA)
+    (hC : OpenOverCrOwnKG p k arch Sp Init MintOK c0 G KindC) :
+    OpenOverCrOwnKG p k arch Sp Init MintOK c0 G (fun _ _ _ => True) := by
+  intro c c' Eg Tot HP HS cr db i th r S ρ η cx Rf Rs pl X Y _
+  by_cases e : KindA (CE η) cx th
+  · exact hA pl X Y e
+  · exact hC pl X Y e
+
+/-- (promise step of `j`) **The cover after a promise step**: the pool is unchanged
 (the new promise carries no pool credit), the promiser's credits are its new ones `cr'`
 (`PAcct`, `ThSys` at the planted environment). -/
 def OpenOverCrProm (p : Prog) (k : Promises.Knobs) (arch : Arch) (Sp : Cfg → Cfg → Prop) (Init : Res) (MintOK : Res → Prop) (c0 : Cfg)

@@ -5,6 +5,7 @@ CoreTerm.ExtName.deviceOnly : CoreTerm.ExtName → Bool
   match x with
   | CoreTerm.ExtName.devRecv w => true
   | CoreTerm.ExtName.devWrite w => true
+  | CoreTerm.ExtName.devWriteE w => true
   | CoreTerm.ExtName.devChoice w => true
   | CoreTerm.ExtName.devIrq => true
   | CoreTerm.ExtName.devOut w => true

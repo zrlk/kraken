@@ -115,9 +115,16 @@ def mainFrame (entry : Frontend.Entry) (sw : Nat) (out : Nat := 0) : Nat :=
 def mainSpill (entry : Frontend.Entry) (sw : Nat) (out : Nat := 0) : Nat :=
   8 * (out + 1 + mainSetup entry sw)
 
-/-- The frame sizes of a program's functions, in order. -/
+/-- The frame sizes of a program's functions, in order: each `(ctxOf p fi f).frame`, with the
+argument areas computed once for the program (`ctxOf` computes them per function, at a cost
+in the functions and tail calls of the whole program). -/
 def framesOf (p : IR.Program) : List Nat :=
-  p.funcs.zipIdx.map fun (f, fi) => (ctxOf p fi f).frame
+  let areas := StackMap.argAreas p Scc.Emit.A64.argRegs.length
+  p.funcs.zipIdx.map fun (f, fi) => (Scc.Emit.A64.fnCtx p.abortFn p.growth areas fi f).frame
+
+/-- `framesOf` is the frame of each function's context (`ctxOf`). -/
+theorem framesOf_eq_ctxOf (p : IR.Program) :
+    framesOf p = p.funcs.zipIdx.map fun (f, fi) => (ctxOf p fi f).frame := rfl
 
 /-- **The GC tables' stage** on the emitter's items `its`, with the witness
 `gw` (`Scc.Config.gcWit`): the reference stage `Scc.Cert.MapsA64.emitTables`
@@ -197,11 +204,14 @@ fails, `tables`), the placement data and the stack need table. `--host raw`: ref
 unless the trampolines precede every block entry (`Scc.Emit.A64.kabiFirst`). With
 `granule` (`scc --granule`), the emitter's items go through the
 post-emission pipeline (`Scc.Emit.A64.postEmit`: the granule pass) before the tables
-are appended; `items`, `prog` and `secs` stay the emitter's. -/
+are appended, and under `--host raw` its output must still have the trampolines first
+(`kabiFirst`); `items`, `prog` and `secs` stay the emitter's. -/
 def Emitted.listing (e : Emitted) (granule : Bool := false) : Except String Listing := do
   if e.low.ir.host == .raw then kabiFirst e.items
   let (tits, _) ← e.tables
   let items ← if granule then Prod.fst <$> postEmit e.low.ir e.items e.safepoints else pure e.items
+  -- the granule pass keeps the trampolines first
+  if granule && e.low.ir.host == .raw then kabiFirst items
   pure { text := ← render (items ++ tits), places := some e.places, need := e.need }
 
 /-- **A successful emission from its stages**: the emitter's items and

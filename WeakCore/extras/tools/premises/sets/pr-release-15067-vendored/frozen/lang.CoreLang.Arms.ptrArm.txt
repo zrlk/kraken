@@ -1,0 +1,3 @@
+CoreLang.Arms : Type
+CoreLang.Arms.ptrArm : CoreLang.Arms
+  := { ptrs := 1, units := 0, wide := 0, maxW := some 1 }

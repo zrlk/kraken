@@ -1,0 +1,6 @@
+-- As accept_split.u, but calling the block Split.i does not export: the
+-- interface from the other directory is the one in force, exit 1.
+import Split
+
+def main(u : Unit) : Int =
+  tail spHidden(42)

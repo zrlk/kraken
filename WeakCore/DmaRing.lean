@@ -207,8 +207,8 @@ def ringBoard : Board := { dev := "devMain", devTy := ringDevTy, argTy := .opq (
 /-- The start argument is well formed. -/
 theorem ring_argOK : BoardArgOK ring ringBoard := by
   refine ⟨?_, ?_, ?_⟩
-  · intro w hw; simp [ringBoard] at hw; exact ⟨4096, hw⟩
-  · intro i; simp [ringBoard, VRR, VR, cst, Promises.TVal.mk0]
+  · intro w hw; simp [ringBoard] at hw; exact .inl ⟨4096, hw⟩
+  · intro i; simp [ringBoard, VRR, VR, OpqR, RegAl, WinAl, cst, Promises.TVal.mk0]
   · simp only [ringBoard, Lay]
     refine ⟨?_, rfl, ?_, ?_, rfl⟩
     · simp [ShapeC, cst, Promises.TVal.mk0]
@@ -223,7 +223,7 @@ guards no buffer: the descriptor and data cells are public and unprotected, and 
 Trusted device assumption: the real device touches only what the code of the device's threads touches (the device
 thread and every thread descended from it by spawns). -/
 theorem dma_ring_tokens_unique_net {k : Promises.Knobs} {arch : Arch} {Init : TermSound.Res} (B : BoardOK ring ringBoard)
-    (hk : k.storeDepRts = true) {c : Cfg} (hr : TermExtStep.StepsE ring k arch 3 (startD ring ringBoard 3) c) :
+    (hk : k.storeDepRts = true) {c : Cfg} (hr : TermExtStep.StepsE ring k arch (startD ring ringBoard) c) :
     ∃ (Eg : TermCut.GEnv) (Tot HP : Nat → TermSound.Res) (HS : TermSound.Res) (cr db : Nat → WeakMem.Ts → TermSound.Res),
       TermMain.FrameTie ring k arch c Eg Tot ∧ TermMain.SysInvN ring k arch Init (fun _ => True) c Eg Tot HP HS cr db ∧
       ∀ n, TermMain.Debt c db (.rg n) = 0 →
@@ -239,7 +239,7 @@ def regRanges (env : Env) : List (Nat × Nat) := env.filterMap fun
 def RegsDisjoint (env : Env) : Prop := (regRanges env).Pairwise fun (a, l) (b, m) => a + l ≤ b ∨ b + m ≤ a
 def RegsDisjointAll (c0 : Cfg) : Prop :=
   ((c0.ths.toList.map (·.env)).flatMap regRanges).Pairwise fun (a, l) (b, m) => a + l ≤ b ∨ b + m ≤ a
-example : RegsDisjointAll (startD ring ringBoard 3) := by
+example : RegsDisjointAll (startD ring ringBoard) := by
   simp [RegsDisjointAll, startD, boardTh, ringBoard, regRanges]
 
 end DmaRing

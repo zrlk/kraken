@@ -1,0 +1,96 @@
+-- EAPOL frames carried in IEEE 802.11 data frames: an 802.11 data header, the LLC/SNAP header
+-- AA AA 03 00-00-00 and ethertype 88-8E, then the EAPOL frame (Supp.u's rx/tx).
+--
+-- Header: frame control byte 0 = type 2 (bits 2-3) and subtype * 16 (0 data, 8 QoS data, which
+-- adds a 2-byte QoS control field, so the header is 26 bytes), byte 1 flags (bit 0 to-DS, bit 1
+-- from-DS, bit 6 protected, bit 7 order: an HT control field follows); duration; addresses.  To
+-- the AP (to-DS): address 1 = BSSID, 2 = source (the station), 3 = destination (the
+-- authenticator).  From the AP (from-DS): 1 = destination (the station), 2 = BSSID, 3 = source.
+-- The AP is both BSSID and authenticator here: sp[0..6) AA, sp[6..12) SPA as in Supp.u.
+--
+--   dEapolWrap{s, e, t}(sp, sl, ep, el, n, tx, tl, seq) -> 32 + n, or 0 when it does not fit
+--       tx := a data frame (subtype 0, to-DS, sequence number seq) carrying ep[0..n).  0 also
+--       when a write is refused (n > el, or sp shorter than 12); tx may then hold a prefix, so 0
+--       means "send nothing".
+--   dEapolFind{r, s}(rx, rl, m, sp, sl) -> (code, off, len)
+--       rx[0..m) a received data frame: code 0 when it carries an EAPOL frame from the AP to this
+--       station, at rx[off..off+len), len = 4 + its body length (trailing bytes dropped).
+--       1 not a data or QoS data frame from the DS (or protected, or order bit set); 2 too short
+--       (for the headers, or for the EAPOL body length), or m > rl; 3 addresses; 4 not LLC/SNAP
+--       with ethertype 88-8E.  The caller copies rx[off..off+len) into the buffer it passes to
+--       supp (Bytes.u copyB).
+-- Protected frames are refused: the 4-way handshake runs in the clear; I: once keys are
+-- installed, the firmware decrypts group-key rekeying frames before handing them up (device side).
+
+import Bytes
+import Fb
+
+def dEapolWrap{s, e, t}(a : {Loc pub Array[s] U8 | ini >= s} * Int[s] * {Loc pub Array[e] U8 | ini >= e} * Int[e] * Int * {Loc pub Array[t] U8 | ini >= t} * Int[t] * Int) : Int =
+  let (sp, sl, ep, el, n, tx, tl, seq) = a
+  if (fLe((32 + n), tl)) = 1 then
+    let e0 = fillBc{t}(tx, tl, 0, 24, (cvt U8 0))
+    let e1 = e0 + (fPutc{t}(tx, tl, 0, 8))
+    let e2 = e1 + (fPutc{t}(tx, tl, 1, 1))
+    let e3 = e2 + (copyBc{s, t}(sp, sl, 0, tx, tl, 4, 6))
+    let e4 = e3 + (copyBc{s, t}(sp, sl, 6, tx, tl, 10, 6))
+    let e5 = e4 + (copyBc{s, t}(sp, sl, 0, tx, tl, 16, 6))
+    let e6 = e5 + (fPutLe16c{t}(tx, tl, 22, (fTimes4((fTimes4(seq))))))
+    let e7 = e6 + (put4c{t}(tx, tl, 24, (cvt U32 2863268608)))
+    let e8 = e7 + (put4c{t}(tx, tl, 28, (cvt U32 34958)))
+    let e9 = e8 + (copyBc{e, t}(ep, el, 0, tx, tl, 32, n))
+    if e9 = 0 then
+      ret (32 + n)
+    else
+      ret 0
+  else
+    ret 0
+
+-- The header length for frame control bytes f0, f1 (0 when not a data frame from the DS).
+def dHdrLen(a : Int * Int) : Int =
+  let (f0, f1) = a
+  if (toInt (fop and (cvt U64 f1) (cvt U64 195))) = 2 then
+    if f0 = 8 then
+      ret 24
+    else if f0 = 136 then
+      ret 26
+    else
+      ret 0
+  else
+    ret 0
+
+-- After the header (h bytes) checked out: addresses, LLC/SNAP, EAPOL length.
+def dBody{r, s}(a : {Loc pub Array[r] U8 | ini >= r} * Int[r] * Int * {Loc pub Array[s] U8 | ini >= s} * Int[s] * Int) : Int * Int * Int =
+  let (rx, rl, m, sp, sl, h) = a
+  let off = h + 8
+  if (fLe((off + 4), m)) = 1 then
+    let d = (diffB{r, s}(rx, rl, 4, sp, sl, 6, 6)) + ((diffB{r, s}(rx, rl, 10, sp, sl, 0, 6)) + (diffB{r, s}(rx, rl, 16, sp, sl, 0, 6)))
+    if d = 0 then
+      if (fcmp eq (get4{r}(rx, rl, h)) (cvt U32 2863268608)) = 1 then
+        if (fcmp eq (get4{r}(rx, rl, (h + 4))) (cvt U32 34958)) = 1 then
+          let len = 4 + fBe16{r}(rx, rl, (off + 2))
+          if (fLe((off + len), m)) = 1 then
+            ret (0, off, len)
+          else
+            ret (2, 0, 0)
+        else
+          ret (4, 0, 0)
+      else
+        ret (4, 0, 0)
+    else
+      ret (3, 0, 0)
+  else
+    ret (2, 0, 0)
+
+def dEapolFind{r, s}(a : {Loc pub Array[r] U8 | ini >= r} * Int[r] * Int * {Loc pub Array[s] U8 | ini >= s} * Int[s]) : Int * Int * Int =
+  let (rx, rl, m, sp, sl) = a
+  if (fLe(m, rl)) = 1 then
+    if (fLe(24, m)) = 1 then
+      let h = dHdrLen((fByte{r}(rx, rl, 0)), (fByte{r}(rx, rl, 1)))
+      if h = 0 then
+        ret (1, 0, 0)
+      else
+        tail dBody{r, s}(rx, rl, m, sp, sl, h)
+    else
+      ret (2, 0, 0)
+  else
+    ret (2, 0, 0)

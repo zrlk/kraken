@@ -30,8 +30,9 @@ The constants are for the default configuration only (`defaultCfg`: Linux, no co
 default `Layout`); `consts?` of the ISA modules is `none` for any other.
 
 **Which routines are constant** (`constRoutine`): the runtime functions `scc_rt_*` other than
-`scc_rt_main`, which calls the program's entry with its arguments, and `scc_rt_thr_worker`, which
-calls the spawned functions; those two and the user functions are computed per program.
+`scc_rt_main`, which calls the program's entry with its arguments, and the thread trampolines
+`scc_rt_thr_*` (one per spawned block, `scc_rt_thr_` followed by the block's mangled name), each
+of which calls its spawned function; those and the user functions are computed per program.
 
 Untrusted: nothing reads these constants yet (the emitter does not emit tables); the tests pin
 them against `compute` on the test programs.
@@ -73,7 +74,7 @@ structure RTables where
 
 /-- The runtime routines whose tables are constants (see the module docstring). -/
 def constRoutine (name : String) : Bool :=
-  startsK name "scc_rt_" && name != "scc_rt_main" && name != "scc_rt_thr_worker"
+  startsK name "scc_rt_" && name != "scc_rt_main" && !startsK name "scc_rt_thr_"
 
 /-- A fresh label of the emitter: its last `.`-separated component is `x` or `sp` followed by
 digits. Never an anchor. -/
@@ -143,11 +144,12 @@ on it.) -/
 def defaultCfg (cfg : Config) : Bool :=
   let d : Layout := {}
   match cfg with
-  | ⟨_, host, gc, ⟨hb, sb, cb, pb, mt, ⟨hbt, kb, gb, nb, mb, lb⟩⟩, _⟩ =>
+  | ⟨_, host, gc, ⟨hb, sb, cb, pb, mt, ⟨hbt, tb, kb, gb, nb, mb, lb⟩⟩, _⟩ =>
     host == .linux && gc == .none &&
     hb == d.heapBytes && sb == d.stackBytes && cb == d.stackCapBytes && pb == d.stackPoolBytes &&
-    mt == d.maxThreads && hbt == d.obj.headerBeforeTrace && kb == d.obj.kindBits &&
-    gb == d.obj.gcBits && nb == d.obj.nBits && mb == d.obj.mBits && lb == d.obj.lenBits
+    mt == d.maxThreads && hbt == d.obj.headerBeforeTrace && tb == d.obj.tagBits &&
+    kb == d.obj.kindBits && gb == d.obj.gcBits && nb == d.obj.nBits && mb == d.obj.mBits &&
+    lb == d.obj.lenBits
 
 /-! ## Tests -/
 
@@ -156,9 +158,12 @@ def defaultCfg (cfg : Config) : Bool :=
   !freshLabel ".Lscc_rt_grow.entry" && !freshLabel "scc_rt_grow" && !freshLabel ".Lf.x"
 #guard defaultCfg {} && defaultCfg { arch := .arm } &&
   !defaultCfg { layout := { maxThreads := 7 } } && !defaultCfg { host := .raw } &&
-  !defaultCfg { layout := { obj := { headerBeforeTrace := true } } }
+  !defaultCfg { layout := { obj := { headerBeforeTrace := true } } } &&
+  !defaultCfg { layout := { obj := { tagBits := 0, kindBits := 5 } } }
 #guard constRoutine "scc_rt_grow" && !constRoutine "scc_rt_main" &&
-  !constRoutine "scc_rt_thr_worker" && !constRoutine "wc_main"
+  !constRoutine "scc_rt_thr_worker" && !constRoutine "scc_rt_thr_aworker" &&
+  !constRoutine "scc_rt_thr__4Ring_worker" && !constRoutine "wc_main" &&
+  constRoutine "scc_rt_thread_init" && constRoutine "scc_rt_thread_reserve"
 
 /-- A toy text: routine `r` (an anchor `r.a`, a fresh label `r.x1`), then `s`. -/
 private def rtToyItems : List Item :=

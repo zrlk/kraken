@@ -5,8 +5,8 @@
 
     .L22_wc_main.sp3:                   -- x0 = the reserve's id 1
       str x0, [sp, #48]
-      movz x0, #4099
-      movk x0, #192, lsl #16            -- x0 = hdrH = 12587011 (n = 16, m = 3)
+      movz x0, #4127
+      movk x0, #192, lsl #16            -- x0 = hdrH = 12587039 (n = 16, m = 3)
       movz x1, #1
       bl scc_rt_alloc_tcb               -- (tcb2CallH), x30 = .sp4; the callee (allocTcbG_segWA, its frame of 192)
     .L22_wc_main.sp4:                   -- x0 = the TCB t = pinA + 144
@@ -17,7 +17,7 @@
 
 The frame's words `FrWH sl me cA fr` (the five spills, the cell at `[sp, #40]`, the caller's `x29`, `x30`) survive
 both calls (outside the callees' regions). The call's ghost record is `tcb2QH g c0 := ⟨g, hdrH, 112, c0⟩`: the
-counter's old value `112` is `scc_rt_start`'s first TCB (header `3331`, as in wake), so the TCB is `pinA + 144`
+counter's old value `112` is `scc_rt_start`'s first TCB (header `3359`, as in wake), so the TCB is `pinA + 144`
 (`tcb2QH_tcbOf`). `scc_rt_thread_init` at the second take returns wake's `kOf lab` (`k0 = 16384`).
 
 - `tcb2CallH`, `sp4AH`, `initCallH` (`block_spec`); `wcSp3InH`, `hello_wcSp3InH`, `hello_allocTcbIn`: the blocks,
@@ -54,7 +54,7 @@ set_option linter.unusedSimpArgs false
 
 /-- **The second call's block** at `.sp3`. -/
 def tcb2CallH : List Directive := parseAArch64("str x0, [sp, #48]
-movz x0, #4099
+movz x0, #4127
 movk x0, #192, lsl #16
 movz x1, #1
 bl scc_rt_alloc_tcb")
@@ -86,7 +86,7 @@ theorem hello_allocTcbIn : Ret0.AllocTcb.allocTcbIn SccCode.helloProg = true := 
 /-! ## The header, the ghost record, the TCB -/
 
 /-- **The second TCB's header** (`n = 12`, `m = 3`). -/
-abbrev hdrH : BitVec 64 := 12587011#64
+abbrev hdrH : BitVec 64 := 12587039#64
 
 theorem mOf_hdrH : mOf hdrH <<< 3 = 24#64 := by decide
 

@@ -56,9 +56,9 @@ set_option linter.unusedSimpArgs false
 /-! ## The allocation -/
 
 /-- **`rodata`'s allocation as the allocator's call**: at `rdCN`, `b` bound
-to a buffer of `m = 2` lane words, header `257`. -/
+to a buffer of `m = 2` lane words, header `271`. -/
 def rdQ : Call :=
-  ⟨rdCN, "b", .var "m", τ8, eW0, .intS (.lit 2), [TermRun.cst (.num 2)], 2, 257#64, 0#64, 0#64⟩
+  ⟨rdCN, "b", .var "m", τ8, eW0, .intS (.lit 2), [TermRun.cst (.num 2)], 2, 271#64, 0#64, 0#64⟩
 
 /-- **A call at `rdCN` is `rodata`'s allocation**: its binder, element
 type, continuation and count. -/
@@ -134,8 +134,8 @@ theorem rdPostS_setupPostS {lbl : WeakMem.AllocLabel → Option Nat} {ms : MemSi
     {r : Reg64s} (h : rdPostS lbl ms c r) : SetupPostS lbl rdX64 hello1Pl c r := by
   obtain ⟨l, ini, wo0, wo1, A, old, rfl, hl, hx0, -, -, hdx, hcx, hsi⟩ := h
   refine ⟨rfl, _, _, _, rfl, rfl, ⟨rfl, ?_, ?_⟩, ⟨by decide, ?_⟩, ⟨by decide, ?_⟩, trivial⟩
-  · show lbl l = some r.rax.toNat
-    rw [hx0]; exact hl
+  · show Scc.Sem.RefBase _ lbl l r.rax.toNat
+    rw [hx0]; exact Scc.Sem.RefBase.intro hl
   · show r.rdx.toBitVec.toNat = 8 * 0
     rw [hdx]; rfl
   · show r.rcx.toBitVec.toNat = 2
@@ -241,7 +241,7 @@ theorem nbX_sJp (hlo : R.lo ≤ -8) (hhi : 8 ≤ R.hi) {F0 : MachineData → Pro
   obtain ⟨q, ⟨σC, ⟨σ0, ⟨⟨c0', ⟨σe, v, ⟨⟨-, hfp, hra, -, -⟩, -⟩, -, hsl⟩, hbp⟩, hc⟩, rfl⟩, hbpC, hkeep⟩,
     l, ini, old, hv, hcl, hx0, hold, -⟩ := h
   obtain ⟨hx, hτ, he, hn⟩ := rdQ_facts (callOK_untp q.2) hc
-  obtain ⟨-, x, hw, hxv⟩ := hv
+  obtain ⟨-, x, hw, hxv⟩ := Scc.Sem.RefRep.exact_iff.mp hv
   simp only [Scc.Sem.wordAddr, Option.map_eq_some_iff] at hw
   obtain ⟨A, hl, rfl⟩ := hw
   have hx0' : σ.regs.rax.toNat = ms.heap + 16 * old + ms.off 2 τ8 := by rw [← hn, ← hτ]; exact hx0

@@ -302,15 +302,32 @@ theorem valB_null {g : G} {env : Env} {σs : List Ty} {s s1 : St} {r : St × Ty 
   exact valB_of_cntOld (cntOld_pub_noNames fun w hw l => by
     rw [List.mem_singleton] at hw; subst hw; exact not_names_null l)
 
+/-- A counted word of a code value (`cst (.loc ⟨i, 0⟩ 0)`) names only the code label `i`. -/
+theorem names_codeW {i : Nat} {rt : Ty} {w : Word} (hw : w ∈ pubWords rt [cst (.loc ⟨i, 0⟩ 0)])
+    {l : AllocLabel} (hn : Names l w) : l = i := by
+  obtain ⟨w0, h0, hn0, -⟩ := (pubWords_rtsSub rt).1 _ w hw l hn
+  rw [List.mem_singleton] at h0
+  subst h0
+  obtain ⟨a', g', hv', ea⟩ := hn0
+  have e : (cst (.loc ⟨i, 0⟩ 0)).val = WeakMem.Val.loc ⟨i, 0⟩ 0 := rfl
+  rw [e] at hv'; cases hv'
+  exact ea.symm
+
 theorem valB_fnptr {g : G} {env : Env} {σs : List Ty} {s s1 : St} {r : St × Ty × List Word}
     {sto : Sto} {lb : AllocLabel} {N : AllocLabel → Prop} {th : TTh} {f : String}
+    (hgc : ¬ lb < g.p.length) (hN : ∀ l, l < g.p.length → N l)
     (h : r ∈ evalOp g env σs s (.fnptr f)) : ValB sto s1 lb N th r.2.1 r.2.2 := by
   simp only [evalOp] at h
   split at h
   · simp only [List.mem_singleton] at h
     subst h
-    exact valB_of_cntOld (cntOld_pub_noNames fun w hw l => by
-      rw [List.mem_singleton] at hw; subst hw; exact not_names_num _ l)
+    have hlt : ∀ j, g.p.findIdx? (·.name == f) = some j → j < g.p.length := fun j hj => by
+      obtain ⟨hj', -⟩ := List.findIdx?_eq_some_iff_getElem.1 hj
+      exact hj'
+    have hi := hlt _ ‹_›
+    intro w hw
+    exact ⟨.inl fun hn => (hgc (by rw [names_codeW hw hn]; exact hi)).elim,
+      .inr (.inr fun l hn => hN l (by rw [names_codeW hw hn]; exact hi))⟩
   · cases h
 
 /-- A value whose counted words are none. -/
@@ -675,17 +692,27 @@ theorem stepB_ifnull {g : G} {mem : Memory} {pairs : List Ts} {th : TTh} {r : Me
     · simp only [List.mem_singleton] at hr
       subst hr
       exact stepB_same rfl rfl
-    · simp only [List.mem_singleton] at hr
-      subst hr
-      have hold := cntOld_evalAt he
-      refine stepB_push [(y, .ptr μ u, [w])] rfl rfl ?_
-      intro c hc
-      simp only [List.mem_singleton] at hc
-      subst hc
-      have e : pubWords (.ptr μ u) [w] = pubWords (.ptrOpt μ u) [w] := by
-        cases μ <;> simp [pubWords, sNo, mPub]
-      show CntOld th (pubWords (.ptr μ u) [w])
-      rw [e]; exact hold
+    · split at hr
+      · -- (dev arrays) the non-null branch binds the whole buffer at `refine (loc dev (array n τ)) (ini n)`
+        simp only [List.mem_singleton] at hr
+        subst hr
+        have hold := cntOld_evalAt he
+        refine stepB_push [(y, _, [w])] rfl rfl ?_
+        intro c hc
+        simp only [List.mem_singleton] at hc
+        subst hc
+        simpa [pubWords, sNo, mPub] using hold
+      · simp only [List.mem_singleton] at hr
+        subst hr
+        have hold := cntOld_evalAt he
+        refine stepB_push [(y, .ptr μ u, [w])] rfl rfl ?_
+        intro c hc
+        simp only [List.mem_singleton] at hc
+        subst hc
+        have e : pubWords (.ptr μ u) [w] = pubWords (.ptrOpt μ u) [w] := by
+          cases μ <;> simp [pubWords, sNo, mPub]
+        show CntOld th (pubWords (.ptr μ u) [w])
+        rw [e]; exact hold
     · cases hr
   · cases hr
 
@@ -698,6 +725,25 @@ theorem stepB_parity {g : G} {mem : Memory} {pairs : List Ts} {th : TTh} {r : Me
   all_goals first
     | (simp only [List.mem_singleton] at hr; subst hr; exact stepB_same rfl rfl)
     | cases hr
+
+/-- `iflt` binds `x` to `a`'s word: an old value. -/
+theorem stepB_iflt {g : G} {mem : Memory} {pairs : List Ts} {th : TTh} {r : Memory × List Ts × TTh}
+    {sto : Sto} {lb : AllocLabel} {N : AllocLabel → Prop} {a b : At} {x : String} {lt ge : Expr}
+    (hterm : th.term = .iflt a b x lt ge) (hr : r ∈ tstep g mem pairs th) :
+    StepB sto mem pairs lb N th r.2.2 := by
+  simp only [tstep, hterm] at hr
+  split at hr
+  · rename_i t w _ y he _
+    split at hr
+    · simp only [List.mem_singleton] at hr
+      subst hr
+      refine stepB_push [(x, t, [w])] rfl rfl ?_
+      intro c hc
+      simp only [List.mem_singleton] at hc
+      subst hc
+      exact cntOld_evalAt he
+    · cases hr
+  · cases hr
 
 theorem stepB_ifeq {g : G} {mem : Memory} {pairs : List Ts} {th : TTh} {r : Memory × List Ts × TTh}
     {sto : Sto} {lb : AllocLabel} {N : AllocLabel → Prop} {a b : At} {yes no : Expr}

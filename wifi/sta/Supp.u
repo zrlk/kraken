@@ -1,0 +1,266 @@
+-- The supplicant side of the IEEE 802.11 4-way handshake and group key handshake for WPA2-PSK
+-- with CCMP (AKM 00-0F-AC:2, EAPOL-Key descriptor type 2, key descriptor version 2: HMAC-SHA1-128
+-- MIC).  No device: one call takes the session and one received EAPOL frame and answers what to
+-- send and what to install.
+--
+--   supp{k, q, s, r, t}(c, kv, keys, ql, sp, sl, rx, rl, tx, tl) -> (c, keys, code, n)
+--
+-- c, kv     a SHA-1 context (`Sha1.u`; kv = nameI 105), own; scratch for every MIC.
+-- keys, ql  own, ql >= 128: PMK keys[0..32) (the caller's), PTK keys[32..80) (KCK 32, KEK 48,
+--           TK 64: the installed key), TPTK keys[80..128) (derived from the last message 1).
+-- sp, sl    published, sl >= 90 + the RSN element's length:
+--             sp[0..6) AA, sp[6..12) SPA, sp[44..76) SNonce, sp[88..) the station's RSN element
+--             (id 48, length, body: sent in message 2): set by the caller; SNonce fresh per
+--             handshake (the caller's random source);
+--             sp[12..44) ANonce, sp[76] 1 while a TPTK waits for message 3, sp[77] 1 once a PTK
+--             is installed, sp[78] 1 once a replay counter is stored, sp[80..88) that counter:
+--             kept by supp (zero them to start a session).
+-- rx, rl    the received EAPOL frame (published); its length is 4 + the EAPOL body length.
+-- tx, tl    published, room for the answer; n > 0: send tx[0..n).
+--
+-- code  1  message 1 accepted: TPTK derived, send message 2 (SNonce, RSN element, MIC).
+--       2  message 3 accepted: install the PTK (TK at keys[64..80)); the GTK is in the key data
+--          rx[99..99 + key data length), AES-key-wrapped with the KEK keys[48..64); send message 4.
+--       3  group message 1 accepted: the GTK is in rx's key data, wrapped with the KEK; send
+--          group message 2.
+--       4  message 3 again (the AP did not see message 4): send message 4 again, install nothing
+--          (installing the same key twice resets its packet numbers).
+--      10  not an EAPOL-Key frame with the RSN descriptor, or shorter than 99 bytes or than rl
+--      11  key information neither message 1, message 3 nor group message 1, or version not 2
+--      12  replay counter not above the stored one
+--      13  MIC wrong
+--      14  message 3 with no TPTK, or group message 1 with no PTK
+--      15  message 3's ANonce differs from message 1's
+--      16  key data length runs past the frame
+--      17  tx too small for the answer (a write to tx refused, Bytes.u checked writes; tx may hold
+--          a prefix of the answer)
+--      18  sp shorter than 90 + its RSN element's length or ql < 128 (checked first), or a later
+--          write to sp or the MIC refused (not reachable once that check passed)
+-- Codes >= 10 send nothing and, except 18 after the first check, change nothing.
+--
+-- Frame layout (IEEE 802.11, EAPOL-Key frames): EAPOL header (version, type 3, body length),
+-- descriptor type (byte 4), key information (5..6), key length (7..8), replay counter (9..16),
+-- nonce (17..48), key IV (49..64), key RSC (65..72), reserved (73..80), MIC (81..96), key data
+-- length (97..98), key data (99..).  Key information bits: 0-2 version, 3 pairwise, 6 install,
+-- 7 ack, 8 MIC, 9 secure, 10 error, 11 request, 12 encrypted key data.
+--
+-- The stored replay counter moves only after a MIC check succeeds; every frame (message 1 too)
+-- must carry a counter above it.  Message 1 never touches the installed PTK: a forged message 1
+-- replaces only the TPTK.  The answer echoes the received EAPOL version and replay counter; its
+-- key length is 0.  Key copies are zeroed after use (the bump allocator keeps them).
+
+import Bytes
+import OBytes
+import Fb
+import Sha1
+import Prf
+import EapolMic
+
+-- 0 when rx[0..n) is a well-formed EAPOL-Key frame, else 10 or 16.
+def hdrCode{r}(a : {Loc pub Array[r] U8 | ini >= r} * Int[r] * Int) : Int =
+  let (rx, rl, n) = a
+  if (fByte{r}(rx, rl, 1)) = 3 then
+    if (fByte{r}(rx, rl, 4)) = 2 then
+      if (fLe(99, n)) = 1 then
+        if (fLe(n, rl)) = 1 then
+          if (fLe((99 + fBe16{r}(rx, rl, 97)), n)) = 1 then
+            ret 0
+          else
+            ret 16
+        else
+          ret 10
+      else
+        ret 10
+    else
+      ret 10
+  else
+    ret 10
+
+-- 1 when rx's replay counter is above the stored one (or none is stored), else 0.
+def fresh{s, r}(a : {Loc pub Array[s] U8 | ini >= s} * Int[s] * {Loc pub Array[r] U8 | ini >= r} * Int[r]) : Int =
+  let (sp, sl, rx, rl) = a
+  if (fByte{s}(sp, sl, 78)) = 0 then
+    ret 1
+  else
+    tail lessB{s, r}(sp, sl, 80, rx, rl, 9, 8)
+
+-- Store rx's replay counter; returns the sum of the writes' statuses.
+def seen{s, r}(a : {Loc pub Array[s] U8 | ini >= s} * Int[s] * {Loc pub Array[r] U8 | ini >= r} * Int[r]) : Int =
+  let (sp, sl, rx, rl) = a
+  let e = copyBc{r, s}(rx, rl, 9, sp, sl, 80, 8)
+  ret (e + (putBc{s}(sp, sl, 78, (cvt U8 1))))
+
+-- The context's HMAC key := the KCK keys[off..off+16).
+def loadKck{q, k}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * {Loc own Array[q] U8 | ini >= q} * Int[q] * Int) : {Loc own Array[k] U32 | ini >= k} * {Loc own Array[q] U8 | ini >= q} =
+  let (c, kv, keys, ql, off) = a
+  let kl = nameI 16
+  let (keys1, kc) = copyOO{q, kl}(keys, ql, off, (newBuf[U8] kl), kl, 0, 16)
+  let (c1, kc1) = micKey{kl, k}(c, kv, kc, kl)
+  let kc2 = fillO{kl}(kc1, kl, 0, 16, (cvt U8 0))
+  ret (c1, keys1)
+
+-- micCheckN of rx[0..n) under the KCK keys[off..off+16).
+def micAt{q, r, k}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * {Loc own Array[q] U8 | ini >= q} * Int[q] * Int * {Loc pub Array[r] U8 | ini >= r} * Int[r] * Int) : {Loc own Array[k] U32 | ini >= k} * {Loc own Array[q] U8 | ini >= q} * Int =
+  let (c, kv, keys, ql, off, rx, rl, n) = a
+  let (c1, keys1) = loadKck{q, k}(c, kv, keys, ql, off)
+  let (c2, m) = micCheckN{r, k}(c1, kv, rx, rl, n)
+  ret (c2, keys1, m)
+
+-- The MIC of tx[0..n) under the KCK keys[off..off+16); (c, keys, 0), or 1 when it was refused.
+def micPut{q, t, k}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * {Loc own Array[q] U8 | ini >= q} * Int[q] * Int * {Loc pub Array[t] U8 | ini >= t} * Int[t] * Int) : {Loc own Array[k] U32 | ini >= k} * {Loc own Array[q] U8 | ini >= q} * Int =
+  let (c, kv, keys, ql, off, tx, tl, n) = a
+  let (c1, keys1) = loadKck{q, k}(c, kv, keys, ql, off)
+  let (c2, e) = micSetN{t, k}(c1, kv, tx, tl, n)
+  ret (c2, keys1, e)
+
+-- TPTK := PRF-384(PMK, ...) from the addresses and nonces in sp.
+def derive{q, s}(a : {Loc own Array[q] U8 | ini >= q} * Int[q] * {Loc pub Array[s] U8 | ini >= s} * Int[s]) : {Loc own Array[q] U8 | ini >= q} =
+  let (keys, ql, sp, sl) = a
+  let pl = nameI 32
+  let (keys1, pm) = copyOO{q, pl}(keys, ql, 0, (newBuf[U8] pl), pl, 0, 32)
+  let ol = nameI 48
+  let (pm1, pt) = ptkS{pl, s, ol}(pm, pl, sp, sl, (newBuf[U8] ol), ol)
+  let (pt1, keys2) = copyOO{ol, q}(pt, ol, 0, keys1, ql, 80, 48)
+  let pm2 = fillO{pl}(pm1, pl, 0, 32, (cvt U8 0))
+  let pt2 = fillO{ol}(pt1, ol, 0, 48, (cvt U8 0))
+  ret keys2
+
+-- tx[17..49) := SNonce when sn = 1 (else it stays zero); the write's status.
+def nonce{s, t}(a : {Loc pub Array[s] U8 | ini >= s} * Int[s] * {Loc pub Array[t] U8 | ini >= t} * Int[t] * Int) : Int =
+  let (sp, sl, tx, tl, sn) = a
+  if sn = 1 then
+    tail copyBc{s, t}(sp, sl, 44, tx, tl, 17, 32)
+  else
+    ret 0
+
+-- The answer in tx[0..99+dl) (its MIC zero): rx's EAPOL version and replay counter, key
+-- information ki, nonce per sn, key data sp[88..88+dl).  Returns 99 + dl, or 0 when a write was
+-- refused (tx may then hold a prefix; the caller sends nothing).
+def build{t, r, s}(a : {Loc pub Array[t] U8 | ini >= t} * Int[t] * {Loc pub Array[r] U8 | ini >= r} * Int[r] * {Loc pub Array[s] U8 | ini >= s} * Int[s] * Int * Int * Int) : Int =
+  let (tx, tl, rx, rl, sp, sl, ki, sn, dl) = a
+  let n = 99 + dl
+  let e0 = fillBc{t}(tx, tl, 0, n, (cvt U8 0))
+  let e1 = e0 + (putBc{t}(tx, tl, 0, (getB{r}(rx, rl, 0))))
+  let e2 = e1 + (putBc{t}(tx, tl, 1, (cvt U8 3)))
+  let e3 = e2 + (put2c{t}(tx, tl, 2, (95 + dl)))
+  let e4 = e3 + (putBc{t}(tx, tl, 4, (cvt U8 2)))
+  let e5 = e4 + (put2c{t}(tx, tl, 5, ki))
+  let e6 = e5 + (copyBc{r, t}(rx, rl, 9, tx, tl, 9, 8))
+  let e7 = e6 + (nonce{s, t}(sp, sl, tx, tl, sn))
+  let e8 = e7 + (put2c{t}(tx, tl, 97, dl))
+  let e9 = e8 + (copyBc{s, t}(sp, sl, 88, tx, tl, 99, dl))
+  if e9 = 0 then
+    ret n
+  else
+    ret 0
+
+-- (c, keys, code, n) when e = 0 (every write after the answer was built went through); else
+-- code 18 and nothing to send.  Unreachable once supp's entry check passed (sp holds 90 bytes
+-- and the RSN element; tx holds the answer).
+def sent{k, q}(a : {Loc own Array[k] U32 | ini >= k} * {Loc own Array[q] U8 | ini >= q} * Int * Int * Int) : {Loc own Array[k] U32 | ini >= k} * {Loc own Array[q] U8 | ini >= q} * Int * Int =
+  let (c, keys, code, n, e) = a
+  if e = 0 then
+    ret (c, keys, code, n)
+  else
+    ret (c, keys, 18, 0)
+
+-- Message 1: ANonce, TPTK, message 2.
+def onM1{k, q, s, r, t}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * {Loc own Array[q] U8 | ini >= q} * Int[q] * {Loc pub Array[s] U8 | ini >= s} * Int[s] * {Loc pub Array[r] U8 | ini >= r} * Int[r] * {Loc pub Array[t] U8 | ini >= t} * Int[t]) : {Loc own Array[k] U32 | ini >= k} * {Loc own Array[q] U8 | ini >= q} * Int * Int =
+  let (c, kv, keys, ql, sp, sl, rx, rl, tx, tl) = a
+  let dl = 2 + fByte{s}(sp, sl, 89)
+  let n = build{t, r, s}(tx, tl, rx, rl, sp, sl, 266, 1, dl)
+  if n = 0 then
+    ret (c, keys, 17, 0)
+  else
+    let e1 = copyBc{r, s}(rx, rl, 17, sp, sl, 12, 32)
+    let e2 = e1 + (putBc{s}(sp, sl, 76, (cvt U8 1)))
+    let keys1 = derive{q, s}(keys, ql, sp, sl)
+    let (c1, keys2, e3) = micPut{q, t, k}(c, kv, keys1, ql, 80, tx, tl, n)
+    tail sent{k, q}(c1, keys2, 1, n, (e2 + e3))
+
+-- Message 3 after its MIC is checked: message 4, and the PTK when a TPTK waits.
+def m3Ok{k, q, s, r, t}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * {Loc own Array[q] U8 | ini >= q} * Int[q] * {Loc pub Array[s] U8 | ini >= s} * Int[s] * {Loc pub Array[r] U8 | ini >= r} * Int[r] * {Loc pub Array[t] U8 | ini >= t} * Int[t]) : {Loc own Array[k] U32 | ini >= k} * {Loc own Array[q] U8 | ini >= q} * Int * Int =
+  let (c, kv, keys, ql, sp, sl, rx, rl, tx, tl) = a
+  let n = build{t, r, s}(tx, tl, rx, rl, sp, sl, 778, 0, 0)
+  if n = 0 then
+    ret (c, keys, 17, 0)
+  else
+    let e1 = seen{s, r}(sp, sl, rx, rl)
+    let (c1, keys1, e2) = micPut{q, t, k}(c, kv, keys, ql, 80, tx, tl, n)
+    if (e1 + e2) = 0 then
+      if (fByte{s}(sp, sl, 76)) = 1 then
+        let e3 = putBc{s}(sp, sl, 76, (cvt U8 0))
+        let e4 = e3 + (putBc{s}(sp, sl, 77, (cvt U8 1)))
+        tail sent{k, q}(c1, (copyO{q}(keys1, ql, 80, 32, 48)), 2, n, e4)
+      else
+        ret (c1, keys1, 4, n)
+    else
+      ret (c1, keys1, 18, 0)
+
+-- Message 3 (frame length n).
+def onM3{k, q, s, r, t}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * {Loc own Array[q] U8 | ini >= q} * Int[q] * {Loc pub Array[s] U8 | ini >= s} * Int[s] * {Loc pub Array[r] U8 | ini >= r} * Int[r] * {Loc pub Array[t] U8 | ini >= t} * Int[t] * Int) : {Loc own Array[k] U32 | ini >= k} * {Loc own Array[q] U8 | ini >= q} * Int * Int =
+  let (c, kv, keys, ql, sp, sl, rx, rl, tx, tl, n) = a
+  if ((fByte{s}(sp, sl, 76)) + (fByte{s}(sp, sl, 77))) = 0 then
+    ret (c, keys, 14, 0)
+  else if (diffB{r, s}(rx, rl, 17, sp, sl, 12, 32)) = 0 then
+    let (c1, keys1, m) = micAt{q, r, k}(c, kv, keys, ql, 80, rx, rl, n)
+    if m = 0 then
+      tail m3Ok{k, q, s, r, t}(c1, kv, keys1, ql, sp, sl, rx, rl, tx, tl)
+    else
+      ret (c1, keys1, 13, 0)
+  else
+    ret (c, keys, 15, 0)
+
+-- Group message 1 (frame length n).
+def onG1{k, q, s, r, t}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * {Loc own Array[q] U8 | ini >= q} * Int[q] * {Loc pub Array[s] U8 | ini >= s} * Int[s] * {Loc pub Array[r] U8 | ini >= r} * Int[r] * {Loc pub Array[t] U8 | ini >= t} * Int[t] * Int) : {Loc own Array[k] U32 | ini >= k} * {Loc own Array[q] U8 | ini >= q} * Int * Int =
+  let (c, kv, keys, ql, sp, sl, rx, rl, tx, tl, n) = a
+  if (fByte{s}(sp, sl, 77)) = 1 then
+    let (c1, keys1, m) = micAt{q, r, k}(c, kv, keys, ql, 32, rx, rl, n)
+    if m = 0 then
+      let ln = build{t, r, s}(tx, tl, rx, rl, sp, sl, 770, 0, 0)
+      if ln = 0 then
+        ret (c1, keys1, 17, 0)
+      else
+        let e1 = seen{s, r}(sp, sl, rx, rl)
+        let (c2, keys2, e2) = micPut{q, t, k}(c1, kv, keys1, ql, 32, tx, tl, ln)
+        tail sent{k, q}(c2, keys2, 3, ln, (e1 + e2))
+    else
+      ret (c1, keys1, 13, 0)
+  else
+    ret (c, keys, 14, 0)
+
+-- Dispatch on the key information of a well-formed, fresh frame of length n.  Message 1 is
+-- pairwise + ack (secure allowed, as in a rekey); message 3 pairwise + install + ack + MIC +
+-- secure + encrypted; group message 1 ack + MIC + secure + encrypted.
+def onKey{k, q, s, r, t}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * {Loc own Array[q] U8 | ini >= q} * Int[q] * {Loc pub Array[s] U8 | ini >= s} * Int[s] * {Loc pub Array[r] U8 | ini >= r} * Int[r] * {Loc pub Array[t] U8 | ini >= t} * Int[t] * Int) : {Loc own Array[k] U32 | ini >= k} * {Loc own Array[q] U8 | ini >= q} * Int * Int =
+  let (c, kv, keys, ql, sp, sl, rx, rl, tx, tl, n) = a
+  let ki = cvt U64 (fBe16{r}(rx, rl, 5))
+  let m = toInt (fop and ki (cvt U64 8136))
+  if (toInt (fop and ki (cvt U64 7))) = 2 then
+    if m = 136 then
+      tail onM1{k, q, s, r, t}(c, kv, keys, ql, sp, sl, rx, rl, tx, tl)
+    else if m = 648 then
+      tail onM1{k, q, s, r, t}(c, kv, keys, ql, sp, sl, rx, rl, tx, tl)
+    else if m = 5064 then
+      tail onM3{k, q, s, r, t}(c, kv, keys, ql, sp, sl, rx, rl, tx, tl, n)
+    else if m = 4992 then
+      tail onG1{k, q, s, r, t}(c, kv, keys, ql, sp, sl, rx, rl, tx, tl, n)
+    else
+      ret (c, keys, 11, 0)
+  else
+    ret (c, keys, 11, 0)
+
+def supp{k, q, s, r, t}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * {Loc own Array[q] U8 | ini >= q} * Int[q] * {Loc pub Array[s] U8 | ini >= s} * Int[s] * {Loc pub Array[r] U8 | ini >= r} * Int[r] * {Loc pub Array[t] U8 | ini >= t} * Int[t]) : {Loc own Array[k] U32 | ini >= k} * {Loc own Array[q] U8 | ini >= q} * Int * Int =
+  let (c, kv, keys, ql, sp, sl, rx, rl, tx, tl) = a
+  let n = 4 + fBe16{r}(rx, rl, 2)
+  let h = hdrCode{r}(rx, rl, n)
+  if ((fLe((90 + fByte{s}(sp, sl, 89)), sl)) + (fLe(128, ql))) = 2 then
+    if h = 0 then
+      if (fresh{s, r}(sp, sl, rx, rl)) = 1 then
+        tail onKey{k, q, s, r, t}(c, kv, keys, ql, sp, sl, rx, rl, tx, tl, n)
+      else
+        ret (c, keys, 12, 0)
+    else
+      ret (c, keys, h, 0)
+  else
+    ret (c, keys, 18, 0)

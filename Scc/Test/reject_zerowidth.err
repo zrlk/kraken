@@ -1,0 +1,1 @@
+reject_zerowidth.w: error: an array of zero-width elements is refused: its header would not be self-identifying

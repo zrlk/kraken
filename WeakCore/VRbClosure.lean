@@ -18,6 +18,7 @@ def FreshW (η : TEnv) (ws : List Word) : Prop :=
 /-- Z″: a `pub` reference at the syntactic head. -/
 def _root_.CoreLang.Ty.pubHead : Ty → Bool
   | .loc .pub _ | .ptr .pub _ | .ptrOpt .pub _ => true
+  | .loc .dev _ | .ptr .dev _ | .ptrOpt .dev _ => true
   | _ => false
 
 /-- F1: the pub head seen through a type variable (its witness), as W's `TEnv.ownTop`. -/
@@ -47,7 +48,7 @@ def RgnOwnE (η : TEnv) (t : Ty) (ws : List Word) : Prop := η.rgnTop t = true �
 def VRz (ρ : Nat → Nat) (η : TEnv) : Prop → Ty → Shp → List Word → Prop
   | _bk, .intS i, _, ws => ws.map (·.val) = [.num (ev ρ i)]
   | _bk, .int, _, ws => ∃ n, ws.map (·.val) = [.num n]
-  | _bk, .opq _, _, ws => ∃ n, ws.map (·.val) = [.num n]
+  | _bk, .opq o, _, ws => OpqR ρ η o ws   -- (Dev) as `VR`'s arm
   | _bk, .tid, _, ws => ∃ l c, ws.map (·.val) = [.loc ⟨l, 0⟩ 0] ∧ η.sto l = some c ∧ c.ty = .unit ∧
       ModeOKb η.tid η.pfr η.seen (∀ N e, c.ty ≠ .array (.lit N) e) .pub l c ws
   | _bk, .fix sg w, rt, ws => rt = .fix sg w ∧ ∃ n, ws.map (·.val) = [.num n] ∧ n < pw2 w
@@ -77,9 +78,9 @@ def VRz (ρ : Nat → Nat) (η : TEnv) : Prop → Ty → Shp → List Word → P
         (j < (armsOf Ra).length → ∃ q, ofArm Ra j p = some q ∧ VRz ρ η False a (shp Ra) q) ∧
         ((armsOf Ra).length ≤ j → ∃ q, ofArm Rb (j - (armsOf Ra).length) p = some q ∧ VRz ρ η False b (shp Rb) q))
   | _bk, .tvar k, rt, ws => ∃ ws', WLe ws' ws ∧ η.get k rt ws'
-  | _bk, .code σ τ _, rt, ws => ∃ i d, ws.map (·.val) = [.num i] ∧ η.prog[i]? = some d ∧
+  | _bk, .code σ τ k, rt, ws => ∃ i d, ws.map (·.val) = [.loc ⟨i, 0⟩ 0] ∧ η.prog[i]? = some d ∧
       η.prog.find? (·.name == d.name) = some d ∧ d.tparams = [] ∧ d.idx = [] ∧
-      cl ρ η.wit 0 0 σ = clD d.argTy ∧ cl ρ η.wit 0 0 τ = clD d.retTy
+      cl ρ η.wit 0 0 σ = clD d.argTy ∧ cl ρ η.wit 0 0 τ = clD d.retTy ∧ KindLe d k
   -- T3c-3: a reference's cell is in Σ, holds exactly the closure of the target
   -- type (invariant: no strong update), and agrees with the mode
   | bk, .ptr μ u, _, ws => ∃ a c, ws.map (·.val) = [.loc a 0] ∧ a.offset = 0 ∧ η.sto a.label = some c ∧
@@ -92,7 +93,7 @@ def VRz (ρ : Nat → Nat) (η : TEnv) : Prop → Ty → Shp → List Word → P
           IniAt (modeIni μ η.ini η.rini) c a U
   | bk, .ptrOpt μ u, _, ws => ws.map (·.val) = [.null] ∨
       ∃ a c, ws.map (·.val) = [.loc a 0] ∧ a.offset = 0 ∧ η.sto a.label = some c ∧
-        Fd c.ty (cl ρ η.wit 0 0 u) ∧ ModeOKb η.tid η.pfr η.seen (bk ∨ ∀ N e, c.ty ≠ .array (.lit N) e) μ a.label c ws ∧ accs c.ty ≠ none
+        Fd c.ty (cl ρ η.wit 0 0 u) ∧ ModeOKb η.tid η.pfr η.seen (bk ∨ ∀ N e, c.ty = .array (.lit N) e → N ≤ η.rc a.label) μ a.label c ws ∧ (accs c.ty ≠ none ∨ (μ = .dev ∧ ∃ N e, c.ty = .array (.lit N) e ∧ accs e ≠ none ∧ N ≤ η.ini a.label))
   | _bk, .void, _, _ => False
   -- T3c: some closed witness `s`; its variable has no values (`push0`), which
   -- `guardT` keeps where `VR` reads only witnesses (code signatures, and from
@@ -119,7 +120,7 @@ def VRz (ρ : Nat → Nat) (η : TEnv) : Prop → Ty → Shp → List Word → P
 def VRb2 (ρ : Nat → Nat) (η : TEnv) : Prop → Ty → Shp → List Word → Prop
   | _bk, .intS i, _, ws => ws.map (·.val) = [.num (ev ρ i)]
   | _bk, .int, _, ws => ∃ n, ws.map (·.val) = [.num n]
-  | _bk, .opq _, _, ws => ∃ n, ws.map (·.val) = [.num n]
+  | _bk, .opq o, _, ws => OpqR ρ η o ws   -- (Dev) as `VR`'s arm
   | _bk, .tid, _, ws => ∃ l c, ws.map (·.val) = [.loc ⟨l, 0⟩ 0] ∧ η.sto l = some c ∧ c.ty = .unit ∧
       ModeOKb η.tid η.pfr η.seen (∀ N e, c.ty ≠ .array (.lit N) e) .pub l c ws
   | _bk, .fix sg w, rt, ws => rt = .fix sg w ∧ ∃ n, ws.map (·.val) = [.num n] ∧ n < pw2 w
@@ -149,9 +150,9 @@ def VRb2 (ρ : Nat → Nat) (η : TEnv) : Prop → Ty → Shp → List Word → 
         (j < (armsOf Ra).length → ∃ q, ofArm Ra j p = some q ∧ VRb2 ρ η False a (shp Ra) q) ∧
         ((armsOf Ra).length ≤ j → ∃ q, ofArm Rb (j - (armsOf Ra).length) p = some q ∧ VRb2 ρ η False b (shp Rb) q))
   | bk, .tvar k, rt, ws => ∃ ws', WLe ws' ws ∧ (η.get k rt ws' ∨ (VRz (fun _ => 0) (CE η) bk (η.wit k) rt ws' ∧ ∃ S0 w0, η.rels k S0 w0))
-  | _bk, .code σ τ _, rt, ws => ∃ i d, ws.map (·.val) = [.num i] ∧ η.prog[i]? = some d ∧
+  | _bk, .code σ τ k, rt, ws => ∃ i d, ws.map (·.val) = [.loc ⟨i, 0⟩ 0] ∧ η.prog[i]? = some d ∧
       η.prog.find? (·.name == d.name) = some d ∧ d.tparams = [] ∧ d.idx = [] ∧
-      cl ρ η.wit 0 0 σ = clD d.argTy ∧ cl ρ η.wit 0 0 τ = clD d.retTy
+      cl ρ η.wit 0 0 σ = clD d.argTy ∧ cl ρ η.wit 0 0 τ = clD d.retTy ∧ KindLe d k
   -- T3c-3: a reference's cell is in Σ, holds exactly the closure of the target
   -- type (invariant: no strong update), and agrees with the mode
   | bk, .ptr μ u, _, ws => ∃ a c, ws.map (·.val) = [.loc a 0] ∧ a.offset = 0 ∧ η.sto a.label = some c ∧
@@ -164,7 +165,7 @@ def VRb2 (ρ : Nat → Nat) (η : TEnv) : Prop → Ty → Shp → List Word → 
           IniAt (modeIni μ η.ini η.rini) c a U
   | bk, .ptrOpt μ u, _, ws => ws.map (·.val) = [.null] ∨
       ∃ a c, ws.map (·.val) = [.loc a 0] ∧ a.offset = 0 ∧ η.sto a.label = some c ∧
-        Fd c.ty (cl ρ η.wit 0 0 u) ∧ ModeOKb η.tid η.pfr η.seen (bk ∨ ∀ N e, c.ty ≠ .array (.lit N) e) μ a.label c ws ∧ accs c.ty ≠ none
+        Fd c.ty (cl ρ η.wit 0 0 u) ∧ ModeOKb η.tid η.pfr η.seen (bk ∨ ∀ N e, c.ty = .array (.lit N) e → N ≤ η.rc a.label) μ a.label c ws ∧ (accs c.ty ≠ none ∨ (μ = .dev ∧ ∃ N e, c.ty = .array (.lit N) e ∧ accs e ≠ none ∧ N ≤ η.ini a.label))
   | _bk, .void, _, _ => False
   -- T3c: some closed witness `s`; its variable has no values (`push0`), which
   -- `guardT` keeps where `VR` reads only witnesses (code signatures, and from
@@ -193,7 +194,7 @@ def VRb2 (ρ : Nat → Nat) (η : TEnv) : Prop → Ty → Shp → List Word → 
 theorem ModeOKb_flag {i P S} {bk bk' : Prop} (hb : bk → bk') {μ l c ws} (h : ModeOKb i P S bk μ l c ws) :
     ModeOKb i P S bk' μ l c ws := by
   cases μ with
-  | pub | rgn _ => obtain ⟨f, hf, h⟩ := h; exact ⟨f, hf, h.imp id (Or.imp id (And.imp id hb))⟩
+  | pub | rgn _ | dev => obtain ⟨f, hf, h⟩ := h; exact ⟨f, hf, h.imp id (Or.imp id (And.imp id hb))⟩
   | _ => exact h
 
 theorem VRb_flag (t : Ty) : ∀ (ρ : Nat → Nat) (η : TEnv) (bk bk' : Prop) (rt : Shp) (ws : List Word),
@@ -247,6 +248,22 @@ theorem VR_pubFresh {ρ : Nat → Nat} {η : TEnv} {t : Ty} {rt : Shp} {ws : Lis
     · obtain rfl : a = a' := by have := h1.symm.trans ha'; simpa using this
       exact hm
   | .loc .pub u, _, h =>
+    simp only [VR] at h
+    rcases h with h | ⟨a, c, U, h1, -, -, -, hm, -⟩
+    · rw [h.1] at ha'; simp at ha'
+    · obtain rfl : a = a' := by have := h1.symm.trans ha'; simpa using this
+      exact hm
+  | .ptr .dev u, _, h =>
+    simp only [VR] at h; obtain ⟨a, c, h1, -, -, -, hm, -⟩ := h
+    obtain rfl : a = a' := by have := h1.symm.trans ha'; simpa using this
+    exact hm
+  | .ptrOpt .dev u, _, h =>
+    simp only [VR] at h
+    rcases h with h | ⟨a, c, h1, -, -, -, hm, -⟩
+    · rw [h] at ha'; simp at ha'
+    · obtain rfl : a = a' := by have := h1.symm.trans ha'; simpa using this
+      exact hm
+  | .loc .dev u, _, h =>
     simp only [VR] at h
     rcases h with h | ⟨a, c, U, h1, -, -, -, hm, -⟩
     · rw [h.1] at ha'; simp at ha'
@@ -614,6 +631,8 @@ theorem VR_VRb2 (t : Ty) : ∀ (ρ : Nat → Nat) (η : TEnv) (bk : Prop) (rt : 
   | tvar k =>
     intro ρ η bk rt ws hR h; simp only [VR] at h; simp only [VRb2]
     obtain ⟨ws', h1, h2⟩ := h; exact ⟨ws', h1, Or.inl h2⟩
+  | opq o =>
+    intro ρ η bk rt ws hR h; simp only [VR] at h; simp only [VRb2]; exact h
   | _ =>
     intro ρ η bk rt ws hR h
     (try simp only [VR] at h) <;> (try simp only [VRb2]) <;> exact h

@@ -1,0 +1,83 @@
+CoreLang.Ty : Type
+CoreTerm.At : Type
+CoreTerm.Expr : Type
+CoreTerm.Expr.cas : Bool → Bool → CoreTerm.At → CoreTerm.At → CoreTerm.At → String → CoreTerm.Expr → CoreTerm.Expr → CoreTerm.Expr
+CoreTerm.Expr.case : CoreTerm.At → String → CoreTerm.Expr → String → CoreTerm.Expr → CoreTerm.Expr
+CoreTerm.Expr.casp : Bool →
+  Bool →
+    CoreTerm.At →
+      CoreTerm.At → CoreTerm.At → CoreTerm.At → CoreTerm.At → String → CoreTerm.Expr → CoreTerm.Expr → CoreTerm.Expr
+CoreTerm.Expr.ifeq : CoreTerm.At → CoreTerm.At → CoreTerm.Expr → CoreTerm.Expr → CoreTerm.Expr
+CoreTerm.Expr.iflt : CoreTerm.At → CoreTerm.At → String → CoreTerm.Expr → CoreTerm.Expr → CoreTerm.Expr
+CoreTerm.Expr.ifnull : CoreTerm.At → CoreTerm.Expr → String → CoreTerm.Expr → CoreTerm.Expr
+CoreTerm.Expr.let_ : String → CoreTerm.Op → CoreTerm.Expr → CoreTerm.Expr
+CoreTerm.Expr.openPub : CoreTerm.At → String → String → String → CoreTerm.Expr → CoreTerm.Expr
+CoreTerm.Expr.parity : CoreTerm.At → String → CoreTerm.Expr → CoreTerm.Expr → CoreTerm.Expr
+CoreTerm.Expr.region : CoreTerm.At → String → String → String → CoreTerm.Expr → CoreTerm.Expr
+CoreTerm.Expr.ret : CoreTerm.At → CoreTerm.Expr
+CoreTerm.Expr.split : CoreTerm.At → String → String → CoreTerm.Expr → CoreTerm.Expr
+CoreTerm.Expr.tail : String → List String → CoreTerm.At → optParam (List CoreLang.Ty) [] → CoreTerm.Expr
+CoreTerm.Expr.unpack : CoreTerm.At → String → String → CoreTerm.Expr → CoreTerm.Expr
+CoreTerm.Expr.unpackT : CoreTerm.At → String → String → CoreTerm.Expr → CoreTerm.Expr
+CoreTerm.Op : Type
+CoreTerm.frameCells : List (String × Nat) → (String → Nat) → (CoreTerm.At → Nat) → String → List String → CoreTerm.Expr → Nat
+  eq_def ∀ (ws : List (String × Nat)) (calleeCells : String → Nat) (codeCells : CoreTerm.At → Nat) (self : String)
+  (vs : List String) (x : CoreTerm.Expr),
+  CoreTerm.frameCells ws calleeCells codeCells self vs x =
+    match x with
+    | CoreTerm.Expr.let_ x op e =>
+      have below :=
+        match op with
+        | CoreTerm.Op.call f is a ts => calleeCells f
+        | CoreTerm.Op.callc g a => codeCells g
+        | x => 0;
+      max (CoreTerm.liveWords ws vs (CoreTerm.Expr.let_ x op e) + below)
+        (CoreTerm.frameCells ws calleeCells codeCells self (vs ++ [x]) e)
+    | CoreTerm.Expr.split a x y e =>
+      max (CoreTerm.liveWords ws vs (CoreTerm.Expr.split a x y e))
+        (CoreTerm.frameCells ws calleeCells codeCells self (vs ++ [x, y]) e)
+    | CoreTerm.Expr.unpack a i x e =>
+      max (CoreTerm.liveWords ws vs (CoreTerm.Expr.unpack a i x e))
+        (CoreTerm.frameCells ws calleeCells codeCells self (vs ++ [x]) e)
+    | CoreTerm.Expr.unpackT a α x e =>
+      max (CoreTerm.liveWords ws vs (CoreTerm.Expr.unpackT a α x e))
+        (CoreTerm.frameCells ws calleeCells codeCells self (vs ++ [x]) e)
+    | CoreTerm.Expr.region a r p t e =>
+      max (CoreTerm.liveWords ws vs (CoreTerm.Expr.region a r p t e))
+        (CoreTerm.frameCells ws calleeCells codeCells self (vs ++ [p, t]) e)
+    | CoreTerm.Expr.openPub a r p c e =>
+      max (CoreTerm.liveWords ws vs (CoreTerm.Expr.openPub a r p c e))
+        (CoreTerm.frameCells ws calleeCells codeCells self (vs ++ [p, c]) e)
+    | CoreTerm.Expr.case a x e₁ y e₂ =>
+      max (CoreTerm.liveWords ws vs (CoreTerm.Expr.case a x e₁ y e₂))
+        (max (CoreTerm.frameCells ws calleeCells codeCells self (vs ++ [x]) e₁)
+          (CoreTerm.frameCells ws calleeCells codeCells self (vs ++ [y]) e₂))
+    | CoreTerm.Expr.ifnull a e₁ x e₂ =>
+      max (CoreTerm.liveWords ws vs (CoreTerm.Expr.ifnull a e₁ x e₂))
+        (max (CoreTerm.frameCells ws calleeCells codeCells self vs e₁)
+          (CoreTerm.frameCells ws calleeCells codeCells self (vs ++ [x]) e₂))
+    | CoreTerm.Expr.parity a k e₁ e₂ =>
+      max (CoreTerm.liveWords ws vs (CoreTerm.Expr.parity a k e₁ e₂))
+        (max (CoreTerm.frameCells ws calleeCells codeCells self vs e₁)
+          (CoreTerm.frameCells ws calleeCells codeCells self vs e₂))
+    | CoreTerm.Expr.ifeq a b e₁ e₂ =>
+      max (CoreTerm.liveWords ws vs (CoreTerm.Expr.ifeq a b e₁ e₂))
+        (max (CoreTerm.frameCells ws calleeCells codeCells self vs e₁)
+          (CoreTerm.frameCells ws calleeCells codeCells self vs e₂))
+    | CoreTerm.Expr.iflt a b x e₁ e₂ =>
+      max (CoreTerm.liveWords ws vs (CoreTerm.Expr.iflt a b x e₁ e₂))
+        (max (CoreTerm.frameCells ws calleeCells codeCells self (vs ++ [x]) e₁)
+          (CoreTerm.frameCells ws calleeCells codeCells self (vs ++ [x]) e₂))
+    | CoreTerm.Expr.cas acq rel w e v t ok fail =>
+      max (CoreTerm.liveWords ws vs (CoreTerm.Expr.cas acq rel w e v t ok fail))
+        (max (CoreTerm.frameCells ws calleeCells codeCells self (vs ++ [t]) ok)
+          (CoreTerm.frameCells ws calleeCells codeCells self (vs ++ [t]) fail))
+    | CoreTerm.Expr.casp acq rel w e0 e1 v0 v1 t ok fail =>
+      max (CoreTerm.liveWords ws vs (CoreTerm.Expr.casp acq rel w e0 e1 v0 v1 t ok fail))
+        (max (CoreTerm.frameCells ws calleeCells codeCells self (vs ++ [t]) ok)
+          (CoreTerm.frameCells ws calleeCells codeCells self (vs ++ [t]) fail))
+    | CoreTerm.Expr.ret a => CoreTerm.liveWords ws vs (CoreTerm.Expr.ret a)
+    | CoreTerm.Expr.tail f is a ts =>
+      if (f == self) = true then CoreTerm.liveWords ws vs (CoreTerm.Expr.tail f is a ts)
+      else max (CoreTerm.liveWords ws vs (CoreTerm.Expr.tail f is a ts)) (calleeCells f)
+CoreTerm.liveWords : List (String × Nat) → List String → CoreTerm.Expr → Nat

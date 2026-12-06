@@ -24,7 +24,7 @@ scc_rt_start:
 	movz x8, #134
 	svc #0
 	str x0, [sp, #8]
-	movz x0, #3331
+	movz x0, #3359
 	movz x1, #1
 	bl scc_rt_alloc_tcb
 .L0_scc_rt_start.sp2:
@@ -1008,7 +1008,7 @@ scc_rt_print:
 	b.eq .L9_scc_rt_print.7_done
 	b .L9_scc_rt_print.2_write
 .L9_scc_rt_print.2_write:
-	dmb ish
+	dmb sy
 	movz x0, #1
 	ldr x1, [sp]
 	ldr x2, [sp, #8]
@@ -1354,7 +1354,7 @@ wc_rodata:
 	str x30, [sp, #40]
 	add x29, sp, #32
 .L18_wc_rodata.0_entry:
-	movz x0, #257
+	movz x0, #271
 	movz x1, #2
 	movz x2, #3
 	bl scc_rt_alloc
@@ -1634,20 +1634,22 @@ scc_stackmap:
 	.quad .L18_wc_rodata.sp0 - scc_text_start, 0, 0, 4
 	.quad .L18_wc_rodata.sp_check - scc_text_start, 0, 0, 4
 	.quad .L19_wc_main.sp4 - scc_text_start, 0, 0, 4
-	.quad .L19_wc_main.sp_check - scc_text_start, 0, 1, 4
+	.quad .L19_wc_main.sp_check - scc_text_start, 0, 2, 4
 	.quad -16
 	.quad -64
 	.quad -64
 	.quad -32
 	.quad -64
+	.quad -32
 	.section .rodata
 	.balign 8
 scc_gc_maps:
-	.quad 1
-	.quad 162
-	.quad 24
+	.quad 2
+	.quad 163
+	.quad 25
 	.quad scc_rt_start - scc_text_start
 	.quad 256
+	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
@@ -1656,805 +1658,972 @@ scc_gc_maps:
 	.quad 0
 	.quad 0
 	.quad 0
-	.quad .L0_scc_rt_start.sp2 - scc_text_start
-	.quad 1
-	.quad 1
-	.quad 0
 	.quad 0
 	.quad .L0_scc_rt_start.sp2 - scc_text_start
+	.quad 1
+	.quad 1
+	.quad 0
+	.quad 0
+	.quad 0
+	.quad .L0_scc_rt_start.sp2 - scc_text_start
 	.quad 0
 	.quad 1
 	.quad 1
+	.quad 0
 	.quad 0
 	.quad .L0_scc_rt_start.sp3 - scc_text_start
 	.quad 1
 	.quad 1
 	.quad 2
+	.quad 0
 	.quad 0
 	.quad .L0_scc_rt_start.sp3 - scc_text_start
 	.quad 0
 	.quad 1
 	.quad 3
 	.quad 0
+	.quad 0
 	.quad .L0_scc_rt_start.halt4 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 4
+	.quad 0
 	.quad 0
 	.quad .L1_scc_rt_main.stack_check - scc_text_start
 	.quad 256
 	.quad 1
 	.quad 4
 	.quad 0
+	.quad 0
 	.quad .L1_scc_rt_main.0_entry - scc_text_start
 	.quad 0
 	.quad 1
 	.quad 5
+	.quad 0
 	.quad 0
 	.quad .L1_scc_rt_main.sp0 - scc_text_start
 	.quad 1
 	.quad 2
 	.quad 6
 	.quad 0
+	.quad 0
 	.quad .L1_scc_rt_main.sp0 - scc_text_start
 	.quad 0
 	.quad 2
 	.quad 8
+	.quad 0
 	.quad 0
 	.quad .L1_scc_rt_main.sp1 - scc_text_start
 	.quad 1
 	.quad 0
 	.quad 10
 	.quad 0
+	.quad 0
 	.quad .L1_scc_rt_main.sp1 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 10
+	.quad 0
 	.quad 0
 	.quad .L1_scc_rt_main.halt3 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 10
 	.quad 0
+	.quad 0
 	.quad .L1_scc_rt_main.sp_check - scc_text_start
 	.quad 1
 	.quad 1
 	.quad 10
+	.quad 0
 	.quad 0
 	.quad scc_rt_alloc - scc_text_start
 	.quad 256
 	.quad 0
 	.quad 11
 	.quad 0
+	.quad 0
 	.quad .L2_scc_rt_alloc.0_entry - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 11
+	.quad 0
 	.quad 0
 	.quad .L2_scc_rt_alloc.1_cnt - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 11
 	.quad 0
+	.quad 0
 	.quad .L2_scc_rt_alloc.2_slow - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 11
+	.quad 0
 	.quad 0
 	.quad .L2_scc_rt_alloc.3_spin - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 11
 	.quad 0
+	.quad 0
 	.quad .L2_scc_rt_alloc.4_full - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 11
+	.quad 0
 	.quad 0
 	.quad .L2_scc_rt_alloc.halt8 - scc_text_start
 	.quad 1
 	.quad 0
 	.quad 11
 	.quad 0
+	.quad 0
 	.quad .L2_scc_rt_alloc.halt8 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 11
+	.quad 0
 	.quad 0
 	.quad .L2_scc_rt_alloc.5_ok - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 11
 	.quad 0
+	.quad 0
 	.quad .L2_scc_rt_alloc.x22 - scc_text_start
 	.quad 258
 	.quad 1
 	.quad 11
+	.quad 0
 	.quad 0
 	.quad scc_rt_alloc_tcb - scc_text_start
 	.quad 256
 	.quad 0
 	.quad 12
 	.quad 0
+	.quad 0
 	.quad .L3_scc_rt_alloc_tcb.0_entry - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 12
+	.quad 0
 	.quad 0
 	.quad .L3_scc_rt_alloc_tcb.1_len - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 12
 	.quad 0
+	.quad 0
 	.quad .L3_scc_rt_alloc_tcb.2_full - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 12
+	.quad 0
 	.quad 0
 	.quad .L3_scc_rt_alloc_tcb.halt14 - scc_text_start
 	.quad 1
 	.quad 0
 	.quad 12
 	.quad 0
+	.quad 0
 	.quad .L3_scc_rt_alloc_tcb.halt14 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 12
+	.quad 0
 	.quad 0
 	.quad .L3_scc_rt_alloc_tcb.3_ok - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 12
 	.quad 0
+	.quad 0
 	.quad .L3_scc_rt_alloc_tcb.x25 - scc_text_start
 	.quad 258
 	.quad 1
 	.quad 12
+	.quad 0
 	.quad 0
 	.quad scc_rt_thread_reserve - scc_text_start
 	.quad 256
 	.quad 0
 	.quad 13
 	.quad 0
+	.quad 0
 	.quad .L4_scc_rt_thread_reserve.0_entry - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 13
+	.quad 0
 	.quad 0
 	.quad .L4_scc_rt_thread_reserve.1_full - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 13
 	.quad 0
+	.quad 0
 	.quad .L4_scc_rt_thread_reserve.halt5 - scc_text_start
 	.quad 1
 	.quad 0
 	.quad 13
 	.quad 0
+	.quad 0
 	.quad .L4_scc_rt_thread_reserve.halt5 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 13
+	.quad 0
 	.quad 0
 	.quad .L4_scc_rt_thread_reserve.2_ok - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 13
 	.quad 0
+	.quad 0
 	.quad .L4_scc_rt_thread_reserve.x6 - scc_text_start
 	.quad 258
 	.quad 0
 	.quad 13
+	.quad 0
 	.quad 0
 	.quad scc_rt_thread_init - scc_text_start
 	.quad 256
 	.quad 1
 	.quad 13
 	.quad 0
+	.quad 0
 	.quad .L5_scc_rt_thread_init.0_entry - scc_text_start
 	.quad 0
 	.quad 1
 	.quad 14
+	.quad 0
 	.quad 0
 	.quad .L5_scc_rt_thread_init.sp0 - scc_text_start
 	.quad 1
 	.quad 1
 	.quad 15
 	.quad 0
+	.quad 0
 	.quad .L5_scc_rt_thread_init.sp0 - scc_text_start
 	.quad 0
 	.quad 1
 	.quad 16
+	.quad 0
 	.quad 0
 	.quad .L5_scc_rt_thread_init.x9 - scc_text_start
 	.quad 258
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad scc_rt_stack_take - scc_text_start
 	.quad 256
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad .L6_scc_rt_stack_take.0_entry - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L6_scc_rt_stack_take.1_cls5 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad .L6_scc_rt_stack_take.2_clsnext6 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L6_scc_rt_stack_take.3_clsdone7 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad .L6_scc_rt_stack_take.4_spin14 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L6_scc_rt_stack_take.5_locked15 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad .L6_scc_rt_stack_take.6_pop - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L6_scc_rt_stack_take.7_bump - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad .L6_scc_rt_stack_take.8_full - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L6_scc_rt_stack_take.halt37 - scc_text_start
 	.quad 1
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L6_scc_rt_stack_take.halt37 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad .L6_scc_rt_stack_take.9_ok - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L6_scc_rt_stack_take.10_taken - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad .L6_scc_rt_stack_take.x42 - scc_text_start
 	.quad 258
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad scc_rt_stack_release - scc_text_start
 	.quad 256
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad .L7_scc_rt_stack_release.0_entry - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L7_scc_rt_stack_release.1_cls4 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad .L7_scc_rt_stack_release.2_clsnext5 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L7_scc_rt_stack_release.3_clsdone6 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad .L7_scc_rt_stack_release.4_spin13 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L7_scc_rt_stack_release.5_locked14 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad .L7_scc_rt_stack_release.x29 - scc_text_start
 	.quad 258
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad scc_rt_grow - scc_text_start
 	.quad 256
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad .L8_scc_rt_grow.0_entry - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L8_scc_rt_grow.1_dbl - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad .L8_scc_rt_grow.2_dbl2 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L8_scc_rt_grow.3_cap - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad .L8_scc_rt_grow.4_full - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L8_scc_rt_grow.halt14 - scc_text_start
 	.quad 1
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L8_scc_rt_grow.halt14 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad .L8_scc_rt_grow.5_take - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L8_scc_rt_grow.sp15 - scc_text_start
 	.quad 1
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L8_scc_rt_grow.sp15 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad .L8_scc_rt_grow.6_copy - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L8_scc_rt_grow.7_copy1 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad .L8_scc_rt_grow.8_walk0 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L8_scc_rt_grow.9_walk - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad .L8_scc_rt_grow.10_walk1 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L8_scc_rt_grow.11_walk2 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad .L8_scc_rt_grow.12_bs - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L8_scc_rt_grow.13_bs1 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad .L8_scc_rt_grow.14_bs2 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L8_scc_rt_grow.15_bslo - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad .L8_scc_rt_grow.16_bshi - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L8_scc_rt_grow.17_found - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad .L8_scc_rt_grow.18_fix - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L8_scc_rt_grow.19_fix1 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad .L8_scc_rt_grow.20_fix2 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L8_scc_rt_grow.21_fix3 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad .L8_scc_rt_grow.22_skip - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L8_scc_rt_grow.23_next - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad .L8_scc_rt_grow.24_done - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L8_scc_rt_grow.x83 - scc_text_start
 	.quad 258
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad scc_rt_print - scc_text_start
 	.quad 256
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L9_scc_rt_print.0_entry - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad .L9_scc_rt_print.1_loop - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L9_scc_rt_print.2_write - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad .L9_scc_rt_print.3_chk2 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L9_scc_rt_print.4_chk3 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad .L9_scc_rt_print.5_adv - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L9_scc_rt_print.6_fail - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad .L9_scc_rt_print.halt11 - scc_text_start
 	.quad 1
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L9_scc_rt_print.halt11 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad .L9_scc_rt_print.7_done - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L9_scc_rt_print.x12 - scc_text_start
 	.quad 258
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad scc_rt_park - scc_text_start
 	.quad 256
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L10_scc_rt_park.0_entry - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad .L10_scc_rt_park.1_wait - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L10_scc_rt_park.x6 - scc_text_start
 	.quad 258
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad .L10_scc_rt_park.2_done - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L10_scc_rt_park.x7 - scc_text_start
 	.quad 258
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad scc_rt_unpark - scc_text_start
 	.quad 256
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L11_scc_rt_unpark.0_entry - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad .L11_scc_rt_unpark.1_wake - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L11_scc_rt_unpark.x4 - scc_text_start
 	.quad 258
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad .L11_scc_rt_unpark.2_done - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L11_scc_rt_unpark.x5 - scc_text_start
 	.quad 258
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad scc_rt_abort - scc_text_start
 	.quad 256
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L12_scc_rt_abort.0_entry - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad .L12_scc_rt_abort.1_is0 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L12_scc_rt_abort.2_next1 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad .L12_scc_rt_abort.3_is2 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L12_scc_rt_abort.4_next3 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad .L12_scc_rt_abort.5_is4 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L12_scc_rt_abort.6_next5 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad .L12_scc_rt_abort.7_is6 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L12_scc_rt_abort.8_next7 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad .L12_scc_rt_abort.9_is8 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L12_scc_rt_abort.halt10 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad scc_rt_abort_overflow - scc_text_start
 	.quad 256
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L13_scc_rt_abort_overflow.0_entry - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad .L13_scc_rt_abort_overflow.halt3 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad scc_rt_abort_heap - scc_text_start
 	.quad 256
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad .L14_scc_rt_abort_heap.0_entry - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L14_scc_rt_abort_heap.halt3 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad scc_rt_abort_stack - scc_text_start
 	.quad 256
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L15_scc_rt_abort_stack.0_entry - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad .L15_scc_rt_abort_stack.halt3 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad scc_rt_abort_write - scc_text_start
 	.quad 256
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad .L16_scc_rt_abort_write.0_entry - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L16_scc_rt_abort_write.halt3 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad scc_rt_abort_threads - scc_text_start
 	.quad 256
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L17_scc_rt_abort_threads.0_entry - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad .L17_scc_rt_abort_threads.halt3 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L18_wc_rodata.stack_check - scc_text_start
 	.quad 256
 	.quad 0
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad .L18_wc_rodata.0_entry - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 17
 	.quad 0
+	.quad 0
 	.quad .L18_wc_rodata.sp0 - scc_text_start
 	.quad 1
 	.quad 1
 	.quad 17
+	.quad 0
 	.quad 0
 	.quad .L18_wc_rodata.sp0 - scc_text_start
 	.quad 0
 	.quad 1
 	.quad 18
 	.quad 0
+	.quad 0
 	.quad .L18_wc_rodata.x5 - scc_text_start
 	.quad 258
 	.quad 1
 	.quad 19
+	.quad 0
 	.quad 0
 	.quad .L18_wc_rodata.sp_check - scc_text_start
 	.quad 1
 	.quad 0
 	.quad 20
 	.quad 0
+	.quad 0
 	.quad .L19_wc_main.stack_check - scc_text_start
 	.quad 256
 	.quad 2
 	.quad 20
+	.quad 0
 	.quad 0
 	.quad .L19_wc_main.0_entry - scc_text_start
 	.quad 0
 	.quad 1
 	.quad 22
 	.quad 0
+	.quad 0
 	.quad .L19_wc_main.sp4 - scc_text_start
 	.quad 1
 	.quad 0
 	.quad 23
 	.quad 0
+	.quad 0
 	.quad .L19_wc_main.sp4 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 23
+	.quad 0
 	.quad 0
 	.quad .L19_wc_main.x5 - scc_text_start
 	.quad 258
 	.quad 0
 	.quad 23
 	.quad 0
+	.quad 0
 	.quad .L19_wc_main.sp_check - scc_text_start
 	.quad 1
-	.quad 1
+	.quad 2
 	.quad 23
+	.quad 0
+	.quad 0
+	.quad .Lscc_rt_morestack.ret - scc_text_start
+	.quad 258
+	.quad 0
+	.quad 0
+	.quad 0
 	.quad 0
 	.quad 0
 	.quad 0
@@ -2480,6 +2649,7 @@ scc_gc_maps:
 	.quad 16
 	.quad -318
 	.quad -254
+	.quad -126
 scc_gc_succs:
 	.quad 134
 	.quad 170
@@ -3059,7 +3229,7 @@ scc_gc_rseq:
 	.quad 0
 scc_gc_desc:
 	.quad 3554259586674541395
-	.quad 1
+	.quad 2
 	.quad scc_text_start - .
 	.quad scc_text_end - .
 	.quad scc_gc_maps - .

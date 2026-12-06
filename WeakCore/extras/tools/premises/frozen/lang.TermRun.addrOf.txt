@@ -1,0 +1,9 @@
+Promises.TVal.val : Promises.TVal → WeakMem.Val
+TermRun.Word : Type
+TermRun.addrOf : TermRun.Word → Option WeakMem.Address
+  := fun w =>
+  match w.val with
+  | WeakMem.Val.loc a tag => some a
+  | x => none
+WeakMem.Address : Type
+WeakMem.Val : Type

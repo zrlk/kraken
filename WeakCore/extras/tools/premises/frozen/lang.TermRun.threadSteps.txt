@@ -2,9 +2,10 @@ CoreTerm.Prog : Type
 Promises.Knobs : Type
 TermRun.Cfg : Type
 TermRun.Cfg.boxFence : TermRun.Cfg → Bool
-TermRun.Cfg.cap : TermRun.Cfg → Nat
+TermRun.Cfg.devLo : TermRun.Cfg → Nat
 TermRun.Cfg.lbase : TermRun.Cfg → Nat
 TermRun.Cfg.mem : TermRun.Cfg → WeakMem.Memory
+TermRun.Cfg.nDev : TermRun.Cfg → Nat
 TermRun.Cfg.pairs : TermRun.Cfg → List WeakMem.Ts
 TermRun.Cfg.ths : TermRun.Cfg → Array TermRun.TTh
 TermRun.Cfg.trace : TermRun.Cfg → List TermRun.Event
@@ -19,8 +20,8 @@ TermRun.threadSteps : CoreTerm.Prog → Promises.Knobs → WeakMem.Arch → Term
       (fun x =>
         match x with
         | (mem, pairs, th') =>
-          { mem := mem, pairs := pairs, ths := c.ths.set! i th', lbase := c.lbase, boxFence := c.boxFence, cap := c.cap,
-            trace := c.trace })
+          { mem := mem, pairs := pairs, ths := c.ths.set! i th', lbase := c.lbase, devLo := c.devLo, nDev := c.nDev,
+            boxFence := c.boxFence, trace := c.trace })
       (TermRun.tstep (TermRun.gOf p k arch c i) c.mem c.pairs th)
 TermRun.tstep : TermRun.G → WeakMem.Memory → List WeakMem.Ts → TermRun.TTh → List (WeakMem.Memory × List WeakMem.Ts × TermRun.TTh)
 WeakMem.Arch : Type

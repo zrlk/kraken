@@ -1,0 +1,8 @@
+CoreTerm.Lin : Type
+CoreTerm.Lin.coefOf : CoreTerm.Lin → Nat → Nat
+CoreTerm.Lin.coefs : CoreTerm.Lin → List (Nat × Nat)
+CoreTerm.Lin.const : CoreTerm.Lin → Nat
+CoreTerm.Lin.diff : CoreTerm.Lin → CoreTerm.Lin → CoreTerm.Lin
+  := fun b a =>
+  { const := b.const - a.const,
+    coefs := List.filter (fun x => decide (x.snd > 0)) (List.map (fun p => (p.fst, p.snd - a.coefOf p.fst)) b.coefs) }

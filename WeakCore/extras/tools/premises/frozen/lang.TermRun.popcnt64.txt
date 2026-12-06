@@ -1,0 +1,5 @@
+TermRun.W64 : Nat
+TermRun.popcnt64 : Nat → Nat
+  := fun x =>
+  have x := x % TermRun.W64;
+  List.foldl (fun acc i => acc + x >>> i % 2) 0 (List.range 64)

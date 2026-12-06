@@ -1,5 +1,286 @@
 import WeakCore.ShadowPub
 variable {glb gnum gi : Nat}  -- free supply geometry of the threaded family
+/-! ### (Dev) Havoc loads on the ♭ layers (`ThInvEB`, `ThInvEBN`): the ports of `TermTyped.havoc_VR(_static)` and
+`ThInvE_havocLoad` (`CohBW` for `Coh`, `peek_VRB`/`bind_FInvB` for `peek_VR`/`bind_FInv`), and the typing exclusion
+of the `cas`/`fetch` havoc arms (untyped until R4). -/
+namespace TermTyped
+open CoreLang CoreTerm CoreTyping TermRun TermClose TermTv TermCert TermSound TermMem TermFul TermStep TermGlob
+open WeakMem (Val Msg Memory Address VState Ts Arch AllocLabel)
+
+/-- Havoc words realise a havoc cell type (♭). -/
+theorem havoc_VRF {ρ : Nat → Nat} {η : TEnv} : ∀ (r : Ty) (ws : List Word), r.devMemCellOK = true → HavocW r ws →
+    TermSound.Flat.VRF False ρ η r (shp r) ws := by
+  intro r
+  induction r with
+  | fix sg w => intro ws _ h; obtain ⟨n, hn, rfl⟩ := h; exact ⟨rfl, n, rfl, hn⟩
+  | prod a b iha ihb =>
+      intro ws hd h
+      simp only [Ty.devMemCellOK, Bool.and_eq_true] at hd
+      obtain ⟨w1, w2, rfl, h1, h2⟩ := h
+      have e := (havocW_len a w1 hd.1 h1).1
+      refine ⟨shp a, shp b, rfl, fun n hn => ?_⟩
+      rw [e] at hn; cases hn
+      refine ⟨by simp, ?_, ?_⟩
+      · rw [List.take_left]; exact iha w1 hd.1 h1
+      · rw [List.drop_left]; exact ihb w2 hd.2 h2
+  | _ => intro ws hd; simp [Ty.devMemCellOK] at hd
+
+/-- Havoc words realise the static pointee (♭, via `CohBW`). -/
+theorem havoc_VRF_static {ρ : Nat → Nat} {η : TEnv} {σs : List Ty} {opq : List Nat} (hc : TermSound.Flat.CohBW η)
+    (hw : WitL σs η.wit opq) : ∀ (us r : Ty) (ws : List Word), close σs us = r → r.devMemCellOK = true →
+    HavocW r ws → TermSound.Flat.VRF False ρ η us (shp r) ws := by
+  intro us
+  induction us with
+  | fix sg w =>
+      intro r ws e hd h; simp only [close, substTs] at e; subst e; exact havoc_VRF _ ws hd h
+  | prod a b iha ihb =>
+      intro r ws e hd h
+      simp only [close, substTs] at e; subst e
+      simp only [Ty.devMemCellOK, Bool.and_eq_true] at hd
+      obtain ⟨w1, w2, rfl, h1, h2⟩ := h
+      have el := (havocW_len _ w1 hd.1 h1).1
+      refine ⟨_, _, rfl, fun n hn => ?_⟩
+      rw [el] at hn; cases hn
+      refine ⟨by simp, ?_, ?_⟩
+      · rw [List.take_left]; exact iha _ w1 rfl hd.1 h1
+      · rw [List.drop_left]; exact ihb _ w2 rfl hd.2 h2
+  | tvar k =>
+      intro r ws e hd h
+      simp only [close, substTs, Nat.not_lt_zero, ite_false, Nat.sub_zero] at e
+      cases hk : σs[k]? with
+      | none => rw [hk] at e; subst e; simp [Ty.devMemCellOK] at hd
+      | some σ =>
+        rw [hk] at e
+        simp only [shiftTN, shiftIN] at e
+        subst e
+        have hlt : k < σs.length := (List.getElem?_eq_some_iff.1 hk).1
+        have hno : k ∉ opq := fun hm => by
+          have := (hw.2.1 k _ hk).2 hm; subst this; simp [Ty.devMemCellOK] at hd
+        have hs := hw.1 k hno hlt
+        simp only [close, substTs, Nat.not_lt_zero, ite_false, Nat.sub_zero, hk, shiftTN, shiftIN] at hs
+        have hwit : η.wit k = σ := by
+          apply sig_dev_inv σ _ hd
+          unfold sig at hs; rw [← hs]; obtain ⟨e1, -, e3⟩ := dev_skel σ hd; rw [e1, e3]
+        refine ⟨ws, WLe_refl ws, .inl ?_⟩
+        show η.rels k (shp σ) ws
+        rw [(hc k).2.1 ρ]
+        rw [hwit]; exact havoc_VRF _ ws hd h
+  | _ =>
+      intro r ws e hd _
+      simp only [close, substTs] at e; subst e; simp [Ty.devMemCellOK] at hd
+
+/-- (♭) A typed thread's havoc move is a load (the `cas`/`fetch` arms are untyped until R4). -/
+theorem havoc_shapeT {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} {i : Nat} {th : TTh} {cx : Cx}
+    (hth : c.ths[i]? = some th) (hT : Typed p cx th.term)
+    (key : ∀ {a : At} {tw t : Ty} {pw : Word}, cx.peek a = .ok tw → evalAt th.env a = some (t, [pw]) →
+      etok (skel t) = etok (skel (close th.σs tw)))
+    (h : HavocStep k arch c i c') :
+    ∃ x acq a e t u pw ws, th.term = .let_ x (.load acq a) e ∧ evalAt th.env a = some (t, [pw]) ∧
+      cellOf t = some (.dev, u) ∧ u.devMemCellOK = true ∧ HavocW u ws ∧
+      c' = { c with ths := c.ths.set! i { th with term := e, env := (x, u, ws) :: th.env } } := by
+  cases h with
+  | @load th0 x acq a e0 t u pw b ws hth' hterm hea _ hcell hok hW =>
+      rw [hth] at hth'; cases hth'
+      exact ⟨x, acq, a, e0, t, u, pw, ws, hterm, hea, hcell, hok, hW, rfl⟩
+  | casEq hth' hterm hea _ _ _ hcell =>
+      rw [hth] at hth'; cases hth'; rw [hterm] at hT; exact (cas_dev_untyped hT key hea hcell).elim
+  | casNe hth' hterm hea _ _ _ hcell =>
+      rw [hth] at hth'; cases hth'; rw [hterm] at hT; exact (cas_dev_untyped hT key hea hcell).elim
+  | fetch hth' hterm hea _ _ hcell =>
+      rw [hth] at hth'; cases hth'; rw [hterm] at hT; exact (fetch_dev_untyped hT key hea hcell).elim
+
+/-- (♭) The skeleton fact from `VarsOKB`. -/
+theorem keyB {ρ : Nat → Nat} {η : TEnv} {σs : List Ty} {cx : Cx} {env : Env}
+    (hv : TermSound.Flat.VarsOKB ρ η σs cx.vars env) {a : At} {tw t : Ty} {pw : Word}
+    (hp : cx.peek a = .ok tw) (hea : evalAt env a = some (t, [pw])) : etok (skel t) = etok (skel (close σs tw)) := by
+  obtain ⟨rt, ws, hq, -, hL⟩ := TermSound.Flat.peek_VRB (bkG := False) hv hp
+  rw [hea] at hq; cases hq; exact hL.2.1
+
+/-- (♭) A havoc load keeps a `FInvB`-typed frame typed (generic in the continuation `K`). -/
+theorem FInvB_havocLoad {glb gnum gi : Nat} {p : Prog} {ρ : Nat → Nat} {η : TEnv} {cx : Cx} {th : TTh}
+    {K : TEnv → List Word → Prop} {x : String} {acq : Bool} {a : At} {e : Expr} {t u : Ty} {pw : Word}
+    {ws : List Word} (hE : TermSound.Flat.EnvOKB p η) (hT : TermSound.TypedK p η cx th.term) (htv : TvOK cx)
+    (hi : TermSound.Flat.FInvB glb gnum gi ρ η th.σs K cx th.env)
+    (hDy : DyFr p annNew (progTgts p) η th.σs th.term) (hterm : th.term = .let_ x (.load acq a) e)
+    (hea : evalAt th.env a = some (t, [pw])) (hcell : cellOf t = some (.dev, u)) (hok : u.devMemCellOK = true)
+    (hW : HavocW u ws) :
+    ∃ c', TermSound.TypedK p η c' e ∧ TvOK c' ∧
+      TermSound.Flat.FInvB glb gnum gi ρ η th.σs K c' ((x, u, ws) :: th.env) ∧ c'.ret = cx.ret ∧
+      DyFr p annNew (progTgts p) η th.σs e := by
+  have key := fun {a : At} {tw t : Ty} {pw : Word} => @keyB ρ η th.σs cx th.env hi.2.1 a tw t pw
+  obtain ⟨u1, u2, u3⟩ := dev_skel u hok
+  have hT' := hT
+  rw [hterm] at hT'
+  obtain ⟨c', -, hop, he, hck, -⟩ := TermA4.CkW_let hT'.2
+  cases hop with
+  | loadWord hp hw _ _ =>
+      have h2 := key hp hea
+      obtain ⟨μ, hμ⟩ := wordOf_cases hw
+      rcases cell_cases hcell with rfl | rfl <;> rcases hμ with rfl | rfl <;>
+        simp [skel, skelM, etok, close, substTs, u1, u2] at h2 <;> (try subst h2) <;> simp_all [Ty.devMemCellOK]
+  | loadOwn hp _ hc _ _ | loadPub hp _ hc _ _ _ | loadRgn hp _ hc _ _ _ | loadCap hp _ hc _ _ _ _
+  | loadTorn hp _ hc _ _ _ =>
+      have h2 := key hp hea
+      rcases cell_cases hcell with rfl | rfl <;> rcases cell_cases hc with rfl | rfl <;>
+        simp [skel, skelM, etok, close, substTs] at h2
+  | @loadDev _ _ _ _ tp us hp _ hc _ _ hb =>
+      have h2 := key hp hea
+      have hcl : close th.σs us = u := by
+        rcases cell_cases hcell with rfl | rfl <;> rcases cell_cases hc with rfl | rfl <;>
+          simp [skel, skelM, etok, close, substTs, u1, u2] at h2 <;>
+          exact etok_dev_inv u _ hok h2.symm
+      have hvr := havoc_VRF_static (ρ := ρ) hE.2.1 hi.2.2.2.1 us u ws hcl hok hW
+      obtain ⟨hsh, hva⟩ := havoc_valid u ws hok hW
+      have hlay : Lay th.σs us u ws :=
+        ⟨hsh, by rw [hcl], by rw [(havocW_len u ws hok hW).2]; simp, hva, by rw [hcl]⟩
+      exact ⟨c', ⟨he, hck⟩,
+        (bind_TvOK hb htv (tb_cellOf (peek_tb htv hp) hc) (mg_cellOf (peek_mg htv hp) hc)).1,
+        TermSound.Flat.bind_FInvB hb hi hvr hlay, by rw [bind_eq hb], hDy.letW hterm rfl⟩
+
+/-- (♭) A havoc load keeps `ThInvEB`. -/
+theorem ThInvEB_havocLoad {lb n j : Nat} {p : Prog} {E : TEnv} {th : TTh} {x : String} {acq : Bool} {a : At}
+    {e : Expr} {t u : Ty} {pw : Word} {ws : List Word} (hR : TermSound.Flat.ThInvEB lb n j p E th)
+    (hterm : th.term = .let_ x (.load acq a) e) (hea : evalAt th.env a = some (t, [pw]))
+    (hcell : cellOf t = some (.dev, u)) (hok : u.devMemCellOK = true) (hW : HavocW u ws) :
+    TermSound.Flat.ThInvEB lb n j p E { th with term := e, env := (x, u, ws) :: th.env } := by
+  obtain ⟨ρ, η, cx, hCE, hE, hT, htv, hi, hRP, hDy⟩ := hR
+  obtain ⟨c', hT', htv', hi', hret, hDy'⟩ := FInvB_havocLoad hE hT htv hi hDy hterm hea hcell hok hW
+  exact ⟨ρ, η, c', hCE, hE, hT', htv', hi', by rw [hret]; exact hRP, hDy'⟩
+
+/-- (Dev) A havoc load's frame: same memory, pairs, `gOf`, machine state of the thread. -/
+theorem havocLoad_frame {p : Prog} {k : Promises.Knobs} {arch : Arch} {c : Cfg} {i : Nat} {th th' : TTh}
+    (hth : c.ths[i]? = some th) (ht : th'.tys = th.tys) :
+    ({ c with ths := c.ths.set! i th' } : Cfg).ths[i]? = some th' ∧
+      gOf p k arch { c with ths := c.ths.set! i th' } i = gOf p k arch c i := by
+  refine ⟨set_self (tr := c.trace) hth, ?_⟩
+  have e := tysOf_set (d := { c with ths := c.ths.set! i th' }) (th' := th') hth rfl ht
+  simp only [gOf, Cfg.n, e]
+
+
+/-- Havoc words realise a havoc cell type at resource zero (♭). -/
+theorem havoc_VRRB {ρ : Nat → Nat} {η : TEnv} : ∀ (r : Ty) (ws : List Word), r.devMemCellOK = true → HavocW r ws →
+    TermSound.Flat.VRRB ρ η r (shp r) ws .zero := by
+  intro r
+  induction r with
+  | fix sg w => intro ws _ h; obtain ⟨n, hn, rfl⟩ := h; exact ⟨⟨rfl, n, rfl, hn⟩, rfl⟩
+  | prod a b iha ihb =>
+      intro ws hd h
+      simp only [Ty.devMemCellOK, Bool.and_eq_true] at hd
+      obtain ⟨w1, w2, rfl, h1, h2⟩ := h
+      have e := (havocW_len a w1 hd.1 h1).1
+      refine ⟨shp a, shp b, rfl, .zero, .zero, (Res.add_zero _).symm, fun _ => rfl, fun n hn => ?_⟩
+      rw [e] at hn; cases hn
+      refine ⟨by simp, ?_, ?_⟩
+      · rw [List.take_left]; exact iha w1 hd.1 h1
+      · rw [List.drop_left]; exact ihb w2 hd.2 h2
+  | _ => intro ws hd; simp [Ty.devMemCellOK] at hd
+
+/-- Havoc words realise the static pointee at resource zero (♭, via `CohRB`). -/
+theorem havoc_VRRB_static {ρ : Nat → Nat} {η : TEnv} {σs : List Ty} {opq : List Nat} (hr : TermSound.Flat.CohRB η)
+    (hw : WitL σs η.wit opq) : ∀ (us r : Ty) (ws : List Word), close σs us = r → r.devMemCellOK = true →
+    HavocW r ws → TermSound.Flat.VRRB ρ η us (shp r) ws .zero := by
+  intro us
+  induction us with
+  | fix sg w =>
+      intro r ws e hd h; simp only [close, substTs] at e; subst e; exact havoc_VRRB _ ws hd h
+  | prod a b iha ihb =>
+      intro r ws e hd h
+      simp only [close, substTs] at e; subst e
+      simp only [Ty.devMemCellOK, Bool.and_eq_true] at hd
+      obtain ⟨w1, w2, rfl, h1, h2⟩ := h
+      have el := (havocW_len _ w1 hd.1 h1).1
+      refine ⟨_, _, rfl, .zero, .zero, (Res.add_zero _).symm, fun _ => rfl, fun n hn => ?_⟩
+      rw [el] at hn; cases hn
+      refine ⟨by simp, ?_, ?_⟩
+      · rw [List.take_left]; exact iha _ w1 rfl hd.1 h1
+      · rw [List.drop_left]; exact ihb _ w2 rfl hd.2 h2
+  | tvar k =>
+      intro r ws e hd h
+      simp only [close, substTs, Nat.not_lt_zero, ite_false, Nat.sub_zero] at e
+      cases hk : σs[k]? with
+      | none => rw [hk] at e; subst e; simp [Ty.devMemCellOK] at hd
+      | some σ =>
+        rw [hk] at e
+        simp only [shiftTN, shiftIN] at e
+        subst e
+        have hlt : k < σs.length := (List.getElem?_eq_some_iff.1 hk).1
+        have hno : k ∉ opq := fun hm => by
+          have := (hw.2.1 k _ hk).2 hm; subst this; simp [Ty.devMemCellOK] at hd
+        have hs := hw.1 k hno hlt
+        simp only [close, substTs, Nat.not_lt_zero, ite_false, Nat.sub_zero, hk, shiftTN, shiftIN] at hs
+        have hwit : η.wit k = σ := by
+          apply sig_dev_inv σ _ hd
+          unfold sig at hs; rw [← hs]; obtain ⟨e1, -, e3⟩ := dev_skel σ hd; rw [e1, e3]
+        refine ⟨ws, WLe_refl ws, .inl ?_⟩
+        show η.rrs k (shp σ) ws .zero
+        rw [(hr k).1 ρ]
+        rw [hwit]; exact havoc_VRRB _ ws hd h
+  | _ =>
+      intro r ws e hd _
+      simp only [close, substTs] at e; subst e; simp [Ty.devMemCellOK] at hd
+
+/-- (♭) **A havoc load keeps `ThInvREB`** at the same total (the port of `ThInvRE_havocLoad`). -/
+theorem ThInvREB_havocLoad {lb n j : Nat} {p : Prog} {E : TEnv} {th : TTh} {Tot : Res} {x : String} {acq : Bool}
+    {a : At} {e : Expr} {t u : Ty} {pw : Word} {ws : List Word} (hR : TermSound.Flat.ThInvREB lb n j p E th Tot)
+    (hterm : th.term = .let_ x (.load acq a) e)
+    (hea : evalAt th.env a = some (t, [pw])) (hcell : cellOf t = some (.dev, u)) (hok : u.devMemCellOK = true)
+    (hW : HavocW u ws) : TermSound.Flat.ThInvREB lb n j p E { th with term := e, env := (x, u, ws) :: th.env } Tot := by
+  obtain ⟨ρ, η, cx, Rf, Rs, hCE, hE, hT, htv, hi, hsum, hpw, hDy⟩ := hR
+  have key := fun {a : At} {tw t : Ty} {pw : Word} => @keyB ρ η th.σs cx th.env hi.1.2.1 a tw t pw
+  obtain ⟨u1, u2, u3⟩ := dev_skel u hok
+  have hT' := hT
+  rw [hterm] at hT'
+  obtain ⟨c', -, hop, he, hck, -⟩ := TermA4.CkW_let hT'.2
+  cases hop with
+  | loadWord hp hw _ _ =>
+      have h2 := key hp hea
+      obtain ⟨μ, hμ⟩ := wordOf_cases hw
+      rcases cell_cases hcell with rfl | rfl <;> rcases hμ with rfl | rfl <;>
+        simp [skel, skelM, etok, close, substTs, u1, u2] at h2 <;> (try subst h2) <;> simp_all [Ty.devMemCellOK]
+  | loadOwn hp _ hc _ _ | loadPub hp _ hc _ _ _ | loadRgn hp _ hc _ _ _ | loadCap hp _ hc _ _ _ _
+  | loadTorn hp _ hc _ _ _ =>
+      have h2 := key hp hea
+      rcases cell_cases hcell with rfl | rfl <;> rcases cell_cases hc with rfl | rfl <;>
+        simp [skel, skelM, etok, close, substTs] at h2
+  | @loadDev _ _ _ _ tp us hp _ hc _ _ hb =>
+      have h2 := key hp hea
+      have hcl : close th.σs us = u := by
+        rcases cell_cases hcell with rfl | rfl <;> rcases cell_cases hc with rfl | rfl <;>
+          simp [skel, skelM, etok, close, substTs, u1, u2] at h2 <;>
+          exact etok_dev_inv u _ hok h2.symm
+      have hvr := havoc_VRRB_static (ρ := ρ) hE.2.2.1 hi.1.2.2.2.1 us u ws hcl hok hW
+      obtain ⟨hsh, hva⟩ := havoc_valid u ws hok hW
+      have hlay : Lay th.σs us u ws :=
+        ⟨hsh, by rw [hcl], by rw [(havocW_len u ws hok hW).2]; simp, hva, by rw [hcl]⟩
+      have hret : c'.ret = cx.ret := by rw [bind_eq hb]
+      refine ⟨ρ, η, c', Rf, Rs, hCE, hE, ⟨he, hck⟩,
+        (bind_TvOK hb htv (tb_cellOf (peek_tb htv hp) hc) (mg_cellOf (peek_mg htv hp) hc)).1,
+        TermStep.Flat.bindRZB hb hi (TermSound.Flat.RLink_ofB hE.2.1 hE.2.2.1) hvr hlay, hsum, ?_, hDy.letW hterm rfl⟩
+      intro fr rest hst ws1
+      rw [hret]; exact hpw fr rest hst ws1
+
+end TermTyped
+
+namespace TermOwnX2.Flat
+open CoreLang CoreTerm CoreTyping TermRun TermClose TermTv TermCert TermSound TermMem TermFul TermStep TermGlob
+  TermCut TermSys TermTyped TermMain
+open WeakMem (Msg Memory Address VState Ts Arch AllocLabel)
+
+/-- (Dev) A havoc move keeps `OwnXLeB` (a typed havoc move is a `.dev` load: `havoc_shapeT`, `ThInvREB_havocLoad`). -/
+theorem ownXLe_havocB {p : Prog} {k : Promises.Knobs} {arch : Arch} {E0 : TEnv} {i : Nat} {x : AllocLabel} {n : Nat}
+    {c c' : Cfg} (h : OwnXLeB p k arch E0 i x n c) (hs : HavocStep k arch c i c') : OwnXLeB p k arch E0 i x n c' := by
+  obtain ⟨th, E, Tot, HP, hth, hT, hm, hP, hb, hn, hsx, hle, hx, hA, hTy, hRc, hZ, hR⟩ := h
+  have hT0 := hT
+  obtain ⟨ρ, η, cx, Rf, Rs, -, -, hTk, -, hi, -⟩ := hT
+  obtain ⟨x1, acq, a, e, t, u, pw, ws, hterm, hea, hcell, hok, hW, rfl⟩ :=
+    TermTyped.havoc_shapeT hth hTk.1 (fun hp hea => TermTyped.keyB hi.1.2.1 hp hea) hs
+  obtain ⟨hth', hg⟩ := TermTyped.havocLoad_frame (p := p) (k := k) (arch := arch)
+    (th' := { th with term := e, env := (x1, u, ws) :: th.env }) hth rfl
+  exact ⟨_, E, Tot, HP, hth', TermTyped.ThInvREB_havocLoad hT0 hterm hea hcell hok hW, by rw [hg]; exact hm, hP,
+    by rw [hg]; exact hb, hn, hsx, hle, hx, hA, by rw [hg]; exact hTy, by rw [hg]; exact hRc, hZ, hR⟩
+
+end TermOwnX2.Flat
+
 -- PORTB TermOwnK4.lean:213 pubBuf_step
 namespace TermOwnK4.Flat
 open TermSound.Flat TermMem.Flat TermTear.Flat TermStep.Flat TermCut.Flat TermTyped.Flat TermBlkZ.Flat TermInterf.Flat TermPubW.Flat TermOwnX2.Flat TermOwnHeldQ.Flat TermOwnK1.Flat TermOwnK2.Flat TermOwnK3.Flat TermOwnK4.Flat
@@ -19,7 +300,7 @@ theorem pubBuf_stepS {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : T
     ∀ r ∈ tstep g mem pairs th, ∃ rt ws E1 Tot', evalAt th.env a = some (rt, ws) ∧ ThInvREB g.lbase g.n g.i p E1 r.2.2 Tot' ∧
       MemInvB g E1 (stOf r.1 r.2.1 r.2.2) ∧ (stOf r.1 r.2.1 r.2.2).mem = mem ∧
       (stOf r.1 r.2.1 r.2.2).promises = th.promises ∧ Tot' + ownW .own ws ≤ Rf + Rs ∧ EnvShrink (CE η) E1 ∧ ∀ l, (CE η).seen l → E1.seen l := by
-  obtain ⟨rb, wsb, R0, Rr, hea, hvb, hlb, hvR, hi1R, hle⟩ := useRB (bkG := False) hu hi hE.2.2
+  obtain ⟨rb, wsb, R0, Rr, hea, hvb, hlb, hvR, hi1R, hle⟩ := useRB (bkG := False) hu hi hE.2.2.1
   have hR0 := VRR_buf_RB rfl hvR
   have hi1 := hi1R.1
   simp only [VRF, VRb2] at hvb
@@ -54,14 +335,14 @@ theorem pubBuf_stepS {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : T
   · 
     have hvz : VRRB ρ η (.refine (.loc .pub (.array n u)) (.ini k)) (shp (.refine (.loc .pub (.array nr ur)) ψ)) wsb .zero := by
       simp only [VRRB]; exact ⟨⟨Or.inl ⟨hnull, e0, he0⟩, rfl⟩, IniR_mono (TEnv.selIni_le_ini η _) hir, fun _ => Or.inr hirc⟩
-    have hfr := bindRB hb hi1R (RLink_ofB hE.2.1 hE.2.2) hvz hlay
+    have hfr := bindRB hb hi1R (RLink_ofB hE.2.1 hE.2.2.1) hvz hlay
     rw [Res.add_zero] at hfr
     exact ⟨_, wsb, CE η, Rr + Rs, hea, ⟨ρ, η, c', Rr, Rs, rfl, hE, he, htv', hfr, rfl, retPw_eq hRP (by first | rfl | exact (bind_ret hb :) | exact (bind_ret hb).trans (use_ret hu) | exact (use_ret hu :)), hDy.letW hterm rfl⟩, MemInv_fenceB hm, rfl, rfl,
       hleT, envShrink_refl _, fun _ h => h⟩
   · obtain rfl := Fd_nonmu hFU (fun b => by simp [cl])
     have hown : c.owner = some η.tid := hmode
     have hx : ExtB η (η.withStoB η.sto η.ini (pubP η ad.label (stOf mem pairs th).vs.vWr)) :=
-      Ext_withStoB hE.2.1 (fun l c h => h) (fun _ => Nat.le_refl _) (pubP_mono η ad.label _)
+      Ext_withStoB hE.2.1 (fun l c h => h) (fun _ => Nat.le_refl _) (pubP_mono η ad.label _) (hIPd := fun l _ hs' => ⟨rfl, pubP_ne (fun e => by rw [e, hsto] at hs'; cases hs')⟩)
     have hvr : (VRF False) ρ (η.withStoB η.sto η.ini (pubP η ad.label (stOf mem pairs th).vs.vWr))
         (.refine (.loc .pub (.array n u)) (.ini k)) (shp (.refine (.loc .pub (.array nr ur)) ψ)) wsb := by
       simp only [VRF, VRb2]
@@ -69,11 +350,11 @@ theorem pubBuf_stepS {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : T
         ⟨(η.pfr ad.label).getD (stOf mem pairs th).vs.vWr, by simp [TEnv.withStoB, pubP], Or.inr (Or.inr ⟨hown, Or.inr hini⟩)⟩,
         (IniAt_mono (modeIni_le_ini _ _ _) hini)⟩, IniR_mono (TEnv.selIni_le_ini η _) hir, fun _ => Or.inr hirc⟩
     have hE' : EnvOKB p (η.withStoB η.sto η.ini (pubP η ad.label (stOf mem pairs th).vs.vWr)) :=
-      ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1⟩
+      ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1, hE.2.2.2.extB hx⟩
     have hvz : VRRB ρ (η.withStoB η.sto η.ini (pubP η ad.label (stOf mem pairs th).vs.vWr))
         (.refine (.loc .pub (.array n u)) (.ini k)) (shp (.refine (.loc .pub (.array nr ur)) ψ)) wsb .zero := by
       simp only [VRF, VRb2] at hvr; simp only [VRRB]; exact ⟨⟨hvr.1, rfl⟩, hvr.2.1, hvr.2.2⟩
-    have hfr := bindRB hb (FInvR_extB hE.2.1 hE.2.2 hx hi1R) (RLink_ofB hE'.2.1 hE'.2.2) hvz hlay
+    have hfr := bindRB hb (FInvR_extB hE.2.1 hE.2.2.1 hx hi1R) (RLink_ofB hE'.2.1 hE'.2.2.1) hvz hlay
     rw [Res.add_zero] at hfr
     have hcu : Ty.coupledOKIn c₁.ke (.array n u) = true := by
       simp only [Ty.sharedOKIn, Bool.and_eq_true] at hsh; exact hsh.1.1
@@ -145,7 +426,7 @@ theorem pub_stepS {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
   | publish hu hsh hb =>
     obtain ⟨u, c₁, hu, hsh, hb⟩ : ∃ u c₁, cx.use a = .ok (.ptr .own u, c₁) ∧
         Ty.sharedOKIn c₁.ke (.ptr .pub u) = true ∧ c₁.bind y (.ptr .pub u) = .ok c' := ⟨_, _, hu, hsh, hb⟩
-    obtain ⟨rt, ws, R0, Rr, hea, hv, hl, hvR, hi1R, hle⟩ := useRB (bkG := False) hu hi hE.2.2
+    obtain ⟨rt, ws, R0, Rr, hea, hv, hl, hvR, hi1R, hle⟩ := useRB (bkG := False) hu hi hE.2.2.1
     have hR0 := VRR_cell_RB rfl hvR
     have hi1 := hi1R.1
     simp only [VRF, VRb2] at hv
@@ -166,7 +447,7 @@ theorem pub_stepS {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
       case refine t ψ => unfold rf at hsk; split at hsk <;> simp [etok] at hsk
     have hown : c.owner = some η.tid := hmode
     have hx : ExtB η (η.withStoB η.sto η.ini (pubP η lab (stOf mem pairs th).vs.vWr)) :=
-      Ext_withStoB hE.2.1 (fun l c h => h) (fun _ => Nat.le_refl _) (pubP_mono η lab _)
+      Ext_withStoB hE.2.1 (fun l c h => h) (fun _ => Nat.le_refl _) (pubP_mono η lab _) (hIPd := fun l _ hs' => ⟨rfl, pubP_ne (fun e => by rw [e, hsto] at hs'; cases hs')⟩)
     have key : tstep g mem pairs th =
         [((fenceS (stOf mem pairs th) .st).mem, (fenceS (stOf mem pairs th) .st).pairs,
           withS { th with term := e, env := (y, .ptr .pub ru, [pw]) :: th.env } (fenceS (stOf mem pairs th) .st))] := by
@@ -184,11 +465,11 @@ theorem pub_stepS {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
         by simp [wc, accs], ⟨⟨lab, 0⟩, hws⟩, by
           simp only [close, substTs, lyt, etok]; rw [(cell_lyt hl.2.2.2.2 rfl rfl).2]; rfl⟩
     have hE' : EnvOKB p (η.withStoB η.sto η.ini (pubP η lab (stOf mem pairs th).vs.vWr)) :=
-      ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1⟩
+      ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1, hE.2.2.2.extB hx⟩
     have hvz : VRRB ρ (η.withStoB η.sto η.ini (pubP η lab (stOf mem pairs th).vs.vWr))
         (.ptr .pub u) (shp (.ptr .pub ru)) [pw] .zero := by
       simp only [VRF, VRb2] at hvr; simp only [VRRB]; exact ⟨hvr, rfl⟩
-    have hfr := bindRB hb (FInvR_extB hE.2.1 hE.2.2 hx hi1R) (RLink_ofB hE'.2.1 hE'.2.2) hvz hlay
+    have hfr := bindRB hb (FInvR_extB hE.2.1 hE.2.2.1 hx hi1R) (RLink_ofB hE'.2.1 hE'.2.2.1) hvz hlay
     rw [Res.add_zero] at hfr
     have hleT : Rr + Rs + ownW .own [pw] ≤ Rf + Rs := Res.le_def.2 fun k => by
       have h1 := Res.le_def.1 hle k
@@ -305,10 +586,10 @@ theorem rgn_stepS {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
     rcases hv with ⟨hnull, -, -⟩ | ⟨ad, c0, U, hws, hsto, hat, hFU, hmode, -⟩
     · -- a null handle (an empty buffer): only the fence, at `CE η`
       have hxb := Ext_bumpRB hE.2.1
-      have hE1 : EnvOKB p (bumpRB η) := ⟨hE.1, hxb.1, hxb.2.2.2.2.2.2.2.2.2.2.1⟩
+      have hE1 : EnvOKB p (bumpRB η) := ⟨hE.1, hxb.1, hxb.2.2.2.2.2.2.2.2.2.2.1, hE.2.2.2.extB hxb⟩
       obtain ⟨c, hc, hvc, hk, Rr, ws, hle, hcase⟩ :=
-        region_stepRTB_sh hT1 (by rw [hxb.2.1]; exact hCk) (FInvR_extB hE.2.1 hE.2.2 hxb hi) htv
-          (RLink_ofB hE1.2.1 hE1.2.2) hE1.2.2 (ridNext η)
+        region_stepRTB_sh hT1 (by rw [hxb.2.1]; exact hCk) (FInvR_extB hE.2.1 hE.2.2.1 hxb hi) htv
+          (RLink_ofB hE1.2.1 hE1.2.2.1) hE1.2.2.1 (ridNext η)
           (fun rt' ws' ad' hea' hws' => by rw [hea] at hea'; cases hea'; rw [hnull] at hws'; simp at hws')
       obtain ⟨μ2, u2, ψ2, hea2, hf⟩ : ∃ μ u ψ, evalAt th.env a = some (.refine (.loc μ u) ψ, ws) ∧
           FInvRB g.lbase g.n g.i (vcons (ridNext η) ρ) (bumpRB η) th.σs (ResumeRB g.lbase g.n g.i p th.stack Rs) c
@@ -335,12 +616,12 @@ theorem rgn_stepS {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
       have hF := pubTyFactsBufB hi1 hE hm hsto hown (by simpa [tb] using tb_use hu htv) hat
         (hcpl _ _ (.inr ⟨_, _, _, rfl, hu⟩)) hrc.1 (hsc _ (use_cases hu).1 _ _ (Or.inr ⟨_, rfl⟩))
       have hx : ExtB η (η.withStoB η.sto η.ini (pubP η ad.label (stOf mem pairs th).vs.vWr) (Rd := η.rid + 1)) :=
-        Ext_withStoB hE.2.1 (fun l c h => h) (fun _ => Nat.le_refl _) (pubP_mono η ad.label _) (hR := Nat.le_succ _)
+        Ext_withStoB hE.2.1 (fun l c h => h) (fun _ => Nat.le_refl _) (pubP_mono η ad.label _) (hIPd := fun l _ hs' => ⟨rfl, pubP_ne (fun e => by rw [e, hsto] at hs'; cases hs')⟩) (hR := Nat.le_succ _)
       have hE1 : EnvOKB p (η.withStoB η.sto η.ini (pubP η ad.label (stOf mem pairs th).vs.vWr) (Rd := η.rid + 1)) :=
-        ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1⟩
+        ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1, hE.2.2.2.extB hx⟩
       obtain ⟨c, hc, hvc, hk, Rr, ws, hle, hcase⟩ :=
-        region_stepRTB_sh hT1 (by rw [hx.2.1]; exact hCk) (FInvR_extB hE.2.1 hE.2.2 hx hi) htv
-          (RLink_ofB hE1.2.1 hE1.2.2) hE1.2.2 (ridNext η)
+        region_stepRTB_sh hT1 (by rw [hx.2.1]; exact hCk) (FInvR_extB hE.2.1 hE.2.2.1 hx hi) htv
+          (RLink_ofB hE1.2.1 hE1.2.2.1) hE1.2.2.1 (ridNext η)
           (fun rt' ws' ad' hea' hws' => by
             rw [hea] at hea'; cases hea'; rw [hws] at hws'; cases hws'; simp [TEnv.withStoB, pubP])
       obtain ⟨μ2, u2, ψ2, hea2, hf⟩ : ∃ μ u ψ, evalAt th.env a = some (.refine (.loc μ u) ψ, ws) ∧
@@ -370,12 +651,12 @@ theorem rgn_stepS {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
       (by simp only [rgnCellOK, Bool.and_eq_true] at hrc; exact hrc.1)
       (hsc _ (use_cases hu).1 _ _ (Or.inl rfl))
     have hx : ExtB η (η.withStoB η.sto η.ini (pubP η lab (stOf mem pairs th).vs.vWr) (Rd := η.rid + 1)) :=
-      Ext_withStoB hE.2.1 (fun l c h => h) (fun _ => Nat.le_refl _) (pubP_mono η lab _) (hR := Nat.le_succ _)
+      Ext_withStoB hE.2.1 (fun l c h => h) (fun _ => Nat.le_refl _) (pubP_mono η lab _) (hIPd := fun l _ hs' => ⟨rfl, pubP_ne (fun e => by rw [e, hsto] at hs'; cases hs')⟩) (hR := Nat.le_succ _)
     have hE1 : EnvOKB p (η.withStoB η.sto η.ini (pubP η lab (stOf mem pairs th).vs.vWr) (Rd := η.rid + 1)) :=
-      ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1⟩
+      ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1, hE.2.2.2.extB hx⟩
     obtain ⟨c, hc, hvc, hk, Rr, ws, hle, hcase⟩ :=
-      region_stepRTB_sh hT1 (by rw [hx.2.1]; exact hCk) (FInvR_extB hE.2.1 hE.2.2 hx hi) htv
-        (RLink_ofB hE1.2.1 hE1.2.2) hE1.2.2 (ridNext η)
+      region_stepRTB_sh hT1 (by rw [hx.2.1]; exact hCk) (FInvR_extB hE.2.1 hE.2.2.1 hx hi) htv
+        (RLink_ofB hE1.2.1 hE1.2.2.1) hE1.2.2.1 (ridNext η)
         (fun rt' ws' ad' hea' hws' => by
           rw [hea] at hea'; cases hea'; rw [TermC1.pwLab hpw hws']; simp [TEnv.withStoB, pubP])
     obtain ⟨μ2, u2, hea2, hf⟩ : ∃ μ u, evalAt th.env a = some (.ptr μ u, ws) ∧
@@ -422,7 +703,7 @@ theorem into_stepS {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh
   cases hop with
   | intoRgnBuf hr hu hrc hb =>
     rename_i c₁ r n k u
-    obtain ⟨rb, wsb, R0, Rr, hea, -, -, hvR, hi1R, hle⟩ := useRB (bkG := False) hu hi hE.2.2
+    obtain ⟨rb, wsb, R0, Rr, hea, -, -, hvR, hi1R, hle⟩ := useRB (bkG := False) hu hi hE.2.2.1
     have hR0 := VRR_buf_RB rfl hvR
     obtain ⟨hi1, μr, nr, ur, ψ, wsb', hea', hvb, hlay⟩ := ownBuf_invB (bkG := False) hu hi.1
     rw [hea] at hea'
@@ -447,7 +728,7 @@ theorem into_stepS {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh
           (shp (.refine (.loc (.rgn (.lit 0)) (.array nr ur)) ψ)) wsb .zero := by
         simp only [VRRB]; exact ⟨⟨Or.inl ⟨hnull, e0, he0⟩, rfl⟩, IniR_mono (TEnv.selIni_le_ini η _) hir.1,
           fun _ => Or.inl (fun a h => by rw [hnull] at h; simp at h)⟩
-      have hfr := bindRB hb hi1R (RLink_ofB hE.2.1 hE.2.2) hvz hl
+      have hfr := bindRB hb hi1R (RLink_ofB hE.2.1 hE.2.2.1) hvz hl
       rw [Res.add_zero] at hfr
       exact ⟨_, wsb, CE η, Rr + Rs, hea, ⟨ρ, η, c', Rr, Rs, rfl, hE, ⟨he, hck⟩, htv', hfr, rfl,
           retPw_skel hPS hRP (skel_subst_eq hRk th.σs 0 0 0), hDy.letW hterm rfl⟩, MemInv_fenceB hm, rfl, rfl, hleT,
@@ -458,9 +739,9 @@ theorem into_stepS {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh
       have hF := pubTyFactsBufB hi1 hE hm hsto hown (by simpa [tb] using tb_use hu htv) hat
         (hcpl _ _ (.inr ⟨_, _, _, rfl, hu⟩)) hrc.1 (hsc _ (use_cases hu).1 _ _ (Or.inr ⟨_, rfl⟩))
       have hx : ExtB η (η.withStoB η.sto η.ini (pubP η ad.label (stOf mem pairs th).vs.vWr)) :=
-        Ext_withStoB hE.2.1 (fun l c h => h) (fun _ => Nat.le_refl _) (pubP_mono η ad.label _)
+        Ext_withStoB hE.2.1 (fun l c h => h) (fun _ => Nat.le_refl _) (pubP_mono η ad.label _) (hIPd := fun l _ hs' => ⟨rfl, pubP_ne (fun e => by rw [e, hsto] at hs'; cases hs')⟩)
       have hE' : EnvOKB p (η.withStoB η.sto η.ini (pubP η ad.label (stOf mem pairs th).vs.vWr)) :=
-        ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1⟩
+        ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1, hE.2.2.2.extB hx⟩
       have hvz : VRRB ρ (η.withStoB η.sto η.ini (pubP η ad.label (stOf mem pairs th).vs.vWr))
           (.refine (.loc (.rgn r) (.array n u)) (.ini k)) (shp (.refine (.loc (.rgn (.lit 0)) (.array nr ur)) ψ))
           wsb .zero := by
@@ -469,7 +750,7 @@ theorem into_stepS {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh
           ⟨(η.pfr ad.label).getD (stOf mem pairs th).vs.vWr, by simp [TEnv.withStoB, pubP],
             Or.inr (Or.inr ⟨hown, Or.inr hini⟩)⟩, IniAt_mono (modeIni_le_ini _ _ _) hini⟩,
           by simp [ownW]⟩, IniR_mono (TEnv.selIni_le_ini η _) hir.1, fun _ => Or.inr hir.1⟩
-      have hfr := bindRB hb (FInvR_extB hE.2.1 hE.2.2 hx hi1R) (RLink_ofB hE'.2.1 hE'.2.2) hvz hl
+      have hfr := bindRB hb (FInvR_extB hE.2.1 hE.2.2.1 hx hi1R) (RLink_ofB hE'.2.1 hE'.2.2.1) hvz hl
       rw [Res.add_zero] at hfr
       exact ⟨_, wsb, _, Rr + Rs, hea, ⟨ρ, _, c', Rr, Rs, rfl, hE', ⟨he, hck⟩, htv', hfr, rfl,
           retPw_skel hPS hRP (skel_subst_eq hRk th.σs 0 0 0), hDy.letW hterm rfl⟩,
@@ -477,7 +758,7 @@ theorem into_stepS {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh
         FlatShadowPub.envShrink_pubS η ad.label _, fun _ h => h⟩
   | intoRgn hr hu hrc hb =>
     rename_i c₁ r u
-    obtain ⟨rt, ws, R0, Rr, hea, -, -, hvR, hi1R, hle⟩ := useRB (bkG := False) hu hi hE.2.2
+    obtain ⟨rt, ws, R0, Rr, hea, -, -, hvR, hi1R, hle⟩ := useRB (bkG := False) hu hi hE.2.2.1
     have hR0 := VRR_cell_RB rfl hvR
     obtain ⟨hi1, lab, c0, pw, μr, ru, hea', hpw, hsto, hcty, hown, hacc, hl⟩ := ownPtr_invB hu hi.1
     rw [hea] at hea'
@@ -492,9 +773,9 @@ theorem into_stepS {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh
             (fenceS (stOf mem pairs th) .st))] := by
       simp only [tstep, hterm, evalOp, hea]; rfl
     have hx : ExtB η (η.withStoB η.sto η.ini (pubP η lab (stOf mem pairs th).vs.vWr)) :=
-      Ext_withStoB hE.2.1 (fun l c h => h) (fun _ => Nat.le_refl _) (pubP_mono η lab _)
+      Ext_withStoB hE.2.1 (fun l c h => h) (fun _ => Nat.le_refl _) (pubP_mono η lab _) (hIPd := fun l _ hs' => ⟨rfl, pubP_ne (fun e => by rw [e, hsto] at hs'; cases hs')⟩)
     have hE' : EnvOKB p (η.withStoB η.sto η.ini (pubP η lab (stOf mem pairs th).vs.vWr)) :=
-      ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1⟩
+      ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1, hE.2.2.2.extB hx⟩
     have hleT : Rr + Rs + ownW .own [pw] ≤ Rf + Rs := Res.le_def.2 fun k => by
       have h1 := Res.le_def.1 hle k
       have h3 := congrArg (fun R : Res => R k) hR0
@@ -510,7 +791,7 @@ theorem into_stepS {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh
           Or.inr (Or.inr ⟨hown, Or.inr (fun N e h => hacc (by rw [h]; rfl))⟩)⟩, hacc⟩, by simp [ownW]⟩
     have hlay : Lay th.σs (.ptr (.rgn r) u) (.ptr (.rgn (.lit 0)) ru) [pw] :=
       Lay_ptr_remode hl (by simp [skelM]) (by simp [modeC, idxC, ofMs])
-    have hfr := bindRB hb (FInvR_extB hE.2.1 hE.2.2 hx hi1R) (RLink_ofB hE'.2.1 hE'.2.2) hvz hlay
+    have hfr := bindRB hb (FInvR_extB hE.2.1 hE.2.2.1 hx hi1R) (RLink_ofB hE'.2.1 hE'.2.2.1) hvz hlay
     rw [Res.add_zero] at hfr
     exact ⟨_, [pw], _, Rr + Rs, hea, ⟨ρ, _, c', Rr, Rs, rfl, hE', ⟨he, hck⟩, htv', hfr, rfl,
         retPw_skel hPS hRP (skel_subst_eq hRk th.σs 0 0 0), hDy.letW hterm rfl⟩,
@@ -714,7 +995,8 @@ theorem ownXLe_runS {p : Prog} {k : Promises.Knobs} {arch : Arch} {E0 : TEnv} {i
     (fun c0 h1 h2 _ => ⟨hQ c0 h1 h2, TermViewInv.viewInv_solo hvI h1⟩)
     (fun c0 c0' _ hI hq hs hc => hT E0 c0 c0' hq.1 hq.2 hI hs hc)
     (fun c0 a v w _ hI hw hc => hPr E0 c0 a v w hI hw hc)
-    (fun _ _ h1 hI hs => ownXLe_extB hI hs (TermTyped.tidAt_solo h1 hTA)) h0 h hc2).1
+    (fun _ _ h1 hI hs => ownXLe_extB hI hs (TermTyped.tidAt_solo h1 hTA))
+    (fun _ _ _ hI hs => ownXLe_havocB hI hs) h0 h hc2).1
 end TermOwnK4.Flat
 
 namespace TermOwnK4.Flat

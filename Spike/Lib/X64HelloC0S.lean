@@ -1,6 +1,6 @@
 /-
 **hello.w's start control at `wc_main`'s start segment** (x86-64; the twin of `Spike/Lib/A64HelloC0S.lean`): hello's
-thread 0 starts before the setup block (`X64HelloSrc.hello_start`: `setupStartT 2`), so the start segment's control
+thread 0 starts before the setup block (`X64HelloSrc.hello_start`: `setupStartT lbs`), so the start segment's control
 is that thread's control `c0S := ⟨setupTerm, [me, u], none⟩`.
 
 At load no register or slot holds `me`'s word, the address of main's control block (`X64WakeLoadT.tcb0`,
@@ -19,6 +19,8 @@ are left to the x86-64 `RdCf` module.
 -/
 import Spike.Lib.X64WakeImmsC0
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.C0S
 
 open CoreLang CoreTerm
@@ -27,20 +29,21 @@ open Spike.Lib.X64WakeT1 (mainTidLbl)
 open Spike.Lib.X64WakeLoadT (L0T tcb0)
 open Spike.Lib.Consumer1 Spike.Lib.X64Consumer Spike.Lib.X64ConsumerS
 
-/-- **hello's start control**: thread 0 of `setupStartT 2`, before the setup block, no hold. -/
+variable (lbs) in
+/-- **hello's start control**: thread 0 of `setupStartT lbs`, before the setup block, no hold. -/
 def c0S : Spike.Lib.Ctl :=
-  ⟨Scc.Sem.SrcSem.setupTerm, [("me", .tid, [TermRun.cst (.loc ⟨mainTidLbl 2, 0⟩ 0)]), ("u", .unit, [])], none⟩
+  ⟨Scc.Sem.SrcSem.setupTerm, [("me", .tid, [TermRun.cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)]), ("u", .unit, [])], none⟩
 
-theorem c0S_term : c0S.term = Scc.Sem.SrcSem.setupTerm := rfl
+theorem c0S_term : (c0S lbs).term = Scc.Sem.SrcSem.setupTerm := rfl
 
-theorem c0S_env : c0S.env = [("me", .tid, [TermRun.cst (.loc ⟨mainTidLbl 2, 0⟩ 0)]), ("u", .unit, [])] := rfl
+theorem c0S_env : (c0S lbs).env = [("me", .tid, [TermRun.cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)]), ("u", .unit, [])] := rfl
 
-theorem c0S_u : TermRun.evalAt c0S.env (.var "u") = some (.unit, []) := rfl
+theorem c0S_u : TermRun.evalAt (c0S lbs).env (.var "u") = some (.unit, []) := rfl
 
 /-- **`c0S` is placed at `L0T`** at every state: `me` at the immediate `tcb0`, `u` of no words (`hme`: the
 layout's immediates put `me` there). -/
 theorem placed_c0S {Λ : Scc.Sem.Layout} (hme : Λ.imms Scc.Sem.SrcSem.setupTerm "me" 0 = some (tcb0 Λ))
-    (s : State) : Placed Λ (L0T Λ) s c0S := by
+    (s : State) : Placed Λ (L0T lbs Λ) s (c0S lbs) := by
   refine ⟨fun x k => if x = "me" ∧ k = 0 then some (.imm (tcb0 Λ)) else none, ?_, ?_, ?_⟩
   · intro x t ws hx k wd wp hwd hwp
     by_cases hc : x = "me" ∧ k = 0
@@ -80,13 +83,13 @@ theorem placed_c0S {Λ : Scc.Sem.Layout} (hme : Λ.imms Scc.Sem.SrcSem.setupTerm
 
 /-- `placed_c0S` with no frames (`PlacedSE`). -/
 theorem placedSE_c0S {Λ : Scc.Sem.Layout} (hme : Λ.imms Scc.Sem.SrcSem.setupTerm "me" 0 = some (tcb0 Λ))
-    (s : State) : PlacedSE Λ (L0T Λ) s c0S [] :=
+    (s : State) : PlacedSE Λ (L0T lbs Λ) s (c0S lbs) [] :=
   .inl (PlacedS.ofNil (placed_c0S hme s))
 
 /-- **`c0S`'s consumer facts**: no `ret`, no load or store, no buffer allocation (its term is the setup's call of
 `rodata`), placed at every state. -/
 theorem cfacts_c0S {Λ : Scc.Sem.Layout} (hme : Λ.imms Scc.Sem.SrcSem.setupTerm "me" 0 = some (tcb0 Λ)) :
-    CFacts Λ (L0T Λ) c0S := by
+    CFacts Λ (L0T lbs Λ) (c0S lbs) := by
   refine ⟨fun a h => ?_, fun x a e ty w h => ?_, fun x a τ e h => ?_, placed_c0S hme⟩
   · rw [c0S_term] at h; cases h
   · rcases h with h | ⟨b, h⟩ <;> rw [c0S_term] at h <;> cases h

@@ -1,0 +1,5 @@
+TermRun.Cfg : Type
+TermRun.Cfg.InDev : TermRun.Cfg → Nat → Prop
+  := fun c l => c.devLo ≤ l ∧ l < c.devLo + c.nDev
+TermRun.Cfg.devLo : TermRun.Cfg → Nat
+TermRun.Cfg.nDev : TermRun.Cfg → Nat

@@ -21,6 +21,8 @@ import Spike.Lib.WakeW1Src
 import Spike.Lib.WakeW1Core
 import Spike.Lib.Inv2CohL
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeW1
 
 open CoreLang CoreTerm
@@ -30,6 +32,7 @@ open Spike.Lib.Inv2Core Spike.Lib.Inv2Read Spike.Lib.HelloProt
 
 /-! ## `Post`, unpacked -/
 
+variable (lbs) in
 /-- **`Post` unpacked** at the ghost record `w`: the two threads on each
 side, the core, main's `PreC` and `PT0`, the worker's `PT1`, the protocol
 `CProt` at `oc`, the kernel relation. -/
@@ -43,15 +46,15 @@ structure Parts (Q : WakeRel) (D : WSide Q.ι) (Λ : Scc.Sem.Layout) (w : Q.ι) 
     tp sp
   preC : PreC (Q.SR w) (Q.C w).cT t.1.mem t0.views
   pt0 : Q.PT0 w t.1.mem s.mem t0 s0
-  pt1 : PT1 D w t.1.mem s.mem t1 s1
+  pt1 : PT1 lbs D w t.1.mem s.mem t1 s1
   prot : CProt (Q.SR w) (Q.C w) oc t.1.mem t1 s.mem s1 ts tp sp
   kr : Q.KR w t s
 
 variable {Q : WakeRel} {D : WSide Q.ι} {μ : Marks} {Λ : Scc.Sem.Layout} {arch : WeakMem.Arch}
 
 /-- **`Post` unpacks.** -/
-theorem post_parts (hC : WCompat Q D μ Λ arch) {t : Cfg} {s : TermRun.Cfg} (h : Q.Post Λ t s) :
-    ∃ w t0 t1 s0 s1 ts tp sp oc, Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc := by
+theorem post_parts (hC : WCompat lbs Q D μ Λ arch) {t : Cfg} {s : TermRun.Cfg} (h : Q.Post Λ t s) :
+    ∃ w t0 t1 s0 s1 ts tp sp oc, Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc := by
   obtain ⟨w, ⟨t0, t1, s0, s1, ts, tp, sp, hth, hs, hcore, hp0, hp1, oc, hprot⟩, hkr⟩ := h
   simp only [WakeRel.PTw, ite_true] at hp0
   simp only [WakeRel.PTw, Nat.one_ne_zero, ite_false, hC.pt1] at hp1
@@ -62,19 +65,19 @@ namespace Parts
 variable {w : Q.ι} {t : Cfg} {s : TermRun.Cfg} {t0 t1 : Thread isaLSE2} {s0 s1 : TermRun.TTh}
   {ts : Nat → Option Nat} {tp sp : List Nat} {oc : Option (Nat × Nat)}
 
-theorem s1_get (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) : s.ths[1]? = some s1 := by
+theorem s1_get (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) : s.ths[1]? = some s1 := by
   rw [h.ths]; rfl
 
-theorem t1_get (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) : t.1.threads[1]? = some t1 := by
+theorem t1_get (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) : t.1.threads[1]? = some t1 := by
   rw [h.th]; rfl
 
 /-- The worker's control invariant at its source thread. -/
-theorem wCtl (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) : WCtl (D.cw w) (Ctl.of s1) :=
+theorem wCtl (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) : WCtl lbs (D.cw w) (Ctl.of s1) :=
   ⟨rfl, h.pt1.2.2.2.1, h.pt1.2.2.2.2.1, h.pt1.2.2.2.2.2.1⟩
 
 /-- **A source promise of the worker is the protocol's `kc`**, a message
 to `cS`. -/
-theorem src_prom (hC : WCompat Q D μ Λ arch) (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) {k : Nat}
+theorem src_prom (hC : WCompat lbs Q D μ Λ arch) (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) {k : Nat}
     (hk : k ∈ s1.promises) : ∃ Tc, oc = some (Tc, k) := by
   obtain ⟨hS, m, hm, hl⟩ := h.pt1.2.2.2.2.2.2.2.1 k hk
   rw [hC.cwv w] at hl
@@ -83,12 +86,12 @@ theorem src_prom (hC : WCompat Q D μ Λ arch) (h : Parts Q D Λ w t s t0 t1 s0 
   exact h.prot.smsg k m hm hS (by first | exact hl1 | exact hl1.symm)
 
 /-- `helloC`'s store point is `WPass`. -/
-theorem passS_iff (hC : WCompat Q D μ Λ arch) (th : TermRun.TTh) : (Q.C w).passS th ↔ WPass th := by
+theorem passS_iff (hC : WCompat lbs Q D μ Λ arch) (th : TermRun.TTh) : (Q.C w).passS th ↔ WPass th := by
   rw [hC.C w]; rfl
 
 /-- **Past its store the source worker has no promise**: its promise would
 be `kc`, mirrored (`prom_corr`), but past the store `Tc` is not mirrored. -/
-theorem past_noProm (hC : WCompat Q D μ Λ arch) (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
+theorem past_noProm (hC : WCompat lbs Q D μ Λ arch) (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
     (hpast : s1.term = wkUnpark ∨ s1.term = .ret .unit) : s1.promises = [] := by
   cases hp : s1.promises with
   | nil => rfl
@@ -110,7 +113,7 @@ end Parts
 /-- **A local step of the source worker is before its store point**, from
 and to. -/
 theorem localStep_pre {p : Prog} {cw : TermRun.Word} {cS : WeakMem.Address} (hcw : cw.val = .loc cS 0) {c c' : Ctl}
-    (h : LocalStep p c c') (hc : WCtl cw c) (hwk : PreSplit c.term → WkDecl p) :
+    (h : LocalStep p c c') (hc : WCtl lbs cw c) (hwk : PreSplit c.term → WkDecl p) :
     (c.term ≠ wkUnpark ∧ c.term ≠ .ret .unit) ∧ (c'.term ≠ wkUnpark ∧ c'.term ≠ .ret .unit) := by
   rcases hc.term with ht | ht | ht | ht | ht
   · obtain ⟨-, -, e1, -⟩ := localStep_wkTail h ht (hc.body (.inl ht)) (hwk (.inl ht))
@@ -125,7 +128,7 @@ theorem localStep_pre {p : Prog} {cw : TermRun.Word} {cS : WeakMem.Address} (hcw
 
 /-- **A local run of the source worker keeps its side of the store point.** -/
 theorem localRun_pass {p : Prog} {cw : TermRun.Word} {cS : WeakMem.Address} (hcw : cw.val = .loc cS 0) {c c' : Ctl}
-    (h : LocalRun p c c') (hc : WCtl cw c) (hwk : PreSplit c.term → WkDecl p) :
+    (h : LocalRun p c c') (hc : WCtl lbs cw c) (hwk : PreSplit c.term → WkDecl p) :
     (c'.term = wkUnpark ∨ c'.term = .ret .unit) ↔ (c.term = wkUnpark ∨ c.term = .ret .unit) := by
   induction h with
   | refl => exact Iff.rfl
@@ -143,7 +146,7 @@ variable {w : Q.ι} {t : Cfg} {s : TermRun.Cfg} {t0 t1 : Thread isaLSE2} {s0 s1 
 trivially; with its promise `kc` (before its store point, `past_noProm`),
 by its run to the store and the fulfilment (`certified_pre`; G1–G3 from
 `CProtS`, `fulfil_ok`). -/
-theorem certified_set (hC : WCompat Q D μ Λ arch) (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) {c' : Ctl}
+theorem certified_set (hC : WCompat lbs Q D μ Λ arch) (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) {c' : Ctl}
     (hr : LocalRun D.p (Ctl.of s1) c') :
     TermRun.Certified D.p Promises.Knobs.all arch
       { s with ths := s.ths.set! 1 { s1 with term := c'.term, env := c'.env } } 1 := by
@@ -190,9 +193,9 @@ by a local run of the source worker, keeps `Post`**: thread 1 replaced by
 `t1'` (same promises, its bound, cover, owned words and no-promise fact at
 the memory), the source worker after a local run from its control to `c'`
 with `Wi w t1'.st c'`. -/
-theorem post_keep (hC : WCompat Q D μ Λ arch) {w : Q.ι} {t : Cfg} {s : TermRun.Cfg} {t0 t1 : Thread isaLSE2}
+theorem post_keep (hC : WCompat lbs Q D μ Λ arch) {w : Q.ι} {t : Cfg} {s : TermRun.Cfg} {t0 t1 : Thread isaLSE2}
     {s0 s1 : TermRun.TTh} {ts : Nat → Option Nat} {tp sp : List Nat} {oc : Option (Nat × Nat)}
-    (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hex : SrcSem.mainExit s = [])
+    (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hex : SrcSem.mainExit s = [])
     {t1' : Thread isaLSE2} {c' : Ctl} (hp : t1'.prom = t1.prom) (hb : t1'.Bnd t.1.mem.last)
     (hcov : CohCoversL t1'.views t1'.prom t.1.mem ((Q.P w).cov 1))
     (hown : ExtRows.OwnOk (Q.own w 1 t1'.st []) t.1.mem t1'.prom)

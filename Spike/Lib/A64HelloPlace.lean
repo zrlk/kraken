@@ -249,7 +249,7 @@ def wc_main_rs : Scc.IR.Reg → Option Int
   | _ => none
 
 def wc_main_t0 : CoreTerm.Expr :=
-  (CoreTerm.Expr.let_ "t" (CoreTerm.Op.spawn "worker" (CoreTerm.At.var "p") (CoreLang.Ty.prod (CoreLang.Ty.prod (CoreLang.Ty.iex (CoreLang.Ty.prod (CoreLang.Ty.prod (CoreLang.Ty.refine (CoreLang.Ty.loc (CoreLang.Mode.pub) (CoreLang.Ty.array (CoreLang.Idx.var 0) (CoreLang.Ty.lanes false (CoreLang.Wd.w8)))) (CoreLang.Pred.ini (CoreLang.Idx.var 0))) (CoreLang.Ty.intS (CoreLang.Idx.var 0))) (CoreLang.Ty.int))) (CoreLang.Ty.ptr (CoreLang.Mode.pub) (CoreLang.Ty.int))) (CoreLang.Ty.tid)) []) (CoreTerm.Expr.tail "waitLoop" [] (CoreTerm.At.var "c") []))
+  (CoreTerm.Expr.let_ "t" (CoreTerm.Op.tcall (CoreTerm.Trusted.spawn) "worker" [] (CoreTerm.At.var "p") (CoreLang.Ty.prod (CoreLang.Ty.prod (CoreLang.Ty.iex (CoreLang.Ty.prod (CoreLang.Ty.prod (CoreLang.Ty.refine (CoreLang.Ty.loc (CoreLang.Mode.pub) (CoreLang.Ty.array (CoreLang.Idx.var 0) (CoreLang.Ty.lanes false (CoreLang.Wd.w8)))) (CoreLang.Pred.ini (CoreLang.Idx.var 0))) (CoreLang.Ty.intS (CoreLang.Idx.var 0))) (CoreLang.Ty.int))) (CoreLang.Ty.ptr (CoreLang.Mode.pub) (CoreLang.Ty.int))) (CoreLang.Ty.tid)) []) (CoreTerm.Expr.tail "waitLoop" [] (CoreTerm.At.var "c") []))
 
 def wc_main_t1 : CoreTerm.Expr :=
   (CoreTerm.Expr.let_ "o" (CoreTerm.Op.new (CoreTerm.At.var "z") (some (CoreLang.Ty.int))) (CoreTerm.Expr.let_ "c" (CoreTerm.Op.publish (CoreTerm.At.var "o")) (CoreTerm.Expr.let_ "p0" (CoreTerm.Op.pair (CoreTerm.At.var "sl") (CoreTerm.At.var "c")) (CoreTerm.Expr.let_ "p" (CoreTerm.Op.pair (CoreTerm.At.var "p0") (CoreTerm.At.var "me")) wc_main_t0))))

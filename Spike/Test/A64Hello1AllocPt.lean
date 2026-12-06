@@ -123,7 +123,7 @@ theorem hello1_rodata_hdrA {en em h : Nat}
   have h10 : Spike.Lib.LowerShape.countsO SccCertificate.config.layout.obj τ8 = some (1, 0) := by decide
   rw [h10] at hco
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hco).symm
-  have hv : Scc.Obj.header0 SccCertificate.config.layout.obj .array 1 0 = some 257 := by decide
+  have hv : Scc.Obj.header0 SccCertificate.config.layout.obj .array 1 0 = some 271 := by decide
   rw [hv] at hhd
   cases Option.some.inj hhd
   decide

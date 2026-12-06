@@ -1,0 +1,8 @@
+CoreTerm.Lin.ins : Nat → Nat → List (Nat × Nat) → List (Nat × Nat)
+  eq_def ∀ (k c : Nat) (x : List (Nat × Nat)),
+  CoreTerm.Lin.ins k c x =
+    match x with
+    | [] => [(k, c)]
+    | (k', c') :: rest =>
+      if (k == k') = true then (k, c + c') :: rest
+      else if k < k' then (k, c) :: (k', c') :: rest else (k', c') :: CoreTerm.Lin.ins k c rest

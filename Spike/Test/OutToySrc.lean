@@ -108,7 +108,7 @@ def toyProg : Prog := [toyD]
 /-- The source parameters: those of the single-thread theorems (`srcP1`)
 with WeakCore's extern hook. -/
 def toyP (arch : WeakMem.Arch) : SrcParams :=
-  { arch, cap := 1, init := mainInit 1, hooks := wcHooks toyProg .all arch }
+  { arch, cap := 1, init := mainInit (labelBase toyProg), hooks := wcHooks toyProg .all arch }
 
 theorem toyP_wc (arch : WeakMem.Arch) : UsesWc (toyP arch) toyProg := rfl
 
@@ -147,7 +147,7 @@ def th3 : TTh := { th2 with term := t3, env := env3 }
 def th4 : TTh := { th3 with term := t4, env := env4 }
 
 /-- The start; `main` entered; after `n`; after `b` (at the `emit`). -/
-def s0 : Cfg := { mainStart with cap := 1 }
+def s0 : Cfg := { mainStart with lbase := labelBase toyProg }
 def s1 : Cfg := { s0 with ths := s0.ths.set! 0 th1 }
 def s2 : Cfg := { s1 with ths := s1.ths.set! 0 th2 }
 def s3 : Cfg := { s2 with ths := s2.ths.set! 0 th3 }

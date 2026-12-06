@@ -36,6 +36,8 @@ import Spike.Lib.X64HelloHq0
 import Spike.Lib.X64HelloCtr2
 import Spike.Lib.X64HelloRdHAbCX
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.RootL0X
 
 variable {asm : Scc.Sem.X64.Asm}
@@ -105,7 +107,7 @@ set_option hygiene false in
 local notation "R1" => Spike.Lib.X64.Rt.PreChild.r1Of (Ly).lab
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
 
 set_option hygiene false in
 /-- The allocator's labels. -/
@@ -115,14 +117,14 @@ set_option hygiene false in
 local notation "AX" => (Ly).lab Spike.Lib.X64.Flow.Ret0.StackTake.siteL
 
 set_option hygiene false in
-local notation "FR" => Spike.Lib.X64HelloRdCf.frH c0S.env
+local notation "FR" => Spike.Lib.X64HelloRdCf.frH (c0S lbs).env
 
 set_option hygiene false in
 local notation "KR" => Spike.Lib.X64.PhRec.K (Ly) (RS0)
 
 set_option hygiene false in
 /-- `wc_rodata`'s caller's entry invariant at the root, at `scc_rt_main`'s region `RS helloLsw v`. -/
-local notation "J'" => fun v : BitVec 64 => rdJH (Ly).lab (RS helloLsw v) (JS (Ly) 0#64 c0S)
+local notation "J'" => fun v : BitVec 64 => rdJH (Ly).lab (RS helloLsw v) (JS (Ly) 0#64 (c0S lbs))
 
 set_option hygiene false in
 /-- The first stack's top. -/
@@ -151,7 +153,7 @@ variable (own : State → List (Loc × Val))
 
 /-- **`W0Hg own`'s outside moves keep `r1Of` unmapped** (AArch64 `RootUL.takeU_H` at `own`). -/
 theorem takeU_Hg (E : Entry) (Dt : State → Prop) (Cx : FragS isa) (lsize : Lsize) (frM : TermRun.Frame) :
-    ∀ s c fs, W0Hg (asm := asm) hpw IH own E Dt Cx lsize frM s c fs → ∀ s',
+    ∀ s c fs, W0Hg lbs (asm := asm) hpw IH own E Dt Cx lsize frM s c fs → ∀ s',
       TakeCKS (AX) (Spike.Lib.X64.HelloPh.ClH (Ly)) s s' → U (R1) s → U (R1) s' := by
   have hbd' : (Spike.Lib.X64.Flow.Ret0.stacksA (Ly).lab).toNat + 32768 < 2 ^ 64 :=
     Spike.Lib.X64WakeHClC.hbd_W hpw IH
@@ -172,7 +174,7 @@ variable (E : Entry) (rd : TermRun.Word → Prop) (Ctx : FragS isa) (ls : Lsize)
   (inv2 : WeakMem.AllocLabel → Nat → Nat → WeakMem.AllocLabel → Nat → Nat → FragS isa)
 
 set_option hygiene false in
-local notation "I0" => fun Cx => inv0Hg (asm := asm) hpw IH E rd Cx ls ls frM inv1 inv2 own
+local notation "I0" => fun Cx => inv0Hg lbs (asm := asm) hpw IH E rd Cx ls ls frM inv1 inv2 own
 
 /-- **`inv0Hg own` at `Ctx` with `r1Of` unmapped is at `CtxU Ctx`** (AArch64 `RootUL.inv0_upH` at `own`). -/
 theorem inv0_upHg : ∀ s c fs, (I0) Ctx s c fs → U (R1) s → (I0) (CtxU hpw i0 Ctx) s c fs :=
@@ -182,16 +184,16 @@ theorem inv0_upHg : ∀ s c fs, (I0) Ctx s c fs → U (R1) s → (I0) (CtxU hpw 
 
 /-- **`hst0` at `CtxU Ctx` from `hst0` at `Ctx`, at `own`** (AArch64 `RootUL.hst0_UH` at `own`). -/
 theorem hst0_UHg (hE : E.Ok (Ly).Λ) (hA13 : Scc.Cert.Spawn.X64.a13data (Ly).Λ o.prog o.secs = true)
-    (hst0 : SegWS (W0Hg (asm := asm) hpw IH own E DtW Ctx (ls0T ls) frM)
+    (hst0 : SegWS (W0Hg lbs (asm := asm) hpw IH own E DtW Ctx (ls0T lbs ls) frM)
       (TakeCKS (AX) (Spike.Lib.X64.HelloPh.ClH (Ly))) helloSrc (LB)
-      (msBotHg (asm := asm) hpw IH E rd ls inv1 inv2 own) (StartPH hpw IH E) (fun _ _ _ => False)) :
-    SegWS (W0Hg (asm := asm) hpw IH own E DtW (CtxU hpw i0 Ctx) (ls0T ls) frM)
+      (msBotHg lbs (asm := asm) hpw IH E rd ls inv1 inv2 own) (StartPH lbs hpw IH E) (fun _ _ _ => False)) :
+    SegWS (W0Hg lbs (asm := asm) hpw IH own E DtW (CtxU hpw i0 Ctx) (ls0T lbs ls) frM)
       (TakeCKS (AX) (Spike.Lib.X64.HelloPh.ClH (Ly))) helloSrc (LB)
-      (msBotHg (asm := asm) hpw IH E rd ls inv1 inv2 own) (StartPH hpw IH E) (fun _ _ _ => False) := by
+      (msBotHg lbs (asm := asm) hpw IH E rd ls inv1 inv2 own) (StartPH lbs hpw IH E) (fun _ _ _ => False) := by
   obtain ⟨inv, hP, hS⟩ := Spike.Lib.X64ConsumerA.SegInvS.ofSegWS hst0
   have hS' := segInvS_weakW (Spike.Lib.X64.WakePh.RootUL.SegInvS.keepUn (fun _ => rfl) hS
       (takeU_Hg hpw i0 own E _ _ _ _))
-    (W := W0Hg (asm := asm) hpw IH own E DtW (CtxU hpw i0 Ctx) (ls0T ls) frM)
+    (W := W0Hg lbs (asm := asm) hpw IH own E DtW (CtxU hpw i0 Ctx) (ls0T lbs ls) frM)
     fun _ _ _ h => w0_mono h.1 fun hc => ⟨hc, h.2⟩
   refine ⟨fun s c fs => inv s c fs ∧ U (R1) s, fun s c fs hp => ⟨hP s c fs hp, ?_⟩,
     fun s c fs hi => (hS' s c fs hi).1,
@@ -206,12 +208,13 @@ end Own
 
 variable (E : Entry) (rd : TermRun.Word → Prop) (ls : Lsize)
 
+variable (lbs) in
 /-- **`wc_rodata`'s counter add's tail at an own map `own`** (AArch64 `A64HelloLandRd.HLandRdU`): from the
 allocator's `c2` after a counter add of `wc_rodata`'s buffer call at a memory side `ms0` that is `refHg own fs`
 but for `xa`, with `U r1Of` and `TP`, the state is in `Q` at the frames `fs`. -/
 def HLandRdUg (own : State → List (Loc × Val)) (Q : FragS isa) : Prop :=
-  ∀ fs (ms0 : MemSide isa) R F q, ms0 = { refHg (asm := asm) hpw i0 E rd ls own fs with xa := ms0.xa } →
-    GcRdH hpw i0 fs ms0 R F q → CtrOkS ms0 LBL R F q →
+  ∀ fs (ms0 : MemSide isa) R F q, ms0 = { refHg lbs (asm := asm) hpw i0 E rd ls own fs with xa := ms0.xa } →
+    GcRdH lbs hpw i0 fs ms0 R F q → CtrOkS ms0 LBL R F q →
     ∀ s c, At (Ly).exe (Ly).endPc R F (N LBL ms0 q .c2) s c → U (R1) s → TP (TV) s → Q s c fs
 
 variable (Ctx : FragS isa) (ls0 : Lsize) (inv1 : WeakMem.AllocLabel → Nat → Nat → FragS isa)
@@ -219,18 +222,18 @@ variable (Ctx : FragS isa) (ls0 : Lsize) (inv1 : WeakMem.AllocLabel → Nat → 
 
 set_option hygiene false in
 /-- `msBotHg`'s fragment: `I3` with its `inv0` disjunct `⊥`. -/
-local notation "IB" => I3 (AR) (LB) (ls0T ls) (fun _ _ _ => False) inv1 inv2
+local notation "IB" => I3 (AR) (LB) (ls0T lbs ls) (fun _ _ _ => False) inv1 inv2
 
 set_option hygiene false in
 /-- The root's start-form memory sides at `IB`, owning `OX`. -/
-local notation "MSU" => msUHg (asm := asm) hpw i0 (OX) E rd (IB) ls
+local notation "MSU" => msUHg lbs (asm := asm) hpw i0 (OX) E rd (IB) ls
 
 set_option hygiene false in
-local notation "MSB" => msBotHg (asm := asm) hpw IH E rd ls inv1 inv2 (OX)
+local notation "MSB" => msBotHg lbs (asm := asm) hpw IH E rd ls inv1 inv2 (OX)
 
 set_option hygiene false in
 /-- The start's level at the root's choices, at `OX`. -/
-local notation "WP" => WSg (OX) (Ly) (AR) helloSrc DtW (Spike.Lib.X64.HelloPh.ClH (Ly)) Ctx (LB) (ls0T ls0) (FR)
+local notation "WP" => WSg (OX) (Ly) (AR) helloSrc DtW (Spike.Lib.X64.HelloPh.ClH (Ly)) Ctx (LB) (ls0T lbs ls0) (FR)
   (X0WH (Ly) (AX))
 
 set_option maxHeartbeats 1600000 in
@@ -248,13 +251,13 @@ theorem hlandRd_UX (hpa : Scc.Sem.X64.cellsOf asm = some o.prog)
     {ms1 : WeakMem.AllocLabel → Nat → Nat → List TermRun.Frame → MemSide isa}
     /- level 1's statement: rodata's landing at `OX` is in `inv1 … [FR]` -/
     (h1 : Spike.Lib.X64HelloPreA.H1StmtHF W1 K (AR) (LB) ms1 (Ly)
-      (RdLandHg (asm := asm) hpw i0 (OX) E rd (IB) ls (fun σC => mRdJ0 ((J') (TOP)) σC)) inv1 [FR])
+      (RdLandHg lbs (asm := asm) hpw i0 (OX) E rd (IB) ls (fun σC => mRdJ0 ((J') (TOP)) σC)) inv1 [FR])
     (hhabctlRd : ∀ σC, Spike.Lib.X64.HelloPh.HabCtlRd.HabCtlRdH ((MSB) [FR]) (Ly).lab helloSrc (Ly).Λ (LB)
       (MT) (AR) [FR] (mRdJ0 ((J') (TOP)) σC)) :
-    HLandRdUg (asm := asm) hpw i0 E rd ls (OX)
-      (inv0Hg (asm := asm) hpw IH E rd Ctx ls0 ls (FR) inv1 inv2 (OX)) := by
+    HLandRdUg lbs (asm := asm) hpw i0 E rd ls (OX)
+      (inv0Hg lbs (asm := asm) hpw IH E rd Ctx ls0 ls (FR) inv1 inv2 (OX)) := by
   intro fs ms0 R F q hms hG _ s c hAt hU hT
-  obtain ⟨X, rfl⟩ : ∃ X, ms0 = { refHg (asm := asm) hpw i0 E rd ls (OX) fs with xa := X } := ⟨_, hms⟩
+  obtain ⟨X, rfl⟩ : ∃ X, ms0 = { refHg lbs (asm := asm) hpw i0 E rd ls (OX) fs with xa := X } := ⟨_, hms⟩
   obtain ⟨rfl, hq, v, m0, σC, rfl, rfl, hra⟩ := hG
   -- the frame condition pins `v` at the first stack's top
   by_cases hv : v = TOP
@@ -287,7 +290,7 @@ theorem hlandRd_UX (hpa : Scc.Sem.X64.cellsOf asm = some o.prog)
   have hcl : ((MSU) [FR]).cells = 4194304 := rfl
   have hqU : q.OK ((MSU) [FR]) (Ly).lab := { hq with }
   have hqT : q.OK (tpXa ((MSU) [FR]) (TV)) (Ly).lab := Spike.Lib.X64.Flow.Hello1.callOK_tp hqU
-  have hmem := Spike.Lib.X64.HelloPh.HrdArena.hmem_U (asm := asm) hpw i0 (E := E) (rd := rd) (I := IB) (ls := ls)
+  have hmem := Spike.Lib.X64.HelloPh.HrdArena.hmem_U (lbs := lbs) (asm := asm) hpw i0 (E := E) (rd := rd) (I := IB) (ls := ls)
     (fs := [FR]) hc (k0 := 0#64) (v := TOP)
   have hRdU := Spike.Lib.X64.HelloPh.StartH0H1.hRdU_of_h1Fg hpw i0 E h1
   -- the landing at `tpXa (msUHg OX [FR])`: one the arena hands out (`Ea` at `arOf`), the rest `h1`'s given
@@ -351,7 +354,7 @@ theorem hlandRd_UX (hpa : Scc.Sem.X64.cellsOf asm = some o.prog)
     refine Spike.Lib.X64GfpS.gfpS_of_segWS (Spike.Lib.X64.WakePh.Land5.segWS_mono_W
       (Spike.Lib.X64.WakePh.Land5.segWS_mono_K ((hL.mono_post ?_).seq hC)
         fun s c fs hW s' => Spike.Lib.X64.HelloPh.StartH0B.takeCKS_iffH hpw IH hW.2.1)
-      (W' := W0Hg (asm := asm) hpw IH (OX) E DtW Ctx (ls0T ls0) (FR)) fun s c fs h => ?_) s c [FR]
+      (W' := W0Hg lbs (asm := asm) hpw IH (OX) E DtW Ctx (ls0T lbs ls0) (FR)) fun s c fs h => ?_) s c [FR]
       ⟨⟨⟨hAt, hT⟩, hU⟩, rfl⟩
     · rintro s c fs ⟨⟨⟨hX, -⟩, -⟩, hfs⟩
       obtain ⟨he, hn, hdc, hpc, σ, hAb, hF, hX0, hsl, q', hq', hJ⟩ := hX
@@ -376,8 +379,8 @@ moves between any two fragments `I`, `I'` (only the call's `Call.OK`, carried ov
 theorem rdLandHg_xa {own : Spike.Lib.X64Consumer.Own} {E : Entry} {rd : TermRun.Word → Prop}
     {I I' : Spike.Lib.X64ConsumerS.InvS} {ls : Lsize} {J1 : FAS → FAS → Spike.Lib.Ctl → Prop}
     {l : WeakMem.AllocLabel} {b w : Nat} {s : State} {c : Spike.Lib.Ctl}
-    (h : RdLandHg (asm := asm) hpw i0 own E rd I ls J1 l b w s c) :
-    RdLandHg (asm := asm) hpw i0 own E rd I' ls J1 l b w s c := by
+    (h : RdLandHg lbs (asm := asm) hpw i0 own E rd I ls J1 l b w s c) :
+    RdLandHg lbs (asm := asm) hpw i0 own E rd I' ls J1 l b w s c := by
   obtain ⟨v, m0, σC, q, F', h1, h2, h3, hu, ht⟩ := h
   exact ⟨v, m0, σC, ⟨q.1, { q.2 with }⟩, F', h1, h2, h3, hu, ht⟩
 
@@ -388,8 +391,8 @@ theorem h1_rdLandg_xa {own : Spike.Lib.X64Consumer.Own} {E : Entry} {rd : TermRu
     {W1 : WeakMem.AllocLabel → Nat → Nat → FragS isa} {K : State → State → Prop} {ar : Spike.Lib.Arena}
     {L0 : Lbl} {ms1 : WeakMem.AllocLabel → Nat → Nat → List TermRun.Frame → MemSide isa} {L : RuntimeLayout}
     {inv1 : WeakMem.AllocLabel → Nat → Nat → FragS isa} {fr : List TermRun.Frame}
-    (hs : Spike.Lib.X64HelloPreA.H1StmtHF W1 K ar L0 ms1 L (RdLandHg (asm := asm) hpw i0 own E rd I ls J1) inv1 fr) :
-    Spike.Lib.X64HelloPreA.H1StmtHF W1 K ar L0 ms1 L (RdLandHg (asm := asm) hpw i0 own E rd I' ls J1) inv1 fr :=
+    (hs : Spike.Lib.X64HelloPreA.H1StmtHF W1 K ar L0 ms1 L (RdLandHg lbs (asm := asm) hpw i0 own E rd I ls J1) inv1 fr) :
+    Spike.Lib.X64HelloPreA.H1StmtHF W1 K ar L0 ms1 L (RdLandHg lbs (asm := asm) hpw i0 own E rd I' ls J1) inv1 fr :=
   fun l b n hl hb => ⟨(hs l b n hl hb).1, fun s c hr => (hs l b n hl hb).2.1 s c (rdLandHg_xa hpw i0 hr),
     (hs l b n hl hb).2.2⟩
 
@@ -397,14 +400,14 @@ theorem h1_rdLandg_xa {own : Spike.Lib.X64Consumer.Own} {E : Entry} {rd : TermRu
 
 set_option hygiene false in
 /-- rodata's level-0 context at `OX` (`rd := True`). -/
-local notation "CX" => CtxRdHg (asm := asm) hpw i0 E (fun _ => True) ls (OX)
+local notation "CX" => CtxRdHg lbs (asm := asm) hpw i0 E (fun _ => True) ls (OX)
 
 set_option hygiene false in
 /-- `I3` with its `inv0` disjunct `⊥` at `rd := True`. -/
-local notation "IBT" => I3 (AR) (LB) (ls0T ls) (fun _ _ _ => False) inv1 inv2
+local notation "IBT" => I3 (AR) (LB) (ls0T lbs ls) (fun _ _ _ => False) inv1 inv2
 
 set_option hygiene false in
-local notation "MSBT" => msBotHg (asm := asm) hpw IH E (fun _ => True) ls inv1 inv2 (OX)
+local notation "MSBT" => msBotHg lbs (asm := asm) hpw IH E (fun _ => True) ls inv1 inv2 (OX)
 
 set_option maxHeartbeats 1600000 in
 /-- **`HLandRdUg OX` at the root** (`hlandRd_UX` at `Ctx := CX`, `rd := True`, `ls0 := ls`; `hrd` by
@@ -417,11 +420,11 @@ theorem hlandRd_rootX (hpa : Scc.Sem.X64.cellsOf asm = some o.prog)
     {ms1 : WeakMem.AllocLabel → Nat → Nat → List TermRun.Frame → MemSide isa}
     {I : Spike.Lib.X64ConsumerS.InvS}
     (h1 : Spike.Lib.X64HelloPreA.H1StmtHF W1 K (AR) (LB) ms1 (Ly)
-      (RdLandHg (asm := asm) hpw i0 (OX) E (fun _ => True) I ls (fun σC => mRdJ0 ((J') (TOP)) σC)) inv1 [FR])
+      (RdLandHg lbs (asm := asm) hpw i0 (OX) E (fun _ => True) I ls (fun σC => mRdJ0 ((J') (TOP)) σC)) inv1 [FR])
     (hhabctlRd : ∀ σC, Spike.Lib.X64.HelloPh.HabCtlRd.HabCtlRdH ((MSBT) [FR]) (Ly).lab helloSrc (Ly).Λ (LB)
       (MT) (AR) [FR] (mRdJ0 ((J') (TOP)) σC)) :
-    HLandRdUg (asm := asm) hpw i0 E (fun _ => True) ls (OX)
-      (inv0Hg (asm := asm) hpw IH E (fun _ => True) (CX) ls ls (FR) inv1 inv2 (OX)) :=
+    HLandRdUg lbs (asm := asm) hpw i0 E (fun _ => True) ls (OX)
+      (inv0Hg lbs (asm := asm) hpw IH E (fun _ => True) (CX) ls ls (FR) inv1 inv2 (OX)) :=
   hlandRd_UX hpw i0 E (fun _ => True) ls (CX) ls inv1 inv2 hpa hhp hlo0 hc hA13
     (Spike.Lib.X64.HelloPh.HrdRootX.hrd_RdHX hpw i0 E (fun _ => True) (IBT) ls hpa hhp hlo0 hc hA13 hm (ls0 := ls))
     (h1_rdLandg_xa hpw i0 h1) hhabctlRd
@@ -431,15 +434,15 @@ variable {W1 : WeakMem.AllocLabel → Nat → Nat → FragS isa}
 
 set_option hygiene false in
 /-- The root's instance data at `OX`, `Ctx := CtxU CX`, `frM := frH c0S.env`, both levels at `ls`. -/
-local notation "DX" => helloDRg (asm := asm) hpw IH (OX) E (CtxU hpw i0 (CX)) ls (FR) W1 inv1 W2 inv2
+local notation "DX" => helloDRg lbs (asm := asm) hpw IH (OX) E (CtxU hpw i0 (CX)) ls (FR) W1 inv1 W2 inv2
 
 /-- **`hW0` at `helloDRg … OX` with `Ctx := CtxU CX`** (AArch64 `A64HelloLandRU.hW0_RdU`, here at `OX`): the
 counter row by `RootUL.ctrRow_ofFTU`, its tail `hR` (`HLandRdUg OX` in `inv0Hg … CX … OX`) lifted by `inv0_upHg`
 with `U r1Of` kept by the add; `hnew` vacuous (the add writes the counter, `CtrF.ctrAtF_wr`). -/
 theorem hW0_RdUX (hpa : Scc.Sem.X64.cellsOf asm = some o.prog)
     (hhp : Scc.Sem.X64.cellsOf asm = some SccCode.helloCells)
-    (hR : HLandRdUg (asm := asm) hpw i0 E (fun _ => True) ls (OX)
-      (inv0Hg (asm := asm) hpw IH E (fun _ => True) (CX) ls ls (FR) inv1 inv2 (OX))) :
+    (hR : HLandRdUg lbs (asm := asm) hpw i0 E (fun _ => True) ls (OX)
+      (inv0Hg lbs (asm := asm) hpw IH E (fun _ => True) (CX) ls ls (FR) inv1 inv2 (OX))) :
     ∀ s c fs, (DX).inv0 s c fs → (DX).W0 s c fs →
       SFactsACH (Ly).Λ (μE) helloSrc (DX).rd (DX).G (DX).own (DX).ar (Spike.Lib.X64HelloO.IH (DX)) (DX).L0
         (DX).ls0 s c fs (DX).Dt (Spike.Lib.X64.WriteAb.Ab (Ly).lab) (DX).Cl
@@ -467,7 +470,7 @@ theorem hW0_rootX (hpa : Scc.Sem.X64.cellsOf asm = some o.prog)
     {ms1 : WeakMem.AllocLabel → Nat → Nat → List TermRun.Frame → MemSide isa}
     {I : Spike.Lib.X64ConsumerS.InvS}
     (h1 : Spike.Lib.X64HelloPreA.H1StmtHF W1' K (AR) (LB) ms1 (Ly)
-      (RdLandHg (asm := asm) hpw i0 (OX) E (fun _ => True) I ls (fun σC => mRdJ0 ((J') (TOP)) σC)) inv1 [FR])
+      (RdLandHg lbs (asm := asm) hpw i0 (OX) E (fun _ => True) I ls (fun σC => mRdJ0 ((J') (TOP)) σC)) inv1 [FR])
     (hhabctlRd : ∀ σC, Spike.Lib.X64.HelloPh.HabCtlRd.HabCtlRdH ((MSBT) [FR]) (Ly).lab helloSrc (Ly).Λ (LB)
       (MT) (AR) [FR] (mRdJ0 ((J') (TOP)) σC)) :
     ∀ s c fs, (DX).inv0 s c fs → (DX).W0 s c fs →
@@ -489,11 +492,11 @@ theorem hst0_rootX (hE : E.Ok (Ly).Λ) (hpa : Scc.Sem.X64.cellsOf asm = some o.p
     {ms1 : WeakMem.AllocLabel → Nat → Nat → List TermRun.Frame → MemSide isa}
     {I : Spike.Lib.X64ConsumerS.InvS}
     (h1 : Spike.Lib.X64HelloPreA.H1StmtHF W1' K (AR) (LB) ms1 (Ly)
-      (RdLandHg (asm := asm) hpw i0 (OX) E (fun _ => True) I ls (fun σC => mRdJ0 ((J') (TOP)) σC)) inv1 [FR])
+      (RdLandHg lbs (asm := asm) hpw i0 (OX) E (fun _ => True) I ls (fun σC => mRdJ0 ((J') (TOP)) σC)) inv1 [FR])
     (hhabctlRd : ∀ σC, Spike.Lib.X64.HelloPh.HabCtlRd.HabCtlRdH ((MSBT) [FR]) (Ly).lab helloSrc (Ly).Λ (LB)
       (MT) (AR) [FR] (mRdJ0 ((J') (TOP)) σC)) :
-    SegWS (W0Hg (asm := asm) hpw IH (OX) E DtW (CtxU hpw i0 (CX)) (ls0T ls) (FR))
-      (TakeCKS (AX) (Spike.Lib.X64.HelloPh.ClH (Ly))) helloSrc (LB) (MSBT) (StartPH hpw IH E)
+    SegWS (W0Hg lbs (asm := asm) hpw IH (OX) E DtW (CtxU hpw i0 (CX)) (ls0T lbs ls) (FR))
+      (TakeCKS (AX) (Spike.Lib.X64.HelloPh.ClH (Ly))) helloSrc (LB) (MSBT) (StartPH lbs hpw IH E)
       (fun _ _ _ => False) :=
   hst0_UHg hpw i0 (OX) E (fun _ => True) (CX) ls (FR) inv1 inv2 hE hA13
     (Spike.Lib.X64.HelloPh.StartH0XR.hst0_XRc (asm := asm) hpw i0 E hE (rd := fun _ => True) (ls0 := ls) (ls := ls)

@@ -94,7 +94,7 @@ theorem pend_le_max {P : Params} {tid : Nat} {rF : Nat → Res} {g : Ghost} {c :
     {r : Res} {v : Val} {ts tw : Time}
     (E : Erase (setRes rF tid r) g (fun _ => False) c) (ht : c.threads[tid]? = some t)
     (hq : (r.wr P.C).q = 1) (hmax : ∀ p, (r.wr P.C).X p → p.2 ≤ ts)
-    (hget : c.mem.get? tw = some ⟨P.C, v, tid⟩) (hpd : tw ∈ g.pend) : tw ≤ ts := by
+    (hget : c.mem.get? tw = some ⟨P.C, v, tid, none⟩) (hpd : tw ∈ g.pend) : tw ≤ ts := by
   have hn := lt_size_of_get? ht
   have hX : ((total (setRes rF tid r) g c).wr P.C).X (v, tw) :=
     (E.writes P.C (.inr ⟨tw, _, hget, rfl, .inr hpd⟩) _).mpr (.inr ⟨_, hget, rfl, rfl, .inr hpd⟩)
@@ -197,7 +197,7 @@ theorem wp_store_counter {P : Params} {A : Arch} {tid : Nat} (hne : P.c ≠ P.l)
   obtain ⟨ts₀, hts₀, hpd₀⟩ : ∃ ts ∈ t.prom, ts ∈ g.pend :=
     Classical.byContradiction fun h => hnp fun ts h1 h2 => h ⟨ts, h1, h2⟩
   obtain ⟨hshape, huniq, habove⟩ := hOP t ht ts₀ hts₀ hpd₀
-  have hget₀ : c.mem.get? ts₀ = some ⟨P.C, BitVec.setWidth 128 (ecxOf t.st), tid⟩ := by
+  have hget₀ : c.mem.get? ts₀ = some ⟨P.C, BitVec.setWidth 128 (ecxOf t.st), tid, none⟩ := by
     rcases hshape with ⟨h5, -⟩ | ⟨-, hw⟩ | ⟨h11, -⟩
     · exact absurd (atPos_eq_rel (by decide) (.inl rfl) hp h5) (by decide)
     · exact hw
@@ -208,7 +208,7 @@ theorem wp_store_counter {P : Params} {A : Arch} {tid : Nat} (hne : P.c ≠ P.l)
   refine EvTree.eraseWPRD_store_pendOrDead hn ?_ ?_
   · -- the pending fulfilment: of `ts₀`
     intro cx' tw hc hev hpd'
-    have hget : c.mem.get? tw = some ⟨P.C, BitVec.setWidth 128 (ecxOf t.st), tid⟩ ∧ tw ∈ t.prom ∧
+    have hget : c.mem.get? tw = some ⟨P.C, BitVec.setWidth 128 (ecxOf t.st), tid, none⟩ ∧ tw ∈ t.prom ∧
         cx'.mem = c.mem := by
       rcases hev.cases with ⟨hm', htw, hg⟩ | ⟨-, rfl⟩
       · exact ⟨hg, htw, hm'⟩
@@ -273,7 +273,7 @@ theorem wp_store_counter {P : Params} {A : Arch} {tid : Nat} (hne : P.c ≠ P.l)
     refine ⟨ts₀, ?_, _, writeSuccs_get? hc hget₀, ?_⟩
     · rw [hev.prom]
       exact (List.mem_erase_of_ne (Ne.symm hne₀)).mpr hts₀
-    · rcases (mem_writeSuccs A tid).mp hc with ⟨p, hp', w, hw, hl, -, -, -, heq⟩ | ⟨-, heq⟩
+    · rcases (mem_writeSuccs A tid).mp hc with ⟨p, hp', w, hw, hl, -, -, hwdv, -, heq⟩ | ⟨-, heq⟩
       · have hpt : p = tw := by
           have h1 := hev.prom
           rw [heq] at h1

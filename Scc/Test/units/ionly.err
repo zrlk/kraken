@@ -1,0 +1,6 @@
+Scc/Test/units/ionly.unit:1:1: Ring.inc has no implementation
+1 | -- A root whose interface has no implementation in the unit: --check-only
+  | ^
+Scc/Test/units/ionly.unit:1:1: Ring.twice has no implementation
+1 | -- A root whose interface has no implementation in the unit: --check-only
+  | ^

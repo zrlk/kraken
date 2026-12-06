@@ -27,6 +27,8 @@ widens the clone's `At` to it). The conclusion is `mainInv`'s body (no x64
 import Spike.Lib.X64WakeInstR
 import Spike.Lib.X64WakeMainSrcW
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64WakeMainClosedWS
 
 open CoreLang CoreTerm
@@ -52,7 +54,7 @@ theorem main_closed_ws {exe : _root_.Executable} [Kraken.Executable.ValidLayout 
     {kp : Nat} (hp : Lays exe SccCode.wakeCells kp) (hend : endPc = endOf exe SccCode.wakeCells kp)
     {Λ Λ' : Scc.Sem.Layout} {r0 r1 : Range} {X : State → Prop} {lbl : WeakMem.AllocLabel → Option Nat}
     {lsize : WeakMem.AllocLabel → Nat} {ms : MemSide isa}
-    {t : Spike.Lib.X64WakeA64.Cfg} {s : TermRun.Cfg} (h : ClonePre Λ r0 r1 X lbl t s)
+    {t : Spike.Lib.X64WakeA64.Cfg} {s : TermRun.Cfg} (h : ClonePre lbs Λ r0 r1 X lbl t s)
     {R : Region} {F F0 : MachineData → Prop} {cP : Ctl} {A fp ra tp : BitVec 64}
     (hat : ∀ th, t.1.threads = #[th] → At exe endPc R F0 ⟨cloneAt exe, oW, JS cP A fp ra tp⟩ th.st cP)
     (hRb : ∀ th : Thread isa, t.1.threads = #[th] →

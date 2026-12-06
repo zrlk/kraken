@@ -1,0 +1,13 @@
+Promises.TVal : Type
+Promises.depBound : (WeakMem.Reg → Promises.TVal) → List WeakMem.Reg → WeakMem.Ts
+Promises.fwdOf : (WeakMem.Reg → Promises.TVal) → WeakMem.Expr → List WeakMem.Reg → WeakMem.Ts
+  := fun regs e deps =>
+  Promises.depBound regs
+    (deps ++
+      match e with
+      | WeakMem.Expr.const v => []
+      | WeakMem.Expr.reg r => [r])
+WeakMem.Expr : Type
+WeakMem.Reg : Type
+WeakMem.Ts : Type
+WeakMem.Val : Type

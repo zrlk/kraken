@@ -1,0 +1,7 @@
+TermRun.CfgKey : Type
+  | TermRun.CfgKey.mk : List WeakMem.Msg → List WeakMem.Ts → List TermRun.ThKey → List TermRun.Event → Nat → Bool → Nat → Nat → TermRun.CfgKey
+  fields #[mem, pairs, ths, trace, lbase, boxFence, devLo, nDev]
+TermRun.Event : Type
+TermRun.ThKey : Type
+WeakMem.Msg : Type
+WeakMem.Ts : Type

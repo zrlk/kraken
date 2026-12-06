@@ -46,6 +46,8 @@ import Spike.Lib.X64WakeInstFlag
 import Spike.Lib.X64AbOffL
 import Spike.Lib.X64PlaceWRt
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64WakeAssemblyR
 
 open CoreLang CoreTerm
@@ -103,18 +105,19 @@ noncomputable abbrev MR (hpa : cellsOf asm = some o.prog) :
 /-- The layout's end of text. -/
 abbrev endR : Int64 := endOf (Ly).exe wakeCells (Ly).pfx
 
+variable (lbs) in
 /-- **The instance's relation**: `X64WakeWorkerR.QIR` at the layout's
 executable, its end and prefix, the certificate's marks, `MR` and the store
 point `wakePassT`. -/
 noncomputable abbrev QR (hpa : cellsOf asm = some o.prog) (arch : WeakMem.Arch)
     (R1 : Cfg → TermRun.Cfg → Prop) (r0 r1 : {g : Gh // GhOKR (Ly) g} → Range) : WakeRel :=
-  X64WakeWorkerR.QIR hp i (tcbM (Ly)) (tcb2 (Ly)) (GhOKR (Ly)) (Ly).exe (endR hp i) (Ly).pfx arch R1
+  X64WakeWorkerR.QIR lbs hp i (tcbM (Ly)) (tcb2 (Ly)) (GhOKR (Ly)) (Ly).exe (endR hp i) (Ly).pfx arch R1
     (μR hp i asm) (MR hp i asm hpa) r0 r1 Spike.Lib.X64.Flow.Worker.Wake.Pass.wakePassT
 
 /-- **`hC0` at the instance**: `X64WakeM0.WCompat0` field by field. -/
 theorem hC0R (hpa : cellsOf asm = some o.prog) {arch : WeakMem.Arch}
     {R1 : Cfg → TermRun.Cfg → Prop} {r0 r1 : {g : Gh // GhOKR (Ly) g} → Range} :
-    X64WakeM0.WCompat0 (QR hp i asm hpa arch R1 r0 r1) (MR hp i asm hpa) (μR hp i asm) (Ly).Λ where
+    X64WakeM0.WCompat0 (QR lbs hp i asm hpa arch R1 r0 r1) (MR hp i asm hpa) (μR hp i asm) (Ly).Λ where
   lbl0 := X64WakeInst.lbl0_I hp i _ _
   K0 := X64WakeInst.K0_I hp i _ _
   G0 := X64WakeInst.G0_I hp i _ _
@@ -153,8 +156,8 @@ theorem wake_obligations_R {Ab Ac : State → Prop} {arch : WeakMem.Arch} {B : B
       callOf abi th = some (.clone stack tls) → 0 < r.toNat → r.toNat < pidMax →
       CertAfter abi Arch.tso (μR hp i asm) tid (afterClone abi d tid th stack tls r) →
       ∃ s', (wakeS arch).Run s [] s' ∧
-        (QR hp i asm hpa arch R1 r0 r1).Post (Ly).Λ (afterClone abi d tid th stack tls r) s') :
-    WakeObligations arch (Ly).Λ B asm (QR hp i asm hpa arch R1 r0 r1) Entry.linux (TiPre Ab Ac) := by
+        (QR lbs hp i asm hpa arch R1 r0 r1).Post (Ly).Λ (afterClone abi d tid th stack tls r) s') :
+    WakeObligations arch (Ly).Λ B asm (QR lbs hp i asm hpa arch R1 r0 r1) Entry.linux (TiPre Ab Ac) := by
   have ho : o.prog = wakeCells := Option.some.inj (hpa.symm.trans hwp)
   have hl : Scc.Cert.Rt.X64.Lays (Ly).exe wakeCells (Ly).pfx := by
     rw [← ho]; exact (Ly).lays

@@ -43,9 +43,13 @@ theorem CE_withSto_Cut {η : TEnv} {Eg : GEnv} {j : Nat} {S : AllocLabel → Pro
   have h7 : η.seen = S := congrArg TEnv.seen hE
   have h8 : η.box = Eg.box := congrArg TEnv.box hE
   have h9 : η.fp = Eg.fpOf j := congrArg TEnv.fp hE
+  have h10 : η.devOf = Eg.devOf := congrArg TEnv.devOf hE
+  have h11 : η.devLo = Eg.devLo := congrArg TEnv.devLo hE
+  have h12 : η.nDev = Eg.nDev := congrArg TEnv.nDev hE
+  have h13 : η.wal = Eg.wal := congrArg TEnv.wal hE
   unfold Cut
   rw [cutSto_plant1 hc ho]
-  simp only [CE, TEnv.withSto, plant1, h1, h2, h3, h4, h5, h6, h7, h8, h9]
+  simp only [CE, TEnv.withSto, plant1, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13]
 
 /-! ## (W1) Transport of the plant's pre-state facts across the promise -/
 
@@ -354,7 +358,9 @@ theorem ThSysAt_plant1K {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th 
     · simp [I2, he]
   have hx : Ext η (η.withSto η.sto I2 P1 η.seen) :=
     Ext_withSto hE.2.1 (fun _ _ h => h) hI2 hP1
-  have hE' : EnvOK p (η.withSto η.sto I2 P1 η.seen) := ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1⟩
+      (hIPd := fun l' _ hs' => ⟨if e : l' = l then absurd (e ▸ hs') (by rw [hsto]; exact nofun) else by simp [I2, e],
+        if e : l' = l then absurd (e ▸ hs') (by rw [hsto]; exact nofun) else by simp [P1, e]⟩)
+  have hE' : EnvOK p (η.withSto η.sto I2 P1 η.seen) := ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1, hE.2.2.2.ext hx⟩
   have hMI := MemInv_plantFN (E' := CE (η.withSto η.sto I2 P1 η.seen)) (N := Np) hm hsto hown hnone'
     rfl rfl rfl rfl hNp hrl rfl rfl rfl hF hFw hhold hinh hcpl hcT hnT hrT
   have hnd : th.promises.Nodup := MemInv_nodup hm
@@ -416,15 +422,21 @@ theorem ThSysAt_plant1K {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th 
     have hxe : Ext ηe (ηe.withSto ηe.sto I2 P1 ηe.seen) :=
       Ext_withSto hEe.2.1 (fun _ _ h => h) (fun l' => by rw [q2]; exact hI2 l')
         (fun l' f h => hP1 l' f (by rw [← q3]; exact h))
-    refine ⟨ρe, ηe.withSto ηe.sto I2 P1 ηe.seen, cxe, ?_, ⟨hEe.1, hxe.1, hxe.2.2.2.2.2.2.2.2.2.2.1⟩, hTye, htve, FInv_ext hEe.2.1 hxe hFIe.1, hFIe.2⟩
+        (hIPd := fun l' _ hs' => ⟨if e : l' = l then absurd (e ▸ hs') (by rw [q1, hsto]; exact nofun) else by simp [I2, e, q2],
+          if e : l' = l then absurd (e ▸ hs') (by rw [q1, hsto]; exact nofun) else by simp [P1, e, q3]⟩)
+    refine ⟨ρe, ηe.withSto ηe.sto I2 P1 ηe.seen, cxe, ?_, ⟨hEe.1, hxe.1, hxe.2.2.2.2.2.2.2.2.2.2.1, (by first | exact hEe.2.2.2.transport rfl rfl rfl | exact hEe.2.2.2.extB (by assumption) | exact hEe.2.2.2.ext (by assumption))⟩, hTye, htve, FInv_ext hEe.2.1 hxe hFIe.1, hFIe.2⟩
     have q5 : ηe.prog = η.prog := (congrArg TEnv.prog hce : (CE ηe).prog = (CE η).prog)
     have q6 : ηe.tid = η.tid := (congrArg TEnv.tid hce : (CE ηe).tid = (CE η).tid)
     have q7 : ηe.rini = η.rini := (congrArg TEnv.rini hce : (CE ηe).rini = (CE η).rini)
     have q8 : ηe.box = η.box := (congrArg TEnv.box hce : (CE ηe).box = (CE η).box)
     have q9 : ηe.fp = η.fp := (congrArg TEnv.fp hce : (CE ηe).fp = (CE η).fp)
-    simp only [CE, TEnv.withSto, q1, q4, q5, q6, q7, q8, q9]
+    have q10 : ηe.devOf = η.devOf := (congrArg TEnv.devOf hce : (CE ηe).devOf = (CE η).devOf)
+    have q11 : ηe.devLo = η.devLo := (congrArg TEnv.devLo hce : (CE ηe).devLo = (CE η).devLo)
+    have q12 : ηe.nDev = η.nDev := (congrArg TEnv.nDev hce : (CE ηe).nDev = (CE η).nDev)
+    have q13 : ηe.wal = η.wal := (congrArg TEnv.wal hce : (CE ηe).wal = (CE η).wal)
+    simp only [CE, TEnv.withSto, q1, q4, q5, q6, q7, q8, q9, q10, q11, q12, q13]
   have hRE' : ThInvRE p (CE (η.withSto η.sto I2 P1 η.seen)) th Tot :=
-    ⟨ρ, _, cx, Rf, Rs, rfl, hE', hTy, htv, FInvR_ext hE.2.1 hE.2.2 hx hFI, hsum⟩
+    ⟨ρ, _, cx, Rf, Rs, rfl, hE', hTy, htv, FInvR_ext hE.2.1 hE.2.2.1 hx hFI, hsum⟩
   -- back to the cut, and split the holding
   have e2' : CE (η.withSto η.sto I2 P1 η.seen) = Cut (plant1 Eg l F Np) g.i S := e2
   rw [e2'] at hRE' hTE' hMI hH' hC'

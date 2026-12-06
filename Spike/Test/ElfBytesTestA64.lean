@@ -39,12 +39,12 @@ def helloVerdict (p : ByteArray → Except String ByteArray := pure) : IO Unit :
 #guard_msgs in
 #eval Scc.Cert.ElfBytes.A64.check "Scc/Test/elf/wakea64/wake" SccCode.wakeProg SccCode.wakeSecs
 
-/-- error: byte check: .rodata: 14008 bytes, the text's image needs 15040 -/
+/-- error: byte check: .rodata: 15528 bytes, the text's image needs 16640 -/
 #guard_msgs in
 #eval Scc.Cert.ElfBytes.A64.check "Scc/Test/elf/wakea64/wake" SccCode.helloProg SccCode.helloSecs
 
 -- Against the other program's text (hello's, the larger stack map): refused.
-/-- info: .rodata: 14008 bytes, the text's image needs 15040 -/
+/-- info: .rodata: 15528 bytes, the text's image needs 16640 -/
 #guard_msgs in
 #eval bytesVerdict "Scc/Test/elf/wakea64/wake" SccCode.helloSecs.rodata
   (fun Λ => Scc.Cert.Link.A64.quadCode Λ SccCode.helloProg)
@@ -65,7 +65,7 @@ def roOf (b : ByteArray) : Except String (Nat × Nat) := do
 #eval helloVerdict fun b => do let o := (← roOf b).1; return b.set! (o + 8) ((b.get! (o + 8)) + 4)
 
 -- The section's last byte (the image fills the section exactly: no slack today).
-/-- info: .rodata byte 15039 (address 2112631): file 1, text 0 -/
+/-- info: .rodata byte 16639 (address 2114231): file 1, text 0 -/
 #guard_msgs in
 #eval helloVerdict fun b => do let (o, n) ← roOf b; return b.set! (o + n - 1) 1
 

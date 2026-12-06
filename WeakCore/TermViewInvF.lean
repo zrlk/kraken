@@ -164,8 +164,9 @@ theorem tstep_V (hop : OpV) {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
     · rename_i μ u w hev
       split at h
       · rw [List.mem_singleton] at h; subst h; exact ⟨hm, Nat.le_refl _, ht⟩
-      · rw [List.mem_singleton] at h; subst h
-        exact ⟨hm, Nat.le_refl _, EnvV_cons (evalAt_V ht.1 hev) ht.1, ht.2.1, ht.2.2⟩
+      · -- (dev arrays) the non-null result splits on `μ, u` (TermRun :1350-1353); the bound word is `w` in both
+        split at h <;> (rw [List.mem_singleton] at h; subst h
+                        exact ⟨hm, Nat.le_refl _, EnvV_cons (evalAt_V ht.1 hev) ht.1, ht.2.1, ht.2.2⟩)
       · cases h
     · cases h
   | parity a k ev od =>
@@ -174,6 +175,16 @@ theorem tstep_V (hop : OpV) {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
     split at h
     · split at h
       · rw [List.mem_singleton] at h; subst h; exact ⟨hm, Nat.le_refl _, ht⟩
+      · cases h
+    · cases h
+  | iflt a b x lt ge =>
+    rw [hterm] at h
+    simp only at h
+    split at h
+    · rename_i t w _ y hev _
+      split at h
+      · rw [List.mem_singleton] at h; subst h
+        exact ⟨hm, Nat.le_refl _, EnvV_cons (evalAt_V ht.1 hev) ht.1, ht.2.1, ht.2.2⟩
       · cases h
     · cases h
   | ifeq a b yes no =>

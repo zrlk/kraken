@@ -54,7 +54,7 @@ structure WakeObligationsR (arch : WeakMem.Arch) (Λ : Scc.Sem.Layout) (B : Budg
   /-- (hello1's one-thread consumer) The program loads at one slot. -/
   hstart : ∃ d, (target (kernel 1) E).load asm Λ = some d
   /-- (hello1's one-thread consumer) The one-slot load is related by `R1`
-  to the source start (`wake_start`: `tidStartT 2`). -/
+  to the source start (`wake_start`: `tidStartT lbs`). -/
   pre_init : ∀ d, (target (kernel 1) E).load asm Λ = some d → ∃ s0, (srcS p arch).init s0 ∧ Q.R1 d s0
   /-- (main's rows before the spawn) A step of the one-slot
   configuration keeps `R1` and the slot count, with a matching source run. -/

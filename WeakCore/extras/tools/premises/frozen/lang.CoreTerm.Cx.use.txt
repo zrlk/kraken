@@ -1,0 +1,35 @@
+CoreLang.Ty : Type
+CoreTerm.At : Type
+CoreTerm.Cx : Type
+CoreTerm.Cx.facts : CoreTerm.Cx → CoreTerm.Facts
+CoreTerm.Cx.inames : CoreTerm.Cx → List String
+CoreTerm.Cx.ke : CoreTerm.Cx → CoreLang.KEnv
+CoreTerm.Cx.lent : CoreTerm.Cx → List String
+CoreTerm.Cx.opq : CoreTerm.Cx → List Nat
+CoreTerm.Cx.peek : CoreTerm.Cx → CoreTerm.At → CoreTerm.M CoreLang.Ty
+CoreTerm.Cx.ret : CoreTerm.Cx → CoreLang.Ty
+CoreTerm.Cx.saws : CoreTerm.Cx → List (String × CoreLang.Idx × Bool)
+CoreTerm.Cx.torn : CoreTerm.Cx → List CoreTerm.Torn
+CoreTerm.Cx.unsealed : CoreTerm.Cx → List CoreLang.Idx
+CoreTerm.Cx.use : CoreTerm.Cx → CoreTerm.At → CoreTerm.M (CoreLang.Ty × CoreTerm.Cx)
+  := fun cx a => do
+  let t ← cx.peek a
+  match a with
+    | CoreTerm.At.var x =>
+      if CoreTerm.affine cx.ke t = true then
+        pure
+          (t,
+            { inames := cx.inames, facts := cx.facts,
+              vars :=
+                List.map
+                  (fun x_1 =>
+                    match x_1 with
+                    | (y, u, b) => if (y == x) = true then (y, u, false) else (y, u, b))
+                  cx.vars,
+              saws := cx.saws, torn := cx.torn, unsealed := cx.unsealed, ke := cx.ke, opq := cx.opq, lent := cx.lent,
+              ret := cx.ret })
+      else pure (t, cx)
+    | x => pure (t, cx)
+CoreTerm.Cx.vars : CoreTerm.Cx → List (String × CoreLang.Ty × Bool)
+CoreTerm.M : Type u_1 → Type u_1
+CoreTerm.affine : CoreLang.KEnv → CoreLang.Ty → Bool

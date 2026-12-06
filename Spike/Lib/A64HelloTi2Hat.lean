@@ -43,6 +43,8 @@ import Spike.Lib.A64HelloTi2Slot
 import Spike.Lib.A64HelloTi2SlotSl
 import Spike.Lib.A64HelloTi2R0
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloTi2Hat
 
 open CoreLang CoreTerm
@@ -114,11 +116,11 @@ theorem hti_H {L : RuntimeLayout} {W X : FragS isaLSE2} {ms : List TermRun.Frame
     (hcl : ∀ s, Cw s → abi.atSys s = true ∧
       ∃ st tl, Scc.Sem.Kernel.decode abi.nrs (abi.nr s) (abi.arg s) = some (.clone st tl))
     (hCl : ∀ s, Cl s → pcOf s = clonePcH L)
-    (hWX : ∀ c0 cA, MidG (SBH l b ws) c0 cA → ∀ s c,
+    (hWX : ∀ c0 cA, MidG (SBH lbs l b ws) c0 cA → ∀ s c,
       WSH L a ar p Dt Cw Ctx lbl lsize (frM c0) (X0TH L (L.lab siteL)) s c → W s c [] ∧ X s c [])
     (hs : Spike.Lib.A64.WakePh.WSep L a) (hro : L.Λ.rodata.Disjoint L.Λ.stackPool)
-    (hSctl : ∀ c0 cA, MidG (SBH l b ws) c0 cA → (∀ a, c0.term ≠ .ret a) ∧ Spike.Lib.A64.WakeWf.RunWf p c0 [])
-    (hpl : ∀ c0 sl me cA fr, MidG (SBH l b ws) c0 cA ∧ FrMGH J1 fr sl me → ∀ s : State,
+    (hSctl : ∀ c0 cA, MidG (SBH lbs l b ws) c0 cA → (∀ a, c0.term ≠ .ret a) ∧ Spike.Lib.A64.WakeWf.RunWf p c0 [])
+    (hpl : ∀ c0 sl me cA fr, MidG (SBH lbs l b ws) c0 cA ∧ FrMGH J1 fr sl me → ∀ s : State,
       SlotPH R b me.toNat s.st.1 ∧ SlotSlH R sl.1.toNat sl.2.2.1.toNat sl.2.2.2.toNat s.st.1 →
       Spike.Lib.A64ConsumerS.PlacedSE L.Λ lbl s c0 [])
     (hFr : ∀ m, F m → Spike.Lib.A64.Rt.rtF L m)
@@ -143,7 +145,7 @@ theorem hti_H {L : RuntimeLayout} {W X : FragS isaLSE2} {ms : List TermRun.Frame
       R' = R.callee (-144) (-256) 0 → ∀ (g : Ret0.ThreadInit.G) (g' : Ret0.StackTake.G),
       Spike.Lib.A64.Rt.TakeOkA (ms []) F L.exe L.endPc (R'.callee (-48) (-208) 0) F'
         (Ret0.tiTake (tiQ (tH L.lab) c0 g) g')) :
-    ∀ c0 sl me cA fr, MidG (SBH l b ws) c0 cA ∧ FrMGH J1 fr sl me →
+    ∀ c0 sl me cA fr, MidG (SBH lbs l b ws) c0 cA ∧ FrMGH J1 fr sl me →
     ∀ (R' : Region) (F' : MachineData → Prop), R'.OK → R'.base.toNat % 16 = 0 → R'.lo ≤ -256 →
       0 ≤ R'.hi → FStable R' F' → KStable (TakeCK (L.lab siteL) (r1Of L.lab) Cl) F' →
       (∀ m, F' m → F m) → R' = R.callee (-144) (-256) 0 →

@@ -447,8 +447,8 @@ theorem memExt_push (M : WeakMem.Memory) (x : WeakMem.Msg) : MemExt M (M.push x)
   · exact hk
 
 /-- **The start keeps the invariant**: no message, `setupTerm` with no frame. -/
-theorem invN_init {p : Prog} {s : Ty} (hs : setupOf p = some s) (cap : Nat) (meW : Word) :
-    InvN p (setupStart cap meW) := by
+theorem invN_init {b : Nat} {p : Prog} {s : Ty} (hs : setupOf p = some s) (meW : Word) :
+    InvN p (setupStart meW b) := by
   refine ⟨⟨rfl, fun k m hk _ => by simp [setupStart] at hk⟩,
     fun i => ⟨fun q hq => by simp [setupStart] at hq, fun t ht => ?_⟩, _, rfl,
     rfl, .unit, Or.inr (Or.inr ⟨Or.inl (Or.inl ⟨s, hs, ⟨_, _, rfl⟩, Or.inl ⟨rfl, rfl⟩⟩), rfl⟩), trivial⟩
@@ -612,14 +612,14 @@ theorem invN_run {P : SrcParams} {p : Prog} (hacc : Accepted2 p = true)
 
 /-- **Every reachable configuration keeps the invariant** (from the start
 before the setup block). -/
-theorem invN_reach {P : SrcParams} {p : Prog} (hacc : Accepted2 p = true)
+theorem invN_reach {b : Nat} {P : SrcParams} {p : Prog} (hacc : Accepted2 p = true)
     (hset : ∀ s, setupOf p = some s → Compat s (shapeOf s) = true) (hgood : GoodBlocks p)
-    {s0 : Ty} (hsetup : setupOf p = some s0) (hinit : ∀ c, P.init c → ∃ meW, c = setupStart P.cap meW)
+    {s0 : Ty} (hsetup : setupOf p = some s0) (hinit : ∀ c, P.init c → ∃ meW, c = setupStart meW b)
     (hH : P.hooks = SrcHooks.none ∨ SrcOutProto.UsesWc P p)
     {tr : List Ev} {s : Cfg} (h : (source P p).Reach tr s) : InvN p s := by
   obtain ⟨c0, h0, hrun⟩ := h
   obtain ⟨meW, rfl⟩ := hinit c0 h0
-  exact invN_run hacc hset hgood hH hrun (invN_init hsetup P.cap meW)
+  exact invN_run hacc hset hgood hH hrun (invN_init hsetup meW)
 
 /-! ## The printed cells -/
 
@@ -634,10 +634,10 @@ def SrcNumSP (P : SrcParams) (p : Prog) (Ld : Ctl → WeakMem.AllocLabel → Nat
 /-- **The printed cells of an `Accepted2` program hold numbers**, given that
 a marked load's cell exists (`hcell`): every message of a reachable
 configuration that thread 0 has not promised is a number (`invN_reach`). -/
-theorem srcNumS_of_accepted2' {P : SrcParams} {p : Prog} {Ld : Ctl → WeakMem.AllocLabel → Nat → Prop}
+theorem srcNumS_of_accepted2' {b : Nat} {P : SrcParams} {p : Prog} {Ld : Ctl → WeakMem.AllocLabel → Nat → Prop}
     (hacc : Accepted2 p = true) (hn : ∀ q ∈ litWalks2 p, numQ q = true)
     (hset : ∀ s, setupOf p = some s → Compat s (shapeOf s) = true) {s0 : Ty} (hsetup : setupOf p = some s0)
-    (hinit : ∀ c, P.init c → ∃ meW, c = setupStart P.cap meW) (hH : P.hooks = SrcHooks.none ∨ SrcOutProto.UsesWc P p)
+    (hinit : ∀ c, P.init c → ∃ meW, c = setupStart meW b) (hH : P.hooks = SrcHooks.none ∨ SrcOutProto.UsesWc P p)
     (hcell : ∀ tr s th, (source P p).Reach tr s → s.ths[0]? = some th → ∀ c1 : Ctl, c1.term = th.term →
       c1.env = th.env → ∀ c' l j, LocalRun p c1 c' → Ld c' l j → HasCell s.mem ⟨l, j⟩) :
     SrcNumSP P p Ld := by
@@ -647,10 +647,10 @@ theorem srcNumS_of_accepted2' {P : SrcParams} {p : Prog} {Ld : Ctl → WeakMem.A
 
 /-- **The printed cells of an `Accepted2` program hold numbers**: the
 extern's loop loads only cells with messages (`thN_hcell`). -/
-theorem srcNumS_of_accepted2 {P : SrcParams} {p : Prog} (hacc : Accepted2 p = true)
+theorem srcNumS_of_accepted2 {b : Nat} {P : SrcParams} {p : Prog} (hacc : Accepted2 p = true)
     (hn : ∀ q ∈ litWalks2 p, numQ q = true) (hset : ∀ s, setupOf p = some s → Compat s (shapeOf s) = true)
     {s0 : Ty} (hsetup : setupOf p = some s0)
-    (hinit : ∀ c, P.init c → ∃ meW, c = setupStart P.cap meW)
+    (hinit : ∀ c, P.init c → ∃ meW, c = setupStart meW b)
     (hH : P.hooks = SrcHooks.none ∨ SrcOutProto.UsesWc P p) : SrcNumSP P p PrintLd := by
   refine srcNumS_of_accepted2' hacc hn hset hsetup hinit hH fun tr s th hr hth c1 ht he c' l j hl hld => ?_
   obtain ⟨-, -, th0, h0, hT⟩ := invN_reach hacc hset (goodBlocks_of hacc hn) hsetup hinit hH hr
@@ -685,7 +685,7 @@ open Scc.Sem.SrcSem (setupStart)
 
 /-- **`hello1o`'s printed cells hold numbers**, from the start, with no
 extern or with WeakCore's output hook. -/
-theorem srcNumS_hello1 {P : SrcParams} (hinit : ∀ c, P.init c → ∃ meW, c = setupStart P.cap meW)
+theorem srcNumS_hello1 {b : Nat} {P : SrcParams} (hinit : ∀ c, P.init c → ∃ meW, c = setupStart meW b)
     (hH : P.hooks = SrcHooks.none ∨ SrcOutProto.UsesWc P Spike.Test.Hello1MainSrc.hello1o) :
     SrcNumSP P Spike.Test.Hello1MainSrc.hello1o PrintLd := by
   obtain ⟨s0, hs, -, hc⟩ := Hello1N.setup

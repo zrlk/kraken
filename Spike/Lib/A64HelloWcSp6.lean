@@ -10,7 +10,7 @@ in hello.w's listing (`SccCode.helloProg`, label prefix `.L22_wc_main`):
       ldr x9, [sp, #24]; str x9, [sp, #88]     --             sl3
       ldr x9, [sp, #40]; str x9, [sp, #96]     --             the cell cA
       ldr x9, [sp, #32]; str x9, [sp, #104]    --             main's word me   (sp6AH)
-      dmb ish                           -- row (`fenceB`)
+      dmb sy                           -- row (`fenceB`)
       ldr x1, [sp, #64]; ldr x3, [sp, #56]; ldr x9, [sp]
       ldr x10 .. x14, [sp, #72 .. #104]
       movz x0, #3840; movk x0, #13, lsl #16; movz x2, #0; movz x4, #0

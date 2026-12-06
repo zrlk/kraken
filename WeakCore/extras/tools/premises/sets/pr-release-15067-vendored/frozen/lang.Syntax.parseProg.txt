@@ -1,0 +1,21 @@
+CoreLang.Cap.bor : CoreLang.Cap
+CoreLang.Proto : Type
+CoreLang.Proto2 : Type
+CoreLang.Ty : Type
+CoreLang.Ty.unit : CoreLang.Ty
+CoreLang.arrowRgn : CoreLang.Cap → CoreLang.Ty → CoreLang.Ty → CoreLang.Ty
+CoreLang.mutex : CoreLang.Ty → CoreLang.Ty
+CoreLang.mutexP : CoreLang.Proto
+CoreLang.seqLock : CoreLang.Ty → CoreLang.Ty
+CoreLang.seqP : CoreLang.Proto
+CoreTerm.Decl : Type
+CoreTerm.Prog : Type
+CoreTerm.claimP : CoreLang.Proto
+CoreTerm.epochP : CoreLang.Proto2
+CoreTerm.ticketP : CoreLang.Proto2
+Syntax.Env : Type
+Syntax.Err : Type
+Syntax.pProg : Syntax.Env → List CoreTerm.Decl → Syntax.P (List CoreTerm.Decl × Syntax.Env)
+Syntax.parseProg : String → optParam Syntax.Env { } → Except Syntax.Err CoreTerm.Prog
+  := fun s env => Except.map (fun x => x.fst) (Syntax.runP (Syntax.pProg env []) s)
+Syntax.runP : {γ : Type} → Syntax.P γ → String → Except Syntax.Err γ

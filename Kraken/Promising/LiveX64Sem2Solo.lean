@@ -506,7 +506,7 @@ theorem step_solo {tid : Nat} {t : Thread isa} {mem : Memory}
       have honly : ∀ ts ∈ t.prom, ts = tso := fun ts hts => Classical.byContradiction fun hne => by
         obtain ⟨w, hw, -⟩ := hP ts hts
         exact hdead ts (hpr ▸ mem_erase_of_ne' hts hne) w (by rw [hgm]; exact hw) hg
-      have hwo : ∀ ts ∈ t.prom, ∀ w, mem.get? ts = some w → w = (⟨OL, incv v, tid⟩ : Msg) := fun ts hts w hw => by
+      have hwo : ∀ ts ∈ t.prom, ∀ w, mem.get? ts = some w → w = (⟨OL, incv v, tid, Option.none⟩ : Msg) := fun ts hts w hw => by
         rw [honly ts hts, hgo] at hw; exact (Option.some.inj hw).symm
       refine ⟨⟨fun ts hts w hw => ?_, fun ts1 h1 ts2 h2 _ _ _ _ _ => by rw [honly ts1 h1, honly ts2 h2],
         fun ts hts w hw => ?_, fun ts hts w hw _ => ?_, fun ts hts w hw hl => ?_, fun ts hts w hw hl => ?_⟩,

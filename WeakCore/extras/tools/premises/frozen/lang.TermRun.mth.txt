@@ -1,0 +1,9 @@
+Promises.Thread : Type
+TermRun.St : Type
+TermRun.St.promises : TermRun.St → List WeakMem.Ts
+TermRun.St.vs : TermRun.St → WeakMem.VState
+TermRun.Word : Type
+TermRun.mth : TermRun.St → TermRun.Word → TermRun.Word → TermRun.Word → Promises.Thread
+  := fun s r0 r1 r2 => { prog := [], regs := TermRun.regsOf r0 r1 r2, vs := s.vs, promises := s.promises }
+TermRun.regsOf : TermRun.Word → TermRun.Word → TermRun.Word → WeakMem.Reg → TermRun.Word
+WeakMem.Instr : Type

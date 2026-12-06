@@ -5,7 +5,7 @@ blocks, nodes and edges of `Spike/Lib/A64HelloWcSp6.lean` composed with the
 fence row,
 
     .sp6:      sp6AH                    (sp6AH_edge)
-    .sp6+44:   dmb ish                  -- row: a fence, the source stuttering (dmb_ndW)
+    .sp6+44:   dmb sy                  -- row: a fence, the source stuttering (dmb_ndW)
     .sp6+48:   cloneArgsH               (cloneArgsH_edge)
     .sp6+100:  svc #0                   -- the exit `wcNSH`
 

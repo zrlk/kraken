@@ -28,12 +28,12 @@ theorem promisePure_iff_G₀ [I.LawfulState] {A : Arch} {fuel : Nat} {states : L
   Iff.rfl
 
 /-- Theorem 1′ with the fence-aware guard and option (S)'s frame together. -/
-theorem theorem1IIPure_F_S [I.LawfulState] (A : Arch) (fuel : Nat) :
+theorem theorem1IIPure_F_S [I.LawfulState] [I.NoDev] (A : Arch) (fuel : Nat) :
     Theorem1IIPure' (I := I) GF GF (K2Scope (model I) AllocIds) A fuel :=
   theorem1IIPure' guardOK_GF guardOK_GF (fun _ _ _ _ _ h => h) k2OK_allocIds A fuel
 
 /-- Theorem 1′ with the impure-only fence-aware guard and option (S)'s frame. -/
-theorem theorem1IIPure_Hyb_S [I.LawfulState] (rel : Loc → Pred) (A : Arch) (fuel : Nat) :
+theorem theorem1IIPure_Hyb_S [I.LawfulState] [I.NoDev] (rel : Loc → Pred) (A : Arch) (fuel : Nat) :
     Theorem1IIPure' (I := I) (GHyb rel) (GHyb rel) (K2Scope (model I) AllocIds) A fuel :=
   theorem1IIPure' (guardOK_GHyb rel) (guardOK_GHyb rel) (fun _ _ _ _ _ h => h) k2OK_allocIds A fuel
 

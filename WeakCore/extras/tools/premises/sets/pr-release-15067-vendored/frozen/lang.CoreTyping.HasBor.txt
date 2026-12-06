@@ -1,0 +1,9 @@
+CoreLang.Cap.bor : CoreLang.Cap
+CoreLang.Idx : Type
+CoreLang.Ty : Type
+CoreLang.Ty.cap : CoreLang.Cap → CoreLang.Idx → CoreLang.Ty
+CoreTerm.Cx : Type
+CoreTerm.Cx.vars : CoreTerm.Cx → List (String × CoreLang.Ty × Bool)
+CoreTyping.EqI : CoreTerm.Cx → CoreLang.Idx → CoreLang.Idx → Prop
+CoreTyping.HasBor : CoreTerm.Cx → CoreLang.Idx → Prop
+  := fun cx r => ∃ y q, (y, CoreLang.Ty.cap CoreLang.Cap.bor q, true) ∈ cx.vars ∧ CoreTyping.EqI cx r q

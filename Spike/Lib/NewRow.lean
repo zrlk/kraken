@@ -211,7 +211,7 @@ theorem row_newStore (h : Inv1 Λ lbl lsize ts t tm c.mem) {heap cells old : Nat
     have := hex a' hx; omega
   -- The stored word is below the new free range.
   have hA : ∀ (V : Val), ¬ (freeR heap cells (old + u)).contains
-      (⟨wordLoc (heap + 16 * old + off), V, tid⟩ : Msg).loc.addr.toNat := by
+      (⟨wordLoc (heap + 16 * old + off), V, tid, none⟩ : Msg).loc.addr.toNat := by
     intro V hc
     simp only [Range.contains, freeR, wordLoc, BitVec.toNat_ofNat] at hc
     have := Nat.mod_le (heap + 16 * old + off) (2 ^ 64)

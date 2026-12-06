@@ -74,9 +74,9 @@ theorem noExitOp_of_accepted2 {p : Prog} (h : Accepted2 p = true) : ProgNoS Exit
 /-- A start with no exit operation in its threads and no exit in its trace. -/
 def StartNoExit (c : Cfg) : Prop := CfgNoS ExitOp c ∧ ∀ x, Event.exit x ∉ c.trace
 
-/-- A one-thread start at a term with no exit operation and an empty stack. -/
-theorem startNoExit_one {mem : WeakMem.Memory} {th : TTh} {cap : Nat} (ht : NoS ExitOp th.term)
-    (hs : th.stack = []) : StartNoExit { mem := mem, ths := #[th], cap := cap } := by
+/-- A one-thread start at a term with no exit operation and an empty stack, at any label base. -/
+theorem startNoExit_one {mem : WeakMem.Memory} {th : TTh} {lb : Nat} (ht : NoS ExitOp th.term)
+    (hs : th.stack = []) : StartNoExit { mem := mem, ths := #[th], lbase := lb } := by
   refine ⟨fun j th0 hj => ?_, fun x hx => by simp at hx⟩
   rcases j with _ | j
   · simp only [List.getElem?_toArray, List.getElem?_cons_zero, Option.some.injEq] at hj
@@ -85,11 +85,13 @@ theorem startNoExit_one {mem : WeakMem.Memory} {th : TTh} {cap : Nat} (ht : NoS 
   · simp at hj
 
 /-- **Every start of `progInit`** has no exit operation and no exit. -/
-theorem progInit_startNoExit {p : Prog} {cap : Nat} {c : Cfg} (h : SrcSem.progInit p cap c) : StartNoExit c := by
-  have key : SrcSem.progInit p cap = SrcSem.mainInit cap ∨ SrcSem.progInit p cap = SrcSem.tidInit cap ∨
-      SrcSem.progInit p cap = SrcSem.setupInit cap ∨
-      SrcSem.progInit p cap = (· = SrcSem.tidStartT cap) ∨
-      SrcSem.progInit p cap = (· = SrcSem.setupStartT cap) ∨ SrcSem.progInit p cap = fun _ => False := by
+theorem progInit_startNoExit {p : Prog} {c : Cfg} (h : SrcSem.progInit p c) : StartNoExit c := by
+  have key : SrcSem.progInit p = SrcSem.mainInit (SrcSem.labelBase p) ∨
+      SrcSem.progInit p = SrcSem.tidInit (SrcSem.labelBase p) ∨
+      SrcSem.progInit p = SrcSem.setupInit (SrcSem.labelBase p) ∨
+      SrcSem.progInit p = (· = SrcSem.tidStartT (SrcSem.labelBase p)) ∨
+      SrcSem.progInit p = (· = SrcSem.setupStartT (SrcSem.labelBase p)) ∨
+      SrcSem.progInit p = fun _ => False := by
     unfold SrcSem.progInit
     split
     · split <;> simp
@@ -140,7 +142,7 @@ theorem noExit_of_progNoS {P : SrcSem.SrcParams} {p : Prog} (hp : ProgNoS ExitOp
 
 /-- **An `Accepted2` program's hook trace has no exit**, from `progInit`'s starts. -/
 theorem noExit_hook_of_accepted2 {P : SrcSem.SrcParams} {p : Prog} (hA : Accepted2 p = true)
-    (hU : SrcOutProto.UsesWc P p) (hinit : ∀ c, P.init c → SrcSem.progInit p P.cap c) :
+    (hU : SrcOutProto.UsesWc P p) (hinit : ∀ c, P.init c → SrcSem.progInit p c) :
     ∀ tr s, (SrcSem.source P p).Reach tr s → ∀ x, Ev.exit x ∉ P.hooks.trace s :=
   fun _ _ h => Spike.Lib.PrintSrc.noExit_hook hU
     (noExit_of_progNoS (noExitOp_of_accepted2 hA) hU (fun c hc => progInit_startNoExit (hinit c hc)) h)
@@ -154,8 +156,8 @@ theorem hookOK_srcP1o {p : Prog} (hA : Accepted2 p = true) (arch : WeakMem.Arch)
   .wc (usesWc_srcP1o arch p) (noExit_hook_of_accepted2 hA (usesWc_srcP1o arch p) fun _ h => h)
 
 /-- **With a setup block, the start is before it.** -/
-theorem progInit_of_setupOf_some {p : Prog} {s : Ty} (h : setupOf p = some s) (cap : Nat) :
-    SrcSem.progInit p cap = SrcSem.setupInit cap := by
+theorem progInit_of_setupOf_some {p : Prog} {s : Ty} (h : setupOf p = some s) :
+    SrcSem.progInit p = SrcSem.setupInit (SrcSem.labelBase p) := by
   unfold setupOf at h
   unfold SrcSem.progInit
   split at h
@@ -167,8 +169,8 @@ theorem progInit_of_setupOf_some {p : Prog} {s : Ty} (h : setupOf p = some s) (c
   · cases h
 
 /-- **Without a setup block, an `Accepted2` program starts at `main`.** -/
-theorem progInit_of_setupOf_none {p : Prog} (hA : Accepted2 p = true) (h : setupOf p = none) (cap : Nat) :
-    SrcSem.progInit p cap = SrcSem.mainInit cap := by
+theorem progInit_of_setupOf_none {p : Prog} (hA : Accepted2 p = true) (h : setupOf p = none) :
+    SrcSem.progInit p = SrcSem.mainInit (SrcSem.labelBase p) := by
   simp only [Accepted2, Bool.and_eq_true] at hA
   have hD := hA.1.1.1.1.1.1.1.2
   rw [h] at hD

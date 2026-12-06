@@ -19,6 +19,8 @@ import Spike.Lib.A64HelloStartH0U0
 import Spike.Lib.A64HelloStartH0H1
 import Spike.Lib.HelloGOf2H
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.StartH0U1
 
 variable {asm : String}
@@ -70,37 +72,37 @@ set_option hygiene false in
 local notation "RS" => Spike.Lib.A64.Rt.rS0 (Ly)
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
 
 set_option hygiene false in
 local notation "AX" => (Ly).lab Spike.Lib.A64.Flow.Ret0.StackTake.siteL
 
 set_option hygiene false in
 /-- The root's fragment. -/
-local notation "I" => I3 (AR) (LB) (ls0T ls) inv0 inv1 inv2
+local notation "I" => I3 (AR) (LB) (ls0T lbs ls) inv0 inv1 inv2
 
 set_option hygiene false in
 /-- The root's memory sides at the frames `fs`, the entry's marks. -/
 local notation "MSF" => fun fs : List TermRun.Frame => Spike.Lib.A64ConsumerA.msOfA (Ly).Λ
   ((Scc.Sem.A64.target (Scc.Sem.A64.kernel 2) E).marks asm (Ly).Λ) rd
   (Spike.Lib.HelloGOf2H.gWH hpw IH (Spike.Lib.WakeHG.cTW hpw IH)) (fun s _ => Spike.Lib.A64.HelloPh.ownGH (Ly) NT s)
-  (AR) (I) (LB) (ls0T ls) fs
+  (AR) (I) (LB) (ls0T lbs ls) fs
 
 set_option hygiene false in
-local notation "MSU" => msUH (asm := asm) hpw i0 E rd (I) ls
+local notation "MSU" => msUH lbs (asm := asm) hpw i0 E rd (I) ls
 
 set_option hygiene false in
-local notation "FR" => Spike.Lib.HelloRdCf.frH c0S.env
+local notation "FR" => Spike.Lib.HelloRdCf.frH (c0S lbs).env
 
 set_option hygiene false in
-local notation "WP" => WS (Ly) NT (AR) helloSrc DtW (Spike.Lib.A64.HelloPh.ClH (Ly)) Ctx (LB) (ls0T ls0) (FR)
+local notation "WP" => WS (Ly) NT (AR) helloSrc DtW (Spike.Lib.A64.HelloPh.ClH (Ly)) Ctx (LB) (ls0T lbs ls0) (FR)
   (X0WH (Ly) (AX))
 
 set_option hygiene false in
 local notation "KR" => Spike.Lib.A64.PhRec.K (Ly) RS
 
 set_option hygiene false in
-local notation "JW" => JS (Ly) 0#64 c0S
+local notation "JW" => JS (Ly) 0#64 (c0S lbs)
 
 set_option hygiene false in
 local notation "J'" => rdJH (Ly).lab (JW)
@@ -128,22 +130,22 @@ theorem hst0_ofHU1_i0 (E : Entry) (hE : E.Ok (Ly).Λ)
       (mF (swR v (-helloLsw) 0) (FS (Ly) RS helloLsw 0#64 v) m0 σC) ((MSU) [FR]) (mRdJ0 (J') σC) (J1 σC))
     (hloc : ∀ σC σ c, mRdJ0 (J') σC σ c → ∃ c', LocalRun helloSrc c c' ∧ J1 σC σ c')
     (hq : ∀ σC σ c, J1 σC σ c → ∃ q : Call, q.OK ((MSU) [FR]) (Ly).lab ∧ q.c0 = c ∧
-      q.h = 257#64 ∧ q.k = 2#64 ∧ q.u ((MSU) [FR]) = 3#64)
+      q.h = 271#64 ∧ q.k = 2#64 ∧ q.u ((MSU) [FR]) = 3#64)
     /- level 1's statement (via `H1Gfp.h1StmtHF_of_segWS`; root): rodata's landing is
     in `inv1 … [FR]` -/
     (h1 : Spike.Lib.HelloPreA.H1StmtHF W1 K (AR) (LB) ms1 (Ly)
-      (RdLandH (asm := asm) hpw i0 E rd (I) ls J1) inv1 [FR])
+      (RdLandH lbs (asm := asm) hpw i0 E rd (I) ls J1) inv1 [FR])
     (hhabctlRd : ∀ σC, Spike.Lib.A64.HelloPh.HabCtlRd.HabCtlRdH ((MSF) [FR]) (Ly).lab helloSrc (Ly).Λ (LB) (AR)
       [FR] (J1 σC)) :
-    SegWS (W0H (asm := asm) hpw IH E DtW Ctx (ls0T ls0) (FR)) (TakeCKS (AX) (Spike.Lib.A64.HelloPh.ClH
+    SegWS (W0H lbs (asm := asm) hpw IH E DtW Ctx (ls0T lbs ls0) (FR)) (TakeCKS (AX) (Spike.Lib.A64.HelloPh.ClH
         (Ly))) helloSrc (LB)
-      (MSF) (StartPH hpw IH E) (fun _ _ _ => False) :=
-  Spike.Lib.A64.HelloPh.StartH0U0.hst0_ofHU0_i0 (asm :=
+      (MSF) (StartPH lbs hpw IH E) (fun _ _ _ => False) :=
+  Spike.Lib.A64.HelloPh.StartH0U0.hst0_ofHU0_i0 (lbs := lbs) (asm :=
       asm) hpw i0 E hE hpa hhp hlo0 hstat hA13 hctr2 hc hWe hrd hloc
     hq (hRdU_of_h1F hpw i0 E h1) hhabctlRd
 
 /-- **`hst0_ofHU1_i0` at the certificate's table** (`i0 := helloImms`). -/
-theorem hst0_ofHU1 : type_of% (hst0_ofHU1_i0 (asm := asm) hpw SccCode.helloImms) := hst0_ofHU1_i0 (asm :=
+theorem hst0_ofHU1 : type_of% (hst0_ofHU1_i0 (lbs := lbs) (asm := asm) hpw SccCode.helloImms) := hst0_ofHU1_i0 (lbs := lbs) (asm :=
     asm) hpw SccCode.helloImms
 
 end Spike.Lib.A64.HelloPh.StartH0U1

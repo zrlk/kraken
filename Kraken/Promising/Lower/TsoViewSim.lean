@@ -309,7 +309,8 @@ from `c` is matched by a run from `setVw c w` (when `vwNew ⊔ vwOld` agree)
 with the same final state and related contexts (so the same memory,
 promises and `promisedNow`). The run also only grows `vwOld`/`vwNew` and
 keeps `vwOldNT` (`Grow`). -/
-theorem runTree_vw (tid : Nat) (iv : InstrViews) {σ : Type} (tree : EvTree σ) (hnt : tree.NoNT Arch.tso) :
+theorem runTree_vw (tid : Nat) (iv : InstrViews) {σ : Type} (tree : EvTree σ) (hnt : tree.NoNT Arch.tso)
+    (hnd : tree.NoDev := by nodev_auto) :
     ∀ (c : Ctx) (w : View) (s : σ) (c1 : Ctx), max c.views.vwNew c.views.vwOld = max w c.views.vwOld →
       .ok (s, c1) ∈ runTree Arch.tso tid iv c tree →
       Grow c c1 ∧ ∃ c2, .ok (s, c2) ∈ runTree Arch.tso tid iv (setVw c w) tree ∧ CtxVw c1 c2 := by
@@ -324,14 +325,14 @@ theorem runTree_vw (tid : Nat) (iv : InstrViews) {σ : Type} (tree : EvTree σ) 
     intro c w s c1 hw h
     simp only [runTree, List.mem_flatMap, List.mem_finRange, true_and] at h ⊢
     obtain ⟨i, h⟩ := h
-    obtain ⟨hg, c2, h2, hr⟩ := ih i (hnt i) c w s c1 hw h
+    obtain ⟨hg, c2, h2, hr⟩ := ih i (hnt i) (hnd i) c w s c1 hw h
     exact ⟨hg, c2, ⟨i, h2⟩, hr⟩
   | load k xcl l ret ih =>
     intro c w s c1 hw h
     simp only [runTree, List.mem_flatMap] at h ⊢
     obtain ⟨⟨t, v, c'⟩, hx, h⟩ := h
     obtain ⟨w1, hx', hw1⟩ := readSuccs_vw iv hw hx
-    obtain ⟨hg, c2, h2, hr⟩ := ih v (hnt v) c' w1 s c1 hw1 h
+    obtain ⟨hg, c2, h2, hr⟩ := ih v (hnt v) (hnd v) c' w1 s c1 hw1 h
     exact ⟨(readSuccs_grow iv hx).trans hg, c2, ⟨(t, v, setVw c' w1), hx', h2⟩, hr⟩
   | store k xcl l v ret ih =>
     intro c w s c1 hw h
@@ -356,14 +357,14 @@ theorem runTree_vw (tid : Nat) (iv : InstrViews) {σ : Type} (tree : EvTree σ) 
         rw [List.mem_flatMap] at h
         obtain ⟨c', hw', h⟩ := h
         obtain ⟨hw'', hm⟩ := writeSuccs_vw _ tid hw hk hw'
-        obtain ⟨hg, c2, h2, hr⟩ := ih true (hnt true) c' w s c1 hm h
+        obtain ⟨hg, c2, h2, hr⟩ := ih true (hnt true) (hnd true) c' w s c1 hm h
         refine ⟨(writeSuccs_grow' _ tid hk hw').trans hg, c2, .inl ?_, hr⟩
         simp only [hp, Bool.false_eq_true, ite_false, List.mem_flatMap]
         exact ⟨setVw c' w, hw'', h2⟩
     · cases xcl
       · simp at h
       · simp only [ite_true] at h ⊢
-        obtain ⟨hg, c2, h2, hr⟩ := ih false (hnt false) (xclFailCtx c l) w s c1 hw h
+        obtain ⟨hg, c2, h2, hr⟩ := ih false (hnt false) (hnd false) (xclFailCtx c l) w s c1 hw h
         exact ⟨Grow.trans (c := c1) (b := xclFailCtx c l) ⟨Nat.le_refl _, Nat.le_refl _, rfl⟩ hg, c2, .inr h2, hr⟩
   | rmw k noRet l op ret ih =>
     intro c w s c1 hw h
@@ -378,30 +379,32 @@ theorem runTree_vw (tid : Nat) (iv : InstrViews) {σ : Type} (tree : EvTree σ) 
     cases hop : op old with
     | none =>
       simp only [hop] at h
-      exact g1.trans ((fenceStep_grow _ _).trans (ih old (hnt.2 old) _ _ s c1 rfl h).1)
+      exact g1.trans ((fenceStep_grow _ _).trans (ih old (hnt.2 old) (hnd old) _ _ s c1 rfl h).1)
     | some new =>
       simp only [hop, List.mem_flatMap] at h
       obtain ⟨c'', hw'', h⟩ := h
       refine g1.trans ((writeSuccs_grow' iv tid hnt.1 hw'').trans
-        (Grow.trans ?_ ((fenceStep_grow _ _).trans (ih old (hnt.2 old) _ _ s c1 rfl h).1)))
+        (Grow.trans ?_ ((fenceStep_grow _ _).trans (ih old (hnt.2 old) (hnd old) _ _ s c1 rfl h).1)))
       split
       · exact ⟨Nat.le_refl _, Nat.le_max_left _ _, rfl⟩
       · exact ⟨Nat.le_refl _, Nat.le_refl _, rfl⟩
   | fence k ret ih =>
     intro c w s c1 hw h
     obtain ⟨w', e, hw'⟩ := fenceStep_vw hw k
-    obtain ⟨hg, c2, h2, hr⟩ := ih () hnt (fenceStep c k) w' s c1 hw' h
+    obtain ⟨hg, c2, h2, hr⟩ := ih () hnt (hnd ()) (fenceStep c k) w' s c1 hw' h
     refine ⟨(fenceStep_grow c k).trans hg, c2, ?_, hr⟩
     show _ ∈ runTree Arch.tso tid iv (fenceStep (setVw c w) k) (ret ())
     rw [e]; exact h2
+  | devRead => exact hnd.elim
+  | devWrite => exact hnd.elim
 
 /-- **`vwOld` never decreases along a run, under any `Arch`** (NT stores
 included). Together with `runTree_vw`'s `Grow` (TSO, NT-free: also `vwNew`
 grows and `vwOldNT` is fixed), this is what keeps `max vwNew vwOld` agreeing. -/
 theorem runTree_vwOld_mono (A : Arch) (tid : Nat) (iv : InstrViews) {σ : Type} (tree : EvTree σ) (c : Ctx)
     (s : σ) (c' : Ctx) (h : .ok (s, c') ∈ runTree A tid iv c tree) : c.views.vwOld ≤ c'.views.vwOld := by
-  refine runTree_preserves A tid iv (fun c c' => c.views.vwOld ≤ c'.views.vwOld) (fun _ => Nat.le_refl _)
-    (fun _ _ _ h1 h2 => Nat.le_trans h1 h2) ?_ ?_ ?_ ?_ ?_ tree c s c' h
+  refine runTree_preservesD A tid iv (fun c c' => c.views.vwOld ≤ c'.views.vwOld) (fun _ => Nat.le_refl _)
+    (fun _ _ _ h1 h2 => Nat.le_trans h1 h2) ?_ ?_ ?_ ?_ ?_ ?_ tree c s c' h
   · intro c k xcl l noRet x hx
     obtain ⟨t, v, rfl, -⟩ := (mem_readSuccs A).mp hx
     exact Nat.le_refl _
@@ -416,6 +419,10 @@ theorem runTree_vwOld_mono (A : Arch) (tid : Nat) (iv : InstrViews) {σ : Type} 
   · intro c k; cases k <;> exact Nat.le_refl _
   · intro c l; exact Nat.le_refl _
   · intro c k noRet l; unfold rmwPost; split <;> exact Nat.le_refl _
+  · intro c op pr dl vals v c' hx
+    rcases ((mem_devSuccs_iff A tid iv).mp hx).2 with ⟨_, _, _, _, rfl⟩ | ⟨_, rfl⟩ <;>
+      rcases op with k | k <;> simp only [DevOp.prof, afterDev, devNowCtx, Views.setCoh, Views.setPcoh, View] <;>
+      omega
 
 /-! ## One instruction -/
 
@@ -460,11 +467,12 @@ def TGrow (t th : Thread I) : Prop :=
 thread `t` is matched by an outcome of `vwT w t` (same `vwNew ⊔ vwOld`) with
 the same memory and related threads. -/
 theorem runOut_vw (tid : Nat) {t : Thread I} {mem : Memory} {tree : EvTree I.State} (hnt : tree.NoNT Arch.tso)
+    (hnd : tree.NoDev)
     {w : View} (hw : max t.views.vwNew t.views.vwOld = max w t.views.vwOld) {th : Thread I} {mem' : Memory}
     (h : RunOut Arch.tso tid t mem tree th mem') :
     ∃ th', RunOut Arch.tso tid (vwT w t) mem tree th' mem' ∧ VwNewEquiv th th' ∧ TGrow t th := by
   obtain ⟨st, c1, hr, hth, rfl⟩ := h
-  obtain ⟨hg, c2, hr2, w2, rfl, hw2⟩ := runTree_vw tid _ tree hnt _ w st c1 hw hr
+  obtain ⟨hg, c2, hr2, w2, rfl, hw2⟩ := runTree_vw tid _ tree hnt hnd _ w st c1 hw hr
   have hk := (finishInstr_relKey hth).2
   have e1 : th.views.vwNew = c1.views.vwNew := by
     have h := congrArg (fun v : Views => v.vwNew) hk; exact h
@@ -491,7 +499,7 @@ def NTFreeInv (P : I.State → Prop) : Prop :=
 variable {P : I.State → Prop}
 
 /-- **One promise-free thread step, lockstep** (TSO, under (S1)). -/
-theorem threadStep_vw (hP : NTFreeInv P) {tid : Nat} {t : Thread I} (hp : P t.st) {w : View}
+theorem threadStep_vw [hI : I.NoDev] (hP : NTFreeInv P) {tid : Nat} {t : Thread I} (hp : P t.st) {w : View}
     (hw : max t.views.vwNew t.views.vwOld = max w t.views.vwOld) {mem : Memory} {q : Thread I × Memory}
     (h : ThreadStep Arch.tso tid (t, mem) q) :
     ∃ th', ThreadStep Arch.tso tid (vwT w t, mem) (th', q.2) ∧ VwNewEquiv q.1 th' ∧ P q.1.st ∧ TGrow t q.1 := by
@@ -501,14 +509,14 @@ theorem threadStep_vw (hP : NTFreeInv P) {tid : Nat} {t : Thread I} (hp : P t.st
   | some tree =>
     obtain ⟨hnt, hall⟩ := hP _ _ hp hex
     have hr := (stepOne_ok_iff Arch.tso tid hex).mp ⟨outs, o, hs, ho, rfl, rfl⟩
-    obtain ⟨th', hr', he, hg⟩ := runOut_vw tid hnt hw hr
+    obtain ⟨th', hr', he, hg⟩ := runOut_vw tid hnt (hI.noDev _ _ hex) hw hr
     have hex' : I.exec (vwT w t).st = some tree := hex
     obtain ⟨outs', o', hs', ho', h1, h2⟩ := (stepOne_ok_iff Arch.tso tid hex').mpr hr'
     refine ⟨th', ⟨outs', o', hs', ho', by rw [h1, h2]⟩, he, stepOne_leaf Arch.tso hs ho fun tr htr => ?_, hg⟩
     rw [hex] at htr; cases htr; exact hall
 
 /-- **`CertOk` transfers across `VwNewEquiv`** (TSO, under (S1)). -/
-theorem certOk_vw (hP : NTFreeInv P) {tid : Nat} {t t' : Thread I} (hp : P t.st) (h : VwNewEquiv t t')
+theorem certOk_vw [I.NoDev] (hP : NTFreeInv P) {tid : Nat} {t t' : Thread I} (hp : P t.st) (h : VwNewEquiv t t')
     {mem : Memory} (hc : CertOk Arch.tso tid t mem) : CertOk Arch.tso tid t' mem := by
   have aux : ∀ {p r : Thread I × Memory}, ThreadNP Arch.tso tid p r → ∀ t', VwNewEquiv p.1 t' → P p.1.st →
       ∃ r', ThreadNP Arch.tso tid (t', p.2) r' ∧ VwNewEquiv r.1 r'.1 := by
@@ -554,7 +562,7 @@ include hP
 /-- **Instruction steps, lockstep**: every instruction step of any thread
 of `c` is matched by one of `c'`, with the same memory and promise effect,
 and the results are again related. -/
-theorem instrSemInf_vw {tid j : Nat} {c c' c1 : Config I} (hc : CfgVwEquiv P tid c c')
+theorem instrSemInf_vw [I.NoDev] {tid j : Nat} {c c' c1 : Config I} (hc : CfgVwEquiv P tid c c')
     (h : InstrSemInf Arch.tso j c c1) : ∃ c1', InstrSemInf Arch.tso j c' c1' ∧ CfgVwEquiv P tid c1 c1' := by
   obtain ⟨hm, ho, t, t', ht, ht', he, hp⟩ := hc
   obtain ⟨tj, outs, o, htj, hs, hoo, hcert, rfl⟩ := h
@@ -579,7 +587,7 @@ theorem instrSemInf_vw {tid j : Nat} {c c' c1 : Config I} (hc : CfgVwEquiv P tid
     · rw [withThread_get_ne htj' (Ne.symm hj)]; exact ht'
 
 /-- **Promise steps, lockstep.** -/
-theorem promSemInf_vw {tid j : Nat} {c c' c1 : Config I} (hc : CfgVwEquiv P tid c c')
+theorem promSemInf_vw [I.NoDev] {tid j : Nat} {c c' c1 : Config I} (hc : CfgVwEquiv P tid c c')
     (h : PromSemInf Arch.tso j c c1) : ∃ c1', PromSemInf Arch.tso j c' c1' ∧ CfgVwEquiv P tid c1 c1' := by
   obtain ⟨hm, ho, t, t', ht, ht', he, hp⟩ := hc
   obtain ⟨tj, m, htj, hmt, hcert, rfl⟩ := h
@@ -602,7 +610,7 @@ theorem promSemInf_vw {tid j : Nat} {c c' c1 : Config I} (hc : CfgVwEquiv P tid 
     · rw [withThread_get_ne htj' (Ne.symm hj)]; exact ht'
 
 /-- **Machine steps, lockstep.** -/
-theorem stepSemInf_vw {tid j : Nat} {c c' c1 : Config I} (hc : CfgVwEquiv P tid c c')
+theorem stepSemInf_vw [I.NoDev] {tid j : Nat} {c c' c1 : Config I} (hc : CfgVwEquiv P tid c c')
     (h : StepSemInf Arch.tso j c c1) : ∃ c1', StepSemInf Arch.tso j c' c1' ∧ CfgVwEquiv P tid c1 c1' := by
   rcases h with h | h
   · obtain ⟨c1', h', hc'⟩ := instrSemInf_vw hP hc h; exact ⟨c1', .inl h', hc'⟩
@@ -611,7 +619,7 @@ theorem stepSemInf_vw {tid j : Nat} {c c' c1 : Config I} (hc : CfgVwEquiv P tid 
 /-- **Reachability, lockstep**: every run of the fuel-free machine from `c`
 is matched step for step from `c'`. With `CfgVwEquiv.symm`, both
 directions. -/
-theorem reachableSemInf_vw {tid : Nat} {c c' c2 : Config I} (h : ReachableSemInf Arch.tso c c2)
+theorem reachableSemInf_vw [I.NoDev] {tid : Nat} {c c' c2 : Config I} (h : ReachableSemInf Arch.tso c c2)
     (hc : CfgVwEquiv P tid c c') : ∃ c2', ReachableSemInf Arch.tso c' c2' ∧ CfgVwEquiv P tid c2 c2' := by
   induction h generalizing c' with
   | refl => exact ⟨c', .refl _, hc⟩
@@ -642,7 +650,7 @@ include hP ht
 outcomes (`finishInstr` at the thread's own context `ctx0`) with `vwNew`
 raised by `vwOld ⊔ vwOldNT`, and certification is that of the no-event
 outcome (under (S1) and (S2)). -/
-theorem instrSemInf_fence_st_vw {s : I.State} (hex : I.exec t.st = some (.fence .st fun _ => .done s))
+theorem instrSemInf_fence_st_vw [I.NoDev] {s : I.State} (hex : I.exec t.st = some (.fence .st fun _ => .done s))
     (hs : P s) (hnt : NoOutNT t) :
     InstrSemInf Arch.tso tid c c' ↔ ∃ th0, th0 ∈ finishInstr t (I.deps t.st) (instrViews t (I.deps t.st)) s
         (ctx0 tid t c.mem) ∧ CertOk Arch.tso tid th0 c.mem ∧
@@ -672,7 +680,7 @@ theorem instrSemInf_fence_st_vw {s : I.State} (hex : I.exec t.st = some (.fence 
 `c` yields a configuration `CfgVwEquiv` (at `tid`) to the installed no-event
 outcome, which is certifiable (under (S1) and (S2)). Conversely every
 certifiable no-event outcome arises so (`instrSemInf_fence_st_vw`). -/
-theorem instrSemInf_fence_st_stutter_vw {s : I.State} (hex : I.exec t.st = some (.fence .st fun _ => .done s))
+theorem instrSemInf_fence_st_stutter_vw [I.NoDev] {s : I.State} (hex : I.exec t.st = some (.fence .st fun _ => .done s))
     (hs : P s) (hnt : NoOutNT t) (h : InstrSemInf Arch.tso tid c c') :
     ∃ th0, th0 ∈ finishInstr t (I.deps t.st) (instrViews t (I.deps t.st)) s (ctx0 tid t c.mem) ∧
       CertOk Arch.tso tid th0 c.mem ∧ CfgVwEquiv P tid c' (c.withThread tid th0 c.mem) := by
@@ -710,7 +718,7 @@ theorem cfgNoOutNT_init {states : List I.State} (initMem : List (Loc × Val)) (h
 variable (hP : NTFreeInv P)
 include hP
 
-theorem stepSemInf_cfgNTFree {j : Nat} {c c' : Config I} (hc : CfgNTFree P c) (h : StepSemInf Arch.tso j c c') :
+theorem stepSemInf_cfgNTFree [I.NoDev] {j : Nat} {c c' : Config I} (hc : CfgNTFree P c) (h : StepSemInf Arch.tso j c c') :
     CfgNTFree P c' := by
   rcases h with ⟨tj, outs, o, htj, hs, ho, -, rfl⟩ | ⟨tj, m, htj, -, -, rfl⟩
   · intro i t' h
@@ -730,7 +738,7 @@ theorem stepSemInf_cfgNTFree {j : Nat} {c c' : Config I} (hc : CfgNTFree P c) (h
 
 /-- **(S1) and (S2) are invariants of the fuel-free machine** for an NT-free
 program. -/
-theorem cfgNoOutNT_reachable {c c' : Config I} (h : ReachableSemInf Arch.tso c c') (hc : CfgNTFree P c) :
+theorem cfgNoOutNT_reachable [I.NoDev] {c c' : Config I} (h : ReachableSemInf Arch.tso c c') (hc : CfgNTFree P c) :
     CfgNTFree P c' := by
   induction h with
   | refl => exact hc

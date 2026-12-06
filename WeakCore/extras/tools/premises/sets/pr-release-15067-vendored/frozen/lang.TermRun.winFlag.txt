@@ -1,0 +1,4 @@
+CoreLang.Wd : Type
+TermRun.winFlag : CoreLang.Wd → Nat → Nat → Nat
+  := fun w A o => if TermRun.winOk w A o = true then 1 else 0
+TermRun.winOk : CoreLang.Wd → Nat → Nat → Bool

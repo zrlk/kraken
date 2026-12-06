@@ -31,6 +31,8 @@ No absolute address appears in this file.
 import Spike.Lib.X64HelloWcl2
 import Spike.Lib.X64HelloWcW1
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.WcPl2
 
 open CoreLang CoreTerm
@@ -57,19 +59,19 @@ open Spike.Lib.X64.WakeSrcCtl (keepsSlot arun_slot_keep placedSE_of_tbl rep_at)
 (`lbl` puts `l` at `pc`'s word and main's id at `pm`'s). -/
 theorem placedSE_pubAtH {Λ : Scc.Sem.Layout} {lbl : Lbl} {s : State} {c0 : Ctl} {ty : Ty} {l : WeakMem.AllocLabel}
     {w0 w1 w2 : TermRun.Word} (pb p2 p3 pc pm : Place (machine (kernel 1)).I.RegId)
-    (hme : TermRun.evalAt c0.env (.var "me") = some (.tid, [TermRun.cst (.loc ⟨mainTidLbl 2, 0⟩ 0)]))
+    (hme : TermRun.evalAt c0.env (.var "me") = some (.tid, [TermRun.cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)]))
     (hsl : TermRun.evalAt c0.env (.var "sl") = some (Spike.Lib.X64HelloSplit.slTy, [w0, w1, w2]))
     (h0 : ∃ v, placeVal (machine (kernel 1)) s pb = some v ∧ ValRep lbl w0.val v)
     (h1 : ∃ v, placeVal (machine (kernel 1)) s p2 = some v ∧ ValRep lbl w1.val v)
     (h2 : ∃ v, placeVal (machine (kernel 1)) s p3 = some v ∧ ValRep lbl w2.val v)
     (hc : ∃ v, placeVal (machine (kernel 1)) s pc = some v ∧ lbl l = some v)
-    (hm : ∃ v, placeVal (machine (kernel 1)) s pm = some v ∧ lbl (mainTidLbl 2) = some v) :
+    (hm : ∃ v, placeVal (machine (kernel 1)) s pm = some v ∧ lbl (mainTidLbl lbs) = some v) :
     PlacedSE Λ lbl s (boxPubCtlH c0 ty l) [] := by
   have hcc : TermRun.lookupE (boxPubCtlH c0 ty l).env "c" =
       some (.ptr .pub ty, [TermRun.cst (.loc ⟨l, 0⟩ 0)]) := by
     simp [boxPubCtlH, TermRun.lookupE]
   have hmm : TermRun.lookupE (boxPubCtlH c0 ty l).env "me" =
-      some (.tid, [TermRun.cst (.loc ⟨mainTidLbl 2, 0⟩ 0)]) := by
+      some (.tid, [TermRun.cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)]) := by
     simpa [boxPubCtlH, TermRun.evalAt, TermRun.lookupE] using hme
   have hss : TermRun.lookupE (boxPubCtlH c0 ty l).env "sl" = some (Spike.Lib.X64HelloSplit.slTy, [w0, w1, w2]) := by
     simpa [boxPubCtlH, TermRun.evalAt, TermRun.lookupE] using hsl
@@ -121,15 +123,15 @@ variable {R : Region}
 at `-48` and main's id `t0` at `-40`. -/
 theorem placedSE_pubSlotsH {Λ : Scc.Sem.Layout} {lbl : Lbl} {s : State} {c0 : Ctl} {ty : Ty}
     {l l' : WeakMem.AllocLabel} {A : Nat} {ws : List TermRun.Word} {w0 w1 w2 w3 b t0 : Nat}
-    (hsrc : QBH l b ws l' A c0) (hsl : SlRep lbl ws w0 w1 w2 w3) (hb : lbl l = some b)
-    (ht : lbl (mainTidLbl 2) = some t0) (hP : SlotPH R b t0 s.st.1) (hS : SlotSlH R w0 w2 w3 s.st.1) :
+    (hsrc : QBH lbs l b ws l' A c0) (hsl : SlRep lbl ws w0 w1 w2 w3) (hb : lbl l = some b)
+    (ht : lbl (mainTidLbl lbs) = some t0) (hP : SlotPH R b t0 s.st.1) (hS : SlotSlH R w0 w2 w3 s.st.1) :
     PlacedSE Λ lbl s (boxPubCtlH c0 ty l) [] := by
   obtain ⟨-, -, -, -, -, hme, hsl'⟩ := hsrc
   obtain ⟨lr, rfl, hl, -, rfl, rfl⟩ := hsl
   obtain ⟨p48, p40⟩ := Ti2.slotPH_place hP
   obtain ⟨s0, s2, s3⟩ := hS
   exact placedSE_pubAtH _ _ _ _ _ hme hsl'
-    ⟨_, slotRdH_place s0, by decide, w0, by simp [Scc.Sem.wordAddr, hl], by simp⟩
+    ⟨_, slotRdH_place s0, Scc.Sem.RefRep.intro (x := w0) (by decide) (by simp [Scc.Sem.wordAddr, hl]) (by simp)⟩
     ⟨_, slotRdH_place s2, by decide, rfl⟩ ⟨_, slotRdH_place s3, by decide, rfl⟩ ⟨_, p48, hb⟩ ⟨_, p40, ht⟩
 
 /-- **`SpawnPl.hplQ_GJ1H` past the publication**: at a ghost of `GJ1H`, the published control
@@ -137,9 +139,9 @@ theorem placedSE_pubSlotsH {Λ : Scc.Sem.Layout} {lbl : Lbl} {s : State} {c0 : C
 slots read `b'`, `me` and `sl`. -/
 theorem hplP_GJ1H {L : RuntimeLayout} {lbl1 : Lbl} {lr l' : WeakMem.AllocLabel} {b' : Nat}
     {F : MachineData → Prop} {J1 : Spike.Lib.X64.AS → Ctl → Prop} {t : UInt64}
-    (hl' : lbl1 l' = none) (hmt : lbl1 (mainTidLbl 2) = some (L.pinA.toNat + 8))
+    (hl' : lbl1 l' = none) (hmt : lbl1 (mainTidLbl lbs) = some (L.pinA.toNat + 8))
     (hG : Spike.Lib.X64HelloH2G.GJ1H L lbl1 lr R F J1 t) :
-    ∀ c0 ty l sl me cA fr, MidPGH (QBH l' b' (slWsH lr)) c0 ty l cA ∧ FrMGH J1 fr sl me → ∀ s : State,
+    ∀ c0 ty l sl me cA fr, MidPGH (QBH lbs l' b' (slWsH lr)) c0 ty l cA ∧ FrMGH J1 fr sl me → ∀ s : State,
       SlotPH R b' me.toNat s.st.1 ∧ SlotSlH R sl.1.toNat sl.2.2.1.toNat sl.2.2.2.toNat s.st.1 →
       PlacedSE L.Λ (Spike.Lib.X64ConsumerA.upd lbl1 l' b') s (boxPubCtlH c0 ty l) [] := by
   rintro c0 ty l sl me cA fr ⟨⟨hsrc, -⟩, σe, c, hJ, -, rfl, rfl⟩ s ⟨hP, hS⟩
@@ -201,11 +203,11 @@ variable {ms : Spike.Lib.MemSide isa} {J1 : Spike.Lib.X64.AS → Ctl → Prop} {
 /-- **A node before the publication placed at the slots**: its states at the ghost's source `c0` and frame's
 words (`FrWH`), placed wherever the slots read `b`, `me` and `sl` (`HsQ`). -/
 theorem plH_mid
-    (HsQ : ∀ c0 sl me cA fr, MidG (QBH l b ws) c0 cA ∧ FrMGH J1 fr sl me → ∀ s : State,
+    (HsQ : ∀ c0 sl me cA fr, MidG (QBH lbs l b ws) c0 cA ∧ FrMGH J1 fr sl me → ∀ s : State,
       SlotPH R b me.toNat s.st.1 ∧ SlotSlH R sl.1.toNat sl.2.2.1.toNat sl.2.2.2.toNat s.st.1 →
       PlacedSE Λ lbl s c0 [])
     {c0 : Ctl} {sl : BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64} {me cA : BitVec 64} {fr : BitVec 64 × BitVec 64}
-    (hM : MidG (QBH l b ws) c0 cA ∧ FrMGH J1 fr sl me) {n : ND}
+    (hM : MidG (QBH lbs l b ws) c0 cA ∧ FrMGH J1 fr sl me) {n : ND}
     (hJ : ∀ σ c, n.J σ c → c = c0 ∧ FrWH sl me cA fr σ) : PlH Λ lbl R n := by
   intro σ c hj s hs
   obtain ⟨rfl, h8, -, h24, h32, h40, h48, -, -⟩ := hJ σ c hj
@@ -216,12 +218,12 @@ theorem plH_mid
 /-- **A node past the publication placed at the slots**: its states at the published control
 `boxPubCtlH c0 ty l'` and the frame's words (`FrWH`), placed wherever the slots read `b`, `me` and `sl` (`HsP`). -/
 theorem plH_pub
-    (HsP : ∀ c0 ty l' sl me cA fr, MidPGH (QBH l b ws) c0 ty l' cA ∧ FrMGH J1 fr sl me → ∀ s : State,
+    (HsP : ∀ c0 ty l' sl me cA fr, MidPGH (QBH lbs l b ws) c0 ty l' cA ∧ FrMGH J1 fr sl me → ∀ s : State,
       SlotPH R b me.toNat s.st.1 ∧ SlotSlH R sl.1.toNat sl.2.2.1.toNat sl.2.2.2.toNat s.st.1 →
       PlacedSE Λ lbl s (boxPubCtlH c0 ty l') [])
     {c0 : Ctl} {ty : Ty} {l' : WeakMem.AllocLabel} {sl : BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64}
     {me cA : BitVec 64} {fr : BitVec 64 × BitVec 64}
-    (hM : MidPGH (QBH l b ws) c0 ty l' cA ∧ FrMGH J1 fr sl me) {n : ND}
+    (hM : MidPGH (QBH lbs l b ws) c0 ty l' cA ∧ FrMGH J1 fr sl me) {n : ND}
     (hJ : ∀ σ c, n.J σ c → c = boxPubCtlH c0 ty l' ∧ FrWH sl me cA fr σ) : PlH Λ lbl R n := by
   intro σ c hj s hs
   obtain ⟨rfl, h8, -, h24, h32, h40, h48, -, -⟩ := hJ σ c hj
@@ -233,13 +235,13 @@ theorem plH_pub
 source at the box's fence (`HsQ`, at `QBH`) and past the publication (`HsP`, at `boxPubCtlH`) placed wherever the
 slots read the cell `b`, main's word `me` and the slice `sl` (`SpawnPl.hplQ_GJ1H`, `hplP_GJ1H`). -/
 theorem wcMainW_plH (hlo : R.lo ≤ -48) (hhi : 0 ≤ R.hi)
-    (HsQ : ∀ c0 sl me cA fr, MidG (QBH l b ws) c0 cA ∧ FrMGH J1 fr sl me → ∀ s : State,
+    (HsQ : ∀ c0 sl me cA fr, MidG (QBH lbs l b ws) c0 cA ∧ FrMGH J1 fr sl me → ∀ s : State,
       SlotPH R b me.toNat s.st.1 ∧ SlotSlH R sl.1.toNat sl.2.2.1.toNat sl.2.2.2.toNat s.st.1 →
       PlacedSE Λ lbl s c0 [])
-    (HsP : ∀ c0 ty l' sl me cA fr, MidPGH (QBH l b ws) c0 ty l' cA ∧ FrMGH J1 fr sl me → ∀ s : State,
+    (HsP : ∀ c0 ty l' sl me cA fr, MidPGH (QBH lbs l b ws) c0 ty l' cA ∧ FrMGH J1 fr sl me → ∀ s : State,
       SlotPH R b me.toNat s.st.1 ∧ SlotSlH R sl.1.toNat sl.2.2.1.toNat sl.2.2.2.toNat s.st.1 →
       PlacedSE Λ lbl s (boxPubCtlH c0 ty l') []) :
-    WcMainWH (fun s c => PlacedSE Λ lbl s c []) (fun _ _ => False) exe endPc R F F₂ ms J1 (QBH l b ws) := by
+    WcMainWH (fun s c => PlacedSE Λ lbl s c []) (fun _ _ => False) exe endPc R F F₂ ms J1 (QBH lbs l b ws) := by
   refine ⟨blkW_plH hlo hhi ?_ keepsH_res, fun c0 sl me cA fr hM => ?_,
     fun c0 sl me cA fr hM => ⟨?_, ?_, ?_⟩, fun c0 ty l' sl me cA fr hM => ⟨?_, ?_, ?_, ?_, ?_, ?_⟩⟩
   -- the reserve's call block
@@ -254,9 +256,9 @@ theorem wcMainW_plH (hlo : R.lo ≤ -48) (hhi : 0 ≤ R.hi)
   · exact nodeW_plH hlo hhi (plH_mid HsQ hM fun _ _ h => ⟨h.1, h.2.2.2.2.1⟩)
   · exact blkW_plH hlo hhi (plH_mid HsQ hM fun _ _ h => ⟨h.1, h.2.2⟩) keepsH_init
   -- `.x25`: before the `mfence` at `c0`, past it at the published control
-  · have hM' : MidG (QBH l b ws) c0 cA ∧ FrMGH J1 fr sl me := ⟨⟨l', cA.toNat, hM.1.1, rfl⟩, hM.2⟩
+  · have hM' : MidG (QBH lbs l b ws) c0 cA ∧ FrMGH J1 fr sl me := ⟨⟨l', cA.toNat, hM.1.1, rfl⟩, hM.2⟩
     exact blkW_plH hlo hhi (plH_mid HsQ hM' fun _ _ h => ⟨h.1, h.2.2.2⟩) keepsH_sp6
-  · have hM' : MidG (QBH l b ws) c0 cA ∧ FrMGH J1 fr sl me := ⟨⟨l', cA.toNat, hM.1.1, rfl⟩, hM.2⟩
+  · have hM' : MidG (QBH lbs l b ws) c0 cA ∧ FrMGH J1 fr sl me := ⟨⟨l', cA.toNat, hM.1.1, rfl⟩, hM.2⟩
     exact nodeW_plH hlo hhi (plH_mid HsQ hM' fun _ _ h => ⟨h.1, h.2.2.2.2⟩)
   · exact blkW_plH hlo hhi (plH_pub HsP hM fun _ _ h => ⟨h.1, h.2.2.2.2⟩) keepsH_clone
   · exact nodeW_plH hlo hhi (plH_pub HsP hM fun _ _ h => ⟨h.1.1, h.1.2.2.2.2⟩)
@@ -271,10 +273,10 @@ id at the TCB): `wc_main`'s own nodes placed at the twice extended placement `up
 theorem wcMainW_plGJ1H {L : RuntimeLayout} {ms : Spike.Lib.MemSide isa}
     {J1 : Spike.Lib.X64.AS → Ctl → Prop} {lbl1 : Lbl} {lr l' : WeakMem.AllocLabel} {b' : Nat}
     {F' : MachineData → Prop} {t : UInt64} (hlo : R.lo ≤ -48) (hhi : 0 ≤ R.hi)
-    (hl' : lbl1 l' = none) (hmt : lbl1 (mainTidLbl 2) = some (L.pinA.toNat + 8))
+    (hl' : lbl1 l' = none) (hmt : lbl1 (mainTidLbl lbs) = some (L.pinA.toNat + 8))
     (hG : Spike.Lib.X64HelloH2G.GJ1H L lbl1 lr R F' J1 t) :
     WcMainWH (fun s c => PlacedSE L.Λ (Spike.Lib.X64ConsumerA.upd lbl1 l' b') s c []) (fun _ _ => False) exe endPc
-      R F F₂ ms J1 (QBH l' b' (slWsH lr)) :=
+      R F F₂ ms J1 (QBH lbs l' b' (slWsH lr)) :=
   wcMainW_plH hlo hhi (SpawnPl.hplQ_GJ1H hl' hmt hG) (hplP_GJ1H hl' hmt hG)
 
 end Spike.Lib.X64.HelloPh.WcPl2

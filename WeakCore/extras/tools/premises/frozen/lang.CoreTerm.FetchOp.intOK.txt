@@ -1,0 +1,7 @@
+CoreLang.Wd : Type
+CoreTerm.FetchOp : Type
+CoreTerm.FetchOp.intOK : CoreTerm.FetchOp → Bool
+  := fun x =>
+  match x with
+  | CoreTerm.FetchOp.addW w => false
+  | x => true

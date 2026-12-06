@@ -1,0 +1,12 @@
+CoreLang.Idx : Type
+CoreLang.Mode : Type
+CoreTerm.Cx : Type
+CoreTerm.ieqD : CoreTerm.Cx → Nat → CoreLang.Idx → CoreLang.Idx → Bool
+CoreTerm.meqD : CoreTerm.Cx → Nat → CoreLang.Mode → CoreLang.Mode → Bool
+  := fun cx d x x_1 =>
+  match x, x_1 with
+  | CoreLang.Mode.own, CoreLang.Mode.own => true
+  | CoreLang.Mode.pub, CoreLang.Mode.pub => true
+  | CoreLang.Mode.rgn r, CoreLang.Mode.rgn s => CoreTerm.ieqD cx d r s
+  | CoreLang.Mode.dev, CoreLang.Mode.dev => true
+  | x, x_2 => false

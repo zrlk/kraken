@@ -1,0 +1,35 @@
+CoreLang.Idx : Type
+CoreLang.Mo : Type
+CoreLang.RegAcc : Type
+CoreLang.Ty : Type
+CoreLang.Wd : Type
+CoreTerm.ExtName : Type
+  | CoreTerm.ExtName.emit : CoreTerm.ExtName
+  | CoreTerm.ExtName.current : CoreTerm.ExtName
+  | CoreTerm.ExtName.exitEv : CoreTerm.ExtName
+  | CoreTerm.ExtName.park : CoreTerm.ExtName
+  | CoreTerm.ExtName.unpark : CoreTerm.ExtName
+  | CoreTerm.ExtName.mmioR : CoreLang.Wd → CoreLang.RegAcc → CoreLang.Mo → CoreTerm.ExtName
+  | CoreTerm.ExtName.mmioW : CoreLang.Wd → CoreLang.RegAcc → CoreLang.Mo → CoreTerm.ExtName
+  | CoreTerm.ExtName.regAt : Nat → CoreLang.Wd → CoreLang.RegAcc → Nat → List Nat → Nat → CoreTerm.ExtName
+  | CoreTerm.ExtName.devRecv : CoreLang.Wd → CoreTerm.ExtName
+  | CoreTerm.ExtName.devWrite : CoreLang.Wd → CoreTerm.ExtName
+  | CoreTerm.ExtName.devChoice : CoreLang.Wd → CoreTerm.ExtName
+  | CoreTerm.ExtName.devIrq : CoreTerm.ExtName
+  | CoreTerm.ExtName.devOut : CoreLang.Wd → CoreTerm.ExtName
+  | CoreTerm.ExtName.devWriteE : CoreLang.Wd → CoreTerm.ExtName
+  | CoreTerm.ExtName.busWord : CoreTerm.ExtName
+  | CoreTerm.ExtName.mmioRD : CoreLang.Idx → CoreLang.Wd → CoreLang.RegAcc → CoreLang.Mo → CoreTerm.ExtName
+  | CoreTerm.ExtName.mmioWD : CoreLang.Idx → CoreLang.Wd → CoreLang.RegAcc → CoreLang.Mo → CoreTerm.ExtName
+  | CoreTerm.ExtName.regAtD : CoreLang.Idx → Nat → CoreLang.Wd → CoreLang.RegAcc → Nat → List Nat → Nat → CoreTerm.ExtName
+  | CoreTerm.ExtName.devMap : CoreLang.Idx → CoreLang.Ty → Option CoreLang.Idx → CoreTerm.ExtName
+  | CoreTerm.ExtName.devUnmap : CoreLang.Idx → CoreTerm.ExtName
+  | CoreTerm.ExtName.winSplit : CoreLang.Idx → CoreLang.Idx → CoreLang.Idx → Nat → Bool → CoreLang.Wd → CoreTerm.ExtName
+  | CoreTerm.ExtName.winReg : CoreLang.Idx → Nat → Nat → Bool → CoreLang.Wd → CoreLang.Wd → CoreLang.RegAcc → CoreTerm.ExtName
+  | CoreTerm.ExtName.winSplitD : CoreLang.Idx → CoreLang.Idx → Nat → Bool → CoreLang.Wd → Nat → CoreTerm.ExtName
+  | CoreTerm.ExtName.winReadAtD : CoreLang.Idx → CoreLang.Idx → Nat → Bool → CoreLang.Wd → CoreLang.Wd → CoreLang.RegAcc → CoreLang.Mo → CoreTerm.ExtName
+  | CoreTerm.ExtName.winShare : CoreLang.Idx → CoreLang.Idx → Nat → Bool → CoreLang.Wd → CoreTerm.ExtName
+  | CoreTerm.ExtName.winReadS : CoreLang.Idx → CoreLang.Idx → Nat → Bool → CoreLang.Wd → CoreLang.Wd → CoreLang.RegAcc → CoreLang.Mo → CoreTerm.ExtName
+  | CoreTerm.ExtName.regShare : CoreLang.Idx → CoreLang.Wd → CoreLang.RegAcc → CoreTerm.ExtName
+  | CoreTerm.ExtName.mmioRS : CoreLang.Idx → CoreLang.Wd → CoreLang.RegAcc → CoreLang.Mo → CoreTerm.ExtName
+  | CoreTerm.ExtName.mmioWS : CoreLang.Idx → CoreLang.Wd → CoreLang.RegAcc → CoreLang.Mo → CoreTerm.ExtName

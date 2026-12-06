@@ -32,6 +32,8 @@ import Spike.Lib.X64HelloMainHR
 import Spike.Lib.X64WakeMainFlag
 import Spike.Lib.X64WakeLabMapped
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloMainHRD
 
 open CoreLang CoreTerm
@@ -107,16 +109,16 @@ theorem hMainRH_ofD {Fr : X64HelloSpawnR.FrP}
     (htop : ∀ w, (r1 w).lo + (r1 w).size ≤ 2 ^ 64)
     /- per clone: the segment end, `c`'s placement and size, the instance's pieces -/
     (hpc : ∀ d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ l,
-      SpawnPrem (helloQ arch R1 ι SR cT cS pT Pa G passT M D r0 r1) Λ asm E 0 d s th stack tls r →
+      SpawnPrem (helloQ lbs arch R1 ι SR cT cS pT Pa G passT M D r0 r1) Λ asm E 0 d s th stack tls r →
       (helloS arch).Run s [] s' →
-      PreRH arch R1 SR cT cS pT Pa G passT M D r0 r1 Λ w d th stack s s' s0 s1 lbl lsize ts j own₀ l →
+      PreRH lbs arch R1 SR cT cS pT Pa G passT M D r0 r1 Λ w d th stack s s' s0 s1 lbl lsize ts j own₀ l →
       Fr lbl lsize th s →
       ∃ c Rm F₂ cA fp ra tp, MainSegH exe endPc th c Rm F₂ cA fp ra tp ∧ lbl l = some cA.toNat ∧
         0 < lsize l ∧ Spike.Lib.Consumer1.LocIn Λ.shared ⟨cA, 8⟩ ∧
         MainInstH exe endPc lbl (ms w)
           (Kernel.retThread abi (parentPre abi d.2 0 th ((r1 w).lo + (r1 w).size)) r).st.st.1 Rm tp
           (TermRun.cst (.loc ⟨l, 0⟩ 0))) :
-    HMainRH arch R1 SR cT cS pT Pa G passT M D r0 r1 Λ asm E Fr := by
+    HMainRH lbs arch R1 SR cT cS pT Pa G passT M D r0 r1 Λ asm E Fr := by
   refine X64HelloMainHR.hMainRH_of hp hend hK hms hMi ?_
   intro d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ l hP hrun hR hFr
   obtain ⟨c, Rm, F₂, cA, fp, ra, tp, hM, hA, hlsz, hsh, hI⟩ :=

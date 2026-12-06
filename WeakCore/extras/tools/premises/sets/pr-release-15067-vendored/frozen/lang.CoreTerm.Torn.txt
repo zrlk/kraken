@@ -1,0 +1,6 @@
+CoreLang.Idx : Type
+CoreLang.Ty : Type
+CoreTerm.Phase : Type
+CoreTerm.Torn : Type
+  | CoreTerm.Torn.mk : String → CoreLang.Ty → String → CoreLang.Idx → CoreTerm.Phase → CoreTerm.Torn
+  fields #[x, ty, w, s, φ]

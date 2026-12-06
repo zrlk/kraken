@@ -24,6 +24,8 @@ import Spike.Lib.A64WakeWcWfR
 import Spike.Lib.A64HelloStartGlue
 import Spike.Lib.A64WordsNone
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.HrdArena
 
 variable {asm : String}
@@ -67,7 +69,7 @@ local notation "AX" => (Ly).lab Spike.Lib.A64.Flow.Ret0.StackTake.siteL
 
 set_option hygiene false in
 /-- The root's memory side at the frames `fs`. -/
-local notation "MSU" => msUH (asm := asm) hpw i0 E rd I ls fs
+local notation "MSU" => msUH lbs (asm := asm) hpw i0 E rd I ls fs
 
 section Arena
 

@@ -63,6 +63,7 @@ theorem iteH_opq {cx : Cx} (b : Bool) (T : Ty) : (if b = true then cx.handOffR T
 theorem OpT_VarsW {p : Prog} {cx c' : Cx} {x : String} {op : Op} (h : OpT p cx x op c') (hv : VarsW cx)
     (hx : ∀ y u b, c'.vars.find? (·.1 == x) = some (y, u, b) → wrapOK u = true) : VarsW c' := by
   cases h
+  all_goals try cases ‹Trusted.CheckT _ _ _ _ _ _ _ _ _ _›
   case loadTorn => exact hv
   case borrow =>
     rename_i hu hb
@@ -89,6 +90,7 @@ theorem OpT_VarsW {p : Prog} {cx c' : Cx} {x : String} {op : Op} (h : OpT p cx x
 theorem OpT_ke_opq {p : Prog} {cx c' : Cx} {x : String} {op : Op} (h : OpT p cx x op c') :
     c'.ke = cx.ke ∧ c'.opq = cx.opq := by
   cases h
+  all_goals try cases ‹Trusted.CheckT _ _ _ _ _ _ _ _ _ _›
   case loadTorn => exact ⟨rfl, rfl⟩
   case borrow =>
     rename_i hu hb

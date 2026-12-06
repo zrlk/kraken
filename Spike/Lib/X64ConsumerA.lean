@@ -184,8 +184,8 @@ def ArenaW (ar : Arena) (lbl : Lbl) (lsize : Lsize) (c : Ctl) (L : Loc) : Prop :
 appended (the promises unchanged) or fulfilling an outstanding promise (the
 memory unchanged), as `ExtRows.out_memP` gives an `Out` row's write. -/
 def Writes (t : Thread isa) (mem : Memory) (o : Outcome isa) (L : Loc) : Prop :=
-  ∃ V : Val, (o.mem = (mem.append ⟨L, V, 0⟩).1 ∧ o.thread.prom = t.prom) ∨
-    ∃ q ∈ t.prom, mem.get? q = some ⟨L, V, 0⟩ ∧ o.mem = mem ∧ o.thread.prom = t.prom.erase q
+  ∃ V : Val, (o.mem = (mem.append ⟨L, V, 0, none⟩).1 ∧ o.thread.prom = t.prom) ∨
+    ∃ q ∈ t.prom, mem.get? q = some ⟨L, V, 0, none⟩ ∧ o.mem = mem ∧ o.thread.prom = t.prom.erase q
 
 /-- **The node obligations at any depth with allocation** (`NodesS` without
 `noAlloc`, the rows under `msOfAX … ab` (`msOfA` at the default `none`,
@@ -556,7 +556,7 @@ theorem pend_runA (hP : HookOK P p) (hN : NodesA Λ p μ rd G own ar I ab Cl) {r
     (fun h0 => hN.noRet _ _ _ _ (by simp only at h0; subst h0; exact hI))
   refine ⟨_, hrun, th, { th0 with term := c₂.term, env := c₂.env, stack := fs₂ }, j, lbl, lsize, ts, hl, pm, c₂.hold,
     hth, hk, hz, hh, hwr, hcert, rfl, hσ, hp, hI, holdInvA_frameRun hr hhi, hw, hb, hinv, hown, hmi, hfi, hgi, ?_,
-    ?_, (by rw [TermRun.Cfg.n, hs0] at hfr; exact hfr), hco, _, reach_run hreach hrun⟩
+    ?_, hfr, hco, _, reach_run hreach hrun⟩
   · show ExtRows.OwnOk (own th.st fs₂) _ _
     rw [hN.ownRun _ _ _ _ _ _ _ hr (.inr hI)]; exact hoo
   · rw [heapUse_one (th' := { th0 with term := c₂.term, env := c₂.env, stack := fs₂ }) hs0 rfl rfl]
@@ -587,7 +587,7 @@ theorem pre_localJA (hP : HookOK P p) {J : InvS} {t' : T.M.Cfg} {s : TermRun.Cfg
   exact ⟨_, hrun, u, { th0 with term := c'.term, env := c'.env, stack := fs' }, 0, lbl, lsize, ts, hl, pm, c'.hold,
     hth, ⟨E, hk⟩, hz, hh, .inl rfl, hc, rfl, hσ, hp, hJ, holdInvA_frameRun hr hhi, hw, hb, hinv, hown, hmi, hfi, hgi,
     hoo, by rw [heapUse_one (th' := { th0 with term := c'.term, env := c'.env, stack := fs' }) hs0 rfl rfl]; exact hai,
-    by rw [TermRun.Cfg.n, hs0] at hfr; exact hfr, hco, _, reach_run hre hrun⟩
+    hfr, hco, _, reach_run hre hrun⟩
 
 /-- **A landing over `PendA` is a step of the relation**: the pending frame
 run taken (`pend_runA`). -/

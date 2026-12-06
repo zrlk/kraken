@@ -1,0 +1,12 @@
+-- Aborting writes (tools/z5_test/test.sh): three writes that fit, then put2x at byte 3 of a
+-- 4-byte buffer, which does not fit: the program must abort (Int addition overflow, exit 101).
+import Bytes
+
+def main(a : Unit) : Int =
+  let n = nameI 4
+  let b = publish (newBuf[U8] n)
+  let u1 = put4x{n}(b, n, 0, (cvt U32 1))
+  let u2 = put2x{n}(b, n, 2, 7)
+  let u3 = putBx{n}(b, n, 3, (cvt U8 9))
+  let u4 = put2x{n}(b, n, 3, 7)
+  ret 0

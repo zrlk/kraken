@@ -7,7 +7,7 @@ A fulfil of `t` writes the fulfilled message's value from a data word `w`
 (`storeUnits_ful`, `stepRmw_ful`), below the store's bound (`storeOb < t`).
 Under `storeDepRts`, a pointer-valued data word is a register dependency of the
 write, so `w.rts ≤ storeOb < t`.  The data word comes from an environment entry
-(`WriteFrom`); that entry's runtime type is shallow-pub (staging `FulSNo`, to be discharged by
+(`WriteFrom`); that entry's runtime type is shallow-pub (`FulSNo`, to be discharged by
 the PubOnly typing lemmas), so the word counts (`pubWords_of_sNo`) and (R) gives `t ≤ w.rts`: a
 contradiction.
 A fetch-op writes no pointer.
@@ -228,7 +228,7 @@ theorem evalOp_fulT {g : G} {env : Env} {σs : List Ty} {s : St} {op : Op} {r : 
     (hlt : ∀ t, t ∈ s.promises → t < s.mem.size) (h : r ∈ evalOp g env σs s op) :
     FulT s r.1 (OpWT g env s op) := by
   cases op
-  case spawn => simp [evalOp] at h
+  case tcall => simp [evalOp] at h
   case store => exact evalOp_store_fulT hlt h
   case xchg => exact evalOp_xchg_fulT hlt h
   case xchgAt => exact evalOp_xchgAt_fulT hlt h

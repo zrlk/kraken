@@ -12,7 +12,7 @@ witness boxes every allocated label (`QF`, `BoxFr`).
 namespace TermFootNCB
 open CoreLang CoreTerm CoreTyping TermRun TermClose TermTv TermCert TermSound TermMem TermStep TermCut TermSys
 open TermStepper TermTyped TermGlob TermOwnG0Defs TermK5Defs TermK5P TermFootNC TermFootNP TermFootNF TermFootNG
-open TermFootBP0
+open TermFootBP0 TermFootDevA
 open WeakMem (Val Msg Memory Address VState Ts Arch AllocLabel)
 
 theorem footB1_boxFr {g : G} {n : Nat} {env : Env} {r : Memory × List Ts × TTh} {E' : TEnv}
@@ -50,6 +50,12 @@ theorem tstepMF_stepNB {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th :
     case newBuf =>
       have h := tstepM_newBufN (hDy := hDy) (hPS := hPS) ht hsc hP hn hT hi hE htv hm hRP
       exact ⟨h.1, fun r hr _ => ThInvMFQ.mono (fun _ hq => ⟨⟨hq, footB1_newBuf ht hr⟩, NewCellSto_vac (fun _ _ _ _ h' => by rw [ht] at h'; cases h')⟩) (h.2 r hr)⟩
+    case devNew =>
+      have h := tstepM_devNewF (hDy := hDy) (hPS := hPS) ht hP hn hT hi hE htv hm hRP
+      exact ⟨h.1, fun r hr _ => ThInvMFQ.mono (fun _ hq => ⟨⟨hq.1, hq.2⟩, NewCellSto_vac (fun _ _ _ _ h' => by rw [ht] at h'; cases h')⟩) (h.2 r hr)⟩
+    case devNewArr =>
+      have h := tstepM_devNewF (hDy := hDy) (hPS := hPS) ht hP hn hT hi hE htv hm hRP
+      exact ⟨h.1, fun r hr _ => ThInvMFQ.mono (fun _ hq => ⟨⟨hq.1, hq.2⟩, NewCellSto_vac (fun _ _ _ _ h' => by rw [ht] at h'; cases h')⟩) (h.2 r hr)⟩
     all_goals exact hAl.elim
   | case =>
     have h := tstepM_caseTN (hDy := hDy) (hPS := hPS) (hbf := hbf) ht hn hT hi hE htv hm hpx hRP

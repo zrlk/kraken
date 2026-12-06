@@ -1,5 +1,5 @@
 /-
-**Item 1, part 3: the ticket rule link with a
+**The ticket rule link with a
 release-kind ticket RMW.** ISA-neutral. Adapted from
 `EnvG/TicketRuleLink.lean` (`InvGTD`) and `EnvG/RuleLink.lean` § release-kind RMWs
 (`InvGR.prepay_of_okAt`); nothing else changes.
@@ -99,26 +99,26 @@ theorem prepayGenericRmwTDR {A : Arch} {D : Dispenser} (tid : Nat) (pl : Plan) (
     (E : Erase (setRes rF tid σ.r) g (fun _ => True) c)
     (hrd : ReadAt A tid (rmwReadViews A σ.vs) c (A.rmwKind k).loadKind l tr old) (hop : op old = some new)
     (hrl : pl.rel l new = false) (hwb : WriteBound A σ.vs (A.rmwKind k).storeKind l (c.mem.last + 1))
-    (hX : D.TX g c) (hf : D.XFresh c.mem ⟨l, new, tid⟩) :
+    (hX : D.TX g c) (hf : D.XFresh c.mem ⟨l, new, tid, Option.none⟩) :
     ∃ (r' : Res) (g' : Ghost),
-      Erase (setRes rF tid r') g' (fun _ => True) (PromisedBy c tid t₁ ⟨l, new, tid⟩) ∧ g.Le g' ∧
-      (c.mem.append ⟨l, new, tid⟩).2 ∈ g'.pend ∧ (∀ ts, ts ∈ g.pend → ts ∈ g'.pend) ∧
-      (∀ ts, ts ∈ g'.pend → ts ∈ g.pend ∨ ts = (c.mem.append ⟨l, new, tid⟩).2) ∧
+      Erase (setRes rF tid r') g' (fun _ => True) (PromisedBy c tid t₁ ⟨l, new, tid, Option.none⟩) ∧ g.Le g' ∧
+      (c.mem.append ⟨l, new, tid, Option.none⟩).2 ∈ g'.pend ∧ (∀ ts, ts ∈ g.pend → ts ∈ g'.pend) ∧
+      (∀ ts, ts ∈ g'.pend → ts ∈ g.pend ∨ ts = (c.mem.append ⟨l, new, tid, Option.none⟩).2) ∧
       r' = pl.after l new (c.mem.last + 1) σ.cl σ.r ∧
       (∀ x, mayWrite r' g' x → mayWrite σ.r g x) ∧
       (∀ b, b ≤ c.mem.last → ∀ ρ x, reachB ρ g' x b → reachB ρ g x b) ∧
       (∀ b, b ≤ c.mem.last → (∀ t, c.threads[tid]? = some t → max t.views.vwNew t.views.vCAP ≤ b) →
         ∀ x, reachB r' g' x b → reachB σ.r g x b) ∧
-      D.TX g' (PromisedBy c tid t₁ ⟨l, new, tid⟩) := by
+      D.TX g' (PromisedBy c tid t₁ ⟨l, new, tid, Option.none⟩) := by
   obtain ⟨-, hpure, -⟩ := hok.2 c g tr old new hanc hrd hop
   have hS : StoreOk A tid pl σ (A.rmwKind k).storeKind false l new :=
     ⟨rfl, hok.1, fun _ => hpure hrl, fun h => absurd (hrl.symm.trans h) Bool.false_ne_true⟩
   obtain ⟨r', ss, E', hle, hpend, hkeep, hnew, hr', hacq, hK2, hK1⟩ :=
     prepayGenericG (A := A) tid pl σ _ l new c g rF t₁ hv hS hanc ht E hwb
-  have hsz := Config.withThread_size c tid { t₁ with prom := t₁.prom ++ [(c.mem.append ⟨l, new, tid⟩).2] }
-    (c.mem.append ⟨l, new, tid⟩).1
-  have hC : D.CountInv (PromisedBy c tid t₁ ⟨l, new, tid⟩) :=
-    hX.2.append (w := ⟨l, new, tid⟩) rfl hf hsz (fun _ => lt_size_of_get? ht)
+  have hsz := Config.withThread_size c tid { t₁ with prom := t₁.prom ++ [(c.mem.append ⟨l, new, tid, Option.none⟩).2] }
+    (c.mem.append ⟨l, new, tid, Option.none⟩).1
+  have hC : D.CountInv (PromisedBy c tid t₁ ⟨l, new, tid, Option.none⟩) :=
+    hX.2.append (w := ⟨l, new, tid, Option.none⟩) rfl hf hsz (fun _ => lt_size_of_get? ht)
   exact ⟨r', _, E', hle, hpend, hkeep, hnew, hr', hacq, hK2, hK1,
     ⟨Dispenser.TicketInv.grow E hX.1 (Memory.Prefix.append _ _) hC.monoX rfl rfl rfl
       (fun s hs => List.mem_append_left _ hs), hC⟩⟩
@@ -262,6 +262,11 @@ theorem InvGTDR.prepay (H : LinkHypsTDR A tid pl D Q) {cl : Prop} {c₀ c : Conf
       (∀ b, b ≤ c.mem.last → ∀ ρ x, reachB ρ g' x b → reachB ρ g x b) ∧
       (∀ b, b ≤ c.mem.last → (∀ t, c.threads[tid]? = some t → max t.views.vwNew t.views.vCAP ≤ b) →
         ∀ x, reachB r' g' x b → reachB r g x b) := by
+  have hwd : w.dev = none := Thread.RelFulfilsLive.dev_none (m := { w with tid }) hrel (Memory.get?_append_last _ _)
+  obtain ⟨wl, wv, wt, wd⟩ := w
+  simp only at hwd
+  subst hwd
+  let w : Msg := ⟨wl, wv, wt, none⟩
   obtain ⟨σ, t₀, hC₀, hQ₀, hown₀⟩ := h
   have hv := envExt_views he hC₀.rel.ht ht
   obtain ⟨hst, hC⟩ := hC₀.transport he hg ht hnp E
@@ -366,10 +371,11 @@ theorem InvGTDR.prepay (H : LinkHypsTDR A tid pl D Q) {cl : Prop} {c₀ c : Conf
         atomic_of_append (w := { w with tid }) (by rw [hts_eq] at htr; omega_t) (hlD ▸ hat)
       have hlt := (hX.2.old_lt hrdv hn fun ts w' _ hw' hl' => hown' ts w' hw' hl').1
       obtain ⟨-, hf⟩ := hX.2.xFresh_of_atomic hrdv hat' hown' hn (hTO.2 _ _ hlt hop)
-      have hf' : D.XFresh c.mem ⟨w.loc, w.val, tid⟩ := by rw [hlD]; exact hf
+      have hf' : D.XFresh c.mem ⟨w.loc, w.val, tid, Option.none⟩ := by
+        subst hlD; exact hf
       obtain ⟨r', g', E', hgle, hpend, hkeep, hnew, hr', hacq, hK2, hK1, hX'⟩ :=
         prepayGenericRmwTDR (D := D) tid pl s' k w.loc op c g rF t₁ x.1 x.2.1 w.val H.valid hok hN.anchorOk ht E0
-          hrd hop (hlD ▸ hrl0 w.val) (hwb.writeBound A _ _) hX hf'
+          hrd hop (by subst hlD; exact hrl0 _) (hwb.writeBound A _ _) hX hf'
       rw [hN.rv, hcs] at hr'
       rw [hN.rv] at hacq hK1
       exact ⟨r', g', E', hgle, hpend, hkeep, hnew, hr', hacq, hK2, hK1, hX', hab, hN.rv ▸ hok.1⟩
@@ -405,7 +411,7 @@ theorem InvGTDR.prepay (H : LinkHypsTDR A tid pl D Q) {cl : Prop} {c₀ c : Conf
     · have := E.pend_le h'; omega_t
     · rw [h', hts_eq]; exact Nat.le_refl _
   · obtain rfl := huniq ts hts hpd
-    have e : (⟨l', v', tid⟩ : Msg) = { w with tid } := Option.some.inj (hget'.symm.trans hget)
+    have e : (⟨l', v', tid, Option.none⟩ : Msg) = { w with tid } := Option.some.inj (hget'.symm.trans hget)
     simp only [Msg.mk.injEq] at e
     obtain ⟨rfl, rfl, -⟩ := e
     refine ⟨fun tree' hex' => ?_, habove, ?_⟩

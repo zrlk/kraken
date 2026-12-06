@@ -63,7 +63,7 @@ def TokN1 (P : Params) (m : Memory) (V : View) (R : Res) (v : Val) : Prop :=
 
 /-- **The predicate of the queue words for try-once dequeuers.** -/
 def formW (P : Params) : Pred where
-  P v m V R := V ≠ 0 → ∃ x w, m.get? V = some ⟨x, v, w⟩ ∧ (P.IsL x → LinkF P m V R x v) ∧
+  P v m V R := V ≠ 0 → ∃ x w, m.get? V = some ⟨x, v, w, Option.none⟩ ∧ (P.IsL x → LinkF P m V R x v) ∧
     (x = P.head → HeadFW P m V v ∨ TailLoc P m V x) ∧
     (x = P.tail → TailF P m V v ∨ TailLoc P m V x) ∧
     (x = P.head → TailLoc P m V x ∨ P.HW w R) ∧

@@ -129,7 +129,7 @@ theorem predHold_prom {Eg : GEnv} {c : Cfg} {g : G} {j : Nat} {th : TTh} {S0 : A
           · show min (Eg.ini a.label) (Eg.rini a.label) * nWords us1 ≤ a.offset
             rw [Nat.min_eq_left hle0]; exact hgeI
           · exact Nat.lt_of_lt_of_le hltN (Nat.mul_le_mul_right _ hNa)
-        exact hvh (hm.2.2.2.1.2 h mh hn hmh hPU).2
+        exact hvh (hm.2.2.2.1.2.1 h mh hn hmh hPU).2
       -- (G1) the holder is a `HoldW` witness of the plant, hence at most the planted frontier
       have hhf : h ≤ f := by
         obtain ⟨mh, hmh, hlh, -⟩ := hf.1
@@ -175,11 +175,13 @@ theorem predHold_thread {Eg : GEnv} {c c' : Cfg} {g : G} {i : Nat} {th th' : TTh
   have hnF : ¬ FreshIn g s.nalloc s'.nalloc a.label := by
     intro hFr
     obtain ⟨h0, -, hp0⟩ := hfr a.label hFr
-    rcases hpfr a.label with e | ⟨-, -, -, -, -, ⟨c1, hc1, -⟩, -⟩ | ⟨-, -, hs0⟩
+    rcases hpfr a.label with e | ⟨-, -, -, -, -, ⟨c1, hc1, -⟩, -⟩ | ⟨-, -, hs0⟩ | ⟨-, -, -, F5, hF5, -, -, -, hse, -⟩
     · exact hpf' (by rw [e]; exact hp0)
     · rw [cutSto_sub hc1] at h0; cases h0
     · have : (Eg.post g s.nalloc s'.nalloc E').sto a.label = some cl := hcl
       rw [post_sto_fresh hFr, hs0] at this; cases this
+    · -- (Dev) published at creation: `pubd` after the step
+      exact hpd' (Or.inr ⟨hp0, by rw [hF5]; exact Option.some_ne_none _, hse⟩)
   have hcl0 : Eg.sto a.label = some cl := by
     have : (Eg.post g s.nalloc s'.nalloc E').sto a.label = some cl := hcl
     rw [post_sto_old hnF] at this; exact this
@@ -223,9 +225,10 @@ theorem predHold_thread {Eg : GEnv} {c c' : Cfg} {g : G} {i : Nat} {th th' : TTh
     by_cases hk : h ∈ th'.promises
     · refine ⟨h, FirstW_grow hext hf, hk, fun F hF => hhF F ?_⟩
       have hF' : E'.pfr a.label = some F := hF
-      rcases hpfr a.label with e | ⟨e, -⟩ | ⟨hFr, -⟩
+      rcases hpfr a.label with e | ⟨e, -⟩ | ⟨hFr, -⟩ | ⟨hFr, -⟩
       · rw [e] at hF'; exact hF'
       · exact absurd e hpf0
+      · exact absurd hFr hnF
       · exact absurd hFr hnF
     · have hw := hops a cl h hcl0 hown hpd0 hpu0 hf hh hk
       have := hw cl N1 e1 us1 hsE hT1 hu1
@@ -245,9 +248,10 @@ theorem predHold_thread {Eg : GEnv} {c c' : Cfg} {g : G} {i : Nat} {th th' : TTh
       · exact absurd e hnF
       · exact absurd e hnO
     have hpe : E'.pfr a.label = Eg.pfr a.label := by
-      rcases hpfr a.label with e | ⟨-, -, -, -, -, ho, -⟩ | ⟨e, -⟩
+      rcases hpfr a.label with e | ⟨-, -, -, -, -, ho, -⟩ | ⟨e, -⟩ | ⟨e, -⟩
       · exact e
       · exact absurd ho hnO
+      · exact absurd e hnF
       · exact absurd e hnF
     have hpu0 : PredU (Cut Eg q S) a :=
       predU_of hcl0 hown (by rw [← hpe]; exact hpf') (fun N e us hT hu => by rw [← hie]; exact hi1 N e us hT hu)

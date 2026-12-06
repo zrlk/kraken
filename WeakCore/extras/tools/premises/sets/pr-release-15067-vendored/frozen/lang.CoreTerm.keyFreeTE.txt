@@ -1,0 +1,34 @@
+CoreLang.ECounter : Type
+CoreLang.Idx : Type
+CoreLang.KEnv : Type
+CoreLang.KEnv.ask : CoreLang.KEnv → Nat → Bool → (CoreLang.Kind → Bool) → Bool
+CoreLang.Kind : Type
+CoreLang.Kind.copy : CoreLang.Kind → Bool
+CoreLang.Mode : Type
+CoreLang.Pred : Type
+CoreLang.Proto : Type
+CoreLang.Proto2 : Type
+CoreLang.Ty : Type
+CoreTerm.keyFreeTE : CoreLang.KEnv → CoreLang.Ty → Bool
+  eq_def ∀ (ke : CoreLang.KEnv) (x : CoreLang.Ty),
+  CoreTerm.keyFreeTE ke x =
+    match x with
+    | CoreLang.Ty.tok r st => false
+    | CoreLang.Ty.tok2 r P i0 i1 => false
+    | CoreLang.Ty.tokE r P e => false
+    | CoreLang.Ty.share r => false
+    | CoreLang.Ty.word r P => false
+    | CoreLang.Ty.word2 r P => false
+    | a.prod b => CoreTerm.keyFreeTE ke a && CoreTerm.keyFreeTE ke b
+    | a.sum b => CoreTerm.keyFreeTE ke a && CoreTerm.keyFreeTE ke b
+    | CoreLang.Ty.array i t => CoreTerm.keyFreeTE ke t
+    | CoreLang.Ty.ptr μ t => CoreTerm.keyFreeTE ke t
+    | CoreLang.Ty.ptrOpt μ t => CoreTerm.keyFreeTE ke t
+    | CoreLang.Ty.loc μ t => CoreTerm.keyFreeTE ke t
+    | t.refine ψ => CoreTerm.keyFreeTE ke t
+    | t.iex => CoreTerm.keyFreeTE ke t
+    | t.iall => CoreTerm.keyFreeTE ke t
+    | CoreLang.Ty.tex κ t => CoreTerm.keyFreeTE (some κ :: ke) t
+    | t.mu => CoreTerm.keyFreeTE (none :: ke) t
+    | CoreLang.Ty.tvar k => ke.ask k true fun x => x.copy
+    | x => true

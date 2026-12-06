@@ -47,10 +47,10 @@ def W1P : Prog := match Syntax.parseProg w1src with | .ok p => p | .error _ => [
 
 /-- spawn value types / type arguments, deep. -/
 def spawnTys : Expr → List Ty
-  | .let_ _ (.spawn _ _ T ts) e => (T :: ts) ++ spawnTys e
-  | .let_ _ (.spawnI _ _ _ T ts) e => (T :: ts) ++ spawnTys e
+  | .let_ _ (.tcall .spawn _ [] _ T ts) e => (T :: ts) ++ spawnTys e
+  | .let_ _ (.tcall .spawnI _ _ _ T ts) e => (T :: ts) ++ spawnTys e
   | .let_ _ _ e | .split _ _ _ e | .unpack _ _ _ e | .unpackT _ _ _ e | .region _ _ _ _ e | .openPub _ _ _ _ e => spawnTys e
-  | .case _ _ e₁ _ e₂ | .ifnull _ e₁ _ e₂ | .parity _ _ e₁ e₂ | .ifeq _ _ e₁ e₂ => spawnTys e₁ ++ spawnTys e₂
+  | .case _ _ e₁ _ e₂ | .ifnull _ e₁ _ e₂ | .parity _ _ e₁ e₂ | .ifeq _ _ e₁ e₂ | .iflt _ _ _ e₁ e₂ => spawnTys e₁ ++ spawnTys e₂
   | .cas _ _ _ _ _ _ ok fail | .casp _ _ _ _ _ _ _ _ ok fail => spawnTys ok ++ spawnTys fail
   | _ => []
 -- census: 51 programs, none spawns a second-class type, so the rule changes no row; the acceptance set is pinned

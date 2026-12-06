@@ -20,6 +20,8 @@ import Spike.Lib.X64WakeH1Rt
 import Spike.Lib.X64WakeH1A
 import Spike.Lib.X64WakeMainGlue
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.WakePh.Hun
 
 open Kraken Kraken.Promising Kraken.Promising.X64
@@ -88,8 +90,8 @@ theorem h1GA_of (asm : Scc.Sem.X64.Asm) (E : Scc.Sem.Entry) (cT : Loc) (Dt : Sta
     (hland : AllocLand (Spike.Lib.X64.WakeOD.arW hp i).heap (Spike.Lib.X64.WakeOD.arW hp i).cells b n)
     {F0 : MachineData → Prop} {R : Region} {F : MachineData → Prop} {J0 : AS → Ctl → Prop} {t : UInt64}
     (hB : BoxPure (Ly) F0 n R F J0 t) (hF : HunB hp i F)
-    (ti : Spike.Lib.X64.WakeH1GOf.TiG asm hp i E cT Dt Ctx ls0 l b n R F t) :
-    Spike.Lib.X64.WakeH1A.H1GA asm hp i E cT Dt Ctx ls0 l b n R F t :=
+    (ti : Spike.Lib.X64.WakeH1GOf.TiG lbs asm hp i E cT Dt Ctx ls0 l b n R F t) :
+    Spike.Lib.X64.WakeH1A.H1GA lbs asm hp i E cT Dt Ctx ls0 l b n R F t :=
   have hN := hunN_W hp i hF hA13
   have hP := hunP_W hp i hF
   have hH := hunH_W hp i hF hA13

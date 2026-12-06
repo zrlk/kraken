@@ -424,7 +424,7 @@ example : (spawnGrps.flatMap fun g => g.bs.filter fun (_, b) => !b.all (fun d =>
 
 /-- **The words the second thread adds**: the thread counter, and the
 second allocation of `scc_rt_alloc_tcb` from `scc_rt_pinned` + 112 (after
-the first TCB's fourteen words, `Runtime.allocF` at `3331`) up to its header,
+the first TCB's fourteen words, `Runtime.allocF` at `3359`) up to its header,
 its TCB and `maxSpawnArgs` argument words: twenty words. -/
 def spawnWords (pinA : BitVec 64) : List (BitVec 64) :=
   (List.range (1 + Scc.IR.Tcb.size / 8 + Scc.IR.maxSpawnArgs)).map fun i => pinA + BitVec.ofNat 64 (112 + 8 * i)
@@ -443,9 +443,9 @@ def allocFit (ir : Scc.IR.Program) : Bool :=
       | _ => false
     | _ => true
 
-/-- The first TCB (`scc_rt_start`'s, `3331`) is fourteen words, `wake.w`'s
+/-- The first TCB (`scc_rt_start`'s, `3359`) is fourteen words, `wake.w`'s
 spawn sixteen, a spawn of `maxSpawnArgs` words (`13 + 6` fields) twenty. -/
-example : (tcbWords 3331 1, tcbWords 8391939 1, tcbWords (13 * 256 + 6 * 2 ^ 22 + 3) 1,
+example : (tcbWords 3359 1, tcbWords 8391967 1, tcbWords (13 * 256 + 6 * 2 ^ 22 + 31) 1,
     1 + Scc.IR.Tcb.size / 8 + Scc.IR.maxSpawnArgs) = (14, 16, 20, 20) := by decide
 
 /-- **A13's data part**: `scc_rt_nthreads` a decided data symbol; its word

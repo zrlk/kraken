@@ -151,12 +151,9 @@ theorem TypedAt.ifnull_iff {p : Prog} {σs : List Ty} {t : Expr} {env : TermRun.
   rcases h.ifnull_def ht he with hn | ⟨l, g, hl⟩
   · rw [hn] at hv; exact ⟨fun _ => hv, fun _ => hn⟩
   · rw [hl] at hv
-    obtain ⟨-, x, hx, rfl⟩ := hv
-    simp only [wordAddr, Option.map_eq_some_iff] at hx
-    obtain ⟨b, hb, rfl⟩ := hx
-    have := hpos _ _ hb
+    have h0 := RefRep.ne_zero (fun x v hx (h : v = x) => by omega) hpos hv
     rw [hl]
-    exact ⟨fun h => (by cases h), fun h => (by omega)⟩
+    exact ⟨fun h => (by cases h), fun h => absurd h h0⟩
 
 /-- **Placed bases are positive** under the memory relation and a
 well-formed layout (`Layout.WF.pos`): the side condition of `ifnull_iff`. -/
@@ -202,7 +199,7 @@ arguments is `TypedAt` at its control (the guard of the per-construct rows),
 for a `CoreProj` source started at `main` and a program passing
 `SrcChecks`. -/
 theorem transfer_typedAt (h : Sim T S Λ B asm) {p : Prog} {r : Ty} (hp : SrcChecks p r) {arch : WeakMem.Arch}
-    {cap : Nat} (hP : CoreProj S p Promises.Knobs.all arch cap (SrcSem.mainInit cap))
+    {cap : Nat} (hP : CoreProj S p Promises.Knobs.all arch cap (SrcSem.mainInit (SrcSem.labelBase p)))
     {t0 t : T.M.Cfg} {tr : List Ev} (h0 : T.load asm Λ = some t0) (hr : T.M.Run (T.marks asm Λ) t0 tr t) :
     ∃ s, h.R t s ∧ (∀ (i : Nat) (th : TermRun.TTh), (S.core s).ths[i]? = some th → th.σs = [] → TypedAt p [] th.term th.env) ∧
       ∃ w : Witness T.M, Components T.M Λ w t (S.core s) := by
@@ -219,7 +216,7 @@ example : ValRep (fun _ => none) (addW (cst (.num 3)) (cst (.num 4))).val 7 :=
 
 -- An `undef` operand: any target word represents the result.
 example (v : Nat) : ValRep (fun _ => none) (addW (cst .undef) (cst (.num 4))).val v := by
-  simp [addW, cst, Promises.TVal.mk0, ValRep]
+  simp [addW, cst, Promises.TVal.mk0, ValRep, ValRepT]
 
 -- The saturating `-` floors at `0` on both sides.
 example : ValRep (fun _ => none) (subW (cst (.num 3)) (cst (.num 4))).val 0 :=

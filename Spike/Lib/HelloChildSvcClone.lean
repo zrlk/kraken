@@ -12,6 +12,8 @@ premise on `x9`).
 -/
 import Spike.Lib.HelloChildWords
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloPreA
 
 open CoreLang CoreTerm
@@ -29,12 +31,12 @@ at the `spawn` with the slice words `[lb, 2, 13]` (`SpawnSrcH`), the buffer
 word `cst (loc lb)` (`hpw`) placed at the buffer address `w'.w0 + w'.w1`'s
 low half `= w'.w0` (`hl`), the count word `13` (`hwn`), `print`'s count
 fitting (`hfit` from `x9 + 13 < 2^64`, `hlen`). -/
-theorem hsvc_clone (h : ClonePreH pfx Λ r0 r1 X lbl t s) {th : Thread isaLSE2} (hth : t.1.threads = #[th])
+theorem hsvc_clone (h : ClonePreH lbs pfx Λ r0 r1 X lbl t s) {th : Thread isaLSE2} (hth : t.1.threads = #[th])
     (hfit : th.st.st.1.regs.X9.toBitVec.toNat + 13 < 2 ^ 64) :
     let w' : Words := ⟨th.st.st.1.regs.X9.toBitVec, th.st.st.1.regs.X10.toBitVec, th.st.st.1.regs.X11.toBitVec,
       th.st.st.1.regs.X12.toBitVec, th.st.st.1.regs.X13.toBitVec, th.st.st.1.regs.X14.toBitVec⟩
     ∃ lb : WeakMem.AllocLabel, (∃ th0 hd l, s.ths = #[th0] ∧
-        SpawnSrcH l [TermRun.cst (.loc ⟨lb, 0⟩ 0), TermRun.cst (.num 2), TermRun.cst (.num 13)]
+        SpawnSrcH lbs l [TermRun.cst (.loc ⟨lb, 0⟩ 0), TermRun.cst (.num 2), TermRun.cst (.num 13)]
           ⟨th0.term, th0.env, hd⟩) ∧
       w'.w0 + BitVec.setWidth 64 (w'.w1.take 32) = w'.w0 ∧
       (TermRun.cst (.loc ⟨lb, 0⟩ 0)).val = .loc ⟨lb, 0⟩ 0 ∧

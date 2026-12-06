@@ -17,6 +17,8 @@ certifying run append-free. While the process runs, `Post` (unpacked as
 import Spike.Lib.HelloM0Post
 import Spike.Lib.WakeConv0
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloConv0
 
 open Kraken Kraken.Promising Kraken.Promising.AArch64 Scc.Sem Scc.Sem.A64 Scc.Sem.Kernel
@@ -30,7 +32,7 @@ variable {Q : WakeRel} {D : WSideH Q.ι} {M : MSide Q.ι} {r0 r1 : Q.ι → Rang
 
 /-- **main's certification is append-free at `Post`** while the process
 runs. -/
-theorem hconv_mainH (hpt1 : Q.PT1 = HelloEmitPh.PT1hE D) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 M)
+theorem hconv_mainH (hpt1 : Q.PT1 = HelloEmitPh.PT1hE lbs D) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 lbs M)
     (hKR : Q.KR = KRHE D r0 r1) {t : Cfg} {s : TermRun.Cfg} (hP : Q.Post Λ t s) (hx : t.2.exited = none)
     {th : Thread isaLSE2} (ht : t.1.threads[0]? = some th)
     (hc : CertOkC Arch.armv8 (certSem abi Arch.armv8 μ t.2 0) 0 th t.1.mem) :
@@ -48,7 +50,7 @@ theorem hconv_mainH (hpt1 : Q.PT1 = HelloEmitPh.PT1hE D) (hC0 : WCompat0 Q M μ 
 
 /-- **`hconv`** from main's half (`hconv_mainH`) and the worker's (`hconv1`,
 a named hypothesis): `Post` has no third thread. -/
-theorem hconv_ofH (hpt1 : Q.PT1 = HelloEmitPh.PT1hE D) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 M)
+theorem hconv_ofH (hpt1 : Q.PT1 = HelloEmitPh.PT1hE lbs D) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 lbs M)
     (hKR : Q.KR = KRHE D r0 r1)
     (hconv1 : ∀ t s, Q.Post Λ t s → t.2.exited = none → ∀ th, t.1.threads[1]? = some th → t.2.runs 1 = true →
       th.prom ≠ [] → CertOkC Arch.armv8 (certSem abi Arch.armv8 μ t.2 1) 1 th t.1.mem →

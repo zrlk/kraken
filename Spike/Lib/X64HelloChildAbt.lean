@@ -19,6 +19,8 @@ import Spike.Lib.X64HelloAssemblyI
 import Spike.Lib.X64HelloAbExit
 import Spike.Lib.X64HelloWorkerSegP
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloAssemblyI
 
 open Kraken.Promising Kraken.Promising.X64 Scc.Sem Scc.Sem.X64
@@ -31,10 +33,10 @@ variable {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.X64.Out} {Λ0 : 
 
 /-- **`ChildPrem.habt` at the placed layout**: the exit call of
 `scc_rt_abort_write` is `msWH`'s `writeErr` abort site. -/
-theorem habt_I (G0 : ιH hp i → Loc → Val → Prop) (w : ιH hp i) :
+theorem habt_I (G0 : ιH lbs hp i → Loc → Val → Prop) (w : ιH lbs hp i) :
     ∀ (_ : TermRun.Frame) (s : isa.State), s.exe = (LH hp i).exe →
       s.st.2 = (_root_.Executable.labels (LH hp i).exe).label Spike.Lib.X64.Abort.write.exit →
-      (Spike.Lib.X64HelloMsW.msWH (LH hp i) (GH hp i G0) (SRH hp i) w).abortAt s := by
+      (Spike.Lib.X64HelloMsW.msWH (LH hp i) (GH lbs hp i G0) (SRH lbs hp i) w).abortAt s := by
   intro _ s _ hpc
   have h := X64HelloCompatI.site_ofH hp i (X64HelloAbExit.hello_exitLabel Λ0)
   rw [PlaceWX.abortLbl_of_placeWX hp] at h
@@ -42,9 +44,9 @@ theorem habt_I (G0 : ιH hp i → Loc → Val → Prop) (w : ιH hp i) :
     by show s.st.2.toBitVec.toNat = _; rw [hpc]; rfl⟩
 
 /-- `habt_I` is the instance's `ChildPrem.habt` field verbatim. -/
-example (G0 : ιH hp i → Loc → Val → Prop) (w : ιH hp i) {F w' tp sp0 w0 w1 w2 w3 w4 n m}
-    (h : Spike.Lib.X64.Flow.Worker.Hello.SegR.ChildPrem (LH hp i).exe (endH hp i) (LH hp i).pfx (SRH hp i w).lbl
-      (fun _ => Spike.Lib.X64HelloMsW.msWH (LH hp i) (GH hp i G0) (SRH hp i) w) F w' tp sp0 w0 w1 w2 w3 w4 n m) :
+example (G0 : ιH lbs hp i → Loc → Val → Prop) (w : ιH lbs hp i) {F w' tp sp0 w0 w1 w2 w3 w4 n m}
+    (h : Spike.Lib.X64.Flow.Worker.Hello.SegR.ChildPrem (LH hp i).exe (endH hp i) (LH hp i).pfx (SRH lbs hp i w).lbl
+      (fun _ => Spike.Lib.X64HelloMsW.msWH (LH hp i) (GH lbs hp i G0) (SRH lbs hp i) w) F w' tp sp0 w0 w1 w2 w3 w4 n m) :
     { h with habt := habt_I hp i G0 w } = h := rfl
 
 end Inst

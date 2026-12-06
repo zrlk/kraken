@@ -12,7 +12,7 @@ This is `X64WakeStartH0X`'s inline `hq0` with `G`, `own`, the labels and the fra
 `MainWcP.hq`/`hq0` premise at its levels).
 
 - `rt_hdr_loOf`: a header above the counter floor is the runtime's at any labels.
-- `okb_arW`: the box call at a `C0Box` control (`h = 256`, one element, two units).
+- `okb_arW`: the box call at a `C0Box` control (`h = 263`, one element, two units).
 
 ## Differences from the AArch64 version
 
@@ -59,11 +59,11 @@ theorem rt_hdr_loOf {o' : Nat} (hlo : (MS).lo o') (hc : o' < (MS).cells) : (MS).
   omega
 
 /-- **The box call at a `C0Box` control** (module doc): `⟨c0, "o", z, int, e, int, [w], 1, 256, 0, 0⟩` meets
-`Call.OKB` at the memory side, its header `256`, one element of two units. -/
+`Call.OKB` at the memory side, its header `263`, one element of two units. -/
 theorem okb_arW (hc : Spike.Lib.X64.Rt.CtrZ o)
     (hG : ∀ a v, (Ly).Λ.heap.contains a ∨ (Ly).Λ.data.contains a → G (Scc.Sem.wordLoc a) v)
     (hrtC : (MS).rt (BitVec.ofNat 64 (MS).ctr).toNat) {c0 : Spike.Lib.Ctl} (hbx : C0Box c0) :
-    ∃ q : Call, q.OKB (MS) (Ly).lab ∧ q.c0 = c0 ∧ q.h = 256#64 ∧ q.k = 1#64 ∧ q.u (MS) = 2#64 := by
+    ∃ q : Call, q.OKB (MS) (Ly).lab ∧ q.c0 = c0 ∧ q.h = 263#64 ∧ q.k = 1#64 ∧ q.u (MS) = 2#64 := by
   have hsz : 16 * Scc.Cert.PlaceOK.allocCells ≤ (Ly).Λ.heap.size :=
     Spike.Lib.X64.Rt.ArenaW.PlaceWX.heapSize_of_placeWX (Spike.Lib.PlaceWX.link i hpw)
   have hb : (Ly).Λ.heap.lo + (Ly).Λ.heap.size ≤ 2 ^ 32 :=
@@ -88,7 +88,7 @@ theorem okb_arW (hc : Spike.Lib.X64.Rt.CtrZ o)
     simpa [Scc.Sem.wordLoc] using hG a.toNat v hm
   obtain ⟨e, he⟩ := hbx.term
   obtain ⟨w, hw, -⟩ := hbx.ev
-  refine ⟨⟨c0, "o", .var "z", .int, e, .int, [w], 1, 256#64, 0#64, 0#64⟩,
+  refine ⟨⟨c0, "o", .var "z", .int, e, .int, [w], 1, 263#64, 0#64, 0#64⟩,
     ⟨⟨.inr ⟨trivial, .var "z", [w], ⟨_, he⟩, hw, rfl⟩, hbx.hold, by show (1 : Nat) < 2 ^ 64; decide,
       Spike.Lib.X64.Rt.ArenaW.arOf_ctrLab (Spike.Lib.PlaceWX.link i hpw) .linux,
       Spike.Lib.X64.Rt.ArenaW.arOf_heapLab (Spike.Lib.PlaceWX.link i hpw) .linux,
@@ -97,10 +97,10 @@ theorem okb_arW (hc : Spike.Lib.X64.Rt.CtrZ o)
       fun _ _ _ => hG' _ (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega)
         (.inr (by rw [hct, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact ⟨hc1, by omega⟩)) _,
       fun o' hlo ho => ?_⟩, trivial, ⟨_, he⟩, hw, rfl⟩, rfl, rfl, rfl, rfl⟩
-  have hd : Call.hdrAt (MS) ⟨c0, "o", .var "z", .int, e, .int, [w], 1, 256#64, 0#64, 0#64⟩ o' =
+  have hd : Call.hdrAt (MS) ⟨c0, "o", .var "z", .int, e, .int, [w], 1, 263#64, 0#64, 0#64⟩ o' =
       (MS).heap + 16 * o' := by simp [Call.hdrAt, Spike.Lib.X64.Alloc.mOf]
   rw [hu2, hcl] at ho
-  have hT : (BitVec.ofNat 64 (Call.hdrAt (MS) ⟨c0, "o", .var "z", .int, e, .int, [w], 1, 256#64, 0#64, 0#64⟩ o')).toNat
+  have hT : (BitVec.ofNat 64 (Call.hdrAt (MS) ⟨c0, "o", .var "z", .int, e, .int, [w], 1, 263#64, 0#64, 0#64⟩ o')).toNat
       = (Ly).Λ.heap.lo + 16 * o' := by rw [hd, hh, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   refine ⟨hd ▸ rt_hdr_loOf hpw i hlo (by rw [hcl]; omega), Spike.Lib.X64.HelloPh.StartH0.mp_heapH hpw i fun k hk => ?_,
     hG' _ (by omega) (.inl ?_) _⟩

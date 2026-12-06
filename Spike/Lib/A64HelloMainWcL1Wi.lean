@@ -18,6 +18,8 @@ import Spike.Lib.A64HelloMainWcL1Wp
 import Spike.Lib.A64HelloLand3
 import Spike.Lib.A64HelloJr1L
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.MainWcL1Wi
 
 variable {asm : String}
@@ -67,7 +69,7 @@ set_option hygiene false in
 local notation "RS" => Spike.Lib.A64.Rt.rS0 (Ly)
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
 
 set_option hygiene false in
 local notation "AX" => (Ly).lab Spike.Lib.A64.Flow.Ret0.StackTake.siteL
@@ -96,22 +98,22 @@ set_option hygiene false in
 /-- The level's memory side at no frame, under main's thread pointer. -/
 local notation "MS" => tpXa (Spike.Lib.A64ConsumerA.msOfA (Ly).Λ (MU) rd
   (Spike.Lib.HelloGOf2H.gWH hpw IH (Spike.Lib.WakeHG.cTW hpw IH)) (fun s _ => Spike.Lib.A64.HelloPh.ownGH (Ly) (NT) s)
-  (AR) I (Spike.Lib.A64ConsumerA.upd (LB) l b) (Spike.Lib.A64ConsumerA.updN (ls0T ls) l n) []) (TV)
+  (AR) I (Spike.Lib.A64ConsumerA.upd (LB) l b) (Spike.Lib.A64ConsumerA.updN (ls0T lbs ls) l n) []) (TV)
 
 set_option hygiene false in
 /-- `wc_main`'s entry invariant at `Level1I`'s `Jr` (`wc_rodata`'s return on the slice at `l`, as `Land.GcM1H`). -/
-local notation "J0" => wcJ0 (mWC (Ly).lab σC (JrT (JrRL (Spike.Lib.A64ConsumerA.upd (LB) l b) c0S.env l) (TV)
+local notation "J0" => wcJ0 (mWC (Ly).lab σC (JrT (JrRL (Spike.Lib.A64ConsumerA.upd (LB) l b) (c0S lbs).env l) (TV)
   (swR (TOP) (-helloLsw) 0))).J σ1
 
 set_option hygiene false in
 /-- `wc_main`'s caller's invariant at the box's `new` (`Land.Jr1LH`). -/
-local notation "J1" => wcJ0 (mWC (Ly).lab σC (Spike.Lib.A64.HelloPh.Land.Jr1LH hpw i0 l b)).J σ1
+local notation "J1" => wcJ0 (mWC (Ly).lab σC (Spike.Lib.A64.HelloPh.Land.Jr1LH lbs hpw i0 l b)).J σ1
 
 set_option hygiene false in
 /-- The level at the root's context, no frame. -/
 local notation "WL" => fun s c => Spike.Lib.A64.HelloWf.W1H (Ly) (NT) (AR) helloSrc DtW
-  (Spike.Lib.A64.HelloPh.ClH (Ly)) (Spike.Lib.A64.HelloPh.Land.CtxR1H (asm := asm) hpw i0 E rd ls) (LB) (ls0T ls)
-  (Spike.Lib.HelloRdCf.frH c0S.env) (X0WH (Ly) (AX)) l b n s c []
+  (Spike.Lib.A64.HelloPh.ClH (Ly)) (Spike.Lib.A64.HelloPh.Land.CtxR1H lbs (asm := asm) hpw i0 E rd ls) (LB) (ls0T lbs ls)
+  (Spike.Lib.HelloRdCf.frH (c0S lbs).env) (X0WH (Ly) (AX)) l b n s c []
 
 set_option hygiene false in
 /-- The placement at the level's labels, no frame. -/
@@ -136,7 +138,7 @@ theorem hWp_L1 (hp : o.prog = SccCode.helloProg) (hlo0 : Λ0.code.lo = lo) (hc :
     (hpl : WcPreWH (PL) (fun _ _ => False) (Ly).exe (Ly).endPc (RW) (FW) (MS) (J0) (J1)) :
     WcPreWH (Spike.Lib.A64.Flow.NoMsrW (tpG (TV) (WL)) (Spike.Lib.A64.PhRec.K (Ly) (RS)))
       (Spike.Lib.A64.PhRec.K (Ly) (RS)) (Ly).exe (Ly).endPc (RW) (FW) (MS) (J0) (J1) :=
-  Spike.Lib.A64.HelloPh.MainWcL1Wp.hWp_L1G hpw i0 (lsW := ls0T ls) hp hlo0 hc hA13 (hJr_RL _ _ _) hpl
+  Spike.Lib.A64.HelloPh.MainWcL1Wp.hWp_L1G hpw i0 (lsW := ls0T lbs ls) hp hlo0 hc hA13 (hJr_RL _ _ _) hpl
     (Spike.Lib.A64.HelloPh.Land.hctx_main1H (asm := asm) hpw i0 E rd ls hc l b n rfl σC hslot m1 σ1)
 
 /-- **`hWs` at `CtxR1H`** (module doc): `hWs_L1G`, the box store's obligation by `Land.hwr_stH` at `GsH1` (the
@@ -153,18 +155,18 @@ theorem hWs_L1 (hp : o.prog = SccCode.helloProg) (hlo0 : Λ0.code.lo = lo) (hc :
   have hendS : (Ly).endPc = endOf (Ly).exe SccCode.helloProg (Ly).pfx := by
     show endOf (Ly).exe (Ly).prog (Ly).pfx = _; rw [hprog]
   have : Kraken.Executable.ValidLayout (Ly).exe := (Ly).valid
-  refine Spike.Lib.A64.HelloPh.MainWcL1Wp.hWs_L1G hpw i0 (μ := MU) (lsW := ls0T ls) hp hlo0 hA13 hpl ?_
+  refine Spike.Lib.A64.HelloPh.MainWcL1Wp.hWs_L1G hpw i0 (μ := MU) (lsW := ls0T lbs ls) hp hlo0 hA13 hpl ?_
   refine Spike.Lib.A64.HelloPh.Land.hwr_stH hpS hendS
-    (ref := Spike.Lib.A64.HelloPh.Land.ref1H (asm := asm) hpw i0 E rd ls l b n []) rfl
-    (Gs := Spike.Lib.A64.HelloPh.Land.GsH1 (asm := asm) hpw i0 E rd ls l b n) ⟨TOP, σC, m1, σ1, hslot, rfl⟩
-    (Spike.Lib.A64.HelloPh.MainWcL1Q.hbox_L1 (Spike.Lib.A64.HelloPh.MainWcL1Wp.hJ_L1 hpw i0)) ?_
+    (ref := Spike.Lib.A64.HelloPh.Land.ref1H lbs (asm := asm) hpw i0 E rd ls l b n []) rfl
+    (Gs := Spike.Lib.A64.HelloPh.Land.GsH1 lbs (asm := asm) hpw i0 E rd ls l b n) ⟨TOP, σC, m1, σ1, hslot, rfl⟩
+    (Spike.Lib.A64.HelloPh.MainWcL1Q.hbox_L1 (Spike.Lib.A64.HelloPh.MainWcL1Wp.hJ_L1 (lbs := lbs) hpw i0)) ?_
     (Spike.Lib.A64.HelloPh.Land.hctx_st1H (asm := asm) hpw i0 E rd ls l b n)
     (Spike.Lib.A64.HelloPh.HrdArena.hlt_U hpw i0 hc) (Spike.Lib.A64.HelloPh.HrdArena.h64_U hpw i0 hc)
   intro q hj o' hlo' hle
   have h := Spike.Lib.A64.HelloPh.MainWcL1Q.hcell0_L1 hpw IH (μ := MU) (rd := rd)
     (own := fun s _ => Spike.Lib.A64.HelloPh.ownGH (Ly) (NT) s) (I := I)
-    (lbl := Spike.Lib.A64ConsumerA.upd (LB) l b) (lsize := Spike.Lib.A64ConsumerA.updN (ls0T ls) l n)
-    (fs := []) (Spike.Lib.A64.HelloPh.MainWcL1Wp.hJ_L1 hpw i0) ⟨q.1, Spike.Lib.A64.Flow.WakeWc.okb_of_tpXa q.2⟩
+    (lbl := Spike.Lib.A64ConsumerA.upd (LB) l b) (lsize := Spike.Lib.A64ConsumerA.updN (ls0T lbs ls) l n)
+    (fs := []) (Spike.Lib.A64.HelloPh.MainWcL1Wp.hJ_L1 (lbs := lbs) hpw i0) ⟨q.1, Spike.Lib.A64.Flow.WakeWc.okb_of_tpXa q.2⟩
     hj o' hlo' hle
   exact ⟨h.1, fun m hm => h.2 m hm.1⟩
 
@@ -174,11 +176,11 @@ example (hp : o.prog = SccCode.helloProg) (hlo0 : Λ0.code.lo = lo) (hc : Spike.
     (hA13 : Scc.Cert.Spawn.A64.a13data (Ly).Λ o.prog o.secs = true)
     (hslot : σC.slot (-80) = Spike.Lib.A64.Flow.Ret0.pinA (Ly).lab + 0#64 + 8#64)
     (hpl : WcPreWH (PL) (fun _ _ => False) (Ly).exe (Ly).endPc (RW) (FW) (MS)
-      (wcJ0 (mWC (Ly).lab σC (JrT (JrRL (Spike.Lib.A64ConsumerA.upd (LB) l b) c0S.env l) (TV)
+      (wcJ0 (mWC (Ly).lab σC (JrT (JrRL (Spike.Lib.A64ConsumerA.upd (LB) l b) (c0S lbs).env l) (TV)
         (swR (TOP) (-helloLsw) 0))).J σ1) (J1)) :
     WcPreWH (Spike.Lib.A64.Flow.NoMsrW (tpG (TV) (WL)) (Spike.Lib.A64.PhRec.K (Ly) (RS)))
       (Spike.Lib.A64.PhRec.K (Ly) (RS)) (Ly).exe (Ly).endPc (RW) (FW) (MS)
-      (wcJ0 (mWC (Ly).lab σC (JrT (JrRL (Spike.Lib.A64ConsumerA.upd (LB) l b) c0S.env l) (TV)
+      (wcJ0 (mWC (Ly).lab σC (JrT (JrRL (Spike.Lib.A64ConsumerA.upd (LB) l b) (c0S lbs).env l) (TV)
         (swR (TOP) (-helloLsw) 0))).J σ1) (J1) :=
   hWp_L1 hpw i0 E rd ls hp hlo0 hc hA13 hslot hpl
 

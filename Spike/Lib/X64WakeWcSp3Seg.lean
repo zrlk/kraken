@@ -6,7 +6,7 @@ second `scc_rt_alloc_tcb` call (`allocTcbG_segWA` at `tcb2Q g c0`):
 
     .Lwc_main.x1:
       movq %rax, -24(%rbp)              -- the reserve's id `1` (tcb2Call_keep)
-      movq $8391939, %rdi               -- %rdi = hdr2
+      movq $8391967, %rdi               -- %rdi = hdr2
       movq $1, %rsi
       call scc_rt_alloc_tcb             -- the callee, `.x20` pushed at -72
     .Lwc_main.x2:                      -- `aN .n20` at `t = pinA + 136`

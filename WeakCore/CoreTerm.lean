@@ -700,10 +700,28 @@ list, plus the swap and the compare (`TermRun.FetchOp.kind` maps one to the
 other). -/
 inductive FetchOp
   | add | or | and | xor
+  | addW (w : Wd)  -- the wrapping add on an unsigned `w`-bit cell: `(n + k) mod 2^w`
   deriving Repr, DecidableEq
 
 def FetchOp.name : FetchOp → String
   | .add => "add" | .or => "or" | .and => "and" | .xor => "xor"
+  | .addW w => "addw" ++ w.name
+
+/-- May fetch-op `o` act on an `Int` cell?  Not the wrapping add. -/
+def FetchOp.intOK : FetchOp → Bool
+  | .addW _ => false
+  | _ => true
+
+/-- May fetch-op `o` act on an unsigned `w`-bit cell?  Only the
+single-copy-atomic widths (32, 64); `add` is unbounded and refused (the
+wrapping add `addW` must name the cell's width); `or`/`and`/`xor` keep a
+value `< 2^w` below `2^w`. -/
+def FetchOp.fixOK (o : FetchOp) (w : Wd) : Bool :=
+  (w == .w32 || w == .w64) &&
+    match o with
+    | .addW w' => w' == w
+    | .add => false
+    | _ => true
 
 /-- (E1) The trusted extern steps: a closed set; every other extern is a model body.
 The device-stream arms. -/
@@ -714,7 +732,41 @@ inductive ExtName
   | mmioW (w : Wd) (acc : RegAcc) (mo : Mo)            -- register write: an event
   | regAt (n : Nat) (w : Wd) (acc : RegAcc) (stride : Nat) (taken : List Nat) (k : Nat)   -- static split: (reg k, rest)
   | devRecv (w : Wd) | devWrite (w : Wd) | devChoice (w : Wd) | devIrq | devOut (w : Wd)   -- device decls only
+  | devWriteE (w : Wd)                                 -- device write to a read-with-effect register
+  | busWord                                            -- a bus handle's address word (CPU side)
+  -- (Dev) device-indexed accesses: the device handle travels with the register (args `[dv, r]`); `d` is the
+  -- index term of both handles' types (read in the caller's index context, erased at run time, as `.pack`'s witness).
+  -- The device handle is copyable, so it is not returned: the results are the register's (numeric, as `mmioR`/`mmioW`).
+  | mmioRD (d : Idx) (w : Wd) (acc : RegAcc) (mo : Mo)
+  | mmioWD (d : Idx) (w : Wd) (acc : RegAcc) (mo : Mo)
+  | regAtD (d : Idx) (n : Nat) (w : Wd) (acc : RegAcc) (stride : Nat) (taken : List Nat) (k : Nat)   -- static split of an indexed block
+  -- (arrays) map and unmap: CPU-side externs; no memory, no event. `devMap d τ k` is given the device
+  -- handle and what creation returned (the whole buffer `Buf .dev τ k k` when `k = some k`, the pointer when `none`)
+  -- and returns a plain 64-bit word (0 = failure); `devUnmap d` is given the handle and that word and returns nothing.
+  | devMap (d : Idx) (τ : Ty) (k : Option Idx)
+  | devUnmap (d : Idx)
+  -- (WIN) window ops: typed against `d`, not `devIndexed`
+  | winSplit (d o r : Idx) (al : Nat) (wr : Bool) (mw : Wd)                 -- static split at index offset `o`, tail `r`
+  | winReg (d : Idx) (n al : Nat) (wr : Bool) (mw : Wd) (w : Wd) (acc : RegAcc)   -- carve a register at offset 0
+  | winSplitD (d a : Idx) (al : Nat) (wr : Bool) (mw : Wd) (k : Nat)        -- total run-time split, ∃b
+  | winReadAtD (d a : Idx) (al : Nat) (wr : Bool) (mw : Wd) (w : Wd) (racc : RegAcc) (mo : Mo)   -- checked read at a run-time offset
+  -- (WIN share) one-way sharing: no inverse, no carve from an SWin, no write through an SWin
+  | winShare (d a : Idx) (al : Nat) (wr : Bool) (mw : Wd)                   -- WinD×Int[a] → SWin×Int[a]
+  | winReadS (d a : Idx) (al : Nat) (wr : Bool) (mw : Wd) (w : Wd) (racc : RegAcc) (mo : Mo)   -- winReadAtD on an SWin (kept: copyable)
+  | regShare (d : Idx) (w : Wd) (acc : RegAcc)                               -- Reg → SReg
+  | mmioRS (d : Idx) (w : Wd) (acc : RegAcc) (mo : Mo)                       -- mmioR on an SReg
+  | mmioWS (d : Idx) (w : Wd) (acc : RegAcc) (mo : Mo)                       -- mmioW on an SReg
   deriving DecidableEq, Repr
+/-- Trailing zero bits of `n`, with fuel. -/
+def tzN : Nat → Nat → Nat
+  | 0, _ => 0
+  | f + 1, n => if n != 0 && n % 2 == 0 then 1 + tzN f (n / 2) else 0
+/-- A split tail's alignment: `min al (tz n)` at a literal offset `n`, `al` at offset 0, else 0. -/
+def splitAl (al : Nat) (o : Idx) : Nat :=
+  match o.closed with
+  | some 0 => al
+  | some n => min al (tzN 64 n)
+  | none => 0
 def ExtName.sig : ExtName → Ty × Ty
   | .emit => (.fix false .w8, .unit)
   | .current => (.unit, .tid)
@@ -724,28 +776,75 @@ def ExtName.sig : ExtName → Ty × Ty
   | .mmioR w acc _ => (.opq (.reg w acc), .prod (.opq (.reg w acc)) (.fix false w))
   | .mmioW w acc _ => (.prod (.opq (.reg w acc)) (.fix false w), .opq (.reg w acc))
   | .regAt n w acc st tk k => (.opq (.blk n w acc st tk), .prod (.opq (.reg w acc)) (.opq (.blk n w acc st (k :: tk))))
-  | .devRecv w => (.opq (.reg w .wo), .fix false w)
+  | .mmioRD d w acc _ => (.prod (.opq (.dev d)) (.opq (.regD d w acc)), .prod (.opq (.regD d w acc)) (.fix false w))
+  | .mmioWD d w acc _ => (.prod (.opq (.dev d)) (.prod (.opq (.regD d w acc)) (.fix false w)), .opq (.regD d w acc))
+  | .regAtD d n w acc st tk k => (.opq (.blkD d n w acc st tk),
+      .prod (.opq (.regD d w acc)) (.opq (.blkD d n w acc st (k :: tk))))
+  | .devRecv w => (.opq (.reg w .wo), .prod (.opq (.reg w .wo)) (.prod (.fix false .w64) (.fix false w)))
   | .devWrite w => (.prod (.opq (.reg w .ro)) (.fix false w), .unit)
+  | .devWriteE w => (.prod (.opq (.reg w .re)) (.fix false w), .unit)
+  | .busWord => (.opq .bus, .prod (.opq .bus) (.fix false .w64))
   | .devChoice w => (.unit, .fix false w)
   | .devIrq => (.opq .irq, .unit)
   | .devOut w => (.fix false w, .unit)
-/-- Admissible names (the `.ext` typing arm requires `n.ok`): access and ordering agree; a split index is fresh and in range; the stride is a multiple of the register width in bytes (so every split handle is aligned when the base is, user). -/
+  | .devMap d τ k => (.prod (.opq (.dev d)) (match k with
+        | some k => .refine (.loc .dev (.array k τ)) (.ini k)
+        | none => .ptr .dev τ), .fix false .w64)
+  | .devUnmap d => (.prod (.opq (.dev d)) (.fix false .w64), .unit)
+  | .winSplit d o r al wr mw => (.prod (.opq (.winD d (.add o r) al wr mw)) (.intS o),
+      .prod (.opq (.winD d o al wr mw)) (.opq (.winD d r (splitAl al o) wr mw)))
+  | .winReg d n al wr mw w acc => (.opq (.winD d (.lit n) al wr mw), .opq (.regD d w acc))
+  | .winSplitD d a al wr mw k => (.prod (.prod (.opq (.winD d a al wr mw)) (.intS a)) (.fix false .w64),
+      .iex (.iex (.prod (.prod (.opq (.winD ((d.shift 0).shift 0) (.var 1) al wr mw)) (.intS (.var 1)))
+        (.prod (.opq (.winD ((d.shift 0).shift 0) (.var 0) (min al k) wr mw)) (.intS (.var 0))))))
+  | .winReadAtD d a al wr mw w _ _ => (.prod (.prod (.opq (.winD d a al wr mw)) (.intS a)) (.fix false .w64),
+      .prod (.prod (.opq (.winD d a al wr mw)) (.intS a)) (.prod .int (.fix false w)))
+  | .winShare d a al wr mw => (.prod (.opq (.winD d a al wr mw)) (.intS a), .prod (.opq (.swin d a al wr mw)) (.intS a))
+  | .winReadS d a al wr mw w _ _ => (.prod (.prod (.opq (.swin d a al wr mw)) (.intS a)) (.fix false .w64),
+      .prod .int (.fix false w))
+  | .regShare d w acc => (.opq (.regD d w acc), .opq (.sreg d w acc))
+  | .mmioRS d w acc _ => (.opq (.sreg d w acc), .prod (.opq (.sreg d w acc)) (.fix false w))
+  | .mmioWS d w acc _ => (.prod (.opq (.sreg d w acc)) (.fix false w), .opq (.sreg d w acc))
+/-- Admissible names (the `.ext` typing arm requires `n.ok`): access and ordering agree; a split index is fresh and in range; the stride is a multiple of the register width in bytes (so every split handle is aligned when the base is). -/
 def ExtName.ok : ExtName → Bool
   | .mmioR _ acc mo => acc.canRead && mo != .rel
   | .mmioW _ acc mo => acc.canWrite && mo != .acq
   | .regAt n w _ st tk k => k < n && !tk.contains k && Wd.bits w / 8 ≤ st && st % (Wd.bits w / 8) = 0   -- in range, fresh, width fits and divides the stride
+  | .mmioRD _ _ acc mo => acc.canRead && mo != .rel
+  | .mmioWD _ _ acc mo => acc.canWrite && mo != .acq
+  | .regAtD _ n w _ st tk k => k < n && !tk.contains k && Wd.bits w / 8 ≤ st && st % (Wd.bits w / 8) = 0
+  | .devMap _ τ _ => τ.devMemCellOK
+  | .winReg _ n al wr mw w acc => 1 ≤ n && (Wd.bits w / 8 ≤ n && (Wd.bits w ≤ Wd.bits mw && (Wd.bits w / 8 ≤ 2 ^ al && (wr || !acc.canWrite))))
+  | .winReadAtD _ _ al _ mw w racc mo => racc.canRead && mo != .rel && (Wd.bits w ≤ Wd.bits mw && Wd.bits w / 8 ≤ 2 ^ al)
+  | .winReadS _ _ al _ mw w racc mo => racc.canRead && mo != .rel && (Wd.bits w ≤ Wd.bits mw && Wd.bits w / 8 ≤ 2 ^ al)
+  | .mmioRS _ _ acc mo => acc.canRead && mo != .rel
+  | .mmioWS _ _ acc mo => acc.canWrite && mo != .acq
   | _ => true
-/-- Device-only externs: callable from a `device` decl only (`checkDecl`). -/
+/-- Device-only externs. The lowering refuses them outside a `device` decl, in the code it compiles; the checker refuses
+them only in restricted decls (`restrictedOK`). -/
 def ExtName.deviceOnly : ExtName → Bool
-  | .devRecv _ | .devWrite _ | .devChoice _ | .devIrq | .devOut _ => true
+  | .devRecv _ | .devWrite _ | .devWriteE _ | .devChoice _ | .devIrq | .devOut _ => true
   | _ => false
 /-- (rev 2o, E5 correction) Externs a READ-ONLY restricted body may use: see T6. -/
 def ExtName.pure : ExtName → Bool
   | .mmioR _ .ro _ => true
   | .regAt .. => true
+  | .mmioRD _ _ .ro _ => true
+  | .regAtD .. => true
+  | .winReadAtD _ _ _ _ _ _ .ro _ => true
+  | .winReadS _ _ _ _ _ _ .ro _ => true
+  | .mmioRS _ _ .ro _ => true
+  | _ => false
+/-- (Dev) The device-indexed ACCESSES (their argument starts with the device handle: `mmioD_own_device`). -/
+def ExtName.devIndexed : ExtName → Bool
+  | .mmioRD .. | .mmioWD .. => true
+  | _ => false
+/-- (arrays S10) Map and unmap: refused in restricted functions (`restrictedCoreOK`), as a handler does not map. -/
+def ExtName.isMapping : ExtName → Bool
+  | .devMap .. | .devUnmap _ => true
   | _ => false
 
-def _root_.CoreLang.RegAcc.name : RegAcc → String | .ro => "ro" | .wo => "wo" | .rw => "rw"
+def _root_.CoreLang.RegAcc.name : RegAcc → String | .ro => "ro" | .wo => "wo" | .rw => "rw" | .re => "re"
 def _root_.CoreLang.Mo.name : Mo → String | .plain => "plain" | .rel => "rel" | .acq => "acq"
 
 /-- The surface spelling of an extern (the parser's arm, `Syntax.lean`). -/
@@ -757,6 +856,48 @@ def ExtName.name : ExtName → String
   | .regAt n w acc st tk k => s!"regAt[{n}, {w.bits}, {acc.name}, {st}, {tk}, {k}]"
   | .devRecv w => s!"devRecv[{w.bits}]" | .devWrite w => s!"devWrite[{w.bits}]"
   | .devChoice w => s!"devChoice[{w.bits}]" | .devIrq => "devIrq" | .devOut w => s!"devOut[{w.bits}]"
+  | .devWriteE w => s!"devWriteE[{w.bits}]" | .busWord => "busWord"
+  | .mmioRD d w acc mo => s!"mmioReadD[{repr d}, {w.bits}, {acc.name}, {mo.name}]"
+  | .mmioWD d w acc mo => s!"mmioWriteD[{repr d}, {w.bits}, {acc.name}, {mo.name}]"
+  | .regAtD d n w acc st tk k => s!"regAtD[{repr d}, {n}, {w.bits}, {acc.name}, {st}, {tk}, {k}]"
+  | .devMap d τ k => s!"devMap[{repr d}, {repr τ}" ++ (match k with | some k => s!", {repr k}]" | none => "]")
+  | .devUnmap d => s!"devUnmap[{repr d}]"
+  | .winSplit d o r _ _ _ => s!"winSplit[{repr d}, {repr o}, {repr r}]"
+  | .winReg d n _ _ _ w acc => s!"winReg[{repr d}, {n}, {w.bits}, {acc.name}]"
+  | .winSplitD d a _ _ _ k => s!"winSplitD[{repr d}, {repr a}, {k}]"
+  | .winReadAtD d a _ _ _ w racc mo => s!"winReadAtD[{repr d}, {repr a}, {w.bits}, {racc.name}, {mo.name}]"
+  | .winShare d a _ _ _ => s!"winShare[{repr d}, {repr a}]"
+  | .winReadS d a _ _ _ w racc mo => s!"winReadS[{repr d}, {repr a}, {w.bits}, {racc.name}, {mo.name}]"
+  | .regShare d w acc => s!"regShare[{repr d}, {w.bits}, {acc.name}]"
+  | .mmioRS d w acc mo => s!"mmioReadS[{repr d}, {w.bits}, {acc.name}, {mo.name}]"
+  | .mmioWS d w acc mo => s!"mmioWriteS[{repr d}, {w.bits}, {acc.name}, {mo.name}]"
+
+/-- An index term as the parser writes it (`Syntax.showIdx`); `names` are the index variables, innermost first.
+A variable without a name prints as `?k`. -/
+def _root_.CoreLang.Idx.showIn (names : List String) : Nat → Idx → String
+  | _, .lit n => toString n
+  | _, .var k => (names[k]?).getD s!"?{k}"
+  | p, .add i j => (if p > 0 then "(" else "") ++ i.showIn names 0 ++ " + " ++ j.showIn names 1 ++ (if p > 0 then ")" else "")
+  | p, .sub i j => (if p > 0 then "(" else "") ++ i.showIn names 0 ++ " - " ++ j.showIn names 1 ++ (if p > 0 then ")" else "")
+  | p, .smul n i => (if p > 1 then "(" else "") ++ toString n ++ "*" ++ i.showIn names 2 ++ (if p > 1 then ")" else "")
+
+/-- The extern as the checker's messages name it: the device-indexed externs in their written form
+(`mmioReadD[d, 32, rw, acq]`, `regAtD[1 of Blk[d, 16, 32, rw, stride 8; 0 3]]`), the others as `ExtName.name`. -/
+def ExtName.nameIn (names : List String) : ExtName → String
+  | .mmioRD d w acc mo => s!"mmioReadD[{d.showIn names 0}, {w.bits}, {acc.name}, {mo.name}]"
+  | .mmioWD d w acc mo => s!"mmioWriteD[{d.showIn names 0}, {w.bits}, {acc.name}, {mo.name}]"
+  | .regAtD d n w acc st tk k =>
+      s!"regAtD[{k} of Blk[{d.showIn names 0}, {n}, {w.bits}, {acc.name}, stride {st}" ++
+        (if tk.isEmpty then "" else "; " ++ " ".intercalate (tk.map toString)) ++ "]]"
+  | n => n.name
+
+/-- The closed set of trusted routines (`Op.tcall`). -/
+inductive Trusted | spawn | spawnI deriving DecidableEq, Repr
+
+/-- Routines whose contract ends with a context effect. The call-site hand-off keys on it (`Expr.callsS`). -/
+def Trusted.effectful : Trusted → Bool
+  | .spawn => false
+  | .spawnI => true
 
 inductive Op
   | atom (a : At)
@@ -818,16 +959,21 @@ inductive Op
   | mkTicket (r : String) (N P : Proto) (v : At) (tok : At)  -- a ticket lock: dispenser `Word[r, N]` and owner `Word[r, P]`, both at `v`
   | claim (a : At) (tok : At)               -- acquisition by observation: ticket `tok`, owner `a` seen at ticket − 1
   | fetch (o : FetchOp) (acq rel : Bool) (a v : At)  -- atomic `old ⊕ v` into a cell or protocol word; the old value
-  | spawn (f : String) (a : At) (T : Ty) (ts : List Ty := [])  -- start thread `f` on a copy of `a` at the checked type `T`: `ThreadId` (the child's index); several args: a pair
-  /-- Start thread `f` at the parent's indices `is` on a copy of `a : T`.  Affine values move to
+  /-- A call of the trusted routine `t` (`Trusted.check`, `TrustedStep`).  `spawn`: start thread `f`
+  on a copy of `a` at the checked type `T` (`is = []`): `ThreadId` (the child's index); several args: a pair.
+  `spawnI`: start thread `f` at the parent's indices `is` on a copy of `a : T`.  Affine values move to
   the child; the second-class capabilities in `T` end in the parent (`Cx.handOffR`): the tokens and
   shares they were lent from are erased from `lent` and never made live again.  To keep a region
   releasable, move its token to the child rather than lending a capability: a capability handed off
   under a linear lend leaves its region held for ever, as a dropped token does (see `linear`
   and `noDrop`: a liveness matter, not a safety one). -/
-  | spawnI (f : String) (is : List String) (a : At) (T : Ty) (ts : List Ty := [])
+  | tcall (t : Trusted) (f : String) (is : List String) (a : At) (T : Ty) (ts : List Ty := [])
   | ext (n : ExtName) (a : At)              -- (E1) a trusted extern on `a : n.sig.1`, result `n.sig.2`: a configuration step (`TermExtStep.Ext`)
   | isTy (a : At) (τ : Ty)                 -- `Ptr? pub τ`: `a`'s slot reference if its object was allocated at `τ`
+  /-- (Dev) Create device memory for device handle `hd`: a fresh cell of type `τ` (fixed-width integers and records of
+  them, `Ty.devMemCellOK`), zero-filled and published at creation, as `Ptr? dev τ` (`null` when creation fails).
+  `len` (an array length) is refused by the checker until device arrays. -/
+  | devNew (hd : At) (len : Option At) (τ : Ty)
   deriving Repr
 
 inductive Expr
@@ -841,6 +987,9 @@ inductive Expr
   | ifnull (a : At) (isNull : Expr) (x : String) (nonNull : Expr)  -- `Ptr?`'s case analysis
   | parity (a : At) (k : String) (even odd : Expr)
   | ifeq (a b : At) (yes no : Expr)
+  /-- (iflt) Index comparison: `x` is `a`'s value at a fresh index in both branches; `lt` runs when
+  `a < b`, and there the bound `b` (= `v` or `v + 1`, `v` a hidden size) is recorded. -/
+  | iflt (a b : At) (x : String) (lt ge : Expr)
   | cas (acq rel : Bool) (w e v : At) (t : String) (ok fail : Expr)
   | casp (acq rel : Bool) (w e0 e1 v0 v1 : At) (t : String) (ok fail : Expr)  -- `cas` on a pair
   | ret (a : At)
@@ -1008,6 +1157,7 @@ def instT (us : List Idx) (d : Nat) : Ty → Ty
   | .tokE r P e   => .tokE (instI us d r) P (instI us d e)
   | .share r      => .share (instI us d r)
   | .cap c r      => .cap c (instI us d r)
+  | .opq o        => .opq (o.mapI (instI us d))
   | .mu t         => .mu (instT us d t)
   | .tex κ t      => .tex κ (instT us d t)
   | .iall t       => .iall (instT us (d + 1) t)
@@ -1294,6 +1444,32 @@ def nzCx (cx : Cx) (u : Nat) : Cx :=
 def zeroVar (ni nj : Lin) : Option Nat :=
   if nj == .ofConst 0 then ni.zeroVar? else if ni == .ofConst 0 then nj.zeroVar? else none
 
+/-- `iflt`'s bound, as `(v, k)`: `b = v` gives `k = 1` (record `v := x + d + 1`), `b = v + 1`
+gives `k = 0` (record `v := x + d`, `rem`'s fact).  Other shapes: `none`. -/
+def ltBound? (l : Lin) : Option (Nat × Nat) :=
+  match l.asVar?, l.succVar? with
+  | some v, _ => some (v, 1)
+  | none, some v => some (v, 0)
+  | none, none => none
+
+/-- `iflt`'s `lt` context: fresh `d` then `x`'s index `w`, with `v := w + d + k`. -/
+def ltCx (cx : Cx) (x : String) (v k : Nat) : Cx :=
+  let c := (cx.push (x ++ "_d")).push x
+  { c with facts := (v + 2, .add (.add (.var 0) (.var 1)) (.lit k)) :: c.facts }
+
+/-- `iflt`'s `ge` context: a fresh index `e` (named `x»e`, a name no source can write), then `x`'s index `w`,
+with `w := j + e` (`nj` = the bound's normal form). Taken iff `a ≥ b` at run time, so `e := a - b` holds. -/
+def geCx (cx : Cx) (x : String) (nj : Lin) : Cx :=
+  let c := (cx.push (x ++ "»e")).push x
+  { c with facts := (0, .add ((nj.toIdx.shift 0).shift 0) (.var 1)) :: c.facts }
+
+/-- The `ge` branch's context before binding `x`: `geCx` when the bound has a normal form (always, under `iflt`'s
+`some (v, k)` arm), else a bare push. -/
+def geCx? (cx : Cx) (x : String) (j : Idx) : Cx :=
+  match cx.norm j with
+  | some nj => geCx cx x nj
+  | none => cx.push x
+
 /-- The context for `ifeq`'s false branch, given the operands' normal forms. -/
 def noCx (cx : Cx) (ni nj : Lin) : Cx :=
   if nj == .ofConst 0 then
@@ -1308,6 +1484,7 @@ def meqD (cx : Cx) (d : Nat) : Mode → Mode → Bool
   | .own, .own => true
   | .pub, .pub => true
   | .rgn r, .rgn s => ieqD cx d r s
+  | .dev, .dev => true
   | _, _ => false
 
 /-- Two `ini` refinements with equal bounds (other predicates: syntactically). -/
@@ -1342,6 +1519,8 @@ def tyEq (cx : Cx) : Nat → Ty → Ty → Bool
   | d, .iall t, .iall u => tyEq cx (d + 1) t u
   | d, .iex t, .iex u => tyEq cx (d + 1) t u
   | d, .refine t ψ, .refine u χ => (ψ == χ || iniEq cx d ψ χ) && tyEq cx d t u
+  | d, .opq (.winD i l al wr mw), .opq (.winD i2 l2 al2 wr2 mw2) =>
+      ieqD cx d i i2 && ieqD cx d l l2 && al == al2 && wr == wr2 && mw == mw2
   | _, a, b => a == b
 
 /-- Subsumption: `Int(i) ≤ Int`, refinements may be forgotten.  (An `own`
@@ -1359,7 +1538,7 @@ def sub (cx : Cx) (σ τ : Ty) : Bool :=
   | .prod a b, .prod a' b' => sub cx a a' && sub cx b b'
   | .sum a b, .sum a' b' => sub cx a a' && sub cx b b'
   | .cap c r, .cap c' s => c.le c' && ieqD cx 0 r s
-  -- (M1, T1) a restricted function is a plain function, and fits a larger budget slot
+  -- a restricted function is a plain function, and fits a larger budget slot
   | .code a b (.restricted _ _ _), .code a' b' .plain => tyEq cx 0 a a' && tyEq cx 0 b b'
   | .code a b (.restricted f s ro), .code a' b' (.restricted f' s' ro') =>
       f ≤ f' && s ≤ s' && (!ro' || ro) && tyEq cx 0 a a' && tyEq cx 0 b b'
@@ -1601,7 +1780,8 @@ def admitsIn (cx : Cx) (κ : Kind) (σ : Ty) : Bool :=
   | _ => κ.atom.holds (σ.width.bind Idx.closed)
 
 def tgtOK : Ty → Bool
-  | .unit | .void | .int | .tid | .opq _ => true
+  | .unit | .void | .int | .tid => true
+  | .opq o => o.idx.isNone               -- (Dev) an index-carrying handle is not a closed target type
   | .fix _ _ | .lanes _ _ => true
   | .intS _ | .array _ _ | .share _ | .cap _ _ | .word _ _ | .tok _ _ => false
   | .word2 _ _ | .tok2 _ _ _ _ | .epair _ _ | .tokE _ _ _ | .refine _ _ => false
@@ -1675,6 +1855,31 @@ def varOf : At → M String
   | .var y => pure y
   | _ => throw "expected a variable"
 
+/-- The type a fetch-op `o` reads and writes on a plain cell of type
+`u`: `Int` (any op but the wrapping add), or an unsigned 32/64-bit cell
+(`FetchOp.fixOK`); `none` if `o` may not act on `u`. -/
+def fetchCellTy (o : FetchOp) : Ty → Option Ty
+  | .int => if o.intOK then some .int else none
+  | .fix false w => if o.fixOK w then some (.fix false w) else none
+  | _ => none
+
+/-- The refusal of fetch-op `o` on a plain cell of type `u` it may not
+act on (`fetchCellTy o u = none`): what is allowed instead, naming only surface ops. -/
+def fetchCellMsg (o : FetchOp) (u : Ty) : String :=
+  match u, o with
+  | .fix false w, _ =>
+      if w == .w32 || w == .w64 then s!"fetch on an unsigned {w.bits}-bit cell takes one of `addw{w.name}`, `or`, `and`, `xor`"
+      else s!"fetch on an unsigned {w.bits}-bit cell is refused: only Int cells, unsigned 32- and 64-bit cells and protocol words are allowed"
+  | .fix true _, _ => "fetch on a signed fixed-width cell is refused: only Int cells, unsigned 32- and 64-bit cells and protocol words are allowed"
+  | .int, .addW w => s!"fetch `addw{w.name}` needs an unsigned {w.bits}-bit cell; on an Int cell use one of `add`, `or`, `and`, `xor`"
+  | _, _ => "fetch needs an Int cell, an unsigned 32- or 64-bit cell, or a protocol word"
+
+/-- The operand-type refusal of `fetch`: the old message on an `Int`
+cell (unchanged), a new one on an unsigned 32/64-bit cell. -/
+def fetchOperandMsg : Ty → String
+  | .int => "fetch: the operand is not an Int"
+  | _ => "fetch: the operand does not have the cell's type"
+
 /-- The cell type a plain `cas` works on: a `pub` cell, or a region cell under a
 capability that writes. -/
 def casCellTy (cx : Cx) (tw : Ty) : M Ty :=
@@ -1710,6 +1915,7 @@ def xchgCell (cx : Cx) (t : Ty) : M (Ty × Ty) :=
       else if (cx.hasTok r && cx.sealedR r) || cx.hasBor r then pure (u, adapt r u)
       else throw "xchg on a region cell needs its sealed token or a bor capability"
   | some (.pub, _) => throw "xchg on published memory: racing exchanges would duplicate the old value"
+  | some (.dev, _) => throw "xchg on device memory: racing exchanges would duplicate the old value"
   | none => throw "xchg needs a reference"
 
 /-- A tail call `tail f is a ts` (the rule of `check`'s `.tail`; also the callee check of `spawn`). -/
@@ -1738,10 +1944,10 @@ def Expr.callsS : Expr → List String × Bool × Bool
   | .let_ _ op e =>
       let r := e.callsS
       ((match op with | .call f _ _ _ => [f] | _ => []) ++ r.1,
-       (match op with | .spawnI .. => true | _ => false) || r.2.1,
+       (match op with | .tcall t .. => t.effectful | _ => false) || r.2.1,
        (match op with | .callc .. => true | _ => false) || r.2.2)
   | .split _ _ _ e | .unpack _ _ _ e | .unpackT _ _ _ e | .region _ _ _ _ e | .openPub _ _ _ _ e => e.callsS
-  | .case _ _ e₁ _ e₂ | .ifnull _ e₁ _ e₂ | .parity _ _ e₁ e₂ | .ifeq _ _ e₁ e₂
+  | .case _ _ e₁ _ e₂ | .ifnull _ e₁ _ e₂ | .parity _ _ e₁ e₂ | .ifeq _ _ e₁ e₂ | .iflt _ _ _ e₁ e₂
   | .cas _ _ _ _ _ _ e₁ e₂ | .casp _ _ _ _ _ _ _ _ e₁ e₂ =>
       let r₁ := e₁.callsS; let r₂ := e₂.callsS; (r₁.1 ++ r₂.1, r₁.2.1 || r₂.2.1, r₁.2.2 || r₂.2.2)
   | .ret _ => ([], false, false)
@@ -1785,6 +1991,49 @@ theorem maySpawnI_of_noSpawnI (p : Prog) (h : ∀ d ∈ p, d.body.callsS.2.1 = f
 theorem codeMaySpawnI_of_noSpawnI (p : Prog) (h : ∀ d ∈ p, d.body.callsS.2.1 = false) :
     codeMaySpawnI p = false := by
   simp [codeMaySpawnI, maySpawnI_of_noSpawnI p h]
+
+/-- The contract check of a trusted routine: the former `checkOp` arms of `spawn` and `spawnI`, verbatim,
+plus `is = []` for `spawn`. -/
+def Trusted.check (p : Prog) (cx : Cx) (x f : String) (is : List String) (a : At) (T : Ty) (ts : List Ty) :
+    Trusted → M Cx
+  | .spawn => do
+      if !is.isEmpty then throw "spawn: a spawn takes no index arguments"
+      -- A trusted runtime spawn: a new thread runs `tail f [] a' ts` on a copy `a'` of
+      -- `a`, at the checked type `T` (the child's entry type; the step uses `T`, not the runtime
+      -- type).  v1 transfers nothing: copyable, index- and type-closed, region-free, key-free in
+      -- wrappers (A1's `KidOK`); the callee is checked as the child's whole body.
+      let (t, cx) ← cx.use a
+      if !sub cx t T then throw "spawn: the argument does not have the stated type"
+      if affine cx.ke t || affine cx.ke T then throw "spawn: the argument must be copyable (v1 passes no ownership)"
+      if !T.wf cx.ke.length 0 || !ts.all (·.wf cx.ke.length 0) then
+        throw "spawn: the argument type and type arguments must be index-closed"
+      if !TermClose.tb 0 T || !ts.all (TermClose.tb 0) then
+        throw "spawn: the argument type and type arguments must be closed"
+      if !TermScope.drf T || !ts.all TermScope.drf then throw "spawn: the argument type and type arguments must contain no reference into a region (Ptr, Ptr? or Loc) and no ∀; spawnI can hand a region to the child"
+      if !TermScope.wrapOK T || !ts.all TermScope.argOK then
+        throw "spawn: a key-carrying wrapper or type argument may not cross to the child"
+      let d ← p.find f
+      let (_, rt) ← instantiate { vars := [("a", T, true)], ret := .unit } d [] ts
+      tailCheck p { vars := [("a", T, true)], ret := rt } f [] (.var "a") ts
+      -- the child's frame invariant (`TvOK`) at its entry context: a closed, guarded, `∀`-free return type
+      if !(TermClose.tb 0 rt && TermTv.mg rt && TermTv.noIallV rt) then
+        throw "spawn: the callee's return type must be closed, guarded and without a value-position ∀"
+      cx.bind x .tid
+  | .spawnI => do
+      -- see `Op.spawnI`: a capability handed off under a linear lend leaves its region held for ever
+      let d ← p.find f
+      let (at_, _) ← instantiate cx d is ts
+      let (t, cx) ← cx.use a
+      if !sub cx t T || !sub cx T at_ then throw "spawnI: the argument does not have the callee's type"
+      if !Ty.noOwnIn cx.ke T then throw "spawnI: an own reference cannot cross to the child (as at spawn)"
+      if !ts.all (·.wf cx.ke.length 0) || !ts.all (TermClose.tb 0) then throw "spawnI: the type arguments must be closed"
+      if !TermScope.wrapOK T || !ts.all TermScope.argOK then
+        throw "spawnI: a key-carrying wrapper or type argument may not cross to the child"
+      let rk := substTs ts.reverse 0 0 d.retTy
+      tailCheck p { inames := d.idx.reverse, vars := [("a", substTs ts.reverse 0 0 d.argTy, true)], ret := rk } f d.idx (.var "a") ts
+      if !(TermClose.tb 0 rk && TermTv.mg rk && TermTv.noIallV rk) then
+        throw "spawnI: the callee's return type must be closed, guarded and without a value-position ∀"
+      (cx.handOffR T).bind x .tid
 
 /-- The rule for one operation: the context after `let x = op`. -/
 def checkOp (p : Prog) (cx : Cx) (x : String) : Op → M Cx
@@ -1905,6 +2154,18 @@ def checkOp (p : Prog) (cx : Cx) (x : String) : Op → M Cx
       let t := Ty.ptrOpt μ τ
       if !t.wf cx.ke.length cx.inames.length then throw "null: the target is not well formed"
       cx.bind x t
+  | .devNew hd len τ => do
+      let t ← cx.peek hd
+      match len, t with
+      | none, .opq (.dev _) =>
+          if τ.devMemCellOK then cx.bind x (.ptrOpt .dev τ)
+          else throw "devNew: device memory holds only 8/16/32/64-bit integer cells and records of them"
+      | some l, .opq (.dev _) =>
+          if τ.devMemCellOK then do
+            let j ← intIdx cx l
+            cx.bind x (.ptrOpt .dev (.array j τ))
+          else throw "devNew: device memory holds only 8/16/32/64-bit integer cells and records of them"
+      | _, _ => throw "devNew needs a device handle"
   | .fold a τ => do
       if !τ.wf cx.ke.length cx.inames.length then throw "fold: the target is not well formed"
       let (t, cx) ← cx.use a
@@ -1963,6 +2224,10 @@ def checkOp (p : Prog) (cx : Cx) (x : String) : Op → M Cx
             if cx.vars.any (·.1 == x) || cx.torn.any (·.x == x) then
               throw s!"{x} is already bound (no shadowing)"
             pure { cx with torn := ⟨x, u', w, s, .opn⟩ :: cx.torn }
+      | some (.dev, u) =>
+          if affine cx.ke u then throw "load would duplicate an affine value"
+          else if Ty.sensitiveIn cx.ke u && !acq then throw "load: a view-sensitive type needs acq (§3.8)"
+          else cx.bind x u
   | .store rel a v tok => do
       let t ← cx.peek a
       match wordOf t with
@@ -2021,6 +2286,10 @@ def checkOp (p : Prog) (cx : Cx) (x : String) : Op → M Cx
                 else if sub cx tv u || sub cx tv (adapt r u) then cx.bind x .unit
                 else throw "store: the value does not have the cell's type"
               else throw "store into a region without its token"
+          | .dev =>
+              if !sub cx tv u then throw "store: the value does not have the cell's type"
+              else if Ty.sensitiveIn cx.ke u && !rel then throw "store: a view-sensitive type needs rel (§3.8)"
+              else cx.bind x .unit
   | .fence f => do
       let cx := if f != .st then
           { cx with torn := cx.torn.map fun (tn : Torn) => { tn with φ := phaseFence tn.φ }
@@ -2152,10 +2421,13 @@ def checkOp (p : Prog) (cx : Cx) (x : String) : Op → M Cx
           -- A plain `Int` cell, `pub` or under a writing capability, as `cas`:
           -- the cell's type is invariant and nothing is duplicated.
           let u ← casCellTy cx tw
-          if u != .int then throw "fetch needs an Int cell or a protocol word"
-          let (tv, cx) ← cx.use v
-          if !sub cx tv .int then throw "fetch: the operand is not an Int"
-          cx.bind x .int
+          -- or an unsigned 32/64-bit cell (`fetchCellTy`).
+          match fetchCellTy o u with
+          | none => throw (fetchCellMsg o u)
+          | some t =>
+              let (tv, cx) ← cx.use v
+              if !sub cx tv t then throw (fetchOperandMsg t)
+              cx.bind x t
       | some (r, P) =>
           if o != .add then throw "a fetch on a protocol word must be add: a protocol's moves are increments"
           let j ← intIdx cx v
@@ -2385,9 +2657,14 @@ def checkOp (p : Prog) (cx : Cx) (x : String) : Op → M Cx
           let c := (cx.push (x ++ "_d")).push x
           { c with facts := (v + 2, .add (.var 0) (.var 1)) :: c.facts }.bind x (.intS (.var 0))
   | .nameI a => do
-      let j ← intIdx cx a
-      let c := cx.push x
-      { c with facts := (0, j.shift 0) :: c.facts }.bind x (.intS (.var 0))
+      -- A known index first: `x` is defined as it.  (nameI) A plain `Int`: a fresh `x` with no
+      -- fact (the value is not known statically; `ifeq`/`iflt` can then refine it).
+      match intOf (← cx.peek a) with
+      | some (some j) =>
+          let c := cx.push x
+          { c with facts := (0, j.shift 0) :: c.facts }.bind x (.intS (.var 0))
+      | some none => (cx.push x).bind x (.intS (.var 0))
+      | none => throw "nameI needs an integer"
   | .xchgAt b i v => do
       -- By value: no locative is made, so the buffer is only looked at.
       let t ← cx.peek b
@@ -2479,48 +2756,12 @@ def checkOp (p : Prog) (cx : Cx) (x : String) : Op → M Cx
         let (tv, cx) ← cx.use v
         if !sub cx tv c then throw "xchgAtF: the value does not have the component type"
         cx.bind x c
-  | .spawn f a T ts => do
-      -- A trusted runtime spawn: a new thread runs `tail f [] a' ts` on a copy `a'` of
-      -- `a`, at the checked type `T` (the child's entry type; the step uses `T`, not the runtime
-      -- type).  v1 transfers nothing: copyable, index- and type-closed, region-free, key-free in
-      -- wrappers (A1's `KidOK`); the callee is checked as the child's whole body.
-      let (t, cx) ← cx.use a
-      if !sub cx t T then throw "spawn: the argument does not have the stated type"
-      if affine cx.ke t || affine cx.ke T then throw "spawn: the argument must be copyable (v1 passes no ownership)"
-      if !T.wf cx.ke.length 0 || !ts.all (·.wf cx.ke.length 0) then
-        throw "spawn: the argument type and type arguments must be index-closed"
-      if !TermClose.tb 0 T || !ts.all (TermClose.tb 0) then
-        throw "spawn: the argument type and type arguments must be closed"
-      if !TermScope.drf T || !ts.all TermScope.drf then throw "spawn: no region type may cross to the child"
-      if !TermScope.wrapOK T || !ts.all TermScope.argOK then
-        throw "spawn: a key-carrying wrapper or type argument may not cross to the child"
-      let d ← p.find f
-      let (_, rt) ← instantiate { vars := [("a", T, true)], ret := .unit } d [] ts
-      tailCheck p { vars := [("a", T, true)], ret := rt } f [] (.var "a") ts
-      -- the child's frame invariant (`TvOK`) at its entry context: a closed, guarded, `∀`-free return type
-      if !(TermClose.tb 0 rt && TermTv.mg rt && TermTv.noIallV rt) then
-        throw "spawn: the callee's return type must be closed, guarded and without a value-position ∀"
-      cx.bind x .tid
-  | .spawnI f is a T ts => do
-      -- see `Op.spawnI`: a capability handed off under a linear lend leaves its region held for ever
-      let d ← p.find f
-      let (at_, _) ← instantiate cx d is ts
-      let (t, cx) ← cx.use a
-      if !sub cx t T || !sub cx T at_ then throw "spawnI: the argument does not have the callee's type"
-      if !Ty.noOwnIn cx.ke T then throw "spawnI: an own reference cannot cross to the child (as at spawn)"
-      if !ts.all (·.wf cx.ke.length 0) || !ts.all (TermClose.tb 0) then throw "spawnI: the type arguments must be closed"
-      if !TermScope.wrapOK T || !ts.all TermScope.argOK then
-        throw "spawnI: a key-carrying wrapper or type argument may not cross to the child"
-      let rk := substTs ts.reverse 0 0 d.retTy
-      tailCheck p { inames := d.idx.reverse, vars := [("a", substTs ts.reverse 0 0 d.argTy, true)], ret := rk } f d.idx (.var "a") ts
-      if !(TermClose.tb 0 rk && TermTv.mg rk && TermTv.noIallV rk) then
-        throw "spawnI: the callee's return type must be closed, guarded and without a value-position ∀"
-      (cx.handOffR T).bind x .tid
+  | .tcall t f is a T ts => t.check p cx x f is a T ts
   | .ext n a => do
       -- (E1) A trusted extern step (`TermExtStep.Ext`): no memory, no fence; `emit`/`exitEv` record an event.
       let (t, cx) ← cx.use a
-      if !n.ok then throw s!"{n.name}: inadmissible extern"
-      if !sub cx t n.sig.1 then throw s!"{n.name}: the argument does not have the extern's type"
+      if !n.ok then throw s!"{n.nameIn cx.inames}: inadmissible extern"
+      if !sub cx t n.sig.1 then throw s!"{n.nameIn cx.inames}: the argument does not have the extern's type"
       cx.bind x n.sig.2
 
 /-- The success context of a `cas` between holding states, given `shareMove`:
@@ -2637,9 +2878,18 @@ def checkBinders (p : Prog) (cx : Cx) : Expr → M (List (String × Ty))
       let (t, cx) ← cx.use a
       match t with
       | .ptrOpt μ u => do
-          let l₁ ← checkBinders p cx e₁
-          let l₂ ← checkBinders p (← cx.bind y (.ptr μ u)) e₂
-          pure (l₁ ++ (y, .ptr μ u) :: l₂)
+          match μ, u with
+          | .dev, .array n τ => do
+              -- (arrays) a device array: the non-null branch holds the whole buffer, `Buf .dev τ n n`
+              let l₁ ← checkBinders p cx e₁
+              let l₂ ← checkBinders p (← cx.bind y (.refine (.loc .dev (.array n τ)) (.ini n))) e₂
+              pure (l₁ ++ (y, .refine (.loc .dev (.array n τ)) (.ini n)) :: l₂)
+          | _, _ => do
+              -- a device pointer may target an array only at its head (the arm above)
+              if μ == .dev && !u.arrFree then throw "ifnull: a device pointer whose target holds an array"
+              let l₁ ← checkBinders p cx e₁
+              let l₂ ← checkBinders p (← cx.bind y (.ptr μ u)) e₂
+              pure (l₁ ++ (y, .ptr μ u) :: l₂)
       | _ => throw "ifnull needs a nullable reference"
   | .parity a k ev od => do
       let i ← intIdx cx a
@@ -2673,6 +2923,20 @@ def checkBinders (p : Prog) (cx : Cx) : Expr → M (List (String × Ty))
           let l₂ ← checkBinders p (noCx cx ni nj) no
           pure (l₁ ++ l₂)
       | _, _ => throw "ifeq: index outside the decidable fragment"
+  | .iflt a b x lt ge => do
+      -- (iflt) `x` is `a`'s value at a fresh index `w` in each branch.  `lt` (a < b) records the bound
+      -- as a definition of `b`'s hidden size `v` (`ltCx`), so `w < b` there (and `w ≤ v` when b = v + 1).
+      let ta ← cx.peek a
+      if (intOf ta).isNone then throw "iflt needs an integer"
+      let j ← intIdx cx b
+      match (cx.norm j).bind ltBound? with
+      | none => throw "iflt: the bound must be v or v + 1 for an undetermined index variable v"
+      | some (v, k) => do
+          let cl ← (ltCx cx x v k).bind x (.intS (.var 0))
+          let l₁ ← checkBinders p cl lt
+          let cg ← (geCx? cx x j).bind x (.intS (.var 0))
+          let l₂ ← checkBinders p cg ge
+          pure ((x, .intS (.var 0)) :: l₁ ++ l₂)
   | .cas acq rel w e v t ok fail => do
       let tw ← cx.peek w
       match wordOf tw with
@@ -2937,8 +3201,14 @@ theorem check_ifnull (p : Prog) (cx : Cx) (a : At) (e₁ : Expr) (y : String) (e
       let (t, cx) ← cx.use a
       match t with
       | .ptrOpt μ u => do
-          check p cx e₁
-          check p (← cx.bind y (.ptr μ u)) e₂
+          match μ, u with
+          | .dev, .array n τ => do
+              check p cx e₁
+              check p (← cx.bind y (.refine (.loc .dev (.array n τ)) (.ini n))) e₂
+          | _, _ => do
+              if μ == .dev && !u.arrFree then throw "ifnull: a device pointer whose target holds an array"
+              check p cx e₁
+              check p (← cx.bind y (.ptr μ u)) e₂
       | _ => throw "ifnull needs a nullable reference"
     ) := by check_arm
 
@@ -2978,6 +3248,19 @@ theorem check_ifeq (p : Prog) (cx : Cx) (a b : At) (yes no : Expr) :
                 | none => throw "ifeq: cannot record the equality"
           check p (noCx cx ni nj) no
       | _, _ => throw "ifeq: index outside the decidable fragment"
+    ) := by check_arm
+
+theorem check_iflt (p : Prog) (cx : Cx) (a b : At) (x : String) (lt ge : Expr) :
+    check p cx (.iflt a b x lt ge) = (
+      do
+      let ta ← cx.peek a
+      if (intOf ta).isNone then throw "iflt needs an integer"
+      let j ← intIdx cx b
+      match (cx.norm j).bind ltBound? with
+      | none => throw "iflt: the bound must be v or v + 1 for an undetermined index variable v"
+      | some (v, k) => do
+          check p (← (ltCx cx x v k).bind x (.intS (.var 0))) lt
+          check p (← (geCx? cx x j).bind x (.intS (.var 0))) ge
     ) := by check_arm
 
 theorem check_cas (p : Prog) (cx : Cx) (acq rel : Bool) (w e v : At) (t : String) (ok fail : Expr) :
@@ -3112,10 +3395,10 @@ def devCellOK : Ty → Bool
 `(p.find? (·.name = f)).map (·.kind = .device)`. Every `Expr` form, nested branches included. -/
 def exprNoDevOnly (isDev : String → Bool) : Expr → Bool
   | .let_ _ (.ext n _) e => !n.deviceOnly && exprNoDevOnly isDev e
-  | .let_ _ (.call f _ _ _) e | .let_ _ (.fnptr f) e | .let_ _ (.spawn f _ _ _) e | .let_ _ (.spawnI f _ _ _ _) e => !isDev f && exprNoDevOnly isDev e
+  | .let_ _ (.call f _ _ _) e | .let_ _ (.fnptr f) e | .let_ _ (.tcall _ f _ _ _ _) e => !isDev f && exprNoDevOnly isDev e
   | .let_ _ _ e | .split _ _ _ e | .unpack _ _ _ e | .unpackT _ _ _ e | .region _ _ _ _ e | .openPub _ _ _ _ e =>
       exprNoDevOnly isDev e
-  | .case _ _ e₁ _ e₂ | .ifnull _ e₁ _ e₂ | .parity _ _ e₁ e₂ | .ifeq _ _ e₁ e₂ =>
+  | .case _ _ e₁ _ e₂ | .ifnull _ e₁ _ e₂ | .parity _ _ e₁ e₂ | .ifeq _ _ e₁ e₂ | .iflt _ _ _ e₁ e₂ =>
       exprNoDevOnly isDev e₁ && exprNoDevOnly isDev e₂
   | .cas _ _ _ _ _ _ ok fail | .casp _ _ _ _ _ _ _ _ ok fail => exprNoDevOnly isDev ok && exprNoDevOnly isDev fail
   | .ret _ => true
@@ -3126,7 +3409,7 @@ def exprNoDevFnptr (isDev : String → Bool) : Expr → Bool
   | .let_ _ (.fnptr f) e => !isDev f && exprNoDevFnptr isDev e
   | .let_ _ _ e | .split _ _ _ e | .unpack _ _ _ e | .unpackT _ _ _ e | .region _ _ _ _ e | .openPub _ _ _ _ e =>
       exprNoDevFnptr isDev e
-  | .case _ _ e₁ _ e₂ | .ifnull _ e₁ _ e₂ | .parity _ _ e₁ e₂ | .ifeq _ _ e₁ e₂ =>
+  | .case _ _ e₁ _ e₂ | .ifnull _ e₁ _ e₂ | .parity _ _ e₁ e₂ | .ifeq _ _ e₁ e₂ | .iflt _ _ _ e₁ e₂ =>
       exprNoDevFnptr isDev e₁ && exprNoDevFnptr isDev e₂
   | .cas _ _ _ _ _ _ ok fail | .casp _ _ _ _ _ _ _ _ ok fail => exprNoDevFnptr isDev ok && exprNoDevFnptr isDev fail
   | .ret _ | .tail .. => true
@@ -3135,7 +3418,7 @@ def exprNoDevFnptr (isDev : String → Bool) : Expr → Bool
 
 /-- Allocation and thread creation: refused in every restricted body. -/
 def opAllocates : Op → Bool
-  | .new _ _ | .newBuf _ _ | .mkWord .. | .mkWord2 .. | .mkEPair .. | .mkTicket .. | .spawn .. | .spawnI .. | .intoRgn .. | .publish _ => true
+  | .new _ _ | .newBuf _ _ | .devNew _ _ _ | .mkWord .. | .mkWord2 .. | .mkEPair .. | .mkTicket .. | .tcall .. | .intoRgn .. | .publish _ => true
   | .isTy _ _ => false
   | _ => false
 /-- Stores and protocol advances: refused in READ-ONLY bodies. -/
@@ -3154,6 +3437,7 @@ def Expr.binders : Expr → List String
   | .ifnull _ e₁ x e₂ => e₁.binders ++ x :: e₂.binders
   | .parity _ k e₁ e₂ => k :: e₁.binders ++ e₂.binders
   | .ifeq _ _ e₁ e₂ => e₁.binders ++ e₂.binders
+  | .iflt _ _ x e₁ e₂ => x :: e₁.binders ++ e₂.binders
   | .cas _ _ _ _ _ t ok fail | .casp _ _ _ _ _ _ _ t ok fail => t :: ok.binders ++ fail.binders
   | .ret _ | .tail .. => []
 /-- No name is bound twice, and none rebinds the argument or an index parameter (`f = argName` and the position-keyed cell
@@ -3208,7 +3492,7 @@ def selfBoundW (d : Decl) (vs : List (String × Pos)) (dec : List (String × Str
       match selfBoundW d vs dec nam tup guard exit with
       | .noTail => selfBoundW d vs dec nam tup (k :: guard) body        -- the exit branch must have NO self tail
       | _ => .bad
-  | .case _ _ e₁ _ e₂ | .ifnull _ e₁ _ e₂ | .parity _ _ e₁ e₂ | .ifeq _ _ e₁ e₂
+  | .case _ _ e₁ _ e₂ | .ifnull _ e₁ _ e₂ | .parity _ _ e₁ e₂ | .ifeq _ _ e₁ e₂ | .iflt _ _ _ e₁ e₂
   | .cas _ _ _ _ _ _ e₁ e₂ | .casp _ _ _ _ _ _ _ _ e₁ e₂ =>
       (selfBoundW d vs dec nam tup guard e₁).merge (selfBoundW d vs dec nam tup guard e₂)
   | .region _ _ _ _ e => selfBoundW d vs dec nam tup guard e      -- recurses like `fuelOf`; refused by `restrictedOK` anyway
@@ -3239,37 +3523,91 @@ def selfBoundW (d : Decl) (vs : List (String × Pos)) (dec : List (String × Str
         | none => .bad
   | .tail f _ _ _ => if f != d.name then .noTail else .bad   -- a self tail with a non-variable argument cannot be judged
 def selfBound (d : Decl) : Expr → Tail := selfBoundW d [(d.arg, [])] [] [] [] []
-/-- The restricted body rule (syntactic). -/
-def restrictedOK (ro : Bool) (self : String) (kindOf : String → Option DeclKind) (argName : String)
-    (argCode : Option CodeKind) : Expr → Bool   -- self tails are judged by `selfBound` at the decl level (each tail locally,
-                                               -- since `bad` absorbs: one unbounded tail anywhere refuses the decl)
-  | .let_ _ op e =>
-      !opAllocates op && (!ro || !opWrites op) &&
+/-- The checker's binder table of a declaration: its argument, then every binder `checkBinders` records from the
+declared context, with the type it was bound at (empty when the checker rejects the body). -/
+def declTbl (p : Prog) (d : Decl) : List (String × Ty) :=
+  match checkBinders p { inames := d.idx.reverse, vars := [(d.arg, d.argTy, true)], ret := d.retTy, ke := d.tparams.reverse.map some } d.body with
+  | .ok l => (d.arg, d.argTy) :: l
+  | .error _ => []
+/-- The declared fuel of a restricted code type; `none` for any other type. -/
+def codeFuel : Ty → Option Nat
+  | .code _ _ (.restricted f _ _) => some f
+  | _ => none
+/-- The binder-table entries for `y`, as declared fuels. -/
+def codeEntries (tbl : List (String × Ty)) (y : String) : List (Option Nat) := (tbl.filter (·.1 == y)).map (codeFuel ·.2)
+/-- A `callc` target the restricted rule admits: a variable with a table entry, every entry a restricted code type. -/
+def codeCallOK (tbl : List (String × Ty)) : At → Bool
+  | .var y => !(codeEntries tbl y).isEmpty && (codeEntries tbl y).all (·.isSome)
+  | _ => false
+/-- The fuel charged at a `callc`: the largest declared fuel among the target's table entries. -/
+def codeCallFuel (tbl : List (String × Ty)) : At → Nat
+  | .var y => ((codeEntries tbl y).map (·.getD 0)).foldl max 0
+  | _ => 0
+/-- The head of a type, seen through refinements, index and type binders and `μ`: a sum or a type variable? -/
+def headSV : Ty → Bool
+  | .sum _ _ | .tvar _ => true
+  | .refine t _ | .iall t | .iex t | .mu t | .tex _ t => headSV t
+  | _ => false
+/-- The arm rule: a binder of this checker type never needs an allocation when its value is built (its head is neither
+a sum nor a type variable, or its tier is not boxed). -/
+def armOK (U : Ty) : Bool := !headSV U || U.tier != .boxed
+/-- Every binder-table entry for `x` passes the arm rule. -/
+def entriesOK (tbl : List (String × Ty)) (x : String) : Bool := tbl.all fun z => z.1 != x || armOK z.2
+/-- The restricted body rules the handler theorems use: no allocation or thread creation, no `park` or thread-id
+query, calls only of restricted functions, a call through a code value only on a variable whose every entry in the
+binder table `tbl` is a restricted code type, and a variable bound by `inl`/`inr`/`case` only at types that pass the
+arm rule (no allocation when the value is built). -/
+def restrictedCoreOK (self : String) (kindOf : String → Option DeclKind) (tbl : List (String × Ty)) : Expr → Bool
+  | .let_ x op e =>
+      !opAllocates op &&
       (match op with
-       | .call f _ _ _ => (match kindOf f with | some (.restricted _ _ r _) => !ro || r | _ => false)
-       | .callc f _ => !ro && f == .var argName && (match argCode with | some (.restricted ..) => true | _ => false)   -- `f : At`
-       | .ext n _ => !n.deviceOnly && n != .park && n != .current && (!ro || n.pure)
-       | _ => true) && restrictedOK ro self kindOf argName argCode e
-  | .region _ _ _ _ _ => false
-  | .split _ _ _ e | .unpack _ _ _ e | .unpackT _ _ _ e | .openPub _ _ _ _ e => restrictedOK ro self kindOf argName argCode e
-  | .case _ _ e₁ _ e₂ | .ifnull _ e₁ _ e₂ | .parity _ _ e₁ e₂ | .ifeq _ _ e₁ e₂ =>
-      restrictedOK ro self kindOf argName argCode e₁ && restrictedOK ro self kindOf argName argCode e₂
-  | .cas _ _ _ _ _ _ ok fail | .casp _ _ _ _ _ _ _ _ ok fail =>
-      !ro && restrictedOK ro self kindOf argName argCode ok && restrictedOK ro self kindOf argName argCode fail
+       | .call f _ _ _ => (match kindOf f with | some (.restricted ..) => true | _ => false)
+       | .callc f _ => codeCallOK tbl f
+       | .ext n _ => n != .park && n != .current && !n.isMapping
+       | .inl _ _ | .inr _ _ => entriesOK tbl x
+       | _ => true) && restrictedCoreOK self kindOf tbl e
+  | .region _ _ _ _ e | .split _ _ _ e | .unpack _ _ _ e | .unpackT _ _ _ e | .openPub _ _ _ _ e =>
+      restrictedCoreOK self kindOf tbl e
+  | .case _ x e₁ y e₂ => entriesOK tbl x && entriesOK tbl y && restrictedCoreOK self kindOf tbl e₁ &&
+      restrictedCoreOK self kindOf tbl e₂
+  | .ifnull _ e₁ _ e₂ | .parity _ _ e₁ e₂ | .ifeq _ _ e₁ e₂ | .iflt _ _ _ e₁ e₂
+  | .cas _ _ _ _ _ _ e₁ e₂ | .casp _ _ _ _ _ _ _ _ e₁ e₂ => restrictedCoreOK self kindOf tbl e₁ && restrictedCoreOK self kindOf tbl e₂
   | .ret _ => true
-  | .tail f _ _ _ => if f == self then true else (match kindOf f with | some (.restricted _ _ r _) => !ro || r | _ => false)
+  | .tail f _ _ _ => if f == self then true else (match kindOf f with | some (.restricted ..) => true | _ => false)
+/-- The remaining restricted body rules, which the handler theorems do not use: the
+read-only rules, no device-only extern, and no region. -/
+def restrictedLowerOK (ro : Bool) (self : String) (kindOf : String → Option DeclKind) : Expr → Bool
+  | .let_ _ op e =>
+      (!ro || !opWrites op) &&
+      (match op with
+       | .call f _ _ _ => (match kindOf f with | some (.restricted _ _ r _) => !ro || r | _ => true)
+       | .callc _ _ => !ro
+       | .ext n _ => !n.deviceOnly && (!ro || n.pure)
+       | _ => true) && restrictedLowerOK ro self kindOf e
+  | .region _ _ _ _ _ => false
+  | .split _ _ _ e | .unpack _ _ _ e | .unpackT _ _ _ e | .openPub _ _ _ _ e => restrictedLowerOK ro self kindOf e
+  | .case _ _ e₁ _ e₂ | .ifnull _ e₁ _ e₂ | .parity _ _ e₁ e₂ | .ifeq _ _ e₁ e₂ | .iflt _ _ _ e₁ e₂ =>
+      restrictedLowerOK ro self kindOf e₁ && restrictedLowerOK ro self kindOf e₂
+  | .cas _ _ _ _ _ _ ok fail | .casp _ _ _ _ _ _ _ _ ok fail =>
+      !ro && restrictedLowerOK ro self kindOf ok && restrictedLowerOK ro self kindOf fail
+  | .ret _ => true
+  | .tail f _ _ _ => if f == self then true else (match kindOf f with | some (.restricted _ _ r _) => !ro || r | _ => true)
+/-- The restricted body rule (syntactic): the core rules and the remaining rules. -/
+def restrictedOK (ro : Bool) (self : String) (kindOf : String → Option DeclKind) (tbl : List (String × Ty))
+    (e : Expr) : Bool :=
+  restrictedCoreOK self kindOf tbl e && restrictedLowerOK ro self kindOf e
 -- NO rule here for the lowering items (`emit`, `exitEv`, the lane ops): `restrictedOK` is unchanged
 -- for them; an unfrozen sce lint (`lowerOK`) and Kraken's front end handle them.
-/-- Fuel: one per evaluated node; `call f` = 1 + fuel f; `callc` = 1 + the argument's declared fuel; `tail f` = 1 + fuel f;
+/-- Fuel: one per evaluated node; `call f` = 1 + fuel f; `callc g` = 1 + the largest declared fuel of `g`'s table entries; `tail f` = 1 + fuel f;
 self tail = 1 (the loop multiplies). No cycle check is needed: every charge is ≥ 1 + the callee's DECLARED fuel, so a cycle
 `f → g → f` would need `fuel f > fuel g > fuel f`; soundness is a strong induction on the declared fuel. -/
-def fuelOf (calleeFuel : String → Nat) (argFuel : Nat) (self : String) : Expr → Nat
-  | .let_ _ op e => 1 + (match op with | .call f _ _ _ => calleeFuel f | .callc _ _ => argFuel | _ => 0) + fuelOf calleeFuel argFuel self e
-  | .split _ _ _ e | .unpack _ _ _ e | .unpackT _ _ _ e | .openPub _ _ _ _ e => 1 + fuelOf calleeFuel argFuel self e
-  | .region _ _ _ _ e => 1 + fuelOf calleeFuel argFuel self e        -- unreachable in a restricted body (refused); kept for totality
-  | .case _ _ e₁ _ e₂ | .ifnull _ e₁ _ e₂ | .parity _ _ e₁ e₂ | .ifeq _ _ e₁ e₂ =>
-      1 + max (fuelOf calleeFuel argFuel self e₁) (fuelOf calleeFuel argFuel self e₂)
-  | .cas _ _ _ _ _ _ ok fail | .casp _ _ _ _ _ _ _ _ ok fail => 1 + max (fuelOf calleeFuel argFuel self ok) (fuelOf calleeFuel argFuel self fail)
+def fuelOf (calleeFuel : String → Nat) (self : String) (tbl : List (String × Ty)) : Expr → Nat
+  | .let_ _ op e => 1 + (match op with | .call f _ _ _ => calleeFuel f | .callc f _ => codeCallFuel tbl f | _ => 0) +
+      fuelOf calleeFuel self tbl e
+  | .region _ _ _ _ e | .split _ _ _ e | .unpack _ _ _ e | .unpackT _ _ _ e | .openPub _ _ _ _ e =>
+      1 + fuelOf calleeFuel self tbl e
+  | .case _ _ e₁ _ e₂ | .ifnull _ e₁ _ e₂ | .parity _ _ e₁ e₂ | .ifeq _ _ e₁ e₂ | .iflt _ _ _ e₁ e₂
+  | .cas _ _ _ _ _ _ e₁ e₂ | .casp _ _ _ _ _ _ _ _ e₁ e₂ => 1 + max (fuelOf calleeFuel self tbl e₁) (fuelOf calleeFuel self tbl e₂)
   | .ret _ => 1
   | .tail f _ _ _ => if f == self then 1 else 1 + calleeFuel f
 def declFuel (p : Prog) (f : String) : Nat :=
@@ -3278,22 +3616,29 @@ def declFuel (p : Prog) (f : String) : Nat :=
   | none => 0
 def argFuelOf (d : Decl) : Nat := match d.argTy with | .code _ _ (.restricted f _ _) => f | _ => 0
 def loopBound (d : Decl) : Nat := match d.kind with | .restricted _ _ _ (some B) => B | _ => 0     -- from the declared field
-def fuelDecl (p : Prog) (d : Decl) : Nat := (loopBound d + 1) * fuelOf (declFuel p) (argFuelOf d) d.name d.body
-/-- Per declaration (Bool; the checker's rule). -/
-def restrictedDeclOK (p : Prog) (d : Decl) : Bool :=
+def fuelDecl (p : Prog) (d : Decl) : Nat := (loopBound d + 1) * fuelOf (declFuel p) d.name (declTbl p d) d.body
+/-- Per declaration: the part of `restrictedDeclOK` the handler theorems use. -/
+def restrictedCoreDeclOK (p : Prog) (d : Decl) : Bool :=
   match d.kind with
-  | .restricted fuel _ ro loop =>
+  | .restricted fuel _ _ loop =>
       noShadow d &&
-      (match loop, selfBound d d.body with                      -- `loop` given ⇔ a well-formed batch loop
+      (match loop, selfBound d d.body with
        | none, .noTail => true | some _, .bounded _ _ => true | _, _ => false) &&
-      restrictedOK ro d.name (fun f => (p.find? (·.name == f)).map (·.kind)) d.arg
-        (match d.argTy with | .code _ _ k => some k | _ => none) d.body &&
+      (checkBinders p { inames := d.idx.reverse, vars := [(d.arg, d.argTy, true)], ret := d.retTy, ke := d.tparams.reverse.map some } d.body).isOk &&
+      restrictedCoreOK d.name (fun f => (p.find? (·.name == f)).map (·.kind)) (declTbl p d) d.body &&
       fuelDecl p d ≤ fuel
   | _ => true
+/-- The remaining per-declaration rules: the read-only and device-only rules of the body. -/
+def restrictedLowerDeclOK (p : Prog) (d : Decl) : Bool :=
+  match d.kind with
+  | .restricted _ _ ro _ => restrictedLowerOK ro d.name (fun f => (p.find? (·.name == f)).map (·.kind)) d.body
+  | _ => true
+/-- Per declaration (Bool; the checker's rule). -/
+def restrictedDeclOK (p : Prog) (d : Decl) : Bool := restrictedCoreDeclOK p d && restrictedLowerDeclOK p d
 /-- The index names the checker pushes by itself: `ifeq`'s false branch pushes `_nz` (`nzCx`). No other `Cx.push` site
 pushes a fixed name. -/
 def checkerIdxNames : List String := ["_nz"]
-/-- The index names a body binds that `Expr.binders` does not list: `ldp`'s two halves and `rem`/`band`'s `x_d`. (Every
+/-- The index names a body binds that `Expr.binders` does not list: `ldp`'s two halves, `rem`/`band`'s and `iflt`'s `x_d`, and `iflt`'s `x»e`. (Every
 other index push binds a name `Expr.binders` lists: `nameI x`, `rem`/`band`'s `x` and a word `load x` bind the `let` name;
 `unpack`'s index, `region`/`openPub`'s region and `parity`'s half are binders.) -/
 def Expr.idxBinders : Expr → List String
@@ -3301,6 +3646,7 @@ def Expr.idxBinders : Expr → List String
       (match op with | .ldp _ _ n0 n1 => [n0, n1] | .rem _ _ | .band _ _ => [x ++ "_d"] | _ => []) ++ e.idxBinders
   | .split _ _ _ e | .unpack _ _ _ e | .unpackT _ _ _ e | .region _ _ _ _ e | .openPub _ _ _ _ e => e.idxBinders
   | .case _ _ e₁ _ e₂ | .ifnull _ e₁ _ e₂ | .parity _ _ e₁ e₂ | .ifeq _ _ e₁ e₂ => e₁.idxBinders ++ e₂.idxBinders
+  | .iflt _ _ x e₁ e₂ => (x ++ "_d") :: (x ++ "»e") :: e₁.idxBinders ++ e₂.idxBinders
   | .cas _ _ _ _ _ _ ok fail | .casp _ _ _ _ _ _ _ _ ok fail => ok.idxBinders ++ fail.idxBinders
   | .ret _ | .tail .. => []
 /-- Every name the declaration binds, as a variable or as an index, WITH multiplicity: the argument, the index parameters,
@@ -3344,43 +3690,113 @@ def loopCallBad (p : Prog) (self : String) (bs : List String) (lits : List (Stri
   | .let_ _ (.call f is _ _) e => match callBad p bs nam f is with | some r => some r | none => loopCallBad p self bs lits nam e
   | .let_ _ _ e | .split _ _ _ e | .unpack _ _ _ e | .unpackT _ _ _ e | .region _ _ _ _ e | .openPub _ _ _ _ e =>
       loopCallBad p self bs lits nam e
-  | .case _ _ e₁ _ e₂ | .ifnull _ e₁ _ e₂ | .parity _ _ e₁ e₂ | .ifeq _ _ e₁ e₂
+  | .case _ _ e₁ _ e₂ | .ifnull _ e₁ _ e₂ | .parity _ _ e₁ e₂ | .ifeq _ _ e₁ e₂ | .iflt _ _ _ e₁ e₂
   | .cas _ _ _ _ _ _ e₁ e₂ | .casp _ _ _ _ _ _ _ _ e₁ e₂ =>
       match loopCallBad p self bs lits nam e₁ with | some r => some r | none => loopCallBad p self bs lits nam e₂
   | .ret _ => none
   | .tail f is _ _ => if f == self then none else callBad p bs nam f is
-def loopCallsOK (p : Prog) (d : Decl) : Bool := (loopCallBad p d.name d.allNames [] [] d.body).isNone
+/-- the pair records: `x ↦ (a, b)` for `let x = (a, b)`. -/
+abbrev Prs := List (String × At × At)
+
+/-- the atom `a`'s words at position `q` are a literal ≤ `B`: a literal, a once-bound literal name, or (for `i :: q`)
+component `i` of a once-bound recorded pair, recursively. -/
+def argLeN (bs : List String) (lits : List (String × Nat)) (prs : Prs) (B : Nat) : Pos → At → Bool
+  | [], .lit v => decide (v ≤ B)
+  | [], .var c => bs.count c == 1 && match lits.find? (·.1 == c) with | some (_, v) => decide (v ≤ B) | none => false
+  | i :: q, .var x => bs.count x == 1 && match prs.find? (·.1 == x) with
+      | some (_, a, b) => match i with | 0 => argLeN bs lits prs B q a | 1 => argLeN bs lits prs B q b | _ => false
+      | none => false
+  | _, _ => false
+
+/-- the counter test: `none` = fine (not a loop function, or the counter is a literal ≤ B). -/
+def argBad (p : Prog) (bs : List String) (lits : List (String × Nat)) (prs : Prs) (f : String) (a : At) :
+    Option (String × Nat) :=
+  match p.find? (·.name == f) with
+  | some d => match d.kind with
+    | .restricted _ _ _ (some B) => match selfBound d d.body with
+      | .bounded q _ => if argLeN bs lits prs B q a then none else some (f, B)
+      | _ => some (f, B)
+    | _ => none
+  | none => none
+
+def loopArgBad (p : Prog) (self : String) (bs : List String) (lits : List (String × Nat)) (prs : Prs) :
+    Expr → Option (String × Nat)
+  | .let_ x (.atom (.lit v)) e => loopArgBad p self bs ((x, v) :: lits) prs e
+  | .let_ x (.pair a b) e =>
+      loopArgBad p self bs lits (if a == .var x || b == .var x then prs else (x, a, b) :: prs) e
+  | .let_ _ (.call f _ a _) e => match argBad p bs lits prs f a with
+      | some r => some r
+      | none => loopArgBad p self bs lits prs e
+  | .let_ _ _ e | .split _ _ _ e | .unpack _ _ _ e | .unpackT _ _ _ e | .region _ _ _ _ e | .openPub _ _ _ _ e =>
+      loopArgBad p self bs lits prs e
+  | .case _ _ e₁ _ e₂ | .ifnull _ e₁ _ e₂ | .parity _ _ e₁ e₂ | .ifeq _ _ e₁ e₂ | .iflt _ _ _ e₁ e₂
+  | .cas _ _ _ _ _ _ e₁ e₂ | .casp _ _ _ _ _ _ _ _ e₁ e₂ =>
+      match loopArgBad p self bs lits prs e₁ with | some r => some r | none => loopArgBad p self bs lits prs e₂
+  | .ret _ => none
+  | .tail f _ a _ => if f == self then none else argBad p bs lits prs f a
+def loopCallsOK (p : Prog) (d : Decl) : Bool :=
+  (loopCallBad p d.name d.allNames [] [] d.body).isNone && (loopArgBad p d.name d.allNames [] [] d.body).isNone
+/-- Every trusted spawn read as a call of its target (same index arguments, argument and type arguments). -/
+def spawnAsCall : Expr → Expr
+  | .let_ x (.tcall _ f is a _ ts) e => .let_ x (.call f is a ts) (spawnAsCall e)
+  | .let_ x op e => .let_ x op (spawnAsCall e)
+  | .split a x y e => .split a x y (spawnAsCall e)
+  | .unpack a i x e => .unpack a i x (spawnAsCall e)
+  | .unpackT a α x e => .unpackT a α x (spawnAsCall e)
+  | .region a r p t e => .region a r p t (spawnAsCall e)
+  | .openPub a r p c e => .openPub a r p c (spawnAsCall e)
+  | .case a x e₁ y e₂ => .case a x (spawnAsCall e₁) y (spawnAsCall e₂)
+  | .ifnull a e₁ x e₂ => .ifnull a (spawnAsCall e₁) x (spawnAsCall e₂)
+  | .parity a k e₁ e₂ => .parity a k (spawnAsCall e₁) (spawnAsCall e₂)
+  | .ifeq a b e₁ e₂ => .ifeq a b (spawnAsCall e₁) (spawnAsCall e₂)
+  | .iflt a b x e₁ e₂ => .iflt a b x (spawnAsCall e₁) (spawnAsCall e₂)
+  | .cas acq rel w e v t ok fail => .cas acq rel w e v t (spawnAsCall ok) (spawnAsCall fail)
+  | .casp acq rel w e0 e1 v0 v1 t ok fail => .casp acq rel w e0 e1 v0 v1 t (spawnAsCall ok) (spawnAsCall fail)
+  | .ret a => .ret a
+  | .tail f is a ts => .tail f is a ts
+/-- The call-site rule for `loop B` functions at `spawn`/`spawnI` targets: the passes of `loopCallsOK` on the body with
+every spawn read as a call (`spawnAsCall`). A `spawn` passes no index, so it never starts a `loop` function. -/
+def spawnLoopBad (p : Prog) (d : Decl) : Option (String × Nat) :=
+  loopCallBad p d.name d.allNames [] [] (spawnAsCall d.body) <|> loopArgBad p d.name d.allNames [] [] (spawnAsCall d.body)
 /-- Program-wide (the hypothesis of the restricted-function theorems). Declaration names must be unique, since `declFuel`
 and `kindOf` use `p.find?`; every declaration obeys the call-site rule. -/
 def RestrictedProg (p : Prog) : Prop :=
   (p.map (·.name)).Nodup ∧ ∀ d ∈ p, restrictedDeclOK p d = true ∧ loopCallsOK p d = true     -- the call-site rule for ALL decls
+/-- Program-wide: the hypothesis of the handler theorems. Unique declaration names, the core
+restricted rules for every restricted declaration, and the loop call-site rule for every
+declaration. Every program the checker accepts satisfies it (`RestrictedProg.core`). -/
+def RestrictedCoreProg (p : Prog) : Prop :=
+  (p.map (·.name)).Nodup ∧ ∀ d ∈ p, restrictedCoreDeclOK p d = true ∧ loopCallsOK p d = true
 
 
 /-! ### Per-rule refinements of `restrictedOK`, for the checker's messages 1–6 only (NOT roots)
 
 `ruleOK i` is `restrictedOK` with only rule `i`'s conjuncts (1: allocation/spawn/region/park/thread id; 2: read-only
 writes, non-`pure` externs, `cas`/`casp`; 3: calls of non-restricted functions; 4: read-only calls of non-read-only
-functions; 5: `callc` other than on a restricted argument; 6: `callc` under `ro`).  The checker tests
+functions; 5: `callc` other than on a variable of restricted code type; 6: `callc` under `ro`; 1 also covers the arm rule).  The checker tests
 `restrictedOK … || ruleOK i …`, a LITERAL conjunct guard: when `restrictedOK` holds no message 1–6 fires. -/
-def ruleOK (i : Nat) (ro : Bool) (self : String) (kindOf : String → Option DeclKind) (argName : String)
-    (argCode : Option CodeKind) : Expr → Bool
-  | .let_ _ op e =>
+def ruleOK (i : Nat) (ro : Bool) (self : String) (kindOf : String → Option DeclKind) (tbl : List (String × Ty)) :
+    Expr → Bool
+  | .let_ x op e =>
       (match i with
-       | 1 => !opAllocates op && (match op with | .ext n _ => n != .park && n != .current | _ => true)
+       | 1 => !opAllocates op &&
+           (match op with | .ext n _ => n != .park && n != .current | .inl _ _ | .inr _ _ => entriesOK tbl x | _ => true)
        | 2 => (!ro || !opWrites op) && (match op with | .ext n _ => !ro || n.pure | _ => true)
        | 3 => (match op with | .call f _ _ _ => (match kindOf f with | some (.restricted ..) => true | _ => false) | _ => true)
        | 4 => (match op with | .call f _ _ _ => (match kindOf f with | some (.restricted _ _ r _) => !ro || r | _ => true) | _ => true)
        | 5 => (match op with
-               | .callc f _ => f == .var argName && (match argCode with | some (.restricted ..) => true | _ => false)
+               | .callc f _ => codeCallOK tbl f
                | _ => true)
        | 6 => (match op with | .callc .. => !ro | _ => true)
-       | _ => true) && ruleOK i ro self kindOf argName argCode e
+       | _ => true) && ruleOK i ro self kindOf tbl e
   | .region _ _ _ _ _ => i != 1
-  | .split _ _ _ e | .unpack _ _ _ e | .unpackT _ _ _ e | .openPub _ _ _ _ e => ruleOK i ro self kindOf argName argCode e
-  | .case _ _ e₁ _ e₂ | .ifnull _ e₁ _ e₂ | .parity _ _ e₁ e₂ | .ifeq _ _ e₁ e₂ =>
-      ruleOK i ro self kindOf argName argCode e₁ && ruleOK i ro self kindOf argName argCode e₂
+  | .split _ _ _ e | .unpack _ _ _ e | .unpackT _ _ _ e | .openPub _ _ _ _ e => ruleOK i ro self kindOf tbl e
+  | .case _ x e₁ y e₂ =>
+      (i != 1 || (entriesOK tbl x && entriesOK tbl y)) && ruleOK i ro self kindOf tbl e₁ && ruleOK i ro self kindOf tbl e₂
+  | .ifnull _ e₁ _ e₂ | .parity _ _ e₁ e₂ | .ifeq _ _ e₁ e₂ | .iflt _ _ _ e₁ e₂ =>
+      ruleOK i ro self kindOf tbl e₁ && ruleOK i ro self kindOf tbl e₂
   | .cas _ _ _ _ _ _ ok fail | .casp _ _ _ _ _ _ _ _ ok fail =>
-      (i != 2 || !ro) && ruleOK i ro self kindOf argName argCode ok && ruleOK i ro self kindOf argName argCode fail
+      (i != 2 || !ro) && ruleOK i ro self kindOf tbl ok && ruleOK i ro self kindOf tbl fail
   | .ret _ => true
   | .tail f _ _ _ =>
       if f == self then true else
@@ -3400,7 +3816,7 @@ def At.names : At → List String
 def Op.names : Op → List String
   | .atom a | .inl _ a | .inr _ a | .new a _ | .fold a _ | .publish a | .intoRgn _ a | .newBuf a _ | .fld _ a | .load _ a
   | .pack a _ _ | .packT a _ _ | .call _ _ a _ | .borrow _ a | .endBorrow a | .nameI a | .bit1 _ a | .freeze a
-  | .cvt _ _ a | .toInt a | .asLanes _ _ a | .fop1 _ a | .spawn _ a _ _ | .spawnI _ _ a _ _ | .ext _ a | .isTy a _ => a.names
+  | .cvt _ _ a | .toInt a | .asLanes _ _ a | .fop1 _ a | .tcall _ _ _ a _ _ | .ext _ a | .isTy a _ => a.names
   | .pair a b | .add a b | .sub a b | .idx a b | .xchg a b | .callc a b | .rem a b | .loadAt a b | .bits _ a b
   | .band a b | .loadAtF a b _ | .fop _ a b | .fcmp _ a b | .lane a b | .ldl a b | .claim a b | .mkWord _ _ a b
   | .mkEPair _ _ a b | .mkTicket _ _ _ a b => a.names ++ b.names
@@ -3413,6 +3829,138 @@ def Op.names : Op → List String
   | .fetch _ _ _ a b => a.names ++ b.names
   | .validate y => [y]
   | .null .. | .fence _ | .fnptr _ | .zero _ => []
+  | .devNew a l _ => a.names ++ (match l with | some t => t.names | none => [])
+/-! ### (Bind) The slot rule (I4a) and the device thread-id rule (I4b): planned checker rules, run by `checkDecl` -/
+
+/-- (Bind) The six routines of handler binding: the binding start's own declarations (`bindDecls`). They are exempt from
+the slot rule BY NAME. That is sound for programs started by the binding start, with one other rule: `firstDup` (bindDecls always contain the restricted
+`lineRun`, so a user declaration of one of these names is a duplicate and `checkProg` refuses it). Only the binding start creates a `Line[_]` value;
+other starts (`BoardOK`, `BoardOKI`, `InitOK`) do not refuse `Line[_]` in their types, and no slot privacy is claimed for them. -/
+def bindReserved : List String := ["nop", "mkDefault", "mkSlot", "rebind", "lineRun", "lineForever"]
+
+/-- (Bind) `Line[_]` occurs in `t` inline: through products, sums, arrays, refinements, binders and `μ`; not through a
+reference or a code type. -/
+def lineInline : Ty → Bool
+  | .opq (.line _) => true
+  | .prod a b | .sum a b => lineInline a || lineInline b
+  | .array _ t | .refine t _ | .iex t | .iall t | .tex _ t | .mu t => lineInline t
+  | _ => false
+
+/-- (Bind) A line's slot: a reference (pointer, nullable pointer, locative; a buffer is a refined locative) whose pointee
+holds `Line[_]` inline. -/
+def slotRef : Ty → Bool
+  | .ptr _ t | .ptrOpt _ t | .loc _ t => lineInline t
+  | .refine t _ => slotRef t
+  | _ => false
+
+/-- (Bind, I4a) `Line[_]` occurs anywhere in `t`, through references and code types too (the type-argument rule's test). -/
+def mentionsLine : Ty → Bool
+  | .opq (.line _) => true
+  | .prod a b | .sum a b | .code a b _ => mentionsLine a || mentionsLine b
+  | .array _ t | .ptr _ t | .ptrOpt _ t | .loc _ t | .refine t _ | .iex t | .iall t | .tex _ t | .mu t => mentionsLine t
+  | _ => false
+
+/-- (Bind, I4a) `a` names a binder whose table entry (any of them) is a slot reference. -/
+def slotAt (tbl : List (String × Ty)) : At → Option String
+  | .var x => if tbl.any (fun z => z.1 == x && slotRef z.2) then some x else none
+  | _ => none
+
+/-- (Bind, I4a) The first of `xs` that names a slot reference. -/
+def slotIn (tbl : List (String × Ty)) (xs : List String) : Option String :=
+  xs.find? fun x => (slotAt tbl (.var x)).isSome
+
+/-- (Bind, I4a; DEFAULT-DENY) Where an operation may take a slot reference, as an allow list: passed on as a value
+(`atom`, `pair`, `inl`/`inr`, `new`, packed at an index by `pack`), as the argument of a call, spawn or spawnI (no type
+argument may mention `Line[_]`: a generic callee would read through the slot at a type variable), through a code value
+or an extern (`callc`, `ext`), and as the VALUE of a `store` or `xchg` (never the target, nor a store's token). `packT` refuses a witness that
+holds `Line[_]` inline and a slot operand. Every other form refuses a slot reference at EVERY operand (`Op.names`), so a
+form added later is refused until it is listed here. The result names the offending operand. -/
+def Op.slotUseBad (tbl : List (String × Ty)) : Op → Option String
+  | .atom _ | .pair _ _ | .inl _ _ | .inr _ _ | .new _ _ | .pack _ _ _ | .callc _ _ | .ext _ _ => none
+  | .packT a σ _ => if lineInline σ then some "a packT witness" else slotAt tbl a
+  | .call f _ _ ts | .tcall _ f _ _ _ ts => if ts.any mentionsLine then some s!"a type argument of {f}" else none
+  | .store _ a _ tok => slotAt tbl a <|> (match tok with | some t => slotAt tbl t | none => none)
+  | .xchg a _ => slotAt tbl a
+  | op => slotIn tbl op.names
+
+/-- (Bind, I4a) The first slot reference `e` uses where `Op.slotUseBad` refuses it; the region and opened-publication
+binders, and `cas`/`casp`, `ifeq`/`iflt` and `parity`, at every operand; a tail call whose type arguments mention
+`Line[_]`. A slot may be returned, tested for null (`ifnull`), and split or unpacked (where typing allows). -/
+def slotBadE (tbl : List (String × Ty)) : Expr → Option String
+  | .let_ _ op e => op.slotUseBad tbl <|> slotBadE tbl e
+  | .region a _ _ _ e | .openPub a _ _ _ e => slotAt tbl a <|> slotBadE tbl e
+  | .split _ _ _ e | .unpack _ _ _ e | .unpackT _ _ _ e => slotBadE tbl e
+  | .case _ _ e₁ _ e₂ | .ifnull _ e₁ _ e₂ => slotBadE tbl e₁ <|> slotBadE tbl e₂
+  | .parity a _ e₁ e₂ => slotAt tbl a <|> slotBadE tbl e₁ <|> slotBadE tbl e₂
+  | .ifeq a b e₁ e₂ | .iflt a b _ e₁ e₂ => slotAt tbl a <|> slotAt tbl b <|> slotBadE tbl e₁ <|> slotBadE tbl e₂
+  | .cas _ _ w e v _ ok fail => slotIn tbl (w.names ++ e.names ++ v.names) <|> slotBadE tbl ok <|> slotBadE tbl fail
+  | .casp _ _ w e0 e1 v0 v1 _ ok fail =>
+      slotIn tbl (w.names ++ e0.names ++ e1.names ++ v0.names ++ v1.names) <|> slotBadE tbl ok <|> slotBadE tbl fail
+  | .ret _ => none
+  | .tail f _ _ ts => if ts.any mentionsLine then some s!"a type argument of {f}" else none
+
+/-- (Bind, I4a; planned: the Q4 slot rule; default-deny) Every declaration except the six reserved ones: a slot
+reference may appear only where `Op.slotUseBad`/`slotBadE` allow it (passed on, paired, packed at an index, returned,
+stored as the value of a store or exchange); everything else, including every form not listed, is refused. -/
+def slotPrivBad (d : Decl) (tbl : List (String × Ty)) : Option String :=
+  if bindReserved.contains d.name then none else slotBadE tbl d.body
+
+/-- (Bind, I4b) `ThreadId` occurs anywhere in `t`, through references and code types too. -/
+def mentionsTid : Ty → Bool
+  | .tid => true
+  | .prod a b | .sum a b | .code a b _ => mentionsTid a || mentionsTid b
+  | .array _ t | .ptr _ t | .ptrOpt _ t | .loc _ t | .refine t _ | .iex t | .iall t | .tex _ t | .mu t => mentionsTid t
+  | _ => false
+
+/-- (Bind, I4b) `a` names a binder whose table entry (any of them) mentions `ThreadId`. -/
+def tidAt (tbl : List (String × Ty)) : At → Bool
+  | .var x => tbl.any (fun z => z.1 == x && mentionsTid z.2)
+  | _ => false
+
+/-- (Bind, I4b) The ALLOW list for an operation in a device declaration (default deny). Every operation is allowed when no
+operand carries a thread id. A call, a spawn or a tail call is allowed to a device declaration, or when its argument has
+no thread id; no type argument may mention `ThreadId`. Of the externs, only `unpark` may take one. `fnptr g` is
+refused when `g`'s code type mentions `ThreadId` (`codeTid g`): taking the address of such a declaration is refused, not
+only the later call through it. -/
+def devTidOpOK (isDev codeTid : String → Bool) (tbl : List (String × Ty)) : Op → Bool
+  | .atom _ | .pair _ _ | .fld _ _ | .load _ _ | .idx _ _ | .inl _ _ | .inr _ _ => true
+  | .fnptr g => !codeTid g
+  | .call f _ a ts | .tcall _ f _ a _ ts => !ts.any mentionsTid && (isDev f || !tidAt tbl a)
+  | .ext n a => n == ExtName.unpark || !tidAt tbl a
+  | op => !op.names.any (fun x => tidAt tbl (.var x))
+
+/-- (Bind, I4b) The first place in a device body where a thread id leaves by a refused route. -/
+def devTidBadE (isDev codeTid : String → Bool) (tbl : List (String × Ty)) : Expr → Option String
+  | .let_ x op e => (if devTidOpOK isDev codeTid tbl op then none else some s!"let {x}") <|> devTidBadE isDev codeTid tbl e
+  | .split _ _ _ e | .unpack _ _ _ e => devTidBadE isDev codeTid tbl e
+  | .unpackT a _ _ e | .region a _ _ _ e | .openPub a _ _ _ e =>
+      (if tidAt tbl a then some "an unpackT, region or openPub" else none) <|> devTidBadE isDev codeTid tbl e
+  | .case _ _ e₁ _ e₂ | .ifeq _ _ e₁ e₂ => devTidBadE isDev codeTid tbl e₁ <|> devTidBadE isDev codeTid tbl e₂
+  | .ifnull a e₁ _ e₂ | .parity a _ e₁ e₂ =>
+      (if tidAt tbl a then some "an ifnull or parity" else none) <|> devTidBadE isDev codeTid tbl e₁ <|> devTidBadE isDev codeTid tbl e₂
+  | .iflt a b _ e₁ e₂ =>
+      (if tidAt tbl a || tidAt tbl b then some "an iflt" else none) <|> devTidBadE isDev codeTid tbl e₁ <|> devTidBadE isDev codeTid tbl e₂
+  | .cas _ _ w e v _ ok fail =>
+      (if [w, e, v].any (tidAt tbl) then some "a cas" else none) <|> devTidBadE isDev codeTid tbl ok <|> devTidBadE isDev codeTid tbl fail
+  | .casp _ _ w e0 e1 v0 v1 _ ok fail =>
+      (if [w, e0, e1, v0, v1].any (tidAt tbl) then some "a casp" else none) <|> devTidBadE isDev codeTid tbl ok <|>
+      devTidBadE isDev codeTid tbl fail
+  | .ret a => if tidAt tbl a then some "ret" else none
+  | .tail f _ a ts => if !ts.any mentionsTid && (isDev f || !tidAt tbl a) then none else some s!"tail {f}"
+
+/-- (Bind, I4b; planned: the device flow rule) In a `device` declaration, a thread id may go only to a device declaration
+(call, tail call, spawn, spawnI) or to `unpark`. The return type may not mention `ThreadId`. `isDev` uses the first
+declaration of the name, `p.find? (·.name == f)`, the same lookup `checkOp` resolves a call by (`Prog.find`), so the two
+never disagree on a program with a duplicate name. -/
+def devTidBad (p : Prog) (d : Decl) (tbl : List (String × Ty)) : Option String :=
+  match d.kind with
+  | .device =>
+      let isDev : String → Bool := fun f => (p.find? (·.name == f)).map (·.kind) == some DeclKind.device
+      let codeTid : String → Bool := fun g =>
+        ((p.find? (·.name == g)).map (fun e => mentionsTid e.argTy || mentionsTid e.retTy)).getD false
+      if mentionsTid d.retTy then some "its return type" else devTidBadE isDev codeTid tbl d.body
+  | _ => none
+
 /-- The free variable names of a term (binders of the node itself removed from its continuations). -/
 def Expr.freeVars : Expr → List String
   | .let_ x op e => op.names ++ e.freeVars.filter (· != x)
@@ -3422,6 +3970,7 @@ def Expr.freeVars : Expr → List String
   | .ifnull a e₁ x e₂ => a.names ++ e₁.freeVars ++ e₂.freeVars.filter (· != x)
   | .parity a k e₁ e₂ => a.names ++ e₁.freeVars.filter (· != k) ++ e₂.freeVars.filter (· != k)
   | .ifeq a b e₁ e₂ => a.names ++ b.names ++ e₁.freeVars ++ e₂.freeVars
+  | .iflt a b x e₁ e₂ => a.names ++ b.names ++ e₁.freeVars.filter (· != x) ++ e₂.freeVars.filter (· != x)
   | .cas _ _ w e v t ok fail => w.names ++ e.names ++ v.names ++ ok.freeVars.filter (· != t) ++ fail.freeVars.filter (· != t)
   | .casp _ _ w e0 e1 v0 v1 t ok fail =>
       w.names ++ e0.names ++ e1.names ++ v0.names ++ v1.names ++ ok.freeVars.filter (· != t) ++ fail.freeVars.filter (· != t)
@@ -3439,47 +3988,55 @@ conservative reading of "live at any point".) -/
 def liveWords (ws : List (String × Nat)) (vs : List String) (e : Expr) : Nat :=
   (vs.filter fun x => e.freeVars.contains x).foldl (fun n x => n + ((ws.lookup x).getD 0)) 0
 /-- Cells of one frame: the largest live-word count over ALL nodes of `e` (`max (liveWords ws vs node) …` at every
-node); a `call`/`callc` node adds the callee's DECLARED cells while the callee runs (the result binder is not yet live then;
+node); a `call` node adds the callee's DECLARED cells, a `callc g` node the largest `S` among `g`'s restricted code types
+in the binder table (`codeCellsOf`), while the callee runs (the result binder is not yet live then;
 afterwards it is, the callee is gone). Arities per `Expr`. -/
-def frameCells (ws : List (String × Nat)) (calleeCells : String → Nat) (argCells : Nat) (self : String)
+def frameCells (ws : List (String × Nat)) (calleeCells : String → Nat) (codeCells : At → Nat) (self : String)
     (vs : List String) : Expr → Nat
   | .let_ x op e =>
-      let below := match op with | .call f _ _ _ => calleeCells f | .callc _ _ => argCells | _ => 0
-      max (liveWords ws vs (.let_ x op e) + below) (frameCells ws calleeCells argCells self (vs ++ [x]) e)
-  | .split a x y e => max (liveWords ws vs (.split a x y e)) (frameCells ws calleeCells argCells self (vs ++ [x, y]) e)
-  | .unpack a i x e => max (liveWords ws vs (.unpack a i x e)) (frameCells ws calleeCells argCells self (vs ++ [x]) e)
-  | .unpackT a α x e => max (liveWords ws vs (.unpackT a α x e)) (frameCells ws calleeCells argCells self (vs ++ [x]) e)
-  | .region a r p t e => max (liveWords ws vs (.region a r p t e)) (frameCells ws calleeCells argCells self (vs ++ [p, t]) e)  -- refused by `restrictedOK`; kept for totality
-  | .openPub a r p c e => max (liveWords ws vs (.openPub a r p c e)) (frameCells ws calleeCells argCells self (vs ++ [p, c]) e)
+      let below := match op with | .call f _ _ _ => calleeCells f | .callc g _ => codeCells g | _ => 0
+      max (liveWords ws vs (.let_ x op e) + below) (frameCells ws calleeCells codeCells self (vs ++ [x]) e)
+  | .split a x y e => max (liveWords ws vs (.split a x y e)) (frameCells ws calleeCells codeCells self (vs ++ [x, y]) e)
+  | .unpack a i x e => max (liveWords ws vs (.unpack a i x e)) (frameCells ws calleeCells codeCells self (vs ++ [x]) e)
+  | .unpackT a α x e => max (liveWords ws vs (.unpackT a α x e)) (frameCells ws calleeCells codeCells self (vs ++ [x]) e)
+  | .region a r p t e => max (liveWords ws vs (.region a r p t e)) (frameCells ws calleeCells codeCells self (vs ++ [p, t]) e)  -- refused by `restrictedOK`; kept for totality
+  | .openPub a r p c e => max (liveWords ws vs (.openPub a r p c e)) (frameCells ws calleeCells codeCells self (vs ++ [p, c]) e)
   | .case a x e₁ y e₂ =>
       max (liveWords ws vs (.case a x e₁ y e₂))
-        (max (frameCells ws calleeCells argCells self (vs ++ [x]) e₁) (frameCells ws calleeCells argCells self (vs ++ [y]) e₂))
+        (max (frameCells ws calleeCells codeCells self (vs ++ [x]) e₁) (frameCells ws calleeCells codeCells self (vs ++ [y]) e₂))
   | .ifnull a e₁ x e₂ =>
       max (liveWords ws vs (.ifnull a e₁ x e₂))
-        (max (frameCells ws calleeCells argCells self vs e₁) (frameCells ws calleeCells argCells self (vs ++ [x]) e₂))
+        (max (frameCells ws calleeCells codeCells self vs e₁) (frameCells ws calleeCells codeCells self (vs ++ [x]) e₂))
   | .parity a k e₁ e₂ =>   -- `k` is an index, no word
       max (liveWords ws vs (.parity a k e₁ e₂))
-        (max (frameCells ws calleeCells argCells self vs e₁) (frameCells ws calleeCells argCells self vs e₂))
+        (max (frameCells ws calleeCells codeCells self vs e₁) (frameCells ws calleeCells codeCells self vs e₂))
   | .ifeq a b e₁ e₂ =>
       max (liveWords ws vs (.ifeq a b e₁ e₂))
-        (max (frameCells ws calleeCells argCells self vs e₁) (frameCells ws calleeCells argCells self vs e₂))
+        (max (frameCells ws calleeCells codeCells self vs e₁) (frameCells ws calleeCells codeCells self vs e₂))
+  | .iflt a b x e₁ e₂ =>
+      max (liveWords ws vs (.iflt a b x e₁ e₂))
+        (max (frameCells ws calleeCells codeCells self (vs ++ [x]) e₁) (frameCells ws calleeCells codeCells self (vs ++ [x]) e₂))
   | .cas acq rel w e v t ok fail =>
       max (liveWords ws vs (.cas acq rel w e v t ok fail))
-        (max (frameCells ws calleeCells argCells self (vs ++ [t]) ok) (frameCells ws calleeCells argCells self (vs ++ [t]) fail))
+        (max (frameCells ws calleeCells codeCells self (vs ++ [t]) ok) (frameCells ws calleeCells codeCells self (vs ++ [t]) fail))
   | .casp acq rel w e0 e1 v0 v1 t ok fail =>
       max (liveWords ws vs (.casp acq rel w e0 e1 v0 v1 t ok fail))
-        (max (frameCells ws calleeCells argCells self (vs ++ [t]) ok) (frameCells ws calleeCells argCells self (vs ++ [t]) fail))
+        (max (frameCells ws calleeCells codeCells self (vs ++ [t]) ok) (frameCells ws calleeCells codeCells self (vs ++ [t]) fail))
   | .ret a => liveWords ws vs (.ret a)
   | .tail f is a ts => if f == self then liveWords ws vs (.tail f is a ts) else max (liveWords ws vs (.tail f is a ts)) (calleeCells f)
 /-- A callee's cells = its DECLARED stack budget (as `declFuel` uses the declared fuel): structurally terminating, and the
 callee's own `checkDecl` has already checked its budget against its need. -/
 def declCells (p : Prog) (f : String) : Nat :=
   match ((p.find? (·.name == f)).map (·.kind) : Option DeclKind) with | some (.restricted _ s _ _) => s | _ => 0
-def argCellsOf (d : Decl) : Nat := match d.argTy with | .code _ _ (.restricted _ s _) => s | _ => 0     -- `CodeKind.restricted` has no `loop` field
+/-- The cells charged at `callc g`: the largest `S` among `g`'s restricted code types in the binder table `tbl` (argument
+first). -/
+def codeCellsOf (tbl : List (String × Ty)) : At → Nat     -- `CodeKind.restricted` has no `loop` field
+  | .var y => ((tbl.filter (·.1 == y)).filterMap fun (_, t) => match t with | .code _ _ (.restricted _ s _) => some s | _ => none).foldl max 0
+  | _ => 0
 def cellsDecl (p : Prog) (d : Decl) (tbl : List (String × Ty)) : Except String Nat := do
   let ws ← ((d.arg, d.argTy) :: tbl).mapM fun (x, t) =>
     match Ty.wordsClosed t with | some w => pure (x, w) | none => throw s!"{d.name}: a restricted function's binders must have a fixed width"
-  pure (1 + frameCells ws (declCells p) (argCellsOf d) d.name [d.arg] d.body)
+  pure (1 + frameCells ws (declCells p) (codeCellsOf ((d.arg, d.argTy) :: tbl)) d.name [d.arg] d.body)
 
 /-- The first name that occurs twice. STRUCTURAL, so `decide +kernel` on `checkProg` keeps reducing (library programs are
 typed by `checkProg_sound _ (ok_of_accepts (by decide +kernel))`). -/
@@ -3496,15 +4053,19 @@ def checkDecl (p : Prog) (d : Decl) : M Unit := do
   -- the walk runs once: the binder table is bound here and reused by the cell pass below
   let tbl ← checkBinders p { inames := d.idx.reverse, vars := [(d.arg, d.argTy, true)], ret := d.retTy,
                              ke := d.tparams.reverse.map some } d.body
-  -- the kind rules; no rule mentions a decl by name (`isDev` is by KIND)
-  let isDev : String → Bool := fun f => ((p.find? (·.name == f)).map (·.kind == .device)).getD false
-  if d.kind != .device && !exprNoDevOnly isDev d.body then
-    throw s!"{d.name}: device externs and device functions may be used only inside a device function"
-  if !exprNoDevFnptr isDev d.body then
-    throw s!"{d.name}: a device function cannot be taken as a value"
-  -- ALL kinds: the call-site rule for loop functions (message 16)
-  match loopCallBad p d.name d.allNames [] [] d.body with
-  | some (f, B) => throw s!"{d.name}: a call of {f} must give its loop index a literal of at most {B}, through a name bound once"
+  -- ALL kinds: the call-site rule for loop functions (message 16): the index pass, then the counter pass
+  match loopCallBad p d.name d.allNames [] [] d.body <|> loopArgBad p d.name d.allNames [] [] d.body with
+  | some (f, B) => throw s!"{d.name}: a call of {f} must give its loop index a literal of at most {B}, through a name bound once, and pass that literal (or a name bound once to it) as its counter, directly or inside pairs built here"
+  | none => pure ()
+  match spawnLoopBad p d with
+  | some (f, B) => throw s!"{d.name}: a spawn of {f} must give its loop index a literal of at most {B}, through a name bound once, and pass that literal (or a name bound once to it) as its counter, directly or inside pairs built here (spawn passes no index: a loop function is started only by spawnI)"
+  | none => pure ()
+  -- (Bind) ALL kinds except the six reserved names: the slot rule; `device` only: the thread-id rule
+  match slotPrivBad d ((d.arg, d.argTy) :: tbl) with
+  | some x => throw s!"{d.name}: {x} refers to a line's slot: outside the binding routines a slot may only be passed on, never read, written, opened or folded through, nor given as a type argument"
+  | none => pure ()
+  match devTidBad p d ((d.arg, d.argTy) :: tbl) with
+  | some w => throw s!"{d.name}: a thread id may leave a device declaration only to a device declaration or to unpark (refused: {w})"
   | none => pure ()
   match d.kind with
   | .restricted fuel stack ro loop =>
@@ -3519,19 +4080,18 @@ def checkDecl (p : Prog) (d : Decl) : M Unit := do
       -- conjunct of `restrictedDeclOK`, never stricter: `checkDecl_complete` needs `restrictedDeclOK = true` to imply every one
       -- of them
       let kindOf : String → Option DeclKind := fun f => (p.find? (·.name == f)).map (·.kind)
-      let argCode : Option CodeKind := match d.argTy with | .code _ _ k => some k | _ => none
-      let rOK := restrictedOK ro d.name kindOf d.arg argCode d.body
-      if !(rOK || ruleOK 1 ro d.name kindOf d.arg argCode d.body) then
-        throw s!"{d.name}: a restricted function may not allocate, spawn, open a region, park or ask for its thread id"
-      if !(rOK || ruleOK 2 ro d.name kindOf d.arg argCode d.body) then
+      let rOK := restrictedOK ro d.name kindOf (declTbl p d) d.body
+      if !(rOK || ruleOK 1 ro d.name kindOf (declTbl p d) d.body) then
+        throw s!"{d.name}: a restricted function may not allocate, spawn, open a region, park or ask for its thread id, nor make a protocol word, protocol pair, epoch pair or ticket lock, nor publish a cell or move it into a region, nor build a boxed sum with inl/inr, nor bind a boxed sum or a type-variable value in a case arm"
+      if !(rOK || ruleOK 2 ro d.name kindOf (declTbl p d) d.body) then
         throw s!"{d.name}: a read-only function may not store, compare-and-swap, advance a protocol or use an extern other than a read-only register read or `regAt`"
-      if !(rOK || ruleOK 3 ro d.name kindOf d.arg argCode d.body) then
+      if !(rOK || ruleOK 3 ro d.name kindOf (declTbl p d) d.body) then
         throw s!"{d.name}: a restricted function may call only restricted functions"
-      if !(rOK || ruleOK 4 ro d.name kindOf d.arg argCode d.body) then
+      if !(rOK || ruleOK 4 ro d.name kindOf (declTbl p d) d.body) then
         throw s!"{d.name}: a read-only function may call only read-only functions"
-      if !(rOK || ruleOK 5 ro d.name kindOf d.arg argCode d.body) then
-        throw s!"{d.name}: a restricted function may call through a code value only when it is its argument and that argument is restricted"
-      if !(rOK || ruleOK 6 ro d.name kindOf d.arg argCode d.body) then
+      if !(rOK || ruleOK 5 ro d.name kindOf (declTbl p d) d.body) then
+        throw s!"{d.name}: a restricted function may call through a code value only when its type is a restricted code type"
+      if !(rOK || ruleOK 6 ro d.name kindOf (declTbl p d) d.body) then
         throw s!"{d.name}: a read-only function may not call through a code value"
       let n := fuelDecl p d
       if fuel < n then throw s!"{d.name}: the fuel budget is {fuel} but the body needs {n}"                     -- 9
@@ -3547,19 +4107,18 @@ def checkDecl (p : Prog) (d : Decl) : M Unit := do
 under `else`: the same rules in the same order. -/
 def restrictedRest (p : Prog) (d : Decl) (tbl : List (String × Ty)) (fuel stack : Nat) (ro : Bool) : M Unit :=
       let kindOf : String → Option DeclKind := fun f => (p.find? (·.name == f)).map (·.kind)
-      let argCode : Option CodeKind := match d.argTy with | .code _ _ k => some k | _ => none
-      let rOK := restrictedOK ro d.name kindOf d.arg argCode d.body
-      if !(rOK || ruleOK 1 ro d.name kindOf d.arg argCode d.body) then
-        throw s!"{d.name}: a restricted function may not allocate, spawn, open a region, park or ask for its thread id" else
-      if !(rOK || ruleOK 2 ro d.name kindOf d.arg argCode d.body) then
+      let rOK := restrictedOK ro d.name kindOf (declTbl p d) d.body
+      if !(rOK || ruleOK 1 ro d.name kindOf (declTbl p d) d.body) then
+        throw s!"{d.name}: a restricted function may not allocate, spawn, open a region, park or ask for its thread id, nor make a protocol word, protocol pair, epoch pair or ticket lock, nor publish a cell or move it into a region, nor build a boxed sum with inl/inr, nor bind a boxed sum or a type-variable value in a case arm" else
+      if !(rOK || ruleOK 2 ro d.name kindOf (declTbl p d) d.body) then
         throw s!"{d.name}: a read-only function may not store, compare-and-swap, advance a protocol or use an extern other than a read-only register read or `regAt`" else
-      if !(rOK || ruleOK 3 ro d.name kindOf d.arg argCode d.body) then
+      if !(rOK || ruleOK 3 ro d.name kindOf (declTbl p d) d.body) then
         throw s!"{d.name}: a restricted function may call only restricted functions" else
-      if !(rOK || ruleOK 4 ro d.name kindOf d.arg argCode d.body) then
+      if !(rOK || ruleOK 4 ro d.name kindOf (declTbl p d) d.body) then
         throw s!"{d.name}: a read-only function may call only read-only functions" else
-      if !(rOK || ruleOK 5 ro d.name kindOf d.arg argCode d.body) then
-        throw s!"{d.name}: a restricted function may call through a code value only when it is its argument and that argument is restricted" else
-      if !(rOK || ruleOK 6 ro d.name kindOf d.arg argCode d.body) then
+      if !(rOK || ruleOK 5 ro d.name kindOf (declTbl p d) d.body) then
+        throw s!"{d.name}: a restricted function may call through a code value only when its type is a restricted code type" else
+      if !(rOK || ruleOK 6 ro d.name kindOf (declTbl p d) d.body) then
         throw s!"{d.name}: a read-only function may not call through a code value" else
       let n := fuelDecl p d
       if fuel < n then throw s!"{d.name}: the fuel budget is {fuel} but the body needs {n}" else
@@ -3590,13 +4149,18 @@ theorem checkDecl_eq (p : Prog) (d : Decl) : checkDecl p d = (do
     throw s!"{d.name}: a second-class capability may be passed, not returned or stored"
   let tbl ← checkBinders p { inames := d.idx.reverse, vars := [(d.arg, d.argTy, true)], ret := d.retTy,
                              ke := d.tparams.reverse.map some } d.body
-  let isDev : String → Bool := fun f => ((p.find? (·.name == f)).map (·.kind == .device)).getD false
-  if d.kind != .device && !exprNoDevOnly isDev d.body then
-    throw s!"{d.name}: device externs and device functions may be used only inside a device function"
-  if !exprNoDevFnptr isDev d.body then
-    throw s!"{d.name}: a device function cannot be taken as a value"
-  match loopCallBad p d.name d.allNames [] [] d.body with
-  | some (f, B) => throw s!"{d.name}: a call of {f} must give its loop index a literal of at most {B}, through a name bound once"
+  match loopCallBad p d.name d.allNames [] [] d.body <|> loopArgBad p d.name d.allNames [] [] d.body with
+  | some (f, B) => throw s!"{d.name}: a call of {f} must give its loop index a literal of at most {B}, through a name bound once, and pass that literal (or a name bound once to it) as its counter, directly or inside pairs built here"
+  | none => pure ()
+  match spawnLoopBad p d with
+  | some (f, B) => throw s!"{d.name}: a spawn of {f} must give its loop index a literal of at most {B}, through a name bound once, and pass that literal (or a name bound once to it) as its counter, directly or inside pairs built here (spawn passes no index: a loop function is started only by spawnI)"
+  | none => pure ()
+  -- (Bind) ALL kinds except the six reserved names: the slot rule; `device` only: the thread-id rule
+  match slotPrivBad d ((d.arg, d.argTy) :: tbl) with
+  | some x => throw s!"{d.name}: {x} refers to a line's slot: outside the binding routines a slot may only be passed on, never read, written, opened or folded through, nor given as a type argument"
+  | none => pure ()
+  match devTidBad p d ((d.arg, d.argTy) :: tbl) with
+  | some w => throw s!"{d.name}: a thread id may leave a device declaration only to a device declaration or to unpark (refused: {w})"
   | none => pure ()
   restrictedPass p d tbl) := rfl
 
@@ -3615,7 +4179,7 @@ def tgtScan (tgtOf : Op → Option Ty) : Expr → List Ty
   | .case _ _ e₁ _ e₂ => tgtScan tgtOf e₁ ++ tgtScan tgtOf e₂
   | .ifnull _ e₁ _ e₂ => tgtScan tgtOf e₁ ++ tgtScan tgtOf e₂
   | .parity _ _ e₁ e₂ => tgtScan tgtOf e₁ ++ tgtScan tgtOf e₂
-  | .ifeq _ _ e₁ e₂ => tgtScan tgtOf e₁ ++ tgtScan tgtOf e₂
+  | .ifeq _ _ e₁ e₂ | .iflt _ _ _ e₁ e₂ => tgtScan tgtOf e₁ ++ tgtScan tgtOf e₂
   | .cas _ _ _ _ _ _ e₁ e₂ => tgtScan tgtOf e₁ ++ tgtScan tgtOf e₂
   | .casp _ _ _ _ _ _ _ _ e₁ e₂ => tgtScan tgtOf e₁ ++ tgtScan tgtOf e₂
   | .ret _ => []
@@ -3637,7 +4201,7 @@ def OccTgt (tgtOf : Op → Option Ty) (τ : Ty) : Expr → Prop
   | .case _ _ e₁ _ e₂ => OccTgt tgtOf τ e₁ ∨ OccTgt tgtOf τ e₂
   | .ifnull _ e₁ _ e₂ => OccTgt tgtOf τ e₁ ∨ OccTgt tgtOf τ e₂
   | .parity _ _ e₁ e₂ => OccTgt tgtOf τ e₁ ∨ OccTgt tgtOf τ e₂
-  | .ifeq _ _ e₁ e₂ => OccTgt tgtOf τ e₁ ∨ OccTgt tgtOf τ e₂
+  | .ifeq _ _ e₁ e₂ | .iflt _ _ _ e₁ e₂ => OccTgt tgtOf τ e₁ ∨ OccTgt tgtOf τ e₂
   | .cas _ _ _ _ _ _ e₁ e₂ => OccTgt tgtOf τ e₁ ∨ OccTgt tgtOf τ e₂
   | .casp _ _ _ _ _ _ _ _ e₁ e₂ => OccTgt tgtOf τ e₁ ∨ OccTgt tgtOf τ e₂
   | .ret _ => False
@@ -3718,8 +4282,7 @@ def taintOf (bad : List Nat) (ts : List Ty) : List Nat :=
 
 def opCalls (bad : List Nat) : Op → List (String × List Nat)
   | .call f _ _ ts => [(f, taintOf bad ts)]
-  | .spawn f _ _ ts => [(f, taintOf bad ts)]
-  | .spawnI f _ _ _ ts => [(f, taintOf bad ts)]
+  | .tcall _ f _ _ _ ts => [(f, taintOf bad ts)]
   | _ => []
 
 abbrev Scan := List Ty × List (String × List Nat)
@@ -3739,7 +4302,7 @@ def scan (ann : Op → Option Ty) (tgts : List Ty) (bad : List Nat) : Expr → S
   | .case _ _ e₁ _ e₂ => both (scan ann tgts bad e₁) (scan ann tgts bad e₂)
   | .ifnull _ e₁ _ e₂ => both (scan ann tgts bad e₁) (scan ann tgts bad e₂)
   | .parity _ _ e₁ e₂ => both (scan ann tgts bad e₁) (scan ann tgts bad e₂)
-  | .ifeq _ _ e₁ e₂ => both (scan ann tgts bad e₁) (scan ann tgts bad e₂)
+  | .ifeq _ _ e₁ e₂ | .iflt _ _ _ e₁ e₂ => both (scan ann tgts bad e₁) (scan ann tgts bad e₂)
   | .cas _ _ _ _ _ _ e₁ e₂ => both (scan ann tgts bad e₁) (scan ann tgts bad e₂)
   | .casp _ _ _ _ _ _ _ _ e₁ e₂ => both (scan ann tgts bad e₁) (scan ann tgts bad e₂)
   | .ret _ => ([], [])

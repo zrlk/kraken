@@ -46,14 +46,15 @@ theorem Ctx.DeadAt.of_wOrd {p : Time} {c c' : Ctx} (hw : c.WOrd c') (h : Ctx.Dea
 /-- **A run of an event tree keeps a dead promise dead.** -/
 theorem runTree_deadAt (A : Arch) (tid : Nat) (iv : InstrViews) {σ : Type} (tree : EvTree σ)
     {p : Time} {c : Ctx} {s : σ} {c' : Ctx} (hr : .ok (s, c') ∈ runTree A tid iv c tree)
-    (h : Ctx.DeadAt p c) : Ctx.DeadAt p c' :=
-  h.of_wOrd (runTree_word A tid iv tree c s c' hr)
+    (h : Ctx.DeadAt p c) (hnd : tree.NoDev) : Ctx.DeadAt p c' :=
+  h.of_wOrd (runTree_word A tid iv tree c s c' hr hnd)
 
 /-- **One instruction under `cexec` keeps a dead promise dead.** -/
 theorem stepOneWith_deadAt {I : ISA} (A : Arch) {cs : CertSem I}
     {t : Thread I} {tid : Nat} {mem : Memory} {outs : List (Except String (Kraken.Promising.Outcome I))}
     (hstep : cs.step A t tid mem = some outs) {o : Kraken.Promising.Outcome I}
-    (ho : .ok o ∈ outs) {p : Time} (h : p ∈ t.prom ∧ p ≤ t.views.vwNew) :
+    (ho : .ok o ∈ outs) {p : Time} (h : p ∈ t.prom ∧ p ≤ t.views.vwNew)
+    (hnd : ∀ s tr, cs.exec s = some tr → tr.NoDev) :
     p ∈ o.thread.prom ∧ p ≤ o.thread.views.vwNew := by
   unfold CertSem.step stepOneWithD at hstep
   cases hex : cs.exec t.st with
@@ -70,7 +71,7 @@ theorem stepOneWith_deadAt {I : ISA} (A : Arch) {cs : CertSem I}
       obtain ⟨st, c'⟩ := q
       simp only [List.mem_map, Except.ok.injEq] at ho
       obtain ⟨th, hth, rfl⟩ := ho
-      have hd := runTree_deadAt A tid _ tree hr h
+      have hd := runTree_deadAt A tid _ tree hr h (hnd _ _ hex)
       obtain ⟨e1, e2⟩ := finishInstr_relKey hth
       have e3 : th.views.vwNew = c'.views.vwNew := by have := congrArg Views.vwNew e2; exact this
       exact ⟨e1 ▸ hd.1, e3 ▸ hd.2⟩
@@ -78,21 +79,23 @@ theorem stepOneWith_deadAt {I : ISA} (A : Arch) {cs : CertSem I}
 /-- **A solo run keeps a dead promise dead.** -/
 theorem threadNPC_deadAt {I : ISA} (A : Arch) {cs : CertSem I} {tid : Nat}
     {x y : Thread I × Memory} (hr : ThreadNPC A cs tid x y) {p : Time}
-    (h : p ∈ x.1.prom ∧ p ≤ x.1.views.vwNew) : p ∈ y.1.prom ∧ p ≤ y.1.views.vwNew := by
+    (h : p ∈ x.1.prom ∧ p ≤ x.1.views.vwNew) (hnd : ∀ s tr, cs.exec s = some tr → tr.NoDev) :
+    p ∈ y.1.prom ∧ p ≤ y.1.views.vwNew := by
   induction hr with
   | refl => exact h
   | step hs _ ih =>
     obtain ⟨outs, o, hso, ho, rfl⟩ := hs
-    exact ih (stepOneWith_deadAt A hso ho h)
+    exact ih (stepOneWith_deadAt A hso ho h hnd)
 
 /-- **A thread holding a dead promise is not certifiable**: a promise at or
 below `vwNew` stays outstanding along every solo run, which therefore never
 reaches `prom = []`. -/
 theorem not_certOkC_of_dead {I : ISA} (A : Arch) (cs : CertSem I) (tid : Nat)
-    {t : Thread I} {mem : Memory} {p : Time} (hp : p ∈ t.prom) (hle : p ≤ t.views.vwNew) :
+    {t : Thread I} {mem : Memory} {p : Time} (hp : p ∈ t.prom) (hle : p ≤ t.views.vwNew)
+    (hnd : ∀ s tr, cs.exec s = some tr → tr.NoDev) :
     ¬ CertOkC A cs tid t mem := by
   rintro ⟨t', mem', hr, he⟩
-  have := (threadNPC_deadAt A hr (x := (t, mem)) ⟨hp, hle⟩).1
+  have := (threadNPC_deadAt A hr (x := (t, mem)) ⟨hp, hle⟩ hnd).1
   rw [he] at this; cases this
 
 /-- **Every promise of a certifiable thread lies above its `vwNew`.** In
@@ -100,8 +103,9 @@ particular, right after an acquire-release RMW (which raises `vwNew` to its
 write timestamp) a certifiable thread holds no promise at or below that
 timestamp. -/
 theorem certOkC_prom_gt_vwNew {I : ISA} {A : Arch} {cs : CertSem I} {tid : Nat}
-    {t : Thread I} {mem : Memory} (hc : CertOkC A cs tid t mem) {p : Time} (hp : p ∈ t.prom) :
+    {t : Thread I} {mem : Memory} (hc : CertOkC A cs tid t mem) {p : Time} (hp : p ∈ t.prom)
+    (hnd : ∀ s tr, cs.exec s = some tr → tr.NoDev) :
     t.views.vwNew < p :=
-  Nat.lt_of_not_le fun hle => not_certOkC_of_dead A cs tid hp hle hc
+  Nat.lt_of_not_le fun hle => not_certOkC_of_dead A cs tid hp hle hnd hc
 
 end Scc.Sem

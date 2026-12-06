@@ -11,14 +11,14 @@ second half (NC4).
 
 * Generic: a step whose allocation count is unchanged keeps `E.sto` (`EFoot`'s fresh disjunct is
   empty), so `FootNCE` is vacuous (`footNC_efoot`); `tstep_nalloc` gives the unchanged count off the
-  allocating terms (`AllocT`: `new`, `newBuf`, `inl`, `inr`, `case`).
+  allocating terms (`AllocT`: `new`, `newBuf`, `devNew` (R2), `inl`, `inr`, `case`).
 -/
 
 namespace TermFootNC
 open CoreLang CoreTerm CoreTyping TermRun TermClose TermTv TermSound TermMem TermStep
 open WeakMem (Val Msg Memory Address VState Ts Arch AllocLabel)
 
-/-- (staging) **NC ∧ NC4** at one step result. -/
+/-- **NC ∧ NC4** at one step result. -/
 def FootNCE (E E' : TEnv) (r : Memory × List Ts × TTh) : Prop :=
   (∀ q ∈ r.2.1, ∀ (m0 : Msg) (cl : Cell), r.1[q]? = some m0 → E'.sto m0.loc.label = some cl →
     E.sto m0.loc.label = none → TwoAtT cl.ty m0.loc.offset) ∧
@@ -40,10 +40,12 @@ theorem footNC_efoot {W : Ty → Prop} {g : G} {E E' : TEnv} {s s' : St} {r : Me
 
 /-! ## The allocating terms, and the allocation count off them -/
 
-/-- The ops that may allocate: `new`, `newBuf`, and the (re-)boxing injections. -/
+/-- The ops that may allocate: `new`, `newBuf`, `devNew` (a fresh device cell), and the
+(re-)boxing injections. -/
 def AllocOp : Op → Prop
   | .new _ _ => True
   | .newBuf _ _ => True
+  | .devNew _ _ _ => True
   | .inl _ _ => True
   | .inr _ _ => True
   | _ => False

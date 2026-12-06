@@ -1,5 +1,7 @@
 import Spike.Lib.A64HelloRootBaseInh
 
+variable {lbs : Nat}
+
 /-!
 # hello's root base at a concrete layout: `RootBaseInh.LayoutE` is not vacuous
 
@@ -53,9 +55,9 @@ theorem layoutE_1 : LayoutE Λ1 where
 /-- **The root's premise bundle at `Λ1`**, from the listing's parse. -/
 noncomputable example (hparse : Scc.Cert.Link.A64.parsesTo SccCode.helloAsm SccCode.helloProg SccCode.helloSecs = true)
     (E : Scc.Sem.Entry) (ls : Spike.Lib.A64Consumer.Lsize) :
-    Spike.Lib.A64.HelloPh.HelloRootPrem (Spike.Lib.A64.Rt.RuntimeLayout.ofPlaceW placeW_1 (iRdM Λ1))
-      (Spike.Lib.WakeLoadT.L0T (Spike.Lib.A64.Rt.RuntimeLayout.ofPlaceW placeW_1 (iRdM Λ1)).Λ) :=
-  layoutE_1.premE hparse E ls
+    Spike.Lib.A64.HelloPh.HelloRootPrem lbs (Spike.Lib.A64.Rt.RuntimeLayout.ofPlaceW placeW_1 (iRdM Λ1))
+      (Spike.Lib.WakeLoadT.L0T lbs (Spike.Lib.A64.Rt.RuntimeLayout.ofPlaceW placeW_1 (iRdM Λ1)).Λ) :=
+  layoutE_1.premE lbs hparse E ls
 
 end Spike.Test.A64HelloRootBaseInhSmoke
 

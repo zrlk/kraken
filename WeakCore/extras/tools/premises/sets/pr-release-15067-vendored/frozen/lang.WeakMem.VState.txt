@@ -1,0 +1,8 @@
+WeakMem.Address : Type
+WeakMem.Ts : Type
+WeakMem.VState : Type
+  | WeakMem.VState.mk : (WeakMem.Address → WeakMem.Ts) →
+  WeakMem.Ts →
+    WeakMem.Ts →
+      WeakMem.Ts → WeakMem.Ts → WeakMem.Ts → List WeakMem.Ts → List (WeakMem.Ts × WeakMem.Ts) → WeakMem.VState
+  fields #[coh, vRd, vWr, vCtrl, vPreBase, vRelSt, mine, fwd]

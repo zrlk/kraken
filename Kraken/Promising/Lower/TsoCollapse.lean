@@ -294,8 +294,8 @@ theorem writeSuccs_relLe {xr : View} {c c' : Ctx} {iv' : InstrViews} {k : StoreK
 /-- A run of any tree keeps `RelLeOld` (any `Arch`). -/
 theorem runTree_relLe {σ : Type} (tree : EvTree σ) (c : Ctx) (s : σ) (c' : Ctx)
     (h : .ok (s, c') ∈ runTree A tid iv c tree) (hc : RelLeOld c.views) : RelLeOld c'.views := by
-  refine runTree_preserves A tid iv (fun c c' => RelLeOld c.views → RelLeOld c'.views) (fun _ h => h)
-    (fun _ _ _ h1 h2 h => h2 (h1 h)) ?_ ?_ ?_ ?_ ?_ tree c s c' h hc
+  refine runTree_preservesD A tid iv (fun c c' => RelLeOld c.views → RelLeOld c'.views) (fun _ h => h)
+    (fun _ _ _ h1 h2 h => h2 (h1 h)) ?_ ?_ ?_ ?_ ?_ ?_ tree c s c' h hc
   · intro c k xcl l noRet x hx h
     obtain ⟨e1, e2⟩ := readSuccs_relLe iv hx
     unfold RelLeOld at *; rw [e1, e2]; exact h
@@ -306,6 +306,11 @@ theorem runTree_relLe {σ : Type} (tree : EvTree σ) (c : Ctx) (s : σ) (c' : Ct
   · intro c l h; exact h
   · intro c k noRet l h
     unfold rmwPost; split <;> exact h
+  · intro c op pr dl vals v c' hx h
+    unfold RelLeOld at *
+    rcases op with k | k <;> cases k <;> rcases ((mem_devSuccs_iff A tid iv).mp hx).2 with ⟨_, _, _, _, rfl⟩ | ⟨_, rfl⟩ <;>
+      simp only [DevOp.prof, afterDev, devNowCtx, Views.setCoh, Views.setPcoh, View] at h ⊢ <;>
+      (try split) <;> (try split) <;> omega
 
 end Inv
 
@@ -442,7 +447,7 @@ The other memory order is symmetric (T1 cannot read `x = 0`). -/
 def sbX : Loc := ⟨0x100, 8⟩
 def sbY : Loc := ⟨0x200, 8⟩
 
-def sbMem : Memory := { init := [], msgs := #[⟨sbY, 1, 1⟩, ⟨sbX, 1, 0⟩] }
+def sbMem : Memory := { init := [], msgs := #[⟨sbY, 1, 1, none⟩, ⟨sbX, 1, 0, none⟩] }
 
 def sbCtx : Ctx := { views := { coh := [(sbX, 2)], vwOld := 2, vRel := 2 }, prom := [], mem := sbMem }
 

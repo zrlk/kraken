@@ -1,0 +1,15 @@
+CoreLang.Idx : Type
+CoreLang.Ty : Type
+CoreTerm.Cx : Type
+CoreTerm.Cx.eqI : CoreTerm.Cx → CoreLang.Idx → CoreLang.Idx → Bool
+CoreTerm.Cx.hasTok : CoreTerm.Cx → CoreLang.Idx → Bool
+  := fun cx r =>
+  cx.vars.any fun x =>
+    match x with
+    | (fst, t, b) =>
+      b &&
+        match CoreTerm.tokRgn t with
+        | some s => cx.eqI r s
+        | none => false
+CoreTerm.Cx.vars : CoreTerm.Cx → List (String × CoreLang.Ty × Bool)
+CoreTerm.tokRgn : CoreLang.Ty → Option CoreLang.Idx

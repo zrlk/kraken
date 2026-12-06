@@ -1,0 +1,10 @@
+CoreTerm.M : Type u_1 → Type u_1
+CoreTerm.firstOk : {α β : Type} → (α → CoreTerm.M β) → List α → String → CoreTerm.M β
+  eq_def ∀ {α β : Type} (f : α → CoreTerm.M β) (x : List α) (x_1 : String),
+  CoreTerm.firstOk f x x_1 =
+    match x, x_1 with
+    | [], why => throw why
+    | a :: as, x =>
+      match f a with
+      | Except.ok b => Except.ok b
+      | Except.error why => CoreTerm.firstOk f as why

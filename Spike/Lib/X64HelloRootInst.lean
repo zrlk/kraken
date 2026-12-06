@@ -33,6 +33,8 @@ import Spike.Lib.X64HelloW2H
 import Spike.Lib.X64WakeOD
 import Spike.Lib.X64HelloImms
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh
 
 open CoreLang CoreTerm
@@ -55,10 +57,11 @@ abbrev W2Ig (own : Spike.Lib.X64Consumer.Own) (L : RuntimeLayout) (ar : Spike.Li
     ar Spike.Lib.X64HelloSrc.helloSrc Dt (Spike.Lib.X64.WriteAb.Ab L.lab) (ClH L)
     (Spike.Lib.X64.Hello.ThreadsAb.AcH L.lab Spike.Lib.X64.HelloPh.StartWf.pfxM) Ctx lbl lsize l b n l' b' n' s c fs
 
+variable (lbs) in
 /-- **The fence's extra fact** at the box's labels: `X2H` at the take site, `lbl2H` and the level's sizes. -/
 abbrev X2I (L : RuntimeLayout) (lbl : Lbl) (lsize : Spike.Lib.X64Consumer.Lsize) (l : WeakMem.AllocLabel)
     (b n : Nat) (l' : WeakMem.AllocLabel) (b' n' : Nat) : Spike.Lib.FragS isa :=
-  Spike.Lib.X64HelloH2Inv.X2H L (L.lab Spike.Lib.X64.Flow.Ret0.StackTake.siteL) L.endPc (lbl2H lbl l b l' b')
+  Spike.Lib.X64HelloH2Inv.X2H lbs L (L.lab Spike.Lib.X64.Flow.Ret0.StackTake.siteL) L.endPc (lbl2H lbl l b l' b')
     (Spike.Lib.X64ConsumerA.updN (Spike.Lib.X64ConsumerA.updN lsize l n) l' n')
 
 /-- **The level's extra fact at the clone**: the child's stack private. -/
@@ -72,12 +75,12 @@ theorem hWX_Ig {own : Spike.Lib.X64Consumer.Own} {L : RuntimeLayout} {ar : Spike
     {Ctx : Spike.Lib.FragS isa} {lbl : Lbl} {lsize : Spike.Lib.X64Consumer.Lsize}
     {frM : Spike.Lib.Ctl → TermRun.Frame} {l : WeakMem.AllocLabel} {b n : Nat} {l' : WeakMem.AllocLabel}
     {b' n' : Nat} :
-    ∀ c0 cA, Spike.Lib.X64.Flow.WakeWc.MidG (Spike.Lib.X64HelloHMid.QBH l' b' (slWsH l)) c0 cA → ∀ s c,
+    ∀ c0 cA, Spike.Lib.X64.Flow.WakeWc.MidG (Spike.Lib.X64HelloHMid.QBH lbs l' b' (slWsH l)) c0 cA → ∀ s c,
       Spike.Lib.X64.HelloPh.StartWf.WSHg own L ar Spike.Lib.X64HelloSrc.helloSrc Dt
         (ClH L) Ctx (lbl2H lbl l b l' b') lsize (frM c0)
         (Spike.Lib.X64.HelloPh.Ti2.X0TH L (L.lab Spike.Lib.X64.Flow.Ret0.StackTake.siteL)) s c →
       Spike.Lib.X64.HelloW2.OffW ar s →
-      W2Ig own L ar Dt Ctx lbl lsize l b n l' b' n' s c [] ∧ X2I L lbl lsize l b n l' b' n' s c [] :=
+      W2Ig own L ar Dt Ctx lbl lsize l b n l' b' n' s c [] ∧ X2I lbs L lbl lsize l b n l' b' n' s c [] :=
   fun c0 cA hM s c h hoff => ⟨⟨rfl, Spike.Lib.X64.HelloW2.w2H_of_wshg h hoff⟩,
     (Spike.Lib.X64.HelloPh.RootWX.hWX_W2Hg (Ctx := Ctx) L.endPc _ _ c0 cA hM s c h).2⟩
 

@@ -28,6 +28,8 @@ import Spike.Lib.X64HelloHPre
 import Spike.Lib.X64HelloMainTidLbl
 import Spike.Lib.X64HelloHbufR1
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloHClW
 
 open CoreLang CoreTerm
@@ -69,11 +71,11 @@ variable {ι : Type} {arch : WeakMem.Arch} {R1 : Cfg → TermRun.Cfg → Prop} {
 (`hr0`, `hr1`), for any `inv2` whose clone states own the child's stack with `%rsi` at its top (`hown2`,
 `hx1`). The levels' statements (`h0`, `h1`, `h2`), the fragment's nodes and take site (`hN`, `hT`), the clone's
 pc (`hCl`) and the stacks not wrapping (`hbd`) are `hClH_of`'s. -/
-theorem hClH_ofR (hR1 : ∀ d s, R1 d s → R1OH arch L.Λ μ Dd XH d s)
+theorem hClH_ofR (hR1 : ∀ d s, R1 d s → R1OH arch L.Λ μ Dd (XH Spike.Lib.X64HelloSrc.helloLbs) d s)
     (hN : NodesA L.Λ helloSrc μ Dd.rd Dd.G Dd.own Dd.ar (IH Dd) ab Cl) (hT : TakeSiteS helloSrc μ (IH Dd))
     (hCl : ∀ s, Cl s → pcOf s = clonePcH L)
     (h0 : H0StmtH W0 K Dd.L0 ms0 L Start Dd.inv0) (h1 : H1StmtHF W1 K Dd.ar Dd.L0 ms1 L Rd Dd.inv1 fr)
-    (h2 : H2StmtH W2 K Dd.ar Dd.L0 ms2 L endPc Box Dd.inv2)
+    (h2 : H2StmtH Spike.Lib.X64HelloSrc.helloLbs W2 K Dd.ar Dd.L0 ms2 L endPc Box Dd.inv2)
     (hr0 : Dd.r0 = r0Of L.lab) (hr1 : Dd.r1 = r1Of L.lab) (hbd : L.stacksA.toNat + 32768 < 2 ^ 64)
     (hown2 : ∀ l b n l' b' n' s c fs, Dd.inv2 l b n l' b' n' s c fs → pcOf s = clonePcH L →
       Owned L.Λ (r1Of L.lab) s)
@@ -81,11 +83,11 @@ theorem hClH_ofR (hR1 : ∀ d s, R1 d s → R1OH arch L.Λ μ Dd XH d s)
       s.st.1.regs.get64 .rsi = Spike.Lib.X64.Flow.WakeWc.kOf L.lab) :
     ∀ d s th stack tls r (th0 : TermRun.TTh) (lbl : Lbl) (lsize : Lsize) (ts : Nat → Option Nat)
       (hd : Option (Nat × TermRun.Word)),
-      SpawnPrem (helloQ arch R1 ι SR cT cS pT Pa G passT M D r0 r1) L.Λ asm E 0 d s th stack tls r →
+      SpawnPrem (helloQ Spike.Lib.X64HelloSrc.helloLbs arch R1 ι SR cT cS pT Pa G passT M D r0 r1) L.Λ asm E 0 d s th stack tls r →
       d.1.threads = #[th] → s.ths = #[th0] → th0.σs = [] → th0.promises = [] →
       IH Dd lbl lsize th.st ⟨th0.term, th0.env, hd⟩ th0.stack →
       HeldOk2 L.Λ Dd.r0 Dd.r1 th.st d.2.held → Inv1 L.Λ lbl lsize ts th d.1.mem s.mem →
-      ∃ X : State → Prop, ClonePreH L.Λ Dd.r0 (r1Of L.lab) X lbl d s := by
+      ∃ X : State → Prop, ClonePreH Spike.Lib.X64HelloSrc.helloLbs L.Λ Dd.r0 (r1Of L.lab) X lbl d s := by
   intro d s th stack tls r th0 lbl lsize ts hd hP hth hs _ hp hI hH _
   obtain ⟨h1R, -, -, h4, -, h6, h7, -⟩ := id hP
   obtain ⟨hRS, hX⟩ := hR1 _ _ h1R
@@ -93,7 +95,7 @@ theorem hClH_ofR (hR1 : ∀ d s, R1 d s → R1OH arch L.Λ μ Dd XH d s)
   case inr => rw [hk] at h6; cases h6
   obtain ⟨thm, th0', _, _, _, _, _, _, _, hthm, -, -, -, -, hcert, hs', -, -, -, -, -, -, -, -, -, -, -, -, -, -, -,
     ⟨_, hreach⟩⟩ := hPre
-  have htid : th0.tidLbl = some (mainTidLbl 2) := Spike.Lib.X64HelloMainTidLbl.mainTidLbl_of_reachH hreach hs
+  have htid : th0.tidLbl = some (mainTidLbl Spike.Lib.X64HelloSrc.helloLbs) := Spike.Lib.X64HelloMainTidLbl.mainTidLbl_of_reachH hreach hs
   obtain rfl : th = thm := by
     rw [hth] at hthm; exact List.singleton_inj.mp (congrArg Array.toList hthm)
   rw [hr0]
@@ -101,20 +103,20 @@ theorem hClH_ofR (hR1 : ∀ d s, R1 d s → R1OH arch L.Λ μ Dd XH d s)
   exact Spike.Lib.X64HelloHbufR1.hbuf_XH hX hs hp
 
 /-- **`hClH_ofR` at `inv2 := inv2H`** (`hinv2`): the clone states' facts are `X2H`'s (`own2_of`, `x1_2_of`). -/
-theorem hClH_ofRI {a : Int64} {ls0 : Lsize} (hR1 : ∀ d s, R1 d s → R1OH arch L.Λ μ Dd XH d s)
+theorem hClH_ofRI {a : Int64} {ls0 : Lsize} (hR1 : ∀ d s, R1 d s → R1OH arch L.Λ μ Dd (XH Spike.Lib.X64HelloSrc.helloLbs) d s)
     (hN : NodesA L.Λ helloSrc μ Dd.rd Dd.G Dd.own Dd.ar (IH Dd) ab Cl) (hT : TakeSiteS helloSrc μ (IH Dd))
     (hCl : ∀ s, Cl s → pcOf s = clonePcH L)
     (h0 : H0StmtH W0 K Dd.L0 ms0 L Start Dd.inv0) (h1 : H1StmtHF W1 K Dd.ar Dd.L0 ms1 L Rd Dd.inv1 fr)
-    (h2 : H2StmtH W2 K Dd.ar Dd.L0 ms2 L endPc Box Dd.inv2)
+    (h2 : H2StmtH Spike.Lib.X64HelloSrc.helloLbs W2 K Dd.ar Dd.L0 ms2 L endPc Box Dd.inv2)
     (hr0 : Dd.r0 = r0Of L.lab) (hr1 : Dd.r1 = r1Of L.lab) (hbd : L.stacksA.toNat + 32768 < 2 ^ 64)
-    (hinv2 : Dd.inv2 = inv2H W2 K ms2 L a endPc Dd.L0 ls0) :
+    (hinv2 : Dd.inv2 = inv2H Spike.Lib.X64HelloSrc.helloLbs W2 K ms2 L a endPc Dd.L0 ls0) :
     ∀ d s th stack tls r (th0 : TermRun.TTh) (lbl : Lbl) (lsize : Lsize) (ts : Nat → Option Nat)
       (hd : Option (Nat × TermRun.Word)),
-      SpawnPrem (helloQ arch R1 ι SR cT cS pT Pa G passT M D r0 r1) L.Λ asm E 0 d s th stack tls r →
+      SpawnPrem (helloQ Spike.Lib.X64HelloSrc.helloLbs arch R1 ι SR cT cS pT Pa G passT M D r0 r1) L.Λ asm E 0 d s th stack tls r →
       d.1.threads = #[th] → s.ths = #[th0] → th0.σs = [] → th0.promises = [] →
       IH Dd lbl lsize th.st ⟨th0.term, th0.env, hd⟩ th0.stack →
       HeldOk2 L.Λ Dd.r0 Dd.r1 th.st d.2.held → Inv1 L.Λ lbl lsize ts th d.1.mem s.mem →
-      ∃ X : State → Prop, ClonePreH L.Λ Dd.r0 (r1Of L.lab) X lbl d s :=
+      ∃ X : State → Prop, ClonePreH Spike.Lib.X64HelloSrc.helloLbs L.Λ Dd.r0 (r1Of L.lab) X lbl d s :=
   hClH_ofR hR1 hN hT hCl h0 h1 h2 hr0 hr1 hbd
     (fun _ _ _ _ _ _ _ _ _ hi hpc => by rw [hinv2] at hi; exact own2_of hi hpc)
     (fun _ _ _ _ _ _ _ _ _ hi hpc => by rw [hinv2] at hi; exact x1_2_of hi hpc)

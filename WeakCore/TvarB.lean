@@ -66,7 +66,7 @@ theorem ModeOKb_seen {i P} {S S' : WeakMem.AllocLabel → Prop} {bk μ l c ws} (
     (h : ModeOKb i P S bk μ l c ws) : ModeOKb i P S' bk μ l c ws := by
   cases μ with
   | own => exact h
-  | pub | rgn _ => obtain ⟨f, hf, h⟩ := h; exact ⟨f, hf, h.imp_left (hS l)⟩
+  | pub | rgn _ | dev => obtain ⟨f, hf, h⟩ := h; exact ⟨f, hf, h.imp_left (hS l)⟩
 
 /-- P1 twin (`ModeOKbLoc`). -/
 theorem ModeOKbLoc.seen {i P} {S S' : WeakMem.AllocLabel → Prop} {bk μ l c ws} (hS : ∀ l, S l → S' l)

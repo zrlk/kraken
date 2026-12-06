@@ -1,0 +1,13 @@
+CoreLang.Idx : Type
+CoreLang.Opq : Type
+CoreLang.Opq.copyable : CoreLang.Opq → Bool
+  := fun x =>
+  match x with
+  | CoreLang.Opq.reg w CoreLang.RegAcc.ro => true
+  | CoreLang.Opq.dev d => true
+  | CoreLang.Opq.regD d w CoreLang.RegAcc.ro => true
+  | CoreLang.Opq.swin d len al wr mw => true
+  | CoreLang.Opq.sreg d w acc => true
+  | x => false
+CoreLang.RegAcc : Type
+CoreLang.Wd : Type

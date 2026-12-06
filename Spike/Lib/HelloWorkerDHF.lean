@@ -14,6 +14,8 @@ the placement definitionally, so `helloDRF`'s projections are its rows.
 import Spike.Lib.HelloWorkerRRXF
 import Spike.Lib.HelloAssemblyI
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloWorkerDHF
 
 open CoreLang CoreTerm
@@ -38,20 +40,23 @@ open SccCode (helloProg)
 section Inst
 
 variable {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.A64.Out} {Λ0 : Scc.Sem.Layout}
-  (hp : PlaceW pcfg Λ0 o) (i : CoreTerm.Expr → String → Nat → Option Nat) (G0 : ιH hp i → Loc → Val → Prop)
+  (hp : PlaceW pcfg Λ0 o) (i : CoreTerm.Expr → String → Nat → Option Nat) (G0 : ιH lbs hp i → Loc → Val → Prop)
 
+variable (lbs) in
 /-- **The entry fragment**: `childPX` at the record's placement, memory side and flag. -/
-abbrev PF : ιH hp i → FragS isaLSE2 := fun w =>
-  childPX (LH hp i).exe (endH hp i) (LH hp i).pfx (SRH hp i w).lbl
-    (fun _ => Spike.Lib.HelloMsW.msWH (LH hp i) (GH hp i G0) (SRH hp i) w) w.1.cS
+abbrev PF : ιH lbs hp i → FragS isaLSE2 := fun w =>
+  childPX (LH hp i).exe (endH hp i) (LH hp i).pfx (SRH lbs hp i w).lbl
+    (fun _ => Spike.Lib.HelloMsW.msWH (LH hp i) (GH lbs hp i G0) (SRH lbs hp i) w) w.1.cS
 
+variable (lbs) in
 /-- **The landing fragment**: `XHF` at the record's placement and flag, and the abort facts `AbX μ lab`. -/
-abbrev XF (μ : Marks) : ιH hp i → FragS isaLSE2 := fun w s c fs =>
-  XHF (LH hp i).Λ (SRH hp i w).lbl w.1.cS s c fs ∧ AbX μ (_root_.Executable.labels (LH hp i).exe).label s c fs
+abbrev XF (μ : Marks) : ιH lbs hp i → FragS isaLSE2 := fun w s c fs =>
+  XHF (LH hp i).Λ (SRH lbs hp i w).lbl w.1.cS s c fs ∧ AbX μ (_root_.Executable.labels (LH hp i).exe).label s c fs
 
+variable (lbs) in
 /-- **The segment fact**: `ZHR ∧ XF`. -/
-abbrev ZF (μ : Marks) : ιH hp i → FragS isaLSE2 := fun w s c fs =>
-  ZHR (LH hp i).exe (LH hp i).pfx s c fs ∧ XF hp i μ w s c fs
+abbrev ZF (μ : Marks) : ιH lbs hp i → FragS isaLSE2 := fun w s c fs =>
+  ZHR (LH hp i).exe (LH hp i).pfx s c fs ∧ XF lbs hp i μ w s c fs
 
 variable (hI : Spike.Lib.A64.HelloPh.XHFSeg.ImmsKid (LH hp i).Λ) {asm : String}
   (hpa : textProgram asm = .ok o.prog) (hhp : textProgram asm = .ok helloProg) {μ : Marks}
@@ -67,52 +72,52 @@ theorem lays_F : Scc.Cert.Rt.A64.Lays (LH hp i).exe helloProg (LH hp i).pfx := b
 
 include hI hpa hhp hlab hμ in
 /-- **The segment at the placement** (`HelloWorkerRRXF.hsegF`). -/
-theorem hsegFH : ∀ w, SegTCSX (fun s c fs => NNH (LH hp i).exe (endH hp i) s ∧ ZF hp i μ w s c fs) (XF hp i μ w)
-    helloSrc (SRH hp i w).lbl (fun _ => Spike.Lib.HelloMsW.msWH (LH hp i) (GH hp i G0) (SRH hp i) w) (PF hp i G0 w)
+theorem hsegFH : ∀ w, SegTCSX (fun s c fs => NNH (LH hp i).exe (endH hp i) s ∧ ZF lbs hp i μ w s c fs) (XF lbs hp i μ w)
+    helloSrc (SRH lbs hp i w).lbl (fun _ => Spike.Lib.HelloMsW.msWH (LH hp i) (GH lbs hp i G0) (SRH lbs hp i) w) (PF lbs hp i G0 w)
     (fun _ _ _ => False) := by
   haveI := (LH hp i).valid
-  exact Spike.Lib.HelloWorkerRRXF.hsegF hI (LH hp i).exe (endH hp i) (LH hp i).pfx (fun w => (SRH hp i w).lbl)
-    (fun w _ => Spike.Lib.HelloMsW.msWH (LH hp i) (GH hp i G0) (SRH hp i) w) (fun w => w.1.cS)
+  exact Spike.Lib.HelloWorkerRRXF.hsegF hI (LH hp i).exe (endH hp i) (LH hp i).pfx (fun w => (SRH lbs hp i w).lbl)
+    (fun w _ => Spike.Lib.HelloMsW.msWH (LH hp i) (GH lbs hp i G0) (SRH lbs hp i) w) (fun w => w.1.cS)
     (lays_F hp i hpa hhp) rfl hlab hμ (fun _ _ => rfl)
 
 set_option hygiene false in
-local notation "DF" => DH hp i G0 (PF hp i G0) (ZF hp i μ) (XF hp i μ) (hsegFH hp i G0 hI hpa hhp hlab hμ)
+local notation "DF" => DH lbs hp i G0 (PF lbs hp i G0) (ZF lbs hp i μ) (XF lbs hp i μ) (hsegFH hp i G0 hI hpa hhp hlab hμ)
 
 include hI hpa hhp hlab hμ
 
 /-- **The row `hplW`** at the instance (`helloDRF_hplW`). -/
-theorem DHF_hplW : ∀ w s c fs, (DF).Wi w s c fs → PlacedSE (LH hp i).Λ (SRH hp i w).lbl s c fs := by
+theorem DHF_hplW : ∀ w s c fs, (DF).Wi w s c fs → PlacedSE (LH hp i).Λ (SRH lbs hp i w).lbl s c fs := by
   haveI := (LH hp i).valid
-  exact helloDRF_hplW hI _ _ _ (SRH hp i) _ _ _ (lays_F hp i hpa hhp) rfl hlab hμ _ (fun w => w.1.cwW)
-    (fun _ => Spike.Lib.HelloOkW.lBH) (fun _ => 13) (fun _ => 2)
+  exact helloDRF_hplW hI _ _ _ (SRH lbs hp i) _ _ _ (lays_F hp i hpa hhp) rfl hlab hμ _ (fun w => w.1.cwW)
+    (fun _ => Spike.Lib.HelloOkW.lBH lbs) (fun _ => 13) (fun _ => 2)
 
 /-- **The row `hcall`** at the instance (`helloDRF_hcall`). -/
 theorem DHF_hcall : ∀ w st c, (DF).Wi w st c [] → ∀ c', LocalRunS helloSrc c c' → c'.term = workerCallH →
-    FramesPlaced (LH hp i).Λ (SRH hp i w).lbl st [⟨"u", workerRestH, c'.env, [], .unit⟩] := by
+    FramesPlaced (LH hp i).Λ (SRH lbs hp i w).lbl st [⟨"u", workerRestH, c'.env, [], .unit⟩] := by
   haveI := (LH hp i).valid
-  exact helloDRF_hcall hI _ _ _ (SRH hp i) _ _ _ (lays_F hp i hpa hhp) rfl hlab hμ _ (fun w => w.1.cwW)
-    (fun _ => Spike.Lib.HelloOkW.lBH) (fun _ => 13) (fun _ => 2)
+  exact helloDRF_hcall hI _ _ _ (SRH lbs hp i) _ _ _ (lays_F hp i hpa hhp) rfl hlab hμ _ (fun w => w.1.cwW)
+    (fun _ => Spike.Lib.HelloOkW.lBH lbs) (fun _ => 13) (fun _ => 2)
 
 /-- **The flag** at the instance (`helloDRF_flag`; `HelloMapWF.hmapW_flagH`'s `hflag`). -/
 theorem DHF_flag : ∀ w s c fs, (DF).Wi w s c fs → FlagF w.1.cS s c fs := by
   haveI := (LH hp i).valid
-  exact helloDRF_flag hI _ _ _ (SRH hp i) _ _ (fun w => w.1.cS) (lays_F hp i hpa hhp) rfl hlab hμ _
-    (fun w => w.1.cwW) (fun _ => Spike.Lib.HelloOkW.lBH) (fun _ => 13) (fun _ => 2)
+  exact helloDRF_flag hI _ _ _ (SRH lbs hp i) _ _ (fun w => w.1.cS) (lays_F hp i hpa hhp) rfl hlab hμ _
+    (fun w => w.1.cwW) (fun _ => Spike.Lib.HelloOkW.lBH lbs) (fun _ => 13) (fun _ => 2)
 
 /-- **The abort facts** at the instance (`helloDRF_ab`; the root's `hab1W` at `μ`). -/
 theorem DHF_ab : ∀ w s c fs, (DF).Wi w s c fs →
     HelloPostAb.AbFacts μ (Spike.Lib.A64.WriteAb.Ab (_root_.Executable.labels (LH hp i).exe).label) s := by
   haveI := (LH hp i).valid
-  exact helloDRF_ab hI _ _ _ (SRH hp i) _ _ _ (lays_F hp i hpa hhp) rfl hlab hμ _ (fun w => w.1.cwW)
-    (fun _ => Spike.Lib.HelloOkW.lBH) (fun _ => 13) (fun _ => 2)
+  exact helloDRF_ab hI _ _ _ (SRH lbs hp i) _ _ _ (lays_F hp i hpa hhp) rfl hlab hμ _ (fun w => w.1.cwW)
+    (fun _ => Spike.Lib.HelloOkW.lBH lbs) (fun _ => 13) (fun _ => 2)
 
 /-- **The invariant inside `NNH ∧ WideX ∧ Pend ZHR`** at the instance (`helloDRF_zhr`). -/
 theorem DHF_zhr : ∀ w s c fs, (DF).Wi w s c fs →
     NNH (LH hp i).exe (endH hp i) s ∧ WideX (LH hp i).exe s ∧
       Pend helloSrc (ZHR (LH hp i).exe (LH hp i).pfx) s c fs := by
   haveI := (LH hp i).valid
-  exact helloDRF_zhr hI _ _ _ (SRH hp i) _ _ _ (lays_F hp i hpa hhp) rfl hlab hμ _ (fun w => w.1.cwW)
-    (fun _ => Spike.Lib.HelloOkW.lBH) (fun _ => 13) (fun _ => 2)
+  exact helloDRF_zhr hI _ _ _ (SRH lbs hp i) _ _ _ (lays_F hp i hpa hhp) rfl hlab hμ _ (fun w => w.1.cwW)
+    (fun _ => Spike.Lib.HelloOkW.lBH lbs) (fun _ => 13) (fun _ => 2)
 
 end Inst
 

@@ -1,0 +1,6 @@
+-- A plain import of an interface that starts with a header line (Hdr.i): a
+-- parse error in the interface, exit 1.
+import Hdr
+
+def main(u : Unit) : Int =
+  tail hd(42)

@@ -126,7 +126,7 @@ theorem progNoS_acq_of_accepted2 {p : Prog} (hp : Accepted2 p = true) : ProgNoS 
 
 /-! ## The starts -/
 
-theorem cfgB_setupStart {cap : Nat} {c : Cfg} (h : ∃ meW, c = Scc.Sem.SrcSem.setupStart cap meW) :
+theorem cfgB_setupStart {b : Nat} {c : Cfg} (h : ∃ meW, c = Scc.Sem.SrcSem.setupStart meW b) :
     CfgB c := by
   obtain ⟨meW, rfl⟩ := h
   intro j th hj
@@ -191,9 +191,9 @@ theorem CfgB.xchg {c : Cfg} (h : CfgB c) {i : Nat} {th : TTh} (hi : c.ths[i]? = 
 /-- **Every reachable configuration of an `Accepted2` program**, from the
 starts before the setup block with no hook, keeps the invariant and is free of
 `AcqOp`. -/
-theorem reach_cfgB_accepted2 {P : SrcSem.SrcParams} {p : Prog} (hacc : Accepted2 p = true)
+theorem reach_cfgB_accepted2 {b : Nat} {P : SrcSem.SrcParams} {p : Prog} (hacc : Accepted2 p = true)
     (hH : P.hooks = SrcSem.SrcHooks.none ∨ SrcOutProto.UsesWc P p)
-    (hinit : ∀ c, P.init c → ∃ meW, c = Scc.Sem.SrcSem.setupStart P.cap meW) {tr : List Ev} {s : Cfg}
+    (hinit : ∀ c, P.init c → ∃ meW, c = Scc.Sem.SrcSem.setupStart meW b) {tr : List Ev} {s : Cfg}
     (h : (SrcSem.source P p).Reach tr s) : CfgB s ∧ CfgNoS AcqOp s :=
   reach_cfgB (blocksB_of_accepted2 hacc) (progNoS_acq_of_accepted2 hacc) hH
     (fun c hc => ⟨cfgB_setupStart (hinit c hc), setupInit_noAcq (hinit c hc)⟩) h

@@ -1,0 +1,33 @@
+CoreLang.Ty : Type
+CoreTerm.At : Type
+CoreTerm.At.names : CoreTerm.At → List String
+CoreTerm.Expr : Type
+CoreTerm.Expr.freeVars : CoreTerm.Expr → List String
+  eq_def ∀ (x : CoreTerm.Expr),
+  x.freeVars =
+    match x with
+    | CoreTerm.Expr.let_ x op e => op.names ++ List.filter (fun x_1 => x_1 != x) e.freeVars
+    | CoreTerm.Expr.split a x y e => a.names ++ List.filter (fun z => z != x && z != y) e.freeVars
+    | CoreTerm.Expr.unpack a x y e => a.names ++ List.filter (fun z => z != x && z != y) e.freeVars
+    | CoreTerm.Expr.unpackT a x y e => a.names ++ List.filter (fun z => z != x && z != y) e.freeVars
+    | CoreTerm.Expr.region a r p t e => a.names ++ List.filter (fun z => z != r && z != p && z != t) e.freeVars
+    | CoreTerm.Expr.openPub a r p t e => a.names ++ List.filter (fun z => z != r && z != p && z != t) e.freeVars
+    | CoreTerm.Expr.case a x e₁ y e₂ =>
+      a.names ++ List.filter (fun x_1 => x_1 != x) e₁.freeVars ++ List.filter (fun x => x != y) e₂.freeVars
+    | CoreTerm.Expr.ifnull a e₁ x e₂ => a.names ++ e₁.freeVars ++ List.filter (fun x_1 => x_1 != x) e₂.freeVars
+    | CoreTerm.Expr.parity a k e₁ e₂ =>
+      a.names ++ List.filter (fun x => x != k) e₁.freeVars ++ List.filter (fun x => x != k) e₂.freeVars
+    | CoreTerm.Expr.ifeq a b e₁ e₂ => a.names ++ b.names ++ e₁.freeVars ++ e₂.freeVars
+    | CoreTerm.Expr.iflt a b x e₁ e₂ =>
+      a.names ++ b.names ++ List.filter (fun x_1 => x_1 != x) e₁.freeVars ++
+        List.filter (fun x_1 => x_1 != x) e₂.freeVars
+    | CoreTerm.Expr.cas acq rel w e v t ok fail =>
+      w.names ++ e.names ++ v.names ++ List.filter (fun x => x != t) ok.freeVars ++
+        List.filter (fun x => x != t) fail.freeVars
+    | CoreTerm.Expr.casp acq rel w e0 e1 v0 v1 t ok fail =>
+      w.names ++ e0.names ++ e1.names ++ v0.names ++ v1.names ++ List.filter (fun x => x != t) ok.freeVars ++
+        List.filter (fun x => x != t) fail.freeVars
+    | CoreTerm.Expr.ret a => a.names
+    | CoreTerm.Expr.tail f is a ts => a.names
+CoreTerm.Op : Type
+CoreTerm.Op.names : CoreTerm.Op → List String

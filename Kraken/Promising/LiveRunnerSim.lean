@@ -108,6 +108,12 @@ theorem runTree_map {σ τ : Type} (f : σ → τ) :
     · exact runTree_map f (ret x.2.1) _
     · simp only [List.map_flatMap]
       congr 1; funext c''; exact runTree_map f (ret x.2.1) _
+  | .devRead _ _ _ _ ret, c => by
+    simp only [runTree, EvTree.map, List.map_flatMap]
+    congr 1; funext x; exact runTree_map f (ret x.1) x.2
+  | .devWrite _ _ _ _ ret, c => by
+    simp only [runTree, EvTree.map, List.map_flatMap]
+    congr 1; funext x; exact runTree_map f (ret ()) x.2
 
 @[simp] theorem setRegView_mapT (f : I.State → I.State) (t : Thread I) (r : I.RegId) (a b : View) :
     (mapT f t).setRegView r a b = mapT f (t.setRegView r a b) := rfl
@@ -197,6 +203,20 @@ theorem runTree_prom_nil {σ : Type} : ∀ (tree : EvTree σ) (c : Ctx), c.prom 
       refine runTree_prom_nil _ _ ?_ s c' h
       rw [ite_fence_prom]
       split <;> exact hp2
+  | .devRead k pr dl vals ret, c, hp, s, c', h => by
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨⟨v, c1⟩, hx, h⟩ := h
+    refine runTree_prom_nil (ret v) c1 ?_ s c' h
+    rcases ((mem_devSuccs_iff A tid iv).mp hx).2 with ⟨t, ht, -, -, -⟩ | ⟨-, rfl⟩
+    · rw [hp] at ht; cases ht
+    · simp only [afterDev_prom, devNowCtx_prom, hp, List.nil_append, List.erase_cons_head]
+  | .devWrite k pr dl wv ret, c, hp, s, c', h => by
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨⟨v, c1⟩, hx, h⟩ := h
+    refine runTree_prom_nil (ret ()) c1 ?_ s c' h
+    rcases ((mem_devSuccs_iff A tid iv).mp hx).2 with ⟨t, ht, -, -, -⟩ | ⟨-, rfl⟩
+    · rw [hp] at ht; cases ht
+    · simp only [afterDev_prom, devNowCtx_prom, hp, List.nil_append, List.erase_cons_head]
 
 /-- **An instruction of a thread with no outstanding promise leaves none.** -/
 theorem stepOne_prom_nil (A : Arch) {t : Thread I} {tid : Nat} {mem : Memory}

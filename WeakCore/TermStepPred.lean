@@ -587,6 +587,7 @@ theorem store_cell {p : Prog} {cx c' : Cx} {x : String} {rl : Bool} {a v : At} {
   cases hop with
   | storeOwn hp _ hc => exact ⟨_, _, _, hp, hc⟩
   | storePub hp _ hc => exact ⟨_, _, _, hp, hc⟩
+  | storeDev hp _ hc => exact ⟨_, _, _, hp, hc⟩
   | storeRgn hp _ hc => exact ⟨_, _, _, hp, hc⟩
   | storeCap hp _ hc => exact ⟨_, _, _, hp, hc⟩
   | storeWordGive hp hw | storeWordKeep hp hw | storeWordHand hp hw =>
@@ -645,7 +646,7 @@ theorem mode_frontier {g : G} {η : TEnv} {mem : Memory} {pairs : List Ts} {th :
     ∃ f, η.pfr b.label = some f ∧ f < t := by
   cases μ with
   | own => exact absurd hmo hown
-  | pub | rgn _ =>
+  | pub | rgn _ | dev =>
       obtain ⟨f, hf, hS | hle⟩ := hmo
       · obtain ⟨-, -, -, -, -, -, -, -, hPI, -, -⟩ := hm
         rcases hPI.1 b.label hS with ⟨c', hc', ho'⟩ | ⟨hn0, -⟩
@@ -807,13 +808,14 @@ theorem certified_promPredEX {p : Prog} {k : Promises.Knobs} {arch : Arch} {c : 
     (hund : ∃ t0 m0, c.mem[t0]? = some m0 ∧ m0.loc = m.loc ∧ m0.val = .undef ∧ t0 ∉ TermFul.promsOf c i) (hPS : PwSkel) (hSub : PwSubS) (hSig : PwSig) :
     ∃ w, PredAt c.mem m.loc t w ∧ ∃ k, w.val = .num k := by
   have hpwf := pwf_of_inv h0.toInvAt
-  obtain ⟨m', hm', c1, c2, th1, h1, h2, hc2, hth1, hm1, ht1, hn2, -⟩ := certified_fulfilC hc hpwf ht
+  obtain ⟨m', hm', c1, c2, th1, h1, hc2, hth1, hm1, ht1, hn2, hfs⟩ := certified_fulfilC hc hpwf ht
   rw [hm] at hm'
   cases hm'
-  have hc1 : Certified p k arch c1 i := certified_back (.thread h2 (.refl _)) hc2
+  have hc1 : Certified p k arch c1 i := certified_back (TermFul.FulStep.solo hfs) hc2
   obtain ⟨th1', E1, hth1', hx1, ⟨ρ, η, cx, rfl, hE, hT, htv, hi, hrp, hDy⟩, hmi1, -⟩ := solo_typedXF (hPS := hPS) (hSub := hSub) (hSig := hSig) hP hsc hvI hwin h0 hTA h1 hc1
   rw [hth1] at hth1'
   cases hth1'
+  obtain ⟨h2, -⟩ := (TermTyped.FulStep.sw_of_typed hT.1 hi hfs)
   have hscope := hsc c1 h1 hc1 th1 hth1 (TermTyped.not_spawnT_of_steps hth1 h2) ρ η cx hE hT htv hi
   obtain ⟨th', r, hth', hr, e1, e2, e3, -⟩ := threadSteps_inv h2
   rw [hth1] at hth'

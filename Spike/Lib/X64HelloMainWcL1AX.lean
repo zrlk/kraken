@@ -27,6 +27,8 @@ import Spike.Lib.X64HelloMainWcL1WjX
 import Spike.Lib.X64HelloMainWcL1RX
 import Spike.Lib.X64HelloHabLftX
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.MainWcL1A
 
 variable {asm : Scc.Sem.X64.Asm}
@@ -86,13 +88,13 @@ set_option hygiene false in
 local notation "RS0" => Spike.Lib.X64.Rt.rS0 (Ly)
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
 
 set_option hygiene false in
 local notation "AX" => (Ly).lab Spike.Lib.X64.Flow.Ret0.StackTake.siteL
 
 set_option hygiene false in
-local notation "FR" => Spike.Lib.X64HelloRdCf.frH c0S.env
+local notation "FR" => Spike.Lib.X64HelloRdCf.frH (c0S lbs).env
 
 set_option hygiene false in
 local notation "KR" => Spike.Lib.X64.PhRec.K (Ly) (RS0)
@@ -114,7 +116,7 @@ set_option hygiene false in
 local notation "RM" => RS helloLsw (TOP)
 
 set_option hygiene false in
-local notation "J'" => rdJH (Ly).lab (RM) (JS (Ly) 0#64 c0S)
+local notation "J'" => rdJH (Ly).lab (RM) (JS (Ly) 0#64 (c0S lbs))
 
 set_option hygiene false in
 /-- The fragment `I` asked only with `r1Of` unmapped. -/
@@ -122,7 +124,7 @@ local notation "IU" => invUH hpw i0 I
 
 set_option hygiene false in
 /-- Level 0's memory sides at a fragment `J` (the landing's). -/
-local notation "MSU" => fun (J : Spike.Lib.X64ConsumerS.InvS) => msUH (asm := asm) hpw i0 E rd J ls
+local notation "MSU" => fun (J : Spike.Lib.X64ConsumerS.InvS) => msUH lbs (asm := asm) hpw i0 E rd J ls
 
 set_option hygiene false in
 /-- The level's memory sides at a fragment `J` after rodata's allocation of `l` at `b`, `n` words, at `fs`. -/
@@ -132,7 +134,7 @@ local notation "MS1" => fun (J : Spike.Lib.X64ConsumerS.InvS) (l : WeakMem.Alloc
     ((Scc.Sem.X64.target (Scc.Sem.X64.kernel 2) E).marks asm (Ly).Λ) rd
     (Spike.Lib.X64HelloGOf2H.gWH hpw IH (Spike.Lib.X64WakeHG.cTW hpw IH))
     (fun s _ => Spike.Lib.X64.HelloPh.ownGH (Ly) NT s)
-    (AR) J (Spike.Lib.X64ConsumerA.upd (LB) l b) (Spike.Lib.X64ConsumerA.updN (ls0T ls) l n) fs
+    (AR) J (Spike.Lib.X64ConsumerA.upd (LB) l b) (Spike.Lib.X64ConsumerA.updN (ls0T lbs ls) l n) fs
 
 set_option hygiene false in
 /-- The root data's owned words (main's and the worker's TCB words appended to `ownGH`). -/
@@ -141,7 +143,7 @@ local notation "OX" => Spike.Lib.X64.HelloPh.ownGHXW (Ly) (NT)
 set_option hygiene false in
 /-- Level 0's memory sides at a fragment `J` at `ownGHXW`. -/
 local notation "MSUX" => fun (J : Spike.Lib.X64ConsumerS.InvS) =>
-  Spike.Lib.X64.HelloPh.StartH0U.msUHg (asm := asm) hpw i0 (OX) E rd J ls
+  Spike.Lib.X64.HelloPh.StartH0U.msUHg lbs (asm := asm) hpw i0 (OX) E rd J ls
 
 set_option hygiene false in
 /-- The level's memory sides at a fragment `J` after rodata's allocation of `l` at `b`, `n` words, at `fs`, at
@@ -152,11 +154,11 @@ local notation "MS1X" => fun (J : Spike.Lib.X64ConsumerS.InvS) (l : WeakMem.Allo
     ((Scc.Sem.X64.target (Scc.Sem.X64.kernel 2) E).marks asm (Ly).Λ) rd
     (Spike.Lib.X64HelloGOf2H.gWH hpw IH (Spike.Lib.X64WakeHG.cTW hpw IH))
     (fun s _ => (OX) s)
-    (AR) J (Spike.Lib.X64ConsumerA.upd (LB) l b) (Spike.Lib.X64ConsumerA.updN (ls0T ls) l n) fs
+    (AR) J (Spike.Lib.X64ConsumerA.upd (LB) l b) (Spike.Lib.X64ConsumerA.updN (ls0T lbs ls) l n) fs
 
 set_option hygiene false in
 /-- The level at the root's choices at `ownGHXW`. -/
-local notation "W1X" => Spike.Lib.X64.HelloPh.Level1I.W1Rg (asm := asm) hpw i0 E rd ls (OX)
+local notation "W1X" => Spike.Lib.X64.HelloPh.Level1I.W1Rg lbs (asm := asm) hpw i0 E rd ls (OX)
 
 /-! ## The heap abort's band -/
 
@@ -208,22 +210,22 @@ theorem hP_level1X
     (hI : RdImms (Ly).Λ) (himm : (Ly).Λ.imms Spike.Lib.SrcCalls.setupCont "me" 0 = some (tcb0 (Ly).Λ))
     (hz : (Ly).Λ.imms newTerm "z" 0 = some 0)
     (hX : ∀ l b n, (LB) l = none → AllocLand (AR).heap (AR).cells b n →
-      Spike.Lib.X64.HelloPh.LandR1U.HLand2U (asm := asm) hpw i0 E rd ls l b n ((MS1X) I l b n []).xa) :
+      Spike.Lib.X64.HelloPh.LandR1U.HLand2U lbs (asm := asm) hpw i0 E rd ls l b n ((MS1X) I l b n []).xa) :
     ∀ l b n m0 σC, (LB) l = none → AllocLand (AR).heap (AR).cells b n →
       σC.slot (-16) = Spike.Lib.X64.Flow.Ret0.pinA (Ly).lab + 0#64 + 8#64 →
       ∃ Jp' Jx1 J2 J2' J3 J4 J4x J5 Jr : FAS → Spike.Lib.Ctl → Prop,
       MainWcPS ((W1X) l b n) (KR) helloSrc (Spike.Lib.X64ConsumerA.upd (LB) l b)
         ((MS1X) (IU) l b n) (Ly).exe (Ly).endPc (RM) helloD (FS (Ly) (RS0) helloLsw 0#64 (TOP)) (FR) m0 σC
         (JpT (JpL (R := RM) ((MSUX) (IU) [FR]) (Ly).lab (mRdJ0 (J') σC) (mRdJ0 (J') σC) l b n) (TV))
-        Jp' Jx1 J2 J2' J3 J4 J4x J5 Jr (Spike.Lib.X64.HelloPh.Land.Jr1LH hpw i0 l b) (TV) := by
+        Jp' Jx1 J2 J2' J3 J4 J4x J5 Jr (Spike.Lib.X64.HelloPh.Land.Jr1LH lbs hpw i0 l b) (TV) := by
   intro l b n m0 σC hl hb hslot
   have hp : o.prog = SccCode.helloCells := Option.some.inj (hpa.symm.trans hhp)
-  have hJ : ∀ σ c, Spike.Lib.X64.HelloPh.Land.Jr1LH hpw i0 l b σ c →
+  have hJ : ∀ σ c, Spike.Lib.X64.HelloPh.Land.Jr1LH lbs hpw i0 l b σ c →
       ∃ w0 w1 w2 mw, c = Spike.Lib.X64HelloMainPreSrc.c0H w0 w1 w2 mw := fun _ _ h => ⟨_, _, _, _, h.1.1⟩
-  have hbuf := hbuf_L1X (asm := asm) hpw i0 E rd (IU) ls hA13 (l := l) (b := b) (n := n) (m0 := m0) (σC := σC)
+  have hbuf := hbuf_L1X (lbs := lbs) (asm := asm) hpw i0 E rd (IU) ls hA13 (l := l) (b := b) (n := n) (m0 := m0) (σC := σC)
   have hJp := Spike.Lib.X64.HelloPh.RdJpL.jpT_rb (L0 := LB) (R := RM)
     (ms₀ := (MSUX) (IU) [FR]) (lab := (Ly).lab) (J0 := mRdJ0 (J') σC) (J1 := mRdJ0 (J') σC) (l := l) (b := b)
-    (w := n) (t := TV) (Spike.Lib.X64.HelloPh.RdJpL.rdJH_rdCN (lab := (Ly).lab) (J := JS (Ly) 0#64 c0S) (σC := σC))
+    (w := n) (t := TV) (Spike.Lib.X64.HelloPh.RdJpL.rdJH_rdCN (lab := (Ly).lab) (J := JS (Ly) 0#64 (c0S lbs)) (σC := σC))
   exact ⟨_, _, _, _, _, _, _, _, _, {
     hW := Spike.Lib.X64.HelloPh.MainWcL1RX.hW_L1X hpw i0 hpa hhp hlo0 hc hA13 hI himm hl
     hbp := fun _ _ h => Spike.Lib.X64.HelloPh.Level1.jpL_rbp h.1
@@ -268,10 +270,10 @@ theorem h1_level1PX
     (hz : i0 newTerm "z" 0 = some 0)
     /- the box store's landings at level 1 with `r1Of` unmapped, at `ownGHXW` -/
     (hX : ∀ l b n, (LB) l = none → AllocLand (AR).heap (AR).cells b n →
-      Spike.Lib.X64.HelloPh.LandR1U.HLand2U (asm := asm) hpw i0 E rd ls l b n ((MS1X) I l b n []).xa) :
+      Spike.Lib.X64.HelloPh.LandR1U.HLand2U lbs (asm := asm) hpw i0 E rd ls l b n ((MS1X) I l b n []).xa) :
     Spike.Lib.X64HelloPreA.H1StmtHF (W1X)
       (TakeCKS (AX) (Spike.Lib.X64.HelloPh.ClH (Ly))) (AR) (LB) ((MS1X) I) (Ly)
-      (Spike.Lib.X64.HelloPh.StartH0H1.RdLandHg (asm := asm) hpw i0 (OX) E rd I ls (mRdJ0 (J')))
+      (Spike.Lib.X64.HelloPh.StartH0H1.RdLandHg lbs (asm := asm) hpw i0 (OX) E rd I ls (mRdJ0 (J')))
       (Spike.Lib.X64HelloPreA.H1Gfp.inv1G (W1X) (XR hpw i0)
         (TakeCKS (AX) (Spike.Lib.X64.HelloPh.ClH (Ly))) (LB) ((MS1X) I)) [FR] := by
   have hp : o.prog = SccCode.helloCells := Option.some.inj (hpa.symm.trans hhp)

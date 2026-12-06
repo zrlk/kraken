@@ -1,1 +1,1 @@
-reject_devext.w:2:1: error: type error in 'main': main: device externs and device functions may be used only inside a device function
+reject_devext.w:4:3: error: an extern call is not in the accepted fragment (in 'main', binding 'o')

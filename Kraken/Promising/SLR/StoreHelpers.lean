@@ -39,7 +39,7 @@ theorem writeSuccs_tw {A : Arch} {tid : Nat} {iv : InstrViews} {cx cx' : Ctx} {k
     (hc : cx' ∈ writeSuccs A tid iv cx k false l v none extra) (hev : WriteEv tid cx cx' l v none tw) :
     WriteOk A tid iv cx k l none extra tw ∧
       cx'.views.vwOld = if A.storeKind k == .nt then cx.views.vwOld else max cx.views.vwOld tw := by
-  rcases (mem_writeSuccs A tid).mp hc with ⟨t, ht, w, hw, -, -, -, hok, rfl⟩ | ⟨hok, rfl⟩
+  rcases (mem_writeSuccs A tid).mp hc with ⟨t, ht, w, hw, -, -, -, hwdv, hok, rfl⟩ | ⟨hok, rfl⟩
   · rcases hev.cases with ⟨-, htw, -⟩ | ⟨hm, -⟩
     · have hp := hev.prom
       obtain rfl : t = tw := erase_inj hn htw hp
@@ -58,7 +58,7 @@ theorem writeSuccs_tw {A : Arch} {tid : Nat} {iv : InstrViews} {cx cx' : Ctx} {k
 /-- The only message a write event writes is its own. -/
 theorem writtenCx_writeEv {c : Config I} {t : Thread I} {tid : Nat} {cx' : Ctx} {l : Loc} {v : Val}
     {tr : Option Time} {tw : Time} {w : Msg} (hev : WriteEv tid (ctx₀ t tid c.mem) cx' l v tr tw)
-    (hw : WrittenCx c t cx' w) : w = ⟨l, v, tid⟩ := by
+    (hw : WrittenCx c t cx' w) : w = ⟨l, v, tid, none⟩ := by
   obtain ⟨ts, hget, hnp, hnew⟩ := hw
   have hts : ts = tw := by
     rcases hnew with hlt | hpr

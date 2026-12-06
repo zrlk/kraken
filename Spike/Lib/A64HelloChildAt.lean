@@ -25,6 +25,8 @@ import Spike.Lib.A64WakeChildAt
 import Spike.Lib.A64HelloWcSp6
 import Spike.Lib.A64HelloClonePreH
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.Flow.Worker.Hello.Child
 
 open Kraken Kraken.Promising Kraken.Promising.AArch64 Kraken.Promising.Lower.A64
@@ -108,7 +110,7 @@ pointer its `tls`. -/
 theorem clonePreH_child_at {exe : _root_.Executable} [Kraken.Executable.ValidLayout exe] {endPc : Int64}
     {kp : Nat} (hp : Lays exe helloProg kp) (hend : endPc = endOf exe helloProg kp)
     {Λ : Scc.Sem.Layout} {r0 r1 : Range} {X : State → Prop} {lbl : WeakMem.AllocLabel → Option Nat}
-    {t : Spike.Lib.WakeA64.Cfg} {s : TermRun.Cfg} (h : ClonePreH pfxM Λ r0 r1 X lbl t s)
+    {t : Spike.Lib.WakeA64.Cfg} {s : TermRun.Cfg} (h : ClonePreH lbs pfxM Λ r0 r1 X lbl t s)
     (hX : ∀ st, X st → st.exe = exe ∧ st.endPc = endPc ∧ st.decls = {})
     (htop : r1.lo + r1.size < 2 ^ 64) {lo : Int} (hlo : lo ≤ 0) (hsz : -lo ≤ r1.size) (cW : Ctl) :
     ∃ (th : Thread isaLSE2) (tls sl0 sl1 sl2 sl3 cA meW : Nat), t.1.threads = #[th] ∧

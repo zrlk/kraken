@@ -56,7 +56,7 @@ pcs off the write abort's (`hnab`); a placed label's words heap words
 (`hJn`); at the lane's `let` no `ZBad` (`hnz`; the walk's facts there, free
 variables placed, register bases, immediates, are `LaneC`'s). -/
 theorem laneC_w2 {kp : Nat} (hI : InstOk exe endPc prog lab μ own Tk K okPc ph kp)
-    {cx : FnCtx} (hf : FrameOk cx) (h1 : cx.frame ≤ 4095) (h16 : cx.frame % 16 = 0)
+    {cx : FnCtx} (hf : FrameOk cx) (hdv : cx.devRegs = []) (h1 : cx.frame ≤ 4095) (h16 : cx.frame % 16 = 0)
     (hR : R.OK) (hal : R.base.toNat % 16 = 0) (hlo : R.lo ≤ -(cx.frame : Int)) (hhi : 0 ≤ R.hi)
     (hl : R.lo % 8 = 0) (hh : R.hi % 8 = 0) (hsub : rS.Sub Λ.stackPool) (hfit : rS.lo + rS.size ≤ 2 ^ 64)
     (hFO : ∀ m, F m → StackOff rS R m) (hFS : FStable R F) (hp : ProgNoS ZBad p) {ra0 : Int64}
@@ -79,7 +79,7 @@ theorem laneC_w2 {kp : Nat} (hI : InstOk exe endPc prog lab μ own Tk K okPc ph 
     LaneC p lbl lsize lcx cx (CdC prog okPc ph lab ra0) Bl exe endPc R F W K ms fp ra tp fs G0 Λ.imms T Ab' := by
   have hCd : ∀ pc blk, CdC prog okPc ph lab ra0 pc blk → CdOf exe endPc pc blk := by
     rw [← hI.labOk]; exact cdOf_cdC hI.lays hI.endOk
-  exact laneC_of hf h1 h16 hFS hR hal hlo hhi hCd hW₀ hrd hroom hrg hwn lcx tp
+  exact laneC_of hf hdv h1 h16 hFS hR hal hlo hhi hCd hW₀ hrd hroom hrg hwn lcx tp
     fun c0 pc t env lits cs bufs _ _ _ hG0 hT htot hlb himm hH =>
       laneW_w2 hI hf h1 h16 hR hal hlo hhi hl hh hsub hfit hFO hFS hp hnab hrs hfp (ms fs)
         (fun _ _ h => slotRepAt_bodyN2 _ _ h.1) (hJn c0 pc t env lits cs bufs · · hG0 hT)
@@ -111,7 +111,7 @@ words heap words (`hHW`); at the lane's `let` the walk's facts (free
 variables placed, register bases, immediates, from `LaneC`). -/
 theorem laneC_w2G {kp : Nat} (hI : InstOk exe endPc prog lab μ own Tk K okPc ph kp)
     (hpr : Scc.Cert.Rt.A64.Print.printIn prog = true) (hab : Scc.Cert.Rt.A64.Abort.abortIn prog = true)
-    {cx : FnCtx} (hf : FrameOk cx) (h1 : cx.frame ≤ 4095) (h16 : cx.frame % 16 = 0)
+    {cx : FnCtx} (hf : FrameOk cx) (hdv : cx.devRegs = []) (h1 : cx.frame ≤ 4095) (h16 : cx.frame % 16 = 0)
     (hR : R.OK) (hal : R.base.toNat % 16 = 0) (hlo : R.lo ≤ -(cx.frame : Int)) (hhi : 0 ≤ R.hi)
     (hl : R.lo % 8 = 0) (hh : R.hi % 8 = 0) (hsub : rS.Sub Λ.stackPool) (hfit : rS.lo + rS.size ≤ 2 ^ 64)
     (hFO : ∀ m, F m → StackOff rS R m) (hFS : FStable R F) (hp : ProgNoS ZBad p) {ra0 : Int64}
@@ -136,7 +136,7 @@ theorem laneC_w2G {kp : Nat} (hI : InstOk exe endPc prog lab μ own Tk K okPc ph
     rwa [hI.labOk] at this
   have hCd : ∀ pc blk, CdC prog okPc ph lab ra0 pc blk → CdOf exe endPc pc blk := by
     rw [← hI.labOk]; exact cdOf_cdC hI.lays hI.endOk
-  refine laneC_of hf h1 h16 hFS hR hal hlo hhi (fun _ _ h => hCd _ _ (hcl _ _ h).toCdC) hW₀ hrd hroom hrg hwn
+  refine laneC_of hf hdv h1 h16 hFS hR hal hlo hhi (fun _ _ h => hCd _ _ (hcl _ _ h).toCdC) hW₀ hrd hroom hrg hwn
     lcx tp
     fun c0 pc t env lits cs bufs _ _ _ hG0 hT htot hlb himm hH => ?_
   have hF : ∀ c, LocalRun p c0 c → FrOk2 c fs := fun c h =>
@@ -169,7 +169,7 @@ heap words (`hHW`); at the lane's `let` the walk's facts (free variables
 placed, register bases, immediates, from `LaneC`). -/
 theorem laneC_w2' {kp : Nat} (hI : InstOk exe endPc prog lab μ own Tk K okPc ph kp)
     (hpr : Scc.Cert.Rt.A64.Print.printIn prog = true) (hab : Scc.Cert.Rt.A64.Abort.abortIn prog = true)
-    {cx : FnCtx} (hf : FrameOk cx) (h1 : cx.frame ≤ 4095) (h16 : cx.frame % 16 = 0)
+    {cx : FnCtx} (hf : FrameOk cx) (hdv : cx.devRegs = []) (h1 : cx.frame ≤ 4095) (h16 : cx.frame % 16 = 0)
     (hR : R.OK) (hal : R.base.toNat % 16 = 0) (hlo : R.lo ≤ -(cx.frame : Int)) (hhi : 0 ≤ R.hi)
     (hl : R.lo % 8 = 0) (hh : R.hi % 8 = 0) (hsub : rS.Sub Λ.stackPool) (hfit : rS.lo + rS.size ≤ 2 ^ 64)
     (hFO : ∀ m, F m → StackOff rS R m) (hFS : FStable R F) (hp : ProgNoS ZBad p) {ra0 : Int64}
@@ -188,7 +188,7 @@ theorem laneC_w2' {kp : Nat} (hI : InstOk exe endPc prog lab μ own Tk K okPc ph
     {G0 : Ctl → Prop} {T : Expr → Prop} {Ab' : FragS isaLSE2}
     (hG0F : ∀ c0, G0 c0 → FrOk2 c0 fs) :
     LaneC p lbl lsize lcx cx (CdCL prog okPc ph lab ra0) Bl exe endPc R F W K ms fp ra tp fs G0 Λ.imms T Ab' :=
-  laneC_w2G hI hpr hab hf h1 h16 hR hal hlo hhi hl hh hsub hfit hFO hFS hp (fun _ _ h => h) hend hrs hfp lcx tp
+  laneC_w2G hI hpr hab hf hdv h1 h16 hR hal hlo hhi hl hh hsub hfit hFO hFS hp (fun _ _ h => h) hend hrs hfp lcx tp
     hW₀ hrd hroom hrg hwn hHW hG0F
 
 /-- **A lane store's premise inside `W2` at `CdCLE`** (`LaneC` at `CdCLE`,
@@ -201,7 +201,7 @@ placed label's words heap words (`hHW`); at the lane's `let` the walk's
 facts (free variables placed, register bases, immediates, from `LaneC`). -/
 theorem laneC_w2E {kp : Nat} (hI : InstOk exe endPc prog lab μ own Tk K okPc ph kp)
     (hpr : Scc.Cert.Rt.A64.Print.printIn prog = true) (hab : Scc.Cert.Rt.A64.Abort.abortIn prog = true)
-    {cx : FnCtx} (hf : FrameOk cx) (h1 : cx.frame ≤ 4095) (h16 : cx.frame % 16 = 0)
+    {cx : FnCtx} (hf : FrameOk cx) (hdv : cx.devRegs = []) (h1 : cx.frame ≤ 4095) (h16 : cx.frame % 16 = 0)
     (hR : R.OK) (hal : R.base.toNat % 16 = 0) (hlo : R.lo ≤ -(cx.frame : Int)) (hhi : 0 ≤ R.hi)
     (hl : R.lo % 8 = 0) (hh : R.hi % 8 = 0) (hsub : rS.Sub Λ.stackPool) (hfit : rS.lo + rS.size ≤ 2 ^ 64)
     (hFO : ∀ m, F m → StackOff rS R m) (hFS : FStable R F) (hp : ProgNoS ZBad p) {ra0 : Int64}
@@ -217,7 +217,7 @@ theorem laneC_w2E {kp : Nat} (hI : InstOk exe endPc prog lab μ own Tk K okPc ph
     {G0 : Ctl → Prop} {T : Expr → Prop} {Ab' : FragS isaLSE2}
     (hG0F : ∀ c0, G0 c0 → FrOk2 c0 fs) :
     LaneC p lbl lsize lcx cx (CdCLE prog okPc ph lab ra0) Bl exe endPc R F W K ms fp ra tp fs G0 Λ.imms T Ab' :=
-  laneC_w2G hI hpr hab hf h1 h16 hR hal hlo hhi hl hh hsub hfit hFO hFS hp (fun _ _ h => h.toCdCL)
+  laneC_w2G hI hpr hab hf hdv h1 h16 hR hal hlo hhi hl hh hsub hfit hFO hFS hp (fun _ _ h => h.toCdCL)
     (fun _ _ _ h => posOff_end_lane h) hrs hfp lcx tp hW₀ hrd hroom hrg hwn hHW hG0F
 
 /--

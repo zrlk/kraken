@@ -51,12 +51,12 @@ assembler text `asm` the loader parses to it (`hpa`), `asm` is `Correct`
 over `target (kernel 1) E` at every admissible entry state `E`, at `Λ` with
 no static label and the lowering's immediates (as
 `a64_scc_correctE_text_closedAt1`). -/
-theorem a64_scc_correctE_text_closedAt1_tail (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted1 [d] = true)
+theorem a64_scc_correctE_text_closedAt1_tail {lbs : Nat} (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted1 [d] = true)
     (hlow : ∃ em, Scc.Lower.A64.lowerAll? cfg [d] = .ok em) {T : Program}
     (h : placeOKAt pcfg Λ (withTail (O) T) = true) {asm : String}
     (hpa : Scc.Cert.Link.A64.parsesTo asm (withTail (O) T).prog (withTail (O) T).secs = true)
     {B : Scc.Sem.Budget} {arch : WeakMem.Arch} :
-    Scc.Sem.A64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) [d])
+    Scc.Sem.A64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) [d])
       { Λ with static := fun _ => none, imms := Scc.Lower.imms1Of [d] } B asm := by
   have h' : placeOKAt pcfg { Λ with static := fun _ => none } (withTail (O) T) = true :=
     (Scc.Cert.PlaceOK.A64.placeOKAt_static pcfg Λ _ (fun _ => none) Λ.imms).trans h
@@ -71,12 +71,12 @@ theorem a64_scc_correctE_text_closedAt1_tail (Λ : Scc.Sem.Layout) (hd : Scc.Low
 `a64_scc_correctE_text_closedAt`'s statement for the output with the tail,
 from `a64_scc_correctE_text_closedAt1_tail` (as
 `a64_scc_correctE_text_closedAt_of1`). -/
-theorem a64_scc_correctE_text_closedAt_tail (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted0 [d] = true)
+theorem a64_scc_correctE_text_closedAt_tail {lbs : Nat} (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted0 [d] = true)
     (hlow : ∃ em, Scc.Lower.A64.lowerAll? cfg [d] = .ok em) {T : Program}
     (h : placeOKAt pcfg Λ (withTail (O) T) = true) {asm : String}
     (hpa : Scc.Cert.Link.A64.parsesTo asm (withTail (O) T).prog (withTail (O) T).secs = true)
     {B : Scc.Sem.Budget} {arch : WeakMem.Arch} :
-    Scc.Sem.A64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) [d])
+    Scc.Sem.A64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) [d])
       { Λ with static := fun _ => none, imms := Spike.Lib.LowerNode.immsOf d } B asm :=
   Spike.Lib.ImmsMono.a64_correctE_imms_mono'
     (Λ := { Λ with static := fun _ => none })

@@ -46,7 +46,8 @@ theorem entryR_of {p : Prog} {Eg : GEnv} {i : Nat} {S : AllocLabel → Prop} {th
     (hchk : check p { vars := [("a", t, true)], ret := r } (.tail f [] (.var "a") ts) = .ok ())
     (htv : TvOK { vars := [("a", t, true)], ret := r })
     (hv : VRR (fun _ => 0) (Cut Eg i S) t (shp t) ws .zero) (hlay : Lay [] t t ws)
-    (hts : ts.all TermScope.argOK = true) (hwt : TermScope.wrapOK t = true) :
+    (hts : ts.all TermScope.argOK = true) (hwt : TermScope.wrapOK t = true)
+    (hDF : DevFree (Cut Eg i S)) :
     ThInvRE p (Cut Eg i S) th Tot ∧ ThInvE p (Cut Eg i S) th := by
   have hfind : ∀ x e, ([("a", t, true)] : List (String × Ty × Bool)).find? (·.1 == x) = some e →
       x = "a" ∧ e = ("a", t, true) := by
@@ -55,7 +56,7 @@ theorem entryR_of {p : Prog} {Eg : GEnv} {i : Nat} {S : AllocLabel → Prop} {th
     · subst hx; simp at h; exact ⟨rfl, h.symm⟩
     · have : ("a" == x) = false := by simpa using hx
       simp [List.find?, this] at h
-  have hE : EnvOK p (Cut Eg i S) := ⟨hp, Coh_CE (Cut Eg i S), CohR_CE (Cut Eg i S)⟩
+  have hE : EnvOK p (Cut Eg i S) := ⟨hp, Coh_CE (Cut Eg i S), CohR_CE (Cut Eg i S), hDF⟩
   have hT : TypedK p (Cut Eg i S) { vars := [("a", t, true)], ret := r } th.term := by
     rw [hterm]
     exact ⟨check_sound p _ _ hchk, TermInit.checkW_tail_of hchk hts,

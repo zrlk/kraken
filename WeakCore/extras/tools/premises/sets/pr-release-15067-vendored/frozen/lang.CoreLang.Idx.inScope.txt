@@ -1,0 +1,10 @@
+CoreLang.Idx : Type
+CoreLang.Idx.inScope : Nat → CoreLang.Idx → Bool
+  eq_def ∀ (n : Nat) (x : CoreLang.Idx),
+  CoreLang.Idx.inScope n x =
+    match x with
+    | CoreLang.Idx.lit n => true
+    | CoreLang.Idx.var k => decide (k < n)
+    | i.add j => CoreLang.Idx.inScope n i && CoreLang.Idx.inScope n j
+    | i.sub j => CoreLang.Idx.inScope n i && CoreLang.Idx.inScope n j
+    | CoreLang.Idx.smul n_1 i => CoreLang.Idx.inScope n i

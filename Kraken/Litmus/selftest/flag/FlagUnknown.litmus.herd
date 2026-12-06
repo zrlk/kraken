@@ -1,0 +1,12 @@
+Test FlagUnknown Allowed
+States 3
+1:X0=0; 1:X2=0;
+1:X0=0; 1:X2=1;
+1:X0=1; 1:X2=1;
+No
+Witnesses
+Positive: 0 Negative: 3
+Flag Warning-BBM-expected
+Condition exists (1:X0=1 /\ 1:X2=0)
+Observation FlagUnknown Never 0 3
+

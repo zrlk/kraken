@@ -28,8 +28,7 @@ theorem colIdx_ge {M b l c : Nat} (hM : 0 < M) : b ≤ colIdx M b l c := by
 
 theorem freshLabel_inj {base n i k₁ k₂ : Nat} (hn : 0 < n) (e : freshLabel base n i k₁ = freshLabel base n i k₂) :
     k₁ = k₂ := by
-  unfold freshLabel at e
-  exact Nat.eq_of_mul_eq_mul_left hn (Nat.add_left_cancel e)
+  exact (freshLabel_inj2 e).2
 
 /-- The copy / move label of row `l` at column `c`, base `b`. -/
 def planLbl (base n i M b l c : Nat) : WeakMem.AllocLabel := freshLabel base n i (colIdx M b l c)

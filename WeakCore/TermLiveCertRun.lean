@@ -1,12 +1,15 @@
 import WeakCore.TermLiveCertMoves
 import WeakCore.TermLiveCertKey
 import WeakCore.TermLiveX
-/-! # TermLiveCertRun — item 38 v1: the soundness of `check` (G2)
+/-! # TermLiveCertRun — the soundness of `check` (G2)
 
-A promise-free `machineE` run from `c0` walks the certificate's nodes (`run_nodes`); past some point it visits only
+A promise-free `machineH` run (`machineE` plus havoc reads, Dev R5) from `c0` walks the certificate's nodes (`run_nodes`); past some point it visits only
 nodes it visits infinitely often; those are quiet (`FairS.prog`, and finitely many nodes with monotone memory and
 coherence views admit only finitely many `Progress` steps); the ranks then stabilise; a spinning thread gives a move
-inside the final rank, which refutes `noSpin`, and `unfair j` is refuted by `FairS.weak`. -/
+inside the final rank, which refutes `noSpin`, and `unfair j` is refuted by `FairS.weak`.
+
+(Dev, R5) Liveness under havoc holds only when a poll's progress does not depend on the device; otherwise put the
+poller in `X` or restrict `V`. Non-vacuity on device memory: `TermLiveCertDevWit`. -/
 
 namespace TermLiveCert
 open CoreLang CoreTerm TermRun TermLiveMach TermLiveL3 TermProgress TermLiveProps TermSpawnStep TermExtStep
@@ -50,17 +53,17 @@ theorem wake_vs (c : Cfg) (i : Nat) (v : WeakMem.Ts) (n : ExtName) (ws : List Wo
 /-- A `machineE` thread move keeps `CfgCoh`, extends memory and raises no existing thread's coherence view. -/
 theorem moveE_facts {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} {i : Nat} (hc : CfgCoh c)
     (h : mstepE p k arch c (i, .thr) c') : CfgCoh c' ∧ MemExt c.mem c'.mem ∧ CohLeX c c' := by
-  rcases h with ⟨h1, -⟩ | (⟨x, f, a, T, ts, e, th, rt, ws, h1, h2, h3, h4, h5, h6⟩ |
-      ⟨x, f, is, a, T, ts, e, th, d, rt, ws, h1, h2, h3, h4, h5, h6, h7⟩) |
+  rcases h with ⟨h1, -⟩ | (⟨x, f, a, T, ts, e, th, rt, ws, h1, h2, h3, h5, h6⟩ |
+      ⟨x, f, is, a, T, ts, e, th, d, rt, ws, h1, h2, h3, h5, h6, h7⟩) |
       ⟨x, n, a, e, th, rt, ws, rs, h1, h2, h3, h4, h5, -, h6, rfl⟩
   · obtain ⟨hc', hl⟩ := threadSteps_coh h1 hc
     exact ⟨hc', threadSteps_ext h1, CohLeX.ofCohLe hl⟩
-  · have hs : TermLiveX.SpawnBy p k arch c.cap c i c' := .inl ⟨x, f, a, T, ts, e, th, rt, ws, h1, h2, h3, h4, h5, h6⟩
-    obtain ⟨hm, hcc, -, -⟩ := TermLiveX.spawnBy_sound hs
+  · have hs : TermLiveX.SpawnBy p k arch c i c' := .inl ⟨x, f, a, T, ts, e, th, rt, ws, h1, h2, h3, h5, h6⟩
+    obtain ⟨hm, hcc, -⟩ := TermLiveX.spawnBy_sound hs
     exact ⟨(hcc hc).1, hm, (hcc hc).2⟩
-  · have hs : TermLiveX.SpawnBy p k arch c.cap c i c' :=
-      .inr ⟨x, f, is, a, T, ts, e, th, d, rt, ws, h1, h2, h3, h4, h5, h6, h7⟩
-    obtain ⟨hm, hcc, -, -⟩ := TermLiveX.spawnBy_sound hs
+  · have hs : TermLiveX.SpawnBy p k arch c i c' :=
+      .inr ⟨x, f, is, a, T, ts, e, th, d, rt, ws, h1, h2, h3, h5, h6, h7⟩
+    obtain ⟨hm, hcc, -⟩ := TermLiveX.spawnBy_sound hs
     exact ⟨(hcc hc).1, hm, (hcc hc).2⟩
   · obtain ⟨hm0, hsz0, hv0⟩ := extCfg_facts h1 x n e ws rs
     have hm : (wake (extCfg c i th x n e ws rs) i (relView th.vs) n ws).mem = c.mem := by rw [wake_mem]; exact hm0
@@ -85,6 +88,15 @@ theorem moveE_facts {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} {
       simp only [Option.map_some, Option.some.injEq] at this
       rw [this]
       exact Nat.le_refl _
+
+/-- (Dev, R5) A `machineH` thread move (a `machineE` thread move or a havoc move) keeps `CfgCoh`, extends memory and
+raises no existing thread's coherence view. -/
+theorem moveH_facts {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} {i : Nat} (hc : CfgCoh c)
+    (h : mstepH p k arch c (i, .thr) c') : CfgCoh c' ∧ MemExt c.mem c'.mem ∧ CohLeX c c' := by
+  rcases h with h | ⟨h, -⟩
+  · exact moveE_facts hc h
+  · obtain ⟨hc', hl⟩ := havoc_coh h hc
+    exact ⟨hc', havoc_ext h, CohLeX.ofCohLe hl⟩
 
 /-- (D4) A `machineE` environment move (a spurious wake) is `extCfg` at a park site: it keeps `CfgCoh`, memory,
 every coherence view and the thread count. -/
@@ -161,7 +173,7 @@ theorem nodeOK_spec {v : Nat} (h : ct.nodeOK p k arch X V v = true) :
   unfold Cert.nodeOK at h
   simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, List.mem_range] at h
   obtain ⟨⟨⟨⟨hpf, -⟩, hi⟩, -⟩, -⟩ := h
-  refine ⟨hpf, fun i hlt => ⟨(hi i hlt).1, fun e w hew => ?_⟩⟩
+  refine ⟨hpf, fun i hlt => ⟨(hi i hlt).1.2, fun e w hew => ?_⟩⟩
   obtain ⟨h2, hj⟩ := (hi i hlt).2 (e, w) hew
   simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.or_eq_true, Bool.not_eq_true'] at h2
   obtain ⟨⟨hw, hkey⟩, h3⟩ := h2
@@ -360,7 +372,7 @@ theorem noninc_stab {g : Nat → Nat} : ∀ (a n0 : Nat), g n0 ≤ a → (∀ n,
 open Classical in
 /-- The next node index: the target the certificate names for the move taken, if any. -/
 noncomputable def idxNext (p : Prog) (k : Promises.Knobs) (arch : Arch) (V : List Nat) (ct : Cert)
-    (r : LRun (machineE p k arch).L) (n v : Nat) : Nat :=
+    (r : LRun (machineH p k arch).L) (n v : Nat) : Nat :=
   match (r.lbl n : Option (Nat × Lbl)) with
   | some (i, .thr) => if h : ∃ w, (r.cfg (n + 1), w) ∈ ct.mt p k arch V v i then Classical.choose h else v
   | some (_, .env) => if h : ∃ w, (r.cfg (n + 1), w) ∈ ct.me p k arch v then Classical.choose h else v
@@ -368,15 +380,15 @@ noncomputable def idxNext (p : Prog) (k : Promises.Knobs) (arch : Arch) (V : Lis
 
 /-- The node index of the run at `n`. -/
 noncomputable def idx (p : Prog) (k : Promises.Knobs) (arch : Arch) (V : List Nat) (ct : Cert)
-    (r : LRun (machineE p k arch).L) : Nat → Nat
+    (r : LRun (machineH p k arch).L) : Nat → Nat
   | 0 => 0
   | n + 1 => idxNext p k arch V ct r n (idx p k arch V ct r n)
 
 section Run
 variable {p : Prog} {k : Promises.Knobs} {arch : Arch} {X : List Nat} {V : List Nat} {ct : Cert} {c0 : Cfg}
-  {r : LRun (machineE p k arch).L}
+  {r : LRun (machineH p k arch).L}
 
-theorem lbl_cases (hpf : PromiseFreeRun r) (n : Nat) :
+theorem lbl_cases (hpf : PromiseFreeRunH r) (n : Nat) :
     r.lbl n = none ∨ (∃ i, r.lbl n = some (i, .thr)) ∨ ∃ i, r.lbl n = some (i, .env) := by
   cases h : r.lbl n with
   | none => exact Or.inl rfl
@@ -399,7 +411,7 @@ theorem idx_none (n : Nat) (hl : r.lbl n = none) : idx p k arch V ct r (n + 1) =
   simp [idx, idxNext, hl]
 
 /-- One step of the run on the certificate. -/
-theorem run_step (hc : check p k arch X V ct c0 = true) (hr : (machineE p k arch).Run r) (hsr : ScriptedRun V r)
+theorem run_step (hc : check p k arch X V ct c0 = true) (hr : (machineH p k arch).Run r) (hsr : ScriptedRun V r)
     (n : Nat)
     (hv : idx p k arch V ct r n < ct.nodes.size) (heq : r.cfg n = ct.nd (idx p k arch V ct r n))
     (hcoh : CfgCoh (r.cfg n)) (i : Nat) (hl : r.lbl n = some (i, .thr)) :
@@ -407,13 +419,15 @@ theorem run_step (hc : check p k arch X V ct c0 = true) (hr : (machineE p k arch
       idx p k arch V ct r (n + 1) < ct.nodes.size ∧ r.cfg (n + 1) = ct.nd (idx p k arch V ct r (n + 1)) ∧
       CfgCoh (r.cfg (n + 1)) := by
   have hm := hr n
-  have hst : mstepE p k arch (r.cfg n) (i, .thr) (r.cfg (n + 1)) := by rw [hl] at hm; exact hm
-  obtain ⟨hcoh', -, -⟩ := moveE_facts hcoh hst
+  have hst : mstepH p k arch (r.cfg n) (i, .thr) (r.cfg (n + 1)) := by rw [hl] at hm; exact hm
+  obtain ⟨hcoh', -, -⟩ := moveH_facts hcoh hst
   rw [heq] at hst
   obtain ⟨-, -, hall⟩ := check_spec hc
   obtain ⟨hpfv, -⟩ := nodeOK_spec (hall _ hv)
-  have hin := movesPF_complete (pfB_noPromises hpfv i) hst
-    (fun th x w a e' h1 h2 => hsr n i th x w a e' hl (by rw [heq]; exact h1) h2)
+  have hin := movesPF_completeH (pfB_noPromises hpfv i) hst
+    (fun th x w a e' h1 h2 => hsr.1 n i th x w a e' hl (by rw [heq]; exact h1) h2)
+    (fun th x d τ kq a e' h1 h2 => hsr.2.1 n i th x d τ kq a e' hl (by rw [heq]; exact h1) h2)
+    (fun hh => by rw [← heq] at hh ⊢; exact hsr.2.2 n i hl hh)
   obtain ⟨w, hw, -⟩ := move_node hc hv hin
   have hex : ∃ w, (r.cfg (n + 1), w) ∈ ct.mt p k arch V (idx p k arch V ct r n) i := ⟨w, hw⟩
   have hi : idx p k arch V ct r (n + 1) = Classical.choose hex := by simp [idx, idxNext, hl, hex]
@@ -423,7 +437,7 @@ theorem run_step (hc : check p k arch X V ct c0 = true) (hr : (machineE p k arch
   exact ⟨hsp, hw', by rw [← hcan, canon_self hcoh'], hcoh'⟩
 
 /-- (D4) An environment step of the run on the certificate. -/
-theorem run_step_env (hc : check p k arch X V ct c0 = true) (hr : (machineE p k arch).Run r) (n : Nat)
+theorem run_step_env (hc : check p k arch X V ct c0 = true) (hr : (machineH p k arch).Run r) (n : Nat)
     (hv : idx p k arch V ct r n < ct.nodes.size) (heq : r.cfg n = ct.nd (idx p k arch V ct r n))
     (hcoh : CfgCoh (r.cfg n)) (i : Nat) (hl : r.lbl n = some (i, .env)) :
     (r.cfg (n + 1), idx p k arch V ct r (n + 1)) ∈ ct.me p k arch (idx p k arch V ct r n) ∧
@@ -444,8 +458,8 @@ theorem run_step_env (hc : check p k arch X V ct c0 = true) (hr : (machineE p k 
   exact ⟨hsp, hw', by rw [← hcan, canon_self hcoh'], hcoh'⟩
 
 /-- **The run walks the certificate.** -/
-theorem run_nodes (hc : check p k arch X V ct c0 = true) (h0 : CfgCoh c0) (hr : (machineE p k arch).Run r)
-    (hs : r.cfg 0 = c0) (hpf : PromiseFreeRun r) (hsr : ScriptedRun V r) :
+theorem run_nodes (hc : check p k arch X V ct c0 = true) (h0 : CfgCoh c0) (hr : (machineH p k arch).Run r)
+    (hs : r.cfg 0 = c0) (hpf : PromiseFreeRunH r) (hsr : ScriptedRun V r) :
     ∀ n, idx p k arch V ct r n < ct.nodes.size ∧ r.cfg n = ct.nd (idx p k arch V ct r n) ∧ CfgCoh (r.cfg n)
   | 0 => by
     obtain ⟨hN, hkey, -⟩ := check_spec hc
@@ -465,8 +479,8 @@ theorem run_nodes (hc : check p k arch X V ct c0 = true) (h0 : CfgCoh c0) (hr : 
     · exact (run_step_env hc hr n hv heq hcoh i hl).2
 
 /-- The move taken at `n` is a certificate edge into the next node. -/
-theorem idx_step (hc : check p k arch X V ct c0 = true) (h0 : CfgCoh c0) (hr : (machineE p k arch).Run r)
-    (hs : r.cfg 0 = c0) (hpf : PromiseFreeRun r) (hsr : ScriptedRun V r) (n i : Nat) (hl : r.lbl n = some (i, .thr)) :
+theorem idx_step (hc : check p k arch X V ct c0 = true) (h0 : CfgCoh c0) (hr : (machineH p k arch).Run r)
+    (hs : r.cfg 0 = c0) (hpf : PromiseFreeRunH r) (hsr : ScriptedRun V r) (n i : Nat) (hl : r.lbl n = some (i, .thr)) :
     (r.cfg (n + 1), idx p k arch V ct r (n + 1)) ∈ ct.mt p k arch V (idx p k arch V ct r n) i := by
   obtain ⟨hv, heq, hcoh⟩ := run_nodes hc h0 hr hs hpf hsr n
   exact (run_step hc hr hsr n hv heq hcoh i hl).1
@@ -477,24 +491,24 @@ theorem progB_sound {c c' : Cfg} {i : Nat} (h : progB c c' i = true) : Progress 
   · exact Or.inl h
   · exact Or.inr ⟨b, hb⟩
 
-theorem run_mono_step (hc : check p k arch X V ct c0 = true) (h0 : CfgCoh c0) (hr : (machineE p k arch).Run r)
-    (hs : r.cfg 0 = c0) (hpf : PromiseFreeRun r) (hsr : ScriptedRun V r) (n : Nat) :
+theorem run_mono_step (hc : check p k arch X V ct c0 = true) (h0 : CfgCoh c0) (hr : (machineH p k arch).Run r)
+    (hs : r.cfg 0 = c0) (hpf : PromiseFreeRunH r) (hsr : ScriptedRun V r) (n : Nat) :
     (r.cfg n).mem.size ≤ (r.cfg (n + 1)).mem.size ∧ ∀ j b, cohOf (r.cfg n) j b ≤ cohOf (r.cfg (n + 1)) j b := by
   obtain ⟨-, -, hcoh⟩ := run_nodes hc h0 hr hs hpf hsr n
   have hm := hr n
   rcases lbl_cases hpf n with hl | ⟨i, hl⟩ | ⟨i, hl⟩
   · have he : r.cfg (n + 1) = r.cfg n := by rw [hl] at hm; exact hm
     rw [he]; exact ⟨Nat.le_refl _, fun _ _ => Nat.le_refl _⟩
-  · have hst : mstepE p k arch (r.cfg n) (i, .thr) (r.cfg (n + 1)) := by rw [hl] at hm; exact hm
-    obtain ⟨-, hme, hle⟩ := moveE_facts hcoh hst
+  · have hst : mstepH p k arch (r.cfg n) (i, .thr) (r.cfg (n + 1)) := by rw [hl] at hm; exact hm
+    obtain ⟨-, hme, hle⟩ := moveH_facts hcoh hst
     exact ⟨hme.size, fun j b => cohOf_of_cohLeX hle j b⟩
   · have hst : mstepE p k arch (r.cfg n) (i, .env) (r.cfg (n + 1)) := by rw [hl] at hm; exact hm
     obtain ⟨-, hme, hle, -⟩ := envE_facts hcoh hst
     exact ⟨hme.size, fun j b => cohOf_of_cohLeX hle j b⟩
 
 /-- Memory size and coherence views only grow along the run. -/
-theorem run_mono (hc : check p k arch X V ct c0 = true) (h0 : CfgCoh c0) (hr : (machineE p k arch).Run r)
-    (hs : r.cfg 0 = c0) (hpf : PromiseFreeRun r) (hsr : ScriptedRun V r) (n : Nat) :
+theorem run_mono (hc : check p k arch X V ct c0 = true) (h0 : CfgCoh c0) (hr : (machineH p k arch).Run r)
+    (hs : r.cfg 0 = c0) (hpf : PromiseFreeRunH r) (hsr : ScriptedRun V r) (n : Nat) :
     ∀ d, (r.cfg n).mem.size ≤ (r.cfg (n + d)).mem.size ∧ ∀ j b, cohOf (r.cfg n) j b ≤ cohOf (r.cfg (n + d)) j b
   | 0 => ⟨Nat.le_refl _, fun _ _ => Nat.le_refl _⟩
   | d + 1 => by
@@ -503,8 +517,8 @@ theorem run_mono (hc : check p k arch X V ct c0 = true) (h0 : CfgCoh c0) (hr : (
     exact ⟨Nat.le_trans h1 h3, fun j b => Nat.le_trans (h2 j b) (h4 j b)⟩
 
 /-- **Finitely many `Progress` steps.** Two progress steps at the same node would undo a strict increase. -/
-theorem prog_finite (hc : check p k arch X V ct c0 = true) (h0 : CfgCoh c0) (hr : (machineE p k arch).Run r)
-    (hs : r.cfg 0 = c0) (hpf : PromiseFreeRun r) (hsr : ScriptedRun V r) :
+theorem prog_finite (hc : check p k arch X V ct c0 = true) (h0 : CfgCoh c0) (hr : (machineH p k arch).Run r)
+    (hs : r.cfg 0 = c0) (hpf : PromiseFreeRunH r) (hsr : ScriptedRun V r) :
     ¬ Often (fun n => ∃ j, Progress (r.cfg n) (r.cfg (n + 1)) j) := by
   intro hP
   have hb : ∀ n, idx p k arch V ct r n < ct.nodes.size := fun n => (run_nodes hc h0 hr hs hpf hsr n).1
@@ -526,8 +540,8 @@ theorem live_of {D : Nat → Option Nat} (hD : ∀ i, D i ≠ none → i ∈ X) 
   · exact h
   · exact absurd (hD j h) hj
 
-theorem no_move_lbl (hc : check p k arch X V ct c0 = true) (h0 : CfgCoh c0) (hr : (machineE p k arch).Run r)
-    (hs : r.cfg 0 = c0) (hpf : PromiseFreeRun r) (hsr : ScriptedRun V r) {m : Nat}
+theorem no_move_lbl (hc : check p k arch X V ct c0 = true) (h0 : CfgCoh c0) (hr : (machineH p k arch).Run r)
+    (hs : r.cfg 0 = c0) (hpf : PromiseFreeRunH r) (hsr : ScriptedRun V r) {m : Nat}
     (hno : ∀ i, movesPF p k arch V (ct.nd (idx p k arch V ct r m)) i = [])
     (hne : envsPF p k arch (ct.nd (idx p k arch V ct r m)) = []) : r.lbl m = none := by
   rcases lbl_cases hpf m with hl | ⟨i, hl⟩ | ⟨i, hl⟩
@@ -545,18 +559,20 @@ theorem no_move_lbl (hc : check p k arch X V ct c0 = true) (h0 : CfgCoh c0) (hr 
     cases hin
   · obtain ⟨hv, heq, -⟩ := run_nodes hc h0 hr hs hpf hsr m
     have hm := hr m
-    have hst : mstepE p k arch (r.cfg m) (i, .thr) (r.cfg (m + 1)) := by rw [hl] at hm; exact hm
+    have hst : mstepH p k arch (r.cfg m) (i, .thr) (r.cfg (m + 1)) := by rw [hl] at hm; exact hm
     rw [heq] at hst
     obtain ⟨-, -, hall⟩ := check_spec hc
     obtain ⟨hpfv, -⟩ := nodeOK_spec (hall _ hv)
-    have hin := movesPF_complete (pfB_noPromises hpfv i) hst
-      (fun th x w a e' h1 h2 => hsr m i th x w a e' hl (by rw [heq]; exact h1) h2)
+    have hin := movesPF_completeH (pfB_noPromises hpfv i) hst
+      (fun th x w a e' h1 h2 => hsr.1 m i th x w a e' hl (by rw [heq]; exact h1) h2)
+      (fun th x d τ kq a e' h1 h2 => hsr.2.1 m i th x d τ kq a e' hl (by rw [heq]; exact h1) h2)
+      (fun hh => by rw [← heq] at hh ⊢; exact hsr.2.2 m i hl hh)
     rw [hno i] at hin
     cases hin
 
 /-- At a node with no move (thread or environment) the run stutters forever. -/
-theorem stuck_run (hc : check p k arch X V ct c0 = true) (h0 : CfgCoh c0) (hr : (machineE p k arch).Run r)
-    (hs : r.cfg 0 = c0) (hpf : PromiseFreeRun r) (hsr : ScriptedRun V r) (n : Nat)
+theorem stuck_run (hc : check p k arch X V ct c0 = true) (h0 : CfgCoh c0) (hr : (machineH p k arch).Run r)
+    (hs : r.cfg 0 = c0) (hpf : PromiseFreeRunH r) (hsr : ScriptedRun V r) (n : Nat)
     (hno : ∀ i, movesPF p k arch V (ct.nd (idx p k arch V ct r n)) i = [])
     (hne : envsPF p k arch (ct.nd (idx p k arch V ct r n)) = []) :
     ∀ d, idx p k arch V ct r (n + d) = idx p k arch V ct r n ∧ r.lbl (n + d) = none
@@ -581,18 +597,18 @@ end Run
 section
 variable {p : Prog} {k : Promises.Knobs} {arch : Arch} {X : List Nat} {V : List Nat} {c0 : Cfg} {ct : Cert}
 
-/-- **Item 38 v1 (liveness, completeness).** -/
+/-- **Liveness, completeness.** -/
 theorem no_livelock_of_check (hc : check p k arch X V ct c0 = true) (h0 : CfgCoh c0)
-    (r : LRun (machineE p k arch).L) (D : Nat → Option Nat) (hr : (machineE p k arch).Run r) (hs : r.cfg 0 = c0)
-    (hpf : PromiseFreeRun r) (hsr : ScriptedRun V r) (hD : ∀ i, D i ≠ none → i ∈ X) (hf : FairS (machineE p k arch) r D) :
-    ¬ LivelockS (machineE p k arch) r D := by
+    (r : LRun (machineH p k arch).L) (D : Nat → Option Nat) (hr : (machineH p k arch).Run r) (hs : r.cfg 0 = c0)
+    (hpf : PromiseFreeRunH r) (hsr : ScriptedRun V r) (hD : ∀ i, D i ≠ none → i ∈ X) (hf : FairS (machineH p k arch) r D) :
+    ¬ LivelockS (machineH p k arch) r D := by
   rintro ⟨-, -, i, -, hoft⟩
   have hrn := run_nodes hc h0 hr hs hpf hsr
   have hb : ∀ n, idx p k arch V ct r n < ct.nodes.size := fun n => (hrn n).1
   obtain ⟨-, -, hall⟩ := check_spec hc
   have hpfn := prog_finite hc h0 hr hs hpf hsr
   have hmach : ∀ n j e, e ∈ movesPF p k arch V (ct.nd (idx p k arch V ct r n)) j →
-      mstepE p k arch (r.cfg n) (j, .thr) e := by
+      mstepH p k arch (r.cfg n) (j, .thr) e := by
     intro n j e he
     obtain ⟨w, -, -, -, hnp⟩ := move_node hc (hb n) he
     rw [(hrn n).2.1]; exact movesPF_sound he hnp
@@ -681,8 +697,8 @@ theorem no_livelock_of_check (hc : check p k arch X V ct c0 = true) (h0 : CfgCoh
     exact (hsame m j hm hlm).2 hJs
 
 theorem reach_of_check (hc : check p k arch X V ct c0 = true) (h0 : CfgCoh c0)
-    (r : LRun (machineE p k arch).L) (hr : (machineE p k arch).Run r) (hs : r.cfg 0 = c0)
-    (hpf : PromiseFreeRun r) (hsr : ScriptedRun V r) (n : Nat) :
+    (r : LRun (machineH p k arch).L) (hr : (machineH p k arch).Run r) (hs : r.cfg 0 = c0)
+    (hpf : PromiseFreeRunH r) (hsr : ScriptedRun V r) (n : Nat) :
     ∃ v, v < ct.nodes.size ∧ r.cfg n = canon (ct.nodes[v]?.getD default) := by
   obtain ⟨hv, heq, -⟩ := run_nodes hc h0 hr hs hpf hsr n
   exact ⟨_, hv, heq⟩
@@ -700,8 +716,8 @@ theorem outcome_canon (m : Nat) (watch : List (Nat × Nat)) (c : Cfg) :
   rfl
 
 theorem outcome_of_check (hc : check p k arch X V ct c0 = true) (h0 : CfgCoh c0)
-    (r : LRun (machineE p k arch).L) (hr : (machineE p k arch).Run r) (hs : r.cfg 0 = c0)
-    (hpf : PromiseFreeRun r) (hsr : ScriptedRun V r) (n : Nat) (hfin : (r.cfg n).final = true) (m : Nat) (watch : List (Nat × Nat)) :
+    (r : LRun (machineH p k arch).L) (hr : (machineH p k arch).Run r) (hs : r.cfg 0 = c0)
+    (hpf : PromiseFreeRunH r) (hsr : ScriptedRun V r) (n : Nat) (hfin : (r.cfg n).final = true) (m : Nat) (watch : List (Nat × Nat)) :
     ∃ v, v < ct.nodes.size ∧ (ct.nodes[v]?.getD default).final = true ∧
       outcome m watch (r.cfg n) = outcome m watch (ct.nodes[v]?.getD default) := by
   obtain ⟨v, hv, heq⟩ := reach_of_check hc h0 r hr hs hpf hsr n
@@ -715,16 +731,18 @@ end
 
 section Spawn
 variable {p : Prog} {k : Promises.Knobs} {arch : Arch} {X : List Nat} {V : List Nat} {ct : Cert} {c0 : Cfg}
-  {r : LRun (machineE p k arch).L}
+  {r : LRun (machineH p k arch).L}
 
 theorem move_size {c e : Cfg} {i : Nat} (he : e ∈ movesPF p k arch V c i)
     (hsp : TermSpawnSuccs.spawnSuccsAt p c i = []) : e.ths.size = c.ths.size := by
   simp only [movesPF, List.mem_append, hsp, List.not_mem_nil, or_false] at he
-  rcases he with he | he
+  rcases he with (he | he) | he
   · exact TermLiveMach.threadSteps_size he
   · obtain ⟨x, n, a, e', th, rt, ws, rs, h1, -, -, -, -, -, -, rfl⟩ := extSuccs0_extBy he
     rw [wake_size]
     exact (extCfg_facts h1 x n e' ws rs).2.1
+  · obtain ⟨-, -, -, -, -, hsz, -⟩ := (havocSuccs_sound he).st
+    exact hsz
 
 theorem noSpawnB_spec (h : noSpawnB p ct = true) {v i : Nat} (hv : v < ct.nodes.size)
     (hi : i < (ct.nd v).ths.size) : TermSpawnSuccs.spawnSuccsAt p (ct.nd v) i = [] := by
@@ -733,7 +751,7 @@ theorem noSpawnB_spec (h : noSpawnB p ct = true) {v i : Nat} (hv : v < ct.nodes.
 
 /-- Without spawn moves the thread count is constant along the run. -/
 theorem run_size (hc : check p k arch X V ct c0 = true) (hns : noSpawnB p ct = true) (h0 : CfgCoh c0)
-    (hr : (machineE p k arch).Run r) (hs : r.cfg 0 = c0) (hpf : PromiseFreeRun r) (hsr : ScriptedRun V r) :
+    (hr : (machineH p k arch).Run r) (hs : r.cfg 0 = c0) (hpf : PromiseFreeRunH r) (hsr : ScriptedRun V r) :
     ∀ n, (r.cfg n).ths.size = (r.cfg 0).ths.size
   | 0 => rfl
   | n + 1 => by
@@ -758,12 +776,12 @@ variable {p : Prog} {k : Promises.Knobs} {arch : Arch} {X : List Nat} {V : List 
 
 theorem no_livelock_of_check_fair (hc : check p k arch X V ct c0 = true) (hns : noSpawnB p ct = true)
     (h0 : CfgCoh c0)
-    (r : LRun (machineE p k arch).L) (D : Nat → Option Nat) (hr : (machineE p k arch).Run r) (hs : r.cfg 0 = c0)
-    (hpf : PromiseFreeRun r) (hsr : ScriptedRun V r) (hD : ∀ i, D i ≠ none → i ∈ X) (hf : Fair (machineE p k arch) r D (fun _ => True)) :
-    ¬ Livelock (machineE p k arch) r D := by
+    (r : LRun (machineH p k arch).L) (D : Nat → Option Nat) (hr : (machineH p k arch).Run r) (hs : r.cfg 0 = c0)
+    (hpf : PromiseFreeRunH r) (hsr : ScriptedRun V r) (hD : ∀ i, D i ≠ none → i ∈ X) (hf : Fair (machineH p k arch) r D (fun _ => True)) :
+    ¬ Livelock (machineH p k arch) r D := by
   have hsz := run_size hc hns h0 hr hs hpf hsr
   have hlive : ∀ i, LiveS r D i → Live r D i := fun i ⟨⟨n, hn⟩, hd⟩ => ⟨by rw [← hsz n]; exact hn, hd⟩
-  have hfs : FairS (machineE p k arch) r D :=
+  have hfs : FairS (machineH p k arch) r D :=
     ⟨fun i hi => hf.weak i (hlive i hi), fun i hi => hf.prog i (hlive i hi)⟩
   rintro ⟨n0, hfz, i, hi, hoft⟩
   exact no_livelock_of_check hc h0 r D hr hs hpf hsr hD hfs ⟨n0, hfz, i, ⟨⟨0, hi.1⟩, hi.2⟩, hoft⟩
@@ -783,10 +801,10 @@ theorem bdd_fin (h : Nat → Nat) : ∀ N, ∃ B, ∀ v, v < N → h v ≤ B
 
 section Term
 variable {p : Prog} {k : Promises.Knobs} {arch : Arch} {X : List Nat} {V : List Nat} {ct : Cert} {c0 : Cfg}
-  {r : LRun (machineE p k arch).L}
+  {r : LRun (machineH p k arch).L}
 
-theorem run_memext (hc : check p k arch X V ct c0 = true) (h0 : CfgCoh c0) (hr : (machineE p k arch).Run r)
-    (hs : r.cfg 0 = c0) (hpf : PromiseFreeRun r) (hsr : ScriptedRun V r) (n : Nat) : ∀ d, MemExt (r.cfg n).mem (r.cfg (n + d)).mem
+theorem run_memext (hc : check p k arch X V ct c0 = true) (h0 : CfgCoh c0) (hr : (machineH p k arch).Run r)
+    (hs : r.cfg 0 = c0) (hpf : PromiseFreeRunH r) (hsr : ScriptedRun V r) (n : Nat) : ∀ d, MemExt (r.cfg n).mem (r.cfg (n + d)).mem
   | 0 => Promises.Sim.MemExt.refl _
   | d + 1 => by
     refine Promises.Sim.MemExt.trans (run_memext hc h0 hr hs hpf hsr n d) ?_
@@ -796,21 +814,21 @@ theorem run_memext (hc : check p k arch X V ct c0 = true) (h0 : CfgCoh c0) (hr :
     · have he : r.cfg (n + d + 1) = r.cfg (n + d) := by rw [hl] at hm; exact hm
       show MemExt _ (r.cfg (n + d + 1)).mem
       rw [he]; exact Promises.Sim.MemExt.refl _
-    · have hst : mstepE p k arch (r.cfg (n + d)) (i, .thr) (r.cfg (n + d + 1)) := by rw [hl] at hm; exact hm
-      exact (moveE_facts hcoh hst).2.1
+    · have hst : mstepH p k arch (r.cfg (n + d)) (i, .thr) (r.cfg (n + d + 1)) := by rw [hl] at hm; exact hm
+      exact (moveH_facts hcoh hst).2.1
     · have hst : mstepE p k arch (r.cfg (n + d)) (i, .env) (r.cfg (n + d + 1)) := by rw [hl] at hm; exact hm
       exact (envE_facts hcoh hst).2.1
 
-theorem step_lt (hc : check p k arch X V ct c0 = true) (h0 : CfgCoh c0) (hr : (machineE p k arch).Run r)
-    (hs : r.cfg 0 = c0) (hpf : PromiseFreeRun r) (hsr : ScriptedRun V r) {n i : Nat} (hl : r.lbl n = some (i, .thr)) :
+theorem step_lt (hc : check p k arch X V ct c0 = true) (h0 : CfgCoh c0) (hr : (machineH p k arch).Run r)
+    (hs : r.cfg 0 = c0) (hpf : PromiseFreeRunH r) (hsr : ScriptedRun V r) {n i : Nat} (hl : r.lbl n = some (i, .thr)) :
     i < (r.cfg n).ths.size := by
   obtain ⟨-, heq, -⟩ := run_nodes hc h0 hr hs hpf hsr n
   have he := (List.of_mem_zip (idx_step hc h0 hr hs hpf hsr n i hl)).1
   rw [heq]; exact movesPF_lt he
 
-theorem node_move (hc : check p k arch X V ct c0 = true) (h0 : CfgCoh c0) (hr : (machineE p k arch).Run r)
-    (hs : r.cfg 0 = c0) (hpf : PromiseFreeRun r) (hsr : ScriptedRun V r) {n j : Nat} {e : Cfg}
-    (he : e ∈ movesPF p k arch V (ct.nd (idx p k arch V ct r n)) j) : mstepE p k arch (r.cfg n) (j, .thr) e := by
+theorem node_move (hc : check p k arch X V ct c0 = true) (h0 : CfgCoh c0) (hr : (machineH p k arch).Run r)
+    (hs : r.cfg 0 = c0) (hpf : PromiseFreeRunH r) (hsr : ScriptedRun V r) {n j : Nat} {e : Cfg}
+    (he : e ∈ movesPF p k arch V (ct.nd (idx p k arch V ct r n)) j) : mstepH p k arch (r.cfg n) (j, .thr) e := by
   obtain ⟨hv, heq, -⟩ := run_nodes hc h0 hr hs hpf hsr n
   obtain ⟨w, -, -, -, hnp⟩ := move_node hc hv he
   rw [heq]; exact movesPF_sound he hnp
@@ -828,8 +846,8 @@ variable {p : Prog} {k : Promises.Knobs} {arch : Arch} {X : List Nat} {V : List 
 
 theorem terminates_of_check (hc : check p k arch [] V ct c0 = true) (hst : noStuckB p k arch V ct = true)
     (h0 : CfgCoh c0)
-    (r : LRun (machineE p k arch).L) (hr : (machineE p k arch).Run r) (hs : r.cfg 0 = c0)
-    (hpf : PromiseFreeRun r) (hsr : ScriptedRun V r) (hf : FairS (machineE p k arch) r (fun _ => none)) :
+    (r : LRun (machineH p k arch).L) (hr : (machineH p k arch).Run r) (hs : r.cfg 0 = c0)
+    (hpf : PromiseFreeRunH r) (hsr : ScriptedRun V r) (hf : FairS (machineH p k arch) r (fun _ => none)) :
     ∃ n, (r.cfg n).final = true := by
   have hrn := run_nodes hc h0 hr hs hpf hsr
   have hb : ∀ n, idx p k arch V ct r n < ct.nodes.size := fun n => (hrn n).1

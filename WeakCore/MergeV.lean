@@ -50,6 +50,7 @@ theorem ownW_sw (hfs : ∀ m, ¬ cp m → σ (f m) = m) (hsf : ∀ m, ¬ cp (σ 
     · rw [ownW_own_len (by simp), ownW_own_len (by simp)]; rfl
   | pub => rfl
   | rgn r => rfl
+  | dev => rfl
 
 theorem mem_map_rl_view {ws : List Word} {q : WeakMem.Ts} (hv : ∀ w ∈ ws, q ≤ w.view) :
     ∀ w ∈ ws.map (rl f), q ≤ w.view := by
@@ -83,14 +84,14 @@ theorem refAt {η₁ η₂ : TEnv} (hm : MergeOKQ cp f σ η₁ η₂) {μ : Mod
     have hle : η₁.ini a.label ≤ η₂.ini (f a.label) := Nat.le_trans (hm.inil _ hcp) (Nat.min_le_left _ _)
     cases μ with
     | own => simp only [ModeOK] at hmo; rw [ho] at hmo; cases hmo
-    | pub | rgn _ =>
+    | pub | rgn _ | dev =>
       obtain ⟨q, hq⟩ := hm.pfrl _ hcp
       exact ⟨c₂, hs2, hty.symm, ⟨q, hq, Or.inr (Or.inr ⟨ho2, Or.inr (flag c₂ hty.symm hcp (fun e => by cases e)
         (hm.inil _ hcp))⟩)⟩, hle, rfl⟩
   · refine ⟨c, hm.sto _ _ hcp hs, rfl, ?_, ?_, ownW_sw hm.fσ hm.σf μ ws ?_⟩
     · cases μ with
       | own => simp only [ModeOK] at hmo; simp only [ModeOKb]; rw [hmo, hm.tid]
-      | pub | rgn _ =>
+      | pub | rgn _ | dev =>
         obtain ⟨q, hq, h⟩ := hmo
         exact ⟨q, hm.pfr _ _ hcp hq, h.imp (hm.seen _ hcp) (fun hv => Or.inl (mem_map_rl_view hv))⟩
     · have h1 := hm.ini _ hcp; have h2 := hm.rini _ hcp

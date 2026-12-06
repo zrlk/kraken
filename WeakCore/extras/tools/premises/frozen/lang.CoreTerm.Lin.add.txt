@@ -1,0 +1,7 @@
+CoreTerm.Lin : Type
+CoreTerm.Lin.add : CoreTerm.Lin → CoreTerm.Lin → CoreTerm.Lin
+  := fun a b =>
+  { const := a.const + b.const, coefs := List.foldl (fun acc p => CoreTerm.Lin.ins p.fst p.snd acc) a.coefs b.coefs }
+CoreTerm.Lin.coefs : CoreTerm.Lin → List (Nat × Nat)
+CoreTerm.Lin.const : CoreTerm.Lin → Nat
+CoreTerm.Lin.ins : Nat → Nat → List (Nat × Nat) → List (Nat × Nat)

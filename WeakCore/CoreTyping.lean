@@ -502,6 +502,7 @@ inductive MEq (cx : Cx) (d : Nat) : Mode → Mode → Prop
   | own : MEq cx d .own .own
   | pub : MEq cx d .pub .pub
   | rgn {r s} : IEq cx d r s → MEq cx d (.rgn r) (.rgn s)
+  | dev : MEq cx d .dev .dev
 
 /-- `shareMove`, semantically: which way a `cas` between holding states moves
 the read shares, with its parameter equations holding at every valuation. -/
@@ -623,6 +624,9 @@ inductive TyEqS (cx : Cx) : Nat → Ty → Ty → Prop
   | refine {d t u ψ} : TyEqS cx d t u → TyEqS cx d (.refine t ψ) (.refine u ψ)
   | refineIni {d t u i j} : IEq cx d i j → TyEqS cx d t u →
       TyEqS cx d (.refine t (.ini i)) (.refine u (.ini j))
+  /-- (WIN) a window's device and length indices compare under the facts. -/
+  | winD {d i l i2 l2 al wr mw} : IEq cx d i i2 → IEq cx d l l2 →
+      TyEqS cx d (.opq (.winD i l al wr mw)) (.opq (.winD i2 l2 al wr mw))
 
 theorem ieqD_sound {cx : Cx} {d : Nat} {i j : Idx} (h : ieqD cx d i j = true) : IEq cx d i j := by
   unfold ieqD at h
@@ -636,12 +640,18 @@ theorem meqD_sound {cx : Cx} {d : Nat} {μ ν : Mode} (h : meqD cx d μ ν = tru
   · exact .own
   · exact .pub
   · exact .rgn (ieqD_sound h)
+  · exact .dev
 
 theorem tyEq_sound (cx : Cx) : ∀ (d : Nat) (a b : Ty), tyEq cx d a b = true → TyEqS cx d a b := by
   intro d a b h
   induction a generalizing d b with
-  | unit | void | int | tvar _ | fix _ _ | lanes _ _ | tid | opq _ =>
+  | unit | void | int | tvar _ | fix _ _ | lanes _ _ | tid =>
       cases b <;> simp_all [tyEq] <;> first | exact .refl | skip
+  | opq o =>
+      cases b <;> try simp [tyEq] at h
+      rename_i o2
+      cases o <;> cases o2 <;> simp_all [tyEq] <;>
+        first | exact .refl | exact .winD (ieqD_sound h.1.1.1.1) (ieqD_sound h.1.1.1.2) | skip
   | intS i =>
       cases b <;> simp [tyEq] at h
       exact .intS (ieqD_sound h)
@@ -1053,6 +1063,20 @@ theorem hasCap_sound {cx : Cx} {r : Idx} {w : Bool} (h : cx.hasCap r w = true) :
   obtain ⟨y, c, q, rfl, hq, hw⟩ := isCapOf_true he
   exact ⟨y, c, q, hm, eqI_sound cx r q hq, hw⟩
 
+/-- What `fetchCellTy` admits: an `Int` cell (not the wrapping
+add), or an unsigned cell `FetchOp.fixOK` allows, at the cell's type. -/
+theorem fetchCellTy_some {o : FetchOp} {u t : Ty} (h : fetchCellTy o u = some t) :
+    (u = .int ∧ t = .int ∧ o.intOK = true) ∨ ∃ w, u = .fix false w ∧ t = .fix false w ∧ o.fixOK w = true := by
+  unfold fetchCellTy at h
+  split at h
+  · split at h
+    · exact .inl ⟨rfl, (Option.some.inj h).symm, by assumption⟩
+    · simp at h
+  · split at h
+    · exact .inr ⟨_, rfl, (Option.some.inj h).symm, by assumption⟩
+    · simp at h
+  · simp at h
+
 theorem casCellTy_sound {cx : Cx} {tw u : Ty} (h : casCellTy cx tw = .ok u) :
     cellOf tw = some (.pub, u) ∨ ∃ r, cellOf tw = some (.rgn r, u) ∧ HasCap cx r true := by
   unfold casCellTy at h
@@ -1182,6 +1206,7 @@ theorem xchgCell_sound {cx : Cx} {t u o : Ty} (h : xchgCell cx t = .ok (u, o)) :
         · simp at h
     · simp at h
     · simp at h
+    · simp at h
 
 /-- No token leaves while its region waits for `fence st`. -/
 def NoLeak (cx : Cx) (t : Ty) : Prop := ∀ r ∈ toksOf t, r ∉ cx.unsealed
@@ -1302,6 +1327,31 @@ def declCx (d : Decl) : Cx :=
   { inames := d.idx.reverse, vars := [(d.arg, d.argTy, true)], ret := d.retTy,
     ke := d.tparams.reverse.map some }
 
+/-- The declarative contract of a trusted routine: the former `OpT.spawn` / `OpT.spawnI` premise lists, verbatim.
+A runtime spawn: the child's body is checked by `tailCheck`.  A spawn at the callee's own signature: a
+second-class argument is handed off (`Cx.handOffR`). -/
+inductive Trusted.CheckT (p : Prog) : Trusted → Cx → String → String → List String → At → Ty → List Ty → Cx → Prop
+  | spawn {cx c₁ c' : Cx} {x f : String} {a : At} {T : Ty} {ts : List Ty} {t : Ty} {d : Decl} {at_ rt : Ty} :
+      cx.use a = .ok (t, c₁) → SubS c₁ t T → (affine c₁.ke t || affine c₁.ke T) = false →
+      T.wf c₁.ke.length 0 = true → ts.all (·.wf c₁.ke.length 0) = true →
+      TermClose.tb 0 T = true → ts.all (TermClose.tb 0) = true →
+      TermScope.drf T = true → ts.all TermScope.drf = true →
+      TermScope.wrapOK T = true → ts.all TermScope.argOK = true →
+      p.find f = .ok d → instantiate { vars := [("a", T, true)], ret := .unit } d [] ts = .ok (at_, rt) →
+      tailCheck p { vars := [("a", T, true)], ret := rt } f [] (.var "a") ts = .ok () →
+      (TermClose.tb 0 rt && TermTv.mg rt && TermTv.noIallV rt) = true →
+      c₁.bind x .tid = .ok c' → Trusted.CheckT p .spawn cx x f [] a T ts c'
+  | spawnI {cx c₁ c' : Cx} {x f : String} {is : List String} {a : At} {T : Ty} {ts : List Ty} {t : Ty}
+      {d : Decl} {at_ rt : Ty} :
+      p.find f = .ok d → instantiate cx d is ts = .ok (at_, rt) → cx.use a = .ok (t, c₁) →
+      SubS c₁ t T → SubS c₁ T at_ → Ty.noOwnIn c₁.ke T = true →
+      ts.all (·.wf c₁.ke.length 0) = true → ts.all (TermClose.tb 0) = true →
+      TermScope.wrapOK T = true → ts.all TermScope.argOK = true →
+      tailCheck p { inames := d.idx.reverse, vars := [("a", substTs ts.reverse 0 0 d.argTy, true)], ret := substTs ts.reverse 0 0 d.retTy } f d.idx (.var "a") ts = .ok () →
+      (TermClose.tb 0 (substTs ts.reverse 0 0 d.retTy) && TermTv.mg (substTs ts.reverse 0 0 d.retTy) &&
+        TermTv.noIallV (substTs ts.reverse 0 0 d.retTy)) = true →
+      (c₁.handOffR T).bind x .tid = .ok c' → Trusted.CheckT p .spawnI cx x f is a T ts c'
+
 inductive OpT (p : Prog) : Cx → String → Op → Cx → Prop
   | atom {cx c₁ c' : Cx} {x : String} {a : At} {t : Ty} :
       cx.use a = .ok (t, c₁) → c₁.bind x t = .ok c' → OpT p cx x (.atom a) c'
@@ -1366,6 +1416,15 @@ inductive OpT (p : Prog) : Cx → String → Op → Cx → Prop
   | null {cx c' : Cx} {x : String} {μ : Mode} {τ : Ty} :
       (Ty.ptrOpt μ τ).wf cx.ke.length cx.inames.length = true →
       cx.bind x (.ptrOpt μ τ) = .ok c' → OpT p cx x (.null μ τ) c'
+  /-- (Dev) device memory: a device handle, a device-memory cell type, bound as `Ptr? dev τ`. -/
+  | devNew {cx c' : Cx} {x : String} {hd : At} {d : Idx} {τ : Ty} :
+      cx.peek hd = .ok (.opq (.dev d)) → τ.devMemCellOK = true →
+      cx.bind x (.ptrOpt .dev τ) = .ok c' → OpT p cx x (.devNew hd none τ) c'
+  /-- (Dev arrays) a device array of `j` cells: the length is an integer of known index `j`, bound as
+  `Ptr? dev (Array j τ)`.  A separate rule; `devNew` above is unchanged. -/
+  | devNewArr {cx c' : Cx} {x : String} {hd l : At} {d j : Idx} {τ : Ty} :
+      cx.peek hd = .ok (.opq (.dev d)) → τ.devMemCellOK = true → IntIdx cx l j →
+      cx.bind x (.ptrOpt .dev (.array j τ)) = .ok c' → OpT p cx x (.devNew hd (some l) τ) c'
   | fold {cx c₁ c' : Cx} {x : String} {a : At} {t τ : Ty} :
       τ.wf cx.ke.length cx.inames.length = true → cx.use a = .ok (t, c₁) → FoldOK c₁ t τ →
       c₁.bind x τ = .ok c' → OpT p cx x (.fold a τ) c'
@@ -1386,6 +1445,12 @@ inductive OpT (p : Prog) : Cx → String → Op → Cx → Prop
       cx.bind x u = .ok c' → OpT p cx x (.load acq a) c'
   | loadPub {cx c' : Cx} {x : String} {acq : Bool} {a : At} {t u : Ty} :
       cx.peek a = .ok t → wordOf t = none → cellOf t = some (.pub, u) → affine cx.ke u = false →
+      (Ty.sensitiveIn cx.ke u = true → acq = true) →
+      cx.bind x u = .ok c' → OpT p cx x (.load acq a) c'
+  /-- A load from device memory: typed as `loadPub` (the run may return any
+  value of the cell's type, a havoc read). -/
+  | loadDev {cx c' : Cx} {x : String} {acq : Bool} {a : At} {t u : Ty} :
+      cx.peek a = .ok t → wordOf t = none → cellOf t = some (.dev, u) → affine cx.ke u = false →
       (Ty.sensitiveIn cx.ke u = true → acq = true) →
       cx.bind x u = .ok c' → OpT p cx x (.load acq a) c'
   | loadRgn {cx c' : Cx} {x : String} {acq : Bool} {a : At} {t u : Ty} {r : Idx} :
@@ -1429,6 +1494,11 @@ inductive OpT (p : Prog) : Cx → String → Op → Cx → Prop
       SubS c₁ tv u → c₁.bind x .unit = .ok c' → OpT p cx x (.store rel a v tok) c'
   | storePub {cx c₁ c' : Cx} {x : String} {rel : Bool} {a v : At} {tok : Option At} {t u tv : Ty} :
       cx.peek a = .ok t → wordOf t = none → cellOf t = some (.pub, u) → Ty.wordFreeIn cx.ke u = true → cx.use v = .ok (tv, c₁) →
+      SubS c₁ tv u → (Ty.sensitiveIn c₁.ke u = true → rel = true) →
+      c₁.bind x .unit = .ok c' → OpT p cx x (.store rel a v tok) c'
+  /-- A store to device memory: typed as `storePub`. -/
+  | storeDev {cx c₁ c' : Cx} {x : String} {rel : Bool} {a v : At} {tok : Option At} {t u tv : Ty} :
+      cx.peek a = .ok t → wordOf t = none → cellOf t = some (.dev, u) → Ty.wordFreeIn cx.ke u = true → cx.use v = .ok (tv, c₁) →
       SubS c₁ tv u → (Ty.sensitiveIn c₁.ke u = true → rel = true) →
       c₁.bind x .unit = .ok c' → OpT p cx x (.store rel a v tok) c'
   | storeRgn {cx c₁ c' : Cx} {x : String} {rel : Bool} {a v : At} {tok : Option At} {t u tv : Ty}
@@ -1495,6 +1565,16 @@ inductive OpT (p : Prog) : Cx → String → Op → Cx → Prop
       (cellOf tw = some (.pub, .int) ∨ ∃ r, cellOf tw = some (.rgn r, .int) ∧ HasCap cx r true) →
       cx.use v = .ok (tv, c₁) → SubS c₁ tv .int → c₁.bind x .int = .ok c' →
       OpT p cx x (.fetch o acq rel a v) c'
+  /-- A fetch-op on an unsigned 32/64-bit cell (`FetchOp.fixOK`:
+  the wrapping add at the cell's width, or `or`/`and`/`xor`), placed as
+  `fetchCell`: the old value, at the cell's type.  The premises are
+  `fetchCell`'s, in its order, then `fixOK`. -/
+  | fetchFix {cx c₁ c' : Cx} {x : String} {o : FetchOp} {acq rel : Bool} {a v : At} {tw tv : Ty} {w : Wd} :
+      cx.peek a = .ok tw → wordOf tw = none →
+      (cellOf tw = some (.pub, .fix false w) ∨ ∃ r, cellOf tw = some (.rgn r, .fix false w) ∧ HasCap cx r true) →
+      cx.use v = .ok (tv, c₁) → SubS c₁ tv (.fix false w) → c₁.bind x (.fix false w) = .ok c' →
+      o.fixOK w = true →
+      OpT p cx x (.fetch o acq rel a v) c'
   /-- A fetch-add of 1 on an epoch counter (`P.epoch`): enters the next epoch
   and yields its token with the old value, under an existential for the old
   value (`fetchEpochTy`).  The counter's one move is `+1` from every state. -/
@@ -1544,29 +1624,9 @@ inductive OpT (p : Prog) : Cx → String → Op → Cx → Prop
       p.find f = .ok d → instantiate cx d is ts = .ok (at_, rt) → cx.use a = .ok (t, c₁) →
       NoLeak c₁ t → SubS c₁ t at_ → (if t.secondClass && maySpawnI p f then c₁.handOffR t else c₁).bind x rt = .ok c' →
       OpT p cx x (.call f is a ts) c'
-  /-- A runtime spawn (`checkOp`'s `.spawn`): the child's body is checked by `tailCheck`. -/
-  | spawn {cx c₁ c' : Cx} {x f : String} {a : At} {T : Ty} {ts : List Ty} {t : Ty} {d : Decl} {at_ rt : Ty} :
-      cx.use a = .ok (t, c₁) → SubS c₁ t T → (affine c₁.ke t || affine c₁.ke T) = false →
-      T.wf c₁.ke.length 0 = true → ts.all (·.wf c₁.ke.length 0) = true →
-      TermClose.tb 0 T = true → ts.all (TermClose.tb 0) = true →
-      TermScope.drf T = true → ts.all TermScope.drf = true →
-      TermScope.wrapOK T = true → ts.all TermScope.argOK = true →
-      p.find f = .ok d → instantiate { vars := [("a", T, true)], ret := .unit } d [] ts = .ok (at_, rt) →
-      tailCheck p { vars := [("a", T, true)], ret := rt } f [] (.var "a") ts = .ok () →
-      (TermClose.tb 0 rt && TermTv.mg rt && TermTv.noIallV rt) = true →
-      c₁.bind x .tid = .ok c' → OpT p cx x (.spawn f a T ts) c'
-  /-- A spawn at the callee's own signature (`checkOp`'s `.spawnI`): a second-class argument
-  is handed off (`Cx.handOffR`); the child's body is checked by `tailCheck`. -/
-  | spawnI {cx c₁ c' : Cx} {x f : String} {is : List String} {a : At} {T : Ty} {ts : List Ty} {t : Ty}
-      {d : Decl} {at_ rt : Ty} :
-      p.find f = .ok d → instantiate cx d is ts = .ok (at_, rt) → cx.use a = .ok (t, c₁) →
-      SubS c₁ t T → SubS c₁ T at_ → Ty.noOwnIn c₁.ke T = true →
-      ts.all (·.wf c₁.ke.length 0) = true → ts.all (TermClose.tb 0) = true →
-      TermScope.wrapOK T = true → ts.all TermScope.argOK = true →
-      tailCheck p { inames := d.idx.reverse, vars := [("a", substTs ts.reverse 0 0 d.argTy, true)], ret := substTs ts.reverse 0 0 d.retTy } f d.idx (.var "a") ts = .ok () →
-      (TermClose.tb 0 (substTs ts.reverse 0 0 d.retTy) && TermTv.mg (substTs ts.reverse 0 0 d.retTy) &&
-        TermTv.noIallV (substTs ts.reverse 0 0 d.retTy)) = true →
-      (c₁.handOffR T).bind x .tid = .ok c' → OpT p cx x (.spawnI f is a T ts) c'
+  /-- A call of a trusted routine (`checkOp`'s `.tcall`): its contract `Trusted.CheckT`. -/
+  | tcall {cx c' : Cx} {x : String} {t : Trusted} {f : String} {is : List String} {a : At} {T : Ty} {ts : List Ty} :
+      Trusted.CheckT p t cx x f is a T ts c' → OpT p cx x (.tcall t f is a T ts) c'
   /-- (E1) A trusted extern (`checkOp`'s `.ext`): the argument at the extern's type. -/
   | ext {cx c₁ c' : Cx} {x : String} {n : ExtName} {a : At} {t : Ty} :
       cx.use a = .ok (t, c₁) → n.ok = true → SubS c₁ t n.sig.1 → c₁.bind x n.sig.2 = .ok c' →
@@ -1606,6 +1666,11 @@ inductive OpT (p : Prog) : Cx → String → Op → Cx → Prop
   | nameI {cx c' : Cx} {x : String} {a : At} {j : Idx} :
       IntIdx cx a j →
       { cx.push x with facts := (0, j.shift 0) :: (cx.push x).facts }.bind x (.intS (.var 0)) = .ok c' →
+      OpT p cx x (.nameI a) c'
+  /-- `nameI` on a plain `Int`: fresh `x`, with no fact. -/
+  | nameIP {cx c' : Cx} {x : String} {a : At} {ta : Ty} :
+      cx.peek a = .ok ta → intOf ta = some none →
+      (cx.push x).bind x (.intS (.var 0)) = .ok c' →
       OpT p cx x (.nameI a) c'
   /-- Exchange at an initialised slot of an own buffer, by value: the buffer stays. -/
   | xchgAt {cx c₁ c' : Cx} {x : String} {b i v : At} {t tv u : Ty} {n k j : Idx} :
@@ -1740,8 +1805,14 @@ inductive Typed (p : Prog) : Cx → Expr → Prop
       cx.use a = .ok (.sum u v, c₁) → c₁.bind x u = .ok c₂ → Typed p c₂ e₁ →
       c₁.bind y v = .ok c₃ → Typed p c₃ e₂ → Typed p cx (.case a x e₁ y e₂)
   | ifnull {cx c₁ c₂ : Cx} {a : At} {y : String} {e₁ e₂ : Expr} {μ : Mode} {u : Ty} :
-      cx.use a = .ok (.ptrOpt μ u, c₁) → Typed p c₁ e₁ →
+      cx.use a = .ok (.ptrOpt μ u, c₁) → (μ = .dev → u.arrFree = true) → Typed p c₁ e₁ →
       c₁.bind y (.ptr μ u) = .ok c₂ → Typed p c₂ e₂ → Typed p cx (.ifnull a e₁ y e₂)
+  /-- (Dev arrays) the null test on a device array: the non-null branch sees the whole buffer as an
+  initialised device locative of `n` cells.  A separate rule. -/
+  | ifnullDevArr {cx c₁ c₂ : Cx} {a : At} {y : String} {e₁ e₂ : Expr} {n : Idx} {τ : Ty} :
+      cx.use a = .ok (.ptrOpt .dev (.array n τ), c₁) → Typed p c₁ e₁ →
+      c₁.bind y (.refine (.loc .dev (.array n τ)) (.ini n)) = .ok c₂ → Typed p c₂ e₂ →
+      Typed p cx (.ifnull a e₁ y e₂)
   /-- Split a free index variable by parity.  Shadowing an existing fact for
   `v` would only forget it, so no side condition is needed. -/
   | parity {cx : Cx} {a : At} {k : String} {ev od : Expr} {i : Idx} {v : Nat} :
@@ -1768,6 +1839,14 @@ inductive Typed (p : Prog) : Cx → Expr → Prop
       IntIdx cx a i → IntIdx cx b j → ZeroEq cx i j u s →
       Typed p { cx with facts := (u, .lit 0) :: cx.facts } yes → NoCx cx i j c' → Typed p c' no →
       Typed p cx (.ifeq a b yes no)
+  /-- Index comparison `iflt a b x lt ge`: `x` is `a`'s value at a fresh index `w` in both
+  branches.  The bound is `b = v + (1 - k)` with `k ≤ 1` (`v` or `v + 1`); the `lt` branch records
+  `v := w + d + k` (fresh `d`, `ltCx`), so `w < b` there. -/
+  | iflt {cx cl cg : Cx} {a b : At} {x : String} {lt ge : Expr} {ta : Ty} {o : Option Idx} {j : Idx} {v k : Nat} :
+      cx.peek a = .ok ta → intOf ta = some o → IntIdx cx b j → k ≤ 1 → EqI cx j (.add (.var v) (.lit (1 - k))) →
+      (ltCx cx x v k).bind x (.intS (.var 0)) = .ok cl → Typed p cl lt →
+      (geCx? cx x j).bind x (.intS (.var 0)) = .ok cg → Typed p cg ge →
+      Typed p cx (.iflt a b x lt ge)
   | casCell {cx c₁ c₂ : Cx} {acq rel : Bool} {w e v : At} {t : String} {ok fail : Expr} {tw u te tv : Ty} :
       cx.peek w = .ok tw → wordOf tw = none →
       (cellOf tw = some (.pub, u) ∨ ∃ r, cellOf tw = some (.rgn r, u) ∧ HasCap cx r true) →
@@ -1899,6 +1978,112 @@ theorem asVar_eqI {cx : Cx} {i : Idx} {v : Nat} (h : (cx.norm i).bind Lin.asVar?
       have h1 := norm_sound _ ρ hs _ _ _ hn
       have h2 := asVar_ev ρ a v h
       simp [ev]; omega
+
+/-- `iflt`'s bound forms: `b = v + (1 - k)`, `k ≤ 1`. -/
+theorem ltBound_eqI {cx : Cx} {j : Idx} {v k : Nat} (h : (cx.norm j).bind ltBound? = some (v, k)) :
+    k ≤ 1 ∧ EqI cx j (.add (.var v) (.lit (1 - k))) := by
+  cases hn : cx.norm j with
+  | none => simp [hn] at h
+  | some l =>
+      simp only [hn, Option.bind_some, ltBound?] at h
+      cases ha : l.asVar? with
+      | some v' =>
+          simp only [ha, Option.some.injEq, Prod.mk.injEq] at h
+          obtain ⟨h1, h2⟩ := h
+          subst h1 h2
+          have e := asVar_eqI (cx := cx) (i := j) (v := v') (by simp [hn, ha])
+          exact ⟨Nat.le_refl _, fun ρ hs => by have := e ρ hs; simp only [ev] at this ⊢; omega⟩
+      | none =>
+          cases hs' : l.succVar? with
+          | some v' =>
+              simp only [ha, hs', Option.some.injEq, Prod.mk.injEq] at h
+              obtain ⟨h1, h2⟩ := h
+              subst h1 h2
+              have e := succVar_eqI (cx := cx) (i := j) (v := v') (by simp [hn, hs'])
+              exact ⟨Nat.zero_le _, fun ρ hs => by have := e ρ hs; simp only [ev] at this ⊢; omega⟩
+          | none => simp [ha, hs'] at h
+
+set_option maxHeartbeats 800000 in
+/-- The routine half of `checkOp_sound`: the former spawn/spawnI arm bodies, per routine. -/
+theorem Trusted.check_sound (p : Prog) (cx : Cx) (x f : String) (is : List String) (a : At) (T : Ty) (ts : List Ty)
+    (c' : Cx) (t : Trusted) (h : t.check p cx x f is a T ts = .ok c') : Trusted.CheckT p t cx x f is a T ts c' := by
+  have nor : ∀ {b c : Bool}, (!b || !c) = false → b = true ∧ c = true := by
+    intro b c h; cases b <;> cases c <;> first | exact ⟨rfl, rfl⟩ | exact absurd h (by decide)
+  cases t with
+  | spawn =>
+      cases is
+      case cons i is => simp [Trusted.check] at h
+      simp only [Trusted.check, List.isEmpty_nil, Bool.not_true] at h
+      rw [if_neg (by decide)] at h
+      simp only [bind_ok_iff] at h
+      obtain ⟨⟨t, c₁⟩, h1, h⟩ := h
+      dsimp only at h
+      generalize hsb : sub c₁ t T = sb at h
+      cases sb
+      · cases h
+      rw [if_neg (by decide)] at h
+      generalize hb2 : (affine c₁.ke t || affine c₁.ke T) = b2 at h
+      cases b2
+      case true => cases h
+      rw [if_neg (by decide)] at h
+      generalize hb3 : (!Ty.wf c₁.ke.length 0 T || !ts.all fun x => Ty.wf c₁.ke.length 0 x) = b3 at h
+      cases b3
+      case true => cases h
+      rw [if_neg (by decide)] at h
+      generalize hb4 : (!TermClose.tb 0 T || !ts.all (TermClose.tb 0)) = b4 at h
+      cases b4
+      case true => cases h
+      rw [if_neg (by decide)] at h
+      generalize hb5 : (!TermScope.drf T || !ts.all TermScope.drf) = b5 at h
+      cases b5
+      case true => cases h
+      rw [if_neg (by decide)] at h
+      generalize hb6 : (!TermScope.wrapOK T || !ts.all TermScope.argOK) = b6 at h
+      cases b6
+      case true => cases h
+      rw [if_neg (by decide)] at h
+      simp only [bind_ok_iff] at h
+      obtain ⟨d, hd, ⟨at_, rt⟩, hi, u, hc, h⟩ := h
+      generalize hb7 : (TermClose.tb 0 rt && TermTv.mg rt && TermTv.noIallV rt) = b7 at h
+      cases b7
+      · cases h
+      rw [if_neg (by decide)] at h
+      obtain ⟨hW1, hW2⟩ := nor hb3
+      obtain ⟨hT1, hT2⟩ := nor hb4
+      obtain ⟨hD1, hD2⟩ := nor hb5
+      obtain ⟨hK1, hK2⟩ := nor hb6
+      exact .spawn h1 (sub_sound _ _ _ hsb) hb2 hW1 hW2 hT1 hT2 hD1 hD2 hK1 hK2 hd hi hc hb7 h
+  | spawnI =>
+      simp only [Trusted.check, bind_ok_iff] at h
+      obtain ⟨d, hd, ⟨at_, rt⟩, hi, ⟨t, c₁⟩, h1, h⟩ := h
+      dsimp only at h
+      generalize hb1 : (!sub c₁ t T || !sub c₁ T at_) = b1 at h
+      cases b1
+      case true => cases h
+      rw [if_neg (by decide)] at h
+      generalize hb2 : Ty.noOwnIn c₁.ke T = b2 at h
+      cases b2
+      · cases h
+      rw [if_neg (by decide)] at h
+      generalize hb3 : (!ts.all (fun x => Ty.wf c₁.ke.length 0 x) || !ts.all (TermClose.tb 0)) = b3 at h
+      cases b3
+      case true => cases h
+      rw [if_neg (by decide)] at h
+      generalize hb6 : (!TermScope.wrapOK T || !ts.all TermScope.argOK) = b6 at h
+      cases b6
+      case true => cases h
+      rw [if_neg (by decide)] at h
+      simp only [bind_ok_iff] at h
+      obtain ⟨u, hc, h⟩ := h
+      generalize hb7 : (TermClose.tb 0 (substTs ts.reverse 0 0 d.retTy) && TermTv.mg (substTs ts.reverse 0 0 d.retTy) &&
+        TermTv.noIallV (substTs ts.reverse 0 0 d.retTy)) = b7 at h
+      cases b7
+      · cases h
+      rw [if_neg (by decide)] at h
+      obtain ⟨hS1, hS2⟩ := nor hb1
+      obtain ⟨hW, hT⟩ := nor hb3
+      obtain ⟨hK1, hK2⟩ := nor hb6
+      exact .spawnI hd hi h1 (sub_sound _ _ _ hS1) (sub_sound _ _ _ hS2) hb2 hW hT hK1 hK2 hc hb7 h
 
 set_option maxHeartbeats 800000 in
 theorem checkOp_sound (p : Prog) (cx : Cx) (x : String) (op : Op) (cx' : Cx)
@@ -2073,6 +2258,20 @@ theorem checkOp_sound (p : Prog) (cx : Cx) (x : String) (op : Op) (cx' : Cx)
       · simp at h
       · rename_i hw
         exact .null (by simpa using hw) h
+  | devNew hd len τ =>
+      simp only [checkOp, bind_ok_iff] at h
+      obtain ⟨t, ht, h⟩ := h
+      split at h
+      · split at h
+        · rename_i hc; exact .devNew ht hc h
+        · simp at h
+      · split at h
+        · rename_i hc
+          simp only [bind_ok_iff] at h
+          obtain ⟨j, hj, h⟩ := h
+          exact .devNewArr ht hc (intIdx_sound hj) h
+        · simp at h
+      · simp at h
   | fold a τ =>
       simp only [checkOp] at h
       split at h
@@ -2155,6 +2354,13 @@ theorem checkOp_sound (p : Prog) (cx : Cx) (x : String) (op : Op) (cx' : Cx)
                 simp only [pure_ok_iff] at h; subst h
                 simp only [Bool.or_eq_true, not_or, Bool.not_eq_true] at hfresh
                 exact .loadTorn ht hw hc (tornLicence_sound hl) hfresh.1 hfresh.2
+        · split at h
+          · simp at h
+          · rename_i ha
+            split at h
+            · simp at h
+            · rename_i hs
+              exact .loadDev ht hw (by assumption) (by simpa using ha) (fun hsen => by simpa [hsen] using hs) h
   | store rel a v tok =>
       simp only [checkOp, bind_ok_iff] at h
       obtain ⟨t, ht, h⟩ := h
@@ -2255,6 +2461,16 @@ theorem checkOp_sound (p : Prog) (cx : Cx) (x : String) (op : Op) (cx' : Cx)
                         (hs.imp (sub_sound _ _ _) (sub_sound _ _ _)) h
                     · simp at h
                 · simp at h
+          | dev =>
+              simp only at h
+              split at h
+              · simp at h
+              · rename_i hs
+                split at h
+                · simp at h
+                · rename_i hsr
+                  exact .storeDev ht hw hc hwf h1 (sub_sound _ _ _ (by simpa using hs))
+                    (fun hsen => by simpa [hsen] using hsr) h
   | fence f => exact .fence h
   | mkWord rn P v tk =>
       simp only [checkOp, bind_ok_iff] at h
@@ -2417,16 +2633,18 @@ theorem checkOp_sound (p : Prog) (cx : Cx) (x : String) (op : Op) (cx' : Cx)
       · rename_i hw
         simp only [bind_ok_iff] at h
         obtain ⟨u, hc, h⟩ := h
-        split at h <;> (try (simp at h; done))
-        rename_i hu
+        split at h
+        · simp at h
+        rename_i t hft
         simp only [bind_ok_iff, Prod.exists] at h
         obtain ⟨tv, c₁, h1, h⟩ := h
         try dsimp only at h
         split at h <;> (try (simp at h; done))
         rename_i hs
-        have hu' : u = .int := by simpa using hu
-        subst hu'
-        exact .fetchCell htw hw (casCellTy_sound hc) h1 (sub_sound _ _ _ (by simpa using hs)) h
+        have hs' := sub_sound _ _ _ (by simpa using hs)
+        rcases fetchCellTy_some hft with ⟨rfl, rfl, -⟩ | ⟨w, rfl, rfl, hok⟩
+        · exact .fetchCell htw hw (casCellTy_sound hc) h1 hs' h
+        · exact .fetchFix htw hw (casCellTy_sound hc) h1 hs' h hok
       · rename_i r P hw
         split at h <;> (try (simp at h; done))
         rename_i ho
@@ -2512,80 +2730,8 @@ theorem checkOp_sound (p : Prog) (cx : Cx) (x : String) (op : Op) (cx' : Cx)
       · simp at h
       · rename_i hs
         exact .call hd hi h1 (noLeak_sound hn) (sub_sound _ _ _ (by simpa using hs)) h
-  | spawn f a T ts =>
-      simp only [checkOp, bind_ok_iff] at h
-      obtain ⟨⟨t, c₁⟩, h1, h⟩ := h
-      have nor : ∀ {b c : Bool}, (!b || !c) = false → b = true ∧ c = true := by
-        intro b c h; cases b <;> cases c <;> first | exact ⟨rfl, rfl⟩ | exact absurd h (by decide)
-      dsimp only at h
-      generalize hsb : sub c₁ t T = sb at h
-      cases sb
-      · cases h
-      rw [if_neg (by decide)] at h
-      generalize hb2 : (affine c₁.ke t || affine c₁.ke T) = b2 at h
-      cases b2
-      case true => cases h
-      rw [if_neg (by decide)] at h
-      generalize hb3 : (!Ty.wf c₁.ke.length 0 T || !ts.all fun x => Ty.wf c₁.ke.length 0 x) = b3 at h
-      cases b3
-      case true => cases h
-      rw [if_neg (by decide)] at h
-      generalize hb4 : (!TermClose.tb 0 T || !ts.all (TermClose.tb 0)) = b4 at h
-      cases b4
-      case true => cases h
-      rw [if_neg (by decide)] at h
-      generalize hb5 : (!TermScope.drf T || !ts.all TermScope.drf) = b5 at h
-      cases b5
-      case true => cases h
-      rw [if_neg (by decide)] at h
-      generalize hb6 : (!TermScope.wrapOK T || !ts.all TermScope.argOK) = b6 at h
-      cases b6
-      case true => cases h
-      rw [if_neg (by decide)] at h
-      simp only [bind_ok_iff] at h
-      obtain ⟨d, hd, ⟨at_, rt⟩, hi, u, hc, h⟩ := h
-      generalize hb7 : (TermClose.tb 0 rt && TermTv.mg rt && TermTv.noIallV rt) = b7 at h
-      cases b7
-      · cases h
-      rw [if_neg (by decide)] at h
-      obtain ⟨hW1, hW2⟩ := nor hb3
-      obtain ⟨hT1, hT2⟩ := nor hb4
-      obtain ⟨hD1, hD2⟩ := nor hb5
-      obtain ⟨hK1, hK2⟩ := nor hb6
-      exact .spawn h1 (sub_sound _ _ _ hsb) hb2 hW1 hW2 hT1 hT2 hD1 hD2 hK1 hK2 hd hi hc hb7 h
-  | spawnI f is a T ts =>
-      simp only [checkOp, bind_ok_iff] at h
-      obtain ⟨d, hd, ⟨at_, rt⟩, hi, ⟨t, c₁⟩, h1, h⟩ := h
-      have nor : ∀ {b c : Bool}, (!b || !c) = false → b = true ∧ c = true := by
-        intro b c h; cases b <;> cases c <;> first | exact ⟨rfl, rfl⟩ | exact absurd h (by decide)
-      dsimp only at h
-      generalize hb1 : (!sub c₁ t T || !sub c₁ T at_) = b1 at h
-      cases b1
-      case true => cases h
-      rw [if_neg (by decide)] at h
-      generalize hb2 : Ty.noOwnIn c₁.ke T = b2 at h
-      cases b2
-      · cases h
-      rw [if_neg (by decide)] at h
-      generalize hb3 : (!ts.all (fun x => Ty.wf c₁.ke.length 0 x) || !ts.all (TermClose.tb 0)) = b3 at h
-      cases b3
-      case true => cases h
-      rw [if_neg (by decide)] at h
-      generalize hb6 : (!TermScope.wrapOK T || !ts.all TermScope.argOK) = b6 at h
-      cases b6
-      case true => cases h
-      rw [if_neg (by decide)] at h
-      simp only [bind_ok_iff] at h
-      obtain ⟨u, hc, h⟩ := h
-      generalize hb7 : (TermClose.tb 0 (substTs ts.reverse 0 0 d.retTy) && TermTv.mg (substTs ts.reverse 0 0 d.retTy) &&
-        TermTv.noIallV (substTs ts.reverse 0 0 d.retTy)) = b7 at h
-      cases b7
-      · cases h
-      rw [if_neg (by decide)] at h
-      obtain ⟨hS1, hS2⟩ := nor hb1
-      obtain ⟨hW, hT⟩ := nor hb3
-      obtain ⟨hK1, hK2⟩ := nor hb6
-      exact .spawnI hd hi h1 (sub_sound _ _ _ hS1) (sub_sound _ _ _ hS2) hb2 hW hT hK1 hK2 hc hb7 h
+  | tcall t f is a T ts =>
+      exact .tcall (Trusted.check_sound p cx x f is a T ts _ t (by simpa only [checkOp] using h))
   | ext n a =>
       simp only [checkOp, bind_ok_iff] at h
       obtain ⟨⟨t, c₁⟩, h1, h⟩ := h
@@ -2668,8 +2814,13 @@ theorem checkOp_sound (p : Prog) (cx : Cx) (x : String) (op : Op) (cx' : Cx)
           | some o => exact .rem hta e (intIdx_sound hj) (succVar_eqI hv) h
   | nameI a =>
       simp only [checkOp, bind_ok_iff] at h
-      obtain ⟨j, hj, h⟩ := h
-      exact .nameI (intIdx_sound hj) h
+      obtain ⟨ta, hta, h⟩ := h
+      split at h
+      · rename_i j hj
+        exact .nameI ⟨ta, hta, hj⟩ h
+      · rename_i hj
+        exact .nameIP hta hj h
+      · simp at h
   | xchgAt b i v =>
       simp only [checkOp, bind_ok_iff] at h
       obtain ⟨t, ht, h⟩ := h
@@ -3123,9 +3274,22 @@ theorem check_sound (p : Prog) : ∀ (e : Expr) (cx : Cx), check p cx e = .ok ()
       try dsimp only at h
       split at h
       · rename_i μ u
-        simp only [bind_ok_iff] at h
-        obtain ⟨_, h2, c₂, h3, h4⟩ := h
-        exact .ifnull h1 (ih₁ c₁ h2) h3 (ih₂ c₂ h4)
+        split at h
+        · rename_i n τ
+          simp only [bind_ok_iff] at h
+          obtain ⟨_, h2, c₂, h3, h4⟩ := h
+          exact .ifnullDevArr h1 (ih₁ c₁ h2) h3 (ih₂ c₂ h4)
+        · rename_i hnd
+          -- the plain arm's refusal of a dev target that is not arrFree
+          split at h
+          · simp at h
+          · rename_i hdv
+            simp only [bind_ok_iff] at h
+            first
+            | (obtain ⟨_, h2, c₂, h3, h4⟩ := h
+               exact .ifnull h1 (fun hd => by subst hd; first | simpa using hdv | (cases hA : u.arrFree <;> simp_all)) (ih₁ c₁ h2) h3 (ih₂ c₂ h4))
+            | (obtain ⟨_, -, _, h2, c₂, h3, h4⟩ := h
+               exact .ifnull h1 (fun hd => by subst hd; first | simpa using hdv | (cases hA : u.arrFree <;> simp_all)) (ih₁ c₁ h2) h3 (ih₂ c₂ h4))
       · simp at h
   | parity a k ev od ihe iho =>
       intro cx h
@@ -3137,6 +3301,25 @@ theorem check_sound (p : Prog) : ∀ (e : Expr) (cx : Cx), check p cx e = .ok ()
         obtain ⟨_, h1, h2⟩ := h
         exact .parity (intIdx_sound hi) (asVar_eqI hv) (ihe _ h1) (iho _ h2)
       · simp at h
+  | iflt a b x lt ge ihl ihg =>
+      intro cx h
+      simp only [check_iflt, bind_ok_iff] at h
+      obtain ⟨ta, hta, h⟩ := h
+      split at h
+      · simp at h
+      · rename_i hio
+        simp only [bind_ok_iff] at h
+        obtain ⟨j, hj, h⟩ := h
+        split at h
+        · simp at h
+        · rename_i v k hvk
+          simp only [bind_ok_iff] at h
+          obtain ⟨cl, h1, _, h2, cg, h3, h4⟩ := h
+          cases e : intOf ta with
+          | none => simp [e] at hio
+          | some o =>
+              have hb := ltBound_eqI hvk
+              exact .iflt hta e (intIdx_sound hj) hb.1 hb.2 h1 (ihl _ h2) h3 (ihg _ h4)
   | ifeq a b yes no ihy ihn =>
       intro cx h
       simp only [check_ifeq] at h

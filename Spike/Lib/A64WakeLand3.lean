@@ -22,6 +22,8 @@ import Spike.Lib.A64WakeStartGlue
 import Spike.Lib.A64WakeC0
 import Spike.Lib.A64WakeMainWf
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.WakePh.Land
 
 open CoreLang CoreTerm
@@ -57,13 +59,13 @@ set_option hygiene false in
 local notation "RSW" => Spike.Lib.A64.Rt.rS0 (LyW)
 
 set_option hygiene false in
-local notation "JWW" => fun σC => wJ0 (wNC (LyW).lab (JS (LyW) 0#64 c0W)).J σC
+local notation "JWW" => fun σC => wJ0 (wNC (LyW).lab (JS (LyW) 0#64 (c0W lbs))).J σC
 
 set_option hygiene false in
 local notation "TV" => UInt64.ofBitVec (pinA (LyW).lab + 0#64 + 8#64)
 
 /-- **The box at `c0W`**: an allocator ghost at `c0W` boxes `int` word `w`. -/
-theorem box_c0W {ms : MemSide isaLSE2} {lab : Label → Int64} (q : AGB ms lab) (hc0 : q.1.c0 = c0W) :
+theorem box_c0W {ms : MemSide isaLSE2} {lab : Label → Int64} (q : AGB ms lab) (hc0 : q.1.c0 = c0W lbs) :
     ∃ w : TermRun.Word, q.1.τ = .int ∧ q.1.ws = [w] ∧ w.val = .num 0 := by
   obtain ⟨e0, he0⟩ := Spike.Lib.WakeC0.c0W_box.term
   obtain ⟨w, hw, hw0⟩ := Spike.Lib.WakeC0.c0W_box.ev
@@ -76,23 +78,23 @@ theorem box_c0W {ms : MemSide isaLSE2} {lab : Label → Int64} (q : AGB ms lab) 
 
 /-- **The control at `wc_main`'s entry is `c0W`** (`wJ0 (wNC (JS …))`, through `wcJ`). -/
 private theorem c0_of_wcJ {L : RuntimeLayout} {σC σ : Spike.Lib.A64.Flow.AS} {c : Spike.Lib.Ctl}
-    (h : Spike.Lib.A64.Flow.WakeWc.wcJ (wJ0 (wNC L.lab (JS L 0#64 c0W)).J σC) σ c) : c = c0W := by
+    (h : Spike.Lib.A64.Flow.WakeWc.wcJ (wJ0 (wNC L.lab (JS L 0#64 (c0W lbs))).J σC) σ c) : c = c0W lbs := by
   obtain ⟨σe0, hJe0, -⟩ := h
   obtain ⟨-, ⟨σe, hJe, -⟩, -⟩ := hJe0
-  exact Spike.Lib.A64.WakePh.MainWf.ctl_mainE0 (P := fun c => c = c0W) rfl σe _ hJe
+  exact Spike.Lib.A64.WakePh.MainWf.ctl_mainE0 (P := fun c => c = c0W lbs) rfl σe _ hJe
 
 /-- **`WcWfS.wcSp0W_WS`'s `hwr` at `CtxR`** (at `IW`): at the box's store
 under main's thread pointer, the store is `StAt` (so in `CtxR`) writing no
 counter. -/
 theorem hwr_R (hpa : textProgram SccCertificate.asm = .ok o.prog)
     (hwp : textProgram SccCertificate.asm = .ok wakeProg) (hc : Spike.Lib.A64.Rt.CtrZ o) (E : Entry)
-    {ms : MemSide isaLSE2} (hms : ms = { refW hp IW ls0 E with xa := ms.xa })
+    {ms : MemSide isaLSE2} (hms : ms = { refW lbs hp IW ls0 E with xa := ms.xa })
     (v : BitVec 64) (m0 : MachineData) (σC : Spike.Lib.A64.Flow.AS) :
-    NodeW (fun s c => TP (TV) s → Spike.Lib.A64.WakeWf.NoWrC (Spike.Lib.WakeOD.arW hp IW) wakeSrc (L0T (LyW).Λ)
-        (ls0T (ls0 E)) (CtxR hp IW ls0 E) [] s c)
+    NodeW (fun s c => TP (TV) s → Spike.Lib.A64.WakeWf.NoWrC (Spike.Lib.WakeOD.arW hp IW) wakeSrc (L0T lbs (LyW).Λ)
+        (ls0T lbs (ls0 E)) (CtxR lbs hp IW ls0 E) [] s c)
       (fun _ _ => False) (LyW).exe (LyW).endPc (wR (swR v (-384) 0) 336)
       (wF (swR v (-384) 0) 336 (FS (LyW) RSW 384 0#64 v) m0 σC) (sN ms (LyW).lab ((JWW) σC) .st) := by
-  obtain ⟨X, rfl⟩ : ∃ X, ms = { refW hp IW ls0 E with xa := X } := ⟨_, hms⟩
+  obtain ⟨X, rfl⟩ : ∃ X, ms = { refW lbs hp IW ls0 E with xa := X } := ⟨_, hms⟩
   intro s c hAt
   refine ⟨fun htp => ?_, fun _ h => h⟩
   -- the layout's facts
@@ -107,22 +109,22 @@ theorem hwr_R (hpa : textProgram SccCertificate.asm = .ok o.prog)
   have hb : (LyW).Λ.heap.lo + (LyW).Λ.heap.size ≤ 2 ^ 32 :=
     Spike.Lib.A64.Rt.ArenaW.heap_below_of_placeW (Spike.Lib.PlaceW.link IW hp)
   have hA : Scc.Cert.PlaceOK.allocCells = 4194304 := rfl
-  have hh : (refW hp IW ls0 E).heap = (LyW).Λ.heap.lo := rfl
-  have hcl : (refW hp IW ls0 E).cells = 4194304 := rfl
-  have hu2 : (refW hp IW ls0 E).units 1 .int = 2 := rfl
-  have hf1 : (refW hp IW ls0 E).off 1 .int = 8 :=
+  have hh : (refW lbs hp IW ls0 E).heap = (LyW).Λ.heap.lo := rfl
+  have hcl : (refW lbs hp IW ls0 E).cells = 4194304 := rfl
+  have hu2 : (refW lbs hp IW ls0 E).units 1 .int = 2 := rfl
+  have hf1 : (refW lbs hp IW ls0 E).off 1 .int = 8 :=
     Spike.Lib.LowerA64.arOf_off_eq (Λ := (LyW).Λ) (n := 1) (τ := .int) ⟨_, rfl⟩
   -- the store's premises
-  have hSt : StAt (refW hp IW ls0 E) wakeSrc (L0T (LyW).Λ) (GsW hp IW ls0 E) s c [] := by
+  have hSt : StAt (refW lbs hp IW ls0 E) wakeSrc (L0T lbs (LyW).Λ) (GsW lbs hp IW ls0 E) s c [] := by
     refine ⟨rfl, fun l A n s c => n = 1 ∧ Spike.Lib.A64.Flow.At (LyW).exe (LyW).endPc (wR (swR v (-384) 0) 336)
-      (wF (swR v (-384) 0) 336 (FS (LyW) RSW 384 0#64 v) m0 σC) (bX (refW hp IW ls0 E) (LyW).lab ((JWW) σC) l A) s c ∧
+      (wF (swR v (-384) 0) 336 (FS (LyW) RSW 384 0#64 v) m0 σC) (bX (refW lbs hp IW ls0 E) (LyW).lab ((JWW) σC) l A) s c ∧
       TP (TV) s, ⟨v, m0, σC, rfl⟩, ?_⟩
     refine Spike.Lib.A64.Alloc.newStM_nd (t := .X9) (b := .X10) (i := 0) (R := wR (swR v (-384) 0) 336)
       (F := wF (swR v (-384) 0) 336 (FS (LyW) RSW 384 0#64 v) m0 σC)
       (n := ⟨(LyW).lab ".L21_wc_main.sp0" + Int64.ofNat (4 * 3), ⟨-80, []⟩, fun σ c =>
-        (sN { refW hp IW ls0 E with xa := X } (LyW).lab ((JWW) σC) .st).J σ c ∧ σ.regs.TPIDR_EL0 = TV⟩)
+        (sN { refW lbs hp IW ls0 E with xa := X } (LyW).lab ((JWW) σC) .st).J σ c ∧ σ.regs.TPIDR_EL0 = TV⟩)
       (fun l A => ⟨(LyW).lab ".L21_wc_main.sp0" + Int64.ofNat (4 * 4), ⟨-80, []⟩, fun σ c =>
-        (bX (refW hp IW ls0 E) (LyW).lab ((JWW) σC) l A).J σ c ∧ σ.regs.TPIDR_EL0 = TV⟩)
+        (bX (refW lbs hp IW ls0 E) (LyW).lab ((JWW) σC) l A).J σ c ∧ σ.regs.TPIDR_EL0 = TV⟩)
       (Spike.Lib.A64.Flow.code_of hL hend (Spike.Lib.A64.Flow.WakeWc.boxSt_eq ▸ hin.2) rfl) ?_ ?_ ?_
     · rintro l A s' c' - ⟨he, hn, hdc, hpc, σ, hA', hD, hJ, htp'⟩
       exact ⟨rfl, ⟨he, hn, hdc, hpc, σ, hA', hD, hJ⟩, by show s'.st.1.regs.TPIDR_EL0 = _; rw [hA'.regs]; exact htp'⟩
@@ -130,18 +132,18 @@ theorem hwr_R (hpa : textProgram SccCertificate.asm = .ok o.prog)
       have hc0 := c0_of_wcJ hwc
       obtain ⟨w, hτ, hws, hw0⟩ := box_c0W q hc0
       have hcell := Spike.Lib.A64.WakePh.StartGlue.hcellB_of_wordsNone
-        (F := wF (swR v (-384) 0) 336 (FS (LyW) RSW 384 0#64 v) m0 σC) (P := fun q => q.c0 = c0W)
-        (ms := { refW hp IW ls0 E with xa := X })
+        (F := wF (swR v (-384) 0) 336 (FS (LyW) RSW 384 0#64 v) m0 σC) (P := fun q => q.c0 = c0W lbs)
+        (ms := { refW lbs hp IW ls0 E with xa := X })
         (fun _ h => h.1.1.wn) (Nat.le_refl _) (by rw [hh, hcl]; omega) (by rw [hh, hcl]; omega)
-        (fun q hq => by obtain ⟨_, hτ', -⟩ := box_c0W q hq; rw [hτ']; show (refW hp IW ls0 E).off 1 .int + 16 ≤
-          16 * (refW hp IW ls0 E).units 1 .int; rw [hf1, hu2]; omega)
+        (fun q hq => by obtain ⟨_, hτ', -⟩ := box_c0W q hq; rw [hτ']; show (refW lbs hp IW ls0 E).off 1 .int + 16 ≤
+          16 * (refW lbs hp IW ls0 E).units 1 .int; rw [hf1, hu2]; omega)
         (fun q _ o h1 h2 => Spike.Lib.A64.WakePh.StartH0.mp_cellW hp IW
-          (⟨q.1, { q.2 with toS := { q.2.toS with } }⟩ : AGB (refW hp IW ls0 E) (LyW).lab) o h1 h2)
+          (⟨q.1, { q.2 with toS := { q.2.toS with } }⟩ : AGB (refW lbs hp IW ls0 E) (LyW).lab) o h1 h2)
         q hc0 o'.toNat hlo' hle
       have ha : Spike.Lib.A64.Flow.rAddr σ.regs .X10 0 = σ.slot (-72) := by
         rw [Spike.Lib.A64.Flow.Ret0.rAddr_x10 h10]; simp
       have ha' : Spike.Lib.A64.Flow.rAddr σ.regs .X10 0 = BitVec.ofNat 64
-          ((refW hp IW ls0 E).heap + 16 * o'.toNat + (refW hp IW ls0 E).off 1 q.1.τ) := by
+          ((refW lbs hp IW ls0 E).heap + 16 * o'.toNat + (refW lbs hp IW ls0 E).off 1 q.1.τ) := by
         rw [ha, ← hA72, BitVec.ofNat_toNat, BitVec.setWidth_eq]
       obtain ⟨hmp, hun⟩ := hcell
       refine ⟨q.2.newOk, ha' ▸ hmp, ha' ▸ hun m hD, q.1.x, q.1.a, q.1.τ, q.1.e, w, TermRun.cst (.num o'.toNat),
@@ -153,8 +155,8 @@ theorem hwr_R (hpa : textProgram SccCertificate.asm = .ok o.prog)
         rw [Int64.add_assoc]; rfl
     · obtain ⟨he, hn, hdc, hpc, σ, hA', hD, hJ⟩ := hAt
       exact ⟨he, hn, hdc, hpc, σ, hA', hD, hJ, by rw [← hA'.regs]; exact htp⟩
-  have hnw := Spike.Lib.A64.WakeCtr.stAt_noWr (hlt_R hp IW ls0 hc E)
-    (Spike.Lib.WakeOD.hok_W hp IW E (Spike.Lib.WakeHG.cTW hp IW) Spike.Lib.A64.WakeWf.DtW (ls0 E)
+  have hnw := Spike.Lib.A64.WakeCtr.stAt_noWr (hlt_R (lbs := lbs) hp IW ls0 hc E)
+    (Spike.Lib.WakeOD.hok_W (lbs := lbs) hp IW E (Spike.Lib.WakeHG.cTW hp IW) Spike.Lib.A64.WakeWf.DtW (ls0 E)
       (fun _ _ _ => False) (fun _ _ _ => False) (fun _ _ _ _ _ _ => False) (fun _ _ _ _ _ _ => False) hc).ctr_lt
     s c [] hSt
   exact ⟨fun _ _ _ _ _ _ => .inr ⟨Or.inr hSt, hnw⟩, fun _ => Or.inr hSt⟩
@@ -180,15 +182,15 @@ theorem fstable_wAR {R : Spike.Lib.Region} {F : MachineData → Prop} {ms : MemS
 box call from `wc_main` (on the first stack) returning to `.sp0`, under
 main's thread pointer, is `CtxR`'s `CtrAt`. -/
 theorem hctx_R (hc : Spike.Lib.A64.Rt.CtrZ o) (E : Entry)
-    {ms : MemSide isaLSE2} (hms : ms = { refW hp IW ls0 E with xa := ms.xa })
+    {ms : MemSide isaLSE2} (hms : ms = { refW lbs hp IW ls0 E with xa := ms.xa })
     (v : BitVec 64) (m0 : MachineData) (σC : Spike.Lib.A64.Flow.AS) :
     ∀ q : Spike.Lib.A64.Alloc.Call, q.OKB ms (LyW).lab → q.ra = ((LyW).lab ".L21_wc_main.sp0").toBitVec →
       ∀ s c, Spike.Lib.A64.Flow.At (LyW).exe (LyW).endPc (wAR (wR (swR v (-384) 0) 336))
         (fun m => wF (swR v (-384) 0) 336 (FS (LyW) RSW 384 0#64 v) m0 σC m ∧
           CallerCells (wR (swR v (-384) 0) 336) (-80) (-160) 0 m ∧
           WcCtx ms (LyW).lab (wR (swR v (-384) 0) 336) ((JWW) σC) q m)
-        (Spike.Lib.A64.Alloc.N (LyW).lab ms q .rmw) s c → TP (TV) s → CtxR hp IW ls0 E s c [] := by
-  obtain ⟨X, rfl⟩ : ∃ X, ms = { refW hp IW ls0 E with xa := X } := ⟨_, hms⟩
+        (Spike.Lib.A64.Alloc.N (LyW).lab ms q .rmw) s c → TP (TV) s → CtxR lbs hp IW ls0 E s c [] := by
+  obtain ⟨X, rfl⟩ : ∃ X, ms = { refW lbs hp IW ls0 E with xa := X } := ⟨_, hms⟩
   intro q hq hra s c hAt htp
   refine .inl ⟨⟨rfl, _, _, _, q, rfl, ⟨v, m0, σC, rfl, rfl, hra⟩, ⟨hq, ?_, fun m hm => ?_⟩, hAt⟩, htp⟩
   · by_cases hv : v = Spike.Lib.A64.Flow.Ret0.stacksA (LyW).lab + 0#64 + 16384#64

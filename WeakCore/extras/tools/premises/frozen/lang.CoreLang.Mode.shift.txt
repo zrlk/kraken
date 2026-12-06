@@ -1,0 +1,9 @@
+CoreLang.Idx : Type
+CoreLang.Idx.shift : Nat → CoreLang.Idx → CoreLang.Idx
+CoreLang.Mode : Type
+CoreLang.Mode.rgn : CoreLang.Idx → CoreLang.Mode
+CoreLang.Mode.shift : Nat → CoreLang.Mode → CoreLang.Mode
+  := fun c x =>
+  match x with
+  | CoreLang.Mode.rgn r => CoreLang.Mode.rgn (CoreLang.Idx.shift c r)
+  | μ => μ

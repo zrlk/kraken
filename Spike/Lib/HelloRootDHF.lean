@@ -15,6 +15,8 @@ import Spike.Lib.HelloMapWF
 import Spike.Lib.HelloPassI
 import Spike.Lib.HelloWorkerRW1
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloRootDHF
 
 open CoreLang CoreTerm
@@ -31,7 +33,7 @@ open SccCode (helloProg)
 section Inst
 
 variable {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.A64.Out} {Λ0 : Scc.Sem.Layout}
-  (hp : PlaceW pcfg Λ0 o) (i : CoreTerm.Expr → String → Nat → Option Nat) (G0 : ιH hp i → Loc → Val → Prop)
+  (hp : PlaceW pcfg Λ0 o) (i : CoreTerm.Expr → String → Nat → Option Nat) (G0 : ιH lbs hp i → Loc → Val → Prop)
   (hI : Spike.Lib.A64.HelloPh.XHFSeg.ImmsKid (LH hp i).Λ) {asm : String}
   (hpa : textProgram asm = .ok o.prog) (hhp : textProgram asm = .ok helloProg) {μ : Marks}
   (hlab : ∀ l x, codeOf Spike.Lib.A64.HelloPh.lo helloProg l = some x →
@@ -39,7 +41,7 @@ variable {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.A64.Out} {Λ0 : 
   (hμ : MarksL μ (_root_.Executable.labels (LH hp i).exe).label)
 
 set_option hygiene false in
-local notation "DF" => DH hp i G0 (PF hp i G0) (ZF hp i μ) (XF hp i μ) (hsegFH hp i G0 hI hpa hhp hlab hμ)
+local notation "DF" => DH lbs hp i G0 (PF lbs hp i G0) (ZF lbs hp i μ) (XF lbs hp i μ) (hsegFH hp i G0 hI hpa hhp hlab hμ)
 
 include hI hpa hhp hlab hμ
 
@@ -61,14 +63,14 @@ theorem DHF_hRW1 : ∀ w s c fs e, (DF).Wi w s c fs → isaLSE2.exec s = some e 
 
 /-- **`pass` at the instance** (`helloPassT`): `PassH` from `DHF_zhr`'s pending `ZHR` (`passZ_ZHR`) and `c`'s word
 an untagged locative (`cwvH`), as `HelloPassI.passH_I`. -/
-theorem DHF_pass : HelloW1.PassH (DF) Spike.Lib.A64.Flow.Worker.Hello.Pass.helloPassT :=
+theorem DHF_pass : HelloW1.PassH lbs (DF) Spike.Lib.A64.Flow.Worker.Hello.Pass.helloPassT :=
   HelloPassH.passH_of_pend (fun w => ⟨_, cwvH hp i w⟩)
     (fun w s c fs h => (DHF_zhr hp i G0 hI hpa hhp hlab hμ w s c fs h).2.2)
     fun _ => Spike.Lib.A64.Flow.Worker.Hello.Z.passZ_ZHR
 
 omit hI hpa hhp hlab hμ in
 /-- **`hZ` at the instance**: `ZStoreOk` at `ZF` (its first conjunct `ZHR`, `Z.zStoreOk_ZHR`). -/
-theorem DHF_hZ : HelloW1Store.ZStoreOk (LH hp i).exe (ZF hp i μ) :=
+theorem DHF_hZ : HelloW1Store.ZStoreOk (LH hp i).exe (ZF lbs hp i μ) :=
   fun w s c h => Spike.Lib.A64.Flow.Worker.Hello.Z.zStoreOk_ZHR w s c h.1
 
 /-- **`hmapW` at the instance**: no step of a worker's state touches a location `K0` leaves unmapped

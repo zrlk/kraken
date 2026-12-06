@@ -30,6 +30,8 @@ import Spike.Lib.WakeM0Prom
 import Spike.Lib.WakeM0Rt
 import Spike.Lib.WakeM0Rows
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeM0
 
 open CoreLang CoreTerm
@@ -51,7 +53,7 @@ variable {Q : WakeRel} {D : WSide Q.ι} {M : MSide Q.ι} {r0 r1 : Q.ι → Range
 /-- **`post_step0`**: a step of main keeps `Post`, matched by a source run
 with its observable events (main's exit at its `exit_group`, none
 otherwise). -/
-theorem post_step0_of (hC : WCompat Q D μ Λ arch) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 M)
+theorem post_step0_of (hC : WCompat lbs Q D μ Λ arch) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 lbs M)
     (hKR : Q.KR = WakeKR.KR r0 r1) (hown : Q.own = WakeOwn.wakeOwn) (hwf : Λ.WF) {t t' : Cfg}
     {s : TermRun.Cfg} {es : List Ev} (hpost : Q.Post Λ t s) (hs : (machine (kernel 2)).Step μ 0 t es t') :
     ∃ s', (srcS M.p arch).Run s (obs es) s' ∧ Q.Post Λ t' s' := by

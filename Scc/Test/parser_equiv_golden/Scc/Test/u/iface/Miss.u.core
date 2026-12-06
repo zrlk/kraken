@@ -1,0 +1,3 @@
+-- sce: from Scc/Test/u/iface/Miss.u
+def here(x : Int) : Int =
+  ret x

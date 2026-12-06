@@ -26,6 +26,8 @@ import Spike.Lib.A64Handover
 import Spike.Lib.WakePreA
 import Scc.Sem.OwnDom
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.Flow.Worker.Wake.Child
 
 open Kraken Kraken.Promising Kraken.Promising.AArch64 Kraken.Promising.Lower.A64
@@ -125,7 +127,7 @@ clone hands it `r1`, in `At` of `childN` for `childR` (no deeper than
 theorem clonePre_child_at {exe : _root_.Executable} [Kraken.Executable.ValidLayout exe] {endPc : Int64}
     {kp : Nat} (hp : Lays exe wakeProg kp) (hend : endPc = endOf exe wakeProg kp)
     {Λ : Scc.Sem.Layout} {r0 r1 : Range} {X : State → Prop} {lbl : WeakMem.AllocLabel → Option Nat}
-    {t : Spike.Lib.WakeA64.Cfg} {s : TermRun.Cfg} (h : Spike.Lib.WakePreA.ClonePre pfxM Λ r0 r1 X lbl t s)
+    {t : Spike.Lib.WakeA64.Cfg} {s : TermRun.Cfg} (h : Spike.Lib.WakePreA.ClonePre lbs pfxM Λ r0 r1 X lbl t s)
     (hX : ∀ st, X st → st.exe = exe ∧ st.endPc = endPc ∧ st.decls = {})
     (htop : r1.lo + r1.size < 2 ^ 64) {lo : Int} (hlo : lo ≤ 0) (hsz : -lo ≤ r1.size) (cW : Ctl) :
     ∃ (th : Thread isaLSE2) (tls cA meW : Nat), t.1.threads = #[th] ∧

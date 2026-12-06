@@ -1,0 +1,35 @@
+CoreLang.Idx : Type
+CoreLang.Idx.lit : Nat → CoreLang.Idx
+CoreLang.Idx.var : Nat → CoreLang.Idx
+CoreLang.Kind : Type
+CoreLang.Proto : Type
+CoreLang.Ty.int : CoreLang.Ty
+CoreLang.Ty.prod : CoreLang.Ty → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.tok : CoreLang.Idx → Option (CoreLang.Proto × CoreLang.Idx) → CoreLang.Ty
+CoreLang.Ty.unit : CoreLang.Ty
+CoreLang.mutexP : CoreLang.Proto
+CoreTerm.At : Type
+CoreTerm.At.lit : Nat → CoreTerm.At
+CoreTerm.At.unit : CoreTerm.At
+CoreTerm.Decl : Type
+CoreTerm.DeclKind.plain : CoreTerm.DeclKind
+CoreTerm.Expr.ret : CoreTerm.At → CoreTerm.Expr
+CoreTerm.Expr.split : CoreTerm.At → String → String → CoreTerm.Expr → CoreTerm.Expr
+CoreTerm.Op : Type
+CoreTerm.Op.fld : Nat → CoreTerm.At → CoreTerm.Op
+CoreTerm.Op.store : Bool → CoreTerm.At → CoreTerm.At → Option CoreTerm.At → CoreTerm.Op
+CoreTerm.cell : CoreLang.Proto → CoreLang.Ty → CoreLang.Ty
+CoreTerm.lets : List (String × CoreTerm.Op) → CoreTerm.Expr → CoreTerm.Expr
+CoreTerm.unlockD : CoreTerm.Decl
+  := { name := "unlock", idx := ["r"], arg := "a",
+  argTy :=
+    (CoreTerm.cell CoreLang.mutexP CoreLang.Ty.int).prod
+      (CoreLang.Ty.tok (CoreLang.Idx.var 0) (some (CoreLang.mutexP, CoreLang.Idx.lit 1))),
+  retTy := CoreLang.Ty.unit,
+  body :=
+    CoreTerm.Expr.split (CoreTerm.v "a") "m" "t"
+      (CoreTerm.lets
+        [("w", CoreTerm.Op.fld 0 (CoreTerm.v "m")),
+          ("u", CoreTerm.Op.store true (CoreTerm.v "w") (CoreTerm.At.lit 0) (some (CoreTerm.v "t")))]
+        (CoreTerm.Expr.ret CoreTerm.At.unit)) }
+CoreTerm.v : String → CoreTerm.At

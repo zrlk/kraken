@@ -132,6 +132,9 @@ theorem store_uaIB {p : Prog} {g : G} {s : St} {ρ : Nat → Nat} {η : TEnv} {�
   | storePub hp _ hc _ hu' hsub _ _ =>
       exact cell_uaIB hi hE htv hp hc (sub_opaqueOK hsub
         (peek_opaqueOK htv (use_invB (ρ := ρ) (η := η) (σs := σs) (env := env) hu').1)) hea hcr hb hus
+  | storeDev hp _ hc _ hu' hsub _ _ =>
+      exact cell_uaIB hi hE htv hp hc (sub_opaqueOK hsub
+        (peek_opaqueOK htv (use_invB (ρ := ρ) (η := η) (σs := σs) (env := env) hu').1)) hea hcr hb hus
   -- a region cell's store (TermTyped `store_ua` pattern)
   | storeRgn hp _ hc _ hu' _ hsub _ | storeCap hp _ hc _ hu' _ _ hsub _ =>
       exact cell_uaIB hi hE htv hp hc (opaqueOK_subR
@@ -422,7 +425,7 @@ theorem fetch_swIB {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh
     (hm : MemInvB g (CE η) (stOf mem pairs th))
     (hea : evalAt th.env a = some (t, [pw])) (hb : addrOf pw = some loc) : UnitsAtI η loc [.one] := by
   cases hop with
-  | fetchCell hp _ hc =>
+  | fetchCell hp _ hc | fetchFix hp _ hc =>
       rcases hc with hc | ⟨r, hc, -⟩
       · exact tgt_swIB hi.2.1 hp (cell_cases hc) hea hb (by simp [cl, accs])
       · exact tgt_swIB hi.2.1 hp (cell_cases hc) hea hb (by simp [cl, accs])
@@ -649,6 +652,9 @@ theorem store_uaIB {p : Prog} {g : G} {s : St} {ρ : Nat → Nat} {η : TEnv} {�
       exact cell_uaIB hi hE htv hp hc (sub_opaqueOK hsub
         (peek_opaqueOK htv (use_invB (ρ := ρ) (η := η) (σs := σs) (env := env) hu').1)) hea hcr hb hus
   | storePub hp _ hc _ hu' hsub _ _ =>
+      exact cell_uaIB hi hE htv hp hc (sub_opaqueOK hsub
+        (peek_opaqueOK htv (use_invB (ρ := ρ) (η := η) (σs := σs) (env := env) hu').1)) hea hcr hb hus
+  | storeDev hp _ hc _ hu' hsub _ _ =>
       exact cell_uaIB hi hE htv hp hc (sub_opaqueOK hsub
         (peek_opaqueOK htv (use_invB (ρ := ρ) (η := η) (σs := σs) (env := env) hu').1)) hea hcr hb hus
   -- a region cell's store (TermTyped `store_ua` pattern)
@@ -1008,7 +1014,7 @@ theorem fetch_swIB {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh
     (hm : MemInvB g (CE η) (stOf mem pairs th))
     (hea : evalAt th.env a = some (t, [pw])) (hb : addrOf pw = some loc) : UnitsAtI η loc [.one] := by
   cases hop with
-  | fetchCell hp _ hc =>
+  | fetchCell hp _ hc | fetchFix hp _ hc =>
       rcases hc with hc | ⟨r, hc, -⟩
       · exact tgt_swIB hi.2.1 hp (cell_cases hc) hea hb (by simp [cl, accs])
       · exact tgt_swIB hi.2.1 hp (cell_cases hc) hea hb (by simp [cl, accs])
@@ -1553,6 +1559,7 @@ theorem tgt_TIGB {ρ : Nat → Nat} {η : TEnv} {σs : List Ty} {cx : Cx} {env :
     replace hmo := ModeOKb_pubG hne hmo
     rw [modeIni_eq_pubG hne] at hini
     exact ⟨c, U, .pub, hsto, hat, (Fd_accs hFd).trans hacc, ModeOKb_flag (fun h => h.resolve_left id) hmo, hini, .inr rfl⟩
+  | dev => exact ⟨c, U, .pub, hsto, hat, (Fd_accs hFd).trans hacc, ModeOKb_flag (fun h => h.resolve_left id) hmo, hini, .inr rfl⟩
 
 /-- (♭ of `cell_TIG`): `cell_TIB` at any mode (`tgt_TIGB`). -/
 theorem cell_TIGB {p : Prog} {ρ : Nat → Nat} {η : TEnv} {σs : List Ty} {K : TEnv → List Word → Prop}
@@ -1587,6 +1594,10 @@ theorem store_TIB {p : Prog} {g : G} {s : St} {ρ : Nat → Nat} {η : TEnv} {σ
         (peek_opaqueOK htv (use_invB (ρ := ρ) (η := η) (σs := σs) (env := env) hu').1))
         hea hcr hb hus
   | storePub hp _ hc _ hu' hsub _ _ =>
+      exact cell_TIGB hi hE htv hp hc (sub_opaqueOK hsub
+        (peek_opaqueOK htv (use_invB (ρ := ρ) (η := η) (σs := σs) (env := env) hu').1))
+        hea hcr hb hus
+  | storeDev hp _ hc _ hu' hsub _ _ =>
       exact cell_TIGB hi hE htv hp hc (sub_opaqueOK hsub
         (peek_opaqueOK htv (use_invB (ρ := ρ) (η := η) (σs := σs) (env := env) hu').1))
         hea hcr hb hus
@@ -1649,7 +1660,7 @@ theorem fetch_TIB {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
     (hm : MemInvB g (CE η) (stOf mem pairs th))
     (hea : evalAt th.env a = some (t, [pw])) (hb : addrOf pw = some loc) : TIB η loc [.one] pw := by
   cases hop with
-  | fetchCell hp _ hc =>
+  | fetchCell hp _ hc | fetchFix hp _ hc =>
       rcases hc with hc | ⟨r, hc, -⟩
       · exact tgt_TIGB hi.2.1 hp (cell_cases hc) hea hb (by simp [cl, accs])
       · exact tgt_TIGB hi.2.1 hp (cell_cases hc) hea hb (by simp [cl, accs])

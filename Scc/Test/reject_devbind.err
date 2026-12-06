@@ -1,0 +1,1 @@
+reject_devbind.w:3:3: error: a device handle in a memory cell is not in the accepted fragment (in 'keep', binding 'p')

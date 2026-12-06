@@ -1,0 +1,69 @@
+-- Ring.u across the 16-bit wrap of avail.idx and used.idx (untrusted test).  Expected
+-- output: t_ringwrap.out, from ref.py.  Part A starts the indices at 65533 and moves
+-- them past 65535 two buffers at a time; part B runs a size-3 ring from 0 for 70000
+-- round trips (past 2^16, with the slot i mod 3 jumping at the wrap) and prints the
+-- final state, the OR of every mismatch (0 when every step went as expected) and the
+-- sum of the lengths reaped.
+import Ring
+import Out
+import RingDev
+
+-- Two buffers in flight: post p and q, the device takes avail entries dl and dl + 1 and
+-- completes them in reverse order as used elements dl and dl + 1, the driver reaps both.
+def pair(a : Ring * Int * Int * Int * Int) : Unit =
+  let (r, p, q, dl, len) = a
+  let _ = pRes(ringPost(r, p, len), 0, 0)
+  let _ = pRes(ringPost(r, q, len + 1), 0, 0)
+  let _ = pState(r)
+  let dl1 = bits and (dl + 1) 65535
+  let (s0, g0) = devAvail(r, dl)
+  let _ = pRes(s0, g0, 4)
+  let (s1, g1) = devAvail(r, dl1)
+  let _ = pRes(s1, g1, 4)
+  let _ = devUsed(r, dl, g1, len + 1)
+  let _ = devUsed(r, dl1, g0, len)
+  let (t0, i0, l0) = ringReap(r)
+  let _ = pSVW(t0, i0, l0)
+  let (t1, i1, l1) = ringReap(r)
+  let _ = pSVW(t1, i1, l1)
+  tail pState(r)
+
+-- k round trips from step i on a size-3 ring, descriptor id = i mod 3 (kept in id), the
+-- device's indices equal to the driver's (dl); err ORs every difference from the expected
+-- value, sum adds the lengths reaped.
+def run3(a : Ring * Int * Int * Int * Int * Int * Int) : Unit =
+  let (r, i, k, id, dl, err, sum) = a
+  if i = k then
+    let _ = pState(r)
+    let _ = pVal(err, 8)
+    tail pVal(sum, 8)
+  else
+    let l = bits and i 511
+    let st = ringPost(r, id, 1000)
+    let (s2, g) = devAvail(r, dl)
+    let _ = devUsed(r, dl, g, l)
+    let (s3, i3, l3) = ringReap(r)
+    let e1 = bits or (bits or st s2) (bits xor g id)
+    let e2 = bits or (bits or s3 (bits xor i3 id)) (bits xor l3 l)
+    let nid = id + 1
+    if nid = 3 then
+      tail run3(r, i + 1, k, 0, bits and (dl + 1) 65535, bits or err (bits or e1 e2), sum + l3)
+    else
+      tail run3(r, i + 1, k, nid, bits and (dl + 1) 65535, bits or err (bits or e1 e2), sum + l3)
+
+def main(u : Unit) : Int =
+  -- A: size 4 from 65533
+  let (rc, ok) = ringNew(4, 65533, 4096, 2048, 2)
+  let r = load rc
+  let _ = pRes(ok, ringSize(r), 2)
+  let _ = pState(r)
+  let _ = pair(r, 0, 1, 65533, 100)
+  let _ = pair(r, 2, 3, 65535, 200)
+  let _ = pair(r, 1, 0, 1, 300)
+  let _ = pair(r, 3, 2, 3, 400)
+  -- B: size 3 from 0, 70000 round trips
+  let (wc, okw) = ringNew(3, 0, 8192, 1000, 2)
+  let w = load wc
+  let _ = pRes(okw, ringSize(w), 2)
+  let _ = run3(w, 0, 70000, 0, 0, 0, 0)
+  ret 0

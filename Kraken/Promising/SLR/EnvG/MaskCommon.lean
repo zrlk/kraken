@@ -98,5 +98,7 @@ theorem evTree_map_map {σ τ υ : Type} (f : σ → τ) (g : τ → υ) :
   | .store _ _ _ _ ret => by simp only [EvTree.map]; congr 1; funext v; exact evTree_map_map f g (ret v)
   | .rmw _ _ _ _ ret => by simp only [EvTree.map]; congr 1; funext v; exact evTree_map_map f g (ret v)
   | .fence _ ret => by simp only [EvTree.map]; congr 1; funext v; exact evTree_map_map f g (ret v)
+  | .devRead _ _ _ _ ret => by simp only [EvTree.map]; congr 1; funext v; exact evTree_map_map f g (ret v)
+  | .devWrite _ _ _ _ ret => by simp only [EvTree.map]; congr 1; funext v; exact evTree_map_map f g (ret v)
 
 end Kraken.Promising.SLR.EnvG.MaskCommon

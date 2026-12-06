@@ -61,10 +61,12 @@ theorem reachable_memTyped_init {p : Prog} {k : Promises.Knobs} {arch : Arch} {I
 /-! ## The pointer forms -/
 
 /-- What a pointer word in memory is: `null` (only for `ptrOpt`), or a location at offset `0` of a
-cell of the observer's cut whose type is the pointee's closure up to `Fd`, and is accessible. -/
+cell of the observer's cut whose type is the pointee's closure up to `Fd`, and is accessible
+(or, for a device array, each element is accessible). -/
 def PtrTarget (E : TEnv) (u : Ty) (v : WeakMem.Val) : Prop :=
   ∃ (a : Address) (c' : Cell), v = .loc a 0 ∧ a.offset = 0 ∧ E.sto a.label = some c' ∧
-    Fd c'.ty (cl (fun _ => 0) (CE E.unsee).wit 0 0 u) ∧ accs c'.ty ≠ none
+    Fd c'.ty (cl (fun _ => 0) (CE E.unsee).wit 0 0 u) ∧
+    (accs c'.ty ≠ none ∨ ∃ N e, c'.ty = .array (.lit N) e ∧ accs e ≠ none)
 
 /-- The segment of a cell of reference type is the whole cell. -/
 theorem segOf_ref {T S : Ty} {b : Nat} (hT : ∀ N e, T ≠ .array N e) (h : SegOf T b S) : b = 0 ∧ S = T := by
@@ -94,7 +96,7 @@ theorem ptrOpt_of_wordOK {E : TEnv} {μ : Mode} {u : Ty} {o : Nat} {w : Word}
   · obtain ⟨h1, h2⟩ := single_word hn hw0 hle
     exact ⟨by omega, .inl h2⟩
   · obtain ⟨h1, h2⟩ := single_word hm hw0 hle
-    exact ⟨by omega, .inr ⟨a, c', h2, ha, hs, hF, hacc⟩⟩
+    exact ⟨by omega, .inr ⟨a, c', h2, ha, hs, hF, hacc.imp id fun ⟨_, N, e, h1, h2, _⟩ => ⟨N, e, h1, h2⟩⟩⟩
 
 /-- A word of a value of `ptr μ u` (a one-word cell): a pointer target, at offset `0`. -/
 theorem ptr_of_wordOK {E : TEnv} {μ : Mode} {u : Ty} {o : Nat} {w : Word}
@@ -104,7 +106,7 @@ theorem ptr_of_wordOK {E : TEnv} {μ : Mode} {u : Ty} {o : Nat} {w : Word}
   simp only [VR] at hv
   obtain ⟨a, c', hm, ha, hs, hF, -, hacc⟩ := hv
   obtain ⟨h1, h2⟩ := single_word hm hw0 hle
-  exact ⟨by omega, a, c', h2, ha, hs, hF, hacc⟩
+  exact ⟨by omega, a, c', h2, ha, hs, hF, Or.inl hacc⟩
 
 /-- The pointer typing of one observer: at a cell of type `ptrOpt μ u` (resp. `ptr μ u`) every message
 not among `th`'s own promises is `undef`, `null` (`ptrOpt` only), or a pointer target. -/

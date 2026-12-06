@@ -1,0 +1,66 @@
+Promises.Knobs : Type
+Promises.Knobs.fwdView : Promises.Knobs → Bool
+Promises.TVal.val : Promises.TVal → WeakMem.Val
+Promises.Thread : Type
+Promises.Thread.prog : Promises.Thread → List WeakMem.Instr
+Promises.Thread.promises : Promises.Thread → List WeakMem.Ts
+Promises.Thread.regs : Promises.Thread → WeakMem.Reg → Promises.TVal
+Promises.Thread.vs : Promises.Thread → WeakMem.VState
+Promises.fwdOf : (WeakMem.Reg → Promises.TVal) → WeakMem.Expr → List WeakMem.Reg → WeakMem.Ts
+Promises.stepStore : Promises.Knobs →
+  WeakMem.Arch →
+    WeakMem.Memory →
+      Promises.Thread →
+        WeakMem.Address → WeakMem.Expr → List WeakMem.Reg → Bool → List (WeakMem.Memory × Promises.Thread)
+  := fun k arch mem th a e deps rel =>
+  have v :=
+    match e with
+    | WeakMem.Expr.const c => c
+    | WeakMem.Expr.reg r => (th.regs r).val;
+  have mview := Promises.storeMview th e deps rel;
+  have ob := Promises.storeOb k arch th a e deps;
+  have vs := th.vs;
+  have commit := fun mem' t prom =>
+    (mem',
+      { prog := th.prog, regs := th.regs,
+        vs :=
+          { coh := fun b => if b = a then t else vs.coh b, vRd := vs.vRd, vWr := max vs.vWr t, vCtrl := vs.vCtrl,
+            vPreBase := vs.vPreBase, vRelSt := vs.vRelSt, mine := t :: vs.mine,
+            fwd := if k.fwdView = true then (t, Promises.fwdOf th.regs e deps) :: vs.fwd else vs.fwd },
+        promises := prom });
+  have appended := [commit (Array.push mem { loc := a, val := v, view := mview }) (Array.size mem) th.promises];
+  have fulfilled :=
+    List.filterMap
+      (fun t =>
+        match mem[t]? with
+        | none => none
+        | some m =>
+          if (m.loc == a && m.val == v && decide (mview ≤ m.view) && decide (ob < t)) = true then
+            some (commit mem t (th.promises.erase t))
+          else none)
+      th.promises;
+  appended ++ fulfilled
+Promises.storeMview : Promises.Thread → WeakMem.Expr → List WeakMem.Reg → Bool → WeakMem.Ts
+Promises.storeOb : Promises.Knobs → WeakMem.Arch → Promises.Thread → WeakMem.Address → WeakMem.Expr → List WeakMem.Reg → WeakMem.Ts
+WeakMem.Address : Type
+WeakMem.Arch : Type
+WeakMem.Expr : Type
+WeakMem.Memory : Type
+WeakMem.Msg : Type
+WeakMem.Msg.loc : WeakMem.Msg → WeakMem.Address
+WeakMem.Msg.val : WeakMem.Msg → WeakMem.Val
+WeakMem.Msg.view : WeakMem.Msg → WeakMem.Ts
+WeakMem.Reg : Type
+WeakMem.Ts : Type
+WeakMem.VState : Type
+WeakMem.VState.coh : WeakMem.VState → WeakMem.Address → WeakMem.Ts
+WeakMem.VState.fwd : WeakMem.VState → List (WeakMem.Ts × WeakMem.Ts)
+WeakMem.VState.mine : WeakMem.VState → List WeakMem.Ts
+WeakMem.VState.vCtrl : WeakMem.VState → WeakMem.Ts
+WeakMem.VState.vPreBase : WeakMem.VState → WeakMem.Ts
+WeakMem.VState.vRd : WeakMem.VState → WeakMem.Ts
+WeakMem.VState.vRelSt : WeakMem.VState → WeakMem.Ts
+WeakMem.VState.vWr : WeakMem.VState → WeakMem.Ts
+WeakMem.Val : Type
+WeakMem.instDecidableEqAddress : DecidableEq WeakMem.Address
+WeakMem.instDecidableEqVal : DecidableEq WeakMem.Val

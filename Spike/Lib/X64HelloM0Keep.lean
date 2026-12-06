@@ -36,6 +36,8 @@ import Spike.Lib.X64HelloKRE
 import Spike.Lib.X64HelloEmitPh
 import Spike.Lib.X64WakeOwn
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloM0
 
 open CoreLang CoreTerm
@@ -47,14 +49,16 @@ open Spike.Lib.X64HelloW1 (WSideH PT1h PartsH)
 open Spike.Lib.X64HelloKRE (KRHE)
 open Spike.Lib.X64HelloWriteK (KRH krh_live)
 
+variable (lbs) in
 /-- **The worker-side facts main's steps read**: `WakeRel`'s worker data is
 hello's (`X64HelloW1.WCompatH.pt1`), and `cT` is the word placed for `cS` at
 the spawn (`X64WakeW1.WCompat.cT`, at `relW`, whose `C` and `SR` are `Q`'s). -/
 structure MainCompatH (Q : WakeRel) (D : WSideH Q.ι) : Prop where
-  pt1 : Q.PT1 = X64HelloEmitPh.PT1hE D
+  pt1 : Q.PT1 = X64HelloEmitPh.PT1hE lbs D
   cT : ∀ w, ∃ a, (Q.C w).cT = wordLoc a ∧ wordAddr (Q.SR w).lbl (Q.C w).cS = some a ∧
     (Q.C w).cS.offset < (Q.SR w).lsize (Q.C w).cS.label
 
+variable (lbs) in
 /-- **`Post`'s parts for main's steps**: `X64HelloW1.PartsH` with the worker at
 `PT1hE` (`PT1h`, or mid-`write`, `X64HelloEmitPh.EmitPh`). main's step keeps the
 worker's thread, its source thread and the source memory, so it carries
@@ -69,15 +73,15 @@ structure PartsM (Q : WakeRel) (D : WSideH Q.ι) (Λ : Scc.Sem.Layout) (w : Q.ι
     tp sp
   preC : PreC (Q.SR w) (Q.C w).cT t.1.mem t0.views
   pt0 : Q.PT0 w t.1.mem s.mem t0 s0
-  pt1 : X64HelloEmitPh.PT1hE D w t.1.mem s.mem t1 s1
+  pt1 : X64HelloEmitPh.PT1hE lbs D w t.1.mem s.mem t1 s1
   prot : CProt (Q.SR w) (Q.C w) oc t.1.mem t1 s.mem s1 ts tp sp
   kr : Q.KR w t s
 
 /-- **`Post` unpacks at `PartsM`**, when the relation's worker data is
 `PT1hE D`. -/
-theorem post_partsM {Q : WakeRel} {D : WSideH Q.ι} {Λ : Scc.Sem.Layout} (hpt1 : Q.PT1 = X64HelloEmitPh.PT1hE D)
+theorem post_partsM {Q : WakeRel} {D : WSideH Q.ι} {Λ : Scc.Sem.Layout} (hpt1 : Q.PT1 = X64HelloEmitPh.PT1hE lbs D)
     {t : Cfg} {s : TermRun.Cfg} (h : Q.Post Λ t s) :
-    ∃ w t0 t1 s0 s1 ts tp sp oc, PartsM Q D Λ w t s t0 t1 s0 s1 ts tp sp oc := by
+    ∃ w t0 t1 s0 s1 ts tp sp oc, PartsM lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc := by
   obtain ⟨w, ⟨t0, t1, s0, s1, ts, tp, sp, hth, hs, hcore, hp0, hp1, oc, hprot⟩, hkr⟩ := h
   simp only [WakeRel.PTw, ite_true] at hp0
   simp only [WakeRel.PTw, Nat.one_ne_zero, ite_false, hpt1] at hp1
@@ -86,7 +90,7 @@ theorem post_partsM {Q : WakeRel} {D : WSideH Q.ι} {Λ : Scc.Sem.Layout} (hpt1 
 /-- `PartsM`'s source worker is thread 1's. -/
 theorem PartsM.s1_get {Q : WakeRel} {D : WSideH Q.ι} {Λ : Scc.Sem.Layout} {w : Q.ι} {t : Cfg}
     {s : TermRun.Cfg} {t0 t1 : Thread isa} {s0 s1 : TermRun.TTh} {ts : Nat → Option Nat} {tp sp : List Nat}
-    {oc : Option (Nat × Nat)} (h : PartsM Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) : s.ths[1]? = some s1 := by
+    {oc : Option (Nat × Nat)} (h : PartsM lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) : s.ths[1]? = some s1 := by
   rw [h.ths]; rfl
 
 section
@@ -96,13 +100,13 @@ section
 appended, the source memory kept, and the new core, `PreC` and `PT0`, with
 the kernel state kept and main's source off its return. -/
 theorem post_frame0H' {Q : WakeRel} {D : WSideH Q.ι} {M : MSide Q.ι} {r0 r1 : Q.ι → Range}
-    {Λ : Scc.Sem.Layout} (hC : MainCompatH Q D) (hPT0 : Q.PT0 = PT0 M)
+    {Λ : Scc.Sem.Layout} (hC : MainCompatH lbs Q D) (hPT0 : Q.PT0 = PT0 lbs M)
     (hKR : Q.KR = KRHE D r0 r1) {w : Q.ι} {t : Cfg} {s s' : TermRun.Cfg} {t0 t1 t0' : Thread isa}
     {s1 s0' : TermRun.TTh} {mem' : Memory} {ts' : Nat → Option Nat} {tp' sp' : List Nat}
     {oc : Option (Nat × Nat)} {ts : Nat → Option Nat} {tp sp : List Nat}
     (hth : t.1.threads = #[t0, t1]) (hs' : s'.ths = #[s0', s1]) (hs1 : s.ths[1]? = some s1)
     (hsm : s'.mem = s.mem) (hstr : s'.trace = s.trace)
-    (hpt1 : X64HelloEmitPh.PT1hE D w t.1.mem s.mem t1 s1)
+    (hpt1 : X64HelloEmitPh.PT1hE lbs D w t.1.mem s.mem t1 s1)
     (hprot : CProt (Q.SR w) (Q.C w) oc t.1.mem t1 s.mem s1 ts tp sp)
     (hkr : Q.KR w t s)
     (hm : mem' = t.1.mem ∨ ∃ m : Msg, mem' = (t.1.mem.append m).1 ∧ m.loc ≠ (Q.C w).cT)
@@ -110,7 +114,7 @@ theorem post_frame0H' {Q : WakeRel} {D : WSideH Q.ι} {M : MSide Q.ι} {r0 r1 : 
     (hcore : Inv2Core Λ (Q.SR w) (Q.P w) (Q.G w)
       (fun i => if i = 0 then Q.own w 0 t0'.st s0'.stack else Q.own w 1 t1.st s1.stack)
       mem' t0' t1 s'.mem s0' s1 ts' tp' sp')
-    (hpre : PreC (Q.SR w) (Q.C w).cT mem' t0'.views) (hpt0 : PT0 M w mem' s'.mem t0' s0')
+    (hpre : PreC (Q.SR w) (Q.C w).cT mem' t0'.views) (hpt0 : PT0 lbs M w mem' s'.mem t0' s0')
     (hlive : s0'.term ≠ wlRet) :
     Q.Post Λ (t.1.withThread 0 t0' mem', t.2) s' := by
   obtain ⟨rfl, rfl, rfl⟩ := hbk
@@ -151,27 +155,27 @@ namespace Parts
 variable {w : Q.ι} {t : Cfg} {s : TermRun.Cfg} {t0 t1 : Thread isa} {s0 s1 : TermRun.TTh}
   {ts : Nat → Option Nat} {tp sp : List Nat} {oc : Option (Nat × Nat)}
 
-theorem _root_.Spike.Lib.X64HelloM0.PartsM.s0_get (h : PartsM Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) :
+theorem _root_.Spike.Lib.X64HelloM0.PartsM.s0_get (h : PartsM lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) :
     s.ths[0]? = some s0 := by
   rw [h.ths]; rfl
 
 /-- `Parts`' `PT0` at `hPT0`. -/
-theorem _root_.Spike.Lib.X64HelloM0.PartsM.pt0M (hPT0 : Q.PT0 = PT0 M)
-    (h : PartsM Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) :
-    PT0 M w t.1.mem s.mem t0 s0 := by
+theorem _root_.Spike.Lib.X64HelloM0.PartsM.pt0M (hPT0 : Q.PT0 = PT0 lbs M)
+    (h : PartsM lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) :
+    PT0 lbs M w t.1.mem s.mem t0 s0 := by
   have := h.pt0; rw [hPT0] at this; exact this
 
 /-- main's control invariant at its source thread. -/
-theorem _root_.Spike.Lib.X64HelloM0.PartsM.mCtl (hPT0 : Q.PT0 = PT0 M)
-    (h : PartsM Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) :
+theorem _root_.Spike.Lib.X64HelloM0.PartsM.mCtl (hPT0 : Q.PT0 = PT0 lbs M)
+    (h : PartsM lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) :
     MCtl (M.cw w) (Ctl.of s0) :=
   ⟨rfl, (h.pt0M hPT0).2.2.2.1, (h.pt0M hPT0).2.2.2.2.1⟩
 
 /-- **main's state and control are in `Mi`** while the process runs: `PT0`
 puts them there or main's source at `wlRet`, which `KR`'s `MainLive`
 excludes before the exit. -/
-theorem _root_.Spike.Lib.X64HelloM0.PartsM.mi0 (hPT0 : Q.PT0 = PT0 M) (hKR : Q.KR = KRHE D r0 r1)
-    (h : PartsM Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hx : t.2.exited = none) : M.Mi w t0.st (Ctl.of s0) := by
+theorem _root_.Spike.Lib.X64HelloM0.PartsM.mi0 (hPT0 : Q.PT0 = PT0 lbs M) (hKR : Q.KR = KRHE D r0 r1)
+    (h : PartsM lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hx : t.2.exited = none) : M.Mi w t0.st (Ctl.of s0) := by
   refine (h.pt0M hPT0).1.resolve_right fun hr => ?_
   have hk := h.kr
   rw [hKR] at hk
@@ -180,20 +184,20 @@ theorem _root_.Spike.Lib.X64HelloM0.PartsM.mi0 (hPT0 : Q.PT0 = PT0 M) (hKR : Q.K
 /-- **main's owned words do not depend on its state** (`ownConst0`, main's source stack empty by `PT0`;
 `X64WakeW1.Parts.own0_const` at `PartsM`). -/
 theorem _root_.Spike.Lib.X64HelloM0.PartsM.own0_const {μ : Marks} (hC0 : WCompat0 Q M μ Λ)
-    (hPT0 : Q.PT0 = PT0 M) (h : PartsM Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (st : isa.State) :
+    (hPT0 : Q.PT0 = PT0 lbs M) (h : PartsM lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (st : isa.State) :
     Q.own w 0 st s0.stack = Q.own w 0 t0.st s0.stack := by
   rw [(h.pt0M hPT0).2.1]; exact hC0.ownConst0 w _ _
 
 /-- **main's owned words read as their values** at any new state of main, at the same memory and
 promises. -/
 theorem _root_.Spike.Lib.X64HelloM0.PartsM.ownOk0 {μ : Marks} (hC0 : WCompat0 Q M μ Λ)
-    (hPT0 : Q.PT0 = PT0 M) (h : PartsM Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (st : isa.State) :
+    (hPT0 : Q.PT0 = PT0 lbs M) (h : PartsM lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (st : isa.State) :
     ExtRows.OwnOk (Q.own w 0 st s0.stack) t.1.mem t0.prom := by
   rw [h.own0_const hC0 hPT0 st]; exact h.core.own0
 
 /-- **main's owned words read as their values**, at main's empty source stack (`PT0`). -/
-theorem _root_.Spike.Lib.X64HelloM0.PartsM.own0 (hPT0 : Q.PT0 = PT0 M)
-    (h : PartsM Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) :
+theorem _root_.Spike.Lib.X64HelloM0.PartsM.own0 (hPT0 : Q.PT0 = PT0 lbs M)
+    (h : PartsM lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) :
     ExtRows.OwnOk (Q.own w 0 t0.st []) t.1.mem t0.prom := by
   have := h.core.own0
   simp only [ite_true] at this
@@ -202,19 +206,19 @@ theorem _root_.Spike.Lib.X64HelloM0.PartsM.own0 (hPT0 : Q.PT0 = PT0 M)
 
 /-- **main's owned words are not the worker's**, at any new state of main. -/
 theorem _root_.Spike.Lib.X64HelloM0.PartsM.ownDisj0 {μ : Marks} (hC0 : WCompat0 Q M μ Λ)
-    (hPT0 : Q.PT0 = PT0 M) (h : PartsM Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (st : isa.State) :
+    (hPT0 : Q.PT0 = PT0 lbs M) (h : PartsM lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (st : isa.State) :
     ∀ L v v', (L, v) ∈ Q.own w 0 st s0.stack → (L, v') ∈ Q.own w 1 t1.st s1.stack → False := by
   rw [h.own0_const hC0 hPT0 st]; exact h.core.own_disj
 
 /-- **main's owned words are in its cover set** (`ownCov0`). -/
 theorem _root_.Spike.Lib.X64HelloM0.PartsM.ownCov0 {μ : Marks} (hC0 : WCompat0 Q M μ Λ)
-    (hPT0 : Q.PT0 = PT0 M) (h : PartsM Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (st : isa.State) :
+    (hPT0 : Q.PT0 = PT0 lbs M) (h : PartsM lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (st : isa.State) :
     ∀ L v, (L, v) ∈ Q.own w 0 st s0.stack → (Q.P w).cov 0 L := by
   rw [(h.pt0M hPT0).2.1]; exact hC0.ownCov0 w st
 
 /-- **A runtime write of main is to none of its owned words** (`ownMp0`). -/
 theorem _root_.Spike.Lib.X64HelloM0.PartsM.ownMp0 {μ : Marks} (hC0 : WCompat0 Q M μ Λ)
-    (hPT0 : Q.PT0 = PT0 M) (h : PartsM Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (st : isa.State) {l : Loc}
+    (hPT0 : Q.PT0 = PT0 lbs M) (h : PartsM lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (st : isa.State) {l : Loc}
     (hmp : (M.ms w).mp l true) : ∀ L v, (L, v) ∈ Q.own w 0 st s0.stack → l ≠ L := by
   rw [(h.pt0M hPT0).2.1]
   rintro L v hm rfl
@@ -227,10 +231,10 @@ by a local run of main's source, keeps `Post`**: thread 0 replaced by `t0'`
 (same promises, its bound, cover, no-promise fact and `PreC` at the
 memory), main's source after a local run from its control to `c'` with
 `Mi w t0'.st c'`. -/
-theorem post_keep0H (hC : MainCompatH Q D) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 M)
+theorem post_keep0H (hC : MainCompatH lbs Q D) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 lbs M)
     (hKR : Q.KR = KRHE D r0 r1) {w : Q.ι} {t : Cfg} {s : TermRun.Cfg}
     {t0 t1 : Thread isa} {s0 s1 : TermRun.TTh} {ts : Nat → Option Nat} {tp sp : List Nat}
-    {oc : Option (Nat × Nat)} (h : PartsM Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
+    {oc : Option (Nat × Nat)} (h : PartsM lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
     {t0' : Thread isa} {c' : Ctl} (hp : t0'.prom = t0.prom) (hb : t0'.Bnd t.1.mem.last)
     (hcov : CohCoversL t0'.views t0'.prom t.1.mem ((Q.P w).cov 0))
     (hnp : (Q.P w).noProm t0'.st → t0'.prom = [])
@@ -280,9 +284,9 @@ variable {Q : WakeRel} {D : WSideH Q.ι} {M : MSide Q.ι} {r0 r1 : Q.ι → Rang
 
 /-- **An instruction step of main keeping memory and promises keeps
 `Post`**, its new state with main's source's local run in `Mi`. -/
-theorem post_instrKeep0H (hC : MainCompatH Q D) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 M)
+theorem post_instrKeep0H (hC : MainCompatH lbs Q D) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 lbs M)
     (hKR : Q.KR = KRHE D r0 r1)
-    (h : PartsM Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
+    (h : PartsM lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
     {outs : List (Except String (Outcome isa))} {o : Outcome isa}
     (hso : stepOne Arch.tso t0 0 t.1.mem = some outs) (ho : .ok o ∈ outs)
     (hco : CertOkC Arch.tso (certSem abi Arch.tso μ t.2 0) 0 o.thread o.mem)
@@ -297,9 +301,9 @@ theorem post_instrKeep0H (hC : MainCompatH Q D) (hC0 : WCompat0 Q M μ Λ) (hPT0
 
 section Rows
 
-variable (hC : MainCompatH Q D) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 M)
+variable (hC : MainCompatH lbs Q D) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 lbs M)
   (hKR : Q.KR = KRHE D r0 r1)
-  (h : PartsM Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
+  (h : PartsM lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
   {outs : List (Except String (Outcome isa))} {o : Outcome isa}
   (hso : stepOne Arch.tso t0 0 t.1.mem = some outs) (ho : .ok o ∈ outs)
   (hco : CertOkC Arch.tso (certSem abi Arch.tso μ t.2 0) 0 o.thread o.mem)
@@ -378,9 +382,9 @@ variable {Q : WakeRel} {D : WSideH Q.ι} {M : MSide Q.ι} {r0 r1 : Q.ι → Rang
 lists (`sysStep_cases`), with no event; no promise at a no-promise state
 (`CertAfter`, `WCompat0.noProm0`). main's state and control are given in
 `Mi` (`hmi`). -/
-theorem post_sys0H (hC : MainCompatH Q D) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 M)
+theorem post_sys0H (hC : MainCompatH lbs Q D) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 lbs M)
     (hKR : Q.KR = KRHE D r0 r1)
-    (h : PartsM Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hmi : M.Mi w t0.st (Ctl.of s0))
+    (h : PartsM lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hmi : M.Mi w t0.st (Ctl.of s0))
     {call : Call} (hat : abi.atSys t0.st = true) (hd : decode abi.nrs (abi.nr t0.st) (abi.arg t0.st) = some call)
     (hg : ∀ v, call ≠ .exitGroup v)
     {p : Pick} {es : List Ev} {t' : Cfg} (hs : sysStep abi Arch.tso 0 t p = some (es, t'))
@@ -448,8 +452,8 @@ main's source to a control whose return is the exit event; the source runs
 there with that event as its trace (no exit before it: `KR`'s empty trace),
 landing at `wlRet` (`PT0`'s exited disjunct); the kernel state records the
 exit, so `KR`'s `MainLive` holds vacuously. -/
-theorem post_exit0H (hC : MainCompatH Q D) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 M)
-    (hKR : Q.KR = KRHE D r0 r1) (h : PartsM Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
+theorem post_exit0H (hC : MainCompatH lbs Q D) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 lbs M)
+    (hKR : Q.KR = KRHE D r0 r1) (h : PartsM lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
     (hmi : M.Mi w t0.st (Ctl.of s0)) (hat : abi.atSys t0.st = true) {v : Nat}
     (hd : decode abi.nrs (abi.nr t0.st) (abi.arg t0.st) = some (.exitGroup v))
     (hoff : ¬ ∃ k a, μ.abortAt k = some a ∧ pcOf t0.st = a) :

@@ -25,6 +25,8 @@ x86-64 twin of `Spike/Lib/WakeM0Flag.lean` (same names, namespaces with the
 import Spike.Lib.X64WakeM0Prom
 import Spike.Lib.SrcMem
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64WakeM0
 
 open CoreLang CoreTerm
@@ -87,9 +89,9 @@ variable {Q : WakeRel} {D : WSide Q.ι} {M : MSide Q.ι} {r0 r1 : Q.ι → Range
 `A` the word `c`'s pointer represents (the row's data: `Out.load`,
 `OutL.ldSt`). A pre-spawn `0` stutters; the worker's `1` is matched by the
 source's load of `kc`. -/
-theorem post_flag0 (hC : WCompat Q D μ Λ arch) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 M)
+theorem post_flag0 (hC : WCompat lbs Q D μ Λ arch) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 lbs M)
     (hKR : Q.KR = X64WakeKR.KR r0 r1)
-    (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
+    (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
     {outs : List (Except String (Outcome isa))} {o : Outcome isa}
     (hso : stepOne Arch.tso t0 0 t.1.mem = some outs) (ho : .ok o ∈ outs)
     (hco : CertOkC Arch.tso (certSem abi Arch.tso μ t.2 0) 0 o.thread o.mem)
@@ -113,7 +115,7 @@ theorem post_flag0 (hC : WCompat Q D μ Λ arch) (hC0 : WCompat0 Q M μ Λ) (hPT
   obtain ⟨a', hcT, hcTa, hcTo⟩ := hC.cT w
   have hv' := hv
   rw [hC0.cw0 w, hC0.lbl0 w] at hv'
-  obtain ⟨-, x0, hx0, hA⟩ := hv'
+  obtain ⟨-, x0, hx0, hA⟩ := Scc.Sem.RefRep.exact_iff.mp hv'
   rw [hcTa] at hx0; cases hx0
   have hA' : A = BitVec.ofNat 64 a' := by
     apply BitVec.eq_of_toNat_eq

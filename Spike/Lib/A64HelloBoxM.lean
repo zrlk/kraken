@@ -16,6 +16,8 @@ import Spike.Lib.A64HelloBox
 import Spike.Lib.A64HelloH2G
 import Spike.Lib.HelloGOf2H
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.Box
 
 variable {asm : String}
@@ -56,7 +58,7 @@ set_option hygiene false in
 local notation "RS" => Spike.Lib.A64.Rt.rS0 (Ly)
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
 
 set_option hygiene false in
 /-- main's thread pointer. -/
@@ -71,10 +73,10 @@ theorem boxMH_landingH {F0 : MachineData → Prop}
     (hslot : σC.slot (-80) = pinA (Ly).lab + 0#64 + 8#64)
     (hA : At (Ly).exe (Ly).endPc (wcR (swR v (-helloLsw) 0) helloD)
       (wcF (swR v (-helloLsw) 0) helloD (FS (Ly) (RS) helloLsw 0#64 v) m1 σ1)
-      (bXH (ref1H (asm := asm) hpw i0 E rd ls l b n []) (Ly).lab (wcJ0 (mWC (Ly).lab σC (Jr1LH hpw i0 l b)).J σ1) l'
+      (bXH (ref1H lbs (asm := asm) hpw i0 E rd ls l b n []) (Ly).lab (wcJ0 (mWC (Ly).lab σC (Jr1LH lbs hpw i0 l b)).J σ1) l'
           A) s c)
     (htp : TP (TV) s) :
-    BoxMH (Ly) (ref1H (asm := asm) hpw i0 E rd ls l b n []) F0 (GJ1H (Ly) (Spike.Lib.A64ConsumerA.upd (LB) l b) l) l' A
+    BoxMH lbs (Ly) (ref1H lbs (asm := asm) hpw i0 E rd ls l b n []) F0 (GJ1H (Ly) (Spike.Lib.A64ConsumerA.upd (LB) l b) l) l' A
       (slWsH l) 1 s c := by
   obtain ⟨R, F, ⟨hR, hRal, hRF, hlo, hhi, hbase⟩, hF, hA'⟩ := box_regH hpw i0 E rd ls hF0 hA
   have hA0 := hA'
@@ -89,19 +91,19 @@ theorem boxMH_landingH {F0 : MachineData → Prop}
   rw [← hx, ← hee, hτ, hq0] at hc
   subst hc
   refine ⟨R, F, _, TV, ⟨hR, hRal, hRF, hlo, hhi, hbase, tv_toNat hpw i0, rfl, hF⟩,
-    ⟨σC, σ1, Jr1LH hpw i0 l b, hslot, fun _ _ h => h.2, rfl⟩, ⟨hA0, htp⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    ⟨σC, σ1, Jr1LH lbs hpw i0 l b, hslot, fun _ _ h => h.2, rfl⟩, ⟨hA0, htp⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- **main's id at its TCB** at the level's labels `upd LB l b` (`WakeHClW.hme_W`'s twin; `l` fresh at `LB`, so not
 main's id label). -/
 theorem hmt_H {l : WeakMem.AllocLabel} {b : Nat} (hl : (LB) l = none) :
-    Spike.Lib.A64ConsumerA.upd (LB) l b (Spike.Lib.WakeT1.mainTidLbl 2) = some ((Ly).pinA.toNat + 8) := by
+    Spike.Lib.A64ConsumerA.upd (LB) l b (Spike.Lib.WakeT1.mainTidLbl lbs) = some ((Ly).pinA.toNat + 8) := by
   have hp0 := Spike.Lib.PlaceW.pinA_toNat_ofPlaceW hpw IH
   have hsm := (Ly).words_small _ (Ly).pin_mem
-  have hme : (LB) (Spike.Lib.WakeT1.mainTidLbl 2) = some ((Ly).pinA.toNat + 8) := by
+  have hme : (LB) (Spike.Lib.WakeT1.mainTidLbl lbs) = some ((Ly).pinA.toNat + 8) := by
     simp only [Spike.Lib.WakeLoadT.L0T, Spike.Lib.A64ConsumerA.upd, ↓reduceIte, Spike.Lib.WakeLoadT.tcb0,
       Option.some.injEq]
     omega
-  have hne : Spike.Lib.WakeT1.mainTidLbl 2 ≠ l := by intro h; rw [h, hl] at hme; cases hme
+  have hne : Spike.Lib.WakeT1.mainTidLbl lbs ≠ l := by intro h; rw [h, hl] at hme; cases hme
   show (if _ = l then _ else _) = _
   split
   · exact absurd ‹_› hne
@@ -113,9 +115,9 @@ theorem hmt_H {l : WeakMem.AllocLabel} {b : Nat} (hl : (LB) l = none) :
 theorem hCI_H {F0 : MachineData → Prop} {W : FragS isaLSE2} {Wc : Spike.Lib.Frag isaLSE2}
     {l : WeakMem.AllocLabel} {b : Nat} {l' : WeakMem.AllocLabel} {b' n' : Nat}
     (hl : (LB) l = none) (hl' : Spike.Lib.A64ConsumerA.upd (LB) l b l' = none) :
-    ∀ s c fs, Spike.Lib.HelloHMid.CloneMidH (Ly) F0 (GJ1H (Ly) (Spike.Lib.A64ConsumerA.upd (LB) l b) l) W Wc l' b'
+    ∀ s c fs, Spike.Lib.HelloHMid.CloneMidH lbs (Ly) F0 (GJ1H (Ly) (Spike.Lib.A64ConsumerA.upd (LB) l b) l) W Wc l' b'
         (slWsH l) n' s c fs →
-      Spike.Lib.HelloPreA.CloneInvH (Ly) (Ly).endPc
+      Spike.Lib.HelloPreA.CloneInvH lbs (Ly) (Ly).endPc
         (Spike.Lib.A64ConsumerA.upd (Spike.Lib.A64ConsumerA.upd (LB) l b) l' b') s c [] :=
   Spike.Lib.HelloH2CP.cloneInvH_of_mid (by simp [Spike.Lib.A64ConsumerA.upd])
     (Spike.Lib.HelloH2G.hG_of hl' (hmt_H hpw i0 hl))

@@ -1,0 +1,2 @@
+WeakMem.Offset : Type
+  := Nat

@@ -7,7 +7,7 @@ segments, in the `NodeZA`/`NodeW`/`ProW` form the segment lemmas take
 `A64HelloWorkerTCS`). Every block is covered (it runs to `.done`: its stack
 accesses hit the private memory), the prologues' limit loads are loads, the
 writes are the `stlr`s to the store's flag and the thread's exit word and
-`scc_rt_unpark`'s `swpal`, `print`'s `dmb ish` is a fence, the `svc`s
+`scc_rt_unpark`'s `swpal`, `print`'s `dmb sy` is a fence, the `svc`s
 fault. (`print` loads nothing from the shared buffer: its loads are its own
 stack slots; the `write`'s bytes are the kernel's.) The abort path's
 `RelZ` is `A64HelloAbortX`'s own.

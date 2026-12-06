@@ -138,8 +138,8 @@ context. -/
 theorem write (h : cx.Same cy) {ivs : InstrViews} {k : StoreKind} {xcl : Bool} {l : Loc} {v : Val}
     {tr : Option Time} {extra : View} {cx' : Ctx} (hc : cx' ∈ writeSuccs A tid ivs cx k xcl l v tr extra) :
     ∃ cy' ∈ writeSuccs A tid ivs cy k xcl l v tr extra, cx'.Same cy' := by
-  rcases (mem_writeSuccs A tid).mp hc with ⟨t, ht, w, hw, hl, hv, htid, hok, rfl⟩ | ⟨hok, rfl⟩
-  · exact ⟨_, (mem_writeSuccs A tid).mpr (.inl ⟨t, h.prom ▸ ht, w, h.mem ▸ hw, hl, hv, htid, h.writeOk hok, rfl⟩),
+  rcases (mem_writeSuccs A tid).mp hc with ⟨t, ht, w, hw, hl, hv, htid, hwdv, hok, rfl⟩ | ⟨hok, rfl⟩
+  · exact ⟨_, (mem_writeSuccs A tid).mpr (.inl ⟨t, h.prom ▸ ht, w, h.mem ▸ hw, hl, hv, htid, hwdv, h.writeOk hok, rfl⟩),
       h.afterWrite _ _ _ _ _ _ _⟩
   · refine ⟨_, (mem_writeSuccs A tid).mpr (.inr ⟨by rw [← h.mem]; exact h.writeOk hok, rfl⟩), ?_⟩
     have h' : ({ cx with

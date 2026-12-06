@@ -15,6 +15,8 @@ x86-64 twin of `Spike/Lib/WakeW1Instr.lean` (same names, namespaces with the
 -/
 import Spike.Lib.X64WakeW1Keep
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64WakeW1
 
 open CoreLang CoreTerm
@@ -29,13 +31,13 @@ variable {Q : WakeRel} {D : WSide Q.ι} {μ : Marks} {Λ : Scc.Sem.Layout} {arch
 namespace Parts
 
 /-- The worker's promises are at most the memory's last timestamp. -/
-theorem prom_le (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) : ∀ p ∈ t1.prom, p ≤ t.1.mem.last := by
+theorem prom_le (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) : ∀ p ∈ t1.prom, p ≤ t.1.mem.last := by
   intro p hp
   obtain ⟨-, m, hg, -⟩ := h.core.prom1 p hp
   exact Scc.Sem.Memory.le_last_of_get? hg
 
 /-- The worker's owned words read as their values. -/
-theorem own1 (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) :
+theorem own1 (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) :
     ExtRows.OwnOk (Q.own w 1 t1.st []) t.1.mem t1.prom := by
   have := h.core.own1
   simp only [Nat.one_ne_zero, ite_false] at this
@@ -43,7 +45,7 @@ theorem own1 (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) :
   exact this
 
 /-- The worker's promises are distinct. -/
-theorem nodup (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) : t1.prom.Nodup :=
+theorem nodup (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) : t1.prom.Nodup :=
   h.pt1.2.2.2.2.2.2.2.2
 
 end Parts
@@ -57,7 +59,7 @@ theorem exec_of_stepOne {t1 : Thread isa} {mem : Memory} {outs : List (Except St
 
 /-- **An instruction step of the worker keeps its owned words** (`ownOk_stepL`
 on its cover set, the owned words' tree by `WCompat.ownInstr`). -/
-theorem Parts.own_step (hC : WCompat Q D μ Λ arch) (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
+theorem Parts.own_step (hC : WCompat lbs Q D μ Λ arch) (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
     (hns : abi.atSys t1.st = false) {outs : List (Except String (Outcome isa))} {o : Outcome isa}
     (hso : stepOne Arch.tso t1 1 t.1.mem = some outs) (ho : .ok o ∈ outs) :
     ExtRows.OwnOk (Q.own w 1 o.thread.st []) o.mem o.thread.prom := by
@@ -67,7 +69,7 @@ theorem Parts.own_step (hC : WCompat Q D μ Λ arch) (h : Parts Q D Λ w t s t0 
 
 /-- **An instruction step of the worker keeping memory and promises keeps
 `Post`**, its new state with the source worker's local run in `Wi`. -/
-theorem post_instrKeep (hC : WCompat Q D μ Λ arch) (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
+theorem post_instrKeep (hC : WCompat lbs Q D μ Λ arch) (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
     (hex : SrcSem.mainExit s = []) (hns : abi.atSys t1.st = false)
     {outs : List (Except String (Outcome isa))} {o : Outcome isa}
     (hso : stepOne Arch.tso t1 1 t.1.mem = some outs) (ho : .ok o ∈ outs)
@@ -109,7 +111,7 @@ theorem stepOne_silent_keep {t1 : Thread isa} {mem : Memory} {tree : EvTree isa.
 
 section Rows
 
-variable (hC : WCompat Q D μ Λ arch) (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
+variable (hC : WCompat lbs Q D μ Λ arch) (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
   (hex : SrcSem.mainExit s = []) (hns : abi.atSys t1.st = false)
   {outs : List (Except String (Outcome isa))} {o : Outcome isa}
   (hso : stepOne Arch.tso t1 1 t.1.mem = some outs) (ho : .ok o ∈ outs)

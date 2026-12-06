@@ -20,6 +20,9 @@ def addFreeT : Expr → Bool
   | .unpack _ _ _ e => addFreeT e
   | .unpackT _ _ _ e => addFreeT e
   | .ifeq _ _ yes no => addFreeT yes && addFreeT no
+  | .iflt _ _ _ lt ge => addFreeT lt && addFreeT ge
+  | .ifnull _ isNull _ nonNull => addFreeT isNull && addFreeT nonNull
+  | .cas _ _ _ _ _ _ ok fail => addFreeT ok && addFreeT fail
   | _ => true
 
 /-- **No point of an `addFreeT` body is an addition.** -/
@@ -33,6 +36,12 @@ theorem tailOf_addFree {t e : Expr} (h : TailOf t e) (hf : addFreeT e = true) (x
   | unpackT _ _ _ _ ih => exact ih hf
   | yes _ _ _ _ ih => simp only [addFreeT, Bool.and_eq_true] at hf; exact ih hf.1
   | no _ _ _ _ ih => simp only [addFreeT, Bool.and_eq_true] at hf; exact ih hf.2
+  | lt _ _ _ _ _ ih => simp only [addFreeT, Bool.and_eq_true] at hf; exact ih hf.1
+  | ge _ _ _ _ _ ih => simp only [addFreeT, Bool.and_eq_true] at hf; exact ih hf.2
+  | null _ _ _ _ ih => simp only [addFreeT, Bool.and_eq_true] at hf; exact ih hf.1
+  | nonnull _ _ _ _ ih => simp only [addFreeT, Bool.and_eq_true] at hf; exact ih hf.2
+  | casOk _ _ _ _ _ _ _ _ ih => simp only [addFreeT, Bool.and_eq_true] at hf; exact ih hf.1
+  | casFail _ _ _ _ _ _ _ _ ih => simp only [addFreeT, Bool.and_eq_true] at hf; exact ih hf.2
 
 /-- `addFreeT` on a small body with an addition. -/
 example : addFreeT (.let_ "x" (.add (.lit 1) (.lit 2)) (.ret (.var "x"))) = false := rfl

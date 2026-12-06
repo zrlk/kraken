@@ -14,6 +14,8 @@ hence `%r12 + 13 < 2^64`.
 -/
 import Spike.Lib.X64HelloChildSvcClone
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloSvcFit
 
 open Kraken.Promising Kraken.Promising.X64 Scc.Sem Scc.Sem.X64
@@ -28,7 +30,7 @@ variable {Λ : Scc.Sem.Layout} {r0 r1 : Range} {X : State → Prop}
 
 /-- **main's `%r12` at the clone has 13 bytes of room**: the buffer label holds a source message at offset `1`,
 so it is in bounds and placed below `2^64 - 16`. -/
-theorem r12_fit_clone (h : ClonePreH Λ r0 r1 X lbl t s) {th : Thread isa} (hth : t.1.threads = #[th])
+theorem r12_fit_clone (h : ClonePreH lbs Λ r0 r1 X lbl t s) {th : Thread isa} (hth : t.1.threads = #[th])
     {Λ' : Scc.Sem.Layout} {lsize : WeakMem.AllocLabel → Nat} {ts : Nat → Option Nat} {tm : Memory}
     {tp tq sp : List Nat} (hm : MemRelP Λ' lbl lsize ts tm s.mem tp tq sp) (hwf : Λ'.WF) :
     (th.st.st.1.regs.get64 .r12).toNat + 13 < 2 ^ 64 := by
@@ -49,13 +51,13 @@ theorem r12_fit_clone (h : ClonePreH Λ r0 r1 X lbl t s) {th : Thread isa} (hth 
   omega
 
 /-- **`hsvc_clone` with its fit discharged** by `r12_fit_clone`. -/
-theorem hsvc_cloneM (h : ClonePreH Λ r0 r1 X lbl t s) {th : Thread isa} (hth : t.1.threads = #[th])
+theorem hsvc_cloneM (h : ClonePreH lbs Λ r0 r1 X lbl t s) {th : Thread isa} (hth : t.1.threads = #[th])
     {Λ' : Scc.Sem.Layout} {lsize : WeakMem.AllocLabel → Nat} {ts : Nat → Option Nat} {tm : Memory}
     {tp tq sp : List Nat} (hm : MemRelP Λ' lbl lsize ts tm s.mem tp tq sp) (hwf : Λ'.WF) :
     let w' : Words := ⟨th.st.st.1.regs.get64 .r12, th.st.st.1.regs.get64 .rbx, th.st.st.1.regs.get64 .r13,
       th.st.st.1.regs.get64 .r14, th.st.st.1.regs.get64 .r15, th.st.st.1.regs.get64 .r9⟩
     ∃ lb : WeakMem.AllocLabel, (∃ th0 hd l, s.ths = #[th0] ∧
-        SpawnSrcH l [TermRun.cst (.loc ⟨lb, 0⟩ 0), TermRun.cst (.num 2), TermRun.cst (.num 13)]
+        SpawnSrcH lbs l [TermRun.cst (.loc ⟨lb, 0⟩ 0), TermRun.cst (.num 2), TermRun.cst (.num 13)]
           ⟨th0.term, th0.env, hd⟩) ∧
       w'.w0 + BitVec.setWidth 64 (w'.w1.take 32) = w'.w0 ∧
       (TermRun.cst (.loc ⟨lb, 0⟩ 0)).val = .loc ⟨lb, 0⟩ 0 ∧

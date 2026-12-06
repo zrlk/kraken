@@ -154,6 +154,14 @@ theorem vals_rl_num {ws : List Word} {n : Nat} :
     (ws.map (rl f)).map (·.val) = [.num n] ↔ ws.map (·.val) = [.num n] := by
   rw [vals_rl]; exact map_rlv_single_num
 
+/-- (Dev) A handle's words are one number, which a relabelling keeps; the device map only grows. -/
+theorem OpqR_rl {ρ : Nat → Nat} {η₁ η₂ : TEnv} {o : Opq} {ws : List Word}
+    (hd : DevLe η₁ η₂) (hf : ∀ l, η₁.DevL l → f l = l) (h : OpqR ρ η₁ o ws) : OpqR ρ η₂ o (ws.map (rl f)) := by
+  rcases OpqR_one h with ⟨n, hn⟩ | ⟨l, hl, hn⟩
+  · exact OpqR_devOf hd (OpqR_vals (show VEq ws (ws.map (rl f)) by rw [VEq, hn]; exact (vals_rl_num.2 hn).symm) h)
+  · refine OpqR_devOf hd (OpqR_vals (show VEq ws (ws.map (rl f)) by
+      rw [VEq, vals_rl, hn]; simp [rlv, hf l hl]) h)
+
 theorem vals_rl_pair {ws : List Word} {n0 n1 : Nat} :
     (ws.map (rl f)).map (·.val) = [.num n0, .num n1] ↔ ws.map (·.val) = [.num n0, .num n1] := by
   rw [vals_rl]; exact map_rlv_pair_num

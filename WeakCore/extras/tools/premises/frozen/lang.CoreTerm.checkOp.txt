@@ -26,6 +26,7 @@ CoreLang.KEnv.ask : CoreLang.KEnv → Nat → Bool → (CoreLang.Kind → Bool) 
 CoreLang.Kind : Type
 CoreLang.Kind.zero : CoreLang.Kind → Bool
 CoreLang.Mode : Type
+CoreLang.Mode.dev : CoreLang.Mode
 CoreLang.Mode.own : CoreLang.Mode
 CoreLang.Mode.pub : CoreLang.Mode
 CoreLang.Mode.rgn : CoreLang.Idx → CoreLang.Mode
@@ -44,6 +45,7 @@ CoreLang.Ty.arrFree : CoreLang.Ty → Bool
 CoreLang.Ty.array : CoreLang.Idx → CoreLang.Ty → CoreLang.Ty
 CoreLang.Ty.cap : CoreLang.Cap → CoreLang.Idx → CoreLang.Ty
 CoreLang.Ty.code : CoreLang.Ty → CoreLang.Ty → CoreLang.CodeKind → CoreLang.Ty
+CoreLang.Ty.devMemCellOK : CoreLang.Ty → Bool
 CoreLang.Ty.epair : CoreLang.Idx → CoreLang.ECounter → CoreLang.Ty
 CoreLang.Ty.fix : Bool → CoreLang.Wd → CoreLang.Ty
 CoreLang.Ty.guardT : Nat → CoreLang.Ty → Bool
@@ -51,7 +53,6 @@ CoreLang.Ty.int : CoreLang.Ty
 CoreLang.Ty.intS : CoreLang.Idx → CoreLang.Ty
 CoreLang.Ty.lanes : Bool → CoreLang.Wd → CoreLang.Ty
 CoreLang.Ty.loc : CoreLang.Mode → CoreLang.Ty → CoreLang.Ty
-CoreLang.Ty.noOwnIn : CoreLang.KEnv → CoreLang.Ty → Bool
 CoreLang.Ty.payloadFree : CoreLang.Ty → Bool
   := fun t =>
   have a := (CoreLang.info CoreLang.Ty.top t).arms;
@@ -65,12 +66,10 @@ CoreLang.Ty.sensitiveIn : CoreLang.KEnv → CoreLang.Ty → Bool
 CoreLang.Ty.sharedOKIn : CoreLang.KEnv → CoreLang.Ty → Bool
 CoreLang.Ty.substT : Nat → CoreLang.Ty → CoreLang.Ty → CoreLang.Ty
 CoreLang.Ty.sum : CoreLang.Ty → CoreLang.Ty → CoreLang.Ty
-CoreLang.Ty.tid : CoreLang.Ty
 CoreLang.Ty.tier : CoreLang.Ty → CoreLang.Tier
 CoreLang.Ty.tok : CoreLang.Idx → Option (CoreLang.Proto × CoreLang.Idx) → CoreLang.Ty
 CoreLang.Ty.tok2 : CoreLang.Idx → CoreLang.Proto2 → CoreLang.Idx → CoreLang.Idx → CoreLang.Ty
 CoreLang.Ty.top : CoreLang.Ctx
-CoreLang.Ty.unguarded : Nat → CoreLang.Ty → Bool
 CoreLang.Ty.unit : CoreLang.Ty
 CoreLang.Ty.wf : Nat → Nat → CoreLang.Ty → Bool
 CoreLang.Ty.word : CoreLang.Idx → CoreLang.Proto → CoreLang.Ty
@@ -139,7 +138,6 @@ CoreLang.zeroableIn : CoreLang.IEnv → CoreLang.KEnv → CoreLang.Ty → Bool
     | t.iex => CoreLang.zeroableIn (some 0 :: env) ke t
     | t.refine ψ => CoreLang.zeroableIn env ke t && CoreLang.Pred.zeroHolds env ψ
 CoreTerm.At : Type
-CoreTerm.At.var : String → CoreTerm.At
 CoreTerm.BitOp : Type
 CoreTerm.BitOp1 : Type
 CoreTerm.Cx : Type
@@ -177,7 +175,7 @@ CoreTerm.Decl.retTy : CoreTerm.Decl → CoreLang.Ty
 CoreTerm.Decl.tparams : CoreTerm.Decl → List CoreLang.Kind
 CoreTerm.DeclKind : Type
 CoreTerm.ExtName : Type
-CoreTerm.ExtName.name : CoreTerm.ExtName → String
+CoreTerm.ExtName.nameIn : List String → CoreTerm.ExtName → String
 CoreTerm.ExtName.ok : CoreTerm.ExtName → Bool
 CoreTerm.ExtName.sig : CoreTerm.ExtName → CoreLang.Ty × CoreLang.Ty
 CoreTerm.FCmp : Type
@@ -208,6 +206,11 @@ CoreTerm.Torn.ty : CoreTerm.Torn → CoreLang.Ty
 CoreTerm.Torn.w : CoreTerm.Torn → String
 CoreTerm.Torn.x : CoreTerm.Torn → String
 CoreTerm.Torn.φ : CoreTerm.Torn → CoreTerm.Phase
+CoreTerm.Trusted : Type
+CoreTerm.Trusted.check : CoreTerm.Prog →
+  CoreTerm.Cx →
+    String →
+      String → List String → CoreTerm.At → CoreLang.Ty → List CoreLang.Ty → CoreTerm.Trusted → CoreTerm.M CoreTerm.Cx
 CoreTerm.adapt : CoreLang.Idx → CoreLang.Ty → CoreLang.Ty
 CoreTerm.admitsIn : CoreTerm.Cx → CoreLang.Kind → CoreLang.Ty → Bool
 CoreTerm.affine : CoreLang.KEnv → CoreLang.Ty → Bool
@@ -443,6 +446,18 @@ CoreTerm.checkOp : CoreTerm.Prog → CoreTerm.Cx → String → CoreTerm.Op → 
       let __r ← throw "null: the target is not well formed"
       __do_jp __r
     else __do_jp ()
+  | CoreTerm.Op.devNew hd len τ => do
+    let t ← cx.peek hd
+    match len, t with
+      | none, CoreLang.Ty.opq (CoreLang.Opq.dev d) =>
+        if τ.devMemCellOK = true then cx.bind x (CoreLang.Ty.ptrOpt CoreLang.Mode.dev τ)
+        else throw "devNew: device memory holds only 8/16/32/64-bit integer cells and records of them"
+      | some l, CoreLang.Ty.opq (CoreLang.Opq.dev d) =>
+        if τ.devMemCellOK = true then do
+          let j ← CoreTerm.intIdx cx l
+          cx.bind x (CoreLang.Ty.ptrOpt CoreLang.Mode.dev (CoreLang.Ty.array j τ))
+        else throw "devNew: device memory holds only 8/16/32/64-bit integer cells and records of them"
+      | x, x_2 => throw "devNew needs a device handle"
   | CoreTerm.Op.fold a τ =>
     have __do_jp := fun __r => do
       let __x ← cx.use a
@@ -545,6 +560,12 @@ CoreTerm.checkOp : CoreTerm.Prog → CoreTerm.Cx → String → CoreTerm.Op → 
                     let __r ← throw (toString x ++ toString " is already bound (no shadowing)")
                     __do_jp __r
                   else __do_jp ()
+        | some (CoreLang.Mode.dev, u) =>
+          if CoreTerm.affine cx.ke u = true then throw "load would duplicate an affine value"
+          else
+            if (CoreLang.Ty.sensitiveIn cx.ke u && !acq) = true then
+              throw "load: a view-sensitive type needs acq (§3.8)"
+            else cx.bind x u
   | CoreTerm.Op.store rel a v tok => do
     let t ← cx.peek a
     match CoreTerm.wordOf t with
@@ -645,7 +666,13 @@ CoreTerm.checkOp : CoreTerm.Prog → CoreTerm.Cx → String → CoreTerm.Op → 
                         if (CoreTerm.sub cx tv u || CoreTerm.sub cx tv (CoreTerm.adapt r u)) = true then
                           cx.bind x CoreLang.Ty.unit
                         else throw "store: the value does not have the cell's type"
-                    else throw "store into a region without its token";
+                    else throw "store into a region without its token"
+                | CoreLang.Mode.dev =>
+                  if (!CoreTerm.sub cx tv u) = true then throw "store: the value does not have the cell's type"
+                  else
+                    if (CoreLang.Ty.sensitiveIn cx.ke u && !rel) = true then
+                      throw "store: a view-sensitive type needs rel (§3.8)"
+                    else cx.bind x CoreLang.Ty.unit;
           if (!CoreLang.Ty.wordFreeIn cx.ke u) = true then do
             let __r ← throw CoreTerm.wordCellMsg
             __do_jp __r
@@ -886,19 +913,17 @@ CoreTerm.checkOp : CoreTerm.Prog → CoreTerm.Cx → String → CoreTerm.Op → 
     match CoreTerm.wordOf tw with
       | none => do
         let u ← CoreTerm.casCellTy cx tw
-        have __do_jp : Unit → CoreTerm.M CoreTerm.Cx := fun __r => do
-          let __x ← cx.use v
-          match __x with
-            | (tv, cx) =>
-              have __do_jp := fun __r => cx.bind x CoreLang.Ty.int;
-              if (!CoreTerm.sub cx tv CoreLang.Ty.int) = true then do
-                let __r ← throw "fetch: the operand is not an Int"
-                __do_jp __r
-              else __do_jp ()
-        if (u != CoreLang.Ty.int) = true then do
-            let __r ← throw "fetch needs an Int cell or a protocol word"
-            __do_jp __r
-          else __do_jp ()
+        match CoreTerm.fetchCellTy o u with
+          | none => throw (CoreTerm.fetchCellMsg o u)
+          | some t => do
+            let __x ← cx.use v
+            match __x with
+              | (tv, cx) =>
+                have __do_jp := fun __r => cx.bind x t;
+                if (!CoreTerm.sub cx tv t) = true then do
+                  let __r ← throw (CoreTerm.fetchOperandMsg t)
+                  __do_jp __r
+                else __do_jp ()
       | some (r, P) =>
         have __do_jp := fun __r => do
           let j ← CoreTerm.intIdx cx v
@@ -1293,11 +1318,15 @@ CoreTerm.checkOp : CoreTerm.Prog → CoreTerm.Cx → String → CoreTerm.Op → 
         __do_jp __r
       else __do_jp ()
   | CoreTerm.Op.nameI a => do
-    let j ← CoreTerm.intIdx cx a
-    have c : CoreTerm.Cx := cx.push x
-    { inames := c.inames, facts := (0, CoreLang.Idx.shift 0 j) :: c.facts, vars := c.vars, saws := c.saws,
-            torn := c.torn, unsealed := c.unsealed, ke := c.ke, opq := c.opq, lent := c.lent, ret := c.ret }.bind
-        x (CoreLang.Ty.intS (CoreLang.Idx.var 0))
+    let __do_lift ← cx.peek a
+    match CoreTerm.intOf __do_lift with
+      | some (some j) =>
+        have c := cx.push x;
+        { inames := c.inames, facts := (0, CoreLang.Idx.shift 0 j) :: c.facts, vars := c.vars, saws := c.saws,
+              torn := c.torn, unsealed := c.unsealed, ke := c.ke, opq := c.opq, lent := c.lent, ret := c.ret }.bind
+          x (CoreLang.Ty.intS (CoreLang.Idx.var 0))
+      | some none => (cx.push x).bind x (CoreLang.Ty.intS (CoreLang.Idx.var 0))
+      | none => throw "nameI needs an integer"
   | CoreTerm.Op.xchgAt b i v => do
     let t ← cx.peek b
     have __do_jp : CoreLang.Idx × CoreLang.Ty × CoreLang.Idx → CoreTerm.M CoreTerm.Cx := fun __x =>
@@ -1504,97 +1533,7 @@ CoreTerm.checkOp : CoreTerm.Prog → CoreTerm.Cx → String → CoreTerm.Op → 
       | none => do
         let __x ← throw "xchgAtF needs a buffer"
         __do_jp __x
-  | CoreTerm.Op.spawn f a T ts => do
-    let __x ← cx.use a
-    match __x with
-      | (t, cx) =>
-        have __do_jp := fun __r =>
-          have __do_jp := fun __r =>
-            have __do_jp := fun __r =>
-              have __do_jp := fun __r =>
-                have __do_jp := fun __r =>
-                  have __do_jp := fun __r => do
-                    let d ← p.find f
-                    let __x ← CoreTerm.instantiate { vars := [("a", T, true)], ret := CoreLang.Ty.unit } d [] ts
-                    match __x with
-                      | (fst, rt) => do
-                        CoreTerm.tailCheck p { vars := [("a", T, true)], ret := rt } f [] (CoreTerm.At.var "a") ts
-                        have __do_jp : Unit → CoreTerm.M CoreTerm.Cx := fun __r => cx.bind x CoreLang.Ty.tid
-                        if (!(TermClose.tb 0 rt && TermTv.mg rt && TermTv.noIallV rt)) = true then do
-                            let __r ←
-                              throw
-                                  "spawn: the callee's return type must be closed, guarded and without a value-position ∀"
-                            __do_jp __r
-                          else __do_jp ();
-                  if (!TermScope.wrapOK T || !ts.all TermScope.argOK) = true then do
-                    let __r ← throw "spawn: a key-carrying wrapper or type argument may not cross to the child"
-                    __do_jp __r
-                  else __do_jp ();
-                if (!TermScope.drf T || !ts.all TermScope.drf) = true then do
-                  let __r ← throw "spawn: no region type may cross to the child"
-                  __do_jp __r
-                else __do_jp ();
-              if (!TermClose.tb 0 T || !ts.all (TermClose.tb 0)) = true then do
-                let __r ← throw "spawn: the argument type and type arguments must be closed"
-                __do_jp __r
-              else __do_jp ();
-            if
-                (!CoreLang.Ty.wf (List.length cx.ke) 0 T || !ts.all fun x => CoreLang.Ty.wf (List.length cx.ke) 0 x) =
-                  true then
-              do
-              let __r ← throw "spawn: the argument type and type arguments must be index-closed"
-              __do_jp __r
-            else __do_jp ();
-          if (CoreTerm.affine cx.ke t || CoreTerm.affine cx.ke T) = true then do
-            let __r ← throw "spawn: the argument must be copyable (v1 passes no ownership)"
-            __do_jp __r
-          else __do_jp ();
-        if (!CoreTerm.sub cx t T) = true then do
-          let __r ← throw "spawn: the argument does not have the stated type"
-          __do_jp __r
-        else __do_jp ()
-  | CoreTerm.Op.spawnI f is a T ts => do
-    let d ← p.find f
-    let __x ← CoreTerm.instantiate cx d is ts
-    match __x with
-      | (at_, snd) => do
-        let __x ← cx.use a
-        match __x with
-          | (t, cx) =>
-            have __do_jp := fun __r =>
-              have __do_jp := fun __r =>
-                have __do_jp := fun __r =>
-                  have __do_jp := fun __r =>
-                    have rk := CoreTerm.substTs ts.reverse 0 0 d.retTy;
-                    do
-                    CoreTerm.tailCheck p
-                        { inames := d.idx.reverse, vars := [("a", CoreTerm.substTs ts.reverse 0 0 d.argTy, true)],
-                          ret := rk }
-                        f d.idx (CoreTerm.At.var "a") ts
-                    have __do_jp : Unit → CoreTerm.M CoreTerm.Cx := fun __r => (cx.handOffR T).bind x CoreLang.Ty.tid
-                    if (!(TermClose.tb 0 rk && TermTv.mg rk && TermTv.noIallV rk)) = true then do
-                        let __r ←
-                          throw
-                              "spawnI: the callee's return type must be closed, guarded and without a value-position ∀"
-                        __do_jp __r
-                      else __do_jp ();
-                  if (!TermScope.wrapOK T || !ts.all TermScope.argOK) = true then do
-                    let __r ← throw "spawnI: a key-carrying wrapper or type argument may not cross to the child"
-                    __do_jp __r
-                  else __do_jp ();
-                if ((!ts.all fun x => CoreLang.Ty.wf (List.length cx.ke) 0 x) || !ts.all (TermClose.tb 0)) = true then
-                  do
-                  let __r ← throw "spawnI: the type arguments must be closed"
-                  __do_jp __r
-                else __do_jp ();
-              if (!CoreLang.Ty.noOwnIn cx.ke T) = true then do
-                let __r ← throw "spawnI: an own reference cannot cross to the child (as at spawn)"
-                __do_jp __r
-              else __do_jp ();
-            if (!CoreTerm.sub cx t T || !CoreTerm.sub cx T at_) = true then do
-              let __r ← throw "spawnI: the argument does not have the callee's type"
-              __do_jp __r
-            else __do_jp ()
+  | CoreTerm.Op.tcall t f is a T ts => CoreTerm.Trusted.check p cx x f is a T ts t
   | CoreTerm.Op.ext n a => do
     let __x ← cx.use a
     match __x with
@@ -1602,11 +1541,14 @@ CoreTerm.checkOp : CoreTerm.Prog → CoreTerm.Cx → String → CoreTerm.Op → 
         have __do_jp := fun __r =>
           have __do_jp := fun __r => cx.bind x n.sig.snd;
           if (!CoreTerm.sub cx t n.sig.fst) = true then do
-            let __r ← throw (toString n.name ++ toString ": the argument does not have the extern's type")
+            let __r ←
+              throw
+                  (toString (CoreTerm.ExtName.nameIn cx.inames n) ++
+                    toString ": the argument does not have the extern's type")
             __do_jp __r
           else __do_jp ();
         if (!n.ok) = true then do
-          let __r ← throw (toString n.name ++ toString ": inadmissible extern")
+          let __r ← throw (toString (CoreTerm.ExtName.nameIn cx.inames n) ++ toString ": inadmissible extern")
           __do_jp __r
         else __do_jp ()
 CoreTerm.classify2M : CoreTerm.Cx → CoreLang.Proto2 → CoreLang.Idx → CoreLang.Idx → CoreTerm.M (Nat × CoreTerm.Lin × CoreTerm.Lin)
@@ -1617,8 +1559,11 @@ CoreTerm.codeMaySpawnI : CoreTerm.Prog → Bool
 CoreTerm.codeOf : CoreLang.Ty → Option (CoreLang.Ty × CoreLang.Ty)
 CoreTerm.compTy : CoreLang.Ty → List Nat → Option CoreLang.Ty
 CoreTerm.cvtSrc : CoreLang.Ty → Bool
+CoreTerm.fetchCellMsg : CoreTerm.FetchOp → CoreLang.Ty → String
+CoreTerm.fetchCellTy : CoreTerm.FetchOp → CoreLang.Ty → Option CoreLang.Ty
 CoreTerm.fetchEpochTy : CoreLang.Idx → CoreLang.Proto → CoreLang.Ty
 CoreTerm.fetchOK : CoreLang.Proto → Nat → Bool
+CoreTerm.fetchOperandMsg : CoreLang.Ty → String
 CoreTerm.fixOf : CoreLang.Ty → Option (Bool × CoreLang.Wd)
 CoreTerm.foldOk : CoreTerm.Cx → CoreLang.Ty → CoreLang.Ty → Bool
 CoreTerm.instDecidableEqFence : DecidableEq CoreTerm.Fence
@@ -1643,9 +1588,7 @@ CoreTerm.rgnCellOK : CoreLang.KEnv → CoreLang.Ty → Bool
 CoreTerm.sawFor : CoreTerm.Cx → String → CoreLang.Idx → Option CoreLang.Idx
 CoreTerm.slotOK : CoreLang.Ty → Bool
 CoreTerm.sub : CoreTerm.Cx → CoreLang.Ty → CoreLang.Ty → Bool
-CoreTerm.substTs : List CoreLang.Ty → Nat → Nat → CoreLang.Ty → CoreLang.Ty
 CoreTerm.sweptDrop : CoreTerm.Cx → Option String
-CoreTerm.tailCheck : CoreTerm.Prog → CoreTerm.Cx → String → List String → CoreTerm.At → List CoreLang.Ty → CoreTerm.M Unit
 CoreTerm.tgtOK : CoreLang.Ty → Bool
 CoreTerm.toIntSrc : CoreLang.Ty → Bool
 CoreTerm.tornLicence : CoreTerm.Cx → CoreLang.Idx → CoreTerm.M (String × CoreLang.Idx)
@@ -1655,115 +1598,3 @@ CoreTerm.word2Of : CoreLang.Ty → Option (CoreLang.Idx × CoreLang.Proto2)
 CoreTerm.wordCellMsg : String
 CoreTerm.wordOf : CoreLang.Ty → Option (CoreLang.Idx × CoreLang.Proto)
 CoreTerm.xchgCell : CoreTerm.Cx → CoreLang.Ty → CoreTerm.M (CoreLang.Ty × CoreLang.Ty)
-TermClose.tb : Nat → CoreLang.Ty → Bool
-  eq_def ∀ (c : Nat) (x : CoreLang.Ty),
-  TermClose.tb c x =
-    match x with
-    | CoreLang.Ty.tvar k => decide (k < c)
-    | a.prod b => TermClose.tb c a && TermClose.tb c b
-    | a.sum b => TermClose.tb c a && TermClose.tb c b
-    | a.code b k => TermClose.tb c a && TermClose.tb c b
-    | CoreLang.Ty.array i t => TermClose.tb c t
-    | CoreLang.Ty.ptr μ t => TermClose.tb c t
-    | CoreLang.Ty.ptrOpt μ t => TermClose.tb c t
-    | CoreLang.Ty.loc μ t => TermClose.tb c t
-    | t.mu => TermClose.tb (c + 1) t
-    | CoreLang.Ty.tex κ t => TermClose.tb (c + 1) t
-    | t.iall => TermClose.tb c t
-    | t.iex => TermClose.tb c t
-    | t.refine ψ => TermClose.tb c t
-    | x => true
-TermScope.argOK : CoreLang.Ty → Bool
-  := fun t => TermScope.wrapOK t && !TermScope.rcar t
-TermScope.drf : CoreLang.Ty → Bool
-  eq_def ∀ (x : CoreLang.Ty),
-  TermScope.drf x =
-    match x with
-    | a.prod b => TermScope.drf a && TermScope.drf b
-    | a.sum b => TermScope.drf a && TermScope.drf b
-    | a.code b k => TermScope.drf a && TermScope.drf b
-    | CoreLang.Ty.array i t => TermScope.drf t
-    | CoreLang.Ty.ptr μ t => TermScope.drfM μ && TermScope.drf t
-    | CoreLang.Ty.ptrOpt μ t => TermScope.drfM μ && TermScope.drf t
-    | CoreLang.Ty.loc μ t => TermScope.drfM μ && TermScope.drf t
-    | t.mu => TermScope.drf t
-    | CoreLang.Ty.tex κ t => TermScope.drf t
-    | τ.iall => false
-    | t.iex => TermScope.drf t
-    | t.refine ψ => TermScope.drf t
-    | x => true
-TermScope.drfM : CoreLang.Mode → Bool
-  := fun x =>
-  match x with
-  | CoreLang.Mode.rgn r => false
-  | x => true
-TermScope.rcar : CoreLang.Ty → Bool
-  := fun t => TermScope.rcarE [] t
-TermScope.rcarE : List Bool → CoreLang.Ty → Bool
-  eq_def ∀ (env : List Bool) (x : CoreLang.Ty),
-  TermScope.rcarE env x =
-    match x with
-    | CoreLang.Ty.word r P => true
-    | CoreLang.Ty.word2 r P => true
-    | CoreLang.Ty.tok r st => true
-    | CoreLang.Ty.tok2 r P i0 i1 => true
-    | CoreLang.Ty.tokE r P e => true
-    | CoreLang.Ty.share r => true
-    | a.prod b => TermScope.rcarE env a || TermScope.rcarE env b
-    | a.sum b => TermScope.rcarE env a || TermScope.rcarE env b
-    | CoreLang.Ty.tvar k => env.getD k false
-    | t.mu => TermScope.rcarE (TermScope.rcarE (false :: env) t :: env) t
-    | CoreLang.Ty.tex κ t => TermScope.rcarE (false :: env) t
-    | t.iall => TermScope.rcarE env t
-    | t.iex => TermScope.rcarE env t
-    | t.refine ψ => TermScope.rcarE env t
-    | x => false
-TermScope.wrapOK : CoreLang.Ty → Bool
-  := fun t => TermScope.wrapOKE [] t
-TermScope.wrapOKE : List Bool → CoreLang.Ty → Bool
-  eq_def ∀ (env : List Bool) (x : CoreLang.Ty),
-  TermScope.wrapOKE env x =
-    match x with
-    | a.sum b => !TermScope.rcarE env a && !TermScope.rcarE env b && TermScope.wrapOKE env a && TermScope.wrapOKE env b
-    | t.iex => !TermScope.rcarE env t && TermScope.wrapOKE env t
-    | t.refine ψ => !TermScope.rcarE env t && TermScope.wrapOKE env t
-    | CoreLang.Ty.tex κ t => !TermScope.rcarE (false :: env) t && TermScope.wrapOKE (false :: env) t
-    | t.mu => TermScope.wrapOKE (TermScope.rcarE (false :: env) t :: env) t
-    | a.prod b => TermScope.wrapOKE env a && TermScope.wrapOKE env b
-    | a.code b k => TermScope.wrapOKE env a && TermScope.wrapOKE env b
-    | CoreLang.Ty.array i t => TermScope.wrapOKE env t
-    | CoreLang.Ty.ptr μ t => TermScope.wrapOKE env t
-    | CoreLang.Ty.ptrOpt μ t => TermScope.wrapOKE env t
-    | CoreLang.Ty.loc μ t => TermScope.wrapOKE env t
-    | t.iall => TermScope.wrapOKE env t
-    | x => true
-TermTv.mg : CoreLang.Ty → Bool
-  eq_def ∀ (x : CoreLang.Ty),
-  TermTv.mg x =
-    match x with
-    | t.mu => !CoreLang.Ty.unguarded 0 t && TermTv.mg t
-    | a.prod b => TermTv.mg a && TermTv.mg b
-    | a.sum b => TermTv.mg a && TermTv.mg b
-    | a.code b k => TermTv.mg a && TermTv.mg b
-    | CoreLang.Ty.array i t => TermTv.mg t
-    | CoreLang.Ty.ptr μ t => TermTv.mg t
-    | CoreLang.Ty.ptrOpt μ t => TermTv.mg t
-    | CoreLang.Ty.loc μ t => TermTv.mg t
-    | CoreLang.Ty.tex κ t => TermTv.mg t
-    | t.iall => TermTv.mg t
-    | t.iex => TermTv.mg t
-    | t.refine ψ => TermTv.mg t
-    | x => true
-TermTv.noIallV : CoreLang.Ty → Bool
-  eq_def ∀ (x : CoreLang.Ty),
-  TermTv.noIallV x =
-    match x with
-    | τ.iall => false
-    | a.prod b => TermTv.noIallV a && TermTv.noIallV b
-    | a.sum b => TermTv.noIallV a && TermTv.noIallV b
-    | CoreLang.Ty.array i t => TermTv.noIallV t
-    | t.mu => TermTv.noIallV t
-    | CoreLang.Ty.tex κ t => TermTv.noIallV t
-    | t.iex => TermTv.noIallV t
-    | t.refine ψ => TermTv.noIallV t
-    | x => true

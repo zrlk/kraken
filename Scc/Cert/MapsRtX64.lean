@@ -36,7 +36,7 @@ def rtRelOf (p : IR.Program) (its : List Scc.Emit.X64.Item) (sizes : List Nat) :
 `p.funcs` (the order of the text), each from the entry label of its first function up to the
 entry label of the next function of `p.funcs` (a constant routine), or of `scc_rt_morestack`
 after the last function (under `Program.growth`), or the end of `.text`. Today two:
-`scc_rt_main`, and `scc_rt_thr_worker` (if any) with the user functions `wc_*`.
+`scc_rt_main`, and the thread trampolines `scc_rt_thr_*` (if any) with the user functions `wc_*`.
 
 **Chosen for the kernel's cost**: it compares each label with one name (the next boundary), and
 takes the call maps from the emitter's safepoints (`Scc.Emit.X64.emitItemsMaps`), not from the

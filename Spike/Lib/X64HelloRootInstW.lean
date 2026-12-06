@@ -22,6 +22,8 @@ because `WcRootI` imports it.
 import Spike.Lib.X64HelloCalRootI
 import Spike.Lib.X64HelloH2RtX
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh
 
 open CoreLang CoreTerm
@@ -47,7 +49,7 @@ set_option hygiene false in
 local notation "Ly" => RuntimeLayout.ofPlaceWX hpw IH
 
 set_option hygiene false in
-local notation "LB" => Spike.Lib.X64WakeLoadT.L0T (Ly).Λ
+local notation "LB" => Spike.Lib.X64WakeLoadT.L0T lbs (Ly).Λ
 
 set_option hygiene false in
 local notation "AW" => Spike.Lib.X64.WakeOD.arW hpw IH
@@ -60,7 +62,7 @@ local notation "OX" => ownGHXW (Ly) (Spike.Lib.X64.Rt.Reserve.ntA (Ly).lab)
 
 set_option hygiene false in
 /-- `h2`'s memory side family at the self words. -/
-local notation "MS2X" => Spike.Lib.X64.HelloPh.H2RtX.ms2HX asm hpw IH E
+local notation "MS2X" => Spike.Lib.X64.HelloPh.H2RtX.ms2HX lbs asm hpw IH E
 
 /-- **`H1GAH0W` at the self words** at a box ghost: `CalRootI.h0V_IX` with `H2RtX`'s runtime fields at `h2`'s side
 `ms2HX`, the arena `arW` (the base's parameter), their words unmapped under the pinned ghost's frame condition
@@ -72,11 +74,11 @@ theorem h0W_IX (B : HelloRootBase (Ly) (LB) (AW) (MS2X))
     {b' n' : Nat} (hf : Fresh2H (AW) (LB) l b n l' b' n') {R : Spike.Lib.Region} {F : MachineData → Prop}
     {J1} {t : UInt64} (hB : BoxPureH (Ly) B.F0 n' R F J1 t)
     (hG : Spike.Lib.X64.HelloPh.RootHP.GJ1RH (Ly) (Spike.Lib.X64ConsumerA.upd (LB) l b) l R F J1 t) :
-    Spike.Lib.X64.HelloPh.RootHP.H1GAH0W (Ly) (W2Ig (OX) (Ly) (AW) B.Dt B.Ctx (LB) (ls0T B.ls) l b n l' b' n')
-      (X2I (Ly) (LB) (ls0T B.ls) l b n l' b' n') (WcI (Ly))
+    Spike.Lib.X64.HelloPh.RootHP.H1GAH0W lbs (Ly) (W2Ig (OX) (Ly) (AW) B.Dt B.Ctx (LB) (ls0T lbs B.ls) l b n l' b' n')
+      (X2I lbs (Ly) (LB) (ls0T lbs B.ls) l b n l' b' n') (WcI (Ly))
       (MS2X B.ls l b n l' b' n') Spike.Lib.X64HelloSrc.helloSrc
       (lbl2H (LB) l b l' b') l' b' (slWsH l) (Spike.Lib.X64.Rt.Reserve.ntA (Ly).lab) (AW) B.Dt (ClH (Ly)) B.Ctx
-      (ls0T B.ls) (fun _ => B.frM) R F J1 t := by
+      (ls0T lbs B.ls) (fun _ => B.frM) R F J1 t := by
   have hf' := hf
   have hwn := wn_GJ1RH hpw i0 hG
   have hA := Spike.Lib.X64.WakePh.H1Rt.a13_facts hpw IH hA13
@@ -97,6 +99,7 @@ theorem h0W_IX (B : HelloRootBase (Ly) (LB) (AW) (MS2X))
     (Spike.Lib.X64.HelloPh.H2RtX.hfld_HX asm hpw IH E B.ls hstat hA13 hf' hun.2.2)
     (Spike.Lib.X64.HelloPh.H2RtX.htk_HX asm hpw IH E B.ls B.hlab hstat hA13 hf' hb hFr)
 
+variable (lbs) in
 /-- **The root premises from their base at the self words** (`HelloRootPremX`, the start level `WSHX`; see the
 module doc; `hA13`, `hpin2`: `RootHP.hP_ofG`'s layout facts; `hstat`: no static label; the arena is `arW`, the base's
 parameter): `h2`'s side `ms2HX`, the third level `W2Ig ownGHXW`, `hP` by `RootHP.hP_ofG` at `h0W_IX` and
@@ -104,7 +107,7 @@ parameter): `h2`'s side `ms2HX`, the third level `W2Ig ownGHXW`, `hP` by `RootHP
 noncomputable def toPremX (B : HelloRootBase (Ly) (LB) (AW) (MS2X))
     (hA13 : Scc.Cert.Spawn.X64.a13data (Ly).Λ o.prog o.secs = true)
     (hpin2 : (Ly).pinA.toNat + 200 ≤ (Ly).Λ.pinned.lo + (Ly).Λ.pinned.size) (hstat : Λ0.static = fun _ => none) :
-    HelloRootPremX (Ly) (LB) where
+    HelloRootPremX lbs (Ly) (LB) where
     hp := B.hp
     hlo := B.hlo
     hΛ := B.hΛ
@@ -122,7 +125,7 @@ noncomputable def toPremX (B : HelloRootBase (Ly) (LB) (AW) (MS2X))
     hg := B.hg
     Dt := B.Dt
     Ctx := B.Ctx
-    lsize := ls0T B.ls
+    lsize := ls0T lbs B.ls
     frM := fun _ => B.frM
     hs := B.hs
     hsub := B.hsub
@@ -131,8 +134,8 @@ noncomputable def toPremX (B : HelloRootBase (Ly) (LB) (AW) (MS2X))
     hoffT := B.hoffT
     hoffL := B.hoffL
     hoffX := B.hoffX
-    W2 := W2Ig (OX) (Ly) (AW) B.Dt B.Ctx (LB) (ls0T B.ls)
-    X2 := X2I (Ly) (LB) (ls0T B.ls)
+    W2 := W2Ig (OX) (Ly) (AW) B.Dt B.Ctx (LB) (ls0T lbs B.ls)
+    X2 := X2I lbs (Ly) (LB) (ls0T lbs B.ls)
     G := fun l b _ _ _ _ => Spike.Lib.X64.HelloPh.RootHP.GJ1RH (Ly) (Spike.Lib.X64ConsumerA.upd (LB) l b) l
     Wc := fun _ _ _ _ _ _ => WcI (Ly)
     x2_off := fun _ _ _ _ _ _ _ _ _ hc ha => Spike.Lib.X64HelloH2Inv.x2H_off hc ha
@@ -155,13 +158,13 @@ set_option hygiene false in
 local notation "Ly" => RuntimeLayout.ofPlaceWX hpw IH
 
 set_option hygiene false in
-local notation "LB" => Spike.Lib.X64WakeLoadT.L0T (Ly).Λ
+local notation "LB" => Spike.Lib.X64WakeLoadT.L0T lbs (Ly).Λ
 
 set_option hygiene false in
 local notation "AW" => Spike.Lib.X64.WakeOD.arW hpw IH
 
 set_option hygiene false in
-local notation "MS2X" => Spike.Lib.X64.HelloPh.H2RtX.ms2HX asm hpw IH E
+local notation "MS2X" => Spike.Lib.X64.HelloPh.H2RtX.ms2HX lbs asm hpw IH E
 
 open Spike.Lib.X64WakeLoadT (ls0T)
 
@@ -170,17 +173,17 @@ variable (B : HelloRootBase (Ly) (LB) (AW) (MS2X))
   (hpin2 : (Ly).pinA.toNat + 200 ≤ (Ly).Λ.pinned.lo + (Ly).Λ.pinned.size) (hstat : Λ0.static = fun _ => none)
 
 /-- `h2Stmt_rootX`'s `hX2` at `toPremX`. -/
-theorem toPremX_X2 : (B.toPremX hpw i0 E hA13 hpin2 hstat).X2 = fun l b n l' b' n' =>
-    Spike.Lib.X64HelloH2Inv.X2H (Ly) ((Ly).lab Spike.Lib.X64.Flow.Ret0.StackTake.siteL) (Ly).endPc
+theorem toPremX_X2 : (B.toPremX lbs hpw i0 E hA13 hpin2 hstat).X2 = fun l b n l' b' n' =>
+    Spike.Lib.X64HelloH2Inv.X2H lbs (Ly) ((Ly).lab Spike.Lib.X64.Flow.Ret0.StackTake.siteL) (Ly).endPc
       (lbl2H (LB) l b l' b')
-      (Spike.Lib.X64ConsumerA.updN (Spike.Lib.X64ConsumerA.updN (ls0T B.ls) l n) l' n') := rfl
+      (Spike.Lib.X64ConsumerA.updN (Spike.Lib.X64ConsumerA.updN (ls0T lbs B.ls) l n) l' n') := rfl
 
 /-- `h2Stmt_rootX`'s `hG` at `toPremX`. -/
-theorem toPremX_G : (B.toPremX hpw i0 E hA13 hpin2 hstat).G =
+theorem toPremX_G : (B.toPremX lbs hpw i0 E hA13 hpin2 hstat).G =
     fun l b _ _ _ _ => Spike.Lib.X64.HelloPh.RootHP.GJ1RH (Ly) (Spike.Lib.X64ConsumerA.upd (LB) l b) l := rfl
 
 /-- `h2Stmt_rootX`'s `hWc` at `toPremX`. -/
-theorem toPremX_Wc : ∀ l b n l' b' n' s c, (B.toPremX hpw i0 E hA13 hpin2 hstat).Wc l b n l' b' n' s c →
+theorem toPremX_Wc : ∀ l b n l' b' n' s c, (B.toPremX lbs hpw i0 E hA13 hpin2 hstat).Wc l b n l' b' n' s c →
     Spike.Lib.X64.Flow.Ret0.StackM (r1Of (Ly).lab) s.st.1 :=
   fun _ _ _ _ _ _ _ _ h => h
 

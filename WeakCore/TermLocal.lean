@@ -35,7 +35,7 @@ namespace TermLocal
 def esize : Expr → Nat
   | .let_ _ _ b | .split _ _ _ b | .unpack _ _ _ b | .unpackT _ _ _ b | .region _ _ _ _ b
   | .openPub _ _ _ _ b => esize b + 1
-  | .case _ _ e₁ _ e₂ | .ifnull _ e₁ _ e₂ | .parity _ _ e₁ e₂ | .ifeq _ _ e₁ e₂
+  | .case _ _ e₁ _ e₂ | .ifnull _ e₁ _ e₂ | .parity _ _ e₁ e₂ | .ifeq _ _ e₁ e₂ | .iflt _ _ _ e₁ e₂
   | .cas _ _ _ _ _ _ e₁ e₂ | .casp _ _ _ _ _ _ _ _ e₁ e₂ => esize e₁ + esize e₂ + 1
   | .ret _ | .tail .. => 1
 
@@ -286,7 +286,7 @@ theorem walkT_sound {p : Prog} {bn : String} :
       intro cx h
       exact winW_one rfl rfl fun c hc => ih c (onBr_ok h c hc)
   | case _ _ _ _ _ ih₁ ih₂ | ifnull _ _ _ _ ih₁ ih₂ | parity _ _ _ _ ih₁ ih₂
-  | ifeq _ _ _ _ ih₁ ih₂ | cas _ _ _ _ _ _ _ _ ih₁ ih₂ | casp _ _ _ _ _ _ _ _ _ _ ih₁ ih₂ =>
+  | ifeq _ _ _ _ ih₁ ih₂ | iflt _ _ _ _ _ ih₁ ih₂ | cas _ _ _ _ _ _ _ _ ih₁ ih₂ | casp _ _ _ _ _ _ _ _ _ _ ih₁ ih₂ =>
       intro cx h
       obtain ⟨h1, h2⟩ := seqM_ok h
       exact winW_two rfl rfl (fun c hc => ih₁ c (onBr_ok h1 c hc)) (fun c hc => ih₂ c (onBr_ok h2 c hc))

@@ -1,0 +1,5 @@
+TermRun.ArmK : Type
+  | TermRun.ArmK.ptr : TermRun.ArmK
+  | TermRun.ArmK.opt : TermRun.ArmK
+  | TermRun.ArmK.nil : TermRun.ArmK
+  | TermRun.ArmK.wide : TermRun.ArmK

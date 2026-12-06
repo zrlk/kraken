@@ -1,5 +1,6 @@
 import WeakCore.TermMainDefs
 import WeakCore.TermBal
+import WeakCore.TermScopeDefs
 
 /-!
 # TermScope: the scope obligations O0 and T1 (S10)
@@ -152,7 +153,7 @@ end Drf1Twins
 
 /-! ## (FLD route (c)): the internal run-invariant type test `drf1L` -/
 
-/-- (FLD route (c), user-approved). The internal run invariant's type test: `drf1` with
+/-- (FLD route (c)). The internal run invariant's type test: `drf1` with
 the `loc` arm read as `(drfM μ || μ is a region) && drf1L t`, i.e. mode-blind.  It admits a region
 locative (`fld` into a region cell, a region-buffer binder) during the run; only index-∀ is refused.
 Not a premise and not in any frozen text; the start condition `RunScope c0` (M10 text, `drf1`) is
@@ -362,10 +363,10 @@ theorem drf1L_compOff : ∀ (u : Ty) (p : List Nat) {c : Ty} {o : Nat}, compOff 
     | n + 2, h => simp [compOff] at h
 
 theorem drf1L_fetchRtTy (t : Ty) : drf1L (fetchRtTy t) = true := by
-  unfold fetchRtTy
+  unfold fetchRtTy fetchCellRt
   split
   · split <;> rfl
-  · rfl
+  · split <;> rfl
 
 theorem drf1L_retOf {tf t : Ty} (h1 : drf1L tf = true) (h2 : drf1L t = true) : drf1L (retOf tf t) = true := by
   unfold retOf
@@ -530,24 +531,7 @@ theorem drf_of_Lay {σs : List Ty} {t rt : Ty} {ws : List Word} (h : Lay σs t r
 
 /-! ## The syntactic program check (`ProgScopeOK`, region-free interim) -/
 
-/-- (r-simple) Every explicit type argument of `spawn`/`spawnI` is `rgnFree`
-and not second-class (the `tail` arm is in `allOK1`). `call` type arguments and share `packT` witnesses
-are unrestricted here: no proof needs the restriction. -/
-def _root_.TermC1.opShareOK : Op → Bool
-  -- (δ) a spawned value may be second-class; its type arguments carry no
-  -- second-class capability
-  | .spawn _ _ _ ts => ts.all TermSound.rgnFree && ts.all (!·.secondClass)
-  | .spawnI _ _ _ _ ts => ts.all TermSound.rgnFree && ts.all (!·.secondClass)
-  | _ => true
-
-/-- (`ProgScopeOK`, per operation) not `validate`, and (D5) not a
-ticket-lock operation (`mkTicket`, `claim`); every annotation `drf`, including
-`null`'s mode. -/
-def opOK : Op → Bool
-  | .validate _ => false
-  | .mkTicket _ _ _ _ _ | .claim _ _ => false
-  | .null μ τ => drfM μ && TermC1.drf1 τ
-  | op => (opTys op).all TermC1.drf1 && TermC1.opShareOK op
+-- `TermC1.opShareOK`, `opOK`, `allOK` and `ProgScopeOK` are defined in `TermScopeDefs`.
 
 /-- The components a reference type names are `drf` with it. -/
 theorem drf_cellOf {t : Ty} {μ : Mode} {u : Ty} (h : cellOf t = some (μ, u)) (ht : drf t = true) :
@@ -585,32 +569,10 @@ theorem drf_compOff : ∀ (u : Ty) (p : List Nat) {c : Ty} {o : Nat}, compOff u 
     | n + 2, h => simp [compOff] at h
 
 theorem drf_fetchRtTy (t : Ty) : drf (fetchRtTy t) = true := by
-  unfold fetchRtTy
+  unfold fetchRtTy fetchCellRt
   split
   · split <;> rfl
-  · rfl
-
-/-- (`ProgScopeOK`, every subterm) every operation `opOK`; the `region` and
-`openPub` binders are unrestricted; `tail`'s type arguments `drf1` and region-free. -/
-def allOK : Expr → Bool
-  | .let_ _ op e => opOK op && allOK e
-  | .split _ _ _ e => allOK e
-  | .unpack _ _ _ e => allOK e
-  | .unpackT _ _ _ e => allOK e
-  | .region _ _ _ _ e => allOK e
-  | .openPub _ _ p _ e => allOK e
-  | .case _ _ e₁ _ e₂ => allOK e₁ && allOK e₂
-  | .ifnull _ e₁ _ e₂ => allOK e₁ && allOK e₂
-  | .parity _ _ e₁ e₂ => allOK e₁ && allOK e₂
-  | .ifeq _ _ e₁ e₂ => allOK e₁ && allOK e₂
-  | .cas _ _ _ _ _ _ ok fail => allOK ok && allOK fail
-  | .casp _ _ _ _ _ _ _ _ ok fail => allOK ok && allOK fail
-  | .ret _ => true
-  | .tail _ _ _ ts => ts.all TermC1.drf1 && ts.all TermSound.rgnFree
-
-/-- **The program scope check** (S10 T1, region-free interim): every code
-block has `drf` signature types and an `allOK` body. -/
-def ProgScopeOK (p : Prog) : Bool := p.all fun d => TermC1.drf1 d.argTy && TermC1.drf1 d.retTy && allOK d.body
+  · split <;> rfl
 
 theorem ProgScopeOK.decl {p : Prog} (hp : ProgScopeOK p = true) {d : Decl} (hd : d ∈ p) :
     TermC1.drf1 d.argTy = true ∧ TermC1.drf1 d.retTy = true ∧ allOK d.body = true := by
@@ -810,6 +772,20 @@ theorem evalOp_drf {g : G} {env : Env} {σs : List Ty} {s : St} {op : Op}
       obtain ⟨_, -, rfl⟩ := hr
       rfl
     · simp at hr
+  case devNew hd len τ =>
+    have hτ : drf1L τ = true := by
+      first | exact drf1L_of_drf1 _ hok | exact drf1L_of_drf1 _ hok.1
+    intro r hr
+    cases len
+    · simp only [evalOp] at hr
+      split at hr
+      · simp only [List.mem_cons, List.mem_map] at hr
+        rcases hr with rfl | ⟨_, -, rfl⟩ <;> simp [drf1L, hτ]
+      · simp at hr
+    · rcases evalOp_devNew hr with rfl | ⟨_, _, _, _, h0, -⟩ | ⟨_, _, _, -, -, -, rfl | rfl⟩
+      · simp [drf1L, hτ]
+      · cases h0
+      all_goals simp [drf1L, hτ]
   all_goals (simp only [evalOp] <;> (repeat' split) <;>
     simp_all [ol, drf1L, Option.bind_eq_some_iff] <;> intros <;> subst_vars <;>
     (try simp_all [drf1L, drf1L_fetchRtTy]))
@@ -1104,11 +1080,12 @@ theorem tstep_drf {g : G} {mem : WeakMem.Memory} {pairs : List WeakMem.Ts} {th :
       · simp only [List.mem_singleton] at hr
         subst hr
         exact ⟨hok.1, hσ, envDRF_sub henv (fun z hz => by simp [freeB, hz]), hstk⟩
-      · simp only [List.mem_singleton] at hr
-        subst hr
-        refine ⟨hok.2, hσ, envDRF_cons (fun _ => ?_) (fun z hz hzx => henv z (by simp [freeB, hz, hzx])), hstk⟩
-        simp only [drf1L]
-        exact hd
+      · split at hr
+        all_goals
+          simp only [List.mem_singleton] at hr
+          subst hr
+          refine ⟨hok.2, hσ, envDRF_cons (fun _ => ?_) (fun z hz hzx => henv z (by simp [freeB, hz, hzx])), hstk⟩
+          simpa [drf1L] using hd
       · simp at hr
     · simp at hr
   · -- parity
@@ -1122,6 +1099,21 @@ theorem tstep_drf {g : G} {mem : WeakMem.Memory} {pairs : List WeakMem.Ts} {th :
         split
         · exact ⟨hok.1, hσ, envDRF_sub henv (fun z hz => by simp [freeB, hz]), hstk⟩
         · exact ⟨hok.2, hσ, envDRF_sub henv (fun z hz => by simp [freeB, hz]), hstk⟩
+      · simp at hr
+    · simp at hr
+  · -- iflt : `x` := `a`'s word, as `unpack` binds
+    rename_i _ a b x lt ge heq
+    rw [heq] at hok henv
+    simp only [allOK, Bool.and_eq_true] at hok
+    split at hr
+    · rename_i t w _ y hea heb
+      split at hr
+      · simp only [List.mem_singleton] at hr
+        subst hr
+        have hd := evalAt_drf (fun z hz => henv z (by simp [freeB, hz])) hea
+        split <;> first
+          | exact ⟨hok.1, hσ, envDRF_cons (fun _ => hd) (fun z hz hzx => henv z (by simp [freeB, hz, hzx])), hstk⟩
+          | exact ⟨hok.2, hσ, envDRF_cons (fun _ => hd) (fun z hz hzx => henv z (by simp [freeB, hz, hzx])), hstk⟩
       · simp at hr
     · simp at hr
   · -- ifeq
@@ -1190,6 +1182,61 @@ theorem tstep_drf {g : G} {mem : WeakMem.Memory} {pairs : List WeakMem.Ts} {th :
 
 /-! ## The invariant along runs -/
 
+/-- (Dev) Havoc cell types are `drf1L`. -/
+theorem devCell_drf : ∀ (u : Ty), u.devMemCellOK = true → TermScope.drf1L u = true := by
+  intro u
+  induction u with
+  | fix sg w => intro _; rfl
+  | prod a b iha ihb =>
+      intro hd
+      simp only [Ty.devMemCellOK, Bool.and_eq_true] at hd
+      simp [TermScope.drf1L, iha hd.1, ihb hd.2]
+  | _ => intro hd; simp [Ty.devMemCellOK] at hd
+
+/-- (Dev) A havoc move keeps `RunScope` (a `let` continuation binding a havoc or fetch result, or a `cas`
+continuation). -/
+theorem drf_havoc {k : Promises.Knobs} {arch : WeakMem.Arch} {c c' : Cfg} {i : Nat} (h0 : TermScope.RunScopeI c)
+    (hs : HavocStep k arch c i c') : TermScope.RunScopeI c' := by
+  have hset : ∀ {th th' : TTh} {c1 : Cfg}, c.ths[i]? = some th → c1.ths = c.ths.set! i th' → TermScope.ThScopeI th' →
+      TermScope.RunScopeI c1 := by
+    intro th th' c1 hth e hT j t hj
+    rw [e] at hj
+    rcases set_get_cases hj with ⟨rfl, rfl⟩ | ⟨-, hj'⟩
+    · exact hT
+    · exact h0 j t hj'
+  cases hs with
+  | load hth hterm _ _ _ hok _ =>
+    refine hset hth rfl ?_
+    obtain ⟨hok', hσs, he, hstk⟩ := h0 _ _ hth
+    rw [hterm] at hok' he
+    simp only [TermScope.allOK, Bool.and_eq_true] at hok'
+    exact ⟨hok'.2, hσs, TermScope.envDRF_cons (fun _ => devCell_drf _ hok)
+      (fun y hy hne => he y (TermScope.free_let_body hy hne)), hstk⟩
+  | casEq hth hterm =>
+    refine hset hth rfl ?_
+    obtain ⟨hok', hσs, he, hstk⟩ := h0 _ _ hth
+    rw [hterm] at hok' he
+    simp only [TermScope.allOK, Bool.and_eq_true] at hok'
+    exact ⟨hok'.1, hσs, TermScope.envDRF_cons (fun _ => rfl)
+      (fun y hy hne => he y (by simp [TermScope.freeB, hy, hne])), hstk⟩
+  | casNe hth hterm =>
+    refine hset hth rfl ?_
+    obtain ⟨hok', hσs, he, hstk⟩ := h0 _ _ hth
+    rw [hterm] at hok' he
+    simp only [TermScope.allOK, Bool.and_eq_true] at hok'
+    exact ⟨hok'.2, hσs, fun y hy => he y (by simp [TermScope.freeB, hy]), hstk⟩
+  | @fetch th x o acq rel a v e t tn sg wd pw nw b n mem' th' hth hterm _ _ _ hcell =>
+    refine hset hth rfl ?_
+    obtain ⟨hok', hσs, he, hstk⟩ := h0 _ _ hth
+    rw [hterm] at hok' he
+    simp only [TermScope.allOK, Bool.and_eq_true] at hok'
+    have hft : TermScope.drf1L (fetchRtTy t) = true := by
+      unfold fetchRtTy fetchCellRt
+      cases t <;> simp [cellOf] at hcell <;> obtain ⟨rfl, rfl⟩ := hcell <;> simp [wordOf, cellOf] <;>
+        cases sg <;> first | rfl | simp [drf1L]
+    exact ⟨hok'.2, hσs, TermScope.envDRF_cons (fun _ => hft)
+      (fun y hy hne => he y (TermScope.free_let_body hy hne)), hstk⟩
+
 /-- **`RunScope` along every run** of a checked program. -/
 theorem runDRF_step {p : Prog} {k : Promises.Knobs} {arch : WeakMem.Arch} {c1 c2 : Cfg}
     (hp : ProgScopeOK p = true) (h0 : RunScopeI c1) (hs : Step p k arch c1 c2) : RunScopeI c2 := by
@@ -1215,6 +1262,7 @@ theorem runDRF_step {p : Prog} {k : Promises.Knobs} {arch : WeakMem.Arch} {c1 c2
         exact ⟨(h0 j th hth).ok, (h0 j th hth).σs, (h0 j th hth).env, (h0 j th hth).stk⟩
       · rw [TermStepper.promise_other hth hji] at hj
         exact h0 j thj hj
+    | havoc i _ hs _ => exact drf_havoc h0 hs
 
 /-- (spawn, run-closed) **`RunScope` at every configuration reachable from `cs`** by machine steps and
 `Sp` steps. -/
@@ -1269,7 +1317,7 @@ theorem peek_drfV {ρ : Nat → Nat} {η : TEnv} {σs : List Ty} {cx : Cx}
   | lit n => simp only [Cx.peek] at hp; cases hp; rfl
   | unit => simp only [Cx.peek] at hp; cases hp; rfl
 
-theorem drfM_cases {μ : Mode} (h : drfM μ = true) : μ = .own ∨ μ = .pub := by
+theorem drfM_cases {μ : Mode} (h : drfM μ = true) : μ = .own ∨ μ = .pub ∨ μ = .dev := by
   cases μ <;> simp_all [drfM]
 
 theorem wordOf_cases {t : Ty} {r : Idx} {P : Proto} (h : wordOf t = some (r, P)) :
@@ -1288,12 +1336,12 @@ theorem epairOf_cases {t : Ty} {r : Idx} {P : ECounter} (h : epairOf t = some (r
   split at h <;> simp at h <;> obtain ⟨rfl, rfl⟩ := h <;> simp
 
 theorem drfM_of_ref {t : Ty} {μ : Mode} {u : Ty} (h : t = .ptr μ u ∨ t = .loc μ u) (ht : drf t = true) :
-    μ = .own ∨ μ = .pub := by
+    μ = .own ∨ μ = .pub ∨ μ = .dev := by
   rcases h with rfl | rfl <;> simp only [drf, Bool.and_eq_true] at ht <;> exact drfM_cases ht.1
 
 /-- A word-pair or epoch-pair reference of a `drf` type: own or pub. -/
 theorem pairRef_shape {t : Ty} (h : pairRef t = true) (ht : drf t = true) :
-    ∃ μ u, (t = .ptr μ u ∨ t = .loc μ u) ∧ (μ = .own ∨ μ = .pub) ∧
+    ∃ μ u, (t = .ptr μ u ∨ t = .loc μ u) ∧ (μ = .own ∨ μ = .pub ∨ μ = .dev) ∧
       ((∃ r P, u = .word2 r P) ∨ (∃ r P, u = .epair r P)) := by
   unfold pairRef at h
   simp only [Bool.or_eq_true, Option.isSome_iff_exists] at h
@@ -1425,7 +1473,7 @@ theorem scope_termV {p : Prog} {cx : Cx} {t : Expr} {ρ : Nat → Nat} {η : TEn
     case fetch o acq rel a v =>
       refine .inl (fun ty hp => ?_)
       cases hop with
-      | fetchCell hp' hnw hc =>
+      | fetchCell hp' hnw hc | fetchFix hp' hnw hc =>
         rw [hp] at hp'; cases hp'
         rcases hc with hc | ⟨r, hc, -⟩
         · exact ⟨_, _, cell_cases hc⟩
@@ -1469,8 +1517,7 @@ theorem scope_termV {p : Prog} {cx : Cx} {t : Expr} {ρ : Nat → Nat} {η : TEn
     case endBorrow a => exact .inr trivial
     case mkTicket r N P v tk => simp [opOK] at hok
     case claim a tk => simp [opOK] at hok
-    case spawn f a T ts => exact (hns trivial).elim
-    case spawnI f is a T ts => exact (hns trivial).elim
+    case tcall => exact (hns trivial).elim
     case ext n a => exact (hns trivial).elim
     all_goals exact .inl trivial
   | cas acq rel w e v t' ok fail =>
@@ -1584,6 +1631,7 @@ theorem exprNoTicket_of_allOK : ∀ t : Expr, allOK t = true → TermBal.exprNoT
   | ifnull _ e₁ _ e₂ ih₁ ih₂ => intro h; simp only [allOK, Bool.and_eq_true] at h; simp [TermBal.exprNoTicket, ih₁ h.1, ih₂ h.2]
   | parity _ _ e₁ e₂ ih₁ ih₂ => intro h; simp only [allOK, Bool.and_eq_true] at h; simp [TermBal.exprNoTicket, ih₁ h.1, ih₂ h.2]
   | ifeq _ _ e₁ e₂ ih₁ ih₂ => intro h; simp only [allOK, Bool.and_eq_true] at h; simp [TermBal.exprNoTicket, ih₁ h.1, ih₂ h.2]
+  | iflt _ _ _ e₁ e₂ ih₁ ih₂ => intro h; simp only [allOK, Bool.and_eq_true] at h; simp [TermBal.exprNoTicket, ih₁ h.1, ih₂ h.2]
   | cas _ _ _ _ _ _ e₁ e₂ ih₁ ih₂ => intro h; simp only [allOK, Bool.and_eq_true] at h; simp [TermBal.exprNoTicket, ih₁ h.1, ih₂ h.2]
   | casp _ _ _ _ _ _ _ _ e₁ e₂ ih₁ ih₂ => intro h; simp only [allOK, Bool.and_eq_true] at h; simp [TermBal.exprNoTicket, ih₁ h.1, ih₂ h.2]
   | ret _ => intro _; rfl

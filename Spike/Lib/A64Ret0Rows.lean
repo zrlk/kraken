@@ -110,7 +110,7 @@ def ret0R : List Grp := [
   ⟨".L8_scc_rt_grow.24_done", [(2, parseAArch64("str x9, [x10, #32]")) /- store -/,
     (5, parseAArch64("str x9, [x10, #40]")) /- store -/,
     (12, parseAArch64("str x9, [x10, #8]")) /- store -/]⟩,
-  ⟨".L9_scc_rt_print.2_write", [(0, parseAArch64("dmb ish")) /- fence -/,
+  ⟨".L9_scc_rt_print.2_write", [(0, parseAArch64("dmb sy")) /- fence -/,
     (5, parseAArch64("svc #0")) /- svc -/]⟩,
   ⟨".L10_scc_rt_park.0_entry", [(5, parseAArch64("swpal x9, x11, [x10]")) /- rmw -/]⟩,
   ⟨".L10_scc_rt_park.1_wait", [(11, parseAArch64("svc #0")) /- svc -/,

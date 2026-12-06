@@ -24,7 +24,7 @@ open SccCertificate (asm out outLit out_eq placeCfg)
 open Spike.Lib.LowerA64 (withTail tailLabsG)
 
 -- The executable is the one linked (evaluation, not a proof).
-/-- info: a64ed1fb622548cac8459210c1c5035b59de654fbb32ff5debee81b6f50a0bab -/
+/-- info: 8d785c5aaa6f8806956e2b3b51ccc61ef8fa14baf62a17cb25858cd47b73b672 -/
 #guard_msgs in
 #eval do IO.println (Scc.Cert.Sha256.ofBytes (← IO.FS.readBinFile "Scc/Test/elf/hello1a64g/hello1"))
 
@@ -66,7 +66,7 @@ abbrev outF : A64.Out := withTail outLit tailG
 /-- The layout of the linked executable and its SHA-256 (`scc_elf_layout%`). -/
 def elf : Scc.Sem.Layout × String := scc_elf_layout% "Scc/Test/elf/hello1a64g/hello1"
 
-#guard elf.2 == "a64ed1fb622548cac8459210c1c5035b59de654fbb32ff5debee81b6f50a0bab"
+#guard elf.2 == "8d785c5aaa6f8806956e2b3b51ccc61ef8fa14baf62a17cb25858cd47b73b672"
 
 /-- The linked executable's layout. -/
 abbrev ΛG : Scc.Sem.Layout := elf.1

@@ -57,12 +57,12 @@ theorem thKey_canonTh {A : List Address} {th th' : TTh} (h : thKey A th = thKey 
 
 /-- **Key exactness.** Equal keys, equal `canon` forms. -/
 theorem cfgKey_canon {c d : Cfg} (h : cfgKey c = cfgKey d) : canon c = canon d := by
-  obtain ⟨mem, pairs, ths, lbase, boxFence, cap, trace⟩ := c
-  obtain ⟨mem', pairs', ths', lbase', boxFence', cap', trace'⟩ := d
+  obtain ⟨mem, pairs, ths, lbase, devLo, nDev, boxFence, trace⟩ := c
+  obtain ⟨mem', pairs', ths', lbase', devLo', nDev', boxFence', trace'⟩ := d
   simp only [cfgKey, CfgKey.mk.injEq] at h
-  obtain ⟨h1, h2, h3, h4, h5, h6, h7⟩ := h
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩ := h
   have hm : mem = mem' := Array.toList_inj.1 h1
-  subst hm h2 h4 h5 h6 h7
+  subst hm h2 h4 h5 h6 h7 h8
   simp only [canon_eq, locs, Cfg.mk.injEq, true_and, and_true]
   apply Array.toList_inj.1
   simp only [Array.toList_map]

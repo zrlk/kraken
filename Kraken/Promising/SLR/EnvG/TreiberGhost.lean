@@ -135,9 +135,9 @@ def relTop (P : Params) : Pred where
 no node. -/
 theorem relTop_not_pure (P : Params) (v : Val) : ¬ Pred.Pure (relTop P) v := by
   intro h
-  let m : Memory := { init := [], msgs := #[⟨P.top, v, 0⟩] }
+  let m : Memory := { init := [], msgs := #[⟨P.top, v, 0, none⟩] }
   obtain ⟨R₁, R₂, he, -, h2⟩ := h m 1
-  have hp : PusherMsg m 1 := pusherMsg_of_get (w := ⟨P.top, v, 0⟩) (by decide) rfl rfl
+  have hp : PusherMsg m 1 := pusherMsg_of_get (w := ⟨P.top, v, 0, none⟩) (by decide) rfl rfl
   obtain ⟨-, hq, -⟩ := h2 hp
   have e := congrArg (fun r : Res => (r.wr P.n1d).q) he
   simp only [Res.unit, Perm.unit, Res.op, Perm.op] at e

@@ -10,7 +10,7 @@ publication step at `wc_main`'s `mfence` (`.Lwc_main.x3+12`,
 `syscall`.
 
 Where this differs from AArch64 (`WakePubFence.wake_pub_fence`, the
-`dmb ishst` past the box's store): wake's x86-64 listing has no fence at the
+`dmb st` past the box's store): wake's x86-64 listing has no fence at the
 source's `publish` position (scc's `# fence st` emits no code on x86-64,
 whose stores are ordered), so the publication moves from there to the
 `mfence` before the clone, a stronger fence (`.sy`, which `PubStep` admits)

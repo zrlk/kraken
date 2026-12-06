@@ -1,0 +1,32 @@
+Promises.Knobs : Type
+Promises.Thread : Type
+Promises.stepFence : Promises.Thread → WeakMem.Fence → Promises.Thread
+Promises.stepRmw : Promises.Knobs →
+  WeakMem.Arch →
+    WeakMem.Memory →
+      List WeakMem.Ts →
+        Promises.Thread →
+          WeakMem.Reg →
+            WeakMem.Address →
+              WeakMem.RmwKind → WeakMem.Expr → List WeakMem.Reg → Bool → Bool → List (WeakMem.Memory × Promises.Thread)
+  := fun k arch mem pairs th dst a kind newv deps acq rel =>
+  Promises.stepRmwAt k arch mem pairs (if arch = WeakMem.Arch.tso then Promises.stepFence th WeakMem.Fence.sy else th)
+    dst a kind newv deps acq rel
+Promises.stepRmwAt : Promises.Knobs →
+  WeakMem.Arch →
+    WeakMem.Memory →
+      List WeakMem.Ts →
+        Promises.Thread →
+          WeakMem.Reg →
+            WeakMem.Address →
+              WeakMem.RmwKind → WeakMem.Expr → List WeakMem.Reg → Bool → Bool → List (WeakMem.Memory × Promises.Thread)
+WeakMem.Address : Type
+WeakMem.Arch : Type
+WeakMem.Arch.tso : WeakMem.Arch
+WeakMem.Expr : Type
+WeakMem.Fence.sy : WeakMem.Fence
+WeakMem.Memory : Type
+WeakMem.Reg : Type
+WeakMem.RmwKind : Type
+WeakMem.Ts : Type
+WeakMem.instDecidableEqArch : DecidableEq WeakMem.Arch

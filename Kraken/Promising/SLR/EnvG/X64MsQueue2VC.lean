@@ -230,10 +230,10 @@ variable {P : Params}
 
 /-- **`form` of a message to `head`/`tail`**. -/
 theorem form_ht (hL : QLocs P) {m : Memory} {l : Loc} {v : Val} {w : Nat} (R : Res) (hl : l = P.head ∨ l = P.tail)
-    (hh : l = P.head → HeadF P (m.append ⟨l, v, w⟩).1 (m.last + 1) v)
-    (ht : l = P.tail → TailF P (m.append ⟨l, v, w⟩).1 (m.last + 1) v)
+    (hh : l = P.head → HeadF P (m.append ⟨l, v, w, Option.none⟩).1 (m.last + 1) v)
+    (ht : l = P.tail → TailF P (m.append ⟨l, v, w, Option.none⟩).1 (m.last + 1) v)
     (hp : l = P.head → P.HW w R) :
-    (form P).P v (m.append ⟨l, v, w⟩).1 (m.last + 1) R := by
+    (form P).P v (m.append ⟨l, v, w, Option.none⟩).1 (m.last + 1) R := by
   intro _
   refine ⟨l, w, Memory.get?_append_last _ _, fun hx => ?_, fun hx => .inl (hh hx), fun hx => .inl (ht hx),
     fun hx => .inr (hp hx)⟩
@@ -248,9 +248,9 @@ theorem tailF_of {tid : Nat} {σ : EStateX} {c : Config isa} {g : Ghost} (hanc :
     (htr : tr < c.mem.last + 1) (hrd : c.mem.read? P.tail tr = some old)
     (hadj : AdjAt tid c g P.tail tr (c.mem.last + 1)) (hx : BitVec.setWidth 64 old = BitVec.setWidth 64 z) {b : Time}
     (h2 : σ.snap.mem.read? ⟨BitVec.setWidth 64 z, 8⟩ b = some y') (hnz : BitVec.setWidth 64 y' ≠ 0) (w : Nat) :
-    TailF P (c.mem.append ⟨P.tail, BitVec.setWidth 128 (BitVec.setWidth 64 y'), w⟩).1 (c.mem.last + 1)
+    TailF P (c.mem.append ⟨P.tail, BitVec.setWidth 128 (BitVec.setWidth 64 y'), w, Option.none⟩).1 (c.mem.last + 1)
       (BitVec.setWidth 128 (BitVec.setWidth 64 y')) := by
-  obtain ⟨hb, h2'⟩ := read_at_append hanc h2 ⟨P.tail, BitVec.setWidth 128 (BitVec.setWidth 64 y'), w⟩
+  obtain ⟨hb, h2'⟩ := read_at_append hanc h2 ⟨P.tail, BitVec.setWidth 128 (BitVec.setWidth 64 y'), w, Option.none⟩
   exact ⟨by simpa using hnz, tr, old, b, y', htr, read?_mono (prefix_append _ _) hrd,
     noMsgIn_of_adj hW E (.inr (.inl rfl)) hadj _, hb, by rw [hx]; exact h2', by simp⟩
 
@@ -266,7 +266,7 @@ def ComE (P : Params) (σ : EStateX) : Prop :=
 /-- The enqueuer's own link message of `n` (at `[y]`, `y` read from
 `tail`). -/
 def LinkS (P : Params) (n : BitVec 64) (σ : EStateX) : Prop :=
-  ∃ V' a y v' w', σ.snap.mem.get? V' = some ⟨⟨BitVec.setWidth 64 y, 8⟩, v', w'⟩ ∧ BitVec.setWidth 64 v' = n ∧
+  ∃ V' a y v' w', σ.snap.mem.get? V' = some ⟨⟨BitVec.setWidth 64 y, 8⟩, v', w', Option.none⟩ ∧ BitVec.setWidth 64 v' = n ∧
     σ.snap.mem.read? P.tail a = some y
 
 /-- **The enqueuer's phase** with node `n`: `n1` with both tokens, or `n2`
@@ -285,7 +285,7 @@ def E2 (P : Params) (n : BitVec 64) (y3 y4 : Val) (σ : EStateX) : Prop :=
 /-- **After the link** of `n` at `[y3]`. -/
 def Linked (P : Params) (n : BitVec 64) (y3 : Val) (σ : EStateX) : Prop :=
   ComE P σ ∧ ((n = P.n1 ∧ TokFrozen P.tok2 σ.r) ∨ n = P.n2) ∧
-    (∃ L w, σ.snap.mem.get? L = some ⟨⟨BitVec.setWidth 64 y3, 8⟩, BitVec.setWidth 128 n, w⟩) ∧
+    (∃ L w, σ.snap.mem.get? L = some ⟨⟨BitVec.setWidth 64 y3, 8⟩, BitVec.setWidth 128 n, w, Option.none⟩) ∧
     ∃ a, σ.snap.mem.read? P.tail a = some y3
 
 section EnqKeep
@@ -447,7 +447,7 @@ theorem vc_e_link (hL : QLocs P) (σ : EStateX) {y3 y4 : Val} (h : E2 P n y3 y4 
     refine ⟨by decide, hW.impure hq _, tok_not_gives_8 _ _ _, fun htr hwb hadj => ?_⟩
     rw [hW.rel_w hq, planE_give]
     obtain ⟨rF, E⟩ := hanc.erase
-    obtain ⟨ha, h1'⟩ := read_at_append hanc h1 ⟨⟨BitVec.setWidth 64 y3, 8⟩, BitVec.setWidth 128 n, 0⟩
+    obtain ⟨ha, h1'⟩ := read_at_append hanc h1 ⟨⟨BitVec.setWidth 64 y3, 8⟩, BitVec.setWidth 128 n, 0, Option.none⟩
     have hTL : TailLoc P _ _ ⟨BitVec.setWidth 64 y3, 8⟩ := ⟨a, y3, ha, h1', rfl⟩
     intro _
     refine ⟨_, 0, Memory.get?_append_last _ _, fun hl => ⟨?_, hTL, tr, old, htr,
@@ -461,8 +461,8 @@ theorem vc_e_link (hL : QLocs P) (σ : EStateX) {y3 y4 : Val} (h : E2 P n y3 y4 
       · unfold TokFrozen at ht2 ⊢
         rw [gives_link_n2 hL hl]; simpa [Res.only] using ht2
       · obtain ⟨V', a', y', v', w', hg', hv', hr'⟩ := hls
-        obtain ⟨hV', hg''⟩ := get_at_append hanc hg' ⟨⟨BitVec.setWidth 64 y3, 8⟩, BitVec.setWidth 128 P.n2, 0⟩
-        obtain ⟨ha', hr''⟩ := read_at_append hanc hr' ⟨⟨BitVec.setWidth 64 y3, 8⟩, BitVec.setWidth 128 P.n2, 0⟩
+        obtain ⟨hV', hg''⟩ := get_at_append hanc hg' ⟨⟨BitVec.setWidth 64 y3, 8⟩, BitVec.setWidth 128 P.n2, 0, Option.none⟩
+        obtain ⟨ha', hr''⟩ := read_at_append hanc hr' ⟨⟨BitVec.setWidth 64 y3, 8⟩, BitVec.setWidth 128 P.n2, 0, Option.none⟩
         exact ⟨V', _, v', w', hV', hg'', hv', a', y', ha', hr'', rfl⟩
   intro old σ' hs
   have hs' := envGCAdj_step_iff.mp hs
@@ -772,10 +772,10 @@ theorem vc_d_pop (hL : QLocs P) (hpt : P.trk = false) (hY : YOk P Y) (σ : EStat
     obtain ⟨rF, E⟩ := hanc.erase
     refine form_ht hL _ (.inl rfl) (fun _ => ?_) (fun hx => absurd hx hL.head_tail)
       fun _ => .inl hpt
-    have w : Msg := ⟨P.head, BitVec.setWidth 128 (BitVec.setWidth 64 u), 1⟩
-    obtain ⟨hAl, hA'⟩ := read_at_append hanc hA ⟨P.head, BitVec.setWidth 128 (BitVec.setWidth 64 u), 1⟩
-    obtain ⟨hBl, hB'⟩ := read_at_append hanc hB ⟨P.head, BitVec.setWidth 128 (BitVec.setWidth 64 u), 1⟩
-    obtain ⟨hll, hl'⟩ := read_at_append hanc hl ⟨P.head, BitVec.setWidth 128 (BitVec.setWidth 64 u), 1⟩
+    have w : Msg := ⟨P.head, BitVec.setWidth 128 (BitVec.setWidth 64 u), 1, Option.none⟩
+    obtain ⟨hAl, hA'⟩ := read_at_append hanc hA ⟨P.head, BitVec.setWidth 128 (BitVec.setWidth 64 u), 1, Option.none⟩
+    obtain ⟨hBl, hB'⟩ := read_at_append hanc hB ⟨P.head, BitVec.setWidth 128 (BitVec.setWidth 64 u), 1, Option.none⟩
+    obtain ⟨hll, hl'⟩ := read_at_append hanc hl ⟨P.head, BitVec.setWidth 128 (BitVec.setWidth 64 u), 1, Option.none⟩
     have hz : (⟨BitVec.setWidth 64 old, 8⟩ : Loc) = ⟨BitVec.setWidth 64 y3, 8⟩ := by rw [hx]
     refine ⟨tr, old, htr, read?_mono (prefix_append _ _) hrd.val, noMsgIn_of_adj (hW.mono hanc.ghost) E hq hadj _,
       tA, y3, tB, yt, tl, u, hAl, hA', hx.symm, hBl, hB', by rw [hx]; exact hne, fun hlt => ?_, hll,
@@ -789,7 +789,7 @@ theorem vc_d_pop (hL : QLocs P) (hpt : P.trk = false) (hY : YOk P Y) (σ : EStat
   · exact absurd heq ((cmpxOp64_casMatch _ _).none _ hon)
   obtain ⟨-, rfl⟩ := (cmpxOp64_casMatch _ _).some _ _ hon
   have hdq : Deq σ'.snap.mem P tw (BitVec.setWidth 64 u) :=
-    ⟨_, 1, TreiberCommon.WriteSnap.get?_new hws, by simp⟩
+    ⟨_, 1, _, TreiberCommon.WriteSnap.get?_new hws, by simp⟩
   have hV : σ.vs.vwOld < tw := Nat.lt_of_le_of_lt (Nat.le_max_right _ _) (hwb.rel (by decide))
   exact ⟨⟨tw, hdq, hvw (by decide)⟩, fun x0 ⟨V1, hd1, hv1⟩ =>
     ⟨V1, tw, Nat.lt_of_le_of_lt hv1 hV, hd1.mono (rmw_snap_prefix hs'), hdq⟩⟩

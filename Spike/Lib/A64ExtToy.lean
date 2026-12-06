@@ -453,14 +453,14 @@ def toyP : CoreTerm.Prog :=
   [{ name := "main", idx := [], arg := "a", argTy := .unit, retTy := .int, body := .ret (.lit 42) }]
 
 /-- The certificate's configuration: the layout, no thread budget, one
-thread slot, source capacity 1, the empty setup block. -/
-def toyCfg : CertCfg := { Λ := Λ, B := ⟨0, 0, 0⟩, slots := 1, cap := 1 }
+thread slot, source thread bound 1, the empty setup block at the program's label base. -/
+def toyCfg : CertCfg := { Λ := Λ, B := ⟨0, 0, 0⟩, slots := 1, cap := 1, init := SrcSem.mainInit (SrcSem.labelBase toyP) }
 
 /-- The source instance `Scc.Correct` states. -/
 abbrev S : SrcSem := SrcSem.source (toyCfg.src .arm) toyP
 
-/-- The start: `main`'s tail call. -/
-def s0 : TermRun.Cfg := { SrcSem.mainStart with cap := 1 }
+/-- The start: `main`'s tail call, at the program's label base. -/
+def s0 : TermRun.Cfg := { SrcSem.mainStart with lbase := SrcSem.labelBase toyP }
 
 /-- In `main`, at `ret 42`. -/
 def s1 : TermRun.Cfg := { s0 with ths := #[{ term := .ret (.lit 42), env := [("a", .unit, [])] }] }

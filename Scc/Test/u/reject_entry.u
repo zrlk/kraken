@@ -1,0 +1,4 @@
+-- main must return Int or Unit: refused by scc's entry check, reported at
+-- the name of main in this file.
+def main(u : Unit) : Int[3] =
+  ret 3

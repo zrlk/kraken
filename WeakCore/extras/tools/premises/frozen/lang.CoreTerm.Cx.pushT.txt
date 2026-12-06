@@ -1,0 +1,34 @@
+CoreLang.Kind : Type
+CoreLang.Ty : Type
+CoreLang.Ty.shiftT : Nat → CoreLang.Ty → CoreLang.Ty
+CoreTerm.Cx : Type
+CoreTerm.Cx.facts : CoreTerm.Cx → CoreTerm.Facts
+CoreTerm.Cx.inames : CoreTerm.Cx → List String
+CoreTerm.Cx.ke : CoreTerm.Cx → CoreLang.KEnv
+CoreTerm.Cx.lent : CoreTerm.Cx → List String
+CoreTerm.Cx.opq : CoreTerm.Cx → List Nat
+CoreTerm.Cx.pushT : CoreTerm.Cx → CoreLang.Kind → CoreTerm.Cx
+  := fun cx κ =>
+  { inames := cx.inames, facts := cx.facts,
+    vars :=
+      List.map
+        (fun x =>
+          match x with
+          | (x, t, b) => (x, CoreLang.Ty.shiftT 0 t, b))
+        cx.vars,
+    saws := cx.saws,
+    torn :=
+      List.map (fun tn => { x := tn.x, ty := CoreLang.Ty.shiftT 0 tn.ty, w := tn.w, s := tn.s, φ := tn.φ }) cx.torn,
+    unsealed := cx.unsealed, ke := some κ :: cx.ke, opq := 0 :: List.map (fun x => x + 1) cx.opq, lent := cx.lent,
+    ret := CoreLang.Ty.shiftT 0 cx.ret }
+CoreTerm.Cx.ret : CoreTerm.Cx → CoreLang.Ty
+CoreTerm.Cx.saws : CoreTerm.Cx → List (String × CoreLang.Idx × Bool)
+CoreTerm.Cx.torn : CoreTerm.Cx → List CoreTerm.Torn
+CoreTerm.Cx.unsealed : CoreTerm.Cx → List CoreLang.Idx
+CoreTerm.Cx.vars : CoreTerm.Cx → List (String × CoreLang.Ty × Bool)
+CoreTerm.Torn : Type
+CoreTerm.Torn.s : CoreTerm.Torn → CoreLang.Idx
+CoreTerm.Torn.ty : CoreTerm.Torn → CoreLang.Ty
+CoreTerm.Torn.w : CoreTerm.Torn → String
+CoreTerm.Torn.x : CoreTerm.Torn → String
+CoreTerm.Torn.φ : CoreTerm.Torn → CoreTerm.Phase

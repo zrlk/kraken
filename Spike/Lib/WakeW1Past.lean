@@ -16,6 +16,8 @@ source worker has none (`Parts.past_noProm`).
 -/
 import Spike.Lib.WakeW1Rt
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeW1
 
 open CoreLang CoreTerm
@@ -32,8 +34,8 @@ variable {w : Q.ι} {t : Cfg} {s : TermRun.Cfg} {t0 t1 : Thread isaLSE2} {s0 s1 
 
 /-- **Past its source store point the worker has no promise inside a placed
 label.** -/
-theorem past_noLabProm (hC : WCompat Q D μ Λ arch) (hx : WCompatX Q D)
-    (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hpast : s1.term = wkUnpark ∨ s1.term = .ret .unit)
+theorem past_noLabProm (hC : WCompat lbs Q D μ Λ arch) (hx : WCompatX Q D)
+    (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hpast : s1.term = wkUnpark ∨ s1.term = .ret .unit)
     {k : Nat} (hk : k ∈ t1.prom) {m : Msg} (hm : t.1.mem.get? k = some m) :
     ¬ InLabel (Q.SR w).lbl (Q.SR w).lsize m.loc := by
   intro hin
@@ -46,16 +48,16 @@ theorem past_noLabProm (hC : WCompat Q D μ Λ arch) (hx : WCompatX Q D)
 
 /-- **Past its target store point** (`passT`) **the worker has no promise
 inside a placed label.** -/
-theorem pastT_noLabProm (hC : WCompat Q D μ Λ arch) (hx : WCompatX Q D)
-    (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hpass : (Q.C w).passT t1.st)
+theorem pastT_noLabProm (hC : WCompat lbs Q D μ Λ arch) (hx : WCompatX Q D)
+    (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hpass : (Q.C w).passT t1.st)
     {k : Nat} (hk : k ∈ t1.prom) {m : Msg} (hm : t.1.mem.get? k = some m) :
     ¬ InLabel (Q.SR w).lbl (Q.SR w).lsize m.loc :=
   h.past_noLabProm hC hx ((hC.pass w t1.st (Ctl.of s1) h.pt1.1).mp hpass) hk hm
 
 /-- **Past its target store point the worker has no promise to the flag
 word `cT`.** -/
-theorem pastT_noProm_cT (hC : WCompat Q D μ Λ arch) (hx : WCompatX Q D) (hwf : Λ.WF)
-    (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hpass : (Q.C w).passT t1.st)
+theorem pastT_noProm_cT (hC : WCompat lbs Q D μ Λ arch) (hx : WCompatX Q D) (hwf : Λ.WF)
+    (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hpass : (Q.C w).passT t1.st)
     {k : Nat} (hk : k ∈ t1.prom) {m : Msg} (hm : t.1.mem.get? k = some m) : m.loc ≠ (Q.C w).cT := by
   intro hl
   obtain ⟨a, ha, hwa, ho⟩ := hC.cT w
@@ -67,7 +69,7 @@ end Parts
 
 /-- **From `Post`: past its target store point the worker has no promise to
 `cT`.** -/
-theorem post_pastT_noProm_cT (hC : WCompat Q D μ Λ arch) (hx : WCompatX Q D) (hwf : Λ.WF)
+theorem post_pastT_noProm_cT (hC : WCompat lbs Q D μ Λ arch) (hx : WCompatX Q D) (hwf : Λ.WF)
     {t : Cfg} {s : TermRun.Cfg} (hP : Q.Post Λ t s) :
     ∃ w, ∀ t1, t.1.threads[1]? = some t1 → (Q.C w).passT t1.st →
       ∀ k ∈ t1.prom, ∀ m : Msg, t.1.mem.get? k = some m → m.loc ≠ (Q.C w).cT := by

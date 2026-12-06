@@ -20,6 +20,8 @@ import Spike.Lib.A64HelloH2Inv
 import Spike.Lib.HelloMainHRI
 import Spike.Lib.HelloHPre
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloSegEnd
 
 open CoreLang CoreTerm
@@ -64,14 +66,14 @@ theorem hpc_ofR (hprog : L.prog = SccCode.helloProg)
     (hN : NodesA L.Λ helloSrc μ Dd.rd Dd.G Dd.own Dd.ar (IH Dd) ab Cl) (hT : TakeSiteS helloSrc μ (IH Dd))
     (hCl : ∀ s, Cl s → pcOf s = clonePcH L)
     (h0 : H0StmtH W0 K Dd.L0 ms0 L Start Dd.inv0) (h1 : H1StmtHF W1 K Dd.ar Dd.L0 ms1 L Rd Dd.inv1 fr)
-    (hinv2 : Dd.inv2 = inv2H W2 K ms2 L a L.endPc Dd.L0 ls0)
+    (hinv2 : Dd.inv2 = inv2H lbs W2 K ms2 L a L.endPc Dd.L0 ls0)
     /- the level's clone states carry `CloneSegH` (the fence's conjunct at the clone's pc) -/
     (hseg : ∀ l b n l' b' n' s c fs, Dd.inv2 l b n l' b' n' s c fs → pcOf s = clonePcH L →
       CloneSegH L L.endPc s c) :
     ∀ d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ l,
-      SpawnPrem (helloQ arch R1 ι SR cT cS pT Pa G passT M D r0 r1) L.Λ asm E 0 d s th stack tls r →
+      SpawnPrem (helloQ lbs arch R1 ι SR cT cS pT Pa G passT M D r0 r1) L.Λ asm E 0 d s th stack tls r →
       (helloS arch).Run s [] s' →
-      PreRH arch R1 SR cT cS pT Pa G passT M D r0 r1 L.Λ w d th stack s s' s0 s1 lbl lsize ts j own₀ l →
+      PreRH lbs arch R1 SR cT cS pT Pa G passT M D r0 r1 L.Λ w d th stack s s' s0 s1 lbl lsize ts j own₀ l →
       Spike.Lib.HelloHPre.FrH Dd lbl lsize th s →
       ∃ c Rm F₂ cA x29 ra tp, MainSegH L.exe (endOf L.exe SccCode.helloProg L.pfx) th c Rm F₂ cA x29 ra tp ∧
         lbl l = some cA.toNat ∧ tp = L.pinA + 0#64 + 8#64 ∧

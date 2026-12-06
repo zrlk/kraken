@@ -41,6 +41,8 @@ import Spike.Lib.X64WakeChildAt
 import Spike.Lib.Rt.X64RtChildPrem
 import Spike.Lib.Rt.X64RtPreChild
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloAssemblyI
 
 open CoreLang CoreTerm
@@ -77,25 +79,25 @@ theorem r1c_facts (L : Spike.Lib.X64.Rt.RuntimeLayout) {r1c : Range} (hsub : r1c
 section Inst
 
 variable {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.X64.Out} {Λ0 : Scc.Sem.Layout}
-  (hp : PlaceWX pcfg Λ0 o) (i : CoreTerm.Expr → String → Nat → Option Nat) (G0 : ιH hp i → Loc → Val → Prop)
+  (hp : PlaceWX pcfg Λ0 o) (i : CoreTerm.Expr → String → Nat → Option Nat) (G0 : ιH lbs hp i → Loc → Val → Prop)
 
 /-- **The child's entry at the instance, any worker fragments** (`hello_obligations_I`'s `hWi` at
 `DH hp i G0 P Z X hseg`; see the module doc): the entry fragment `P` holding at the child's data whose word 3 is
 the record's pointer word (`hP`). -/
 theorem hWiH_IG {arch : WeakMem.Arch} {asm : Asm} {E : Entry} {R1 : Cfg → TermRun.Cfg → Prop}
     {passT : State → Prop} {Dd : ODataH} {r1c : Range} {Fr : X64HelloSpawnR.FrP}
-    {P Z X : ιH hp i → Spike.Lib.FragS isa}
+    {P Z X : ιH lbs hp i → Spike.Lib.FragS isa}
     {hseg : ∀ w, Spike.Lib.HelloSegTCSX.SegTCSX
       (fun s c fs => Spike.Lib.X64.Flow.Worker.NNH (LH hp i).exe (endH hp i) s ∧ Z w s c fs) (X w)
-      Spike.Lib.X64HelloSrc.helloSrc (SRH hp i w).lbl
-      (fun _ => Spike.Lib.X64HelloOwnLift.msWHX (LH hp i) (GH hp i G0) (SRH hp i) w) (P w) (fun _ _ _ => False)}
+      Spike.Lib.X64HelloSrc.helloSrc (SRH lbs hp i w).lbl
+      (fun _ => Spike.Lib.X64HelloOwnLift.msWHX (LH hp i) (GH lbs hp i G0) (SRH lbs hp i) w) (P w) (fun _ _ _ => False)}
     (hpa : cellsOf asm = some o.prog) (hhp : cellsOf asm = some helloCells)
     /- the handed stack: its top in the address space, at least the stub's 272 bytes -/
     (htop : r1c.lo + r1c.size < 2 ^ 64) (hsz : 272 ≤ r1c.size)
     /- the entry fragment at the child's data (word 3 the record's pointer word) -/
     (hP : ∀ w s c (d : ChildD), d.w3 = w.1.cwW → d.ok →
-      ChildPrem (LH hp i).exe (endH hp i) (LH hp i).pfx (SRH hp i w).lbl
-        (fun _ => X64HelloOwnLift.msWHX (LH hp i) (GH hp i G0) (SRH hp i) w) d.F d.w d.tp d.sp0 d.w0 d.w1 d.w2
+      ChildPrem (LH hp i).exe (endH hp i) (LH hp i).pfx (SRH lbs hp i w).lbl
+        (fun _ => X64HelloOwnLift.msWHX (LH hp i) (GH lbs hp i G0) (SRH lbs hp i) w) d.F d.w d.tp d.sp0 d.w0 d.w1 d.w2
         d.w3 d.w4 d.n d.m →
       At (LH hp i).exe (endH hp i) d.R d.F
         (childN (_root_.Executable.labels (LH hp i).exe).label (kidH d.T d.w0 d.w1 d.w2 d.w3 d.w4)
@@ -103,34 +105,34 @@ theorem hWiH_IG {arch : WeakMem.Arch} {asm : Asm} {E : Entry} {R1 : Cfg → Term
       P w s c [])
     /- main's runtime facts at the clone, given the frame fact `Fr` -/
     (hX : ∀ d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ l,
-      SpawnPrem (QH hp i G0 P Z X hseg arch R1 E hpa passT Dd r1c)
+      SpawnPrem (QH lbs hp i G0 P Z X hseg arch R1 E hpa passT Dd r1c)
         (LH hp i).Λ asm E 0 d s th stack tls r →
       (Spike.Lib.X64HelloSrc.helloS arch).Run s [] s' →
-      X64HelloSpawnR.PreRH arch R1 (SRH hp i) (fun w => w.1.cT) (fun w => w.1.cS) (fun w => w.1.pT)
-        (PaH hp i E asm) (GH hp i G0) passT (MH hp i G0 E hpa) (DH hp i G0 P Z X hseg)
+      X64HelloSpawnR.PreRH lbs arch R1 (SRH lbs hp i) (fun w => w.1.cT) (fun w => w.1.cS) (fun w => w.1.pT)
+        (PaH lbs hp i E asm) (GH lbs hp i G0) passT (MH lbs hp i G0 E hpa) (DH lbs hp i G0 P Z X hseg)
         (fun _ => Dd.r0) (fun _ => r1c) (LH hp i).Λ w d th stack s s' s0 s1 lbl lsize ts j own₀ l →
       Fr lbl lsize th s →
       th.st.exe = (LH hp i).exe ∧ th.st.endPc = endH hp i ∧ th.st.decls = {})
     /- the child segment's premises (`ChildPrem`'s fields) at the clone's data, given the frame fact and the
     packet -/
     (hCP : ∀ d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ l,
-      SpawnPrem (QH hp i G0 P Z X hseg arch R1 E hpa passT Dd r1c)
+      SpawnPrem (QH lbs hp i G0 P Z X hseg arch R1 E hpa passT Dd r1c)
         (LH hp i).Λ asm E 0 d s th stack tls r →
       (Spike.Lib.X64HelloSrc.helloS arch).Run s [] s' →
-      X64HelloSpawnR.PreRH arch R1 (SRH hp i) (fun w => w.1.cT) (fun w => w.1.cS) (fun w => w.1.pT)
-        (PaH hp i E asm) (GH hp i G0) passT (MH hp i G0 E hpa) (DH hp i G0 P Z X hseg)
+      X64HelloSpawnR.PreRH lbs arch R1 (SRH lbs hp i) (fun w => w.1.cT) (fun w => w.1.cS) (fun w => w.1.pT)
+        (PaH lbs hp i E asm) (GH lbs hp i G0) passT (MH lbs hp i G0 E hpa) (DH lbs hp i G0 P Z X hseg)
         (fun _ => Dd.r0) (fun _ => r1c) (LH hp i).Λ w d th stack s s' s0 s1 lbl lsize ts j own₀ l →
       Fr lbl lsize th s →
       ∀ (T : Ty) (w0 w1 w2 w4 : TermRun.Word), s1.env = [("a", T, [w0, w1, w2, w.1.cwW, w4])] →
-        w4.val = mainTidW → w0.val = .loc ⟨lBH, 0⟩ 0 → w1.val = .num 2 → w2.val = .num 13 →
-        ChildPrem (LH hp i).exe (endH hp i) (LH hp i).pfx (SRH hp i w).lbl
-          (fun _ => X64HelloOwnLift.msWHX (LH hp i) (GH hp i G0) (SRH hp i) w)
+        w4.val = mainTidW lbs → w0.val = .loc ⟨lBH lbs, 0⟩ 0 → w1.val = .num 2 → w2.val = .num 13 →
+        ChildPrem (LH hp i).exe (endH hp i) (LH hp i).pfx (SRH lbs hp i w).lbl
+          (fun _ => X64HelloOwnLift.msWHX (LH hp i) (GH lbs hp i G0) (SRH lbs hp i) w)
           (DFrame (childR stack (-272)) (childAfter abi d.2 0 th stack tls).st.st.1)
           ⟨th.st.st.1.regs.get64 .r12, th.st.st.1.regs.get64 .rbx, th.st.st.1.regs.get64 .r13,
             th.st.st.1.regs.get64 .r14, th.st.st.1.regs.get64 .r15, th.st.st.1.regs.get64 .r9⟩
           (BitVec.ofNat 64 tls) (BitVec.ofNat 64 stack) w0 w1 w2 w.1.cwW w4 13 2) :
-    HWiH arch R1 (SRH hp i) (fun w => w.1.cT) (fun w => w.1.cS) (fun w => w.1.pT) (PaH hp i E asm)
-      (GH hp i G0) passT (MH hp i G0 E hpa) (DH hp i G0 P Z X hseg)
+    HWiH lbs arch R1 (SRH lbs hp i) (fun w => w.1.cT) (fun w => w.1.cS) (fun w => w.1.pT) (PaH lbs hp i E asm)
+      (GH lbs hp i G0) passT (MH lbs hp i G0 E hpa) (DH lbs hp i G0 P Z X hseg)
       (fun _ => Dd.r0) (fun _ => r1c) (LH hp i).Λ asm E Fr := by
   haveI := (LH hp i).valid
   have ho : o.prog = helloCells := Option.some.inj (hpa.symm.trans hhp)

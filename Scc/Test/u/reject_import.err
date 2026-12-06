@@ -1,0 +1,6 @@
+Scc/Test/u/reject_import.u:2:1: cannot find import Missing (searched: Scc/Test/u)
+2 | import Missing
+  | ^~~~~~~~~~~~~~
+Scc/Test/u/reject_import.u:5:3: in main: no code block inc
+5 |   tail inc(41)
+  |   ^~~~~~~~~~~~

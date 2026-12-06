@@ -530,16 +530,16 @@ end ExtMachine
 the statement is published with, the target's thread slots `slots` (the
 canonical target of each ISA is a function of it: the kernel model lets the
 process have that many threads, `Scc/DESIGN.md` §3.1), the source's thread
-capacity (`SrcSem.SrcParams.cap`: at least the target's thread slots, above
-`B.threads`), and the source's start configurations (by default the empty
-setup block, `SrcSem.mainInit`, as the heap-bytes fallback has an empty
-image). -/
+bound on spawns (`SrcSem.SrcParams.cap`, scc's own: at least the target's thread slots,
+above `B.threads`), and the source's start configurations `init`. There is no default: a
+configuration has no program in scope, so each configuration states its start (for a
+program `p` with an empty setup block, `SrcSem.mainInit (SrcSem.labelBase p)`). -/
 structure CertCfg where
   Λ : Layout
   B : Budget
   slots : Nat
   cap : Nat
-  init : TermRun.Cfg → Prop := SrcSem.mainInit cap
+  init : TermRun.Cfg → Prop
 
 /-- The source parameters of a certificate's configuration under the memory
 model `arch`: all knobs on, no extern step. -/

@@ -1,0 +1,6 @@
+CoreLang.Idx : Type
+CoreLang.Mode : Type
+  | CoreLang.Mode.own : CoreLang.Mode
+  | CoreLang.Mode.pub : CoreLang.Mode
+  | CoreLang.Mode.rgn : CoreLang.Idx → CoreLang.Mode
+  | CoreLang.Mode.dev : CoreLang.Mode

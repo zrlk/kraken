@@ -56,11 +56,76 @@ theorem viewInv_prom {c : Cfg} {i : Nat} {a : Address} {v : Val} {w : Ts}
       exact ⟨this.1.mono hle, fun fr hf => (this.2.1 fr hf).mono hle, this.2.2.mono hle⟩
     · exact (hv.2 j th0 hj).mono hle
 
+/-- (Dev) Havoc words are constants (view and read timestamp `0`). -/
+theorem havocW_V {n : Nat} {u : Ty} {ws : List Word} (h : HavocW u ws) : WsV n ws := by
+  induction u generalizing ws with
+  | fix _ _ =>
+      obtain ⟨m, -, rfl⟩ := h
+      intro w hw
+      rw [List.mem_singleton.1 hw]
+      exact ⟨Nat.le_refl _, Nat.zero_le _⟩
+  | prod a b iha ihb =>
+      obtain ⟨w1, w2, rfl, h1, h2⟩ := h
+      intro w hw
+      rcases List.mem_append.1 hw with hw | hw
+      · exact iha h1 w hw
+      · exact ihb h2 w hw
+  | _ => exact h.elim
+
+/-- (Dev) Thread `i` replaced by `th2` (whose words and views are bounded) over a `MsgV` memory that grew. -/
+theorem viewInv_upd {c : Cfg} {i : Nat} {th2 : TTh} {mem' : Memory} (hv : ViewInv c) (hm : MsgV mem')
+    (hle : c.mem.size ≤ mem'.size) (h2 : ThV mem'.size th2) :
+    ViewInv { c with mem := mem', ths := c.ths.set! i th2 } := by
+  refine ⟨hm, fun j t hj => ?_⟩
+  rcases getElem?_set!_cases hj with rfl | hj
+  · exact h2
+  · exact (hv.2 j t hj).mono hle
+
+theorem envV_bind {n : Nat} {env : Env} {x : String} {u : Ty} {ws : List Word} (he : EnvV n env)
+    (hw : WsV n ws) : EnvV n ((x, u, ws) :: env) := fun e h => by
+  rcases List.mem_cons.1 h with rfl | h
+  · exact hw
+  · exact he e h
+
+/-- (Dev) A havoc move keeps `ViewInv`: its bound words are constants, and its store (`casEq`, `fetch`) is a
+`stepStore` of `mth` over the thread's own words (`stepStore_V`). -/
+theorem viewInv_havoc {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} {i : Nat}
+    (hv : ViewInv c) (h : HavocStep k arch c i c') : ViewInv c' := by
+  have hst : ∀ {th : TTh} {pw nw : Word} {mem' : Memory} {th' : Promises.Thread} {b ex rel},
+      c.ths[i]? = some th → WV c.mem.size pw → WV c.mem.size nw →
+      (mem', th') ∈ Promises.stepStore k arch c.mem (mth (stOf c.mem c.pairs th) pw nw nw) b ex [0] rel →
+      MsgV mem' ∧ c.mem.size ≤ mem'.size ∧ VSB mem'.size th'.vs := fun hth hp hn hs =>
+    let r := stepStore_V hv.1 (hv.2 _ _ hth).2.2 (mth_regs hp hn hn) hs
+    ⟨r.1, r.2.1, r.2.2.1⟩
+  have hw : ∀ {th : TTh} {a : At} {t : Ty} {w : Word}, c.ths[i]? = some th →
+      evalAt th.env a = some (t, [w]) → WV c.mem.size w := fun hth hea =>
+    evalAt_V (hv.2 _ _ hth).1 hea _ (List.mem_singleton_self _)
+  cases h with
+  | load hth _ _ _ _ _ hW =>
+      have T := hv.2 _ _ hth
+      exact viewInv_upd hv hv.1 (Nat.le_refl _) ⟨envV_bind T.1 (havocW_V hW), T.2.1, T.2.2⟩
+  | casNe hth =>
+      have T := hv.2 _ _ hth
+      exact viewInv_upd hv hv.1 (Nat.le_refl _) ⟨T.1, T.2.1, T.2.2⟩
+  | casEq hth _ h1 _ h3 _ _ _ _ _ hs =>
+      have T := hv.2 _ _ hth
+      obtain ⟨hm, hle, hvs⟩ := hst hth (hw hth h1) (hw hth h3) hs
+      exact viewInv_upd hv hm hle
+        ⟨envV_bind (T.1.mono hle) (fun w hw => by cases hw), fun fr hf => (T.2.1 fr hf).mono hle, hvs⟩
+  | fetch hth _ h1 h2 _ _ _ _ hs =>
+      have T := hv.2 _ _ hth
+      obtain ⟨hm, hle, hvs⟩ := hst hth (hw hth h1) (hw hth h2) hs
+      exact viewInv_upd hv hm hle
+        ⟨envV_bind (T.1.mono hle) (fun w hw => by
+          rw [List.mem_singleton.1 hw]; exact ⟨Nat.le_refl _, Nat.zero_le _⟩),
+         fun fr hf => (T.2.1 fr hf).mono hle, hvs⟩
+
 theorem viewInv_step {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg}
     (hv : ViewInv c) (h : Step p k arch c c') : ViewInv c' := by
   cases h with
   | thread i hc _ => exact viewInv_thread hv hc
   | prom i a v w _ hw _ => exact viewInv_prom hv hw
+  | havoc i _ hs _ => exact viewInv_havoc hv hs
 
 /-- (spawn, run-closed) **`ViewInv` at every configuration reachable from `cs`** by machine steps and
 `Sp` steps. -/
@@ -131,6 +196,7 @@ theorem viewInv_solo {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : Nat} {c 
   | thread hs _ ih => exact ih (viewInv_thread hv hs)
   | prom a v w hw _ ih => exact ih (viewInv_prom hv hw)
   | ext hs _ ih => exact ih (viewInv_extS hv hs)
+  | havoc hs _ ih => exact ih (viewInv_havoc hv hs)
 
 /-- `EnvVR` (unfolded) of thread `i` along a solo run from a `ViewInv` configuration. -/
 theorem envVR_solo {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : Nat} {c c' : Cfg}

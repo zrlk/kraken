@@ -1,0 +1,7 @@
+CoreLang.Idx : Type
+CoreLang.Info.width : CoreLang.Info → Option CoreLang.Idx
+CoreLang.Ty : Type
+CoreLang.Ty.top : CoreLang.Ctx
+CoreLang.Ty.width : CoreLang.Ty → Option CoreLang.Idx
+  := fun τ => (CoreLang.info CoreLang.Ty.top τ).width
+CoreLang.info : CoreLang.Ctx → CoreLang.Ty → CoreLang.Info

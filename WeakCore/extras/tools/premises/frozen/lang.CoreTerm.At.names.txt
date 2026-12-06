@@ -1,0 +1,6 @@
+CoreTerm.At : Type
+CoreTerm.At.names : CoreTerm.At → List String
+  := fun x =>
+  match x with
+  | CoreTerm.At.var x => [x]
+  | x => []

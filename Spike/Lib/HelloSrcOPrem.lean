@@ -37,6 +37,8 @@ load is `wlBody`'s of `c`, and there is no store or exchange.
 import Spike.Lib.WakeSrcOPrem
 import Spike.Lib.HelloVFlag
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloSrcOPrem
 
 open CoreLang CoreTerm A9NoSpawn TermRun Scc.Sem
@@ -53,7 +55,7 @@ theorem hello_noExitEv : ProgNoS ExitEvOp helloSrc := by
   rcases hd with rfl | rfl | rfl | rfl | rfl | rfl <;> simp [NoS, ExitEvOp]
 
 /-- **hello's start has no exit extern and no exit.** -/
-theorem hello_start_noS {c : Cfg} (h : progInitT helloSrc 2 c) :
+theorem hello_start_noS {c : Cfg} (h : progInitT helloSrc c) :
     CfgNoS ExitEvOp c ∧ ∀ x, Event.exit x ∉ c.trace := by
   rw [hello_start] at h
   subst h
@@ -121,7 +123,7 @@ section Stages
 variable {th : TTh} {k : Nat} {wo0 wo1 : Word}
 
 /-- No stage is at a load or a store. -/
-theorem hat_not_ld (h : HAt th k wo0 wo1) {x : String} {a : At} {e : Expr}
+theorem hat_not_ld (h : HAt lbs th k wo0 wo1) {x : String} {a : At} {e : Expr}
     (hop : th.term = .let_ x (.load true a) e ∨ ∃ b, th.term = .let_ x (.store true a b none) e) : False := by
   obtain ⟨hk, hterm, -⟩ := h
   rw [hterm] at hop
@@ -134,8 +136,8 @@ theorem hat_not_ld (h : HAt th k wo0 wo1) {x : String} {a : At} {e : Expr}
   | _ + 23, hk => omega
 
 /-- Only stage 22 is at a `spawn`. -/
-theorem hat_spawn_k (h : HAt th k wo0 wo1) {x f : String} {a : At} {T : Ty} {ts : List Ty} {e : Expr}
-    (ht : th.term = .let_ x (.spawn f a T ts) e) : k = 22 := by
+theorem hat_spawn_k (h : HAt lbs th k wo0 wo1) {x f : String} {a : At} {T : Ty} {ts : List Ty} {e : Expr}
+    (ht : th.term = .let_ x (.tcall .spawn f [] a T ts) e) : k = 22 := by
   obtain ⟨hk, hterm, -⟩ := h
   rw [hterm] at ht
   match k, hk with
@@ -149,9 +151,9 @@ theorem hat_spawn_k (h : HAt th k wo0 wo1) {x f : String} {a : At} {T : Ty} {ts 
 
 /-- **The stages' exchange sites**: rodata's lane exchanges, stage 5 at the
 buffer's word 0 and stage 7 at its word 1. -/
-theorem hat_xchgSite (h : HAt th k wo0 wo1) {hd : Option (Nat × Word)} {x : String} {sa : WeakMem.Address} {u : Ty}
+theorem hat_xchgSite (h : HAt lbs th k wo0 wo1) {hd : Option (Nat × Word)} {x : String} {sa : WeakMem.Address} {u : Ty}
     {v : At} {e : Expr} (hx : XchgSite ⟨th.term, th.env, hd⟩ x sa u v e) :
-    k = 5 ∧ sa = ⟨lbB, 0⟩ ∨ k = 7 ∧ sa = ⟨lbB, 1⟩ := by
+    k = 5 ∧ sa = ⟨lbB lbs, 0⟩ ∨ k = 7 ∧ sa = ⟨lbB lbs, 1⟩ := by
   obtain ⟨hk, hterm, henv, -⟩ := h
   rcases hx.2 with ⟨a, -, -, -, he, -⟩ | ⟨b, i, t, pw, ti, iws, μ, sb, n, he, hb, hpw, -, hi, hn, rfl⟩
   · simp only at he
@@ -232,17 +234,18 @@ theorem bthH_tstep {g : G} {mem mem' : WeakMem.Memory} {pairs pairs' : List Ts} 
     simp at h
   · simp [tstep, ht, WakeMLive.wlRet, hst] at h
 
+variable (lbs) in
 /-- **The source invariant of hello**: before the spawn, one thread with
 `VBufR` and `VFlagH`; after it, two threads, main with `BTh`. -/
 def HInv (s : Cfg) : Prop :=
-  (s.ths.size = 1 ∧ VBufR s ∧ VFlagH s) ∨ (s.ths.size = 2 ∧ ∃ th0, s.ths[0]? = some th0 ∧ BTh s.mem th0)
+  (s.ths.size = 1 ∧ VBufR lbs s ∧ VFlagH lbs s) ∨ (s.ths.size = 2 ∧ ∃ th0, s.ths[0]? = some th0 ∧ BTh s.mem th0)
 
 /-- **hello's start has `HInv`.** -/
-theorem hinv_init {arch : WeakMem.Arch} {s : Cfg} (h : (helloS arch).init s) : HInv s := by
+theorem hinv_init {arch : WeakMem.Arch} {s : Cfg} (h : (helloS arch).init s) : HInv Spike.Lib.HelloSrc.helloLbs s := by
   have hb := vbufR_init h
   have hf := vflagH_init h
-  have h' : s = setupStartT 2 := by
-    change progInitT helloSrc 2 s at h
+  have h' : s = setupStartT Spike.Lib.HelloSrc.helloLbs := by
+    change progInitT helloSrc s at h
     rw [hello_start] at h
     exact h
   subst h'
@@ -250,7 +253,7 @@ theorem hinv_init {arch : WeakMem.Arch} {s : Cfg} (h : (helloS arch).init s) : H
 
 /-- **One source step keeps `HInv`.** -/
 theorem hinv_step {arch : WeakMem.Arch} {i : Nat} {s s' : Cfg} {es : List Ev} (h : (helloS arch).step i s es s')
-    (hw : HInv s) : HInv s' := by
+    (hw : HInv lbs s) : HInv lbs s' := by
   rcases hw with ⟨h1, hb, hf⟩ | ⟨h2, th0, h0, hB⟩
   · have hb' := vbufR_step h hb
     have hf' := vflagH_step h hf
@@ -259,7 +262,7 @@ theorem hinv_step {arch : WeakMem.Arch} {i : Nat} {s s' : Cfg} {es : List Ev} (h
     · exact Or.inl ⟨(stepBy_size hs).trans h1, hb', hf'⟩
     · have hsz := (spawnBy_size hs).1
       obtain ⟨x, f, a, T, ts, e, th, rt, ws, hth, hterm, -, -, -, rfl⟩ := hs
-      obtain ⟨th0, k, wo0, wo1, h0, -, -, hat, hfl⟩ := hf h1
+      obtain ⟨th0, k, wo0, wo1, h0, -, hat, hfl⟩ := hf h1
       obtain rfl : i = 0 := by have := (Array.getElem?_eq_some_iff.mp hth).1; omega
       rw [h0] at hth; cases hth
       obtain rfl := hat_spawn_k hat hterm
@@ -268,12 +271,12 @@ theorem hinv_step {arch : WeakMem.Arch} {i : Nat} {s s' : Cfg} {es : List Ev} (h
       obtain ⟨rfl, -, rfl⟩ := hterm
       obtain ⟨i0, j, -, ⟨m, hm, hml⟩, -⟩ := hfl (by decide)
       refine Or.inr ⟨by rw [hsz, h1], _, TermSpawnMid.spawnT_get_par (TermSpawn.lt_of_get h0),
-        Or.inl rfl, by simp only [TermSpawnStep.spawnPar, withS]; rw [hat.2.2.2.2.1]; rfl, lbX, .ptr .pub .int, ?_, i0, m, hm, hml⟩
+        Or.inl rfl, by simp only [TermSpawnStep.spawnPar, withS]; rw [hat.2.2.2.2.1]; rfl, lbX lbs, .ptr .pub .int, ?_, i0, m, hm, hml⟩
       simp only [TermSpawnStep.spawnPar]
       rw [lookupE_cons (by decide), hat.2.2.1]
       simp [hc, envP0, envC, lookupE]
     · obtain ⟨x, n, a, e, th, rt, ws, rs, hth, hterm, -⟩ := hs
-      obtain ⟨th0, k, wo0, wo1, h0, -, -, hat, -⟩ := hb h1
+      obtain ⟨th0, k, wo0, wo1, h0, -, hat, -⟩ := hb h1
       obtain rfl : i = 0 := by have := (Array.getElem?_eq_some_iff.mp hth).1; omega
       rw [h0] at hth; cases hth
       exact (hat_not_ext hat hterm).elim
@@ -330,8 +333,8 @@ theorem hinv_step {arch : WeakMem.Arch} {i : Nat} {s s' : Cfg} {es : List Ev} (h
         exact ⟨_, h3, hB1.mono (Promises.Sim.MemExt.refl _) rfl rfl rfl⟩
 
 /-- **`HInv` along source runs.** -/
-theorem hinv_run {arch : WeakMem.Arch} {s s' : Cfg} {tr : List Ev} (h : (helloS arch).Run s tr s') (hw : HInv s) :
-    HInv s' := by
+theorem hinv_run {arch : WeakMem.Arch} {s s' : Cfg} {tr : List Ev} (h : (helloS arch).Run s tr s') (hw : HInv lbs s) :
+    HInv lbs s' := by
   induction h with
   | refl => exact hw
   | step hs _ ih =>
@@ -345,7 +348,7 @@ theorem hello_srcSafeS (arch : WeakMem.Arch) (I : A64ConsumerS.InvS) :
     intro tr s th hr h0 _ _ _ _ _ x a e ty w sa hop hev hw
     obtain ⟨s0, hs0, hrun⟩ := hr
     rcases hinv_run hrun (hinv_init hs0) with ⟨h1, hb, -⟩ | ⟨-, th0, h0', hB⟩
-    · obtain ⟨th', k, wo0, wo1, h0', -, -, hat, -⟩ := hb h1
+    · obtain ⟨th', k, wo0, wo1, h0', -, hat, -⟩ := hb h1
       rw [h0] at h0'; cases h0'
       exact (hat_not_ld hat hop).elim
     · rw [h0] at h0'; cases h0'
@@ -362,7 +365,7 @@ theorem hello_srcSafeS (arch : WeakMem.Arch) (I : A64ConsumerS.InvS) :
     intro tr s th hr h0 _ _ _ hd _ x sa u v e hx
     obtain ⟨s0, hs0, hrun⟩ := hr
     rcases hinv_run hrun (hinv_init hs0) with ⟨h1, hb, -⟩ | ⟨-, th0, h0', hB⟩
-    · obtain ⟨th', k, wo0, wo1, h0', -, -, hat, hl⟩ := hb h1
+    · obtain ⟨th', k, wo0, wo1, h0', -, hat, hl⟩ := hb h1
       rw [h0] at h0'; cases h0'
       rcases hat_xchgSite hat hx with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
       · obtain ⟨n, m, hm, hml, -⟩ := hl.1 (by decide) (by decide)
@@ -373,7 +376,7 @@ theorem hello_srcSafeS (arch : WeakMem.Arch) (I : A64ConsumerS.InvS) :
       exact (WakeM0.mterm_not_xchgSite (c := ⟨th.term, th.env, hd⟩) hB.1 hx).elim
   box := fun _ _ hr => Spike.Lib.BoxCount.reach_boxLe (P := srcPo 2 arch helloSrc)
     (.inr (show SrcOutProto.UsesWc _ _ from rfl)) (fun c hc => by
-      rw [show (srcPo 2 arch helloSrc).init = progInitT helloSrc 2 from rfl, hello_start] at hc
+      rw [show (srcPo 2 arch helloSrc).init = progInitT helloSrc from rfl, hello_start] at hc
       subst hc; decide) hr
 
 /-- info: 'Spike.Lib.HelloSrcOPrem.hello_srcSafeS' depends on axioms: [propext, Classical.choice, Quot.sound] -/

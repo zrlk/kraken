@@ -44,6 +44,8 @@ import Spike.Lib.X64WakeMainSrcR
 import Spike.Lib.X64WakeInstMsM
 import Spike.Lib.X64WakeLabMapped
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64WakeMainHRI
 
 open CoreLang CoreTerm
@@ -82,14 +84,14 @@ theorem hMainR_I {asm : Asm} {E : Entry} {arch : WeakMem.Arch} {R1 : Cfg → Ter
     (hpv : ∀ d s, R1 d s → ∃ (Ent : Entry) (P : State → Prop), Ent.clear (Ly).Λ = true ∧
       Spike.Lib.DmemPriv.PrivInv abi P (Ly).Λ Ent d)
     (hpost : ∀ d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q,
-      SpawnPrem (QG hp i arch R1 μ M r0 r1) (Ly).Λ asm E 0 d s th stack tls r →
+      SpawnPrem (QG lbs hp i arch R1 μ M r0 r1) (Ly).Λ asm E 0 d s th stack tls r →
       (wakeS arch).Run s [] s' →
-      PreR hp i arch R1 μ M r0 r1 d th stack s s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q →
+      PreR lbs hp i arch R1 μ M r0 r1 d th stack s s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q →
       ∃ J t, Spike.Lib.X64.Flow.WakeWc.ClonePost (Ly) (X64WakeAssemblyR.endR hp i) J t th.st (Ctl.of s0))
     (hfp : ∀ d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q,
-      SpawnPrem (QG hp i arch R1 μ M r0 r1) (Ly).Λ asm E 0 d s th stack tls r →
+      SpawnPrem (QG lbs hp i arch R1 μ M r0 r1) (Ly).Λ asm E 0 d s th stack tls r →
       (wakeS arch).Run s [] s' →
-      PreR hp i arch R1 μ M r0 r1 d th stack s s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q →
+      PreR lbs hp i arch R1 μ M r0 r1 d th stack s s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q →
       ∀ Rm F₂ cA fp ra tp,
         X64WakeMainHRD.MainSeg (Ly) (X64WakeAssemblyR.endR hp i) th (Ctl.of s0) Rm F₂ cA fp ra tp →
         fp = (RW Rm).addr 48)
@@ -97,7 +99,7 @@ theorem hMainR_I {asm : Asm} {E : Entry} {arch : WeakMem.Arch} {R1 : Cfg → Ter
       Park.Code c0' rbp0' ra' tp' (Ly).exe (X64WakeAssemblyR.endR hp i))
     (hpentry : (_root_.Executable.labels (Ly).exe).label ".Lscc_rt_park.entry" =
       (_root_.Executable.labels (Ly).exe).label "scc_rt_park" + 8) :
-    HMainR hp i asm E arch R1 μ M r0 r1 := by
+    HMainR lbs hp i asm E arch R1 μ M r0 r1 := by
   refine X64WakeMainHR.hMainR_of hp i hw hpv ?_
   intro d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q hP hrun hR
   obtain ⟨J, t, hpo⟩ := hpost _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hP hrun hR

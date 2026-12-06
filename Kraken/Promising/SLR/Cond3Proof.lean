@@ -194,7 +194,7 @@ theorem AnnRun'.cfg_N (hf : (π.cfg π.len).final = true) : R.cfg R.N = π.cfg �
 holds the promise `ts` has its write floor below `ts`, since it is a real
 thread state of the live path holding `ts` (`AnnRun'.real`,
 `Config.Live.wfloor_lt`). -/
-theorem AnnRun'.wfloor_lt [I.LawfulState] (hf : (π.cfg π.len).final = true) {μ : Nat} (hμ : μ ≤ R.N)
+theorem AnnRun'.wfloor_lt [I.LawfulState] [I.NoDev] (hf : (π.cfg π.len).final = true) {μ : Nat} (hμ : μ ≤ R.N)
     {s : Nat} {t : Thread I} (ht : (R.cfg μ).threads[s]? = some t) {ts : Time} (hts : ts ∈ t.prom) :
     t.views.wfloor < ts := by
   obtain ⟨j, tj, hj, htj, hv, hp⟩ := R.real μ hμ s t ht
@@ -223,7 +223,7 @@ theorem exists_last (P : Nat → Prop) {a b : Nat} (hab : a ≤ b) (ha : P a) (h
 /-- **Validity at every micro-configuration** of an annotated run of a path
 to a final configuration (see the module docstring), including the hybrid
 micro-configurations of replays and prepayments between real indices. -/
-theorem AnnRun'.valid {GV : PrepayGuard I} {K : K2Frame (model I)} (KOK : K2OK (model I) K) {A : Arch} {fuel : Nat} [I.LawfulState] {π : Path A fuel I} (R : AnnRun' GV K A π)
+theorem AnnRun'.valid {GV : PrepayGuard I} {K : K2Frame (model I)} (KOK : K2OK (model I) K) {A : Arch} {fuel : Nat} [I.LawfulState] [I.NoDev] {π : Path A fuel I} (R : AnnRun' GV K A π)
     (hfin : (π.cfg π.len).final = true) {μ₀ : Nat} (hμ₀ : μ₀ ≤ R.N) :
     Valid (R.cfg μ₀) (R.rF μ₀) (R.g μ₀) := by
   intro i t ht ts hts _ w hw
@@ -253,7 +253,7 @@ theorem AnnRun'.valid {GV : PrepayGuard I} {K : K2Frame (model I)} (KOK : K2OK (
 docstring): every annotated run of a path from the
 initial configuration to a final one is valid at every real index
 (`AnnRun'.valid`: in fact at every micro index). -/
-theorem cond3' {GV : PrepayGuard I} {K : K2Frame (model I)} (KOK : K2OK (model I) K) (A : Arch) (fuel : Nat) [I.LawfulState] (states : List I.State) (initMem : List (Loc × Val)) :
+theorem cond3' {GV : PrepayGuard I} {K : K2Frame (model I)} (KOK : K2OK (model I) K) (A : Arch) (fuel : Nat) [I.LawfulState] [I.NoDev] (states : List I.State) (initMem : List (Loc × Val)) :
     Cond3' (I := I) GV K A fuel states initMem := fun _ _ hfin R _ hμ =>
   R.valid KOK hfin hμ
 
@@ -328,7 +328,7 @@ theorem AnnRun.cfg_N (hf : (π.cfg π.len).final = true) : R.cfg R.N = π.cfg π
 holds the promise `ts` has its write floor below `ts`, since it is a real
 thread state of the live path holding `ts` (`AnnRun.real`,
 `Config.Live.wfloor_lt`). -/
-theorem AnnRun.wfloor_lt [I.LawfulState] (hf : (π.cfg π.len).final = true) {μ : Nat} (hμ : μ ≤ R.N)
+theorem AnnRun.wfloor_lt [I.LawfulState] [I.NoDev] (hf : (π.cfg π.len).final = true) {μ : Nat} (hμ : μ ≤ R.N)
     {s : Nat} {t : Thread I} (ht : (R.cfg μ).threads[s]? = some t) {ts : Time} (hts : ts ∈ t.prom) :
     t.views.wfloor < ts := by
   npgen AnnRun'.wfloor_lt
@@ -338,7 +338,7 @@ end MergedRun
 /-- **Validity at every micro-configuration** of an annotated run of a path
 to a final configuration (see the module docstring), including the hybrid
 micro-configurations of replays and prepayments between real indices. -/
-theorem AnnRun.valid {A : Arch} {fuel : Nat} [I.LawfulState] {π : Path A fuel I} (R : AnnRun A π)
+theorem AnnRun.valid {A : Arch} {fuel : Nat} [I.LawfulState] [I.NoDev] {π : Path A fuel I} (R : AnnRun A π)
     (hfin : (π.cfg π.len).final = true) {μ₀ : Nat} (hμ₀ : μ₀ ≤ R.N) :
     Valid (R.cfg μ₀) (R.rF μ₀) (R.g μ₀) := by
   npgen AnnRun'.valid
@@ -347,7 +347,7 @@ theorem AnnRun.valid {A : Arch} {fuel : Nat} [I.LawfulState] {π : Path A fuel I
 docstring): every annotated run of a path from the
 initial configuration to a final one is valid at every real index
 (`AnnRun.valid`: in fact at every micro index). -/
-theorem cond3 (A : Arch) (fuel : Nat) [I.LawfulState] (states : List I.State) (initMem : List (Loc × Val)) :
+theorem cond3 (A : Arch) (fuel : Nat) [I.LawfulState] [I.NoDev] (states : List I.State) (initMem : List (Loc × Val)) :
     Cond3 (I := I) A fuel states initMem := by
   npgen cond3'
 

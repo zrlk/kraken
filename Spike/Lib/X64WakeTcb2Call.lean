@@ -5,7 +5,7 @@ frame (`subq $64` after `pushq %rbp`; `%rsp` at `-64`, `%rbp` at `0`),
 
     .Lwc_main.x1:
       movq %rax, -24(%rbp)              -- the reserve's result
-      movq $8391939, %rdi               -- %rdi = hdr2 (n = 13, m = 2)
+      movq $8391967, %rdi               -- %rdi = hdr2 (n = 13, m = 2)
       movq $1, %rsi
       call scc_rt_alloc_tcb             -- pushes .x20 at -72
     .Lwc_main.x2:
@@ -56,7 +56,7 @@ abbrev oC : SO := ⟨-72, [(.rbp, 0)]⟩
 
 /-- **The second call's block** at `.x19`. -/
 def tcb2Call : List (Directive × Nat) := (parse("movq %rax, -24(%rbp)
-movq $8391939, %rdi
+movq $8391967, %rdi
 movq $1, %rsi
 call scc_rt_alloc_tcb")).zip [4, 7, 7, 5]
 

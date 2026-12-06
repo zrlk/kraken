@@ -34,13 +34,16 @@ theorem freshSup_of_supI {P : Plan} {lb n i : Nat} {η : TEnv} (h : SupI lb n i 
 theorem tailBlank_of_memInv {g : G} {E : TEnv} {s : St} (hm : MemInv g E s)
     {M N5 : Nat} (hn : 0 < g.n) (hM : 0 < M) (stack : List Frame) (hN : s.nalloc ≤ N5) :
     TailBlank (planAt g.lbase g.n g.i M N5 hn hM stack) E := by
-  obtain ⟨-, -, -, ⟨hF, -⟩, hS, -, -, -, -, ⟨hB, -, -⟩, -⟩ := hm
+  obtain ⟨-, -, -, hFL, hS, -, -, -, -, ⟨hB, ⟨-, hPL, -⟩, -⟩, -⟩ := hm
+  have hF := hFL.1
   rintro m ⟨k, hk, rfl⟩
   have e : (planAt g.lbase g.n g.i M N5 hn hM stack).fl k = freshLabel g.lbase g.n g.i k := rfl
   rw [e]
   have hk1 : s.nalloc ≤ k :=
     Nat.le_trans hN (Nat.le_trans (planAt_ok g.lbase g.n g.i M N5 hn hM stack).1 hk)
-  refine ⟨(hF k hk1).1, hB k hk1, (hF k hk1).2.2.1, (hF k hk1).2.2.2.1, (hF k hk1).2.2.2.2, fun hsn => ?_⟩
+  refine ⟨(hF k hk1).1, hB k hk1, (hF k hk1).2.2.1, (hF k hk1).2.2.2.1, (hF k hk1).2.2.2.2, fun hsn => ?_,
+    ⟨FreshLP.notDev hFL k, fun hlt => absurd (Nat.lt_of_lt_of_le hlt (Nat.le_trans hPL
+      (Nat.le_trans (Nat.le_add_right _ _) (TermRun.le_freshLabel g.lbase g.n g.i k)))) (Nat.lt_irrefl _)⟩⟩
   obtain ⟨f, hf, -⟩ := hS _ hsn
   rw [(hF k hk1).2.2.2.2] at hf; cases hf
 
@@ -57,7 +60,7 @@ and the rini clause read from W's `FreshLP` inside `MemInv`. -/
 theorem contE_of {p : Prog} {k : Promises.Knobs} {arch : WeakMem.Arch} {i : Nat} {c1 : Cfg} {th1 : TTh} {η : TEnv}
     (hth1 : c1.ths[i]? = some th1) (hm : MemInv (gOf p k arch c1 i) (CE η) (stOf c1.mem c1.pairs th1)) :
     ContE c1.lbase c1.n i p th1 (CE η) := by
-  have hn : 0 < (gOf p k arch c1 i).n := Nat.lt_of_le_of_lt (Nat.zero_le _) (Cfg.lt_n (arr_lt hth1))
+  have hn : 0 < (gOf p k arch c1 i).n := Nat.one_pos
   have hM : 0 < 3 * (th1.stack.length + 1) := by omega
   intro ρ' η' cx' hCE hE hK
   have h := contE_f4 (glb := c1.lbase) (gnum := c1.n) (gi := i) (Sup := SupI c1.lbase c1.n i)
@@ -84,7 +87,7 @@ theorem contB_of {p : Prog} {k : Promises.Knobs} {arch : WeakMem.Arch} {i : Nat}
     (hth : c.ths[i]? = some th) (hm : MemInv (gOf p k arch c i) (Cut Eg i S) (stOf c.mem c.pairs th))
     (hrle : ∀ l, Eg.rini l ≤ Eg.ini l) :
     FlatAnchor.ContB c.lbase c.n i p th (Cut Eg i S) := by
-  have hn : 0 < (gOf p k arch c i).n := Nat.lt_of_le_of_lt (Nat.zero_le _) (Cfg.lt_n (arr_lt hth))
+  have hn : 0 < (gOf p k arch c i).n := Nat.one_pos
   have hM : 0 < 3 * (th.stack.length + 1) := by omega
   intro ρ η cx Rs hCE hE hRsN hK
   obtain ⟨N, hN⟩ := hRsN

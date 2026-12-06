@@ -125,7 +125,7 @@ check at a layout `Λ` (`h`), the post-pass output is `Correct` over the
 kernel-model target `target (kernel 1) E` on parsed triples at every
 admissible entry state `E`, at `Λ` with no static label and the lowering's
 immediates (as `x64_scc_correctE_closedAt1`). -/
-theorem x64_scc_correctE_closedAt1_final (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted1 [d] = true)
+theorem x64_scc_correctE_closedAt1_final {lbs : Nat} (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted1 [d] = true)
     (hfr : MainFrame1Ok cfg d = true) {ir : Scc.IR.Program} {setup : Bool}
     {items final tits : List Scc.Emit.X64.Item} {sps : List (String × List Int × List Int)}
     {tbl : List Kraken.DataImage.Item}
@@ -137,7 +137,7 @@ theorem x64_scc_correctE_closedAt1_final (Λ : Scc.Sem.Layout) (hd : Scc.Lower.A
     (hb : Scc.Cert.Granule.X64.blocksOfFinal sizes ir final = some blks)
     (h : placeOKAt pcfg Λ (F) = true) {B : Scc.Sem.Budget} {arch : WeakMem.Arch} :
     ∀ E : Entry, E.Ok { Λ with static := fun _ => none, imms := Scc.Lower.imms1Of [d] } →
-      Scc.Sem.Correct (TParE E) (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) [d])
+      Scc.Sem.Correct (TParE E) (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) [d])
         { Λ with static := fun _ => none, imms := Scc.Lower.imms1Of [d] } B
         ((F).prog, (F).secs, (F).labelOffs) :=
   have h' : placeOKAt pcfg { Λ with static := fun _ => none } (F) = true :=
@@ -165,7 +165,7 @@ promise that it exits. `Correct` is a safety and refinement statement:
 every finite observable trace of the target, including one that ends in
 exit, is a trace of the source; a target that diverges or blocks before
 exiting satisfies it. -/
-theorem x64_scc_correctE_text_closedAt1_final (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted1 [d] = true)
+theorem x64_scc_correctE_text_closedAt1_final {lbs : Nat} (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted1 [d] = true)
     (hfr : MainFrame1Ok cfg d = true) {ir : Scc.IR.Program} {setup : Bool}
     {items final tits : List Scc.Emit.X64.Item} {sps : List (String × List Int × List Int)}
     {tbl : List Kraken.DataImage.Item}
@@ -178,7 +178,7 @@ theorem x64_scc_correctE_text_closedAt1_final (Λ : Scc.Sem.Layout) (hd : Scc.Lo
     (h : placeOKAt pcfg Λ (F) = true) {text : String}
     (hpa : Scc.Cert.Link.X64.parsesTo ⟨text, sizes, labelOffs⟩ (F).prog (F).secs = true)
     {B : Scc.Sem.Budget} {arch : WeakMem.Arch} :
-    Scc.Sem.X64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) [d])
+    Scc.Sem.X64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) [d])
       { Λ with static := fun _ => none, imms := Scc.Lower.imms1Of [d] } B ⟨text, sizes, labelOffs⟩ :=
   fun E hE =>
     let ⟨hp1, hp2⟩ := Scc.Cert.Link.X64.parsed_of_parsesTo hpa
@@ -187,7 +187,7 @@ theorem x64_scc_correctE_text_closedAt1_final (Λ : Scc.Sem.Layout) (hd : Scc.Lo
 /-- **The x86-64 compiler theorem for an `Accepted0` program after the
 granule pass, at any layout, closed** (as `x64_scc_correctE_closedAt`, with
 the post-pass output given its stages, check, cells and block table). -/
-theorem x64_scc_correctE_closedAt_final (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted0 [d] = true)
+theorem x64_scc_correctE_closedAt_final {lbs : Nat} (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted0 [d] = true)
     {ir : Scc.IR.Program} {setup : Bool}
     {items final tits : List Scc.Emit.X64.Item} {sps : List (String × List Int × List Int)}
     {tbl : List Kraken.DataImage.Item}
@@ -199,7 +199,7 @@ theorem x64_scc_correctE_closedAt_final (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Ac
     (hb : Scc.Cert.Granule.X64.blocksOfFinal sizes ir final = some blks)
     (h : placeOKAt pcfg Λ (F) = true) {B : Scc.Sem.Budget} {arch : WeakMem.Arch} :
     ∀ E : Entry, E.Ok { Λ with static := fun _ => none, imms := immsOf d } →
-      Scc.Sem.Correct (TParE E) (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) [d])
+      Scc.Sem.Correct (TParE E) (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) [d])
         { Λ with static := fun _ => none, imms := immsOf d } B ((F).prog, (F).secs, (F).labelOffs) :=
   have h' : placeOKAt pcfg { Λ with static := fun _ => none } (F) = true :=
     (Scc.Cert.PlaceOK.X64.placeOKAt_static pcfg Λ (F) (fun _ => none) Λ.imms).trans h
@@ -220,7 +220,7 @@ promise that it exits. `Correct` is a safety and refinement statement:
 every finite observable trace of the target, including one that ends in
 exit, is a trace of the source; a target that diverges or blocks before
 exiting satisfies it. -/
-theorem x64_scc_correctE_text_closedAt_final (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted0 [d] = true)
+theorem x64_scc_correctE_text_closedAt_final {lbs : Nat} (Λ : Scc.Sem.Layout) (hd : Scc.Lower.Accepted0 [d] = true)
     {ir : Scc.IR.Program} {setup : Bool}
     {items final tits : List Scc.Emit.X64.Item} {sps : List (String × List Int × List Int)}
     {tbl : List Kraken.DataImage.Item}
@@ -233,7 +233,7 @@ theorem x64_scc_correctE_text_closedAt_final (Λ : Scc.Sem.Layout) (hd : Scc.Low
     (h : placeOKAt pcfg Λ (F) = true) {text : String}
     (hpa : Scc.Cert.Link.X64.parsesTo ⟨text, sizes, labelOffs⟩ (F).prog (F).secs = true)
     {B : Scc.Sem.Budget} {arch : WeakMem.Arch} :
-    Scc.Sem.X64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) [d])
+    Scc.Sem.X64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) [d])
       { Λ with static := fun _ => none, imms := immsOf d } B ⟨text, sizes, labelOffs⟩ :=
   fun E hE =>
     let ⟨hp1, hp2⟩ := Scc.Cert.Link.X64.parsed_of_parsesTo hpa

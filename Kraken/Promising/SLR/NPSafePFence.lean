@@ -49,6 +49,10 @@ def EvTree.RelFulfilsLiveF (ts : Time) {σ : Type} : Ctx → EvTree σ → Prop
     RelFulfilsLiveF ts
       { c with views := { c.views with xclb := none }, succView := 0, log := c.log ++ [.xclFail l] } (ret false)
   | c, .fence k ret => RelFulfilsLiveF ts (fenceStep c k) (ret ())
+  | c, .devRead k pr dl vals ret =>
+    ∃ x ∈ devSuccs A tid iv c (.rd k) pr dl vals, RelFulfilsLiveF ts x.2 (ret x.1)
+  | c, .devWrite k pr dl wv ret =>
+    ∃ x ∈ devSuccs A tid iv c (.wr k) pr dl [wv], RelFulfilsLiveF ts x.2 (ret ())
   | c, .rmw k noRet l op ret =>
     ∃ x ∈ readSuccs A iv (if A.rmwFence then fenceStep c .sy else c)
         (if noRet then .plain else (A.rmwKind k).loadKind) false l noRet,
@@ -73,6 +77,8 @@ theorem EvTree.RelFulfilsLiveF.toF {ts : Time} {σ : Type} :
     · exact .inl ⟨c', hc', .inr (toF (ret true) _ h)⟩
     · exact .inr (toF (ret false) _ h)
   | .fence _ ret, _, h => toF (ret ()) _ h
+  | .devRead _ _ _ _ ret, _, ⟨x, hx, h⟩ => ⟨x, hx, toF (ret x.1) _ h⟩
+  | .devWrite _ _ _ _ ret, _, ⟨x, hx, h⟩ => ⟨x, hx, toF (ret ()) _ h⟩
   | .rmw _ _ _ _ ret, _, ⟨x, hx, h⟩ => by
     rcases h with h | ⟨new, hop, c', hc', ⟨h, -⟩ | h⟩
     · exact ⟨x, hx, .inl (toF (ret x.2.1) _ h)⟩
@@ -92,6 +98,8 @@ theorem EvTree.RelFulfilsLive.toLiveF {ts : Time} {σ : Type} :
     · exact .inl ⟨c', hc', .inr (toLiveF (ret true) _ h)⟩
     · exact .inr (toLiveF (ret false) _ h)
   | .fence _ ret, _, h => toLiveF (ret ()) _ h
+  | .devRead _ _ _ _ ret, _, ⟨x, hx, h⟩ => ⟨x, hx, toLiveF (ret x.1) _ h⟩
+  | .devWrite _ _ _ _ ret, _, ⟨x, hx, h⟩ => ⟨x, hx, toLiveF (ret ()) _ h⟩
   | .rmw _ _ _ _ ret, _, ⟨x, hx, h⟩ => by
     rcases h with h | ⟨new, hop, c', hc', ⟨⟨hk, h⟩, hd⟩ | h⟩
     · exact ⟨x, hx, .inl (toLiveF (ret x.2.1) _ h)⟩
@@ -136,16 +144,11 @@ theorem EvTree.RelFulfilsLiveF.restrict {M M' : Memory} (hM : M.Prefix M') {ts :
     · have hlt := writeSuccs_relF_relPre A tid _ hc' h.1 h.2.1 h.2.2
       have hvw := writeSuccs_fulfil A tid _ hc' h.2.1 h.2.2
       have hnt' := writeSuccs_vwOldNT A tid _ hc' hno.1
-      have hs := writeSuccs_silent A tid _ hf hc'
       have hle : c'.views.vwAll ≤ M.last := by simp only [Views.relPre, Views.vwAll] at hlt ⊢; omega_t
-      have hm' : c'.mem = M' := by
-        rcases hs.mem with h0 | h0
-        · exact h0.trans hm
-        · exfalso; rw [hm] at h0; omega_t
       refine Or.inl ⟨c'.restrict M, writeSuccs_restrict A tid _ (hm ▸ hM) hc' hle, Or.inl ⟨⟨h.1, ?_, ?_⟩, ?_⟩⟩
       · exact List.mem_filter.mpr ⟨h.2.1, by simpa using hts⟩
       · exact fun hc => h.2.2 (List.mem_filter.mp hc).1
-      · exact Ctx.NoDead.restrict (hm' ▸ hM) hnd
+      · exact Ctx.NoDead.restrict ((hm ▸ hM).trans (writeSuccs_dord A tid _ hc').mem) hnd
     · have hs := writeSuccs_silent A tid _ hf hc'
       have hlt := EvTree.RelFulfilsF.relPre_lt A tid iv _ _ hs.fwd (EvTree.RelFulfilsLiveF.toF A tid iv _ _ h)
       have hnt' := writeSuccs_vwOldNT A tid _ hc' hno.1
@@ -153,7 +156,8 @@ theorem EvTree.RelFulfilsLiveF.restrict {M M' : Memory} (hM : M.Prefix M') {ts :
       have hm' : c'.mem = M' := by
         rcases hs.mem with h0 | h0
         · exact h0.trans hm
-        · exfalso; rw [hm] at h0; omega_t
+        · exfalso; rw [hm] at h0; have := hM.last_le; have := hnt'
+          simp only [Views.relPreNT, Views.relPre] at h0 hlt; omega_t
       exact Or.inl ⟨c'.restrict M, writeSuccs_restrict A tid _ (hm ▸ hM) hc' hle,
         Or.inr (ih true c' hs.fwd hm' h (hnt'.symm ▸ hnt) (hno.2 true))⟩
     · have hs : Ctx.Silent c
@@ -195,17 +199,12 @@ theorem EvTree.RelFulfilsLiveF.restrict {M M' : Memory} (hM : M.Prefix M') {ts :
     · have hlt := writeSuccs_relF_relPre A tid _ hc' h.1 h.2.1 h.2.2
       have hvw := writeSuccs_fulfil A tid _ hc' h.2.1 h.2.2
       have hnt' := writeSuccs_vwOldNT A tid _ hc' hno.1
-      have h3 := writeSuccs_silent A tid _ h2.fwd hc'
       have hle : c'.views.vwAll ≤ M.last := by simp only [Views.relPre, Views.vwAll] at hlt ⊢; omega_t
-      have hm3 : c'.mem = M' := by
-        rcases h3.mem with h0 | h0
-        · exact h0.trans hm2
-        · exfalso; rw [hm2] at h0; omega_t
       refine ⟨_, hread hlt, Or.inr ⟨new, hop, c'.restrict M,
         writeSuccs_restrict A tid _ (hm2 ▸ hM) hc' hle, Or.inl ⟨⟨h.1, ?_, ?_⟩, ?_⟩⟩⟩
       · exact List.mem_filter.mpr ⟨h.2.1, by simpa using hts⟩
       · exact fun hc => h.2.2 (List.mem_filter.mp hc).1
-      · exact Ctx.NoDead.restrict (hm3 ▸ hM) hnd
+      · exact Ctx.NoDead.restrict ((hm2 ▸ hM).trans (writeSuccs_dord A tid _ hc').mem) hnd
     · have h3 := writeSuccs_silent A tid _ h2.fwd hc'
       have h4 := h3.trans (Ctx.Silent.rmwPost h3.fwd A k noRet l)
       have h5 := h4.trans (Ctx.Silent.fenceOpt h4.fwd A.rmwFence .sy)
@@ -217,7 +216,9 @@ theorem EvTree.RelFulfilsLiveF.restrict {M M' : Memory} (hM : M.Prefix M') {ts :
       have hm3 : c'.mem = M' := by
         rcases h3.mem with h0 | h0
         · exact h0.trans hm2
-        · exfalso; rw [hm2] at h0; omega_t
+        · exfalso; rw [hm2] at h0; have := hM.last_le; have := hnt'
+          have h6 := ((Ctx.Silent.rmwPost h3.fwd A k noRet l).trans (Ctx.Silent.fenceOpt h4.fwd A.rmwFence .sy)).relPre
+          simp only [Views.relPreNT, Views.relPre] at h0 hlt h6; omega_t
       refine ⟨_, hread (Nat.lt_of_le_of_lt h3.relPre (Nat.lt_of_le_of_lt
         ((Ctx.Silent.rmwPost h3.fwd A k noRet l).trans (Ctx.Silent.fenceOpt h4.fwd A.rmwFence .sy)).relPre hlt)),
         Or.inr ⟨new, hop, c'.restrict M, writeSuccs_restrict A tid _ (hm2 ▸ hM) hc' hvw3, Or.inr ?_⟩⟩
@@ -228,6 +229,65 @@ theorem EvTree.RelFulfilsLiveF.restrict {M M' : Memory} (hM : M.Prefix M') {ts :
           ≤ M.last := by
         rw [fenceOpt_vwOldNT, rmwPost_vwOldNT, hnt']; exact hnt2
       exact ih x.2.1 _ h5.fwd hm5 h hnt5 (hno.2 x.2.1)
+  | devRead k pr dl vals ret ih =>
+    intro c hf hm ⟨x, hx, h⟩ hnt hno
+    have hs := devSuccs_silent A tid iv hf hx
+    have hlt := EvTree.RelFulfilsF.relPre_lt A tid iv _ _ hs.fwd (EvTree.RelFulfilsLiveF.toF A tid iv _ _ h)
+    have hnt' : x.2.views.vwOldNT ≤ M.last := (devSuccs_vwOldNT A tid iv hx) ▸ hnt
+    have hle : x.2.views.relPreNT ≤ M.last := by simp only [Views.relPreNT, Views.relPre] at hlt ⊢; omega_t
+    have hm' : x.2.mem = M' := by
+      refine (devSuccs_mem_of_le A tid iv hf hx (n := M.last) (hm ▸ hML) ?_).trans hm
+      simp only [Views.relPreNT, Views.relPre] at hlt ⊢; omega_t
+    exact ⟨_, devSuccs_restrict A tid iv (hm ▸ hM) hx hle, ih x.1 x.2 hs.fwd hm' h hnt' (hno x.1)⟩
+  | devWrite k pr dl wv ret ih =>
+    intro c hf hm ⟨x, hx, h⟩ hnt hno
+    have hs := devSuccs_silent A tid iv hf hx
+    have hlt := EvTree.RelFulfilsF.relPre_lt A tid iv _ _ hs.fwd (EvTree.RelFulfilsLiveF.toF A tid iv _ _ h)
+    have hnt' : x.2.views.vwOldNT ≤ M.last :=
+      (devSuccs_vwOldNT A tid iv hx) ▸ hnt
+    have hle : x.2.views.relPreNT ≤ M.last := by simp only [Views.relPreNT, Views.relPre] at hlt ⊢; omega_t
+    have hm' : x.2.mem = M' := by
+      refine (devSuccs_mem_of_le A tid iv hf hx (n := M.last) (hm ▸ hML) ?_).trans hm
+      simp only [Views.relPreNT, Views.relPre] at hlt ⊢; omega_t
+    exact ⟨_, devSuccs_restrict A tid iv (hm ▸ hM) hx hle, ih () x.2 hs.fwd hm' h hnt' (hno ())⟩
+
+/-- **A fence-aware live fulfilment fulfils an untagged message**
+(`EvTree.RelFulfilsLive.dev_none`). -/
+theorem EvTree.RelFulfilsLiveF.dev_none {σ : Type} :
+    ∀ (tree : EvTree σ) (c : Ctx) {ts : Time} {m : Msg}, tree.RelFulfilsLiveF A tid iv ts c →
+      c.mem.get? ts = some m → m.dev = none
+  | .done _, _, _, _, h, _ => h.elim
+  | .fault _, _, _, _, h, _ => h.elim
+  | .choose _ k, c, _, _, ⟨i, h⟩, hm => dev_none (k i) c h hm
+  | .load _ _ _ ret, c, _, _, ⟨x, hx, h⟩, hm => dev_none (ret x.2.1) x.2.2 h (by rw [(readSuccs_mp A iv hx).1]; exact hm)
+  | .store _ _ _ _ ret, c, _, _, h, hm => by
+    rcases h with ⟨c', hc', ⟨⟨-, hin, hout⟩, -⟩ | h⟩ | h
+    · exact writeSuccs_fulfil_dev A tid _ hc' hin hout hm
+    · exact dev_none (ret true) c' h (writeSuccs_get?_keep A tid _ hc' hm)
+    · exact dev_none (ret false) _ h hm
+  | .fence k ret, c, _, _, h, hm => dev_none (ret ()) (fenceStep c k) h (by cases k <;> exact hm)
+  | .devRead _ _ _ _ ret, c, _, _, ⟨x, hx, h⟩, hm => by
+    refine dev_none (ret x.1) x.2 h ?_
+    rcases devSuccs_mem A tid iv hx with h0 | h0
+    · rw [h0]; exact hm
+    · rw [h0, Memory.get?_append_of_le _ _ _ (c.mem.last_le_of_get?_eq_some hm)]; exact hm
+  | .devWrite _ _ _ _ ret, c, _, _, ⟨x, hx, h⟩, hm => by
+    refine dev_none (ret ()) x.2 h ?_
+    rcases devSuccs_mem A tid iv hx with h0 | h0
+    · rw [h0]; exact hm
+    · rw [h0, Memory.get?_append_of_le _ _ _ (c.mem.last_le_of_get?_eq_some hm)]; exact hm
+  | .rmw k noRet l op ret, c, ts, m, ⟨x, hx, h⟩, hm => by
+    have hfm : ∀ c0 : Ctx, (if A.rmwFence then fenceStep c0 .sy else c0).mem = c0.mem := fun c0 => by
+      split
+      · rfl
+      · rfl
+    have hm' : x.2.2.mem.get? ts = some m := by rw [(readSuccs_mp A iv hx).1, hfm]; exact hm
+    rcases h with h | ⟨new, -, c', hc', ⟨⟨-, hin, hout⟩, -⟩ | h⟩
+    · exact dev_none (ret x.2.1) _ h (by rw [hfm]; exact hm')
+    · exact writeSuccs_fulfil_dev A tid _ hc' hin hout hm'
+    · refine dev_none (ret x.2.1) _ h ?_
+      rw [hfm, rmwPost_mem]
+      exact writeSuccs_get?_keep A tid _ hc' hm'
 
 end Rules
 
@@ -249,6 +309,12 @@ theorem Thread.RelFulfilsLiveF.restrict {A : Arch} {tid : Nat} {ts : Time} {t : 
     (t.restrict M).RelFulfilsLiveF A tid ts M := by
   obtain ⟨tree, hex, h⟩ := h
   exact ⟨tree, hex, EvTree.RelFulfilsLiveF.restrict A tid _ hM hts tree _ hf rfl h hnt (hnx tree hex)⟩
+
+/-- The thread form of `EvTree.RelFulfilsLiveF.dev_none`. -/
+theorem Thread.RelFulfilsLiveF.dev_none {A : Arch} {tid : Nat} {ts : Time} {t : Thread I} {mem : Memory} {m : Msg}
+    (h : t.RelFulfilsLiveF A tid ts mem) (hm : mem.get? ts = some m) : m.dev = none := by
+  obtain ⟨tree, -, h⟩ := h
+  exact EvTree.RelFulfilsLiveF.dev_none A tid _ tree _ h hm
 
 theorem Thread.RelFulfilsLive.toLiveF {A : Arch} {tid : Nat} {ts : Time} {t : Thread I} {mem : Memory}
     (h : t.RelFulfilsLive A tid ts mem) : t.RelFulfilsLiveF A tid ts mem := by

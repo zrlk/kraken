@@ -144,9 +144,9 @@ theorem tctx_fulCls {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {
 
 #print axioms tctx_fulCls
 
-/-- **Case B** (`CaseBCov`). -/
-theorem caseB_of (hsc : StepScopeF p k arch Sp Init MintOK c0) :
-    TermOwnCTop.CaseBCov p k arch Sp Init MintOK c0 := by
+/-- `caseB_of` at any guard `G` with `GuardOK G` (`caseB_of` is its `WinG` instance). -/
+theorem caseB_ofG {Gu : TermGuardG.Guard} (hGd : TermGuardG.GuardOK Gu) (hsc : StepScopeF p k arch Sp Init MintOK c0) :
+    TermOwnCTop.CaseBCovG p k arch Sp Init MintOK c0 Gu := by
   intro c c' Eg Tot HP HS cr db i th r S ρ η cx Rf Rs X Y hK hPA _ E' RSc RSh hF hMI hcovS l cl hold ho hpf0
     hs1 hpe o tw hPD hgt hKp
   -- coherence after the step lands on a message at its address
@@ -223,7 +223,7 @@ theorem caseB_of (hsc : StepScopeF p k arch Sp Init MintOK c0) :
       rw [Y.2.1]
       exact ho
     obtain ⟨y, hy, hy1, hy2⟩ := hcovS l hbuf hOT cl o t0 tw hold hown hpf0 (fun h => hnw h.1) hlo0 hth0
-      hPD.2.2.1 hPD.2.2.2.2 hPD.2.2.2.1 ⟨q, S1, us, hP1, hus, hq1, hq2⟩
+      hPD.2.2.1 hPD.2.2.2.2 (hGd.win hPD.2.2.2.1) ⟨q, S1, us, hP1, hus, hq1, hq2⟩
     exact ⟨y, hy, hy1, hy2⟩
   · -- RMW atom: a zero item
     left
@@ -233,7 +233,7 @@ theorem caseB_of (hsc : StepScopeF p k arch Sp Init MintOK c0) :
     cases h1'
     have hR : TermOwnCR5.RmwAtomC E' ⟨l, o⟩ := ⟨cl, S1, hs1, h2⟩
     have hlo := hPD.2.2.1
-    have hpin := TermOwnCPin.predAt_coh hlo (TermOwnCPin.coh_lt_of_promAbove hPA hlo) hm' hml' hPD.2.2.2.1
+    have hpin := TermOwnCPin.predAt_cohA hlo (TermOwnCPin.coh_lt_of_promAbove hPA hlo) hm' hml' (hGd.winA hPD.2.2.2.1)
     have hok : WordOK E' cl.ty o (mw m') := by
       rcases hMI.1.1 _ m' cl hKn hm' (by rw [hml']; exact hs1) with hu | hw
       · exact absurd hu (X.inv.promNU i th _ m' X.hth hKp hcm')
@@ -242,6 +242,13 @@ theorem caseB_of (hsc : StepScopeF p k arch Sp Init MintOK c0) :
         exact hw
     obtain ⟨x, hx⟩ := TermOwnCR5.freeQW_rmw hR hs1 hlo hnwE' hpin hok
     exact ⟨x, TermOwnCOld.zeroIt_of_freeQW hx⟩
+
+#print axioms caseB_ofG
+
+/-- **Case B** (`CaseBCov`). -/
+theorem caseB_of (hsc : StepScopeF p k arch Sp Init MintOK c0) :
+    TermOwnCTop.CaseBCov p k arch Sp Init MintOK c0 :=
+  caseB_ofG TermGuardG.guardOK_winG hsc
 
 #print axioms caseB_of
 

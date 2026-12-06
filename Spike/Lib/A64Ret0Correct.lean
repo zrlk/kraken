@@ -69,9 +69,9 @@ open A9NoSpawn TermRun Spike.Lib.Ret0Src
 
 /-- **`hsafe` for `ret0`**, at every fragment: no reachable source thread is
 at a load, a store or an exchange. -/
-theorem ret0_safe (arch : WeakMem.Arch) (I : Inv) : SrcSafe (ret0P arch) ret0Src I := by
-  have hR := fun {tr s} (h : (SrcSem.source (ret0P arch) ret0Src).Reach tr s) =>
-    reach_noMem ret0Src_noMem (ret0P_hooks arch) (mainInit_noMem 1) h
+theorem ret0_safe {lbs : Nat} (arch : WeakMem.Arch) (I : Inv) : SrcSafe (ret0P arch lbs) ret0Src I := by
+  have hR := fun {tr s} (h : (SrcSem.source (ret0P arch lbs) ret0Src).Reach tr s) =>
+    reach_noMem ret0Src_noMem (ret0P_hooks arch lbs) mainInit_noMem h
   constructor
   · intro tr s th hr h0 lbl lsize st hd _ x a e ty w sa ht
     have hn := (hR hr 0 th h0).1
@@ -258,7 +258,7 @@ theorem ret0_marksP : TPar.marks (ret0Prog, ret0Secs) ret0Λ = μ0 := by
 /-- **`ret0` is correct on the parsed values**: `Correct` over the canonical
 AArch64 target on parsed texts (`TPar`, `parsedTarget`) at
 `(ret0Prog, ret0Secs)`, with no parse equation, at the source parameters
-`ret0P arch`, every budget `B`, the value invariant `ret0G`, every word
+`ret0P arch _`, every budget `B`, the value invariant `ret0G`, every word
 readable, and the owned words `own`, given what is open:
 
 - the consumer's obligations of a fragment `inv` holding the entry node
@@ -278,19 +278,19 @@ given that equation (`correct_of_parsed`).
 
 The promise premises `hps`, `hsvc` hold for `ret0_instR`'s fragment:
 `ret0_correct` discharges them (`correctA64P''`). -/
-theorem ret0_correct_parsed {B : Budget} {arch : WeakMem.Arch} {ls0 : Lsize} {inv : Frag isaLSE2} {rS : Range}
+theorem ret0_correct_parsed {lbs : Nat} {B : Budget} {arch : WeakMem.Arch} {ls0 : Lsize} {inv : Frag isaLSE2} {rS : Range}
     {Tk : State → Prop}
     (hE : ∀ s c, At ret0Exe ret0End R0 ret0F entry0 s c → inv s c)
     (hN : Nodes ret0Λ ret0Src μ0 (fun _ => True) ret0G own (IOf ret0Λ.static ls0 inv))
     (hT : TakePath ret0Λ ret0Src μ0 (IOf ret0Λ.static ls0 inv) rS Tk)
     (hA : AbortPath μ0 (IOf ret0Λ.static ls0 inv) (fun _ => False))
     (htk0 : ¬ Tk ret0S0)
-    (hps : PromShared ret0Λ (ret0P arch) ret0Src ret0G own (IOf ret0Λ.static ls0 inv) rS Tk μ0)
-    (hsvc : WriteNoProm ret0Λ (ret0P arch) ret0Src ret0G own (IOf ret0Λ.static ls0 inv) rS Tk μ0) :
-    Correct TPar (SrcSem.source (ret0P arch) ret0Src) ret0Λ B (ret0Prog, ret0Secs) := by
+    (hps : PromShared ret0Λ (ret0P arch lbs) ret0Src ret0G own (IOf ret0Λ.static ls0 inv) rS Tk μ0)
+    (hsvc : WriteNoProm ret0Λ (ret0P arch lbs) ret0Src ret0G own (IOf ret0Λ.static ls0 inv) rS Tk μ0) :
+    Correct TPar (SrcSem.source (ret0P arch lbs) ret0Src) ret0Λ B (ret0Prog, ret0Secs) := by
   rw [← ret0_marksP] at hN hT hA hps hsvc
   exact correctA64P (lsize := ls0) (name := fun _ => "") SccCode.ret0Λ_image (ret0_ss ls0 _)
-    SccCode.ret0_wide ⟨rfl, rfl, hE _ _ ret0_entry⟩ ⟨_, ret0_loadP⟩ (.none (ret0P_hooks arch)) (ret0P_init arch) hN
+    SccCode.ret0_wide ⟨rfl, rfl, hE _ _ ret0_entry⟩ ⟨_, ret0_loadP⟩ (.none (ret0P_hooks arch lbs)) (ret0P_init arch lbs) hN
     (ret0_safe arch _) hT htk0 ret0_own0 hps hsvc (fun _ => trivial) SccCode.ret0Λ_wf ret0_G0
     ret0_Gpl hA (fun h => h)
 
@@ -300,16 +300,16 @@ theorem ret0_correct_parsed {B : Budget} {arch : WeakMem.Arch} {ls0 : Lsize} {in
 `Spike/Lib/A64Ret0Code.lean` (line 1534), the trust boundary.
 
 The promise premises are discharged in `ret0_correct_asm`. -/
-theorem ret0_correct_of {B : Budget} {arch : WeakMem.Arch} {ls0 : Lsize} {inv : Frag isaLSE2} {rS : Range}
+theorem ret0_correct_of {lbs : Nat} {B : Budget} {arch : WeakMem.Arch} {ls0 : Lsize} {inv : Frag isaLSE2} {rS : Range}
     {Tk : State → Prop} (hpa : parsesTo ret0Asm ret0Prog ret0Secs = true)
     (hE : ∀ s c, At ret0Exe ret0End R0 ret0F entry0 s c → inv s c)
     (hN : Nodes ret0Λ ret0Src μ0 (fun _ => True) ret0G own (IOf ret0Λ.static ls0 inv))
     (hT : TakePath ret0Λ ret0Src μ0 (IOf ret0Λ.static ls0 inv) rS Tk)
     (hA : AbortPath μ0 (IOf ret0Λ.static ls0 inv) (fun _ => False))
     (htk0 : ¬ Tk ret0S0)
-    (hps : PromShared ret0Λ (ret0P arch) ret0Src ret0G own (IOf ret0Λ.static ls0 inv) rS Tk μ0)
-    (hsvc : WriteNoProm ret0Λ (ret0P arch) ret0Src ret0G own (IOf ret0Λ.static ls0 inv) rS Tk μ0) :
-    Correct T (SrcSem.source (ret0P arch) ret0Src) ret0Λ B ret0Asm :=
+    (hps : PromShared ret0Λ (ret0P arch lbs) ret0Src ret0G own (IOf ret0Λ.static ls0 inv) rS Tk μ0)
+    (hsvc : WriteNoProm ret0Λ (ret0P arch lbs) ret0Src ret0G own (IOf ret0Λ.static ls0 inv) rS Tk μ0) :
+    Correct T (SrcSem.source (ret0P arch lbs) ret0Src) ret0Λ B ret0Asm :=
   let ⟨h1, h2⟩ := parsed_of_parsesTo hpa
   correct_of_parsed _ _ h1 h2 (ret0_correct_parsed hE hN hT hA htk0 hps hsvc)
 
@@ -415,10 +415,10 @@ boundary is as for `ret0_correct_parsed`.
 
 `PromShared` holds (`promShared_a64`); `ret0_correct` is the
 premise-free form. -/
-theorem ret0_correct_inst_parsed {B : Budget} {arch : WeakMem.Arch} {ls0 : Lsize} :
+theorem ret0_correct_inst_parsed {lbs : Nat} {B : Budget} {arch : WeakMem.Arch} {ls0 : Lsize} :
     ∃ inv : Frag isaLSE2, (∀ s c, At ret0Exe ret0End R0 ret0F entry0 s c → inv s c) ∧
-      (PromShared ret0Λ (ret0P arch) ret0Src ret0G own (IOf ret0Λ.static ls0 inv) rS0 Tk μ0 →
-       Correct TPar (SrcSem.source (ret0P arch) ret0Src) ret0Λ B (ret0Prog, ret0Secs)) := by
+      (PromShared ret0Λ (ret0P arch lbs) ret0Src ret0G own (IOf ret0Λ.static ls0 inv) rS0 Tk μ0 →
+       Correct TPar (SrcSem.source (ret0P arch lbs) ret0Src) ret0Λ B (ret0Prog, ret0Secs)) := by
   obtain ⟨d, hd, hb⟩ := ret0_main
   have hst := Inst.labT_stacksA
   obtain ⟨inv, hE, hN, hT, hA, hW⟩ := ret0_instR (G := ret0G) (rd := fun _ => True) (ls0 := ls0) rfl (ret0_hhdrG ls0)
@@ -431,11 +431,11 @@ equation `hpa` (`correct_of_parsed`; the compiled `#guard` of
 `Spike/Lib/A64Ret0Code.lean`, line 1534).
 
 `ret0_correct_asm` is the premise-free form. -/
-theorem ret0_correct_inst {B : Budget} {arch : WeakMem.Arch} {ls0 : Lsize}
+theorem ret0_correct_inst {lbs : Nat} {B : Budget} {arch : WeakMem.Arch} {ls0 : Lsize}
     (hpa : parsesTo ret0Asm ret0Prog ret0Secs = true) :
     ∃ inv : Frag isaLSE2, (∀ s c, At ret0Exe ret0End R0 ret0F entry0 s c → inv s c) ∧
-      (PromShared ret0Λ (ret0P arch) ret0Src ret0G own (IOf ret0Λ.static ls0 inv) rS0 Tk μ0 →
-       Correct T (SrcSem.source (ret0P arch) ret0Src) ret0Λ B ret0Asm) :=
+      (PromShared ret0Λ (ret0P arch lbs) ret0Src ret0G own (IOf ret0Λ.static ls0 inv) rS0 Tk μ0 →
+       Correct T (SrcSem.source (ret0P arch lbs) ret0Src) ret0Λ B ret0Asm) :=
   let ⟨h1, h2⟩ := parsed_of_parsesTo hpa
   let ⟨inv, hE, h⟩ := ret0_correct_inst_parsed (B := B) (arch := arch) (ls0 := ls0)
   ⟨inv, hE, fun hps => correct_of_parsed _ _ h1 h2 (h hps)⟩
@@ -454,8 +454,8 @@ The premise-free release theorem is `ret0_correct` below, through
 `correctA64P''`, of the statement:
 
 ```
-theorem ret0_correct {B : Budget} {arch : WeakMem.Arch} :
-    Correct TPar (SrcSem.source (ret0P arch) ret0Src) ret0Λ B (ret0Prog, ret0Secs)
+theorem ret0_correct {lbs : Nat} {B : Budget} {arch : WeakMem.Arch} :
+    Correct TPar (SrcSem.source (ret0P arch lbs) ret0Src) ret0Λ B (ret0Prog, ret0Secs)
 ```
 
 The trust boundary is as for `ret0_correct_parsed`: the only link from the
@@ -464,10 +464,10 @@ listing `ret0Asm` to `(ret0Prog, ret0Secs)` is the compiled `#guard parsesTo ret
 
 `PromShared` holds (`promShared_a64`); `ret0_correct` is the
 premise-free form. -/
-theorem ret0_correct_pending {B : Budget} {arch : WeakMem.Arch} {ls0 : Lsize}
+theorem ret0_correct_pending {lbs : Nat} {B : Budget} {arch : WeakMem.Arch} {ls0 : Lsize}
     (hprom : ∀ inv : Frag isaLSE2, (∀ s c, At ret0Exe ret0End R0 ret0F entry0 s c → inv s c) →
-      PromShared ret0Λ (ret0P arch) ret0Src ret0G own (IOf ret0Λ.static ls0 inv) rS0 Tk μ0) :
-    Correct TPar (SrcSem.source (ret0P arch) ret0Src) ret0Λ B (ret0Prog, ret0Secs) :=
+      PromShared ret0Λ (ret0P arch lbs) ret0Src ret0G own (IOf ret0Λ.static ls0 inv) rS0 Tk μ0) :
+    Correct TPar (SrcSem.source (ret0P arch lbs) ret0Src) ret0Λ B (ret0Prog, ret0Secs) :=
   let ⟨inv, hE, h⟩ := ret0_correct_inst_parsed (B := B) (arch := arch) (ls0 := ls0)
   h (hprom inv hE)
 
@@ -485,8 +485,8 @@ The trust boundary is as for `ret0_correct_parsed`: the only link from the
 listing `ret0Asm` to `(ret0Prog, ret0Secs)` is the compiled `#guard parsesTo ret0Asm ret0Prog ret0Secs`
 (`Spike/Lib/A64Ret0Code.lean`, line 1534), not checked by the kernel;
 `ret0_correct_asm` carries this statement to `ret0Asm` given that equation. -/
-theorem ret0_correct {B : Budget} {arch : WeakMem.Arch} :
-    Correct TPar (SrcSem.source (ret0P arch) ret0Src) ret0Λ B (ret0Prog, ret0Secs) := by
+theorem ret0_correct {lbs : Nat} {B : Budget} {arch : WeakMem.Arch} :
+    Correct TPar (SrcSem.source (ret0P arch lbs) ret0Src) ret0Λ B (ret0Prog, ret0Secs) := by
   obtain ⟨d, hd, hb⟩ := ret0_main
   have hst := Inst.labT_stacksA
   let ls0 : Lsize := fun _ => 0
@@ -495,16 +495,16 @@ theorem ret0_correct {B : Budget} {arch : WeakMem.Arch} :
     (ret0_limG ls0 (by rw [hst]; decide)) hd hb
   rw [← ret0_marksP] at hN hT hA
   exact correctA64P'' (lsize := ls0) (name := fun _ => "") SccCode.ret0Λ_image (ret0_ss ls0 _)
-    SccCode.ret0_wide ⟨rfl, rfl, hE _ _ ret0_entry⟩ ⟨_, ret0_loadP⟩ (.none (ret0P_hooks arch)) (ret0P_init arch) hN
+    SccCode.ret0_wide ⟨rfl, rfl, hE _ _ ret0_entry⟩ ⟨_, ret0_loadP⟩ (.none (ret0P_hooks arch lbs)) (ret0P_init arch lbs) hN
     (ret0_safe arch _) hT Inst.not_tk_threadAt ret0_own0 hW (fun _ => trivial) SccCode.ret0Λ_wf ret0_G0
     ret0_Gpl hA (fun h => h)
 
 /-- **`ret0_correct` at the listing `ret0Asm`**, by the parse equation `hpa`
 (`correct_of_parsed`; the compiled `#guard` of
 `Spike/Lib/A64Ret0Code.lean`, line 1534, the trust boundary). -/
-theorem ret0_correct_asm {B : Budget} {arch : WeakMem.Arch}
+theorem ret0_correct_asm {lbs : Nat} {B : Budget} {arch : WeakMem.Arch}
     (hpa : parsesTo ret0Asm ret0Prog ret0Secs = true) :
-    Correct T (SrcSem.source (ret0P arch) ret0Src) ret0Λ B ret0Asm :=
+    Correct T (SrcSem.source (ret0P arch lbs) ret0Src) ret0Λ B ret0Asm :=
   let ⟨h1, h2⟩ := parsed_of_parsesTo hpa
   correct_of_parsed _ _ h1 h2 ret0_correct
 

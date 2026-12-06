@@ -25,6 +25,8 @@ import Spike.Lib.WakeWorkerX
 import Spike.Lib.WakeQ
 import Spike.Lib.PlaceWRt
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeChildXI
 
 open CoreLang CoreTerm
@@ -117,7 +119,7 @@ theorem childSeg_XL {L : RuntimeLayout} (hwf : L.Λ.WF) (hb : ∀ r ∈ L.Λ.reg
     (hp : Lays exe wakeProg kp) (hend : endPc = endOf exe wakeProg kp)
     {Λw : Scc.Sem.Layout} {lbl' : WeakMem.AllocLabel → Option Nat} {cSf : WeakMem.Address}
     {r0 : Range} {X : State → Prop} {t : Spike.Lib.WakeA64.Cfg} {s : TermRun.Cfg}
-    (h : Spike.Lib.WakePreA.ClonePre pfxM L.Λ r0 (r1Of L.lab) X lbl t s)
+    (h : Spike.Lib.WakePreA.ClonePre lbs pfxM L.Λ r0 (r1Of L.lab) X lbl t s)
     (hX : ∀ st, X st → st.exe = exe ∧ st.endPc = endPc ∧ st.decls = {})
     {own : Own} {q : TcbGG} (hPC : ∀ st, X st → PreChild ms own L.lab q st)
     (hflag : ∀ x, Scc.Sem.wordAddr lbl cSf = some x → Consumer1.LocIn L.Λ.shared (Scc.Sem.wordLoc x))
@@ -184,7 +186,7 @@ theorem childSeg_XL {L : RuntimeLayout} (hwf : L.Λ.WF) (hb : ∀ r ∈ L.Λ.reg
     fun hv1 htag hv2 hS htp4 hSx hw hv1' hv2' => ?_⟩⟩
   have hv := hv1
   rw [hw] at hv
-  obtain ⟨-, x, hx, hcx⟩ := hv
+  obtain ⟨-, x, hx, hcx⟩ := Scc.Sem.RefRep.exact_iff.mp hv
   obtain ⟨c1, c2⟩ := word_out hwf hb hpos (a := BitVec.ofNat 64 x) (hflag x hx)
   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at c1 c2
   exact (hk w1 w2).2 hv1 htag hv2 (by omega) (by omega) hS htp4 hSx hw hv1' hv2'
@@ -199,7 +201,7 @@ theorem childSeg_XI {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.A64.O
     (hp : Lays exe wakeProg kp) (hend : endPc = endOf exe wakeProg kp)
     {Λw : Scc.Sem.Layout} {lbl' : WeakMem.AllocLabel → Option Nat} {cSf : WeakMem.Address}
     {r0 : Range} {X : State → Prop} {t : Spike.Lib.WakeA64.Cfg} {s : TermRun.Cfg}
-    (h : Spike.Lib.WakePreA.ClonePre pfxM (RuntimeLayout.ofPlaceW hpl i).Λ r0
+    (h : Spike.Lib.WakePreA.ClonePre lbs pfxM (RuntimeLayout.ofPlaceW hpl i).Λ r0
       (r1Of (RuntimeLayout.ofPlaceW hpl i).lab) X g.lbl t s)
     (hX : ∀ st, X st → st.exe = exe ∧ st.endPc = endPc ∧ st.decls = {})
     {own : Own} {q : TcbGG} (hPC : ∀ st, X st → PreChild (wakeMs hpl i g) own (RuntimeLayout.ofPlaceW hpl i).lab q st)

@@ -1,0 +1,8 @@
+-- sce: from Scc/Test/u/iface/Num.u
+def inc(x : Int) : Int =
+  let «%0» = x + 1
+  ret «%0»
+
+def dbl(x : Int) : Int =
+  let «%0» = x + x
+  ret «%0»

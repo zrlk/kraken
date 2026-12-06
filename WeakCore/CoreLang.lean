@@ -99,11 +99,15 @@ end Idx
 can reach it (§4).  `pub`: published, any thread (§4.1).  `rgn r`: whoever
 holds the token for region `r` (§7 row 20).  A region is an index variable,
 so `∃r` is the ordinary index existential and needs no binder sort of its own;
-regions are only ever compared for equality. -/
+regions are only ever compared for equality.  `dev`: device memory, published
+like `pub`; a CPU read of a `dev` cell may return any value of the cell's type
+(a havoc read).  No program can create device memory yet; a device-mode
+reference given in a start state is read as a havoc read. -/
 inductive Mode
   | own
   | pub
   | rgn (r : Idx)
+  | dev
   deriving DecidableEq, Repr
 
 namespace Mode
@@ -251,6 +255,7 @@ def Kind.closure : Mode → Kind
   | .own   => {}
   | .pub   => { share := true, noOwn := true }
   | .rgn _ => {}
+  | .dev   => { share := true, noOwn := true }
 
 /-- The kind of each type variable, innermost first.  `none` marks a variable
 bound by `μ`, which is answered coinductively (or, for `Zeroable`, not at all:
@@ -441,9 +446,13 @@ def name : Wd → String
   | .w8 => "8" | .w16 => "16" | .w32 => "32" | .w64 => "64"
 theorem bits_pos (w : Wd) : 0 < w.bits := by cases w <;> decide
 theorem lanes_pos (w : Wd) : 0 < w.lanes := by cases w <;> decide
+/-- (Dev) A 32- or 64-bit width: the widths `cas`/`fetch` on a `.dev` cell accept. -/
+def wide32 : Wd → Bool
+  | .w32 | .w64 => true
+  | _ => false
 end Wd
 
-inductive RegAcc | ro | wo | rw deriving DecidableEq, Repr       -- register access (`Acc` is taken: TermRun.Acc, core Acc)
+inductive RegAcc | ro | wo | rw | re deriving DecidableEq, Repr       -- register access (`Acc` is taken: TermRun.Acc, core Acc)
 inductive Mo  | plain | rel | acq deriving DecidableEq, Repr      -- ordering mode of a register access
 /-- A sealed one-word value (`Val.num`): a register, a register block with its already-split indices, a bus address, an
 interrupt line. No introduction form in the language: only the start argument and `regAt` introduce them. -/
@@ -453,13 +462,69 @@ inductive Opq
                                                                              -- `stride` bytes (`Wd.bits w / 8 ≤ stride`)
   | bus
   | irq
+  -- (Dev) the device-indexed family: `d` names the device (an index term, erased at run time, read by `VR` against the
+  -- start's register→device map `devOf`). Additive: the unindexed constructors above are unchanged.
+  | dev (d : Idx)                                                             -- a device handle: its word IS the device
+  | regD (d : Idx) (w : Wd) (acc : RegAcc)                                     -- a register of device `d`
+  | blkD (d : Idx) (n : Nat) (w : Wd) (acc : RegAcc) (stride : Nat) (taken : List Nat)   -- a register block of device `d`
+  | busD (d : Idx)                                                            -- a bus mapping for device `d`
+  | winD (d len : Idx) (al : Nat) (wr : Bool) (mw : Wd)                       -- (WIN) a window of `len` bytes
+  | swin (d len : Idx) (al : Nat) (wr : Bool) (mw : Wd)                       -- (WIN share) a shared window: read-only use, copyable
+  | sreg (d : Idx) (w : Wd) (acc : RegAcc)                                    -- (WIN share) a shared register of device `d`, copyable
+  | line (l : Idx)                                                            -- (Bind) a line's token / slot tag `Line[l]`: affine; only the start introduces it
   deriving DecidableEq, Repr
-/-- Read-pure registers are copyable; everything else is affine (exclusive rights). -/
+/-- Read-pure registers are copyable; everything else is affine (exclusive rights). A device handle is
+copyable (it grants no access by itself). -/
 def Opq.copyable : Opq → Bool
   | .reg _ .ro => true
+  | .dev _ => true
+  | .regD _ _ .ro => true
+  | .swin .. => true
+  | .sreg .. => true
   | _ => false
-def RegAcc.canRead  : RegAcc → Bool | .ro | .rw => true | .wo => false
-def RegAcc.canWrite : RegAcc → Bool | .wo | .rw => true | .ro => false
+/-- (Dev) The device index of an indexed handle. -/
+def Opq.idx : Opq → Option Idx
+  | .dev d | .regD d _ _ | .blkD d _ _ _ _ _ | .busD d | .winD d _ _ _ _ | .swin d _ _ _ _ | .sreg d _ _ | .line d => some d
+  | _ => none
+/-- (WIN) The second index of a handle: a window's length. -/
+def Opq.idx2 : Opq → Option Idx
+  | .winD _ l _ _ _ => some l
+  | .swin _ l _ _ _ => some l
+  | _ => none
+/-- (Dev) Apply `f` to the device index (identity on unindexed handles). -/
+def Opq.mapI (f : Idx → Idx) : Opq → Opq
+  | .dev d => .dev (f d)
+  | .regD d w acc => .regD (f d) w acc
+  | .blkD d n w acc st tk => .blkD (f d) n w acc st tk
+  | .busD d => .busD (f d)
+  | .winD d l al wr mw => .winD (f d) (f l) al wr mw
+  | .swin d l al wr mw => .swin (f d) (f l) al wr mw
+  | .sreg d w acc => .sreg (f d) w acc
+  | .line d => .line (f d)
+  | o => o
+
+@[simp] theorem Opq.mapI_mapI (f g : Idx → Idx) (o : Opq) : (o.mapI f).mapI g = o.mapI (fun d => g (f d)) := by
+  cases o <;> rfl
+
+/-- A pointwise identity on indices leaves a handle unchanged (`simp` discharges the side condition). -/
+@[simp] theorem Opq.mapI_id_of {f : Idx → Idx} (h : ∀ d, f d = d) (o : Opq) : o.mapI f = o := by
+  cases o <;> simp [Opq.mapI, h]
+
+theorem Opq.mapI_congr {f g : Idx → Idx} (h : ∀ d, f d = g d) (o : Opq) : o.mapI f = o.mapI g := by
+  cases o <;> simp [Opq.mapI, h]
+
+@[simp] theorem Opq.idx_mapI (f : Idx → Idx) (o : Opq) : (o.mapI f).idx = (o.idx).map f := by
+  cases o <;> rfl
+
+@[simp] theorem Opq.idx2_mapI (f : Idx → Idx) (o : Opq) : (o.mapI f).idx2 = (o.idx2).map f := by
+  cases o <;> rfl
+
+@[simp] theorem Opq.copyable_mapI (f : Idx → Idx) (o : Opq) : (o.mapI f).copyable = o.copyable := by
+  cases o with
+  | regD d w acc => cases acc <;> rfl
+  | _ => rfl
+def RegAcc.canRead  : RegAcc → Bool | .ro | .rw | .re => true | .wo => false
+def RegAcc.canWrite : RegAcc → Bool | .wo | .rw => true | .ro | .re => false
 /-- The kind flag of a `code` value: plain, or restricted with its fuel and stack budgets and whether it is READ-ONLY
 (a condition function: no store, no protocol advance, only pure externs). -/
 inductive CodeKind | plain | restricted (fuel stack : Nat) (ro : Bool) deriving DecidableEq, Repr
@@ -540,6 +605,7 @@ def shiftI (c : Nat) : Ty → Ty
   | tokE r P e   => tokE (r.shift c) P (e.shift c)
   | share r      => share (r.shift c)
   | cap s r      => cap s (r.shift c)
+  | opq o        => opq (o.mapI (·.shift c))
   | mu t         => mu (t.shiftI c)
   | tex κ t      => tex κ (t.shiftI c)
   | iall t       => iall (t.shiftI (c + 1))
@@ -564,6 +630,7 @@ def idxMentions (k : Nat) : Ty → Bool
   | tokE r _ e   => r.mentions k || e.mentions k
   | share r      => r.mentions k
   | cap _ r      => r.mentions k
+  | opq o        => o.idx.any (·.mentions k) || o.idx2.any (·.mentions k)
   | mu t         => t.idxMentions k
   | tex _ t      => t.idxMentions k
   | iall t       => t.idxMentions (k + 1)
@@ -630,6 +697,7 @@ def wf (nt ni : Nat) : Ty → Bool
   | tokE r _ e   => r.inScope ni && e.inScope ni
   | share r      => r.inScope ni
   | cap _ r      => r.inScope ni
+  | opq o        => o.idx.all (·.inScope ni) && o.idx2.all (·.inScope ni)
   | mu t         => !t.unguarded 0 && t.wf (nt + 1) ni
   | tex _ t      => !t.unguarded 0 && t.wf (nt + 1) ni
   | iall t       => t.wf nt (ni + 1)
@@ -1014,6 +1082,9 @@ def noOwnIn (ke : KEnv) : Ty → Bool
   | ptr .pub t    => noOwnIn ke t
   | ptrOpt .pub t => noOwnIn ke t
   | loc .pub t    => noOwnIn ke t
+  | ptr .dev t    => noOwnIn ke t
+  | ptrOpt .dev t => noOwnIn ke t
+  | loc .dev t    => noOwnIn ke t
   -- §7 row 20: what a region holds is the region's, not this thread's, so an
   -- `own` reference inside it is not an escape.  This is row 17, relaxed.
   | ptr (.rgn _) _    => true
@@ -1060,6 +1131,12 @@ def arrFree : Ty → Bool
   | tex _ t    => arrFree t
   | refine t _ => arrFree t
   | _          => true
+
+/-- (Dev) A cell type a havoc read of device memory may return: fixed-width leaves only. -/
+def devMemCellOK : Ty → Bool
+  | fix _ _    => true
+  | prod a b   => devMemCellOK a && devMemCellOK b
+  | _          => false
 
 /-- **The term layer's affinity** (§7 row 20): may a value of this type be used
 at most once?  Tokens and protocol-word values carry a region; `own`
@@ -1149,6 +1226,9 @@ def sharedOKIn (ke : KEnv) : Ty → Bool
   | ptr .pub t    => coupledOKIn ke t && noOwnIn ke t && sharedOKIn ke t
   | ptrOpt .pub t => coupledOKIn ke t && noOwnIn ke t && sharedOKIn ke t
   | loc .pub t    => coupledOKIn ke t && noOwnIn ke t && sharedOKIn ke t
+  | ptr .dev t    => coupledOKIn ke t && noOwnIn ke t && sharedOKIn ke t
+  | ptrOpt .dev t => coupledOKIn ke t && noOwnIn ke t && sharedOKIn ke t
+  | loc .dev t    => coupledOKIn ke t && noOwnIn ke t && sharedOKIn ke t
   | ptr .own t    => sharedOKIn ke t
   | ptrOpt .own t => sharedOKIn ke t
   | loc .own t    => sharedOKIn ke t
@@ -1451,6 +1531,7 @@ def lowerI (c : Nat) : Ty → Ty
   | tokE r P e   => tokE (r.lower c) P (e.lower c)
   | share r      => share (r.lower c)
   | cap s r      => cap s (r.lower c)
+  | opq o        => opq (o.mapI (·.lower c))
   | mu t         => mu (t.lowerI c)
   | tex κ t      => tex κ (t.lowerI c)
   | iall t       => iall (t.lowerI (c + 1))

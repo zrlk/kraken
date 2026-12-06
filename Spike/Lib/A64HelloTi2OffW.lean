@@ -24,6 +24,8 @@ import Spike.Lib.A64WakeTi2C0
 import Spike.Lib.A64WakeWcMidW
 import Spike.Lib.A64HelloHrdArena
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.Ti2OffW
 
 open CoreLang CoreTerm
@@ -276,7 +278,7 @@ end Pool
 /-- **`offW_of_wsh`'s hold premise at the ti nodes' control**: main's source at the spawn (`SpawnSrcH`, the control
 `MidG (SBH …)` pins) holds nothing. -/
 example {l : WeakMem.AllocLabel} {ws : List TermRun.Word} {c : Ctl}
-    (h : Spike.Lib.HelloMainPreSrc.SpawnSrcH l ws c) : c.hold = none := h.2.1
+    (h : Spike.Lib.HelloMainPreSrc.SpawnSrcH lbs l ws c) : c.hold = none := h.2.1
 
 end Spike.Lib.A64.HelloPh.Ti2OffW
 

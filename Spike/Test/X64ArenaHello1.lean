@@ -4,7 +4,7 @@ layout** (`correctKA`'s `hok`, `hstat`, `hsub`, `hal`, `hz0`, `hc0` are
 satisfiable): the arena `Arena.ofWords 0x1000000 (2^22) 0x600000 (fun _ => 0)`
 (the link's heap region `scc_rt_heap`, `2^22` cells of 16 bytes, the counter
 word `scc_rt_heap_use` in `.data`, no trace words in a header, the runtime's
-`scc_rt_alloc` with `h = 257`) meets `Arena.OK`, places `hello1`'s buffer of
+`scc_rt_alloc` with `h = 271`) meets `Arena.OK`, places `hello1`'s buffer of
 two bytes at offset 8 in 3 units, lies in the layout's
 heap region, 16-aligned; the static link places no label; and no initial
 word of the canonical load (`Rt.X64.initOf`) is in the arena or at the

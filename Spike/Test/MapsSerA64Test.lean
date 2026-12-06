@@ -97,8 +97,10 @@ def trip (src : String) : Except String (Bool × Nat × Nat) := do
   let code (l : String) : Option Nat :=
     (if l.startsWith ".Lser" then (l.drop 5).toNat? else labelAddr items l).map (textBase + ·)
   let (d, t') ← roundTrip t (some ∘ lab) {} code dataBase (Scc.Emit.Data.mapItems ms)
-  -- a tail name reads back as its function's entry address
-  pure (t' == t.flatTails (labelAddr items ·), d.textStart, d.textEnd)
+  let some mr := labelAddr items IR.StackMap.msRetLabel | throw "no morestack ret label"
+  -- a tail name reads back as its function's entry address, and morestack's `ret` as one more
+  -- map, the last (`Tables.withMsRet`)
+  pure (t' == (t.flatTails (labelAddr items ·)).withMsRet mr, d.textStart, d.textEnd)
 
 /-- **Position independence**: the tables' bytes (from `scc_gc_maps` to the end of
 `scc_gc_desc`, with the text's labels or stand-ins) with the unit at its base and moved by `s`
@@ -150,7 +152,7 @@ def srcs : List String :=
 -- fall-through after an overflow check's branch), so nothing is left unlabelled ...
 #guard srcs.map (fun s => (unlabelled s).toOption) == [some [], some [], some [], some [], some []]
 -- ... and serialisation with the text's labels alone succeeds.
-/-- info: Except.ok 1641 -/
+/-- info: Except.ok 1831 -/
 #guard_msgs in #eval serPlain (w_src% "Scc/Test/wake.w")
 -- With stand-in labels the tables survive the bytes, and the descriptor's text range is the text.
 #guard srcs.all fun s => match trip s, tablesOf s with
@@ -175,7 +177,7 @@ text with the stage's items appended reads back (`Scc.Sem.dataSections`) to `Sec
 sections with the stage's data, and the number of table items. -/
 def staged (src : String) : Except String (Bool × Nat) := do
   let (p, its, ms) ← compileW src
-  let (tits, tbl) ← emitTablesWith (fun items a => some ((labelAt items a).getD (standIn a))) p its
+  let (tits, tbl) ← emitTablesWith id (fun items a => some ((labelAt items a).getD (standIn a))) p its
   let text ← Scc.Emit.A64.render (its ++ tits)
   let secs := Scc.Emit.Data.Secs.ofProgram p.data (some ms) tbl
   pure ((Scc.Sem.dataSections text).any (fun d =>
@@ -224,25 +226,28 @@ def stagedPlain (src : String) : String := Id.run do
 /-! ## The serialiser before its linear rewrite (the reference)
 
 `tableItemsOld` is `tableItems` as it was before the rewrite (an accumulator appended to per
-entry, `labelAt` per lookup); the rewrite (`firsts`, `mapM`, `labelIn (labelMap items)`) must
+entry, `labelAt` per lookup), with morestack's `ret` entry appended as `tableItems` now does
+(written out here: key, 258, no roots, no derived pairs, no save words; one more in N), and with
+maps format version 2's sixth entry word (`nSaves`, always 0) and error messages; the rewrite (`firsts`, `mapM`, `labelIn (labelMap items)`) must
 give the same items, or the same error, on every fixture. -/
 
-/-- **The reference serialiser** (`tableItems` before its rewrite, kept verbatim). -/
+/-- **The reference serialiser** (`tableItems` before its rewrite, kept verbatim but for
+morestack's `ret` entry, the sixth entry word of maps version 2 and the error messages). -/
 def tableItemsOld (t : Tables) (labelOf : Nat → Option String) (d : DescLabels := {})
     (isLabel : String → Bool := fun _ => true) : Except String (List DItem) := do
   let lab (a : Nat) : Except String String := match labelOf a with
     | some l => pure l
     | none => throw s!"gc tables: no label at address {a}"
-  unless t.rseq.isEmpty do throw "gc tables: restart descriptors are not in format 1"
+  unless t.rseq.isEmpty do throw "gc tables: restart descriptors are not in scc's tables"
   for m in t.maps do
-    unless m.derived.isEmpty do throw s!"gc tables: derived pairs at {m.pt.addr} are not in format 1"
-    if m.pt.kind == .seqStart then throw s!"gc tables: a sequence start at {m.pt.addr} is not in format 1"
+    unless m.derived.isEmpty do throw s!"gc tables: derived pairs at {m.pt.addr} are not in scc's tables"
+    if m.pt.kind == .seqStart then throw s!"gc tables: a sequence start at {m.pt.addr} is not in scc's tables"
     if m.pt.kind == .call && m.frameless then throw s!"gc tables: a frameless call map at {m.pt.addr}"
   let key (l : String) : DItem := .quadDiff l (some d.textStart)
   let (mapEntries, r) ← t.maps.foldlM (fun (acc, first) m => do
       let l ← lab m.pt.addr
       pure (acc ++ [key l, .quad m.kindWord, .quad m.roots.length, .quad first,
-        .quad 0], first + m.roots.length)) (([] : List DItem), (0 : Nat))
+        .quad 0, .quad 0], first + m.roots.length)) (([] : List DItem), (0 : Nat))
   for s in t.succs do
     for g in s.tail do
       unless isLabel g do throw s!"gc tables: no label {g} (a tail successor at {s.addr})"
@@ -254,8 +259,11 @@ def tableItemsOld (t : Tables) (labelOf : Nat → Option String) (d : DescLabels
   let nexts ← t.succs.flatMap (fun s => s.next.map Sum.inl ++ s.tail.map Sum.inr) |>.mapM fun
     | .inl a => key <$> lab a
     | .inr g => pure (key g)
-  pure ([.align 8, .label mapsSym] ++ mapsHeader t.maps.length r ++ mapEntries ++
-    t.maps.flatMap (fun m => m.roots.map fun r => Kraken.DataImage.Item.quad (encRoot r)) ++
+  let msE : List DItem := match d.msRet with
+    | some l => [key l, .quad 258, .quad 0, .quad 0, .quad 0, .quad 0]
+    | none => []
+  pure ([.align 8, .label mapsSym] ++ mapsHeader (t.maps.length + if d.msRet.isSome then 1 else 0) r ++
+    mapEntries ++ msE ++ t.maps.flatMap (fun m => m.roots.map fun r => Kraken.DataImage.Item.quad (encRoot r)) ++
     [.label succsSym] ++ succsHeader t.succs.length k ++ succEntries ++ nexts ++
     [.label rseqSym, .quad 0, .label descSym] ++ descItems d)
 

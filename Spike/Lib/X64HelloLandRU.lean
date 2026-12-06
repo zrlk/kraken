@@ -30,6 +30,8 @@ import Spike.Lib.X64HelloRootUL
 import Spike.Lib.X64HelloRootO
 import Spike.Lib.X64HelloLand3
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.LandRU
 
 variable {asm : Scc.Sem.X64.Asm}
@@ -72,51 +74,55 @@ local notation "RS0" => Spike.Lib.X64.Rt.rS0 (Ly)
 
 set_option hygiene false in
 /-- `wc_rodata`'s caller's entry invariant at `scc_rt_main`'s region `RS helloLsw v`. -/
-local notation "J'" => fun v : BitVec 64 => rdJH (Ly).lab (RS helloLsw v) (JS (Ly) 0#64 c0S)
+local notation "J'" => fun v : BitVec 64 => rdJH (Ly).lab (RS helloLsw v) (JS (Ly) 0#64 (c0S lbs))
 
 set_option hygiene false in
-local notation "FR" => Spike.Lib.X64HelloRdCf.frH c0S.env
+local notation "FR" => Spike.Lib.X64HelloRdCf.frH (c0S lbs).env
 
 set_option hygiene false in
 /-- main's thread pointer. -/
 local notation "TV" => tpOf (tcbS (Ly))
 
+variable (lbs) in
 /-- **The root's reference memory side at an own map `own`** (`Land.refH` at `own`: `StartH0U.msUHg own` with no
 allocation fragment). `refH` is it at `ownGH`. -/
 noncomputable abbrev refHg (own : State → List (Loc × Val)) (fs : List TermRun.Frame) : MemSide isa :=
-  Spike.Lib.X64.HelloPh.StartH0U.msUHg (asm := asm) hpw i0 own E rd (fun _ _ _ _ _ => False) ls fs
+  Spike.Lib.X64.HelloPh.StartH0U.msUHg lbs (asm := asm) hpw i0 own E rd (fun _ _ _ _ _ => False) ls fs
 
+variable (lbs) in
 /-- **The root's level-0 context at an own map `own`**: `wc_rodata`'s counter add (`GcRdH`, under main's frame) at
 the reference side `refHg own`, under main's thread pointer. `CtxRdH` is it at `ownGH`. -/
 def CtxRdHg (own : State → List (Loc × Val)) : FragS isa := fun s c fs =>
-  CtrAtF (refHg (asm := asm) hpw i0 E rd ls own) (Ly).exe (Ly).endPc (GcRdH hpw i0) s c fs ∧ TP (TV) s
+  CtrAtF (refHg lbs (asm := asm) hpw i0 E rd ls own) (Ly).exe (Ly).endPc (GcRdH lbs hpw i0) s c fs ∧ TP (TV) s
 
+variable (lbs) in
 /-- **The root's level-0 context**: `wc_rodata`'s counter add (`GcRdH`, under main's frame) under main's thread
 pointer. -/
 def CtxRdH : FragS isa := fun s c fs =>
-  CtrAtF (refH (asm := asm) hpw i0 E rd ls) (Ly).exe (Ly).endPc (GcRdH hpw i0) s c fs ∧ TP (TV) s
+  CtrAtF (refH lbs (asm := asm) hpw i0 E rd ls) (Ly).exe (Ly).endPc (GcRdH lbs hpw i0) s c fs ∧ TP (TV) s
 
+variable (lbs) in
 /-- **The root's level-0 context with the child's stack unmapped.** -/
-abbrev CtxRdU : FragS isa := CtxU hpw i0 (CtxRdH (asm := asm) hpw i0 E rd ls)
+abbrev CtxRdU : FragS isa := CtxU hpw i0 (CtxRdH lbs (asm := asm) hpw i0 E rd ls)
 
 /-- `CtxRdH` is `CtxRdHg` at `ownGH`, by definition. -/
-example : CtxRdH (asm := asm) hpw i0 E rd ls =
-    CtxRdHg (asm := asm) hpw i0 E rd ls (Spike.Lib.X64.HelloPh.ownGH (Ly) (Spike.Lib.X64.Rt.Reserve.ntA (Ly).lab)) :=
+example : CtxRdH lbs (asm := asm) hpw i0 E rd ls =
+    CtxRdHg lbs (asm := asm) hpw i0 E rd ls (Spike.Lib.X64.HelloPh.ownGH (Ly) (Spike.Lib.X64.Rt.Reserve.ntA (Ly).lab)) :=
   rfl
 
 /-- **A counter add of `wc_rodata`'s buffer call is in `CtxRdHg own`**: a buffer allocation from `wc_rodata`
 returning to `.Lwc_rodata.x0`, under main's frame and thread pointer, at a memory side that is `refHg own` but for
 `xa`. -/
 theorem hctx_rdRHg (own : State → List (Loc × Val)) (hc : Spike.Lib.X64.Rt.CtrZ o) {ms : MemSide isa}
-    (hms : ms = { refHg (asm := asm) hpw i0 E rd ls own [FR] with xa := ms.xa }) (v : BitVec 64)
+    (hms : ms = { refHg lbs (asm := asm) hpw i0 E rd ls own [FR] with xa := ms.xa }) (v : BitVec 64)
     (m0 : MachineData) (σC : FAS) :
     ∀ q : Call, q.OK ms (Ly).lab → q.ra = ((Ly).lab ".Lwc_rodata.x0").toBitVec →
       ∀ s c, At (Ly).exe (Ly).endPc (aR (mR (RS helloLsw v)))
         (fun m => mF (RS helloLsw v) (FS (Ly) (RS0) helloLsw 0#64 v) m0 σC m ∧
           CallerCells (mR (RS helloLsw v)) (-48) (-160) 8 m ∧
           RdCtx ms (Ly).lab (mR (RS helloLsw v)) (mRdJ0 ((J') v) σC) (mRdJ0 ((J') v) σC) q m)
-        (N (Ly).lab ms q .rmw) s c → TP (TV) s → CtxRdHg (asm := asm) hpw i0 E rd ls own s c [FR] := by
-  obtain ⟨X, rfl⟩ : ∃ X, ms = { refHg (asm := asm) hpw i0 E rd ls own [FR] with xa := X } := ⟨_, hms⟩
+        (N (Ly).lab ms q .rmw) s c → TP (TV) s → CtxRdHg lbs (asm := asm) hpw i0 E rd ls own s c [FR] := by
+  obtain ⟨X, rfl⟩ : ∃ X, ms = { refHg lbs (asm := asm) hpw i0 E rd ls own [FR] with xa := X } := ⟨_, hms⟩
   intro q hq hra s c hAt htp
   refine ⟨⟨_, _, _, q, rfl, ⟨rfl, hq, v, m0, σC, rfl, rfl, hra⟩, ⟨hq.toS, ?_, fun m hm => ?_⟩, hAt⟩, htp⟩
   · by_cases hv : v = topS (Ly) 0#64
@@ -128,19 +134,19 @@ theorem hctx_rdRHg (own : State → List (Loc × Val)) (hc : Spike.Lib.X64.Rt.Ct
     exact Spike.Lib.X64.HelloPh.Land.fstable_aRH hmR hFm (by show (-208 : Int) ≤ -208; decide)
       (by show (8 : Int) ≤ 8; decide)
   · -- the counter word is `own`-independent: `Land.ctr_none_FS` at `refH`
-    exact Spike.Lib.X64.HelloPh.Land.ctr_none_FS (asm := asm) hpw i0 E rd ls hc (fs := [FR]) (X := X) m hm.1.1
+    exact Spike.Lib.X64.HelloPh.Land.ctr_none_FS (lbs := lbs) (asm := asm) hpw i0 E rd ls hc (fs := [FR]) (X := X) m hm.1.1
 
 /-- **A counter add of `wc_rodata`'s buffer call is in `CtxRdH`**: a buffer allocation from `wc_rodata`
 returning to `.Lwc_rodata.x0`, under main's frame and thread pointer (`hctx_rdRHg` at `ownGH`). -/
 theorem hctx_rdRH (hc : Spike.Lib.X64.Rt.CtrZ o) {ms : MemSide isa}
-    (hms : ms = { refH (asm := asm) hpw i0 E rd ls [FR] with xa := ms.xa }) (v : BitVec 64) (m0 : MachineData)
+    (hms : ms = { refH lbs (asm := asm) hpw i0 E rd ls [FR] with xa := ms.xa }) (v : BitVec 64) (m0 : MachineData)
     (σC : FAS) :
     ∀ q : Call, q.OK ms (Ly).lab → q.ra = ((Ly).lab ".Lwc_rodata.x0").toBitVec →
       ∀ s c, At (Ly).exe (Ly).endPc (aR (mR (RS helloLsw v)))
         (fun m => mF (RS helloLsw v) (FS (Ly) (RS0) helloLsw 0#64 v) m0 σC m ∧
           CallerCells (mR (RS helloLsw v)) (-48) (-160) 8 m ∧
           RdCtx ms (Ly).lab (mR (RS helloLsw v)) (mRdJ0 ((J') v) σC) (mRdJ0 ((J') v) σC) q m)
-        (N (Ly).lab ms q .rmw) s c → TP (TV) s → CtxRdH (asm := asm) hpw i0 E rd ls s c [FR] :=
+        (N (Ly).lab ms q .rmw) s c → TP (TV) s → CtxRdH lbs (asm := asm) hpw i0 E rd ls s c [FR] :=
   hctx_rdRHg hpw i0 E rd ls _ hc hms v m0 σC
 
 end Spike.Lib.X64.HelloPh.LandRU

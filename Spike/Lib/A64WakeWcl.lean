@@ -21,6 +21,8 @@ import Spike.Lib.A64WakeWcW1I
 import Spike.Lib.A64StubFacts
 import Spike.Lib.A64WakeOwnGNode
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeWcl
 
 open Kraken Kraken.Promising Kraken.Promising.AArch64
@@ -78,10 +80,10 @@ theorem svc_cl (hd : WakeWcW1I.Ld hp i) {R : Region} {F : MachineData → Prop} 
 cell `cA` the box's base `b` and main's word `m` its id `tcb0`, the source at
 `SpawnSrc l`, `l` fresh at the start (`hl`). -/
 theorem wcl_W1 (hd : WakeWcW1I.Ld hp i) {l : WeakMem.AllocLabel} {b n : Nat} {R : Region} {F : MachineData → Prop}
-    (hl : L0T (Ly).Λ l = none) :
+    (hl : L0T lbs (Ly).Λ l = none) :
     ∀ s c cA m fr,
       At (Ly).exe (WakeSpawnR.endR hp i) R F (wcNS (Ly).lab c (t2 (Ly).lab) (kOf (Ly).lab) cA m fr) s c →
-      cA.toNat = b → m.toNat = tcb0 (Ly).Λ → SpawnSrc l c → W1W hp i E Dt Ctx ls0 l b n s c [] := by
+      cA.toNat = b → m.toNat = tcb0 (Ly).Λ → SpawnSrc lbs l c → W1W lbs hp i E Dt Ctx ls0 l b n s c [] := by
   intro s c cA m fr hA hcA hm hsrc
   rw [← hd.E] at hA
   obtain ⟨hc, hCl⟩ := svc_cl hp i hd hA
@@ -118,10 +120,10 @@ theorem wcl_W1 (hd : WakeWcW1I.Ld hp i) {l : WeakMem.AllocLabel} {b n : Nat} {R 
     exact (Spike.Lib.A64.WriteAb.not_ab_of_pc (show s.st.2 + Int64.ofNat 4 ∉ _ by rw [hpc]; exact hab4) hab).elim
   · refine WakeSrcCtl.placedSE_spawn hsrc ?_ ?_
     · show _ = some s.st.1.regs.X9.toBitVec.toNat
-      rw [show A64ConsumerA.upd (L0T (Ly).Λ) l b l = some b from Spike.Lib.A64.WakePh.PlacedLy.lbl_l _ l b,
+      rw [show A64ConsumerA.upd (L0T lbs (Ly).Λ) l b l = some b from Spike.Lib.A64.WakePh.PlacedLy.lbl_l _ l b,
         hAb.regs, h9, hcA]
     · show _ = some s.st.1.regs.X10.toBitVec.toNat
-      rw [show A64ConsumerA.upd (L0T (Ly).Λ) l b (WakeT1.mainTidLbl 2) = some (tcb0 (Ly).Λ) from
+      rw [show A64ConsumerA.upd (L0T lbs (Ly).Λ) l b (WakeT1.mainTidLbl lbs) = some (tcb0 (Ly).Λ) from
         Spike.Lib.A64.WakePh.PlacedLy.lbl_me b (Spike.Lib.A64.WakePh.PlacedLy.ne_of_fresh hl), hAb.regs, h10, hm]
 
 end Spike.Lib.WakeWcl

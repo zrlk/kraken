@@ -51,7 +51,7 @@ theorem writeSuccs_coh_tw' {A : Arch} {tid : Nat} {iv : InstrViews} {cx cx' : Ct
     {l : Loc} {v : Val} {tr : Option Time} {extra : View} {tw : Time}
     (hc : cx' ∈ writeSuccs A tid iv cx k xcl l v tr extra) (hev : WriteEv tid cx cx' l v tr tw) :
     tw ≤ cx'.views.getCoh l := by
-  rcases (mem_writeSuccs A tid).mp hc with ⟨t, ht, w, hw, -, -, -, hok, rfl⟩ | ⟨hok, rfl⟩
+  rcases (mem_writeSuccs A tid).mp hc with ⟨t, ht, w, hw, -, -, -, hwdv, hok, rfl⟩ | ⟨hok, rfl⟩
   · rcases hev.cases with ⟨-, htw, -⟩ | ⟨hm, -⟩
     · obtain rfl : t = tw := count_erase_eq ht hev.prom
       rw [afterWrite_getCoh]
@@ -186,7 +186,7 @@ promise `ts` is the message `⟨l, v⟩` and every other own promise to `l` lies
 above `ts` (prepay's `NoDead`). -/
 structure StartS (tid : Nat) (c : Config I) (t : Thread I) (g : Ghost) (pf : Option (Loc × Val)) : Prop where
   none : pf = none → ∀ ts ∈ t.prom, ts ∉ g.pend
-  some : ∀ l v, pf = some (l, v) → ∃ ts, ts ∈ t.prom ∧ ts ∈ g.pend ∧ c.mem.get? ts = some ⟨l, v, tid⟩ ∧
+  some : ∀ l v, pf = some (l, v) → ∃ ts, ts ∈ t.prom ∧ ts ∈ g.pend ∧ c.mem.get? ts = some ⟨l, v, tid, Option.none⟩ ∧
     ∀ p ∈ t.prom, p ≠ ts → ∀ w, c.mem.get? p = some w → w.loc = l → ts < p
 
 /-- **Every write of the in-flight location other than the fulfilment
@@ -194,9 +194,9 @@ overtakes the pending promise** (coherence). -/
 theorem overtaken_of_inflight {A : Arch} {tid : Nat} {iv : InstrViews} {cx cx' : Ctx} {k : StoreKind}
     {xcl : Bool} {l : Loc} {v : Val} {trOpt : Option Time} {extra : View} {tw ts : Time}
     (hc : cx' ∈ writeSuccs A tid iv cx k xcl l v trOpt extra) (hev : WriteEv tid cx cx' l v trOpt tw)
-    (hts : ts ∈ cx.prom) (hget : cx.mem.get? ts = some ⟨l, v, tid⟩) (hlt : ts < tw) : cx'.Overtaken := by
+    (hts : ts ∈ cx.prom) (hget : cx.mem.get? ts = some ⟨l, v, tid, none⟩) (hlt : ts < tw) : cx'.Overtaken := by
   have hne : ts ≠ tw := by omega_t
-  refine ⟨ts, by rw [hev.prom]; exact (List.mem_erase_of_ne hne).mpr hts, ⟨l, v, tid⟩, ?_,
+  refine ⟨ts, by rw [hev.prom]; exact (List.mem_erase_of_ne hne).mpr hts, ⟨l, v, tid, none⟩, ?_,
     Nat.le_trans (Nat.le_of_lt hlt) (writeSuccs_coh_tw' hc hev)⟩
   rcases hev.cases with ⟨hm, -⟩ | ⟨hm, -⟩
   · rw [hm]; exact hget
@@ -217,7 +217,7 @@ theorem readSuccs_getCoh_ne {A : Arch} {iv : InstrViews} {cx : Ctx} {k : LoadKin
 theorem writeSuccs_getCoh_ne {A : Arch} {tid : Nat} {iv : InstrViews} {cx cx' : Ctx} {k : StoreKind} {xcl : Bool}
     {l : Loc} {v : Val} {tr : Option Time} {extra : View} (hc : cx' ∈ writeSuccs A tid iv cx k xcl l v tr extra)
     {l' : Loc} (hne : l' ≠ l) : cx'.views.getCoh l' = cx.views.getCoh l' := by
-  rcases (mem_writeSuccs A tid).mp hc with ⟨t, -, w, -, -, -, -, -, -, rfl⟩ | ⟨-, rfl⟩
+  rcases (mem_writeSuccs A tid).mp hc with ⟨t, -, w, -, -, -, -, hwdv, -, rfl⟩ | ⟨-, rfl⟩
   · rw [afterWrite_getCoh]; simp [hne]
   · rw [afterWrite_getCoh]; simp [hne]
 
@@ -306,7 +306,7 @@ theorem NodeRel.storeSG (h : NodeRel tid pl iv rF c t rv₀ g₀ cl₀ σ r g cx
       | true =>
         obtain ⟨-, himp, hgl, hob⟩ := hrel hrl
         have hnotown : tw ∉ cx.prom := fun htp => himp (hgr ▸ hown htp)
-        obtain ⟨hm', rfl⟩ : cx'.mem = (cx.mem.append ⟨l, v, tid⟩).1 ∧ tw = cx.mem.last + 1 := by
+        obtain ⟨hm', rfl⟩ : cx'.mem = (cx.mem.append ⟨l, v, tid, none⟩).1 ∧ tw = cx.mem.last + 1 := by
           rcases hev.cases with ⟨-, htp, -⟩ | h'
           · exact absurd htp hnotown
           · exact h'
@@ -359,7 +359,7 @@ theorem NodeRel.storeSG (h : NodeRel tid pl iv rF c t rv₀ g₀ cl₀ σ r g cx
         exact pl.keep_q_pos (hrel hrl).2.2.1 _ _ hpos
     by_cases hpd : tw ∈ g.pend
     · -- fulfilling the pending promise
-      obtain ⟨-, htp, hget⟩ : cx'.mem = cx.mem ∧ tw ∈ cx.prom ∧ cx.mem.get? tw = some ⟨l, v, tid⟩ := by
+      obtain ⟨-, htp, hget⟩ : cx'.mem = cx.mem ∧ tw ∈ cx.prom ∧ cx.mem.get? tw = some ⟨l, v, tid, none⟩ := by
         rcases hev.cases with h' | ⟨-, rfl⟩
         · exact h'
         · have h1 := h.erase.pend_le hpd; rw [← hmc] at h1; omega_t

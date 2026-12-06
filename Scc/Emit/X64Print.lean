@@ -161,7 +161,10 @@ def ppOp {w : _root_.Width} : Operation w → Option String
   | .xchg r m => do return s!"xchg{sfx w} {ppReg r}, {← ppRM m}"
   | .xadd lock d s => do
     return (if lock then "lock " else "") ++ s!"xadd{sfx w} {ppReg s}, {← ppRM d}"
+  | .cmpxchg lock d s => do
+    return (if lock then "lock " else "") ++ s!"cmpxchg{sfx w} {ppReg s}, {← ppRM d}"
   | .mfence => some "mfence"
+  | .lfence => some "lfence"
   | .div s => do return s!"div{sfx w} {← ppRM s}"
   | .idiv s => do return s!"idiv{sfx w} {← ppRM s}"
   | .cqo => match w with

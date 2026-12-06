@@ -12,6 +12,8 @@ write tail `DtW` (`hdt` by `A64WakeWf.hdtW`).
 import Spike.Lib.WakeOPremW
 import Spike.Lib.WakeOHinit
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeOPremI
 
 open CoreLang CoreTerm
@@ -35,7 +37,7 @@ local notation "Ly" => RuntimeLayout.ofPlaceW hp i
 
 set_option hygiene false in
 /-- `wakeD` at the levels. -/
-local notation "D" => WakeOD.wakeD hp i E cT DtW ls0 (W0W hp i E DtW Ctx ls0 frM) inv0 (W1W hp i E DtW Ctx ls0) inv1
+local notation "D" => WakeOD.wakeD Spike.Lib.WakeT1.wakeLbs hp i E cT DtW ls0 (W0W Spike.Lib.WakeT1.wakeLbs hp i E DtW Ctx ls0 frM) inv0 (W1W Spike.Lib.WakeT1.wakeLbs hp i E DtW Ctx ls0) inv1
 
 set_option hygiene false in
 /-- The entry's marks. -/
@@ -60,8 +62,8 @@ theorem oPrem_WI (hpa : textProgram SccCertificate.asm = .ok o.prog)
     (h1t : Spike.Lib.A64.Flow.WakeWc.H1Take (Ly) (WakeOSide.aW hp i E) inv1)
     (h1o : Spike.Lib.A64.Flow.WakeWc.H1TakeOwn (Ly) (WakeOSide.aW hp i E) inv1)
     (hst : inv0 (threadAt E (Ly).Λ.code.lo o.prog (loadSyms (Ly).Λ o.secs.rodata))
-      ⟨Spike.Lib.WakePreAsm.wakeTh0.term, Spike.Lib.WakePreAsm.wakeTh0.env, none⟩
-      Spike.Lib.WakePreAsm.wakeTh0.stack)
+      ⟨(Spike.Lib.WakePreAsm.wakeTh0 Spike.Lib.WakeT1.wakeLbs).term, (Spike.Lib.WakePreAsm.wakeTh0 Spike.Lib.WakeT1.wakeLbs).env, none⟩
+      (Spike.Lib.WakePreAsm.wakeTh0 Spike.Lib.WakeT1.wakeLbs).stack)
     /- OPEN: the counter's row; the box's store -/
     (hctr0 : ∀ s c fs, inv0 s c fs → Ctx s c fs → WrAt s (D).ar.ctrLoc →
       ∀ c' fs', FrameRun wakeSrc (c, fs) (c', fs') → abi.atSys s = false →

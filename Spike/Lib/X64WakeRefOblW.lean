@@ -29,6 +29,8 @@ import Spike.Lib.X64WakeRefEx
 import Spike.Lib.X64WakeRefBlk
 import Spike.Lib.X64WakeRefLft
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.WakeRefOblW
 
 open CoreLang CoreTerm
@@ -54,13 +56,13 @@ every landed allocation, from the test and blocks (`hblk`) and the lift
 (`hlft`); the other components are discharged. -/
 theorem refObl_W (hpa : cellsOf asm = some o.prog) (hwp : cellsOf asm = some wakeCells)
     (hlo : Λ0.code.lo = Spike.Lib.X64.WakePh.lo) (hDt : ∀ s, Spike.Lib.X64.WakeWf.DtW s → Dt s)
-    (hblk : ∀ l b n, L0T (Ly).Λ l = none →
+    (hblk : ∀ l b n, L0T lbs (Ly).Λ l = none →
       AllocLand (Spike.Lib.X64.WakeOD.arW hp i).heap (Spike.Lib.X64.WakeOD.arW hp i).cells b n →
-      RefBlk asm hp i E Dt Ctx ls0 l b n)
-    (hlft : ∀ l b, RefLft hp i l b) :
-    ∀ l b n, L0T (Ly).Λ l = none →
+      RefBlk lbs asm hp i E Dt Ctx ls0 l b n)
+    (hlft : ∀ l b, RefLft lbs hp i l b) :
+    ∀ l b n, L0T lbs (Ly).Λ l = none →
       AllocLand (Spike.Lib.X64.WakeOD.arW hp i).heap (Spike.Lib.X64.WakeOD.arW hp i).cells b n →
-      Spike.Lib.X64.WakeRefSeg.RefObl asm hp i E cT Dt Ctx ls0 l b n := fun l b n hl hb =>
+      Spike.Lib.X64.WakeRefSeg.RefObl lbs asm hp i E cT Dt Ctx ls0 l b n := fun l b n hl hb =>
   refObl_of asm hp i E cT Dt Ctx ls0 (Spike.Lib.X64.WakeSrcCtl.prog_W hp i hpa hwp ▸ (Ly).lays)
     (hblk l b n hl hb) (refAC hp i hpa hwp hlo ls0 n hl) (refAg hp i hpa hwp hlo l b)
     (Spike.Lib.X64.WakeRefAbSt.refAbSt hp i hpa hwp hlo l b)
@@ -72,23 +74,23 @@ theorem refObl_W (hpa : cellsOf asm = some o.prog) (hwp : cellsOf asm = some wak
 /-- **`hobl` at the root's `Dt := DtW`**: `refObl_W` with `hDt` closed. -/
 theorem refObl_WD (hpa : cellsOf asm = some o.prog) (hwp : cellsOf asm = some wakeCells)
     (hlo : Λ0.code.lo = Spike.Lib.X64.WakePh.lo)
-    (hblk : ∀ l b n, L0T (Ly).Λ l = none →
+    (hblk : ∀ l b n, L0T lbs (Ly).Λ l = none →
       AllocLand (Spike.Lib.X64.WakeOD.arW hp i).heap (Spike.Lib.X64.WakeOD.arW hp i).cells b n →
-      RefBlk asm hp i E Spike.Lib.X64.WakeWf.DtW Ctx ls0 l b n)
-    (hlft : ∀ l b, RefLft hp i l b) :
-    ∀ l b n, L0T (Ly).Λ l = none →
+      RefBlk lbs asm hp i E Spike.Lib.X64.WakeWf.DtW Ctx ls0 l b n)
+    (hlft : ∀ l b, RefLft lbs hp i l b) :
+    ∀ l b n, L0T lbs (Ly).Λ l = none →
       AllocLand (Spike.Lib.X64.WakeOD.arW hp i).heap (Spike.Lib.X64.WakeOD.arW hp i).cells b n →
-      Spike.Lib.X64.WakeRefSeg.RefObl asm hp i E cT Spike.Lib.X64.WakeWf.DtW Ctx ls0 l b n :=
+      Spike.Lib.X64.WakeRefSeg.RefObl lbs asm hp i E cT Spike.Lib.X64.WakeWf.DtW Ctx ls0 l b n :=
   refObl_W asm hp i E cT _ Ctx ls0 hpa hwp hlo (fun _ h => h) hblk hlft
 
 /-- **`hobl` at `Dt := DtW` with the test and blocks closed**:
 `refObl_WD` with `hblk` by `WakeRefStub.refBlk`, the lift `hlft` a premise. -/
 theorem refObl_WC (hpa : cellsOf asm = some o.prog) (hwp : cellsOf asm = some wakeCells)
     (hlo : Λ0.code.lo = Spike.Lib.X64.WakePh.lo) (hA13 : Scc.Cert.Spawn.X64.a13data (Ly).Λ o.prog o.secs = true)
-    (hlft : ∀ l b, RefLft hp i l b) :
-    ∀ l b n, L0T (Ly).Λ l = none →
+    (hlft : ∀ l b, RefLft lbs hp i l b) :
+    ∀ l b n, L0T lbs (Ly).Λ l = none →
       AllocLand (Spike.Lib.X64.WakeOD.arW hp i).heap (Spike.Lib.X64.WakeOD.arW hp i).cells b n →
-      Spike.Lib.X64.WakeRefSeg.RefObl asm hp i E cT Spike.Lib.X64.WakeWf.DtW Ctx ls0 l b n :=
+      Spike.Lib.X64.WakeRefSeg.RefObl lbs asm hp i E cT Spike.Lib.X64.WakeWf.DtW Ctx ls0 l b n :=
   refObl_WD asm hp i E cT Ctx ls0 hpa hwp hlo
     (fun _ _ _ hl _ => Spike.Lib.X64.WakeRefStub.refBlk asm hp i E _ Ctx ls0 hpa hwp hlo hA13 hl) hlft
 
@@ -96,9 +98,9 @@ theorem refObl_WC (hpa : cellsOf asm = some o.prog) (hwp : cellsOf asm = some wa
 `WakeRefLft.refLft`. -/
 theorem refObl_WF (hpa : cellsOf asm = some o.prog) (hwp : cellsOf asm = some wakeCells)
     (hlo : Λ0.code.lo = Spike.Lib.X64.WakePh.lo) (hA13 : Scc.Cert.Spawn.X64.a13data (Ly).Λ o.prog o.secs = true) :
-    ∀ l b n, L0T (Ly).Λ l = none →
+    ∀ l b n, L0T lbs (Ly).Λ l = none →
       AllocLand (Spike.Lib.X64.WakeOD.arW hp i).heap (Spike.Lib.X64.WakeOD.arW hp i).cells b n →
-      Spike.Lib.X64.WakeRefSeg.RefObl asm hp i E cT Spike.Lib.X64.WakeWf.DtW Ctx ls0 l b n :=
+      Spike.Lib.X64.WakeRefSeg.RefObl lbs asm hp i E cT Spike.Lib.X64.WakeWf.DtW Ctx ls0 l b n :=
   refObl_WC asm hp i E cT Ctx ls0 hpa hwp hlo hA13
     (Spike.Lib.X64.WakeRefLft.refLft hp i hpa hwp hlo hA13)
 

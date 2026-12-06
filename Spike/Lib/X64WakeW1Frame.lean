@@ -16,6 +16,8 @@ x86-64 twin of `Spike/Lib/WakeW1Frame.lean` (same names, namespaces with the
 -/
 import Spike.Lib.X64WakeW1Compat
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64WakeW1
 
 open CoreLang CoreTerm
@@ -43,7 +45,7 @@ before the memory's end), the
 memories' growth, and the new core, `PT1` and protocol, with the kernel
 state kept. -/
 theorem post_frame {Q : WakeRel} {D : WSide Q.ι} {μ : Marks} {Λ : Scc.Sem.Layout} {arch : WeakMem.Arch}
-    (hC : WCompat Q D μ Λ arch) {w : Q.ι} {t : Cfg} {s s' : TermRun.Cfg} {t0 t1 t1' : Thread isa}
+    (hC : WCompat lbs Q D μ Λ arch) {w : Q.ι} {t : Cfg} {s s' : TermRun.Cfg} {t0 t1 t1' : Thread isa}
     {s0 s1' : TermRun.TTh} {mem' : Memory} {ts' : Nat → Option Nat} {tp' sp' : List Nat}
     {s1 : TermRun.TTh} (hth : t.1.threads = #[t0, t1]) (hs : s.ths = #[s0, s1]) (hs' : s'.ths = #[s0, s1'])
     (hpre : PreC (Q.SR w) (Q.C w).cT t.1.mem t0.views) (hpt0 : Q.PT0 w t.1.mem s.mem t0 s0)
@@ -52,7 +54,7 @@ theorem post_frame {Q : WakeRel} {D : WSide Q.ι} {μ : Marks} {Λ : Scc.Sem.Lay
     (hcore : Inv2Core Λ (Q.SR w) (Q.P w) (Q.G w)
       (fun i => if i = 0 then Q.own w 0 t0.st s0.stack else Q.own w 1 t1'.st s1'.stack)
       mem' t0 t1' s'.mem s0 s1' ts' tp' sp')
-    (hpt1 : PT1 D w mem' s'.mem t1' s1')
+    (hpt1 : PT1 lbs D w mem' s'.mem t1' s1')
     (hprot : HelloProt (Q.SR w) (Q.C w) (Q.pT w) mem' t0 t1' s'.mem s0 s1' ts' tp' sp')
     (htr : s'.trace = s.trace) :
     Q.Post Λ (t.1.withThread 1 t1' mem', t.2) s' := by

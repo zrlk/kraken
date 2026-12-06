@@ -32,6 +32,8 @@ import Spike.Lib.X64HelloC0S
 import Spike.Lib.X64WakeOSide
 import Spike.Lib.X64WakeHG
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.StartH0G0X
 
 variable {asm : Scc.Sem.X64.Asm}
@@ -80,7 +82,7 @@ local notation "RS0" => Spike.Lib.X64.Rt.rS0 (Ly)
 
 set_option hygiene false in
 /-- The start's labels. -/
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
 
 set_option hygiene false in
 /-- The take site. -/
@@ -90,7 +92,7 @@ set_option hygiene false in
 /-- The root's memory sides at the frames `fs`, owning `ownGHXW`. -/
 local notation "MSF" => fun fs : List TermRun.Frame => Spike.Lib.X64ConsumerA.msOfA (Ly).Λ μ rd
   (Spike.Lib.X64HelloGOf2H.gWH hpw i (Spike.Lib.X64WakeHG.cTW hpw i))
-  (fun s _ => Spike.Lib.X64.HelloPh.ownGHXW (Ly) NT s) (AR) I (LB) (ls0T ls) fs
+  (fun s _ => Spike.Lib.X64.HelloPh.ownGHXW (Ly) NT s) (AR) I (LB) (ls0T lbs ls) fs
 
 set_option hygiene false in
 /-- The start's level at hello's choices, at `ownGHXW`, with frames. -/
@@ -102,7 +104,7 @@ local notation "KR" => Spike.Lib.X64.PhRec.K (Ly) RS0
 
 set_option hygiene false in
 /-- `scc_rt_main`'s entry invariant at `c0S`. -/
-local notation "JW" => JS (Ly) 0#64 c0S
+local notation "JW" => JS (Ly) 0#64 (c0S lbs)
 
 set_option hygiene false in
 /-- The source after the setup's call of `rodata`, at the switch base `v`. -/
@@ -110,7 +112,7 @@ local notation "J'" => fun v : BitVec 64 => rdJH (Ly).lab (RS helloLsw v) (JW)
 
 set_option hygiene false in
 /-- `wc_rodata`'s frame: the setup's call of `rodata` from `c0S`. -/
-local notation "FR" => Spike.Lib.X64HelloRdCf.frH c0S.env
+local notation "FR" => Spike.Lib.X64HelloRdCf.frH (c0S lbs).env
 
 /-- **From `_start` to `wc_rodata`'s heap abort at hello's start choices, level 0, at `ownGHXW`**:
 `StartPlaceX.hello_rd_placeXT` at hello's start choices (`c0S`, `helloSrc`, `L0T`/`ls0T ls`, `cTW`, the take site, `frH c0S.env`, `rdJH` at
@@ -134,7 +136,7 @@ theorem hello_start_rd_h0G0X {E : Scc.Sem.Entry} (hE : E.Ok (Ly).Λ)
       ((MSF) [FR]) (mRdJ0 ((J') v) σC) (J1 σC))
     (hloc : ∀ σC σ c, mRdJ0 ((J') (topS (Ly) 0#64)) σC σ c → ∃ c', LocalRun helloSrc c c' ∧ J1 σC σ c')
     (hq : ∀ σC σ c, J1 σC σ c → ∃ q : Call, q.OK ((MSF) [FR]) (Ly).lab ∧ q.c0 = c ∧
-      q.h = 257#64 ∧ q.k = 2#64 ∧ q.u ((MSF) [FR]) = 3#64)
+      q.h = 271#64 ∧ q.k = 2#64 ∧ q.u ((MSF) [FR]) = 3#64)
     (hxa : ∀ v m0 σC, ∀ q : AG ((MSF) [FR]) (Ly).lab, ∀ F' : MachineData → Prop,
       (∀ m, F' m → mF (RS helloLsw v) (FS (Ly) RS0 helloLsw 0#64 v) m0 σC m) →
       (∀ m, F' m → ∃ mC σ c, Spike.Lib.X64.Abs (mR (RS helloLsw v)) ⟨-48, []⟩ mC σ ∧
@@ -146,7 +148,7 @@ theorem hello_start_rd_h0G0X {E : Scc.Sem.Entry} (hE : E.Ok (Ly).Λ)
         TP (tpOf (tcbS (Ly))) s → ((MSF) [FR]).xa l b w s c) :
     SegWS (WP) KR helloSrc lblS (MSF)
       ((At (Ly).exe (Ly).endPc (entryR E) (fun m => FWN m ∧ Pz RS0 m)
-        (Spike.Lib.X64.Rt.entryN0 (Ly).lab c0S)).at [])
+        (Spike.Lib.X64.Rt.entryN0 (Ly).lab (c0S lbs))).at [])
       (Frag.at (fun s c => ∃ v m0 σC,
           At (Ly).exe (Ly).endPc (mR (RS helloLsw v)) (mF (RS helloLsw v) (FS (Ly) RS0 helloLsw 0#64 v) m0 σC)
             (rX ((MSF) [FR]) (Ly).lab lblS (mR (RS helloLsw v)) (J1 σC) .abort) s c ∧
@@ -154,7 +156,7 @@ theorem hello_start_rd_h0G0X {E : Scc.Sem.Entry} (hE : E.Ok (Ly).Λ)
   have hp : o.prog = SccCode.helloCells := Option.some.inj (hpa.symm.trans hhp)
   have hme' : (Ly).Λ.imms Scc.Sem.SrcSem.setupTerm "me" 0 = some (tcb0 (Ly).Λ) := hme
   exact Spike.Lib.X64.HelloPh.StartPlaceX.hello_rd_placeXT hpw i hE hp hlo0
-    (Spike.Lib.X64HelloRdCf.start_ctl c0S.env) (Spike.Lib.X64.HelloPh.C0S.placedSE_c0S hme') rfl hA13
+    (Spike.Lib.X64HelloRdCf.start_ctl (c0S lbs).env) (Spike.Lib.X64.HelloPh.C0S.placedSE_c0S hme') rfl hA13
     (Spike.Lib.X64WakeOSide.hro_W hpw i) (Spike.Lib.X64.HelloPh.C0S.cfacts_c0S hme')
     (Spike.Lib.X64.WakePh.StartPlaceLy.hfree_W hpw i hstat ls)
     hctr2

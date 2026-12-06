@@ -1,0 +1,7 @@
+-- An import with an interface (Q.i) and no implementation: scc refuses to
+-- compile it (sce's message points to --check-only), and --check-only checks
+-- the program against the interface.
+import Q
+
+def main(u : Unit) : Int =
+  tail inc(41)

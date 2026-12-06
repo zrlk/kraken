@@ -16,6 +16,8 @@ import Spike.Lib.A64WakeHAbStubK
 import Spike.Lib.A64WakeStartH0G
 import Spike.Lib.A64WakeAbOffW
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.WakePh.StartH0C
 
 open Spike.Lib.A64.WakePh.HAbStubK (wc_heapAbStubK hctl_c0W x0W_abort)
@@ -53,10 +55,10 @@ set_option hygiene false in
 /-- The memory side at the start's labels, the entry's marks. -/
 local notation "MSf" => fun fs => Spike.Lib.A64ConsumerA.msOfA (Ly).Λ
   ((Scc.Sem.A64.target (Scc.Sem.A64.kernel 2) E).marks SccCertificate.asm (Ly).Λ) rd G own
-  (Spike.Lib.WakeOD.arW hpw i) I (L0T (Ly).Λ) ls fs
+  (Spike.Lib.WakeOD.arW hpw i) I (L0T lbs (Ly).Λ) ls fs
 
 set_option hygiene false in
-local notation "JW" => fun σC => wJ0 (wNC (Ly).lab (JS (Ly) 0#64 c0W)).J σC
+local notation "JW" => fun σC => wJ0 (wNC (Ly).lab (JS (Ly) 0#64 (c0W lbs))).J σC
 
 /-- **The start's heap-abort exit closes** (`StartH0B`'s `hC`): from
 `wake_start_wc_h0W`'s exit at the frames `[]`, a segment inside `W0` at
@@ -67,12 +69,12 @@ theorem wake_hab_closed {E : Scc.Sem.Entry} {rd : TermRun.Word → Prop} {G : Lo
     (hpa : textProgram SccCertificate.asm = .ok o.prog) (hwp : textProgram SccCertificate.asm = .ok wakeProg)
     (hlo0 : Λ0.code.lo = lo)
     /- named premise: `c0W` placed at every state -/
-    (hpl0 : ∀ s, PlacedSE (Ly).Λ (L0T (Ly).Λ) s c0W []) :
+    (hpl0 : ∀ s, PlacedSE (Ly).Λ (L0T lbs (Ly).Λ) s (c0W lbs) []) :
     SegWS (W0 (Ly).Λ (Spike.Lib.A64.PhRec.μ (Ly)) (ownG (Ly) (Spike.Lib.A64.Rt.Reserve.ntA (Ly).lab))
         (Spike.Lib.WakeOD.arW hpw i) wakeSrc DtW (Spike.Lib.A64.WriteAb.Ab (Ly).lab) (Spike.Lib.WakeOD.ClW hpw i)
-        (Spike.Lib.A64.ThreadsAb.Ac (Ly).lab pfxM) Ctx (L0T (Ly).Λ) (ls0T ls0) frM
+        (Spike.Lib.A64.ThreadsAb.Ac (Ly).lab pfxM) Ctx (L0T lbs (Ly).Λ) (ls0T lbs ls0) frM
         (X0W (Ly) (Spike.Lib.WakeOSide.aW hpw i E)))
-      (Spike.Lib.A64.PhRec.K (Ly) (Spike.Lib.A64.Rt.rS0 (Ly))) wakeSrc (L0T (Ly).Λ) (MSf)
+      (Spike.Lib.A64.PhRec.K (Ly) (Spike.Lib.A64.Rt.rS0 (Ly))) wakeSrc (L0T lbs (Ly).Λ) (MSf)
       (Spike.Lib.Frag.at (fun s c => ∃ v m0 σC,
         At (Ly).exe (Ly).endPc (wR (swR v (-384) 0) 336)
           (wF (swR v (-384) 0) 336 (FS (Ly) (Spike.Lib.A64.Rt.rS0 (Ly)) 384 0#64 v) m0 σC)

@@ -8,7 +8,7 @@ theorem ModeOKb_up {i : Nat} {P : WeakMem.AllocLabel → Option WeakMem.Ts} {S :
     ModeOKb i P S bk μ l c ws → ModeOKb i P S bk μ l c ws' := by
   cases μ with
   | own => exact id
-  | pub | rgn _ =>
+  | pub | rgn _ | dev =>
     rintro ⟨f, h1, h2 | h2 | h2⟩
     · exact ⟨f, h1, Or.inl h2⟩
     · exact ⟨f, h1, Or.inr (Or.inl (hw f h2))⟩
@@ -84,7 +84,7 @@ theorem VRRB_up {ρ : Nat → Nat} {η : TEnv} : ∀ (t : Ty) (rt : Shp) (ws ws'
       exact ⟨⟨l, c, e.vals.symm.trans h1, h2, h3, ModeOKb_up (WLe_view e h1) h5⟩, hR⟩
   | opq _ =>
       intro rt ws ws' R e hv; simp only [VRRB, VRF, VRb2] at hv ⊢
-      obtain ⟨⟨n, hn⟩, hR⟩ := hv; exact ⟨⟨n, e.vals.symm.trans hn⟩, hR⟩
+      exact ⟨OpqR_vals e.vals hv.1, hv.2⟩
   | _ => intro rt ws ws' R e hv; simp only [VRRB] at hv ⊢ <;> first | exact hv | (rw [← e.vals]; exact hv)
 
 section
@@ -95,7 +95,7 @@ theorem LiftOKQ.ce {η₁ η₂ : TEnv} (hm : LiftOKQ cpy σ τ Cp bv η₁ η�
   { wit := rfl, prog := hm.prog, tid := hm.tid, sl := hm.sl, sr := hm.sr, sto := hm.sto, ini := hm.ini, rini := hm.rini,
     pfr := hm.pfr, seen := hm.seen, cown := hm.cown, csto := hm.csto, crini := hm.crini, cpfr := hm.cpfr,
     box := hm.box, cbox := hm.cbox, vbox := hm.vbox, vpfr := hm.vpfr, vseen := hm.vseen, vini := hm.vini,
-    vrini := hm.vrini }
+    vrini := hm.vrini, devOf := hm.devOf, dfix := hm.dfix, cfix := hm.cfix }
 
 theorem LiftCini.ce {η₁ η₂ : TEnv} (h : LiftCini cpy Cp η₁ η₂) : LiftCini cpy Cp (CE η₁) (CE η₂) := h
 

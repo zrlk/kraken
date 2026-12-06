@@ -1,0 +1,9 @@
+CoreLang.Ty : Type
+CoreLang.Ty.devMemCellOK : CoreLang.Ty → Bool
+  eq_def ∀ (x : CoreLang.Ty),
+  x.devMemCellOK =
+    match x with
+    | CoreLang.Ty.fix sg w => true
+    | a.prod b => a.devMemCellOK && b.devMemCellOK
+    | x => false
+CoreLang.Wd : Type

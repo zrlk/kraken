@@ -1,0 +1,22 @@
+CoreLang.Clause2 : Type
+CoreLang.Clause2.o0 : CoreLang.Clause2 → Nat
+CoreLang.Clause2.o1 : CoreLang.Clause2 → Nat
+CoreLang.Clause2.rel : CoreLang.Clause2 → CoreLang.Rel2
+CoreLang.Clause2.s0 : CoreLang.Clause2 → Nat
+CoreLang.Clause2.s1 : CoreLang.Clause2 → Nat
+CoreLang.Idx : Type
+CoreLang.Proto2 : Type
+CoreLang.Proto2.clauses : CoreLang.Proto2 → List CoreLang.Clause2
+CoreTerm.Cx : Type
+CoreTyping.Ent : CoreTerm.Cx → (CoreTyping.Val → Prop) → Prop
+CoreTyping.InState2 : CoreTerm.Cx → CoreLang.Proto2 → CoreLang.Idx → CoreLang.Idx → Nat → CoreLang.Idx → CoreLang.Idx → Prop
+  := fun cx P i0 i1 c k0 k1 =>
+  ∃ cl,
+    P.clauses[c]? = some cl ∧
+      CoreTyping.Ent cx fun ρ =>
+        CoreTyping.ev ρ i0 = cl.s0 * CoreTyping.ev ρ k0 + cl.o0 ∧
+          CoreTyping.ev ρ i1 = cl.s1 * CoreTyping.ev ρ k1 + cl.o1 ∧
+            CoreTyping.Rel2Holds cl.rel (CoreTyping.ev ρ k0) (CoreTyping.ev ρ k1)
+CoreTyping.Rel2Holds : CoreLang.Rel2 → Nat → Nat → Prop
+CoreTyping.Val : Type
+CoreTyping.ev : CoreTyping.Val → CoreLang.Idx → Nat

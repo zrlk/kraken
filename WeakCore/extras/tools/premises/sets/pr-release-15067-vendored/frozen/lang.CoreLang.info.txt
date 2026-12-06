@@ -1,0 +1,78 @@
+CoreLang.Arms : Type
+CoreLang.Arms.combine : CoreLang.Arms → CoreLang.Arms → CoreLang.Arms
+CoreLang.Arms.empty : CoreLang.Arms
+CoreLang.Arms.maxW : CoreLang.Arms → Option Nat
+CoreLang.Arms.optArm : CoreLang.Arms
+CoreLang.Arms.ptrArm : CoreLang.Arms
+CoreLang.Arms.tier : CoreLang.Arms → CoreLang.Tier
+CoreLang.Cap : Type
+CoreLang.CodeKind : Type
+CoreLang.Ctx : Type
+CoreLang.Ctx.cons : Option CoreLang.Idx → CoreLang.Ctx → CoreLang.Ctx
+CoreLang.Ctx.shiftI : CoreLang.Ctx → CoreLang.Ctx
+CoreLang.ECounter : Type
+CoreLang.Idx : Type
+CoreLang.Idx.add : CoreLang.Idx → CoreLang.Idx → CoreLang.Idx
+CoreLang.Idx.lit : Nat → CoreLang.Idx
+CoreLang.Info : Type
+CoreLang.Info.arms : CoreLang.Info → CoreLang.Arms
+CoreLang.Info.leaf : Option CoreLang.Idx → CoreLang.Info
+CoreLang.Info.width : CoreLang.Info → Option CoreLang.Idx
+CoreLang.Kind : Type
+CoreLang.Mode : Type
+CoreLang.Opq : Type
+CoreLang.Pred : Type
+CoreLang.Proto : Type
+CoreLang.Proto.ghost : CoreLang.Proto → Bool
+CoreLang.Proto2 : Type
+CoreLang.Tier : Type
+CoreLang.Ty : Type
+CoreLang.Wd : Type
+CoreLang.info : CoreLang.Ctx → CoreLang.Ty → CoreLang.Info
+  eq_def ∀ (ρ : CoreLang.Ctx) (x : CoreLang.Ty),
+  CoreLang.info ρ x =
+    match x with
+    | CoreLang.Ty.unit => CoreLang.Info.leaf (some (CoreLang.Idx.lit 0))
+    | CoreLang.Ty.void => { width := some (CoreLang.Idx.lit 0), arms := CoreLang.Arms.empty }
+    | CoreLang.Ty.int => CoreLang.Info.leaf (some (CoreLang.Idx.lit 1))
+    | CoreLang.Ty.intS i => CoreLang.Info.leaf (some (CoreLang.Idx.lit 1))
+    | CoreLang.Ty.fix sg w => CoreLang.Info.leaf (some (CoreLang.Idx.lit 1))
+    | CoreLang.Ty.lanes sg w => CoreLang.Info.leaf (some (CoreLang.Idx.lit 1))
+    | a.prod b =>
+      CoreLang.Info.leaf do
+        let __do_lift ← (CoreLang.info ρ a).width
+        let __do_lift_1 ← (CoreLang.info ρ b).width
+        pure (__do_lift.add __do_lift_1)
+    | a.sum b =>
+      have arms := (CoreLang.info ρ a).arms.combine (CoreLang.info ρ b).arms;
+      if arms.maxW.isNone = true then { width := none, arms := arms }
+      else
+        match arms.tier with
+        | CoreLang.Tier.wide => { width := some (CoreLang.Idx.lit 2), arms := arms }
+        | x => { width := some (CoreLang.Idx.lit 1), arms := arms }
+    | σ.code τ k => CoreLang.Info.leaf (some (CoreLang.Idx.lit 1))
+    | CoreLang.Ty.tid => CoreLang.Info.leaf (some (CoreLang.Idx.lit 1))
+    | CoreLang.Ty.opq o => CoreLang.Info.leaf (some (CoreLang.Idx.lit 1))
+    | CoreLang.Ty.array i τ => CoreLang.Info.leaf none
+    | CoreLang.Ty.ptr μ τ => { width := some (CoreLang.Idx.lit 1), arms := CoreLang.Arms.ptrArm }
+    | CoreLang.Ty.ptrOpt μ τ => { width := some (CoreLang.Idx.lit 1), arms := CoreLang.Arms.optArm }
+    | CoreLang.Ty.loc μ τ => { width := some (CoreLang.Idx.lit 1), arms := CoreLang.Arms.optArm }
+    | CoreLang.Ty.word r P => CoreLang.Info.leaf (some (CoreLang.Idx.lit (if P.ghost = true then 0 else 1)))
+    | CoreLang.Ty.tok r st => CoreLang.Info.leaf (some (CoreLang.Idx.lit 0))
+    | CoreLang.Ty.word2 r P => CoreLang.Info.leaf (some (CoreLang.Idx.lit 2))
+    | CoreLang.Ty.tok2 r P i0 i1 => CoreLang.Info.leaf (some (CoreLang.Idx.lit 0))
+    | CoreLang.Ty.epair r P => CoreLang.Info.leaf (some (CoreLang.Idx.lit 2))
+    | CoreLang.Ty.tokE r P e => CoreLang.Info.leaf (some (CoreLang.Idx.lit 0))
+    | CoreLang.Ty.share r => CoreLang.Info.leaf (some (CoreLang.Idx.lit 0))
+    | CoreLang.Ty.cap s r => CoreLang.Info.leaf (some (CoreLang.Idx.lit 0))
+    | CoreLang.Ty.tvar k => CoreLang.Info.leaf (ρ k)
+    | t.mu => CoreLang.info (CoreLang.Ctx.cons none ρ) t
+    | CoreLang.Ty.tex κ t => CoreLang.info (CoreLang.Ctx.cons none ρ) t
+    | t.iall =>
+      have it := CoreLang.info ρ.shiftI t;
+      { width := CoreLang.lowerW it.width, arms := it.arms }
+    | t.iex =>
+      have it := CoreLang.info ρ.shiftI t;
+      { width := CoreLang.lowerW it.width, arms := it.arms }
+    | t.refine ψ => CoreLang.info ρ t
+CoreLang.lowerW : Option CoreLang.Idx → Option CoreLang.Idx

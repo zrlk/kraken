@@ -12,7 +12,7 @@ full name (allowed in every file), `Name@file.txt` (allowed in that file only), 
 the file name.  Only `*.txt` files other than `lang_absent_ok.txt` are compared.  A BASE file reading `ABSENT` lists no constants.
 An allowlist entry that matches nothing is itself a failure (UNUSED-ALLOW).
 Additions and text changes are NOT failures: those are what the premise md5 diff shows the user.
-Typical use: M0 freeze vs pre-M0 freeze (allow RunDRF/ThDRF, renamed); 2b freeze vs M0 freeze (empty).
+Typical use: striping freeze vs pre-striping freeze (allow RunDRF/ThDRF, renamed); 2b freeze vs striping freeze (empty).
 """
 import os
 import sys

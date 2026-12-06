@@ -1,5 +1,5 @@
 /-
-**Item 2, part 4: `counter = N` for the
+**`counter = N` for the
 AArch64 `ldaddal` ticket lock** (`ticketlock_al2.kl`, `ticketlock_al3.kl`),
 public form (`EnvG/TicketLockPublic.lean` for `tkWorkerAl` on `EnvGTDR`).
 

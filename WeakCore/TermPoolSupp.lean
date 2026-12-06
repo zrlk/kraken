@@ -209,7 +209,7 @@ theorem suppAll_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {M
   · exact absurd ((hδ x.1).trans h0) hδn
   exact tgtSupp_of hA hg htg ((hδ x.1).trans hgR) hmh hlab hlow hnw
 
-/-- **The amended `fgnCov` from OPEN `hWbR` alone** (the gap-2 support discharged). -/
+/-- **The amended `fgnCov` from `hWbR` alone** (the gap-2 support discharged; `hWbR` assumed: this lemma is off the headline path, which uses `TermGuardA.fgnCovGA_of`). -/
 theorem fgnCov_of_wb {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {MintOK : Res → Prop} {c0 : Cfg}
     (hsc : TermInterf.StepScopeF p k arch Sp Init MintOK c0)
     (hWb : ∀ {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db pl : Nat → Ts → Res} {i : Nat}

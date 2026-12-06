@@ -1,0 +1,5 @@
+-- An import with an interface: main calls the exported inc.  Accepted.
+import Num
+
+def main(u : Unit) : Int =
+  tail inc(41)

@@ -1,0 +1,46 @@
+-- Test helpers for the frame tests: exit codes 10 * test + r (r in 1..9 names what differed).
+
+import Bytes
+import Fb
+
+-- 10 * t + r when r > 0, else 0.
+def tCode(a : Int * Int) : Int =
+  let (t, r) = a
+  if r = 0 then
+    ret 0
+  else
+    let t2 = t + t
+    let t8 = fTimes4(t2)
+    ret ((t8 + t2) + r)
+
+-- x when x > 0, else y (the first failing test wins; every test runs).
+def tFirst(a : Int * Int) : Int =
+  let (x, y) = a
+  if x = 0 then
+    ret y
+  else
+    ret x
+
+-- 0 when x = w, else r.
+def tEq(a : Int * Int * Int) : Int =
+  let (x, w, r) = a
+  if x = w then
+    ret 0
+  else
+    ret r
+
+-- 0 when (c, p) = (wc, wp), 1 when c differs, 2 when p differs.
+def tPair(a : Int * Int * Int * Int) : Int =
+  let (c, wc, p, wp) = a
+  if c = wc then
+    tail tEq(p, wp, 2)
+  else
+    ret 1
+
+-- 0 when a[0..c) = b[0..c), else r.
+def tBytes{m, n}(a : {Loc pub Array[m] U8 | ini >= m} * Int[m] * {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int) : Int =
+  let (x, xl, y, yl, c, r) = a
+  if (diffB{m, n}(x, xl, 0, y, yl, 0, c)) = 0 then
+    ret 0
+  else
+    ret r

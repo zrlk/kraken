@@ -49,22 +49,22 @@ theorem prepayGenericTD {A : Arch} {D : Dispenser} (tid : Nat) (pl : Plan) (σ :
     (E : Erase (setRes rF tid σ.r) g (fun _ => True) c) (hwb : WriteBound A σ.vs k l (c.mem.last + 1))
     (hX : D.TX g c) (hlx : l ≠ D.x) :
     ∃ (r' : Res) (g' : Ghost),
-      Erase (setRes rF tid r') g' (fun _ => True) (PromisedBy c tid t₁ ⟨l, v, tid⟩) ∧ g.Le g' ∧
-      (c.mem.append ⟨l, v, tid⟩).2 ∈ g'.pend ∧ (∀ ts, ts ∈ g.pend → ts ∈ g'.pend) ∧
-      (∀ ts, ts ∈ g'.pend → ts ∈ g.pend ∨ ts = (c.mem.append ⟨l, v, tid⟩).2) ∧
+      Erase (setRes rF tid r') g' (fun _ => True) (PromisedBy c tid t₁ ⟨l, v, tid, Option.none⟩) ∧ g.Le g' ∧
+      (c.mem.append ⟨l, v, tid, Option.none⟩).2 ∈ g'.pend ∧ (∀ ts, ts ∈ g.pend → ts ∈ g'.pend) ∧
+      (∀ ts, ts ∈ g'.pend → ts ∈ g.pend ∨ ts = (c.mem.append ⟨l, v, tid, Option.none⟩).2) ∧
       r' = pl.after l v (c.mem.last + 1) σ.cl σ.r ∧
       (∀ x, mayWrite r' g' x → mayWrite σ.r g x) ∧
       (∀ b, b ≤ c.mem.last → ∀ ρ x, reachB ρ g' x b → reachB ρ g x b) ∧
       (∀ b, b ≤ c.mem.last → (∀ t, c.threads[tid]? = some t → max t.views.vwNew t.views.vCAP ≤ b) →
         ∀ x, reachB r' g' x b → reachB σ.r g x b) ∧
-      D.TX g' (PromisedBy c tid t₁ ⟨l, v, tid⟩) := by
+      D.TX g' (PromisedBy c tid t₁ ⟨l, v, tid, Option.none⟩) := by
   obtain ⟨r', ss, E', hle, hpend, hkeep, hnew, hr', hacq, hK2, hK1⟩ :=
     prepayGenericG (A := A) tid pl σ k l v c g rF t₁ ‹pl.Valid› hok hanc ht E hwb
   -- `TX` after the promise: no message to `x`
-  have hsz := Config.withThread_size c tid { t₁ with prom := t₁.prom ++ [(c.mem.append ⟨l, v, tid⟩).2] }
-    (c.mem.append ⟨l, v, tid⟩).1
-  have hC : D.CountInv (PromisedBy c tid t₁ ⟨l, v, tid⟩) :=
-    hX.2.append (w := ⟨l, v, tid⟩) rfl (fun h => absurd h hlx) hsz (fun h => absurd h hlx)
+  have hsz := Config.withThread_size c tid { t₁ with prom := t₁.prom ++ [(c.mem.append ⟨l, v, tid, Option.none⟩).2] }
+    (c.mem.append ⟨l, v, tid, Option.none⟩).1
+  have hC : D.CountInv (PromisedBy c tid t₁ ⟨l, v, tid, Option.none⟩) :=
+    hX.2.append (w := ⟨l, v, tid, Option.none⟩) rfl (fun h => absurd h hlx) hsz (fun h => absurd h hlx)
   exact ⟨r', _, E', hle, hpend, hkeep, hnew, hr', hacq, hK2, hK1,
     ⟨Dispenser.TicketInv.grow E hX.1 (Memory.Prefix.append _ _) hC.monoX rfl rfl rfl
       (fun s hs => List.mem_append_left _ hs), hC⟩⟩
@@ -200,6 +200,7 @@ theorem InvGTD.prepay (H : LinkHypsTD A tid pl D Q) {cl : Prop} {c₀ c : Config
   have hv := envExt_views he hC₀.rel.ht ht
   obtain ⟨hst, hC⟩ := hC₀.transport he hg ht hnp E
   have hQ : Q t₁.st σ := hst ▸ hQ₀
+  have hwd : w.dev = none := Thread.RelFulfilsLive.dev_none (m := { w with tid }) hrel (Memory.get?_append_last _ _)
   obtain ⟨tree, hex, hrfl⟩ := hrel
   have hsh := H.shape _ _ hQ tree hex
   have hFS := relFulfilsLive_firstStore (List.mem_append_right _ (List.mem_singleton_self _))
@@ -212,7 +213,7 @@ theorem InvGTD.prepay (H : LinkHypsTD A tid pl D Q) {cl : Prop} {c₀ c : Config
       (fun s k ⟨h1, h2, h3, h4, h5⟩ => ⟨h1, h2, h3, h4.fence k, h5⟩) tree σ hFS hJ
       ⟨rfl, rfl, rfl, WBnd.of_viewsLe hC.rel.views, rfl⟩
   obtain ⟨r', g', E', hX', hgle, hpend, hkeep, hnew, hCo, hacq, hK2, hK1⟩ :=
-    hC.prepay_of_firstStoreGX (Ex := (· ≠ D.x)) (Y := D.TX) H.valid rF w And.left ht E hm tree hex hsh hFS
+    hC.prepay_of_firstStoreGX (Ex := (· ≠ D.x)) (Y := D.TX) H.valid rF w hwd And.left ht E hm tree hex hsh hFS
       ⟨σ', k, xcl, l, v, hP, hok, hlx, hΦ⟩
       (fun σ' k l v hok hlx hanc E0 hwb => by
         obtain ⟨r', g', h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩ :=

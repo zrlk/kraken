@@ -18,11 +18,11 @@ namespace Spike.Lib.X64WakeSrcDefs
 `p`): `let t = spawn worker p in tail waitLoop c`. -/
 def spawnTerm : CoreTerm.Expr :=
   .let_ "t"
-    (.spawn "worker" (.var "p")
+    (.tcall .spawn "worker" [] (.var "p")
       (.prod (.ptr .pub .int) .tid) [])
     (.tail "waitLoop" [] (.var "c") [])
 
-/-- **The main thread's own `ThreadId`'s label** in a start of label stripe `cap`. -/
-def mainTidLbl (cap : Nat) : WeakMem.AllocLabel := TermRun.freshLabel 0 (max cap 1) 0 0
+/-- **The main thread's own `ThreadId`'s label** in a start of label base `lbs`. -/
+def mainTidLbl (lbs : Nat) : WeakMem.AllocLabel := TermRun.freshLabel lbs 1 0 0
 
 end Spike.Lib.X64WakeSrcDefs

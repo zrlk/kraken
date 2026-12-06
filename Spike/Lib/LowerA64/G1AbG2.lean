@@ -271,6 +271,12 @@ theorem noS_of_tailOf {bad : Op → Prop} {t e : Expr} (ht : Spike.Lib.LowerNode
   | unpackT _ _ _ _ ih => exact ih he
   | yes _ _ _ _ ih => exact ih he.1
   | no _ _ _ _ ih => exact ih he.2
+  | lt _ _ _ _ _ ih => exact ih he.1
+  | ge _ _ _ _ _ ih => exact ih he.2
+  | null _ _ _ _ ih => exact ih he.1
+  | nonnull _ _ _ _ ih => exact ih he.2
+  | casOk _ _ _ _ _ _ _ _ ih => exact ih he.1
+  | casFail _ _ _ _ _ _ _ _ ih => exact ih he.2
 
 /-- **A node's states have memories in its frame condition.** -/
 theorem at_F {exe : _root_.Executable} {endPc : Int64} {R : Spike.Lib.Region} {F : MachineData → Prop}

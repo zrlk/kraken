@@ -7,7 +7,7 @@ reads it through `%fs:0`, so main's owned words carry it from there on,
 appended to `ownG`'s (`ownGX`). The worker's map is not changed.
 
 - `tcbM`, `mOf_hdr0`, `tcb1Q_tcbOf`, `tcbM_tcbOf`: main's TCB word, as the
-  first call's `tcbOf` (checked by `decide`, `mOf 3331 = 0`).
+  first call's `tcbOf` (checked by `decide`, `mOf 3359 = 0`).
 - `selfOwn L s`: main owns `tcbM` at `s`: on a pool stack at a pc from
   `scc_rt_start`'s `.x1` on (main after `scc_rt_start`'s switch; below
   `.x1`, `_start` and `scc_rt_start`'s head, never on the pool, so there
@@ -121,6 +121,8 @@ theorem writeTree_and {σ : Type} {G G' : Loc → Val → Prop} :
   | .store _ _ _ _ _, h, h' => ⟨⟨h.1, h'.1⟩, fun b => writeTree_and (h.2 b) (h'.2 b)⟩
   | .rmw _ _ _ _ _, h, h' => ⟨fun o v hv => ⟨h.1 o v hv, h'.1 o v hv⟩, fun v => writeTree_and (h.2 v) (h'.2 v)⟩
   | .fence _ _, h, h' => fun u => writeTree_and (h u) (h' u)
+  | .devRead _ _ _ _ _, h, h' => ⟨fun v hv => ⟨h.1 v hv, h'.1 v hv⟩, fun v => writeTree_and (h.2 v) (h'.2 v)⟩
+  | .devWrite _ _ _ _ _, h, h' => ⟨⟨h.1, h'.1⟩, fun u => writeTree_and (h.2 u) (h'.2 u)⟩
 
 /-- **`OwnUpd` with appended words** the write is not to. -/
 theorem ownUpd_append {ow ow' x : List (Loc × Val)} {L₀ : Loc} {V : Val} (h : OwnUpd ow ow' L₀ V)

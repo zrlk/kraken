@@ -1,0 +1,13 @@
+CoreLang.Idx : Type
+CoreLang.Ty : Type
+CoreLang.Wd : Type
+CoreLang.bitsIn : CoreLang.Ty → Bool
+  eq_def ∀ (x : CoreLang.Ty),
+  CoreLang.bitsIn x =
+    match x with
+    | CoreLang.Ty.unit => true
+    | CoreLang.Ty.fix sg w => true
+    | CoreLang.Ty.lanes sg w => true
+    | a.prod b => CoreLang.bitsIn a && CoreLang.bitsIn b
+    | CoreLang.Ty.array i t => CoreLang.bitsIn t
+    | x => false

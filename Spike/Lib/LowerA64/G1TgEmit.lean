@@ -581,6 +581,18 @@ theorem subWordStoreDyn_plain (w : Scc.IR.Width) (release : Bool) : PlainI (subW
   · exact PlainI.one _ rfl
   · exact PlainI.one _ rfl
 
+theorem devSubWordStore_plain (w : Scc.IR.Width) (release : Bool) :
+    PlainI (devSubWordStore w release) := by
+  unfold devSubWordStore
+  split <;> exact PlainI.cons (PlainI.one _ rfl) .nil
+
+theorem narrowStore_plain (devs : List Scc.IR.Reg) (base : Scc.IR.Reg) (w : Scc.IR.Width)
+    (release : Bool) : PlainI (narrowStore devs base w release) := by
+  unfold narrowStore
+  split
+  · exact devSubWordStore_plain _ _
+  · exact subWordStoreDyn_plain _ _
+
 theorem cmpImm_plain (w : RegWidth) (a : XReg) (n : Int) : PlainI (cmpImm w a n) := by
   unfold cmpImm
   split

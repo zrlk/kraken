@@ -3,7 +3,7 @@ import Spike.Lib.Hello1Src
 
 /-!
 **`EnvLit` from the start before the setup block** (ISA-neutral). The start
-`setupStart cap meW` (`Scc/Sem/SrcOut.lean`) binds `me` at `Ptr pub Void` to
+`setupStart meW` (`Scc/Sem/SrcOut.lean`) binds `me` at `Ptr pub Void` to
 `meW` and `u` to the unit and runs `setupTerm`: `let r = call rodata u;
 let a = (r, me); tail main a`. `setupInit` lets the start's `meW` be any
 word, so the simulation picks a number (`meNum`). Along `setupTerm`, with

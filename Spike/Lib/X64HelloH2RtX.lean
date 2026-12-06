@@ -19,6 +19,8 @@ and the worker's TCB words (`ownSH`, `ownSWH`) up to the clone, so the root's th
 import Spike.Lib.X64HelloH2Rt
 import Spike.Lib.X64HelloOwnSX
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.H2RtX
 
 open Kraken Kraken.Promising Kraken.Promising.X64
@@ -76,6 +78,7 @@ set_option hygiene false in
 /-- The layout of `ofPlaceWX`. -/
 local notation "Ly" => RuntimeLayout.ofPlaceWX hp i
 
+variable (lbs) in
 /-- **`h2`'s memory side at the self words**: `H2Rt.ms2H` with main's owned words `ownGHXW … ntA`. -/
 noncomputable def ms2HX (l : WeakMem.AllocLabel) (b n : Nat) (l' : WeakMem.AllocLabel) (b' n' : Nat) :
     List TermRun.Frame → MemSide isa :=
@@ -83,25 +86,25 @@ noncomputable def ms2HX (l : WeakMem.AllocLabel) (b n : Nat) (l' : WeakMem.Alloc
     ((Scc.Sem.X64.target (Scc.Sem.X64.kernel 2) E).marks asm (Ly).Λ) (fun _ => True)
     (gWH hp i (Spike.Lib.X64WakeHG.cTW hp i)) (fun s _ => ownGHXW (Ly) (ntA (Ly).lab) s)
     (Spike.Lib.X64.WakeOD.arW hp i)
-    (fun _ _ _ _ _ => False) (lbl2H (Spike.Lib.X64WakeLoadT.L0T (Ly).Λ) l b l' b')
-    (Spike.Lib.X64ConsumerA.updN (Spike.Lib.X64ConsumerA.updN (Spike.Lib.X64WakeLoadT.ls0T ls) l n) l' n')
+    (fun _ _ _ _ _ => False) (lbl2H (Spike.Lib.X64WakeLoadT.L0T lbs (Ly).Λ) l b l' b')
+    (Spike.Lib.X64ConsumerA.updN (Spike.Lib.X64ConsumerA.updN (Spike.Lib.X64WakeLoadT.ls0T lbs ls) l n) l' n')
 
 variable {l : WeakMem.AllocLabel} {b n : Nat} {l' : WeakMem.AllocLabel} {b' n' : Nat}
 
 /-- `ms2HX` is `ms2H` with the owned words `ownGHXW`. -/
 theorem ms2HX_eq (fs : List TermRun.Frame) :
-    ms2HX asm hp i E ls l b n l' b' n' fs =
-      { H2Rt.ms2H asm hp i E ls l b n l' b' n' fs with own := fun s => ownGHXW (Ly) (ntA (Ly).lab) s } :=
+    ms2HX lbs asm hp i E ls l b n l' b' n' fs =
+      { H2Rt.ms2H lbs asm hp i E ls l b n l' b' n' fs with own := fun s => ownGHXW (Ly) (ntA (Ly).lab) s } :=
   rfl
 
 /-- `ownGH`'s words are `ownGHXW`'s. -/
-theorem own_sub : ∀ s x, x ∈ (H2Rt.ms2H asm hp i E ls l b n l' b' n' []).own s →
+theorem own_sub : ∀ s x, x ∈ (H2Rt.ms2H lbs asm hp i E ls l b n l' b' n' []).own s →
     x ∈ ownGHXW (Ly) (ntA (Ly).lab) s :=
   fun _ _ h => List.mem_append_left _ (List.mem_append_left _ h)
 
 set_option hygiene false in
 /-- `h2`'s memory side at the self words at no frames. -/
-local notation "ms2" => ms2HX asm hp i E ls l b n l' b' n' []
+local notation "ms2" => ms2HX lbs asm hp i E ls l b n l' b' n' []
 
 variable {F : MachineData → Prop} {R : Spike.Lib.Region}
 
@@ -110,7 +113,7 @@ section Fields
 variable (hlab : ∀ l x, codeLabel lo helloCells l = some x → (Ly).lab l = Int64.ofNat x)
   (hstat : Λ0.static = fun _ => none)
   (hA13 : Scc.Cert.Spawn.X64.a13data (Ly).Λ o.prog o.secs = true)
-  (hf : Fresh2H (Spike.Lib.X64.WakeOD.arW hp i) (Spike.Lib.X64WakeLoadT.L0T (Ly).Λ) l b n l' b' n')
+  (hf : Fresh2H (Spike.Lib.X64.WakeOD.arW hp i) (Spike.Lib.X64WakeLoadT.L0T lbs (Ly).Λ) l b n l' b' n')
 
 include hlab hstat hA13 hf in
 /-- `H2Rt.resA_H2` at `ms2HX`. -/

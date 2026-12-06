@@ -22,6 +22,8 @@ x86-64 twin of `Spike/Lib/WakeW1Unpk.lean` (same names, namespaces with the
 -/
 import Spike.Lib.X64WakeW1Post
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64WakeW1
 
 open CoreLang CoreTerm
@@ -35,7 +37,7 @@ variable {Q : WakeRel} {D : WSide Q.ι} {μ : Marks} {Λ : Scc.Sem.Layout} {arch
 (`post_frame` with `s0` replaced by `{ s0 with permit := p }`; main's side
 by `WCompatX.pt0p` and `WCompatX.krp`, the core and the protocol read no
 permit). -/
-theorem post_frame0 (hC : WCompat Q D μ Λ arch) (hx : WCompatX Q D) {w : Q.ι} {t : Cfg} {s s' : TermRun.Cfg}
+theorem post_frame0 (hC : WCompat lbs Q D μ Λ arch) (hx : WCompatX Q D) {w : Q.ι} {t : Cfg} {s s' : TermRun.Cfg}
     {t0 t1 t1' : Thread isa} {s0 s1' : TermRun.TTh} {mem' : Memory} {ts' : Nat → Option Nat}
     {tp' sp' : List Nat} {s1 : TermRun.TTh} (p : Option Nat) (hth : t.1.threads = #[t0, t1])
     (hs : s.ths = #[s0, s1]) (hs' : s'.ths = #[{ s0 with permit := p }, s1'])
@@ -45,7 +47,7 @@ theorem post_frame0 (hC : WCompat Q D μ Λ arch) (hx : WCompatX Q D) {w : Q.ι}
     (hcore : Inv2Core Λ (Q.SR w) (Q.P w) (Q.G w)
       (fun i => if i = 0 then Q.own w 0 t0.st s0.stack else Q.own w 1 t1'.st s1'.stack)
       mem' t0 t1' s'.mem s0 s1' ts' tp' sp')
-    (hpt1 : PT1 D w mem' s'.mem t1' s1')
+    (hpt1 : PT1 lbs D w mem' s'.mem t1' s1')
     (hprot : HelloProt (Q.SR w) (Q.C w) (Q.pT w) mem' t0 t1' s'.mem s0 s1' ts' tp' sp')
     (htr : s'.trace = s.trace) :
     Q.Post Λ (t.1.withThread 1 t1' mem', t.2) s' := by
@@ -65,8 +67,8 @@ variable {w : Q.ι} {t : Cfg} {s : TermRun.Cfg} {t0 t1 : Thread isa} {s0 s1 : Te
 /-- **The `unpk` row keeps `Post`**: the worker's RMW writing `1` to main's
 permit word, out of every label (appended, or fulfilling a promise), is
 matched by the source worker's `unpark` of main. -/
-theorem post_unpk (hC : WCompat Q D μ Λ arch) (hx : WCompatX Q D) (hwf : Λ.WF)
-    (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hex : SrcSem.mainExit s = [])
+theorem post_unpk (hC : WCompat lbs Q D μ Λ arch) (hx : WCompatX Q D) (hwf : Λ.WF)
+    (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hex : SrcSem.mainExit s = [])
     (hns : abi.atSys t1.st = false) {outs : List (Except String (Outcome isa))} {o : Outcome isa}
     (hso : stepOne Arch.tso t1 1 t.1.mem = some outs) (ho : .ok o ∈ outs)
     (hco : CertOkC Arch.tso (certSem abi Arch.tso μ t.2 1) 1 o.thread o.mem)
@@ -187,7 +189,7 @@ theorem post_unpk (hC : WCompat Q D μ Λ arch) (hx : WCompatX Q D) (hwf : Λ.WF
       refine ⟨hwi, hstk, h.pt1.2.2.1, .inr (.inr (.inr (.inr rfl))), fun hp => ?_, fun _ => ?_,
         by simp [s1x, hs1p], fun k hk => by simp [s1x, hs1p] at hk, hnd⟩
       · exfalso; rcases hp with hp | hp <;> simp [wkTail, wkBody] at hp
-      · have hcj' : EnvCJ (D.cw w) s1.env := hcj
+      · have hcj' : EnvCJ lbs (D.cw w) s1.env := hcj
         simpa [s1x, EnvCJ, TermRun.evalAt, TermRun.lookupE, List.find?_cons] using hcj'
     · rw [hsm]
       have hS0 : CProtS (Q.SR w) (Q.C w) oc s.mem s1 tp' sp :=
@@ -254,7 +256,7 @@ theorem post_unpk (hC : WCompat Q D μ Λ arch) (hx : WCompatX Q D) (hwf : Λ.WF
             h3⟩ }
     have hcore := core1_append h.core
       (own' := fun i => if i = 0 then Q.own w 0 t0.st s0.stack else Q.own w 1 o.thread.st s1.stack)
-      (w := ⟨wordLoc A.toNat, 1, 1⟩) (t1' := o.thread) (sm' := s.mem) (s1' := s1) (ts' := ts) (tp' := tp)
+      (w := ⟨wordLoc A.toNat, 1, 1, none⟩) (t1' := o.thread) (sm' := s.mem) (s1' := s1) (ts' := ts) (tp' := tp)
       (sp' := sp) (by simp) rfl hf (.inl rfl) (h.core.mem.runtime_write hout)
       (fun k hk => by rw [hp]; exact h.core.tp_prom k hk)
       (fun k w' hk hg' hin' => by
@@ -285,7 +287,7 @@ theorem post_unpk (hC : WCompat Q D μ Λ arch) (hx : WCompatX Q D) (hwf : Λ.WF
 /-- **`unpark_src`**: a step of the worker at its unpark keeps `Post`: the
 `unpk` row by `post_unpk`, the other rows as in `post_step1_of`, matched by
 a source run with no observable event. -/
-theorem unpark_src_of (hC : WCompat Q D μ Λ arch) (hx : WCompatX Q D) (hwf : Λ.WF) {t t' : Cfg}
+theorem unpark_src_of (hC : WCompat lbs Q D μ Λ arch) (hx : WCompatX Q D) (hwf : Λ.WF) {t t' : Cfg}
     {s : TermRun.Cfg} {es : List Ev} (hpost : Q.Post Λ t s) (hu : Q.atUnpk t s)
     (hs : (machine (kernel 2)).Step μ 1 t es t') :
     ∃ s', (srcS D.p arch).Run s (obs es) s' ∧ Q.Post Λ t' s' := by

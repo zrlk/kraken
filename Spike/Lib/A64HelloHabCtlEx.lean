@@ -9,14 +9,16 @@ with no premise but the placement witness `hp` (unlike level 1's `c0H`, whose `s
 -/
 import Spike.Lib.A64HelloHabCtlRdM
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.HabCtlEx
 
 /-- Level 0's placement at every state from `hp` alone (`HabCtlRdM.placedSE_rdCN_iRdM`). -/
 example {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.A64.Out} {Λ0 : Scc.Sem.Layout}
     (hp : PlaceW pcfg Λ0 o) (s : Kraken.Promising.AArch64.State) :
     Spike.Lib.A64ConsumerS.PlacedSE (Spike.Lib.A64.Rt.RuntimeLayout.ofPlaceW hp (ImmsMe.iRdM Λ0)).Λ
-      (Spike.Lib.WakeLoadT.L0T (Spike.Lib.A64.Rt.RuntimeLayout.ofPlaceW hp (ImmsMe.iRdM Λ0)).Λ) s
-      Spike.Lib.HelloRodataSrc.rdCN [Spike.Lib.HelloRdCf.frH Spike.Lib.A64.HelloPh.C0S.c0S.env] :=
+      (Spike.Lib.WakeLoadT.L0T lbs (Spike.Lib.A64.Rt.RuntimeLayout.ofPlaceW hp (ImmsMe.iRdM Λ0)).Λ) s
+      Spike.Lib.HelloRodataSrc.rdCN [Spike.Lib.HelloRdCf.frH (Spike.Lib.A64.HelloPh.C0S.c0S lbs).env] :=
   HabCtlRdM.placedSE_rdCN_iRdM hp s
 
 end Spike.Lib.A64.HelloPh.HabCtlEx

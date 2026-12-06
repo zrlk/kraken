@@ -1,4 +1,94 @@
-import WeakCore.TermMain
+import WeakCore.TermFgnClos
+import WeakCore.TermRiniCohW
+import WeakCore.TermOwnCMain
+import WeakCore.TermCellOwn
+import WeakCore.TermPubCons
+import WeakCore.TermPredHoldP
+import WeakCore.TermPredStoreFree
+import WeakCore.TermPredHoldW
+import WeakCore.TermPlantWin
+import WeakCore.TermZwIniP
+import WeakCore.TermInterf
+import WeakCore.TermPlantFrz
+import WeakCore.TermBal
+import WeakCore.TermInit
+import WeakCore.TermFreshU
+import WeakCore.TermDwf
+import WeakCore.TermWdCover
+import WeakCore.TermIall
+import WeakCore.TermK5Z
+import WeakCore.TermBufPubT
+import WeakCore.TermRunLocK
+import WeakCore.TermBiiF
+import WeakCore.TermNoHold
+import WeakCore.TermPlantF
+import WeakCore.TermPlantS
+import WeakCore.TermPlantP
+import WeakCore.TermStoreNI
+import WeakCore.TermPromNU
+import WeakCore.TermSeenHid
+import WeakCore.TermShty
+import WeakCore.TermOwnFresh
+import WeakCore.TermOwnNet
+import WeakCore.TermCohLe
+import WeakCore.TermCertScope
+import WeakCore.TermRmw
+import WeakCore.TermPinBIOf
+import WeakCore.TermWin
+import WeakCore.TermB5
+import WeakCore.TermPromPred
+import WeakCore.TermStepPred
+import WeakCore.TermPlantW2
+import WeakCore.TermPlantH
+import WeakCore.TermPromStep
+import WeakCore.TermMsgWords
+import WeakCore.TermBNamed
+import WeakCore.TermBoxOwn
+import WeakCore.TermVwrLt
+import WeakCore.TermBoxPV
+import WeakCore.TermRunPay
+import WeakCore.TermBiiT
+import WeakCore.TermRunPayT
+import WeakCore.TermRunLoc
+import WeakCore.TermPtrStab
+import WeakCore.TermUndefLowT
+import WeakCore.TermPromAboveG
+import WeakCore.TermPlantFul
+import WeakCore.TermPlantOpG
+import WeakCore.TermOwnCoh
+import WeakCore.TermPromAlloc
+import WeakCore.TermViewInvH
+import WeakCore.TermUndefInv
+import WeakCore.TermPlantHidOf
+import WeakCore.TermOwnPub
+import WeakCore.TermPlantPair
+import WeakCore.TermPlantR1
+import WeakCore.TermIniOpK
+import WeakCore.TermFootBPK
+import WeakCore.TermDBWire
+import WeakCore.TermFgnCnt
+import WeakCore.TermFulCntROf
+import WeakCore.TermPlantAtB
+import WeakCore.TermFootNCBOf
+import WeakCore.TermWrSiteA
+import WeakCore.TermPoolThread
+import WeakCore.TermPoolResplit
+import WeakCore.TermSelfPlantK
+import WeakCore.TermHbiPOf
+import WeakCore.TermFootBPKB
+import WeakCore.TermOverCrA3
+import WeakCore.TermPoolF1
+import WeakCore.TermPoolTagOwn
+import WeakCore.TermPoolBal
+import WeakCore.TermPoolTagW
+import WeakCore.TermHWbRWrap
+import WeakCore.TermFgnNew
+import WeakCore.TermStoreCrZE
+import WeakCore.TermScopeWCk
+import WeakCore.TermTidLbl
+import WeakCore.TermScalIni
+import WeakCore.TermMainPre
+import WeakCore.EtaCertWinSnd
 /-! # TermSetTh — (E2) `SysInvN` when one thread's code/env changes in place (same views, promises,
 allocations, undefs): the ext arms (`current`, `emit`, `exitEv`) and the bind half of `current`'s first use. -/
 namespace TermSetTh
@@ -15,6 +105,8 @@ variable {c : Cfg} {i : Nat} {th th' : TTh} {tr : List Event}
 @[simp] theorem setC_pairs : (setC c i th' tr).pairs = c.pairs := rfl
 @[simp] theorem setC_lbase : (setC c i th' tr).lbase = c.lbase := rfl
 @[simp] theorem setC_bf : (setC c i th' tr).boxFence = c.boxFence := rfl
+@[simp] theorem setC_devLo : (setC c i th' tr).devLo = c.devLo := rfl
+@[simp] theorem setC_nDev : (setC c i th' tr).nDev = c.nDev := rfl
 @[simp] theorem setC_size : (setC c i th' tr).ths.size = c.ths.size := by simp [setC]
 @[simp] theorem setC_n : (setC c i th' tr).n = c.n := by simp [Cfg.n, setC]
 
@@ -111,13 +203,16 @@ theorem sysInvN_setC {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} 
     {tr : List Event}
     (h : SysInvN p k arch Init MintOK c Eg Tot HP HS cr db) (hth : c.ths[i]? = some th) (hS0 : Same th th')
     (hT : ThSys p (gOf p k arch c i) c.mem c.pairs th' Eg (Tot i) (HP i) HS (cr i) (db i))
-    (hL : k.storeDepRts = true → TermPtrRts.ThLbl Eg th')
+    (hL : k.storeDepRts = true → TermPtrRts.ThLbl Eg th' (fun l => TermPtrRts.DevR c l ∨ l < Eg.prog.length))
     (hR : k.storeDepRts = true → ∀ t a cl, Eg.sto a = some cl → cl.owner = some i →
       TermPtrRts.ThRts t a th → TermPtrRts.ThRts t a th')
     (hB : TidBox Eg th') :
     SysInvN p k arch Init MintOK (setC c i th' tr) Eg Tot HP HS cr db := by
   have hg : ∀ j, gOf p k arch (setC c i th' tr) j = gOf p k arch c j := fun j => gOf_setC p k arch j hth hS0.t
   constructor
+  case devEq => exact h.devEq
+  case devIn => exact h.devIn
+  case devFree => exact h.devFree
   case tidBox =>
     intro j t hj
     rcases setC_get hth hj with ⟨rfl, rfl⟩ | ⟨-, hj'⟩
@@ -198,6 +293,7 @@ theorem sysInvN_setC {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} 
   case promClos =>
     intro j th t m hj ht; obtain ⟨th0, h0, hp, -⟩ := sc_get hth hS0 hj; rw [hp] at ht; exact h.promClos j th0 t m h0 ht
   case stoNI => exact h.stoNI
+  case codeFree => exact h.codeFree
   case tysOK =>
     rw [show TermRun.tysOf (setC c i th' tr) = TermRun.tysOf c from congrArg (·.tys) (hg i)]
     exact h.tysOK
@@ -210,7 +306,7 @@ theorem sysInvN_setC {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} 
   case msgWords => exact h.msgWords
   case fgnClos =>
     intro i th t m hi ht; obtain ⟨th0, h0, hp, -⟩ := sc_get hth hS0 hi; rw [hp] at ht
-    have := h.fgnClos i th0 t m h0 ht; simp only [TgtOK, setC_lbase, setC_size, setC_n] at this ⊢; exact this
+    have := h.fgnClos i th0 t m h0 ht; simp only [TgtOK, Cfg.InDev, setC_lbase, setC_size, setC_n, setC_devLo, setC_nDev] at this ⊢; exact this
   case cellOwn => simpa only [CellOwnerLiveM, setC_mem, setC_size, setC_n] using h.cellOwn
   case ptrGL =>
     intro hk
@@ -242,7 +338,7 @@ theorem sysInvN_setC {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} 
     intro hk i th t m hi ht hm a0 g hv cm hc hns hco
     obtain ⟨th0, h0, hp, -⟩ := sc_get hth hS0 hi; rw [hp] at ht
     have := h.fgnCnt hk i th0 t m h0 ht hm a0 g hv cm hc hns hco
-    simpa only [TgtOK, setC_lbase, setC_size, setC_n] using this
+    simpa only [TgtOK, Cfg.InDev, setC_lbase, setC_size, setC_n, setC_devLo, setC_nDev] using this
   case plantIdx =>
     intro hk j th l cl hj hs ho hpf hK
     obtain ⟨th0, h0, hp, hv, -⟩ := sc_get hth hS0 hj
@@ -271,6 +367,60 @@ theorem sysInvN_setC {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} 
       obtain ⟨th0, h0, -, -, -, hs⟩ := sc_get hth hS0 hi
       simp only [setC_mem, setC_pairs, hs]
       exact hO i th0 S h0 l cl hcl ho hpf
+  case cohNPE =>
+    intro j thj S l cl o m hj hcl ho hpf hw hep haff hm hloc
+    obtain ⟨th0, h0, -, hv, -, -⟩ := sc_get hth hS0 hj
+    have hc : thj.vs.coh = th0.vs.coh := congrArg (fun v => v.coh) hv
+    rw [allProms_setC hth hS0.p, hc]
+    rw [hc] at hm
+    exact h.cohNPE j th0 S l cl o m h0 hcl ho hpf hw hep haff hm hloc
+
+/-- (Dev, R1) **`SysInvN` across a havoc move** of a thread with `ThSys`: by `havoc_shape` the move is a `.dev`
+load (the `cas`/`fetch` arms are untyped until R4), an in-place replacement (`sysInvN_setC`) binding havoc words,
+which are numbers (`havocW_num`) and so name no label. -/
+theorem sysInvN_havoc {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {MintOK : Res → Prop}
+    {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db : Nat → Ts → Res} {i : Nat}
+    (h : SysInvN p k arch Init MintOK c Eg Tot HP HS cr db) (hs : HavocStep k arch c i c') :
+    SysInvN p k arch Init MintOK c' Eg Tot HP HS cr db := by
+  obtain ⟨th, -, -, -, -, -, hth, -⟩ := hs.frame
+  obtain ⟨S, hRE, hE, hrest⟩ := h.thr i th hth
+  obtain ⟨x, acq, a, e, t, u, pw, ws, hterm, hea, hcell, hok, hW, rfl⟩ := TermTyped.havoc_shape hth hE hs
+  have hnn : ∀ w ∈ TermPtrRts.pubWords u ws, ∀ l, ¬ TermPtrRts.Names l w := by
+    intro w hw l hn
+    obtain ⟨w0, hw0, a', g, hv, -⟩ := (TermPtrRts.pubWords_lblSub u).1 ws w hw l hn
+    obtain ⟨n, hn0⟩ := TermTyped.havocW_num u ws hW w0 hw0
+    rw [hv] at hn0; cases hn0
+  have e1 : ({ c with ths := c.ths.set! i { th with term := e, env := (x, u, ws) :: th.env } } : Cfg) =
+      setC c i { th with term := e, env := (x, u, ws) :: th.env } c.trace := rfl
+  rw [e1]
+  refine sysInvN_setC h hth ⟨rfl, rfl, rfl, rfl, rfl⟩
+    ⟨S, TermTyped.ThInvRE_havocLoad hRE hterm hea hcell hok hW, TermTyped.ThInvE_havocLoad hE hterm hea hcell hok hW,
+      hrest⟩ ?_ ?_ (h.tidBox i th hth)
+  · intro hk
+    obtain ⟨hL1, hL2⟩ := (h.ptrGL hk).2.1 i th hth
+    refine ⟨?_, hL2⟩
+    intro y rt ws1 hm
+    rcases List.mem_cons.1 hm with h' | h'
+    · cases h'; exact fun w hw l hn => (hnn w hw l hn).elim
+    · exact hL1 y rt ws1 h'
+  · intro hk t0 a0 cl hs0 ho hR0
+    obtain ⟨hR1, hR2⟩ := hR0
+    refine ⟨?_, hR2⟩
+    intro y rt ws1 hm w hw hn
+    rcases List.mem_cons.1 hm with h' | h'
+    · cases h'; exact (hnn w hw a0 hn).elim
+    · exact hR1 y rt ws1 h' w hw hn
+
+/-- (Dev, R1) Under `SysInvN` a havoc move is an in-place replacement of thread `i` (a `.dev` load,
+`havoc_shape`): memory, pairs and the thread count are unchanged. -/
+theorem havoc_setC {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {MintOK : Res → Prop}
+    {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db : Nat → Ts → Res} {i : Nat}
+    (h : SysInvN p k arch Init MintOK c Eg Tot HP HS cr db) (hs : HavocStep k arch c i c') :
+    ∃ th', c' = setC c i th' c.trace := by
+  obtain ⟨th, -, -, -, -, -, hth, -⟩ := hs.frame
+  obtain ⟨S, -, hE, -⟩ := h.thr i th hth
+  obtain ⟨x, acq, a, e, t, u, pw, ws, -, -, -, -, -, rfl⟩ := TermTyped.havoc_shape hth hE hs
+  exact ⟨_, rfl⟩
 
 end TermSetTh
 

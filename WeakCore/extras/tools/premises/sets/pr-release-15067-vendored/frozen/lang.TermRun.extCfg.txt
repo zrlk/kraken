@@ -7,9 +7,10 @@ CoreTerm.ExtName.sig : CoreTerm.ExtName → CoreLang.Ty × CoreLang.Ty
 CoreTerm.instDecidableEqExtName : DecidableEq CoreTerm.ExtName
 TermRun.Cfg : Type
 TermRun.Cfg.boxFence : TermRun.Cfg → Bool
-TermRun.Cfg.cap : TermRun.Cfg → Nat
+TermRun.Cfg.devLo : TermRun.Cfg → Nat
 TermRun.Cfg.lbase : TermRun.Cfg → Nat
 TermRun.Cfg.mem : TermRun.Cfg → WeakMem.Memory
+TermRun.Cfg.nDev : TermRun.Cfg → Nat
 TermRun.Cfg.pairs : TermRun.Cfg → List WeakMem.Ts
 TermRun.Cfg.ths : TermRun.Cfg → Array TermRun.TTh
 TermRun.Cfg.trace : TermRun.Cfg → List TermRun.Event
@@ -40,7 +41,7 @@ TermRun.extCfg : TermRun.Cfg →
             vs := if n = CoreTerm.ExtName.park then TermRun.parkVs (Array.size c.mem) th else th.vs,
             promises := th.promises, nalloc := th.nalloc, undefs := th.undefs, tidLbl := th.tidLbl,
             permit := if n = CoreTerm.ExtName.park then none else th.permit, tys := th.tys },
-      lbase := c.lbase, boxFence := c.boxFence, cap := c.cap, trace := c.trace ++ n.events ws rs }
+      lbase := c.lbase, devLo := c.devLo, nDev := c.nDev, boxFence := c.boxFence, trace := c.trace ++ n.events ws rs }
 TermRun.parkVs : Nat → TermRun.TTh → WeakMem.VState
 WeakMem.Msg : Type
 WeakMem.Ts : Type

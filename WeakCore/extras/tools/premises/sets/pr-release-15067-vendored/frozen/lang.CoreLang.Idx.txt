@@ -1,0 +1,6 @@
+CoreLang.Idx : Type
+  | CoreLang.Idx.lit : Nat → CoreLang.Idx
+  | CoreLang.Idx.var : Nat → CoreLang.Idx
+  | CoreLang.Idx.add : CoreLang.Idx → CoreLang.Idx → CoreLang.Idx
+  | CoreLang.Idx.sub : CoreLang.Idx → CoreLang.Idx → CoreLang.Idx
+  | CoreLang.Idx.smul : Nat → CoreLang.Idx → CoreLang.Idx

@@ -54,7 +54,7 @@ theorem writeSuccs_coh_tw {A : Arch} {tid : Nat} {iv : InstrViews} {cx cx' : Ctx
     {l : Loc} {v : Val} {tr : Option Time} {extra : View} {tw : Time} (hn : cx.prom.Nodup)
     (hc : cx' ∈ writeSuccs A tid iv cx k xcl l v tr extra) (hev : WriteEv tid cx cx' l v tr tw) :
     tw ≤ cx'.views.getCoh l := by
-  rcases (mem_writeSuccs A tid).mp hc with ⟨t, ht, w, hw, -, -, -, hok, rfl⟩ | ⟨hok, rfl⟩
+  rcases (mem_writeSuccs A tid).mp hc with ⟨t, ht, w, hw, -, -, -, hwdv, hok, rfl⟩ | ⟨hok, rfl⟩
   · rcases hev.cases with ⟨-, htw, -⟩ | ⟨hm, -⟩
     · obtain rfl : t = tw := erase_inj hn htw hev.prom
       rw [afterWrite_getCoh]
@@ -238,7 +238,7 @@ theorem wp_xchg {P : Params} {A : Arch} {tid : Nat} (hLC : P.Lk ≠ P.C) (hxo : 
     have hfw' : ∀ f, (fenceOptCtx A (ctx₀ t tid c.mem)).views.getFwd P.Lk = some f → f.xcl = true := by
       intro f hf; rw [fenceOptCtx_getFwd] at hf; exact hfw f hf
     have hrv := readSuccs_acq_le hx rfl rfl fun f hf _ => ⟨hfw' f hf, hxo⟩
-    have hget : c.mem.get? tw = some ⟨P.Lk, BitVec.setWidth 128 (eaxOf t.st), tid⟩ ∧ tw ∈ t.prom := by
+    have hget : c.mem.get? tw = some ⟨P.Lk, BitVec.setWidth 128 (eaxOf t.st), tid, none⟩ ∧ tw ∈ t.prom := by
       rcases hev.cases with ⟨-, htw, hg⟩ | ⟨-, rfl⟩
       · rw [hm2, hm1] at hg; rw [hp2, hp1] at htw; exact ⟨hg, htw⟩
       · have := E.pend_le hpd; rw [hm2, hm1] at *; exact absurd this (Nat.not_succ_le_self _)
@@ -287,7 +287,7 @@ theorem wp_xchg {P : Params} {A : Arch} {tid : Nat} (hLC : P.Lk ≠ P.C) (hxo : 
         rw [hev.prom, hp2, hp1] at hts; exact List.mem_of_mem_erase hts
       have hne : ts ≠ tw := fun he => hpd (he ▸ hpd')
       obtain ⟨hpos5, -, habove⟩ := hOP t ht ts hts' hpd'
-      have hget : c.mem.get? ts = some ⟨P.Lk, BitVec.setWidth 128 (eaxOf t.st), tid⟩ := by
+      have hget : c.mem.get? ts = some ⟨P.Lk, BitVec.setWidth 128 (eaxOf t.st), tid, none⟩ := by
         rcases hpos5 with ⟨-, hg⟩ | ⟨h10, -⟩ | ⟨h11, -⟩
         · exact hg
         · exact absurd (atPos_eq_rel (i := 5) (by decide) (by decide) hp h10) (by decide)

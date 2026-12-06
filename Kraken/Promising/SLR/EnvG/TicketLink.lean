@@ -60,7 +60,7 @@ theorem tx_write {D : Dispenser} {rF : Nat → Res} {T : Nat → Prop} {c : Conf
     · rw [hm', hm]
       exact ⟨hX.2.same rfl hsz, Memory.Prefix.refl _⟩
     · rw [hm', hm]
-      exact ⟨hX.2.append (w := ⟨l, v, tid⟩) rfl (fun h => absurd h hl) hsz (fun h => absurd h hl),
+      exact ⟨hX.2.append (w := ⟨l, v, tid, Option.none⟩) rfl (fun h => absurd h hl) hsz (fun h => absurd h hl),
         Memory.Prefix.append _ _⟩
   exact ⟨Dispenser.TicketInv.grow E hX.1 hp hC.monoX hcl htab hupd hu, hC⟩
 

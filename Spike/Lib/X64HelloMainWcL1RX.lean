@@ -28,6 +28,8 @@ import Spike.Lib.X64HelloMainWcL1R
 import Spike.Lib.X64HelloRdPostWfSFX
 import Spike.Lib.X64HelloHrdRootX
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.MainWcL1RX
 
 variable {asm : Scc.Sem.X64.Asm}
@@ -116,10 +118,10 @@ set_option hygiene false in
 local notation "RS0" => Spike.Lib.X64.Rt.rS0 (Ly)
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
 
 set_option hygiene false in
-local notation "FR" => Spike.Lib.X64HelloRdCf.frH c0S.env
+local notation "FR" => Spike.Lib.X64HelloRdCf.frH (c0S lbs).env
 
 set_option hygiene false in
 /-- The first stack's top. -/
@@ -135,11 +137,11 @@ local notation "RR" => RS helloLsw (TOP)
 
 set_option hygiene false in
 /-- `wc_rodata`'s caller's entry invariant at `RR`. -/
-local notation "J'" => rdJH (Ly).lab (RR) (JS (Ly) 0#64 c0S)
+local notation "J'" => rdJH (Ly).lab (RR) (JS (Ly) 0#64 (c0S lbs))
 
 set_option hygiene false in
 /-- The root's memory side under main's frame, owning `OX`. -/
-local notation "MSUX" => msUHg (asm := asm) hpw i0 (OX) E rd I ls [FR]
+local notation "MSUX" => msUHg lbs (asm := asm) hpw i0 (OX) E rd I ls [FR]
 
 set_option hygiene false in
 local notation "LBL" => Spike.Lib.X64ConsumerA.upd (LB) l b
@@ -183,11 +185,11 @@ theorem hW_L1X (hpa : Scc.Sem.X64.cellsOf asm = some o.prog)
     (hc : Spike.Lib.X64.Rt.CtrZ o) (hA13 : Scc.Cert.Spawn.X64.a13data (Ly).Λ o.prog o.secs = true)
     (hI : RdImms (Ly).Λ) (himm : (Ly).Λ.imms Spike.Lib.SrcCalls.setupCont "me" 0 = some (tcb0 (Ly).Λ))
     {l : WeakMem.AllocLabel} {b n : Nat} {m0 : MachineData} {σC : FAS} (hl : (LB) l = none) :
-    MainPostSWH (Spike.Lib.X64.HelloPh.Level1I.W1Rg (asm := asm) hpw i0 E rd ls (OX) l b n)
+    MainPostSWH (Spike.Lib.X64.HelloPh.Level1I.W1Rg lbs (asm := asm) hpw i0 E rd ls (OX) l b n)
       (Spike.Lib.X64.PhRec.K (Ly) (RS0)) (Ly).exe (Ly).endPc (RR) (FS (Ly) (RS0) helloLsw 0#64 (TOP)) (FR) m0 σC
       (JpT (JpL (R := RR) (MSUX) (Ly).lab (mRdJ0 (J') σC) (mRdJ0 (J') σC) l b n) (TV))
       (jP' (LBL) l) (jX1 (LBL) l) (jC2 (LBL) l) (jC2' (LBL) l) (jX3 (LBL) l) (J4P (jC4 (LBL) l) (jC5 (LBL) l))
-      (JrT (JrRL (LBL) c0S.env l) (TV) (RR)) := by
+      (JrT (JrRL (LBL) (c0S lbs).env l) (TV) (RR)) := by
   -- the layout's facts
   have hp : o.prog = SccCode.helloCells := Option.some.inj (hpa.symm.trans hhp)
   have hprog : (Ly).prog = SccCode.helloCells := hp
@@ -218,9 +220,9 @@ theorem hW_L1X (hpa : Scc.Sem.X64.cellsOf asm = some o.prog)
   have hb : BandOnP (Ly) (mR (RR)) (-208) 8 := fun k h1 h2 => by
     have e : (mR (RR)).addr k = (RR).addr (-80 + k) := Region.callee_addr _ (-80) (-208) 8 k
     rw [e]; exact hbM _ (by omega) (by omega)
-  have hbuf := hbuf_L1X (asm := asm) hpw i0 (E := E) (rd := rd) (I := I) (ls := ls)
+  have hbuf := hbuf_L1X (lbs := lbs) (asm := asm) hpw i0 (E := E) (rd := rd) (I := I) (ls := ls)
     hA13 (l := l) (b := b) (n := n) (m0 := m0) (σC := σC)
-  have hbufM := hbufM_L1X (asm := asm) hpw i0 (E := E) (rd := rd) (I := I) (ls := ls)
+  have hbufM := hbufM_L1X (lbs := lbs) (asm := asm) hpw i0 (E := E) (rd := rd) (I := I) (ls := ls)
     (l := l) (b := b) (n := n) (σC := σC)
   -- `scc_rt_main`'s `.x2` block (AArch64 `sp0_L1`'s body at `ownGHXW`)
   refine ⟨?_, Spike.Lib.X64.HelloPh.RdWfSFX.mB1W_WSHX (fs := []) (frM := FR) (rS := RS0) hprog hlo hΛ hlab hsite
@@ -228,8 +230,8 @@ theorem hW_L1X (hpa : Scc.Sem.X64.cellsOf asm = some o.prog)
     (fun σ c ⟨⟨hc, _⟩, _⟩ => by
       rw [hc]
       exact ⟨fun _ => (Spike.Lib.X64HelloRdCf.cont_ctl _ none).1, (Spike.Lib.X64HelloRdCf.cont_ctl _ none).2⟩)
-    (Spike.Lib.X64.HelloPh.MainWcL1S.hplB1_L1 (by omega) (by omega) (env := c0S.env) (tm := .tid)
-      (mw := TermRun.cst (.loc ⟨Spike.Lib.X64WakeT1.mainTidLbl 2, 0⟩ 0)) rfl himm
+    (Spike.Lib.X64.HelloPh.MainWcL1S.hplB1_L1 (by omega) (by omega) (env := (c0S lbs).env) (tm := .tid)
+      (mw := TermRun.cst (.loc ⟨Spike.Lib.X64WakeT1.mainTidLbl lbs, 0⟩ 0)) rfl himm
       (Spike.Lib.X64.HelloPh.MainWcL1S.valRep_upd hl (Spike.Lib.X64.WakeImmsC0.valRep_me _)))⟩
   -- `wc_rodata`'s rest (AArch64 `rdPostW_L1`'s body at `ownGHXW`)
   refine Spike.Lib.X64.HelloPh.MainWcL1R.rdPostW_of_inh fun hinh => ?_

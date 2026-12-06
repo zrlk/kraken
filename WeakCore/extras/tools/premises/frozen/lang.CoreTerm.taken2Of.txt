@@ -1,0 +1,28 @@
+CoreLang.Idx : Type
+CoreLang.Idx.lower : Nat → CoreLang.Idx → CoreLang.Idx
+CoreLang.Idx.mentions : Nat → CoreLang.Idx → Bool
+CoreLang.Kind : Type
+CoreLang.Pred : Type
+CoreLang.Proto2 : Type
+CoreLang.Ty : Type
+CoreTerm.taken2Of : Nat → CoreLang.Ty → List (CoreLang.Proto2 × Option (CoreLang.Idx × CoreLang.Idx))
+  eq_def ∀ (d : Nat) (x : CoreLang.Ty),
+  CoreTerm.taken2Of d x =
+    match x with
+    | CoreLang.Ty.tok2 r P i j =>
+      have low := fun i => List.foldl (fun j x => CoreLang.Idx.lower 0 j) i (List.range d);
+      [(P,
+          if
+              (((List.range d).any fun k => CoreLang.Idx.mentions k i) ||
+                  (List.range d).any fun k => CoreLang.Idx.mentions k j) =
+                true then
+            none
+          else some (low i, low j))]
+    | a.prod b => CoreTerm.taken2Of d a ++ CoreTerm.taken2Of d b
+    | a.sum b => CoreTerm.taken2Of d a ++ CoreTerm.taken2Of d b
+    | t.refine ψ => CoreTerm.taken2Of d t
+    | t.mu => CoreTerm.taken2Of d t
+    | CoreLang.Ty.tex κ t => CoreTerm.taken2Of d t
+    | t.iall => CoreTerm.taken2Of (d + 1) t
+    | t.iex => CoreTerm.taken2Of (d + 1) t
+    | x => []

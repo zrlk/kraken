@@ -93,8 +93,8 @@ theorem freshLP_boxE {g : G} {s s' : St} (h : FreshLP g E s) (hna : s.nalloc ≤
     (hnf : ∀ q, s'.nalloc ≤ q → freshLabel g.lbase g.n g.i q ≠ l)
     (e1 : s'.mem = s.mem) (e2 : s'.promises = s.promises) (e3 : s'.vs = s.vs) :
     FreshLP g (boxE E l) s' := by
-  obtain ⟨h1, h2⟩ := h
-  refine ⟨fun j hj => ?_, ?_⟩
+  obtain ⟨h1, h2, h3⟩ := h
+  refine ⟨fun j hj => ?_, ?_, h3⟩
   · obtain ⟨a1, a2, a3, a3r, a4⟩ := h1 j (Nat.le_trans hna hj)
     have ne := hnf j hj
     refine ⟨by rw [boxE_sto_ne ne]; exact a1, fun t m hm hl => ?_, a3, a3r, by rw [boxE_pfr_ne ne]; exact a4⟩
@@ -226,10 +226,14 @@ theorem pubInv_boxE (hs : E.sto l = none) (hp : E.pfr l = none) (hse : ¬ E.seen
   rw [e1, e2, e4]; exact pubMem_boxE hs hp hm h4
 
 /-- Clause 10. -/
-theorem boxInv_boxE (hb : E.box l = none) {g : G} {s s' : St} (h : BoxInv g E s) (hna : s.nalloc ≤ s'.nalloc)
+theorem boxInv_boxE (hb : E.box l = none) (hlc : E.prog.length ≤ l) {g : G} {s s' : St} (h : BoxInv g E s)
+    (hna : s.nalloc ≤ s'.nalloc)
     (e1 : s'.mem = s.mem) (e2 : s'.promises = s.promises) (e3 : s'.vs = s.vs) : BoxInv g (boxE E l) s' := by
   obtain ⟨h1, h2, h3⟩ := h
-  refine ⟨fun j hj => h1 j (Nat.le_trans hna hj), by rw [e1, e2]; exact h2, fun x B hx => ?_⟩
+  refine ⟨fun j hj => h1 j (Nat.le_trans hna hj), ⟨by rw [e1, e2]; exact h2.1, h2.2.1, fun x hx => ?_⟩, fun x B hx => ?_⟩
+  · have ne : x ≠ l := fun e => by rw [e] at hx; exact absurd hx (Nat.not_lt.2 hlc)
+    obtain ⟨c1, c2, c3, c4⟩ := h2.2.2 x hx
+    exact ⟨by rw [boxE_sto_ne ne]; exact c1, c2, by rw [boxE_pfr_ne ne]; exact c3, c4⟩
   have hx' : E.box x = some B := hx
   have ne : x ≠ l := by rintro rfl; rw [hb] at hx'; cases hx'
   obtain ⟨a1, a2, a3⟩ := h3 x B hx'
@@ -242,7 +246,7 @@ section held
 variable {E : TEnv} {l : AllocLabel}
 
 /-- The `TEnv`-level `MemInv` transfer (only `nalloc` may grow in the state). -/
-theorem memInv_boxE (hs : E.sto l = none) (hp : E.pfr l = none) (hb : E.box l = none) {g : G} {s s' : St}
+theorem memInv_boxE (hs : E.sto l = none) (hp : E.pfr l = none) (hb : E.box l = none) (hlc : E.prog.length ≤ l) {g : G} {s s' : St}
     (hm : ∀ (t : Nat) (m : Msg), s.mem[t]? = some m → m.loc.label ≠ l) (h : MemInv g E s)
     (hna : s.nalloc ≤ s'.nalloc) (hnf : ∀ q, s'.nalloc ≤ q → freshLabel g.lbase g.n g.i q ≠ l)
     (e1 : s'.mem = s.mem) (e2 : s'.promises = s.promises) (e3 : s'.vs = s.vs) (e4 : s'.pairs = s.pairs) :
@@ -250,7 +254,7 @@ theorem memInv_boxE (hs : E.sto l = none) (hp : E.pfr l = none) (hb : E.box l = 
   obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩ := h
   have hse := not_seen_of hp h5
   refine ⟨?_, ?_, ?_, freshLP_boxE h4 hna hnf e1 e2 e3, ?_, ?_, ?_, ownPubV_boxE h8 e1 e2 e3,
-    pubInv_boxE hs hp hse hm h9 e1 e2 e4, boxInv_boxE hb h10 hna e1 e2 e3, ?_⟩
+    pubInv_boxE hs hp hse hm h9 e1 e2 e4, boxInv_boxE hb hlc h10 hna e1 e2 e3, ?_⟩
   · rw [e1, e4, e2]; exact memOKP_boxE hs hp hm h1
   · show OwnOKSF _ _ _ _ _; rw [e1, e4, e2, e3]; exact ownOKSF_boxE hs hp h2
   · intro t ht; rw [e2] at ht; rw [e1]; exact h3 t ht
@@ -346,15 +350,16 @@ theorem thSys_box {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
     {T HP HS : Res} {cr db : Ts → Res} {l : AllocLabel} {n' : Nat} {tl : Option AllocLabel}
     (hf : BoxFresh Eg mem l) (hT : ThSys p g mem pairs th Eg T HP HS cr db)
     (hn : th.nalloc ≤ n') (hfr : ∀ q, th.nalloc ≤ q → q < n' → freshLabel g.lbase g.n g.i q = l)
-    (hnf : ∀ q, n' ≤ q → freshLabel g.lbase g.n g.i q ≠ l) :
+    (hnf : ∀ q, n' ≤ q → freshLabel g.lbase g.n g.i q ≠ l)
+    (hlD : ¬ (Eg.devLo ≤ l ∧ l < Eg.devLo + Eg.nDev)) (hlc : Eg.prog.length ≤ l) :
     ThSys p g mem pairs { th with nalloc := n', tidLbl := tl } (EgB Eg l) T HP HS cr db := by
   obtain ⟨S, h1, h2, h3, h4, h5, h6⟩ := hT
   have hs : (Cut Eg g.i S).sto l = none := cutSto_fresh hf
   have hp : (Cut Eg g.i S).pfr l = none := hf.pfr
   have hb : (Cut Eg g.i S).box l = none := hf.box
   have hm : ∀ (t : Nat) (m : Msg), (stOf mem pairs th).mem[t]? = some m → m.loc.label ≠ l := hf.msg
-  refine ⟨S, thInvRE_box hf h1, thInvE_box hf h2, ?_, ?_, ?_, ?_⟩
-  · rw [cut_EgB]; exact memInv_boxE hs hp hb hm h3 hn hnf rfl rfl rfl rfl
+  refine ⟨S, thInvRE_box hf hlD h1, thInvE_box hf hlD h2, ?_, ?_, ?_, ?_⟩
+  · rw [cut_EgB]; exact memInv_boxE hs hp hb hlc hm h3 hn hnf rfl rfl rfl rfl
   · rw [cut_EgB]; exact memHeldP_boxE hs hp rfl rfl h4
   · rw [cut_EgB]; exact memHeldS_boxE hs hp rfl rfl h5
   · rw [cut_EgB]; exact promCrK_boxE hs hp hm h3.2.2.1 rfl rfl h6

@@ -1,0 +1,4 @@
+module Main
+def main(u : Unit) : Int =
+  let _1x = 42
+  ret _1x

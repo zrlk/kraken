@@ -77,7 +77,7 @@ def rooted : List (Kind × Nat × List (Loc × Tag)) :=
    (.ret, 4732, [(.reg 0, .heap)]),
    (.blockEntry, 4840, [(.reg 0, .heap), (.reg 4, .heap)]),
    (.blockEntry, 4896, [(.slot (-80), .heap)]),
-   (.call, 5056, [(.slot (-64), .heap)])]
+   (.call, 5056, [(.slot (-64), .heap), (.slot (-32), .heap)])]
 
 -- The call maps' slots are the emitter's safepoint slots: every heap offset the emitter
 -- recorded (inside a body, or a grow stub's `sp_check`, the save word `8i - 64` of a heap
@@ -163,31 +163,31 @@ private def itemsExitsOracle (its : List Scc.Emit.A64.Item) :
     Except String (List Scc.Cert.Maps.Item × List (Nat × String)) :=
   let close (cur : Option String) (a : Nat) (acc : Array Scc.Cert.Maps.Item) : Array Scc.Cert.Maps.Item :=
     match cur with | some f => acc.push (.label a (endL f)) | none => acc
-  let rec go : List Scc.Emit.A64.Item → Nat → Bool → Option Int → Option String →
+  let rec go : List Scc.Emit.A64.Item → Nat → Bool → Option Int → Option Nat → Option String →
       Array Scc.Cert.Maps.Item → Array (Nat × String) → Except String (List Scc.Cert.Maps.Item × List (Nat × String))
-    | [], a, _, _, cur, acc, ex => .ok ((close cur a acc).toList, ex.toList)
-    | .raw s :: rest, a, fz, r, cur, acc, ex =>
+    | [], a, _, _, _, cur, acc, ex => .ok ((close cur a acc).toList, ex.toList)
+    | .raw s :: rest, a, fz, r, _, cur, acc, ex =>
       if endsText s then .ok ((close cur a acc).toList, ex.toList)
       else if !rawOkInText s then .error s!"itemsOf: assembler line in the text at {a}: {s}"
       else match typeOf? s with
-        | some f => go rest a false none (some f) (close cur a acc) ex
+        | some f => go rest a false none none (some f) (close cur a acc) ex
         | none => match p2alignOf? s with
-          | some k => go rest ((a + 2 ^ k - 1) / 2 ^ k * 2 ^ k) fz r cur acc ex
-          | none => go rest a fz r cur acc ex
-    | .d (.label l) :: rest, a, _, r, cur, acc, ex => go rest a false r cur (acc.push (.label a l)) ex
-    | .d d@(.instr ⟨_, op⟩) :: rest, a, fz, r, cur, acc, ex =>
-      match classifyOp fz r op with
+          | some k => go rest ((a + 2 ^ k - 1) / 2 ^ k * 2 ^ k) fz r none cur acc ex
+          | none => go rest a fz r none cur acc ex
+    | .d (.label l) :: rest, a, _, r, _, cur, acc, ex => go rest a false r none cur (acc.push (.label a l)) ex
+    | .d d@(.instr ⟨_, op⟩) :: rest, a, fz, r, k16, cur, acc, ex =>
+      match classifyOp fz r k16 op with
       | some i =>
         let fz' := match i.flow with | .call _ | .stop => false | _ => fz || zeroesFp d
         let ex' := match op with
           | .BL (.label g) => if fz then ex.push (a, g) else ex
           | _ => ex
-        let r' := match setsFp d with | some v => some v | none => r
-        go rest (a + 4) fz' r' cur (acc.push (.ins a 4 i)) ex'
+        let r' := match setsFp k16 d with | some v => some v | none => r
+        go rest (a + 4) fz' r' (x16After k16 d) cur (acc.push (.ins a 4 i)) ex'
       | none => .error s!"itemsOf: unclassified instruction at {a}: {Scc.Emit.A64.ppDirective d}"
-    | .d d :: _, a, _, _, _, _, _ => .error s!"itemsOf: unexpected directive at {a}: {Scc.Emit.A64.ppDirective d}"
-    | .comment _ :: rest, a, fz, r, cur, acc, ex => go rest a fz r cur acc ex
-  go its 0 false none none #[] #[]
+    | .d d :: _, a, _, _, _, _, _, _ => .error s!"itemsOf: unexpected directive at {a}: {Scc.Emit.A64.ppDirective d}"
+    | .comment _ :: rest, a, fz, r, k16, cur, acc, ex => go rest a fz r k16 cur acc ex
+  go its 0 false none none none #[] #[]
 
 -- `itemsExits` accumulates in lists (cheap in the kernel): the same as its old form on arrays,
 -- on the fixture and the small texts above.
@@ -198,12 +198,111 @@ open Scc.Emit.A64 in
 
 open Scc.Emit.A64 in
 -- The kernel evaluates the classification of an instruction the `sp` test reads.
-example : (classifyOp false none (w := .W64) (.MOVZ (xz .X9) (.int64 5) .LSL0)).isSome = true := by
+example : (classifyOp false none none (w := .W64) (.MOVZ (xz .X9) (.int64 5) .LSL0)).isSome = true := by
   decide +kernel
 example : typeOf? ".type wc_main, %function" = some "wc_main" := by decide +kernel
 
 open Scc.Emit.A64 in
 #guard (itemsExits ([.d (.label "f")] ++ movImm .X29 0 ++ [call "g"])).toOption.map (·.2)
   == some [(4, "g")]
+
+/-! ### Constants beyond the immediate range, in `x16`
+
+`addImm`, `ldrOff` and `strOff` put a constant beyond the immediate range into `x16`
+(`movz`/`movk`) and use it in the next instruction; the classification reads it (`x16After`). -/
+
+/-- The slots read, written and taken by the instructions of a text, in order (`none` if the
+text is unclassified). -/
+private def slotUses (its : List Scc.Emit.A64.Item) : Option (List Int × List Int × List Int) :=
+  (itemsOf its).toOption.map fun items => items.foldl (init := ([], [], [])) fun
+    | (r, w, t), .ins _ _ i => (r ++ i.reads, w ++ i.writes, t ++ i.takes)
+    | acc, .label .. => acc
+
+open Scc.Emit.A64 in
+/-- A function with a 5008-byte frame: the stack check `add x9, sp, x16, uxtx` (`x16 = -5008`),
+the frame record at `sp + 4992` (`add x29, sp, x16, uxtx`), slot addresses `sp + 4984` (from
+`x16`) and `sp + 8192` (`#2, lsl #12`), a load from `sp + 40000` and a store to `sp + 40008`
+(`[sp, x16, uxtx]`), the release `add sp, sp, x16, uxtx`. -/
+private def bigFrame : List Scc.Emit.A64.Item :=
+  [.raw ".type f, %function", lbl "f"] ++ addImm (xs .X9) spW64 (-5008) ++ [movSp spW64 (xs .X9)] ++
+    strOff .W64 .X29 spW64 4992 ++ strOff .W64 .X30 spW64 5000 ++ addImm (xs .X29) spW64 4992 ++
+    addImm (xs .X9) spW64 4984 ++ addImm (xs .X9) spW64 8192 ++ ldrOff .W64 .X0 spW64 40000 ++
+    strOff .W64 .X0 spW64 40008 ++ addImm spW64 spW64 5008 ++ [ret]
+
+open Scc.Emit.A64 in
+-- The forms: `movz` + 3 `movk` + `add` (a negative constant), `movz` + `add`, one `add`
+-- (`lsl #12`), `movz` + `ldr`.
+#guard (addImm (xs .X9) spW64 (-5008)).length == 5 && (addImm (xs .X29) spW64 4992).length == 2 &&
+  (addImm (xs .X9) spW64 8192).length == 1 && (ldrOff .W64 .X0 spW64 40000).length == 2
+#guard slotUses bigFrame == some ([40000 - 4992], [40008 - 4992], [4984 - 4992, 8192 - 4992])
+
+open Scc.Emit.A64 in
+-- The frame record at `sp + 4096` (`add x29, sp, #1, lsl #12`, a frame of 4112 bytes).
+#guard slotUses ([.raw ".type f, %function", lbl "f"] ++ addImm (xs .X29) spW64 4096 ++
+  addImm (xs .X9) spW64 4104) == some ([], [], [8])
+
+open Scc.Emit.A64 in
+/-- The stack check of `bigFrame` with `mid` between the `movz`/`movk x16` run and the `add`. -/
+private def splitCheck (mid : List Scc.Emit.A64.Item) : List Scc.Emit.A64.Item :=
+  let a := addImm (xs .X9) spW64 (-5008)
+  [lbl "f"] ++ a.take (a.length - 1) ++ mid ++ a.drop (a.length - 1)
+
+open Scc.Emit.A64 in
+-- `x16` is forgotten at a label and after any other instruction; without its `movz`, or from
+-- `sp` minus a constant to a register other than `x9`, `add xd, sp, x16, uxtx` is refused.
+#guard (slotUses (splitCheck [])).isSome && (slotUses (splitCheck [lbl "l"])).isNone &&
+  (slotUses (splitCheck (movImm .X10 1))).isNone &&
+  (slotUses ([lbl "f"] ++ (addImm (xs .X9) spW64 (-5008)).drop 4)).isNone &&
+  (slotUses ([lbl "f"] ++ addImm (xs .X5) spW64 (-5008))).isNone
+
+open Scc.Emit.A64 in
+-- The frame record only at `R ≥ 0` (`setsFp`): after `add x29, sp, x16, uxtx` with
+-- `x16 = -5008`, `R` stays unknown, so a store to `sp + 8` is refused; at `+4992` it is slot 8 - 4992.
+#guard (slotUses ([.raw ".type f, %function", lbl "f"] ++ addImm (xs .X29) spW64 (-5008) ++
+    strOff .W64 .X0 spW64 8)).isNone &&
+  slotUses ([.raw ".type f, %function", lbl "f"] ++ addImm (xs .X29) spW64 4992 ++
+    strOff .W64 .X0 spW64 8) == some ([], [8 - 4992], [])
+
+open Scc.Emit.A64 in
+/-- The frame record at `sp + R` (`add x29, sp, #R`), then the load `ld`. -/
+private def afterRecord (R : Int) (ld : List Scc.Emit.A64.Item) : List Scc.Emit.A64.Item :=
+  [.raw ".type f, %function", lbl "f"] ++ addImm (xs .X29) spW64 R ++ ld
+
+open Scc.Emit.A64 in
+-- The epilogue's reloads of the frame record, `ldr x29, [sp, #R]` and `ldr x30, [sp, #R + 8]`,
+-- read no slot (as the saves write none); the same words into another register, the record's
+-- words swapped, or a 32-bit load are reads of slots 0 and 8. Also beyond the immediate range
+-- (`[sp, x16, uxtx]`).
+#guard slotUses (afterRecord 16 (ldrOff .W64 .X29 spW64 16)) == some ([], [], []) &&
+  slotUses (afterRecord 16 (ldrOff .W64 .X30 spW64 24)) == some ([], [], []) &&
+  slotUses (afterRecord 16 (ldrOff .W64 .X29 spW64 24)) == some ([8], [], []) &&
+  slotUses (afterRecord 16 (ldrOff .W64 .X30 spW64 16)) == some ([0], [], []) &&
+  slotUses (afterRecord 16 (ldrOff .W64 .X9 spW64 16)) == some ([0], [], []) &&
+  slotUses (afterRecord 16 (ldrOff .W32 .X29 spW64 16)) == some ([0], [], []) &&
+  slotUses (afterRecord 16 (ldrOff .W32 .X30 spW64 24)) == some ([8], [], [])
+open Scc.Emit.A64 in
+#guard (ldrOff .W64 .X29 spW64 40000).length == 2 &&
+  slotUses (afterRecord 40000 (ldrOff .W64 .X29 spW64 40000 ++ ldrOff .W64 .X30 spW64 40008)) ==
+    some ([], [], []) &&
+  slotUses (afterRecord 40000 (ldrOff .W64 .X9 spW64 40008)) == some ([8], [], [])
+
+-- Every tagged slot of the fixture is below the frame record (`tagsOf` refuses one that is not).
+#guard (match (do
+    let areas ← Scc.Emit.A64.emitPre loweredLit.1
+    let items ← itemsOf emittedLit.1
+    let tbl ← stackTable emittedLit.1 items
+    loweredLit.1.funcs.zipIdx.mapM (tagsOf loweredLit.1 areas items tbl)) with
+  | .ok fts => fts.length == loweredLit.1.funcs.length && fts.all (·.slots.all (·.1 < 0)) &&
+      fts.any (!·.slots.isEmpty)
+  | .error _ => false)
+
+-- `itemsExitsOracle` mirrors the `x16` tracking of `itemsExitsFrom` (it calls the same
+-- `classifyOp`, `setsFp` and `x16After`), so this agreement is not an independent check of
+-- that logic; the `slotUses` guards above check it against the emitter's texts.
+#guard [bigFrame, splitCheck [], splitCheck [Scc.Emit.A64.lbl "l"]].all fun its =>
+  sameR (itemsExits its) (itemsExitsOracle its)
+
+-- The kernel evaluates the classification of the `x16` forms.
+example : slotUses bigFrame = some ([35008], [35016], [-8, 3200]) := by decide +kernel
 
 end Scc.Cert.MapsA64Test

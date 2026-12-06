@@ -1,0 +1,8 @@
+CoreLang.Arms.tier : CoreLang.Arms → CoreLang.Tier
+CoreLang.Info.arms : CoreLang.Info → CoreLang.Arms
+CoreLang.Tier : Type
+CoreLang.Ty : Type
+CoreLang.Ty.tier : CoreLang.Ty → CoreLang.Tier
+  := fun τ => (CoreLang.info CoreLang.Ty.top τ).arms.tier
+CoreLang.Ty.top : CoreLang.Ctx
+CoreLang.info : CoreLang.Ctx → CoreLang.Ty → CoreLang.Info

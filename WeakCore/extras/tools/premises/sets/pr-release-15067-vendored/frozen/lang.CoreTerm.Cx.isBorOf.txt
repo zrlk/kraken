@@ -1,0 +1,12 @@
+CoreLang.Cap : Type
+CoreLang.Cap.bor : CoreLang.Cap
+CoreLang.Idx : Type
+CoreLang.Ty : Type
+CoreLang.instDecidableEqCap : DecidableEq CoreLang.Cap
+CoreTerm.Cx : Type
+CoreTerm.Cx.eqI : CoreTerm.Cx → CoreLang.Idx → CoreLang.Idx → Bool
+CoreTerm.Cx.isBorOf : CoreTerm.Cx → CoreLang.Idx → String × CoreLang.Ty × Bool → Bool
+  := fun cx r x =>
+  match x with
+  | (fst, CoreLang.Ty.cap c q, true) => c == CoreLang.Cap.bor && cx.eqI r q
+  | x => false

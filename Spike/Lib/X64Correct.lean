@@ -16,7 +16,7 @@ open Kraken.Promising Kraken.Promising.X64
 open Scc.Sem Scc.Sem.X64 Scc.Cert.WideX64
 open Spike.Lib.Consumer1
 
-variable {P : SrcSem.SrcParams} {p : Prog} {Λ : Scc.Sem.Layout} {I : Inv} {rd : TermRun.Word → Prop}
+variable {lbs : Nat} {P : SrcSem.SrcParams} {p : Prog} {Λ : Scc.Sem.Layout} {I : Inv} {rd : TermRun.Word → Prop}
   {G : Loc → Val → Prop}
   {G : Loc → Val → Prop} {own : Own}
 
@@ -28,7 +28,7 @@ theorem correctX64 {B : Budget} {asm : Asm} {cells : List (Directive × Nat)} {s
     (hpa : cellsOf asm = some cells) (hd : dataSections asm.text = some secs) (himg : imageOk Λ secs code = true)
     (hss : Scc.Sem.StaticSyms Λ secs code lsize name) (hw : wideIn (cells.map (·.1)) = true)
     (hst : I Λ.static lsize (threadAt Entry.linux Λ.code.lo cells (loadSyms Λ secs.rodata)) c0)
-    (hload : ∃ t0, T.load asm Λ = some t0) (hP : HookOK P p) (hinit : P.init (s0 P.cap))
+    (hload : ∃ t0, T.load asm Λ = some t0) (hP : HookOK P p) (hinit : P.init (s0 lbs))
     (hN : Nodes Λ p (T.marks asm Λ) rd G own I) (hsafe : SrcSafe P p I)
     {rS : Range} {Tk : State → Prop} (hT : TakePath Λ p (T.marks asm Λ) I rS Tk)
     (htk0 : ¬ Tk (threadAt Entry.linux Λ.code.lo cells (loadSyms Λ secs.rodata)))
@@ -63,7 +63,7 @@ theorem correctX64P {B : Budget} {cells : List (Directive × Nat)} {secs : DataS
     (himg : imageOk Λ secs code = true)
     (hss : Scc.Sem.StaticSyms Λ secs code lsize name) (hw : wideIn (cells.map (·.1)) = true)
     (hst : I Λ.static lsize (threadAt Entry.linux Λ.code.lo cells (loadSyms Λ secs.rodata)) c0)
-    (hload : ∃ t0, TPar.load (cells, secs, offs) Λ = some t0) (hP : HookOK P p) (hinit : P.init (s0 P.cap))
+    (hload : ∃ t0, TPar.load (cells, secs, offs) Λ = some t0) (hP : HookOK P p) (hinit : P.init (s0 lbs))
     (hN : Nodes Λ p (TPar.marks (cells, secs, offs) Λ) rd G own I) (hsafe : SrcSafe P p I)
     {rS : Range} {Tk : State → Prop} (hT : TakePath Λ p (TPar.marks (cells, secs, offs) Λ) I rS Tk)
     (htk0 : ¬ Tk (threadAt Entry.linux Λ.code.lo cells (loadSyms Λ secs.rodata)))
@@ -90,7 +90,7 @@ theorem correctX64PE {E : Entry} {B : Budget} {cells : List (Directive × Nat)} 
     (hss : Scc.Sem.StaticSyms Λ secs code lsize name) (hw : wideIn (cells.map (·.1)) = true)
     (hst : I Λ.static lsize (threadAt E Λ.code.lo cells (loadSyms Λ secs.rodata)) c0)
     (hload : ∃ t0, (TParE E).load (cells, secs, offs) Λ = some t0) (hP : HookOK P p)
-        (hinit : P.init (s0 P.cap))
+        (hinit : P.init (s0 lbs))
     (hN : Nodes Λ p ((TParE E).marks (cells, secs, offs) Λ) rd G own I) (hsafe : SrcSafe P p I)
     {rS : Range} {Tk : State → Prop} (hT : TakePath Λ p ((TParE E).marks (cells, secs, offs) Λ) I rS Tk)
     (htk0 : ¬ Tk (threadAt E Λ.code.lo cells (loadSyms Λ secs.rodata)))

@@ -27,9 +27,9 @@ omit hv in
 theorem x64_lift (P : Params) (A : Arch) (tid : Nat) : LiftOb P A tid :=
   liftOb_invXOf A tid (Inv P tid)
     (fun t c r g ts =>
-      ((AtPos t.st 5 ∧ c.mem.get? ts = some ⟨P.Lk, BitVec.setWidth 128 (eaxOf t.st), tid⟩) ∨
-        (AtPos t.st 10 ∧ c.mem.get? ts = some ⟨P.C, BitVec.setWidth 128 (ecxOf t.st), tid⟩) ∨
-        (AtPos t.st 11 ∧ (r.wr P.C).q = 0 ∧ c.mem.get? ts = some ⟨P.Lk, 0, tid⟩)) ∧
+      ((AtPos t.st 5 ∧ c.mem.get? ts = some ⟨P.Lk, BitVec.setWidth 128 (eaxOf t.st), tid, none⟩) ∨
+        (AtPos t.st 10 ∧ c.mem.get? ts = some ⟨P.C, BitVec.setWidth 128 (ecxOf t.st), tid, none⟩) ∨
+        (AtPos t.st 11 ∧ (r.wr P.C).q = 0 ∧ c.mem.get? ts = some ⟨P.Lk, 0, tid, none⟩)) ∧
       (∀ ts' ∈ t.prom, ts' ∈ g.pend → ts' = ts) ∧
       (∀ p ∈ t.prom, p ≠ ts → ∀ w w', c.mem.get? p = some w → c.mem.get? ts = some w' → w.loc = w'.loc → ts < p))
 

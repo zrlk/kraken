@@ -1,0 +1,181 @@
+# Edges from a trusted .lean file to an untrusted module (checked by tools/trusted_check.sh).
+# One line per edge: importer<TAB>module<TAB>class<TAB>reason, sorted by importer, module.
+# Each reason starts with the evidence: d (a name of the module in a trusted def body, theorem
+# conclusion or #guard; the names and places follow), h (only in hypotheses of kernel-proved
+# theorems) or p (in proofs only, or not used by name).
+# Classes:
+#   P  proof-only: the module supplies lemmas, code blocks or decision procedures used in proofs
+#   T  test driver: the module produces the object under test (a test #guard compares it with a
+#      trusted literal, so a change makes the test fail)
+#   G  guarded: the imported terms are pinned to trusted text by trusted #guards
+#   L  placement/link check, untrusted by design: a wrong check refuses, it cannot make a false statement check
+#   D  driver/tooling: the module runs a compiler stage or a refusal whose output a certificate checks
+#   S  subject: the trusted spec names the compiler function its theorems are about (intended:
+#      scc runs the same code, the meaning comes from the trusted semantics)
+#   C  a trusted meaning depends on the module: one of its names is in a trusted def body, a theorem
+#      conclusion or a #guard, and that name fixes the meaning of a trusted claim: a def the Gen
+#      goal or a --code file unfolds to, a theorem that is not a proof step, or a #guard tying
+#      trusted text to the object (open gap). Its module is pinned by an @pin line.
+# A pin covers the module's own file only, not the modules it imports. The pins are a stopgap:
+# the real fix is closing the C edges.
+#   W  WeakCore release: the module is in the WeakCore release (WeakCore.lean), its own trust base,
+#      pinned by the @weakcore line (tree of WeakCore/ . md5 of WeakCore.lean)
+#   ?  not yet reviewed (counts as a difference)
+@weakcore	86df95ca379860730ee3518cb4a20d849d258a6c.e869078ef163a5c69478b567202f0451
+@pin	Scc.Cert.A12StageA64	ef1c46e46ff65d512458a516b3b5c04d
+@pin	Scc.Cert.A12StageX64	428e9a05570a823d8df799b963017475
+@pin	Scc.Cert.Arm	3bfc0ac5bda39bdf58fb54f72a8999ed
+@pin	Scc.Cert.Blocks	03e80324ea0cc6c3c90e07c0e7b627e3
+@pin	Scc.Cert.LinkA64	5720e9b7a77418f2edfd8b8904bba6a3
+@pin	Scc.Cert.Place	bdf518d1e1d21bfba69adcbce9f6d2cd
+@pin	Scc.Cert.PlaceOK	4f6327ecc0e8b6527861e143086ad660
+@pin	Scc.Cert.X64	ecab3a3dbe0677581661449d7d6aa7f6
+@pin	Scc.Emit.A64Func	169784cb177ad010301daf0c3392aa74
+@pin	Scc.Emit.X64Func	257b659456a3780fff0a936f0d9be96f
+@pin	Scc.IR.Core	a44de9ebfa2365b55f91c5fc8770f4b0
+@pin	Scc.IR.StackMap	cbabe86c362b47632301d230609edca1
+@pin	Scc.Lower.Obj	8ff33685ceb5302b8efb58e09094db51
+@pin	Scc.PrintModel	ad7fdab58ce35492099e591cb22674e6
+@pin	Spike.Lib.A64Abort	e097697cf052892438b690aad45c7b3f
+@pin	Spike.Lib.A64Alloc	27b9d4e32b7d8ee55b82d36adf1d3c1d
+@pin	Spike.Lib.A64Flow	55c748a85b8ad1ab4a6641341652ebac
+@pin	Spike.Lib.A64Print	e36eca491d40d6482dd09d7684a6af13
+@pin	Spike.Lib.A64Switch	0958d71a11fee7edcdb76e1f05c3a2fc
+@pin	Spike.Lib.X64	e5818cfab5e69e6bf97a52eddb2cc6d3
+@pin	Spike.Lib.X64Abort	829329a9cca9675d0bdb6a10e6135f64
+@pin	Spike.Lib.X64Block	e9224ffcfd0846cb0b7a1b8e82ac60b5
+@pin	Spike.Lib.X64CodeSegs	4ae84c2327464502de0f7499cbd22d6d
+@pin	Spike.Lib.X64Flags	ffaeb75ebd78229ebded8d7fa7fda89e
+@pin	Spike.Lib.X64Print	169b38b907a673f3d97ca1dcdad3a1a5
+@pin	Spike.Lib.X64PrintL	e856084690a9f66ca86fa3a54ecb1d38
+@pin	Spike.Lib.X64RtNodes	c860f2810095faa645bef7ff4bfaee51
+@pin	Spike.Lib.X64Switch	429febcb6a06417ebf062d04c8553523
+Scc/Cert/Gen.lean	Scc.Cert.Sha256	D	d: ofString@render(def),renderOutside(def); the SHA-256 lines of the rendered certificate text (:1594, :1636); not C: the hash is a label in the cert text; the cert embeds and checks the full source
+Scc/Cert/MapsA64.lean	Scc.Emit.A64Func	C	d: argRegs/blockLabel/FnCtx in defs regTags, tagsOf, bodyRange, stubLabels: the map meaning follows emitter conventions
+Scc/Cert/MapsSer.lean	Scc.IR.StackMap	C	d: msRetLabel/morestackSym/tableSym/text*Sym in def DescLabels: symbol-name conventions
+Scc/Cert/MapsTcb.lean	Scc.IR.Core	C	d: TCB layout names (allocBlk, ckpt, depth, badMask, ...) in defs words, current, reserved_ok
+Scc/Cert/MapsX64.lean	Scc.Emit.X64Func	C	d: argRegs/labelOf/frameOf/cloneEntries in defs paramTags, stubLabels, slices: the map meaning follows emitter conventions
+Scc/Cert/OutStageA64.lean	Scc.Cert.A12StageA64	L	p: no name of the module in a def body, theorem statement or #guard (placement/link check)
+Scc/Cert/OutStageA64.lean	Scc.Cert.A2StageA64	L	p: no name of the module in a def body, theorem statement or #guard (placement/link check)
+Scc/Cert/OutStageA64.lean	Scc.Cert.LowerStage	L	h: frames1@lowered1_of_stages(hyp), ir1@lowered1_of_stages(hyp) only as hypotheses of kernel-proved theorems (placement/link check)
+Scc/Cert/OutStageA64.lean	Scc.Cert.OutLitA64	L	p: no name of the module in a def body, theorem statement or #guard (placement/link check)
+Scc/Cert/OutStageX64.lean	Scc.Cert.A12StageX64	L	p: no name of the module in a def body, theorem statement or #guard (placement/link check)
+Scc/Cert/OutStageX64.lean	Scc.Cert.LowerStage	L	h: frames1@lowered1_of_stages(hyp), ir1@lowered1_of_stages(hyp) only as hypotheses of kernel-proved theorems (placement/link check)
+Scc/Cert/OutStageX64.lean	Scc.Cert.OutLitX64	L	p: no name of the module in a def body, theorem statement or #guard (placement/link check)
+Scc/Cert/Rt/A64Abort.lean	Spike.Lib.A64Abort	C	d: the code premises stubIn/abortIn and the code_* theorem statements are built from its code blocks (Code, Stub, DX, b0, b1, ...); the Gen goal unfolds placeOK -> a11 -> rtIn over abortGrps (Rt/A64RtIn.lean), built from these blocks
+Scc/Cert/Rt/A64AllocIn.lean	Spike.Lib.A64Alloc	C	d: the code premise allocIn lists its code blocks b0..b13; the Gen goal unfolds placeOK -> rtIn over allocGrps (Rt/A64RtIn.lean), which lists b0..b13
+Scc/Cert/Rt/A64Morestack.lean	Spike.Lib.A64Switch	C	d: entry/swR/swDir in the trusted spec defs n2, nR1, nRel, Moved, movedSlot (and theorem bs_eq); C: the theorems of Spike/Lib/Rt/Seg/A64Morestack.lean are stated with these defs
+Scc/Cert/Rt/A64MorestackCall.lean	Spike.Lib.A64Call	P	p: no name of the module in a def body, theorem statement or #guard (proof library); callee is Region.callee from Spike/Lib/Region.lean, another import
+Scc/Cert/Rt/A64Print.lean	Spike.Lib.A64Print	C	d: the code premise printIn lists its code blocks b0..b13; the Gen goal unfolds placeOK -> rtIn over printGrps (Rt/A64RtIn.lean), built from these blocks
+Scc/Cert/Rt/A64PrintL.lean	Spike.Lib.A64CodeAcross	P	p: no name of the module in a def body, theorem statement or #guard (proof library)
+Scc/Cert/Rt/A64PrintLMs.lean	Spike.Lib.A64PrintL	P	p: no name of the module in a def body, theorem statement or #guard (proof library)
+Scc/Cert/Rt/LayoutA64.lean	Scc.Cert.PlaceSyms	L	d: placeSymsOld in the conclusion of threadAt_exe_eq_old; not C: that lemma is used only inside the proofs of Rt/RtWordsA64/X64, and no trusted def uses placeSymsOld
+Scc/Cert/Rt/LayoutA64.lean	Spike.Lib.A64Block	P	p: no name of the module in a def body, theorem statement or #guard (proof library); take/drop in Lays are List functions
+Scc/Cert/Rt/LaysX64.lean	Spike.Lib.X64	C	d: Spike.Lib.X64.CodeAt in the conclusion of codeAt_blockAt_lays; C: CodeAt is used in the trusted def Scc/Cert/Rt/X64Morestack.lean `structure Code` (fields are CodeAt facts; reached through X64Switch) and in the conclusions of the Rt/CodeX64 theorems
+Scc/Cert/Rt/OffsA64.lean	Spike.Lib.A64Flow	C	d: SO/SORel/arun/classify in defs OBlk, SO.Le, fallsThrough, soAfter and theorem statements (arun_so, sorel_next_of_offsetsOk); OBlk, soAfter and fallsThrough are used by PlaceOKA64, which the Gen goal unfolds to
+Scc/Cert/Rt/OffsX64.lean	Spike.Lib.X64Block	C	d: SO/SORel/arun/AI in defs OBlk, SO.Le and theorem statements (arun_so, aiOk_mono, sorel_next_of_offsetsOk); OBlk, soAfter and fallsThrough are used by PlaceOKX64, which the Gen goal unfolds to
+Scc/Cert/Rt/PhasesA64.lean	Scc.Cert.LinkA64	C	d: codeOf in the trusted def phTabOf (and in the conclusions of codeT_eq, lookupK_labTab); C: phTabOf is built from codeOf and the phase theorems (Rt/RtPhA64, Ph1A64, Spike/Lib/*Ph) are stated with it
+Scc/Cert/Rt/PhasesX64.lean	Scc.Cert.LinkX64	L	h: loadOk@label_of_loadOk(hyp) only as hypotheses of kernel-proved theorems; noClash/symsAround appear only in a docstring (:147-148) (placement/link check)
+Scc/Cert/Rt/RtWordsA64.lean	Scc.Cert.LinkA64	C	d: codeOf@symLab(def); symLab is used by PlaceOKA64/SpawnA64, which the Gen goal unfolds to
+Scc/Cert/Rt/RtWordsA64.lean	Scc.Cert.PlaceOK	C	d: heapUseOf@ctrSepOk(def),ctrSep_of_rtWordsOk(concl); ctrSepOk is part of rtWordsOk, which PlaceOKA64 (the Gen goal) uses
+Scc/Cert/Rt/RtWordsX64.lean	Scc.Cert.LinkX64	L	h: loadOk@label_of_rtWordsOk(hyp) only as hypotheses of kernel-proved theorems; symsOk in hypothesis hsyms (:93); symsAround only in a docstring (placement/link check)
+Scc/Cert/Rt/RtWordsX64.lean	Scc.Cert.PlaceOK	C	d: heapUseOf@ctrSepOk(def),ctrSep_of_rtWordsOk(concl); ctrSepOk is part of rtWordsOk, which PlaceOKX64 (the Gen goal) uses
+Scc/Cert/Rt/WideA64.lean	Scc.Cert.PlaceSyms	L	p: no name of the module in a def body, theorem statement or #guard (placement/link check); step is Executable.step, not PlaceSyms.step
+Scc/Cert/Rt/WideX64.lean	Scc.Cert.PlaceSyms	L	p: no name of the module in a def body, theorem statement or #guard (placement/link check); step is Executable.step, not PlaceSyms.step
+Scc/Cert/Rt/X64Abort.lean	Spike.Lib.X64Abort	C	d: the code premises stubIn/dispIn and the code_* theorem statements are built from its code blocks (Code, Stub, DX, d0, g1, ...); the Gen goal unfolds placeOK -> a11 -> rtIn over abortGrps (Rt/X64RtIn.lean), built from these blocks
+Scc/Cert/Rt/X64AllocIn.lean	Spike.Lib.X64Flags	C	d: FI in def fiAt, used by the code premise allocIn; fiAt is used by allocGrps (Rt/X64RtIn.lean), which the Gen goal unfolds to
+Scc/Cert/Rt/X64AllocIn.lean	Spike.Lib.X64RtNodes	C	d: stDir/xaddDir in defs iHdr, iRmw, used by the code premise allocIn; iHdr/iRmw are in allocGrps (Rt/X64RtIn.lean), which the Gen goal unfolds to
+Scc/Cert/Rt/X64Morestack.lean	Spike.Lib.X64Switch	C	d: swDir/swR in the trusted spec defs Code, rN (and theorem bs_eq); C: the theorems of Spike/Lib/Rt/Seg/X64Morestack.lean are stated with these defs
+Scc/Cert/Rt/X64MorestackCall.lean	Spike.Lib.X64Call	P	p: no name of the module in a def body, theorem statement or #guard (proof library); callee is Region.callee from Spike/Lib/Region.lean, another import
+Scc/Cert/Rt/X64MorestackIn.lean	Spike.Lib.X64CodeAcross	P	p: no name of the module in a def body, theorem statement or #guard (proof library)
+Scc/Cert/Rt/X64Print.lean	Spike.Lib.X64Print	C	d: the code premise printIn lists its code blocks x0..x13; the Gen goal unfolds placeOK -> rtIn over printGrps (Rt/X64RtIn.lean), built from these blocks
+Scc/Cert/Rt/X64PrintL.lean	Spike.Lib.X64CodeAcross	P	p: no name of the module in a def body, theorem statement or #guard (proof library)
+Scc/Cert/Rt/X64PrintL.lean	Spike.Lib.X64PrintL	C	d: the code premise printLIn lists its code blocks b0..b13 (and code_printL); printLIn is stated by the --code file (Scc.Cert.Blocks renders theorem <P>_printL), a trusted claim
+Scc/Cert/Rt/X64PrintLMs.lean	Spike.Lib.X64PrintL	P	p: no name of the module in a def body, theorem statement or #guard (proof library)
+Scc/Cert/Rt/X64RtIn.lean	Spike.Lib.X64CodeSegs	C	d: exitIn/xExit in defs mainInS, mainGrps0, mainGrpsS; mainGrps0/mainInS are used by PlaceOKX64, which the Gen goal unfolds to
+Scc/Cert/SpawnA64.lean	Scc.Cert.A12StageA64	C	d: blocksOkK@fnOk1K'(def); the Gen goal placeOK2 unfolds through fnOk1K' to blocksOkK
+Scc/Cert/SpawnX64.lean	Scc.Cert.A12StageX64	C	d: blocksOkK@fnOk1K'(def), segCellsK@blocksPhK2(def), spillsK@fnOk1K'(def),fnPhFK2(def); the Gen goal placeOK2 unfolds through fnOk1K'/blocksPhK2/fnPhFK2 to blocksOkK, segCellsK and spillsK
+Scc/Cli.lean	Scc.Cert.Blocks	C	d: blocks@Opts(def),parseArgs(def),run(def), codeName@run(def), has@run(def), stats@run(def), textOrder@run(def); Scc.Cert.Blocks.code renders the theorems of the --code file, a trusted claim
+Scc/Cli.lean	Scc.Cert.Place	C	d: renderImms@run(def); renderImms is the immediate table of the layout the --code file states, a trusted claim
+Scc/Cli.lean	Scc.Lower.Device	D	d: has@run(def), insts@spawnShape(def); not C: Device.has only gates certification (refuses); the cert checks what it certifies
+Scc/Cli.lean	Scc.Lower.LvbProgram	D	d: lowerCheckedLvb@run(def); not C: --gc lvb is refused with --host raw and with every cert option (--cert, --cert-fails, --blocks, --code, --granule: Scc/Cli.lean:312-314), and with lvb off lowerCheckedLvb is lowerChecked after the DevMem.check refusal (Scc/Lower/LvbProgram.lean:133-134); these facts are read from an untrusted, unpinned file, so they are not what holds the claim: what holds it is that the emitted asm is bound by the cert as for the rows MainX64<-DriverX64 and MainArm<-DriverA64; the Lowered result also supplies the data of the --code tables, renderImms, budget.render and renderNeed (Cli.lean:471-478), which is the open gap of the rows Cli<-Scc.Cert.Blocks and Cli<-Scc.Cert.Place (class C)
+Scc/Cli.lean	Scc.Lower.Raw	D	p: no name of the module in a def body, theorem statement or #guard (driver); spawn here is IO.Process.spawn
+Scc/Cli.lean	Scc.Lower.Restricted	D	d: has@run(def); not C: has only gates certification; a cert for a restricted program cannot check, because #guard parsesTo and the kernel placeOK compare asm against the trusted spec lowerAll (Lower/SpecX64.lean:192-200), which has no restricted step (experiment, has := false: x64 and arm rc 1; on arm the kernel's decide refuses placement)
+Scc/Cli.lean	Scc.UFront	D	d: Err@run(def), Placer@run(def), elaborateUIO@run(def), elaborateUnitIO@run(def), ofU@run(def); not C: the .u elaboration produces the core text; certificates are about that text (--emit-w shows it)
+Scc/Frontend.lean	Scc.Lower.Obj	C	d: object-layout checks in defs devBad, homogBad, spawnILayoutBad, boardPkgOK
+Scc/Frontend.lean	Scc.PrintModel	C	d: declIs/printLoopD/printLoopPubD in defs isPrintLoop, externOf
+Scc/Frontend.lean	WeakCore.Syntax	W	d: parseProg/parseTy/render in front-end defs; release module (WeakCore.lean)
+Scc/Frontend.lean	WeakCore.TermScopeW	W	d: ProgScopeOKW in def boardChecks; release module (WeakCore.lean)
+Scc/Lower/Spec.lean	Scc.Cert.Place	S	d: FnPlace is only the type of Lowered.places, a field of the compiler output record
+Scc/Lower/Spec.lean	Scc.Lower.Program	S	d: lowerProgram/lowerWithMarks/stackBudget define lowerIR and Lowered, the compiler function the theorems are about
+Scc/Lower/Spec1.lean	Scc.IR.BlockLen	S	d: maxBlockLen (the compiler split bound) only in def blocksOk1, the Accepted1 hypothesis; a wrong value changes which programs are covered, not soundness
+Scc/Lower/Spec2.lean	Scc.PrintModel	C	d: declIs/printExtD/printLoopD in def decl2, ownSliceTy in printOwnSig_eq
+Scc/Lower/SpecA64.lean	Scc.Cert.PlaceA64	S	p: places in Emitted is the record field holding the compiler's placement output; Cert.Place.A64.places, the function it comes from, is named only in docstrings
+Scc/Lower/SpecA64.lean	Scc.Emit.A64	S	d: emitItemsMaps (emitAll) and kabiFirst (Emitted.listing), the emitter the theorems are about
+Scc/Lower/SpecA64.lean	Scc.Emit.PostA64	S	d: postEmit in Emitted.listing, the emitter pass the theorems are about
+Scc/Lower/SpecX64.lean	Scc.Emit.PostX64	S	d: postEmit in Emitted.listing, the emitter pass the theorems are about
+Scc/Lower/SpecX64.lean	Scc.Emit.X64	S	d: emitItemsMaps (emitAll) and kabiFirst (Emitted.listing), the emitter the theorems are about
+Scc/MainArm.lean	Scc.Cert.Arm	D	p: no name of the module in a def body, theorem statement or #guard (driver)
+Scc/MainArm.lean	Scc.Cert.WideCheckA64	D	d: Scc.Cert.WideCheckA64.check passed to Scc.Cli.run in def main (the --code refusal); not C: check only refuses; PlaceOKA64 decides wideIn itself
+Scc/MainArm.lean	Scc.DriverA64	D	d: emit@main(def); not C: without --granule, the emitted asm is bound by the cert's #guard parsesTo (defined in trusted Scc/Sem/LoadA64.lean:106; guard at Scc/Cert/Gen.lean:1549) to out = Out.ofEmitted of the trusted spec lowerAll (Scc/Lower/SpecA64.lean:195; Gen.lean:1575), and the kernel proves placeOK/placeOK2 of out; with --granule, the guard (Gen.lean:1210) and the placement theorem are about outF, the post-pass output, which the kernel theorem outF_out ties to out through the pass check final_check (Gen.lean:1173, :1202-1206); the #guard is an evaluation, not a kernel proof (the trust boundary, as the cert's own comment says: Gen.lean:1208-1209, :1547-1548)
+Scc/MainX64.lean	Scc.Cert.Sizes	D	d: sizesOf@main(def); not C: the sizes are re-checked (walk_eq/sizesOk in the cert, the loader's SizeCheck)
+Scc/MainX64.lean	Scc.Cert.WideCheckX64	D	d: Scc.Cert.WideCheckX64.check passed to Scc.Cli.run in def main (the --code refusal); not C: check only refuses; PlaceOKX64 decides wideIn itself
+Scc/MainX64.lean	Scc.Cert.X64	D	p: no name of the module in a def body, theorem statement or #guard (driver)
+Scc/MainX64.lean	Scc.DriverX64	D	d: emit@main(def); not C: without --granule, the emitted asm is bound by the cert's #guard parsesTo (defined in trusted Scc/Sem/LoadX64.lean:108; guard at Scc/Cert/Gen.lean:1549) to out = Out.ofEmitted of the trusted spec lowerAll (Scc/Lower/SpecX64.lean:197; Gen.lean:1575), and the kernel proves placeOK/placeOK2 of out; with --granule, the guard (Gen.lean:1210) and the placement theorem are about outF, the post-pass output, which the kernel theorem outF_out ties to out through the pass check final_check (Gen.lean:1173, :1202-1206); the #guard is an evaluation, not a kernel proof (the trust boundary, as the cert's own comment says: Gen.lean:1208-1209, :1547-1548)
+Scc/Sem/Correct.lean	Scc.PrintModel	C	d: printBody/printLBody/printLPubBody in def externModelTerms
+Scc/Sem/PubFree.lean	WeakCore.SpawnArmZ	W	p: theorem machine_tokens_main_spawn; release module (WeakCore.lean)
+Scc/Sem/Scope.lean	WeakCore.TermScope	W	statement: TermScope.freeA/freeB/opAts in the bridge theorems mem_atVars, mem_exprFv; release module (WeakCore.lean)
+Scc/Sem/SrcExt.lean	WeakCore.TermSpawnStep	W	d: Step/StepsG/StepsX/TrustedStep in theorem statements; release module (WeakCore.lean)
+Scc/Sem/SrcOutProto.lean	WeakCore.ExtArmZ	W	p: theorem step_trace (:52); release module (WeakCore.lean)
+Scc/Sem/Typing.lean	WeakCore.TermSound	W	d: TEnv/FInv/Res/Shp in def ThreadTyped and theorem statements; release module (WeakCore.lean)
+Scc/Test/ElfTest.lean	Scc.Cert.Elf	T	d: elfParts@verdict(def), header@entryOf(def),secIdx(def),shdrOf(def), refuseBelowCode@#guard, secNamed?@secIdx(def), sections@entryOf(def),secIdx(def), symTable@entryOf(def), wfBWhy@wfBWhy_nil_iff(concl); not C: test; the compiler/checker is the object under test and a change makes the test fail
+Scc/Test/FrontendTest.lean	Scc.Lower.Program	T	d: lowerProgram@addChks(def),arenaVerdict(def),funcNames(def); not C: test; the compiler/checker is the object under test and a change makes the test fail
+Scc/Test/RtA64AbortTest.lean	Scc.Cert.Arm	T	d: compile@hello1Asm(def),helloAsm(def),ret0Asm(def); not C: test; the compiler/checker is the object under test and a change makes the test fail
+Scc/Test/RtA64Test.lean	Scc.Cert.Arm	T	d: compile@helloAsm(def); not C: test; the compiler/checker is the object under test and a change makes the test fail
+Scc/Test/RtX64Test.lean	Scc.Cert.Sizes	T	p: no name of the module in a def body, theorem statement or #guard (test driver)
+Scc/Test/RtX64Test.lean	Scc.Cert.X64	T	d: compile@helloAsm(def); not C: test; the compiler/checker is the object under test and a change makes the test fail
+Spike/Test/Cert/A64Call1Cert.lean	Scc.Cert.Arm	C	d: gcWitOf@gwVal(def), reproduces@#guard; C by (3): the trusted #guard reproduces (defined in Scc.Cert.Arm) ties the cert's object to the source; sizesOk/offOk/walk_eq/gwVal are intermediate cert conclusions
+Spike/Test/Cert/A64Call1Cert.lean	Scc.Cert.OutStageWA64	P	p: no name of the module in a def body, theorem statement or #guard (proof library)
+Spike/Test/Cert/A64Chain5Cert.lean	Scc.Cert.Arm	C	d: gcWitOf@gwVal(def), reproduces@#guard; C by (3): the trusted #guard reproduces (defined in Scc.Cert.Arm) ties the cert's object to the source; sizesOk/offOk/walk_eq/gwVal are intermediate cert conclusions
+Spike/Test/Cert/A64Chain5Cert.lean	Scc.Cert.OutStageWA64	P	p: no name of the module in a def body, theorem statement or #guard (proof library)
+Spike/Test/Cert/A64Hello1Cert.lean	Scc.Cert.Arm	C	d: gcWitOf@gwVal(def), reproduces@#guard; C by (3): the trusted #guard reproduces (defined in Scc.Cert.Arm) ties the cert's object to the source; sizesOk/offOk/walk_eq/gwVal are intermediate cert conclusions
+Spike/Test/Cert/A64Hello1Cert.lean	Scc.Cert.OutStageWA64	P	p: no name of the module in a def body, theorem statement or #guard (proof library)
+Spike/Test/Cert/A64HelloCert.lean	Scc.Cert.Arm	C	d: gcWitOf@gwVal(def), reproduces@#guard; C by (3): the trusted #guard reproduces (defined in Scc.Cert.Arm) ties the cert's object to the source; sizesOk/offOk/walk_eq/gwVal are intermediate cert conclusions
+Spike/Test/Cert/A64HelloCert.lean	Scc.Cert.OutStageWA64	P	p: no name of the module in a def body, theorem statement or #guard (proof library)
+Spike/Test/Cert/A64Ret0Cert.lean	Scc.Cert.Arm	C	d: gcWitOf@gwVal(def), reproduces@#guard; C by (3): the trusted #guard reproduces (defined in Scc.Cert.Arm) ties the cert's object to the source; sizesOk/offOk/walk_eq/gwVal are intermediate cert conclusions
+Spike/Test/Cert/A64Ret0Cert.lean	Scc.Cert.OutStageWA64	P	p: no name of the module in a def body, theorem statement or #guard (proof library)
+Spike/Test/Cert/A64WakeCert.lean	Scc.Cert.Arm	C	d: gcWitOf@gwVal(def), reproduces@#guard; C by (3): the trusted #guard reproduces (defined in Scc.Cert.Arm) ties the cert's object to the source; sizesOk/offOk/walk_eq/gwVal are intermediate cert conclusions
+Spike/Test/Cert/A64WakeCert.lean	Scc.Cert.OutStageWA64	P	p: no name of the module in a def body, theorem statement or #guard (proof library)
+Spike/Test/Cert/X64Call1Cert.lean	Scc.Cert.OutStageWX64	P	p: no name of the module in a def body, theorem statement or #guard (proof library)
+Spike/Test/Cert/X64Call1Cert.lean	Scc.Cert.X64	C	d: gcWitOf@gwVal(def), offOk@sizes_offs(concl),sizes_offs_0(concl),sizes_offs_1(concl), reproduces@#guard, sizeWalk@walkVal(def),walk_eq(concl), sizesOk@sizes_ok(concl); C by (3): the trusted #guard reproduces (defined in Scc.Cert.X64) ties the cert's object to the source; sizesOk/offOk/walk_eq/gwVal are intermediate cert conclusions
+Spike/Test/Cert/X64Frame0Cert.lean	Scc.Cert.OutStageWX64	P	p: no name of the module in a def body, theorem statement or #guard (proof library)
+Spike/Test/Cert/X64Frame0Cert.lean	Scc.Cert.X64	C	d: gcWitOf@gwVal(def), offOk@sizes_offs(concl),sizes_offs_0(concl),sizes_offs_1(concl), reproduces@#guard, sizeWalk@walkVal(def),walk_eq(concl), sizesOk@sizes_ok(concl); C by (3): the trusted #guard reproduces (defined in Scc.Cert.X64) ties the cert's object to the source; sizesOk/offOk/walk_eq/gwVal are intermediate cert conclusions
+Spike/Test/Cert/X64Hello1Cert.lean	Scc.Cert.OutStageWX64	P	p: no name of the module in a def body, theorem statement or #guard (proof library)
+Spike/Test/Cert/X64Hello1Cert.lean	Scc.Cert.X64	C	d: gcWitOf@gwVal(def), offOk@sizes_offs(concl),sizes_offs_0(concl),sizes_offs_1(concl), reproduces@#guard, sizeWalk@walkVal(def),walk_eq(concl), sizesOk@sizes_ok(concl); C by (3): the trusted #guard reproduces (defined in Scc.Cert.X64) ties the cert's object to the source; sizesOk/offOk/walk_eq/gwVal are intermediate cert conclusions
+Spike/Test/Cert/X64HelloCert.lean	Scc.Cert.OutStageWX64	P	p: no name of the module in a def body, theorem statement or #guard (proof library)
+Spike/Test/Cert/X64HelloCert.lean	Scc.Cert.X64	C	d: gcWitOf@gwVal(def), offOk@sizes_offs(concl),sizes_offs_0(concl),sizes_offs_1(concl), reproduces@#guard, sizeWalk@walkVal(def),walk_eq(concl), sizesOk@sizes_ok(concl); C by (3): the trusted #guard reproduces (defined in Scc.Cert.X64) ties the cert's object to the source; sizesOk/offOk/walk_eq/gwVal are intermediate cert conclusions
+Spike/Test/Cert/X64Ret0Cert.lean	Scc.Cert.OutStageWX64	P	p: no name of the module in a def body, theorem statement or #guard (proof library)
+Spike/Test/Cert/X64Ret0Cert.lean	Scc.Cert.X64	C	d: gcWitOf@gwVal(def), offOk@sizes_offs(concl),sizes_offs_0(concl),sizes_offs_1(concl), reproduces@#guard, sizeWalk@walkVal(def),walk_eq(concl), sizesOk@sizes_ok(concl); C by (3): the trusted #guard reproduces (defined in Scc.Cert.X64) ties the cert's object to the source; sizesOk/offOk/walk_eq/gwVal are intermediate cert conclusions
+Spike/Test/Cert/X64WakeCert.lean	Scc.Cert.OutStageWX64	P	p: no name of the module in a def body, theorem statement or #guard (proof library)
+Spike/Test/Cert/X64WakeCert.lean	Scc.Cert.X64	C	d: gcWitOf@gwVal(def), offOk@sizes_offs(concl),sizes_offs_0(concl),sizes_offs_1(concl), reproduces@#guard, sizeWalk@walkVal(def),walk_eq(concl), sizesOk@sizes_ok(concl); C by (3): the trusted #guard reproduces (defined in Scc.Cert.X64) ties the cert's object to the source; sizesOk/offOk/walk_eq/gwVal are intermediate cert conclusions
+Spike/Test/HelloLinkedX64.lean	Spike.Lib.X64HelloCode	G	d: helloSecs@#guard,HelloGoalAt(def),Λ1(def); not C: the terms are pinned by trusted #guards (the G mitigation)
+Spike/Test/HelloLinkedX64.lean	Spike.Lib.X64HelloOut	G	d: oH@#guard, pcfgH@#guard; not C: the terms are pinned by trusted #guards (the G mitigation)
+Spike/Test/HelloLinkedX64.lean	Spike.Lib.X64HelloSrc	G	d: helloS@helloS_eq(concl), helloSrc@#guard,helloSX(def); not C: the terms are pinned by trusted #guards (the G mitigation)
+Spike/Test/MapsCheckA64Test.lean	Scc.Emit.A64	T	d: emitItemsMaps@compileW(def); not C: test; the compiler/checker is the object under test and a change makes the test fail
+Spike/Test/MapsCheckA64Test.lean	Scc.Lower.Program	T	d: lowerProgram@compileW(def); not C: test; the compiler/checker is the object under test and a change makes the test fail
+Spike/Test/MapsCheckX64Test.lean	Scc.Emit.X64	T	d: emitItemsMaps@compileW(def); not C: test; the compiler/checker is the object under test and a change makes the test fail
+Spike/Test/MapsCheckX64Test.lean	Scc.Lower.Program	T	d: lowerProgram@compileW(def); not C: test; the compiler/checker is the object under test and a change makes the test fail
+Spike/Test/MapsOracleA64Test.lean	Scc.Emit.A64	T	d: emitItems@compileW(def); not C: test; the compiler/checker is the object under test and a change makes the test fail
+Spike/Test/MapsOracleA64Test.lean	Scc.Lower.Program	T	d: lowerProgram@compileW(def); not C: test; the compiler/checker is the object under test and a change makes the test fail
+Spike/Test/MapsOracleX64Test.lean	Scc.Emit.X64	T	d: emitItems@compileW(def); not C: test; the compiler/checker is the object under test and a change makes the test fail
+Spike/Test/MapsOracleX64Test.lean	Scc.Lower.Program	T	d: lowerProgram@compileW(def); not C: test; the compiler/checker is the object under test and a change makes the test fail
+Spike/Test/MapsRtA64Test.lean	Scc.Emit.A64	T	d: emitItems@compileW(def), emitItemsMaps@okW(def); not C: test; the compiler/checker is the object under test and a change makes the test fail
+Spike/Test/MapsRtA64Test.lean	Scc.Lower.Program	T	d: lowerProgram@compileW(def); not C: test; the compiler/checker is the object under test and a change makes the test fail
+Spike/Test/MapsRtX64Test.lean	Scc.Emit.X64	T	d: emitItems@compileW(def), emitItemsMaps@okW(def); not C: test; the compiler/checker is the object under test and a change makes the test fail
+Spike/Test/MapsRtX64Test.lean	Scc.Lower.Program	T	d: lowerProgram@compileW(def); not C: test; the compiler/checker is the object under test and a change makes the test fail
+Spike/Test/MapsSerA64Test.lean	Scc.Emit.A64	T	d: emitItemsMaps@#guard,compileW(def); not C: test; the compiler/checker is the object under test and a change makes the test fail
+Spike/Test/MapsSerA64Test.lean	Scc.Emit.Data	T	d: Secs@staged(def), mapItems@trip(def); not C: test; the compiler/checker is the object under test and a change makes the test fail
+Spike/Test/MapsSerA64Test.lean	Scc.Lower.Program	T	d: lowerProgram@compileW(def); not C: test; the compiler/checker is the object under test and a change makes the test fail
+Spike/Test/MapsSerX64Test.lean	Scc.Emit.Data	T	d: Secs@staged(def), mapItems@trip(def); not C: test; the compiler/checker is the object under test and a change makes the test fail
+Spike/Test/MapsSerX64Test.lean	Scc.Emit.X64	T	d: emitItemsMaps@#guard,compileW(def); not C: test; the compiler/checker is the object under test and a change makes the test fail
+Spike/Test/MapsSerX64Test.lean	Scc.Lower.Program	T	d: lowerProgram@compileW(def); not C: test; the compiler/checker is the object under test and a change makes the test fail

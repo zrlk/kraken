@@ -75,6 +75,7 @@ def cl (ρ : Nat → Nat) (W : Nat → Ty) (c d : Nat) : Ty → Ty
   | .tokE r P e  => .tokE (clI ρ d r) P (clI ρ d e)
   | .share r     => .share (clI ρ d r)
   | .cap s r     => .cap s (clI ρ d r)
+  | .opq o       => .opq (o.mapI (clI ρ d))
   | .tvar k      => if k < c then .tvar k else W (k - c)
   | .mu t        => .mu (cl ρ W (c + 1) d t)
   | .tex κ t     => .tex κ (cl ρ W (c + 1) d t)
@@ -166,7 +167,7 @@ theorem cl_shiftI {ρ ρ' : Nat → Nat} {c : Nat} (h : ∀ k, ρ' (if c ≤ k t
   | .void, _, _ => rfl
   | .int, _, _ => rfl
   | .tid, _, _ => rfl
-  | .opq _, _, _ => rfl
+  | .opq o, e, d => by cases o <;> simp [Ty.shiftI, cl, Opq.mapI, clI_shift h d]
   | .fix _ _, _, _ => rfl
   | .lanes _ _, _, _ => rfl
 
@@ -338,7 +339,7 @@ theorem cl_instT (W : Nat → Ty) : ∀ (t : Ty) (e f : Nat), cl ρ W e f (instT
   | .void, _, _ => rfl
   | .int, _, _ => rfl
   | .tid, _, _ => rfl
-  | .opq _, _, _ => rfl
+  | .opq o, e, f => by cases o <;> simp [instT, cl, Opq.mapI, clI_instI h1 h2 h3 f]
   | .fix _ _, _, _ => rfl
   | .lanes _ _, _, _ => rfl
 
@@ -358,6 +359,7 @@ theorem clM_meq {cx : Cx} {d : Nat} {μ ν : Mode} (h : MEq cx d μ ν) {ρ : Na
   | own => rfl
   | pub => rfl
   | rgn h => simp [clM, clI_ieq h hs]
+  | dev => rfl
 
 theorem cl_tyEq {cx : Cx} {d : Nat} {t u : Ty} (h : TyEqS cx d t u) :
     ∀ {ρ : Nat → Nat} (W : Nat → Ty) (e : Nat), (d = 0 → Sat cx.facts ρ) → cl ρ W e d t = cl ρ W e d u := by
@@ -386,6 +388,7 @@ theorem cl_tyEq {cx : Cx} {d : Nat} {t u : Ty} (h : TyEqS cx d t u) :
   | iex _ ih => intro ρ W e _; simp [cl, ih W e (fun h => absurd h (Nat.succ_ne_zero _))]
   | refine _ ih => intro ρ W e hs; simp [cl, ih W e hs]
   | refineIni h _ ih => intro ρ W e hs; simp [cl, clP, clI_ieq h hs, ih W e hs]
+  | winD h1 h2 => intro ρ W e hs; simp [cl, Opq.mapI, clI_ieq h1 hs, clI_ieq h2 hs]
 
 /-! ## §6 Shifting by `n`, and closing a term shifted past the binders -/
 
@@ -426,6 +429,7 @@ def sbI (n c : Nat) : Ty → Ty
   | .tokE r P e  => .tokE (sbIdx n c r) P (sbIdx n c e)
   | .share r     => .share (sbIdx n c r)
   | .cap s r     => .cap s (sbIdx n c r)
+  | .opq o       => .opq (o.mapI (sbIdx n c))
   | .mu t        => .mu (sbI n c t)
   | .tex κ t     => .tex κ (sbI n c t)
   | .iall t      => .iall (sbI n (c + 1) t)
@@ -477,11 +481,13 @@ theorem sbP_succ (n c : Nat) (ψ : Pred) : (sbP n c ψ).shift c = sbP (n + 1) c 
 theorem sbI_zero (t : Ty) : ∀ c, sbI 0 c t = t := by
   induction t with
   | tok r i => intro c; rcases i with _ | ⟨_, _⟩ <;> simp [sbI, sbIdx_zero]
+  | opq o => intro c; cases o <;> simp_all [sbI, sbIdx_zero, sbM_zero, sbP_zero, Opq.mapI]
   | _ => intro c; simp_all [sbI, sbIdx_zero, sbM_zero, sbP_zero]
 
 theorem sbI_succ (n : Nat) (t : Ty) : ∀ c, (sbI n c t).shiftI c = sbI (n + 1) c t := by
   induction t with
   | tok r i => intro c; rcases i with _ | ⟨_, _⟩ <;> simp [sbI, Ty.shiftI, sbIdx_succ]
+  | opq o => intro c; cases o <;> simp_all [sbI, Ty.shiftI, sbIdx_succ, sbM_succ, sbP_succ, Opq.mapI]
   | _ => intro c; simp_all [sbI, Ty.shiftI, sbIdx_succ, sbM_succ, sbP_succ]
 
 theorem sbT_zero (t : Ty) : ∀ c, sbT 0 c t = t := by
@@ -548,6 +554,7 @@ theorem cl_sbI (hf : f ≤ n) (W : Nat → Ty) (t : Ty) :
       have := ih e (f0 + 1)
       rw [Nat.add_right_comm] at this
       simp [sbI, cl, this]
+  | opq o => intro e f0; cases o <;> simp_all [sbI, cl, clI_sb hf, clM_sb hf, clP_sb hf, Opq.mapI]
   | _ => intro e f0; simp_all [sbI, cl, clI_sb hf, clM_sb hf, clP_sb hf]
 
 end shifted
@@ -761,6 +768,7 @@ theorem cl_idem {ρ ρ' : Nat → Nat} {W W' : Nat → Ty} (hW : ∀ k, Clo (W k
   | tex κ t ih => intro c d c' d' hc hd; simp [cl, ih (by omega : c + 1 ≤ c' + 1) hd]
   | iall t ih => intro c d c' d' hc hd; simp [cl, ih hc (by omega : d + 1 ≤ d' + 1)]
   | iex t ih => intro c d c' d' hc hd; simp [cl, ih hc (by omega : d + 1 ≤ d' + 1)]
+  | opq o => intro c d c' d' hc hd; cases o <;> simp_all [cl, clI_idem _ hd, clM_idem _ hd, clP_idem _ hd, Opq.mapI]
   | _ => intro c d c' d' hc hd; simp_all [cl, clI_idem _ hd, clM_idem _ hd, clP_idem _ hd]
 
 theorem tb_cl {ρ : Nat → Nat} {W : Nat → Ty} (hW : ∀ k, tb 0 (W k) = true) (t : Ty) :
@@ -843,6 +851,7 @@ theorem cl_comp {ρ ρ' : Nat → Nat} {W W' : Nat → Ty} {c d : Nat} (hW : ∀
       intro e f; have := ih e (f + 1); rw [← Nat.add_assoc] at this; simp [cl, this]
   | iex t ih =>
       intro e f; have := ih e (f + 1); rw [← Nat.add_assoc] at this; simp [cl, this]
+  | opq o => intro e f; cases o <;> simp_all [cl, clI_comp, clM_comp, clP_comp, Opq.mapI]
   | _ => intro e f; simp_all [cl, clI_comp, clM_comp, clP_comp]
 
 /-! ## §8 Odds and ends: positive-depth `TyEqS`, well-formed types, `substT` -/
@@ -857,6 +866,7 @@ theorem TyEqS_pos {cx : Cx} {d : Nat} {t u : Ty} (h : TyEqS cx d t u) : 0 < d �
     | own => rfl
     | pub => rfl
     | rgn h => rw [hi hd h]
+    | dev => rfl
   induction h with
   | refl => intro _; rfl
   | intS h => intro hd; rw [hi hd h]
@@ -876,6 +886,7 @@ theorem TyEqS_pos {cx : Cx} {d : Nat} {t u : Ty} (h : TyEqS cx d t u) : 0 < d �
   | iall _ ih => intro _; rw [ih (by omega)]
   | iex _ ih => intro _; rw [ih (by omega)]
   | refineIni h _ ih => intro hd; rw [hi hd h, ih hd]
+  | winD h1 h2 => intro hd; rw [hi hd h1, hi hd h2]
   | _ => intro hd; simp_all
 
 /-- `TyEqS` at any depth gives equal closures at index depth 0. -/
@@ -934,6 +945,7 @@ theorem cl_wf {ρ ρ' : Nat → Nat} {W W' : Nat → Ty} (t : Ty) :
       have hp : ∀ ψ : Pred, ψ.inScope d = true → clP ρ d ψ = clP ρ' d ψ := by
         intro ψ; induction ψ <;> simp_all [clP, Pred.inScope, clI_wf ρ ρ']
       simp [cl, ih h.2, hp ψ h.1]
+  | opq o => intro c d h; cases o <;> simp_all [cl, Ty.wf, Opq.mapI, Opq.idx, Opq.idx2, clI_wf ρ ρ']
   | _ => intro c d h; simp_all [cl, Ty.wf]
 
 theorem shiftT_shiftI : ∀ (t : Ty) (c c' : Nat), (t.shiftI c').shiftT c = (t.shiftT c).shiftI c' := by

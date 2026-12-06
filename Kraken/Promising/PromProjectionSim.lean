@@ -455,7 +455,7 @@ theorem write_ful_psim {M : Memory} {w : Msg} {out : Bool} {B : Prop} {iv iv' : 
     {extra extra' : View} (hex : VR M.last extra extra') (hex' : extra' ≤ c'.mem.last)
     {xr xr' : View} (hxr : VR M.last xr xr')
     {t : Time} (htp : t ∈ c.prom) {y : Msg} (hy : c.mem.get? t = some y) (hyl : y.loc = l) (hyv : y.val = v)
-    (hyt : y.tid = tid) (hok : WriteOk A tid iv c k l tr extra t) (htm : t ≤ M.last) :
+    (hyt : y.tid = tid) (hwdv : y.dev = none) (hok : WriteOk A tid iv c k l tr extra t) (htm : t ≤ M.last) :
     ∃ c2' ∈ writeSuccs A tid iv' c' k xcl l v tr' extra' xr',
       (afterWrite A iv c (A.storeKind k) xcl l v t (max iv.addrR (max iv.dataR extra)) true xr).PSim
         M tid w out B c2' := by
@@ -486,7 +486,7 @@ theorem write_ful_psim {M : Memory} {w : Msg} {out : Bool} {B : Prop} {iv iv' : 
       · cases h
   have hy' : c'.mem.get? t = some y := by rw [hs.memP.get? htm, ← hs.memR.get? htm]; exact hy
   have hmem := (mem_writeSuccs A tid (iv := iv') (c := c') (k := k) (xcl := xcl) (l := l) (v := v) (tr := tr')
-    (extra := extra') (xr := xr')).mpr (Or.inl ⟨t, htp', y, hy', hyl, hyv, hyt, hok', rfl⟩)
+    (extra := extra') (xr := xr')).mpr (Or.inl ⟨t, htp', y, hy', hyl, hyv, hyt, hwdv, hok', rfl⟩)
   refine ⟨_, hmem, ?_⟩
   exact
     { rel := afterWrite_rel A hrel hiv.addrW _ _ _ _ (VR.refl _ _) (hiv.addrR.max (hiv.dataR.max hex))
@@ -547,7 +547,8 @@ theorem write_trans_psim {M : Memory} {w : Msg} {B : Prop} {iv iv' : InstrViews}
     {tr tr' : Option Time} (htr : OptR M.last tr tr') (htr' : ∀ a, tr' = some a → a ≤ c'.mem.last)
     {extra extra' : View} (hex : VR M.last extra extra') (hex' : extra' ≤ c'.mem.last)
     {xr xr' : View} (hxr : VR M.last xr xr')
-    (hwl : w.loc = l) (hwv : w.val = v) (hwt : w.tid = tid) (hok : WriteOk A tid iv c k l tr extra (M.last + 1)) :
+    (hwl : w.loc = l) (hwv : w.val = v) (hwt : w.tid = tid) (hwdv : w.dev = none)
+    (hok : WriteOk A tid iv c k l tr extra (M.last + 1)) :
     ∃ c2' ∈ writeSuccs A tid iv' c' k xcl l v tr' extra' xr',
       (afterWrite A iv c (A.storeKind k) xcl l v (M.last + 1) (max iv.addrR (max iv.dataR extra)) true xr).PSim
         M tid w false B c2' := by
@@ -570,7 +571,7 @@ theorem write_trans_psim {M : Memory} {w : Msg} {B : Prop} {iv iv' : InstrViews}
     (extra := extra') (xr := xr')).mpr (Or.inr ⟨hok', rfl⟩)
   refine ⟨_, hmem, ?_⟩
   have hxw : ({ loc := l, val := v, tid } : Msg) = w := by
-    cases w; simp only at hwl hwv hwt; subst hwl hwv hwt; rfl
+    cases w; simp only at hwl hwv hwt hwdv; subst hwl hwv hwt hwdv; rfl
   have hwq := hs.outW rfl
   have hnot' : c'.mem.last + 1 ∉ c'.prom := fun h => by have := hs.promLe _ h; omega_t
   have hnotm : M.last + 1 ∉ c'.prom := fun h => by have := hs.promLe _ h; omega_t
@@ -675,9 +676,9 @@ theorem writeSuccs_psim {M : Memory} {w : Msg} {out : Bool} {B : Prop} {iv iv' :
     (h : c2 ∈ writeSuccs A tid iv c k xcl l v tr extra xr) :
     ∃ c2' ∈ writeSuccs A tid iv' c' k xcl l v tr' extra' xr', ∃ out2, c2.PSim M tid w out2 B c2' ∧
       (out = false → out2 = false) := by
-  rcases (mem_writeSuccs A tid).mp h with ⟨t, htp, y, hy, hyl, hyv, hyt, hok, rfl⟩ | ⟨hok, rfl⟩
+  rcases (mem_writeSuccs A tid).mp h with ⟨t, htp, y, hy, hyl, hyv, hyt, hwdv, hok, rfl⟩ | ⟨hok, rfl⟩
   · by_cases htm : t ≤ M.last
-    · obtain ⟨c2', h1, h2⟩ := write_ful_psim A tid hs hiv hiv' htr hex hex' hxr htp hy hyl hyv hyt hok htm
+    · obtain ⟨c2', h1, h2⟩ := write_ful_psim A tid hs hiv hiv' htr hex hex' hxr htp hy hyl hyv hyt hwdv hok htm
       exact ⟨c2', h1, out, h2, id⟩
     · have hto : out = true ∧ t = M.last + 1 := by
         rw [hs.promEq, List.mem_append] at htp
@@ -689,7 +690,7 @@ theorem writeSuccs_psim {M : Memory} {w : Msg} {out : Bool} {B : Prop} {iv iv' :
       obtain ⟨rfl, rfl⟩ := hto
       have hwy : y = w := by rw [hs.outW rfl] at hy; exact (Option.some.inj hy).symm
       subst hwy
-      obtain ⟨c2', h1, h2⟩ := write_trans_psim A tid hs hiv hiv' htr htr' hex hex' hxr hyl hyv hyt hok
+      obtain ⟨c2', h1, h2⟩ := write_trans_psim A tid hs hiv hiv' htr htr' hex hex' hxr hyl hyv hyt hwdv hok
       exact ⟨c2', h1, false, h2, fun _ => rfl⟩
   · obtain ⟨c2', h1, h2⟩ := write_now_psim A tid (xcl := xcl) (v := v) hs hiv hiv' htr htr' hex hex' hxr hok
     exact ⟨c2', h1, out, h2, id⟩
@@ -805,35 +806,35 @@ simulating contexts; phase A may end inside the tree (at the fulfilment of
 theorem runTree_psim {σ : Type} {M : Memory} {w : Msg} {B : Prop} {iv iv' : InstrViews} (hiv : iv.Rel M.last iv')
     (tree : EvTree σ) :
     ∀ (out : Bool) (c c' : Ctx) (s : σ) (c2 : Ctx), c.PSim M tid w out B c' → iv'.Le c'.mem.last →
-      .ok (s, c2) ∈ runTree A tid iv c tree →
+      .ok (s, c2) ∈ runTree A tid iv c tree → (hnd : tree.NoDev := by nodev_auto) →
       ∃ c2' out2, .ok (s, c2') ∈ runTree A tid iv' c' tree ∧ c2.PSim M tid w out2 B c2' ∧
         (out = false → out2 = false) := by
   induction tree with
   | done s0 =>
-    intro out c c' s c2 hs _ h
+    intro out c c' s c2 hs _ h _
     simp only [runTree, List.mem_singleton, Except.ok.injEq, Prod.mk.injEq] at h
     obtain ⟨rfl, rfl⟩ := h
     exact ⟨c', out, by simp [runTree], hs, id⟩
   | fault msg =>
-    intro out c c' s c2 _ _ h
+    intro out c c' s c2 _ _ h _
     simp [runTree] at h
   | choose n k ih =>
-    intro out c c' s c2 hs hiv' h
+    intro out c c' s c2 hs hiv' h hnd
     simp only [runTree, List.mem_flatMap] at h ⊢
     obtain ⟨i, hi, h⟩ := h
-    obtain ⟨c2', out2, h', hs', ho⟩ := ih i out c c' s c2 hs hiv' h
+    obtain ⟨c2', out2, h', hs', ho⟩ := ih i out c c' s c2 hs hiv' h (hnd i)
     exact ⟨c2', out2, ⟨i, hi, h'⟩, hs', ho⟩
   | load k xcl l ret ih =>
-    intro out c c' s c2 hs hiv' h
+    intro out c c' s c2 hs hiv' h hnd
     simp only [runTree, List.mem_flatMap] at h ⊢
     obtain ⟨⟨t, v, c0⟩, hx, h⟩ := h
     obtain ⟨⟨t', v', c0'⟩, hx', hv, -, -, hsim⟩ := readSuccs_psim A tid hs hiv hiv' hx
     simp only at hv
     have hm0 : c0'.mem = c'.mem := (readSuccs_mp A iv' hx').1
-    obtain ⟨c2', out2, h', hs', ho⟩ := ih v out c0 c0' s c2 hsim (hm0 ▸ hiv') h
+    obtain ⟨c2', out2, h', hs', ho⟩ := ih v out c0 c0' s c2 hsim (hm0 ▸ hiv') h (hnd v)
     exact ⟨c2', out2, ⟨(t', v', c0'), hx', by rw [hv]; exact h'⟩, hs', ho⟩
   | store k xcl l v ret ih =>
-    intro out c c' s c2 hs hiv' h
+    intro out c c' s c2 hs hiv' h hnd
     have hv := hs.rel.views
     have htr : OptR M.last (if xcl then c.views.xclb.map (·.1) else none)
         (if xcl then c'.views.xclb.map (·.1) else none) := by
@@ -867,7 +868,7 @@ theorem runTree_psim {σ : Type} {M : Memory} {w : Msg} {B : Prop} {iv iv' : Ins
         (VR.refl _ 0) (Nat.zero_le _) (xr' := if xcl then (c'.views.xclb.map (·.2.1)).getD 0 else 0)
         (VR.ite hs.rel.views.xclb.xclRead (VR.refl _ _)) hc0
       have hl := (writeSuccs_bnd A tid _ hs.bnd (hiv'.forStore c'.stores) (Nat.zero_le _) hc0').2
-      obtain ⟨c2', out2, h', hs', ho2⟩ := ih true out1 c0 c0' s c2 hsim (hiv'.mono hl) h
+      obtain ⟨c2', out2, h', hs', ho2⟩ := ih true out1 c0 c0' s c2 hsim (hiv'.mono hl) h (hnd true)
       refine ⟨c2', out2, Or.inl ?_, hs', fun e => ho2 (ho1 e)⟩
       rw [List.mem_ite_nil_left, List.mem_flatMap]
       refine ⟨?_, c0', hc0', h'⟩
@@ -881,16 +882,16 @@ theorem runTree_psim {σ : Type} {M : Memory} {w : Msg} {B : Prop} {iv iv' : Ins
       · exact (hx : False).elim
       · obtain ⟨-, -, rfl⟩ := hx; exact hp
     · rw [List.mem_ite_nil_right] at h
-      obtain ⟨c2', out2, h', hs', ho⟩ := ih false out _ _ s c2 (xclFail_psim hs l) hiv' h.2
+      obtain ⟨c2', out2, h', hs', ho⟩ := ih false out _ _ s c2 (xclFail_psim hs l) hiv' h.2 (hnd false)
       refine ⟨c2', out2, Or.inr ?_, hs', ho⟩
       rw [List.mem_ite_nil_right]
       exact ⟨h.1, h'⟩
   | fence k ret ih =>
-    intro out c c' s c2 hs hiv' h
+    intro out c c' s c2 hs hiv' h hnd
     simp only [runTree] at h ⊢
-    exact ih () out _ _ s c2 (fenceStep_psim hs k) (by rw [fenceStep_mem]; exact hiv') h
+    exact ih () out _ _ s c2 (fenceStep_psim hs k) (by rw [fenceStep_mem]; exact hiv') h (hnd ())
   | rmw k noRet l op ret ih =>
-    intro out c c' s c2 hs hiv' h
+    intro out c c' s c2 hs hiv' h hnd
     simp only [runTree] at h ⊢
     have hs1 := fenceOpt_psim hs A.rmwFence .sy
     have hm1 : (if A.rmwFence then fenceStep c' .sy else c').mem = c'.mem := by
@@ -906,7 +907,7 @@ theorem runTree_psim {σ : Type} {M : Memory} {w : Msg} {B : Prop} {iv iv' : Ins
     split at h
     · rename_i hop
       obtain ⟨c2', out2, h', hs', ho⟩ := ih old out _ _ s c2 (fenceOpt_psim hsim A.rmwFence .sy)
-        (by split <;> simp only [fenceStep_mem, hm3, hm1] <;> exact hiv') h
+        (by split <;> simp only [fenceStep_mem, hm3, hm1] <;> exact hiv') h (hnd old)
       refine ⟨c2', out2, List.mem_flatMap.mpr ⟨(tr', old', c3'), hx', ?_⟩, hs', ho⟩
       simp only [hv, hop]
       exact h'
@@ -924,10 +925,12 @@ theorem runTree_psim {σ : Type} {M : Memory} {w : Msg} {B : Prop} {iv iv' : Ins
           c4'.mem := by
         split <;> simp only [fenceStep_mem, rmwPost_mem]
       obtain ⟨c2', out2, h', hs', ho2⟩ := ih old out1 _ _ s c2
-        (fenceOpt_psim (rmwPost_psim A hsim4 k noRet l) A.rmwFence .sy) (by rw [hm5]; exact hiv3.mono hl) h
+        (fenceOpt_psim (rmwPost_psim A hsim4 k noRet l) A.rmwFence .sy) (by rw [hm5]; exact hiv3.mono hl) h (hnd old)
       refine ⟨c2', out2, List.mem_flatMap.mpr ⟨(tr', old', c3'), hx', ?_⟩, hs', fun e => ho2 (ho1 e)⟩
       simp only [hv, hop, List.mem_flatMap]
       exact ⟨c4', hc4', h'⟩
+  | devRead => intro _ _ _ _ _ _ _ _ hnd; exact hnd.elim
+  | devWrite => intro _ _ _ _ _ _ _ _ hnd; exact hnd.elim
 
 end Rules
 
@@ -975,7 +978,7 @@ theorem _root_.Kraken.Promising.Thread.PSim.ctx {M : Memory} {tid : Nat} {w : Ms
 matched by an instruction of the pre-run thread, ending in simulating
 threads. If phase A ends during the instruction, the pre-run's instruction
 writes `w` as "promise now" with a constraining view at most `|M|`. -/
-theorem stepOne_psim (A : Arch) {M : Memory} {tid : Nat} {w : Msg} {out : Bool} {t t' : Thread I}
+theorem stepOne_psim (A : Arch) [hI : I.NoDev] {M : Memory} {tid : Nat} {w : Msg} {out : Bool} {t t' : Thread I}
     {mem mem' : Memory} (hs : t.PSim M tid w out mem t' mem')
     {outs : List (Except String (Outcome I))} (hstep : stepOne A t tid mem = some outs)
     {o : Outcome I} (ho : .ok o ∈ outs) :
@@ -1002,7 +1005,7 @@ theorem stepOne_psim (A : Arch) {M : Memory} {tid : Nat} {w : Msg} {out : Bool} 
       have hiv := instrViews_rel hs.rel (I.deps t.st)
       have hiv' := instrViews_le hs.bnd.regs (I.deps t.st)
       have hc := hs.ctx [.instr tid (I.showInstr t.st)]
-      obtain ⟨c2', out2, hr', hs2, ho2⟩ := runTree_psim A tid hiv tree out _ _ st c2 hc hiv' hr
+      obtain ⟨c2', out2, hr', hs2, ho2⟩ := runTree_psim A tid hiv tree out _ _ st c2 hc hiv' hr (hI.noDev _ _ hex)
       obtain ⟨hcb, hl⟩ := runTree_bnd A tid _ tree _ st c2' hc.bnd hiv' hr'
       obtain ⟨th', hth', hrel⟩ := finishInstr_rel hs.rel hs2.rel hiv th hth
       obtain ⟨hp', hv'⟩ := finishInstr_relKey hth'

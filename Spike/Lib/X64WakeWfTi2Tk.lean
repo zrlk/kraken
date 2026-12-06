@@ -40,6 +40,8 @@ import Spike.Lib.X64SpAgree
 import Spike.Lib.Rt.X64ArenaOfPlaceW
 import Spike.Lib.X64WakeWfTi2Fld
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.WakePh.Ti2Tk
 
 open CoreLang CoreTerm
@@ -128,7 +130,7 @@ local notation "Ly" => Spike.Lib.X64.Rt.RuntimeLayout.ofPlaceWX hp i
 
 set_option hygiene false in
 /-- `h1`'s memory side at no frames. -/
-local notation "ms1" => WakeH1Inv.ms1W asm hp i E cT ls0 l b n []
+local notation "ms1" => WakeH1Inv.ms1W lbs asm hp i E cT ls0 l b n []
 
 set_option hygiene false in
 /-- The end of text. -/

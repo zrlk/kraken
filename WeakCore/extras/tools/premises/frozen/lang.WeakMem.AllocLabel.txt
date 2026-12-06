@@ -1,0 +1,2 @@
+WeakMem.AllocLabel : Type
+  := Nat

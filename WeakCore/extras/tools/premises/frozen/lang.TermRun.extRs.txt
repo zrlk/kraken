@@ -1,3 +1,5 @@
+CoreLang.Idx : Type
+CoreLang.Ty : Type
 CoreLang.Wd : Type
 CoreLang.Wd.bits : CoreLang.Wd → Nat
 CoreTerm.ExtName : Type
@@ -12,5 +14,8 @@ TermRun.extRs : TermRun.Bounds → CoreTerm.ExtName → Nat → List TermRun.Wor
   match n with
   | CoreTerm.ExtName.devChoice w =>
     List.map (fun v => [TermRun.cst (WeakMem.Val.num v)]) (List.filter (fun x => decide (x < 2 ^ w.bits)) b.io)
+  | CoreTerm.ExtName.devMap d τ k =>
+    [[TermRun.cst (WeakMem.Val.num 0)]] ++
+      List.map (fun v => [TermRun.cst (WeakMem.Val.num v)]) (List.filter (fun v => decide (v ≠ 0 ∧ v < 2 ^ 64)) b.io)
   | x => n.resultsL i ws tr
 WeakMem.Val.num : Nat → WeakMem.Val

@@ -12,6 +12,8 @@ Unlike AArch64, the invariant parameters are x86-64's (`Inv2Params isa`).
 import Spike.Lib.X64HelloQ
 import Spike.Lib.X64WakeM0
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloLive
 
 open Kraken.Promising Kraken.Promising.X64 Scc.Sem
@@ -25,13 +27,13 @@ variable {arch : WeakMem.Arch} {R1 : Cfg → TermRun.Cfg → Prop} {ι : Type} {
   {r0 r1 : ι → Range}
 
 /-- **`helloQ`'s kernel relation carries `MainLive`** (`X64WakeM0.LiveK`). -/
-theorem liveK_H : X64WakeM0.LiveK (helloQ arch R1 ι SR cT cS pT P G passT M D r0 r1) :=
+theorem liveK_H : X64WakeM0.LiveK (helloQ lbs arch R1 ι SR cT cS pT P G passT M D r0 r1) :=
   fun _ _ _ h => X64HelloWriteK.krh_live h.1
 
 /-- **`WCompat.mainLive` at `helloQ`**: while no thread has exited, main's
 source has not returned. -/
 theorem mainLiveH {Λ : Scc.Sem.Layout} :
-    ∀ t s, (helloQ arch R1 ι SR cT cS pT P G passT M D r0 r1).Post Λ t s → t.2.exited = none →
+    ∀ t s, (helloQ lbs arch R1 ι SR cT cS pT P G passT M D r0 r1).Post Λ t s → t.2.exited = none →
       SrcSem.mainExit s = [] :=
   fun _ _ h hx => X64WakeM0.mainLive_of (D := M) X64HelloQ.hPT0 liveK_H h hx
 

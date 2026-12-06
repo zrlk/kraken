@@ -62,7 +62,7 @@ bits): the message; its node's link whole, its maximal write `(y', t)` below
 `y`, only own messages of `top` strictly between; its data word whole, its
 maximal write below `Pw` with `D w`. -/
 def KeptA (P : Params) (w : Nat) (m : Memory) (R : Res) (Pw : Time) (y : BitVec 64) : Prop :=
-  m.get? Pw = some ⟨P.top, P.nv w, w⟩ ∧ (R.wr (P.nd w)).q = 1 ∧
+  m.get? Pw = some ⟨P.top, P.nv w, w, Option.none⟩ ∧ (R.wr (P.nd w)).q = 1 ∧
     (∃ y' t, (R.wr (P.nd w)).X (y', t) ∧ (∀ p, (R.wr (P.nd w)).X p → p.2 ≤ t) ∧ t < Pw ∧
       BitVec.setWidth 64 y' = y) ∧
     (∃ tr y', tr < Pw ∧ m.read? P.top tr = some y' ∧ BitVec.setWidth 64 y' = y ∧ OwnIn P w m tr Pw) ∧
@@ -91,7 +91,7 @@ structure SideA (P : Params) (w : Nat) (m : Memory) (R : Res) (X : Side) : Prop 
     (∃ y0, m.read? P.top X.tr0 = some y0 ∧ BitVec.setWidth 64 y0 = X.v) ∧
     (∃ y1, m.read? P.top X.tr = some y1 ∧ BitVec.setWidth 64 y1 = X.v) ∧ X.v ≠ 0 ∧
     (∀ p wm, X.tr < p → p < X.q → m.get? p = some wm → wm.loc = P.top → wm.tid = w) ∧
-    m.get? X.q = some ⟨P.top, BitVec.setWidth 128 X.x4, w⟩ ∧
+    m.get? X.q = some ⟨P.top, BitVec.setWidth 128 X.x4, w, Option.none⟩ ∧
     ∃ tl u, m.read? ⟨X.v + 8, 8⟩ tl = some u ∧ BitVec.setWidth 64 u = X.x4 ∧
       ∀ p wm, tl < p → p ≤ X.tr0 → m.get? p = some wm → wm.loc ≠ ⟨X.v + 8, 8⟩
   cbz : ¬ X.popped → ∃ r y0, X.p ≤ r ∧ m.read? P.top r = some y0 ∧ BitVec.setWidth 64 y0 = 0
@@ -148,9 +148,9 @@ theorem final_coreA (E : Erase rF g TT c) (hL : TLocs P) (hno : ∀ ts, ¬ Outst
   have hq : ((rF i0).wr P.top).q + ((rF i1).wr P.top).q = 1 := by rw [hA.half, hB.half]; grind
   have hpmA := hA.kept.1
   have hpmB := hB.kept.1
-  have hqA : A.popped → c.mem.get? A.q = some ⟨P.top, BitVec.setWidth 128 A.x4, 0⟩ :=
+  have hqA : A.popped → c.mem.get? A.q = some ⟨P.top, BitVec.setWidth 128 A.x4, 0, Option.none⟩ :=
     fun hp => (hA.pop hp).2.2.2.2.2.2.2.1
-  have hqB : B.popped → c.mem.get? B.q = some ⟨P.top, BitVec.setWidth 128 B.x4, 1⟩ :=
+  have hqB : B.popped → c.mem.get? B.q = some ⟨P.top, BitVec.setWidth 128 B.x4, 1, Option.none⟩ :=
     fun hp => (hB.pop hp).2.2.2.2.2.2.2.1
   have hTm : ∀ u, T A B u → u = 0 ∨ ∃ wm, c.mem.get? u = some wm ∧ wm.loc = P.top := by
     intro u hu
@@ -231,8 +231,8 @@ theorem final_coreA (E : Erase rF g TT c) (hL : TLocs P) (hno : ∀ ts, ¬ Outst
         rw [← h11]; exact node 1 i1 B hi1 hB h10 h12 hle
     · obtain ⟨r, y0, h1, h2, h3⟩ := hX.cbz hp
       exact ⟨r, hrT _ _ h2, h1, by rw [hval h2, h3]⟩
-  have hne : ∀ {u u' : Time} {v v' : Val}, c.mem.get? u = some ⟨P.top, v, 0⟩ →
-      c.mem.get? u' = some ⟨P.top, v', 1⟩ → u ≠ u' := by
+  have hne : ∀ {u u' : Time} {v v' : Val}, c.mem.get? u = some ⟨P.top, v, 0, Option.none⟩ →
+      c.mem.get? u' = some ⟨P.top, v', 1, Option.none⟩ → u ≠ u' := by
     intro u u' v v' h h' he
     rw [he, h'] at h
     cases h

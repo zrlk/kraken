@@ -3,7 +3,7 @@ import WeakCore.TermSys
 /-!
 # S8b part 1: what a thread step gives the system invariant
 
-Proof-only scratch module (stage B, S8b).  For a step of thread `j` at a
+Proof-only module (stage B, S8b).  For a step of thread `j` at a
 configuration satisfying `SysInvW`:
 
 * **PromsOK bookkeeping.**  The ghost foreign promises after a promise step
@@ -542,7 +542,14 @@ fresh labels or at the address of one of its address operands. -/
 theorem evalOp_new {g : G} {env : Env} {σs : List Ty} {s : St} {op : Op} {r : St × Ty × List Word}
     (hpl : PromLt s) (h : r ∈ evalOp g env σs s op) :
     NewIn s r.1 (fun L => FreshIn g s.nalloc r.1.nalloc L ∨ ∃ a, a ∈ OpTgt op ∧ AtAddr env a L) := by
-  cases op <;> simp only [evalOp] at h
+  cases op
+  case devNew =>
+    rcases evalOp_devNew h with rfl | ⟨_, _, _, _, -, -, -, hx, rfl⟩ | ⟨_, _, _, -, -, -, rfl | rfl⟩
+    · exact NewIn.of_eq rfl
+    · exact fun t m ht hm => (newIn_alloc (X := fun _ => False) hpl hx t m ht hm).imp id False.elim
+    · exact NewIn.of_eq rfl
+    · exact fun t m ht hm => (newIn_allocBuf' (X := fun _ => False) t m ht hm).imp id False.elim
+  all_goals simp only [evalOp] at h
   all_goals (try simp only [ol, bind, Option.bind, pure, Option.map] at h)
   all_goals (repeat' (first | (split at h) | (dsimp only at h; split at h)))
   all_goals first
@@ -1039,7 +1046,7 @@ theorem evalOp_newOp {g : G} {env : Env} {σs : List Ty} {s : St} {op : Op} {r :
       FreshIn g s.nalloc r.1.nalloc m.loc.label ∨ OpNew g env s op m.loc := by
   intro t m ht hm
   cases op
-  case spawn => simp [evalOp] at h
+  case tcall => simp [evalOp] at h
   case store => exact .inr (evalOp_store_new h t m ht hm)
   case xchg => exact .inr (evalOp_xchg_new h t m ht hm)
   case xchgAt => exact .inr (evalOp_xchgAt_new h t m ht hm)
@@ -1516,7 +1523,15 @@ theorem injM_vmono (g : G) (s : St) (t : Ty) (j : Nat) (p : List Word) :
 
 theorem evalOp_vmono (g : G) (env : Env) (σs : List Ty) (s : St) (op : Op) :
     ∀ r ∈ evalOp g env σs s op, VMono s r.1 := by
-  cases op <;> simp only [evalOp]
+  cases op
+  case devNew =>
+    intro r h
+    rcases evalOp_devNew h with rfl | ⟨_, _, _, _, -, -, -, hx, rfl⟩ | ⟨_, _, _, -, -, -, rfl | rfl⟩
+    · exact VMono.refl' _
+    · exact VMono.trans (alloc_vmono hx) (fenceS_vmono _ _)
+    · exact VMono.refl' _
+    · exact VMono.trans (allocBuf_vmono _ _ _ _) (fenceS_vmono _ _)
+  all_goals simp only [evalOp]
   all_goals crushVW
   all_goals first
     | exact VMono.trans (projM_vmono _ _ _ _ _ (by assumption)) (injM_vmono _ _ _ _ _ _ (by assumption))
@@ -1597,28 +1612,46 @@ theorem FrontierLe_withFp {n : Nat} {f : Nat → List Ts} : FrontierLe (Eg.withF
 /-- (S8b) `FrontierLe` across a global step whose new frontier (`v`, the old
 `vWr`) is within the old bound. -/
 theorem FrontierLe_gfoot {g : G} {Eg' : GEnv} {n n' : Nat} {v M M' : Nat} (hf : GFoot g Eg Eg' n n' v)
-    (h : FrontierLe Eg M) (hv : v ≤ M) (hM : M ≤ M') : FrontierLe Eg' M' := by
+    (h : FrontierLe Eg M) (hv : v ≤ M) (hM : M ≤ M')
+    (hfz : ∀ l cl f, FreshIn g n n' l → Eg'.sto l = some cl → Eg'.pfr l = some f → f ≤ M') :
+    FrontierLe Eg' M' := by
   intro l cl f hs hp
-  rcases hf.2.2.2.2.1 l with e | ⟨-, f0, e, hf0, -⟩ | ⟨-, -, e⟩
+  rcases hf.2.2.2.2.1 l with e | ⟨-, f0, e, hf0, -⟩ | ⟨-, -, e⟩ | ⟨hF, -⟩
   · rw [e] at hp
     rcases hf.2.1 l with e' | ⟨-, -, e', -⟩
     · rw [e'] at hs; exact Nat.le_trans (h l cl f hs hp) hM
     · rw [e'] at hp; cases hp
   · rw [e] at hp; cases hp; exact Nat.le_trans hf0 (Nat.le_trans hv hM)
   · rw [e] at hs; cases hs
+  · exact hfz l cl f hF hs hp
+
+/-- (Dev) A frontier the step sets at one of its fresh cells (`devNew`) is at most the new `vWr`. -/
+theorem EFoot_post_freshLe {g : G} {S : AllocLabel → Prop} {E' : TEnv} {s s' : St}
+    (hf : EFoot g (Cut Eg g.i S) E' s s') (hfr : GFreshE g Eg s.nalloc s'.nalloc) :
+    ∀ l cl f, FreshIn g s.nalloc s'.nalloc l → (Eg.post g s.nalloc s'.nalloc E').sto l = some cl →
+      (Eg.post g s.nalloc s'.nalloc E').pfr l = some f → f ≤ s'.vs.vWr := by
+  intro l cl f hF hs hp
+  rw [post_sto_fresh hF] at hs
+  change E'.pfr l = some f at hp
+  rcases hf.2.2.2.2.2.1 l with e | ⟨-, F, -, -, -, ⟨c, hc, -⟩, -⟩ | ⟨-, -, e⟩ | ⟨-, -, -, F, e, -, -, -, -, hle⟩
+  · rw [e] at hp; change Eg.pfr l = some f at hp; rw [(hfr l hF).2.2] at hp; cases hp
+  · have h0 := (hfr l hF).1; rw [cutSto_sub hc] at h0; cases h0
+  · rw [e] at hs; cases hs
+  · rw [e] at hp; cases hp; exact hle.1
 
 /-- (frlt) **The strict frontier bound after a thread step**: an old frontier keeps its bound; the
 step's new frontier (`EFootB`'s publish clause) is at most the old `vWr` or below the old size. -/
 theorem FrontierLt_post {g : G} {S : AllocLabel → Prop} {E' : TEnv} {s s' : St} {M' : Nat}
     (hf : EFoot g (Cut Eg g.i S) E' s s') (hfr : GFreshE g Eg s.nalloc s'.nalloc)
-    (hvz : s.vs.vWr ≤ s.mem.size - 1) (h : FrontierLe Eg (s.mem.size - 1)) (hM : s.mem.size ≤ M') :
+    (hvz : s.vs.vWr ≤ s.mem.size - 1) (h : FrontierLe Eg (s.mem.size - 1)) (hM : s.mem.size ≤ M')
+    (hvz' : s'.vs.vWr ≤ M' - 1) :
     FrontierLe (Eg.post g s.nalloc s'.nalloc E') (M' - 1) := by
   have G := EFoot_post hf hfr (Nat.le_trans hvz (Nat.sub_le _ _))
   have hM1 : s.mem.size - 1 ≤ M' - 1 := Nat.sub_le_sub_right hM 1
   obtain ⟨_, _, _, _, _, hpfr, -⟩ := hf
   intro l cl f hs hp
   change E'.pfr l = some f at hp
-  rcases hpfr l with e | ⟨-, F, e, -, -, -, -, -, -, hlt⟩ | ⟨hF, -, e⟩
+  rcases hpfr l with e | ⟨-, F, e, -, -, -, -, -, -, hlt⟩ | ⟨hF, -, e⟩ | ⟨hF, -, -, F, e, -, -, -, -, hle⟩
   · rw [e] at hp
     change Eg.pfr l = some f at hp
     rcases G.2.1 l with e' | ⟨-, -, hp0, -⟩
@@ -1629,6 +1662,7 @@ theorem FrontierLt_post {g : G} {S : AllocLabel → Prop} {E' : TEnv} {s s' : St
     · exact Nat.le_trans hlt (Nat.le_trans hvz hM1)
     · exact Nat.le_sub_one_of_lt (Nat.lt_of_lt_of_le hlt hM)
   · rw [post_sto_fresh hF, e] at hs; cases hs
+  · rw [e] at hp; cases hp; exact Nat.le_trans hle.1 hvz'
 
 end
 
@@ -1675,6 +1709,9 @@ theorem SysInvW.frle_thread (h : SysInvW p k arch Init MintOK c Eg Tot HP HS cr 
     FrontierLe (Eg.post (gOf p k arch c i) th.nalloc r.2.2.nalloc E') r.1.size :=
   FrontierLe_gfoot (EFoot_post (g := gOf p k arch c i) hf (SysInvW.gfresh h hth r.2.2.nalloc) (h.vwr i th hth))
     h.frle (Nat.le_refl _) (TermLiveProps.tstep_ext _ _ _ _ r hr).mem.size
+    (fun l cl f hF hs hp => Nat.le_trans
+      (EFoot_post_freshLe (g := gOf p k arch c i) hf (SysInvW.gfresh h hth r.2.2.nalloc) l cl f hF hs hp)
+      (tstep_vWr hr (h.vwr i th hth)))
 
 /-- (F2′ step 3, RiniLe) **`rini ≤ ini` after a thread step** of thread `i`
 with S6 witness `E'` (`EFoot`'s transport from the cut). -/
@@ -1704,9 +1741,18 @@ theorem SysInvW.bnamed_cut (h : SysInvW p k arch Init MintOK c Eg Tot HP HS cr d
   intro ha
   obtain ⟨h1, h2, -⟩ := h.fresh i' th hth j hj
   rw [← ha] at h1 h2
-  rcases BoxNamed_cut h.bnamed hB hw e with ⟨c', hc⟩ | ⟨B', hB'⟩
+  rcases BoxNamed_cut h.bnamed hB hw e with ⟨c', hc⟩ | ⟨B', hB'⟩ | hd | hcd
   · rw [h1] at hc; cases hc
   · rw [h2] at hB'; cases hB'
+  · obtain ⟨S', -, -, hm', -⟩ := h.thr i' th hth
+    have hd' : Eg.devLo ≤ freshLabel c.lbase c.n i' j ∧ freshLabel c.lbase c.n i' j < Eg.devLo + Eg.nDev := by rw [← ha]; exact hd
+    exact FreshLP.notDev hm'.2.2.2.1 j hd'
+  · obtain ⟨Sx, hREx, -⟩ := h.thr i' th hth
+    obtain ⟨ρx, ηx, cxx, Rfx, Rsx, hcex, hEOx, -⟩ := hREx
+    have hEg : Eg.prog = p := (show (CE ηx).prog = (Cut Eg i' Sx).prog by rw [hcex]; rfl).symm.trans hEOx.1
+    rw [ha, hEg] at hcd
+    have := Nat.le_trans h.codeFree.1 (Nat.le_trans (Nat.le_add_right _ _) (TermRun.le_freshLabel c.lbase c.n i' j))
+    exact absurd (Nat.lt_of_lt_of_le hcd this) (Nat.lt_irrefl _)
 
 /-- (U3) A promise step's `E_g` (`withFp`) keeps `GBoxNamed`. -/
 theorem SysInvW.bnamed_withFp (h : SysInvW p k arch Init MintOK c Eg Tot HP HS cr db) (f : Nat → List Ts) :
@@ -1889,7 +1935,14 @@ theorem rmwPair_once {arch : Arch} {mem mem' : Memory} {pairs pairs' : List Ts}
 labels at most once. -/
 theorem evalOp_once {g : G} {env : Env} {σs : List Ty} {s : St} {op : Op} {r : St × Ty × List Word}
     (hpl : PromLt s) (h : r ∈ evalOp g env σs s op) : OnceIn s r.1 (FreshIn g s.nalloc r.1.nalloc) := by
-  cases op <;> simp only [evalOp] at h
+  cases op
+  case devNew =>
+    rcases evalOp_devNew h with rfl | ⟨_, _, _, _, -, -, -, hx, rfl⟩ | ⟨_, _, _, -, -, -, rfl | rfl⟩
+    · exact OnceIn.of_eq rfl
+    · exact OnceIn.of_newInF (fun t m ht hm => newIn_alloc (X := fun _ => False) hpl hx t m ht hm)
+    · exact OnceIn.of_eq rfl
+    · exact OnceIn.of_newInF (fun t m ht hm => newIn_allocBuf' (X := fun _ => False) t m ht hm)
+  all_goals simp only [evalOp] at h
   all_goals (try simp only [ol, bind, Option.bind, pure, Option.map] at h)
   all_goals (repeat' (first | (split at h) | (dsimp only at h; split at h)))
   all_goals first
@@ -2151,12 +2204,13 @@ theorem SysInvW.newOwn_wordOK_init {p : Prog} {k : Promises.Knobs} {arch : Arch}
   have hnp : t ∉ (stOf r.1 r.2.1 r.2.2).promises :=
     tstep_newNotProm (MemInv_promLt hm0) (MemInv_nopair hm0) hr ht
   have hft : ∀ f, E'.pfr l = some f → f ≤ t := fun f hpf' => by
-    rcases hf.2.2.2.2.2.1 l with e | ⟨-, F, e, -, hF2, -⟩ | ⟨hF, -, -⟩
+    rcases hf.2.2.2.2.2.1 l with e | ⟨-, F, e, -, hF2, -⟩ | ⟨hF, -, -⟩ | ⟨hF, -⟩
     · rw [e] at hpf'
       exact Nat.le_trans (h.frle l cl f hsto hpf') ht
     · rw [e] at hpf'
       obtain rfl := Option.some.inj hpf'
       exact Nat.le_trans hF2 (Nat.le_trans (Nat.max_le.2 ⟨h.vwr i th hth, Nat.le_refl _⟩) ht)
+    · exact absurd hF hnF
     · exact absurd hF hnF
   have hw : WordOK E' cl.ty o (mw m) :=
     newMsg_wordOK_ownInit hm' hsto' (by rw [htid]; exact hown) hi hwc ht hnp hmt hloc
@@ -2273,8 +2327,9 @@ theorem stepper_facts {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res}
       · rw [e]; exact cutSto_shared hsto hsh
       · rw [(hfr l hF).1] at hsto; cases hsto
     have hpf' : E'.pfr l = some f := by
-      rcases hf.2.2.2.2.2.1 l with e | ⟨e, -⟩ | ⟨-, e, -⟩
+      rcases hf.2.2.2.2.2.1 l with e | ⟨e, -⟩ | ⟨-, e, -⟩ | ⟨-, -, e, -⟩
       · rw [e]; exact hpf
+      · have e2 : Eg.pfr l = none := e; rw [e2] at hpf; cases hpf
       · have e2 : Eg.pfr l = none := e; rw [e2] at hpf; cases hpf
       · have e2 : Eg.pfr l = none := e; rw [e2] at hpf; cases hpf
     have htid : E'.tid = i := hf.2.1

@@ -24,6 +24,8 @@ No absolute address appears in this file.
 -/
 import Spike.Lib.A64WakePlacedLy
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.WakePh.PlacedCal
 
 open CoreLang CoreTerm
@@ -52,14 +54,14 @@ variable {Λ : Scc.Sem.Layout} {l : WeakMem.AllocLabel} {b : Nat} {exe : _root_.
 set_option hygiene false in
 /-- The reserve's frame condition at the call (`WcResW.res`'s). -/
 local notation "FR" => fun m => F m ∧ Ret0.CallerCells R (-80) (-48) 0 m ∧
-  ResCtx (_root_.Executable.labels exe).label R (rN ms (_root_.Executable.labels exe).label J0 (SB l b) .call).J g m
+  ResCtx (_root_.Executable.labels exe).label R (rN ms (_root_.Executable.labels exe).label J0 (SB lbs l b) .call).J g m
 
 /-- **Placed in the reserve** at a state whose memory is outside the
 callee's region as at `m'` (a node's), with `FR m'`: the call's control
 `g.2` at main's slots. -/
-theorem placed_res (hR : R.OK) (hlo : R.lo ≤ -80) (hhi : 0 ≤ R.hi) (hl : l ≠ mainTidLbl 2)
+theorem placed_res (hR : R.OK) (hlo : R.lo ≤ -80) (hhi : 0 ≤ R.hi) (hl : l ≠ mainTidLbl lbs)
     (hJ0 : ∀ σe c, J0 σe c → σe.regs.X0.toNat = tcb0 Λ) {m' : MachineData} (hF : FR m') {s : State}
-    (hD : Flow.DFrame (rAR R) m' s.st.1) : PlacedSE Λ (lblL Λ l b) s g.2 [] := by
+    (hD : Flow.DFrame (rAR R) m' s.st.1) : PlacedSE Λ (lblL lbs Λ l b) s g.2 [] := by
   obtain ⟨-, -, mC, σC, c, hA, ⟨⟨l', A, ⟨e1, e2, hs⟩, q, ⟨σe, hj, -, -, h80⟩, h72⟩, -⟩, ⟨hc, -⟩, hK⟩ := hF
   subst e1 e2
   have hc : c = g.2 := hc
@@ -73,16 +75,16 @@ theorem placed_res (hR : R.OK) (hlo : R.lo ≤ -80) (hhi : 0 ≤ R.hi) (hl : l �
 
 /-- **main's source placed at every node of `scc_rt_thread_reserve`**
 (`reserveW_wf`'s `hpl`, `HMidP.res`'s placement half). -/
-theorem reserveW_placed (hR : R.OK) (hlo : R.lo ≤ -80) (hhi : 0 ≤ R.hi) (hl : l ≠ mainTidLbl 2)
+theorem reserveW_placed (hR : R.OK) (hlo : R.lo ≤ -80) (hhi : 0 ≤ R.hi) (hl : l ≠ mainTidLbl lbs)
     (hJ0 : ∀ σe c, J0 σe c → σe.regs.X0.toNat = tcb0 Λ) (nd : Spike.Lib.A64.Rt.Reserve.RN) :
-    ReserveW (fun s c => PlacedSE Λ (lblL Λ l b) s c []) (fun _ _ => False) exe endPc (rAR R) FR
+    ReserveW (fun s c => PlacedSE Λ (lblL lbs Λ l b) s c []) (fun _ _ => False) exe endPc (rAR R) FR
       ⟨g.1, 0#64, g.2⟩ nd := by
-  have hB : ∀ i blk, BlkW (fun s c => PlacedSE Λ (lblL Λ l b) s c []) (fun _ _ => False) exe endPc (rAR R) FR
+  have hB : ∀ i blk, BlkW (fun s c => PlacedSE Λ (lblL lbs Λ l b) s c []) (fun _ _ => False) exe endPc (rAR R) FR
       (rvN (_root_.Executable.labels exe).label ⟨g.1, 0#64, g.2⟩ i) blk := by
     intro i blk s σ c _ _ _ _ _ hF hj _ _ m _ hD
     obtain rfl := rvN_ctl i σ c hj
     exact ⟨placed_res (s := { s with st := (m, _) }) hR hlo hhi hl hJ0 hF hD, fun _ h => h⟩
-  have hN : ∀ i, NodeW (fun s c => PlacedSE Λ (lblL Λ l b) s c []) (fun _ _ => False) exe endPc (rAR R) FR
+  have hN : ∀ i, NodeW (fun s c => PlacedSE Λ (lblL lbs Λ l b) s c []) (fun _ _ => False) exe endPc (rAR R) FR
       (rvN (_root_.Executable.labels exe).label ⟨g.1, 0#64, g.2⟩ i) := by
     rintro i s c ⟨-, -, -, -, σ, -, hF, hj⟩
     obtain rfl := rvN_ctl i σ c hj
@@ -94,11 +96,11 @@ end Inst
 /-- **The thread init's placement** (`hti_W`'s `hpl`, the slot form): at
 the clone's source `SB l b`, any state reading the box's cell `b` at main's
 slot `-72` and main's id at `-80` places it (`l` fresh at the start). -/
-theorem hti_placed {Λ : Scc.Sem.Layout} {l : WeakMem.AllocLabel} {b : Nat} {R : Region} (hl : L0T Λ l = none) :
-    ∀ c0, (∃ l' A', SB l b l' A' c0) → ∀ s : State,
+theorem hti_placed {Λ : Scc.Sem.Layout} {l : WeakMem.AllocLabel} {b : Nat} {R : Region} (hl : L0T lbs Λ l = none) :
+    ∀ c0, (∃ l' A', SB lbs l b l' A' c0) → ∀ s : State,
       placeVal (machine (kernel 1)) s (.slot (R.addr (-72)).toNat) = some b →
       placeVal (machine (kernel 1)) s (.slot (R.addr (-80)).toNat) = some (tcb0 Λ) →
-      PlacedSE Λ (lblL Λ l b) s c0 [] := by
+      PlacedSE Λ (lblL lbs Λ l b) s c0 [] := by
   rintro c0 ⟨l', A', rfl, rfl, hs⟩ s h72 h80
   exact placedSE_spawnAt _ _ hs ⟨_, h72, lbl_l _ _ _⟩
     ⟨_, h80, lbl_me _ (Spike.Lib.A64.WakePh.PlacedLy.ne_of_fresh hl)⟩
@@ -142,10 +144,10 @@ local notation "FT" => fun mm => F mm ∧ Ret0.CallerCells R (-80) (-192) 0 mm �
 the callee's region as at `m'` (a node's), with `FT m'`: the call's control
 `c0` (`SpawnSrc l c0`) at main's slots, the box's cell `cA = b` and main's
 word `m = tcb0`. -/
-theorem placed_tcb (hR : R.OK) (hlo : R.lo ≤ -80) (hhi : 0 ≤ R.hi) (hl : l ≠ mainTidLbl 2)
-    (hs : Spike.Lib.WakeBoxW.SpawnSrc l c0) (hcA : cA.toNat = b) (hm : m.toNat = tcb0 Λ)
+theorem placed_tcb (hR : R.OK) (hlo : R.lo ≤ -80) (hhi : 0 ≤ R.hi) (hl : l ≠ mainTidLbl lbs)
+    (hs : Spike.Lib.WakeBoxW.SpawnSrc lbs l c0) (hcA : cA.toNat = b) (hm : m.toNat = tcb0 Λ)
     {m' : MachineData} (hF : FT m') {s : State} (hD : Flow.DFrame (R.callee (-80) (-192) 0) m' s.st.1) :
-    PlacedSE Λ (lblL Λ l b) s c0 [] := by
+    PlacedSE Λ (lblL lbs Λ l b) s c0 [] := by
   obtain ⟨-, -, mC, σC, c, hA, ⟨-, ⟨h72, h80, -, -⟩, -⟩, -, hK⟩ := hF
   have o72 : R.Off (-72) := ⟨by decide, by omega, by omega⟩
   have o80 : R.Off (-80) := ⟨by decide, by omega, by omega⟩
@@ -157,23 +159,23 @@ theorem placed_tcb (hR : R.OK) (hlo : R.lo ≤ -80) (hhi : 0 ≤ R.hi) (hl : l �
 /-- **main's source placed at every node of the second `scc_rt_alloc_tcb`**
 (`HMidP.tcb`'s placement half), at every ghost `HMidP.tcb` quantifies
 (`MidG (SB l b)`, `FrMG J0`), `J0`'s `x0` main's `tcb0`. -/
-theorem tcbWG_placed (hR : R.OK) (hlo : R.lo ≤ -80) (hhi : 0 ≤ R.hi) (hl : l ≠ mainTidLbl 2)
+theorem tcbWG_placed (hR : R.OK) (hlo : R.lo ≤ -80) (hhi : 0 ≤ R.hi) (hl : l ≠ mainTidLbl lbs)
     (hJ0 : ∀ σe c, J0 σe c → σe.regs.X0.toNat = tcb0 Λ)
-    (hM : Spike.Lib.A64.Flow.WakeWc.MidG (SB l b) c0 cA ∧ Spike.Lib.A64.Flow.WakeWc.FrG J0 fr ∧
+    (hM : Spike.Lib.A64.Flow.WakeWc.MidG (SB lbs l b) c0 cA ∧ Spike.Lib.A64.Flow.WakeWc.FrG J0 fr ∧
       Spike.Lib.A64.Flow.WakeWc.FrMG J0 fr m) (nd : Ret0.TN) :
-    Spike.Lib.A64.Rt.TcbWG (fun s c => PlacedSE Λ (lblL Λ l b) s c []) (fun _ _ => False) exe endPc
+    Spike.Lib.A64.Rt.TcbWG (fun s c => PlacedSE Λ (lblL lbs Λ l b) s c []) (fun _ _ => False) exe endPc
       (R.callee (-80) (-192) 0) FT (Spike.Lib.A64.WakePh.Tcb2Call.tcb2Q g c0) nd := by
   obtain ⟨⟨l', A, ⟨e1, e2, hs⟩, hcA⟩, -, σe, ce, hj, -, hm⟩ := hM
   subst l'
   replace hcA : cA.toNat = b := e2 ▸ hcA
   have hm' : m.toNat = tcb0 Λ := by rw [hm]; exact hJ0 σe ce hj
-  have hB : ∀ i blk, BlkW (fun s c => PlacedSE Λ (lblL Λ l b) s c []) (fun _ _ => False) exe endPc
+  have hB : ∀ i blk, BlkW (fun s c => PlacedSE Λ (lblL lbs Λ l b) s c []) (fun _ _ => False) exe endPc
       (R.callee (-80) (-192) 0) FT (Spike.Lib.A64.Rt.tcbNG (_root_.Executable.labels exe).label
         (Spike.Lib.A64.WakePh.Tcb2Call.tcb2Q g c0) i) blk := by
     intro i blk s σ c _ _ _ _ _ hF hj _ _ m _ hD
     obtain rfl := tcbN_ctl i σ c hj
     exact ⟨placed_tcb (s := { s with st := (m, _) }) hR hlo hhi hl hs hcA hm' hF hD, fun _ h => h⟩
-  have hN : ∀ i, NodeW (fun s c => PlacedSE Λ (lblL Λ l b) s c []) (fun _ _ => False) exe endPc
+  have hN : ∀ i, NodeW (fun s c => PlacedSE Λ (lblL lbs Λ l b) s c []) (fun _ _ => False) exe endPc
       (R.callee (-80) (-192) 0) FT (Spike.Lib.A64.Rt.tcbNG (_root_.Executable.labels exe).label
         (Spike.Lib.A64.WakePh.Tcb2Call.tcb2Q g c0) i) := by
     rintro i s c ⟨-, -, -, -, σ, -, hF, hj⟩

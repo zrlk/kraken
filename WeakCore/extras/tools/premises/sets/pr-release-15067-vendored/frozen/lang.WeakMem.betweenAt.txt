@@ -1,0 +1,10 @@
+WeakMem.Address : Type
+WeakMem.Memory : Type
+WeakMem.Msg : Type
+WeakMem.Msg.loc : WeakMem.Msg → WeakMem.Address
+WeakMem.Ts : Type
+WeakMem.betweenAt : WeakMem.Memory → WeakMem.Address → WeakMem.Ts → WeakMem.Ts → Bool
+  := fun mem a tr tw =>
+  (List.range (Array.size mem)).any fun t' =>
+    decide (tr < t') && decide (t' < tw) && mem[t']?.elim false fun m => decide (m.loc = a)
+WeakMem.instDecidableEqAddress : DecidableEq WeakMem.Address

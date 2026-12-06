@@ -1,0 +1,37 @@
+CoreLang.Ty : Type
+CoreLang.Ty.arrFree : CoreLang.Ty → Bool
+CoreTerm.Cx : Type
+CoreTerm.Cx.bind : CoreTerm.Cx → String → CoreLang.Ty → CoreTerm.M CoreTerm.Cx
+  := fun cx x t =>
+  have __do_jp := fun __r =>
+    have __do_jp := fun __r =>
+      have __do_jp := fun __r =>
+        pure
+          { inames := cx.inames, facts := cx.facts, vars := (x, t, true) :: cx.vars, saws := cx.saws, torn := cx.torn,
+            unsealed := cx.unsealed, ke := cx.ke, opq := cx.opq, lent := cx.lent, ret := cx.ret };
+      if (!t.arrFree) = true then do
+        let __r ← throw (toString x ++ toString " would hold an array by value (an array lives behind a Loc)")
+        __do_jp __r
+      else __do_jp ();
+    if (!cx.opaqueOK t) = true then do
+      let __r ← throw (toString x ++ toString " would hold a value whose layout depends on an unpacked type")
+      __do_jp __r
+    else __do_jp ();
+  if ((cx.vars.any fun x_1 => x_1.fst == x) || cx.torn.any fun x_1 => x_1.x == x) = true then do
+    let __r ← throw (toString x ++ toString " is already bound (no shadowing)")
+    __do_jp __r
+  else __do_jp ()
+CoreTerm.Cx.facts : CoreTerm.Cx → CoreTerm.Facts
+CoreTerm.Cx.inames : CoreTerm.Cx → List String
+CoreTerm.Cx.ke : CoreTerm.Cx → CoreLang.KEnv
+CoreTerm.Cx.lent : CoreTerm.Cx → List String
+CoreTerm.Cx.opaqueOK : CoreTerm.Cx → CoreLang.Ty → Bool
+CoreTerm.Cx.opq : CoreTerm.Cx → List Nat
+CoreTerm.Cx.ret : CoreTerm.Cx → CoreLang.Ty
+CoreTerm.Cx.saws : CoreTerm.Cx → List (String × CoreLang.Idx × Bool)
+CoreTerm.Cx.torn : CoreTerm.Cx → List CoreTerm.Torn
+CoreTerm.Cx.unsealed : CoreTerm.Cx → List CoreLang.Idx
+CoreTerm.Cx.vars : CoreTerm.Cx → List (String × CoreLang.Ty × Bool)
+CoreTerm.M : Type u_1 → Type u_1
+CoreTerm.Torn : Type
+CoreTerm.Torn.x : CoreTerm.Torn → String

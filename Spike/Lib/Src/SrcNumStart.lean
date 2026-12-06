@@ -26,8 +26,8 @@ open Spike.Lib.Consumer1 (SrcRd)
 
 /-- **The start at `main` keeps the invariant** (no setup block): no
 message, the tail call of `main` on `()` with no frame. -/
-theorem invN_initU {p : Prog} (hs : setupOf p = none) (cap : Nat) :
-    InvN p { mainStart with cap := cap } := by
+theorem invN_initU {b : Nat} {p : Prog} (hs : setupOf p = none) :
+    InvN p { mainStart with lbase := b } := by
   refine ⟨⟨rfl, fun k m hk _ => by simp [mainStart] at hk⟩,
     fun i => ⟨fun q hq => by simp [mainStart] at hq, fun t ht => ?_⟩, _, rfl,
     rfl, .unit, Or.inr (Or.inr ⟨Or.inl (Or.inr ⟨hs, rfl, rfl⟩), rfl⟩), trivial⟩
@@ -35,17 +35,17 @@ theorem invN_initU {p : Prog} (hs : setupOf p = none) (cap : Nat) :
 
 /-- **Every start of an `Accepted2` program keeps the invariant**: before
 the setup block (`invN_init`) or at `main` (`invN_initU`). -/
-theorem invN_progInit {p : Prog} (hacc : Accepted2 p = true) {cap : Nat} {c : Cfg} (h : progInit p cap c) :
+theorem invN_progInit {p : Prog} (hacc : Accepted2 p = true) {c : Cfg} (h : progInit p c) :
     InvN p c := by
   cases hs : setupOf p with
   | none =>
     rw [progInit_of_setupOf_none hacc hs] at h
     subst h
-    exact invN_initU hs cap
+    exact invN_initU hs
   | some s =>
     rw [progInit_of_setupOf_some hs] at h
     obtain ⟨meW, rfl⟩ := h
-    exact invN_init hs cap meW
+    exact invN_init hs meW
 
 /-- **The setup result is `simpleTy`** (`setup2`). -/
 theorem setup_simpleTy {p : Prog} (hacc : Accepted2 p = true) {s : Ty} (hs : setupOf p = some s) :
@@ -84,7 +84,7 @@ theorem hset_of_valWords {p : Prog} (hacc : Accepted2 p = true)
 (`invN_progInit`). -/
 theorem invN_reachP {P : SrcParams} {p : Prog} (hacc : Accepted2 p = true)
     (hn : ∀ q ∈ litWalks2 p, numQ q = true) (hv : ∀ s, setupOf p = some s → ∃ k, Scc.Obj.valWords s = some k)
-    (hinit : ∀ c, P.init c → progInit p P.cap c)
+    (hinit : ∀ c, P.init c → progInit p c)
     (hH : P.hooks = SrcHooks.none ∨ SrcOutProto.UsesWc P p)
     {tr : List Ev} {s : Cfg} (h : (source P p).Reach tr s) : InvN p s := by
   obtain ⟨c0, h0, hrun⟩ := h
@@ -95,7 +95,7 @@ theorem invN_reachP {P : SrcParams} {p : Prog} (hacc : Accepted2 p = true)
 start (`srcNumS_of_accepted2` with `invN_reachP`). -/
 theorem srcNumS_of_accepted2P {P : SrcParams} {p : Prog} (hacc : Accepted2 p = true)
     (hn : ∀ q ∈ litWalks2 p, numQ q = true) (hv : ∀ s, setupOf p = some s → ∃ k, Scc.Obj.valWords s = some k)
-    (hinit : ∀ c, P.init c → progInit p P.cap c)
+    (hinit : ∀ c, P.init c → progInit p c)
     (hH : P.hooks = SrcHooks.none ∨ SrcOutProto.UsesWc P p) : SrcNumSP P p PrintLd := by
   intro tr s th hr hth hp c1 ht he c' l j hl hld
   obtain ⟨hN, -, th0, h0, hT⟩ := invN_reachP hacc hn hv hinit hH hr
@@ -106,7 +106,7 @@ theorem srcNumS_of_accepted2P {P : SrcParams} {p : Prog} (hacc : Accepted2 p = t
 start (`srcRd_isNum` with `invN_reachP`). -/
 theorem srcRd_isNumP {P : SrcParams} {p : Prog} (hacc : Accepted2 p = true)
     (hn : ∀ q ∈ litWalks2 p, numQ q = true) (hv : ∀ s, setupOf p = some s → ∃ k, Scc.Obj.valWords s = some k)
-    (hinit : ∀ c, P.init c → progInit p P.cap c)
+    (hinit : ∀ c, P.init c → progInit p c)
     (hH : P.hooks = SrcHooks.none ∨ SrcOutProto.UsesWc P p) : SrcRd P p IsNum := by
   intro tr s th k m lbl x hr hs hp hm hrep
   obtain ⟨⟨-, hnp⟩, -, -⟩ := invN_reachP hacc hn hv hinit hH hr

@@ -1,0 +1,4 @@
+CoreTerm.At : Type
+  | CoreTerm.At.var : String → CoreTerm.At
+  | CoreTerm.At.lit : Nat → CoreTerm.At
+  | CoreTerm.At.unit : CoreTerm.At

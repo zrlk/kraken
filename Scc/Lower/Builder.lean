@@ -42,6 +42,10 @@ structure BState where
   heapRegs : Array Reg := #[]
   /-- Registers that hold scalar words (`Func.scalarRegs`). -/
   scalarRegs : Array Reg := #[]
+  /-- Registers that hold device addresses (`Func.devRegs`, `Scc.Lower.Device`). -/
+  devRegs : Array Reg := #[]
+  /-- Registers that address device-memory cells (`Func.cellRegs`, `Scc.Lower.Device`). -/
+  cellRegs : Array Reg := #[]
   /-- The source point being lowered (`none`: no trace, as in the runtime). -/
   here : Option Point := none
   /-- The placement trace: the source point at each node, in order. -/
@@ -114,6 +118,14 @@ def markHeap (r : Reg) : B Unit :=
 def markScalar (r : Reg) : B Unit :=
   modify fun s => if hasReg s.scalarRegs r then s else { s with scalarRegs := s.scalarRegs.push r }
 
+/-- Record that register `r` holds a device address (`Func.devRegs`). -/
+def markDev (r : Reg) : B Unit :=
+  modify fun s => if hasReg s.devRegs r then s else { s with devRegs := s.devRegs.push r }
+
+/-- Record that register `r` addresses device-memory cells (`Func.cellRegs`). -/
+def markCell (r : Reg) : B Unit :=
+  modify fun s => if hasReg s.cellRegs r then s else { s with cellRegs := s.cellRegs.push r }
+
 /-- Run a builder to a function, with its placement trace. -/
 def buildFuncMarks (name : Sym) (params : List Reg) (checkStack : Bool) (body : B Unit) :
     Except String (Func × Array (Node × Point)) := do
@@ -122,7 +134,8 @@ def buildFuncMarks (name : Sym) (params : List Reg) (checkStack : Bool) (body : 
     | some (l, is) => s.blocks.push ⟨l, is.toList, .unreachable⟩
     | none => s.blocks
   pure ({ name, params, blocks := blocks.toList, checkStack, heapRegs := s.heapRegs.toList,
-          scalarRegs := s.scalarRegs.toList }, s.marks)
+          scalarRegs := s.scalarRegs.toList, devRegs := s.devRegs.toList,
+          cellRegs := s.cellRegs.toList }, s.marks)
 
 /-- Run a builder to a function. -/
 def buildFunc (name : Sym) (params : List Reg) (checkStack : Bool) (body : B Unit) :

@@ -16,7 +16,7 @@ tree. This holds for a sized `.kl` whose code accesses each typed symbol at
 its declared width (for example `publish_movdqa.kl`'s `__int128 rec`, accessed
 only by 16-byte `movdqa`), and for an untyped symbol accessed in no other
 way. It fails for a legacy (unsized) declaration, whose location `⟨a, 0⟩` is a
-renaming of `⟨a, n⟩`, which this file does not cover (item 7).
+renaming of `⟨a, n⟩`, which this file does not cover.
 
 ## Contents
 
@@ -262,6 +262,8 @@ theorem evTree_map_map_vec {σ τ υ : Type} (f : σ → τ) (g : τ → υ) :
   | .store _ _ _ _ ret => by simp only [EvTree.map]; congr 1; funext b; exact evTree_map_map_vec f g (ret b)
   | .rmw _ _ _ _ ret => by simp only [EvTree.map]; congr 1; funext v; exact evTree_map_map_vec f g (ret v)
   | .fence _ ret => by simp only [EvTree.map]; congr 1; funext u; exact evTree_map_map_vec f g (ret u)
+  | .devRead _ _ _ _ ret => by simp only [EvTree.map]; congr 1; funext v; exact evTree_map_map_vec f g (ret v)
+  | .devWrite _ _ _ _ ret => by simp only [EvTree.map]; congr 1; funext v; exact evTree_map_map_vec f g (ret v)
 
 /-- The thread state with its declarations dropped. -/
 abbrev State.noDecls (st : State) : State := { st with decls := {} }

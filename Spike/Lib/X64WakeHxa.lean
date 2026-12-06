@@ -50,6 +50,8 @@ import Spike.Lib.X64AtRebase
 import Spike.Lib.X64WakeWcWfR
 import Spike.Lib.X64SegInstA
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.WakePh.Hxa
 
 open CoreLang CoreTerm
@@ -143,7 +145,7 @@ set_option hygiene false in
 local notation "AR" => Spike.Lib.X64.WakeOD.arW hpw i
 
 set_option hygiene false in
-local notation "JW" => fun σC => wJ0 (wNC (Ly).lab (JS (Ly) 0#64 c0W)).J σC
+local notation "JW" => fun σC => wJ0 (wNC (Ly).lab (JS (Ly) 0#64 (c0W lbs))).J σC
 
 set_option hygiene false in
 local notation "TPW" => TP (tpOf (tcbS (Ly)))
@@ -172,7 +174,7 @@ theorem box_landing (hA13 : Scc.Cert.Spawn.X64.a13data (Ly).Λ o.prog o.secs = t
     (hA : At (Ly).exe (Ly).endPc ((wR (RS wcLsw v) wcD).fp (-8)) (wF (RS wcLsw v) wcD (FS (Ly) RS0 wcLsw 0#64 v) m0 σC)
       (bX ms0 (Ly).lab ((JW) σC) l A) s c)
     (htp : TPW s) (hu : Spike.Lib.X64.KeepUn.U R1 s) :
-    Spike.Lib.X64.Flow.WakeWc.Box (Ly) ms0 F0 l A 1 s c := by
+    Spike.Lib.X64.Flow.WakeWc.Box lbs (Ly) ms0 F0 l A 1 s c := by
   have hA0 := hA
   obtain ⟨-, -, -, -, σ, hAbs, hFm, hJ⟩ := hA
   have hv := Spike.Lib.X64.WakePh.WcWfR.v_top hFm
@@ -266,7 +268,7 @@ theorem hxa_R (hA13 : Scc.Cert.Spawn.X64.a13data (Ly).Λ o.prog o.secs = true)
     {μ : Scc.Sem.Marks} {rd : TermRun.Word → Prop} {cT : Loc} {L0 : Lbl} {ls0 : Lsize} {inv0 : FragS isa}
     {inv1 : WeakMem.AllocLabel → Nat → Nat → FragS isa} {F0 : MachineData → Prop}
     (hB1 : ∀ l b n, L0 l = none → Spike.Lib.HeapLand.AllocLand (AR).heap (AR).cells b n →
-      ∀ s c, Spike.Lib.X64.Flow.WakeWc.Box (Ly) (MS) F0 l b n s c → inv1 l b n s c [])
+      ∀ s c, Spike.Lib.X64.Flow.WakeWc.Box lbs (Ly) (MS) F0 l b n s c → inv1 l b n s c [])
     (hF0 : ∀ v m0 σC m, wF (RS wcLsw v) wcD (FS (Ly) RS0 wcLsw 0#64 v) m0 σC m → F0 m)
     /- OPEN root obligation (run-level): the child's stack unmapped at the landing -/
     (hUn1 : ∀ v m0 σC l A s c, L0 l = none →

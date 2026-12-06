@@ -41,7 +41,7 @@ theorem sImm_rep (lbl : Lbl) (sl : Int → BitVec 64) : SRep lbl (opdVal (fun _ 
   · subst hx
     simp at h
     obtain ⟨rfl, rfl⟩ := h
-    exact ⟨_, rfl, ⟨_, rfl, by simp [ValRep, TermRun.cst, Promises.TVal.mk0, big]⟩, trivial⟩
+    exact ⟨_, rfl, ⟨_, rfl, by simp [ValRep, Scc.Sem.ValRepT, TermRun.cst, Promises.TVal.mk0, big]⟩, trivial⟩
   · have hb : ("big" == x) = false := by simpa using Ne.symm hx
     simp [hb] at h
 
@@ -68,7 +68,7 @@ example (lbl : Lbl) (s : State) (addr : Int → BitVec 64)
     · subst hx
       simp at h
       obtain ⟨rfl, rfl⟩ := h
-      exact ⟨_, rfl, ⟨_, rfl, by simp [ValRep, TermRun.cst, Promises.TVal.mk0]⟩, trivial⟩
+      exact ⟨_, rfl, ⟨_, rfl, by simp [ValRep, Scc.Sem.ValRepT, TermRun.cst, Promises.TVal.mk0]⟩, trivial⟩
     · have hb : ("big" == x) = false := by simpa using Ne.symm hx
       simp [hb] at h
   · by_cases hx : x = "big"

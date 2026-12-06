@@ -137,7 +137,7 @@ theorem sysInvN_spawnMidI {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : 
       (EgK Eg c) (fun key => Tot i key - R key) (HP i) HS (cr i) (db i))
     (hKidSys : ThSys p (gOf p k arch (spawnT c i par kid) c.ths.size) (spawnT c i par kid).mem
       (spawnT c i par kid).pairs kid (EgK Eg c) R .zero HS (fun _ => .zero) (fun _ => .zero))
-    (hLblK : k.storeDepRts = true → TermPtrRts.ThLbl (EgK Eg c) kid)
+    (hLblK : k.storeDepRts = true → TermPtrRts.ThLbl (EgK Eg c) kid (fun l => TermPtrRts.DevR c l ∨ l < Eg.prog.length))
     (hThrS : ∀ j tj, c.ths[j]? = some tj →
       ThSys p (gOf p k arch (spawnT c i par kid) j) c.mem c.pairs tj Eg (Tot j) (HP j) HS (cr j) (db j))
     (hFrS : ∀ j tj, c.ths[j]? = some tj → ∀ q, tj.nalloc ≤ q →
@@ -168,7 +168,7 @@ theorem sysInvN_spawnMidI {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : 
   have E := easy_spawnT (par := par) (kid := kid) (i := i) hN
   obtain ⟨eClo, eCmg, eShty, eRle, eZw, eBn, eBpv, eBfl, eBft, ePay, eBst, eNI, eUa, eUl, eMw, eSl, eSw⟩ := E
   have hLbl : k.storeDepRts = true →
-      TermPtrRts.ThLbl (EgK Eg c) par ∧ TermPtrRts.ThLbl (EgK Eg c) kid := by
+      TermPtrRts.ThLbl (EgK Eg c) par (fun l => TermPtrRts.DevR c l ∨ l < Eg.prog.length) ∧ TermPtrRts.ThLbl (EgK Eg c) kid (fun l => TermPtrRts.DevR c l ∨ l < Eg.prog.length) := by
     intro hk
     obtain ⟨x, w0, he, hs, hw0⟩ := hPenv
     exact ⟨thLbl_par (hN.ptrGL hk).2.1 hth he hs hw0, hLblK hk⟩
@@ -201,6 +201,9 @@ theorem sysInvN_spawnMidI {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : 
   have hbal := bal_spawnT (par := par) (kid := kid) hth hpp1 hkp hN.bal
   have hpool := pool_spawnT (par := par) (kid := kid) hOL hth hnp hpp hkp hN.pool
   refine ⟨{
+    devEq := hN.devEq
+    devIn := hN.devIn
+    devFree := hN.devFree
     thr := hthr
     held := memHeldG_spawnT hth hnp hpp hkp hN.held
     clo := eClo
@@ -318,13 +321,15 @@ theorem sysInvN_spawnMidI {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : 
     stoW := eSw
     freshU := by
       have h := TermFreshU.freshU_spawnT hth hpp1 hkp hFU
-      intro q j h1 h2
-      obtain ⟨h3, ⟨h4, h5⟩⟩ := h q j h1 h2
+      intro q j h1
+      obtain ⟨h3, ⟨h4, h5⟩⟩ := h q j h1
       refine ⟨h3, fun m hm => ?_, h5⟩
       have h6 := h4 m hm
       simp only [Res.add_apply] at h6 ⊢
       rw [totI_own hRown]; exact h6
     scalIni := hN.scalIni
+    cohNPE := cohNPE_spawnT hOL hth hnp hpp hkp (by rw [hv]; rfl) hN.cohNPE
+    codeFree := hN.codeFree
     tysOK := by
       have e : tysOf (spawnT c i par kid) = tysOf c := by
         funext l
@@ -398,7 +403,7 @@ theorem VRR_arg_move {Eg Eg2 : GEnv} {S S2 : AllocLabel → Prop} {i j : Nat} {V
       rfl rfl rfl (fun _ _ h => h) (fun _ => Nat.le_refl _) (fun _ _ h => h) (fun l hl => Or.inr (hS l hl))
       (fun _ _ h => h) (LocAbove_bumpS V res) h1 (fun _ => Nat.le_refl _)
   exact VRR_transferS R0 (Cut Eg i (fun _ => False)) (Cut Eg2 j S2) _ _ _ _ hn (fun _ _ _ _ h => h)
-    (fun _ _ _ _ h => h) rfl hI.prog hI.sto hI.ini hI.rini hI.pfr (fun _ h => (h : False).elim) hI.box h2
+    (fun _ _ _ _ h => h) rfl hI.prog hI.sto hI.ini hI.rini hI.pfr (fun _ h => (h : False).elim) hI.box hI.devOf h2
 
 /-- A closed type's values do not see the frame part of the view. -/
 theorem VRR_closed_CE (E : TEnv) {σ : Ty} (hσ : σ.wf 0 0 = true) (ρ : Nat → Nat) (S : Shp) (ws : List Word)
@@ -475,7 +480,8 @@ theorem entryR_ofRI {p : Prog} {Eg : GEnv} {i : Nat} {S : AllocLabel → Prop} {
     (hchk : check p { inames := ins, vars := [("a", t, true)], ret := r } (.tail f is (.var "a") ts) = .ok ())
     (htv : TvOK { inames := ins, vars := [("a", t, true)], ret := r })
     (hv : VRR ρ (Cut Eg i S) t (shp t) ws Tot) (hlay : Lay [] t t ws)
-    (hts : ts.all TermScope.argOK = true) (hwt : TermScope.wrapOK t = true) :
+    (hts : ts.all TermScope.argOK = true) (hwt : TermScope.wrapOK t = true)
+    (hDF : DevFree (Cut Eg i S)) :
     ThInvRE p (Cut Eg i S) th Tot ∧ ThInvE p (Cut Eg i S) th := by
   have hfind : ∀ x e, ([("a", t, true)] : List (String × Ty × Bool)).find? (·.1 == x) = some e →
       x = "a" ∧ e = ("a", t, true) := by
@@ -484,7 +490,7 @@ theorem entryR_ofRI {p : Prog} {Eg : GEnv} {i : Nat} {S : AllocLabel → Prop} {
     · subst hx; simp at h; exact ⟨rfl, h.symm⟩
     · have : ("a" == x) = false := by simpa using hx
       simp [List.find?, this] at h
-  have hE : EnvOK p (Cut Eg i S) := ⟨hp, Coh_CE (Cut Eg i S), CohR_CE (Cut Eg i S)⟩
+  have hE : EnvOK p (Cut Eg i S) := ⟨hp, Coh_CE (Cut Eg i S), CohR_CE (Cut Eg i S), hDF⟩
   have hT : TypedK p (Cut Eg i S) { inames := ins, vars := [("a", t, true)], ret := r } th.term := by
     rw [hterm]
     exact ⟨check_sound p _ _ hchk, TermInit.checkW_tail_of hchk hts,
@@ -535,7 +541,7 @@ theorem spawnI_sites {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} 
     {rt : Ty} {ws : List Word} {L : AllocLabel}
     (hN : SysInvN p k arch Init MintOK c Eg Tot HP HS cr db) (hOL : OwnLive Eg c) (hObs : ObsAll Eg c)
     (hth : c.ths[i]? = some th) (hnp : th.promises = [])
-    (hterm : th.term = .let_ x (.spawnI f is a T ts) e) (hfind : p.find? (·.name == f) = some d)
+    (hterm : th.term = .let_ x (.tcall .spawnI f is a T ts) e) (hfind : p.find? (·.name == f) = some d)
     (hev : evalAt th.env a = some (rt, ws))
     (hp : TermScope.ProgScopeOKW p = true) (hPT : CoreTyping.ProgT p)
     (hpar : par.vs = (fenceS (stOf c.mem c.pairs th) .sy).vs ∧ par.promises = [] ∧ par.nalloc = th.nalloc ∧
@@ -556,7 +562,7 @@ theorem spawnI_sites {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} 
         (fun key => Tot i key - R key) (HP i) HS (cr i) (db i) ∧
       ThSys p (gOf p k arch (spawnT c i par kid) c.ths.size) (spawnT c i par kid).mem (spawnT c i par kid).pairs kid
         (EgK Eg c) R .zero HS (fun _ => .zero) (fun _ => .zero) ∧
-      (k.storeDepRts = true → TermPtrRts.ThLbl (EgK Eg c) kid) := by
+      (k.storeDepRts = true → TermPtrRts.ThLbl (EgK Eg c) kid (fun l => TermPtrRts.DevR c l ∨ l < Eg.prog.length)) := by
   have hi : i < c.ths.size := TermSpawn.lt_of_get hth
   obtain ⟨S, hRE, hE, hM, hP, hS, hC⟩ := hN.thr i th hth
   have hd : d ∈ p := List.mem_of_find?_eq_some hfind
@@ -589,6 +595,7 @@ theorem spawnI_sites {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} 
   rw [hterm] at hT2
   obtain ⟨c1, -, hop, he, hck, -⟩ := TermA4.CkW_let hT2
   have htv1 := OpT_TvOK hPT hop htv
+  cases hop; rename_i hop
   cases hop with
   | spawnI hfd hinst hu hs1 hs2 hno hwf htb hwr harg htc hrt hb =>
     have hdd := find_ok hfd
@@ -596,7 +603,7 @@ theorem spawnI_sites {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} 
     cases hdd
     obtain ⟨us, hlen, hat, -⟩ := instantiate_ok hinst
     subst hat
-    obtain ⟨rt0, ws0, R, Rr, hea, -, hl, hvr, hi1, hle⟩ := useR hu hi0 hEO.2.2
+    obtain ⟨rt0, ws0, R, Rr, hea, -, hl, hvr, hi1, hle⟩ := useR hu hi0 hEO.2.2.1
     rw [hev] at hea
     simp only [Option.some.injEq, Prod.mk.injEq] at hea
     obtain ⟨rfl, rfl⟩ := hea
@@ -645,22 +652,26 @@ theorem spawnI_sites {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} 
     have hwK : TermScope.wrapOK (substTs ts.reverse 0 0 d.argTy) = true :=
       wrapOK_substTs (by simpa using htb) (by simpa using harg) hwA
     have hkty := entryR_ofRI (p := p) (Eg := EgK Eg c) R hpE hK.term hK.env hK.σs hK.stack hchk htv0 hvKb hLayB harg hwK
+      (devFree_cut (Eg := EgK Eg c) hN.devFree _ _)
     have hMk : MemInv (gOf p k arch (spawnT c i par kid) c.ths.size) (Cut (EgK Eg c) c.ths.size (fun _ => False))
         (stOf c.mem c.pairs kid) :=
-      TermSpawnKidMem.memInv_kidM _ hM hnp hOL hN.shty hN.boxSto hN.boxtop hObs hN.rle hU hK.promises hK.nalloc
+      TermSpawnKidMem.memInv_kidM _ hM hnp hOL hN.shty hN.boxSto hN.boxtop hObs hN.rle hU hK.promises hK.nalloc (Nat.le_refl _)
     have hKid := thSys_kidMR (g := gOf p k arch (spawnT c i par kid) c.ths.size) hN hOL rfl hth hnp hpar.2.1
       hK.promises hkty hMk
-    have hLbl : TermPtrRts.ThLbl (EgK Eg c) kid := by
+    have hLbl : TermPtrRts.ThLbl (EgK Eg c) kid (fun l => TermPtrRts.DevR c l ∨ l < Eg.prog.length) := by
       have hwc : wc (substTs ts.reverse 0 0 d.argTy) = some (ws.map (TermSpawn.bumpW par.vs.vRelSt)).length := by
         have h1 := hLayB.2.2.1
         cases hac : accs (substTs ts.reverse 0 0 d.argTy) with
         | none => simp [wc, hac] at h1
         | some us2 => simp only [wc, hac, Option.map_some]; rw [hLayB.1 us2 hac]
-      have hl := TermPtrRts.labsIn_pubVR (G := fun l => (EgK Eg c).pfr l ≠ none ∨ (EgK Eg c).box l ≠ none)
+      have hl := TermPtrRts.labsIn_pubVR (G := fun l => (EgK Eg c).pfr l ≠ none ∨ (EgK Eg c).box l ≠ none ∨ TermPtrRts.DevR c l ∨ l < Eg.prog.length)
         (substTs ts.reverse 0 0 d.argTy) (vinsL 0 (us.map (ev ρ)) ρ) (Cut (EgK Eg c) c.ths.size (fun _ => False))
         (substTs ts.reverse 0 0 d.argTy) (ws.map (TermSpawn.bumpW par.vs.vRelSt)) (fun _ _ _ h => h)
         (fun l f h => Or.inl (by intro h2; change Eg.pfr l = some f at h; change Eg.pfr l = none at h2; rw [h] at h2; cases h2))
-        (fun l B h => Or.inr (by intro h2; change Eg.box l = some B at h; change Eg.box l = none at h2; rw [h] at h2; cases h2))
+        (fun l B h => Or.inr (.inl (by intro h2; change Eg.box l = some B at h; change Eg.box l = none at h2; rw [h] at h2; cases h2)))
+        (fun l hl => Or.inr (.inr (by
+          refine hl.imp (fun hl => ?_) (fun h => h)
+          unfold TermPtrRts.DevR; rw [← hN.devEq.1, ← hN.devEq.2]; exact hl)))
         rfl hwc hLayB.2.2.2.1 (VRR_VR (substTs ts.reverse 0 0 d.argTy) (RLink_of (Coh_CE (Cut (EgK Eg c) c.ths.size (fun _ => False))) (CohR_CE (Cut (EgK Eg c) c.ths.size (fun _ => False)))) hvKb)
       refine ⟨?_, fun fr hfr => by rw [hK.stack] at hfr; cases hfr⟩
       intro x0 rt1 ws1 hm w hw l hnm
@@ -690,7 +701,7 @@ theorem spawnI_sites {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} 
       omega
     have hi2 := handOff_FInvR true T (FInvR_mono hi1 hRr)
     rw [if_pos rfl] at hi2
-    have hf := bindRZ hb hi2 (RLink_of hEO.2.1 hEO.2.2) hvr0 hl0
+    have hf := bindRZ hb hi2 (RLink_of hEO.2.1 hEO.2.2.1) hvr0 hl0
     have hParRE : ThInvRE p (Cut Eg i S) par (fun key => Tot i key - R key) := by
       refine ⟨ρ, η, c1, fun key => Rf key - R key, Rs, hCE, hEO, ⟨by rw [hpt]; exact he, by rw [hpt]; exact hck⟩,
         htv1, by rw [hps, hpk, hpe]; exact hf, ?_, ?_, by rw [hpt, hps]; exact hDy.letW hterm rfl⟩
@@ -708,6 +719,7 @@ theorem spawnI_sites {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} 
       rw [hterm] at hT3
       obtain ⟨c2, -, hop2, he2, hck2, -⟩ := TermA4.CkW_let hT3
       have htv3 := OpT_TvOK hPT hop2 htv2
+      cases hop2; rename_i hop2
       cases hop2 with
       | spawnI _ _ hu2 _ _ _ _ _ _ _ _ _ hb2 =>
         have hs1b : η2.sto L = some ⟨.unit, none⟩ := by rw [← CE_sto, hCE2]; exact (hbx S).1

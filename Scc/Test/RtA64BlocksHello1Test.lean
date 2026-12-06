@@ -33,7 +33,7 @@ movz x2, #0
 movz x3, #8
 movz x8, #134")) /- scc_rt_start_1 -/,
     (9, parseAArch64("str x0, [sp, #8]
-movz x0, #3331
+movz x0, #3359
 movz x1, #1
 bl scc_rt_alloc_tcb")) /- scc_rt_start_2 -/]⟩,
   ⟨".L0_scc_rt_start.sp2", [(0, parseAArch64("str x0, [sp, #16]
@@ -1134,7 +1134,7 @@ b.lo .L18_wc_rodata.stack_grow")) /- wc_rodata_1 -/,
 str x29, [sp, #32]
 str x30, [sp, #40]
 add x29, sp, #32")) /- wc_rodata_2 -/]⟩,
-  ⟨".L18_wc_rodata.0_entry", [(0, parseAArch64("movz x0, #257
+  ⟨".L18_wc_rodata.0_entry", [(0, parseAArch64("movz x0, #271
 movz x1, #2
 movz x2, #3
 bl scc_rt_alloc")) /- wc_rodata_3 -/]⟩,

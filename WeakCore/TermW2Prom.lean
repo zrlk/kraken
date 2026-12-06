@@ -107,9 +107,9 @@ theorem promWordW_of (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p]
     subst hal
     exact ⟨cl1, hc1, ho1, hn1⟩
   have hV1 : ValOf (plantE (Cut Eg j S0) (stOf c.mem c.pairs th) (PlantL c Eg j th a v w)) S ws := by
-    refine ValOf_monoKL (G := PlantG (Cut Eg j S0) (PlantL c Eg j th a v w)) hnS hrS hus hL
+    refine ValOf_monoKLD (hC := hbi.2.1.2.2) (G := PlantG (Cut Eg j S0) (PlantL c Eg j th a v w)) (hdv := DevLe.of_eq (by rw [Ext.devOf hx2] <;> rfl) (by rw [Ext.devLo hx2] <;> rfl) (by rw [Ext.nDev hx2] <;> rfl) (by rw [Ext.wal hx2] <;> rfl)) hnS hrS hus hL
       hx2.2.2.1 hx2.2.2.2.1 (fun l c0 hG hc0 => ?_) (fun l hG => ?_) (fun l f hG hf => ?_) (fun l B hG hB => ?_)
-      hR.pay ?_ hV
+      hR.pay (DevFree.ext (devFree_cut X.inv.devFree j S0) hx2) ?_ hV
     · show (Cut Eg j S0).sto l = some c0
       rcases hG with ⟨c1, f, h1', -⟩ | hLa | ⟨B, hB⟩
       · rw [hx2.2.2.2.2.1 l c1 h1'] at hc0; rw [h1', hc0]
@@ -142,16 +142,22 @@ theorem promWordW_of (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p]
       · rw [hx2.2.2.2.2.2.2.2.2.1 l B0 hB0] at hB; rw [hB0, hB]
     · intro w1 hw1 a' g hv'
       rcases hmem w1 hw1 with hwE | rfl
-      · rcases noJunk_valOfL hE hnS hrS hus hlE w1 hwE a' g hv' with ⟨c1, f1, h1', h2', -⟩ | ⟨B, hB, -⟩
-        · exact .inl ⟨c1, f1, h1', h2'⟩
-        · exact .inr (.inr ⟨B, hB⟩)
+      · rcases noJunk_valOfL hE hnS hrS hus hlE w1 hwE a' g hv' with ⟨c1, f1, h1', h2', -⟩ | ⟨B, hB, -⟩ | hd
+        · exact .inl (.inl ⟨c1, f1, h1', h2'⟩)
+        · exact .inl (.inr (.inr ⟨B, hB⟩))
+        · exact .inr (hd.imp (fun hd => by unfold TEnv.DevL at hd ⊢; rw [hx2.devLo, hx2.nDev]; exact hd)
+            (fun hk => by first | (rw [hx2.2.2.1]; exact hk) | (rw [← hx2.2.2.1]; exact hk) | exact hk))
       have hJ := noJunk_valOfL hV hnS hrS hus hL w1 hw1 a' g hv'
       have hvm : w1.view ≤ m.view := hle.2 a' g hv'
       have hmv : m.val = .loc a' g := by rw [← hv']; exact hle.1.symm
       have hfb2' : FrBound (Cut Eg j S0) (c.mem.size + 1) th.vs.vWr E2 := by
         have e : (promise c j a v w).mem.size = c.mem.size + 1 := by rw [hpi.1, Array.size_push]
         rw [e] at hfb2; exact hfb2
-      rcases FrBound_inspM hfb2' hJ (Nat.lt_of_le_of_lt hvm hpv) with ⟨c1, hc1⟩ | ⟨B, hB⟩
+      rcases FrBound_inspM hfb2' hJ (Nat.lt_of_le_of_lt hvm hpv) with hFB | hd
+      rotate_left
+      · exact .inr hd
+      refine .inl ?_
+      rcases hFB with ⟨c1, hc1⟩ | ⟨B, hB⟩
       · rcases hpf : (Cut Eg j S0).pfr a'.label with _ | f
         · -- an own private unplanted cell named by the promise: a plant edge from `m.loc.label`
           have ho1 : c1.owner = some j := by

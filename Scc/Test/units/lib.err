@@ -1,0 +1,3 @@
+Scc/Test/units/lib.unit:1:1: unit lib has no root; use --check-only to check a library unit
+1 | -- A library unit (no root): checked by --check-only, refused otherwise.
+  | ^

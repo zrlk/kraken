@@ -52,7 +52,7 @@ def FreshLPA (g : G) (E : TEnv) (s : St) : Prop :=
     (∀ (t : Nat) (m : Msg), s.mem[t]? = some m → m.loc.label = freshLabel g.lbase g.n g.i j → t ∈ s.promises) ∧
     E.ini (freshLabel g.lbase g.n g.i j) = 0 ∧ E.rini (freshLabel g.lbase g.n g.i j) = 0 ∧
     E.pfr (freshLabel g.lbase g.n g.i j) = none) ∧
-  PrivCoh E s
+  PrivCoh E s ∧ (E.nDev = 0 ∨ E.devLo + E.nDev ≤ g.lbase)
 
 /-- `FreshLPA` gives W's `FreshLP` (the two are equal). -/
 theorem FreshLPA.old {g : G} {E : TEnv} {s : St} (h : FreshLPA g E s) : FreshLP g E s := h
@@ -65,8 +65,9 @@ theorem FreshLPA_store {g : G} {E E' : TEnv} {s s' : St} {lab : AllocLabel} {c :
     (hsto : E.sto lab = some c) (hg : GrowsAt s.mem s'.mem lab) (hna : s'.nalloc = s.nalloc)
     (hful : ∀ t, t ∈ s.promises → t ∉ s'.promises → ∃ m, s.mem[t]? = some m ∧ m.loc.label = lab)
     (hE : ∀ l, l ≠ lab → E'.sto l = E.sto l ∧ E'.ini l = E.ini l ∧ E'.rini l = E.rini l ∧ E'.pfr l = E.pfr l)
-    (hpc : PrivCoh E' s') : FreshLPA g E' s' :=
-  FreshLP_store (g := g) h hsto hg hna hful hE hpc
+    (hpc : PrivCoh E' s') (hlo : E'.devLo = E.devLo := by first | rfl | assumption)
+    (hnd : E'.nDev = E.nDev := by first | rfl | assumption) (hwl : E'.wal = E.wal := by first | rfl | assumption) : FreshLPA g E' s' :=
+  FreshLP_store (g := g) h hsto hg hna hful hE hpc hlo hnd
 end
 def anchorTS : Unit := ()
 end TermStep.Flat

@@ -1,0 +1,7 @@
+-- Message passing between two threads (Scc/Test/u/handoff.u), split into
+-- an interface, its module and the root module.  Exit status: 42.
+unit handoff
+interface "W.i"
+module "WImpl.u"
+module "HMain.u"
+root Main

@@ -80,15 +80,16 @@ theorem memInvB : MemInvB g0 E s1 := by
   · intro j _
     refine ⟨?_, fun t m hm hl => ?_, ?_, ?_, ?_⟩
     · simp only [E, freshLabel, g0]; split
-      · rename_i h; have h' : (8 + 0 + 1 * j : Nat) = 7 := h; omega
+      · rename_i h; have h' : 8 + (lblPair 0 j - 1) = 7 := h; omega
       · rfl
-    · rcases mem_E hm with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> (have h' : (7 : Nat) = 8 + 0 + 1 * j := hl; omega)
+    · rcases mem_E hm with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> (have h' : (7 : Nat) = 8 + (lblPair 0 j - 1) := hl; omega)
     · rfl
     · rfl
     · simp only [E, freshLabel, g0]; split
-      · rename_i h; have h' : (8 + 0 + 1 * j : Nat) = 7 := h; omega
+      · rename_i h; have h' : 8 + (lblPair 0 j - 1) = 7 := h; omega
       · rfl
-  · rintro t m _ _ ⟨c, N, e, us, hc, -, -, ho, -⟩; obtain ⟨-, rfl⟩ := sto_E hc; cases ho
+  · refine ⟨?_, .inl rfl⟩
+    rintro t m _ _ ⟨c, N, e, us, hc, -, -, ho, -⟩; obtain ⟨-, rfl⟩ := sto_E hc; cases ho
   -- SeenLE
   · intro l h; cases h
   -- OwnHidP: the placeholder at t0 is hidden by t1 ≤ vWr = 1; no count gap (ini = 0)
@@ -123,7 +124,8 @@ theorem memInvB : MemInvB g0 E s1 := by
   · intro l c f o hc _ _ ht; exact absurd (by obtain ⟨-, rfl⟩ := sto_E hc; exact ht) twoAt_int
   · intro l c f b S us o hc ho; obtain ⟨-, rfl⟩ := sto_E hc; exact absurd rfl ho
   -- BoxInv
-  · refine ⟨fun _ _ => rfl, fun l B h => ?_, fun l B h => ?_⟩ <;> simp [E] at h
+  · refine ⟨fun _ _ => rfl, ⟨fun l B h => ?_, by simp [E, g0], fun l hl => by simp [E] at hl⟩, fun l B h => ?_⟩ <;>
+      simp [E] at h
   -- PromOK
   · refine ⟨List.nodup_nil, fun t h => ?_, fun t h => ?_⟩ <;> cases h
 

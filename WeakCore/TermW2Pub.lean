@@ -18,7 +18,7 @@ segment in `E'` (its references name published cells or boxes of `E'`); the cert
 `PromNoTwoOK`), and the result moves back to `E'` by `ValOf_monoK`. -/
 theorem pubWordW_of (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p] [TermA4.ProgCkWC p] [TermTyped.WrIniC] (hP : ProgT p) (hrunT : CertRunT p k arch Sp Init MintOK c0)
     (h0 : TermPlantF.PromViewLtR p k arch Sp c0) (hagree : RunAgreeT p k arch Sp Init MintOK c0) (hbp : BufInitPubT p k arch Sp Init MintOK c0)
-    (hbtr : BufInitPubTR p k arch Sp Init MintOK c0)
+    (hbtr : BufInitPubTR p k arch Sp Init MintOK c0) (hbd : BufInitDevT p k arch Sp Init MintOK c0)
     (hclos : PubClosT p k arch Sp Init MintOK c0) (hPS : PwSkel) (hSub : PwSubS) (hSig : PwSig) :
     PubWordWF p k arch Sp Init MintOK c0 := by
   intro c c' Eg Tot HP HS cr db i th r S ρ η cx Rf Rs E' Tot' HP' HS' C F cr' db' δ crS X Y Z hPub hPfrP hS l f hn0 hf t m ht hm hl cl hcl
@@ -33,7 +33,7 @@ theorem pubWordW_of (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p] 
     rw [hCE]; exact fun l cl hl => X.inv.clo l cl (cutSto_sub hl)
   have hst : stOf c'.mem c'.pairs r.2.2 = stOf r.1 r.2.1 r.2.2 := by rw [X.e1, X.e2]
   have h0X := TermXFO.InvAtXFO_ofA (hTy := (TermNoHold.TCtxX.tyPost X hCE hF (TermMain.TOut.newTy Z)).1) (hRc := (TermNoHold.TCtxX.tyPost X hCE hF (TermMain.TOut.newTy Z)).2) (p := p) (k := k) (arch := arch) (Ea := Cut Eg i S) X.e3 hRE.thInvE (by rw [hg, hst]; exact hmE)
-    (StoClo_EFoot hF hSC0) (by rw [hg]; exact X.inv.bf) (by rw [hst]; exact hAP.1) (.inr hAP.2) (IniZTK Eg Tot HP i th) (TermTyped.WitP c'.mem r.2.2.promises)
+    (StoClo_EFoot hF hSC0) (by rw [hg]; exact X.inv.bf) (by rw [hst]; exact hAP.1) (.inr hAP.2) (fun l => IniZTK Eg Tot HP i th l ∨ DevArrT (gOf p k arch c i) th r E' l) (TermTyped.WitP c'.mem r.2.2.promises)
   have hrlE : ∀ l, E'.rini l ≤ E'.ini l := hF.2.2.2.2.2.2.2.2.2.2.1 (fun l => by rw [hCE]; exact X.inv.rle l)
   have hHrT := TermTyped.witP_run (p := p) (k := k) (arch := arch) X.e3
     (fun t ht => by rw [X.e1]; exact hmE.2.2.1 t ht) (TermCert.winInv_refl X.e3)
@@ -50,7 +50,7 @@ theorem pubWordW_of (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p] 
   have hlt : t < c'.mem.size := TermPlant.lt_size_of_some hm
   obtain ⟨-, c2, th2, E2, h2, hc2, hth2, hx2, -, hm2, hw2, hfb2, hIL2, hIH2, hPO2⟩ :=
     TermXFO.certified_promNotUndefXO (hPS := hPS) (hSub := hSub) (hSig := hSig) hP hsc (by first | exact TermViewInv.viewInv_prom (TermViewInv.viewInv_run hV0 X.run) X.hw | exact TermViewInv.viewInv_run hV0 X.run | exact TermViewInv.viewInv_thread (TermViewInv.viewInv_run hV0 X.run) X.hc') hwin h0X (TermTyped.tidAt_mono hAP.2 (TermTyped.tidAt_thread X.hc' (TermMain.tidAt_cut X.inv i S))) X.cert hrlE
-      (hbtr X Y Z hPfrP) ht' hm (hbp X) hHrT
+      (hbtr X Y Z hPfrP hS) ht' hm (fun c1 h1 hc1 th1 hth1 l hb hz => hz.elim (hbp X c1 h1 hc1 th1 hth1 l hb) (hbd X Y Z hPfrP hS c1 h1 hc1 th1 hth1 l hb)) hHrT
   obtain ⟨-, hTr, -, hnT, hrT⟩ := hmE.2.2.2.2.2.2.2.2.1.2.2.1 l cl f hcl' hf
   have hnS := noOwn_seg hseg hnT
   have hrS := hrT.imp (rgnFree_seg hseg) (drf1_seg hseg)
@@ -73,9 +73,9 @@ theorem pubWordW_of (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p] 
     ⟨c'.mem.size - 1, (Nat.sub_add_cancel (Nat.lt_of_le_of_lt (Nat.zero_le _) hlt)).symm⟩
   have hfb2' : FrBound E' (n + 1) r.2.2.vs.vWr E2 := by rw [← hn1]; exact hfb2
   have hV1 : ValOf E' S' ws := by
-    refine ValOf_monoKL (G := PlantG E' (fun _ => False)) hnS hrS hus hL
+    refine ValOf_monoKLD (hC := hbi.2.1.2.2) (G := PlantG E' (fun _ => False)) (hdv := DevLe.of_eq (by rw [Ext.devOf hx2] <;> rfl) (by rw [Ext.devLo hx2] <;> rfl) (by rw [Ext.nDev hx2] <;> rfl) (by rw [Ext.wal hx2] <;> rfl)) hnS hrS hus hL
       hx2.2.2.1 hx2.2.2.2.1 (fun l2 c0 hG hc0 => ?_) (fun l2 hG => ?_) (fun l2 f2 hG hf2 => ?_)
-      (fun l2 B hG hB => ?_) hR.pay ?_ hV
+      (fun l2 B hG hB => ?_) hR.pay (DevFree.ext Z.2.1.thInvE.devFree hx2) ?_ hV
     · rcases hG with ⟨c1, f1, h1', -⟩ | hF0 | ⟨B, hB⟩
       · rw [hx2.2.2.2.2.1 l2 c1 h1'] at hc0; rw [h1', hc0]
       · exact hF0.elim
@@ -98,14 +98,20 @@ theorem pubWordW_of (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p] 
       · rw [hx2.2.2.2.2.2.2.2.2.1 l2 B0 hB0] at hB; rw [hB0, hB]
     · intro w1 hw1 a' g hv'
       rcases hmem w1 hw1 with hwE | rfl
-      · rcases noJunk_valOfL hE hnS hrS hus hlE w1 hwE a' g hv' with ⟨c1, f1, h1', h2', -⟩ | ⟨B, hB, -⟩
-        · exact .inl ⟨c1, f1, h1', h2'⟩
-        · exact .inr (.inr ⟨B, hB⟩)
+      · rcases noJunk_valOfL hE hnS hrS hus hlE w1 hwE a' g hv' with ⟨c1, f1, h1', h2', -⟩ | ⟨B, hB, -⟩ | hd
+        · exact .inl (.inl ⟨c1, f1, h1', h2'⟩)
+        · exact .inl (.inr (.inr ⟨B, hB⟩))
+        · exact .inr (hd.imp (fun hd => by unfold TEnv.DevL at hd ⊢; first | exact hd | (rw [hx2.devLo, hx2.nDev] at hd; exact hd) | (rw [← hx2.devLo, ← hx2.nDev] at hd; exact hd))
+            (fun hk => by first | (rw [hx2.2.2.1]; exact hk) | (rw [← hx2.2.2.1]; exact hk) | exact hk))
       · have hJ := noJunk_valOfL hV hnS hrS hus hL w1 hw1 a' g hv'
         have hvm : w1.view ≤ m.view := hle.2 a' g hv'
         have hmv : m.val = .loc a' g := by rw [← hv']; exact hle.1.symm
         rcases FrBound_inspM hfb2' hJ (Nat.lt_of_le_of_lt hvm (Nat.lt_of_lt_of_le hpvl
-            (Nat.le_of_lt_succ (show t < n + 1 by rw [← hn1]; exact hlt)))) with ⟨c1, hc1⟩ | ⟨B, hB⟩
+            (Nat.le_of_lt_succ (show t < n + 1 by rw [← hn1]; exact hlt)))) with hFB | hd
+        rotate_left
+        · exact .inr hd
+        refine .inl ?_
+        rcases hFB with ⟨c1, hc1⟩ | ⟨B, hB⟩
         · rcases hpf : E'.pfr a'.label with _ | f1
           · exfalso
             have ho1 := post_own_of_nopfr Y ZC hc1 hpf

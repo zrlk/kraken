@@ -171,6 +171,11 @@ theorem solo_fence_split {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : Nat}
       obtain ⟨th', x, n, a', e', -, -, -, hth', ht', -⟩ := extSteps_elim hs
       rw [hth] at hth'; cases hth'
       rcases hf with ⟨y, e, h⟩ | ⟨rn, pn, tn, e, h⟩ | ⟨y, r, e, h⟩ <;> rw [h] at ht' <;> cases ht'
+  | havoc hs hrest _ =>
+      intro th1 a hth hf
+      exfalso
+      have hh := hs.havocT hth
+      rcases hf with ⟨y, e, h⟩ | ⟨rn, pn, tn, e, h⟩ | ⟨y, r, e, h⟩ <;> rw [h] at hh <;> simp [HavocT] at hh
 
 /-- (`BornW.ownXLeB_of_U`) At a fencing term of `x` the U bound is the ♭ bound. -/
 theorem ownXLeB_of_U_fence {p : Prog} {k : Promises.Knobs} {arch : Arch} {E0 : TEnv} {i : Nat} {x : AllocLabel}
@@ -253,7 +258,7 @@ theorem ownXFence1S [WrIniCB] {p : Prog} [ProgRetIall p] (hP : ProgT p) {k : Pro
   cases hth1
   have hFp := TermOwnX2.Flat.finv_ofB htv hFI
   have hS : SrcB p (gOf p k arch c0 i) x 1 c0.mem c0.pairs th ρ η cx Rf Rs HP :=
-    ⟨rfl, Nat.lt_of_le_of_lt (Nat.zero_le _) (Cfg.lt_n (arr_lt hth)), hE, hT.1, hT.2, htv, hFI, hm, hH, hbf, hnie, hsto, hle,
+    ⟨rfl, Nat.one_pos, hE, hT.1, hT.2, htv, hFI, hm, hH, hbf, hnie, hsto, hle,
       hsc th hth (TermTyped.not_spawnT_of_steps hth hs) ρ η cx hE hT htv hFp, PAx_of_step hs hc hth, hRP, hDy, hTy, hRc⟩
   obtain ⟨th', r, hth', hr, e1, e2, e3, hpa⟩ := taken_promAbove hs hc
   rw [hth] at hth'
@@ -265,8 +270,10 @@ theorem ownXFence1S [WrIniCB] {p : Prog} [ProgRetIall p] (hP : ProgT p) {k : Pro
     fun _ => hAS.2.2 (hR hR0)⟩
   · rw [gOf_thread hs, e1, e2]; exact hm'
   · rw [e1, e2]; exact hH'
-  · obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12⟩ := hx'
-    refine ⟨a1, a2, a3, a4, a5, fun l => ?_, a7, a8, a9, a10, a11, fun l => ?_⟩
+  · obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13⟩ := hx'
+    refine ⟨a1, a2, a3, a4, a5, fun l => ?_, a7, a8, a9, a10, a11, fun l => ?_, ⟨a13.1, a13.2.1, a13.2.2.1, a13.2.2.2.1, a13.2.2.2.2.1, fun l hl hs => if h : l = x then by
+      subst h; obtain ⟨c, hc⟩ := Option.ne_none_iff_exists'.1 hsto; exact absurd hl (hx0.stoDev l c hc hs)
+      else by have h' := a13.2.2.2.2.2 l hl hs; simpa [reAncB, h] using h'⟩⟩
     · show (if l = x then (CE η).ini x else E0.ini l) ≤ E'.ini l
       by_cases h : l = x
       · subst h; rw [if_pos rfl, hEi]; exact Nat.le_refl _

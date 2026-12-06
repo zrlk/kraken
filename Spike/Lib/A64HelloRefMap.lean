@@ -21,6 +21,8 @@ import Spike.Lib.A64HelloRootWX
 import Spike.Lib.A64HelloHAbStub
 import Spike.Lib.A64WakeRefMap
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.RefO
 
 open CoreLang CoreTerm
@@ -47,7 +49,7 @@ theorem refMapH {Dt : State → Prop} (hDt : ∀ s, Spike.Lib.A64.WakeWf.DtW s �
     (lsize : Lsize) (Ctx : FragS isaLSE2) (endX : Int64) (lbl' : Lbl) (lsize' : Lsize) :
     MapH L lbl ar lsize Ctx
       (fun s c => Spike.Lib.A64.HelloPh.RootWX.W2H L (Spike.Lib.A64.Rt.Reserve.ntA L.lab) ar helloSrc Dt (ClH L)
-          Ctx lbl lsize s c [] ∧ Spike.Lib.HelloH2Inv.X2H L (L.lab siteL) endX lbl' lsize' s c [])
+          Ctx lbl lsize s c [] ∧ Spike.Lib.HelloH2Inv.X2H lbs L (L.lab siteL) endX lbl' lsize' s c [])
       (TakeCKS (L.lab siteL) (ClH L)) := by
   intro R' s c hac hag habs hnw habw
   obtain ⟨hcl, hta⟩ := Spike.Lib.A64.HelloPh.HAbStub.abort_offH hlab s habw.1.1

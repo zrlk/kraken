@@ -1,0 +1,7 @@
+CoreLang.Ty : Type
+CoreLang.Ty.secondClass : CoreLang.Ty → Bool
+CoreTerm.Cx.firstOK : List (String × CoreLang.Ty × Bool) → String × CoreLang.Ty × Bool → Bool
+  := fun vars e =>
+  match List.find? (fun x => x.fst == e.fst) vars with
+  | some e0 => !e0.snd.fst.secondClass
+  | none => true

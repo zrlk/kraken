@@ -53,6 +53,22 @@ theorem VRR_pubFresh {ρ : Nat → Nat} {η : TEnv} {t : Ty} {rt : Shp} {ws : Li
     · rw [h.1] at ha'; simp at ha'
     · obtain rfl : a = a' := by have := h1.symm.trans ha'; simpa using this
       exact hm
+  | .ptr .dev u, _, h =>
+    simp only [VRR] at h; obtain ⟨⟨a, c, h1, -, -, -, hm, -⟩, -⟩ := h
+    obtain rfl : a = a' := by have := h1.symm.trans ha'; simpa using this
+    exact hm
+  | .ptrOpt .dev u, _, h =>
+    simp only [VRR] at h
+    rcases h with ⟨h | ⟨a, c, h1, -, -, -, hm, -⟩, -⟩
+    · rw [h] at ha'; simp at ha'
+    · obtain rfl : a = a' := by have := h1.symm.trans ha'; simpa using this
+      exact hm
+  | .loc .dev u, _, h =>
+    simp only [VRR] at h
+    rcases h with ⟨h | ⟨a, c, U, h1, -, -, -, hm, -⟩, -⟩
+    · rw [h.1] at ha'; simp at ha'
+    · obtain rfl : a = a' := by have := h1.symm.trans ha'; simpa using this
+      exact hm
 
 theorem VRR_pubTopFresh {ρ : Nat → Nat} {η : TEnv} {t : Ty} {rt : Shp} {ws : List Word} {R : Res}
     (hR : RRSound η) (hp : η.pubTop t = true) (h : VRR ρ η t rt ws R) : FreshW η ws := by
@@ -308,8 +324,8 @@ theorem CE_flat (η : TEnv) : CE (flat η) = CE η := rfl
 theorem CE_flat_unsee (η : TEnv) : CE (flat η).unsee = CE η.unsee := rfl
 
 theorem EnvOKB_flat {p : Prog} {η : TEnv} (hE : EnvOK p η) : EnvOKB p (flat η) := by
-  refine ⟨hE.1, fun k => ⟨(hE.2.1 k).1, fun ρ' S ws => ?_, fun ρ' S ws => ?_⟩, fun k => ⟨fun ρ' S ws X => ?_,
-    fun ρ' S ws X => ?_⟩⟩
+  refine ⟨hE.1, fun k => ⟨(hE.2.1 k).1, fun ρ' S ws => ?_, fun ρ' S ws => ?_⟩, ⟨fun k => ⟨fun ρ' S ws X => ?_,
+    fun ρ' S ws X => ?_⟩, hE.2.2.2.transport rfl rfl rfl⟩⟩
   · exact VR_cloB (hE.2.1 k).1 _ _ S ws
   · exact VR_cloB (η := η.unsee) (hE.2.1 k).1 _ _ S ws
   · exact VRR_cloB (hE.2.1 k).1 _ _ S ws X
@@ -479,7 +495,7 @@ theorem base_shape {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh
   obtain ⟨-, η0, -, -, -, hCE0, -, -, -, -, -, -, -, hm, hH, -, -⟩ := ThSysAt.env hclo h
   obtain ⟨⟨ρ, η, cx, Rf, Rs, hCE, hE, hT, htv, hi, hsum, hpw⟩, -⟩ := h
   refine ⟨⟨ρ, flat η, cx, Rf, Rs, by rw [CE_flat]; exact hCE, EnvOKB_flat hE, hT, htv,
-    ⟨FInvB_flat hE.2.1 hi.1, hK ρ η cx Rs hCE hE (hRs Rf Rs hsum) hi.2.1, HeldOKB_flat hE.2.1 hE.2.2 hi.2.2⟩, hsum, hpw⟩, ?_, ?_⟩
+    ⟨FInvB_flat hE.2.1 hi.1, hK ρ η cx Rs hCE hE (hRs Rf Rs hsum) hi.2.1, HeldOKB_flat hE.2.1 hE.2.2.1 hi.2.2⟩, hsum, hpw⟩, ?_, ?_⟩
   · have hr0 : ∀ l, η0.rini l ≤ η0.ini l := fun l => by
       have h1 : η0.rini l = Eg.rini l := congrArg (fun e => TEnv.rini e l) hCE0
       have h2 : η0.ini l = Eg.ini l := congrArg (fun e => TEnv.ini e l) hCE0

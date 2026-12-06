@@ -120,7 +120,7 @@ theorem wp_unlock_prepaid {P : Params} {A : Arch} {tid : Nat} {cl : Prop} {c : C
     {g : Ghost} (rF : Nat → Res) (t : Thread isa)
     (hW : World P.sys g) (ht : c.threads[tid]? = some t) (hF : Frame P t.st) (hLW : LockWritesIn P.sys r c.mem)
     (hpre : Prepaid P tid cl r)
-    (hts : ∃ ts ∈ t.prom, c.mem.get? ts = some ⟨P.Lk, 0, tid⟩)
+    (hts : ∃ ts ∈ t.prom, c.mem.get? ts = some ⟨P.Lk, 0, tid, none⟩)
     (E : Erase (setRes rF tid r) g (fun _ => True) c) (hM : c.MachInv)
     (huniq : ∀ ts ∈ t.prom, ts ∈ g.pend → ∀ ts' ∈ t.prom, ts' ∈ g.pend → ts' = ts) :
     (EvTree.store .plain false P.Lk 0#128 fun _ => .done (goto t.st t.st.st.1 ((layout spinWorker).addrOf 12))).EraseWPRD
@@ -132,7 +132,7 @@ theorem wp_unlock_prepaid {P : Params} {A : Arch} {tid : Nat} {cl : Prop} {c : C
   refine EvTree.eraseWPRD_store_pendOrDead hn ?_ ?_
   · -- the pending fulfilment
     intro cx' tw _ hev hpd
-    have hget : c.mem.get? tw = some ⟨P.Lk, 0#128, tid⟩ ∧ tw ∈ t.prom ∧ cx'.mem = c.mem := by
+    have hget : c.mem.get? tw = some ⟨P.Lk, 0#128, tid, none⟩ ∧ tw ∈ t.prom ∧ cx'.mem = c.mem := by
       rcases hev.cases with ⟨hm', htw, hg⟩ | ⟨-, rfl⟩
       · exact ⟨hg, htw, hm'⟩
       · exact absurd (E.pend_le hpd) (Nat.not_succ_le_self _)
@@ -172,7 +172,7 @@ theorem wp_unlock_prepaid {P : Params} {A : Arch} {tid : Nat} {cl : Prop} {c : C
     refine ⟨ts, ?_, _, writeSuccs_get? hc hget, ?_⟩
     · rw [hev.prom]
       exact (List.mem_erase_of_ne fun he => Nat.not_succ_le_self _ (htw ▸ he ▸ hle)).mpr hts
-    · rcases (mem_writeSuccs A tid).mp hc with ⟨_, _, _, _, _, _, _, _, heq⟩ | ⟨_, heq⟩
+    · rcases (mem_writeSuccs A tid).mp hc with ⟨_, _, _, _, _, _, _, hwdv, _, heq⟩ | ⟨_, heq⟩
       · exfalso
         rw [heq] at hm'
         have := congrArg Memory.last hm'

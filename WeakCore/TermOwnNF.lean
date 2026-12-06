@@ -37,6 +37,8 @@ theorem nf_of
       (db i) δ)
     (E2 : TEnv) (l : AllocLabel) (o : Nat) (tw : Ts)
     (hpf : (CE η).pfr l = none) (hpf' : E'.pfr l ≠ none) (hsto' : E'.sto l ≠ none)
+    (hnL : ∀ L, FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc L → ∀ (t : Ts) (m : Msg), t ∈ r.2.2.promises →
+      c'.mem[t]? = some m → m.loc.label ≠ L)
     (hv : ¬ VisU E2 ⟨l, o⟩) (hlo : TermPlant.LowOwn (stOf c'.mem c'.pairs r.2.2) ⟨l, o⟩ tw) :
     ¬ TermPlant.OverT E2 (stOf c'.mem c'.pairs r.2.2) ⟨l, o⟩ tw := by
   rintro ⟨t, m, hlt, hm, hloc, hnp⟩
@@ -55,10 +57,12 @@ theorem nf_of
   · exact hnp (TermOverCrProm.mem_promAt_above hv hin hlt hmw hlw hu)
   have htp' : t ∉ r.2.2.promises := fun h => hin (List.mem_append_left _ h)
   have hown : OwnAt (CE η) l := by
-    rcases Z.1.2.2.2.2.2.1 l with e | ⟨-, F0, -, -, -, hown, -⟩ | ⟨-, -, hn⟩
+    rcases Z.1.2.2.2.2.2.1 l with e | ⟨-, F0, -, -, -, hown, -⟩ | ⟨-, -, hn⟩ | ⟨hFr, -⟩
     · rw [e] at hpf'; exact absurd hpf hpf'
     · exact hown
     · exact absurd hn hsto'
+    · -- (Dev) a fresh label: the lowest own promise `tw` sits there, against `hnL`
+      exact (hnL l hFr tw mw htw hmw (by rw [hlw])).elim
   obtain ⟨cl, hcl, hcown⟩ := hown
   have hclm : (CE η).sto m.loc.label = some cl := by rw [hloc]; exact hcl
   have hcc := X.inv.cfgCoh i th X.hth

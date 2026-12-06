@@ -82,7 +82,7 @@ theorem xchgSite_lanes {c : Spike.Lib.Ctl} {x : String} {b v : At} {i : Nat} {e 
 `A` represents `A + 8 i`. -/
 theorem valRep_elem {lbl : WeakMem.AllocLabel → Option Nat} {l : WeakMem.AllocLabel} {A : Nat}
     (hl : lbl l = some A) (i : Nat) : ValRep lbl (.loc (offs ⟨l, 0⟩ i) 0) (A + 8 * i) :=
-  ⟨by decide, A + 8 * i, by simp [wordAddr, offs, hl], rfl⟩
+  Scc.Sem.RefRep.intro (by decide) (by simp [wordAddr, offs, hl]) rfl
 
 /-- A number below `2^64` represents itself. -/
 theorem valRep_num (lbl : WeakMem.AllocLabel → Option Nat) {K : Nat} (hK : K < 2 ^ 64) :

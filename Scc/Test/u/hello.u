@@ -1,0 +1,46 @@
+-- Hello, world, as a surface program: Scc/Test/hello.w with the output
+-- extern imported from lib/Print.u (`-I lib`) and WeakCore's native spawn
+-- form.  It compiles to the same assembly as hello.w.
+import Print
+
+def rodata(u : Unit) : exists q. ({Loc pub Array[q] LanesU8 | ini >= q} * Int[q]) * Int =
+  let two = 2
+  let m = nameI two
+  let b = newBuf[LanesU8] m
+  let w0 = asLanes U8 8583909746840200520
+  let o0 = xchg b[0] w0
+  let w1 = asLanes U8 44634501743
+  let o1 = xchg b[1] w1
+  let s = publish b
+  let n = 13
+  let sm = (s, m)
+  let sl0 = (sm, n)
+  let sl = pack sl0 at m : exists a. ({Loc pub Array[a] LanesU8 | ini >= a} * Int[a]) * Int
+  ret sl
+
+def worker(a : ((exists q. ({Loc pub Array[q] LanesU8 | ini >= q} * Int[q]) * Int) * Ptr pub Int) * ThreadId) : Unit =
+  let (slc, j) = a
+  let (sl0, c) = slc
+  let <q, sl> = unpack sl0
+  let u = print{q}(sl)
+  let d = store rel c 1
+  let w = unpark j
+  ret ()
+
+def waitLoop(c : Ptr pub Int) : Int =
+  let d = load acq c
+  if d = 1 then
+    ret 0
+  else
+    let p = park ()
+    tail waitLoop(c)
+
+def main(a : (exists q. ({Loc pub Array[q] LanesU8 | ini >= q} * Int[q]) * Int) * ThreadId) : Int =
+  let (sl, me) = a
+  let z = zero[Int]
+  let o = new[Int] z
+  let c = publish o
+  let p0 = (sl, c)
+  let p = (p0, me)
+  let t = spawn worker p : ((exists q. ({Loc pub Array[q] LanesU8 | ini >= q} * Int[q]) * Int) * Ptr pub Int) * ThreadId
+  tail waitLoop(c)

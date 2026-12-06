@@ -1,0 +1,8 @@
+CoreLang.Idx : Type
+CoreLang.Idx.inScope : Nat → CoreLang.Idx → Bool
+CoreLang.Mode : Type
+CoreLang.Mode.inScope : Nat → CoreLang.Mode → Bool
+  := fun n x =>
+  match x with
+  | CoreLang.Mode.rgn r => CoreLang.Idx.inScope n r
+  | x => true

@@ -2262,6 +2262,14 @@ info: [Directive.instr
 #guard_msgs in
 #check parseAArch64("dsb nshld")
 
+/-- info: [Directive.instr { operation_size := RegWidth.W64, operation := Operation.DMB Kraken.FenceKind.sy }] : List Directive -/
+#guard_msgs in
+#check parseAArch64("dmb NSH")
+
+/-- info: [Directive.instr { operation_size := RegWidth.W64, operation := Operation.DSB Kraken.FenceKind.sy }] : List Directive -/
+#guard_msgs in
+#check parseAArch64("dsb nsh")
+
 /-- info: [Directive.instr { operation_size := RegWidth.W64, operation := Operation.ISB }] : List Directive -/
 #guard_msgs in
 #check parseAArch64("ISB")

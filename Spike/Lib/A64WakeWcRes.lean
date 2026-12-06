@@ -3,7 +3,7 @@
 pre-spawn consumer), inside `W`, in any valid layout of `wakeProg`:
 
     .L21_wc_main.sp0 + 16:              -- past the box's store (`bX l A`)
-      dmb ishst                         -- row: the source's `publish` (FenceRun.pub)
+      dmb st                         -- row: the source's `publish` (FenceRun.pub)
       bl scc_rt_thread_reserve          -- (resB), x30 = .sp3
     .L21_wc_main.sp3:                   -- x0 = n + 1 = 1
 
@@ -97,7 +97,7 @@ def resB : List Directive := parseAArch64("bl scc_rt_thread_reserve")
 block_spec resB (-80) 0 (⟨-80, []⟩ : SO) resB
 
 /-- The fence (a row). -/
-def pubF : List Directive := parseAArch64("dmb ishst")
+def pubF : List Directive := parseAArch64("dmb st")
 
 theorem pubF_eq : pubF = [.instr ⟨.W64, .DMB .st⟩] := by decide
 

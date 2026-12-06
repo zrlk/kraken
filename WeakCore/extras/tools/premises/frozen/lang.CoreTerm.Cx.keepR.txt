@@ -1,0 +1,8 @@
+CoreLang.Idx : Type
+CoreLang.Ty : Type
+CoreTerm.Cx : Type
+CoreTerm.Cx.capRgnsD : Nat → CoreLang.Ty → List (Option CoreLang.Idx)
+CoreTerm.Cx.keepR : CoreTerm.Cx → List String → CoreLang.Ty → Bool
+  := fun cx ho u =>
+  (CoreTerm.Cx.capRgnsD 0 u).all fun o => !(cx.owners o).isEmpty && !(cx.owners o).any fun x => ho.contains x
+CoreTerm.Cx.owners : CoreTerm.Cx → Option CoreLang.Idx → List String

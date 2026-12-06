@@ -420,6 +420,16 @@ def _root_.Kraken.Promising.EvTree.EraseWPR (A : Arch) (tid : Nat) (iv : InstrVi
           EvTree.EraseWPR A tid iv rF T c t Post (ret true) r' g' cx') ∧
       (xcl = true → EvTree.EraseWPR A tid iv rF T c t Post (ret false) r g (xclFailCtx cx l))
   | .fence k ret, r, g, cx => EvTree.EraseWPR A tid iv rF T c t Post (ret ()) r g (fenceStep cx k)
+  | .devRead k pr dl vals ret, r, g, cx =>
+      ∀ x ∈ devSuccs A tid iv cx (.rd k) pr dl vals,
+        ErAt rF T c t tid r g cx → cx.Inv tid → c.mem.last ≤ cx.mem.last →
+        ∃ r' g', ErAt rF T c t tid r' g' x.2 ∧ RStep c.mem.last r g r' g' x.2 ∧
+          EvTree.EraseWPR A tid iv rF T c t Post (ret x.1) r' g' x.2
+  | .devWrite k pr dl wv ret, r, g, cx =>
+      ∀ x ∈ devSuccs A tid iv cx (.wr k) pr dl [wv],
+        ErAt rF T c t tid r g cx → cx.Inv tid → c.mem.last ≤ cx.mem.last →
+        ∃ r' g', ErAt rF T c t tid r' g' x.2 ∧ RStep c.mem.last r g r' g' x.2 ∧
+          EvTree.EraseWPR A tid iv rF T c t Post (ret ()) r' g' x.2
   | .rmw k noRet l op ret, r, g, cx =>
       ∀ x ∈ readSuccs A iv (fenceOptCtx A cx) (if noRet then .plain else (A.rmwKind k).loadKind) false l noRet,
         (op x.2.1 = none → EvTree.EraseWPR A tid iv rF T c t Post (ret x.2.1) r g (fenceOptCtx A x.2.2)) ∧
@@ -448,6 +458,14 @@ theorem _root_.Kraken.Promising.EvTree.EraseWP.mono {Post Post' : σ → Res →
     obtain ⟨r', g', E', hw⟩ := h.1 cx' hc E hi
     exact ⟨r', g', E', ih true r' g' cx' hw⟩
   | fence k ret ih => exact fun r g cx h => ih () r g _ h
+  | devRead k pr dl vals ret ih =>
+    refine fun r g cx h x hx E hi => ?_
+    obtain ⟨r', g', E', hw⟩ := h x hx E hi
+    exact ⟨r', g', E', ih x.1 r' g' _ hw⟩
+  | devWrite k pr dl wv ret ih =>
+    refine fun r g cx h x hx E hi => ?_
+    obtain ⟨r', g', E', hw⟩ := h x hx E hi
+    exact ⟨r', g', E', ih () r' g' _ hw⟩
   | rmw k noRet l op ret ih =>
     refine fun r g cx h x hx => ⟨fun hop => ih x.2.1 r g _ ((h x hx).1 hop), fun new hop cx' hc E hi => ?_⟩
     obtain ⟨r', g', E', hw⟩ := (h x hx).2 new hop cx' hc E hi
@@ -491,6 +509,24 @@ theorem _root_.Kraken.Promising.EvTree.EraseWPR.toEraseWP {Post : σ → Res →
   | fence k ret ih =>
     intro r g cx h hk
     exact ih () r g _ h (hk.move (by rw [fenceStep_mem]; exact Nat.le_refl _) (fenceStep_vmono cx k))
+  | devRead k pr dl vals ret ih =>
+    intro r g cx h hk x hx E hi
+    obtain ⟨r', g', E', hR, hw⟩ := h x hx E hi hk.1
+    have hv := devSuccs_vmono A tid iv hx
+    have hl : cx.mem.last ≤ x.2.mem.last := by
+      rcases devSuccs_mem A tid iv hx with h0 | h0
+      · rw [h0]; exact Nat.le_refl _
+      · rw [h0, Memory.last_append]; exact Nat.le_succ _
+    exact ⟨r', g', E', ih x.1 r' g' _ hw ⟨Nat.le_trans hk.1 hl, hk.2.trans hR hv.wfloor⟩⟩
+  | devWrite k pr dl wv ret ih =>
+    intro r g cx h hk x hx E hi
+    obtain ⟨r', g', E', hR, hw⟩ := h x hx E hi hk.1
+    have hv := devSuccs_vmono A tid iv hx
+    have hl : cx.mem.last ≤ x.2.mem.last := by
+      rcases devSuccs_mem A tid iv hx with h0 | h0
+      · rw [h0]; exact Nat.le_refl _
+      · rw [h0, Memory.last_append]; exact Nat.le_succ _
+    exact ⟨r', g', E', ih () r' g' _ hw ⟨Nat.le_trans hk.1 hl, hk.2.trans hR hv.wfloor⟩⟩
   | rmw k noRet l op ret ih =>
     intro r g cx h hk x hx
     obtain ⟨hm1, -⟩ := fenceOptCtx_memProm A cx

@@ -1,0 +1,7 @@
+CoreLang.Idx : Type
+CoreLang.Ty : Type
+CoreTerm.Cx : Type
+CoreTerm.Cx.hasCap : CoreTerm.Cx → CoreLang.Idx → Bool → Bool
+  := fun cx r w => cx.vars.any (cx.isCapOf r w)
+CoreTerm.Cx.isCapOf : CoreTerm.Cx → CoreLang.Idx → Bool → String × CoreLang.Ty × Bool → Bool
+CoreTerm.Cx.vars : CoreTerm.Cx → List (String × CoreLang.Ty × Bool)

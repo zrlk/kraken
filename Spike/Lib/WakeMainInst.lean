@@ -67,7 +67,7 @@ theorem hmA_I {Λ : Scc.Sem.Layout} {g : Gh} (hg : GhOK Λ g) {A : BitVec 64}
     (hv : ValRep g.lbl (.loc g.cS 0) A.toNat) : ∀ wr, Scc.Sem.Kernel.mapped (K0 Λ) wr ⟨A, 8⟩ = true := by
   obtain ⟨-, -, -, ⟨b, hl, -, hT⟩, hsh⟩ := hg
   intro wr
-  obtain ⟨-, x, hx, hAx⟩ := hv
+  obtain ⟨-, x, hx, hAx⟩ := Scc.Sem.RefRep.exact_iff.mp hv
   rw [show Scc.Sem.wordAddr g.lbl g.cS = some (b + 8 * g.cS.offset) by simp [Scc.Sem.wordAddr, hl]] at hx
   cases hx
   have hA' : A = BitVec.ofNat 64 (b + 8 * g.cS.offset) := by

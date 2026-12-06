@@ -21,6 +21,8 @@ import Spike.Lib.X64HelloOwnG
 import Spike.Lib.X64HelloImms
 import Spike.Lib.X64WakeOD
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.StartH0U
 
 variable {asm : Scc.Sem.X64.Asm}
@@ -54,24 +56,26 @@ set_option hygiene false in
 local notation "R1" => Spike.Lib.X64.Rt.PreChild.r1Of (Ly).lab
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
 
 /-- **The fragment `I` asked only with the child's stack unmapped** (wake's `StartH0U.invU`). -/
 abbrev invUH (I : Spike.Lib.X64ConsumerS.InvS) : Spike.Lib.X64ConsumerS.InvS := fun lbl lsize s c fs =>
   U R1 s → I lbl lsize s c fs
 
+variable (lbs) in
 /-- **The root's memory sides at `invUH I`, at an own map `own`** (wake's `StartH0U.msU`). `msUH` is it at
 `ownGH`. -/
 noncomputable abbrev msUHg (own : State → List (Loc × Val)) (E : Entry) (rd : TermRun.Word → Prop)
     (I : Spike.Lib.X64ConsumerS.InvS) (ls : Lsize) (fs : List TermRun.Frame) : MemSide isa :=
   Spike.Lib.X64ConsumerA.msOfA (Ly).Λ ((Scc.Sem.X64.target (Scc.Sem.X64.kernel 2) E).marks asm (Ly).Λ)
     rd (Spike.Lib.X64HelloGOf2H.gWH hpw IH (Spike.Lib.X64WakeHG.cTW hpw IH)) (fun s _ => own s)
-    (AR) (invUH hpw i0 I) (LB) (ls0T ls) fs
+    (AR) (invUH hpw i0 I) (LB) (ls0T lbs ls) fs
 
+variable (lbs) in
 /-- **The root's memory sides at `invUH I`** (wake's `StartH0U.msU`): `msUHg` at `ownGH`. -/
 noncomputable abbrev msUH (E : Entry) (rd : TermRun.Word → Prop) (I : Spike.Lib.X64ConsumerS.InvS) (ls : Lsize)
     (fs : List TermRun.Frame) : MemSide isa :=
-  msUHg (asm := asm) hpw i0 (Spike.Lib.X64.HelloPh.ownGH (Ly) NT) E rd I ls fs
+  msUHg lbs (asm := asm) hpw i0 (Spike.Lib.X64.HelloPh.ownGH (Ly) NT) E rd I ls fs
 
 /-- `invUH` asks `I` only where the child's stack is unmapped: off `U r1Of` it holds (non-vacuity of the
 weakening). -/

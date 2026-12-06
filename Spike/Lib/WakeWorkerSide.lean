@@ -37,6 +37,8 @@ import Spike.Lib.A64SvcFault
 import Spike.Lib.A64PhRec
 import Spike.Lib.WakeW1Compat
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeW1.WorkerSide
 
 open CoreLang CoreTerm
@@ -136,7 +138,7 @@ untagged locative `cst (.loc ⟨l, 0⟩ 0)`, which `cA` (`x9`) represents
 its `htag`). -/
 theorem clonePre_cw {pfx : String} {Λ : Scc.Sem.Layout} {r0 r1 : Scc.Sem.Range} {X : State → Prop}
     {lbl : WeakMem.AllocLabel → Option Nat} {t : Spike.Lib.WakeA64.Cfg} {s : TermRun.Cfg}
-    (h : Spike.Lib.WakePreA.ClonePre pfx Λ r0 r1 X lbl t s) :
+    (h : Spike.Lib.WakePreA.ClonePre lbs pfx Λ r0 r1 X lbl t s) :
     ∃ (th : Thread isaLSE2) (th0 : TermRun.TTh) (l : WeakMem.AllocLabel), t.1.threads = #[th] ∧
       s.ths = #[th0] ∧
       TermRun.evalAt th0.env (.var "c") = some (.ptr .pub .int, [TermRun.cst (.loc ⟨l, 0⟩ 0)]) ∧
@@ -263,7 +265,7 @@ theorem wake_exeWide (E : Scc.Sem.Entry) (base : Nat) (syms : List (String × Na
 `seg_childPreNN`) and a fragment executable `hw` (`wake_exeWide`). -/
 theorem clonePre_childWide {pfx : String} {Λ : Scc.Sem.Layout} {r0 r1 : Scc.Sem.Range} {X : State → Prop}
     {lbl : WeakMem.AllocLabel → Option Nat} {t : Spike.Lib.WakeA64.Cfg} {s : TermRun.Cfg}
-    (h : Spike.Lib.WakePreA.ClonePre pfx Λ r0 r1 X lbl t s)
+    (h : Spike.Lib.WakePreA.ClonePre lbs pfx Λ r0 r1 X lbl t s)
     (hX : ∀ st, X st → st.exe = exe ∧ st.endPc = endPc ∧ st.decls = {})
     (hw : Scc.Cert.WideA64.ExeWide exe) :
     ∃ th : Thread isaLSE2, t.1.threads = #[th] ∧

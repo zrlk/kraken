@@ -1,0 +1,31 @@
+CoreLang.Cap : Type
+CoreLang.Cap.le : CoreLang.Cap → CoreLang.Cap → Bool
+CoreLang.Idx : Type
+CoreLang.Mode : Type
+CoreLang.Pred : Type
+CoreLang.Pred.ini : CoreLang.Idx → CoreLang.Pred
+CoreLang.Ty : Type
+CoreLang.Ty.refine : CoreLang.Ty → CoreLang.Pred → CoreLang.Ty
+CoreTerm.Cx : Type
+CoreTerm.Cx.leI : CoreTerm.Cx → CoreLang.Idx → CoreLang.Idx → Bool
+CoreTerm.ieqD : CoreTerm.Cx → Nat → CoreLang.Idx → CoreLang.Idx → Bool
+CoreTerm.meqD : CoreTerm.Cx → Nat → CoreLang.Mode → CoreLang.Mode → Bool
+CoreTerm.sub : CoreTerm.Cx → CoreLang.Ty → CoreLang.Ty → Bool
+  eq_def ∀ (cx : CoreTerm.Cx) (σ τ : CoreLang.Ty),
+  CoreTerm.sub cx σ τ =
+    (CoreTerm.tyEq cx 0 σ τ ||
+      match σ, τ with
+      | CoreLang.Ty.intS i, CoreLang.Ty.int => true
+      | t.refine (CoreLang.Pred.ini i), u.refine (CoreLang.Pred.ini j) =>
+        CoreTerm.tyEq cx 0 t u && cx.leI j i || CoreTerm.sub cx t (u.refine (CoreLang.Pred.ini j))
+      | t.refine ψ, u => CoreTerm.sub cx t u
+      | CoreLang.Ty.ptr μ t, CoreLang.Ty.ptrOpt ν u => CoreTerm.meqD cx 0 μ ν && CoreTerm.tyEq cx 0 t u
+      | a.prod b, a'.prod b' => CoreTerm.sub cx a a' && CoreTerm.sub cx b b'
+      | a.sum b, a'.sum b' => CoreTerm.sub cx a a' && CoreTerm.sub cx b b'
+      | CoreLang.Ty.cap c r, CoreLang.Ty.cap c' s => c.le c' && CoreTerm.ieqD cx 0 r s
+      | a.code b (CoreLang.CodeKind.restricted fuel stack ro), a'.code b' CoreLang.CodeKind.plain =>
+        CoreTerm.tyEq cx 0 a a' && CoreTerm.tyEq cx 0 b b'
+      | a.code b (CoreLang.CodeKind.restricted f s ro), a'.code b' (CoreLang.CodeKind.restricted f' s' ro') =>
+        decide (f ≤ f') && decide (s ≤ s') && (!ro' || ro) && CoreTerm.tyEq cx 0 a a' && CoreTerm.tyEq cx 0 b b'
+      | x, x_1 => false)
+CoreTerm.tyEq : CoreTerm.Cx → Nat → CoreLang.Ty → CoreLang.Ty → Bool

@@ -46,18 +46,18 @@ abbrev main : CoreTerm.Decl := prog_src.head (by decide)
 /-- **`ret0.w` compiled for x86-64 is correct at every admissible entry
 state**, at any layout `Λ` passing the placement check, for every budget
 `B` and memory model `arch`. -/
-theorem ret0_correct (Λ : Scc.Sem.Layout) (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
+theorem ret0_correct {lbs : Nat} (Λ : Scc.Sem.Layout) (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
     (h : Scc.Cert.PlaceOK.X64.placeOKAt placeCfg Λ out = true)
     (hpa : Scc.Cert.Link.X64.parsesTo ⟨asm, sizes, labelOffs⟩ out.prog out.secs = true) :
-    Scc.Sem.X64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) prog_src)
+    Scc.Sem.X64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) prog_src)
       { Λ with static := fun _ => none, imms := Spike.Lib.LowerNode.immsOf main } B ⟨asm, sizes, labelOffs⟩ :=
   Spike.Lib.LowerX64.x64_scc_correctE_text_closedAt (cfg := config) Λ prog_accepted h hpa
 
 /-- **At the certificate's layout** (`tablesOf placeCfg out`), where the
 certificate proves the placement check (`prog_placeOK`). -/
-theorem ret0_correct_tables (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
+theorem ret0_correct_tables {lbs : Nat} (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
     (hpa : Scc.Cert.Link.X64.parsesTo ⟨asm, sizes, labelOffs⟩ out.prog out.secs = true) :
-    Scc.Sem.X64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) prog_src)
+    Scc.Sem.X64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) prog_src)
       { (Scc.Cert.PlaceOK.X64.tablesOf placeCfg out).Λ with
         static := fun _ => none, imms := Spike.Lib.LowerNode.immsOf main } B ⟨asm, sizes, labelOffs⟩ :=
   ret0_correct _ B arch (Scc.Cert.PlaceOK.X64.atTables prog_placeOK) hpa

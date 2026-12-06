@@ -40,6 +40,8 @@ import Spike.Lib.X64WakeLoadT
 import Spike.Lib.LowerX64.HeapWOf
 import Spike.Lib.X64WakePreA
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.WakePh.StartH0
 
 open CoreLang CoreTerm
@@ -148,11 +150,11 @@ end Mem
 /-- **`L0T` covers no word but its box's**: a placed label of `L0T` at no
 static label is `tcb0`'s, of no cells at `ls0T`, so its range is empty. -/
 theorem rt_L0T {Λ : Scc.Sem.Layout} (hstat : Λ.static = fun _ => none) (ls : Lsize) (a : Nat) :
-    ¬ ∃ l b, Spike.Lib.X64WakeLoadT.L0T Λ l = some b ∧
-      (Scc.Sem.lrange (Spike.Lib.X64WakeLoadT.ls0T ls) l b).contains a := by
+    ¬ ∃ l b, Spike.Lib.X64WakeLoadT.L0T lbs Λ l = some b ∧
+      (Scc.Sem.lrange (Spike.Lib.X64WakeLoadT.ls0T lbs ls) l b).contains a := by
   rintro ⟨l, b, hl, hc⟩
-  obtain ⟨rfl, -⟩ := Spike.Lib.X64WakeLoadT.l0T_some hstat hl
-  simp [Scc.Sem.lrange, Scc.Sem.Range.contains, Spike.Lib.X64WakeLoadT.ls0T, Spike.Lib.X64ConsumerA.updN] at hc
+  obtain ⟨hlT0, -⟩ := Spike.Lib.X64WakeLoadT.l0T_some hstat hl
+  simp [hlT0, Scc.Sem.lrange, Scc.Sem.Range.contains, Spike.Lib.X64WakeLoadT.ls0T, Spike.Lib.X64ConsumerA.updN] at hc
   omega
 
 /-- **From `_start` to `wc_main`'s heap abort at wake's arena**:
@@ -250,7 +252,7 @@ theorem wake_start_wc_h0 {a : BitVec 64} {E : Scc.Sem.Entry} (hE : E.Ok (Ly).Λ)
     (fun q hq => by rw [(hbq q hq).2.1, hf1, hu2]; omega)
     (fun q _ => mp_cellW hpw i q) (fun q hq => ⟨w, (hbq q hq).2.2, by rw [(hbq q hq).2.1]; rfl,
       by rw [hw0]; exact ⟨by decide, rfl⟩⟩) hWp hWs hxa
-  refine ⟨⟨c0, "o", .var "z", .int, e, .int, [w], 1, 256#64, 0#64, 0#64⟩,
+  refine ⟨⟨c0, "o", .var "z", .int, e, .int, [w], 1, 263#64, 0#64, 0#64⟩,
     ⟨⟨.inr ⟨trivial, .var "z", [w], ⟨_, he⟩, hw, rfl⟩, hbx.hold, by show (1 : Nat) < 2 ^ 64; decide,
       Spike.Lib.X64.Rt.ArenaW.arOf_ctrLab hL .linux, Spike.Lib.X64.Rt.ArenaW.arOf_heapLab hL .linux,
       by rw [hh]; omega, rfl, by rw [hu2]; decide, by rw [hf1]; simp [Spike.Lib.X64.Alloc.mOf], hacc1, hrt0 _,
@@ -258,10 +260,10 @@ theorem wake_start_wc_h0 {a : BitVec 64} {E : Scc.Sem.Entry} (hE : E.Ok (Ly).Λ)
       fun _ _ _ => hG _ (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega)
         (.inr (by rw [hct, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact ⟨hc1, by omega⟩)) _,
       fun o' _ ho => ?_⟩, trivial, ⟨_, he⟩, hw, rfl⟩, rfl, rfl, rfl, rfl⟩
-  have hd : Call.hdrAt (MS) ⟨c0, "o", .var "z", .int, e, .int, [w], 1, 256#64, 0#64, 0#64⟩ o' =
+  have hd : Call.hdrAt (MS) ⟨c0, "o", .var "z", .int, e, .int, [w], 1, 263#64, 0#64, 0#64⟩ o' =
       (Ly).Λ.heap.lo + 16 * o' := by simp [Call.hdrAt, hh, Spike.Lib.X64.Alloc.mOf]
   rw [hu2, hcl] at ho
-  have hT : (BitVec.ofNat 64 (Call.hdrAt (MS) ⟨c0, "o", .var "z", .int, e, .int, [w], 1, 256#64, 0#64, 0#64⟩ o')).toNat
+  have hT : (BitVec.ofNat 64 (Call.hdrAt (MS) ⟨c0, "o", .var "z", .int, e, .int, [w], 1, 263#64, 0#64, 0#64⟩ o')).toNat
       = (Ly).Λ.heap.lo + 16 * o' := by rw [hd, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   refine ⟨hrt0 _, mp_heapW hpw i fun k hk => ?_, hG _ (by omega) (.inl ?_) _⟩
   · rw [hT]; unfold Scc.Sem.Range.contains; omega

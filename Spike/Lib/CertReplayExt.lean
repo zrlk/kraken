@@ -70,9 +70,9 @@ theorem writeSuccs_withMem {xr : View} {c c' : Ctx} {k : StoreKind} {xcl : Bool}
     {tr : Option Time} {extra : View} (hM : c.mem.Prefix M')
     (h : c' ∈ writeSuccs A tid iv c k xcl l v tr extra xr) (hl : c'.mem.last = c.mem.last) :
     c'.mem = c.mem ∧ { c' with mem := M' } ∈ writeSuccs A tid iv { c with mem := M' } k xcl l v tr extra xr := by
-  rcases (mem_writeSuccs A tid).mp h with ⟨t, ht, w, hw, h1, h2, h3, ⟨hlt, hat⟩, rfl⟩ | ⟨-, rfl⟩
+  rcases (mem_writeSuccs A tid).mp h with ⟨t, ht, w, hw, h1, h2, h3, h4, ⟨hlt, hat⟩, rfl⟩ | ⟨-, rfl⟩
   · have htl := c.mem.last_le_of_get?_eq_some hw
-    refine ⟨rfl, (mem_writeSuccs A tid).mpr (.inl ⟨t, ht, w, ?_, h1, h2, h3, ⟨hlt, ?_⟩, rfl⟩)⟩
+    refine ⟨rfl, (mem_writeSuccs A tid).mpr (.inl ⟨t, ht, w, ?_, h1, h2, h3, h4, ⟨hlt, ?_⟩, rfl⟩)⟩
     · show M'.get? t = some w
       rw [hM.get? htl]; exact hw
     · intro a ha
@@ -82,6 +82,23 @@ theorem writeSuccs_withMem {xr : View} {c c' : Ctx} {k : StoreKind} {xcl : Bool}
       rw [hM.atomic_eq h1' htl]; exact h2'
   · exfalso
     have : (c.mem.append { loc := l, val := v, tid }).1.last = c.mem.last := hl
+    rw [Memory.last_append] at this
+    exact Nat.succ_ne_self _ this
+
+/-- **A device access that does not append** fulfils a promise of its arrival;
+it is the same fulfilment on any extension of the memory (its bound and its
+effect read no memory). -/
+theorem devSuccs_withMem {c c' : Ctx} {op : DevOp} {pr : BitVec 64} {dl : Loc} {vals : List Val} {v : Val}
+    (hM : c.mem.Prefix M') (h : (v, c') ∈ devSuccs A tid iv c op pr dl vals) (hl : c'.mem.last = c.mem.last) :
+    c'.mem = c.mem ∧ (v, { c' with mem := M' }) ∈ devSuccs A tid iv { c with mem := M' } op pr dl vals := by
+  obtain ⟨hv, h⟩ := (mem_devSuccs_iff A tid iv).mp h
+  rcases h with ⟨t, ht, hg, hb, rfl⟩ | ⟨-, rfl⟩
+  · have htl := c.mem.last_le_of_get?_eq_some hg
+    refine ⟨rfl, (mem_devSuccs_iff A tid iv).mpr ⟨hv, .inl ⟨t, ht, ?_, hb, rfl⟩⟩⟩
+    show M'.get? t = some _
+    rw [hM.get? htl]; exact hg
+  · exfalso
+    have : (c.mem.append (devMsg tid (op.prof A) pr dl v)).1.last = c.mem.last := hl
     rw [Memory.last_append] at this
     exact Nat.succ_ne_self _ this
 
@@ -184,6 +201,26 @@ theorem runTree_withMem {σ : Type} (tree : EvTree σ) :
       rw [rmwPost_withMem, fenceOpt_withMem]
       exact ih old _ s c2 hb5 hiv5 (by rw [hm5, hm4, hm3', hm2]; exact hM) h
         (by rw [hm5, hm4, hm3', hm2]; exact hl)
+  | devRead k pr dl vals ret ih =>
+    intro c s c2 hb hiv hM h hl
+    simp only [runTree, List.mem_flatMap] at h ⊢
+    obtain ⟨⟨v, c0⟩, hc0, h⟩ := h
+    obtain ⟨hb0, hl0⟩ := devSuccs_bnd A tid iv hb hiv hc0
+    have hl2 := (runTree_bnd A tid iv _ c0 s c2 hb0 (hiv.mono hl0) h).2
+    have heq : c0.mem.last = c.mem.last := Nat.le_antisymm (Nat.le_trans hl2 hl) hl0
+    obtain ⟨hm0, hc0'⟩ := devSuccs_withMem hM hc0 heq
+    exact ⟨_, hc0', ih v c0 s c2 hb0 (by rw [hm0]; exact hiv) (by rw [hm0]; exact hM) h
+      (by rw [hm0]; exact hl)⟩
+  | devWrite k pr dl v ret ih =>
+    intro c s c2 hb hiv hM h hl
+    simp only [runTree, List.mem_flatMap] at h ⊢
+    obtain ⟨⟨v', c0⟩, hc0, h⟩ := h
+    obtain ⟨hb0, hl0⟩ := devSuccs_bnd A tid iv hb hiv hc0
+    have hl2 := (runTree_bnd A tid iv _ c0 s c2 hb0 (hiv.mono hl0) h).2
+    have heq : c0.mem.last = c.mem.last := Nat.le_antisymm (Nat.le_trans hl2 hl) hl0
+    obtain ⟨hm0, hc0'⟩ := devSuccs_withMem hM hc0 heq
+    exact ⟨_, hc0', ih () c0 s c2 hb0 (by rw [hm0]; exact hiv) (by rw [hm0]; exact hM) h
+      (by rw [hm0]; exact hl)⟩
 
 end Rules
 

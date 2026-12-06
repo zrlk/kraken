@@ -38,7 +38,7 @@ x86-64 twin of `Spike/Lib/A64WakeBoxW.lean` (same names, namespace
   `48`); `R` is the landing's region (`R.lo ≤ -320`, `16 ≤ R.hi`; A64
   `-336`, `0 ≤`), and there is no alignment conjunct (`ClonePost` has none);
 - the publication is under a full fence (`PubStep .sy`,
-  `X64WakeBoxDefs.boxPubSy`: the `mfence`; A64 `.st`, `dmb ishst`);
+  `X64WakeBoxDefs.boxPubSy`: the `mfence`; A64 `.st`, `dmb st`);
 - `hprog` is `(Ly).prog = wakeCells` (the clone's `syscall` from
   `wake_svcCode`; A64 `wakeProg` and `code_of`).
 -/
@@ -51,6 +51,8 @@ import Spike.Lib.X64OwnedStackM
 import Spike.Lib.Rt.X64WordsNoneP
 import Spike.Lib.X64WakeMainGlue
 import Spike.Lib.X64WakeSpawnAt
+
+variable {lbs : Nat}
 
 namespace Spike.Lib.X64.WakeBoxW
 
@@ -175,7 +177,7 @@ at `tcb0`, main's stack top, its thread pointer, and the source at
 `spawnTerm` with `c` bound to `l`. -/
 theorem cloneInv_of_wcNS {L : RuntimeLayout} {endPc : Int64} {l : WeakMem.AllocLabel} {b : Nat} {s : State}
     {c : Ctl} {R : Region} {F₂ : MachineData → Prop} {J : AS → Ctl → Prop} {σC : AS} {t : UInt64}
-    {cA m : BitVec 64} {fr : BitVec 64 × BitVec 64} (hl : Spike.Lib.X64WakeLoadT.L0T L.Λ l = none)
+    {cA m : BitVec 64} {fr : BitVec 64 × BitVec 64} (hl : Spike.Lib.X64WakeLoadT.L0T lbs L.Λ l = none)
     (hG : FrG (WakeM.wJ0 (WakeM.wNC L.lab J).J σC) fr)
     (hA : At L.exe endPc R F₂ (wcNS L.lab c (WakeWc.t2 L.lab) (WakeWc.kOf L.lab) cA m fr) s c)
     (hok : (⟨R.base, -64, 16⟩ : Region).OK)
@@ -185,15 +187,15 @@ theorem cloneInv_of_wcNS {L : RuntimeLayout} {endPc : Int64} {l : WeakMem.AllocL
     (ht : t.toBitVec = L.pinA + 0#64 + 8#64) (hcA : cA.toNat = b) (hm : m.toNat = Spike.Lib.X64WakeLoadT.tcb0 L.Λ)
     (hterm : c.term = Spike.Lib.X64WakeSrcDefs.spawnTerm) (hhold : c.hold = none)
     (hc : TermRun.evalAt c.env (.var "c") = some (.ptr .pub .int, [TermRun.cst (.loc ⟨l, 0⟩ 0)]))
-    (hme : TermRun.evalAt c.env (.var "me") = some (.tid, [TermRun.cst (.loc ⟨mainTidLbl 2, 0⟩ 0)]))
+    (hme : TermRun.evalAt c.env (.var "me") = some (.tid, [TermRun.cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)]))
     (hp : ∃ rt ws, TermRun.evalAt c.env (.var "p") = some (rt, ws)) (hσ : σC.regs.get64 .rsp = R.base + 8#64) :
-    CloneInv L endPc (Spike.Lib.X64ConsumerA.upd (Spike.Lib.X64WakeLoadT.L0T L.Λ) l b) s c [] := by
+    CloneInv lbs L endPc (Spike.Lib.X64ConsumerA.upd (Spike.Lib.X64WakeLoadT.L0T lbs L.Λ) l b) s c [] := by
   have hA' := hA
   obtain ⟨-, -, -, -, σ, hAb, -, ⟨-, h12, hbx, -⟩, -⟩ := hA'
   have e12 : (s.st.1.regs.get64 .r12).toNat = b := by rw [hAb.regs, h12, hcA]
   have ebx : (s.st.1.regs.get64 .rbx).toNat = Spike.Lib.X64WakeLoadT.tcb0 L.Λ := by rw [hAb.regs, hbx, hm]
-  have hne : l ≠ mainTidLbl 2 := by
-    rintro rfl; simp [Spike.Lib.X64WakeLoadT.L0T, Spike.Lib.X64ConsumerA.upd] at hl
+  have hne : l ≠ mainTidLbl lbs := by
+    intro hlT0; rw [hlT0] at hl; simp [Spike.Lib.X64WakeLoadT.L0T, Spike.Lib.X64ConsumerA.upd] at hl
   refine ⟨rfl, J, t, l, ⟨R, F₂, σC, cA, m, fr, hG, hA, hok, hat, hb, by omega, ht, hσ⟩, hterm, hhold, hc, hme, hp,
     ?_, ?_⟩
   · simp only [Spike.Lib.X64ConsumerA.upd, ite_true]; exact congrArg some e12.symm
@@ -207,13 +209,14 @@ open CoreLang CoreTerm
 open Spike.Lib
 open Spike.Lib.X64WakeSrcDefs (mainTidLbl)
 
+variable (lbs) in
 /-- The facts `CloneInv` reads of main's source at the clone. -/
 def SpawnSrc (l : WeakMem.AllocLabel) (c : Ctl) : Prop :=
   c.term = Spike.Lib.X64WakeSrcDefs.spawnTerm ∧ c.hold = none ∧
     TermRun.evalAt c.env (.var "c") = some (.ptr .pub .int, [TermRun.cst (.loc ⟨l, 0⟩ 0)]) ∧
-    TermRun.evalAt c.env (.var "me") = some (.tid, [TermRun.cst (.loc ⟨mainTidLbl 2, 0⟩ 0)]) ∧
+    TermRun.evalAt c.env (.var "me") = some (.tid, [TermRun.cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)]) ∧
     TermRun.evalAt c.env (.var "p") = some (.prod (.ptr .pub .int) .tid,
-      [TermRun.cst (.loc ⟨l, 0⟩ 0), TermRun.cst (.loc ⟨mainTidLbl 2, 0⟩ 0)])
+      [TermRun.cst (.loc ⟨l, 0⟩ 0), TermRun.cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)])
 
 /-- **main's source from the box to the spawn**: at `boxTerm` with `o` bound
 to `l`'s owned locative and `me` to main's id, the `mfence`'s publication
@@ -222,13 +225,13 @@ to `l`'s owned locative and `me` to main's id, the `mfence`'s publication
 theorem src_spawn {p : Prog} {P : Prop} (hP : P) {c : Ctl} {l : WeakMem.AllocLabel}
     (ht : c.term = Spike.Lib.X64WakeBoxDefs.boxTerm) (hh : c.hold = none)
     (ho : TermRun.evalAt c.env (.var "o") = some (.ptr .own .int, [TermRun.cst (.loc ⟨l, 0⟩ 0)]))
-    (hme : TermRun.evalAt c.env (.var "me") = some (.tid, [TermRun.cst (.loc ⟨mainTidLbl 2, 0⟩ 0)])) :
-    ∃ c', FenceRun p P .sy c c' ∧ SpawnSrc l c' := by
+    (hme : TermRun.evalAt c.env (.var "me") = some (.tid, [TermRun.cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)])) :
+    ∃ c', FenceRun p P .sy c c' ∧ SpawnSrc lbs l c' := by
   have hpub := Spike.Lib.X64WakeBoxDefs.boxPubSy ht hh ho
   have hc : TermRun.evalAt (("c", .ptr .pub .int, [TermRun.cst (.loc ⟨l, 0⟩ 0)]) :: c.env) (.var "c") =
       some (.ptr .pub .int, [TermRun.cst (.loc ⟨l, 0⟩ 0)]) := by simp [TermRun.evalAt, TermRun.lookupE]
   have hm : TermRun.evalAt (("c", .ptr .pub .int, [TermRun.cst (.loc ⟨l, 0⟩ 0)]) :: c.env) (.var "me") =
-      some (.tid, [TermRun.cst (.loc ⟨mainTidLbl 2, 0⟩ 0)]) := by
+      some (.tid, [TermRun.cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)]) := by
     simpa [TermRun.evalAt, TermRun.lookupE] using hme
   refine ⟨_, .pub hP hpub (.single (Spike.Lib.Form.localStep_pair rfl hc hm)), rfl, rfl, ?_, ?_, ?_⟩
   all_goals simp [TermRun.evalAt, TermRun.lookupE, Spike.Lib.X64WakeBoxDefs.boxPubCtl] at hm ⊢
@@ -249,13 +252,14 @@ set_option hygiene false in
 /-- The layout of `ofPlaceWX`. -/
 local notation "Ly" => Spike.Lib.X64.Rt.RuntimeLayout.ofPlaceWX hp i
 
+variable (lbs) in
 /-- **main back from a refused `clone`** (the threads-abort segment's
 entry): `abi.ret s0 r` of a refusal `r` (`ThreadsAb.CloneRef`) from a clone
 state `s0` at `wake_wc_mid_hatW`'s post, the landing's region `R` (`wcNS`)
 and main's parent node in `⟨R.base, -64, 16⟩`, the source at `SpawnSrc l`,
 `%r12`'s cell `cA` at `b` and `%rbx`'s word `m` main's `tcb0` (as at
 `CloneP`). -/
-def RefB (l : WeakMem.AllocLabel) (b : Nat) : FragS isa := fun s c fs => fs = [] ∧ SpawnSrc l c ∧
+def RefB (l : WeakMem.AllocLabel) (b : Nat) : FragS isa := fun s c fs => fs = [] ∧ SpawnSrc lbs l c ∧
   ∃ s0 r, s = abi.ret s0 r ∧ (r = Kernel.neg Kernel.eagain ∨ r = Kernel.neg Kernel.enomem) ∧
   ∃ (R : Region) (F₂ : MachineData → Prop) (J : AS → Ctl → Prop) (σC : AS) (cA m : BitVec 64)
     (fr : BitVec 64 × BitVec 64) (t : UInt64),
@@ -292,18 +296,20 @@ set_option hygiene false in
 /-- The layout of `ofPlaceWX`. -/
 local notation "Ly" => Spike.Lib.X64.Rt.RuntimeLayout.ofPlaceWX hp i
 
+variable (lbs) in
 /-- `h1`'s fence `W1W ∧ X1W` (`inv1W`'s) at the label `l` of `n` bytes at `b`. -/
 abbrev W1X (l : WeakMem.AllocLabel) (b n : Nat) : FragS isa := fun s c fs =>
-  W1W asm hp i E Dt Ctx ls0 l b n s c fs ∧ WakeH1Inv.X1W (Ly) (X64WakeOSide.aW hp i E) (WakeH1Inv.endR hp i) l
-    (Spike.Lib.X64ConsumerA.upd (L0T (Ly).Λ) l b) (Spike.Lib.X64ConsumerA.updN (ls0T ls0) l n) s c fs
+  W1W lbs asm hp i E Dt Ctx ls0 l b n s c fs ∧ WakeH1Inv.X1W lbs (Ly) (X64WakeOSide.aW hp i E) (WakeH1Inv.endR hp i) l
+    (Spike.Lib.X64ConsumerA.upd (L0T lbs (Ly).Λ) l b) (Spike.Lib.X64ConsumerA.updN (ls0T lbs ls0) l n) s c fs
 
+variable (lbs) in
 /-- **main at the clone's `syscall`** (`wake_wc_mid_hatW`'s post, `RefB`'s
 machine facts at the clone state itself): the source at `SpawnSrc l`, one
 object, inside `W1W`, `%r12`'s cell `b`, `%rbx`'s word main's `tcb0`, and
 the child's stack in private memory (`StackM`, `scc_rt_thread_init`'s
 take), and the caller's `%rsp` at `wc_main`'s call `R.base + 8` (`Box`'s). -/
-def CloneP (l : WeakMem.AllocLabel) (b n : Nat) : FragS isa := fun s c fs => fs = [] ∧ SpawnSrc l c ∧
-  n = 1 ∧ W1W asm hp i E Dt Ctx ls0 l b n s c [] ∧
+def CloneP (l : WeakMem.AllocLabel) (b n : Nat) : FragS isa := fun s c fs => fs = [] ∧ SpawnSrc lbs l c ∧
+  n = 1 ∧ W1W lbs asm hp i E Dt Ctx ls0 l b n s c [] ∧
   ∃ (R : Region) (F₂ : MachineData → Prop) (J : AS → Ctl → Prop) (σC : AS) (cA m : BitVec 64)
     (fr : BitVec 64 × BitVec 64) (t : UInt64),
     R.OK ∧ R.lo ≤ -320 ∧ 16 ≤ R.hi ∧ R.base.toNat + 64 = (Ly).stacksA.toNat + 16384 ∧
@@ -334,31 +340,31 @@ inside `W1X` to the clone (`hmid`), the clone's refusal (`cloneSeg`, under
 theorem hB_box {ms0 : MemSide isa} {F0 : MachineData → Prop} (hprog : (Ly).prog = wakeCells)
     (hna : (cloneAt (Ly).exe).toBitVec.toNat ≠ (X64WakeOSide.aW hp i E).toBitVec.toNat)
     (hsub1 : (X64WakeOSide.r1W hp i).Sub (Ly).Λ.stackPool)
-    (hmid : ∀ l b n, L0T (Ly).Λ l = none → AllocLand (WakeOD.arW hp i).heap (WakeOD.arW hp i).cells b n →
-      SegWS (W1X asm hp i E Dt Ctx ls0 l b n) (WakeH1Inv.K1W hp i E) X64WakeT1.wakeSrc
-        (Spike.Lib.X64ConsumerA.upd (L0T (Ly).Λ) l b)
-        (WakeH1Inv.ms1W asm hp i E cT ls0 l b n) (fun s c fs => WakeWc.Box (Ly) ms0 F0 l b n s c ∧ fs = [])
-        (CloneP asm hp i E Dt Ctx ls0 l b n))
-    (hseg : ∀ l b n, L0T (Ly).Λ l = none → AllocLand (WakeOD.arW hp i).heap (WakeOD.arW hp i).cells b n →
-      SegWS (W1X asm hp i E Dt Ctx ls0 l b n) (WakeH1Inv.K1W hp i E) X64WakeT1.wakeSrc
-        (Spike.Lib.X64ConsumerA.upd (L0T (Ly).Λ) l b)
-        (WakeH1Inv.ms1W asm hp i E cT ls0 l b n) (RefB hp i l b) (fun _ _ _ => False)) :
-    ∀ l b n, L0T (Ly).Λ l = none → AllocLand (WakeOD.arW hp i).heap (WakeOD.arW hp i).cells b n →
-      ∀ s c, WakeWc.Box (Ly) ms0 F0 l b n s c → WakeH1Inv.inv1W asm hp i E cT Dt Ctx ls0 l b n s c [] := by
+    (hmid : ∀ l b n, L0T lbs (Ly).Λ l = none → AllocLand (WakeOD.arW hp i).heap (WakeOD.arW hp i).cells b n →
+      SegWS (W1X lbs asm hp i E Dt Ctx ls0 l b n) (WakeH1Inv.K1W hp i E) X64WakeT1.wakeSrc
+        (Spike.Lib.X64ConsumerA.upd (L0T lbs (Ly).Λ) l b)
+        (WakeH1Inv.ms1W lbs asm hp i E cT ls0 l b n) (fun s c fs => WakeWc.Box lbs (Ly) ms0 F0 l b n s c ∧ fs = [])
+        (CloneP lbs asm hp i E Dt Ctx ls0 l b n))
+    (hseg : ∀ l b n, L0T lbs (Ly).Λ l = none → AllocLand (WakeOD.arW hp i).heap (WakeOD.arW hp i).cells b n →
+      SegWS (W1X lbs asm hp i E Dt Ctx ls0 l b n) (WakeH1Inv.K1W hp i E) X64WakeT1.wakeSrc
+        (Spike.Lib.X64ConsumerA.upd (L0T lbs (Ly).Λ) l b)
+        (WakeH1Inv.ms1W lbs asm hp i E cT ls0 l b n) (RefB lbs hp i l b) (fun _ _ _ => False)) :
+    ∀ l b n, L0T lbs (Ly).Λ l = none → AllocLand (WakeOD.arW hp i).heap (WakeOD.arW hp i).cells b n →
+      ∀ s c, WakeWc.Box lbs (Ly) ms0 F0 l b n s c → WakeH1Inv.inv1W lbs asm hp i E cT Dt Ctx ls0 l b n s c [] := by
   intro l b n hl hb s c hB
   haveI := (Ly).valid
   have hcode := Spike.Lib.X64.WakePh.wake_svcCode (hprog ▸ (Ly).lays) (endPc := WakeH1Inv.endR hp i) rfl
-  have hA : ∀ s c fs, CloneP asm hp i E Dt Ctx ls0 l b n s c fs → s.exe = (Ly).exe ∧
+  have hA : ∀ s c fs, CloneP lbs asm hp i E Dt Ctx ls0 l b n s c fs → s.exe = (Ly).exe ∧
       s.endPc = WakeH1Inv.endR hp i ∧ s.st.2 = cloneAt (Ly).exe := by
     rintro s c fs ⟨-, -, -, -, _, _, _, _, _, _, _, _, -, -, -, -, -, -, -, hA, -⟩
     exact ⟨hA.1, hA.2.1, WakeWc.wcNS_cloneAt hA⟩
-  have hci : ∀ s c fs, CloneP asm hp i E Dt Ctx ls0 l b n s c fs →
-      CloneInv (Ly) (WakeH1Inv.endR hp i) (Spike.Lib.X64ConsumerA.upd (L0T (Ly).Λ) l b) s c [] := by
+  have hci : ∀ s c fs, CloneP lbs asm hp i E Dt Ctx ls0 l b n s c fs →
+      CloneInv lbs (Ly) (WakeH1Inv.endR hp i) (Spike.Lib.X64ConsumerA.upd (L0T lbs (Ly).Λ) l b) s c [] := by
     rintro s c fs ⟨-, ⟨ht, hh, hc, hme, hpp⟩, -, -, R, F₂, J, σC, cA, m, fr, t, -, -, -, hst, hG, htb, -, hA,
       hok, hat, hsp, hcA, hm, -, hσ⟩
     exact cloneInv_of_wcNS hl hG hA hok hat hsp hst htb hcA hm ht hh hc hme ⟨_, _, hpp⟩ hσ
   refine WakeH1Inv.inv1W_of_segWS asm hp i E cT Dt Ctx ls0 ((hmid l b n hl hb).seq
-    (SegWS.seq (Q := RefB hp i l b) (cloneSeg hp i E ?_ ?_ ?_ ?_) (hseg l b n hl hb))) s c [] ⟨hB, rfl⟩
+    (SegWS.seq (Q := RefB lbs hp i l b) (cloneSeg hp i E ?_ ?_ ?_ ?_) (hseg l b n hl hb))) s c [] ⟨hB, rfl⟩
   · intro s c fs h
     obtain ⟨-, -, hq⟩ := hA s c fs h
     have hSM : Spike.Lib.X64.Flow.Ret0.StackM (X64WakeOSide.r1W hp i) s.st.1 := by
@@ -384,18 +390,18 @@ theorem hB_box {ms0 : MemSide isa} {F0 : MachineData → Prop} (hprog : (Ly).pro
 theorem h1Stmt_box {ms0 : MemSide isa} {F0 : MachineData → Prop} (hprog : (Ly).prog = wakeCells)
     (hna : (cloneAt (Ly).exe).toBitVec.toNat ≠ (X64WakeOSide.aW hp i E).toBitVec.toNat)
     (hsub1 : (X64WakeOSide.r1W hp i).Sub (Ly).Λ.stackPool)
-    (hmid : ∀ l b n, L0T (Ly).Λ l = none → AllocLand (WakeOD.arW hp i).heap (WakeOD.arW hp i).cells b n →
-      SegWS (W1X asm hp i E Dt Ctx ls0 l b n) (WakeH1Inv.K1W hp i E) X64WakeT1.wakeSrc
-        (Spike.Lib.X64ConsumerA.upd (L0T (Ly).Λ) l b)
-        (WakeH1Inv.ms1W asm hp i E cT ls0 l b n) (fun s c fs => WakeWc.Box (Ly) ms0 F0 l b n s c ∧ fs = [])
-        (CloneP asm hp i E Dt Ctx ls0 l b n))
-    (hseg : ∀ l b n, L0T (Ly).Λ l = none → AllocLand (WakeOD.arW hp i).heap (WakeOD.arW hp i).cells b n →
-      SegWS (W1X asm hp i E Dt Ctx ls0 l b n) (WakeH1Inv.K1W hp i E) X64WakeT1.wakeSrc
-        (Spike.Lib.X64ConsumerA.upd (L0T (Ly).Λ) l b)
-        (WakeH1Inv.ms1W asm hp i E cT ls0 l b n) (RefB hp i l b) (fun _ _ _ => False)) :
-    WakeWc.H1Stmt (W1W asm hp i E Dt Ctx ls0) (WakeH1Inv.K1W hp i E) (WakeOD.arW hp i) (L0T (Ly).Λ)
-      (WakeH1Inv.ms1W asm hp i E cT ls0) (Ly) (WakeH1Inv.endR hp i) (WakeWc.Box (Ly) ms0 F0)
-      (WakeH1Inv.inv1W asm hp i E cT Dt Ctx ls0) :=
+    (hmid : ∀ l b n, L0T lbs (Ly).Λ l = none → AllocLand (WakeOD.arW hp i).heap (WakeOD.arW hp i).cells b n →
+      SegWS (W1X lbs asm hp i E Dt Ctx ls0 l b n) (WakeH1Inv.K1W hp i E) X64WakeT1.wakeSrc
+        (Spike.Lib.X64ConsumerA.upd (L0T lbs (Ly).Λ) l b)
+        (WakeH1Inv.ms1W lbs asm hp i E cT ls0 l b n) (fun s c fs => WakeWc.Box lbs (Ly) ms0 F0 l b n s c ∧ fs = [])
+        (CloneP lbs asm hp i E Dt Ctx ls0 l b n))
+    (hseg : ∀ l b n, L0T lbs (Ly).Λ l = none → AllocLand (WakeOD.arW hp i).heap (WakeOD.arW hp i).cells b n →
+      SegWS (W1X lbs asm hp i E Dt Ctx ls0 l b n) (WakeH1Inv.K1W hp i E) X64WakeT1.wakeSrc
+        (Spike.Lib.X64ConsumerA.upd (L0T lbs (Ly).Λ) l b)
+        (WakeH1Inv.ms1W lbs asm hp i E cT ls0 l b n) (RefB lbs hp i l b) (fun _ _ _ => False)) :
+    WakeWc.H1Stmt lbs (W1W lbs asm hp i E Dt Ctx ls0) (WakeH1Inv.K1W hp i E) (WakeOD.arW hp i) (L0T lbs (Ly).Λ)
+      (WakeH1Inv.ms1W lbs asm hp i E cT ls0) (Ly) (WakeH1Inv.endR hp i) (WakeWc.Box lbs (Ly) ms0 F0)
+      (WakeH1Inv.inv1W lbs asm hp i E cT Dt Ctx ls0) :=
   WakeH1Inv.h1Stmt_of asm hp i E cT Dt Ctx ls0 _
     (hB_box asm hp i E cT Dt Ctx ls0 hprog hna hsub1 hmid hseg)
 

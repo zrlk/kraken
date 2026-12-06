@@ -83,7 +83,7 @@ theorem hello_wc_entry_segW {t : UInt64} (hK : ms.K = some Scc.Sem.A64.abi)
     (hlim : ∀ σ c, J0 σ c → LimOk ms F exe endPc (tcbA σ.regs 8) (σ.regs.SP.toBitVec - (144 : Int64).toBitVec))
     (hloc : ∀ σ c, J0 σ c → ∃ c', LocalRun p c c' ∧ J1 σ c')
     (hq : ∀ σ c, J1 σ c → ∃ q : Call, q.OKB ms (_root_.Executable.labels exe).label ∧ q.c0 = c ∧
-      q.h = 256#64 ∧ q.k = 1#64 ∧ q.u ms = 2#64)
+      q.h = 263#64 ∧ q.k = 1#64 ∧ q.u ms = 2#64)
     (hmem : ∀ q : Call, q.OKB ms (_root_.Executable.labels exe).label → ∀ a : BitVec 64,
       (a = BitVec.ofNat 64 ms.ctr ∨ ∃ o, o + ms.units q.n q.τ ≤ ms.cells ∧ a.toNat = q.hdrAt ms o) →
       ∀ m, F m → Mem.loadInt m.dmem a 8 = none)
@@ -215,7 +215,7 @@ theorem hello_wc_entry_segJr {p : Prog} {lbl : WeakMem.AllocLabel → Option Nat
     (hlim : ∀ σ c, Jr σ c → LimOk ms F0 exe endPc (tcbA σ.regs 8) (σ.regs.SP.toBitVec - (144 : Int64).toBitVec))
     (hloc : ∀ σ c, Jr σ c → ∃ c', LocalRun p c c' ∧ Jr1 σ c')
     (hq : ∀ σ c, Jr1 σ c → ∃ q : Call, q.OKB ms (_root_.Executable.labels exe).label ∧ q.c0 = c ∧
-      q.h = 256#64 ∧ q.k = 1#64 ∧ q.u ms = 2#64)
+      q.h = 263#64 ∧ q.k = 1#64 ∧ q.u ms = 2#64)
     (hmem0 : ∀ q : Call, q.OKB ms (_root_.Executable.labels exe).label → ∀ a : BitVec 64,
       (a = BitVec.ofNat 64 ms.ctr ∨ ∃ o, o + ms.units q.n q.τ ≤ ms.cells ∧ a.toNat = q.hdrAt ms o) →
       ∀ m, F0 m → Mem.loadInt m.dmem a 8 = none)

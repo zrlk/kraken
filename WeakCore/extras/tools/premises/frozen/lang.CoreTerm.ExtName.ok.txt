@@ -1,9 +1,12 @@
+CoreLang.Idx : Type
 CoreLang.Mo : Type
 CoreLang.Mo.acq : CoreLang.Mo
 CoreLang.Mo.rel : CoreLang.Mo
 CoreLang.RegAcc : Type
 CoreLang.RegAcc.canRead : CoreLang.RegAcc → Bool
 CoreLang.RegAcc.canWrite : CoreLang.RegAcc → Bool
+CoreLang.Ty : Type
+CoreLang.Ty.devMemCellOK : CoreLang.Ty → Bool
 CoreLang.Wd : Type
 CoreLang.Wd.bits : CoreLang.Wd → Nat
 CoreLang.instDecidableEqMo : DecidableEq CoreLang.Mo
@@ -15,4 +18,19 @@ CoreTerm.ExtName.ok : CoreTerm.ExtName → Bool
   | CoreTerm.ExtName.mmioW w acc mo => acc.canWrite && mo != CoreLang.Mo.acq
   | CoreTerm.ExtName.regAt n w acc st tk k =>
     decide (k < n) && !tk.contains k && decide (w.bits / 8 ≤ st) && decide (st % (w.bits / 8) = 0)
+  | CoreTerm.ExtName.mmioRD d w acc mo => acc.canRead && mo != CoreLang.Mo.rel
+  | CoreTerm.ExtName.mmioWD d w acc mo => acc.canWrite && mo != CoreLang.Mo.acq
+  | CoreTerm.ExtName.regAtD d n w acc st tk k =>
+    decide (k < n) && !tk.contains k && decide (w.bits / 8 ≤ st) && decide (st % (w.bits / 8) = 0)
+  | CoreTerm.ExtName.devMap d τ k => τ.devMemCellOK
+  | CoreTerm.ExtName.winReg d n al wr mw w acc =>
+    decide (1 ≤ n) &&
+      (decide (w.bits / 8 ≤ n) &&
+        (decide (w.bits ≤ mw.bits) && (decide (w.bits / 8 ≤ 2 ^ al) && (wr || !acc.canWrite))))
+  | CoreTerm.ExtName.winReadAtD d a al wr mw w racc mo =>
+    racc.canRead && mo != CoreLang.Mo.rel && (decide (w.bits ≤ mw.bits) && decide (w.bits / 8 ≤ 2 ^ al))
+  | CoreTerm.ExtName.winReadS d a al wr mw w racc mo =>
+    racc.canRead && mo != CoreLang.Mo.rel && (decide (w.bits ≤ mw.bits) && decide (w.bits / 8 ≤ 2 ^ al))
+  | CoreTerm.ExtName.mmioRS d w acc mo => acc.canRead && mo != CoreLang.Mo.rel
+  | CoreTerm.ExtName.mmioWS d w acc mo => acc.canWrite && mo != CoreLang.Mo.acq
   | x => true

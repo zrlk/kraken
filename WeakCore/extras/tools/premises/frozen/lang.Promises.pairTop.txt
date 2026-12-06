@@ -1,0 +1,3 @@
+Promises.pairTop : List WeakMem.Ts → WeakMem.Ts → WeakMem.Ts
+  := fun pairs t => if pairs.contains t = true then t + 1 else t
+WeakMem.Ts : Type

@@ -579,7 +579,7 @@ theorem seg_add' {pc : Int64} {x a b : String} {e : Expr} {oa ob : Int64} {L : S
     have hv : ValRep lbl (TermRun.addW wa wb).val (s.st.1.regs.getRegOrZr (.low (.reg .X9) .W64)).toNat := by
       have hlt := s.st.1.regs.X9.toNat_lt
       have h9' : s.st.1.regs.X9.toNat = n + m := by simpa using h9
-      simp [TermRun.addW, hna, hnb, TermRun.cst, Promises.TVal.mk0, ValRep, h9']
+      simp [TermRun.addW, hna, hnb, TermRun.cst, Promises.TVal.mk0, ValRep, Scc.Sem.ValRepT, h9']
       omega
     refine ⟨pc_step pc (by decide), hcode.withSt _, hL, rfl, hS.bind_abs hA hD _ hod hfree
       (fun o ho => by arun_simp; simp [ho]) (by arun_simp; simpa [absOf] using hv)⟩

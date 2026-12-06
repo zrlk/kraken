@@ -1,0 +1,7 @@
+CoreLang.Cap : Type
+CoreLang.Cap.writes : CoreLang.Cap → Bool
+  := fun x =>
+  match x with
+  | CoreLang.Cap.rd => false
+  | CoreLang.Cap.frz => false
+  | x => true

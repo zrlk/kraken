@@ -20,6 +20,8 @@ On `hello1.w` and `hello.w`, the text of the raw program
   precede every block entry of the tables (`scc_kabi_end` at or before the first);
 * an indirect jump (`jmp *mem`) is classified only between `scc_kabi_start`
   and `scc_kabi_end`: in a function body the tables refuse it.
+* goes through the granule pass (`--host raw` implies it): the pass succeeds and its output
+  keeps the trampolines first (`kabiFirst`), and the listing with the pass succeeds;
 -/
 
 namespace Scc.Test.RawEmitX64
@@ -243,6 +245,21 @@ open Scc.Emit.X64 in
     ins.length == ri.length + 1 &&
       (Scc.Cert.MapsX64.itemsOf ri (Scc.Cert.MapsX64.unitSizes ri)).toOption.isSome &&
       (Scc.Cert.MapsX64.itemsOf ins (Scc.Cert.MapsX64.unitSizes ins)).toOption.isNone
+  | .error _ => false
+
+-- `--host raw` implies the granule pass (`scc --host raw` lists with `granule := true`): on the
+-- raw programs the pass succeeds, its output still has the trampolines first (`kabiFirst`, which
+-- the listing checks again after the pass) and has a granule word, and the listing succeeds; a
+-- post-pass text with a block label before `scc_kabi_end` is refused.
+#guard [X.hello1, X.hello].all fun r => match r with
+  | .ok (_, (rp, ri, rm)) => match Scc.Emit.X64.postEmit rp ri rm with
+    | .ok (pi, _) => (Scc.Emit.X64.kabiFirst pi).toOption.isSome &&
+        pi.any (fun it => match it with | .d (.label l) => l.startsWith ".Lgw" | _ => false) &&
+        (Scc.Emit.X64.kabiFirst (X.earlyBlock pi)).toOption.isNone
+    | .error _ => false
+  | .error _ => false
+#guard match X.hello1E with
+  | .ok e => (e.listing (granule := true)).toOption.isSome
   | .error _ => false
 
 end Scc.Test.RawEmitX64

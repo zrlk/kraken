@@ -3,7 +3,7 @@ import WeakCore.TermPlantF
 import WeakCore.TermOwnG0Defs
 
 /-!
-# TermBiiT: the thread-step half of `bufInitIni` (bufInit rework, item 1)
+# TermBiiT: the thread-step half of `bufInitIni`
 
 `TermPlantF.BufInitIniT` (restated with the stepper's `PfrG` at `pf := PubAt th` and the target
 link `BufInitOn th1 l`) holds vacuously: the newly shared cell is an own cell of the stepper whose
@@ -43,11 +43,12 @@ theorem bufInitIniT_pfr [TermTyped.WrIniC] {p : Prog} {k : Promises.Knobs} {arch
   have hpf0 : (CE η).pfr l = none := by rw [hCE]; exact hn0
   -- the newly shared cell is an own cell of `i` in the cut
   obtain ⟨cc, hcc, hoc⟩ : ∃ cc, (CE η).sto l = some cc ∧ cc.owner = some i := by
-    rcases hF.2.2.2.2.2.1 l with e2 | ⟨-, -, -, -, -, ⟨cc, hcc, hoc⟩, -⟩ | ⟨hfr, -⟩
+    rcases hF.2.2.2.2.2.1 l with e2 | ⟨-, -, -, -, -, ⟨cc, hcc, hoc⟩, -⟩ | ⟨hfr, -⟩ | ⟨hfr4, -⟩
     · rw [hf, hpf0] at e2; cases e2
     · refine ⟨cc, hcc, ?_⟩
       rw [hoc, hCE]; rfl
     · exact absurd hfr hnf
+    · exact absurd hfr4 hnf
   have hsto : Eg.sto l = some cc := by rw [hCE] at hcc; exact cutSto_sub hcc
   -- its frontier changed, so the step publishes it
   have hpub : TermOwnG0Defs.PubAt th l :=

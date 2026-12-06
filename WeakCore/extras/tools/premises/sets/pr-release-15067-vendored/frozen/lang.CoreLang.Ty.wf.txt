@@ -1,0 +1,46 @@
+CoreLang.Cap : Type
+CoreLang.CodeKind : Type
+CoreLang.ECounter : Type
+CoreLang.Idx : Type
+CoreLang.Idx.inScope : Nat → CoreLang.Idx → Bool
+CoreLang.Kind : Type
+CoreLang.Mode : Type
+CoreLang.Mode.inScope : Nat → CoreLang.Mode → Bool
+CoreLang.Opq : Type
+CoreLang.Opq.idx : CoreLang.Opq → Option CoreLang.Idx
+CoreLang.Opq.idx2 : CoreLang.Opq → Option CoreLang.Idx
+CoreLang.Pred : Type
+CoreLang.Pred.inScope : Nat → CoreLang.Pred → Bool
+CoreLang.Proto : Type
+CoreLang.Proto2 : Type
+CoreLang.Ty : Type
+CoreLang.Ty.unguarded : Nat → CoreLang.Ty → Bool
+CoreLang.Ty.wf : Nat → Nat → CoreLang.Ty → Bool
+  eq_def ∀ (nt ni : Nat) (x : CoreLang.Ty),
+  CoreLang.Ty.wf nt ni x =
+    match x with
+    | CoreLang.Ty.tvar k => decide (k < nt)
+    | CoreLang.Ty.intS i => CoreLang.Idx.inScope ni i
+    | a.prod b => CoreLang.Ty.wf nt ni a && CoreLang.Ty.wf nt ni b
+    | a.sum b => CoreLang.Ty.wf nt ni a && CoreLang.Ty.wf nt ni b
+    | a.code b k => CoreLang.Ty.wf nt ni a && CoreLang.Ty.wf nt ni b
+    | CoreLang.Ty.array i t => CoreLang.Idx.inScope ni i && CoreLang.Ty.wf nt ni t
+    | CoreLang.Ty.ptr μ t => CoreLang.Mode.inScope ni μ && CoreLang.Ty.wf nt ni t
+    | CoreLang.Ty.ptrOpt μ t => CoreLang.Mode.inScope ni μ && CoreLang.Ty.wf nt ni t
+    | CoreLang.Ty.loc μ t => CoreLang.Mode.inScope ni μ && CoreLang.Ty.wf nt ni t
+    | CoreLang.Ty.word r P => CoreLang.Idx.inScope ni r
+    | CoreLang.Ty.tok r st => CoreLang.Idx.inScope ni r && Option.all (fun x => CoreLang.Idx.inScope ni x.snd) st
+    | CoreLang.Ty.word2 r P => CoreLang.Idx.inScope ni r
+    | CoreLang.Ty.tok2 r P i j => CoreLang.Idx.inScope ni r && CoreLang.Idx.inScope ni i && CoreLang.Idx.inScope ni j
+    | CoreLang.Ty.epair r P => CoreLang.Idx.inScope ni r
+    | CoreLang.Ty.tokE r P e => CoreLang.Idx.inScope ni r && CoreLang.Idx.inScope ni e
+    | CoreLang.Ty.share r => CoreLang.Idx.inScope ni r
+    | CoreLang.Ty.cap s r => CoreLang.Idx.inScope ni r
+    | CoreLang.Ty.opq o =>
+      Option.all (fun x => CoreLang.Idx.inScope ni x) o.idx && Option.all (fun x => CoreLang.Idx.inScope ni x) o.idx2
+    | t.mu => !CoreLang.Ty.unguarded 0 t && CoreLang.Ty.wf (nt + 1) ni t
+    | CoreLang.Ty.tex κ t => !CoreLang.Ty.unguarded 0 t && CoreLang.Ty.wf (nt + 1) ni t
+    | t.iall => CoreLang.Ty.wf nt (ni + 1) t
+    | t.iex => CoreLang.Ty.wf nt (ni + 1) t
+    | t.refine ψ => CoreLang.Pred.inScope ni ψ && CoreLang.Ty.wf nt ni t
+    | x => true

@@ -62,6 +62,73 @@ theorem runTree_preserves (P : Ctx → Ctx → Prop) (hrefl : ∀ c, P c c)
                                          log := c.log ++ [.xclFail l] })
     (hpost : ∀ c k noRet l, P c (rmwPost A k noRet l c))
     {σ : Type} (tree : EvTree σ) :
+    ∀ (c : Ctx) (s : σ) (c' : Ctx), .ok (s, c') ∈ runTree A tid iv c tree →
+      (hnd : tree.NoDev := by nodev_auto) → P c c' := by
+  have hopt : ∀ c (b : Bool) k, P c (if b then fenceStep c k else c) := by
+    intro c b k; cases b
+    · exact hrefl c
+    · exact hfence c k
+  induction tree with
+  | done s =>
+    intro c s' c' h _
+    simp only [runTree, List.mem_singleton, Except.ok.injEq, Prod.mk.injEq] at h
+    obtain ⟨-, rfl⟩ := h
+    exact hrefl _
+  | fault m => intro c s c' h _; simp [runTree] at h
+  | choose n k ih =>
+    intro c s c' h hnd
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨i, -, h⟩ := h
+    exact ih i c s c' h (hnd i)
+  | load k xcl l ret ih =>
+    intro c s c' h hnd
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨x, hx, h⟩ := h
+    exact htrans _ _ _ (hread _ _ _ _ _ x hx) (ih x.2.1 x.2.2 s c' h (hnd _))
+  | store k xcl l v ret ih =>
+    intro c s c' h hnd
+    simp only [runTree, List.mem_append] at h
+    rcases h with h | h
+    · rw [List.mem_ite_nil_left, List.mem_flatMap] at h
+      obtain ⟨-, c0, hc0, h⟩ := h
+      exact htrans _ _ _ (hwrite _ _ _ _ _ _ _ _ _ _ hc0) (ih true c0 s c' h (hnd true))
+    · rw [List.mem_ite_nil_right] at h
+      exact htrans _ _ _ (hxcl c l) (ih false _ s c' h.2 (hnd false))
+  | fence k ret ih =>
+    intro c s c' h hnd
+    simp only [runTree] at h
+    exact htrans _ _ _ (hfence c k) (ih () _ s c' h (hnd ()))
+  | rmw k noRet l op ret ih =>
+    intro c s c' h hnd
+    simp only [runTree] at h
+    have h1 := hopt c A.rmwFence .sy
+    generalize (if A.rmwFence then fenceStep c .sy else c) = c1 at h h1
+    rw [List.mem_flatMap] at h
+    obtain ⟨⟨tr, old, c2⟩, h2, h⟩ := h
+    have h12 := htrans _ _ _ h1 (hread _ _ _ _ _ _ h2)
+    simp only at h
+    split at h
+    · exact htrans _ _ _ (htrans _ _ _ h12 (hopt c2 A.rmwFence .sy)) (ih old _ s c' h (hnd old))
+    · rw [List.mem_flatMap] at h
+      obtain ⟨c3, hc3, h⟩ := h
+      change .ok (s, c') ∈ runTree A tid iv
+        (if A.rmwFence then fenceStep (rmwPost A k noRet l c3) .sy else rmwPost A k noRet l c3) (ret old) at h
+      refine htrans _ _ _ (htrans _ _ _ (htrans _ _ _ h12 (hwrite _ _ _ _ _ _ _ _ _ _ hc3)) ?_) (ih old _ s c' h (hnd old))
+      exact htrans _ _ _ (hpost c3 k noRet l) (hopt _ A.rmwFence .sy)
+  | devRead => intro _ _ _ _ hnd; exact hnd.elim
+  | devWrite => intro _ _ _ _ hnd; exact hnd.elim
+
+/-- `runTree_preserves` for every tree, device reads included (`hdev`). -/
+theorem runTree_preservesD (P : Ctx → Ctx → Prop) (hrefl : ∀ c, P c c)
+    (htrans : ∀ a b c, P a b → P b c → P a c)
+    (hread : ∀ c k xcl l noRet (x : Time × Val × Ctx), x ∈ readSuccs A iv c k xcl l noRet → P c x.2.2)
+    (hwrite : ∀ c (iv' : InstrViews) k xcl l v tr extra xr c', c' ∈ writeSuccs A tid iv' c k xcl l v tr extra xr → P c c')
+    (hfence : ∀ c k, P c (fenceStep c k))
+    (hxcl : ∀ (c : Ctx) l, P c { c with views := { c.views with xclb := none }, succView := 0,
+                                         log := c.log ++ [.xclFail l] })
+    (hpost : ∀ c k noRet l, P c (rmwPost A k noRet l c))
+    (hdev : ∀ c op pr dl vals (v : Val) c', (v, c') ∈ devSuccs A tid iv c op pr dl vals → P c c')
+    {σ : Type} (tree : EvTree σ) :
     ∀ (c : Ctx) (s : σ) (c' : Ctx), .ok (s, c') ∈ runTree A tid iv c tree → P c c' := by
   have hopt : ∀ c (b : Bool) k, P c (if b then fenceStep c k else c) := by
     intro c b k; cases b
@@ -114,6 +181,16 @@ theorem runTree_preserves (P : Ctx → Ctx → Prop) (hrefl : ∀ c, P c c)
         (if A.rmwFence then fenceStep (rmwPost A k noRet l c3) .sy else rmwPost A k noRet l c3) (ret old) at h
       refine htrans _ _ _ (htrans _ _ _ (htrans _ _ _ h12 (hwrite _ _ _ _ _ _ _ _ _ _ hc3)) ?_) (ih old _ s c' h)
       exact htrans _ _ _ (hpost c3 k noRet l) (hopt _ A.rmwFence .sy)
+  | devRead k pr dl vals ret ih =>
+    intro c s c' h
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨⟨v, c0⟩, h0, h⟩ := h
+    exact htrans _ _ _ (hdev _ _ _ _ _ _ _ h0) (ih v c0 s c' h)
+  | devWrite k pr dl wv ret ih =>
+    intro c s c' h
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨⟨v, c0⟩, h0, h⟩ := h
+    exact htrans _ _ _ (hdev _ _ _ _ _ _ _ h0) (ih () c0 s c' h)
 
 end Generic
 
@@ -338,18 +415,27 @@ theorem writeSuccs_tr_lt_coh {c : Ctx} {iv' : InstrViews} {k : StoreKind} {xcl :
     simp only [Views.getCoh_setCoh, ↓reduceIte]
     omega_t
 
+/-- A device access only raises views. -/
+theorem devSuccs_vmono {c : Ctx} {op : DevOp} {pr : BitVec 64} {dl : Loc} {vals : List Val} {v : Val}
+    {c' : Ctx} (h : (v, c') ∈ devSuccs A tid iv c op pr dl vals) : c.VMono c' := by
+  cases op <;> rcases ((mem_devSuccs_iff A tid iv).mp h).2 with ⟨_, _, _, _, rfl⟩ | ⟨_, rfl⟩ <;>
+    refine ⟨?_, ?_, ?_, ?_⟩ <;> simp only [DevOp.prof, afterDev, Views.setCoh, Views.setPcoh, devNowCtx] <;>
+    (try split) <;> omega_t
+
 theorem runTree_vmono {σ : Type} (tree : EvTree σ) :
     ∀ (c : Ctx) (s : σ) (c' : Ctx), .ok (s, c') ∈ runTree A tid iv c tree → c.VMono c' :=
-  runTree_preserves A tid iv Ctx.VMono Ctx.VMono.refl (fun _ _ _ h₁ h₂ => h₁.trans h₂)
+  runTree_preservesD A tid iv Ctx.VMono Ctx.VMono.refl (fun _ _ _ h₁ h₂ => h₁.trans h₂)
     (fun _ _ _ _ _ _ hx => readSuccs_vmono A iv hx) (fun _ _ _ _ _ _ _ _ _ _ h => writeSuccs_vmono A tid h)
     fenceStep_vmono (fun _ _ => ⟨Nat.le_refl _, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _⟩)
-    (fun c k noRet l => rmwPost_vmono A c k noRet l) tree
+    (fun c k noRet l => rmwPost_vmono A c k noRet l) (fun _ _ _ _ _ _ _ h => devSuccs_vmono A tid iv h) tree
 
 theorem runTree_cord {σ : Type} (tree : EvTree σ) :
-    ∀ (c : Ctx) (s : σ) (c' : Ctx), .ok (s, c') ∈ runTree A tid iv c tree → c.COrd c' :=
+    ∀ (c : Ctx) (s : σ) (c' : Ctx), .ok (s, c') ∈ runTree A tid iv c tree →
+      (hnd : tree.NoDev := by nodev_auto) → c.COrd c' := fun c s c' h hnd =>
   runTree_preserves A tid iv Ctx.COrd Ctx.COrd.refl (fun _ _ _ h₁ h₂ => h₁.trans h₂)
     (fun _ _ _ _ _ _ hx => readSuccs_cord A iv hx) (fun _ _ _ _ _ _ _ _ _ _ h => writeSuccs_cord A tid h)
     fenceStep_cord (fun _ _ => .of_eq (Nat.le_refl _) rfl) (fun c k noRet l => rmwPost_cord A c k noRet l) tree
+    c s c' h hnd
 
 end Steps
 
@@ -430,7 +516,7 @@ theorem finishInstr_vmono {t : Thread I} {d : InstrDeps I.RegId} {iv : InstrView
 
 /-- **One instruction**: the views bounding writes only grow, and a promise
 the instruction fulfils lies above the thread's old `vCAP`. -/
-theorem stepOne_vmono (A : Arch) {t : Thread I} {tid : Nat} {mem : Memory}
+theorem stepOne_vmono (A : Arch) [hI : I.NoDev] {t : Thread I} {tid : Nat} {mem : Memory}
     {outs : List (Except String (Outcome I))} (hstep : stepOne A t tid mem = some outs)
     {o : Outcome I} (ho : .ok o ∈ outs) :
     t.views.vwNew ≤ o.thread.views.vwNew ∧ t.views.vCAP ≤ o.thread.views.vCAP ∧
@@ -452,14 +538,14 @@ theorem stepOne_vmono (A : Arch) {t : Thread I} {tid : Nat} {mem : Memory}
       simp only [List.mem_map, Except.ok.injEq] at ho
       obtain ⟨th, hth, rfl⟩ := ho
       have hm := runTree_vmono A tid _ tree _ st c' hr
-      have hc := runTree_cord A tid _ tree _ st c' hr
+      have hc := runTree_cord A tid _ tree _ st c' hr (hI.noDev _ _ hex)
       obtain ⟨e1, e2, e3, e4⟩ := finishInstr_vmono hth
       have hp := (finishInstr_relKey hth).1
       simp only [e1, e2, e3, hp]
       exact ⟨hm.vwNew, Nat.le_trans hm.vCAP e4, hm.vrOld, hm.vrOldNR, hc.prom⟩
 
 /-- One instruction never lowers the write floor. -/
-theorem stepOne_wfloor (A : Arch) {t : Thread I} {tid : Nat} {mem : Memory}
+theorem stepOne_wfloor (A : Arch) [I.NoDev] {t : Thread I} {tid : Nat} {mem : Memory}
     {outs : List (Except String (Outcome I))} (hstep : stepOne A t tid mem = some outs)
     {o : Outcome I} (ho : .ok o ∈ outs) : t.views.wfloor ≤ o.thread.views.wfloor := by
   obtain ⟨h1, h2, -⟩ := stepOne_vmono A hstep ho
@@ -483,7 +569,7 @@ theorem AcqStep.le_finish {A : Arch} {tid : Nat} {iv : InstrViews} {c₁ c₂ : 
 
 /-- In a `LiveK` configuration every outstanding promise lies above its
 thread's `vCAP` (the `ReachableK` twin of `Config.Live.vCAP_lt`, fuel-free). -/
-theorem Config.LiveK.vCAP_lt {A : Arch} {c : Config I} (hl : c.LiveK A)
+theorem Config.LiveK.vCAP_lt {A : Arch} [I.NoDev] {c : Config I} (hl : c.LiveK A)
     {i : Nat} {t : Thread I} (ht : c.threads[i]? = some t) {ts : Time} (hts : ts ∈ t.prom) :
     t.views.vCAP < ts := by
   obtain ⟨cf, hr, hf⟩ := hl
@@ -529,14 +615,14 @@ theorem Config.LiveK.vCAP_lt {A : Arch} {c : Config I} (hl : c.LiveK A)
 thread's `vCAP`** (the twin of `Config.Live.vwNew_lt`): on a path to a final
 configuration it is fulfilled by its thread, above the thread's `vCAP` then,
 which only grows. -/
-theorem Config.Live.vCAP_lt {A : Arch} [I.LawfulState] {fuel : Nat} {c : Config I} (hl : c.Live A fuel)
+theorem Config.Live.vCAP_lt {A : Arch} [I.LawfulState] [I.NoDev] {fuel : Nat} {c : Config I} (hl : c.Live A fuel)
     {i : Nat} {t : Thread I} (ht : c.threads[i]? = some t) {ts : Time} (hts : ts ∈ t.prom) :
     t.views.vCAP < ts :=
   (Config.LiveK.of_live hl).vCAP_lt ht hts
 
 /-- In a `LiveK` configuration every outstanding promise lies above its
 thread's write floor (the `ReachableK` twin of `Config.Live.wfloor_lt`, fuel-free). -/
-theorem Config.LiveK.wfloor_lt {A : Arch} {c : Config I} (hl : c.LiveK A)
+theorem Config.LiveK.wfloor_lt {A : Arch} [I.NoDev] {c : Config I} (hl : c.LiveK A)
     {i : Nat} {t : Thread I} (ht : c.threads[i]? = some t) {ts : Time} (hts : ts ∈ t.prom) :
     t.views.wfloor < ts := by
   have h1 := hl.vwNew_lt ht hts
@@ -547,7 +633,7 @@ theorem Config.LiveK.wfloor_lt {A : Arch} {c : Config I} (hl : c.LiveK A)
 thread's write floor.** With O6b (`AcqStep.le_finish`): a thread that has
 acquired from a message `q` by an acquire-type event has no live outstanding
 promise at or below `q`. This is step 3 of the argument for condition (3). -/
-theorem Config.Live.wfloor_lt {A : Arch} [I.LawfulState] {fuel : Nat} {c : Config I} (hl : c.Live A fuel)
+theorem Config.Live.wfloor_lt {A : Arch} [I.LawfulState] [I.NoDev] {fuel : Nat} {c : Config I} (hl : c.Live A fuel)
     {i : Nat} {t : Thread I} (ht : c.threads[i]? = some t) {ts : Time} (hts : ts ∈ t.prom) :
     t.views.wfloor < ts :=
   (Config.LiveK.of_live hl).wfloor_lt ht hts

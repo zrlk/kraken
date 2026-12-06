@@ -1,0 +1,256 @@
+-- IEEE 802.11 management frames for a station joining one AP (open system authentication, then
+-- association with the RSN element; the 4-way handshake follows in data frames, Data.u).
+--
+-- Header (24 bytes; numbers little-endian): frame control (2: byte 0 = subtype * 16 for type 0;
+-- byte 1 flags, bit 6 protected), duration (2), address 1 = receiver (4..10), address 2 =
+-- transmitter (10..16), address 3 = BSSID (16..22), sequence control (22..24: sequence number *
+-- 16).  The station's addresses come from Supp.u's session buffer: sp[0..6) the AP's address
+-- (AA, also the BSSID), sp[6..12) the station's (SPA), sp[88..) the station's RSN element
+-- (Rsn.u rsnBuild).  The SSID is a whole published buffer ss of length il (0..32).
+--
+-- Builders write tx[0..n) and return n, or 0 when n > tl (nothing written then) or when a write
+-- is refused (Bytes.u checked writes: sp shorter than 12, or than 88 + its RSN element for the
+-- association request); after a refused write tx may hold a prefix of the frame, so 0 means "send nothing":
+--   mProbeReq{i, s, t}(ss, il, sp, sl, tx, tl, seq)   to broadcast: SSID (il = 0: any), rates
+--   mAuthReq{s, t}(sp, sl, tx, tl, seq)               open system, transaction 1 (30 bytes)
+--   mAssocReq{i, s, t}(ss, il, sp, sl, tx, tl, seq)   capabilities ESS + privacy, listen
+--       interval 10, SSID, rates, the station's RSN element
+--   mDeauth{s, t}(sp, sl, tx, tl, seq, reason)        26 bytes
+-- Rates: 6, 9, 12, 18, 24, 36, 48, 54 Mb/s with 6, 12 and 24 basic (the OFDM set; the board's AP is
+-- on 5 GHz).  No HT/VHT/HE capability elements are sent: I: an AP that does not require them
+-- associates such a station as a legacy (11a) one; they are a later addition.
+--
+-- Parsers take rx[0..n) (n <= rl); codes: 0 ok, 1 not a management frame of the expected subtype
+-- (or n < 24, n > rl, or the protected bit set), 2 shorter than the fixed fields, 3 not from the
+-- AP to this station (addresses against sp), 4 auth: not open system transaction 2, 5 elements
+-- malformed, 6 SSID differs, 7 no RSN element.
+--   mKind{r}(rx, rl, n) -> (code, subtype)
+--   mBeacon{r, i}(rx, rl, n, ss, il) -> (code, rsn, chan)  beacon (8) or probe response (5) with
+--       SSID ss: rsn = offset of its RSN element in rx, chan = DS parameter set channel (0 when
+--       absent).  Any BSSID (copy it with mBssid once chosen).
+--   mBssid{r, s}(rx, rl, sp, sl) -> 0      sp[0..6) := address 3 of rx; 1 (nothing written) when
+--       rx is shorter than 22 bytes or sp than 6.
+--   mAuthResp{r, s}(rx, rl, n, sp, sl) -> (code, status)
+--   mAssocResp{r, s}(rx, rl, n, sp, sl) -> (code, status, aid)  association or reassociation
+--       response; aid without its two top bits.
+--   mDeauthRx{r, s}(rx, rl, n, sp, sl) -> (code, reason)  deauthentication or disassociation.
+-- With MFP, deauthentication and disassociation frames are robust (protected): the parser refuses
+-- frames whose protected bit is still set; what the firmware hands up after decryption is a later
+-- question (device side).
+
+import Bytes
+import Fb
+import Ie
+
+-- The header: subtype st, to the AP (bc = 0) or broadcast (bc = 1), from the station.  Returns
+-- the sum of its writes' statuses (0: all written).
+def mHdr{s, t}(a : {Loc pub Array[s] U8 | ini >= s} * Int[s] * {Loc pub Array[t] U8 | ini >= t} * Int[t] * Int * Int * Int) : Int =
+  let (sp, sl, tx, tl, st, bc, seq) = a
+  let e0 = fillBc{t}(tx, tl, 0, 24, (cvt U8 0))
+  let e1 = e0 + (fPutc{t}(tx, tl, 0, (fTimes4((fTimes4(st))))))
+  let e2 = e1 + (copyBc{s, t}(sp, sl, 6, tx, tl, 10, 6))
+  let e3 = e2 + (fPutLe16c{t}(tx, tl, 22, (fTimes4((fTimes4(seq))))))
+  if bc = 1 then
+    let e4 = e3 + (fBcastc{t}(tx, tl, 4))
+    ret (e4 + (fBcastc{t}(tx, tl, 16)))
+  else
+    let e5 = e3 + (copyBc{s, t}(sp, sl, 0, tx, tl, 4, 6))
+    ret (e5 + (copyBc{s, t}(sp, sl, 0, tx, tl, 16, 6)))
+
+-- SSID element (ss) at tx[p..p+2+il), then the rates element; returns (the end, the sum of the
+-- writes' statuses).
+def mSsidRates{i, t}(a : {Loc pub Array[i] U8 | ini >= i} * Int[i] * {Loc pub Array[t] U8 | ini >= t} * Int[t] * Int) : Int * Int =
+  let (ss, il, tx, tl, p) = a
+  let e0 = fPutc{t}(tx, tl, p, 0)
+  let e1 = e0 + (fPutc{t}(tx, tl, (p + 1), il))
+  let e2 = e1 + (copyBc{i, t}(ss, il, 0, tx, tl, (p + 2), il))
+  let q = (p + 2) + il
+  let e3 = e2 + (put4c{t}(tx, tl, q, (cvt U32 17337362)))
+  let e4 = e3 + (put4c{t}(tx, tl, (q + 4), (cvt U32 2552541256)))
+  let e5 = e4 + (fPutc{t}(tx, tl, (q + 8), 96))
+  let e6 = e5 + (fPutc{t}(tx, tl, (q + 9), 108))
+  ret ((q + 10), e6)
+
+-- n when e = 0 (every write done), else 0.
+def mDone(a : Int * Int) : Int =
+  let (n, e) = a
+  if e = 0 then
+    ret n
+  else
+    ret 0
+
+def mProbeReq{i, s, t}(a : {Loc pub Array[i] U8 | ini >= i} * Int[i] * {Loc pub Array[s] U8 | ini >= s} * Int[s] * {Loc pub Array[t] U8 | ini >= t} * Int[t] * Int) : Int =
+  let (ss, il, sp, sl, tx, tl, seq) = a
+  if (fLe((36 + il), tl)) = 1 then
+    let e0 = mHdr{s, t}(sp, sl, tx, tl, 4, 1, seq)
+    let (q, e1) = mSsidRates{i, t}(ss, il, tx, tl, 24)
+    tail mDone(q, (e0 + e1))
+  else
+    ret 0
+
+def mAuthReq{s, t}(a : {Loc pub Array[s] U8 | ini >= s} * Int[s] * {Loc pub Array[t] U8 | ini >= t} * Int[t] * Int) : Int =
+  let (sp, sl, tx, tl, seq) = a
+  if (fLe(30, tl)) = 1 then
+    let e0 = mHdr{s, t}(sp, sl, tx, tl, 11, 0, seq)
+    let e1 = e0 + (fillBc{t}(tx, tl, 24, 30, (cvt U8 0)))
+    let e2 = e1 + (fPutc{t}(tx, tl, 26, 1))
+    tail mDone(30, e2)
+  else
+    ret 0
+
+def mAssocReq{i, s, t}(a : {Loc pub Array[i] U8 | ini >= i} * Int[i] * {Loc pub Array[s] U8 | ini >= s} * Int[s] * {Loc pub Array[t] U8 | ini >= t} * Int[t] * Int) : Int =
+  let (ss, il, sp, sl, tx, tl, seq) = a
+  let rl = 2 + fByte{s}(sp, sl, 89)
+  let n = (40 + il) + rl
+  if (fLe(n, tl)) = 1 then
+    let e0 = mHdr{s, t}(sp, sl, tx, tl, 0, 0, seq)
+    let e1 = e0 + (fPutLe16c{t}(tx, tl, 24, 17))
+    let e2 = e1 + (fPutLe16c{t}(tx, tl, 26, 10))
+    let (q, e3) = mSsidRates{i, t}(ss, il, tx, tl, 28)
+    let e4 = (e2 + e3) + (copyBc{s, t}(sp, sl, 88, tx, tl, q, rl))
+    tail mDone(n, e4)
+  else
+    ret 0
+
+def mDeauth{s, t}(a : {Loc pub Array[s] U8 | ini >= s} * Int[s] * {Loc pub Array[t] U8 | ini >= t} * Int[t] * Int * Int) : Int =
+  let (sp, sl, tx, tl, seq, reason) = a
+  if (fLe(26, tl)) = 1 then
+    let e0 = mHdr{s, t}(sp, sl, tx, tl, 12, 0, seq)
+    let e1 = e0 + (fPutLe16c{t}(tx, tl, 24, reason))
+    tail mDone(26, e1)
+  else
+    ret 0
+
+def mKind{r}(a : {Loc pub Array[r] U8 | ini >= r} * Int[r] * Int) : Int * Int =
+  let (rx, rl, n) = a
+  if (fLe(24, n)) = 1 then
+    if (fLe(n, rl)) = 1 then
+      let f0 = cvt U64 (getB{r}(rx, rl, 0))
+      let f1 = cvt U64 (getB{r}(rx, rl, 1))
+      if (toInt (fop and f0 (cvt U64 15))) = 0 then
+        if (toInt (fop and f1 (cvt U64 64))) = 0 then
+          ret (0, (toInt (fop shr f0 (cvt U64 4))))
+        else
+          ret (1, 0)
+      else
+        ret (1, 0)
+    else
+      ret (1, 0)
+  else
+    ret (1, 0)
+
+-- 1 when rx is from the AP (address 2 and 3 = AA) to the station (address 1 = SPA).
+def mFromAp{r, s}(a : {Loc pub Array[r] U8 | ini >= r} * Int[r] * {Loc pub Array[s] U8 | ini >= s} * Int[s]) : Int =
+  let (rx, rl, sp, sl) = a
+  let d = (diffB{r, s}(rx, rl, 4, sp, sl, 6, 6)) + ((diffB{r, s}(rx, rl, 10, sp, sl, 0, 6)) + (diffB{r, s}(rx, rl, 16, sp, sl, 0, 6)))
+  if d = 0 then
+    ret 1
+  else
+    ret 0
+
+-- Code 0 when rx[0..n) is a management frame of subtype x or y, at least m bytes, from the AP.
+def mCheck{r, s}(a : {Loc pub Array[r] U8 | ini >= r} * Int[r] * Int * {Loc pub Array[s] U8 | ini >= s} * Int[s] * Int * Int * Int) : Int =
+  let (rx, rl, n, sp, sl, x, y, m) = a
+  let (c, st) = mKind{r}(rx, rl, n)
+  if c = 0 then
+    if ((tEqI(st, x)) + (tEqI(st, y))) = 0 then
+      ret 1
+    else if (fLe(m, n)) = 1 then
+      if (mFromAp{r, s}(rx, rl, sp, sl)) = 1 then
+        ret 0
+      else
+        ret 3
+    else
+      ret 2
+  else
+    ret 1
+
+-- 1 when x = y, else 0.
+def tEqI(a : Int * Int) : Int =
+  let (x, y) = a
+  if x = y then
+    ret 1
+  else
+    ret 0
+
+def mBssid{r, s}(a : {Loc pub Array[r] U8 | ini >= r} * Int[r] * {Loc pub Array[s] U8 | ini >= s} * Int[s]) : Int =
+  let (rx, rl, sp, sl) = a
+  tail copyBc{r, s}(rx, rl, 16, sp, sl, 0, 6)
+
+-- The channel in the DS parameter set element of rx[36..n), or 0.
+def mChan{r}(a : {Loc pub Array[r] U8 | ini >= r} * Int[r] * Int) : Int =
+  let (rx, rl, n) = a
+  let (c, q) = ieFind{r}(rx, rl, 36, n, 3)
+  if c = 0 then
+    if (fByte{r}(rx, rl, (q + 1))) = 1 then
+      tail fByte{r}(rx, rl, (q + 2))
+    else
+      ret 0
+  else
+    ret 0
+
+-- After the SSID matched: the RSN element and the channel.
+def mBeaconRsn{r}(a : {Loc pub Array[r] U8 | ini >= r} * Int[r] * Int) : Int * Int * Int =
+  let (rx, rl, n) = a
+  let (c, q) = ieFind{r}(rx, rl, 36, n, 48)
+  if c = 0 then
+    ret (0, q, (mChan{r}(rx, rl, n)))
+  else
+    ret (7, 0, 0)
+
+def mBeacon{r, i}(a : {Loc pub Array[r] U8 | ini >= r} * Int[r] * Int * {Loc pub Array[i] U8 | ini >= i} * Int[i]) : Int * Int * Int =
+  let (rx, rl, n, ss, il) = a
+  let (c, st) = mKind{r}(rx, rl, n)
+  if c = 0 then
+    if ((tEqI(st, 8)) + (tEqI(st, 5))) = 0 then
+      ret (1, 0, 0)
+    else if (fLe(36, n)) = 1 then
+      if (ieOk{r}(rx, rl, 36, n)) = 0 then
+        let (c2, q) = ieFind{r}(rx, rl, 36, n, 0)
+        if c2 = 0 then
+          if (fByte{r}(rx, rl, (q + 1))) = il then
+            if (diffB{r, i}(rx, rl, (q + 2), ss, il, 0, il)) = 0 then
+              tail mBeaconRsn{r}(rx, rl, n)
+            else
+              ret (6, 0, 0)
+          else
+            ret (6, 0, 0)
+        else
+          ret (6, 0, 0)
+      else
+        ret (5, 0, 0)
+    else
+      ret (2, 0, 0)
+  else
+    ret (1, 0, 0)
+
+def mAuthResp{r, s}(a : {Loc pub Array[r] U8 | ini >= r} * Int[r] * Int * {Loc pub Array[s] U8 | ini >= s} * Int[s]) : Int * Int =
+  let (rx, rl, n, sp, sl) = a
+  let c = mCheck{r, s}(rx, rl, n, sp, sl, 11, 11, 30)
+  if c = 0 then
+    if ((fLe16{r}(rx, rl, 24)) + (fSub((fLe16{r}(rx, rl, 26)), 2))) = 0 then
+      if (fLe16{r}(rx, rl, 26)) = 2 then
+        ret (0, (fLe16{r}(rx, rl, 28)))
+      else
+        ret (4, 0)
+    else
+      ret (4, 0)
+  else
+    ret (c, 0)
+
+def mAssocResp{r, s}(a : {Loc pub Array[r] U8 | ini >= r} * Int[r] * Int * {Loc pub Array[s] U8 | ini >= s} * Int[s]) : Int * Int * Int =
+  let (rx, rl, n, sp, sl) = a
+  let c = mCheck{r, s}(rx, rl, n, sp, sl, 1, 3, 30)
+  if c = 0 then
+    let aid = toInt (fop and (cvt U64 (fLe16{r}(rx, rl, 28))) (cvt U64 16383))
+    ret (0, (fLe16{r}(rx, rl, 26)), aid)
+  else
+    ret (c, 0, 0)
+
+def mDeauthRx{r, s}(a : {Loc pub Array[r] U8 | ini >= r} * Int[r] * Int * {Loc pub Array[s] U8 | ini >= s} * Int[s]) : Int * Int =
+  let (rx, rl, n, sp, sl) = a
+  let c = mCheck{r, s}(rx, rl, n, sp, sl, 12, 10, 26)
+  if c = 0 then
+    ret (0, (fLe16{r}(rx, rl, 24)))
+  else
+    ret (c, 0)

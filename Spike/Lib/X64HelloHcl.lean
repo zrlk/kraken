@@ -27,6 +27,8 @@ import Spike.Lib.X64HelloRefAbT
 import Spike.Lib.X64HelloChildAt
 import Spike.Lib.X64HelloWcInv3F
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloHcl
 
 open CoreLang CoreTerm
@@ -85,11 +87,11 @@ variable {ι : Type} {arch : WeakMem.Arch} {R1 : Cfg → TermRun.Cfg → Prop} {
 /-- **`tw_step_hello`'s `hcl`** (module doc), with the kernel not exited. -/
 theorem hcl_ofR (hprog : L.prog = SccCode.helloCells)
     (hlab : ∀ l x, codeLabel Spike.Lib.X64.HelloPh.lo SccCode.helloCells l = some x → L.lab l = Int64.ofNat x)
-    (hR1 : ∀ d s, R1 d s → R1OH arch L.Λ μ Dd XH d s)
+    (hR1 : ∀ d s, R1 d s → R1OH arch L.Λ μ Dd (XH lbs) d s)
     (hN : NodesA L.Λ helloSrc μ Dd.rd Dd.G Dd.own Dd.ar (IH Dd) ab Cl) (hT : TakeSiteS helloSrc μ (IH Dd))
     (hCl : ∀ s, Cl s → pcOf s = clonePcH L)
     (h0 : H0StmtH W0 K Dd.L0 ms0 L Start Dd.inv0) (h1 : H1StmtHF W1 K Dd.ar Dd.L0 ms1 L Rd Dd.inv1 fr)
-    (hinv2 : Dd.inv2 = inv2H W2 K ms2 L a L.endPc Dd.L0 ls0) :
+    (hinv2 : Dd.inv2 = inv2H lbs W2 K ms2 L a L.endPc Dd.L0 ls0) :
     ∀ d s tid th stack tls, R1 d s → d.1.threads.size = d.2.slots.size → d.1.threads[tid]? = some th →
       abi.atSys th.st = true → callOf abi th = some (.clone stack tls) → d.2.exited = none →
       d.1.threads.size = 1 ∧

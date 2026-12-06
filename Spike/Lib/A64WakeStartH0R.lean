@@ -29,6 +29,8 @@ import Spike.Lib.A64WakeStartH0C
 import Spike.Lib.A64WakeC0CF
 import Spike.Lib.WakeOHinit
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.WakePh.StartH0R
 
 open CoreLang CoreTerm
@@ -69,16 +71,16 @@ local notation "RS" => Spike.Lib.A64.Rt.rS0 (Ly)
 
 set_option hygiene false in
 /-- `msBot E []`, the start's memory side at the root's choices. -/
-local notation "MS" => Spike.Lib.WakeRoot.msBot hp IW ls0 Ctx E []
+local notation "MS" => Spike.Lib.WakeRoot.msBot lbs hp IW ls0 Ctx E []
 
 set_option hygiene false in
 /-- The start's fragment at the root's choices (`StartH0G`'s `WSW`). -/
 local notation "WSE" => WS (Ly) (Spike.Lib.A64.Rt.Reserve.ntA (Ly).lab) (Spike.Lib.WakeOD.arW hp IW) wakeSrc DtW
-  (Spike.Lib.WakeOD.ClW hp IW) (Ctx E) (L0T (Ly).Λ) (ls0T (ls0 E)) (frM E)
+  (Spike.Lib.WakeOD.ClW hp IW) (Ctx E) (L0T lbs (Ly).Λ) (ls0T lbs (ls0 E)) (frM E)
   (X0W (Ly) (Spike.Lib.WakeOSide.aW hp IW E))
 
 set_option hygiene false in
-local notation "JW" => fun σC => wJ0 (wNC (Ly).lab (JS (Ly) 0#64 c0W)).J σC
+local notation "JW" => fun σC => wJ0 (wNC (Ly).lab (JS (Ly) 0#64 (c0W lbs))).J σC
 
 set_option hygiene false in
 local notation "TPW" => TP (UInt64.ofBitVec (pinA (Ly).lab + 0#64 + 8#64))
@@ -115,14 +117,14 @@ theorem hst0_ofW (E : Entry) (hE : E.Ok (Ly).Λ)
       (Spike.Lib.A64.PhRec.K (Ly) RS) (Ly).exe (Ly).endPc (wR (swR v (-384) 0) 336)
       (wF (swR v (-384) 0) 336 (FS (Ly) RS 384 0#64 v) m0 σC)
       (tpXa MS (UInt64.ofBitVec (pinA (Ly).lab + 0#64 + 8#64))) ((JW) σC))
-    (hxa : ∀ v m0 σC l A s c, L0T (Ly).Λ l = none →
+    (hxa : ∀ v m0 σC l A s c, L0T lbs (Ly).Λ l = none →
       Spike.Lib.A64.Flow.At (Ly).exe (Ly).endPc (wR (swR v (-384) 0) 336)
         (wF (swR v (-384) 0) 336 (FS (Ly) RS 384 0#64 v) m0 σC) (bX MS (Ly).lab ((JW) σC) l A) s c →
       TPW s → (MS).xa l A 1 s c) :
-    SegWS (W0W hp IW E DtW (Ctx E) (ls0 E) (frM E))
+    SegWS (W0W lbs hp IW E DtW (Ctx E) (ls0 E) (frM E))
       (TakeCKS (Spike.Lib.WakeOSide.aW hp IW E) (Spike.Lib.WakeOD.ClW hp IW))
-      wakeSrc (L0T (Ly).Λ) (Spike.Lib.WakeRoot.msBot hp IW ls0 Ctx E)
-      (Spike.Lib.WakeRoot.StartP hp IW E) (fun _ _ _ => False) :=
+      wakeSrc (L0T lbs (Ly).Λ) (Spike.Lib.WakeRoot.msBot lbs hp IW ls0 Ctx E)
+      (Spike.Lib.WakeRoot.StartP lbs hp IW E) (fun _ _ _ => False) :=
   Spike.Lib.A64.WakePh.StartH0B.hst0_of hp IW ls0 Ctx frM E hE hpa hwp hlo0
     (Spike.Lib.WakeImmsC0.placedSE_start2W hp) (Pe := fun s => Spike.Lib.A64Consumer.Pz (RS) s.st.1)
     (pz_rS0_load hp E hE)

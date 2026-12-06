@@ -1,0 +1,30 @@
+CoreLang.Cap : Type
+CoreLang.Idx : Type
+CoreLang.Proto : Type
+CoreLang.Proto2 : Type
+CoreLang.Ty : Type
+CoreTerm.Cx : Type
+CoreTerm.Cx.sealedR : CoreTerm.Cx → CoreLang.Idx → Bool
+CoreTerm.M : Type u_1 → Type u_1
+CoreTerm.lendOf : CoreTerm.Cx → CoreLang.Cap → CoreLang.Ty → CoreTerm.M CoreLang.Idx
+  := fun cx c x =>
+  match x with
+  | CoreLang.Ty.tok r st =>
+    match c with
+    | CoreLang.Cap.pub => throw "borrow lends bor or rd, not pub"
+    | CoreLang.Cap.bor =>
+      if cx.sealedR r = true then pure r else throw "borrow: the region is waiting for fence st (§4.4 rule 7)"
+    | CoreLang.Cap.rd => pure r
+    | CoreLang.Cap.frz => throw "borrow lends bor or rd, not frz: freeze makes frz"
+  | CoreLang.Ty.tok2 r P i0 i1 =>
+    match c with
+    | CoreLang.Cap.pub => throw "borrow lends bor or rd, not pub"
+    | CoreLang.Cap.bor =>
+      if cx.sealedR r = true then pure r else throw "borrow: the region is waiting for fence st (§4.4 rule 7)"
+    | CoreLang.Cap.rd => pure r
+    | CoreLang.Cap.frz => throw "borrow lends bor or rd, not frz: freeze makes frz"
+  | CoreLang.Ty.share r =>
+    match c with
+    | CoreLang.Cap.rd => pure r
+    | x => throw "borrow: a read share lends only rd"
+  | x => throw "borrow needs a token or a read share"

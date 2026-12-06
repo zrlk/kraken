@@ -1,0 +1,5 @@
+-- main returns 40 + 2 = 42, as a surface program: the sum is a nested
+-- operand, which the elaboration binds to a temporary.
+
+def main(u : Unit) : Int =
+  ret (40 + 2)

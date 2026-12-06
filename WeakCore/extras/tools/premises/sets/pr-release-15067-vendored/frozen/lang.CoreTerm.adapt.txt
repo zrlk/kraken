@@ -1,0 +1,33 @@
+CoreLang.Idx : Type
+CoreLang.Idx.shift : Nat → CoreLang.Idx → CoreLang.Idx
+CoreLang.Kind : Type
+CoreLang.Mode.rgn : CoreLang.Idx → CoreLang.Mode
+CoreLang.Pred : Type
+CoreLang.Ty : Type
+CoreLang.Ty.array : CoreLang.Idx → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.iall : CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.iex : CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.loc : CoreLang.Mode → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.mu : CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.prod : CoreLang.Ty → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.ptr : CoreLang.Mode → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.ptrOpt : CoreLang.Mode → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.refine : CoreLang.Ty → CoreLang.Pred → CoreLang.Ty
+CoreLang.Ty.sum : CoreLang.Ty → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.tex : CoreLang.Kind → CoreLang.Ty → CoreLang.Ty
+CoreTerm.adapt : CoreLang.Idx → CoreLang.Ty → CoreLang.Ty
+  eq_def ∀ (r : CoreLang.Idx) (x : CoreLang.Ty),
+  CoreTerm.adapt r x =
+    match x with
+    | CoreLang.Ty.ptr CoreLang.Mode.own t => CoreLang.Ty.ptr (CoreLang.Mode.rgn r) t
+    | CoreLang.Ty.ptrOpt CoreLang.Mode.own t => CoreLang.Ty.ptrOpt (CoreLang.Mode.rgn r) t
+    | CoreLang.Ty.loc CoreLang.Mode.own t => CoreLang.Ty.loc (CoreLang.Mode.rgn r) t
+    | a.prod b => (CoreTerm.adapt r a).prod (CoreTerm.adapt r b)
+    | a.sum b => (CoreTerm.adapt r a).sum (CoreTerm.adapt r b)
+    | CoreLang.Ty.array i t => CoreLang.Ty.array i (CoreTerm.adapt r t)
+    | t.iex => (CoreTerm.adapt (CoreLang.Idx.shift 0 r) t).iex
+    | t.iall => (CoreTerm.adapt (CoreLang.Idx.shift 0 r) t).iall
+    | CoreLang.Ty.tex κ t => CoreLang.Ty.tex κ (CoreTerm.adapt r t)
+    | t.refine ψ => (CoreTerm.adapt r t).refine ψ
+    | t.mu => (CoreTerm.adapt r t).mu
+    | t => t

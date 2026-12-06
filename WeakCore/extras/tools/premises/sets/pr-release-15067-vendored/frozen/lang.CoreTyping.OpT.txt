@@ -26,10 +26,12 @@ CoreLang.KEnv.ask : CoreLang.KEnv → Nat → Bool → (CoreLang.Kind → Bool) 
 CoreLang.Kind : Type
 CoreLang.Kind.zero : CoreLang.Kind → Bool
 CoreLang.Mode : Type
+CoreLang.Mode.dev : CoreLang.Mode
 CoreLang.Mode.own : CoreLang.Mode
 CoreLang.Mode.pub : CoreLang.Mode
 CoreLang.Mode.rgn : CoreLang.Idx → CoreLang.Mode
 CoreLang.Opq : Type
+CoreLang.Opq.dev : CoreLang.Idx → CoreLang.Opq
 CoreLang.Pred : Type
 CoreLang.Pred.ini : CoreLang.Idx → CoreLang.Pred
 CoreLang.Pred.zeroHolds : CoreLang.IEnv → CoreLang.Pred → Bool
@@ -46,6 +48,7 @@ CoreLang.Ty.arrFree : CoreLang.Ty → Bool
 CoreLang.Ty.array : CoreLang.Idx → CoreLang.Ty → CoreLang.Ty
 CoreLang.Ty.cap : CoreLang.Cap → CoreLang.Idx → CoreLang.Ty
 CoreLang.Ty.code : CoreLang.Ty → CoreLang.Ty → CoreLang.CodeKind → CoreLang.Ty
+CoreLang.Ty.devMemCellOK : CoreLang.Ty → Bool
 CoreLang.Ty.epair : CoreLang.Idx → CoreLang.ECounter → CoreLang.Ty
 CoreLang.Ty.fix : Bool → CoreLang.Wd → CoreLang.Ty
 CoreLang.Ty.guardT : Nat → CoreLang.Ty → Bool
@@ -54,7 +57,7 @@ CoreLang.Ty.int : CoreLang.Ty
 CoreLang.Ty.intS : CoreLang.Idx → CoreLang.Ty
 CoreLang.Ty.lanes : Bool → CoreLang.Wd → CoreLang.Ty
 CoreLang.Ty.loc : CoreLang.Mode → CoreLang.Ty → CoreLang.Ty
-CoreLang.Ty.noOwnIn : CoreLang.KEnv → CoreLang.Ty → Bool
+CoreLang.Ty.opq : CoreLang.Opq → CoreLang.Ty
 CoreLang.Ty.payloadFree : CoreLang.Ty → Bool
   := fun t =>
   have a := (CoreLang.info CoreLang.Ty.top t).arms;
@@ -69,13 +72,11 @@ CoreLang.Ty.sharedOKIn : CoreLang.KEnv → CoreLang.Ty → Bool
 CoreLang.Ty.substT : Nat → CoreLang.Ty → CoreLang.Ty → CoreLang.Ty
 CoreLang.Ty.sum : CoreLang.Ty → CoreLang.Ty → CoreLang.Ty
 CoreLang.Ty.tex : CoreLang.Kind → CoreLang.Ty → CoreLang.Ty
-CoreLang.Ty.tid : CoreLang.Ty
 CoreLang.Ty.tier : CoreLang.Ty → CoreLang.Tier
 CoreLang.Ty.tok : CoreLang.Idx → Option (CoreLang.Proto × CoreLang.Idx) → CoreLang.Ty
 CoreLang.Ty.tok2 : CoreLang.Idx → CoreLang.Proto2 → CoreLang.Idx → CoreLang.Idx → CoreLang.Ty
 CoreLang.Ty.tokE : CoreLang.Idx → CoreLang.ECounter → CoreLang.Idx → CoreLang.Ty
 CoreLang.Ty.top : CoreLang.Ctx
-CoreLang.Ty.unguarded : Nat → CoreLang.Ty → Bool
 CoreLang.Ty.unit : CoreLang.Ty
 CoreLang.Ty.wf : Nat → Nat → CoreLang.Ty → Bool
 CoreLang.Ty.word : CoreLang.Idx → CoreLang.Proto → CoreLang.Ty
@@ -178,6 +179,7 @@ CoreTerm.FOp1 : Type
 CoreTerm.Fence : Type
 CoreTerm.FetchOp : Type
 CoreTerm.FetchOp.add : CoreTerm.FetchOp
+CoreTerm.FetchOp.fixOK : CoreTerm.FetchOp → CoreLang.Wd → Bool
 CoreTerm.M : Type u_1 → Type u_1
 CoreTerm.Op : Type
 CoreTerm.Op.add : CoreTerm.At → CoreTerm.At → CoreTerm.Op
@@ -192,6 +194,7 @@ CoreTerm.Op.call : String → List String → CoreTerm.At → optParam (List Cor
 CoreTerm.Op.callc : CoreTerm.At → CoreTerm.At → CoreTerm.Op
 CoreTerm.Op.claim : CoreTerm.At → CoreTerm.At → CoreTerm.Op
 CoreTerm.Op.cvt : Bool → CoreLang.Wd → CoreTerm.At → CoreTerm.Op
+CoreTerm.Op.devNew : CoreTerm.At → Option CoreTerm.At → CoreLang.Ty → CoreTerm.Op
 CoreTerm.Op.endBorrow : CoreTerm.At → CoreTerm.Op
 CoreTerm.Op.ext : CoreTerm.ExtName → CoreTerm.At → CoreTerm.Op
 CoreTerm.Op.fcmp : CoreTerm.FCmp → CoreTerm.At → CoreTerm.At → CoreTerm.Op
@@ -229,13 +232,12 @@ CoreTerm.Op.pair : CoreTerm.At → CoreTerm.At → CoreTerm.Op
 CoreTerm.Op.publish : CoreTerm.At → CoreTerm.Op
 CoreTerm.Op.rem : CoreTerm.At → CoreTerm.At → CoreTerm.Op
 CoreTerm.Op.setLane : CoreTerm.At → CoreTerm.At → CoreTerm.At → CoreTerm.Op
-CoreTerm.Op.spawn : String → CoreTerm.At → CoreLang.Ty → optParam (List CoreLang.Ty) [] → CoreTerm.Op
-CoreTerm.Op.spawnI : String → List String → CoreTerm.At → CoreLang.Ty → optParam (List CoreLang.Ty) [] → CoreTerm.Op
 CoreTerm.Op.stl : CoreTerm.At → CoreTerm.At → CoreTerm.At → CoreTerm.Op
 CoreTerm.Op.stlw : CoreTerm.At → CoreTerm.At → CoreTerm.At → CoreTerm.At → CoreTerm.Op
 CoreTerm.Op.store : Bool → CoreTerm.At → CoreTerm.At → Option CoreTerm.At → CoreTerm.Op
 CoreTerm.Op.stp : Bool → CoreTerm.At → CoreTerm.At → CoreTerm.At → CoreTerm.At → CoreTerm.Op
 CoreTerm.Op.sub : CoreTerm.At → CoreTerm.At → CoreTerm.Op
+CoreTerm.Op.tcall : CoreTerm.Trusted → String → List String → CoreTerm.At → CoreLang.Ty → optParam (List CoreLang.Ty) [] → CoreTerm.Op
 CoreTerm.Op.toInt : CoreTerm.At → CoreTerm.Op
 CoreTerm.Op.validate : String → CoreTerm.Op
 CoreTerm.Op.vmatch : CoreTerm.At → CoreTerm.At → CoreTerm.At → CoreTerm.Op
@@ -253,6 +255,7 @@ CoreTerm.Torn.s : CoreTerm.Torn → CoreLang.Idx
 CoreTerm.Torn.ty : CoreTerm.Torn → CoreLang.Ty
 CoreTerm.Torn.x : CoreTerm.Torn → String
 CoreTerm.Torn.φ : CoreTerm.Torn → CoreTerm.Phase
+CoreTerm.Trusted : Type
 CoreTerm.adapt : CoreLang.Idx → CoreLang.Ty → CoreLang.Ty
 CoreTerm.admitsIn : CoreTerm.Cx → CoreLang.Kind → CoreLang.Ty → Bool
 CoreTerm.affine : CoreLang.KEnv → CoreLang.Ty → Bool
@@ -277,8 +280,6 @@ CoreTerm.pwf2 : CoreLang.Proto2 → Bool
 CoreTerm.pwfE : CoreLang.ECounter → Bool
 CoreTerm.rgnCellOK : CoreLang.KEnv → CoreLang.Ty → Bool
 CoreTerm.slotOK : CoreLang.Ty → Bool
-CoreTerm.substTs : List CoreLang.Ty → Nat → Nat → CoreLang.Ty → CoreLang.Ty
-CoreTerm.tailCheck : CoreTerm.Prog → CoreTerm.Cx → String → List String → CoreTerm.At → List CoreLang.Ty → CoreTerm.M Unit
 CoreTerm.tgtOK : CoreLang.Ty → Bool
 CoreTerm.toIntSrc : CoreLang.Ty → Bool
 CoreTerm.unfold1 : CoreLang.Ty → CoreLang.Ty
@@ -416,6 +417,17 @@ CoreTyping.OpT : CoreTerm.Prog → CoreTerm.Cx → String → CoreTerm.Op → Co
   | CoreTyping.OpT.null : ∀ {p : CoreTerm.Prog} {cx c' : CoreTerm.Cx} {x : String} {μ : CoreLang.Mode} {τ : CoreLang.Ty},
   CoreLang.Ty.wf (List.length cx.ke) cx.inames.length (CoreLang.Ty.ptrOpt μ τ) = true →
     cx.bind x (CoreLang.Ty.ptrOpt μ τ) = Except.ok c' → CoreTyping.OpT p cx x (CoreTerm.Op.null μ τ) c'
+  | CoreTyping.OpT.devNew : ∀ {p : CoreTerm.Prog} {cx c' : CoreTerm.Cx} {x : String} {hd : CoreTerm.At} {d : CoreLang.Idx} {τ : CoreLang.Ty},
+  cx.peek hd = Except.ok (CoreLang.Ty.opq (CoreLang.Opq.dev d)) →
+    τ.devMemCellOK = true →
+      cx.bind x (CoreLang.Ty.ptrOpt CoreLang.Mode.dev τ) = Except.ok c' →
+        CoreTyping.OpT p cx x (CoreTerm.Op.devNew hd none τ) c'
+  | CoreTyping.OpT.devNewArr : ∀ {p : CoreTerm.Prog} {cx c' : CoreTerm.Cx} {x : String} {hd l : CoreTerm.At} {d j : CoreLang.Idx} {τ : CoreLang.Ty},
+  cx.peek hd = Except.ok (CoreLang.Ty.opq (CoreLang.Opq.dev d)) →
+    τ.devMemCellOK = true →
+      CoreTyping.IntIdx cx l j →
+        cx.bind x (CoreLang.Ty.ptrOpt CoreLang.Mode.dev (CoreLang.Ty.array j τ)) = Except.ok c' →
+          CoreTyping.OpT p cx x (CoreTerm.Op.devNew hd (some l) τ) c'
   | CoreTyping.OpT.fold : ∀ {p : CoreTerm.Prog} {cx c₁ c' : CoreTerm.Cx} {x : String} {a : CoreTerm.At} {t τ : CoreLang.Ty},
   CoreLang.Ty.wf (List.length cx.ke) cx.inames.length τ = true →
     cx.use a = Except.ok (t, c₁) →
@@ -453,6 +465,13 @@ CoreTyping.OpT : CoreTerm.Prog → CoreTerm.Cx → String → CoreTerm.Op → Co
   cx.peek a = Except.ok t →
     CoreTerm.wordOf t = none →
       CoreTerm.cellOf t = some (CoreLang.Mode.pub, u) →
+        CoreTerm.affine cx.ke u = false →
+          (CoreLang.Ty.sensitiveIn cx.ke u = true → acq = true) →
+            cx.bind x u = Except.ok c' → CoreTyping.OpT p cx x (CoreTerm.Op.load acq a) c'
+  | CoreTyping.OpT.loadDev : ∀ {p : CoreTerm.Prog} {cx c' : CoreTerm.Cx} {x : String} {acq : Bool} {a : CoreTerm.At} {t u : CoreLang.Ty},
+  cx.peek a = Except.ok t →
+    CoreTerm.wordOf t = none →
+      CoreTerm.cellOf t = some (CoreLang.Mode.dev, u) →
         CoreTerm.affine cx.ke u = false →
           (CoreLang.Ty.sensitiveIn cx.ke u = true → acq = true) →
             cx.bind x u = Except.ok c' → CoreTyping.OpT p cx x (CoreTerm.Op.load acq a) c'
@@ -551,6 +570,16 @@ CoreTyping.OpT : CoreTerm.Prog → CoreTerm.Cx → String → CoreTerm.Op → Co
   cx.peek a = Except.ok t →
     CoreTerm.wordOf t = none →
       CoreTerm.cellOf t = some (CoreLang.Mode.pub, u) →
+        CoreLang.Ty.wordFreeIn cx.ke u = true →
+          cx.use v = Except.ok (tv, c₁) →
+            CoreTyping.SubS c₁ tv u →
+              (CoreLang.Ty.sensitiveIn c₁.ke u = true → rel = true) →
+                c₁.bind x CoreLang.Ty.unit = Except.ok c' → CoreTyping.OpT p cx x (CoreTerm.Op.store rel a v tok) c'
+  | CoreTyping.OpT.storeDev : ∀ {p : CoreTerm.Prog} {cx c₁ c' : CoreTerm.Cx} {x : String} {rel : Bool} {a v : CoreTerm.At} {tok : Option CoreTerm.At}
+  {t u tv : CoreLang.Ty},
+  cx.peek a = Except.ok t →
+    CoreTerm.wordOf t = none →
+      CoreTerm.cellOf t = some (CoreLang.Mode.dev, u) →
         CoreLang.Ty.wordFreeIn cx.ke u = true →
           cx.use v = Except.ok (tv, c₁) →
             CoreTyping.SubS c₁ tv u →
@@ -664,6 +693,16 @@ CoreTyping.OpT : CoreTerm.Prog → CoreTerm.Cx → String → CoreTerm.Op → Co
         cx.use v = Except.ok (tv, c₁) →
           CoreTyping.SubS c₁ tv CoreLang.Ty.int →
             c₁.bind x CoreLang.Ty.int = Except.ok c' → CoreTyping.OpT p cx x (CoreTerm.Op.fetch o acq rel a v) c'
+  | CoreTyping.OpT.fetchFix : ∀ {p : CoreTerm.Prog} {cx c₁ c' : CoreTerm.Cx} {x : String} {o : CoreTerm.FetchOp} {acq rel : Bool} {a v : CoreTerm.At}
+  {tw tv : CoreLang.Ty} {w : CoreLang.Wd},
+  cx.peek a = Except.ok tw →
+    CoreTerm.wordOf tw = none →
+      (CoreTerm.cellOf tw = some (CoreLang.Mode.pub, CoreLang.Ty.fix false w) ∨
+          ∃ r, CoreTerm.cellOf tw = some (CoreLang.Mode.rgn r, CoreLang.Ty.fix false w) ∧ CoreTyping.HasCap cx r true) →
+        cx.use v = Except.ok (tv, c₁) →
+          CoreTyping.SubS c₁ tv (CoreLang.Ty.fix false w) →
+            c₁.bind x (CoreLang.Ty.fix false w) = Except.ok c' →
+              o.fixOK w = true → CoreTyping.OpT p cx x (CoreTerm.Op.fetch o acq rel a v) c'
   | CoreTyping.OpT.fetchEpoch : ∀ {p : CoreTerm.Prog} {cx c' : CoreTerm.Cx} {x : String} {acq rel : Bool} {a v : CoreTerm.At} {tw : CoreLang.Ty}
   {r j : CoreLang.Idx} {P : CoreLang.Proto},
   cx.peek a = Except.ok tw →
@@ -752,50 +791,9 @@ CoreTyping.OpT : CoreTerm.Prog → CoreTerm.Cx → String → CoreTerm.Op → Co
           CoreTyping.SubS c₁ t at_ →
             (if (t.secondClass && CoreTerm.maySpawnI p f) = true then c₁.handOffR t else c₁).bind x rt = Except.ok c' →
               CoreTyping.OpT p cx x (CoreTerm.Op.call f is a ts) c'
-  | CoreTyping.OpT.spawn : ∀ {p : CoreTerm.Prog} {cx c₁ c' : CoreTerm.Cx} {x f : String} {a : CoreTerm.At} {T : CoreLang.Ty}
-  {ts : List CoreLang.Ty} {t : CoreLang.Ty} {d : CoreTerm.Decl} {at_ rt : CoreLang.Ty},
-  cx.use a = Except.ok (t, c₁) →
-    CoreTyping.SubS c₁ t T →
-      (CoreTerm.affine c₁.ke t || CoreTerm.affine c₁.ke T) = false →
-        CoreLang.Ty.wf (List.length c₁.ke) 0 T = true →
-          (ts.all fun x => CoreLang.Ty.wf (List.length c₁.ke) 0 x) = true →
-            TermClose.tb 0 T = true →
-              ts.all (TermClose.tb 0) = true →
-                TermScope.drf T = true →
-                  ts.all TermScope.drf = true →
-                    TermScope.wrapOK T = true →
-                      ts.all TermScope.argOK = true →
-                        p.find f = Except.ok d →
-                          CoreTerm.instantiate { vars := [("a", T, true)], ret := CoreLang.Ty.unit } d [] ts =
-                              Except.ok (at_, rt) →
-                            CoreTerm.tailCheck p { vars := [("a", T, true)], ret := rt } f [] (CoreTerm.At.var "a") ts =
-                                Except.ok () →
-                              (TermClose.tb 0 rt && TermTv.mg rt && TermTv.noIallV rt) = true →
-                                c₁.bind x CoreLang.Ty.tid = Except.ok c' →
-                                  CoreTyping.OpT p cx x (CoreTerm.Op.spawn f a T ts) c'
-  | CoreTyping.OpT.spawnI : ∀ {p : CoreTerm.Prog} {cx c₁ c' : CoreTerm.Cx} {x f : String} {is : List String} {a : CoreTerm.At} {T : CoreLang.Ty}
-  {ts : List CoreLang.Ty} {t : CoreLang.Ty} {d : CoreTerm.Decl} {at_ rt : CoreLang.Ty},
-  p.find f = Except.ok d →
-    CoreTerm.instantiate cx d is ts = Except.ok (at_, rt) →
-      cx.use a = Except.ok (t, c₁) →
-        CoreTyping.SubS c₁ t T →
-          CoreTyping.SubS c₁ T at_ →
-            CoreLang.Ty.noOwnIn c₁.ke T = true →
-              (ts.all fun x => CoreLang.Ty.wf (List.length c₁.ke) 0 x) = true →
-                ts.all (TermClose.tb 0) = true →
-                  TermScope.wrapOK T = true →
-                    ts.all TermScope.argOK = true →
-                      CoreTerm.tailCheck p
-                            { inames := d.idx.reverse, vars := [("a", CoreTerm.substTs ts.reverse 0 0 d.argTy, true)],
-                              ret := CoreTerm.substTs ts.reverse 0 0 d.retTy }
-                            f d.idx (CoreTerm.At.var "a") ts =
-                          Except.ok () →
-                        (TermClose.tb 0 (CoreTerm.substTs ts.reverse 0 0 d.retTy) &&
-                                TermTv.mg (CoreTerm.substTs ts.reverse 0 0 d.retTy) &&
-                              TermTv.noIallV (CoreTerm.substTs ts.reverse 0 0 d.retTy)) =
-                            true →
-                          (c₁.handOffR T).bind x CoreLang.Ty.tid = Except.ok c' →
-                            CoreTyping.OpT p cx x (CoreTerm.Op.spawnI f is a T ts) c'
+  | CoreTyping.OpT.tcall : ∀ {p : CoreTerm.Prog} {cx c' : CoreTerm.Cx} {x : String} {t : CoreTerm.Trusted} {f : String} {is : List String}
+  {a : CoreTerm.At} {T : CoreLang.Ty} {ts : List CoreLang.Ty},
+  CoreTyping.Trusted.CheckT p t cx x f is a T ts c' → CoreTyping.OpT p cx x (CoreTerm.Op.tcall t f is a T ts) c'
   | CoreTyping.OpT.ext : ∀ {p : CoreTerm.Prog} {cx c₁ c' : CoreTerm.Cx} {x : String} {n : CoreTerm.ExtName} {a : CoreTerm.At} {t : CoreLang.Ty},
   cx.use a = Except.ok (t, c₁) →
     n.ok = true →
@@ -869,6 +867,11 @@ CoreTyping.OpT : CoreTerm.Prog → CoreTerm.Cx → String → CoreTerm.Op → Co
           x (CoreLang.Ty.intS (CoreLang.Idx.var 0)) =
         Except.ok c' →
       CoreTyping.OpT p cx x (CoreTerm.Op.nameI a) c'
+  | CoreTyping.OpT.nameIP : ∀ {p : CoreTerm.Prog} {cx c' : CoreTerm.Cx} {x : String} {a : CoreTerm.At} {ta : CoreLang.Ty},
+  cx.peek a = Except.ok ta →
+    CoreTerm.intOf ta = some none →
+      (cx.push x).bind x (CoreLang.Ty.intS (CoreLang.Idx.var 0)) = Except.ok c' →
+        CoreTyping.OpT p cx x (CoreTerm.Op.nameI a) c'
   | CoreTyping.OpT.xchgAt : ∀ {p : CoreTerm.Prog} {cx c₁ c' : CoreTerm.Cx} {x : String} {b i v : CoreTerm.At} {t tv u : CoreLang.Ty}
   {n k j : CoreLang.Idx},
   cx.peek b = Except.ok t →
@@ -1051,120 +1054,11 @@ CoreTyping.Step : CoreTerm.Cx → CoreLang.Proto → Nat → CoreLang.Idx → Na
 CoreTyping.Step2 : CoreTerm.Cx → CoreLang.Proto2 → Nat → CoreLang.Idx → CoreLang.Idx → Nat → CoreLang.Idx → CoreLang.Idx → Prop
 CoreTyping.SubS : CoreTerm.Cx → CoreLang.Ty → CoreLang.Ty → Prop
 CoreTyping.TornLic : CoreTerm.Cx → CoreLang.Idx → String → CoreLang.Idx → Prop
+CoreTyping.Trusted.CheckT : CoreTerm.Prog →
+  CoreTerm.Trusted →
+    CoreTerm.Cx → String → String → List String → CoreTerm.At → CoreLang.Ty → List CoreLang.Ty → CoreTerm.Cx → Prop
 CoreTyping.Val : Type
 CoreTyping.XchgCell : CoreTerm.Cx → CoreLang.Ty → CoreLang.Ty → CoreLang.Ty → Prop
 CoreTyping.ev : CoreTyping.Val → CoreLang.Idx → Nat
 CoreTyping.fenceCx : CoreTerm.Cx → CoreTerm.Fence → CoreTerm.Cx
 CoreTyping.observeCx : CoreTerm.Cx → String → String → Bool → CoreTerm.Cx
-TermClose.tb : Nat → CoreLang.Ty → Bool
-  eq_def ∀ (c : Nat) (x : CoreLang.Ty),
-  TermClose.tb c x =
-    match x with
-    | CoreLang.Ty.tvar k => decide (k < c)
-    | a.prod b => TermClose.tb c a && TermClose.tb c b
-    | a.sum b => TermClose.tb c a && TermClose.tb c b
-    | a.code b k => TermClose.tb c a && TermClose.tb c b
-    | CoreLang.Ty.array i t => TermClose.tb c t
-    | CoreLang.Ty.ptr μ t => TermClose.tb c t
-    | CoreLang.Ty.ptrOpt μ t => TermClose.tb c t
-    | CoreLang.Ty.loc μ t => TermClose.tb c t
-    | t.mu => TermClose.tb (c + 1) t
-    | CoreLang.Ty.tex κ t => TermClose.tb (c + 1) t
-    | t.iall => TermClose.tb c t
-    | t.iex => TermClose.tb c t
-    | t.refine ψ => TermClose.tb c t
-    | x => true
-TermScope.argOK : CoreLang.Ty → Bool
-  := fun t => TermScope.wrapOK t && !TermScope.rcar t
-TermScope.drf : CoreLang.Ty → Bool
-  eq_def ∀ (x : CoreLang.Ty),
-  TermScope.drf x =
-    match x with
-    | a.prod b => TermScope.drf a && TermScope.drf b
-    | a.sum b => TermScope.drf a && TermScope.drf b
-    | a.code b k => TermScope.drf a && TermScope.drf b
-    | CoreLang.Ty.array i t => TermScope.drf t
-    | CoreLang.Ty.ptr μ t => TermScope.drfM μ && TermScope.drf t
-    | CoreLang.Ty.ptrOpt μ t => TermScope.drfM μ && TermScope.drf t
-    | CoreLang.Ty.loc μ t => TermScope.drfM μ && TermScope.drf t
-    | t.mu => TermScope.drf t
-    | CoreLang.Ty.tex κ t => TermScope.drf t
-    | τ.iall => false
-    | t.iex => TermScope.drf t
-    | t.refine ψ => TermScope.drf t
-    | x => true
-TermScope.drfM : CoreLang.Mode → Bool
-  := fun x =>
-  match x with
-  | CoreLang.Mode.rgn r => false
-  | x => true
-TermScope.rcar : CoreLang.Ty → Bool
-  := fun t => TermScope.rcarE [] t
-TermScope.rcarE : List Bool → CoreLang.Ty → Bool
-  eq_def ∀ (env : List Bool) (x : CoreLang.Ty),
-  TermScope.rcarE env x =
-    match x with
-    | CoreLang.Ty.word r P => true
-    | CoreLang.Ty.word2 r P => true
-    | CoreLang.Ty.tok r st => true
-    | CoreLang.Ty.tok2 r P i0 i1 => true
-    | CoreLang.Ty.tokE r P e => true
-    | CoreLang.Ty.share r => true
-    | a.prod b => TermScope.rcarE env a || TermScope.rcarE env b
-    | a.sum b => TermScope.rcarE env a || TermScope.rcarE env b
-    | CoreLang.Ty.tvar k => env.getD k false
-    | t.mu => TermScope.rcarE (TermScope.rcarE (false :: env) t :: env) t
-    | CoreLang.Ty.tex κ t => TermScope.rcarE (false :: env) t
-    | t.iall => TermScope.rcarE env t
-    | t.iex => TermScope.rcarE env t
-    | t.refine ψ => TermScope.rcarE env t
-    | x => false
-TermScope.wrapOK : CoreLang.Ty → Bool
-  := fun t => TermScope.wrapOKE [] t
-TermScope.wrapOKE : List Bool → CoreLang.Ty → Bool
-  eq_def ∀ (env : List Bool) (x : CoreLang.Ty),
-  TermScope.wrapOKE env x =
-    match x with
-    | a.sum b => !TermScope.rcarE env a && !TermScope.rcarE env b && TermScope.wrapOKE env a && TermScope.wrapOKE env b
-    | t.iex => !TermScope.rcarE env t && TermScope.wrapOKE env t
-    | t.refine ψ => !TermScope.rcarE env t && TermScope.wrapOKE env t
-    | CoreLang.Ty.tex κ t => !TermScope.rcarE (false :: env) t && TermScope.wrapOKE (false :: env) t
-    | t.mu => TermScope.wrapOKE (TermScope.rcarE (false :: env) t :: env) t
-    | a.prod b => TermScope.wrapOKE env a && TermScope.wrapOKE env b
-    | a.code b k => TermScope.wrapOKE env a && TermScope.wrapOKE env b
-    | CoreLang.Ty.array i t => TermScope.wrapOKE env t
-    | CoreLang.Ty.ptr μ t => TermScope.wrapOKE env t
-    | CoreLang.Ty.ptrOpt μ t => TermScope.wrapOKE env t
-    | CoreLang.Ty.loc μ t => TermScope.wrapOKE env t
-    | t.iall => TermScope.wrapOKE env t
-    | x => true
-TermTv.mg : CoreLang.Ty → Bool
-  eq_def ∀ (x : CoreLang.Ty),
-  TermTv.mg x =
-    match x with
-    | t.mu => !CoreLang.Ty.unguarded 0 t && TermTv.mg t
-    | a.prod b => TermTv.mg a && TermTv.mg b
-    | a.sum b => TermTv.mg a && TermTv.mg b
-    | a.code b k => TermTv.mg a && TermTv.mg b
-    | CoreLang.Ty.array i t => TermTv.mg t
-    | CoreLang.Ty.ptr μ t => TermTv.mg t
-    | CoreLang.Ty.ptrOpt μ t => TermTv.mg t
-    | CoreLang.Ty.loc μ t => TermTv.mg t
-    | CoreLang.Ty.tex κ t => TermTv.mg t
-    | t.iall => TermTv.mg t
-    | t.iex => TermTv.mg t
-    | t.refine ψ => TermTv.mg t
-    | x => true
-TermTv.noIallV : CoreLang.Ty → Bool
-  eq_def ∀ (x : CoreLang.Ty),
-  TermTv.noIallV x =
-    match x with
-    | τ.iall => false
-    | a.prod b => TermTv.noIallV a && TermTv.noIallV b
-    | a.sum b => TermTv.noIallV a && TermTv.noIallV b
-    | CoreLang.Ty.array i t => TermTv.noIallV t
-    | t.mu => TermTv.noIallV t
-    | CoreLang.Ty.tex κ t => TermTv.noIallV t
-    | t.iex => TermTv.noIallV t
-    | t.refine ψ => TermTv.noIallV t
-    | x => true

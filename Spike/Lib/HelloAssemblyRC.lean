@@ -11,6 +11,8 @@ and the memory side's sizes `ls`, as `msBotH`'s) and main's frame `frM := frH c0
 import Spike.Lib.HelloAssemblyRV
 import Spike.Lib.A64HelloLand
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloAssemblyRC
 
 variable {asm : String}
@@ -38,10 +40,10 @@ set_option hygiene false in
 /-- The root's immediate table at the certificate's table `i0` (as `StartH0U`). -/
 local notation "IH" => Spike.Lib.A64.HelloPh.C0S.immsH Λ0 i0
 
-variable (P Z X : ιH hp (IH) → FragS isaLSE2)
+variable (P Z X : ιH Spike.Lib.HelloSrc.helloLbs hp (IH) → FragS isaLSE2)
   /- row: 5j-misc (as `hello_obligations_IM`'s `hseg`) -/
   (hseg : ∀ w, SegTCSX (fun s c fs => NNH (LH hp (IH)).exe (endH hp (IH)) s ∧ Z w s c fs) (X w) helloSrc
-    (SRH hp (IH) w).lbl (fun _ => Spike.Lib.HelloMsW.msWH (LH hp (IH)) (GH hp (IH) (G0H hp (IH))) (SRH hp (IH)) w) (P w)
+    (SRH Spike.Lib.HelloSrc.helloLbs hp (IH) w).lbl (fun _ => Spike.Lib.HelloMsW.msWH (LH hp (IH)) (GH Spike.Lib.HelloSrc.helloLbs hp (IH) (G0H Spike.Lib.HelloSrc.helloLbs hp (IH))) (SRH Spike.Lib.HelloSrc.helloLbs hp (IH)) w) (P w)
     (fun _ _ _ => False))
 
 /-- **The assembly at the root, `Ctx := CtxRH`, `frM := frH c0S.env`** (see the module doc). -/
@@ -50,9 +52,9 @@ theorem hello_obligations_RC {arch : WeakMem.Arch} {B : Scc.Sem.Budget} {E : Scc
     {W1 inv1 : WeakMem.AllocLabel → Nat → Nat → FragS isaLSE2}
     {W2 inv2 : WeakMem.AllocLabel → Nat → Nat → WeakMem.AllocLabel → Nat → Nat → FragS isaLSE2} :
     type_of% (@hello_obligations_RV asm pcfg o Λ0 hp (IH) P Z X hseg arch B E passT AbT
-      (CtxRH (asm := asm) hp i0 E (fun _ => True) ls) ls (Spike.Lib.HelloRdCf.frH c0S.env) W1 inv1 W2 inv2) :=
+      (CtxRH Spike.Lib.HelloSrc.helloLbs (asm := asm) hp i0 E (fun _ => True) ls) ls (Spike.Lib.HelloRdCf.frH (c0S Spike.Lib.HelloSrc.helloLbs).env) W1 inv1 W2 inv2) :=
   @hello_obligations_RV asm pcfg o Λ0 hp (IH) P Z X hseg arch B E passT AbT
-    (CtxRH (asm := asm) hp i0 E (fun _ => True) ls) ls (Spike.Lib.HelloRdCf.frH c0S.env) W1 inv1 W2 inv2
+    (CtxRH Spike.Lib.HelloSrc.helloLbs (asm := asm) hp i0 E (fun _ => True) ls) ls (Spike.Lib.HelloRdCf.frH (c0S Spike.Lib.HelloSrc.helloLbs).env) W1 inv1 W2 inv2
 
 end Inst
 

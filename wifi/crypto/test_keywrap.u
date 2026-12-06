@@ -1,0 +1,228 @@
+-- AES key wrap with a 128-bit KEK: the RFC 3394 section 4.1 vector (unwrap and wrap), a 32-byte
+-- key (the size of a TKIP GTK or a GTK KDE with padding) under another KEK, computed from the
+-- definition with Python's `cryptography` (no published 128-bit-KEK vector of that size), a
+-- corrupted ciphertext and the length refusals.  Exit status 0 when all agree; otherwise
+-- 16 * test + r: r = the first differing word + 1 of the output (r = 15: wrong code).
+-- Tests: 1 unwrap 4.1, 2 wrap 4.1, 3 unwrap 32 bytes, 4 wrap 32 bytes, 5 corrupted ciphertext
+-- (code 1 and the output zeroed), 6 lengths (r = 1 len 20, 2 len 16, 3 past the source, 4 output
+-- too small, 5 wrap of 8 bytes).
+
+import Bytes
+import OBytes
+import KeyWrap
+import TestLib
+import TestAes
+
+-- b[i] := i for i in [p, e) (own).
+def rampOU{n}(a : {Loc own Array[n] U8 | ini >= n} * Int[n] * Int * Int) : {Loc own Array[n] U8 | ini >= n} =
+  let (b, nv, p, e) = a
+  if p = e then
+    ret b
+  else
+    tail rampOU{n}((putO{n}(b, nv, p, (cvt U8 p))), nv, (p + 1), e)
+
+-- (b, 0) with b[p..e) := p, p + 1, ... when p <= e <= the length; else (b, 1), nothing written.
+def rampO{n}(a : {Loc own Array[n] U8 | ini >= n} * Int[n] * Int * Int) : {Loc own Array[n] U8 | ini >= n} * Int =
+  let (b, nv, p, e) = a
+  if (fcmp lt (cvt U64 e) (cvt U64 p)) = 1 then
+    ret (b, 1)
+  else if (bFits(e, 0, nv)) = 1 then
+    ret ((rampOU{n}(b, nv, p, e)), 0)
+  else
+    ret (b, 1)
+
+-- 0 when the own b[0..c) equals the published e[0..c), else 1 + the first differing word.
+def diffO{n, m}(a : {Loc own Array[n] U8 | ini >= n} * Int[n] * {Loc pub Array[m] U8 | ini >= m} * Int[m] * Int * Int) : {Loc own Array[n] U8 | ini >= n} * Int =
+  let (b, nv, e, ev, p, c) = a
+  if p = c then
+    ret (b, 0)
+  else
+    let (b1, x) = getO{n}(b, nv, p)
+    if (fcmp eq x (getB{m}(e, ev, p))) = 1 then
+      tail diffO{n, m}(b1, nv, e, ev, (p + 1), c)
+    else
+      ret (b1, ((toInt (fop shr (cvt U64 p) (cvt U64 2))) + 1))
+
+-- 0 when the published b[0..c) equals e[0..c), else 1 + the first differing word.
+def diffP{n, m}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * {Loc pub Array[m] U8 | ini >= m} * Int[m] * Int * Int) : Int =
+  let (b, nv, e, ev, p, c) = a
+  if p = c then
+    ret 0
+  else if (fcmp eq (getB{n}(b, nv, p)) (getB{m}(e, ev, p))) = 1 then
+    tail diffP{n, m}(b, nv, e, ev, (p + 1), c)
+  else
+    ret ((toInt (fop shr (cvt U64 p) (cvt U64 2))) + 1)
+
+-- r when the code is c0, else 15.
+def codeIs(a : Int * Int * Int) : Int =
+  let (c, c0, r) = a
+  if c = c0 then
+    ret r
+  else
+    ret 15
+
+-- The 4.1 ciphertext into s[0..24).
+def ct41{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n]) : Int =
+  let (s, sl) = a
+  let z1 = set4P{n}(s, sl, 0, (cvt U32 531008266), (cvt U32 2165486663), (cvt U32 2935180248), (cvt U32 4217011074))
+  let z2 = z1 + (put4P{n}(s, sl, 16, (cvt U32 2638120483)))
+  let z3 = z2 + (put4P{n}(s, sl, 20, (cvt U32 1909641189)))
+  ret z3
+
+-- The 32-byte case's ciphertext into s[0..40).
+def ct32{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n]) : Int =
+  let (s, sl) = a
+  let z1 = set4P{n}(s, sl, 0, (cvt U32 2038407786), (cvt U32 2160297705), (cvt U32 1336247911), (cvt U32 3476025573))
+  let z2 = z1 + (set4P{n}(s, sl, 16, (cvt U32 301015697), (cvt U32 2091096892), (cvt U32 2256332314), (cvt U32 427446225)))
+  let z3 = z2 + (put4P{n}(s, sl, 32, (cvt U32 3352468545)))
+  let z4 = z3 + (put4P{n}(s, sl, 36, (cvt U32 339856489)))
+  ret z4
+
+def test1(u : Unit) : Int =
+  let kl = nameI 16
+  let (kek, fz1s) = rampO{kl}((newBuf[U8] kl), kl, 0, 16)
+  let fz1 = fz1s
+  let sl = nameI 24
+  let s = publish (newBuf[U8] sl)
+  let fz2 = fz1 + (ct41{sl}(s, sl))
+  let ol = nameI 16
+  let (kek1, out, c) = aesUnwrap{kl, sl, ol}(kek, kl, s, sl, 0, 24, (newBuf[U8] ol), ol)
+  let el = nameI 16
+  let e = publish (newBuf[U8] el)
+  let fz3 = fz2 + (set4P{el}(e, el, 0, (cvt U32 1122867), (cvt U32 1146447479), (cvt U32 2291772091), (cvt U32 3437096703)))
+  let (out1, r) = diffO{ol, el}(out, ol, e, el, 0, 16)
+  ret (bFixed(fz3, (code(1, (codeIs(c, 0, r))))))
+
+def test2(u : Unit) : Int =
+  let kl = nameI 16
+  let (kek, fz1s) = rampO{kl}((newBuf[U8] kl), kl, 0, 16)
+  let fz1 = fz1s
+  let pl = nameI 16
+  let (p, fz2s) = set4{pl}((newBuf[U8] pl), pl, 0, (cvt U32 1122867), (cvt U32 1146447479), (cvt U32 2291772091), (cvt U32 3437096703))
+  let fz2 = fz1 + fz2s
+  let ol = nameI 24
+  let out = publish (newBuf[U8] ol)
+  let (kek1, p1, c) = aesWrap{kl, pl, ol}(kek, kl, p, pl, 16, out, ol)
+  let el = nameI 24
+  let e = publish (newBuf[U8] el)
+  let fz3 = fz2 + (ct41{el}(e, el))
+  ret (bFixed(fz3, (code(2, (codeIs(c, 0, (diffP{ol, el}(out, ol, e, el, 0, 24))))))))
+
+-- The second KEK, f0e1d2c3b4a5968778695a4b3c2d1e0f.
+def kek2{n}(a : {Loc own Array[n] U8 | ini >= n} * Int[n]) : {Loc own Array[n] U8 | ini >= n} * Int =
+  let (b, nv) = a
+  tail set4{n}(b, nv, 0, (cvt U32 4041331395), (cvt U32 3030750855), (cvt U32 2020170315), (cvt U32 1009589775))
+
+def test3(u : Unit) : Int =
+  let kl = nameI 16
+  let (kek, fz0) = kek2{kl}((newBuf[U8] kl), kl)
+  let sl = nameI 40
+  let s = publish (newBuf[U8] sl)
+  let fz1 = fz0 + (ct32{sl}(s, sl))
+  let ol = nameI 32
+  let (kek1, out, c) = aesUnwrap{kl, sl, ol}(kek, kl, s, sl, 0, 40, (newBuf[U8] ol), ol)
+  let el = nameI 32
+  let e = publish (newBuf[U8] el)
+  let fz2 = fz1 + (set4P{el}(e, el, 0, (cvt U32 66051), (cvt U32 67438087), (cvt U32 134810123), (cvt U32 202182159)))
+  let fz3 = fz2 + (set4P{el}(e, el, 16, (cvt U32 269554195), (cvt U32 336926231), (cvt U32 404298267), (cvt U32 471670303)))
+  let (out1, r) = diffO{ol, el}(out, ol, e, el, 0, 32)
+  ret (bFixed(fz3, (code(3, (codeIs(c, 0, r))))))
+
+def test4(u : Unit) : Int =
+  let kl = nameI 16
+  let (kek, fz0) = kek2{kl}((newBuf[U8] kl), kl)
+  let pl = nameI 32
+  let (p, fz1s) = rampO{pl}((newBuf[U8] pl), pl, 0, 32)
+  let fz1 = fz0 + fz1s
+  let ol = nameI 40
+  let out = publish (newBuf[U8] ol)
+  let (kek1, p1, c) = aesWrap{kl, pl, ol}(kek, kl, p, pl, 32, out, ol)
+  let el = nameI 40
+  let e = publish (newBuf[U8] el)
+  let fz2 = fz1 + (ct32{el}(e, el))
+  ret (bFixed(fz2, (code(4, (codeIs(c, 0, (diffP{ol, el}(out, ol, e, el, 0, 40))))))))
+
+def test5(u : Unit) : Int =
+  let kl = nameI 16
+  let (kek, fz1s) = rampO{kl}((newBuf[U8] kl), kl, 0, 16)
+  let fz1 = fz1s
+  let sl = nameI 24
+  let s = publish (newBuf[U8] sl)
+  let fz2 = fz1 + (ct41{sl}(s, sl))
+  let fz3 = fz2 + (putBc{sl}(s, sl, 23, (cvt U8 228)))
+  let ol = nameI 16
+  let (out0, fz4s) = fillOc{ol}((newBuf[U8] ol), ol, 0, 16, (cvt U8 255))
+  let fz4 = fz3 + fz4s
+  let (kek1, out, c) = aesUnwrap{kl, sl, ol}(kek, kl, s, sl, 0, 24, out0, ol)
+  let el = nameI 16
+  let e = publish (newBuf[U8] el)
+  let (out1, r) = diffO{ol, el}(out, ol, e, el, 0, 16)
+  ret (bFixed(fz4, (code(5, (codeIs(c, 1, r))))))
+
+-- 2 when aesUnwrap of s[off..off+len) into a buffer of ol slots refuses the length, else r.
+def badLen{r, o}(a : {Loc pub Array[r] U8 | ini >= r} * Int[r] * Int * Int * {Loc own Array[o] U8 | ini >= o} * Int[o] * Int) : Int =
+  let (s, sl, off, len, out, ol, w) = a
+  let kl = nameI 16
+  let (kek, fz1s) = rampO{kl}((newBuf[U8] kl), kl, 0, 16)
+  let fz1 = fz1s
+  let (kek1, out1, c) = aesUnwrap{kl, r, o}(kek, kl, s, sl, off, len, out, ol)
+  if c = 2 then
+    ret (bFixed(fz1, 0))
+  else
+    ret (bFixed(fz1, w))
+
+def test6(u : Unit) : Int =
+  let sl = nameI 24
+  let s = publish (newBuf[U8] sl)
+  let fz1 = ct41{sl}(s, sl)
+  let ol = nameI 16
+  let r1 = badLen{sl, ol}(s, sl, 0, 20, (newBuf[U8] ol), ol, 1)
+  let r2 = badLen{sl, ol}(s, sl, 0, 16, (newBuf[U8] ol), ol, 2)
+  let r3 = badLen{sl, ol}(s, sl, 8, 24, (newBuf[U8] ol), ol, 3)
+  let ql = nameI 8
+  let r4 = badLen{sl, ql}(s, sl, 0, 24, (newBuf[U8] ql), ql, 4)
+  let kl = nameI 16
+  let (kek, fz2s) = rampO{kl}((newBuf[U8] kl), kl, 0, 16)
+  let fz2 = fz1 + fz2s
+  let pl = nameI 16
+  let (kek1, p1, c5) = aesWrap{kl, pl, sl}(kek, kl, (newBuf[U8] pl), pl, 8, s, sl)
+  let r5 = codeIs(c5, 2, 0)
+  if r1 = 0 then
+    if r2 = 0 then
+      if r3 = 0 then
+        if r4 = 0 then
+          if r5 = 0 then
+            ret (bFixed(fz2, 0))
+          else
+            ret (bFixed(fz2, (code(6, 5))))
+        else
+          ret (bFixed(fz2, (code(6, 4))))
+      else
+        ret (bFixed(fz2, (code(6, 3))))
+    else
+      ret (bFixed(fz2, (code(6, 2))))
+  else
+    ret (bFixed(fz2, (code(6, 1))))
+
+def main(u : Unit) : Int =
+  let r1 = test1(())
+  if r1 = 0 then
+    let r2 = test2(())
+    if r2 = 0 then
+      let r3 = test3(())
+      if r3 = 0 then
+        let r4 = test4(())
+        if r4 = 0 then
+          let r5 = test5(())
+          if r5 = 0 then
+            tail test6(())
+          else
+            ret r5
+        else
+          ret r4
+      else
+        ret r3
+    else
+      ret r2
+  else
+    ret r1

@@ -1,0 +1,15 @@
+CoreLang.Ty : Type
+CoreTerm.Cx : Type
+CoreTerm.Cx.torn : CoreTerm.Cx → List CoreTerm.Torn
+CoreTerm.Cx.vars : CoreTerm.Cx → List (String × CoreLang.Ty × Bool)
+CoreTerm.Torn : Type
+CoreTerm.Torn.ty : CoreTerm.Torn → CoreLang.Ty
+CoreTerm.Torn.x : CoreTerm.Torn → String
+CoreTerm.bindersOf : CoreTerm.Cx → String → List (String × CoreLang.Ty)
+  := fun cx x =>
+  match List.find? (fun x_1 => x_1.fst == x) cx.vars with
+  | some (fst, t, snd) => [(x, t)]
+  | none =>
+    match List.find? (fun x_1 => x_1.x == x) cx.torn with
+    | some tn => [(x, tn.ty)]
+    | none => []

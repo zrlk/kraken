@@ -26,6 +26,7 @@ the landing), for a consumer whose pairs may be at `newBuf`
   `AllocInv.land` (the landing back to idle at the new cursor).
 -/
 import Spike.Lib.AllocRow
+import Spike.Lib.FreshLabelFacts
 
 namespace Spike.Lib.AllocInv
 
@@ -138,8 +139,7 @@ theorem FreshInv.place {lbl : WeakMem.AllocLabel → Option Nat} {base n i na : 
     FreshInv (fun l' => if l' = freshLabel base n i na then some A else lbl l') base n i (na + 1) := by
   intro k hk
   have hne : freshLabel base n i k ≠ freshLabel base n i na := fun he => by
-    have h0 : base + i + n * k = base + i + n * na := he
-    have := Nat.eq_of_mul_eq_mul_left hn (show n * k = n * na by omega)
+    have := FreshLabelFacts.freshLabel_inj_k hn he
     omega
   simp only [hne, ite_false]
   exact h k (by omega)

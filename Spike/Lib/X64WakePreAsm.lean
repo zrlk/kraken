@@ -21,7 +21,7 @@ from the consumer's node obligations over a held predicate `H` and a
   The load's relation `hinit` and `TIC` there `hti0`
   (`Spike.Lib.X64WakePreTi.ti0_of`) are the instance's.
 - `init_of_loadAH`, `wake_init`: `hinit` at a one-thread start by
-  `pre_loadAH`, and at wake.w's (`tidStartT 2`, heap use `hbox0` a
+  `pre_loadAH`, and at wake.w's (`tidStartT lbs`, heap use `hbox0` a
   hypothesis);
 - `pre1T_of_seg`: `pre1T_of` from the segments (`inst_of_segWA2CH2`), at
   `I2 …` and `HeldOk2 Λ r0 r1`, `hnw` from the write tail `Dt` off fd 1.
@@ -38,6 +38,8 @@ import Spike.Lib.X64WakePreTi
 import Spike.Lib.X64WriteDead
 import Spike.Lib.X64SFactsACH
 import Spike.Lib.X64ConsumerACorrectClH
+
+variable {lbs : Nat}
 
 namespace Spike.Lib.X64WakePreAsm
 
@@ -131,25 +133,26 @@ theorem init_of_loadAH {E : Entry} {tcells : List (Directive × Nat)} {secs : Da
     exact initFits_words fun q hq => (List.mem_append.mp hq).elim (image_fit hwf q) (rodataWords_fit _ _ _ q)
   · cases h
 
+variable (lbs) in
 /-- `wake_init`'s thread: `main` entered on its own `ThreadId`. -/
-abbrev wakeTh0 : TermRun.TTh := (tidStartT 2).ths[0]'(by decide)
+abbrev wakeTh0 : TermRun.TTh := (tidStartT lbs).ths[0]'(by show 0 < 1; decide)
 
 open Scc.Cert.Link in
 /-- **wake.w's load is related** (`pre1T_of`'s `hinit`, by `init_of_loadAH`
-at the start `tidStartT 2`): the source start is `wake_start`'s, its heap
+at the start `tidStartT lbs`): the source start is `wake_start`'s, its heap
 use `hbox0` (the main thread's `ThreadId` box) a hypothesis until the heap
 box lands. -/
 theorem wake_init {arch : WeakMem.Arch} {E : Entry} {asm : Asm} {tcells : List (Directive × Nat)} {secs : DataSecs}
     {code : String → Option Nat} {lsize : Lsize} {name : WeakMem.AllocLabel → String}
     (hpa : cellsOf asm = some tcells) (hd : dataSections asm.text = some secs) (hwf : Λ.WF)
     (himg : imageOk Λ secs code = true) (hss : StaticSyms Λ secs code lsize name) (hw : wideIn (tcells.map (·.1)) = true)
-    (hbox0 : heapUse (tidStartT 2) = 0)
+    (hbox0 : heapUse (tidStartT Spike.Lib.X64WakeT1.wakeLbs) = 0)
     (hst : I Λ.static lsize (threadAt E Λ.code.lo tcells (loadSyms Λ secs.rodata))
-      ⟨wakeTh0.term, wakeTh0.env, none⟩ wakeTh0.stack)
-    (hfr0 : AllocInv.FreshInv Λ.static (tidStartT 2).lbase (tidStartT 2).n 0 wakeTh0.nalloc)
+      ⟨(wakeTh0 Spike.Lib.X64WakeT1.wakeLbs).term, (wakeTh0 Spike.Lib.X64WakeT1.wakeLbs).env, none⟩ (wakeTh0 Spike.Lib.X64WakeT1.wakeLbs).stack)
+    (hfr0 : AllocInv.FreshInv Λ.static (tidStartT Spike.Lib.X64WakeT1.wakeLbs).lbase (tidStartT Spike.Lib.X64WakeT1.wakeLbs).n 0 (wakeTh0 Spike.Lib.X64WakeT1.wakeLbs).nalloc)
     (hH0 : H (threadAt E Λ.code.lo tcells (loadSyms Λ secs.rodata)) [])
     (hown0 : ∀ t0 : T.M.Cfg, loadParsed (kernel 1) E Λ tcells secs asm.labelOffs = some t0 →
-      OwnInit (own (threadAt E Λ.code.lo tcells (loadSyms Λ secs.rodata)) wakeTh0.stack) t0.1.mem ∧
+      OwnInit (own (threadAt E Λ.code.lo tcells (loadSyms Λ secs.rodata)) (wakeTh0 Spike.Lib.X64WakeT1.wakeLbs).stack) t0.1.mem ∧
       MemInv G t0.1.mem ∧ (∀ a, (AllocRow.freeR ar.heap ar.cells 0).contains a → t0.1.mem.initVal (wordLoc a) = 0) ∧
       t0.1.mem.initVal (wordLoc ar.ctr) = 0)
     (hstat : Λ.static = fun _ => none)
@@ -159,8 +162,8 @@ theorem wake_init {arch : WeakMem.Arch} {E : Entry} {asm : Asm} {tcells : List (
   intro d h
   have hl : loadParsed (kernel 1) E Λ tcells secs asm.labelOffs = some d := (load_of_parsed (kernel 1) E Λ hpa hd).symm.trans h
   obtain ⟨ho, hg, hz0, hc0⟩ := hown0 d hl
-  exact init_of_loadAH (P := srcPo 2 arch wakeSrc) (th₀ := wakeTh0) hwf himg hss hw
-    (show progInitT wakeSrc 2 (tidStartT 2) by rw [wake_start]) rfl rfl rfl rfl hbox0 hst hfr0 hH0 ho hg hstat
+  exact init_of_loadAH (P := srcPo 2 arch wakeSrc) (th₀ := wakeTh0 Spike.Lib.X64WakeT1.wakeLbs) hwf himg hss hw
+    (show progInitT wakeSrc (tidStartT Spike.Lib.X64WakeT1.wakeLbs) by rw [wake_start]) rfl rfl rfl rfl hbox0 hst hfr0 hH0 ho hg hstat
     hsub hal hz0 hc0 hl
 
 /-- **The pre-spawn obligations of wake.w from the consumer's** at

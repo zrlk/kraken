@@ -37,7 +37,7 @@ local macro "omega_t" : tactic => `(tactic| ((try simp only [Time, View] at *) <
 /-- **Dequeuer `w`'s dequeue** with result `x`: a message of `head` at `V`
 of thread `w` and 64-bit value `x`. -/
 def Deq3 (m : Memory) (P : Params) (w : Nat) (V : Time) (x : BitVec 64) : Prop :=
-  ∃ vh, m.get? V = some ⟨P.head, vh, w⟩ ∧ BitVec.setWidth 64 vh = x
+  ∃ vh, m.get? V = some ⟨P.head, vh, w, Option.none⟩ ∧ BitVec.setWidth 64 vh = x
 
 theorem Deq3.mono {m m' : Memory} (h : m.Prefix m') {P : Params} {w : Nat} {V : Time} {x : BitVec 64}
     (hd : Deq3 m P w V x) : Deq3 m' P w V x :=
@@ -64,7 +64,7 @@ include E hW hL hi htot htrk
 
 /-- **A `head` message of thread `w`** is a dequeuer's, and its slot holds
 `w`'s pop token whole. -/
-theorem msg_pop {V : Time} {v : Val} {w : Nat} (hg : c.mem.get? V = some ⟨P.head, v, w⟩) :
+theorem msg_pop {V : Time} {v : Val} {w : Nat} {d : Option DevTag} (hg : c.mem.get? V = some ⟨P.head, v, w, d⟩) :
     (w = 1 ∨ w = 2) ∧ ∃ s ∈ g.u, s.key = (P.head, V) ∧ TokFrozen (P.popTok w) s.res := by
   have hxw : P.IsW P.head := .inl rfl
   have hrd : c.mem.read? (P.head, V).1 (P.head, V).2 = some v := read?_of_get? hg
@@ -82,7 +82,7 @@ theorem msg_pop {V : Time} {v : Val} {w : Nat} (hg : c.mem.get? V = some ⟨P.he
 /-- **A `head` message of thread `w` is `w`'s record**: if thread `k` holds
 `w`'s record `x`, then `x` is the message's value. -/
 theorem done_of_msg {k : Nat} (hk : k < c.threads.size) {w : Nat} {x : BitVec 64}
-    (hd : DoneD3 c.mem P w (rF k) x) {V : Time} {v : Val} (hg : c.mem.get? V = some ⟨P.head, v, w⟩) :
+    (hd : DoneD3 c.mem P w (rF k) x) {V : Time} {v : Val} {d : Option DevTag} (hg : c.mem.get? V = some ⟨P.head, v, w, d⟩) :
     x = BitVec.setWidth 64 v := by
   obtain ⟨-, s, hs, hks, hts⟩ := msg_pop E hW hL hi htot htrk hg
   rcases hd with ⟨-, htk⟩ | ⟨V', vh, hg', rfl⟩
@@ -104,7 +104,7 @@ theorem deq3_val {w : Nat} {V : Time} {x : BitVec 64} (hd : Deq3 c.mem P w V x) 
 /-- **A dequeue of `n2`** overwrote an `n1` `head` message of the other
 dequeuer `w'`. -/
 theorem deq3_n2 {w : Nat} {V : Time} (hd : Deq3 c.mem P w V P.n2) :
-    ∃ V' v' w', V' < V ∧ c.mem.get? V' = some ⟨P.head, v', w'⟩ ∧ BitVec.setWidth 64 v' = P.n1 ∧ w' ≠ w := by
+    ∃ V' v' w' d', V' < V ∧ c.mem.get? V' = some ⟨P.head, v', w', d'⟩ ∧ BitVec.setWidth 64 v' = P.n1 ∧ w' ≠ w := by
   obtain ⟨vh, hg, hv⟩ := hd
   obtain ⟨tr, z, htr, hrz, -, h⟩ := head_msg E hW hL hi htot hg
   have hz : BitVec.setWidth 64 z = P.n1 := by
@@ -117,10 +117,10 @@ theorem deq3_n2 {w : Nat} {V : Time} (hd : Deq3 c.mem P w V P.n2) :
     subst hrz
     exact hL.s1 (hi.head.symm.trans hz)
   obtain ⟨wm, hgm, hl, hvm⟩ := get?_of_read? htr0 hrz
-  obtain ⟨x', v', w'⟩ := wm
+  obtain ⟨x', v', w', d'⟩ := wm
   simp only at hl hvm
   subst hl hvm
-  refine ⟨tr, v', w', htr, hgm, hz, fun hw => ?_⟩
+  refine ⟨tr, v', w', d', htr, hgm, hz, fun hw => ?_⟩
   subst hw
   obtain ⟨-, s, hs, hks, hts⟩ := msg_pop E hW hL hi htot htrk hgm
   obtain ⟨-, s', hs', hks', hts'⟩ := msg_pop E hW hL hi htot htrk hg
@@ -140,7 +140,7 @@ theorem final_values3 {k1 k2 : Nat} (hk1 : k1 < c.threads.size) (hk2 : k2 < c.th
     subst hx
     rcases hd with ⟨h0, -⟩ | ⟨V, hV⟩
     · exact absurd h0 hL.n2z
-    obtain ⟨V', v', w'', -, hg', hv', hne⟩ := deq3_n2 E hW hL hi htot htrk hV
+    obtain ⟨V', v', w'', _, -, hg', hv', hne⟩ := deq3_n2 E hW hL hi htot htrk hV
     obtain ⟨hw'', -⟩ := msg_pop E hW hL hi htot htrk hg'
     have : w'' = w' := by omega
     subst this

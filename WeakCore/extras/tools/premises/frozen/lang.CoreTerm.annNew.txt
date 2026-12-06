@@ -1,0 +1,8 @@
+CoreLang.Ty : Type
+CoreTerm.At : Type
+CoreTerm.Op : Type
+CoreTerm.annNew : CoreTerm.Op → Option CoreLang.Ty
+  := fun x =>
+  match x with
+  | CoreTerm.Op.new a (some T) => some T
+  | x => none

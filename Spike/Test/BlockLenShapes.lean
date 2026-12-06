@@ -52,6 +52,7 @@ def insts : List Inst :=
     ops.map fun v => .store o w ⟨"b", k⟩ v) ++
   [RmwOp.xchg, .add].flatMap (fun op => disps.flatMap fun k => ops.map fun v =>
     .rmw op "d" ⟨"b", k⟩ v) ++
+  disps.flatMap (fun k => ops.flatMap fun e => ops.map fun n => .cas "d" ⟨"b", k⟩ e n) ++
   [Fence.ld, .st, .full].map .fence ++
   (List.range (maxArgs + 1)).flatMap (fun n => (List.range (maxRets + 1)).flatMap fun m =>
     [Operand.reg "a", .imm 0x123456789abcdef1].map fun o => .call (resOf m) "g" (argsOf o n)) ++

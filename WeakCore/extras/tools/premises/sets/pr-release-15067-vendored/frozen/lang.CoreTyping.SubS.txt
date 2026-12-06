@@ -1,0 +1,52 @@
+CoreLang.Cap : Type
+CoreLang.Cap.le : CoreLang.Cap → CoreLang.Cap → Bool
+CoreLang.CodeKind.plain : CoreLang.CodeKind
+CoreLang.CodeKind.restricted : Nat → Nat → Bool → CoreLang.CodeKind
+CoreLang.Idx : Type
+CoreLang.Mode : Type
+CoreLang.Pred : Type
+CoreLang.Pred.ini : CoreLang.Idx → CoreLang.Pred
+CoreLang.Ty : Type
+CoreLang.Ty.cap : CoreLang.Cap → CoreLang.Idx → CoreLang.Ty
+CoreLang.Ty.code : CoreLang.Ty → CoreLang.Ty → CoreLang.CodeKind → CoreLang.Ty
+CoreLang.Ty.int : CoreLang.Ty
+CoreLang.Ty.intS : CoreLang.Idx → CoreLang.Ty
+CoreLang.Ty.prod : CoreLang.Ty → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.ptr : CoreLang.Mode → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.ptrOpt : CoreLang.Mode → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.refine : CoreLang.Ty → CoreLang.Pred → CoreLang.Ty
+CoreLang.Ty.sum : CoreLang.Ty → CoreLang.Ty → CoreLang.Ty
+CoreTerm.Cx : Type
+CoreTyping.IEq : CoreTerm.Cx → Nat → CoreLang.Idx → CoreLang.Idx → Prop
+CoreTyping.LeI : CoreTerm.Cx → CoreLang.Idx → CoreLang.Idx → Prop
+CoreTyping.MEq : CoreTerm.Cx → Nat → CoreLang.Mode → CoreLang.Mode → Prop
+CoreTyping.SubS : CoreTerm.Cx → CoreLang.Ty → CoreLang.Ty → Prop
+  | CoreTyping.SubS.eq : ∀ {cx : CoreTerm.Cx} {σ τ : CoreLang.Ty}, CoreTyping.TyEqS cx 0 σ τ → CoreTyping.SubS cx σ τ
+  | CoreTyping.SubS.intS : ∀ {cx : CoreTerm.Cx} {i : CoreLang.Idx}, CoreTyping.SubS cx (CoreLang.Ty.intS i) CoreLang.Ty.int
+  | CoreTyping.SubS.refine : ∀ {cx : CoreTerm.Cx} {t : CoreLang.Ty} {ψ : CoreLang.Pred} {u : CoreLang.Ty},
+  CoreTyping.SubS cx t u → CoreTyping.SubS cx (t.refine ψ) u
+  | CoreTyping.SubS.iniWeak : ∀ {cx : CoreTerm.Cx} {t u : CoreLang.Ty} {i j : CoreLang.Idx},
+  CoreTyping.TyEqS cx 0 t u →
+    CoreTyping.LeI cx j i → CoreTyping.SubS cx (t.refine (CoreLang.Pred.ini i)) (u.refine (CoreLang.Pred.ini j))
+  | CoreTyping.SubS.nonNull : ∀ {cx : CoreTerm.Cx} {μ ν : CoreLang.Mode} {t u : CoreLang.Ty},
+  CoreTyping.MEq cx 0 μ ν →
+    CoreTyping.TyEqS cx 0 t u → CoreTyping.SubS cx (CoreLang.Ty.ptr μ t) (CoreLang.Ty.ptrOpt ν u)
+  | CoreTyping.SubS.prod : ∀ {cx : CoreTerm.Cx} {a b a' b' : CoreLang.Ty},
+  CoreTyping.SubS cx a a' → CoreTyping.SubS cx b b' → CoreTyping.SubS cx (a.prod b) (a'.prod b')
+  | CoreTyping.SubS.sum : ∀ {cx : CoreTerm.Cx} {a b a' b' : CoreLang.Ty},
+  CoreTyping.SubS cx a a' → CoreTyping.SubS cx b b' → CoreTyping.SubS cx (a.sum b) (a'.sum b')
+  | CoreTyping.SubS.cap : ∀ {cx : CoreTerm.Cx} {c c' : CoreLang.Cap} {r s : CoreLang.Idx},
+  c.le c' = true → CoreTyping.IEq cx 0 r s → CoreTyping.SubS cx (CoreLang.Ty.cap c r) (CoreLang.Ty.cap c' s)
+  | CoreTyping.SubS.codeR : ∀ {cx : CoreTerm.Cx} {a b a' b' : CoreLang.Ty} {f s : Nat} {ro : Bool},
+  CoreTyping.TyEqS cx 0 a a' →
+    CoreTyping.TyEqS cx 0 b b' →
+      CoreTyping.SubS cx (a.code b (CoreLang.CodeKind.restricted f s ro)) (a'.code b' CoreLang.CodeKind.plain)
+  | CoreTyping.SubS.codeRR : ∀ {cx : CoreTerm.Cx} {a b a' b' : CoreLang.Ty} {f s : Nat} {ro : Bool} {f' s' : Nat} {ro' : Bool},
+  f ≤ f' →
+    s ≤ s' →
+      (ro' = true → ro = true) →
+        CoreTyping.TyEqS cx 0 a a' →
+          CoreTyping.TyEqS cx 0 b b' →
+            CoreTyping.SubS cx (a.code b (CoreLang.CodeKind.restricted f s ro))
+              (a'.code b' (CoreLang.CodeKind.restricted f' s' ro'))
+CoreTyping.TyEqS : CoreTerm.Cx → Nat → CoreLang.Ty → CoreLang.Ty → Prop

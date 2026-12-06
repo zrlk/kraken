@@ -81,7 +81,7 @@ segment at depth inside `SFactsS` at the budget's arena and the overflow
 stub's write tail (`hS`, from `_start`'s node at the entry frame `F` and the
 empty frames, never leaving), the loaded thread at that node (`hent`), gives
 `Correct` over the target on parsed texts at `E`. -/
-theorem a64_lower_correctES (hp : Scc.Lower.Accepted1 p = true) {Λ : Scc.Sem.Layout}
+theorem a64_lower_correctES {lbs : Nat} (hp : Scc.Lower.Accepted1 p = true) {Λ : Scc.Sem.Layout}
     (h : placeOKAt pcfg Λ (O) = true) (hs : ∀ l, Λ.static l = none) {B : Scc.Sem.Budget} {arch : WeakMem.Arch}
     {E : Entry} (hE : E.Ok (Ly h).Λ) {F : MachineData → Prop}
     (hent : At (Ly h).exe (Ly h).endPc (entryR E) F (Ret0.entryN (Ly h).lab Spike.Lib.A64Consumer.c0)
@@ -89,7 +89,7 @@ theorem a64_lower_correctES (hp : Scc.Lower.Accepted1 p = true) {Λ : Scc.Sem.La
     (hS : SegWS (WSS h B.cells) (KS h) p (Ly h).Λ.static (MSS h (G0 h))
       ((At (Ly h).exe (Ly h).endPc (entryR E) F
         (Ret0.entryN (Ly h).lab Spike.Lib.A64Consumer.c0)).at []) (fun _ _ _ => False)) :
-    Scc.Sem.Correct (TParE E) (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) p) (Ly h).Λ B
+    Scc.Sem.Correct (TParE E) (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) p) (Ly h).Λ B
       ((O).prog, (O).secs) := by
   have hload : ∃ t0, (TParE E).load ((O).prog, (O).secs) (Ly h).Λ = some t0 :=
     ⟨_, Scc.Cert.Link.A64.loadParsed_of_loadOk (loadOk_link_of_placeOKAt (i := Scc.Lower.imms1Of p) h) hE.1⟩
@@ -109,7 +109,7 @@ theorem a64_lower_correctES (hp : Scc.Lower.Accepted1 p = true) {Λ : Scc.Sem.La
     (Tk' := Spike.Lib.A64.PhRec.Tk (Ly h)) fun _ _ _ _ h => h.elim).step
   exact Spike.Lib.A64ConsumerS.correctKSPE (lsize := fun _ => 0) (name := fun _ => "") rfl hss0 hss
     (wideIn_of_placeOKAt h) ⟨rfl, rfl, hP _ _ _ ⟨hent, rfl⟩⟩ (hs' ▸ AllocInv.FreshInv.init _ _ _) hload
-    (.none (Spike.Lib.srcP1_hooks arch)) (Spike.Lib.srcP1_init arch) hN
+    (.none (Spike.Lib.srcP1_hooks arch lbs)) (Spike.Lib.srcP1_init arch lbs) hN
     (Spike.Lib.A64ConsumerS.safeS_of_accepted1 hp arch _) hT
     (Spike.Lib.A64.PhRec.htk0_of_pc h _ hpc)
     (Spike.Lib.A64.PhRec.hown0_of_pcE h _ hE.1 hpc)
@@ -119,26 +119,26 @@ theorem a64_lower_correctES (hp : Scc.Lower.Accepted1 p = true) {Λ : Scc.Sem.La
 
 /-- **`a64_lower_correctES` at the entry frame `rtF`** (the loaded thread's
 node by `entry_atE`). -/
-theorem a64_lower_correctES_rtF (hp : Scc.Lower.Accepted1 p = true) {Λ : Scc.Sem.Layout}
+theorem a64_lower_correctES_rtF {lbs : Nat} (hp : Scc.Lower.Accepted1 p = true) {Λ : Scc.Sem.Layout}
     (h : placeOKAt pcfg Λ (O) = true) (hs : ∀ l, Λ.static l = none) {B : Scc.Sem.Budget} {arch : WeakMem.Arch}
     {E : Entry} (hE : E.Ok (Ly h).Λ)
     (hS : SegWS (WSS h B.cells) (KS h) p (Ly h).Λ.static (MSS h (G0 h))
       ((At (Ly h).exe (Ly h).endPc (entryR E) (rtF (Ly h))
         (Ret0.entryN (Ly h).lab Spike.Lib.A64Consumer.c0)).at []) (fun _ _ _ => False)) :
-    Scc.Sem.Correct (TParE E) (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) p) (Ly h).Λ B
+    Scc.Sem.Correct (TParE E) (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) p) (Ly h).Λ B
       ((O).prog, (O).secs) :=
   a64_lower_correctES hp h hs hE (entry_atE h _ hE (Spike.Lib.A64.PhRec.hpc_ofPlaceOKE h _ E)) hS
 
 /-- **`a64_lower_correctES` at the entry frame `WordsNone ∧ rtF`** (the
 loaded thread's node by `entry_atE_wn`). -/
-theorem a64_lower_correctES_wn (hp : Scc.Lower.Accepted1 p = true) {Λ : Scc.Sem.Layout}
+theorem a64_lower_correctES_wn {lbs : Nat} (hp : Scc.Lower.Accepted1 p = true) {Λ : Scc.Sem.Layout}
     (h : placeOKAt pcfg Λ (O) = true) (hs : ∀ l, Λ.static l = none) {B : Scc.Sem.Budget} {arch : WeakMem.Arch}
     {E : Entry} (hE : E.Ok (Ly h).Λ)
     (hS : SegWS (WSS h B.cells) (KS h) p (Ly h).Λ.static (MSS h (G0 h))
       ((At (Ly h).exe (Ly h).endPc (entryR E)
         (fun m => Spike.Lib.DmemPriv.WordsNone (Ly h).Λ m.dmem ∧ rtF (Ly h) m)
         (Ret0.entryN (Ly h).lab Spike.Lib.A64Consumer.c0)).at []) (fun _ _ _ => False)) :
-    Scc.Sem.Correct (TParE E) (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) p) (Ly h).Λ B
+    Scc.Sem.Correct (TParE E) (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) p) (Ly h).Λ B
       ((O).prog, (O).secs) :=
   a64_lower_correctES hp h hs hE (entry_atE_wn h _ hE (Spike.Lib.A64.PhRec.hpc_ofPlaceOKE h _ E)) hS
 

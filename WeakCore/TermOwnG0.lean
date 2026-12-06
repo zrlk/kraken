@@ -53,6 +53,7 @@ theorem soloNP_snoc_thread {c0 c : Cfg} (h : SoloNP p k arch i r c0 c) :
   | thread hs' hn' _ ih => exact fun c1 hs hn => .thread hs' hn' (ih c1 hs hn)
   | prom a v w hw _ ih => exact fun c1 hs hn => .prom a v w hw (ih c1 hs hn)
   | ext hs' _ ih => exact fun c1 hs hn => .ext hs' (ih c1 hs hn)
+  | havoc hs' _ ih => exact fun c1 hs hn => .havoc hs' (ih c1 hs hn)
 
 theorem soloNP_snoc_prom {c0 c : Cfg} (h : SoloNP p k arch i r c0 c) :
     ∀ a v w, w < c.mem.size → SoloNP p k arch i r c0 (promise c i a v w) := by
@@ -61,6 +62,7 @@ theorem soloNP_snoc_prom {c0 c : Cfg} (h : SoloNP p k arch i r c0 c) :
   | thread hs' hn' _ ih => exact fun a v w hw => .thread hs' hn' (ih a v w hw)
   | prom a' v' w' hw' _ ih => exact fun a v w hw => .prom a' v' w' hw' (ih a v w hw)
   | ext hs' _ ih => exact fun a v w hw => .ext hs' (ih a v w hw)
+  | havoc hs' _ ih => exact fun a v w hw => .havoc hs' (ih a v w hw)
 
 /-- An extern move extends a `SoloNP` run (it is never a `publish`). -/
 theorem soloNP_snoc_ext {c0 c : Cfg} (h : SoloNP p k arch i r c0 c) :
@@ -70,6 +72,17 @@ theorem soloNP_snoc_ext {c0 c : Cfg} (h : SoloNP p k arch i r c0 c) :
   | thread hs' hn' _ ih => exact fun c1 hs => .thread hs' hn' (ih c1 hs)
   | prom a v w hw _ ih => exact fun c1 hs => .prom a v w hw (ih c1 hs)
   | ext hs' _ ih => exact fun c1 hs => .ext hs' (ih c1 hs)
+  | havoc hs' _ ih => exact fun c1 hs => .havoc hs' (ih c1 hs)
+
+/-- (Dev) A havoc move extends a `SoloNP` run (it is never a `publish`). -/
+theorem soloNP_snoc_havoc {c0 c : Cfg} (h : SoloNP p k arch i r c0 c) :
+    ∀ c1, HavocStep k arch c i c1 → SoloNP p k arch i r c0 c1 := by
+  induction h with
+  | refl => exact fun c1 hs => .havoc hs (.refl _)
+  | thread hs' hn' _ ih => exact fun c1 hs => .thread hs' hn' (ih c1 hs)
+  | prom a v w hw _ ih => exact fun c1 hs => .prom a v w hw (ih c1 hs)
+  | ext hs' _ ih => exact fun c1 hs => .ext hs' (ih c1 hs)
+  | havoc hs' _ ih => exact fun c1 hs => .havoc hs' (ih c1 hs)
 
 /-- Any message of the plant configuration stays in memory along a run from it. -/
 theorem memT {cP c : Cfg} {thP : TTh} {a0 : Address} {v0 : WeakMem.Val} {w : Ts} {t : Nat} {m : Msg}
@@ -100,16 +113,19 @@ theorem noFulT {cP : Cfg} {thP : TTh} {a0 b a' : Address} {v0 : WeakMem.Val} {g 
     (hc : Certified p k arch c i) (hth : c.ths[i]? = some th) : t ∈ th.promises := by
   apply Classical.byContradiction
   intro hB
-  obtain ⟨E, ⟨hx, -, hm, -⟩, hpf⟩ := hPfr c th hs hc hth
+  obtain ⟨E, ⟨hx, hTE, hm, -⟩, hpf⟩ := hPfr c th hs hc hth
   have hmB := memT hthP hmt hs.toSolo
   have hca' : E.sto b.label = some ca := hx.2.2.2.2.1 _ _ hca
   have hcr' : E.sto r = some cr := hx.2.2.2.2.1 _ _ hcr
   rcases hm.1.1 t ⟨b, .loc a' g, wt⟩ ca hB hmB hca' with h | h
   · cases h
-  · rcases wordOK_locPub (a := a') (g := g) h hno rfl with ⟨c1, f, -, hf⟩ | ⟨B, hbx⟩
+  · rcases wordOK_locPub (a := a') (g := g) h hno rfl with ⟨c1, f, -, hf⟩ | ⟨B, hbx⟩ | hd
     · rw [ha, hpf] at hf; cases hf
     · have h2 := (hm.2.2.2.2.2.2.2.2.2.1.2.2 _ _ hbx).1
       rw [ha, hcr'] at h2; cases h2
+    · rw [ha] at hd; rcases hd with hd | hk
+      · rw [hTE.devFree.sto r hd] at hcr'; cases hcr'
+      · rw [(hm.2.2.2.2.2.2.2.2.2.1.2.1.2.2 r hk).1] at hcr'; cases hcr'
 
 /-- **(C) No fulfil of `B` before `publish r`**: at a certified configuration reached by `SoloNP r`,
 `B` is still a promise. -/
@@ -190,6 +206,14 @@ theorem winLe_cert {cP : Cfg} {a0 : Address} {v0 : WeakMem.Val} {w : Ts} {t : Na
       · simp only [hk, ↓reduceIte] at h2; exact h2
     · exact ih hn hP1 { th with term := e1, env := (x1, .tid, [cst (.loc ⟨lb, 0⟩ 0)]) :: th.env }
         (set_self (tr := c.trace) hth) hB
+  | havoc hs hrest ih =>
+    rename_i c c1 c2
+    intro hn hP th hth hB
+    have hc1 : Certified p k arch c1 i := ⟨_, hrest, hn⟩
+    have hP1 := soloNP_snoc_havoc hP c1 hs
+    obtain ⟨th0, th1, h0, h1, hv, -⟩ := winInv_havoc (winInv_refl hth) hs
+    rw [hth] at h0; cases h0
+    exact Nat.le_trans hv (ih hn hP1 th1 h1 (hNo c1 th1 hP1 hc1 h1))
 
 /-- **G-0 at any planted root edge** `t` (`B` itself or an older outstanding promise of thread
 `i`) whose message `⟨b, .loc a' g, wt⟩` names `r`: the window `vWr ≤ wt`, from `PfrX`.  The

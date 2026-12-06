@@ -11,6 +11,8 @@
 import Spike.Lib.A64WakeLand4
 import Spike.Lib.A64WakeRootUL
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.WakePh.RootUL
 
 open CoreLang CoreTerm
@@ -49,26 +51,26 @@ set_option hygiene false in
 local notation "R1" => Spike.Lib.A64.Rt.PreChild.r1Of (Ly).lab
 
 set_option hygiene false in
-local notation "MS" => Spike.Lib.WakeRoot.msBot hp IW ls0 (Land.CtxR hp IW ls0) E []
+local notation "MS" => Spike.Lib.WakeRoot.msBot lbs hp IW ls0 (Land.CtxR lbs hp IW ls0) E []
 
 set_option hygiene false in
-local notation "MU" => Spike.Lib.A64.WakePh.StartH0U.msU hp ls0 (Land.CtxR hp IW ls0) E []
+local notation "MU" => Spike.Lib.A64.WakePh.StartH0U.msU lbs hp ls0 (Land.CtxR lbs hp IW ls0) E []
 
 set_option hygiene false in
 local notation "TGE" => Spike.Lib.A64.Flow.WakeWc.tpG (UInt64.ofBitVec (pinA (Ly).lab + 0#64 + 8#64))
   (WS (Ly) (Spike.Lib.A64.Rt.Reserve.ntA (Ly).lab) (Spike.Lib.WakeOD.arW hp IW) wakeSrc DtW
-    (Spike.Lib.WakeOD.ClW hp IW) (Land.CtxR hp IW ls0 E) (L0T (Ly).Λ) (ls0T (ls0 E)) (frM E)
+    (Spike.Lib.WakeOD.ClW hp IW) (Land.CtxR lbs hp IW ls0 E) (L0T lbs (Ly).Λ) (ls0T lbs (ls0 E)) (frM E)
     (X0W (Ly) (Spike.Lib.WakeOSide.aW hp IW E)))
 
 set_option hygiene false in
-local notation "JW" => fun σC => wJ0 (wNC (Ly).lab (JS (Ly) 0#64 c0W)).J σC
+local notation "JW" => fun σC => wJ0 (wNC (Ly).lab (JS (Ly) 0#64 (c0W lbs))).J σC
 
 /-- **`HLandU` at `IW`** from `msU`-form `hWp`/`hWs` and `h1`'s statement
 (no `hUn1`): `hland_seg` at `msU`, `keepUn`, `inv0_of_habW`. -/
 theorem hland_RU (E : Entry) (hpa : textProgram SccCertificate.asm = .ok o.prog)
     (hwp : textProgram SccCertificate.asm = .ok wakeProg) (hlo0 : Λ0.code.lo = Spike.Lib.A64.WakePh.lo)
     (hc : Spike.Lib.A64.Rt.CtrZ o) (hA13 : Scc.Cert.Spawn.A64.a13data (Ly).Λ o.prog o.secs = true)
-    {F0 : MachineData → Prop} (h1 : Spike.Lib.WakeRoot.H1R hp IW ls0 (Land.CtxR hp IW ls0) MS F0 E)
+    {F0 : MachineData → Prop} (h1 : Spike.Lib.WakeRoot.H1R lbs hp IW ls0 (Land.CtxR lbs hp IW ls0) MS F0 E)
     (hF0 : ∀ v m0 σC m, wF (swR v (-384) 0) 336 (FS (Ly) RS 384 0#64 v) m0 σC m → F0 m)
     (hWp : ∀ v m0 σC, WcPreW (Spike.Lib.A64.Flow.NoMsrW (TGE) (Spike.Lib.A64.PhRec.K (Ly) RS))
       (Spike.Lib.A64.PhRec.K (Ly) RS) (Ly).exe (Ly).endPc (wR (swR v (-384) 0) 336)
@@ -78,7 +80,7 @@ theorem hland_RU (E : Entry) (hpa : textProgram SccCertificate.asm = .ok o.prog)
       (Spike.Lib.A64.PhRec.K (Ly) RS) (Ly).exe (Ly).endPc (wR (swR v (-384) 0) 336)
       (wF (swR v (-384) 0) 336 (FS (Ly) RS 384 0#64 v) m0 σC)
       (tpXa MU (UInt64.ofBitVec (pinA (Ly).lab + 0#64 + 8#64))) ((JW) σC)) :
-    HLandU hp ls0 frM E := by
+    HLandU lbs hp ls0 frM E := by
   -- the ranges: `r1Of` in the pool, disjoint from `rS0`
   have hsub1 := Spike.Lib.A64.WakePh.StartPlaceLy.hsub1_W hp IW hA13
   have hbd' : (Spike.Lib.A64.Flow.Ret0.stacksA (Ly).lab).toNat + 32768 < 2 ^ 64 := by
@@ -92,7 +94,7 @@ theorem hland_RU (E : Entry) (hpa : textProgram SccCertificate.asm = .ok o.prog)
   have hwS : (RS).lo + (RS).size ≤ 2 ^ 64 := by omega
   have hd : (R1).Disjoint (RS) := by unfold Scc.Sem.Range.Disjoint; omega
   -- `hxa` at `msU`: the landing is a `Box` given `U r1Of` (`hst0_ofU`'s)
-  have hxa : ∀ v m0 σC l A s c, L0T (Ly).Λ l = none →
+  have hxa : ∀ v m0 σC l A s c, L0T lbs (Ly).Λ l = none →
       At (Ly).exe (Ly).endPc (wR (swR v (-384) 0) 336) (wF (swR v (-384) 0) 336 (FS (Ly) RS 384 0#64 v) m0 σC)
         (bX MU (Ly).lab ((JW) σC) l A) s c → TP (UInt64.ofBitVec (pinA (Ly).lab + 0#64 + 8#64)) s →
         (MU).xa l A 1 s c := by
@@ -110,9 +112,9 @@ theorem hland_RU (E : Entry) (hpa : textProgram SccCertificate.asm = .ok o.prog)
       show (MS).heap + 8 ≤ A ∧ A + 8 * 1 ≤ (MS).heap + 16 * (MS).cells ∧ 1 + 1 ≤ (MS).cells
       rw [hf] at hAo; omega
     refine ⟨hAL, fun hU => .inr ⟨l, A, 1, hl, hAL, rfl, rfl, (h1 l A 1 hl hAL).2.1 s c ?_⟩⟩
-    exact Spike.Lib.A64.WakePh.Hxa.box_landing hp ls0 (Land.CtxR hp IW ls0) E hA13 hF0 hA' htp hU
+    exact Spike.Lib.A64.WakePh.Hxa.box_landing hp ls0 (Land.CtxR lbs hp IW ls0) E hA13 hF0 hA' htp hU
   intro ms0 R F q hms hG hok s c hAt htp hu
-  obtain ⟨X, rfl⟩ : ∃ X, ms0 = { Land.refW hp IW ls0 E with xa := X } := ⟨_, hms⟩
+  obtain ⟨X, rfl⟩ : ∃ X, ms0 = { Land.refW lbs hp IW ls0 E with xa := X } := ⟨_, hms⟩
   obtain ⟨v, m0, σC, rfl, rfl, hra⟩ := hG
   have hS := Land.hland_seg hp ls0 frM E (ms := MU) rfl hpa hwp hlo0 hc hWp hWs hxa v m0 σC q
     { hok.okb with toS := { hok.okb.toS with } } hra
@@ -120,7 +122,7 @@ theorem hland_RU (E : Entry) (hpa : textProgram SccCertificate.asm = .ok o.prog)
     fun _ _ _ _ _ h hU => ⟨h.1, h.2 hU⟩
   have hS2 := Spike.Lib.A64.KeepUn.SegW.keepUn rfl hS1 fun _ _ _ s' hk hs => by
     obtain ⟨-, pm, rfl⟩ := hk; exact Spike.Lib.A64.KeepUn.take_un pm hd hw1 hwS hs
-  exact Spike.Lib.A64.WakePh.Land5.inv0_of_habW hp ls0 (Land.CtxR hp IW ls0) frM E hpa hwp hlo0
+  exact Spike.Lib.A64.WakePh.Land5.inv0_of_habW hp ls0 (Land.CtxR lbs hp IW ls0) frM E hpa hwp hlo0
     (hS2.mono_post fun _ _ h => h.1) s c ⟨⟨hAt, htp⟩, hu⟩
 
 end Spike.Lib.A64.WakePh.RootUL

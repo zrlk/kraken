@@ -41,6 +41,12 @@ theorem solo_pub_split {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : Nat} {
       exfalso
       obtain ⟨th', x, n, a', e', -, -, -, hth', ht', -⟩ := extSteps_elim hs
       rw [hth] at hth'; cases hth'; rw [hterm] at ht'; cases ht'
+  | havoc hs hrest _ =>
+      intro th1 y a e hth hterm
+      exfalso
+      have hh := hs.havocT hth
+      rw [hterm] at hh
+      simp [HavocT] at hh
 
 /-- **(P2) The site of a fulfilling write at count 0**: a thread step from `c` (♭ `OwnXLeB … 0`) that fulfils
 an own promise `t` at label `x` writes an initialised unit of the lineage env `E`, which is `InitRr`, or
@@ -117,15 +123,20 @@ theorem pub_fulfil [WrIniCB] {p : Prog} [ProgRetIall p] [TermA4.ProgCkWC p] (hP 
           (InitRr E cl x m.loc.offset ∨ (∀ f, E.pfr x = some f → f < t) ∨ E.seen x) := by
   obtain ⟨c', hs, hnp⟩ := hc1
   have hn' : t ∉ TermFul.promsOf c' i := by rw [noPromises_nil hnp]; exact List.not_mem_nil
-  obtain ⟨m', hm', c1a, c2, th1a, hs1, hst, hs4, hth1a, hm1a, ht1a, hn2, -, -, -⟩ :=
+  obtain ⟨m', hm', c1a, c2, th1a, hs1, hs4, hth1a, hm1a, ht1a, hn2, hfs, -, -⟩ :=
     solo_fulfil hs hpw t (by rw [promsOf_some hth]; exact ht) hn'
   rw [hm] at hm'
   cases hm'
-  have hc1a : Certified p k arch c1a i := ⟨c', .thread hst hs4, hnp⟩
+  have hc1a : Certified p k arch c1a i := ⟨c', solo_trans (TermFul.FulStep.solo hfs) hs4, hnp⟩
   rcases solo_pub_split hs1 hth hterm with ⟨tha, ha1, ha2, -⟩ | ⟨c1p, thp, c1', hp1, hp2, hp3, hp4, hp5, hp6⟩
   · exfalso
     rw [hth1a] at ha1
     cases ha1
+    have hst : c2 ∈ threadSteps p k arch c1a i := by
+      rcases hfs with ⟨hst, -⟩ | ⟨-, ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hc, -⟩ |
+          ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hc, -⟩⟩
+      · exact hst
+      all_goals rw [ha2.trans hterm] at hc; cases hc
     obtain ⟨th', r, hth', hr, -, -, e3, -⟩ := threadSteps_inv hst
     rw [hth1a] at hth'
     cases hth'
@@ -136,6 +147,12 @@ theorem pub_fulfil [WrIniCB] {p : Prog} [ProgRetIall p] [TermA4.ProgCkWC p] (hP 
       ownXLe_pub_chainS hP hPS hSub hSig hQ hvI h0 hTA (solo_trans h1 hp1) hp5 hp2 (hp3.trans hterm)
         (by rw [hp4]; exact hea) hws hx hp6 hc1a hR0
     have hsolo : Solo p k arch i c c1a := solo_trans h1 hs1
+    have hst : c2 ∈ threadSteps p k arch c1a i := by
+      obtain ⟨th', E', _, _, hth', ⟨ρ, η, cx, _, _, _, _, hT, htv, hFI, _⟩, _⟩ := hI
+      rw [hth1a] at hth'; cases hth'
+      exact (TermTyped.FulStep.sw_of_key hT.1 (fun hp hea => by
+        obtain ⟨rt, ws, hq, -, hL⟩ := peek_VRB (bkG := False) (TermOwnX2.Flat.finv_ofB htv hFI).2.1 hp
+        rw [hea] at hq; cases hq; exact hL.2.1) hfs).1
     obtain ⟨E, -, hXE, hrE, hiE, cl, hcl, hIR, hor⟩ :=
       fulfil_siteB hth1a (hQ c1a hsolo hc1a) (TermViewInv.viewInv_solo hvI hsolo) hI hst ht1a hn2 hm1a hl
     simp only [reAncB, if_pos] at hrE hiE

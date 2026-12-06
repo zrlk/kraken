@@ -26,6 +26,8 @@ import Spike.Lib.X64GfpS
 import Spike.Lib.X64SegInstA3
 import Spike.Lib.X64HelloGOf2H
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.RootH0
 
 variable {asm : Scc.Sem.X64.Asm}
@@ -52,7 +54,7 @@ set_option hygiene false in
 local notation "AR" => Spike.Lib.X64.WakeOD.arW hpw i
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
 
 set_option hygiene false in
 local notation "AX" => (Ly).lab Spike.Lib.X64.Flow.Ret0.StackTake.siteL
@@ -67,30 +69,33 @@ section Own
 
 variable (own : State → List (Loc × Val))
 
+variable (lbs) in
 /-- **The root's memory sides at a fragment `I`, at an own map `own`** (`StartH0U.msUHg`'s, without the `U r1Of`
 guard). -/
 noncomputable abbrev msHg (I : Spike.Lib.X64ConsumerS.InvS) (fs : List TermRun.Frame) : MemSide isa :=
   msOfA (Ly).Λ ((Scc.Sem.X64.target (Scc.Sem.X64.kernel 2) E).marks asm (Ly).Λ) rd
-    (Spike.Lib.X64HelloGOf2H.gWH hpw i (Spike.Lib.X64WakeHG.cTW hpw i)) (fun s _ => own s) (AR) I (LB) (ls0T ls) fs
+    (Spike.Lib.X64HelloGOf2H.gWH hpw i (Spike.Lib.X64WakeHG.cTW hpw i)) (fun s _ => own s) (AR) I (LB) (ls0T lbs ls) fs
 
+variable (lbs) in
 /-- **`msHg` with `I3`'s `inv0` disjunct `⊥`** (wake's `WakeRoot.msBot`). -/
 noncomputable abbrev msBotHg : List TermRun.Frame → MemSide isa :=
-  msHg (asm := asm) hpw i E rd ls own (I3 (AR) (LB) (ls0T ls) (fun _ _ _ => False) inv1 inv2)
+  msHg lbs (asm := asm) hpw i E rd ls own (I3 (AR) (LB) (ls0T lbs ls) (fun _ _ _ => False) inv1 inv2)
 
+variable (lbs) in
 /-- **The level's invariant before the allocation at `own`**: the greatest closed invariant inside `W0Hg own`
 under the take at `msBotHg own` (wake's `WakeRoot.inv0R`). -/
 noncomputable abbrev inv0Hg : FragS isa :=
-  Spike.Lib.X64GfpS.GfpS (W0Hg (asm := asm) hpw i own E DtW Ctx (ls0T ls0) frM)
-    (TakeCKS (AX) (Spike.Lib.X64.HelloPh.ClH (Ly))) helloSrc (LB) (msBotHg (asm := asm) hpw i E rd ls inv1 inv2 own)
+  Spike.Lib.X64GfpS.GfpS (W0Hg lbs (asm := asm) hpw i own E DtW Ctx (ls0T lbs ls0) frM)
+    (TakeCKS (AX) (Spike.Lib.X64.HelloPh.ClH (Ly))) helloSrc (LB) (msBotHg lbs (asm := asm) hpw i E rd ls inv1 inv2 own)
 
 /-- **`OPremH.h0`'s shape at `own`**: `inv0Hg own` is a closed invariant inside `W0Hg own` at
 `I3 … (inv0Hg own) inv1 inv2` (`GfpS`'s, the allocation fragment only grown; wake's `WakeRoot`'s `h0`). -/
 theorem h0Hg :
-    SegInvS (W0Hg (asm := asm) hpw i own E DtW Ctx (ls0T ls0) frM)
+    SegInvS (W0Hg lbs (asm := asm) hpw i own E DtW Ctx (ls0T lbs ls0) frM)
       (TakeCKS (AX) (Spike.Lib.X64.HelloPh.ClH (Ly))) helloSrc (LB)
-      (msHg (asm := asm) hpw i E rd ls own
-        (I3 (AR) (LB) (ls0T ls) (inv0Hg (asm := asm) hpw i E rd Ctx ls0 ls frM inv1 inv2 own) inv1 inv2))
-      (inv0Hg (asm := asm) hpw i E rd Ctx ls0 ls frM inv1 inv2 own) :=
+      (msHg lbs (asm := asm) hpw i E rd ls own
+        (I3 (AR) (LB) (ls0T lbs ls) (inv0Hg lbs (asm := asm) hpw i E rd Ctx ls0 ls frM inv1 inv2 own) inv1 inv2))
+      (inv0Hg lbs (asm := asm) hpw i E rd Ctx ls0 ls frM inv1 inv2 own) :=
   Spike.Lib.X64GfpS.segInvS_mono_xa Spike.Lib.X64GfpS.segInvS_gfpS (fun fs => Spike.Lib.X64GfpS.msOfA_with_xa fs)
     fun fs _ _ _ _ _ h =>
       Spike.Lib.X64GfpS.msOfA_xa_mono (fun _ _ _ _ _ hI => hI.elim (fun hF => hF.2.2.elim) .inr) fs h
@@ -98,12 +103,12 @@ theorem h0Hg :
 /-- **The start pair is in `inv0Hg own`**, given the start segment at `msBotHg own` with no exit (wake's
 `WakeRoot`'s `hst`). -/
 theorem hstHg
-    (hst0 : SegWS (W0Hg (asm := asm) hpw i own E DtW Ctx (ls0T ls0) frM)
+    (hst0 : SegWS (W0Hg lbs (asm := asm) hpw i own E DtW Ctx (ls0T lbs ls0) frM)
       (TakeCKS (AX) (Spike.Lib.X64.HelloPh.ClH (Ly))) helloSrc (LB)
-      (msBotHg (asm := asm) hpw i E rd ls inv1 inv2 own) (StartPH hpw i E) (fun _ _ _ => False)) :
-    inv0Hg (asm := asm) hpw i E rd Ctx ls0 ls frM inv1 inv2 own
+      (msBotHg lbs (asm := asm) hpw i E rd ls inv1 inv2 own) (StartPH lbs hpw i E) (fun _ _ _ => False)) :
+    inv0Hg lbs (asm := asm) hpw i E rd Ctx ls0 ls frM inv1 inv2 own
       (Scc.Sem.X64.threadAt E (Ly).Λ.code.lo o.prog (Scc.Sem.loadSyms (Ly).Λ o.secs.rodata))
-      Spike.Lib.X64.HelloPh.C0S.c0S [] :=
+      (Spike.Lib.X64.HelloPh.C0S.c0S lbs) [] :=
   Spike.Lib.X64GfpS.gfpS_of_segWS hst0 _ _ _ ⟨rfl, rfl, rfl⟩
 
 end Own

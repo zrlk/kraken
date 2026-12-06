@@ -359,7 +359,9 @@ theorem ThSysAt_flip1K {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th :
   have hI2 : ∀ l', η.ini l' ≤ I2 l' := fun l' => by rw [hI2e]; exact Nat.le_refl _
   have hx : Ext η (η.withSto η.sto I2 P1 η.seen) :=
     Ext_withSto hE.2.1 (fun _ _ h => h) hI2 hP1
-  have hE' : EnvOK p (η.withSto η.sto I2 P1 η.seen) := ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1⟩
+      (hIPd := fun l' _ hs' => ⟨hI2e l',
+        if e : l' = l then absurd (e ▸ hs') (by rw [hsto]; exact nofun) else by simp [P1, e]⟩)
+  have hE' : EnvOK p (η.withSto η.sto I2 P1 η.seen) := ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1, hE.2.2.2.ext hx⟩
   have hiq : (CE (η.withSto η.sto I2 P1 η.seen)).ini l = (CE η).ini l := by
     show I2 l = η.ini l; exact hI2e l
   have hMI := MemInv_plantFN (E' := CE (η.withSto η.sto I2 P1 η.seen)) (N := Np) hm hsto hown hnone'
@@ -417,15 +419,21 @@ theorem ThSysAt_flip1K {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th :
     have hxe : Ext ηe (ηe.withSto ηe.sto I2 P1 ηe.seen) :=
       Ext_withSto hEe.2.1 (fun _ _ h => h) (fun l' => by rw [q2]; exact hI2 l')
         (fun l' f h => hP1 l' f (by rw [← q3]; exact h))
-    refine ⟨ρe, ηe.withSto ηe.sto I2 P1 ηe.seen, cxe, ?_, ⟨hEe.1, hxe.1, hxe.2.2.2.2.2.2.2.2.2.2.1⟩, hTye, htve, FInv_ext hEe.2.1 hxe hFIe.1, hFIe.2⟩
+        (hIPd := fun l' _ hs' => ⟨by rw [q2]; exact hI2e l',
+          if e : l' = l then absurd (e ▸ hs') (by rw [q1, hsto]; exact nofun) else by simp [P1, e, q3]⟩)
+    refine ⟨ρe, ηe.withSto ηe.sto I2 P1 ηe.seen, cxe, ?_, ⟨hEe.1, hxe.1, hxe.2.2.2.2.2.2.2.2.2.2.1, (by first | exact hEe.2.2.2.transport rfl rfl rfl | exact hEe.2.2.2.extB (by assumption) | exact hEe.2.2.2.ext (by assumption))⟩, hTye, htve, FInv_ext hEe.2.1 hxe hFIe.1, hFIe.2⟩
     have q5 : ηe.prog = η.prog := (congrArg TEnv.prog hce : (CE ηe).prog = (CE η).prog)
     have q6 : ηe.tid = η.tid := (congrArg TEnv.tid hce : (CE ηe).tid = (CE η).tid)
     have q7 : ηe.rini = η.rini := (congrArg TEnv.rini hce : (CE ηe).rini = (CE η).rini)
     have q8 : ηe.box = η.box := (congrArg TEnv.box hce : (CE ηe).box = (CE η).box)
     have q9 : ηe.fp = η.fp := (congrArg TEnv.fp hce : (CE ηe).fp = (CE η).fp)
-    simp only [CE, TEnv.withSto, q1, q4, q5, q6, q7, q8, q9]
+    have q10 : ηe.devOf = η.devOf := (congrArg TEnv.devOf hce : (CE ηe).devOf = (CE η).devOf)
+    have q11 : ηe.devLo = η.devLo := (congrArg TEnv.devLo hce : (CE ηe).devLo = (CE η).devLo)
+    have q12 : ηe.nDev = η.nDev := (congrArg TEnv.nDev hce : (CE ηe).nDev = (CE η).nDev)
+    have q13 : ηe.wal = η.wal := (congrArg TEnv.wal hce : (CE ηe).wal = (CE η).wal)
+    simp only [CE, TEnv.withSto, q1, q4, q5, q6, q7, q8, q9, q10, q11, q12, q13]
   have hRE' : ThInvRE p (CE (η.withSto η.sto I2 P1 η.seen)) th Tot :=
-    ⟨ρ, _, cx, Rf, Rs, rfl, hE', hTy, htv, FInvR_ext hE.2.1 hE.2.2 hx hFI, hsum⟩
+    ⟨ρ, _, cx, Rf, Rs, rfl, hE', hTy, htv, FInvR_ext hE.2.1 hE.2.2.1 hx hFI, hsum⟩
   have e2' : CE (η.withSto η.sto I2 P1 η.seen) = Cut (plant1 Eg l F Np) g.i S := e2
   rw [e2'] at hRE' hTE' hMI hH' hC'
   obtain ⟨HP', HS', rfl, hP', hS'⟩ := MemHeld_split (fun _ _ h1 h2 => Cut_cov h1 h2) hH'

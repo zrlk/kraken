@@ -1,0 +1,10 @@
+-- Imports whose interfaces disagree with their modules (Bad.i's succ, Miss.i's
+-- gone), calling only the blocks that agree: accepted today, because nothing checks
+-- an interface against its module; refused once that conformance is checked.
+import Bad
+import Miss
+
+def main(u : Unit) : Int =
+  let k = keep(40)
+  let h = here(2)
+  ret (k + h)

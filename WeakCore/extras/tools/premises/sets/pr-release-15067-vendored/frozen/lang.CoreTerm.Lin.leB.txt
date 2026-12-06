@@ -1,0 +1,6 @@
+CoreTerm.Lin : Type
+CoreTerm.Lin.add : CoreTerm.Lin → CoreTerm.Lin → CoreTerm.Lin
+CoreTerm.Lin.diff : CoreTerm.Lin → CoreTerm.Lin → CoreTerm.Lin
+CoreTerm.Lin.leB : CoreTerm.Lin → CoreTerm.Lin → Bool
+  := fun a b => a.add (b.diff a) == b
+CoreTerm.instDecidableEqLin : DecidableEq CoreTerm.Lin

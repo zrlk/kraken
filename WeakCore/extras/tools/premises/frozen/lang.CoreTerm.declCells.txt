@@ -1,0 +1,10 @@
+CoreTerm.Decl : Type
+CoreTerm.Decl.kind : CoreTerm.Decl → CoreTerm.DeclKind
+CoreTerm.Decl.name : CoreTerm.Decl → String
+CoreTerm.DeclKind : Type
+CoreTerm.Prog : Type
+CoreTerm.declCells : CoreTerm.Prog → String → Nat
+  := fun p f =>
+  match Option.map (fun x => x.kind) (List.find? (fun x => x.name == f) p) with
+  | some (CoreTerm.DeclKind.restricted fuel s ro loop) => s
+  | x => 0

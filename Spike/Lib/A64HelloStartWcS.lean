@@ -247,7 +247,7 @@ theorem hello_start_wc_segWS (hΛ : L.Λ.abortLbl = Scc.Cert.Link.abortName)
       (ms [fr]) (mRdJ0 J' σC) (J1 σC))
     (hloc : ∀ σC σ c, mRdJ0 J' σC σ c → ∃ c', LocalRun pS c c' ∧ J1 σC σ c')
     (hq : ∀ σC σ c, J1 σC σ c → ∃ q : Call, q.OK (ms [fr]) L.lab ∧ q.c0 = c ∧
-      q.h = 257#64 ∧ q.k = 2#64 ∧ q.u (ms [fr]) = 3#64)
+      q.h = 271#64 ∧ q.k = 2#64 ∧ q.u (ms [fr]) = 3#64)
     {D : Int} (hD : 304 ≤ D) (hD16 : D % 16 = 0) (hLD : 80 + D ≤ Lsw) {t : UInt64}
     {Jp Jp' Jx1 J2 J2' J3 J4 J5 Jr Jr1 : BitVec 64 → MachineData → FAS → FAS → Ctl → Prop}
     (hxa : ∀ v m0 σC, ∀ q : AG (ms [fr]) L.lab, ∀ F' : MachineData → Prop,

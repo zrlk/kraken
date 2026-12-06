@@ -60,6 +60,8 @@ import Spike.Lib.X64HelloW1StoreC
 import Spike.Lib.X64HelloWorkerRRC
 import Spike.Lib.X64HelloObligR
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloAssembly
 
 open Kraken.Promising Kraken.Promising.X64 Scc.Sem Scc.Sem.X64 Scc.Sem.Kernel
@@ -93,19 +95,21 @@ theorem texitFactsHE {Q : WakeRel} {D : WSideH Q.ι} {r0 r1 : Q.ι → Range} (h
     have hc' : decode abi.nrs (abi.nr t1.st) (abi.arg t1.st) = some .exit := hc
     rcases hE with ⟨_, _, _, _, -, hd, -⟩ | ⟨_, _, _, -, -, hd, -⟩ <;> rw [hc'] at hd <;> cases hd
 
+variable (lbs) in
 /-- **hello's compatibility facts at `Q`**: hello's worker facts
 (`WCompatH`), wake's at the store-phase bridge `relW` (`X64WakeW1.WCompat`),
 the worker's facts after the freeze (`WCompatXH`) and main's (`WCompat0`). -/
 def HelloCompat (Q : WakeRel) (D : WSideH Q.ι) (M : X64WakeM0.MSide Q.ι) (μ : Marks) (Λ : Scc.Sem.Layout)
     (arch : WeakMem.Arch) (AbW : isa.State → Prop) (hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0)
-    (hem : NoWrite D) : Prop :=
-  WCompatH Q D μ Λ arch AbW ∧ X64WakeW1.WCompat (relW Q D hcw hem) (wsideW D hcw hem) μ Λ arch ∧
+    (hem : NoWrite lbs D) : Prop :=
+  WCompatH lbs Q D μ Λ arch AbW ∧ X64WakeW1.WCompat lbs (relW lbs Q D hcw hem) (wsideW lbs D hcw hem) μ Λ arch ∧
     WCompatXH Q D ∧ X64WakeM0.WCompat0 Q M μ Λ
 
 variable {arch : WeakMem.Arch} {Λ : Scc.Sem.Layout} {B : Budget} {asm : Asm} {Q : WakeRel} {E : Entry}
   {D : WSideH Q.ι} {M : X64WakeM0.MSide Q.ι} {r0 r1 : Q.ι → Range} {AbW : isa.State → Prop}
-  {hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0} {hem : NoWrite D}
+  {hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0} {hem : NoWrite lbs D}
 
+variable (lbs) in
 /-- **The open obligations of the assembly at hello's source other than main's
 step, the worker's unpark, progress and the steps' keeping `CertAll`**
 (`X64HelloM0Post.post_step0H`, `X64HelloUnpk.unpark_srcH`,
@@ -116,25 +120,25 @@ the lemmas that discharge them). Consumed by `HelloRows`, hence by
 `hello_obligations`. -/
 structure HelloRowsW (arch : WeakMem.Arch) (Λ : Scc.Sem.Layout) (B : Budget) (asm : Asm) (Q : WakeRel)
     (E : Entry) (D : WSideH Q.ι) (M : X64WakeM0.MSide Q.ι) (AbW : isa.State → Prop)
-    (hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0) (hem : NoWrite D) (Ab Ac : State → Prop)
+    (hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0) (hem : NoWrite lbs D) (Ab Ac : State → Prop)
     (Tw : Cfg → List Ev → Prop) : Prop where
   /-- (The print phase by `X64HelloW1Print.post_setP` /
   `post_keepP` / `post_callP` / `post_retP`, the store phase by
   `X64WakeW1.post_step1_of` at `relW` with `post_toW` / `post_ofW`). A step
   of the worker other than its unpark and exit steps keeps `Post`. -/
-  post_step1 : HelloCompat Q D M ((target (kernel 2) E).marks asm Λ) Λ arch AbW hcw hem →
+  post_step1 : HelloCompat lbs Q D M ((target (kernel 2) E).marks asm Λ) Λ arch AbW hcw hem →
     ∀ t es t' s, Q.Post Λ t s → X64WakeRunInv.RunInv Λ E t → ¬ Q.atUnpk t s → ¬ Q.atTexit t s →
       (machine (kernel 2)).Step ((target (kernel 2) E).marks asm Λ) 1 t es t' →
       ∃ s', (srcS helloSrc arch).Run s (obs es) s' ∧ Q.Post Λ t' s'
   /-- (`KRH` twin of `X64WakeConv1.hconv_of'`, with the
   worker's `hW1`). At `Post` a running thread's certification is
   append-free. -/
-  hconv : HelloCompat Q D M ((target (kernel 2) E).marks asm Λ) Λ arch AbW hcw hem →
+  hconv : HelloCompat lbs Q D M ((target (kernel 2) E).marks asm Λ) Λ arch AbW hcw hem →
     ∀ t s, Q.Post Λ t s → CertConv ((target (kernel 2) E).marks asm Λ) t
   /-- (The print phase's refused write and `exit_group
   abortStatus` justified, `WCompatH.sysOkH`'s `AbW` branch). An abort step
   after the spawn is justified. -/
-  post_abort : HelloCompat Q D M ((target (kernel 2) E).marks asm Λ) Λ arch AbW hcw hem →
+  post_abort : HelloCompat lbs Q D M ((target (kernel 2) E).marks asm Λ) Λ arch AbW hcw hem →
     ∀ tr t s tid es t' k, (srcS helloSrc arch).Reach (obs tr) s → Q.Post Λ t s →
       TiPre Ab Ac t tr ∧ Tw t tr →
       (machine (kernel 2)).Step ((target (kernel 2) E).marks asm Λ) tid t es t' → Ev.abort k ∈ es →
@@ -148,38 +152,39 @@ structure HelloRowsW (arch : WeakMem.Arch) (Λ : Scc.Sem.Layout) (B : Budget) (a
   tw_load : ∀ t0, (target (kernel 2) E).load asm Λ = some t0 → Tw t0 []
   /-- (`X64HelloPostAb`.) ... and a related step extends it by its
   events. -/
-  tw_step : HelloCompat Q D M ((target (kernel 2) E).marks asm Λ) Λ arch AbW hcw hem →
+  tw_step : HelloCompat lbs Q D M ((target (kernel 2) E).marks asm Λ) Λ arch AbW hcw hem →
     ∀ tid t es t' s pre, Q.Rw Λ t s →
     (machine (kernel 2)).Step ((target (kernel 2) E).marks asm Λ) tid t es t' → Tw t pre → Tw t' (pre ++ es)
 
+variable (lbs) in
 /-- **The open obligations of the assembly at hello's source**: `HelloRowsW`,
 main's step, the worker's unpark, progress and the steps' keeping
 `CertAll`. Consumed by `hello_obligations`. -/
 structure HelloRows (arch : WeakMem.Arch) (Λ : Scc.Sem.Layout) (B : Budget) (asm : Asm) (Q : WakeRel)
     (E : Entry) (D : WSideH Q.ι) (M : X64WakeM0.MSide Q.ι) (AbW : isa.State → Prop)
-    (hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0) (hem : NoWrite D) (Ab Ac : State → Prop)
-    (Tw : Cfg → List Ev → Prop) : Prop extends HelloRowsW arch Λ B asm Q E D M AbW hcw hem Ab Ac Tw where
+    (hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0) (hem : NoWrite lbs D) (Ab Ac : State → Prop)
+    (Tw : Cfg → List Ev → Prop) : Prop extends HelloRowsW lbs arch Λ B asm Q E D M AbW hcw hem Ab Ac Tw where
   /-- (`KRH` twin of `X64WakeM0Post.post_step0_of`). A step
   of main keeps `Post`. -/
-  post_step0 : HelloCompat Q D M ((target (kernel 2) E).marks asm Λ) Λ arch AbW hcw hem →
+  post_step0 : HelloCompat lbs Q D M ((target (kernel 2) E).marks asm Λ) Λ arch AbW hcw hem →
     ∀ t es t' s, Q.Post Λ t s → (machine (kernel 2)).Step ((target (kernel 2) E).marks asm Λ) 0 t es t' →
       ∃ s', (srcS helloSrc arch).Run s (obs es) s' ∧ Q.Post Λ t' s'
   /-- (`X64WakeW1.unpark_src_of` at `relW`, the unpark in
   the store phase). The worker's unpark is the source unpark. -/
-  unpark_src : HelloCompat Q D M ((target (kernel 2) E).marks asm Λ) Λ arch AbW hcw hem →
+  unpark_src : HelloCompat lbs Q D M ((target (kernel 2) E).marks asm Λ) Λ arch AbW hcw hem →
     ∀ t es t' s, Q.Post Λ t s → Q.atUnpk t s →
       (machine (kernel 2)).Step ((target (kernel 2) E).marks asm Λ) 1 t es t' →
       ∃ s', (srcS helloSrc arch).Run s (obs es) s' ∧ Q.Post Λ t' s'
   /-- (`X64HelloProgress.post_progressH`, the `KRH` twin of
   `X64WakeProgress.post_progress_of`, given `hhalt0`/`hhalt1`/`hmapM`/`hmapW`). Progress and layout after the
   spawn. -/
-  post_progress : HelloCompat Q D M ((target (kernel 2) E).marks asm Λ) Λ arch AbW hcw hem →
+  post_progress : HelloCompat lbs Q D M ((target (kernel 2) E).marks asm Λ) Λ arch AbW hcw hem →
     ∀ t s, Q.Post Λ t s → X64WakeRunInv.RunInv Λ E t → CertAll ((target (kernel 2) E).marks asm Λ) t →
       (machine (kernel 2)).Progress ((target (kernel 2) E).marks asm Λ) t ∧
         InLayout (M := machine (kernel 2)) Λ t
   /-- (`KRH` twins of `X64WakeCert.certAll_step_of` and
   `X64WakeEnv.henv_of`). A step from `Post` to `Post` keeps `CertAll`. -/
-  cert_step : HelloCompat Q D M ((target (kernel 2) E).marks asm Λ) Λ arch AbW hcw hem →
+  cert_step : HelloCompat lbs Q D M ((target (kernel 2) E).marks asm Λ) Λ arch AbW hcw hem →
     ∀ tid t es t' s s', Q.Post Λ t s → CertAll ((target (kernel 2) E).marks asm Λ) t →
       (machine (kernel 2)).Step ((target (kernel 2) E).marks asm Λ) tid t es t' → Q.Post Λ t' s' →
       CertAll ((target (kernel 2) E).marks asm Λ) t'
@@ -192,7 +197,7 @@ theorem hello_obligations {Ab Ac : State → Prop} {Tw : Cfg → List Ev → Pro
     (hKR : Q.KR = KRHE D r0 r1) (hTx : Q.atTexit = X64WakeW1.atTexit)
     /- (instance; `X64HelloWorkerRR.hC_IR`, `X64HelloW1Store.wcompat_relW_IR`,
     `X64HelloWorkerRR.hx_IR`, `X64HelloMs.hC0Ms`) -/
-    (hC : HelloCompat Q D M ((target (kernel 2) E).marks asm Λ) Λ arch AbW hcw hem)
+    (hC : HelloCompat lbs Q D M ((target (kernel 2) E).marks asm Λ) Λ arch AbW hcw hem)
     /- The program loads at one slot. -/
     (hstart : ∃ d, (target (kernel 1) E).load asm Λ = some d)
     /- (`hbuf` in `R1`.) The pre-spawn half. -/
@@ -204,7 +209,7 @@ theorem hello_obligations {Ab Ac : State → Prop} {Tw : Cfg → List Ev → Pro
       CertAfter abi Arch.tso ((target (kernel 2) E).marks asm Λ) tid (afterClone abi d tid th stack tls r) →
       ∃ s', (srcS helloSrc arch).Run s [] s' ∧ Q.Post Λ (afterClone abi d tid th stack tls r) s')
     /- The post-spawn obligations; see `HelloRows`' fields. -/
-    (R : HelloRows arch Λ B asm Q E D M AbW hcw hem Ab Ac Tw)
+    (R : HelloRows lbs arch Λ B asm Q E D M AbW hcw hem Ab Ac Tw)
     /- the placement check at the layout and the loader's parse (the trust
     boundary) -/
     {pcfg : Scc.Cert.PlaceOK.Config} {po : Scc.Cert.PlaceOK.X64.Out}

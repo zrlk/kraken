@@ -1,0 +1,6 @@
+CoreLang.Ty : Type
+CoreLang.Wd : Type
+TermRun.cvtN : CoreLang.Ty → CoreLang.Wd → Nat → Nat
+  := fun t w x => TermRun.fenc w (TermRun.srcVal t x)
+TermRun.fenc : CoreLang.Wd → Int → Nat
+TermRun.srcVal : CoreLang.Ty → Nat → Int

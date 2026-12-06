@@ -174,7 +174,13 @@ theorem cl_congr : ∀ (u : Ty) (c d : Nat) (ρ ρ' : Nat → Nat) (W W' : Nat �
     cl ρ W c d u = cl ρ' W' c d u := by
   intro u
   induction u with
-  | unit | void | int | tid | opq | fix | lanes => intros; rfl
+  | unit | void | int | tid | fix | lanes => intros; rfl
+  | opq o =>
+      intro c d ρ ρ' W W' hI hT
+      cases o <;> simp only [cl, Opq.mapI] <;> first
+        | (rw [clI_congr _ d (fun j hj => hI j (by simp [Ty.idxMentions, Opq.idx, Opq.idx2, hj])),
+              clI_congr _ d (fun j hj => hI j (by simp [Ty.idxMentions, Opq.idx, Opq.idx2, hj]))]; done)
+        | rw [clI_congr _ d (fun j hj => hI j (by simp [Ty.idxMentions, Opq.idx, Opq.idx2, hj]))]
   | intS i =>
       intro c d ρ ρ' W W' hI hT
       simp only [cl]; rw [clI_congr i d (fun j hj => hI j (by simp [Ty.idxMentions, hj]))]
@@ -345,14 +351,36 @@ theorem selIni_CE {η η' : TEnv} (t : Ty) (hw : ∀ j, t.tyMentions j = true �
     | _ => rfl
   unfold TEnv.selIni; rw [ho, hi, hr]
 
+/-- (Dev) `OpqR` at another valuation agreeing on the handle's index, and an environment with the same `devOf`. -/
+theorem OpqR_congr {ρ ρ' : Nat → Nat} {η η' : TEnv} {o : Opq} {ws : List Word}
+    (hI : ∀ j, (Ty.opq o).idxMentions j = true → ρ j = ρ' j) (hE : CE η = CE η') (h : OpqR ρ η o ws) :
+    OpqR ρ' η' o ws := by
+  have hd : η.devOf = η'.devOf := by
+    have := congrArg TEnv.devOf hE; simpa only [CE] using this
+  have hd2 : η.devLo = η'.devLo := by
+    have := congrArg TEnv.devLo hE; simpa only [CE] using this
+  have hd3 : η.nDev = η'.nDev := by
+    have := congrArg TEnv.nDev hE; simpa only [CE] using this
+  have hd4 : η.wal = η'.wal := by
+    have := congrArg TEnv.wal hE; simpa only [CE] using this
+  have hv : ∀ d : Idx, (∀ j, d.mentions j = true → (Ty.opq o).idxMentions j = true) → ev ρ d = ev ρ' d :=
+    fun d hm => ev_congr d (fun j hj => hI j (hm j hj))
+  cases o <;> simp only [OpqR, TEnv.DevL, RegAl, WinAl, ← hd, ← hd2, ← hd3, ← hd4] at h ⊢ <;>
+    first
+    | exact h
+    | (rw [← hv _ (fun j hj => by simp [Ty.idxMentions, Opq.idx, Opq.idx2, hj])]; exact h)
+    | (rw [← hv _ (fun j hj => by simp [Ty.idxMentions, Opq.idx, Opq.idx2, hj]),
+          ← hv _ (fun j hj => by simp [Ty.idxMentions, Opq.idx, Opq.idx2, hj])]; exact h)
+
 theorem VR_congr : ∀ (t : Ty) (ρ ρ' : Nat → Nat) (η η' : TEnv) (rt : Shp) (ws : List Word),
     (∀ j, t.idxMentions j = true → ρ j = ρ' j) →
     (∀ j, t.tyMentions j = true → η.wit j = η'.wit j ∧ η.rels j = η'.rels j ∧ η.urels j = η'.urels j) →
     CE η = CE η' → VR ρ η t rt ws → VR ρ' η' t rt ws := by
   intro t
   induction t with
-  | unit | void | int | fix | lanes | share | cap | word | tok | word2 | tok2 | epair | tokE | array | opq =>
+  | unit | void | int | fix | lanes | share | cap | word | tok | word2 | tok2 | epair | tokE | array =>
       intro ρ ρ' η η' rt ws hI hT hE h; exact h
+  | opq o => intro ρ ρ' η η' rt ws hI hT hE h; simp only [VR] at h ⊢; exact OpqR_congr hI hE h
   | tid =>
       intro ρ ρ' η η' rt ws hI hT hE h
       have e1 : η.sto = η'.sto := by have hh := congrArg TEnv.sto hE; exact hh
@@ -448,7 +476,7 @@ theorem VR_congr : ∀ (t : Ty) (ρ ρ' : Nat → Nat) (η η' : TEnv) (rt : Shp
       simp only [VR] at h ⊢
       rw [cl_congr u 0 0 ρ ρ' η.wit η'.wit (fun j hj => hI j (by simp at hj; simp [Ty.idxMentions, hj]))
           (fun j hj => (hT j (by simp at hj; simp [Ty.tyMentions, hj])).1),
-        CEsto hE, CEtid hE, CEpfr hE, CEseen hE] at h
+        CEsto hE, CEtid hE, CEpfr hE, CEseen hE, CEini hE] at h
       exact h
   | loc μ u _ =>
       intro ρ ρ' η η' rt ws hI hT hE h
@@ -1217,8 +1245,9 @@ theorem VRR_congr : ∀ (t : Ty) (ρ ρ' : Nat → Nat) (η η' : TEnv) (rt : Sh
     CE η = CE η' → VRR ρ η t rt ws R → VRR ρ' η' t rt ws R := by
   intro t
   induction t with
-  | unit | void | int | fix | lanes | cap | epair | array | opq =>
+  | unit | void | int | fix | lanes | cap | epair | array =>
       intro ρ ρ' η η' rt ws R hI hT hE h; exact h
+  | opq o => intro ρ ρ' η η' rt ws R hI hT hE h; simp only [VRR, VR] at h ⊢; exact ⟨OpqR_congr hI hE h.1, h.2⟩
   | tid =>
       intro ρ ρ' η η' rt ws R hI hT hE h
       have e1 : η.sto = η'.sto := by have hh := congrArg TEnv.sto hE; exact hh
@@ -1338,7 +1367,7 @@ theorem VRR_congr : ∀ (t : Ty) (ρ ρ' : Nat → Nat) (η η' : TEnv) (rt : Sh
       simp only [VRR] at h ⊢
       rw [cl_congr u 0 0 ρ ρ' η.wit η'.wit (fun j hj => hI j (by simp at hj; simp [Ty.idxMentions, hj]))
           (fun j hj => (hT j (by simp at hj; simp [Ty.tyMentions, hj])).1),
-        CEsto hE, CEtid hE, CEpfr hE, CEseen hE] at h
+        CEsto hE, CEtid hE, CEpfr hE, CEseen hE, CEini hE] at h
       exact h
   | loc μ u _ =>
       intro ρ ρ' η η' rt ws R hI hT hE h

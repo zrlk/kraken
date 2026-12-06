@@ -109,6 +109,15 @@ theorem lowerC2_addIn :
     | no _ _ _ ht =>
       obtain ⟨bl, hbl, hA⟩ := lift _ _ (ihn hn ht)
       exact ⟨bl, List.mem_append_right _ hbl, hA⟩
+  | iflt =>
+    intro cx env n l k r hr
+    simp [lowerC2] at hr
+  | ifnull =>
+    intro cx env n l k r hr
+    simp [lowerC2] at hr
+  | cas =>
+    intro cx env n l k r hr
+    simp [lowerC2] at hr
   | _ =>
     intro cx env n l k r hr x a b e' ht
     cases ht

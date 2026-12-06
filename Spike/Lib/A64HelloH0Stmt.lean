@@ -11,6 +11,8 @@ the clone's pc).
 import Spike.Lib.A64HelloRootH0
 import Spike.Lib.A64HelloStartGlue
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.H0Stmt
 
 variable {asm : String}
@@ -39,7 +41,7 @@ set_option hygiene false in
 local notation "AR" => Spike.Lib.WakeOD.arW hpw i
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
 
 set_option hygiene false in
 local notation "AX" => (Ly).lab Spike.Lib.A64.Flow.Ret0.StackTake.siteL
@@ -50,12 +52,12 @@ variable (E : Entry) (rd : TermRun.Word → Prop) (Ctx : FragS isaLSE2) (ls0 ls 
 
 /-- **`H0StmtH` at the root** (module doc), given the start segment `hst0` (`RootH0.hstH`'s). -/
 theorem h0Stmt_root
-    (hst0 : SegWS (W0H (asm := asm) hpw i E DtW Ctx (ls0T ls0) frM) (TakeCKS (AX) (Spike.Lib.A64.HelloPh.ClH (Ly)))
-      helloSrc (LB) (msBotH (asm := asm) hpw i E rd ls inv1 inv2) (StartPH hpw i E) (fun _ _ _ => False)) :
-    H0StmtH (W0H (asm := asm) hpw i E DtW Ctx (ls0T ls0) frM) (TakeCKS (AX) (Spike.Lib.A64.HelloPh.ClH (Ly))) (LB)
-      (msH (asm := asm) hpw i E rd ls
-        (I3 (AR) (LB) (ls0T ls) (inv0H (asm := asm) hpw i E rd Ctx ls0 ls frM inv1 inv2) inv1 inv2))
-      (Ly) (StartPH hpw i E) (inv0H (asm := asm) hpw i E rd Ctx ls0 ls frM inv1 inv2) :=
+    (hst0 : SegWS (W0H lbs (asm := asm) hpw i E DtW Ctx (ls0T lbs ls0) frM) (TakeCKS (AX) (Spike.Lib.A64.HelloPh.ClH (Ly)))
+      helloSrc (LB) (msBotH lbs (asm := asm) hpw i E rd ls inv1 inv2) (StartPH lbs hpw i E) (fun _ _ _ => False)) :
+    H0StmtH (W0H lbs (asm := asm) hpw i E DtW Ctx (ls0T lbs ls0) frM) (TakeCKS (AX) (Spike.Lib.A64.HelloPh.ClH (Ly))) (LB)
+      (msH lbs (asm := asm) hpw i E rd ls
+        (I3 (AR) (LB) (ls0T lbs ls) (inv0H lbs (asm := asm) hpw i E rd Ctx ls0 ls frM inv1 inv2) inv1 inv2))
+      (Ly) (StartPH lbs hpw i E) (inv0H lbs (asm := asm) hpw i E rd Ctx ls0 ls frM inv1 inv2) :=
   ⟨h0H hpw i E rd Ctx ls0 ls frM inv1 inv2,
     fun s c fs h => by obtain ⟨rfl, rfl, rfl⟩ := h; exact hstH hpw i E rd Ctx ls0 ls frM inv1 inv2 hst0,
     Spike.Lib.A64.HelloPh.StartGlue.noCloneH_of (h0H hpw i E rd Ctx ls0 ls frM inv1 inv2)⟩

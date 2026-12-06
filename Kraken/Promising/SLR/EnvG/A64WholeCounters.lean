@@ -1,5 +1,5 @@
 /-
-**Item 1: the AArch64 counter theorems already run
+**The AArch64 counter theorems already run
 the runner's whole image.** Checks only (no new proofs).
 
 Each counter `.kl` (`spinlock_swp{2,3}`, `spinlock_swpl{2,3}`,

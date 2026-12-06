@@ -201,8 +201,9 @@ theorem plantN_two (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall p] [
     have hmt : (promise c j a v w).mem[u]? = some m := by
       rw [hpi.1]; show (c.mem.push ⟨a, v, w⟩)[u]? = some m
       rw [getElem_push_lt (hb u hu')]; exact hmu
-    obtain ⟨c1, c2, th1, th2, ρ, η, cx, E2, -, -, -, -, -, -, hx1, hE, hTy, htv, hi, hmi, hscope, hpa, -, -, -, -, -,
-      -, -, hsw, -⟩ := certified_promTypedX (hPS := hPS) (hSub := hSub) (hSig := hSig) hP hsc (by first | exact TermViewInv.viewInv_prom (TermViewInv.viewInv_run hV0 X.run) X.hw | exact TermViewInv.viewInv_run hV0 X.run | exact TermViewInv.viewInv_thread (TermViewInv.viewInv_run hV0 X.run) X.hc') hwin hX (TermMain.tidAt_cutP X.inv j S0) X.cert ht' hmt
+    obtain ⟨c1, c2, th1, th2, ρ, η, cx, E2, -, -, -, -, -, hx1, hE, hTy, htv, hi, hmi, hscope, hpa, -, -, -, -, -,
+      -, -, hfs, -⟩ := certified_promTypedX (hPS := hPS) (hSub := hSub) (hSig := hSig) hP hsc (by first | exact TermViewInv.viewInv_prom (TermViewInv.viewInv_run hV0 X.run) X.hw | exact TermViewInv.viewInv_run hV0 X.run | exact TermViewInv.viewInv_thread (TermViewInv.viewInv_run hV0 X.run) X.hc') hwin hX (TermMain.tidAt_cutP X.inv j S0) X.cert ht' hmt
+    have hsw := ((TermTyped.FulStep.sw_of_typed hTy hi hfs)).2
     obtain ⟨cl2, o, U, us', j', hcl2, hat, hus', hj, hoff⟩ :=
       SWOne_holds p _ _ _ _ ρ η cx _ _ hE hTy htv hi hmi (TermTyped.scopeD_SW hscope hsw) hpa hsw
     have hcl0 : (Cut Eg j S0).sto m.loc.label = some cl := by rw [hl]; exact cutSto_own hcl ho

@@ -37,7 +37,8 @@ structure CertJob where
   depth : Nat
   crash : Option Nat
   fuel  : Nat
-  /-- the final-state table's parameters (`OutcomesAt`): the thread count and the watched addresses -/
+  /-- the final-state table's parameters (`OutcomesAt`): the thread count and the watched addresses (labels:
+  the setup thread's `l`-th allocation is `freshLabel p.length 1 0 l`, as in `Doc.finalOutcomes`) -/
   m     : Nat
   watch : List (Nat × Nat)
   /-- the certificate has a spawn move (the spawn clause; otherwise `noSpawnB` is proved) -/
@@ -98,7 +99,7 @@ def certFor (p : Prog) (sp : SceLive.Spec) (argTy : Ty) (thr : List (String × T
     let job : CertJob :=
       { name := sp.name, dir := (if sp.name == "--threads" then "threads" else sp.name),
         f := sp.f, argTy, args := sp.args, kids, depth := sp.depth, crash := sp.crash, fuel := N,
-        m := thr.length, watch := sp.watch.map (·.2), spawn := r.spawn, term := r.term, size := r.size }
+        m := thr.length, watch := sp.watch.map (fun (_, l, o) => (freshLabel p.length 1 0 l, o)), spawn := r.spawn, term := r.term, size := r.size }
     { lines, job := some job }
 
 /-- The PROVED lines of a job whose files built (§3a), without the `rechecked` lines. -/
@@ -114,11 +115,11 @@ def lit (f : Std.Format) : String := "\n".intercalate ((toString f).splitOn "\n"
 /-- The module of `dir/file.lean` under the certificate root. -/
 def modOf (dir file : String) : String := q dir ++ "." ++ q file
 
-/-- `root.cert/prog.lean`: the program literal, re-checked against its text (M3d's pattern, C1). -/
+/-- `root.cert/prog.lean`: the program literal, re-checked against its text. -/
 def progText (root : String) (prog : Prog) : String :=
   s!"-- sce: the certificate program of {root}\nimport SceRun\n\n" ++
   s!"def prog : CoreTerm.Prog :=\n{lit (repr (show List Decl from prog))}\n\n" ++
-  s!"def text : String := {repr (showProg prog)}\n\n" ++
+  s!"def text : String := {repr (SceSyntax.showProg prog)}\n\n" ++
   "#guard SceRun.recheck text {} [] prog == none\n"
 
 def ranges (n : Nat) : List (Nat × Nat) :=

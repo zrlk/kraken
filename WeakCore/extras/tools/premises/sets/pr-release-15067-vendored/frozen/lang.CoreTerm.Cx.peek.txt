@@ -1,0 +1,22 @@
+CoreLang.Idx.lit : Nat → CoreLang.Idx
+CoreLang.Ty : Type
+CoreLang.Ty.intS : CoreLang.Idx → CoreLang.Ty
+CoreLang.Ty.unit : CoreLang.Ty
+CoreTerm.At : Type
+CoreTerm.Cx : Type
+CoreTerm.Cx.find : CoreTerm.Cx → String → CoreTerm.M (CoreLang.Ty × Bool)
+CoreTerm.Cx.peek : CoreTerm.Cx → CoreTerm.At → CoreTerm.M CoreLang.Ty
+  := fun cx x =>
+  match x with
+  | CoreTerm.At.lit n => pure (CoreLang.Ty.intS (CoreLang.Idx.lit n))
+  | CoreTerm.At.unit => pure CoreLang.Ty.unit
+  | CoreTerm.At.var x => do
+    let __x ← cx.find x
+    match __x with
+      | (t, b) =>
+        have __do_jp := fun __r => pure t;
+        if (!b) = true then do
+          let __r ← throw (toString x ++ toString " was already used (affine)")
+          __do_jp __r
+        else __do_jp ()
+CoreTerm.M : Type u_1 → Type u_1

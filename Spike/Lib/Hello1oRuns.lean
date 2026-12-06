@@ -260,7 +260,7 @@ theorem suffix_of_mem_sufs : ∀ {r e : Expr}, e ∈ sufs r → Suffix r e
       · exact suffix_trans (suffix_of_mem_sufs h) (.yes .refl)
       · exact suffix_trans (suffix_of_mem_sufs h) (.no .refl)
   | .unpackT .., e, h | .region .., e, h | .openPub .., e, h | .case .., e, h | .ifnull .., e, h
-  | .parity .., e, h | .cas .., e, h | .casp .., e, h | .ret _, e, h | .tail .., e, h => by
+  | .parity .., e, h | .iflt .., e, h | .cas .., e, h | .casp .., e, h | .ret _, e, h | .tail .., e, h => by
     rcases List.mem_cons.mp h with rfl | h
     · exact .refl
     · simp at h

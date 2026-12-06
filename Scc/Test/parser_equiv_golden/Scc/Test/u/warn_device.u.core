@@ -1,0 +1,6 @@
+-- sce: from Scc/Test/u/warn_device.u
+device def f(x : Int) : Int =
+  ret x
+
+def main(u : Unit) : Int =
+  ret 0

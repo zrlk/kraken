@@ -1,0 +1,11 @@
+CoreLang.Idx : Type
+CoreLang.Pred : Type
+CoreLang.Ty : Type
+CoreTerm.intOf : CoreLang.Ty → Option (Option CoreLang.Idx)
+  eq_def ∀ (x : CoreLang.Ty),
+  CoreTerm.intOf x =
+    match x with
+    | CoreLang.Ty.intS i => some (some i)
+    | CoreLang.Ty.int => some none
+    | t.refine ψ => CoreTerm.intOf t
+    | x => none

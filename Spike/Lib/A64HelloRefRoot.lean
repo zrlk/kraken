@@ -18,6 +18,8 @@ import Spike.Lib.A64HelloRefMap
 import Spike.Lib.A64HelloRefBlk
 import Spike.Lib.A64HelloRootInst
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.RefO
 
 open CoreLang CoreTerm
@@ -39,9 +41,9 @@ open Scc.Cert.Link.A64 (codeOf)
 `l'` fresh, `hl'`; main's id at its TCB, `hmt`), `upd` the box at `b'`. -/
 theorem preH_of {L : RuntimeLayout} {F0 : MachineData → Prop} {lbl : Lbl} {l : WeakMem.AllocLabel} {b : Nat}
     {l' : WeakMem.AllocLabel} {b' n' : Nat} (hl' : Spike.Lib.A64ConsumerA.upd lbl l b l' = none)
-    (hmt : Spike.Lib.A64ConsumerA.upd lbl l b (mainTidLbl 2) = some (L.pinA.toNat + 8)) :
-    ∀ R cP sl cA me, RefPreH L F0 (GJ1RH L (Spike.Lib.A64ConsumerA.upd lbl l b) l) l' b' (slWsH l) n' R cP sl cA me →
-      PreH L (lbl2H lbl l b l' b') l' (slWsH l) R cP sl cA me := by
+    (hmt : Spike.Lib.A64ConsumerA.upd lbl l b (mainTidLbl lbs) = some (L.pinA.toNat + 8)) :
+    ∀ R cP sl cA me, RefPreH lbs L F0 (GJ1RH L (Spike.Lib.A64ConsumerA.upd lbl l b) l) l' b' (slWsH l) n' R cP sl cA me →
+      PreH lbs L (lbl2H lbl l b l' b') l' (slWsH l) R cP sl cA me := by
   rintro R cP sl cA me ⟨⟨F, J1, t, fr, ⟨hR, hal, -, hlo, hhi, hbase, -⟩, hG, ⟨σe, c, hJ, -, rfl, rfl⟩, hsrc⟩, hcA⟩
   obtain ⟨hsl, hme⟩ := Spike.Lib.HelloH2G.hG_of (b' := b') hl' hmt R F J1 t hG.1 σe c hJ
   refine ⟨hsrc, hsl, ?_, hme, hR, hal, hlo, hhi, hbase⟩
@@ -61,17 +63,17 @@ side's kernel `hK` and its exit abort site `hex`): `refOblH_of` at the parts 3�
 theorem refOblH_root {F0 : MachineData → Prop} {ar : Arena} {Dt : State → Prop} {Ctx : FragS isaLSE2} {lbl : Lbl}
     {lsize : Lsize} {l : WeakMem.AllocLabel} {b n : Nat} {l' : WeakMem.AllocLabel} {b' n' : Nat}
     {ms : List TermRun.Frame → MemSide isaLSE2} (hl' : Spike.Lib.A64ConsumerA.upd lbl l b l' = none)
-    (hmt : Spike.Lib.A64ConsumerA.upd lbl l b (mainTidLbl 2) = some (L.pinA.toNat + 8))
+    (hmt : Spike.Lib.A64ConsumerA.upd lbl l b (mainTidLbl lbs) = some (L.pinA.toNat + 8))
     (hDt : ∀ s, Spike.Lib.A64.WakeWf.DtW s → Dt s) (hK : (ms []).K = some abi) (hex : ExH L (ms [])) :
-    RefOblH L F0 (GJ1RH L (Spike.Lib.A64ConsumerA.upd lbl l b) l) l' b' (slWsH l) n'
-      (fun s c fs => W2I L ar Dt Ctx lbl lsize l b n l' b' n' s c fs ∧ X2I L lbl lsize l b n l' b' n' s c fs)
+    RefOblH lbs L F0 (GJ1RH L (Spike.Lib.A64ConsumerA.upd lbl l b) l) l' b' (slWsH l) n'
+      (fun s c fs => W2I L ar Dt Ctx lbl lsize l b n l' b' n' s c fs ∧ X2I lbs L lbl lsize l b n l' b' n' s c fs)
       (TakeCKS (L.lab siteL) (ClH L)) (lbl2H lbl l b l' b') ms := by
   exact refOblH_of (F0 := F0) (n := n') (ar := ar) (lsize := updN (updN lsize l n) l' n')
     (Ctx := fun _ _ _ => False)
     (Ws := fun s c fs => Spike.Lib.A64.HelloPh.RootWX.W2H L (Spike.Lib.A64.Rt.Reserve.ntA L.lab) ar
       Spike.Lib.HelloSrc.helloSrc Dt (ClH L) (fun _ _ _ => False) (lbl2H lbl l b l' b')
         (updN (updN lsize l n) l' n') s c fs ∧
-      X2I L lbl lsize l b n l' b' n' s c fs) hp hK
+      X2I lbs L lbl lsize l b n l' b' n' s c fs) hp hK
     (preH_of hl' hmt) (Spike.Lib.A64.HelloPh.RefBlkH.refBlkH hp hlo hΛ hlab hsite)
     (refACH hp hlo hlab hΛ _ _ _ ar _) (refAgH hp hlo hlab _ _ _) (refAbStH hp hlo hlab _ _ _ hΛ)
     (refNoWrH hp hlo hlab _ _ _ ar _ _) (refAbWH hp hlo hlab _ _ _)

@@ -3,16 +3,16 @@ import WeakCore.TermPtrRtsDefs
 
 /-! # TermC1Inv: region c1, the invariant-side definitions under new names (G2)
 
-New definitions only, alongside the old ones; no existing definition, premise or theorem mentions them.
-Each is a parallel copy of the named original with the c1 change, deleted when it replaces the original.
+Each is a copy of the named original with the c1 change (where the original already carries it, see the
+table); TermC1VR1, TermC1Ptr, TermC1Rgn, TermC1Lem and VRb state their facts over these names.
 
 | new | original | change |
 |---|---|---|
-| `ModeOK1` | `TermSound.ModeOK` (TermSound L597) | `rgn _` takes the `pub` clause (M1) |
-| `noOR1` | `TermCut.noOR` (TermCut L37) | `ptr`/`ptrOpt (rgn _)` admitted; `loc (rgn _)` stays out |
-| `PubCpl1` | `TermStep.PubCpl` (TermStep L1637) | `rgnFree` → `drf1` |
-| `PlantEdge1` | `TermPtrRts.PlantEdge` (TermPtrRtsDefs L21) | `rgnFree` dropped |
-| `PubWinTN1` | `TermTyped.PubWinTN` (TermTyped L630) | publish ∨ live `region` (b1) ∨ `intoRgn` (h2) |
+| `ModeOK1` | `TermSound.ModeOK` (TermSound L597) | none (original already c1) |
+| `noOR1` | `TermCut.noOR` (TermCut L37) | none (original already c1) |
+| `PubCpl1` | `TermStep.PubCpl` (TermStep L1640) | `rgnFree` → `drf1` |
+| `PlantEdge1` | `TermPtrRts.PlantEdge` (TermPtrRtsDefs L21) | none (original already c1) |
+| `PubWinTN1` | `TermTyped.PubWinTN` (TermTyped L1073) | publish ∨ live `region` (b1) ∨ `intoRgn` (h2) |
 -/
 
 namespace TermC1
@@ -26,11 +26,14 @@ out. -/
 def noOR1 : Ty → Bool
   | .ptr .pub _    => true
   | .ptr (.rgn _) _ => true
+  | .ptr .dev _    => true
   | .ptr _ _       => false
   | .ptrOpt .pub _ => true
   | .ptrOpt (.rgn _) _ => true
+  | .ptrOpt .dev _ => true
   | .ptrOpt _ _    => false
   | .loc .pub _    => true
+  | .loc .dev _    => true
   | .loc _ _       => false
   | .prod a b      => noOR1 a && noOR1 b
   | .sum a b       => noOR1 a && noOR1 b

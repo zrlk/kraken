@@ -20,41 +20,41 @@ open Spike.Lib.Fwd
 
 set_option maxRecDepth 100000
 
-abbrev R37 : Reg64s := { rax := 3331, rcx := 16383, rsi := 1, rdi := 3331, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
-abbrev R38 : Reg64s := { rax := 3331, rcx := 22, rsi := 1, rdi := 3331, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
-abbrev R39 : Reg64s := { rcx := 22, rsi := 1, rdi := 3331, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
-abbrev R42 : Reg64s := { rcx := 16383, rsi := 1, rdi := 3331, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
-abbrev R46 : Reg64s := { rax := 13, rsi := 1, rdi := 3331, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
-abbrev R49 : Reg64s := { rax := 1, rsi := 1, rdi := 3331, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
-abbrev R50 : Reg64s := { rax := 1, rcx := 13, rsi := 1, rdi := 3331, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
-abbrev R51 : Reg64s := { rax := 13, rcx := 13, rsi := 1, rdi := 3331, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
-abbrev R54 : Reg64s := { rax := 13, rcx := 1, rsi := 1, rdi := 3331, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
-abbrev R55 : Reg64s := { rax := 14, rcx := 1, rsi := 1, rdi := 3331, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
-abbrev R58 : Reg64s := { rax := 14, rcx := 3, rsi := 1, rdi := 3331, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
-abbrev R59 : Reg64s := { rax := 112, rcx := 3, rsi := 1, rdi := 3331, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
-abbrev R61 : Reg64s := { rax := 4225776, rcx := 3, rsi := 1, rdi := 3331, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
-abbrev R63 : Reg64s := { rax := 4225776, rcx := 4225776, rsi := 1, rdi := 3331, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
-abbrev R64 : Reg64s := { rax := 112, rcx := 4225776, rsi := 1, rdi := 3331, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
-abbrev R65 : Reg64s := { rcx := 4225776, rsi := 1, rdi := 3331, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
-abbrev R68 : Reg64s := { rcx := 112, rsi := 1, rdi := 3331, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
-abbrev R69 : Reg64s := { rax := 112, rcx := 112, rsi := 1, rdi := 3331, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
-abbrev R72 : Reg64s := { rax := 112, rcx := 163840, rsi := 1, rdi := 3331, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
+abbrev R37 : Reg64s := { rax := 3359, rcx := 16383, rsi := 1, rdi := 3359, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
+abbrev R38 : Reg64s := { rax := 3359, rcx := 22, rsi := 1, rdi := 3359, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
+abbrev R39 : Reg64s := { rcx := 22, rsi := 1, rdi := 3359, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
+abbrev R42 : Reg64s := { rcx := 16383, rsi := 1, rdi := 3359, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
+abbrev R46 : Reg64s := { rax := 13, rsi := 1, rdi := 3359, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
+abbrev R49 : Reg64s := { rax := 1, rsi := 1, rdi := 3359, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
+abbrev R50 : Reg64s := { rax := 1, rcx := 13, rsi := 1, rdi := 3359, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
+abbrev R51 : Reg64s := { rax := 13, rcx := 13, rsi := 1, rdi := 3359, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
+abbrev R54 : Reg64s := { rax := 13, rcx := 1, rsi := 1, rdi := 3359, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
+abbrev R55 : Reg64s := { rax := 14, rcx := 1, rsi := 1, rdi := 3359, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
+abbrev R58 : Reg64s := { rax := 14, rcx := 3, rsi := 1, rdi := 3359, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
+abbrev R59 : Reg64s := { rax := 112, rcx := 3, rsi := 1, rdi := 3359, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
+abbrev R61 : Reg64s := { rax := 4227360, rcx := 3, rsi := 1, rdi := 3359, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
+abbrev R63 : Reg64s := { rax := 4227360, rcx := 4227360, rsi := 1, rdi := 3359, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
+abbrev R64 : Reg64s := { rax := 112, rcx := 4227360, rsi := 1, rdi := 3359, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
+abbrev R65 : Reg64s := { rcx := 4227360, rsi := 1, rdi := 3359, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
+abbrev R68 : Reg64s := { rcx := 112, rsi := 1, rdi := 3359, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
+abbrev R69 : Reg64s := { rax := 112, rcx := 112, rsi := 1, rdi := 3359, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
+abbrev R72 : Reg64s := { rax := 112, rcx := 163840, rsi := 1, rdi := 3359, rsp := 140737488350992, rbp := 140737488351168, r10 := 8 }
 abbrev L39 : List (BitVec 64 × BitVec 64) := (140737488351128#64, 0#64) :: L35
 abbrev L43 : List (BitVec 64 × BitVec 64) := (140737488351120#64, 0#64) :: L39
 abbrev L47 : List (BitVec 64 × BitVec 64) := (140737488351112#64, 13#64) :: L43
 abbrev L51 : List (BitVec 64 × BitVec 64) := (140737488351104#64, 13#64) :: L47
 abbrev L55 : List (BitVec 64 × BitVec 64) := (140737488351096#64, 14#64) :: L51
 abbrev L59 : List (BitVec 64 × BitVec 64) := (140737488351088#64, 112#64) :: L55
-abbrev L61 : List (BitVec 64 × BitVec 64) := (140737488351080#64, 4225776#64) :: L59
+abbrev L61 : List (BitVec 64 × BitVec 64) := (140737488351080#64, 4227360#64) :: L59
 abbrev L65 : List (BitVec 64 × BitVec 64) := (140737488351072#64, 0#64) :: L61
 abbrev L69 : List (BitVec 64 × BitVec 64) := (140737488351064#64, 112#64) :: L65
-abbrev M64 : Memory := (M0.append { loc := ⟨4225776#64, 8⟩, val := 112#128, tid := 0 }).1
+abbrev M64 : Memory := (M0.append { loc := ⟨4227360#64, 8⟩, val := 112#128, tid := 0 }).1
 
 /-! ## Steps -/
 
 theorem s36 (hparse : Parse) {M : Memory} {X : Kernel.KState} :
     Sg (· = mk R34 F_000000 (stores Ent L35) 4199106) M X (· = mk R37 F_000000 (stores Ent L35) 4199110) M X :=
-  sgX hparse (cellM 204 4199106 rfl rfl (by decide +kernel) R34 F_000000 (stores Ent L35)) (by intro _ _ h; cases h) (by decide) (lf (hx_ld (cellM 204 4199106 rfl rfl (by decide +kernel) R34 F_000000 (stores Ent L35)) (a := 140737488351160#64) (by decide) (loadInt_look (B := Ent) (L := L35) (b := 140737488351160#64) (v := 3331#64) (by decide) (by decide) (by decide)) (by decide) rfl))
+  sgX hparse (cellM 204 4199106 rfl rfl (by decide +kernel) R34 F_000000 (stores Ent L35)) (by intro _ _ h; cases h) (by decide) (lf (hx_ld (cellM 204 4199106 rfl rfl (by decide +kernel) R34 F_000000 (stores Ent L35)) (a := 140737488351160#64) (by decide) (loadInt_look (B := Ent) (L := L35) (b := 140737488351160#64) (v := 3359#64) (by decide) (by decide) (by decide)) (by decide) rfl))
 
 theorem s37 (hparse : Parse) {M : Memory} {X : Kernel.KState} :
     Sg (· = mk R37 F_000000 (stores Ent L35) 4199110) M X (· = mk R38 F_000000 (stores Ent L35) 4199117) M X :=
@@ -154,11 +154,11 @@ theorem s60 (hparse : Parse) {M : Memory} {X : Kernel.KState} :
 
 theorem s61 (hparse : Parse) {M : Memory} {X : Kernel.KState} :
     Sg (· = mk R61 F_000000 (stores Ent L59) 4199216) M X (· = mk R61 F_000000 (stores Ent L61) 4199220) M X :=
-  sgX hparse (cellM 229 4199216 rfl rfl (by decide +kernel) R61 F_000000 (stores Ent L59)) (by intro _ _ h; cases h) (by decide) (lf (hx_st (cellM 229 4199216 rfl rfl (by decide +kernel) R61 F_000000 (stores Ent L59)) (a := 140737488351080#64) (v := 4225776#64) (by decide) (ex_base (B := Ent) (L := L59) (b := 140737488351080#64) (by decide) (by decide) (by decide) (stack_some (by decide) (by decide))) (by decide) rfl))
+  sgX hparse (cellM 229 4199216 rfl rfl (by decide +kernel) R61 F_000000 (stores Ent L59)) (by intro _ _ h; cases h) (by decide) (lf (hx_st (cellM 229 4199216 rfl rfl (by decide +kernel) R61 F_000000 (stores Ent L59)) (a := 140737488351080#64) (v := 4227360#64) (by decide) (ex_base (B := Ent) (L := L59) (b := 140737488351080#64) (by decide) (by decide) (by decide) (stack_some (by decide) (by decide))) (by decide) rfl))
 
 theorem s62 (hparse : Parse) {M : Memory} {X : Kernel.KState} :
     Sg (· = mk R61 F_000000 (stores Ent L61) 4199220) M X (· = mk R63 F_000000 (stores Ent L61) 4199224) M X :=
-  sgX hparse (cellM 230 4199220 rfl rfl (by decide +kernel) R61 F_000000 (stores Ent L61)) (by intro _ _ h; cases h) (by decide) (lf (hx_ld (cellM 230 4199220 rfl rfl (by decide +kernel) R61 F_000000 (stores Ent L61)) (a := 140737488351080#64) (by decide) (loadInt_look (B := Ent) (L := L61) (b := 140737488351080#64) (v := 4225776#64) (by decide) (by decide) (by decide)) (by decide) rfl))
+  sgX hparse (cellM 230 4199220 rfl rfl (by decide +kernel) R61 F_000000 (stores Ent L61)) (by intro _ _ h; cases h) (by decide) (lf (hx_ld (cellM 230 4199220 rfl rfl (by decide +kernel) R61 F_000000 (stores Ent L61)) (a := 140737488351080#64) (by decide) (loadInt_look (B := Ent) (L := L61) (b := 140737488351080#64) (v := 4227360#64) (by decide) (by decide) (by decide)) (by decide) rfl))
 
 theorem s63 (hparse : Parse) {M : Memory} {X : Kernel.KState} :
     Sg (· = mk R63 F_000000 (stores Ent L61) 4199224) M X (· = mk R64 F_000000 (stores Ent L61) 4199228) M X :=
@@ -166,7 +166,7 @@ theorem s63 (hparse : Parse) {M : Memory} {X : Kernel.KState} :
 
 theorem s64 (hparse : Parse) {X : Kernel.KState} :
     Sg (· = mk R64 F_000000 (stores Ent L61) 4199228) M0 X (· = mk R65 F_000000 (stores Ent L61) 4199233) M64 X :=
-  sgXaddSh hparse (cellM 232 4199228 rfl rfl (by decide +kernel) R64 F_000000 (stores Ent L61)) (by decide) (a := 4225776#64) ((eaddr_reg_disp _ _ _ _).trans (by decide)) ((loadInt_look_none (B := Ent) (L := L61) (b := 4225776#64) (by decide) (by decide) (by decide)).trans (ent_none (by decide))) (old := 0#128) (nv := 112#128) (by decide) (by decide) (by decide) (by decide) rfl
+  sgXaddSh hparse (cellM 232 4199228 rfl rfl (by decide +kernel) R64 F_000000 (stores Ent L61)) (by decide) (a := 4227360#64) ((eaddr_reg_disp _ _ _ _).trans (by decide)) ((loadInt_look_none (B := Ent) (L := L61) (b := 4227360#64) (by decide) (by decide) (by decide)).trans (ent_none (by decide))) (old := 0#128) (nv := 112#128) (by decide) (by decide) (by decide) (by decide) rfl
 
 theorem s65 (hparse : Parse) {M : Memory} {X : Kernel.KState} :
     Sg (· = mk R65 F_000000 (stores Ent L61) 4199233) M X (· = mk R65 F_000000 (stores Ent L65) 4199237) M X :=

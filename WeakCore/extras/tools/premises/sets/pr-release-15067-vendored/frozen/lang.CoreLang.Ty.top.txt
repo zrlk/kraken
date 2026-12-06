@@ -1,0 +1,4 @@
+CoreLang.Ctx : Type
+CoreLang.Idx : Type
+CoreLang.Ty.top : CoreLang.Ctx
+  := fun x => none

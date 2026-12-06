@@ -7,7 +7,7 @@
 #   load / load acq   mov / mov              ldr / ldar, ldapr (RCpc)
 #   store / store rel mov / mov              str / stlr
 #   cas p/acq/rel/ar  lock cmpxchg           cas / casa / casl / casal
-#   fence st / full   nothing / mfence       dmb ishst / dmb ish
+#   fence st / full   nothing / mfence       dmb st / dmb sy
 #   casPair, ldp/stp  cmpxchg16b, movdqa     casp*, LSE2 ldp/stp
 #
 # Parts:
@@ -15,12 +15,13 @@
 #   over the table's orderings, and CAS as the writer's release or the
 #   reader's acquire), then the hand-written tests in `aarch64/hand/`
 #   (Treiber push/pop shapes, failing CAS controls, `LDAPR` vs `LDAR`, SB
-#   through CAS), copied in. diy has no `DMB ISH`/`DMB ISHST` edges, so the
-#   families use `DMB SY`/`DMB ST` and are rewritten to the inner-shareable
-#   spellings afterwards (file names `dmb.sy` -> `dmb.ish`, `dmb.st` ->
-#   `dmb.ishst`); herd's `aarch64.cat` puts `DMB ISH` in the same full-barrier
-#   class as `DMB SY` and `DMB ISHST` with `DMB ST`, and Kraken ignores the
-#   shareability domain, so the oracle is computed on the rewritten test.
+#   through CAS), copied in. The barriers are spelt as scc emits them,
+#   `DMB SY` for `fence full` and `DMB ST` for `fence st` (file names
+#   `dmb.sy`, `dmb.st`): Arm ARM DDI 0487 M.d, C6.2.150, gives the `ISH`,
+#   `OSH` and `NSH` options the same behavior as `SY` (and `ISHST` etc. as
+#   `ST`) and deprecates them, and the pinned model below agrees
+#   (`ArmARM-M.d/aarch64fences.cat`: `dmb.full = DMB.NSH | DMB.ISH |
+#   DMB.OSH | DMB.SY`).
 # - `x64/`: diycross7 families (plain `mov`, `mfence`, `xchg`), then the
 #   hand-written tests in `x64/hand/` (`lock cmpxchg`), copied in. Kraken
 #   reads AT&T (`lock cmpxchgq %rbx,(x)`); herd 7.58's X86_64 grammar has
@@ -34,29 +35,45 @@
 #   oracles are hand-argued in `README.md`; this script never touches them.
 #
 # herd7's output on each test is cached as `<test>.litmus.herd` (`Time` and
-# `Hash` lines removed). For `DMB ISH`/`DMB ISHST` herd also prints
-# `Flag Assuming-common-inner-shareable-domain` (all threads in one
-# inner-shareable domain, which is Kraken's assumption too: it has no
-# shareability domains); that line is removed as well, since
-# `litmus_tests.py` would read it as a state. Any other flag is kept.
+# `Hash` lines removed). Any `Flag` line herd prints is kept; no test here
+# prints one. `litmus_tests.py` accepts only the flags it lists and reports
+# any other as a mismatch.
+#
+# Both models are pinned by content (`../../herdpin.sh`), from the install
+# under BIN, not the binary's compiled-in libdir: AArch64 runs the Arm ARM
+# M.d model (`aarch64/ArmARM-M.d`: `aarch64fences.cat` md5 192516e3... and a
+# manifest digest over all its `.cat` files), x64 runs `x86tso-mixed.cat`
+# (md5 79d9937d..., and md5s for every file it includes); herd gets `-I` and
+# `-model` for both, and the script stops if any digest differs.
 #
 # Usage: gen.sh <herdtools7 install/bin dir>
 set -euo pipefail
 BIN=${1:?herdtools7 bin dir}
 TOP=$(cd "$(dirname "$0")" && pwd)
+. "$TOP/../../herdpin.sh"
+herdpin_version "$BIN/herd7"
+herdpin_aarch64 "$BIN/../share/herdtools7/herd"
+herdpin_x64 "$BIN/../share/herdtools7/herd"
 
 # ---------------------------------------------------------------- AArch64
 DST=$TOP/aarch64
-gen() {  # <family name> <edge alternatives...>
-  ( cd "$DST" && "$BIN/diycross7" -arch AArch64 -name "$@" >/dev/null 2>&1 \
-      || echo "diycross7 failed: $*" >&2 )
+diy() {  # <arch> <family name> <edge alternatives...>
+  # diycross7 exits 0 after `Fatal error: Bad edge` (no test written), so its
+  # output is checked too: a family that vanishes is an error.
+  local log
+  log=$(cd "$DST" && "$BIN/diycross7" -arch "$@" 2>&1) \
+    || { echo "diycross7 failed: $*: $log" >&2; exit 1; }
+  case "$log" in
+    *Fatal*|*"produced 0 tests"*) echo "diycross7 failed: $*: $log" >&2; exit 1 ;;
+  esac
   rm -f "$DST/@all"
 }
+gen() { diy AArch64 -name "$@"; }  # <family name> <edge alternatives...>
 
-WW=PodWWPL,DMB.STdWW,DMB.SYdWW,PodWW          # str;stlr  str;dmb ishst;str  dmb ish  plain
+WW=PodWWPL,DMB.STdWW,DMB.SYdWW,PodWW          # str;stlr  str;dmb st;str  dmb sy  plain
 RR=PodRRAP,PodRRQP,DpAddrdR,PodRR             # ldar;ldr  ldapr;ldr  addr dep  plain
-WR=PodWRLA,PodWRLQ,DMB.SYdWR,DMB.STdWR,PodWR  # stlr;ldar  stlr;ldapr (RCpc)  dmb ish  dmb ishst  plain
-RW=PodRWAP,PodRWQP,PodRWPL,DMB.STdRW,PodRW    # ldar;str  ldapr;str  ldr;stlr  dmb ishst  plain
+WR=PodWRLA,PodWRLQ,DMB.SYdWR,DMB.STdWR,PodWR  # stlr;ldar  stlr;ldapr (RCpc)  dmb sy  dmb st  plain
+RW=PodRWAP,PodRWQP,PodRWPL,DMB.STdRW,PodRW    # ldar;str  ldapr;str  ldr;stlr  dmb st  plain
 gen MP   $WW Rfe $RR Fre
 gen SB   $WR Fre $WR Fre
 gen LB   $RW Rfe $RW Rfe
@@ -72,39 +89,29 @@ gen ISA2 PodWWPL,DMB.STdWW Rfe PodRWQL,PodRWAL Rfe PodRRQP,PodRRAP,DpAddrdR Fre
 gen MPcw PodWR Amo.CasPL,Amo.CasAL,Amo.Cas Rfe PodRRAP,PodRRQP,DpAddrdR,PodRR Fre
 gen MPcr PodWWPL,DMB.STdWW Rfe Amo.CasAP,Amo.CasAL,Amo.Cas PodWR Fre
 
-# inner-shareable barrier spellings (see above)
-for t in "$DST"/*.litmus; do
-  n=$(basename "$t")
-  m=$(printf '%s' "$n" | sed 's/dmb\.sy/dmb.ish/g; s/dmb\.st/dmb.ishst/g')
-  sed -i "s/DMB SY\b/DMB ISH/g; s/DMB ST\b/DMB ISHST/g; 1s/dmb\.sy/dmb.ish/g; 1s/dmb\.st/dmb.ishst/g" "$t"
-  if [ "$n" != "$m" ]; then mv "$t" "$DST/$m"; fi
-done
-
 cp "$DST"/hand/*.litmus "$DST"/
 
 n=0
 for t in "$DST"/*.litmus; do
-  ( cd "$DST" && "$BIN/herd7" "$(basename "$t")" 2>/dev/null || true ) \
-    | sed '/^Time /d; /^Hash=/d; /^Flag Assuming-common-inner-shareable-domain$/d' > "$t.herd"
+  ( herdpin_run "$BIN/herd7" "${HERD_AARCH64[@]}" "$t" 2>/dev/null || true ) \
+    | sed '/^Time /d; /^Hash=/d' > "$t.herd"
   n=$((n+1))
 done
 echo "lowering/aarch64: $n tests"
 
 # -------------------------------------------------------------------- x64
 DST=$TOP/x64
-genx() {
-  ( cd "$DST" && "$BIN/diycross7" -arch X86_64 -name "$@" >/dev/null 2>&1 \
-      || echo "diycross7 failed: $*" >&2 )
-  rm -f "$DST/@all"
-}
+genx() { diy X86_64 -name "$@"; }  # <family name> <edge alternatives...>
 # `fence st` lowers to nothing: TSO keeps W->W, R->R, R->W in order;
 # `fence full` is `mfence`, the only W->R order; `xchg` (diy's `A` write) and
-# `lock cmpxchg` (hand/) are locked, hence full fences too.
+# `lock cmpxchg` (hand/) are locked, hence full fences too. `PodWRANa` is an
+# `xchg` write then a plain read (diycross7 7.58 also took `PodWRAP`, which
+# 7.58+1 rejects).
 genx MP   PodWW Rfe PodRR Fre
-genx SB   PodWR,MFencedWR,PodWRAP Fre PodWR,MFencedWR,PodWRAP Fre
+genx SB   PodWR,MFencedWR,PodWRANa Fre PodWR,MFencedWR,PodWRANa Fre
 genx LB   PodRW Rfe PodRW Rfe
 genx S    PodWW Rfe PodRW Wse
-genx R    PodWW Wse PodWR,MFencedWR,PodWRAP Fre
+genx R    PodWW Wse PodWR,MFencedWR,PodWRANa Fre
 genx 2+2W PodWW Wse PodWW Wse
 genx IRIW Rfe PodRR Fre Rfe PodRR Fre
 genx WRC  Rfe PodRW Rfe PodRR Fre
@@ -112,21 +119,21 @@ genx ISA2 PodWW Rfe PodRW Rfe PodRR Fre
 genx RWC  Rfe PodRR Fre PodWR,MFencedWR Fre
 
 cp "$DST"/hand/*.litmus "$DST"/
-# out of the regression run (see open/README.md): herd's x86tso-mixed allows a
-# state that breaks the atomicity of xchg, which Kraken and the SDM forbid
-mkdir -p "$DST/open"
-for t in R+po+poana; do mv "$DST/$t.litmus" "$DST/open/"; done
 
 TWIN=$(mktemp -d)
 trap 'rm -rf "$TWIN"' EXIT
 n=0
-for t in "$DST"/*.litmus "$DST"/open/*.litmus; do
+for t in "$DST"/*.litmus; do
   [ -e "$t.hand" ] && continue
   b=$(basename "$t")
   sed 's/\(cmpxchg[bwlq]\{0,1\}\)  *\(%[a-z0-9]*\) *, *\(([^)]*)\)/\1 \3,\2/g' "$t" > "$TWIN/$b"
-  ( cd "$TWIN" && "$BIN/herd7" "$b" 2>/dev/null || true ) \
+  ( herdpin_run "$BIN/herd7" "${HERD_X64[@]}" "$TWIN/$b" 2>/dev/null || true ) \
     | sed '/^Time /d; /^Hash=/d' > "$t.herd"
   n=$((n+1))
 done
 echo "lowering/x64: $n tests with a herd oracle"
-echo "generated with $("$BIN/herd7" -version)" > "$TOP/ORACLE.txt"
+{
+  echo "generated with $("$BIN/herd7" -version)"
+  herdpin_oracle_aarch64
+  herdpin_oracle_x64
+} > "$TOP/ORACLE.txt"

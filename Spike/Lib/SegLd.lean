@@ -1,6 +1,5 @@
 /-
-**Segments with a load-or-stutter row** (main's half;
-`s1_threads.md` §2.2 option B, proposal 2).
+**Segments with a load-or-stutter row** (main's half).
 
 `Out.load` matches a target load with the source's acquire load for *every*
 value read. A spin-wait (`waitLoop` of `hello.w`: `let d = load acq c in if

@@ -13,6 +13,8 @@ to the arena or the counter (`NoWrW`) it gives `W1W`; the state in
 import Spike.Lib.A64WakeRefStub
 import Spike.Lib.WakeAWSite
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeRefStub
 
 open CoreLang CoreTerm
@@ -56,7 +58,7 @@ between them). -/
 theorem refMap (hpa : textProgram SccCertificate.asm = .ok o.prog)
     (hwp : textProgram SccCertificate.asm = .ok wakeProg) (hlo : Λ0.code.lo = Spike.Lib.A64.WakePh.lo)
     (hDt : ∀ s, Spike.Lib.A64.WakeWf.DtW s → Dt s) (l : WeakMem.AllocLabel) (b n : Nat) :
-    RefMap hp i E Dt Ctx ls0 l b n := by
+    RefMap lbs hp i E Dt Ctx ls0 l b n := by
   intro R' s c hac hag habs hnw habw
   have hpW := Spike.Lib.WakeSrcCtl.prog_W hp i hpa hwp
   have hpL : textProgram SccCertificate.asm = .ok (Ly).prog := by rw [hpW]; exact hwp

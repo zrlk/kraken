@@ -1,0 +1,6 @@
+WeakMem.Address : Type
+WeakMem.Memory : Type
+WeakMem.Ts : Type
+WeakMem.betweenAt : WeakMem.Memory → WeakMem.Address → WeakMem.Ts → WeakMem.Ts → Bool
+WeakMem.rmwAdjacent : WeakMem.Memory → WeakMem.Address → WeakMem.Ts → WeakMem.Ts → Bool
+  := fun mem a tr tw => decide (tr < tw) && !WeakMem.betweenAt mem a tr tw

@@ -55,11 +55,11 @@ pointer types lower to, but not which constructs the frontend accepts.
 | `tail f(a)` | `tail` | lowered | A tail call, or a call and return for an extern. |
 | `let <r, p, t> = region a` | `region` | rejected (missing, cheap) | Line 358.  At runtime it is `publish`'s release fence plus zero-width bindings. |
 | `let <r, p, c> = openPub a` | `openPub` | rejected (missing, cheap) | Line 359.  No code: zero-width bindings. |
-| `ifnull a then … else x => …` | `ifnull` | rejected (missing, cheap) | Line 361.  A compare with 0 (heap addresses are never 0). |
+| `ifnull a then … else x => …` | `ifnull` | lowered | A compare with 0 (heap addresses are never 0); the non-null branch binds the same word at `Ptr μ τ`.  Not in the certified compiler fragments (`body0`/`body1`/`body2`). |
 | `parity a of 2k => … \| 2k+1 => …` | `parity` | rejected (missing, cheap) | Line 362.  A test of the low bit. |
 | `case a of inl x => … \| inr y => …` | `case` | rejected (deferred) | Line 360.  Needs WeakCore's sum layout tiers: niche (pointer tag bits), wide (a 16-byte granule, which must be loaded and stored single-copy atomically) and boxed (an allocation per injection, `injM`/`projM`). |
-| `cas w e -> v as t then … else …` | `cas` | rejected (missing) | Line 363.  On a plain `pub` cell (CoreTerm `checkExpr` `.cas`) it needs a compare-and-swap instruction in the IR and both emitters (`lock cmpxchg`, `casal`).  On a protocol word it is deferred with protocol words. |
-| `casp w (e0, e1) -> (v0, v1) as t then … else …` | `casp` | rejected (deferred) | Line 364.  Protocol pairs: a 16-byte compare-and-swap (`cmpxchg16b`, `casp`). |
+| `cas w e -> v as t then … else …` | `cas` | lowered | On a plain `pub` one-word cell (CoreTerm `checkExpr` `.cas`; `Int`, fixed-width and reference cells): the IR's `cas` (`lock cmpxchgq` on x64, `casal` on AArch64; 64-bit and acquire-release whatever the source's orders), then a branch on the word read.  Under `--gc lvb` a reference cell's `cas` heals and retries (`casCell`).  Outside the proved fragment: no correctness theorem covers a program that uses it, and certify.sh calls it not certifiable.  Lowering every `cas` as acquire-release (and the forwarding of an RMW's own write) is not yet confirmed by WeakCore as a refinement of the source (questions CAS-Q1 and CAS-Q4 are open), so it is unconfirmed as well as unproved.  On a protocol word it is deferred with protocol words. |
+| `casp w (e0, e1) -> (v0, v1) as t then … else …` | `casp` | rejected (deferred) | Line 591.  Protocol pairs: a 16-byte compare-and-swap (`cmpxchg16b`, `casp`). |
 
 ## Operations (`Op`)
 
@@ -69,10 +69,10 @@ pointer types lower to, but not which constructs the frontend accepts.
 | `(a, b)` | `pair` | lowered | |
 | `a + b` | `add` | lowered | Always checked: on a sum ≥ 2^64 the program takes the abort outcome (a departure from WeakCore's unbounded `Int`; see `Scc/Frontend.lean`). |
 | `a - b` | `sub` | lowered | Saturating, which is exactly `TermRun.subW`. |
-| `a mod n` | `rem` | rejected (missing, cheap) | Line 308.  The checker requires `n : Int[v+1]`, so `n > 0`: one `urem`. |
-| `a & m` | `band` | rejected (missing, cheap) | Line 310.  One `and`. |
+| `a mod n` | `rem` | lowered | The checker requires `n : Int[v+1]`, so `n > 0`: one `urem`. |
+| `a & m` | `band` | lowered | One `and`. |
 | `new a` | `new` | lowered | Bump allocation. |
-| `null : Ptr? μ τ` | `null` | rejected (missing, cheap) | Line 299 (and `Ptr?` at line 273).  The word 0. |
+| `null : Ptr? μ τ` | `null` | lowered for own and pub | The word 0.  Region mode rejected with `Ptr?`. |
 | `fold a : τ` | `fold` | rejected (missing, cheap) | Line 300 (and `mu` at line 278).  No code. |
 | `publish a` | `publish` | lowered | `fence st`. |
 | `intoRgn r a` | `intoRgn` | rejected (missing, cheap) | Line 301.  `publish`'s fence. |
@@ -93,7 +93,7 @@ pointer types lower to, but not which constructs the frontend accepts.
 | `mkEPair r P (v0, v1)` | `mkEPair` | rejected (deferred) | Line 318.  Epoch pairs: as `mkWord2`. |
 | `mkTicket r N P v t` | `mkTicket` | rejected (deferred) | Line 319.  Two protocol words. |
 | `claim a with t` | `claim` | rejected (deferred) | Line 320.  Zero-width, but only meaningful on protocol words. |
-| `fetch op [acq] [rel] a v` | `fetch` | rejected (deferred) | Line 325.  On an `Int` cell, `fetch add` is unbounded: the checked form must be a CAS loop that aborts before storing on overflow, so it waits for `cas`.  `or`/`and`/`xor` need the same CAS loop on x64. |
+| `fetch op [acq] [rel] a v` | `fetch` | rejected (deferred) | Line 325.  On an `Int` cell, `fetch add` is unbounded: the checked form must be a CAS loop that aborts before storing on overflow, so it waits for the CAS loop (the IR's `cas` is there; the loop is not).  `or`/`and`/`xor` need the same CAS loop on x64. |
 | `pack a at i : τ` | `pack` | lowered | Erased. |
 | `pack a at [σ] : τ` | `packT` | lowered | Erased. |
 | `validate x` | `validate` | unreachable | Line 303.  The checker needs `x` to be a torn read, which only a load of a protocol word makes. |
@@ -142,7 +142,7 @@ type cannot arise inside a block without a rejected operation or signature.
 | `Array[i] τ` | `array` | lowered for one-word `τ` | Line 267: multi-word or empty elements are rejected (missing, cheap; the lowering already scales by the element's words). |
 | `Ptr own/pub τ`, `Loc own/pub τ` | `ptr`, `loc` | lowered | One word. |
 | `Ptr[r] τ`, `Loc[r] τ` (region mode) | `ptr (.rgn r)` | rejected (missing, cheap) | Line 257.  The same word as `pub`. |
-| `Ptr? μ τ` | `ptrOpt` | rejected (missing, cheap) | Line 273.  One word, 0 for null. |
+| `Ptr? μ τ` | `ptrOpt` | lowered for own and pub | One trace word, 0 for null.  Region mode rejected (as `Ptr[r]`); a device handle behind it rejected (`devBad`). |
 | `Share[r]` | `share` | rejected (missing, cheap) | Line 274.  Zero-width. |
 | `Cap[s, r]` | `cap` | rejected (missing, cheap) | Line 275.  Zero-width. |
 | `Tok[r]` (plain region) | `tok r none` | rejected (missing, cheap) | Line 277.  Zero-width. |

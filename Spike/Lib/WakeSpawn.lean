@@ -28,6 +28,8 @@ The obligation is assembled from parts, each a named hypothesis of
 import Spike.Lib.WakeStart
 import Spike.Lib.WakeKR
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeSpawn
 
 open CoreLang CoreTerm
@@ -44,6 +46,7 @@ def SpawnPrem (Q : WakeRel) (Λ : Scc.Sem.Layout) (asm : String) (E : Entry) (ti
     r.toNat < pidMax ∧
     CertAfter abi Arch.armv8 ((target (kernel 2) E).marks asm Λ) tid (afterClone abi d tid th stack tls r)
 
+variable (lbs) in
 /-- **The pre side's facts at main's clone**: the one-thread facts of `d`
 `post_startW` reads, at the spawned source configuration `s` (threads `s0`,
 `s1`) and the ghost record `w`; the spawned worker's source thread; the
@@ -78,7 +81,7 @@ structure SpawnPre (Q : WakeRel) (Λ : Scc.Sem.Layout) (D : WSide Q.ι) (r0 r1 :
   st1 : s1.stack = []
   σ1 : s1.σs = []
   term1 : s1.term = wkTail
-  env1 : EnvBody (D.cw w) s1.env
+  env1 : EnvBody lbs (D.cw w) s1.env
   /-- The kernel state for `KR`. -/
   slots : ∃ k, d.2.slots = #[.run k]
   held : d.2.held = [(0, r1 w), (0, r0 w)]
@@ -89,7 +92,7 @@ structure SpawnPre (Q : WakeRel) (Λ : Scc.Sem.Layout) (D : WSide Q.ι) (r0 r1 :
 /-- **The `spawn` field.** -/
 theorem spawn_of {arch : WeakMem.Arch} {Λ : Scc.Sem.Layout} {asm : String} {E : Entry} {Q : WakeRel}
     {p : CoreTerm.Prog} {D : WSide Q.ι} {r0 r1 : Q.ι → Range} {P0 : Q.ι → Cfg → TermRun.Cfg → TermRun.TTh → Prop}
-    (hown : Q.own = WakeOwn.wakeOwn) (hPT1 : Q.PT1 = PT1 D) (hKR : Q.KR = WakeKR.KR r0 r1)
+    (hown : Q.own = WakeOwn.wakeOwn) (hPT1 : Q.PT1 = PT1 lbs D) (hKR : Q.KR = WakeKR.KR r0 r1)
     /- (the relation's parameters) the frozen words in both cover sets, the
     footprints outside the other thread's -/
     (hfrz : ∀ w i l, i < 2 → (Q.P w).frz l → (Q.P w).cov i l)
@@ -101,17 +104,17 @@ theorem spawn_of {arch : WeakMem.Arch} {Λ : Scc.Sem.Layout} {asm : String} {E :
     environment, label and control) -/
     (hpre : ∀ tid d s th stack tls r, SpawnPrem Q Λ asm E tid d s th stack tls r →
       tid = 0 ∧ ∃ s' w s0 s1 lbl lsize ts j own₀, (srcS p arch).Run s [] s' ∧
-        SpawnPre Q Λ D r0 r1 w d th stack s' s0 s1 lbl lsize ts j own₀ ∧ P0 w d s' s0)
+        SpawnPre lbs Q Λ D r0 r1 w d th stack s' s0 s1 lbl lsize ts j own₀ ∧ P0 w d s' s0)
     /- (main's side: `MainAfter.main_closed_wake` into `Mi`) main's relation
     at the parent -/
     (hmain : ∀ d s th stack tls r s' w s0 s1 lbl lsize ts j own₀, SpawnPrem Q Λ asm E 0 d s th stack tls r →
-      (srcS p arch).Run s [] s' → SpawnPre Q Λ D r0 r1 w d th stack s' s0 s1 lbl lsize ts j own₀ →
+      (srcS p arch).Run s [] s' → SpawnPre lbs Q Λ D r0 r1 w d th stack s' s0 s1 lbl lsize ts j own₀ →
       P0 w d s' s0 →
       Q.PT0 w d.1.mem s'.mem (retThread abi (parentPre abi d.2 0 th stack) r) s0)
     /- (the worker's side) the child in `Wi`, before its pass on both
     sides, its source views before the spawn -/
     (hwork : ∀ d s th stack tls r s' w s0 s1 lbl lsize ts j own₀, SpawnPrem Q Λ asm E 0 d s th stack tls r →
-      (srcS p arch).Run s [] s' → SpawnPre Q Λ D r0 r1 w d th stack s' s0 s1 lbl lsize ts j own₀ →
+      (srcS p arch).Run s [] s' → SpawnPre lbs Q Λ D r0 r1 w d th stack s' s0 s1 lbl lsize ts j own₀ →
       D.Wi w (childAfter abi d.2 0 th stack tls).st (Ctl.of s1) ∧
         ¬ (Q.C w).passT (childAfter abi d.2 0 th stack tls).st ∧ ¬ (Q.C w).passS s1 ∧
         (Q.C w).mviewS s1 < (Q.SR w).S ∧ (Q.C w).obS s1 < (Q.SR w).S) :

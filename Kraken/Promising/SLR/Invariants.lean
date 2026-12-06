@@ -130,7 +130,7 @@ theorem writeSuccs_inv {xr : View} {c : Ctx} {k : StoreKind} {xcl : Bool} {l : L
       simp only [Option.some.injEq] at hc
       subst hc
       simp only [Bool.and_eq_true, beq_iff_eq] at hcond
-      obtain ⟨⟨⟨hl, -⟩, -⟩, -⟩ := hcond
+      obtain ⟨⟨⟨⟨hl, -⟩, -⟩, -⟩, -⟩ := hcond
       refine ⟨⟨?_, ?_, ?_⟩, .of_mem rfl⟩
       · intro p hp
         exact h.prom p (List.mem_of_mem_erase hp)
@@ -189,6 +189,53 @@ theorem writeSuccs_inv {xr : View} {c : Ctx} {k : StoreKind} {xcl : Bool} {l : L
       · omega_t
       · rfl
 
+theorem devSuccs_inv {c : Ctx} {op : DevOp} {pr : BitVec 64} {dl : Loc} {vals : List Val} {v : Val}
+    {c' : Ctx} (hx : (v, c') ∈ devSuccs A tid iv c op pr dl vals) (h : c.Inv tid) :
+    c'.Inv tid ∧ c.OwnApp tid c' := by
+  rcases ((mem_devSuccs_iff A tid iv).mp hx).2 with ⟨t, -, hw, -, rfl⟩ | ⟨-, rfl⟩
+  · refine ⟨⟨?_, ?_, ?_⟩, .of_mem rfl⟩
+    · intro p hp
+      exact h.prom p (List.mem_of_mem_erase hp)
+    · exact h.nodup.erase _
+    · intro ts w' hw' htid hts
+      change c.mem.get? ts = some w' at hw'
+      change ts ∉ c.prom.erase t at hts
+      have hg := afterDev_grow iv c (op.prof A) pr dl v t true
+      by_cases hte : ts = t
+      · subst hte
+        rw [hw] at hw'; cases hw'
+        exact hg.2.2.1
+      · have hts' : ts ∉ c.prom := fun hm => hts ((List.mem_erase_of_ne hte).mpr hm)
+        exact Nat.le_trans (h.own ts w' hw' htid hts') (hg.1 _)
+  · have hnot : c.mem.last + 1 ∉ c.prom := fun hp => by
+      obtain ⟨w, hw, -⟩ := h.prom _ hp
+      have := c.mem.last_le_of_get?_eq_some hw
+      omega_t
+    have hpe : (c.prom ++ [c.mem.last + 1]).erase (c.mem.last + 1) = c.prom := by
+      rw [List.erase_append_right _ hnot, List.erase_cons_head, List.append_nil]
+    have hpre := Memory.Prefix.append c.mem (devMsg tid (op.prof A) pr dl v)
+    refine ⟨⟨?_, ?_, ?_⟩, ⟨hpre, ?_⟩⟩
+    · intro p hp
+      change p ∈ (c.prom ++ [c.mem.last + 1]).erase (c.mem.last + 1) at hp
+      rw [hpe] at hp
+      obtain ⟨w, hw, htid⟩ := h.prom p hp
+      exact ⟨w, (hpre.get? (c.mem.last_le_of_get?_eq_some hw)).trans hw, htid⟩
+    · change ((c.prom ++ [c.mem.last + 1]).erase (c.mem.last + 1)).Nodup
+      rw [hpe]; exact h.nodup
+    · intro ts w' hw' htid hts
+      change (c.mem.append (devMsg tid (op.prof A) pr dl v)).1.get? ts = some w' at hw'
+      change ts ∉ (c.prom ++ [c.mem.last + 1]).erase (c.mem.last + 1) at hts
+      rw [hpe] at hts
+      have hg := afterDev_grow iv (devNowCtx tid iv c (op.prof A) pr dl v) (op.prof A) pr dl v (c.mem.last + 1) false
+      rcases Memory.get?_append_eq_some _ _ hw' with ⟨hle, hw''⟩ | ⟨rfl, rfl⟩
+      · exact Nat.le_trans (h.own ts w' hw'' htid hts) (hg.1 _)
+      · exact hg.2.2.1
+    · intro ts w' hts hw'
+      change (c.mem.append (devMsg tid (op.prof A) pr dl v)).1.get? ts = some w' at hw'
+      rcases Memory.get?_append_eq_some _ _ hw' with ⟨hle, -⟩ | ⟨-, rfl⟩
+      · omega_t
+      · rfl
+
 theorem fenceStep_coh (c : Ctx) (k : FenceKind) : (fenceStep c k).views.coh = c.views.coh := by
   cases k <;> rfl
 
@@ -232,6 +279,20 @@ theorem runTree_inv {σ : Type} (tree : EvTree σ) :
     obtain ⟨x, hx, h⟩ := h
     obtain ⟨h1, h2⟩ := readSuccs_inv A tid iv hx hc
     obtain ⟨h3, h4⟩ := ih x.2.1 x.2.2 s c' h h1
+    exact ⟨h3, h2.trans h4⟩
+  | devRead k pr dl vals ret ih =>
+    intro c s c' h hc
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨x, hx, h⟩ := h
+    obtain ⟨h1, h2⟩ := devSuccs_inv A tid iv hx hc
+    obtain ⟨h3, h4⟩ := ih x.1 x.2 s c' h h1
+    exact ⟨h3, h2.trans h4⟩
+  | devWrite k pr dl wv ret ih =>
+    intro c s c' h hc
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨x, hx, h⟩ := h
+    obtain ⟨h1, h2⟩ := devSuccs_inv A tid iv hx hc
+    obtain ⟨h3, h4⟩ := ih () x.2 s c' h h1
     exact ⟨h3, h2.trans h4⟩
   | store k xcl l v ret ih =>
     intro c s c' h hc

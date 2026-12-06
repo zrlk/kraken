@@ -28,6 +28,8 @@ import Spike.Lib.X64WakeRootUL
 import Spike.Lib.X64WakeHClC
 import Spike.Lib.X64WakeOHinit
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64WakeRootO
 
 open CoreLang CoreTerm
@@ -58,7 +60,7 @@ local notation "cTR" => fun _ : Entry => Spike.Lib.X64WakeHG.cTW hp i
 
 set_option hygiene false in
 /-- `DX` at the root's `cT` and the entry `E`. -/
-local notation "DE" => DX hp i cTR ls0 Ctx frM inv0 E
+local notation "DE" => DX lbs hp i cTR ls0 Ctx frM inv0 E
 
 /-- **`OpenX.hG` at the root's `cT`** (`X64WakeHG.memInv_gW`): `DX`'s
 guarantee is `gW` at `cTW`. -/
@@ -69,7 +71,7 @@ theorem hG_W (hpin2 : (Ly).pinA.toNat + 200 ≤ (Ly).Λ.pinned.lo + (Ly).Λ.pinn
       I2 (DE).ar (DE).L0 (DE).ls0 (DE).inv0 (DE).inv1 lbl lsize th.st ⟨th0.term, th0.env, hd⟩ th0.stack →
       TermRun.evalAt th0.env (.var "c") = some (.ptr .pub .int, [TermRun.cst (.loc ⟨l, 0⟩ 0)]) →
       Inv1 (Ly).Λ lbl lsize ts th d.1.mem s.mem →
-      ∀ X, X64WakePreA.ClonePre (Ly).Λ (DE).r0 (Spike.Lib.X64.Rt.PreChild.r1Of (Ly).lab) X lbl d s →
+      ∀ X, X64WakePreA.ClonePre lbs (Ly).Λ (DE).r0 (Spike.Lib.X64.Rt.PreChild.r1Of (Ly).lab) X lbl d s →
       MemInv (DE).G d.1.mem →
       MemInv (X64WakeInst.wakeG' hp i (X64WakeOkW.recW T S lbl lsize l pT cw)) d.1.mem :=
   fun _ _ _ _ lbl lsize _ _ l T S pT cw _ _ _ _ _ _ _ _ hm =>
@@ -86,19 +88,19 @@ theorem openX_of {arch : WeakMem.Arch} {B : Budget}
     (hsub1 : (X64WakeOSide.r1W hp i).Sub (Ly).Λ.stackPool) (hc : Spike.Lib.X64.Rt.CtrZ outLit)
     (hnz : X64WakeOInit.NtZ Λ0 outLit = true)
     (E : Entry) (hE : E.Ok (Ly).Λ)
-    (h0 : H0X hp i cTR ls0 Ctx frM inv0 E) (hctr0 : HCtrX hp i cTR ls0 Ctx frM inv0 E)
-    (hnew0 : HNewX hp i cTR ls0 Ctx frM inv0 E)
+    (h0 : H0X Spike.Lib.X64WakeT1.wakeLbs hp i cTR ls0 Ctx frM inv0 E) (hctr0 : HCtrX Spike.Lib.X64WakeT1.wakeLbs hp i cTR ls0 Ctx frM inv0 E)
+    (hnew0 : HNewX Spike.Lib.X64WakeT1.wakeLbs hp i cTR ls0 Ctx frM inv0 E)
     (hst : inv0 E (threadAt E (Ly).Λ.code.lo outLit.prog (loadSyms (Ly).Λ outLit.secs.rodata))
-      ⟨Spike.Lib.X64WakePreAsm.wakeTh0.term, Spike.Lib.X64WakePreAsm.wakeTh0.env, none⟩
-      Spike.Lib.X64WakePreAsm.wakeTh0.stack) :
-    OpenX hp i cTR ls0 Ctx frM inv0 arch hP E := by
+      ⟨(Spike.Lib.X64WakePreAsm.wakeTh0 Spike.Lib.X64WakeT1.wakeLbs).term, (Spike.Lib.X64WakePreAsm.wakeTh0 Spike.Lib.X64WakeT1.wakeLbs).env, none⟩
+      (Spike.Lib.X64WakePreAsm.wakeTh0 Spike.Lib.X64WakeT1.wakeLbs).stack) :
+    OpenX Spike.Lib.X64WakeT1.wakeLbs hp i cTR ls0 Ctx frM inv0 arch hP E := by
   have hpa := parsed_outLit hP
   have hinit := X64WakeOHinit.hinit_W hp i hpa.1 hpa.2.1 hpa.2.2.1 hpa.2.2.2 hlo hstat hsub1 hc hnz hpin2 arch
-    hE.1 (Spike.Lib.X64WakeHG.cTW hp i) DtW (ls0 E) (X64.WakeOPremW.W0W certAsm hp i E DtW (Ctx E) (ls0 E) (frM E))
-    (inv0 E) (X64.WakeOPremW.W1W certAsm hp i E DtW (Ctx E) (ls0 E))
-    (inv1W certAsm hp i E (Spike.Lib.X64WakeHG.cTW hp i) DtW (Ctx E) (ls0 E)) hst
+    hE.1 (Spike.Lib.X64WakeHG.cTW hp i) DtW (ls0 E) (X64.WakeOPremW.W0W Spike.Lib.X64WakeT1.wakeLbs certAsm hp i E DtW (Ctx E) (ls0 E) (frM E))
+    (inv0 E) (X64.WakeOPremW.W1W Spike.Lib.X64WakeT1.wakeLbs certAsm hp i E DtW (Ctx E) (ls0 E))
+    (inv1W Spike.Lib.X64WakeT1.wakeLbs certAsm hp i E (Spike.Lib.X64WakeHG.cTW hp i) DtW (Ctx E) (ls0 E)) hst
   have hOP := X64.WakeOPremW.oPrem_W certAsm hp i arch E (Spike.Lib.X64WakeHG.cTW hp i) DtW (ls0 E) (Ctx E)
-    (frM E) (inv0 E) (inv1W certAsm hp i E (Spike.Lib.X64WakeHG.cTW hp i) DtW (Ctx E) (ls0 E)) hpa.1 hpa.2.1
+    (frM E) (inv0 E) (inv1W Spike.Lib.X64WakeT1.wakeLbs certAsm hp i E (Spike.Lib.X64WakeHG.cTW hp i) DtW (Ctx E) (ls0 E)) hpa.1 hpa.2.1
     hpa.2.2.1 hlo hpin2 hsub1 hc hB
     (fun l b n h1 h2 => X64.WakeH1Inv.h1_of certAsm hp i E (Spike.Lib.X64WakeHG.cTW hp i) DtW (Ctx E) (ls0 E) _
       (inv0 E) l b n h1 h2)
@@ -127,18 +129,18 @@ theorem wake_finalX_LUO {arch : WeakMem.Arch} {B : Budget} (c0 : Ctl)
     (hnz : X64WakeOInit.NtZ Λ0 outLit = true)
     /- OPEN: the counter add's tail, the box store's landing and the start, per entry -/
     (hland : ∀ E : Entry, E.Ok (Ly).Λ →
-      HLandU hp i c0 ls0 (inv0G hp i cTR ls0 (CtxRU hp i c0 ls0) frM E) E)
+      HLandU Spike.Lib.X64WakeT1.wakeLbs hp i c0 ls0 (inv0G Spike.Lib.X64WakeT1.wakeLbs hp i cTR ls0 (CtxRU Spike.Lib.X64WakeT1.wakeLbs hp i c0 ls0) frM E) E)
     (hland1 : ∀ E : Entry, E.Ok (Ly).Λ →
-      HLand1U hp i c0 ls0 (inv0G hp i cTR ls0 (CtxRU hp i c0 ls0) frM E)
-        (inv1W certAsm hp i E (Spike.Lib.X64WakeHG.cTW hp i) DtW (CtxRU hp i c0 ls0 E) (ls0 E)) E)
+      HLand1U Spike.Lib.X64WakeT1.wakeLbs hp i c0 ls0 (inv0G Spike.Lib.X64WakeT1.wakeLbs hp i cTR ls0 (CtxRU Spike.Lib.X64WakeT1.wakeLbs hp i c0 ls0) frM E)
+        (inv1W Spike.Lib.X64WakeT1.wakeLbs certAsm hp i E (Spike.Lib.X64WakeHG.cTW hp i) DtW (CtxRU Spike.Lib.X64WakeT1.wakeLbs hp i c0 ls0 E) (ls0 E)) E)
     (hst : ∀ E : Entry, E.Ok (Ly).Λ →
-      inv0G hp i cTR ls0 (CtxRU hp i c0 ls0) frM E
+      inv0G Spike.Lib.X64WakeT1.wakeLbs hp i cTR ls0 (CtxRU Spike.Lib.X64WakeT1.wakeLbs hp i c0 ls0) frM E
         (threadAt E (Ly).Λ.code.lo outLit.prog (loadSyms (Ly).Λ outLit.secs.rodata))
-        ⟨Spike.Lib.X64WakePreAsm.wakeTh0.term, Spike.Lib.X64WakePreAsm.wakeTh0.env, none⟩
-        Spike.Lib.X64WakePreAsm.wakeTh0.stack) :
+        ⟨(Spike.Lib.X64WakePreAsm.wakeTh0 Spike.Lib.X64WakeT1.wakeLbs).term, (Spike.Lib.X64WakePreAsm.wakeTh0 Spike.Lib.X64WakeT1.wakeLbs).env, none⟩
+        (Spike.Lib.X64WakePreAsm.wakeTh0 Spike.Lib.X64WakeT1.wakeLbs).stack) :
     CorrectE 2 (wakeS arch) (Ly).Λ B certAsm :=
   X64.WakePh.RootUL.wake_finalX_LU hp i c0 ls0 frM hP hB hlo hA13 hpin2 hinit2 hsub1 hc hland hland1
-    fun E hE h0 hctr0 hnew0 => openX_of hp i ls0 (CtxRU hp i c0 ls0) frM _ hP hB hlo hstat hpin2 hsub1 hc hnz E hE
+    fun E hE h0 hctr0 hnew0 => openX_of hp i ls0 (CtxRU Spike.Lib.X64WakeT1.wakeLbs hp i c0 ls0) frM _ hP hB hlo hstat hpin2 hsub1 hc hnz E hE
       h0 hctr0 hnew0 (hst E hE)
 
 end Spike.Lib.X64WakeRootO

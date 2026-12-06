@@ -173,7 +173,7 @@ theorem progT_not_checked : ∃ p, ProgT p ∧ accepts (checkProg p) = false :=
 
 #print axioms progT_not_checked
 
-/-- (CHECKED r3, C1) **The new headline premises cover strictly more programs**: `w1Prog` is well
+/-- **The new headline premises cover strictly more programs**: `w1Prog` is well
 typed and clean for type tests (its one body allocates nothing and calls nothing), yet the checker
 refuses it. -/
 theorem _root_.TermSound.typed_dy_not_checked :
@@ -205,6 +205,7 @@ inductive MEqA (cx : Cx) (d : Nat) : Mode → Mode → Prop
   | own : MEqA cx d .own .own
   | pub : MEqA cx d .pub .pub
   | rgn {r s} : IEqA cx d r s → MEqA cx d (.rgn r) (.rgn s)
+  | dev : MEqA cx d .dev .dev
 
 inductive TyEqA (cx : Cx) : Nat → Ty → Ty → Prop
   | refl {d a} : TyEqA cx d a a
@@ -234,6 +235,9 @@ inductive TyEqA (cx : Cx) : Nat → Ty → Ty → Prop
   | refine {d t u ψ} : TyEqA cx d t u → TyEqA cx d (.refine t ψ) (.refine u ψ)
   | refineIni {d t u i j} : IEqA cx d i j → TyEqA cx d t u →
       TyEqA cx d (.refine t (.ini i)) (.refine u (.ini j))
+  /-- (WIN) a window's device and length indices compare under the facts. -/
+  | winD {d i l i2 l2 al wr mw} : IEqA cx d i i2 → IEqA cx d l l2 →
+      TyEqA cx d (.opq (.winD i l al wr mw)) (.opq (.winD i2 l2 al wr mw))
 
 inductive SubA (cx : Cx) : Ty → Ty → Prop
   | eq {σ τ} : TyEqA cx 0 σ τ → SubA cx σ τ
@@ -261,10 +265,12 @@ theorem meqA_iff {cx : Cx} {d : Nat} {μ ν : Mode} : MEqA cx d μ ν ↔ meqD c
     | own => rfl
     | pub => rfl
     | rgn h => exact ieqA_iff.1 h
+    | dev => rfl
   · intro h; cases μ <;> cases ν <;> simp [meqD] at h
     · exact .own
     · exact .pub
     · exact .rgn (ieqA_iff.2 h)
+    · exact .dev
 
 theorem IEqA.toS {cx : Cx} {d : Nat} {i j : Idx} (h : IEqA cx d i j) : IEq cx d i j :=
   ieqD_sound (ieqA_iff.1 h)
@@ -296,6 +302,7 @@ theorem tyEq_refl (cx : Cx) : ∀ (a : Ty) (d : Nat), tyEq cx d a a = true := by
   | iall t ih => intro d; simp [tyEq, ih]
   | iex t ih => intro d; simp [tyEq, ih]
   | refine t ψ ih => intro d; simp [tyEq, ih]
+  | opq o => intro d; cases o <;> simp [tyEq, ieqD]
   | _ => intro d; simp [tyEq]
 
 theorem tyEq_complete {cx : Cx} {d : Nat} {a b : Ty} (h : TyEqA cx d a b) : tyEq cx d a b = true := by
@@ -324,12 +331,18 @@ theorem tyEq_complete {cx : Cx} {d : Nat} {a b : Ty} (h : TyEqA cx d a b) : tyEq
   | iex _ ih => simpa [tyEq] using ih
   | refine _ ih => simp [tyEq, ih]
   | refineIni h _ ih => simp [tyEq, iniEq, ieqA_iff.1 h, ih]
+  | winD h1 h2 => simp [tyEq, ieqA_iff.1 h1, ieqA_iff.1 h2]
 
 theorem tyEqA_of (cx : Cx) : ∀ (d : Nat) (a b : Ty), tyEq cx d a b = true → TyEqA cx d a b := by
   intro d a b h
   induction a generalizing d b with
-  | unit | void | int | tvar _ | fix _ _ | lanes _ _ | tid | opq _ =>
+  | unit | void | int | tvar _ | fix _ _ | lanes _ _ | tid =>
       cases b <;> simp_all [tyEq] <;> first | exact .refl | skip
+  | opq o =>
+      cases b <;> try simp [tyEq] at h
+      rename_i o2
+      cases o <;> cases o2 <;> simp_all [tyEq] <;>
+        first | exact .refl | exact .winD (ieqA_iff.2 h.1.1.1.1) (ieqA_iff.2 h.1.1.1.2) | skip
   | intS i =>
       cases b <;> simp [tyEq] at h
       exact .intS (ieqA_iff.2 h)
@@ -575,6 +588,29 @@ inductive FoldOKA (cx : Cx) : Ty → Ty → Prop
   | loc {μ ν : Mode} {u s : Ty} : MEqA cx 0 μ ν → TyEqA cx 0 u (unfold1 (.mu s)) →
       FoldOKA cx (.loc μ u) (.loc ν (.mu s))
 
+/-- The algorithmic contract of a trusted routine: `Trusted.CheckT` with the checker's subsumption (`SubA`). -/
+inductive Trusted.CheckTA (p : Prog) : Trusted → Cx → String → String → List String → At → Ty → List Ty → Cx → Prop
+  | spawn {cx c₁ c' : Cx} {x f : String} {a : At} {T : Ty} {ts : List Ty} {t : Ty} {d : Decl} {at_ rt : Ty} :
+      cx.use a = .ok (t, c₁) → SubA c₁ t T → (affine c₁.ke t || affine c₁.ke T) = false →
+      T.wf c₁.ke.length 0 = true → ts.all (·.wf c₁.ke.length 0) = true →
+      TermClose.tb 0 T = true → ts.all (TermClose.tb 0) = true →
+      TermScope.drf T = true → ts.all TermScope.drf = true →
+      TermScope.wrapOK T = true → ts.all TermScope.argOK = true →
+      p.find f = .ok d → instantiate { vars := [("a", T, true)], ret := .unit } d [] ts = .ok (at_, rt) →
+      tailCheck p { vars := [("a", T, true)], ret := rt } f [] (.var "a") ts = .ok () →
+      (TermClose.tb 0 rt && TermTv.mg rt && TermTv.noIallV rt) = true →
+      c₁.bind x .tid = .ok c' → Trusted.CheckTA p .spawn cx x f [] a T ts c'
+  | spawnI {cx c₁ c' : Cx} {x f : String} {is : List String} {a : At} {T : Ty} {ts : List Ty} {t : Ty}
+      {d : Decl} {at_ rt : Ty} :
+      p.find f = .ok d → instantiate cx d is ts = .ok (at_, rt) → cx.use a = .ok (t, c₁) →
+      SubA c₁ t T → SubA c₁ T at_ → Ty.noOwnIn c₁.ke T = true →
+      ts.all (·.wf c₁.ke.length 0) = true → ts.all (TermClose.tb 0) = true →
+      TermScope.wrapOK T = true → ts.all TermScope.argOK = true →
+      tailCheck p { inames := d.idx.reverse, vars := [("a", substTs ts.reverse 0 0 d.argTy, true)], ret := substTs ts.reverse 0 0 d.retTy } f d.idx (.var "a") ts = .ok () →
+      (TermClose.tb 0 (substTs ts.reverse 0 0 d.retTy) && TermTv.mg (substTs ts.reverse 0 0 d.retTy) &&
+        TermTv.noIallV (substTs ts.reverse 0 0 d.retTy)) = true →
+      (c₁.handOffR T).bind x .tid = .ok c' → Trusted.CheckTA p .spawnI cx x f is a T ts c'
+
 inductive OpTA (p : Prog) : Cx → String → Op → Cx → Prop
   | atom {cx c₁ c' : Cx} {x : String} {a : At} {t : Ty} :
       cx.use a = .ok (t, c₁) → c₁.bind x t = .ok c' → OpTA p cx x (.atom a) c'
@@ -636,6 +672,12 @@ inductive OpTA (p : Prog) : Cx → String → Op → Cx → Prop
   | null {cx c' : Cx} {x : String} {μ : Mode} {τ : Ty} :
       (Ty.ptrOpt μ τ).wf cx.ke.length cx.inames.length = true →
       cx.bind x (.ptrOpt μ τ) = .ok c' → OpTA p cx x (.null μ τ) c'
+  | devNew {cx c' : Cx} {x : String} {hd : At} {d : Idx} {τ : Ty} :
+      cx.peek hd = .ok (.opq (.dev d)) → τ.devMemCellOK = true →
+      cx.bind x (.ptrOpt .dev τ) = .ok c' → OpTA p cx x (.devNew hd none τ) c'
+  | devNewArr {cx c' : Cx} {x : String} {hd l : At} {d j : Idx} {τ : Ty} :
+      cx.peek hd = .ok (.opq (.dev d)) → τ.devMemCellOK = true → intIdx cx l = .ok j →
+      cx.bind x (.ptrOpt .dev (.array j τ)) = .ok c' → OpTA p cx x (.devNew hd (some l) τ) c'
   | fold {cx c₁ c' : Cx} {x : String} {a : At} {t τ : Ty} :
       τ.wf cx.ke.length cx.inames.length = true → cx.use a = .ok (t, c₁) → FoldOKA c₁ t τ →
       c₁.bind x τ = .ok c' → OpTA p cx x (.fold a τ) c'
@@ -656,6 +698,10 @@ inductive OpTA (p : Prog) : Cx → String → Op → Cx → Prop
       cx.bind x u = .ok c' → OpTA p cx x (.load acq a) c'
   | loadPub {cx c' : Cx} {x : String} {acq : Bool} {a : At} {t u : Ty} :
       cx.peek a = .ok t → wordOf t = none → cellOf t = some (.pub, u) → affine cx.ke u = false →
+      (Ty.sensitiveIn cx.ke u = true → acq = true) →
+      cx.bind x u = .ok c' → OpTA p cx x (.load acq a) c'
+  | loadDev {cx c' : Cx} {x : String} {acq : Bool} {a : At} {t u : Ty} :
+      cx.peek a = .ok t → wordOf t = none → cellOf t = some (.dev, u) → affine cx.ke u = false →
       (Ty.sensitiveIn cx.ke u = true → acq = true) →
       cx.bind x u = .ok c' → OpTA p cx x (.load acq a) c'
   | loadRgn {cx c' : Cx} {x : String} {acq : Bool} {a : At} {t u : Ty} {r : Idx} :
@@ -704,6 +750,10 @@ inductive OpTA (p : Prog) : Cx → String → Op → Cx → Prop
       cx.peek a = .ok t → wordOf t = none → cellOf t = some (.pub, u) → Ty.wordFreeIn cx.ke u = true →
       cx.use v = .ok (tv, c₁) → SubA c₁ tv u → (Ty.sensitiveIn c₁.ke u = true → rel = true) →
       c₁.bind x .unit = .ok c' → OpTA p cx x (.store rel a v tok) c'
+  | storeDev {cx c₁ c' : Cx} {x : String} {rel : Bool} {a v : At} {tok : Option At} {t u tv : Ty} :
+      cx.peek a = .ok t → wordOf t = none → cellOf t = some (.dev, u) → Ty.wordFreeIn cx.ke u = true →
+      cx.use v = .ok (tv, c₁) → SubA c₁ tv u → (Ty.sensitiveIn c₁.ke u = true → rel = true) →
+      c₁.bind x .unit = .ok c' → OpTA p cx x (.store rel a v tok) c'
   | storeRgn {cx c₁ c' : Cx} {x : String} {rel : Bool} {a v : At} {tok : Option At} {t u tv : Ty}
       {r : Idx} :
       cx.peek a = .ok t → wordOf t = none → cellOf t = some (.rgn r, u) → Ty.wordFreeIn cx.ke u = true →
@@ -750,9 +800,10 @@ inductive OpTA (p : Prog) : Cx → String → Op → Cx → Prop
       cx.peek (.var w) = .ok t → wordOf t = some (r, P) → P.ticket = true →
       cx.use tk = .ok (.tokE r' Q j, c₁) → c₁.eqI r r' = true → sawFor c₁ w j = some m →
       c₁.bind x (.tok r (some (P, m))) = .ok c' → OpTA p cx x (.claim (.var w) tk) c'
-  | fetchCell {cx c₁ c' : Cx} {x : String} {o : FetchOp} {acq rel : Bool} {a v : At} {tw tv : Ty} :
-      cx.peek a = .ok tw → wordOf tw = none → casCellTy cx tw = .ok .int →
-      cx.use v = .ok (tv, c₁) → SubA c₁ tv .int → c₁.bind x .int = .ok c' →
+  | fetchCell {cx c₁ c' : Cx} {x : String} {o : FetchOp} {acq rel : Bool} {a v : At} {tw tv u t : Ty} :
+      cx.peek a = .ok tw → wordOf tw = none → casCellTy cx tw = .ok u →
+      fetchCellTy o u = some t →  -- `Int`, or an unsigned 32/64-bit cell
+      cx.use v = .ok (tv, c₁) → SubA c₁ tv t → c₁.bind x t = .ok c' →
       OpTA p cx x (.fetch o acq rel a v) c'
   | fetchEpoch {cx c' : Cx} {x : String} {acq rel : Bool} {a v : At} {tw : Ty} {r j : Idx} {P : Proto} :
       cx.peek a = .ok tw → wordOf tw = some (r, P) → intIdx cx v = .ok j → P.epoch = true →
@@ -795,29 +846,9 @@ inductive OpTA (p : Prog) : Cx → String → Op → Cx → Prop
       p.find f = .ok d → instantiate cx d is ts = .ok (at_, rt) → cx.use a = .ok (t, c₁) →
       noLeak c₁ t = .ok () → SubA c₁ t at_ → (if t.secondClass && maySpawnI p f then c₁.handOffR t else c₁).bind x rt = .ok c' →
       OpTA p cx x (.call f is a ts) c'
-  /-- `OpT.spawn` with the checker's subsumption (`SubA`). -/
-  | spawn {cx c₁ c' : Cx} {x f : String} {a : At} {T : Ty} {ts : List Ty} {t : Ty} {d : Decl} {at_ rt : Ty} :
-      cx.use a = .ok (t, c₁) → SubA c₁ t T → (affine c₁.ke t || affine c₁.ke T) = false →
-      T.wf c₁.ke.length 0 = true → ts.all (·.wf c₁.ke.length 0) = true →
-      TermClose.tb 0 T = true → ts.all (TermClose.tb 0) = true →
-      TermScope.drf T = true → ts.all TermScope.drf = true →
-      TermScope.wrapOK T = true → ts.all TermScope.argOK = true →
-      p.find f = .ok d → instantiate { vars := [("a", T, true)], ret := .unit } d [] ts = .ok (at_, rt) →
-      tailCheck p { vars := [("a", T, true)], ret := rt } f [] (.var "a") ts = .ok () →
-      (TermClose.tb 0 rt && TermTv.mg rt && TermTv.noIallV rt) = true →
-      c₁.bind x .tid = .ok c' → OpTA p cx x (.spawn f a T ts) c'
-  /-- A spawn at the callee's own signature (`checkOp`'s `.spawnI`): a second-class argument
-  is handed off (`Cx.handOffR`); the child's body is checked by `tailCheck`. -/
-  | spawnI {cx c₁ c' : Cx} {x f : String} {is : List String} {a : At} {T : Ty} {ts : List Ty} {t : Ty}
-      {d : Decl} {at_ rt : Ty} :
-      p.find f = .ok d → instantiate cx d is ts = .ok (at_, rt) → cx.use a = .ok (t, c₁) →
-      SubA c₁ t T → SubA c₁ T at_ → Ty.noOwnIn c₁.ke T = true →
-      ts.all (·.wf c₁.ke.length 0) = true → ts.all (TermClose.tb 0) = true →
-      TermScope.wrapOK T = true → ts.all TermScope.argOK = true →
-      tailCheck p { inames := d.idx.reverse, vars := [("a", substTs ts.reverse 0 0 d.argTy, true)], ret := substTs ts.reverse 0 0 d.retTy } f d.idx (.var "a") ts = .ok () →
-      (TermClose.tb 0 (substTs ts.reverse 0 0 d.retTy) && TermTv.mg (substTs ts.reverse 0 0 d.retTy) &&
-        TermTv.noIallV (substTs ts.reverse 0 0 d.retTy)) = true →
-      (c₁.handOffR T).bind x .tid = .ok c' → OpTA p cx x (.spawnI f is a T ts) c'
+  /-- `OpT.tcall` with the checker's subsumption (`SubA`): the contract `Trusted.CheckTA`. -/
+  | tcall {cx c' : Cx} {x : String} {t : Trusted} {f : String} {is : List String} {a : At} {T : Ty} {ts : List Ty} :
+      Trusted.CheckTA p t cx x f is a T ts c' → OpTA p cx x (.tcall t f is a T ts) c'
   /-- (E1) `OpT.ext` with the checker's subsumption (`SubA`). -/
   | ext {cx c₁ c' : Cx} {x : String} {n : ExtName} {a : At} {t : Ty} :
       cx.use a = .ok (t, c₁) → n.ok = true → SubA c₁ t n.sig.1 → c₁.bind x n.sig.2 = .ok c' →
@@ -853,6 +884,10 @@ inductive OpTA (p : Prog) : Cx → String → Op → Cx → Prop
   | nameI {cx c' : Cx} {x : String} {a : At} {j : Idx} :
       intIdx cx a = .ok j →
       { cx.push x with facts := (0, j.shift 0) :: (cx.push x).facts }.bind x (.intS (.var 0)) = .ok c' →
+      OpTA p cx x (.nameI a) c'
+  | nameIP {cx c' : Cx} {x : String} {a : At} {ta : Ty} :
+      cx.peek a = .ok ta → intOf ta = some none →
+      (cx.push x).bind x (.intS (.var 0)) = .ok c' →
       OpTA p cx x (.nameI a) c'
   | xchgAt {cx c₁ c' : Cx} {x : String} {b i v : At} {t tv u : Ty} {n k j : Idx} :
       cx.peek b = .ok t → bufOf t = some (.own, n, u, k) → Ty.wordFreeIn cx.ke u = true → intIdx cx i = .ok j →
@@ -956,13 +991,22 @@ inductive TypedA (p : Prog) : Cx → Expr → Prop
       cx.use a = .ok (.sum u v, c₁) → c₁.bind x u = .ok c₂ → TypedA p c₂ e₁ →
       c₁.bind y v = .ok c₃ → TypedA p c₃ e₂ → TypedA p cx (.case a x e₁ y e₂)
   | ifnull {cx c₁ c₂ : Cx} {a : At} {y : String} {e₁ e₂ : Expr} {μ : Mode} {u : Ty} :
-      cx.use a = .ok (.ptrOpt μ u, c₁) → TypedA p c₁ e₁ →
+      cx.use a = .ok (.ptrOpt μ u, c₁) → (μ = .dev → u.arrFree = true) → TypedA p c₁ e₁ →
       c₁.bind y (.ptr μ u) = .ok c₂ → TypedA p c₂ e₂ → TypedA p cx (.ifnull a e₁ y e₂)
+  | ifnullDevArr {cx c₁ c₂ : Cx} {a : At} {y : String} {e₁ e₂ : Expr} {n : Idx} {τ : Ty} :
+      cx.use a = .ok (.ptrOpt .dev (.array n τ), c₁) → TypedA p c₁ e₁ →
+      c₁.bind y (.refine (.loc .dev (.array n τ)) (.ini n)) = .ok c₂ → TypedA p c₂ e₂ →
+      TypedA p cx (.ifnull a e₁ y e₂)
   | parity {cx : Cx} {a : At} {k : String} {ev od : Expr} {i : Idx} {v : Nat} :
       intIdx cx a = .ok i → (cx.norm i).bind Lin.asVar? = some v →
       TypedA p { cx.push k with facts := (v + 1, .smul 2 (.var 0)) :: (cx.push k).facts } ev →
       TypedA p { cx.push k with facts := (v + 1, .add (.smul 2 (.var 0)) (.lit 1)) :: (cx.push k).facts } od →
       TypedA p cx (.parity a k ev od)
+  /-- `iflt`, with the checker's bound selection. -/
+  | iflt {cx cl cg : Cx} {a b : At} {x : String} {lt ge : Expr} {ta : Ty} {o : Option Idx} {j : Idx} {v k : Nat} :
+      cx.peek a = .ok ta → intOf ta = some o → intIdx cx b = .ok j → (cx.norm j).bind ltBound? = some (v, k) →
+      (ltCx cx x v k).bind x (.intS (.var 0)) = .ok cl → TypedA p cl lt →
+      (geCx? cx x j).bind x (.intS (.var 0)) = .ok cg → TypedA p cg ge → TypedA p cx (.iflt a b x lt ge)
   | ifeqPlain {cx : Cx} {a b : At} {yes no : Expr} :
       plainEq cx a b = true → TypedA p cx yes → TypedA p cx no → TypedA p cx (.ifeq a b yes no)
   /-- The two sides normalise equal: nothing to record, and no `no` branch. -/
@@ -1068,15 +1112,27 @@ theorem foldOk_complete {cx : Cx} {t τ : Ty} (h : FoldOKA cx t τ) : foldOk cx 
   | ptrOpt h1 h2 => simp [foldOk, meqA_iff.1 h1, tyEq_complete h2]
   | loc h1 h2 => simp [foldOk, meqA_iff.1 h1, tyEq_complete h2]
 
+/-- Completeness of a routine's check against its algorithmic contract (the former spawn case of
+`checkOp_complete`; spawnI was closed by the generic tail there and is spelt out here). -/
+theorem Trusted.check_completeA (p : Prog) (cx : Cx) (x f : String) (is : List String) (a : At) (T : Ty) (ts : List Ty)
+    (c' : Cx) (t : Trusted) (h : Trusted.CheckTA p t cx x f is a T ts c') : t.check p cx x f is a T ts = .ok c' := by
+  match h with
+  | .spawn h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 =>
+    simp only [Trusted.check, List.isEmpty_nil, h1, bind, Except.bind, sub_complete h2, h3, h4, h5, h6, h7, h8, h9,
+      h10, h11, h12, h13, h14, h15, Bool.not_true, Bool.or_self, Bool.and_self, Bool.false_eq_true, ↓reduceIte]
+    exact h16
+  | .spawnI h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 =>
+    simp only [Trusted.check, h1, h2, h3, bind, Except.bind, sub_complete h4, sub_complete h5, h6, h7, h8,
+      h9, h10, h11, h12, Bool.not_true, Bool.or_self, Bool.and_self, Bool.false_eq_true, ↓reduceIte]
+    exact h13
+
 theorem checkOp_complete {p : Prog} {cx : Cx} {x : String} {op : Op} {c' : Cx}
     (h : OpTA p cx x op c') : checkOp p cx x op = .ok c' := by
   cases h
   case fence => rename_i f h; exact h
-  case spawn =>
-    rename_i h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16
-    simp only [checkOp, h1, bind, Except.bind, sub_complete h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13,
-      h14, h15, Bool.not_true, Bool.or_self, Bool.and_self, Bool.false_eq_true, ↓reduceIte]
-    exact h16
+  case tcall =>
+    rename_i h
+    simpa only [checkOp] using Trusted.check_completeA _ _ _ _ _ _ _ _ _ _ h
   case loadWord =>
     rename_i w acq t rP h1 h2 h3 h4
     obtain ⟨r, P⟩ := rP
@@ -1100,6 +1156,29 @@ theorem checkOp_complete {p : Prog} {cx : Cx} {x : String} {op : Op} {c' : Cx}
     rename_i hpa hpb hia hib hor hb
     simp only [checkOp, hpa, hpb, hia, hib, bind, Except.bind]
     split <;> simp_all
+  case nameI =>
+    rename_i hj hb
+    simp only [intIdx, bind_ok_iff] at hj
+    obtain ⟨t, ht, hj⟩ := hj
+    split at hj
+    · rename_i i hi
+      simp only [pure, Except.pure, Except.ok.injEq] at hj
+      subst hj
+      simp only [checkOp, ht, hi, bind, Except.bind]
+      exact hb
+    · simp at hj
+  case nameIP =>
+    rename_i ht hio hb
+    simp only [checkOp, ht, hio, bind, Except.bind]
+    exact hb
+  case devNew =>
+    rename_i ht hc hb
+    simp only [checkOp, ht, hc, bind, Except.bind, ↓reduceIte]
+    exact hb
+  case devNewArr =>
+    rename_i ht hc hj hb
+    simp only [checkOp, ht, hc, hj, bind, Except.bind, ↓reduceIte]
+    exact hb
   all_goals (try simp only [subA_iff] at *)
   all_goals (try (simp [checkOp, *]; done))
   all_goals (try (simp [checkOp, *]; assumption))
@@ -1121,6 +1200,18 @@ theorem check_complete {p : Prog} {cx : Cx} {e : Expr} (h : TypedA p cx e) : che
     subst ha
     simp at hl hld
     split at ihok <;> simp [check_cas, *, bind, Except.bind, pure, Except.pure, -bind_ok_iff]
+  case iflt hta hio hj hv h1 _ h2 _ ihl ihg =>
+    simp [check_iflt, hta, hio, hj, hv, h1, h2, ihl, ihg, bind, Except.bind]
+  case ifnull hu hnd _ hb _ ih₁ ih₂ =>
+    rw [check_ifnull]
+    simp only [hu, bind, Except.bind]
+    split
+    · first | exact absurd (hnd rfl) (by simp [Ty.arrFree]) | simp_all [Ty.arrFree]
+    · have hc : ∀ {μ : Mode} {u : Ty}, (μ = .dev → u.arrFree = true) → (μ == .dev && !u.arrFree) = false := by
+        intro μ u h; cases μ <;> first | rfl | simp_all | (cases hA : u.arrFree <;> simp_all)
+      simp [hc hnd, ih₁, hb, ih₂, bind, Except.bind]
+  case ifnullDevArr hu _ hb _ ih₁ ih₂ =>
+    simp [check_ifnull, hu, ih₁, hb, ih₂, bind, Except.bind]
   all_goals (try simp only [subA_iff] at *)
   all_goals (try (simp [check_let, check_split, check_unpack, check_unpackT, check_region, check_openPub, check_case, check_ifnull, check_parity, check_ifeq, check_cas, check_casp, check_ret, check_tail, tailCheck, *]; done))
   all_goals (try (simp [check_let, check_split, check_unpack, check_unpackT, check_region, check_openPub, check_case, check_ifnull, check_parity, check_ifeq, check_cas, check_casp, check_ret, check_tail, tailCheck, *, bind, Except.bind, pure, Except.pure, -bind_ok_iff]; done))
@@ -1129,14 +1220,13 @@ theorem check_complete {p : Prog} {cx : Cx} {e : Expr} (h : TypedA p cx e) : che
   all_goals (split <;> simp_all)
 
 /-- (M1, T6) The kind rules `checkDecl` runs after the body check, as a proposition:
-device externs and device functions occur only inside a device function, no device function is taken as a value, and the
-decl obeys the call-site rule for loop functions, and, if restricted, passes the restricted rules and its cell pass
+the decl obeys the call-site rule for loop functions, and, if restricted, passes the restricted rules and its cell pass
 within its stack budget. -/
 def DeclKindA (p : Prog) (d : Decl) : Prop :=
-  (d.kind != .device &&
-    !exprNoDevOnly (fun f => ((p.find? (·.name == f)).map (·.kind == .device)).getD false) d.body) = false ∧
-  exprNoDevFnptr (fun f => ((p.find? (·.name == f)).map (·.kind == .device)).getD false) d.body = true ∧
   loopCallsOK p d = true ∧                                   -- every kind
+  spawnLoopBad p d = none ∧                                  -- every kind: the call-site rule at spawn targets
+  (∃ tbl, checkBinders p (declCx d) d.body = .ok tbl ∧ slotPrivBad d ((d.arg, d.argTy) :: tbl) = none ∧
+    devTidBad p d ((d.arg, d.argTy) :: tbl) = none) ∧           -- (Bind) every kind: the slot and device thread-id rules
   (match d.kind with
    | .restricted _ stack _ _ =>
        restrictedDeclOK p d = true ∧
@@ -1185,13 +1275,12 @@ theorem restrictedRest_of {p : Prog} {d : Decl} {tbl : List (String × Ty)} {fue
     (hk : d.kind = .restricted fuel stack ro loop) (hok : restrictedDeclOK p d = true) (hc : cellsDecl p d tbl = .ok c)
     (hcs : c ≤ stack) : restrictedRest p d tbl fuel stack ro = .ok () := by
   have hr := hok
-  unfold restrictedDeclOK at hr
-  rw [hk] at hr
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at hr
-  obtain ⟨⟨⟨-, -⟩, hro⟩, hf⟩ := hr
+  simp only [restrictedDeclOK, restrictedCoreDeclOK, restrictedLowerDeclOK, hk, Bool.and_eq_true,
+    decide_eq_true_eq] at hr
+  obtain ⟨⟨⟨⟨⟨-, -⟩, -⟩, hco⟩, hf⟩, hlo⟩ := hr
   simp only [restrictedRest, ite_throw_ok, bind_ok_iff]
-  simp only [hro, hok, hc, Bool.not_true, Bool.true_or, Bool.false_eq_true, not_false_eq_true,
-    Nat.not_lt.2 hf, true_and]
+  simp only [restrictedOK, hco, hlo, Bool.and_self, hok, hc, Bool.not_true, Bool.true_or, Bool.false_eq_true,
+    not_false_eq_true, Nat.not_lt.2 hf, true_and]
   exact ⟨c, rfl, Nat.not_lt.2 hcs, rfl⟩
 /-- The restricted pass accepts a decl that passes the rules within its stack budget. -/
 theorem restrictedPass_of {p : Prog} {d : Decl} {tbl : List (String × Ty)} {fuel stack : Nat} {ro : Bool}
@@ -1199,25 +1288,29 @@ theorem restrictedPass_of {p : Prog} {d : Decl} {tbl : List (String × Ty)} {fue
     (hk : d.kind = .restricted fuel stack ro loop) (hok : restrictedDeclOK p d = true) (hc : cellsDecl p d tbl = .ok c)
     (hcs : c ≤ stack) : restrictedPass p d tbl = .ok () := by
   have hr := hok
-  unfold restrictedDeclOK at hr
-  rw [hk] at hr
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at hr
-  obtain ⟨⟨⟨hns, hsb⟩, -⟩, -⟩ := hr
+  simp only [restrictedDeclOK, restrictedCoreDeclOK, hk, Bool.and_eq_true, decide_eq_true_eq] at hr
+  obtain ⟨⟨⟨⟨⟨hns, hsb⟩, -⟩, -⟩, -⟩, -⟩ := hr
   have hrest := restrictedRest_of hk hok hc hcs
   simp only [restrictedPass, hk, ite_throw_ok, hns, Bool.not_true, Bool.false_eq_true, not_false_eq_true, true_and]
   revert hsb
   cases loop <;> cases selfBound d d.body <;> simp [hrest]
 
 theorem checkDecl_complete {p : Prog} {d : Decl} (h : DeclTA p d) : checkDecl p d = .ok () := by
-  obtain ⟨h1, h2, h3, h4, h5, k2, k3, kl, k4⟩ := h
-  have hl : loopCallBad p d.name d.allNames [] [] d.body = none := Option.isNone_iff_eq_none.1 kl
+  obtain ⟨h1, h2, h3, h4, h5, kl, ks, kb, k4⟩ := h
+  simp only [loopCallsOK, Bool.and_eq_true, Option.isNone_iff_eq_none] at kl
+  obtain ⟨hl, ha⟩ := kl
   have := check_complete h5
   obtain ⟨tbl, this⟩ := (check_eq_checkBinders _ _ _).1 this
   simp only [declCx] at this
+  obtain ⟨tb0, hb0, kp, kt⟩ := kb
+  simp only [declCx] at hb0
+  rw [this] at hb0
+  cases hb0
   rw [checkDecl_eq]
   simp only [h1, h2, h3, h4, Bool.not_true, Bool.or_false,
     if_false, Bool.false_eq_true, ite_false]
-  simp only [this, k2, k3, hl, Bool.not_true, Bool.false_eq_true, ite_false, if_false, bind, Except.bind,
+  simp only [this, hl, ha, ks, kp, kt, HOrElse.hOrElse, OrElse.orElse, Option.orElse, Bool.not_true, Bool.false_eq_true, ite_false,
+    if_false, bind, Except.bind,
     pure, Except.pure]
   all_goals (cases hk : d.kind with
     | restricted f s ro l =>
@@ -1295,14 +1388,19 @@ theorem foldOKA_of {cx : Cx} {t τ : Ty} (h : foldOk cx t τ = true) : FoldOKA c
   · simp at h
 
 set_option maxHeartbeats 800000 in
-theorem checkOp_alg (p : Prog) (cx : Cx) (x : String) (op : Op) (cx' : Cx)
-    (h : checkOp p cx x op = .ok cx') : OpTA p cx x op cx' := by
-  cases op with
-  | spawn f a T ts =>
-      simp only [checkOp, bind_ok_iff] at h
+/-- The routine half of `checkOp_alg`: the former spawn/spawnI arm bodies, per routine. -/
+theorem Trusted.check_alg (p : Prog) (cx : Cx) (x f : String) (is : List String) (a : At) (T : Ty) (ts : List Ty)
+    (c' : Cx) (t : Trusted) (h : t.check p cx x f is a T ts = .ok c') : Trusted.CheckTA p t cx x f is a T ts c' := by
+  have nor : ∀ {b c : Bool}, (!b || !c) = false → b = true ∧ c = true := by
+    intro b c h; cases b <;> cases c <;> first | exact ⟨rfl, rfl⟩ | exact absurd h (by decide)
+  cases t with
+  | spawn =>
+      cases is
+      case cons i is => simp [Trusted.check] at h
+      simp only [Trusted.check, List.isEmpty_nil, Bool.not_true] at h
+      rw [if_neg (by decide)] at h
+      simp only [bind_ok_iff] at h
       obtain ⟨⟨t, c₁⟩, h1, h⟩ := h
-      have nor : ∀ {b c : Bool}, (!b || !c) = false → b = true ∧ c = true := by
-        intro b c h; cases b <;> cases c <;> first | exact ⟨rfl, rfl⟩ | exact absurd h (by decide)
       dsimp only at h
       generalize hsb : sub c₁ t T = sb at h
       cases sb
@@ -1339,11 +1437,9 @@ theorem checkOp_alg (p : Prog) (cx : Cx) (x : String) (op : Op) (cx' : Cx)
       obtain ⟨hD1, hD2⟩ := nor hb5
       obtain ⟨hK1, hK2⟩ := nor hb6
       exact .spawn h1 (subA_of _ _ _ hsb) hb2 hW1 hW2 hT1 hT2 hD1 hD2 hK1 hK2 hd hi hc hb7 h
-  | spawnI f is a T ts =>
-      simp only [checkOp, bind_ok_iff] at h
+  | spawnI =>
+      simp only [Trusted.check, bind_ok_iff] at h
       obtain ⟨d, hd, ⟨at_, rt⟩, hi, ⟨t, c₁⟩, h1, h⟩ := h
-      have nor : ∀ {b c : Bool}, (!b || !c) = false → b = true ∧ c = true := by
-        intro b c h; cases b <;> cases c <;> first | exact ⟨rfl, rfl⟩ | exact absurd h (by decide)
       dsimp only at h
       generalize hb1 : (!sub c₁ t T || !sub c₁ T at_) = b1 at h
       cases b1
@@ -1372,6 +1468,13 @@ theorem checkOp_alg (p : Prog) (cx : Cx) (x : String) (op : Op) (cx' : Cx)
       obtain ⟨hW, hT⟩ := nor hb3
       obtain ⟨hK1, hK2⟩ := nor hb6
       exact .spawnI hd hi h1 (subA_of _ _ _ hS1) (subA_of _ _ _ hS2) hb2 hW hT hK1 hK2 hc hb7 h
+
+set_option maxHeartbeats 800000 in
+theorem checkOp_alg (p : Prog) (cx : Cx) (x : String) (op : Op) (cx' : Cx)
+    (h : checkOp p cx x op = .ok cx') : OpTA p cx x op cx' := by
+  cases op with
+  | tcall t f is a T ts =>
+      exact .tcall (Trusted.check_alg p cx x f is a T ts _ t (by simpa only [checkOp] using h))
   | ext n a =>
       simp only [checkOp, bind_ok_iff] at h
       obtain ⟨⟨t, c₁⟩, h1, h⟩ := h
@@ -1395,6 +1498,20 @@ theorem checkOp_alg (p : Prog) (cx : Cx) (x : String) (op : Op) (cx' : Cx)
       by_cases h3 : tgtOK τ = true <;> simp [h3] at h
       by_cases h4 : admitsIn cx κ τ = true <;> simp [h4] at h
       exact .isTy ht h1 h2 h3 h4 h
+  | devNew hd len τ =>
+      simp only [checkOp, bind_ok_iff] at h
+      obtain ⟨t, ht, h⟩ := h
+      split at h
+      · split at h
+        · rename_i hc; exact .devNew ht hc h
+        · simp at h
+      · split at h
+        · rename_i hc
+          simp only [bind_ok_iff] at h
+          obtain ⟨j, hj, h⟩ := h
+          exact .devNewArr ht hc hj h
+        · simp at h
+      · simp at h
   | atom a =>
       simp only [checkOp, bind_ok_iff] at h
       obtain ⟨⟨t, c₁⟩, h1, h2⟩ := h
@@ -1639,6 +1756,13 @@ theorem checkOp_alg (p : Prog) (cx : Cx) (x : String) (op : Op) (cx' : Cx)
                 simp only [pure_ok_iff] at h; subst h
                 simp only [Bool.or_eq_true, not_or, Bool.not_eq_true] at hfresh
                 exact .loadTorn ht hw hc (ne_true hnt) (ne_true hncap) (hl) hfresh.1 hfresh.2
+        · split at h
+          · simp at h
+          · rename_i ha
+            split at h
+            · simp at h
+            · rename_i hs
+              exact .loadDev ht hw (by assumption) (by simpa using ha) (fun hsen => by simpa [hsen] using hs) h
   | store rel a v tok =>
       simp only [checkOp, bind_ok_iff] at h
       obtain ⟨t, ht, h⟩ := h
@@ -1740,6 +1864,16 @@ theorem checkOp_alg (p : Prog) (cx : Cx) (x : String) (op : Op) (cx' : Cx)
                         (hs.imp (subA_of _ _ _) (subA_of _ _ _)) h
                     · simp at h
                 · simp at h
+          | dev =>
+              simp only at h
+              split at h
+              · simp at h
+              · rename_i hs
+                split at h
+                · simp at h
+                · rename_i hsr
+                  exact .storeDev ht hw hc hwf h1 (subA_of _ _ _ (by simpa using hs))
+                    (fun hsen => by simpa [hsen] using hsr) h
   | fence f => exact .fence h
   | mkWord rn P v tk =>
       simp only [checkOp, bind_ok_iff] at h
@@ -1864,16 +1998,15 @@ theorem checkOp_alg (p : Prog) (cx : Cx) (x : String) (op : Op) (cx' : Cx)
       · rename_i hw
         simp only [bind_ok_iff] at h
         obtain ⟨u, hc, h⟩ := h
-        split at h <;> (try (simp at h; done))
-        rename_i hu
+        split at h
+        · simp at h
+        rename_i t hft
         simp only [bind_ok_iff, Prod.exists] at h
         obtain ⟨tv, c₁, h1, h⟩ := h
         try dsimp only at h
         split at h <;> (try (simp at h; done))
         rename_i hs
-        have hu' : u = .int := by simpa using hu
-        subst hu'
-        exact .fetchCell htw hw hc h1 (subA_iff.2 (by simpa using hs)) h
+        exact .fetchCell htw hw hc hft h1 (subA_iff.2 (by simpa using hs)) h
       · rename_i r P hw
         split at h <;> (try (simp at h; done))
         rename_i ho
@@ -2049,8 +2182,13 @@ theorem checkOp_alg (p : Prog) (cx : Cx) (x : String) (op : Op) (cx' : Cx)
           | some o => exact .rem hta e (hj) hv h
   | nameI a =>
       simp only [checkOp, bind_ok_iff] at h
-      obtain ⟨j, hj, h⟩ := h
-      exact .nameI (hj) h
+      obtain ⟨ta, hta, h⟩ := h
+      split at h
+      · rename_i j hj
+        exact .nameI (by simp [intIdx, hta, hj]) h
+      · rename_i hj
+        exact .nameIP hta hj h
+      · simp at h
   | xchgAt b i v =>
       simp only [checkOp, bind_ok_iff] at h
       obtain ⟨t, ht, h⟩ := h
@@ -2504,10 +2642,40 @@ theorem check_alg (p : Prog) : ∀ (e : Expr) (cx : Cx), check p cx e = .ok () �
       try dsimp only at h
       split at h
       · rename_i μ u
-        simp only [bind_ok_iff] at h
-        obtain ⟨_, h2, c₂, h3, h4⟩ := h
-        exact .ifnull h1 (ih₁ c₁ h2) h3 (ih₂ c₂ h4)
+        split at h
+        · rename_i n τ
+          simp only [bind_ok_iff] at h
+          obtain ⟨_, h2, c₂, h3, h4⟩ := h
+          exact .ifnullDevArr h1 (ih₁ c₁ h2) h3 (ih₂ c₂ h4)
+        · rename_i hnd
+          -- the plain arm's refusal of a dev target that is not arrFree
+          split at h
+          · simp at h
+          · rename_i hdv
+            simp only [bind_ok_iff] at h
+            first
+            | (obtain ⟨_, h2, c₂, h3, h4⟩ := h
+               exact .ifnull h1 (fun hd => by subst hd; first | simpa using hdv | (cases hA : u.arrFree <;> simp_all)) (ih₁ c₁ h2) h3 (ih₂ c₂ h4))
+            | (obtain ⟨_, -, _, h2, c₂, h3, h4⟩ := h
+               exact .ifnull h1 (fun hd => by subst hd; first | simpa using hdv | (cases hA : u.arrFree <;> simp_all)) (ih₁ c₁ h2) h3 (ih₂ c₂ h4))
       · simp at h
+  | iflt a b x lt ge ihl ihg =>
+      intro cx h
+      simp only [check_iflt, bind_ok_iff] at h
+      obtain ⟨ta, hta, h⟩ := h
+      split at h
+      · simp at h
+      · rename_i hio
+        simp only [bind_ok_iff] at h
+        obtain ⟨j, hj, h⟩ := h
+        split at h
+        · simp at h
+        · rename_i v k hvk
+          simp only [bind_ok_iff] at h
+          obtain ⟨cl, h1, _, h2, cg, h3, h4⟩ := h
+          cases e : intOf ta with
+          | none => simp [e] at hio
+          | some o => exact .iflt hta e hj hvk h1 (ihl _ h2) h3 (ihg _ h4)
   | parity a k ev od ihe iho =>
       intro cx h
       simp only [check_parity, bind_ok_iff] at h
@@ -2722,19 +2890,34 @@ theorem checkDecl_alg {p : Prog} {d : Decl} (h : checkDecl p d = .ok ()) : DeclT
       obtain ⟨u, hb, h⟩ := h
       refine ⟨hwf.1, hwf.2, hsc.1, hsc.2, check_alg p d.body _ ((check_eq_checkBinders _ _ _).2 ⟨u, hb⟩), ?_⟩
       revert h
-      generalize hc2 : (d.kind != .device &&
-        !exprNoDevOnly (fun f => ((p.find? (·.name == f)).map (·.kind == .device)).getD false) d.body) = c2
-      generalize hc3 : exprNoDevFnptr (fun f => ((p.find? (·.name == f)).map (·.kind == .device)).getD false)
-        d.body = c3
-      intro h
-      cases c2 <;> cases c3 <;> simp [bind_ok_iff, throw, throwThe, MonadExceptOf.throw] at h
-      revert h
       cases hl : loopCallBad p d.name d.allNames [] [] d.body with
+      | some r => simp [bind, Except.bind, throw, throwThe, MonadExceptOf.throw]
+      | none =>
+      cases ha : loopArgBad p d.name d.allNames [] [] d.body with
+      | some r => simp [HOrElse.hOrElse, OrElse.orElse, Option.orElse, bind, Except.bind, throw, throwThe,
+          MonadExceptOf.throw]
+      | none =>
+      simp only [HOrElse.hOrElse, OrElse.orElse, Option.orElse, bind, Except.bind, pure, Except.pure]
+      intro h
+      refine ⟨by simp [loopCallsOK, hl, ha], ?_⟩
+      revert h
+      cases hs : spawnLoopBad p d with
       | some r => simp [bind, Except.bind, throw, throwThe, MonadExceptOf.throw]
       | none =>
       simp only [bind, Except.bind, pure, Except.pure]
       intro h
-      refine ⟨hc2, hc3, by simp [loopCallsOK, hl], ?_⟩
+      refine ⟨by first | trivial | rfl, ?_⟩
+      revert h
+      cases hp : slotPrivBad d ((d.arg, d.argTy) :: u) with
+      | some r => simp [bind, Except.bind, throw, throwThe, MonadExceptOf.throw]
+      | none =>
+      simp only [bind, Except.bind, pure, Except.pure]
+      cases ht : devTidBad p d ((d.arg, d.argTy) :: u) with
+      | some r => simp [bind, Except.bind, throw, throwThe, MonadExceptOf.throw]
+      | none =>
+      simp only [bind, Except.bind, pure, Except.pure]
+      intro h
+      refine ⟨⟨u, hb, hp, ht⟩, ?_⟩
       revert h
       cases hk : d.kind with
       | restricted fuel stack ro loop =>
@@ -2778,12 +2961,12 @@ restricted decl. -/
 theorem checkProg_restricted {p : Prog} (h : checkProg p = .ok ())
     (hr : ∃ d ∈ p, ∃ f s ro l, d.kind = .restricted f s ro l) : RestrictedProg p := by
   refine ⟨checkProg_nodup h hr, fun d hd => ?_⟩
-  obtain ⟨-, -, -, -, -, -, -, kl, k4⟩ := (checkProg_iff.1 h).2.1 d hd
+  obtain ⟨-, -, -, -, -, kl, -, -, k4⟩ := (checkProg_iff.1 h).2.1 d hd
   refine ⟨?_, kl⟩
   revert k4
   cases hk : d.kind with
   | restricted f s ro l => intro k4; exact k4.1
-  | _ => intro _; simp [restrictedDeclOK, hk]
+  | _ => intro _; simp [restrictedDeclOK, restrictedCoreDeclOK, restrictedLowerDeclOK, hk]
 
 theorem check_iff {p : Prog} {cx : Cx} {e : Expr} : check p cx e = .ok () ↔ TypedA p cx e :=
   ⟨check_alg p e cx, check_complete⟩

@@ -5,74 +5,72 @@ scc_text_start:
 scc_kabi_start:
 	.type scc_rt_alloc, @function
 scc_rt_alloc:
-	movq %fs:96, %r11
-	jmp *(%r11)
+	jmp *scc_kabi_0(%rip)
 	.size scc_rt_alloc, .-scc_rt_alloc
 	.type scc_rt_alloc_tcb, @function
 scc_rt_alloc_tcb:
-	movq %fs:96, %r11
-	jmp *8(%r11)
+	jmp *scc_kabi_1(%rip)
 	.size scc_rt_alloc_tcb, .-scc_rt_alloc_tcb
 	.type scc_rt_print, @function
 scc_rt_print:
-	movq %fs:96, %r11
-	jmp *16(%r11)
+	jmp *scc_kabi_2(%rip)
 	.size scc_rt_print, .-scc_rt_print
 	.type scc_rt_park, @function
 scc_rt_park:
-	movq %fs:96, %r11
-	jmp *24(%r11)
+	jmp *scc_kabi_3(%rip)
 	.size scc_rt_park, .-scc_rt_park
 	.type scc_rt_unpark, @function
 scc_rt_unpark:
-	movq %fs:96, %r11
-	jmp *32(%r11)
+	jmp *scc_kabi_4(%rip)
 	.size scc_rt_unpark, .-scc_rt_unpark
 	.type scc_rt_abort, @function
 scc_rt_abort:
-	movq %fs:96, %r11
-	jmp *40(%r11)
+	jmp *scc_kabi_5(%rip)
 	.size scc_rt_abort, .-scc_rt_abort
 	.type scc_rt_exit_thread, @function
 scc_rt_exit_thread:
-	movq %fs:96, %r11
-	jmp *48(%r11)
+	jmp *scc_kabi_6(%rip)
 	.size scc_rt_exit_thread, .-scc_rt_exit_thread
 	.type scc_rt_exit_process, @function
 scc_rt_exit_process:
-	movq %fs:96, %r11
-	jmp *56(%r11)
+	jmp *scc_kabi_7(%rip)
 	.size scc_rt_exit_process, .-scc_rt_exit_process
 	.type scc_rt_stack_take, @function
 scc_rt_stack_take:
-	movq %fs:96, %r11
-	jmp *64(%r11)
+	jmp *scc_kabi_8(%rip)
 	.size scc_rt_stack_take, .-scc_rt_stack_take
 	.type scc_rt_stack_release, @function
 scc_rt_stack_release:
-	movq %fs:96, %r11
-	jmp *72(%r11)
+	jmp *scc_kabi_9(%rip)
 	.size scc_rt_stack_release, .-scc_rt_stack_release
 	.type scc_rt_grow, @function
 scc_rt_grow:
-	movq %fs:96, %r11
-	jmp *80(%r11)
+	jmp *scc_kabi_10(%rip)
 	.size scc_rt_grow, .-scc_rt_grow
 	.type scc_rt_thread_reserve, @function
 scc_rt_thread_reserve:
-	movq %fs:96, %r11
-	jmp *88(%r11)
+	jmp *scc_kabi_11(%rip)
 	.size scc_rt_thread_reserve, .-scc_rt_thread_reserve
 	.type scc_rt_thread_init, @function
 scc_rt_thread_init:
-	movq %fs:96, %r11
-	jmp *96(%r11)
+	jmp *scc_kabi_12(%rip)
 	.size scc_rt_thread_init, .-scc_rt_thread_init
 	.type scc_rt_spawn, @function
 scc_rt_spawn:
-	movq %fs:96, %r11
-	jmp *104(%r11)
+	jmp *scc_kabi_13(%rip)
 	.size scc_rt_spawn, .-scc_rt_spawn
+	.type scc_rt_devmem_create, @function
+scc_rt_devmem_create:
+	jmp *scc_kabi_14(%rip)
+	.size scc_rt_devmem_create, .-scc_rt_devmem_create
+	.type scc_rt_devmem_map, @function
+scc_rt_devmem_map:
+	jmp *scc_kabi_15(%rip)
+	.size scc_rt_devmem_map, .-scc_rt_devmem_map
+	.type scc_rt_devmem_unmap, @function
+scc_rt_devmem_unmap:
+	jmp *scc_kabi_16(%rip)
+	.size scc_rt_devmem_unmap, .-scc_rt_devmem_unmap
 	.globl scc_kabi_end
 scc_kabi_end:
 
@@ -138,7 +136,7 @@ wc_rodata:
 	jb .Lwc_rodata.stk
 	subq $32, %rsp
 .Lwc_rodata.entry:
-	movq $257, %rdi
+	movq $271, %rdi
 	movq $2, %rsi
 	movq $3, %rdx
 	call scc_rt_alloc
@@ -263,7 +261,55 @@ scc_rt_morestack:
 .Lscc_rt_morestack.ret:
 	ret
 	.size scc_rt_morestack, .-scc_rt_morestack
+	.zero 64919
+.Lgw0:
+	.quad scc_gc_desc - .
 scc_text_end:
+
+	.section .text.scc_galign,"ax",@progbits
+	.p2align 16
+	.text
+	.section .scc_kabi,"aw",@progbits
+	.balign 4096
+	.globl scc_kabi
+scc_kabi:
+	.quad 3551442629361353555
+	.quad 17
+scc_kabi_0:
+	.quad 0
+scc_kabi_1:
+	.quad 0
+scc_kabi_2:
+	.quad 0
+scc_kabi_3:
+	.quad 0
+scc_kabi_4:
+	.quad 0
+scc_kabi_5:
+	.quad 0
+scc_kabi_6:
+	.quad 0
+scc_kabi_7:
+	.quad 0
+scc_kabi_8:
+	.quad 0
+scc_kabi_9:
+	.quad 0
+scc_kabi_10:
+	.quad 0
+scc_kabi_11:
+	.quad 0
+scc_kabi_12:
+	.quad 0
+scc_kabi_13:
+	.quad 0
+scc_kabi_14:
+	.quad 0
+scc_kabi_15:
+	.quad 0
+scc_kabi_16:
+	.quad 0
+	.balign 4096
 
 	.data
 	.balign 16
@@ -280,21 +326,23 @@ scc_stackmap:
 	.quad .Lwc_rodata.x0 - scc_text_start, 0, 0, 2
 	.quad .Lwc_rodata.x2 - scc_text_start, 0, 0, 2
 	.quad .Lwc_main.x0 - scc_text_start, 0, 0, 2
-	.quad .Lwc_main.x2 - scc_text_start, 0, 1, 2
+	.quad .Lwc_main.x2 - scc_text_start, 0, 2, 2
 	.quad -8
 	.quad -8
 	.quad -8
+	.quad -40
 
 	.section .note.GNU-stack,"",@progbits
 	.section .rodata
 	.balign 8
 scc_gc_maps:
-	.quad 1
-	.quad 24
-	.quad 17
+	.quad 2
+	.quad 25
+	.quad 18
 	.quad scc_rt_main - scc_text_start
 	.quad 256
 	.quad 1
+	.quad 0
 	.quad 0
 	.quad 0
 	.quad .Lscc_rt_main.chk - scc_text_start
@@ -302,116 +350,145 @@ scc_gc_maps:
 	.quad 1
 	.quad 1
 	.quad 0
+	.quad 0
 	.quad .Lscc_rt_main.entry - scc_text_start
 	.quad 0
 	.quad 1
 	.quad 2
+	.quad 0
 	.quad 0
 	.quad .Lscc_rt_main.x0 - scc_text_start
 	.quad 1
 	.quad 2
 	.quad 3
 	.quad 0
+	.quad 0
 	.quad .Lscc_rt_main.x0 - scc_text_start
 	.quad 0
 	.quad 2
 	.quad 5
 	.quad 0
+	.quad 0
 	.quad .Lscc_rt_main.x1 - scc_text_start
 	.quad 1
 	.quad 0
 	.quad 7
 	.quad 0
+	.quad 0
 	.quad .Lscc_rt_main.x1 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 7
+	.quad 0
 	.quad 0
 	.quad .Lscc_rt_main.x2 - scc_text_start
 	.quad 1
 	.quad 0
 	.quad 7
 	.quad 0
+	.quad 0
 	.quad .Lscc_rt_main.x2 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 7
+	.quad 0
 	.quad 0
 	.quad .Lscc_rt_main.x3 - scc_text_start
 	.quad 1
 	.quad 1
 	.quad 7
 	.quad 0
+	.quad 0
 	.quad wc_rodata - scc_text_start
 	.quad 256
 	.quad 0
 	.quad 8
+	.quad 0
 	.quad 0
 	.quad .Lwc_rodata.chk - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 8
 	.quad 0
+	.quad 0
 	.quad .Lwc_rodata.entry - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 8
 	.quad 0
+	.quad 0
 	.quad .Lwc_rodata.x0 - scc_text_start
 	.quad 1
 	.quad 1
 	.quad 8
+	.quad 0
 	.quad 0
 	.quad .Lwc_rodata.x0 - scc_text_start
 	.quad 0
 	.quad 1
 	.quad 9
 	.quad 0
+	.quad 0
 	.quad .Lwc_rodata.x1 - scc_text_start
 	.quad 258
 	.quad 1
 	.quad 10
+	.quad 0
 	.quad 0
 	.quad .Lwc_rodata.x2 - scc_text_start
 	.quad 1
 	.quad 0
 	.quad 11
 	.quad 0
+	.quad 0
 	.quad wc_main - scc_text_start
 	.quad 256
 	.quad 2
 	.quad 11
+	.quad 0
 	.quad 0
 	.quad .Lwc_main.chk - scc_text_start
 	.quad 0
 	.quad 2
 	.quad 13
 	.quad 0
+	.quad 0
 	.quad .Lwc_main.entry - scc_text_start
 	.quad 0
 	.quad 1
 	.quad 15
 	.quad 0
+	.quad 0
 	.quad .Lwc_main.x0 - scc_text_start
 	.quad 1
 	.quad 0
 	.quad 16
 	.quad 0
+	.quad 0
 	.quad .Lwc_main.x0 - scc_text_start
 	.quad 0
 	.quad 0
 	.quad 16
+	.quad 0
 	.quad 0
 	.quad .Lwc_main.x1 - scc_text_start
 	.quad 258
 	.quad 0
 	.quad 16
 	.quad 0
+	.quad 0
 	.quad .Lwc_main.x2 - scc_text_start
 	.quad 1
-	.quad 1
+	.quad 2
 	.quad 16
 	.quad 0
+	.quad 0
+	.quad .Lscc_rt_morestack.ret - scc_text_start
+	.quad 258
+	.quad 0
+	.quad 0
+	.quad 0
+	.quad 0
 	.quad 28
 	.quad 28
 	.quad -30
@@ -429,6 +506,7 @@ scc_gc_maps:
 	.quad 32
 	.quad -30
 	.quad -30
+	.quad -158
 scc_gc_succs:
 	.quad 17
 	.quad 19
@@ -506,7 +584,7 @@ scc_gc_rseq:
 	.quad 0
 scc_gc_desc:
 	.quad 3554259586674541395
-	.quad 1
+	.quad 2
 	.quad scc_text_start - .
 	.quad scc_text_end - .
 	.quad scc_gc_maps - .

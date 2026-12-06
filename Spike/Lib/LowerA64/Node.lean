@@ -91,6 +91,13 @@ theorem rsOf_inj {cx : FnCtx} {r d : Scc.IR.Reg} {k : Int} (hr : rsOf cx r = som
       simp only [h1, h2, Option.some.injEq] at hr hd
       exact slotOff_inj h1 (by rw [h2]; congr 1; omega)
 
+/-- **Binding `d` at its slot keeps the location relation** (`LocOk` at
+`rsOf`, the slots injective). -/
+theorem locOk_bind_rsOf {cx : FnCtx} {ι : Scc.IR.Reg → Option Nat} {sl : Int → BitVec 64} {d : Scc.IR.Reg}
+    {k : Int} (h : Spike.Lib.Form.LocOk (rsOf cx) ι sl) (hd : rsOf cx d = some k) (w : BitVec 64) :
+    Spike.Lib.Form.LocOk (rsOf cx) (setV ι d w.toNat) (upd sl k w) :=
+  locOk_bind h hd (fun _ _ _ hrd hr => hrd (rsOf_inj hr hd)) w
+
 theorem so_le_refl (o : SO) (h : o.regs = []) : SO.le o o = true := by
   obtain ⟨sp, regs⟩ := o
   cases h

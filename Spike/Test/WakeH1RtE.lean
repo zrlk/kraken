@@ -29,16 +29,16 @@ variable (hP : Scc.Cert.Link.A64.parsesTo SccCertificate.asm SccCertificate.outL
   SccCertificate.outLit.secs = true)
 
 example (E : Scc.Sem.Entry) (cT) (ls0) (R : Spike.Lib.Region) :=
-  resA_W placeW_e ie E cT ls0 (l := default) (Spike.Lib.WakeSpawnRP.parsed_outLit hP).1
+  resA_W (lbs := Spike.Lib.WakeT1.wakeLbs) placeW_e ie E cT ls0 (l := default) (Spike.Lib.WakeSpawnRP.parsed_outLit hP).1
     (Spike.Lib.WakeSpawnRP.parsed_outLit hP).2.1 hlo hstat hA13_e hland_e (F := fun _ => False) (R := R)
     (fun _ h => h.elim)
 example (E : Scc.Sem.Entry) (cT) (ls0) {R : Spike.Lib.Region} (hb : Spike.Lib.A64.WakePh.Tcb2CallW.BandSp3 Le R) :=
-  tcbA_W placeW_e ie E cT ls0 (l := default) (Spike.Lib.WakeSpawnRP.parsed_outLit hP).1
+  tcbA_W (lbs := Spike.Lib.WakeT1.wakeLbs) placeW_e ie E cT ls0 (l := default) (Spike.Lib.WakeSpawnRP.parsed_outLit hP).1
     (Spike.Lib.WakeSpawnRP.parsed_outLit hP).2.1 hlo hstat hA13_e hland_e (F := fun _ => False) hb
     (fun _ h => h.elim)
 example (E : Scc.Sem.Entry) (cT) (ls0) :=
-  hdrA_W placeW_e ie E cT ls0 (l := default) hstat hA13_e hland_e (F := fun _ => False) (fun _ h => h.elim)
+  hdrA_W (lbs := Spike.Lib.WakeT1.wakeLbs) placeW_e ie E cT ls0 (l := default) hstat hA13_e hland_e (F := fun _ => False) (fun _ h => h.elim)
 example (E : Scc.Sem.Entry) (cT) (ls0) :=
-  tid_W placeW_e ie E cT ls0 (l := default) hstat hA13_e hland_e (F := fun _ => False) (fun _ h => h.elim)
+  tid_W (lbs := Spike.Lib.WakeT1.wakeLbs) placeW_e ie E cT ls0 (l := default) hstat hA13_e hland_e (F := fun _ => False) (fun _ h => h.elim)
 
 end Spike.Test.WakeLinkedA64

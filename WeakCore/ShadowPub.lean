@@ -84,7 +84,7 @@ theorem publish_buf_remodeB {ρ : Nat → Nat} {η : TEnv} {n : Idx} {u : Ty} {k
 theorem envShrink_pubS (η : TEnv) (lab : AllocLabel) (V : Ts) :
     TermOwnK4.EnvShrink (CE η) (CE (η.withStoB η.sto η.ini (pubP η lab V))) := by
   refine ⟨rfl, rfl, ⟨rfl, fun _ _ h => h, fun _ => Nat.le_refl _, fun l f h => pubP_mono η lab V l f h,
-    fun _ _ h => h, fun _ => Nat.le_refl _⟩, rfl, rfl, rfl, fun l h => ?_⟩
+    fun _ _ h => h, fun _ => Nat.le_refl _⟩, rfl, rfl, rfl, fun l h => ?_, rfl, rfl, rfl, rfl⟩
   show η.pfr l = none
   have h' : pubP η lab V l = none := h
   simp only [pubP] at h'

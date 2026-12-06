@@ -84,7 +84,7 @@ theorem postTyped [ProgRetIall p] [TermA4.ProgCkWC p] (hP : ProgT p) (hps : Term
     TermCertScope.scopeD_of hdrf.ok (TermScope.scope_termV hT.1 hT.2 hFi.2.1 hdrf.ok hdrf.env (TermStep.not_spawnT_of_mem X.hr))
   have hn : 0 < (gOf p k arch c i).n := by
     show 0 < c.n
-    exact TermLiveProps.lt_of_get X.hth |> fun h => Nat.lt_of_le_of_lt (Nat.zero_le _) (Cfg.lt_n h)
+    exact Cfg.n_pos _
   have hnd : isDone th = false := by
     have hr := X.hr
     cases hd : isDone th
@@ -148,7 +148,7 @@ theorem nfInv_pre {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {Mi
     | none => rfl
     | some B => rw [hinv.boxSto l B e] at hsto; cases hsto
   refine ⟨th, Cut Eg i S, Eg.sto, hth, hT, hm, fun _ _ h => TermPlantAtT.sto_of_cut h, hR, ht, hinv.bf,
-    TermPtrKey.fresh_sto_none hinv hth, TermPtrKey.thLbl_cut hG.2.1 hth, StoClo_Cut hinv.clo i S,
+    TermPtrKey.fresh_sto_none hinv hth, TermPtrKey.thLbl_cutDev hG.2.1 hinv.devEq hth, StoClo_Cut hinv.clo i S,
     TermScope.run_drf hps h0d hrun i th hth,
     fun t' h => hG.2.2.2 i th l cl f hth hsto hown hf hnp t' (by rw [TermPtrRts.tminG_eq hth]; exact h),
     TermGranW.granuleWP_of _ hGW, hinv.stoLay hk, ⟨cl, cutSto_own hsto hown⟩,

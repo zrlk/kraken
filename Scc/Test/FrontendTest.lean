@@ -44,13 +44,148 @@ def main(u : Unit) : Int =
   ret 0
 "
 
-/-- info: "t.w:2:1: error: a nullable pointer type is not in the accepted fragment (in the signature of 'f')" -/
+-- Nullable references in own and pub modes are accepted, `null` and `ifnull` with them; the
+-- `+` sites in both branches of an `ifnull` are found (`addSitesE`).
+/-- info: "accepted; + sites [k:unbounded, b:unbounded]" -/
 #guard_msgs in #eval verdict "
 def f(a : Ptr? pub Int) : Int =
+  ifnull a then
+    let k = 1 + 2
+    ret k
+  else y =>
+    let v = load y
+    let b = v + 1
+    ret b
+
+def g(a : Ptr? own Int) : Int =
+  ifnull a then
+    ret 0
+  else y =>
+    let v = load y
+    ret v
+
+def main(u : Unit) : Int =
+  let n = null : Ptr? pub Int
+  let r = f(n)
+  let m = null : Ptr? own Int
+  let s = g(m)
+  ret r
+"
+
+/-- info: "t.w:2:1: error: a region mode is not in the accepted fragment (in the signature of 'f')" -/
+#guard_msgs in #eval verdict "
+def f{r}(a : Ptr? [r] Int) : Int =
   ret 0
 
 def main(u : Unit) : Int =
   ret 0
+"
+
+/-- info: "t.w:3:3: error: a region mode is not in the accepted fragment (in 'f', binding 'z')" -/
+#guard_msgs in #eval verdict "
+def f{r}(u : Unit) : Int =
+  let z = null : Ptr? [r] Int
+  ret 0
+
+def main(u : Unit) : Int =
+  ret 0
+"
+
+-- Device memory (WeakCore's mode `dev`) and its creation (`devNew`) are admitted by the frontend;
+-- the lowering refuses them except on `--host raw`, x86-64 (`Scc.Lower.DevMem`).
+/-- info: "accepted; + sites []" -/
+#guard_msgs in #eval verdict "
+def f(p : Ptr dev U32) : Int =
+  ret 0
+
+def main(u : Unit) : Int =
+  ret 0
+"
+
+/-- info: "accepted; + sites []" -/
+#guard_msgs in #eval verdict "
+def f{d}(h : Dev[d]) : Int =
+  let q = devNew[U32] h
+  ret 0
+
+def main(u : Unit) : Int =
+  ret 0
+"
+
+-- WeakCore's checker refuses a device-memory array (`Ty.devMemCellOK`).
+/-- info: "t.w:2:1: error: type error in 'f': devNew: device memory holds only 8/16/32/64-bit integer cells and records of them" -/
+#guard_msgs in #eval verdict "
+def f{d}(h : Dev[d]) : Int =
+  let q = devNew[Array[4] U32] h
+  ret 0
+
+def main(u : Unit) : Int =
+  ret 0
+"
+
+/-- info: "t.w:3:3: error: a device handle in a memory cell is not in the accepted fragment (in 'f', binding 'z')" -/
+#guard_msgs in #eval verdict "
+def f{d}(u : Unit) : Int =
+  let z = null : Ptr? pub Reg[d, 32, ro]
+  ret 0
+
+def main(u : Unit) : Int =
+  ret 0
+"
+
+-- A device handle bound inside an `ifnull` branch is found (`devE` follows both branches).
+/-- info: "t.w:7:5: error: a device handle in a memory cell is not in the accepted fragment (in 'keep', binding 'p')" -/
+#guard_msgs in #eval verdict "
+def keep{d}(a : Ptr? pub Int * Reg[d, 32, ro]) : Int =
+  let (o, r) = a
+  ifnull o then
+    ret 0
+  else y =>
+    let p = new[Reg[d, 32, ro]] r
+    ret 0
+
+def main(u : Unit) : Int =
+  ret 0
+"
+
+-- A shared cell holding a locative inline, bound inside either branch of an `ifnull`, is found
+-- (`homogE` follows both branches).
+/-- info: "t.w:13:5: error: the shared cell type `Loc pub Ptr pub Int` holds a locative inline, which is not supported: its base and offset words live in different regions and a racing access could tear them (in 'main', binding 'ep')" -/
+#guard_msgs in #eval verdict "
+def main(u : Unit) : Int =
+  let n = null : Ptr? pub Int
+  ifnull n then
+    let z = zero[Int]
+    let c = new[Int] z
+    let p = publish c
+    let q = (p, 1)
+    let d = new[Ptr pub Int * Int[1]] q
+    let dp = publish d
+    let l = fld 0 dp
+    let e = new[Loc pub Ptr pub Int] l
+    let ep = publish e
+    ret 0
+  else y =>
+    ret 1
+"
+
+/-- info: "t.w:15:5: error: the shared cell type `Loc pub Ptr pub Int` holds a locative inline, which is not supported: its base and offset words live in different regions and a racing access could tear them (in 'main', binding 'ep')" -/
+#guard_msgs in #eval verdict "
+def main(u : Unit) : Int =
+  let n = null : Ptr? pub Int
+  ifnull n then
+    ret 1
+  else y =>
+    let z = zero[Int]
+    let c = new[Int] z
+    let p = publish c
+    let q = (p, 1)
+    let d = new[Ptr pub Int * Int[1]] q
+    let dp = publish d
+    let l = fld 0 dp
+    let e = new[Loc pub Ptr pub Int] l
+    let ep = publish e
+    ret 0
 "
 
 /-- info: "t.w:3:3: error: spawn: unknown block 'nobody'" -/
@@ -160,5 +295,195 @@ def main(u : Unit) : Int =
 #guard (codeDiags "def main(u : Unit) : Int =\n  let b = newBuf[Unit] 3\n  ret 0\n"
   (match parse "def main(u : Unit) : Int =\n  let b = newBuf[Unit] 3\n  ret 0\n" with | .ok p => p | .error _ => [])).map (·.msg) ==
   ["a buffer of zero-word elements is outside the certified fragment of the code check (in 'main', binding 'b')"]
+
+-- ... also inside an `ifnull` branch (`zeroBufs` follows both branches).
+def zeroBufNullSrc : String :=
+  "def main(u : Unit) : Int =\n  let n = null : Ptr? pub Int\n  ifnull n then\n    let b = newBuf[Unit] 3\n    ret 0\n  else y =>\n    ret 1\n"
+#guard (codeDiags zeroBufNullSrc (match parse zeroBufNullSrc with | .ok p => p | .error _ => [])).map (·.msg) ==
+  ["a buffer of zero-word elements is outside the certified fragment of the code check (in 'main', binding 'b')"]
+
+-- Restricted declarations are accepted (`Scc.Lower.Restricted` lowers them); WeakCore's checker
+-- (`typecheck`) refuses one that breaks its rules, here a call of a plain function.
+/-- info: "accepted; + sites [y:unbounded]" -/
+#guard_msgs in #eval verdict "
+restricted[fuel 16, stack 4] def add3(x : Int) : Int =
+  let t = 3
+  let y = x + t
+  ret y
+
+def main(u : Unit) : Int =
+  let z = 39
+  let r = add3(z)
+  ret r
+"
+/-- info: "t.w: error: type error in 'g': g: a restricted function may call only restricted functions" -/
+#guard_msgs in #eval verdict "
+def f(x : Int) : Int =
+  let t = 3
+  ret t
+
+restricted[fuel 16, stack 4] def g(x : Int) : Int =
+  let r = f(x)
+  ret r
+
+def main(u : Unit) : Int =
+  let z = 39
+  let r = g(z)
+  ret r
+"
+
+/-! ## Device starts (`EntryArg.board`) -/
+
+/-- The entry point's classification of a source text, or its diagnostics. -/
+def entryVerdict (src : String) : String :=
+  match run src with
+  | .ok c => s!"{repr c.entry.arg}"
+  | .error ds => "; ".intercalate (ds.map (·.render "t.w"))
+
+/-- A device start: `setup` on an `Int` start argument, one device declaration, `main` on
+`(ca, d)`. -/
+def boardSrc (extra : String := "") (devTy : String := "Int") : String := s!"
+device def nic(x : {devTy}) : Unit =
+  ret ()
+
+def setup(a : Int) : Int * Int =
+  let r = (a, a)
+  ret r
+
+def main(m : Int * ThreadId) : Int =
+  let (c, d) = m
+  ret c
+{extra}"
+
+/-- info: "Scc.Frontend.EntryArg.board" -/
+#guard_msgs in #eval entryVerdict (boardSrc)
+
+-- A start argument of device packages (`exists d.`, one `Dev[d]` each): an index package with
+-- device handles is in the fragment (`devBad`), and `DevPkgOK` holds.
+/-- info: "Scc.Frontend.EntryArg.board" -/
+#guard_msgs in #eval entryVerdict "
+device def nic(x : Int) : Unit =
+  ret ()
+
+def setup(a : exists d. Dev[d] * Reg[d, 32, ro] * Reg[d, 32, rw]) : (exists d. Dev[d] * Reg[d, 32, ro] * Reg[d, 32, rw]) * Int =
+  let z = 0
+  let r = (a, z)
+  ret r
+
+def main(m : (exists d. Dev[d] * Reg[d, 32, ro] * Reg[d, 32, rw]) * ThreadId) : Int =
+  let z = 0
+  ret z
+"
+
+-- The same program without a device declaration is classified as before device starts: the
+-- block `setup` does not start `main`.
+/-- info: "t.w:6:1: error: 'main(a : S * ThreadId)' needs a setup block 'rodata(u : Unit) : S'" -/
+#guard_msgs in #eval entryVerdict "
+def setup(a : Int) : Int * Int =
+  let r = (a, a)
+  ret r
+
+def main(m : Int * ThreadId) : Int =
+  let (c, d) = m
+  ret c
+"
+-- `entryOf` without `dev` ignores `setup`.
+#guard (match parse (boardSrc) with
+  | .ok p => ((entryOf "" (p.filter (·.kind != .device))).toOption.map (·.arg),
+              (entryOf "" (p.filter (·.kind != .device)) true).toOption.map (·.arg))
+  | .error _ => (none, none)) == (none, some .board)
+
+-- With a device declaration, a `rodata` start without `setup` stays a `rodata` start.
+/-- info: "Scc.Frontend.EntryArg.setupTid" -/
+#guard_msgs in #eval entryVerdict "
+device def nic(x : Int) : Unit =
+  ret ()
+
+def rodata(u : Unit) : Int =
+  let z = 7
+  ret z
+
+def main(m : Int * ThreadId) : Int =
+  let (c, d) = m
+  ret c
+"
+
+-- Refused: `setup` and `rodata` together.
+/-- info: "t.w:9:1: error: a device start's block 'setup' and a setup block 'rodata' cannot both start 'main'" -/
+#guard_msgs in #eval entryVerdict (boardSrc "
+def rodata(u : Unit) : Int =
+  let z = 7
+  ret z
+")
+
+-- Refused: two device declarations.
+/-- info: "t.w:9:1: error: a device start needs exactly one device declaration (found 2: nic, nic2)" -/
+#guard_msgs in #eval entryVerdict (boardSrc "
+device def nic2(x : Int) : Unit =
+  ret ()
+")
+
+-- Refused: the device declaration's argument type is not `setup`'s `DA`.
+/-- info: "t.w:5:1: error: the device start (setup(a), spawn of 'nic', main(ca, d)) does not check: spawn: the argument does not have the stated type; t.w:5:1: error: the device start (setup(a), spawn of 'nic', main(ca, d)) does not check (`checkW`): spawn: the argument does not have the stated type" -/
+#guard_msgs in #eval entryVerdict (boardSrc (devTy := "Unit"))
+
+-- Refused: a start package with two `Dev[d]` (`DevPkgOK`).
+/-- info: "t.w:5:1: error: the device start's argument type is not a list of device packages (each `exists d.` holds exactly one `Dev[d]` and uses `d` only as the whole index of its handles; no `Bus[d]`)" -/
+#guard_msgs in #eval entryVerdict "
+device def nic(x : Int) : Unit =
+  ret ()
+
+def setup(a : exists d. Dev[d] * Dev[d] * Reg[d, 32, ro]) : Int * Int =
+  let z = 0
+  let r = (z, z)
+  ret r
+
+def main(m : Int * ThreadId) : Int =
+  let (c, d) = m
+  ret c
+"
+
+-- Refused: a device handle package behind a reference.
+/-- info: "t.w:2:1: error: a device handle in a memory cell is not in the accepted fragment (in the signature of 'peek')" -/
+#guard_msgs in #eval verdict "
+def peek(a : Ptr own (exists d. Dev[d] * Reg[d, 32, ro])) : Int =
+  let z = 0
+  ret z
+
+def main(u : Unit) : Int =
+  let z = 0
+  ret z
+"
+
+-- Refused: a line token in a device start's argument type (`devBadO`; WeakCore's `Line[l]`).
+/-- info: "t.w:5:1: error: a line token (`Line[l]`) is not in the accepted fragment (in the signature of 'setup')" -/
+#guard_msgs in #eval entryVerdict "
+device def nic(x : Int) : Unit =
+  ret ()
+
+def setup(a : (exists l. Line[l]) * Int) : Int * Int =
+  let (g, z) = a
+  let r = (z, z)
+  ret r
+
+def main(m : Int * ThreadId) : Int =
+  let (c, d) = m
+  ret c
+"
+
+-- Refused: the window handles (`devBadO`). This release's core parser reads no window text, so
+-- these are checked on the types; and `boardNoWin` (WeakCore's `noWinArg`) refuses each in a
+-- start argument type, at any depth, and admits a line token.
+#guard Frontend.devBadO (.winD (.var 0) (.lit 16) 3 true .w64) == some "a device window (`Win[…]`)"
+#guard Frontend.devBadO (.swin (.var 0) (.lit 16) 3 false .w32) == some "a shared device window (`SWin[…]`)"
+#guard Frontend.devBadO (.sreg (.var 0) .w32 .ro) == some "a shared register (`SReg[…]`)"
+#guard Frontend.devBadO (.line (.var 0)) == some "a line token (`Line[l]`)"
+#guard Frontend.devBad (.iex (.prod (.opq (.dev (.var 0))) (.opq (.winD (.var 0) (.lit 16) 3 true .w64)))) ==
+  some "a device window (`Win[…]`)"
+#guard !Frontend.boardNoWin (.prod .int (.iex (.prod (.opq (.dev (.var 0))) (.opq (.winD (.var 0) (.lit 16) 3 true .w64)))))
+#guard !Frontend.boardNoWin (.iex (.opq (.swin (.var 0) (.lit 16) 3 false .w32)))
+#guard !Frontend.boardNoWin (.iex (.opq (.sreg (.var 0) .w32 .ro)))
+#guard Frontend.boardNoWin (.iex (.opq (.line (.var 0))))
+#guard Frontend.boardNoWin (.iex (.prod (.opq (.dev (.var 0))) (.opq (.regD (.var 0) .w32 .ro))))
 
 end Scc.Test

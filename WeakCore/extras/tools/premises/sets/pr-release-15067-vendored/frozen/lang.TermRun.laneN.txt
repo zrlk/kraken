@@ -1,0 +1,5 @@
+CoreLang.Wd : Type
+CoreLang.Wd.bits : CoreLang.Wd → Nat
+TermRun.fmask : CoreLang.Wd → Nat → Nat
+TermRun.laneN : CoreLang.Wd → Nat → Nat → Nat
+  := fun w x j => TermRun.fmask w (x / 2 ^ (w.bits * j))

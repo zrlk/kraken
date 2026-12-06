@@ -1,0 +1,7 @@
+CoreLang.Wd : Type
+CoreLang.Wd.wide32 : CoreLang.Wd → Bool
+  := fun x =>
+  match x with
+  | CoreLang.Wd.w32 => true
+  | CoreLang.Wd.w64 => true
+  | x => false

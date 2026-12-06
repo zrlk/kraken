@@ -92,13 +92,30 @@ Where the header sits is configured by
 **Header word** (`Obj.header0`, `Obj.decode`; field widths in
 `ObjLayout`), from bit 0:
 
-| field | bits | meaning |
-|---|---|---|
-| `kind` | 3 | 0 object (`new`), 1 array (`newBuf`), 2 box (reserved: sums are not in the fragment), 3 pinned runtime block (TCB) |
-| `gc` | 5 | reserved for the collector; 0 under `gc none` |
-| `n` | 14 | scalar words of the object, or of the element for an array |
-| `m` | 14 | trace words of the object, or of the element |
-| `len` | 28 | element count; 1 for a non-array object |
+| field | bits | position | meaning |
+|---|---|---|---|
+| `tag` | 3 | 0–2 | always `111`: the header is self-identifying (below) |
+| `kind` | 2 | 3–4 | 0 object (`new`), 1 array (`newBuf`), 2 box (reserved: sums are not in the fragment), 3 pinned runtime block (TCB) |
+| `gc` | 3 | 5–7 | reserved for the collector; 0 under `gc none` |
+| `n` | 14 | 8–21 | scalar words of the object, or of the element for an array |
+| `m` | 14 | 22–35 | trace words of the object, or of the element |
+| `len` | 28 | 36–63 | element count; 1 for a non-array object |
+
+So `header0 = 7 + 8·kind + n·2^8 + m·2^22` (with `len = 0`); the TCB's
+header (pinned, `n = 13`) is `3359`. The `n`, `m` and `len` shifts (8, 22,
+36) are those of the earlier encoding, which had `kind` in bits 0–2 and 5
+`gc` bits, so a reader that masks those fields is unchanged.
+
+**The header test** (`Obj.isHeader`): a word `w` is a header iff
+`w & 7 = 7` and `w ≥ 2^8`. Every header passes it (`Obj.HeaderTag`,
+kernel-checked: `header0_tag`, `header0_ge`, `isHeader_alloc`): an object
+has `len = 1`, an array's element has `n + m ≥ 1` (an array of zero-width
+elements is refused, §8) and a TCB has `n ≥ 9`. No trace word passes it
+(§8). The header stays at `b − 8` and is immutable after allocation (no mark
+bit in it: marking uses the side bitmap), so a collector that reaches an
+object from a reference can check, in one load and O(1), that the word at
+`b − 8` is a header (`gcmark_x64.cc`'s GC_VERIFY check). GC tables of
+descriptor version 2 (§5) promise this encoding.
 
 An object takes `1 + len·(n + m)` words, so the header alone gives its size
 and its map. `n` and `m` are the element's regions *with* their alignment
@@ -230,10 +247,18 @@ call, `sp` 16-byte aligned, so at `16 + 8j` above the callee's frame record.
   its stack arguments into its own frame slots in the prologue, right after
   the stack check; from then on its call maps list those slots like any
   other register, and the outgoing words are dead (no map lists them). The
-  one safepoint where they are live in place is the callee's prologue check:
-  its map (`StackMap.checkMap`) lists live stack parameters at `16 + 8j`
-  from the frame record (register parameters stay at their save-area
-  words).
+  safepoints where they are still in place are the callee's prologue: its
+  symbol, its stack check and its grow stub's call. All three list every
+  tagged stack parameter, live on entry or not, at `16 + 8j` from the frame
+  record (at the frameless symbol, the record the prologue will build: x64
+  `sp - 8`, AArch64 `sp - 16`), and every tagged register parameter (in its
+  register, or at its save-area word for the grow stub's call,
+  `StackMap.checkMap`), so a parameter the stub reloads is always one the
+  collector saw (GC tables descriptor version 2).
+- **Descriptor version 2** (`MapsSer.descVersion`) means both that and the
+  self-identifying header of §2: a unit whose tables say version 2 writes
+  only headers that pass the header test, and no trace word of it does
+  (§8). There is no separate version number for the header.
 - **Growable stacks.** The incoming words lie above the callee's frame
   record and below the caller's slots, inside the copied `[fp, stackTop)`,
   so the move copies them raw and the frame-record walk never touches them;
@@ -320,6 +345,15 @@ None is in the fragment, and neither emitter has a pair access yet: A64
 - **Spawn arguments.** A spawned thread's argument words follow the fields
   by region: scalars from byte 72, trace words as the TCB's trace region
   (`Term.tcbLayout`). The child's trampoline reads them back from there.
+- **Kernel routine slots (`--host raw`).** A raw unit calls the kernel's
+  routines through its own routine table, one word per slot
+  (`Tcb.kabiSlots`, `Scc.Emit.Kabi`). Slots are append-only: a number, once
+  given, never changes and is never reused, and a routine gets the next free
+  number in the commit that implements it. So scc's list (the routines its
+  output calls) is a prefix of the runtime's (`enum SccKabiSlot`,
+  `runtime/efi/stub/runtime_x64.h`, the routines the kernel implements), and
+  the loader accepts a unit whose table is no longer than the kernel's.
+  `Scc/Test/kabislots.py` checks every copy of the list.
 - **ThreadId.** It is the TCB's address, both `main`'s argument and
   `spawn`'s result. The model value `num i` is related to it by type. The thread index is stored in the TCB (`index`, 0 for main). A
   trace slot never holds a small integer.
@@ -332,8 +366,50 @@ Sums are not in the fragment, so scc emits no tagged reference yet.
 
 `gc none` uses no metadata bits. A collector's metadata bits must lie above
 bit 2. Its loaded-value barrier must mask them and preserve the
-niche bits. The header's 5 `gc` bits and the TCB's `badMask` are reserved
+niche bits. The header's 3 `gc` bits and the TCB's `badMask` are reserved
 for it.
+
+**Reservation: no trace word passes the header test.** The header test of
+§2 (low bits `111` and at least `2^8`) relies on it. Today's trace words are
+null (0), object bases, locative bases, TCB addresses (`ThreadId`) and
+device-memory pointers: all 8-aligned or 0. WeakCore's niche encoding adds
+two shapes, both checked against WeakCore's own definitions
+(`Obj.HeaderTag`, so a WeakCore change that breaks them breaks scc's build):
+
+- a pointer arm is the reference plus its slot, the number of pointer arms
+  before it; a niche sum has at most seven pointer arms (`slots = ptrs + 1 ≤
+  tagSlots`), so the slot is at most 6 (`encodeArm_slot_le`) and the low
+  bits are never `111`;
+- a payload-free arm is the number `j`, its arm index (`encodeArm_num`).
+  Its low bits are `111` whenever `j ≡ 7 (mod 8)` (7, 15, …, 255), so the
+  low bits alone do not tell it from a header; it fails the test because
+  `j < 256` by the first refusal below (`encodeArm_not_isHeader`).
+
+So the only trace words with low bits `111` are payload-free arms, all
+below `2^8`. Any later trace word (code values, closures, device handles)
+must keep the reservation: 8-aligned, one of the two shapes above, or
+otherwise below `2^8` whenever its low bits are `111`.
+
+**Two refusals keep the test sound** (both refused by the front end on
+today's fragment, which has neither sums nor arrays of non-one-word
+elements, `Frontend.tyBad`; the lowering refuses them too, so that widening
+the front end cannot break the test):
+
+- **a niche sum of 256 or more arms** (`Obj.nicheArmsMax = 255`): `Obj.regE`
+  gives it no layout, and `Lower.layoutErr` names it (`Obj.bigNiche`);
+  fixture `Scc/Test/reject_nichearms.w`;
+- **an array of zero-width elements** (`n + m = 0`): its header with no
+  elements would be below `2^8`. `Obj.header0` gives no header for it, and
+  `Lower.header` names it; fixture `Scc/Test/reject_zerowidth.w`.
+
+**The heap walk is a verification capability only.** With every header
+self-identifying, a walk from a region start up to the cursor could recover
+every object start. Collection does not use it: every collection phase must
+be O(live) plus the side bitmaps and per-page counters, and a walk is O(heap)
+(clearing marks kept in headers, or enumerating a page, would read every dead
+object). So the mark bitmap stays, the header stays immutable, and a walk is
+for verification and debugging (GC_VERIFY) only. It is also not safe
+concurrently with allocation on AArch64, or past the cursor on Linux.
 
 ## 9. Alignment
 
@@ -378,7 +454,7 @@ for it.
 
 | item | provisional choice | where |
 |---|---|---|
-| Header encoding | one word: `kind 3 · gc 5 · n 14 · m 14 · len 28`; arrays carry the element's `(n, m)` and the length in the same word | `ObjLayout` field widths |
+| Header encoding | one word: `tag 3 (111) · kind 2 · gc 3 · n 14 · m 14 · len 28`, self-identifying (§2, §8); arrays carry the element's `(n, m)` and the length in the same word | `ObjLayout` field widths |
 | Header placement | decided: between the regions at `b − 8` (`headerBeforeTrace = false`), no object-start bitmap, no parsable heap required (§2). `true` (header before the trace region) stays a one-line switch in `Scc/Config.lean`; the emitted-size guards in `Scc/Emit/X64Test.lean` carry both expectations (`byPlacement`). Checked under each value: `false` run.sh 40/40 on x64 and 40/40 on arm, diff.sh -n 300 300/300 on both; `true` run.sh 40/40 on x64 and 40/40 on arm, diff.sh -n 300 300/300 on both (and `lake build Scc` succeeds under both) | `ObjLayout.headerBeforeTrace` |
 | Locative offset word | packed pair of 32-bit byte offsets (scalar low, trace high), for products and arrays alike: §4. Accepted. | `Obj.offWord`, `Obj.stride` |
 | Metadata bits | none under `gc none`; low 3 bits are niche tags; 5 header bits and the TCB's `badMask` reserved | §8 |
@@ -389,4 +465,6 @@ for it.
 | Stored `ThreadId` | a trace word to a pinned block; storing one in a cell is subject to WeakCore's store restriction until its cell-type map exists | §7 |
 | Pairs (scalar or trace) | one aligned 16-byte access in their region (§9); no emitter support yet (A64 `ldp`/`stp` are outside `WCLowerable`) | §6, §9 |
 | Spawn argument reload | a future barrier site: the thread trampoline (`Runtime.threadF`) reloads the spawn argument words from the TCB with plain loads; under a collector they must be loaded-value-barrier loads, because a phase flip can happen between the parent's store and the child's first instruction. No code change under `gc none` | `Runtime.threadF` |
+| Device memory (`Ptr dev`) | a device-memory address (WeakCore's `devNew`, `Scc/Lower/DevMem.lean`, `--host raw` only) sits in a trace word, as every `Ptr`, and a `Loc dev` is `(trace base, scalar offset)`: `Obj` is unchanged. No collector exists, so nothing reads it as a heap reference; a collector, and the runtime's GC verifier, must treat the device-memory pool as memory outside the heap and not trace it. The cells themselves are reached through scalar cell registers (`Func.cellRegs`) | `Scc.Lower.lowerOp`, `Scc.Lower.DevMem` |
 | Heal stub | not built: the future `scc_rt_heal` is a register-preserving stub with the grow stub's calling convention (the per-function `stack_grow` stub of `Scc/Emit/A64.lean` and its x64 counterpart: it saves the argument registers, on AArch64 also the frame record, calls the runtime and restores them) | — |
+| Bad-mask source on `--host raw` | open: decided with the protocol that changes the mask (a per-CPU copy at `%gs`, or the TCB through `%fs` with a TCB-shaped per-CPU record when no thread runs) | `Scc.Lower.Lvb` |

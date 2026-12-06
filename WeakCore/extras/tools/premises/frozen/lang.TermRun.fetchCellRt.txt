@@ -1,0 +1,11 @@
+CoreLang.Mode : Type
+CoreLang.Ty : Type
+CoreLang.Ty.fix : Bool → CoreLang.Wd → CoreLang.Ty
+CoreLang.Ty.int : CoreLang.Ty
+CoreLang.Wd : Type
+CoreTerm.cellOf : CoreLang.Ty → Option (CoreLang.Mode × CoreLang.Ty)
+TermRun.fetchCellRt : CoreLang.Ty → CoreLang.Ty
+  := fun t =>
+  match CoreTerm.cellOf t with
+  | some (fst, CoreLang.Ty.fix false w) => CoreLang.Ty.fix false w
+  | x => CoreLang.Ty.int

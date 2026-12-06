@@ -41,8 +41,8 @@ theorem ext_of_site {p : Prog} {E : TEnv} {th th' : TTh} {Tot : Res} {x : String
       have hret : c'.ret = cx.ret := (bind_ret hb).trans (use_ret hu)
       have htv1 := use_TvOK hu htv
       have htv' := (bind_TvOK hb htv1.1 (by cases n <;> simp [ExtName.sig, tb]) hmg).1
-      obtain ⟨rt, ws0, R, Rr, -, -, -, -, hi1, hle⟩ := useR hu hi hE.2.2
-      have hf := bindRZ hb (FInvR_mono hi1 (le_of_add_le hle)) (RLink_of hE.2.1 hE.2.2) (hvr ρ η hCE).2 hl
+      obtain ⟨rt, ws0, R, Rr, -, -, -, -, hi1, hle⟩ := useR hu hi hE.2.2.1
+      have hf := bindRZ hb (FInvR_mono hi1 (le_of_add_le hle)) (RLink_of hE.2.1 hE.2.2.1) (hvr ρ η hCE).2 hl
       refine ⟨ρ, η, c', Rf, Rs, hCE, hE, ⟨by rw [hpt]; exact he, by rw [hpt]; exact hck⟩, htv',
         by rw [hps, hpk, hpe]; exact hf, hsum, ?_, by rw [hpt, hps]; exact hDy.letW hterm rfl⟩
       intro fr rest hst ws1
@@ -131,7 +131,7 @@ theorem sysInvN_extSet {i : Nat} {th : TTh} {x : String} {n : ExtName} {a : At} 
     refine ⟨?_, hL2⟩
     intro y rt ws1 hm
     rcases List.mem_cons.1 hm with h | h
-    · cases h; exact hlbl
+    · cases h; exact fun w hw l hn => (hlbl w hw l hn).imp_right Or.inl
     · exact hL1 y rt ws1 h
   · intro hk t a0 cl hs ho hR0
     obtain ⟨hR1, hR2⟩ := hR0
@@ -251,16 +251,16 @@ theorem sysInvN_extStepW {c' : Cfg}
     ∃ (Eg' : GEnv) (Tot' HP' : Nat → Res) (HS' : Res) (cr' db' : Nat → Ts → Res),
       SysInvN p k arch Init MintOK c' Eg' Tot' HP' HS' cr' db' ∧ OwnLive Eg' c' ∧ ObsAll Eg' c' ∧
       (∀ l cl, Eg.sto l = some cl → Eg'.sto l = some cl) ∧ (∀ l, Eg.ini l ≤ Eg'.ini l) ∧
-        ∀ j, j < c.ths.size → Tot' j = Tot j ∧ db' j = db j := by
+        (∀ j, j < c.ths.size → Tot' j = Tot j ∧ db' j = db j) ∧ (Eg'.devOf, Eg'.wal) = (Eg.devOf, Eg.wal) := by
   obtain ⟨i, x, n, a, e, th, rt, ws, rs, hth, hterm, hnp, hev, hadm, -, rfl⟩ := hX.elim
   have hrs := (mem_resultsL n i ws c.trace rs).2 hadm
   suffices H : ∃ (Eg' : GEnv) (Tot' HP' : Nat → Res) (HS' : Res) (cr' db' : Nat → Ts → Res),
       SysInvN p k arch Init MintOK (extCfg c i th x n e ws rs) Eg' Tot' HP' HS' cr' db' ∧
         OwnLive Eg' (extCfg c i th x n e ws rs) ∧ ObsAll Eg' (extCfg c i th x n e ws rs) ∧
         (∀ l cl, Eg.sto l = some cl → Eg'.sto l = some cl) ∧ (∀ l, Eg.ini l ≤ Eg'.ini l) ∧
-        ∀ j, j < c.ths.size → Tot' j = Tot j ∧ db' j = db j by
-    obtain ⟨Eg', Tot', HP', HS', cr', db', h1, h2, h3, h4, h5, h6⟩ := H
-    exact ⟨Eg', Tot', HP', HS', cr', db', sysInvN_wake h1, ownLive_wake h2, obsAll_wake h3, h4, h5, h6⟩
+        (∀ j, j < c.ths.size → Tot' j = Tot j ∧ db' j = db j) ∧ (Eg'.devOf, Eg'.wal) = (Eg.devOf, Eg.wal) by
+    obtain ⟨Eg', Tot', HP', HS', cr', db', h1, h2, h3, h4, h5, h6, h7⟩ := H
+    exact ⟨Eg', Tot', HP', HS', cr', db', sysInvN_wake h1, ownLive_wake h2, obsAll_wake h3, h4, h5, h6, h7⟩
   by_cases hc : n = .current
   rotate_left
   · have hcfg : extCfg c i th x n e ws rs = TermSetTh.setC c i
@@ -273,13 +273,13 @@ theorem sysInvN_extStepW {c' : Cfg}
       cases hp : th.permit <;> simp [extCfg, TermSetTh.setC, parkVs, hp]
     rw [hcfg]
     exact ⟨_, _, _, _, _, _, sysInvN_extRes hN hth hterm hc hev hrs _ _, ownLive_setC hOL, obsAll_setC hObs,
-      fun _ _ h => h, fun _ => Nat.le_refl _, fun _ _ => ⟨rfl, rfl⟩⟩
+      fun _ _ h => h, fun _ => Nat.le_refl _, fun _ _ => ⟨rfl, rfl⟩, rfl⟩
   · subst hc
     show ∃ (Eg' : GEnv) (Tot' HP' : Nat → Res) (HS' : Res) (cr' db' : Nat → Ts → Res),
       SysInvN p k arch Init MintOK (curCfg c i th x e) Eg' Tot' HP' HS' cr' db' ∧
         OwnLive Eg' (curCfg c i th x e) ∧ ObsAll Eg' (curCfg c i th x e) ∧
         (∀ l cl, Eg.sto l = some cl → Eg'.sto l = some cl) ∧ (∀ l, Eg.ini l ≤ Eg'.ini l) ∧
-        ∀ j, j < c.ths.size → Tot' j = Tot j ∧ db' j = db j
+        (∀ j, j < c.ths.size → Tot' j = Tot j ∧ db' j = db j) ∧ (Eg'.devOf, Eg'.wal) = (Eg.devOf, Eg.wal)
     cases htl : th.tidLbl with
     | some l =>
       obtain ⟨hs, hp⟩ := hN.tidBox i th hth l htl
@@ -291,7 +291,7 @@ theorem sysInvN_extStepW {c' : Cfg}
         (fun w hw l' hn => by rw [names_tid hw hn]; exact .inl (by rw [hp]; simp))
         (fun w hw a0 cl hn hs' => by
           rw [names_tid hw hn, hs] at hs'; cases hs'; simp) _,
-        ownLive_setC hOL, obsAll_setC hObs, fun _ _ h => h, fun _ => Nat.le_refl _, fun _ _ => ⟨rfl, rfl⟩⟩
+        ownLive_setC hOL, obsAll_setC hObs, fun _ _ h => h, fun _ => Nat.le_refl _, fun _ _ => ⟨rfl, rfl⟩, rfl⟩
     | none =>
       have hnp : th.promises = [] := hnp (.inr (.inl ⟨rfl, htl⟩))
       obtain ⟨L, hL⟩ : ∃ L, L = freshLabel c.lbase c.n i th.nalloc := ⟨_, rfl⟩
@@ -317,7 +317,7 @@ theorem sysInvN_extStepW {c' : Cfg}
         fun l0 cl h0 => by
           have hne : l0 ≠ L := fun e0 => by rw [e0, hL, hG.1] at h0; cases h0
           rw [TermBox.EgB_sto_ne hne]; exact h0,
-        fun _ => Nat.le_refl _, fun _ _ => ⟨rfl, rfl⟩⟩
+        fun _ => Nat.le_refl _, fun _ _ => ⟨rfl, rfl⟩, rfl⟩
 
 /-- **The extern arm**: `SysInvN` (with `OwnLive`, `ObsAll`) across an `Ext` step.  `emit`/`exitEv` bind `()`;
 `current` binds the thread's box word, first allocating the box (`TermBox.sysInvN_box`) if it has none. -/

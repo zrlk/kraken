@@ -1,0 +1,8 @@
+CoreLang.Ty : Type
+CoreTerm.Decl : Type
+CoreTerm.Decl.body : CoreTerm.Decl → CoreTerm.Expr
+CoreTerm.Op : Type
+CoreTerm.Prog : Type
+CoreTerm.progTgtsP : (CoreTerm.Op → Option CoreLang.Ty) → CoreTerm.Prog → List CoreLang.Ty
+  := fun tgtOf p => List.flatMap (fun d => CoreTerm.tgtScan tgtOf d.body) p
+CoreTerm.tgtScan : (CoreTerm.Op → Option CoreLang.Ty) → CoreTerm.Expr → List CoreLang.Ty

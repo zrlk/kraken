@@ -24,6 +24,8 @@ import Spike.Lib.A64HelloLand1
 import Spike.Lib.A64HelloLandR1U
 import Spike.Lib.A64HelloRootUL
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.LandM1Inh
 
 variable {asm : String}
@@ -69,7 +71,7 @@ set_option hygiene false in
 local notation "RS" => Spike.Lib.A64.Rt.rS0 (Ly)
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
 
 set_option hygiene false in
 local notation "R1" => Spike.Lib.A64.Rt.PreChild.r1Of (Ly).lab
@@ -88,19 +90,20 @@ local notation "TOP" => Spike.Lib.A64.Flow.Ret0.stacksA (Ly).lab + 0#64 + 16384#
 
 set_option hygiene false in
 /-- The level's reference memory sides. -/
-local notation "REF" => ref1H (asm := asm) hpw i0 E rd ls l b n
+local notation "REF" => ref1H lbs (asm := asm) hpw i0 E rd ls l b n
 
+variable (lbs) in
 /-- **`HLandM1U`'s hypotheses at a state** (module doc): the allocator's `n4` after `wc_main`'s box counter add at
 `GcM1H`, at a memory side that is the level's reference side but for `xa`, under main's thread pointer with the
 child's stack unmapped. -/
 def N4M1 : FragS isaLSE2 := fun s c fs =>
   ∃ (ms0 : MemSide isaLSE2) (R : Region) (F : MachineData → Prop) (q : Call),
-    ms0 = { (REF) fs with xa := ms0.xa } ∧ GcM1H hpw i0 l b fs ms0 R F q ∧ CtrOkS ms0 (LBL) R F q ∧
+    ms0 = { (REF) fs with xa := ms0.xa } ∧ GcM1H lbs hpw i0 l b fs ms0 R F q ∧ CtrOkS ms0 (LBL) R F q ∧
     At (Ly).exe (Ly).endPc R F (N (LBL) ms0 q .n4) s c ∧ TP (TV) s ∧ U (R1) s
 
 /-- **`HLandM1U Q` is `N4M1 ⊆ Q`.** -/
 theorem hLandM1U_iff (Q : FragS isaLSE2) :
-    HLandM1U (asm := asm) hpw i0 E rd ls l b n Q ↔ ∀ s c fs, N4M1 (asm := asm) hpw i0 E rd ls l b n s c fs → Q s c fs :=
+    HLandM1U lbs (asm := asm) hpw i0 E rd ls l b n Q ↔ ∀ s c fs, N4M1 lbs (asm := asm) hpw i0 E rd ls l b n s c fs → Q s c fs :=
   ⟨fun h _ _ _ ⟨_, _, _, _, hms, hG, hok, hA, ht, hu⟩ => h _ _ _ _ _ hms hG hok _ _ hA ht hu,
     fun h fs ms0 R F q hms hG hok s c hA ht hu => h s c fs ⟨ms0, R, F, q, hms, hG, hok, hA, ht, hu⟩⟩
 
@@ -116,10 +119,10 @@ theorem ctrAt_main1H (hc : Spike.Lib.A64.Rt.CtrZ o) {ms : MemSide isaLSE2}
         (fun m => wcF (swR (TOP) (-helloLsw) 0) helloD (FS (Ly) (RS) helloLsw 0#64 (TOP)) m1 σ1 m ∧
           CallerCells (wcR (swR (TOP) (-helloLsw) 0) helloD) (-144) (-160) 0 m ∧
           WcCtxH ms (Ly).lab (wcR (swR (TOP) (-helloLsw) 0) helloD)
-            (wcJ0 (mWC (Ly).lab σC (JrT (JrRL (Spike.Lib.A64ConsumerA.upd (LB) l b) Spike.Lib.A64.HelloPh.C0S.c0S.env l)
+            (wcJ0 (mWC (Ly).lab σC (JrT (JrRL (Spike.Lib.A64ConsumerA.upd (LB) l b) (Spike.Lib.A64.HelloPh.C0S.c0S lbs).env l)
               (TV) (swR (TOP) (-helloLsw) 0))).J σ1)
-            (wcJ0 (mWC (Ly).lab σC (Jr1LH hpw i0 l b)).J σ1) q m)
-        (N (Ly).lab ms q .rmw) s c → CtrAtF (REF) (Ly).exe (Ly).endPc (GcM1H hpw i0 l b) s c [] := by
+            (wcJ0 (mWC (Ly).lab σC (Jr1LH lbs hpw i0 l b)).J σ1) q m)
+        (N (Ly).lab ms q .rmw) s c → CtrAtF (REF) (Ly).exe (Ly).endPc (GcM1H lbs hpw i0 l b) s c [] := by
   obtain ⟨X, rfl⟩ : ∃ X, ms = { (REF) [] with xa := X } := ⟨_, hms⟩
   intro q hq hra s c hAt
   refine ⟨_, _, _, q, rfl, ⟨rfl, hq, σC, m1, σ1, hslot, rfl, rfl, hra⟩, ⟨hq.toS, ?_, fun m hm => ?_⟩, hAt⟩
@@ -128,7 +131,7 @@ theorem ctrAt_main1H (hc : Spike.Lib.A64.Rt.CtrZ o) {ms : MemSide isaLSE2}
       (by show (-helloLsw : Int) ≤ -80 - helloD; decide) (by show (0 : Int) ≤ 0; decide) m1 σ1
     exact Spike.Lib.A64.HelloPh.Land.fstable_wARH hR hF (by show (-helloD : Int) ≤ -304; decide)
       (by show (0 : Int) ≤ 0; decide)
-  · exact Spike.Lib.A64.HelloPh.Land.ctr_none_FS (asm := asm) hpw i0 E rd ls hc (fs := []) (X := X) m hm.1.1
+  · exact Spike.Lib.A64.HelloPh.Land.ctr_none_FS (lbs := lbs) (asm := asm) hpw i0 E rd ls hc (fs := []) (X := X) m hm.1.1
 
 /-- **The counter add's row from `CtxR1H`'s counter states lands in `N4M1`** (module doc): at a state at the add's
 `rmw` node for `wc_main`'s box call (`CtrAtF … (GcM1H l b)`) under main's thread pointer with the child's stack
@@ -136,11 +139,11 @@ unmapped, the add (`RootUL.ctrRow_ofFTU` at the allocator's code) is the counter
 whose landings, for every old count the arena allows, are `N4M1` states (after the frame run of the call). -/
 theorem n4M1_row (hpa : textProgram asm = .ok o.prog) (hhp : textProgram asm = .ok SccCode.helloProg)
     {s : State} {c : Spike.Lib.Ctl} {fs : List TermRun.Frame}
-    (hC : CtrAtF (REF) (Ly).exe (Ly).endPc (GcM1H hpw i0 l b) s c fs) (htp : TP (TV) s) (hu : U (R1) s)
+    (hC : CtrAtF (REF) (Ly).exe (Ly).endPc (GcM1H lbs hpw i0 l b) s c fs) (htp : TP (TV) s) (hu : U (R1) s)
     {c' : Spike.Lib.Ctl} {fs' : List TermRun.Frame} (hr : Spike.Lib.FrameRun helloSrc (c, fs) (c', fs')) :
     Spike.Lib.A64ConsumerA.CtrRow ((REF) fs')
-      (fun s' c'' => Spike.Lib.A64ConsumerA.PendA helloSrc (fun _ _ => N4M1 (asm := asm) hpw i0 E rd ls l b n)
-        (Spike.Lib.A64ConsumerA.upd (LB) l b) (Spike.Lib.WakeLoadT.ls0T ls) s' c'' fs') s c' :=
+      (fun s' c'' => Spike.Lib.A64ConsumerA.PendA helloSrc (fun _ _ => N4M1 lbs (asm := asm) hpw i0 E rd ls l b n)
+        (Spike.Lib.A64ConsumerA.upd (LB) l b) (Spike.Lib.WakeLoadT.ls0T lbs ls) s' c'' fs') s c' :=
   Spike.Lib.A64.HelloPh.RootUL.ctrRow_ofFTU (Spike.Lib.A64.HelloPh.LandR.hcode_H hpw i0 hpa hhp) (fun _ => rfl)
     (fun _ ms0 R F q hms hG hok _ _ hA ht hu => ⟨ms0, R, F, q, hms, hG, hok, hA, ht, hu⟩) hC htp hu hr
 
@@ -155,22 +158,22 @@ theorem n4M1_call (hpa : textProgram asm = .ok o.prog) (hhp : textProgram asm = 
       (fun m => wcF (swR (TOP) (-helloLsw) 0) helloD (FS (Ly) (RS) helloLsw 0#64 (TOP)) m1 σ1 m ∧
         CallerCells (wcR (swR (TOP) (-helloLsw) 0) helloD) (-144) (-160) 0 m ∧
         WcCtxH ms (Ly).lab (wcR (swR (TOP) (-helloLsw) 0) helloD)
-          (wcJ0 (mWC (Ly).lab σC (JrT (JrRL (Spike.Lib.A64ConsumerA.upd (LB) l b) Spike.Lib.A64.HelloPh.C0S.c0S.env l)
+          (wcJ0 (mWC (Ly).lab σC (JrT (JrRL (Spike.Lib.A64ConsumerA.upd (LB) l b) (Spike.Lib.A64.HelloPh.C0S.c0S lbs).env l)
             (TV) (swR (TOP) (-helloLsw) 0))).J σ1)
-          (wcJ0 (mWC (Ly).lab σC (Jr1LH hpw i0 l b)).J σ1) q m)
+          (wcJ0 (mWC (Ly).lab σC (Jr1LH lbs hpw i0 l b)).J σ1) q m)
       (N (Ly).lab ms q .rmw) s c)
     (htp : TP (TV) s) (hu : U (R1) s) {c' : Spike.Lib.Ctl} {fs' : List TermRun.Frame}
     (hr : Spike.Lib.FrameRun helloSrc (c, []) (c', fs')) :
     Spike.Lib.A64ConsumerA.CtrRow ((REF) fs')
-      (fun s' c'' => Spike.Lib.A64ConsumerA.PendA helloSrc (fun _ _ => N4M1 (asm := asm) hpw i0 E rd ls l b n)
-        (Spike.Lib.A64ConsumerA.upd (LB) l b) (Spike.Lib.WakeLoadT.ls0T ls) s' c'' fs') s c' :=
+      (fun s' c'' => Spike.Lib.A64ConsumerA.PendA helloSrc (fun _ _ => N4M1 lbs (asm := asm) hpw i0 E rd ls l b n)
+        (Spike.Lib.A64ConsumerA.upd (LB) l b) (Spike.Lib.WakeLoadT.ls0T lbs ls) s' c'' fs') s c' :=
   n4M1_row hpw i0 E rd ls l b n hpa hhp (ctrAt_main1H hpw i0 E rd ls l b n hc hms σC hslot m1 σ1 q hq hra s c hAt)
     htp hu hr
 
 /-- `ctrAt_main1H`'s states are `CtxR1H`'s counter disjunct (level 1's context at its counter add). -/
 example {s : State} {c : Spike.Lib.Ctl}
-    (hC : CtrAtF (REF) (Ly).exe (Ly).endPc (GcM1H hpw i0 l b) s c []) (htp : TP (TV) s) :
-    CtxR1H (asm := asm) hpw i0 E rd ls l b n s c [] := .inl ⟨hC, htp⟩
+    (hC : CtrAtF (REF) (Ly).exe (Ly).endPc (GcM1H lbs hpw i0 l b) s c []) (htp : TP (TV) s) :
+    CtxR1H lbs (asm := asm) hpw i0 E rd ls l b n s c [] := .inl ⟨hC, htp⟩
 
 end Spike.Lib.A64.HelloPh.LandM1Inh
 

@@ -41,7 +41,7 @@ def Config.FaultFreeSem (A : Arch) (fuel : Nat) (init : Config I) : Prop :=
 
 /-- K-world fault freedom (at any fuel) gives fault freedom on the semantic
 machine, from a bounded start. -/
-theorem Config.FaultFreeSem.of_K {A : Arch} {fuel fuel' : Nat} {init : Config I} (hb : init.Bnd)
+theorem Config.FaultFreeSem.of_K [I.NoDev] {A : Arch} {fuel fuel' : Nat} {init : Config I} (hb : init.Bnd)
     (h : Config.FaultFreeK A fuel' init) : Config.FaultFreeSem A fuel init :=
   fun c hc => h c (ReachableK.of_reachableSem' hb hc)
 

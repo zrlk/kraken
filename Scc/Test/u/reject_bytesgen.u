@@ -1,0 +1,6 @@
+-- An error inside the code generated for a literal (the length name, bound by
+-- nameI there, is already bound: an index name cannot be rebound): reported at
+-- the literal's keyword, and said to be in generated code.
+def main(me : ThreadId) : Int =
+  let (s, me) = bytes "ab"
+  ret 0

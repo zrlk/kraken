@@ -202,7 +202,7 @@ def seqXD : Decl where
 #guard rejM [cxdU "gx1" tokT tokT .bor [("y", .xchg (w "d") (w "wt"))]] (cxdU "gx1" tokT tokT .bor [("y", .xchg (w "d") (w "wt"))]) "c1: region xchg of an affine payload with a key (token, share or word)"
 #guard rejM (mutexLib ++ [seqXD]) seqXD "c1: region xchg under a token taken from an observable state before fence st (§4.4 rule 7)"
 #guard rejM [cxdU "gx3" (.cap .frz (.var 0)) .unit .bor [("y", .xchg (w "d") (w "c"))]] (cxdU "gx3" (.cap .frz (.var 0)) .unit .bor [("y", .xchg (w "d") (w "c"))]) "c1: region xchg of a view-sensitive payload needs a held token"
--- (B probe) the affine-payload token test is `Cx.hasTok`: a token of `s` with the fact `r = s` is accepted;
+-- the affine-payload token test is `Cx.hasTok`: a token of `s` with the fact `r = s` is accepted;
 -- a `bor` capability alone is still refused
 #guard checkW1 [] { inames := ["r", "s"], facts := [(0, .var 1)], ret := .unit, vars := [("d", .ptr (.rgn (.var 0)) (.opq .irq), true), ("e", .opq .irq, true), ("wt", .tok (.var 1) none, true), ("c", .cap .bor (.var 0), true)] } (.let_ "y" (.xchg (w "d") (w "e")) (.ret .unit)) matches .ok _
 #guard match checkW1 [] { inames := ["r"], ret := .unit, vars := [("d", .ptr (.rgn (.var 0)) (.opq .irq), true), ("e", .opq .irq, true), ("c", .cap .bor (.var 0), true)] } (.let_ "y" (.xchg (w "d") (w "e")) (.ret .unit)) with

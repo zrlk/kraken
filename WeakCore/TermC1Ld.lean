@@ -4,9 +4,9 @@ import WeakCore.TermC1Lem
 
 Under c1 a region reference is held to the `pub` clause (`ModeOK1`), so a region-cell load or store
 is a `pub` one: `tstepM_loadCell` / `tstepM_storeCell` (TermStep, any mode whose clause gives a
-`pub`-like frontier).  Today's `VR` has no frontier at `.rgn` (`ModeOK .rgn _ = True`); the lemmas
-here take it as the explicit hypothesis `hmo`, which the switch to the c1 definitions discharges from
-`VR` with `ModeOK1`.
+`pub`-like frontier).  `VR`'s `ModeOK .rgn` is that `pub` clause (TermSound `ModeOK`); the lemmas
+(now in TermStep) take the frontier as the explicit hypothesis `hmo`, which `VR` discharges with
+`ModeOK` (`ModeOK1 = ModeOK`, `modeOK1_eq`).
 
 The bound type is `adapt r u`; the cell's type is `noOwnIn` (pre-state `PubCpl`, at the frontier
 `hmo` gives), so `adapt r u = u` (`rgn_adapt`).  A `loadCap`/`storeCap` derivation at a region cell

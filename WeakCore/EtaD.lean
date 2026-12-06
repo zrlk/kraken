@@ -149,10 +149,29 @@ theorem cell_gen {m : WeakMem.AllocLabel} {c : Cell} (hn : ¬ L.cpM b η ηW m) 
 theorem merge_okCE (hr : RelW L ηW ηB) (he : ExtB ηB η) (hs : FreshSup P b η) :
     MergeOKQ (L.cpM b η ηW) (L.mg b) (L.σ' b) (CE (L.etaW b η ηW)) (CE η) := by
   have hb := hbN hM hbb
-  obtain ⟨-, -, hEp, hEt, hEs, hEi, hEpf, hEse, hEb, -, -, hEri⟩ := he
+  have hEd : η.devOf = ηB.devOf := ExtB.devOf he
+  have hElo : η.devLo = ηB.devLo := ExtB.devLo he
+  have hEn : η.nDev = ηB.nDev := ExtB.nDev he
+  have hEw : η.wal = ηB.wal := ExtB.wal he
+  obtain ⟨-, -, hEp, hEt, hEs, hEi, hEpf, hEse, hEb, -, -, hEri, -⟩ := he
   have hrc : ∀ x, ηB.rc x ≤ η.rc x := fun x => by
     simp only [TEnv.rc]; have := hEi x; have := hEri x; omega
-  refine ⟨rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+    ⟨fun r v h => by show η.devOf r = some v; rw [hEd]; exact hr.devOfB.1 r v h,
+      by show ηW.devLo = η.devLo; rw [hElo]; exact hr.devOfB.2.1,
+      by show (ηW.nDev, ηW.wal) = (η.nDev, η.wal); rw [hEn, hEw]; exact hr.devOfB.2.2⟩,
+    fun l hl => by
+      have hu := hr.dlow l hl
+      have hU3 : ¬ P.Used (L.c₀ + 3) l := fun ⟨k, hk, _, e⟩ => hu ⟨k, hk, e⟩
+      rw [mg_gen hM hbb (fun ho => hU3 (Plan.Used_mono (by omega) (Old_Used ho)))
+        (fun ⟨l', e⟩ => hU3 (e ▸ cpy_Used3 hM hb l')) (fun ⟨p, e⟩ => hU3 (e ▸ bvar_Used3 hM hb p.1 p.2))]
+      exact «τ'_fix» hM hb hU3,
+    fun l hl => by
+      have hu := hr.clow l hl
+      have hU3 : ¬ P.Used (L.c₀ + 3) l := fun ⟨k, hk, _, e⟩ => hu ⟨k, hk, e⟩
+      rw [mg_gen hM hbb (fun ho => hU3 (Plan.Used_mono (by omega) (Old_Used ho)))
+        (fun ⟨l', e⟩ => hU3 (e ▸ cpy_Used3 hM hb l')) (fun ⟨p, e⟩ => hU3 (e ▸ bvar_Used3 hM hb p.1 p.2))]
+      exact «τ'_fix» hM hb hU3⟩
   · show ηW.prog = η.prog; rw [hEp]; exact hr.prog
   · show ηW.tid = η.tid; rw [hEt]; exact hr.tid
   · -- fσ
@@ -320,6 +339,6 @@ end Lv
 theorem MergeOKQ.ofCE {cp : WeakMem.AllocLabel → Prop} {f σ : WeakMem.AllocLabel → WeakMem.AllocLabel}
     {η₁ η₂ : TEnv} (h : MergeOKQ cp f σ (CE η₁) (CE η₂)) (hw : η₁.wit = η₂.wit) : MergeOKQ cp f σ η₁ η₂ :=
   ⟨hw, h.prog, h.tid, h.fσ, h.σf, h.sto, h.ini, h.rini, h.pfr, h.seen, h.box, h.cl, h.inil, h.rinil, h.pfrl,
-    h.pfrc⟩
+    h.pfrc, h.devOf, h.dfix, h.cfix⟩
 
 end TermSound.Flat

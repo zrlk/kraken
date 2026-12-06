@@ -18,6 +18,8 @@ import Spike.Lib.A64HelloMainWcL1Wi
 import Spike.Lib.A64HelloWcPlS
 import Spike.Lib.A64HelloMainWcL1S
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.MainWcL1Wj
 
 variable {asm : String}
@@ -65,7 +67,7 @@ set_option hygiene false in
 local notation "RS" => Spike.Lib.A64.Rt.rS0 (Ly)
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
 
 set_option hygiene false in
 local notation "AX" => (Ly).lab Spike.Lib.A64.Flow.Ret0.StackTake.siteL
@@ -94,22 +96,22 @@ set_option hygiene false in
 /-- The level's memory side at no frame, under main's thread pointer. -/
 local notation "MS" => tpXa (Spike.Lib.A64ConsumerA.msOfA (Ly).Λ (MU) rd
   (Spike.Lib.HelloGOf2H.gWH hpw IH (Spike.Lib.WakeHG.cTW hpw IH)) (fun s _ => Spike.Lib.A64.HelloPh.ownGH (Ly) (NT) s)
-  (AR) I (Spike.Lib.A64ConsumerA.upd (LB) l b) (Spike.Lib.A64ConsumerA.updN (ls0T ls) l n) []) (TV)
+  (AR) I (Spike.Lib.A64ConsumerA.upd (LB) l b) (Spike.Lib.A64ConsumerA.updN (ls0T lbs ls) l n) []) (TV)
 
 set_option hygiene false in
 /-- `wc_main`'s entry invariant at `Level1I`'s `Jr` (`wc_rodata`'s return on the slice at `l`). -/
-local notation "J0" => wcJ0 (mWC (Ly).lab σC (JrT (JrRL (Spike.Lib.A64ConsumerA.upd (LB) l b) c0S.env l) (TV)
+local notation "J0" => wcJ0 (mWC (Ly).lab σC (JrT (JrRL (Spike.Lib.A64ConsumerA.upd (LB) l b) (c0S lbs).env l) (TV)
   (swR (TOP) (-helloLsw) 0))).J σ1
 
 set_option hygiene false in
 /-- `wc_main`'s caller's invariant at the box's `new` (`Land.Jr1LH`). -/
-local notation "J1" => wcJ0 (mWC (Ly).lab σC (Spike.Lib.A64.HelloPh.Land.Jr1LH hpw i0 l b)).J σ1
+local notation "J1" => wcJ0 (mWC (Ly).lab σC (Spike.Lib.A64.HelloPh.Land.Jr1LH lbs hpw i0 l b)).J σ1
 
 set_option hygiene false in
 /-- The level at the root's context, no frame. -/
 local notation "WL" => fun s c => Spike.Lib.A64.HelloWf.W1H (Ly) (NT) (AR) helloSrc Spike.Lib.A64.WakeWf.DtW
-  (Spike.Lib.A64.HelloPh.ClH (Ly)) (Spike.Lib.A64.HelloPh.Land.CtxR1H (asm := asm) hpw i0 E rd ls) (LB) (ls0T ls)
-  (Spike.Lib.HelloRdCf.frH c0S.env) (X0WH (Ly) (AX)) l b n s c []
+  (Spike.Lib.A64.HelloPh.ClH (Ly)) (Spike.Lib.A64.HelloPh.Land.CtxR1H lbs (asm := asm) hpw i0 E rd ls) (LB) (ls0T lbs ls)
+  (Spike.Lib.HelloRdCf.frH (c0S lbs).env) (X0WH (Ly) (AX)) l b n s c []
 
 variable {I : Spike.Lib.A64ConsumerS.InvS} {l : WeakMem.AllocLabel} {b n : Nat} {σC σ1 : FAS} {m1 : MachineData}
 
@@ -117,8 +119,8 @@ variable {I : Spike.Lib.A64ConsumerS.InvS} {l : WeakMem.AllocLabel} {b n : Nat} 
 (`WakeHClW.hme_W`), the fresh label `l` aside (`hl`). -/
 theorem hme_slot (hl : (LB) l = none)
     (hslot : σC.slot (-80) = Spike.Lib.A64.Flow.Ret0.pinA (Ly).lab + 0#64 + 8#64) :
-    ValRep (Spike.Lib.A64ConsumerA.upd (LB) l b) Spike.Lib.A64.HelloPh.Land.mwH.val (σC.slot (-80)).toNat := by
-  refine Spike.Lib.A64.HelloPh.MainWcL1S.valRep_upd hl ⟨by decide, ((Ly).pinA + 8#64).toNat, ?_, ?_⟩
+    ValRep (Spike.Lib.A64ConsumerA.upd (LB) l b) (Spike.Lib.A64.HelloPh.Land.mwH lbs).val (σC.slot (-80)).toNat := by
+  refine Spike.Lib.A64.HelloPh.MainWcL1S.valRep_upd hl (Scc.Sem.RefRep.intro (x := ((Ly).pinA + 8#64).toNat) (by decide) ?_ ?_)
   · simp [Scc.Sem.wordAddr, Spike.Lib.WakeHClW.hme_W hpw _]
   · rw [hslot]
     show (Spike.Lib.A64.Flow.Ret0.pinA (Ly).lab + 0#64 + 8#64).toNat = ((Ly).pinA + 8#64).toNat + 0

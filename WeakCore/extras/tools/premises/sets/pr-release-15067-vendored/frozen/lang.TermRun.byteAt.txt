@@ -1,0 +1,2 @@
+TermRun.byteAt : Nat → Nat → Nat
+  := fun x i => x / 2 ^ (8 * i) % 256

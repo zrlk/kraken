@@ -299,9 +299,9 @@ theorem vc3_pop (hL : QLocs P) (hw : w = 1 ∨ w = 2) (σ : EStateX) {y3 yt u : 
     obtain ⟨rF, E⟩ := hanc.erase
     refine form_ht hL _ (.inl rfl) (fun _ => ?_) (fun hx => absurd hx hL.head_tail)
       fun _ => .inr ⟨hw, ?_⟩
-    · obtain ⟨hAl, hA'⟩ := read_at_append hanc hA ⟨P.head, BitVec.setWidth 128 (BitVec.setWidth 64 u), w⟩
-      obtain ⟨hBl, hB'⟩ := read_at_append hanc hB ⟨P.head, BitVec.setWidth 128 (BitVec.setWidth 64 u), w⟩
-      obtain ⟨hll, hl'⟩ := read_at_append hanc hl ⟨P.head, BitVec.setWidth 128 (BitVec.setWidth 64 u), w⟩
+    · obtain ⟨hAl, hA'⟩ := read_at_append hanc hA ⟨P.head, BitVec.setWidth 128 (BitVec.setWidth 64 u), w, Option.none⟩
+      obtain ⟨hBl, hB'⟩ := read_at_append hanc hB ⟨P.head, BitVec.setWidth 128 (BitVec.setWidth 64 u), w, Option.none⟩
+      obtain ⟨hll, hl'⟩ := read_at_append hanc hl ⟨P.head, BitVec.setWidth 128 (BitVec.setWidth 64 u), w, Option.none⟩
       have hz : (⟨BitVec.setWidth 64 old, 8⟩ : Loc) = ⟨BitVec.setWidth 64 y3, 8⟩ := by rw [hx]
       refine ⟨tr, old, htr, read?_mono (prefix_append _ _) hrd.val,
         noMsgIn_of_adj (hW.mono hanc.ghost) E hq hadj _, tA, y3, tB, yt, tl, u, hAl, hA', hx.symm, hBl, hB',

@@ -47,6 +47,8 @@ The spawned configuration is `spawnCfg s 0 th0 "t" mTail "worker" [] Ty
 import Spike.Lib.X64WakeSpawnR
 import Spike.Lib.X64WakeO
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64WakeHPre
 
 open CoreLang CoreTerm
@@ -90,16 +92,16 @@ theorem hpre_of {asm : Asm} {E : Entry} {arch : WeakMem.Arch} {R1 : Cfg → Term
       R1 d s → d.1.threads = #[th] → s.ths = #[th0] →
       I2 D.ar D.L0 D.ls0 D.inv0 D.inv1 lbl lsize th.st ⟨th0.term, th0.env, hd⟩ th0.stack →
       TermRun.evalAt th0.env (.var "c") = some (.ptr .pub .int, [TermRun.cst (.loc ⟨l, 0⟩ 0)]) →
-      Inv1 (Ly).Λ lbl lsize ts th d.1.mem s.mem → ∀ X, ClonePre (Ly).Λ D.r0 (r1Of (Ly).lab) X lbl d s →
+      Inv1 (Ly).Λ lbl lsize ts th d.1.mem s.mem → ∀ X, ClonePre lbs (Ly).Λ D.r0 (r1Of (Ly).lab) X lbl d s →
       MemInv D.G d.1.mem → MemInv (wakeG' hp i (recW T S lbl lsize l pT cw)) d.1.mem)
     /- the clone's facts at `PreJAH`'s witnesses -/
     (hCl : ∀ d s th stack tls r (th0 : TermRun.TTh) (lbl : Lbl) (lsize : Lsize) (ts : Nat → Option Nat)
       (hd : Option (Nat × TermRun.Word)),
-      SpawnPrem (QG hp i arch R1 μ M r0 r1) (Ly).Λ asm E 0 d s th stack tls r →
+      SpawnPrem (QG lbs hp i arch R1 μ M r0 r1) (Ly).Λ asm E 0 d s th stack tls r →
       d.1.threads = #[th] → s.ths = #[th0] → th0.σs = [] → th0.promises = [] →
       I2 D.ar D.L0 D.ls0 D.inv0 D.inv1 lbl lsize th.st ⟨th0.term, th0.env, hd⟩ th0.stack →
       HeldOk2 (Ly).Λ D.r0 D.r1 th.st d.2.held → Inv1 (Ly).Λ lbl lsize ts th d.1.mem s.mem →
-      ∃ (X : State → Prop) (q : TcbGG), ClonePre (Ly).Λ D.r0 (r1Of (Ly).lab) X lbl d s ∧
+      ∃ (X : State → Prop) (q : TcbGG), ClonePre lbs (Ly).Λ D.r0 (r1Of (Ly).lab) X lbl d s ∧
         (∀ st, X st → st.exe = (Ly).exe ∧ st.endPc = X64WakeAssemblyR.endR hp i ∧ st.decls = {}) ∧
         (∀ st, X st → st.st.2 = cloneAt (Ly).exe ∧ st.st.1.regs.get64 .r8 = tcbOf (Ly).lab q) ∧
         Q2 q ∧ th0.stack = [] ∧
@@ -107,7 +109,7 @@ theorem hpre_of {asm : Asm} {E : Entry} {arch : WeakMem.Arch} {R1 : Cfg → Term
           0 < lsize l) ∧
         ((Ly).Λ.heap.contains (th.st.st.1.regs.get64 .r12).toNat ∧
           BitVec.ofNat 64 (th.st.st.1.regs.get64 .rbx).toNat = tcbM (Ly))) :
-    HPre hp i asm E arch R1 μ M r0 r1 := by
+    HPre lbs hp i asm E arch R1 μ M r0 r1 := by
   intro tid d s th stack tls r hP
   obtain ⟨h1, -, h3, -, -, h6, h7, -⟩ := id hP
   obtain ⟨⟨⟨⟨hRS, hNo⟩, hV⟩, hC⟩, hF⟩ := hR1 _ _ h1
@@ -150,16 +152,16 @@ theorem hpre_of {asm : Asm} {E : Entry} {arch : WeakMem.Arch} {R1 : Cfg → Term
   have hrun := X64SpawnViewLtSteps.run_spawnCfg (arch := arch) h0 hterm hp0 (by rw [hsz]; decide) hlp hex
   obtain ⟨hvl, henv⟩ := X64SpawnViewLtSteps.vpre_spawn hV hsz h0 hterm
   have hths : (TermSpawnStep.spawnCfg s 0 th0c "t" X64WakeM0.mTail "worker" [] (.prod (.ptr .pub .int) .tid)
-      ([TermRun.cst (.loc ⟨l, 0⟩ 0)] ++ [TermRun.cst (.loc ⟨mainTidLbl 2, 0⟩ 0)])).ths =
+      ([TermRun.cst (.loc ⟨l, 0⟩ 0)] ++ [TermRun.cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)])).ths =
       #[TermSpawnStep.spawnPar s 0 th0c "t" X64WakeM0.mTail,
         TermSpawnStep.spawnKid s 0 th0c "worker" [] (.prod (.ptr .pub .int) .tid)
-          ([TermRun.cst (.loc ⟨l, 0⟩ 0)] ++ [TermRun.cst (.loc ⟨mainTidLbl 2, 0⟩ 0)])] := by
+          ([TermRun.cst (.loc ⟨l, 0⟩ 0)] ++ [TermRun.cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)])] := by
     simp [TermSpawnStep.spawnCfg, TermSpawnStep.spawnT, hs]
   have hsc := X64SpawnCohSteps.scov_of hC hs hp0 rfl hths
   -- the flag
   obtain ⟨i', j', hij, hi, hj, hv⟩ := X64SpawnFlag.vflag_spawn hF hs hterm hp0 hc
   have hvc0 := hvc
-  obtain ⟨-, x, hx, -⟩ := hvc0
+  obtain ⟨-, x, hx, -⟩ := Scc.Sem.RefRep.exact_iff.mp hvc0
   obtain ⟨A, hA⟩ : ∃ A, lbl l = some A := by
     cases h : lbl l with
     | none => simp [wordAddr, h] at hx
@@ -176,10 +178,10 @@ theorem hpre_of {asm : Asm} {E : Entry} {arch : WeakMem.Arch} {R1 : Cfg → Term
   obtain ⟨a, hown'⟩ := hown
   refine ⟨rfl, _, (⟨_, hghR⟩ : ιR hp i), TermSpawnStep.spawnPar s 0 th0c "t" X64WakeM0.mTail,
     TermSpawnStep.spawnKid s 0 th0c "worker" [] (.prod (.ptr .pub .int) .tid)
-      ([TermRun.cst (.loc ⟨l, 0⟩ 0)] ++ [TermRun.cst (.loc ⟨mainTidLbl 2, 0⟩ 0)]),
+      ([TermRun.cst (.loc ⟨l, 0⟩ 0)] ++ [TermRun.cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)]),
     lbl, lsize, ts, k', D.own thc.st th0c.stack, d.1.mem.last, s.mem.size, l,
     wordLoc 0, TermSpawn.bumpW (TermSpawnStep.spawnS s th0c).vs.vRelSt (TermRun.cst (.loc ⟨l, 0⟩ 0)),
-    TermSpawn.bumpW (TermSpawnStep.spawnS s th0c).vs.vRelSt (TermRun.cst (.loc ⟨mainTidLbl 2, 0⟩ 0)),
+    TermSpawn.bumpW (TermSpawnStep.spawnS s th0c).vs.vRelSt (TermRun.cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)),
     .prod (.ptr .pub .int) .tid, D.r0, X, q, hrun, ?_⟩
   exact {
     clone := hcl

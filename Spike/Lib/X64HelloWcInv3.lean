@@ -38,6 +38,8 @@ import Spike.Lib.X64HelloOkW
 import Spike.Lib.Rt.X64RtPreChild
 import Spike.Lib.Rt.X64RtTi2
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloPreA
 
 open Kraken Kraken.Promising Kraken.Promising.X64
@@ -73,6 +75,7 @@ def H1StmtH (W1 : WeakMem.AllocLabel → Nat → Nat → FragS isa) (K : State �
     (∀ s c, Rd l b n s c → inv1 l b n s c []) ∧
     ∀ s c fs, inv1 l b n s c fs → pcOf s ≠ clonePcH L
 
+variable (lbs) in
 /-- **`h2` as hello's instance proves it**: for every rodata label `l` and
 every box label `l'` fresh at `X64ConsumerA.upd L0 l b` the arena places at `b'` with
 `n'` words, the segment after the box with no allocation, containing the
@@ -90,7 +93,7 @@ def H2StmtH (W2 : WeakMem.AllocLabel → Nat → Nat → WeakMem.AllocLabel → 
       (inv2 l b n l' b' n') ∧
     (∀ s c, Box l b n l' b' n' s c → inv2 l b n l' b' n' s c []) ∧
     ∀ s c fs, inv2 l b n l' b' n' s c fs → pcOf s = clonePcH L →
-      CloneInvH L endPc (X64ConsumerA.upd (X64ConsumerA.upd L0 l b) l' b') s c fs
+      CloneInvH lbs L endPc (X64ConsumerA.upd (X64ConsumerA.upd L0 l b) l' b') s c fs
 
 section Stmt
 
@@ -108,10 +111,10 @@ variable {W0 : FragS isa} {K : State → State → Prop} {L0 : Lbl} {ls0 : Lsize
 the clone is in `CloneInvH` at its placement (`h0`'s and `h1`'s never there,
 `h2`'s in it). -/
 theorem i3_cloneInvH (h0 : H0StmtH W0 K L0 ms0 L Start inv0) (h1 : H1StmtH W1 K ar L0 ms1 L Rd inv1)
-    (h2 : H2StmtH W2 K ar L0 ms2 L endPc Box inv2)
+    (h2 : H2StmtH lbs W2 K ar L0 ms2 L endPc Box inv2)
     {lbl : Lbl} {lsize : Lsize} {s : State} {c : Ctl} {fs : List TermRun.Frame}
     (hI : I3 ar L0 ls0 inv0 inv1 inv2 lbl lsize s c fs) (hpc : pcOf s = clonePcH L) :
-    CloneInvH L endPc lbl s c fs := by
+    CloneInvH lbs L endPc lbl s c fs := by
   rcases hI with ⟨-, -, hi⟩ | ⟨l, b, n, hl, hb, -, -, hi⟩ | ⟨l, b, n, l', b', n', hl, hb, hl', hb', rfl, -, hi⟩
   · exact absurd hpc (h0.2.2 s c fs hi)
   · exact absurd hpc ((h1 l b n hl hb).2.2 s c fs hi)
@@ -159,29 +162,31 @@ inside the `h1` segment. -/
 
 section Example
 
-/-- **main's box label**: thread 0's allocation `2` in stripe `2`. -/
-private def boxH : WeakMem.AllocLabel := TermRun.freshLabel 0 2 0 2
+/-- **main's box label**: thread 0's allocation `2` at label base `lbs`. -/
+private def boxH (lbs : Nat) : WeakMem.AllocLabel := TermRun.freshLabel lbs 1 0 2
 
 /-- An arena of 100 cells at `0` (any arena holding both objects). -/
 private def arX : Arena := ⟨0, 100, 4096, fun _ _ => 0, fun _ _ => 0, False, False⟩
 
+variable (lbs) in
 /-- The start's placement: main's `ThreadId` label at `tcb`. -/
-private def L0X (tcb : Nat) : Lbl := X64ConsumerA.upd (fun _ => none) (Spike.Lib.X64WakeSrcDefs.mainTidLbl 2) tcb
+private def L0X (tcb : Nat) : Lbl := X64ConsumerA.upd (fun _ => none) (Spike.Lib.X64WakeSrcDefs.mainTidLbl lbs) tcb
 
 /-- Both labels are fresh in turn at the start's placement. -/
-private theorem fresh2 (tcb : Nat) : L0X tcb Spike.Lib.X64HelloOkW.lBH = none ∧
-    X64ConsumerA.upd (L0X tcb) Spike.Lib.X64HelloOkW.lBH 8 boxH = none := by
-  simp [L0X, X64ConsumerA.upd, Spike.Lib.X64HelloOkW.lBH, boxH, Spike.Lib.X64WakeSrcDefs.mainTidLbl, TermRun.freshLabel]
+private theorem fresh2 (tcb : Nat) : L0X lbs tcb (Spike.Lib.X64HelloOkW.lBH lbs) = none ∧
+    X64ConsumerA.upd (L0X lbs tcb) (Spike.Lib.X64HelloOkW.lBH lbs) 8 (boxH lbs) = none := by
+  simp [L0X, X64ConsumerA.upd, Spike.Lib.X64HelloOkW.lBH, boxH, Spike.Lib.X64WakeSrcDefs.mainTidLbl,
+    FreshLabelFacts.freshLabel_eq_iff_k]
 
 /-- **The box's landing is in `I3`'s third level** at hello's labels, and
 is an allocation landing of `h1`'s memory side at rodata's level. -/
 example (tcb : Nat) {Λ : Scc.Sem.Layout} {μ : Scc.Sem.Marks} {rd : TermRun.Word → Prop} {G : Loc → Val → Prop}
     {own : Spike.Lib.X64ConsumerS.OwnS} (ls0 : Lsize) (s : State) (c : Ctl) :
-    let I := I3 arX (L0X tcb) ls0 (fun _ _ _ => True) (fun _ _ _ _ _ _ => True) (fun _ _ _ _ _ _ _ _ _ => True)
-    I (X64ConsumerA.upd (X64ConsumerA.upd (L0X tcb) Spike.Lib.X64HelloOkW.lBH 8) boxH 48)
-        (X64ConsumerA.updN (X64ConsumerA.updN ls0 Spike.Lib.X64HelloOkW.lBH 2) boxH 1) s c [] ∧
-      (Spike.Lib.X64ConsumerA.msOfA Λ μ rd G own arX I (X64ConsumerA.upd (L0X tcb) Spike.Lib.X64HelloOkW.lBH 8)
-        (X64ConsumerA.updN ls0 Spike.Lib.X64HelloOkW.lBH 2) []).xa boxH 48 1 s c := by
+    let I := I3 arX (L0X lbs tcb) ls0 (fun _ _ _ => True) (fun _ _ _ _ _ _ => True) (fun _ _ _ _ _ _ _ _ _ => True)
+    I (X64ConsumerA.upd (X64ConsumerA.upd (L0X lbs tcb) (Spike.Lib.X64HelloOkW.lBH lbs) 8) (boxH lbs) 48)
+        (X64ConsumerA.updN (X64ConsumerA.updN ls0 (Spike.Lib.X64HelloOkW.lBH lbs) 2) (boxH lbs) 1) s c [] ∧
+      (Spike.Lib.X64ConsumerA.msOfA Λ μ rd G own arX I (X64ConsumerA.upd (L0X lbs tcb) (Spike.Lib.X64HelloOkW.lBH lbs) 8)
+        (X64ConsumerA.updN ls0 (Spike.Lib.X64HelloOkW.lBH lbs) 2) []).xa (boxH lbs) 48 1 s c := by
   intro I
   obtain ⟨hl, hl'⟩ := fresh2 tcb
   have hb : AllocLand arX.heap arX.cells 8 2 := by simp only [AllocLand, arX]; omega

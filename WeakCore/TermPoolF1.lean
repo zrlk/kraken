@@ -39,7 +39,8 @@ theorem crItem_post {c c' : Cfg} {E1 E2 : TEnv} {thj : TTh} {f : Ts → Res} {l 
     {x : TermPiece.CrIt}
     (hI : Incl E1 E2) (htid : E1.tid = E2.tid) (hsto : E2.sto l = E1.sto l)
     (hpre : ∀ t, t < c.mem.size → c'.mem[t]? = c.mem[t]?) (hP : ∀ t, t ∈ thj.promises → t < c.mem.size)
-    (h : TermPiece.CrItem E1 (stOf c.mem c.pairs thj) f l cl x) :
+    (h : TermPiece.CrItem E1 (stOf c.mem c.pairs thj) f l cl x)
+    (hdv : DevLe E1 E2 := by devOf_le) :
     TermPiece.CrItem E2 (stOf c'.mem c'.pairs thj) f l cl x := by
   obtain ⟨mh, usS, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13⟩ := h
   have hx : x.1 < c.mem.size := hP _ a3.1

@@ -10,7 +10,7 @@ is never read.  The remaining clauses come from
 * the parent's `MemInv` (memory side `MemOKP`, `Inh`, `PubCpl`): the parent has no promises, so its
   `MemOKP` covers every message at a shared label, foreign promises included;
 * the observer clauses `ObsAll` (`PubDefP`/`PubPair`/`PubLive` at the fresh index `n`);
-* the global `BoxTopG`, `SharedTyOK`, and an unborn-stripe hypothesis `hU` for the kid's fresh labels.
+* the global `BoxTopG`, `SharedTyOK`, and an unborn-stripe hypothesis `hU` for the kid's fresh labels. [`n` is the retired constant 1: no bound on threads or labels]
 
 `MemInv` never reads the cut's `fp`, so the lemma holds at any `fpOf` (`memInv_kidM`).
 -/
@@ -41,17 +41,17 @@ theorem memInv_kidM0 {g0 g : G} {c : Cfg} {th kid : TTh} {Eg : GEnv} {i : Nat} {
     (hU : ∀ q, Eg.sto (freshLabel g.lbase g.n g.i q) = none ∧ Eg.box (freshLabel g.lbase g.n g.i q) = none ∧
       Eg.ini (freshLabel g.lbase g.n g.i q) = 0 ∧ Eg.pfr (freshLabel g.lbase g.n g.i q) = none ∧
       ∀ (t : Nat) (m : Msg), c.mem[t]? = some m → m.loc.label ≠ freshLabel g.lbase g.n g.i q)
-    (hp2 : kid.promises = []) (hn2 : kid.nalloc = 0) :
+    (hp2 : kid.promises = []) (hn2 : kid.nalloc = 0) (hlb : g0.lbase ≤ g.lbase) :
     MemInv g (Cut Eg c.ths.size (fun _ => False)) (stOf c.mem c.pairs kid) := by
   have hs : stOf c.mem c.pairs kid = ⟨c.mem, c.pairs, kid.vs, [], 0, kid.undefs⟩ := by
     simp [stOf, hp2, hn2]
   rw [hs]
-  obtain ⟨h1M, -, -, -, -, -, -, -, ⟨-, hInh, hCpl, -⟩, ⟨-, -, hB3⟩, -⟩ := hM
+  obtain ⟨h1M, -, -, ⟨-, -, hRg⟩, -, -, -, -, ⟨-, hInh, hCpl, -⟩, ⟨-, hB2, hB3⟩, -⟩ := hM
   have hI := InclS_cut Eg i c.ths.size S0 (fun _ => False)
   have hP0 : (stOf c.mem c.pairs th).promises = [] := hnp
   obtain ⟨hD, hPP, hPL⟩ := hObs c.ths.size (Nat.le_refl _)
   refine ⟨⟨fun t m cl ht hm hc => ?_, fun t m0 m1 cl ht h0 h1' hc => ?_, h1M.2.2⟩, fun l cl hc ho => ?_,
-    fun t ht => ?_, ⟨fun k _ => ?_, fun t m _ _ hPU => ?_⟩, fun l hl => hl.elim, ⟨fun l cl hc ho => ?_, fun l cl hc ho => ?_⟩,
+    fun t ht => ?_, ⟨fun k _ => ?_, fun t m _ _ hPU => ?_, hRg.imp id (fun h => Nat.le_trans h hlb)⟩, fun l hl => hl.elim, ⟨fun l cl hc ho => ?_, fun l cl hc ho => ?_⟩,
     ?_, fun l cl f hc ho => ?_, ⟨fun l hl => hl.elim, fun l cl b S us hc hS hu hi => ?_, fun l cl f hc hf => ?_, hPP, hPL⟩,
     ⟨fun k _ => ?_, ?_, fun l B hB => ?_⟩, ⟨List.nodup_nil, fun t ht => ?_, fun t ht => ?_⟩⟩
   · obtain ⟨hs1, hsh1⟩ := cutSto_kid hOL hc
@@ -85,7 +85,17 @@ theorem memInv_kidM0 {g0 g : G} {c : Cfg} {th kid : TTh} {Eg : GEnv} {i : Nat} {
   · obtain ⟨hs1, hsh1⟩ := cutSto_kid hOL hc
     exact hCpl l cl f (cutSto_shared hs1 hsh1) hf
   · exact (hU k).2.1
-  · exact BoxTopP_of_G hbt (fun t ht => by cases ht)
+  · refine ⟨BoxTopP_of_G hbt (fun t ht => by cases ht), Nat.le_trans hB2.2.1 hlb, fun l hl => ?_⟩
+    obtain ⟨k1, k2, k3, k4⟩ := hB2.2.2 l hl
+    refine ⟨?_, k2, k3, k4⟩
+    show cutSto Eg c.ths.size l = none
+    cases e : cutSto Eg c.ths.size l with
+    | none => rfl
+    | some cl =>
+      obtain ⟨hs1, hsh1⟩ := cutSto_kid hOL e
+      have k1' : cutSto Eg i l = some cl := cutSto_shared hs1 hsh1
+      have k1'' : cutSto Eg i l = none := k1
+      rw [k1'] at k1''; cases k1''
   · refine ⟨?_, (hB3 l B hB).2.1, fun hl => hl.elim⟩
     show cutSto Eg c.ths.size l = none
     unfold cutSto; simp [GEnv.InCut, hbs l B hB]
@@ -133,9 +143,9 @@ theorem memInv_kidM {g0 g : G} {c : Cfg} {th kid : TTh} {Eg : GEnv} {i : Nat} {S
     (hU : ∀ q, Eg.sto (freshLabel g.lbase g.n g.i q) = none ∧ Eg.box (freshLabel g.lbase g.n g.i q) = none ∧
       Eg.ini (freshLabel g.lbase g.n g.i q) = 0 ∧ Eg.pfr (freshLabel g.lbase g.n g.i q) = none ∧
       ∀ (t : Nat) (m : Msg), c.mem[t]? = some m → m.loc.label ≠ freshLabel g.lbase g.n g.i q)
-    (hp2 : kid.promises = []) (hn2 : kid.nalloc = 0) :
+    (hp2 : kid.promises = []) (hn2 : kid.nalloc = 0) (hlb : g0.lbase ≤ g.lbase) :
     MemInv g (Cut { Eg with fpOf := F } c.ths.size (fun _ => False)) (stOf c.mem c.pairs kid) := by
-  have h := memInv_kidM0 (Eg := Eg) (g := g) (kid := kid) hM hnp hOL hsh hbs hbt hObs hrle hU hp2 hn2
+  have h := memInv_kidM0 (Eg := Eg) (g := g) (kid := kid) hM hnp hOL hsh hbs hbt hObs hrle hU hp2 hn2 hlb
   rw [cut_withFp]; exact memInv_withFp _ h
 
 /-- **`ObsAll` after the spawn**: memory is unchanged and the observer indices only shrink. -/

@@ -29,12 +29,33 @@ structure State where
 /-- The footprint of an access of `n` bytes at `addr`. -/
 def loc (addr : BitVec 64) (n : Nat) : Loc := { addr, bytes := n }
 
-/-- Is a pair access of two `w`-sized halves at `addr` one declared location, i.e.
+/-- Does the opt-in `Decls.pairUndeclOne` make a 16-byte pair access at `addr`
+one footprint `⟨addr, 16⟩`: the flag set, strict mode, `addr` 16-aligned, and
+no declaration touching `[addr, addr + 16)` (a sized one overlapping it, or an
+unsized one at an address inside it)? Then `Decls.resolve` gives that access
+its own footprint. With the flag off this is `false`. -/
+def pairUndeclOneAt (ds : Decls) (addr : BitVec 64) : Bool :=
+  ds.pairUndeclOne && !ds.unsizedDefault && addr % 16 == 0 &&
+    ds.locs.all fun l => !Decls.overlaps l.addr (max l.bytes 1) addr 16
+
+/-- Is a pair access of two `w`-sized halves at `addr` one location, i.e.
 is there a declaration at `addr` of `2 * w.bytes` bytes (`__int128` for an `X`
-pair, a 64-bit integer for a `W` pair)? Then `toEv` performs the pair as one
-access of that location, single-copy atomic (see `toEv`). -/
+pair, a 64-bit integer for a `W` pair), or is it an `X` pair that the opt-in
+`Decls.pairUndeclOne` makes one undeclared 16-byte footprint
+(`pairUndeclOneAt`)? Then `toEv` performs the pair as one access of that
+location, single-copy atomic (see `toEv`). -/
 def pairIsOneLoc (ds : Decls) (addr : BitVec 64) (w : MemWidth) : Bool :=
-  ds.locs.any fun l => l.addr == addr && l.bytes == 2 * w.bytes
+  (ds.locs.any fun l => l.addr == addr && l.bytes == 2 * w.bytes) ||
+    (pairUndeclOneAt ds addr && w.bytes == 8)
+
+theorem pairUndeclOneAt_of_flag_false {ds : Decls} (h : ds.pairUndeclOne = false) (addr : BitVec 64) :
+    pairUndeclOneAt ds addr = false := by
+  simp [pairUndeclOneAt, h]
+
+/-- With the flag off, `pairIsOneLoc` is a declaration at `addr` of the pair's width. -/
+theorem pairIsOneLoc_of_flag_false {ds : Decls} (h : ds.pairUndeclOne = false) (addr : BitVec 64)
+    (w : MemWidth) : pairIsOneLoc ds addr w = ds.locs.any fun l => l.addr == addr && l.bytes == 2 * w.bytes := by
+  simp [pairIsOneLoc, pairUndeclOneAt_of_flag_false h]
 
 /-- The `CASP` event tree: the two halves are two `rmw`s of kind `k`, one per
 half, each of which writes its new value iff its own half matches. herd
@@ -73,9 +94,11 @@ width.
 
 The pair effects (`LDXP`/`STXP`/`CASP`, both halves outside `dmem`): herd
 performs `LDXP`/`STXP` as two accesses that form one single-copy-atomic group
-(`>>||`, herd's `sca` classes). When the pair is one declared location
-(`pairIsOneLoc`: a 16-byte location for an `X` pair) this is exactly one access
-of that location, the value's low half being the first register's. Otherwise
+(`>>||`, herd's `sca` classes). When the pair is one location
+(`pairIsOneLoc`: for an `X` pair a declared 16-byte location, or (with
+`Decls.pairUndeclOne`) an undeclared 16-aligned granule no declaration
+touches) this is exactly one access of that location, the value's low half
+being the first register's. Otherwise
 (the halves are two locations, e.g. two elements of an array) the pair is two
 accesses, the first carrying the exclusive; this misses herd's
 single-copy atomicity of the two halves and the exclusivity of the second, so it
@@ -126,6 +149,133 @@ def toEv (ds : Decls) : Effects → EvTree MachineState
   | .require_read_access _ _ ok => toEv ds (ok ())
   | .require_write_access _ _ ok => toEv ds (ok ())
   | .require_exec_access _ ok => toEv ds (ok ())
+
+/-! ### Window-free trees have no device read -/
+
+theorem caspTree_noDev {σ : Type} (ds : Decls) (k : RmwKind) (addr : BitVec 64) {w : MemWidth}
+    (cmp1 cmp2 new1 new2 : w.type) {ret : w.type → w.type → EvTree σ} (h : ∀ a b, (ret a b).NoDev) :
+    (caspTree ds k addr cmp1 cmp2 new1 new2 ret).NoDev := by
+  unfold caspTree
+  simp only [EvTree.NoDev]
+  intro succ rev
+  split <;>
+    (repeat' (first | trivial | (simp only [EvTree.NoDev]) | (apply EvTree.NoDev.access) | (intro _) | (split) | (exact h _ _) | (exact fun i => i.elim0)))
+
+/-- `toEv` builds no device read. -/
+theorem toEv_noDev (ds : Decls) (e : Effects) : (toEv ds e).NoDev := by
+  induction e with
+  | undefined ret ih =>
+    rename_i inst; cases inst <;> simp only [toEv, EvTree.NoDev] <;> (try intro _) <;> (try exact ih _) <;> trivial
+  | _ =>
+   (try simp only [toEv]) <;>
+    (repeat' (first | trivial | (simp only [EvTree.NoDev]) | (apply EvTree.NoDev.access) | (apply caspTree_noDev) | (intro _) | (split) | (solve_by_elim)))
+
+/-! ### Device windows
+
+`toEvD dw` is `toEv` with the device windows `dw` (`DevWin`, `Basic.lean`).
+Outside every window an access is `toEv`'s. Inside a window of type
+Device-nGnRnE or Device-nGnRE (Arm ARM M.d B2.10.2), a single non-exclusive
+load or store of one register arrives at the peripheral: a load is a
+`devRead`, a store a `devWrite`, at the register's own location. Every other access
+to a window faults: exclusives, pairs, `CASP`, atomics, an access straddling a
+window boundary, an unaligned access (`addr` not a multiple of the access size),
+and a window of the x86 `uc` type (only single-copy-atomic single accesses are
+admitted, see B2.10.2.4, p. B2-328). For an unaligned access to Device memory the
+Arm ARM M.d (B2.8.2, p. B2-312) gives an Alignment fault, or, if the location
+supports unaligned accesses, an IMPLEMENTATION DEFINED choice of fault; Kraken
+takes the fault. `toEvD [] = toEv` (`toEvD_nil`). -/
+
+/-- A device load of `n` bytes at `addr` in window `w`. -/
+def devLoad {σ : Type} (w : DevWin) (k : LoadKind) (addr : BitVec 64) (n : Nat) (ret : Val → EvTree σ) :
+    EvTree σ :=
+  if w.attr == .uc then .fault "x86 UC device window on AArch64"
+  else if addr.toNat % n != 0 then .fault "unaligned access to a device window"
+  else .devRead k w.periph { addr, bytes := n } (w.vals.list n) ret
+
+/-- A device store of `v` (`n` bytes at `addr`) in window `w`. -/
+def devStore {σ : Type} (w : DevWin) (k : StoreKind) (addr : BitVec 64) (n : Nat) (v : Val) (ret : EvTree σ) :
+    EvTree σ :=
+  if w.attr == .uc then .fault "x86 UC device window on AArch64"
+  else if addr.toNat % n != 0 then .fault "unaligned access to a device window"
+  else .devWrite k w.periph { addr, bytes := n } v fun _ => ret
+
+/-- An access the device windows refuse. -/
+def devRefuse {σ : Type} (what : String) (_ : DevWin) : EvTree σ :=
+  .fault s!"{what} to a device window"
+
+def toEvD (dw : List DevWin) (ds : Decls) : Effects → EvTree MachineState
+  | .done a => .done a
+  | .unimplemented msg => .fault msg
+  | .syscall info _ => .fault (pendingSyscallMsg info.imm)
+  | .unaligned_sp _ => .fault "unaligned sp"
+  | .nonmem_load dmem addr w ret =>
+    .devAccess dw addr w.bytes
+      (.access ds addr w.bytes fun l => .load .plain false l fun v => toEvD dw ds (ret (v.setWidth w.bits) dmem))
+      fun dv => devLoad dv .plain addr w.bytes fun v => toEvD dw ds (ret (v.setWidth w.bits) dmem)
+  | @Effects.nonmem_store dmem addr w v ret =>
+    .devAccess dw addr w.bytes
+      (.access ds addr w.bytes fun l => .store .plain false l (v.setWidth 128) fun _ => toEvD dw ds (ret dmem))
+      fun dv => devStore dv .plain addr w.bytes (v.setWidth 128) (toEvD dw ds (ret dmem))
+  | .sync_load k xcl dmem addr w ret =>
+    .devAccess dw addr w.bytes
+      (.access ds addr w.bytes fun l => .load k xcl l fun v => toEvD dw ds (ret (v.setWidth w.bits) dmem))
+      fun dv => if xcl then devRefuse "a load exclusive" dv
+        else devLoad dv k addr w.bytes fun v => toEvD dw ds (ret (v.setWidth w.bits) dmem)
+  | @Effects.sync_store k xcl dmem addr w v ret =>
+    .devAccess dw addr w.bytes
+      (.access ds addr w.bytes fun l => .store k xcl l (v.setWidth 128) fun ok => toEvD dw ds (ret ok dmem))
+      fun dv => if xcl then devRefuse "a store exclusive" dv
+        else devStore dv k addr w.bytes (v.setWidth 128) (toEvD dw ds (ret true dmem))
+  | .rmw k noRet dmem addr w op ret =>
+    .devAccess dw addr w.bytes
+      (.access ds addr w.bytes fun l =>
+        .rmw k noRet l (fun old => (op (old.setWidth w.bits)).map (·.setWidth 128))
+          fun old => toEvD dw ds (ret (old.setWidth w.bits) dmem))
+      (devRefuse "an atomic access")
+  | .sync_load_pair k xcl dmem addr w ret =>
+    .devAccess dw addr (2 * w.bytes)
+      (if pairIsOneLoc ds addr w then
+        .access ds addr (2 * w.bytes) fun l => .load k xcl l fun v =>
+          toEvD dw ds (ret (v.setWidth w.bits) ((v >>> w.bits).setWidth w.bits) dmem)
+      else
+        .access ds addr w.bytes fun l1 => .load k xcl l1 fun v1 =>
+          .access ds (addr + w.bytesv) w.bytes fun l2 => .load k false l2 fun v2 =>
+            toEvD dw ds (ret (v1.setWidth w.bits) (v2.setWidth w.bits) dmem))
+      (devRefuse "a pair access")
+  | @Effects.sync_store_pair k xcl dmem addr w v1 v2 ret =>
+    .devAccess dw addr (2 * w.bytes)
+      (if pairIsOneLoc ds addr w then
+        .access ds addr (2 * w.bytes) fun l =>
+          .store k xcl l ((v2.setWidth 128 <<< w.bits) ||| v1.setWidth 128) fun ok => toEvD dw ds (ret ok dmem)
+      else
+        .access ds addr w.bytes fun l1 => .store k xcl l1 (v1.setWidth 128) fun ok =>
+          if ok then
+            .access ds (addr + w.bytesv) w.bytes fun l2 => .store k false l2 (v2.setWidth 128) fun _ =>
+              toEvD dw ds (ret true dmem)
+          else toEvD dw ds (ret false dmem))
+      (devRefuse "a pair access")
+  | @Effects.rmw_pair k dmem addr w cmp1 cmp2 new1 new2 ret =>
+    .devAccess dw addr (2 * w.bytes)
+      (caspTree ds k addr cmp1 cmp2 new1 new2 fun o1 o2 => toEvD dw ds (ret o1 o2 dmem))
+      (devRefuse "a pair access")
+  | .fence k ok => .fence k fun _ => toEvD dw ds (ok ())
+  | @Effects.undefined _ inst ret =>
+    match inst with
+    | .bool => .choose 2 fun i => toEvD dw ds (ret (i.val == 1))
+    | .bitvec _ => .fault "undefined register value"
+    | .statusFlags => .fault "undefined flags"
+  | .require_read_access _ _ ok => toEvD dw ds (ok ())
+  | .require_write_access _ _ ok => toEvD dw ds (ok ())
+  | .require_exec_access _ ok => toEvD dw ds (ok ())
+
+/-- With no windows, `toEvD` is `toEv`. -/
+theorem toEvD_nil (ds : Decls) : toEvD [] ds = toEv ds := by
+  funext e
+  induction e with
+  | undefined ret ih =>
+    rename_i inst
+    cases inst <;> simp only [toEvD, toEv, ih]
+  | _ => simp only [toEvD, toEv, EvTree.devAccess_nil, *]
 
 /-- The directive at the pc, past any labels there. -/
 def State.directive (s : State) : Option Directive :=
@@ -189,6 +339,15 @@ def toEvCert (results : SyscallInfo → List (BitVec 64)) (ds : Decls) : Effects
   | .require_read_access _ _ ok => toEvCert results ds (ok ())
   | .require_write_access _ _ ok => toEvCert results ds (ok ())
   | .require_exec_access _ ok => toEvCert results ds (ok ())
+
+theorem toEvCert_noDev (results : SyscallInfo → List (BitVec 64)) (ds : Decls) (e : Effects) :
+    (toEvCert results ds e).NoDev := by
+  induction e with
+  | undefined ret ih =>
+    rename_i inst; cases inst <;> simp only [toEvCert, EvTree.NoDev] <;> (try intro _) <;> (try exact ih _) <;> trivial
+  | _ =>
+   (try simp only [toEvCert]) <;>
+    (repeat' (first | trivial | (simp only [EvTree.NoDev]) | (apply EvTree.NoDev.access) | (apply caspTree_noDev) | (intro _) | (split) | (solve_by_elim)))
 
 /-- `exec` for certification only, with `toEvCert results`: same halting, and
 the same tree on every instruction other than a system call. -/
@@ -257,6 +416,25 @@ def isa : ISA where
   hashState s := mixHash (hash s.st.1.regs) (mixHash (hash s.st.1.status) (hash s.st.2))
   showInstr s := s.showPc s.st.2
 
+/-- `exec` with device windows `dw` (`toEvD`). -/
+def execD (dw : List DevWin) (s : State) : Option (EvTree State) :=
+  if s.st.2 == s.endPc || s.directive.isNone then none
+  else some <| (toEvD dw s.decls (_root_.Executable.step s.exe s.st fun s' => .done s')).map fun st => { s with st }
+
+/-- The ISA with device windows `dw`. -/
+def isaD (dw : List DevWin) : ISA := { isa with exec := execD dw }
+
+theorem isaD_nil : isaD [] = isa := by
+  have : execD [] = exec := by funext s; simp only [execD, exec, toEvD_nil]
+  simp only [isaD, this]; rfl
+
+/-- `explore` under device windows `dw`: refused unless every window has a
+finite read oracle (`DevWin.Exec`), so that `DevVals.any` is never enumerated. -/
+def exploreD {α : Type} [BEq α] [Hashable α] (A : Arch) (dw : List DevWin) (c0 : Config (isaD dw))
+    (proj : Config (isaD dw) → α) (o : ExploreOpts := {}) : Except String (ExploreResult α) :=
+  if DevWin.Exec dw then .ok (explore A c0 proj o)
+  else .error "device window with `DevVals.any`: give a finite read oracle (`DevVals.some`) to explore"
+
 /-! ### Tests of the pair translation -/
 
 /-- Every run of an event tree, as text, one line per event: loads and RMWs
@@ -279,6 +457,11 @@ partial def showRuns {σ : Type} (vals : List Val) : EvTree σ → List String
     s!"rmw 0x{l.addr.toHex}/{l.bytes} old 0x{(vals.headD 0).toHex} → {new}" ::
       showRuns vals.tail (ret (vals.headD 0))
   | .fence _ ret => "fence" :: showRuns vals (ret ())
+  | .devRead _ pr l _ ret =>
+    s!"devRead 0x{pr.toHex} 0x{l.addr.toHex}/{l.bytes} = 0x{(vals.headD 0).toHex}" ::
+      showRuns vals.tail (ret (vals.headD 0))
+  | .devWrite _ pr l v ret =>
+    s!"devWrite 0x{pr.toHex} 0x{l.addr.toHex}/{l.bytes} := 0x{v.toHex}" :: showRuns vals (ret ())
 
 /-- `showRuns`, one line each. -/
 def printRuns {σ : Type} (vals : List Val) (t : EvTree σ) : IO Unit :=
@@ -364,9 +547,11 @@ default (`isa` is the default ISA everywhere, and no regression corpus uses
 it) and selected by `krakenlitmus_aarch64 -lse2`. `isaLSE2` performs such an
 `LDP`/`STP` as `MachineData.loadPairK`/`storePairK` (`.plain`, not exclusive),
 which `toEv` makes one 16-byte access exactly when the address is a declared
-16-byte location (`pairIsOneLoc`) and the two plain accesses of `LDP`/`STP`
-otherwise. A `CASP` of `X` registers is translated by `toEvCASP`: one 16-byte
-`rmw` on a 16-aligned declared 16-byte location (Arm ARM B2.2.1 makes `CASP`
+16-byte location, or (with `Decls.pairUndeclOne`) an undeclared 16-aligned
+granule no declaration touches (`pairIsOneLoc`), and the two plain accesses of
+`LDP`/`STP` otherwise. A `CASP` of `X` registers is translated by `toEvCASP`:
+one 16-byte `rmw` on a 16-aligned declared 16-byte location or such a granule
+(`caspIsOneLoc`; Arm ARM B2.2.1 makes `CASP`
 single-copy atomic at the size of the pair; gating it on `isaLSE2` is a
 modelling choice that keeps `isa` herd-faithful), `caspTree` otherwise.
 Every other instruction, and an unaligned `LDP`/`STP`, is `exec`.
@@ -393,15 +578,22 @@ def lse2Effects (s : State) : Option Effects :=
   | some (d, z) => d.interpLSE2? st (.mk pc (pc + .ofNat z)) fun s' => .done (s', pc + .ofNat z)
   | none => none
 
-/-- Is the declaration that `Decls.resolve` finds at `addr` a 16-byte location?
-For declarations with one location per address this is
-`pairIsOneLoc ds addr .W64`. -/
+/-- Is the declaration that `Decls.resolve` finds at `addr` a 16-byte location,
+or does the opt-in `Decls.pairUndeclOne` make `addr` one undeclared 16-byte
+footprint (`pairUndeclOneAt`)? For declarations with one location per address
+this is `pairIsOneLoc ds addr .W64`. -/
 def caspIsOneLoc (ds : Decls) (addr : BitVec 64) : Bool :=
-  (ds.locs.find? (·.addr == addr)).any (·.bytes == 16)
+  (ds.locs.find? (·.addr == addr)).any (·.bytes == 16) || pairUndeclOneAt ds addr
+
+/-- With the flag off, `caspIsOneLoc` is a 16-byte declaration found at `addr`. -/
+theorem caspIsOneLoc_of_flag_false {ds : Decls} (h : ds.pairUndeclOne = false) (addr : BitVec 64) :
+    caspIsOneLoc ds addr = (ds.locs.find? (·.addr == addr)).any (·.bytes == 16) := by
+  simp [caspIsOneLoc, pairUndeclOneAt_of_flag_false h]
 
 /-- `toEv` under FEAT_LSE2 for the effects of a `CASP` of two `X` registers:
 an `X` pair `rmw_pair` (after the fetch and access checks) whose address is 16-aligned
-and a declared 16-byte location (`caspIsOneLoc`) is **one** 16-byte `rmw` of
+and a declared 16-byte location, or (with `Decls.pairUndeclOne`) an undeclared
+16-aligned granule no declaration touches (`caspIsOneLoc`), is **one** 16-byte `rmw` of
 kind `k`, single-copy atomic (Arm ARM B2.2.1): it reads 128 bits, the low half
 being the first register's, and on a match of both halves writes `new2 : new1`;
 on a mismatch it writes nothing (as a failed `CAS`). Everything else is
@@ -462,6 +654,34 @@ def depsLSE2 (s : State) : InstrDeps RegId :=
 
 /-- The AArch64 ISA with FEAT_LSE2's single-copy-atomic 16-byte `LDP`/`STP`. -/
 def isaLSE2 : ISA := { isa with exec := execLSE2, deps := depsLSE2 }
+
+theorem toEvCASP_noDev (ds : Decls) (e : Effects) : (toEvCASP ds e).NoDev := by
+  induction e with
+  | rmw_pair k dmem addr cmp1 cmp2 new1 new2 ret ih =>
+    rename_i w
+    cases w <;> simp only [toEvCASP] <;> (try exact toEv_noDev ds _)
+    split
+    · exact EvTree.NoDev.access fun _ _ => toEv_noDev ds _
+    · exact toEv_noDev ds _
+  | _ => (try simp only [toEvCASP]) <;> first | exact toEv_noDev ds _ | solve_by_elim
+
+instance isa_noDev : ISA.NoDev isa where
+  noDev s t h := by
+    simp only [isa, exec] at h
+    split at h
+    · cases h
+    · cases h; exact EvTree.NoDev.map _ (toEv_noDev _ _)
+
+instance isaLSE2_noDev : ISA.NoDev isaLSE2 where
+  noDev s t h := by
+    simp only [isaLSE2, execLSE2] at h
+    split at h
+    · cases h
+    · split at h
+      · cases h; exact EvTree.NoDev.map _ (toEv_noDev _ _)
+      · split at h
+        · cases h; exact EvTree.NoDev.map _ (toEvCASP_noDev _ _)
+        · exact isa_noDev.noDev s t h
 
 /-- `execLSE2` for certification only: `execCert results` on every instruction
 `isaLSE2` does not perform itself (a system call among them). -/

@@ -155,8 +155,10 @@ theorem InvG.prepayHyb (H : LinkHyps A tid pl Q) {rel : Loc → Pred} (hrel : �
       (∀ b, b ≤ c.mem.last → ∀ ρ x, reachB ρ g' x b → reachB ρ g x b) ∧
       (∀ b, b ≤ c.mem.last → (∀ t, c.threads[tid]? = some t → max t.views.vwNew t.views.vCAP ≤ b) →
         ∀ x, reachB r' g' x b → reachB r g x b) := by
-  rcases hG with h0 | ⟨⟨tree, hex, hrfl⟩, w', hw', himp⟩
+  rcases hG with h0 | ⟨hrF, w', hw', himp⟩
   · exact InvG.prepay H rF t₁ w h he hg ht E hm hnp h0
+  have hwd : w.dev = none := Thread.RelFulfilsLiveF.dev_none (m := { w with tid }) hrF (Memory.get?_append_last _ _)
+  obtain ⟨tree, hex, hrfl⟩ := hrF
   have hget : (c.mem.append { w with tid }).1.get? (c.mem.append { w with tid }).2 = some { w with tid } :=
     Memory.get?_append_last _ _
   obtain rfl : w' = { w with tid } := Option.some.inj (hw'.symm.trans hget)
@@ -197,7 +199,7 @@ theorem InvG.prepayHyb (H : LinkHyps A tid pl Q) {rel : Loc → Pred} (hrel : �
       rw [e] at hp'
       exact himp hp'
   obtain ⟨hFS, -⟩ := FirstAccess.storeOk_of_noRmw hΦ hR tree σ _ hFA hJs hJr ⟨_, hN0, rfl, rfl, rfl⟩
-  exact InvG.prepay_of_firstStore H rF t₁ w hinv he hg ht E hm hnp tree hex hFS
+  exact InvG.prepay_of_firstStore H rF t₁ w hwd hinv he hg ht E hm hnp tree hex hFS
 
 end Rule
 

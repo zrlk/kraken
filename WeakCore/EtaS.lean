@@ -35,12 +35,11 @@ theorem le_supBB {E : TEnv} {B : Box} {l : Nat} (hb : E.box l = some B) : ∀ {L
     · simp only [supBB, hb]; omega
 
 /-- A strict bound on the fresh labels of a step ending at `n'` allocations. -/
-def supFB (g : G) (n' : Nat) : Nat := g.lbase + g.i + g.n * n' + 1
+def supFB (g : G) (n' : Nat) : Nat := freshLabel g.lbase g.n g.i n'
 
 theorem freshIn_lt_supFB {g : G} {n n' : Nat} {l : AllocLabel} (h : FreshIn g n n' l) : @LT.lt Nat instLTNat l (supFB g n') := by
   obtain ⟨j, -, hj, rfl⟩ := h
-  have := Nat.mul_le_mul_left g.n (Nat.le_of_lt hj)
-  unfold freshLabel supFB; show @LT.lt Nat instLTNat _ _; omega
+  exact freshLabel_lt hj
 
 theorem tail_ge {P : Plan} {b : Nat} {l : AllocLabel} (h : P.Tail b l) : @LE.le Nat instLENat b l := by
   obtain ⟨k, hk, rfl⟩ := h; exact Nat.le_trans hk (Plan.fl_ge k)
@@ -75,9 +74,10 @@ theorem freshSup_foot {P : Plan} {b : Nat} {g : G} {E E' : TEnv} {s s' : St} (hs
     · rw [h]; exact hs.rini l (tl l ht)
     · exact absurd h (nF l ht)
     · exact absurd h (nO l ht)
-  · rcases hpfr l with h | ⟨-, F, -, -, -, h, -⟩ | ⟨h, -⟩
+  · rcases hpfr l with h | ⟨-, F, -, -, -, h, -⟩ | ⟨h, -⟩ | ⟨h, -⟩
     · rw [h]; exact hs.pfr l (tl l ht)
     · exact absurd h (nO l ht)
+    · exact absurd h (nF l ht)
     · exact absurd h (nF l ht)
   · intro hsn
     rcases hseen l hsn with h | h | h

@@ -7,7 +7,7 @@ accesses hit the private memory; `print` loads nothing from the shared buffer), 
 - `print_relH`: at a node with `Print.N`'s pc and offsets and any invariant `J` (so at `Print.N`, `PrintA.N`, the
   call-pinned `PrintCall.pN` and their thread-pointer variants alike), in a region covering `print`'s frame.
 
-Unlike AArch64 (one module, `print`'s nodes `PrintF.cN` at the call state, a `dmb ish` fence node), `print`'s nodes
+Unlike AArch64 (one module, `print`'s nodes `PrintF.cN` at the call state, a `dmb sy` fence node), `print`'s nodes
 are stated by their pc and offsets with the invariant left free, `print` has no fence (15 nodes, the system call
 `.sys` a single cell), and the fact is `RelWS` under `Arch.tso`.
 -/

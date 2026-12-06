@@ -1,0 +1,5 @@
+CoreLang.Wd : Type
+  | CoreLang.Wd.w8 : CoreLang.Wd
+  | CoreLang.Wd.w16 : CoreLang.Wd
+  | CoreLang.Wd.w32 : CoreLang.Wd
+  | CoreLang.Wd.w64 : CoreLang.Wd

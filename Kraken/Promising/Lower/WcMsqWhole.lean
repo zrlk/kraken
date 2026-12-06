@@ -62,7 +62,7 @@ include E hW hL hi htot hno
 
 /-- **One dequeue's value** is `1` or `2` (`deq_data`, `head_msg`). -/
 theorem deq_val {V : Time} {x : BitVec 64} (hd : Deq c.mem P V x) : x = 1 ∨ x = 2 := by
-  obtain ⟨yh, w, hg, h1, h2⟩ := deq_data E hW hL hi htot hno hd
+  obtain ⟨yh, w, d, hg, h1, h2⟩ := deq_data E hW hL hi htot hno hd
   obtain ⟨_, _, _, _, _, hy⟩ := head_msg E hW hL hi htot hg
   rcases hy with ⟨hy, -⟩ | ⟨hy, -⟩
   · exact .inl (h1 hy)

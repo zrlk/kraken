@@ -28,6 +28,8 @@ import Spike.Lib.HelloWorkerSideX
 import Spike.Lib.HelloWorkerFields
 import Spike.Lib.WakeKRP
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloWorkerRR
 
 open CoreLang CoreTerm
@@ -94,12 +96,13 @@ theorem helloDR_X : ∀ w s c fs, (helloDR exe endPc SR lbl ms P Z X hK hseg cw 
   ((Classical.choose_spec (HelloWorkerSideX.wi_existsHX (exe := exe) (endPc := endPc) (hK w)
     (hseg w))).2.1 s c fs h).2.2.2
 
+variable (lbs) in
 /-- **The instance's relation at `helloDR`** (`helloQ`'s data, main side
 `M`, the target store point `passT`). -/
 noncomputable abbrev QIR (arch : WeakMem.Arch) (R1 : Cfg → TermRun.Cfg → Prop) (cT : ι → Loc)
     (cS : ι → WeakMem.Address) (pT : ι → Loc) (Pa : ι → Inv2Params isaLSE2) (G : ι → Loc → Val → Prop)
     (passT : State → Prop) (M : WakeM0.MSide ι) (r0 r1 : ι → Range) : WakeRel :=
-  helloQ arch R1 ι SR cT cS pT Pa G passT M (helloDR exe endPc SR lbl ms P Z X hK hseg cw bufL nB mB) r0 r1
+  helloQ lbs arch R1 ι SR cT cS pT Pa G passT M (helloDR exe endPc SR lbl ms P Z X hK hseg cw bufL nB mB) r0 r1
 
 end Side
 
@@ -147,7 +150,7 @@ variable {ι : Type} {arch : WeakMem.Arch} {R1 : Cfg → TermRun.Cfg → Prop} {
 
 /-- **`WCompatXH`** at `helloQ` (any worker side); open: `Gc`. -/
 theorem hx_IR (Gc : ∀ w, G w (cT w) 1) :
-    WCompatXH (helloQ arch R1 ι SR cT cS pT Pa G passT M D r0 r1) D where
+    WCompatXH (helloQ lbs arch R1 ι SR cT cS pT Pa G passT M D r0 r1) D where
   Gc := Gc
   own1 _ _ := rfl
   sp0 _ tm sm _ _ h := WakeM0.PT0.promises_nil (tm := tm) (sm := sm) h
@@ -177,8 +180,8 @@ theorem hC_IR [Kraken.Executable.ValidLayout exe] {kp : Nat} {μ : Marks} {Λ : 
       μ.site .release = some ((_root_.Executable.labels exe).label Scc.Lower.Names.releaseSite).toBitVec.toNat)
     /- (the spawn rows) OPEN -/ (cwv : ∀ w, (cw w).val = .loc (cS w) 0)
     /- OPEN -/
-    (pass : HelloW1.PassH (helloDR exe endPc SR lbl ms P Z X hK hseg cw bufL nB mB) passT) :
-    WCompatH (QIR exe endPc SR lbl ms P Z X hK hseg cw bufL nB mB arch R1 cT cS pT Pa G passT M r0 r1)
+    (pass : HelloW1.PassH lbs (helloDR exe endPc SR lbl ms P Z X hK hseg cw bufL nB mB) passT) :
+    WCompatH lbs (QIR lbs exe endPc SR lbl ms P Z X hK hseg cw bufL nB mB arch R1 cT cS pT Pa G passT M r0 r1)
       (helloDR exe endPc SR lbl ms P Z X hK hseg cw bufL nB mB) μ Λ arch (AbW exe) where
   pt1 := rfl
   C _ := rfl

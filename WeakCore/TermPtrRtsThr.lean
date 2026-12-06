@@ -27,7 +27,14 @@ theorem noFulA_eq {s s' : St} (h : s'.nalloc = s.nalloc) : NoFulA s s' := fun hl
 
 theorem evalOp_noFulA {g : G} {env : Env} {σs : List Ty} {s : St} {op : Op}
     {r : St × Ty × List Word} (h : r ∈ evalOp g env σs s op) : NoFulA s r.1 := by
-  cases op <;> simp only [evalOp] at h
+  cases op
+  case devNew =>
+    rcases evalOp_devNew h with rfl | ⟨_, _, _, _, -, -, -, hx, rfl⟩ | ⟨_, _, _, -, -, -, rfl | rfl⟩
+    · exact noFulA_eq rfl
+    · exact noFulA_keep (alloc_keep hx)
+    · exact noFulA_eq rfl
+    · exact noFulA_keep (KeepR.trans allocBuf_keep keepR_fence)
+  all_goals simp only [evalOp] at h
   all_goals (try simp only [ol, bind, Option.bind, pure, Option.map] at h)
   all_goals (repeat' (first | (split at h) | (dsimp only at h; split at h)))
   all_goals first

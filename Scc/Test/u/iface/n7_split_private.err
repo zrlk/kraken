@@ -1,0 +1,3 @@
+Scc/Test/u/iface/n7_split_private.u:6:3: in main: no code block spHidden
+6 |   tail spHidden(42)
+  |   ^~~~~~~~~~~~~~~~~

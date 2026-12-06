@@ -1,0 +1,2 @@
+CoreTerm.wordCellMsg : String
+  := "a plain store or exchange into a cell that may hold a protocol word (a type variable there needs kind noWord or copy)"

@@ -67,7 +67,7 @@ theorem erase_get (q : Nat) (c : Cfg) (j : Nat) : (erasePermits q c).ths[j]? = (
 theorem erase_size (q : Nat) (c : Cfg) : (erasePermits q c).ths.size = c.ths.size := by simp [erasePermits]
 
 theorem erase_n (q : Nat) (c : Cfg) : (erasePermits q c).n = c.n := by
-  unfold Cfg.n; rw [erase_size]; rfl
+  rfl
 
 theorem mapIdx_set (q i : Nat) (A : Array TTh) (t : TTh) :
     (A.set! i t).mapIdx (eraseTh q) = (A.mapIdx (eraseTh q)).set! i (eraseTh q i t) := by
@@ -187,6 +187,59 @@ theorem extSteps_erase (c : Cfg) (q : Nat) :
 /-- Two configurations that agree up to the permits a certificate of thread `q` does not read. -/
 def PermEq (q : Nat) (c d : Cfg) : Prop := erasePermits q c = erasePermits q d
 
+/-- (Dev) Thread `q`'s entry in a configuration that agrees with `c` up to the permits. -/
+theorem get_of_perm {q : Nat} {c d : Cfg} {th : TTh} (hd : PermEq q c d) (hth : c.ths[q]? = some th) :
+    ∃ pd, d.ths[q]? = some { th with permit := pd } ∧ th.permit.getD 0 = pd.getD 0 := by
+  have hd' : erasePermits q c = erasePermits q d := hd
+  have e := congrArg (fun x : Cfg => x.ths[q]?) hd'
+  simp only [erase_get, hth, Option.map_some, eraseTh_self] at e
+  cases hdq : d.ths[q]? with
+  | none => rw [hdq] at e; simp at e
+  | some thd =>
+    rw [hdq] at e
+    simp only [Option.map_some, eraseTh_self] at e
+    have e2 : normTh th = normTh thd := Option.some.inj e
+    refine ⟨thd.permit, ?_, ?_⟩
+    · have e3 := congrArg (fun t : TTh => { t with permit := thd.permit }) e2
+      simp only [normTh] at e3
+      rw [e3]
+    · have := congrArg TTh.permit e2; simp only [normTh] at this; exact Option.some.inj this
+
+/-- (Dev) Updating thread `q` (and memory) the same way, up to the permit, keeps two configurations `PermEq q`. -/
+theorem perm_upd {q : Nat} {c d : Cfg} (hd : PermEq q c d) {m1 m2 : Memory} (hm : m1 = m2) (T : TTh)
+    (pd : Option Ts) (hp : T.permit.getD 0 = pd.getD 0) :
+    PermEq q { c with mem := m1, ths := c.ths.set! q T } { d with mem := m2, ths := d.ths.set! q { T with permit := pd } } := by
+  subst hm
+  have hd' : erasePermits q c = erasePermits q d := hd
+  have h2 : c.ths.mapIdx (eraseTh q) = d.ths.mapIdx (eraseTh q) := by have h := congrArg Cfg.ths hd'; exact h
+  have hT : eraseTh q q T = eraseTh q q { T with permit := pd } := by
+    simp only [eraseTh_self, normTh, hp]
+  unfold PermEq
+  obtain ⟨⟩ := c; obtain ⟨⟩ := d
+  simp only [erasePermits, Cfg.mk.injEq, mapIdx_set] at hd' h2 ⊢
+  obtain ⟨-, h3, -, h4, h5, h6, h7, h8⟩ := hd'
+  refine ⟨?_, h3, ?_, h4, h5, h6, h7, h8⟩ <;> first | trivial | rw [h2, hT]
+
+/-- (Dev) A havoc move of thread `q` reads no permit. -/
+theorem havoc_perm {k : Promises.Knobs} {arch : Arch} {q : Nat} {c c' d : Cfg} (h : HavocStep k arch c q c')
+    (hd : PermEq q c d) : ∃ d', HavocStep k arch d q d' ∧ PermEq q c' d' := by
+  have hd' : erasePermits q c = erasePermits q d := hd
+  have hmem : c.mem = d.mem := by have h := congrArg Cfg.mem hd'; exact h
+  have hpr : c.pairs = d.pairs := by have h := congrArg Cfg.pairs hd'; exact h
+  cases h with
+  | load hth hterm hev ha hc hok hW =>
+    obtain ⟨pd, hthd, hp⟩ := get_of_perm hd hth
+    exact ⟨_, .load hthd hterm hev ha hc hok hW, perm_upd hd hmem _ pd hp⟩
+  | casEq hth hterm hw hea hv ha hc hwd hn hev hst =>
+    obtain ⟨pd, hthd, hp⟩ := get_of_perm hd hth
+    exact ⟨_, .casEq hthd hterm hw hea hv ha hc hwd hn hev (by rw [← hmem, ← hpr]; exact hst), perm_upd hd rfl _ pd hp⟩
+  | casNe hth hterm hw hea hv ha hc hwd hn hne =>
+    obtain ⟨pd, hthd, hp⟩ := get_of_perm hd hth
+    exact ⟨_, .casNe hthd hterm hw hea hv ha hc hwd hn hne, perm_upd hd hmem _ pd hp⟩
+  | fetch hth hterm ha hv hb hc hwd hn hst =>
+    obtain ⟨pd, hthd, hp⟩ := get_of_perm hd hth
+    exact ⟨_, .fetch hthd hterm ha hv hb hc hwd hn (by rw [← hmem, ← hpr]; exact hst), perm_upd hd rfl _ pd hp⟩
+
 theorem solo_perm {p : Prog} {k : Promises.Knobs} {arch : Arch} {q : Nat} {c c' : Cfg}
     (h : Solo p k arch q c c') : ∀ d, PermEq q c d → ∃ d', Solo p k arch q d d' ∧ PermEq q c' d' := by
   induction h with
@@ -212,6 +265,11 @@ theorem solo_perm {p : Prog} {k : Promises.Knobs} {arch : Arch} {q : Nat} {c c' 
     obtain ⟨d1, hd1, he⟩ := List.mem_map.1 h1
     obtain ⟨d2, hs, hp⟩ := ih d1 he.symm
     exact ⟨d2, .ext hd1 hs, hp⟩
+  | havoc hh _ ih =>
+    intro d hd
+    obtain ⟨d1, hd1, he⟩ := havoc_perm hh hd
+    obtain ⟨d2, hs, hp⟩ := ih d1 he
+    exact ⟨d2, .havoc hd1 hs, hp⟩
 
 /-- Certification of thread `q` agrees on configurations equal up to the permits it does not read. -/
 theorem certified_perm {p : Prog} {k : Promises.Knobs} {arch : Arch} {c d : Cfg} {q : Nat} (h : PermEq q c d)

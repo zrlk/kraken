@@ -1,0 +1,6 @@
+CoreLang.KEnv : Type
+CoreLang.Ty : Type
+CoreLang.Ty.noOwnIn : CoreLang.KEnv → CoreLang.Ty → Bool
+CoreLang.Ty.sharedOKIn : CoreLang.KEnv → CoreLang.Ty → Bool
+CoreTerm.rgnCellOK : CoreLang.KEnv → CoreLang.Ty → Bool
+  := fun ke u => CoreLang.Ty.noOwnIn ke u && CoreLang.Ty.sharedOKIn ke u

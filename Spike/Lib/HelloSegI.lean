@@ -13,6 +13,8 @@ record's placement and memory side), by `Hello.SegR.seg_childP`.
 import Spike.Lib.HelloAssemblyI
 import Spike.Lib.A64HelloWorkerSegP
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloAssemblyI
 
 open CoreLang CoreTerm
@@ -30,31 +32,34 @@ open SccCode (helloProg)
 section Inst
 
 variable {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.A64.Out} {Λ0 : Scc.Sem.Layout}
-  (hp : PlaceW pcfg Λ0 o) (i : CoreTerm.Expr → String → Nat → Option Nat) (G0 : ιH hp i → Loc → Val → Prop)
+  (hp : PlaceW pcfg Λ0 o) (i : CoreTerm.Expr → String → Nat → Option Nat) (G0 : ιH lbs hp i → Loc → Val → Prop)
 
+variable (lbs) in
 /-- **The root's `Z`**: `ZHR` at the placed executable. -/
-abbrev ZI : ιH hp i → FragS isaLSE2 := fun _ => ZHR (LH hp i).exe (LH hp i).pfx
+abbrev ZI : ιH lbs hp i → FragS isaLSE2 := fun _ => ZHR (LH hp i).exe (LH hp i).pfx
 
+variable (lbs) in
 /-- **The root's `P`**: `childP` at the record's placement and memory side. -/
-abbrev PI : ιH hp i → FragS isaLSE2 := fun w =>
-  childP (LH hp i).exe (endH hp i) (LH hp i).pfx (SRH hp i w).lbl (fun _ => Spike.Lib.HelloMsW.msWH (LH hp i) (GH hp i G0) (SRH hp i) w)
+abbrev PI : ιH lbs hp i → FragS isaLSE2 := fun w =>
+  childP (LH hp i).exe (endH hp i) (LH hp i).pfx (SRH lbs hp i w).lbl (fun _ => Spike.Lib.HelloMsW.msWH (LH hp i) (GH lbs hp i G0) (SRH lbs hp i) w)
 
 /-- **The root's `hseg`** at `ZI`, `PI`. -/
 theorem hsegI {asm : String} (hpa : textProgram asm = .ok o.prog) (hhp : textProgram asm = .ok helloProg) :
-    ∀ w, SegTCS (fun s c fs => NNH (LH hp i).exe (endH hp i) s ∧ ZI hp i w s c fs) helloSrc (SRH hp i w).lbl
-      (fun _ => Spike.Lib.HelloMsW.msWH (LH hp i) (GH hp i G0) (SRH hp i) w) (PI hp i G0 w) (fun _ _ _ => False) := by
+    ∀ w, SegTCS (fun s c fs => NNH (LH hp i).exe (endH hp i) s ∧ ZI lbs hp i w s c fs) helloSrc (SRH lbs hp i w).lbl
+      (fun _ => Spike.Lib.HelloMsW.msWH (LH hp i) (GH lbs hp i G0) (SRH lbs hp i) w) (PI lbs hp i G0 w) (fun _ _ _ => False) := by
   haveI := (LH hp i).valid
   have ho : o.prog = helloProg := Except.ok.inj (hpa.symm.trans hhp)
   have hl : Scc.Cert.Rt.A64.Lays (LH hp i).exe helloProg (LH hp i).pfx := by rw [← ho]; exact (LH hp i).lays
-  exact fun w => seg_childP hl rfl fun _ => HelloMs.K_H (LH hp i) (GH hp i G0) (SRH hp i) w
+  exact fun w => seg_childP hl rfl fun _ => HelloMs.K_H (LH hp i) (GH lbs hp i G0) (SRH lbs hp i) w
 
+variable (lbs) in
 /-- **The root's landing fragment `X`**: trivial (`hsegI` lands in no fact). -/
-abbrev XI : ιH hp i → FragS isaLSE2 := fun _ _ _ _ => True
+abbrev XI : ιH lbs hp i → FragS isaLSE2 := fun _ _ _ _ => True
 
 /-- **The root's `hseg` as a `SegTCSX` segment** landing in `XI` (`hsegI` through `SegTCSX.ofS`). -/
 theorem hsegXI {asm : String} (hpa : textProgram asm = .ok o.prog) (hhp : textProgram asm = .ok helloProg) :
-    ∀ w, SegTCSX (fun s c fs => NNH (LH hp i).exe (endH hp i) s ∧ ZI hp i w s c fs) (XI hp i w) helloSrc
-      (SRH hp i w).lbl (fun _ => Spike.Lib.HelloMsW.msWH (LH hp i) (GH hp i G0) (SRH hp i) w) (PI hp i G0 w)
+    ∀ w, SegTCSX (fun s c fs => NNH (LH hp i).exe (endH hp i) s ∧ ZI lbs hp i w s c fs) (XI lbs hp i w) helloSrc
+      (SRH lbs hp i w).lbl (fun _ => Spike.Lib.HelloMsW.msWH (LH hp i) (GH lbs hp i G0) (SRH lbs hp i) w) (PI lbs hp i G0 w)
       (fun _ _ _ => False) :=
   fun w => SegTCSX.ofS (hsegI hp i G0 hpa hhp w)
 

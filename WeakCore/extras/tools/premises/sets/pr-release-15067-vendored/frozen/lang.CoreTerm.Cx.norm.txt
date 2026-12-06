@@ -1,0 +1,7 @@
+CoreLang.Idx : Type
+CoreTerm.Cx : Type
+CoreTerm.Cx.facts : CoreTerm.Cx → CoreTerm.Facts
+CoreTerm.Cx.norm : CoreTerm.Cx → CoreLang.Idx → Option CoreTerm.Lin
+  := fun cx i => CoreTerm.norm cx.facts (List.length cx.facts + 1) i
+CoreTerm.Lin : Type
+CoreTerm.norm : CoreTerm.Facts → Nat → CoreLang.Idx → Option CoreTerm.Lin

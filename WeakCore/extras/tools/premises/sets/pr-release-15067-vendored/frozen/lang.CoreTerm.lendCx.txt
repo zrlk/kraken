@@ -1,0 +1,30 @@
+CoreLang.Idx : Type
+CoreLang.Ty : Type
+CoreLang.Ty.share : CoreLang.Idx → CoreLang.Ty
+CoreLang.Ty.unit : CoreLang.Ty
+CoreTerm.At.var : String → CoreTerm.At
+CoreTerm.Cx : Type
+CoreTerm.Cx.bind : CoreTerm.Cx → String → CoreLang.Ty → CoreTerm.M CoreTerm.Cx
+CoreTerm.Cx.shareOf : CoreTerm.Cx → CoreLang.Idx → Option String
+CoreTerm.Cx.use : CoreTerm.Cx → CoreTerm.At → CoreTerm.M (CoreLang.Ty × CoreTerm.Cx)
+CoreTerm.M : Type u_1 → Type u_1
+CoreTerm.lendCx : CoreTerm.Cx → Bool → Bool → CoreLang.Idx → Option Int → String → CoreTerm.M CoreTerm.Cx
+  := fun cx acq rel r mo t =>
+  match mo with
+  | none => throw "not a move of the lending protocol"
+  | some m =>
+    if (m == 0) = true then cx.bind t CoreLang.Ty.unit
+    else
+      if (m == 1) = true then
+        if (!acq) = true then throw "taking a read share needs acq" else cx.bind t (CoreLang.Ty.share r)
+      else
+        if (m == -1) = true then
+          if (!rel) = true then throw "giving a read share back needs rel"
+          else
+            match cx.shareOf r with
+            | none => throw "giving a read share back needs one"
+            | some y => do
+              let __x ← cx.use (CoreTerm.At.var y)
+              match __x with
+                | (fst, c₁) => c₁.bind t CoreLang.Ty.unit
+        else throw "not a move of the lending protocol"

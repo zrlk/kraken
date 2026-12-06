@@ -130,7 +130,7 @@ theorem InvGR.prepay_of_okAtC (hvalid : pl.Valid)
     (hshape : ∀ st σ, Q st σ → ∀ tree, I.exec st = some tree → Phase1ShapeR A tree)
     (hok : ∀ st σ tree, Q st σ → I.exec st = some tree → StoreOkAt A tid pl tree σ ∧ RmwOkAtC A tid pl tree σ)
     {cl : Prop} {c₀ c : Config I} {r : Res} {g₀ g : Ghost}
-    (rF : Nat → Res) (t₁ : Thread I) (w : Msg) (h : InvGR tid pl Q cl c₀ r g₀) (he : EnvExt tid c₀ c)
+    (rF : Nat → Res) (t₁ : Thread I) (w : Msg) (hwd : w.dev = none) (h : InvGR tid pl Q cl c₀ r g₀) (he : EnvExt tid c₀ c)
     (hg : g₀.Le g) (ht : c.threads[tid]? = some t₁) (E : Erase (setRes rF tid r) g (fun _ => True) c)
     (hm : c.MachInv) (hnp : ∀ ts ∈ t₁.prom, ts ∈ g.pend → ts ∈ g₀.pend)
     (hrel : { t₁ with prom := t₁.prom ++ [(c.mem.append { w with tid }).2] }.RelFulfilsLive A tid
@@ -143,6 +143,10 @@ theorem InvGR.prepay_of_okAtC (hvalid : pl.Valid)
       (∀ b, b ≤ c.mem.last → ∀ ρ x, reachB ρ g' x b → reachB ρ g x b) ∧
       (∀ b, b ≤ c.mem.last → (∀ t, c.threads[tid]? = some t → max t.views.vwNew t.views.vCAP ≤ b) →
         ∀ x, reachB r' g' x b → reachB r g x b) := by
+  obtain ⟨wl, wv, wt, wd⟩ := w
+  simp only at hwd
+  subst hwd
+  let w : Msg := ⟨wl, wv, wt, none⟩
   obtain ⟨σ, t₀, hC₀, hQ₀⟩ := h
   obtain ⟨hst, hC⟩ := hC₀.transport he hg ht hnp E
   have hQ : Q t₁.st σ := hst ▸ hQ₀
@@ -257,7 +261,7 @@ theorem InvGR.prepay_of_okAtC (hvalid : pl.Valid)
     · have := E.pend_le h'; omega_t
     · rw [h', hts_eq]; exact Nat.le_refl _
   · obtain rfl := huniq ts hts hpd
-    have e : (⟨l', v', tid⟩ : Msg) = { w with tid } := Option.some.inj (hget'.symm.trans hget)
+    have e : (⟨l', v', tid, Option.none⟩ : Msg) = { w with tid } := Option.some.inj (hget'.symm.trans hget)
     simp only [Msg.mk.injEq] at e
     obtain ⟨rfl, rfl, -⟩ := e
     refine ⟨fun tree' hex' => ?_, habove, ?_⟩
@@ -284,7 +288,8 @@ theorem InvGR.prepayC (H : LinkHypsRC A tid pl Q) {cl : Prop} {c₀ c : Config I
     (fun st σ tree hQ hex =>
       ⟨H.link (TreeJLive.storeOkC A tid pl I.State) st σ tree hQ hex (fun _ _ _ => trivial),
         H.link (TreeJLive.rmwOkC A tid pl I.State) st σ tree hQ hex (fun _ _ _ => trivial)⟩)
-    rF t₁ w h he hg ht E hm hnp hrel
+    rF t₁ w (Thread.RelFulfilsLive.dev_none (m := { w with tid }) hrel (Memory.get?_append_last _ _))
+    h he hg ht E hm hnp hrel
 
 end RuleRC
 

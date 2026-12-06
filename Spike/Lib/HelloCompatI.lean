@@ -23,6 +23,8 @@ import Spike.Lib.HelloWorkerRR
 import Spike.Lib.A64WakeAbOffW
 import Spike.Lib.PlaceWRt
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloCompatI
 
 open CoreLang CoreTerm
@@ -106,11 +108,11 @@ discharged); open: `cwv`, `pass`. -/
 theorem hC_IP (ho : o.prog = helloProg) (hpa : Scc.Sem.A64.textProgram asm = .ok o.prog)
     (hend : endPc = endOf (RuntimeLayout.ofPlaceW hp i).exe helloProg (RuntimeLayout.ofPlaceW hp i).pfx)
     (cwv : ∀ w, (cw w).val = .loc (cS w) 0)
-    (pass : HelloW1.PassH
+    (pass : HelloW1.PassH lbs
       (HelloWorkerRR.helloDR (RuntimeLayout.ofPlaceW hp i).exe endPc SR lbl ms P Z X hK hseg cw bufL nB mB)
       passT) :
-    HelloW1.WCompatH
-      (HelloWorkerRR.QIR (RuntimeLayout.ofPlaceW hp i).exe endPc SR lbl ms P Z X hK hseg cw bufL nB mB arch R1 cT cS
+    HelloW1.WCompatH lbs
+      (HelloWorkerRR.QIR lbs (RuntimeLayout.ofPlaceW hp i).exe endPc SR lbl ms P Z X hK hseg cw bufL nB mB arch R1 cT cS
         pT Pa G passT M r0 r1)
       (HelloWorkerRR.helloDR (RuntimeLayout.ofPlaceW hp i).exe endPc SR lbl ms P Z X hK hseg cw bufL nB mB)
       (μP hp i H E asm) (RuntimeLayout.ofPlaceW hp i).Λ arch
@@ -146,7 +148,7 @@ theorem hC0P (hpa : Scc.Sem.A64.textProgram asm = .ok o.prog)
     (hnp : ∀ w x (t : Thread isaLSE2) mem, (Pa w).noProm t.st →
       CertOkC Arch.armv8 (certSem abi Arch.armv8 (μP hp i H E asm) x 0) 0 t mem → t.prom = []) :
     WakeM0.WCompat0
-      (helloQ arch R1 ι SR cT cS pT Pa G passT
+      (helloQ lbs arch R1 ι SR cT cS pT Pa G passT
         (helloM (fun w => (SR w).lbl) (fun w => (SR w).lsize) ms cw (RuntimeLayout.ofPlaceW hp i).lab
           (RuntimeLayout.ofPlaceW hp i).exe (RuntimeLayout.ofPlaceW hp i).Λ (μP hp i H E asm) (hoffP hp i hpa))
         D r0 r1)

@@ -16,6 +16,8 @@ hello proof and has no twin.
 import Spike.Lib.X64HelloVBuf
 import Spike.Lib.X64HelloOkW
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloNewBuf
 
 open CoreLang CoreTerm TermRun
@@ -33,10 +35,10 @@ open Spike.Lib.X64HelloOkW (lBH)
 the slice's buffer label `lb` is main's first allocation after its
 `ThreadId` box (`lBH`) and `c`'s label `l` its second (`lbX`). -/
 theorem rodata_newBuf_label {s : Cfg} {th0 : TTh} {l : WeakMem.AllocLabel} {ws : List Word}
-    {lb : WeakMem.AllocLabel} {hd : Option (Nat × Word)} (hv : VBufR s) (hs : s.ths = #[th0])
-    (hS : SpawnSrcH l ws ⟨th0.term, th0.env, hd⟩) (hh : ws.head? = some (cst (.loc ⟨lb, 0⟩ 0))) :
-    lb = lBH ∧ l = lbX := by
-  obtain ⟨th, k, wo0, wo1, h0, -, -, hat, -⟩ := hv (by rw [hs]; rfl)
+    {lb : WeakMem.AllocLabel} {hd : Option (Nat × Word)} (hv : VBufR lbs s) (hs : s.ths = #[th0])
+    (hS : SpawnSrcH lbs l ws ⟨th0.term, th0.env, hd⟩) (hh : ws.head? = some (cst (.loc ⟨lb, 0⟩ 0))) :
+    lb = lBH lbs ∧ l = lbX lbs := by
+  obtain ⟨th, k, wo0, wo1, h0, -, hat, -⟩ := hv (by rw [hs]; rfl)
   rw [hs] at h0
   obtain rfl : th0 = th := by simpa using h0
   obtain rfl := X64HelloVBuf.hat_spawnTerm hat hS.1
@@ -53,17 +55,20 @@ theorem rodata_newBuf_label {s : Cfg} {th0 : TTh} {l : WeakMem.AllocLabel} {ws :
 
 /-- The buffer's label is not the box's (`BufPl`'s `lB ≠ cS.label` at the
 `spawn`'s `c`). -/
-theorem lBH_ne_box : lBH ≠ lbX := by decide
+theorem lBH_ne_box : lBH lbs ≠ lbX lbs := by
+  show TermRun.freshLabel lbs 1 0 1 ≠ TermRun.freshLabel lbs 1 0 2
+  rw [Ne, Spike.Lib.FreshLabelFacts.freshLabel_eq_iff_k (by decide)]
+  decide
 
 /-- **At the clone** (`ClonePreH`'s source side, `ClonePreH.src`): under
 `VBufR`, the slice's buffer label `lb` (`SlRep`'s, placed at `%r12`) is `lBH`
 and `c`'s label `l` (placed at `%r15`) is `lbX`; so `lb ≠ l`. -/
 theorem clonePreH_labels {Λ : Scc.Sem.Layout} {r0 r1 : Range}
     {X : Kraken.Promising.X64.State → Prop} {lbl : WeakMem.AllocLabel → Option Nat}
-    {t : Spike.Lib.X64WakeA64.Cfg} {s : Cfg} (hv : VBufR s) (h : X64HelloPreA.ClonePreH Λ r0 r1 X lbl t s) :
+    {t : Spike.Lib.X64WakeA64.Cfg} {s : Cfg} (hv : VBufR lbs s) (h : X64HelloPreA.ClonePreH lbs Λ r0 r1 X lbl t s) :
     ∃ (th0 : TTh) (hd : Option (Nat × Word)) (l lb : WeakMem.AllocLabel) (ws : List Word),
-      s.ths = #[th0] ∧ SpawnSrcH l ws ⟨th0.term, th0.env, hd⟩ ∧ ws.head? = some (cst (.loc ⟨lb, 0⟩ 0)) ∧
-      lb = lBH ∧ l = lbX ∧ lb ≠ l := by
+      s.ths = #[th0] ∧ SpawnSrcH lbs l ws ⟨th0.term, th0.env, hd⟩ ∧ ws.head? = some (cst (.loc ⟨lb, 0⟩ 0)) ∧
+      lb = lBH lbs ∧ l = lbX lbs ∧ lb ≠ l := by
   obtain ⟨_, th0, hd, l, ws, _, hs, hS, _, hR, _, _⟩ := h.src
   obtain ⟨lb, rfl, -⟩ := hR
   obtain ⟨h1, h2⟩ := rodata_newBuf_label hv hs hS rfl
@@ -74,7 +79,7 @@ end Spike.Lib.X64HelloNewBuf
 /-- info: 'Spike.Lib.X64HelloNewBuf.rodata_newBuf_label' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Spike.Lib.X64HelloNewBuf.rodata_newBuf_label
 
-/-- info: 'Spike.Lib.X64HelloNewBuf.lBH_ne_box' does not depend on any axioms -/
+/-- info: 'Spike.Lib.X64HelloNewBuf.lBH_ne_box' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in #print axioms Spike.Lib.X64HelloNewBuf.lBH_ne_box
 
 /-- info: 'Spike.Lib.X64HelloNewBuf.clonePreH_labels' depends on axioms: [propext, Classical.choice, Quot.sound] -/

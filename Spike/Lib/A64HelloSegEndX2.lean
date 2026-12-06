@@ -10,6 +10,8 @@
 import Spike.Lib.A64HelloCloneSeg
 import Spike.Lib.A64HelloH2Inv
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloSegEndX2
 
 open Kraken.Promising Kraken.Promising.AArch64
@@ -28,7 +30,7 @@ theorem hseg_X2 {W2 : WeakMem.AllocLabel → Nat → Nat → WeakMem.AllocLabel 
     {ms2 : WeakMem.AllocLabel → Nat → Nat → WeakMem.AllocLabel → Nat → Nat → List TermRun.Frame →
       Spike.Lib.MemSide isaLSE2}
     {L : RuntimeLayout} {a : Int64} {L0 : Spike.Lib.A64Consumer.Lbl} {ls0 : Spike.Lib.A64Consumer.Lsize} :
-    ∀ l b n l' b' n' s c fs, inv2H W2 K ms2 L a L.endPc L0 ls0 l b n l' b' n' s c fs → pcOf s = clonePcH L →
+    ∀ l b n l' b' n' s c fs, inv2H lbs W2 K ms2 L a L.endPc L0 ls0 l b n l' b' n' s c fs → pcOf s = clonePcH L →
       Spike.Lib.HelloCloneSeg.CloneSegH L L.endPc s c :=
   fun _ _ _ _ _ _ _ _ _ hi hpc => seg2_of hi hpc
 

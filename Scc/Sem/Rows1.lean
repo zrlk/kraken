@@ -56,9 +56,9 @@ theorem stepOne_store_cases {I : ISA} (A : Arch) {t : Thread I} {tid : Nat} {mem
     {outs : List (Except String (Kraken.Promising.Outcome I))} (hstep : stepOne A t tid mem = some outs)
     {o : Kraken.Promising.Outcome I} (ho : .ok o ∈ outs) (hpl : ∀ p ∈ t.prom, p ≤ mem.last) :
     o.thread.st = s ∧
-      ((∃ q ∈ t.prom, mem.get? q = some ⟨wordLoc a, v, tid⟩ ∧ t.views.getCoh (wordLoc a) < q ∧
+      ((∃ q ∈ t.prom, mem.get? q = some ⟨wordLoc a, v, tid, none⟩ ∧ t.views.getCoh (wordLoc a) < q ∧
           o.mem = mem ∧ o.thread.prom = t.prom.erase q) ∨
-        (o.mem = (mem.append ⟨wordLoc a, v, tid⟩).1 ∧ o.thread.prom = t.prom)) := by
+        (o.mem = (mem.append ⟨wordLoc a, v, tid, none⟩).1 ∧ o.thread.prom = t.prom)) := by
   obtain ⟨st, c', hr, hth, hm⟩ := (Lower.stepOne_ok_iff A tid hex).mp ⟨outs, o, hstep, ho, rfl, rfl⟩
   rw [Lower.run_store_iff] at hr
   obtain ⟨rfl, hw⟩ := hr

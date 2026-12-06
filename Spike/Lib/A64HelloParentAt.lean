@@ -29,6 +29,8 @@ import Spike.Lib.A64HelloChildAt
 import Spike.Lib.A64WakeParentAt
 import Spike.Lib.A64HelloClonePreHOf
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.Flow.Worker.Hello.Parent
 
 open Kraken Kraken.Promising Kraken.Promising.AArch64 Kraken.Promising.Lower.A64
@@ -107,7 +109,7 @@ in `At` of `pN .cb` with the frame condition its memory outside the region.
 theorem parent_at_preH {exe : _root_.Executable} [Kraken.Executable.ValidLayout exe] {endPc : Int64}
     {kp : Nat} (hp : Lays exe helloProg kp) (hend : endPc = endOf exe helloProg kp)
     {Λ : Scc.Sem.Layout} {r0 r1 : Range} {X : State → Prop} {lbl : WeakMem.AllocLabel → Option Nat}
-    {t : Spike.Lib.WakeA64.Cfg} {s : TermRun.Cfg} (h : ClonePreH pfxM Λ r0 r1 X lbl t s)
+    {t : Spike.Lib.WakeA64.Cfg} {s : TermRun.Cfg} (h : ClonePreH lbs pfxM Λ r0 r1 X lbl t s)
     {R : Spike.Lib.Region} {F : MachineData → Prop} {cP : Ctl} {A x29 ra tp : BitVec 64}
     (hat : ∀ th, t.1.threads = #[th] → At exe endPc R F ⟨cloneAtH pfxM exe, oP, JS cP A x29 ra tp⟩ th.st cP)
     (hRb : ∀ th : Thread isaLSE2, t.1.threads = #[th] → (R.base.toNat : Int) = th.st.st.1.regs.SP.toNat + 144)

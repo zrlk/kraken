@@ -1,0 +1,1 @@
+reject_devref.w:5:1: error: the device declaration 'blink' is not compiled (the hardware stands for it), so no compiled block may call, tail-call, spawn or name it (in 'main')

@@ -32,11 +32,14 @@ structure Opts where
   crash      : Option Nat := none
   liveStrict : Bool := false
   liveProof  : Bool := false
-  /-- `--live-cert[=N]` (item 38): the default certificate budget `N` -/
+  /-- `--live-cert[=N]`: the default certificate budget `N` -/
   liveCert   : Option Nat := none
   deriving Repr, BEq, Inhabited
 
 def Opts.isW (o : Opts) : Bool := o.input.endsWith ".w"
+
+/-- A unit file: the only kind of file that names files. -/
+def Opts.isUnit (o : Opts) : Bool := o.input.endsWith ".unit"
 
 /-- Any of the live options present. -/
 def Opts.wantsLive (o : Opts) : Bool :=
@@ -92,7 +95,9 @@ def parseArgs (args : List String) : CliM Opts := do
   let o ← parseArgsAux args {} false
   if o.help then return o
   if o.input.isEmpty then throw none
-  unless o.input.endsWith ".u" || o.input.endsWith ".w" do throw none
+  unless o.input.endsWith ".u" || o.input.endsWith ".w" || o.isUnit do throw none
+  -- a unit file names its files: no `-I`; `--emit-unit` has no meaning for a unit
+  if o.isUnit && (!o.incl.isEmpty || o.mode == .emitUnit) then throw none
   if o.isW && (o.mode == .printElab || o.mode == .emitUnit) then throw none
   if o.mode == .checkOnly && o.liveProof then throw (some SceText.checkOnlyProof)
   if o.liveCert.isSome && o.promises.any (· > 0) then throw (some SceText.certOptPromises)
@@ -129,7 +134,7 @@ instance : BEq (CliM Opts) :=
 #guard SceText.help.endsWith "\n\nShare and enjoy!\n"
 -- the option lines of the usage block (the --threads entry spans three)
 #guard (SceText.flagList.splitOn "\n").length == 13
--- --live-cert (item 38)
+-- --live-cert
 #guard parseArgs ["--live-cert", "a.u"] == .ok { input := "a.u", liveCert := some 20000 }
 #guard parseArgs ["--live-cert=500", "a.u"] == .ok { input := "a.u", liveCert := some 500 }
 #guard parseArgs ["--live-cert=x", "a.u"] == .error none
@@ -137,6 +142,11 @@ instance : BEq (CliM Opts) :=
 #guard parseArgs ["--live-cert", "--promises=1", "a.u"] == .error (some SceText.certOptPromises)
 #guard parseArgs ["--live-cert", "--promises=0", "a.u"] == .ok { input := "a.u", promises := some 0, liveCert := some 20000 }
 #guard parseArgs ["--live-cert", "--threads={f}{_}{[]}{[]}", "a.u"] == .error (some SceText.certOptThreads)
+-- unit files
+#guard parseArgs ["net.unit"] == .ok { input := "net.unit" }
+#guard parseArgs ["--check-only", "net.unit"] == .ok { input := "net.unit", mode := .checkOnly }
+#guard parseArgs ["-I", "lib", "net.unit"] == .error none
+#guard parseArgs ["--emit-unit", "net.unit"] == .error none
 #guard parseArgs ["--live-cert", "--threads={f}{_}{[]}{[]}", "--live=0", "a.u"] ==
   .ok { input := "a.u", threads := some "{f}{_}{[]}{[]}", live := some 0, liveCert := some 20000 }
 

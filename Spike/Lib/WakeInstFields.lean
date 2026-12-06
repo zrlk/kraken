@@ -30,6 +30,8 @@ import Spike.Lib.WakeMsOfFields
 import Spike.Lib.A64WakeAbOffW
 import Spike.Lib.PlaceWRt
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeInstFields
 
 open CoreLang CoreTerm
@@ -68,16 +70,16 @@ variable {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.A64.Out} {Λ : S
   {D : WakeW1.WSide {g : Gh // ok g}} {r0 r1 : {g : Gh // ok g} → Range}
 
 /-- `WCompatX.Gc`. -/
-theorem Gc_I : ∀ w, (wakeQI hp i ok arch R1 μT M D r0 r1).G w ((wakeQI hp i ok arch R1 μT M D r0 r1).C w).cT 1 :=
+theorem Gc_I : ∀ w, (wakeQI lbs hp i ok arch R1 μT M D r0 r1).G w ((wakeQI lbs hp i ok arch R1 μT M D r0 r1).C w).cT 1 :=
   fun _ => WakeG.wakeG_cT _
 
 /-- `WCompat.noProm` (thread `1`) at the certification's marks `μT`. -/
-theorem noProm_I : ∀ w x (t : Thread isaLSE2) mem, ((wakeQI hp i ok arch R1 μT M D r0 r1).P w).noProm t.st →
+theorem noProm_I : ∀ w x (t : Thread isaLSE2) mem, ((wakeQI lbs hp i ok arch R1 μT M D r0 r1).P w).noProm t.st →
     CertOkC Arch.armv8 (certSem abi Arch.armv8 μT x 1) 1 t mem → t.prom = [] :=
   fun _ _ _ _ hn hc => WakeP.noProm_prom hn hc
 
 /-- `WCompat0.noProm0` (thread `0`) at the certification's marks `μT`. -/
-theorem noProm0_I : ∀ w x (t : Thread isaLSE2) mem, ((wakeQI hp i ok arch R1 μT M D r0 r1).P w).noProm t.st →
+theorem noProm0_I : ∀ w x (t : Thread isaLSE2) mem, ((wakeQI lbs hp i ok arch R1 μT M D r0 r1).P w).noProm t.st →
     CertOkC Arch.armv8 (certSem abi Arch.armv8 μT x 0) 0 t mem → t.prom = [] :=
   fun _ _ _ _ hn hc => WakeP.noProm_prom hn hc
 
@@ -97,7 +99,7 @@ theorem abortAt0_I {H : Scc.Sem.Hooks isaLSE2} {E : Scc.Sem.Entry} {asm : String
   exact h
 
 /-- `WCompat.G` at `D.ms := wakeMs hp i`. -/
-theorem G_I : ∀ w : {g : Gh // ok g}, (wakeMs hp i w.1).G = (wakeQI hp i ok arch R1 μT M D r0 r1).G w := fun _ => rfl
+theorem G_I : ∀ w : {g : Gh // ok g}, (wakeMs hp i w.1).G = (wakeQI lbs hp i ok arch R1 μT M D r0 r1).G w := fun _ => rfl
 
 /-- `WCompat.own` at `D.ms := wakeMs hp i`. -/
 theorem own_I : ∀ (w : {g : Gh // ok g}) s, (wakeMs hp i w.1).own s = [] := fun _ _ => rfl
@@ -118,43 +120,43 @@ include hok
 
 /-- `WCompat0.cw0`. -/
 theorem cw0_I : ∀ w, ((wakeM hp i ok lab μT hoff).cw w).val =
-    .loc ((wakeQI hp i ok arch R1 μT M D r0 r1).C w).cS 0 :=
+    .loc ((wakeQI lbs hp i ok arch R1 μT M D r0 r1).C w).cS 0 :=
   fun w => (hok w.1 w.2).1
 
 /-- `WCompat.cwv` at `cw := (·.1.cwW)` (the worker's word: the spawn's
 argument word, an untagged locative to `cS`, at any view). -/
-theorem cw_I : ∀ w : {g : Gh // ok g}, w.1.cwW.val = .loc ((wakeQI hp i ok arch R1 μT M D r0 r1).C w).cS 0 :=
+theorem cw_I : ∀ w : {g : Gh // ok g}, w.1.cwW.val = .loc ((wakeQI lbs hp i ok arch R1 μT M D r0 r1).C w).cS 0 :=
   fun w => (hok w.1 w.2).2.1
 
 /-- `WCompat.Spos`. -/
-theorem Spos_I : ∀ w, 0 < ((wakeQI hp i ok arch R1 μT M D r0 r1).SR w).S :=
+theorem Spos_I : ∀ w, 0 < ((wakeQI lbs hp i ok arch R1 μT M D r0 r1).SR w).S :=
   fun w => (hok w.1 w.2).2.2.1
 
 /-- `WCompat.cT`. -/
-theorem cT_I : ∀ w, ∃ a, ((wakeQI hp i ok arch R1 μT M D r0 r1).C w).cT = Scc.Sem.wordLoc a ∧
-    Scc.Sem.wordAddr ((wakeQI hp i ok arch R1 μT M D r0 r1).SR w).lbl ((wakeQI hp i ok arch R1 μT M D r0 r1).C w).cS =
+theorem cT_I : ∀ w, ∃ a, ((wakeQI lbs hp i ok arch R1 μT M D r0 r1).C w).cT = Scc.Sem.wordLoc a ∧
+    Scc.Sem.wordAddr ((wakeQI lbs hp i ok arch R1 μT M D r0 r1).SR w).lbl ((wakeQI lbs hp i ok arch R1 μT M D r0 r1).C w).cS =
       some a ∧
-    ((wakeQI hp i ok arch R1 μT M D r0 r1).C w).cS.offset <
-      ((wakeQI hp i ok arch R1 μT M D r0 r1).SR w).lsize ((wakeQI hp i ok arch R1 μT M D r0 r1).C w).cS.label := by
+    ((wakeQI lbs hp i ok arch R1 μT M D r0 r1).C w).cS.offset <
+      ((wakeQI lbs hp i ok arch R1 μT M D r0 r1).SR w).lsize ((wakeQI lbs hp i ok arch R1 μT M D r0 r1).C w).cS.label := by
   intro w
   obtain ⟨b, hl, ho, hT⟩ := (hok w.1 w.2).2.2.2.1
   obtain ⟨x, hx, ha, ho'⟩ := WakeMsOf.cT_of_placed hl ho
   exact ⟨x, hT.trans hx, ha, ho'⟩
 
 /-- `WCompat.cTin` at the layout `Λ'` of `GhOK`. -/
-theorem cTin_I : ∀ w, Consumer1.LocIn Λ'.shared ((wakeQI hp i ok arch R1 μT M D r0 r1).C w).cT :=
+theorem cTin_I : ∀ w, Consumer1.LocIn Λ'.shared ((wakeQI lbs hp i ok arch R1 μT M D r0 r1).C w).cT :=
   fun w => (hok w.1 w.2).2.2.2.2
 
 omit hok in
 /-- `spawn_of`'s `hfrz`. -/
-theorem hfrz_I : ∀ w t l, t < 2 → ((wakeQI hp i ok arch R1 μT M D r0 r1).P w).frz l →
-    ((wakeQI hp i ok arch R1 μT M D r0 r1).P w).cov t l :=
+theorem hfrz_I : ∀ w t l, t < 2 → ((wakeQI lbs hp i ok arch R1 μT M D r0 r1).P w).frz l →
+    ((wakeQI lbs hp i ok arch R1 μT M D r0 r1).P w).cov t l :=
   fun _ => WakeP.wakeP_frz_cov
 
 omit hok in
 /-- `spawn_of`'s `hfoot`. -/
-theorem hfoot_I : ∀ w t u l, t < 2 → u < 2 → t ≠ u → ((wakeQI hp i ok arch R1 μT M D r0 r1).P w).foot u l →
-    ¬ ((wakeQI hp i ok arch R1 μT M D r0 r1).P w).cov t l :=
+theorem hfoot_I : ∀ w t u l, t < 2 → u < 2 → t ≠ u → ((wakeQI lbs hp i ok arch R1 μT M D r0 r1).P w).foot u l →
+    ¬ ((wakeQI lbs hp i ok arch R1 μT M D r0 r1).P w).cov t l :=
   fun w => WakeP.wakeP_foot_cov (wakeLocs_ok hp i w.1)
 
 omit hok in

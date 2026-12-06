@@ -24,6 +24,8 @@ import Spike.Lib.Rt.A64ArenaOfPlaceW
 import Spike.Lib.WakeOInit
 import Spike.Lib.WakeOHinit
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeFinalCAO
 
 open Kraken.Promising Kraken.Promising.AArch64 Scc.Sem Scc.Sem.A64 Scc.Sem.Kernel
@@ -59,17 +61,17 @@ theorem wake_finalCA_genO (hp : PlaceW pcfg Λ0 o)
     (hO : ∀ E : Entry, E.Ok (RuntimeLayout.ofPlaceW hp i).Λ →
       WakeO.OPrem arch (RuntimeLayout.ofPlaceW hp i).Λ B SccCertificate.asm E Ab Ac (D E))
     /- OPEN: the pre-spawn segment's end -/
-    (hpre : ∀ E : Entry, E.Ok (RuntimeLayout.ofPlaceW hp i).Λ → HPre hp i SccCertificate.asm E arch
+    (hpre : ∀ E : Entry, E.Ok (RuntimeLayout.ofPlaceW hp i).Λ → HPre Spike.Lib.WakeT1.wakeLbs hp i SccCertificate.asm E arch
       (fun d s => WakeO.R1O arch (RuntimeLayout.ofPlaceW hp i).Λ ((target (kernel 2) E).marks SccCertificate.asm (RuntimeLayout.ofPlaceW hp i).Λ) (D E) d s ∧ VPriv (RuntimeLayout.ofPlaceW hp i).Λ E d)
       (WakeAssemblyR.μR hp i) (WakeAssemblyR.MR hp i hpa) r0 r1)
     /- OPEN: main's segment end past the clone -/
     (hpc : ∀ E : Entry, E.Ok (RuntimeLayout.ofPlaceW hp i).Λ →
       ∀ d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q,
-      SpawnPrem (QG hp i arch (fun d s => WakeO.R1O arch (RuntimeLayout.ofPlaceW hp i).Λ ((target (kernel 2) E).marks SccCertificate.asm (RuntimeLayout.ofPlaceW hp i).Λ) (D E) d s ∧ VPriv (RuntimeLayout.ofPlaceW hp i).Λ E d)
+      SpawnPrem (QG Spike.Lib.WakeT1.wakeLbs hp i arch (fun d s => WakeO.R1O arch (RuntimeLayout.ofPlaceW hp i).Λ ((target (kernel 2) E).marks SccCertificate.asm (RuntimeLayout.ofPlaceW hp i).Λ) (D E) d s ∧ VPriv (RuntimeLayout.ofPlaceW hp i).Λ E d)
         (WakeAssemblyR.μR hp i) (WakeAssemblyR.MR hp i hpa) r0 r1)
         (RuntimeLayout.ofPlaceW hp i).Λ SccCertificate.asm E 0 d s th stack tls r →
       (wakeS arch).Run s [] s' →
-      PreR hp i arch (fun d s => WakeO.R1O arch (RuntimeLayout.ofPlaceW hp i).Λ ((target (kernel 2) E).marks SccCertificate.asm (RuntimeLayout.ofPlaceW hp i).Λ) (D E) d s ∧ VPriv (RuntimeLayout.ofPlaceW hp i).Λ E d)
+      PreR Spike.Lib.WakeT1.wakeLbs hp i arch (fun d s => WakeO.R1O arch (RuntimeLayout.ofPlaceW hp i).Λ ((target (kernel 2) E).marks SccCertificate.asm (RuntimeLayout.ofPlaceW hp i).Λ) (D E) d s ∧ VPriv (RuntimeLayout.ofPlaceW hp i).Λ E d)
         (WakeAssemblyR.μR hp i) (WakeAssemblyR.MR hp i hpa) r0 r1 d th stack s s' w s0 s1 lbl lsize ts j own₀
         T S l pT w1 w2 ty1 r0' X q →
       ∃ c Rm F₂ cA x29 ra tp, MainSeg hp i th c Rm F₂ cA x29 ra tp ∧ lbl l = some cA.toNat ∧
@@ -96,17 +98,17 @@ theorem wake_finalCA_genOP (hp : PlaceW pcfg Λ0 SccCertificate.outLit)
     (hO : ∀ E : Entry, E.Ok (RuntimeLayout.ofPlaceW hp i).Λ →
       WakeO.OPrem arch (RuntimeLayout.ofPlaceW hp i).Λ B SccCertificate.asm E Ab Ac (D E))
     /- OPEN: the pre-spawn segment's end -/
-    (hpre : ∀ E : Entry, E.Ok (RuntimeLayout.ofPlaceW hp i).Λ → HPre hp i SccCertificate.asm E arch
+    (hpre : ∀ E : Entry, E.Ok (RuntimeLayout.ofPlaceW hp i).Λ → HPre Spike.Lib.WakeT1.wakeLbs hp i SccCertificate.asm E arch
       (fun d s => WakeO.R1O arch (RuntimeLayout.ofPlaceW hp i).Λ ((target (kernel 2) E).marks SccCertificate.asm (RuntimeLayout.ofPlaceW hp i).Λ) (D E) d s ∧ VPriv (RuntimeLayout.ofPlaceW hp i).Λ E d)
       (WakeAssemblyR.μR hp i) (WakeAssemblyR.MR hp i (WakeSpawnRP.parsed_outLit hP).1) r0 r1)
     /- OPEN: main's segment end past the clone -/
     (hpc : ∀ E : Entry, E.Ok (RuntimeLayout.ofPlaceW hp i).Λ →
       ∀ d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q,
-      SpawnPrem (QG hp i arch (fun d s => WakeO.R1O arch (RuntimeLayout.ofPlaceW hp i).Λ ((target (kernel 2) E).marks SccCertificate.asm (RuntimeLayout.ofPlaceW hp i).Λ) (D E) d s ∧ VPriv (RuntimeLayout.ofPlaceW hp i).Λ E d)
+      SpawnPrem (QG Spike.Lib.WakeT1.wakeLbs hp i arch (fun d s => WakeO.R1O arch (RuntimeLayout.ofPlaceW hp i).Λ ((target (kernel 2) E).marks SccCertificate.asm (RuntimeLayout.ofPlaceW hp i).Λ) (D E) d s ∧ VPriv (RuntimeLayout.ofPlaceW hp i).Λ E d)
         (WakeAssemblyR.μR hp i) (WakeAssemblyR.MR hp i (WakeSpawnRP.parsed_outLit hP).1) r0 r1)
         (RuntimeLayout.ofPlaceW hp i).Λ SccCertificate.asm E 0 d s th stack tls r →
       (wakeS arch).Run s [] s' →
-      PreR hp i arch (fun d s => WakeO.R1O arch (RuntimeLayout.ofPlaceW hp i).Λ ((target (kernel 2) E).marks SccCertificate.asm (RuntimeLayout.ofPlaceW hp i).Λ) (D E) d s ∧ VPriv (RuntimeLayout.ofPlaceW hp i).Λ E d)
+      PreR Spike.Lib.WakeT1.wakeLbs hp i arch (fun d s => WakeO.R1O arch (RuntimeLayout.ofPlaceW hp i).Λ ((target (kernel 2) E).marks SccCertificate.asm (RuntimeLayout.ofPlaceW hp i).Λ) (D E) d s ∧ VPriv (RuntimeLayout.ofPlaceW hp i).Λ E d)
         (WakeAssemblyR.μR hp i) (WakeAssemblyR.MR hp i (WakeSpawnRP.parsed_outLit hP).1) r0 r1 d th stack s s' w s0 s1 lbl lsize ts j own₀
         T S l pT w1 w2 ty1 r0' X q →
       ∃ c Rm F₂ cA x29 ra tp, MainSeg hp i th c Rm F₂ cA x29 ra tp ∧ lbl l = some cA.toNat ∧

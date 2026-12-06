@@ -69,6 +69,12 @@ structure MergeOKQ (cp : WeakMem.AllocLabel → Prop) (f σ : WeakMem.AllocLabel
   rinil : ∀ m, cp m → η₁.rini m ≤ η₂.rc (f m)
   pfrl : ∀ m, cp m → ∃ q, η₂.pfr (f m) = some q
   pfrc : ∀ m, cp m → ∃ q, η₁.pfr m = some q ∧ ∀ v : WeakMem.Ts, q ≤ v
+  /-- (Dev) the register→device map only grows along the merge. -/
+  devOf : DevLe η₁ η₂
+  /-- (Dev) the relabelling is the identity on the device range. -/
+  dfix : ∀ l, η₁.DevL l → f l = l
+  /-- (Code) the relabelling is the identity on the code labels. -/
+  cfix : ∀ l, l < η₁.prog.length → f l = l
 
 section
 variable {cp : WeakMem.AllocLabel → Prop} {f σ : WeakMem.AllocLabel → WeakMem.AllocLabel}
@@ -76,13 +82,13 @@ variable {cp : WeakMem.AllocLabel → Prop} {f σ : WeakMem.AllocLabel → WeakM
 theorem MergeOKQ.unsee {η₁ η₂ : TEnv} (h : MergeOKQ cp f σ η₁ η₂) : MergeOKQ cp f σ η₁.unsee η₂.unsee :=
   { wit := h.wit, prog := h.prog, tid := h.tid, fσ := h.fσ, σf := h.σf, sto := h.sto, ini := h.ini,
     rini := h.rini, pfr := h.pfr, seen := fun _ _ e => e.elim, box := h.box, cl := h.cl, inil := h.inil,
-    rinil := h.rinil, pfrl := h.pfrl, pfrc := h.pfrc }
+    rinil := h.rinil, pfrl := h.pfrl, pfrc := h.pfrc, devOf := h.devOf, dfix := h.dfix, cfix := h.cfix }
 
 theorem MergeOKQ.push0 {η₁ η₂ : TEnv} (h : MergeOKQ cp f σ η₁ η₂) (s : Ty) :
     MergeOKQ cp f σ (η₁.push0 s) (η₂.push0 s) :=
   { wit := by simp [TEnv.push0, TEnv.ins, TEnv.insR, h.wit], prog := h.prog, tid := h.tid, fσ := h.fσ,
     σf := h.σf, sto := h.sto, ini := h.ini, rini := h.rini, pfr := h.pfr, seen := h.seen, box := h.box,
-    cl := h.cl, inil := h.inil, rinil := h.rinil, pfrl := h.pfrl, pfrc := h.pfrc }
+    cl := h.cl, inil := h.inil, rinil := h.rinil, pfrl := h.pfrl, pfrc := h.pfrc, devOf := h.devOf, dfix := h.dfix, cfix := h.cfix }
 
 theorem rl_view (w : Word) : (rl f w).view = w.view := rfl
 

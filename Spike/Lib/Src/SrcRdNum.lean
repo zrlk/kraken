@@ -20,11 +20,11 @@ open Spike.Lib.Consumer1 (SrcRd)
 
 /-- **The source's reads are numbers** for an `Accepted2` program from the
 start before its setup block (`invN_reach`). -/
-theorem srcRd_isNum {P : SrcParams} {p : Prog} (hacc : Accepted2 p = true)
+theorem srcRd_isNum {b : Nat} {P : SrcParams} {p : Prog} (hacc : Accepted2 p = true)
     (hn : ∀ q ∈ litWalks2 p, numQ q = true)
     (hset : ∀ s, setupOf p = some s → Compat s (shapeOf s) = true) {s0 : Ty}
     (hsetup : setupOf p = some s0)
-    (hinit : ∀ c, P.init c → ∃ meW, c = setupStart P.cap meW)
+    (hinit : ∀ c, P.init c → ∃ meW, c = setupStart meW b)
     (hH : P.hooks = SrcHooks.none ∨ SrcOutProto.UsesWc P p) : SrcRd P p IsNum := by
   intro tr s th k m lbl x hr hs hp hm hrep
   obtain ⟨⟨-, hnp⟩, -, -⟩ := invN_reach hacc hset (goodBlocks_of hacc hn) hsetup hinit hH hr

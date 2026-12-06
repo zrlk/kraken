@@ -40,6 +40,8 @@ import Spike.Lib.X64WakeX0
 import Spike.Lib.X64WakeOPremW
 import Spike.Lib.X64SFactsACH
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64WakeHClW
 
 open CoreLang CoreTerm
@@ -80,11 +82,11 @@ theorem cloneInv_of_I2 {Λ : Scc.Sem.Layout} {μ : Marks} {rd : TermRun.Word →
     (hT : TakeSiteS wakeSrc μ (I2 ar L0 ls0 inv0 inv1)) (hCl : ∀ s, Cl s → pcOf s = clonePc L)
     (hnc0 : ∀ s c fs, inv0 s c fs → pcOf s ≠ clonePc L)
     (hcl1 : ∀ l b n s c fs, inv1 l b n s c fs → pcOf s = clonePc L →
-      CloneInv L endPc (X64ConsumerA.upd L0 l b) s c fs)
+      CloneInv lbs L endPc (X64ConsumerA.upd L0 l b) s c fs)
     {lbl : Lbl} {lsize : Lsize} {s : State} {c : Ctl} {fs : List TermRun.Frame}
     (hI : I2 ar L0 ls0 inv0 inv1 lbl lsize s c fs) (hs : abi.atSys s = true) {st tl : Nat}
     (hcall : Kernel.decode abi.nrs (abi.nr s) (abi.arg s) = some (.clone st tl)) :
-    CloneInv L endPc lbl s c fs := by
+    CloneInv lbs L endPc lbl s c fs := by
   have hpc := pc_of_clone hN hT hCl hI hs hcall
   rcases hI with ⟨-, -, hi⟩ | ⟨l, b, n, -, -, rfl, -, hi⟩
   · exact absurd hpc (hnc0 s c fs hi)
@@ -119,13 +121,13 @@ theorem cloneInv_of_spawnPrem (hR1 : ∀ d s, R1 d s → X64WakeO.R1O arch (Ly).
     (hT : TakeSiteS wakeSrc μ' (I2 D.ar D.L0 D.ls0 D.inv0 D.inv1))
     (hCl : ∀ s, D.Cl s → pcOf s = clonePc (Ly)) (hnc0 : ∀ s c fs, D.inv0 s c fs → pcOf s ≠ clonePc (Ly))
     (hcl1 : ∀ l b n s c fs, D.inv1 l b n s c fs → pcOf s = clonePc (Ly) →
-      CloneInv (Ly) (X64WakeAssemblyR.endR hp i) (X64ConsumerA.upd D.L0 l b) s c fs)
+      CloneInv lbs (Ly) (X64WakeAssemblyR.endR hp i) (X64ConsumerA.upd D.L0 l b) s c fs)
     {d : Cfg} {s : TermRun.Cfg} {th : Thread isa} {stack tls : Nat} {r : BitVec 64}
-    (hP : SpawnPrem (QG hp i arch R1 μ M r0 r1) (Ly).Λ asm E 0 d s th stack tls r) :
+    (hP : SpawnPrem (QG lbs hp i arch R1 μ M r0 r1) (Ly).Λ asm E 0 d s th stack tls r) :
     ∃ (th0 : TermRun.TTh) (lbl : Lbl) (lsize : Lsize) (hd : Option (Nat × TermRun.Word)),
       d.1.threads = #[th] ∧ s.ths = #[th0] ∧
       I2 D.ar D.L0 D.ls0 D.inv0 D.inv1 lbl lsize th.st ⟨th0.term, th0.env, hd⟩ th0.stack ∧
-      CloneInv (Ly) (X64WakeAssemblyR.endR hp i) lbl th.st ⟨th0.term, th0.env, hd⟩ th0.stack := by
+      CloneInv lbs (Ly) (X64WakeAssemblyR.endR hp i) lbl th.st ⟨th0.term, th0.env, hd⟩ th0.stack := by
   obtain ⟨h1, -, h3, h4, -, h6, h7, -⟩ := id hP
   obtain ⟨⟨⟨⟨hRS, -⟩, -⟩, -⟩, -⟩ := hR1 _ _ h1
   rcases hRS with hPre | ⟨_, _, _, _, _, _, _, _, _, _, ⟨_, hk⟩, _⟩
@@ -141,11 +143,11 @@ theorem hpost_of (hR1 : ∀ d s, R1 d s → X64WakeO.R1O arch (Ly).Λ μ' D d s)
     (hT : TakeSiteS wakeSrc μ' (I2 D.ar D.L0 D.ls0 D.inv0 D.inv1))
     (hCl : ∀ s, D.Cl s → pcOf s = clonePc (Ly)) (hnc0 : ∀ s c fs, D.inv0 s c fs → pcOf s ≠ clonePc (Ly))
     (hcl1 : ∀ l b n s c fs, D.inv1 l b n s c fs → pcOf s = clonePc (Ly) →
-      CloneInv (Ly) (X64WakeAssemblyR.endR hp i) (X64ConsumerA.upd D.L0 l b) s c fs) :
+      CloneInv lbs (Ly) (X64WakeAssemblyR.endR hp i) (X64ConsumerA.upd D.L0 l b) s c fs) :
     ∀ d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q,
-      SpawnPrem (QG hp i arch R1 μ M r0 r1) (Ly).Λ asm E 0 d s th stack tls r →
+      SpawnPrem (QG lbs hp i arch R1 μ M r0 r1) (Ly).Λ asm E 0 d s th stack tls r →
       (wakeS arch).Run s [] s' →
-      PreR hp i arch R1 μ M r0 r1 d th stack s s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q →
+      PreR lbs hp i arch R1 μ M r0 r1 d th stack s s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q →
       ∃ c J t, ClonePost (Ly) (X64WakeAssemblyR.endR hp i) J t th.st c := by
   intro d s th stack tls r _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hP _ _
   obtain ⟨_, _, _, _, -, -, -, hci⟩ := cloneInv_of_spawnPrem hp i hR1 hN hT hCl hnc0 hcl1 hP
@@ -158,8 +160,8 @@ variable {B : Budget} {Ab Ac : State → Prop} (cT : Loc) (Dt : State → Prop) 
 set_option hygiene false in
 /-- `wakeD` at the levels `W0W`, `W1W` and `h1`'s invariant `inv1W`. -/
 local notation "DH" =>
-  X64.WakeOD.wakeD hp i E cT Dt ls0 (X64.WakeOPremW.W0W asm hp i E Dt Ctx ls0 frM) inv0
-    (X64.WakeOPremW.W1W asm hp i E Dt Ctx ls0) (X64.WakeH1Inv.inv1W asm hp i E cT Dt Ctx ls0)
+  X64.WakeOD.wakeD lbs hp i E cT Dt ls0 (X64.WakeOPremW.W0W lbs asm hp i E Dt Ctx ls0 frM) inv0
+    (X64.WakeOPremW.W1W lbs asm hp i E Dt Ctx ls0) (X64.WakeH1Inv.inv1W lbs asm hp i E cT Dt Ctx ls0)
 
 /-- **`NodesA` and `TakeSiteS` at `wakeD`** from `OPrem` there
 (`inst_of_segWA2CH2`). -/
@@ -175,9 +177,9 @@ theorem nodes_of (hO : X64WakeO.OPrem arch (Ly).Λ B asm E Ab Ac DH) :
 theorem hpost_W (hR1 : ∀ d s, R1 d s → X64WakeO.R1O arch (Ly).Λ ((target (kernel 2) E).marks asm (Ly).Λ) DH d s)
     (hO : X64WakeO.OPrem arch (Ly).Λ B asm E Ab Ac DH) :
     ∀ d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q,
-      SpawnPrem (QG hp i arch R1 μ M r0 r1) (Ly).Λ asm E 0 d s th stack tls r →
+      SpawnPrem (QG lbs hp i arch R1 μ M r0 r1) (Ly).Λ asm E 0 d s th stack tls r →
       (wakeS arch).Run s [] s' →
-      PreR hp i arch R1 μ M r0 r1 d th stack s s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q →
+      PreR lbs hp i arch R1 μ M r0 r1 d th stack s s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q →
       ∃ c J t, ClonePost (Ly) (X64WakeAssemblyR.endR hp i) J t th.st c :=
   hpost_of hp i hR1 (nodes_of hp i cT Dt ls0 Ctx frM inv0 hO).1 (nodes_of hp i cT Dt ls0 Ctx frM inv0 hO).2
     (fun _ h => h.1) (X64.WakeWf.noClone_of hO.h0)
@@ -188,9 +190,9 @@ theorem hpost_W (hR1 : ∀ d s, R1 d s → X64WakeO.R1O arch (Ly).Λ ((target (k
 theorem hpc_W (hR1 : ∀ d s, R1 d s → X64WakeO.R1O arch (Ly).Λ ((target (kernel 2) E).marks asm (Ly).Λ) DH d s)
     (hO : X64WakeO.OPrem arch (Ly).Λ B asm E Ab Ac DH) :
     ∀ d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q,
-      SpawnPrem (QG hp i arch R1 μ M r0 r1) (Ly).Λ asm E 0 d s th stack tls r →
+      SpawnPrem (QG lbs hp i arch R1 μ M r0 r1) (Ly).Λ asm E 0 d s th stack tls r →
       (wakeS arch).Run s [] s' →
-      PreR hp i arch R1 μ M r0 r1 d th stack s s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q →
+      PreR lbs hp i arch R1 μ M r0 r1 d th stack s s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q →
       ∃ c Rm F₂ cA fp ra tp, X64WakeMainHRD.MainSeg (Ly) (X64WakeAssemblyR.endR hp i) th c Rm F₂ cA fp ra tp ∧
         lbl l = some cA.toNat ∧
         ∀ k, -64 ≤ k → k < 16 → (Ly).stacksA.toNat + 4096 ≤ ((⟨Rm.base, -64, 16⟩ : Region).addr k).toNat :=
@@ -201,9 +203,9 @@ theorem hpc_W (hR1 : ∀ d s, R1 d s → X64WakeO.R1O arch (Ly).Λ ((target (ker
 theorem hpostC_W (hR1 : ∀ d s, R1 d s → X64WakeO.R1O arch (Ly).Λ ((target (kernel 2) E).marks asm (Ly).Λ) DH d s)
     (hO : X64WakeO.OPrem arch (Ly).Λ B asm E Ab Ac DH) :
     ∀ d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q,
-      SpawnPrem (QG hp i arch R1 μ M r0 r1) (Ly).Λ asm E 0 d s th stack tls r →
+      SpawnPrem (QG lbs hp i arch R1 μ M r0 r1) (Ly).Λ asm E 0 d s th stack tls r →
       (wakeS arch).Run s [] s' →
-      PreR hp i arch R1 μ M r0 r1 d th stack s s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q →
+      PreR lbs hp i arch R1 μ M r0 r1 d th stack s s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q →
       ∃ J t, ClonePost (Ly) (X64WakeAssemblyR.endR hp i) J t th.st (Ctl.of s0) := by
   intro d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ T S l pT w1 w2 ty1 r0' X q hP hrun hR
   obtain ⟨_, J, t, h⟩ := hpost_W hp i cT Dt ls0 Ctx frM inv0 hR1 hO _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _

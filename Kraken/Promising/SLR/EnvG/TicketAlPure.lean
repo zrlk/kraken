@@ -1,5 +1,5 @@
 /-
-**Item 2, part 3: purity and the dispenser
+**Purity and the dispenser
 phases of the `ldaddal` ticket lock worker by `vcgen`**
 (`EnvG/TicketLockPure.lean` for `tkWorkerAl`; `dispPure` is kind-neutral:
 the `ldaddal` is a release-kind RMW, its written value `old + 1` is pure at

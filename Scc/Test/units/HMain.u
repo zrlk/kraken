@@ -1,0 +1,11 @@
+module Main
+import W
+def main(me : ThreadId) : Int =
+  let z = zero[Int]
+  let d = publish (new[Int] z)
+  let f0 = new[Int] z
+  let f = publish f0
+  let cells = (d, f)
+  let arg = (cells, me)
+  let t = spawn W.worker arg : (Ptr pub Int * Ptr pub Int) * ThreadId
+  tail W.wait(cells)

@@ -101,13 +101,13 @@ def report (p : Except String Program) : String :=
 /-- info: ok: 22 functions, 27 heap-list entries -/
 #guard_msgs in #eval IO.println (report (lowerW (w_src% "Scc/Test/handoff.w")))
 
-/-- info: ok: 22 functions, 14 heap-list entries -/
+/-- info: ok: 22 functions, 15 heap-list entries -/
 #guard_msgs in #eval IO.println (report (lowerW (w_src% "Scc/Test/spill.w")))
 
-/-- info: ok: 20 functions, 13 heap-list entries -/
+/-- info: ok: 20 functions, 14 heap-list entries -/
 #guard_msgs in #eval IO.println (report (lowerW (w_src% "Scc/Test/layout.w")))
 
-/-- info: ok: 22 functions, 7 heap-list entries -/
+/-- info: ok: 22 functions, 11 heap-list entries -/
 #guard_msgs in #eval IO.println (report (lowerW (w_src% "Scc/Test/tailwide.w")))
 
 -- `tailwide.w`'s three blocks form one tail component: on x64 its area is

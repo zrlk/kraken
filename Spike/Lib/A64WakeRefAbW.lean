@@ -14,6 +14,8 @@ import Spike.Lib.A64WakeRefStub
 import Spike.Lib.A64WakeStart
 import Spike.Lib.A64WakeStartPlaceLy
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeRefAbW
 
 open Kraken Kraken.Promising Kraken.Promising.AArch64 Scc.Sem Scc.Sem.A64
@@ -63,7 +65,7 @@ local notation "Ly" => RuntimeLayout.ofPlaceW hp i
 
 /-- **`TObl`'s region under `Pre`**: `OK`, 16-aligned. -/
 theorem callee_of_pre {l : WeakMem.AllocLabel} {b : Nat} {R : Region} {cP : Spike.Lib.Ctl} {cA mT : BitVec 64}
-    (h : Pre hp i l b R cP cA mT) :
+    (h : Pre lbs hp i l b R cP cA mT) :
     (R.callee (-80) (-48) 0).OK ∧ (R.callee (-80) (-48) 0).base.toNat % 16 = 0 := by
   obtain ⟨-, -, -, hR, hal, hlo, hhi, -⟩ := h
   have hb := Region.callee_base (hi' := 0) (kc := -80) (lo' := -48) hR (by omega) (by decide) (by omega)
@@ -81,7 +83,7 @@ theorem site_out (hpL : (Ly).prog = wakeProg) (hlo : (Ly).Λ.code.lo = lo)
 /-- **`RefAbW`**: `AbP` at every node of the threads abort path (`abPT`). -/
 theorem refAbW (hpa : textProgram SccCertificate.asm = .ok o.prog)
     (hwp : textProgram SccCertificate.asm = .ok wakeProg) (hlo0 : Λ0.code.lo = lo)
-    (l : WeakMem.AllocLabel) (b : Nat) : RefAbW hp i l b := by
+    (l : WeakMem.AllocLabel) (b : Nat) : RefAbW lbs hp i l b := by
   intro R m0 cP cA mT m1 σC c0 hpre _
   obtain ⟨hR', hal'⟩ := callee_of_pre hp i hpre
   have hprog := Spike.Lib.WakeSrcCtl.prog_W hp i hpa hwp

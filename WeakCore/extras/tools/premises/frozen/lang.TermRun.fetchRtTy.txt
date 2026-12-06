@@ -1,0 +1,13 @@
+CoreLang.Idx : Type
+CoreLang.Proto : Type
+CoreLang.Proto.epoch : CoreLang.Proto → Bool
+CoreLang.Ty : Type
+CoreLang.Ty.int : CoreLang.Ty
+CoreTerm.fetchEpochTy : CoreLang.Idx → CoreLang.Proto → CoreLang.Ty
+CoreTerm.wordOf : CoreLang.Ty → Option (CoreLang.Idx × CoreLang.Proto)
+TermRun.fetchCellRt : CoreLang.Ty → CoreLang.Ty
+TermRun.fetchRtTy : CoreLang.Ty → CoreLang.Ty
+  := fun t =>
+  match CoreTerm.wordOf t with
+  | some (r, P) => if P.epoch = true then CoreTerm.fetchEpochTy r P else CoreLang.Ty.int
+  | none => TermRun.fetchCellRt t

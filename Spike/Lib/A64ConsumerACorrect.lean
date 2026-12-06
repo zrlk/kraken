@@ -28,7 +28,7 @@ open Scc.Sem Scc.Sem.A64 Scc.Cert.WideA64
 open Scc.Sem.SrcSem (mainExit)
 open Spike.Lib.Consumer1 Spike.Lib.A64Consumer Spike.Lib.A64ConsumerS
 
-variable {P : SrcSem.SrcParams} {p : Prog} {Λ : Scc.Sem.Layout} {I : InvS} {μ : Marks} {rd : TermRun.Word → Prop}
+variable {lbs : Nat} {P : SrcSem.SrcParams} {p : Prog} {Λ : Scc.Sem.Layout} {I : InvS} {μ : Marks} {rd : TermRun.Word → Prop}
   {G : Loc → Val → Prop} {own : OwnS} {ar : Arena} {E : Entry}
 
 /-! ## The load -/
@@ -44,8 +44,8 @@ theorem pre_loadA {Λ : Scc.Sem.Layout} {G : Loc → Val → Prop} {own : OwnS} 
     {prog : Program} {syms : List (String × Nat)} {mem : List (Loc × Val)} {lsize : Lsize} {secs : DataSecs}
     {code : String → Option Nat} {name : WeakMem.AllocLabel → String}
     (himg : imageOk Λ secs code = true) (hss : StaticSyms Λ secs code lsize name) (hw : wideIn prog = true)
-    (hinit : P.init (s0 P.cap)) (hst : I Λ.static lsize (threadAt E Λ.code.lo prog syms) c0 [])
-    (hfr0 : AllocInv.FreshInv Λ.static (s0 P.cap).lbase (s0 P.cap).n 0 0)
+    (hinit : P.init (s0 lbs)) (hst : I Λ.static lsize (threadAt E Λ.code.lo prog syms) c0 [])
+    (hfr0 : AllocInv.FreshInv Λ.static (s0 lbs).lbase (s0 lbs).n 0 0)
     (hmem : ∀ q ∈ mem, InitIn Λ q.1) (hmf : ∀ q ∈ mem, q.2.toNat < 2 ^ 64) {rS : Range} {Tk : State → Prop}
     (htk0 : ¬ Tk (threadAt E Λ.code.lo prog syms))
     (hown0 : OwnInit (own (threadAt E Λ.code.lo prog syms) [])
@@ -55,7 +55,7 @@ theorem pre_loadA {Λ : Scc.Sem.Layout} {G : Loc → Val → Prop} {own : OwnS} 
     (hz0 : ∀ a, (AllocRow.freeR ar.heap ar.cells 0).contains a →
       (loadProg (kernel 1) E Λ prog syms mem).1.mem.initVal (wordLoc a) = 0)
     (hc0 : (loadProg (kernel 1) E Λ prog syms mem).1.mem.initVal (wordLoc ar.ctr) = 0) :
-    PreSA Λ P p G own I rS Tk μ ar (loadProg (kernel 1) E Λ prog syms mem) (s0 P.cap) := by
+    PreSA Λ P p G own I rS Tk μ ar (loadProg (kernel 1) E Λ prog syms mem) (s0 lbs) := by
   refine ⟨Thread.init (threadAt E Λ.code.lo prog syms), _, 0, Λ.static, lsize, fun _ => none, [], ∅, none,
     rfl, ?_, fun _ => by simp [Kernel.byte],
     .inl ⟨rfl, htk0⟩, .inl rfl, certOkC_of_prom_nil rfl, rfl, rfl, rfl, hst, .inl trivial,
@@ -63,7 +63,7 @@ theorem pre_loadA {Λ : Scc.Sem.Layout} {G : Loc → Val → Prop} {own : OwnS} 
     bnd_init _ _,
     Inv1.start_static himg hss rfl rfl, ?_, ⟨?_, hmem⟩, ⟨fits_empty rfl, hmf⟩, hg,
     ownOk_init (by simp [loadProg, Config.init]) hown0 _, ?_, hfr0, ?_,
-    [], s0 P.cap, hinit, .refl _⟩
+    [], s0 lbs, hinit, .refl _⟩
   · exact ⟨E, rfl⟩
   · intro k m hk; unfold Memory.get? at hk; split at hk
     · cases hk
@@ -84,7 +84,7 @@ theorem pre_loadA {Λ : Scc.Sem.Layout} {G : Loc → Val → Prop} {own : OwnS} 
     have hct := AllocInv.CtrAt.init (prom := (Thread.init (threadAt E Λ.code.lo prog syms) : Thread isaLSE2).prom)
       (ctr := ar.ctr) (fun k' _ => hnm k')
     rw [hc0] at hct
-    have h0 : heapUse (s0 P.cap) = 0 := rfl
+    have h0 : heapUse (s0 lbs) = 0 := rfl
     rw [h0]
     exact .inr ⟨(fun w h => by cases h), by simpa using hct, har⟩
   · intro l b hb
@@ -97,9 +97,9 @@ theorem init_of_loadA {Λ : Scc.Sem.Layout} {G : Loc → Val → Prop} {own : Ow
     {prog : Program} {secs : DataSecs}
     {code : String → Option Nat} {lsize : Lsize} {name : WeakMem.AllocLabel → String} (hwf : Λ.WF)
     (himg : imageOk Λ secs code = true)
-    (hss : StaticSyms Λ secs code lsize name) (hw : wideIn prog = true) (hinit : P.init (s0 P.cap))
+    (hss : StaticSyms Λ secs code lsize name) (hw : wideIn prog = true) (hinit : P.init (s0 lbs))
     (hst : I Λ.static lsize (threadAt E Λ.code.lo prog (loadSyms Λ secs.rodata)) c0 [])
-    (hfr0 : AllocInv.FreshInv Λ.static (s0 P.cap).lbase (s0 P.cap).n 0 0)
+    (hfr0 : AllocInv.FreshInv Λ.static (s0 lbs).lbase (s0 lbs).n 0 0)
     {rS : Range} {Tk : State → Prop} (htk0 : ¬ Tk (threadAt E Λ.code.lo prog (loadSyms Λ secs.rodata)))
     {t0 : T.M.Cfg} (hown0 : OwnInit (own (threadAt E Λ.code.lo prog (loadSyms Λ secs.rodata)) [])
       t0.1.mem)
@@ -113,7 +113,7 @@ theorem init_of_loadA {Λ : Scc.Sem.Layout} {G : Loc → Val → Prop} {own : Ow
   · rename_i hc
     simp only [Bool.and_eq_true] at hc
     cases h
-    refine ⟨s0 P.cap, hinit, .inl (pre_loadA himg hss hw hinit hst hfr0 (loadMem_in hwf hc.1.1.1.1) ?_ htk0
+    refine ⟨s0 lbs, hinit, .inl (pre_loadA himg hss hw hinit hst hfr0 (loadMem_in hwf hc.1.1.1.1) ?_ htk0
       hown0 hg hstat hsub hal hz0 hc0)⟩
     rw [imageMem, wordsMem, wordsMem, ← List.map_append]
     exact initFits_words fun q hq => (List.mem_append.mp hq).elim (image_fit hwf q) (rodataWords_fit _ _ _ q)
@@ -131,8 +131,8 @@ theorem stepSimA {A : Type} {ld : A → Scc.Sem.Layout → Option T.M.Cfg}
     (himg : imageOk Λ secs code = true)
     (hss : Scc.Sem.StaticSyms Λ secs code lsize name) (hw : wideIn prog = true)
     (hst : I Λ.static lsize (threadAt E Λ.code.lo prog (loadSyms Λ secs.rodata)) c0 [])
-    (hfr0 : AllocInv.FreshInv Λ.static (s0 P.cap).lbase (s0 P.cap).n 0 0)
-    (hP : HookOK P p) (hinit : P.init (s0 P.cap))
+    (hfr0 : AllocInv.FreshInv Λ.static (s0 lbs).lbase (s0 lbs).n 0 0)
+    (hP : HookOK P p) (hinit : P.init (s0 lbs))
     (hN : NodesA Λ p ((TOn A ld rs).marks asm Λ) rd G own ar I) (hsafe : SrcSafeS P p I) {rS : Range}
     {Tk : State → Prop} (hT : TakePathS Λ p ((TOn A ld rs).marks asm Λ) I rS Tk)
     (htk0 : ¬ Tk (threadAt E Λ.code.lo prog (loadSyms Λ secs.rodata)))
@@ -649,9 +649,9 @@ theorem correctKOnA {B : Budget} (hB : B.cells = ar.cells) {A : Type} {ld : A �
     (himg : imageOk Λ secs code = true)
     (hss : Scc.Sem.StaticSyms Λ secs code lsize name) (hw : wideIn prog = true)
     (hst : I Λ.static lsize (threadAt E Λ.code.lo prog (loadSyms Λ secs.rodata)) c0 [])
-    (hfr0 : AllocInv.FreshInv Λ.static (s0 P.cap).lbase (s0 P.cap).n 0 0)
+    (hfr0 : AllocInv.FreshInv Λ.static (s0 lbs).lbase (s0 lbs).n 0 0)
     (hload : ∃ t0, (TOn A ld rs).load asm Λ = some t0) (hP : HookOK P p)
-    (hinit : P.init (s0 P.cap))
+    (hinit : P.init (s0 lbs))
     (hN : NodesA Λ p ((TOn A ld rs).marks asm Λ) rd G own ar I) (hsafe : SrcSafeS P p I)
     {rS : Range} {Tk : State → Prop} (hT : TakePathS Λ p ((TOn A ld rs).marks asm Λ) I rS Tk)
     (htk0 : ¬ Tk (threadAt E Λ.code.lo prog (loadSyms Λ secs.rodata)))
@@ -693,8 +693,8 @@ theorem correctKA {B : Budget} (hB : B.cells = ar.cells) {asm : String} {prog : 
     (hd : dataSections asm = some secs) (himg : imageOk Λ secs code = true)
     (hss : Scc.Sem.StaticSyms Λ secs code lsize name) (hw : wideIn prog = true)
     (hst : I Λ.static lsize (threadAt Entry.linux Λ.code.lo prog (loadSyms Λ secs.rodata)) c0 [])
-    (hfr0 : AllocInv.FreshInv Λ.static (s0 P.cap).lbase (s0 P.cap).n 0 0)
-    (hload : ∃ t0, T.load asm Λ = some t0) (hP : HookOK P p) (hinit : P.init (s0 P.cap))
+    (hfr0 : AllocInv.FreshInv Λ.static (s0 lbs).lbase (s0 lbs).n 0 0)
+    (hload : ∃ t0, T.load asm Λ = some t0) (hP : HookOK P p) (hinit : P.init (s0 lbs))
     (hN : NodesA Λ p (T.marks asm Λ) rd G own ar I) (hsafe : SrcSafeS P p I)
     {rS : Range} {Tk : State → Prop} (hT : TakePathS Λ p (T.marks asm Λ) I rS Tk)
     (htk0 : ¬ Tk (threadAt Entry.linux Λ.code.lo prog (loadSyms Λ secs.rodata)))

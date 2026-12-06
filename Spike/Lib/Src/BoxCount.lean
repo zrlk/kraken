@@ -224,12 +224,14 @@ theorem reach_boxLe {P : SrcSem.SrcParams} {p : Prog}
 
 /-- **Every start of a program** (`progInit`) has its boxes counted: none
 but `tidStartT`'s and `setupStartT`'s, whose box is its one allocation. -/
-theorem progInit_boxLe {p : Prog} {cap : Nat} {c : Cfg} (h : SrcSem.progInit p cap c) :
+theorem progInit_boxLe {p : Prog} {c : Cfg} (h : SrcSem.progInit p c) :
     boxCount c ≤ allocCount c := by
-  have key : SrcSem.progInit p cap = SrcSem.mainInit cap ∨ SrcSem.progInit p cap = SrcSem.tidInit cap ∨
-      SrcSem.progInit p cap = SrcSem.setupInit cap ∨
-      SrcSem.progInit p cap = (· = SrcSem.tidStartT cap) ∨
-      SrcSem.progInit p cap = (· = SrcSem.setupStartT cap) ∨ SrcSem.progInit p cap = fun _ => False := by
+  have key : SrcSem.progInit p = SrcSem.mainInit (SrcSem.labelBase p) ∨
+      SrcSem.progInit p = SrcSem.tidInit (SrcSem.labelBase p) ∨
+      SrcSem.progInit p = SrcSem.setupInit (SrcSem.labelBase p) ∨
+      SrcSem.progInit p = (· = SrcSem.tidStartT (SrcSem.labelBase p)) ∨
+      SrcSem.progInit p = (· = SrcSem.setupStartT (SrcSem.labelBase p)) ∨
+      SrcSem.progInit p = fun _ => False := by
     unfold SrcSem.progInit
     split
     · split <;> simp
@@ -243,13 +245,14 @@ theorem progInit_boxLe {p : Prog} {cap : Nat} {c : Cfg} (h : SrcSem.progInit p c
   · exact h.elim
 
 /-- The start before the setup block (`setupStart`) has no box. -/
-theorem setupStart_boxLe (cap : Nat) (meW : Word) :
-    boxCount (SrcSem.setupStart cap meW) ≤ allocCount (SrcSem.setupStart cap meW) := by
+theorem setupStart_boxLe {b : Nat} (meW : Word) :
+    boxCount (SrcSem.setupStart meW b) ≤ allocCount (SrcSem.setupStart meW b) := by
   simp [boxCount, allocCount, SrcSem.setupStart]
 
-/-- `mainStart` (at any stripe) has no box. -/
-theorem mainStart_boxLe (cap : Nat) :
-    boxCount { SrcSem.mainStart with cap := cap } ≤ allocCount { SrcSem.mainStart with cap := cap } := by
+/-- `mainStart` (at any label base) has no box. -/
+theorem mainStart_boxLe {b : Nat} :
+    boxCount { SrcSem.mainStart with lbase := b } ≤
+      allocCount { SrcSem.mainStart with lbase := b } := by
   simp [boxCount, allocCount, SrcSem.mainStart]
 
 end Spike.Lib.BoxCount

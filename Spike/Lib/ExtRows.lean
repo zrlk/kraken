@@ -541,8 +541,8 @@ theorem out_memP {K : Kernel.Abi I} {rd : TermRun.Word → Prop}
     (hout : Out p lbl (MemSide.ofLabels rd lbl lsize (some K) G mh mc mu mo mcl mown mmp mab mpl mxa
       (lo := mlo)) X t.st c) :
     (o.mem = tm ∧ o.thread.prom = t.prom) ∨ ∃ (L : Loc) (V : Val), L.bytes = 8 ∧
-      ((o.mem = (tm.append ⟨L, V, tid⟩).1 ∧ o.thread.prom = t.prom) ∨
-        ∃ q ∈ t.prom, tm.get? q = some ⟨L, V, tid⟩ ∧ o.mem = tm ∧ o.thread.prom = t.prom.erase q) ∧
+      ((o.mem = (tm.append ⟨L, V, tid, none⟩).1 ∧ o.thread.prom = t.prom) ∨
+        ∃ q ∈ t.prom, tm.get? q = some ⟨L, V, tid, none⟩ ∧ o.mem = tm ∧ o.thread.prom = t.prom.erase q) ∧
       ((¬ ∃ l b, lbl l = some b ∧ (lrange lsize l b).contains L.addr.toNat) ∧ mmp L true ∧ G L V ∨
         (∃ (x : String) (a b : At) (e : Expr) (ty : Ty) (w : TermRun.Word) (sa : WeakMem.Address),
           c.term = .let_ x (.store true a b none) e ∧ TermRun.evalAt c.env a = some (ty, [w]) ∧
@@ -638,7 +638,7 @@ theorem out_mem {K : Kernel.Abi I} {rd : TermRun.Word → Prop}
     (hw8 : ∀ tree, I.exec t.st = some tree → Wide8Tree tree) (hG : MemInv G tm) (hown : OwnOk (mown t.st) tm t.prom)
     (hout : Out p lbl (MemSide.ofLabels rd lbl lsize (some K) G mh mc mu mo mcl mown mmp mab mpl mxa
       (lo := mlo)) X t.st c) :
-    o.mem = tm ∨ ∃ (L : Loc) (V : Val), o.mem = (tm.append ⟨L, V, tid⟩).1 ∧ L.bytes = 8 ∧
+    o.mem = tm ∨ ∃ (L : Loc) (V : Val), o.mem = (tm.append ⟨L, V, tid, none⟩).1 ∧ L.bytes = 8 ∧
       ((¬ ∃ l b, lbl l = some b ∧ (lrange lsize l b).contains L.addr.toNat) ∧ mmp L true ∧ G L V ∨
         (∃ (x : String) (a b : At) (e : Expr) (ty : Ty) (w : TermRun.Word) (sa : WeakMem.Address),
           c.term = .let_ x (.store true a b none) e ∧ TermRun.evalAt c.env a = some (ty, [w]) ∧

@@ -12,6 +12,8 @@ eighteen nodes — the dispatcher's and the stub's blocks silent
 import Spike.Lib.A64WakeRefAbW
 import Spike.Lib.A64WakeHAbStub
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeRefNoWr
 
 open Kraken Kraken.Promising Kraken.Promising.AArch64 Scc.Sem Scc.Sem.A64
@@ -99,7 +101,7 @@ local notation "Ly" => RuntimeLayout.ofPlaceW hp i
 /-- **`RefNoWr`**: `NoWrW` at every node of the threads abort path. -/
 theorem refNoWr (hpa : textProgram SccCertificate.asm = .ok o.prog)
     (hwp : textProgram SccCertificate.asm = .ok wakeProg) (hlo0 : Λ0.code.lo = lo)
-    (ls0 : Spike.Lib.A64Consumer.Lsize) (l : WeakMem.AllocLabel) (b n : Nat) : RefNoWr hp i ls0 l b n := by
+    (ls0 : Spike.Lib.A64Consumer.Lsize) (l : WeakMem.AllocLabel) (b n : Nat) : RefNoWr lbs hp i ls0 l b n := by
   intro R m0 cP cA mT m1 σC c0 hpre _
   obtain ⟨hR', hal'⟩ := callee_of_pre hp i hpre
   have hprog := Spike.Lib.WakeSrcCtl.prog_W hp i hpa hwp

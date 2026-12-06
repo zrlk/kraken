@@ -1,5 +1,5 @@
 /-
-**Item 2, part 2: the `ldaddal` ticket lock
+**The `ldaddal` ticket lock
 worker on `EnvGTDR` by `vcgen`** (`EnvG/TicketLockVCGen.lean` for
 `tkWorkerAl`): the whole worker as a `PartialTripleEnv` in the counted
 `EnvGTDR` (`EAl`), by `cfgEnv_partial` with the three-label table of

@@ -1,0 +1,22 @@
+Hand-argued Arm ARM oracle (herd's output is MP+dmb.st+wb.litmus.herd).
+P1's last load takes its address from X3 as written back by the post-indexed
+STR X0,[X3],#0. The STR (immediate) pseudocode computes the written-back base
+as base plus offset and never reads Rt. Arm ARM B2.3.2 ("Intrinsic Data
+Dependency") makes a dependency only through a value that the second effect
+consumes, and B2.3.6 ("Data dependency") lets X0 feed only the value the STR
+writes. So the write-back depends on X3 alone, not on X0, and
+the last load is not ordered after the first: the outcome is allowed, as for
+the STP form MP+dmb.st+stp-wb. herd makes the written-back STR base depend on
+the data and forbids it; the outcome has been observed on Arm hardware.
+
+Test MP+dmb.st+wb Allowed
+States 4
+1:X0=0; 1:X5=0;
+1:X0=0; 1:X5=1;
+1:X0=1; 1:X5=0;
+1:X0=1; 1:X5=1;
+Ok
+Witnesses
+Positive: 1 Negative: 3
+Condition exists (1:X0=1 /\ 1:X5=0)
+Observation MP+dmb.st+wb Sometimes 1 3

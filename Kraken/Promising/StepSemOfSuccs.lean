@@ -43,7 +43,7 @@ private theorem foldl_invS {α β : Type} (P : β → Prop) (f : β → α → �
 
 /-- The promises `certifiedPromises` offers are semantic promise steps; the
 cache stays `SoundN'` on the keys `succsL` asks about. -/
-theorem certifiedPromises_specSem {A : Arch} [I.LawfulState] (cache : CertCache I) (c : Config I) (hb : c.Bnd)
+theorem certifiedPromises_specSem {A : Arch} [I.LawfulState] [I.NoDev] (cache : CertCache I) (c : Config I) (hb : c.Bnd)
     (fuel : Nat) (hc : CacheSoundOnN' A c.SameProg fuel cache) (tid : Nat) :
     CacheSoundOnN' A c.SameProg fuel (certifiedPromises A cache c tid fuel).2.2 ∧
       ∀ y ∈ (certifiedPromises A cache c tid fuel).1, StepSem A fuel tid c y.1 := by
@@ -66,7 +66,7 @@ theorem certifiedPromises_specSem {A : Arch} [I.LawfulState] (cache : CertCache 
 
 /-- **Every successor `succsL` reports is a semantic step**, on a bounded
 configuration and a cache `SoundN'` on `Config.SameProg`. -/
-theorem succsL_specSem {A : Arch} [I.LawfulState] {fuel : Nat} {mp : Option Nat} (c : Config I) (hb : c.Bnd)
+theorem succsL_specSem {A : Arch} [I.LawfulState] [I.NoDev] {fuel : Nat} {mp : Option Nat} (c : Config I) (hb : c.Bnd)
     (cache : CertCache I) (hc : CacheSoundOnN' A c.SameProg fuel cache) :
     ∀ x ∈ (succsL A cache c fuel mp).1, ∃ tid, StepSem A fuel tid c x.1 := by
   unfold succsL
@@ -131,7 +131,7 @@ theorem succsL_specSem {A : Arch} [I.LawfulState] {fuel : Nat} {mp : Option Nat}
 
 /-- **Executable ⊆ semantic, proved** (Q4, one step): every `succs`
 successor of a bounded configuration is a semantic step at the same fuel. -/
-theorem stepSemOfSuccs [I.LawfulState] (A : Arch) : StepSemOfSuccs A I := by
+theorem stepSemOfSuccs [I.LawfulState] [I.NoDev] (A : Arch) : StepSemOfSuccs A I := by
   intro fuel c c' hb h
   unfold succs at h
   obtain ⟨x, hx, rfl⟩ := List.mem_map.mp h
@@ -140,14 +140,14 @@ theorem stepSemOfSuccs [I.LawfulState] (A : Arch) : StepSemOfSuccs A I := by
 /-- **Executable reachability is semantic reachability**, from a bounded
 configuration (e.g. `Config.init`, `Config.init_bnd`), with no open
 hypothesis: `reachableSem_of_reachable` at `stepSemOfSuccs`. -/
-theorem reachableSem_of_reachable' [I.LawfulState] {A : Arch} {fuel : Nat} {c c' : Config I} (hb : c.Bnd)
+theorem reachableSem_of_reachable' [I.LawfulState] [I.NoDev] {A : Arch} {fuel : Nat} {c c' : Config I} (hb : c.Bnd)
     (h : Reachable A fuel c c') : ReachableSem A fuel c c' :=
   reachableSem_of_reachable (stepSemOfSuccs A) hb h
 
 /-- **Every executable trace from a bounded start is a semantic trace**
 (`TraceToSem`, proved): the same configurations, each step a `StepSem`
 step by `stepSemOfSuccs`, with `Config.Bnd.succ` carrying the bound. -/
-theorem traceToSem [I.LawfulState] (A : Arch) : TraceToSem A I := by
+theorem traceToSem [I.LawfulState] [I.NoDev] (A : Arch) : TraceToSem A I := by
   intro fuel tr hb
   have hbi : ∀ i, (tr.cfg i).Bnd := by
     intro i

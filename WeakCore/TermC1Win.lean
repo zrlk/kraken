@@ -12,7 +12,7 @@ cell of the store (`TermPubSto.pubSto_of_typed`), so `noHold_seen` applies.  Und
 * `rgn_noHold_seen` / `into_noHold_seen`: at a seen cell, `NoHold` from `MemInv`.
 
 Only the typing, `FInv` and (for `NoHold`) `MemInv` at the current typing are used.  No definition is
-added; the certificate-side run fact over `PubWinTN1e` is switch-gate work.
+added; the certificate-side run fact over `PubWinTN1e` is not proved here.
 -/
 
 namespace TermC1

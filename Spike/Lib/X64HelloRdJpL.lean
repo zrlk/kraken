@@ -41,10 +41,10 @@ theorem jpL_rb {R : Region} {ms₀ : MemSide isa} {lab : Label → Int64} {J0 J1
     {L0 : Spike.Lib.X64Consumer.Lbl} {l : WeakMem.AllocLabel} {b w : Nat} {σ : FAS} {c : Ctl}
     (hJ1 : ∀ σ c, J1 σ c → c = rdCN) (h : JpL (R := R) ms₀ lab J0 J1 l b w σ c) :
     RB (Spike.Lib.X64ConsumerA.upd L0 l b) l σ ∧ ∃ ini, c = rdCA l ini := by
-  obtain ⟨q, σx, σ', c0, ⟨ini, old, hc, hx0, hb, hle, -⟩, ⟨⟨σe, hJe, -⟩, -, h257, -⟩,
+  obtain ⟨q, σx, σ', c0, ⟨ini, old, hc, hx0, hb, hle, -⟩, ⟨⟨σe, hJe, -⟩, -, h271, -⟩,
     ⟨hc0, -, -, hh, -⟩, rfl⟩ := h
   have hq : q.1.c0 = rdCN := hc0.symm.trans (hJ1 _ _ hJe)
-  have hqh : q.1.h = 257#64 := hh.symm.trans h257
+  have hqh : q.1.h = 271#64 := hh.symm.trans h271
   obtain ⟨h1, h2, h3, -, -⟩ := Spike.Lib.X64HelloRodataSrc.rdCN_newBuf
   have ht := q.2.term
   have hv := q.2.ev
@@ -57,7 +57,7 @@ theorem jpL_rb {R : Region} {ms₀ : MemSide isa} {lab : Label → Int64} {J0 J1
   rw [← hv.2, h3] at hn
   simp only [Option.some.injEq] at hn
   have hoff := q.2.off
-  rw [hqh, show (Spike.Lib.X64.Alloc.mOf 257#64).toNat = 0 by decide] at hoff
+  rw [hqh, show (Spike.Lib.X64.Alloc.mOf 271#64).toNat = 0 by decide] at hoff
   have hroom := q.2.room
   have hcells := q.2.cells
   have hx0' : σx.regs.rax.toBitVec.toNat = b := hx0

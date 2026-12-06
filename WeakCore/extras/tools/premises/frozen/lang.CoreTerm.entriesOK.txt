@@ -1,0 +1,4 @@
+CoreLang.Ty : Type
+CoreTerm.armOK : CoreLang.Ty → Bool
+CoreTerm.entriesOK : List (String × CoreLang.Ty) → String → Bool
+  := fun tbl x => tbl.all fun z => z.fst != x || CoreTerm.armOK z.snd

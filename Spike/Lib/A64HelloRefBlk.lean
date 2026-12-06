@@ -26,6 +26,8 @@ import Spike.Lib.A64WakeRefBlk
 import Spike.Lib.A64HelloSpawnPl
 import Spike.Lib.A64HelloSpawnFailS
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.RefBlkH
 
 open Kraken Kraken.Promising Kraken.Promising.AArch64 Scc.Sem Scc.Sem.A64
@@ -111,9 +113,9 @@ the slots `MSS` names at the node's entry, kept by the block (`hk`), represented
 theorem placedSE_blkMSS {Λ : Scc.Sem.Layout} {lbl : Lbl} {l : WeakMem.AllocLabel} {ws : List TermRun.Word}
     {cP : Spike.Lib.Ctl} {sl : BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64} {cA me : BitVec 64}
     {exe : _root_.Executable} {endPc : Int64} {R : Region} {F : MachineData → Prop} {n : ND}
-    {blk : List Directive} (hsrc : Spike.Lib.HelloMainPreSrc.SpawnSrcH l ws cP)
+    {blk : List Directive} (hsrc : Spike.Lib.HelloMainPreSrc.SpawnSrcH lbs l ws cP)
     (hsl : Spike.Lib.HelloMainPreSrc.SlRep lbl ws sl.1.toNat sl.2.1.toNat sl.2.2.1.toNat sl.2.2.2.toNat)
-    (hcA : lbl l = some cA.toNat) (hme : lbl (Spike.Lib.WakeT1.mainTidLbl 2) = some me.toNat)
+    (hcA : lbl l = some cA.toNat) (hme : lbl (Spike.Lib.WakeT1.mainTidLbl lbs) = some me.toNat)
     (o0 : R.Off (-144)) (o2 : R.Off (-128)) (o3 : R.Off (-120)) (o4 : R.Off (-104)) (o5 : R.Off (-112))
     (hJ : ∀ σ c, n.J σ c → c = cP ∧ MSS sl cA me σ)
     (hk : ([-144, -128, -120, -104, -112] : List Int).all
@@ -127,8 +129,8 @@ theorem placedSE_blkMSS {Λ : Scc.Sem.Layout} {lbl : Lbl} {l : WeakMem.AllocLabe
   refine ⟨Spike.Lib.A64.HelloPh.SpawnPl.placedSE_spawnAtH (.slot (R.addr (-144)).toNat)
     (.slot (R.addr (-128)).toNat) (.slot (R.addr (-120)).toNat) (.slot (R.addr (-104)).toNat)
     (.slot (R.addr (-112)).toNat) hsrc ?_ ?_ ?_ ?_ ?_, fun _ h => h⟩
-  · refine ⟨_, Spike.Lib.WakeSrcCtl.placeVal_slot_abs hA o0, by decide, sl.1.toNat,
-      by simp [Scc.Sem.wordAddr, hl], ?_⟩
+  · refine ⟨_, Spike.Lib.WakeSrcCtl.placeVal_slot_abs hA o0, Scc.Sem.RefRep.intro (x := sl.1.toNat)
+      (by decide) (by simp [Scc.Sem.wordAddr, hl]) ?_⟩
     rw [Spike.Lib.WakeSrcCtl.arun_slot_keep _ _ blk ⟨n.pc, n.o, σ⟩ k k0, h0]; rfl
   · refine ⟨_, Spike.Lib.WakeSrcCtl.placeVal_slot_abs hA o2, by decide, ?_⟩
     rw [Spike.Lib.WakeSrcCtl.arun_slot_keep _ _ blk ⟨n.pc, n.o, σ⟩ k k2, h2]; exact hw2
@@ -189,7 +191,7 @@ theorem blk1H {R : Region} {F : MachineData → Prop} (hR : R.OK) (hal : R.base.
         (∀ X, codeOf lo SccCode.helloProg ".L22_wc_main.sp6" = some X → ∃ q < 9, pcOf s = X + 104 + 4 * q) ∨
         (pcOf s = (L.lab "scc_rt_abort").toBitVec.toNat ∧ x30At L ".L22_wc_main.sp15" s)) :
     BlkW (fun s c => RootWX.W2H L a ar Spike.Lib.HelloSrc.helloSrc Dt (ClH L) Ctx lbl lsize s c [] ∧
-        Spike.Lib.HelloH2Inv.X2H L (L.lab siteL) endX lbl' lsize' s c [])
+        Spike.Lib.HelloH2Inv.X2H lbs L (L.lab siteL) endX lbl' lsize' s c [])
       (Spike.Lib.A64ConsumerA.TakeCKS (L.lab siteL) (ClH L)) L.exe L.endPc R F nd blk := by
   obtain ⟨X, hX, hF⟩ := of_atLH (Bool.and_eq_true _ _ ▸ blkFactsH_ok).1
   simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, List.mem_range] at hF
@@ -274,8 +276,8 @@ open Spike.Lib.A64.Flow.Worker.Wake.SpawnFail (ofInt_add8 subs0_lt) in
 and `scc_rt_abort` with `.sp15`'s return address; the source placed from `PreH`'s slice and slots
 (`placedSE_blkMSS`). -/
 theorem refBlkH {l : WeakMem.AllocLabel} {ws : List TermRun.Word} :
-    RefO.BlkH L lbl l ws (fun s c => RootWX.W2H L a ar Spike.Lib.HelloSrc.helloSrc Dt (ClH L) Ctx lbl lsize s c [] ∧
-        Spike.Lib.HelloH2Inv.X2H L (L.lab siteL) endX lbl' lsize' s c [])
+    RefO.BlkH lbs L lbl l ws (fun s c => RootWX.W2H L a ar Spike.Lib.HelloSrc.helloSrc Dt (ClH L) Ctx lbl lsize s c [] ∧
+        Spike.Lib.HelloH2Inv.X2H lbs L (L.lab siteL) endX lbl' lsize' s c [])
       (Spike.Lib.A64ConsumerA.TakeCKS (L.lab siteL) (ClH L)) := by
   intro R m0 cP sl cA me hpre
   obtain ⟨hsrc, hsl, hcA, hme, hR, hal, hRlo, hhi, -⟩ := hpre

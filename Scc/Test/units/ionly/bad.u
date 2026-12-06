@@ -1,0 +1,6 @@
+-- A call that does not match the interface: --check-only checks the program
+-- against Q.i and refuses it.
+import Q
+
+def main(u : Unit) : Int =
+  tail inc(())

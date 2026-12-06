@@ -1,0 +1,6 @@
+TermRun.offs : WeakMem.Address → Nat → WeakMem.Address
+  := fun a k => { label := a.label, offset := a.offset + k }
+WeakMem.Address : Type
+WeakMem.Address.label : WeakMem.Address → WeakMem.AllocLabel
+WeakMem.Address.offset : WeakMem.Address → WeakMem.Offset
+WeakMem.Offset : Type

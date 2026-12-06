@@ -1,0 +1,1 @@
+reject_devarr_xchg.w:2:1: error: type error in 'f': xchgAt works on own buffers; use idx on a shared one

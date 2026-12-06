@@ -109,6 +109,7 @@ theorem cfgCoh_step {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg}
   cases h with
   | thread i hs _ => exact (TermLiveProps.threadSteps_coh hs hc).1
   | prom i a v w _ hw _ => exact (TermLiveProps.promise_coh c i a v w hc).1
+  | havoc i _ h _ => exact (TermLiveProps.havoc_coh h hc).1
 
 theorem cfgCoh_run {p : Prog} {k : Promises.Knobs} {arch : Arch} {c0 c : Cfg}
     (h : Steps p k arch c0 c) (h0 : CfgCoh c0) : CfgCoh c := by
@@ -206,7 +207,8 @@ theorem plant_vWr {c : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db
       l = some c.mem.size)
     (hbf : (promise c j a v w).boxFence = true)
     (hfr : ∀ q, th.nalloc ≤ q → sto (freshLabel (promise c j a v w).lbase (promise c j a v w).n j q) = none)
-    (hL : TermPtrRts.ThLbl { pfr := E1.pfr, box := E1.box } { th with promises := th.promises ++ [c.mem.size] })
+    (hL : TermPtrRts.ThLbl { pfr := E1.pfr, box := E1.box } { th with promises := th.promises ++ [c.mem.size] }
+      (fun l => E1.DevL l ∨ l < E1.prog.length))
     (hSC : TermTyped.StoClo E1) (hps : TermScope.ProgScopeOK p = true)
     (hD : TermScope.ThScopeI { th with promises := th.promises ++ [c.mem.size] })
     (hC : ∀ t', TermPtrRts.tminOf sto (stOf (promise c j a v w).mem (promise c j a v w).pairs { th with promises := th.promises ++ [c.mem.size] }) l = some t' →

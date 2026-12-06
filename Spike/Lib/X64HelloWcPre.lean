@@ -5,7 +5,7 @@ cells (`decide +kernel`). It is `X64WakeWcPre` at hello's `wc_main`:
 
     wc_main:          pushq %rbp; movq %rsp, %rbp; … subq $128, %rsp
                       movq %rdi, -8(%rbp) … movq %r8, -40(%rbp)      (the prologue, hWcPro)
-    .Lwc_main.entry:  movq $256, %rdi; movq $1, %rsi; movq $2, %rdx
+    .Lwc_main.entry:  movq $263, %rdi; movq $1, %rsi; movq $2, %rdx
                       call scc_rt_alloc                              (wcEH)
     .Lwc_main.x0:                                                   -- the exit `wXH .x18`
 
@@ -54,7 +54,7 @@ abbrev hWcPro : Bool := prologueIn SccCode.helloCells "wc_main" ".Lwc_main.chk" 
 theorem hello_wcPro : hWcPro = true := by decide +kernel
 
 /-- `wc_main`'s `.entry` block: the box allocation's arguments, the call. -/
-def wcEH : List (Directive × Nat) := (parse("movq $256, %rdi
+def wcEH : List (Directive × Nat) := (parse("movq $263, %rdi
 movq $1, %rsi
 movq $2, %rdx
 call scc_rt_alloc")).zip [7, 7, 7, 5]
@@ -89,7 +89,7 @@ entry with its arguments (at `J1`, the source advanced in the block), the return
 def wNH : WN → ND
   | .e => ⟨lab ".Lwc_main.entry", oWRH, Hello1.wJ R (wcJH J0)⟩
   | .call => ⟨lab "scc_rt_alloc", ⟨-144, []⟩, fun σ c => wcJH J1 σ c ∧ σ.regs.get64 .rbp = R.addr (-8) ∧
-      σ.regs.rdi.toBitVec = 256#64 ∧ σ.regs.rsi.toBitVec = 1#64 ∧ σ.regs.rdx.toBitVec = 2#64 ∧
+      σ.regs.rdi.toBitVec = 263#64 ∧ σ.regs.rsi.toBitVec = 1#64 ∧ σ.regs.rdx.toBitVec = 2#64 ∧
       σ.slot (-144) = (lab ".Lwc_main.x0").toBitVec⟩
 
 /-- **The exits**: the allocator's return at `.x22` (its return's facts, the frame and `%rbp` kept), and its
@@ -144,7 +144,7 @@ limit word's facts for its frame of 128 below the saved `%rbp`, `hlim`) to the a
 its heap abort.
 - The entry block takes a local run from each of `J0`'s controls to one of `J1` at the same state (`hloc`).
 - At `J1` the source is at a box allocation the allocator's premises hold for (`Call.OKB`: hello.w's
-  `let o = new z`), with header `256`, one object of two units (`hq`).
+  `let o = new z`), with header `263`, one object of two units (`hq`).
 - The counter and the headers the allocator may store are unmapped in private memory under `F` (`hmem`).
 - The allocator's return keeps the hold recording the counter's old value (`Alloc.EB`).
 - Its states lie in `W`, none moved by `K` (`hW`). -/
@@ -156,7 +156,7 @@ theorem hello_wc_pre_segW {W : Frag isa} {K : State → State → Prop}
       (σ.regs.rsp.toBitVec - 8#64 - (128 : Int64).toBitVec))
     (hloc : ∀ σ c, J0 σ c → ∃ c', LocalRun p c c' ∧ J1 σ c')
     (hq : ∀ σ c, J1 σ c → ∃ q : Call, q.OKB ms (_root_.Executable.labels exe).label ∧ q.c0 = c ∧
-      q.h = 256#64 ∧ q.k = 1#64 ∧ q.u ms = 2#64)
+      q.h = 263#64 ∧ q.k = 1#64 ∧ q.u ms = 2#64)
     (hmem : ∀ q : Call, q.OKB ms (_root_.Executable.labels exe).label → ∀ a : BitVec 64,
       (a = BitVec.ofNat 64 ms.ctr ∨ ∃ o, o + ms.units q.n q.τ ≤ ms.cells ∧ a.toNat = q.hdrAt ms o) →
       ∀ m, F m → Mem.loadInt m.dmem a 8 = none) :

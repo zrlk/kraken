@@ -25,7 +25,11 @@
 # `hello1x64/hello1.s` (the x86-64 `hello1` certificate's text, linked the
 # same way, `Spike/Test/Hello1LinkedX64.lean`), `ret0x64lld/ret0` from
 # `ret0x64lld/ret0.s` (the x86-64 `ret0` text again, linked by `ld.lld
-# -static`, `.rodata` below the code; `Spike/Test/Ret0LldX64.lean`), `ret0a64/ret0` from `ret0a64/ret0.s`
+# -static -z separate-code`, `.rodata` below the code, `.text` on a fresh
+# page: the x86-64 `.text` has no alignment of its own, and without the
+# option `ld.lld` puts it right after `.rodata`, on whatever boundary that
+# leaves, which the reader refuses unless 16-aligned;
+# `Spike/Test/Ret0LldX64.lean`), `ret0a64/ret0` from `ret0a64/ret0.s`
 # (the AArch64 `ret0` certificate's text, linked as `run.sh` links it,
 # `Spike/Test/Ret0LinkedA64.lean`), and `hello1a64/hello1` from
 # `hello1a64/hello1.s` (the AArch64 `hello1` certificate's text, linked the
@@ -44,9 +48,11 @@
 # as `run.sh` links x86-64 binaries, GNU `ld`'s default `.text` at
 # `0x401000`, `Spike/Test/HelloLinkedX64Elf.lean`), and `hello1rawx64/hello1`
 # and `hello1rawa64/hello1` from `hello1rawx64/hello1.s` and
-# `hello1rawa64/hello1.s` (`scc --host raw -S` of `hello1`, uncertified;
-# linked with `raw.ld`: the text at 0, `.rodata` and the data on fresh 64 KiB
-# granules; `Spike/Test/Hello1RawLinkedX64.lean`,
+# `hello1rawa64/hello1.s` (`scc --host raw -S` of `hello1`, uncertified, with
+# the unit's own routine table, section `.scc_kabi`; `--host raw` implies the
+# granule pass, so the text is one whole granule with its granule word; linked
+# with `raw.ld`: the text at 0, `.rodata` on a fresh 64 KiB granule, then the
+# routine table first in the writable segment on the next; `Spike/Test/Hello1RawLinkedX64.lean`,
 # `Spike/Test/Hello1RawLinkedA64.lean`), and `hello1x64g/hello1` and
 # `hello1a64g/hello1` from `hello1x64g/hello1.s` and `hello1a64g/hello1.s`
 # (`scc --granule -S` of `hello1`, the post-pass text; linked as
@@ -70,7 +76,8 @@
 # each against the same ISA's Linux `hello1` fixture (`hello1x64/hello1`,
 # `hello1a64/hello1`), with the fixture's assembler text and `raw.ld` for the
 # position-independence checks (relocations of the object; the same bytes
-# linked at two other bases), and exits 1 when a check fails.
+# linked at two other bases), and the granule words (the text whole granules,
+# each granule's word naming the descriptor), and exits 1 when a check fails.
 set -eu
 LAKE=${LAKE:-lake}
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -119,7 +126,7 @@ link() {
     hello1x64g/hello1) mkdir -p "$2/hello1x64g" && as -o "$TMP/hello1g.o" "$D/hello1x64g/hello1.s" &&
        ld -static -o "$2/hello1x64g/hello1" "$TMP/hello1g.o" ;;
     ret0x64lld/ret0) mkdir -p "$2/ret0x64lld" && as -o "$TMP/ret0.o" "$D/ret0x64lld/ret0.s" &&
-       ld.lld -static -o "$2/ret0x64lld/ret0" "$TMP/ret0.o" ;;
+       ld.lld -static -z separate-code -o "$2/ret0x64lld/ret0" "$TMP/ret0.o" ;;
     ret0x64lldg/ret0) mkdir -p "$2/ret0x64lldg" && as -o "$TMP/ret0g.o" "$D/ret0x64lldg/ret0.s" &&
        ld.lld -static -o "$2/ret0x64lldg/ret0" "$TMP/ret0g.o" ;;
     ret0a64/ret0) mkdir -p "$2/ret0a64" &&
@@ -148,10 +155,12 @@ link() {
        $A64_CC $(a64_flags 1) -o "$2/helloa64/hello" "$D/helloa64/hello.s" ;;
     hellox64/hello) mkdir -p "$2/hellox64" && as -o "$TMP/hello.o" "$D/hellox64/hello.s" &&
        ld -static -o "$2/hellox64/hello" "$TMP/hello.o" ;;
+    # the object's name is in the executable's symbol table: `hello1rawk.o` keeps the
+    # file byte-identical to the published raw sample
     hello1rawx64/hello1) mkdir -p "$2/hello1rawx64" &&
-       as -o "$TMP/hello1raw.o" "$D/hello1rawx64/hello1.s" &&
+       as -o "$TMP/hello1rawk.o" "$D/hello1rawx64/hello1.s" &&
        ld -static -T "$D/raw.ld" -z max-page-size=65536 -z noexecstack \
-         -o "$2/hello1rawx64/hello1" "$TMP/hello1raw.o" ;;
+         -o "$2/hello1rawx64/hello1" "$TMP/hello1rawk.o" ;;
     hello1rawa64/hello1) mkdir -p "$2/hello1rawa64" &&
        clang --target=aarch64-linux-gnu -march=armv8.4-a -nostdlib -static -fuse-ld=lld \
          -Wl,-T,"$D/raw.ld",-z,max-page-size=65536,--build-id=none \

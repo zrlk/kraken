@@ -1,0 +1,8 @@
+CoreLang.KEnv : Type
+CoreLang.KEnv.ask : CoreLang.KEnv → Nat → Bool → (CoreLang.Kind → Bool) → Bool
+  := fun ke k onRec f =>
+  match ke[k]? with
+  | some (some κ) => f κ
+  | some none => onRec
+  | none => false
+CoreLang.Kind : Type

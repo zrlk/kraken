@@ -26,6 +26,8 @@ import Spike.Lib.WakeOkW
 import Spike.Lib.WakeAssembly
 import Spike.Lib.PlaceWRt
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeWorkerR
 
 open CoreLang CoreTerm
@@ -111,15 +113,16 @@ theorem hmp_IR : ∀ w L wr, ((wakeDR hp i ok exe endPc kp).ms w).mp L wr →
 variable {arch : WeakMem.Arch} {R1 : Cfg → TermRun.Cfg → Prop} {μ : Marks} {M : WakeM0.MSide {g : Gh // ok g}}
   {r0 r1 : {g : Gh // ok g} → Range}
 
+variable (lbs) in
 /-- **The instance's relation at `wakeDR`** (`wakeQI`'s data, main side
 `M`, marks `μ`). -/
 noncomputable abbrev QIR (arch : WeakMem.Arch) (R1 : Cfg → TermRun.Cfg → Prop) (μ : Marks)
     (M : WakeM0.MSide {g : Gh // ok g}) (r0 r1 : {g : Gh // ok g} → Range) : WakeRel :=
-  WakeQ.wakeQ arch R1 {g : Gh // ok g} (wakeSR ·.1) (·.1.cT) (·.1.cS) (·.1.pT)
+  WakeQ.wakeQ lbs arch R1 {g : Gh // ok g} (wakeSR ·.1) (·.1.cT) (·.1.cS) (·.1.pT)
     (fun g => wakeP abi μ (wakeLocs hp i g.1)) (fun g => wakeG' hp i g.1) M (wakeDR hp i ok exe endPc kp) r0 r1
 
 /-- **`WCompatX`** at `wakeDR`: closed. -/
-theorem hx_IR : WCompatX (QIR hp i ok exe endPc kp arch R1 μ M r0 r1) (wakeDR hp i ok exe endPc kp) :=
+theorem hx_IR : WCompatX (QIR lbs hp i ok exe endPc kp arch R1 μ M r0 r1) (wakeDR hp i ok exe endPc kp) :=
   WakeAssembly.wCompatX_of WakeQ.hPT0 WakeQ.hKR WakeQ.hown fun _ => WakeG.wakeG_cT (G0 := _) _
 
 /-- **`WCompat`** at `wakeDR`, the records' facts `GhOK` (`hok`); open:
@@ -128,7 +131,7 @@ theorem hC_IR [Kraken.Executable.ValidLayout exe] (hok : ∀ g, ok g → GhOK (R
     (hl : Lays exe wakeProg kp) (hend : endPc = endOf exe wakeProg kp)
     (hμ : μ.site .take = some ((_root_.Executable.labels exe).label Scc.Lower.Names.takeSite).toBitVec.toNat ∧
       μ.site .release = some ((_root_.Executable.labels exe).label Scc.Lower.Names.releaseSite).toBitVec.toNat) :
-    WCompat (QIR hp i ok exe endPc kp arch R1 μ M r0 r1) (wakeDR hp i ok exe endPc kp)
+    WCompat lbs (QIR lbs hp i ok exe endPc kp arch R1 μ M r0 r1) (wakeDR hp i ok exe endPc kp)
       μ (RuntimeLayout.ofPlaceW hp i).Λ arch := by
   have hD : ∀ w s c, (wakeDR hp i ok exe endPc kp).Wi w s c → Spike.Lib.A64.Flow.Worker.NN exe endPc s ∧ WideX exe s :=
     fun w s c h => ⟨(wakeDR_inv hp i ok exe endPc kp w s c h).1.1, (wakeDR_inv hp i ok exe endPc kp w s c h).2⟩
@@ -190,11 +193,11 @@ theorem wake_obligations_IWR {Ab Ac : State → Prop}
     (hoff : ∀ s c, Spike.Lib.A64WakeOff.AbOffA lab s c →
       ∀ k a, ((target (kernel 2) E).marks asm (RuntimeLayout.ofPlaceW hp i).Λ).abortAt k = some a → pcOf s ≠ a)
     /- (worker side; `hC_IR` / `hx_IR`) -/
-    (hC : WCompat (WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff) D r0 r1) D
+    (hC : WCompat lbs (WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff) D r0 r1) D
       ((target (kernel 2) E).marks asm (RuntimeLayout.ofPlaceW hp i).Λ) (RuntimeLayout.ofPlaceW hp i).Λ arch)
-    (hx : WCompatX (WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff) D r0 r1) D)
+    (hx : WCompatX (WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff) D r0 r1) D)
     /- (its `relW0` is `WakeInst.relW0_I`) OPEN -/
-    (hC0 : WakeM0.WCompat0 (WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff) D r0 r1)
+    (hC0 : WakeM0.WCompat0 (WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff) D r0 r1)
       (wakeM hp i ok lab _ hoff)
       ((target (kernel 2) E).marks asm (RuntimeLayout.ofPlaceW hp i).Λ) (RuntimeLayout.ofPlaceW hp i).Λ)
     /- OPEN -/
@@ -208,7 +211,7 @@ theorem wake_obligations_IWR {Ab Ac : State → Prop}
       CertAfter abi Arch.armv8 ((target (kernel 2) E).marks asm (RuntimeLayout.ofPlaceW hp i).Λ) tid
         (afterClone abi d tid th stack tls r) →
       ∃ s', (wakeS arch).Run s [] s' ∧
-        (WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff) D r0 r1).Post
+        (WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff) D r0 r1).Post
           (RuntimeLayout.ofPlaceW hp i).Λ (afterClone abi d tid th stack tls r) s')
     /- (`hW_IR` at `D := wakeDR`) the worker's states keep the
     record's `wakeZX` -/
@@ -226,7 +229,7 @@ theorem wake_obligations_IWR {Ab Ac : State → Prop}
     (hpa : textProgram asm = .ok po.prog)
     /- (`rfl` at wake's worker sides) -/ (hDp : D.p = Spike.Lib.WakeT1.wakeSrc := by rfl) :
     WakeObligations arch (RuntimeLayout.ofPlaceW hp i).Λ B asm
-      (WakeQ.wakeQ arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff) D r0 r1) E (TiPre Ab Ac) :=
+      (WakeQ.wakeQ lbs arch R1 _ SR cT cS pT P G (wakeM hp i ok lab _ hoff) D r0 r1) E (TiPre Ab Ac) :=
   WakeAssemblyI.wake_obligations_I hp i hoff hC hx hC0 hstart O spawn
     (fun w s c h => Spike.Lib.A64.Flow.Worker.Wake.ZX.hhalt1_ofX (ι := Unit) (Wi := fun _ => D.Wi w) hend
       (cOf := id) (fun _ s c h => hW w s c h) () s c h)

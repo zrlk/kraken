@@ -1,0 +1,8 @@
+Promises.TVal : Type
+Promises.Thread : Type
+  | Promises.Thread.mk : List WeakMem.Instr → (WeakMem.Reg → Promises.TVal) → WeakMem.VState → List WeakMem.Ts → Promises.Thread
+  fields #[prog, regs, vs, promises]
+WeakMem.Instr : Type
+WeakMem.Reg : Type
+WeakMem.Ts : Type
+WeakMem.VState : Type

@@ -18,6 +18,8 @@ import Spike.Lib.HelloEmitStep
 import Spike.Lib.HelloEmitRet
 import Spike.Lib.HelloStep1Sys
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloEmitW1
 
 open CoreLang CoreTerm
@@ -33,22 +35,24 @@ open Spike.Lib.HelloByteOutP (ByteOutP)
 open Spike.Lib.HelloKRE (KRHE)
 open Spike.Lib.HelloStep1Sys (Write1StepP)
 
+variable (lbs) in
 /-- (S4, `HelloEmitRet.post_retC`) **A return of the worker's
 `write(1, buf, n)` keeps `Post`**: at the common parts with the worker in
 its invariant at some control and, with no byte out, at the source worker's
 control. -/
 def EmitRetP (Q : WakeRel) (D : WSideH Q.ι) (μ : Marks) (Λ : Scc.Sem.Layout) (arch : WeakMem.Arch) : Prop :=
-  ∀ w t s t0 t1 s0 s1 ts tp sp oc buf n (r : BitVec 64) es t', PartsC Q D Λ w t s t0 t1 s0 s1 ts tp sp oc →
+  ∀ w t s t0 t1 s0 s1 ts tp sp oc buf n (r : BitVec 64) es t', PartsC lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc →
     SrcSem.mainExit s = [] → (∃ c fs, D.Wi w t1.st c fs) → abi.atSys t1.st = true →
     (t.2.wr 1 = 0 → D.Wi w t1.st (Ctl.of s1) s1.stack) →
     decode abi.nrs (abi.nr t1.st) (abi.arg t1.st) = some (.write 1 buf n) →
     sysStep abi Arch.armv8 1 t (.ret r) = some (es, t') → CertAfter abi Arch.armv8 μ 1 t' →
     ∃ s', (helloS arch).Run s (obs es) s' ∧ Q.Post Λ t' s'
 
+variable (lbs) in
 /-- **Every step of the worker mid-`write` keeps `Post`**: from `PartsE`
 off the worker's invariant. -/
 def Write1StepE (Q : WakeRel) (D : WSideH Q.ι) (μ : Marks) (Λ : Scc.Sem.Layout) (arch : WeakMem.Arch) : Prop :=
-  ∀ w t s t0 t1 s0 s1 ts tp sp oc es t', PartsE Q D Λ w t s t0 t1 s0 s1 ts tp sp oc → HelloStep1.PrivAt Λ t →
+  ∀ w t s t0 t1 s0 s1 ts tp sp oc es t', PartsE lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc → HelloStep1.PrivAt Λ t →
     ¬ D.Wi w t1.st (Ctl.of s1) s1.stack → SrcSem.mainExit s = [] → (machine (kernel 2)).Step μ 1 t es t' →
     CertAfter abi Arch.armv8 μ 1 t' → ∃ s', (helloS arch).Run s (obs es) s' ∧ Q.Post Λ t' s'
 
@@ -104,20 +108,20 @@ variable {Q : WakeRel} {D : WSideH Q.ι} {μ : Marks} {Λ : Scc.Sem.Layout} {arc
   {AbW : isaLSE2.State → Prop} {r0 r1 : Q.ι → Range}
 
 /-- **`EmitRetP` by `HelloEmitRet.post_retC`.** -/
-theorem emitRetP_of (hC : WCompatH Q D μ Λ arch AbW) (hKR : Q.KR = KRHE D r0 r1) (hpt1 : Q.PT1 = PT1hE D)
+theorem emitRetP_of (hC : WCompatH lbs Q D μ Λ arch AbW) (hKR : Q.KR = KRHE D r0 r1) (hpt1 : Q.PT1 = PT1hE lbs D)
     (hES : EmitShapeF D) (hown : Q.own = WakeOwn.wakeOwn)
     (hNP : ∀ w x (t : Thread isaLSE2) mem, (Q.P w).noProm t.st →
       CertOkC Arch.armv8 (certSem abi Arch.armv8 μ x 1) 1 t mem → t.prom = []) :
-    EmitRetP Q D μ Λ arch :=
+    EmitRetP lbs Q D μ Λ arch :=
   fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ h hex hW hat hWi0 hd hs hca =>
     HelloEmitRet.post_retC hC hKR hpt1 hES hown hNP h hex hW hat hWi0 hd hs hca
 
 /-- **`print`'s `write` to fd 1 keeps `Post`** (`Write1StepP`): a byte pick
 by `post_byteH`, a return by `EmitRetP`; `sysStep` takes no abort pick. -/
-theorem write1StepP_of (hC : WCompatH Q D μ Λ arch AbW) (hKR : Q.KR = KRHE D r0 r1) (hpt1 : Q.PT1 = PT1hE D)
+theorem write1StepP_of (hC : WCompatH lbs Q D μ Λ arch AbW) (hKR : Q.KR = KRHE D r0 r1) (hpt1 : Q.PT1 = PT1hE lbs D)
     (hlbl : ∀ w, D.lbl w = (Q.SR w).lbl) (hfz : ByteFrz Q D Λ)
     (hown : Q.own = WakeOwn.wakeOwn) (hbo : ∀ w fs, (D.ms w fs).bo = ByteOutP helloSrc (D.lbl w))
-    (hES : EmitShapeF D) (hRet : EmitRetP Q D μ Λ arch) : Write1StepP Q D μ Λ arch := by
+    (hES : EmitShapeF D) (hRet : EmitRetP lbs Q D μ Λ arch) : Write1StepP lbs Q D μ Λ arch := by
   intro w t s t0 t1 s0 s1 ts tp sp oc es t' p buf n h ⟨_, hE, hpk⟩ hP hex hat hc _ hs hca
   cases p with
   | byte rd => exact post_byteH hC hKR hpt1 hlbl hfz hpk hE hown hbo hES h hP hex hat hc hs hca
@@ -130,10 +134,10 @@ theorem write1StepP_of (hC : WCompatH Q D μ Λ arch AbW) (hKR : Q.KR = KRHE D r
 the worker is at its `write(1, …)` (`EmitPh`), so the step is a system
 call (`A64HelloWriteK.step_twrite`): a byte pick by `post_byteE`, a return
 by `EmitRetP` (bytes out by the link's converse), no abort pick. -/
-theorem write1StepE_of (hC : WCompatH Q D μ Λ arch AbW) (hKR : Q.KR = KRHE D r0 r1) (hpt1 : Q.PT1 = PT1hE D)
+theorem write1StepE_of (hC : WCompatH lbs Q D μ Λ arch AbW) (hKR : Q.KR = KRHE D r0 r1) (hpt1 : Q.PT1 = PT1hE lbs D)
     (hlbl : ∀ w, D.lbl w = (Q.SR w).lbl) (hfz : ByteFrz Q D Λ)
     (hown : Q.own = WakeOwn.wakeOwn) (hbo : ∀ w fs, (D.ms w fs).bo = ByteOutP helloSrc (D.lbl w))
-    (hES : EmitShapeF D) (hRet : EmitRetP Q D μ Λ arch) : Write1StepE Q D μ Λ arch := by
+    (hES : EmitShapeF D) (hRet : EmitRetP lbs Q D μ Λ arch) : Write1StepE lbs Q D μ Λ arch := by
   intro w t s t0 t1 s0 s1 ts tp sp oc es t' h ⟨_, hE, hpk⟩ hn hex hst hca
   obtain ⟨-, hat, ⟨buf, n, hd⟩, -⟩ := h.pt1
   obtain ⟨p, hs⟩ := A64HelloWriteK.step_twrite h.t1_get hat hd hst
@@ -151,9 +155,9 @@ theorem write1StepE_of (hC : WCompatH Q D μ Λ arch AbW) (hKR : Q.KR = KRHE D r
 source is off its exit while the process runs (`hml`, as
 `HelloStep1D.printStep1_of`'s), and the step at the worker's `write` is a
 `sysStep` with `CertAfter` (`step_twriteC`). -/
-theorem emitStep1_of (hpt1 : Q.PT1 = PT1hE D) (hwe : Write1StepE Q D μ Λ arch)
+theorem emitStep1_of (hpt1 : Q.PT1 = PT1hE lbs D) (hwe : Write1StepE lbs Q D μ Λ arch)
     (hml : ∀ t s, Q.Post Λ t s → t.2.exited = none → SrcSem.mainExit s = []) :
-    HelloStep1.EmitStep1 Q D μ Λ arch := by
+    HelloStep1.EmitStep1 lbs Q D μ Λ arch := by
   intro w t s t0 t1 s0 s1 ts tp sp oc es t' h hpk hn hs
   have hex := hml t s (h.post hpt1) hs.runs.2.1
   obtain ⟨-, hat, ⟨buf, n, hd⟩, -⟩ := h.pt1

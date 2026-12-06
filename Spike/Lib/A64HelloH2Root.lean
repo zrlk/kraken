@@ -25,6 +25,8 @@ import Spike.Lib.A64WakeSrcCtl
 import Spike.Lib.A64HelloCloneSeg
 import Spike.Lib.A64WakeHClW
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.H2Root
 
 open CoreLang CoreTerm
@@ -52,7 +54,7 @@ set_option hygiene false in
 local notation "Ly" => RuntimeLayout.ofPlaceW hpw IH
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
 
 set_option hygiene false in
 /-- The take site. -/
@@ -90,26 +92,26 @@ theorem hna_H (ho : o.prog = SccCode.helloProg) : clonePcH (Ly) ≠ ((AT)).toBit
   omega
 
 /-- **`H2StmtH` at hello's root** (see the module doc). -/
-theorem h2Stmt_root (P : HelloRootPrem (Ly) (LB)) {ls0 : Lsize}
+theorem h2Stmt_root (P : HelloRootPrem lbs (Ly) (LB)) {ls0 : Lsize}
     /- the fence's extra fact is `X2H` at the level's placement and sizes -/
-    (hX2 : P.X2 = fun l b n l' b' n' => X2H (Ly) (AT) (Ly).endPc (lbl2H (LB) l b l' b') ((S2) l n l' n'))
+    (hX2 : P.X2 = fun l b n l' b' n' => X2H lbs (Ly) (AT) (Ly).endPc (lbl2H (LB) l b l' b') ((S2) l n l' n'))
     /- the root's ghosts are `GJ1RH` (`GsH1`'s pin, the region and frame condition the real run's) -/
     (hG : P.G = fun l b _ _ _ _ => GJ1RH (Ly) (Spike.Lib.A64ConsumerA.upd (LB) l b) l)
     /- the level's extra fact at the clone: the child's stack private -/
     (hWc : ∀ l b n l' b' n' s c, P.Wc l b n l' b' n' s c → Spike.Lib.A64.Flow.Ret0.StackM (r1Of (Ly).lab) s.st.1)
     /- The refusal path's obligations inside the level. -/
     (hobl : ∀ l b n l' b' n', Spike.Lib.A64.HelloPh.Fresh2H P.ar (LB) l b n l' b' n' →
-      RefOblH (Ly) P.F0 (P.G l b n l' b' n') l' b' (slWsH l) n'
+      RefOblH lbs (Ly) P.F0 (P.G l b n l' b' n') l' b' (slWsH l) n'
         (fun s c fs => P.W2 l b n l' b' n' s c fs ∧ P.X2 l b n l' b' n' s c fs) (TakeCKS (AT) (ClH (Ly)))
         (lbl2H (LB) l b l' b') (P.ms2 l b n l' b' n')) :
-    H2StmtH P.W2 (TakeCKS (AT) (ClH (Ly))) P.ar (LB) P.ms2 (Ly) (Ly).endPc
-      (fun l b n l' b' n' s c => BoxMH (Ly) (P.msB l b n) P.F0 (P.G l b n l' b' n') l' b' (slWsH l) n' s c ∧
+    H2StmtH lbs P.W2 (TakeCKS (AT) (ClH (Ly))) P.ar (LB) P.ms2 (Ly) (Ly).endPc
+      (fun l b n l' b' n' s c => BoxMH lbs (Ly) (P.msB l b n) P.F0 (P.G l b n l' b' n') l' b' (slWsH l) n' s c ∧
         Spike.Lib.A64.KeepUn.U (r1Of (Ly).lab) s)
-      (inv2H P.W2 (TakeCKS (AT) (ClH (Ly))) P.ms2 (Ly) (AT) (Ly).endPc (LB) ls0) := by
+      (inv2H lbs P.W2 (TakeCKS (AT) (ClH (Ly))) P.ms2 (Ly) (AT) (Ly).endPc (LB) ls0) := by
   refine Spike.Lib.HelloH2Box.h2Stmt_box (ls0 := ls0) P.ar
-    (CP := fun l b n l' b' n' => CloneMidH (Ly) P.F0 (P.G l b n l' b' n') (P.W2 l b n l' b' n') (P.Wc l b n l' b' n')
+    (CP := fun l b n l' b' n' => CloneMidH lbs (Ly) P.F0 (P.G l b n l' b' n') (P.W2 l b n l' b' n') (P.Wc l b n l' b' n')
       l' b' (slWsH l) n')
-    (Ref := fun l b n l' b' n' => RefH (Ly) P.F0 (P.G l b n l' b' n') (P.W2 l b n l' b' n') (P.Wc l b n l' b' n')
+    (Ref := fun l b n l' b' n' => RefH lbs (Ly) P.F0 (P.G l b n l' b' n') (P.W2 l b n l' b' n') (P.Wc l b n l' b' n')
       l' b' (slWsH l) n')
     (fun l b n l' b' n' hl hb hl' hb' => ?_) (fun l b n l' b' n' hl hb hl' hb' => ?_)
     (fun l b n l' b' n' _ _ _ _ s c fs h r hr => Spike.Lib.A64.HelloPh.RefH.hret_H h r hr)

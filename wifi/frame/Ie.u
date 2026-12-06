@@ -1,0 +1,66 @@
+-- IEEE 802.11 elements: a sequence of (element id, length, length bytes of body) in b[p..e), as
+-- in the body of a beacon, probe response or association frame after its fixed fields.
+--
+--   ieFind{n}(b, nv, p, e, i) -> (code, pos)
+--       code 0: the first element with id i starts at b[pos] (its length at b[pos + 1], its body
+--       at b[pos + 2..)); 1: no such element, and every element fits in [p, e); 2: an element
+--       starting at pos runs past e (or e is below p).  Elements after the one found are not
+--       looked at.
+--   ieOk{n}(b, nv, p, e) -> 0 when the elements tile [p, e) exactly, else 2.
+--   ieVendor{n}(b, nv, p, e, oui, t) -> (code, pos) as ieFind, for the first vendor-specific
+--       element (id 221) whose body starts with the 3-byte OUI (as a 24-bit number) and type t.
+--
+-- Ids above 255 match nothing, so ieFind with id 256 is the walk alone.
+
+import Bytes
+import Fb
+
+def ieFind{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int * Int) : Int * Int =
+  let (b, nv, p, e, i) = a
+  if p = e then
+    ret (1, 0)
+  else if (fLe((p + 2), e)) = 1 then
+    let q = (p + 2) + fByte{n}(b, nv, (p + 1))
+    if (fLe(q, e)) = 1 then
+      if (fByte{n}(b, nv, p)) = i then
+        ret (0, p)
+      else
+        tail ieFind{n}(b, nv, q, e, i)
+    else
+      ret (2, p)
+  else
+    ret (2, p)
+
+def ieOk{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int) : Int =
+  let (b, nv, p, e) = a
+  let (c, q) = ieFind{n}(b, nv, p, e, 256)
+  if c = 1 then
+    ret 0
+  else
+    ret 2
+
+-- 1 when the element at b[q] has a body of at least 4 bytes starting with oui and t.
+def ieIsVendor{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int * Int) : Int =
+  let (b, nv, q, oui, t) = a
+  if (fLe(4, (fByte{n}(b, nv, (q + 1))))) = 1 then
+    let o = toInt (fop shr (cvt U64 (get4{n}(b, nv, (q + 2)))) (cvt U64 8))
+    if o = oui then
+      if (fByte{n}(b, nv, (q + 5))) = t then
+        ret 1
+      else
+        ret 0
+    else
+      ret 0
+  else
+    ret 0
+
+def ieVendor{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int * Int * Int) : Int * Int =
+  let (b, nv, p, e, oui, t) = a
+  let (c, q) = ieFind{n}(b, nv, p, e, 221)
+  if c = 0 then
+    if (ieIsVendor{n}(b, nv, q, oui, t)) = 1 then
+      ret (0, q)
+    else
+      tail ieVendor{n}(b, nv, (q + (2 + fByte{n}(b, nv, (q + 1)))), e, oui, t)
+  else
+    ret (c, q)

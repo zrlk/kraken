@@ -224,7 +224,7 @@ theorem seg_childRP {X : FragS isaLSE2} (hp : Lays exe helloProg kp) (hend : end
         (fun s c => X s c [fr])
         (hW.hZP fr R'' F'' hR'' hal'' hlo'' hhi'' hF'' hFF'' hFC σC c cE hJ hC .svc).toW)
     (fun m h => hdm m (hFF m h))
-    rfl rfl hv htag rfl (by simp [TermRun.cst, Promises.TVal.mk0, Scc.Sem.ValRep]) rfl
+    rfl rfl hv htag rfl (by simp [TermRun.cst, Promises.TVal.mk0, Scc.Sem.ValRep, Scc.Sem.ValRepT]) rfl
     (hS.mono hFF) htp4 rfl rfl rfl hvu rfl
     (Wake.ZX.ProW.and (Z.wcR_hz hp hend hR' hal' (Int.le_trans hlo' (by decide)) hhi'
       (wcP_notPass w0 w1 w2 w3 w4)) hW.hz)

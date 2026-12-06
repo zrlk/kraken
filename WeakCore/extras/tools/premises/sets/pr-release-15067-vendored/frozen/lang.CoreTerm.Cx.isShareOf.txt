@@ -1,0 +1,9 @@
+CoreLang.Idx : Type
+CoreLang.Ty : Type
+CoreTerm.Cx : Type
+CoreTerm.Cx.eqI : CoreTerm.Cx → CoreLang.Idx → CoreLang.Idx → Bool
+CoreTerm.Cx.isShareOf : CoreTerm.Cx → CoreLang.Idx → String × CoreLang.Ty × Bool → Bool
+  := fun cx r x =>
+  match x with
+  | (fst, CoreLang.Ty.share s, true) => cx.eqI r s
+  | x => false

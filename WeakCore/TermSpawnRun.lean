@@ -171,6 +171,11 @@ theorem sysInvO_step (O : Obligations p k arch Sp Init MintOK c0 plantOf plantN)
   cases hs with
   | thread i hc hcert => exact sysInvO_thread O PS (TermFgnNew.fgnNew_of O.scope) hrun hN hc hcert hOL hOb
   | prom i a v w hi hw hcert => exact sysInvO_prom O PS hrun hN hi hw hcert hOL hOb
+  | havoc i _ hh _ =>
+    obtain ⟨th', rfl⟩ := TermSetTh.havoc_setC hN hh
+    refine ⟨Eg, Tot, HP, HS, cr, db, TermSetTh.sysInvN_havoc hN hh, ?_, ?_⟩
+    · unfold OwnLive at *; rw [TermSetTh.setC_size]; exact hOL
+    · unfold ObsAll at *; simpa only [TermSetTh.setC_size, TermSetTh.setC_mem, TermSetTh.setC_pairs] using hOb
 
 theorem sysInvO_run (O : Obligations p k arch Sp Init MintOK c0 plantOf plantN) (h0 : SysInvO p k arch Init MintOK c0)
     {c : Cfg} (hr : TermStep.Steps p k arch c0 c) : SysInvO p k arch Init MintOK c := by

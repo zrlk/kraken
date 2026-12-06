@@ -1,0 +1,89 @@
+-- Ethernet II and ARP (untrusted test).  A = 52:54:00:12:34:56 / 10.0.2.15,
+-- B = 52:54:00:12:34:57 / 10.0.2.2.  Expected output: t_arp.out, from ref.py.
+import Frame
+import Out
+
+def main(u : Unit) : Int =
+  let macA = 90520731923542
+  let macB = 90520731923543
+  let ipA = 167772687
+  let ipB = 167772674
+  -- A asks for B; B sees a request for it, A does not
+  let (f, e) = arpRequest(newFrm(42), macA, ipA, ipB)
+  let _ = pVal(e, 1)
+  let f1 = pFrm(f)
+  let (f2, v1) = arpCheck(f1, ipB)
+  let _ = pVal(v1, 1)
+  let (f3, v2) = arpCheck(f2, ipA)
+  let _ = pVal(v2, 1)
+  -- B answers in place; A sees a reply for it and reads B's MAC
+  let (f4, e2) = arpReply(f3, macB, ipB)
+  let _ = pVal(e2, 1)
+  let f5 = pFrm(f4)
+  let (f6, v3) = arpCheck(f5, ipA)
+  let _ = pVal(v3, 1)
+  let (f7, v4, m) = arpSender(f6, ipA)
+  let _ = pVal(v4, 1)
+  let _ = pVal(m, 6)
+  -- B does not answer the reply, which is addressed to A (13, frame unchanged), nor read
+  -- its sender
+  let (f8, e3) = arpReply(f7, macB, ipB)
+  let _ = pVal(e3, 1)
+  let (f9, v5, m2) = arpSender(f8, ipB)
+  let _ = pVal(v5, 1)
+  let f10 = pFrm(f9)
+  -- a request in a 60-byte (padded) frame
+  let (g, e4) = arpRequest(newFrm(60), macB, ipB, ipA)
+  let _ = pVal(e4, 1)
+  let g1 = pFrm(g)
+  let (g2, v6) = arpCheck(g1, ipA)
+  let _ = pVal(v6, 1)
+  -- bad requests: frame too short, MAC and IP out of range
+  let (h1, e5) = arpRequest(newFrm(41), macA, ipA, ipB)
+  let _ = pVal(e5, 1)
+  let (h2, e6) = arpRequest(newFrm(42), 281474976710656, ipA, ipB)
+  let _ = pVal(e6, 1)
+  let (h3, e7) = arpRequest(newFrm(42), macA, ipA, 4294967296)
+  let _ = pVal(e7, 1)
+  let (h4, e8) = arpReply(newFrm(42), 281474976710656, ipA)
+  let _ = pVal(e8, 1)
+  -- bad frames: short, wrong EtherType, wrong protocol type, wrong lengths, unknown op
+  let (k1, v7) = arpCheck(newFrm(41), ipB)
+  let _ = pVal(v7, 1)
+  let (k2, ek) = arpRequest(newFrm(42), macA, ipA, ipB)
+  let (k3, v8) = arpCheck(poke(k2, 13, 7), ipB)
+  let _ = pVal(v8, 1)
+  let (k4, v9) = arpCheck(poke(poke(k3, 13, 6), 15, 6), ipB)
+  let _ = pVal(v9, 1)
+  let (k5, v10) = arpCheck(poke(poke(k4, 15, 1), 19, 16), ipB)
+  let _ = pVal(v10, 1)
+  let (k6, v11) = arpCheck(poke(poke(k5, 19, 4), 21, 3), ipB)
+  let _ = pVal(v11, 1)
+  let (k7, e9) = arpReply(k6, macB, ipB)
+  let _ = pVal(e9, 1)
+  -- Ethernet header errors
+  let (q1, e10) = ethWrite(newFrm(13), macA, macB, 2048)
+  let _ = pVal(e10, 1)
+  let (q2, e11) = ethWrite(newFrm(14), macA, macB, 65536)
+  let _ = pVal(e11, 1)
+  let (q3, e12) = ethWrite(newFrm(14), macA, 281474976710656, 2048)
+  let _ = pVal(e12, 1)
+  let (q4, e13) = ethWrite(newFrm(14), macA, macB, 34525)
+  let _ = pVal(e13, 1)
+  let q5 = pFrm(q4)
+  -- malformed: frames whose length exceeds their buffer pass the size checks, and every
+  -- builder and parser reports the failed access as 50
+  let (z1, e14) = arpRequest(badFrm(1, 42), macA, ipA, ipB)
+  let _ = pVal(e14, 1)
+  let (z2, v12) = arpCheck(badFrm(1, 42), ipB)
+  let _ = pVal(v12, 1)
+  let (z3, e15) = arpReply(badFrm(1, 42), macB, ipB)
+  let _ = pVal(e15, 1)
+  let (z4, v13, z5) = arpSender(badFrm(1, 42), ipA)
+  let _ = pVal(v13, 1)
+  let (z6, e16) = ethWrite(badFrm(1, 14), macA, macB, 2048)
+  let _ = pVal(e16, 1)
+  -- a header that is readable up to byte 31 (4 words), the target IP at 38 is not
+  let (z7, v14) = arpCheck(pokeBE(badFrm(4, 42), 12, 8, 578149606592873988), ipB)
+  let _ = pVal(v14, 1)
+  ret 0

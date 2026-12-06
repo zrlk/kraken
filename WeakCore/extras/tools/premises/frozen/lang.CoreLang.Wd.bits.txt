@@ -1,0 +1,8 @@
+CoreLang.Wd : Type
+CoreLang.Wd.bits : CoreLang.Wd → Nat
+  := fun x =>
+  match x with
+  | CoreLang.Wd.w8 => 8
+  | CoreLang.Wd.w16 => 16
+  | CoreLang.Wd.w32 => 32
+  | CoreLang.Wd.w64 => 64

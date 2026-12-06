@@ -1,0 +1,15 @@
+WeakMem.RmwKind : Type
+WeakMem.RmwKind.apply : WeakMem.RmwKind → WeakMem.Val → WeakMem.Val → WeakMem.Val
+  := fun x x_1 x_2 =>
+  match x, x_1, x_2 with
+  | WeakMem.RmwKind.swap, x, o => o
+  | WeakMem.RmwKind.cas v, x, o => o
+  | WeakMem.RmwKind.add, WeakMem.Val.num n, WeakMem.Val.num k => WeakMem.Val.num (n + k)
+  | WeakMem.RmwKind.or, WeakMem.Val.num n, WeakMem.Val.num k => WeakMem.Val.num (n ||| k)
+  | WeakMem.RmwKind.and, WeakMem.Val.num n, WeakMem.Val.num k => WeakMem.Val.num (n &&& k)
+  | WeakMem.RmwKind.xor, WeakMem.Val.num n, WeakMem.Val.num k => WeakMem.Val.num (n ^^^ k)
+  | WeakMem.RmwKind.addW w, WeakMem.Val.num n, WeakMem.Val.num k => WeakMem.Val.num ((n + k) % 2 ^ w)
+  | x, x_3, x_4 => WeakMem.Val.undef
+WeakMem.Val : Type
+WeakMem.Val.num : Nat → WeakMem.Val
+WeakMem.Val.undef : WeakMem.Val

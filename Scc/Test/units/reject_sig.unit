@@ -1,0 +1,4 @@
+-- scc's own diagnostic (a sum type in a signature), in source names.
+unit sig
+module "Sig.u"
+root Main

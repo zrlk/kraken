@@ -115,7 +115,7 @@ variable {L : Loc → Prop} {N : Nat → Prop}
 (`SchedSF`) is matched by a target schedule run (`SchedRun`) with the same
 foreign appends, ending in a `SimState` for an extension of the map and the
 final set of thresholds. -/
-theorem SchedSF.sim {p r : Thread I × Memory} {sched : List (Option Msg)} (h : SchedSF A tid L N p sched r) :
+theorem SchedSF.sim [I.NoDev] {p r : Thread I × Memory} {sched : List (Option Msg)} (h : SchedSF A tid L N p sched r) :
     ∀ (ρ : TMap) (q : Thread I × Memory), SimState ρ N L p q →
       ∃ (ρ' : TMap) (N' : Nat → Prop) (q' : Thread I × Memory), SchedRun A tid q sched q' ∧
         SimState ρ' N' L r q' := by
@@ -147,7 +147,7 @@ promise set) is replayed under a schedule of foreign appends to watched
 locations, `StaleFree` at the thresholds in force at each step (`SchedSF`),
 has a matching interleaved run from `(t, M)` with the same appends that
 empties its promise set too. -/
-theorem certOk_extAppend {t : Thread I} {M : Memory} (hb : t.Bnd M.last) (hpb : ∀ s ∈ t.prom, s ≤ M.last)
+theorem certOk_extAppend [I.NoDev] {t : Thread I} {M : Memory} (hb : t.Bnd M.last) (hpb : ∀ s ∈ t.prom, s ≤ M.last)
     {sched : List (Option Msg)} {r : Thread I × Memory} (h : SchedSF A tid L (· = M.last) (t, M) sched r)
     (hr : r.1.prom = []) :
     ∃ q, SchedRun A tid (t, M) sched q ∧ q.1.prom = [] := by
@@ -158,7 +158,7 @@ theorem certOk_extAppend {t : Thread I} {M : Memory} (hb : t.Bnd M.last) (hpb : 
 replayed steps remain (no further foreign append), the replayed thread
 certifies (`CertOk`) against the memory it has then: the original memory with
 the foreign messages appended so far interleaved with its own writes. -/
-theorem certOk_extAppend_mid {t : Thread I} {M : Memory} (hb : t.Bnd M.last) (hpb : ∀ s ∈ t.prom, s ≤ M.last)
+theorem certOk_extAppend_mid [I.NoDev] {t : Thread I} {M : Memory} (hb : t.Bnd M.last) (hpb : ∀ s ∈ t.prom, s ≤ M.last)
     {s₁ : List (Option Msg)} {k : Nat} {r : Thread I × Memory}
     (h : SchedSF A tid L (· = M.last) (t, M) (s₁ ++ List.replicate k none) r) (hr : r.1.prom = []) :
     ∃ q₁, SchedRun A tid (t, M) s₁ q₁ ∧ CertOk A tid q₁.1 q₁.2 := by
@@ -170,7 +170,7 @@ theorem certOk_extAppend_mid {t : Thread I} {M : Memory} (hb : t.Bnd M.last) (hp
 (`EnvExt`: the memory only grows) and leave thread `tid` unchanged, a
 certification run of `tid` at `c` that is `StaleFree` at `|c.mem|` for the
 locations the new messages write transfers to `c'`. -/
-theorem certOk_envExt {c c' : Config I} (he : EnvExt tid c c') {t : Thread I} (ht' : c'.threads[tid]? = some t) (hb : t.Bnd c.mem.last) (hpb : ∀ s ∈ t.prom, s ≤ c.mem.last)
+theorem certOk_envExt [I.NoDev] {c c' : Config I} (he : EnvExt tid c c') {t : Thread I} (ht' : c'.threads[tid]? = some t) (hb : t.Bnd c.mem.last) (hpb : ∀ s ∈ t.prom, s ≤ c.mem.last)
     (hL : ∀ s' w, c.mem.last < s' → c'.mem.get? s' = some w → L w.loc)
     {r : Thread I × Memory} (h : ThreadSF A tid c.mem.last L (t, c.mem) r) (hr : r.1.prom = []) :
     ∃ t₁, c'.threads[tid]? = some t₁ ∧ CertOk A tid t₁ c'.mem :=

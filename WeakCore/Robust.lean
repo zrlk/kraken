@@ -122,7 +122,7 @@ def localHolders (cx : Cx) : List String :=
 def subs : Expr → List Expr
   | .let_ _ _ b | .split _ _ _ b | .unpack _ _ _ b | .unpackT _ _ _ b | .region _ _ _ _ b
   | .openPub _ _ _ _ b => [b]
-  | .case _ _ e₁ _ e₂ | .ifnull _ e₁ _ e₂ | .parity _ _ e₁ e₂ | .ifeq _ _ e₁ e₂
+  | .case _ _ e₁ _ e₂ | .ifnull _ e₁ _ e₂ | .parity _ _ e₁ e₂ | .ifeq _ _ e₁ e₂ | .iflt _ _ _ e₁ e₂
   | .cas _ _ _ _ _ _ e₁ e₂ | .casp _ _ _ _ _ _ _ _ e₁ e₂ => [e₁, e₂]
   | .ret _ | .tail _ _ _ _ => []
 
@@ -195,6 +195,9 @@ def walk (p : Prog) (bn : String) : Cx → Expr → M Unit
   | cx, .ifeq a b e₁ e₂ =>
       seqM (onBr (Scope.branches p cx (.ifeq a b e₁ e₂))[0]? (walk p bn · e₁))
         (onBr (Scope.branches p cx (.ifeq a b e₁ e₂))[1]? (walk p bn · e₂))
+  | cx, .iflt a b x e₁ e₂ =>
+      seqM (onBr (Scope.branches p cx (.iflt a b x e₁ e₂))[0]? (walk p bn · e₁))
+        (onBr (Scope.branches p cx (.iflt a b x e₁ e₂))[1]? (walk p bn · e₂))
   | cx, .cas acq rel w e v t e₁ e₂ =>
       seqM (onBr (Scope.branches p cx (.cas acq rel w e v t e₁ e₂))[0]? (walk p bn · e₁))
         (onBr (Scope.branches p cx (.cas acq rel w e v t e₁ e₂))[1]? (walk p bn · e₂))
@@ -249,8 +252,7 @@ def mapOp (f : Proto → Proto) : Op → Op
   | .pack a w t       => .pack a w (mapTy f t)
   | .packT a σ t      => .packT a (mapTy f σ) (mapTy f t)
   | .call g is a ts   => .call g is a (ts.map (mapTy f))
-  | .spawn g a T ts   => .spawn g a (mapTy f T) (ts.map (mapTy f))
-  | .spawnI g is a T ts => .spawnI g is a (mapTy f T) (ts.map (mapTy f))
+  | .tcall t g is a T ts => .tcall t g is a (mapTy f T) (ts.map (mapTy f))
   | .zero t           => .zero (mapTy f t)
   | .isTy a t         => .isTy a (mapTy f t)
   | op                => op
@@ -266,6 +268,7 @@ def mapExpr (f : Proto → Proto) : Expr → Expr
   | .ifnull a e₁ x e₂   => .ifnull a (mapExpr f e₁) x (mapExpr f e₂)
   | .parity a k e₁ e₂   => .parity a k (mapExpr f e₁) (mapExpr f e₂)
   | .ifeq a b e₁ e₂     => .ifeq a b (mapExpr f e₁) (mapExpr f e₂)
+  | .iflt a b x e₁ e₂   => .iflt a b x (mapExpr f e₁) (mapExpr f e₂)
   | .cas acq rel w e v t ok fail => .cas acq rel w e v t (mapExpr f ok) (mapExpr f fail)
   | .casp acq rel w e0 e1 v0 v1 t ok fail =>
       .casp acq rel w e0 e1 v0 v1 t (mapExpr f ok) (mapExpr f fail)

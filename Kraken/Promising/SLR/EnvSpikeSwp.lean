@@ -171,7 +171,7 @@ theorem wp_str_c_env {P : Params} {A : Arch} {tid : Nat} (hne : P.c ≠ P.l) (hN
   · -- a pending promise of `C` is fulfilled: impossible under the clean flag
     simp only at hc hev hpd' hr hg ⊢
     subst r' g'
-    have hget : c.mem.get? tw = some ⟨P.C, BitVec.setWidth 128 (BitVec.setWidth 32 t.st.st.1.regs.X5.toBitVec), tid⟩ ∧ tw ∈ t.prom ∧ cx'.mem = c.mem := by
+    have hget : c.mem.get? tw = some ⟨P.C, BitVec.setWidth 128 (BitVec.setWidth 32 t.st.st.1.regs.X5.toBitVec), tid, none⟩ ∧ tw ∈ t.prom ∧ cx'.mem = c.mem := by
       rcases hev.cases with ⟨hm', htw, hg⟩ | ⟨-, rfl⟩
       · exact ⟨hg, htw, hm'⟩
       · obtain ⟨⟨w, hw⟩, -⟩ := E.pend _ hpd'

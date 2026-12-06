@@ -22,6 +22,8 @@ import Spike.Lib.X64HelloTi2HatG
 import Spike.Lib.X64HelloW2Weak
 import Spike.Lib.X64HelloHMid
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.RootWX
 
 open CoreLang CoreTerm
@@ -56,7 +58,7 @@ theorem hWX_W2Hg {own : Spike.Lib.X64Consumer.Own} {L : RuntimeLayout} {ar : Are
     {S : WeakMem.AllocLabel → Nat → Ctl → Prop} (endPc : Int64) (lbl' : Lbl) (lsize' : Lsize) :
     ∀ c0 cA, MidG S c0 cA → ∀ s c,
       Spike.Lib.X64.HelloPh.StartWf.WSHg own L ar p Dt Cw Ctx lbl lsize (frM c0) (X0TH L (L.lab siteL)) s c →
-      W2Hg own L ar p Dt Cw Ctx lbl lsize s c [] ∧ X2H L (L.lab siteL) endPc lbl' lsize' s c [] :=
+      W2Hg own L ar p Dt Cw Ctx lbl lsize s c [] ∧ X2H lbs L (L.lab siteL) endPc lbl' lsize' s c [] :=
   fun _ _ _ _ _ ⟨_, hX, hW⟩ => ⟨⟨rfl, hW⟩, fun h => absurd h hX.1, hX.2⟩
 
 end Spike.Lib.X64.HelloPh.RootWX

@@ -1,0 +1,24 @@
+CoreLang.Cap : Type
+CoreLang.CodeKind.plain : CoreLang.CodeKind
+CoreLang.Idx.var : Nat → CoreLang.Idx
+CoreLang.Kind.closure : CoreLang.Mode → CoreLang.Kind
+CoreLang.Mode.rgn : CoreLang.Idx → CoreLang.Mode
+CoreLang.Ty : Type
+CoreLang.Ty.cap : CoreLang.Cap → CoreLang.Idx → CoreLang.Ty
+CoreLang.Ty.code : CoreLang.Ty → CoreLang.Ty → CoreLang.CodeKind → CoreLang.Ty
+CoreLang.Ty.iex : CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.prod : CoreLang.Ty → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.ptr : CoreLang.Mode → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.shiftI : Nat → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.shiftT : Nat → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.tex : CoreLang.Kind → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.tvar : Nat → CoreLang.Ty
+CoreLang.arrowRgn : CoreLang.Cap → CoreLang.Ty → CoreLang.Ty → CoreLang.Ty
+  := fun s σ τ =>
+  CoreLang.Ty.tex (CoreLang.Kind.closure (CoreLang.Mode.rgn (CoreLang.Idx.var 0)))
+    ((((((CoreLang.Ty.shiftI 0 (CoreLang.Ty.shiftI 0 (CoreLang.Ty.shiftT 0 σ))).prod
+                          (CoreLang.Ty.cap s (CoreLang.Idx.var 0))).prod
+                      (CoreLang.Ty.ptr (CoreLang.Mode.rgn (CoreLang.Idx.var 0)) (CoreLang.Ty.tvar 0))).iex.code
+                (CoreLang.Ty.shiftI 0 (CoreLang.Ty.shiftT 0 τ)) CoreLang.CodeKind.plain).prod
+            (CoreLang.Ty.ptr (CoreLang.Mode.rgn (CoreLang.Idx.var 0)) (CoreLang.Ty.tvar 0))).prod
+        (CoreLang.Ty.cap s (CoreLang.Idx.var 0))).iex

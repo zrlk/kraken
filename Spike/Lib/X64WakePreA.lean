@@ -37,6 +37,8 @@ import Spike.Lib.Handover
 import Spike.Lib.X64WakeA64
 import Spike.Lib.X64WakeSrcDefs
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64WakePreA
 
 open Kraken Kraken.Promising Kraken.Promising.X64 Scc.Sem Scc.Sem.X64 Scc.Sem.Kernel
@@ -51,6 +53,7 @@ executable `exe`. -/
 def cloneAt (exe : _root_.Executable) : Int64 :=
   (_root_.Executable.labels exe).label x21L + 46
 
+variable (lbs) in
 /-- **main's state at its `clone`** in the one-slot configuration `t`, the
 source configuration `s`, the source label placement `lbl`, the layout `Λ`,
 main's stack range `r0` and the child's `r1`, and the runtime facts `X` of
@@ -64,7 +67,7 @@ main's thread state there: one thread `th`, one source thread `th0`, and
   below `r0`'s top, `r0` of `thread_init`'s 16 KiB;
 - `X th.st`;
 - `th0` at `spawnTerm`, `c` bound to the locative of a label `l` placed at
-  `cA`, and `me` to main's `ThreadId` locative (label `mainTidLbl 2`), placed
+  `cA`, and `me` to main's `ThreadId` locative (label `mainTidLbl lbs`), placed
   at `meW`.
 
 Use the projections (`ClonePre.held`, `disj`, `frame`, `spTop`); the field
@@ -82,21 +85,21 @@ def ClonePre (Λ : Scc.Sem.Layout) (r0 r1 : Range) (X : State → Prop)
     (th.st.st.1.regs.get64 .rsp).toNat + 128 = r0.lo + r0.size ∧ r0.size = 16384 ∧
     th0.term = spawnTerm ∧
     TermRun.evalAt th0.env (.var "c") = some (.ptr .pub .int, [TermRun.cst (.loc ⟨l, 0⟩ 0)]) ∧
-    TermRun.evalAt th0.env (.var "me") = some (.tid, [TermRun.cst (.loc ⟨mainTidLbl 2, 0⟩ 0)]) ∧
-    th0.tidLbl = some (mainTidLbl 2) ∧
-    ValRep lbl (.loc ⟨l, 0⟩ 0) cA ∧ ValRep lbl (.loc ⟨mainTidLbl 2, 0⟩ 0) meW
+    TermRun.evalAt th0.env (.var "me") = some (.tid, [TermRun.cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)]) ∧
+    th0.tidLbl = some (mainTidLbl lbs) ∧
+    ValRep lbl (.loc ⟨l, 0⟩ 0) cA ∧ ValRep lbl (.loc ⟨mainTidLbl lbs, 0⟩ 0) meW
 
 /-- **Every range held at the clone is main's**, one of them ending at the
 child's stack top. -/
 theorem ClonePre.held {Λ : Scc.Sem.Layout} {r0 r1 : Range} {X : State → Prop}
-    {lbl : WeakMem.AllocLabel → Option Nat} {t : Cfg} {s : TermRun.Cfg} (h : ClonePre Λ r0 r1 X lbl t s) :
+    {lbl : WeakMem.AllocLabel → Option Nat} {t : Cfg} {s : TermRun.Cfg} (h : ClonePre lbs Λ r0 r1 X lbl t s) :
     (∀ h ∈ t.2.held, h.1 = 0) ∧ (0, r1) ∈ t.2.held := by
   obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, hh, -⟩ := h
   rw [hh]; simp
 
 /-- **The child's stack range is off main's.** -/
 theorem ClonePre.disj {Λ : Scc.Sem.Layout} {r0 r1 : Range} {X : State → Prop}
-    {lbl : WeakMem.AllocLabel → Option Nat} {t : Cfg} {s : TermRun.Cfg} (h : ClonePre Λ r0 r1 X lbl t s) :
+    {lbl : WeakMem.AllocLabel → Option Nat} {t : Cfg} {s : TermRun.Cfg} (h : ClonePre lbs Λ r0 r1 X lbl t s) :
     r1.Disjoint r0 := by
   obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, hd, -⟩ := h
   exact hd
@@ -104,7 +107,7 @@ theorem ClonePre.disj {Λ : Scc.Sem.Layout} {r0 r1 : Range} {X : State → Prop}
 /-- **main's frame is in its stack range** at the clone (`wc_main`'s 80
 bytes at `%rsp`), so off the child's (`ClonePre.disj`). -/
 theorem ClonePre.frame {Λ : Scc.Sem.Layout} {r0 r1 : Range} {X : State → Prop}
-    {lbl : WeakMem.AllocLabel → Option Nat} {t : Cfg} {s : TermRun.Cfg} (h : ClonePre Λ r0 r1 X lbl t s) :
+    {lbl : WeakMem.AllocLabel → Option Nat} {t : Cfg} {s : TermRun.Cfg} (h : ClonePre lbs Λ r0 r1 X lbl t s) :
     ∃ th, t.1.threads = #[th] ∧ r0.lo ≤ (th.st.st.1.regs.get64 .rsp).toNat ∧
       (th.st.st.1.regs.get64 .rsp).toNat + 80 ≤ r0.lo + r0.size := by
   obtain ⟨th, -, -, -, -, -, ht, -, -, -, -, -, -, -, -, -, -, -, -, -, -, h1, h2, -⟩ := h
@@ -113,7 +116,7 @@ theorem ClonePre.frame {Λ : Scc.Sem.Layout} {r0 r1 : Range} {X : State → Prop
 /-- **main's `%rsp` at the clone is 128 bytes below its stack top**, the
 stack range of 16 KiB. -/
 theorem ClonePre.spTop {Λ : Scc.Sem.Layout} {r0 r1 : Range} {X : State → Prop}
-    {lbl : WeakMem.AllocLabel → Option Nat} {t : Cfg} {s : TermRun.Cfg} (h : ClonePre Λ r0 r1 X lbl t s) :
+    {lbl : WeakMem.AllocLabel → Option Nat} {t : Cfg} {s : TermRun.Cfg} (h : ClonePre lbs Λ r0 r1 X lbl t s) :
     ∃ th, t.1.threads = #[th] ∧ (th.st.st.1.regs.get64 .rsp).toNat + 128 = r0.lo + r0.size ∧
       r0.size = 16384 := by
   obtain ⟨th, -, -, -, -, -, ht, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, h1, h2, -⟩ := h

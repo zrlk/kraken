@@ -1,0 +1,5 @@
+CoreLang.Rel2 : Type
+  | CoreLang.Rel2.free : CoreLang.Rel2
+  | CoreLang.Rel2.eq : Int → CoreLang.Rel2
+  | CoreLang.Rel2.le : Int → CoreLang.Rel2
+  | CoreLang.Rel2.ge : Int → CoreLang.Rel2

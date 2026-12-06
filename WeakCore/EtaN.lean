@@ -143,12 +143,18 @@ theorem eta_fulfil {p : Prog} [ProgRetIall p] [TermA4.ProgCkWC p] (hP : ProgT p)
     exact ⟨MemInv_promLtB hmi t ht, MemInv_nopairB hmi t ht⟩
   obtain ⟨c', hs, hnp⟩ := hc1
   have hn' : t ∉ TermFul.promsOf c' i := by rw [noPromises_nil hnp]; exact List.not_mem_nil
-  obtain ⟨m', hm', c1a, c2, th1a, hs1, hst, hs4, hth1a, hm1a, ht1a, hn2, -, -, -⟩ :=
+  obtain ⟨m', hm', c1a, c2, th1a, hs1, hs4, hth1a, hm1a, ht1a, hn2, hfs, -, -⟩ :=
     solo_fulfil hs hpw t (by rw [promsOf_some hth1]; exact ht) hn'
   rw [hm] at hm'
   cases hm'
-  have hc1a : Certified p k arch c1a i := ⟨c', .thread hst hs4, hnp⟩
+  have hc1a : Certified p k arch c1a i := ⟨c', solo_trans (TermFul.FulStep.solo hfs) hs4, hnp⟩
   have hIa := eta_solo hP hPS hSub hSig hps hsx hs1 hc1a hrs hTA hO hI
+  have hst : c2 ∈ threadSteps p k arch c1a i := by
+    obtain ⟨th', E', hth', ⟨ρ, η, cx, _, _, ⟨hT, _⟩, _, hFI, _⟩, _⟩ := hIa
+    rw [hth1a] at hth'; cases hth'
+    exact (TermTyped.FulStep.sw_of_key hT (fun hp hea => by
+      obtain ⟨rt, ws, hq, -, hL⟩ := peek_VRB (bkG := False) hFI.2.1 hp
+      rw [hea] at hq; cases hq; exact hL.2.1) hfs).1
   obtain ⟨E, hmE, h1, h2, h3, h4⟩ := fulfil_siteN hth1a (TermCertScope.solo_drf hps hs1 hrs)
     (TermViewInv.viewInv_solo hvI hs1) hIa hst (hO c1a hs1 hc1a th1a hth1a) hsx ht1a hn2 hm1a hl
   exact ⟨E, h1, h2, h3, ⟨_, _, hmE⟩, h4⟩

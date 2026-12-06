@@ -22,6 +22,8 @@ import Spike.Lib.A64WakeStartH0Ti
 import Spike.Lib.A64WakeC0
 import Spike.Lib.WakeAWSite
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.WakePh.StartH0G
 
 open CoreLang CoreTerm
@@ -65,7 +67,7 @@ local notation "RS" => Spike.Lib.A64.Rt.rS0 (Ly)
 set_option hygiene false in
 /-- The memory side at the start's labels and the dummy heap word. -/
 local notation "MS" => Spike.Lib.A64ConsumerA.msOfA (Ly).Λ μ rd (Spike.Lib.WakeOG.gW hpw i (Spike.Lib.WakeHG.cTW hpw i))
-  (fun s _ => ownG (Ly) NT s) (AR) I (L0T (Ly).Λ) (ls0T ls) []
+  (fun s _ => ownG (Ly) NT s) (AR) I (L0T lbs (Ly).Λ) (ls0T lbs ls) []
 
 set_option hygiene false in
 /-- The start's fragment at `wakeSrc`, the clone phase `ClW`, the take site `aW E`. -/
@@ -73,7 +75,7 @@ local notation "WSW" => WS (Ly) NT (AR) wakeSrc Dt (Spike.Lib.WakeOD.ClW hpw i) 
   (Spike.Lib.A64.WakeWf.X0W (Ly) (Spike.Lib.WakeOSide.aW hpw i E))
 
 set_option hygiene false in
-local notation "JW" => fun σC => wJ0 (wNC (Ly).lab (JS (Ly) 0#64 c0W)).J σC
+local notation "JW" => fun σC => wJ0 (wNC (Ly).lab (JS (Ly) 0#64 (c0W lbs))).J σC
 
 set_option hygiene false in
 local notation "TPW" => TP (UInt64.ofBitVec (pinA (Ly).lab + 0#64 + 8#64))
@@ -93,9 +95,9 @@ theorem wake_start_wc_h0W {E : Scc.Sem.Entry} (hE : E.Ok (Ly).Λ)
     (hctrD : ∀ a ∈ [(Ly).pnA, (Ly).lockA, (Ly).freeNA, (Ly).nextA], (Ly).Λ.data.contains a.toNat)
     (hc : Spike.Lib.A64.Rt.CtrZ o)
     /- named premise: `c0W` placed at every state -/
-    (hpl0 : ∀ s, Spike.Lib.A64ConsumerS.PlacedSE (Ly).Λ lbl s c0W [])
+    (hpl0 : ∀ s, Spike.Lib.A64ConsumerS.PlacedSE (Ly).Λ lbl s (c0W lbs) [])
     /- named premise: the consumer facts at `c0W` -/
-    (hC0 : Spike.Lib.A64Consumer.CFacts (Ly).Λ lbl' c0W)
+    (hC0 : Spike.Lib.A64Consumer.CFacts (Ly).Λ lbl' (c0W lbs))
     (hWp : ∀ v m0 σC, WcPreW (Spike.Lib.A64.Flow.NoMsrW (Spike.Lib.A64.Flow.WakeWc.tpG (UInt64.ofBitVec (pinA (Ly).lab + 0#64 + 8#64)) (WSW)) (Spike.Lib.A64.PhRec.K (Ly) RS))
       (Spike.Lib.A64.PhRec.K (Ly) RS) (Ly).exe (Ly).endPc (wR (swR v (-384) 0) 336)
       (wF (swR v (-384) 0) 336 (FS (Ly) RS 384 0#64 v) m0 σC)
@@ -110,7 +112,7 @@ theorem wake_start_wc_h0W {E : Scc.Sem.Entry} (hE : E.Ok (Ly).Λ)
       TPW s → (MS).xa l A 1 s c) :
     SegW (WSW) (Spike.Lib.A64.PhRec.K (Ly) RS) pS lblS MS
       (fun s c => Spike.Lib.A64.Flow.At (Ly).exe (Ly).endPc (entryR E) FWN
-        (Spike.Lib.A64.Flow.Ret0.entryN (Ly).lab c0W) s c ∧ Spike.Lib.A64Consumer.Pz (Spike.Lib.A64.Rt.rS0 (Ly)) s.st.1)
+        (Spike.Lib.A64.Flow.Ret0.entryN (Ly).lab (c0W lbs)) s c ∧ Spike.Lib.A64Consumer.Pz (Spike.Lib.A64.Rt.rS0 (Ly)) s.st.1)
       (fun s c => ∃ v m0 σC,
         Spike.Lib.A64.Flow.At (Ly).exe (Ly).endPc (wR (swR v (-384) 0) 336)
           (wF (swR v (-384) 0) 336 (FS (Ly) RS 384 0#64 v) m0 σC) (wX MS (Ly).lab ((JW) σC) .abort) s c ∧

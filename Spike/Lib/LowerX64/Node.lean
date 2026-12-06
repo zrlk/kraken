@@ -123,6 +123,14 @@ theorem rsOf_inj {fr : Scc.Emit.X64.Frame} (hf : FrameOk fr) {r d : Scc.IR.Reg} 
       subst hr hd
       exact slotOff_inj hsl h1 h2
 
+/-- **Binding `d` at its slot keeps the location relation** (`LocOk` at
+`rsOf`, the slots injective in a well-formed frame). -/
+theorem locOk_bind_rsOf {fr : Scc.Emit.X64.Frame} (hf : FrameOk fr) {ι : Scc.IR.Reg → Option Nat}
+    {sl : Int → BitVec 64} {d : Scc.IR.Reg} {k : Int} (h : Spike.Lib.Form.LocOk (rsOf fr) ι sl)
+    (hd : rsOf fr d = some k) (w : BitVec 64) :
+    Spike.Lib.Form.LocOk (rsOf fr) (setV ι d w.toNat) (upd sl k w) :=
+  locOk_bind h hd (fun _ _ _ hrd hr => hrd (rsOf_inj hf hr hd)) w
+
 theorem so_le_oB (fr : Scc.Emit.X64.Frame) : SO.le (oB fr) (oB fr) = true := by
   simp [SO.le, oB, lk]
 

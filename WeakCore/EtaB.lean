@@ -116,7 +116,8 @@ theorem cls_img {α : Type} (l : WeakMem.AllocLabel) (fc : WeakMem.AllocLabel �
 
 /-- **lift_ok**: `η′` (♭, with the supply) lifts to `η″` at this level. -/
 theorem lift_ok (hs : FreshSup P b η) (hw : ηW.wit = η.wit) (hp : ηW.prog = η.prog)
-    (ht : ηW.tid = η.tid) :
+    (ht : ηW.tid = η.tid) (hdv : DevLe η ηW) (hlow : ∀ l, η.DevL l → ¬ P.Tail P.N l)
+    (hclow : ∀ l, l < η.prog.length → ¬ P.Tail P.N l) :
     LiftOKQ (L.cpy b) (L.σ' b) (L.τ' b) (CpO η) (L.bvar b) η (L.etaW b η ηW) ∧
       LiftCini (L.cpy b) (CpO η) η (L.etaW b η ηW) := by
   -- a ♭ label with any non-blank ghost is not fresh
@@ -124,7 +125,9 @@ theorem lift_ok (hs : FreshSup P b η) (hw : ηW.wit = η.wit) (hp : ηW.prog = 
   have nf_box : ∀ l B, η.box l = some B → ¬ P.Tail b l := fun l B h hf => by rw [hs.box l hf] at h; cases h
   have nf_pfr : ∀ l q, η.pfr l = some q → ¬ P.Tail b l := fun l q h hf => by rw [hs.pfr l hf] at h; cases h
   have nf_seen : ∀ l, η.seen l → ¬ P.Tail b l := fun l h hf => hs.seen l hf h
-  refine ⟨⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_⟩
+  refine ⟨⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hdv,
+    fun l hl => «σ'_fix» hM hb (fun ⟨k, hk, _, e⟩ => hlow l hl ⟨k, hk, e⟩),
+    fun l hl => «σ'_fix» hM hb (fun ⟨k, hk, _, e⟩ => hclow l hl ⟨k, hk, e⟩)⟩, ?_⟩
   · exact hw
   · exact hp
   · exact ht
@@ -228,6 +231,17 @@ structure RelW {P : Plan} (L : Lv P) (ηW ηB : TEnv) : Prop where
   obox : ∀ m B, L.Old m → ηW.box m = some B → ηB.box (L.og m) = some { B with pay := B.pay.map (rl L.og) }
   opay : ∀ m B, L.Old m → ηW.box m = some B → ∀ w ∈ B.pay, ∀ a g, w.val = .loc a g →
     L.Old a.label ∨ ¬ P.Fresh L.c₀ a.label ∨ ¬ P.Tail L.bnd a.label
+  /-- (Dev) the two levels' register→device maps agree, as two inclusions (both copied fields). -/
+  devOf : DevLe ηB ηW
+  devOfB : DevLe ηW ηB
+  /-- (Dev) the level map is the identity on the device range. -/
+  dfix : ∀ l, ηW.DevL l → L.og l = l
+  /-- (Dev) device labels lie off the plan tail (they are below the thread's fresh-label base). -/
+  dlow : ∀ l, ηW.DevL l → ¬ P.Tail P.N l
+  /-- (Dev) the ♭ env carries nothing at a device label. -/
+  dfree : DevFree ηB
+  /-- (Code) code labels lie off the plan tail (the program is below the thread's label base). -/
+  clow : ∀ l, l < ηW.prog.length → ¬ P.Tail P.N l
 
 namespace Lv
 variable {P : Plan} {L : Lv P} {b : Nat}
@@ -260,6 +274,13 @@ theorem cls_mid {α : Type} (hbb : L.bnd ≤ b) {m : WeakMem.AllocLabel} (ho : �
   rw [dif_neg h0, dif_neg h1]; unfold oth; rw [if_neg ho]
   congr 1
   exact «τ'_eq_τ» hM hb ho (fun v _ e => hf ⟨e ▸ mv_Fresh hM hb v, Tail_mono hbb (e ▸ tail_mv hM hb v)⟩)
+
+omit hM hb in
+/-- (Dev) Off the plan tail: not old, not a fresh tail label, fixed by `τ`. -/
+theorem dev_gen {m : WeakMem.AllocLabel} (hu : ¬ P.Tail P.N m) :
+    ¬ L.Old m ∧ ¬ (P.Fresh L.c₀ m ∧ P.Tail L.bnd m) ∧ L.τ m = m := by
+  have hU : ¬ P.Used L.c₀ m := fun ⟨k, hk, _, e⟩ => hu ⟨k, hk, e⟩
+  exact ⟨fun ho => hU (Old_Used ho), fun ⟨_, ht⟩ => hu (Tail_mono L.hbnd ht), L.fixτ m hU⟩
 
 omit hM hb in
 /-- `σ` maps the used columns into themselves. -/
@@ -297,9 +318,39 @@ theorem map_rl_congr {f g : WeakMem.AllocLabel → WeakMem.AllocLabel} :
 /-- **ext_ok**: the level's `η″` extends the caller's W env. -/
 theorem ext_ok (hbb : L.bnd ≤ b) {ηW ηB η : TEnv} (hr : RelW L ηW ηB) (he : ExtB ηB η) (hs : FreshSup P b η) :
     Ext ηW (L.etaW b η ηW) := by
-  obtain ⟨-, -, -, -, hEs, hEi, hEp, hEse, hEb, hErid, -, hEri⟩ := he
+  have hDF : DevFree η := hr.dfree.extB he
+  have hDL : ∀ l, ηW.DevL l → η.DevL l := fun l hl => by
+    unfold TEnv.DevL at hl ⊢; rw [ExtB.devLo he, ExtB.nDev he, hr.devOf.2.1, hr.devOf.nDev]; exact hl
+  have hBDL : ∀ l, ηW.DevL l → ηB.DevL l := fun l hl => by
+    unfold TEnv.DevL at hl ⊢; rw [hr.devOf.2.1, hr.devOf.nDev]; exact hl
+  obtain ⟨-, -, -, -, hEs, hEi, hEp, hEse, hEb, hErid, -, hEri, -⟩ := id he
   refine Ext_withSto hr.coh (fun m c h => ?_) (fun m => ?_) (fun m q h => ?_) (fun m h => ?_) (fun m B h => ?_)
     (Nat.le_trans hr.rid hErid) η.fp _ (fun m => ?_)
+    (hBd := fun m B h _ hl => by
+      obtain ⟨ho, hf, hτ⟩ := dev_gen (L := L) (hr.dlow m hl)
+      have h' : L.boxE b η ηW m = some B := h
+      unfold boxE at h'; rw [cls_mid hM hb hbb ho hf, hτ] at h'
+      cases e : η.box m with
+      | none => simp [e] at h'
+      | some B' => exact hDF.box m B' e (hDL m hl))
+    (hSd := fun m c h _ hl => by
+      obtain ⟨ho, hf, hτ⟩ := dev_gen (L := L) (hr.dlow m hl)
+      have h' : L.stoE b η ηW m = some c := h
+      unfold stoE at h'; rw [cls_mid hM hb hbb ho hf, hτ, hDF.sto m (hDL m hl)] at h'; cases h')
+    (hIPd := fun m hl _ => by
+      obtain ⟨ho, hf, hτ⟩ := dev_gen (L := L) (hr.dlow m hl)
+      have hw := hr.ini m ho
+      rw [hτ, hr.dfree.ini m (hBDL m hl)] at hw
+      refine ⟨?_, ?_⟩
+      · show L.iniE b η ηW m = ηW.ini m
+        unfold iniE; rw [cls_mid hM hb hbb ho hf, hτ, hDF.ini m (hDL m hl)]; omega
+      · show L.pfrE b η ηW m = ηW.pfr m
+        unfold pfrE; rw [cls_mid hM hb hbb ho hf, hτ, hDF.pfr m (hDL m hl)]
+        cases e : ηW.pfr m with
+        | none => rfl
+        | some q =>
+          have h2 := hr.pfr m q ho e
+          rw [hτ, hr.dfree.pfr m (hBDL m hl)] at h2; cases h2)
   · show L.stoE b η ηW m = some c
     unfold stoE
     by_cases ho : L.Old m

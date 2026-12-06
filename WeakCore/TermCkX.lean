@@ -18,6 +18,11 @@ inductive TypedR (Q : Cx → Expr → Prop) (p : Prog) : Cx → Expr → Prop
       Q { cx.push k with facts := (v + 1, .smul 2 (.var 0)) :: (cx.push k).facts } ev →
       Q { cx.push k with facts := (v + 1, .add (.smul 2 (.var 0)) (.lit 1)) :: (cx.push k).facts } od →
       TypedR Q p cx (.parity a k ev od)
+  | iflt {cx cl cg : Cx} {a b : At} {x : String} {lt ge : Expr} {ta : Ty} {o : Option Idx} {j : Idx} {v k : Nat} :
+      cx.peek a = .ok ta → intOf ta = some o → IntIdx cx b j → k ≤ 1 → EqI cx j (.add (.var v) (.lit (1 - k))) →
+      (ltCx cx x v k).bind x (.intS (.var 0)) = .ok cl → Q cl lt →
+      (geCx? cx x j).bind x (.intS (.var 0)) = .ok cg → Q cg ge →
+      TypedR Q p cx (.iflt a b x lt ge)
   | ifeqPlain {cx : Cx} {a b : At} {yes no : Expr} :
       PlainEq cx a b → Q cx yes → Q cx no → TypedR Q p cx (.ifeq a b yes no)
   | ifeq {cx c' : Cx} {a b : At} {yes no : Expr} {i j : Idx} :
@@ -111,6 +116,27 @@ theorem checkW_inv_parity {p : Prog} {cx : Cx} {a : At} {k : String} {ev od : Ex
     obtain ⟨_, h1, h2⟩ := h
     exact .parity (intIdx_sound hi) (asVar_eqI hv) h1 h2
   · simp at h
+
+theorem checkW_inv_iflt {p : Prog} {cx : Cx} {a b : At} {x : String} {lt ge : Expr}
+    (h : checkW p cx (.iflt a b x lt ge) = .ok ()) : TypedR (CkQ p) p cx (.iflt a b x lt ge) := by
+  unfold CkQ
+  simp only [checkW, bind_ok_iff] at h
+  obtain ⟨ta, hta, h⟩ := h
+  split at h
+  · simp at h
+  · rename_i hio
+    simp only [bind_ok_iff] at h
+    obtain ⟨j, hj, h⟩ := h
+    split at h
+    · simp at h
+    · rename_i v k hvk
+      simp only [bind_ok_iff] at h
+      obtain ⟨cl, h1, _, h2, cg, h3, h4⟩ := h
+      cases e : intOf ta with
+      | none => simp [e] at hio
+      | some o =>
+          have hb := ltBound_eqI hvk
+          exact .iflt hta e (intIdx_sound hj) hb.1 hb.2 h1 h2 h3 h4
 
 theorem checkW_inv_ifeq {p : Prog} {cx : Cx} {a b : At} {yes no : Expr}
     (h : checkW p cx (.ifeq a b yes no) = .ok ()) : TypedR (CkQ p) p cx (.ifeq a b yes no) := by

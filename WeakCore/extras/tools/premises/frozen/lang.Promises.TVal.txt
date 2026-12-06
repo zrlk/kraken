@@ -1,0 +1,5 @@
+Promises.TVal : Type
+  | Promises.TVal.mk : WeakMem.Val → WeakMem.Ts → WeakMem.Ts → Promises.TVal
+  fields #[val, view, rts]
+WeakMem.Ts : Type
+WeakMem.Val : Type

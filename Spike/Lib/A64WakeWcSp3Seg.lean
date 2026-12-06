@@ -5,7 +5,7 @@ consumer), inside `W`, in any valid layout of `wakeProg`: the call block
 (`allocTcbG_segW` at `tcb2Q g c0`):
 
     .sp3:     str x0, [sp, #16]         -- the reserve's id `1` (tcb2Call_keep)
-              movz x0, #3331
+              movz x0, #3359
               movk x0, #128, lsl #16    -- x0 = hdr2
               movz x1, #1
               bl scc_rt_alloc_tcb       -- the callee (allocTcbG_segW, its frame of 192)

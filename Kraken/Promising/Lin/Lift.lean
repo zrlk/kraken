@@ -229,7 +229,7 @@ theorem Obl.reachSem {A : Arch} {fuel : Nat} (h : L.Obl A) {c0 c : Config I} {a0
 /-- **The executable machine** (`succs`/`Reachable`), from an initial
 configuration: `reachableSem_of_reachable'` (the `certify` bridge, via
 `stepSemOfSuccs`) with `Config.init_bnd`. -/
-theorem Obl.reach_succs [I.LawfulState] {A : Arch} {fuel : Nat} (h : L.Obl A) {states : List I.State}
+theorem Obl.reach_succs [I.LawfulState] [I.NoDev] {A : Arch} {fuel : Nat} (h : L.Obl A) {states : List I.State}
     {initMem : List (Loc × Val)} {a0 : S} (h0 : L.Inv (Config.init states initMem) a0) {c : Config I}
     (hr : Reachable A fuel (Config.init states initMem) c) : ∃ a, L.Inv c a :=
   h.reachSem h0 (reachableSem_of_reachable' (Config.init_bnd states initMem) hr)

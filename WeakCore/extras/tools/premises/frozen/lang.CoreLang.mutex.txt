@@ -1,0 +1,5 @@
+CoreLang.Ty : Type
+CoreLang.guardedBy : CoreLang.Proto → CoreLang.Ty → CoreLang.Ty
+CoreLang.mutex : CoreLang.Ty → CoreLang.Ty
+  := fun τ => CoreLang.guardedBy CoreLang.mutexP τ
+CoreLang.mutexP : CoreLang.Proto

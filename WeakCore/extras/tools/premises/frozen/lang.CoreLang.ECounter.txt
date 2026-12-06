@@ -1,0 +1,5 @@
+CoreLang.ECounter : Type
+  | CoreLang.ECounter.word : CoreLang.Proto → CoreLang.ECounter
+  | CoreLang.ECounter.pair : CoreLang.Proto2 → CoreLang.ECounter
+CoreLang.Proto : Type
+CoreLang.Proto2 : Type

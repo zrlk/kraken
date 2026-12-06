@@ -1,0 +1,27 @@
+CoreTerm.Prog : Type
+Promises.Knobs : Type
+TermRun.Cfg : Type
+TermRun.Cfg.mem : TermRun.Cfg → WeakMem.Memory
+TermRun.extStepsX : TermRun.Cfg → Nat → List TermRun.Cfg
+TermRun.soloWrites : CoreTerm.Prog → Promises.Knobs → WeakMem.Arch → Nat → Nat → TermRun.Cfg → List (WeakMem.Address × WeakMem.Val)
+  eq_def ∀ (p : CoreTerm.Prog) (k : Promises.Knobs) (arch : WeakMem.Arch) (i x : Nat) (x_1 : TermRun.Cfg),
+  TermRun.soloWrites p k arch i x x_1 =
+    match x, x_1 with
+    | 0, x => []
+    | f.succ, c =>
+      List.flatMap
+        (fun c' =>
+          have fresh :=
+            List.map (fun m => (m.loc, m.val))
+              (List.filter (fun x => x.val != WeakMem.Val.undef) (List.drop (Array.size c.mem) c'.mem.toList));
+          fresh ++ TermRun.soloWrites p k arch i f c')
+        (TermRun.threadSteps p k arch c i ++ TermRun.extStepsX c i)
+TermRun.threadSteps : CoreTerm.Prog → Promises.Knobs → WeakMem.Arch → TermRun.Cfg → Nat → List TermRun.Cfg
+WeakMem.Address : Type
+WeakMem.Arch : Type
+WeakMem.Msg : Type
+WeakMem.Msg.loc : WeakMem.Msg → WeakMem.Address
+WeakMem.Msg.val : WeakMem.Msg → WeakMem.Val
+WeakMem.Val : Type
+WeakMem.Val.undef : WeakMem.Val
+WeakMem.instDecidableEqVal : DecidableEq WeakMem.Val

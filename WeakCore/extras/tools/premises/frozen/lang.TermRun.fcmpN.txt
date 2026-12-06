@@ -1,0 +1,14 @@
+CoreLang.Wd : Type
+CoreTerm.FCmp : Type
+TermRun.fcmpN : Bool → CoreLang.Wd → CoreTerm.FCmp → Nat → Nat → Nat
+  := fun sg w o x y =>
+  have a := TermRun.fval sg w x;
+  have b := TermRun.fval sg w y;
+  have r :=
+    match o with
+    | CoreTerm.FCmp.eq => a == b
+    | CoreTerm.FCmp.ne => a != b
+    | CoreTerm.FCmp.lt => decide (a < b)
+    | CoreTerm.FCmp.le => decide (a ≤ b);
+  if r = true then 1 else 0
+TermRun.fval : Bool → CoreLang.Wd → Nat → Int

@@ -1,0 +1,8 @@
+CoreLang.Tier : Type
+CoreLang.Tier.boxed : CoreLang.Tier
+CoreLang.Ty : Type
+CoreLang.Ty.tier : CoreLang.Ty → CoreLang.Tier
+CoreLang.instDecidableEqTier : DecidableEq CoreLang.Tier
+TermRun.isBoxed : CoreLang.Ty → Bool
+  := fun t => TermRun.sumHead t && t.tier == CoreLang.Tier.boxed
+TermRun.sumHead : CoreLang.Ty → Bool

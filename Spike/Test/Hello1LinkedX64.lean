@@ -45,7 +45,7 @@ read at elaboration time, the reader evaluated by the elaborator). -/
 def elf : Scc.Sem.Layout × String := scc_elf_layout% "Scc/Test/elf/hello1x64/hello1"
 
 -- The file read is the executable linked (evaluation, not a proof).
-#guard elf.2 == "98182ede6d719d5358c85585bfedde0e3ab02a1634628668bb39240194375532"
+#guard elf.2 == "836daadbdf733780c6d565ef941596a5e2c47d03d23cbb4b44603681f42f9b02"
 
 /-- The linked executable's layout. -/
 abbrev Λe : Scc.Sem.Layout := elf.1

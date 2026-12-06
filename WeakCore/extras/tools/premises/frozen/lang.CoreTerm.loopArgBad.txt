@@ -1,0 +1,59 @@
+CoreLang.Ty : Type
+CoreTerm.At : Type
+CoreTerm.At.var : String → CoreTerm.At
+CoreTerm.Expr : Type
+CoreTerm.Op : Type
+CoreTerm.Prog : Type
+CoreTerm.Prs : Type
+CoreTerm.argBad : CoreTerm.Prog → List String → List (String × Nat) → CoreTerm.Prs → String → CoreTerm.At → Option (String × Nat)
+CoreTerm.instDecidableEqAt : DecidableEq CoreTerm.At
+CoreTerm.loopArgBad : CoreTerm.Prog → String → List String → List (String × Nat) → CoreTerm.Prs → CoreTerm.Expr → Option (String × Nat)
+  eq_def ∀ (p : CoreTerm.Prog) (self : String) (bs : List String) (lits : List (String × Nat)) (prs : CoreTerm.Prs)
+  (x : CoreTerm.Expr),
+  CoreTerm.loopArgBad p self bs lits prs x =
+    match x with
+    | CoreTerm.Expr.let_ x (CoreTerm.Op.atom (CoreTerm.At.lit v)) e =>
+      CoreTerm.loopArgBad p self bs ((x, v) :: lits) prs e
+    | CoreTerm.Expr.let_ x (CoreTerm.Op.pair a b) e =>
+      CoreTerm.loopArgBad p self bs lits
+        (if (a == CoreTerm.At.var x || b == CoreTerm.At.var x) = true then prs else (x, a, b) :: prs) e
+    | CoreTerm.Expr.let_ x (CoreTerm.Op.call f is a ts) e =>
+      match CoreTerm.argBad p bs lits prs f a with
+      | some r => some r
+      | none => CoreTerm.loopArgBad p self bs lits prs e
+    | CoreTerm.Expr.let_ x op e => CoreTerm.loopArgBad p self bs lits prs e
+    | CoreTerm.Expr.split a x y e => CoreTerm.loopArgBad p self bs lits prs e
+    | CoreTerm.Expr.unpack a i x e => CoreTerm.loopArgBad p self bs lits prs e
+    | CoreTerm.Expr.unpackT a α x e => CoreTerm.loopArgBad p self bs lits prs e
+    | CoreTerm.Expr.region a r p_1 t e => CoreTerm.loopArgBad p self bs lits prs e
+    | CoreTerm.Expr.openPub a r p_1 c e => CoreTerm.loopArgBad p self bs lits prs e
+    | CoreTerm.Expr.case a x e₁ y e₂ =>
+      match CoreTerm.loopArgBad p self bs lits prs e₁ with
+      | some r => some r
+      | none => CoreTerm.loopArgBad p self bs lits prs e₂
+    | CoreTerm.Expr.ifnull a e₁ x e₂ =>
+      match CoreTerm.loopArgBad p self bs lits prs e₁ with
+      | some r => some r
+      | none => CoreTerm.loopArgBad p self bs lits prs e₂
+    | CoreTerm.Expr.parity a k e₁ e₂ =>
+      match CoreTerm.loopArgBad p self bs lits prs e₁ with
+      | some r => some r
+      | none => CoreTerm.loopArgBad p self bs lits prs e₂
+    | CoreTerm.Expr.ifeq a b e₁ e₂ =>
+      match CoreTerm.loopArgBad p self bs lits prs e₁ with
+      | some r => some r
+      | none => CoreTerm.loopArgBad p self bs lits prs e₂
+    | CoreTerm.Expr.iflt a b x e₁ e₂ =>
+      match CoreTerm.loopArgBad p self bs lits prs e₁ with
+      | some r => some r
+      | none => CoreTerm.loopArgBad p self bs lits prs e₂
+    | CoreTerm.Expr.cas acq rel w e v t e₁ e₂ =>
+      match CoreTerm.loopArgBad p self bs lits prs e₁ with
+      | some r => some r
+      | none => CoreTerm.loopArgBad p self bs lits prs e₂
+    | CoreTerm.Expr.casp acq rel w e0 e1 v0 v1 t e₁ e₂ =>
+      match CoreTerm.loopArgBad p self bs lits prs e₁ with
+      | some r => some r
+      | none => CoreTerm.loopArgBad p self bs lits prs e₂
+    | CoreTerm.Expr.ret a => none
+    | CoreTerm.Expr.tail f is a ts => if (f == self) = true then none else CoreTerm.argBad p bs lits prs f a

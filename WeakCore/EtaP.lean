@@ -5,6 +5,23 @@ variable {glb gnum gi : Nat}  -- free supply geometry of the threaded family
 `pub_stepS`/`pubBuf_stepS` (ShadowPubStep) with `FInvB`/`ResumeBN` and no `PubWin`; the typing manipulation is the one
 of NLayer's `tstepM_publishBN`, the env is the shadow env `shE` (frontier only, `pubP`) and `MemInvB` comes from
 `FlatShadowPub.MemInv_publishSB`. -/
+/-! ### (Dev) Havoc loads on the N layer (`ThInvEBN`); the ♭ havoc lemmas live in `KLayer`. -/
+namespace TermTyped
+open CoreLang CoreTerm CoreTyping TermRun TermClose TermTv TermCert TermSound TermMem TermFul TermStep TermGlob
+open WeakMem (Val Msg Memory Address VState Ts Arch AllocLabel)
+
+/-- (♭, N) A havoc load keeps `ThInvEBN`. -/
+theorem ThInvEBN_havocLoad {lb n j : Nat} {p : Prog} {E : TEnv} {th : TTh} {x : String} {acq : Bool} {a : At}
+    {e : Expr} {t u : Ty} {pw : Word} {ws : List Word} (hR : TermSound.Flat.ThInvEBN lb n j p E th)
+    (hterm : th.term = .let_ x (.load acq a) e) (hea : evalAt th.env a = some (t, [pw]))
+    (hcell : cellOf t = some (.dev, u)) (hok : u.devMemCellOK = true) (hW : HavocW u ws) :
+    TermSound.Flat.ThInvEBN lb n j p E { th with term := e, env := (x, u, ws) :: th.env } := by
+  obtain ⟨ρ, η, cx, hCE, hE, hT, htv, hi, hRP, hDy⟩ := hR
+  obtain ⟨c', hT', htv', hi', hret, hDy'⟩ := FInvB_havocLoad hE hT htv hi hDy hterm hea hcell hok hW
+  exact ⟨ρ, η, c', hCE, hE, hT', htv', hi', by rw [hret]; exact hRP, hDy'⟩
+
+end TermTyped
+
 namespace CertWinProof
 open CoreLang CoreTerm CoreTyping TermRun TermClose TermTv TermCert TermSound TermMem TermFul TermStep TermGlob
   TermCut TermSys TermTyped TermMain
@@ -16,10 +33,13 @@ open WeakMem (Msg Memory Address VState Ts Arch AllocLabel)
 /-- The shadow env of a publish of `lab` at `V`: only the frontier changes. -/
 abbrev shE (η : TEnv) (lab : AllocLabel) (V : Ts) : TEnv := η.withStoB η.sto η.ini (pubP η lab V)
 
-theorem ext_shE (η : TEnv) (lab : AllocLabel) (V : Ts) : ExtB (CE η) (CE (shE η lab V)) := by
+theorem ext_shE (η : TEnv) (lab : AllocLabel) (V : Ts) (hl : η.sto lab ≠ none) : ExtB (CE η) (CE (shE η lab V)) := by
   have hx := FlatShadowPub.envShrink_pubS η lab V
   exact ⟨Coh_CEB _, rfl, hx.1.symm, hx.2.1.symm, hx.2.2.1.sto, hx.2.2.1.ini, hx.2.2.1.pfr, fun _ h => h,
-    hx.2.2.1.box, Nat.le_refl _, CohR_CEB _, hx.2.2.1.rini⟩
+    hx.2.2.1.box, Nat.le_refl _, CohR_CEB _, hx.2.2.1.rini, hx.2.2.2.2.2.2.2.1, hx.2.2.2.2.2.2.2.2.1, hx.2.2.2.2.2.2.2.2.2.1,
+    fun _ _ h h' => (by have h2 : _ = some _ := h; rw [show (CE (shE η lab V)).box = (CE η).box from rfl, h'] at h2; cases h2),
+    fun _ _ h h' => (by have h2 : _ = some _ := h; rw [show (CE (shE η lab V)).sto = (CE η).sto from rfl, h'] at h2; cases h2),
+    fun l' _ hs' => ⟨rfl, pubP_ne (fun e => hl (by rw [← e]; exact hs'))⟩⟩
 
 theorem sup_shE {P : Plan} {b : Nat} {η : TEnv} {lab : AllocLabel} {V : Ts} (hl : η.sto lab ≠ none)
     (hs : FreshSup P b (CE η)) : FreshSup P b (CE (shE η lab V)) := by
@@ -59,6 +79,7 @@ theorem pub_stepN {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
       pubCell_sideB hE htv (FInvB_monoK (fun _ _ _ => trivial) hi1) hu hsh hsc hcty hacc
     have hx : ExtB η (shE η lab (stOf mem pairs th).vs.vWr) :=
       Ext_withStoB hE.2.1 (fun l c h => h) (fun _ => Nat.le_refl _) (pubP_mono η lab _)
+        (hIPd := fun l' _ hs' => ⟨rfl, pubP_ne (fun e => by rw [e, hsto] at hs'; cases hs')⟩)
     have key : tstep g mem pairs th =
         [((fenceS (stOf mem pairs th) .st).mem, (fenceS (stOf mem pairs th) .st).pairs,
           withS { th with term := e, env := (y, .ptr .pub ru, [pw]) :: th.env } (fenceS (stOf mem pairs th) .st))] := by
@@ -73,7 +94,7 @@ theorem pub_stepN {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
         ⟨(η.pfr lab).getD (stOf mem pairs th).vs.vWr, by simp [TEnv.withStoB, pubP],
           Or.inr (Or.inr ⟨hown, Or.inr (fun N e h => hacc (by rw [h]; rfl))⟩)⟩, hacc⟩
     exact ⟨CE (shE η lab (stOf mem pairs th).vs.vWr),
-      ⟨ρ, shE η lab (stOf mem pairs th).vs.vWr, c', rfl, ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1⟩, TypedK.wit ⟨he, hck⟩ hx.2.1, htv',
+      ⟨ρ, shE η lab (stOf mem pairs th).vs.vWr, c', rfl, ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1, hE.2.2.2.extB hx⟩, TypedK.wit ⟨he, hck⟩ hx.2.1, htv',
         bind_FInvB hb (FInv_extB hE.2.1 hx hi1) hvr (Lay_ptr_remode hl rfl rfl),
         retPwN_skel hPS hRP (skel_subst_eq hRk th.σs 0 0 0), hDy.letW hterm rfl⟩,
       FlatShadowPub.MemInv_publishSB hm hsto hown s1 s2 s3 s4,
@@ -105,6 +126,7 @@ theorem pub_stepN {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
       have hown : c.owner = some η.tid := hmode
       have hx : ExtB η (shE η ad.label (stOf mem pairs th).vs.vWr) :=
         Ext_withStoB hE.2.1 (fun l c h => h) (fun _ => Nat.le_refl _) (pubP_mono η ad.label _)
+        (hIPd := fun l' _ hs' => ⟨rfl, pubP_ne (fun e => by rw [e, hsto] at hs'; cases hs')⟩)
       have hvr : (VRF False) ρ (shE η ad.label (stOf mem pairs th).vs.vWr)
           (.refine (.loc .pub (.array n u)) (.ini k)) (shp (.refine (.loc .pub (.array nr ur)) ψ)) wsb := by
         simp only [VRF, VRb2]
@@ -122,7 +144,7 @@ theorem pub_stepN {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
       have hcp := coupledOK_cl0 ρ η.wit c₁.ke (fun k => (hE.2.1 k).1) (fun k _ hk => hi1.2.2.2.2.2.2.2.1 k hk) hcu htbu
       obtain ⟨vals, hcell, -⟩ := hm.2.1 ad.label c hsto hown
       exact ⟨CE (shE η ad.label (stOf mem pairs th).vs.vWr),
-        ⟨ρ, shE η ad.label (stOf mem pairs th).vs.vWr, c', rfl, ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1⟩, TypedK.wit ⟨he, hck⟩ hx.2.1, htv',
+        ⟨ρ, shE η ad.label (stOf mem pairs th).vs.vWr, c', rfl, ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1, hE.2.2.2.extB hx⟩, TypedK.wit ⟨he, hck⟩ hx.2.1, htv',
           bind_FInvB hb (FInv_extB hE.2.1 hx hi1) hvr hl, retPwN_skel hPS hRP (skel_subst_eq hRk th.σs 0 0 0), hDy.letW hterm rfl⟩,
         FlatShadowPub.MemInv_publishSB hm hsto hown
           (fun b S hseg ha => by
@@ -211,7 +233,8 @@ theorem rgn_stepD {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
       (by simp only [rgnCellOK, Bool.and_eq_true] at hrc; exact hrc.1) (hsc _ (use_cases hu).1 _ _ (Or.inl rfl))
     have hx : ExtB η (shE η ad.label (stOf mem pairs th).vs.vWr) :=
       Ext_withStoB hE.2.1 (fun l c h => h) (fun _ => Nat.le_refl _) (pubP_mono η ad.label _)
-    have hEs : EnvOKB p (shE η ad.label (stOf mem pairs th).vs.vWr) := ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1⟩
+        (hIPd := fun l' _ hs' => ⟨rfl, pubP_ne (fun e => by rw [e, hsto] at hs'; cases hs')⟩)
+    have hEs : EnvOKB p (shE η ad.label (stOf mem pairs th).vs.vWr) := ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1, hE.2.2.2.extB hx⟩
     have hxb := Ext_bumpRB hEs.2.1
     have hf := bind_FInvB hb2 (bind_FInvB (rt := .ptr (.rgn (.lit 0)) _) hb1
       (push_FInvB rn (ridNext (shE η ad.label (stOf mem pairs th).vs.vWr)) (FInv_extB hE.2.1 hx hi1))
@@ -222,7 +245,7 @@ theorem rgn_stepD {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
     subst hr
     refine ⟨CE (shE η ad.label (stOf mem pairs th).vs.vWr),
       ⟨_, bumpRB (shE η ad.label (stOf mem pairs th).vs.vWr), _, CE_bumpRB _,
-        ⟨hEs.1, hxb.1, hxb.2.2.2.2.2.2.2.2.2.2.1⟩, TypedK.wit ⟨he, TermA4.CkW_region hCk hu hb1 hb2⟩ (hxb.2.1.trans hx.2.1),
+        ⟨hEs.1, hxb.1, hxb.2.2.2.2.2.2.2.2.2.2.1, (by first | exact hEs.2.2.2.transport rfl rfl rfl | exact hEs.2.2.2.extB (by assumption) | exact hEs.2.2.2.ext (by assumption))⟩, TypedK.wit ⟨he, TermA4.CkW_region hCk hu hb1 hb2⟩ (hxb.2.1.trans hx.2.1),
         region_TvOK hu (fun h => by simpa [tb] using h) (fun h => by simpa [mg] using h) hb1 hb2 htv,
         FInv_extB hEs.2.1 hxb (by simpa [withS] using hf),
         retPw_skel hPS hRP (skel_subst_eq (by rw [bind_ret hb2, bind_ret hb1, push_ret, skel_shiftI, use_ret hu]) th.σs 0 0 0),
@@ -250,7 +273,7 @@ theorem rgn_stepD {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
       have hs := hfe r hr
       simp only [tstep, hterm, hea, List.mem_singleton] at hr
       subst hr
-      refine ⟨CE η, ⟨_, bumpRB η, c, CE_bumpRB η, ⟨hE.1, hxb.1, hxb.2.2.2.2.2.2.2.2.2.2.1⟩, hc.wit hxb.2.1, hvc,
+      refine ⟨CE η, ⟨_, bumpRB η, c, CE_bumpRB η, ⟨hE.1, hxb.1, hxb.2.2.2.2.2.2.2.2.2.2.1, hE.2.2.2.extB hxb⟩, hc.wit hxb.2.1, hvc,
           FInv_extB hE.2.1 hxb (by simpa [withS] using hf), retPw_skel hPS hRP (skel_subst_eq hk th.σs 0 0 0),
           hDy.sameW (fun _ => by rw [hterm]; rfl) rfl⟩, ?_, Or.inl rfl⟩
       rw [hs]
@@ -262,7 +285,8 @@ theorem rgn_stepD {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
         (hcpl _ _ (.inr ⟨_, _, _, rfl, hu⟩)) hrc.1 (hsc _ (use_cases hu).1 _ _ (Or.inr ⟨_, rfl⟩))
       have hx : ExtB η (shE η ad.label (stOf mem pairs th).vs.vWr) :=
         Ext_withStoB hE.2.1 (fun l c h => h) (fun _ => Nat.le_refl _) (pubP_mono η ad.label _)
-      have hEs : EnvOKB p (shE η ad.label (stOf mem pairs th).vs.vWr) := ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1⟩
+        (hIPd := fun l' _ hs' => ⟨rfl, pubP_ne (fun e => by rw [e, hsto] at hs'; cases hs')⟩)
+      have hEs : EnvOKB p (shE η ad.label (stOf mem pairs th).vs.vWr) := ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1, hE.2.2.2.extB hx⟩
       have hxb := Ext_bumpRB hEs.2.1
       have hf := bind_FInvB hb2 (bind_FInvB (rt := .refine (.loc (.rgn (.lit 0)) _) _) hb1
         (push_FInvB rn (ridNext (shE η ad.label (stOf mem pairs th).vs.vWr)) (FInv_extB hE.2.1 hx hi1))
@@ -273,7 +297,7 @@ theorem rgn_stepD {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
       subst hr
       refine ⟨CE (shE η ad.label (stOf mem pairs th).vs.vWr),
         ⟨_, bumpRB (shE η ad.label (stOf mem pairs th).vs.vWr), _, CE_bumpRB _,
-          ⟨hEs.1, hxb.1, hxb.2.2.2.2.2.2.2.2.2.2.1⟩, TypedK.wit ⟨he, TermA4.CkW_regionBuf hCk hu hb1 hb2⟩ (hxb.2.1.trans hx.2.1), regionBuf_TvOK hu hb1 hb2 htv,
+          ⟨hEs.1, hxb.1, hxb.2.2.2.2.2.2.2.2.2.2.1, (by first | exact hEs.2.2.2.transport rfl rfl rfl | exact hEs.2.2.2.extB (by assumption) | exact hEs.2.2.2.ext (by assumption))⟩, TypedK.wit ⟨he, TermA4.CkW_regionBuf hCk hu hb1 hb2⟩ (hxb.2.1.trans hx.2.1), regionBuf_TvOK hu hb1 hb2 htv,
           FInv_extB hEs.2.1 hxb (by simpa [withS] using hf),
           retPw_skel hPS hRP (skel_subst_eq (by rw [bind_ret hb2, bind_ret hb1, push_ret, skel_shiftI, use_ret hu]) th.σs 0 0 0),
           hDy.sameW (fun _ => by rw [hterm]; rfl) (hxb.2.1.trans hx.2.1)⟩,
@@ -329,6 +353,7 @@ theorem into_stepD {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh
         (hcpl _ _ (.inr ⟨_, _, _, rfl, hu⟩)) hrc.1 (hsc _ (use_cases hu).1 _ _ (Or.inr ⟨_, rfl⟩))
       have hx : ExtB η (shE η ad.label (stOf mem pairs th).vs.vWr) :=
         Ext_withStoB hE.2.1 (fun l c h => h) (fun _ => Nat.le_refl _) (pubP_mono η ad.label _)
+        (hIPd := fun l' _ hs' => ⟨rfl, pubP_ne (fun e => by rw [e, hsto] at hs'; cases hs')⟩)
       have hvr : (VRF False) ρ (shE η ad.label (stOf mem pairs th).vs.vWr)
           (.refine (.loc (.rgn r) (.array n u)) (.ini k)) (shp (.refine (.loc (.rgn (.lit 0)) (.array nr ur)) ψ)) wsb := by
         simp only [VRF, VRb2]
@@ -337,7 +362,7 @@ theorem into_stepD {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh
             Or.inr (Or.inr ⟨hown, Or.inr hini⟩)⟩, IniAt_mono (modeIni_le_ini _ _ _) hini⟩,
           IniR_mono (TEnv.selIni_le_ini η _) hir.1, fun _ => Or.inr hir.1⟩
       exact ⟨CE (shE η ad.label (stOf mem pairs th).vs.vWr),
-        ⟨ρ, shE η ad.label (stOf mem pairs th).vs.vWr, c', rfl, ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1⟩, TypedK.wit ⟨he, hck⟩ hx.2.1, htv',
+        ⟨ρ, shE η ad.label (stOf mem pairs th).vs.vWr, c', rfl, ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1, hE.2.2.2.extB hx⟩, TypedK.wit ⟨he, hck⟩ hx.2.1, htv',
           bind_FInvB hb (FInv_extB hE.2.1 hx hi1) hvr hl, retPw_skel hPS hRP (skel_subst_eq hRk th.σs 0 0 0),
           hDy.letW hterm rfl⟩,
         FlatShadowPub.MemInv_publishSB hm hsto hown hF.1 hF.2.1 hF.2.2.1 hF.2.2.2,
@@ -351,6 +376,7 @@ theorem into_stepD {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh
     (hsc _ (use_cases hu).1 _ _ (Or.inl rfl))
   have hx : ExtB η (shE η lab (stOf mem pairs th).vs.vWr) :=
     Ext_withStoB hE.2.1 (fun l c h => h) (fun _ => Nat.le_refl _) (pubP_mono η lab _)
+        (hIPd := fun l' _ hs' => ⟨rfl, pubP_ne (fun e => by rw [e, hsto] at hs'; cases hs')⟩)
   have key : tstep g mem pairs th =
       [((fenceS (stOf mem pairs th) .st).mem, (fenceS (stOf mem pairs th) .st).pairs,
         withS { th with term := e, env := (x, .ptr (.rgn (.lit 0)) ru, [pw]) :: th.env }
@@ -369,7 +395,7 @@ theorem into_stepD {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh
   have hlay : Lay th.σs (.ptr (.rgn r) u) (.ptr (.rgn (.lit 0)) ru) [pw] :=
     Lay_ptr_remode hl (by simp [skelM]) (by simp [modeC, idxC, ofMs])
   exact ⟨CE (shE η lab (stOf mem pairs th).vs.vWr),
-    ⟨ρ, shE η lab (stOf mem pairs th).vs.vWr, c', rfl, ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1⟩, TypedK.wit ⟨he, hck⟩ hx.2.1, htv',
+    ⟨ρ, shE η lab (stOf mem pairs th).vs.vWr, c', rfl, ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1, hE.2.2.2.extB hx⟩, TypedK.wit ⟨he, hck⟩ hx.2.1, htv',
       bind_FInvB hb (FInv_extB hE.2.1 hx hi1) hvr hlay, retPw_skel hPS hRP (skel_subst_eq hRk th.σs 0 0 0),
       hDy.letW hterm rfl⟩,
     FlatShadowPub.MemInv_publishSB hm hsto hown hF.1 hF.2.1 hF.2.2.1 hF.2.2.2,
@@ -403,7 +429,8 @@ theorem rgn_stepN {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
       (by simp only [rgnCellOK, Bool.and_eq_true] at hrc; exact hrc.1) (hsc _ (use_cases hu).1 _ _ (Or.inl rfl))
     have hx : ExtB η (shE η ad.label (stOf mem pairs th).vs.vWr) :=
       Ext_withStoB hE.2.1 (fun l c h => h) (fun _ => Nat.le_refl _) (pubP_mono η ad.label _)
-    have hEs : EnvOKB p (shE η ad.label (stOf mem pairs th).vs.vWr) := ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1⟩
+        (hIPd := fun l' _ hs' => ⟨rfl, pubP_ne (fun e => by rw [e, hsto] at hs'; cases hs')⟩)
+    have hEs : EnvOKB p (shE η ad.label (stOf mem pairs th).vs.vWr) := ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1, hE.2.2.2.extB hx⟩
     have hxb := Ext_bumpRB hEs.2.1
     have hf := bind_FInvB hb2 (bind_FInvB (rt := .ptr (.rgn (.lit 0)) _) hb1
       (push_FInvB rn (ridNext (shE η ad.label (stOf mem pairs th).vs.vWr)) (FInv_extB hE.2.1 hx hi1))
@@ -414,7 +441,7 @@ theorem rgn_stepN {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
     subst hr
     refine ⟨CE (shE η ad.label (stOf mem pairs th).vs.vWr),
       ⟨_, bumpRB (shE η ad.label (stOf mem pairs th).vs.vWr), _, CE_bumpRB _,
-        ⟨hEs.1, hxb.1, hxb.2.2.2.2.2.2.2.2.2.2.1⟩, TypedK.wit ⟨he, TermA4.CkW_region hCk hu hb1 hb2⟩ (hxb.2.1.trans hx.2.1),
+        ⟨hEs.1, hxb.1, hxb.2.2.2.2.2.2.2.2.2.2.1, (by first | exact hEs.2.2.2.transport rfl rfl rfl | exact hEs.2.2.2.extB (by assumption) | exact hEs.2.2.2.ext (by assumption))⟩, TypedK.wit ⟨he, TermA4.CkW_region hCk hu hb1 hb2⟩ (hxb.2.1.trans hx.2.1),
         region_TvOK hu (fun h => by simpa [tb] using h) (fun h => by simpa [mg] using h) hb1 hb2 htv,
         FInv_extB hEs.2.1 hxb (by simpa [withS] using hf),
         retPwN_skel hPS hRP (skel_subst_eq (by rw [bind_ret hb2, bind_ret hb1, push_ret, skel_shiftI, use_ret hu]) th.σs 0 0 0),
@@ -442,7 +469,7 @@ theorem rgn_stepN {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
       have hs := hfe r hr
       simp only [tstep, hterm, hea, List.mem_singleton] at hr
       subst hr
-      refine ⟨CE η, ⟨_, bumpRB η, c, CE_bumpRB η, ⟨hE.1, hxb.1, hxb.2.2.2.2.2.2.2.2.2.2.1⟩, hc.wit hxb.2.1, hvc,
+      refine ⟨CE η, ⟨_, bumpRB η, c, CE_bumpRB η, ⟨hE.1, hxb.1, hxb.2.2.2.2.2.2.2.2.2.2.1, hE.2.2.2.extB hxb⟩, hc.wit hxb.2.1, hvc,
           FInv_extB hE.2.1 hxb (by simpa [withS] using hf), retPwN_skel hPS hRP (skel_subst_eq hk th.σs 0 0 0),
           hDy.sameW (fun _ => by rw [hterm]; rfl) rfl⟩, ?_, Or.inl rfl⟩
       rw [hs]
@@ -454,7 +481,8 @@ theorem rgn_stepN {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
         (hcpl _ _ (.inr ⟨_, _, _, rfl, hu⟩)) hrc.1 (hsc _ (use_cases hu).1 _ _ (Or.inr ⟨_, rfl⟩))
       have hx : ExtB η (shE η ad.label (stOf mem pairs th).vs.vWr) :=
         Ext_withStoB hE.2.1 (fun l c h => h) (fun _ => Nat.le_refl _) (pubP_mono η ad.label _)
-      have hEs : EnvOKB p (shE η ad.label (stOf mem pairs th).vs.vWr) := ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1⟩
+        (hIPd := fun l' _ hs' => ⟨rfl, pubP_ne (fun e => by rw [e, hsto] at hs'; cases hs')⟩)
+      have hEs : EnvOKB p (shE η ad.label (stOf mem pairs th).vs.vWr) := ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1, hE.2.2.2.extB hx⟩
       have hxb := Ext_bumpRB hEs.2.1
       have hf := bind_FInvB hb2 (bind_FInvB (rt := .refine (.loc (.rgn (.lit 0)) _) _) hb1
         (push_FInvB rn (ridNext (shE η ad.label (stOf mem pairs th).vs.vWr)) (FInv_extB hE.2.1 hx hi1))
@@ -465,7 +493,7 @@ theorem rgn_stepN {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
       subst hr
       refine ⟨CE (shE η ad.label (stOf mem pairs th).vs.vWr),
         ⟨_, bumpRB (shE η ad.label (stOf mem pairs th).vs.vWr), _, CE_bumpRB _,
-          ⟨hEs.1, hxb.1, hxb.2.2.2.2.2.2.2.2.2.2.1⟩, TypedK.wit ⟨he, TermA4.CkW_regionBuf hCk hu hb1 hb2⟩ (hxb.2.1.trans hx.2.1), regionBuf_TvOK hu hb1 hb2 htv,
+          ⟨hEs.1, hxb.1, hxb.2.2.2.2.2.2.2.2.2.2.1, (by first | exact hEs.2.2.2.transport rfl rfl rfl | exact hEs.2.2.2.extB (by assumption) | exact hEs.2.2.2.ext (by assumption))⟩, TypedK.wit ⟨he, TermA4.CkW_regionBuf hCk hu hb1 hb2⟩ (hxb.2.1.trans hx.2.1), regionBuf_TvOK hu hb1 hb2 htv,
           FInv_extB hEs.2.1 hxb (by simpa [withS] using hf),
           retPwN_skel hPS hRP (skel_subst_eq (by rw [bind_ret hb2, bind_ret hb1, push_ret, skel_shiftI, use_ret hu]) th.σs 0 0 0),
           hDy.sameW (fun _ => by rw [hterm]; rfl) (hxb.2.1.trans hx.2.1)⟩,
@@ -521,6 +549,7 @@ theorem into_stepN {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh
         (hcpl _ _ (.inr ⟨_, _, _, rfl, hu⟩)) hrc.1 (hsc _ (use_cases hu).1 _ _ (Or.inr ⟨_, rfl⟩))
       have hx : ExtB η (shE η ad.label (stOf mem pairs th).vs.vWr) :=
         Ext_withStoB hE.2.1 (fun l c h => h) (fun _ => Nat.le_refl _) (pubP_mono η ad.label _)
+        (hIPd := fun l' _ hs' => ⟨rfl, pubP_ne (fun e => by rw [e, hsto] at hs'; cases hs')⟩)
       have hvr : (VRF False) ρ (shE η ad.label (stOf mem pairs th).vs.vWr)
           (.refine (.loc (.rgn r) (.array n u)) (.ini k)) (shp (.refine (.loc (.rgn (.lit 0)) (.array nr ur)) ψ)) wsb := by
         simp only [VRF, VRb2]
@@ -529,7 +558,7 @@ theorem into_stepN {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh
             Or.inr (Or.inr ⟨hown, Or.inr hini⟩)⟩, IniAt_mono (modeIni_le_ini _ _ _) hini⟩,
           IniR_mono (TEnv.selIni_le_ini η _) hir.1, fun _ => Or.inr hir.1⟩
       exact ⟨CE (shE η ad.label (stOf mem pairs th).vs.vWr),
-        ⟨ρ, shE η ad.label (stOf mem pairs th).vs.vWr, c', rfl, ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1⟩, TypedK.wit ⟨he, hck⟩ hx.2.1, htv',
+        ⟨ρ, shE η ad.label (stOf mem pairs th).vs.vWr, c', rfl, ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1, hE.2.2.2.extB hx⟩, TypedK.wit ⟨he, hck⟩ hx.2.1, htv',
           bind_FInvB hb (FInv_extB hE.2.1 hx hi1) hvr hl, retPwN_skel hPS hRP (skel_subst_eq hRk th.σs 0 0 0),
           hDy.letW hterm rfl⟩,
         FlatShadowPub.MemInv_publishSB hm hsto hown hF.1 hF.2.1 hF.2.2.1 hF.2.2.2,
@@ -543,6 +572,7 @@ theorem into_stepN {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh
     (hsc _ (use_cases hu).1 _ _ (Or.inl rfl))
   have hx : ExtB η (shE η lab (stOf mem pairs th).vs.vWr) :=
     Ext_withStoB hE.2.1 (fun l c h => h) (fun _ => Nat.le_refl _) (pubP_mono η lab _)
+        (hIPd := fun l' _ hs' => ⟨rfl, pubP_ne (fun e => by rw [e, hsto] at hs'; cases hs')⟩)
   have key : tstep g mem pairs th =
       [((fenceS (stOf mem pairs th) .st).mem, (fenceS (stOf mem pairs th) .st).pairs,
         withS { th with term := e, env := (x, .ptr (.rgn (.lit 0)) ru, [pw]) :: th.env }
@@ -561,7 +591,7 @@ theorem into_stepN {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh
   have hlay : Lay th.σs (.ptr (.rgn r) u) (.ptr (.rgn (.lit 0)) ru) [pw] :=
     Lay_ptr_remode hl (by simp [skelM]) (by simp [modeC, idxC, ofMs])
   exact ⟨CE (shE η lab (stOf mem pairs th).vs.vWr),
-    ⟨ρ, shE η lab (stOf mem pairs th).vs.vWr, c', rfl, ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1⟩, TypedK.wit ⟨he, hck⟩ hx.2.1, htv',
+    ⟨ρ, shE η lab (stOf mem pairs th).vs.vWr, c', rfl, ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1, hE.2.2.2.extB hx⟩, TypedK.wit ⟨he, hck⟩ hx.2.1, htv',
       bind_FInvB hb (FInv_extB hE.2.1 hx hi1) hvr hlay, retPwN_skel hPS hRP (skel_subst_eq hRk th.σs 0 0 0),
       hDy.letW hterm rfl⟩,
     FlatShadowPub.MemInv_publishSB hm hsto hown hF.1 hF.2.1 hF.2.2.1 hF.2.2.2,

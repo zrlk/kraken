@@ -12,6 +12,8 @@ import Spike.Lib.HelloChildSvcClone
 import Spike.Lib.A64HelloCloneMem
 import Spike.Lib.HelloCPWords
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloAssemblyI
 
 open CoreLang CoreTerm
@@ -29,20 +31,20 @@ variable {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.A64.Out} {Λ0 : 
   (hp : PlaceW pcfg Λ0 o) (i : CoreTerm.Expr → String → Nat → Option Nat)
 
 /-- **`ChildPrem.hsvc` at `PreRH`** (module doc). -/
-theorem hsvc_preRH (ho : o.prog = helloProg) (G0 : ιH hp i → Loc → Val → Prop) {arch : WeakMem.Arch}
-    {R1 : Cfg → TermRun.Cfg → Prop} {cT : ιH hp i → Loc} {cS : ιH hp i → WeakMem.Address} {pT : ιH hp i → Loc}
-    {Pa : ιH hp i → Spike.Lib.Inv2Core.Inv2Params isaLSE2} {G : ιH hp i → Loc → Val → Prop}
-    {passT : State → Prop} {M : Spike.Lib.WakeM0.MSide (ιH hp i)} {D : HelloW1.WSideH (ιH hp i)}
-    {r0 r1 : ιH hp i → Scc.Sem.Range} {w : ιH hp i} {d : Cfg} {th : Thread isaLSE2} {stack : Nat}
+theorem hsvc_preRH (ho : o.prog = helloProg) (G0 : ιH lbs hp i → Loc → Val → Prop) {arch : WeakMem.Arch}
+    {R1 : Cfg → TermRun.Cfg → Prop} {cT : ιH lbs hp i → Loc} {cS : ιH lbs hp i → WeakMem.Address} {pT : ιH lbs hp i → Loc}
+    {Pa : ιH lbs hp i → Spike.Lib.Inv2Core.Inv2Params isaLSE2} {G : ιH lbs hp i → Loc → Val → Prop}
+    {passT : State → Prop} {M : Spike.Lib.WakeM0.MSide (ιH lbs hp i)} {D : HelloW1.WSideH (ιH lbs hp i)}
+    {r0 r1 : ιH lbs hp i → Scc.Sem.Range} {w : ιH lbs hp i} {d : Cfg} {th : Thread isaLSE2} {stack : Nat}
     {s s' : TermRun.Cfg} {s0 s1 : TermRun.TTh} {lbl : WeakMem.AllocLabel → Option Nat}
     {lsize : WeakMem.AllocLabel → Nat} {ts : Nat → Option Nat} {j : Nat} {own₀ : List (Loc × Val)}
-    {l : WeakMem.AllocLabel} (hv : HelloVBuf.VBufR s)
-    (hR : PreRH arch R1 (SRH hp i) cT cS pT Pa G passT M D r0 r1 (LH hp i).Λ w d th stack s s' s0 s1 lbl lsize ts j
+    {l : WeakMem.AllocLabel} (hv : HelloVBuf.VBufR lbs s)
+    (hR : PreRH lbs arch R1 (SRH lbs hp i) cT cS pT Pa G passT M D r0 r1 (LH hp i).Λ w d th stack s s' s0 s1 lbl lsize ts j
       own₀ l)
     {F : MachineData → Prop} {tp : BitVec 64} {w0 w1 w2 w3 w4 : TermRun.Word}
-    (h0 : w0.val = .loc ⟨lBH, 0⟩ 0) (h2 : w2.val = .num 13) :
-    SvcX (LH hp i).exe (endH hp i) (LH hp i).pfx (SRH hp i w).lbl
-      (fun _ => msWH (LH hp i) (GH hp i G0) (SRH hp i) w) F (wordsX th) tp w0 w1 w2 w3 w4 13 2 := by
+    (h0 : w0.val = .loc ⟨lBH lbs, 0⟩ 0) (h2 : w2.val = .num 13) :
+    SvcX (LH hp i).exe (endH hp i) (LH hp i).pfx (SRH lbs hp i w).lbl
+      (fun _ => msWH (LH hp i) (GH lbs hp i G0) (SRH lbs hp i) w) F (wordsX th) tp w0 w1 w2 w3 w4 13 2 := by
   obtain ⟨X, hC⟩ := hR.clone
   have hth := hR.pre.threads
   obtain ⟨lb, ⟨th0, hd, l', hs, hS⟩, -, -, hl, -, hfit, hlen⟩ :=
@@ -58,7 +60,7 @@ theorem hsvc_preRH (ho : o.prog = helloProg) (G0 : ιH hp i → Loc → Val → 
     exact e.symm
   subst hws
   simp only [List.head?_cons, Option.some.injEq] at hh
-  have hlb : lb = lBH := by
+  have hlb : lb = lBH lbs := by
     have e := congrArg (fun x : TermRun.Word => x.val) hh
     simp only [TermRun.cst, Promises.TVal.mk0] at e
     cases e

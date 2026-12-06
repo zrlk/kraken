@@ -43,7 +43,7 @@ theorem fulfil_write_atomicTR {A : Arch} {tid : Nat} {iv : InstrViews} {ts : Tim
     {xcl : Bool} {l : Loc} {v : Val} {tr : Time} {extra : View}
     (hc' : c' ∈ writeSuccs A tid iv cx k xcl l v (some tr) extra) (htc : ts ∈ cx.prom) (htc' : ts ∉ c'.prom)
     (hle : ts ≤ cx.mem.last) : tr < ts ∧ cx.mem.atomic l tid tr ts = true := by
-  rcases (mem_writeSuccs A tid).mp hc' with ⟨t0, -, w0, -, -, -, -, hok, rfl⟩ | ⟨-, rfl⟩
+  rcases (mem_writeSuccs A tid).mp hc' with ⟨t0, -, w0, -, -, -, -, hwdv, hok, rfl⟩ | ⟨-, rfl⟩
   · obtain rfl : ts = t0 := Classical.byContradiction fun hne =>
       htc' ((List.mem_erase_of_ne hne).mpr htc)
     exact hok.2 tr rfl

@@ -1,0 +1,58 @@
+CoreLang.Cap : Type
+CoreLang.CodeKind : Type
+CoreLang.ECounter : Type
+CoreLang.Idx : Type
+CoreLang.Kind : Type
+CoreLang.Mode : Type
+CoreLang.Pred : Type
+CoreLang.Proto : Type
+CoreLang.Proto2 : Type
+CoreLang.Ty : Type
+CoreLang.Wd : Type
+CoreLang.instDecidableEqCap : DecidableEq CoreLang.Cap
+CoreLang.instDecidableEqCodeKind : DecidableEq CoreLang.CodeKind
+CoreLang.instDecidableEqECounter : DecidableEq CoreLang.ECounter
+CoreLang.instDecidableEqKind : DecidableEq CoreLang.Kind
+CoreLang.instDecidableEqPred : DecidableEq CoreLang.Pred
+CoreLang.instDecidableEqProto : DecidableEq CoreLang.Proto
+CoreLang.instDecidableEqProto2 : DecidableEq CoreLang.Proto2
+CoreLang.instDecidableEqTy : DecidableEq CoreLang.Ty
+CoreLang.instDecidableEqWd : DecidableEq CoreLang.Wd
+CoreTerm.Cx : Type
+CoreTerm.ieqD : CoreTerm.Cx → Nat → CoreLang.Idx → CoreLang.Idx → Bool
+CoreTerm.iniEq : CoreTerm.Cx → Nat → CoreLang.Pred → CoreLang.Pred → Bool
+CoreTerm.meqD : CoreTerm.Cx → Nat → CoreLang.Mode → CoreLang.Mode → Bool
+CoreTerm.tyEq : CoreTerm.Cx → Nat → CoreLang.Ty → CoreLang.Ty → Bool
+  eq_def ∀ (cx : CoreTerm.Cx) (x : Nat) (x_1 x_2 : CoreLang.Ty),
+  CoreTerm.tyEq cx x x_1 x_2 =
+    match x, x_1, x_2 with
+    | d, CoreLang.Ty.intS i, CoreLang.Ty.intS j => CoreTerm.ieqD cx d i j
+    | d, a.prod b, a'.prod b' => CoreTerm.tyEq cx d a a' && CoreTerm.tyEq cx d b b'
+    | d, a.sum b, a'.sum b' => CoreTerm.tyEq cx d a a' && CoreTerm.tyEq cx d b b'
+    | d, a.code b k, a'.code b' k' => k == k' && CoreTerm.tyEq cx d a a' && CoreTerm.tyEq cx d b b'
+    | d, CoreLang.Ty.array i t, CoreLang.Ty.array j u => CoreTerm.ieqD cx d i j && CoreTerm.tyEq cx d t u
+    | d, CoreLang.Ty.ptr μ t, CoreLang.Ty.ptr ν u => CoreTerm.meqD cx d μ ν && CoreTerm.tyEq cx d t u
+    | d, CoreLang.Ty.ptrOpt μ t, CoreLang.Ty.ptrOpt ν u => CoreTerm.meqD cx d μ ν && CoreTerm.tyEq cx d t u
+    | d, CoreLang.Ty.loc μ t, CoreLang.Ty.loc ν u => CoreTerm.meqD cx d μ ν && CoreTerm.tyEq cx d t u
+    | d, CoreLang.Ty.word r P, CoreLang.Ty.word s Q => CoreTerm.ieqD cx d r s && P == Q
+    | d, CoreLang.Ty.word2 r P, CoreLang.Ty.word2 s Q => CoreTerm.ieqD cx d r s && P == Q
+    | d, CoreLang.Ty.tok2 r P i j, CoreLang.Ty.tok2 s Q i' j' =>
+      CoreTerm.ieqD cx d r s && P == Q && CoreTerm.ieqD cx d i i' && CoreTerm.ieqD cx d j j'
+    | d, CoreLang.Ty.epair r P, CoreLang.Ty.epair s Q => CoreTerm.ieqD cx d r s && P == Q
+    | d, CoreLang.Ty.tokE r P e, CoreLang.Ty.tokE s Q e' => CoreTerm.ieqD cx d r s && P == Q && CoreTerm.ieqD cx d e e'
+    | d, CoreLang.Ty.share r, CoreLang.Ty.share s => CoreTerm.ieqD cx d r s
+    | d, CoreLang.Ty.cap c r, CoreLang.Ty.cap c' s => c == c' && CoreTerm.ieqD cx d r s
+    | d, CoreLang.Ty.tok r i, CoreLang.Ty.tok s j =>
+      CoreTerm.ieqD cx d r s &&
+        match i, j with
+        | none, none => true
+        | some (P, a), some (Q, b) => P == Q && CoreTerm.ieqD cx d a b
+        | x, x_3 => false
+    | d, t.mu, u.mu => CoreTerm.tyEq cx d t u
+    | d, CoreLang.Ty.tex κ t, CoreLang.Ty.tex κ' u => κ == κ' && CoreTerm.tyEq cx d t u
+    | d, t.iall, u.iall => CoreTerm.tyEq cx (d + 1) t u
+    | d, t.iex, u.iex => CoreTerm.tyEq cx (d + 1) t u
+    | d, t.refine ψ, u.refine χ => (ψ == χ || CoreTerm.iniEq cx d ψ χ) && CoreTerm.tyEq cx d t u
+    | d, CoreLang.Ty.opq (CoreLang.Opq.winD i l al wr mw), CoreLang.Ty.opq (CoreLang.Opq.winD i2 l2 al2 wr2 mw2) =>
+      CoreTerm.ieqD cx d i i2 && CoreTerm.ieqD cx d l l2 && al == al2 && wr == wr2 && mw == mw2
+    | x, a, b => a == b

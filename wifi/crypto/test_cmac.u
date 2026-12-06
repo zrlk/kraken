@@ -1,0 +1,219 @@
+-- AES-128-CMAC against RFC 4493 section 4 (the subkeys K1, K2 and examples 1-4), and the
+-- BIP-CMAC-128 MIC of two management frames (a broadcast deauthentication and a beacon, each
+-- with an MMIE).  No BIP vector is in the allowed sources, so the frames' MICs were computed from
+-- the definition (Cmac.u's header) with Python's `cryptography`.
+-- Exit status 0 when all agree; otherwise 16 * test + r.
+--   1 subkeys (r = 1 + the first differing word: 1-4 K1, 5-8 K2); 2-5 examples 1-4 (r = 1 + the
+--   first differing tag word); 6 deauthentication (r = 15 the MIC refused, 14 refused with Retry,
+--   PwrMgt and MoreData set, 13 a changed reason code accepted, 1-2 bipSet's MIC word differs);
+--   7 beacon (r = 15 refused, 14 refused with another timestamp); 8 malformed (r = 1 41-byte frame
+--   accepted, 2 element id 75 accepted, 3 element length 17 accepted).
+
+import Bytes
+import OBytes
+import Aes
+import Cmac
+import TestLib
+import TestAes
+
+-- (c, 0) when c[p..p+16) holds e0..e3, else (c, 1 + the first differing word).
+def chk4{k}(a : {Loc own Array[k] U8 | ini >= k} * Int[k] * Int * U32 * U32 * U32 * U32) : {Loc own Array[k] U8 | ini >= k} * Int =
+  let (c, kv, p, e0, e1, e2, e3) = a
+  let (c1, w0) = get4O{k}(c, kv, p)
+  let (c2, w1) = get4O{k}(c1, kv, (p + 4))
+  let (c3, w2) = get4O{k}(c2, kv, (p + 8))
+  let (c4, w3) = get4O{k}(c3, kv, (p + 12))
+  if (fcmp eq w0 e0) = 0 then
+    ret (c4, 1)
+  else if (fcmp eq w1 e1) = 0 then
+    ret (c4, 2)
+  else if (fcmp eq w2 e2) = 0 then
+    ret (c4, 3)
+  else if (fcmp eq w3 e3) = 0 then
+    ret (c4, 4)
+  else
+    ret (c4, 0)
+
+-- r when x = y, else w.
+def unless(a : Int * Int * Int * Int) : Int =
+  let (x, y, r, w) = a
+  if x = y then
+    ret r
+  else
+    ret w
+
+-- Test 1: the subkeys.
+def test1(u : Unit) : Int =
+  let kv = nameI 768
+  let kl = nameI 16
+  let (key, fz1s) = set4{kl}((newBuf[U8] kl), kl, 0, (cvt U32 729683222), (cvt U32 682545830), (cvt U32 2885096840), (cvt U32 164581180))
+  let fz1 = fz1s
+  let (c, key1) = cmacKey{kv, kl}((aesInit{kv}((newBuf[U8] kv), kv)), kv, key, kl)
+  let (c1, r1) = chk4{kv}(c, kv, 720, (cvt U32 4226733592), (cvt U32 896611174), (cvt U32 2089148559), (cvt U32 1916184798))
+  if r1 = 0 then
+    let (c2, r2) = chk4{kv}(c1, kv, 736, (cvt U32 4158499888), (cvt U32 1793222348), (cvt U32 4178297118), (cvt U32 3832369467))
+    if r2 = 0 then
+      ret (bFixed(fz1, 0))
+    else
+      ret (bFixed(fz1, (code(1, (r2 + 4)))))
+  else
+    ret (bFixed(fz1, (code(1, r1))))
+
+-- Tests 2-5: the tag of the first len bytes of the RFC 4493 message.
+def ex(a : Int * Int * U32 * U32 * U32 * U32) : Int =
+  let (t, len, e0, e1, e2, e3) = a
+  let kv = nameI 768
+  let kl = nameI 16
+  let (key, fz1s) = set4{kl}((newBuf[U8] kl), kl, 0, (cvt U32 729683222), (cvt U32 682545830), (cvt U32 2885096840), (cvt U32 164581180))
+  let fz1 = fz1s
+  let (c, key1) = cmacKey{kv, kl}((aesInit{kv}((newBuf[U8] kv), kv)), kv, key, kl)
+  let ml = nameI 64
+  let m = publish (newBuf[U8] ml)
+  let fz2 = fz1 + (set4P{ml}(m, ml, 0, (cvt U32 1807859426), (cvt U32 775987094), (cvt U32 3913121297), (cvt U32 1939019562)))
+  let fz3 = fz2 + (set4P{ml}(m, ml, 16, (cvt U32 2922220119), (cvt U32 503557276), (cvt U32 2662821804), (cvt U32 1169133137)))
+  let fz4 = fz3 + (set4P{ml}(m, ml, 32, (cvt U32 818420806), (cvt U32 2740773905), (cvt U32 3858481433), (cvt U32 436884207)))
+  let fz5 = fz4 + (set4P{ml}(m, ml, 48, (cvt U32 4137624645), (cvt U32 3746536215), (cvt U32 2905293179), (cvt U32 3865851664)))
+  let c1 = cmacP{ml, kv}(c, kv, m, ml, 0, len)
+  let (c2, r) = chk4{kv}(c1, kv, 688, e0, e1, e2, e3)
+  ret (bFixed(fz5, (code(t, r))))
+
+-- A context keyed with the IGTK 4ea9543e 09cb2397 c6d8f4c4 5b9d0a3d, checking frame f.
+def bipK{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n]) : Int =
+  let (f, fl) = a
+  let kv = nameI 768
+  let kl = nameI 16
+  let (key, fz1s) = set4{kl}((newBuf[U8] kl), kl, 0, (cvt U32 1319719998), (cvt U32 164307863), (cvt U32 3336107204), (cvt U32 1537018429))
+  let fz1 = fz1s
+  let (c, key1) = cmacKey{kv, kl}((aesInit{kv}((newBuf[U8] kv), kv)), kv, key, kl)
+  let (c1, r) = bipCheck{n, kv}(c, kv, f, fl)
+  ret (bFixed(fz1, r))
+
+-- bipSet with the IGTK on frame f.
+def bipS{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n]) : Int =
+  let (f, fl) = a
+  let kv = nameI 768
+  let kl = nameI 16
+  let (key, fz1s) = set4{kl}((newBuf[U8] kl), kl, 0, (cvt U32 1319719998), (cvt U32 164307863), (cvt U32 3336107204), (cvt U32 1537018429))
+  let fz1 = fz1s
+  let (c, key1) = cmacKey{kv, kl}((aesInit{kv}((newBuf[U8] kv), kv)), kv, key, kl)
+  let (c1, r) = bipSet{n, kv}(c, kv, f, fl)
+  ret (bFixed(fz1, r))
+
+-- The deauthentication frame (44 bytes) with MIC words m0, m1.
+def deauth{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * U32 * U32) : Int =
+  let (f, fl, m0, m1) = a
+  let z1 = set4P{n}(f, fl, 0, (cvt U32 3221225472), (cvt U32 4294967295), (cvt U32 4294902272), (cvt U32 1))
+  let z2 = z1 + (set4P{n}(f, fl, 16, (cvt U32 33554432), (cvt U32 77824), (cvt U32 117459984), (cvt U32 67109120)))
+  let z3 = z2 + (put4P{n}(f, fl, 32, (cvt U32 0)))
+  let z4 = z3 + (put4P{n}(f, fl, 36, m0))
+  let z5 = z4 + (put4P{n}(f, fl, 40, m1))
+  ret z5
+
+def test6(u : Unit) : Int =
+  let fl = nameI 44
+  let f = publish (newBuf[U8] fl)
+  let fz1 = deauth{fl}(f, fl, (cvt U32 3952373500), (cvt U32 1768663230))
+  let r1 = unless((bipK{fl}(f, fl)), 0, 0, 15)
+  let fz2 = fz1 + (putBc{fl}(f, fl, 1, (cvt U8 56)))
+  let r2 = unless((bipK{fl}(f, fl)), 0, 0, 14)
+  let fz3 = fz2 + (putBc{fl}(f, fl, 24, (cvt U8 6)))
+  let r3 = unless((bipK{fl}(f, fl)), 1, 0, 13)
+  let gl = nameI 44
+  let g = publish (newBuf[U8] gl)
+  let fz4 = fz3 + (deauth{gl}(g, gl, (cvt U32 0), (cvt U32 0)))
+  let r4 = unless((bipS{gl}(g, gl)), 0, 0, 15)
+  if r1 = 0 then
+    if r2 = 0 then
+      if r3 = 0 then
+        if r4 = 0 then
+          if (fcmp eq (getW{gl}(g, gl, 36)) (cvt U32 3952373500)) = 0 then
+            ret (bFixed(fz4, (code(6, 1))))
+          else if (fcmp eq (getW{gl}(g, gl, 40)) (cvt U32 1768663230)) = 0 then
+            ret (bFixed(fz4, (code(6, 2))))
+          else
+            ret (bFixed(fz4, 0))
+        else
+          ret (bFixed(fz4, (code(6, r4))))
+      else
+        ret (bFixed(fz4, (code(6, r3))))
+    else
+      ret (bFixed(fz4, (code(6, r2))))
+  else
+    ret (bFixed(fz4, (code(6, r1))))
+
+-- The big-endian word at b[p..p+4) (published).
+def getW{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int) : U32 =
+  let (b, nv, p) = a
+  let x0 = cvt U32 (getB{n}(b, nv, p))
+  let x1 = cvt U32 (getB{n}(b, nv, (p + 1)))
+  let x2 = cvt U32 (getB{n}(b, nv, (p + 2)))
+  let x3 = cvt U32 (getB{n}(b, nv, (p + 3)))
+  ret (fop or (fop or (fop shl x0 (cvt U32 24)) (fop shl x1 (cvt U32 16))) (fop or (fop shl x2 (cvt U32 8)) x3))
+
+def test7(u : Unit) : Int =
+  let fl = nameI 60
+  let f = publish (newBuf[U8] fl)
+  let fz1 = set4P{fl}(f, fl, 0, (cvt U32 2147483648), (cvt U32 4294967295), (cvt U32 4294902272), (cvt U32 1))
+  let fz2 = fz1 + (set4P{fl}(f, fl, 16, (cvt U32 33554432), (cvt U32 81920), (cvt U32 287454020), (cvt U32 1432778632)))
+  let fz3 = fz2 + (set4P{fl}(f, fl, 32, (cvt U32 1677725956), (cvt U32 292723), (cvt U32 1949387792), (cvt U32 100674048)))
+  let fz4 = fz3 + (put4P{fl}(f, fl, 48, (cvt U32 0)))
+  let fz5 = fz4 + (put4P{fl}(f, fl, 52, (cvt U32 4095447121)))
+  let fz6 = fz5 + (put4P{fl}(f, fl, 56, (cvt U32 3423088207)))
+  let r1 = unless((bipK{fl}(f, fl)), 0, 0, 15)
+  let fz7 = fz6 + (putBc{fl}(f, fl, 26, (cvt U8 0)))
+  let r2 = unless((bipK{fl}(f, fl)), 0, 0, 14)
+  if r1 = 0 then
+    ret (bFixed(fz7, (code(7, r2))))
+  else
+    ret (bFixed(fz7, (code(7, r1))))
+
+def test8(u : Unit) : Int =
+  let sl = nameI 41
+  let s = publish (newBuf[U8] sl)
+  let r1 = unless((bipK{sl}(s, sl)), 2, 0, 1)
+  let fl = nameI 44
+  let f = publish (newBuf[U8] fl)
+  let fz1 = deauth{fl}(f, fl, (cvt U32 3952373500), (cvt U32 1768663230))
+  let fz2 = fz1 + (putBc{fl}(f, fl, 26, (cvt U8 75)))
+  let r2 = unless((bipK{fl}(f, fl)), 2, 0, 2)
+  let fz3 = fz2 + (putBc{fl}(f, fl, 26, (cvt U8 76)))
+  let fz4 = fz3 + (putBc{fl}(f, fl, 27, (cvt U8 17)))
+  let r3 = unless((bipK{fl}(f, fl)), 2, 0, 3)
+  if r1 = 0 then
+    if r2 = 0 then
+      ret (bFixed(fz4, (code(8, r3))))
+    else
+      ret (bFixed(fz4, (code(8, r2))))
+  else
+    ret (bFixed(fz4, (code(8, r1))))
+
+def main(u : Unit) : Int =
+  let r1 = test1(())
+  if r1 = 0 then
+    let r2 = ex(2, 0, (cvt U32 3139266857), (cvt U32 3914938152), (cvt U32 2141420818), (cvt U32 2608162630))
+    if r2 = 0 then
+      let r3 = ex(3, 16, (cvt U32 118101684), (cvt U32 1800225092), (cvt U32 4154187165), (cvt U32 3494520956))
+      if r3 = 0 then
+        let r4 = ex(4, 40, (cvt U32 3752224583), (cvt U32 3734693424), (cvt U32 818557537), (cvt U32 345491495))
+        if r4 = 0 then
+          let r5 = ex(5, 64, (cvt U32 1374731967), (cvt U32 2117836178), (cvt U32 4232672279), (cvt U32 2033597694))
+          if r5 = 0 then
+            let r6 = test6(())
+            if r6 = 0 then
+              let r7 = test7(())
+              if r7 = 0 then
+                tail test8(())
+              else
+                ret r7
+            else
+              ret r6
+          else
+            ret r5
+        else
+          ret r4
+      else
+        ret r3
+    else
+      ret r2
+  else
+    ret r1

@@ -48,7 +48,7 @@ theorem promiseFresh_of_allInv {A : Arch} [I.LawfulState] {fuel : Nat} {G : Loc 
 value side given by per-thread value specifications `J` (tree law `hJ`, `J`
 and `MemInv G` at the start: `h0`). The virtual configuration also satisfies
 `MemInv G`. -/
-theorem theorem1FChainV [I.LawfulState] (A : Arch) (fuel : Nat) (G : Loc → Val → Prop)
+theorem theorem1FChainV [I.LawfulState] [I.NoDev] (A : Arch) (fuel : Nat) (G : Loc → Val → Prop)
     (J : Nat → I.State → Prop) (hJ : ∀ tid st tree, J tid st → I.exec st = some tree → tree.AllInv G (J tid))
     (B : Config I → Res → Ghost → Prop) (states : List I.State) (initMem : List (Loc × Val)) (rF : Nat → Res)
     (g : Ghost) (hNT : ∀ c, Reachable A fuel (Config.init states initMem) c → c.NTFree A)
@@ -74,7 +74,7 @@ reachable configuration satisfies `Φ` when `Φ` follows from clean erasure, a
 world above `g₀`, the thread count and `B` at every halted thread. The value
 side is `MemInv G` of the initial memory, `J` at the initial states and the
 tree law; `NTFree` and `PromisePure` are the ISA layer's. -/
-theorem final_of_chainV [I.LawfulState] {A : Arch} {fuel : Nat} {states : List I.State}
+theorem final_of_chainV [I.LawfulState] [I.NoDev] {A : Arch} {fuel : Nat} {states : List I.State}
     {initMem : List (Loc × Val)} {rF : Nat → Res} {g₀ : Ghost} {B : Config I → Res → Ghost → Prop}
     {Φ : Config I → Prop} (G : Loc → Val → Prop) (J : Nat → I.State → Prop)
     (hJ : ∀ tid st tree, J tid st → I.exec st = some tree → tree.AllInv G (J tid))

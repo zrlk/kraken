@@ -1,0 +1,6 @@
+CoreLang.Wd : Type
+CoreTerm.FOp : Type
+TermRun.fmask : CoreLang.Wd → Nat → Nat
+TermRun.fopN : Bool → CoreLang.Wd → CoreTerm.FOp → Nat → Nat → Nat
+  := fun sg w o x y => TermRun.fmask w (TermRun.fopRaw sg w o x y)
+TermRun.fopRaw : Bool → CoreLang.Wd → CoreTerm.FOp → Nat → Nat → Nat

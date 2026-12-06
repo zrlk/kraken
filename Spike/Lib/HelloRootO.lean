@@ -27,6 +27,8 @@ import Spike.Lib.WakeOPremW
 import Spike.Lib.HelloGOf2H
 import Spike.Lib.A64HelloTake1X
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloRootO
 
 variable {asm : String}
@@ -53,6 +55,7 @@ local notation "Ly" => RuntimeLayout.ofPlaceW hp i
 set_option hygiene false in
 local notation "AX" => (Ly).lab Spike.Lib.A64.Flow.Ret0.StackTake.siteL
 
+variable (lbs) in
 /-- **The root's instance data of one entry** (see the module doc; wake's `WakeOD.wakeD`). -/
 noncomputable def helloDR (E : Entry) (Ctx : FragS isaLSE2) (ls : Lsize) (frM : TermRun.Frame)
     (W1 inv1 : WeakMem.AllocLabel → Nat → Nat → FragS isaLSE2)
@@ -63,11 +66,11 @@ noncomputable def helloDR (E : Entry) (Ctx : FragS isaLSE2) (ls : Lsize) (frM : 
   ar := Spike.Lib.WakeOD.arW hp i
   Cl := Spike.Lib.A64.HelloPh.ClH (Ly)
   Dt := DtW
-  L0 := L0T (Ly).Λ
-  ls0 := ls0T ls
+  L0 := L0T lbs (Ly).Λ
+  ls0 := ls0T lbs ls
   a := AX
-  W0 := W0H (asm := asm) hp i E DtW Ctx (ls0T ls) frM
-  inv0 := inv0H (asm := asm) hp i E (fun _ => True) Ctx ls ls frM inv1 inv2
+  W0 := W0H lbs (asm := asm) hp i E DtW Ctx (ls0T lbs ls) frM
+  inv0 := inv0H lbs (asm := asm) hp i E (fun _ => True) Ctx ls ls frM inv1 inv2
   W1 := W1
   inv1 := inv1
   W2 := W2
@@ -76,7 +79,7 @@ noncomputable def helloDR (E : Entry) (Ctx : FragS isaLSE2) (ls : Lsize) (frM : 
   r1 := Spike.Lib.WakeOSide.r1W hp i
 
 set_option hygiene false in
-local notation "D" => helloDR (asm := asm) hp i E Ctx ls frM W1 inv1 W2 inv2
+local notation "D" => helloDR Spike.Lib.HelloSrc.helloLbs (asm := asm) hp i E Ctx ls frM W1 inv1 W2 inv2
 
 set_option hygiene false in
 local notation "μE" => (target (kernel 2) E).marks asm (Ly).Λ
@@ -95,9 +98,9 @@ theorem oPremH_R (hpa : textProgram asm = .ok o.prog)
     {W1 inv1 : WeakMem.AllocLabel → Nat → Nat → FragS isaLSE2}
     {W2 inv2 : WeakMem.AllocLabel → Nat → Nat → WeakMem.AllocLabel → Nat → Nat → FragS isaLSE2}
     /- open: the start segment at `msBotH`, no exit (`RootH0.hst0_iRd` at the root's table) -/
-    (hst0 : Spike.Lib.SegWS (W0H (asm := asm) hp i E DtW Ctx (ls0T ls) frM)
-      (TakeCKS (AX) (Spike.Lib.A64.HelloPh.ClH (Ly))) helloSrc (L0T (Ly).Λ)
-      (msBotH (asm := asm) hp i E (fun _ => True) ls inv1 inv2) (StartPH hp i E) (fun _ _ _ => False))
+    (hst0 : Spike.Lib.SegWS (W0H Spike.Lib.HelloSrc.helloLbs (asm := asm) hp i E DtW Ctx (ls0T Spike.Lib.HelloSrc.helloLbs ls) frM)
+      (TakeCKS (AX) (Spike.Lib.A64.HelloPh.ClH (Ly))) helloSrc (L0T Spike.Lib.HelloSrc.helloLbs (Ly).Λ)
+      (msBotH Spike.Lib.HelloSrc.helloLbs (asm := asm) hp i E (fun _ => True) ls inv1 inv2) (StartPH Spike.Lib.HelloSrc.helloLbs hp i E) (fun _ _ _ => False))
     /- open: the segments after the allocations -/
     (h2 : ∀ l b n l' b' n', (D).L0 l = none → AllocLand (D).ar.heap (D).ar.cells b n →
       A64ConsumerA.upd (D).L0 l b l' = none → AllocLand (D).ar.heap (D).ar.cells b' n' →

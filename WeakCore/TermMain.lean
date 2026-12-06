@@ -89,6 +89,7 @@ import WeakCore.TermTidLbl
 import WeakCore.TermScalIni
 import WeakCore.TermMainPre
 import WeakCore.EtaCertWinSnd
+import WeakCore.TermSetTh
 
 /-!
 # TermMain: a top-down skeleton of the first headline
@@ -102,6 +103,10 @@ exactness), `MemHeld_split`/`MemHeld_join`/`MemHeldG_of_S` (holdings), the
 S8b bookkeeping lemmas (`PromsOK_thread`, `PromsDisj_thread`, ...,
 `PromsOK_promise`, ..., `FrontierLe_gfoot`, `EFoot_post`), the EFoot `rini`
 transport, `fpSync_self`, `threadSteps_upd`, `promise_inv`.
+
+Stage names used in comments: stage A is token linearity within one thread (the per-step bound
+`tstepMC_step`); stage B is uniqueness across threads at every reachable configuration (this file's
+headline: stage A summed over the threads); stage C is about the holders of held states.
 
 **The carried invariant is `SysInvN`, not `SysInvW`.**  `SysInvW`'s gross
 per-key bounds (`tok`/`wd`/`own`) are not preserved by a promise step that
@@ -336,7 +341,9 @@ structure Obligations (p : Prog) (k : Promises.Knobs) (arch : Arch) (Sp : Cfg �
     (∀ t l, crS t (.own l) = cr i t (.own l)) →
     MemInv (gOf p k arch c i) (CE η) (stOf c.mem c.pairs th) →
     PfrG { gOf p k arch c i with pf := fun l => TermOwnG0Defs.PubAt th l } (CE η) E' →
-    TermPtrKey.PubConsumeC th C → k.storeDepRts = true →
+    TermPtrKey.PubConsumeC th C →
+    (∀ l cl, FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc l → E'.sto l = some cl → E'.pfr l ≠ none →
+      cl.owner = some i ∧ Tot' (.own l) = 0 ∧ HP' (.own l) = 0) → k.storeDepRts = true →
     TermPlantAtT.PlantIdxG TermPtrRts.tminG (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') (upd Tot i Tot') (upd HP i HP') c'
   /-- a promise step keeps the clause `plantIdx` at the plant choice (`TermPlantAtB.plantIdxP_of`), from
   the promiser's accounting, its `ThSys` after the step, `k.storeDepRts`, `PtrRtsGL` and `BoxPlantSep`. -/
@@ -397,12 +404,14 @@ theorem Obligations.promNoTwoP (O : Obligations p k arch Sp Init MintOK c0 plant
 /-- T16b (B3, `TermPlantF.promTyAPost_of`) PromTyOK (a) after a thread step. -/
 theorem Obligations.promTyAPost (O : Obligations p k arch Sp Init MintOK c0 plantOf plantN) :
     PromTyAPostF p k arch Sp Init MintOK c0 :=
-  TermPlantF.promTyAPost_of O.pubPromOK
+  TermPlantF.promTyAPost_of (fun X Y Z hS hP L hL t m ht hm => (O.promAlloc X Y Z hS hP L hL t m ht hm).1)
+    O.pubPromOK
 
 /-- T16d (B3, `TermPlantF.promIniPost_of`) PromTyOK (a0) after a thread step. -/
 theorem Obligations.promIniPost (O : Obligations p k arch Sp Init MintOK c0 plantOf plantN) :
     PromIniPostF p k arch Sp Init MintOK c0 :=
-  TermPlantF.promIniPost_of O.pubPromOK
+  TermPlantF.promIniPost_of (fun X Y Z hS hP L hL t m ht hm => (O.promAlloc X Y Z hS hP L hL t m ht hm).1)
+    O.pubPromOK
 
 /-- P4b (B3, `TermPlantF.promTyAPostP_of`) PromTyOK (a) after a promise step. -/
 theorem Obligations.promTyAPostP (O : Obligations p k arch Sp Init MintOK c0 plantOf plantN) :
@@ -766,8 +775,8 @@ theorem gOf_thread {c c' : Cfg} {i : Nat} (hc' : c' ∈ threadSteps p k arch c i
 everywhere true (only `PfrG` reads `pf`). -/
 theorem EFoot_unpf {g : G} {P : AllocLabel → Prop} {E E' : TEnv} {s s' : St}
     (h : EFoot { g with pf := P } E E' s s') (ht : ∀ l, g.pf l) : EFoot g E E' s s' := by
-  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, -⟩ := h
-  exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, fun l _ _ => ht l⟩
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, -, h17⟩ := h
+  exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, fun l _ _ => ht l, h17⟩
 #print axioms TermMain.EFoot_unpf
 
 /-- (route B) `MintStep` does not read `pf`. -/
@@ -851,7 +860,13 @@ theorem stepAtCrS (O : Obligations p k arch Sp Init MintOK c0 plantOf plantN) {c
     have hC0 := hC
     rw [hCE] at hm0 hC0 ⊢
     exact TermPoolResplit.promCrK_R hth hPI.tag hm0 (fun t ht => ht.2.2) hC0
-  exact (TermFootBPKB.tstepMCF_stepTKA_zfNBBN (hDy := hDy) (hPS := pwSkel_ok) (hSub := pwSubS_ok) (hSig := pwSig_ok) (g := { gOf p k arch c i with pf := fun l => TermOwnG0Defs.PubAt th l })
+  exact (TermFootBPKB.tstepMCF_stepTKA_zfNBBN (hfpD := fun _ _ _ _ _ _ => ⟨fun t ht => h.fpfree i th t hth (by rw [hCE] at ht; exact ht), by
+      show (Rf + Rs + (HP i + HS)) (.own (freshLabel c.lbase c.n i th.nalloc)) = 0
+      obtain ⟨hz, hzS⟩ := h.ownF i th th.nalloc hth (Nat.le_refl _)
+      have h1 := hz i (TermBal.lt_of_getq hth)
+      rw [hsum]
+      simp only [Res.add_apply] at h1 hzS ⊢
+      omega⟩) (hDy := hDy) (hPS := pwSkel_ok) (hSub := pwSubS_ok) (hSig := pwSig_ok) (g := { gOf p k arch c i with pf := fun l => TermOwnG0Defs.PubAt th l })
       (hTy := by rw [hCE]; exact (X.inv.tyRec X.hth S).1)
     (cr₁ := fun t => cr i t + pl i t)
     (hPb := fun y a e rt ws ad h1 h2 h3 => ⟨a, rt, ws, ad, Or.inl ⟨y, e, h1⟩, h2, h3, rfl⟩) O.progT rfl hn hnd (O.scope X Y) hT.1 hT.2 hFI hE htv hm hH hpx hCS
@@ -861,7 +876,7 @@ theorem stepAtCrS (O : Obligations p k arch Sp Init MintOK c0 plantOf plantN) {c
       (O.win X Y hS hm).2.1 a rn pn tn e rt ws ad h1 h2 h3, ⟨a, rt, ws, ad, Or.inr (Or.inl ⟨rn, pn, tn, e, h1⟩), h2, h3, rfl⟩⟩,
      fun y rn a e rt ws ad h1 h2 h3 => ⟨O.wp X Y ad ⟨a, rt, ws, ad, Or.inr (Or.inr ⟨y, rn, e, h1⟩), h2, h3, rfl⟩,
       (O.win X Y hS hm).2.2 y rn a e rt ws ad h1 h2 h3, ⟨a, rt, ws, ad, Or.inr (Or.inr ⟨y, rn, e, h1⟩), h2, h3, rfl⟩⟩⟩
-    hfo (O.rmw X Y) h.bf (O.plantOp X Y hPI.cov) hleR (O.opNI X Y) hclo
+    hfo (O.rmw X Y) h.bf (O.plantOp X Y (TermGuardA.overCrG_of_GA hPI.cov)) hleR (O.opNI X Y) hclo
     (fun x b ia v e hterm => ⟨TermPlantWin.bh1_of hterm hT.1 hFI hE htv hH X.hr (O.plantFulfil X Y)
       (by rw [hCE]; exact TermZwIniP.promIniE_cut h.promIni hth)
       (by rw [hCE]; exact TermZwIni.zwIniE_cut h.zwIni i S)
@@ -921,7 +936,7 @@ theorem sysInv_threadRPW (O : Obligations p k arch Sp Init MintOK c0 plantOf pla
   have hn : 0 < (gOf p k arch c i).n := by
     show 0 < c.n
     rcases Nat.lt_or_ge i c.ths.size with h1 | h1
-    · exact Nat.lt_of_le_of_lt (Nat.zero_le _) (Cfg.lt_n h1)
+    · exact Nat.one_pos
     · simp [h1] at hth
   -- T9/T10/T11 are discharged here from certification and `tstep_done`.
   have hpa : PromAbove (stOf r.1 r.2.1 r.2.2) := by
@@ -970,6 +985,27 @@ theorem sysInv_threadRPW (O : Obligations p k arch Sp Init MintOK c0 plantOf pla
       (hself.symm.trans hEE)
   obtain ⟨HP', HS', hHs, hP', hS'⟩ := MemHeld_split (E := E') (fun l cl hs hp => by
       rw [← hCut] at hs hp ⊢; exact Cut_cov hs hp) hH'
+  -- (R2, Dev) a cell the step allocates and publishes (`devNew`, `EFoot`'s fourth `pfr` disjunct) is newly
+  -- seen (`SeenLE`: a fresh label has no frontier, so is unseen) and the stepper's: `SeenOK` (`hSK`) clears
+  -- its own key in `Tot'` and in `H' = HP' + HS'`
+  have hKz : ∀ l cl, FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc l → E'.sto l = some cl → E'.pfr l ≠ none →
+      cl.owner = some i ∧ Tot' (.own l) = 0 ∧ HP' (.own l) = 0 := by
+    intro l cl hl hs hp
+    obtain ⟨j, hj1, -, rfl⟩ := hl
+    obtain ⟨hn0, -, -, -, hp0⟩ := hm.2.2.2.1.1 j hj1
+    rcases hF.2.2.2.2.2.1 (freshLabel (gOf p k arch c i).lbase (gOf p k arch c i).n (gOf p k arch c i).i j) with
+      e | ⟨-, -, -, -, -, ⟨c1, hc1, -⟩, -⟩ | ⟨-, -, e⟩ | ⟨-, hsN, -, -, -, ⟨c1, hc1, hoc⟩, -, -, hsn, -⟩
+    · exact absurd (e.trans hp0) hp
+    · rw [hn0] at hc1; cases hc1
+    · rw [e] at hs; cases hs
+    · have hns : ¬ (CE η).seen (freshLabel (gOf p k arch c i).lbase (gOf p k arch c i).n (gOf p k arch c i).i j) :=
+        fun h0 => by obtain ⟨f, hf, -⟩ := hm.2.2.2.2.1 _ h0; rw [hp0] at hf; cases hf
+      obtain ⟨h1, h2⟩ := hSK _ hsn hns (.inr ⟨hsN, ⟨c1, hc1, hoc⟩⟩)
+      rw [hs] at hc1; cases hc1
+      refine ⟨by rw [hoc, hF.2.1]; exact congrArg some htid, h1, ?_⟩
+      rw [hHs] at h2
+      simp only [Res.add_apply] at h2
+      omega
   -- the plant transfer: each dropped reading `g` pays at most one foreign
   -- promise `t` (`tgIn`) of an idle thread, the lowest of its promises in `g`'s piece, that is a
   -- key-free plant credit there when the reading carries a resource (`g.R = 0` asks no credit)
@@ -1003,7 +1039,8 @@ theorem sysInv_threadRPW (O : Obligations p k arch Sp Init MintOK c0 plantOf pla
       (HP i + HS) (TermPoolResplit.crR cr pl i (TermHbiPOf.QS Eg c i S th r) i) (db i) δ := by
     refine ⟨hF, hRE, hm', hP', hS', hC', MintStep_unpf hMS, ?_, hBV, hcs, TermPlant.nodupL η.fp,
       fun t h0 => TermPlant.mem_nodupL.2 (hδ1 t h0).1, ?_, hBiO3, hWL,
-      TermStep.hnew_of (g := gOf p k arch c i) X.hr (X.inv.tyRec X.hth S).2 hDy (fun k => (hE.2.1 k).1) hNC⟩
+      TermStep.hnew_of (g := gOf p k arch c i) X.hr (X.inv.tyRec X.hth S).2 hDy (fun k => (hE.2.1 k).1) hNC,
+      fun l cl h1 h2 h3 => (hKz l cl h1 h2 h3).2⟩
     · rw [← hHs]
       exact Res.le_def.2 fun key => by
         have h1 := Res.le_def.1 hineq key
@@ -1051,7 +1088,8 @@ theorem sysInv_threadRPW (O : Obligations p k arch Sp Init MintOK c0 plantOf pla
     (O.residualNoTicket O.noTicket) (fun X Y => O.scope X Y) X Y Z hQ (fun t => by rw [hδdef, hPδ]) hPI hrc hle hpa hBiO1 hBiO2 hBiO3
     (O.plantFulfil X Y) hF hSK hRE hm' hH' hC' (MintStep_unpf hMS) hDr hineq hHs
     (fun t h0 => TermPlant.mem_nodupL.2 (hδ1 t h0).1) hFd hplM hplK hPfrP hGc hNP hm hcl.1
-    (TermOwnFresh.ownFresh_thread O.allocG O.promNodup X Y Z hKS h.ownF) hFN
+    (TermOwnFresh.ownFresh_thread O.allocG O.promNodup X Y Z hKS h.ownF) hFN h.cohNPE
+    (fun L hL t m ht hm => (O.promAlloc X Y ZC hS hPfrP L hL t m ht hm).1)
   -- (D-B) the rts package's step facts: granW at the stepping thread (`c.ths.size > 0`), scope
   have hGW0 : k.storeDepRts = true → TermPtrRts.GranuleW Eg.sto c.mem c.pairs := fun hk =>
     (h.granW hk).resolve_left fun h0 => by rw [h0] at hi; exact Nat.not_lt_zero _ hi
@@ -1079,17 +1117,34 @@ theorem sysInv_threadRPW (O : Obligations p k arch Sp Init MintOK c0 plantOf pla
       TermCellOwn.cellOwn_thread X Y ZC h.cellOwn,
     fun hk => TermPtrRtsK.ptrRtsGL_thread (hDy := hDy) (TermK2aFin.ptrRtsThreadGL_v3d (TermFulCntROf.fulCntR_of p)) hk O.allocG O.promAlloc X Y Z hS hKS hm hPCc hPfrP hFNC
       (h.ptrGL hk) (hGW0 hk) (h.stoLay hk) (TermCertScope.scopeAt_of hdrfR th hth (TermStep.not_spawnT_of_mem hr)) (hdrfR i th hth) O.progScope
-      O.progT hFBP hRP (h.boxPlantSep hk),
+      O.progT hFBP hRP (h.boxPlantSep hk) (hKz := hKz),
     fun hk => Or.inr (TermPtrRtsK.granuleW_thread (hDy := hDy) (TermK2aFin.ptrRtsThreadGL_v3d (TermFulCntROf.fulCntR_of p)) hk O.allocG O.promAlloc X Y Z hS hKS hm hPCc hPfrP hFNC
       (h.ptrGL hk) (hGW0 hk) (h.stoLay hk) (TermCertScope.scopeAt_of hdrfR th hth (TermStep.not_spawnT_of_mem hr)) (hdrfR i th hth) O.progScope
-      O.progT hFBP hRP (h.boxPlantSep hk)),
+      O.progT hFBP hRP (h.boxPlantSep hk) (hKz := hKz)),
     fun hk => TermPtrRtsK.stoLay_thread hF0 (h.stoLay hk),
     fun hk => TermPtrRtsK.boxPlantSep_thread (hDy := hDy) (TermK2aFin.ptrRtsThreadGL_v3d (TermFulCntROf.fulCntR_of p)) hk O.allocG O.promAlloc X Y Z hS hKS hm hPCc hPfrP hFNC
       (h.ptrGL hk) (hGW0 hk) (h.stoLay hk) (TermCertScope.scopeAt_of hdrfR th hth (TermStep.not_spawnT_of_mem hr)) (hdrfR i th hth) O.progScope
-      O.progT hFBP hRP (h.boxPlantSep hk),
+      O.progT hFBP hRP (h.boxPlantSep hk) (hKz := hKz),
     fun hk => TermFgnCnt.fgnCnt_thread O.promAlloc X Y ZC hS hPfrP (h.fgnCnt hk),
     TermPoolThread.field_of_poolInv hPI',
-    fun hk => O.plantIdxT X Y Z hS hKS hm hPfrP hPCc hk, (TermLiveProps.threadSteps_coh hc' h.cfgCoh).1, ?stoW, ?freshU, ?tidBox, ?scalIni, ?tysOK⟩
+    fun hk => O.plantIdxT X Y Z hS hKS hm hPfrP hPCc hKz hk, (TermLiveProps.threadSteps_coh hc' h.cfgCoh).1, ?stoW, ?freshU, ?tidBox, ?scalIni, ?tysOK,
+    TermGuardA.cohNPE_threadT (fun X Y => O.scope X Y) X Y ZC h.cohNPE,
+    h.codeFree.post rfl (TermStep.threadSteps_lbase X.hc').1,
+    by rw [(TermStep.threadSteps_dev hc').1, (TermStep.threadSteps_dev hc').2]; exact h.devEq,
+    h.devIn, ?devFree⟩
+  case devFree =>
+    intro l hl
+    have hD := hRE.thInvE.devFree
+    have hdE : E'.DevL l := by
+      unfold TEnv.DevL; rw [hF0.devLo, hF0.nDev]; exact hl
+    have hnf : ¬ FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc l := fun hf => by
+      obtain ⟨q, -, -, e⟩ := hf
+      have hl' : (CE η).devLo ≤ l ∧ l < (CE η).devLo + (CE η).nDev := by rw [hCE]; exact hl
+      exact FreshLP.notDev hm.2.2.2.1 q (by rw [← e]; exact hl')
+    refine ⟨?_, ?_, hD.ini l hdE, hD.pfr l hdE⟩
+    · rw [TermPtrStab.EgT_sto_old hnf]; exact (h.devFree l hl).1
+    · show (Eg.post (gOf p k arch c i) th.nalloc r.2.2.nalloc E').box l = none
+      rw [post_box_old hnf]; exact (h.devFree l hl).2.1
   case tysOK =>
     intro l t ht
     have hR := (h.tyRec hth S).2
@@ -1110,7 +1165,8 @@ theorem sysInv_threadRPW (O : Obligations p k arch Sp Init MintOK c0 plantOf pla
   case scalIni =>
     have hH0 := hm.2.2.2.2.2.1
     rw [hCE] at hH0
-    exact TermScalIni.scalIni_egT h.scalIni hF0 hH0 fun l hl => ⟨(hfr l hl).1, (hfr l hl).2.2⟩
+    exact TermScalIni.scalIni_egT h.scalIni hF0 hH0 fun l hl => ⟨(hfr l hl).1, (hfr l hl).2.2, by
+      obtain ⟨jj, hjj, -, rfl⟩ := hl; exact (h.fresh i th hth jj hjj).2.2.1⟩
   case tidBox =>
     intro j thj hj l hl
     have hold : ∃ th0, c.ths[j]? = some th0 ∧ th0.tidLbl = some l := by
@@ -1129,16 +1185,17 @@ theorem sysInv_threadRPW (O : Obligations p k arch Sp Init MintOK c0 plantOf pla
     have hp1 : (Cut Eg i S).pfr l = some 0 := hp0
     refine ⟨by rw [TermOwnPub.EgT_sto_old hnf]; exact hs0, ?_⟩
     rw [TermOwnPub.EgT_pfr]
-    rcases hF0.2.2.2.2.2.1 l with e | ⟨hn, -⟩ | ⟨-, hn, -⟩
+    rcases hF0.2.2.2.2.2.1 l with e | ⟨hn, -⟩ | ⟨-, hn, -⟩ | ⟨-, -, hn, -⟩
     · rw [e]; exact hp1
+    · rw [hp1] at hn; cases hn
     · rw [hp1] at hn; cases hn
     · rw [hp1] at hn; cases hn
   case freshU =>
     have hU := TermFreshU.freshU_thread O.allocG O.promNodup X Y Z ZC hKS
       (TermFreshU.hD_thread (p := p) (k := k) (arch := arch) hi) h.freshU
     rw [TermStep.threadSteps_n X.hc']
-    intro q jj hq hqN
-    obtain ⟨hU1, hU2⟩ := hU q jj hq hqN
+    intro q jj hq
+    obtain ⟨hU1, hU2⟩ := hU q jj hq
     exact ⟨hU1, TermFreshU.ownZ_mono (fun n t => hLe2 n t _) hU2⟩
   case msgWords =>
     haveI := O.retIall
@@ -1245,10 +1302,12 @@ theorem sysInv_threadRPW (O : Obligations p k arch Sp Init MintOK c0 plantOf pla
     rw [e1]
     exact FrontierLe_gfoot (EFoot_post (g := gOf p k arch c i) hF0 hfr (h.vwr i th hth)) h.frle (Nat.le_refl _)
       (TermLiveProps.tstep_ext _ _ _ _ r hr).mem.size
+      (fun l cl f hF hs hp => Nat.le_trans (EFoot_post_freshLe (g := gOf p k arch c i) hF0 hfr l cl f hF hs hp)
+        (tstep_vWr hr (h.vwr i th hth)))
   case frlt =>
     rw [e1]
     exact FrontierLt_post (g := gOf p k arch c i) hF0 hfr (h.vwrLt i th hth) h.frlt
-      (TermLiveProps.tstep_ext _ _ _ _ r hr).mem.size
+      (TermLiveProps.tstep_ext _ _ _ _ r hr).mem.size (TermVwrLt.tstep_vWrLt hr (h.vwrLt i th hth))
   case rle =>
     exact fun l => hF0.2.2.2.2.2.2.2.2.2.2.1 h.rle l
   case zwIni =>
@@ -1454,7 +1513,23 @@ theorem sysInv_promPW (O : Obligations p k arch Sp Init MintOK c0 plantOf plantN
     TermPoolThread.field_of_poolInv (TermPoolThread.poolProm PS X (O.plantSpec X).1 hPIp hacct hS hcrK),
     fun hk => O.plantIdxP X hacct hS hk (TermPtrRtsK.ptrGL_promW X hPL hacct hdb (h.ptrGL hk) (h.fgnCnt hk))
       (TermPtrRtsK.boxPlantSep_prom hth hPL h.plt (h.ptrGL hk).2.2.1 (TermPtrKey.ownKey_prom_le X hacct hdb)
-        h.payOwn h.boxPV h.boxFrOwn (h.boxPlantSep hk)), (TermLiveProps.promise_coh c j a v w h.cfgCoh).1, h.stoW, ?freshU, ?tidBox, ?scalIni, ?tysOK⟩
+        h.payOwn h.boxPV h.boxFrOwn (h.boxPlantSep hk)), (TermLiveProps.promise_coh c j a v w h.cfgCoh).1, h.stoW, ?freshU, ?tidBox, ?scalIni, ?tysOK,
+    TermGuardA.cohNPE_promise h.cohNPE hth hw h.cfgCoh h.promAbove h.promInCut,
+    h.codeFree.mono (Nat.le_of_eq (TermNoHold.promise_lbase c j a v w).symm) (fun _ _ => rfl) (fun _ _ => rfl),
+    by rw [(TermStep.promise_dev c j a v w).1, (TermStep.promise_dev c j a v w).2]; exact h.devEq,
+    h.devIn, ?devFree⟩
+  case devFree =>
+    intro l hl
+    have hP : plantOf c Eg j a v w l = none := by
+      cases e : plantOf c Eg j a v w l with
+      | none => rfl
+      | some f =>
+        obtain ⟨cl, hcl, -⟩ := (hspec l f e).2.1
+        rw [(h.devFree l hl).1] at hcl; cases hcl
+    show Eg.sto l = none ∧ Eg.box l = none ∧
+      (match plantOf c Eg j a v w l with | some _ => max (Eg.ini l) (plantN c Eg j a v w l) | none => Eg.ini l) = 0 ∧
+      (match plantOf c Eg j a v w l with | some f => some f | none => Eg.pfr l) = none
+    rw [hP]; exact h.devFree l hl
   case tysOK =>
     rw [tysOf_promise]
     exact h.tysOK
@@ -1593,13 +1668,14 @@ theorem sysInv_prom (O : Obligations p k arch Sp Init MintOK c0 plantOf plantN)
 
 /-! ## Runs and the headline -/
 
-/-- (R4) **The pool staging from its twelve members** (`ownC`, `ownA`, `f1T`;
-`poolTagOwnT`; `fgnCov` at `wrapTop` cells from `SysInvN.stoW`). -/
+/-- **The pool staging from its twelve members** (`ownC`, `ownA`, `f1T`,
+`poolTagOwnT`, `fgnCov`).  The three covers are at the guard `WinGA`: `openOverCrOwnAG_of`, `ownC_of_provG`,
+`fgnCovGA_of`; none reads `SysInvN.stoW`. -/
 theorem poolStaging_of (O : Obligations p k arch Sp Init MintOK c0 plantOf plantN) :
     TermPoolStaging.PoolStaging p k arch Sp Init MintOK c0 plantOf plantN :=
-  { hOwnA := TermOverCrA3.openOverCrOwnA_of
-    hOwnC := TermOwnCMain.ownC_of_prov O.scope
-    hFgnCov := TermHWbRWrap.fgnCov_of_wrap (fun X Y => O.scope X Y) (fun hA => hA.1.inv.stoW)
+  { hOwnA := TermOverCrA3.openOverCrOwnAG_of TermGuardA.guardOK_WinGA
+    hOwnC := TermOwnCMain.ownC_of_provG TermGuardA.guardOK_WinGA O.scope
+    hFgnCov := TermGuardA.fgnCovGA_of O.scope
     hF1T := TermPoolF1.f1T_of
     hPoolTagOwnT := TermPoolTagOwn.poolTagOwnT_of
     hPoolBalT := TermPoolBal.poolBalT_of
@@ -1611,7 +1687,7 @@ theorem poolStaging_of (O : Obligations p k arch Sp Init MintOK c0 plantOf plant
     hPoolTagP := TermPoolTagW.poolTagP_of }
 #print axioms TermMain.poolStaging_of
 
-/-- **`SysInvN` across one machine step** (both `Step` constructors). -/
+/-- **`SysInvN` across one machine step** (every `Step` constructor; (Dev) a havoc move by `TermSetTh.sysInvN_havoc`). -/
 theorem sysInv_step (O : Obligations p k arch Sp Init MintOK c0 plantOf plantN) {c c' : Cfg}
     (hrun : TermSpawnStep.StepsG p k arch Sp c0 c) (h : SysInvNx p k arch Init MintOK c) (hs : Step p k arch c c') :
     SysInvNx p k arch Init MintOK c' := by
@@ -1620,6 +1696,7 @@ theorem sysInv_step (O : Obligations p k arch Sp Init MintOK c0 plantOf plantN) 
   cases hs with
   | thread i hc hcert => exact sysInv_thread O PS (TermFgnNew.fgnNew_of O.scope) hrun hN hc hcert
   | prom i a v w hi hw hcert => exact sysInv_prom O PS hrun hN hi hw hcert
+  | havoc i _ hh _ => exact ⟨Eg, Tot, HP, HS, cr, db, TermSetTh.sysInvN_havoc hN hh⟩
 
 /-- **`SysInvN` along every run from `c0`.** -/
 theorem sysInv_run (O : Obligations p k arch Sp Init MintOK c0 plantOf plantN) (h0 : SysInvNx p k arch Init MintOK c0)
@@ -1650,31 +1727,35 @@ def InitOK (p : Prog) (k : Promises.Knobs) (arch : Arch) (Init : Res) (MintOK : 
     TermLiveProps.CfgCoh c0 ∧ ∀ th ∈ c0.ths.toList, th.tys = []
 
 /-- (option (a)) Coherence views at an `InitShape` configuration are all `0`, so `CfgCoh`. -/
-theorem cfgCoh_of_initShape {p : Prog} {c0 : Cfg} (hs : TermInit.InitShape p c0) :
+theorem cfgCoh_of_initShape {p : Prog} {c0 : Cfg} {dv : Nat → Option Nat} {gw : Option (Nat → Nat → Bool → Prop)} (hs : TermInit.InitShapeD p c0 dv gw) :
     TermLiveProps.CfgCoh c0 :=
   fun i th h b => Or.inl (congrFun (hs.vs0 i th h).2.2.2.2.1 b)
 
 /-- (D-B) `LblSto` at an `InitShape` configuration: empty stacks, and no argument word names a
 label (`envNoLoc`; counted words are among the value's words, `pubWords_lblSub`). -/
-theorem lblSto_of_initShape {p : Prog} {c0 : Cfg} (hs : TermInit.InitShape p c0) (Eg : GEnv) :
-    TermPtrRts.LblSto Eg c0 := by
+theorem lblSto_of_initShape {p : Prog} {c0 : Cfg} {dv : Nat → Option Nat} {gw : Option (Nat → Nat → Bool → Prop)} (hs : TermInit.InitShapeD p c0 dv gw)
+    (Eg : GEnv) (hp : Eg.prog = p) : TermPtrRts.LblSto Eg c0 := by
   intro i th hth
   refine ⟨fun x rt ws hm w hw l hn => ?_, fun f hf => ?_⟩
-  · obtain ⟨w0, hw0, a, g, hv, -⟩ := (TermPtrRts.pubWords_lblSub rt).1 ws w hw l hn
-    exact absurd hv (hs.envNoLoc i th hth _ hm w0 hw0 a g)
+  · obtain ⟨w0, hw0, a, g, hv, hl⟩ := (TermPtrRts.pubWords_lblSub rt).1 ws w hw l hn
+    right; right; rw [← hl]
+    rcases hs.envNoLoc i th hth _ hm w0 hw0 a g hv with h | h
+    · exact Or.inr (by rw [hp]; exact h)
+    · exact Or.inl h
   · rw [(hs.thr i th hth).2.1] at hf; cases hf
 
 /-- (S11) **`InitOK` at the standard initial configuration**: empty memory,
 box fence on, every thread at a typed resource-free entry frame with no promises
 (`TermInit.InitShape`; `TermInit.entryOK_of` for the spawn shape). -/
 theorem initOK_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {MintOK : Res → Prop}
-    {c0 : Cfg} (hs : TermInit.InitShape p c0) (hM : MintOK .zero) : InitOK p k arch Init MintOK c0 :=
+    {c0 : Cfg} {dv : Nat → Option Nat} (hs : TermInit.InitShapeD p c0 dv) (hM : MintOK .zero) :
+    InitOK p k arch Init MintOK c0 :=
   have hW := TermInit.sysInvW_init (k := k) (arch := arch) (Init := Init) hs hM
   ⟨⟨_, _, _, _, _, _, hW, ⟨fun _ => 0, TermInit.ridOK_init _⟩,
     TermOwnFresh.ownFreshZ_zero, TermUndefInv.undefAtG_empty (fun _ => rfl), TermOwnCoh.ownCoh_initW hW hs.mem, fun _ => rfl, fun _ => rfl,
     fun _ _ _ _ h => absurd rfl h, fun _ hl => hl.elim, fun _ _ h => by simp [TermInit.Eg0] at h,
     fun _ _ h => by simp [TermInit.Eg0] at h,
-    lblSto_of_initShape hs _, fun _ _ h => by simp [TermInit.Eg0] at h, hs.mem,
+    lblSto_of_initShape hs _ (by rfl), fun _ _ h => by simp [TermInit.Eg0] at h, hs.mem,
     TermViewInv.viewInv_init hs.mem fun i th h => by
       obtain ⟨-, hst, hw, -⟩ := hs.thr i th h
       obtain ⟨h1, h2, h3, h4, -, he⟩ := hs.vs0 i th h
@@ -1936,6 +2017,9 @@ theorem ObligationsFX.toObligationsCX (O : ObligationsFX p k arch Sp Init (fun _
   -- (runAgree) the run-wide `bufInit` exclusion after the thread-step run's publish, from the certificate windows
   have hBTR : TermPlantF.BufInitPubTR p k arch Sp Init (fun _ => True) c0 :=
     haveI := hR; TermBufPubT.bufInitPubTR_of (hV0 := hvi) (hPS := pwSkel_ok) (hSub := pwSubS_ok) (hSig := pwSig_ok) hP (TermCertScope.certScopeC_of hPSc hdrf) (TermCertScope.certWinC_of_N hCW)
+  -- (R4b-A) no `bufInit` at a device array the thread step creates and publishes (P-C)
+  have hBDT : TermPlantF.BufInitDevT p k arch Sp Init (fun _ => True) c0 :=
+    haveI := hR; TermNoBufOwn.bufInitDevT_of (hV0 := hvi) (hPS := pwSkel_ok) (hSub := pwSubS_ok) (hSig := pwSig_ok) hP (TermCohLe.certRunT_of hRC)
   have OplantAtT : TermPlantFul.PlantAtT p k arch Sp Init (fun _ => True) c0 :=
     TermPlantAtB.plantAtT_ofB (hV0 := hvi) hPSc hdrf (TermCertScope.certWinC_of_N hCW) h0P hk hNP
   have hPA : TermPromClos.PromAllocF p k arch Sp Init (fun _ => True) c0 :=
@@ -1954,7 +2038,7 @@ theorem ObligationsFX.toObligationsCX (O : ObligationsFX p k arch Sp Init (fun _
       (TermPlantF.plantPromOK_of (hV0 := hvi) (hPS := pwSkel_ok) (hSub := pwSubS_ok) (hSig := pwSig_ok) hP hRP h0 hRA hBP hBPR ObufInitIni.1 (TermPlantW2.promWordW_of (hV0 := hvi) (hPS := pwSkel_ok) (hSub := pwSubS_ok) (hSig := pwSig_ok) hP hRP h0 hRA hBP hBPR))
       (TermPlantF.promNewOK_of (hV0 := hvi) (hPS := pwSkel_ok) (hSub := pwSubS_ok) (hSig := pwSig_ok) hP hRP hRA hBP hBPR ObufInitIni.1 (TermPlantW2.promWordW_of (hV0 := hvi) (hPS := pwSkel_ok) (hSub := pwSubS_ok) (hSig := pwSig_ok) hP hRP h0 hRA hBP hBPR))
       (TermPlantW2.plantInh_ofP (hV0 := hvi) (hPS := pwSkel_ok) (hSub := pwSubS_ok) (hSig := pwSig_ok) hP hRP h0 hRA hBP hBPR
-      (TermPlantF.plantPromOK_of (hV0 := hvi) (hPS := pwSkel_ok) (hSub := pwSubS_ok) (hSig := pwSig_ok) hP hRP h0 hRA hBP hBPR ObufInitIni.1 (TermPlantW2.promWordW_of (hV0 := hvi) (hPS := pwSkel_ok) (hSub := pwSubS_ok) (hSig := pwSig_ok) hP hRP h0 hRA hBP hBPR))) (fun hm => hm.2.2.2.1.2) X
+      (TermPlantF.plantPromOK_of (hV0 := hvi) (hPS := pwSkel_ok) (hSub := pwSubS_ok) (hSig := pwSig_ok) hP hRP h0 hRA hBP hBPR ObufInitIni.1 (TermPlantW2.promWordW_of (hV0 := hvi) (hPS := pwSkel_ok) (hSub := pwSubS_ok) (hSig := pwSig_ok) hP hRP h0 hRA hBP hBPR))) (fun hm => hm.2.2.2.1.2.1) X
       (fun S => @TermPromStep.hwu_of (hV0 := hvi) (hPS := pwSkel_ok) (hSub := pwSubS_ok) (hSig := pwSig_ok) p k arch Init (fun _ => True) c0 Sp hR _ _ hP hRP _ _
         (fun X => TermPlantF.plantSpec_of (hV0 := hvi) (hPS := pwSkel_ok) (hSub := pwSubS_ok) (hSig := pwSig_ok) hP hRP X)
         (TermPlantF.promNewOK_of (hV0 := hvi) (hPS := pwSkel_ok) (hSub := pwSubS_ok) (hSig := pwSig_ok) hP hRP hRA hBP hBPR ObufInitIni.1 (TermPlantW2.promWordW_of (hV0 := hvi) (hPS := pwSkel_ok) (hSub := pwSubS_ok) (hSig := pwSig_ok) hP hRP h0 hRA hBP hBPR)) _ _ _ _ _ _ _ _ _ _ _ _ X S)
@@ -2000,7 +2084,7 @@ theorem ObligationsFX.toObligationsCX (O : ObligationsFX p k arch Sp Init (fun _
     plantCpl := TermPlantF.plantCpl_of (hV0 := hvi) (hPS := pwSkel_ok) (hSub := pwSubS_ok) (hSig := pwSig_ok) hP hRP
     promNewOK := TermPlantF.promNewOK_of (hV0 := hvi) (hPS := pwSkel_ok) (hSub := pwSubS_ok) (hSig := pwSig_ok) hP hRP hRA hBP hBPR ObufInitIni.1 (TermPlantW2.promWordW_of (hV0 := hvi) (hPS := pwSkel_ok) (hSub := pwSubS_ok) (hSig := pwSig_ok) hP hRP h0 hRA hBP hBPR)
     plantPromOK := TermPlantF.plantPromOK_of (hV0 := hvi) (hPS := pwSkel_ok) (hSub := pwSubS_ok) (hSig := pwSig_ok) hP hRP h0 hRA hBP hBPR ObufInitIni.1 (TermPlantW2.promWordW_of (hV0 := hvi) (hPS := pwSkel_ok) (hSub := pwSubS_ok) (hSig := pwSig_ok) hP hRP h0 hRA hBP hBPR)
-    pubPromOK := TermPlantF.pubPromOK_of (hV0 := hvi) (hPS := pwSkel_ok) (hSub := pwSubS_ok) (hSig := pwSig_ok) hP (TermCohLe.certRunT_of hRC) h0 hRT hBT hBTR ObufInitIni.2 (TermPromClos.pubClosT_of hPA) (TermPlantW2.pubWordW_of (hV0 := hvi) (hPS := pwSkel_ok) (hSub := pwSubS_ok) (hSig := pwSig_ok) hP (TermCohLe.certRunT_of hRC) h0 hRT hBT hBTR (TermPromClos.pubClosT_of hPA))
+    pubPromOK := TermPlantF.pubPromOK_of (hV0 := hvi) (hPS := pwSkel_ok) (hSub := pwSubS_ok) (hSig := pwSig_ok) hP (TermCohLe.certRunT_of hRC) h0 hRT hBT hBTR hBDT ObufInitIni.2 (TermPromClos.pubClosT_of hPA) (TermPlantW2.pubWordW_of (hV0 := hvi) (hPS := pwSkel_ok) (hSub := pwSubS_ok) (hSig := pwSig_ok) hP (TermCohLe.certRunT_of hRC) h0 hRT hBT hBTR hBDT (TermPromClos.pubClosT_of hPA))
     plantInh := TermPlantW2.plantInh_ofP (hV0 := hvi) (hPS := pwSkel_ok) (hSub := pwSubS_ok) (hSig := pwSig_ok) hP hRP h0 hRA hBP hBPR
       (TermPlantF.plantPromOK_of (hV0 := hvi) (hPS := pwSkel_ok) (hSub := pwSubS_ok) (hSig := pwSig_ok) hP hRP h0 hRA hBP hBPR ObufInitIni.1 (TermPlantW2.promWordW_of (hV0 := hvi) (hPS := pwSkel_ok) (hSub := pwSubS_ok) (hSig := pwSig_ok) hP hRP h0 hRA hBP hBPR))
     selfPlant := hsp

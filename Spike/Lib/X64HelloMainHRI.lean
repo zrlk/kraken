@@ -31,6 +31,8 @@ above stack 0's guard); globally the instance's `hprog`, `hw`, `hpv`, `htop`, `h
 import Spike.Lib.X64HelloMainInstD
 import Spike.Lib.X64WakeMsOfFields
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloMainHRI
 
 open CoreLang CoreTerm
@@ -83,16 +85,16 @@ theorem hMainRH_ofI {Fr : X64HelloSpawnR.FrP}
       ((Ly).pinA + 0#64 + 8#64))
     /- OPEN (per clone): the segment end -/
     (hpc : ∀ d s th stack tls r s' w s0 s1 lbl lsize ts j own₀ l,
-      SpawnPrem (helloQ arch R1 ι SR cT cS pT Pa G passT M D r0 r1) (Ly).Λ asm E 0 d s th stack tls r →
+      SpawnPrem (helloQ lbs arch R1 ι SR cT cS pT Pa G passT M D r0 r1) (Ly).Λ asm E 0 d s th stack tls r →
       (helloS arch).Run s [] s' →
-      PreRH arch R1 SR cT cS pT Pa G passT M D r0 r1 (Ly).Λ w d th stack s s' s0 s1 lbl lsize ts j own₀ l →
+      PreRH lbs arch R1 SR cT cS pT Pa G passT M D r0 r1 (Ly).Λ w d th stack s s' s0 s1 lbl lsize ts j own₀ l →
       Fr lbl lsize th s →
       ∃ c Rm F₂ cA fp ra tp, MainSegH (Ly).exe (endOf (Ly).exe SccCode.helloCells (Ly).pfx)
           th c Rm F₂ cA fp ra tp ∧
         lbl l = some cA.toNat ∧ tp = (Ly).pinA + 0#64 + 8#64 ∧
         (Ly).stacksA.toNat + 4096 ≤
           (((⟨Rm.base, -128, 40⟩ : Region).fp 8).addr 0 - 8#64 - (16 : Int64).toBitVec).toNat) :
-    HMainRH arch R1 SR cT cS pT Pa G passT M D r0 r1 (Ly).Λ asm E Fr := by
+    HMainRH lbs arch R1 SR cT cS pT Pa G passT M D r0 r1 (Ly).Λ asm E Fr := by
   haveI := (Ly).valid
   have hl : Lays (Ly).exe SccCode.helloCells (Ly).pfx := by
     rw [← hprog]; exact (Ly).lays

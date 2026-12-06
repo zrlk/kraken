@@ -23,26 +23,29 @@ import Spike.Lib.X64WakeCode
 import Spike.Lib.X64WakeBoxDefs
 import Spike.Lib.FrameNew
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.WakeC0
 
 open CoreLang CoreTerm
 open Spike.Lib (Ctl LocalStepS LocalRunS)
 open Spike.Lib.X64WakeT1 (wakeSrc mainTidLbl)
 
+variable (lbs) in
 /-- **main's control at the box**: `let o = new z in …` with `z` the zero
 word and `me` main's `ThreadId`. -/
 def c0W : Ctl :=
   ⟨SccCode.wakeImm_t1, [("z", .int, [TermRun.cst (.num 0)]),
-    ("me", .tid, [TermRun.cst (.loc ⟨mainTidLbl 2, 0⟩ 0)])], none⟩
+    ("me", .tid, [TermRun.cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)])], none⟩
 
-theorem c0W_term : c0W.term = .let_ "o" (.new (.var "z") (some .int)) Spike.Lib.X64WakeBoxDefs.boxTerm := rfl
+theorem c0W_term : (c0W lbs).term = .let_ "o" (.new (.var "z") (some .int)) Spike.Lib.X64WakeBoxDefs.boxTerm := rfl
 
-theorem c0W_z : ∃ tz, TermRun.lookupE c0W.env "z" = some (tz, [TermRun.cst (.num 0)]) := ⟨_, rfl⟩
+theorem c0W_z : ∃ tz, TermRun.lookupE (c0W lbs).env "z" = some (tz, [TermRun.cst (.num 0)]) := ⟨_, rfl⟩
 
 theorem c0W_me :
-    TermRun.evalAt c0W.env (.var "me") = some (.tid, [TermRun.cst (.loc ⟨mainTidLbl 2, 0⟩ 0)]) := rfl
+    TermRun.evalAt (c0W lbs).env (.var "me") = some (.tid, [TermRun.cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)]) := rfl
 
-theorem c0W_box : Spike.Lib.X64.WakePh.StartH0.C0Box c0W := ⟨⟨_, rfl⟩, ⟨_, rfl, rfl⟩, rfl⟩
+theorem c0W_box : Spike.Lib.X64.WakePh.StartH0.C0Box (c0W lbs) := ⟨⟨_, rfl⟩, ⟨_, rfl, rfl⟩, rfl⟩
 
 /-- **The source premise at a box allocation** (the start control, `let o =
 new z in …`): not at a `ret`, and its runs well formed, vacuously: a frame run
@@ -58,14 +61,15 @@ theorem new_ctl {p : Prog} {c : Ctl} {x : String} {a : CoreTerm.At} {T : Option 
     cases Spike.Lib.FrameNew.FrameRun.eq_of_new hr ht
     rw [ht] at hc; simp at hc
 
-theorem c0W_ctl : (∀ a, c0W.term ≠ .ret a) ∧ Spike.Lib.X64.WakeWf.RunWf wakeSrc c0W [] :=
+theorem c0W_ctl : (∀ a, (c0W lbs).term ≠ .ret a) ∧ Spike.Lib.X64.WakeWf.RunWf wakeSrc (c0W lbs) [] :=
   new_ctl c0W_term
 
+variable (lbs) in
 /-- main's control at its body (after the start's tail call). -/
 def cBodyW : Ctl :=
-  ⟨.let_ "z" (.zero .int) SccCode.wakeImm_t1, [("me", .tid, [TermRun.cst (.loc ⟨mainTidLbl 2, 0⟩ 0)])], none⟩
+  ⟨.let_ "z" (.zero .int) SccCode.wakeImm_t1, [("me", .tid, [TermRun.cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)])], none⟩
 
-theorem step_tail : LocalStepS wakeSrc (Ctl.of Spike.Lib.X64WakePreAsm.wakeTh0) cBodyW := by
+theorem step_tail : LocalStepS wakeSrc (Ctl.of (Spike.Lib.X64WakePreAsm.wakeTh0 lbs)) (cBodyW lbs) := by
   refine ⟨rfl, fun g mem pairs th hg ht he hσ => ?_⟩
   obtain ⟨t, e, σs⟩ := th
   simp only at ht he hσ; subst ht he hσ
@@ -74,7 +78,7 @@ theorem step_tail : LocalStepS wakeSrc (Ctl.of Spike.Lib.X64WakePreAsm.wakeTh0) 
     SccCode.wakeImm_t0]
   rfl
 
-theorem step_z : LocalStepS wakeSrc cBodyW c0W := by
+theorem step_z : LocalStepS wakeSrc (cBodyW lbs) (c0W lbs) := by
   refine ⟨rfl, fun g mem pairs th hg ht he hσ => ?_⟩
   obtain ⟨t, e, σs⟩ := th
   simp only at ht he hσ; subst ht he hσ
@@ -84,7 +88,7 @@ theorem step_z : LocalStepS wakeSrc cBodyW c0W := by
 
 /-- **The start's control runs locally to `c0W`**: the tail into `main`,
 then `let z = zero int`. -/
-theorem c0W_run : LocalRunS wakeSrc (Ctl.of Spike.Lib.X64WakePreAsm.wakeTh0) c0W :=
+theorem c0W_run : LocalRunS wakeSrc (Ctl.of (Spike.Lib.X64WakePreAsm.wakeTh0 lbs)) (c0W lbs) :=
   .step step_tail (.step step_z (.refl _))
 
 end Spike.Lib.X64.WakeC0

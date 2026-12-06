@@ -39,8 +39,8 @@ open Spike.Lib.X64.WakePh (ownV ownW ownW_eq)
 
 /-! ## The values -/
 
-/-- `wc_main`'s header for the second TCB in hello.w (`movq $12587011, %rdi`). -/
-abbrev hdr2H : BitVec 64 := 12587011#64
+/-- `wc_main`'s header for the second TCB in hello.w (`movq $12587039, %rdi`). -/
+abbrev hdr2H : BitVec 64 := 12587039#64
 
 /-- **The second `scc_rt_alloc_tcb` call's instance**: `scc_rt_pinned_next`
 `112 → 272`, `scc_rt_stack_next` `16384`, `scc_rt_nthreads` `1`. -/

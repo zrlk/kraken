@@ -1,0 +1,3 @@
+CoreTerm.Lin : Type
+  | CoreTerm.Lin.mk : Nat → List (Nat × Nat) → CoreTerm.Lin
+  fields #[const, coefs]

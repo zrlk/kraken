@@ -42,9 +42,9 @@ theorem append_ne (m : Memory) (w : Msg) : (m.append w).1 ≠ m := by
   omega_t
 
 theorem msg_eq_of_beq {w : Msg} {l : Loc} {v : Val} {tid : Nat}
-    (h : (w.loc == l && w.val == v && w.tid == tid) = true) : w = { loc := l, val := v, tid } := by
-  simp only [Bool.and_eq_true, beq_iff_eq] at h
-  obtain ⟨⟨h1, h2⟩, h3⟩ := h
+    (h : (w.loc == l && w.val == v && w.tid == tid && w.dev.isNone) = true) : w = { loc := l, val := v, tid } := by
+  simp only [Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at h
+  obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
   cases w; simp_all
 
 section Rules

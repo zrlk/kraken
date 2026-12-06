@@ -5,6 +5,8 @@ import Spike.Test.WakeLinkedA64A6
 import Spike.Test.WakeLinkedA64A8
 import Spike.Lib.WakeFinalCAW
 
+variable {lbs : Nat}
+
 /-!
 # `wake.w` on AArch64 at the linked executable's layout `Λe`
 
@@ -85,7 +87,7 @@ theorem wake_linked {arch : WeakMem.Arch} {B : Budget}
     (inv1 : Entry → WeakMem.AllocLabel → Nat → Nat → FragS isaLSE2)
     (hP : Scc.Cert.Link.A64.parsesTo asm outLit.prog outLit.secs = true)
     (hB : B.cells = Scc.Cert.PlaceOK.allocCells)
-    (hO : ∀ E : Entry, E.Ok Le.Λ → WakeFinalCAW.OpenW placeW_e ie (fun _ => WakeHG.cTW placeW_e ie) ls0 Ctx frM inv0 inv1 arch
+    (hO : ∀ E : Entry, E.Ok Le.Λ → WakeFinalCAW.OpenW Spike.Lib.WakeT1.wakeLbs placeW_e ie (fun _ => WakeHG.cTW placeW_e ie) ls0 Ctx frM inv0 inv1 arch
       (WakeAssemblyR.MR placeW_e ie (WakeSpawnRP.parsed_outLit hP).1)
       (fun _ => WakeOSide.r0W placeW_e ie) (fun _ => WakeOSide.r1W placeW_e ie) E) :
     CorrectE 2 (wakeS arch) Le.Λ B asm :=

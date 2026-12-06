@@ -14,7 +14,7 @@ open SccCertificate (out outLit out_eq placeCfg)
 
 def elf : Scc.Sem.Layout × String := scc_elf_layout% "Scc/Test/elf/hello1x64g/hello1"
 
-#guard elf.2 == "a071e6a4364f1a10e0975ee5efe5205eda1a07491559d489bf1b94dba512ee25"
+#guard elf.2 == "5831c73f0c49050f595ef170dd65cb7d8c1b7065605d6eae304053649b37e032"
 
 abbrev ΛF : Scc.Sem.Layout := elf.1
 

@@ -1,0 +1,8 @@
+CoreLang.Ty : Type
+TermRun.Cfg : Type
+TermRun.Cfg.ths : TermRun.Cfg → Array TermRun.TTh
+TermRun.TTh : Type
+TermRun.TTh.tys : TermRun.TTh → List (WeakMem.AllocLabel × CoreLang.Ty × Bool)
+TermRun.tysOf : TermRun.Cfg → WeakMem.AllocLabel → Option (CoreLang.Ty × Bool)
+  := fun c l => List.findSome? (fun th => Option.map (fun x => x.snd) (List.find? (fun x => x.fst == l) th.tys)) c.ths.toList
+WeakMem.AllocLabel : Type

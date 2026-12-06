@@ -26,6 +26,8 @@ import Spike.Lib.A64WakeTake2
 import Spike.Lib.Rt.A64OwnA
 import Spike.Lib.WakeFinalCAO
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.WakePh.Ti2Tk
 
 open CoreLang CoreTerm
@@ -106,7 +108,7 @@ local notation "Ly" => Spike.Lib.A64.Rt.RuntimeLayout.ofPlaceW hp i
 
 set_option hygiene false in
 /-- `h1`'s memory side at no frames. -/
-local notation "ms1" => WakeH1Inv.ms1W hp i E cT ls0 l b n []
+local notation "ms1" => WakeH1Inv.ms1W lbs hp i E cT ls0 l b n []
 
 /-- **The counters are not the first limit word** (A8's `tcbSep`). -/
 theorem ctr_ne {a : BitVec 64} (ha : a ∈ [(Ly).pnA, (Ly).lockA, (Ly).freeNA, (Ly).nextA]) :
@@ -208,7 +210,7 @@ example (i : CoreTerm.Expr → String → Nat → Option Nat) (E : Entry) (cT : 
         (RuntimeLayout.ofPlaceW Spike.Lib.WakeFinalCAO.placeW_cert i).Λ.pinned.size)
     (hland : AllocLand (WakeOD.arW Spike.Lib.WakeFinalCAO.placeW_cert i).heap
       (WakeOD.arW Spike.Lib.WakeFinalCAO.placeW_cert i).cells b n) : True := by
-  have := htk2_W Spike.Lib.WakeFinalCAO.placeW_cert i E cT ls0 l b n Spike.Lib.WakeSpawnRP.outLit_prog hlo hbase
+  have := htk2_W (lbs := Spike.Lib.WakeT1.wakeLbs) Spike.Lib.WakeFinalCAO.placeW_cert i E cT ls0 l b n Spike.Lib.WakeSpawnRP.outLit_prog hlo hbase
     hFr hctr2 Spike.Lib.WakeFinalCAO.hstat_cert hland
   have := Ti2Fld.hoffT2_W Spike.Lib.WakeFinalCAO.placeW_cert i hpin2 Spike.Lib.WakeFinalCAO.ctrZ_cert
   trivial

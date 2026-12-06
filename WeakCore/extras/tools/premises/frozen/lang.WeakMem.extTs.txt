@@ -1,0 +1,6 @@
+WeakMem.Ts : Type
+WeakMem.VState : Type
+WeakMem.VState.mine : WeakMem.VState → List WeakMem.Ts
+WeakMem.extTs : WeakMem.VState → List WeakMem.Ts → WeakMem.Ts → WeakMem.Ts
+  := fun vs pairs t => if vs.mine.contains t = true then 0 else WeakMem.pairTop pairs t
+WeakMem.pairTop : List WeakMem.Ts → WeakMem.Ts → WeakMem.Ts

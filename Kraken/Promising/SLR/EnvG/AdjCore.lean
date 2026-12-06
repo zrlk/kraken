@@ -119,7 +119,7 @@ theorem AdjAt.loc_ne_of_impure {tid : Nat} {c : Config I} {g : Ghost} {l : Loc} 
   | none => simp only [ownProm, ht, Option.map_none, Option.getD_none, List.not_mem_nil] at hpp
   | some t =>
     rw [ownProm_eq ht] at hpp
-    have hget : c.mem.get? p = some ⟨l, w.val, tid⟩ := by
+    have hget : c.mem.get? p = some ⟨l, w.val, tid, w.dev⟩ := by
       rw [hw, ← hl, ← htid]
     exact himp _ (Erase.pure_of_own E ht hpp hnpd hget)
 
@@ -146,7 +146,7 @@ def RmwOkCAdj (A : Arch) (tid : Nat) (pl : Plan) (σ : State I) (k : RmwKind) (l
       (pl.rel l new = true → effRelRmw A k ∧ ¬ Pred.Pure (σ.g.rel l) new ∧ l ∉ pl.gives l new ∧
         (tr < c.mem.last + 1 → WriteBound A σ.vs (A.rmwKind k).storeKind l (c.mem.last + 1) →
           AdjAt tid c g l tr (c.mem.last + 1) →
-          (σ.g.rel l).P new (c.mem.append ⟨l, new, tid⟩).1 (c.mem.last + 1) (pl.give l new σ.cl σ.r)))
+          (σ.g.rel l).P new (c.mem.append ⟨l, new, tid, Option.none⟩).1 (c.mem.last + 1) (pl.give l new σ.cl σ.r)))
 
 theorem RmwOkC.toCAdj {A : Arch} {tid : Nat} {pl : Plan} {σ : State I} {k : RmwKind} {l : Loc}
     {op : Val → Option Val} (h : RmwOkC A tid pl σ k l op) : RmwOkCAdj A tid pl σ k l op := by

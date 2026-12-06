@@ -21,9 +21,9 @@ theorem rdPostS_setupPostS {lbl : WeakMem.AllocLabel → Option Nat} {ms : MemSi
     SetupPostS lbl rdA64 hello1Pl c r := by
   obtain ⟨l, ini, wo0, wo1, A, old, rfl, hl, hx0, -, -, hx1, hx2, hx3⟩ := h
   refine ⟨rfl, _, _, _, rfl, rfl, ?_, ?_, ?_, trivial⟩
-  · show 0 = 0 ∧ lbl l = some (r.getXReg .X0).toBitVec.toNat ∧ (r.getXReg .X1).toBitVec.toNat = 8 * 0
+  · show 0 = 0 ∧ Scc.Sem.RefBase _ lbl l (r.getXReg .X0).toBitVec.toNat ∧ (r.getXReg .X1).toBitVec.toNat = 8 * 0
     refine ⟨rfl, ?_, ?_⟩
-    · rw [← hx0] at hl; exact hl
+    · rw [← hx0] at hl; exact Scc.Sem.RefBase.intro hl
     · show r.X1.toBitVec.toNat = 0
       rw [hx1]; rfl
   · show 2 < 2 ^ 64 ∧ (r.getXReg .X2).toBitVec.toNat = 2

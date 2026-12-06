@@ -1,0 +1,2 @@
+TermRun.ol : {α : Type} → Option α → List α
+  := fun {α} o => o.toList

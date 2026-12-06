@@ -1,0 +1,23 @@
+CoreLang.Idx : Type
+CoreLang.Kind : Type
+CoreLang.Ty : Type
+CoreTerm.Decl : Type
+CoreTerm.Decl.arg : CoreTerm.Decl → String
+CoreTerm.Decl.argTy : CoreTerm.Decl → CoreLang.Ty
+CoreTerm.Decl.body : CoreTerm.Decl → CoreTerm.Expr
+CoreTerm.Decl.idx : CoreTerm.Decl → List String
+CoreTerm.Decl.retTy : CoreTerm.Decl → CoreLang.Ty
+CoreTerm.Decl.tparams : CoreTerm.Decl → List CoreLang.Kind
+CoreTerm.M : Type u_1 → Type u_1
+CoreTerm.Prog : Type
+CoreTerm.Torn : Type
+CoreTerm.checkBinders : CoreTerm.Prog → CoreTerm.Cx → CoreTerm.Expr → CoreTerm.M (List (String × CoreLang.Ty))
+CoreTerm.declTbl : CoreTerm.Prog → CoreTerm.Decl → List (String × CoreLang.Ty)
+  := fun p d =>
+  match
+    CoreTerm.checkBinders p
+      { inames := d.idx.reverse, vars := [(d.arg, d.argTy, true)], ke := List.map some d.tparams.reverse,
+        ret := d.retTy }
+      d.body with
+  | Except.ok l => (d.arg, d.argTy) :: l
+  | Except.error a => []

@@ -21,7 +21,7 @@ premises are vacuous (scc's fragment has no `region` and no `intoRgn`). The proo
   `call`, `callc`, `tail` enter a code block's body, from `p`).
 - **Along runs.** `pf_thread`, `pf_prom`, `solo_pf` (solo runs);
   `runPF_step`, `runPF_spawnStep`, `RunPFR`, `runPFR_of`, `runPFR_spawn`,
-  `runPFR_bot` (runs with an extra relation `Sp`, the `Spawn` arm included);
+  `runPFR_bot` (runs with an extra relation `Sp`, the `TrustedStep` arm included);
   `runPF_init`: the start condition for the `spawn` shape.
 - **The windows.** `noHoldPubN_of`; `certWinCNX_of_noPublish`,
   `certWinPNX_of_noPublish` (and `certWinCN_of_noPublish`,
@@ -64,6 +64,7 @@ def pubFree : Expr → Bool
   | .ifnull _ e₁ _ e₂ => pubFree e₁ && pubFree e₂
   | .parity _ _ e₁ e₂ => pubFree e₁ && pubFree e₂
   | .ifeq _ _ e₁ e₂ => pubFree e₁ && pubFree e₂
+  | .iflt _ _ _ e₁ e₂ => pubFree e₁ && pubFree e₂
   | .cas _ _ _ _ _ _ ok fail => pubFree ok && pubFree fail
   | .casp _ _ _ _ _ _ _ _ ok fail => pubFree ok && pubFree fail
   | .ret _ => true
@@ -231,7 +232,8 @@ theorem tstep_pf {g : G} {mem : WeakMem.Memory} {pairs : List Ts} {th : TTh}
     split at hr
     · split at hr
       · simp only [List.mem_singleton] at hr; subst hr; exact ⟨hok.1, hstk⟩
-      · simp only [List.mem_singleton] at hr; subst hr; exact ⟨hok.2, hstk⟩
+      · -- non-null: the device-array binding or the plain reference binding (both continue in `e₂`)
+        split at hr <;> (simp only [List.mem_singleton] at hr; subst hr; exact ⟨hok.2, hstk⟩)
       · simp at hr
     · simp at hr
   · -- parity
@@ -248,6 +250,19 @@ theorem tstep_pf {g : G} {mem : WeakMem.Memory} {pairs : List Ts} {th : TTh}
         · exact hok.2
       · simp at hr
     · simp at hr
+  · -- iflt (numbers; `x` bound in both branches)
+    rename_i _ a b x lt ge heq
+    rw [heq] at hok
+    simp only [pubFree, Bool.and_eq_true] at hok
+    split at hr <;> (try split at hr) <;>
+      first
+      | (simp only [List.mem_singleton] at hr
+         subst hr
+         refine ⟨?_, hstk⟩
+         split
+         · exact hok.1
+         · exact hok.2)
+      | simp at hr
   · -- ifeq (numbers, or two thread-id references)
     rename_i _ a b yes no heq
     rw [heq] at hok
@@ -363,6 +378,42 @@ theorem pf_ext {c c' : Cfg} {i : Nat} (h0 : RunPF c) (hc : c' ∈ extSteps c i) 
     rw [e'] at hj
     exact h0 j thj hj
 
+/-- A havoc move on device memory keeps `RunPF`: it only advances thread `i` to the `let`'s
+body (`load`, `fetch`) or to a branch of the `cas`. -/
+theorem pf_havoc {c c' : Cfg} {i : Nat} (h0 : RunPF c) (hh : HavocStep k arch c i c') : RunPF c' := by
+  have key : ∀ (th th' : TTh) (m : WeakMem.Memory), c.ths[i]? = some th → pubFree th'.term = true →
+      th'.stack = th.stack → RunPF { c with mem := m, ths := c.ths.set! i th' } := by
+    intro th th' m hth ht hs j thj hj
+    have hi : i < c.ths.size := (Array.getElem?_eq_some_iff.mp hth).1
+    by_cases hji : j = i
+    · subst hji
+      simp [Array.set!, hi] at hj
+      subst hj
+      exact ⟨ht, by rw [hs]; exact (h0 _ th hth).stk⟩
+    · simp [Array.set!, Ne.symm hji] at hj
+      exact h0 j thj hj
+  cases hh with
+  | load hth ht =>
+    have hok := (h0 i _ hth).term
+    rw [ht] at hok
+    simp only [pubFree, Bool.and_eq_true] at hok
+    exact key _ _ c.mem hth hok.2 rfl
+  | casEq hth ht =>
+    have hok := (h0 i _ hth).term
+    rw [ht] at hok
+    simp only [pubFree, Bool.and_eq_true] at hok
+    exact key _ _ _ hth hok.1 rfl
+  | casNe hth ht =>
+    have hok := (h0 i _ hth).term
+    rw [ht] at hok
+    simp only [pubFree, Bool.and_eq_true] at hok
+    exact key _ _ c.mem hth hok.2 rfl
+  | fetch hth ht =>
+    have hok := (h0 i _ hth).term
+    rw [ht] at hok
+    simp only [pubFree, Bool.and_eq_true] at hok
+    exact key _ _ _ hth hok.2 rfl
+
 /-- **`RunPF` along every solo run** of a publish-free program. -/
 theorem solo_pf {i : Nat} {c c1 : Cfg} (hp : ProgPubFree p) (h : Solo p k arch i c c1) : RunPF c → RunPF c1 := by
   induction h with
@@ -370,16 +421,18 @@ theorem solo_pf {i : Nat} {c c1 : Cfg} (hp : ProgPubFree p) (h : Solo p k arch i
   | thread hs _ ih => exact fun h0 => ih (pf_thread hp h0 hs)
   | prom a v w _ _ ih => exact fun h0 => ih (pf_prom h0)
   | ext hs _ ih => exact fun h0 => ih (pf_ext h0 hs)
+  | havoc hh _ ih => exact fun h0 => ih (pf_havoc h0 hh)
 
 /-- **A machine step keeps `RunPF`.** -/
 theorem runPF_step {c1 c2 : Cfg} (hp : ProgPubFree p) (h0 : RunPF c1) (hs : Step p k arch c1 c2) : RunPF c2 := by
   cases hs with
   | thread i hc _ => exact pf_thread hp h0 hc
   | prom i a v w hi _ _ => exact pf_prom h0
+  | havoc i _ hh _ => exact pf_havoc h0 hh
 
 /-- **A spawn keeps `RunPF`**: the parent continues with the `let`'s body,
 the child runs a `tail`, with no stack. -/
-theorem runPF_spawnStep {cap : Nat} {c c' : Cfg} (h : Spawn p k arch cap c c') (hc : RunPF c) : RunPF c' := by
+theorem runPF_spawnStep {c c' : Cfg} (h : TrustedStep p k arch c c') (hc : RunPF c) : RunPF c' := by
   -- both forms (`spawn`, `spawnI`): the parent at the `let`'s body, a child at a `tail` with no stack
   have key : ∀ (i : Nat) (x : String) (op : Op) (e : Expr) (th kid : TTh), c.ths[i]? = some th →
       th.term = .let_ x op e → pubFree kid.term = true → kid.stack = [] →
@@ -398,8 +451,8 @@ theorem runPF_spawnStep {cap : Nat} {c c' : Cfg} (h : Spawn p k arch cap c c') (
     · rcases TermViewInv.getElem?_set!_cases hj with rfl | hj
       · exact ⟨hok.2, hT.stk⟩
       · exact hc j th0 hj
-  rcases h.elim with ⟨i, x, f, a, T, ts, e, th, rt, ws, hth, ht, -, -, -, rfl⟩ |
-      ⟨i, x, f, is, a, T, ts, e, th, d, rt, ws, hth, ht, -, -, -, -, rfl⟩
+  rcases h.elim with ⟨i, x, f, a, T, ts, e, th, rt, ws, hth, ht, -, -, rfl⟩ |
+      ⟨i, x, f, is, a, T, ts, e, th, d, rt, ws, hth, ht, -, -, -, rfl⟩
   · exact key i x _ e th _ hth ht rfl rfl
   · exact key i x _ e th _ hth ht rfl rfl
 
@@ -413,8 +466,8 @@ theorem runPFR_of {Sp : Cfg → Cfg → Prop} {cs : Cfg} (hp : ProgPubFree p)
   fun hr => stepsG_pres (fun _ _ hs hv => runPF_step hp hv hs) hSp hr h
 
 /-- `RunPFR` with spawns. -/
-theorem runPFR_spawn {cap : Nat} {cs : Cfg} (hp : ProgPubFree p) (h : RunPF cs) :
-    RunPFR p k arch (Spawn p k arch cap) cs :=
+theorem runPFR_spawn {cs : Cfg} (hp : ProgPubFree p) (h : RunPF cs) :
+    RunPFR p k arch (TrustedStep p k arch) cs :=
   runPFR_of hp (fun _ _ hs h => runPF_spawnStep hs h) h
 
 /-- `RunPFR` without spawns. -/
@@ -487,14 +540,14 @@ from `ProgPubFree` and `RunPF c0`; the checker, the scope check and the
 initial scope invariant remain. -/
 theorem obligationsFX_of_noPublish (hck : checkProg p = .ok ()) (hsc : TermScope.ProgScopeOKW p = true)
     (hrs : TermScope.RunScope c0) (hp : ProgPubFree p) (hpf : RunPF c0) :
-    ObligationsFX p k arch (Spawn p k arch c0.cap) Init (fun _ => True) c0 :=
+    ObligationsFX p k arch (TrustedStep p k arch) Init (fun _ => True) c0 :=
   ⟨(TermSound.typed_dy_of_checked hck).1, (TermSound.typed_dy_of_checked hck).2, hsc, hrs⟩
 
 /-- **Every thread is typed along every run with spawns** of a publish-free
 program (`machine_tokens_main_spawn`'s per-thread conjunct). -/
 theorem srcTyped_spawn_of_noPublish (hck : checkProg p = .ok ()) (hsc : TermScope.ProgScopeOKW p = true)
     (hrs : TermScope.RunScope c0) (hp : ProgPubFree p) (hpf : RunPF c0) (hk : k.storeDepRts = true)
-    (hS : A9SpawnFinal.StartOKX p k arch Init c0) {c : Cfg} (hr : StepsG p k arch (Spawn p k arch c0.cap) c0 c) :
+    (hS : A9SpawnFinal.StartOKX p k arch Init c0) {c : Cfg} (hr : StepsG p k arch (TrustedStep p k arch) c0 c) :
     SrcTyped p c := by
   obtain ⟨_, _, _, _, _, _, -, -, -, hth⟩ :=
     SpawnArmZ.machine_tokens_main_spawn (obligationsFX_of_noPublish hck hsc hrs hp hpf) hk hS hr

@@ -1,0 +1,11 @@
+CoreTerm.At : Type
+CoreTerm.Expr : Type
+TermRun.Frame : Type
+TermRun.TTh : Type
+TermRun.TTh.stack : TermRun.TTh → List TermRun.Frame
+TermRun.TTh.term : TermRun.TTh → CoreTerm.Expr
+TermRun.isDone : TermRun.TTh → Bool
+  := fun th =>
+  match th.term, th.stack with
+  | CoreTerm.Expr.ret a, [] => true
+  | x, x_1 => false

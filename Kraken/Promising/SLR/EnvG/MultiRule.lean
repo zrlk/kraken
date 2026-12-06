@@ -53,6 +53,8 @@ def NoRelWrite (A : Arch) {σ : Type} : EvTree σ → Prop
   | .load _ _ _ ret => ∀ v, NoRelWrite A (ret v)
   | .store k _ _ _ ret => A.storeKind k ≠ .rel ∧ ∀ b, NoRelWrite A (ret b)
   | .rmw k _ _ _ ret => ¬ effRelRmw A k ∧ ∀ v, NoRelWrite A (ret v)
+  | .devRead _ _ _ _ ret => ∀ v, NoRelWrite A (ret v)
+  | .devWrite _ _ _ _ ret => ∀ v, NoRelWrite A (ret v)
 
 /-- **A tree with no release-kind write fulfils no promise with a live
 release.** -/
@@ -73,6 +75,8 @@ theorem NoRelWrite.not_relFulfilsLive {A : Arch} {tid : Nat} {iv : InstrViews} {
     · exact NoRelWrite.not_relFulfilsLive (ret x.2.1) _ (hn.2 _) h
     · exact hn.1 hk
     · exact NoRelWrite.not_relFulfilsLive (ret x.2.1) _ (hn.2 _) h
+  | .devRead _ _ _ _ ret, _, hn, ⟨x, _, h⟩ => NoRelWrite.not_relFulfilsLive (ret x.1) _ (hn _) h
+  | .devWrite _ _ _ _ ret, _, hn, ⟨x, _, h⟩ => NoRelWrite.not_relFulfilsLive (ret ()) _ (hn _) h
 
 /-- **The phase-2 tree shape**: a prefix of loads, then at most one access
 (no release-kind RMW), and no release-kind write on any path. -/
@@ -184,7 +188,7 @@ tree's phase-1 shape as a hypothesis (`hsh`) instead of `LinkHyps.shape`: an
 instance of the generic `InvG.prepay_of_firstStoreG` (`RuleLink.lean`;
 formerly a copy of its proof). -/
 theorem InvG.prepay_of_firstStore2 (H : LinkHyps2 A tid pl Q) {cl : Prop} {c₀ c : Config I} {r : Res}
-    {g₀ g : Ghost} (rF : Nat → Res) (t₁ : Thread I) (w : Msg) (h : InvG A tid pl Q cl c₀ r g₀)
+    {g₀ g : Ghost} (rF : Nat → Res) (t₁ : Thread I) (w : Msg) (hwd : w.dev = none) (h : InvG A tid pl Q cl c₀ r g₀)
     (he : EnvExt tid c₀ c) (hg : g₀.Le g) (ht : c.threads[tid]? = some t₁)
     (E : Erase (setRes rF tid r) g (fun _ => True) c) (hm : c.MachInv)
     (hnp : ∀ ts ∈ t₁.prom, ts ∈ g.pend → ts ∈ g₀.pend) (tree : EvTree I.State) (hex : I.exec t₁.st = some tree)
@@ -202,7 +206,7 @@ theorem InvG.prepay_of_firstStore2 (H : LinkHyps2 A tid pl Q) {cl : Prop} {c₀ 
         ∀ x, reachB r' g' x b → reachB r g x b) :=
   InvG.prepay_of_firstStoreG H.valid
     (fun st σ tree hQ hex => H.link (TreeJLive.storeOk A tid pl I.State) st σ tree hQ hex (fun _ _ _ => trivial))
-    rF t₁ w h he hg ht E hm hnp tree hex hsh hFS
+    rF t₁ w hwd h he hg ht E hm hnp tree hex hsh hFS
 
 /-- **`prepay`** for phase-2 code: phase-2 trees fulfil no promise with a
 live release; phase-1 trees as in `InvG.prepay`. -/
@@ -220,13 +224,14 @@ theorem InvG.prepay2 (H : LinkHyps2 A tid pl Q) {cl : Prop} {c₀ c : Config I} 
       (∀ b, b ≤ c.mem.last → ∀ ρ x, reachB ρ g' x b → reachB ρ g x b) ∧
       (∀ b, b ≤ c.mem.last → (∀ t, c.threads[tid]? = some t → max t.views.vwNew t.views.vCAP ≤ b) →
         ∀ x, reachB r' g' x b → reachB r g x b) := by
+  have hwd : w.dev = none := Thread.RelFulfilsLive.dev_none (m := { w with tid }) hrel (Memory.get?_append_last _ _)
   obtain ⟨tree, hex, hrfl⟩ := hrel
   have hsh : Phase1Shape A tree ∨ Phase2Shape A tree := by
     obtain ⟨σ, t₀, hC₀, hQ₀⟩ := h
     obtain ⟨hst, -⟩ := hC₀.transport he hg ht hnp E
     exact H.shape _ _ (hst ▸ hQ₀) tree hex
   rcases hsh with hsh | hsh
-  · exact InvG.prepay_of_firstStore2 H rF t₁ w h he hg ht E hm hnp tree hex hsh
+  · exact InvG.prepay_of_firstStore2 H rF t₁ w hwd h he hg ht E hm hnp tree hex hsh
       (relFulfilsLive_firstStore (List.mem_append_right _ (List.mem_singleton_self _)) (Memory.get?_append_last _ _)
         tree _ rfl rfl hsh hrfl)
   · exact absurd hrfl (NoRelWrite.not_relFulfilsLive tree _ hsh.2)

@@ -1,0 +1,42 @@
+CoreLang.Idx : Type
+CoreTerm.Cx : Type
+CoreTerm.Cx.facts : CoreTerm.Cx → CoreTerm.Facts
+CoreTerm.Cx.inames : CoreTerm.Cx → List String
+CoreTerm.Cx.ke : CoreTerm.Cx → CoreLang.KEnv
+CoreTerm.Cx.lent : CoreTerm.Cx → List String
+CoreTerm.Cx.opq : CoreTerm.Cx → List Nat
+CoreTerm.Cx.ret : CoreTerm.Cx → CoreLang.Ty
+CoreTerm.Cx.saws : CoreTerm.Cx → List (String × CoreLang.Idx × Bool)
+CoreTerm.Cx.torn : CoreTerm.Cx → List CoreTerm.Torn
+CoreTerm.Cx.unsealed : CoreTerm.Cx → List CoreLang.Idx
+CoreTerm.Cx.vars : CoreTerm.Cx → List (String × CoreLang.Ty × Bool)
+CoreTerm.Fence : Type
+CoreTerm.Fence.ld : CoreTerm.Fence
+CoreTerm.Fence.st : CoreTerm.Fence
+CoreTerm.Torn : Type
+CoreTerm.Torn.s : CoreTerm.Torn → CoreLang.Idx
+CoreTerm.Torn.ty : CoreTerm.Torn → CoreLang.Ty
+CoreTerm.Torn.w : CoreTerm.Torn → String
+CoreTerm.Torn.x : CoreTerm.Torn → String
+CoreTerm.Torn.φ : CoreTerm.Torn → CoreTerm.Phase
+CoreTerm.instDecidableEqFence : DecidableEq CoreTerm.Fence
+CoreTerm.phaseFence : CoreTerm.Phase → CoreTerm.Phase
+CoreTyping.fenceCx : CoreTerm.Cx → CoreTerm.Fence → CoreTerm.Cx
+  := fun cx f =>
+  have cx :=
+    if (f != CoreTerm.Fence.st) = true then
+      { inames := cx.inames, facts := cx.facts, vars := cx.vars,
+        saws :=
+          List.map
+            (fun x =>
+              match x with
+              | (w, s, snd) => (w, s, true))
+            cx.saws,
+        torn :=
+          List.map (fun tn => { x := tn.x, ty := tn.ty, w := tn.w, s := tn.s, φ := CoreTerm.phaseFence tn.φ }) cx.torn,
+        unsealed := cx.unsealed, ke := cx.ke, opq := cx.opq, lent := cx.lent, ret := cx.ret }
+    else cx;
+  if (f != CoreTerm.Fence.ld) = true then
+    { inames := cx.inames, facts := cx.facts, vars := cx.vars, saws := cx.saws, torn := cx.torn, ke := cx.ke,
+      opq := cx.opq, lent := cx.lent, ret := cx.ret }
+  else cx

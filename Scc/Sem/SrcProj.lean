@@ -12,12 +12,12 @@ thread (`CoreProj`), so they hold for whichever source lands.
 
 - `CoreStep`, `CoreProj S p k arch cap I0`: every step of `S` is a
   `CoreStep` on the cores, and every start's core satisfies `I0`.
-  `CoreProj.run`: a run of `S` projects to a `StepsG … (Spawn …)` run.
+  `CoreProj.run`: a run of `S` projects to a `StepsG … (TrustedStep …)` run.
 - `coreProj_source`: `source P p` is an instance when its extern steps are
   machine steps (`SrcExtStep.ExtIsStep`; `SrcHooks.none` included).
 - `transfer_proj`: `Sim.transfer_source` for a `CoreProj` source.
 - `srcTyped_proj`, `transfer_typed`: `srcTyped_of_init` for a `CoreProj`
-  source started at `SrcSem.mainInit cap`, and its transfer to the target.
+  source started at `SrcSem.mainInit (SrcSem.labelBase p)`, and its transfer to the target.
 - `threads_abort_unjustified_proj`: a `threads` abort with thread capacity
   within `B.threads` and no refused `clone` is never justified.
 - `ExitFinal S`, `not_correct_event_after_exit_of`: no source trace has an
@@ -37,7 +37,7 @@ open Scc.Sem.PubFree Scc.Sem.SrcStart Scc.Sem.SrcExtStep
 /-! ## Core projection -/
 
 /-- **A core step of thread `i`**: no change, a machine step of `i`
-(`StepBy`), or a spawn by `i` at capacity `cap`. -/
+(`StepBy`), or a spawn by `i` within scc's thread bound `cap`. -/
 def CoreStep (p : Prog) (k : Promises.Knobs) (arch : WeakMem.Arch) (cap i : Nat) (c c' : Cfg) : Prop :=
   c' = c ∨ SrcSem.StepBy p k arch i c c' ∨ SrcSem.SpawnBy cap i c c'
 
@@ -54,7 +54,7 @@ variable {S : SrcSem} {p : Prog} {k : Promises.Knobs} {arch : WeakMem.Arch} {cap
 
 /-- A run of the source projects to a run with spawns. -/
 theorem run (hP : CoreProj S p k arch cap I0) {s s' : S.Cfg} {tr : List Ev} (h : S.Run s tr s') :
-    StepsG p k arch (Spawn p k arch cap) (S.core s) (S.core s') := by
+    StepsG p k arch (TrustedStep p k arch) (S.core s) (S.core s') := by
   induction h with
   | refl => exact .refl _
   | step hs _ ih =>
@@ -67,11 +67,11 @@ theorem run (hP : CoreProj S p k arch cap I0) {s s' : S.Cfg} {tr : List Ev} (h :
 /-- A reachable source configuration's core is reached by a run with spawns
 from a core satisfying `I0`. -/
 theorem reach (hP : CoreProj S p k arch cap I0) {s : S.Cfg} {tr : List Ev} (h : S.Reach tr s) :
-    ∃ c0, I0 c0 ∧ StepsG p k arch (Spawn p k arch cap) c0 (S.core s) :=
+    ∃ c0, I0 c0 ∧ StepsG p k arch (TrustedStep p k arch) c0 (S.core s) :=
   let ⟨s0, h0, hr⟩ := h
   ⟨S.core s0, hP.init s0 h0, hP.run hr⟩
 
-/-- A step keeps the number of threads or adds one below the capacity. -/
+/-- A step keeps the number of threads or adds one below scc's thread bound. -/
 theorem step_size (hP : CoreProj S p k arch cap I0) {i : Nat} {s s' : S.Cfg} {es : List Ev}
     (h : S.step i s es s') : (S.core s').ths.size ≤ max (S.core s).ths.size cap := by
   rcases hP.step _ _ _ _ h with he | hs | hs
@@ -104,7 +104,7 @@ holds of the core of a source configuration related to each reachable
 target configuration. -/
 theorem transfer_proj (h : Sim T S Λ B asm) {p : Prog} {k : Promises.Knobs} {arch : WeakMem.Arch}
     {cap : Nat} {I0 : Cfg → Prop} (hP : CoreProj S p k arch cap I0) {Q : Cfg → Prop}
-    (hQ : ∀ c0 c, I0 c0 → StepsG p k arch (Spawn p k arch cap) c0 c → Q c)
+    (hQ : ∀ c0 c, I0 c0 → StepsG p k arch (TrustedStep p k arch) c0 c → Q c)
     {t0 t : T.M.Cfg} {tr : List Ev} (h0 : T.load asm Λ = some t0) (hr : T.M.Run (T.marks asm Λ) t0 tr t) :
     ∃ s, h.R t s ∧ Q (S.core s) ∧ ∃ w : Witness T.M, Components T.M Λ w t (S.core s) :=
   h.transfer (Inv := fun s => Q (S.core s))
@@ -113,19 +113,19 @@ theorem transfer_proj (h : Sim T S Λ B asm) {p : Prog} {k : Promises.Knobs} {ar
 /-- **Every configuration a `CoreProj` source reaches from `main`'s start
 has a typed core**, for a program passing `SrcChecks`, with all knobs on. -/
 theorem srcTyped_proj {p : Prog} {r : Ty} (hp : SrcChecks p r) {arch : WeakMem.Arch} {cap : Nat}
-    (hP : CoreProj S p Promises.Knobs.all arch cap (SrcSem.mainInit cap)) :
+    (hP : CoreProj S p Promises.Knobs.all arch cap (SrcSem.mainInit (SrcSem.labelBase p))) :
     ∀ tr s, S.Reach tr s → SrcTyped p (S.core s) := by
   intro tr s hs
   obtain ⟨c0, h0, hr⟩ := hP.reach hs
   change c0 = _ at h0
   subst h0
   exact srcTyped_spawn_of_noPublish (Init := .zero) hp.checked hp.scope runScope_main hp.noPub runPF_main
-    storeDepRts_all (startOKX_main hp.entry) hr
+    storeDepRts_all (startOKX_main hp.entry (Nat.le_refl _)) hr
 
 /-- **Source typing at the target**: each reachable target configuration is
 related to a source configuration with a typed core. -/
 theorem transfer_typed (h : Sim T S Λ B asm) {p : Prog} {r : Ty} (hp : SrcChecks p r) {arch : WeakMem.Arch}
-    {cap : Nat} (hP : CoreProj S p Promises.Knobs.all arch cap (SrcSem.mainInit cap))
+    {cap : Nat} (hP : CoreProj S p Promises.Knobs.all arch cap (SrcSem.mainInit (SrcSem.labelBase p)))
     {t0 t : T.M.Cfg} {tr : List Ev} (h0 : T.load asm Λ = some t0) (hr : T.M.Run (T.marks asm Λ) t0 tr t) :
     ∃ s, h.R t s ∧ SrcTyped p (S.core s) ∧ ∃ w : Witness T.M, Components T.M Λ w t (S.core s) :=
   h.transfer (Inv := fun s => SrcTyped p (S.core s)) (srcTyped_proj hp hP) h0 hr
@@ -185,7 +185,7 @@ theorem not_correct_event_after_exit_of (I : ISA) (A : Arch) (st : I.State) {S :
 
 /-- `SrcStart`'s test source is a `CoreProj` source. -/
 theorem coreProj_test : CoreProj (SrcSem.source testP [mainD]) [mainD] Promises.Knobs.all .arm 4
-    (SrcSem.mainInit 4) :=
+    (SrcSem.mainInit (SrcSem.labelBase [mainD])) :=
   coreProj_source (extIsStep_none rfl)
 
 /-- Its configurations are typed, through the generic route. -/
@@ -203,10 +203,11 @@ step counter beside the core, and a step either advances the counter
 def countSrc (p : Prog) : SrcSem where
   Cfg := Cfg × Nat
   core := Prod.fst
-  init s := SrcSem.mainInit 4 s.1 ∧ s.2 = 0
+  init s := (SrcSem.mainInit (SrcSem.labelBase p)) s.1 ∧ s.2 = 0
   step i s _ s' := (s'.1 = s.1 ∧ s'.2 = s.2 + 1) ∨ (SrcSem.StepBy p Promises.Knobs.all .arm i s.1 s'.1 ∧ s'.2 = s.2)
 
-theorem coreProj_count (p : Prog) : CoreProj (countSrc p) p Promises.Knobs.all .arm 4 (SrcSem.mainInit 4) where
+theorem coreProj_count (p : Prog) : CoreProj (countSrc p) p Promises.Knobs.all .arm 4
+    (SrcSem.mainInit (SrcSem.labelBase p)) where
   init _ h := h.1
   step _ _ _ _ h := by
     rcases h with ⟨h, -⟩ | ⟨h, -⟩

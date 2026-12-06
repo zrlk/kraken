@@ -1,0 +1,2 @@
+CoreTerm.Pos : Type
+  := List Nat

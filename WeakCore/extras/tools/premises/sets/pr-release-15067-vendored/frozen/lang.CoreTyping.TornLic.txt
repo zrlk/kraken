@@ -1,0 +1,17 @@
+CoreLang.Idx : Type
+CoreLang.Proto : Type
+CoreLang.Ty : Type
+CoreTerm.Cx : Type
+CoreTerm.Cx.find : CoreTerm.Cx → String → CoreTerm.M (CoreLang.Ty × Bool)
+CoreTerm.Cx.saws : CoreTerm.Cx → List (String × CoreLang.Idx × Bool)
+CoreTerm.M : Type u_1 → Type u_1
+CoreTerm.monotone : CoreLang.Proto → Bool
+CoreTerm.wordOf : CoreLang.Ty → Option (CoreLang.Idx × CoreLang.Proto)
+CoreTyping.EqI : CoreTerm.Cx → CoreLang.Idx → CoreLang.Idx → Prop
+CoreTyping.Holds : CoreTerm.Cx → CoreLang.Proto → CoreLang.Idx → Prop
+CoreTyping.TornLic : CoreTerm.Cx → CoreLang.Idx → String → CoreLang.Idx → Prop
+  := fun cx r w s =>
+  (w, s, true) ∈ cx.saws ∧
+    ∃ t b r' P,
+      cx.find w = Except.ok (t, b) ∧
+        CoreTerm.wordOf t = some (r', P) ∧ CoreTyping.EqI cx r r' ∧ CoreTerm.monotone P = true ∧ CoreTyping.Holds cx P s

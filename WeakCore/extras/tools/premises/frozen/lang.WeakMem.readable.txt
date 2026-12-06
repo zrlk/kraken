@@ -1,0 +1,9 @@
+WeakMem.Address : Type
+WeakMem.Memory : Type
+WeakMem.Msg : Type
+WeakMem.Msg.loc : WeakMem.Msg → WeakMem.Address
+WeakMem.Ts : Type
+WeakMem.hiddenFrom : WeakMem.Memory → WeakMem.Address → WeakMem.Ts → WeakMem.Ts → Bool
+WeakMem.instDecidableEqAddress : DecidableEq WeakMem.Address
+WeakMem.readable : WeakMem.Memory → WeakMem.Address → WeakMem.Ts → WeakMem.Ts → Bool
+  := fun mem a t bound => (mem[t]?.elim false fun m => decide (m.loc = a)) && !WeakMem.hiddenFrom mem a t bound

@@ -7,6 +7,8 @@ import Spike.Lib.X64WakeRefOblW
 import Spike.Lib.X64WakeHabLft
 import Spike.Lib.X64WakeTiA
 
+variable {lbs : Nat}
+
 /-!
 # `wake.w` on x86-64 at `Λe`: the root, every leaf closed
 
@@ -54,8 +56,8 @@ open SccCertificate (asm sizes labelOffs outLit)
 set_option hygiene false in
 /-- The root's context at `c0W`. -/
 local notation "CtxL" => fun E : Entry =>
-  Spike.Lib.X64.WakePh.Land.CtxR Le Spike.Lib.X64.WakeC0.c0W
-    (Spike.Lib.X64.WakePh.Land.refW certAsm placeWX_e ie ls0 E)
+  Spike.Lib.X64.WakePh.Land.CtxR Spike.Lib.X64WakeT1.wakeLbs Le (Spike.Lib.X64.WakeC0.c0W Spike.Lib.X64WakeT1.wakeLbs)
+    (Spike.Lib.X64.WakePh.Land.refW Spike.Lib.X64WakeT1.wakeLbs certAsm placeWX_e ie ls0 E)
 
 /-- The arena of the root. -/
 local notation "arL" => Spike.Lib.X64.WakeOD.arW placeWX_e ie
@@ -71,10 +73,10 @@ theorem wake_linkedXL {arch : WeakMem.Arch} {B : Budget} (ls0 : Entry → Lsize)
   have hlo : Λe.code.lo = Spike.Lib.X64.WakePh.lo := Spike.Test.WakeLinkedX64.hlo
   have hpa := (Spike.Lib.X64WakeParse.parsed_outLit hP).1
   have hwp := (Spike.Lib.X64WakeParse.parsed_outLit hP).2.1
-  have hti := Spike.Lib.X64.WakeTiA.tiA_of certAsm placeWX_e ie (Spike.Lib.X64WakeHG.cTW placeWX_e ie) DtW CtxL ls0
+  have hti := Spike.Lib.X64.WakeTiA.tiA_of (lbs := Spike.Lib.X64WakeT1.wakeLbs) certAsm placeWX_e ie (Spike.Lib.X64WakeHG.cTW placeWX_e ie) DtW CtxL ls0
     hpa hwp hlo hstat hA13_e hpin2 X64WakeFinalCAO.ctrZ_cert hctrD_e
   have hB1 := fun (E : Entry) (hE : E.Ok Le.Λ) =>
-    Spike.Lib.X64.WakeHB1.hB1_W certAsm placeWX_e ie E (Spike.Lib.X64WakeHG.cTW placeWX_e ie) DtW ((CtxL) E)
+    Spike.Lib.X64.WakeHB1.hB1_W (lbs := Spike.Lib.X64WakeT1.wakeLbs) certAsm placeWX_e ie E (Spike.Lib.X64WakeHG.cTW placeWX_e ie) DtW ((CtxL) E)
       (ls0 E) (fun _ _ _ => False) hpa hwp hlo hstat hA13_e hpin2 X64WakeFinalCAO.ctrZ_cert (hti E hE)
       (Spike.Lib.X64.WakeRefOblW.refObl_WF certAsm placeWX_e ie E (Spike.Lib.X64WakeHG.cTW placeWX_e ie)
         ((CtxL) E) (ls0 E) hpa hwp hlo hA13_e)

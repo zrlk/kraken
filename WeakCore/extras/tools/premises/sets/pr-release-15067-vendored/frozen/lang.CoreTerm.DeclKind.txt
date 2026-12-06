@@ -1,0 +1,4 @@
+CoreTerm.DeclKind : Type
+  | CoreTerm.DeclKind.plain : CoreTerm.DeclKind
+  | CoreTerm.DeclKind.device : CoreTerm.DeclKind
+  | CoreTerm.DeclKind.restricted : Nat → Nat → Bool → Option Nat → CoreTerm.DeclKind

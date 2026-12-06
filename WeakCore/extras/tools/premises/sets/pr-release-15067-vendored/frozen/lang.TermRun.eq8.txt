@@ -1,0 +1,3 @@
+TermRun.byteAt : Nat → Nat → Nat
+TermRun.eq8 : Nat → Nat → Nat
+  := fun x b => List.foldl (fun acc i => acc + if (TermRun.byteAt x i == b % 256) = true then 2 ^ i else 0) 0 (List.range 8)

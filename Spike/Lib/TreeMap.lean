@@ -53,6 +53,22 @@ theorem touches_map (f : σ → τ) {p : Loc → Bool → Prop} :
         | rmwRet v h => exact .rmwRet v ((touches_map f (ret v)).2 h)⟩
   | .fence _ ret => ⟨fun h => by cases h with | fence h => exact .fence ((touches_map f (ret ())).1 h),
       fun h => by cases h with | fence h => exact .fence ((touches_map f (ret ())).2 h)⟩
+  | .devRead _ _ _ _ ret => ⟨fun h => by
+        cases h with
+        | devRead h => exact .devRead h
+        | devReadRet v h => exact .devReadRet v ((touches_map f (ret v)).1 h),
+      fun h => by
+        cases h with
+        | devRead h => exact .devRead h
+        | devReadRet v h => exact .devReadRet v ((touches_map f (ret v)).2 h)⟩
+  | .devWrite _ _ _ _ ret => ⟨fun h => by
+        cases h with
+        | devWrite h => exact .devWrite h
+        | devWriteRet h => exact .devWriteRet ((touches_map f (ret ())).1 h),
+      fun h => by
+        cases h with
+        | devWrite h => exact .devWrite h
+        | devWriteRet h => exact .devWriteRet ((touches_map f (ret ())).2 h)⟩
 
 /-- `WriteTree` reads only the events. -/
 theorem writeTree_map (f : σ → τ) {G : Loc → Val → Prop} :
@@ -64,6 +80,8 @@ theorem writeTree_map (f : σ → τ) {G : Loc → Val → Prop} :
   | .store _ _ _ _ ret => and_congr_right fun _ => forall_congr' fun b => writeTree_map f (ret b)
   | .rmw _ _ _ _ ret => and_congr_right fun _ => forall_congr' fun v => writeTree_map f (ret v)
   | .fence _ ret => forall_congr' fun u => writeTree_map f (ret u)
+  | .devRead _ _ _ _ ret => and_congr_right fun _ => forall_congr' fun v => writeTree_map f (ret v)
+  | .devWrite _ _ _ _ ret => and_congr_right fun _ => forall_congr' fun u => writeTree_map f (ret u)
 
 /-- **`OwnTree` of a mapped tree**: the owned words of the mapped leaves are
 those of the leaves (`hown`). -/
@@ -89,6 +107,8 @@ theorem leaves_and_allInv {G : Loc → Val → Prop} {P Q : σ → Prop} :
   | .store _ _ _ _ _, hq, hp => ⟨hp.1, fun b hb => leaves_and_allInv (hq b) (hp.2 b hb)⟩
   | .rmw _ _ _ _ _, hq, hp => fun v hg => ⟨(hp v hg).1, leaves_and_allInv (hq v) (hp v hg).2⟩
   | .fence _ _, hq, hp => fun u => leaves_and_allInv (hq u) (hp u)
+  | .devRead _ _ _ _ _, hq, hp => fun v hv => ⟨(hp v hv).1, leaves_and_allInv (hq v) (hp v hv).2⟩
+  | .devWrite _ _ _ _ _, hq, hp => ⟨hp.1, fun u => leaves_and_allInv (hq u) (hp.2 u)⟩
 
 /-- Every leaf of a mapped tree is a mapped leaf. -/
 theorem leaves_map (f : σ → τ) {Q : τ → Prop} :
@@ -100,6 +120,8 @@ theorem leaves_map (f : σ → τ) {Q : τ → Prop} :
   | .store _ _ _ _ ret => forall_congr' fun b => leaves_map f (ret b)
   | .rmw _ _ _ _ ret => forall_congr' fun v => leaves_map f (ret v)
   | .fence _ ret => forall_congr' fun u => leaves_map f (ret u)
+  | .devRead _ _ _ _ ret => forall_congr' fun v => leaves_map f (ret v)
+  | .devWrite _ _ _ _ ret => forall_congr' fun u => leaves_map f (ret u)
 
 /-- Every leaf of a tree has a property every state has. -/
 theorem leaves_true {Q : σ → Prop} (hQ : ∀ s, Q s) : ∀ t : EvTree σ, Leaves Q t
@@ -110,6 +132,8 @@ theorem leaves_true {Q : σ → Prop} (hQ : ∀ s, Q s) : ∀ t : EvTree σ, Lea
   | .store _ _ _ _ ret => fun b => leaves_true hQ (ret b)
   | .rmw _ _ _ _ ret => fun v => leaves_true hQ (ret v)
   | .fence _ ret => fun u => leaves_true hQ (ret u)
+  | .devRead _ _ _ _ ret => fun v => leaves_true hQ (ret v)
+  | .devWrite _ _ _ _ ret => fun u => leaves_true hQ (ret u)
 
 end Spike.Lib.TreeMap
 

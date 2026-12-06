@@ -41,6 +41,8 @@ import Spike.Lib.X64WakeOD
 import Spike.Lib.X64WakeHG
 import Spike.Lib.Rt.X64ArenaOfPlaceW
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.WakePh.Land
 
 open CoreLang CoreTerm
@@ -97,10 +99,11 @@ def GsW (ref : MemSide isa) (Lnd : WeakMem.AllocLabel → Nat → Nat → Frag i
       (wF (RS wcLsw v) wcD (FS L (Spike.Lib.X64.Rt.rS0 L) wcLsw 0#64 v) m0 σC)
       (bX ref L.lab (wJ0 (wNC L.lab (JS L 0#64 c0)).J σC) l A) s c ∧ TP (tpOf (tcbS L)) s
 
+variable (lbs) in
 /-- **The root's context**: `CtxT` at `ref` with `GcW` under main's thread
 pointer and the store at `GsW`. -/
 def CtxR (ref : MemSide isa) : FragS isa :=
-  CtxT ref L.exe L.endPc (GcW L c0) (tpOf (tcbS L)) (StAt ref wakeSrc (L0T L.Λ) (GsW L c0 ref))
+  CtxT ref L.exe L.endPc (GcW L c0) (tpOf (tcbS L)) (StAt ref wakeSrc (L0T lbs L.Λ) (GsW L c0 ref))
 
 end Ctx
 
@@ -114,6 +117,7 @@ set_option hygiene false in
 /-- The layout of `ofPlaceWX`. -/
 local notation "Ly" => RuntimeLayout.ofPlaceWX hp i
 
+variable (lbs) in
 /-- **The reference memory side at entry `E`**: `msOfA` at the root's
 guarantee and owned words (`ownGXW`), with no allocation fragment
 (`WakeCtr`'s reference shape; `Ctx`-free). -/
@@ -121,7 +125,7 @@ abbrev refW (E : Entry) : MemSide isa :=
   msOfA (Ly).Λ ((target (kernel 2) E).marks asm (Ly).Λ) (fun _ => True)
     (Spike.Lib.X64WakeOG.gW hp i (Spike.Lib.X64WakeHG.cTW hp i))
     (fun s _ => Spike.Lib.X64.WakePh.ownGXW (Ly) (Spike.Lib.X64.Rt.Reserve.ntA (Ly).lab) s)
-    (Spike.Lib.X64.WakeOD.arW hp i) (fun _ _ _ _ _ => False) (L0T (Ly).Λ) (ls0T (ls0 E)) []
+    (Spike.Lib.X64.WakeOD.arW hp i) (fun _ _ _ _ _ => False) (L0T lbs (Ly).Λ) (ls0T lbs (ls0 E)) []
 
 /-- **The counter word lies below the arena**: in `.data`, below the heap (A8). -/
 theorem hlt_R (hc : Spike.Lib.X64.Rt.CtrZ o) :
@@ -136,11 +140,12 @@ theorem hlt_R (hc : Spike.Lib.X64.Rt.CtrZ o) :
   show Scc.Cert.PlaceOK.heapUseOf (Ly).Λ + 8 ≤ (Ly).Λ.heap.lo
   omega
 
+variable (lbs) in
 /-- **The counter add's tail** (`WakeCtr.hctr0_ofT`'s `hland`) at `CtxR`:
 from a counter add of `GcW` at `c2` under main's thread pointer (kept from
 `CtxR`), `inv0`. -/
 def HLand (inv0 : FragS isa) (E : Entry) : Prop :=
-  ∀ (ms0 : MemSide isa) R F q, ms0 = { refW asm hp i ls0 E with xa := ms0.xa } → GcW (Ly) c0 ms0 R F q →
+  ∀ (ms0 : MemSide isa) R F q, ms0 = { refW lbs asm hp i ls0 E with xa := ms0.xa } → GcW (Ly) c0 ms0 R F q →
     CtrOk ms0 (Ly).lab R F q →
     ∀ s c, At (Ly).exe (Ly).endPc R F (N (Ly).lab ms0 q .c2) s c → TP (tpOf (tcbS (Ly))) s → inv0 s c []
 
@@ -148,23 +153,23 @@ variable {asm hp i c0 ls0} {inv0 : FragS isa} {inv1 : WeakMem.AllocLabel → Nat
 
 /-- **`RootOpen.hctr0` at `CtxR`** given the tail `HLand`. -/
 theorem hctr0_R (hprog : (Ly).prog = SccCode.wakeCells) (hc : Spike.Lib.X64.Rt.CtrZ o) (E : Entry)
-    (hland : HLand asm hp i c0 ls0 inv0 E) :
-    ∀ s c fs, inv0 s c fs → CtxR (Ly) c0 (refW asm hp i ls0 E) s c fs →
+    (hland : HLand lbs asm hp i c0 ls0 inv0 E) :
+    ∀ s c fs, inv0 s c fs → CtxR lbs (Ly) c0 (refW lbs asm hp i ls0 E) s c fs →
       WrAt s (Spike.Lib.X64.WakeOD.arW hp i).ctrLoc → ∀ c' fs', FrameRun wakeSrc (c, fs) (c', fs') →
       abi.atSys s = false →
       CtrRow (msOfA (Ly).Λ ((target (kernel 2) E).marks asm (Ly).Λ) (fun _ => True)
           (Spike.Lib.X64WakeOG.gW hp i (Spike.Lib.X64WakeHG.cTW hp i))
           (fun s _ => Spike.Lib.X64.WakePh.ownGXW (Ly) (Spike.Lib.X64.Rt.Reserve.ntA (Ly).lab) s)
           (Spike.Lib.X64.WakeOD.arW hp i)
-          (I2 (Spike.Lib.X64.WakeOD.arW hp i) (L0T (Ly).Λ) (ls0T (ls0 E)) inv0 inv1) (L0T (Ly).Λ) (ls0T (ls0 E)) fs')
-        (fun s' c'' => PendA wakeSrc (I2 (Spike.Lib.X64.WakeOD.arW hp i) (L0T (Ly).Λ) (ls0T (ls0 E)) inv0 inv1)
-          (L0T (Ly).Λ) (ls0T (ls0 E)) s' c'' fs') s c' := by
+          (I2 (Spike.Lib.X64.WakeOD.arW hp i) (L0T lbs (Ly).Λ) (ls0T lbs (ls0 E)) inv0 inv1) (L0T lbs (Ly).Λ) (ls0T lbs (ls0 E)) fs')
+        (fun s' c'' => PendA wakeSrc (I2 (Spike.Lib.X64.WakeOD.arW hp i) (L0T lbs (Ly).Λ) (ls0T lbs (ls0 E)) inv0 inv1)
+          (L0T lbs (Ly).Λ) (ls0T lbs (ls0 E)) s' c'' fs') s c' := by
   haveI := (Ly).valid
   have hin : Spike.Lib.X64.Alloc.allocIn (Ly).prog = true := by
     rw [hprog]; exact Spike.Lib.X64.Flow.WakeWc.wake_alloc
   exact Spike.Lib.X64.WakeCtr.hctr0_ofT (Ly).lays rfl hin
     (Spike.Lib.X64.WakeCtr.stAt_noWr (hlt_R hp i hc)
-      (Spike.Lib.X64.WakeOD.hok_W hp i E (Spike.Lib.X64WakeHG.cTW hp i) (fun _ => False) (ls0 E)
+      (Spike.Lib.X64.WakeOD.hok_W (lbs := lbs) hp i E (Spike.Lib.X64WakeHG.cTW hp i) (fun _ => False) (ls0 E)
         (fun _ _ _ => False) (fun _ _ _ => False) (fun _ _ _ _ _ _ => False) (fun _ _ _ _ _ _ => False)
         hc).ctr_lt) hland
 
@@ -173,25 +178,25 @@ writes the counter; the store's `NewStM` at `h0`'s side), its landing in
 `h0`'s fragment `hland1` a premise (A64: `Land.hland1_R`, from
 `Hxa.hxa_R`). -/
 theorem hnew0_R (hprog : (Ly).prog = SccCode.wakeCells) (E : Entry)
-    (hland1 : ∀ Lnd, GsW (Ly) c0 (refW asm hp i ls0 E) Lnd → ∀ l A s' c', L0T (Ly).Λ l = none →
+    (hland1 : ∀ Lnd, GsW (Ly) c0 (refW lbs asm hp i ls0 E) Lnd → ∀ l A s' c', L0T lbs (Ly).Λ l = none →
       Lnd l A 1 s' c' →
       (msOfA (Ly).Λ ((target (kernel 2) E).marks asm (Ly).Λ) (fun _ => True)
           (Spike.Lib.X64WakeOG.gW hp i (Spike.Lib.X64WakeHG.cTW hp i))
           (fun s _ => Spike.Lib.X64.WakePh.ownGXW (Ly) (Spike.Lib.X64.Rt.Reserve.ntA (Ly).lab) s)
           (Spike.Lib.X64.WakeOD.arW hp i)
-          (I2 (Spike.Lib.X64.WakeOD.arW hp i) (L0T (Ly).Λ) (ls0T (ls0 E)) inv0 inv1) (L0T (Ly).Λ)
-          (ls0T (ls0 E)) []).xa l A 1 s' c') :
-    ∀ s c fs, inv0 s c fs → CtxR (Ly) c0 (refW asm hp i ls0 E) s c fs →
+          (I2 (Spike.Lib.X64.WakeOD.arW hp i) (L0T lbs (Ly).Λ) (ls0T lbs (ls0 E)) inv0 inv1) (L0T lbs (Ly).Λ)
+          (ls0T lbs (ls0 E)) []).xa l A 1 s' c') :
+    ∀ s c fs, inv0 s c fs → CtxR lbs (Ly) c0 (refW lbs asm hp i ls0 E) s c fs →
       ¬ WrAt s (Spike.Lib.X64.WakeOD.arW hp i).ctrLoc → ∀ c' fs', FrameRun wakeSrc (c, fs) (c', fs') →
       abi.atSys s = false →
-      ∀ L, WrAt s L → ¬ ArenaW (Spike.Lib.X64.WakeOD.arW hp i) (L0T (Ly).Λ) (ls0T (ls0 E)) c' L →
-        NewStM wakeSrc (L0T (Ly).Λ)
+      ∀ L, WrAt s L → ¬ ArenaW (Spike.Lib.X64.WakeOD.arW hp i) (L0T lbs (Ly).Λ) (ls0T lbs (ls0 E)) c' L →
+        NewStM wakeSrc (L0T lbs (Ly).Λ)
           (msOfA (Ly).Λ ((target (kernel 2) E).marks asm (Ly).Λ) (fun _ => True)
             (Spike.Lib.X64WakeOG.gW hp i (Spike.Lib.X64WakeHG.cTW hp i))
             (fun s _ => Spike.Lib.X64.WakePh.ownGXW (Ly) (Spike.Lib.X64.Rt.Reserve.ntA (Ly).lab) s)
             (Spike.Lib.X64.WakeOD.arW hp i)
-            (I2 (Spike.Lib.X64.WakeOD.arW hp i) (L0T (Ly).Λ) (ls0T (ls0 E)) inv0 inv1) (L0T (Ly).Λ)
-            (ls0T (ls0 E)) fs') s c' := by
+            (I2 (Spike.Lib.X64.WakeOD.arW hp i) (L0T lbs (Ly).Λ) (ls0T lbs (ls0 E)) inv0 inv1) (L0T lbs (Ly).Λ)
+            (ls0T lbs (ls0 E)) fs') s c' := by
   haveI := (Ly).valid
   have hin : Spike.Lib.X64.Alloc.allocIn (Ly).prog = true := by
     rw [hprog]; exact Spike.Lib.X64.Flow.WakeWc.wake_alloc

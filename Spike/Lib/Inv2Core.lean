@@ -1,11 +1,10 @@
 /-
-**The two-thread relation, generic core** (`s1_threads.md`
-§2.2 option B, items 1–3, 6, 7; design note 0.7 (O1)–(O5)). ISA-generic:
+**The two-thread relation, generic core**. ISA-generic:
 it constrains the target memory, the two target threads' views and
 promises, the source memory and the two source threads' coherence views
-and promises. The per-thread control relation (item 2) and the
-program-specific protocols on the words written after the spawn (items 4,
-5: for hello, `Spike/Lib/HelloCProt.lean` and `Spike/Lib/HelloPermit.lean`)
+and promises. The per-thread control relation and the
+program-specific protocols on the words written after the spawn (for
+hello, `Spike/Lib/HelloCProt.lean` and `Spike/Lib/HelloPermit.lean`)
 are parameters of `Inv2`.
 
 - `SpawnRec`: what is fixed at the spawn: the target memory's last
@@ -14,12 +13,12 @@ are parameters of `Inv2`.
 - `Inv2Params`: the location sets: the frozen words (`frz` target, `frzS`
   source), each thread's cover set `cov i` (O3: its owned words and the
   frozen words), each thread's footprint `foot i` (O2: where its messages
-  may go), and the states at which a thread has no promise (`noProm`,
-  item 7: at a `write` or `clone`). A promise is a message of its thread
+  may go), and the states at which a thread has no promise (`noProm`:
+  at a `write` or `clone`). A promise is a message of its thread
   after the spawn, so it is in the thread's footprint.
 - `CohCoversL`: (O3) the location-restricted cover.
 - `InLabel`: a location inside a placed label.
-- `Inv2Core`: items 1, 3, 6, 7 and (O1)–(O5), over explicit threads and
+- `Inv2Core`: the generic parts, over explicit threads and
   memories.
 - `Inv2`: a two-thread target configuration and a two-thread source
   configuration related by `Inv2Core`, a per-thread relation `PT i` and a
@@ -44,9 +43,9 @@ structure SpawnRec where
 /-- **The location sets of the relation.** -/
 structure Inv2Params (I : ISA) where
   /-- The frozen target words: the placed words with no message after the
-  spawn (item 3; for hello every placed word but `c`). -/
+  spawn (for hello every placed word but `c`). -/
   frz : Loc → Prop
-  /-- The frozen source words (item 3). -/
+  /-- The frozen source words. -/
   frzS : WeakMem.Address → Prop
   /-- (O3) Thread `i`'s cover set `L_i`: its owned words and the frozen
   words. -/
@@ -55,7 +54,7 @@ structure Inv2Params (I : ISA) where
   spawn is to it (its owned words, the placed words a source step writes,
   the protocol words, private words). -/
   foot : Nat → Loc → Prop
-  /-- (Item 7) The states at which a thread has no promise (at a `write`
+  /-- The states at which a thread has no promise (at a `write`
   or `clone` system call). -/
   noProm : I.State → Prop
 
@@ -150,9 +149,9 @@ structure Inv2Core {I : ISA} (Λ : Scc.Sem.Layout) (R : SpawnRec) (P : Inv2Param
 /-- **The two-thread relation**: a target configuration of two threads and
 a source configuration of two threads, related by the core (`own i` the
 words thread `i` owns at its state and its source thread's frames), the
-per-thread relation `PT i tm sm` (item 2: the control pairing, `WideSt`,
+per-thread relation `PT i tm sm` (the control pairing, `WideSt`,
 `Bnd`, the hold; the kernel state is the caller's) and the program's protocol `Prot` on
-the words written after the spawn (items 4, 5). -/
+the words written after the spawn. -/
 def Inv2 {I : ISA} (Λ : Scc.Sem.Layout) (R : SpawnRec) (P : Inv2Params I) (G : Loc → Val → Prop)
     (own : Nat → I.State → List TermRun.Frame → List (Loc × Val))
     (PT : Nat → Memory → WeakMem.Memory → Thread I → TermRun.TTh → Prop)

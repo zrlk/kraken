@@ -22,6 +22,8 @@ AArch64 has no counterpart: main owns no TCB word there. The row and blocks are 
 import Spike.Lib.X64HelloRefBlk
 import Spike.Lib.X64HelloOwnWcSp4X
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.RefO
 
 open CoreLang CoreTerm
@@ -126,7 +128,7 @@ write of the two words (the `testq` flag-only, the blocks covered); `tcbM` off `
 theorem refCstBlkH (hs : Spike.Lib.X64.PhRec.TcbSep L) (ha : tcbM L ≠ ntA L.lab)
     (hW : tcbWH L ∉ [L.pnA, L.lockA, L.freeNA, L.nextA, ntA L.lab]) (lbl : Lbl) (l : WeakMem.AllocLabel)
     (ws : List TermRun.Word) :
-    BlkH L lbl l ws (fun s _ => CstOkH (Spike.Lib.X64.PhRec.μ L) L (ntA L.lab) s) (fun _ _ => False) := by
+    BlkH lbs L lbl l ws (fun s _ => CstOkH (Spike.Lib.X64.PhRec.μ L) L (ntA L.lab) s) (fun _ _ => False) := by
   intro R m0 cP sl cA me hpre
   obtain ⟨-, -, -, -, hR, -, hRlo, hhi, hbase⟩ := hpre
   have hb := bandOn_preH hR hRlo hhi hbase

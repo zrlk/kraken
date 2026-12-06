@@ -8,8 +8,12 @@ import Scc.Cert.E2EX64
 `Scc/Test/elf/ret0x64lld/ret0` is the same text as
 `Spike/Test/Ret0LinkedX64.lean`'s (`ret0.s` next to it is
 `SccCertificate.asm`, checked below), assembled by GNU `as` and linked by
-`ld.lld -static` with its default script (no linker script); it runs and
-exits with 42. `ld.lld`'s default script puts `.rodata` *below* the code, so
+`ld.lld -static -z separate-code` with its default script (no linker
+script); it runs and exits with 42. The option puts `.text` on a page of its
+own: the x86-64 `.text` has no alignment of its own (an alignment line in it
+would be a cell of the loader, and a zero-byte one is refused), so without
+it `ld.lld` places `.text` right after `.rodata`, on whatever boundary that
+leaves, and the reader refuses a code region that is not 16-aligned. `ld.lld`'s default script puts `.rodata` *below* the code, so
 the runtime's read-only data symbols lie below `.text` (checked below). The
 reader accepts that (`Scc.Cert.Elf.refuseBelowCode` is off), and x86-64's
 loader check (A2, `Link.X64.loadOk`) accepts it
@@ -37,7 +41,7 @@ open SccCertificate (asm sizes labelOffs out outLit out_eq placeCfg)
 def elf : Scc.Sem.Layout × String := scc_elf_layout% "Scc/Test/elf/ret0x64lld/ret0"
 
 -- The file read is the executable linked (evaluation, not a proof).
-#guard elf.2 == "482d4f0f26fcdec9f99639ce6fb8789e04e30d2d8298eb082a609c7d23e0d909"
+#guard elf.2 == "1444e6457498e6a10a1f1a45a969bd37821e30789a3a343a77c0ab8377da478b"
 
 /-- The linked executable's layout. -/
 abbrev Λe : Scc.Sem.Layout := elf.1
@@ -122,9 +126,9 @@ theorem lld_placeOKAt : X64.placeOKAt placeCfg Λe out = true := by
 layout**, at every admissible entry state, for every budget `B` and memory
 model `arch`: `Ret0ReleaseX64.ret0_correct` at `Λe`, given the
 certificate's parse check `hpa`. -/
-theorem lld_linked_correct (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
+theorem lld_linked_correct {lbs : Nat} (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
     (hpa : Scc.Cert.Link.X64.parsesTo ⟨asm, sizes, labelOffs⟩ out.prog out.secs = true) :
-    Scc.Sem.X64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) SccCertificate.prog_src)
+    Scc.Sem.X64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) SccCertificate.prog_src)
       { Λe with static := fun _ => none, imms := Spike.Lib.LowerNode.immsOf Spike.Test.Ret0ReleaseX64.main } B
       ⟨asm, sizes, labelOffs⟩ :=
   Spike.Test.Ret0ReleaseX64.ret0_correct Λe B arch lld_placeOKAt hpa

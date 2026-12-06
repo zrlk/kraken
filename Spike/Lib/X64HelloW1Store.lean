@@ -39,6 +39,8 @@ import Spike.Lib.X64HelloW1Print
 import Spike.Lib.X64HelloB7b
 import Spike.Lib.X64WakeW1Src
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloW1Store
 
 open CoreLang CoreTerm
@@ -77,18 +79,18 @@ theorem storeT_wTerm {e : Expr} (h : StoreT e) : X64WakeW1.WTerm e := by
 
 /-- **`EnvCJ` survives binding `d`** (`X64WakeW1.envCJ_cons`, which this file
 does not import). -/
-theorem envCJ_consD {cw : TermRun.Word} {env : TermRun.Env} (h : EnvCJ cw env) (ty : Ty) (ws : List TermRun.Word) :
-    EnvCJ cw (("d", ty, ws) :: env) := by
+theorem envCJ_consD {cw : TermRun.Word} {env : TermRun.Env} (h : EnvCJ lbs cw env) (ty : Ty) (ws : List TermRun.Word) :
+    EnvCJ lbs cw (("d", ty, ws) :: env) := by
   simpa [EnvCJ, TermRun.evalAt, TermRun.lookupE, List.find?_cons] using h
 
 /-- **`EnvCJ` survives binding `w`.** -/
-theorem envCJ_consW {cw : TermRun.Word} {env : TermRun.Env} (h : EnvCJ cw env) (ty : Ty) (ws : List TermRun.Word) :
-    EnvCJ cw (("w", ty, ws) :: env) := by
+theorem envCJ_consW {cw : TermRun.Word} {env : TermRun.Env} (h : EnvCJ lbs cw env) (ty : Ty) (ws : List TermRun.Word) :
+    EnvCJ lbs cw (("w", ty, ws) :: env) := by
   simpa [EnvCJ, TermRun.evalAt, TermRun.lookupE, List.find?_cons] using h
 
 /-- **No local step from a store-phase control** (with `c` bound). -/
 theorem localStep_storeT_false {p : Prog} {cw : TermRun.Word} {cS : WeakMem.Address} {c c' : Ctl}
-    (h : LocalStep p c c') (ht : StoreT c.term) (hc : EnvCJ cw c.env) (hcw : cw.val = .loc cS 0) : False := by
+    (h : LocalStep p c c') (ht : StoreT c.term) (hc : EnvCJ lbs cw c.env) (hcw : cw.val = .loc cS 0) : False := by
   rcases ht with ht | ht | ht
   · exact X64WakeW1.localStep_wkStore_false h ht hc hcw
   · exact X64WakeW1.localStep_wkUnpark_false h ht
@@ -96,7 +98,7 @@ theorem localStep_storeT_false {p : Prog} {cw : TermRun.Word} {cS : WeakMem.Addr
 
 /-- **A local run from a store-phase control is empty.** -/
 theorem localRun_storeT_eq {p : Prog} {cw : TermRun.Word} {cS : WeakMem.Address} {c c' : Ctl}
-    (hr : LocalRun p c c') (ht : StoreT c.term) (hc : EnvCJ cw c.env) (hcw : cw.val = .loc cS 0) : c' = c := by
+    (hr : LocalRun p c c') (ht : StoreT c.term) (hc : EnvCJ lbs cw c.env) (hcw : cw.val = .loc cS 0) : c' = c := by
   cases hr with
   | refl => rfl
   | step hs _ => exact (localStep_storeT_false hs ht hc hcw).elim
@@ -104,7 +106,7 @@ theorem localRun_storeT_eq {p : Prog} {cw : TermRun.Word} {cS : WeakMem.Address}
 /-- **A frame run from a store-phase control on no frame is empty**: no
 local step, no call, no frame to return into. -/
 theorem frameRun_storeT_eq {p : Prog} {cw : TermRun.Word} {cS : WeakMem.Address} {c : Ctl}
-    {q : Ctl × List TermRun.Frame} (hr : FrameRun p (c, []) q) (ht : StoreT c.term) (hc : EnvCJ cw c.env)
+    {q : Ctl × List TermRun.Frame} (hr : FrameRun p (c, []) q) (ht : StoreT c.term) (hc : EnvCJ lbs cw c.env)
     (hcw : cw.val = .loc cS 0) : q = (c, []) := by
   cases hr with
   | refl => rfl
@@ -116,11 +118,13 @@ theorem frameRun_storeT_eq {p : Prog} {cw : TermRun.Word} {cS : WeakMem.Address}
 
 /-! ## The invariant at depth `0` -/
 
+variable (lbs) in
 /-- **The worker's invariant in the store phase**: `D.Wi w` at depth `0`,
 at a store-phase control with no hold, `c` bound (`EnvCJ`). -/
 def WiS (D : WSideH ι) (w : ι) : Frag isa := fun s c =>
-  D.Wi w s c [] ∧ c.hold = none ∧ StoreT c.term ∧ EnvCJ (D.cw w) c.env
+  D.Wi w s c [] ∧ c.hold = none ∧ StoreT c.term ∧ EnvCJ lbs (D.cw w) c.env
 
+variable (lbs) in
 /-- **The bridge's premise: no output write in the store phase.** At `WiS`
 the target worker is at no `write(1, …)` system call (under the depth-`0`
 memory side's kernel model). `Out.emit` lands at the source controls of
@@ -129,20 +133,20 @@ ones, so `WiS` is not closed under it; the store phase's target code
 (`stlr`, `swpal`, `exit`) has no such `svc`, which the instantiation shows
 from `D.Wi`'s pcs. -/
 def NoWrite (D : WSideH ι) : Prop :=
-  ∀ w s c, WiS D w s c → ∀ (K : Abi isa) (buf n : Nat), (D.ms w []).K = some K → K.atSys s = true →
+  ∀ w s c, WiS lbs D w s c → ∀ (K : Abi isa) (buf n : Nat), (D.ms w []).K = some K → K.atSys s = true →
     decode K.nrs (K.nr s) (K.arg s) ≠ some (.write 1 buf n)
 
 variable {D : WSideH ι}
 
 /-- **The load-or-stutter rows of `D.Wi` from `WiS` are rows of `WiS`**: the
 source stays (local runs are empty) or stores `c` into the unpark. -/
-theorem outL_wiS (hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0) (hem : NoWrite D) {w : ι} {s : isa.State}
-    {c : Ctl} (hY : WiS D w s c) (h : OutL helloSrc (D.lbl w) (D.ms w []) (fun s c => D.Wi w s c []) s c) :
-    OutL helloSrc (D.lbl w) (D.ms w []) (WiS D w) s c := by
+theorem outL_wiS (hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0) (hem : NoWrite lbs D) {w : ι} {s : isa.State}
+    {c : Ctl} (hY : WiS lbs D w s c) (h : OutL helloSrc (D.lbl w) (D.ms w []) (fun s c => D.Wi w s c []) s c) :
+    OutL helloSrc (D.lbl w) (D.ms w []) (WiS lbs D w) s c := by
   obtain ⟨cS, hcS⟩ := hcw w
   obtain ⟨hW, hh, hS, hE⟩ := hY
   have hrun : ∀ {c'}, LocalRun helloSrc c c' → c' = c := fun hr => localRun_storeT_eq hr hS hE hcS
-  have hstay : ∀ {s'}, D.Wi w s' c [] → WiS D w s' c := fun h => ⟨h, hh, hS, hE⟩
+  have hstay : ∀ {s'}, D.Wi w s' c [] → WiS lbs D w s' c := fun h => ⟨h, hh, hS, hE⟩
   cases h with
   | ldSt _ _ _ _ _ _ _ _ _ _ ht => rcases storeT_let hS ht with ⟨-, h, -⟩ | ⟨-, h, -⟩ <;> cases h
   | out h =>
@@ -199,8 +203,8 @@ theorem outL_wiS (hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0) (hem : NoWrite 
 /-- **`WiS D w` is closed under wake's thread rows**: every `OutTS` row of
 `D.Wi w` from it is an `OutT` row into it (frame runs are empty; the store
 lands at the unpark, the unpark at the return). -/
-theorem closed_wiS (hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0) (hem : NoWrite D) :
-    ∀ w s c, WiS D w s c → OutT helloSrc (D.lbl w) (D.ms w []) (WiS D w) s c := by
+theorem closed_wiS (hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0) (hem : NoWrite lbs D) :
+    ∀ w s c, WiS lbs D w s c → OutT helloSrc (D.lbl w) (D.ms w []) (WiS lbs D w) s c := by
   intro w s c hY
   obtain ⟨cS, hcS⟩ := hcw w
   have hY' := hY
@@ -208,7 +212,7 @@ theorem closed_wiS (hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0) (hem : NoWrit
   have hfr : ∀ {c₁ fs₁}, FrameRun helloSrc (c, []) (c₁, fs₁) → c₁ = c ∧ fs₁ = [] := fun hr => by
     have := frameRun_storeT_eq hr hS hE hcS
     simpa only [Prod.mk.injEq] using this
-  have hstay : ∀ {s'}, D.Wi w s' c [] → WiS D w s' c := fun h => ⟨h, hh, hS, hE⟩
+  have hstay : ∀ {s'}, D.Wi w s' c [] → WiS lbs D w s' c := fun h => ⟨h, hh, hS, hE⟩
   cases D.closed w s c [] hW with
   | pre c₁ fs₁ hr h =>
     obtain ⟨rfl, rfl⟩ := hfr hr
@@ -235,13 +239,14 @@ theorem closed_wiS (hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0) (hem : NoWrit
 
 /-! ## The wake worker side -/
 
+variable (lbs) in
 /-- **The store phase as a wake worker side** over `helloSrc`: the memory
 side at depth `0`, the invariant `WiS`, hello's `cw` and `S`. -/
-def wsideW (D : WSideH ι) (hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0) (hem : NoWrite D) : X64WakeW1.WSide ι where
+def wsideW (D : WSideH ι) (hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0) (hem : NoWrite lbs D) : X64WakeW1.WSide ι where
   p := helloSrc
   lbl := D.lbl
   ms w := D.ms w []
-  Wi := WiS D
+  Wi := WiS lbs D
   closed := closed_wiS hcw hem
   wk := X64HelloB7b.wk_of_noPre fun _ _ _ h => storeT_not_pre h.2.2.1
   cw := D.cw
@@ -267,14 +272,15 @@ def KrpW (Q : WakeRel) (D : WSideH Q.ι) : Prop :=
     (∀ t1 s1, t'.1.threads[1]? = some t1 → s'.ths[1]? = some s1 → D.Wi w t1.st (Ctl.of s1) s1.stack) →
     Q.KR w t' s'
 
+variable (lbs) in
 /-- **The relation with wake's worker data**: `Q` with `PT1` wake's at
 `wsideW`, and `KR` `Q`'s modulo the worker (`KRmod`) with no byte of a
 worker `write` out (`wr 1 = 0`;: hello's `KR` carries the
 worker's `write` link `X64HelloKRE.Lk`, which reads thread 1, while wake's
 frame fields `WCompat.kr`, `krp` leave thread 1 arbitrary). -/
-def relW (Q : WakeRel) (D : WSideH Q.ι) (hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0) (hem : NoWrite D) :
+def relW (Q : WakeRel) (D : WSideH Q.ι) (hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0) (hem : NoWrite lbs D) :
     WakeRel :=
-  { Q with PT1 := X64WakeW1.PT1 (wsideW D hcw hem), KR := fun w t s => KRmod Q w t s ∧ t.2.wr 1 = 0 }
+  { Q with PT1 := X64WakeW1.PT1 lbs (wsideW lbs D hcw hem), KR := fun w t s => KRmod Q w t s ∧ t.2.wr 1 = 0 }
 
 /-- **`KRmod` holds at `Q.KR`.** -/
 theorem kRmod_of {Q : WakeRel} {w : Q.ι} {t : Cfg} {s : TermRun.Cfg} {s0 : TermRun.TTh} (h : Q.KR w t s)
@@ -309,11 +315,11 @@ theorem KRmod.kr {Q : WakeRel} {D : WSideH Q.ι} (hkrp : KrpW Q D) {w : Q.ι} {t
   obtain ⟨x, sx, h2, h0, htr, ⟨s0, p, hs0, hs⟩, hk⟩ := h
   exact hkrp w x t sx s s0 p hk (by rw [h2]; exact hwr) h2.symm h0.symm hs0 hs htr.symm hW
 
-variable {hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0} {hem : NoWrite D}
+variable {hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0} {hem : NoWrite lbs D}
 
 /-- **`PT1h` in the store phase is wake's `PT1`** at `wsideW`. -/
 theorem pt1_of_pt1h {w : ι} {tm : Memory} {sm : WeakMem.Memory} {t1 : Thread isa} {s1 : TermRun.TTh}
-    (h : PT1h D w tm sm t1 s1) (hS : StorePh (D.cw w) s1) : X64WakeW1.PT1 (wsideW D hcw hem) w tm sm t1 s1 := by
+    (h : PT1h lbs D w tm sm t1 s1) (hS : StorePh lbs (D.cw w) s1) : X64WakeW1.PT1 lbs (wsideW lbs D hcw hem) w tm sm t1 s1 := by
   obtain ⟨hW, hσ, -, hl, hp, hn⟩ := h
   obtain ⟨hst, ht, hE⟩ := hS
   rw [hst] at hW
@@ -322,9 +328,9 @@ theorem pt1_of_pt1h {w : ι} {tm : Memory} {sm : WeakMem.Memory} {t1 : Thread is
 
 /-- **Wake's `PT1` at `wsideW` is `PT1h` in the store phase.** -/
 theorem pt1h_of_pt1 {w : ι} {tm : Memory} {sm : WeakMem.Memory} {t1 : Thread isa} {s1 : TermRun.TTh}
-    (h : X64WakeW1.PT1 (wsideW D hcw hem) w tm sm t1 s1) : PT1h D w tm sm t1 s1 ∧ StorePh (D.cw w) s1 := by
+    (h : X64WakeW1.PT1 lbs (wsideW lbs D hcw hem) w tm sm t1 s1) : PT1h lbs D w tm sm t1 s1 ∧ StorePh lbs (D.cw w) s1 := by
   obtain ⟨⟨hW, -, ht, hE⟩, hst, hσ, -, -, -, hl, hp, hn⟩ := h
-  have hS : StorePh (D.cw w) s1 := ⟨hst, ht, hE⟩
+  have hS : StorePh lbs (D.cw w) s1 := ⟨hst, ht, hE⟩
   refine ⟨⟨?_, hσ, .inr hS, hl, hp, hn⟩, hS⟩
   rw [hst]
   exact hW
@@ -333,11 +339,11 @@ theorem pt1h_of_pt1 {w : ι} {tm : Memory} {sm : WeakMem.Memory} {t1 : Thread is
 
 /-- **`Post` in the store phase holds at wake's worker data**, from its
 parts at `PT1h`. -/
-theorem post_toW {Q : WakeRel} {D : WSideH Q.ι} {hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0} {hem : NoWrite D}
+theorem post_toW {Q : WakeRel} {D : WSideH Q.ι} {hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0} {hem : NoWrite lbs D}
     {Λ : Scc.Sem.Layout} {w : Q.ι} {t : Cfg} {s : TermRun.Cfg} {t0 t1 : Thread isa} {s0 s1 : TermRun.TTh}
     {ts : Nat → Option Nat} {tp sp : List Nat} {oc : Option (Nat × Nat)}
-    (hP : PartsH Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hS : StorePh (D.cw w) s1) (hwr : t.2.wr 1 = 0) :
-    (relW Q D hcw hem).Post Λ t s := by
+    (hP : PartsH lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hS : StorePh lbs (D.cw w) s1) (hwr : t.2.wr 1 = 0) :
+    (relW lbs Q D hcw hem).Post Λ t s := by
   refine ⟨w, ⟨t0, t1, s0, s1, ts, tp, sp, hP.th, hP.ths, hP.core, ?_, ?_, oc, hP.prot⟩,
     kRmod_of hP.kr (by rw [hP.ths]; rfl), hwr⟩
   · simp only [WakeRel.PTw, ite_true]
@@ -347,9 +353,9 @@ theorem post_toW {Q : WakeRel} {D : WSideH Q.ι} {hcw : ∀ w, ∃ cS, (D.cw w).
 
 /-- **`Post` at wake's worker data holds at `PT1hE`** (`KRmod.kr`: the
 worker in `WiS`). -/
-theorem post_ofW {Q : WakeRel} {D : WSideH Q.ι} {hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0} {hem : NoWrite D}
-    {Λ : Scc.Sem.Layout} (hpt1 : Q.PT1 = X64HelloEmitPh.PT1hE D) (hkrp : KrpW Q D) {t : Cfg} {s : TermRun.Cfg}
-    (h : (relW Q D hcw hem).Post Λ t s) : Q.Post Λ t s := by
+theorem post_ofW {Q : WakeRel} {D : WSideH Q.ι} {hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0} {hem : NoWrite lbs D}
+    {Λ : Scc.Sem.Layout} (hpt1 : Q.PT1 = X64HelloEmitPh.PT1hE lbs D) (hkrp : KrpW Q D) {t : Cfg} {s : TermRun.Cfg}
+    (h : (relW lbs Q D hcw hem).Post Λ t s) : Q.Post Λ t s := by
   obtain ⟨w, ⟨t0, t1, s0, s1, ts, tp, sp, hth, hs, hcore, hp0, hp1, hprot⟩, hkr, hwr⟩ := h
   simp only [WakeRel.PTw, Nat.one_ne_zero, ite_false, relW] at hp1
   have hp := pt1h_of_pt1 hp1

@@ -317,28 +317,28 @@ theorem okStepsPF_of_noFault [I.ExecTotal] {A : Arch} {c : Config I} (hb : c.Bnd
 
 /-- **`OkStepsPF` along every semantic run** from a bounded start under
 `Config.FaultFreeSem`. -/
-theorem okStepsPF_of_faultFreeSem [I.ExecTotal] {A : Arch} {fuel : Nat} {init c : Config I} (hb : init.Bnd)
+theorem okStepsPF_of_faultFreeSem [I.NoDev] [I.ExecTotal] {A : Arch} {fuel : Nat} {init c : Config I} (hb : init.Bnd)
     (hff : Config.FaultFreeSem A fuel init) (hr : ReachableSem A fuel init c) : OkStepsPF A c :=
   okStepsPF_of_noFault (Config.Bnd.reachable hb (ReachableK.of_reachableSem' hb hr)) (hff c hr)
 
 /-- **N1′ from fault freedom**: a stuck configuration reachable on the
 semantic machine from a bounded fault-free start has a thread with an
 outstanding promise that it cannot fulfil alone within `fuel`. -/
-theorem stuckHasDeadPromise_of_faultFreeSem [I.ExecTotal] {A : Arch} {fuel : Nat} {init c : Config I}
+theorem stuckHasDeadPromise_of_faultFreeSem [I.NoDev] [I.ExecTotal] {A : Arch} {fuel : Nat} {init c : Config I}
     (hb : init.Bnd) (hff : Config.FaultFreeSem A fuel init) (hr : ReachableSem A fuel init c)
     (hst : StuckSem A fuel c) :
     ∃ tid t, c.threads[tid]? = some t ∧ t.prom ≠ [] ∧ ¬ CertOkN A tid t c.mem fuel :=
   stuckHasDeadPromise A I fuel c hst (okStepsPF_of_faultFreeSem hb hff hr)
 
 /-- `stuckHasDeadPromise_of_faultFreeSem` from `Config.init`. -/
-theorem stuckHasDeadPromise_init [I.ExecTotal] {A : Arch} {fuel : Nat} {states : List I.State}
+theorem stuckHasDeadPromise_init [I.NoDev] [I.ExecTotal] {A : Arch} {fuel : Nat} {states : List I.State}
     {initMem : List (Loc × Val)} (hff : Config.FaultFreeSem A fuel (Config.init states initMem)) {c : Config I}
     (hr : ReachableSem A fuel (Config.init states initMem) c) (hst : StuckSem A fuel c) :
     ∃ tid t, c.threads[tid]? = some t ∧ t.prom ≠ [] ∧ ¬ CertOkN A tid t c.mem fuel :=
   stuckHasDeadPromise_of_faultFreeSem (Config.init_bnd _ _) hff hr hst
 
 /-- **No stuck configuration from fault freedom and consistency.** -/
-theorem noStuckFrom_of_faultFreeSem [I.ExecTotal] {A : Arch} {fuel : Nat} {init : Config I} (hb : init.Bnd)
+theorem noStuckFrom_of_faultFreeSem [I.NoDev] [I.ExecTotal] {A : Arch} {fuel : Nat} {init : Config I} (hb : init.Bnd)
     (hff : Config.FaultFreeSem A fuel init) (hcons : ∀ c, ReachableSem A fuel init c → ConsistentSem A fuel c) :
     NoStuckFrom A fuel init :=
   noStuckFrom_of_consistent hcons fun _ hr => okStepsPF_of_faultFreeSem hb hff hr

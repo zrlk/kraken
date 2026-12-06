@@ -1,0 +1,8 @@
+CoreLang.Ty : Type
+TermRun.ArmK : Type
+TermRun.ArmK.opt : TermRun.ArmK
+TermRun.ArmK.ptr : TermRun.ArmK
+TermRun.armK : CoreLang.Ty → TermRun.ArmK
+TermRun.instDecidableEqArmK : DecidableEq TermRun.ArmK
+TermRun.isPtrish : CoreLang.Ty → Bool
+  := fun t => TermRun.armK t == TermRun.ArmK.ptr || TermRun.armK t == TermRun.ArmK.opt

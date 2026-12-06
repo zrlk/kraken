@@ -106,7 +106,7 @@ def RmwOkC (A : Arch) (tid : Nat) (pl : Plan) (σ : State I) (k : RmwKind) (l : 
       (pl.rel l new = false → Pred.Pure (σ.g.rel l) new) ∧
       (pl.rel l new = true → effRelRmw A k ∧ ¬ Pred.Pure (σ.g.rel l) new ∧ l ∉ pl.gives l new ∧
         (tr < c.mem.last + 1 → WriteBound A σ.vs (A.rmwKind k).storeKind l (c.mem.last + 1) →
-          (σ.g.rel l).P new (c.mem.append ⟨l, new, tid⟩).1 (c.mem.last + 1) (pl.give l new σ.cl σ.r)))
+          (σ.g.rel l).P new (c.mem.append ⟨l, new, tid, Option.none⟩).1 (c.mem.last + 1) (pl.give l new σ.cl σ.r)))
 
 /-- **An RMW's outcomes in `EnvGC`**: `RmwOut` with the resource
 `(pl.after l new tw P σ.r) ⋅ prod (claimSlotsC …)` (`(l, tr)` is unclaimed
@@ -350,9 +350,9 @@ def PrepayGenericRmwC (I : ISA) (A : Arch) : Prop :=
     ReadAt A tid (rmwReadViews A σ.vs) c (A.rmwKind k).loadKind l tr old → op old = some new →
     WriteBound A σ.vs (A.rmwKind k).storeKind l (c.mem.last + 1) →
     ∃ (r' : Res) (g' : Ghost),
-      Erase (setRes rF tid r') g' (fun _ => True) (PromisedBy c tid t₁ ⟨l, new, tid⟩) ∧ g.Le g' ∧
-      (c.mem.append ⟨l, new, tid⟩).2 ∈ g'.pend ∧ (∀ ts, ts ∈ g.pend → ts ∈ g'.pend) ∧
-      (∀ ts, ts ∈ g'.pend → ts ∈ g.pend ∨ ts = (c.mem.append ⟨l, new, tid⟩).2) ∧
+      Erase (setRes rF tid r') g' (fun _ => True) (PromisedBy c tid t₁ ⟨l, new, tid, Option.none⟩) ∧ g.Le g' ∧
+      (c.mem.append ⟨l, new, tid, Option.none⟩).2 ∈ g'.pend ∧ (∀ ts, ts ∈ g.pend → ts ∈ g'.pend) ∧
+      (∀ ts, ts ∈ g'.pend → ts ∈ g.pend ∨ ts = (c.mem.append ⟨l, new, tid, Option.none⟩).2) ∧
       r' = pl.after l new (c.mem.last + 1) σ.cl σ.r ∧
       (∀ x, mayWrite r' g' x → mayWrite σ.r g x) ∧
       (∀ b, b ≤ c.mem.last → ∀ ρ x, reachB ρ g' x b → reachB ρ g x b) ∧
@@ -369,18 +369,18 @@ theorem prepayGenericRmw_of_ob {tid : Nat} {pl : Plan} {σ : State I} {l : Loc} 
     (E : Erase (setRes rF tid σ.r) g (fun _ => True) c)
     (hpure : pl.rel l new = false → Pred.Pure (σ.g.rel l) new)
     (hrel : pl.rel l new = true → l ∉ pl.gives l new ∧
-      (σ.g.rel l).P new (c.mem.append ⟨l, new, tid⟩).1 (c.mem.last + 1) (pl.give l new σ.cl σ.r)) :
+      (σ.g.rel l).P new (c.mem.append ⟨l, new, tid, Option.none⟩).1 (c.mem.last + 1) (pl.give l new σ.cl σ.r)) :
     ∃ (r' : Res) (g' : Ghost),
-      Erase (setRes rF tid r') g' (fun _ => True) (PromisedBy c tid t₁ ⟨l, new, tid⟩) ∧ g.Le g' ∧
-      (c.mem.append ⟨l, new, tid⟩).2 ∈ g'.pend ∧ (∀ ts, ts ∈ g.pend → ts ∈ g'.pend) ∧
-      (∀ ts, ts ∈ g'.pend → ts ∈ g.pend ∨ ts = (c.mem.append ⟨l, new, tid⟩).2) ∧
+      Erase (setRes rF tid r') g' (fun _ => True) (PromisedBy c tid t₁ ⟨l, new, tid, Option.none⟩) ∧ g.Le g' ∧
+      (c.mem.append ⟨l, new, tid, Option.none⟩).2 ∈ g'.pend ∧ (∀ ts, ts ∈ g.pend → ts ∈ g'.pend) ∧
+      (∀ ts, ts ∈ g'.pend → ts ∈ g.pend ∨ ts = (c.mem.append ⟨l, new, tid, Option.none⟩).2) ∧
       r' = pl.after l new (c.mem.last + 1) σ.cl σ.r ∧
       (∀ x, mayWrite r' g' x → mayWrite σ.r g x) ∧
       (∀ b, b ≤ c.mem.last → ∀ ρ x, reachB ρ g' x b → reachB ρ g x b) ∧
       (∀ b, b ≤ c.mem.last → (∀ t, c.threads[tid]? = some t → max t.views.vwNew t.views.vCAP ≤ b) →
         ∀ x, reachB r' g' x b → reachB σ.r g x b) := by
   have hgr : g.rel = σ.g.rel := hanc.ghost.rel
-  obtain ⟨R, hP, hkeep⟩ : ∃ R, (g.rel l).P new (c.mem.append ⟨l, new, tid⟩).1 (c.mem.last + 1) R ∧
+  obtain ⟨R, hP, hkeep⟩ : ∃ R, (g.rel l).P new (c.mem.append ⟨l, new, tid, Option.none⟩).1 (c.mem.last + 1) R ∧
       (pl.after l new (c.mem.last + 1) σ.cl σ.r).op R = σ.r.addW l (new, c.mem.last + 1) := by
     cases hrl : pl.rel l new with
     | false =>
@@ -396,7 +396,7 @@ theorem prepayGenericRmw_of_ob {tid : Nat} {pl : Plan} {σ : State I} {l : Loc} 
       (setRes rF tid σ.r tid).addW l (new, c.mem.last + 1) := by
     rw [hprod, setRes_self]; exact hkeep
   have hpos' : 0 < ((setRes rF tid σ.r tid).wr l).q := by rw [setRes_self]; exact hpos
-  have E' := Erase.prepay_exempt (w := ⟨l, new, tid⟩) E ht trivial hpos' hss hres
+  have E' := Erase.prepay_exempt (w := ⟨l, new, tid, Option.none⟩) E ht trivial hpos' hss hres
   rw [setRes_setRes] at E'
   have hdisj : ∀ s ∈ g.u, ∀ s' ∈ ss, s.key ≠ s'.key := fun s hs s' hs' he => by
     have h1 := E.slot_key_le hs

@@ -39,24 +39,27 @@ def dataItem : DItem → Scc.Emit.A64.Item
   | .align n => .raw s!".balign {n}"
   | .quadDiff a b => .raw s!".quad {a} - {b.getD "."}"
 
-/-- **The tables' stage with key labels `labelOf items`** (the text's, `labelAt`, looked up
-through the label map built once, `labelIn (labelMap items)`, in `emitTables`; a test passes
-stand-ins): the items to append to the text and the tables' data.
+/-- **The tables' stage with key labels `labelOf (build items)`** (the text's, `labelAt`, looked
+up through the label map built once, `labelIn (labelMap items)`, in `emitTables`; a test passes
+stand-ins): the items to append to the text and the tables' data. `build items` is bound once,
+outside the lookup: passed as one function of the items and the address, the compiled code would
+rebuild the label map on every lookup.
 The descriptor names the labels `d` (by default the emitter's; the stage is host-blind, a host
 with other labels passes its own). -/
-def emitTablesWith (labelOf : List Item → Nat → Option String) (p : IR.Program)
-    (its : List Scc.Emit.A64.Item) (d : DescLabels := {}) :
+def emitTablesWith {α : Type} (build : List Item → α) (labelOf : α → Nat → Option String)
+    (p : IR.Program) (its : List Scc.Emit.A64.Item) (d : DescLabels := {}) :
     Except String (List Scc.Emit.A64.Item × List DItem) := do
   if p.growth.isNone then throw "gc tables: no Program.growth (no scc_stackmap to take call maps from)"
   let items ← itemsOf its
   let t ← computeA64 p its
-  let tbl ← tableItems t (labelOf items) d (fun g => (labelAddr items g).isSome)
+  let lm := build items
+  let tbl ← tableItems t (labelOf lm) d (fun g => (labelAddr items g).isSome)
   pure (.raw ".section .rodata" :: tbl.map dataItem, tbl)
 
 /-- **The GC tables' stage** (see the module docstring), the descriptor naming `d`. -/
 def emitTables (p : IR.Program) (its : List Scc.Emit.A64.Item) (d : DescLabels := {}) :
     Except String (List Scc.Emit.A64.Item × List DItem) :=
-  emitTablesWith (fun items => labelIn (labelMap items)) p its d
+  emitTablesWith labelMap labelIn p its d
 
 /-! ## The stage with a ranked liveness witness
 

@@ -16,6 +16,8 @@ No absolute address appears in this file.
 import Spike.Lib.A64HelloH1A
 import Spike.Lib.A64HelloH2Inv
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.RootWX
 
 open CoreLang CoreTerm
@@ -46,9 +48,9 @@ take site (`X0TH` is off the clone's pc, and its take clause is `X2H`'s). -/
 theorem hWX_W2H {L : RuntimeLayout} {a : BitVec 64} {ar : Arena} {p : Prog} {Dt Cw : State → Prop}
     {Ctx : FragS isaLSE2} {lbl : Lbl} {lsize : Lsize} {frM : Ctl → TermRun.Frame} {l : WeakMem.AllocLabel}
     {b : Nat} {ws : List TermRun.Word} (endPc : Int64) (lbl' : Lbl) (lsize' : Lsize) :
-    ∀ c0 cA, MidG (SBH l b ws) c0 cA → ∀ s c,
+    ∀ c0 cA, MidG (SBH lbs l b ws) c0 cA → ∀ s c,
       WSH L a ar p Dt Cw Ctx lbl lsize (frM c0) (X0TH L (L.lab siteL)) s c →
-      W2H L a ar p Dt Cw Ctx lbl lsize s c [] ∧ X2H L (L.lab siteL) endPc lbl' lsize' s c [] :=
+      W2H L a ar p Dt Cw Ctx lbl lsize s c [] ∧ X2H lbs L (L.lab siteL) endPc lbl' lsize' s c [] :=
   fun _ _ _ _ _ ⟨_, hX, hW⟩ => ⟨⟨rfl, hW⟩, fun h => absurd h hX.1, hX.2⟩
 
 end Spike.Lib.A64.HelloPh.RootWX

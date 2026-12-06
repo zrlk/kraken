@@ -138,7 +138,8 @@ theorem Views.getFwd_mem {vs : Views} {l : Loc} {f : FwdItem} (h : vs.getFwd l =
 
 /-- From `c` to `c'` along an instruction's event tree: the views a release
 pre-view takes, and `vwOldNT`, only grow; forwarding entries stay below
-`vwAll`; memory is unchanged unless `vwAll` passed the old `|M|`; every read
+`vwAll`; memory is unchanged unless `relPreNT` passed the old `|M|` (a write
+raises `vwAll`, a device read's arrival `vrOld`); every read
 logged since `c` is at most `relPreNT` (a read may forward from the thread's
 own non-temporal write); every outstanding promise stays a message. -/
 structure Ctx.Silent (c c' : Ctx) : Prop where
@@ -147,7 +148,7 @@ structure Ctx.Silent (c c' : Ctx) : Prop where
   vwOld : c.views.vwOld ≤ c'.views.vwOld
   vwOldNT : c.views.vwOldNT ≤ c'.views.vwOldNT
   fwd : c'.views.FwdOk
-  mem : c'.mem = c.mem ∨ c.mem.last < c'.views.vwAll
+  mem : c'.mem = c.mem ∨ c.mem.last < c'.views.relPreNT
   reads : ∃ new : List TraceEv, c'.log = c.log ++ new ∧
     ∀ l t v ν, TraceEv.read l t v ν ∈ new → t ≤ c'.views.relPreNT
   prom : (∀ p ∈ c.prom, p ≤ c.mem.last) → ∀ p ∈ c'.prom, p ≤ c'.mem.last
@@ -177,7 +178,7 @@ theorem Ctx.Silent.trans {c c' c'' : Ctx} (h₁ : c.Silent c') (h₂ : c'.Silent
     · rcases h₂.mem with h2 | h2
       · exact .inl (h2.trans h1)
       · exact .inr (h1 ▸ h2)
-    · exact .inr (Nat.lt_of_lt_of_le h1 h₂.vwAll)
+    · exact .inr (Nat.lt_of_lt_of_le h1 h₂.relPreNT)
   · obtain ⟨n1, hl1, hr1⟩ := h₁.reads
     obtain ⟨n2, hl2, hr2⟩ := h₂.reads
     refine ⟨n1 ++ n2, by rw [hl2, hl1, List.append_assoc], fun l t v ν hm => ?_⟩
@@ -270,12 +271,66 @@ theorem writeSuccs_silent {xr : View} {c : Ctx} (hf : c.views.FwdOk) {k : StoreK
       by simp only [afterWrite, Views.setCoh]; split <;> omega_t, ?_, .inr ?_,
       ⟨[_], rfl, by simp⟩, fun hp p hp' => ?_⟩
     · apply afterWrite_fwdOk; exact hf
-    · simp only [afterWrite, Views.setCoh, Memory.last, Views.vwAll]; split <;> omega_t
+    · simp only [afterWrite, Views.setCoh, Memory.last, Views.relPreNT, Views.relPre]; split <;> omega_t
     · have hp' := List.mem_of_mem_erase hp'
       simp only [afterWrite, Memory.last, Array.size_push] at hp' ⊢
       rcases List.mem_append.mp hp' with hp' | hp'
       · have := hp p hp'; simp only [Memory.last] at this; omega_t
       · rw [List.mem_singleton] at hp'; omega_t
+
+/-- The arrival of a device access is within `relPreNT` after it: a read raises
+`vrOld`, a write `vwOld` (`vwOldNT` if non-temporal). -/
+theorem afterDev_relPreNT (c : Ctx) (op : DevOp) (pr : BitVec 64) (dl : Loc) (v : Val) (t : Time) (ful : Bool) :
+    t ≤ (afterDev iv c op pr dl v t ful).views.relPreNT := by
+  cases op <;> simp only [afterDev, Views.relPreNT, Views.relPre] <;> (try split) <;> omega_t
+
+/-- A device access is silent: its views only grow, its arrival is within
+`relPreNT` (`afterDev_relPreNT`), and it touches no forwarding entry. -/
+theorem devSuccs_silent {c : Ctx} (hf : c.views.FwdOk) {op : DevOp} {pr : BitVec 64} {dl : Loc}
+    {vals : List Val} {v : Val} {c' : Ctx} (h : (v, c') ∈ devSuccs A tid iv c op pr dl vals) :
+    c.Silent c' := by
+  have hfwd : ∀ (c0 : Ctx) (t : Time) (ful : Bool), c0.views = c.views →
+      (afterDev iv c0 (op.prof A) pr dl v t ful).views.FwdOk := by
+    intro c0 t ful h0 p hp
+    have hp' : p ∈ c.views.fwdb := by
+      cases op <;> simpa only [DevOp.prof, afterDev, Views.setCoh, Views.setPcoh, h0] using hp
+    have := hf p hp'
+    cases op <;> simp only [DevOp.prof, afterDev, Views.setCoh, Views.setPcoh, Views.vwAll, h0] at this ⊢ <;>
+      (try split) <;> omega_t
+  have hgrow : ∀ (c0 : Ctx) (t : Time) (ful : Bool), c0.views = c.views →
+      c.views.vrOld ≤ (afterDev iv c0 (op.prof A) pr dl v t ful).views.vrOld ∧
+      c.views.vrOldNR ≤ (afterDev iv c0 (op.prof A) pr dl v t ful).views.vrOldNR ∧
+      c.views.vwOld ≤ (afterDev iv c0 (op.prof A) pr dl v t ful).views.vwOld ∧
+      c.views.vwOldNT ≤ (afterDev iv c0 (op.prof A) pr dl v t ful).views.vwOldNT := by
+    intro c0 t ful h0
+    cases op.prof A <;> simp only [afterDev, Views.setCoh, Views.setPcoh, h0] <;>
+      refine ⟨?_, ?_, ?_, ?_⟩ <;> (try split) <;> omega_t
+  rcases ((mem_devSuccs_iff A tid iv).mp h).2 with ⟨t, ht, -, -, rfl⟩ | ⟨-, rfl⟩
+  · obtain ⟨g1, g2, g3, g4⟩ := hgrow c t true rfl
+    refine ⟨g1, g2, g3, g4, hfwd c t true rfl, .inl rfl, ⟨[_], rfl, by simp⟩, fun hp p hp' => ?_⟩
+    exact hp p (List.mem_of_mem_erase hp')
+  · obtain ⟨g1, g2, g3, g4⟩ := hgrow _ (c.mem.last + 1) false rfl
+    refine ⟨g1, g2, g3, g4, hfwd _ _ false rfl, .inr ?_, ⟨[_], rfl, by simp⟩, fun hp p hp' => ?_⟩
+    · exact Nat.lt_of_lt_of_le (Nat.lt_succ_self _) (afterDev_relPreNT iv _ _ pr dl v _ false)
+    · have hp' := List.mem_of_mem_erase hp'
+      simp only [afterDev, devNowCtx, Memory.last, Memory.append, Array.size_push] at hp' ⊢
+      rcases List.mem_append.mp hp' with hp' | hp'
+      · have := hp p hp'; simp only [Memory.last] at this; omega_t
+      · rw [List.mem_singleton] at hp'; omega_t
+
+/-- A device access keeps `vwOldNT`. -/
+theorem devSuccs_vwOldNT {c : Ctx} {op : DevOp} {pr : BitVec 64} {dl : Loc} {vals : List Val} {v : Val}
+    {c' : Ctx} (h : (v, c') ∈ devSuccs A tid iv c op pr dl vals) : c'.views.vwOldNT = c.views.vwOldNT := by
+  cases op <;> rcases ((mem_devSuccs_iff A tid iv).mp h).2 with ⟨_, _, _, _, rfl⟩ | ⟨_, rfl⟩ <;> rfl
+
+/-- An arrival of a device read that is release-bounded within `|M| ⊆ |M'|`
+appended nothing. -/
+theorem devSuccs_mem_of_le {c : Ctx} (hf : c.views.FwdOk) {op : DevOp} {pr : BitVec 64} {dl : Loc}
+    {vals : List Val} {v : Val} {c' : Ctx} (h : (v, c') ∈ devSuccs A tid iv c op pr dl vals) {n : Nat}
+    (hn : n ≤ c.mem.last) (hle : c'.views.relPreNT ≤ n) : c'.mem = c.mem := by
+  rcases (devSuccs_silent A tid iv hf h).mem with h0 | h0
+  · exact h0
+  · omega_t
 
 theorem fenceStep_fields (c : Ctx) (k : FenceKind) :
     (fenceStep c k).views.vrOld = c.views.vrOld ∧ (fenceStep c k).views.vrOldNR = c.views.vrOldNR ∧
@@ -340,6 +395,18 @@ theorem runTree_silent {σ : Type} (tree : EvTree σ) :
     simp only [runTree] at h
     have h0 := Ctx.Silent.fenceStep hf k
     exact h0.trans (ih () _ s c' h0.fwd h)
+  | devRead k pr dl vals ret ih =>
+    intro c s c' hf h
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨⟨v, c0⟩, h0, h⟩ := h
+    have h0 := devSuccs_silent A tid iv hf h0
+    exact h0.trans (ih v c0 s c' h0.fwd h)
+  | devWrite k pr dl wv ret ih =>
+    intro c s c' hf h
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨⟨v, c0⟩, h0, h⟩ := h
+    have h0 := devSuccs_silent A tid iv hf h0
+    exact h0.trans (ih () c0 s c' h0.fwd h)
   | rmw k noRet l op ret ih =>
     intro c s c' hf h
     simp only [runTree] at h
@@ -427,7 +494,7 @@ theorem stepOne_silent_nt (A : Arch) {t : Thread I} {tid : Nat} {mem : Memory}
     {o : Outcome I} (ho : .ok o ∈ outs) (hf : t.views.FwdOk) :
     t.views.relPre ≤ o.thread.views.relPre ∧ t.views.vwOldNT ≤ o.thread.views.vwOldNT ∧
       o.thread.views.FwdOk ∧
-      (o.mem = mem ∨ mem.last < o.thread.views.vwAll) ∧
+      (o.mem = mem ∨ mem.last < o.thread.views.relPreNT) ∧
       (∀ l tr v ν, TraceEv.read l tr v ν ∈ o.log → tr ≤ o.thread.views.relPreNT) ∧
       ((∀ p ∈ t.prom, p ≤ mem.last) → ∀ p ∈ o.thread.prom, p ≤ o.mem.last) := by
   unfold stepOne at hstep
@@ -452,7 +519,7 @@ theorem stepOne_silent_nt (A : Arch) {t : Thread I} {tid : Nat} {mem : Memory}
       have hall : th.views.vwAll = c'.views.vwAll := by simp only [Views.vwAll, hvw, hnt]
       have hrelNT : th.views.relPreNT = c'.views.relPreNT := by simp only [Views.relPreNT, hrel, hnt]
       simp only
-      refine ⟨hrel ▸ hs.relPre, hnt ▸ hs.vwOldNT, hfw.mpr hs.fwd, hall ▸ hs.mem, ?_, fun h => hp ▸ hs.prom h⟩
+      refine ⟨hrel ▸ hs.relPre, hnt ▸ hs.vwOldNT, hfw.mpr hs.fwd, hrelNT ▸ hs.mem, ?_, fun h => hp ▸ hs.prom h⟩
       obtain ⟨new, hl, hn⟩ := hs.reads
       intro l tr v ν hm
       rw [hl] at hm
@@ -468,13 +535,13 @@ theorem stepOne_silent (A : Arch) {t : Thread I} {tid : Nat} {mem : Memory}
     {outs : List (Except String (Outcome I))} (hstep : stepOne A t tid mem = some outs)
     {o : Outcome I} (ho : .ok o ∈ outs) (hf : t.views.FwdOk) (hnt : o.thread.views.vwOldNT = 0) :
     t.views.relPre ≤ o.thread.views.relPre ∧ o.thread.views.FwdOk ∧
-      (o.mem = mem ∨ mem.last < o.thread.views.vwOld) ∧
+      (o.mem = mem ∨ mem.last < o.thread.views.relPre) ∧
       (∀ l tr v ν, TraceEv.read l tr v ν ∈ o.log → tr ≤ o.thread.views.relPre) ∧
       ((∀ p ∈ t.prom, p ≤ mem.last) → ∀ p ∈ o.thread.prom, p ≤ o.mem.last) := by
   obtain ⟨h1, -, h2, h3, h4, h5⟩ := stepOne_silent_nt A hstep ho hf
   have hall : o.thread.views.vwAll = o.thread.views.vwOld := by simp only [Views.vwAll, hnt]; omega_t
   have hrel : o.thread.views.relPreNT = o.thread.views.relPre := by simp only [Views.relPreNT, hnt]; omega_t
-  exact ⟨h1, h2, hall ▸ h3, hrel ▸ h4, h5⟩
+  exact ⟨h1, h2, hrel ▸ h3, hrel ▸ h4, h5⟩
 
 /-- The thread has made no non-temporal store at timestamp `ts` or later
 (`vwOldNT = 0`: none at all; timestamps of messages are positive).
@@ -509,6 +576,8 @@ def EvTree.NoNT {σ : Type} (A : Arch) : EvTree σ → Prop
   | .store k _ _ _ ret => A.storeKind k ≠ .nt ∧ ∀ b, NoNT A (ret b)
   | .rmw k _ _ _ ret => A.storeKind (A.rmwKind k).storeKind ≠ .nt ∧ ∀ v, NoNT A (ret v)
   | .fence _ ret => NoNT A (ret ())
+  | .devRead _ _ _ _ ret => ∀ v, NoNT A (ret v)
+  | .devWrite _ _ _ _ ret => ∀ u, NoNT A (ret u)
 
 /-- The thread's next instruction makes no non-temporal store. Together with
 `Thread.NoNTStores`, the temporary restriction of (S1′) (see there; lifted by
@@ -794,6 +863,14 @@ theorem EvTree.RelFulfils.relPre_lt {ts : Time} {σ : Type} (tree : EvTree σ) :
     intro c hf h
     have hs := Ctx.Silent.fenceStep hf k
     exact Nat.lt_of_le_of_lt hs.relPre (ih () _ hs.fwd h)
+  | devRead k pr dl vals ret ih =>
+    intro c hf ⟨x, hx, h⟩
+    have hs := devSuccs_silent A tid iv hf hx
+    exact Nat.lt_of_le_of_lt hs.relPre (ih x.1 x.2 hs.fwd h)
+  | devWrite k pr dl wv ret ih =>
+    intro c hf ⟨x, hx, h⟩
+    have hs := devSuccs_silent A tid iv hf hx
+    exact Nat.lt_of_le_of_lt hs.relPre (ih () x.2 hs.fwd h)
   | rmw k noRet l op ret ih =>
     intro c hf ⟨x, hx, h⟩
     have h1 := Ctx.Silent.fenceOpt hf A.rmwFence .sy
@@ -1033,6 +1110,25 @@ theorem writeSuccs_restrict {xr : View} {M : Memory} {c : Ctx} (hM : M.Prefix c.
     split at hle <;> omega_t
 
 
+/-- A device access whose arrival is within `|M|` replays on the prefix `M`:
+its arrival fulfils a promise that `c.restrict M` keeps. -/
+theorem devSuccs_restrict {M : Memory} {c : Ctx} (hM : M.Prefix c.mem) {op : DevOp} {pr : BitVec 64}
+    {dl : Loc} {vals : List Val} {v : Val} {c' : Ctx}
+    (h : (v, c') ∈ devSuccs A tid iv c op pr dl vals) (hle : c'.views.relPreNT ≤ M.last) :
+    (v, c'.restrict M) ∈ devSuccs A tid iv (c.restrict M) op pr dl vals := by
+  obtain ⟨hv, h⟩ := (mem_devSuccs_iff A tid iv).mp h
+  rcases h with ⟨t, ht, hw, hb, rfl⟩ | ⟨-, rfl⟩
+  · have htle : t ≤ M.last := Nat.le_trans (afterDev_relPreNT iv _ _ pr dl v t true) hle
+    refine (mem_devSuccs_iff A tid iv).mpr ⟨hv, .inl ⟨t, ?_, ?_, hb, ?_⟩⟩
+    · exact List.mem_filter.mpr ⟨ht, by simpa using htle⟩
+    · show M.get? t = _
+      rw [← hM.get? htle]; exact hw
+    · cases op.prof A <;> simp only [afterDev, Ctx.restrict, List.erase_filter]
+  · exfalso
+    have := hM.last_le
+    have := afterDev_relPreNT iv (devNowCtx tid iv c (op.prof A) pr dl v) (op.prof A) pr dl v (c.mem.last + 1) false
+    omega_t
+
 theorem rmwPost_restrict (A : Arch) (M : Memory) (k : RmwKind) (noRet : Bool) (l : Loc) (c : Ctx) :
     rmwPost A k noRet l (c.restrict M) = (rmwPost A k noRet l c).restrict M := by
   unfold rmwPost; split <;> rfl
@@ -1090,7 +1186,7 @@ theorem runTree_restrict {σ : Type} {M M' : Memory} (hM : M.Prefix M') (tree : 
           rcases hs0.mem with h0 | h0
           · exact h0.trans hm
           · exfalso
-            have := Nat.le_trans c0.views.vwAll_le_relPreNT (Nat.le_trans hs1.relPreNT hb)
+            have := Nat.le_trans hs1.relPreNT hb
             rw [hm] at h0; omega_t
         exact ih true c0 s c' hs0.fwd hm0 h hb
     · right
@@ -1104,6 +1200,44 @@ theorem runTree_restrict {σ : Type} {M M' : Memory} (hM : M.Prefix M') (tree : 
     simp only [runTree] at h ⊢
     rw [fenceStep_restrict]
     exact ih () _ s c' (Ctx.Silent.fenceStep hf k).fwd ((fenceStep_mem c k).trans hm) h hb
+  | devRead k pr dl vals ret ih =>
+    intro c s c' hf hm h hb
+    simp only [runTree, List.mem_flatMap] at h ⊢
+    obtain ⟨⟨v, c0⟩, h0, h⟩ := h
+    have hs0 := devSuccs_silent A tid iv hf h0
+    have hs1 := runTree_silent A tid iv _ c0 s c' hs0.fwd h
+    have hle : c0.views.relPreNT ≤ M.last := Nat.le_trans hs1.relPreNT hb
+    refine ⟨(v, c0.restrict M), devSuccs_restrict A tid iv (hm ▸ hM) h0 hle, ?_⟩
+    have hm0 : c0.mem = M' := by
+      rcases devSuccs_mem A tid iv h0 with h1 | h1
+      · exact h1.trans hm
+      · exfalso
+        have := Nat.le_trans hs1.relPreNT hb
+        rcases hs0.mem with h2 | h2
+        · rw [h1] at h2
+          have := congrArg Memory.last h2
+          rw [Memory.last_append] at this; omega_t
+        · rw [hm] at h2; have := hM.last_le; omega_t
+    exact ih v c0 s c' hs0.fwd hm0 h hb
+  | devWrite k pr dl wv ret ih =>
+    intro c s c' hf hm h hb
+    simp only [runTree, List.mem_flatMap] at h ⊢
+    obtain ⟨⟨v, c0⟩, h0, h⟩ := h
+    have hs0 := devSuccs_silent A tid iv hf h0
+    have hs1 := runTree_silent A tid iv _ c0 s c' hs0.fwd h
+    have hle : c0.views.relPreNT ≤ M.last := Nat.le_trans hs1.relPreNT hb
+    refine ⟨(v, c0.restrict M), devSuccs_restrict A tid iv (hm ▸ hM) h0 hle, ?_⟩
+    have hm0 : c0.mem = M' := by
+      rcases devSuccs_mem A tid iv h0 with h1 | h1
+      · exact h1.trans hm
+      · exfalso
+        have := Nat.le_trans hs1.relPreNT hb
+        rcases hs0.mem with h2 | h2
+        · rw [h1] at h2
+          have := congrArg Memory.last h2
+          rw [Memory.last_append] at this; omega_t
+        · rw [hm] at h2; have := hM.last_le; omega_t
+    exact ih () c0 s c' hs0.fwd hm0 h hb
   | rmw k noRet l op ret ih =>
     intro c s c' hf hm h hb
     simp only [runTree] at h ⊢
@@ -1147,7 +1281,10 @@ theorem runTree_restrict {σ : Type} {M M' : Memory} (hM : M.Prefix M') (tree : 
       have hm3 : c3.mem = M' := by
         rcases h3.mem with h0 | h0
         · exact h0.trans hm2
-        · exfalso; rw [hm2] at h0; have := hM.last_le; omega_t
+        · exfalso; rw [hm2] at h0; have := hM.last_le
+          have := Nat.le_trans ((Ctx.Silent.rmwPost h3.fwd A k noRet l).trans
+            (Ctx.Silent.fenceOpt h4.fwd A.rmwFence .sy)).relPreNT hend
+          omega_t
       refine ⟨(tr, old, c2.restrict M), hfin (Nat.le_trans h5.relPreNT hend), ?_⟩
       simp only [hop, List.mem_flatMap]
       refine ⟨c3.restrict M, writeSuccs_restrict A tid iv (hm2 ▸ hM) hc3 hvw3, ?_⟩
@@ -1451,7 +1588,8 @@ theorem EvTree.RelFulfils.restrict {M M' : Memory} (hM : M.Prefix M') {ts : Time
       have hm' : c'.mem = M' := by
         rcases hs.mem with h0 | h0
         · exact h0.trans hm
-        · exfalso; rw [hm] at h0; omega_t
+        · exfalso; rw [hm] at h0; have := hM.last_le; have := hnt'
+          simp only [Views.relPreNT, Views.relPre] at h0 hlt; omega_t
       exact Or.inl ⟨c'.restrict M, writeSuccs_restrict A tid _ (hm ▸ hM) hc' hle,
         Or.inr (ih true c' hs.fwd hm' h (hnt'.symm ▸ hnt) (hno.2 true))⟩
     · have hs : Ctx.Silent c
@@ -1509,7 +1647,9 @@ theorem EvTree.RelFulfils.restrict {M M' : Memory} (hM : M.Prefix M') {ts : Time
       have hm3 : c'.mem = M' := by
         rcases h3.mem with h0 | h0
         · exact h0.trans hm2
-        · exfalso; rw [hm2] at h0; omega_t
+        · exfalso; rw [hm2] at h0; have := hM.last_le; have := hnt'
+          have h6 := ((Ctx.Silent.rmwPost h3.fwd A k noRet l).trans (Ctx.Silent.fenceOpt h4.fwd A.rmwFence .sy)).relPre
+          simp only [Views.relPreNT, Views.relPre] at h0 hlt h6; omega_t
       refine ⟨_, hread (Nat.lt_of_le_of_lt h3.relPre (Nat.lt_of_le_of_lt
         ((Ctx.Silent.rmwPost h3.fwd A k noRet l).trans (Ctx.Silent.fenceOpt h4.fwd A.rmwFence .sy)).relPre hlt)),
         Or.inr ⟨new, hop, c'.restrict M, writeSuccs_restrict A tid _ (hm2 ▸ hM) hc' hvw3, Or.inr ?_⟩⟩
@@ -1520,6 +1660,27 @@ theorem EvTree.RelFulfils.restrict {M M' : Memory} (hM : M.Prefix M') {ts : Time
           ≤ M.last := by
         rw [fenceOpt_vwOldNT, rmwPost_vwOldNT, hnt']; exact hnt2
       exact ih x.2.1 _ h5.fwd hm5 h hnt5 (hno.2 x.2.1)
+  | devRead k pr dl vals ret ih =>
+    intro c hf hm ⟨x, hx, h⟩ hnt hno
+    have hs := devSuccs_silent A tid iv hf hx
+    have hlt := EvTree.RelFulfils.relPre_lt A tid iv _ _ hs.fwd h
+    have hnt' : x.2.views.vwOldNT ≤ M.last := (devSuccs_vwOldNT A tid iv hx) ▸ hnt
+    have hle : x.2.views.relPreNT ≤ M.last := by simp only [Views.relPreNT, Views.relPre] at hlt ⊢; omega_t
+    have hm' : x.2.mem = M' := by
+      refine (devSuccs_mem_of_le A tid iv hf hx (n := M.last) (hm ▸ hML) ?_).trans hm
+      simp only [Views.relPreNT, Views.relPre] at hlt ⊢; omega_t
+    exact ⟨_, devSuccs_restrict A tid iv (hm ▸ hM) hx hle, ih x.1 x.2 hs.fwd hm' h hnt' (hno x.1)⟩
+  | devWrite k pr dl wv ret ih =>
+    intro c hf hm ⟨x, hx, h⟩ hnt hno
+    have hs := devSuccs_silent A tid iv hf hx
+    have hlt := EvTree.RelFulfils.relPre_lt A tid iv _ _ hs.fwd h
+    have hnt' : x.2.views.vwOldNT ≤ M.last :=
+      (devSuccs_vwOldNT A tid iv hx) ▸ hnt
+    have hle : x.2.views.relPreNT ≤ M.last := by simp only [Views.relPreNT, Views.relPre] at hlt ⊢; omega_t
+    have hm' : x.2.mem = M' := by
+      refine (devSuccs_mem_of_le A tid iv hf hx (n := M.last) (hm ▸ hML) ?_).trans hm
+      simp only [Views.relPreNT, Views.relPre] at hlt ⊢; omega_t
+    exact ⟨_, devSuccs_restrict A tid iv (hm ▸ hM) hx hle, ih () x.2 hs.fwd hm' h hnt' (hno ())⟩
 
 end Rules
 
@@ -1612,6 +1773,8 @@ theorem EvTree.noNT_armv8 {σ : Type} (tree : EvTree σ) : tree.NoNT Arch.armv8 
   | store k xcl l v ret ih => exact ⟨Arch.armv8_storeKind_ne_nt k, ih⟩
   | rmw k noRet l op ret ih => exact ⟨Arch.armv8_storeKind_ne_nt _, ih⟩
   | fence k ret ih => exact ih ()
+  | devRead k pr dl vals ret ih => exact ih
+  | devWrite k pr dl wv ret ih => exact ih
 
 theorem Thread.nextNoNT_armv8 (t : Thread I) : t.NextNoNT Arch.armv8 :=
   fun tree _ => tree.noNT_armv8
@@ -1658,6 +1821,16 @@ theorem runTree_vwOldNT {σ : Type} (tree : EvTree σ) :
     intro c s c' hno h
     simp only [runTree] at h
     exact (ih () _ s c' hno h).trans (fenceStep_fields c k).2.2.2.2.2.2
+  | devRead k pr dl vals ret ih =>
+    intro c s c' hno h
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨⟨v, c0⟩, h0, h⟩ := h
+    exact (ih v c0 s c' (hno v) h).trans (devSuccs_vwOldNT A tid iv h0)
+  | devWrite k pr dl wv ret ih =>
+    intro c s c' hno h
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨⟨v, c0⟩, h0, h⟩ := h
+    exact (ih () c0 s c' (hno ()) h).trans (devSuccs_vwOldNT A tid iv h0)
   | rmw k noRet l op ret ih =>
     intro c s c' hno h
     simp only [runTree] at h
@@ -1760,17 +1933,19 @@ disappears was fulfilled above the old `vwNew`. -/
 structure Ctx.WOrd (c c' : Ctx) : Prop where
   vwNew : c.views.vwNew ≤ c'.views.vwNew
   prom : ∀ ts ∈ c.prom, ts ∉ c'.prom → c.views.vwNew < ts
+  vrNew : c.views.vrNew ≤ c'.views.vrNew
 
-theorem Ctx.WOrd.refl (c : Ctx) : c.WOrd c := ⟨Nat.le_refl _, fun _ h h' => absurd h h'⟩
+theorem Ctx.WOrd.refl (c : Ctx) : c.WOrd c := ⟨Nat.le_refl _, fun _ h h' => absurd h h', Nat.le_refl _⟩
 
 theorem Ctx.WOrd.trans {c c' c'' : Ctx} (h₁ : c.WOrd c') (h₂ : c'.WOrd c'') : c.WOrd c'' := by
-  refine ⟨Nat.le_trans h₁.vwNew h₂.vwNew, fun ts h h'' => ?_⟩
+  refine ⟨Nat.le_trans h₁.vwNew h₂.vwNew, fun ts h h'' => ?_, Nat.le_trans h₁.vrNew h₂.vrNew⟩
   by_cases h' : ts ∈ c'.prom
   · exact Nat.lt_of_le_of_lt h₁.vwNew (h₂.prom ts h' h'')
   · exact h₁.prom ts h h'
 
-theorem Ctx.WOrd.of_eq {c c' : Ctx} (h1 : c.views.vwNew ≤ c'.views.vwNew) (h2 : c'.prom = c.prom) : c.WOrd c' :=
-  ⟨h1, fun _ h h' => absurd (h2 ▸ h) h'⟩
+theorem Ctx.WOrd.of_eq {c c' : Ctx} (h1 : c.views.vwNew ≤ c'.views.vwNew) (h2 : c'.prom = c.prom)
+    (h3 : c.views.vrNew ≤ c'.views.vrNew) : c.WOrd c' :=
+  ⟨h1, fun _ h h' => absurd (h2 ▸ h) h', h3⟩
 
 section Rules
 
@@ -1786,9 +1961,7 @@ theorem readSuccs_word {c : Ctx} {k : LoadKind} {xcl : Bool} {l : Loc} {noRet : 
   · have h := ite_none_left' ht
     simp only [Option.some.injEq] at h
     subst h
-    refine .of_eq ?_ rfl
-    simp only
-    split <;> omega_t
+    refine .of_eq ?_ rfl ?_ <;> simp only <;> split <;> omega_t
 
 theorem writeSuccs_word {xr : View} {c : Ctx} {k : StoreKind} {xcl : Bool} {l : Loc} {v : Val} {tr : Option Time}
     {extra : View} {c' : Ctx} (h : c' ∈ writeSuccs A tid iv c k xcl l v tr extra xr) : c.WOrd c' := by
@@ -1801,7 +1974,8 @@ theorem writeSuccs_word {xr : View} {c : Ctx} {k : StoreKind} {xcl : Bool} {l : 
       subst h
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
       obtain ⟨-, hb, -⟩ := hc
-      refine ⟨by simp only [afterWrite, Views.setCoh]; omega_t, fun ts hin hout => ?_⟩
+      refine ⟨by simp only [afterWrite, Views.setCoh]; omega_t, fun ts hin hout => ?_,
+        by simp only [afterWrite, Views.setCoh]; omega_t⟩
       simp only [afterWrite] at hout
       have hts : ts = t := by
         by_cases hne : ts = t
@@ -1815,15 +1989,16 @@ theorem writeSuccs_word {xr : View} {c : Ctx} {k : StoreKind} {xcl : Bool} {l : 
     rw [List.mem_ite_nil_right, List.mem_singleton] at h
     obtain ⟨hcond, rfl⟩ := h
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hcond
-    refine ⟨by simp only [afterWrite, Views.setCoh]; omega_t, fun ts hin hout => ?_⟩
+    refine ⟨by simp only [afterWrite, Views.setCoh]; omega_t, fun ts hin hout => ?_,
+      by simp only [afterWrite, Views.setCoh]; omega_t⟩
     simp only [afterWrite] at hout
     by_cases hne : ts = t
     · subst hne; omega_t
     · exact absurd ((List.mem_erase_of_ne hne).mpr (List.mem_append_left _ hin)) hout
 
 theorem Ctx.WOrd.fenceStep (c : Ctx) (k : FenceKind) : c.WOrd (Kraken.Promising.fenceStep c k) := by
-  refine .of_eq ?_ (fenceStep_fields c k).2.2.2.2.1
-  cases k <;> simp only [Kraken.Promising.fenceStep] <;> omega_t
+  refine .of_eq ?_ (fenceStep_fields c k).2.2.2.2.1 ?_ <;>
+    cases k <;> simp only [Kraken.Promising.fenceStep] <;> omega_t
 
 theorem Ctx.WOrd.fenceOpt (c : Ctx) (b : Bool) (k : FenceKind) :
     c.WOrd (if b then Kraken.Promising.fenceStep c k else c) := by
@@ -1835,45 +2010,46 @@ theorem Ctx.WOrd.rmwPost (c : Ctx) (k : RmwKind) (noRet : Bool) (l : Loc) :
     c.WOrd (Kraken.Promising.rmwPost A k noRet l c) := by
   unfold Kraken.Promising.rmwPost
   split
-  · exact .of_eq (by simp only; omega_t) rfl
-  · exact .of_eq (Nat.le_refl _) rfl
+  · exact .of_eq (by simp only; omega_t) rfl (by simp only; omega_t)
+  · exact .of_eq (Nat.le_refl _) rfl (Nat.le_refl _)
 
 theorem runTree_word {σ : Type} (tree : EvTree σ) :
-    ∀ (c : Ctx) (s : σ) (c' : Ctx), .ok (s, c') ∈ runTree A tid iv c tree → c.WOrd c' := by
+    ∀ (c : Ctx) (s : σ) (c' : Ctx), .ok (s, c') ∈ runTree A tid iv c tree →
+      (hnd : tree.NoDev := by nodev_auto) → c.WOrd c' := by
   induction tree with
   | done s =>
-    intro c s' c' h
+    intro c s' c' h _
     simp only [runTree, List.mem_singleton, Except.ok.injEq, Prod.mk.injEq] at h
     obtain ⟨-, rfl⟩ := h
     exact .refl _
-  | fault m => intro c s c' h; simp [runTree] at h
+  | fault m => intro c s c' h _; simp [runTree] at h
   | choose n k ih =>
-    intro c s c' h
+    intro c s c' h hnd
     simp only [runTree, List.mem_flatMap] at h
     obtain ⟨i, -, h⟩ := h
-    exact ih i c s c' h
+    exact ih i c s c' h (hnd i)
   | load k xcl l ret ih =>
-    intro c s c' h
+    intro c s c' h hnd
     simp only [runTree, List.mem_flatMap] at h
     obtain ⟨x, hx, h⟩ := h
-    exact (readSuccs_word A iv hx).trans (ih x.2.1 x.2.2 s c' h)
+    exact (readSuccs_word A iv hx).trans (ih x.2.1 x.2.2 s c' h (hnd _))
   | store k xcl l v ret ih =>
-    intro c s c' h
+    intro c s c' h hnd
     simp only [runTree, List.mem_append] at h
     rcases h with h | h
     · rw [List.mem_ite_nil_left, List.mem_flatMap] at h
       obtain ⟨-, c0, hc0, h⟩ := h
-      exact (writeSuccs_word A tid _ hc0).trans (ih true c0 s c' h)
+      exact (writeSuccs_word A tid _ hc0).trans (ih true c0 s c' h (hnd true))
     · rw [List.mem_ite_nil_right] at h
       have h0 : c.WOrd { c with views := { c.views with xclb := none }, succView := 0, log := c.log ++ [.xclFail l] } :=
-        .of_eq (Nat.le_refl _) rfl
-      exact h0.trans (ih false _ s c' h.2)
+        .of_eq (Nat.le_refl _) rfl (Nat.le_refl _)
+      exact h0.trans (ih false _ s c' h.2 (hnd false))
   | fence k ret ih =>
-    intro c s c' h
+    intro c s c' h hnd
     simp only [runTree] at h
-    exact (Ctx.WOrd.fenceStep c k).trans (ih () _ s c' h)
+    exact (Ctx.WOrd.fenceStep c k).trans (ih () _ s c' h (hnd ()))
   | rmw k noRet l op ret ih =>
-    intro c s c' h
+    intro c s c' h hnd
     simp only [runTree] at h
     have h1 := Ctx.WOrd.fenceOpt c A.rmwFence .sy
     generalize (if A.rmwFence then fenceStep c .sy else c) = c1 at h h1
@@ -1882,13 +2058,15 @@ theorem runTree_word {σ : Type} (tree : EvTree σ) :
     have h12 := h1.trans (readSuccs_word A iv h2)
     simp only at h
     split at h
-    · exact (h12.trans (Ctx.WOrd.fenceOpt c2 A.rmwFence .sy)).trans (ih old _ s c' h)
+    · exact (h12.trans (Ctx.WOrd.fenceOpt c2 A.rmwFence .sy)).trans (ih old _ s c' h (hnd old))
     · rw [List.mem_flatMap] at h
       obtain ⟨c3, hc3, h⟩ := h
       change .ok (s, c') ∈ runTree A tid iv
         (if A.rmwFence then fenceStep (rmwPost A k noRet l c3) .sy else rmwPost A k noRet l c3) (ret old) at h
-      refine ((h12.trans (writeSuccs_word A tid _ hc3)).trans ?_).trans (ih old _ s c' h)
+      refine ((h12.trans (writeSuccs_word A tid _ hc3)).trans ?_).trans (ih old _ s c' h (hnd old))
       exact (Ctx.WOrd.rmwPost A c3 k noRet l).trans (Ctx.WOrd.fenceOpt _ A.rmwFence .sy)
+  | devRead => intro _ _ _ _ hnd; exact hnd.elim
+  | devWrite => intro _ _ _ _ hnd; exact hnd.elim
 
 end Rules
 
@@ -1919,7 +2097,7 @@ theorem readSuccs_acq_vwNew (A : Arch) (iv : InstrViews) {c : Ctx} {k : LoadKind
     omega_t
 
 /-- One instruction orders the thread's writes after its `vwNew`. -/
-theorem stepOne_word (A : Arch) {t : Thread I} {tid : Nat} {mem : Memory}
+theorem stepOne_word (A : Arch) [hI : I.NoDev] {t : Thread I} {tid : Nat} {mem : Memory}
     {outs : List (Except String (Outcome I))} (hstep : stepOne A t tid mem = some outs)
     {o : Outcome I} (ho : .ok o ∈ outs) :
     t.views.vwNew ≤ o.thread.views.vwNew ∧ ∀ ts ∈ t.prom, ts ∉ o.thread.prom → t.views.vwNew < ts := by
@@ -1938,7 +2116,7 @@ theorem stepOne_word (A : Arch) {t : Thread I} {tid : Nat} {mem : Memory}
       obtain ⟨st, c'⟩ := p
       simp only [List.mem_map, Except.ok.injEq] at ho
       obtain ⟨th, hth, rfl⟩ := ho
-      have hw := runTree_word A tid _ tree _ st c' hr
+      have hw := runTree_word A tid _ tree _ st c' hr (hI.noDev _ _ hex)
       obtain ⟨hp, hv⟩ := finishInstr_relKey hth
       have hvw : th.views.vwNew = c'.views.vwNew := by have := congrArg Views.vwNew hv; exact this
       simp only [hvw, hp]
@@ -1946,7 +2124,7 @@ theorem stepOne_word (A : Arch) {t : Thread I} {tid : Nat} {mem : Memory}
 
 /-- **In a `LiveK` configuration every outstanding promise lies above its
 thread's `vwNew`** (the `ReachableK` twin of `Config.Live.vwNew_lt`, fuel-free). -/
-theorem Config.LiveK.vwNew_lt {A : Arch} {c : Config I} (hl : c.LiveK A)
+theorem Config.LiveK.vwNew_lt {A : Arch} [I.NoDev] {c : Config I} (hl : c.LiveK A)
     {i : Nat} {t : Thread I} (ht : c.threads[i]? = some t) {ts : Time} (hts : ts ∈ t.prom) :
     t.views.vwNew < ts := by
   obtain ⟨cf, hr, hf⟩ := hl
@@ -1995,7 +2173,7 @@ promise is fulfilled by its thread's own instruction, above the thread's
 has acquired a message at `q` (an acquire read raises `vwNew` to `q`) has no
 outstanding promise at or below `q` in any live configuration: such a
 promise is *doomed*. No hypothesis on the program. -/
-theorem Config.Live.vwNew_lt {A : Arch} [I.LawfulState] {fuel : Nat} {c : Config I} (hl : c.Live A fuel)
+theorem Config.Live.vwNew_lt {A : Arch} [I.LawfulState] [I.NoDev] {fuel : Nat} {c : Config I} (hl : c.Live A fuel)
     {i : Nat} {t : Thread I} (ht : c.threads[i]? = some t) {ts : Time} (hts : ts ∈ t.prom) :
     t.views.vwNew < ts :=
   (Config.LiveK.of_live hl).vwNew_lt ht hts

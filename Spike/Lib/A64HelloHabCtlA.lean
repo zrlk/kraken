@@ -25,6 +25,8 @@ import Spike.Lib.A64HelloHabCtlC0
 import Spike.Lib.A64HelloWcPreA
 import Spike.Lib.A64HelloImmsMe
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.HabCtlA
 
 open CoreLang CoreTerm
@@ -175,14 +177,14 @@ theorem placedSE_c0H {Λ : Scc.Sem.Layout} {lbl : Lbl} {s : State} {l : WeakMem.
     (h2 : Scc.Sem.placeVal (Scc.Sem.A64.machine (Scc.Sem.A64.kernel 1)) s (.slot a2) = some 2)
     (h3 : Scc.Sem.placeVal (Scc.Sem.A64.machine (Scc.Sem.A64.kernel 1)) s (.slot a3) = some 13)
     (hm : ∃ v, Scc.Sem.placeVal (Scc.Sem.A64.machine (Scc.Sem.A64.kernel 1)) s (.slot am) = some v ∧
-      lbl (mainTidLbl 2) = some v) :
+      lbl (mainTidLbl lbs) = some v) :
     PlacedSE Λ lbl s (c0H (TermRun.cst (.loc ⟨l, 0⟩ 0)) (TermRun.cst (.num 2)) (TermRun.cst (.num 13))
-      Spike.Lib.A64.HelloPh.Land.mwH) [] := by
+      (Spike.Lib.A64.HelloPh.Land.mwH lbs)) [] := by
   refine placedSE_of_tbl [("z", [.imm 0]), ("sl", [.loc (.slot a0) (.imm 0), .one (.slot a2), .one (.slot a3)]),
     ("me", [.one (.slot am)])] ?_ ?_ ?_
   · intro x hx ty ws hl
     rw [show (c0H (TermRun.cst (.loc ⟨l, 0⟩ 0)) (TermRun.cst (.num 2)) (TermRun.cst (.num 13))
-      Spike.Lib.A64.HelloPh.Land.mwH).term = newTerm from rfl,
+      (Spike.Lib.A64.HelloPh.Land.mwH lbs)).term = newTerm from rfl,
       show Scc.Sem.exprFv newTerm = ["z", "sl", "me"] by decide] at hx
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
     rcases hx with rfl | rfl | rfl <;> cases hl <;> exact ⟨_, rfl, by simp⟩
@@ -194,7 +196,7 @@ theorem placedSE_c0H {Λ : Scc.Sem.Layout} {lbl : Lbl} {s : State} {l : WeakMem.
     · subst es; simp [List.lookup] at hpl; subst hpl; cases hl
       obtain ⟨v, hv, hlv⟩ := h0
       match k, hwp, hwd with
-      | 0, hwp, hwd => cases hwp; cases hwd; exact ⟨v, 0, hv, rfl, rfl, hlv, rfl⟩
+      | 0, hwp, hwd => cases hwp; cases hwd; exact ⟨v, 0, hv, rfl, rfl, Scc.Sem.RefBase.intro hlv, rfl⟩
       | 1, hwp, hwd => cases hwp; cases hwd; exact ⟨2, h2, by decide, rfl⟩
       | 2, hwp, hwd => cases hwp; cases hwd; exact ⟨13, h3, by decide, rfl⟩
     by_cases em : x = "me"
@@ -224,20 +226,20 @@ theorem habCtlHA_c0H {ms : Spike.Lib.MemSide isaLSE2} {lab : String → Int64} {
     {ar : Arena} {σC σ1 : FAS} {Jr : FAS → Ctl → Prop} {l : WeakMem.AllocLabel} {R : Region}
     {F : MachineData → Prop}
     (hJr : ∀ σ c, Jr σ c → c = c0H (TermRun.cst (.loc ⟨l, 0⟩ 0)) (TermRun.cst (.num 2)) (TermRun.cst (.num 13))
-      Spike.Lib.A64.HelloPh.Land.mwH ∧ SlRegs L0 l σ)
-    (hmt : L0 (mainTidLbl 2) = some (σC.slot (-80)).toNat) (hctr : ms.ctr = ar.ctr)
+      (Spike.Lib.A64.HelloPh.Land.mwH lbs) ∧ SlRegs L0 l σ)
+    (hmt : L0 (mainTidLbl lbs) = some (σC.slot (-80)).toNat) (hctr : ms.ctr = ar.ctr)
     (hcells : ms.cells = ar.cells) (hu : ms.units 1 .int = 2) (hiz : Λ.imms newTerm "z" 0 = some 0)
     (hlo : R.lo ≤ -304) (hhi : 0 ≤ R.hi) :
     HabCtlHA ms lab helloSrc Λ L0 ar [] (wcJ0 (mWC lab σC Jr).J σ1) R F := by
   rintro σ c0 ⟨-, -, q, hfull, σe, ⟨rfl, σx, hJ, e0, -, e2, e3, e4, -⟩, s0, -, s2, s3, s4⟩
   obtain ⟨hq, hx0, -, hx2, hx3⟩ := hJr σx _ hJ
   have hctl := Spike.Lib.WakeSrcCtl.new_ctl (p := helloSrc) (c0H_term (TermRun.cst (.loc ⟨l, 0⟩ 0))
-    (TermRun.cst (.num 2)) (TermRun.cst (.num 13)) Spike.Lib.A64.HelloPh.Land.mwH)
+    (TermRun.cst (.num 2)) (TermRun.cst (.num 13)) (Spike.Lib.A64.HelloPh.Land.mwH lbs))
   obtain ⟨T, ht⟩ := q.2.term; rw [hq, c0H_term] at ht
   obtain ⟨-, ha, -⟩ := Expr.let_.inj ht
   have hev := q.2.ev; rw [hq, ← (Op.new.inj ha).1] at hev
   have hz : TermRun.evalAt (c0H (TermRun.cst (.loc ⟨l, 0⟩ 0)) (TermRun.cst (.num 2)) (TermRun.cst (.num 13))
-      Spike.Lib.A64.HelloPh.Land.mwH).env (.var "z") = some (.int, [TermRun.cst (.num 0)]) := rfl
+      (Spike.Lib.A64.HelloPh.Land.mwH lbs)).env (.var "z") = some (.int, [TermRun.cst (.num 0)]) := rfl
   have hτ : q.1.τ = .int := by rw [hz] at hev; exact (Prod.mk.inj (Option.some.inj hev)).1.symm
   rcases hfull with ⟨-, hn⟩ | ⟨o, rfl, -, hlt⟩
   · rw [q.2.one] at hn; exact absurd hn (by decide)
@@ -264,20 +266,20 @@ theorem habCtlHA_c0H {ms : Spike.Lib.MemSide isaLSE2} {lab : String → Int64} {
 file off `A64HelloBoxM`). -/
 theorem hmt_HA {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.A64.Out} {Λ0 : Scc.Sem.Layout}
     (hpw : PlaceW pcfg Λ0 o) (i0 : CoreTerm.Expr → String → Nat → Option Nat) {l : WeakMem.AllocLabel} {b : Nat}
-    (hl : Spike.Lib.WakeLoadT.L0T (RuntimeLayout.ofPlaceW hpw (Spike.Lib.A64.HelloPh.C0S.immsH Λ0 i0)).Λ l = none) :
+    (hl : Spike.Lib.WakeLoadT.L0T lbs (RuntimeLayout.ofPlaceW hpw (Spike.Lib.A64.HelloPh.C0S.immsH Λ0 i0)).Λ l = none) :
     Spike.Lib.A64ConsumerA.upd
-        (Spike.Lib.WakeLoadT.L0T (RuntimeLayout.ofPlaceW hpw (Spike.Lib.A64.HelloPh.C0S.immsH Λ0 i0)).Λ) l b
-        (mainTidLbl 2) =
+        (Spike.Lib.WakeLoadT.L0T lbs (RuntimeLayout.ofPlaceW hpw (Spike.Lib.A64.HelloPh.C0S.immsH Λ0 i0)).Λ) l b
+        (mainTidLbl lbs) =
       some ((RuntimeLayout.ofPlaceW hpw (Spike.Lib.A64.HelloPh.C0S.immsH Λ0 i0)).pinA.toNat + 8) := by
   have hp0 := Spike.Lib.PlaceW.pinA_toNat_ofPlaceW hpw (Spike.Lib.A64.HelloPh.C0S.immsH Λ0 i0)
   have hsm := (RuntimeLayout.ofPlaceW hpw (Spike.Lib.A64.HelloPh.C0S.immsH Λ0 i0)).words_small _
     (RuntimeLayout.ofPlaceW hpw (Spike.Lib.A64.HelloPh.C0S.immsH Λ0 i0)).pin_mem
-  have hme : Spike.Lib.WakeLoadT.L0T (RuntimeLayout.ofPlaceW hpw (Spike.Lib.A64.HelloPh.C0S.immsH Λ0 i0)).Λ
-      (mainTidLbl 2) = some ((RuntimeLayout.ofPlaceW hpw (Spike.Lib.A64.HelloPh.C0S.immsH Λ0 i0)).pinA.toNat + 8) := by
+  have hme : Spike.Lib.WakeLoadT.L0T lbs (RuntimeLayout.ofPlaceW hpw (Spike.Lib.A64.HelloPh.C0S.immsH Λ0 i0)).Λ
+      (mainTidLbl lbs) = some ((RuntimeLayout.ofPlaceW hpw (Spike.Lib.A64.HelloPh.C0S.immsH Λ0 i0)).pinA.toNat + 8) := by
     simp only [Spike.Lib.WakeLoadT.L0T, Spike.Lib.A64ConsumerA.upd, ↓reduceIte, Spike.Lib.WakeLoadT.tcb0,
       Option.some.injEq]
     omega
-  have hne : mainTidLbl 2 ≠ l := by intro h; rw [h, hl] at hme; cases hme
+  have hne : mainTidLbl lbs ≠ l := by intro h; rw [h, hl] at hme; cases hme
   show (if _ = l then _ else _) = _
   split
   · exact absurd ‹_› hne
@@ -297,7 +299,7 @@ theorem habCtlHA_jr1L {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.A64
     (hpw : PlaceW pcfg Λ0 o) (i0 : CoreTerm.Expr → String → Nat → Option Nat) {l : WeakMem.AllocLabel} {b : Nat}
     {ms : Spike.Lib.MemSide isaLSE2} {lab : String → Int64} {ar : Arena} {σC σ1 : FAS} {R : Region}
     {F : MachineData → Prop}
-    (hl : Spike.Lib.WakeLoadT.L0T (RuntimeLayout.ofPlaceW hpw (Spike.Lib.A64.HelloPh.C0S.immsH Λ0 i0)).Λ l = none)
+    (hl : Spike.Lib.WakeLoadT.L0T lbs (RuntimeLayout.ofPlaceW hpw (Spike.Lib.A64.HelloPh.C0S.immsH Λ0 i0)).Λ l = none)
     (hslot : σC.slot (-80) =
       Spike.Lib.A64.Flow.Ret0.pinA (RuntimeLayout.ofPlaceW hpw (Spike.Lib.A64.HelloPh.C0S.immsH Λ0 i0)).lab +
         0#64 + 8#64)
@@ -305,8 +307,8 @@ theorem habCtlHA_jr1L {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.A64
     (hu : ms.units 1 .int = 2) (hlo : R.lo ≤ -304) (hhi : 0 ≤ R.hi) :
     HabCtlHA ms lab helloSrc (RuntimeLayout.ofPlaceW hpw (Spike.Lib.A64.HelloPh.C0S.immsH Λ0 i0)).Λ
       (Spike.Lib.A64ConsumerA.upd
-        (Spike.Lib.WakeLoadT.L0T (RuntimeLayout.ofPlaceW hpw (Spike.Lib.A64.HelloPh.C0S.immsH Λ0 i0)).Λ) l b)
-      ar [] (wcJ0 (mWC lab σC (Spike.Lib.A64.HelloPh.Land.Jr1LH hpw i0 l b)).J σ1) R F := by
+        (Spike.Lib.WakeLoadT.L0T lbs (RuntimeLayout.ofPlaceW hpw (Spike.Lib.A64.HelloPh.C0S.immsH Λ0 i0)).Λ) l b)
+      ar [] (wcJ0 (mWC lab σC (Spike.Lib.A64.HelloPh.Land.Jr1LH lbs hpw i0 l b)).J σ1) R F := by
   have hpin : (RuntimeLayout.ofPlaceW hpw (Spike.Lib.A64.HelloPh.C0S.immsH Λ0 i0)).pinA.toNat < 2 ^ 32 :=
     (RuntimeLayout.ofPlaceW hpw _).words_small _ (RuntimeLayout.ofPlaceW hpw _).pin_mem
   refine habCtlHA_c0H (fun _ _ h => h) ?_ hctr hcells hu ?_ hlo hhi
@@ -324,7 +326,7 @@ the caller's slot `-80` and the arena facts. -/
 example {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.A64.Out} {Λ0 : Scc.Sem.Layout}
     (hpw : PlaceW pcfg Λ0 o) {l : WeakMem.AllocLabel} {b : Nat} {ms : Spike.Lib.MemSide isaLSE2}
     {lab : String → Int64} {ar : Arena} {σC σ1 : FAS} {R : Region} {F : MachineData → Prop}
-    (hl : Spike.Lib.WakeLoadT.L0T (RuntimeLayout.ofPlaceW hpw (Spike.Lib.A64.HelloPh.ImmsMe.iRdM Λ0)).Λ l = none)
+    (hl : Spike.Lib.WakeLoadT.L0T lbs (RuntimeLayout.ofPlaceW hpw (Spike.Lib.A64.HelloPh.ImmsMe.iRdM Λ0)).Λ l = none)
     (hslot : σC.slot (-80) =
       Spike.Lib.A64.Flow.Ret0.pinA (RuntimeLayout.ofPlaceW hpw (Spike.Lib.A64.HelloPh.ImmsMe.iRdM Λ0)).lab +
         0#64 + 8#64)
@@ -332,8 +334,8 @@ example {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.A64.Out} {Λ0 : S
     (hhi : 0 ≤ R.hi) :
     HabCtlHA ms lab helloSrc (RuntimeLayout.ofPlaceW hpw (Spike.Lib.A64.HelloPh.ImmsMe.iRdM Λ0)).Λ
       (Spike.Lib.A64ConsumerA.upd
-        (Spike.Lib.WakeLoadT.L0T (RuntimeLayout.ofPlaceW hpw (Spike.Lib.A64.HelloPh.ImmsMe.iRdM Λ0)).Λ) l b)
-      ar [] (wcJ0 (mWC lab σC (Spike.Lib.A64.HelloPh.Land.Jr1LH hpw (Spike.Lib.A64.HelloPh.ImmsMe.i0M Λ0) l b)).J σ1)
+        (Spike.Lib.WakeLoadT.L0T lbs (RuntimeLayout.ofPlaceW hpw (Spike.Lib.A64.HelloPh.ImmsMe.iRdM Λ0)).Λ) l b)
+      ar [] (wcJ0 (mWC lab σC (Spike.Lib.A64.HelloPh.Land.Jr1LH lbs hpw (Spike.Lib.A64.HelloPh.ImmsMe.i0M Λ0) l b)).J σ1)
       R F :=
   habCtlHA_jr1L hpw _ hl hslot (hz_i0M Λ0) hctr hcells hu hlo hhi
 

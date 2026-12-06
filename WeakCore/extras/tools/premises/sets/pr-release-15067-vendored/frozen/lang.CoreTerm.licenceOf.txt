@@ -1,0 +1,36 @@
+CoreLang.Clause : Type
+CoreLang.Clause.holds : CoreLang.Clause → Bool
+CoreLang.Idx : Type
+CoreLang.Proto : Type
+CoreLang.Proto.clauses : CoreLang.Proto → List CoreLang.Clause
+CoreLang.Ty : Type
+CoreTerm.Cx : Type
+CoreTerm.Cx.eqI : CoreTerm.Cx → CoreLang.Idx → CoreLang.Idx → Bool
+CoreTerm.Cx.find : CoreTerm.Cx → String → CoreTerm.M (CoreLang.Ty × Bool)
+CoreTerm.Lin : Type
+CoreTerm.M : Type u_1 → Type u_1
+CoreTerm.classifyM : CoreTerm.Cx → CoreLang.Proto → CoreLang.Idx → CoreTerm.M (Nat × CoreTerm.Lin)
+CoreTerm.licenceOf : CoreTerm.Cx → CoreLang.Idx → String × CoreLang.Idx × Bool → CoreTerm.M (String × CoreLang.Idx)
+  := fun cx r x =>
+  match x with
+  | (w, s, snd) => do
+    let __x ← cx.find w
+    match __x with
+      | (t, snd) =>
+        match CoreTerm.wordOf t with
+        | none => throw "torn read: the observation is not of a protocol word"
+        | some (r', P) =>
+          if (!cx.eqI r r') = true then throw "torn read: the observation is of another region's word"
+          else
+            if (!CoreTerm.monotone P) = true then throw "torn read: the protocol has no version measure (§4.4 rule 6)"
+            else
+              match CoreTerm.classifyM cx P s with
+              | Except.ok (c, snd) =>
+                match P.clauses[c]? with
+                | some cl =>
+                  if cl.holds = true then pure (w, s)
+                  else throw "torn read: the observed state does not hold the region"
+                | none => throw "no such state"
+              | Except.error a => throw "torn read: the observed state is not determined (is its parity known?)"
+CoreTerm.monotone : CoreLang.Proto → Bool
+CoreTerm.wordOf : CoreLang.Ty → Option (CoreLang.Idx × CoreLang.Proto)

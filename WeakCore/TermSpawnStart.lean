@@ -77,6 +77,14 @@ theorem sysInvW_R {c : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db
     (h : SysInvW p k arch Init MintOK c Eg Tot HP HS cr db) (hpf : ∀ l, Eg.pfr l = none)
     (hbx : ∀ l, Eg.box l = none) :
     SysInvW p k arch Init MintOK c (EgR c.ths.size Eg) Tot HP HS cr db where
+  devEq := h.devEq
+  devIn := h.devIn
+  devFree := fun l hl => by
+    have := h.devFree l hl
+    refine ⟨?_, this.2⟩
+    cases e : (EgR c.ths.size Eg).sto l with
+    | none => rfl
+    | some cl => rw [sto_R_sub e] at this; exact absurd this.1 (by simp)
   thr := by
     intro i th hth
     obtain ⟨S, hS⟩ := h.thr i th hth
@@ -122,9 +130,10 @@ theorem sysInvW_R {c : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db
   bnamed := fun l B hB => by
     have hB' : Eg.box l = some B := hB
     rw [hbx l] at hB'; cases hB'
-  freshU := fun q j h1 h2 => by
-    obtain ⟨⟨a, b, c1, d, e⟩, o⟩ := h.freshU q j h1 h2
+  freshU := fun q j h1 => by
+    obtain ⟨⟨a, b, c1, d, e⟩, o⟩ := h.freshU q j h1
     exact ⟨⟨sto_R_none a, b, c1, d, e⟩, o⟩
+  codeFree := ⟨h.codeFree.1, fun l hl => ⟨sto_R_none (h.codeFree.2 l hl).1, (h.codeFree.2 l hl).2⟩⟩
 
 /-- **The clean start** (J-a): `InitOK` gives `SysInvO`. -/
 theorem sysInvO_of_initOK {c : Cfg} (h0 : InitOK p k arch Init MintOK c) : SysInvO p k arch Init MintOK c := by

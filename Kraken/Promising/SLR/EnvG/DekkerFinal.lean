@@ -40,14 +40,14 @@ def inc (a : Val) : Val := (a.setWidth 32 + 1).setWidth 128
 
 /-- **Thread `j`'s end facts when it entered** (all in the final memory `m`). -/
 structure Entered (m : Memory) (j : Nat) (Fj Fo C : Loc) (t r trc : Time) (a : Val) (tc u : Time) : Prop where
-  raise : m.get? t = some ⟨Fj, 1, j⟩
+  raise : m.get? t = some ⟨Fj, 1, j, none⟩
   readF : ∃ v : Val, m.read? Fo r = some v ∧ v.setWidth 32 = 0
   winF : NoWriteIn m Fo r t
   readC : m.read? C trc = some a
   winC : NoWriteIn m C trc r
-  write : m.get? tc = some ⟨C, inc a, j⟩
+  write : m.get? tc = some ⟨C, inc a, j, none⟩
   coh : trc < tc
-  lower : m.get? u = some ⟨Fj, 0, j⟩
+  lower : m.get? u = some ⟨Fj, 0, j, none⟩
   rel : tc < u
 
 /-- The history of a flag `F` of thread `j` raised at `t` (and, if it

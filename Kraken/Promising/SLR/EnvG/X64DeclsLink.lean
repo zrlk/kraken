@@ -95,6 +95,8 @@ theorem multiAccessS_underDeclsD (hs : ds.Sized) {Lok : Prop} {Sok : Loc → Val
   | .fault _, _ => trivial
   | .choose _ k, h => fun i => multiAccessS_underDeclsD hs (t := k i) (h i)
   | .fence _ ret, h => multiAccessS_underDeclsD hs (t := ret ()) h
+  | .devRead .., h => h.elim
+  | .devWrite .., h => h.elim
   | .load k x l ret, h => by
     show MultiAccessS Lok Sok Rok D (EvTree.access ds l.addr l.bytes _)
     rcases underDecls_access_cases hs l (fun l' => .load k x l' fun v => (ret v).reresolve ds) with h' | ⟨m, h'⟩ <;>
@@ -120,6 +122,8 @@ theorem noRelWrite_underDeclsD (hs : ds.Sized) {A : Arch} :
   | .fault _, _ => trivial
   | .choose _ k, h => fun i => noRelWrite_underDeclsD hs (t := k i) (h i)
   | .fence _ ret, h => noRelWrite_underDeclsD hs (t := ret ()) h
+  | .devRead _ _ _ _ ret, h => fun v => noRelWrite_underDeclsD hs (t := ret v) (h v)
+  | .devWrite _ _ _ _ ret, h => fun v => noRelWrite_underDeclsD hs (t := ret v) (h v)
   | .load k x l ret, h => by
     show NoRelWrite A (EvTree.access ds l.addr l.bytes _)
     rcases underDecls_access_cases hs l (fun l' => .load k x l' fun v => (ret v).reresolve ds) with h' | ⟨m, h'⟩ <;>
@@ -598,6 +602,8 @@ private theorem all_monoD {σ : Type} {P P' : σ → Prop} (hP : ∀ s, P s → 
   | .store _ _ _ _ _, h => fun b => all_monoD hP (h b)
   | .rmw _ _ _ _ _, h => fun v => all_monoD hP (h v)
   | .fence _ _, h => fun u => all_monoD hP (h u)
+  | .devRead .., h => fun v => all_monoD hP (h v)
+  | .devWrite .., h => fun v => all_monoD hP (h v)
 
 /-- **The all-release specification holds at a thread state with strict
 sized declarations `ds`** (`RelPureSpecQX.Holds` with `decls = ds`). -/

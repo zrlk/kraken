@@ -21,6 +21,8 @@ import Spike.Lib.HelloW1StoreC
 import Spike.Lib.HelloWorkerRR
 import Spike.Lib.HelloMs
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloW1Store
 
 open CoreLang CoreTerm
@@ -53,7 +55,7 @@ variable {ι : Type} {exe : _root_.Executable} {Z : ι → FragS isaLSE2} {D : W
 run is empty). -/
 theorem z_of_wiS (hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0)
     (hinv : ∀ w s c fs, D.Wi w s c fs → Pend helloSrc (Z w) s c fs) {w : ι} {s : isaLSE2.State} {c : Ctl}
-    (h : WiS D w s c) : Z w s c [] := by
+    (h : WiS lbs D w s c) : Z w s c [] := by
   obtain ⟨cS, hcS⟩ := hcw w
   obtain ⟨hW, -, hS, hE⟩ := h
   obtain ⟨c', fs', hr, hz⟩ := hinv w s c [] hW
@@ -64,7 +66,7 @@ theorem z_of_wiS (hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0)
 
 /-- **`NoWrite` from `ZStoreOk`.** -/
 theorem noWrite_of_Z (hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0) (hK : ∀ w, (D.ms w []).K = some abi)
-    (hinv : ∀ w s c fs, D.Wi w s c fs → Pend helloSrc (Z w) s c fs) (hZ : ZStoreOk exe Z) : NoWrite D := by
+    (hinv : ∀ w s c fs, D.Wi w s c fs → Pend helloSrc (Z w) s c fs) (hZ : ZStoreOk exe Z) : NoWrite lbs D := by
   intro w s c h K buf n hK' ha
   rw [hK w] at hK'
   cases hK'
@@ -73,7 +75,7 @@ theorem noWrite_of_Z (hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0) (hK : ∀ w
 /-- **`WStoreX.noAbW` from `ZStoreOk`.** -/
 theorem noAbW_of_Z (hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0)
     (hinv : ∀ w s c fs, D.Wi w s c fs → Pend helloSrc (Z w) s c fs) (hZ : ZStoreOk exe Z) :
-    ∀ w s c, WiS D w s c → ¬ AbW exe s :=
+    ∀ w s c, WiS lbs D w s c → ¬ AbW exe s :=
   fun w s c h => (hZ w s c (z_of_wiS hcw hinv h) h.2.1 h.2.2.1).1
 
 end Generic
@@ -91,14 +93,14 @@ variable {ι : Type} (exe : _root_.Executable) (endPc : Int64) (SR : ι → Spaw
 
 /-- **`NoWrite` at `helloDR`**, from `ZStoreOk` at its segment's `Z`. -/
 theorem noWrite_IR (hcw : ∀ w, ∃ cS, (cw w).val = .loc cS 0) (hZ : ZStoreOk exe Z) :
-    NoWrite (HelloWorkerRR.helloDR exe endPc SR lbl ms P Z X hK hseg cw bufL nB mB) :=
+    NoWrite lbs (HelloWorkerRR.helloDR exe endPc SR lbl ms P Z X hK hseg cw bufL nB mB) :=
   noWrite_of_Z hcw (fun w => hK w [])
     (fun w s c fs h => (HelloWorkerRR.helloDR_inv exe endPc SR lbl ms P Z X hK hseg cw bufL nB mB w s c fs h).2.2) hZ
 
 /-- **`WStoreX.noAbW` at `helloDR`**, from `ZStoreOk` at its segment's
 `Z`. -/
 theorem noAbW_IR (hcw : ∀ w, ∃ cS, (cw w).val = .loc cS 0) (hZ : ZStoreOk exe Z) :
-    ∀ w s c, WiS (HelloWorkerRR.helloDR exe endPc SR lbl ms P Z X hK hseg cw bufL nB mB) w s c → ¬ AbW exe s :=
+    ∀ w s c, WiS lbs (HelloWorkerRR.helloDR exe endPc SR lbl ms P Z X hK hseg cw bufL nB mB) w s c → ¬ AbW exe s :=
   noAbW_of_Z hcw
     (fun w s c fs h => (HelloWorkerRR.helloDR_inv exe endPc SR lbl ms P Z X hK hseg cw bufL nB mB w s c fs h).2.2) hZ
 

@@ -220,7 +220,7 @@ theorem vc_d3_cas (hL : QLocs2 P) (σ : State isa) {y3 y5 : Val} {x : BitVec 64}
     rw [e, hW.rel_w hq]
     obtain ⟨rF, E⟩ := hanc.erase
     refine form2_ht hL _ (.inl rfl) (fun _ => ?_) fun hx => absurd hx hL.q1.head_tail
-    obtain ⟨hb, h2'⟩ := read_at_append hanc h2 ⟨P.head, BitVec.setWidth 128 (BitVec.setWidth 64 y5), k⟩
+    obtain ⟨hb, h2'⟩ := read_at_append hanc h2 ⟨P.head, BitVec.setWidth 128 (BitVec.setWidth 64 y5), k, Option.none⟩
     exact ⟨by simpa using hnz, tr, old, tr0, y5, htr, read?_mono (prefix_append _ _) hrd.val,
       noMsgIn_of_adj (hW.mono hanc.ghost) E hq hadj _, hb, by rw [ho]; exact h2', by simp⟩
   have hs' := envGCAdj_step_iff.mp hs

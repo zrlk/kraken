@@ -7,8 +7,8 @@ The bounded explorer (`TermRun.successorsAll`) takes thread steps, promises and 
 successors as a separate function, **not** wired into `successorsAll`:
 
 * `spawnSuccs p c`: for every thread at `let x = spawn f a T ts in e` with no promises, while
-  `c.ths.size < c.cap`, the configuration `spawnCfg …` (exactly `Spawn.mk`'s side conditions).
-* `spawnSuccs_sound`: every such successor is a `Spawn … c.cap` step.
+  the configuration `spawnCfg …` (exactly `Spawn.mk`'s side conditions; there is no thread maximum).
+* `spawnSuccs_sound`: every such successor is a `Spawn` step.
 * `exploreMS`: `TermRun.exploreM`'s breadth-first search over `successors ++ spawnSuccs` (same keys,
   same bound), returning the finals, the number of configurations seen, and whether the bound cut it.
 
@@ -20,18 +20,18 @@ namespace TermSpawnSuccs
 open CoreLang CoreTerm TermRun TermSpawnStep
 open WeakMem (Arch)
 
-/-- The `Spawn` moves of thread `i` (`Spawn.mk`'s side conditions, capacity `c.cap`). -/
+/-- The `TrustedStep` moves of thread `i` (`Trusted.Step`'s side conditions). -/
 def spawnSuccsAt (p : Prog) (c : Cfg) (i : Nat) : List Cfg :=
   match c.ths[i]? with
   | some th => match th.term with
-    | .let_ x (.spawn f a T ts) e =>
-        if th.promises.isEmpty && decide (c.ths.size < c.cap) then
+    | .let_ x (.tcall .spawn f [] a T ts) e =>
+        if th.promises.isEmpty then
           match evalAt th.env a with
           | some (_, ws) => [spawnCfg c i th x e f ts T ws]
           | none => []
         else []
-    | .let_ x (.spawnI f is a T ts) e =>
-        if th.promises.isEmpty && decide (c.ths.size < c.cap) then
+    | .let_ x (.tcall .spawnI f is a T ts) e =>
+        if th.promises.isEmpty then
           match p.find? (·.name == f) with
           | some d =>
               match evalAt th.env a with
@@ -46,9 +46,9 @@ def spawnSuccsAt (p : Prog) (c : Cfg) (i : Nat) : List Cfg :=
 def spawnSuccs (p : Prog) (c : Cfg) : List Cfg :=
   (List.range c.ths.size).flatMap (spawnSuccsAt p c)
 
-/-- **Every `spawnSuccs` successor is a `Spawn` step** at capacity `c.cap`. -/
+/-- **Every `spawnSuccs` successor is a `Spawn` step** (the rule has no thread maximum). -/
 theorem spawnSuccs_sound {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg}
-    (h : c' ∈ spawnSuccs p c) : Spawn p k arch c.cap c c' := by
+    (h : c' ∈ spawnSuccs p c) : TrustedStep p k arch c c' := by
   obtain ⟨i, -, hi⟩ := List.mem_flatMap.1 h
   unfold spawnSuccsAt at hi
   split at hi
@@ -57,25 +57,25 @@ theorem spawnSuccs_sound {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : C
     · rename_i x f a T ts e hterm
       split at hi
       · rename_i hc
-        simp only [Bool.and_eq_true, List.isEmpty_iff, decide_eq_true_eq] at hc
+        simp only [List.isEmpty_iff] at hc
         split at hi
         · rename_i rt ws hev
           simp only [List.mem_singleton] at hi
           subst hi
-          exact Spawn.mk i x f a T ts e th rt ws hth hterm hc.1 hc.2 hev
+          exact TrustedStep.ofSpawn i x f a T ts e th rt ws hth hterm hc hev
         · cases hi
       · cases hi
     · rename_i x f is a T ts e hterm
       split at hi
       · rename_i hc
-        simp only [Bool.and_eq_true, List.isEmpty_iff, decide_eq_true_eq] at hc
+        simp only [List.isEmpty_iff] at hc
         split at hi
         · rename_i d hfind
           split at hi
           · rename_i rt ws hev
             simp only [List.mem_singleton] at hi
             subst hi
-            exact Spawn.mkI i x f is a T ts e th d rt ws hth hterm hc.1 hc.2 hfind hev
+            exact TrustedStep.ofSpawnI i x f is a T ts e th d rt ws hth hterm hc hfind hev
           · cases hi
         · cases hi
       · cases hi

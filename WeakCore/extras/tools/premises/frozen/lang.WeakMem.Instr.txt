@@ -1,0 +1,19 @@
+WeakMem.Address : Type
+WeakMem.Expr : Type
+WeakMem.Fence : Type
+WeakMem.Instr : Type
+  | WeakMem.Instr.load : WeakMem.Reg → WeakMem.Address → List WeakMem.Reg → Bool → WeakMem.Instr
+  | WeakMem.Instr.store : WeakMem.Address → WeakMem.Expr → List WeakMem.Reg → Bool → WeakMem.Instr
+  | WeakMem.Instr.rmw : WeakMem.Reg → WeakMem.Address → WeakMem.RmwKind → WeakMem.Expr → List WeakMem.Reg → Bool → Bool → WeakMem.Instr
+  | WeakMem.Instr.rmwPair : WeakMem.Reg →
+  WeakMem.Reg →
+    WeakMem.Address →
+      WeakMem.Val → WeakMem.Val → WeakMem.Expr → WeakMem.Expr → List WeakMem.Reg → Bool → Bool → WeakMem.Instr
+  | WeakMem.Instr.storePair : WeakMem.Address → WeakMem.Expr → WeakMem.Expr → List WeakMem.Reg → Bool → WeakMem.Instr
+  | WeakMem.Instr.loadPair : WeakMem.Reg → WeakMem.Reg → WeakMem.Address → List WeakMem.Reg → Bool → WeakMem.Instr
+  | WeakMem.Instr.fence : WeakMem.Fence → WeakMem.Instr
+  | WeakMem.Instr.branch : WeakMem.Reg → WeakMem.Instr
+  | WeakMem.Instr.isb : WeakMem.Instr
+WeakMem.Reg : Type
+WeakMem.RmwKind : Type
+WeakMem.Val : Type

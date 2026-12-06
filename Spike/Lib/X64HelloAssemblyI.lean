@@ -83,6 +83,8 @@ import Spike.Lib.X64HelloUnpk
 import Spike.Lib.X64HelloCert
 import Spike.Lib.X64HelloProgress
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloAssemblyI
 
 open CoreLang CoreTerm
@@ -116,77 +118,84 @@ variable {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.X64.Out} {Λ0 : 
 /-- The placed runtime layout. -/
 abbrev LH : RuntimeLayout := RuntimeLayout.ofPlaceWX hp i
 
+variable (lbs) in
 /-- hello's root records at the placed layout. -/
 abbrev ιH : Type :=
-  {g : Gh // okHR (LH hp i).Λ lBH (Spike.Lib.X64.WakePh.tcbM (LH hp i)) (X64HelloOwnLift.tcbWH (LH hp i)) g}
+  {g : Gh // okHR (LH hp i).Λ (lBH lbs) (Spike.Lib.X64.WakePh.tcbM (LH hp i)) (X64HelloOwnLift.tcbWH (LH hp i)) g}
 
 /-- Where a thread running hello's text halts. -/
 abbrev endH : Int64 := endOf (LH hp i).exe SccCode.helloCells (LH hp i).pfx
 
+variable (lbs) in
 /-- The record's spawn data. -/
-abbrev SRH (w : ιH hp i) : SpawnRec := wakeSR w.1
+abbrev SRH (w : ιH lbs hp i) : SpawnRec := wakeSR w.1
 
+variable (lbs) in
 /-- The record's value invariant: `G0 w`, the flag's target word `cT`
 taking `1`. -/
-abbrev GH (G0 : ιH hp i → Loc → Val → Prop) (w : ιH hp i) : Loc → Val → Prop := WakeG.wakeG (G0 w) w.1.cT
+abbrev GH (G0 : ιH lbs hp i → Loc → Val → Prop) (w : ιH lbs hp i) : Loc → Val → Prop := WakeG.wakeG (G0 w) w.1.cT
 
 /-- The target's marks at the placed layout. -/
 noncomputable abbrev μH (E : Entry) (asm : Asm) : Marks := X64HelloCompatI.μP hp i (kernel 2) E asm
 
+variable (lbs) in
 /-- The record's location data. -/
-noncomputable abbrev PaH (E : Entry) (asm : Asm) (w : ιH hp i) : Inv2Params isa :=
-  helloP abi (μH hp i E asm) (helloLocs (LH hp i) (SRH hp i w).lbl (SRH hp i w).lsize w.1.cT w.1.cS)
+noncomputable abbrev PaH (E : Entry) (asm : Asm) (w : ιH lbs hp i) : Inv2Params isa :=
+  helloP abi (μH hp i E asm) (helloLocs (LH hp i) (SRH lbs hp i w).lbl (SRH lbs hp i w).lsize w.1.cT w.1.cS)
 
-variable /- the records' value invariant below `wakeG` -/ (G0 : ιH hp i → Loc → Val → Prop)
-  (P Z X : ιH hp i → FragS isa)
+variable /- the records' value invariant below `wakeG` -/ (G0 : ιH lbs hp i → Loc → Val → Prop)
+  (P Z X : ιH lbs hp i → FragS isa)
   /- the worker's segment at hello's memory side -/
-  (hseg : ∀ w, SegTCSX (fun s c fs => NNH (LH hp i).exe (endH hp i) s ∧ Z w s c fs) (X w) helloSrc (SRH hp i w).lbl
-    (fun _ => msWHX (LH hp i) (GH hp i G0) (SRH hp i) w) (P w) (fun _ _ _ => False))
+  (hseg : ∀ w, SegTCSX (fun s c fs => NNH (LH hp i).exe (endH hp i) s ∧ Z w s c fs) (X w) helloSrc (SRH lbs hp i w).lbl
+    (fun _ => msWHX (LH hp i) (GH lbs hp i G0) (SRH lbs hp i) w) (P w) (fun _ _ _ => False))
 
+variable (lbs) in
 /-- The worker's side: `helloDH` at the record's pointer word and hello's
 buffer (`lBH`, `13` bytes, `2` words). -/
-noncomputable abbrev DH : WSideH (ιH hp i) :=
-  helloDH (LH hp i).exe (endH hp i) (LH hp i) (GH hp i G0) (SRH hp i) P Z X hseg (fun w => w.1.cwW) (fun _ => lBH)
+noncomputable abbrev DH : WSideH (ιH lbs hp i) :=
+  helloDH (LH hp i).exe (endH hp i) (LH hp i) (GH lbs hp i G0) (SRH lbs hp i) P Z X hseg (fun w => w.1.cwW) (fun _ => lBH lbs)
     (fun _ => 13) (fun _ => 2)
 
+variable (lbs) in
 /-- main's side: `helloM` at the target's marks on `msHX` (`X64HelloMs.hC0Ms`'). -/
-noncomputable abbrev MH (E : Entry) {asm : Asm} (hpa : cellsOf asm = some o.prog) : X64WakeM0.MSide (ιH hp i) :=
-  helloM (fun w => (SRH hp i w).lbl) (fun w => (SRH hp i w).lsize) (msHX (LH hp i) (GH hp i G0) (SRH hp i))
+noncomputable abbrev MH (E : Entry) {asm : Asm} (hpa : cellsOf asm = some o.prog) : X64WakeM0.MSide (ιH lbs hp i) :=
+  helloM (fun w => (SRH lbs hp i w).lbl) (fun w => (SRH lbs hp i w).lsize) (msHX (LH hp i) (GH lbs hp i G0) (SRH lbs hp i))
     (fun w => w.1.cwM) (LH hp i).lab (LH hp i).exe (LH hp i).Λ (μH hp i E asm) (X64HelloCompatI.hoffP hp i hpa)
 
+variable (lbs) in
 /-- **The relation at the instance** (`QIH`). -/
 noncomputable abbrev QH (arch : WeakMem.Arch) (R1 : Cfg → TermRun.Cfg → Prop) (E : Entry) {asm : Asm}
     (hpa : cellsOf asm = some o.prog) (passT : State → Prop) (Dd : ODataH) (r1c : Range) : WakeRel :=
-  QIH (LH hp i).exe (endH hp i) (LH hp i) (GH hp i G0) (SRH hp i) P Z X hseg (fun w => w.1.cwW) (fun _ => lBH)
+  QIH lbs (LH hp i).exe (endH hp i) (LH hp i) (GH lbs hp i G0) (SRH lbs hp i) P Z X hseg (fun w => w.1.cwW) (fun _ => lBH lbs)
     (fun _ => 13) (fun _ => 2) (fun w => w.1.cT) (fun w => w.1.cS) (arch := arch) (R1 := R1)
-    (μ := μH hp i E asm) (pT := fun w => w.1.pT) (passT := passT) (M := MH hp i G0 E hpa)
+    (μ := μH hp i E asm) (pT := fun w => w.1.pT) (passT := passT) (M := MH lbs hp i G0 E hpa)
     (r0 := fun _ => Dd.r0) (r1 := fun _ => r1c)
 
 /-- The worker's pointer word is a locative to `cS` (`X64HelloRootRows.cwv_okHR`). -/
-theorem cwvH : ∀ w : ιH hp i, (w.1.cwW).val = .loc w.1.cS 0 :=
+theorem cwvH : ∀ w : ιH lbs hp i, (w.1.cwW).val = .loc w.1.cS 0 :=
   X64HelloRootRows.cwv_okHR (cS := fun w => w.1.cS) (cw := fun w => w.1.cwW) (fun _ => rfl) (fun _ => rfl)
 
 /-- `HelloCompat`'s `hcw` at the instance. -/
-theorem hcwH : ∀ w, ∃ cS, ((DH hp i G0 P Z X hseg).cw w).val = .loc cS 0 := fun w => ⟨w.1.cS, cwvH hp i w⟩
+theorem hcwH : ∀ w, ∃ cS, ((DH lbs hp i G0 P Z X hseg).cw w).val = .loc cS 0 := fun w => ⟨w.1.cS, cwvH hp i w⟩
 
 /-- `HelloCompat`'s `hem` at the instance (`X64HelloW1Store.noWrite_IR`). -/
-theorem hemH (hZ : ZStoreOk (LH hp i).exe Z) : X64HelloW1Store.NoWrite (DH hp i G0 P Z X hseg) :=
-  noWrite_IR (LH hp i).exe (endH hp i) (SRH hp i) (fun w => (SRH hp i w).lbl)
-    (fun w _ => msWHX (LH hp i) (GH hp i G0) (SRH hp i) w) P Z X (fun _ _ => rfl)
+theorem hemH (hZ : ZStoreOk (LH hp i).exe Z) : X64HelloW1Store.NoWrite lbs (DH lbs hp i G0 P Z X hseg) :=
+  noWrite_IR (LH hp i).exe (endH hp i) (SRH lbs hp i) (fun w => (SRH lbs hp i w).lbl)
+    (fun w _ => msWHX (LH hp i) (GH lbs hp i G0) (SRH lbs hp i) w) P Z X (fun _ _ => rfl)
       hseg (fun w => w.1.cwW)
-    (fun _ => lBH) (fun _ => 13) (fun _ => 2) (hcwH hp i G0 P Z X hseg) hZ
+    (fun _ => lBH lbs) (fun _ => 13) (fun _ => 2) (hcwH hp i G0 P Z X hseg) hZ
 
 /-- **The instance's owned words are wake's self words** (`X64HelloQ.own_XW`): main's side `msHX` owns `tcbM`'s
 word, the worker's `msWHX` `tcbWH`'s. -/
 theorem own_QH (arch : WeakMem.Arch) (R1 : Cfg → TermRun.Cfg → Prop) (E : Entry) {asm : Asm}
     (hpa : cellsOf asm = some o.prog) (passT : State → Prop) (Dd : ODataH) (r1c : Range) :
-    (QH hp i G0 P Z X hseg arch R1 E hpa passT Dd r1c).own =
+    (QH lbs hp i G0 P Z X hseg arch R1 E hpa passT Dd r1c).own =
       X64WakeOwnX.wakeOwnXW (Spike.Lib.X64.WakePh.tcbM (LH hp i)) (X64HelloOwnLift.tcbWH (LH hp i)) :=
   X64HelloQ.own_XW (fun _ _ => rfl) (fun _ _ _ => rfl)
 
 /-- `msHX` is wake's `msXW` at `msH`, owning `tcbM` (`own_QH`'s thread 0 side). -/
-example (G : ιH hp i → Loc → Val → Prop) (w : ιH hp i) :
-    msHX (LH hp i) G (SRH hp i) w = X64WakeOwnX.msXW (X64HelloMs.msH (LH hp i) G (SRH hp i) w)
+example (G : ιH lbs hp i → Loc → Val → Prop) (w : ιH lbs hp i) :
+    msHX (LH hp i) G (SRH lbs hp i) w = X64WakeOwnX.msXW (X64HelloMs.msH (LH hp i) G (SRH lbs hp i) w)
       (Spike.Lib.X64.WakePh.tcbM (LH hp i)) (Spike.Lib.X64.WakePh.tcbM (LH hp i)) ((LH hp i).pinA + 144#64) := rfl
 
 /-- **The assembly at the placed instance** (see the module doc). -/
@@ -208,20 +217,20 @@ theorem hello_obligations_I {arch : WeakMem.Arch} {B : Budget} {asm : Asm} {E : 
     (O : Pre1T arch (LH hp i).Λ B asm E R1 Ab Ac helloSrc)
     /- `R1` is the pre-spawn relation with its source conjuncts
     (`X64HelloHPre.hpre_ofH`'s `hR1`). -/
-    (hR1 : ∀ d s, R1 d s → R1OH arch (LH hp i).Λ (μH hp i E asm) Dd XH d s)
+    (hR1 : ∀ d s, R1 d s → R1OH arch (LH hp i).Λ (μH hp i E asm) Dd (XH lbs) d s)
     /- The clone's facts at the pre-spawn segment's end (`hpre_ofH`'s `hCl`). -/
     (hCl : ∀ d s th stack tls r (th0 : TermRun.TTh) (lbl : WeakMem.AllocLabel → Option Nat)
       (lsize : WeakMem.AllocLabel → Nat) (ts : Nat → Option Nat) (hd : Option (Nat × TermRun.Word)),
-      SpawnPrem (QH hp i G0 P Z X hseg arch R1 E hpa passT Dd r1c) (LH hp i).Λ asm E 0 d s th stack tls r →
+      SpawnPrem (QH lbs hp i G0 P Z X hseg arch R1 E hpa passT Dd r1c) (LH hp i).Λ asm E 0 d s th stack tls r →
       d.1.threads = #[th] → s.ths = #[th0] → th0.σs = [] → th0.promises = [] →
       IH Dd lbl lsize th.st ⟨th0.term, th0.env, hd⟩ th0.stack →
       X64Consumer.HeldOk2 (LH hp i).Λ Dd.r0 Dd.r1 th.st d.2.held → Inv1 (LH hp i).Λ lbl lsize ts th d.1.mem s.mem →
-      ∃ X : State → Prop, ClonePreH (LH hp i).Λ Dd.r0 r1c X lbl d s)
+      ∃ X : State → Prop, ClonePreH lbs (LH hp i).Λ Dd.r0 r1c X lbl d s)
     /- The data's guarantee is below every record's. -/
-    (hG : ∀ w m, MemInv Dd.G m → MemInv (GH hp i G0 w) m)
+    (hG : ∀ w m, MemInv Dd.G m → MemInv (GH lbs hp i G0 w) m)
     /- (the record's park permit word at the clone; any) -/ (pT0 : Loc)
     /- The target store point (`WCompatH.pass`). -/
-    (pass : X64HelloW1.PassH (DH hp i G0 P Z X hseg) passT)
+    (pass : X64HelloW1.PassH lbs (DH lbs hp i G0 P Z X hseg) passT)
     /- The store phase's pc facts on the segment's `Z`. -/
     (hZ : ZStoreOk (LH hp i).exe Z)
     /- The store phase's instructions write off the worker's TCB self word (discharged at `AssemblyRS` by the
@@ -233,49 +242,49 @@ theorem hello_obligations_I {arch : WeakMem.Arch} {B : Budget} {asm : Asm} {E : 
     {a : BitVec 64} (hDd : ∀ s fs, Dd.own s fs = Spike.Lib.X64.HelloPh.ownGHXW (LH hp i) a s)
     /- main's thread at the clone runs the layout's executable (`hpre_ofH`'s `hself`; from the pre-spawn
     fragment, as `X64HelloXOk.hX_ofR`). -/
-    (hexe : ∀ d s th stack tls r, SpawnPrem (QH hp i G0 P Z X hseg arch R1 E hpa passT Dd r1c) (LH hp i).Λ asm E 0
+    (hexe : ∀ d s th stack tls r, SpawnPrem (QH lbs hp i G0 P Z X hseg arch R1 E hpa passT Dd r1c) (LH hp i).Λ asm E 0
       d s th stack tls r → th.st.exe = (LH hp i).exe)
     /- main's invariant past the clone (see the module doc). -/
-    (hMainR : HMainRH arch R1 (SRH hp i) (fun w => w.1.cT) (fun w => w.1.cS) (fun w => w.1.pT) (PaH hp i E asm)
-      (GH hp i G0) passT (MH hp i G0 E hpa) (DH hp i G0 P Z X hseg) (fun _ => Dd.r0) (fun _ => r1c) (LH hp i).Λ asm E
+    (hMainR : HMainRH lbs arch R1 (SRH lbs hp i) (fun w => w.1.cT) (fun w => w.1.cS) (fun w => w.1.pT) (PaH lbs hp i E asm)
+      (GH lbs hp i G0) passT (MH lbs hp i G0 E hpa) (DH lbs hp i G0 P Z X hseg) (fun _ => Dd.r0) (fun _ => r1c) (LH hp i).Λ asm E
       (X64HelloHPre.FrH Dd))
     /- The child in the worker side's invariant. -/
-    (hWi : HWiH arch R1 (SRH hp i) (fun w => w.1.cT) (fun w => w.1.cS) (fun w => w.1.pT) (PaH hp i E asm)
-      (GH hp i G0) passT (MH hp i G0 E hpa) (DH hp i G0 P Z X hseg) (fun _ => Dd.r0) (fun _ => r1c) (LH hp i).Λ asm E
+    (hWi : HWiH lbs arch R1 (SRH lbs hp i) (fun w => w.1.cT) (fun w => w.1.cS) (fun w => w.1.pT) (PaH lbs hp i E asm)
+      (GH lbs hp i G0) passT (MH lbs hp i G0 E hpa) (DH lbs hp i G0 P Z X hseg) (fun _ => Dd.r0) (fun _ => r1c) (LH hp i).Λ asm E
       (X64HelloHPre.FrH Dd))
     /- The worker's states run at a system call (`X64WakeAssembly`'s `hhalt1`). -/
-    (hhalt1 : ∀ w s c fs, (DH hp i G0 P Z X hseg).Wi w s c fs → abi.atSys s = true → (isa.exec s).isSome)
+    (hhalt1 : ∀ w s c fs, (DH lbs hp i G0 P Z X hseg).Wi w s c fs → abi.atSys s = true → (isa.exec s).isSome)
     /- The worker's instructions touch only locations mapped in `K0`
     (`X64WakeAssembly`'s `hmapW`). -/
-    (hmapW : ∀ w s c fs, (DH hp i G0 P Z X hseg).Wi w s c fs → abi.atSys s = false → ∀ e,
+    (hmapW : ∀ w s c fs, (DH lbs hp i G0 P Z X hseg).Wi w s c fs → abi.atSys s = false → ∀ e,
       isa.exec s = some e →
       ¬ Kernel.Touches (fun l w => Kernel.mapped (X64Consumer.K0 (LH hp i).Λ) w l = false) e)
     /- See `HelloRowsW`' fields. -/
-    (R : HelloRowsW arch (LH hp i).Λ B asm (QH hp i G0 P Z X hseg arch R1 E hpa passT Dd r1c) E
-      (DH hp i G0 P Z X hseg) (MH hp i G0 E hpa) (AbW (LH hp i).exe) (hcwH hp i G0 P Z X hseg)
+    (R : HelloRowsW lbs arch (LH hp i).Λ B asm (QH lbs hp i G0 P Z X hseg arch R1 E hpa passT Dd r1c) E
+      (DH lbs hp i G0 P Z X hseg) (MH lbs hp i G0 E hpa) (AbW (LH hp i).exe) (hcwH hp i G0 P Z X hseg)
       (hemH hp i G0 P Z X hseg hZ) Ab Ac Tw) :
-    WakeObligationsR arch (LH hp i).Λ B asm (QH hp i G0 P Z X hseg arch R1 E hpa passT Dd r1c) E
+    WakeObligationsR arch (LH hp i).Λ B asm (QH lbs hp i G0 P Z X hseg arch R1 E hpa passT Dd r1c) E
       (fun t tr => TiPre Ab Ac t tr ∧ Tw t tr) helloSrc :=
   haveI := (LH hp i).valid
   have ho : o.prog = SccCode.helloCells := Option.some.inj (hpa.symm.trans hhp)
   have hl : Scc.Cert.Rt.X64.Lays (LH hp i).exe SccCode.helloCells (LH hp i).pfx := by rw [← ho]; exact (LH hp i).lays
   have hwf := X64WakeQ.hwf_ofPlaceOK hp i
-  have hC : HelloCompat (QH hp i G0 P Z X hseg arch R1 E hpa passT Dd r1c) (DH hp i G0 P Z X hseg) (MH hp i G0 E hpa)
+  have hC : HelloCompat lbs (QH lbs hp i G0 P Z X hseg arch R1 E hpa passT Dd r1c) (DH lbs hp i G0 P Z X hseg) (MH lbs hp i G0 E hpa)
       ((target (kernel 2) E).marks asm (LH hp i).Λ) (LH hp i).Λ arch (AbW (LH hp i).exe) (hcwH hp i G0 P Z X hseg)
       (hemH hp i G0 P Z X hseg hZ) :=
-    ⟨X64HelloCompatI.hC_IP hp i (endH hp i) (SRH hp i) (fun w => (SRH hp i w).lbl)
-        (fun w _ => msWHX (LH hp i) (GH hp i G0) (SRH hp i) w) P Z X (fun _ _ => rfl)
+    ⟨X64HelloCompatI.hC_IP hp i (endH hp i) (SRH lbs hp i) (fun w => (SRH lbs hp i w).lbl)
+        (fun w _ => msWHX (LH hp i) (GH lbs hp i G0) (SRH lbs hp i) w) P Z X (fun _ _ => rfl)
         hseg (fun w => w.1.cwW)
-        (fun _ => lBH) (fun _ => 13) (fun _ => 2) ho hpa rfl (cwvH hp i) pass
-        (fun w s _ Lc v h => X64HelloMs.ownCov1_H (L := LH hp i) (SR := SRH hp i) (μ := μH hp i E asm)
+        (fun _ => lBH lbs) (fun _ => 13) (fun _ => 2) ho hpa rfl (cwvH hp i) pass
+        (fun w s _ Lc v h => X64HelloMs.ownCov1_H (L := LH hp i) (SR := SRH lbs hp i) (μ := μH hp i E asm)
           (fun w => w.1.cT) (fun w => w.1.cS) w s Lc v h)
         (fun w s0 s _ Lc v v' h0 h1 => by
-          have h0' : (Lc, v) ∈ (msHX (LH hp i) (GH hp i G0) (SRH hp i) w).own s0 := h0
+          have h0' : (Lc, v) ∈ (msHX (LH hp i) (GH lbs hp i G0) (SRH lbs hp i) w).own s0 := h0
           simp only [msWHX, msHX, X64WakeOwnX.msXW, List.mem_singleton, Prod.mk.injEq] at h0' h1
           have h0 := h0'
           exact X64HelloMs.tcbM_ne_tcbWH (LH hp i) (congrArg Loc.addr (h0.1.symm.trans h1.1))),
-      X64HelloW1Store.wcompat_relW_IR (LH hp i).exe (endH hp i) (LH hp i) (GH hp i G0) (SRH hp i) P Z X hseg
-        (fun w => w.1.cwW) (fun _ => lBH) (fun _ => 13) (fun _ => 2) (fun w => w.1.cT) (fun w => w.1.cS) hl rfl
+      X64HelloW1Store.wcompat_relW_IR (LH hp i).exe (endH hp i) (LH hp i) (GH lbs hp i G0) (SRH lbs hp i) P Z X hseg
+        (fun w => w.1.cwW) (fun _ => lBH lbs) (fun _ => 13) (fun _ => 2) (fun w => w.1.cT) (fun w => w.1.cS) hl rfl
         (X64HelloCompatI.hello_hμP hp i hpa) (cwvH hp i) pass hZ hZW (fun _ _ => rfl)
         (X64HelloRootRows.cT_okHR (fun _ => rfl) (fun _ => rfl) (fun _ => rfl))
         (X64HelloRootRows.cTin_okHR (fun _ => rfl)) X64HelloRootRows.cTfoot_okHR X64HelloRootRows.cSfrz_okHR
@@ -286,9 +295,9 @@ theorem hello_obligations_I {arch : WeakMem.Arch} {B : Budget} {asm : Asm} {E : 
         (X64HelloRootRows.Gc_okHR (fun _ => rfl)),
       X64HelloMs.hC0Ms hp i hpa
         (X64HelloRootRows.hcw_okHR (cS := fun w => w.1.cS) (cw := fun w => w.1.cwM) (fun _ => rfl) (fun _ => rfl))⟩
-  have hpre := X64HelloHPre.hpre_ofH (SR := SRH hp i) (cT := fun w => w.1.cT) (cS := fun w => w.1.cS)
-    (pT := fun w => w.1.pT) (Pa := PaH hp i E asm) (G := GH hp i G0) (passT := passT) (M := MH hp i G0 E hpa)
-    (D := DH hp i G0 P Z X hseg) (r0 := fun _ => Dd.r0) (r1 := fun _ => r1c) (asm := asm) (E := E)
+  have hpre := X64HelloHPre.hpre_ofH (SR := SRH lbs hp i) (cT := fun w => w.1.cT) (cS := fun w => w.1.cS)
+    (pT := fun w => w.1.pT) (Pa := PaH lbs hp i E asm) (G := GH lbs hp i G0) (passT := passT) (M := MH lbs hp i G0 E hpa)
+    (D := DH lbs hp i G0 P Z X hseg) (r0 := fun _ => Dd.r0) (r1 := fun _ => r1c) (asm := asm) (E := E)
     hR1 (fun _ => rfl) (fun _ => rfl) hwf hCl
     (X64HelloRec.hrec_okHRc pT0 (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
       (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) hG hwf
@@ -299,8 +308,8 @@ theorem hello_obligations_I {arch : WeakMem.Arch} {B : Budget} {asm : Asm} {E : 
         exact ⟨rfl, rfl, rfl, X64HelloOInit.hlab_H hp i hpa hhp hlo, hDd, hexe⟩)
   hello_obligations hwf rfl rfl hC
     (X64WakeHStart.hstart_of_loadOk hpa hd (hoffs ▸ PlaceWX.loadOk_link_of_placeWX i hp) hE) O
-    (X64HelloSpawnR.spawn_RH arch R1 (SRH hp i) (fun w => w.1.cT) (fun w => w.1.cS) (fun w => w.1.pT)
-      (PaH hp i E asm) (GH hp i G0) passT (MH hp i G0 E hpa) (DH hp i G0 P Z X hseg) (fun _ => Dd.r0)
+    (X64HelloSpawnR.spawn_RH arch R1 (SRH lbs hp i) (fun w => w.1.cT) (fun w => w.1.cS) (fun w => w.1.pT)
+      (PaH lbs hp i E asm) (GH lbs hp i G0) passT (MH lbs hp i G0 E hpa) (DH lbs hp i G0 P Z X hseg) (fun _ => Dd.r0)
       (fun _ => r1c) (LH hp i).Λ asm E (X64HelloHPre.FrH Dd) (fun _ => WakeP.wakeP_frz_cov)
       (fun w => WakeP.wakeP_foot_cov (X64HelloMs.helloLocs_okG _ w.1 (X64HelloOkHR.okHR_self w))) pass
       (own_QH hp i G0 P Z X hseg arch R1 E hpa passT Dd r1c)
@@ -309,7 +318,7 @@ theorem hello_obligations_I {arch : WeakMem.Arch} {B : Budget} {asm : Asm} {E : 
       hpre hMainR hWi)
     { R with post_step0 := X64HelloM0.post_step0H rfl rfl hwf rfl, unpark_src := X64HelloUnpk.unpark_srcH hwf rfl
              post_progress := fun hC => X64HelloProgress.post_progressH rfl rfl hC (fun _ _ => rfl)
-               (MH hp i G0 E hpa).off (fun _ s c h _ => (X64HelloMainInv.mainInvP_W s c h).2.1.1) hhalt1
+               (MH lbs hp i G0 E hpa).off (fun _ s c h _ => (X64HelloMainInv.mainInvP_W s c h).2.1.1) hhalt1
                (X64WakeMappedRow.hM_of (fun _ => rfl) (fun _ _ _ h => h.1.1)
                  (fun _ s c h => (X64HelloMainInv.mainInvP_W s c h).2.2.1)) hmapW
              cert_step := fun hC => X64HelloCert.cert_stepH rfl rfl hC (R.hconv hC) }

@@ -1,0 +1,4 @@
+Scc/Test/units/reject_missing.unit:4:8: sce: cannot read Scc/Test/units/Nope.u: no such file or directory (error code: 2)
+  file: Scc/Test/units/Nope.u
+4 | module "Nope.u"
+  |        ^~~~~~~~

@@ -1,0 +1,1058 @@
+-- sce: from wifi/frame/Rsn.u
+def getB{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int) : U8 =
+  let (b, «%0») = a
+  let (nv, p) = «%0»
+  iflt p < nv as i then
+    let «%1» = b[i]
+    let «%2» = load «%1»
+    ret «%2»
+  else
+    let «%1» = cvt U8 0
+    ret «%1»
+
+def putB{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * U8) : Unit =
+  let (b, «%0») = a
+  let (nv, «%1») = «%0»
+  let (p, v) = «%1»
+  iflt p < nv as i then
+    let «%2» = b[i]
+    let s = store «%2» v
+    ret ()
+  else
+    ret ()
+
+def put4{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * U32) : Unit =
+  let (b, «%0») = a
+  let (nv, «%1») = «%0»
+  let (p, x) = «%1»
+  let «%2» = cvt U32 24
+  let «%3» = fop shr x «%2»
+  let «%4» = cvt U8 «%3»
+  let «%5» = (p, «%4»)
+  let «%6» = (nv, «%5»)
+  let «%7» = (b, «%6»)
+  let u0 = putB{n}(«%7»)
+  let «%8» = p + 1
+  let «%9» = cvt U32 16
+  let «%10» = fop shr x «%9»
+  let «%11» = cvt U8 «%10»
+  let «%12» = («%8», «%11»)
+  let «%13» = (nv, «%12»)
+  let «%14» = (b, «%13»)
+  let u1 = putB{n}(«%14»)
+  let «%15» = p + 2
+  let «%16» = cvt U32 8
+  let «%17» = fop shr x «%16»
+  let «%18» = cvt U8 «%17»
+  let «%19» = («%15», «%18»)
+  let «%20» = (nv, «%19»)
+  let «%21» = (b, «%20»)
+  let u2 = putB{n}(«%21»)
+  let «%22» = p + 3
+  let «%23» = cvt U8 x
+  let «%24» = («%22», «%23»)
+  let «%25» = (nv, «%24»)
+  let «%26» = (b, «%25»)
+  tail putB{n}(«%26»)
+
+def get4{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int) : U32 =
+  let (b, «%0») = a
+  let (nv, p) = «%0»
+  let «%1» = (nv, p)
+  let «%2» = (b, «%1»)
+  let «%3» = getB{n}(«%2»)
+  let b0 = cvt U32 «%3»
+  let «%4» = p + 1
+  let «%5» = (nv, «%4»)
+  let «%6» = (b, «%5»)
+  let «%7» = getB{n}(«%6»)
+  let b1 = cvt U32 «%7»
+  let «%8» = p + 2
+  let «%9» = (nv, «%8»)
+  let «%10» = (b, «%9»)
+  let «%11» = getB{n}(«%10»)
+  let b2 = cvt U32 «%11»
+  let «%12» = p + 3
+  let «%13» = (nv, «%12»)
+  let «%14» = (b, «%13»)
+  let «%15» = getB{n}(«%14»)
+  let b3 = cvt U32 «%15»
+  let «%16» = cvt U32 24
+  let «%17» = fop shl b0 «%16»
+  let «%18» = cvt U32 16
+  let «%19» = fop shl b1 «%18»
+  let «%20» = fop or «%17» «%19»
+  let «%21» = cvt U32 8
+  let «%22» = fop shl b2 «%21»
+  let «%23» = fop or «%22» b3
+  let «%24» = fop or «%20» «%23»
+  ret «%24»
+
+def fillB{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int * U8) : Unit =
+  let (b, «%0») = a
+  let (nv, «%1») = «%0»
+  let (p, «%2») = «%1»
+  let (e, v) = «%2»
+  if p = e then
+    ret ()
+  else
+    let «%3» = (p, v)
+    let «%4» = (nv, «%3»)
+    let «%5» = (b, «%4»)
+    let u = putB{n}(«%5»)
+    let «%6» = p + 1
+    let «%7» = (e, v)
+    let «%8» = («%6», «%7»)
+    let «%9» = (nv, «%8»)
+    let «%10» = (b, «%9»)
+    tail fillB{n}(«%10»)
+
+def copyB{m, n}(a : {Loc pub Array[m] U8 | ini >= m} * Int[m] * Int * {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int) : Unit =
+  let (s, «%0») = a
+  let (sv, «%1») = «%0»
+  let (p, «%2») = «%1»
+  let (d, «%3») = «%2»
+  let (dv, «%4») = «%3»
+  let (q, c) = «%4»
+  if c = 0 then
+    ret ()
+  else
+    let «%5» = (sv, p)
+    let «%6» = (s, «%5»)
+    let «%7» = getB{m}(«%6»)
+    let «%8» = (q, «%7»)
+    let «%9» = (dv, «%8»)
+    let «%10» = (d, «%9»)
+    let u = putB{n}(«%10»)
+    let «%11» = p + 1
+    let «%12» = q + 1
+    let «%13» = cvt U64 c
+    let «%14» = cvt U64 1
+    let «%15» = fop sub «%13» «%14»
+    let «%16» = toInt «%15»
+    let «%17» = («%12», «%16»)
+    let «%18» = (dv, «%17»)
+    let «%19» = (d, «%18»)
+    let «%20» = («%11», «%19»)
+    let «%21» = (sv, «%20»)
+    let «%22» = (s, «%21»)
+    tail copyB{m, n}(«%22»)
+
+def diffB{m, n}(a : {Loc pub Array[m] U8 | ini >= m} * Int[m] * Int * {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int) : Int =
+  let (s, «%0») = a
+  let (sv, «%1») = «%0»
+  let (p, «%2») = «%1»
+  let (d, «%3») = «%2»
+  let (dv, «%4») = «%3»
+  let (q, c) = «%4»
+  if c = 0 then
+    ret 0
+  else
+    let «%5» = (sv, p)
+    let «%6» = (s, «%5»)
+    let «%7» = getB{m}(«%6»)
+    let «%8» = (dv, q)
+    let «%9» = (d, «%8»)
+    let «%10» = getB{n}(«%9»)
+    let «%11» = fcmp eq «%7» «%10»
+    if «%11» = 1 then
+      let «%12» = p + 1
+      let «%13» = q + 1
+      let «%14» = cvt U64 c
+      let «%15» = cvt U64 1
+      let «%16» = fop sub «%14» «%15»
+      let «%17» = toInt «%16»
+      let «%18» = («%13», «%17»)
+      let «%19» = (dv, «%18»)
+      let «%20» = (d, «%19»)
+      let «%21» = («%12», «%20»)
+      let «%22» = (sv, «%21»)
+      let «%23» = (s, «%22»)
+      tail diffB{m, n}(«%23»)
+    else
+      ret 1
+
+def lessB{m, n}(a : {Loc pub Array[m] U8 | ini >= m} * Int[m] * Int * {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int) : Int =
+  let (s, «%0») = a
+  let (sv, «%1») = «%0»
+  let (p, «%2») = «%1»
+  let (d, «%3») = «%2»
+  let (dv, «%4») = «%3»
+  let (q, c) = «%4»
+  if c = 0 then
+    ret 0
+  else
+    let «%5» = (sv, p)
+    let «%6» = (s, «%5»)
+    let x = getB{m}(«%6»)
+    let «%7» = (dv, q)
+    let «%8» = (d, «%7»)
+    let y = getB{n}(«%8»)
+    let «%9» = fcmp lt x y
+    if «%9» = 1 then
+      ret 1
+    else
+      let «%10» = fcmp eq x y
+      if «%10» = 1 then
+        let «%11» = p + 1
+        let «%12» = q + 1
+        let «%13» = cvt U64 c
+        let «%14» = cvt U64 1
+        let «%15» = fop sub «%13» «%14»
+        let «%16» = toInt «%15»
+        let «%17» = («%12», «%16»)
+        let «%18» = (dv, «%17»)
+        let «%19» = (d, «%18»)
+        let «%20» = («%11», «%19»)
+        let «%21» = (sv, «%20»)
+        let «%22» = (s, «%21»)
+        tail lessB{m, n}(«%22»)
+      else
+        ret 0
+
+def bFits(a : Int * Int * Int) : Int =
+  let (p, «%0») = a
+  let (c, nv) = «%0»
+  let «%1» = cvt U64 nv
+  let «%2» = p + c
+  let «%3» = cvt U64 «%2»
+  let «%4» = fcmp lt «%1» «%3»
+  if «%4» = 1 then
+    ret 0
+  else
+    ret 1
+
+def putBc{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * U8) : Int =
+  let (b, «%0») = a
+  let (nv, «%1») = «%0»
+  let (p, v) = «%1»
+  iflt p < nv as i then
+    let «%2» = b[i]
+    let s = store «%2» v
+    ret 0
+  else
+    ret 1
+
+def put2c{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int) : Int =
+  let (b, «%0») = a
+  let (nv, «%1») = «%0»
+  let (p, x) = «%1»
+  let «%2» = (2, nv)
+  let «%3» = (p, «%2»)
+  let «%4» = bFits(«%3»)
+  if «%4» = 1 then
+    let v = cvt U64 x
+    let «%5» = cvt U64 8
+    let «%6» = fop shr v «%5»
+    let «%7» = cvt U8 «%6»
+    let «%8» = (p, «%7»)
+    let «%9» = (nv, «%8»)
+    let «%10» = (b, «%9»)
+    let u0 = putB{n}(«%10»)
+    let «%11» = p + 1
+    let «%12» = cvt U8 v
+    let «%13» = («%11», «%12»)
+    let «%14» = (nv, «%13»)
+    let «%15» = (b, «%14»)
+    let u1 = putB{n}(«%15»)
+    ret 0
+  else
+    ret 1
+
+def put4c{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * U32) : Int =
+  let (b, «%0») = a
+  let (nv, «%1») = «%0»
+  let (p, x) = «%1»
+  let «%2» = (4, nv)
+  let «%3» = (p, «%2»)
+  let «%4» = bFits(«%3»)
+  if «%4» = 1 then
+    let «%5» = (p, x)
+    let «%6» = (nv, «%5»)
+    let «%7» = (b, «%6»)
+    let u = put4{n}(«%7»)
+    ret 0
+  else
+    ret 1
+
+def fillBc{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int * U8) : Int =
+  let (b, «%0») = a
+  let (nv, «%1») = «%0»
+  let (p, «%2») = «%1»
+  let (e, v) = «%2»
+  let «%3» = cvt U64 e
+  let «%4» = cvt U64 p
+  let «%5» = fcmp lt «%3» «%4»
+  if «%5» = 1 then
+    ret 1
+  else
+    let «%6» = (0, nv)
+    let «%7» = (e, «%6»)
+    let «%8» = bFits(«%7»)
+    if «%8» = 1 then
+      let «%9» = (e, v)
+      let «%10» = (p, «%9»)
+      let «%11» = (nv, «%10»)
+      let «%12» = (b, «%11»)
+      let u = fillB{n}(«%12»)
+      ret 0
+    else
+      ret 1
+
+def copyBc{m, n}(a : {Loc pub Array[m] U8 | ini >= m} * Int[m] * Int * {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int) : Int =
+  let (s, «%0») = a
+  let (sv, «%1») = «%0»
+  let (p, «%2») = «%1»
+  let (d, «%3») = «%2»
+  let (dv, «%4») = «%3»
+  let (q, c) = «%4»
+  let «%5» = (c, sv)
+  let «%6» = (p, «%5»)
+  let «%7» = bFits(«%6»)
+  let «%8» = (c, dv)
+  let «%9» = (q, «%8»)
+  let «%10» = bFits(«%9»)
+  let «%11» = «%7» + «%10»
+  if «%11» = 2 then
+    let «%12» = (q, c)
+    let «%13» = (dv, «%12»)
+    let «%14» = (d, «%13»)
+    let «%15» = (p, «%14»)
+    let «%16» = (sv, «%15»)
+    let «%17» = (s, «%16»)
+    let u = copyB{m, n}(«%17»)
+    ret 0
+  else
+    ret 1
+
+def bMust(s : Int) : Int =
+  let «%0» = cvt U64 0
+  let «%1» = cvt U64 s
+  let «%2» = fop sub «%0» «%1»
+  let m = toInt «%2»
+  let «%3» = m + s
+  ret «%3»
+
+def putBx{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * U8) : Unit =
+  let (b, «%0») = a
+  let (nv, «%1») = «%0»
+  let (p, v) = «%1»
+  let «%2» = (p, v)
+  let «%3» = (nv, «%2»)
+  let «%4» = (b, «%3»)
+  let «%5» = putBc{n}(«%4»)
+  let z = bMust(«%5»)
+  ret ()
+
+def put2x{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int) : Unit =
+  let (b, «%0») = a
+  let (nv, «%1») = «%0»
+  let (p, x) = «%1»
+  let «%2» = (p, x)
+  let «%3» = (nv, «%2»)
+  let «%4» = (b, «%3»)
+  let «%5» = put2c{n}(«%4»)
+  let z = bMust(«%5»)
+  ret ()
+
+def put4x{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * U32) : Unit =
+  let (b, «%0») = a
+  let (nv, «%1») = «%0»
+  let (p, x) = «%1»
+  let «%2» = (p, x)
+  let «%3» = (nv, «%2»)
+  let «%4» = (b, «%3»)
+  let «%5» = put4c{n}(«%4»)
+  let z = bMust(«%5»)
+  ret ()
+
+def bFixed(a : Int * Int) : Int =
+  let (z, r) = a
+  if z = 0 then
+    ret r
+  else
+    ret 255
+
+def fLe(a : Int * Int) : Int =
+  let (x, y) = a
+  let «%0» = cvt U64 y
+  let «%1» = cvt U64 x
+  let «%2» = fcmp lt «%0» «%1»
+  if «%2» = 1 then
+    ret 0
+  else
+    ret 1
+
+def fSub(a : Int * Int) : Int =
+  let (x, y) = a
+  let «%0» = (y, x)
+  let «%1» = fLe(«%0»)
+  if «%1» = 1 then
+    let «%2» = cvt U64 x
+    let «%3» = cvt U64 y
+    let «%4» = fop sub «%2» «%3»
+    let «%5» = toInt «%4»
+    ret «%5»
+  else
+    ret 0
+
+def fTimes4(x : Int) : Int =
+  let y = x + x
+  let «%0» = y + y
+  ret «%0»
+
+def fByte{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int) : Int =
+  let (b, «%0») = a
+  let (nv, p) = «%0»
+  let «%1» = (nv, p)
+  let «%2» = (b, «%1»)
+  let «%3» = getB{n}(«%2»)
+  let «%4» = cvt U64 «%3»
+  let «%5» = toInt «%4»
+  ret «%5»
+
+def fPut{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int) : Unit =
+  let (b, «%0») = a
+  let (nv, «%1») = «%0»
+  let (p, x) = «%1»
+  let «%2» = cvt U64 x
+  let «%3» = cvt U8 «%2»
+  let «%4» = (p, «%3»)
+  let «%5» = (nv, «%4»)
+  let «%6» = (b, «%5»)
+  tail putB{n}(«%6»)
+
+def fLe16{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int) : Int =
+  let (b, «%0») = a
+  let (nv, p) = «%0»
+  let «%1» = (nv, p)
+  let «%2» = (b, «%1»)
+  let «%3» = getB{n}(«%2»)
+  let lo = cvt U64 «%3»
+  let «%4» = p + 1
+  let «%5» = (nv, «%4»)
+  let «%6» = (b, «%5»)
+  let «%7» = getB{n}(«%6»)
+  let hi = cvt U64 «%7»
+  let «%8» = cvt U64 8
+  let «%9» = fop shl hi «%8»
+  let «%10» = fop or «%9» lo
+  let «%11» = toInt «%10»
+  ret «%11»
+
+def fBe16{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int) : Int =
+  let (b, «%0») = a
+  let (nv, p) = «%0»
+  let «%1» = (nv, p)
+  let «%2» = (b, «%1»)
+  let «%3» = getB{n}(«%2»)
+  let hi = cvt U64 «%3»
+  let «%4» = p + 1
+  let «%5» = (nv, «%4»)
+  let «%6» = (b, «%5»)
+  let «%7» = getB{n}(«%6»)
+  let lo = cvt U64 «%7»
+  let «%8» = cvt U64 8
+  let «%9» = fop shl hi «%8»
+  let «%10» = fop or «%9» lo
+  let «%11» = toInt «%10»
+  ret «%11»
+
+def fPutLe16{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int) : Unit =
+  let (b, «%0») = a
+  let (nv, «%1») = «%0»
+  let (p, x) = «%1»
+  let v = cvt U64 x
+  let «%2» = cvt U8 v
+  let «%3» = (p, «%2»)
+  let «%4» = (nv, «%3»)
+  let «%5» = (b, «%4»)
+  let u = putB{n}(«%5»)
+  let «%6» = p + 1
+  let «%7» = cvt U64 8
+  let «%8» = fop shr v «%7»
+  let «%9» = cvt U8 «%8»
+  let «%10» = («%6», «%9»)
+  let «%11» = (nv, «%10»)
+  let «%12» = (b, «%11»)
+  tail putB{n}(«%12»)
+
+def fBcast{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int) : Unit =
+  let (b, «%0») = a
+  let (nv, p) = «%0»
+  let «%1» = p + 6
+  let «%2» = cvt U8 255
+  let «%3» = («%1», «%2»)
+  let «%4» = (p, «%3»)
+  let «%5» = (nv, «%4»)
+  let «%6» = (b, «%5»)
+  tail fillB{n}(«%6»)
+
+def fGetW{n}(a : {Loc pub Array[n] U32 | ini >= n} * Int[n] * Int) : U32 =
+  let (w, «%0») = a
+  let (nv, i) = «%0»
+  iflt i < nv as j then
+    let «%1» = w[j]
+    let «%2» = load «%1»
+    ret «%2»
+  else
+    let «%1» = cvt U32 0
+    ret «%1»
+
+def fPutW{n}(a : {Loc pub Array[n] U32 | ini >= n} * Int[n] * Int * U32) : Unit =
+  let (w, «%0») = a
+  let (nv, «%1») = «%0»
+  let (i, x) = «%1»
+  iflt i < nv as j then
+    let «%2» = w[j]
+    let s = store «%2» x
+    ret ()
+  else
+    ret ()
+
+def fPutc{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int) : Int =
+  let (b, «%0») = a
+  let (nv, «%1») = «%0»
+  let (p, x) = «%1»
+  let «%2» = cvt U64 x
+  let «%3» = cvt U8 «%2»
+  let «%4» = (p, «%3»)
+  let «%5» = (nv, «%4»)
+  let «%6» = (b, «%5»)
+  tail putBc{n}(«%6»)
+
+def fPutLe16c{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int) : Int =
+  let (b, «%0») = a
+  let (nv, «%1») = «%0»
+  let (p, x) = «%1»
+  let «%2» = (2, nv)
+  let «%3» = (p, «%2»)
+  let «%4» = bFits(«%3»)
+  if «%4» = 1 then
+    let «%5» = (p, x)
+    let «%6» = (nv, «%5»)
+    let «%7» = (b, «%6»)
+    let u = fPutLe16{n}(«%7»)
+    ret 0
+  else
+    ret 1
+
+def fBcastc{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int) : Int =
+  let (b, «%0») = a
+  let (nv, p) = «%0»
+  let «%1» = p + 6
+  let «%2» = cvt U8 255
+  let «%3» = («%1», «%2»)
+  let «%4» = (p, «%3»)
+  let «%5» = (nv, «%4»)
+  let «%6» = (b, «%5»)
+  tail fillBc{n}(«%6»)
+
+def suiteBit(s : U32) : U32 =
+  let «%0» = cvt U32 255
+  let t = fop and s «%0»
+  let «%1» = cvt U32 8
+  let «%2» = fop shr s «%1»
+  let «%3» = cvt U32 4012
+  let «%4» = fcmp eq «%2» «%3»
+  if «%4» = 1 then
+    let «%5» = cvt U32 31
+    let «%6» = fcmp lt t «%5»
+    if «%6» = 1 then
+      let «%7» = cvt U32 1
+      let «%8» = fop shl «%7» t
+      ret «%8»
+    else
+      let «%7» = cvt U32 2147483648
+      ret «%7»
+  else
+    let «%5» = cvt U32 2147483648
+    ret «%5»
+
+def suites{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int * U32) : U32 =
+  let (b, «%0») = a
+  let (nv, «%1») = «%0»
+  let (q, «%2») = «%1»
+  let (c, x) = «%2»
+  if c = 0 then
+    ret x
+  else
+    let «%3» = (nv, q)
+    let «%4» = (b, «%3»)
+    let «%5» = get4{n}(«%4»)
+    let «%6» = suiteBit(«%5»)
+    let y = fop or x «%6»
+    let «%7» = q + 4
+    let «%8» = (c, 1)
+    let «%9» = fSub(«%8»)
+    let «%10» = («%9», y)
+    let «%11» = («%7», «%10»)
+    let «%12» = (nv, «%11»)
+    let «%13» = (b, «%12»)
+    tail suites{n}(«%13»)
+
+def rsnF7{n, o}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int * {Loc pub Array[o] U32 | ini >= o} * Int[o]) : Int =
+  let (b, «%0») = a
+  let (nv, «%1») = «%0»
+  let (q, «%2») = «%1»
+  let (e, «%3») = «%2»
+  let (rs, ol) = «%3»
+  if q = e then
+    ret 0
+  else
+    let «%4» = q + 4
+    let «%5» = («%4», e)
+    let «%6» = fLe(«%5»)
+    if «%6» = 1 then
+      let «%7» = (nv, q)
+      let «%8» = (b, «%7»)
+      let «%9» = get4{n}(«%8»)
+      let «%10» = (6, «%9»)
+      let «%11» = (ol, «%10»)
+      let «%12» = (rs, «%11»)
+      let u1 = fPutW{o}(«%12»)
+      let «%13» = cvt U32 1
+      let «%14» = (7, «%13»)
+      let «%15» = (ol, «%14»)
+      let «%16» = (rs, «%15»)
+      let u2 = fPutW{o}(«%16»)
+      ret 0
+    else
+      ret 2
+
+def rsnF6{n, o}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int * {Loc pub Array[o] U32 | ini >= o} * Int[o]) : Int =
+  let (b, «%0») = a
+  let (nv, «%1») = «%0»
+  let (q, «%2») = «%1»
+  let (e, «%3») = «%2»
+  let (rs, ol) = «%3»
+  if q = e then
+    ret 0
+  else
+    let «%4» = q + 2
+    let «%5» = («%4», e)
+    let «%6» = fLe(«%5»)
+    if «%6» = 1 then
+      let «%7» = (nv, q)
+      let «%8» = (b, «%7»)
+      let c = fLe16{n}(«%8»)
+      let «%9» = q + 2
+      let «%10» = fTimes4(c)
+      let «%11» = fTimes4(«%10»)
+      let r = «%9» + «%11»
+      let «%12» = (r, e)
+      let «%13» = fLe(«%12»)
+      if «%13» = 1 then
+        let «%14» = cvt U64 c
+        let «%15» = cvt U32 «%14»
+        let «%16» = (5, «%15»)
+        let «%17» = (ol, «%16»)
+        let «%18» = (rs, «%17»)
+        let u = fPutW{o}(«%18»)
+        let «%19» = (rs, ol)
+        let «%20» = (e, «%19»)
+        let «%21» = (r, «%20»)
+        let «%22» = (nv, «%21»)
+        let «%23» = (b, «%22»)
+        tail rsnF7{n, o}(«%23»)
+      else
+        ret 2
+    else
+      ret 2
+
+def rsnF5{n, o}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int * {Loc pub Array[o] U32 | ini >= o} * Int[o]) : Int =
+  let (b, «%0») = a
+  let (nv, «%1») = «%0»
+  let (q, «%2») = «%1»
+  let (e, «%3») = «%2»
+  let (rs, ol) = «%3»
+  if q = e then
+    ret 0
+  else
+    let «%4» = q + 2
+    let «%5» = («%4», e)
+    let «%6» = fLe(«%5»)
+    if «%6» = 1 then
+      let «%7» = (nv, q)
+      let «%8» = (b, «%7»)
+      let «%9» = fLe16{n}(«%8»)
+      let «%10» = cvt U64 «%9»
+      let «%11» = cvt U32 «%10»
+      let «%12» = (4, «%11»)
+      let «%13» = (ol, «%12»)
+      let «%14» = (rs, «%13»)
+      let u = fPutW{o}(«%14»)
+      let «%15» = q + 2
+      let «%16» = (rs, ol)
+      let «%17» = (e, «%16»)
+      let «%18» = («%15», «%17»)
+      let «%19» = (nv, «%18»)
+      let «%20» = (b, «%19»)
+      tail rsnF6{n, o}(«%20»)
+    else
+      ret 2
+
+def rsnList{n, o}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int * {Loc pub Array[o] U32 | ini >= o} * Int[o] * Int) : Int =
+  let (b, «%0») = a
+  let (nv, «%1») = «%0»
+  let (q, «%2») = «%1»
+  let (e, «%3») = «%2»
+  let (rs, «%4») = «%3»
+  let (ol, slot) = «%4»
+  if q = e then
+    ret 0
+  else
+    let «%5» = q + 2
+    let «%6» = («%5», e)
+    let «%7» = fLe(«%6»)
+    if «%7» = 1 then
+      let «%8» = (nv, q)
+      let «%9» = (b, «%8»)
+      let c = fLe16{n}(«%9»)
+      let «%10» = q + 2
+      let «%11» = fTimes4(c)
+      let r = «%10» + «%11»
+      let «%12» = (r, e)
+      let «%13» = fLe(«%12»)
+      if «%13» = 1 then
+        let «%14» = q + 2
+        let «%15» = cvt U32 0
+        let «%16» = (c, «%15»)
+        let «%17» = («%14», «%16»)
+        let «%18» = (nv, «%17»)
+        let «%19» = (b, «%18»)
+        let «%20» = suites{n}(«%19»)
+        let «%21» = (slot, «%20»)
+        let «%22» = (ol, «%21»)
+        let «%23» = (rs, «%22»)
+        let u = fPutW{o}(«%23»)
+        if slot = 2 then
+          let «%24» = (ol, 3)
+          let «%25» = (rs, «%24»)
+          let «%26» = (e, «%25»)
+          let «%27» = (r, «%26»)
+          let «%28» = (nv, «%27»)
+          let «%29» = (b, «%28»)
+          tail rsnList{n, o}(«%29»)
+        else
+          let «%24» = (rs, ol)
+          let «%25» = (e, «%24»)
+          let «%26» = (r, «%25»)
+          let «%27» = (nv, «%26»)
+          let «%28» = (b, «%27»)
+          tail rsnF5{n, o}(«%28»)
+      else
+        ret 2
+    else
+      ret 2
+
+def rsnF2{n, o}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int * {Loc pub Array[o] U32 | ini >= o} * Int[o]) : Int =
+  let (b, «%0») = a
+  let (nv, «%1») = «%0»
+  let (q, «%2») = «%1»
+  let (e, «%3») = «%2»
+  let (rs, ol) = «%3»
+  if q = e then
+    ret 0
+  else
+    let «%4» = q + 4
+    let «%5» = («%4», e)
+    let «%6» = fLe(«%5»)
+    if «%6» = 1 then
+      let «%7» = (nv, q)
+      let «%8» = (b, «%7»)
+      let «%9» = get4{n}(«%8»)
+      let «%10» = (1, «%9»)
+      let «%11» = (ol, «%10»)
+      let «%12» = (rs, «%11»)
+      let u = fPutW{o}(«%12»)
+      let «%13» = q + 4
+      let «%14» = (ol, 2)
+      let «%15» = (rs, «%14»)
+      let «%16» = (e, «%15»)
+      let «%17» = («%13», «%16»)
+      let «%18» = (nv, «%17»)
+      let «%19» = (b, «%18»)
+      tail rsnList{n, o}(«%19»)
+    else
+      ret 2
+
+def rsnDefaults{o}(a : {Loc pub Array[o] U32 | ini >= o} * Int[o]) : Unit =
+  let (rs, ol) = a
+  let «%0» = cvt U32 0
+  let «%1» = (0, «%0»)
+  let «%2» = (ol, «%1»)
+  let «%3» = (rs, «%2»)
+  let u0 = fPutW{o}(«%3»)
+  let «%4» = cvt U32 1027076
+  let «%5» = (1, «%4»)
+  let «%6» = (ol, «%5»)
+  let «%7» = (rs, «%6»)
+  let u1 = fPutW{o}(«%7»)
+  let «%8» = cvt U32 16
+  let «%9» = (2, «%8»)
+  let «%10» = (ol, «%9»)
+  let «%11» = (rs, «%10»)
+  let u2 = fPutW{o}(«%11»)
+  let «%12» = cvt U32 2
+  let «%13» = (3, «%12»)
+  let «%14» = (ol, «%13»)
+  let «%15» = (rs, «%14»)
+  let u3 = fPutW{o}(«%15»)
+  let «%16» = cvt U32 0
+  let «%17» = (4, «%16»)
+  let «%18» = (ol, «%17»)
+  let «%19» = (rs, «%18»)
+  let u4 = fPutW{o}(«%19»)
+  let «%20» = cvt U32 0
+  let «%21» = (5, «%20»)
+  let «%22» = (ol, «%21»)
+  let «%23» = (rs, «%22»)
+  let u5 = fPutW{o}(«%23»)
+  let «%24» = cvt U32 1027078
+  let «%25» = (6, «%24»)
+  let «%26» = (ol, «%25»)
+  let «%27» = (rs, «%26»)
+  let u6 = fPutW{o}(«%27»)
+  let «%28» = cvt U32 0
+  let «%29» = (7, «%28»)
+  let «%30» = (ol, «%29»)
+  let «%31» = (rs, «%30»)
+  tail fPutW{o}(«%31»)
+
+def rsnParse{n, o}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int * {Loc pub Array[o] U32 | ini >= o} * Int[o]) : Int =
+  let (b, «%0») = a
+  let (nv, «%1») = «%0»
+  let (p, «%2») = «%1»
+  let (m, «%3») = «%2»
+  let (rs, ol) = «%3»
+  let «%4» = (8, ol)
+  let «%5» = fLe(«%4»)
+  if «%5» = 0 then
+    ret 3
+  else
+    let «%6» = (rs, ol)
+    let «%7» = (m, «%6»)
+    let «%8» = (p, «%7»)
+    let «%9» = (nv, «%8»)
+    let «%10» = (b, «%9»)
+    tail rsnParse8{n, o}(«%10»)
+
+def rsnParse8{n, o}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int * {Loc pub Array[o] U32 | ini >= o} * Int[o]) : Int =
+  let (b, «%0») = a
+  let (nv, «%1») = «%0»
+  let (p, «%2») = «%1»
+  let (m, «%3») = «%2»
+  let (rs, ol) = «%3»
+  let «%4» = (rs, ol)
+  let u = rsnDefaults{o}(«%4»)
+  let «%5» = p + 2
+  let «%6» = («%5», m)
+  let «%7» = fLe(«%6»)
+  if «%7» = 1 then
+    let «%8» = p + 2
+    let «%9» = p + 1
+    let «%10» = (nv, «%9»)
+    let «%11» = (b, «%10»)
+    let «%12» = fByte{n}(«%11»)
+    let e = «%8» + «%12»
+    let «%13» = (e, m)
+    let «%14» = fLe(«%13»)
+    if «%14» = 1 then
+      let «%15» = (nv, p)
+      let «%16» = (b, «%15»)
+      let «%17» = fByte{n}(«%16»)
+      if «%17» = 48 then
+        let «%18» = p + 4
+        let «%19» = («%18», e)
+        let «%20» = fLe(«%19»)
+        if «%20» = 1 then
+          let «%21» = p + 2
+          let «%22» = (nv, «%21»)
+          let «%23» = (b, «%22»)
+          let v = fLe16{n}(«%23»)
+          let «%24» = cvt U64 v
+          let «%25» = cvt U32 «%24»
+          let «%26» = (0, «%25»)
+          let «%27» = (ol, «%26»)
+          let «%28» = (rs, «%27»)
+          let u0 = fPutW{o}(«%28»)
+          if v = 1 then
+            let «%29» = p + 4
+            let «%30» = (rs, ol)
+            let «%31» = (e, «%30»)
+            let «%32» = («%29», «%31»)
+            let «%33» = (nv, «%32»)
+            let «%34» = (b, «%33»)
+            tail rsnF2{n, o}(«%34»)
+          else
+            ret 1
+        else
+          ret 2
+      else
+        ret 1
+    else
+      ret 2
+  else
+    ret 2
+
+def bitW(a : U32 * U32) : Int =
+  let (w, t) = a
+  let «%0» = fop shr w t
+  let «%1» = cvt U32 1
+  let «%2» = fop and «%0» «%1»
+  let «%3» = cvt U64 «%2»
+  let «%4» = toInt «%3»
+  ret «%4»
+
+def mfpPolicy(a : U32 * U32) : Int * Int =
+  let (x, g) = a
+  let «%0» = cvt U32 7
+  let «%1» = (x, «%0»)
+  let «%2» = bitW(«%1»)
+  if «%2» = 1 then
+    let «%3» = cvt U32 1027078
+    let «%4» = fcmp eq g «%3»
+    if «%4» = 1 then
+      let «%5» = (0, 1)
+      ret «%5»
+    else
+      let «%5» = (7, 0)
+      ret «%5»
+  else
+    let «%3» = cvt U32 6
+    let «%4» = (x, «%3»)
+    let «%5» = bitW(«%4»)
+    if «%5» = 1 then
+      let «%6» = (6, 0)
+      ret «%6»
+    else
+      let «%6» = (0, 0)
+      ret «%6»
+
+def rsnPolicy{o}(a : {Loc pub Array[o] U32 | ini >= o} * Int[o]) : Int * Int =
+  let (rs, ol) = a
+  let «%0» = (ol, 1)
+  let «%1» = (rs, «%0»)
+  let «%2» = fGetW{o}(«%1»)
+  let «%3» = cvt U32 1027076
+  let «%4» = fcmp eq «%2» «%3»
+  if «%4» = 1 then
+    let «%5» = (ol, 2)
+    let «%6» = (rs, «%5»)
+    let «%7» = fGetW{o}(«%6»)
+    let «%8» = cvt U32 4
+    let «%9» = («%7», «%8»)
+    let «%10» = bitW(«%9»)
+    if «%10» = 1 then
+      let «%11» = (ol, 3)
+      let «%12» = (rs, «%11»)
+      let «%13» = fGetW{o}(«%12»)
+      let «%14» = cvt U32 2
+      let «%15» = («%13», «%14»)
+      let «%16» = bitW(«%15»)
+      if «%16» = 1 then
+        let «%17» = (ol, 4)
+        let «%18» = (rs, «%17»)
+        let «%19» = fGetW{o}(«%18»)
+        let «%20» = (ol, 6)
+        let «%21» = (rs, «%20»)
+        let «%22» = fGetW{o}(«%21»)
+        let «%23» = («%19», «%22»)
+        tail mfpPolicy(«%23»)
+      else
+        let «%17» = (5, 0)
+        ret «%17»
+    else
+      let «%11» = (4, 0)
+      ret «%11»
+  else
+    let «%5» = (3, 0)
+    ret «%5»
+
+def rsnBuild{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int) : Int =
+  let (b, «%0») = a
+  let (nv, «%1») = «%0»
+  let (p, mfp) = «%1»
+  let «%2» = p + 22
+  let «%3» = («%2», nv)
+  let «%4» = fLe(«%3»)
+  if «%4» = 1 then
+    let «%5» = cvt U32 806617344
+    let «%6» = (p, «%5»)
+    let «%7» = (nv, «%6»)
+    let «%8» = (b, «%7»)
+    let e0 = put4c{n}(«%8»)
+    let «%9» = p + 4
+    let «%10» = cvt U32 1027076
+    let «%11» = («%9», «%10»)
+    let «%12» = (nv, «%11»)
+    let «%13» = (b, «%12»)
+    let «%14» = put4c{n}(«%13»)
+    let e1 = e0 + «%14»
+    let «%15» = p + 8
+    let «%16» = cvt U32 16777231
+    let «%17» = («%15», «%16»)
+    let «%18» = (nv, «%17»)
+    let «%19» = (b, «%18»)
+    let «%20» = put4c{n}(«%19»)
+    let e2 = e1 + «%20»
+    let «%21» = p + 12
+    let «%22» = cvt U32 2885943552
+    let «%23» = («%21», «%22»)
+    let «%24» = (nv, «%23»)
+    let «%25» = (b, «%24»)
+    let «%26» = put4c{n}(«%25»)
+    let e3 = e2 + «%26»
+    let «%27» = p + 16
+    let «%28» = cvt U32 1027074
+    let «%29» = («%27», «%28»)
+    let «%30» = (nv, «%29»)
+    let «%31» = (b, «%30»)
+    let «%32» = put4c{n}(«%31»)
+    let e4 = e3 + «%32»
+    let «%33» = fTimes4(mfp)
+    let «%34» = fTimes4(«%33»)
+    let k = fTimes4(«%34»)
+    let «%35» = p + 20
+    let «%36» = k + k
+    let «%37» = («%35», «%36»)
+    let «%38» = (nv, «%37»)
+    let «%39» = (b, «%38»)
+    let «%40» = fPutLe16c{n}(«%39»)
+    let e5 = e4 + «%40»
+    if e5 = 0 then
+      ret 22
+    else
+      ret 0
+  else
+    ret 0
+
+def rsnSame{m, n}(a : {Loc pub Array[m] U8 | ini >= m} * Int[m] * Int * {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int) : Int =
+  let (x, «%0») = a
+  let (xl, «%1») = «%0»
+  let (p, «%2») = «%1»
+  let (y, «%3») = «%2»
+  let (yl, q) = «%3»
+  let «%4» = p + 1
+  let «%5» = (xl, «%4»)
+  let «%6» = (x, «%5»)
+  let lx = fByte{m}(«%6»)
+  let «%7» = q + 1
+  let «%8» = (yl, «%7»)
+  let «%9» = (y, «%8»)
+  let ly = fByte{n}(«%9»)
+  let «%10» = cvt U64 lx
+  let «%11» = cvt U64 ly
+  let «%12» = fcmp eq «%10» «%11»
+  if «%12» = 1 then
+    let «%13» = 2 + lx
+    let «%14» = (q, «%13»)
+    let «%15» = (yl, «%14»)
+    let «%16» = (y, «%15»)
+    let «%17» = (p, «%16»)
+    let «%18» = (xl, «%17»)
+    let «%19» = (x, «%18»)
+    tail diffB{m, n}(«%19»)
+  else
+    ret 1

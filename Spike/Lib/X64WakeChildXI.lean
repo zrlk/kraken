@@ -40,6 +40,8 @@ import Spike.Lib.X64WakeWorkerX
 import Spike.Lib.X64WakeQ
 import Spike.Lib.X64PlaceWRt
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64WakeChildXI
 
 open CoreLang CoreTerm
@@ -144,7 +146,7 @@ theorem childSeg_XL
     (hp : Lays exe SccCode.wakeCells kp) (hend : endPc = endOf exe SccCode.wakeCells kp)
     {Λw : Scc.Sem.Layout} {lbl' : WeakMem.AllocLabel → Option Nat} {cSf : WeakMem.Address} {W : BitVec 64}
     {r0 : Range} {X : State → Prop} {t : Spike.Lib.X64WakeA64.Cfg} {s : TermRun.Cfg}
-    (h : Spike.Lib.X64WakePreA.ClonePre (Ly).Λ r0 (r1Of (Ly).lab) X lbl t s)
+    (h : Spike.Lib.X64WakePreA.ClonePre lbs (Ly).Λ r0 (r1Of (Ly).lab) X lbl t s)
     (hX : ∀ st, X st → st.exe = exe ∧ st.endPc = endPc ∧ st.decls = {})
     {own : Own} {q : TcbGG} (hPC : ∀ st, X st → PreChild ms0 own (Ly).lab q st)
     (hflag : ∀ x, Scc.Sem.wordAddr lbl cSf = some x → Consumer1.LocIn (Ly).Λ.shared (Scc.Sem.wordLoc x))
@@ -223,7 +225,7 @@ theorem childSeg_XL
     fun hv1 htag hv2 hS htp4 hT hown hSx hw hv1' hv2' hheap hme => ?_⟩⟩
   have hv := hv1
   rw [hw] at hv
-  obtain ⟨-, x, hx, hcx⟩ := hv
+  obtain ⟨-, x, hx, hcx⟩ := Scc.Sem.RefRep.exact_iff.mp hv
   obtain ⟨c1, c2⟩ := word_out hwf hb hpos (a := BitVec.ofNat 64 x) (hflag x hx)
   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at c1 c2
   exact (hk w1 w2).2 hv1 htag hv2 (by omega) (by omega) hS htp4 hT hown hSx hw hv1' hv2' hheap hme
@@ -236,7 +238,7 @@ theorem childSeg_XI (T' : BitVec 64) (g : Gh)
     (hp : Lays exe SccCode.wakeCells kp) (hend : endPc = endOf exe SccCode.wakeCells kp)
     {Λw : Scc.Sem.Layout} {lbl' : WeakMem.AllocLabel → Option Nat} {cSf : WeakMem.Address} {W : BitVec 64}
     {r0 : Range} {X : State → Prop} {t : Spike.Lib.X64WakeA64.Cfg} {s : TermRun.Cfg}
-    (h : Spike.Lib.X64WakePreA.ClonePre (Ly).Λ r0 (r1Of (Ly).lab) X g.lbl t s)
+    (h : Spike.Lib.X64WakePreA.ClonePre lbs (Ly).Λ r0 (r1Of (Ly).lab) X g.lbl t s)
     (hX : ∀ st, X st → st.exe = exe ∧ st.endPc = endPc ∧ st.decls = {})
     {own : Own} {q : TcbGG} (hPC : ∀ st, X st → PreChild (wakeMs hpl i g) own (Ly).lab q st)
     (hflag : ∀ x, Scc.Sem.wordAddr g.lbl cSf = some x → Consumer1.LocIn (Ly).Λ.shared (Scc.Sem.wordLoc x))

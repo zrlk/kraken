@@ -20,6 +20,8 @@ text with GNU `as`'s sizes and label offsets), and there is a fourth parse,
 import Spike.Lib.X64WakeSpawnR
 import Spike.Lib.X64WakeParse
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64WakeSpawnRP
 
 open CoreLang CoreTerm
@@ -52,9 +54,9 @@ theorem wake_obligations_REP {Ab Ac : State → Prop} {arch : WeakMem.Arch} {B :
       callOf abi th = some (.clone stack tls) → 0 < r.toNat → r.toNat < pidMax →
       CertAfter abi Arch.tso ((target (kernel 2) E).marks certAsm (Ly).Λ)
         tid (afterClone abi d tid th stack tls r) →
-      ∃ s', (wakeS arch).Run s [] s' ∧ (X64WakeAssemblyR.QR hp i certAsm (parsed_outLit hP).1 arch R1 r0 r1).Post
+      ∃ s', (wakeS arch).Run s [] s' ∧ (X64WakeAssemblyR.QR Spike.Lib.X64WakeT1.wakeLbs hp i certAsm (parsed_outLit hP).1 arch R1 r0 r1).Post
         (Ly).Λ (afterClone abi d tid th stack tls r) s') :
-    WakeObligations arch (Ly).Λ B certAsm (X64WakeAssemblyR.QR hp i certAsm (parsed_outLit hP).1 arch R1 r0 r1)
+    WakeObligations arch (Ly).Λ B certAsm (X64WakeAssemblyR.QR Spike.Lib.X64WakeT1.wakeLbs hp i certAsm (parsed_outLit hP).1 arch R1 r0 r1)
       E (TiPre Ab Ac) :=
   wake_obligations_RE hp i (parsed_outLit hP).1 (parsed_outLit hP).2.1 (parsed_outLit hP).2.2.1
     (parsed_outLit hP).2.2.2 hE O spawn
@@ -73,11 +75,11 @@ theorem wake_obligations_RSP {Ab Ac : State → Prop} {arch : WeakMem.Arch} {B :
       ⟨Spike.Lib.X64WakeGOf2.lim2A (Ly), 8⟩ = 0)
     (hwide : Scc.Cert.WideX64.ExeWide (Ly).exe)
     /- OPEN -/
-    (hpre : HPre hp i certAsm E arch R1 (X64WakeAssemblyR.μR hp i certAsm)
+    (hpre : HPre Spike.Lib.X64WakeT1.wakeLbs hp i certAsm E arch R1 (X64WakeAssemblyR.μR hp i certAsm)
       (X64WakeAssemblyR.MR hp i certAsm (parsed_outLit hP).1) r0 r1)
-    (hMainR : HMainR hp i certAsm E arch R1 (X64WakeAssemblyR.μR hp i certAsm)
+    (hMainR : HMainR Spike.Lib.X64WakeT1.wakeLbs hp i certAsm E arch R1 (X64WakeAssemblyR.μR hp i certAsm)
       (X64WakeAssemblyR.MR hp i certAsm (parsed_outLit hP).1) r0 r1) :
-    WakeObligations arch (Ly).Λ B certAsm (X64WakeAssemblyR.QR hp i certAsm (parsed_outLit hP).1 arch R1 r0 r1)
+    WakeObligations arch (Ly).Λ B certAsm (X64WakeAssemblyR.QR Spike.Lib.X64WakeT1.wakeLbs hp i certAsm (parsed_outLit hP).1 arch R1 r0 r1)
       E (TiPre Ab Ac) :=
   wake_obligations_RS hp i (parsed_outLit hP).1 (parsed_outLit hP).2.1 (parsed_outLit hP).2.2.1
     (parsed_outLit hP).2.2.2 hE O hlo hA13 hpin2 hinit2 hwide hpre hMainR

@@ -123,7 +123,7 @@ structure MainWcPS (W : FragS isaLSE2) (K : State → State → Prop) (p : Prog)
   hlim : ∀ σ c, JrT Jr t R σ c → LimOk (ms []) F exe endPc (tcbA σ.regs 8) (σ.regs.SP.toBitVec - (144 : Int64).toBitVec)
   hloc : ∀ σ c, JrT Jr t R σ c → ∃ c', LocalRun p c c' ∧ Jr1 σ c'
   hq : ∀ σ c, Jr1 σ c → ∃ q : Call, q.OKB (ms []) (_root_.Executable.labels exe).label ∧ q.c0 = c ∧
-    q.h = 256#64 ∧ q.k = 1#64 ∧ q.u (ms []) = 2#64
+    q.h = 263#64 ∧ q.k = 1#64 ∧ q.u (ms []) = 2#64
   hbox : ∀ q : AGB (ms []) (_root_.Executable.labels exe).label, (∃ σ, Jr1 σ q.1.c0) → BoxW lbl q.1
   hcell0 : ∀ q : AGB (ms []) (_root_.Executable.labels exe).label, (∃ σ, Jr1 σ q.1.c0) → ∀ o : Nat,
     (ms []).lo o → o + (ms []).units 1 q.1.τ ≤ (ms []).cells →
@@ -198,7 +198,7 @@ theorem hello_main_wc_segWS (hK : (ms []).K = some abi) (hK' : (ms [fr]).K = som
       (σ.regs.SP.toBitVec - (80 : Int64).toBitVec - (48 : Int64).toBitVec))
     (hloc : ∀ σC σ c, mRdJ0 J' σC σ c → ∃ c', LocalRun p c c' ∧ J1 σC σ c')
     (hq : ∀ σC σ c, J1 σC σ c → ∃ q : Call, q.OK (ms [fr]) (_root_.Executable.labels exe).label ∧ q.c0 = c ∧
-      q.h = 257#64 ∧ q.k = 2#64 ∧ q.u (ms [fr]) = 3#64)
+      q.h = 271#64 ∧ q.k = 2#64 ∧ q.u (ms [fr]) = 3#64)
     (hmem : ∀ q : Call, q.OK (ms [fr]) (_root_.Executable.labels exe).label → ∀ a : BitVec 64,
       (a = BitVec.ofNat 64 (ms [fr]).ctr ∨
         ∃ o, o + (ms [fr]).units q.n q.τ ≤ (ms [fr]).cells ∧ a.toNat = q.hdrAt (ms [fr]) o) →

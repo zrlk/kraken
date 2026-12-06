@@ -1,0 +1,10 @@
+Promises.TVal : Type
+Promises.TVal.val : Promises.TVal → WeakMem.Val
+Promises.rmwNewVal : (WeakMem.Reg → Promises.TVal) → WeakMem.Expr → WeakMem.Val
+  := fun regs x =>
+  match x with
+  | WeakMem.Expr.const c => c
+  | WeakMem.Expr.reg r => (regs r).val
+WeakMem.Expr : Type
+WeakMem.Reg : Type
+WeakMem.Val : Type

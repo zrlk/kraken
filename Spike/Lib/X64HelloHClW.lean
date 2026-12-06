@@ -34,6 +34,8 @@ import Spike.Lib.Handover
 import Spike.Lib.X64WakeOSplit
 import Spike.Lib.X64WakeWcSp4Seg
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloHClW
 
 open CoreLang CoreTerm
@@ -100,7 +102,7 @@ through its clone component, so pass an `H1StmtH` with no landing. -/
 theorem hClH_of (hN : NodesA Λ helloSrc μ rd G own ar (I3 ar L0 ls0 inv0 inv1 inv2) ab Cl)
     (hT : TakeSiteS helloSrc μ (I3 ar L0 ls0 inv0 inv1 inv2)) (hCl : ∀ s, Cl s → pcOf s = clonePcH L)
     (h0 : H0StmtH W0 K L0 ms0 L Start inv0) (h1 : H1StmtH W1 K ar L0 ms1 L Rd inv1)
-    (h2 : H2StmtH W2 K ar L0 ms2 L endPc Box inv2)
+    (h2 : H2StmtH lbs W2 K ar L0 ms2 L endPc Box inv2)
     (hbd : L.stacksA.toNat + 32768 < 2 ^ 64)
     (hown2 : ∀ l b n l' b' n' s c fs, inv2 l b n l' b' n' s c fs → pcOf s = clonePcH L →
       Owned L.Λ (r1Of L.lab) s)
@@ -115,10 +117,10 @@ theorem hClH_of (hN : NodesA Λ helloSrc μ rd G own ar (I3 ar L0 ls0 inv0 inv1 
     (hcall : Scc.Sem.Kernel.callOf abi th = some (.clone st tl))
     (hcert : Scc.Sem.CertOkC A (Scc.Sem.Kernel.certSem abi A μ x 0) 0 th mem)
     (hH : HeldOk2 L.Λ (r0Of L.lab) (r1Of L.lab) th.st d.2.held)
-    (htid : th0.tidLbl = some (mainTidLbl 2))
-    (hbuf : ∀ l ws lb, SpawnSrcH l ws ⟨th0.term, th0.env, hd⟩ →
+    (htid : th0.tidLbl = some (mainTidLbl lbs))
+    (hbuf : ∀ l ws lb, SpawnSrcH lbs l ws ⟨th0.term, th0.env, hd⟩ →
       ws.head? = some (TermRun.cst (.loc ⟨lb, 0⟩ 0)) → BufAtSpawn s lb) :
-    ClonePreH L.Λ (r0Of L.lab) (r1Of L.lab) (· = th.st) lbl d s := by
+    ClonePreH lbs L.Λ (r0Of L.lab) (r1Of L.lab) (· = th.st) lbl d s := by
   have hpc := pc_of_cloneH hN hT hCl hI hsys hcall
   have hci := i3_cloneInvH h0 h1 h2 hI hpc
   have hprom : th.prom = [] :=

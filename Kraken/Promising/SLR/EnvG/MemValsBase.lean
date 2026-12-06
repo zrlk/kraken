@@ -96,6 +96,8 @@ def ValX {σ : Type} (L : Loc → Prop) (V : Val → Prop) (P : σ → Prop) : E
   | .rmw _ _ l op ret => ∀ old, (L l → V old) →
       (∀ new, op old = some new → L l → V new) ∧ ValX L V P (ret old)
   | .fence _ ret => ∀ u, ValX L V P (ret u)
+  | .devRead _ _ dl vals ret => ∀ v ∈ vals, (L dl → V v) ∧ ValX L V P (ret v)
+  | .devWrite _ _ dl wv ret => (L dl → V wv) ∧ ∀ u, ValX L V P (ret u)
 
 variable {L : Loc → Prop} {V : Val → Prop}
 
@@ -141,6 +143,8 @@ theorem valX_of_all_empty {σ : Type} {P : σ → Prop} (V : Val → Prop) :
   | .store _ _ _ _ _, h => ⟨False.elim, fun b => valX_of_all_empty V (h b)⟩
   | .rmw _ _ _ _ _, h => fun old _ => ⟨fun _ _ h => h.elim, valX_of_all_empty V (h old)⟩
   | .fence _ _, h => fun u => valX_of_all_empty V (h u)
+  | .devRead .., h => fun v _ => ⟨False.elim, valX_of_all_empty V (h v)⟩
+  | .devWrite .., h => ⟨False.elim, fun u => valX_of_all_empty V (h u)⟩
 
 /-- `ValX` is monotone in the leaf condition. -/
 theorem ValX.mono {σ : Type} {P P' : σ → Prop} (hP : ∀ s, P s → P' s) :
@@ -152,6 +156,8 @@ theorem ValX.mono {σ : Type} {P P' : σ → Prop} (hP : ∀ s, P s → P' s) :
   | .store _ _ _ _ _, h => ⟨h.1, fun b => ValX.mono hP (h.2 b)⟩
   | .rmw _ _ _ _ _, h => fun old ho => ⟨(h old ho).1, ValX.mono hP (h old ho).2⟩
   | .fence _ _, h => fun u => ValX.mono hP (h u)
+  | .devRead .., h => fun v hv => ⟨(h v hv).1, ValX.mono hP (h v hv).2⟩
+  | .devWrite .., h => ⟨h.1, fun u => ValX.mono hP (h.2 u)⟩
 
 /-! ## Preservation by runs, steps and certified promises -/
 
@@ -164,7 +170,7 @@ context's memory (a fulfilment leaves the memory unchanged). -/
 theorem memVals_write {xr : View} {c : Ctx} {k : StoreKind} {xcl : Bool} {l : Loc} {v : Val} {tr : Option Time}
     {extra : View} {c' : Ctx} (h : c' ∈ writeSuccs A tid iv c k xcl l v tr extra xr) (hv : L l → V v)
     (hm : MemVals L V c.mem) : MemVals L V c'.mem := by
-  rcases (mem_writeSuccs A tid).mp h with ⟨t, -, w, -, -, -, -, -, rfl⟩ | ⟨-, rfl⟩
+  rcases (mem_writeSuccs A tid).mp h with ⟨t, -, w, -, -, -, -, hwdv, -, rfl⟩ | ⟨-, rfl⟩
   · exact hm
   · exact hm.append hv
 

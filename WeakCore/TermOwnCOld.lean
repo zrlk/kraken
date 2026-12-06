@@ -1,5 +1,6 @@
 import WeakCore.TermOwnCPin
 import WeakCore.TermOverCrX
+import WeakCore.TermGuardG
 
 /-! # TermOwnCOld: the owner's cover at an old frontier cell across a KindC step (ownC)
 
@@ -142,9 +143,8 @@ theorem _root_.TermOwnCOldR.le_rpSum : ∀ (RS : List (AllocLabel × Cell × Ter
         exact Res.le_add_right _ _
       · exact Res.le_trans (TermOwnCOldR.le_rpSum RS y h) (TermOverCrW.le_add_leftR _ _)
 
-/-- (Master of `overCr_old`) **The owner's cover at an old
-frontier cell across a step, with re-pin items.** -/
-theorem _root_.TermOwnCOldR.overCr_oldR {E E' : TEnv} {s s' : St} {cr cr' : Ts → Res} {l : AllocLabel} {c : Cell}
+/-- `overCr_oldR` at any guard `G` with `GuardOK G` (`overCr_oldR` is its `WinG` instance). -/
+theorem _root_.TermOwnCOldR.overCr_oldRG {G : TermGuardG.Guard} {E E' : TEnv} {s s' : St} {cr cr' : Ts → Res} {l : AllocLabel} {c : Cell}
     {RS : List (AllocLabel × Cell × TermPiece.CrIt)}
     (hpre : ∀ t, t < s.mem.size → s'.mem[t]? = s.mem[t]?)
     (hP : ∀ t, t ∈ s.promises → t < s.mem.size)
@@ -165,11 +165,11 @@ theorem _root_.TermOwnCOldR.overCr_oldR {E E' : TEnv} {s s' : St} {cr cr' : Ts �
     (hz : ∀ t m, t ∈ s'.promises → s.mem[t]? = some m → m.loc.label = l → ¬ WordUnit E m.loc →
       cr' t ≠ .zero → cr t ≠ .zero ∨ ∃ y ∈ RS, y.1 = l ∧ y.2.2.1 = t)
     (hcovN : ∀ o tw, TermOverCr.CovU E' c l o → ¬ VisU E' ⟨l, o⟩ → TermPlant.LowOwn s' ⟨l, o⟩ tw →
-      TermOverCr.WinG E' s' l o tw → TermPlant.OverT E' s' ⟨l, o⟩ tw →
+      G E' s' l c o tw → TermPlant.OverT E' s' ⟨l, o⟩ tw →
       (TermOverCr.CovU E c l o ∧ ¬ VisU E ⟨l, o⟩ ∧ TermPlant.LowOwn s ⟨l, o⟩ tw ∧
-        TermOverCr.WinG E s l o tw ∧ TermPlant.OverT E s ⟨l, o⟩ tw) ∨
+        G E s l c o tw ∧ TermPlant.OverT E s ⟨l, o⟩ tw) ∨
       (∃ x, TermOwnCOld.ZeroIt E' s' l c tw x) ∨ ∃ y ∈ RS, y.1 = l ∧ TermPiece.CrCov y.2.2 o)
-    (hpreC : TermOverCr.OverCrE E s cr l c) : TermOverCr.OverCrE E' s' cr' l c := by
+    (hpreC : TermGuardG.OverCrEG G E s cr l c) : TermGuardG.OverCrEG G E' s' cr' l c := by
   obtain ⟨Gs, ⟨h1, h2, h3, h4, h5⟩, hHL⟩ := hpreC
   have hdrop : ∀ x ∈ Gs, x.1 ∉ s'.promises → ∀ usS, accs x.2.2.1 = some usS → ∀ o th0, x.2.1 ≤ o →
       o < x.2.1 + nWords usS → TermPlant.LowOwn s ⟨l, o⟩ th0 → th0 ∉ s'.promises := by
@@ -237,7 +237,7 @@ theorem _root_.TermOwnCOldR.overCr_oldR {E E' : TEnv} {s s' : St} {cr cr' : Ts �
     show x.2.2.2.2.1 ≤ (if x.1 ∈ Gk.map (·.1) then cr x.1 else .zero)
     simp only [hm, ↓reduceIte]
     exact a12
-  refine TermOwnCP.overCr_assemble hcpl hni (Gk ++ TermOwnCOld.zeroWL E' s' l c ++ TermOverCrX.rpL RS l)
+  refine TermOwnCP.overCr_assembleG hcpl hni (Gk ++ TermOwnCOld.zeroWL E' s' l c ++ TermOverCrX.rpL RS l)
     ?_ ?_ ?_ ?_ ?_ ?_
   · intro x hx
     rcases List.mem_append.1 hx with hx | hx
@@ -322,6 +322,38 @@ theorem _root_.TermOwnCOldR.overCr_oldR {E E' : TEnv} {s s' : St} {cr cr' : Ts �
         (List.mem_map.2 ⟨x, (hmemK x).2 ⟨hx, hx1 ▸ ht⟩, hx1⟩))
     · exact List.mem_append_right _
         (List.mem_map.2 ⟨y.2.2, TermOverCrX.mem_rpL.2 ⟨y, hy, hyl, rfl⟩, hyt⟩)
+
+#print axioms TermOwnCOldR.overCr_oldRG
+
+/-- (Master of `overCr_old`) **The owner's cover at an old
+frontier cell across a step, with re-pin items.** -/
+theorem _root_.TermOwnCOldR.overCr_oldR {E E' : TEnv} {s s' : St} {cr cr' : Ts → Res} {l : AllocLabel} {c : Cell}
+    {RS : List (AllocLabel × Cell × TermPiece.CrIt)}
+    (hpre : ∀ t, t < s.mem.size → s'.mem[t]? = s.mem[t]?)
+    (hP : ∀ t, t ∈ s.promises → t < s.mem.size)
+    (hsub : ∀ t, t ∈ s'.promises → t ∈ s.promises)
+    (hsto : E.sto l = some c)
+    (hcpl : Ty.coupledOKIn [] c.ty = true) (hni : noIallV c.ty = true)
+    (hstoL : E'.sto l = E.sto l) (hV : ∀ S ws R0, ValOfR E S ws R0 → ValOfR E' S ws R0)
+    (hPU : ∀ o tw', TermPlant.LowOwn s' ⟨l, o⟩ tw' → FirstW s'.mem ⟨l, o⟩ tw' → PredU E ⟨l, o⟩ →
+      PredU E' ⟨l, o⟩)
+    (hFP : ∀ t m, t ∈ s.promises → t ∉ s'.promises → s.mem[t]? = some m → m.loc.label = l →
+      ¬ WordUnit E m.loc → ∀ q S usS, TermPiece.Piece c.ty q S → accs S = some usS → q ≤ m.loc.offset →
+        m.loc.offset < q + nWords usS → ∀ o th0, q ≤ o → o < q + nWords usS →
+          TermPlant.LowOwn s ⟨l, o⟩ th0 → th0 ∉ s'.promises)
+    (hRS : TermPiece.RepinQh E' s' RS)
+    (hcrT : ∀ t m, t ∈ s'.promises → s.mem[t]? = some m → m.loc.label = l → ¬ WordUnit E m.loc →
+      cr t + TermPiece.rpSum RS t ≤ cr' t)
+    (hcrR : ∀ t, TermPiece.rpSum RS t ≤ cr' t)
+    (hz : ∀ t m, t ∈ s'.promises → s.mem[t]? = some m → m.loc.label = l → ¬ WordUnit E m.loc →
+      cr' t ≠ .zero → cr t ≠ .zero ∨ ∃ y ∈ RS, y.1 = l ∧ y.2.2.1 = t)
+    (hcovN : ∀ o tw, TermOverCr.CovU E' c l o → ¬ VisU E' ⟨l, o⟩ → TermPlant.LowOwn s' ⟨l, o⟩ tw →
+      TermOverCr.WinG E' s' l o tw → TermPlant.OverT E' s' ⟨l, o⟩ tw →
+      (TermOverCr.CovU E c l o ∧ ¬ VisU E ⟨l, o⟩ ∧ TermPlant.LowOwn s ⟨l, o⟩ tw ∧
+        TermOverCr.WinG E s l o tw ∧ TermPlant.OverT E s ⟨l, o⟩ tw) ∨
+      (∃ x, TermOwnCOld.ZeroIt E' s' l c tw x) ∨ ∃ y ∈ RS, y.1 = l ∧ TermPiece.CrCov y.2.2 o)
+    (hpreC : TermOverCr.OverCrE E s cr l c) : TermOverCr.OverCrE E' s' cr' l c :=
+  TermOwnCOldR.overCr_oldRG (G := TermGuardG.winGg) hpre hP hsub hsto hcpl hni hstoL hV hPU hFP hRS hcrT hcrR hz hcovN hpreC
 
 /-- **The owner's cover at an old frontier cell across a step.** -/
 theorem overCr_old {E E' : TEnv} {s s' : St} {cr cr' : Ts → Res} {l : AllocLabel} {c : Cell}

@@ -26,6 +26,8 @@ that it satisfies `ok`. The listing is wake.w's certificate
 import Spike.Lib.WakeInstFields
 import Spike.Lib.WakeWorkerSide
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeOkW
 
 open Kraken.Promising Kraken.Promising.AArch64 Scc.Sem
@@ -107,7 +109,7 @@ theorem okW_of_clone {Λ : Scc.Sem.Layout} {lbl' : WeakMem.AllocLabel → Option
     /- OPEN: the spawn's placement and `c`'s label are the
     worker side's -/ (hlbl : lbl = lbl') (hcS : (⟨l, 0⟩ : WeakMem.Address) = cSf) :
     okW Λ lbl' cSf (recW T S lbl lsize l pT cw) := by
-  obtain ⟨-, x, hx, -⟩ := hv
+  obtain ⟨-, x, hx, -⟩ := Scc.Sem.RefRep.exact_iff.mp hv
   have hb : lbl l = some x := by
     simp only [wordAddr, Option.map_eq_some_iff] at hx
     obtain ⟨b, hb, hbx⟩ := hx
@@ -126,7 +128,7 @@ theorem okW_of_clone {Λ : Scc.Sem.Layout} {lbl' : WeakMem.AllocLabel → Option
 are `ClonePre`'s (`clonePre_cw`, the placement `lbl` its). -/
 theorem okW_of_clonePre {pfx : String} {Λ Λc : Scc.Sem.Layout} {r0 r1 : Range} {X : State → Prop}
     {lbl : WeakMem.AllocLabel → Option Nat} {t : WakeA64.Cfg} {s : TermRun.Cfg}
-    (h : WakePreA.ClonePre pfx Λc r0 r1 X lbl t s) :
+    (h : WakePreA.ClonePre lbs pfx Λc r0 r1 X lbl t s) :
     ∃ (th0 : TermRun.TTh) (l : WeakMem.AllocLabel), s.ths = #[th0] ∧
       TermRun.evalAt th0.env (.var "c") = some (.ptr .pub .int, [TermRun.cst (.loc ⟨l, 0⟩ 0)]) ∧
       ∀ {lbl' : WeakMem.AllocLabel → Option Nat} {cSf : WeakMem.Address} {T S : Nat}

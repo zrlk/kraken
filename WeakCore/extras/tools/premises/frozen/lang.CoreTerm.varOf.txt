@@ -1,0 +1,7 @@
+CoreTerm.At : Type
+CoreTerm.M : Type u_1 → Type u_1
+CoreTerm.varOf : CoreTerm.At → CoreTerm.M String
+  := fun x =>
+  match x with
+  | CoreTerm.At.var y => pure y
+  | x => throw "expected a variable"

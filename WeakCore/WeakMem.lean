@@ -38,14 +38,18 @@ it is pointless, as `check-herd.sh` regenerates it before every run.
   ./ablate.sh                          -- show which TSO rules are load-bearing
 
 The reference verdicts come from herd7 master (7.58+1, rev ad8e24e, 2026-10-02,
-built from github.com/herd/herdtools7); release 7.58 agrees with it on every
-verdict and state count below.  Only the `aarch64` suite runs
-against a bundled herdtools7 model (`aarch64.cat`) unchanged.  The other two do
-not, and the reason is this: neither bundled
-x86 model orders read-modify-writes, and the bundled aarch64 model treats
+built from github.com/herd/herdtools7).  The AArch64 suites are checked against
+the Arm ARM M.d edition of the model as shipped in that build
+(`herd/libdir/aarch64/ArmARM-M.d/`, given to herd7 with -I), not herd's
+top-level development `aarch64.cat`; check-herd.sh pins the herd7 version and a
+digest of that directory.  Only the `aarch64` suite runs against the M.d model
+(`aarch64.cat`) unchanged.  The other two do not, and
+the reason is this: neither bundled
+x86 model orders read-modify-writes, and the aarch64 model treats
 `CASP` as two independent single-word RMWs.  Those suites run against
-`cats/x86tso-mixed-rmw.cat` and `cats/aarch64-pair.cat`, which are the bundled
-models with our axioms added -- each axiom carries the witness that forced it.
+`cats/x86tso-mixed-rmw.cat` (herd's bundled x86 model) and
+`cats/aarch64-pair.cat` (the M.d model), each with our axioms added -- each
+axiom carries the witness that forced it.
 
 Both the verdict *and* the number of distinct final states are checked; the
 state count is the stronger test and is what caught `LB+data` being vacuous.
@@ -350,6 +354,7 @@ def Expr.writeDeps (e : Expr) (deps : List Reg) : List Reg :=
     data dependency on the RMW's own read would add. -/
 inductive RmwKind where
   | swap | cas (v : Val) | add | or | and | xor
+  | addW (w : Nat)  -- wrapping add at width w: (n + k) mod 2^w
   deriving Repr, DecidableEq, Inhabited
 
 /-- Does the value read make the write happen?  Only a `cas` can fail. -/
@@ -365,6 +370,7 @@ def RmwKind.apply : RmwKind → Val → Val → Val
   | .or, .num n, .num k => .num (n ||| k)
   | .and, .num n, .num k => .num (n &&& k)
   | .xor, .num n, .num k => .num (n ^^^ k)
+  | .addW w, .num n, .num k => .num ((n + k) % 2 ^ w)
   | _, _, _ => .undef
 
 /-- A fetch-op: the kinds whose write depends on the value read. -/
@@ -2970,6 +2976,8 @@ def Litmus.armThread (L : Litmus) (tid : Nat) (prog : List Instr) :
           -- compare value's `MOV` overwrites.
           let fetchMn : RmwKind → Option String
             | .add => some "LDADD" | .or => some "LDSET" | .and => some "LDCLR"
+            -- this emitter uses `W` registers: `LDADD W..` wraps mod 2^32.
+            | .addW 32 => some "LDADD"
             | .xor => some "LDEOR" | _ => none
           match kind, newv with
           | .cas (.num e), .reg r =>
@@ -3174,7 +3182,11 @@ def Litmus.x86Thread (L : Litmus) (prog : List Instr) : List String :=
         -- test not to observe `dst`, and rejects `or`/`and` on x86 outright.
         | .add => [s!"lock addq ${n}, ({L.locName a})"]
         | .xor => [s!"lock xorq ${n}, ({L.locName a})"]
-        | .or | .and => ["UNSUPPORTED_X86_FETCH_OP"]
+        -- the wrapping add at its width: `lock addl` wraps mod 2^32,
+        -- `lock addq` mod 2^64; any other width has no x86 spelling.
+        | .addW 32 => [s!"lock addl ${n}, ({L.locName a})"]
+        | .addW 64 => [s!"lock addq ${n}, ({L.locName a})"]
+        | .or | .and | .addW _ => ["UNSUPPORTED_X86_FETCH_OP"]
         | .cas (.num e) =>
             -- `lock cmpxchgq (m), %src` compares RAX with memory, stores
             -- `%src` if equal, and leaves the old value in RAX either way.

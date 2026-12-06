@@ -28,7 +28,7 @@ open SccCertificate (asm)
 def path : String := "Scc/Test/elf/wakea64/wake"
 
 /-- The executable's SHA-256. -/
-def sha : String := "7843e1f7b055f6a9e88091baa06eaaa029f9cb82dd47d9084d09c85638387bb9"
+def sha : String := "0040cf3327fd4640160a72e8d5c90df3c146464a233e8395a43685f5a754d432"
 
 -- The executable is the one linked (evaluation, not a proof).
 /-- info: true -/

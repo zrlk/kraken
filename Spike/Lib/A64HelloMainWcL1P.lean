@@ -13,6 +13,8 @@ holds a `.sp0` state of it.
 -/
 import Spike.Lib.A64HelloMainWcL1R
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.MainWcL1P
 
 variable {asm : String}
@@ -64,7 +66,7 @@ set_option hygiene false in
 local notation "Ly" => RuntimeLayout.ofPlaceW hpw IH
 
 set_option hygiene false in
-local notation "FR" => Spike.Lib.HelloRdCf.frH c0S.env
+local notation "FR" => Spike.Lib.HelloRdCf.frH (c0S lbs).env
 
 set_option hygiene false in
 local notation "TOP" => Spike.Lib.A64.Flow.Ret0.stacksA (Ly).lab + 0#64 + 16384#64
@@ -73,15 +75,15 @@ set_option hygiene false in
 local notation "TV" => UInt64.ofBitVec (Spike.Lib.A64.Flow.Ret0.pinA (Ly).lab + 0#64 + 8#64)
 
 set_option hygiene false in
-local notation "J'" => rdJH (Ly).lab (JS (Ly) 0#64 c0S)
+local notation "J'" => rdJH (Ly).lab (JS (Ly) 0#64 (c0S lbs))
 
 set_option hygiene false in
-local notation "MSU" => msUH (asm := asm) hpw i0 E rd I ls [FR]
+local notation "MSU" => msUH lbs (asm := asm) hpw i0 E rd I ls [FR]
 
 /-- **`Level1I.hP`'s `.sp0` invariant is inhabited at every landing level 1 starts from** (module doc): at the
 first stack's top, the landing's caller `σC`, `J1 := mRdJ0 J'`. -/
 theorem jpT_of_rdLandH {l : WeakMem.AllocLabel} {b n : Nat} {s : State} {c : Ctl}
-    (h : RdLandH (asm := asm) hpw i0 E rd I ls (fun σC => mRdJ0 (J') σC) l b n s c) :
+    (h : RdLandH lbs (asm := asm) hpw i0 E rd I ls (fun σC => mRdJ0 (J') σC) l b n s c) :
     ∃ σC σ c', JpT (JpL (R := swR (TOP) (-helloLsw) 0) (MSU) (Ly).lab (mRdJ0 (J') σC) (mRdJ0 (J') σC) l b n)
       (TV) σ c' := by
   obtain ⟨v, m0, σC, q, F', h1, h2, hA, -, ht⟩ := h

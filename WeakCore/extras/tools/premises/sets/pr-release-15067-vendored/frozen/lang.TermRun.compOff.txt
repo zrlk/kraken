@@ -1,0 +1,16 @@
+CoreLang.Ty : Type
+TermRun.Acc : Type
+TermRun.accs : CoreLang.Ty → Option (List TermRun.Acc)
+TermRun.compOff : CoreLang.Ty → List Nat → Option (CoreLang.Ty × Nat)
+  eq_def ∀ (x : CoreLang.Ty) (x_1 : List Nat),
+  TermRun.compOff x x_1 =
+    match x, x_1 with
+    | t, [] => some (t, 0)
+    | a.prod τ, 0 :: p => TermRun.compOff a p
+    | a.prod b, 1 :: p => do
+      let us ← TermRun.accs a
+      let __x ← TermRun.compOff b p
+      match __x with
+        | (c, o) => pure (c, TermRun.nWords us + o)
+    | x, x_2 => none
+TermRun.nWords : List TermRun.Acc → Nat

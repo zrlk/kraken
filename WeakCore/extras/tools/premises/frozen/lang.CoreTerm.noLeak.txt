@@ -1,0 +1,11 @@
+CoreLang.Idx : Type
+CoreLang.Ty : Type
+CoreTerm.Cx : Type
+CoreTerm.Cx.sealedR : CoreTerm.Cx → CoreLang.Idx → Bool
+CoreTerm.M : Type u_1 → Type u_1
+CoreTerm.noLeak : CoreTerm.Cx → CoreLang.Ty → CoreTerm.M Unit
+  := fun cx t =>
+  if ((CoreTerm.toksOf t).any fun r => !cx.sealedR r) = true then
+    throw "a token leaves its code block before fence st (§4.4 rule 7)"
+  else pure ()
+CoreTerm.toksOf : CoreLang.Ty → List CoreLang.Idx

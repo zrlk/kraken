@@ -1,0 +1,10 @@
+CoreLang.Idx : Type
+CoreLang.Mode : Type
+CoreLang.Pred : Type
+CoreLang.Ty : Type
+TermRun.bufElem : CoreLang.Ty → Option (CoreLang.Mode × CoreLang.Ty)
+  := fun x =>
+  match x with
+  | (CoreLang.Ty.loc μ (CoreLang.Ty.array i u)).refine ψ => some (μ, u)
+  | CoreLang.Ty.loc μ (CoreLang.Ty.array i u) => some (μ, u)
+  | x => none

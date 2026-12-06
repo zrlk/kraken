@@ -18,6 +18,8 @@ import Spike.Lib.A64WakeLdFacts
 import Spike.Lib.A64WakeWfCalOff
 import Spike.Lib.A64WakeTcb2CallW
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.WakePh.H1Rt
 
 open Kraken Kraken.Promising Kraken.Promising.AArch64
@@ -58,7 +60,7 @@ local notation "Ly" => RuntimeLayout.ofPlaceW hp i
 
 set_option hygiene false in
 /-- `h1`'s memory side at no frames. -/
-local notation "ms1" => WakeH1Inv.ms1W hp i E cT ls0 l b n []
+local notation "ms1" => WakeH1Inv.ms1W lbs hp i E cT ls0 l b n []
 
 /-- **A word of `.data` or `pinned` is in no label's range**. -/
 theorem rt_W (hstat : Λ0.static = fun _ => none)
@@ -78,9 +80,9 @@ theorem rt_W (hstat : Λ0.static = fun _ => none)
   · cases hl'; rw [ite_eq_left ‹_›] at hc
     simp only [Scc.Sem.Range.contains, Scc.Sem.Range.Disjoint] at hx hc hdh' hph'
     rw [hh, hn] at hland; omega
-  · obtain ⟨rfl, -⟩ := WakeLoadT.l0T_some hstat hl'
+  · obtain ⟨hlT0, -⟩ := WakeLoadT.l0T_some hstat hl'
     rw [ite_eq_right ‹_›] at hc
-    simp [WakeLoadT.ls0T, A64ConsumerA.updN, Scc.Sem.Range.contains] at hc
+    simp [hlT0, WakeLoadT.ls0T, A64ConsumerA.updN, Scc.Sem.Range.contains] at hc
     omega
 
 /-- **A runtime store's word at `ms1`** (`Ret0.StOk`): in `.data` or

@@ -26,6 +26,8 @@ the parent's memory outside the region (`DFrame`, stable: `FStable.dframe`).
 import Spike.Lib.A64WakeParent
 import Spike.Lib.A64WakeChildAt
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.Flow.Worker.Wake.Parent
 
 open Kraken Kraken.Promising Kraken.Promising.AArch64 Kraken.Promising.Lower.A64
@@ -126,7 +128,7 @@ inside main's stack range `r0` (`hin`; `r1` is off `r0`: `ClonePre.disj`). -/
 theorem parent_at_preR {exe : _root_.Executable} [Kraken.Executable.ValidLayout exe] {endPc : Int64}
     {kp : Nat} (hp : Lays exe wakeProg kp) (hend : endPc = endOf exe wakeProg kp)
     {Λ : Scc.Sem.Layout} {r0 r1 : Range} {X : State → Prop} {lbl : WeakMem.AllocLabel → Option Nat}
-    {t : Spike.Lib.WakeA64.Cfg} {s : TermRun.Cfg} (h : Spike.Lib.WakePreA.ClonePre pfxM Λ r0 r1 X lbl t s)
+    {t : Spike.Lib.WakeA64.Cfg} {s : TermRun.Cfg} (h : Spike.Lib.WakePreA.ClonePre lbs pfxM Λ r0 r1 X lbl t s)
     {R : Spike.Lib.Region} {F : MachineData → Prop} {cP : Ctl} {A x29 ra tp : BitVec 64}
     (hat : ∀ th, t.1.threads = #[th] → At exe endPc R F ⟨cloneAt pfxM exe, oP, JS cP A x29 ra tp⟩ th.st cP)
     (hin : (r0.lo : Int) ≤ R.base.toNat + R.lo ∧ (R.base.toNat : Int) + R.hi ≤ r0.lo + r0.size)
@@ -154,7 +156,7 @@ meets no cell of the region: `ClonePre.disj` and `ClonePre.frame`. -/
 theorem parent_at_pre {exe : _root_.Executable} [Kraken.Executable.ValidLayout exe] {endPc : Int64}
     {kp : Nat} (hp : Lays exe wakeProg kp) (hend : endPc = endOf exe wakeProg kp)
     {Λ : Scc.Sem.Layout} {r0 r1 : Range} {X : State → Prop} {lbl : WeakMem.AllocLabel → Option Nat}
-    {t : Spike.Lib.WakeA64.Cfg} {s : TermRun.Cfg} (h : Spike.Lib.WakePreA.ClonePre pfxM Λ r0 r1 X lbl t s)
+    {t : Spike.Lib.WakeA64.Cfg} {s : TermRun.Cfg} (h : Spike.Lib.WakePreA.ClonePre lbs pfxM Λ r0 r1 X lbl t s)
     {R : Spike.Lib.Region} {F : MachineData → Prop} {cP : Ctl} {A x29 ra tp : BitVec 64}
     (hat : ∀ th, t.1.threads = #[th] → At exe endPc R F ⟨cloneAt pfxM exe, oP, JS cP A x29 ra tp⟩ th.st cP)
     (hRb : ∀ th : Thread isaLSE2, t.1.threads = #[th] → (R.base.toNat : Int) = th.st.st.1.regs.SP.toNat + 80)

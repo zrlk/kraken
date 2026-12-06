@@ -1,0 +1,10 @@
+CoreLang.Ty : Type
+CoreLang.Ty.tier : CoreLang.Ty → CoreLang.Tier
+TermRun.Word : Type
+TermRun.armsOf : CoreLang.Ty → List CoreLang.Ty
+TermRun.encodeArm : CoreLang.Tier → List CoreLang.Ty → Nat → List TermRun.Word → Option (List TermRun.Word)
+TermRun.ofArm : CoreLang.Ty → Nat → List TermRun.Word → Option (List TermRun.Word)
+  := fun t j p =>
+  if TermRun.sumHead t = true then TermRun.encodeArm t.tier (TermRun.armsOf t) j p
+  else if (j == 0) = true then some p else none
+TermRun.sumHead : CoreLang.Ty → Bool

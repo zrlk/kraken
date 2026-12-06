@@ -34,6 +34,9 @@ theorem solo_mem {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : Nat} {c c' :
   | ext hs _ ih =>
     intro hm
     exact ih (by rw [extSteps_mem hs]; exact hm)
+  | havoc hs _ ih =>
+    intro hm
+    exact ih (by rw [(TermLiveProps.havoc_ext hs).get t (TermMem.lt_of_get hm)]; exact hm)
 
 /-- (slot-level) A `WordOK` word at an offset of a segment is a word of a value of that segment. -/
 theorem wordOK_seg {E : TEnv} {T S : Ty} {b o : Nat} {us : List Acc} {w : Word}
@@ -206,12 +209,16 @@ theorem promWordNew_of (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall 
   have hgood : ∀ u mu W w0, u ∈ th.promises ++ [c.mem.size] → (c.mem.push ⟨a, v, w⟩)[u]? = some mu →
       mu.loc.label = m.loc.label → mu.view < c.mem.size → ValOf EF S W → W.length = nWords us → w0 ∈ W →
       WLe1 w0 (mw mu) → ∀ (a' : Address) (g : Nat), w0.val = .loc a' g →
-        PlantG (Cut Eg j S0) (PlantL c Eg j th a v w) a'.label := by
+        PlantG (Cut Eg j S0) (PlantL c Eg j th a v w) a'.label ∨ (EF.DevL a'.label ∨ a'.label < EF.prog.length) := by
     intro u mu W w0 hu hmu hL hvu hV hlW hw0 hle a' g hv'
     have hJ := noJunk_valOfL hV hnS hrS hus hlW w0 hw0 a' g hv'
     have hvm : w0.view ≤ mu.view := hle.2 a' g hv'
     have hmv : mu.val = .loc a' g := by rw [← hv']; exact hle.1.symm
-    rcases FrBound_inspM hfbF' hJ (Nat.lt_of_le_of_lt hvm hvu) with ⟨c1, hc1⟩ | ⟨B, hB⟩
+    rcases FrBound_inspM hfbF' hJ (Nat.lt_of_le_of_lt hvm hvu) with hFB | hd
+    rotate_left
+    · exact .inr hd
+    refine .inl ?_
+    rcases hFB with ⟨c1, hc1⟩ | ⟨B, hB⟩
     · rcases hpf : (Cut Eg j S0).pfr a'.label with _ | f
       · have ho1 : c1.owner = some j := by
           rcases (cutSto_some.1 hc1).2 with h | ⟨f2, hf2⟩
@@ -229,7 +236,7 @@ theorem promWordNew_of (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall 
   -- assemble the slot's value in `EF`
   let G := PlantG (Cut Eg j S0) (PlantL c Eg j th a v w)
   obtain ⟨V, hV, hlV, hQ⟩ := assembleSlot (E := EF) (S := S) (us := us)
-    (Q := fun x w1 => (∀ (a' : Address) (g : Nat), w1.val = .loc a' g → G a'.label) ∧
+    (Q := fun x w1 => (∀ (a' : Address) (g : Nat), w1.val = .loc a' g → G a'.label ∨ (EF.DevL a'.label ∨ a'.label < EF.prog.length)) ∧
       (x = m.loc.offset - jj * nWords us → WLe1 w1 (mw m)))
     (hTr _ S hseg0 (by rw [hus]; exact Option.some_ne_none _)) hus hpos hone (fun x hx => by
       by_cases hxo : x = m.loc.offset - jj * nWords us
@@ -265,9 +272,9 @@ theorem promWordNew_of (hV0 : TermViewInv.ViewInvR p k arch Sp c0) [ProgRetIall 
     subst hal
     exact ⟨cl1, hc1, ho1, hn1⟩
   have hV1 : ValOf (plantE (Cut Eg j S0) (stOf c.mem c.pairs th) (PlantL c Eg j th a v w)) S V := by
-    refine ValOf_monoKL (G := G) hnS hrS hus hlV
+    refine ValOf_monoKLD (hC := hbi.2.1.2.2) (G := G) (hdv := DevLe.of_eq (by rw [Ext.devOf hxF]; rfl) (by rw [Ext.devLo hxF]; rfl) (by rw [Ext.nDev hxF]; rfl) (by rw [Ext.wal hxF]; rfl)) hnS hrS hus hlV
       hxF.2.2.1 hxF.2.2.2.1 (fun l c0 hG hc0 => ?_) (fun l hG => ?_) (fun l f hG hf => ?_) (fun l B hG hB => ?_)
-      hR.pay ?_ hV
+      hR.pay (DevFree.ext (devFree_cut X.inv.devFree j S0) hxF) ?_ hV
     · show (Cut Eg j S0).sto l = some c0
       rcases hG with ⟨c1, f, h1', -⟩ | hLa | ⟨B, hB⟩
       · rw [hxF.2.2.2.2.1 l c1 h1'] at hc0; rw [h1', hc0]

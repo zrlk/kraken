@@ -8,7 +8,7 @@ level, in `wc_main`'s 80-byte frame (`oW`):
       ldr x0, [sp, #24]; bl scc_rt_thread_init                   (initCall)
     .L21_wc_main.sp6:                   -- x0 = the child's stack top k
       str x0, [sp, #32]; ldr x9, [sp]; str x9, [sp, #40]         (sp6A)
-      dmb ish                           -- row
+      dmb sy                           -- row
       ldr x1, [sp, #32]; ldr x3, [sp, #24]; ldr x9, [sp, #8]; ldr x10, [sp, #40]
       movz x0, #3840; movk x0, #13, lsl #16; movz x2, #0; movz x4, #0
       movz x8, #220                                              (cloneArgs)
@@ -65,7 +65,7 @@ ldr x9, [sp]
 str x9, [sp, #40]")
 
 /-- The fence (a row). -/
-def fenceB : List Directive := parseAArch64("dmb ish")
+def fenceB : List Directive := parseAArch64("dmb sy")
 
 /-- The clone's arguments. -/
 def cloneArgs : List Directive := parseAArch64("ldr x1, [sp, #32]

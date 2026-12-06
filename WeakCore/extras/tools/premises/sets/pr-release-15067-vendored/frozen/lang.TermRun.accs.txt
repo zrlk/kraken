@@ -1,0 +1,68 @@
+CoreLang.Cap : Type
+CoreLang.ECounter : Type
+CoreLang.Idx : Type
+CoreLang.Kind : Type
+CoreLang.Pred : Type
+CoreLang.Proto : Type
+CoreLang.Proto.ghost : CoreLang.Proto → Bool
+CoreLang.Proto2 : Type
+CoreLang.Tier : Type
+CoreLang.Tier.wide : CoreLang.Tier
+CoreLang.Ty : Type
+CoreLang.Ty.countI : Nat → CoreLang.Ty → Nat
+CoreLang.Ty.countT : Nat → CoreLang.Ty → Nat
+CoreLang.Ty.iex : CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.rawWords : CoreLang.Ty → Option Nat
+CoreLang.Ty.sum : CoreLang.Ty → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.tex : CoreLang.Kind → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.tier : CoreLang.Ty → CoreLang.Tier
+CoreLang.Wd : Type
+CoreLang.instDecidableEqTier : DecidableEq CoreLang.Tier
+TermRun.Acc : Type
+TermRun.Acc.one : TermRun.Acc
+TermRun.Acc.two : TermRun.Acc
+TermRun.accs : CoreLang.Ty → Option (List TermRun.Acc)
+  eq_def ∀ (x : CoreLang.Ty),
+  TermRun.accs x =
+    match x with
+    | CoreLang.Ty.unit => some []
+    | CoreLang.Ty.void => some []
+    | CoreLang.Ty.tok r st => some []
+    | CoreLang.Ty.tok2 r P i0 i1 => some []
+    | CoreLang.Ty.tokE r P e => some []
+    | CoreLang.Ty.share r => some []
+    | CoreLang.Ty.cap s r => some []
+    | CoreLang.Ty.int => some [TermRun.Acc.one]
+    | CoreLang.Ty.intS i => some [TermRun.Acc.one]
+    | CoreLang.Ty.fix sg w => some [TermRun.Acc.one]
+    | CoreLang.Ty.lanes sg w => some [TermRun.Acc.one]
+    | a.prod b => do
+      let __do_lift ← TermRun.accs a
+      let __do_lift_1 ← TermRun.accs b
+      pure (__do_lift ++ __do_lift_1)
+    | t.refine ψ => TermRun.accs t
+    | t.iall => TermRun.accs t
+    | t.mu => TermRun.accs t
+    | t.iex =>
+      if CoreLang.Ty.countI 0 t ≥ 2 then
+        match t.iex.rawWords with
+        | some 0 => some []
+        | some 1 => some [TermRun.Acc.one]
+        | some 2 => some [TermRun.Acc.two]
+        | x => TermRun.accs t
+      else TermRun.accs t
+    | CoreLang.Ty.tex κ t =>
+      if CoreLang.Ty.countT 0 t ≥ 2 then
+        match (CoreLang.Ty.tex κ t).rawWords with
+        | some 0 => some []
+        | some 1 => some [TermRun.Acc.one]
+        | some 2 => some [TermRun.Acc.two]
+        | x => TermRun.accs t
+      else TermRun.accs t
+    | s@h:(σ.sum τ) => if s.tier = CoreLang.Tier.wide then some [TermRun.Acc.two] else some [TermRun.Acc.one]
+    | CoreLang.Ty.array i τ => none
+    | CoreLang.Ty.tvar k => none
+    | CoreLang.Ty.word r P => if P.ghost = true then some [] else some [TermRun.Acc.one]
+    | CoreLang.Ty.word2 r P => some [TermRun.Acc.two]
+    | CoreLang.Ty.epair r P => some [TermRun.Acc.two]
+    | x => some [TermRun.Acc.one]

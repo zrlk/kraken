@@ -103,6 +103,50 @@ theorem anchPost [WrIniC] {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : 
   have e2 : CE η' = Cut Eg i S := hCE'
   rw [← e2]; exact ⟨hA, hx⟩
 
+/-- (Dev, R2) **A `bufInit` target cell holds an array**: the buffer handle's value relation
+(`use_FInv`, as in `TermB5.bufInit_inv`) places the handle at an array offset of its cell. -/
+theorem bufInitOn_atOff {p : Prog} {E0 E : TEnv} {th : TTh} {l : AllocLabel} {cc : Cell}
+    (hTE : ThInvE p E th) (hx : Ext E0 E) (hs : E0.sto l = some cc) (hb : BufInitOn th l) :
+    ∃ o N U, AtOff cc.ty o (.array (.lit N) U) := by
+  obtain ⟨ρ, η, cx, rfl, hE, ⟨hT, -⟩, htv, hi, -, -⟩ := hTE
+  obtain ⟨y, bb, ib, v, e, rt, w, ad, g0, hterm, hea, hw, hl⟩ := hb
+  have hs' : (CE η).sto l = some cc := hx.2.2.2.2.1 l cc hs
+  rw [hterm] at hT
+  cases hT with
+  | let_ hop _ =>
+  cases hop with
+  | bufInit hu' hbuf hint heq hlt hu2 hsub _ =>
+      obtain ⟨t, u, n, k, jj, c₁, tv, c₂, hu', hbuf, hint, heq, hlt, hu2, hsub⟩ :
+          ∃ t u n k jj c₁ tv c₂, cx.use bb = .ok (t, c₁) ∧ bufOf t = some (.own, n, u, k) ∧
+            IntIdx c₁ ib jj ∧ EqI c₁ jj k ∧ LtI c₁ k n ∧ c₁.use v = .ok (tv, c₂) ∧ SubS c₂ tv u :=
+        ⟨_, _, _, _, _, _, _, _, hu', hbuf, hint, heq, hlt, hu2, hsub⟩
+      have ht : t = .refine (.loc .own (.array n u)) (.ini k) := by
+        unfold bufOf at hbuf; split at hbuf
+        · simp only [Option.some.injEq, Prod.mk.injEq] at hbuf
+          obtain ⟨h1, rfl, rfl, rfl⟩ := hbuf; subst h1; rfl
+        · simp at hbuf
+      subst ht
+      obtain ⟨hi1, rb, wsb, hea', hvb, -⟩ := use_FInv hu' hi
+      have hKN : ev ρ k < ev ρ n := hlt ρ hi1.1
+      rw [hea] at hea'
+      simp only [Option.some.injEq, Prod.mk.injEq] at hea'
+      obtain ⟨rfl, rfl⟩ := hea'
+      simp only [VR] at hvb
+      obtain ⟨hv, -⟩ := hvb
+      rcases hv with ⟨-, e0, he0⟩ | ⟨ad', c, U, hws, hsto, hat0, hFU, -, -⟩
+      · have he0 := Fd_nonmu he0 (fun b => by simp [cl])
+        simp only [cl, clI_zero, Ty.array.injEq, Idx.lit.injEq] at he0
+        omega
+      obtain rfl := Fd_nonmu hFU (fun b => by simp [cl])
+      have hwv : w.val = .loc ad' 0 := by simpa using hws
+      rw [hw] at hwv
+      cases hwv
+      rw [hl] at hsto
+      have e1 : c = cc := Option.some.inj (hsto.symm.trans hs')
+      subst e1
+      simp only [cl, clI_zero] at hat0
+      exact ⟨_, _, _, hat0⟩
+
 /-- **The tied typed run with the post-publish provenance**: `InvAtXFO` along `Solo` from `c`; the
 ghost `zf` covers `Z` and the labels the run has published (`PubZO`), where no `bufInit` follows
 (`hZo`). -/
@@ -116,7 +160,7 @@ theorem solo_typedXFO {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : Nat} {c
     (hZo : ∀ c1 th1 c1' c3 th3 l cl f, TermOwnG0Defs.SoloNP p k arch i l st c1 → c1.ths[i]? = some th1 →
       TermOwnG0Defs.PubAt th1 l → c1' ∈ threadSteps p k arch c1 i → Solo p k arch i c1' c3 →
       Certified p k arch c3 i → c3.ths[i]? = some th3 → E0.sto l = some cl → cl.owner = some E0.tid →
-      E0.pfr l = some f → ¬ BufInitOn th3 l)
+      E0.pfr l = some f → (∃ o N U, AtOff cl.ty o (.array (.lit N) U)) → ¬ BufInitOn th3 l)
     (hPS : PwSkel) (hSub : PwSubS) (hSig : PwSig) (hZr : ∀ c1, Solo p k arch i c c1 → Certified p k arch c1 i →
       ∀ th1, c1.ths[i]? = some th1 → ∀ l, BufInitOn th1 l → ¬ Z l := by exact fun _ _ _ _ _ _ _ h => h)
     (hHr : ∀ c1, Solo p k arch i c c1 → Certified p k arch c1 i → ∀ th1, c1.ths[i]? = some th1 →
@@ -124,7 +168,7 @@ theorem solo_typedXFO {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : Nat} {c
       exact fun _ _ _ _ _ _ _ _ _ => trivial) :
     InvAtXFO Z p k arch i E0 n0 v0 na0 st c2 H (Ea := Ea) (Eu := Eu) := by
   refine (run_inv (c1 := c2) (P := fun c0 => Solo p k arch i c c0 ∧ InvAtXFO Z p k arch i E0 n0 v0 na0 st c0 H (Ea := Ea) (Eu := Eu))
-    ?_ ?_ ?_ h (.refl _) ⟨.refl _, h0⟩).2
+    ?_ ?_ ?_ ?_ h (.refl _) ⟨.refl _, h0⟩).2
   · rintro c0 c0' ⟨hc0, th, E, hth, hx, hTE, hm, hSC, hbo, hfb, hfr, hna, hfresh, hIL, hIH, hPO, hTyR, hRcR⟩ hs hrest
     have hc0' : Certified p k arch c0' i := certified_back hrest hc2
     have hcert0 : Certified p k arch c0 i := certified_back (.thread hs hrest) hc2
@@ -132,8 +176,8 @@ theorem solo_typedXFO {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : Nat} {c
       xfz_threadT (W := fun l => TermK5O.PubZO p k arch i E0 st c0 l) (hPS := hPS) (hSub := hSub) (hSig := hSig) hP
         (hsc c0 hc0 hcert0) (TermViewInv.viewInv_solo hvI hc0) (hwin c0 hc0 hcert0) hth hx hTE hm hSC hbo hfb hfr hna hfresh hIL hIH hs hc0'
         (fun l hbi hz => hz.elim (hZr c0 hc0 hcert0 th hth l hbi)
-          (TermK5O.pubZO_noBufInit (fun c1 th1 c1' l cl f h1 h2 h3 h4 h5 h6 h7 h8 =>
-            hZo c1 th1 c1' c0 th l cl f h1 h2 h3 h4 h5 hcert0 hth h6 h7 h8) l hbi))
+          (TermK5O.pubZO_noBufInit (fun c1 th1 c1' l cl f h1 h2 h3 h4 h5 h6 h7 h8 hb =>
+            hZo c1 th1 c1' c0 th l cl f h1 h2 h3 h4 h5 hcert0 hth h6 h7 h8 (bufInitOn_atOff hTE hx h6 hb) hb) l hbi))
         (hHr c0 hc0 hcert0 th hth) hTyR hRcR
     exact ⟨solo_trans hc0 (.thread hs (.refl _)), th', E', hth', hx', hT', hm', hSC', hbo', hfb', hfr', hna',
       hfresh', hIL', hIH', TermK5O.pfrProvO_thread hPO hF hfb hx (fun _ h => .inr h) hs hth hvw (hIH' hrl).2.1, hTyN, hRcN⟩
@@ -154,6 +198,21 @@ theorem solo_typedXFO {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : Nat} {c
       exact ⟨solo_trans hc0 (.ext hs (.refl _)), _, E, set_self (tr := c0.trace) hth, hx, TermTyped.ThInvE_cur hterm hbs hbp hTE,
         by rw [gOf_ext hs]; exact hm, hSC, by rw [gOf_ext hs]; exact hbo, hfb, hfr, hna, by rw [gOf_ext hs]; exact hfresh, hIL, hIH,
         TermK5O.pfrProvO_ext hPO hs, by rw [gOf_ext hs]; exact hTyR, by rw [gOf_ext hs]; exact hRcR⟩
+  · rintro c0 c0' ⟨hc0, th, E, hth, hx, hTE, hm, hSC, hbo, hfb, hfr, hna, hfresh, hIL, hIH, hPO, hTyR, hRcR⟩ hs _
+    obtain ⟨th', hth', -, -, -, hgH, hstH, hvsH, -, hnaH, -, -, -, -, hTE'⟩ := TermTyped.havoc_typed hth hTE hs
+    exact ⟨solo_trans hc0 (.havoc hs (.refl _)), th', E, hth', hx, hTE',
+      by (try simp only [hgH, hstH, hvsH, hnaH]); exact hm,
+      hSC,
+      by (try simp only [hgH, hstH, hvsH, hnaH]); exact hbo,
+      hfb,
+      by (try simp only [hgH, hstH, hvsH, hnaH]); exact hfr,
+      by (try simp only [hgH, hstH, hvsH, hnaH]); exact hna,
+      by (try simp only [hgH, hstH, hvsH, hnaH]); exact hfresh,
+      hIL,
+      by (try simp only [hgH, hstH, hvsH, hnaH]); exact hIH,
+      TermK5O.pfrProvO_havoc hPO hs,
+      by (try simp only [hgH, hstH, hvsH, hnaH]); exact hTyR,
+      by (try simp only [hgH, hstH, hvsH, hnaH]); exact hRcR⟩
 
 /-- **A certified thread's promise, with the post-publish provenance at the fulfilling
 configuration**: the value is defined (`certified_promNotUndefX`), the fulfilling configuration `c2`
@@ -169,7 +228,7 @@ theorem certified_promNotUndefXO {p : Prog} {k : Promises.Knobs} {arch : Arch} {
     (hZo : ∀ c1 th1 c1' c3 th3 l cl f, TermOwnG0Defs.SoloNP p k arch i l st c1 → c1.ths[i]? = some th1 →
       TermOwnG0Defs.PubAt th1 l → c1' ∈ threadSteps p k arch c1 i → Solo p k arch i c1' c3 →
       Certified p k arch c3 i → c3.ths[i]? = some th3 → E0.sto l = some cl → cl.owner = some E0.tid →
-      E0.pfr l = some f → ¬ BufInitOn th3 l)
+      E0.pfr l = some f → (∃ o N U, AtOff cl.ty o (.array (.lit N) U)) → ¬ BufInitOn th3 l)
     {t : Ts} {m : Msg} (ht : t ∈ TermFul.promsOf c i) (hm : c.mem[t]? = some m)
     (hPS : PwSkel) (hSub : PwSubS) (hSig : PwSig) (hZr : ∀ c1, Solo p k arch i c c1 → Certified p k arch c1 i →
       ∀ th1, c1.ths[i]? = some th1 → ∀ l, BufInitOn th1 l → ¬ Z l := by exact fun _ _ _ _ _ _ _ h => h)
@@ -183,9 +242,9 @@ theorem certified_promNotUndefXO {p : Prog} {k : Promises.Knobs} {arch : Arch} {
       FrBound E0 n0 v0 E2 ∧ IniLoc Z E0 E2 ∧ IniHeld H E0 E2 th2.vs.vWr ∧
       TermK5O.PfrProvO p k arch i H E0 st c2 E2 := by
   have hnu := (certified_promNotUndefX hP hsc hvI hwin h0.toZ hTA hc ht hm hPS hSub hSig hZr hHr).1
-  obtain ⟨c1, c2, th1, th2, -, -, -, -, h1, -, h2, hc2, -, hth2, -, -, -, -, -, -, -, -, -, -, -, -, hm2, -, hn2, -⟩ :=
+  obtain ⟨c1, c2, th1, th2, -, -, -, -, h1, -, hc2, -, hth2, -, -, -, -, -, -, -, -, -, -, -, -, hm2, -, hn2, hfs, -⟩ :=
     certified_promTypedX hP hsc hvI hwin h0.toZ hTA hc ht hm hPS hSub hSig hZr hHr
-  have h12 : Solo p k arch i c c2 := solo_trans h1 (.thread h2 (.refl _))
+  have h12 : Solo p k arch i c c2 := solo_trans h1 (TermFul.FulStep.solo hfs)
   obtain ⟨th2', E2, hth2', hx2, hT2, hm2i, -, -, hfb2, -, -, -, hIL2, hIH2, hPO2, -, -⟩ :=
     solo_typedXFO hP hsc hvI hwin h0 hTA h12 hc2 hrl hZo hPS hSub hSig hZr hHr
   rw [hth2] at hth2'

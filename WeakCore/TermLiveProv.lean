@@ -1,12 +1,12 @@
 import WeakCore.TermExtStep
-/-! # TermLiveProv — the protocols a program names, and their provenance along runs (item 37 S2)
+/-! # TermLiveProv — the protocols a program names, and their provenance along runs
 
 `protosOf p` lists every protocol program `p` names. `ProgTyped p c` says every protocol in a runtime type or in the
 code of a thread of `c` is one of them. `progTyped_stepsE` keeps it along EM0 runs (`StepsE`): the runtime closes
 types by substitution (`close σs`, `TermRun.enter`) and builds new ones only from env types, `σs`, the op's own type
 annotations and the program's signatures, so every protocol it ever puts in a type comes from one of those.
 The general form `ProgTypedM M` (any list `M ⊇ protosOf p`) serves scenario starts, whose kids carry type arguments
-that are scenario data rather than program text (user rule). -/
+that are scenario data rather than program text. -/
 
 namespace TermLiveL3
 open CoreLang CoreTerm TermRun TermSpawnStep TermExtStep
@@ -22,12 +22,12 @@ def protosTy : Ty → List Proto
   | _ => []
 
 def protosOp : Op → List Proto
-  | .inl o _ | .inr o _ | .null _ o | .fold _ o | .newBuf _ o | .pack _ _ o | .zero o | .isTy _ o => protosTy o
+  | .inl o _ | .inr o _ | .null _ o | .fold _ o | .newBuf _ o | .pack _ _ o | .zero o | .isTy _ o
+  | .devNew _ _ o => protosTy o
   | .mkWord _ P _ _ => [P]
   | .packT _ σ t => protosTy σ ++ protosTy t
   | .call _ _ _ ts => ts.flatMap protosTy
-  | .spawn _ _ T ts => protosTy T ++ ts.flatMap protosTy
-  | .spawnI _ _ _ T ts => protosTy T ++ ts.flatMap protosTy
+  | .tcall _ _ _ _ T ts => protosTy T ++ ts.flatMap protosTy
   | .mkTicket _ N P _ _ => [N, P]
   | .mkEPair _ (.word P) _ _ => [P]
   | _ => []
@@ -35,7 +35,7 @@ def protosOp : Op → List Proto
 def protosExpr : Expr → List Proto
   | .let_ _ op e => protosOp op ++ protosExpr e
   | .split _ _ _ e | .unpack _ _ _ e | .unpackT _ _ _ e | .region _ _ _ _ e | .openPub _ _ _ _ e => protosExpr e
-  | .case _ _ e₁ _ e₂ | .ifnull _ e₁ _ e₂ | .parity _ _ e₁ e₂ | .ifeq _ _ e₁ e₂ => protosExpr e₁ ++ protosExpr e₂
+  | .case _ _ e₁ _ e₂ | .ifnull _ e₁ _ e₂ | .parity _ _ e₁ e₂ | .ifeq _ _ e₁ e₂ | .iflt _ _ _ e₁ e₂ => protosExpr e₁ ++ protosExpr e₂
   | .cas _ _ _ _ _ _ ok fail | .casp _ _ _ _ _ _ _ _ ok fail => protosExpr ok ++ protosExpr fail
   | .ret _ => []
   | .tail _ _ _ ts => ts.flatMap protosTy
@@ -225,7 +225,7 @@ theorem fetchRtTy_tyIn {Q : Proto → Prop} {t : Ty} (ht : TyIn Q t) : TyIn Q (f
       split at hw <;> simp only [Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at hw <;>
         (obtain ⟨-, rfl⟩ := hw; simp [protosTy])
     · exact tyIn_nil rfl
-  · exact tyIn_nil rfl
+  · unfold fetchCellRt; split <;> exact tyIn_nil rfl
 
 theorem find?_tyIn {Q : Proto → Prop} {p : Prog} (hp : ∀ d ∈ p, TyIn Q d.argTy ∧ TyIn Q d.retTy) {f : String}
     {d : Decl} (h : p.find? (·.name == f) = some d) : ∀ k : CodeKind, TyIn Q (.code d.argTy d.retTy k) := by
@@ -320,6 +320,11 @@ theorem evalOp_tyIn {Q : Proto → Prop} {g : G} {env : Env} {σs : List Ty} {s 
     rename_i h; revert h
     simp only [or_imp, forall_exists_index, and_imp]
     (try refine ⟨?_, ?_⟩) <;> intros <;> subst_vars <;> exact tyIn_nil rfl
+  case devNew hd l τ =>
+    intro hx
+    have hτ : TyIn Q τ := fun P hP => hop P (by simp [protosOp, hP])
+    rcases evalOp_devNew hx with rfl | ⟨_, _, _, _, -, -, -, -, rfl⟩ | ⟨_, _, _, -, -, -, rfl | rfl⟩ <;>
+      exact fun P hP => hτ P (by simpa [protosTy] using hP)
   all_goals lv_eo_main
 
 /-- `ThProv` at an arbitrary protocol list `M`. -/
@@ -551,10 +556,12 @@ theorem tstep_thProvM {M : List Proto} {g : G} (hM : ∀ P ∈ protosOf g.p, P �
       · simp only [List.mem_cons, List.not_mem_nil, or_false] at hy
         subst hy
         exact ⟨sub_of (e' := e₁) hT (by lv_tsub), hσ, hE, hS⟩
-      · simp only [List.mem_cons, List.not_mem_nil, or_false] at hy
-        subst hy
-        exact ⟨sub_of (e' := e₂) hT (by lv_tsub), hσ,
-          env_cons hE (evalAt_sub hE hev (by intro P hP; simpa [protosTy] using hP)), hS⟩
+      · split at hy
+        all_goals
+          simp only [List.mem_cons, List.not_mem_nil, or_false] at hy
+          subst hy
+          exact ⟨sub_of (e' := e₂) hT (by lv_tsub), hσ,
+            env_cons hE (evalAt_sub hE hev (by intro P hP; simpa [protosTy] using hP)), hS⟩
       · cases hy
     · cases hy
   · -- parity
@@ -569,6 +576,21 @@ theorem tstep_thProvM {M : List Proto} {g : G} (hM : ∀ P ∈ protosOf g.p, P �
         split
         · exact sub_of (e' := ev) hT (by lv_tsub)
         · exact sub_of (e' := od) hT (by lv_tsub)
+      · cases hy
+    · cases hy
+  · -- iflt : `x` := `a`'s word
+    rename_i a b x lt ge heq
+    rw [heq] at hT
+    split at hy
+    · rename_i t w _ y hev _
+      split at hy
+      · simp only [List.mem_cons, List.not_mem_nil, or_false] at hy
+        subst hy
+        refine ⟨?_, hσ, env_cons hE (evalAt_sub hE hev (fun P hP => hP)), hS⟩
+        dsimp only
+        split
+        · exact sub_of (e' := lt) hT (by lv_tsub)
+        · exact sub_of (e' := ge) hT (by lv_tsub)
       · cases hy
     · cases hy
   · -- ifeq
@@ -662,69 +684,95 @@ theorem progTypedM_step {p : Prog} {k : Promises.Knobs} {arch : WeakMem.Arch} {M
       · exact hc j t hj
       · rename_i th hth
         exact progTypedM_set (y := { th with promises := th.promises ++ [c.mem.size] }) hc (hc i th hth) hj
+  | havoc i _ hh _ =>
+      intro j t hj
+      cases hh with
+      | load h1 h2 h3 _ h5 =>
+          obtain ⟨hT, hσ, hE, hS⟩ := hc i _ h1
+          rw [h2] at hT
+          refine progTypedM_set hc ?_ hj
+          exact ⟨fun P hP => hT P (by simp only [protosExpr, List.mem_append]; exact .inr hP), hσ,
+            env_cons hE (cellOf_tyIn h5 (evalAt_tyIn hE h3)), hS⟩
+      | casEq h1 h2 =>
+          obtain ⟨hT, hσ, hE, hS⟩ := hc i _ h1
+          rw [h2] at hT
+          refine progTypedM_set hc ?_ hj
+          exact ⟨fun P hP => hT P (by simp only [protosExpr, List.mem_append]; exact .inl hP), hσ,
+            env_cons hE (tyIn_nil rfl), hS⟩
+      | casNe h1 h2 =>
+          obtain ⟨hT, hσ, hE, hS⟩ := hc i _ h1
+          rw [h2] at hT
+          refine progTypedM_set hc ?_ hj
+          exact ⟨fun P hP => hT P (by simp only [protosExpr, List.mem_append]; exact .inr hP), hσ,
+            hE, hS⟩
+      | fetch h1 h2 h3 =>
+          obtain ⟨hT, hσ, hE, hS⟩ := hc i _ h1
+          rw [h2] at hT
+          refine progTypedM_set hc ?_ hj
+          exact ⟨fun P hP => hT P (by simp only [protosExpr, List.mem_append]; exact .inr hP), hσ,
+            env_cons hE (fetchRtTy_tyIn (evalAt_tyIn hE h3)), hS⟩
 
-theorem progTypedM_spawn {p : Prog} {k : Promises.Knobs} {arch : WeakMem.Arch} {cap : Nat} {M : List Proto}
-    {c c' : Cfg} (hM : ∀ P ∈ protosOf p, P ∈ M) (hc : ProgTypedM M c) (h : Spawn p k arch cap c c') :
+theorem progTypedM_spawn {p : Prog} {k : Promises.Knobs} {arch : WeakMem.Arch} {M : List Proto}
+    {c c' : Cfg} (hM : ∀ P ∈ protosOf p, P ∈ M) (hc : ProgTypedM M c) (h : TrustedStep p k arch c c') :
     ProgTypedM M c' := by
-  cases h with
-  | mk i x f a T ts e th rt ws h1 h2 h3 h4 h5 =>
-      obtain ⟨hT, hσ, hE, hS⟩ := hc i th h1
-      rw [h2] at hT
-      simp only [protosExpr, protosOp, List.mem_append, List.mem_flatMap] at hT
-      intro j t hj
-      simp only [spawnCfg, spawnT, Array.getElem?_push] at hj
-      split at hj
-      · simp only [Option.some.injEq] at hj
-        subst hj
-        unfold ThProvM
-        refine ⟨?_, ?_, ?_, ?_⟩
-        · intro P hP
-          simp only [spawnKid, protosExpr, List.mem_flatMap] at hP
-          exact hT P (.inl (.inr hP))
-        · intro σ hσ; simp [spawnKid] at hσ
-        · intro b hb
-          simp only [spawnKid, List.mem_singleton] at hb
-          subst hb
-          exact fun P hP => hT P (.inl (.inl hP))
-        · intro f hf; simp [spawnKid] at hf
-      · refine progTypedM_set (y := spawnPar c i th x e) hc ⟨fun P hP => hT P (.inr hP), hσ, ?_, hS⟩ hj
-        intro b hb
-        simp only [spawnPar, withS, List.mem_cons] at hb
-        rcases hb with rfl | hb
-        · intro P hP; simp [protosTy] at hP
-        · exact hE b hb
-  | mkI i x f is a T ts e th d rt ws h1 h2 h3 h4 h5 h6 =>
-      obtain ⟨hT, hσ, hE, hS⟩ := hc i th h1
-      rw [h2] at hT
-      simp only [protosExpr, protosOp, List.mem_append, List.mem_flatMap] at hT
-      intro j t hj
-      simp only [spawnT, Array.getElem?_push] at hj
-      split at hj
-      · simp only [Option.some.injEq] at hj
-        subst hj
-        unfold ThProvM
-        refine ⟨?_, ?_, ?_, ?_⟩
-        · intro P hP
-          simp only [spawnKidI, protosExpr, List.mem_flatMap] at hP
-          exact hT P (.inl (.inr hP))
-        · intro σ hσ; simp [spawnKidI] at hσ
-        · intro b hb
-          simp only [spawnKidI, List.mem_singleton] at hb
-          subst hb
-          intro P hP
-          rcases protosTy_close hP with hP1 | ⟨σ, hσm, hP1⟩
-          · exact hM P ((mem_protosOf (List.mem_of_find?_eq_some h5)).1 P hP1)
-          · obtain ⟨t0, ht0, rfl⟩ := List.mem_map.1 (List.mem_reverse.1 hσm)
-            rcases protosTy_close hP1 with hP2 | ⟨σ1, hσ1, -⟩
-            · exact hT P (.inl (.inr ⟨t0, ht0, hP2⟩))
-            · cases hσ1
-        · intro f hf; simp [spawnKidI] at hf
-      · refine progTypedM_set (y := spawnPar c i th x e) hc ⟨fun P hP => hT P (.inr hP), hσ, ?_, hS⟩ hj
-        intro b hb
-        simp only [spawnPar, withS, List.mem_cons] at hb
-        rcases hb with rfl | hb
-        · intro P hP; simp [protosTy] at hP
-        · exact hE b hb
+  rcases TrustedStep.elim h with ⟨i, x, f, a, T, ts, e, th, rt, ws, h1, h2, h3, h5, rfl⟩ |
+      ⟨i, x, f, is, a, T, ts, e, th, d, rt, ws, h1, h2, h3, h5, h6, rfl⟩
+  · obtain ⟨hT, hσ, hE, hS⟩ := hc i th h1
+    rw [h2] at hT
+    simp only [protosExpr, protosOp, List.mem_append, List.mem_flatMap] at hT
+    intro j t hj
+    simp only [spawnCfg, spawnT, Array.getElem?_push] at hj
+    split at hj
+    · simp only [Option.some.injEq] at hj
+      subst hj
+      unfold ThProvM
+      refine ⟨?_, ?_, ?_, ?_⟩
+      · intro P hP
+        simp only [spawnKid, protosExpr, List.mem_flatMap] at hP
+        exact hT P (.inl (.inr hP))
+      · intro σ hσ; simp [spawnKid] at hσ
+      · intro b hb
+        simp only [spawnKid, List.mem_singleton] at hb
+        subst hb
+        exact fun P hP => hT P (.inl (.inl hP))
+      · intro f hf; simp [spawnKid] at hf
+    · refine progTypedM_set (y := spawnPar c i th x e) hc ⟨fun P hP => hT P (.inr hP), hσ, ?_, hS⟩ hj
+      intro b hb
+      simp only [spawnPar, withS, List.mem_cons] at hb
+      rcases hb with rfl | hb
+      · intro P hP; simp [protosTy] at hP
+      · exact hE b hb
+  · obtain ⟨hT, hσ, hE, hS⟩ := hc i th h1
+    rw [h2] at hT
+    simp only [protosExpr, protosOp, List.mem_append, List.mem_flatMap] at hT
+    intro j t hj
+    simp only [spawnT, Array.getElem?_push] at hj
+    split at hj
+    · simp only [Option.some.injEq] at hj
+      subst hj
+      unfold ThProvM
+      refine ⟨?_, ?_, ?_, ?_⟩
+      · intro P hP
+        simp only [spawnKidI, protosExpr, List.mem_flatMap] at hP
+        exact hT P (.inl (.inr hP))
+      · intro σ hσ; simp [spawnKidI] at hσ
+      · intro b hb
+        simp only [spawnKidI, List.mem_singleton] at hb
+        subst hb
+        intro P hP
+        rcases protosTy_close hP with hP1 | ⟨σ, hσm, hP1⟩
+        · exact hM P ((mem_protosOf (List.mem_of_find?_eq_some h5)).1 P hP1)
+        · obtain ⟨t0, ht0, rfl⟩ := List.mem_map.1 (List.mem_reverse.1 hσm)
+          rcases protosTy_close hP1 with hP2 | ⟨σ1, hσ1, -⟩
+          · exact hT P (.inl (.inr ⟨t0, ht0, hP2⟩))
+          · cases hσ1
+      · intro f hf; simp [spawnKidI] at hf
+    · refine progTypedM_set (y := spawnPar c i th x e) hc ⟨fun P hP => hT P (.inr hP), hσ, ?_, hS⟩ hj
+      intro b hb
+      simp only [spawnPar, withS, List.mem_cons] at hb
+      rcases hb with rfl | hb
+      · intro P hP; simp [protosTy] at hP
+      · exact hE b hb
 
 /-- (D4) `wake` changes only permits, which `ProgTypedM` does not read. -/
 theorem progTypedM_wake {M : List Proto} {c : Cfg} (i : Nat) (v : WeakMem.Ts) (n : ExtName) (ws : List Word)
@@ -763,8 +811,8 @@ theorem progTypedM_ext {p : Prog} {k : Promises.Knobs} {arch : WeakMem.Arch} {M 
       · exact progTypedM_set hc (hnew _ (by cases n <;> rfl) _ _ _) hj
 
 /-- **S2.** Provenance along an EM0 run, for any protocol list containing the program's. -/
-theorem progTypedM_stepsE {p : Prog} {k : Promises.Knobs} {arch : WeakMem.Arch} {cap : Nat} {M : List Proto}
-    (hM : ∀ P ∈ protosOf p, P ∈ M) {c0 c : Cfg} (h0 : ProgTypedM M c0) (hr : StepsE p k arch cap c0 c) :
+theorem progTypedM_stepsE {p : Prog} {k : Promises.Knobs} {arch : WeakMem.Arch} {M : List Proto}
+    (hM : ∀ P ∈ protosOf p, P ∈ M) {c0 c : Cfg} (h0 : ProgTypedM M c0) (hr : StepsE p k arch c0 c) :
     ProgTypedM M c :=
   stepsG_pres (fun _ _ hs hc => progTypedM_step hM hc hs)
     (fun _ _ hs hc => hs.elim (progTypedM_spawn hM hc) (progTypedM_ext hc)) hr h0
@@ -774,8 +822,8 @@ theorem thProv_iff {p : Prog} {th : TTh} : ThProv p th ↔ ThProvM (protosOf p) 
 theorem progTyped_iff {p : Prog} {c : Cfg} : ProgTyped p c ↔ ProgTypedM (protosOf p) c := Iff.rfl
 
 /-- **S2.** `ProgTyped` along EM0 runs. -/
-theorem progTyped_stepsE {p : Prog} {k : Promises.Knobs} {arch : WeakMem.Arch} {cap : Nat} {c0 c : Cfg}
-    (h0 : ProgTyped p c0) (hr : StepsE p k arch cap c0 c) : ProgTyped p c :=
+theorem progTyped_stepsE {p : Prog} {k : Promises.Knobs} {arch : WeakMem.Arch} {c0 c : Cfg}
+    (h0 : ProgTyped p c0) (hr : StepsE p k arch c0 c) : ProgTyped p c :=
   progTypedM_stepsE (fun _ h => h) h0 hr
 
 end TermLiveL3

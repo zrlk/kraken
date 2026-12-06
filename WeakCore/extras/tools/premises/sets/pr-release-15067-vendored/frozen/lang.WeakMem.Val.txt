@@ -1,0 +1,6 @@
+WeakMem.Address : Type
+WeakMem.Val : Type
+  | WeakMem.Val.undef : WeakMem.Val
+  | WeakMem.Val.num : Nat → WeakMem.Val
+  | WeakMem.Val.loc : WeakMem.Address → Nat → WeakMem.Val
+  | WeakMem.Val.null : WeakMem.Val

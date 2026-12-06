@@ -25,10 +25,10 @@ open CoreLang CoreTerm A9NoSpawn TermRun Scc.Sem
 /-- **The output bytes of a source trace.** -/
 def stdout (tr : List Ev) : List (Fin 256) := tr.filterMap (fun | .out b => some b | _ => none)
 
-/-- **An exit extern or a spawn**: the operations that could put an exit in
+/-- **An exit extern or a trusted call** (`spawn`, `spawnI`): the operations that could put an exit in
 the trace or add a thread. -/
 def ExitOp : Op → Prop
-  | .ext .exitEv _ | .spawn .. => True
+  | .ext .exitEv _ | .tcall .. => True
   | _ => False
 
 theorem cfgNoS_threadB {bad : Op → Prop} {p : Prog} {k : Promises.Knobs} {arch : WeakMem.Arch} {c c' : Cfg}
@@ -75,8 +75,8 @@ theorem events_noExit {n : ExtName} (hn : n ≠ .exitEv) (ws rs : List Word) (x 
 
 /-- **No reachable configuration of `hello1o` has an exit in its trace**, under
 WeakCore's output hook, from the starts before the setup block. -/
-theorem hello1o_noExit {P : SrcSem.SrcParams} (hU : SrcOutProto.UsesWc P Spike.Test.Hello1MainSrc.hello1o)
-    (hinit : ∀ c, P.init c → ∃ meW, c = SrcSem.setupStart P.cap meW) {tr : List Ev} {s : Cfg}
+theorem hello1o_noExit {b : Nat} {P : SrcSem.SrcParams} (hU : SrcOutProto.UsesWc P Spike.Test.Hello1MainSrc.hello1o)
+    (hinit : ∀ c, P.init c → ∃ meW, c = SrcSem.setupStart meW b) {tr : List Ev} {s : Cfg}
     (h : (SrcSem.source P Spike.Test.Hello1MainSrc.hello1o).Reach tr s) : ∀ x, Event.exit x ∉ s.trace := by
   obtain ⟨s0, h0, hr⟩ := h
   have H : CfgNoS ExitOp s0 ∧ ∀ x, Event.exit x ∉ s0.trace := by
@@ -120,8 +120,8 @@ theorem hello1o_noExit {P : SrcSem.SrcParams} (hU : SrcOutProto.UsesWc P Spike.T
       · exact events_noExit hn ws rs y hy
 
 /-- **`hello1o`'s hook trace has no exit** (`HookOK.wc`'s premise). -/
-theorem hello1o_noExit_hook {P : SrcSem.SrcParams} (hU : SrcOutProto.UsesWc P Spike.Test.Hello1MainSrc.hello1o)
-    (hinit : ∀ c, P.init c → ∃ meW, c = SrcSem.setupStart P.cap meW) :
+theorem hello1o_noExit_hook {b : Nat} {P : SrcSem.SrcParams} (hU : SrcOutProto.UsesWc P Spike.Test.Hello1MainSrc.hello1o)
+    (hinit : ∀ c, P.init c → ∃ meW, c = SrcSem.setupStart meW b) :
     ∀ tr s, (SrcSem.source P Spike.Test.Hello1MainSrc.hello1o).Reach tr s → ∀ x, Ev.exit x ∉ P.hooks.trace s :=
   fun _ _ h => Spike.Lib.PrintSrc.noExit_hook hU (hello1o_noExit hU hinit h)
 

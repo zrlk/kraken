@@ -19,6 +19,8 @@ import Spike.Lib.A64HelloClH
 import Spike.Lib.A64HelloChildAt
 import Spike.Lib.A64HelloTcbArea
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloH2CP
 
 open CoreLang CoreTerm
@@ -44,11 +46,11 @@ theorem hCP_of {L : RuntimeLayout} {F0 : MachineData → Prop}
     (hp : L.prog = SccCode.helloProg) (hsub : (r1Of L.lab).Sub L.Λ.stackPool)
     (hna : clonePcH L ≠ a.toBitVec.toNat)
     (hWc : ∀ s c, Wc s c → Spike.Lib.A64.Flow.Ret0.StackM (r1Of L.lab) s.st.1)
-    (hCI : ∀ s c fs, CloneMidH L F0 G W Wc l' b' ws n' s c fs →
-      CloneInvH L endPc (Spike.Lib.A64ConsumerA.upd (Spike.Lib.A64ConsumerA.upd L0 l b) l' b') s c [])
-    (hSeg : ∀ s c fs, CloneMidH L F0 G W Wc l' b' ws n' s c fs → Spike.Lib.HelloCloneSegD.CloneSegD L endPc s c) :
-    ∀ s c fs, CloneMidH L F0 G W Wc l' b' ws n' s c fs →
-      (W s c fs ∧ X2H L a endPc (Spike.Lib.A64ConsumerA.upd (Spike.Lib.A64ConsumerA.upd L0 l b) l' b')
+    (hCI : ∀ s c fs, CloneMidH lbs L F0 G W Wc l' b' ws n' s c fs →
+      CloneInvH lbs L endPc (Spike.Lib.A64ConsumerA.upd (Spike.Lib.A64ConsumerA.upd L0 l b) l' b') s c [])
+    (hSeg : ∀ s c fs, CloneMidH lbs L F0 G W Wc l' b' ws n' s c fs → Spike.Lib.HelloCloneSegD.CloneSegD L endPc s c) :
+    ∀ s c fs, CloneMidH lbs L F0 G W Wc l' b' ws n' s c fs →
+      (W s c fs ∧ X2H lbs L a endPc (Spike.Lib.A64ConsumerA.upd (Spike.Lib.A64ConsumerA.upd L0 l b) l' b')
         (Spike.Lib.A64ConsumerA.updN (Spike.Lib.A64ConsumerA.updN ls0 l n) l' n') s c fs) ∧
       Spike.Lib.A64.HelloPh.ClH L s ∧ s.st.2 ≠ a := by
   intro s c fs h
@@ -89,8 +91,8 @@ theorem cloneInvH_of_mid {L : RuntimeLayout} {F0 : MachineData → Prop}
     (hl' : lbl l' = some b')
     (hG : ∀ R F J1 t, G R F J1 t → ∀ σe c, J1 σe c →
       Spike.Lib.HelloMainPreSrc.SlRep lbl ws σe.regs.X0.toNat σe.regs.X1.toNat σe.regs.X2.toNat
-        σe.regs.X3.toNat ∧ lbl (Spike.Lib.WakeT1.mainTidLbl 2) = some σe.regs.X4.toNat) :
-    ∀ s c fs, CloneMidH L F0 G W Wc l' b' ws n' s c fs → CloneInvH L L.endPc lbl s c [] := by
+        σe.regs.X3.toNat ∧ lbl (Spike.Lib.WakeT1.mainTidLbl lbs) = some σe.regs.X4.toNat) :
+    ∀ s c fs, CloneMidH lbs L F0 G W Wc l' b' ws n' s c fs → CloneInvH lbs L L.endPc lbl s c [] := by
   intro s c fs h
   obtain ⟨t', hpost⟩ := CloneMidH.post h
   obtain ⟨-, -, -, R, F, J1, t, sl, me, cA, fr, -, hGx, ⟨σe, c', hJ, -, hsl, hme⟩, hcA, hsrc, hA, -, -⟩ := h

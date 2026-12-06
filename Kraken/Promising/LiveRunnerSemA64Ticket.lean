@@ -20,7 +20,11 @@ promise-free form (`LiveRunnerA64Ticket`: `STk`, `stepOK_tk`, `TkStartD`,
   `tkWorkerD0`, declarations `tkDeclsD` included, its initial memory; only the
   existing theorem's own `N + 1 < 2 ^ 32` left).
 
-Memory fairness `MemFair`: AArch64 basis Arm ARM B2.7.1 (see `MemFair`).
+Memory fairness `MemFair` is an assumption about the platform: Arm ARM B2.7.1
+supports it, but it can fail on a Cortex-A720 with erratum 2659723 ("A continuous
+flow of snoops and other instructions might prevent a store from becoming visible
+in finite time"); the theorems apply to a machine only if its runs meet `MemFair`
+(see `MemFair`).
 -/
 import Kraken.Promising.LiveRunnerSemSim
 import Kraken.Promising.LiveRunnerA64Ticket

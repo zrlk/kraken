@@ -35,6 +35,8 @@ import Spike.Lib.X64HelloW1Anchor
 import Spike.Lib.Frames1
 import Spike.Lib.X64HelloOwn1
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloStep1P
 
 open CoreLang CoreTerm
@@ -163,14 +165,14 @@ abbrev atQ (s1 : TermRun.TTh) (q : Ctl × List TermRun.Frame) : TermRun.TTh :=
   { s1 with term := q.1.term, env := q.1.env, stack := q.2 }
 
 /-- **The return out of `print`** (with any result words) lands at the store. -/
-theorem storePh_popW {w0 w1 w2 w4 : TermRun.Word} (hj : w4.val = X64WakeW1.mainTidW) (th : TermRun.TTh)
-    (ws : List TermRun.Word) : StorePh cw (SrcCalls.popTh th (uFrame w0 w1 w2 cw w4) [] ws) := by
+theorem storePh_popW {w0 w1 w2 w4 : TermRun.Word} (hj : w4.val = X64WakeW1.mainTidW lbs) (th : TermRun.TTh)
+    (ws : List TermRun.Word) : StorePh lbs cw (SrcCalls.popTh th (uFrame w0 w1 w2 cw w4) [] ws) := by
   refine ⟨rfl, .inl rfl, ⟨.ptr .pub .int, .pub, .int, ?_, rfl, rfl⟩, .tid, w4, ?_, hj⟩
   · simp [SrcCalls.popTh, uFrame, envP, TermRun.evalAt, TermRun.lookupE]
   · simp [SrcCalls.popTh, uFrame, envP, TermRun.evalAt, TermRun.lookupE]
 
 /-- **No frame step in the store phase.** -/
-theorem storePh_noFrame {s1 : TermRun.TTh} (h : StorePh cw s1) (hcw : cw.val = .loc cS 0)
+theorem storePh_noFrame {s1 : TermRun.TTh} (h : StorePh lbs cw s1) (hcw : cw.val = .loc cS 0)
     {q' : Ctl × List TermRun.Frame} (hs : FrameStep helloSrc (Ctl.of s1, s1.stack) q') : False := by
   obtain ⟨hst, ht, -⟩ := id h
   rcases (FrameStep.inv hs) with ⟨c', hl, -⟩ | ⟨x, f, iss, a, e, d, t, ws, hc, -⟩ | ⟨a, fr, fs, t, ws, -, hfs, -⟩
@@ -183,11 +185,11 @@ theorem storePh_noFrame {s1 : TermRun.TTh} (h : StorePh cw s1) (hcw : cw.val = .
 
 /-- **One frame step from the print phase** stays in it, or returns out of
 `print` to the store. -/
-theorem printPh_frameStep {s1 : TermRun.TTh} (h : PrintPh l n m cw s1) {q' : Ctl × List TermRun.Frame}
+theorem printPh_frameStep {s1 : TermRun.TTh} (h : PrintPh lbs l n m cw s1) {q' : Ctl × List TermRun.Frame}
     (hs : FrameStep helloSrc (Ctl.of s1, s1.stack) q') :
-    PrintPh l n m cw (atQ s1 q') ∨ (StorePh cw (atQ s1 q') ∧ q'.1.term = wkStore) := by
+    PrintPh lbs l n m cw (atQ s1 q') ∨ (StorePh lbs cw (atQ s1 q') ∧ q'.1.term = wkStore) := by
   have hloc : ∀ {c₁}, LocalStepS helloSrc (Ctl.of s1) c₁ →
-      PrintPh l n m cw (atQ s1 q') ∨ (StorePh cw (atQ s1 q') ∧ q'.1.term = wkStore) := fun {c₁} hl => by
+      PrintPh lbs l n m cw (atQ s1 q') ∨ (StorePh lbs cw (atQ s1 q') ∧ q'.1.term = wkStore) := fun {c₁} hl => by
     obtain rfl := FrameStep.det hs (.loc hl)
     exact .inl (X64HelloW1.printPh_step h hl)
   have h' := h
@@ -229,9 +231,9 @@ theorem printPh_frameStep {s1 : TermRun.TTh} (h : PrintPh l n m cw s1) {q' : Ctl
 only from it, and is past the store point iff its start is. -/
 theorem phase_frameRun (hcw : cw.val = .loc cS 0) {q q' : Ctl × List TermRun.Frame}
     (hr : FrameRun helloSrc q q') :
-    ∀ {s1 : TermRun.TTh}, Ctl.of s1 = q.1 → s1.stack = q.2 → (PrintPh l n m cw s1 ∨ StorePh cw s1) →
-      (PrintPh l n m cw (atQ s1 q') ∨ StorePh cw (atQ s1 q')) ∧
-        (PrintPh l n m cw (atQ s1 q') → PrintPh l n m cw s1) ∧ (WPass (atQ s1 q') ↔ WPass s1) := by
+    ∀ {s1 : TermRun.TTh}, Ctl.of s1 = q.1 → s1.stack = q.2 → (PrintPh lbs l n m cw s1 ∨ StorePh lbs cw s1) →
+      (PrintPh lbs l n m cw (atQ s1 q') ∨ StorePh lbs cw (atQ s1 q')) ∧
+        (PrintPh lbs l n m cw (atQ s1 q') → PrintPh lbs l n m cw s1) ∧ (WPass (atQ s1 q') ↔ WPass s1) := by
   induction hr with
   | refl q =>
     intro s1 hc hst hph
@@ -244,7 +246,7 @@ theorem phase_frameRun (hcw : cw.val = .loc cS 0) {q q' : Ctl × List TermRun.Fr
     obtain ⟨c, fs⟩ := q
     simp only at hc hst
     subst hc hst
-    have hP : PrintPh l n m cw s1 := by
+    have hP : PrintPh lbs l n m cw s1 := by
       rcases hph with hP | hS
       · exact hP
       · exact (storePh_noFrame hS hcw hs).elim
@@ -256,7 +258,7 @@ theorem phase_frameRun (hcw : cw.val = .loc cS 0) {q q' : Ctl × List TermRun.Fr
       subst hh
       rfl
     have h1 := printPh_frameStep hP hs
-    have hph₁ : PrintPh l n m cw (atQ s1 q₁) ∨ StorePh cw (atQ s1 q₁) := h1.imp_right And.left
+    have hph₁ : PrintPh lbs l n m cw (atQ s1 q₁) ∨ StorePh lbs cw (atQ s1 q₁) := h1.imp_right And.left
     have hnp₁ : ¬ WPass (atQ s1 q₁) := by
       rcases h1 with hP₁ | ⟨-, ht⟩
       · exact X64HelloW1.printPh_not_pass hP₁
@@ -267,9 +269,9 @@ theorem phase_frameRun (hcw : cw.val = .loc cS 0) {q q' : Ctl × List TermRun.Fr
 /-- **A frame step from the print phase keeps its terms** where it lands in
 the print phase: a local step by `pTermT_step`, `print`'s call enters
 `print`'s body, `print`'s return lands in the store phase. -/
-theorem pTermH_frameStep (hcw : cw.val = .loc cS 0) {s1 : TermRun.TTh} (h : PrintPh l n m cw s1)
+theorem pTermH_frameStep (hcw : cw.val = .loc cS 0) {s1 : TermRun.TTh} (h : PrintPh lbs l n m cw s1)
     (hT : X64HelloW1.PTermH s1) {q' : Ctl × List TermRun.Frame} (hs : FrameStep helloSrc (Ctl.of s1, s1.stack) q')
-    (hP' : PrintPh l n m cw (atQ s1 q')) : X64HelloW1.PTermH (atQ s1 q') := by
+    (hP' : PrintPh lbs l n m cw (atQ s1 q')) : X64HelloW1.PTermH (atQ s1 q') := by
   rcases (FrameStep.inv hs) with ⟨c', hl, rfl⟩ | ⟨x, f, iss, a, e, d, t, ws, hc, hd, -, rfl⟩ |
     ⟨a, fr, fs, t, ws, -, hfs, -, -, rfl⟩
   · exact X64HelloW1.pTermT_step hl hT
@@ -301,8 +303,8 @@ the print phase. -/
 theorem pTermH_frameRun (hcw : cw.val = .loc cS 0) {q q' : Ctl × List TermRun.Frame}
     (hr : FrameRun helloSrc q q') :
     ∀ {s1 : TermRun.TTh}, Ctl.of s1 = q.1 → s1.stack = q.2 →
-      ((PrintPh l n m cw s1 ∧ X64HelloW1.PTermH s1) ∨ StorePh cw s1) →
-      PrintPh l n m cw (atQ s1 q') → X64HelloW1.PTermH (atQ s1 q') := by
+      ((PrintPh lbs l n m cw s1 ∧ X64HelloW1.PTermH s1) ∨ StorePh lbs cw s1) →
+      PrintPh lbs l n m cw (atQ s1 q') → X64HelloW1.PTermH (atQ s1 q') := by
   induction hr with
   | refl q =>
     intro s1 hc hst hph hP'
@@ -317,7 +319,7 @@ theorem pTermH_frameRun (hcw : cw.val = .loc cS 0) {q q' : Ctl × List TermRun.F
     obtain ⟨c, fs⟩ := q
     simp only at hc hst
     subst hc hst
-    obtain ⟨hP, hT⟩ : PrintPh l n m cw s1 ∧ X64HelloW1.PTermH s1 := by
+    obtain ⟨hP, hT⟩ : PrintPh lbs l n m cw s1 ∧ X64HelloW1.PTermH s1 := by
       rcases hph with hP | hS
       · exact hP
       · exact (storePh_noFrame hS hcw hs).elim
@@ -345,13 +347,13 @@ open Spike.Lib.X64HelloW1Store (NoWrite relW)
 
 variable {arch : WeakMem.Arch} {Λ : Scc.Sem.Layout} {Q : WakeRel} {μ : Marks} {D : WSideH Q.ι}
   {M : X64WakeM0.MSide Q.ι} {AbW : isa.State → Prop} {hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0}
-  {hem : NoWrite D} {w : Q.ι} {t : Cfg} {s : TermRun.Cfg} {t0 t1 : Thread isa} {s0 s1 : TermRun.TTh}
+  {hem : NoWrite lbs D} {w : Q.ι} {t : Cfg} {s : TermRun.Cfg} {t0 t1 : Thread isa} {s0 s1 : TermRun.TTh}
   {ts : Nat → Option Nat} {tp sp : List Nat} {oc : Option (Nat × Nat)}
 
 /-- **A frame run of the worker keeps `Post`** (memory and promises kept):
 from a phase, the run stays in the phases (`phase_frameRun`), and the source
 runs it (`frameRun_run_source_i`). -/
-theorem post_frameRunH (hC : WCompatH Q D μ Λ arch AbW) (h : PartsH Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
+theorem post_frameRunH (hC : WCompatH lbs Q D μ Λ arch AbW) (h : PartsH lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
     (hown : Own1H Q D Λ) (hex : SrcSem.mainExit s = []) {t1' : Thread isa} {k' : KState}
     {q' : Ctl × List TermRun.Frame} (hkr : KrW Q D w t s t1' t.1.mem (atQ s1 q') k') (hp : t1'.prom = t1.prom)
     (hb : t1'.Bnd t.1.mem.last)
@@ -384,8 +386,8 @@ theorem post_frameRunH (hC : WCompatH Q D μ Λ arch AbW) (h : PartsH Q D Λ w t
 
 /-- **An instruction keeping memory and promises keeps `Post`**, its source
 side a frame run (the twin of `X64WakeW1.post_instrKeep`). -/
-theorem post_instrKeepH (hC : HelloCompat Q D M μ Λ arch AbW hcw hem)
-    (h : PartsH Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hown : Own1H Q D Λ) (hex : SrcSem.mainExit s = [])
+theorem post_instrKeepH (hC : HelloCompat lbs Q D M μ Λ arch AbW hcw hem)
+    (h : PartsH lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hown : Own1H Q D Λ) (hex : SrcSem.mainExit s = [])
     (hwr : t.2.wr 1 = 0) {outs : List (Except String (Outcome isa))} {o : Outcome isa}
     (hso : stepOne Arch.tso t1 1 t.1.mem = some outs) (ho : .ok o ∈ outs)
     (hco : CertOkC Arch.tso (certSem abi Arch.tso μ t.2 1) 1 o.thread o.mem)
@@ -400,8 +402,8 @@ theorem post_instrKeepH (hC : HelloCompat Q D M μ Λ arch AbW hcw hem)
 
 /-- **The silent row keeps `Post`**, the source a frame run (`OutTS.frame`,
 or `OutTS.pre` with `Out.silent`). -/
-theorem post_silentH (hC : HelloCompat Q D M μ Λ arch AbW hcw hem)
-    (h : PartsH Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hown : Own1H Q D Λ) (hex : SrcSem.mainExit s = [])
+theorem post_silentH (hC : HelloCompat lbs Q D M μ Λ arch AbW hcw hem)
+    (h : PartsH lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hown : Own1H Q D Λ) (hex : SrcSem.mainExit s = [])
     (hwr : t.2.wr 1 = 0) {outs : List (Except String (Outcome isa))} {o : Outcome isa}
     (hso : stepOne Arch.tso t1 1 t.1.mem = some outs) (ho : .ok o ∈ outs)
     (hco : CertOkC Arch.tso (certSem abi Arch.tso μ t.2 1) 1 o.thread o.mem)
@@ -412,8 +414,8 @@ theorem post_silentH (hC : HelloCompat Q D M μ Λ arch AbW hcw hem)
   exact post_instrKeepH hC h hown hex hwr hso ho hco hm hp hr (hst ▸ hX)
 
 /-- **The choice row keeps `Post`** (`OutTS.pre` with `Out.choice`). -/
-theorem post_choiceH (hC : HelloCompat Q D M μ Λ arch AbW hcw hem)
-    (h : PartsH Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hown : Own1H Q D Λ) (hex : SrcSem.mainExit s = [])
+theorem post_choiceH (hC : HelloCompat lbs Q D M μ Λ arch AbW hcw hem)
+    (h : PartsH lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hown : Own1H Q D Λ) (hex : SrcSem.mainExit s = [])
     (hwr : t.2.wr 1 = 0) {outs : List (Except String (Outcome isa))} {o : Outcome isa}
     (hso : stepOne Arch.tso t1 1 t.1.mem = some outs) (ho : .ok o ∈ outs)
     (hco : CertOkC Arch.tso (certSem abi Arch.tso μ t.2 1) 1 o.thread o.mem)
@@ -427,8 +429,8 @@ theorem post_choiceH (hC : HelloCompat Q D M μ Λ arch AbW hcw hem)
 
 /-- **The fence row keeps `Post`** (`OutTS.fnc`, or `OutTS.pre` with
 `Out.fence` at a local run). -/
-theorem post_fncH (hC : HelloCompat Q D M μ Λ arch AbW hcw hem)
-    (h : PartsH Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hown : Own1H Q D Λ) (hex : SrcSem.mainExit s = [])
+theorem post_fncH (hC : HelloCompat lbs Q D M μ Λ arch AbW hcw hem)
+    (h : PartsH lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hown : Own1H Q D Λ) (hex : SrcSem.mainExit s = [])
     (hwr : t.2.wr 1 = 0) {outs : List (Except String (Outcome isa))} {o : Outcome isa}
     (hso : stepOne Arch.tso t1 1 t.1.mem = some outs) (ho : .ok o ∈ outs)
     (hco : CertOkC Arch.tso (certSem abi Arch.tso μ t.2 1) 1 o.thread o.mem)
@@ -445,8 +447,8 @@ memory's invariant), the owned value if the worker owns the word (its latest wri
 cover). `hms` (`rfl` at
 `DH`, the twin of `HelloAssemblyI.DH`): the worker's memory side is the same at every frame
 stack, so its `G` and `own` at `fs₁` are `X64WakeW1.WCompat`'s (at `[]`). -/
-theorem post_rtLoadH (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hms : ∀ w fs, D.ms w fs = D.ms w [])
-    (h : PartsH Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hown : Own1H Q D Λ) (hex : SrcSem.mainExit s = [])
+theorem post_rtLoadH (hC : HelloCompat lbs Q D M μ Λ arch AbW hcw hem) (hms : ∀ w fs, D.ms w fs = D.ms w [])
+    (h : PartsH lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hown : Own1H Q D Λ) (hex : SrcSem.mainExit s = [])
     (hwr : t.2.wr 1 = 0) {outs : List (Except String (Outcome isa))} {o : Outcome isa}
     (hso : stepOne Arch.tso t1 1 t.1.mem = some outs) (ho : .ok o ∈ outs)
     (hco : CertOkC Arch.tso (certSem abi Arch.tso μ t.2 1) 1 o.thread o.mem)
@@ -481,10 +483,11 @@ end Rows
 
 /-! ## The print phase's promise -/
 
+variable (lbs) in
 /-- the print phase's certified promise. -/
 def PromStepP (Q : WakeRel) (D : WSideH Q.ι) (μ : Marks) (Λ : Scc.Sem.Layout) (arch : WeakMem.Arch) : Prop :=
-  ∀ w t s t0 t1 s0 s1 ts tp sp oc (m : Msg), PartsH Q D Λ w t s t0 t1 s0 s1 ts tp sp oc →
-    PrintPh (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1 → SrcSem.mainExit s = [] → m.tid = 1 →
+  ∀ w t s t0 t1 s0 s1 ts tp sp oc (m : Msg), PartsH lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc →
+    PrintPh lbs (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1 → SrcSem.mainExit s = [] → m.tid = 1 →
     CertOkC Arch.tso (certSem abi Arch.tso μ t.2 1) 1 (Live.Sem.promThread t1 t.1.mem m) (t.1.mem.append m).1 →
     ∃ s', (srcS helloSrc arch).Run s [] s' ∧
       Q.Post Λ (t.1.withThread 1 (Live.Sem.promThread t1 t.1.mem m) (t.1.mem.append m).1, t.2) s'

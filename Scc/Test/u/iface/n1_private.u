@@ -1,0 +1,6 @@
+-- A call to a block its module's interface does not export (Num.dbl):
+-- refused at the call, exit 1.
+import Num
+
+def main(u : Unit) : Int =
+  tail dbl(21)

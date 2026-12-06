@@ -38,6 +38,8 @@ import Spike.Lib.A64HelloWcInv3
 import Spike.Lib.A64HelloClH
 import Spike.Lib.A64HelloH1A
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh
 
 open CoreLang CoreTerm
@@ -54,6 +56,7 @@ open Spike.Lib.HeapLand (AllocLand)
 open Spike.Lib.A64.Rt.PreChild (r1Of)
 open Spike.Lib.A64.Flow.HelloWc (tH)
 
+variable (lbs) in
 /-- **hello's root-instance premises** for the runtime layout `L` and the
 start's labels `lbl` (row 5j, discharged by the B8 tier). -/
 structure HelloRootPrem (L : RuntimeLayout) (lbl : Lbl) : Type where
@@ -157,13 +160,13 @@ structure HelloRootPrem (L : RuntimeLayout) (lbl : Lbl) : Type where
   `land_I3bH`); with `G := H1GAH …` itself, `hP := fun _ _ _ _ _ _ _ _ _ _ _ h => h`. -/
   hP : ∀ l b n l' b' n', Fresh2H ar lbl l b n l' b' n' → ∀ R F J1 t, BoxPureH L F0 n' R F J1 t →
     G l b n l' b' n' R F J1 t →
-    Spike.Lib.HelloH1A.H1GAH L (W2 l b n l' b' n') (X2 l b n l' b' n') (Wc l b n l' b' n') (ms2 l b n l' b' n')
+    Spike.Lib.HelloH1A.H1GAH lbs L (W2 l b n l' b' n') (X2 l b n l' b' n') (Wc l b n l' b' n') (ms2 l b n l' b' n')
       Spike.Lib.HelloSrc.helloSrc (lbl2H lbl l b l' b') l' b' (slWsH l) (Spike.Lib.A64.Rt.Reserve.ntA L.lab) ar Dt (ClH L)
       Ctx lsize frM R F J1 t
 
 namespace HelloRootPrem
 
-variable {L : RuntimeLayout} {lbl : Lbl} (P : HelloRootPrem L lbl)
+variable {L : RuntimeLayout} {lbl : Lbl} (P : HelloRootPrem lbs L lbl)
 
 /-- **`hmid` at `h2`'s indices** (`HelloHatA.hmid_boxAH` at the root's
 premises, `HMidPAH` by `HelloH1A.hMidPAH_of`): from the box's landing with
@@ -175,9 +178,9 @@ theorem hmid {l : WeakMem.AllocLabel} {b n : Nat} {l' : WeakMem.AllocLabel} {b' 
     Spike.Lib.SegWS (fun s c fs => P.W2 l b n l' b' n' s c fs ∧ P.X2 l b n l' b' n' s c fs)
       (Spike.Lib.A64ConsumerA.TakeCKS (L.lab Spike.Lib.A64.Flow.Ret0.StackTake.siteL) (ClH L))
       Spike.Lib.HelloSrc.helloSrc (lbl2H lbl l b l' b') (P.ms2 l b n l' b' n')
-      (fun s c fs => BoxMH L (P.msB l b n) P.F0 (P.G l b n l' b' n') l' b' (slWsH l) n' s c ∧
+      (fun s c fs => BoxMH lbs L (P.msB l b n) P.F0 (P.G l b n l' b' n') l' b' (slWsH l) n' s c ∧
         Spike.Lib.A64.KeepUn.U (r1Of L.lab) s ∧ fs = [])
-      (CloneMidH L P.F0 (P.G l b n l' b' n') (P.W2 l b n l' b' n') (P.Wc l b n l' b' n') l' b' (slWsH l) n') :=
+      (CloneMidH lbs L P.F0 (P.G l b n l' b' n') (P.W2 l b n l' b' n') (P.Wc l b n l' b' n') l' b' (slWsH l) n') :=
   Spike.Lib.HelloHatA.hmid_boxAH P.hp (P.hK2 _ _ _ _ _ _ hf) (P.hpub2 _ _ _ _ _ _ hf) (fun _ h => ClH.pc h)
     (P.x2_off _ _ _ _ _ _ hf) (P.hXr _ _ _ _ _ _ hf) (Spike.Lib.A64.Rt.fitS_of_sub L P.hsub)
     (P.hokb _ _ _ _ _ _ hf) (P.hg _ _ _ _ _ _ hf)

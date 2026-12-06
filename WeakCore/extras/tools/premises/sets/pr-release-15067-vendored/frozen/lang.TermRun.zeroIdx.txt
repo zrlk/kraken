@@ -1,0 +1,20 @@
+CoreLang.Arms : Type
+CoreLang.Arms.optArm : CoreLang.Arms
+CoreLang.Arms.ptrs : CoreLang.Arms → Nat
+CoreLang.Arms.wide : CoreLang.Arms → Nat
+CoreLang.Info.arms : CoreLang.Info → CoreLang.Arms
+CoreLang.Tier : Type
+CoreLang.Ty : Type
+CoreLang.Ty.payloadFree : CoreLang.Ty → Bool
+  := fun t =>
+  have a := (CoreLang.info CoreLang.Ty.top t).arms;
+  a == CoreLang.Arms.optArm || a.wide == 0 && a.ptrs == 0
+CoreLang.Ty.top : CoreLang.Ctx
+CoreLang.info : CoreLang.Ctx → CoreLang.Ty → CoreLang.Info
+CoreLang.instDecidableEqArms : DecidableEq CoreLang.Arms
+TermRun.zeroIdx : CoreLang.Tier → List CoreLang.Ty → Option Nat
+  := fun x x_1 =>
+  match x, x_1 with
+  | CoreLang.Tier.niche, as => List.findIdx? (fun x => x.payloadFree) as
+  | CoreLang.Tier.wide, head :: tail => some 0
+  | x, x_2 => none

@@ -11,6 +11,8 @@ there with no further premise: the non-vacuity of `placedS_rdCN`'s premises at t
 import Spike.Lib.A64HelloHabCtlRdI
 import Spike.Lib.A64HelloImmsMe
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.HabCtlRdM
 
 open Kraken Kraken.Promising Kraken.Promising.AArch64
@@ -30,7 +32,7 @@ variable {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.A64.Out} {Λ0 : 
 /-- **`rdCN` placed at every state at `iRdM`'s layout**: `placedS_rdCN` at `hm_iRdM`, `hmeC_iRdM`. -/
 theorem placedSE_rdCN_iRdM (hp : PlaceW pcfg Λ0 o) (s : State) :
     PlacedSE (Spike.Lib.A64.Rt.RuntimeLayout.ofPlaceW hp (iRdM Λ0)).Λ
-      (L0T (Spike.Lib.A64.Rt.RuntimeLayout.ofPlaceW hp (iRdM Λ0)).Λ) s rdCN [frH c0S.env] :=
+      (L0T lbs (Spike.Lib.A64.Rt.RuntimeLayout.ofPlaceW hp (iRdM Λ0)).Λ) s rdCN [frH (c0S lbs).env] :=
   .inl (Spike.Lib.A64.HelloPh.HabCtlRdI.placedS_rdCN (hm_iRdM hp) (hmeC_iRdM hp) s)
 
 /-- **`HabCtlRdH` at `iRdM`'s layout**: `habCtlRdH_rdCN` with the placement `placedSE_rdCN_iRdM`; what is left
@@ -40,7 +42,7 @@ theorem habCtlRdH_iRdM (hp : PlaceW pcfg Λ0 o) {ms : Spike.Lib.MemSide isaLSE2}
     (hJ1 : ∀ σ c, J1 σ c → c = rdCN) (hctr : ms.ctr = ar.ctr) (hcells : ms.cells = ar.cells)
     (hu : ms.units 2 τ8 = 3) :
     HabCtlRdH ms lab Spike.Lib.HelloSrc.helloSrc (Spike.Lib.A64.Rt.RuntimeLayout.ofPlaceW hp (iRdM Λ0)).Λ
-      (L0T (Spike.Lib.A64.Rt.RuntimeLayout.ofPlaceW hp (iRdM Λ0)).Λ) ar [frH c0S.env] J1 :=
+      (L0T lbs (Spike.Lib.A64.Rt.RuntimeLayout.ofPlaceW hp (iRdM Λ0)).Λ) ar [frH (c0S lbs).env] J1 :=
   Spike.Lib.A64.HelloPh.HabCtlRdI.habCtlRdH_rdCN hJ1 hctr hcells hu (placedSE_rdCN_iRdM hp)
 
 end Spike.Lib.A64.HelloPh.HabCtlRdM

@@ -33,6 +33,8 @@ import Spike.Lib.X64HelloVFlag
 import Spike.Lib.X64SpawnCohSteps
 import WeakCore.TermPairLayout
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloVPre
 
 open CoreLang CoreTerm TermRun
@@ -137,15 +139,15 @@ theorem veff_fence (hm : mem' = mem) (hp : th'.promises = th.promises)
   simp only [fenceS, stOf, Promises.stepFence, mth]
   exact ⟨h1, h2, h3, h4, Nat.max_le.2 ⟨h5, h2⟩, h6⟩
 
-theorem hatV_local {k : Nat} (hl : LocalStepS helloSrc (hc k wo0 wo1) (hc (k + 1) wo0 wo1)) (hg : g.p = helloSrc)
-    (h : HAt th k wo0 wo1) (hr : (mem', pairs', th') ∈ tstep g mem pairs th) : VEff mem pairs th mem' th' := by
+theorem hatV_local {k : Nat} (hl : LocalStepS helloSrc (hc lbs k wo0 wo1) (hc lbs (k + 1) wo0 wo1)) (hg : g.p = helloSrc)
+    (h : HAt lbs th k wo0 wo1) (hr : (mem', pairs', th') ∈ tstep g mem pairs th) : VEff mem pairs th mem' th' := by
   obtain ⟨-, ht, he, hσ, -⟩ := h
   rw [hl.2 g mem pairs th hg ht he hσ, List.mem_singleton] at hr
   simp only [Prod.mk.injEq] at hr
   obtain ⟨rfl, -, rfl⟩ := hr
   exact veff_eq rfl rfl rfl
 
-theorem hatV_call (hg : g.p = helloSrc) (h : HAt th 0 wo0 wo1) (hr : (mem', pairs', th') ∈ tstep g mem pairs th) :
+theorem hatV_call (hg : g.p = helloSrc) (h : HAt lbs th 0 wo0 wo1) (hr : (mem', pairs', th') ∈ tstep g mem pairs th) :
     VEff mem pairs th mem' th' := by
   obtain ⟨-, ht, he, hσ, hs, hna⟩ := h
   simp only [hc] at ht he
@@ -156,7 +158,7 @@ theorem hatV_call (hg : g.p = helloSrc) (h : HAt th 0 wo0 wo1) (hr : (mem', pair
   obtain ⟨rfl, rfl, rfl⟩ := hr
   exact veff_eq rfl rfl rfl
 
-theorem hatV_ret (h : HAt th 13 wo0 wo1) (hr : (mem', pairs', th') ∈ tstep g mem pairs th) :
+theorem hatV_ret (h : HAt lbs th 13 wo0 wo1) (hr : (mem', pairs', th') ∈ tstep g mem pairs th) :
     VEff mem pairs th mem' th' := by
   obtain ⟨-, ht, he, hσ, hs, hna⟩ := h
   simp only [hc, rdRet, eRet] at ht
@@ -164,7 +166,7 @@ theorem hatV_ret (h : HAt th 13 wo0 wo1) (hr : (mem', pairs', th') ∈ tstep g m
   obtain ⟨rfl, rfl, rfl⟩ := hr
   exact veff_eq rfl rfl rfl
 
-theorem hatV_tail (hg : g.p = helloSrc) (h : HAt th 15 wo0 wo1) (hr : (mem', pairs', th') ∈ tstep g mem pairs th) :
+theorem hatV_tail (hg : g.p = helloSrc) (h : HAt lbs th 15 wo0 wo1) (hr : (mem', pairs', th') ∈ tstep g mem pairs th) :
     VEff mem pairs th mem' th' := by
   obtain ⟨-, ht, he, hσ, hs, hna⟩ := h
   simp only [hc] at ht
@@ -172,7 +174,7 @@ theorem hatV_tail (hg : g.p = helloSrc) (h : HAt th 15 wo0 wo1) (hr : (mem', pai
   obtain ⟨rfl, rfl, rfl⟩ := hr
   exact veff_eq rfl rfl rfl
 
-theorem hatV_pubB (h : HAt th 8 wo0 wo1) (hr : (mem', pairs', th') ∈ tstep g mem pairs th) :
+theorem hatV_pubB (h : HAt lbs th 8 wo0 wo1) (hr : (mem', pairs', th') ∈ tstep g mem pairs th) :
     VEff mem pairs th mem' th' := by
   obtain ⟨-, ht, he, hσ, hs, hna⟩ := h
   rw [TermLocal.tstep_let_gen ht rfl] at hr
@@ -180,7 +182,7 @@ theorem hatV_pubB (h : HAt th 8 wo0 wo1) (hr : (mem', pairs', th') ∈ tstep g m
   obtain ⟨rfl, rfl, rfl⟩ := hr
   exact veff_fence rfl rfl rfl
 
-theorem hatV_pubX (h : HAt th 19 wo0 wo1) (hr : (mem', pairs', th') ∈ tstep g mem pairs th) :
+theorem hatV_pubX (h : HAt lbs th 19 wo0 wo1) (hr : (mem', pairs', th') ∈ tstep g mem pairs th) :
     VEff mem pairs th mem' th' := by
   obtain ⟨-, ht, he, hσ, hs, hna⟩ := h
   rw [TermLocal.tstep_let_gen ht rfl] at hr
@@ -188,12 +190,12 @@ theorem hatV_pubX (h : HAt th 19 wo0 wo1) (hr : (mem', pairs', th') ∈ tstep g 
   obtain ⟨rfl, rfl, rfl⟩ := hr
   exact veff_fence rfl rfl rfl
 
-theorem hatV_newBuf (hb : g.lbase = 0) (hn : g.n = 2) (hi : g.i = 0) (h : HAt th 3 wo0 wo1)
+theorem hatV_newBuf (hb : g.lbase = lbs) (hn : g.n = 1) (hi : g.i = 0) (h : HAt lbs th 3 wo0 wo1)
     (hr : (mem', pairs', th') ∈ tstep g mem pairs th) : VEff mem pairs th mem' th' := by
   obtain ⟨-, ht, he, hσ, hs, hna⟩ := h
   rw [TermLocal.tstep_let_gen ht rfl] at hr
   have ha : accs (close [] τ8) = some [.one] := rfl
-  simp [evalOp, he, hσ, hc, rdCN, envN, evalAt, lookupE, numOf, ol, allocBuf, zeroable8, zeroWords8, ha, lbB_eq,
+  simp [evalOp, he, hσ, hc, rdCN, envN, evalAt, lookupE, numOf, ol, allocBuf, zeroable8, zeroWords8, ha,
     hb, hn, hi, stOf, hna, Spike.Lib.X64HelloPreTerm.hna] at hr
   obtain ⟨rfl, rfl, rfl⟩ := hr
   have hn1 : nWords [Acc.one] = 1 := rfl
@@ -247,7 +249,7 @@ theorem veff_xchg {arch : Arch} {k : Promises.Knobs} {a : Address} {e : WeakMem.
     have h1 : VB t1.vs (mem.size - 1) := stepLoad_vb hmv hpq hvb hl
     exact (stepStore_vb (th := mth { stOf mem pairs th with vs := t1.vs, undefs := u } pw w0 w1) h1 hst).2
 
-theorem hatV_xchg0 (h : HAt th 5 wo0 wo1) (hr : (mem', pairs', th') ∈ tstep g mem pairs th) :
+theorem hatV_xchg0 (h : HAt lbs th 5 wo0 wo1) (hr : (mem', pairs', th') ∈ tstep g mem pairs th) :
     VEff mem pairs th mem' th' := by
   obtain ⟨-, ht, he, hσ, hs, hna⟩ := h
   rw [TermLocal.tstep_let_gen ht rfl] at hr
@@ -258,7 +260,7 @@ theorem hatV_xchg0 (h : HAt th 5 wo0 wo1) (hr : (mem', pairs', th') ∈ tstep g 
   obtain ⟨s1, b, ⟨t1, hl, rfl, rfl⟩, s2', ⟨mem2, t2, hst, rfl⟩, rfl, rfl, rfl⟩ := hm
   exact veff_xchg hl hst rfl rfl rfl
 
-theorem hatV_xchg1 (h : HAt th 7 wo0 wo1) (hr : (mem', pairs', th') ∈ tstep g mem pairs th) :
+theorem hatV_xchg1 (h : HAt lbs th 7 wo0 wo1) (hr : (mem', pairs', th') ∈ tstep g mem pairs th) :
     VEff mem pairs th mem' th' := by
   obtain ⟨-, ht, he, hσ, hs, hna⟩ := h
   rw [TermLocal.tstep_let_gen ht rfl] at hr
@@ -269,11 +271,11 @@ theorem hatV_xchg1 (h : HAt th 7 wo0 wo1) (hr : (mem', pairs', th') ∈ tstep g 
   obtain ⟨s1, b, ⟨t1, hl, rfl, rfl⟩, s2', ⟨mem2, t2, hst, rfl⟩, rfl, rfl, rfl⟩ := hm
   exact veff_xchg hl hst rfl rfl rfl
 
-theorem hatV_new (hb : g.lbase = 0) (hn : g.n = 2) (hi : g.i = 0) (h : HAt th 18 wo0 wo1)
+theorem hatV_new (hb : g.lbase = lbs) (hn : g.n = 1) (hi : g.i = 0) (h : HAt lbs th 18 wo0 wo1)
     (hr : (mem', pairs', th') ∈ tstep g mem pairs th) : VEff mem pairs th mem' th' := by
   obtain ⟨-, ht, he, hσ, hs, hna⟩ := h
   obtain ⟨_, _, _, hr, tys, hr'⟩ := TermRun.tstep_new_mem ht hr
-  have hl : freshLabel g.lbase g.n g.i th.nalloc = lbX := by rw [hb, hn, hi, hna]; rfl
+  have hl : freshLabel g.lbase g.n g.i th.nalloc = lbX lbs := by rw [hb, hn, hi, hna]; rfl
   simp only [evalOp, he, hc, c0H, evalAt, lookupE, List.find?] at hr
   have hacc : accs .int = some [.one] := rfl
   simp only [show ("z" == "z") = true from rfl, Option.map_some, hacc, List.map_map, List.mem_map,
@@ -283,15 +285,15 @@ theorem hatV_new (hb : g.lbase = 0) (hn : g.n = 2) (hi : g.i = 0) (h : HAt th 18
   obtain ⟨rfl, rfl, rfl⟩ := he2
   simp only [Prod.mk.injEq] at hr'
   obtain ⟨rfl, rfl, rfl⟩ := hr'
-  have ha' : (s2, pw) ∈ alloc g.k g.arch lbX [.one] [cst (.num 0)] (stOf mem pairs th) := by
+  have ha' : (s2, pw) ∈ alloc g.k g.arch (lbX lbs) [.one] [cst (.num 0)] (stOf mem pairs th) := by
     rw [← hl]; exact ha
   refine ⟨?_, fun hc => cohM_alloc (s := stOf mem pairs th) hc ha', fun _ _ hv => ?_⟩
   · exact Nat.le_of_lt (alloc_boxE ha').1
   · exact (alloc_vb (s := stOf mem pairs th) hv ha').2.1
 
 /-- **A thread step from stage `k` has `VEff`** (at main's `G`). -/
-theorem hat_veff {k : Nat} (hg : g.p = helloSrc) (hb : g.lbase = 0) (hn : g.n = 2) (hi : g.i = 0)
-    (h : HAt th k wo0 wo1) (hr : (mem', pairs', th') ∈ tstep g mem pairs th) : VEff mem pairs th mem' th' := by
+theorem hat_veff {k : Nat} (hg : g.p = helloSrc) (hb : g.lbase = lbs) (hn : g.n = 1) (hi : g.i = 0)
+    (h : HAt lbs th k wo0 wo1) (hr : (mem', pairs', th') ∈ tstep g mem pairs th) : VEff mem pairs th mem' th' := by
   match k, h.1 with
   | 0, _ => exact hatV_call hg h hr
   | 1, _ => exact hatV_local (hc_local 1 (by decide)) hg h hr
@@ -319,7 +321,7 @@ theorem hat_veff {k : Nat} (hg : g.p = helloSrc) (hb : g.lbase = 0) (hn : g.n = 
   | _ + 23, hk => omega
 
 /-- The spawn stage's words are constants. -/
-theorem hc22_env : ∀ p ∈ (hc 22 wo0 wo1).env, ∀ w ∈ p.2.2, w.view = 0 ∧ w.rts = 0 := by
+theorem hc22_env : ∀ p ∈ (hc lbs 22 wo0 wo1).env, ∀ w ∈ p.2.2, w.view = 0 ∧ w.rts = 0 := by
   intro p hp w hw
   simp only [hc, envP0, envC, envO, c0H, envS, slW, meW, List.mem_cons, List.not_mem_nil, or_false] at hp
   have key : ∀ ws : List Word, (∀ w ∈ ws, w.view = 0 ∧ w.rts = 0) → w ∈ ws → w.view = 0 ∧ w.rts = 0 :=
@@ -331,6 +333,7 @@ end Stages
 
 /-! ## Along source runs -/
 
+variable (lbs) in
 /-- **hello's pre-spawn view invariant** (`X64SpawnViewLtSteps.VPre`'s twin):
 with one thread, main is at a stage `k` of `HAt` (label base 0, capacity
 2); the configuration has the generic view and pair-layout invariants
@@ -346,17 +349,17 @@ Against wake's `TInv`: `MainPre` and `stack = []` are replaced by `HAt`
 `19 ≤ k → 0 < size`. `ViewInv` and `PairInv` are hello-only: they bound the
 loaded words' views at the lane exchanges (wake has no load). -/
 def VPreH (s : Cfg) : Prop :=
-  s.ths.size = 1 → ∃ th0 k wo0 wo1, s.ths[0]? = some th0 ∧ s.lbase = 0 ∧ s.cap = 2 ∧ HAt th0 k wo0 wo1 ∧
+  s.ths.size = 1 → ∃ th0 k wo0 wo1, s.ths[0]? = some th0 ∧ s.lbase = lbs ∧ HAt lbs th0 k wo0 wo1 ∧
     TermViewInv.ViewInv s ∧ TermPairLayout.PairInv s ∧ VB th0.vs (s.mem.size - 1) ∧ (19 ≤ k → 0 < s.mem.size)
 
-theorem vpreH_init {arch : Arch} {s : Cfg} (h : (helloS arch).init s) : VPreH s := by
-  have h' : s = Spike.Lib.X64WakeT1.setupStartT 2 := by
-    change Spike.Lib.X64WakeT1.progInitT helloSrc 2 s at h
+theorem vpreH_init {arch : Arch} {s : Cfg} (h : (helloS arch).init s) : VPreH Spike.Lib.X64HelloSrc.helloLbs s := by
+  have h' : s = Spike.Lib.X64WakeT1.setupStartT Spike.Lib.X64HelloSrc.helloLbs := by
+    change Spike.Lib.X64WakeT1.progInitT helloSrc s at h
     rw [hello_start] at h
     exact h
   subst h'
   intro _
-  refine ⟨_, 0, meW, meW, rfl, rfl, rfl, hat_start, ?_, ?_, ?_, fun h => absurd h (by decide)⟩
+  refine ⟨_, 0, meW Spike.Lib.X64HelloSrc.helloLbs, meW Spike.Lib.X64HelloSrc.helloLbs, rfl, rfl, hat_start, ?_, ?_, ?_, fun h => absurd h (by decide)⟩
   · refine TermViewInv.viewInv_init rfl fun i th hth => ?_
     obtain rfl : i = 0 := by have := TermLiveProps.lt_of_get hth; simp [Spike.Lib.X64WakeT1.setupStartT] at this; omega
     simp only [Spike.Lib.X64WakeT1.setupStartT] at hth
@@ -375,14 +378,14 @@ theorem vpreH_init {arch : Arch} {s : Cfg} (h : (helloS arch).init s) : VPreH s 
 
 /-- **One source step keeps `VPreH`.** -/
 theorem vpreH_step {arch : Arch} {i : Nat} {s s' : Cfg} {es : List Ev} (h : (helloS arch).step i s es s')
-    (hv : VPreH s) : VPreH s' := by
+    (hv : VPreH lbs s) : VPreH lbs s' := by
   intro h1'
   obtain ⟨-, hs, -⟩ := h
   rcases hs with hs | hs | hs
   · have h1 : s.ths.size = 1 := stepBy_size hs ▸ h1'
-    obtain ⟨th0, k, wo0, wo1, h0, hb, hcap, hat, hvi, hpi, hvb, hn0⟩ := hv h1
+    obtain ⟨th0, k, wo0, wo1, h0, hb, hat, hvi, hpi, hvb, hn0⟩ := hv h1
     have hvi' := TermViewInv.viewInv_step hvi hs.step
-    have hpi' := (TermPairLayout.pairStep_step (cap := 0) hpi (Or.inl hs.step)).1
+    have hpi' := (TermPairLayout.pairStep_step hpi (Or.inl hs.step)).1
     rcases hs with ⟨hm, -⟩ | ⟨a, v, w, hi', -, -, rfl⟩
     · unfold TermRun.threadSteps at hm
       split at hm
@@ -392,13 +395,13 @@ theorem vpreH_step {arch : Arch} {i : Nat} {s s' : Cfg} {es : List Ev} (h : (hel
         rw [h0] at hth
         cases hth
         obtain ⟨⟨mem, pairs, th'⟩, hr, rfl⟩ := List.mem_map.mp hm
-        have hn : s.n = 2 := by simp [Cfg.n, hcap, h1]
+        have hn : s.n = 1 := rfl
         obtain ⟨wo0', wo1', hat', he⟩ := hat_tstep rfl hb hn rfl hat hr
         obtain ⟨hsz, -, hV⟩ := hat_veff rfl hb hn rfl hat hr
         have hq : ∀ q ∈ s.pairs, q + 1 < s.mem.size := fun q hq => by
           obtain ⟨m0, m1, -, h1, -⟩ := hpi.1 q hq
           exact TermLiveProps.lt_of_get h1
-        refine ⟨th', k + 1, wo0', wo1', set!_self h0 _, hb, hcap, hat', hvi', hpi', hV hvi.1 hq hvb, fun hk => ?_⟩
+        refine ⟨th', k + 1, wo0', wo1', set!_self h0 _, hb, hat', hvi', hpi', hV hvi.1 hq hvb, fun hk => ?_⟩
         by_cases h18 : k = 18
         · subst h18
           exact Nat.lt_of_le_of_lt (Nat.zero_le _) he.1
@@ -406,22 +409,22 @@ theorem vpreH_step {arch : Arch} {i : Nat} {s s' : Cfg} {es : List Ev} (h : (hel
     · obtain rfl : i = 0 := by omega
       unfold TermRun.promise at hvi' hpi' ⊢
       rw [h0] at hvi' hpi' ⊢
-      refine ⟨_, k, wo0, wo1, set!_self h0 _, hb, hcap, hat, hvi', hpi', hvb.mono (by simp), fun hk => by simp⟩
+      refine ⟨_, k, wo0, wo1, set!_self h0 _, hb, hat, hvi', hpi', hvb.mono (by simp), fun hk => by simp⟩
   · have := (spawnBy_size hs).1
     obtain ⟨x, f, a, T, ts, e, th, rt, ws, hth, -⟩ := hs
     have := (Array.getElem?_eq_some_iff.mp hth).1
     omega
   · obtain ⟨x, n, a, e, th, rt, ws, rs, hth, hterm, -, -, -, -, rfl⟩ := hs
     have h1 : s.ths.size = 1 := by rwa [TermExtStep.wake_size, TermExtStep.extCfg_size] at h1'
-    obtain ⟨th0, k, wo0, wo1, h0, -, -, hat, -⟩ := hv h1
+    obtain ⟨th0, k, wo0, wo1, h0, -, hat, -⟩ := hv h1
     obtain rfl : i = 0 := by have := (Array.getElem?_eq_some_iff.mp hth).1; omega
     rw [h0] at hth
     cases hth
     exact (hat_not_ext hat hterm).elim
 
 /-- **`VPreH` along source runs.** -/
-theorem vpreH_run {arch : Arch} {s s' : Cfg} {tr : List Ev} (h : (helloS arch).Run s tr s') (hv : VPreH s) :
-    VPreH s' := by
+theorem vpreH_run {arch : Arch} {s s' : Cfg} {tr : List Ev} (h : (helloS arch).Run s tr s') (hv : VPreH lbs s) :
+    VPreH lbs s' := by
   induction h with
   | refl => exact hv
   | step hs _ ih =>
@@ -433,17 +436,17 @@ open Kraken.Promising Kraken.Promising.X64 Scc.Sem.X64 Spike.Lib.X64WakeT1 Spike
 theorem pre1T_vpreH {arch : WeakMem.Arch} {Λ : Scc.Sem.Layout} {B : Budget} {asm : Asm} {E : Entry}
     {R1 : Spike.Lib.X64WakeA64.Cfg → TermRun.Cfg → Prop} {Ab Ac : Kraken.Promising.X64.State → Prop}
     (O : Pre1T arch Λ B asm E R1 Ab Ac helloSrc) :
-    Pre1T arch Λ B asm E (fun d s => R1 d s ∧ VPreH s) Ab Ac helloSrc :=
-  Spike.Lib.X64WakePreInv.Pre1T.invSrc O VPreH (fun _ h => vpreH_init h) (fun _ _ _ hr hv => vpreH_run hr hv)
+    Pre1T arch Λ B asm E (fun d s => R1 d s ∧ VPreH Spike.Lib.X64HelloSrc.helloLbs s) Ab Ac helloSrc :=
+  Spike.Lib.X64WakePreInv.Pre1T.invSrc O (VPreH Spike.Lib.X64HelloSrc.helloLbs) (fun _ h => vpreH_init h) (fun _ _ _ hr hv => vpreH_run hr hv)
 
 /-! ## At the spawn -/
 
 /-- **Strict bounds at main's spawn** (`X64SpawnViewLtSteps.vpre_spawn`'s
 shape): with one thread, at `spawnTermH`, main's views (`SpawnVLt`, at every
 address) and its environment's words (`EnvLt`) are below the memory size. -/
-theorem vpreH_spawn {s : Cfg} {th0 : TTh} (hv : VPreH s) (h1 : s.ths.size = 1) (h0 : s.ths[0]? = some th0)
+theorem vpreH_spawn {s : Cfg} {th0 : TTh} (hv : VPreH lbs s) (h1 : s.ths.size = 1) (h0 : s.ths[0]? = some th0)
     (ht : th0.term = spawnTermH) : (∀ a, SpawnVLt th0 a s.mem.size) ∧ EnvLt th0 s.mem.size := by
-  obtain ⟨th, k, wo0, wo1, h0', -, -, hat, -, -, ⟨h1, h2, h3, h4, h5, h6⟩, hn⟩ := hv h1
+  obtain ⟨th, k, wo0, wo1, h0', -, hat, -, -, ⟨h1, h2, h3, h4, h5, h6⟩, hn⟩ := hv h1
   rw [h0] at h0'; cases h0'
   obtain rfl := hat_spawnTerm hat ht
   have hn := hn (by decide)

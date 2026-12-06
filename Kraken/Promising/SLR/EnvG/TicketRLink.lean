@@ -1,5 +1,5 @@
 /-
-**Item 1, part 2: the ticket link with a
+**The ticket link with a
 release-kind ticket RMW.** ISA-neutral. Adapted from
 `EnvG/TicketLink.lean`, `EnvG/LinkS.lean` (`NodeRel.rmwSG`) and
 `EnvG/LinkR.lean` (`NodeRel.rmwRelS`); nothing else changes.
@@ -84,7 +84,7 @@ theorem NodeRel.rmwRelSG (h : NodeRel tid pl iv rF c t rv₀ g₀ cl₀ σ r g c
       PostRel tid pl iv c t rv₀ g₀ cl₀ σ' r' g' (rmwAfter A k false l cx') ∧
       WpPath c tid t r g r' g' (rmwAfter A k false l cx') ∧ c.mem.last ≤ (rmwAfter A k false l cx').mem.last ∧
       (∀ ts ∈ (rmwAfter A k false l cx').prom, ts ∉ g'.pend) ∧ σ'.cl = σ.cl ∧
-      (∃ tw, g' = unpend (rmwGhost g l x.1 tw false []) tw ∧ x.1 < tw ∧ c.mem.get? tw = some ⟨l, new, tid⟩ ∧
+      (∃ tw, g' = unpend (rmwGhost g l x.1 tw false []) tw ∧ x.1 < tw ∧ c.mem.get? tw = some ⟨l, new, tid, Option.none⟩ ∧
         cx'.mem = c.mem) ∧ ¬ g.Claimed (l, x.1) ∧ x.1 < σ'.vs.getCoh l :=
   h.rmwRelSGP hst (fun _ hrl => absurd ((hrl0 v).symm.trans hrl) Bool.false_ne_true) hok hx hop hc E hi
 

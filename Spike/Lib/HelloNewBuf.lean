@@ -3,8 +3,8 @@
 half; `HelloOkW`'s `lBH` and `BufPl`'s `lB ≠ cS.label`): along source runs
 from the start (`HelloVBuf.VBufR`, main's stage `HAt`), the buffer's label
 the slice carries to the `spawn` is main's first allocation after its
-`ThreadId` box, `freshLabel 0 2 0 1` (`HelloOkW.lBH`), and the box's label
-`c` carries is main's second, `freshLabel 0 2 0 2` (`HelloPreTerm.lbX`):
+`ThreadId` box, `freshLabel 0 1 0 1` (`HelloOkW.lBH`), and the box's label
+`c` carries is main's second, `freshLabel 0 1 0 2` (`HelloPreTerm.lbX`):
 no other allocation happens from the start to rodata's `newBuf` (`HAt`'s
 allocation count `hna`, `NewBufE` at label `lbB`).
 
@@ -14,7 +14,7 @@ allocation count `hna`, `NewBufE` at label `lbB`).
   label is `lbX`; so the two differ (`lBH_ne_box`).
 - **Not vacuous**: `stepN`, a deterministic run of thread 0 on
   `helloSrc` (a run of `helloS arch` with the empty trace, `runN_run`),
-  takes 22 steps from `setupStartT 2` (`stepN_some`, kernel evaluation) to
+  takes 22 steps from `setupStartT lbs` (`stepN_some`, kernel evaluation) to
   `sSp arch`: main alone, promise-free, 3 allocations, 8 bindings
   (`sSp_shape`, kernel evaluation). There `VBufR` holds (`vbufR_init`,
   `vbufR_run`), its stage is 22, and so `rodata_newBuf_label`'s premises
@@ -22,6 +22,8 @@ allocation count `hna`, `NewBufE` at label `lbB`).
 -/
 import Spike.Lib.HelloVBuf
 import Spike.Lib.HelloOkW
+
+variable {lbs : Nat}
 
 namespace Spike.Lib.HelloNewBuf
 
@@ -40,10 +42,10 @@ open Spike.Lib.HelloOkW (lBH)
 the slice's buffer label `lb` is main's first allocation after its
 `ThreadId` box (`lBH`) and `c`'s label `l` its second (`lbX`). -/
 theorem rodata_newBuf_label {s : Cfg} {th0 : TTh} {l : WeakMem.AllocLabel} {ws : List Word}
-    {lb : WeakMem.AllocLabel} {hd : Option (Nat × Word)} (hv : VBufR s) (hs : s.ths = #[th0])
-    (hS : SpawnSrcH l ws ⟨th0.term, th0.env, hd⟩) (hh : ws.head? = some (cst (.loc ⟨lb, 0⟩ 0))) :
-    lb = lBH ∧ l = lbX := by
-  obtain ⟨th, k, wo0, wo1, h0, -, -, hat, -⟩ := hv (by rw [hs]; rfl)
+    {lb : WeakMem.AllocLabel} {hd : Option (Nat × Word)} (hv : VBufR lbs s) (hs : s.ths = #[th0])
+    (hS : SpawnSrcH lbs l ws ⟨th0.term, th0.env, hd⟩) (hh : ws.head? = some (cst (.loc ⟨lb, 0⟩ 0))) :
+    lb = lBH lbs ∧ l = lbX lbs := by
+  obtain ⟨th, k, wo0, wo1, h0, -, hat, -⟩ := hv (by rw [hs]; rfl)
   rw [hs] at h0
   obtain rfl : th0 = th := by simpa using h0
   obtain rfl := HelloVBuf.hat_spawnTerm hat hS.1
@@ -60,17 +62,20 @@ theorem rodata_newBuf_label {s : Cfg} {th0 : TTh} {l : WeakMem.AllocLabel} {ws :
 
 /-- The buffer's label is not the box's (`BufPl`'s `lB ≠ cS.label` at the
 `spawn`'s `c`). -/
-theorem lBH_ne_box : lBH ≠ lbX := by decide
+theorem lBH_ne_box : lBH lbs ≠ lbX lbs := by
+  show TermRun.freshLabel lbs 1 0 1 ≠ TermRun.freshLabel lbs 1 0 2
+  rw [Ne, Spike.Lib.FreshLabelFacts.freshLabel_eq_iff_k (by decide)]
+  decide
 
 /-- **At the clone** (`ClonePreH`'s source side, `ClonePreH.src`): under
 `VBufR`, the slice's buffer label `lb` (`SlRep`'s, placed at `x9`) is `lBH`
 and `c`'s label `l` (placed at `x13`) is `lbX`; so `lb ≠ l`. -/
 theorem clonePreH_labels {pfx : String} {Λ : Scc.Sem.Layout} {r0 r1 : Range}
     {X : Kraken.Promising.AArch64.State → Prop} {lbl : WeakMem.AllocLabel → Option Nat}
-    {t : Spike.Lib.WakeA64.Cfg} {s : Cfg} (hv : VBufR s) (h : HelloPreA.ClonePreH pfx Λ r0 r1 X lbl t s) :
+    {t : Spike.Lib.WakeA64.Cfg} {s : Cfg} (hv : VBufR lbs s) (h : HelloPreA.ClonePreH lbs pfx Λ r0 r1 X lbl t s) :
     ∃ (th0 : TTh) (hd : Option (Nat × Word)) (l lb : WeakMem.AllocLabel) (ws : List Word),
-      s.ths = #[th0] ∧ SpawnSrcH l ws ⟨th0.term, th0.env, hd⟩ ∧ ws.head? = some (cst (.loc ⟨lb, 0⟩ 0)) ∧
-      lb = lBH ∧ l = lbX ∧ lb ≠ l := by
+      s.ths = #[th0] ∧ SpawnSrcH lbs l ws ⟨th0.term, th0.env, hd⟩ ∧ ws.head? = some (cst (.loc ⟨lb, 0⟩ 0)) ∧
+      lb = lBH lbs ∧ l = lbX lbs ∧ lb ≠ l := by
   obtain ⟨_, th0, hd, l, ws, _, hs, hS, _, hR, _, _⟩ := h.src
   obtain ⟨lb, rfl, -⟩ := hR
   obtain ⟨h1, h2⟩ := rodata_newBuf_label hv hs hS rfl
@@ -109,11 +114,11 @@ theorem runN_run {arch : WeakMem.Arch} : ∀ {n : Nat} {c c' : Cfg}, stepN arch 
     · simp at h
 
 /-- `stepN` runs `22` steps from the start (kernel evaluation). -/
-theorem stepN_some (arch : WeakMem.Arch) : (stepN arch 22 (Spike.Lib.WakeT1.setupStartT 2)).isSome = true := by
+theorem stepN_some (arch : WeakMem.Arch) : (stepN arch 22 (Spike.Lib.WakeT1.setupStartT Spike.Lib.HelloSrc.helloLbs)).isSome = true := by
   cases arch <;> decide +kernel
 
 /-- **hello's spawn configuration**: the start after `22` steps of main. -/
-def sSp (arch : WeakMem.Arch) : Cfg := (stepN arch 22 (Spike.Lib.WakeT1.setupStartT 2)).get (stepN_some arch)
+def sSp (arch : WeakMem.Arch) : Cfg := (stepN arch 22 (Spike.Lib.WakeT1.setupStartT Spike.Lib.HelloSrc.helloLbs)).get (stepN_some arch)
 
 /-- Its decidable shape: main alone, promise-free, three allocations made,
 eight bindings (kernel evaluation). -/
@@ -122,7 +127,7 @@ theorem sSp_shape (arch : WeakMem.Arch) : (sSp arch).ths.size = 1 ∧ (sSp arch)
   cases arch <;> decide +kernel
 
 /-- `sSp` is reached from the start with the empty trace. -/
-theorem sSp_reach (arch : WeakMem.Arch) : (helloS arch).Run (Spike.Lib.WakeT1.setupStartT 2) [] (sSp arch) :=
+theorem sSp_reach (arch : WeakMem.Arch) : (helloS arch).Run (Spike.Lib.WakeT1.setupStartT Spike.Lib.HelloSrc.helloLbs) [] (sSp arch) :=
   runN_run (Option.some_get (stepN_some arch)).symm
 
 theorem hna_ge {k : Nat} (h : hna k = 3) : 19 ≤ k := by
@@ -137,13 +142,13 @@ theorem hna_ge {k : Nat} (h : hna k = 3) : 19 ≤ k := by
 main alone and promise-free, `SpawnSrcH` at the box's label and the slice
 `slW`, whose head is the buffer's locative): `rodata_newBuf_label`'s
 premises hold there. -/
-theorem reach_spawn (arch : WeakMem.Arch) : ∃ s th0, (helloS arch).Run (Spike.Lib.WakeT1.setupStartT 2) [] s ∧
-    VBufR s ∧ s.ths = #[th0] ∧ th0.promises = [] ∧ SpawnSrcH lbX slW ⟨th0.term, th0.env, none⟩ ∧
-    slW.head? = some (cst (.loc ⟨lBH, 0⟩ 0)) := by
+theorem reach_spawn (arch : WeakMem.Arch) : ∃ s th0, (helloS arch).Run (Spike.Lib.WakeT1.setupStartT Spike.Lib.HelloSrc.helloLbs) [] s ∧
+    VBufR Spike.Lib.HelloSrc.helloLbs s ∧ s.ths = #[th0] ∧ th0.promises = [] ∧ SpawnSrcH Spike.Lib.HelloSrc.helloLbs (lbX Spike.Lib.HelloSrc.helloLbs) (slW Spike.Lib.HelloSrc.helloLbs) ⟨th0.term, th0.env, none⟩ ∧
+    (slW Spike.Lib.HelloSrc.helloLbs).head? = some (cst (.loc ⟨lBH Spike.Lib.HelloSrc.helloLbs, 0⟩ 0)) := by
   obtain ⟨h1, hp, hn, hl⟩ := sSp_shape arch
-  have hv := vbufR_run (sSp_reach arch) (vbufR_init (s := Spike.Lib.WakeT1.setupStartT 2) (arch := arch)
-    (by change Spike.Lib.WakeT1.progInitT helloSrc 2 _; rw [Spike.Lib.HelloSrc.hello_start]))
-  obtain ⟨th, k, wo0, wo1, h0, -, -, hat, -⟩ := hv h1
+  have hv := vbufR_run (sSp_reach arch) (vbufR_init (s := Spike.Lib.WakeT1.setupStartT Spike.Lib.HelloSrc.helloLbs) (arch := arch)
+    (by change Spike.Lib.WakeT1.progInitT helloSrc _; rw [Spike.Lib.HelloSrc.hello_start]))
+  obtain ⟨th, k, wo0, wo1, h0, -, hat, -⟩ := hv h1
   have hs : (sSp arch).ths = #[th] := by
     apply Array.ext (by simp [h1])
     intro i hi _
@@ -163,7 +168,7 @@ theorem reach_spawn (arch : WeakMem.Arch) : ∃ s th0, (helloS arch).Run (Spike.
     simp [he, hc, envP0, envC, envO, c0H, envS, evalAt, lookupE, slW, meW]
 
 /-- `rodata_newBuf_label` applies on hello's own run. -/
-example (arch : WeakMem.Arch) : ∃ s th0, (helloS arch).Run (Spike.Lib.WakeT1.setupStartT 2) [] s ∧
+example (arch : WeakMem.Arch) : ∃ s th0, (helloS arch).Run (Spike.Lib.WakeT1.setupStartT Spike.Lib.HelloSrc.helloLbs) [] s ∧
     s.ths = #[th0] ∧ th0.promises = [] := by
   obtain ⟨s, th0, hr, hv, hs, hp, hS, hh⟩ := reach_spawn arch
   obtain ⟨-, -⟩ := rodata_newBuf_label hv hs hS hh

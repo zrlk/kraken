@@ -1,0 +1,1 @@
+reject_nichearms.w:6:3: error: a sum type is not in the accepted fragment (in 'main', binding 'b')

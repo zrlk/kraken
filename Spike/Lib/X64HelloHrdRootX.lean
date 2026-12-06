@@ -38,6 +38,8 @@ import Spike.Lib.X64WakeStartPlaceLy
 import Spike.Lib.X64HelloOwnSX
 import Spike.Lib.X64WakeOwnBoxM
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.HrdRootX
 
 open CoreLang CoreTerm TermRun
@@ -211,21 +213,21 @@ set_option hygiene false in
 local notation "RS0" => Spike.Lib.X64.Rt.rS0 (Ly)
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
 
 set_option hygiene false in
 local notation "AX" => (Ly).lab Spike.Lib.X64.Flow.Ret0.StackTake.siteL
 
 set_option hygiene false in
 /-- main's frame at the root. -/
-local notation "FR" => frH c0S.env
+local notation "FR" => frH (c0S lbs).env
 
 set_option hygiene false in
 local notation "KR" => Spike.Lib.X64.PhRec.K (Ly) (RS0)
 
 set_option hygiene false in
 /-- `wc_rodata`'s caller's entry invariant at the new stack's base `v` (the counter add's tail's `J'`). -/
-local notation "J'" => fun v : BitVec 64 => rdJH (Ly).lab (RS helloLsw v) (JS (Ly) 0#64 c0S)
+local notation "J'" => fun v : BitVec 64 => rdJH (Ly).lab (RS helloLsw v) (JS (Ly) 0#64 (c0S lbs))
 
 set_option hygiene false in
 /-- The first stack's top. -/
@@ -237,15 +239,15 @@ local notation "TV" => tpOf (tcbS (Ly))
 
 set_option hygiene false in
 /-- The root's memory side under main's frame, owning `OX` (`StartH0X`'s `MSU [FR]`). -/
-local notation "MSX" => msUHg (asm := asm) hpw i0 (OX) E rd I ls [FR]
+local notation "MSX" => msUHg lbs (asm := asm) hpw i0 (OX) E rd I ls [FR]
 
 set_option hygiene false in
 /-- The same at `ownGH` (`HrdArena`'s facts are stated there). -/
-local notation "MSU" => msUH (asm := asm) hpw i0 E rd I ls [FR]
+local notation "MSU" => msUH lbs (asm := asm) hpw i0 E rd I ls [FR]
 
 set_option hygiene false in
 /-- The start's level at the root's choices, at `OX` (`StartH0X`'s `WP`). -/
-local notation "WP" => WSg (OX) (Ly) (AR) helloSrc DtW (Spike.Lib.X64.HelloPh.ClH (Ly)) Ctx (LB) (ls0T ls0) (FR)
+local notation "WP" => WSg (OX) (Ly) (AR) helloSrc DtW (Spike.Lib.X64.HelloPh.ClH (Ly)) Ctx (LB) (ls0T lbs ls0) (FR)
   (X0WH (Ly) (AX))
 
 /-- **The root's `hrd` at `ownGHXW`, any context** (module doc): `wc_rodata` up to the allocator's return inside
@@ -338,10 +340,10 @@ theorem hrd_RX (hpa : Scc.Sem.X64.cellsOf asm = some o.prog)
   -- `hrd_WSHX` at the context guarded by the thread pointer, then the guard discharged inside `tpG`
   have h := hrd_WSHX (rS := RS0) (a := NT) (ar := AR) (Dt := DtW)
     (Cl := Spike.Lib.X64.HelloPh.ClH (Ly)) (Ctx := fun s c fs => TP (TV) s → Ctx s c fs) (lbl := LB)
-    (lsize := ls0T ls0) (X0 := X0WH (Ly) (AX)) hprog hlo hΛ hlab hsite hcl hX0 hsep ha hW hb hR hR8
+    (lsize := ls0T lbs ls0) (X0 := X0WH (Ly) (AX)) hprog hlo hΛ hlab hsite hcl hX0 hsep ha hW hb hR hR8
     (show (8 - helloLsw : Int) ≤ -288 by decide) (show (8 : Int) ≤ 8 by decide)
-    (Spike.Lib.X64.HelloPh.HrdArena.hpool_U hpw i0) (ms := MSX) (J := JS (Ly) 0#64 c0S) (tp := TV)
-    (w := TermRun.cst (.loc ⟨Spike.Lib.X64WakeT1.mainTidLbl 2, 0⟩ 0)) (env := c0S.env) (m0 := m0) (σC := σC)
+    (Spike.Lib.X64.HelloPh.HrdArena.hpool_U hpw i0) (ms := MSX) (J := JS (Ly) 0#64 (c0S lbs)) (tp := TV)
+    (w := TermRun.cst (.loc ⟨Spike.Lib.X64WakeT1.mainTidLbl lbs, 0⟩ 0)) (env := (c0S lbs).env) (m0 := m0) (σC := σC)
     (Spike.Lib.X64.HelloPh.HrdR.hJ_JS hpw i0) Spike.Lib.X64.HelloPh.HrdR.hme_c0S hm ?hmr
     Spike.Lib.X64.HelloPh.HrdR.hun_FS
     (fun _ h => h.1)
@@ -392,7 +394,7 @@ theorem hrd_RdHX (hpa : Scc.Sem.X64.cellsOf asm = some o.prog)
     (hA13 : Scc.Cert.Spawn.X64.a13data (Ly).Λ o.prog o.secs = true)
     (hm : (Ly).Λ.imms Spike.Lib.X64HelloRodataSrc.eB "m" 0 = some 2) {ls0 : Lsize} :
     ∀ v m0 σC, RdPreW (tpG (TV) fun s c => WSg (OX) (Ly) (AR) helloSrc DtW (Spike.Lib.X64.HelloPh.ClH (Ly))
-        (Spike.Lib.X64.HelloPh.LandRU.CtxRdHg (asm := asm) hpw i0 E rd ls (OX)) (LB) (ls0T ls0) (FR)
+        (Spike.Lib.X64.HelloPh.LandRU.CtxRdHg lbs (asm := asm) hpw i0 E rd ls (OX)) (LB) (ls0T lbs ls0) (FR)
         (X0WH (Ly) (AX)) s c [FR])
       KR (Ly).exe (Ly).endPc (mR (RS helloLsw v)) (mF (RS helloLsw v) (FS (Ly) (RS0) helloLsw 0#64 v) m0 σC)
       (MSX) (mRdJ0 ((J') v) σC) (mRdJ0 ((J') (TOP)) σC) :=

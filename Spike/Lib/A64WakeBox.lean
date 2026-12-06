@@ -23,6 +23,8 @@ import Spike.Lib.A64OwnedPz
 import Spike.Lib.A64KeepUn
 import Spike.Lib.WakeLoadT
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.Flow.WakeWc
 
 open CoreLang CoreTerm
@@ -32,6 +34,7 @@ open Spike.Lib.WakeT1 (mainTidLbl)
 open Spike.Lib.A64.Rt (RuntimeLayout)
 open Spike.Lib.WakePreA (spawnTerm)
 
+variable (lbs) in
 /-- **The box's landing** at the fresh label `l`, the cell `b` and the size
 `n` (`H1Stmt`'s `Box`), in `L`'s executable, `h0`'s memory side `ms0` and
 the start's frame condition `F0`: for some region `R`, frame condition `F`,
@@ -93,7 +96,7 @@ def Box (L : RuntimeLayout) (ms0 : MemSide isaLSE2) (F0 : MachineData → Prop)
     n = 1 ∧
     (c.term = boxTerm ∧ c.hold = none ∧
       TermRun.evalAt c.env (.var "o") = some (.ptr .own .int, [TermRun.cst (.loc ⟨l, 0⟩ 0)]) ∧
-      TermRun.evalAt c.env (.var "me") = some (.tid, [TermRun.cst (.loc ⟨mainTidLbl 2, 0⟩ 0)])) ∧
+      TermRun.evalAt c.env (.var "me") = some (.tid, [TermRun.cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)])) ∧
     (Spike.Lib.A64Consumer.Owned L.Λ (Spike.Lib.A64.Rt.Ti2.r0Of (_root_.Executable.labels L.exe).label) s ∧
       Spike.Lib.A64.KeepUn.U (Spike.Lib.A64.Rt.PreChild.r1Of (_root_.Executable.labels L.exe).label) s) ∧
     ((∀ m pm, F m → F (Ret0.takeMem pm (Spike.Lib.A64.Rt.PreChild.r1Of (_root_.Executable.labels L.exe).label) m)) ∧
@@ -105,7 +108,7 @@ variable {L : RuntimeLayout} {ms0 : MemSide isaLSE2} {F0 : MachineData → Prop}
   {l : WeakMem.AllocLabel} {b n : Nat} {s : State} {c : Ctl}
 
 /-- The landing is past the box's store with main's thread pointer. -/
-theorem box_at (h : Box L ms0 F0 l b n s c) :
+theorem box_at (h : Box lbs L ms0 F0 l b n s c) :
     ∃ (R : Region) (F : MachineData → Prop) (J0 : AS → Ctl → Prop) (t : UInt64),
       At L.exe L.endPc R F (bX ms0 (_root_.Executable.labels L.exe).label J0 l b) s c ∧
         Spike.Lib.A64.KeepTP.TP t s :=
@@ -113,12 +116,12 @@ theorem box_at (h : Box L ms0 F0 l b n s c) :
   ⟨R, F, J0, t, ha, htp⟩
 
 /-- The landing's object is one cell's (`n = 1`). -/
-theorem box_n (h : Box L ms0 F0 l b n s c) : n = 1 :=
+theorem box_n (h : Box lbs L ms0 F0 l b n s c) : n = 1 :=
   let ⟨_, _, _, _, _, _, _, _, _, hn, _⟩ := h
   hn
 
 /-- The landing binds `o` to `l`'s locative. -/
-theorem box_env (h : Box L ms0 F0 l b n s c) :
+theorem box_env (h : Box lbs L ms0 F0 l b n s c) :
     TermRun.evalAt c.env (.var "o") = some (.ptr .own .int, [TermRun.cst (.loc ⟨l, 0⟩ 0)]) :=
   let ⟨_, _, _, _, _, _, _, _, _, _, ⟨_, _, ho, _⟩, _⟩ := h
   ho

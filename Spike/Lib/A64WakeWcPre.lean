@@ -17,7 +17,7 @@ program (`decide +kernel`). The wake twin of `hello1_rodata_pre_segW`
   its segment from the code's checks (`Alloc.seg_allocBW_at`);
 - `wake_wc_pre_segW`: the segment from `wc_main`'s entry to the allocator's
   return at `.sp0` or its heap abort. The source is at a box allocation of
-  one object of two units with header `256` (`hq`: wake.w's
+  one object of two units with header `263` (`hq`: wake.w's
   `let o = new z`, `Call.OKB`); the allocator's return keeps the hold, the
   source's `new` being the box's store at `.sp0` (`Out.newStore`).
 -/
@@ -48,7 +48,7 @@ abbrev wcPro : Bool := prologueIn SccCode.wakeProg "wc_main" ".L21_wc_main.stack
 theorem wake_wcPro : wcPro = true := by decide +kernel
 
 /-- `wc_main`'s `.0_entry` block: the allocation's arguments, the call. -/
-def wcE : List Directive := parseAArch64("movz x0, #256
+def wcE : List Directive := parseAArch64("movz x0, #263
 movz x1, #1
 movz x2, #2
 bl scc_rt_alloc")
@@ -119,7 +119,7 @@ variable (ms : MemSide isaLSE2) (lab : Label → Int64) (lbl : WeakMem.AllocLabe
 /-- **The nodes**: `.0_entry` and the allocator's entry with its arguments. -/
 def wN : WN → ND
   | .e => ⟨lab ".L21_wc_main.0_entry", ⟨-80, []⟩, wcJ J0⟩
-  | .call => ⟨lab "scc_rt_alloc", ⟨-80, []⟩, fun σ c => wcJ J0 σ c ∧ σ.regs.X0.toBitVec = 256#64 ∧
+  | .call => ⟨lab "scc_rt_alloc", ⟨-80, []⟩, fun σ c => wcJ J0 σ c ∧ σ.regs.X0.toBitVec = 263#64 ∧
       σ.regs.X1.toBitVec = 1#64 ∧ σ.regs.X2.toBitVec = 2#64 ∧
       σ.regs.X30.toBitVec = (lab ".L21_wc_main.sp0").toBitVec⟩
 
@@ -175,7 +175,7 @@ in any valid layout of `wakeProg`: from its entry (invariant `J0`, `sp` at
 the region's base, the limit word's facts for its frame of 80, `hlim`) to
 the allocator's return at `.sp0` or its heap abort. The source at the entry
 is at a box allocation the allocator's premises hold for (`Call.OKB`:
-wake.w's `let o = new z`, after `let z = zero int`), with header `256`, one
+wake.w's `let o = new z`, after `let z = zero int`), with header `263`, one
 object of two units (`hq`); the counter and the headers it may store are
 unmapped in private memory under `F` (`hmem`). The allocator's return keeps
 the hold recording the counter's old value (`Alloc.EB`): the source's
@@ -188,7 +188,7 @@ theorem wake_wc_pre_segW {W : Frag isaLSE2} {K : State → State → Prop}
     {J0 : AS → Ctl → Prop} (hW : WcPreW W K exe endPc R F ms J0 J0)
     (hlim : ∀ σ c, J0 σ c → LimOk ms F exe endPc (tcbA σ.regs 8) (σ.regs.SP.toBitVec - (80 : Int64).toBitVec))
     (hq : ∀ σ c, J0 σ c → ∃ q : Call, q.OKB ms (_root_.Executable.labels exe).label ∧ q.c0 = c ∧
-      q.h = 256#64 ∧ q.k = 1#64 ∧ q.u ms = 2#64)
+      q.h = 263#64 ∧ q.k = 1#64 ∧ q.u ms = 2#64)
     (hmem : ∀ q : Call, q.OKB ms (_root_.Executable.labels exe).label → ∀ a : BitVec 64,
       (a = BitVec.ofNat 64 ms.ctr ∨ ∃ o, o + ms.units q.n q.τ ≤ ms.cells ∧ a.toNat = q.hdrAt ms o) →
       ∀ m, F m → Mem.loadInt m.dmem a 8 = none) :

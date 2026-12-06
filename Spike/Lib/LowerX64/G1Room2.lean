@@ -127,6 +127,12 @@ theorem call_mem_lowerC2 {cx : Scc.Lower.Ctx} {x g : String} {is : List String} 
     rcases hm with hm | ⟨b, hb, hm⟩
     · exact .inr ⟨_, .inr (.inl rfl), hm⟩
     · exact .inr ⟨b, .inr (.inr hb), hm⟩
+  | lt => intro env n l k r hr; simp [lowerC2] at hr
+  | ge => intro env n l k r hr; simp [lowerC2] at hr
+  | null => intro env n l k r hr; simp [lowerC2] at hr
+  | nonnull => intro env n l k r hr; simp [lowerC2] at hr
+  | casOk => intro env n l k r hr; simp [lowerC2] at hr
+  | casFail => intro env n l k r hr; simp [lowerC2] at hr
 
 /-- **A `call` of a closed form is a callee of its `func2`** (`callees`). -/
 theorem mem_callees_func2 {name : Scc.IR.Sym} {ps sc hq : List Scc.IR.Reg} {r : Res2} {ds : List Scc.IR.Reg}

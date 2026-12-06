@@ -149,6 +149,11 @@ theorem lift_step (hM : L.c₀ + 3 ≤ P.M) {ηW ηB η' : TEnv} {b₀ : Nat} (h
   have hp : ηW.prog = η'.prog := hr.prog.trans he.2.2.1.symm
   have ht : ηW.tid = η'.tid := hr.tid.trans he.2.2.2.1.symm
   obtain ⟨hm, hci⟩ := lift_ok η' ηW hM hb hs hw hp ht
+    ⟨fun r v h => hr.devOf.1 r v (by rw [ExtB.devOf he] at h; exact h), (ExtB.devLo he).trans hr.devOf.2.1,
+      (ExtB.nw he).trans hr.devOf.2.2⟩
+    (fun l hl => hr.dlow l (by
+      unfold TEnv.DevL at hl ⊢; rw [← (ExtB.devLo he).trans hr.devOf.2.1, ← (ExtB.nDev he).trans hr.devOf.nDev]; exact hl))
+    (fun l hl => hr.clow l (by rw [hp]; exact hl))
   have hext := ext_ok hM hb hbb hr he hs
   have hB : CohRB η' := he.2.2.2.2.2.2.2.2.2.2.1
   have hW : CohR (L.etaW b η' ηW) := hext.2.2.2.2.2.2.2.2.2.2.1
@@ -211,11 +216,11 @@ theorem f4 {p : Prog} {P : Plan} {Sup : TEnv → Prop}
     have hrrs : ∀ k S vs Y, ηf.rrs k S vs Y → (reB ηf η').rrs k S (vs.map (rl (L.mg b))) (Res.sw (L.σ' b) Y) :=
       fun k S vs Y h =>
         VRR_merge (ηf.wit k) (fun _ => 0) (CE ηf) (CE η') S vs Y hmCE (RRSound_CE ηf)
-          (fun _ _ _ _ h => (h : False).elim) (fun _ _ _ _ h => (h : False).elim) (((hE.2.2 k).1 _ S vs Y).1 h)
+          (fun _ _ _ _ h => (h : False).elim) (fun _ _ _ _ h => (h : False).elim) (((hE.2.2.1 k).1 _ S vs Y).1 h)
     have hurrs : ∀ k S vs Y, ηf.urrs k S vs Y →
         (reB ηf η').urrs k S (vs.map (rl (L.mg b))) (Res.sw (L.σ' b) Y) := fun k S vs Y h =>
       VRR_merge (ηf.wit k) (fun _ => 0) (CE ηf.unsee) (CE η'.unsee) S vs Y hmCE.unsee (RRSound_CE ηf.unsee)
-        (fun _ _ _ _ h => (h : False).elim) (fun _ _ _ _ h => (h : False).elim) (((hE.2.2 k).2 _ S vs Y).1 h)
+        (fun _ _ _ _ h => (h : False).elim) (fun _ _ _ _ h => (h : False).elim) (((hE.2.2.1 k).2 _ S vs Y).1 h)
     have hfix : ∀ (vars : List (String × Ty × Bool)) y e, vars.find? (·.1 == y) = some e → y ≠ f.x →
         ∀ rt ws', lookupE f.env y = some (rt, ws') → ws'.map (rl (L.mg b)) = ws' := by
       intro vars y e _ _ rt ws' hl'
@@ -223,7 +228,7 @@ theorem f4 {p : Prog} {P : Plan} {Sup : TEnv → Prop}
       refine map_rl_fix ws' (fun w hw a g hv' => Lv.mg_low hM3 hbb ?_)
       exact hStk f List.mem_cons_self e' he' w (hws ▸ hw) a g hv'
     have hprog : η'.prog = p := he.2.2.1.trans (hr.prog.symm.trans hp)
-    refine ⟨Rc, Rrest, hRs', ρf, reB ηf η', c, rfl, rfl, EnvOKB_reB hE.2.1 hprog, hT.wit rfl, hTv, ⟨?_, ?_, ?_⟩,
+    refine ⟨Rc, Rrest, hRs', ρf, reB ηf η', c, rfl, rfl, EnvOKB_reB hE.2.1 hprog (hr.dfree.extB he), hT.wit rfl, hTv, ⟨?_, ?_, ?_⟩,
       hpw.1, hpw.2⟩
     · obtain ⟨h1, h2, -, h4, h5, h6, h7, h8, h9, h10, h11⟩ := hFI
       have hv2 := VarsOK_merge hmF (RelsSound.of_Coh hE.2.1) hrels hurels (hfix c.vars) h2
@@ -236,7 +241,7 @@ theorem f4 {p : Prog} {P : Plan} {Sup : TEnv → Prop}
       exact ih (Lv.next hM3 hbb) ηf (reB ηf η') ρf f.σs c.ret Rrest hM'
         (Lv.relW_next hM3 hbb hr he hs hCE hE.2.1 hrid) hE.1
         (fun f' hf' => hStk f' (List.mem_cons_of_mem _ hf')) (Lv.RsSup.right hM3 hbb hRs2) hRet
-    · have hh := HeldOK_merge hmF (RRSound.of_CohR hE.2.2) hrrs hurrs (hfix c.vars) hHeld
+    · have hh := HeldOK_merge hmF (RRSound.of_CohR hE.2.2.1) hrrs hurrs (hfix c.vars) hHeld
       have hRs2 : RsSup P (Rc + Rrest) := hRs' ▸ hRs
       rw [hback, Res.sw_add, Res.sw_comp (Lv.«τ'σ'» hM3 hb), Lv.sw_fix hM3 hbb (Lv.RsSup.left hM3 hbb hRs2)] at hh
       exact hh

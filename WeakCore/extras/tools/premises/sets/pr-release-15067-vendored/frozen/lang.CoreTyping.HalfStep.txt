@@ -1,0 +1,5 @@
+CoreTyping.HalfStep : Option Int → Nat → Nat → Prop
+  := fun d k k' =>
+  match d with
+  | none => True
+  | some d => ↑k' = ↑k + d

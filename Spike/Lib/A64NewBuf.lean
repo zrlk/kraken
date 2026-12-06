@@ -314,12 +314,12 @@ theorem Call.ret_hdrAt {ms : MemSide isaLSE2} {lab : Label → Int64} {q : Call}
     (old : Nat) : ms.heap + 16 * old + ms.off q.n q.τ = q.hdrAt ms old + 8 := by
   rw [hq.off]; simp only [Call.hdrAt]; omega
 
-/-- A header with trace-word field 3 (`257 ||| 3 <<< 22`). -/
-example : (mOf (257#64 ||| 3#64 <<< 22)).toNat = 3 := by decide
+/-- A header with trace-word field 3 (`271 ||| 3 <<< 22`). -/
+example : (mOf (271#64 ||| 3#64 <<< 22)).toNat = 3 := by decide
 
 /-- With two elements and trace-word field 3, the header for the counter's
 old value 5 sits `16·5 + 8·(2·3)` past the arena's base. -/
-example {ms : MemSide isaLSE2} {q : Call} (hn : q.n = 2) (hh : q.h = 257#64 ||| 3#64 <<< 22) :
+example {ms : MemSide isaLSE2} {q : Call} (hn : q.n = 2) (hh : q.h = 271#64 ||| 3#64 <<< 22) :
     q.hdrAt ms 5 = ms.heap + 80 + 48 := by
   have hm : (mOf q.h).toNat = 3 := by rw [hh]; decide
   simp only [Call.hdrAt, hn, hm]

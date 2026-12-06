@@ -1,6 +1,6 @@
 import WeakCore.TermLiveCertRun
 import WeakCore.TermLiveL3
-/-! # TermLiveCertScen — item 38 v1: scenario starts are coherent
+/-! # TermLiveCertScen — scenario starts are coherent
 
 `check`'s theorems take `CfgCoh c0`.  A scenario start (`ScenarioStartK`, the real `spawnS` start) has it:
 `InitOK` gives a coherent pre-spawn configuration, `TermStep.Steps` keeps coherence, and `spawnS` copies thread 0's

@@ -20,6 +20,8 @@ import Spike.Lib.A64HelloMainWcL1S
 import Spike.Lib.A64HelloHrdR
 import Spike.Lib.A64HelloXchgWr
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.MainWcL1R
 
 variable {asm : String}
@@ -163,10 +165,10 @@ set_option hygiene false in
 local notation "RS" => Spike.Lib.A64.Rt.rS0 (Ly)
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
 
 set_option hygiene false in
-local notation "FR" => Spike.Lib.HelloRdCf.frH c0S.env
+local notation "FR" => Spike.Lib.HelloRdCf.frH (c0S lbs).env
 
 set_option hygiene false in
 local notation "TOP" => Spike.Lib.A64.Flow.Ret0.stacksA (Ly).lab + 0#64 + 16384#64
@@ -175,10 +177,10 @@ set_option hygiene false in
 local notation "TV" => UInt64.ofBitVec (Spike.Lib.A64.Flow.Ret0.pinA (Ly).lab + 0#64 + 8#64)
 
 set_option hygiene false in
-local notation "J'" => rdJH (Ly).lab (JS (Ly) 0#64 c0S)
+local notation "J'" => rdJH (Ly).lab (JS (Ly) 0#64 (c0S lbs))
 
 set_option hygiene false in
-local notation "MSU" => msUH (asm := asm) hpw i0 E rd I ls [FR]
+local notation "MSU" => msUH lbs (asm := asm) hpw i0 E rd I ls [FR]
 
 set_option hygiene false in
 local notation "LBL" => Spike.Lib.A64ConsumerA.upd (LB) l b
@@ -192,11 +194,11 @@ theorem hW_L1 (hpa : textProgram asm = .ok o.prog)
     (hc : Spike.Lib.A64.Rt.CtrZ o) (hA13 : Scc.Cert.Spawn.A64.a13data (Ly).Λ o.prog o.secs = true)
     (hI : RdImms (Ly).Λ) (himm : (Ly).Λ.imms Spike.Lib.SrcCalls.setupCont "me" 0 = some (tcb0 (Ly).Λ))
     {l : WeakMem.AllocLabel} {b n : Nat} {m0 : MachineData} {σC : FAS} (hl : (LB) l = none) :
-    MainPostSWH (Spike.Lib.A64.HelloPh.Level1I.W1R (asm := asm) hpw i0 E rd ls l b n) (Spike.Lib.A64.PhRec.K (Ly) RS)
+    MainPostSWH (Spike.Lib.A64.HelloPh.Level1I.W1R lbs (asm := asm) hpw i0 E rd ls l b n) (Spike.Lib.A64.PhRec.K (Ly) RS)
       (Ly).exe (Ly).endPc (RR) (FS (Ly) (RS) helloLsw 0#64 (TOP)) (FR) m0 σC
       (JpT (JpL (R := RR) (MSU) (Ly).lab (mRdJ0 (J') σC) (mRdJ0 (J') σC) l b n) (TV))
       (jP' (LBL) l) (jX1 (LBL) l) (jC2 (LBL) l) (jC2' (LBL) l) (jX3 (LBL) l) (jC4 (LBL) l) (jRet (LBL) l)
-      (JrT (JrRL (LBL) c0S.env l) (TV) (RR)) := by
+      (JrT (JrRL (LBL) (c0S lbs).env l) (TV) (RR)) := by
   have hp : o.prog = SccCode.helloProg := Except.ok.inj (hpa.symm.trans hhp)
   have hprog : (Ly).prog = SccCode.helloProg := hp
   have hlo : (Ly).Λ.code.lo = lo := hlo0
@@ -214,7 +216,7 @@ theorem hW_L1 (hpa : textProgram asm = .ok o.prog)
   obtain ⟨hok, hal, -⟩ := Spike.Lib.A64.HelloPh.Land.fstable_FS hpw i0
   have hRlo : (RR).lo ≤ -288 := show (-helloLsw : Int) ≤ -288 by decide
   have hhi : (0 : Int) ≤ (RR).hi := show (0 : Int) ≤ 0 by decide
-  have hbuf := Spike.Lib.A64.HelloPh.MainWcL1B.hbuf_L1 (asm := asm) hpw i0 (E := E) (rd := rd) (I := I) (ls := ls) hA13
+  have hbuf := Spike.Lib.A64.HelloPh.MainWcL1B.hbuf_L1 (lbs := lbs) (asm := asm) hpw i0 (E := E) (rd := rd) (I := I) (ls := ls) hA13
     (l := l) (b := b) (n := n) (m0 := m0) (σC := σC)
   refine ⟨?_, Spike.Lib.A64.HelloPh.MainWcL1S.sp0_L1 (frM := FR) (rS := RS) hprog hlo hΛ hlab hsite hcl hX0
     hok hal (by omega) hhi (tm := .tid) rfl himm
@@ -247,13 +249,13 @@ theorem hW_L1M (hpa : textProgram asm = .ok o.prog)
     (hA13 : Scc.Cert.Spawn.A64.a13data (RuntimeLayout.ofPlaceW hpw (Spike.Lib.A64.HelloPh.ImmsMe.iRdM Λ0)).Λ
       o.prog o.secs = true)
     {l : WeakMem.AllocLabel} {b n : Nat} {m0 : MachineData} {σC : FAS}
-    (hl : L0T (RuntimeLayout.ofPlaceW hpw (Spike.Lib.A64.HelloPh.ImmsMe.iRdM Λ0)).Λ l = none) :
+    (hl : L0T lbs (RuntimeLayout.ofPlaceW hpw (Spike.Lib.A64.HelloPh.ImmsMe.iRdM Λ0)).Λ l = none) :
     let i0 := Spike.Lib.A64.HelloPh.ImmsMe.i0M Λ0
-    MainPostSWH (Spike.Lib.A64.HelloPh.Level1I.W1R (asm := asm) hpw i0 E rd ls l b n) (Spike.Lib.A64.PhRec.K (Ly) RS)
+    MainPostSWH (Spike.Lib.A64.HelloPh.Level1I.W1R lbs (asm := asm) hpw i0 E rd ls l b n) (Spike.Lib.A64.PhRec.K (Ly) RS)
       (Ly).exe (Ly).endPc (RR) (FS (Ly) (RS) helloLsw 0#64 (TOP)) (FR) m0 σC
       (JpT (JpL (R := RR) (MSU) (Ly).lab (mRdJ0 (J') σC) (mRdJ0 (J') σC) l b n) (TV))
       (jP' (LBL) l) (jX1 (LBL) l) (jC2 (LBL) l) (jC2' (LBL) l) (jX3 (LBL) l) (jC4 (LBL) l) (jRet (LBL) l)
-      (JrT (JrRL (LBL) c0S.env l) (TV) (RR)) :=
+      (JrT (JrRL (LBL) (c0S lbs).env l) (TV) (RR)) :=
   have h := Spike.Lib.A64.HelloPh.ImmsMe.rdImms_iRdM hpw
   hW_L1 hpw _ hpa hhp hlo0 hc hA13 ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2⟩
     (Spike.Lib.A64.HelloPh.ImmsMe.hmeC_iRdM hpw) hl

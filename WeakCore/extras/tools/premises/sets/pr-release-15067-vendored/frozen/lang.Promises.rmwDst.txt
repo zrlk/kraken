@@ -1,0 +1,15 @@
+Promises.TVal : Type
+Promises.rmwDst : WeakMem.RmwKind → Bool → WeakMem.Msg → WeakMem.Ts → Promises.TVal
+  := fun kind acq m t =>
+  match kind with
+  | WeakMem.RmwKind.cas v =>
+    if (WeakMem.rmwSucceeds kind m.val && !acq) = true then { val := m.val, view := 0, rts := 0 }
+    else { val := m.val, view := m.view, rts := t }
+  | x => { val := m.val, view := m.view, rts := t }
+WeakMem.Msg : Type
+WeakMem.Msg.val : WeakMem.Msg → WeakMem.Val
+WeakMem.Msg.view : WeakMem.Msg → WeakMem.Ts
+WeakMem.RmwKind : Type
+WeakMem.Ts : Type
+WeakMem.Val : Type
+WeakMem.rmwSucceeds : WeakMem.RmwKind → WeakMem.Val → Bool

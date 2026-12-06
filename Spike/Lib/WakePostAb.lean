@@ -22,6 +22,8 @@ import Spike.Lib.WakeKR
 import Spike.Lib.A64SFactsAC
 import Spike.Lib.WakeM0
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakePostAb
 
 open Kraken.Promising Kraken.Promising.AArch64 Scc.Sem Scc.Sem.A64 Scc.Sem.Kernel
@@ -51,7 +53,7 @@ theorem abOff_of_sfactsAC {Λ : Scc.Sem.Layout} {μ : Marks} {p : CoreTerm.Prog}
 main's source is off its return (`PT0`'s other disjunct, after the exit):
 `hab0` of `post_abort_kind` when `Q.PT0 = WakeM0.PT0 D`. -/
 theorem pt0_abOff {ι : Type} {D : WakeM0.MSide ι} {w : ι} {tm : Memory} {sm : WeakMem.Memory}
-    {t0 : Thread isaLSE2} {s0 : TermRun.TTh} (h : WakeM0.PT0 D w tm sm t0 s0)
+    {t0 : Thread isaLSE2} {s0 : TermRun.TTh} (h : WakeM0.PT0 lbs D w tm sm t0 s0)
     (hl : s0.term ≠ WakeMLive.wlRet) : AbOff D.μ t0.st :=
   fun k a ha hpc => absurd hpc (D.off w _ _ (h.1.resolve_right hl) k a ha)
 

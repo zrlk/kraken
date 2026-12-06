@@ -5,7 +5,7 @@ import WeakCore.TermPinAtoms
 
 /-! # TermPinDet (PIN, route D): resources are a function of the words at a `wrapTop` type
 
-Under the interim scope A1 (`ProgScopeOKW`) every cell type is `wrapTop` (`SysInvN.stoW`): the
+Under the wrap scope rule A1 (`ProgScopeOKW`) every cell type is `wrapTop` (`SysInvN.stoW`): the
 wrappers `VRR` does not pin (`sum`'s arm, `iex`'s witness, `tex`'s package) wrap only key-free
 bodies.
 * `vrr_kf`: at a key-free type (`rcarE env t = false`) the resources do not depend on the index

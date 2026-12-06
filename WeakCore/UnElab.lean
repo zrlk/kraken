@@ -5,7 +5,7 @@ UnElab is the core language with nesting: wherever a core operation takes an ato
 *operand* (`UArg`), which is an atom or a nested operation.  Types, kinds, protocols, index terms and every
 operation are the core's (`CoreTerm.Op`, unchanged).  The meaning of an UnElab program is its elaboration
 `elabProg`: ANF conversion with fresh temporaries `%k` (printed `«%k»`), operands evaluated left to right,
-innermost first (the design notes).
+innermost first.
 
 * `UArg.op head args`: `head` is a core `Op` whose atom positions are holes; `args` fills them, in the order
   `TermScope.opAts` lists them (`setAts`).
@@ -17,7 +17,7 @@ innermost first (the design notes).
 
 Nothing here is trusted: an elaborated program is judged by the core checker (`checkProg`, `ProgScopeOKW`).
 -/
-import WeakCore.TermScope
+import WeakCore.TermWrapDefs
 open CoreLang CoreTerm
 
 namespace UnElab
@@ -49,6 +49,7 @@ inductive UExpr
   | ifnull (a : UArg) (isNull : UExpr) (x : String) (nonNull : UExpr)
   | parity (a : UArg) (k : String) (even odd : UExpr)
   | ifeq (a b : UArg) (yes no : UExpr)
+  | iflt (a b : UArg) (x : String) (lt ge : UExpr)
   | cas (acq rel : Bool) (w e v : UArg) (t : String) (ok fail : UExpr)
   | casp (acq rel : Bool) (w e0 e1 v0 v1 : UArg) (t : String) (ok fail : UExpr)
   | ret (a : UArg)
@@ -89,6 +90,7 @@ def setAts (o : Op) (as : List At) : Op :=
   | .sub _ _ => .sub (g 0) (g 1)
   | .new _ T => .new (g 0) T
   | .null μ t => .null μ t
+  | .devNew _ len T => .devNew (g 0) (len.map fun _ => g 1) T
   | .fold _ t => .fold (g 0) t
   | .publish _ => .publish (g 0)
   | .intoRgn r _ => .intoRgn r (g 0)
@@ -106,8 +108,7 @@ def setAts (o : Op) (as : List At) : Op :=
       | .var z => .validate z
       | _ => .validate y
   | .call f is _ ts => .call f is (g 0) ts
-  | .spawn f _ T ts => .spawn f (g 0) T ts
-  | .spawnI f is _ T ts => .spawnI f is (g 0) T ts
+  | .tcall t f is _ T ts => .tcall t f is (g 0) T ts
   | .ext n _ => .ext n (g 0)
   | .borrow c _ => .borrow c (g 0)
   | .endBorrow _ => .endBorrow (g 0)
@@ -150,6 +151,7 @@ def setAts (o : Op) (as : List At) : Op :=
 theorem setAts_opAts (o : Op) : setAts o (TermScope.opAts o) = o := by
   cases o with
   | store rel a v tok => cases tok <;> rfl
+  | devNew hd len T => cases len <;> rfl
   | _ => rfl
 
 /-! ## Elaboration (ANF conversion) -/
@@ -224,6 +226,9 @@ def elabT (k : Nat) : UExpr → Expr
   | .ifeq a b yes no =>
       let r := elabArgs k [a, b]
       lets r.1 (.ifeq (r.2.1.getD 0 .unit) (r.2.1.getD 1 .unit) (elabT r.2.2 yes) (elabT r.2.2 no))
+  | .iflt a b x lt ge =>
+      let r := elabArgs k [a, b]
+      lets r.1 (.iflt (r.2.1.getD 0 .unit) (r.2.1.getD 1 .unit) x (elabT r.2.2 lt) (elabT r.2.2 ge))
   | .cas acq rel w e v t ok fail =>
       let r := elabArgs k [w, e, v]
       let g (i : Nat) : At := r.2.1.getD i .unit
@@ -258,6 +263,7 @@ def embed : Expr → UExpr
   | .ifnull a e₁ x e₂ => .ifnull (.at a) (embed e₁) x (embed e₂)
   | .parity a k ev od => .parity (.at a) k (embed ev) (embed od)
   | .ifeq a b yes no => .ifeq (.at a) (.at b) (embed yes) (embed no)
+  | .iflt a b x lt ge => .iflt (.at a) (.at b) x (embed lt) (embed ge)
   | .cas acq rel w e v t ok fail => .cas acq rel (.at w) (.at e) (.at v) t (embed ok) (embed fail)
   | .casp acq rel w e0 e1 v0 v1 t ok fail =>
       .casp acq rel (.at w) (.at e0) (.at e1) (.at v0) (.at v1) t (embed ok) (embed fail)
@@ -282,6 +288,7 @@ theorem elabT_embed (k : Nat) (e : Expr) : elabT k (embed e) = e := by
   | ret a => rfl
   | tail f is a ts => rfl
   | ifeq a b yes no ih1 ih2 => simp [embed, elabT, elabArgs, elabArg, lets, ih1, ih2]
+  | iflt a b x lt ge ih1 ih2 => simp [embed, elabT, elabArgs, elabArg, lets, ih1, ih2]
   | cas acq rel w e v t ok fail ih1 ih2 => simp [embed, elabT, elabArgs, elabArg, lets, ih1, ih2]
   | casp acq rel w e0 e1 v0 v1 t ok fail ih1 ih2 => simp [embed, elabT, elabArgs, elabArg, lets, ih1, ih2]
   | _ => simp_all [embed, elabT, elabArg, lets]
@@ -338,6 +345,7 @@ def noReservedE : UExpr → Bool
   | .ifnull a e₁ x e₂ => noResArg a && !reserved x && noReservedE e₁ && noReservedE e₂
   | .parity a k ev od => noResArg a && !reserved k && noReservedE ev && noReservedE od
   | .ifeq a b yes no => noResArg a && noResArg b && noReservedE yes && noReservedE no
+  | .iflt a b x lt ge => noResArg a && noResArg b && !reserved x && noReservedE lt && noReservedE ge
   | .cas _ _ w e v t ok fail =>
       noResArgs [w, e, v] && !reserved t && noReservedE ok && noReservedE fail
   | .casp _ _ w e0 e1 v0 v1 t ok fail =>

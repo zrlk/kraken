@@ -1,0 +1,53 @@
+-- sce: from Scc/Test/u/bytes.u
+def main(me : ThreadId) : Int =
+  let lit_7_11_n = nameI 4
+  let lit_7_11_0 = newBuf[U8] lit_7_11_n
+  let b = lit_7_11_0_main(lit_7_11_0)
+  let lit_8_11_n = nameI 5
+  let lit_8_11_0 = newBuf[U8] lit_8_11_n
+  let s = lit_8_11_0_main(lit_8_11_0)
+  let n = nameI 2
+  let lit_10_16_0 = newBuf[U32] n
+  let k = lit_10_16_0_main(lit_10_16_0)
+  let x = load b[1]
+  let y = load s[3]
+  let z = load k[1]
+  let «%0» = cvt U32 28
+  let t = fop shr z «%0»
+  let «%1» = toInt x
+  let «%2» = toInt y
+  let xy = «%1» + «%2»
+  let «%3» = toInt t
+  let «%4» = xy + «%3»
+  ret «%4»
+
+def lit_7_11_0_main(buf : {Loc own Array[4] U8 | ini >= 4}) : {Loc own Array[4] U8 | ini >= 4} =
+  let «%0» = cvt U8 97
+  let lit_x0 = xchg buf[0] «%0»
+  let «%1» = cvt U8 98
+  let lit_x1 = xchg buf[1] «%1»
+  let «%2» = cvt U8 99
+  let lit_x2 = xchg buf[2] «%2»
+  let «%3» = cvt U8 10
+  let lit_x3 = xchg buf[3] «%3»
+  ret buf
+
+def lit_8_11_0_main(buf : {Loc own Array[5] U8 | ini >= 5}) : {Loc own Array[5] U8 | ini >= 5} =
+  let «%0» = cvt U8 99
+  let lit_x0 = xchg buf[0] «%0»
+  let «%1» = cvt U8 124
+  let lit_x1 = xchg buf[1] «%1»
+  let «%2» = cvt U8 119
+  let lit_x2 = xchg buf[2] «%2»
+  let «%3» = cvt U8 123
+  let lit_x3 = xchg buf[3] «%3»
+  let «%4» = cvt U8 242
+  let lit_x4 = xchg buf[4] «%4»
+  ret buf
+
+def lit_10_16_0_main(buf : {Loc own Array[2] U32 | ini >= 2}) : {Loc own Array[2] U32 | ini >= 2} =
+  let «%0» = cvt U32 1732584193
+  let lit_x0 = xchg buf[0] «%0»
+  let «%1» = cvt U32 4023233417
+  let lit_x1 = xchg buf[1] «%1»
+  ret buf

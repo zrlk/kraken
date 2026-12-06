@@ -37,6 +37,8 @@ import Spike.Lib.X64WakeC0
 import Spike.Lib.X64SegInst
 import Spike.Lib.X64PlaceWRt
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.WakeImmsC0
 
 open CoreLang CoreTerm
@@ -51,7 +53,7 @@ open Spike.Lib.X64.WakeImms (startT immsW immsW2 meAt iW t1_ne_startT immsW_star
 open Spike.Lib.X64.WakeC0 (c0W c0W_term)
 
 /-- The start's term is `startT`. -/
-theorem wakeTh0_term : wakeTh0.term = startT := rfl
+theorem wakeTh0_term : (wakeTh0 lbs).term = startT := rfl
 
 /-- At the box's term the two tables agree with the base one away from `me`. -/
 theorem immsW2_of_ne {Λ0 : Scc.Sem.Layout} {i0 : Expr → String → Nat → Option Nat} {e : Expr} {x : String}
@@ -60,15 +62,15 @@ theorem immsW2_of_ne {Λ0 : Scc.Sem.Layout} {i0 : Expr → String → Nat → Op
   simp only [immsW2, immsW, meAt, h0, h, ite_false]
 
 /-- `me`'s word at the start is represented by `tcb0` at `L0T`. -/
-theorem valRep_me (Λ : Scc.Sem.Layout) : ValRep (L0T Λ) (.loc ⟨mainTidLbl 2, 0⟩ 0) (tcb0 Λ) :=
-  ⟨by decide, tcb0 Λ, by simp [wordAddr, L0T, Spike.Lib.X64ConsumerA.upd], by simp⟩
+theorem valRep_me (Λ : Scc.Sem.Layout) : ValRep (L0T lbs Λ) (.loc ⟨mainTidLbl lbs, 0⟩ 0) (tcb0 Λ) :=
+  Scc.Sem.RefRep.intro (x := tcb0 Λ) (by decide) (by simp [wordAddr, L0T, Spike.Lib.X64ConsumerA.upd]) (by simp)
 
 /-- **The start's control is placed at `L0T`** at every state (`me` at the
 immediate `tcb0`), at any layout with `immsW Λ0 i0` as its immediates and
 `Λ0`'s pinned region. -/
 theorem placedSE_start {Λ Λ0 : Scc.Sem.Layout} {i0 : Expr → String → Nat → Option Nat}
     (hi : Λ.imms = immsW Λ0 i0) (hpin : Λ.pinned = Λ0.pinned) (s : State) :
-    PlacedSE Λ (L0T Λ) s (Ctl.of wakeTh0) [] := by
+    PlacedSE Λ (L0T lbs Λ) s (Ctl.of (wakeTh0 lbs)) [] := by
   refine .inl (PlacedS.ofNil ⟨fun x k => if x = "me" ∧ k = 0 then some (.imm (tcb0 Λ)) else none, ?_, ?_, ?_⟩)
   · intro x t ws hx k wd wp hwd hwp
     by_cases hc : x = "me" ∧ k = 0
@@ -83,7 +85,7 @@ theorem placedSE_start {Λ Λ0 : Scc.Sem.Layout} {i0 : Expr → String → Nat �
       cases hwp
   · intro x hx t ws hl k hk
     have hfv : exprFv startT = ["me"] := by decide
-    rw [show (Ctl.of wakeTh0).term = startT from rfl, hfv] at hx
+    rw [show (Ctl.of (wakeTh0 lbs)).term = startT from rfl, hfv] at hx
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
     subst hx
     simp only [Ctl.of, wakeTh0, tidStartT, TermRun.lookupE] at hl
@@ -96,7 +98,7 @@ theorem placedSE_start {Λ Λ0 : Scc.Sem.Layout} {i0 : Expr → String → Nat �
     · obtain ⟨rfl, rfl⟩ := hc
       simp only [and_self, ite_true, Option.some.injEq, WordPlace.imm.injEq] at hn
       subst hn
-      rw [hi, show (Ctl.of wakeTh0).term = startT from rfl, immsW_start, tcb0,
+      rw [hi, show (Ctl.of (wakeTh0 lbs)).term = startT from rfl, immsW_start, tcb0,
         Spike.Lib.X64.WakeImms.tcb0, hpin]
     · simp only [hc, ite_false] at hn
       cases hn
@@ -105,13 +107,13 @@ theorem placedSE_start {Λ Λ0 : Scc.Sem.Layout} {i0 : Expr → String → Nat �
 (`i0`'s), `me` at the immediate `tcb0`. -/
 theorem placedSE_c0W {Λ Λ0 : Scc.Sem.Layout} {i0 : Expr → String → Nat → Option Nat}
     (hi : Λ.imms = immsW2 Λ0 i0) (hpin : Λ.pinned = Λ0.pinned) (hz : i0 SccCode.wakeImm_t1 "z" 0 = some 0)
-    (s : State) : PlacedSE Λ (L0T Λ) s c0W [] := by
+    (s : State) : PlacedSE Λ (L0T lbs Λ) s (c0W lbs) [] := by
   have hlz : List.lookup "z" [("z", [WordPlace.imm 0]), ("me", [WordPlace.imm (tcb0 Λ)])] =
       some [(.imm 0 : WordPlace (machine (kernel 1)).I.RegId)] := rfl
   have hlm : List.lookup "me" [("z", [WordPlace.imm 0]), ("me", [WordPlace.imm (tcb0 Λ)])] =
       some [(.imm (tcb0 Λ) : WordPlace (machine (kernel 1)).I.RegId)] := rfl
-  have henv : ∀ x ty ws, TermRun.lookupE c0W.env x = some (ty, ws) →
-      (x = "z" ∧ ws = [TermRun.cst (.num 0)]) ∨ (x = "me" ∧ ws = [TermRun.cst (.loc ⟨mainTidLbl 2, 0⟩ 0)]) := by
+  have henv : ∀ x ty ws, TermRun.lookupE (c0W lbs).env x = some (ty, ws) →
+      (x = "z" ∧ ws = [TermRun.cst (.num 0)]) ∨ (x = "me" ∧ ws = [TermRun.cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)]) := by
     intro x ty ws hl
     by_cases hz' : x = "z"
     · subst hz'; simp [c0W, TermRun.lookupE] at hl; exact .inl ⟨rfl, hl.2.symm⟩
@@ -134,7 +136,7 @@ theorem placedSE_c0W {Λ Λ0 : Scc.Sem.Layout} {i0 : Expr → String → Nat →
       rcases k with _ | k <;> simp at hwp hwd
       subst hwp hwd; exact valRep_me Λ
   · intro x pls k n ht hn
-    rw [show c0W.term = SccCode.wakeImm_t1 from rfl, hi]
+    rw [show (c0W lbs).term = SccCode.wakeImm_t1 from rfl, hi]
     by_cases hz' : x = "z"
     · subst hz'
       rw [hlz] at ht; cases ht
@@ -164,7 +166,7 @@ theorem PlacedS.head {Λ : Scc.Sem.Layout} {lbl : Lbl} {s : State} {c : Ctl} {fs
 buffer allocation, placed at every state. -/
 theorem cfacts_c0W {Λ Λ0 : Scc.Sem.Layout} {i0 : Expr → String → Nat → Option Nat}
     (hi : Λ.imms = immsW2 Λ0 i0) (hpin : Λ.pinned = Λ0.pinned)
-    (hz : i0 SccCode.wakeImm_t1 "z" 0 = some 0) : CFacts Λ (L0T Λ) c0W := by
+    (hz : i0 SccCode.wakeImm_t1 "z" 0 = some 0) : CFacts Λ (L0T lbs Λ) (c0W lbs) := by
   refine ⟨fun a h => ?_, fun x a e ty w h => ?_, fun x a τ e h => ?_, fun s => ?_⟩
   · rw [c0W_term] at h; cases h
   · rcases h with h | ⟨b, h⟩ <;> rw [c0W_term] at h <;> cases h
@@ -187,19 +189,19 @@ variable {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.X64.Out} {Λ0 : 
 /-- **`hplS`**: the start's control is placed at `L0T` at every state. -/
 theorem placedSE_startW (hp : PlaceWX pcfg Λ0 o) (s : State) :
     let Λ := (Spike.Lib.X64.Rt.RuntimeLayout.ofPlaceWX hp (iW Λ0)).Λ
-    PlacedSE Λ (L0T Λ) s (Ctl.of wakeTh0) [] :=
+    PlacedSE Λ (L0T lbs Λ) s (Ctl.of (wakeTh0 lbs)) [] :=
   placedSE_start rfl rfl s
 
 /-- **`hpl0`**: `c0W` is placed at `L0T` at every state. -/
 theorem placedSE_c0WW (hp : PlaceWX pcfg Λ0 o) (s : State) :
     let Λ := (Spike.Lib.X64.Rt.RuntimeLayout.ofPlaceWX hp (iW Λ0)).Λ
-    PlacedSE Λ (L0T Λ) s c0W [] :=
+    PlacedSE Λ (L0T lbs Λ) s (c0W lbs) [] :=
   placedSE_c0W rfl rfl (by simp [SccCode.wakeImms]) s
 
 /-- **`hC0`**: `c0W`'s source facts at `L0T`. -/
 theorem cfacts_c0WW (hp : PlaceWX pcfg Λ0 o) :
     let Λ := (Spike.Lib.X64.Rt.RuntimeLayout.ofPlaceWX hp (iW Λ0)).Λ
-    CFacts Λ (L0T Λ) c0W :=
+    CFacts Λ (L0T lbs Λ) (c0W lbs) :=
   cfacts_c0W rfl rfl (by simp [SccCode.wakeImms])
 
 end Spike.Lib.X64.WakeImmsC0

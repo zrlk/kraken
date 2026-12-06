@@ -19,6 +19,8 @@ import Spike.Lib.A64HelloRootUL
 import Spike.Lib.A64HelloW1H
 import Spike.Lib.HelloGOf2H
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.LandR1U
 
 variable {asm : String}
@@ -68,7 +70,7 @@ set_option hygiene false in
 local notation "RS" => Spike.Lib.A64.Rt.rS0 (Ly)
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
 
 set_option hygiene false in
 /-- The level's labels. -/
@@ -76,7 +78,7 @@ local notation "L1" => Spike.Lib.A64ConsumerA.upd (LB) l b
 
 set_option hygiene false in
 /-- The level's sizes. -/
-local notation "S1" => Spike.Lib.A64ConsumerA.updN (ls0T ls) l n
+local notation "S1" => Spike.Lib.A64ConsumerA.updN (ls0T lbs ls) l n
 
 set_option hygiene false in
 /-- main's thread pointer. -/
@@ -101,29 +103,31 @@ local notation "MS1" => fun (J : InvS) (fs : List TermRun.Frame) => Spike.Lib.A6
 
 set_option hygiene false in
 /-- The level-1 context with the child's stack unmapped. -/
-local notation "C1U" => CtxU hpw i0 (CtxR1H (asm := asm) hpw i0 E rd ls l b n)
+local notation "C1U" => CtxU hpw i0 (CtxR1H lbs (asm := asm) hpw i0 E rd ls l b n)
 
 /-! ## The carried landings with `r1Of` unmapped -/
 
+variable (lbs) in
 /-- **The box store's landings at level 1 with `r1Of` unmapped** (at landing states with `U r1Of`):
 every landing `GsH1` admits, at a state with the child's stack unmapped, is in `X`, for labels fresh at the
 level. -/
 def HLand2U (X : WeakMem.AllocLabel → Nat → Nat → Frag isaLSE2) : Prop :=
-  ∀ Lnd, GsH1 (asm := asm) hpw i0 E rd ls l b n Lnd → ∀ l' A s' c', (L1) l' = none → Lnd l' A 1 s' c' → U (R1) s' →
+  ∀ Lnd, GsH1 lbs (asm := asm) hpw i0 E rd ls l b n Lnd → ∀ l' A s' c', (L1) l' = none → Lnd l' A 1 s' c' → U (R1) s' →
     X l' A 1 s' c'
 
+variable (lbs) in
 /-- **`wc_main`'s box counter add's tail at level 1 with `r1Of` unmapped** (`LandR.HLandM1` with `U r1Of` at `n4`,
 at the pinned call `Land.GcM1H`, `RootUL.ctrRow_ofFTU`'s `hland`): the add keeps `U r1Of` from the context into the
 allocator's next node. -/
 def HLandM1U (Q : FragS isaLSE2) : Prop :=
-  ∀ fs (ms0 : MemSide isaLSE2) R F q, ms0 = { ref1H (asm := asm) hpw i0 E rd ls l b n fs with xa := ms0.xa } →
-    Spike.Lib.A64.HelloPh.Land.GcM1H hpw i0 l b fs ms0 R F q →
+  ∀ fs (ms0 : MemSide isaLSE2) R F q, ms0 = { ref1H lbs (asm := asm) hpw i0 E rd ls l b n fs with xa := ms0.xa } →
+    Spike.Lib.A64.HelloPh.Land.GcM1H lbs hpw i0 l b fs ms0 R F q →
     Spike.Lib.A64.HelloPh.Land.CtrOkS ms0 (_root_.Executable.labels (Ly).exe).label R F q →
     ∀ s c, At (Ly).exe (Ly).endPc R F (Spike.Lib.A64.Alloc.N (_root_.Executable.labels (Ly).exe).label ms0 q .n4) s c →
       TP (TV) s → U (R1) s → Q s c fs
 
 /-- **`HLandM1` gives `HLandM1U`** (the `U` premise dropped, the call pinned: `Land.GcM1H.gcMH`). -/
-theorem hLandM1U_of {Q : FragS isaLSE2} (h : HLandM1 (asm := asm) hpw i0 E rd ls l b n Q) : HLandM1U (asm :=
+theorem hLandM1U_of {Q : FragS isaLSE2} (h : HLandM1 lbs (asm := asm) hpw i0 E rd ls l b n Q) : HLandM1U lbs (asm :=
     asm) hpw i0 E rd ls l b n Q :=
   fun fs ms0 R F q hms hG hok s c hAt htp _ => h fs ms0 R F q hms (hG.gcMH hpw i0) hok s c hAt htp
 
@@ -136,7 +140,7 @@ variable {J : InvS} {P : FragS isaLSE2}
 (`stAt_noWr`). -/
 theorem hctr1_RU (hpa : textProgram asm = .ok o.prog)
     (hhp : textProgram asm = .ok SccCode.helloProg) (hc : Spike.Lib.A64.Rt.CtrZ o)
-    (hM : HLandM1U (asm := asm) hpw i0 E rd ls l b n (J (L1) (S1))) :
+    (hM : HLandM1U lbs (asm := asm) hpw i0 E rd ls l b n (J (L1) (S1))) :
     ∀ s c fs, P s c fs → (C1U) s c fs → WrAt s (AR).ctrLoc → ∀ c' fs',
       FrameRun helloSrc (c, fs) (c', fs') → abi.atSys s = false →
       CtrRow ((MS1) J fs') (fun s' c'' => PendA helloSrc J (L1) (S1) s' c'' fs') s c' :=
@@ -153,7 +157,7 @@ the counter (`ctrAtF_wr`); at the box's store the frame run stays put (`eq_of_ne
 `U r1Of` from the store's pre-state (`exec_un`, as wake's `RootUL.rootOpen_U`'s `hnew0`), so `h2` applies. -/
 theorem hnew1_RU (hpa : textProgram asm = .ok o.prog)
     (hhp : textProgram asm = .ok SccCode.helloProg)
-    (h2 : HLand2U (asm := asm) hpw i0 E rd ls l b n ((MS1) J []).xa) :
+    (h2 : HLand2U lbs (asm := asm) hpw i0 E rd ls l b n ((MS1) J []).xa) :
     ∀ s c fs, P s c fs → (C1U) s c fs → ¬ WrAt s (AR).ctrLoc → ∀ c' fs',
       FrameRun helloSrc (c, fs) (c', fs') → abi.atSys s = false → ∀ L, WrAt s L → ¬ ArenaW (AR) (L1) (S1) c' L →
         NewStM helloSrc (L1) ((MS1) J fs') s c' := by
@@ -175,7 +179,7 @@ theorem hnew1_RU (hpa : textProgram asm = .ok o.prog)
 theorem hW1_RU (hpa : textProgram asm = .ok o.prog)
     (hhp : textProgram asm = .ok SccCode.helloProg) (hc : Spike.Lib.A64.Rt.CtrZ o)
     {Dt Ab Cl Ac : State → Prop} {frM : TermRun.Frame} {X1 : State → Prop}
-    (hM : HLandM1U (asm := asm) hpw i0 E rd ls l b n (J (L1) (S1))) (h2 : HLand2U (asm := asm) hpw i0 E rd ls l b n
+    (hM : HLandM1U lbs (asm := asm) hpw i0 E rd ls l b n (J (L1) (S1))) (h2 : HLand2U lbs (asm := asm) hpw i0 E rd ls l b n
         ((MS1) J []).xa) :
     ∀ s c fs, P s c fs →
       Spike.Lib.A64.WakeWf.W0 (Ly).Λ (μE) (Spike.Lib.A64.HelloPh.ownGH (Ly) (Spike.Lib.A64.Rt.Reserve.ntA (Ly).lab))
@@ -191,7 +195,7 @@ from the loader's parse `hpa`). -/
 theorem hW1_RUμ (hpa : textProgram asm = .ok o.prog)
     (hhp : textProgram asm = .ok SccCode.helloProg) (hc : Spike.Lib.A64.Rt.CtrZ o)
     {Dt Ab Cl Ac : State → Prop} {frM : TermRun.Frame} {X1 : State → Prop}
-    (hM : HLandM1U (asm := asm) hpw i0 E rd ls l b n (J (L1) (S1))) (h2 : HLand2U (asm := asm) hpw i0 E rd ls l b n
+    (hM : HLandM1U lbs (asm := asm) hpw i0 E rd ls l b n (J (L1) (S1))) (h2 : HLand2U lbs (asm := asm) hpw i0 E rd ls l b n
         ((MS1) J []).xa) :
     ∀ s c fs, P s c fs →
       Spike.Lib.A64.WakeWf.W0 (Ly).Λ (Spike.Lib.A64.PhRec.μ (Ly))
@@ -221,26 +225,26 @@ theorem hland2_ofU {W2 : WeakMem.AllocLabel → Nat → Nat → WeakMem.AllocLab
     {Box : WeakMem.AllocLabel → Nat → Nat → WeakMem.AllocLabel → Nat → Nat → State → Spike.Lib.Ctl → Prop}
     {inv0 : FragS isaLSE2} {inv1 : WeakMem.AllocLabel → Nat → Nat → FragS isaLSE2}
     {inv2 : WeakMem.AllocLabel → Nat → Nat → WeakMem.AllocLabel → Nat → Nat → FragS isaLSE2}
-    (h2 : Spike.Lib.HelloPreA.H2StmtH W2 K (AR) (LB) ms2 L endPc Box inv2) (hl : (LB) l = none)
+    (h2 : Spike.Lib.HelloPreA.H2StmtH lbs W2 K (AR) (LB) ms2 L endPc Box inv2) (hl : (LB) l = none)
     (hb : Spike.Lib.HeapLand.AllocLand (AR).heap (AR).cells b n)
-    (hB : ∀ Lnd, GsH1 (asm := asm) hpw i0 E rd ls l b n Lnd → ∀ l' A s c, (L1) l' = none → Lnd l' A 1 s c → U (R1) s →
+    (hB : ∀ Lnd, GsH1 lbs (asm := asm) hpw i0 E rd ls l b n Lnd → ∀ l' A s c, (L1) l' = none → Lnd l' A 1 s c → U (R1) s →
       Box l b n l' A 1 s c) :
-    HLand2U (asm := asm) hpw i0 E rd ls l b n
-      ((MS1) (Spike.Lib.A64ConsumerA.I3 (AR) (LB) (ls0T ls) inv0 inv1 inv2) []).xa := by
+    HLand2U lbs (asm := asm) hpw i0 E rd ls l b n
+      ((MS1) (Spike.Lib.A64ConsumerA.I3 (AR) (LB) (ls0T lbs ls) inv0 inv1 inv2) []).xa := by
   intro Lnd hG l' A s c hl' hL hu
   have hBx := hB Lnd hG l' A s c hl' hL hu
   obtain ⟨v, σC, m1, σ1, -, rfl⟩ := hG
   obtain ⟨-, ⟨-, -, -, -, -, -, -, q, -, -, -, ob, hAo, hlt⟩, -⟩ := hL
-  have hf : (ref1H (asm := asm) hpw i0 E rd ls l b n []).off 1 q.1.τ = 8 :=
+  have hf : (ref1H lbs (asm := asm) hpw i0 E rd ls l b n []).off 1 q.1.τ = 8 :=
     Spike.Lib.LowerA64.arOf_off_eq (Λ := (Ly).Λ) q.2.toS.accs
-  have hu : 1 ≤ (ref1H (asm := asm) hpw i0 E rd ls l b n []).units 1 q.1.τ :=
+  have hu : 1 ≤ (ref1H lbs (asm := asm) hpw i0 E rd ls l b n []).units 1 q.1.τ :=
     Spike.Lib.LowerA64.arOf_units_pos (Λ := (Ly).Λ) q.2.toS.accs
-  have hcl : 2 ≤ (ref1H (asm := asm) hpw i0 E rd ls l b n []).cells := show 2 ≤ Scc.Cert.PlaceOK.allocCells by decide
+  have hcl : 2 ≤ (ref1H lbs (asm := asm) hpw i0 E rd ls l b n []).cells := show 2 ≤ Scc.Cert.PlaceOK.allocCells by decide
   have hAL : Spike.Lib.HeapLand.AllocLand (AR).heap (AR).cells A 1 := by
-    show (ref1H (asm := asm) hpw i0 E rd ls l b n []).heap + 8 ≤ A ∧
-      A + 8 * 1 ≤ (ref1H (asm := asm) hpw i0 E rd ls l b n []).heap + 16 * (ref1H (asm := asm) hpw i0 E rd ls l b n
+    show (ref1H lbs (asm := asm) hpw i0 E rd ls l b n []).heap + 8 ≤ A ∧
+      A + 8 * 1 ≤ (ref1H lbs (asm := asm) hpw i0 E rd ls l b n []).heap + 16 * (ref1H lbs (asm := asm) hpw i0 E rd ls l b n
           []).cells ∧
-      1 + 1 ≤ (ref1H (asm := asm) hpw i0 E rd ls l b n []).cells
+      1 + 1 ≤ (ref1H lbs (asm := asm) hpw i0 E rd ls l b n []).cells
     rw [hf] at hAo; omega
   exact ⟨hAL, Spike.Lib.A64ConsumerA.land_I3b hl hb hl' hAL ((h2 l b n l' A 1 hl hb hl' hAL).2.1 s c hBx)⟩
 
@@ -272,10 +276,10 @@ theorem takeU_X (hA13 : Scc.Cert.Spawn.A64.a13data (Ly).Λ o.prog o.secs = true)
 theorem segInv1_U (hA13 : Scc.Cert.Spawn.A64.a13data (Ly).Λ o.prog o.secs = true) {a : BitVec 64} {ar : Arena}
     {p : Prog} {Dt Cl : State → Prop} {L0 : Lbl} {ls0 : Lsize} {frM : TermRun.Frame} {lbl : Lbl}
     {ms : List TermRun.Frame → MemSide isaLSE2} {inv : FragS isaLSE2} (hK : ∀ fs, (ms fs).K = some abi)
-    (h : SegInvS (Spike.Lib.A64.HelloWf.W1H (Ly) a ar p Dt Cl (CtxR1H (asm := asm) hpw i0 E rd ls) L0 ls0 frM (X0WH
+    (h : SegInvS (Spike.Lib.A64.HelloWf.W1H (Ly) a ar p Dt Cl (CtxR1H lbs (asm := asm) hpw i0 E rd ls) L0 ls0 frM (X0WH
         (Ly) (AX))
       l b n) (TakeCKS (AX) (Spike.Lib.A64.HelloPh.ClH (Ly))) p lbl ms inv) :
-    SegInvS (Spike.Lib.A64.HelloWf.W1H (Ly) a ar p Dt Cl (fun l b n => CtxU hpw i0 (CtxR1H (asm := asm) hpw i0 E rd ls
+    SegInvS (Spike.Lib.A64.HelloWf.W1H (Ly) a ar p Dt Cl (fun l b n => CtxU hpw i0 (CtxR1H lbs (asm := asm) hpw i0 E rd ls
         l b n)) L0
       ls0 frM (X0WH (Ly) (AX)) l b n) (TakeCKS (AX) (Spike.Lib.A64.HelloPh.ClH (Ly))) p lbl ms
       (fun s c fs => inv s c fs ∧ U (R1) s) :=

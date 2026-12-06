@@ -1,0 +1,7 @@
+CoreLang.Ty : Type
+CoreTerm.slotOK : CoreLang.Ty → Bool
+  := fun x =>
+  match x with
+  | CoreLang.Ty.ptr CoreLang.Mode.pub (CoreLang.Ty.tvar 0) => true
+  | σ.prod (CoreLang.Ty.ptr CoreLang.Mode.pub (CoreLang.Ty.tvar 0)) => true
+  | x => false

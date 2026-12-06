@@ -94,3 +94,18 @@ theorem correct_of_parsed (H : Hooks isaLSE2) (E : Entry) {S : SrcSem} {Λ : Scc
     explicit := w.explicit }⟩
 
 end Scc.Sem.A64
+
+namespace Scc.Cert.Link.A64
+
+open Scc.Sem Scc.Sem.A64 Kraken.Promising.AArch64
+
+/-- **The loader's parse of `asm`** is `prog` and `secs` (`textProgram`,
+`dataSections`): the trust boundary of a generated file, checked there by
+evaluation (`#guard`). Defined here, with the parser, so that it is trusted;
+`Scc/Cert/LinkA64.lean` uses it. -/
+def parsesTo (asm : String) (prog : Program) (secs : DataSecs) : Bool :=
+  (match textProgram asm with
+   | .ok p => decide (p = prog)
+   | .error _ => false) && decide (dataSections asm = some secs)
+
+end Scc.Cert.Link.A64

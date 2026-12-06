@@ -1,0 +1,23 @@
+CoreLang.Idx : Type
+CoreLang.Idx.add : CoreLang.Idx → CoreLang.Idx → CoreLang.Idx
+CoreLang.Idx.lit : Nat → CoreLang.Idx
+CoreLang.Idx.var : Nat → CoreLang.Idx
+CoreTerm.Cx : Type
+CoreTerm.Cx.facts : CoreTerm.Cx → CoreTerm.Facts
+CoreTerm.Cx.inames : CoreTerm.Cx → List String
+CoreTerm.Cx.ke : CoreTerm.Cx → CoreLang.KEnv
+CoreTerm.Cx.lent : CoreTerm.Cx → List String
+CoreTerm.Cx.opq : CoreTerm.Cx → List Nat
+CoreTerm.Cx.push : CoreTerm.Cx → String → CoreTerm.Cx
+CoreTerm.Cx.ret : CoreTerm.Cx → CoreLang.Ty
+CoreTerm.Cx.saws : CoreTerm.Cx → List (String × CoreLang.Idx × Bool)
+CoreTerm.Cx.torn : CoreTerm.Cx → List CoreTerm.Torn
+CoreTerm.Cx.unsealed : CoreTerm.Cx → List CoreLang.Idx
+CoreTerm.Cx.vars : CoreTerm.Cx → List (String × CoreLang.Ty × Bool)
+CoreTerm.ltCx : CoreTerm.Cx → String → Nat → Nat → CoreTerm.Cx
+  := fun cx x v k =>
+  have c := (cx.push (x ++ "_d")).push x;
+  { inames := c.inames,
+    facts := (v + 2, ((CoreLang.Idx.var 0).add (CoreLang.Idx.var 1)).add (CoreLang.Idx.lit k)) :: c.facts,
+    vars := c.vars, saws := c.saws, torn := c.torn, unsealed := c.unsealed, ke := c.ke, opq := c.opq, lent := c.lent,
+    ret := c.ret }

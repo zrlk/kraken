@@ -24,6 +24,8 @@ is not here: it is `mainSeg_of` applied to `PreR`'s `clone`, `hc` and
 import Spike.Lib.X64WakeWcSeg
 import Spike.Lib.X64WakeMainHRD
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.Flow.WakeWc
 
 open CoreLang CoreTerm
@@ -41,7 +43,7 @@ theorem mainSeg_of {L : RuntimeLayout} {endPc : Int64} {th : Thread isa} {c : Ct
     {t : UInt64} (h : ClonePost L endPc J t th.st c)
     {Λ : Scc.Sem.Layout} {r0 r1 : Range} {X : State → Prop} {lbl : WeakMem.AllocLabel → Option Nat}
     {d : Spike.Lib.X64WakeA64.Cfg} {s : TermRun.Cfg} {th0 : TermRun.TTh} {l : WeakMem.AllocLabel}
-    (hC : ClonePre Λ r0 r1 X lbl d s) (hs : s.ths = #[th0])
+    (hC : ClonePre lbs Λ r0 r1 X lbl d s) (hs : s.ths = #[th0])
     (hc : TermRun.evalAt th0.env (.var "c") = some (.ptr .pub .int, [TermRun.cst (.loc ⟨l, 0⟩ 0)]))
     (ht : d.1.threads = #[th]) :
     ∃ Rm F₂ cA fp ra tp, MainSeg L endPc th c Rm F₂ cA fp ra tp ∧ lbl l = some cA.toNat ∧

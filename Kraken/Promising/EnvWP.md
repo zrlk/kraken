@@ -454,8 +454,9 @@ Built: `SharedEnv.CaspEnv`, the `rmw_pair` case of `AllEnv`
   `sync_store_pair` stay `False` in `AllEnv`), with LL/SC.
 - *FEAT_LSE2 16-byte `LDP`/`STP`.* `Executable.step` (ISA `isa`) never
   emits a non-exclusive pair effect; only `isaLSE2.lse2Effects` does, and
-  `toEv` makes it one 16-byte access exactly on a declared 16-byte location
-  (`pairIsOneLoc`), two plain accesses otherwise. The reading is shared:
+  `toEv` makes it one 16-byte access exactly on a declared 16-byte location,
+  or (with `Decls.pairUndeclOne`) an undeclared 16-aligned granule no
+  declaration touches (`pairIsOneLoc`), two plain accesses otherwise. The reading is shared:
   `Directive.interpLSE2?` (`AArch64/LSE2.lean`) is the FEAT_LSE2 reading of
   a cell (an aligned 64-bit `LDP`/`STP`), used by `lse2Effects` (refactored to
   it, litmus results unchanged) and by the environment logic.

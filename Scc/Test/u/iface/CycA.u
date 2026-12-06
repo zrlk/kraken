@@ -1,0 +1,5 @@
+-- One half of an import cycle (CycA imports CycB, CycB imports CycA).
+import CycB
+
+def ca(x : Int) : Int =
+  ret x

@@ -91,11 +91,24 @@ configuration it visits: with core's hash the LockFree runs took about 30%
 longer. -/
 scoped instance (priority := high) instHashableVal : Hashable Val := ⟨fun v => v.toNat.toUInt64⟩
 
-/-- A write message. -/
+/-- The direction of a device access (an arrival at a peripheral). -/
+inductive DevDir | rd | wr
+  deriving Repr, BEq, DecidableEq, Hashable, Inhabited
+
+/-- The tag of a device arrival: the peripheral (its base address) and the
+direction. -/
+structure DevTag where
+  periph : BitVec 64
+  dir : DevDir
+  deriving Repr, DecidableEq, Hashable, Inhabited
+
+/-- A write message. `dev` is `some` for an arrival at a peripheral (a device
+read or write, `Thread.lean`); every other message has `dev = none`. -/
 structure Msg where
   loc : Loc
   val : Val
   tid : Nat
+  dev : Option DevTag := none
   deriving Repr, DecidableEq, Hashable, Inhabited
 
 /-- The global memory: `mem[i]` is the message at timestamp `i + 1`.
@@ -173,6 +186,18 @@ structure Decls where
   undeclared address is an unsized location. Otherwise (strict, the default)
   an undeclared access is its own footprint. -/
   unsizedDefault : Bool := false
+  /-- Opt-in (off by default), read by the AArch64 adapter only: in strict
+  mode an `X`-register pair access (`LDP`/`STP`/`LDXP`/`STXP`/`CASP`) at a
+  16-aligned address whose 16 bytes no declaration touches is one access of
+  the 16-byte footprint, as an aligned 16-byte x86-64 access is with no
+  declarations (`Kraken.Promising.AArch64.pairIsOneLoc`, `caspIsOneLoc`).
+  It adds no mixed-size semantics: an 8-byte access to either half of such a
+  granule is still its own footprint, an independent location, with no
+  fault. A client that sets the flag must keep each granule at one footprint
+  over the whole run, initial memory included (footprint stability); nothing
+  may set the flag until that is proved for the client
+  (`Kraken/Litmus/KNOWN_GAPS.md`, "Gaps of `Reachable`"). -/
+  pairUndeclOne : Bool := false
   deriving Repr, BEq, Hashable, Inhabited
 
 namespace Decls
@@ -249,6 +274,129 @@ end Decls
   let ds : Decls := { unsizedDefault := true }
   [ds.resolve 0x2000 4, ds.resolve 0x2000 16]
 
+/-! ## Device windows
+
+Memory-mapped peripherals, after the Arm ARM (DDI 0487 M.d) B2.4.1.1 "Peripheral
+arrival order" (p. B2-288) and B2.10.2 "Device memory" (pp. B2-323 to B2-328), and
+the x86 UC memory type (Intel SDM Vol. 3A §14.3, p. 14-6).
+
+A *device window* is an address range of one peripheral; the peripheral is named by
+its base address `periph`. An access inside a window does not touch shared memory:
+it *arrives* at the peripheral. Every arrival, read or write, is a message at the
+register's own location and width, tagged with the peripheral and the direction
+(`Msg.dev = some ⟨periph, dir⟩`). So:
+- the Peripheral arrival order of a peripheral, "a total order on all Memory Read
+  Effects and Memory Write Effects to that peripheral" (B2-288), is the timestamp
+  order of the messages tagged with it (`devTrace`);
+- non-Reordering program order (B2-288, first clause; B2-327) is the thread's
+  per-peripheral view `Views.pcoh`: every own access to the peripheral arrives
+  above it and raises it;
+- a device read is the `EvTree.devRead` event and a device write the
+  `EvTree.devWrite` event (`Thread.lean`, `devSuccs`); a read's value is any of the
+  window's `vals` (B2-288: values read "might not correspond to the last data
+  value written"). Both may be promised.
+- a store never fulfils an arrival and every message a store writes is untagged
+  (`writeSuccs`); a load never reads an arrival because every CPU access an
+  adapter builds lies outside the windows and every arrival inside one
+  (`DevWin.WF`, `devAccess`). Windows are checked without 64-bit wrap-around
+  (`Nat`), so `DevWin.WF` also requires that they do not wrap past the top of
+  the address space and stay out of the first 64 bytes, where the wrapped pieces
+  of an access land (limits: `Kraken/Litmus/KNOWN_GAPS.md`, "Address
+  wrap-around").
+
+Only non-Gathering, non-Reordering types are modelled: one access is one arrival
+(no gathering, B2-288, B2-325/326). Gathering and Reordering types, Normal
+Non-cacheable peripherals, mismatched XS attributes and DSB completion are not.
+
+Speculation. B2-324: "Speculative data accesses are not permitted to any memory
+location with any Device memory attribute." The reading trusted here for AArch64:
+a device access arrives only on a path the thread takes. An early arrival is a
+promise, and a promise must be certified by the thread's own run from the current
+memory, so a device access after a branch on a value the thread cannot yet read
+is not promised early. A device access's bound does not take the branch itself
+(no `vCAP` in a device read's bound).
+
+Open: the model treats Device-nGnRE and Device-nGnRnE alike, so a later access may
+become visible before an earlier nGnRE write arrives. This relies on the note on
+early write acknowledgement for nGnRE (B2-289); the alternative is to admit only
+nGnRnE windows.
+-/
+
+/-- The device memory types modelled: Arm Device-nGnRnE and Device-nGnRE (B2.10.2,
+B2-323) and x86 UC (SDM 14-6). All are non-Gathering and non-Reordering. -/
+inductive DevAttr | nGnRnE | nGnRE | uc
+  deriving Repr, BEq, DecidableEq, Hashable, Inhabited
+
+/-- The values a device read may return. `any`: every value of the access width,
+the semantics; never enumerated by the explorer (`DevWin.Exec`). `some vs`: a
+finite oracle, for exploration. -/
+inductive DevVals | any | some (vs : List Val)
+  deriving Repr, Inhabited
+
+/-- A device window `[base, base + len)` of the peripheral whose base address is
+`periph`. A peripheral (one Arm peripheral of IMPLEMENTATION DEFINED size, B2-288,
+B2-325) may have several windows. -/
+structure DevWin where
+  base : BitVec 64
+  len : Nat
+  periph : BitVec 64
+  attr : DevAttr
+  vals : DevVals := .any
+  deriving Repr, Inhabited
+
+namespace DevWin
+
+/-- `[addr, addr + n)` lies inside the window. -/
+def contains (w : DevWin) (addr : BitVec 64) (n : Nat) : Bool :=
+  w.base.toNat ≤ addr.toNat && addr.toNat + n ≤ w.base.toNat + w.len
+
+/-- The explorer may run these windows: every window has a finite oracle. -/
+def Exec (dw : List DevWin) : Bool :=
+  dw.all fun w => match w.vals with | .any => false | .some _ => true
+
+/-- Well-formed windows for declarations `ds` and initial memory `init`:
+- windows are non-empty and pairwise disjoint;
+- no declared location and no initialised location overlaps a window;
+- windows neither wrap past the top of the address space nor lie in its first
+  64 bytes. -/
+structure WF (dw : List DevWin) (ds : Decls) (init : List (Loc × Val)) : Prop where
+  nonempty : ∀ w ∈ dw, 0 < w.len
+  disjoint : dw.Pairwise fun w w' => !Decls.overlaps w.base w.len w'.base w'.len
+  declsOut : ∀ l ∈ ds.locs, ∀ w ∈ dw, !Decls.overlaps l.addr (max l.bytes 1) w.base w.len
+  initOut : ∀ p ∈ init, ∀ w ∈ dw, !Decls.overlaps p.1.addr (max p.1.bytes 1) w.base w.len
+  /-- A window does not wrap past the top of the address space. -/
+  below : ∀ w ∈ dw, w.base.toNat + w.len ≤ 2 ^ 64
+  /-- No window in the first 64 bytes: the pieces of one access (at most 64
+  bytes, at `addr + off` in `BitVec 64`) wrap only into `[0, 64)`, outside every
+  window. -/
+  noLow : ∀ w ∈ dw, 64 ≤ w.base.toNat
+
+end DevWin
+
+/-- Every value of `n` bytes for `any` (the semantics; `DevWin.Exec` keeps the
+explorer from reaching it), the oracle for `some`. -/
+def DevVals.list : DevVals → Nat → List Val
+  | .any, n => (List.range (2 ^ (8 * n))).map (BitVec.ofNat 128)
+  | .some vs, _ => vs
+
+/-- Where an access `[addr, addr + n)` goes: `.ok none` if it touches no window,
+`.ok (some w)` if it lies inside window `w`, an error if it straddles a window's
+boundary. -/
+def devRoute (dw : List DevWin) (addr : BitVec 64) (n : Nat) : Except String (Option DevWin) :=
+  match dw.find? (fun w => Decls.overlaps w.base w.len addr (max n 1)) with
+  | none => .ok none
+  | some w =>
+    if w.contains addr n then .ok (some w)
+    else .error s!"device access of {n} bytes at 0x{addr.toHex} straddles a window boundary"
+
+theorem devRoute_nil (addr : BitVec 64) (n : Nat) : devRoute [] addr n = .ok none := rfl
+
+/-- The arrivals in timestamp order: (peripheral, direction, register, data). The
+Peripheral arrival order of `p` (B2-288) is the subsequence whose first component
+is `p`. -/
+def devTrace (m : Memory) : List (BitVec 64 × DevDir × Loc × Val) :=
+  m.msgs.toList.filterMap fun w => w.dev.map fun d => (d.periph, d.dir, w.loc, w.val)
+
 /-! ## Memory events
 
 The ISA's `Effects` trees are translated into this ISA-independent tree so
@@ -270,6 +418,13 @@ inductive EvTree (σ : Type) : Type
   `fence .ld` and is never an acquire (`runTree`). Always `false` on x86. -/
   | rmw (k : RmwKind) (noRet : Bool) (loc : Loc) (op : Val → Option Val) (ret : Val → EvTree σ)
   | fence (k : FenceKind) (ret : Unit → EvTree σ)
+  /-- A read of the device register `loc` (in a `DevWin`) of the peripheral whose
+  base address is `periph`: the value is any of `vals`; the read arrives at the
+  peripheral as the message `⟨loc, v, tid, some ⟨periph, .rd⟩⟩` (`devSuccs`). -/
+  | devRead (k : LoadKind) (periph : BitVec 64) (loc : Loc) (vals : List Val) (ret : Val → EvTree σ)
+  /-- A write of `v` to the device register `loc` of the peripheral `periph`: it
+  arrives as the message `⟨loc, v, tid, some ⟨periph, .wr⟩⟩` (`devSuccs`). -/
+  | devWrite (k : StoreKind) (periph : BitVec 64) (loc : Loc) (v : Val) (ret : Unit → EvTree σ)
 
 namespace EvTree
 
@@ -293,6 +448,50 @@ def map {σ τ : Type} (f : σ → τ) : EvTree σ → EvTree τ
   | .store k x l v ret => .store k x l v fun b => map f (ret b)
   | .rmw k nr l op ret => .rmw k nr l op fun v => map f (ret v)
   | .fence k ret => .fence k fun u => map f (ret u)
+  | .devRead k p l vs ret => .devRead k p l vs fun v => map f (ret v)
+  | .devWrite k p l v ret => .devWrite k p l v fun u => map f (ret u)
+
+/-- An access of `n` bytes at `addr` routed by the device windows `dw`: `normal`
+outside every window, `dev w` inside window `w`, a fault if it straddles a
+window boundary (`devRoute`). -/
+def devAccess {σ : Type} (dw : List DevWin) (addr : BitVec 64) (n : Nat) (normal : EvTree σ)
+    (dev : DevWin → EvTree σ) : EvTree σ :=
+  match devRoute dw addr n with
+  | .ok none => normal
+  | .ok (some w) => dev w
+  | .error m => .fault m
+
+theorem devAccess_nil {σ : Type} (addr : BitVec 64) (n : Nat) (normal : EvTree σ)
+    (dev : DevWin → EvTree σ) : devAccess [] addr n normal dev = normal := rfl
+
+/-- The tree has no device access: every tree an adapter without device windows
+builds. The facts about a thread's promises and `vwNew` (`Ctx.WOrd`) hold for
+such trees; a device read's arrival is bounded by the read views only. -/
+def NoDev {σ : Type} : EvTree σ → Prop
+  | .done _ => True
+  | .fault _ => True
+  | .choose _ k => ∀ i, NoDev (k i)
+  | .load _ _ _ ret => ∀ v, NoDev (ret v)
+  | .store _ _ _ _ ret => ∀ b, NoDev (ret b)
+  | .rmw _ _ _ _ ret => ∀ v, NoDev (ret v)
+  | .fence _ ret => ∀ u, NoDev (ret u)
+  | .devRead .. => False
+  | .devWrite .. => False
+
+theorem NoDev.map {σ τ : Type} (f : σ → τ) : ∀ {t : EvTree σ}, t.NoDev → (t.map f).NoDev
+  | .done _, _ => trivial
+  | .fault _, _ => trivial
+  | .choose _ k, h => fun i => NoDev.map f (h i)
+  | .load _ _ _ ret, h => fun v => NoDev.map f (h v)
+  | .store _ _ _ _ ret, h => fun b => NoDev.map f (h b)
+  | .rmw _ _ _ _ ret, h => fun v => NoDev.map f (h v)
+  | .fence _ ret, h => fun u => NoDev.map f (h u)
+
+theorem NoDev.access {σ : Type} {ds : Decls} {addr : BitVec 64} {n : Nat} {k : Loc → EvTree σ}
+    (h : ∀ l, (k l).NoDev) : (EvTree.access ds addr n k).NoDev := by
+  unfold EvTree.access; split
+  · exact h _
+  · trivial
 end EvTree
 
 /-! ## The ISA interface -/
@@ -315,6 +514,17 @@ structure ISA where
   hashState : State → UInt64
   /-- The instruction at the pc, for traces. -/
   showInstr : State → String := fun _ => "?"
+
+/-- Every instruction tree of the ISA is free of device accesses (`EvTree.NoDev`):
+true of every ISA without device windows. -/
+class ISA.NoDev (I : ISA) : Prop where
+  noDev : ∀ s t, I.exec s = some t → t.NoDev
+
+/-- Discharge `tree.NoDev` from a hypothesis, or from `I.exec s = some tree` in
+context and an `ISA.NoDev I` instance: the default argument of the
+facts that hold for window-free trees only. -/
+macro "nodev_auto" : tactic =>
+  `(tactic| first | assumption | (exact ISA.NoDev.noDev _ _ (by assumption)))
 
 /-! ## Architecture profiles -/
 

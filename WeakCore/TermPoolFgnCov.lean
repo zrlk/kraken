@@ -49,14 +49,17 @@ def SuppAt (cr pl : Nat → Ts → Res) (δ : Ts → Res) (c' : Cfg) (Eg' : GEnv
     (QCr Eg' c' j x.1 (cr j x.1 + δ x.1) ∨
       ∀ thj', c'.ths[j]? = some thj' → PTag Eg' c' j thj' (fun u => pl j u + δ u) x.1)
 
-/-- **The reduction**: the cover at `crPl cr pl j + δ` and the support give the cover at `crN … j`. -/
-theorem crN_cover {cr pl : Nat → Ts → Res} {δ cr' plh : Ts → Res} {c c' : Cfg} {Eg' : GEnv} {i j : Nat}
-    {thj : TTh} {s' : St} {E : TEnv} {s : St} {l : AllocLabel} {cl : Cell}
+/-- `crN_cover` at any unit guard `Gw`.  **The reduction**: the cover at `crPl cr pl j + δ` and the support give the cover at `crN … j`. -/
+theorem crN_coverG {cr pl : Nat → Ts → Res} {δ cr' plh : Ts → Res} {c c' : Cfg} {Eg' : GEnv} {i j : Nat}
+    {thj : TTh} {s' : St} {E : TEnv} {s : St} {l : AllocLabel} {cl : Cell} {Gw : Nat → Ts → Prop}
     (hji : j ≠ i) (hj : c.ths[j]? = some thj)
-    (hOC : TermOverCr.OverCrE E s (fun t => crPl cr pl j t + δ t) l cl)
-    (hS : ∀ Gs, TermOverCr.OverCrL E s (fun t => crPl cr pl j t + δ t) l cl (TermOverCr.WinG E s l) Gs →
+    (hOC : ∃ Gs : List (Ts × Nat × Ty × List Word × Res × (Nat → Bool)),
+      TermOverCr.OverCrL E s (fun t => crPl cr pl j t + δ t) l cl Gw Gs ∧ TermOverCr.HolderLow s l Gs)
+    (hS : ∀ Gs, TermOverCr.OverCrL E s (fun t => crPl cr pl j t + δ t) l cl Gw Gs →
       SuppAt cr pl δ c' Eg' j thj Gs) :
-    TermOverCr.OverCrE E s (crN cr pl i cr' s' plh (δc δ cr c c' Eg' i) (δh δ cr pl c c' Eg' i) j) l cl := by
+    ∃ Gs : List (Ts × Nat × Ty × List Word × Res × (Nat → Bool)),
+      TermOverCr.OverCrL E s (crN cr pl i cr' s' plh (δc δ cr c c' Eg' i) (δh δ cr pl c c' Eg' i) j) l cl Gw Gs ∧
+      TermOverCr.HolderLow s l Gs := by
   classical
   obtain ⟨Gs, hL, hH⟩ := hOC
   have hsup := hS Gs hL
@@ -97,6 +100,16 @@ theorem crN_cover {cr pl : Nat → Ts → Res} {δ cr' plh : Ts → Res} {c c' :
       · rw [e]; have := Res.zero_le (δh δ cr pl c c' Eg' i x.1) k; omega
       · rw [e]; have := Res.zero_le (δc δ cr c c' Eg' i x.1) k; omega
 
+/-- **The reduction**: the cover at `crPl cr pl j + δ` and the support give the cover at `crN … j`. -/
+theorem crN_cover {cr pl : Nat → Ts → Res} {δ cr' plh : Ts → Res} {c c' : Cfg} {Eg' : GEnv} {i j : Nat}
+    {thj : TTh} {s' : St} {E : TEnv} {s : St} {l : AllocLabel} {cl : Cell}
+    (hji : j ≠ i) (hj : c.ths[j]? = some thj)
+    (hOC : TermOverCr.OverCrE E s (fun t => crPl cr pl j t + δ t) l cl)
+    (hS : ∀ Gs, TermOverCr.OverCrL E s (fun t => crPl cr pl j t + δ t) l cl (TermOverCr.WinG E s l) Gs →
+      SuppAt cr pl δ c' Eg' j thj Gs) :
+    TermOverCr.OverCrE E s (crN cr pl i cr' s' plh (δc δ cr c c' Eg' i) (δh δ cr pl c c' Eg' i) j) l cl :=
+  crN_coverG hji hj hOC hS
+
 /-! ## Stage 2: `fgnCov` (amended with `StepTgt`) from `foreign_overCrCfg1PV` / `foreign_overCrNPOUV`
 
 `pub` store: `foreign_overCrCfg1PVG` at `cv := crPl cr pl`, with `GdCovT` (`StepTgt`), `hPd`, `htgW1`
@@ -111,6 +124,19 @@ def SuppAll (cr pl : Nat → Ts → Res) (δ : Ts → Res) (c' : Cfg) (Eg' : GEn
   ∀ Gs, TermOverCr.OverCrL (Cut Eg' j Sj) (stOf c'.mem c'.pairs thj) (fun t => crPl cr pl j t + δ t) l cl
       (TermOverCr.WinG (Cut Eg' j Sj) (stOf c'.mem c'.pairs thj) l) Gs →
     SuppAt cr pl δ c' Eg' j thj Gs
+
+/-- `SuppAll` at a cover guard `G`. -/
+def SuppAllG (G : TEnv → St → AllocLabel → Cell → Nat → Ts → Prop) (cr pl : Nat → Ts → Res) (δ : Ts → Res) (c' : Cfg)
+    (Eg' : GEnv) (j : Nat) (thj : TTh) (Sj : AllocLabel → Prop) (l : AllocLabel) (cl : Cell) : Prop :=
+  ∀ Gs, TermOverCr.OverCrL (Cut Eg' j Sj) (stOf c'.mem c'.pairs thj) (fun t => crPl cr pl j t + δ t) l cl
+      (G (Cut Eg' j Sj) (stOf c'.mem c'.pairs thj) l cl) Gs →
+    SuppAt cr pl δ c' Eg' j thj Gs
+
+/-- A cover with a guard is one with any narrower guard. -/
+theorem overCrL_narrow {E : TEnv} {s : St} {cr : Ts → Res} {l : AllocLabel} {c : Cell} {G G2 : Nat → Ts → Prop}
+    {Gs : List (Ts × Nat × Ty × List Word × Res × (Nat → Bool))} (h : TermOverCr.OverCrL E s cr l c G Gs)
+    (hG : ∀ o tw, G2 o tw → G o tw) : TermOverCr.OverCrL E s cr l c G2 Gs :=
+  ⟨h.1, h.2.1, fun o tw h1 h2 h3 h4 h5 => h.2.2.1 o tw h1 h2 h3 (hG o tw h4) h5, h.2.2.2.1, h.2.2.2.2⟩
 
 /-- The common antecedent of the amended `fgnCov` (its hypotheses up to the cell). -/
 def Ante (p : Prog) (k : Promises.Knobs) (arch : Arch) (Sp : Cfg → Cfg → Prop) (Init : Res) (MintOK : Res → Prop) (c0 : Cfg)
@@ -129,6 +155,57 @@ def Ante (p : Prog) (k : Promises.Knobs) (arch : Arch) (Sp : Cfg → Cfg → Pro
     (Cut (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') j Sj).sto l = some cl ∧ cl.owner = some j ∧
     (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c').pfr l ≠ none
 
+/-- `cover_cv` at a cover guard `G` (with `GBack`), the pre cover at `G` and, at `pub` stores, the
+upgraded pre-cover `HWbRUpG G` with the drop-item and deposit hooks at some mask. -/
+theorem cover_cvG {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {MintOK : Res → Prop} {c0 : Cfg}
+    (hsc : TermInterf.StepScopeF p k arch Sp Init MintOK c0)
+    {G : TEnv → St → AllocLabel → Cell → Nat → Ts → Prop} (hGb : TermFreeQW.GBack G)
+    {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db pl : Nat → Ts → Res} {i : Nat}
+    {th : TTh} {r : Memory × List Ts × TTh} {S : AllocLabel → Prop} {ρ : Nat → Nat} {η : TEnv} {cx : Cx}
+    {Rf Rs : Res} {E' : TEnv} {Tot' HP' HS' C F : Res} {cr' db' δ : Ts → Res}
+    {Gd : List TermPiece.GdE} {tg : TermPiece.GdE → Option Ts} {j : Nat} {thj : TTh}
+    {Sj : AllocLabel → Prop} {l : AllocLabel} {cl : Cell}
+    (hA : Ante p k arch Sp Init MintOK c0 c c' Eg Tot HP HS cr db pl i th r S ρ η cx Rf Rs E' Tot' HP' HS' C F
+      cr' db' δ Gd tg j thj Sj l cl)
+    (hOCG : TermPoolStaging.OverCrGG G Eg c (crPl cr pl))
+    (hWb : TermPiece.PubShape cx th →
+      TermFreeQW.HWbRUpG G c c' Eg (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') (crPl cr pl) j thj Sj l cl ∧
+      ∃ Kf : TermPiece.GdE → Nat → Bool, TermOverCrW.HDn c Eg i th S (crPl cr pl) j thj Sj l cl Gd tg Kf ∧
+      TermFreeQW.HDep (Cut Eg j Sj) (Cut (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') j Sj) (stOf c.mem c.pairs thj) (stOf c'.mem c'.pairs thj) l cl Gd tg Kf
+        (G (Cut Eg j Sj) (stOf c.mem c.pairs thj) l cl)) :
+    ∃ Gs : List (Ts × Nat × Ty × List Word × Res × (Nat → Bool)),
+      TermOverCr.OverCrL (Cut (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') j Sj) (stOf c'.mem c'.pairs thj) (fun t => crPl cr pl j t + TermPlant.plantD1 Gd TermPiece.GdE.R tg t) l cl
+        (G (Cut (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') j Sj) (stOf c'.mem c'.pairs thj) l cl) Gs ∧ TermOverCr.HolderLow (stOf c'.mem c'.pairs thj) l Gs := by
+  classical
+  obtain ⟨X, Y, Z, -, -, hDrop, -, ⟨hPS, hPd, -, hNP⟩, hji, hj, hc2, hown, hpf2⟩ := hA
+  have hUL := TermULBr.hUL_step X Y Z X.inv.undefLow hji hj hc2 hown hpf2
+  by_cases hps : TermPiece.PubShape cx th
+  · obtain ⟨lt, ot, n, L0, -, hTF, hcov, hLT, hLT0⟩ := hPS hps
+    rw [Y.1] at hcov hLT hLT0 hDrop
+    obtain ⟨hUp, Kf, hdn, hdep⟩ := hWb hps
+    exact TermOverCrW.foreign_overCrCfg1PVGG X Y Z hji hj hc2 hown hpf2 hGb hTF hcov hLT0 hLT hDrop hPd hUL hUp hdn hdep
+  · obtain ⟨rfl, hm⟩ := hNP hps
+    exact TermOverCrW.foreign_overCrNPOUVG (Kf := fun _ _ => false) hsc X Y Z hm hps hji hj hc2 hown hpf2
+      (TermFreeQW.gBackW_of hGb) (fun hpre_c hpf => hOCG j thj Sj hj l cl hpre_c hown hpf) List.nodup_nil
+      (fun g hg => by cases hg) (fun g hg => by cases hg) (fun g hg => by cases hg)
+      (fun y hy => by simp [TermOverCrW.dnOf] at hy) (fun y hy => by simp [TermOverCrW.dnOf] at hy) X.inv.promAbove hUL
+
+/-- The window instance's hooks at an antecedent (`TermOverCrW.hooks_kfOf` at `StepTgt`'s `htgW1`). -/
+theorem hooksW_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {MintOK : Res → Prop} {c0 : Cfg}
+    {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db pl : Nat → Ts → Res} {i : Nat}
+    {th : TTh} {r : Memory × List Ts × TTh} {S : AllocLabel → Prop} {ρ : Nat → Nat} {η : TEnv} {cx : Cx}
+    {Rf Rs : Res} {E' : TEnv} {Tot' HP' HS' C F : Res} {cr' db' δ : Ts → Res}
+    {Gd : List TermPiece.GdE} {tg : TermPiece.GdE → Option Ts} {j : Nat} {thj : TTh}
+    {Sj : AllocLabel → Prop} {l : AllocLabel} {cl : Cell}
+    (hA : Ante p k arch Sp Init MintOK c0 c c' Eg Tot HP HS cr db pl i th r S ρ η cx Rf Rs E' Tot' HP' HS' C F
+      cr' db' δ Gd tg j thj Sj l cl) :
+    ∃ Kf : TermPiece.GdE → Nat → Bool, TermOverCrW.HDn c Eg i th S (crPl cr pl) j thj Sj l cl Gd tg Kf ∧
+      TermFreeQW.HDep (Cut Eg j Sj) (Cut (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') j Sj) (stOf c.mem c.pairs thj) (stOf c'.mem c'.pairs thj) l cl Gd tg Kf
+        (TermOverCrW.WinGc (Cut Eg j Sj) (stOf c.mem c.pairs thj) l cl) := by
+  obtain ⟨X, Y, Z, -, -, -, -, ⟨-, -, hW1, -⟩, hji, hj, hc2, hown, hpf2⟩ := hA
+  exact ⟨_, TermOverCrW.hooks_kfOf X Y Z hji hj hc2 hown hpf2
+    (fun g hg hgl o tw hl _ hnw us hus h1 h2 h3 => hW1 j thj Sj l cl hji hj hc2 hown hpf2 g hg hgl o tw hl hnw us hus h1 h2 h3)⟩
+
 /-- The cover at `crPl cr pl j + plantD1`, both branches. -/
 theorem cover_cv {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {MintOK : Res → Prop} {c0 : Cfg}
     (hsc : TermInterf.StepScopeF p k arch Sp Init MintOK c0)
@@ -142,22 +219,52 @@ theorem cover_cv {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {Min
     (hWb : TermPiece.PubShape cx th →
       TermFreeQW.HWbRUp c c' Eg (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') (crPl cr pl) j thj Sj l cl) :
     TermOverCr.OverCrE (Cut (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') j Sj)
-      (stOf c'.mem c'.pairs thj) (fun t => crPl cr pl j t + TermPlant.plantD1 Gd TermPiece.GdE.R tg t) l cl := by
-  classical
-  obtain ⟨X, Y, Z, hOC, -, hDrop, -, ⟨hPS, hPd, hW1, hNP⟩, hji, hj, hc2, hown, hpf2⟩ := hA
-  have hUL := TermULBr.hUL_step X Y Z X.inv.undefLow hji hj hc2 hown hpf2
-  by_cases hps : TermPiece.PubShape cx th
-  · obtain ⟨lt, ot, n, L0, -, hTF, hcov, hLT, hLT0⟩ := hPS hps
-    rw [Y.1] at hcov hLT hLT0 hDrop
-    exact TermOverCrW.foreign_overCrCfg1PVG X Y Z hji hj hc2 hown hpf2 hTF hcov hLT0 hLT hDrop hPd
-      (fun g hg hgl o tw hl _ hnw us hus h1 h2 h3 => hW1 j thj Sj l cl hji hj hc2 hown hpf2 g hg hgl o tw hl hnw us hus h1 h2 h3)
-      hUL (hWb hps)
-  · obtain ⟨rfl, hm⟩ := hNP hps
-    exact TermOverCrW.foreign_overCrNPOUV hsc X Y Z hm hps hOC hji hj hc2 hown hpf2 List.nodup_nil
-      (fun g hg => by cases hg) (fun g hg => by cases hg) (fun g hg => by cases hg)
-      (fun y hy => by simp [TermOverCrW.dnOf] at hy) (fun y hy => by simp [TermOverCrW.dnOf] at hy) X.inv.promAbove hUL
+      (stOf c'.mem c'.pairs thj) (fun t => crPl cr pl j t + TermPlant.plantD1 Gd TermPiece.GdE.R tg t) l cl :=
+  cover_cvG (G := TermOverCrW.WinGc) hsc TermFreeQW.gBack_winG hA hA.2.2.2.1 fun hps => ⟨hWb hps, hooksW_of hA⟩
 
-/-- **The amended `fgnCov`** from the named premises: OPEN `hWbR` (at `pub` stores) and the gap-2
+/-- **`fgnCovG` from the named premises** at a cover guard `G` (with `GBack`, containing the window
+guard) and a side premise `Q`: at `pub` stores the upgraded pre-cover and hooks, and the gap-2 support at `G`. -/
+theorem fgnCovG_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {MintOK : Res → Prop} {c0 : Cfg}
+    {G : TEnv → St → AllocLabel → Cell → Nat → Ts → Prop} {Q : GEnv → Cfg → Prop}
+    (hsc : TermInterf.StepScopeF p k arch Sp Init MintOK c0) (hGb : TermFreeQW.GBack G)
+    (hGW : ∀ E s l cl o tw, TermOverCr.WinG E s l o tw → G E s l cl o tw)
+    (hWb : ∀ {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db pl : Nat → Ts → Res} {i : Nat}
+      {th : TTh} {r : Memory × List Ts × TTh} {S : AllocLabel → Prop} {ρ : Nat → Nat} {η : TEnv} {cx : Cx}
+      {Rf Rs : Res} {E' : TEnv} {Tot' HP' HS' C F : Res} {cr' db' δ : Ts → Res}
+      {Gd : List TermPiece.GdE} {tg : TermPiece.GdE → Option Ts} {j : Nat} {thj : TTh}
+      {Sj : AllocLabel → Prop} {l : AllocLabel} {cl : Cell},
+      Ante p k arch Sp Init MintOK c0 c c' Eg Tot HP HS cr db pl i th r S ρ η cx Rf Rs E' Tot' HP' HS' C F cr' db' δ
+        Gd tg j thj Sj l cl → Q Eg c → TermPoolStaging.OverCrGG G Eg c (crPl cr pl) → TermPiece.PubShape cx th →
+      TermFreeQW.HWbRUpG G c c' Eg (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') (crPl cr pl) j thj Sj l cl ∧
+      ∃ Kf : TermPiece.GdE → Nat → Bool, TermOverCrW.HDn c Eg i th S (crPl cr pl) j thj Sj l cl Gd tg Kf ∧
+      TermFreeQW.HDep (Cut Eg j Sj) (Cut (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') j Sj) (stOf c.mem c.pairs thj) (stOf c'.mem c'.pairs thj) l cl Gd tg Kf
+        (G (Cut Eg j Sj) (stOf c.mem c.pairs thj) l cl))
+    (hSup : ∀ {c c' : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db pl : Nat → Ts → Res} {i : Nat}
+      {th : TTh} {r : Memory × List Ts × TTh} {S : AllocLabel → Prop} {ρ : Nat → Nat} {η : TEnv} {cx : Cx}
+      {Rf Rs : Res} {E' : TEnv} {Tot' HP' HS' C F : Res} {cr' db' δ : Ts → Res}
+      {Gd : List TermPiece.GdE} {tg : TermPiece.GdE → Option Ts} {j : Nat} {thj : TTh}
+      {Sj : AllocLabel → Prop} {l : AllocLabel} {cl : Cell},
+      Ante p k arch Sp Init MintOK c0 c c' Eg Tot HP HS cr db pl i th r S ρ η cx Rf Rs E' Tot' HP' HS' C F cr' db' δ
+        Gd tg j thj Sj l cl →
+      SuppAllG G cr pl δ c' (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') j thj Sj l cl) :
+    TermPoolStaging.fgnCovG G Q p k arch Sp Init MintOK c0 := by
+  intro c c' Eg Tot HP HS cr db pl i th r S ρ η cx Rf Rs E' Tot' HP' HS' C F crS cr' db' δ plh Gd tg
+    X Y Z _ hQ hOCG hPT hDrop hδ hST j thj Sj l cl hji hj hc2 hown hpf2
+  have hOC : TermOverCr.OverCrG Eg c (crPl cr pl) := fun i0 th0 S0 hi l0 cl0 hs ho hp => by
+    obtain ⟨Gs, hL, hH⟩ := hOCG i0 th0 S0 hi l0 cl0 hs ho hp
+    exact ⟨Gs, overCrL_narrow hL fun o tw hw => hGW _ _ _ _ o tw hw, hH⟩
+  have hA : Ante p k arch Sp Init MintOK c0 c c' Eg Tot HP HS cr db pl i th r S ρ η cx Rf Rs E' Tot' HP' HS' C F
+      cr' db' δ Gd tg j thj Sj l cl := ⟨X, Y, Z.toC _ _ _ (cr i) (db i), hOC, hPT, hDrop, hδ, hST, hji, hj, hc2, hown, hpf2⟩
+  have hcv := cover_cvG hsc hGb hA hOCG (hWb hA hQ hOCG)
+  have e : (fun t => crPl cr pl j t + δ t) = (fun t => crPl cr pl j t + TermPlant.plantD1 Gd TermPiece.GdE.R tg t) :=
+    funext fun t => by rw [hδ t]
+  have hcv' : ∃ Gs : List (Ts × Nat × Ty × List Word × Res × (Nat → Bool)),
+      TermOverCr.OverCrL (Cut (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') j Sj) (stOf c'.mem c'.pairs thj) (fun t => crPl cr pl j t + δ t) l cl
+        (G (Cut (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') j Sj) (stOf c'.mem c'.pairs thj) l cl) Gs ∧ TermOverCr.HolderLow (stOf c'.mem c'.pairs thj) l Gs := by
+    rw [e]; exact hcv
+  exact crN_coverG hji hj hcv' (hSup hA)
+
+/-- **The amended `fgnCov`** from the named premises: `hWbR` (at `pub` stores; assumed: this lemma is off the headline path, which uses `TermGuardA.fgnCovGA_of`) and the gap-2
 support. -/
 theorem fgnCov_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {MintOK : Res → Prop} {c0 : Cfg}
     (hsc : TermInterf.StepScopeF p k arch Sp Init MintOK c0)
@@ -177,21 +284,16 @@ theorem fgnCov_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {Mi
       Ante p k arch Sp Init MintOK c0 c c' Eg Tot HP HS cr db pl i th r S ρ η cx Rf Rs E' Tot' HP' HS' C F cr' db' δ
         Gd tg j thj Sj l cl →
       SuppAll cr pl δ c' (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') j thj Sj l cl) :
-    fgnCov p k arch Sp Init MintOK c0 := by
-  intro c c' Eg Tot HP HS cr db pl i th r S ρ η cx Rf Rs E' Tot' HP' HS' C F crS cr' db' δ plh Gd tg
-    X Y Z _ hOC hPT hDrop hδ hST j thj Sj l cl hji hj hc2 hown hpf2
-  have hA : Ante p k arch Sp Init MintOK c0 c c' Eg Tot HP HS cr db pl i th r S ρ η cx Rf Rs E' Tot' HP' HS' C F
-      cr' db' δ Gd tg j thj Sj l cl := ⟨X, Y, Z.toC _ _ _ (cr i) (db i), hOC, hPT, hDrop, hδ, hST, hji, hj, hc2, hown, hpf2⟩
-  have hcv := cover_cv hsc hA (hWb hA)
-  have hcv' : TermOverCr.OverCrE (Cut (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c') j Sj)
-      (stOf c'.mem c'.pairs thj) (fun t => crPl cr pl j t + δ t) l cl := by
-    have e : (fun t => crPl cr pl j t + δ t) = (fun t => crPl cr pl j t + TermPlant.plantD1 Gd TermPiece.GdE.R tg t) :=
-      funext fun t => by rw [hδ t]
-    rw [e]; exact hcv
-  exact crN_cover hji hj hcv' (hSup hA)
+    fgnCov p k arch Sp Init MintOK c0 :=
+  fgnCov_iff.2 (fgnCovG_of (G := TermOverCrW.WinGc) (Q := fun _ _ => True) hsc TermFreeQW.gBack_winG (fun _ _ _ _ _ _ h => h)
+    (fun hA _ _ hps => ⟨hWb hA hps, hooksW_of hA⟩) fun hA => hSup hA)
 
 end TermPoolFgnCov
 
 #print axioms TermPoolFgnCov.crN_cover
 #print axioms TermPoolFgnCov.fgnCov_of
 #print axioms TermPoolFgnCov.cover_cv
+#print axioms TermPoolFgnCov.crN_coverG
+#print axioms TermPoolFgnCov.cover_cvG
+#print axioms TermPoolFgnCov.hooksW_of
+#print axioms TermPoolFgnCov.fgnCovG_of

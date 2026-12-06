@@ -1,0 +1,20 @@
+%!cl syntax u
+\documentclass{article}
+\begin{document}
+\begin{cl}[check]
+def f(x : Int) : Int =
+  let y = x + x + x
+  ret y
+\end{cl}
+\begin{cl}[check]
+def g(c : Ptr pub Int) : Int =
+  let y = if (load acq c) = 1 then ret 0 else ret 1
+  ret y
+\end{cl}
+Inline \clexpr{let _ = store c f(1) ret ()}.
+\end{document}
+% EXPECT 6: binary operators take one level
+% EXPECT 11: a branching form (if, case, parity, ifnull, cas, casp) ends a term
+% EXPECT 14: must be parenthesised
+% A cldoc negative test for syntax=u (UnElab): parse errors in blocks and in an
+% inline snippet, each reported at its own line.  Run by tools/test-cldoc.sh.

@@ -1,0 +1,7 @@
+CoreTerm.Phase : Type
+CoreTerm.Phase.fenced : CoreTerm.Phase
+CoreTerm.phaseFence : CoreTerm.Phase → CoreTerm.Phase
+  := fun x =>
+  match x with
+  | CoreTerm.Phase.opn => CoreTerm.Phase.fenced
+  | p => p

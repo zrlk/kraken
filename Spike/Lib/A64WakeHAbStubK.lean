@@ -18,6 +18,8 @@ import Spike.Lib.A64WakeMainGlue
 import Spike.Lib.A64WakeC0
 import Spike.Lib.A64WakeWcWf
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.WakePh.HAbStubK
 
 open CoreLang CoreTerm
@@ -159,21 +161,21 @@ count `o` crossing the cells (`Jfull`): its facts, its placement and the
 heap abort's obligation hold. -/
 theorem hctl_c0W {L : RuntimeLayout} {ms : MemSide isaLSE2} {Λ : Scc.Sem.Layout} {L0 : Lbl} {ar : Arena}
     {σ0 : Spike.Lib.A64.Flow.AS} (hctr : ms.ctr = ar.ctr)
-    (hcells : ms.cells = ar.cells) (hu : ms.units 1 .int = 2) (hpl0 : ∀ s, PlacedSE Λ L0 s c0W []) :
-    ∀ σC c0, (wX ms L.lab (wJ0 (wNC L.lab (JS L 0#64 c0W)).J σ0) .abort).J σC c0 →
+    (hcells : ms.cells = ar.cells) (hu : ms.units 1 .int = 2) (hpl0 : ∀ s, PlacedSE Λ L0 s (c0W lbs) []) :
+    ∀ σC c0, (wX ms L.lab (wJ0 (wNC L.lab (JS L 0#64 (c0W lbs))).J σ0) .abort).J σC c0 →
       ((([] : List TermRun.Frame) = [] → ∀ a, c0.term ≠ .ret a) ∧ RunWf wakeSrc c0 []) ∧
         (∀ s, PlacedSE Λ L0 s c0 []) ∧ HeapAbortOblA ar.cells ar.ctr c0 := by
   rintro σ c0 ⟨-, -, q, hfull, σe, -, ⟨σ', hJ, -⟩, -⟩
-  have hq : q.1.c0 = c0W := MainWf.ctl_mainE0 (P := (· = c0W)) rfl σ' _ hJ
+  have hq : q.1.c0 = c0W lbs := MainWf.ctl_mainE0 (P := (· = c0W lbs)) rfl σ' _ hJ
   obtain ⟨_, ht⟩ := q.2.term; rw [hq, Spike.Lib.WakeC0.c0W_term] at ht
   obtain ⟨-, ha, -⟩ := Expr.let_.inj ht
   have hev := q.2.ev; rw [hq, ← (Op.new.inj ha).1] at hev
-  have hz : TermRun.evalAt c0W.env (.var "z") = some (.int, [TermRun.cst (.num 0)]) := rfl
+  have hz : TermRun.evalAt (c0W lbs).env (.var "z") = some (.int, [TermRun.cst (.num 0)]) := rfl
   have hτ : q.1.τ = .int := by rw [hz] at hev; exact (Prod.mk.inj (Option.some.inj hev)).1.symm
   rcases hfull with ⟨-, hn⟩ | ⟨o, rfl, -, hlt⟩
   · rw [q.2.one] at hn; exact absurd hn (by decide)
   rw [q.2.one, hτ, hu] at hlt; rw [hq]
-  refine ⟨⟨fun _ => Spike.Lib.WakeC0.c0W_ctl.1, WcWf.RunWf.hold Spike.Lib.WakeC0.c0W_ctl.2⟩,
+  refine ⟨⟨fun _ => (Spike.Lib.WakeC0.c0W_ctl (lbs := lbs)).1, WcWf.RunWf.hold (Spike.Lib.WakeC0.c0W_ctl (lbs := lbs)).2⟩,
     fun s => WcWf.PlacedSE.hold.2 (hpl0 s), fun old h => ?_⟩
   obtain ⟨hle, hw⟩ := h (.inr ⟨"o", .var "z", Spike.Lib.A64.Flow.WakeWc.boxTerm, _, rfl⟩)
   have he := hw _ (by rw [← hctr]; rfl)

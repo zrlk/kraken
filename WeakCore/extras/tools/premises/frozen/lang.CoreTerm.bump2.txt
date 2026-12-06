@@ -1,0 +1,6 @@
+CoreLang.Proto2 : Type
+CoreLang.Proto2.epoch : CoreLang.Proto2 → Bool
+CoreTerm.Lin : Type
+CoreTerm.bump2 : CoreLang.Proto2 → CoreTerm.Lin → CoreTerm.Lin → Bool
+  := fun P k0 k0' => P.epoch && CoreTerm.halfStep (some 1) k0 k0'
+CoreTerm.halfStep : Option Int → CoreTerm.Lin → CoreTerm.Lin → Bool

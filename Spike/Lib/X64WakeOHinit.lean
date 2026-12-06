@@ -30,6 +30,8 @@ import Spike.Lib.X64WakeLoadT
 import Spike.Lib.Rt.X64ArenaOfPlaceW
 import Spike.Lib.X64PlaceW
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64WakeOHinit
 
 open CoreLang CoreTerm
@@ -81,9 +83,9 @@ theorem hinit_W {asm : Asm} (hpa : cellsOf asm = some o.prog) (hwp : cellsOf asm
     (W0 inv0 : FragS isa) (W1 inv1 : WeakMem.AllocLabel → Nat → Nat → FragS isa)
     /- OPEN: the start in `inv0` -/
     (hst : inv0 (threadAt E (Ly).Λ.code.lo o.prog (loadSyms (Ly).Λ o.secs.rodata))
-      ⟨Spike.Lib.X64WakePreAsm.wakeTh0.term, Spike.Lib.X64WakePreAsm.wakeTh0.env, none⟩
-      Spike.Lib.X64WakePreAsm.wakeTh0.stack) :
-    let D := X64.WakeOD.wakeD hp i E cT Dt ls0 W0 inv0 W1 inv1
+      ⟨(Spike.Lib.X64WakePreAsm.wakeTh0 Spike.Lib.X64WakeT1.wakeLbs).term, (Spike.Lib.X64WakePreAsm.wakeTh0 Spike.Lib.X64WakeT1.wakeLbs).env, none⟩
+      (Spike.Lib.X64WakePreAsm.wakeTh0 Spike.Lib.X64WakeT1.wakeLbs).stack) :
+    let D := X64.WakeOD.wakeD Spike.Lib.X64WakeT1.wakeLbs hp i E cT Dt ls0 W0 inv0 W1 inv1
     ∀ d : Cfg, (target (kernel 1) E).load asm (Ly).Λ = some d →
       ∃ s0, (wakeS arch).init s0 ∧
         RSAH (Ly).Λ (srcPo 2 arch wakeSrc) wakeSrc D.G D.own (I2 D.ar D.L0 D.ls0 D.inv0 D.inv1)

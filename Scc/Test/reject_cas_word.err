@@ -1,0 +1,2 @@
+reject_cas_word.w:4:1: error: a protocol word is not in the accepted fragment (in the signature of 'f')
+reject_cas_word.w:7:5: error: a store with a token (`store … with t`) is not in the accepted fragment (in 'f', binding 'u')

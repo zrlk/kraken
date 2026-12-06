@@ -1,17 +1,19 @@
 import WeakCore.TermLiveMachE
+import WeakCore.TermLiveMachH
 import WeakCore.TermLiveProv
 import WeakCore.ExtArmZ
 import WeakCore.SpawnFinalX
 import WeakCore.TermLiveHeld
 import WeakCore.TermStartW
-/-! # TermLiveL3 — mode (B) on the robust branch: setting, scenario starts, hold view (item 37 S1, S3, S7)
+import WeakCore.TermStartEquiv
+/-! # TermLiveL3 — mode (B) on the robust branch: setting, scenario starts, hold view
 
 The setting of the robust-branch theorems: the EM0 finals' premises at a start `c0`, the frozen start shape
 `StartOKX`, and provenance (`ProgTyped`). Provenance is proved, not assumed, at the two kinds of start:
 - the wrapper start (`progTyped_startW`, so `setting_of_startW` needs only the finals' premises);
 - scenario starts (`TermSpawn.spawnS` after a setup run): the kids carry type arguments and argument types that are
   scenario data, not program text, so provenance holds for `protosOf p ++ kidProtos kids` (`settingM_of_scenarioK`),
-  and the scenario-instance theorems are stated over that list (user rule; `sce` applies the same
+  and the scenario-instance theorems are stated over that list (`sce` applies the same
   robust/epoch check to it).
 `SettingM … M` is `Setting` at an arbitrary protocol list `M ⊇ protosOf p`; `Setting` is the instance
 `M = protosOf p` (`settingM_of_setting`).
@@ -28,7 +30,7 @@ open WeakMem (Arch Address)
 
 /-- The finals' premises at a start `c0` (EM0 relation), the frozen start shape `StartOKX`, and provenance at `c0`. -/
 structure Setting (p : Prog) (k : Promises.Knobs) (arch : Arch) (Init : TermSound.Res) (c0 : Cfg) : Prop where
-  obl : TermMain.ObligationsFX p k arch (fun c c' => Spawn p k arch c0.cap c c' ∨ Ext p k arch c c') Init
+  obl : TermMain.ObligationsFX p k arch (fun c c' => TrustedStep p k arch c c' ∨ Ext p k arch c c') Init
     (fun _ => True) c0
   sdr : k.storeDepRts = true
   start : A9SpawnFinal.StartOKX p k arch Init c0
@@ -58,13 +60,13 @@ theorem startOKX_of_scenario {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init
   exact A9SpawnFinal.startOKX_spawnS h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19
 
 theorem setting_of_initOK {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : TermSound.Res} {c0 : Cfg}
-    (O : TermMain.ObligationsFX p k arch (fun c c' => Spawn p k arch c0.cap c c' ∨ Ext p k arch c c') Init
+    (O : TermMain.ObligationsFX p k arch (fun c c' => TrustedStep p k arch c c' ∨ Ext p k arch c c') Init
       (fun _ => True) c0) (hk : k.storeDepRts = true) (h0 : TermMain.InitOK p k arch Init (fun _ => True) c0)
     (hp : ProgTyped p c0) : Setting p k arch Init c0 :=
   ⟨O, hk, A9SpawnFinal.startOKX_of_initOK h0, hp⟩
 
 theorem setting_of_scenario {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : TermSound.Res} {c0 : Cfg}
-    (O : TermMain.ObligationsFX p k arch (fun c c' => Spawn p k arch c0.cap c c' ∨ Ext p k arch c c') Init
+    (O : TermMain.ObligationsFX p k arch (fun c c' => TrustedStep p k arch c c' ∨ Ext p k arch c c') Init
       (fun _ => True) c0) (hS : ScenarioStart p k arch Init c0) (hp : ProgTyped p c0) : Setting p k arch Init c0 :=
   ⟨O, by obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, h2, _⟩ := hS; exact h2, startOKX_of_scenario hS, hp⟩
 
@@ -79,7 +81,7 @@ theorem protosExpr_exitTail (rt : Option Ty) : protosExpr (TermStartW.exitTail r
   · rfl
 
 /-- **Wrapper start provenance.** The wrapper thread names no protocol. -/
-theorem progTyped_startW (p : Prog) (cap : Nat) : ProgTyped p (TermStartW.startW p cap) := by
+theorem progTyped_startW (p : Prog) : ProgTyped p (TermStartW.startW p) := by
   intro i th h
   obtain ⟨-, rfl⟩ := TermStartW.startW_get h
   unfold ThProv
@@ -94,12 +96,12 @@ theorem progTyped_startW (p : Prog) (cap : Nat) : ProgTyped p (TermStartW.startW
   · intro f hf; simp [TermStartW.wrapTh] at hf
 
 /-- The wrapper start's `Setting` from the finals' premises alone. -/
-theorem setting_of_startW {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : TermSound.Res} {cap : Nat}
-    (O : TermMain.ObligationsFX p k arch (fun c c' => Spawn p k arch cap c c' ∨ Ext p k arch c c') Init
-      (fun _ => True) (TermStartW.startW p cap)) (hk : k.storeDepRts = true)
-    (h0 : TermMain.InitOK p k arch Init (fun _ => True) (TermStartW.startW p cap)) :
-    Setting p k arch Init (TermStartW.startW p cap) :=
-  setting_of_initOK O hk h0 (progTyped_startW p cap)
+theorem setting_of_startW {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : TermSound.Res}
+    (O : TermMain.ObligationsFX p k arch (fun c c' => TrustedStep p k arch c c' ∨ Ext p k arch c c') Init
+      (fun _ => True) (TermStartW.startW p)) (hk : k.storeDepRts = true)
+    (h0 : TermMain.InitOK p k arch Init (fun _ => True) (TermStartW.startW p)) :
+    Setting p k arch Init (TermStartW.startW p) :=
+  setting_of_initOK O hk h0 (progTyped_startW p)
 
 /-! ### Start provenance: scenario starts (extended protocol list) -/
 
@@ -156,7 +158,7 @@ theorem progTypedM_spawnS {M : List Proto} {cs : Cfg} {res : List Word} {kids : 
 /-- `Setting` at an arbitrary protocol list `M` containing the program's: the setting of the scenario instances. -/
 structure SettingM (p : Prog) (k : Promises.Knobs) (arch : Arch) (Init : TermSound.Res) (M : List Proto) (c0 : Cfg) :
     Prop where
-  obl : TermMain.ObligationsFX p k arch (fun c c' => Spawn p k arch c0.cap c c' ∨ Ext p k arch c c') Init
+  obl : TermMain.ObligationsFX p k arch (fun c c' => TrustedStep p k arch c c' ∨ Ext p k arch c c') Init
     (fun _ => True) c0
   sdr : k.storeDepRts = true
   start : A9SpawnFinal.StartOKX p k arch Init c0
@@ -171,7 +173,7 @@ theorem settingM_of_setting {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init 
 obligations and the scenario premises alone (no provenance hypothesis). -/
 theorem settingM_of_scenarioK {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : TermSound.Res}
     {kids : List TermSpawn.Kid} {c0 : Cfg}
-    (O : TermMain.ObligationsFX p k arch (fun c c' => Spawn p k arch c0.cap c c' ∨ Ext p k arch c c') Init
+    (O : TermMain.ObligationsFX p k arch (fun c c' => TrustedStep p k arch c c' ∨ Ext p k arch c c') Init
       (fun _ => True) c0) (hS : ScenarioStartK p k arch Init kids c0) :
     SettingM p k arch Init (protosOf p ++ kidProtos kids) c0 := by
   have hS' : ScenarioStart p k arch Init c0 := scenarioStart_iff.2 ⟨kids, hS⟩
@@ -186,11 +188,14 @@ def WordAtG (Eg : TermCut.GEnv) (b : Address) (n : Nat) (P : Proto) : Prop :=
   ∃ cl, Eg.sto b.label = some cl ∧ TermSound.AtOff cl.ty b.offset (.word (.lit n) P) ∧ P.ghost = false
 
 /-- `heldAt`: for some invariant witness, `b` is a word of `P` (region `n`) whose latest value is in a held state.
-`holder`: for some invariant witness, thread `h`'s bound carries region token `rg n`. -/
+`holder`: for some invariant witness, thread `h`'s bound carries region token `rg n`.
+The witness ranges over `TermMain.SysInvNWinG`, the kept invariant without the pool cover `OverCrGA` and the field
+`cohNPE`: the hold view, and so every theorem stated with it, keeps its meaning when `SysInvN` is strengthened
+(the proofs below use only the fields `thr` and `clo`, which both forms share). -/
 def hvI (p : Prog) (k : Promises.Knobs) (arch : Arch) (Init : TermSound.Res) : HoldView where
-  heldAt c b n P := ∃ Eg Tot HP HS cr db, TermMain.SysInvN p k arch Init (fun _ => True) c Eg Tot HP HS cr db ∧
+  heldAt c b n P := ∃ Eg Tot HP HS cr db, TermMain.SysInvNWinG p k arch Init (fun _ => True) c Eg Tot HP HS cr db ∧
     WordAtG Eg b n P ∧ ∃ v, Latest c b v ∧ TermLiveHeld.HeldV P v
-  holder c _ n h := ∃ Eg Tot HP HS cr db, TermMain.SysInvN p k arch Init (fun _ => True) c Eg Tot HP HS cr db ∧
+  holder c _ n h := ∃ Eg Tot HP HS cr db, TermMain.SysInvNWinG p k arch Init (fun _ => True) c Eg Tot HP HS cr db ∧
     1 ≤ Tot h (.rg n)
 
 /-! ### S4: inversion at a touched word (G-L2) -/
@@ -492,6 +497,7 @@ theorem touched_inv_core {p : Prog} {ρ : Nat → Nat} {η : TEnv} {K : TEnv →
           exact inv_load_access hi hpk hc hea hA hwl hw hg
       | loadOwn hpk _ hc => exact inv_load_access hi hpk hc hea hA hwl hw hg
       | loadPub hpk _ hc => exact inv_load_access hi hpk hc hea hA hwl hw hg
+      | loadDev hpk _ hc => exact inv_load_access hi hpk hc hea hA hwl hw hg
       | loadRgn hpk _ hc => exact inv_load_access hi hpk hc hea hA hwl hw hg
       | loadCap hpk _ hc => exact inv_load_access hi hpk hc hea hA hwl hw hg
       | loadTorn hpk _ hc => exact inv_load_access hi hpk hc hea hA hwl hw hg
@@ -503,6 +509,10 @@ theorem touched_inv_core {p : Prog} {ρ : Nat → Nat} {η : TEnv} {K : TEnv →
           have hone : Ty.int.rawWords = some 1 := by first | rfl | simp [Ty.rawWords]
           have haff : affine cx.ke .int = false := by first | rfl | simp [affine]
           rcases hc with hc | ⟨_, hc, _⟩ <;> exact (inv_plain_access hi hE htv hpk hc hone haff hea hA hw hg).elim
+      | fetchFix hpk _ hc _ _ _ hok =>
+          have hcl : TermStep.FetchCellOK _ _ := .inr ⟨_, rfl, hok⟩
+          rcases hc with hc | ⟨_, hc, _⟩ <;>
+            exact (inv_plain_access hi hE htv hpk hc hcl.raw1 hcl.naff hea hA hw hg).elim
       | fetchEpoch hpk hwd hep => exact inv_epoch_access hi hH hpk hwd hep hea hA hw hg
       | fetchShare hpk hwd _ _ _ hok =>
           exact inv_word_access hi hpk hwd (TermLiveHeld.fetchOK_facts hok).1 hea hA hw hg
@@ -519,10 +529,10 @@ theorem touched_inv_core {p : Prog} {ρ : Nat → Nat} {η : TEnv} {K : TEnv →
 /-! ### The machine form -/
 
 /-- **Inversion at a touched word.** For every invariant witness, a word of protocol `P` at the address that a thread's
-head accesses (other than a `NoWordRead` load) has `P` in the access's runtime type. -/
-theorem touched_inv {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : TermSound.Res} {c : Cfg}
+head accesses (other than a `NoWordRead` load) has `P` in the access's runtime type (at a `SysInvNWinG` witness). -/
+theorem touched_invWinG {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : TermSound.Res} {c : Cfg}
     {Eg : TermCut.GEnv} {Tot HP : Nat → TermSound.Res} {HS : TermSound.Res} {cr db : Nat → WeakMem.Ts → TermSound.Res}
-    (hN : TermMain.SysInvN p k arch Init (fun _ => True) c Eg Tot HP HS cr db)
+    (hN : TermMain.SysInvNWinG p k arch Init (fun _ => True) c Eg Tot HP HS cr db)
     {i : Nat} {th : TTh} (hth : c.ths[i]? = some th) {w : At} (htg : TermLiveMach.targetOf th = some w)
     {t : Ty} {pw : Word} (hea : evalAt th.env w = some (t, [pw])) {b : Address} (hA : addrOf pw = some b)
     (hnz : ¬ NoWordRead th) {n : Nat} {P : Proto} (hw : WordAtG Eg b n P) : P ∈ protosTy t := by
@@ -546,6 +556,15 @@ theorem touched_inv {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : TermSo
     cases hcl0
     exact hat0
   exact touched_inv_core hFR.1 hE htv hH hT.1 htg hea hA hld hw' hg
+
+/-- **Inversion at a touched word**, for every `SysInvN` witness (`touched_invWinG` via `sysInvNWinG_of_sysInvN`). -/
+theorem touched_inv {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : TermSound.Res} {c : Cfg}
+    {Eg : TermCut.GEnv} {Tot HP : Nat → TermSound.Res} {HS : TermSound.Res} {cr db : Nat → WeakMem.Ts → TermSound.Res}
+    (hN : TermMain.SysInvN p k arch Init (fun _ => True) c Eg Tot HP HS cr db)
+    {i : Nat} {th : TTh} (hth : c.ths[i]? = some th) {w : At} (htg : TermLiveMach.targetOf th = some w)
+    {t : Ty} {pw : Word} (hea : evalAt th.env w = some (t, [pw])) {b : Address} (hA : addrOf pw = some b)
+    (hnz : ¬ NoWordRead th) {n : Nat} {P : Proto} (hw : WordAtG Eg b n P) : P ∈ protosTy t :=
+  touched_invWinG (TermStartEquiv.sysInvNWinG_of_sysInvN hN) hth htg hea hA hnz hw
 
 /-- The runtime type of an operand is a binding's type (or a literal's or `()`'s, which name no protocol), so its
 protocols are among those `ThProvM M` allows. -/
@@ -607,21 +626,30 @@ theorem inducedW_induced {sys : LSys} {hv : HoldView} {r : LRun sys.L} {D : Nat 
 /-! ### S4/S5: statements -/
 
 /-- **S4** at an arbitrary protocol list `M`: on a run from a `SettingM … M` start, a word that a thread is about to
-access has a protocol in `M`, for every invariant witness. -/
-theorem touched_mentionedM {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : TermSound.Res} {M : List Proto}
-    {c0 : Cfg} (S : SettingM p k arch Init M c0) {c : Cfg} (hr : StepsE p k arch c0.cap c0 c)
+access has a protocol in `M`, for every `SysInvNWinG` witness. -/
+theorem touched_mentionedMWinG {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : TermSound.Res} {M : List Proto}
+    {c0 : Cfg} (S : SettingM p k arch Init M c0) {c : Cfg} (hr : StepsE p k arch c0 c)
     {Eg : TermCut.GEnv} {Tot HP : Nat → TermSound.Res} {HS : TermSound.Res} {cr db : Nat → WeakMem.Ts → TermSound.Res}
-    (hN : TermMain.SysInvN p k arch Init (fun _ => True) c Eg Tot HP HS cr db)
+    (hN : TermMain.SysInvNWinG p k arch Init (fun _ => True) c Eg Tot HP HS cr db)
     {i : Nat} {b : Address} (ht : TouchesW c i b) {n : Nat} {P : Proto} (hw : WordAtG Eg b n P) :
     P ∈ M := by
   obtain ⟨⟨th, w, t, pw, hth, htg, hea, hA⟩, hnz⟩ := ht
   have hprov := progTypedM_stepsE S.sub S.prov hr i th hth
-  exact touched_inv_mem hprov hea (touched_inv hN hth htg hea hA (hnz th hth) hw)
+  exact touched_inv_mem hprov hea (touched_invWinG hN hth htg hea hA (hnz th hth) hw)
+
+/-- **S4** at an arbitrary protocol list `M`, for every `SysInvN` witness (`touched_mentionedMWinG`). -/
+theorem touched_mentionedM {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : TermSound.Res} {M : List Proto}
+    {c0 : Cfg} (S : SettingM p k arch Init M c0) {c : Cfg} (hr : StepsE p k arch c0 c)
+    {Eg : TermCut.GEnv} {Tot HP : Nat → TermSound.Res} {HS : TermSound.Res} {cr db : Nat → WeakMem.Ts → TermSound.Res}
+    (hN : TermMain.SysInvN p k arch Init (fun _ => True) c Eg Tot HP HS cr db)
+    {i : Nat} {b : Address} (ht : TouchesW c i b) {n : Nat} {P : Proto} (hw : WordAtG Eg b n P) :
+    P ∈ M :=
+  touched_mentionedMWinG S hr (TermStartEquiv.sysInvNWinG_of_sysInvN hN) ht hw
 
 /-- **S4.** On a run from a `Setting` start, a word that a thread is about to access has a protocol the program names,
 for every invariant witness. -/
 theorem touched_mentioned {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : TermSound.Res} {c0 : Cfg}
-    (S : Setting p k arch Init c0) {c : Cfg} (hr : StepsE p k arch c0.cap c0 c)
+    (S : Setting p k arch Init c0) {c : Cfg} (hr : StepsE p k arch c0 c)
     {Eg : TermCut.GEnv} {Tot HP : Nat → TermSound.Res} {HS : TermSound.Res} {cr db : Nat → WeakMem.Ts → TermSound.Res}
     (hN : TermMain.SysInvN p k arch Init (fun _ => True) c Eg Tot HP HS cr db)
     {i : Nat} {b : Address} (ht : TouchesW c i b) {n : Nat} {P : Proto} (hw : WordAtG Eg b n P) :
@@ -656,12 +684,12 @@ theorem not_heldV_of_robustPwf {P : Proto} (h : (P.robust = true ∧ pwf P = tru
 
 /-- **S5a** at an arbitrary protocol list `M`. -/
 theorem robust_touchedFreeM (p : Prog) (k : Promises.Knobs) (arch : Arch) (Init : TermSound.Res) (M : List Proto) :
-    robust_touchedFree (machineE p k arch) (SettingM p k arch Init M) (· ∈ M) (hvI p k arch Init) := by
+    robust_touchedFree (TermLiveCert.machineH p k arch) (SettingM p k arch Init M) (· ∈ M) (hvI p k arch Init) := by
   intro c₀ S hR r hr h0 m i b n P ht hheld
   obtain ⟨Eg, Tot, HP, HS, cr, db, hN, hw, v, -, hv⟩ := hheld
-  have hst := (machineE_run_stepsE hr m).1
+  have hst := TermLiveCert.machineH_run_stepsE hr m
   rw [h0] at hst
-  exact not_heldV_of_robustPwf (hR P (touched_mentionedM S hst hN ht hw)) v hv
+  exact not_heldV_of_robustPwf (hR P (touched_mentionedMWinG S hst hN ht hw)) v hv
 
 /-- From the touched form to no held-word-induced livelock: `InducedW` needs the touched word held from some point
 on, and touched (`TouchesW`) infinitely often. -/
@@ -675,33 +703,53 @@ theorem no_induced_of_touchedFree {sys : LSys} {Setting : Cfg → Prop} {Mention
 /-- **S5b. Mode (B), robust branch: no held-word-induced livelock**, at an arbitrary protocol list `M`. -/
 theorem no_induced_livelock_robust2_thmM (p : Prog) (k : Promises.Knobs) (arch : Arch) (Init : TermSound.Res)
     (M : List Proto) :
-    no_induced_livelock_robust2 (machineE p k arch) (SettingM p k arch Init M) (· ∈ M) (hvI p k arch Init) :=
+    no_induced_livelock_robust2 (TermLiveCert.machineH p k arch) (SettingM p k arch Init M) (· ∈ M) (hvI p k arch Init) :=
   no_induced_of_touchedFree (robust_touchedFreeM p k arch Init M)
 
-/-- **S5a.** -/
-theorem robust_touchedFree_thm (p : Prog) (k : Promises.Knobs) (arch : Arch) (Init : TermSound.Res) :
-    robust_touchedFree (machineE p k arch) (Setting p k arch Init) (· ∈ protosOf p) (hvI p k arch Init) := by
+/-- The companion of `robust_touchedFree_thm` over `machineH` runs (`machineE` plus havoc moves of device cells). -/
+theorem robust_touchedFree_thm_H (p : Prog) (k : Promises.Knobs) (arch : Arch) (Init : TermSound.Res) :
+    robust_touchedFree (TermLiveCert.machineH p k arch) (Setting p k arch Init) (· ∈ protosOf p) (hvI p k arch Init) := by
   intro c₀ S
   exact robust_touchedFreeM p k arch Init (protosOf p) c₀ (settingM_of_setting S)
 
-/-- **S5b. Mode (B), robust branch: no held-word-induced livelock** (not "no livelock"). -/
-theorem no_induced_livelock_robust2_thm (p : Prog) (k : Promises.Knobs) (arch : Arch) (Init : TermSound.Res) :
-    no_induced_livelock_robust2 (machineE p k arch) (Setting p k arch Init) (· ∈ protosOf p) (hvI p k arch Init) := by
+/-- The companion of `no_induced_livelock_robust2_thm` over `machineH` runs (`machineE` plus havoc moves of device cells). -/
+theorem no_induced_livelock_robust2_thm_H (p : Prog) (k : Promises.Knobs) (arch : Arch) (Init : TermSound.Res) :
+    no_induced_livelock_robust2 (TermLiveCert.machineH p k arch) (Setting p k arch Init) (· ∈ protosOf p) (hvI p k arch Init) := by
   intro c₀ S
   exact no_induced_livelock_robust2_thmM p k arch Init (protosOf p) c₀ (settingM_of_setting S)
 
-/-- **Scenario instance (S5b, S7): no held-word-induced livelock** from a scenario start with kids `kids`, for the
-protocols of the program and of the kids' types (user rule). -/
-theorem no_induced_livelock_robust2_scenario (p : Prog) (k : Promises.Knobs) (arch : Arch) (Init : TermSound.Res)
+/-- The companion of `no_induced_livelock_robust2_scenario` over `machineH` runs (`machineE` plus havoc moves of device cells). -/
+theorem no_induced_livelock_robust2_scenario_H (p : Prog) (k : Promises.Knobs) (arch : Arch) (Init : TermSound.Res)
     (kids : List TermSpawn.Kid) :
-    no_induced_livelock_robust2 (machineE p k arch)
-      (fun c0 => TermMain.ObligationsFX p k arch (fun c c' => Spawn p k arch c0.cap c c' ∨ Ext p k arch c c') Init
+    no_induced_livelock_robust2 (TermLiveCert.machineH p k arch)
+      (fun c0 => TermMain.ObligationsFX p k arch (fun c c' => TrustedStep p k arch c c' ∨ Ext p k arch c c') Init
         (fun _ => True) c0 ∧ ScenarioStartK p k arch Init kids c0)
       (· ∈ protosOf p ++ kidProtos kids) (hvI p k arch Init) := by
   intro c₀ ⟨O, hS⟩
   exact no_induced_livelock_robust2_thmM p k arch Init _ c₀ (settingM_of_scenarioK O hS)
 
 end
+
+
+/-- **S5a.** -/
+theorem robust_touchedFree_thm (p : Prog) (k : Promises.Knobs) (arch : Arch) (Init : TermSound.Res) :
+    robust_touchedFree (machineE p k arch) (Setting p k arch Init) (· ∈ protosOf p) (hvI p k arch Init) :=
+  fun c₀ S R r hr => robust_touchedFree_thm_H p k arch Init c₀ S R r (TermLiveCert.machineH_run_of_E hr)
+
+/-- **S5b. Mode (B), robust branch: no held-word-induced livelock** (not "no livelock"). -/
+theorem no_induced_livelock_robust2_thm (p : Prog) (k : Promises.Knobs) (arch : Arch) (Init : TermSound.Res) :
+    no_induced_livelock_robust2 (machineE p k arch) (Setting p k arch Init) (· ∈ protosOf p) (hvI p k arch Init) :=
+  fun c₀ S R r D hr => no_induced_livelock_robust2_thm_H p k arch Init c₀ S R r D (TermLiveCert.machineH_run_of_E hr)
+
+/-- **Scenario instance (S5b, S7): no held-word-induced livelock** from a scenario start with kids `kids`, for the
+protocols of the program and of the kids' types. -/
+theorem no_induced_livelock_robust2_scenario (p : Prog) (k : Promises.Knobs) (arch : Arch) (Init : TermSound.Res)
+    (kids : List TermSpawn.Kid) :
+    no_induced_livelock_robust2 (machineE p k arch)
+      (fun c0 => TermMain.ObligationsFX p k arch (fun c c' => TrustedStep p k arch c c' ∨ Ext p k arch c c') Init
+        (fun _ => True) c0 ∧ ScenarioStartK p k arch Init kids c0)
+      (· ∈ protosOf p ++ kidProtos kids) (hvI p k arch Init) :=
+  fun c₀ S R r D hr => no_induced_livelock_robust2_scenario_H p k arch Init kids c₀ S R r D (TermLiveCert.machineH_run_of_E hr)
 
 end TermLiveL3
 #print axioms TermLiveL3.startOKX_of_scenario
@@ -713,8 +761,10 @@ end TermLiveL3
 #print axioms TermLiveL3.progTypedM_spawnS
 #print axioms TermLiveL3.settingM_of_setting
 #print axioms TermLiveL3.settingM_of_scenarioK
+#print axioms TermLiveL3.touched_invWinG
 #print axioms TermLiveL3.touched_inv
 #print axioms TermLiveL3.touched_inv_mem
+#print axioms TermLiveL3.touched_mentionedMWinG
 #print axioms TermLiveL3.touched_mentionedM
 #print axioms TermLiveL3.touched_mentioned
 #print axioms TermLiveL3.not_heldV_of_robustPwf
@@ -725,3 +775,6 @@ end TermLiveL3
 #print axioms TermLiveL3.no_induced_livelock_robust2_thm
 #print axioms TermLiveL3.no_induced_livelock_robust2_scenario
 #print axioms TermLiveL3.inducedW_induced
+#print axioms TermLiveL3.robust_touchedFree_thm_H
+#print axioms TermLiveL3.no_induced_livelock_robust2_thm_H
+#print axioms TermLiveL3.no_induced_livelock_robust2_scenario_H

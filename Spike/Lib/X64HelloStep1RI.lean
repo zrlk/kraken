@@ -24,6 +24,8 @@ import Spike.Lib.X64HelloProm1
 import Spike.Lib.X64HelloEmitW1
 import Spike.Lib.X64HelloOwn1
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloStep1RI
 
 open Kraken.Promising Kraken.Promising.X64 Scc.Sem Scc.Sem.X64 Scc.Sem.Kernel
@@ -38,12 +40,12 @@ open Spike.Lib.X64HelloByteOutP (ByteOutP)
 
 variable {arch : WeakMem.Arch} {Λ : Scc.Sem.Layout} {Q : WakeRel} {μ : Marks} {D : WSideH Q.ι}
   {M : X64WakeM0.MSide Q.ι} {AbW : isa.State → Prop} {hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0}
-  {hem : X64HelloW1Store.NoWrite D} {r0 r1 : Q.ι → Range}
+  {hem : X64HelloW1Store.NoWrite lbs D} {r0 r1 : Q.ι → Range}
 
 /-- **A step of the worker after the spawn keeps `Post`, under the run invariant** (`HelloRowsW.post_step1`'s
 shape): `post_step1H` with `PrintStep1` by `printStep1_of`, `EmitStep1` by `emitStep1_of`, `StoreWr0` by
 `storeWr0_of`; `PrivAt` from `RunInv` at a clear entry. -/
-theorem post_step1RI (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hwf : Λ.WF)
+theorem post_step1RI (hC : HelloCompat lbs Q D M μ Λ arch AbW hcw hem) (hwf : Λ.WF)
     (hms : ∀ w fs, D.ms w fs = D.ms w []) (hown : X64HelloOwn1.Own1H Q D Λ) (hKR : Q.KR = KRHE D r0 r1)
     (hml : ∀ t s, Q.Post Λ t s → t.2.exited = none → SrcSem.mainExit s = [])
     (hAbX : X64HelloStep1Sys.AbExit D μ AbW) (hlbl : ∀ w, D.lbl w = (Q.SR w).lbl) (hfz : ByteFrz Q D Λ)

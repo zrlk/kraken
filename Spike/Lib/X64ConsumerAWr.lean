@@ -47,8 +47,8 @@ variable {p : Prog}
 /-- **The outcome `o` writes one message at `L`**: appended, or fulfilling an
 outstanding promise of it (memory unchanged, the promise erased). -/
 def MemEff (t : Thread isa) (mem : Memory) (o : Outcome isa) (L : Loc) : Prop :=
-  ∃ V : Val, o.mem = (mem.append ⟨L, V, 0⟩).1 ∨
-    ∃ q ∈ t.prom, mem.get? q = some ⟨L, V, 0⟩ ∧ o.mem = mem ∧ o.thread.prom = t.prom.erase q
+  ∃ V : Val, o.mem = (mem.append ⟨L, V, 0, none⟩).1 ∨
+    ∃ q ∈ t.prom, mem.get? q = some ⟨L, V, 0, none⟩ ∧ o.mem = mem ∧ o.thread.prom = t.prom.erase q
 
 theorem append_ne (mem : Memory) (m : Msg) : (mem.append m).1 ≠ mem := by
   intro h

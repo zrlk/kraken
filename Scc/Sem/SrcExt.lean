@@ -3,7 +3,7 @@ The source machine, as an abstract interface.
 
 WeakCore's whole-program semantics is `TermRun.Step p k arch` on
 `TermRun.Cfg`, with dynamic thread creation as the separate step
-`TermSpawnStep.Spawn` (`TermSpawnStep.StepX := Step ∨ Spawn`). It has no
+`TermSpawnStep.TrustedStep` (`TermSpawnStep.StepX := Step ∨ TrustedStep`). It has no
 extern step and no trace yet (`print` and the exit event are being added
 upstream). The `scc` statement needs a source trace, so this file abstracts
 the source the same way `Scc/Sem/Ext.lean` abstracts the target:
@@ -16,18 +16,18 @@ the source the same way `Scc/Sem/Ext.lean` abstracts the target:
   configuration step `Sp`, each step labelled with the growth of an observable
   trace; its runs are WeakCore's `StepsG p k arch Sp` runs
   (`ofStepsG_run_stepsG`), so WeakCore's theorems stated along them apply.
-- `SrcSem.ofStep` (`Sp` empty) and `SrcSem.ofSpawn` (`Sp := Spawn`), both
+- `SrcSem.ofStep` (`Sp` empty) and `SrcSem.ofSpawn` (`Sp := TrustedStep`), both
   with the empty trace.
 - `srcObs`: the observable trace (events cut at the exit point, with `main`'s
   return as an exit) built from a per-configuration event list.
-- `source P p`: **the source instance**, `ofStepsG p k arch (Spawn ∨ ext)
+- `source P p`: **the source instance**, `ofStepsG p k arch (TrustedStep ∨ ext)
   (srcObs trace)` (`sourceG`) with every step gated on `main` not having
   returned, its runs `StepsG` runs (`source_run_stepsG`), with the extern
   step and its event list a hook
   (`SrcHooks`; `SrcHooks.none` until WeakCore's extern step lands, then
   `trace` is its `Cfg.trace` mapped to `Ev`). Parameters `SrcParams`: knobs,
-  memory model, thread capacity, start configurations (`mainInit`: empty
-  setup block).
+  memory model, scc's thread bound on spawns, start configurations (`mainInit`:
+  empty setup block).
 - P9: `srcObs` only grows along steps of `source P p` for every
   hook whose event list only grows (`source_obs_mono`), so a run's trace is
   the growth (`source_run_trace`); nothing follows an exit in it
@@ -67,8 +67,8 @@ def Reach (tr : List Ev) (s : S.Cfg) : Prop := ∃ s0, S.init s0 ∧ S.Run s0 tr
 
 WeakCore's extern design (not yet in the tree) adds an append-only
 `Cfg.trace` of events `out b` (from `emit b`) and `exit n` (from `exitEv n`),
-with an `Ext` configuration step beside `Spawn` (runs `StepsG p k arch
-(Spawn ∨ Ext)`). A behaviour is the trace's growth from the start, cut at the
+with an `Ext` configuration step beside `TrustedStep` (runs `StepsG p k arch
+(TrustedStep ∨ Ext)`). A behaviour is the trace's growth from the start, cut at the
 exit point: the first `exit`, else thread 0 returning with an empty stack.
 `srcObs` builds that observable trace from any per-configuration event list
 (`out b ↦ Ev.out b`, `exit n ↦ Ev.exit (n % 256)`), and `ofStepsG` labels each
@@ -104,8 +104,14 @@ def srcObs (tr : TermRun.Cfg → List Ev) (c : TermRun.Cfg) : List Ev := cutAtEx
 /-! ## Thread-indexed core steps -/
 
 /-- A `TermRun.Step` taken by thread `i`: a thread step of `i` or a promise
-of `i`, after which `i` is certified (the two cases of `TermRun.Step`, with
-the thread exposed). -/
+of `i`, after which `i` is certified (the `thread` and `prom` cases of
+`TermRun.Step`, with the thread exposed). `TermRun.Step`'s third case, a havoc
+move on device memory (`TermRun.HavocStep`), is not a `StepBy` step. The certified
+fragments (`Accepted0`, `Accepted1`, `Accepted2`) list the operations they admit, and
+`devNew`, which creates device memory, is not among them; so no certified program has
+device memory. This holds by the fragments' definitions; no theorem here states it. The
+front end admits `dev` and `devNew` for uncertified `--host raw` output only
+(`Scc.Lower.DevMem`). The case is added here when scc first certifies device memory. -/
 def StepBy (p : CoreTerm.Prog) (k : Promises.Knobs) (arch : WeakMem.Arch) (i : Nat)
     (c c' : TermRun.Cfg) : Prop :=
   (c' ∈ TermRun.threadSteps p k arch c i ∧ TermRun.Certified p k arch c' i) ∨
@@ -118,27 +124,33 @@ theorem StepBy.step {p : CoreTerm.Prog} {k : Promises.Knobs} {arch : WeakMem.Arc
   · exact .thread i hm hc
   · exact .prom i a v w hi hw hc
 
+/-- A `TermRun.Step` that is not a havoc move is a `StepBy` step. The hypothesis `hnh`
+marks where `StepBy` lacks `TermRun.Step`'s havoc case: drop it when that case is added. -/
 theorem StepBy.of_step {p : CoreTerm.Prog} {k : Promises.Knobs} {arch : WeakMem.Arch}
-    {c c' : TermRun.Cfg} (h : TermRun.Step p k arch c c') : ∃ i, StepBy p k arch i c c' := by
+    {c c' : TermRun.Cfg} (h : TermRun.Step p k arch c c')
+    (hnh : ∀ i, ¬ TermRun.HavocStep k arch c i c') : ∃ i, StepBy p k arch i c c' := by
   cases h with
   | thread i hm hc => exact ⟨i, .inl ⟨hm, hc⟩⟩
   | prom i a v w hi hw hc => exact ⟨i, .inr ⟨a, v, w, hi, hw, hc, rfl⟩⟩
+  | havoc i _ hh _ => exact absurd hh (hnh i)
 
-/-- A spawn by thread `i` (the premises of `TermSpawnStep.Spawn.mk`, with the
-thread exposed). It does not depend on the program, knobs or architecture
-(neither do the premises of `Spawn.mk`). -/
+/-- A spawn by thread `i` (the premises of `TermSpawnStep.TrustedStep.ofSpawn`, with the
+thread exposed), within scc's own thread bound `cap`: the spawning configuration has fewer
+than `cap` threads. WeakCore's `TrustedStep` has no thread maximum, so the bound only narrows
+the source's runs (`SpawnBy.spawn` forgets it). It does not depend on the program, knobs or
+architecture (neither do the premises of `TrustedStep.ofSpawn`). -/
 def SpawnBy (cap : Nat) (i : Nat)
     (c c' : TermRun.Cfg) : Prop :=
   ∃ (x f : String) (a : CoreTerm.At) (T : CoreLang.Ty) (ts : List CoreLang.Ty) (e : CoreTerm.Expr)
     (th : TermRun.TTh) (rt : CoreLang.Ty) (ws : List TermRun.Word),
-    c.ths[i]? = some th ∧ th.term = .let_ x (.spawn f a T ts) e ∧ th.promises = [] ∧
+    c.ths[i]? = some th ∧ th.term = .let_ x (.tcall .spawn f [] a T ts) e ∧ th.promises = [] ∧
     c.ths.size < cap ∧ TermRun.evalAt th.env a = some (rt, ws) ∧
     c' = TermSpawnStep.spawnCfg c i th x e f ts T ws
 
 theorem SpawnBy.spawn {p : CoreTerm.Prog} {k : Promises.Knobs} {arch : WeakMem.Arch} {cap i : Nat}
-    {c c' : TermRun.Cfg} (h : SpawnBy cap i c c') : TermSpawnStep.Spawn p k arch cap c c' := by
-  obtain ⟨x, f, a, T, ts, e, th, rt, ws, h1, h2, h3, h4, h5, rfl⟩ := h
-  exact .mk i x f a T ts e th rt ws h1 h2 h3 h4 h5
+    {c c' : TermRun.Cfg} (h : SpawnBy cap i c c') : TermSpawnStep.TrustedStep p k arch c c' := by
+  obtain ⟨x, f, a, T, ts, e, th, rt, ws, h1, h2, h3, -, h5, rfl⟩ := h
+  exact .ofSpawn i x f a T ts e th rt ws h1 h2 h3 h5
 
 /-! ## Instances -/
 
@@ -164,8 +176,8 @@ def ofStep (p : CoreTerm.Prog) (k : Promises.Knobs) (arch : WeakMem.Arch) (init 
     SrcSem :=
   ofStepsG p k arch (fun _ _ _ => False) (fun _ => []) init
 
-/-- `TermSpawnStep.StepX` (a machine step or a spawn, thread capacity `cap`)
-with the empty trace. -/
+/-- `TermSpawnStep.StepX` (a machine step or a spawn), with spawns within scc's thread
+bound `cap` (`SpawnBy`), with the empty trace. -/
 def ofSpawn (p : CoreTerm.Prog) (k : Promises.Knobs) (arch : WeakMem.Arch) (cap : Nat)
     (init : TermRun.Cfg → Prop) : SrcSem :=
   ofStepsG p k arch (SpawnBy cap) (fun _ => []) init
@@ -199,7 +211,7 @@ theorem ofStepsG_run_trace
 
 /-- The runs of `ofSpawn` are WeakCore's `StepsX` runs. -/
 theorem ofSpawn_run_stepsX {cap : Nat} {c c' : TermRun.Cfg} {tr : List Ev}
-    (h : (ofSpawn p k arch cap init).Run c tr c') : TermSpawnStep.StepsX p k arch cap c c' :=
+    (h : (ofSpawn p k arch cap init).Run c tr c') : TermSpawnStep.StepsX p k arch c c' :=
   (ofStepsG_run_stepsG h).mono fun _ _ ⟨_, hs⟩ => hs.spawn
 
 /-- The runs of `ofStep` are runs of `TermRun.Step` alone (`StepsG` with no
@@ -219,6 +231,8 @@ theorem no_step_of_no_threads {p : CoreTerm.Prog} {k : Promises.Knobs} {arch : W
     simp [TermRun.threadSteps, h] at hm
   | prom i _ _ _ hi _ _ =>
     simp [h] at hi
+  | havoc i hi _ _ =>
+    simp [h] at hi
 
 /-- A configuration with no threads takes no `StepBy` step. -/
 theorem no_stepBy_of_no_threads {p : CoreTerm.Prog} {k : Promises.Knobs} {arch : WeakMem.Arch}
@@ -232,10 +246,16 @@ def mainStart : TermRun.Cfg where
   mem := #[]
   ths := #[{ term := .tail "main" [] (.var "a") [], env := [("a", .unit, [])] }]
 
+/-- **The label base of program `p`'s starts** (`TermRun.Cfg.lbase`): the labels below it
+are reserved and no thread allocates them: the number of `p`'s declarations, one reserved
+code label each (WeakCore's `TermInit.InitShape` asks `p.length ≤ lbase`). The starts take
+the base as an argument (`mainInit`, `progInit`). -/
+def labelBase (p : CoreTerm.Prog) : Nat := p.length
+
 /-! ## The source instance
 
 `source P p` is WeakCore's machine for program `p`: `TermRun.Step` and
-`TermSpawnStep.Spawn` (thread capacity `P.cap`), beside the extern step,
+`TermSpawnStep.TrustedStep` (spawns within scc's thread bound `P.cap`), beside the extern step,
 which WeakCore does not have yet and which is therefore a hook
 (`SrcHooks`, in the style of the target's `Hooks`), empty in
 `SrcHooks.none`. Each step is labelled with the growth of `srcObs` of the
@@ -257,11 +277,12 @@ def SrcHooks.none : SrcHooks := ⟨fun _ _ _ => False, fun _ => []⟩
 
 /-- **The parameters of the source instance**: WeakCore's knobs (all on),
 the memory model of the target architecture (`arm` for AArch64, `tso` for
-x64), the thread capacity of `Spawn`, the start configurations (the state
-after the setup block), and the extern hook. The capacity bounds the source
-threads: it must be at least the target's thread slots (a target spawn needs
-a source spawn), and above `B.threads` for a `threads` abort to be
-justifiable (the spawn that crosses the part must exist). -/
+x64), scc's thread bound on spawns (`SpawnBy`), the start configurations (the state
+after the setup block), and the extern hook. The bound is scc's own (WeakCore's machine
+has no thread maximum): it must be at least the target's thread slots (a target spawn
+needs a source spawn), and above `B.threads` for a `threads` abort to be
+justifiable (the spawn that crosses the part must exist). It plays no part in the
+label layout. -/
 structure SrcParams where
   k : Promises.Knobs := Promises.Knobs.all
   arch : WeakMem.Arch
@@ -269,10 +290,10 @@ structure SrcParams where
   init : TermRun.Cfg → Prop
   hooks : SrcHooks := SrcHooks.none
 
-/-- The start of a program with an empty setup block (`mainStart`), its
-label stripe width at the thread capacity `cap` (`TermRun.Cfg.cap`, so that
-`Cfg.n` is constant along runs with spawns). -/
-def mainInit (cap : Nat) : TermRun.Cfg → Prop := (· = { mainStart with cap := cap })
+/-- The start of a program with an empty setup block (`mainStart`) at label base `b`
+(for a program `p`, `labelBase p`). -/
+def mainInit (b : Nat) : TermRun.Cfg → Prop :=
+  (· = { mainStart with lbase := b })
 
 /-- The ungated steps of `source P p`: `ofStepsG` with the extra step "a
 spawn by thread `i` (`SpawnBy P.cap i`) or an extern step of `i`" and the
@@ -285,7 +306,7 @@ no thread steps once `main` has returned (`mainExit c ≠ []`): the process
 has exited (the target's `exit_group`), so no event follows `main`'s exit
 (P9, `source_run_trace`). The gate is on configurations and
 excludes no program. Its runs are WeakCore's `StepsG p P.k P.arch
-(Spawn ∨ ext)` runs (`source_run_stepsG`). -/
+(TrustedStep ∨ ext)` runs (`source_run_stepsG`). -/
 def source (P : SrcParams) (p : CoreTerm.Prog) : SrcSem where
   Cfg := TermRun.Cfg
   core := id
@@ -558,6 +579,13 @@ theorem solo_done {p : CoreTerm.Prog} {k : Promises.Knobs} {arch : WeakMem.Arch}
       (by unfold TermRun.promise; rw [h]; simp [Array.set!_eq_setIfInBounds, hlt])
       (by simpa [TermRun.isDone] using hd)
     exact ⟨th'', h'', (List.prefix_append _ _).trans hp⟩
+  | havoc hh _ _ =>
+    -- a havoc move starts from a `load`, `fetch` or `cas`, never from a finished thread
+    intro th h hd
+    have hT := hh.havocT h
+    revert hT
+    unfold TermRun.isDone at hd
+    split at hd <;> simp_all [TermRun.HavocT]
 
 /-- **A finished thread 0 is certified only with no promises.** -/
 theorem certified_done {p : CoreTerm.Prog} {k : Promises.Knobs} {arch : WeakMem.Arch} {c : TermRun.Cfg}
@@ -640,7 +668,7 @@ theorem ext_none {P : SrcParams} (hP : P.hooks = SrcHooks.none) :
   exact fun _ _ _ h => h.elim
 
 /-- At `mainInit`, thread 0 is entering `main`, not finished. -/
-theorem mainInit_noProm (cap : Nat) : ∀ c, mainInit cap c → MainDoneNoProm c := by
+theorem mainInit_noProm {b : Nat} : ∀ c, mainInit b c → MainDoneNoProm c := by
   rintro c rfl th h hd
   simp [mainStart] at h
   subst h

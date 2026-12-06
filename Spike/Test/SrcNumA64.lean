@@ -12,15 +12,15 @@ namespace Spike.Lib.LowerNode.TestA64
 open CoreLang CoreTerm Scc.Sem Spike.Lib.LowerNode
 
 /-- The consumer's `SrcNumS` for `hello1o` under WeakCore's output hook. -/
-example {P : SrcSem.SrcParams} {I : A64ConsumerS.InvS}
-    (hinit : ∀ c, P.init c → ∃ meW, c = SrcSem.setupStart P.cap meW)
+example {b : Nat} {P : SrcSem.SrcParams} {I : A64ConsumerS.InvS}
+    (hinit : ∀ c, P.init c → ∃ meW, c = SrcSem.setupStart meW b)
     (hU : SrcOutProto.UsesWc P Spike.Test.Hello1MainSrc.hello1o) :
     A64ConsumerS.SrcNumS P Spike.Test.Hello1MainSrc.hello1o I PrintLd :=
   srcNumS_a64 (srcNumS_hello1 hinit (.inr hU))
 
 /-- The consumer's `SrcSafeS` for `hello1o` under WeakCore's output hook. -/
-example {P : SrcSem.SrcParams} (I : A64ConsumerS.InvS)
-    (hinit : ∀ c, P.init c → ∃ meW, c = SrcSem.setupStart P.cap meW)
+example {b : Nat} {P : SrcSem.SrcParams} (I : A64ConsumerS.InvS)
+    (hinit : ∀ c, P.init c → ∃ meW, c = SrcSem.setupStart meW b)
     (hU : SrcOutProto.UsesWc P Spike.Test.Hello1MainSrc.hello1o) :
     A64ConsumerS.SrcSafeS P Spike.Test.Hello1MainSrc.hello1o I :=
   hello1o_srcSafeS (.inr hU) hinit I

@@ -213,7 +213,9 @@ def lowerC2 (cx : Scc.Lower.Ctx) (env : Env) (n : Nat) (l : Label) (k : Nat) : E
         let o ← match off with | .imm o => some o | _ => none
         let (_, js) ← atomV env i
         let iv ← match js with | [.imm iv] => some iv | _ => none
-        let (_, u) ← bufElem t
+        let (μ, u) ← bufElem t
+        -- the lowering refuses `xchg` on device memory, as WeakCore does
+        if μ == .dev then none
         let (nu, mu) ← Scc.Obj.regOf u
         let (_, vs) ← atomV env v
         let w ← match vs with | [w] => some w | _ => none
@@ -520,10 +522,11 @@ theorem lowerC2_newBuf_inv {cx : Scc.Lower.Ctx} {env : Env} {n : Nat} {l : Label
 base and an immediate offset, `i` an immediate, a one-word element and `v`
 one word: the load of the slot into `x%n` and the store of `v` to it, at
 the slot's address `slotAddr` (the offset advanced by `i` strides). -/
-theorem lowerC2_xchg_inv {cx : Scc.Lower.Ctx} {env : Env} {n : Nat} {l : Label} {k : Nat} {x : String}
+theorem lowerC2_xchg_inv' {cx : Scc.Lower.Ctx} {env : Env} {n : Nat} {l : Label} {k : Nat} {x : String}
     {b i v : At} {e : Expr} {r : Res2} (hr : lowerC2 cx env n l k (.let_ x (.xchgAt b i v) e) = some r) :
     ∃ t bw rb o tj iv μ u nu mu tv w s1 sc hq r', atomV env b = some (t, bw) ∧
       refO bw = some (.reg rb, .imm o) ∧ atomV env i = some (tj, [.imm iv]) ∧ bufElem t = some (μ, u) ∧
+      μ ≠ .dev ∧
       Scc.Obj.regOf u = some (nu, mu) ∧ atomV env v = some (tv, [w]) ∧ Scc.Obj.slots u 0 0 = some [s1] ∧
       markR u [.reg (regName x n)] = some (sc, hq) ∧
       lowerC2 cx ((x, u, [.reg (regName x n)]) :: env) (n + 1) l (k + 2) e = some r' ∧
@@ -556,29 +559,59 @@ theorem lowerC2_xchg_inv {cx : Scc.Lower.Ctx} {env : Env} {n : Nat} {l : Label} 
   | none => simp [hrf, hi, he] at hr
   | some q =>
   obtain ⟨μ, u⟩ := q
+  by_cases hμ : μ = .dev
+  · simp [hrf, hi, he, hμ] at hr
   cases hg : Scc.Obj.regOf u with
-  | none => simp [hrf, hi, he, hg] at hr
+  | none => simp [hrf, hi, he, hμ, hg] at hr
   | some q =>
   obtain ⟨nu, mu⟩ := q
   cases hv : atomV env v with
-  | none => simp [hrf, hi, he, hg, hv] at hr
+  | none => simp [hrf, hi, he, hμ, hg, hv] at hr
   | some q =>
   obtain ⟨tv, vs⟩ := q
-  rcases vs with _ | ⟨w, _ | ⟨_, _⟩⟩ <;> try simp [hrf, hi, he, hg, hv] at hr
+  rcases vs with _ | ⟨w, _ | ⟨_, _⟩⟩ <;> try simp [hrf, hi, he, hμ, hg, hv] at hr
   cases hs : Scc.Obj.slots u 0 0 with
-  | none => simp [hrf, hi, he, hg, hv, hs] at hr
+  | none => simp [hrf, hi, he, hμ, hg, hv, hs] at hr
   | some sl =>
-  rcases sl with _ | ⟨s1, _ | ⟨_, _⟩⟩ <;> try simp [hrf, hi, he, hg, hv, hs] at hr
+  rcases sl with _ | ⟨s1, _ | ⟨_, _⟩⟩ <;> try simp [hrf, hi, he, hμ, hg, hv, hs] at hr
   cases hm : markR u [.reg (regName x n)] with
-  | none => simp [hrf, hi, he, hg, hv, hs, hm] at hr
+  | none => simp [hrf, hi, he, hμ, hg, hv, hs, hm] at hr
   | some q =>
   obtain ⟨sc, hq⟩ := q
   cases hr' : lowerC2 cx ((x, u, [.reg (regName x n)]) :: env) (n + 1) l (k + 2) e with
-  | none => simp [hrf, hi, he, hg, hv, hs, hm, hr'] at hr
+  | none => simp [hrf, hi, he, hμ, hg, hv, hs, hm, hr'] at hr
   | some r' =>
-    simp [hrf, hi, he, hg, hv, hs, hm, hr'] at hr
+    simp [hrf, hi, he, hμ, hg, hv, hs, hm, hr'] at hr
     refine ⟨t, bw, rb, o, tj, iv, μ, u, nu, mu, tv, w, s1, sc, hq, r', ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
-      hr.symm⟩ <;> first | rfl | assumption
+      ?_, hr.symm⟩ <;> first | rfl | assumption
+
+/-- `lowerC2_xchg_inv'` without the mode: the shape most callers take apart. -/
+theorem lowerC2_xchg_inv {cx : Scc.Lower.Ctx} {env : Env} {n : Nat} {l : Label} {k : Nat} {x : String}
+    {b i v : At} {e : Expr} {r : Res2} (hr : lowerC2 cx env n l k (.let_ x (.xchgAt b i v) e) = some r) :
+    ∃ t bw rb o tj iv μ u nu mu tv w s1 sc hq r', atomV env b = some (t, bw) ∧
+      refO bw = some (.reg rb, .imm o) ∧ atomV env i = some (tj, [.imm iv]) ∧ bufElem t = some (μ, u) ∧
+      Scc.Obj.regOf u = some (nu, mu) ∧ atomV env v = some (tv, [w]) ∧ Scc.Obj.slots u 0 0 = some [s1] ∧
+      markR u [.reg (regName x n)] = some (sc, hq) ∧
+      lowerC2 cx ((x, u, [.reg (regName x n)]) :: env) (n + 1) l (k + 2) e = some r' ∧
+      r = { r' with
+        insts := xchgLoad (regName x n) (slotAddr cx.obj rb (o + iv * UInt64.ofNat (Scc.Obj.stride nu mu)) s1) ::
+          xchgStore (slotAddr cx.obj rb (o + iv * UInt64.ofNat (Scc.Obj.stride nu mu)) s1) w :: r'.insts,
+        marked := sc ++ r'.marked, heaped := hq ++ r'.heaped } := by
+  obtain ⟨t, bw, rb, o, tj, iv, μ, u, nu, mu, tv, w, s1, sc, hq, r', h1, h2, h3, h4, -, h5, h6, h7, h8, h9, h10⟩ :=
+    lowerC2_xchg_inv' hr
+  exact ⟨t, bw, rb, o, tj, iv, μ, u, nu, mu, tv, w, s1, sc, hq, r', h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩
+
+/-- The buffer of an `xchg` that `lowerC2` lowers is not device memory. -/
+theorem lowerC2_xchg_mode {cx : Scc.Lower.Ctx} {env : Env} {n : Nat} {l : Label} {k : Nat} {x : String}
+    {b i v : At} {e : Expr} {r : Res2} (hr : lowerC2 cx env n l k (.let_ x (.xchgAt b i v) e) = some r)
+    {t : Ty} {bw : List Operand} {μ : Mode} {u : Ty} (hb : atomV env b = some (t, bw))
+    (he : bufElem t = some (μ, u)) : μ ≠ .dev := by
+  obtain ⟨t', bw', _, _, _, _, μ', u', _, _, _, _, _, _, _, _, hb', -, -, he', hμ, -⟩ := lowerC2_xchg_inv' hr
+  rw [hb] at hb'
+  cases hb'
+  rw [he] at he'
+  cases he'
+  exact hμ
 
 theorem lowerC2_split_inv {cx : Scc.Lower.Ctx} {env : Env} {n : Nat} {l : Label} {k : Nat} {a : At}
     {x y : String} {e : Expr} {r : Res2} (hr : lowerC2 cx env n l k (.split a x y e) = some r) :
@@ -762,12 +795,12 @@ theorem needSome_eq {α : Type} {o : Option α} {a : α} (h : o = some a) (msg :
   subst h; rfl
 
 /-- **A lane store's lowering** (`xchg b[i] v` at an immediate slot of a
-buffer with a register base): the load of the slot into the fresh `x%n`,
-then the store of `v`. -/
+buffer with a register base, not device memory): the load of the slot into
+the fresh `x%n`, then the store of `v`. -/
 theorem lowerOp_xchg (cx : Scc.Lower.Ctx) (env : Env) (x : String) {b i v : At} {t : Ty} {bw : List Operand}
     {rb : Reg} {o : UInt64} {tj : Ty} {iv : UInt64} {μ : Mode} {u : Ty} {nu mu : Nat} {tv : Ty} {w : Operand}
     {s1 : Bool × Nat} (hb : atomV env b = some (t, bw)) (hrf : refO bw = some (.reg rb, .imm o))
-    (hi : atomV env i = some (tj, [.imm iv])) (he : bufElem t = some (μ, u))
+    (hi : atomV env i = some (tj, [.imm iv])) (he : bufElem t = some (μ, u)) (hμ : μ ≠ .dev)
     (hg : Scc.Obj.regOf u = some (nu, mu)) (hv : atomV env v = some (tv, [w]))
     (hs : Scc.Obj.slots u 0 0 = some [s1]) {s : BState} {l : Label} {is : Array Inst}
     (hcur : s.cur = some (l, is)) :
@@ -779,6 +812,7 @@ theorem lowerOp_xchg (cx : Scc.Lower.Ctx) (env : Env) (x : String) {b i v : At} 
   simp only [lowerOp]
   rw [bind_ok (evalAt_eq hb _), bind_ok (refOf_eq hrf _ _), bind_ok (evalOne_eq hi _ _),
     bind_ok (needSome_eq he _ _)]
+  rw [ite_cond_eq_false _ _ (by simpa using hμ)]
   have hsl : slotLoc (.reg rb) (.imm o) (.imm iv) u s =
       .ok ((.reg rb, .imm (o + iv * UInt64.ofNat (Scc.Obj.stride nu mu))), s) := by
     unfold slotLoc regOf
@@ -910,7 +944,7 @@ theorem lowerExpr_lowerC2 (cx : Scc.Lower.Ctx) (hf : cx.frames = none) :
         rfl⟩ := lowerC2_xchg_inv hr
       rw [lowerExpr]
       simp only [setHere]
-      rw [bind_ok (modify_eq _ _), bind_ok (lowerOp_xchg cx env x hb hrf hi he hg hv hs (by simpa using hc))]
+      rw [bind_ok (modify_eq _ _), bind_ok (lowerOp_xchg cx env x hb hrf hi he (lowerC2_xchg_mode hr hb he) hg hv hs (by simpa using hc))]
       rw [bind_ok (markWords_eq hm _)]
       refine (ih _ _ l _ r' rfl (by simpa using hr')).trans ?_
       simp [List.foldl_append]

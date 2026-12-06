@@ -1,0 +1,23 @@
+CoreLang.IEnv : Type
+CoreLang.Idx : Type
+CoreLang.Idx.evalIn : CoreLang.IEnv → CoreLang.Idx → Option Nat
+CoreLang.Pred : Type
+CoreLang.Pred.zeroHolds : CoreLang.IEnv → CoreLang.Pred → Bool
+  eq_def ∀ (env : CoreLang.IEnv) (x : CoreLang.Pred),
+  CoreLang.Pred.zeroHolds env x =
+    match x with
+    | CoreLang.Pred.tt => true
+    | CoreLang.Pred.le i j =>
+      (do
+          let __do_lift ← CoreLang.Idx.evalIn env i
+          let __do_lift_1 ← CoreLang.Idx.evalIn env j
+          pure (decide (__do_lift ≤ __do_lift_1))) ==
+        some true
+    | CoreLang.Pred.eq i j =>
+      (do
+          let __do_lift ← CoreLang.Idx.evalIn env i
+          let __do_lift_1 ← CoreLang.Idx.evalIn env j
+          pure (decide (__do_lift = __do_lift_1))) ==
+        some true
+    | p.and q => CoreLang.Pred.zeroHolds env p && CoreLang.Pred.zeroHolds env q
+    | CoreLang.Pred.ini i => CoreLang.Idx.evalIn env i == some 0

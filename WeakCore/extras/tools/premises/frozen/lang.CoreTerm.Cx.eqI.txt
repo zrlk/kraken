@@ -1,0 +1,12 @@
+CoreLang.Idx : Type
+CoreLang.instDecidableEqIdx : DecidableEq CoreLang.Idx
+CoreTerm.Cx : Type
+CoreTerm.Cx.eqI : CoreTerm.Cx → CoreLang.Idx → CoreLang.Idx → Bool
+  := fun cx a b =>
+  a == b ||
+    match cx.norm a, cx.norm b with
+    | some x, some y => x == y
+    | x, x_1 => false
+CoreTerm.Cx.norm : CoreTerm.Cx → CoreLang.Idx → Option CoreTerm.Lin
+CoreTerm.Lin : Type
+CoreTerm.instDecidableEqLin : DecidableEq CoreTerm.Lin

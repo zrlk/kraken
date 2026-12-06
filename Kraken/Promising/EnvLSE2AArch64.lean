@@ -73,7 +73,8 @@ theorem access_declsOf (hL : L.WF) {σ : Type} {a : BitVec 64} {n : Nat} (h : (a
 address is a location of `L`. -/
 theorem pairIsOneLoc_declsOf {a : BitVec 64} {w : MemWidth} :
     pairIsOneLoc (declsOf L) a w = true ↔ (a, 2 * w.bytes) ∈ L := by
-  simp only [pairIsOneLoc, declsOf, List.any_map, List.any_eq_true, Function.comp_apply,
+  rw [pairIsOneLoc_of_flag_false rfl]
+  simp only [declsOf, List.any_map, List.any_eq_true, Function.comp_apply,
     Bool.and_eq_true, beq_iff_eq]
   constructor
   · rintro ⟨⟨b, m⟩, hm, rfl, rfl⟩
@@ -315,7 +316,8 @@ theorem toEvCASP_allSeq (hL : L.WF) {tid : Nat} {post : MachineState → (BitVec
         | false => rfl
         | true =>
           exfalso
-          unfold caspIsOneLoc declsOf at hc
+          rw [caspIsOneLoc_of_flag_false rfl] at hc
+          unfold declsOf at hc
           cases hl : (L.map fun p => (⟨p.1, p.2⟩ : Loc)).find? (·.addr == addr) with
           | none => rw [hl] at hc; cases hc
           | some l =>

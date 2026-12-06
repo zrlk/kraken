@@ -31,6 +31,9 @@ x86-64 twin of `Spike/Lib/WakeW1Prom.lean` (same names, namespaces with the
 -/
 import Spike.Lib.X64WakeW1Store
 import Spike.Lib.X64WakeM0Own
+import Spike.Lib.CertNoDev
+
+variable {lbs : Nat}
 
 namespace Spike.Lib.X64WakeW1
 
@@ -93,8 +96,8 @@ theorem stepOne_rmw_casesG {I : ISA} (A : Arch) {t : Thread I} {tid : Nat} {mem 
     ∃ old tr, o.thread.st = g old ∧ mem.read? (wordLoc a) tr = some old ∧ tr ∉ t.prom ∧
       ((op old = none ∧ o.mem = mem ∧ o.thread.prom = t.prom) ∨
        (∃ new, op old = some new ∧
-        ((∃ q ∈ t.prom, mem.get? q = some ⟨wordLoc a, new, tid⟩ ∧ o.mem = mem ∧ o.thread.prom = t.prom.erase q) ∨
-          (o.mem = (mem.append ⟨wordLoc a, new, tid⟩).1 ∧ o.thread.prom = t.prom)))) := by
+        ((∃ q ∈ t.prom, mem.get? q = some ⟨wordLoc a, new, tid, none⟩ ∧ o.mem = mem ∧ o.thread.prom = t.prom.erase q) ∨
+          (o.mem = (mem.append ⟨wordLoc a, new, tid, none⟩).1 ∧ o.thread.prom = t.prom)))) := by
   obtain ⟨st, c', hr, hth, hm⟩ := (Lower.stepOne_ok_iff A tid hex).mp ⟨outs, o, hstep, ho, rfl, rfl⟩
   rw [Lower.run_rmw_iff] at hr
   obtain ⟨tr, old, c1, hx, rfl, hcase⟩ := hr
@@ -145,13 +148,14 @@ theorem stepOne_rmw_casesG {I : ISA} (A : Arch) {t : Thread I} {tid : Nat} {mem 
 /-- **The source worker is past its store** (at `wkUnpark` or `ret ()`). -/
 def Past (c : Ctl) : Prop := c.term = wkUnpark ∨ c.term = .ret .unit
 
+variable (lbs) in
 /-- **The certification run's invariant** at the ghost record `w`: the
 worker's state paired with a control in `Wi` under the control invariant,
 the messages not promised and the initial values `G` values, the promises
 in memory and distinct, the worker's owned words reading as their values
 (at any state: `WCompatX.ownConst1`), its cover. -/
 structure CInv (Q : WakeRel) (D : WSide Q.ι) (w : Q.ι) (x : Thread isa × Memory) : Prop where
-  wi : ∃ c, D.Wi w x.1.st c ∧ WCtl (D.cw w) c
+  wi : ∃ c, D.Wi w x.1.st c ∧ WCtl lbs (D.cw w) c
   msgs : MsgsExcept (fun m => Q.G w m.loc m.val) x.1.prom x.2
   init : ∀ l, Q.G w l (x.2.initVal l)
   le : ∀ p ∈ x.1.prom, p ≤ x.2.last
@@ -182,32 +186,32 @@ a control `c` to a control `c'` (both in `Wi`, `c'` under the control
 invariant), it keeps memory and promises and the store point, or writes a
 `Good` message (appended, or fulfilling a promise of it): off `cT` keeping
 the store point, at `cT` from before it to past it. -/
-theorem cstep_shape (hC : WCompat Q D μ Λ arch) (hx : WCompatX Q D)
+theorem cstep_shape (hC : WCompat lbs Q D μ Λ arch) (hx : WCompatX Q D)
     (hcTin : InLabel (Q.SR w).lbl (Q.SR w).lsize (Q.C w).cT) {k : KState} {x y : Thread isa × Memory}
-    (hq : CInv Q D w x) (hs : ThreadStepC Arch.tso (certSem abi Arch.tso μ k 1) 1 x y) :
-    ∃ c c', D.Wi w x.1.st c ∧ D.Wi w y.1.st c' ∧ WCtl (D.cw w) c' ∧
+    (hq : CInv lbs Q D w x) (hs : ThreadStepC Arch.tso (certSem abi Arch.tso μ k 1) 1 x y) :
+    ∃ c c', D.Wi w x.1.st c ∧ D.Wi w y.1.st c' ∧ WCtl lbs (D.cw w) c' ∧
       ((y.2 = x.2 ∧ y.1.prom = x.1.prom ∧ (Past c' ↔ Past c)) ∨
-       abi.atSys x.1.st = false ∧ ∃ L V, Good Q Λ w ⟨L, V, 1⟩ ∧
-         ((y.2 = (x.2.append ⟨L, V, 1⟩).1 ∧ y.1.prom = x.1.prom) ∨
-          (∃ q ∈ x.1.prom, x.2.get? q = some ⟨L, V, 1⟩ ∧ y.2 = x.2 ∧ y.1.prom = x.1.prom.erase q)) ∧
+       abi.atSys x.1.st = false ∧ ∃ L V, Good Q Λ w ⟨L, V, 1, none⟩ ∧
+         ((y.2 = (x.2.append ⟨L, V, 1, none⟩).1 ∧ y.1.prom = x.1.prom) ∨
+          (∃ q ∈ x.1.prom, x.2.get? q = some ⟨L, V, 1, none⟩ ∧ y.2 = x.2 ∧ y.1.prom = x.1.prom.erase q)) ∧
          (L ≠ (Q.C w).cT → (Past c' ↔ Past c)) ∧ (L = (Q.C w).cT → ¬ Past c ∧ Past c')) := by
   obtain ⟨c, hwi, hctl⟩ := hq.wi
   obtain ⟨outs, o, hso, ho, rfl⟩ := hs
   have hcw := hC.cwv w
   have hsite := hC.noSite w _ _ hwi
   have hmpG : ∀ a V, (D.ms w).mp (wordLoc a) true → Q.G w (wordLoc a) V → V.toNat < 2 ^ 64 →
-      Good Q Λ w ⟨wordLoc a, V, 1⟩ ∧ wordLoc a ≠ (Q.C w).cT := by
+      Good Q Λ w ⟨wordLoc a, V, 1, none⟩ ∧ wordLoc a ≠ (Q.C w).cT := by
     intro a V hmp hG hf
     obtain ⟨hf1, hout, hin⟩ := hC.mpW w _ hmp
     have hne : wordLoc a ≠ (Q.C w).cT := fun e => hout (by rw [e]; exact hcTin)
     exact ⟨⟨hf1, hin, hG, rfl, hf, fun e => absurd e hne⟩, hne⟩
   have hpast : ∀ {c'}, LocalRun D.p c c' → (Past c' ↔ Past c) := fun hr => localRun_pass hcw hr hctl (D.wk w _ c hwi)
   have hkeep : ∀ {c'}, LocalRun D.p c c' → D.Wi w o.thread.st c' → o.mem = x.2 → o.thread.prom = x.1.prom →
-      ∃ c c', D.Wi w x.1.st c ∧ D.Wi w (o.thread, o.mem).1.st c' ∧ WCtl (D.cw w) c' ∧
+      ∃ c c', D.Wi w x.1.st c ∧ D.Wi w (o.thread, o.mem).1.st c' ∧ WCtl lbs (D.cw w) c' ∧
         (((o.thread, o.mem).2 = x.2 ∧ (o.thread, o.mem).1.prom = x.1.prom ∧ (Past c' ↔ Past c)) ∨
-         abi.atSys x.1.st = false ∧ ∃ L V, Good Q Λ w ⟨L, V, 1⟩ ∧
-           (((o.thread, o.mem).2 = (x.2.append ⟨L, V, 1⟩).1 ∧ (o.thread, o.mem).1.prom = x.1.prom) ∨
-            (∃ q ∈ x.1.prom, x.2.get? q = some ⟨L, V, 1⟩ ∧ (o.thread, o.mem).2 = x.2 ∧
+         abi.atSys x.1.st = false ∧ ∃ L V, Good Q Λ w ⟨L, V, 1, none⟩ ∧
+           (((o.thread, o.mem).2 = (x.2.append ⟨L, V, 1, none⟩).1 ∧ (o.thread, o.mem).1.prom = x.1.prom) ∨
+            (∃ q ∈ x.1.prom, x.2.get? q = some ⟨L, V, 1, none⟩ ∧ (o.thread, o.mem).2 = x.2 ∧
               (o.thread, o.mem).1.prom = x.1.prom.erase q)) ∧
            (L ≠ (Q.C w).cT → (Past c' ↔ Past c)) ∧ (L = (Q.C w).cT → ¬ Past c ∧ Past c')) :=
     fun hr hX hm hp => ⟨c, _, hwi, hX, localRun_wCtl hcw hr hctl (D.wk w _ c hwi), .inl ⟨hm, hp, hpast hr⟩⟩
@@ -250,7 +254,7 @@ theorem cstep_shape (hC : WCompat Q D μ Λ arch) (hx : WCompatX Q D)
           subst hwa
           obtain ⟨a', hcT, hcTa, hcTo⟩ := hC.cT w
           rw [hC.cwv w, hC.lbl w] at hva
-          obtain ⟨-, x0, hx0, hA⟩ := hva
+          obtain ⟨-, x0, hx0, hA⟩ := Scc.Sem.RefRep.exact_iff.mp hva
           rw [hcTa] at hx0; cases hx0
           have hA' : A = BitVec.ofNat 64 a' := by
             apply BitVec.eq_of_toNat_eq
@@ -267,7 +271,7 @@ theorem cstep_shape (hC : WCompat Q D μ Λ arch) (hx : WCompatX Q D)
           subst hV
           have he' : isa.exec x.1.st = some (.store kr false (wordLoc a') 1 fun _ => .done s') := he
           obtain ⟨hst', hc⟩ := stepOne_store_cases Arch.tso he' hso ho hq.le
-          have hgood : Good Q Λ w ⟨wordLoc a', 1, 1⟩ :=
+          have hgood : Good Q Λ w ⟨wordLoc a', 1, 1, none⟩ :=
             ⟨by rw [← hcT]; exact hC.cTfoot w, by rw [← hcT]; exact hC.cTin w, by rw [← hcT]; exact hx.Gc w,
               rfl, show (1 : Val).toNat < 2 ^ 64 by decide, fun _ => rfl⟩
           refine ⟨c, ⟨wkUnpark, ("d", .unit, []) :: c.env, none⟩, hwi, hst' ▸ hX, ⟨rfl, .inr (.inr (.inr (.inl rfl))), fun hp => ?_,
@@ -439,10 +443,10 @@ noncomputable def passB (Q : WakeRel) (w : Q.ι) (x : Thread isa × Memory) : Na
 `CInv`, every promise it fulfils is of a `Good` message, and it lowers the
 count of promises of `cT` by no more than it lowers `passB` (a `cT` write
 passes the store point). -/
-theorem cstep (hC : WCompat Q D μ Λ arch) (hx : WCompatX Q D)
+theorem cstep (hC : WCompat lbs Q D μ Λ arch) (hx : WCompatX Q D)
     (hcTin : InLabel (Q.SR w).lbl (Q.SR w).lsize (Q.C w).cT) {k : KState} {x y : Thread isa × Memory}
-    (hq : CInv Q D w x) (hs : ThreadStepC Arch.tso (certSem abi Arch.tso μ k 1) 1 x y) :
-    CInv Q D w y ∧ (∀ p ∈ x.1.prom, p ∉ y.1.prom → ∀ m, x.2.get? p = some m → Good Q Λ w m) ∧
+    (hq : CInv lbs Q D w x) (hs : ThreadStepC Arch.tso (certSem abi Arch.tso μ k 1) 1 x y) :
+    CInv lbs Q D w y ∧ (∀ p ∈ x.1.prom, p ∉ y.1.prom → ∀ m, x.2.get? p = some m → Good Q Λ w m) ∧
       cntT (Q.C w).cT x + passB Q w y ≤ cntT (Q.C w).cT y + passB Q w x := by
   obtain ⟨c, c', hwi, hwi', hctl', hcase⟩ := cstep_shape (Λ := Λ) hC hx hcTin hq hs
   have hB0 : ∀ {z : Thread isa × Memory} {cz : Ctl}, D.Wi w z.1.st cz → Past cz → passB Q w z = 0 :=
@@ -539,8 +543,8 @@ variable {t : Cfg} {s : TermRun.Cfg} {t0 t1 : Thread isa} {s0 s1 : TermRun.TTh}
 the store point with no other promise of `cT`**: from `CInv` at the
 promising configuration, `cstep` gives `StepG` (`certOkC_prom_good_cfg`)
 and the potential bound (`certOkC_pot`). -/
-theorem prom_good (hC : WCompat Q D μ Λ arch) (hx : WCompatX Q D) (hwf : Λ.WF)
-    (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) {m : Msg}
+theorem prom_good (hC : WCompat lbs Q D μ Λ arch) (hx : WCompatX Q D) (hwf : Λ.WF)
+    (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) {m : Msg}
     (hc : CertOkC Arch.tso (certSem abi Arch.tso μ t.2 1) 1 (Live.Sem.promThread t1 t.1.mem m)
       (t.1.mem.append m).1) :
     Good Q Λ w m ∧ cntT (Q.C w).cT (Live.Sem.promThread t1 t.1.mem m, (t.1.mem.append m).1) ≤
@@ -548,7 +552,7 @@ theorem prom_good (hC : WCompat Q D μ Λ arch) (hx : WCompatX Q D) (hwf : Λ.WF
   have hcTin : InLabel (Q.SR w).lbl (Q.SR w).lsize (Q.C w).cT := by
     obtain ⟨a', hcT, hx', ho⟩ := hC.cT w
     rw [hcT]; exact inLabel_wordLoc h.core.mem hwf hx' ho
-  have hq : CInv Q D w (Live.Sem.promThread t1 t.1.mem m, (t.1.mem.append m).1) :=
+  have hq : CInv lbs Q D w (Live.Sem.promThread t1 t.1.mem m, (t.1.mem.append m).1) :=
     { wi := ⟨Ctl.of s1, h.pt1.1, h.wCtl⟩
       msgs := msgsExcept_promise (Scc.Sem.MemInv.msgsExcept h.core.memInv _) m
       init := fun l => by
@@ -569,11 +573,11 @@ theorem prom_good (hC : WCompat Q D μ Λ arch) (hx : WCompatX Q D) (hwf : Λ.WF
       own := fun st => by
         rw [hx.ownConst1 w t1.st st]; exact X64WakeM0.ownOk_promise' h.own1 m
       cov := Inv2Rely.CohCoversL.promise h.core.cov1 m }
-  have hG : StepG Arch.tso (certSem abi Arch.tso μ t.2 1) 1 (CInv Q D w) (Good Q Λ w) :=
+  have hG : StepG Arch.tso (certSem abi Arch.tso μ t.2 1) 1 (CInv lbs Q D w) (Good Q Λ w) :=
     fun x y hx' hs _ => ⟨(cstep hC hx hcTin hx' hs).1, (cstep hC hx hcTin hx' hs).2.1⟩
   refine ⟨certOkC_prom_good_cfg hG hq hc (p := t.1.mem.last + 1) (List.mem_append_right _ (List.mem_singleton.mpr rfl))
     (Scc.Sem.Memory.get?_append_new), ?_⟩
-  exact certOkC_pot (P := CInv Q D w) (cntT (Q.C w).cT) (passB Q w)
+  exact certOkC_pot (P := CInv lbs Q D w) (cntT (Q.C w).cT) (passB Q w)
     (fun x hx' => by unfold cntT; rw [hx']; rfl)
     (fun x y hx' hs => ⟨(cstep hC hx hcTin hx' hs).1, (cstep hC hx hcTin hx' hs).2.2⟩) hq hc
 
@@ -582,8 +586,8 @@ is `Good` (`prom_good`). Off `cT` it is out of every placed label and the
 source stutters (`post_local`); at `cT` it is the worker's `1` before its
 store with no `c` message yet, and the source worker promises `kc`
 (`prom_c_src`, `cProtS_prom`). -/
-theorem post_prom1 (hC : WCompat Q D μ Λ arch) (hx : WCompatX Q D) (hwf : Λ.WF)
-    (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hex : SrcSem.mainExit s = []) {m : Msg} (hwt : m.tid = 1)
+theorem post_prom1 (hC : WCompat lbs Q D μ Λ arch) (hx : WCompatX Q D) (hwf : Λ.WF)
+    (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hex : SrcSem.mainExit s = []) {m : Msg} (hwt : m.tid = 1)
     (hc : CertOkC Arch.tso (certSem abi Arch.tso μ t.2 1) 1 (Live.Sem.promThread t1 t.1.mem m)
       (t.1.mem.append m).1) :
     ∃ s', (srcS D.p arch).Run s [] s' ∧
@@ -671,10 +675,14 @@ theorem post_prom1 (hC : WCompat Q D μ Λ arch) (hx : WCompatX Q D) (hwf : Λ.W
         obtain ⟨Tc, hTc⟩ := h.src_prom hC (show k ∈ s1.promises by rw [hp]; exact List.mem_cons_self)
         cases hTc
     obtain ⟨a', hcT, hcTa, hcTo⟩ := hC.cT w
-    have hm : m = ⟨wordLoc a', 1, 1⟩ := by
-      obtain ⟨L, V, tid⟩ := m
-      simp only at hL hv hwt
-      rw [hL, hcT, hv, hwt]
+    -- a certified promise is untagged: the certification semantics has no device access
+    have hdev : m.dev = none := Spike.Lib.CertNoDev.certOkC_prom_untagged
+      (Spike.Lib.CertNoDev.soloExec_noDev abi Arch.tso μ t.2 1) hc
+      (List.mem_append_right _ (List.mem_singleton_self _)) Scc.Sem.Memory.get?_append_new
+    have hm : m = ⟨wordLoc a', 1, 1, none⟩ := by
+      obtain ⟨L, V, tid, dev⟩ := m
+      simp only at hL hv hwt hdev
+      rw [hL, hcT, hv, hwt, hdev]
     subst hm
     -- the source worker's promise of `kc`
     obtain ⟨hT0', hS, hlink⟩ := (cProt_iff _ _ _).mp h.prot
@@ -704,8 +712,8 @@ theorem post_prom1 (hC : WCompat Q D μ Λ arch) (hx : WCompatX Q D) (hwf : Λ.W
       (m := ⟨(Q.C w).cS, .num 1, (Q.SR w).S - 1⟩) hcTa hcTo hvr true
     have hcore := core1_append h.core
       (own' := fun i => if i = 0 then Q.own w 0 t0.st s0.stack
-        else Q.own w 1 (Live.Sem.promThread t1 t.1.mem ⟨wordLoc a', 1, 1⟩).st s1'.stack)
-      (w := ⟨wordLoc a', 1, 1⟩) (t1' := Live.Sem.promThread t1 t.1.mem ⟨wordLoc a', 1, 1⟩)
+        else Q.own w 1 (Live.Sem.promThread t1 t.1.mem ⟨wordLoc a', 1, 1, none⟩).st s1'.stack)
+      (w := ⟨wordLoc a', 1, 1, none⟩) (t1' := Live.Sem.promThread t1 t.1.mem ⟨wordLoc a', 1, 1, none⟩)
       (sm' := s.mem.push ⟨(Q.C w).cS, .num 1, (Q.SR w).S - 1⟩) (s1' := s1')
       (ts' := fun k => if k = s.mem.size then some (t.1.mem.last + 1) else ts k)
       (tp' := tp ++ [t.1.mem.last + 1]) (sp' := sp ++ [s.mem.size])
@@ -732,8 +740,8 @@ theorem post_prom1 (hC : WCompat Q D μ Λ arch) (hx : WCompatX Q D) (hwf : Λ.W
       (Inv2Rely.frzS_push h.core.frzS (hC.cSfrz w)) (Inv2Rely.scov_push h.core.scov0 (hC.cSfrz w))
       (Inv2Rely.scov_push h.core.scov1 (hC.cSfrz w)) hown' hdisj hocov hpr hnp
     -- the protocol at `oc = (Tc, kc)`
-    have hT' : CProtT (Q.SR w) (Q.C w) (some (t.1.mem.last + 1, s.mem.size)) (t.1.mem.append ⟨wordLoc a', 1, 1⟩).1
-        (Live.Sem.promThread t1 t.1.mem ⟨wordLoc a', 1, 1⟩)
+    have hT' : CProtT (Q.SR w) (Q.C w) (some (t.1.mem.last + 1, s.mem.size)) (t.1.mem.append ⟨wordLoc a', 1, 1, none⟩).1
+        (Live.Sem.promThread t1 t.1.mem ⟨wordLoc a', 1, 1, none⟩)
         (fun k => if k = s.mem.size then some (t.1.mem.last + 1) else ts k) (tp ++ [t.1.mem.last + 1]) :=
       { tmsg := fun k w' hk hTk hl => by
           by_cases hk' : k = t.1.mem.last + 1
@@ -753,8 +761,8 @@ theorem post_prom1 (hC : WCompat Q D μ Λ arch) (hx : WCompatX Q D) (hwf : Λ.W
           cases hoc'; exact List.mem_append_right _ (List.mem_singleton.mpr rfl) }
     have hS' := cProtS_prom (Tc := t.1.mem.last + 1) (tp' := tp ++ [t.1.mem.last + 1]) (sp' := sp ++ [s.mem.size])
       hS hSle hSpos (by rw [hC.C w]; exact helloC_vs.1) (by rw [hC.C w]; exact helloC_vs.2)
-    have hpt1 : PT1 D w (t.1.mem.append ⟨wordLoc a', 1, 1⟩).1 (s.mem.push ⟨(Q.C w).cS, .num 1, (Q.SR w).S - 1⟩)
-        (Live.Sem.promThread t1 t.1.mem ⟨wordLoc a', 1, 1⟩) s1' :=
+    have hpt1 : PT1 lbs D w (t.1.mem.append ⟨wordLoc a', 1, 1, none⟩).1 (s.mem.push ⟨(Q.C w).cS, .num 1, (Q.SR w).S - 1⟩)
+        (Live.Sem.promThread t1 t.1.mem ⟨wordLoc a', 1, 1, none⟩) s1' :=
       ⟨h.pt1.1, hstk, h.pt1.2.2.1, h.pt1.2.2.2.1, h.pt1.2.2.2.2.1, h.pt1.2.2.2.2.2.1, by simp [s1', hs1p],
         fun k hk => by
           have hk' : k = s.mem.size := by simpa [s1', hs1p] using hk

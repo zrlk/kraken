@@ -1,0 +1,3 @@
+CoreTerm.Trusted : Type
+  | CoreTerm.Trusted.spawn : CoreTerm.Trusted
+  | CoreTerm.Trusted.spawnI : CoreTerm.Trusted

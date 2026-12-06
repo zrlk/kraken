@@ -11,6 +11,8 @@ is an `H1StmtH` with no landing (`Rd := fun _ _ _ _ _ => False`), so the three a
 import Spike.Lib.A64HelloHClW
 import Spike.Lib.A64HelloWcInv3F
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloHClW
 
 open CoreLang CoreTerm
@@ -47,18 +49,18 @@ theorem _root_.Spike.Lib.HelloPreA.H1StmtHF.toH (h1 : H1StmtHF W1 K ar L0 ms1 L 
 theorem cloneInvH_of_I3F (hN : NodesA Λ helloSrc μ rd G own ar (I3 ar L0 ls0 inv0 inv1 inv2) ab Cl)
     (hT : TakeSiteS helloSrc μ (I3 ar L0 ls0 inv0 inv1 inv2)) (hCl : ∀ s, Cl s → pcOf s = clonePcH L)
     (h0 : H0StmtH W0 K L0 ms0 L Start inv0) (h1 : H1StmtHF W1 K ar L0 ms1 L Rd inv1 fr)
-    (h2 : H2StmtH W2 K ar L0 ms2 L endPc Box inv2)
+    (h2 : H2StmtH lbs W2 K ar L0 ms2 L endPc Box inv2)
     {lbl : Lbl} {lsize : Lsize} {s : State} {c : Ctl} {fs : List TermRun.Frame}
     (hI : I3 ar L0 ls0 inv0 inv1 inv2 lbl lsize s c fs) (hs : abi.atSys s = true) {st tl : Nat}
     (hcall : Scc.Sem.Kernel.decode abi.nrs (abi.nr s) (abi.arg s) = some (.clone st tl)) :
-    CloneInvH L endPc lbl s c fs :=
+    CloneInvH lbs L endPc lbl s c fs :=
   cloneInvH_of_I3 hN hT hCl h0 h1.toH h2 hI hs hcall
 
 /-- **Main's state at the clone is `ClonePostH`'s, from `H1StmtHF`** (`hpostH_of`). -/
 theorem hpostH_ofF (hN : NodesA Λ helloSrc μ rd G own ar (I3 ar L0 ls0 inv0 inv1 inv2) ab Cl)
     (hT : TakeSiteS helloSrc μ (I3 ar L0 ls0 inv0 inv1 inv2)) (hCl : ∀ s, Cl s → pcOf s = clonePcH L)
     (h0 : H0StmtH W0 K L0 ms0 L Start inv0) (h1 : H1StmtHF W1 K ar L0 ms1 L Rd inv1 fr)
-    (h2 : H2StmtH W2 K ar L0 ms2 L endPc Box inv2)
+    (h2 : H2StmtH lbs W2 K ar L0 ms2 L endPc Box inv2)
     {lbl : Lbl} {lsize : Lsize} {s : State} {c : Ctl} {fs : List TermRun.Frame}
     (hI : I3 ar L0 ls0 inv0 inv1 inv2 lbl lsize s c fs) (hs : abi.atSys s = true) {st tl : Nat}
     (hcall : Scc.Sem.Kernel.decode abi.nrs (abi.nr s) (abi.arg s) = some (.clone st tl)) :

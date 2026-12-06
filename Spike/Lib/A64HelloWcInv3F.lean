@@ -13,6 +13,8 @@ twins below take `H1StmtHF`).
 -/
 import Spike.Lib.A64HelloWcInv3
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloPreA
 
 open Kraken Kraken.Promising Kraken.Promising.AArch64
@@ -51,10 +53,10 @@ variable {W0 : FragS isaLSE2} {K : State → State → Prop} {L0 : Lbl} {ls0 : L
 
 /-- **`i3_cloneInvH` from `H1StmtHF`**: every pair of `I3` at the clone is in `CloneInvH` at its placement. -/
 theorem i3_cloneInvHF (h0 : H0StmtH W0 K L0 ms0 L Start inv0) (h1 : H1StmtHF W1 K ar L0 ms1 L Rd inv1 fr)
-    (h2 : H2StmtH W2 K ar L0 ms2 L endPc Box inv2)
+    (h2 : H2StmtH lbs W2 K ar L0 ms2 L endPc Box inv2)
     {lbl : Lbl} {lsize : Lsize} {s : State} {c : Ctl} {fs : List TermRun.Frame}
     (hI : I3 ar L0 ls0 inv0 inv1 inv2 lbl lsize s c fs) (hpc : pcOf s = clonePcH L) :
-    CloneInvH L endPc lbl s c fs := by
+    CloneInvH lbs L endPc lbl s c fs := by
   rcases hI with ⟨-, -, hi⟩ | ⟨l, b, n, hl, hb, -, -, hi⟩ | ⟨l, b, n, l', b', n', hl, hb, hl', hb', rfl, -, hi⟩
   · exact absurd hpc (h0.2.2 s c fs hi)
   · exact absurd hpc ((h1 l b n hl hb).2.2 s c fs hi)

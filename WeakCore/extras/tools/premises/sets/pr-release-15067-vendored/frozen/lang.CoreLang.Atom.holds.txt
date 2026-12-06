@@ -1,0 +1,7 @@
+CoreLang.Atom : Type
+CoreLang.Atom.holds : CoreLang.Atom → Option Nat → Bool
+  := fun x x_1 =>
+  match x, x_1 with
+  | CoreLang.Atom.none, x => true
+  | CoreLang.Atom.word, w => w == some 1
+  | CoreLang.Atom.pair, w => w == some 1 || w == some 2

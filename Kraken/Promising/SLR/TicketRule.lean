@@ -96,6 +96,16 @@ def _root_.Kraken.Promising.EvTree.EraseWPRDSX (X : Ghost → Config I → Prop)
           EvTree.EraseWPRDSX X A tid iv rF T c t g₀ Post (ret true) r' g' cx') ∧
       (xcl = true → EvTree.EraseWPRDSX X A tid iv rF T c t g₀ Post (ret false) r g (xclFailCtx cx l))
   | .fence k ret, r, g, cx => EvTree.EraseWPRDSX X A tid iv rF T c t g₀ Post (ret ()) r g (fenceStep cx k)
+  | .devRead k pr dl vals ret, r, g, cx =>
+      ∀ x ∈ devSuccs A tid iv cx (.rd k) pr dl vals,
+        ErAtX X rF T c t tid r g cx → cx.Inv tid → c.mem.last ≤ cx.mem.last →
+        ∃ r' g', ErAtX X rF T c t tid r' g' x.2 ∧ RStep c.mem.last r g r' g' x.2 ∧
+          EvTree.EraseWPRDSX X A tid iv rF T c t g₀ Post (ret x.1) r' g' x.2
+  | .devWrite k pr dl wv ret, r, g, cx =>
+      ∀ x ∈ devSuccs A tid iv cx (.wr k) pr dl [wv],
+        ErAtX X rF T c t tid r g cx → cx.Inv tid → c.mem.last ≤ cx.mem.last →
+        ∃ r' g', ErAtX X rF T c t tid r' g' x.2 ∧ RStep c.mem.last r g r' g' x.2 ∧
+          EvTree.EraseWPRDSX X A tid iv rF T c t g₀ Post (ret ()) r' g' x.2
   | .rmw k noRet l op ret, r, g, cx =>
       ∀ x ∈ readSuccs A iv (fenceOptCtx A cx) (if noRet then .plain else (A.rmwKind k).loadKind) false l noRet,
         (op x.2.1 = none → EvTree.EraseWPRDSX X A tid iv rF T c t g₀ Post (ret x.2.1) r g (fenceOptCtx A x.2.2)) ∧
@@ -140,6 +150,30 @@ theorem runTree_eraseWPRDSX {Post : σ → Res → Ghost → Ctx → Prop} (r₀
     obtain ⟨r', g', E', hR, hw'⟩ := hw x hx (E.congr hm hp)
     exact ih x.2.1 r' g' x.2.2 s cx' h E' (readSuccs_inv A tid iv hx hi).1 hw'
       ⟨by rw [hm]; exact hk.1, hk.2.trans hR hv.wfloor⟩
+  | devRead k pr dl vals ret ih =>
+    intro r g cx s cx' h E hi hw hk
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨x, hx, h⟩ := h
+    obtain ⟨r', g', E', hR, hw'⟩ := hw x hx E hi hk.1
+    have hv := devSuccs_vmono A tid iv hx
+    have hl : cx.mem.last ≤ x.2.mem.last := by
+      rcases devSuccs_mem A tid iv hx with h0 | h0
+      · rw [h0]; exact Nat.le_refl _
+      · rw [h0, Memory.last_append]; exact Nat.le_succ _
+    exact ih x.1 r' g' x.2 s cx' h E' (devSuccs_inv A tid iv hx hi).1 hw'
+      ⟨Nat.le_trans hk.1 hl, hk.2.trans (hR.toG g₀) hv.wfloor⟩
+  | devWrite k pr dl wv ret ih =>
+    intro r g cx s cx' h E hi hw hk
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨x, hx, h⟩ := h
+    obtain ⟨r', g', E', hR, hw'⟩ := hw x hx E hi hk.1
+    have hv := devSuccs_vmono A tid iv hx
+    have hl : cx.mem.last ≤ x.2.mem.last := by
+      rcases devSuccs_mem A tid iv hx with h0 | h0
+      · rw [h0]; exact Nat.le_refl _
+      · rw [h0, Memory.last_append]; exact Nat.le_succ _
+    exact ih () r' g' x.2 s cx' h E' (devSuccs_inv A tid iv hx hi).1 hw'
+      ⟨Nat.le_trans hk.1 hl, hk.2.trans (hR.toG g₀) hv.wfloor⟩
   | store k xcl l v ret ih =>
     intro r g cx s cx' h E hi hw hk
     simp only [runTree, List.mem_append] at h
@@ -147,7 +181,7 @@ theorem runTree_eraseWPRDSX {Post : σ → Res → Ghost → Ctx → Prop} (r₀
     · rw [List.mem_ite_nil_left, List.mem_flatMap] at h
       obtain ⟨-, c0, hc0, h⟩ := h
       rcases hw.1 c0 hc0 E hi hk.1 with ho | ⟨r', g', E', hR, hw'⟩
-      · exact .inr (ho.dord (runTree_dord A tid iv _ c0 s cx' h))
+      · exact .inr (runTree_overtaken _ c0 s cx' h ho)
       · obtain ⟨tw, hev⟩ := writeSuccs_writeEv A tid _ hc0 hi
         have hv := writeSuccs_vmono A tid hc0
         exact ih true r' g' c0 s cx' h E' (writeSuccs_inv A tid _ hc0 hi).1 hw'
@@ -188,8 +222,7 @@ theorem runTree_eraseWPRDSX {Post : σ → Res → Ghost → Ctx → Prop} (r₀
       obtain ⟨c3, hc3, h⟩ := h
       change Except.ok (s, cx') ∈ runTree A tid iv (rmwAfter A k noRet l c3) (ret old) at h
       rcases hws new hop c3 hc3 E2 hi hk.1 with ho | ⟨r', g', E3, hR, hw3⟩
-      · refine .inr (ho.dord ?_)
-        refine Ctx.DOrd.trans ?_ (runTree_dord A tid iv _ _ s cx' h)
+      · refine .inr (runTree_overtaken _ _ s cx' h (ho.dord ?_))
         unfold rmwAfter
         exact (Ctx.DOrd.rmwPost A c3 k noRet l).trans (Ctx.DOrd.fenceOpt _ A.rmwFence .sy)
       · obtain ⟨hm4, hp4⟩ := rmwAfter_memProm A k noRet l c3
@@ -220,6 +253,14 @@ theorem _root_.Kraken.Promising.EvTree.EraseWPRDSX.mono {g₀ : Ghost} {Post Q :
     · exact .inl ho
     · exact .inr ⟨r', g', E', hR, ih true r' g' cx' hw⟩
   | fence k ret ih => exact fun r g cx h => ih () r g _ h
+  | devRead k pr dl vals ret ih =>
+    refine fun r g cx h x hx E hi hm => ?_
+    obtain ⟨r', g', E', hR, hw⟩ := h x hx E hi hm
+    exact ⟨r', g', E', hR, ih x.1 r' g' _ hw⟩
+  | devWrite k pr dl wv ret ih =>
+    refine fun r g cx h x hx E hi hm => ?_
+    obtain ⟨r', g', E', hR, hw⟩ := h x hx E hi hm
+    exact ⟨r', g', E', hR, ih () r' g' _ hw⟩
   | rmw k noRet l op ret ih =>
     refine fun r g cx h x hx => ⟨fun hop => ih x.2.1 r g _ ((h x hx).1 hop), fun new hop cx' hc E hi hm => ?_⟩
     rcases (h x hx).2 new hop cx' hc E hi hm with ho | ⟨r', g', E', hR, hw⟩
@@ -245,6 +286,14 @@ theorem _root_.Kraken.Promising.EvTree.EraseWPRDS.toX {g₀ : Ghost} {Post : σ 
     · exact .inl ho
     · exact .inr ⟨r', g', ⟨E', hX _ _⟩, hR, ih true r' g' cx' hw⟩
   | fence k ret ih => exact fun r g cx h => ih () r g _ h
+  | devRead k pr dl vals ret ih =>
+    refine fun r g cx h x hx E hi hm => ?_
+    obtain ⟨r', g', E', hR, hw⟩ := h x hx E.1 hi hm
+    exact ⟨r', g', ⟨E', hX _ _⟩, hR, ih x.1 r' g' _ hw⟩
+  | devWrite k pr dl wv ret ih =>
+    refine fun r g cx h x hx E hi hm => ?_
+    obtain ⟨r', g', E', hR, hw⟩ := h x hx E.1 hi hm
+    exact ⟨r', g', ⟨E', hX _ _⟩, hR, ih () r' g' _ hw⟩
   | rmw k noRet l op ret ih =>
     refine fun r g cx h x hx => ⟨fun hop => ih x.2.1 r g _ ((h x hx).1 hop), fun new hop cx' hc E hi hm => ?_⟩
     rcases (h x hx).2 new hop cx' hc E.1 hi hm with ho | ⟨r', g', E', hR, hw⟩
@@ -391,7 +440,7 @@ theorem NPSafeP.of_ruleRXGSX {G : PrepayGuard I} {X : Ghost → Config I → Pro
 /-- **Theorem 1′ over `Erase ∧ X` for taking rules at the current guard**
 (`theorem1IIPureX'` at `G₀` with option (S)'s frame): the consumer of
 `NPSafeP.of_ruleRXGSX`. -/
-theorem theorem1IIPureX_G₀_S {X : Ghost → Config I → Prop} {Fresh : Memory → Msg → Prop}
+theorem theorem1IIPureX_G₀_S [I.NoDev] {X : Ghost → Config I → Prop} {Fresh : Memory → Msg → Prop}
     (hX : XPromiseLaw X Fresh) [I.LawfulState] (A : Arch) (fuel : Nat) :
     Theorem1IIPureX' (I := I) G₀ G₀ (K2Scope (model I) AllocIds) X Fresh A fuel :=
   theorem1IIPureX' hX guardOK_G₀ guardOK_G₀ (fun _ _ _ _ _ h => h) k2OK_allocIds A fuel

@@ -157,10 +157,11 @@ location the run reads) the side condition is trivial. -/
 theorem runTree_memExt {σ : Type} {iv : InstrViews} (tree : EvTree σ) {c : Ctx} (hb : c.Bnd) (hp : c.prom = [])
     (hiv : iv.Le c.mem.last) {M' : Memory} (hM : c.mem.Prefix M') {L : Loc → Prop}
     (hL : ∀ s' w, c.mem.last < s' → M'.get? s' = some w → L w.loc)
-    (hsf : StaleFree A tid iv c.mem.last L c tree) {s : σ} {c₂ : Ctx} (h : .ok (s, c₂) ∈ runTree A tid iv c tree) :
+    (hsf : StaleFree A tid iv c.mem.last L c tree) {s : σ} {c₂ : Ctx} (h : .ok (s, c₂) ∈ runTree A tid iv c tree)
+    (hnd : tree.NoDev := by nodev_auto) :
     ∃ ρ' : TMap, ∃ c₂', .ok (s, c₂') ∈ runTree A tid iv { c with mem := M' } tree ∧
       CtxRel ρ' c₂ c₂' ∧ ∀ t ≤ c.mem.last, ρ'.dom t ∧ ρ'.f t = t := by
-  obtain ⟨ρ', c₂', h', hs', hag, -⟩ := runTree_sim A tid tree _ c _ s c₂ (SimInv.memExt hb hp hiv hM hL) hsf h
+  obtain ⟨ρ', c₂', h', hs', hag, -⟩ := runTree_sim A tid tree _ c _ s c₂ (SimInv.memExt hb hp hiv hM hL) hsf h hnd
   exact ⟨ρ', c₂', h', hs'.rel, fun t ht => hag.1 t ht⟩
 
 /-- **Prototype (memory extension, solo run).** A bounded thread's (promises
@@ -169,7 +170,7 @@ thread from any extension `M'` of `M` whose new messages are to locations in
 `L`: register views and views at most the floor images, memories related, the
 base `[0, |M|]` mapped identically. (With `L = ∅`, `ThreadNP.toSF` supplies
 `StaleFree`.) -/
-theorem threadNP_memExt {I : ISA} {t : Thread I} {M M' : Memory} (hb : t.Bnd M.last)
+theorem threadNP_memExt {I : ISA} [I.NoDev] {t : Thread I} {M M' : Memory} (hb : t.Bnd M.last)
     (hpb : ∀ s ∈ t.prom, s ≤ M.last)
     (hM : M.Prefix M') {L : Loc → Prop} (hL : ∀ s' w, M.last < s' → M'.get? s' = some w → L w.loc)
     {r : Thread I × Memory} (h : ThreadSF A tid M.last L (t, M) r) :
@@ -196,7 +197,7 @@ theorem threadNP_memExt {I : ISA} {t : Thread I} {M M' : Memory} (hb : t.Bnd M.l
 target thread whose views and register views are at most the source's
 (`ThreadRel`), with the same promises, follows every promise-free solo run of
 the bounded source thread, with no side condition. -/
-theorem threadNP_env {I : ISA} {t t' : Thread I} {M : Memory} (hb : t.Bnd M.last)
+theorem threadNP_env {I : ISA} [I.NoDev] {t t' : Thread I} {M : Memory} (hb : t.Bnd M.last)
     (hpb : ∀ s ∈ t.prom, s ≤ M.last) (hT : ThreadRel (TMap.idUpTo M.last) t t')
     {r : Thread I × Memory} (h : ThreadNP A tid (t, M) r) :
     ∃ ρ' : TMap, ∃ r' : Thread I × Memory, ThreadNP A tid (t', M) r' ∧
@@ -212,7 +213,7 @@ theorem threadNP_env {I : ISA} {t t' : Thread I} {M : Memory} (hb : t.Bnd M.last
 /-- **B2 shape (certification transport, memory extension).** If a bounded
 thread certifies in `M` (`CertOk`) by a run that is `StaleFree` for the
 locations written by `M' ∖ M`, it certifies in every extension `M'`. -/
-theorem certOk_memExt {I : ISA} {t : Thread I} {M M' : Memory} (hb : t.Bnd M.last)
+theorem certOk_memExt {I : ISA} [I.NoDev] {t : Thread I} {M M' : Memory} (hb : t.Bnd M.last)
     (hpb : ∀ s ∈ t.prom, s ≤ M.last) (hM : M.Prefix M') {L : Loc → Prop}
     (hL : ∀ s' w, M.last < s' → M'.get? s' = some w → L w.loc)
     {r : Thread I × Memory} (h : ThreadSF A tid M.last L (t, M) r) (hr : r.1.prom = []) :

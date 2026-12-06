@@ -1,0 +1,14 @@
+CoreLang.Kind : Type
+CoreLang.Pred : Type
+CoreLang.Ty : Type
+TermRun.sumHead : CoreLang.Ty → Bool
+  eq_def ∀ (x : CoreLang.Ty),
+  TermRun.sumHead x =
+    match x with
+    | σ.sum τ => true
+    | t.refine ψ => TermRun.sumHead t
+    | t.iall => TermRun.sumHead t
+    | t.iex => TermRun.sumHead t
+    | t.mu => TermRun.sumHead t
+    | CoreLang.Ty.tex κ t => TermRun.sumHead t
+    | x => false

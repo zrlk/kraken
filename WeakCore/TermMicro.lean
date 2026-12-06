@@ -11,8 +11,8 @@ performs one event per step; other threads interleave between events.
 Nothing in `TermRun` changes: `tstep` and every lemma about it stay valid.
 
 Built by check-promises.sh (`leanb TermMicro`).  The micro configuration
-mirrors the coarse one: the thread capacity `Cfg.cap`/`Cfg.n` (labels are
-striped by it), the proof-only `G.zf`/`G.pf` fields, the `δ` output of `TOut`,
+mirrors the coarse one: the retired stripe `Cfg.n` (the constant 1; no bound on
+threads or labels), the proof-only `G.zf`/`G.pf` fields, the `δ` output of `TOut`,
 and every field of `SysInvN` (see `SysInvMμ`).  The micro core (`evalOp_eq`,
 `tstep_plan`, `tstep_eq_run`) is independent of the details of the store,
 load and RMW rules: it holds unchanged with store forwarding (`VState.fwd`),
@@ -287,7 +287,7 @@ theorem projM_eq (g : G) (s : St) (t : Ty) (ws : List Word) :
 def opPure : Op → Bool
   | .inl .. | .inr .. | .new _ _ | .publish _ | .intoRgn .. | .load .. | .store .. | .fence _ | .ldp .. | .stp ..
   | .fetch .. | .ldl .. | .ldlw .. | .stlw .. | .stl .. | .xchg .. | .xchgAt .. | .loadAt .. | .xchgAtF ..
-  | .loadAtF .. | .newBuf .. | .bufInit .. => false
+  | .loadAtF .. | .newBuf .. | .bufInit .. | .devNew .. => false
   | _ => true
 
 theorem optBind_eq {α β : Type} (o : Option α) (f : α → Option β) :
@@ -551,6 +551,26 @@ def evalOpP (g : G) (env : Env) (σs : List Ty) : Op → Plan (Ty × List Word)
               | _, _ => .fail
           | _, _, _ => .fail
       | _, _, _ => .fail
+  -- (Dev) creation fails (`null`), or the allocation plan and then the release fence
+  | .devNew _ none τ =>
+      match accs τ, zeroWords τ with
+      | some us, some zs =>
+          .alt (.done (.ptrOpt .dev τ, [cst .null]))
+            ((allocP us (zs.map cst)).bind fun pw => .ev (.fence .st) fun _ => .done (.ptrOpt .dev τ, [pw]))
+      | _, _ => .fail
+  -- (Dev, arrays R4) with a length: `null`, or the `allocBuf` event of `k` zero-filled cells and then the fence
+  | .devNew _ (some len) τ =>
+      match evalAt env len with
+      | some x =>
+          match numOf x.2, accs τ, zeroWords τ with
+          | some k, some us, some zs =>
+              .alt (.done (.ptrOpt .dev (.array (.lit k) τ), [cst .null]))
+                (.ev (.alloc (k * nWords us) (some zs)) fun r =>
+                  match r with
+                  | [pw] => .ev (.fence .st) fun _ => .done (.ptrOpt .dev (.array (.lit k) τ), [pw])
+                  | _ => .fail)
+          | _, _, _ => .fail
+      | none => .fail
   | op => ofList ((evalOp g env σs default op).map (·.2))
 
 theorem filterMap_eq_flatMap {α β : Type} (f : α → Option β) (l : List α) :
@@ -560,6 +580,31 @@ theorem filterMap_eq_flatMap {α β : Type} (f : α → Option β) (l : List α)
   | cons a l ih =>
       simp only [List.filterMap_cons, List.flatMap_cons, ih]
       cases f a <;> rfl
+
+/-- (Dev) `devNew` is its plan. -/
+theorem evalOp_eq_devNew (g : G) (env : Env) (σs : List Ty) (s : St) (hd : At) (l : Option At) (τ : Ty) :
+    evalOp g env σs s (.devNew hd l τ) = run g (evalOpP g env σs (.devNew hd l τ)) s := by
+  cases l with
+  | some len =>
+    simp only [evalOp, evalOpP]
+    cases evalAt env len with
+    | none => rfl
+    | some x =>
+      obtain ⟨t, ws⟩ := x
+      simp only
+      cases numOf ws <;> cases accs τ <;> cases zeroWords τ <;>
+        first | rfl | simp only [run, evSem, List.flatMap_cons, List.flatMap_nil, List.append_nil,
+          List.singleton_append, List.cons_append, List.nil_append]
+  | none =>
+    simp only [evalOp, evalOpP]
+    cases accs τ with
+    | none => rfl
+    | some us =>
+      cases zeroWords τ with
+      | none => rfl
+      | some zs =>
+        simp only [run, run_bind, ← alloc_eq, evSem, List.flatMap_cons, List.flatMap_nil, List.append_nil,
+          List.singleton_append, List.map_eq_flatMap]
 
 /-- `evalOp_eq` for `bufInit` (its result type is matched on `t` too). -/
 theorem evalOp_eq_bufInit (g : G) (env : Env) (σs : List Ty) (s : St) (b i x : At) :
@@ -612,6 +657,7 @@ theorem evalOp_eq (g : G) (env : Env) (σs : List Ty) (s : St) (op : Op) :
     cases op <;> simp only [opPure, Bool.false_eq_true] at hp <;> simp only [evalOpP, run_ofList, List.map_map] <;> rfl
   · cases op <;> simp only [opPure, not_true_eq_false] at hp
     case bufInit b i x => exact evalOp_eq_bufInit g env σs s b i x
+    case devNew hd l τ => exact evalOp_eq_devNew g env σs s hd l τ
     all_goals simp only [evalOp, evalOpP]
     all_goals (try simp only [bind, optBind_eq, optMap_eq, ol])
     all_goals (repeat' split)
@@ -861,14 +907,15 @@ structure CfgM where
   pairs : List Ts := []
   ths   : Array TThM
   lbase : Nat := 0
+  /-- (Dev) the start's reserved device labels `devLo .. devLo+nDev-1` (below `lbase`; memory-free) -/
+  devLo : Nat := 0
+  nDev : Nat := 0
   boxFence : Bool := true
-  /-- see `Cfg.cap` (thread capacity) -/
-  cap : Nat := 0
   /-- see `Cfg.trace` (E1: the observable events so far) -/
   trace : List Event := []
 
-/-- `Cfg.n`: labels are striped by the capacity. -/
-def CfgM.n (c : CfgM) : Nat := max c.cap c.ths.size
+/-- `Cfg.n`: the retired stripe width, the constant 1. -/
+def CfgM.n (_c : CfgM) : Nat := 1
 
 /-- `tysOf` of a micro configuration: every thread's records (a busy thread's are its base's). -/
 def tysOfM (c : CfgM) (l : AllocLabel) : Option (Ty × Bool) :=
@@ -897,7 +944,7 @@ def promiseM (c : CfgM) (i : Nat) (a : Address) (v : Val) (w : Ts) : CfgM :=
 /-- A coarse configuration as a micro one: every thread idle. -/
 def embed (c : Cfg) : CfgM :=
   { mem := c.mem, pairs := c.pairs, ths := c.ths.map .idle, lbase := c.lbase, boxFence := c.boxFence,
-    cap := c.cap, trace := c.trace }
+    trace := c.trace, devLo := c.devLo, nDev := c.nDev }
 
 /-- Micro steps of thread `i` alone, promises included (also mid-op). -/
 inductive SoloM (p : Prog) (k : Promises.Knobs) (arch : Arch) (i : Nat) : CfgM → CfgM → Prop
@@ -906,6 +953,8 @@ inductive SoloM (p : Prog) (k : Promises.Knobs) (arch : Arch) (i : Nat) : CfgM �
   | prom {c c''} (a v w) : w < c.mem.size → SoloM p k arch i (promiseM c i a v w) c'' →
       SoloM p k arch i c c''
   | ext {c c' c''} : c' ∈ extSteps c i → SoloM p k arch i (embed c') c'' → SoloM p k arch i (embed c) c''
+  /-- (Dev) a havoc move (`HavocStep`) of an idle thread. -/
+  | havoc {c c' c''} : HavocStep k arch c i c' → SoloM p k arch i (embed c') c'' → SoloM p k arch i (embed c) c''
 
 /-- Idle with no outstanding promise. -/
 def TThM.clear : TThM → Bool
@@ -924,6 +973,9 @@ inductive StepM (p : Prog) (k : Promises.Knobs) (arch : Arch) : CfgM → CfgM �
   | thread {c c'} (i) : c' ∈ threadStepsM p k arch c i → CertifiedM p k arch c' i → StepM p k arch c c'
   | prom {c} (i a v w) : i < c.ths.size → w < c.mem.size →
       CertifiedM p k arch (promiseM c i a v w) i → StepM p k arch c (promiseM c i a v w)
+  /-- (Dev) a havoc move (`HavocStep`) of an idle thread, after which `i` is certified. -/
+  | havoc {c c'} (i) : i < c.ths.size → HavocStep k arch c i c' → CertifiedM p k arch (embed c') i →
+      StepM p k arch (embed c) (embed c')
 
 inductive StepsM (p : Prog) (k : Promises.Knobs) (arch : Arch) : CfgM → CfgM → Prop
   | refl (c : CfgM) : StepsM p k arch c c
@@ -944,6 +996,7 @@ theorem SoloM.trans {i : Nat} {c c' c'' : CfgM} (h1 : SoloM p k arch i c c') (h2
   | thread hs _ ih => exact .thread hs (ih h2)
   | prom a v w hw _ ih => exact .prom a v w hw (ih h2)
   | ext hs _ ih => exact .ext hs (ih h2)
+  | havoc hs _ ih => exact .havoc hs (ih h2)
 
 theorem ThPath.solo {i : Nat} {c c' : CfgM} (h : ThPath p k arch i c c') : SoloM p k arch i c c' := by
   induction h with
@@ -1082,6 +1135,7 @@ theorem solo_sim {i : Nat} {c c' : Cfg} (h : Solo p k arch i c c') : SoloM p k a
       rw [promise_embed]
       exact ih
   | ext hs _ ih => exact .ext hs ih
+  | havoc hs _ ih => exact .havoc hs ih
 
 theorem noPromises_embed (c : Cfg) (i : Nat) : noPromisesM (embed c) i = noPromises c i := by
   unfold noPromisesM noPromises
@@ -1111,6 +1165,7 @@ theorem step_sim {c c' : Cfg} (h : Step p k arch c c') : StepsM p k arch (embed 
       refine .step (.prom i a v w (by simpa [embed] using hi) hw ?_) (.refl _)
       rw [promise_embed]
       exact certified_certifiedM hc
+  | havoc i hi hs hc => exact .step (.havoc i hi hs (certified_certifiedM hc)) (.refl _)
 
 /-- Coarse runs are micro runs: the coarse reachable set embeds in the micro one. -/
 theorem steps_sim {c c' : Cfg} (h : TermStep.Steps p k arch c c') : StepsM p k arch (embed c) (embed c') := by
@@ -1133,7 +1188,7 @@ open CoreTyping TermClose TermTv TermSound TermMem TermStep TermCut TermSys Term
 local fields current. -/
 def baseCfg (c : CfgM) : Cfg :=
   { mem := c.mem, pairs := c.pairs, ths := c.ths.map TThM.base, lbase := c.lbase, boxFence := c.boxFence,
-    cap := c.cap, trace := c.trace }
+    trace := c.trace, devLo := c.devLo, nDev := c.nDev }
 
 /-- The events performed so far: `tr` (each event with its result words) leads
 from plan `p` to the residual `q`, `alt` choices resolved on the way. -/
@@ -1235,11 +1290,12 @@ structure SysInvMμ (p : Prog) (k : Promises.Knobs) (arch : Arch) (Init : Res) (
   stoLay : Promises.Knobs.storeDepRts k = true → ∀ (l : WeakMem.AllocLabel) (cl : TermSound.Cell), TermCut.GEnv.sto Eg l = some cl → TermSound.LayT (TermSound.Cell.ty cl)
   boxPlantSep : Promises.Knobs.storeDepRts k = true → TermPtrRts.BoxPlantSep Eg Tot HP (baseCfg c)
   fgnCnt : Promises.Knobs.storeDepRts k = true → TermMain.FgnPromCntG Eg (baseCfg c)
-  pool : ∃ pl, TermPool.PoolTag Eg (baseCfg c) pl ∧ TermOverCr.OverCrG Eg (baseCfg c) (TermPool.crPl cr pl) ∧ (∃ M, MintOK M ∧ (TermSys.thSum (Array.size (TermRun.Cfg.ths (baseCfg c))) fun i => Tot i + TermSys.pSumAt (baseCfg c) i (TermPool.crPl cr pl i) + HP i) + HS ≤ Init + M + TermSys.thSum (Array.size (TermRun.Cfg.ths (baseCfg c))) fun i => TermSys.pSumAt (baseCfg c) i (db i)) ∧ (∀ (key : TermSound.Key), TermMain.ExclKey key → TermMain.KeyNet (baseCfg c) Tot HP HS (TermPool.crPl cr pl) db key) ∧ ∃ rc, TermMain.RidOK (baseCfg c) Tot HP HS (TermPool.crPl cr pl) db rc
+  pool : ∃ pl, TermPool.PoolTag Eg (baseCfg c) pl ∧ TermGuardA.OverCrGA Eg (baseCfg c) (TermPool.crPl cr pl) ∧ (∃ M, MintOK M ∧ (TermSys.thSum (Array.size (TermRun.Cfg.ths (baseCfg c))) fun i => Tot i + TermSys.pSumAt (baseCfg c) i (TermPool.crPl cr pl i) + HP i) + HS ≤ Init + M + TermSys.thSum (Array.size (TermRun.Cfg.ths (baseCfg c))) fun i => TermSys.pSumAt (baseCfg c) i (db i)) ∧ (∀ (key : TermSound.Key), TermMain.ExclKey key → TermMain.KeyNet (baseCfg c) Tot HP HS (TermPool.crPl cr pl) db key) ∧ ∃ rc, TermMain.RidOK (baseCfg c) Tot HP HS (TermPool.crPl cr pl) db rc
   plantIdx : Promises.Knobs.storeDepRts k = true → TermPlantAtT.PlantIdxG TermPtrRts.tminG Eg Tot HP (baseCfg c)
   cfgCoh : TermLiveProps.CfgCoh (baseCfg c)
   stoW : ∀ (l : WeakMem.AllocLabel) (cl : TermSound.Cell), TermCut.GEnv.sto Eg l = some cl → TermA4.wrapTop (TermSound.Cell.ty cl) = true
   freshU : TermSys.FreshU (TermRun.Cfg.n (baseCfg c)) Eg (baseCfg c) Tot HP HS cr
+  cohNPE : TermGuardA.OwnCohNoProm Eg (baseCfg c)
 
 def SysInvMμx (p : Prog) (k : Promises.Knobs) (arch : Arch) (Init : Res) (MintOK : Res → Prop) (c : CfgM) : Prop :=
   ∃ (Eg : GEnv) (Tot HP : Nat → Res) (HS : Res) (cr db : Nat → Ts → Res),
@@ -1314,7 +1370,8 @@ theorem sysInvM_embed {c : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {c
       plantIdx := by first | (rw [hb]; exact h.plantIdx) | exact h.plantIdx,
       cfgCoh := by first | (rw [hb]; exact h.cfgCoh) | exact h.cfgCoh,
       stoW := by first | (rw [hb]; exact h.stoW) | exact h.stoW,
-      freshU := by first | (rw [hb]; exact h.freshU) | exact h.freshU }
+      freshU := by first | (rw [hb]; exact h.freshU) | exact h.freshU,
+      cohNPE := by first | (rw [hb]; exact h.cohNPE) | exact h.cohNPE }
   · intro i th hth
     rw [embed_get] at hth
     obtain ⟨th', h1, h2⟩ := Option.map_eq_some_iff.1 hth

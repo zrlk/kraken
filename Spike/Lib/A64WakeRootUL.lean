@@ -15,6 +15,8 @@ by `inv0_down`/`inv0_up`.
 import Spike.Lib.A64WakeLand2
 import Spike.Lib.A64WakeStartH0U
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.WakePh.RootUL
 
 open CoreLang CoreTerm
@@ -73,13 +75,14 @@ local notation "Ly" => RuntimeLayout.ofPlaceW hp IW
 set_option hygiene false in
 local notation "R1" => Spike.Lib.A64.Rt.PreChild.r1Of (Ly).lab
 
+variable (lbs) in
 /-- **The root's context with the child's stack unmapped.** -/
-def CtxRU (E : Entry) : FragS isaLSE2 := fun s c fs => Land.CtxR hp IW ls0 E s c fs ∧ U R1 s
+def CtxRU (E : Entry) : FragS isaLSE2 := fun s c fs => Land.CtxR lbs hp IW ls0 E s c fs ∧ U R1 s
 
 /-- **`W0W`'s outside moves keep `r1Of` unmapped**: the take of `r0Of`
 (`X0W`), disjoint from it; a `clone` refusal sets registers only. -/
 theorem takeU (E : Entry) (hA13 : Scc.Cert.Spawn.A64.a13data (Ly).Λ o.prog o.secs = true) (Cx : FragS isaLSE2) :
-    ∀ s c fs, W0W hp IW E Spike.Lib.A64.WakeWf.DtW Cx (ls0 E) (frM E) s c fs → ∀ s',
+    ∀ s c fs, W0W lbs hp IW E Spike.Lib.A64.WakeWf.DtW Cx (ls0 E) (frM E) s c fs → ∀ s',
       TakeCKS (Spike.Lib.WakeOSide.aW hp IW E) (Spike.Lib.WakeOD.ClW hp IW) s s' → U R1 s → U R1 s' := by
   obtain ⟨-, -, -, -, hd, hw0, hw1⟩ :=
     Spike.Lib.WakeOSide.ranges_W hp IW (Spike.Lib.A64.WakePh.StartPlaceLy.hsub1_W hp IW hA13)
@@ -90,36 +93,36 @@ theorem takeU (E : Entry) (hA13 : Scc.Cert.Spawn.A64.a13data (Ly).Λ o.prog o.se
   · exact hu
 
 set_option hygiene false in
-local notation "I0" => Spike.Lib.WakeRoot.inv0R hp IW ls0
+local notation "I0" => Spike.Lib.WakeRoot.inv0R lbs hp IW ls0
 
 /-- **`inv0R` at `CtxRU` is at `CtxR`** (`w0_mono`; `msBot` reads `Ctx` only
 through `W1`, which drops it). -/
-theorem inv0_down (E : Entry) : ∀ s c fs, I0 (CtxRU hp ls0) frM E s c fs → I0 (Land.CtxR hp IW ls0) frM E s c fs :=
+theorem inv0_down (E : Entry) : ∀ s c fs, I0 (CtxRU lbs hp ls0) frM E s c fs → I0 (Land.CtxR lbs hp IW ls0) frM E s c fs :=
   fun _ _ _ ⟨inv, h, hi⟩ => ⟨inv, segInvS_weakW h fun _ _ _ h => w0_mono h (·.1), hi⟩
 
 /-- **`inv0R` at `CtxR` with `r1Of` unmapped is at `CtxRU`** (`keepUn` on
 `GfpS`, `takeU`). -/
 theorem inv0_up (E : Entry) (hA13 : Scc.Cert.Spawn.A64.a13data (Ly).Λ o.prog o.secs = true) :
-    ∀ s c fs, I0 (Land.CtxR hp IW ls0) frM E s c fs → U R1 s → I0 (CtxRU hp ls0) frM E s c fs :=
+    ∀ s c fs, I0 (Land.CtxR lbs hp IW ls0) frM E s c fs → U R1 s → I0 (CtxRU lbs hp ls0) frM E s c fs :=
   fun s c fs hi hu => A64GfpS.le_gfpS (segInvS_weakW (SegInvS.keepUn (fun _ => rfl) A64GfpS.segInvS_gfpS
     (takeU hp ls0 frM E hA13 _)) fun _ _ _ h => w0_mono h.1 fun hc => ⟨hc, h.2⟩) s c fs ⟨hi, hu⟩
 
 /-- **`hst0` at `CtxRU`** from `hst0` at `CtxR`: its witness with `U r1Of`
 (`keepUn`), true at the loaded thread. -/
 theorem hst0_U (E : Entry) (hE : E.Ok (Ly).Λ) (hA13 : Scc.Cert.Spawn.A64.a13data (Ly).Λ o.prog o.secs = true)
-    (hst0 : SegWS (W0W hp IW E Spike.Lib.A64.WakeWf.DtW (Land.CtxR hp IW ls0 E) (ls0 E) (frM E))
+    (hst0 : SegWS (W0W lbs hp IW E Spike.Lib.A64.WakeWf.DtW (Land.CtxR lbs hp IW ls0 E) (ls0 E) (frM E))
       (TakeCKS (Spike.Lib.WakeOSide.aW hp IW E) (Spike.Lib.WakeOD.ClW hp IW)) Spike.Lib.WakeT1.wakeSrc
-      (Spike.Lib.WakeLoadT.L0T (Ly).Λ) (Spike.Lib.WakeRoot.msBot hp IW ls0 (Land.CtxR hp IW ls0) E)
-      (Spike.Lib.WakeRoot.StartP hp IW E) (fun _ _ _ => False)) :
-    SegWS (W0W hp IW E Spike.Lib.A64.WakeWf.DtW (CtxRU hp ls0 E) (ls0 E) (frM E))
+      (Spike.Lib.WakeLoadT.L0T lbs (Ly).Λ) (Spike.Lib.WakeRoot.msBot lbs hp IW ls0 (Land.CtxR lbs hp IW ls0) E)
+      (Spike.Lib.WakeRoot.StartP lbs hp IW E) (fun _ _ _ => False)) :
+    SegWS (W0W lbs hp IW E Spike.Lib.A64.WakeWf.DtW (CtxRU lbs hp ls0 E) (ls0 E) (frM E))
       (TakeCKS (Spike.Lib.WakeOSide.aW hp IW E) (Spike.Lib.WakeOD.ClW hp IW)) Spike.Lib.WakeT1.wakeSrc
-      (Spike.Lib.WakeLoadT.L0T (Ly).Λ) (Spike.Lib.WakeRoot.msBot hp IW ls0 (CtxRU hp ls0) E)
-      (Spike.Lib.WakeRoot.StartP hp IW E) (fun _ _ _ => False) := by
+      (Spike.Lib.WakeLoadT.L0T lbs (Ly).Λ) (Spike.Lib.WakeRoot.msBot lbs hp IW ls0 (CtxRU lbs hp ls0) E)
+      (Spike.Lib.WakeRoot.StartP lbs hp IW E) (fun _ _ _ => False) := by
   have hsub1 := Spike.Lib.A64.WakePh.StartPlaceLy.hsub1_W hp IW hA13
   obtain ⟨-, -, -, -, -, -, hw1⟩ := Spike.Lib.WakeOSide.ranges_W hp IW hsub1
   obtain ⟨inv, hP, hS⟩ := SegInvS.ofSegWS hst0
   have hS' := segInvS_weakW (SegInvS.keepUn (fun _ => rfl) hS (takeU hp ls0 frM E hA13 _))
-    (W := W0W hp IW E Spike.Lib.A64.WakeWf.DtW (CtxRU hp ls0 E) (ls0 E) (frM E))
+    (W := W0W lbs hp IW E Spike.Lib.A64.WakeWf.DtW (CtxRU lbs hp ls0 E) (ls0 E) (frM E))
     fun _ _ _ h => w0_mono h.1 fun hc => ⟨hc, h.2⟩
   refine ⟨fun s c fs => inv s c fs ∧ U R1 s, fun s c fs hp => ⟨hP s c fs hp, ?_⟩, fun s c fs hi => (hS' s c fs hi).1,
     fun s c fs hi => ⟨fun hk => ((hS' s c fs hi).2.1 hk).mono fun _ _ _ h => h.mono fun _ _ _ => .inl,
@@ -128,14 +131,15 @@ theorem hst0_U (E : Entry) (hE : E.Ok (Ly).Λ) (hA13 : Scc.Cert.Spawn.A64.a13dat
   exact ⟨Scc.Cert.WideA64.wideSt_threadAt (PlaceW.wideIn_of_placeW hp) E _ _,
     Spike.Lib.WakeOHinit.unowned_stack hp IW hE.1 hsub1 hw1 _ rfl⟩
 
+variable (lbs) in
 /-- **The counter add's tail with `r1Of` unmapped**: `Land.HLand` but for
 `U r1Of` at the `n4` state (kept from `CtxRU` by the add). -/
 def HLandU (E : Entry) : Prop :=
-  ∀ (ms0 : MemSide isaLSE2) R F q, ms0 = { Land.refW hp IW ls0 E with xa := ms0.xa } → Land.GcW hp IW E ms0 R F q →
+  ∀ (ms0 : MemSide isaLSE2) R F q, ms0 = { Land.refW lbs hp IW ls0 E with xa := ms0.xa } → Land.GcW lbs hp IW E ms0 R F q →
     Spike.Lib.A64.WakeCtr.CtrOk ms0 (Ly).lab R F q →
     ∀ s c, Spike.Lib.A64.Flow.At (Ly).exe (Ly).endPc R F (Spike.Lib.A64.Alloc.N (Ly).lab ms0 q .n4) s c →
       Spike.Lib.A64.KeepTP.TP (UInt64.ofBitVec (Spike.Lib.A64.Flow.Ret0.pinA (Ly).lab + 0#64 + 8#64)) s → U R1 s →
-      I0 (Land.CtxR hp IW ls0) frM E s c []
+      I0 (Land.CtxR lbs hp IW ls0) frM E s c []
 
 /-- **`RootOpen` at `CtxRU`** (at `IW`): `hst0` by `hst0_U`; `hctr0` by
 `WakeCtr.hctr0_ofT` (as `Land.hctr0_R`) at `inv0 := U r1Of → inv0R`, its
@@ -147,22 +151,22 @@ premises, `hland`, `h1`/`hF0`. -/
 theorem rootOpen_U (E : Entry) (hE : E.Ok (Ly).Λ)
     (hpa : textProgram SccCertificate.asm = .ok o.prog) (hwp : textProgram SccCertificate.asm = .ok wakeProg)
     (hc : Spike.Lib.A64.Rt.CtrZ o) (hA13 : Scc.Cert.Spawn.A64.a13data (Ly).Λ o.prog o.secs = true)
-    (hst0 : SegWS (W0W hp IW E Spike.Lib.A64.WakeWf.DtW (Land.CtxR hp IW ls0 E) (ls0 E) (frM E))
+    (hst0 : SegWS (W0W lbs hp IW E Spike.Lib.A64.WakeWf.DtW (Land.CtxR lbs hp IW ls0 E) (ls0 E) (frM E))
       (TakeCKS (Spike.Lib.WakeOSide.aW hp IW E) (Spike.Lib.WakeOD.ClW hp IW)) Spike.Lib.WakeT1.wakeSrc
-      (Spike.Lib.WakeLoadT.L0T (Ly).Λ) (Spike.Lib.WakeRoot.msBot hp IW ls0 (Land.CtxR hp IW ls0) E)
-      (Spike.Lib.WakeRoot.StartP hp IW E) (fun _ _ _ => False))
-    (hland : HLandU hp ls0 frM E) {F0 : MachineData → Prop}
-    (h1 : Spike.Lib.WakeRoot.H1R hp IW ls0 (CtxRU hp ls0)
-      (Spike.Lib.WakeRoot.msBot hp IW ls0 (CtxRU hp ls0) E []) F0 E)
+      (Spike.Lib.WakeLoadT.L0T lbs (Ly).Λ) (Spike.Lib.WakeRoot.msBot lbs hp IW ls0 (Land.CtxR lbs hp IW ls0) E)
+      (Spike.Lib.WakeRoot.StartP lbs hp IW E) (fun _ _ _ => False))
+    (hland : HLandU lbs hp ls0 frM E) {F0 : MachineData → Prop}
+    (h1 : Spike.Lib.WakeRoot.H1R lbs hp IW ls0 (CtxRU lbs hp ls0)
+      (Spike.Lib.WakeRoot.msBot lbs hp IW ls0 (CtxRU lbs hp ls0) E []) F0 E)
     (hF0 : ∀ v m0 σC m, wF (swR v (-384) 0) 336 (FS (Ly) (Spike.Lib.A64.Rt.rS0 (Ly)) 384 0#64 v) m0 σC m → F0 m) :
-    Spike.Lib.WakeRoot.RootOpen hp IW ls0 (CtxRU hp ls0) frM E where
+    Spike.Lib.WakeRoot.RootOpen lbs hp IW ls0 (CtxRU lbs hp ls0) frM E where
   hst0 := hst0_U hp ls0 frM E hE hA13 hst0
   hctr0 := by
     intro s c fs hi hC hW c' fs' hr ha
     obtain ⟨k, op, g, x, τ, e, n, h1, h2, h3, h4, h5, h6, h7⟩ :=
-      Spike.Lib.A64.WakeCtr.hctr0_ofT (inv0 := fun s c fs => U R1 s → I0 (Land.CtxR hp IW ls0) frM E s c fs)
-        (Land.hcode_R hp IW hpa hwp) (Spike.Lib.A64.WakeCtr.stAt_noWr (Land.hlt_R hp IW ls0 hc E)
-          (Spike.Lib.WakeOD.hok_W hp IW E (Spike.Lib.WakeHG.cTW hp IW) Spike.Lib.A64.WakeWf.DtW (ls0 E)
+      Spike.Lib.A64.WakeCtr.hctr0_ofT (inv0 := fun s c fs => U R1 s → I0 (Land.CtxR lbs hp IW ls0) frM E s c fs)
+        (Land.hcode_R hp IW hpa hwp) (Spike.Lib.A64.WakeCtr.stAt_noWr (Land.hlt_R (lbs := lbs) hp IW ls0 hc E)
+          (Spike.Lib.WakeOD.hok_W (lbs := lbs) hp IW E (Spike.Lib.WakeHG.cTW hp IW) Spike.Lib.A64.WakeWf.DtW (ls0 E)
             (fun _ _ _ => False) (fun _ _ _ => False) (fun _ _ _ _ _ _ => False) (fun _ _ _ _ _ _ => False) hc).ctr_lt)
         (fun ms0 R F q hms hG hok s c hj htp hu => hland ms0 R F q hms hG hok s c hj htp hu)
         s c fs (fun _ => inv0_down hp ls0 frM E s c fs hi) hC.1 hW c' fs' hr ha
@@ -181,31 +185,31 @@ theorem rootOpen_U (E : Entry) (hE : E.Ok (Ly).Λ)
       fun l hl => ?_⟩
     obtain ⟨v, m0, σC, rfl⟩ := hG
     obtain ⟨-, hAt, htp⟩ := hX l hl
-    have hA' := Land.at_bX_xa (ms' := Spike.Lib.WakeRoot.msBot hp IW ls0 (CtxRU hp ls0) E []) rfl hAt
-    have hB := Hxa.box_landing hp ls0 (CtxRU hp ls0) E hA13 hF0 hA' htp hU
+    have hA' := Land.at_bX_xa (ms' := Spike.Lib.WakeRoot.msBot lbs hp IW ls0 (CtxRU lbs hp ls0) E []) rfl hAt
+    have hB := Hxa.box_landing hp ls0 (CtxRU lbs hp ls0) E hA13 hF0 hA' htp hU
     obtain ⟨-, -, -, -, -, -, -, q, -, -, -, ob, hAo, hlt⟩ := hA'
-    have hf : (Spike.Lib.WakeRoot.msBot hp IW ls0 (CtxRU hp ls0) E []).off 1 q.1.τ = 8 :=
+    have hf : (Spike.Lib.WakeRoot.msBot lbs hp IW ls0 (CtxRU lbs hp ls0) E []).off 1 q.1.τ = 8 :=
       Spike.Lib.LowerA64.arOf_off_eq (Λ := (Ly).Λ) q.2.toS.accs
-    have hu : 1 ≤ (Spike.Lib.WakeRoot.msBot hp IW ls0 (CtxRU hp ls0) E []).units 1 q.1.τ :=
+    have hu : 1 ≤ (Spike.Lib.WakeRoot.msBot lbs hp IW ls0 (CtxRU lbs hp ls0) E []).units 1 q.1.τ :=
       Spike.Lib.LowerA64.arOf_units_pos (Λ := (Ly).Λ) q.2.toS.accs
     have hcl2 : 2 ≤ Scc.Cert.PlaceOK.allocCells := by decide
     have hAL : Spike.Lib.HeapLand.AllocLand (Spike.Lib.WakeOD.arW hp IW).heap (Spike.Lib.WakeOD.arW hp IW).cells
         A.toNat 1 := by
-      show (Spike.Lib.WakeRoot.msBot hp IW ls0 (CtxRU hp ls0) E []).heap + 8 ≤ A.toNat ∧
-        A.toNat + 8 * 1 ≤ (Spike.Lib.WakeRoot.msBot hp IW ls0 (CtxRU hp ls0) E []).heap +
-          16 * (Spike.Lib.WakeRoot.msBot hp IW ls0 (CtxRU hp ls0) E []).cells ∧
-        1 + 1 ≤ (Spike.Lib.WakeRoot.msBot hp IW ls0 (CtxRU hp ls0) E []).cells
+      show (Spike.Lib.WakeRoot.msBot lbs hp IW ls0 (CtxRU lbs hp ls0) E []).heap + 8 ≤ A.toNat ∧
+        A.toNat + 8 * 1 ≤ (Spike.Lib.WakeRoot.msBot lbs hp IW ls0 (CtxRU lbs hp ls0) E []).heap +
+          16 * (Spike.Lib.WakeRoot.msBot lbs hp IW ls0 (CtxRU lbs hp ls0) E []).cells ∧
+        1 + 1 ≤ (Spike.Lib.WakeRoot.msBot lbs hp IW ls0 (CtxRU lbs hp ls0) E []).cells
       rw [hf] at hAo; exact ⟨by omega, by omega, hcl2⟩
     exact ⟨hAL, .inr ⟨l, _, 1, hl, hAL, rfl, rfl, (h1 l _ 1 hl hAL).2.1 _ _ hB⟩⟩
 
 /-- **Non-vacuity**: the start pair is in `inv0R` at `CtxRU` (`hst0_U`'s
 witness carries `U r1Of`, from `unowned_stack` at the loaded thread). -/
 example (E : Entry) (hE : E.Ok (Ly).Λ) (hA13 : Scc.Cert.Spawn.A64.a13data (Ly).Λ o.prog o.secs = true)
-    (hst0 : SegWS (W0W hp IW E Spike.Lib.A64.WakeWf.DtW (Land.CtxR hp IW ls0 E) (ls0 E) (frM E))
+    (hst0 : SegWS (W0W lbs hp IW E Spike.Lib.A64.WakeWf.DtW (Land.CtxR lbs hp IW ls0 E) (ls0 E) (frM E))
       (TakeCKS (Spike.Lib.WakeOSide.aW hp IW E) (Spike.Lib.WakeOD.ClW hp IW)) Spike.Lib.WakeT1.wakeSrc
-      (Spike.Lib.WakeLoadT.L0T (Ly).Λ) (Spike.Lib.WakeRoot.msBot hp IW ls0 (Land.CtxR hp IW ls0) E)
-      (Spike.Lib.WakeRoot.StartP hp IW E) (fun _ _ _ => False)) :
-    ∀ s c fs, Spike.Lib.WakeRoot.StartP hp IW E s c fs → I0 (CtxRU hp ls0) frM E s c fs :=
+      (Spike.Lib.WakeLoadT.L0T lbs (Ly).Λ) (Spike.Lib.WakeRoot.msBot lbs hp IW ls0 (Land.CtxR lbs hp IW ls0) E)
+      (Spike.Lib.WakeRoot.StartP lbs hp IW E) (fun _ _ _ => False)) :
+    ∀ s c fs, Spike.Lib.WakeRoot.StartP lbs hp IW E s c fs → I0 (CtxRU lbs hp ls0) frM E s c fs :=
   A64GfpS.gfpS_of_segWS (hst0_U hp ls0 frM E hE hA13 hst0)
 
 end Spike.Lib.A64.WakePh.RootUL

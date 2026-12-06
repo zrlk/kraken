@@ -30,7 +30,7 @@ parse 1 → import/interface 3 → check 2 → live 5; usage/IO 4; internal 6):
    when the checker accepts the start wrapper's call `main(())` (`mainCallable`); otherwise it would hold
    vacuously, so a bare `live def` is exit 5 and a `live[S]` def gets a note (only its scenario instance).
 5. emission (no errors): the header, then the program; re-parsed, compared with `sameDecl`, re-checked.
-A `.w` input is parsed (`Syntax.parseProg`), checked block by block, scope-checked and reprinted; the live stage
+A `.w` input is parsed (`SceSyntax.parseProg`, window drop), checked block by block, scope-checked and reprinted; the live stage
 runs only for `--threads`.
 -/
 import WeakCore.SceCli
@@ -100,7 +100,7 @@ def rootLive (o : Opts) (over : SceLive.Spec → SceLive.Spec) (file src : Strin
           some { cls := 0, d := { file := file, severity := "warning", msg := SceText.liveUnannotated g, at_ := rng } }
       | _ => none
   let run := if o.threads.isSome then [] else scens.filter fun (sc, _) => o.live.isSome || named.contains sc.name
-  -- `cert = N` on a scenario that does not run (item 38, §1c)
+  -- `cert = N` on a scenario that does not run
   let unused : List SDiag := scens.filterMap fun (sc, rng) =>
     match sc.cert with
     | some n => if run.any (·.1.name == sc.name) then none else
@@ -110,9 +110,9 @@ def rootLive (o : Opts) (over : SceLive.Spec → SceLive.Spec) (file src : Strin
 
 /-- The scenarios to run and what they print.  `root`: the root unit's file, source and parse (`.u` mode).
 `.error m`: an option value that does not read (exit 4).  The scenarios whose certificates the kernel re-checks
-(`--live-proof`, item 38) come last. -/
+(`--live-proof`) come last. -/
 def liveStage (o : Opts) (fs : FS) (prog : Prog) (units : List (String × Prog × List Span)) (env : Env)
-    (root : Option (String × String × UParsed)) :
+    (root : Option (String × String × UParsed)) (resolve : String → String := id) :
     Except String (List String × List SDiag × List SceCert.CertJob) := do
   let cx : SceLive.Ctx := { prog, units, src := srcOf fs }
   let final ← match o.final with
@@ -133,7 +133,10 @@ def liveStage (o : Opts) (fs : FS) (prog : Prog) (units : List (String × Prog �
   let cli : List (SceLive.Spec × Option (String × Rng)) ← match o.threads with
     | none => pure []
     | some v => match SceLive.parseThreads env v with
-      | .ok (f, argTy, args, thr) => pure [(over { name := "--threads", f, argTy, args, thr, live := none }, none)]
+      | .ok (f, argTy, args, thr) =>
+          -- in the `.unit` mode the block names are source spellings of the root module (`resolve`)
+          let thr := thr.map fun (g, t, xs) => (resolve g, t, xs)
+          pure [(over { name := "--threads", f := resolve f, argTy, args, thr, live := none }, none)]
       | .error e => throw (if e == SceText.threadsSyntax then e else SceText.optError "--threads" e)
   -- the root unit's scenarios and annotations
   let (fileSpecs, fileDs) := match root with
@@ -141,7 +144,7 @@ def liveStage (o : Opts) (fs : FS) (prog : Prog) (units : List (String × Prog �
     | some (file, src, r) => rootLive o over file src r
   let outs := (cli ++ fileSpecs).map fun (sp, site) =>
     let r := SceLive.runSpec cx sp o.liveStrict
-    -- the certificate (item 38, §1c): `cert = N` takes precedence; `--live-cert` acts only on live = 0 or absent
+    -- the certificate: `cert = N` takes precedence; `--live-cert` acts only on live = 0 or absent
     let budget := sp.cert.orElse fun _ => if sp.live.any (· > 0) then none else o.liveCert
     let c : SceCert.CertOut := match budget, r.ran with
       | some n, some (argTy, thr) => SceCert.certFor prog sp argTy thr n o.liveProof
@@ -229,7 +232,7 @@ def proofText (root : String) (prog : Prog) (i : Inst) : String :=
   let names := i.mains.map (fun f => q ("live_" ++ f)) ++ i.scens.map fun (f, sc, _) => q ("live_" ++ f ++ "_" ++ sc)
   SceText.proofHeader root ++ "\nimport SceProof\nimport SceRun\n\n" ++
   s!"def prog : CoreTerm.Prog :=\n{lit (repr (show List Decl from prog))}\n\n" ++
-  s!"def text : String := {repr (showProg prog)}\n\n" ++
+  s!"def text : String := {repr (SceSyntax.showProg prog)}\n\n" ++
   "#guard SceRun.recheck text {} [] prog == none\n\n" ++
   "theorem robust_main : SceProof.robustOK (TermLiveL3.protosOf prog) = true := by\n  decide\n\n" ++
   String.join mains ++ String.join scens ++ "\n" ++ String.join (names.map (s!"#print axioms {·}\n"))
@@ -237,7 +240,7 @@ def proofText (root : String) (prog : Prog) (i : Inst) : String :=
 /-- `dir/foo.u` ↦ `dir/foo.live.lean`. -/
 def proofFile (input : String) : String := joinP (dirOf input) (baseName input ++ ".live.lean")
 
-/-- `dir/foo.u` ↦ `dir/foo.cert` (item 38, §3g). -/
+/-- `dir/foo.u` ↦ `dir/foo.cert`. -/
 def certDir (input : String) : String := joinP (dirOf input) (baseName input ++ ".cert")
 
 /-- `Result.cert` for the eligible scenarios `jobs` (none: nothing is written). -/
@@ -249,7 +252,7 @@ def certOf (input : String) (prog : Prog) (jobs : List SceCert.CertJob) :
 
 /-- The `.w` mode. -/
 def runW (o : Opts) (fs : FS) (src : String) (corrupt : String → String) : Result :=
-  match parseProg src with
+  match SceSyntax.parseProg src with
   | .error e => finish o fs [mkD 1 o.input e.msg (errRng e)] none corrupt
   | .ok p =>
     let lines := (src.splitOn "\n").toArray
@@ -271,7 +274,7 @@ def runW (o : Opts) (fs : FS) (src : String) (corrupt : String → String) : Res
     withCert <|
     if ds.any isErr || o.mode == .checkOnly then finish o fs ds none corrupt report
     else
-      let t := SceText.header o.input ++ "\n" ++ showProg p ++ "\n"
+      let t := SceText.header o.input ++ "\n" ++ SceSyntax.showProg p ++ "\n"
       finish o fs ds (some (t, fun t => recheck t {} [] p)) corrupt report
 
 /-- The `.u` mode. -/
@@ -315,8 +318,52 @@ def runU (o : Opts) (fs : FS) (corrupt : String → String) : Result :=
         let (own, env) := match f.units.getLast? with
           | some u => (u.blocks, u.env)
           | none => ([], {})
-        finish o fs ds (some (hdr ++ showProg own env ++ "\n", fun t => recheck t env env.lib.reverse own)) corrupt report ok
-    | _ => finish o fs ds (some (hdr ++ showProg f.prog ++ "\n", fun t => recheck t {} [] f.prog)) corrupt report ok
+        finish o fs ds (some (hdr ++ SceSyntax.showProg own env ++ "\n", fun t => recheck t env env.lib.reverse own)) corrupt report ok
+    | _ => finish o fs ds (some (hdr ++ SceSyntax.showProg f.prog ++ "\n", fun t => recheck t {} [] f.prog)) corrupt report ok
+
+/-- The `.unit` mode: `SceFront.elaborateUnit`, then the live stage on the root
+module and emission, as `runU`.  Every message and report line shows source names (`UFront.names`); `--threads`
+names blocks as the root module does.  A unit without a root is checked only (`elaborateUnit` refuses anything else). -/
+def runUnit (o : Opts) (fs : FS) (corrupt : String → String) : Result :=
+  let uf := SceFront.elaborateUnit o.input fs (o.mode == .checkOnly)
+  let f := uf.front
+  let ds := f.diags
+  let mapS (s : String) : String := SceFront.mapNames uf.names s
+  let mapD (s : SDiag) : SDiag := { s with d := { s.d with msg := mapS s.d.msg, block := s.d.block.map mapS } }
+  if ds.any isErr then finish o fs ds none corrupt else
+  match uf.root with
+  | none => finish o fs ds none corrupt
+  | some (rfile, rootSrc, rootR) =>
+  let root := baseName o.input
+  let rootEnv := f.rootEnv
+  let resolve (g : String) : String := ((uf.names.find? (·.2 == g)).map (·.1)).getD g
+  let annotated := rootR.unit.items.any fun | .decl _ (some (some _)) => true | .scenario _ => true | _ => false
+  match (if o.wantsLive || annotated then
+      liveStage o fs f.prog (f.units.map fun u => (u.file, u.blocks, u.spans)) rootR.env
+        (some (rfile, rootSrc, rootR)) resolve
+    else .ok ([], [], [])) with
+  | .error m => { stderr := m ++ "\n", code := 4 }
+  | .ok (report, lds, jobs) =>
+  let inst := instStage f.prog rootEnv rfile rootSrc rootR
+  let ds := ds ++ (lds ++ inst.ds).map mapD
+  let report := report.map mapS
+  let provedL := inst.proved.map mapS
+  let proving := o.liveProof && !provedL.isEmpty
+  let ok := if proving then [] else provedL
+  let withProof (r : Result) : Result :=
+    let r := if o.liveProof && r.code != 6 then { r with cert := certOf o.input f.prog jobs } else r
+    if proving && r.code != 6 then
+      { r with proof := some (proofFile o.input, proofText root f.prog inst), proved := provedL }
+    else r
+  withProof <|
+  if ds.any isErr || o.mode == .checkOnly then finish o fs ds none corrupt report ok
+  else
+    let hdr := SceText.header o.input ++ "\n"
+    match o.mode with
+    | .printElab =>
+        let body := "\n\n".intercalate (f.units.map fun u => showProgElab u.blocks u.spans u.env)
+        finish o fs ds (some (hdr ++ body ++ "\n", fun t => recheck t {} [] f.prog)) corrupt report ok
+    | _ => finish o fs ds (some (hdr ++ SceSyntax.showProg f.prog ++ "\n", fun t => recheck t {} [] f.prog)) corrupt report ok
 
 /-- The files `run args fs` may read: the input and every import candidate looked up (with `fs` so far). -/
 def probes (args : List String) (fs : FS) : List String :=
@@ -324,6 +371,7 @@ def probes (args : List String) (fs : FS) : List String :=
   | .error _ => []
   | .ok o =>
     if o.help then [] else if o.isW then [o.input] else
+    if o.isUnit then SceFront.probesUnit o.input fs else
     SceFront.probes o.input o.incl fs (o.mode == .checkOnly)
 
 /-- `sce args`, reading files through `fs`.  `corrupt`: the test hook of `finish`. -/
@@ -334,7 +382,7 @@ def run (args : List String) (fs : FS) (corrupt : String → String := id) : Res
     if o.help then { stdout := SceText.help } else
     match fs o.input with
     | .error e => { stderr := SceText.cannotRead o.input e ++ "\n", code := 4 }
-    | .ok src => if o.isW then runW o fs src corrupt else runU o fs corrupt
+    | .ok src => if o.isW then runW o fs src corrupt else if o.isUnit then runUnit o fs corrupt else runU o fs corrupt
 
 end SceRun
 

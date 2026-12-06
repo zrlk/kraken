@@ -78,6 +78,10 @@ def checkU (p : Prog) (cx : Cx) (k : Nat) : UExpr → M Unit
       let cx ← checkArgs p cx k [a, b]
       let r := elabArgs k [a, b]
       check p cx (.ifeq (r.2.1.getD 0 .unit) (r.2.1.getD 1 .unit) (elabT r.2.2 yes) (elabT r.2.2 no))
+  | .iflt a b x lt ge => do
+      let cx ← checkArgs p cx k [a, b]
+      let r := elabArgs k [a, b]
+      check p cx (.iflt (r.2.1.getD 0 .unit) (r.2.1.getD 1 .unit) x (elabT r.2.2 lt) (elabT r.2.2 ge))
   | .cas acq rel w e v t ok fail => do
       let cx ← checkArgs p cx k [w, e, v]
       let r := elabArgs k [w, e, v]
@@ -131,6 +135,7 @@ theorem checkU_elab (p : Prog) (cx : Cx) (k : Nat) (e : UExpr) : checkU p cx k e
       simp only [checkU, elabT, check_lets, checkArgs_fold, check_let]
       congr 1; funext cx'; congr 1; funext cx''; exact ih cx'' _
   | ifeq a b yes no _ _ => simp only [checkU, elabT, check_lets, checkArgs_fold]
+  | iflt a b x lt ge _ _ => simp only [checkU, elabT, check_lets, checkArgs_fold]
   | cas acq rel w e v t ok fail _ _ => simp only [checkU, elabT, check_lets, checkArgs_fold]
   | casp acq rel w e0 e1 v0 v1 t ok fail _ _ => simp only [checkU, elabT, check_lets, checkArgs_fold]
   | _ => simp only [checkU, elabT, check_lets, checkArg_fold]
@@ -148,15 +153,19 @@ def checkDeclWith (p : Prog) (body : Cx → M (List (String × Ty))) (d : Decl) 
   -- the walk runs once: the binder table is bound here and reused by the cell pass below
   let tbl ← body { inames := d.idx.reverse, vars := [(d.arg, d.argTy, true)], ret := d.retTy,
                    ke := d.tparams.reverse.map some }
-  -- the kind rules; no rule mentions a decl by name (`isDev` is by KIND)
-  let isDev : String → Bool := fun f => ((p.find? (·.name == f)).map (·.kind == .device)).getD false
-  if d.kind != .device && !exprNoDevOnly isDev d.body then
-    throw s!"{d.name}: device externs and device functions may be used only inside a device function"
-  if !exprNoDevFnptr isDev d.body then
-    throw s!"{d.name}: a device function cannot be taken as a value"
-  -- ALL kinds: the call-site rule for loop functions (message 16)
-  match loopCallBad p d.name d.allNames [] [] d.body with
-  | some (f, B) => throw s!"{d.name}: a call of {f} must give its loop index a literal of at most {B}, through a name bound once"
+  -- ALL kinds: the call-site rule for loop functions (message 16): the index pass, then the counter pass
+  match loopCallBad p d.name d.allNames [] [] d.body <|> loopArgBad p d.name d.allNames [] [] d.body with
+  | some (f, B) => throw s!"{d.name}: a call of {f} must give its loop index a literal of at most {B}, through a name bound once, and pass that literal (or a name bound once to it) as its counter, directly or inside pairs built here"
+  | none => pure ()
+  match spawnLoopBad p d with
+  | some (f, B) => throw s!"{d.name}: a spawn of {f} must give its loop index a literal of at most {B}, through a name bound once, and pass that literal (or a name bound once to it) as its counter, directly or inside pairs built here (spawn passes no index: a loop function is started only by spawnI)"
+  | none => pure ()
+  -- (Bind) ALL kinds except the six reserved names: the slot rule; `device` only: the thread-id rule
+  match slotPrivBad d ((d.arg, d.argTy) :: tbl) with
+  | some x => throw s!"{d.name}: {x} refers to a line's slot: outside the binding routines a slot may only be passed on, never read, written, opened or folded through, nor given as a type argument"
+  | none => pure ()
+  match devTidBad p d ((d.arg, d.argTy) :: tbl) with
+  | some w => throw s!"{d.name}: a thread id may leave a device declaration only to a device declaration or to unpark (refused: {w})"
   | none => pure ()
   match d.kind with
   | .restricted fuel stack ro loop =>
@@ -171,19 +180,18 @@ def checkDeclWith (p : Prog) (body : Cx → M (List (String × Ty))) (d : Decl) 
       -- conjunct of `restrictedDeclOK`, never stricter: `checkDecl_complete` needs `restrictedDeclOK = true` to imply every one
       -- of them
       let kindOf : String → Option DeclKind := fun f => (p.find? (·.name == f)).map (·.kind)
-      let argCode : Option CodeKind := match d.argTy with | .code _ _ k => some k | _ => none
-      let rOK := restrictedOK ro d.name kindOf d.arg argCode d.body
-      if !(rOK || ruleOK 1 ro d.name kindOf d.arg argCode d.body) then
-        throw s!"{d.name}: a restricted function may not allocate, spawn, open a region, park or ask for its thread id"
-      if !(rOK || ruleOK 2 ro d.name kindOf d.arg argCode d.body) then
+      let rOK := restrictedOK ro d.name kindOf (declTbl p d) d.body
+      if !(rOK || ruleOK 1 ro d.name kindOf (declTbl p d) d.body) then
+        throw s!"{d.name}: a restricted function may not allocate, spawn, open a region, park or ask for its thread id, nor make a protocol word, protocol pair, epoch pair or ticket lock, nor publish a cell or move it into a region, nor build a boxed sum with inl/inr, nor bind a boxed sum or a type-variable value in a case arm"
+      if !(rOK || ruleOK 2 ro d.name kindOf (declTbl p d) d.body) then
         throw s!"{d.name}: a read-only function may not store, compare-and-swap, advance a protocol or use an extern other than a read-only register read or `regAt`"
-      if !(rOK || ruleOK 3 ro d.name kindOf d.arg argCode d.body) then
+      if !(rOK || ruleOK 3 ro d.name kindOf (declTbl p d) d.body) then
         throw s!"{d.name}: a restricted function may call only restricted functions"
-      if !(rOK || ruleOK 4 ro d.name kindOf d.arg argCode d.body) then
+      if !(rOK || ruleOK 4 ro d.name kindOf (declTbl p d) d.body) then
         throw s!"{d.name}: a read-only function may call only read-only functions"
-      if !(rOK || ruleOK 5 ro d.name kindOf d.arg argCode d.body) then
-        throw s!"{d.name}: a restricted function may call through a code value only when it is its argument and that argument is restricted"
-      if !(rOK || ruleOK 6 ro d.name kindOf d.arg argCode d.body) then
+      if !(rOK || ruleOK 5 ro d.name kindOf (declTbl p d) d.body) then
+        throw s!"{d.name}: a restricted function may call through a code value only when its type is a restricted code type"
+      if !(rOK || ruleOK 6 ro d.name kindOf (declTbl p d) d.body) then
         throw s!"{d.name}: a read-only function may not call through a code value"
       let n := fuelDecl p d
       if fuel < n then throw s!"{d.name}: the fuel budget is {fuel} but the body needs {n}"                     -- 9
@@ -237,7 +245,7 @@ theorem checkProgU_ok {U : UProg} (h : checkProgU U = .ok ()) : checkProg (elabP
 def retCalls : UExpr → List String
   | .let_ _ _ _ e | .split _ _ _ e | .unpack _ _ _ e | .unpackT _ _ _ e | .region _ _ _ _ e
   | .openPub _ _ _ _ e => retCalls e
-  | .case _ _ e1 _ e2 | .ifnull _ e1 _ e2 | .parity _ _ e1 e2 | .ifeq _ _ e1 e2
+  | .case _ _ e1 _ e2 | .ifnull _ e1 _ e2 | .parity _ _ e1 e2 | .ifeq _ _ e1 e2 | .iflt _ _ _ e1 e2
   | .cas _ _ _ _ _ _ e1 e2 | .casp _ _ _ _ _ _ _ _ e1 e2 => retCalls e1 ++ retCalls e2
   | .ret (.op (.call f _ _ _) _) => [f]
   | _ => []

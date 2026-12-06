@@ -77,6 +77,7 @@ theorem solo_drf {p : Prog} {k : Promises.Knobs} {arch : Arch} {i : Nat} {c c1 :
   | thread hs _ ih => exact fun h0 => ih (drf_thread hp h0 hs)
   | prom a v w _ _ ih => exact fun h0 => ih (drf_prom h0)
   | ext hs _ ih => exact fun h0 => ih (drf_ext h0 hs)
+  | havoc hs _ ih => exact fun h0 => ih (TermScope.drf_havoc h0 hs)
 
 /-! ## From the frame-only alternative to the run scope -/
 

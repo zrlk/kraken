@@ -27,7 +27,7 @@ at `PlaceWX` (`Spike/Lib/X64PlaceW.lean`); `aW` is the take label in the
 loaded thread of `o.prog` (`X64WakeOSide`); `AcW`'s prefix is
 `X64.WakePh.StartWf.pfxM` (`.Lwc_main`; A64 `Worker.Wake.Child.pfxM`). On
 x86-64 the publication's fence is `wc_main`'s `mfence` (`Out.fence .sy`,
-`FenceRun.pub`), where A64's is its `dmb ishst`. Namespace
+`FenceRun.pub`), where A64's is its `dmb st`. Namespace
 `Spike.Lib.X64.WakeOD`, names A64's.
 -/
 import Spike.Lib.X64PlaceWRt
@@ -40,6 +40,8 @@ import Spike.Lib.X64ThreadsAb
 import Spike.Lib.X64WakeWcClonePc
 import Spike.Lib.X64WakeStartWfL
 import Spike.Lib.X64WakeLoadT
+
+variable {lbs : Nat}
 
 namespace Spike.Lib.X64.WakeOD
 
@@ -84,6 +86,7 @@ theorem arW_newOk (hp : PlaceWX pcfg Λ0 o) (i : CoreTerm.Expr → String → Na
 theorem arW_pub (hp : PlaceWX pcfg Λ0 o) (i : CoreTerm.Expr → String → Nat → Option Nat) : (arW hp i).pub :=
   trivial
 
+variable (lbs) in
 /-- **wake's pre-spawn instance data at entry `E`** (see the module doc),
 the flag's word `cT`, the open fields as parameters. -/
 def wakeD (hp : PlaceWX pcfg Λ0 o) (i : CoreTerm.Expr → String → Nat → Option Nat) (E : Scc.Sem.Entry)
@@ -96,8 +99,8 @@ def wakeD (hp : PlaceWX pcfg Λ0 o) (i : CoreTerm.Expr → String → Nat → Op
   ar := arW hp i
   Cl := ClW hp i
   Dt := Dt
-  L0 := Spike.Lib.X64WakeLoadT.L0T (RuntimeLayout.ofPlaceWX hp i).Λ
-  ls0 := Spike.Lib.X64WakeLoadT.ls0T ls0
+  L0 := Spike.Lib.X64WakeLoadT.L0T lbs (RuntimeLayout.ofPlaceWX hp i).Λ
+  ls0 := Spike.Lib.X64WakeLoadT.ls0T lbs ls0
   a := X64WakeOSide.aW hp i E
   W0 := W0
   inv0 := inv0
@@ -120,7 +123,7 @@ does not read `newOk`. -/
 theorem hok_W (hp : PlaceWX pcfg Λ0 o) (i : CoreTerm.Expr → String → Nat → Option Nat) (E : Scc.Sem.Entry)
     (cT : Loc) (Dt : State → Prop) (ls0 : Lsize)
     (W0 inv0 : FragS isa) (W1 inv1 : WeakMem.AllocLabel → Nat → Nat → FragS isa)
-    (hc : Spike.Lib.X64.Rt.CtrZ o) : (wakeD hp i E cT Dt ls0 W0 inv0 W1 inv1).ar.OK :=
+    (hc : Spike.Lib.X64.Rt.CtrZ o) : (wakeD lbs hp i E cT Dt ls0 W0 inv0 W1 inv1).ar.OK :=
   let h := Spike.Lib.X64.Rt.ArenaW.arOf_ok (PlaceWX.link i hp) hc
   ⟨h.ctr_out, h.units, h.off, h.units_lt, h.cells_lt, h.ctr_lt⟩
 
@@ -129,13 +132,13 @@ theorem hB_W (hp : PlaceWX pcfg Λ0 o) (i : CoreTerm.Expr → String → Nat →
     (cT : Loc) (Dt : State → Prop) (ls0 : Lsize)
     (W0 inv0 : FragS isa) (W1 inv1 : WeakMem.AllocLabel → Nat → Nat → FragS isa)
     {B : Scc.Sem.Budget} (hB : B.cells = Scc.Cert.PlaceOK.allocCells) :
-    B.cells = (wakeD hp i E cT Dt ls0 W0 inv0 W1 inv1).ar.cells := hB
+    B.cells = (wakeD lbs hp i E cT Dt ls0 W0 inv0 W1 inv1).ar.cells := hB
 
 /-- **`OPrem.hClc` at `wakeD`.** -/
 theorem hClc_W (hp : PlaceWX pcfg Λ0 o) (i : CoreTerm.Expr → String → Nat → Option Nat) (E : Scc.Sem.Entry)
     (cT : Loc) (Dt : State → Prop) (ls0 : Lsize)
     (W0 inv0 : FragS isa) (W1 inv1 : WeakMem.AllocLabel → Nat → Nat → FragS isa) :
-    ∀ s, (wakeD hp i E cT Dt ls0 W0 inv0 W1 inv1).Cl s →
+    ∀ s, (wakeD lbs hp i E cT Dt ls0 W0 inv0 W1 inv1).Cl s →
       ∃ st tl, Scc.Sem.Kernel.decode Scc.Sem.X64.abi.nrs (Scc.Sem.X64.abi.nr s) (Scc.Sem.X64.abi.arg s) =
         some (.clone st tl) :=
   fun _ h => h.2.2
@@ -145,7 +148,7 @@ theorem hrd_W (hp : PlaceWX pcfg Λ0 o) (i : CoreTerm.Expr → String → Nat �
     (cT : Loc) (Dt : State → Prop) (ls0 : Lsize)
     (W0 inv0 : FragS isa) (W1 inv1 : WeakMem.AllocLabel → Nat → Nat → FragS isa) (arch : WeakMem.Arch) :
     Spike.Lib.Consumer1.SrcRd (Spike.Lib.X64WakeT1.srcPo 2 arch Spike.Lib.X64WakeT1.wakeSrc)
-      Spike.Lib.X64WakeT1.wakeSrc (wakeD hp i E cT Dt ls0 W0 inv0 W1 inv1).rd :=
+      Spike.Lib.X64WakeT1.wakeSrc (wakeD lbs hp i E cT Dt ls0 W0 inv0 W1 inv1).rd :=
   Spike.Lib.Consumer1.SrcRd.of_all fun _ => trivial
 
 end Spike.Lib.X64.WakeOD

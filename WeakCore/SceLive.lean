@@ -37,7 +37,7 @@ structure Spec where
   live     : Option Nat := none
   final    : Option (List (List Nat)) := none
   watch    : List (String × Nat × Nat) := []
-  /-- `cert = N`: also produce and check a liveness certificate of at most `N` configurations (item 38) -/
+  /-- `cert = N`: also produce and check a liveness certificate of at most `N` configurations -/
   cert     : Option Nat := none
   deriving Inhabited
 
@@ -207,7 +207,7 @@ def runSpecT (cx : Ctx) (sp : Spec) (strict : Bool) (argTy : Ty) (thr : List (St
       ex.seen (if ex.cut then some reasons else none)
     let results := thr.zipIdx.map fun ((gname, _, xs), i) =>
       SceText.liveResults i gname (commas xs) ((resultsOf (some ex) i).map showVals)
-    let fins := Doc.finalOutcomes ex thr.length sp.watch
+    let fins := Doc.finalOutcomes ex thr.length sp.watch fin.lbase
     let cells : List (List String) := (thr.map (·.1) ++ sp.watch.map (·.1)) ::
       fins.map fun (rs, ms) => rs.map (fun r => (r.map showVals).getD "-") ++ ms.map fun m => (m.map showVal).getD "-"
     let table := if sp.watch.isEmpty && sp.final.isNone then [] else
@@ -337,7 +337,8 @@ def parseFinal (v : String) : Option (List (List Nat)) := do
   if (strip b).isEmpty then return []
   (splitTop b).mapM natList
 
-/-- `--watch={[("x", label, offset), …]}` (the braces optional). -/
+/-- `--watch={[("x", l, offset), …]}` (the braces optional): `l` is the setup thread's `l`-th allocation
+(label `freshLabel base 1 0 l` = base + 2l; `Doc.finalOutcomes`). -/
 def parseWatch (v : String) : Option (List (String × Nat × Nat)) := do
   let v := (unwrap v '{' '}').getD v
   let b ← unwrap v '[' ']'

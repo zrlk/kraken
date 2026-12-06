@@ -10,7 +10,7 @@ source worker's suspended frames.
     side at `fs₁`), as `OutS.pre` with `OutL` for `Out`;
   - `frame`: a silent instruction whose source side is a frame run (a
     call's `bl`, a callee's `ret`), as `OutS.frame`;
-  - `fnc`: a fence (`dmb ish` in `print`), the source a frame run, at any
+  - `fnc`: a fence (`dmb sy` in `print`), the source a frame run, at any
     depth;
   - `top`: a frame run to depth `0`, then an `OutT` row there (the
     worker's `unpk` and `texit` after `print` returned: wake's rows

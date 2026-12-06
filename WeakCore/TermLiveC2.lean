@@ -1,6 +1,6 @@
 import WeakCore.TermLiveC
 /-!
-# TermLiveC2 — item 15 C for protocol pairs
+# TermLiveC2 — the held branch for protocol pairs
 
 `HeldBy2` is `HeldBy` for a protocol pair `b`, `b.next`: under the same promise-free hypothesis (`PromFreeFrom`, a run
 restriction, not a fairness condition), both words' latest values are constant from the hold on (`held2_latest_const`),
@@ -190,7 +190,7 @@ theorem pair_new_holder {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th 
         cases hT with
         | let_ hop _ =>
           obtain ⟨r', i0, i1, c₁, hu, hrr⟩ := TermLiveHeld.stp_word2_tok hop hpk hwd'
-          obtain ⟨hle, hsat⟩ := TermLiveHeld.tok2_frame hi hE.2.2 hu
+          obtain ⟨hle, hsat⟩ := TermLiveHeld.tok2_frame hi hE.2.2.1 hu
           have he : ev ρ r0 = ev ρ r' := hrr ρ hsat
           obtain ⟨rt, pw, A, hea, hA, hlA⟩ := TermLiveHeld.tstep_stp_new ht hr hn
           obtain ⟨cA, hsA, hatA⟩ := TermLiveHeld.word2_link hi.1.2.1 hpk hwd' hea hA
@@ -240,7 +240,7 @@ theorem pair_new_holder {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th 
 variable {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res}
 
 /-- A thread step by `j ≠ h` on a promise-free pair keeps the latest values of `b` and `b.next` (pair). -/
-theorem thread_latest_keep2 {c₀ c c' : Cfg} (S : Setting p k arch Init c₀) (hrun : StepsE p k arch c₀.cap c₀ c)
+theorem thread_latest_keep2 {c₀ c c' : Cfg} (S : Setting p k arch Init c₀) (hrun : StepsE p k arch c₀ c)
     {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db : Nat → Ts → Res}
     (hN : SysInvN p k arch Init (fun _ => True) c Eg Tot HP HS cr db)
     {b : Address} {n : Nat} {P : Proto2} {h : Nat} {v0 v1 : WeakMem.Val}
@@ -280,10 +280,10 @@ def HeldAt2 (p : Prog) (k : Promises.Knobs) (arch : Arch) (Init : Res) (c : Cfg)
     1 ≤ Tot h (.rg n)
 
 /-- **One step of the held invariant, pairs** (a move by `j ≠ h` between promise-free configurations). -/
-theorem heldAt2_step {c₀ c c' : Cfg} (S : Setting p k arch Init c₀) (hrun : StepsE p k arch c₀.cap c₀ c)
+theorem heldAt2_step {c₀ c c' : Cfg} (S : Setting p k arch Init c₀) (hrun : StepsE p k arch c₀ c)
     {b : Address} {n : Nat} {P : Proto2} {h : Nat} {v0 v1 : WeakMem.Val}
     (hH : HeldAt2 p k arch Init c b n P h v0 v1) (hA : AllNoProm c) (hA' : AllNoProm c') {l : Nat × Lbl}
-    (hlh : l.1 ≠ h) (hs : mstepE p k arch c l c') : HeldAt2 p k arch Init c' b n P h v0 v1 := by
+    (hlh : l.1 ≠ h) (hs : TermLiveCert.mstepH p k arch c l c') : HeldAt2 p k arch Init c' b n P h v0 v1 := by
   obtain ⟨Eg, Tot, HP, HS, cr, db, hN, hOL, hObs, ⟨cl, hcl, hat⟩, hI, hpwf, hL0, hL1, hV, hh, hT1⟩ := hH
   obtain ⟨Eg', Tot', HP', HS', cr', db', h1, h2, h3, hX, hsz, hmem⟩ := mstep_wit S hrun hN hOL hObs hA' hs
   obtain ⟨hcl', hI', hT'⟩ := wit_keep hX hcl hI hlh hh
@@ -299,8 +299,9 @@ end pair
 
 /-- The core, pairs: both words' latest values are constant from `n₀` on. -/
 theorem held2_latest_const {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : TermSound.Res} {c₀ : Cfg}
-    (S : Setting p k arch Init c₀) {r : LRun (machineE p k arch).L} {D : Nat → Option Nat}
-    (hr : (machineE p k arch).Run r) (h0 : r.cfg 0 = c₀) (hD : CrashOK (machineE p k arch) r D)
+    (S : Setting p k arch Init c₀) {r : LRun (TermLiveCert.machineH p k arch).L} {D : Nat → Option Nat}
+    (hr : (TermLiveCert.machineH p k arch).Run r) (h0 : r.cfg 0 = c₀)
+    (hD : CrashOK (TermLiveCert.machineH p k arch) r D)
     {b : Address} {n : Nat} {P : Proto2} {h m n₀ : Nat} (hm : D h = some m) (hmn : m ≤ n₀)
     (hH : HeldBy2 p k arch Init (r.cfg n₀) b n P h) (hpf : PromFreeFrom r n₀) :
     ∃ v0 v1, ∀ m', n₀ ≤ m' → Latest (r.cfg m') b v0 ∧ Latest (r.cfg m') b.next v1 := by
@@ -315,7 +316,7 @@ theorem held2_latest_const {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init :
 
 /-- The pair instance of `forced_wait_held`; its `Proto` argument is unused (sound: `HB` may ignore it). -/
 theorem forced_wait_held2_thm (p : Prog) (k : Promises.Knobs) (arch : Arch) (Init : TermSound.Res) :
-    forced_wait_held (machineE p k arch) (Setting p k arch Init)
+    forced_wait_held (TermLiveCert.machineH p k arch) (Setting p k arch Init)
       (fun c b n _ h => ∃ P2, HeldBy2 p k arch Init c b n P2 h) := by
   intro c₀ S r D i b n P h m n₀ hr h0 hD hm hmn hH hpf hs ht
   obtain ⟨P2, hH2⟩ := hH

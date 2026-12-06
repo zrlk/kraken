@@ -1,0 +1,15 @@
+CoreLang.Kind : Type
+CoreLang.Pred : Type
+CoreLang.Ty : Type
+CoreTerm.headSV : CoreLang.Ty → Bool
+  eq_def ∀ (x : CoreLang.Ty),
+  CoreTerm.headSV x =
+    match x with
+    | σ.sum τ => true
+    | CoreLang.Ty.tvar k => true
+    | t.refine ψ => CoreTerm.headSV t
+    | t.iall => CoreTerm.headSV t
+    | t.iex => CoreTerm.headSV t
+    | t.mu => CoreTerm.headSV t
+    | CoreLang.Ty.tex κ t => CoreTerm.headSV t
+    | x => false

@@ -230,6 +230,24 @@ theorem rmw_fetch {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
     · simp only [cellOf, Option.some.injEq, Prod.mk.injEq] at hc
       obtain ⟨rfl, -⟩ := hc
       rcases hμ with h | h <;> cases h
+  | fetchFix hp _hwo hc hu hsub _hb _hok =>
+    rw [hpk] at hp; cases hp
+    rename_i w
+    rcases hc with hc | ⟨r, hc, -⟩
+    · simp only [cellOf, Option.some.injEq, Prod.mk.injEq] at hc
+      obtain ⟨rfl, rfl⟩ := hc
+      obtain ⟨lab, pw, μr, hea, hpw, -, hcell⟩ :=
+        pubFixCellNO (acq := acq) (rel := rel) (g := g) (mem := mem) (pairs := pairs) hpk (fun h => by cases h) hi hE htv hm
+      obtain ⟨hi1, rv, wsv, hev, hvv, -⟩ := use_FInv hu hi
+      have hvi := VR_sub hi1.1 hsub _ _ hvv
+      simp only [VR, shp] at hvi
+      obtain ⟨-, dd, hdd, -⟩ := hvi
+      obtain ⟨nw, rfl, hnwv⟩ := map_singleton hdd
+      exact fetch_coreK (ad := ⟨lab, 0⟩) hterm hea (by simp [addrOf, hpw]) hev hnwv
+        (fun s1 ws hl hp1 => ((hcell s1 ws hl hp1).2.1).imp fun _ h => h.1) ga N
+    · simp only [cellOf, Option.some.injEq, Prod.mk.injEq] at hc
+      obtain ⟨rfl, -⟩ := hc
+      rcases hμ with h | h <;> cases h
   | fetchEpoch hp hw hep _ hj heq _hb =>
     rw [hpk] at hp; cases hp
     cases u <;> simp [wordOf] at hw
@@ -306,6 +324,27 @@ theorem rmw_fetchLoc {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : T
       refine fetch_coreK hterm hea haddr hev hnwv (fun s1 ws hl hp1 => ?_) ga N
       obtain ⟨hvr, -, -⟩ := hld s1 ws hl hp1
       simpa [VR] using hvr
+    · simp only [cellOf, Option.some.injEq, Prod.mk.injEq] at hc
+      obtain ⟨rfl, -⟩ := hc
+      rcases hμ with h | h <;> cases h
+  | fetchFix hp _hwo hc hu hsub _hb _hok =>
+    rw [hpk] at hp; cases hp
+    rename_i w
+    rcases hc with hc | ⟨r, hc, -⟩
+    · simp only [cellOf, Option.some.injEq, Prod.mk.injEq] at hc
+      obtain ⟨rfl, rfl⟩ := hc
+      have hus1 : accs (cl ρ η.wit 0 0 (.fix false w)) = some [.one] := by simp [cl, accs]
+      obtain ⟨ad, pw, μr, ru, hea, haddr, -, -, -, -, hld, -, -⟩ :=
+        locCell (acq := acq) (rel := rel) (g := g) (mem := mem) (pairs := pairs) hpk
+          (by simp [Cx.opaqueOK, Ty.guardT]) hus1 hi hE htv hm
+      obtain ⟨hi1, rv, wsv, hev, hvv, -⟩ := use_FInv hu hi
+      have hvi := VR_sub hi1.1 hsub _ _ hvv
+      simp only [VR, shp] at hvi
+      obtain ⟨-, dd, hdd, -⟩ := hvi
+      obtain ⟨nw, rfl, hnwv⟩ := map_singleton hdd
+      refine fetch_coreK hterm hea haddr hev hnwv (fun s1 ws hl hp1 => ?_) ga N
+      obtain ⟨hvr, -, -⟩ := hld s1 ws hl hp1
+      simp only [VR] at hvr; exact hvr.2.imp fun _ h => h.1
     · simp only [cellOf, Option.some.injEq, Prod.mk.injEq] at hc
       obtain ⟨rfl, -⟩ := hc
       rcases hμ with h | h <;> cases h
@@ -390,7 +429,7 @@ theorem rmw_xchgOwn {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TT
     (hE : EnvOK p η) (htv : TvOK cx) (hm : MemInv g (CE η) (stOf mem pairs th))
     {sto : Sto} (hsto1 : ∀ l c, η.sto l = some c → sto l = some c) (hLay : ∀ l c, sto l = some c → LayT c.ty)
     (hG : GranuleWP sto mem pairs th.promises) {Gl : AllocLabel → Prop}
-    (hPf : ∀ l f, η.pfr l = some f → Gl l) (hBx : ∀ l B, η.box l = some B → Gl l)
+    (hPf : ∀ l f, η.pfr l = some f → Gl l) (hBx : ∀ l B, η.box l = some B → Gl l) (hDv : ∀ l, η.DevL l ∨ l < η.prog.length → Gl l)
     (ga : AllocLabel) (N : AllocLabel → Prop) :
     ∀ r ∈ tstep g mem pairs th, PromAbove (stOf r.1 r.2.1 r.2.2) →
       LdOK sto (stOf mem pairs th) ga N Gl th r.2.2 := by
@@ -435,7 +474,7 @@ theorem rmw_xchgOwn {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TT
     rw [h] at hUa; simp [accs] at hUa
   have hc1 := hsto1 _ _ hsto
   obtain ⟨hwc, hval⟩ := wc_valid_of_lay hlay
-  refine ⟨x, ru, old, henv, hst, ?_, lbl_load hE.2.1 hPf hBx hsig hvr hwc hval⟩
+  refine ⟨x, ru, old, henv, hst, ?_, lbl_load hE.2.1 hPf hBx hDv hsig hvr hwc hval⟩
   exact valB_load (ad := ⟨lab, 0⟩) hc1 (hLay _ _ hc1) (Fd_AtOff hcty hacc) (IniAt_of_ne (ini := η.rc) hna) hU hUa
     hG hsig h1 hp1 ga N
 
@@ -448,7 +487,7 @@ theorem rmw_xchgLoc {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TT
     (hE : EnvOK p η) (htv : TvOK cx) (hm : MemInv g (CE η) (stOf mem pairs th))
     {sto : Sto} (hsto1 : ∀ l c, η.sto l = some c → sto l = some c) (hLay : ∀ l c, sto l = some c → LayT c.ty)
     (hG : GranuleWP sto mem pairs th.promises) {Gl : AllocLabel → Prop}
-    (hPf : ∀ l f, η.pfr l = some f → Gl l) (hBx : ∀ l B, η.box l = some B → Gl l)
+    (hPf : ∀ l f, η.pfr l = some f → Gl l) (hBx : ∀ l B, η.box l = some B → Gl l) (hDv : ∀ l, η.DevL l ∨ l < η.prog.length → Gl l)
     (ga : AllocLabel) (N : AllocLabel → Prop) :
     ∀ r ∈ tstep g mem pairs th, PromAbove (stOf r.1 r.2.1 r.2.2) →
       LdOK sto (stOf mem pairs th) ga N Gl th r.2.2 := by
@@ -495,7 +534,7 @@ theorem rmw_xchgLoc {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TT
   obtain ⟨hvr, hlay, -⟩ := hld (s1, old) h1 hp1
   have hc1 := hsto1 _ _ hsto
   obtain ⟨hwc, hval⟩ := wc_valid_of_lay hlay
-  refine ⟨x, ru, old, henv, hst, ?_, lbl_load hE.2.1 hPf hBx hsig hvr hwc hval⟩
+  refine ⟨x, ru, old, henv, hst, ?_, lbl_load hE.2.1 hPf hBx hDv hsig hvr hwc hval⟩
   exact valB_load hc1 (hLay _ _ hc1) hat hini hna hwUA hG hsig h1 hp1 ga N
 
 /-- **`xchgAt`**: at the slot's locative, the old element bound is what the plain load read. -/
@@ -506,7 +545,7 @@ theorem rmw_xchgAt {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh
     (hE : EnvOK p η) (htv : TvOK cx) (hm : MemInv g (CE η) (stOf mem pairs th))
     {sto : Sto} (hsto1 : ∀ l c, η.sto l = some c → sto l = some c) (hLay : ∀ l c, sto l = some c → LayT c.ty)
     (hG : GranuleWP sto mem pairs th.promises) {Gl : AllocLabel → Prop}
-    (hPf : ∀ l f, η.pfr l = some f → Gl l) (hBx : ∀ l B, η.box l = some B → Gl l)
+    (hPf : ∀ l f, η.pfr l = some f → Gl l) (hBx : ∀ l B, η.box l = some B → Gl l) (hDv : ∀ l, η.DevL l ∨ l < η.prog.length → Gl l)
     (ga : AllocLabel) (N : AllocLabel → Prop) :
     ∀ r ∈ tstep g mem pairs th, PromAbove (stOf r.1 r.2.1 r.2.2) →
       LdOK sto (stOf mem pairs th) ga N Gl th r.2.2 := by
@@ -545,7 +584,7 @@ theorem rmw_xchgAt {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh
   obtain ⟨hvr, hlay, -⟩ := hld (s1, old) h1 hp1
   have hc1 := hsto1 _ _ hsto
   obtain ⟨hwc, hval⟩ := wc_valid_of_lay hlay
-  refine ⟨x, ur, old, henv, hst, ?_, lbl_load hE.2.1 hPf hBx hsig hvr hwc hval⟩
+  refine ⟨x, ur, old, henv, hst, ?_, lbl_load hE.2.1 hPf hBx hDv hsig hvr hwc hval⟩
   exact valB_load (ad := offs ad (ev ρ j * nWords us)) hc1 (hLay _ _ hc1) hat hini hna hwUA hG hsig h1 hp1 ga N
 
 /-- **`xchgAtF`**: at the field path's component of the slot, the old component value bound is
@@ -557,7 +596,7 @@ theorem rmw_xchgAtF {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TT
     (hE : EnvOK p η) (htv : TvOK cx) (hm : MemInv g (CE η) (stOf mem pairs th))
     {sto : Sto} (hsto1 : ∀ l c, η.sto l = some c → sto l = some c) (hLay : ∀ l c, sto l = some c → LayT c.ty)
     (hG : GranuleWP sto mem pairs th.promises) {Gl : AllocLabel → Prop}
-    (hPf : ∀ l f, η.pfr l = some f → Gl l) (hBx : ∀ l B, η.box l = some B → Gl l)
+    (hPf : ∀ l f, η.pfr l = some f → Gl l) (hBx : ∀ l B, η.box l = some B → Gl l) (hDv : ∀ l, η.DevL l ∨ l < η.prog.length → Gl l)
     (ga : AllocLabel) (N : AllocLabel → Prop) :
     ∀ r ∈ tstep g mem pairs th, PromAbove (stOf r.1 r.2.1 r.2.2) →
       LdOK sto (stOf mem pairs th) ga N Gl th r.2.2 := by
@@ -602,7 +641,7 @@ theorem rmw_xchgAtF {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TT
   obtain ⟨hvr, hlay, -⟩ := hld (s1, old) h1 hp1
   have hc1 := hsto1 _ _ hsto
   obtain ⟨hwc, hval⟩ := wc_valid_of_lay hlay
-  refine ⟨x, cR, old, henv, hst, ?_, lbl_load hE.2.1 hPf hBx hsgc hvr hwc hval⟩
+  refine ⟨x, cR, old, henv, hst, ?_, lbl_load hE.2.1 hPf hBx hDv hsgc hvr hwc hval⟩
   exact valB_load (ad := offs ad (ev ρ j * nWords us + o)) hc1 (hLay _ _ hc1) hatQ hiniC hna hwUA hG hsgc h1 hp1 ga N
 
 end TermK2aRmw

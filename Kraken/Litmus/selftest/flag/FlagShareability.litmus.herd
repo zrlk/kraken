@@ -1,0 +1,12 @@
+Test FlagShareability Allowed
+States 3
+1:X0=0; 1:X2=0;
+1:X0=0; 1:X2=1;
+1:X0=1; 1:X2=1;
+No
+Witnesses
+Positive: 0 Negative: 3
+Flag Shareability-argument-for-DMB-is-deprecated
+Condition exists (1:X0=1 /\ 1:X2=0)
+Observation FlagShareability Never 0 3
+

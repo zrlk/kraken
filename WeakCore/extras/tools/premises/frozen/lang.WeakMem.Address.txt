@@ -1,0 +1,5 @@
+WeakMem.Address : Type
+  | WeakMem.Address.mk : WeakMem.AllocLabel → WeakMem.Offset → WeakMem.Address
+  fields #[label, offset]
+WeakMem.AllocLabel : Type
+WeakMem.Offset : Type

@@ -1,0 +1,4 @@
+CoreLang.Clause2 : Type
+CoreLang.Proto2 : Type
+  | CoreLang.Proto2.mk : List CoreLang.Clause2 → List (Nat × Nat × Option Int × Option Int) → Bool → Bool → CoreLang.Proto2
+  fields #[clauses, trans, robust, epoch]

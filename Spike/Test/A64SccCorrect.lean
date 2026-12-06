@@ -21,6 +21,7 @@ example : SccCertificate.placeCfg = Scc.Cert.PlaceOK.Config.canonical := rfl
 /-- **`ret0`'s certificate gives the compiler theorem's premises.** -/
 example (B : Scc.Sem.Budget) (arch : WeakMem.Arch) :=
   a64_scc_correct (cfg := SccCertificate.config) (pcfg := SccCertificate.placeCfg) (B := B) (arch := arch)
+    (lbs := Scc.Sem.SrcSem.labelBase SccCertificate.prog_src)
     SccCertificate.prog_accepted
     SccCertificate.prog_placeOK
 
@@ -29,6 +30,7 @@ the trust boundary) is the premise `hpa`. -/
 example (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
     (hpa : Scc.Cert.Link.A64.parsesTo SccCertificate.asm SccCertificate.out.prog SccCertificate.out.secs = true) :=
   a64_scc_correct_text (cfg := SccCertificate.config) (pcfg := SccCertificate.placeCfg) (B := B) (arch := arch)
+    (lbs := Scc.Sem.SrcSem.labelBase SccCertificate.prog_src)
     SccCertificate.prog_accepted
     SccCertificate.prog_placeOK hpa
 
@@ -37,6 +39,7 @@ example (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
 example (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
     (hpa : Scc.Cert.Link.A64.parsesTo SccCertificate.asm SccCertificate.out.prog SccCertificate.out.secs = true) :=
   a64_scc_correctE_text (cfg := SccCertificate.config) (pcfg := SccCertificate.placeCfg) (B := B) (arch := arch)
+    (lbs := Scc.Sem.SrcSem.labelBase SccCertificate.prog_src)
     SccCertificate.prog_accepted
     SccCertificate.prog_placeOK hpa
 
@@ -46,7 +49,8 @@ check and the parse check alone; `hgen` is discharged (`hgen_ofPlaceOK`). -/
 example (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
     (hpa : Scc.Cert.Link.A64.parsesTo SccCertificate.asm SccCertificate.out.prog SccCertificate.out.secs = true) :=
   a64_scc_correctE_text_closed (cfg := SccCertificate.config) (pcfg := SccCertificate.placeCfg) (B := B)
-    (arch := arch) SccCertificate.prog_accepted SccCertificate.prog_placeOK hpa
+    (arch := arch)
+    (lbs := Scc.Sem.SrcSem.labelBase SccCertificate.prog_src) SccCertificate.prog_accepted SccCertificate.prog_placeOK hpa
 
 /-- **`CorrectE` is not vacuous at `ret0`'s certificate**: the witness entry
 state (the 64 KiB stack at `2 ^ 32`, not Linux's) is admissible at the
@@ -63,7 +67,7 @@ certificate's facts and `witness_ok_ofPlaceOK`; no premise is left. -/
 example (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
     (hpa : Scc.Cert.Link.A64.parsesTo SccCertificate.asm SccCertificate.out.prog SccCertificate.out.secs = true) :=
   show Scc.Sem.Correct (Scc.Sem.A64.target (Scc.Sem.A64.kernel 1) ⟨⟨2 ^ 32, 65536⟩⟩)
-      (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) SccCertificate.prog_src) _ B SccCertificate.asm from
+      (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch (Scc.Sem.SrcSem.labelBase SccCertificate.prog_src)) SccCertificate.prog_src) _ B SccCertificate.asm from
   a64_scc_correctE_text_closed (cfg := SccCertificate.config) (pcfg := SccCertificate.placeCfg) (B := B)
     (arch := arch) SccCertificate.prog_accepted SccCertificate.prog_placeOK hpa _
     (Spike.Lib.A64.Rt.RuntimeLayout.witness_ok_ofPlaceOK (Scc.Cert.PlaceOK.A64.atTables SccCertificate.prog_placeOK) _)
@@ -74,7 +78,8 @@ on `ret0`'s text, at the certificate's layout (`tablesOf placeCfg out`, where
 example (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
     (hpa : Scc.Cert.Link.A64.parsesTo SccCertificate.asm SccCertificate.out.prog SccCertificate.out.secs = true) :=
   a64_scc_correctE_text_closedAt (cfg := SccCertificate.config) (pcfg := SccCertificate.placeCfg) (B := B)
-    (arch := arch) _ SccCertificate.prog_accepted (Scc.Cert.PlaceOK.A64.atTables SccCertificate.prog_placeOK) hpa
+    (arch := arch)
+    (lbs := Scc.Sem.SrcSem.labelBase SccCertificate.prog_src) _ SccCertificate.prog_accepted (Scc.Cert.PlaceOK.A64.atTables SccCertificate.prog_placeOK) hpa
 
 /-- `ret0`'s one declaration, `main`. -/
 abbrev ret0Main : CoreTerm.Decl := SccCertificate.prog_src.head (by decide)
@@ -87,7 +92,8 @@ example (Λ : Scc.Sem.Layout) (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
     (hpa : Scc.Cert.Link.A64.parsesTo SccCertificate.asm SccCertificate.out.prog SccCertificate.out.secs = true)
     (hE : Scc.Sem.Entry.Ok ⟨⟨2 ^ 32, 65536⟩⟩
       { Λ with static := fun _ => none, imms := Spike.Lib.LowerNode.immsOf ret0Main }) :=
-  a64_scc_correctE_text_closedAt (cfg := SccCertificate.config) (B := B) (arch := arch) Λ
+  a64_scc_correctE_text_closedAt (cfg := SccCertificate.config) (B := B) (arch := arch)
+    (lbs := Scc.Sem.SrcSem.labelBase SccCertificate.prog_src) Λ
     SccCertificate.prog_accepted h hpa _ hE
 
 end Spike.Lib.LowerA64.Test

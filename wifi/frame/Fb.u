@@ -1,0 +1,100 @@
+-- Small helpers for frame code over published byte buffers (`Bytes.u` conventions: one byte per
+-- slot, the length travels as an index, every access is tested against it).  802.11 header and
+-- element fields are little-endian; EAPOL fields are big-endian (`get4`/`put4` in Bytes.u).
+
+import Bytes
+
+-- 1 when x <= y, else 0.
+def fLe(a : Int * Int) : Int =
+  let (x, y) = a
+  if (fcmp lt (cvt U64 y) (cvt U64 x)) = 1 then
+    ret 0
+  else
+    ret 1
+
+-- x - y, for y <= x (0 otherwise).
+def fSub(a : Int * Int) : Int =
+  let (x, y) = a
+  if (fLe(y, x)) = 1 then
+    ret (toInt (fop sub (cvt U64 x) (cvt U64 y)))
+  else
+    ret 0
+
+-- 4 * x.
+def fTimes4(x : Int) : Int =
+  let y = x + x
+  ret (y + y)
+
+-- b[p] as an Int (0 out of range).
+def fByte{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int) : Int =
+  let (b, nv, p) = a
+  ret (toInt (cvt U64 (getB{n}(b, nv, p))))
+
+-- b[p] := the low byte of x.
+def fPut{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int) : Unit =
+  let (b, nv, p, x) = a
+  tail putB{n}(b, nv, p, (cvt U8 (cvt U64 x)))
+
+-- The little-endian 16-bit value at b[p..p+2).
+def fLe16{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int) : Int =
+  let (b, nv, p) = a
+  let lo = cvt U64 (getB{n}(b, nv, p))
+  let hi = cvt U64 (getB{n}(b, nv, (p + 1)))
+  ret (toInt (fop or (fop shl hi (cvt U64 8)) lo))
+
+-- The big-endian 16-bit value at b[p..p+2).
+def fBe16{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int) : Int =
+  let (b, nv, p) = a
+  let hi = cvt U64 (getB{n}(b, nv, p))
+  let lo = cvt U64 (getB{n}(b, nv, (p + 1)))
+  ret (toInt (fop or (fop shl hi (cvt U64 8)) lo))
+
+-- b[p..p+2) := x, little-endian.
+def fPutLe16{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int) : Unit =
+  let (b, nv, p, x) = a
+  let v = cvt U64 x
+  let u = putB{n}(b, nv, p, (cvt U8 v))
+  tail putB{n}(b, nv, (p + 1), (cvt U8 (fop shr v (cvt U64 8))))
+
+-- b[p..p+6) := 0xff (the broadcast address).
+def fBcast{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int) : Unit =
+  let (b, nv, p) = a
+  tail fillB{n}(b, nv, p, (p + 6), (cvt U8 255))
+
+-- w[i] (0 out of range), w a published U32 buffer.
+def fGetW{n}(a : {Loc pub Array[n] U32 | ini >= n} * Int[n] * Int) : U32 =
+  let (w, nv, i) = a
+  iflt i < nv as j then
+    ret (load (w[j]))
+  else
+    ret (cvt U32 0)
+
+-- w[i] := x (nothing out of range).
+def fPutW{n}(a : {Loc pub Array[n] U32 | ini >= n} * Int[n] * Int * U32) : Unit =
+  let (w, nv, i, x) = a
+  iflt i < nv as j then
+    let s = store (w[j]) x
+    ret ()
+  else
+    ret ()
+
+-- Checked writes (Bytes.u's convention: 0 written, 1 refused and nothing written).
+
+-- b[p] := the low byte of x.
+def fPutc{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int) : Int =
+  let (b, nv, p, x) = a
+  tail putBc{n}(b, nv, p, (cvt U8 (cvt U64 x)))
+
+-- b[p..p+2) := x, little-endian.
+def fPutLe16c{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int * Int) : Int =
+  let (b, nv, p, x) = a
+  if (bFits(p, 2, nv)) = 1 then
+    let u = fPutLe16{n}(b, nv, p, x)
+    ret 0
+  else
+    ret 1
+
+-- b[p..p+6) := 0xff.
+def fBcastc{n}(a : {Loc pub Array[n] U8 | ini >= n} * Int[n] * Int) : Int =
+  let (b, nv, p) = a
+  tail fillBc{n}(b, nv, p, (p + 6), (cvt U8 255))

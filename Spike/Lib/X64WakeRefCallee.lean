@@ -12,6 +12,8 @@ alignment (A64's `R.callee (-80) (-48) 0`, 16-aligned).
 -/
 import Spike.Lib.X64WakeRefStub
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.WakeRefStub
 
 open Kraken Kraken.Promising Kraken.Promising.X64
@@ -23,7 +25,7 @@ variable {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.X64.Out} {Λ0 : 
 
 /-- **`TObl`'s region under `Pre`**: `OK`, its bounds `-24` and `16`. -/
 theorem callee_of_pre {l : WeakMem.AllocLabel} {b : Nat} {R : Region} {cP : Ctl} {cA mT : BitVec 64}
-    (h : Pre hp i l b R cP cA mT) :
+    (h : Pre lbs hp i l b R cP cA mT) :
     (R.callee (-72 - 8) (-24) 16).OK ∧ (R.callee (-72 - 8) (-24) 16).lo = -24 ∧
       (R.callee (-72 - 8) (-24) 16).hi = 16 := by
   obtain ⟨-, -, -, hR, hlo, hhi, -⟩ := h

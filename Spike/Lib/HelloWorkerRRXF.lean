@@ -23,6 +23,8 @@ import Spike.Lib.A64HelloXHFSeg
 import Spike.Lib.A64HelloChildPX
 import Spike.Lib.A64HelloAbLand
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloWorkerRRXF
 
 open CoreLang CoreTerm
@@ -136,7 +138,7 @@ given word 3 at the record's flag (`hw3`), `ChildPrem` at the child of main's th
 precondition is not empty there. -/
 theorem helloDRF_clone (w : ι) {Λ' : Scc.Sem.Layout} {r0 r1 : Range} {Xc : State → Prop}
     {lbl0 : WeakMem.AllocLabel → Option Nat} {t : Spike.Lib.WakeA64.Cfg} {s : TermRun.Cfg}
-    (h : Spike.Lib.HelloPreA.ClonePreH Spike.Lib.A64.Flow.Worker.Hello.Child.pfxM Λ' r0 r1 Xc lbl0 t s)
+    (h : Spike.Lib.HelloPreA.ClonePreH lbs Spike.Lib.A64.Flow.Worker.Hello.Child.pfxM Λ' r0 r1 Xc lbl0 t s)
     (hX : ∀ st, Xc st → st.exe = exe ∧ st.endPc = endPc ∧ st.decls = {})
     (htop : r1.lo + r1.size < 2 ^ 64) (hal : (r1.lo + r1.size) % 16 = 0) (hsz : 272 ≤ r1.size)
     (T : Ty) (w0 w1 w2 w3 w4 : TermRun.Word) (n m : Nat) (hw3 : w3.val = .loc (cS w) 0)

@@ -1,0 +1,179 @@
+-- PBKDF2-HMAC-SHA1 against RFC 6070 section 2 (test vectors 1, 2, 3, 5 and 6; vector 4, with
+-- 16 777 216 iterations, is left out for time), and the WPA2 passphrase-to-PMK mapping against the
+-- three examples of IEEE 802.11's RSNA test-vector annex.  Exit status 0 when all agree;
+-- otherwise 16 * test + 1 + the first 32-bit word of the output that differs (tests 1-3, 5, 6:
+-- RFC 6070's numbering; tests 7-9: the IEEE 802.11 examples).
+
+import Bytes
+import OBytes
+import Sha1
+import Pbkdf2
+import TestLib
+
+-- 0 when the first c words (c <= 10) of the own buffer b agree with e then f, else 1 + the
+-- first that differs (j counts words; e and f shift left as j advances).
+def cmpO{n}(a : {Loc own Array[n] U8 | ini >= n} * Int[n] * Int * Int * St * St) : Int =
+  let (b, nv, j, c, e, f) = a
+  if j = c then
+    ret 0
+  else
+    let (b1, x) = get4O{n}(b, nv, (j + (j + (j + j))))
+    let (e0, e1, e2, e3, e4) = e
+    let (f0, f1, f2, f3, f4) = f
+    if (fcmp eq x e0) = 1 then
+      tail cmpO{n}(b1, nv, (j + 1), c, (e1, e2, e3, e4, f0), (f1, f2, f3, f4, f0))
+    else
+      ret (j + 1)
+
+-- "password" / "salt", c iterations, 20 bytes.
+def rfc1(a : Int * St) : Int =
+  let (c, e) = a
+  let pl = nameI 8
+  let pw0 = newBuf[U8] pl
+  let (pw1, fz1s) = put4Oc{pl}(pw0, pl, 0, (cvt U32 1885434739))
+  let fz1 = fz1s
+  let (pw2, fz2s) = put4Oc{pl}(pw1, pl, 4, (cvt U32 2003792484))
+  let fz2 = fz1 + fz2s
+  let sl = nameI 4
+  let s = publish (newBuf[U8] sl)
+  let fz3 = fz2 + (put4c{sl}(s, sl, 0, (cvt U32 1935764596)))
+  let ol = nameI 20
+  let out0 = newBuf[U8] ol
+  let (pwx, out) = pbkdf2{pl, sl, ol}(pw2, pl, s, sl, c, out0, ol)
+  ret (bFixed(fz3, (cmpO{ol}(out, ol, 0, 5, e, e))))
+
+def test5(u : Unit) : Int =
+  let pl = nameI 24
+  let pw0 = newBuf[U8] pl
+  let (pw1, fz1s) = put4Oc{pl}(pw0, pl, 0, (cvt U32 1885434739))
+  let fz1 = fz1s
+  let (pw2, fz2s) = put4Oc{pl}(pw1, pl, 4, (cvt U32 2003792484))
+  let fz2 = fz1 + fz2s
+  let (pw3, fz3s) = put4Oc{pl}(pw2, pl, 8, (cvt U32 1346458451))
+  let fz3 = fz2 + fz3s
+  let (pw4, fz4s) = put4Oc{pl}(pw3, pl, 12, (cvt U32 1464816196))
+  let fz4 = fz3 + fz4s
+  let (pw5, fz5s) = put4Oc{pl}(pw4, pl, 16, (cvt U32 1885434739))
+  let fz5 = fz4 + fz5s
+  let (pw6, fz6s) = put4Oc{pl}(pw5, pl, 20, (cvt U32 2003792484))
+  let fz6 = fz5 + fz6s
+  let sl = nameI 36
+  let s = publish (newBuf[U8] sl)
+  let fz7 = fz6 + (put4c{sl}(s, sl, 0, (cvt U32 1935764596)))
+  let fz8 = fz7 + (put4c{sl}(s, sl, 4, (cvt U32 1396788308)))
+  let fz9 = fz8 + (put4c{sl}(s, sl, 8, (cvt U32 1935764596)))
+  let fz10 = fz9 + (put4c{sl}(s, sl, 12, (cvt U32 1396788308)))
+  let fz11 = fz10 + (put4c{sl}(s, sl, 16, (cvt U32 1935764596)))
+  let fz12 = fz11 + (put4c{sl}(s, sl, 20, (cvt U32 1396788308)))
+  let fz13 = fz12 + (put4c{sl}(s, sl, 24, (cvt U32 1935764596)))
+  let fz14 = fz13 + (put4c{sl}(s, sl, 28, (cvt U32 1396788308)))
+  let fz15 = fz14 + (put4c{sl}(s, sl, 32, (cvt U32 1935764596)))
+  let ol = nameI 25
+  let out0 = newBuf[U8] ol
+  let (pwx, out) = pbkdf2{pl, sl, ol}(pw6, pl, s, sl, 4096, out0, ol)
+  ret (bFixed(fz15, (cmpO{ol}(out, ol, 0, 7, ((cvt U32 1026485327), (cvt U32 3827074203), (cvt U32 2160646198), (cvt U32 1656808522), (cvt U32 2334726806)), ((cvt U32 1290989680), (cvt U32 939524096), (cvt U32 0), (cvt U32 0), (cvt U32 0))))))
+
+def test6(u : Unit) : Int =
+  let pl = nameI 9
+  let pw0 = newBuf[U8] pl
+  let (pw1, fz1s) = put4Oc{pl}(pw0, pl, 0, (cvt U32 1885434739))
+  let fz1 = fz1s
+  let (pw2, fz2s) = put4Oc{pl}(pw1, pl, 4, (cvt U32 7827314))
+  let fz2 = fz1 + fz2s
+  let (pw3, fz3s) = putOc{pl}(pw2, pl, 8, (cvt U8 100))
+  let fz3 = fz2 + fz3s
+  let sl = nameI 5
+  let s = publish (newBuf[U8] sl)
+  let fz4 = fz3 + (put4c{sl}(s, sl, 0, (cvt U32 1935736940)))
+  let fz5 = fz4 + (putBc{sl}(s, sl, 4, (cvt U8 116)))
+  let ol = nameI 16
+  let out0 = newBuf[U8] ol
+  let (pwx, out) = pbkdf2{pl, sl, ol}(pw3, pl, s, sl, 4096, out0, ol)
+  ret (bFixed(fz5, (cmpO{ol}(out, ol, 0, 4, ((cvt U32 1459251879), (cvt U32 1430784413), (cvt U32 3426211824), (cvt U32 874897603), (cvt U32 0)), ((cvt U32 0), (cvt U32 0), (cvt U32 0), (cvt U32 0), (cvt U32 0))))))
+
+-- IEEE 802.11 example 1: passphrase "password", SSID "IEEE".
+def test7(u : Unit) : Int =
+  let pl = nameI 8
+  let pw0 = newBuf[U8] pl
+  let (pw1, fz1s) = put4Oc{pl}(pw0, pl, 0, (cvt U32 1885434739))
+  let fz1 = fz1s
+  let (pw2, fz2s) = put4Oc{pl}(pw1, pl, 4, (cvt U32 2003792484))
+  let fz2 = fz1 + fz2s
+  let sl = nameI 4
+  let s = publish (newBuf[U8] sl)
+  let fz3 = fz2 + (put4c{sl}(s, sl, 0, (cvt U32 1229276485)))
+  let ol = nameI 32
+  let out0 = newBuf[U8] ol
+  let (pwx, out) = wpaPmk{pl, sl, ol}(pw2, pl, s, sl, out0, ol)
+  ret (bFixed(fz3, (cmpO{ol}(out, ol, 0, 8, ((cvt U32 4096552901), (cvt U32 770763759), (cvt U32 2663074704), (cvt U32 3012190096), (cvt U32 780402203)), ((cvt U32 324694242), (cvt U32 988640814), (cvt U32 2534449454), (cvt U32 0), (cvt U32 0))))))
+
+-- IEEE 802.11 example 2: "ThisIsAPassword", SSID "ThisIsASSID".
+def test8(u : Unit) : Int =
+  let pl = nameI 15
+  let pw0 = newBuf[U8] pl
+  let (pw1, fz1s) = put4Oc{pl}(pw0, pl, 0, (cvt U32 1416128883))
+  let fz1 = fz1s
+  let (pw2, fz2s) = put4Oc{pl}(pw1, pl, 4, (cvt U32 1232290128))
+  let fz2 = fz1 + fz2s
+  let (pw3, fz3s) = put4Oc{pl}(pw2, pl, 8, (cvt U32 1634956151))
+  let fz3 = fz2 + fz3s
+  let (pw4_0, fz4s_0) = putOc{pl}(pw3, pl, 12, (cvt U8 111))
+  let (pw4_1, fz4s_1) = putOc{pl}(pw4_0, pl, 13, (cvt U8 114))
+  let (pw4, fz4s_2) = putOc{pl}(pw4_1, pl, 14, (cvt U8 100))
+  let fz4s = (fz4s_0 + fz4s_1) + fz4s_2
+  let fz4 = fz3 + fz4s
+  let sl = nameI 11
+  let s = publish (newBuf[U8] sl)
+  let fz5 = fz4 + (put4c{sl}(s, sl, 0, (cvt U32 1416128883)))
+  let fz6 = fz5 + (put4c{sl}(s, sl, 4, (cvt U32 1232290131)))
+  let fz7 = fz6 + (put2c{sl}(s, sl, 8, 21321))
+  let fz8 = fz7 + (putBc{sl}(s, sl, 10, (cvt U8 68)))
+  let ol = nameI 32
+  let out0 = newBuf[U8] ol
+  let (pwx, out) = wpaPmk{pl, sl, ol}(pw4, pl, s, sl, out0, ol)
+  ret (bFixed(fz8, (cmpO{ol}(out, ol, 0, 8, ((cvt U32 230741739), (cvt U32 2421513942), (cvt U32 1100437177), (cvt U32 2707342307), (cvt U32 547054559)), ((cvt U32 1887294728), (cvt U32 3510993400), (cvt U32 2552701359), (cvt U32 0), (cvt U32 0))))))
+
+-- IEEE 802.11 example 3: 32 'a', SSID 32 'Z'.
+def test9(u : Unit) : Int =
+  let pl = nameI 32
+  let pw0 = newBuf[U8] pl
+  let (pw1, fz1s) = fillOc{pl}(pw0, pl, 0, 32, (cvt U8 97))
+  let fz1 = fz1s
+  let sl = nameI 32
+  let s = publish (newBuf[U8] sl)
+  let fz2 = fz1 + (fillBc{sl}(s, sl, 0, 32, (cvt U8 90)))
+  let ol = nameI 32
+  let out0 = newBuf[U8] ol
+  let (pwx, out) = wpaPmk{pl, sl, ol}(pw1, pl, s, sl, out0, ol)
+  ret (bFixed(fz2, (cmpO{ol}(out, ol, 0, 8, ((cvt U32 3201012614), (cvt U32 1807270787), (cvt U32 750221250), (cvt U32 4116283516), (cvt U32 2354687947)), ((cvt U32 1856926536), (cvt U32 2231374592), (cvt U32 2843855970), (cvt U32 0), (cvt U32 0))))))
+
+def main(u : Unit) : Int =
+  let r1 = code(1, (rfc1(1, ((cvt U32 207669263), (cvt U32 2518617713), (cvt U32 4087985444), (cvt U32 2942308870), (cvt U32 803223462)))))
+  if r1 = 0 then
+    let r2 = code(2, (rfc1(2, ((cvt U32 3932946765), (cvt U32 3341643660), (cvt U32 3441350954), (cvt U32 3458023920), (cvt U32 3638462807)))))
+    if r2 = 0 then
+      let r3 = code(3, (rfc1(4096, ((cvt U32 1258322177), (cvt U32 3076868250), (cvt U32 3199027673), (cvt U32 653730256), (cvt U32 1705257409)))))
+      if r3 = 0 then
+        let r5 = code(5, (test5(())))
+        if r5 = 0 then
+          let r6 = code(6, (test6(())))
+          if r6 = 0 then
+            let r7 = code(7, (test7(())))
+            if r7 = 0 then
+              let r8 = code(8, (test8(())))
+              if r8 = 0 then
+                tail code(9, (test9(())))
+              else
+                ret r8
+            else
+              ret r7
+          else
+            ret r6
+        else
+          ret r5
+      else
+        ret r3
+    else
+      ret r2
+  else
+    ret r1

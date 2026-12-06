@@ -16,9 +16,8 @@ import Spike.Lib.Src.ImmIn2
   other bindings (`.cons`), memory growth (`.mono`), its `newBuf`
   (`.new`, `sBufs_newBuf`), and gives an exchange its cell (`.cell`).
 - `LabelsBelow sm B`: every message's label is below `B`, so a label at or
-  above `B` is fresh (`freshIn_of_labelsBelow`): with one thread the
-  `k`-th label is `lbase + k` (`freshLabel_one`), and the allocation moves
-  the bound to `lbase + k + 1` (`labelsBelow_allocBuf`).
+  above `B` is fresh (`freshIn_of_labelsBelow`), and an allocation at a
+  label at or above `B` moves the bound past it (`labelsBelow_allocBuf`).
 -/
 
 namespace Spike.Lib.LowerNode
@@ -241,10 +240,6 @@ theorem LabelsBelow.push {sm : WeakMem.Memory} {B : Nat} (h : LabelsBelow sm B) 
   · cases hk; exact hm
   · exact h k m' hk
 
-/-- **The one-thread labels**: thread 0 of 1 takes `lbase + k`. -/
-theorem freshLabel_one (b k : Nat) : TermRun.freshLabel b 1 0 k = b + k := by
-  simp [TermRun.freshLabel]
-
 /-- **`allocBuf` at label `lbl` moves the bound past `lbl`.** -/
 theorem labelsBelow_allocBuf {s : TermRun.St} {B : Nat} (h : LabelsBelow s.mem B) {lbl : WeakMem.AllocLabel}
     (hl : B ≤ lbl) (n : Nat) (z : Option (List WeakMem.Val)) :
@@ -260,11 +255,5 @@ theorem labelsBelow_allocBuf {s : TermRun.St} {B : Nat} (h : LabelsBelow s.mem B
     rw [Scc.Sem.allocBuf_mem_new _ _ _ _ (by omega)] at hk
     cases hk
     exact Nat.lt_succ_self lbl
-
-/-- **One thread's next label is fresh** when every label is below
-`lbase + nalloc`. -/
-theorem freshIn_one {sm : WeakMem.Memory} {b k : Nat} (h : LabelsBelow sm (b + k)) :
-    FreshIn sm (TermRun.freshLabel b 1 0 k) :=
-  freshIn_of_labelsBelow h (Nat.le_of_eq (freshLabel_one b k).symm)
 
 end Spike.Lib.LowerNode

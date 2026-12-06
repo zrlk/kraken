@@ -1,0 +1,15 @@
+CoreLang.Idx : Type
+CoreLang.Idx.add : CoreLang.Idx → CoreLang.Idx → CoreLang.Idx
+CoreLang.Idx.lit : Nat → CoreLang.Idx
+CoreLang.Idx.smul : Nat → CoreLang.Idx → CoreLang.Idx
+CoreLang.Idx.var : Nat → CoreLang.Idx
+CoreTerm.Lin : Type
+CoreTerm.Lin.coefs : CoreTerm.Lin → List (Nat × Nat)
+CoreTerm.Lin.const : CoreTerm.Lin → Nat
+CoreTerm.Lin.toIdx : CoreTerm.Lin → CoreLang.Idx
+  := fun a =>
+  List.foldl
+    (fun acc p =>
+      acc.add
+        (if (p.snd == 1) = true then CoreLang.Idx.var p.fst else CoreLang.Idx.smul p.snd (CoreLang.Idx.var p.fst)))
+    (CoreLang.Idx.lit a.const) a.coefs

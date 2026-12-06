@@ -85,16 +85,17 @@ theorem ini_le_rini_of_ownHid {E : TEnv} {mem : Memory} {vs : VState} {P : List 
   have : E.rc l ≤ E.rini l := by unfold TEnv.rc; exact Nat.min_le_right _ _
   omega
 
-/-- (fresh-cell bound) A step's fresh cell has no frontier: `EFootB` sets frontiers only at old own
-cells or at non-cell fresh labels. -/
+/-- (fresh-cell bound) A step's fresh cell has no frontier unless seen: `EFootB` sets frontiers only at
+old own cells, at non-cell fresh labels, or (`devNew`) at a fresh cell it marks seen. -/
 theorem fresh_pfr_none {W : Ty → Prop} {g : G} {E E' : TEnv} {s s' : St} {l : AllocLabel} {cl : Cell}
-    (hF : EFootB W g E E' s s') (hE : E.sto l = none) (hp : E.pfr l = none) (hs : E'.sto l = some cl) :
-    E'.pfr l = none := by
+    (hF : EFootB W g E E' s s') (hE : E.sto l = none) (hp : E.pfr l = none) (hs : E'.sto l = some cl)
+    (hnD : ¬ E'.seen l) : E'.pfr l = none := by
   obtain ⟨-, -, -, -, -, hpf, -⟩ := hF
-  rcases hpf l with h | ⟨-, F, -, -, -, ⟨c0, hc0, -⟩, -⟩ | ⟨-, -, hn⟩
+  rcases hpf l with h | ⟨-, F, -, -, -, ⟨c0, hc0, -⟩, -⟩ | ⟨-, -, hn⟩ | ⟨-, -, -, -, -, -, -, -, hse, -⟩
   · rw [h]; exact hp
   · rw [hE] at hc0; cases hc0
   · rw [hn] at hs; cases hs
+  · exact absurd hse hnD
 
 /-- An own cell of the cut (`tid = i`) with no frontier has `Eg.ini ≤ Eg.rini` (`OwnHidP.2` at the cut). -/
 theorem cut_ini_le {Eg : GEnv} {i : Nat} {S : AllocLabel → Prop} {mem : Memory} {vs : VState} {P : List Ts}
@@ -145,12 +146,12 @@ theorem scalIni_egP {Eg : GEnv} {P : AllocLabel → Option Ts} {Nf : AllocLabel 
   omega
 
 /-- **Thread step** of `i` (cut `Cut Eg i S`, pre-state `OwnHidP`): `EgT` keeps the clause.  A fresh cell
-has no frontier (`fresh_pfr_none`, from `GFreshL`); an old cell's count rises only at an own cell, to
+has no frontier, or (`devNew`) one at its fresh count `0` (from `GFreshL`); an old cell's count rises only at an own cell, to
 at most `max ini rini'`; a frontier set in the step is at an own frontier-free cell (`OwnHidP.2`). -/
 theorem scalIni_egT {W : Ty → Prop} {g : G} {Eg : GEnv} {i : Nat} {S : AllocLabel → Prop} {E' : TEnv}
     {s s' : St} {c' : Cfg} {mem : Memory} {vs : VState} {P : List Ts}
     (h : ScalIni Eg) (hF : EFootB W g (Cut Eg i S) E' s s') (hH : OwnHidP (Cut Eg i S) mem vs P)
-    (hfr0 : ∀ l, FreshIn g s.nalloc s'.nalloc l → Eg.sto l = none ∧ Eg.pfr l = none) :
+    (hfr0 : ∀ l, FreshIn g s.nalloc s'.nalloc l → Eg.sto l = none ∧ Eg.pfr l = none ∧ Eg.ini l = 0) :
     ScalIni (EgT Eg g s.nalloc s'.nalloc E' c') := by
   have hF' := hF
   obtain ⟨-, -, -, -, hini, hpf, -, -, -, hrm, -⟩ := hF
@@ -167,9 +168,20 @@ theorem scalIni_egT {W : Ty → Prop} {g : G} {Eg : GEnv} {i : Nat} {S : AllocLa
         show (Eg.post g s.nalloc s'.nalloc E').sto l = _
         exact post_sto_fresh hfr
       rw [← this]; exact hs
-    obtain ⟨hn1, hn2⟩ := hfr0 l hfr
-    have := fresh_pfr_none hF' (E := Cut Eg i S) (by show cutSto Eg i l = none; unfold cutSto; split <;> simp [hn1]) hn2 hs1
-    rw [this] at hf'; cases hf'
+    obtain ⟨hn1, hn2, hn3⟩ := hfr0 l hfr
+    rcases hpf l with he | ⟨-, F, -, -, -, ⟨c0, hc0, -⟩, -⟩ | ⟨-, -, hn⟩ | ⟨-, -, -, F, -, -, -, hie, -⟩
+    · change E'.pfr l = Eg.pfr l at he; rw [he, hn2] at hf'; cases hf'
+    · have hc1' : cutSto Eg i l = some c0 := hc0
+      unfold cutSto at hc1'
+      split at hc1'
+      · rw [hn1] at hc1'; cases hc1'
+      · cases hc1'
+    · rw [hn] at hs1; cases hs1
+    · -- (Dev) a fresh cell published at creation keeps the fresh count `0`; (R4b-A) a device array has
+      -- `ini ≤ rini`, against `hlt`
+      rcases hie with hie | hie
+      · change E'.ini l = Eg.ini l at hie; omega
+      · omega
   · have hs0 : Eg.sto l = some cl := by
       have : (EgT Eg g s.nalloc s'.nalloc E' c').sto l = Eg.sto l := by
         show (Eg.post g s.nalloc s'.nalloc E').sto l = _
@@ -179,7 +191,7 @@ theorem scalIni_egT {W : Ty → Prop} {g : G} {Eg : GEnv} {i : Nat} {S : AllocLa
       cases hq : Eg.pfr l with
       | some f0 => exact scalIni_le h hs0 hq hna
       | none =>
-        rcases hpf l with he | ⟨-, F, -, -, -, ⟨c1, hc1, ho1⟩, -⟩ | ⟨hf2, -, -⟩
+        rcases hpf l with he | ⟨-, F, -, -, -, ⟨c1, hc1, ho1⟩, -⟩ | ⟨hf2, -, -⟩ | ⟨hf2, -⟩
         · change E'.pfr l = Eg.pfr l at he; rw [he, hq] at hf'; cases hf'
         · have hc1' : cutSto Eg i l = some c1 := hc1
           unfold cutSto at hc1'
@@ -187,6 +199,7 @@ theorem scalIni_egT {W : Ty → Prop} {g : G} {Eg : GEnv} {i : Nat} {S : AllocLa
           · rw [hs0] at hc1'; cases hc1'
             exact cut_ini_le hH hs0 ho1 hq
           · cases hc1'
+        · exact absurd hf2 hfr
         · exact absurd hf2 hfr
     have hr := hrm l
     obtain ⟨-, hc⟩ := hini l

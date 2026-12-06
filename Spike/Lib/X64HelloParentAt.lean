@@ -28,6 +28,8 @@ import Spike.Lib.X64HelloChildAt
 import Spike.Lib.X64WakeParentAt
 import Spike.Lib.X64HelloClonePreH
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.Flow.Worker.Hello.Parent
 
 open Kraken Kraken.Promising Kraken.Promising.X64 Kraken.Promising.Lower.X64
@@ -98,7 +100,7 @@ outside the region. `r1` meets no cell of the region: `ClonePreH.disj`, `frame` 
 theorem parent_at_preH {exe : _root_.Executable} [Kraken.Executable.ValidLayout exe] {endPc : Int64}
     {kp : Nat} (hp : Lays exe helloCells kp) (hend : endPc = endOf exe helloCells kp)
     {Λ : Scc.Sem.Layout} {r0 r1 : Range} {X : State → Prop} {lbl : WeakMem.AllocLabel → Option Nat}
-    {t : Spike.Lib.X64WakeA64.Cfg} {s : TermRun.Cfg} (h : ClonePreH Λ r0 r1 X lbl t s)
+    {t : Spike.Lib.X64WakeA64.Cfg} {s : TermRun.Cfg} (h : ClonePreH lbs Λ r0 r1 X lbl t s)
     {R : Region} {F : MachineData → Prop} {cP : Ctl} {A fp ra tp : BitVec 64}
     (hat : ∀ th, t.1.threads = #[th] → At exe endPc R F ⟨cloneAtH exe, oP, JS cP A fp ra tp⟩ th.st cP)
     (hRb : ∀ th : Thread isa, t.1.threads = #[th] →

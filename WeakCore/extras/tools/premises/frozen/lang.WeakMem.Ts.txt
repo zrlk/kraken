@@ -1,0 +1,2 @@
+WeakMem.Ts : Type
+  := Nat

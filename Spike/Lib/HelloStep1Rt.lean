@@ -23,6 +23,8 @@ worker takes a frame run.
 import Spike.Lib.HelloStep1P
 import Spike.Lib.WakeW1Rt
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloStep1Rt
 
 open CoreLang CoreTerm
@@ -40,11 +42,11 @@ open Spike.Lib.WakeOwn (wakeOwn)
 
 variable {arch : WeakMem.Arch} {Λ : Scc.Sem.Layout} {Q : WakeRel} {μ : Marks} {D : WSideH Q.ι}
   {M : WakeM0.MSide Q.ι} {AbW : isaLSE2.State → Prop} {hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0}
-  {hem : NoWrite D} {w : Q.ι} {t : Cfg} {s : TermRun.Cfg} {t0 t1 : Thread isaLSE2} {s0 s1 : TermRun.TTh}
+  {hem : NoWrite lbs D} {w : Q.ι} {t : Cfg} {s : TermRun.Cfg} {t0 t1 : Thread isaLSE2} {s0 s1 : TermRun.TTh}
   {ts : Nat → Option Nat} {tp sp : List Nat} {oc : Option (Nat × Nat)}
 
 /-- The worker's promises are at most the memory's last timestamp. -/
-theorem prom_leH (h : PartsH Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) : ∀ p ∈ t1.prom, p ≤ t.1.mem.last := by
+theorem prom_leH (h : PartsH lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) : ∀ p ∈ t1.prom, p ≤ t.1.mem.last := by
   intro p hp
   obtain ⟨-, m, hg, -⟩ := h.core.prom1 p hp
   exact Scc.Sem.Memory.le_last_of_get? hg
@@ -58,7 +60,7 @@ target state with the mirrored promises `tp' ⊆ tp` and the source worker at
 the run's end, the target part of the protocol at the new memory (with
 thread 1's old state for its store point), `Wi` at the run's end. The run
 stays in the phases (`phase_frameRun`). -/
-theorem post_localH (hC : WCompatH Q D μ Λ arch AbW) (h : PartsH Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
+theorem post_localH (hC : WCompatH lbs Q D μ Λ arch AbW) (h : PartsH lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
     (hex : SrcSem.mainExit s = []) {t1' : Thread isaLSE2} {mem' : Memory} {tp' : List Nat}
     {q' : Ctl × List TermRun.Frame} (hkr : HelloW1.KrW Q D w t s t1' mem' (atQ s1 q') t.2)
     (hm : mem' = t.1.mem ∨ ∃ m : Msg, mem' = (t.1.mem.append m).1 ∧ m.tid = 1 ∧ (Q.P w).foot 1 m.loc)
@@ -77,16 +79,16 @@ theorem post_localH (hC : WCompatH Q D μ Λ arch AbW) (h : PartsH Q D Λ w t s 
     simp only at hh
     subst hh
     rfl
-  have hB : PrintPh (D.bufL w) (D.nB w) (D.mB w) (D.cw w) (atQ s1 q') →
+  have hB : PrintPh lbs (D.bufL w) (D.nB w) (D.mB w) (D.cw w) (atQ s1 q') →
       BufV (D.bufL w) (D.mB w) (D.S w) (D.cw w) s.mem := by
     intro hP
     rcases h.pt1.2.2.1 with ⟨-, hB, -⟩ | hS
     · exact hB
     · exact absurd (hPP hP) (storePh_not_printPh hS (hC.cwv w))
-  have hTm : PrintPh (D.bufL w) (D.nB w) (D.mB w) (D.cw w) (atQ s1 q') → HelloW1.PTermH (atQ s1 q') :=
+  have hTm : PrintPh lbs (D.bufL w) (D.nB w) (D.mB w) (D.cw w) (atQ s1 q') → HelloW1.PTermH (atQ s1 q') :=
     HelloStep1P.pTermH_frameRun (hC.cwv w) hr rfl rfl (h.pt1.2.2.1.imp_left fun x => ⟨x.1, x.2.2.1⟩)
-  have hN : PrintPh (D.bufL w) (D.nB w) (D.mB w) (D.cw w) (atQ s1 q') →
-      (atQ s1 q').promises = [] ∨ HelloW1.NoEmit (D.cw w) (atQ s1 q') := by
+  have hN : PrintPh lbs (D.bufL w) (D.nB w) (D.mB w) (D.cw w) (atQ s1 q') →
+      (atQ s1 q').promises = [] ∨ HelloW1.NoEmit lbs (D.cw w) (atQ s1 q') := by
     intro hP
     rcases h.pt1.2.2.1 with ⟨-, -, -, hc'⟩ | hS
     · exact HelloW1.clause_frameRun (hC.cwv w) hc' hr hh hP
@@ -125,13 +127,13 @@ and outside every label; `V` a 64-bit `G` value) appended, or one of the
 worker's promises of it fulfilled; the new thread's bound, cover and
 no-promise fact at the new memory (the worker owns no word); the source
 worker after a frame run into `Wi`. -/
-theorem post_rtwH (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hwf : Λ.WF)
-    (h : PartsH Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hown : Q.own = wakeOwn) (hex : SrcSem.mainExit s = [])
+theorem post_rtwH (hC : HelloCompat lbs Q D M μ Λ arch AbW hcw hem) (hwf : Λ.WF)
+    (h : PartsH lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hown : Q.own = wakeOwn) (hex : SrcSem.mainExit s = [])
     (hwr : t.2.wr 1 = 0)
     {t1' : Thread isaLSE2} {mem' : Memory} {a : Nat} {V : Val} {q' : Ctl × List TermRun.Frame}
     (hmp : (D.ms w []).mp (wordLoc a) true) (hfit : V.toNat < 2 ^ 64) (hG : Q.G w (wordLoc a) V)
-    (hcase : (mem' = (t.1.mem.append ⟨wordLoc a, V, 1⟩).1 ∧ t1'.prom = t1.prom) ∨
-      (∃ q ∈ t1.prom, t.1.mem.get? q = some ⟨wordLoc a, V, 1⟩ ∧ mem' = t.1.mem ∧ t1'.prom = t1.prom.erase q))
+    (hcase : (mem' = (t.1.mem.append ⟨wordLoc a, V, 1, none⟩).1 ∧ t1'.prom = t1.prom) ∨
+      (∃ q ∈ t1.prom, t.1.mem.get? q = some ⟨wordLoc a, V, 1, none⟩ ∧ mem' = t.1.mem ∧ t1'.prom = t1.prom.erase q))
     (hb : t1'.Bnd mem'.last) (hcov : CohCoversL t1'.views t1'.prom mem' ((Q.P w).cov 1))
     (hnp : (Q.P w).noProm t1'.st → t1'.prom = [])
     (hr : FrameRun helloSrc (Ctl.of s1, s1.stack) q') (hwi : D.Wi w t1'.st q'.1 q'.2) :
@@ -162,7 +164,7 @@ theorem post_rtwH (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hwf : Λ.WF)
   rcases hcase with ⟨rfl, hp⟩ | ⟨q, hq, hg, rfl, hp⟩
   · -- the append
     have hpl := prom_leH h
-    have hT' : CProtT (Q.SR w) (Q.C w) oc (t.1.mem.append ⟨wordLoc a, V, 1⟩).1 t1 ts tp :=
+    have hT' : CProtT (Q.SR w) (Q.C w) oc (t.1.mem.append ⟨wordLoc a, V, 1, none⟩).1 t1 ts tp :=
       { hT0 with
         tmsg := fun k w' hk hTk hl => by
           by_cases hk' : k = t.1.mem.last + 1
@@ -177,7 +179,7 @@ theorem post_rtwH (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hwf : Λ.WF)
             h3⟩ }
     have hcore := core1_append hcore0
       (own' := fun i => if i = 0 then Q.own w 0 t0.st s0.stack else Q.own w 1 t1'.st q'.2)
-      (w := ⟨wordLoc a, V, 1⟩) (t1' := t1') (sm' := s.mem) (s1' := atQ s1 q') (ts' := ts) (tp' := tp)
+      (w := ⟨wordLoc a, V, 1, none⟩) (t1' := t1') (sm' := s.mem) (s1' := atQ s1 q') (ts' := ts) (tp' := tp)
       (sp' := sp) (by simp) rfl hf (.inl rfl) (h.core.mem.runtime_write hout)
       (fun k hk => by rw [hp]; exact h.core.tp_prom k hk)
       (fun k w' hk hg' hin' => by
@@ -228,8 +230,8 @@ theorem post_rtwH (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hwf : Λ.WF)
 
 section Rows
 
-variable (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hms : ∀ w fs, D.ms w fs = D.ms w []) (hwf : Λ.WF)
-  (h : PartsH Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hown : Q.own = wakeOwn) (hex : SrcSem.mainExit s = [])
+variable (hC : HelloCompat lbs Q D M μ Λ arch AbW hcw hem) (hms : ∀ w fs, D.ms w fs = D.ms w []) (hwf : Λ.WF)
+  (h : PartsH lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) (hown : Q.own = wakeOwn) (hex : SrcSem.mainExit s = [])
   (hwr : t.2.wr 1 = 0)
   {outs : List (Except String (Outcome isaLSE2))} {o : Outcome isaLSE2}
   (hso : stepOne Arch.armv8 t1 1 t.1.mem = some outs) (ho : .ok o ∈ outs)
@@ -279,7 +281,7 @@ theorem post_rtRmwH {k : Kraken.RmwKind} {L : Loc} {op : Val → Option Val} {g 
   have hG : (D.ms w fs₁).G = Q.G w := by rw [hms w fs₁]; exact hC.2.1.G w
   have hO : ∀ s, (D.ms w fs₁).own s = [] := fun s => by
     rw [hms w fs₁]
-    exact (hC.2.1.own w s).trans (by rw [show (relW Q D hcw hem).own = Q.own from rfl, hown]; rfl)
+    exact (hC.2.1.own w s).trans (by rw [show (relW lbs Q D hcw hem).own = Q.own from rfl, hown]; rfl)
   rw [hms w fs₁] at hmp
   obtain ⟨a, rfl⟩ : ∃ a, L = wordLoc a := ⟨_, ExtRows.loc_wordLoc hL8⟩
   obtain ⟨old, tr, hst, hrd, hc⟩ := WakeW1.stepOne_rmw_casesR Arch.armv8 he hso ho (prom_leH h)

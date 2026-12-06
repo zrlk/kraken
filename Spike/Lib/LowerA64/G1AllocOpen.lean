@@ -73,7 +73,7 @@ theorem countsO_elem2 {o : Scc.ObjLayout} {τ : Ty} {en em : Nat}
 
 /-- **A one-word element's array header has no trace words for the
 allocator** (`mOf`, the header's bits from 22): with the scalar count's
-field starting below bit 22 (`hobj`), the header `1 + 2 ^ nShift` of
+field starting below bit 22 (`hobj`), the header `tag + kind + 2 ^ nShift` of
 counts `(1, 0)` lies below `2 ^ 22`. -/
 theorem mOf_header_elem2 {o : Scc.ObjLayout} (hobj : Scc.Obj.nShift o < 22) {τ : Ty} {en em hh : Nat}
     (he : Scc.Lower.elem2 τ = true) (hco : Spike.Lib.LowerShape.countsO o τ = some (en, em))
@@ -81,12 +81,15 @@ theorem mOf_header_elem2 {o : Scc.ObjLayout} (hobj : Scc.Obj.nShift o < 22) {τ 
   obtain ⟨rfl, rfl⟩ := countsO_elem2 hco he
   simp only [Scc.Obj.header0] at hhd
   split at hhd
-  · cases hhd
+  · rename_i hfit
+    cases hhd
     have h21 : 2 ^ Scc.Obj.nShift o ≤ 2 ^ 21 := Nat.pow_le_pow_right (by decide) (by omega)
-    have h1 : Scc.Obj.HeaderKind.code .array + 1 * 2 ^ Scc.Obj.nShift o + 0 * 2 ^ Scc.Obj.mShift o < 2 ^ 22 := by
-      simp only [Scc.Obj.HeaderKind.code]; omega
-    have h0 : BitVec.ofNat 64 (Scc.Obj.HeaderKind.code .array + 1 * 2 ^ Scc.Obj.nShift o +
-        0 * 2 ^ Scc.Obj.mShift o) >>> 22 = 0#64 := by
+    have hlo := Scc.Obj.header_low_lt o hfit.1
+    have h1 : Scc.Obj.headerTag o + Scc.Obj.HeaderKind.code .array * 2 ^ Scc.Obj.kindShift o +
+        1 * 2 ^ Scc.Obj.nShift o + 0 * 2 ^ Scc.Obj.mShift o < 2 ^ 22 := by
+      omega
+    have h0 : BitVec.ofNat 64 (Scc.Obj.headerTag o + Scc.Obj.HeaderKind.code .array * 2 ^ Scc.Obj.kindShift o +
+        1 * 2 ^ Scc.Obj.nShift o + 0 * 2 ^ Scc.Obj.mShift o) >>> 22 = 0#64 := by
       apply BitVec.eq_of_toNat_eq
       rw [BitVec.toNat_ushiftRight, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), Nat.shiftRight_eq_div_pow,
         Nat.div_eq_of_lt h1]

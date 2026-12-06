@@ -1,0 +1,18 @@
+CoreTerm.BitOp : Type
+TermRun.W64 : Nat
+TermRun.bitN : CoreTerm.BitOp → Nat → Nat → Nat
+  := fun o a b =>
+  have a := a % TermRun.W64;
+  have b := b % TermRun.W64;
+  match o with
+  | CoreTerm.BitOp.and => a &&& b
+  | CoreTerm.BitOp.or => a ||| b
+  | CoreTerm.BitOp.xor => a ^^^ b
+  | CoreTerm.BitOp.shl => a <<< (b % 64) % TermRun.W64
+  | CoreTerm.BitOp.shr => a >>> (b % 64)
+  | CoreTerm.BitOp.wadd => (a + b) % TermRun.W64
+  | CoreTerm.BitOp.wsub => (a + TermRun.W64 - b) % TermRun.W64
+  | CoreTerm.BitOp.wmul => a * b % TermRun.W64
+  | CoreTerm.BitOp.mulhi => a * b / TermRun.W64
+  | CoreTerm.BitOp.msb16 => TermRun.msb8 a + 256 * TermRun.msb8 b
+TermRun.msb8 : Nat → Nat

@@ -125,9 +125,9 @@ message of any value: an RMW writes `op old`). -/
 theorem overtaken_of_inflight' {A : Arch} {tid : Nat} {iv : InstrViews} {cx cx' : Ctx} {k : StoreKind}
     {xcl : Bool} {l : Loc} {v v' : Val} {trOpt : Option Time} {extra : View} {tw ts : Time}
     (hc : cx' ∈ writeSuccs A tid iv cx k xcl l v trOpt extra) (hev : WriteEv tid cx cx' l v trOpt tw)
-    (hts : ts ∈ cx.prom) (hget : cx.mem.get? ts = some ⟨l, v', tid⟩) (hlt : ts < tw) : cx'.Overtaken := by
+    (hts : ts ∈ cx.prom) (hget : cx.mem.get? ts = some ⟨l, v', tid, Option.none⟩) (hlt : ts < tw) : cx'.Overtaken := by
   have hne : ts ≠ tw := by omega_t
-  refine ⟨ts, by rw [hev.prom]; exact (List.mem_erase_of_ne hne).mpr hts, ⟨l, v', tid⟩, ?_,
+  refine ⟨ts, by rw [hev.prom]; exact (List.mem_erase_of_ne hne).mpr hts, ⟨l, v', tid, Option.none⟩, ?_,
     Nat.le_trans (Nat.le_of_lt hlt) (writeSuccs_coh_tw' hc hev)⟩
   rcases hev.cases with ⟨hm, -⟩ | ⟨hm, -⟩
   · rw [hm]; exact hget
@@ -249,7 +249,7 @@ theorem NodeRel.rmwS' (h : NodeRel tid pl iv rF c t rv₀ g₀ cl₀ σ r g cx) 
     | true =>
       obtain ⟨-, himp, hgl, hwh, hob⟩ := hrel hrl
       have hnotown : tw ∉ cx₁.prom := fun htp => himp (hgr ▸ hown htp)
-      obtain ⟨hm', rfl⟩ : cx'.mem = (cx₁.mem.append ⟨l, new, tid⟩).1 ∧ tw = cx₁.mem.last + 1 := by
+      obtain ⟨hm', rfl⟩ : cx'.mem = (cx₁.mem.append ⟨l, new, tid, Option.none⟩).1 ∧ tw = cx₁.mem.last + 1 := by
         rcases hev.cases with ⟨-, htp, -⟩ | h'
         · exact absurd htp hnotown
         · exact h'
@@ -313,7 +313,7 @@ theorem NodeRel.rmwRelSGP (h : NodeRel tid pl iv rF c t rv₀ g₀ cl₀ σ r g 
       PostRel tid pl iv c t rv₀ g₀ cl₀ σ' r' g' (rmwAfter A k false l cx') ∧
       WpPath c tid t r g r' g' (rmwAfter A k false l cx') ∧ c.mem.last ≤ (rmwAfter A k false l cx').mem.last ∧
       (∀ ts ∈ (rmwAfter A k false l cx').prom, ts ∉ g'.pend) ∧ σ'.cl = σ.cl ∧
-      (∃ tw, g' = unpend (rmwGhost g l x.1 tw false []) tw ∧ x.1 < tw ∧ c.mem.get? tw = some ⟨l, new, tid⟩ ∧
+      (∃ tw, g' = unpend (rmwGhost g l x.1 tw false []) tw ∧ x.1 < tw ∧ c.mem.get? tw = some ⟨l, new, tid, Option.none⟩ ∧
         cx'.mem = c.mem) ∧ ¬ g.Claimed (l, x.1) ∧ x.1 < σ'.vs.getCoh l := by
   obtain ⟨ts, hts, hpts, hgts, habove⟩ := hst.some l v rfl
   obtain ⟨P, hP, hr, h6⟩ : ∃ P : Prop, (σ.cl → P) ∧ r = pl.after l v ts P σ.r ∧
@@ -345,7 +345,7 @@ theorem NodeRel.rmwRelSGP (h : NodeRel tid pl iv rF c t rv₀ g₀ cl₀ σ r g 
   by_cases hov : cxe₂.Overtaken
   · exact .inl (hcl2.overtaken hov)
   have hts1 : ts ∈ cx₁.prom := by rw [hp1t]; exact hts
-  have hgts1 : cx₁.mem.get? ts = some ⟨l, v, tid⟩ := by rw [hm1c]; exact hgts
+  have hgts1 : cx₁.mem.get? ts = some ⟨l, v, tid, Option.none⟩ := by rw [hm1c]; exact hgts
   by_cases hnpd : tw ∉ g.pend
   · -- any other outcome overtakes the pending promise
     have hpd := hnpd
@@ -357,7 +357,7 @@ theorem NodeRel.rmwRelSGP (h : NodeRel tid pl iv rF c t rv₀ g₀ cl₀ σ r g 
       omega_t
   -- fulfilling the pending promise
   have hpd : tw ∈ g.pend := Classical.not_not.mp hnpd
-  obtain ⟨hmeq, htp, hget⟩ : cx'.mem = cx₁.mem ∧ tw ∈ cx₁.prom ∧ cx₁.mem.get? tw = some ⟨l, new, tid⟩ := by
+  obtain ⟨hmeq, htp, hget⟩ : cx'.mem = cx₁.mem ∧ tw ∈ cx₁.prom ∧ cx₁.mem.get? tw = some ⟨l, new, tid, Option.none⟩ := by
     rcases hev.cases with h' | ⟨-, rfl⟩
     · exact h'
     · have h1 := h.erase.pend_le hpd; rw [← hm1c] at h1; omega_t
@@ -403,7 +403,7 @@ theorem NodeRel.rmwRelSGP (h : NodeRel tid pl iv rF c t rv₀ g₀ cl₀ σ r g 
   have E1 : ErAt rF (fun _ => True) c t tid r (unpend g tw) cx' := ErAt.fulfilPend E hn hi1 hev hpd
   have hno := ErAt.not_outstanding_fulfilled E hn hi1 hev hget
   have E2 := Erase.claimPend (tid := tid) (g := unpend g tw) E1 (by rw [Config.withThread_size]; exact hn) htrw
-    (show cx'.mem.get? tw = some ⟨l, v, tid⟩ by rw [hmeq]; exact hget) rfl hno
+    (show cx'.mem.get? tw = some ⟨l, v, tid, Option.none⟩ by rw [hmeq]; exact hget) rfl hno
     (fun ts w' h1 h2 hw' hl' => atomic_between hat hrd h1 h2 (by rw [← hmeq]; exact hw') hl') hun'
     (by rw [setRes_self]; exact hqr)
   simp only [setRes_setRes, setRes_self] at E2

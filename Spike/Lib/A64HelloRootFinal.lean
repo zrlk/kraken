@@ -18,6 +18,8 @@ The table is the certificate's (`i0 := ImmsMe.i0M Λ0`), the worker side the DH 
 import Spike.Lib.A64HelloRootBaseInh
 import Spike.Lib.HelloCorrectEQ
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.RootFinal
 
 open Spike.Lib.A64.Rt (RuntimeLayout)
@@ -37,7 +39,7 @@ theorem hello_root_final {Λ0 : Scc.Sem.Layout} (F : LayoutE Λ0) {arch : WeakMe
     (hparse : parsesTo SccCode.helloAsm SccCode.helloProg SccCode.helloSecs = true)
     (hB : B.cells = Scc.Cert.PlaceOK.allocCells) (hE : E.Ok (RuntimeLayout.ofPlaceW F.hp (iRdM Λ0)).Λ) :
     WakeObligationsR arch (RuntimeLayout.ofPlaceW F.hp (iRdM Λ0)).Λ B SccCode.helloAsm
-      (RootLit.QRoot (arch := arch) (E := E) (ls := ls) F.hp (i0M Λ0) hparse F.hlo (ImmsMe.immsKid_root F.hp)) E
+      (RootLit.QRoot Spike.Lib.HelloSrc.helloLbs (arch := arch) (E := E) (ls := ls) F.hp (i0M Λ0) hparse F.hlo (ImmsMe.immsKid_root F.hp)) E
       (fun t tr => TiPre (AbH F.hp (iRdM Λ0)) (AcH F.hp (iRdM Λ0)) t tr ∧
         TwH (RuntimeLayout.ofPlaceW F.hp (iRdM Λ0)).Λ E (AbH F.hp (iRdM Λ0)) t tr)
       helloSrc :=

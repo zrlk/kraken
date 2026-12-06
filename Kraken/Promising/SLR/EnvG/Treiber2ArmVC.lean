@@ -73,7 +73,7 @@ noncomputable abbrev EWA (w : Nat) : SharedEnv := EnvGCAdj isa Arch.armv8 w plan
 theorem writeSuccs_fwd_xcl {A : Arch} {tid : Nat} {iv : InstrViews} {c c2 : Ctx} {k : StoreKind} {l : Loc}
     {v : Val} {tr : Option Time} {extra : View} (hc : c2 ∈ writeSuccs A tid iv c k true l v tr extra)
     {f : FwdItem} (hf : c2.views.getFwd l = some f) : f.xcl = true := by
-  rcases (mem_writeSuccs A tid).mp hc with ⟨t, -, w, -, -, -, -, -, rfl⟩ | ⟨-, rfl⟩ <;>
+  rcases (mem_writeSuccs A tid).mp hc with ⟨t, -, w, -, -, -, -, hwdv, -, rfl⟩ | ⟨-, rfl⟩ <;>
   · simp only [afterWrite, Views.getFwd, Views.setFwd, Views.find?_setSorted] at hf
     simp at hf
     rw [← hf]
@@ -95,7 +95,7 @@ theorem rmw_success_fwd_xcl {tid : Nat} {pl : Plan} {σ σ' : State isa} {k : Rm
 theorem writeSuccs_fwd_rel {A : Arch} {tid : Nat} {iv : InstrViews} {c c2 : Ctx} {k : StoreKind} {xcl : Bool}
     {l : Loc} {v : Val} {tr : Option Time} {extra : View} (hc : c2 ∈ writeSuccs A tid iv c k xcl l v tr extra)
     (hk : A.storeKind k = .rel) {f : FwdItem} (hf : c2.views.getFwd l = some f) : f.time ≤ c2.views.vRel := by
-  rcases (mem_writeSuccs A tid).mp hc with ⟨t, -, w, -, -, -, -, -, rfl⟩ | ⟨-, rfl⟩ <;>
+  rcases (mem_writeSuccs A tid).mp hc with ⟨t, -, w, -, -, -, -, hwdv, -, rfl⟩ | ⟨-, rfl⟩ <;>
   · simp only [afterWrite, Views.getFwd, Views.setFwd, Views.find?_setSorted] at hf ⊢
     simp at hf
     rw [← hf]; simp only [hk]; exact Nat.le_max_right _ _

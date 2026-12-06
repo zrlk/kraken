@@ -43,7 +43,7 @@ theorem _root_.Kraken.Promising.Live.ThreadNPn.append {A : Arch} {tid : Nat} :
     exact .step hs (ih h₂)
 
 /-- `coh` only grows along a run. -/
-theorem _root_.Kraken.Promising.Live.ThreadNPn.coh_le {A : Arch} {tid : Nat} :
+theorem _root_.Kraken.Promising.Live.ThreadNPn.coh_le [I.NoDev] {A : Arch} {tid : Nat} :
     ∀ {n : Nat} {p q : Thread I × Memory}, ThreadNPn A tid n p q → ∀ l, p.1.views.getCoh l ≤ q.1.views.getCoh l := by
   intro n p q h
   induction h with
@@ -67,7 +67,7 @@ theorem rsim_init {M : Memory} {tid : Nat} {w : Msg} {t : Thread I} (hb : t.Bnd 
 /-- **Phase B certifies the replay**: if the original empties its promise
 set within `n` instructions and the threads simulate with `w` fulfilled, the
 replay empties its promise set within `n` instructions. -/
-theorem certOkN_of_rsim (A : Arch) {M : Memory} {tid : Nat} {w : Msg} :
+theorem certOkN_of_rsim [I.NoDev] (A : Arch) {M : Memory} {tid : Nat} {w : Msg} :
     ∀ {n : Nat} {p q : Thread I × Memory}, ThreadNPn A tid n p q → q.1.prom = [] →
       ∀ {t : Thread I} {mem : Memory}, t.RSim M tid w false mem p.1 p.2 → CertOkN A tid t mem n := by
   intro n p q h hq
@@ -89,7 +89,7 @@ theorem certOkN_of_rsim (A : Arch) {M : Memory} {tid : Nat} {w : Msg} :
 
 /-- **Phase A, replayed**: a run of the original that ends with
 `coh w.loc ≤ |M|` is replayed by a run of the replay of the same length. -/
-theorem replay_prefix (A : Arch) {M : Memory} {tid : Nat} {w : Msg} :
+theorem replay_prefix [I.NoDev] (A : Arch) {M : Memory} {tid : Nat} {w : Msg} :
     ∀ {n : Nat} {p q : Thread I × Memory}, ThreadNPn A tid n p q → q.1.views.getCoh w.loc ≤ M.last →
       ∀ {out : Bool} {t : Thread I} {mem : Memory}, t.RSim M tid w out mem p.1 p.2 →
         ∃ t1 mem1 out1, ThreadNPn A tid n (t, mem) (t1, mem1) ∧ t1.RSim M tid w out1 mem1 q.1 q.2 := by
@@ -107,7 +107,7 @@ theorem replay_prefix (A : Arch) {M : Memory} {tid : Nat} {w : Msg} :
 /-- **Lemma 1, replay direction (Q2), proved**: a write `(w, ν)` of a
 certifying run within `fuel` with `ν ≤ |M|` can be promised, and the thread
 then certifies within the same `fuel`. -/
-theorem promReplay (A : Arch) (I : ISA) : PromReplay A I := by
+theorem promReplay (A : Arch) (I : ISA) [I.NoDev] : PromReplay A I := by
   intro fuel tid t mem w ν hb hcw hν
   have hw := hcw.tid
   obtain ⟨k, t1, mem1, outs', o', hk, hr1, hstep', ho', hp, hc⟩ := hcw

@@ -239,7 +239,17 @@ theorem pg_load {s s' : St} (h : s'.mem = s.mem ∧ s'.pairs = s.pairs ∧ s'.pr
 
 theorem evalOp_pg {g : G} {env : Env} {σs : List Ty} {s : St} {op : Op}
     {r : St × Ty × List Word} (h : r ∈ evalOp g env σs s op) : PGs s r.1 := by
-  cases op <;> simp only [evalOp] at h
+  cases op
+  case devNew =>
+    rcases evalOp_devNew h with rfl | ⟨_, _, _, _, -, -, -, hx, rfl⟩ | ⟨_, _, _, -, -, -, rfl | rfl⟩
+    · exact PG.refl _ _
+    · exact alloc_pg hx
+    · exact PG.refl _ _
+    · first
+        | (dsimp only [PGs, fenceS]; exact allocBuf_pg)
+        | (dsimp only [fenceS]; exact allocBuf_pg)
+        | exact allocBuf_pg
+  all_goals simp only [evalOp] at h
   all_goals (try simp only [ol, bind, Option.bind, pure, Option.map] at h)
   all_goals (repeat' (first | (split at h) | (dsimp only at h; split at h)))
   all_goals first
@@ -423,6 +433,35 @@ theorem threadSteps_pairInv {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' 
       rwa [set_other hji] at hj
     exact keep t (h3 j thj hj' t ht).1 (h3 j thj hj' t ht).2
 
+/-- (Dev) A havoc move only grows memory and only shrinks thread `i`'s promises. -/
+theorem havoc_grow {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} {i : Nat} {th : TTh}
+    (h : HavocStep k arch c i c') (hth : c.ths[i]? = some th) :
+    ∃ th', c'.ths[i]? = some th' ∧ MemExt c.mem c'.mem ∧ ∀ t ∈ th'.promises, t ∈ th.promises :=
+  havoc_keep (fun m _ P => MemExt c.mem m ∧ ∀ t ∈ P, t ∈ th.promises) h hth
+    ⟨MemExt.rfl' _, fun _ h => h⟩ fun _ _ _ _ _ _ hs hq =>
+      ⟨hq.1.trans (stepStore_ful hs).1, fun t ht => hq.2 t ((stepStore_ful hs).2.1.subset ht)⟩
+
+/-- (Dev) A havoc move keeps `PairInv` and is a `PairStep`: memory only grows (a `stepStore` or nothing),
+`pairs` is unchanged, and thread `i`'s promises only shrink. -/
+theorem havoc_pairInv {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} {i : Nat}
+    (hh : HavocStep k arch c i c') (h : PairInv c) : PairInv c' ∧ PairStep c c' := by
+  obtain ⟨h1, h2, h3⟩ := h
+  obtain ⟨th, -, hth, -, hp, -, hoth, -⟩ := hh.st
+  obtain ⟨th', hth', hm, hsub⟩ := havoc_grow hh hth
+  have hs := memExt_size hm
+  refine ⟨⟨fun q hq => ?_, by rw [hp]; exact h2, fun j thj hj t ht => ?_⟩,
+    pairStep_of_pg (by rw [hp]; exact pg_mem hm)⟩
+  · rw [hp] at hq; exact Lay.ext (h1 q hq) hm
+  · rw [hp]
+    by_cases hji : j = i
+    · subst hji
+      rw [hth'] at hj; cases hj
+      obtain ⟨l, hq⟩ := h3 j th hth t (hsub t ht)
+      exact ⟨Nat.lt_of_lt_of_le l hs, hq⟩
+    · rw [hoth j hji] at hj
+      obtain ⟨l, hq⟩ := h3 j thj hj t ht
+      exact ⟨Nat.lt_of_lt_of_le l hs, hq⟩
+
 theorem spawn_ths {c : Cfg} {i : Nat} {th : TTh} {x : String} {e : Expr} {f : String} {ts : List Ty}
     {T : Ty} {ws : List Word} {j : Nat} {th' : TTh}
     (h : (spawnCfg c i th x e f ts T ws).ths[j]? = some th') :
@@ -457,17 +496,18 @@ theorem spawnI_ths {c : Cfg} {i : Nat} {th : TTh} {x : String} {e : Expr} {d : D
       · exact Or.inr (Or.inr h)
     · rw [set_other hji] at h; exact Or.inr (Or.inr h)
 
-theorem spawn_pairInv {p : Prog} {k : Promises.Knobs} {arch : Arch} {cap : Nat} {c c' : Cfg}
-    (hs : Spawn p k arch cap c c') (h : PairInv c) : PairInv c' ∧ PairStep c c' := by
-  cases hs with
-  | mk i x f a T ts e th rt ws hth _ hp _ _ =>
+theorem spawn_pairInv {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg}
+    (hs : TrustedStep p k arch c c') (h : PairInv c) : PairInv c' ∧ PairStep c c' := by
+  rcases TermSpawnStep.TrustedStep.elim hs with ⟨i, x, f, a, T, ts, e, th, rt, ws, hth, _, hp, _, rfl⟩ |
+      ⟨i, x, f, is, a, T, ts, e, th, d, rt, ws, hth, _, hp, _, _, rfl⟩
+  ·
       obtain ⟨h1, h2, h3⟩ := h
       refine ⟨⟨h1, h2, fun j thj hj t ht => ?_⟩, pairStep_refl c⟩
       rcases spawn_ths hj with rfl | rfl | hj'
       · simp [spawnPar, withS, spawnS, fenceS, stOf, hp] at ht
       · simp [spawnKid] at ht
       · exact h3 j thj hj' t ht
-  | mkI i x f is a T ts e th d rt ws hth _ hp _ _ _ =>
+  ·
       obtain ⟨h1, h2, h3⟩ := h
       refine ⟨⟨h1, h2, fun j thj hj t ht => ?_⟩, pairStep_refl c⟩
       rcases spawnI_ths hj with rfl | rfl | hj'
@@ -480,24 +520,25 @@ theorem spawn_pairInv {p : Prog} {k : Promises.Knobs} {arch : Arch} {cap : Nat} 
 /-- **The step clause.**  Every machine or spawn step from a `PairInv`
 configuration keeps `PairInv` and is a `PairStep`: existing messages are kept,
 and each new pair is one atomic pair write of that step. -/
-theorem pairStep_step {p : Prog} {k : Promises.Knobs} {arch : Arch} {cap : Nat} {c c' : Cfg}
-    (h : PairInv c) (hs : Step p k arch c c' ∨ Spawn p k arch cap c c') : PairInv c' ∧ PairStep c c' := by
+theorem pairStep_step {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg}
+    (h : PairInv c) (hs : Step p k arch c c' ∨ TrustedStep p k arch c c') : PairInv c' ∧ PairStep c c' := by
   rcases hs with hs | hs
   · cases hs with
     | thread i hs _ => exact threadSteps_pairInv hs h
     | prom i a v w hi _ _ => exact promise_pairInv hi h
+    | havoc i _ hh _ => exact havoc_pairInv hh h
   · exact spawn_pairInv hs h
 
 /-- `PairInv` along every run of machine and spawn steps. -/
-theorem pairInv_runG {p : Prog} {k : Promises.Knobs} {arch : Arch} {cap : Nat} {c0 c : Cfg}
-    (h0 : PairInv c0) (hr : StepsG p k arch (Spawn p k arch cap) c0 c) : PairInv c := by
+theorem pairInv_runG {p : Prog} {k : Promises.Knobs} {arch : Arch} {c0 c : Cfg}
+    (h0 : PairInv c0) (hr : StepsG p k arch (TrustedStep p k arch) c0 c) : PairInv c := by
   induction hr with
   | refl => exact h0
   | step hs _ ih => exact ih (pairStep_step h0 hs).1
 
 /-- The one-write clause from the start of a run to any configuration on it. -/
-theorem pairStep_runG {p : Prog} {k : Promises.Knobs} {arch : Arch} {cap : Nat} {c0 c : Cfg}
-    (h0 : PairInv c0) (hr : StepsG p k arch (Spawn p k arch cap) c0 c) : PairStep c0 c := by
+theorem pairStep_runG {p : Prog} {k : Promises.Knobs} {arch : Arch} {c0 c : Cfg}
+    (h0 : PairInv c0) (hr : StepsG p k arch (TrustedStep p k arch) c0 c) : PairStep c0 c := by
   induction hr with
   | refl => exact pairStep_refl _
   | step hs _ ih =>
@@ -513,11 +554,11 @@ theorem stepsG_of_steps {p : Prog} {k : Promises.Knobs} {arch : Arch} {Sp : Cfg 
 /-- `PairInv` along every run of machine steps (`TermStep.Steps`). -/
 theorem pairInv_runS {p : Prog} {k : Promises.Knobs} {arch : Arch} {c0 c : Cfg}
     (h0 : PairInv c0) (hr : TermStep.Steps p k arch c0 c) : PairInv c :=
-  pairInv_runG (cap := 0) h0 (stepsG_of_steps hr)
+  pairInv_runG h0 (stepsG_of_steps hr)
 
 theorem pairStep_runS {p : Prog} {k : Promises.Knobs} {arch : Arch} {c0 c : Cfg}
     (h0 : PairInv c0) (hr : TermStep.Steps p k arch c0 c) : PairStep c0 c :=
-  pairStep_runG (cap := 0) h0 (stepsG_of_steps hr)
+  pairStep_runG h0 (stepsG_of_steps hr)
 
 /-! ## Starts -/
 
@@ -554,7 +595,7 @@ theorem pairInv_of_initOK {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : 
 /-- **Runs from an `InitOK` start** (with at least one thread, see `pairInv_of_initOK`). -/
 theorem pairInv_reach_initOK {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : TermSound.Res}
     {MintOK : TermSound.Res → Prop} {c0 c : Cfg} (h0 : TermMain.InitOK p k arch Init MintOK c0) (hn : 0 < c0.ths.size)
-    (hr : StepsG p k arch (Spawn p k arch c0.cap) c0 c) : PairInv c ∧ PairStep c0 c :=
+    (hr : StepsG p k arch (TrustedStep p k arch) c0 c) : PairInv c ∧ PairStep c0 c :=
   ⟨pairInv_runG (pairInv_of_initOK h0 hn) hr, pairStep_runG (pairInv_of_initOK h0 hn) hr⟩
 
 /-- **Spawn start.**  The barrier spawn (`TermSpawn.spawnS`) keeps memory and
@@ -574,7 +615,7 @@ theorem pairInv_spawnS {cs : Cfg} {res : List Word} {kids : List TermSpawn.Kid} 
 `pairInv_spawnS` supplies it at the barrier spawn). -/
 theorem pairInv_reach_spawn {p : Prog} {k : Promises.Knobs} {arch : Arch} {cs c : Cfg} {res : List Word}
     {kids : List TermSpawn.Kid} (h : PairInv cs)
-    (hr : StepsG p k arch (Spawn p k arch (TermSpawn.spawnS cs res kids).cap) (TermSpawn.spawnS cs res kids) c) :
+    (hr : StepsG p k arch (TrustedStep p k arch) (TermSpawn.spawnS cs res kids) c) :
     PairInv c ∧ PairStep (TermSpawn.spawnS cs res kids) c :=
   ⟨pairInv_runG (pairInv_spawnS h) hr, pairStep_runG (pairInv_spawnS h) hr⟩
 

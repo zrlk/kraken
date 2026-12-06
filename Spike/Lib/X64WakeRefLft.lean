@@ -25,6 +25,8 @@ import Spike.Lib.X64WakeOwnSW
 import Spike.Lib.X64WakeOwnT2W
 import Spike.Lib.X64WakeRefLay
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.WakePh
 
 open Kraken Kraken.Promising Kraken.Promising.X64
@@ -175,7 +177,7 @@ local notation "Ly" => RuntimeLayout.ofPlaceWX hp i
 `ownGXW`'s separations from the layout and A13's data part (`hA13`). -/
 theorem refLft {asm : Asm} (hpa : cellsOf asm = some o.prog) (hwp : cellsOf asm = some wakeCells)
     (hlo0 : Λ0.code.lo = lo) (hA13 : Scc.Cert.Spawn.X64.a13data (Ly).Λ o.prog o.secs = true)
-    (l : WeakMem.AllocLabel) (b : Nat) : RefLft hp i l b := by
+    (l : WeakMem.AllocLabel) (b : Nat) : RefLft lbs hp i l b := by
   intro R m0 cP cA mT m1 σC c0 hpre _
   obtain ⟨hR', hlo', hhi'⟩ := callee_of_pre hp i hpre
   obtain ⟨-, -, -, hR, hRlo, hRhi, hbase⟩ := hpre

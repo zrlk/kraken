@@ -43,7 +43,7 @@ theorem chainExt_X {X : Ghost → Config I → Prop} {Fresh : Memory → Msg →
 /-- **Theorem 1′ over the extended erasure `Erase ∧ X`** (`Theorem1IIPureX'`,
 `SLR/LoadClaimChain.lean`), for every extension `X` whose promise law holds
 for the obligation `Fresh`. -/
-theorem theorem1IIPureX' {G GV : PrepayGuard I} {K : K2Frame (model I)} {X : Ghost → Config I → Prop}
+theorem theorem1IIPureX' [I.NoDev] {G GV : PrepayGuard I} {K : K2Frame (model I)} {X : Ghost → Config I → Prop}
     {Fresh : Memory → Msg → Prop} (hX : XPromiseLaw X Fresh) (GOK : GuardOK G) (GVOK : GuardOK GV)
     (hGV : ∀ A tid ts (t : Thread I) mem, G A tid ts t mem → GV A tid ts t mem) (KOK : K2OK (model I) K)
     [I.LawfulState] (A : Arch) (fuel : Nat) :
@@ -62,7 +62,7 @@ theorem ticket_xPromiseLaw (D : Dispenser) : XPromiseLaw (I := I) (fun g c => D.
   fun _ _ _ _ _ _ _ E ht h hf => h.promise E ht hf
 
 /-- `Theorem1IIPureX'` for the ticket invariant. -/
-theorem theorem1IIPureX'_ticket {G GV : PrepayGuard I} {K : K2Frame (model I)} (D : Dispenser)
+theorem theorem1IIPureX'_ticket [I.NoDev] {G GV : PrepayGuard I} {K : K2Frame (model I)} (D : Dispenser)
     (GOK : GuardOK G) (GVOK : GuardOK GV)
     (hGV : ∀ A tid ts (t : Thread I) mem, G A tid ts t mem → GV A tid ts t mem) (KOK : K2OK (model I) K)
     [I.LawfulState] (A : Arch) (fuel : Nat) :
@@ -74,7 +74,7 @@ theorem theorem1IIPureX'_ticket {G GV : PrepayGuard I} {K : K2Frame (model I)} (
 `modelT D`, whose initial ghost satisfies the ticket invariant and whose
 promises are pure or fulfilled by a release store, and `Fresh`, gets
 `EraseT D` at the virtual configuration. -/
-theorem theorem1IIPureT {G GV : PrepayGuard I} {K : K2Frame (model I)} (D : Dispenser)
+theorem theorem1IIPureT [I.NoDev] {G GV : PrepayGuard I} {K : K2Frame (model I)} (D : Dispenser)
     (GOK : GuardOK G) (GVOK : GuardOK GV)
     (hGV : ∀ A tid ts (t : Thread I) mem, G A tid ts t mem → GV A tid ts t mem) (KOK : K2OK (model I) K)
     [I.LawfulState] {A : Arch} {fuel : Nat}

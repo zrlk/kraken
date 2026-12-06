@@ -164,6 +164,12 @@ theorem newBufK_walk (p : Prog) (cx2 : Cx2) {x : String} {cn : At} {τ : Ty} {e'
     simp only [body2, Bool.and_eq_true] at hb
     obtain ⟨lits', k, hm, H⟩ := ih _ _ _ _ hb.2 hC
     exact ⟨lits', k, by rw [litWalk2]; exact List.mem_cons_of_mem _ (List.mem_append_right _ hm), H⟩
+  | lt => intro cs bufs scope lits hb _; simp [body2] at hb
+  | ge => intro cs bufs scope lits hb _; simp [body2] at hb
+  | null => intro cs bufs scope lits hb _; simp [body2] at hb
+  | nonnull => intro cs bufs scope lits hb _; simp [body2] at hb
+  | casOk => intro cs bufs scope lits hb _; simp [body2] at hb
+  | casFail => intro cs bufs scope lits hb _; simp [body2] at hb
 
 /-- **A compiled block's allocation's count** in an `Accepted2` program: at
 an allocation `let x = newBuf cn τ in e` of the `j`th compiled block

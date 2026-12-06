@@ -1,0 +1,40 @@
+CoreLang.CodeKind : Type
+CoreLang.Idx : Type
+CoreLang.Kind : Type
+CoreLang.Mode : Type
+CoreLang.Pred : Type
+CoreLang.Ty : Type
+CoreLang.Ty.array : CoreLang.Idx → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.code : CoreLang.Ty → CoreLang.Ty → CoreLang.CodeKind → CoreLang.Ty
+CoreLang.Ty.iall : CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.iex : CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.loc : CoreLang.Mode → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.mu : CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.prod : CoreLang.Ty → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.ptr : CoreLang.Mode → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.ptrOpt : CoreLang.Mode → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.refine : CoreLang.Ty → CoreLang.Pred → CoreLang.Ty
+CoreLang.Ty.shiftI : Nat → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.shiftT : Nat → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.substT : Nat → CoreLang.Ty → CoreLang.Ty → CoreLang.Ty
+  eq_def ∀ (j : Nat) (s x : CoreLang.Ty),
+  CoreLang.Ty.substT j s x =
+    match x with
+    | CoreLang.Ty.tvar k =>
+      if (k == j) = true then s else if k > j then CoreLang.Ty.tvar (k - 1) else CoreLang.Ty.tvar k
+    | a.prod b => (CoreLang.Ty.substT j s a).prod (CoreLang.Ty.substT j s b)
+    | a.sum b => (CoreLang.Ty.substT j s a).sum (CoreLang.Ty.substT j s b)
+    | a.code b k => (CoreLang.Ty.substT j s a).code (CoreLang.Ty.substT j s b) k
+    | CoreLang.Ty.array i t => CoreLang.Ty.array i (CoreLang.Ty.substT j s t)
+    | CoreLang.Ty.ptr μ t => CoreLang.Ty.ptr μ (CoreLang.Ty.substT j s t)
+    | CoreLang.Ty.ptrOpt μ t => CoreLang.Ty.ptrOpt μ (CoreLang.Ty.substT j s t)
+    | CoreLang.Ty.loc μ t => CoreLang.Ty.loc μ (CoreLang.Ty.substT j s t)
+    | t.mu => (CoreLang.Ty.substT (j + 1) (CoreLang.Ty.shiftT 0 s) t).mu
+    | CoreLang.Ty.tex κ t => CoreLang.Ty.tex κ (CoreLang.Ty.substT (j + 1) (CoreLang.Ty.shiftT 0 s) t)
+    | t.iall => (CoreLang.Ty.substT j (CoreLang.Ty.shiftI 0 s) t).iall
+    | t.iex => (CoreLang.Ty.substT j (CoreLang.Ty.shiftI 0 s) t).iex
+    | t.refine ψ => (CoreLang.Ty.substT j s t).refine ψ
+    | t => t
+CoreLang.Ty.sum : CoreLang.Ty → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.tex : CoreLang.Kind → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.tvar : Nat → CoreLang.Ty

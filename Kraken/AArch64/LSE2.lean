@@ -12,8 +12,9 @@ way by definition.
 two `X` registers: the pair as one `MachineData.loadPairK`/`storePairK`
 (`.plain`, not exclusive), whose effect, when both halves are outside `dmem`,
 is the non-exclusive `sync_load_pair`/`sync_store_pair` (which the adapter
-performs as one 16-byte access on a declared 16-byte location,
-`Kraken.Promising.AArch64.toEv`). `Directive.interpLSE2` is the cell's
+performs as one 16-byte access on a declared 16-byte location, or (with
+`Decls.pairUndeclOne`) an undeclared 16-aligned granule no declaration
+touches, `Kraken.Promising.AArch64.toEv`). `Directive.interpLSE2` is the cell's
 interpreter under FEAT_LSE2: that reading where it applies, `Directive.interp`
 otherwise.
 -/
@@ -50,7 +51,8 @@ def Directive.interpLSE2 [Labels] (d : Directive) (s : MachineData) (p : Std.Rco
 /-- A cell other than a 64-bit `LDP`/`STP` or a `CASP` of two `X` registers has
 no FEAT_LSE2 reading. The `LDP`/`STP` reading is `interpLSE2?`; a `CASP` of `X`
 registers keeps its effects, which the weak-memory adapter performs as one
-16-byte `rmw` on a declared 16-byte location
+16-byte `rmw` on a declared 16-byte location, or (with `Decls.pairUndeclOne`)
+an undeclared 16-aligned granule no declaration touches
 (`Kraken.Promising.AArch64.toEvCASP`). -/
 def Directive.LSE2Free : Directive → Prop
   | .instr ⟨.W64, .LDP ..⟩ => False

@@ -38,6 +38,8 @@ import Spike.Lib.WakeHG
 import Spike.Lib.WakeLoadT
 import Spike.Lib.WakeOSide
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.WakePh.StartPlaceLy
 
 open CoreLang CoreTerm
@@ -67,9 +69,9 @@ theorem hlo_W (hlo : Λ0.code.lo = Spike.Lib.A64.WakePh.lo) : (Ly).Λ.code.lo = 
 placed label is main's `ThreadId` box, of no cells, so it covers no
 runtime word. -/
 theorem hfree_W (hstat : Λ0.static = fun _ => none) (ls : Spike.Lib.A64Consumer.Lsize) :
-    Spike.Lib.A64.Rt.RtFree (Ly) (L0T (Ly).Λ) (ls0T ls) := by
+    Spike.Lib.A64.Rt.RtFree (Ly) (L0T lbs (Ly).Λ) (ls0T lbs ls) := by
   rintro a - ⟨l, b, hl, hc⟩
-  obtain ⟨rfl, rfl⟩ := Spike.Lib.WakeLoadT.l0T_some hstat hl
+  obtain ⟨hlT0, rfl⟩ := Spike.Lib.WakeLoadT.l0T_some hstat hl; rw [hlT0] at *
   simp [Scc.Sem.lrange, ls0T, Spike.Lib.A64ConsumerA.updN, Scc.Sem.Range.contains] at hc
   omega
 
@@ -202,7 +204,7 @@ example {asm : String} (hpa : Scc.Sem.A64.textProgram asm = .ok o.prog)
   StartPlace.wake_start_wc_place hpw i (a := Spike.Lib.A64.Rt.Reserve.ntA (Ly).lab) (E := E) (ar := ar) (p := p) (Dt := Dt) (Cl := Cl) (Ctx := Ctx)
     (lbl := lbl) (lbl' := lbl') (lsize := lsize) (frM := frM) (c0 := c0) (μ := μ) (rd := rd) (ar' := ar')
     (I := I) (pS := pS) (lblS := lblS) (P := fun _ => True) (hp := hp_W hpa hwp) (hlo := hlo_W hpw i hlo)
-    (hro := Spike.Lib.WakeOSide.hro_W hpw i) (hfree := hfree_W hpw i hstat ls) (hcT := hcT_W hpw i)
+    (hro := Spike.Lib.WakeOSide.hro_W hpw i) (hfree := hfree_W (lbs := Spike.Lib.WakeT1.wakeLbs) hpw i hstat ls) (hcT := hcT_W hpw i)
     (ax := (Ly).lab Spike.Lib.A64.Flow.Ret0.StackTake.siteL) (hax := rfl) (hctr2 := hctr2) (hs := wsep_W hpw i hA13)
 
 /-- info: 'Spike.Lib.A64.WakePh.StartPlaceLy.hcT_W' depends on axioms: [propext, Classical.choice, Quot.sound] -/

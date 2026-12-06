@@ -1,0 +1,11 @@
+CoreTerm.BitOp : Type
+  | CoreTerm.BitOp.and : CoreTerm.BitOp
+  | CoreTerm.BitOp.or : CoreTerm.BitOp
+  | CoreTerm.BitOp.xor : CoreTerm.BitOp
+  | CoreTerm.BitOp.shl : CoreTerm.BitOp
+  | CoreTerm.BitOp.shr : CoreTerm.BitOp
+  | CoreTerm.BitOp.wadd : CoreTerm.BitOp
+  | CoreTerm.BitOp.wsub : CoreTerm.BitOp
+  | CoreTerm.BitOp.wmul : CoreTerm.BitOp
+  | CoreTerm.BitOp.mulhi : CoreTerm.BitOp
+  | CoreTerm.BitOp.msb16 : CoreTerm.BitOp

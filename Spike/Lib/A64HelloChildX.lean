@@ -12,6 +12,8 @@ clone (not fresh witnesses), so the facts stated at those registers plug in: `He
 import Spike.Lib.A64HelloWorkerSegP
 import Spike.Lib.A64HelloStackB
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.Flow.Worker.Hello.SegR
 
 open CoreLang CoreTerm
@@ -35,7 +37,7 @@ words `x9 .. x14` and the thread pointer `x3`). -/
 theorem clonePreH_child_atX {exe : _root_.Executable} [Kraken.Executable.ValidLayout exe] {endPc : Int64}
     {kp : Nat} (hp : Lays exe helloProg kp) (hend : endPc = endOf exe helloProg kp)
     {Λ : Scc.Sem.Layout} {r0 r1 : Range} {X : State → Prop} {lbl : WeakMem.AllocLabel → Option Nat}
-    {t : Spike.Lib.WakeA64.Cfg} {s : TermRun.Cfg} (h : ClonePreH pfxM Λ r0 r1 X lbl t s)
+    {t : Spike.Lib.WakeA64.Cfg} {s : TermRun.Cfg} (h : ClonePreH lbs pfxM Λ r0 r1 X lbl t s)
     (hX : ∀ st, X st → st.exe = exe ∧ st.endPc = endPc ∧ st.decls = {})
     (htop : r1.lo + r1.size < 2 ^ 64) {lo : Int} (hlo : lo ≤ 0) (hsz : -lo ≤ r1.size) (cW : Ctl) :
     ∃ (th : Thread isaLSE2) (tls : Nat), t.1.threads = #[th] ∧
@@ -59,7 +61,7 @@ theorem childP_of_cloneX {lbl' : WeakMem.AllocLabel → Option Nat} {ms : List T
     {exe : _root_.Executable} [Kraken.Executable.ValidLayout exe] {endPc : Int64} {kp : Nat}
     (hp : Lays exe helloProg kp) (hend : endPc = endOf exe helloProg kp)
     {Λ : Scc.Sem.Layout} {r0 r1 : Range} {X : State → Prop} {lbl : WeakMem.AllocLabel → Option Nat}
-    {t : Spike.Lib.WakeA64.Cfg} {s : TermRun.Cfg} (h : ClonePreH pfxM Λ r0 r1 X lbl t s)
+    {t : Spike.Lib.WakeA64.Cfg} {s : TermRun.Cfg} (h : ClonePreH lbs pfxM Λ r0 r1 X lbl t s)
     (hX : ∀ st, X st → st.exe = exe ∧ st.endPc = endPc ∧ st.decls = {})
     (htop : r1.lo + r1.size < 2 ^ 64) (hal : (r1.lo + r1.size) % 16 = 0) (hsz : 272 ≤ r1.size)
     (T : Ty) (w0 w1 w2 w3 w4 : TermRun.Word) (n m : Nat) :
@@ -83,7 +85,7 @@ theorem childP_of_cloneR1X {lbl' : WeakMem.AllocLabel → Option Nat} {ms : List
     (L : RuntimeLayout) (hsub : (Spike.Lib.A64.Rt.PreChild.r1Of L.lab).Sub L.Λ.stackPool)
     {Λ : Scc.Sem.Layout} {r0 : Scc.Sem.Range} {X : State → Prop} {lbl : WeakMem.AllocLabel → Option Nat}
     {t : Spike.Lib.WakeA64.Cfg} {s : TermRun.Cfg}
-    (h : ClonePreH pfxM Λ r0 (Spike.Lib.A64.Rt.PreChild.r1Of L.lab) X lbl t s)
+    (h : ClonePreH lbs pfxM Λ r0 (Spike.Lib.A64.Rt.PreChild.r1Of L.lab) X lbl t s)
     (hX : ∀ st, X st → st.exe = exe ∧ st.endPc = endPc ∧ st.decls = {})
     (T : Ty) (w0 w1 w2 w3 w4 : TermRun.Word) (n m : Nat) :
     let top := (Spike.Lib.A64.Rt.PreChild.r1Of L.lab).lo + (Spike.Lib.A64.Rt.PreChild.r1Of L.lab).size

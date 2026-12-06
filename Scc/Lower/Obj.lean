@@ -34,6 +34,27 @@ namespace Scc.Obj
 
 /-! ## `reg`, with the extra target words -/
 
+/-- The number of flattened arms of a sum (WeakCore's `TermRun.armsOf`, by length:
+`Scc.Obj.HeaderTag.sumArms_eq`). -/
+def sumArms : Ty → Nat
+  | .sum a b => sumArms a + sumArms b
+  | .refine t _ | .iall t | .iex t | .mu t | .tex _ t => sumArms t
+  | .void => 0
+  | _ => 1
+
+/-- The most arms a niche sum may have: a payload-free arm's word is its index, which must stay
+below `2^8` so that it fails the header test (`isHeader`, `Scc/LAYOUT.md` §8). -/
+def nicheArmsMax : Nat := 255
+
+/-- The arm count of the first niche sum laid out inline in a value of type `t` that has more
+than `nicheArmsMax` arms; the lowering refuses such a type (`regE`, `Scc.Lower.layoutErr`). -/
+def bigNiche : Ty → Option Nat
+  | t@(.sum a b) =>
+      if t.tier == .niche && nicheArmsMax < sumArms t then some (sumArms t) else bigNiche a <|> bigNiche b
+  | .prod a b => bigNiche a <|> bigNiche b
+  | .refine t _ | .iall t | .iex t | .mu t | .tex _ t => bigNiche t
+  | _ => none
+
 mutual
 
 /-- `(n, m, ext)` of a closed type; `none` for
@@ -43,9 +64,12 @@ def regE : Ty → Option (Nat × Nat × Nat)
   | .int | .intS _ | .fix _ _ | .lanes _ _ | .code _ _ _ => some (1, 0, 0)
   | .word _ P => some (if P.ghost then (0, 0, 0) else (1, 0, 0))
   | .word2 _ _ | .epair _ _ => some (2, 0, 0)
+  -- Every mode, `dev` included: a device-memory address (`Scc.Lower.DevMem`) is a trace word too,
+  -- with no collector to read it (`Scc/LAYOUT.md` §10, "Device memory").
   | .ptr _ _ | .ptrOpt _ _ | .tid => some (0, 1, 0)
-  -- Device handles have no layout: the front end refuses device types.
-  | .opq _ => none
+  -- A device handle (the front end admits `Dev[d]`, `Reg[d, w, acc]`, `Blk[d, …]`, never in a
+  -- cell or a package) is one scalar word: an opaque device word or a register address.
+  | .opq _ => some (1, 0, 0)
   | .loc _ _ => some (1, 1, 1)
   | .prod a b => do
       let (na, ma, ea) ← regE a
@@ -57,8 +81,9 @@ def regE : Ty → Option (Nat × Nat × Nat)
       let mn := max n1 n2
       let mm := max m1 m2
       match (Ty.sum a b).tier with
-      -- One shared trace word; a `Loc` arm's offset word beside it.
-      | .niche => pure (mn, 1, mn)
+      -- One shared trace word; a `Loc` arm's offset word beside it.  At most `nicheArmsMax`
+      -- arms: a payload-free arm's word is its index, below the header test's floor.
+      | .niche => if sumArms (.sum a b) ≤ nicheArmsMax then pure (mn, 1, mn) else none
       -- Tag and scalar payloads in the scalar region, references in the trace
       -- region: the unit spans both when an arm has a reference.
       | .wide => pure (1 + mn, mm, mn + mm - 1)
@@ -112,7 +137,9 @@ the fragment's types. -/
 def slots : Ty → Nat → Nat → Option (List (Bool × Nat))
   | .unit, _, _ | .void, _, _ => some []
   | .int, s, _ | .intS _, s, _ | .fix _ _, s, _ | .lanes _ _, s, _ => some [(false, s)]
-  | .ptr _ _, _, r | .tid, _, r => some [(true, r)]
+  -- a device handle: one scalar word (`regE`)
+  | .opq _, s, _ => some [(false, s)]
+  | .ptr _ _, _, r | .ptrOpt _ _, _, r | .tid, _, r => some [(true, r)]
   | .loc _ _, s, r => some [(true, r), (false, s)]
   | .prod a b, s, r => do
       let la ← slots a s r
@@ -165,25 +192,58 @@ inductive HeaderKind
 def HeaderKind.code : HeaderKind → Nat
   | .obj => 0 | .array => 1 | .box => 2 | .pinned => 3
 
-def nShift (o : ObjLayout) : Nat := o.kindBits + o.gcBits
+/-- The kind field starts above the tag. -/
+def kindShift (o : ObjLayout) : Nat := o.tagBits
+def nShift (o : ObjLayout) : Nat := o.tagBits + o.kindBits + o.gcBits
 def mShift (o : ObjLayout) : Nat := nShift o + o.nBits
 def lenShift (o : ObjLayout) : Nat := mShift o + o.mBits
 
+/-- The tag of every header: the low `tagBits` bits all ones (`Scc/LAYOUT.md` §2, "The header
+test"). -/
+def headerTag (o : ObjLayout) : Nat := 2 ^ o.tagBits - 1
+
 /-- The header word of kind `k` with counts `(n, m)` and `len = 0` (the
-allocator adds the length); `none` if a count does not fit its field. -/
+allocator adds the length); `none` if a count does not fit its field, or for an array of
+zero-width elements (`n + m = 0`): a header of such an array with no elements would be below
+`2 ^ nShift` and fail the header test (`isHeader`, `Scc/LAYOUT.md` §8), so the lowering refuses
+it (`Scc.Lower.header`). -/
 def header0 (o : ObjLayout) (k : HeaderKind) (n m : Nat) : Option Nat :=
-  if k.code < 2 ^ o.kindBits ∧ n < 2 ^ o.nBits ∧ m < 2 ^ o.mBits then
-    some (k.code + n * 2 ^ nShift o + m * 2 ^ mShift o)
+  if k.code < 2 ^ o.kindBits ∧ n < 2 ^ o.nBits ∧ m < 2 ^ o.mBits ∧ (k = .array → 0 < n + m) then
+    some (headerTag o + k.code * 2 ^ kindShift o + n * 2 ^ nShift o + m * 2 ^ mShift o)
   else none
 
-/-- The fields of a header word: `(kind, gc, n, m, len)`. -/
-def decode (o : ObjLayout) (h : Nat) : Nat × Nat × Nat × Nat × Nat :=
-  (h % 2 ^ o.kindBits, (h / 2 ^ o.kindBits) % 2 ^ o.gcBits, (h / 2 ^ nShift o) % 2 ^ o.nBits,
-   (h / 2 ^ mShift o) % 2 ^ o.mBits, h / 2 ^ lenShift o)
+/-- The tag and the kind lie below the `n` field. -/
+theorem header_low_lt (o : ObjLayout) {c : Nat} (hc : c < 2 ^ o.kindBits) :
+    headerTag o + c * 2 ^ kindShift o < 2 ^ nShift o := by
+  have h1 : (c + 1) * 2 ^ o.tagBits ≤ 2 ^ o.kindBits * 2 ^ o.tagBits := Nat.mul_le_mul_right _ hc
+  have h2 : 2 ^ o.kindBits * 2 ^ o.tagBits = 2 ^ (o.tagBits + o.kindBits) := by
+    rw [Nat.pow_add, Nat.mul_comm]
+  have h3 : 2 ^ (o.tagBits + o.kindBits) ≤ 2 ^ nShift o :=
+    Nat.pow_le_pow_right (by decide) (by simp only [nShift]; omega)
+  have h4 : 0 < 2 ^ o.tagBits := Nat.two_pow_pos _
+  rw [Nat.add_mul, Nat.one_mul] at h1
+  simp only [headerTag, kindShift]
+  omega
 
-/-- The field widths fill one word. -/
+/-- The fields of a header word: `(kind, gc, n, m, len)` (the tag is `isHeader`'s). -/
+def decode (o : ObjLayout) (h : Nat) : Nat × Nat × Nat × Nat × Nat :=
+  ((h / 2 ^ kindShift o) % 2 ^ o.kindBits, (h / 2 ^ (kindShift o + o.kindBits)) % 2 ^ o.gcBits,
+   (h / 2 ^ nShift o) % 2 ^ o.nBits, (h / 2 ^ mShift o) % 2 ^ o.mBits, h / 2 ^ lenShift o)
+
+/-- **The header test**: a word is a header iff its tag bits are all ones and it is at least
+`2 ^ nShift` (so `n`, `m` or `len` is nonzero).  Under the default layout: `w & 7 = 7` and
+`w ≥ 2^8`.  No trace word passes it (`Scc/LAYOUT.md` §8): references, TCB addresses and
+device-memory pointers are 8-aligned or 0, a niche-tagged reference carries a slot of at most 6
+(`Scc.Obj.HeaderTag.encodeArm_slot_le`), and a niche sum's payload-free arm `j` is below 256
+(the lowering refuses larger niche sums).  Every header passes it: an object has `len = 1`, an
+array's element has `n + m ≥ 1` (the lowering refuses zero-width elements) and a TCB has
+`n ≥ 9`. -/
+def isHeader (o : ObjLayout) (w : Nat) : Bool :=
+  w % 2 ^ o.tagBits == headerTag o && 2 ^ nShift o ≤ w
+
+/-- The field widths fill one word, and the tag has the three bits a niche slot leaves free. -/
 def wellFormed (o : ObjLayout) : Bool :=
-  o.kindBits + o.gcBits + o.nBits + o.mBits + o.lenBits == 64
+  o.tagBits + o.kindBits + o.gcBits + o.nBits + o.mBits + o.lenBits == 64 && o.tagBits == 3
 
 /-! ## 16-byte pairs
 
@@ -261,9 +321,9 @@ scalar and trace indices (gaps included).  `none` off the fragment's types
 and the pairs. -/
 def place (o : ObjLayout) : Ty → Nat → Nat → Option (List MemUnit × Nat × Nat)
   | .unit, s, r | .void, s, r => some ([], s, r)
-  | .int, s, r | .intS _, s, r | .fix _ _, s, r | .lanes _ _, s, r =>
+  | .int, s, r | .intS _, s, r | .fix _ _, s, r | .lanes _ _, s, r | .opq _, s, r =>
       some ([{ trace := false, idx := s }], s + 1, r)
-  | .ptr _ _, s, r | .tid, s, r => some ([{ trace := true, idx := r }], s, r + 1)
+  | .ptr _ _, s, r | .ptrOpt _ _, s, r | .tid, s, r => some ([{ trace := true, idx := r }], s, r + 1)
   | .loc _ _, s, r => some ([{ trace := true, idx := r }, { trace := false, idx := s }], s + 1, r + 1)
   | .prod a b, s, r => do
       let (ua, s1, r1) ← place o a s r

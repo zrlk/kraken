@@ -1,0 +1,4 @@
+TermRun.W64 : Nat
+TermRun.eq8 : Nat → Nat → Nat
+TermRun.vmatchN : Nat → Nat → Nat → Nat
+  := fun lo hi b => TermRun.eq8 (lo % TermRun.W64) b + 256 * TermRun.eq8 (hi % TermRun.W64) b

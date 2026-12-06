@@ -32,6 +32,7 @@ def mapHead (f : Expr → Expr) : Expr → Expr
   | .ifnull a e₁ x e₂ => .ifnull a (f e₁) x (f e₂)
   | .parity a k ev od => .parity a k (f ev) (f od)
   | .ifeq a b yes no => .ifeq a b (f yes) (f no)
+  | .iflt a b x lt ge => .iflt a b x (f lt) (f ge)
   | .cas acq rel w e v t ok fail => .cas acq rel w e v t (f ok) (f fail)
   | .casp acq rel w e0 e1 v0 v1 t ok fail => .casp acq rel w e0 e1 v0 v1 t (f ok) (f fail)
   | .ret a => .ret a
@@ -158,6 +159,15 @@ theorem tstep_ifeq_subst {g : G} {mem : Memory} {pairs : List Ts} (f : Expr → 
   all_goals simp [reTerm, stOf, withS]
   all_goals (intro _ _ _; split <;> simp)
 
+theorem tstep_iflt_subst {g : G} {mem : Memory} {pairs : List Ts} (f : Expr → Expr) (th : TTh) (s : List Frame)
+    a b x e e' :
+    tstep g mem pairs { th with term := .iflt a b x (f e) (f e'), stack := s } =
+      (tstep g mem pairs { th with term := .iflt a b x e e', stack := [] }).map (reTerm f s) := by
+  simp only [tstep]
+  repeat' split
+  all_goals simp [reTerm, stOf, withS]
+  all_goals (intro _ _ _; split <;> simp)
+
 theorem tstep_cas_subst {g : G} {mem : Memory} {pairs : List Ts} (f : Expr → Expr) (th : TTh) (s : List Frame)
     acq rel w v0 v t e e' :
     tstep g mem pairs { th with term := .cas acq rel w v0 v t (f e) (f e'), stack := s } =
@@ -202,6 +212,7 @@ theorem tstep_head_subst {g : G} {mem : Memory} {pairs : List Ts} (f : Expr → 
   | ifnull => exact tstep_ifnull_subst f th s _ _ _ _
   | parity => exact tstep_parity_subst f th s _ _ _ _
   | ifeq => exact tstep_ifeq_subst f th s _ _ _ _
+  | iflt => exact tstep_iflt_subst f th s _ _ _ _ _
   | cas => exact tstep_cas_subst f th s _ _ _ _ _ _ _ _
   | casp => exact tstep_casp_subst f th s _ _ _ _ _ _ _ _ _ _
   | ret a => exact absurd hh id
@@ -225,6 +236,7 @@ def binders : Expr → List String
   | .openPub _ _ p c _ => [p, c]
   | .case _ x _ y _ => [x, y]
   | .ifnull _ _ x _ => [x]
+  | .iflt _ _ x _ _ => [x]
   | .cas _ _ _ _ _ t _ _ => [t]
   | .casp _ _ _ _ _ _ _ t _ _ => [t]
   | _ => []

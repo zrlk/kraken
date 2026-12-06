@@ -1,0 +1,14 @@
+CoreLang.Idx : Type
+CoreLang.Mode : Type
+CoreLang.Ty : Type
+CoreTerm.Cx : Type
+CoreTerm.Cx.hasCap : CoreTerm.Cx → CoreLang.Idx → Bool → Bool
+CoreTerm.M : Type u_1 → Type u_1
+CoreTerm.casCellTy : CoreTerm.Cx → CoreLang.Ty → CoreTerm.M CoreLang.Ty
+  := fun cx tw =>
+  match CoreTerm.cellOf tw with
+  | some (CoreLang.Mode.pub, u) => pure u
+  | some (CoreLang.Mode.rgn r, u) =>
+    if cx.hasCap r true = true then pure u else throw "cas on a region cell needs a capability that writes"
+  | x => throw "cas needs a protocol word or a pub cell"
+CoreTerm.cellOf : CoreLang.Ty → Option (CoreLang.Mode × CoreLang.Ty)

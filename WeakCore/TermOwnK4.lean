@@ -115,7 +115,7 @@ theorem ownXLe_of_src [WrIniC] {p : Prog} {k : Promises.Knobs} {arch : Arch} {E0
   cases hth1
   have hFp := TermOwnX2.finv_of htv hFI
   have hS : Src p (gOf p k arch c0 i) x n c0.mem c0.pairs th ρ η cx Rf Rs HP :=
-    ⟨rfl, Nat.lt_of_le_of_lt (Nat.zero_le _) (Cfg.lt_n (arr_lt hth)), hE, hT.1, hT.2, htv, hFI, hm, hH, hbf, hnie, hsto, hle,
+    ⟨rfl, Nat.one_pos, hE, hT.1, hT.2, htv, hFI, hm, hH, hbf, hnie, hsto, hle,
       hsc th hth (TermTyped.not_spawnT_of_steps hth hs) ρ η cx hE hT htv hFp, PAx_of_step hs hc hth, TermStep.PubWinT3_of hm (hw th hth ρ η cx hE hT htv hFp hm hx0 hA.1 hA.2.2.1 hTy hDy hRP)
         (fun _ _ _ _ _ _ ht hea hws => TermOwnX2.publish_own_cell (η := η) hT.1 hFp ht hea hws), hRP, hDy, hTy, hRc,
         hw th hth ρ η cx hE hT htv hFp hm hx0 hA.1 hA.2.2.1 hTy hDy hRP⟩
@@ -174,15 +174,16 @@ theorem scopeD_vac {σs : List Ty} {cx : Cx} {y : String} {op : Op} {e : Expr} (
 (and `seen`): every private label of `E1` was private in `E`. -/
 def EnvShrink (E E1 : TEnv) : Prop :=
   E.prog = E1.prog ∧ E.tid = E1.tid ∧ Incl E E1 ∧ E1.sto = E.sto ∧ E1.ini = E.ini ∧ E1.rini = E.rini ∧
-    ∀ l, E1.pfr l = none → E.pfr l = none
+    (∀ l, E1.pfr l = none → E.pfr l = none) ∧ E1.devOf = E.devOf ∧ E1.devLo = E.devLo ∧ (E1.nDev, E1.wal) = (E.nDev, E.wal) ∧
+    E1.box = E.box
 
 theorem envShrink_refl (E : TEnv) : EnvShrink E E :=
-  ⟨rfl, rfl, Incl.refl E, rfl, rfl, rfl, fun _ h => h⟩
+  ⟨rfl, rfl, Incl.refl E, rfl, rfl, rfl, fun _ h => h, rfl, rfl, rfl, rfl⟩
 
 theorem envShrink_pub (η : TEnv) (lab : AllocLabel) (V : Ts) :
     EnvShrink (CE η) (CE (η.withSto η.sto η.ini (pubP η lab V) (pubS η lab))) := by
   refine ⟨rfl, rfl, ⟨rfl, fun _ _ h => h, fun _ => Nat.le_refl _, fun l f h => pubP_mono η lab V l f h,
-    fun _ _ h => h, fun _ => Nat.le_refl _⟩, rfl, rfl, rfl, fun l h => ?_⟩
+    fun _ _ h => h, fun _ => Nat.le_refl _⟩, rfl, rfl, rfl, fun l h => ?_, rfl, rfl, rfl, rfl⟩
   show η.pfr l = none
   have h' : pubP η lab V l = none := h
   simp only [pubP] at h'
@@ -206,7 +207,8 @@ theorem memHeldP_shrink {E E1 : TEnv} {s s' : St} {HP : Res} (hx : EnvShrink E E
     (e1 : s'.mem = s.mem) (e2 : s'.promises = s.promises) (h : MemHeldP E s HP) :
     ∃ HP', MemHeldP E1 s' HP' ∧ ∀ k, HP' k ≤ HP k := by
   classical
-  obtain ⟨hp, ht, hI, hsto, hini, hri, hpf⟩ := hx
+  obtain ⟨hp, ht, hI, hsto, hini, hri, hpf, hdv0, hlo0, hnd0, -⟩ := hx
+  have hdv : DevLe E E1 := DevLe.of_eq hdv0.symm hlo0.symm (congrArg Prod.fst hnd0).symm (congrArg Prod.snd hnd0).symm
   have hpv : ∀ l, Priv E1 l → Priv E l := fun l ⟨⟨c, hc, ho⟩, hn⟩ =>
     ⟨⟨c, by rw [← hsto]; exact hc, by rw [ht]; exact ho⟩, hpf l hn⟩
   obtain ⟨L, Rl, hn, hc, hq, rfl, he⟩ := h
@@ -267,7 +269,7 @@ theorem pubBuf_step {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TT
     ∀ r ∈ tstep g mem pairs th, ∃ rt ws E1 Tot', evalAt th.env a = some (rt, ws) ∧ ThInvRE p E1 r.2.2 Tot' ∧
       MemInv g E1 (stOf r.1 r.2.1 r.2.2) ∧ (stOf r.1 r.2.1 r.2.2).mem = mem ∧
       (stOf r.1 r.2.1 r.2.2).promises = th.promises ∧ Tot' + ownW .own ws ≤ Rf + Rs ∧ EnvShrink (CE η) E1 ∧ ∀ l, (CE η).seen l → E1.seen l := by
-  obtain ⟨rb, wsb, R0, Rr, hea, hvb, hlb, hvR, hi1R, hle⟩ := useR hu hi hE.2.2
+  obtain ⟨rb, wsb, R0, Rr, hea, hvb, hlb, hvR, hi1R, hle⟩ := useR hu hi hE.2.2.1
   have hR0 := VRR_buf_R rfl hvR
   have hi1 := hi1R.1
   simp only [VR] at hvb
@@ -301,7 +303,7 @@ theorem pubBuf_step {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TT
   · -- a null handle (an empty buffer): only the fence
     have hvz : VRR ρ η (.refine (.loc .pub (.array n u)) (.ini k)) (shp (.refine (.loc .pub (.array nr ur)) ψ)) wsb .zero := by
       simp only [VRR]; exact ⟨⟨Or.inl ⟨hnull, e0, he0⟩, rfl⟩, IniR_mono (TEnv.selIni_le_ini η _) hir⟩
-    have hfr := bindR hb hi1R (RLink_of hE.2.1 hE.2.2) hvz hlay
+    have hfr := bindR hb hi1R (RLink_of hE.2.1 hE.2.2.1) hvz hlay
     rw [Res.add_zero] at hfr
     exact ⟨_, wsb, CE η, Rr + Rs, hea, ⟨ρ, η, c', Rr, Rs, rfl, hE, he, htv', hfr, rfl, retPw_eq hRP (by first | rfl | exact (bind_ret hb :) | exact (bind_ret hb).trans (use_ret hu) | exact (use_ret hu :)), hDy.letW hterm rfl⟩, MemInv_fence hm, rfl, rfl,
       hleT, envShrink_refl _, fun _ h => h⟩
@@ -309,6 +311,7 @@ theorem pubBuf_step {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TT
     have hown : c.owner = some η.tid := hmode
     have hx : Ext η (η.withSto η.sto η.ini (pubP η ad.label (stOf mem pairs th).vs.vWr) (pubS η ad.label)) :=
       Ext_withSto hE.2.1 (fun l c h => h) (fun _ => Nat.le_refl _) (pubP_mono η ad.label _) (fun l h => Or.inr h)
+        (hIPd := fun l _ hs' => ⟨rfl, pubP_ne (fun e => by rw [e, hsto] at hs'; cases hs')⟩)
     have hvr : VR ρ (η.withSto η.sto η.ini (pubP η ad.label (stOf mem pairs th).vs.vWr) (pubS η ad.label))
         (.refine (.loc .pub (.array n u)) (.ini k)) (shp (.refine (.loc .pub (.array nr ur)) ψ)) wsb := by
       simp only [VR]
@@ -316,11 +319,11 @@ theorem pubBuf_step {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TT
         ⟨(η.pfr ad.label).getD (stOf mem pairs th).vs.vWr, by simp [TEnv.withSto, pubP], Or.inl (Or.inl rfl)⟩,
         (IniAt_mono (modeIni_le_ini _ _ _) hini)⟩, IniR_mono (TEnv.selIni_le_ini η _) hir⟩
     have hE' : EnvOK p (η.withSto η.sto η.ini (pubP η ad.label (stOf mem pairs th).vs.vWr) (pubS η ad.label)) :=
-      ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1⟩
+      ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1, hE.2.2.2.ext hx⟩
     have hvz : VRR ρ (η.withSto η.sto η.ini (pubP η ad.label (stOf mem pairs th).vs.vWr) (pubS η ad.label))
         (.refine (.loc .pub (.array n u)) (.ini k)) (shp (.refine (.loc .pub (.array nr ur)) ψ)) wsb .zero := by
       simp only [VR] at hvr; simp only [VRR]; exact ⟨⟨hvr.1, rfl⟩, hvr.2⟩
-    have hfr := bindR hb (FInvR_ext hE.2.1 hE.2.2 hx hi1R) (RLink_of hE'.2.1 hE'.2.2) hvz hlay
+    have hfr := bindR hb (FInvR_ext hE.2.1 hE.2.2.1 hx hi1R) (RLink_of hE'.2.1 hE'.2.2.1) hvz hlay
     rw [Res.add_zero] at hfr
     have hcu : Ty.coupledOKIn c₁.ke (.array n u) = true := by
       simp only [Ty.sharedOKIn, Bool.and_eq_true] at hsh; exact hsh.1.1
@@ -387,7 +390,7 @@ theorem pub_step {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
   | publish hu hsh hb =>
     obtain ⟨u, c₁, hu, hsh, hb⟩ : ∃ u c₁, cx.use a = .ok (.ptr .own u, c₁) ∧
         Ty.sharedOKIn c₁.ke (.ptr .pub u) = true ∧ c₁.bind y (.ptr .pub u) = .ok c' := ⟨_, _, hu, hsh, hb⟩
-    obtain ⟨rt, ws, R0, Rr, hea, hv, hl, hvR, hi1R, hle⟩ := useR hu hi hE.2.2
+    obtain ⟨rt, ws, R0, Rr, hea, hv, hl, hvR, hi1R, hle⟩ := useR hu hi hE.2.2.1
     have hR0 := VRR_cell_R rfl hvR
     have hi1 := hi1R.1
     simp only [VR] at hv
@@ -409,6 +412,7 @@ theorem pub_step {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
     have hown : c.owner = some η.tid := hmode
     have hx : Ext η (η.withSto η.sto η.ini (pubP η lab (stOf mem pairs th).vs.vWr) (pubS η lab)) :=
       Ext_withSto hE.2.1 (fun l c h => h) (fun _ => Nat.le_refl _) (pubP_mono η lab _) (fun l h => Or.inr h)
+        (hIPd := fun l _ hs' => ⟨rfl, pubP_ne (fun e => by rw [e, hsto] at hs'; cases hs')⟩)
     have key : tstep g mem pairs th =
         [((fenceS (stOf mem pairs th) .st).mem, (fenceS (stOf mem pairs th) .st).pairs,
           withS { th with term := e, env := (y, .ptr .pub ru, [pw]) :: th.env } (fenceS (stOf mem pairs th) .st))] := by
@@ -426,11 +430,11 @@ theorem pub_step {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
         by simp [wc, accs], ⟨⟨lab, 0⟩, hws⟩, by
           simp only [close, substTs, lyt, etok]; rw [(cell_lyt hl.2.2.2.2 rfl rfl).2]; rfl⟩
     have hE' : EnvOK p (η.withSto η.sto η.ini (pubP η lab (stOf mem pairs th).vs.vWr) (pubS η lab)) :=
-      ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1⟩
+      ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1, hE.2.2.2.ext hx⟩
     have hvz : VRR ρ (η.withSto η.sto η.ini (pubP η lab (stOf mem pairs th).vs.vWr) (pubS η lab))
         (.ptr .pub u) (shp (.ptr .pub ru)) [pw] .zero := by
       simp only [VR] at hvr; simp only [VRR]; exact ⟨hvr, rfl⟩
-    have hfr := bindR hb (FInvR_ext hE.2.1 hE.2.2 hx hi1R) (RLink_of hE'.2.1 hE'.2.2) hvz hlay
+    have hfr := bindR hb (FInvR_ext hE.2.1 hE.2.2.1 hx hi1R) (RLink_of hE'.2.1 hE'.2.2.1) hvz hlay
     rw [Res.add_zero] at hfr
     have hleT : Rr + Rs + ownW .own [pw] ≤ Rf + Rs := Res.le_def.2 fun k => by
       have h1 := Res.le_def.1 hle k
@@ -478,9 +482,10 @@ theorem region_pub_step {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th 
     Res.le_def.2 fun k => by
       have h1 := Res.le_def.1 hle k
       simp only [Res.add_apply] at h1 ⊢; omega
-  have hx0 : ∀ lab, Ext η (pubEnvAt η lab (stOf mem pairs th).vs.vWr (η.rid + 1)) := fun lab =>
+  have hx0 : ∀ lab (c : Cell), η.sto lab = some c → Ext η (pubEnvAt η lab (stOf mem pairs th).vs.vWr (η.rid + 1)) :=
+    fun lab c hsto =>
     Ext_withSto hE.2.1 (fun _ _ h => h) (fun _ => Nat.le_refl _) (pubP_mono η lab _) (fun _ h => Or.inr h)
-      (hR := Nat.le_succ _)
+      (hR := Nat.le_succ _) (hIPd := fun l _ hs' => ⟨rfl, pubP_ne (fun e => by rw [e, hsto] at hs'; cases hs')⟩)
   cases hT0 with
   | regionBuf hu hrc hb1 hb2 _ =>
     have hcp := (TermA4.CkW_regionBufC1 hCk hu hb1 hb2).1
@@ -494,7 +499,7 @@ theorem region_pub_step {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th 
     · -- a null handle (an empty buffer): only the fence
       subst hr
       obtain ⟨c, hc, hvc, hk, Rr, ws, hle, hcase⟩ :=
-        region_stepRT hT1 hCk hi htv (RLink_of hE.2.1 hE.2.2) hE.2.2 (ridNext η)
+        region_stepRT hT1 hCk hi htv (RLink_of hE.2.1 hE.2.2.1) hE.2.2.1 (ridNext η)
           (fun rt' ws' ad' hea' hws' => by rw [hea] at hea'; cases hea'; rw [hnull] at hws'; simp at hws')
       obtain ⟨μ2, u2, ψ2, hea2, hf⟩ : ∃ μ u ψ, evalAt th.env a = some (.refine (.loc μ u) ψ, ws) ∧
           FInvR (vcons (ridNext η) ρ) η th.σs (ResumeR p th.stack Rs) c
@@ -507,8 +512,8 @@ theorem region_pub_step {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th 
       cases hea2
       have hxb := Ext_bumpR hE.2.1
       exact ⟨_, _, CE η, _, rfl,
-        ⟨_, bumpR η, c, _, Rs, CE_bumpR η, ⟨hE.1, hxb.1, hxb.2.2.2.2.2.2.2.2.2.2.1⟩, hc.ext hxb, hvc,
-          FInvR_ext hE.2.1 hE.2.2 hxb (by simpa [withS] using hf), rfl,
+        ⟨_, bumpR η, c, _, Rs, CE_bumpR η, ⟨hE.1, hxb.1, hxb.2.2.2.2.2.2.2.2.2.2.1, hE.2.2.2.ext hxb⟩, hc.ext hxb, hvc,
+          FInvR_ext hE.2.1 hE.2.2.1 hxb (by simpa [withS] using hf), rfl,
           retPw_skel hPS hRP (skel_subst_eq hk th.σs 0 0 0), hDy.sameW (fun _ => by rw [hterm]; rfl) rfl⟩,
         MemInv_fence hm, rfl, rfl, hTb hle, envShrink_refl _, fun _ h => h⟩
     · obtain rfl := Fd_nonmu hFU (fun b => by simp [cl])
@@ -516,12 +521,12 @@ theorem region_pub_step {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th 
       simp only [rgnCellOK, Bool.and_eq_true] at hrc
       have hF := pubTyFactsBuf hi1 hE hm hsto hown (by simpa [tb] using tb_use hu htv) hat
         hcp hrc.1 (hsc _ (use_cases hu).1 _ _ (Or.inr ⟨_, rfl⟩))
-      have hx := hx0 ad.label
+      have hx := hx0 ad.label _ hsto
       have hE1 : EnvOK p (pubEnvAt η ad.label (stOf mem pairs th).vs.vWr (η.rid + 1)) :=
-        ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1⟩
+        ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1, hE.2.2.2.ext hx⟩
       obtain ⟨c, hc, hvc, hk, Rr, ws, hle, hcase⟩ :=
-        region_stepRT hT1 (by rw [Ext.witEq hx]; exact hCk) (FInvR_ext hE.2.1 hE.2.2 hx hi) htv
-          (RLink_of hE1.2.1 hE1.2.2) hE1.2.2 (ridNext η)
+        region_stepRT hT1 (by rw [Ext.witEq hx]; exact hCk) (FInvR_ext hE.2.1 hE.2.2.1 hx hi) htv
+          (RLink_of hE1.2.1 hE1.2.2.1) hE1.2.2.1 (ridNext η)
           (fun rt' ws' ad' hea' hws' => by
             rw [hea] at hea'; cases hea'; rw [hws] at hws'; cases hws'; exact pubEnvAt_seen η ad.label (stOf mem pairs th).vs.vWr (η.rid + 1))
       obtain ⟨μ2, u2, ψ2, hea2, hf⟩ : ∃ μ u ψ, evalAt th.env a = some (.refine (.loc μ u) ψ, ws) ∧
@@ -548,12 +553,12 @@ theorem region_pub_step {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th 
     have hF := pubTyFacts hi1 hE (by simpa [tb] using tb_use hu htv) hcty hacc hcp
       (by simp only [rgnCellOK, Bool.and_eq_true] at hrc; exact hrc.1)
       (hsc _ (use_cases hu).1 _ _ (Or.inl rfl))
-    have hx := hx0 lab
+    have hx := hx0 lab _ hsto
     have hE1 : EnvOK p (pubEnvAt η lab (stOf mem pairs th).vs.vWr (η.rid + 1)) :=
-      ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1⟩
+      ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1, hE.2.2.2.ext hx⟩
     obtain ⟨c, hc, hvc, hk, Rr, ws, hle, hcase⟩ :=
-      region_stepRT hT1 (by rw [Ext.witEq hx]; exact hCk) (FInvR_ext hE.2.1 hE.2.2 hx hi) htv
-        (RLink_of hE1.2.1 hE1.2.2) hE1.2.2 (ridNext η)
+      region_stepRT hT1 (by rw [Ext.witEq hx]; exact hCk) (FInvR_ext hE.2.1 hE.2.2.1 hx hi) htv
+        (RLink_of hE1.2.1 hE1.2.2.1) hE1.2.2.1 (ridNext η)
         (fun rt' ws' ad' hea' hws' => by
           rw [hea] at hea'; cases hea'; rw [region_pwLab hpw hws']; exact pubEnvAt_seen η lab (stOf mem pairs th).vs.vWr (η.rid + 1))
     obtain ⟨μ2, u2, hea2, hf⟩ : ∃ μ u, evalAt th.env a = some (.ptr μ u, ws) ∧
@@ -603,7 +608,7 @@ theorem into_pub_step {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : 
   | intoRgnBuf hr hu hrc hb => exact (TermScope.CkW_intoRgnBuf_false hCk hu).elim
   | intoRgn hr hu hrc hb =>
     rename_i c₁ r u
-    obtain ⟨rt, ws, R0, Rr, hea, -, -, hvR, hi1R, hle⟩ := useR hu hi hE.2.2
+    obtain ⟨rt, ws, R0, Rr, hea, -, -, hvR, hi1R, hle⟩ := useR hu hi hE.2.2.1
     have hR0 := VRR_cell_R rfl hvR
     obtain ⟨hi1, lab, c0, pw, μr, ru, hea', hpw, hsto, hcty, hown, hacc, hl⟩ := ownPtr_inv hu hi.1
     rw [hea] at hea'
@@ -622,8 +627,9 @@ theorem into_pub_step {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : 
     subst hr'
     have hx : Ext η (pubEnvAt η lab (stOf mem pairs th).vs.vWr η.rid) :=
       Ext_withSto hE.2.1 (fun _ _ h => h) (fun _ => Nat.le_refl _) (pubP_mono η lab _) (fun _ h => Or.inr h)
+        (hIPd := fun l _ hs' => ⟨rfl, pubP_ne (fun e => by rw [e, hsto] at hs'; cases hs')⟩)
     have hE' : EnvOK p (pubEnvAt η lab (stOf mem pairs th).vs.vWr η.rid) :=
-      ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1⟩
+      ⟨hE.1, hx.1, hx.2.2.2.2.2.2.2.2.2.2.1, hE.2.2.2.ext hx⟩
     have hvz : VRR ρ (pubEnvAt η lab (stOf mem pairs th).vs.vWr η.rid) (.ptr (.rgn r) u)
         (shp (.ptr (.rgn (.lit 0)) ru)) [pw] .zero := by
       simp only [VRR]
@@ -631,7 +637,7 @@ theorem into_pub_step {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : 
         (pubEnvAt_seen _ _ (stOf mem pairs th).vs.vWr η.rid).2, hacc⟩, by simp [ownW]⟩
     have hlay : Lay th.σs (.ptr (.rgn r) u) (.ptr (.rgn (.lit 0)) ru) [pw] :=
       Lay_ptr_remode hl (by simp [skelM]) (by simp [modeC, idxC, ofMs])
-    have hfr := bindR hb (FInvR_ext hE.2.1 hE.2.2 hx hi1R) (RLink_of hE'.2.1 hE'.2.2) hvz hlay
+    have hfr := bindR hb (FInvR_ext hE.2.1 hE.2.2.1 hx hi1R) (RLink_of hE'.2.1 hE'.2.2.1) hvz hlay
     rw [Res.add_zero] at hfr
     have hleT : Rr + Rs + ownW .own [pw] ≤ Rf + Rs := Res.le_def.2 fun k => by
       have h1 := Res.le_def.1 hle k
@@ -647,9 +653,22 @@ theorem into_pub_step {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : 
 /-- A shrink step's environment extends the source's (it adds `seen`). -/
 theorem ext_shrink {p : Prog} {η E1 : TEnv} {th : TTh} {Tot : Res} (hRE : ThInvRE p E1 th Tot)
     (hx : EnvShrink (CE η) E1) (hsn : ∀ l, (CE η).seen l → E1.seen l) : Ext (CE η) E1 := by
-  obtain ⟨_, η', _, _, _, rfl, _⟩ := hRE
-  exact ⟨Coh_CE η', rfl, hx.1.symm, hx.2.1.symm, hx.2.2.1.sto, hx.2.2.1.ini, hx.2.2.1.pfr, hsn, hx.2.2.1.box,
-    Nat.le_refl _, CohR_CE η', hx.2.2.1.rini⟩
+  obtain ⟨_, η', _, _, _, rfl, hE', _⟩ := hRE
+  have hD1 : DevFree (CE η') := hE'.2.2.2.transport rfl rfl rfl
+  refine ⟨Coh_CE η', rfl, hx.1.symm, hx.2.1.symm, hx.2.2.1.sto, hx.2.2.1.ini, hx.2.2.1.pfr, hsn, hx.2.2.1.box,
+    Nat.le_refl _, CohR_CE η', hx.2.2.1.rini, hx.2.2.2.2.2.2.2.1, hx.2.2.2.2.2.2.2.2.1, hx.2.2.2.2.2.2.2.2.2.1,
+    fun l B hB h0 => ?_, fun l c hc h0 => ?_, fun l hl hs0 => ⟨by rw [hx.2.2.2.2.1], ?_⟩⟩
+  · have e : (CE η').box = (CE η).box := hx.2.2.2.2.2.2.2.2.2.2
+    rw [e, h0] at hB; cases hB
+  · have e : (CE η').sto = (CE η).sto := hx.2.2.2.1
+    rw [e, h0] at hc; cases hc
+  · have hl' : (CE η').DevL l := by
+      unfold TEnv.DevL at hl ⊢; rw [hx.2.2.2.2.2.2.2.2.1, (Prod.mk.inj hx.2.2.2.2.2.2.2.2.2.1).1]; exact hl
+    have h1 := hD1.pfr l hl'
+    rw [h1]
+    cases e : (CE η).pfr l with
+    | none => rfl
+    | some f => have := hx.2.2.1.pfr l f e; rw [h1] at this; cases this
 
 /-- **`Tgt` at a `publish`** (generic bound): the handle leaves the frame, the private holding shrinks. -/
 theorem tgt_publish {p : Prog} (hP : ProgT p) {g : G} {x : AllocLabel} {n : Nat} {mem : Memory}
@@ -846,7 +865,7 @@ theorem mkWord_step {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TT
   cases hop with
   | mkWord hidx hpwf hu heq hv hst hcl hng hho hb =>
     rename_i c₁ r r' j k c cl
-    obtain ⟨rt0, ws0, R0, Rr, -, -, -, hR0, hi1, hle⟩ := useR hu hi hE.2.2
+    obtain ⟨rt0, ws0, R0, Rr, -, -, -, hR0, hi1, hle⟩ := useR hu hi hE.2.2.1
     have hR : R0 = .one (.rg (ev ρ r)) + .one (.wd (ev ρ r)) := by
       simp only [VRR, tokWd_none] at hR0; rw [hR0, heq ρ hi1.1.1]
     obtain ⟨tv, htvk, hio⟩ := hv
@@ -865,13 +884,13 @@ theorem mkWord_step {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TT
       simp only [VRR]
       refine ⟨⟨hpwf, fun _ => ⟨_, by simp [hwv], _, cl, _, hcl, hn⟩⟩, Or.inl ⟨?_, by first | rfl | trivial⟩⟩
       exact ⟨hng, ev ρ j, c, cl, ev ρ k, by simp [hwv], hcl, hho, hn⟩
-    have hfr := bindR hb hi1 (RLink_of hE.2.1 hE.2.2) hvr (Lay_word th.σs r P hng w)
+    have hfr := bindR hb hi1 (RLink_of hE.2.1 hE.2.2.1) hvr (Lay_word th.σs r P hng w)
     have hfr' : FInvR ρ η th.σs (ResumeR p th.stack Rs) c' ((x, .word (.lit 0) P, [w]) :: th.env) Rf :=
       FInvR_mono hfr (frame_trade hle (by rw [hR]; exact tokNone_pays P _ _ (Res.le_refl _)))
     exact ⟨by rw [stOf_withS], ⟨ρ, η, c', Rf, Rs, rfl, hE, ⟨he, hck⟩, htv', by simpa [withS] using hfr', rfl, retPw_skel hPS hRP (skel_subst_eq hRk th.σs 0 0 0), hDy.letW hterm rfl⟩⟩
   | mkWordGhost hidx hpwf hu heq hv hst hcl hg hho hb =>
     rename_i c₁ r r' j k c cl
-    obtain ⟨rt0, ws0, R0, Rr, -, -, -, hR0, hi1, hle⟩ := useR hu hi hE.2.2
+    obtain ⟨rt0, ws0, R0, Rr, -, -, -, hR0, hi1, hle⟩ := useR hu hi hE.2.2.1
     have hR : R0 = .one (.rg (ev ρ r)) + .one (.wd (ev ρ r)) := by
       simp only [VRR, tokWd_none] at hR0; rw [hR0, heq ρ hi1.1.1]
     have key : tstep g mem pairs th =
@@ -893,7 +912,7 @@ theorem mkWord_step {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TT
           by first | rfl | trivial⟩
         have h1 := h.1; rw [hg] at h1; cases h1
     have hl2 := Lay_pair (Lay_wordGhost th.σs r P hg) (Lay_tokGhost th.σs r P j)
-    have hfr := bindR hb hi1 (RLink_of hE.2.1 hE.2.2) hvr hl2
+    have hfr := bindR hb hi1 (RLink_of hE.2.1 hE.2.2.1) hvr hl2
     have hfr' : FInvR ρ η th.σs (ResumeR p th.stack Rs) c'
         ((x, .prod (.word (.lit 0) P) (.tok (.lit 0) none), []) :: th.env) Rf :=
       FInvR_mono hfr (frame_trade hle (by
@@ -916,7 +935,7 @@ theorem mkWord2_step {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : T
   cases hop with
   | mkWord2 hidx hpwf hu heq hv0 hv1 hst hcl hho hb =>
   rename_i c₁ r r' j0 j1 k0 k1 c cl
-  obtain ⟨rt0, ws0, R0, Rr, -, -, -, hR0, hi1, hle⟩ := useR hu hi hE.2.2
+  obtain ⟨rt0, ws0, R0, Rr, -, -, -, hR0, hi1, hle⟩ := useR hu hi hE.2.2.1
   have hR : R0 = .one (.rg (ev ρ r)) + .one (.wd (ev ρ r)) := by
     simp only [VRR, tokWd_none] at hR0; rw [hR0, heq ρ hi1.1.1]
   obtain ⟨tv0, htvk0, hio0⟩ := hv0
@@ -938,7 +957,7 @@ theorem mkWord2_step {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : T
     refine ⟨⟨hpwf, _, _, by simp [hwv0, hwv1], _, cl, _, _, hcl, h0, h1, h2⟩,
       Or.inl ⟨?_, by first | rfl | trivial⟩⟩
     exact ⟨_, _, c, cl, _, _, by simp [hwv0, hwv1], hcl, hho, h0, h1, h2⟩
-  have hfr := bindR hb hi1 (RLink_of hE.2.1 hE.2.2) hvr (Lay_word2 th.σs r P w0 w1)
+  have hfr := bindR hb hi1 (RLink_of hE.2.1 hE.2.2.1) hvr (Lay_word2 th.σs r P w0 w1)
   have hfr' : FInvR ρ η th.σs (ResumeR p th.stack Rs) c' ((x, .word2 (.lit 0) P, [w0, w1]) :: th.env) Rf :=
     FInvR_mono hfr (by rw [← hR, Res.add_comm]; exact hle)
   exact ⟨by rw [stOf_withS], ⟨ρ, η, c', Rf, Rs, rfl, hE, ⟨he, hck⟩, htv', by simpa [withS] using hfr', rfl, retPw_skel hPS hRP (skel_subst_eq hRk th.σs 0 0 0), hDy.letW hterm rfl⟩⟩
@@ -973,7 +992,7 @@ theorem mkEPair_step {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : T
   have hvr : VRR ρ η (.epair r P) (shp (.epair (.lit 0) P)) [w0, w1] .zero := by
     simp only [VRR]
     exact ⟨⟨hpwf, _, _, by simp [hwv0, hwv1]; exact ⟨rfl, rfl⟩⟩, by first | rfl | trivial⟩
-  have hfr := bindR hb hi (RLink_of hE.2.1 hE.2.2) hvr (Lay_epair th.σs r P w0 w1)
+  have hfr := bindR hb hi (RLink_of hE.2.1 hE.2.2.1) hvr (Lay_epair th.σs r P w0 w1)
   have hfr' : FInvR ρ η th.σs (ResumeR p th.stack Rs) c' ((x, .epair (.lit 0) P, [w0, w1]) :: th.env) Rf := by
     rw [Res.add_zero] at hfr; exact hfr
   exact ⟨by rw [stOf_withS], ⟨ρ, η, c', Rf, Rs, rfl, hE, ⟨he, hck⟩, htv', by simpa [withS] using hfr', rfl, retPw_skel hPS hRP (skel_subst_eq hRk th.σs 0 0 0), hDy.letW hterm rfl⟩⟩
@@ -1034,7 +1053,7 @@ theorem ldpOwn_step {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TT
   obtain ⟨⟨s', wsr⟩, hl, rfl⟩ := hr
   obtain ⟨hvr, -, f1, f2, f3, f4, f5⟩ := hld (s', wsr) hl (hpr0)
   obtain ⟨w0, w1, m0, m1, rfl, hvr'⟩ := pair_bind hu hvr
-  have hfr0 := bindR hb (pushR n1 m1 (pushR n0 m0 hi)) (RLink_of hE.2.1 hE.2.2)
+  have hfr0 := bindR hb (pushR n1 m1 (pushR n0 m0 hi)) (RLink_of hE.2.1 hE.2.2.1)
     (VR_VRR_copy_closed (by rfl) (by rfl) hvr') (Lay_pair (Lay_int w0 rfl) (Lay_int w1 rfl))
   have hfr : FInvR (vcons m1 (vcons m0 ρ)) η th.σs (ResumeR p th.stack Rs) c'
       ((x, .prod .int .int, [w0, w1]) :: th.env) Rf := by
@@ -1078,7 +1097,7 @@ theorem ldpPub_step {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TT
   obtain ⟨hvr, -, hm'⟩ := hld s' wsr hl (hpr0)
   obtain ⟨f1, -, f3, -⟩ := loadUnits_frame [.two] 0 _ (s', wsr) hl
   obtain ⟨w0, w1, m0, m1, rfl, hvr'⟩ := pair_bind hu hvr
-  have hfr0 := bindR hb (pushR n1 m1 (pushR n0 m0 hi)) (RLink_of hE.2.1 hE.2.2)
+  have hfr0 := bindR hb (pushR n1 m1 (pushR n0 m0 hi)) (RLink_of hE.2.1 hE.2.2.1)
     (VR_VRR_copy_closed (by rfl) (by rfl) hvr') (Lay_pair (Lay_int w0 rfl) (Lay_int w1 rfl))
   have hfr : FInvR (vcons m1 (vcons m0 ρ)) η th.σs (ResumeR p th.stack Rs) c'
       ((x, .prod .int .int, [w0, w1]) :: th.env) Rf := by
@@ -1123,7 +1142,7 @@ theorem ldpNO_step {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh
   obtain ⟨hvr, -, hm'⟩ := hld s' wsr hl (hpr0)
   obtain ⟨f1, -, f3, -⟩ := loadUnits_frame [.two] 0 _ (s', wsr) hl
   obtain ⟨w0, w1, m0, m1, rfl, hvr'⟩ := pair_bind hu hvr
-  have hfr0 := bindR hb (pushR n1 m1 (pushR n0 m0 hi)) (RLink_of hE.2.1 hE.2.2)
+  have hfr0 := bindR hb (pushR n1 m1 (pushR n0 m0 hi)) (RLink_of hE.2.1 hE.2.2.1)
     (VR_VRR_copy_closed (by rfl) (by rfl) hvr') (Lay_pair (Lay_int w0 rfl) (Lay_int w1 rfl))
   have hfr : FInvR (vcons m1 (vcons m0 ρ)) η th.σs (ResumeR p th.stack Rs) c'
       ((x, .prod .int .int, [w0, w1]) :: th.env) Rf := by
@@ -1168,7 +1187,7 @@ theorem ldpLoc_step {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TT
   obtain ⟨hvr, -, hm'⟩ := hld s' wsr hl (hpr0)
   obtain ⟨f1, -, f3, -⟩ := loadUnits_frame [.two] 0 _ (s', wsr) hl
   obtain ⟨w0, w1, m0, m1, rfl, hvr'⟩ := pair_bind hu hvr
-  have hfr0 := bindR hb (pushR n1 m1 (pushR n0 m0 hi)) (RLink_of hE.2.1 hE.2.2)
+  have hfr0 := bindR hb (pushR n1 m1 (pushR n0 m0 hi)) (RLink_of hE.2.1 hE.2.2.1)
     (VR_VRR_copy_closed (by rfl) (by rfl) hvr') (Lay_pair (Lay_int w0 rfl) (Lay_int w1 rfl))
   have hfr : FInvR (vcons m1 (vcons m0 ρ)) η th.σs (ResumeR p th.stack Rs) c'
       ((x, .prod .int .int, [w0, w1]) :: th.env) Rf := by
@@ -1284,7 +1303,7 @@ theorem stpPtr_tgt {p : Prog} {g : G} {x : AllocLabel} {n : Nat} {mem : Memory} 
       obtain ⟨_, hvr0, -⟩ := hstw
       simp only [VR] at hvr0; exact hvr0.1
     obtain ⟨rt0, rt1, w0, w1, Tf, Rv, hev0, hwv0, hev1, hwv1, hfr, hle, hvR⟩ :=
-      stp_frame hi hE.2.2 (RLink_of hE.2.1 hE.2.2) hpwf hu hr hj0 hj1 hst hcl hb hxt
+      stp_frame hi hE.2.2.1 (RLink_of hE.2.1 hE.2.2.1) hpwf hu hr hj0 hj1 hst hcl hb hxt
     obtain ⟨r'', rfl⟩ := eskel_word2 (show etok (skel ru) = .word2 (.lit 0) P by rw [hsku]; rfl)
     have hval := (Fd_EnvVal (CE η) hcty).2 (storeWord2_val (r := r) hpwf hi1.1 hst hwv0 hwv1)
     have husA : accs c.ty = some [Acc.two] := by rw [hct]; simp [accs]
@@ -1303,7 +1322,7 @@ theorem stpPtr_tgt {p : Prog} {g : G} {x : AllocLabel} {n : Nat} {mem : Memory} 
         loadNO_core (p := p) (acq := false) (g := g) (mem := mem) (pairs := pairs) hpk hμ ho hi.1 hE htv hm
       simp only [VR] at hvr0; exact hvr0.1
     obtain ⟨rt0, rt1, w0, w1, Tf, Rv, hev0, hwv0, hev1, hwv1, hfr, hle, hvR⟩ :=
-      stp_frame hi hE.2.2 (RLink_of hE.2.1 hE.2.2) hpwf hu hr hj0 hj1 hst hcl hb hxt
+      stp_frame hi hE.2.2.1 (RLink_of hE.2.1 hE.2.2.1) hpwf hu hr hj0 hj1 hst hcl hb hxt
     obtain ⟨r'', rfl⟩ := eskel_word2 (show etok (skel ru) = .word2 (.lit 0) P by rw [hsku]; rfl)
     have husc : accs c.ty = some [.two] := by rw [hct]; simp [accs]
     have hval := (Fd_EnvVal (CE η) hcty).2 (storeWord2_val (r := r) hpwf hi1.1 hst hwv0 hwv1)
@@ -1364,7 +1383,7 @@ theorem stpLoc_tgt {p : Prog} {g : G} {x : AllocLabel} {n : Nat} {mem : Memory} 
       obtain ⟨f, hf, -⟩ := hmode
       have := hq.2; simp only [CE] at this; rw [this] at hf; cases hf
   obtain ⟨rt0, rt1, w0, w1, Tf, Rv, hev0, hwv0, hev1, hwv1, hfr, hle, hvR⟩ :=
-    stp_frame hi hE.2.2 (RLink_of hE.2.1 hE.2.2) hpwf hu hr hj0 hj1 hst hcl hb hxt
+    stp_frame hi hE.2.2.1 (RLink_of hE.2.1 hE.2.2.1) hpwf hu hr hj0 hj1 hst hcl hb hxt
   have hval := storeWord2_val (η := η) (r := r) hpwf hi1.1 hst hwv0 hwv1
   have hna : ∀ N e, cl ρ η.wit 0 0 (.word2 r P) ≠ .array (.lit N) e := fun N e h => by simp [cl] at h
   have key : tstep g mem pairs th =
@@ -1517,22 +1536,21 @@ theorem loadCoh_bump {E : TEnv} {s s1 : St} (X : Ts) (h : LoadCoh E s s1) : Load
 -- copied from TermStep.fetchCellC_core; holding/credit lines deleted
 theorem fetchCell_out {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
     {cx c₁ c' : Cx} {ρ : Nat → Nat} {η : TEnv} {y : String} {o : FetchOp} {acq rel : Bool} {a v : At}
-    {e : Expr} {tw tv : Ty} {Rf Rs : Res} {xk : AllocLabel}
+    {e : Expr} {tw tv u : Ty} {Rf Rs : Res} {xk : AllocLabel}
     (hterm : th.term = .let_ y (.fetch o acq rel a v) e)
-    (hpk : cx.peek a = .ok tw) {μc : Mode} (hcw : cellOf tw = some (μc, .int)) (hμc : μc ≠ .own)
-    (hu : cx.use v = .ok (tv, c₁)) (hsub : SubS c₁ tv .int) (hb : c₁.bind y .int = .ok c')
+    (hpk : cx.peek a = .ok tw) {μc : Mode} (hcw : cellOf tw = some (μc, u)) (hμc : μc ≠ .own) (hcl : FetchCellOK o u)
+    (hu : cx.use v = .ok (tv, c₁)) (hsub : SubS c₁ tv u) (hb : c₁.bind y u = .ok c')
     (he : TypedK p η c' e) (htv' : TvOK c')
-    (hFC : FetchIntCell g mem pairs th η acq rel a)
+    (hFC : FetchPlainCell g mem pairs th η acq rel u a)
     (hi : FInvR ρ η th.σs (ResumeR p th.stack Rs) cx th.env Rf)
     (hE : EnvOK p η) (hRP : RetPw th.σs th.stack cx.ret) (hDy : DyFr p annNew (progTgts p) η th.σs th.term) : RmwOut p g mem pairs th η xk ((Rf + Rs) (.own xk)) := by
-  have hRL := RLink_of hE.2.1 hE.2.2
-  obtain ⟨rv, wsv, Rv, Rr, hev, hvv, hlv, hvrv, hi1, hle⟩ := useR hu hi hE.2.2
+  have hRL := RLink_of hE.2.1 hE.2.2.1
+  obtain ⟨rv, wsv, Rv, Rr, hev, hvv, hlv, hvrv, hi1, hle⟩ := useR hu hi hE.2.2.1
   have hvi := VR_sub hi1.1.1 hsub _ _ hvv
-  simp only [VR] at hvi
-  obtain ⟨dd, hdd⟩ := hvi
+  obtain ⟨dd, hdd, hddc⟩ := hcl.vr hvi
   obtain ⟨nw, rfl, hnw⟩ := map_singleton hdd
   obtain ⟨ad, pw, rt, hea, haddr, hrt, hne, hcell⟩ := hFC
-  have hnp := pub_nprivNO hi.1 hpk hcw hμc (by simp [cl, accs]) hea haddr
+  have hnp := pub_nprivNO hi.1 hpk hcw hμc (by rw [accs_cl_one hcl.raw1]; simp) hea haddr
   have hd : dataE 1 nw = .const nw.val := by simp [dataE, hnw]
   have key : tstep g mem pairs th =
       (Promises.stepRmw g.k g.arch mem pairs (mth (stOf mem pairs th) pw nw nw) 1 ad o.kind
@@ -1550,17 +1568,17 @@ theorem fetchCell_out {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : 
     PromAbove_lockS (s := setRel s2 (lockR g.arch (stOf mem pairs th) s1).vs) (PromAbove_same hsame (fun t ht m hm => hpr t ht m hm))
   have hp1' : PromAbove (bumpRel (lockR g.arch (stOf mem pairs th) s1) _) := storeUnits_promAbove hs2 hp2
   have hp1 : PromAbove s1 := fun t ht m hm => hp1' t ht m hm
-  obtain ⟨hm1, ⟨n, hn⟩, hst⟩ := hcell s1 [rd] hl1 hp1
+  obtain ⟨hm1, ⟨n, hn, hnc⟩, hst⟩ := hcell s1 [rd] hl1 hp1
   simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true] at hn
-  obtain ⟨k, hk⟩ := FetchOp.apply_num o n dd
+  obtain ⟨k, hk, hkc⟩ := hcl.apply hnc hddc
   rw [hnw] at hs2
   have hkv : (cst (o.kind.apply rd.val (.num dd))).val = .num k := by
     simp [cst, Promises.TVal.mk0, hn, hk]
   obtain ⟨f1, -, f2, -⟩ := loadUnits_frame [.one] 0 _ (s1, [rd]) hl1
   have hm1b := MemInv_bumpRel (MemInv_lockR g.arch (stOf mem pairs th) hm1) (max (Promises.pairTop (stOf mem pairs th).pairs rd.rts) rd.view)
-  have hfr := bindR hb hi1 hRL (show VRR ρ η .int (shp .int) [rd] .zero by simp [VRR, hn]) (Lay_int rd rfl)
+  have hfr := bindR hb hi1 hRL (hcl.vrr hn hnc) (hcl.lay rd)
   have hmi := MemInv_same (MemInv_lockS g.arch
-    (MemInv_setRel (hst _ hm1b _ ⟨k, hkv⟩ s2 hs2) (MemInv_lockR g.arch (stOf mem pairs th) hm1).2.2.2.2.1)) hsame
+    (MemInv_setRel (hst _ hm1b _ ⟨k, hkv, hkc⟩ s2 hs2) (MemInv_lockR g.arch (stOf mem pairs th) hm1).2.2.2.2.1)) hsame
   subst hrd
   refine ⟨Rr + .zero + Rs, ⟨ρ, η, c', Rr + .zero, Rs, rfl, hE, he, htv', (by rw [hrt]; exact hfr), rfl, retPw_eq hRP (by first | rfl | exact (bind_ret hb :) | exact (bind_ret hb).trans (use_ret hu) | exact (use_ret hu :)), hDy.letW hterm rfl⟩, hmi, ?_,
     Or.inr ⟨bumpRel (lockR g.arch (stOf mem pairs th) s1) _, s2, pw, ad, rel, [.one], _, f1, f2, hs2, hsame.1.trans (lockS_memP _ _).1,
@@ -1673,7 +1691,7 @@ theorem fetchWord_out {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : 
     (hE : EnvOK p η) (hm : MemInv g (CE η) (stOf mem pairs th)) (hRP : RetPw th.σs th.stack cx.ret) (hDy : DyFr p annNew (progTgts p) η th.σs th.term) :
     RmwOut p g mem pairs th η xk ((Rf + Rs) (.own xk)) := by
   subst ho
-  have hRL := RLink_of hE.2.1 hE.2.2
+  have hRL := RLink_of hE.2.1 hE.2.2.1
   obtain ⟨ad, pw, rt, r', hea, haddr, hwo, hne, hcell⟩ := hFC
   obtain ⟨c, hsto, hat, hini⟩ := cellTargetP hi.1 hpk hcw (by simp [cl, accs, hg]) hea haddr
   have hcl : cl ρ η.wit 0 0 (.word r P) = .word (.lit (ev ρ r)) P := by simp [cl, clI_zero]
@@ -1770,11 +1788,9 @@ theorem tgt_fetch {p : Prog} (hP : ProgT p) {g : G} {x : AllocLabel} {n : Nat} {
       obtain ⟨hμ', rfl⟩ := hc'
       obtain ⟨lab, pw, μr, ru, hea, hpw, hnwr, hne, hcell⟩ :=
         pubIntCellNO (acq := acq) (rel := rel) (g := g) (mem := mem) (pairs := pairs) hp hμ' hi.1 hE htv hm
-      have hrt : fetchRtTy (.ptr μr ru) = .int := by
-        cases ru <;> simp [fetchRtTy, wordOf]
-        exact (hnwr _ _ rfl).elim
-      exact fetchCell_out (hDy := hS.dy) ht hp rfl hμ' hu hsub hb ⟨he, hck⟩ htv'
-        ⟨⟨lab, 0⟩, pw, _, hea, by simp [addrOf, hpw], hrt, hne, hcell⟩ hi hE hRP
+      have hrt : fetchRtTy (.ptr μr ru) = .int := (fetchRtTy_cell_int hnwr.1 hnwr.2).1
+      exact fetchCell_out (hDy := hS.dy) ht hp rfl hμ' (.inl rfl) hu hsub hb ⟨he, hck⟩ htv'
+        (FetchIntCell.cell ⟨⟨lab, 0⟩, pw, _, hea, by simp [addrOf, hpw], hrt, hne, hcell⟩) hi hE hRP
     · subst hteq
       have hc' : μ ≠ .own ∧ u = .int := by
         rcases hc with hc | ⟨r, hc, -⟩ <;> simp only [cellOf, Option.some.injEq, Prod.mk.injEq] at hc <;>
@@ -1784,14 +1800,43 @@ theorem tgt_fetch {p : Prog} (hP : ProgT p) {g : G} {x : AllocLabel} {n : Nat} {
       obtain ⟨ad, pw, μr, ru, hea, haddr, -, hsku, -, hne, hld, hsto, -⟩ :=
         locCell (acq := acq) (rel := rel) (g := g) (mem := mem) (pairs := pairs) hp
           (by simp [Cx.opaqueOK, Ty.guardT]) hus1 hi.1 hE htv hm
-      have hrt : fetchRtTy (.loc μr ru) = .int := by
-        cases ru <;> simp [fetchRtTy, wordOf]
-        simp [skel, etok, close, substTs] at hsku
-      refine fetchCell_out (hDy := hS.dy) ht hp rfl hμ' hu hsub hb ⟨he, hck⟩ htv'
-        ⟨ad, pw, _, hea, haddr, hrt, hne, fun s1 ws hl hp => ?_⟩ hi hE hRP
+      have hrt : fetchRtTy (.loc μr ru) = .int :=
+        (fetchRtTy_cell_int (fun _ _ h => by subst h; simp [skel, etok, close, substTs] at hsku)
+          (fun _ _ h => by subst h; simp [skel, etok, close, substTs] at hsku)).2
+      refine fetchCell_out (hDy := hS.dy) ht hp rfl hμ' (.inl rfl) hu hsub hb ⟨he, hck⟩ htv'
+        (FetchIntCell.cell ⟨ad, pw, _, hea, haddr, hrt, hne, fun s1 ws hl hp => ?_⟩) hi hE hRP
       obtain ⟨hvr, -, hm1⟩ := hld s1 ws hl hp
       exact ⟨hm1, by simpa [VR] using hvr, fun s1' hm1' w ⟨m, hw⟩ s2 hs2 =>
         hsto s1' [w] hm1' (intVal (ρ := ρ) hw) rfl s2 hs2⟩
+  | fetchFix hp _hwo hc hu hsub hb hok =>
+    rename_i w
+    obtain ⟨μ, u, hteq | hteq⟩ := hsc' _ hp
+    · subst hteq
+      have hc' : μ ≠ .own ∧ u = .fix false w := by
+        rcases hc with hc | ⟨r, hc, -⟩ <;> simp only [cellOf, Option.some.injEq, Prod.mk.injEq] at hc <;>
+          exact ⟨by rw [hc.1]; exact fun h => Mode.noConfusion h, hc.2⟩
+      obtain ⟨hμ', rfl⟩ := hc'
+      obtain ⟨lab, pw, μr, hea, hpw, hne, hcell⟩ :=
+        pubFixCellNO (acq := acq) (rel := rel) (g := g) (mem := mem) (pairs := pairs) hp hμ' hi.1 hE htv hm
+      have hrt : fetchRtTy (.ptr μr (.fix false w)) = .fix false w := by simp [fetchRtTy, wordOf, fetchCellRt, cellOf]
+      exact fetchCell_out (hDy := hS.dy) ht hp rfl hμ' (.inr ⟨_, rfl, hok⟩) hu hsub hb ⟨he, hck⟩ htv'
+        ⟨⟨lab, 0⟩, pw, _, hea, by simp [addrOf, hpw], hrt, hne, hcell⟩ hi hE hRP
+    · subst hteq
+      have hc' : μ ≠ .own ∧ u = .fix false w := by
+        rcases hc with hc | ⟨r, hc, -⟩ <;> simp only [cellOf, Option.some.injEq, Prod.mk.injEq] at hc <;>
+          exact ⟨by rw [hc.1]; exact fun h => Mode.noConfusion h, hc.2⟩
+      obtain ⟨hμ', rfl⟩ := hc'
+      have hus1 : accs (cl ρ η.wit 0 0 (.fix false w)) = some [.one] := by simp [cl, accs]
+      obtain ⟨ad, pw, μr, ru, hea, haddr, -, hsku, -, hne, hld, hsto, -⟩ :=
+        locCell (acq := acq) (rel := rel) (g := g) (mem := mem) (pairs := pairs) hp
+          (by simp [Cx.opaqueOK, Ty.guardT]) hus1 hi.1 hE htv hm
+      obtain rfl := fix_of_skel hsku
+      have hrt : fetchRtTy (.loc μr (.fix false w)) = .fix false w := by simp [fetchRtTy, wordOf, fetchCellRt, cellOf]
+      refine fetchCell_out (hDy := hS.dy) ht hp rfl hμ' (.inr ⟨_, rfl, hok⟩) hu hsub hb ⟨he, hck⟩ htv'
+        ⟨ad, pw, _, hea, haddr, hrt, hne, fun s1 ws hl hp => ?_⟩ hi hE hRP
+      obtain ⟨hvr, -, hm1⟩ := hld s1 ws hl hp
+      exact ⟨hm1, by simpa [VR, shp, CellNum] using hvr, fun s1' hm1' x ⟨m, hx, hxw⟩ s2 hs2 =>
+        hsto s1' [x] hm1' (fixVal (ρ := ρ) hx hxw) rfl s2 hs2⟩
   | fetchEpoch hp hw hep _ hj heq hb =>
     obtain ⟨μ, u, hteq | hteq⟩ := hsc' _ hp <;> subst hteq <;>
     · cases u <;> simp [wordOf] at hw
@@ -1921,7 +1966,7 @@ theorem casW_typed {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh
     (hT : Typed p cx th.term) (hCk : TermA4.CkW p η.wit cx th.term) (hi : FInvR ρ η th.σs (ResumeR p th.stack Rs) cx th.env Rf)
     (hE : EnvOK p η) (htv : TvOK cx) (hm : MemInv g (CE η) (stOf mem pairs th)) (hRP : RetPw th.σs th.stack cx.ret) (hDy : DyFr p annNew (progTgts p) η th.σs th.term) :
     RmwOut p g mem pairs th η xk ((Rf + Rs) (.own xk)) := by
-  have hRL := RLink_of hE.2.1 hE.2.2
+  have hRL := RLink_of hE.2.1 hE.2.2.1
   have hT0 := hT
   rw [hterm] at hT0 hCk
   cases TermA4.CkW_inv_cas hCk with
@@ -1940,7 +1985,7 @@ theorem casW_typed {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh
       exact casW_mid (hDy := hDy) hterm hpk hcw hg hpwf hie hj hst (hL hst) hok.tk htv2 hiok
         (by simp [Res.add_apply, Res.one]) hfail.tk hi hE htv hm hRP (retPw_eq hRP (by first | exact (use_ret hu :) | exact (bind_ret hb :) | exact (bind_ret hb).trans (use_ret hu)))
     | down _ _ _ _ hu hb =>
-      obtain ⟨-, -, R, Rr, -, -, -, -, hi1, hle⟩ := useR hu hi hE.2.2
+      obtain ⟨-, -, R, Rr, -, -, -, -, hi1, hle⟩ := useR hu hi hE.2.2.1
       have hiok := bindR hb hi1 hRL (show VRR ρ η .unit (shp .unit) [] .zero from rfl) (unit_Lay _)
       exact casW_mid (hDy := hDy) hterm hpk hcw hg hpwf hie hj hst (hL hst) hok.tk htv2 hiok
         (by have := Res.le_def.1 hle (.own xk); simp only [Res.add_apply, Res.zero_apply] at this ⊢; omega)
@@ -1975,13 +2020,13 @@ theorem casC_out {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
     (hcellL : ∀ nw, EnvVal (CE η) (cl ρ η.wit 0 0 u) [nw] → CasCell g mem pairs th η acq rel w nw)
     (hi : FInvR ρ η th.σs (ResumeR p th.stack Rs) cx th.env Rf)
     (hE : EnvOK p η) (htv : TvOK cx) (hRP : RetPw th.σs th.stack cx.ret) (hDy : DyFr p annNew (progTgts p) η th.σs th.term) : RmwOut p g mem pairs th η xk ((Rf + Rs) (.own xk)) := by
-  have hRL := RLink_of hE.2.1 hE.2.2
+  have hRL := RLink_of hE.2.1 hE.2.2.1
   have hotv : cx.opaqueOK tv = true :=
     peek_opaqueOK htv (use_inv (ρ := ρ) (η := η) (σs := th.σs) (env := th.env) hu).1
   have ho : cx.opaqueOK u = true := sub_opaqueOK hsubv hotv
   have htb : tb cx.ke.length u = true := tb_cellOf (peek_tb htv hpk) hcw
   have hus : accs (cl ρ η.wit 0 0 u) = some [.one] := accs_cl_one hone
-  obtain ⟨rv, wsv, Rv, Rr, hev, hvv, hlv, hvrv, hi1, hle⟩ := useR hu hi hE.2.2
+  obtain ⟨rv, wsv, Rv, Rr, hev, hvv, hlv, hvrv, hi1, hle⟩ := useR hu hi hE.2.2.1
   have htv1 := (use_TvOK hu htv).1
   obtain ⟨hval, hlen⟩ := ownStoreVal (ru := cl ρ η.wit 0 0 u) hE.2.1 hi.1.2.2.2.1 hi.1.2.2.2.2.1 hi1.1.1
     hsubv ho htb hvv hlv rfl hus
@@ -2039,13 +2084,13 @@ theorem casC_outRgnD4 {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : 
     (hcellL : ∀ nw, EnvVal (CE η) (cl ρ η.wit 0 0 u) [nw] → CasCell g mem pairs th η acq rel w nw)
     (hi : FInvR ρ η th.σs (ResumeR p th.stack Rs) cx th.env Rf)
     (hE : EnvOK p η) (htv : TvOK cx) (hRP : RetPw th.σs th.stack cx.ret) (hDy : DyFr p annNew (progTgts p) η th.σs th.term) : RmwOut p g mem pairs th η xk ((Rf + Rs) (.own xk)) := by
-  have hRL := RLink_of hE.2.1 hE.2.2
+  have hRL := RLink_of hE.2.1 hE.2.2.1
   have hotv : cx.opaqueOK tv = true :=
     peek_opaqueOK htv (use_inv (ρ := ρ) (η := η) (σs := th.σs) (env := th.env) hu).1
   have ho : cx.opaqueOK u = true := sub_opaqueOK hsubv hotv
   have htb : tb cx.ke.length u = true := tb_cellOf (peek_tb htv hpk) hcw
   have hus : accs (cl ρ η.wit 0 0 u) = some [.one] := accs_cl_one hone
-  obtain ⟨rv, wsv, Rv, Rr, hev, hvv, hlv, hvrv, hi1, hle⟩ := useR hu hi hE.2.2
+  obtain ⟨rv, wsv, Rv, Rr, hev, hvv, hlv, hvrv, hi1, hle⟩ := useR hu hi hE.2.2.1
   have htv1 := (use_TvOK hu htv).1
   obtain ⟨hval, hlen⟩ := ownStoreVal (ru := cl ρ η.wit 0 0 u) hE.2.1 hi.1.2.2.2.1 hi.1.2.2.2.2.1 hi1.1.1
     hsubv ho htb hvv hlv rfl hus
@@ -2382,7 +2427,7 @@ theorem tgt_casp {p : Prog} {g : G} {x : AllocLabel} {n : Nat} {mem : Memory}
   have hE := hS.hE
   have htv := hS.tv
   have hm := hS.hm
-  have hRL := RLink_of hE.2.1 hE.2.2
+  have hRL := RLink_of hE.2.1 hE.2.2.1
   refine tgt_rmw hS (TermOwnX2.bumpIf_nl fun _ _ _ h => by rw [ht] at h; cases h) ?_
   have hT0 := hS.hT
   have hCk0 := hS.ck
@@ -2521,6 +2566,11 @@ theorem inlB_out {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
     (hB := fun l B' h => by
       have hne : l ≠ lbl := fun e => by rw [e, hbnone] at h; cases h
       simp only [hne, ↓reduceIte]; exact h)
+    (hBd := fun l B0 h h' =>
+      if e : l = lbl then e ▸ FreshLP.notDev hm.2.2.2.1 _
+      else by simp only [e, ↓reduceIte] at h; rw [h'] at h; cases h)
+    (hIPd := fun l hl _ => ⟨rfl, if e : l = lbl then absurd (e ▸ hl) (FreshLP.notDev hm.2.2.2.1 _)
+      else by simp only [e, ↓reduceIte]⟩)
   have hcr' : CohR η' := hx.2.2.2.2.2.2.2.2.2.2.1
   have hCE : CE η' = seeBoxE (CE η) lbl B s'.vs.vWr := rfl
   have hBS : BoxSeen η' lbl B := ⟨by simp [η', TEnv.withSto], s'.vs.vWr, by simp [η', TEnv.withSto], Nat.le_refl _⟩
@@ -2531,16 +2581,16 @@ theorem inlB_out {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
   have hwq : WLe ws q' := WLe_trans (asArm_ofArm_wle has hq1 eq1) eq'
   have eqw : VEq ws q' := eq1.symm.trans eq'.vals
   have hv2 : VRR ρ η'.unsee t (shp rt) q' R :=
-    VRR_ext hE.2.1.unsee hE.2.2.unsee (Ext_unsee hx) (VRR_store hE.2.1 hE.2.2 (V := V) (fun l hl => hm.2.2.2.2.1 l hl)
+    VRR_ext hE.2.1.unsee hE.2.2.1.unsee (Ext_unsee hx) (VRR_store hE.2.1 hE.2.2.1 (V := V) (fun l hl => hm.2.2.2.2.1 l hl)
       (LocAbove_ofArm hq' (LocAbove_bump V p0)) (VRR_up _ _ _ _ _ hwq hv))
   have hvr : VRR ρ η' (.sum t τ) (shp (.sum rt (close th.σs τ))) [cst (.loc ⟨lbl, 0⟩ 0)] R :=
     VRR_boxL (B := B) hS hRa rfl rfl (by simp [η', TEnv.withSto]) (Or.inl hBS) hj hq' hv2
       (ShapeC_vals eqw hshape) hwc (Valid_vals _ _ _ eqw hval)
       (by show ((armsOf (.sum rt (close th.σs τ)))[j]?).bind wc = some (p0.map (bumpW V)).length
           rw [harmS]; simp [wc, hus, hnw, List.length_map])
-  have hf := FInvR_mono (bindR hb (FInvR_ext hE.2.1 hE.2.2 hx hi1) (RLink_of hx.1 hcr') hvr
+  have hf := FInvR_mono (bindR hb (FInvR_ext hE.2.1 hE.2.2.1 hx hi1) (RLink_of hx.1 hcr') hvr
     (Lay_box ⟨hshape, hsk, hwc, hval, hly⟩ hS)) (res_swap_le hle)
-  exact ⟨CE η', ⟨ρ, η', c', Rf, Rs, rfl, ⟨hE.1, hx.1, hcr'⟩, he.ext hx, htv', hf, rfl, retPw_eq hRP1 (by first | rfl | exact (bind_ret hb :) | exact (bind_ret hb).trans (use_ret hu) | exact (use_ret hu :)), hDy.letW hterm rfl⟩, by rw [hCE]; exact hm', rfl,
+  exact ⟨CE η', ⟨ρ, η', c', Rf, Rs, rfl, ⟨hE.1, hx.1, hcr', (by first | exact hE.2.2.2.transport rfl rfl rfl | exact hE.2.2.2.extB (by assumption) | exact hE.2.2.2.ext (by assumption))⟩, he.ext hx, htv', hf, rfl, retPw_eq hRP1 (by first | rfl | exact (bind_ret hb :) | exact (bind_ret hb).trans (use_ret hu) | exact (use_ret hu :)), hDy.letW hterm rfl⟩, by rw [hCE]; exact hm', rfl,
     fun HP hH => by rw [hCE]; exact memHeldP_box hm hH hal B _, TermOwnX2.ext_CE hx, rfl⟩
 
 -- copied from TermStep.tstepMR_inrB; own-key output, no `MemHeldL`
@@ -2591,6 +2641,11 @@ theorem inrB_out {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
     (hB := fun l B' h => by
       have hne : l ≠ lbl := fun e => by rw [e, hbnone] at h; cases h
       simp only [hne, ↓reduceIte]; exact h)
+    (hBd := fun l B0 h h' =>
+      if e : l = lbl then e ▸ FreshLP.notDev hm.2.2.2.1 _
+      else by simp only [e, ↓reduceIte] at h; rw [h'] at h; cases h)
+    (hIPd := fun l hl _ => ⟨rfl, if e : l = lbl then absurd (e ▸ hl) (FreshLP.notDev hm.2.2.2.1 _)
+      else by simp only [e, ↓reduceIte]⟩)
   have hcr' : CohR η' := hx.2.2.2.2.2.2.2.2.2.2.1
   have hCE : CE η' = seeBoxE (CE η) lbl B s'.vs.vWr := rfl
   have hBS : BoxSeen η' lbl B := ⟨by simp [η', TEnv.withSto], s'.vs.vWr, by simp [η', TEnv.withSto], Nat.le_refl _⟩
@@ -2601,7 +2656,7 @@ theorem inrB_out {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
   have hwq : WLe ws q' := WLe_trans (asArm_ofArm_wle has hq1 eq1) eq'
   have eqw : VEq ws q' := eq1.symm.trans eq'.vals
   have hv2 : VRR ρ η'.unsee t (shp rt) q' R :=
-    VRR_ext hE.2.1.unsee hE.2.2.unsee (Ext_unsee hx) (VRR_store hE.2.1 hE.2.2 (V := V) (fun l hl => hm.2.2.2.2.1 l hl)
+    VRR_ext hE.2.1.unsee hE.2.2.1.unsee (Ext_unsee hx) (VRR_store hE.2.1 hE.2.2.1 (V := V) (fun l hl => hm.2.2.2.2.1 l hl)
       (LocAbove_ofArm hq' (LocAbove_bump V p0)) (VRR_up _ _ _ _ _ hwq hv))
   have hvr : VRR ρ η' (.sum τ t) (shp (.sum τc rt)) [cst (.loc ⟨lbl, 0⟩ 0)] R :=
     VRR_boxR (B := B) hS hRb rfl rfl (by simp [η', TEnv.withSto]) (Or.inl hBS) (Nat.le_add_right _ _)
@@ -2609,9 +2664,9 @@ theorem inrB_out {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
       (ShapeC_vals eqw hshape) hwc (Valid_vals _ _ _ eqw hval)
       (by show ((armsOf (.sum τc rt))[n + j]?).bind wc = some (p0.map (bumpW V)).length
           rw [harmS]; simp [wc, hus, hnw, List.length_map])
-  have hf := FInvR_mono (bindR hb (FInvR_ext hE.2.1 hE.2.2 hx hi1) (RLink_of hx.1 hcr') hvr
+  have hf := FInvR_mono (bindR hb (FInvR_ext hE.2.1 hE.2.2.1 hx hi1) (RLink_of hx.1 hcr') hvr
     (TermSound.Lay_boxR ⟨hshape, hsk, hwc, hval, hly⟩ hS)) (res_swap_le hle)
-  exact ⟨CE η', ⟨ρ, η', c', Rf, Rs, rfl, ⟨hE.1, hx.1, hcr'⟩, he.ext hx, htv', hf, rfl, retPw_eq hRP1 (by first | rfl | exact (bind_ret hb :) | exact (bind_ret hb).trans (use_ret hu) | exact (use_ret hu :)), hDy.letW hterm rfl⟩, by rw [hCE]; exact hm', rfl,
+  exact ⟨CE η', ⟨ρ, η', c', Rf, Rs, rfl, ⟨hE.1, hx.1, hcr', (by first | exact hE.2.2.2.transport rfl rfl rfl | exact hE.2.2.2.extB (by assumption) | exact hE.2.2.2.ext (by assumption))⟩, he.ext hx, htv', hf, rfl, retPw_eq hRP1 (by first | rfl | exact (bind_ret hb :) | exact (bind_ret hb).trans (use_ret hu) | exact (use_ret hu :)), hDy.letW hterm rfl⟩, by rw [hCE]; exact hm', rfl,
     fun HP hH => by rw [hCE]; exact memHeldP_box hm hH hal B _, TermOwnX2.ext_CE hx, rfl⟩
 
 -- copied from TermStep.tstepMR_inlBB; own-key output, no `MemHeldL`, no nonemptiness
@@ -2682,10 +2737,15 @@ theorem inlBB_out {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
     (hB := fun l B' h => by
       have hne : l ≠ lbl := fun e => by rw [e, hbnone] at h; cases h
       simp only [hne, ↓reduceIte]; exact h)
+    (hBd := fun l B0 h h' =>
+      if e : l = lbl then e ▸ FreshLP.notDev hm.2.2.2.1 _
+      else by simp only [e, ↓reduceIte] at h; rw [h'] at h; cases h)
+    (hIPd := fun l hl _ => ⟨rfl, if e : l = lbl then absurd (e ▸ hl) (FreshLP.notDev hm.2.2.2.1 _)
+      else by simp only [e, ↓reduceIte]⟩)
   have hcr' : CohR η' := hx.2.2.2.2.2.2.2.2.2.2.1
   have hCE : CE η' = seeBoxE (CE η) lbl B s'.vs.vWr := rfl
   have hBS : BoxSeen η' lbl B := ⟨by simp [η', TEnv.withSto], s'.vs.vWr, by simp [η', TEnv.withSto], Nat.le_refl _⟩
-  have hv0 : VRR ρ η' t (vsh 0 (shp rt)) [w] R := by rw [vsh_zero rt hrb]; exact VRR_ext hE.2.1 hE.2.2 hx hv
+  have hv0 : VRR ρ η' t (vsh 0 (shp rt)) [w] R := by rw [vsh_zero rt hrb]; exact VRR_ext hE.2.1 hE.2.2.1 hx hv
   have hv1 : VRR ρ η' t (vsh 0 (shp rt)) [cst (.loc ⟨lbl, 0⟩ 0)] R :=
     VRR_ren (B1 := B0) (B2 := B) hx.1 hcr' hw rfl rfl
       (by simp [η', TEnv.withSto, hne0, hB0]) (by simp [η', TEnv.withSto])
@@ -2693,13 +2753,15 @@ theorem inlBB_out {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
       (by simp [η', TEnv.withSto, hini0]) rfl (WLe_trans hWp (WLe_bump V p1)) (Or.inl hBS)
       (by rw [vsh_zero rt hrb] at *; exact bh_shp rt hrb) hv0
       (by simp [η', TEnv.withSto, hini0])
+      (by simpa [η', TEnv.withSto, TEnv.DevL] using hE.devFree.box _ _ hB0)
+      (by have hb := hm1.2.2.2.2.2.2.2.2.2.1.2.1; exact Nat.le_of_not_lt fun h => absurd (hB0.symm.trans (hb.2.2 _ h).2.2.2) (by simp))
   have hvr : VRR ρ η' (.sum t τ) (shp S) [cst (.loc ⟨lbl, 0⟩ 0)] R :=
     VRR_boxLB (B := B) hS hrb rfl rfl (by simp [η', TEnv.withSto]) (Or.inl hBS) hj hv1
       (by show ((armsOf S)[B0.tag]?).bind wc = some (p1.map (bumpW V)).length
           rw [harmS]; simp [wc, hus, hlen, List.length_map])
-  have hf := FInvR_mono (bindR hb (FInvR_ext hE.2.1 hE.2.2 hx hi1) (RLink_of hx.1 hcr') hvr
+  have hf := FInvR_mono (bindR hb (FInvR_ext hE.2.1 hE.2.2.1 hx hi1) (RLink_of hx.1 hcr') hvr
     (Lay_box hl hS)) (res_swap_le hle)
-  exact ⟨CE η', ⟨ρ, η', c', Rf, Rs, rfl, ⟨hE.1, hx.1, hcr'⟩, he.ext hx, htv', hf, rfl, retPw_eq hRP1 (by first | rfl | exact (bind_ret hb :) | exact (bind_ret hb).trans (use_ret hu) | exact (use_ret hu :)), hDy.letW hterm rfl⟩, by rw [hCE]; exact hm', rfl,
+  exact ⟨CE η', ⟨ρ, η', c', Rf, Rs, rfl, ⟨hE.1, hx.1, hcr', hE.2.2.2.ext hx⟩, he.ext hx, htv', hf, rfl, retPw_eq hRP1 (by first | rfl | exact (bind_ret hb :) | exact (bind_ret hb).trans (use_ret hu) | exact (use_ret hu :)), hDy.letW hterm rfl⟩, by rw [hCE]; exact hm', rfl,
     fun HP hH => by rw [hCE]; exact memHeldP_box hm1 (TermOwnHeldQ.memHeldOn_eqs hH e1 e4) hal B _, TermOwnX2.ext_CE hx, rfl⟩
 
 -- copied from TermStep.tstepMR_inrBB; own-key output, no `MemHeldL`, no nonemptiness
@@ -2771,10 +2833,15 @@ theorem inrBB_out {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
     (hB := fun l B' h => by
       have hne : l ≠ lbl := fun e => by rw [e, hbnone] at h; cases h
       simp only [hne, ↓reduceIte]; exact h)
+    (hBd := fun l B0 h h' =>
+      if e : l = lbl then e ▸ FreshLP.notDev hm.2.2.2.1 _
+      else by simp only [e, ↓reduceIte] at h; rw [h'] at h; cases h)
+    (hIPd := fun l hl _ => ⟨rfl, if e : l = lbl then absurd (e ▸ hl) (FreshLP.notDev hm.2.2.2.1 _)
+      else by simp only [e, ↓reduceIte]⟩)
   have hcr' : CohR η' := hx.2.2.2.2.2.2.2.2.2.2.1
   have hCE : CE η' = seeBoxE (CE η) lbl B s'.vs.vWr := rfl
   have hBS : BoxSeen η' lbl B := ⟨by simp [η', TEnv.withSto], s'.vs.vWr, by simp [η', TEnv.withSto], Nat.le_refl _⟩
-  have hv0 : VRR ρ η' t (vsh 0 (shp rt)) [w] R := by rw [vsh_zero rt hrb]; exact VRR_ext hE.2.1 hE.2.2 hx hv
+  have hv0 : VRR ρ η' t (vsh 0 (shp rt)) [w] R := by rw [vsh_zero rt hrb]; exact VRR_ext hE.2.1 hE.2.2.1 hx hv
   have hv1 : VRR ρ η' t (vsh n (shp rt)) [cst (.loc ⟨lbl, 0⟩ 0)] R :=
     VRR_ren (B1 := B0) (B2 := B) hx.1 hcr' hw rfl rfl
       (by simp [η', TEnv.withSto, hne0, hB0]) (by simp [η', TEnv.withSto])
@@ -2782,13 +2849,15 @@ theorem inrBB_out {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
       (by simp [η', TEnv.withSto, hini0]) (show B0.tag + n = (n + B0.tag) + 0 by omega) (WLe_trans hWp (WLe_bump V p1)) (Or.inl hBS)
       (by rw [vsh_zero rt hrb] at *; exact bh_shp rt hrb) hv0
       (by simp [η', TEnv.withSto, hini0])
+      (by simpa [η', TEnv.withSto, TEnv.DevL] using hE.devFree.box _ _ hB0)
+      (by have hb := hm1.2.2.2.2.2.2.2.2.2.1.2.1; exact Nat.le_of_not_lt fun h => absurd (hB0.symm.trans (hb.2.2 _ h).2.2.2) (by simp))
   have hvr : VRR ρ η' (.sum τ t) (shp S) [cst (.loc ⟨lbl, 0⟩ 0)] R :=
     VRR_boxRB (B := B) hS hrb rfl rfl (by simp [η', TEnv.withSto]) (Or.inl hBS) (Nat.le_add_right _ _) hv1
       (by show ((armsOf S)[n + B0.tag]?).bind wc = some (p1.map (bumpW V)).length
           rw [harmS]; simp [wc, hus, hlen, List.length_map])
-  have hf := FInvR_mono (bindR hb (FInvR_ext hE.2.1 hE.2.2 hx hi1) (RLink_of hx.1 hcr') hvr
+  have hf := FInvR_mono (bindR hb (FInvR_ext hE.2.1 hE.2.2.1 hx hi1) (RLink_of hx.1 hcr') hvr
     (TermSound.Lay_boxR hl hS)) (res_swap_le hle)
-  exact ⟨CE η', ⟨ρ, η', c', Rf, Rs, rfl, ⟨hE.1, hx.1, hcr'⟩, he.ext hx, htv', hf, rfl, retPw_eq hRP1 (by first | rfl | exact (bind_ret hb :) | exact (bind_ret hb).trans (use_ret hu) | exact (use_ret hu :)), hDy.letW hterm rfl⟩, by rw [hCE]; exact hm', rfl,
+  exact ⟨CE η', ⟨ρ, η', c', Rf, Rs, rfl, ⟨hE.1, hx.1, hcr', hE.2.2.2.ext hx⟩, he.ext hx, htv', hf, rfl, retPw_eq hRP1 (by first | rfl | exact (bind_ret hb :) | exact (bind_ret hb).trans (use_ret hu) | exact (use_ret hu :)), hDy.letW hterm rfl⟩, by rw [hCE]; exact hm', rfl,
     fun HP hH => by rw [hCE]; exact memHeldP_box hm1 (TermOwnHeldQ.memHeldOn_eqs hH e1 e4) hal B _, TermOwnX2.ext_CE hx, rfl⟩
 
 -- copied from TermStep.case_armNBR; own-key output, no `MemHeldL`
@@ -2804,7 +2873,7 @@ theorem caseArmNB_out {p : Prog} {g : G} {th : TTh} {ρ : Nat → Nat} {η : TEn
   rw [injM_nbB hty, hq]
   intro r2 hr2
   simp [ol] at hr2; subst hr2
-  have hf := FInvR_mono (bindR hb hi1 (RLink_of hE.2.1 hE.2.2) hvr hlay) (res_swap_le hle)
+  have hf := FInvR_mono (bindR hb hi1 (RLink_of hE.2.1 hE.2.2.1) hvr hlay) (res_swap_le hle)
   exact ⟨CE η, ⟨ρ, η, c', Rf, Rs, rfl, hE, he, htv, by simpa [withS] using hf, rfl, retPw_eq hRP1 (by first | rfl | exact (bind_ret hb :) | exact (bind_ret hb).trans (use_ret hu) | exact (use_ret hu :)), hDy.wit rfl⟩, hm1, rfl, hH1, Ext_refl (Coh_CE η) (CohR_CE η), rfl⟩
 
 -- copied from TermStep.case_armBR; own-key output, no `MemHeldL`
@@ -2842,10 +2911,15 @@ theorem caseArmB_out {p : Prog} {g : G} {th : TTh} {ρ : Nat → Nat} {η : TEnv
     (hB := fun l B' h => by
       have hne : l ≠ lbl := fun e => by rw [e, hbnone] at h; cases h
       simp only [hne, ↓reduceIte]; exact h)
+    (hBd := fun l B0 h h' =>
+      if e : l = lbl then e ▸ FreshLP.notDev hm1.2.2.2.1 _
+      else by simp only [e, ↓reduceIte] at h; rw [h'] at h; cases h)
+    (hIPd := fun l hl _ => ⟨rfl, if e : l = lbl then absurd (e ▸ hl) (FreshLP.notDev hm1.2.2.2.1 _)
+      else by simp only [e, ↓reduceIte]⟩)
   have hcr' : CohR η' := hx.2.2.2.2.2.2.2.2.2.2.1
   have hCE : CE η' = seeBoxE (CE η) lbl B s'.vs.vWr := rfl
   have hBS : BoxSeen η' lbl B := ⟨by simp [η', TEnv.withSto], s'.vs.vWr, by simp [η', TEnv.withSto], Nat.le_refl _⟩
-  have hv0 : VRR ρ η' u (vsh s0 (shp ty)) [w] R := VRR_ext hE.2.1 hE.2.2 hx hv
+  have hv0 : VRR ρ η' u (vsh s0 (shp ty)) [w] R := VRR_ext hE.2.1 hE.2.2.1 hx hv
   have hv1 : VRR ρ η' u (vsh 0 (shp ty)) [cst (.loc ⟨lbl, 0⟩ 0)] R :=
     VRR_ren (B1 := B0) (B2 := B) hx.1 hcr' hw rfl rfl
       (by simp [η', TEnv.withSto, hne0, hB0]) (by simp [η', TEnv.withSto])
@@ -2853,10 +2927,12 @@ theorem caseArmB_out {p : Prog} {g : G} {th : TTh} {ρ : Nat → Nat} {η : TEnv
       (by simp [η', TEnv.withSto, hini0]) (by show B0.tag + 0 = j + s0; omega)
       (WLe_trans hWp (WLe_bump V p1)) (Or.inl hBS) (bh_shp ty hty) hv0
       (by simp [η', TEnv.withSto, hini0])
+      (by simpa [η', TEnv.withSto, TEnv.DevL] using hE.devFree.box _ _ hB0)
+      (by have hb := hm1.2.2.2.2.2.2.2.2.2.1.2.1; exact Nat.le_of_not_lt fun h => absurd (hB0.symm.trans (hb.2.2 _ h).2.2.2) (by simp))
   rw [vsh_zero ty hty] at hv1
-  have hf := FInvR_mono (bindR hb (FInvR_ext hE.2.1 hE.2.2 hx hi1) (RLink_of hx.1 hcr') hv1 (hlay _))
+  have hf := FInvR_mono (bindR hb (FInvR_ext hE.2.1 hE.2.2.1 hx hi1) (RLink_of hx.1 hcr') hv1 (hlay _))
     (res_swap_le hle)
-  exact ⟨CE η', ⟨ρ, η', c', Rf, Rs, rfl, ⟨hE.1, hx.1, hcr'⟩, he, htv, by simpa [withS] using hf, rfl, retPw_eq hRP1 (by first | rfl | exact (bind_ret hb :) | exact (bind_ret hb).trans (use_ret hu) | exact (use_ret hu :)), hDy.wit rfl⟩,
+  exact ⟨CE η', ⟨ρ, η', c', Rf, Rs, rfl, ⟨hE.1, hx.1, hcr', hE.2.2.2.ext hx⟩, he, htv, by simpa [withS] using hf, rfl, retPw_eq hRP1 (by first | rfl | exact (bind_ret hb :) | exact (bind_ret hb).trans (use_ret hu) | exact (use_ret hu :)), hDy.wit rfl⟩,
     by rw [hCE]; exact hm', rfl, fun HP hH => by rw [hCE]; exact memHeldP_box hm1 (hH1 HP hH) hal B _, TermOwnX2.ext_CE hx, rfl⟩
 
 -- copied from TermStep.tstepMR_caseB; own-key output, no `MemHeldL`, no nonemptiness
@@ -2937,7 +3013,7 @@ theorem caseB_out {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
     | false =>
         obtain ⟨q, hq, hsq, hwq, hvd, hvr⟩ := (hA hj).2 hty
         obtain ⟨q1, hq1, hs1, hw1, hv1, hvr1⟩ :=
-          case_arm_nbR hE.2.1 hE.2.2 hty hsg2.1 hq hsq hwq hvd (by rw [shp_lnorm]; exact hvr) hWp
+          case_arm_nbR hE.2.1 hE.2.2.1 hty hsg2.1 hq hsq hwq hvd (by rw [shp_lnorm]; exact hvr) hWp
         exact caseArmNB_out (hDy := hDy.leftW (fun _ => by rw [hterm]; rfl) rfl) hb1 he1 htv1 hi1 hle hE hm1 hH1 hty hq1 ⟨hs1, hsa, hw1, hv1, hly.1⟩ hvr1 hRP1 r2 hr2
     | true =>
         have harmA : (armsOf ra)[B0.tag]? = some arm := by
@@ -2951,7 +3027,7 @@ theorem caseB_out {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh}
     | false =>
         obtain ⟨q, hq, hsq, hwq, hvd, hvr⟩ := (hB' hj').2 hty
         obtain ⟨q1, hq1, hs1, hw1, hv1, hvr1⟩ :=
-          case_arm_nbR hE.2.1 hE.2.2 hty hsg2.2 hq hsq hwq hvd (by rw [shp_lnorm]; exact hvr) hWp
+          case_arm_nbR hE.2.1 hE.2.2.1 hty hsg2.2 hq hsq hwq hvd (by rw [shp_lnorm]; exact hvr) hWp
         exact caseArmNB_out (hDy := hDy.rightW (fun _ => by rw [hterm]; rfl) rfl) hb2 he2 htv2 hi1 hle hE hm1 hH1 hty hq1 ⟨hs1, hsb, hw1, hv1, hly.2⟩ hvr1 hRP1 r2 hr2
     | true =>
         have harmB : (armsOf rb)[B0.tag - (armsOf ra).length]? = some arm := by
@@ -2977,7 +3053,7 @@ theorem tgt_inl {p : Prog} [ProgRetIall p] [TermA4.ProgCkWC p] (hP : ProgT p) {g
     | inl _ hu hb =>
       obtain ⟨t, c₁, hu, hb⟩ : ∃ t c₁, cx.use a = .ok (t, c₁) ∧ c₁.bind x (.sum t τ) = .ok c' :=
         ⟨_, _, hu, hb⟩
-      obtain ⟨rt, ws, R, Rr, hea, hvV, hl, hv, hi1, hle⟩ := useR hu hX.hF hX.hE.2.2
+      obtain ⟨rt, ws, R, Rr, hea, hvV, hl, hv, hi1, hle⟩ := useR hu hX.hF hX.hE.2.2.1
       have hsk : (Ty.sum rt (close th.σs τ)).tier = (close th.σs (.sum _ τ)).tier :=
         tier_of_eskel (by show Ty.sum (etok (skel rt)) _ = _; rw [hl.2.1]; rfl)
       have hc' : ∀ c'', c₁.bind x (.sum t τ) = .ok c'' → TypedK p η c'' e ∧ TvOK c'' := fun c'' h => by
@@ -3015,7 +3091,7 @@ theorem tgt_inr {p : Prog} [ProgRetIall p] [TermA4.ProgCkWC p] (hP : ProgT p) {g
     | inr _ hu hb =>
       obtain ⟨t, c₁, hu, hb⟩ : ∃ t c₁, cx.use a = .ok (t, c₁) ∧ c₁.bind x (.sum τ t) = .ok c' :=
         ⟨_, _, hu, hb⟩
-      obtain ⟨rt, ws, R, Rr, hea, hvV, hl, hv, hi1, hle⟩ := useR hu hX.hF hX.hE.2.2
+      obtain ⟨rt, ws, R, Rr, hea, hvV, hl, hv, hi1, hle⟩ := useR hu hX.hF hX.hE.2.2.1
       have hsk : (Ty.sum (close th.σs τ) rt).tier = (close th.σs (.sum τ _)).tier :=
         tier_of_eskel (by show Ty.sum _ (etok (skel rt)) = _; rw [hl.2.1]; rfl)
       have hc' : ∀ c'', c₁.bind x (.sum τ t) = .ok c'' → TypedK p η c'' e ∧ TvOK c'' := fun c'' h => by
@@ -3050,7 +3126,7 @@ theorem tgt_case {p : Prog} [ProgRetIall p] [TermA4.ProgCkWC p] (hP : ProgT p) {
         cx.use a = .ok (.sum u v, c₁) ∧ c₁.bind x u = .ok c₂ ∧ Typed p c₂ e₁ ∧
         c₁.bind y v = .ok c₃ ∧ Typed p c₃ e₂ := ⟨_, _, _, _, _, hu, hb1, he1, hb2, he2⟩
     have hck12 := TermA4.CkW_case hCkC hu hb1 hb2
-    obtain ⟨rt, ws, R, Rr, hea, hvV, hl, hv, hi1, hle⟩ := useR hu hX.hF hX.hE.2.2
+    obtain ⟨rt, ws, R, Rr, hea, hvV, hl, hv, hi1, hle⟩ := useR hu hX.hF hX.hE.2.2.1
     have hs := hl.2.1
     simp only [close, substTs, skel, etok] at hs
     obtain ⟨ra, rb, rfl, -, -⟩ := eskel_eq_sum hs

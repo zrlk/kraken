@@ -1050,12 +1050,12 @@ EOF
     cat <<EOF
 
 /-- **The compiler theorem at the executable's layout**: \`asm\` is correct
-at every admissible entry state, at the layout read from the executable
+at every admissible entry state, from \`main\`'s start at the program's label base, at the layout read from the executable
 (with the lowering's immediates), for every budget and memory model, given the
 loader's parse of \`asm\` (\`hpa\`, the \`#guard\` above: the trust boundary). -/
 theorem prog_correct_linked (B : Scc.Sem.Budget) (arch : WeakMem.Arch)
     (hpa : $HPA = true) :
-    $CORRECTE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) prog_src)
+    $CORRECTE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch (Scc.Sem.SrcSem.labelBase prog_src)) prog_src)
       { elf.1 with static := fun _ => none, imms := $IMMS } B $TEXT :=
   $THM (cfg := $CFG) (pcfg := placeCfg) elf.1 $ACC$THMARGS
 

@@ -458,6 +458,10 @@ inductive ReadsIn {σ : Type} (l : Loc) : EvTree σ → Prop
       ReadsIn l (ret b) → ReadsIn l (.store k xcl l' v ret)
   | fence {k : FenceKind} {ret : Unit → EvTree σ} : ReadsIn l (ret ()) → ReadsIn l (.fence k ret)
   | choose {n : Nat} {k : Fin n → EvTree σ} (i : Fin n) : ReadsIn l (k i) → ReadsIn l (.choose n k)
+  | devRead {k : LoadKind} {p : BitVec 64} {dl : Loc} {vals : List Val} {ret : Val → EvTree σ} (v : Val) :
+      ReadsIn l (ret v) → ReadsIn l (.devRead k p dl vals ret)
+  | devWrite {k : StoreKind} {p : BitVec 64} {dl : Loc} {wv : Val} {ret : Unit → EvTree σ} :
+      ReadsIn l (ret ()) → ReadsIn l (.devWrite k p dl wv ret)
 
 /-- A context step that keeps `FwdLeCoh`, never lowers a coherence view, and
 logs reads of `P`-locations only. -/
@@ -534,6 +538,26 @@ theorem cstep_afterWrite {c c1 : Ctx} (hv : c1.views = c.views) (hl : c1.log = c
     · exact .inl h
     · cases h
 
+theorem cstep_devSuccs {c c' : Ctx} {op : DevOp} {pr : BitVec 64} {dl : Loc} {vals : List Val} {v : Val}
+    (h : (v, c') ∈ devSuccs A tid iv c op pr dl vals) : CStep P c c' := by
+  have key : ∀ (c0 : Ctx) (t : Time) (ful : Bool), c0.views = c.views → c0.log = c.log →
+      CStep P c (afterDev iv c0 (op.prof A) pr dl v t ful) := by
+    intro c0 t ful hv hl
+    have hc : ∀ l', c.views.getCoh l' ≤ (afterDev iv c0 (op.prof A) pr dl v t ful).views.getCoh l' := by
+      intro l'; rw [← hv]; exact (afterDev_grow iv c0 (op.prof A) pr dl v t ful).1 l'
+    have hf : ∀ l', (afterDev iv c0 (op.prof A) pr dl v t ful).views.getFwd l' = c.views.getFwd l' := by
+      intro l'; rw [← hv]; cases op <;> rfl
+    refine ⟨fun h l' f hl' => ?_, fun l' => ?_, fun l' ts v' ν h => ?_⟩
+    · rw [hf] at hl'; exact Nat.le_trans (h l' f hl') (hc l')
+    · exact hc l'
+    · simp only [afterDev, hl, List.mem_append, List.mem_singleton] at h
+      rcases h with h | h
+      · exact .inl h
+      · cases h
+  rcases ((mem_devSuccs_iff A tid iv).mp h).2 with ⟨_, _, _, _, rfl⟩ | ⟨_, rfl⟩
+  · exact key c _ _ rfl rfl
+  · exact key _ _ _ rfl rfl
+
 theorem cstep_writeSuccs {xr : View} {c c' : Ctx} {k : StoreKind} {xcl : Bool} {l : Loc} {v : Val} {tr : Option Time}
     {extra : View} (h : c' ∈ writeSuccs A tid iv c k xcl l v tr extra xr) : CStep P c c' := by
   unfold writeSuccs at h
@@ -580,6 +604,18 @@ theorem runTree_cstep (A : Arch) (tid : Nat) (iv : InstrViews) {σ : Type} (tree
     obtain ⟨rfl, rfl, rfl⟩ := hx'
     exact ((cstep_readNext A iv _ _ _ _ _ _ _).trans (ih _ _ s c' h)).mono fun l' h =>
       h.elim (fun e => e ▸ .load) (.loadRet _)
+  | devRead k pr dl vals ret ih =>
+    intro c s c' h
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨⟨v, c1⟩, hx, h⟩ := h
+    exact ((cstep_devSuccs (P := fun _ => False) A tid iv hx).trans (ih v c1 s c' h)).mono fun l' h =>
+      h.elim False.elim (ReadsIn.devRead v)
+  | devWrite k pr dl wv ret ih =>
+    intro c s c' h
+    simp only [runTree, List.mem_flatMap] at h
+    obtain ⟨⟨v, c1⟩, hx, h⟩ := h
+    exact ((cstep_devSuccs (P := fun _ => False) A tid iv hx).trans (ih () c1 s c' h)).mono fun l' h =>
+      h.elim False.elim ReadsIn.devWrite
   | store k xcl l v ret ih =>
     intro c s c' h
     simp only [runTree, List.mem_append] at h

@@ -1,0 +1,243 @@
+-- AES-128 (FIPS-197): key expansion, block encryption and block decryption over a caller-owned
+-- context buffer that is never published.
+--
+-- The context is an own buffer of `U8` (one byte per slot) with its length index (`c, kv`,
+-- kv >= 768), allocated once and threaded through every call (it is affine: each helper returns
+-- it):
+--   let kv = nameI 768
+--   let c = aesInit{kv}((newBuf[U8] kv), kv)
+-- Slots: [0, 256) the S-box and [256, 512) its inverse (computed by aesInit, public); [512, 688)
+-- the 11 round keys; [688, 704) the state block; [704, 720) scratch for the round functions;
+-- [720, 768) free for the modes above (Cmac.u: K1, K2; KeyWrap.u: the integrity register A).
+--
+--   aesInit{k}(c, kv)              the S-box and the inverse S-box
+--   aesKey{k, n}(c, kv, key, kl)   the round keys of key[0..16) (key own; returned)
+--   aesEnc{k}(c, kv)               state := AES-128 encryption of state under the round keys
+--   aesDec{k}(c, kv)               state := AES-128 decryption of state
+--   aesWipe{k}(c, kv)              zero the round keys, the state and slots [704, 768)
+--
+-- Side channels: the S-box lookups index the context with key- and data-dependent bytes, so the
+-- memory access pattern depends on secrets (no constant-time claim; see the obstacle log).  Other
+-- branches and indices depend only on round counters and offsets.
+
+import OBytes
+
+-- b[p..e) := v.
+def aesFill{n}(a : {Loc own Array[n] U8 | ini >= n} * Int[n] * Int * Int * U8) : {Loc own Array[n] U8 | ini >= n} =
+  let (b, nv, p, e, v) = a
+  if p = e then
+    ret b
+  else
+    tail aesFill{n}((putO{n}(b, nv, p, v)), nv, (p + 1), e, v)
+
+-- b[d + j] := b[s + j] for j < e - d, in increasing j.
+def aesMove{n}(a : {Loc own Array[n] U8 | ini >= n} * Int[n] * Int * Int * Int) : {Loc own Array[n] U8 | ini >= n} =
+  let (b, nv, s, d, e) = a
+  if d = e then
+    ret b
+  else
+    let (b1, x) = getO{n}(b, nv, s)
+    tail aesMove{n}((putO{n}(b1, nv, d, x)), nv, (s + 1), (d + 1), e)
+
+-- b[d + j] := b[d + j] xor b[s + j] for j < e - d.
+def aesXor{n}(a : {Loc own Array[n] U8 | ini >= n} * Int[n] * Int * Int * Int) : {Loc own Array[n] U8 | ini >= n} =
+  let (b, nv, s, d, e) = a
+  if d = e then
+    ret b
+  else
+    let (b1, x) = getO{n}(b, nv, s)
+    let (b2, y) = getO{n}(b1, nv, d)
+    tail aesXor{n}((putO{n}(b2, nv, d, (fop xor x y))), nv, (s + 1), (d + 1), e)
+
+-- x - y for y <= x.
+def aesSub(a : Int * Int) : Int =
+  let (x, y) = a
+  ret (toInt (fop sub (cvt U64 x) (cvt U64 y)))
+
+-- x times {02} in GF(2^8) (no branch on x).
+def aesXt(x : U8) : U8 =
+  ret (fop xor (fop shl x (cvt U8 1)) (fop and (cvt U8 27) (fop sub (cvt U8 0) (fop shr x (cvt U8 7)))))
+
+-- x rotated left by s (0 < s < 8).
+def aesRotl(a : U8 * U8) : U8 =
+  let (x, s) = a
+  ret (fop or (fop shl x s) (fop shr x (fop sub (cvt U8 8) s)))
+
+-- The S-box: p runs through the nonzero field elements as powers of {03} and q through the
+-- powers of its inverse, so q = p^-1; S(p) is the affine map of q.  The inverse S-box is filled
+-- from the same pairs.
+def aesSboxL{k}(a : {Loc own Array[k] U8 | ini >= k} * Int[k] * U8 * U8) : {Loc own Array[k] U8 | ini >= k} =
+  let (c, kv, p, q) = a
+  let p1 = fop xor p (aesXt(p))
+  let q1 = fop xor q (fop shl q (cvt U8 1))
+  let q2 = fop xor q1 (fop shl q1 (cvt U8 2))
+  let q3 = fop xor q2 (fop shl q2 (cvt U8 4))
+  let q4 = fop xor q3 (fop and (cvt U8 9) (fop sub (cvt U8 0) (fop shr q3 (cvt U8 7))))
+  let x1 = fop xor q4 (aesRotl(q4, (cvt U8 1)))
+  let x2 = fop xor (aesRotl(q4, (cvt U8 2))) (aesRotl(q4, (cvt U8 3)))
+  let s = fop xor (fop xor x1 x2) (fop xor (aesRotl(q4, (cvt U8 4))) (cvt U8 99))
+  let c1 = putO{k}(c, kv, (toInt (cvt U64 p1)), s)
+  let c2 = putO{k}(c1, kv, (256 + (toInt (cvt U64 s))), p1)
+  if (fcmp eq p1 (cvt U8 1)) = 1 then
+    ret c2
+  else
+    tail aesSboxL{k}(c2, kv, p1, q4)
+
+def aesInit{k}(a : {Loc own Array[k] U8 | ini >= k} * Int[k]) : {Loc own Array[k] U8 | ini >= k} =
+  let (c, kv) = a
+  let c1 = aesSboxL{k}(c, kv, (cvt U8 1), (cvt U8 1))
+  let c2 = putO{k}(c1, kv, 0, (cvt U8 99))
+  tail putO{k}(c2, kv, 355, (cvt U8 0))
+
+-- (c, c[base + c[src]]): a table lookup (base 0 the S-box, 256 the inverse).
+def aesLook{k}(a : {Loc own Array[k] U8 | ini >= k} * Int[k] * Int * Int) : {Loc own Array[k] U8 | ini >= k} * U8 =
+  let (c, kv, base, src) = a
+  let (c1, x) = getO{k}(c, kv, src)
+  tail getO{k}(c1, kv, (base + (toInt (cvt U64 x))))
+
+-- Key expansion: the round key at pr + 16 from the one at pr, with round constant rc.
+def aesKeyR{k}(a : {Loc own Array[k] U8 | ini >= k} * Int[k] * Int * U8) : {Loc own Array[k] U8 | ini >= k} =
+  let (c, kv, pr, rc) = a
+  if pr = 672 then
+    ret c
+  else
+    let o = pr + 16
+    let (c1, s0) = aesLook{k}(c, kv, 0, (pr + 13))
+    let (c2, s1) = aesLook{k}(c1, kv, 0, (pr + 14))
+    let (c3, s2) = aesLook{k}(c2, kv, 0, (pr + 15))
+    let (c4, s3) = aesLook{k}(c3, kv, 0, (pr + 12))
+    let (c5, w0) = getO{k}(c4, kv, pr)
+    let (c6, w1) = getO{k}(c5, kv, (pr + 1))
+    let (c7, w2) = getO{k}(c6, kv, (pr + 2))
+    let (c8, w3) = getO{k}(c7, kv, (pr + 3))
+    let c9 = putO{k}(c8, kv, o, (fop xor (fop xor w0 s0) rc))
+    let c10 = putO{k}(c9, kv, (o + 1), (fop xor w1 s1))
+    let c11 = putO{k}(c10, kv, (o + 2), (fop xor w2 s2))
+    let c12 = putO{k}(c11, kv, (o + 3), (fop xor w3 s3))
+    tail aesKeyR{k}((aesKeyW{k}(c12, kv, (pr + 4), (pr + 16))), kv, o, (aesXt(rc)))
+
+-- c[p + 16] := c[p] xor c[p + 12] for p < e.
+def aesKeyW{k}(a : {Loc own Array[k] U8 | ini >= k} * Int[k] * Int * Int) : {Loc own Array[k] U8 | ini >= k} =
+  let (c, kv, p, e) = a
+  if p = e then
+    ret c
+  else
+    let (c1, x) = getO{k}(c, kv, p)
+    let (c2, y) = getO{k}(c1, kv, (p + 12))
+    tail aesKeyW{k}((putO{k}(c2, kv, (p + 16), (fop xor x y))), kv, (p + 1), e)
+
+def aesKey{k, n}(a : {Loc own Array[k] U8 | ini >= k} * Int[k] * {Loc own Array[n] U8 | ini >= n} * Int[n]) : {Loc own Array[k] U8 | ini >= k} * {Loc own Array[n] U8 | ini >= n} =
+  let (c, kv, key, kl) = a
+  let (key1, c1) = copyOO{n, k}(key, kl, 0, c, kv, 512, 16)
+  ret ((aesKeyR{k}(c1, kv, 512, (cvt U8 1))), key1)
+
+-- scratch[d] := box[state[s]].
+def aesMv{k}(a : {Loc own Array[k] U8 | ini >= k} * Int[k] * Int * Int * Int) : {Loc own Array[k] U8 | ini >= k} =
+  let (c, kv, base, d, s) = a
+  let (c1, x) = aesLook{k}(c, kv, base, (688 + s))
+  tail putO{k}(c1, kv, (704 + d), x)
+
+-- SubBytes and ShiftRows (byte r + 4 col of the state is row r, column col).
+def aesSubShift{k}(a : {Loc own Array[k] U8 | ini >= k} * Int[k]) : {Loc own Array[k] U8 | ini >= k} =
+  let (c, kv) = a
+  let c0 = aesMv{k}(c, kv, 0, 0, 0)
+  let c1 = aesMv{k}(c0, kv, 0, 1, 5)
+  let c2 = aesMv{k}(c1, kv, 0, 2, 10)
+  let c3 = aesMv{k}(c2, kv, 0, 3, 15)
+  let c4 = aesMv{k}(c3, kv, 0, 4, 4)
+  let c5 = aesMv{k}(c4, kv, 0, 5, 9)
+  let c6 = aesMv{k}(c5, kv, 0, 6, 14)
+  let c7 = aesMv{k}(c6, kv, 0, 7, 3)
+  let c8 = aesMv{k}(c7, kv, 0, 8, 8)
+  let c9 = aesMv{k}(c8, kv, 0, 9, 13)
+  let c10 = aesMv{k}(c9, kv, 0, 10, 2)
+  let c11 = aesMv{k}(c10, kv, 0, 11, 7)
+  let c12 = aesMv{k}(c11, kv, 0, 12, 12)
+  let c13 = aesMv{k}(c12, kv, 0, 13, 1)
+  let c14 = aesMv{k}(c13, kv, 0, 14, 6)
+  let c15 = aesMv{k}(c14, kv, 0, 15, 11)
+  tail aesMove{k}(c15, kv, 704, 688, 704)
+
+-- InvShiftRows and InvSubBytes.
+def aesInvSubShift{k}(a : {Loc own Array[k] U8 | ini >= k} * Int[k]) : {Loc own Array[k] U8 | ini >= k} =
+  let (c, kv) = a
+  let c0 = aesMv{k}(c, kv, 256, 0, 0)
+  let c1 = aesMv{k}(c0, kv, 256, 1, 13)
+  let c2 = aesMv{k}(c1, kv, 256, 2, 10)
+  let c3 = aesMv{k}(c2, kv, 256, 3, 7)
+  let c4 = aesMv{k}(c3, kv, 256, 4, 4)
+  let c5 = aesMv{k}(c4, kv, 256, 5, 1)
+  let c6 = aesMv{k}(c5, kv, 256, 6, 14)
+  let c7 = aesMv{k}(c6, kv, 256, 7, 11)
+  let c8 = aesMv{k}(c7, kv, 256, 8, 8)
+  let c9 = aesMv{k}(c8, kv, 256, 9, 5)
+  let c10 = aesMv{k}(c9, kv, 256, 10, 2)
+  let c11 = aesMv{k}(c10, kv, 256, 11, 15)
+  let c12 = aesMv{k}(c11, kv, 256, 12, 12)
+  let c13 = aesMv{k}(c12, kv, 256, 13, 9)
+  let c14 = aesMv{k}(c13, kv, 256, 14, 6)
+  let c15 = aesMv{k}(c14, kv, 256, 15, 3)
+  tail aesMove{k}(c15, kv, 704, 688, 704)
+
+-- MixColumns on the column (a0, a1, a2, a3) at c[p..p+4).
+def aesMix4{k}(a : {Loc own Array[k] U8 | ini >= k} * Int[k] * Int * U8 * U8 * U8 * U8) : {Loc own Array[k] U8 | ini >= k} =
+  let (c, kv, p, a0, a1, a2, a3) = a
+  let t = fop xor (fop xor a0 a1) (fop xor a2 a3)
+  let c1 = putO{k}(c, kv, p, (fop xor (fop xor a0 t) (aesXt((fop xor a0 a1)))))
+  let c2 = putO{k}(c1, kv, (p + 1), (fop xor (fop xor a1 t) (aesXt((fop xor a1 a2)))))
+  let c3 = putO{k}(c2, kv, (p + 2), (fop xor (fop xor a2 t) (aesXt((fop xor a2 a3)))))
+  tail putO{k}(c3, kv, (p + 3), (fop xor (fop xor a3 t) (aesXt((fop xor a3 a0)))))
+
+-- MixColumns (inv = 0) or InvMixColumns (inv = 1) on the column at c[p..p+4).  InvMixColumns is
+-- MixColumns after multiplying by the circulant (05, 00, 04, 00).
+def aesMixCol{k}(a : {Loc own Array[k] U8 | ini >= k} * Int[k] * Int * Int) : {Loc own Array[k] U8 | ini >= k} =
+  let (c, kv, p, inv) = a
+  let (c1, a0) = getO{k}(c, kv, p)
+  let (c2, a1) = getO{k}(c1, kv, (p + 1))
+  let (c3, a2) = getO{k}(c2, kv, (p + 2))
+  let (c4, a3) = getO{k}(c3, kv, (p + 3))
+  if inv = 1 then
+    let u = aesXt((aesXt((fop xor a0 a2))))
+    let v = aesXt((aesXt((fop xor a1 a3))))
+    tail aesMix4{k}(c4, kv, p, (fop xor a0 u), (fop xor a1 v), (fop xor a2 u), (fop xor a3 v))
+  else
+    tail aesMix4{k}(c4, kv, p, a0, a1, a2, a3)
+
+def aesMixCols{k}(a : {Loc own Array[k] U8 | ini >= k} * Int[k] * Int) : {Loc own Array[k] U8 | ini >= k} =
+  let (c, kv, inv) = a
+  let c1 = aesMixCol{k}(c, kv, 688, inv)
+  let c2 = aesMixCol{k}(c1, kv, 692, inv)
+  let c3 = aesMixCol{k}(c2, kv, 696, inv)
+  tail aesMixCol{k}(c3, kv, 700, inv)
+
+-- Rounds 1..10 of the cipher; r is the offset of the round key.
+def aesEncR{k}(a : {Loc own Array[k] U8 | ini >= k} * Int[k] * Int) : {Loc own Array[k] U8 | ini >= k} =
+  let (c, kv, r) = a
+  let c1 = aesSubShift{k}(c, kv)
+  if r = 672 then
+    tail aesXor{k}(c1, kv, 672, 688, 704)
+  else
+    let c2 = aesMixCols{k}(c1, kv, 0)
+    tail aesEncR{k}((aesXor{k}(c2, kv, r, 688, 704)), kv, (r + 16))
+
+def aesEnc{k}(a : {Loc own Array[k] U8 | ini >= k} * Int[k]) : {Loc own Array[k] U8 | ini >= k} =
+  let (c, kv) = a
+  tail aesEncR{k}((aesXor{k}(c, kv, 512, 688, 704)), kv, 528)
+
+-- Rounds 9..0 of the inverse cipher; r is the offset of the round key.
+def aesDecR{k}(a : {Loc own Array[k] U8 | ini >= k} * Int[k] * Int) : {Loc own Array[k] U8 | ini >= k} =
+  let (c, kv, r) = a
+  let c1 = aesInvSubShift{k}(c, kv)
+  let c2 = aesXor{k}(c1, kv, r, 688, 704)
+  if r = 512 then
+    ret c2
+  else
+    tail aesDecR{k}((aesMixCols{k}(c2, kv, 1)), kv, (aesSub(r, 16)))
+
+def aesDec{k}(a : {Loc own Array[k] U8 | ini >= k} * Int[k]) : {Loc own Array[k] U8 | ini >= k} =
+  let (c, kv) = a
+  tail aesDecR{k}((aesXor{k}(c, kv, 672, 688, 704)), kv, 656)
+
+def aesWipe{k}(a : {Loc own Array[k] U8 | ini >= k} * Int[k]) : {Loc own Array[k] U8 | ini >= k} =
+  let (c, kv) = a
+  tail aesFill{k}(c, kv, 512, 768, (cvt U8 0))

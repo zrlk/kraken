@@ -29,15 +29,16 @@ def ret0Src : Prog :=
   [{ name := "main", idx := [], arg := "u", argTy := .unit, retTy := .int, body := ret0Body }]
 
 /-- **The source parameters**: the memory model `arch`, one thread, the
-`main` start, no extern step. -/
-def ret0P (arch : WeakMem.Arch) : SrcSem.SrcParams where
+`main` start at label base `b` (`ret0.w`'s certificate states them at `labelBase ret0Src`),
+no extern step. -/
+def ret0P (arch : WeakMem.Arch) (b : Nat) : SrcSem.SrcParams where
   arch := arch
   cap := 1
-  init := SrcSem.mainInit 1
+  init := SrcSem.mainInit b
 
-theorem ret0P_hooks (arch : WeakMem.Arch) : (ret0P arch).hooks = SrcSem.SrcHooks.none := rfl
+theorem ret0P_hooks (arch : WeakMem.Arch) (b : Nat) : (ret0P arch b).hooks = SrcSem.SrcHooks.none := rfl
 
-theorem ret0P_init (arch : WeakMem.Arch) : (ret0P arch).init { SrcSem.mainStart with cap := (ret0P arch).cap } :=
+theorem ret0P_init (arch : WeakMem.Arch) (b : Nat) : (ret0P arch b).init { SrcSem.mainStart with lbase := b } :=
   rfl
 
 /-! ## No memory operation in the source (`hsafe`) -/
@@ -47,9 +48,9 @@ section NoMem
 open A9NoSpawn TermRun
 
 /-- **The operations the source safety concerns**, with `spawn`: a load, a
-store, an exchange (of a cell or a buffer slot), a spawn. -/
+store, an exchange (of a cell or a buffer slot), a trusted call (`spawn`, `spawnI`). -/
 def MemOp : Op → Prop
-  | .load .. | .store .. | .xchg .. | .xchgAt .. | .spawn .. => True
+  | .load .. | .store .. | .xchg .. | .xchgAt .. | .tcall .. => True
   | _ => False
 
 theorem cfgNoS_thread_mem {p : Prog} {k : Promises.Knobs} {arch : WeakMem.Arch} {c c' : Cfg} {i : Nat}
@@ -112,7 +113,7 @@ theorem ret0Src_noMem : ProgNoS MemOp ret0Src := by
   subst hd
   simp [ret0Body, NoS, MemOp]
 
-theorem mainInit_noMem (cap : Nat) : ∀ c, SrcSem.mainInit cap c → CfgNoS MemOp c := by
+theorem mainInit_noMem {b : Nat} : ∀ c, SrcSem.mainInit b c → CfgNoS MemOp c := by
   rintro c rfl j th hj
   simp only [SrcSem.mainStart] at hj
   have : j = 0 := by

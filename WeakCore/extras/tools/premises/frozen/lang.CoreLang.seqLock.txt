@@ -1,0 +1,5 @@
+CoreLang.Ty : Type
+CoreLang.guardedBy : CoreLang.Proto → CoreLang.Ty → CoreLang.Ty
+CoreLang.seqLock : CoreLang.Ty → CoreLang.Ty
+  := fun τ => CoreLang.guardedBy CoreLang.seqP τ
+CoreLang.seqP : CoreLang.Proto

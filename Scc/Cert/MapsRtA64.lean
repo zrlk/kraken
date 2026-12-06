@@ -38,9 +38,9 @@ entry label of its first function (with the assembler lines just before it, its 
 and `.type f, %function`, which `itemsExitsFrom` needs for the end label `endL f`) up to the
 entry label of the next function of `p.funcs` (a constant routine), or of `scc_rt_morestack`
 after the last function (under `Program.growth`), or the end of `.text`. Today two:
-`scc_rt_main`, and `scc_rt_thr_worker` (if any) with the user functions `wc_*`. The next
-routine's `.p2align`/`.type` lines end the range as in the whole text (its `.type` line puts the
-last function's `endL` where the whole text does).
+`scc_rt_main`, and the thread trampolines `scc_rt_thr_*` (if any) with the user functions
+`wc_*`. The next routine's `.p2align`/`.type` lines end the range as in the whole text (its
+`.type` line puts the last function's `endL` where the whole text does).
 
 **Chosen for the kernel's cost**: it compares each label with one name (the next boundary), and
 takes the call maps from the emitter's safepoints (`Scc.Emit.A64.emitItemsMaps`), not from the

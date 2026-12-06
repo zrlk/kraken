@@ -58,11 +58,7 @@ elab "scc_x64_cells% " id:ident : term => do
     | some cs => return toExpr cs
     | none => throwError "the size table does not fit the text's instructions"
 
-/-- **The loader's parse of `a`** is the code cells `cells` and the data
-sections `secs` (`cellsOf`, `dataSections`): the trust boundary of a
-generated file, checked there by evaluation (`#guard`). -/
-def parsesTo (a : Asm) (cells : List (Directive × Nat)) (secs : DataSecs) : Bool :=
-  decide (cellsOf a = some cells) && decide (dataSections a.text = some secs)
+-- `parsesTo`, the trust boundary, is defined in the trusted `Scc/Sem/LoadX64.lean`.
 
 /-- The parse equations from `parsesTo`. -/
 theorem parsed_of_parsesTo {a : Asm} {cells : List (Directive × Nat)} {secs : DataSecs}

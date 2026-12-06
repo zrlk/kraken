@@ -12,12 +12,14 @@ and guarantee facts `HelloChildSt.childSt_IH` and the child's `.pin` stores ask,
   words `pinA + 16` and `lim2AH = pinA + 152`).
 - `gWH_pin168`, `hG_childH'`: the same at the second TCB's word `pinA + 168` (the second TCB at `pinA + 144`, as
   `HelloChildStW.childPrem_St` now asks); the `pinA + 160` forms stay until nothing uses them.
-- `meW_H`: main's id at its TCB in the start's labels, `L0T (mainTidLbl 2) = some (pinA + 8)` (wake's
+- `meW_H`: main's id at its TCB in the start's labels, `L0T (mainTidLbl lbs) = some (pinA + 8)` (wake's
   `WakeHClW.hme_W`, generic in the immediates).
 -/
 import Spike.Lib.HelloGOf2H
 import Spike.Lib.A64WakeStartPlaceLy
 import Spike.Lib.A64WakeHClW
+
+variable {lbs : Nat}
 
 namespace Spike.Lib.A64.HelloPh.ChildRoot
 
@@ -69,7 +71,7 @@ theorem hG_childH' (cT : Loc) {a : BitVec 64} (ha : a = (Ly).pinA + 24#64 ∨ a 
   · exact gWH_pin168 hpw i cT _
 
 /-- **Main's id at its TCB** in the start's labels (wake's `WakeHClW.hme_W`). -/
-theorem meW_H : Spike.Lib.WakeLoadT.L0T (Ly).Λ (Spike.Lib.WakeT1.mainTidLbl 2) = some ((Ly).pinA + 8#64).toNat :=
+theorem meW_H : Spike.Lib.WakeLoadT.L0T lbs (Ly).Λ (Spike.Lib.WakeT1.mainTidLbl lbs) = some ((Ly).pinA + 8#64).toNat :=
   Spike.Lib.WakeHClW.hme_W hpw i
 
 end Spike.Lib.A64.HelloPh.ChildRoot

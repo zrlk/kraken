@@ -146,12 +146,12 @@ def D0 (f o c : BitVec 64) (σ : EStateX) : Prop :=
 
 /-- Before the fence: the raise at `t ≤ vwOld`. -/
 def D1 (tid : Nat) (f o c : BitVec 64) (σ : EStateX) : Prop :=
-  ∃ t, σ.snap.mem.get? t = some ⟨⟨f, 4⟩, 1, tid⟩ ∧ t ≤ σ.vs.vwOld ∧ Res0 f c σ (XF1 t) X0 ∧
+  ∃ t, σ.snap.mem.get? t = some ⟨⟨f, 4⟩, 1, tid, Option.none⟩ ∧ t ≤ σ.vs.vwOld ∧ Res0 f c σ (XF1 t) X0 ∧
     σ.vs.getFwd ⟨o, 4⟩ = none ∧ σ.vs.getFwd ⟨c, 4⟩ = none
 
 /-- Before the read of the other flag: the raise at `t ≤ vrNew`. -/
 def D2 (tid : Nat) (f o c : BitVec 64) (σ : EStateX) : Prop :=
-  ∃ t, σ.snap.mem.get? t = some ⟨⟨f, 4⟩, 1, tid⟩ ∧ t ≤ σ.vs.vrNew ∧ Res0 f c σ (XF1 t) X0 ∧
+  ∃ t, σ.snap.mem.get? t = some ⟨⟨f, 4⟩, 1, tid, Option.none⟩ ∧ t ≤ σ.vs.vrNew ∧ Res0 f c σ (XF1 t) X0 ∧
     σ.vs.getFwd ⟨o, 4⟩ = none ∧ σ.vs.getFwd ⟨c, 4⟩ = none
 
 /-- After reading `v` from the other flag: the `SBFact`, the acquire's
@@ -170,7 +170,7 @@ def D4 (tid : Nat) (f o c : BitVec 64) (a : Val) (σ : EStateX) : Prop :=
 def D5 (tid : Nat) (f o c : BitVec 64) (a : Val) (σ : EStateX) : Prop :=
   ∃ t r trc v tc, SBFact σ.snap.mem tid ⟨f, 4⟩ 1 ⟨o, 4⟩ v t r ∧ v.setWidth 32 = 0 ∧
     σ.snap.mem.read? ⟨c, 4⟩ trc = some a ∧ NoWriteIn σ.snap.mem ⟨c, 4⟩ trc r ∧
-    σ.snap.mem.get? tc = some ⟨⟨c, 4⟩, inc a, tid⟩ ∧ trc < tc ∧ tc ≤ σ.vs.vwOld ∧
+    σ.snap.mem.get? tc = some ⟨⟨c, 4⟩, inc a, tid, Option.none⟩ ∧ trc < tc ∧ tc ≤ σ.vs.vwOld ∧
     Res0 f c σ (XF1 t) (XC1 (inc a, tc))
 
 /-- **After the lowering**: `Entered` at the snapshot, the write sets. -/

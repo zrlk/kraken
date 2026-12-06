@@ -1,0 +1,83 @@
+-- The IEEE 802.11 PRF (HMAC-SHA1 based, the RSNA key hierarchy) and the WPA2 pairwise key
+-- derivation (CCMP: PRF-384).
+--
+--   prf{n, a, b, o}(key, kl, label, al, data, bl, out, ol)
+--       out[0..ol) := the first ol bytes of
+--         HMAC-SHA1(key, label || 0x00 || data || 0) || HMAC-SHA1(key, label || 0x00 || data || 1) || ...
+--   ptk{p, x, y, s, t, o}(pmk, pl, aa, al, spa, sl, anonce, nl, snonce, ml, out, ol)
+--       out[0..48) := PRF-384(PMK, "Pairwise key expansion",
+--                             Min(AA, SPA) || Max(AA, SPA) || Min(ANonce, SNonce) || Max(ANonce, SNonce))
+--       KCK = out[0..16), KEK = out[16..32), TK = out[32..48).
+--   ptkS{p, s, o}(pmk, pl, sp, sl, out, ol)
+--       the same with AA, SPA, ANonce, SNonce at sp[0..6), sp[6..12), sp[12..44), sp[44..76).
+--
+-- The key (PMK) and the output (PTK) are own buffers, returned in that order; the label, data,
+-- addresses and nonces are published.  Min and Max compare the octet strings as big-endian
+-- numbers.  Both calls allocate a SHA-1 context and the PRF's input; the bump allocator keeps them.  The Min/Max comparison branches on
+-- address and nonce bytes, which are public (sent in the clear in the handshake).
+
+import Bytes
+import OBytes
+import Sha1
+import Hmac
+
+-- Output blocks i.. from byte off on; d[ci] is the counter byte.
+def prfOut{d, o, k}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * {Loc pub Array[d] U8 | ini >= d} * Int[d] * Int * {Loc own Array[o] U8 | ini >= o} * Int[o] * Int * Int) : {Loc own Array[k] U32 | ini >= k} * {Loc own Array[o] U8 | ini >= o} =
+  let (c, kv, dt, dl, ci, out, ol, i, off) = a
+  iflt off < ol as q then
+    let u = putB{d}(dt, dl, ci, (cvt U8 i))
+    let c1 = hmacP{d, k}(c, kv, dt, dl)
+    let (c2, out1) = outSt{o, k}(c1, kv, 80, out, ol, off, 20)
+    tail prfOut{d, o, k}(c2, kv, dt, dl, ci, out1, ol, (i + 1), (off + 20))
+  else
+    ret (c, out)
+
+def prf{n, a, b, o}(z : {Loc own Array[n] U8 | ini >= n} * Int[n] * {Loc pub Array[a] U8 | ini >= a} * Int[a] * {Loc pub Array[b] U8 | ini >= b} * Int[b] * {Loc own Array[o] U8 | ini >= o} * Int[o]) : {Loc own Array[n] U8 | ini >= n} * {Loc own Array[o] U8 | ini >= o} =
+  let (key, kl, lab, al, dat, bl, out, ol) = z
+  let kv = nameI 105
+  let (c, key1) = hmacKey{n, kv}((newBuf[U32] kv), kv, key, kl)
+  let ci = al + (1 + bl)
+  let dl = nameI (ci + 1)
+  let dt = publish (newBuf[U8] dl)
+  let u1 = copyB{a, dl}(lab, al, 0, dt, dl, 0, al)
+  let u2 = copyB{b, dl}(dat, bl, 0, dt, dl, (al + 1), bl)
+  let (c1, out1) = prfOut{dl, o, kv}(c, kv, dt, dl, ci, out, ol, 0, 0)
+  ret (key1, out1)
+
+-- d[q..q+c) := the smaller of s[x..x+c) and s[y..y+c), d[q+c..q+2c) := the other.
+def minMaxS{s, d}(a : {Loc pub Array[s] U8 | ini >= s} * Int[s] * Int * Int * {Loc pub Array[d] U8 | ini >= d} * Int[d] * Int * Int) : Unit =
+  let (sb, sl, x, y, db, dl, q, c) = a
+  if (lessB{s, s}(sb, sl, y, sb, sl, x, c)) = 1 then
+    let u = copyB{s, d}(sb, sl, y, db, dl, q, c)
+    tail copyB{s, d}(sb, sl, x, db, dl, (q + c), c)
+  else
+    let u = copyB{s, d}(sb, sl, x, db, dl, q, c)
+    tail copyB{s, d}(sb, sl, y, db, dl, (q + c), c)
+
+-- The PTK from one published buffer sp holding AA (sp[0..6)), SPA (sp[6..12)), ANonce
+-- (sp[12..44)) and SNonce (sp[44..76)).
+def ptkS{p, s, o}(a : {Loc own Array[p] U8 | ini >= p} * Int[p] * {Loc pub Array[s] U8 | ini >= s} * Int[s] * {Loc own Array[o] U8 | ini >= o} * Int[o]) : {Loc own Array[p] U8 | ini >= p} * {Loc own Array[o] U8 | ini >= o} =
+  let (pmk, pl, sp, sl, out, ol) = a
+  let ll = nameI 22
+  let lab = publish (newBuf[U8] ll)
+  let u1 = put4{ll}(lab, ll, 0, (cvt U32 1348561266))
+  let u2 = put4{ll}(lab, ll, 4, (cvt U32 2003399525))
+  let u3 = put4{ll}(lab, ll, 8, (cvt U32 543909241))
+  let u4 = put4{ll}(lab, ll, 12, (cvt U32 543520880))
+  let u5 = put4{ll}(lab, ll, 16, (cvt U32 1634628457))
+  let u6 = put2x{ll}(lab, ll, 20, 28526)
+  let bl = nameI 76
+  let b = publish (newBuf[U8] bl)
+  let u7 = minMaxS{s, bl}(sp, sl, 0, 6, b, bl, 0, 6)
+  let u8 = minMaxS{s, bl}(sp, sl, 12, 44, b, bl, 12, 32)
+  tail prf{p, ll, bl, o}(pmk, pl, lab, ll, b, bl, out, ol)
+
+def ptk{p, x, y, s, t, o}(a : {Loc own Array[p] U8 | ini >= p} * Int[p] * {Loc pub Array[x] U8 | ini >= x} * Int[x] * {Loc pub Array[y] U8 | ini >= y} * Int[y] * {Loc pub Array[s] U8 | ini >= s} * Int[s] * {Loc pub Array[t] U8 | ini >= t} * Int[t] * {Loc own Array[o] U8 | ini >= o} * Int[o]) : {Loc own Array[p] U8 | ini >= p} * {Loc own Array[o] U8 | ini >= o} =
+  let (pmk, pl, aa, al, spa, sl, an, nl, sn, ml, out, ol) = a
+  let bl = nameI 76
+  let b = publish (newBuf[U8] bl)
+  let u1 = copyB{x, bl}(aa, al, 0, b, bl, 0, 6)
+  let u2 = copyB{y, bl}(spa, sl, 0, b, bl, 6, 6)
+  let u3 = copyB{s, bl}(an, nl, 0, b, bl, 12, 32)
+  let u4 = copyB{t, bl}(sn, ml, 0, b, bl, 44, 32)
+  tail ptkS{p, bl, o}(pmk, pl, b, bl, out, ol)

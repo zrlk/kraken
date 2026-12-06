@@ -34,6 +34,8 @@ import Spike.Lib.A64HelloStartH0C
 import Spike.Lib.A64WakeStartH0B
 import Spike.Lib.WakeOHinit
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.StartH0B
 
 variable {asm : String}
@@ -57,7 +59,7 @@ open Spike.Lib.HelloSrc (helloSrc)
 
 /-- **The root's two choices of `frM` agree at `c0S`**: `frH c0S.env` (this file's root) and `fun c => frH c.env` at
 `c0S`. -/
-theorem frM_agree : (fun c : Ctl => Spike.Lib.HelloRdCf.frH c.env) c0S = Spike.Lib.HelloRdCf.frH c0S.env := rfl
+theorem frM_agree : (fun c : Ctl => Spike.Lib.HelloRdCf.frH c.env) (c0S lbs) = Spike.Lib.HelloRdCf.frH (c0S lbs).env := rfl
 
 section Place
 
@@ -74,11 +76,13 @@ set_option hygiene false in
 /-- The take site. -/
 local notation "AX" => (Ly).lab Spike.Lib.A64.Flow.Ret0.StackTake.siteL
 
+variable (lbs) in
 /-- **The start pair** (`WakeRoot.StartP`'s twin): the loaded thread, hello's start control `c0S` (thread 0 of
-`setupStartT 2`), its stack `[]`. -/
+`setupStartT lbs`), its stack `[]`. -/
 def StartPH (E : Entry) : FragS isaLSE2 := fun s c fs =>
-  s = Scc.Sem.A64.threadAt E (Ly).Λ.code.lo o.prog (Scc.Sem.loadSyms (Ly).Λ o.secs.rodata) ∧ c = c0S ∧ fs = []
+  s = Scc.Sem.A64.threadAt E (Ly).Λ.code.lo o.prog (Scc.Sem.loadSyms (Ly).Λ o.secs.rodata) ∧ c = c0S lbs ∧ fs = []
 
+variable (lbs) in
 /-- **hello's level before the allocation at the entry's marks** (`WakeOPremW.W0W`'s twin): `W0` at `ownGH`,
 `arW`, `helloSrc`, the write abort phase, `ClH`, hello's threads abort phase `AcH … pfxM`, `X0WH` at the take
 site. -/
@@ -87,7 +91,7 @@ abbrev W0H (E : Entry) (Dt : State → Prop) (Ctx : FragS isaLSE2) (lsize : Lsiz
   Spike.Lib.A64.WakeWf.W0 (Ly).Λ ((Scc.Sem.A64.target (Scc.Sem.A64.kernel 2) E).marks asm (Ly).Λ)
     (Spike.Lib.A64.HelloPh.ownGH (Ly) (Spike.Lib.A64.Rt.Reserve.ntA (Ly).lab)) (Spike.Lib.WakeOD.arW hpw i)
     helloSrc Dt (Spike.Lib.A64.WriteAb.Ab (Ly).lab) (Spike.Lib.A64.HelloPh.ClH (Ly))
-    (Spike.Lib.A64.HelloWf.AcH (Ly).lab Spike.Lib.A64.Flow.Worker.Hello.Child.pfxM) Ctx (L0T (Ly).Λ) lsize frM
+    (Spike.Lib.A64.HelloWf.AcH (Ly).lab Spike.Lib.A64.Flow.Worker.Hello.Child.pfxM) Ctx (L0T lbs (Ly).Λ) lsize frM
     (X0WH (Ly) (AX))
 
 /-- **`Pz rS0` at the loaded thread**: main's stack, in the pool, is off the entry stack's memory
@@ -108,9 +112,9 @@ theorem pz_rS0_loadH (E : Entry) (hE : E.Ok (Ly).Λ) :
 theorem entry_atH (E : Entry) (hE : E.Ok (Ly).Λ) :
     At (Ly).exe (Ly).endPc (entryR E)
       (fun m => (WordsNoneP (Ly).Λ m.dmem ∧ rtF (Ly) m) ∧ Spike.Lib.A64Consumer.Pz (RS) m)
-      (entryN (Ly).lab c0S)
-      (Scc.Sem.A64.threadAt E (Ly).Λ.code.lo o.prog (Scc.Sem.loadSyms (Ly).Λ o.secs.rodata)) c0S := by
-  obtain ⟨h1, h2, h3, h4, σ, hA, hF, hJ⟩ := Spike.Lib.LowerA64.entry_atW hpw i c0S hE
+      (entryN (Ly).lab (c0S lbs))
+      (Scc.Sem.A64.threadAt E (Ly).Λ.code.lo o.prog (Scc.Sem.loadSyms (Ly).Λ o.secs.rodata)) (c0S lbs) := by
+  obtain ⟨h1, h2, h3, h4, σ, hA, hF, hJ⟩ := Spike.Lib.LowerA64.entry_atW hpw i (c0S lbs) hE
   exact ⟨h1, h2, h3, h4, σ, hA, ⟨hF, pz_rS0_loadH hpw i E hE⟩, hJ⟩
 
 /-- **The take at the site label is `PhRec.K` at `X0WH`'s states**: the site's range there is main's stack
@@ -141,22 +145,22 @@ theorem hst0_ofH (E : Entry) (hE : E.Ok (Ly).Λ) (hpa : textProgram asm = .ok o.
     {Dt : State → Prop} {Ctx : FragS isaLSE2} {lsize : Lsize} {frM : TermRun.Frame} {lblS : Lbl}
     {ms : List TermRun.Frame → MemSide isaLSE2} {Q1 Q2 : FragS isaLSE2}
     (hG : SegWS (WS (Ly) (Spike.Lib.A64.Rt.Reserve.ntA (Ly).lab) (Spike.Lib.WakeOD.arW hpw i) helloSrc Dt
-        (Spike.Lib.A64.HelloPh.ClH (Ly)) Ctx (L0T (Ly).Λ) lsize frM (X0WH (Ly) (AX)))
+        (Spike.Lib.A64.HelloPh.ClH (Ly)) Ctx (L0T lbs (Ly).Λ) lsize frM (X0WH (Ly) (AX)))
       (Spike.Lib.A64.PhRec.K (Ly) (RS)) helloSrc lblS ms
       ((At (Ly).exe (Ly).endPc (entryR E)
         (fun m => (WordsNoneP (Ly).Λ m.dmem ∧ rtF (Ly) m) ∧ Spike.Lib.A64Consumer.Pz (RS) m)
-        (entryN (Ly).lab c0S)).at [])
+        (entryN (Ly).lab (c0S lbs))).at [])
       (fun s c fs => Q1 s c fs ∨ Q2 s c fs))
     (hC : SegWS (WS (Ly) (Spike.Lib.A64.Rt.Reserve.ntA (Ly).lab) (Spike.Lib.WakeOD.arW hpw i) helloSrc Dt
-        (Spike.Lib.A64.HelloPh.ClH (Ly)) Ctx (L0T (Ly).Λ) lsize frM (X0WH (Ly) (AX)))
+        (Spike.Lib.A64.HelloPh.ClH (Ly)) Ctx (L0T lbs (Ly).Λ) lsize frM (X0WH (Ly) (AX)))
       (Spike.Lib.A64.PhRec.K (Ly) (RS)) helloSrc lblS ms Q1 (fun _ _ _ => False))
     /- open premise: `wc_rodata`'s heap abort exit closes; open because
     `Alloc.E .abort` omits `x30` (module doc) -/
     (hCrd : SegWS (WS (Ly) (Spike.Lib.A64.Rt.Reserve.ntA (Ly).lab) (Spike.Lib.WakeOD.arW hpw i) helloSrc Dt
-        (Spike.Lib.A64.HelloPh.ClH (Ly)) Ctx (L0T (Ly).Λ) lsize frM (X0WH (Ly) (AX)))
+        (Spike.Lib.A64.HelloPh.ClH (Ly)) Ctx (L0T lbs (Ly).Λ) lsize frM (X0WH (Ly) (AX)))
       (Spike.Lib.A64.PhRec.K (Ly) (RS)) helloSrc lblS ms Q2 (fun _ _ _ => False)) :
-    SegWS (W0H (asm := asm) hpw i E Dt Ctx lsize frM) (TakeCKS (AX) (Spike.Lib.A64.HelloPh.ClH (Ly))) helloSrc lblS ms
-      (StartPH hpw i E) (fun _ _ _ => False) := by
+    SegWS (W0H lbs (asm := asm) hpw i E Dt Ctx lsize frM) (TakeCKS (AX) (Spike.Lib.A64.HelloPh.ClH (Ly))) helloSrc lblS ms
+      (StartPH lbs hpw i E) (fun _ _ _ => False) := by
   have hprog : (Ly).prog = SccCode.helloProg := Except.ok.inj (hpa.symm.trans hhp)
   have hpL : textProgram asm = .ok (Ly).prog := by rw [hprog]; exact hhp
   refine (((hG.seq (hC.or_pre hCrd)).mono_K fun s c fs hW s' => takeCKS_iffH hpw i hW.2.1).mono_W

@@ -1100,6 +1100,15 @@ theorem extSig_tb (n : ExtName) (k : Nat) : tb k n.sig.2 = true := by cases n <;
 
 theorem extSig_mg (n : ExtName) : mg n.sig.2 = true := by cases n <;> simp [ExtName.sig, mg]
 
+/-- (Dev) A device-memory cell type is closed. -/
+theorem wf_of_devMemCellOK (t : Ty) (h : t.devMemCellOK = true) : t.wf 0 0 = true := by
+  induction t with
+  | prod a b iha ihb =>
+      simp only [Ty.devMemCellOK, Bool.and_eq_true] at h
+      simp only [Ty.wf, Bool.and_eq_true]; exact ⟨iha h.1, ihb h.2⟩
+  | fix => rfl
+  | _ => simp [Ty.devMemCellOK] at h
+
 theorem OpT_TvOK {p : Prog} (hP : ProgT p) {cx c' : Cx} {x : String} {op : Op}
     (h : OpT p cx x op c') (hv : TvOK cx) : TvOK c' := by
   cases h with
@@ -1153,6 +1162,14 @@ theorem OpT_TvOK {p : Prog} (hP : ProgT p) {cx c' : Cx} {x : String} {op : Op}
       exact (bind_TvOK hb h2 (by rw [hk2, hk]; simpa [tb] using hu')
         (by simpa [mg] using mg_bufOf (use_mg hu hv) hbuf)).1
   | null hw hb => exact (bind_TvOK hb hv (tb_of_wf _ hw) (mg_of_wf _ hw)).1
+  | devNew _ hc hb =>
+      have hw := wf_of_devMemCellOK _ hc
+      exact (bind_TvOK hb hv (by simpa [tb] using TermClose.tb_mono _ (tb_of_wf _ hw) (Nat.zero_le _))
+        (by simpa [mg] using mg_of_wf _ hw)).1
+  | devNewArr _ hc _ hb =>
+      have hw := wf_of_devMemCellOK _ hc
+      exact (bind_TvOK hb hv (by simpa [tb] using TermClose.tb_mono _ (tb_of_wf _ hw) (Nat.zero_le _))
+        (by simpa [mg] using mg_of_wf _ hw)).1
   | isTy _ _ hw _ _ hb =>
       exact (bind_TvOK hb hv (by simpa [tb] using TermClose.tb_mono _ (tb_of_wf _ hw) (Nat.zero_le _))
         (by simpa [mg] using mg_of_wf _ hw)).1
@@ -1180,6 +1197,7 @@ theorem OpT_TvOK {p : Prog} (hP : ProgT p) {cx c' : Cx} {x : String} {op : Op}
   | loadWord _ _ _ hb => exact (bind_TvOK hb (observeCx_TvOK _ _ _ hv) (by simp [tb]) (by simp [mg])).1
   | loadOwn hp _ hc _ hb => exact (bind_TvOK hb hv (tb_cellOf (peek_tb hv hp) hc) (mg_cellOf (peek_mg hv hp) hc)).1
   | loadPub hp _ hc _ _ hb => exact (bind_TvOK hb hv (tb_cellOf (peek_tb hv hp) hc) (mg_cellOf (peek_mg hv hp) hc)).1
+  | loadDev hp _ hc _ _ hb => exact (bind_TvOK hb hv (tb_cellOf (peek_tb hv hp) hc) (mg_cellOf (peek_mg hv hp) hc)).1
   | loadRgn hp _ hc _ _ hb =>
       exact (bind_TvOK hb hv (by rw [tb_adapt]; exact tb_cellOf (peek_tb hv hp) hc)
         (by rw [mg_adapt]; exact mg_cellOf (peek_mg hv hp) hc)).1
@@ -1213,6 +1231,9 @@ theorem OpT_TvOK {p : Prog} (hP : ProgT p) {cx c' : Cx} {x : String} {op : Op}
   | storePub _ _ _ _ hu _ _ hb =>
       obtain ⟨h1, -, -⟩ := use_TvOK hu hv
       exact (bind_TvOK hb h1 (by simp [tb]) (by simp [mg])).1
+  | storeDev _ _ _ _ hu _ _ hb =>
+      obtain ⟨h1, -, -⟩ := use_TvOK hu hv
+      exact (bind_TvOK hb h1 (by simp [tb]) (by simp [mg])).1
   | storeRgn _ _ _ _ hu _ _ hb =>
       obtain ⟨h1, -, -⟩ := use_TvOK hu hv
       exact (bind_TvOK hb h1 (by simp [tb]) (by simp [mg])).1
@@ -1237,7 +1258,7 @@ theorem OpT_TvOK {p : Prog} (hP : ProgT p) {cx c' : Cx} {x : String} {op : Op}
   | claim _ _ _ hu _ _ _ hb =>
       obtain ⟨h1, -, -⟩ := use_TvOK hu hv
       exact (bind_TvOK hb h1 (by simp [tb]) (by simp [mg])).1
-  | fetchCell _ _ _ hu _ hb =>
+  | fetchCell _ _ _ hu _ hb | fetchFix _ _ _ hu _ hb =>
       obtain ⟨h1, -, -⟩ := use_TvOK hu hv
       exact (bind_TvOK hb h1 (by simp [tb]) (by simp [mg])).1
   | fetchEpoch _ _ _ _ _ _ hb =>
@@ -1288,9 +1309,12 @@ theorem OpT_TvOK {p : Prog} (hP : ProgT p) {cx c' : Cx} {x : String} {op : Op}
   | rem _ _ _ _ hb =>
       exact (bind_TvOK hb (push_TvOK x (push_TvOK (x ++ "_d") hv)) (by simp [tb]) (by simp [mg])).1
   | nameI _ hb => exact (bind_TvOK hb (push_TvOK x hv) (by simp [tb]) (by simp [mg])).1
-  | spawn hu _ _ _ _ _ _ _ _ _ _ _ _ _ _ hb => exact (bind_TvOK hb (use_TvOK hu hv).1 (by simp [tb]) (by simp [mg])).1
-  | spawnI _ _ hu _ _ _ _ _ _ _ _ _ hb =>
-      exact (bind_TvOK hb (handOffR_TvOK _ (use_TvOK hu hv).1) (by simp [tb]) (by simp [mg])).1
+  | nameIP _ _ hb => exact (bind_TvOK hb (push_TvOK x hv) (by simp [tb]) (by simp [mg])).1
+  | tcall hc =>
+      cases hc with
+      | spawn hu _ _ _ _ _ _ _ _ _ _ _ _ _ _ hb => exact (bind_TvOK hb (use_TvOK hu hv).1 (by simp [tb]) (by simp [mg])).1
+      | spawnI _ _ hu _ _ _ _ _ _ _ _ _ hb =>
+          exact (bind_TvOK hb (handOffR_TvOK _ (use_TvOK hu hv).1) (by simp [tb]) (by simp [mg])).1
   | ext hu _ _ hb => exact (bind_TvOK hb (use_TvOK hu hv).1 (extSig_tb _ _) (extSig_mg _)).1
   | xchgAt hp hbuf _ _ _ _ hu _ hb =>
       have hu' := tb_bufOf (peek_tb hv hp) hbuf

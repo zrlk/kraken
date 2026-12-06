@@ -115,7 +115,7 @@ theorem wrOk_of_lbl (har : ar.OK) (hLA : LblArena ar lbl lsize) {A : BitVec 64}
 represents the location (`ValRep`) at an offset below the label's size. -/
 theorem lblIn_of_valRep {sa : WeakMem.Address} {v : Nat} (h : Scc.Sem.ValRep lbl (.loc sa 0) v)
     (hs : sa.offset < lsize sa.label) : ∃ l b, lbl l = some b ∧ (lrange lsize l b).contains v := by
-  obtain ⟨-, x, hx, hv⟩ := h
+  obtain ⟨-, x, hx, hv⟩ := Scc.Sem.RefRep.exact_iff.mp h
   simp only [Scc.Sem.wordAddr] at hx
   cases hb : lbl sa.label with
   | none => simp [hb] at hx
@@ -144,7 +144,7 @@ hands out `n` words (`hb`, `Fresh2H`'s `AllocLand`), sized `n` (`hn`;
 theorem inArL_buf {l : WeakMem.AllocLabel} {b n i v : Nat}
     (h : Scc.Sem.ValRep lbl (.loc (TermRun.offs ⟨l, 0⟩ i) 0) v) (hi : i < n) (hl : lbl l = some b)
     (hb : Spike.Lib.HeapLand.AllocLand ar.heap ar.cells b n) (hn : lsize l = n) : InArL ar lbl lsize v := by
-  obtain ⟨-, x, hx, hv⟩ := h
+  obtain ⟨-, x, hx, hv⟩ := Scc.Sem.RefRep.exact_iff.mp h
   simp only [Scc.Sem.wordAddr, TermRun.offs, hl, Option.map_some, Option.some.injEq] at hx
   subst hv hx
   refine ⟨l, b, hl, ⟨hb.1, hn ▸ hb.2.1⟩, ?_⟩

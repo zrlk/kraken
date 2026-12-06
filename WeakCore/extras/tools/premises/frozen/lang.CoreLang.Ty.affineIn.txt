@@ -1,0 +1,37 @@
+CoreLang.ECounter : Type
+CoreLang.Idx : Type
+CoreLang.KEnv : Type
+CoreLang.KEnv.ask : CoreLang.KEnv → Nat → Bool → (CoreLang.Kind → Bool) → Bool
+CoreLang.Kind : Type
+CoreLang.Kind.copy : CoreLang.Kind → Bool
+CoreLang.Opq : Type
+CoreLang.Opq.copyable : CoreLang.Opq → Bool
+CoreLang.Pred : Type
+CoreLang.Proto : Type
+CoreLang.Proto2 : Type
+CoreLang.Ty : Type
+CoreLang.Ty.affineIn : CoreLang.KEnv → CoreLang.Ty → Bool
+  eq_def ∀ (ke : CoreLang.KEnv) (x : CoreLang.Ty),
+  CoreLang.Ty.affineIn ke x =
+    match x with
+    | CoreLang.Ty.tok r st => true
+    | CoreLang.Ty.share r => true
+    | CoreLang.Ty.word r P => true
+    | CoreLang.Ty.word2 r P => true
+    | CoreLang.Ty.tok2 r P i0 i1 => true
+    | CoreLang.Ty.epair r P => true
+    | CoreLang.Ty.tokE r P e => true
+    | CoreLang.Ty.ptr CoreLang.Mode.own τ => true
+    | CoreLang.Ty.ptrOpt CoreLang.Mode.own τ => true
+    | CoreLang.Ty.loc CoreLang.Mode.own τ => true
+    | a.prod b => CoreLang.Ty.affineIn ke a || CoreLang.Ty.affineIn ke b
+    | a.sum b => CoreLang.Ty.affineIn ke a || CoreLang.Ty.affineIn ke b
+    | CoreLang.Ty.array i t => CoreLang.Ty.affineIn ke t
+    | t.iex => CoreLang.Ty.affineIn ke t
+    | t.iall => CoreLang.Ty.affineIn ke t
+    | CoreLang.Ty.tex κ t => CoreLang.Ty.affineIn (some κ :: ke) t
+    | t.refine ψ => CoreLang.Ty.affineIn ke t
+    | t.mu => CoreLang.Ty.affineIn (none :: ke) t
+    | CoreLang.Ty.opq o => !o.copyable
+    | CoreLang.Ty.tvar k => !ke.ask k true fun x => x.copy
+    | x => false

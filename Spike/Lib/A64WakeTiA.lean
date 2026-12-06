@@ -20,6 +20,8 @@ import Spike.Lib.A64WakeH1A
 import Spike.Lib.A64WakeTi2Hat
 import Spike.Lib.A64WakeWfTi2Tk
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeTiA
 
 open CoreLang CoreTerm
@@ -48,11 +50,11 @@ theorem tiA_of (hpa : textProgram SccCertificate.asm = .ok o.prog)
     (hpin2 : (Ly).pinA.toNat + 200 ≤ (Ly).Λ.pinned.lo + (Ly).Λ.pinned.size) (hcz : Spike.Lib.A64.Rt.CtrZ o)
     (hctrD : ∀ a ∈ [(Ly).pnA, (Ly).lockA, (Ly).freeNA, (Ly).nextA], (Ly).Λ.data.contains a.toNat)
     {l : WeakMem.AllocLabel} {b n : Nat} {F0 : MachineData → Prop} {R : Region} {F : MachineData → Prop}
-    {J0 : AS → Ctl → Prop} {t : UInt64} (hB : BoxPure (Ly) F0 n R F J0 t) (hl : L0T (Ly).Λ l = none)
+    {J0 : AS → Ctl → Prop} {t : UInt64} (hB : BoxPure (Ly) F0 n R F J0 t) (hl : L0T lbs (Ly).Λ l = none)
     (hland : AllocLand (WakeOD.arW hp i).heap (WakeOD.arW hp i).cells b n)
     (hFr : ∀ m, F m → Spike.Lib.A64.Rt.rtF (Ly) m)
     (hunF : ∀ a ∈ Spike.Lib.A64.Rt.Ti.tiAddrs (t2 (Ly).lab), ∀ m, F m → Mem.loadInt m.dmem a 8 = none) :
-    WakeH1A.TiA hp i E cT Dt Ctx ls0 l b n R F t := by
+    WakeH1A.TiA lbs hp i E cT Dt Ctx ls0 l b n R F t := by
   have hpg := WakeSrcCtl.oprog_W hpa hwp
   have hlo := Spike.Lib.A64.WakePh.StartPlaceLy.hlo_W hp i hlo0
   have hprog := WakeSrcCtl.prog_W hp i hpa hwp

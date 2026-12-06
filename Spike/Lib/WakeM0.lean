@@ -32,6 +32,8 @@ import Spike.Lib.WakeA64
 import Spike.Lib.SegLd
 import Spike.Lib.WakeMLive
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeM0
 
 open CoreLang CoreTerm
@@ -104,6 +106,7 @@ theorem closed_of_segL {p : Prog} {lbl : WeakMem.AllocLabel → Option Nat} {ms 
 
 variable {ι : Type}
 
+variable (lbs) in
 /-- **main's per-thread relation** (`WakeRel.PT0`): its state and the source
 main's control in the invariant, or main's source at `wlRet` (after its
 `exit_group`; `KR`'s `MainLive` excludes it while the process runs), the source on one frame with no type
@@ -112,28 +115,28 @@ its own thread id. Neither memory is read, nor the park permit. -/
 def PT0 (D : MSide ι) (w : ι) (_tm : Memory) (_sm : WeakMem.Memory) (t0 : Thread isaLSE2)
     (s0 : TermRun.TTh) : Prop :=
   (D.Mi w t0.st (Ctl.of s0) ∨ s0.term = wlRet) ∧ s0.stack = [] ∧ s0.σs = [] ∧ MTerm s0.term ∧ EnvC (D.cw w) s0.env ∧
-    s0.promises = [] ∧ s0.tidLbl = some (mainTidLbl 2)
+    s0.promises = [] ∧ s0.tidLbl = some (mainTidLbl lbs)
 
 variable {D : MSide ι} {w : ι}
 
 /-- `PT0` carries main's own thread id (`WCompat.tid0`). -/
 theorem tid0_of {tm : Memory} {sm : WeakMem.Memory} {t0 : Thread isaLSE2} {s0 : TermRun.TTh}
-    (h : PT0 D w tm sm t0 s0) : s0.tidLbl = some (mainTidLbl 2) := h.2.2.2.2.2.2
+    (h : PT0 lbs D w tm sm t0 s0) : s0.tidLbl = some (mainTidLbl lbs) := h.2.2.2.2.2.2
 
 /-- `PT0` carries main's empty source promise list (`WCompatX.sp0`). -/
 theorem PT0.promises_nil {tm : Memory} {sm : WeakMem.Memory} {t0 : Thread isaLSE2} {s0 : TermRun.TTh}
-    (h : PT0 D w tm sm t0 s0) : s0.promises = [] := h.2.2.2.2.2.1
+    (h : PT0 lbs D w tm sm t0 s0) : s0.promises = [] := h.2.2.2.2.2.1
 
 /-- **`PT0` does not read the memories**: it holds at any other pair
 (`WCompat.pt0`, whatever a worker step does to them). -/
 theorem pt0_mem {tm tm' : Memory} {sm sm' : WeakMem.Memory} {t0 : Thread isaLSE2} {s0 : TermRun.TTh}
-    (h : PT0 D w tm sm t0 s0) : PT0 D w tm' sm' t0 s0 := h
+    (h : PT0 lbs D w tm sm t0 s0) : PT0 lbs D w tm' sm' t0 s0 := h
 
 /-- **`PT0` does not read the park permit**: it holds at any other pair of
 memories with main's source permit replaced (`WCompatX.pt0p`, the worker's
 `unpark` setting it). -/
 theorem pt0_permit {tm tm' : Memory} {sm sm' : WeakMem.Memory} {t0 : Thread isaLSE2} {s0 : TermRun.TTh}
-    (p : Option Nat) (h : PT0 D w tm sm t0 s0) : PT0 D w tm' sm' t0 { s0 with permit := p } := h
+    (p : Option Nat) (h : PT0 lbs D w tm sm t0 s0) : PT0 lbs D w tm' sm' t0 { s0 with permit := p } := h
 
 /-- **main's source has not returned** when it is not at `wlRet`. -/
 theorem mainExit_of_notRet {s : TermRun.Cfg} {s0 s1 : TermRun.TTh} (hs : s.ths = #[s0, s1])
@@ -154,7 +157,7 @@ def LiveK (Q : WakeRel) : Prop := ∀ w t s, Q.KR w t s → MainLive t.2 s
 
 /-- **main has not returned while the process runs** (`WCompat.mainLive`),
 for a relation whose `PT0` is this file's and whose `KR` has `LiveK`. -/
-theorem mainLive_of {Q : WakeRel} {Λ : Scc.Sem.Layout} {D : MSide Q.ι} (hpt : Q.PT0 = PT0 D) (hk : LiveK Q)
+theorem mainLive_of {Q : WakeRel} {Λ : Scc.Sem.Layout} {D : MSide Q.ι} (hpt : Q.PT0 = PT0 lbs D) (hk : LiveK Q)
     {t : Cfg} {s : TermRun.Cfg} (h : Q.Post Λ t s) (hx : t.2.exited = none) : SrcSem.mainExit s = [] := by
   obtain ⟨w, ⟨t0, t1, s0, s1, ts, tp, sp, h1, h2, -, h0, -, -⟩, hK⟩ := h
   simp only [WakeRel.PTw, ↓reduceIte, hpt] at h0

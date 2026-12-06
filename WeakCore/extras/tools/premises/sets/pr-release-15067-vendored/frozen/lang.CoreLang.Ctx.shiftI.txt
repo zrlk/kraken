@@ -1,0 +1,5 @@
+CoreLang.Ctx : Type
+CoreLang.Ctx.shiftI : CoreLang.Ctx → CoreLang.Ctx
+  := fun ρ n => Option.map (CoreLang.Idx.shift 0) (ρ n)
+CoreLang.Idx : Type
+CoreLang.Idx.shift : Nat → CoreLang.Idx → CoreLang.Idx

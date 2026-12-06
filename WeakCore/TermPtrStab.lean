@@ -276,8 +276,9 @@ theorem promInCut_thread {c c' : Cfg} {Eg Eg2 : GEnv} {Tot HP : Nat → Res} {HS
     rcases h j th0 t m h0 ht0 hm0 cm hcm with ho | ⟨f, hf⟩
     · exact .inl ho
     · refine .inr ⟨f, ?_⟩
-      rcases hG.2.2.2.2.1 m.loc.label with e2 | ⟨e2, -⟩ | ⟨-, e2, -⟩
+      rcases hG.2.2.2.2.1 m.loc.label with e2 | ⟨e2, -⟩ | ⟨-, e2, -⟩ | ⟨-, -, e2, -⟩
       · rw [e2]; exact hf
+      · rw [hf] at e2; cases e2
       · rw [hf] at e2; cases e2
       · rw [hf] at e2; cases e2
   · rw [e] at hcm; cases hcm
@@ -355,7 +356,8 @@ end
 a box (proved from `MemOKP`: `nonPromLbl_of`). -/
 def NonPromLbl (Eg : GEnv) (c : Cfg) : Prop :=
   ∀ (u : Ts) (m : Msg) (L : AllocLabel), c.mem[u]? = some m → PlantEdge Eg.sto m L →
-    (∀ (q : Nat) (thq : TTh), c.ths[q]? = some thq → u ∉ thq.promises) → Eg.pfr L ≠ none ∨ Eg.box L ≠ none
+    (∀ (q : Nat) (thq : TTh), c.ths[q]? = some thq → u ∉ thq.promises) →
+      Eg.pfr L ≠ none ∨ Eg.box L ≠ none ∨ DevR c L ∨ L < Eg.prog.length
 
 theorem push_get_ne {mem : Memory} {x : Msg} {u : Ts} {m : Msg} (h : (mem.push x)[u]? = some m)
     (hne : u ≠ mem.size) : mem[u]? = some m := by
@@ -392,7 +394,8 @@ theorem ptrRtsG_prom_own {P : AllocLabel → Option Ts} {c : Cfg} {Eg : GEnv} {T
     (hth : c.ths[j]? = some th) (hPL : ∀ l0 f0, P l0 = some f0 → TermPlantF.PlantL c Eg j th a v w l0 ∧
       f0 = TermStep.plantF (TermPlantF.cutP Eg j) (stOf c.mem c.pairs th) l0) (hplt : AllPromLt c) (hG : PtrRtsG Eg Tot HP c) (hL : LblSto Eg c)
     (hT : GateTmin Eg Tot HP c) (hNE : NoEdgeUnpl Eg c) (hFP : FgnPromClosG Eg c) (hNP : NonPromLbl Eg c)
-    (hBS : TermBoxZ.BoxSto Eg) {L : AllocLabel} {cl : Cell} {f : Ts}
+    (hBS : TermBoxZ.BoxSto Eg) (hDF : ∀ l, DevR c l → Eg.sto l = none) (hCF : ∀ l, l < Eg.prog.length → Eg.sto l = none)
+    {L : AllocLabel} {cl : Cell} {f : Ts}
     (hsto : Eg.sto L = some cl) (hown : cl.owner = some j)
     (hpf : (EgP Eg P N j n).pfr L = some f)
     (hk0 : 0 < (Tot j + HP j) (.own L)) (t : Ts)
@@ -424,7 +427,7 @@ theorem ptrRtsG_prom_own {P : AllocLabel → Option Ts} {c : Cfg} {Eg : GEnv} {T
       · obtain ⟨q, thq, hq, hu'⟩ := hpr
         obtain ⟨⟨cm, hcm, hno⟩, a', g, hv, ha'⟩ := hE
         rcases hFP q thq u m hq hu' hmu a' g hv cm hcm hno with
-          ⟨f2, hf2⟩ | ⟨cl2, hcl2, ho2⟩ | ⟨B, hB⟩ | ⟨n2, -, hn2⟩
+          ⟨f2, hf2⟩ | ⟨cl2, hcl2, ho2⟩ | ⟨B, hB⟩ | ⟨n2, -, hn2⟩ | hd | hcd
         · rw [ha', hpn0] at hf2; cases hf2
         · rw [ha', hsto] at hcl2
           cases hcl2
@@ -435,11 +438,17 @@ theorem ptrRtsG_prom_own {P : AllocLabel → Option Ts} {c : Cfg} {Eg : GEnv} {T
           exact hnp (List.mem_append_left _ hu')
         · rw [ha', hbox] at hB; cases hB
         · rw [ha', hsto] at hn2; cases hn2
-      · rcases hNP u m L hmu hE (fun q thq h1 h2 => hpr ⟨q, thq, h1, h2⟩) with h1 | h1
+        · rw [ha'] at hd; rw [hDF L hd] at hsto; cases hsto
+        · rw [ha'] at hcd; rw [hCF L hcd] at hsto; cases hsto
+      · rcases hNP u m L hmu hE (fun q thq h1 h2 => hpr ⟨q, thq, h1, h2⟩) with h1 | h1 | h1 | h1
         · exact h1 hpn0
         · exact h1 hbox
+        · rw [hDF L h1] at hsto; cases hsto
+        · rw [hCF L h1] at hsto; cases hsto
     · obtain ⟨he, hst⟩ := hL j th hth
-      exact ⟨envRts_of_unnamed he hpn0 hbox _, fun f hf => envRts_of_unnamed (hst f hf) hpn0 hbox _⟩
+      have hnd : ¬(DevR c L ∨ L < Eg.prog.length) := fun h =>
+        h.elim (fun h => by rw [hDF L h] at hsto; cases hsto) (fun h => by rw [hCF L h] at hsto; cases hsto)
+      exact ⟨envRts_of_unnamed he hpn0 hbox hnd _, fun f hf => envRts_of_unnamed (hst f hf) hpn0 hbox hnd _⟩
 
 /-- `PtrRtsG` after the promise of `j`, at another owner `q`. -/
 theorem ptrRtsG_prom_fgn {P : AllocLabel → Option Ts} {c : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {N : AllocLabel → Nat}
@@ -479,7 +488,8 @@ theorem ptrRtsG_prom {P : AllocLabel → Option Ts} {c : Cfg} {Eg : GEnv} {Tot H
     (hth : c.ths[j]? = some th) (hPL : ∀ l0 f0, P l0 = some f0 → TermPlantF.PlantL c Eg j th a v w l0 ∧
       f0 = TermStep.plantF (TermPlantF.cutP Eg j) (stOf c.mem c.pairs th) l0) (hplt : AllPromLt c) (hG : PtrRtsGL Eg Tot HP c)
     (hkey : ∀ q l, (Tot q + HP2 q) (.own l) ≤ (Tot q + HP q) (.own l))
-    (hNE : NoEdgeUnpl Eg c) (hFP : FgnPromClosG Eg c) (hNP : NonPromLbl Eg c) (hBS : TermBoxZ.BoxSto Eg) :
+    (hNE : NoEdgeUnpl Eg c) (hFP : FgnPromClosG Eg c) (hNP : NonPromLbl Eg c) (hBS : TermBoxZ.BoxSto Eg)
+    (hDF : ∀ l, DevR c l → Eg.sto l = none) (hCF : ∀ l, l < Eg.prog.length → Eg.sto l = none) :
     PtrRtsG (EgP Eg P N j n) Tot HP2 (promise c j a v w) := by
   intro q thq L cl f hq hsto hown hpf hk t ht
   have hk0 : 0 < (Tot q + HP q) (.own L) := Nat.lt_of_lt_of_le hk (hkey q L)
@@ -487,7 +497,7 @@ theorem ptrRtsG_prom {P : AllocLabel → Option Ts} {c : Cfg} {Eg : GEnv} {Tot H
   · rw [hqj] at hq hown hk0 ht
     rw [(promise_inv (a := a) (v := v) (w := w) hth).2.1] at hq
     cases hq
-    exact ptrRtsG_prom_own hth hPL hplt hG.1 hG.2.1 hG.2.2.1 hNE hFP hNP hBS hsto hown hpf hk0 t ht
+    exact ptrRtsG_prom_own hth hPL hplt hG.1 hG.2.1 hG.2.2.1 hNE hFP hNP hBS hDF hCF hsto hown hpf hk0 t ht
   · have hq0 : c.ths[q]? = some thq := (promise_other hqj).symm.trans hq
     exact ptrRtsG_prom_fgn hth hPL hplt hG.1 hqj hq0 hsto hown hpf hk0 t ht
 
@@ -511,6 +521,12 @@ theorem lblSto_prom {P : AllocLabel → Option Ts} {c : Cfg} {Eg : GEnv} {N : Al
     fun l f h => egP_pfr_keep hPL h
   have hb : ∀ l B, Eg.box l = some B → (EgP Eg P N j n).box l = some B :=
     fun l B h => h
+  have hD : DevR (promise c j a v w) = DevR c := by
+    funext l; unfold DevR; rw [(TermStep.promise_dev c j a v w).1, (TermStep.promise_dev c j a v w).2]
+  rw [show LblSto (EgP Eg P N j n) (promise c j a v w) = ∀ (i : Nat) th, (promise c j a v w).ths[i]? = some th →
+      EnvLbl (EgP Eg P N j n) th.env (fun l => DevR c l ∨ l < Eg.prog.length) ∧
+        ∀ f ∈ th.stack, EnvLbl (EgP Eg P N j n) f.env (fun l => DevR c l ∨ l < Eg.prog.length) by
+    unfold LblSto; rw [hD]; try rfl]
   intro i thi hi
   by_cases hij : i = j
   · rw [hij, (promise_inv (a := a) (v := v) (w := w) hth).2.1] at hi
@@ -559,15 +575,25 @@ theorem ptrRtsGL_prom {P : AllocLabel → Option Ts} {c : Cfg} {Eg : GEnv} {Tot 
       f0 = TermStep.plantF (TermPlantF.cutP Eg j) (stOf c.mem c.pairs th) l0) (hplt : AllPromLt c) (hG : PtrRtsGL Eg Tot HP c)
     (hkey : ∀ q l, (Tot q + HP2 q) (.own l) ≤ (Tot q + HP q) (.own l))
     (hNE : NoEdgeUnpl Eg c) (hFP : FgnPromClosG Eg c) (hNP : NonPromLbl Eg c) (hBS : TermBoxZ.BoxSto Eg)
-    (hMC : MemRtsCG (EgP Eg P N j n) Tot HP2 (promise c j a v w)) :
+    (hDF : ∀ l, DevR c l → Eg.sto l = none) (hCF : ∀ l, l < Eg.prog.length → Eg.sto l = none) (hMC : MemRtsCG (EgP Eg P N j n) Tot HP2 (promise c j a v w)) :
     PtrRtsGL (EgP Eg P N j n) Tot HP2 (promise c j a v w) :=
-  ⟨ptrRtsG_prom hth hPL hplt hG hkey hNE hFP hNP hBS, lblSto_prom hth hPL hG.2.1,
+  ⟨ptrRtsG_prom hth hPL hplt hG hkey hNE hFP hNP hBS hDF hCF, lblSto_prom hth hPL hG.2.1,
     gateTmin_prom hth hPL hplt hG.2.2.1 hkey hNE, hMC⟩
 
-/-- **CellOwnerLive** (staging; a run lemma to come): a cell's owner is a thread, and an
+/-- **CellOwnerLive** (a run lemma to come): a cell's owner is a thread, and an
 ownerless cell is shared. -/
 def CellOwnerLive (Eg : GEnv) (c : Cfg) : Prop :=
   ∀ l cl, Eg.sto l = some cl → (∀ i, cl.owner = some i → i < c.ths.size) ∧ (cl.owner = none → Eg.Shared l)
+
+/-- A label in `Eg`'s device range is in the configuration's (`SysInvN.devEq`). -/
+theorem devR_of_devEq {Eg : GEnv} {c : Cfg} {P Q : Prop} {L : AllocLabel}
+    (he : Eg.devLo = c.devLo ∧ Eg.nDev = c.nDev) (h : P ∨ Q ∨ (Eg.devLo ≤ L ∧ L < Eg.devLo + Eg.nDev) ∨ L < Eg.prog.length) :
+    P ∨ Q ∨ DevR c L ∨ L < Eg.prog.length := by
+  rcases h with h | h | h | h
+  · exact .inl h
+  · exact .inr (.inl h)
+  · right; right; left; unfold DevR; rw [← he.1, ← he.2]; exact h
+  · exact .inr (.inr (.inr h))
 
 /-- `NonPromLbl` from `SysInvN` (`MemOKP` at the cut of a thread holding the cell: the owner's, or any
 thread's at a shared cell). -/
@@ -582,10 +608,10 @@ theorem nonPromLbl_of {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res}
   | some i =>
     have hi := hlive i ho
     have hthi : c.ths[i]? = some c.ths[i] := Array.getElem?_eq_getElem hi
-    exact plantEdge_lbl_of_thSys (X.thr i _ hthi) (hall i _ hthi) hmu hE
+    exact devR_of_devEq X.devEq <| plantEdge_lbl_of_thSys (X.thr i _ hthi) (hall i _ hthi) hmu hE
       (fun ca' h => by rw [hca] at h; obtain rfl := Option.some.inj h; exact Or.inl ho)
   | none =>
-    exact plantEdge_lbl_of_thSys (X.thr j th hth) (hall j th hth) hmu hE
+    exact devR_of_devEq X.devEq <| plantEdge_lbl_of_thSys (X.thr j th hth) (hall j th hth) hmu hE
       (fun _ _ => Or.inr (hsh ho))
 
 end TermPtrStab

@@ -64,7 +64,7 @@ hoist_alias [Kraken.Promising.SLR.EnvG.SpscCommon.writeSnap_read? ↦ Kraken.Pro
 /-- **The written message is in the new snapshot.** -/
 theorem read?_of_writeSnap {tid : Nat} {c c' : Config I} {l : Loc} {v : Val} {tw : Time}
     (h : WriteSnap tid c c' l v tw) (h0 : tw ≠ 0) : c'.mem.read? l tw = some v := by
-  have hg : c'.mem.get? tw = some ⟨l, v, tid⟩ := by
+  have hg : c'.mem.get? tw = some ⟨l, v, tid, Option.none⟩ := by
     rcases h.mem with ⟨hm, hg, -⟩ | ⟨hm, rfl⟩
     · rw [hm]; exact hg
     · rw [hm]; exact Memory.get?_append_last _ _

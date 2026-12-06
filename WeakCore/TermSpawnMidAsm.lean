@@ -7,16 +7,16 @@ import WeakCore.TermFreshUSpawn
 # TermSpawnMidAsm — `sysInvN_spawnMid`: `SysInvN` across a mid-run spawn
 
 Sorry-free assembly of the clause lemmas of `TermSpawnMid*` and of `TermSpawnKidMem`, `TermSpawnGlobM`,
-`TermSpawnRunX`.  On the pre-M0 base the stripe width `gOf`/`freshLabel` read is `c.ths.size`, which
+`TermSpawnRunX`.  On the pre-striping base the stripe width `gOf`/`freshLabel` read is `c.ths.size`, which [`n` is the retired constant 1: no bound on threads or labels]
 the spawn changes; every stride-dependent fact therefore enters as a hypothesis **at the post-spawn
-stride** `(spawnT c i par kid).ths.size` (tagged [M0]).  None is contradictory on the pre-M0 base (each is a
-statement about the old configuration at a different width).  On the M0 base (`gOf`/`freshLabel` read
-`c.n`, `(spawnT …).n = c.n`) each [M0] hypothesis is the corresponding `SysInvN`/freshU/OpT fact of
+stride** `(spawnT c i par kid).ths.size` (tagged [stride]).  None is contradictory on the pre-striping base (each is a
+statement about the old configuration at a different width).  At the constant stride width (`gOf`/`freshLabel` read
+`c.n`, `(spawnT …).n = c.n`) each [stride] hypothesis is the corresponding `SysInvN`/freshU/OpT fact of [`n` is the retired constant 1: no bound on threads or labels]
 the pre-state, by `rw [spawnT_n]`:
 * `hThrS` ← `hN.thr`;  `hParTy` ← the OpT.spawn continuation typing (at `gOf c i`);
-* `hFrS` ← `hN.fresh`; `hOwnFS` ← `hN.ownF`; `hT` ← identity (`TgtOK` reads only `c.lbase`/`c.n`);
-* `hU`/`hOwnU` ← freshU at the unborn stripe `c.ths.size < c.n`.
-Non-[M0] hypotheses are the step's shape (`hpar`/`hPenv`/`hK`, by rfl from `spawnCfg`, see
+* `hFrS` ← `hN.fresh`; `hOwnFS` ← `hN.ownF`; `hT` ← identity (`TgtOK` reads only `c.lbase`/`c.n`); [`n` is the retired constant 1: no bound on threads or labels]
+* `hU`/`hOwnU` ← freshU at the unborn index `c.ths.size` (every unborn index is covered).
+Non-[stride] hypotheses are the step's shape (`hpar`/`hPenv`/`hK`, by rfl from `spawnCfg`, see
 `TermSpawnMidBridge`) and the typing rule's content (`hKE`, `hArg`; the type transport at `T`).
 -/
 namespace TermSpawnMid
@@ -41,7 +41,7 @@ theorem sysInvN_spawnMid {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : R
     (hKE : KidEntryOK p t f ts)
     (hArg : ∀ S, ThSysAt p (gOf p k arch c i) c.mem c.pairs th Eg (Tot i) (HP i) HS (cr i) (db i) S →
       VR (fun _ => 0) (Cut Eg i S) t (shp t) ws ∧ Lay [] t t ws)
-    -- [M0] stride facts at the post-spawn width
+    -- [stride] facts at the post-spawn width
     (hThrS : ∀ j tj, c.ths[j]? = some tj →
       ThSys p (gOf p k arch (spawnT c i par kid) j) c.mem c.pairs tj Eg (Tot j) (HP j) HS (cr j) (db j))
     (hParTy : ∀ S, ThSysAt p (gOf p k arch (spawnT c i par kid) i) c.mem c.pairs th Eg (Tot i) (HP i) HS (cr i) (db i) S →
@@ -75,7 +75,7 @@ theorem sysInvN_spawnMid {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : R
   obtain ⟨eClo, eCmg, eShty, eRle, eZw, eBn, eBpv, eBfl, eBft, ePay, eBst, eNI, eUa, eUl, eMw, eSl, eSw⟩ := E
   -- the parent's and the kid's labels (for `ptrGL`)
   have hLbl : k.storeDepRts = true →
-      TermPtrRts.ThLbl (EgK Eg c) par ∧ TermPtrRts.ThLbl (EgK Eg c) kid := by
+      TermPtrRts.ThLbl (EgK Eg c) par (fun l => TermPtrRts.DevR c l ∨ l < Eg.prog.length) ∧ TermPtrRts.ThLbl (EgK Eg c) kid (fun l => TermPtrRts.DevR c l ∨ l < Eg.prog.length) := by
     intro hk
     obtain ⟨x, w0, he, hs, hw0⟩ := hPenv
     refine ⟨thLbl_par (hN.ptrGL hk).2.1 hth he hs hw0, ?_⟩
@@ -84,6 +84,9 @@ theorem sysInvN_spawnMid {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : R
     have hSL : SeenLE (Cut Eg i S) par.vs.vRelSt := by
       rw [hv]; exact (MemInv_fenceG .sy hM).2.2.2.2.1
     exact thLbl_kid (p := p) hK hKE.aff hKE.drf hvr hlay hSL
+      (fun l hl => by
+        refine hl.imp (fun hl => ?_) (fun h => h)
+        unfold TermPtrRts.DevR; rw [← hN.devEq.1, ← hN.devEq.2]; exact hl)
   have hOwnF : OwnFreshZ (spawnT c i par kid) (extZ Tot c.ths.size) (extZ HP c.ths.size) HS (extZT cr c.ths.size) := by
     intro q thq j hq hj
     have key : (∀ n, n < c.ths.size → (Tot n + HP n + pSumAt c n (cr n))
@@ -95,6 +98,9 @@ theorem sysInvN_spawnMid {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : R
       · exact hOwnFS q thq j hq' hj
     exact ⟨ownZ_spawnT hth hpp' hkp key.1, key.2⟩
   refine ⟨{
+    devEq := hN.devEq
+    devIn := hN.devIn
+    devFree := hN.devFree
     thr := thr_spawnT (rt := t) hN hOL hObs hth hnp ⟨hv, hpp, hna, hun⟩ hK hKE.aff hKE.tb hKE.drf hKE.tsArg
       hKE.wrap hchk htv hArg hU hThrS hParTy
     held := memHeldG_spawnT hth hnp hpp hkp hN.held
@@ -155,6 +161,8 @@ theorem sysInvN_spawnMid {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : R
     stoW := eSw
     freshU := TermFreshU.freshU_spawnT hth hpp' hkp hFU
     scalIni := hN.scalIni
+    cohNPE := cohNPE_spawnT hOL hth hnp hpp hkp (by rw [hv]; rfl) hN.cohNPE
+    codeFree := hN.codeFree
     tysOK := by
       have e : tysOf (spawnT c i par kid) = tysOf c := by
         funext l

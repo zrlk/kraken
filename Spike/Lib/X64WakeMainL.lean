@@ -142,8 +142,8 @@ theorem labMapped_c0 {Λ : Scc.Sem.Layout} {lbl : WeakMem.AllocLabel → Option 
   intro sa A' hp hv wr
   cases Spike.Lib.X64WakeLabMapped.ptr_of_load hterm hev hsa sa hp
   rw [hsa] at hval
-  obtain ⟨-, y, hy, hAy⟩ := hval
-  obtain ⟨-, y', hy', hAy'⟩ := hv
+  obtain ⟨-, y, hy, hAy⟩ := Scc.Sem.RefRep.exact_iff.mp hval
+  obtain ⟨-, y', hy', hAy'⟩ := Scc.Sem.RefRep.exact_iff.mp hv
   rw [hy] at hy'
   cases hy'
   have : A' = A := BitVec.eq_of_toNat_eq (by omega)

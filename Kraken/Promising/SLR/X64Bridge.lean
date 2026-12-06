@@ -29,7 +29,7 @@ namespace Kraken.Promising.X64
 -- .ok ⟨a, n⟩` for the instruction's shared accesses), via a lemma
 -- `toEv D t = toEv {} t` for such trees. With `Frame.decls` weakened to
 -- "`decls.resolve a 4 = .ok ⟨a, 4⟩` for `a ∈ {l, c}`", the runner's configuration
--- with sized `.kl` declarations is covered (review_statements.md, F2).
+-- with sized `.kl` declarations is covered.
 /-- **The tree of one instruction.** -/
 theorem exec_eq_of_codeAt {e : Kraken.Executable Directive} [Kraken.Executable.ValidLayout e] {st : State}
     (he : st.exe = e) (hds : st.decls = {}) (hne : (st.st.2 == st.endPc) = false) {d : Directive} {sz : Nat}

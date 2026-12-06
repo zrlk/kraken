@@ -239,7 +239,7 @@ theorem walk {T m : Nat} (hinf : InfOften fun k => InstrSem A fuel T (tr.cfg k) 
       exact ⟨k', by omega, hg⟩
 
 /-- **A thread's coherence view never shrinks** along a trace. -/
-theorem coh_mono {T i j : Nat} (hij : i ≤ j) {u u' : Thread I} (hu : (tr.cfg i).threads[T]? = some u)
+theorem coh_mono [I.NoDev] {T i j : Nat} (hij : i ≤ j) {u u' : Thread I} (hu : (tr.cfg i).threads[T]? = some u)
     (hu' : (tr.cfg j).threads[T]? = some u') (l : Loc) : u.views.getCoh l ≤ u'.views.getCoh l := by
   induction hij generalizing u' with
   | refl => rw [hu] at hu'; cases hu'; exact Nat.le_refl _
@@ -283,7 +283,7 @@ theorem not_halted_of_prom {j k : Nat} {t : Thread I} (ht : (tr.cfg j).threads[k
 
 /-- **Every outstanding promise lies above the thread's coherence view** of
 its location. -/
-theorem coh_lt_of_prom {j k : Nat} {t : Thread I} (ht : (tr.cfg j).threads[k]? = some t) {ts : Time}
+theorem coh_lt_of_prom [I.NoDev] {j k : Nat} {t : Thread I} (ht : (tr.cfg j).threads[k]? = some t) {ts : Time}
     (hts : ts ∈ t.prom) {w : Msg} (hw : (tr.cfg j).mem.get? ts = some w) : t.views.getCoh w.loc < ts := by
   obtain ⟨M, hM, hle, hc⟩ := certPast tr h0 hpl j k t ht (List.ne_nil_of_mem hts)
   exact coh_lt_of_certOkN hc hts (by rw [← hM.get? (hle ts hts)]; exact hw)
@@ -352,7 +352,7 @@ theorem finalVal_of_cnt_le_one {m : Memory} {l : Loc} (h : m.cntBelow l m.last �
 /-- **Every outstanding promise of a thread that can fulfil all of them alone
 satisfies `Q`**, if every write of the thread's solo steps (from states
 satisfying `SI`, which those steps keep) does. -/
-theorem promGood_of_run {tid : Nat} (SI : I.State → Prop) (Q : Msg → Prop)
+theorem promGood_of_run [I.NoDev] {tid : Nat} (SI : I.State → Prop) (Q : Msg → Prop)
     (hstep : ∀ {t : Thread I} {mem : Memory} {outs} {o : Outcome I}, SI t.st → stepOne A t tid mem = some outs →
       .ok o ∈ outs → SI o.thread.st ∧
         ((o.mem = mem ∧ o.thread.prom = t.prom) ∨ ∃ w, WEff mem o.mem t.prom o.thread.prom w ∧ Q w)) :
@@ -377,7 +377,7 @@ theorem promGood_of_run {tid : Nat} (SI : I.State → Prop) (Q : Msg → Prop)
       · subst e; rw [hw] at hw''; cases hw''; exact hQ
       · exact ih hr hSI' ts (by rw [hp]; exact (List.mem_erase_of_ne e).2 hts) w hw'
 
-theorem promGood_of_certOkN {tid fuel : Nat} (SI : I.State → Prop) (Q : Msg → Prop)
+theorem promGood_of_certOkN [I.NoDev] {tid fuel : Nat} (SI : I.State → Prop) (Q : Msg → Prop)
     (hstep : ∀ {t : Thread I} {mem : Memory} {outs} {o : Outcome I}, SI t.st → stepOne A t tid mem = some outs →
       .ok o ∈ outs → SI o.thread.st ∧
         ((o.mem = mem ∧ o.thread.prom = t.prom) ∨ ∃ w, WEff mem o.mem t.prom o.thread.prom w ∧ Q w))

@@ -1,0 +1,98 @@
+CoreLang.Cap : Type
+CoreLang.CodeKind : Type
+CoreLang.ECounter : Type
+CoreLang.Idx : Type
+CoreLang.Kind : Type
+CoreLang.Mode : Type
+CoreLang.Opq.winD : CoreLang.Idx → CoreLang.Idx → Nat → Bool → CoreLang.Wd → CoreLang.Opq
+CoreLang.Pred : Type
+CoreLang.Pred.ini : CoreLang.Idx → CoreLang.Pred
+CoreLang.Proto : Type
+CoreLang.Proto2 : Type
+CoreLang.Ty : Type
+CoreLang.Ty.array : CoreLang.Idx → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.cap : CoreLang.Cap → CoreLang.Idx → CoreLang.Ty
+CoreLang.Ty.code : CoreLang.Ty → CoreLang.Ty → CoreLang.CodeKind → CoreLang.Ty
+CoreLang.Ty.epair : CoreLang.Idx → CoreLang.ECounter → CoreLang.Ty
+CoreLang.Ty.iall : CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.iex : CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.intS : CoreLang.Idx → CoreLang.Ty
+CoreLang.Ty.loc : CoreLang.Mode → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.mu : CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.opq : CoreLang.Opq → CoreLang.Ty
+CoreLang.Ty.prod : CoreLang.Ty → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.ptr : CoreLang.Mode → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.ptrOpt : CoreLang.Mode → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.refine : CoreLang.Ty → CoreLang.Pred → CoreLang.Ty
+CoreLang.Ty.share : CoreLang.Idx → CoreLang.Ty
+CoreLang.Ty.sum : CoreLang.Ty → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.tex : CoreLang.Kind → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.tok : CoreLang.Idx → Option (CoreLang.Proto × CoreLang.Idx) → CoreLang.Ty
+CoreLang.Ty.tok2 : CoreLang.Idx → CoreLang.Proto2 → CoreLang.Idx → CoreLang.Idx → CoreLang.Ty
+CoreLang.Ty.tokE : CoreLang.Idx → CoreLang.ECounter → CoreLang.Idx → CoreLang.Ty
+CoreLang.Ty.word : CoreLang.Idx → CoreLang.Proto → CoreLang.Ty
+CoreLang.Ty.word2 : CoreLang.Idx → CoreLang.Proto2 → CoreLang.Ty
+CoreLang.Wd : Type
+CoreTerm.Cx : Type
+CoreTyping.IEq : CoreTerm.Cx → Nat → CoreLang.Idx → CoreLang.Idx → Prop
+CoreTyping.MEq : CoreTerm.Cx → Nat → CoreLang.Mode → CoreLang.Mode → Prop
+CoreTyping.TyEqS : CoreTerm.Cx → Nat → CoreLang.Ty → CoreLang.Ty → Prop
+  | CoreTyping.TyEqS.refl : ∀ {cx : CoreTerm.Cx} {d : Nat} {a : CoreLang.Ty}, CoreTyping.TyEqS cx d a a
+  | CoreTyping.TyEqS.intS : ∀ {cx : CoreTerm.Cx} {d : Nat} {i j : CoreLang.Idx},
+  CoreTyping.IEq cx d i j → CoreTyping.TyEqS cx d (CoreLang.Ty.intS i) (CoreLang.Ty.intS j)
+  | CoreTyping.TyEqS.prod : ∀ {cx : CoreTerm.Cx} {d : Nat} {a b a' b' : CoreLang.Ty},
+  CoreTyping.TyEqS cx d a a' → CoreTyping.TyEqS cx d b b' → CoreTyping.TyEqS cx d (a.prod b) (a'.prod b')
+  | CoreTyping.TyEqS.sum : ∀ {cx : CoreTerm.Cx} {d : Nat} {a b a' b' : CoreLang.Ty},
+  CoreTyping.TyEqS cx d a a' → CoreTyping.TyEqS cx d b b' → CoreTyping.TyEqS cx d (a.sum b) (a'.sum b')
+  | CoreTyping.TyEqS.code : ∀ {cx : CoreTerm.Cx} {d : Nat} {a b a' b' : CoreLang.Ty} {k : CoreLang.CodeKind},
+  CoreTyping.TyEqS cx d a a' → CoreTyping.TyEqS cx d b b' → CoreTyping.TyEqS cx d (a.code b k) (a'.code b' k)
+  | CoreTyping.TyEqS.array : ∀ {cx : CoreTerm.Cx} {d : Nat} {i j : CoreLang.Idx} {t u : CoreLang.Ty},
+  CoreTyping.IEq cx d i j →
+    CoreTyping.TyEqS cx d t u → CoreTyping.TyEqS cx d (CoreLang.Ty.array i t) (CoreLang.Ty.array j u)
+  | CoreTyping.TyEqS.ptr : ∀ {cx : CoreTerm.Cx} {d : Nat} {μ ν : CoreLang.Mode} {t u : CoreLang.Ty},
+  CoreTyping.MEq cx d μ ν →
+    CoreTyping.TyEqS cx d t u → CoreTyping.TyEqS cx d (CoreLang.Ty.ptr μ t) (CoreLang.Ty.ptr ν u)
+  | CoreTyping.TyEqS.ptrOpt : ∀ {cx : CoreTerm.Cx} {d : Nat} {μ ν : CoreLang.Mode} {t u : CoreLang.Ty},
+  CoreTyping.MEq cx d μ ν →
+    CoreTyping.TyEqS cx d t u → CoreTyping.TyEqS cx d (CoreLang.Ty.ptrOpt μ t) (CoreLang.Ty.ptrOpt ν u)
+  | CoreTyping.TyEqS.loc : ∀ {cx : CoreTerm.Cx} {d : Nat} {μ ν : CoreLang.Mode} {t u : CoreLang.Ty},
+  CoreTyping.MEq cx d μ ν →
+    CoreTyping.TyEqS cx d t u → CoreTyping.TyEqS cx d (CoreLang.Ty.loc μ t) (CoreLang.Ty.loc ν u)
+  | CoreTyping.TyEqS.word : ∀ {cx : CoreTerm.Cx} {d : Nat} {r s : CoreLang.Idx} {P : CoreLang.Proto},
+  CoreTyping.IEq cx d r s → CoreTyping.TyEqS cx d (CoreLang.Ty.word r P) (CoreLang.Ty.word s P)
+  | CoreTyping.TyEqS.word2 : ∀ {cx : CoreTerm.Cx} {d : Nat} {r s : CoreLang.Idx} {P : CoreLang.Proto2},
+  CoreTyping.IEq cx d r s → CoreTyping.TyEqS cx d (CoreLang.Ty.word2 r P) (CoreLang.Ty.word2 s P)
+  | CoreTyping.TyEqS.tok2 : ∀ {cx : CoreTerm.Cx} {d : Nat} {r s a b a' b' : CoreLang.Idx} {P : CoreLang.Proto2},
+  CoreTyping.IEq cx d r s →
+    CoreTyping.IEq cx d a a' →
+      CoreTyping.IEq cx d b b' → CoreTyping.TyEqS cx d (CoreLang.Ty.tok2 r P a b) (CoreLang.Ty.tok2 s P a' b')
+  | CoreTyping.TyEqS.epair : ∀ {cx : CoreTerm.Cx} {d : Nat} {r s : CoreLang.Idx} {P : CoreLang.ECounter},
+  CoreTyping.IEq cx d r s → CoreTyping.TyEqS cx d (CoreLang.Ty.epair r P) (CoreLang.Ty.epair s P)
+  | CoreTyping.TyEqS.tokE : ∀ {cx : CoreTerm.Cx} {d : Nat} {r s a a' : CoreLang.Idx} {P : CoreLang.ECounter},
+  CoreTyping.IEq cx d r s →
+    CoreTyping.IEq cx d a a' → CoreTyping.TyEqS cx d (CoreLang.Ty.tokE r P a) (CoreLang.Ty.tokE s P a')
+  | CoreTyping.TyEqS.tokNone : ∀ {cx : CoreTerm.Cx} {d : Nat} {r s : CoreLang.Idx},
+  CoreTyping.IEq cx d r s → CoreTyping.TyEqS cx d (CoreLang.Ty.tok r none) (CoreLang.Ty.tok s none)
+  | CoreTyping.TyEqS.tokSome : ∀ {cx : CoreTerm.Cx} {d : Nat} {r s a b : CoreLang.Idx} {P : CoreLang.Proto},
+  CoreTyping.IEq cx d r s →
+    CoreTyping.IEq cx d a b → CoreTyping.TyEqS cx d (CoreLang.Ty.tok r (some (P, a))) (CoreLang.Ty.tok s (some (P, b)))
+  | CoreTyping.TyEqS.share : ∀ {cx : CoreTerm.Cx} {d : Nat} {r s : CoreLang.Idx},
+  CoreTyping.IEq cx d r s → CoreTyping.TyEqS cx d (CoreLang.Ty.share r) (CoreLang.Ty.share s)
+  | CoreTyping.TyEqS.cap : ∀ {cx : CoreTerm.Cx} {d : Nat} {c : CoreLang.Cap} {r s : CoreLang.Idx},
+  CoreTyping.IEq cx d r s → CoreTyping.TyEqS cx d (CoreLang.Ty.cap c r) (CoreLang.Ty.cap c s)
+  | CoreTyping.TyEqS.mu : ∀ {cx : CoreTerm.Cx} {d : Nat} {t u : CoreLang.Ty}, CoreTyping.TyEqS cx d t u → CoreTyping.TyEqS cx d t.mu u.mu
+  | CoreTyping.TyEqS.tex : ∀ {cx : CoreTerm.Cx} {d : Nat} {κ : CoreLang.Kind} {t u : CoreLang.Ty},
+  CoreTyping.TyEqS cx d t u → CoreTyping.TyEqS cx d (CoreLang.Ty.tex κ t) (CoreLang.Ty.tex κ u)
+  | CoreTyping.TyEqS.iall : ∀ {cx : CoreTerm.Cx} {d : Nat} {t u : CoreLang.Ty},
+  CoreTyping.TyEqS cx (d + 1) t u → CoreTyping.TyEqS cx d t.iall u.iall
+  | CoreTyping.TyEqS.iex : ∀ {cx : CoreTerm.Cx} {d : Nat} {t u : CoreLang.Ty}, CoreTyping.TyEqS cx (d + 1) t u → CoreTyping.TyEqS cx d t.iex u.iex
+  | CoreTyping.TyEqS.refine : ∀ {cx : CoreTerm.Cx} {d : Nat} {t u : CoreLang.Ty} {ψ : CoreLang.Pred},
+  CoreTyping.TyEqS cx d t u → CoreTyping.TyEqS cx d (t.refine ψ) (u.refine ψ)
+  | CoreTyping.TyEqS.refineIni : ∀ {cx : CoreTerm.Cx} {d : Nat} {t u : CoreLang.Ty} {i j : CoreLang.Idx},
+  CoreTyping.IEq cx d i j →
+    CoreTyping.TyEqS cx d t u → CoreTyping.TyEqS cx d (t.refine (CoreLang.Pred.ini i)) (u.refine (CoreLang.Pred.ini j))
+  | CoreTyping.TyEqS.winD : ∀ {cx : CoreTerm.Cx} {d : Nat} {i l i2 l2 : CoreLang.Idx} {al : Nat} {wr : Bool} {mw : CoreLang.Wd},
+  CoreTyping.IEq cx d i i2 →
+    CoreTyping.IEq cx d l l2 →
+      CoreTyping.TyEqS cx d (CoreLang.Ty.opq (CoreLang.Opq.winD i l al wr mw))
+        (CoreLang.Ty.opq (CoreLang.Opq.winD i2 l2 al wr mw))

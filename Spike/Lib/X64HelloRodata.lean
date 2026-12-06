@@ -8,7 +8,7 @@ reused; only the label-carrying pieces are restated.
 
 hello.w's x86-64 `wc_rodata` is hello1.w's, byte for byte: the source's `let s = publish b` after the second
 exchange is lowered to `# fence st: no code under TSO`, which emits no instruction. **Deviation from AArch64**:
-AArch64's `wc_rodata` has a `dmb ishst` there, a node `.f` at which the source takes its publication
+AArch64's `wc_rodata` has a `dmb st` there, a node `.f` at which the source takes its publication
 (`FenceRun.pub` under `ms.pub`). Here there is no fence node: the post segment has hello1's nine nodes, the
 second exchange lands at `J4` (the control at `let s = publish b`), and the source takes its run at a `.st` fence
 (`hfen`, `FenceRun` under `ms.pub`, into `J5`) as a source-only stutter before the row of the node after the
@@ -87,7 +87,7 @@ entry with its arguments (at `J1`, the source advanced in the block), the return
 def rN : RN → ND
   | .e => ⟨lab ".Lwc_rodata.entry", oR, wJ R (rdJ J0)⟩
   | .call => ⟨lab "scc_rt_alloc", ⟨-48, []⟩, fun σ c => rdJ J1 σ c ∧ σ.regs.get64 .rbp = R.addr (-8) ∧
-      σ.regs.rdi.toBitVec = 257#64 ∧ σ.regs.rsi.toBitVec = 2#64 ∧ σ.regs.rdx.toBitVec = 3#64 ∧
+      σ.regs.rdi.toBitVec = 271#64 ∧ σ.regs.rsi.toBitVec = 2#64 ∧ σ.regs.rdx.toBitVec = 3#64 ∧
       σ.slot (-48) = (lab ".Lwc_rodata.x0").toBitVec⟩
 
 /-- **The exits**: the allocator's return at `.x15` (its return's facts, the frame record and `%rbp` kept),
@@ -143,7 +143,7 @@ any valid layout of `helloCells`, at a level-ending allocation (hello's level 0)
 (invariant `J0`, `%rsp` at the region's offset 0, the limit word's facts for its frame of 32 below the saved
 `%rbp`, `hlim`) to the allocator's heap abort.
 - The entry block takes a local run from each of `J0`'s controls to one of `J1` at the same state (`hloc`).
-- At `J1` the source is at a buffer allocation the allocator's premises hold for: header `257`, two elements
+- At `J1` the source is at a buffer allocation the allocator's premises hold for: header `271`, two elements
   of three units (`hq`).
 - The counter and the headers the allocator may store are unmapped in private memory under `F` (`hmem`).
 - An allocation of a fresh label lands in `ms.xa` (`hxa`, for every frame condition the call hands the
@@ -157,7 +157,7 @@ theorem hello_rodata_pre_runWF {W : Frag isa} {K : State → State → Prop}
       (σ.regs.rsp.toBitVec - 8#64 - (32 : Int64).toBitVec))
     (hloc : ∀ σ c, J0 σ c → ∃ c', LocalRun p c c' ∧ J1 σ c')
     (hq : ∀ σ c, J1 σ c → ∃ q : Call, q.OK ms (_root_.Executable.labels exe).label ∧ q.c0 = c ∧
-      q.h = 257#64 ∧ q.k = 2#64 ∧ q.u ms = 3#64)
+      q.h = 271#64 ∧ q.k = 2#64 ∧ q.u ms = 3#64)
     (hmem : ∀ q : Call, q.OK ms (_root_.Executable.labels exe).label → ∀ a : BitVec 64,
       (a = BitVec.ofNat 64 ms.ctr ∨ ∃ o, o + ms.units q.n q.τ ≤ ms.cells ∧ a.toNat = q.hdrAt ms o) →
       ∀ m, F m → Mem.loadInt m.dmem a 8 = none)

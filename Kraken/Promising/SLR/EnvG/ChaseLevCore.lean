@@ -181,7 +181,7 @@ theorem chaseLev_key {tid0 : Nat} {b t_o b' : Val} {tw tr_o : Time}
     -- so the owner's decrement is not in the thief's window `(tr2, tr1]`
     have h2 : tw ≤ tr2 := by
       refine Nat.not_lt.mp fun hlt => ?_
-      exact hs.window tw ⟨bot, b, tid0⟩ hlt (Nat.le_of_lt htw) ho.own rfl
+      exact hs.window tw ⟨bot, b, tid0, none⟩ hlt (Nat.le_of_lt htw) ho.own rfl
     have := hlate tr2 b' h2 hs.readBot
     omega
 
@@ -203,7 +203,7 @@ theorem chaseLev_key_facts {tid0 tid1 : Nat} {pl0 pl1 : Plan} {σ0 σ1 : State I
 value exceeds the slot's index `i` lies above a message of `s` by the owner
 `tid0`. -/
 def SlotPub (m : Memory) (bot s : Loc) (i : Nat) (tid0 : Nat) : Prop :=
-  ∀ ts v, m.read? bot ts = some v → i < v.toNat → ∃ tw x, tw < ts ∧ m.get? tw = some ⟨s, x, tid0⟩
+  ∀ ts v, m.read? bot ts = some v → i < v.toNat → ∃ tw x, tw < ts ∧ m.get? tw = some ⟨s, x, tid0, none⟩
 
 /-- **Slot `s` holds `x` once written**: every message of `s` has value `x`. -/
 def SlotOnce (m : Memory) (s : Loc) (x : Val) : Prop :=

@@ -247,11 +247,11 @@ admissible entry state `E`** (`hE`), no static label (`hs`), at a
 configuration with `CfgNeedOkA` (`hcfg`), given the code facts with no
 frames limit (`lowerNoneS_ofPlaceOK`): `Correct` over the target on parsed
 texts at `E`. -/
-theorem a64_lower_correctEC (hp : Scc.Lower.Accepted1 p = true) {em : Scc.Lower.A64.Emitted}
+theorem a64_lower_correctEC {lbs : Nat} (hp : Scc.Lower.Accepted1 p = true) {em : Scc.Lower.A64.Emitted}
     (hlow : Scc.Lower.A64.lowerAll? cfg p = .ok em) {Λ : Scc.Sem.Layout}
     (h : placeOKAt pcfg Λ (O) = true) (hs : ∀ l, Λ.static l = none) (hcfg : CfgNeedOkA pcfg = true)
     {B : Scc.Sem.Budget} {arch : WeakMem.Arch} {E : Entry} (hE : E.Ok (Ly h).Λ) :
-    Scc.Sem.Correct (TParE E) (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) p) (Ly h).Λ B
+    Scc.Sem.Correct (TParE E) (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) p) (Ly h).Λ B
       ((O).prog, (O).secs) := by
   obtain ⟨D, fsz, hD0, hD8, hD, hfu, H⟩ := userMainSW_ofPlaceOK (cells := B.cells) hp hlow h hcfg
   exact a64_lower_correctES_of_user hp hlow h hs hE hD0 hD8 hD
@@ -263,11 +263,11 @@ the placement check at a layout `Λ` (`h`) at a configuration with
 `CfgNeedOkA` (`hcfg`), the output is `Correct` over the kernel-model target
 at every entry state `E` that `Entry.Ok` admits, at `Λ` with no static
 label and the lowering's immediates. -/
-theorem a64_scc_correctE_closedAtC (Λ : Scc.Sem.Layout) (hp : Scc.Lower.Accepted1 p = true)
+theorem a64_scc_correctE_closedAtC {lbs : Nat} (Λ : Scc.Sem.Layout) (hp : Scc.Lower.Accepted1 p = true)
     (h : placeOKAt pcfg Λ (O) = true) (hcfg : CfgNeedOkA pcfg = true) {B : Scc.Sem.Budget}
     {arch : WeakMem.Arch} :
     ∀ E : Entry, E.Ok { Λ with static := fun _ => none, imms := Scc.Lower.imms1Of p } →
-      Scc.Sem.Correct (TParE E) (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) p)
+      Scc.Sem.Correct (TParE E) (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) p)
         { Λ with static := fun _ => none, imms := Scc.Lower.imms1Of p } B ((O).prog, (O).secs) :=
   have h' : placeOKAt pcfg { Λ with static := fun _ => none } (O) = true :=
     (Scc.Cert.PlaceOK.A64.placeOKAt_static pcfg Λ (O) (fun _ => none) Λ.imms).trans h
@@ -286,10 +286,10 @@ immediates.
 
 If the program exits, it exits as the source does; the theorem does not
 promise that it exits. -/
-theorem a64_scc_correctE_text_closedAtC (Λ : Scc.Sem.Layout) (hp : Scc.Lower.Accepted1 p = true)
+theorem a64_scc_correctE_text_closedAtC {lbs : Nat} (Λ : Scc.Sem.Layout) (hp : Scc.Lower.Accepted1 p = true)
     (h : placeOKAt pcfg Λ (O) = true) (hcfg : CfgNeedOkA pcfg = true) {asm : String}
     (hpa : Scc.Cert.Link.A64.parsesTo asm (O).prog (O).secs = true) {B : Scc.Sem.Budget} {arch : WeakMem.Arch} :
-    Scc.Sem.A64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch) p)
+    Scc.Sem.A64.CorrectE 1 (Scc.Sem.SrcSem.source (Spike.Lib.srcP1 arch lbs) p)
       { Λ with static := fun _ => none, imms := Scc.Lower.imms1Of p } B asm :=
   fun E hE =>
     let ⟨h1, h2⟩ := Scc.Cert.Link.A64.parsed_of_parsesTo hpa

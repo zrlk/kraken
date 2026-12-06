@@ -1,0 +1,76 @@
+% The scc manual: a checked document (cldoc).  Every block is UnElab source
+% (the core language with nested operands), read by WeakCore/USyntax.lean,
+% elaborated to the core language and checked by the core checker.  A block
+% that stops checking fails the build at its line.
+% Build and check: Scc/Manual/build.sh (part of Scc/Test/run.sh).
+%!cl syntax u
+\documentclass[10pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.2cm]{geometry}
+\title{scc manual}
+\author{}
+\date{}
+\begin{document}
+\maketitle
+
+\section{Hello, world}
+
+The program below prints a greeting from a spawned thread and waits for it,
+parking between checks.  It is written in the unelaborated core language
+(UnElab) and checked as a whole.
+\begin{cl}[check]
+def spin(n : Int) : Void = tail spin(n)
+def exit(n : Int) : Void =
+  let _ = exitEv n
+  tail spin(n)
+def emit8(a : LanesU8 * U64 * Int) : U64 =
+  let (w, cnt, j) = a
+  if (fcmp eq cnt (cvt U64 0)) = 1 then ret cnt
+  else
+    let _ = emit (lane w j)
+    let cnt1 = fop sub cnt (cvt U64 1)
+    if j = 7 then ret cnt1 else tail emit8(w, cnt1, j + 1)
+def printL{i, d}(a : {Loc pub Array[i+1+d] LanesU8 | ini >= i+1+d} * Int[i] * Int[d] * U64) : U64 =
+  let (s, iv, dv, cnt) = a
+  let cnt1 = emit8(load (s[iv]), cnt, 0)
+  if dv = 0 then ret cnt1
+  else
+    let un = nameI (dv - 1)
+    let jn = nameI (iv + 1)
+    tail printL{jn, un}(s, jn, un, cnt1)
+def print{m}(a : ({Loc pub Array[m] LanesU8 | ini >= m} * Int[m]) * Int) : Unit =
+  let ((s, mv), n) = a
+  let cnt = cvt U64 n
+  if mv = 0 then ret ()
+  else
+    let kn = nameI (mv - 1)
+    let z = nameI 0
+    let _ = printL{z, kn}(s, z, kn, cnt)
+    ret ()
+def hello(u : Unit) : exists q. ({Loc pub Array[q] LanesU8 | ini >= q} * Int[q]) * Int =
+  let m = nameI 2
+  let b = newBuf[LanesU8] m
+  let _ = xchg b[0] (asLanes U8 8583909746840200520)
+  let _ = xchg b[1] (asLanes U8 44634501743)
+  ret (pack ((publish b, m), 13) at m : exists a. ({Loc pub Array[a] LanesU8 | ini >= a} * Int[a]) * Int)
+def worker(a : ((exists q. ({Loc pub Array[q] LanesU8 | ini >= q} * Int[q]) * Int) * Ptr pub Int) * ThreadId) : Unit =
+  let ((sl0, c), j) = a
+  let <q, sl> = unpack sl0
+  let _ = print{q}(sl)
+  let _ = store rel c 1
+  let _ = unpark j
+  ret ()
+def waitLoop(c : Ptr pub Int) : Int =
+  if (load acq c) = 1 then ret 0 else
+    let _ = park ()
+    tail waitLoop(c)
+def main(u : Unit) : Int =
+  let sl = hello(())
+  let c = publish (new[Int] (zero[Int]))
+  let me = current ()
+  let t = spawn worker ((sl, c), me) : ((exists q. ({Loc pub Array[q] LanesU8 | ini >= q} * Int[q]) * Int) * Ptr pub Int) * ThreadId
+  tail waitLoop(c)
+\end{cl}
+
+\end{document}

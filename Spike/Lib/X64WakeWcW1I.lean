@@ -46,6 +46,8 @@ import Spike.Lib.X64WakePlacedLy
 import Spike.Lib.X64WakeWcSp4W
 import Spike.Lib.Hello1Runs
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.WakeWcW1I
 
 open CoreLang CoreTerm
@@ -244,12 +246,12 @@ set_option hygiene false in
 local notation "WfL" => fun s c => Wf (Ly).Λ (Spike.Lib.X64.PhRec.μ (Ly)) (ownGXW (Ly) (ntA (Ly).lab))
   (WakeOD.arW hpw i) wakeSrc Dt (Spike.Lib.X64.WriteAb.Ab (Ly).lab) (WakeOD.ClW hpw i)
   (Spike.Lib.X64.ThreadsAb.Ac (Ly).lab pfxM) (fun _ _ _ => False)
-  (Spike.Lib.X64ConsumerA.upd (Spike.Lib.X64WakeLoadT.L0T (Ly).Λ) l b)
-  (Spike.Lib.X64ConsumerA.updN (Spike.Lib.X64WakeLoadT.ls0T ls0) l n) s c []
+  (Spike.Lib.X64ConsumerA.upd (Spike.Lib.X64WakeLoadT.L0T lbs (Ly).Λ) l b)
+  (Spike.Lib.X64ConsumerA.updN (Spike.Lib.X64WakeLoadT.ls0T lbs ls0) l n) s c []
 
 set_option hygiene false in
 /-- `h1`'s level at no frames. -/
-local notation "Wq" => fun s c => WakeOPremW.W1W asm hpw i E Dt Ctx ls0 l b n s c []
+local notation "Wq" => fun s c => WakeOPremW.W1W lbs asm hpw i E Dt Ctx ls0 l b n s c []
 
 /-- **A block inside `Wf` at `W1W`'s parameters is inside `W1W`**, at no
 outside move (the target's marks are `PhRec.μ`, `AbOffW.marks_target`). -/
@@ -286,10 +288,10 @@ theorem wcMainW_wf (hpg : o.prog = wakeCells) (hlo : (Ly).Λ.code.lo = lo)
         (t2 (Ly).lab + 56#64).toNat < (WakeOD.arW hpw i).heap + 16 * (WakeOD.arW hpw i).cells) ∧
       (⟨t2 (Ly).lab + 56#64, 8⟩ : Loc) ≠ (WakeOD.arW hpw i).ctrLoc)
     (hst : WcMidW (fun s _ => SFactsSt2 (Ly).Λ (Spike.Lib.X64.PhRec.μ (Ly)) (ownGXW (Ly) (ntA (Ly).lab)) s) K'
-      (Ly).exe (Ly).endPc R F F₂ ms J0 (QB l b))
-    (hpl : WcMainW (fun s c => PlacedSE (Ly).Λ (Spike.Lib.X64ConsumerA.upd (Spike.Lib.X64WakeLoadT.L0T (Ly).Λ) l b)
-      s c []) (fun _ _ => False) (Ly).exe (Ly).endPc R F F₂ ms J0 (QB l b)) :
-    WcMainW Wq (fun _ _ => False) (Ly).exe (Ly).endPc R F F₂ ms J0 (QB l b) := by
+      (Ly).exe (Ly).endPc R F F₂ ms J0 (QB lbs l b))
+    (hpl : WcMainW (fun s c => PlacedSE (Ly).Λ (Spike.Lib.X64ConsumerA.upd (Spike.Lib.X64WakeLoadT.L0T lbs (Ly).Λ) l b)
+      s c []) (fun _ _ => False) (Ly).exe (Ly).endPc R F F₂ ms J0 (QB lbs l b)) :
+    WcMainW Wq (fun _ _ => False) (Ly).exe (Ly).endPc R F F₂ ms J0 (QB lbs l b) := by
   have hlab : ∀ l x, codeLabel lo wakeCells l = some x → (Ly).lab l = Int64.ofNat x :=
     fun l x h => PlaceWX.hlab_ofPlaceWX hpw i l x (by rw [hlo, hpg]; exact h)
   have hΛ : (Ly).Λ.abortLbl = Scc.Cert.Link.abortName := PlaceWX.abortLbl_of_placeWX (PlaceWX.link i hpw)
@@ -387,14 +389,14 @@ theorem wcMainW_wfB (hpg : o.prog = wakeCells) (hlo : (Ly).Λ.code.lo = lo)
     (hpa : Scc.Sem.X64.cellsOf asm = some o.prog)
     {F0 : MachineData → Prop} {R : Region} {F F₂ : MachineData → Prop} {ms : Spike.Lib.MemSide isa}
     {J0 : Spike.Lib.X64.AS → Ctl → Prop} {t : UInt64} {K' : State → State → Prop}
-    (hB : BoxPure (Ly) F0 n R F J0 t) (hl : Spike.Lib.X64WakeLoadT.L0T (Ly).Λ l = none)
+    (hB : BoxPure (Ly) F0 n R F J0 t) (hl : Spike.Lib.X64WakeLoadT.L0T lbs (Ly).Λ l = none)
     (htid : ∀ m, F m → Mem.loadInt m.dmem (t2 (Ly).lab + 56#64) 8 = none)
     (hoffT : ¬ ((WakeOD.arW hpw i).heap ≤ (t2 (Ly).lab + 56#64).toNat ∧
         (t2 (Ly).lab + 56#64).toNat < (WakeOD.arW hpw i).heap + 16 * (WakeOD.arW hpw i).cells) ∧
       (⟨t2 (Ly).lab + 56#64, 8⟩ : Loc) ≠ (WakeOD.arW hpw i).ctrLoc)
     (hst : WcMidW (fun s _ => SFactsSt2 (Ly).Λ (Spike.Lib.X64.PhRec.μ (Ly)) (ownGXW (Ly) (ntA (Ly).lab)) s) K'
-      (Ly).exe (Ly).endPc R F F₂ ms J0 (QB l b)) :
-    WcMainW Wq (fun _ _ => False) (Ly).exe (Ly).endPc R F F₂ ms J0 (QB l b) := by
+      (Ly).exe (Ly).endPc R F F₂ ms J0 (QB lbs l b)) :
+    WcMainW Wq (fun _ _ => False) (Ly).exe (Ly).endPc R F F₂ ms J0 (QB lbs l b) := by
   have hpl := WakePh.PlacedLy.wcMainW_placed (F₂ := F₂) (exe := (Ly).exe) (endPc := (Ly).endPc) (ms := ms)
     (b := b) hB hl
   obtain ⟨⟨hR, -, -, hRlo, hhi⟩, -⟩ := hB

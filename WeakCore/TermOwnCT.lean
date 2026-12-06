@@ -52,8 +52,8 @@ theorem items_of_list {E : TEnv} {s : St} {f : Ts → Res} {l : AllocLabel} {c :
 
 #print axioms items_of_list
 
-/-- **The owner's cover at a label whose own-promise units have own-promise coherence tails.** -/
-theorem overCr_tail {E : TEnv} {s : St} {f : Ts → Res} {l : AllocLabel} {c : Cell}
+/-- `overCr_tail` at any guard `G` with `GuardOK G` (`overCr_tail` is its `WinG` instance). -/
+theorem overCr_tailG {G : TermGuardG.Guard} {E : TEnv} {s : St} {f : Ts → Res} {l : AllocLabel} {c : Cell}
     (hT : ∀ t m, t ∈ s.promises → s.mem[t]? = some m → m.loc.label = l → TailP s m.loc)
     (hPA : PromAbove s)
     (hnu : ∀ t m, t ∈ s.promises → s.mem[t]? = some m → m.val ≠ .undef)
@@ -62,7 +62,7 @@ theorem overCr_tail {E : TEnv} {s : St} {f : Ts → Res} {l : AllocLabel} {c : C
       TermOverCr.CrItemQ E s f l c x ∧
       (∀ usS i o, accs x.2.2.1 = some usS → x.2.2.2.2.2 i = true → InAcc usS i o →
         ∃ t0, TermPlant.LowOwn s ⟨l, x.2.1 + o⟩ t0) ∧ TermOverCr.HolderLow s l [x]) :
-    TermOverCr.OverCrE E s f l c := by
+    TermGuardG.OverCrEG G E s f l c := by
   obtain ⟨L, hnd, hit, hwa, hHL, hcov⟩ := items_of_list (E := E) (s := s) (f := f) (l := l) (c := c)
     (fun t => t ∈ s.promises ∧ ∃ m, s.mem[t]? = some m ∧ m.loc.label = l ∧ ¬ WordUnit E m.loc ∧ f t ≠ .zero)
     (fun t ⟨ht, m, hm, hl, hw, hnz⟩ => hitem t m ht hm hl hw hnz) s.promises
@@ -73,6 +73,21 @@ theorem overCr_tail {E : TEnv} {s : St} {f : Ts → Res} {l : AllocLabel} {c : C
     have := hT tw m hlo.1 hm (by rw [hml])
     rwa [hml] at this
   exact absurd hov (TermOwnCP.noOver_tail hT' hPA hlo (fun m' hm' => hnu tw m' hlo.1 hm') hv)
+
+#print axioms overCr_tailG
+
+/-- **The owner's cover at a label whose own-promise units have own-promise coherence tails.** -/
+theorem overCr_tail {E : TEnv} {s : St} {f : Ts → Res} {l : AllocLabel} {c : Cell}
+    (hT : ∀ t m, t ∈ s.promises → s.mem[t]? = some m → m.loc.label = l → TailP s m.loc)
+    (hPA : PromAbove s)
+    (hnu : ∀ t m, t ∈ s.promises → s.mem[t]? = some m → m.val ≠ .undef)
+    (hitem : ∀ t m, t ∈ s.promises → s.mem[t]? = some m → m.loc.label = l → ¬ WordUnit E m.loc →
+      f t ≠ .zero → ∃ x : Ts × Nat × Ty × List Word × Res × (Nat → Bool), x.1 = t ∧
+      TermOverCr.CrItemQ E s f l c x ∧
+      (∀ usS i o, accs x.2.2.1 = some usS → x.2.2.2.2.2 i = true → InAcc usS i o →
+        ∃ t0, TermPlant.LowOwn s ⟨l, x.2.1 + o⟩ t0) ∧ TermOverCr.HolderLow s l [x]) :
+    TermOverCr.OverCrE E s f l c :=
+  overCr_tailG (G := TermGuardG.winGg) hT hPA hnu hitem
 
 #print axioms overCr_tail
 

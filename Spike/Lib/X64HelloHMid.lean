@@ -32,6 +32,8 @@ import Spike.Lib.X64HelloWcW1
 import Spike.Lib.X64HelloWcInv
 import Spike.Lib.X64HelloMainPreSrc
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloHMid
 
 open CoreLang CoreTerm
@@ -74,20 +76,23 @@ instance's `ws`. -/
 def slWsH (l : WeakMem.AllocLabel) : List TermRun.Word :=
   [TermRun.cst (.loc ⟨l, 0⟩ 0), TermRun.cst (.num 2), TermRun.cst (.num 13)]
 
+variable (lbs) in
 /-- **The box's source facts** at `l` (`b`): `boxTermH`, no hold, `o` at `l`'s owned locative, `me` at main's,
 `sl` at the words `ws`. -/
 def QBH (l : WeakMem.AllocLabel) (b : Nat) (ws : List TermRun.Word) (l' : WeakMem.AllocLabel) (A : Nat) (c : Ctl) :
     Prop :=
   l' = l ∧ A = b ∧ c.term = boxTermH ∧ c.hold = none ∧
     TermRun.evalAt c.env (.var "o") = some (.ptr .own .int, [TermRun.cst (.loc ⟨l, 0⟩ 0)]) ∧
-    TermRun.evalAt c.env (.var "me") = some (.tid, [TermRun.cst (.loc ⟨mainTidLbl 2, 0⟩ 0)]) ∧
+    TermRun.evalAt c.env (.var "me") = some (.tid, [TermRun.cst (.loc ⟨mainTidLbl lbs, 0⟩ 0)]) ∧
     TermRun.evalAt c.env (.var "sl") = some (slTy, ws)
 
+variable (lbs) in
 /-- **The source at the clone** at `l` (`b`): `SpawnSrcH l ws` at the box's words `ws`. -/
 def SBH (l : WeakMem.AllocLabel) (b : Nat) (ws : List TermRun.Word) (l' : WeakMem.AllocLabel) (A : Nat) (c : Ctl) :
     Prop :=
-  l' = l ∧ A = b ∧ SpawnSrcH l ws c
+  l' = l ∧ A = b ∧ SpawnSrcH lbs l ws c
 
+variable (lbs) in
 /-- **The box's landing with its ghosts** at `l`, `b`, `n` under `ms0`: `BoxPureH` and the instance's extra `G`
 at the ghosts, `bXH` with the thread pointer `t`, the source facts `QBH`. -/
 def BoxMH (L : RuntimeLayout) (ms0 : MemSide isa) (F0 : MachineData → Prop)
@@ -95,12 +100,13 @@ def BoxMH (L : RuntimeLayout) (ms0 : MemSide isa) (F0 : MachineData → Prop)
     (ws : List TermRun.Word) (n : Nat) (s : State) (c : Ctl) : Prop :=
   ∃ (R : Region) (F : MachineData → Prop) (J1 : AS → Ctl → Prop) (t : UInt64),
     BoxPureH L F0 n R F J1 t ∧ G R F J1 t ∧
-    (At L.exe L.endPc R F (bXH ms0 L.lab J1 l b) s c ∧ TP t s) ∧ QBH l b ws l b c
+    (At L.exe L.endPc R F (bXH ms0 L.lab J1 l b) s c ∧ TP t s) ∧ QBH lbs l b ws l b c
 
 /-- **The fence the hat runs in**: the level `W` at no frames, off the clone's pc and the take site's. -/
 def WBH (L : RuntimeLayout) (W : FragS isa) : Frag isa := fun s c =>
   W s c [] ∧ pcOf s ≠ clonePcH L ∧ pcOf s ≠ (L.lab Ret0.StackTake.siteL).toBitVec.toNat
 
+variable (lbs) in
 /-- **main at the clone's `syscall`** (the hat's post with the box's ghosts; wake's `CloneP`): no frames, inside
 `W` and `Wc`, at `wcNSH` in the box's region (base `%rsp + 128`) with `BoxPureH` and `G` at its ghosts, the
 caller's saves `FrMGH`, the box's cell `b`, the source at `SpawnSrcH l ws` (the box's words `ws`), the thread
@@ -112,7 +118,7 @@ def CloneMidH (L : RuntimeLayout) (F0 : MachineData → Prop)
   fs = [] ∧ W s c [] ∧ Wc s c ∧
     ∃ (R : Region) (F : MachineData → Prop) (J1 : AS → Ctl → Prop) (t : UInt64)
       (sl : BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64) (me cA : BitVec 64) (fr : BitVec 64 × BitVec 64),
-      BoxPureH L F0 n R F J1 t ∧ G R F J1 t ∧ FrMGH J1 fr sl me ∧ cA.toNat = b ∧ SpawnSrcH l ws c ∧
+      BoxPureH L F0 n R F J1 t ∧ G R F J1 t ∧ FrMGH J1 fr sl me ∧ cA.toNat = b ∧ SpawnSrcH lbs l ws c ∧
       At L.exe L.endPc R F (wcNSH L.lab c (tH L.lab) (kOf L.lab) sl me cA fr) s c ∧
       (R.base.toNat : Int) = (s.st.1.regs.get64 .rsp).toNat + 128 ∧ TP t s
 
@@ -128,7 +134,7 @@ base is both `%rsp + 128` and 96 below the top). -/
 theorem CloneMidH.post {L : RuntimeLayout} {F0 : MachineData → Prop}
     {G : Region → (MachineData → Prop) → (AS → Ctl → Prop) → UInt64 → Prop} {W : FragS isa}
     {Wc : Frag isa} {l : WeakMem.AllocLabel} {b n : Nat} {ws : List TermRun.Word} {s : State} {c : Ctl}
-    {fs : List TermRun.Frame} (h : CloneMidH L F0 G W Wc l b ws n s c fs) : ∃ t, ClonePostH L L.endPc t s c := by
+    {fs : List TermRun.Frame} (h : CloneMidH lbs L F0 G W Wc l b ws n s c fs) : ∃ t, ClonePostH L L.endPc t s c := by
   obtain ⟨-, -, -, R, F, J1, t, sl, me, cA, fr, ⟨-, hal, -, -, -, htop, ht, -⟩, -, -, -, -, hA, hb, htp⟩ := h
   exact ⟨t, clonePostH_of hal hA hb htp (by omega) (pin8_toBitVec ht)⟩
 

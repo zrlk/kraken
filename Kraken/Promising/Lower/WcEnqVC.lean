@@ -114,7 +114,7 @@ theorem vc_e_linkw (hL : QLocs2 P) (hph : PhOk P ph) (σ : State isa) {y3 y4 : V
     rw [hW.rel_w hq, planE2_give]
     obtain ⟨rF, E⟩ := hanc.erase
     obtain ⟨ha, h1'⟩ := read_at_append hanc h1
-      ⟨⟨BitVec.setWidth 64 y3 + 8, 8⟩, BitVec.setWidth 128 ph.n, 0⟩
+      ⟨⟨BitVec.setWidth 64 y3 + 8, 8⟩, BitVec.setWidth 128 ph.n, 0, Option.none⟩
     have hTL : TailLoc P _ _ ⟨BitVec.setWidth 64 y3 + 8, 8⟩ := ⟨a, y3, ha, h1', rfl⟩
     intro _
     refine ⟨_, 0, Memory.get?_append_last _ _, fun hl => ⟨?_, hTL, tr, old, htr,

@@ -61,11 +61,26 @@ theorem promPos_promise {c : Cfg} {i : Nat} {a : Address} {v : WeakMem.Val} {w :
     · simp only [e, ↓reduceIte] at hj
       exact hc _ _ hj t ht
 
+/-- (Dev) A havoc move only removes promises of its thread (`stepStore_appUp`). -/
+theorem promPos_havoc {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} {i : Nat}
+    (h : HavocStep k arch c i c') (hc : PromPos c) : PromPos c' := by
+  obtain ⟨th, th', hth, hth', -, -, hoth, -, -, -⟩ := h.st
+  obtain ⟨th2, hth2, hsub⟩ := TermCert.havoc_keep (fun _ _ P => ∀ t ∈ P, t ∈ th.promises) h hth (fun _ h => h)
+    fun _ _ _ _ _ _ hs hq t ht => hq t ((TermCert.stepStore_appUp hs).2.2.1 t ht)
+  intro j t1 hj t ht
+  by_cases e : j = i
+  · subst e
+    rw [hth2] at hj; cases hj
+    exact hc _ _ hth t (hsub t ht)
+  · rw [hoth j e] at hj
+    exact hc _ _ hj t ht
+
 theorem promPos_step {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg}
     (h : Step p k arch c c') (hc : PromPos c) : PromPos c' := by
   cases h with
   | thread i hs _ => exact promPos_thread hs hc
   | prom i a v w _ hw _ => exact promPos_promise hw hc
+  | havoc i _ hs _ => exact promPos_havoc hs hc
 
 /-- **PromPos along runs**, given the `Sp`-arm. -/
 theorem promPos_steps {p : Prog} {k : Promises.Knobs} {arch : Arch} {Sp : Cfg → Cfg → Prop} {c c' : Cfg}

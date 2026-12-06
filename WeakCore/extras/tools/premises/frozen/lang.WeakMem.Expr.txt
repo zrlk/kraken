@@ -1,0 +1,5 @@
+WeakMem.Expr : Type
+  | WeakMem.Expr.const : WeakMem.Val → WeakMem.Expr
+  | WeakMem.Expr.reg : WeakMem.Reg → WeakMem.Expr
+WeakMem.Reg : Type
+WeakMem.Val : Type

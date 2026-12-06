@@ -17,6 +17,8 @@ alignment; the dispatcher's `j*` blocks are at `+16` and the stub's at
 import Spike.Lib.X64WakeRefLay
 import Spike.Lib.X64WakeHAbStub
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.WakeRefNoWr
 
 open Kraken Kraken.Promising Kraken.Promising.X64 Scc.Sem Scc.Sem.X64
@@ -98,7 +100,7 @@ local notation "Ly" => RuntimeLayout.ofPlaceWX hp i
 /-- **`RefNoWr`**: `NoWrW` at every node of the threads abort path. -/
 theorem refNoWr {asm : Asm} (hpa : cellsOf asm = some o.prog) (hwp : cellsOf asm = some wakeCells)
     (hlo0 : Λ0.code.lo = lo) (ls0 : Spike.Lib.X64Consumer.Lsize) (l : WeakMem.AllocLabel) (b n : Nat) :
-    RefNoWr hp i ls0 l b n := by
+    RefNoWr lbs hp i ls0 l b n := by
   intro R m0 cP cA mT m1 σC c0 hpre _
   obtain ⟨hR', hlo', hhi'⟩ := callee_of_pre hp i hpre
   have hprog := Spike.Lib.X64.WakeSrcCtl.prog_W hp i hpa hwp

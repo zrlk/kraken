@@ -1,0 +1,1 @@
+reject_devarr_noifnull.w:2:1: error: type error in 'f': idx needs a buffer

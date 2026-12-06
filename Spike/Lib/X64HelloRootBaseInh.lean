@@ -25,6 +25,8 @@ import Spike.Lib.X64HelloRootOkb
 import Spike.Lib.X64HelloLandRU
 import Spike.Lib.X64HelloRootL1U
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.RootBaseInh
 
 open Spike.Lib.X64.Rt (RuntimeLayout)
@@ -70,23 +72,24 @@ set_option hygiene false in
 local notation "AW" => Spike.Lib.X64.WakeOD.arW F.hp (iRdM Λ0)
 
 set_option hygiene false in
-local notation "MS2" => Spike.Lib.X64.HelloPh.H2RtX.ms2HX SccCode.helloAsm F.hp (iRdM Λ0) E
+local notation "MS2" => Spike.Lib.X64.HelloPh.H2RtX.ms2HX lbs SccCode.helloAsm F.hp (iRdM Λ0) E
 
 set_option hygiene false in
 local notation "OW" => Spike.Lib.X64.HelloPh.ownGHXW (Ly) (Spike.Lib.X64.Rt.Reserve.ntA (Ly).lab)
 
 set_option hygiene false in
 local notation "CR" => Spike.Lib.X64.HelloPh.RootUL.CtxU F.hp (i0M Λ0)
-  (Spike.Lib.X64.HelloPh.LandRU.CtxRdHg (asm := SccCode.helloAsm) F.hp (i0M Λ0) E (fun _ => True) ls (OW))
+  (Spike.Lib.X64.HelloPh.LandRU.CtxRdHg lbs (asm := SccCode.helloAsm) F.hp (i0M Λ0) E (fun _ => True) ls (OW))
 
+variable (lbs) in
 /-- **The base's rest at `hello_root_inv`'s choices** (its `let R`). -/
 noncomputable def restEX (E : Scc.Sem.Entry) (ls : Spike.Lib.X64Consumer.Lsize) :
-    RootPlug.RootRest (Ly) (L0T (Ly).Λ) (AW) (MS2) where
+    RootPlug.RootRest (Ly) (L0T lbs (Ly).Λ) (AW) (MS2) where
   Dt := Spike.Lib.X64.WakeWf.DtW
   Ctx := CR
   ls := ls
-  frM := Spike.Lib.X64HelloRdCf.frH Spike.Lib.X64.HelloPh.C0S.c0S.env
-  msB := RootOkb.msBH (asm := SccCode.helloAsm) F.hp (i0M Λ0) E ls
+  frM := Spike.Lib.X64HelloRdCf.frH (Spike.Lib.X64.HelloPh.C0S.c0S lbs).env
+  msB := RootOkb.msBH lbs (asm := SccCode.helloAsm) F.hp (i0M Λ0) E ls
   F0 := fun m => ∃ v m1 σ1, Spike.Lib.X64.Flow.HelloM.wcF
     (Spike.Lib.X64.WakePh.MainGlue.RS Spike.Lib.X64.HelloPh.StartH0G.helloLsw v) Spike.Lib.X64.HelloPh.StartH0G.helloD
     (Spike.Lib.X64.WakePh.MainGlue.FS (Ly) (Spike.Lib.X64.Rt.rS0 (Ly)) Spike.Lib.X64.HelloPh.StartH0G.helloLsw 0#64 v)
@@ -94,23 +97,25 @@ noncomputable def restEX (E : Scc.Sem.Entry) (ls : Spike.Lib.X64Consumer.Lsize) 
   hokb := RootPlugX.hokb_HX F.hp (i0M Λ0) E ls hc_H
   hg := RootPlugX.hg_HX F.hp (i0M Λ0) E ls
 
+variable (lbs) in
 /-- **The root's base** at the linked layout, from the listing's parse (`RootPlugX.toBaseX` of `restEX`). -/
 noncomputable def baseEX (hparse : parsesTo SccCode.helloAsm SccCode.helloCells SccCode.helloSecs = true)
     (E : Scc.Sem.Entry) (ls : Spike.Lib.X64Consumer.Lsize) :
-    HelloRootBase (Ly) (L0T (Ly).Λ) (AW) (MS2) :=
-  RootPlugX.toBaseX F.hp (i0M Λ0) SccCode.helloAsm E (F.restEX E ls) (parsed_of_parsesTo hparse).1
+    HelloRootBase (Ly) (L0T lbs (Ly).Λ) (AW) (MS2) :=
+  RootPlugX.toBaseX lbs F.hp (i0M Λ0) SccCode.helloAsm E (F.restEX lbs E ls) (parsed_of_parsesTo hparse).1
     (parsed_of_parsesTo hparse).1 F.hlo F.hA13 hc_H
 
+variable (lbs) in
 /-- **The root's premises** at the linked layout (`HelloRootBase.toPremX` of `baseEX`). -/
 noncomputable def premEX (hparse : parsesTo SccCode.helloAsm SccCode.helloCells SccCode.helloSecs = true)
-    (E : Scc.Sem.Entry) (ls : Spike.Lib.X64Consumer.Lsize) : HelloRootPremX (Ly) (L0T (Ly).Λ) :=
-  (F.baseEX hparse E ls).toPremX F.hp (i0M Λ0) E F.hA13 F.hpin2 F.hstat
+    (E : Scc.Sem.Entry) (ls : Spike.Lib.X64Consumer.Lsize) : HelloRootPremX lbs (Ly) (L0T lbs (Ly).Λ) :=
+  (F.baseEX lbs hparse E ls).toPremX lbs F.hp (i0M Λ0) E F.hA13 F.hpin2 F.hstat
 
 /-- `premEX`'s third level is the root's `W2Ig ownGHXW` at `DtW` and the root's contexts (by `rfl`). -/
 example (hparse : parsesTo SccCode.helloAsm SccCode.helloCells SccCode.helloSecs = true)
     (E : Scc.Sem.Entry) (ls : Spike.Lib.X64Consumer.Lsize) :
-    (F.premEX hparse E ls).W2 = Spike.Lib.X64.HelloPh.W2Ig (OW) (Ly) (AW) Spike.Lib.X64.WakeWf.DtW (CR)
-      (L0T (Ly).Λ) (Spike.Lib.X64WakeLoadT.ls0T ls) := rfl
+    (F.premEX lbs hparse E ls).W2 = Spike.Lib.X64.HelloPh.W2Ig (OW) (Ly) (AW) Spike.Lib.X64.WakeWf.DtW (CR)
+      (L0T lbs (Ly).Λ) (Spike.Lib.X64WakeLoadT.ls0T lbs ls) := rfl
 
 end LayoutEX
 

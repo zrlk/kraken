@@ -1,0 +1,3 @@
+CoreLang.KEnv : Type
+  := List (Option CoreLang.Kind)
+CoreLang.Kind : Type

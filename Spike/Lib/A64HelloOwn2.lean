@@ -7,7 +7,7 @@ hello.w's listing (`SccCode.helloProg`).
 
 The values are wake's (`WakePh.ownV`, ISA- and program-generic) except the
 second TCB's length: hello's `wc_main` header is `0xC00C03`
-(`movz x0, #4099; movk x0, #192, lsl #16`: twelve words of the thread's
+(`movz x0, #4127; movk x0, #192, lsl #16`: twelve words of the thread's
 record, three of its arguments), so `scc_rt_pinned_next` goes `112 → 272`
 (wake's `112 → 240`).
 
@@ -39,8 +39,8 @@ open Spike.Lib.A64.WakePh (ownV ownW ownW_eq)
 
 /-! ## The values -/
 
-/-- `wc_main`'s header for the second TCB in hello.w (`movz x0, #4099; movk x0, #192, lsl #16`). -/
-abbrev hdr2H : BitVec 64 := 12587011#64
+/-- `wc_main`'s header for the second TCB in hello.w (`movz x0, #4127; movk x0, #192, lsl #16`). -/
+abbrev hdr2H : BitVec 64 := 12587039#64
 
 /-- The second TCB's bytes after the first's 112. -/
 theorem pn2H_eq : 112#64 + Spike.Lib.A64.Flow.Ret0.AllocTcb.lenOf hdr2H = 272#64 := by decide

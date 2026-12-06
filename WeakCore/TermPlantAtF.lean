@@ -312,7 +312,14 @@ theorem projM_fm {g : G} {s : St} {ty : Ty} {ws : List Word}
 
 theorem evalOp_fm {g : G} {env : Env} {σs : List Ty} {s : St} {op : Op}
     {r : St × Ty × List Word} (h : r ∈ evalOp g env σs s op) : FM s r.1 := by
-  cases op <;> simp only [evalOp] at h
+  cases op
+  case devNew =>
+    rcases evalOp_devNew h with rfl | ⟨_, _, _, _, -, -, -, hx, rfl⟩ | ⟨_, _, _, -, -, -, rfl | rfl⟩
+    · exact FM.refl _
+    · exact FM.trans (alloc_fm hx) (fenceS_fm _ _)
+    · exact FM.refl _
+    · exact FM.trans (allocBuf_fm _ _ _ _) (fenceS_fm _ _)
+  all_goals simp only [evalOp] at h
   all_goals (try simp only [ol, bind, Option.bind, pure, Option.map] at h)
   all_goals (repeat' (first | (split at h) | (dsimp only at h; split at h)))
   all_goals first

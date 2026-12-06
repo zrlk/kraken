@@ -1,0 +1,9 @@
+WeakMem.RmwKind : Type
+  | WeakMem.RmwKind.swap : WeakMem.RmwKind
+  | WeakMem.RmwKind.cas : WeakMem.Val → WeakMem.RmwKind
+  | WeakMem.RmwKind.add : WeakMem.RmwKind
+  | WeakMem.RmwKind.or : WeakMem.RmwKind
+  | WeakMem.RmwKind.and : WeakMem.RmwKind
+  | WeakMem.RmwKind.xor : WeakMem.RmwKind
+  | WeakMem.RmwKind.addW : Nat → WeakMem.RmwKind
+WeakMem.Val : Type

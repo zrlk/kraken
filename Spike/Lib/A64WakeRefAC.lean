@@ -8,6 +8,8 @@ wake.w): `WakeRefStub.RefAC`, from `StubW.stubTW_sfactsAC` at the instance
 -/
 import Spike.Lib.A64WakeRefAg
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeRefStub
 
 open CoreLang CoreTerm
@@ -56,7 +58,7 @@ for `l` fresh in the start's labels (`hl`). -/
 theorem refAC (hpa : textProgram SccCertificate.asm = .ok o.prog)
     (hwp : textProgram SccCertificate.asm = .ok wakeProg) (hlo : Λ0.code.lo = Spike.Lib.A64.WakePh.lo)
     (ls0 : Lsize) {l : WeakMem.AllocLabel} {b : Nat} (n : Nat)
-    (hl : Spike.Lib.WakeLoadT.L0T (Ly).Λ l = none) : RefAC hp i ls0 l b n := by
+    (hl : Spike.Lib.WakeLoadT.L0T lbs (Ly).Λ l = none) : RefAC lbs hp i ls0 l b n := by
   intro R m0 cP cA mT m1 σC c0 hpre hE
   obtain ⟨hsrc, hcA, hmT, hR, hal, hlo', hhi, -⟩ := hpre
   obtain ⟨hR', hal', hlo'', hhi'⟩ := callee80 hR hal hlo' hhi
@@ -91,7 +93,7 @@ theorem refAC (hpa : textProgram SccCertificate.asm = .ok o.prog)
   have hctl := Spike.Lib.WakeSrcCtl.spawnSrc_ctl hsrc
   have hc0 : c0 = cP := hE.1
   have hc : Spike.Lib.A64.StubW.RefCtl (Ly).Λ Spike.Lib.WakeT1.wakeSrc (fun s _ => ownW hp i s)
-      (Spike.Lib.A64ConsumerA.upd (Spike.Lib.WakeLoadT.L0T (Ly).Λ) l b)
+      (Spike.Lib.A64ConsumerA.upd (Spike.Lib.WakeLoadT.L0T lbs (Ly).Λ) l b)
       (fun m => DFrame R m0 m ∧ CKept R (-80) (-48) 0 m1 m ∧ Abs R oP m1 σC) c0 [] := {
     noRet := fun _ => hc0 ▸ hctl.1,
     cell := hc0 ▸ hctl.2.cell,
@@ -116,7 +118,7 @@ theorem refAC (hpa : textProgram SccCertificate.asm = .ok o.prog)
   have he7 : (Ly).lab Spike.Lib.A64.Abort.threads.entry + Int64.ofNat (4 * 7) =
       (Spike.Lib.A64.Abort.NT (Ly).lab Spike.Lib.A64.Abort.threads c0 (raT (Ly).lab pfxM) .svc).pc := by
     simp only [Spike.Lib.A64.Abort.NT, Spike.Lib.A64.Abort.pcSvc, add4, add0]
-  have hsvcT : NodeW (fun s c => ACW hp i ls0 l b n s c) (Spike.Lib.A64.PhRec.K (Ly) (rSW hp i)) (Ly).exe
+  have hsvcT : NodeW (fun s c => ACW lbs hp i ls0 l b n s c) (Spike.Lib.A64.PhRec.K (Ly) (rSW hp i)) (Ly).exe
       (Ly).endPc (R.callee (-80) (-48) 0)
       (fun m => DFrame R m0 m ∧ CKept R (-80) (-48) 0 m1 m ∧ Abs R oP m1 σC)
       (Spike.Lib.A64.Abort.NT (Ly).lab Spike.Lib.A64.Abort.threads c0 (raT (Ly).lab pfxM) .svc) := by
@@ -139,7 +141,7 @@ theorem refAC (hpa : textProgram SccCertificate.asm = .ok o.prog)
   have hT := Spike.Lib.A64.StubW.stubTW_sfactsAC (own := fun s _ => ownW hp i s) (frs := [])
     (Dt := Spike.Lib.A64.WakeWf.DtW) (pfx := pfxM) (Cl := WakeOD.ClW hp i) (p := Spike.Lib.WakeT1.wakeSrc)
     (rd := fun _ => True) (G := fun _ _ => True) (ar := WakeOD.arW hp i) (J := fun _ _ _ _ _ => False)
-    (lsize := Spike.Lib.A64ConsumerA.updN (Spike.Lib.WakeLoadT.ls0T ls0) l n) (al := fun _ => none)
+    (lsize := Spike.Lib.A64ConsumerA.updN (Spike.Lib.WakeLoadT.ls0T lbs ls0) l n) (al := fun _ => none)
     (ms := msT)
     hI hprog hphs hR' hal' hlo'' hhi' hl8 hh8 hF hsub hfit hFO hc (fun s h => h.2)
     (fun a ha => by

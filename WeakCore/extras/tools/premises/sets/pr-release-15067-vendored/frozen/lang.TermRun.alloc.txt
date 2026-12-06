@@ -1,0 +1,55 @@
+Promises.Knobs : Type
+TermRun.Acc : Type
+TermRun.St : Type
+TermRun.St.mem : TermRun.St → WeakMem.Memory
+TermRun.St.nalloc : TermRun.St → Nat
+TermRun.St.pairs : TermRun.St → List WeakMem.Ts
+TermRun.St.promises : TermRun.St → List WeakMem.Ts
+TermRun.St.undefs : TermRun.St → Nat
+TermRun.St.vs : TermRun.St → WeakMem.VState
+TermRun.Word : Type
+TermRun.alloc : Promises.Knobs →
+  WeakMem.Arch →
+    WeakMem.AllocLabel → List TermRun.Acc → List TermRun.Word → TermRun.St → List (TermRun.St × TermRun.Word)
+  := fun k arch lbl us ws s =>
+  have a := { label := lbl, offset := 0 };
+  have n := TermRun.nWords us;
+  have base := Array.size s.mem;
+  have mem :=
+    List.foldl (fun m j => Array.push m { loc := TermRun.offs a j, val := WeakMem.Val.undef, view := 0 }) s.mem
+      (List.range n);
+  have vs := s.vs;
+  have vs :=
+    { coh := fun b => if b.label = lbl ∧ b.offset < n then base + b.offset else vs.coh b, vRd := vs.vRd,
+      vWr := max vs.vWr (base + n - 1), vCtrl := vs.vCtrl, vPreBase := vs.vPreBase, vRelSt := vs.vRelSt,
+      mine := vs.mine, fwd := vs.fwd };
+  have pw := TermRun.cst (WeakMem.Val.loc a 0);
+  List.map (fun x => (x, pw))
+    (TermRun.storeUnits k arch pw a false us ws 0
+      { mem := mem, pairs := s.pairs, vs := vs, promises := s.promises, nalloc := s.nalloc + 1, undefs := s.undefs })
+TermRun.cst : WeakMem.Val → TermRun.Word
+TermRun.nWords : List TermRun.Acc → Nat
+TermRun.offs : WeakMem.Address → Nat → WeakMem.Address
+TermRun.storeUnits : Promises.Knobs →
+  WeakMem.Arch →
+    TermRun.Word → WeakMem.Address → Bool → List TermRun.Acc → List TermRun.Word → Nat → TermRun.St → List TermRun.St
+WeakMem.Address : Type
+WeakMem.Address.label : WeakMem.Address → WeakMem.AllocLabel
+WeakMem.Address.offset : WeakMem.Address → WeakMem.Offset
+WeakMem.AllocLabel : Type
+WeakMem.Arch : Type
+WeakMem.Memory : Type
+WeakMem.Msg : Type
+WeakMem.Offset : Type
+WeakMem.Ts : Type
+WeakMem.VState : Type
+WeakMem.VState.coh : WeakMem.VState → WeakMem.Address → WeakMem.Ts
+WeakMem.VState.fwd : WeakMem.VState → List (WeakMem.Ts × WeakMem.Ts)
+WeakMem.VState.mine : WeakMem.VState → List WeakMem.Ts
+WeakMem.VState.vCtrl : WeakMem.VState → WeakMem.Ts
+WeakMem.VState.vPreBase : WeakMem.VState → WeakMem.Ts
+WeakMem.VState.vRd : WeakMem.VState → WeakMem.Ts
+WeakMem.VState.vRelSt : WeakMem.VState → WeakMem.Ts
+WeakMem.VState.vWr : WeakMem.VState → WeakMem.Ts
+WeakMem.Val.loc : WeakMem.Address → Nat → WeakMem.Val
+WeakMem.Val.undef : WeakMem.Val

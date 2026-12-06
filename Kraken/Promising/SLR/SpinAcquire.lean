@@ -60,13 +60,13 @@ theorem rmwAfter_vrNew (k : RmwKind) (noRet : Bool) (l : Loc) (cx : Ctx) :
 /-- A write leaves `vrNew` alone. -/
 theorem writeSuccs_vrNew {cx cx' : Ctx} {k : StoreKind} {xcl : Bool} {l : Loc} {v : Val} {tr : Option Time}
     {extra : View} (hc : cx' ∈ writeSuccs A tid iv cx k xcl l v tr extra) : cx'.views.vrNew = cx.views.vrNew := by
-  rcases (mem_writeSuccs A tid).mp hc with ⟨-, -, -, -, -, -, -, -, -, rfl⟩ | ⟨-, rfl⟩ <;> rfl
+  rcases (mem_writeSuccs A tid).mp hc with ⟨-, -, -, -, -, -, -, hwdv, -, rfl⟩ | ⟨-, rfl⟩ <;> rfl
 
 /-- An exclusive write to `l` leaves an exclusive forwarding item for `l`. -/
 theorem writeSuccs_getFwd_xcl {xr : View} {cx cx' : Ctx} {k : StoreKind} {l : Loc} {v : Val} {tr : Option Time}
     {extra : View} (hc : cx' ∈ writeSuccs A tid iv cx k true l v tr extra xr) :
     ∀ f, cx'.views.getFwd l = some f → f.xcl = true := by
-  rcases (mem_writeSuccs A tid).mp hc with ⟨-, -, -, -, -, -, -, -, -, rfl⟩ | ⟨-, rfl⟩ <;>
+  rcases (mem_writeSuccs A tid).mp hc with ⟨-, -, -, -, -, -, -, hwdv, -, rfl⟩ | ⟨-, rfl⟩ <;>
   · intro f hf
     rw [afterWrite_getFwd] at hf
     simp only [↓reduceIte, Option.some.injEq] at hf
@@ -76,9 +76,9 @@ theorem writeSuccs_getFwd_xcl {xr : View} {cx cx' : Ctx} {k : StoreKind} {l : Lo
 below `coh l`. -/
 theorem writeSuccs_getFwd_msg {xr : View} {cx cx' : Ctx} {k : StoreKind} {xcl : Bool} {l : Loc} {v : Val}
     {tr : Option Time} {extra : View} (hc : cx' ∈ writeSuccs A tid iv cx k xcl l v tr extra xr) :
-    ∀ f, cx'.views.getFwd l = some f → cx'.mem.get? f.time = some ⟨l, v, tid⟩ ∧ f.time ≤ cx'.views.getCoh l := by
+    ∀ f, cx'.views.getFwd l = some f → cx'.mem.get? f.time = some ⟨l, v, tid, none⟩ ∧ f.time ≤ cx'.views.getCoh l := by
   intro f hf
-  rcases (mem_writeSuccs A tid).mp hc with ⟨t, -, w, hw, hl, hv, ht, -, rfl⟩ | ⟨-, rfl⟩ <;>
+  rcases (mem_writeSuccs A tid).mp hc with ⟨t, -, w, hw, hl, hv, ht, hwdv, -, rfl⟩ | ⟨-, rfl⟩ <;>
     rw [afterWrite_getFwd] at hf <;> simp only [↓reduceIte, Option.some.injEq] at hf <;> subst hf <;>
     refine ⟨?_, by rw [afterWrite_getCoh]; simp only [↓reduceIte]; omega_t⟩
   · show cx.mem.get? t = _
@@ -304,7 +304,7 @@ the same memory and promises). -/
 theorem writtenCx_writeEv' {I : ISA} {c : Config I} {t : Thread I} {tid : Nat} {cx₀ cx' cx'' : Ctx} {l : Loc}
     {v : Val} {tr : Option Time} {tw : Time} {w : Msg} (hm₀ : cx₀.mem = c.mem) (hp₀ : cx₀.prom = t.prom)
     (hev : WriteEv tid cx₀ cx' l v tr tw) (hm : cx''.mem = cx'.mem) (hp : cx''.prom = cx'.prom)
-    (hw : WrittenCx c t cx'' w) : w = ⟨l, v, tid⟩ := by
+    (hw : WrittenCx c t cx'' w) : w = ⟨l, v, tid, none⟩ := by
   obtain ⟨ts, hget, hnp, hnew⟩ := hw
   rw [hm] at hget
   rw [hp] at hnp

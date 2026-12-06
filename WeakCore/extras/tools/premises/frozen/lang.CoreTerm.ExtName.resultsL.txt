@@ -1,7 +1,10 @@
+CoreLang.Idx : Type
 CoreLang.Mo : Type
 CoreLang.RegAcc : Type
+CoreLang.Ty : Type
 CoreLang.Wd : Type
 CoreLang.Wd.bits : CoreLang.Wd → Nat
+CoreLang.Wd.w64 : CoreLang.Wd
 CoreTerm.ExtName : Type
 CoreTerm.ExtName.resultsL : CoreTerm.ExtName → Nat → List TermRun.Word → List TermRun.Event → List (List TermRun.Word)
   := fun x x_1 x_2 x_3 =>
@@ -13,15 +16,56 @@ CoreTerm.ExtName.resultsL : CoreTerm.ExtName → Nat → List TermRun.Word → L
   | CoreTerm.ExtName.mmioW w acc mo, x, [r, head], x_4 => [[TermRun.cst (WeakMem.Val.num (TermRun.wordNum r))]]
   | CoreTerm.ExtName.regAt n w acc st taken k, x, [b], x_4 =>
     [[TermRun.cst (WeakMem.Val.num (TermRun.wordNum b + k * st)), TermRun.cst (WeakMem.Val.num (TermRun.wordNum b))]]
+  | CoreTerm.ExtName.mmioRD d w acc mo, x, [head, r], tr =>
+    [[TermRun.cst (WeakMem.Val.num (TermRun.wordNum r)),
+        TermRun.cst (WeakMem.Val.num (TermRun.lastDevWrite tr (TermRun.wordNum r) % 2 ^ w.bits))]]
+  | CoreTerm.ExtName.mmioWD d w acc mo, x, [head, r, head_1], x_4 =>
+    [[TermRun.cst (WeakMem.Val.num (TermRun.wordNum r))]]
+  | CoreTerm.ExtName.regAtD d n w acc st taken k, x, [b], x_4 =>
+    [[TermRun.cst (WeakMem.Val.num (TermRun.wordNum b + k * st)), TermRun.cst (WeakMem.Val.num (TermRun.wordNum b))]]
+  | CoreTerm.ExtName.winSplit d o r al wr mw, x, [b, o_1], x_4 =>
+    [[TermRun.cst (WeakMem.Val.num (TermRun.wordNum b)),
+        TermRun.cst (WeakMem.Val.num (TermRun.wordNum b + TermRun.wordNum o_1))]]
+  | CoreTerm.ExtName.winReg d n al wr mw w acc, x, [b], x_4 => [[TermRun.cst (WeakMem.Val.num (TermRun.wordNum b))]]
+  | CoreTerm.ExtName.winSplitD d a al wr mw k, x, [b, A, o], x_4 =>
+    [[TermRun.cst (WeakMem.Val.num (TermRun.wordNum b)),
+        TermRun.cst (WeakMem.Val.num (TermRun.splitPt (TermRun.wordNum A) (TermRun.wordNum o) k)),
+        TermRun.cst (WeakMem.Val.num (TermRun.wordNum b + TermRun.splitPt (TermRun.wordNum A) (TermRun.wordNum o) k)),
+        TermRun.cst (WeakMem.Val.num (TermRun.wordNum A - TermRun.splitPt (TermRun.wordNum A) (TermRun.wordNum o) k))]]
+  | CoreTerm.ExtName.winReadAtD d a al wr mw w racc mo, x, [b, A, o], tr =>
+    [[TermRun.cst (WeakMem.Val.num (TermRun.wordNum b)), TermRun.cst (WeakMem.Val.num (TermRun.wordNum A)),
+        TermRun.cst (WeakMem.Val.num (TermRun.winFlag w (TermRun.wordNum A) (TermRun.wordNum o))),
+        TermRun.cst (WeakMem.Val.num (TermRun.winRd tr w (TermRun.wordNum b) (TermRun.wordNum A) (TermRun.wordNum o)))]]
+  | CoreTerm.ExtName.winShare d a al wr mw, x, [b, A], x_4 =>
+    [[TermRun.cst (WeakMem.Val.num (TermRun.wordNum b)), TermRun.cst (WeakMem.Val.num (TermRun.wordNum A))]]
+  | CoreTerm.ExtName.winReadS d a al wr mw w racc mo, x, [b, A, o], tr =>
+    [[TermRun.cst (WeakMem.Val.num (TermRun.winFlag w (TermRun.wordNum A) (TermRun.wordNum o))),
+        TermRun.cst (WeakMem.Val.num (TermRun.winRd tr w (TermRun.wordNum b) (TermRun.wordNum A) (TermRun.wordNum o)))]]
+  | CoreTerm.ExtName.regShare d w acc, x, [r], x_4 => [[TermRun.cst (WeakMem.Val.num (TermRun.wordNum r))]]
+  | CoreTerm.ExtName.mmioRS d w acc mo, x, [r], tr =>
+    [[TermRun.cst (WeakMem.Val.num (TermRun.wordNum r)),
+        TermRun.cst (WeakMem.Val.num (TermRun.lastDevWrite tr (TermRun.wordNum r) % 2 ^ w.bits))]]
+  | CoreTerm.ExtName.mmioWS d w acc mo, x, [r, head], x_4 => [[TermRun.cst (WeakMem.Val.num (TermRun.wordNum r))]]
   | CoreTerm.ExtName.devRecv w, x, [r], tr =>
-    [[TermRun.cst (WeakMem.Val.num (TermRun.lastMmioW tr (TermRun.wordNum r) % 2 ^ w.bits))]]
+    [[TermRun.cst (WeakMem.Val.num (TermRun.wordNum r)),
+        TermRun.cst (WeakMem.Val.num (TermRun.mmioWCount tr (TermRun.wordNum r) % 2 ^ CoreLang.Wd.w64.bits)),
+        TermRun.cst (WeakMem.Val.num (TermRun.lastMmioW tr (TermRun.wordNum r) % 2 ^ w.bits))]]
+  | CoreTerm.ExtName.busWord, x, [b], x_4 =>
+    [[TermRun.cst (WeakMem.Val.num (TermRun.wordNum b)),
+        TermRun.cst (WeakMem.Val.num (TermRun.wordNum b % 2 ^ CoreLang.Wd.w64.bits))]]
   | CoreTerm.ExtName.devChoice w, x, x_4, x_5 =>
     List.map (fun v => [TermRun.cst (WeakMem.Val.num v)]) (List.range (2 ^ w.bits))
+  | CoreTerm.ExtName.devMap d τ k, x, x_4, x_5 =>
+    List.map (fun v => [TermRun.cst (WeakMem.Val.num v)]) (List.range (2 ^ CoreLang.Wd.w64.bits))
   | x, x_4, x_5, x_6 => [[]]
 TermRun.Event : Type
 TermRun.Word : Type
 TermRun.cst : WeakMem.Val → TermRun.Word
 TermRun.lastDevWrite : List TermRun.Event → Nat → Nat
 TermRun.lastMmioW : List TermRun.Event → Nat → Nat
+TermRun.mmioWCount : List TermRun.Event → Nat → Nat
+TermRun.splitPt : Nat → Nat → Nat → Nat
+TermRun.winFlag : CoreLang.Wd → Nat → Nat → Nat
+TermRun.winRd : List TermRun.Event → CoreLang.Wd → Nat → Nat → Nat → Nat
 TermRun.wordNum : TermRun.Word → Nat
 WeakMem.Val.num : Nat → WeakMem.Val

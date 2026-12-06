@@ -9,7 +9,7 @@ import WeakCore.TermMainDefs
 window conditions, a zero item exists.  The unit is a single word: an outstanding promise lies on
 no word of a two-word unit (`PromNoTwoOK`, `SysInvN.promNoTwo`), so its access unit is the word
 alone (`TermOverCrW.inAcc_single`); `freeQW_exists` pinned at the coherence message
-(`TermOwnCPin.pin_of_winG`).  (This discharges the scratch binder `FreeQW2H`: the multi-word case is
+(`TermOwnCPin.pin_of_winG`).  (This discharges the binder `FreeQW2H`: the multi-word case is
 vacuous,.)
 -/
 

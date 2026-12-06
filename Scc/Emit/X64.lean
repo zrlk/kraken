@@ -70,7 +70,9 @@ function's code), which zeroes `%rbp`, moves them into the argument
 registers and calls the entry.
 
 **Fences.**  Under TSO, `Fence.ld` and `Fence.st` need no code; `Fence.full`
-is `mfence`.  Acquire loads and release stores are plain `mov`s.
+is `mfence`.  Acquire loads and release stores are plain `mov`s.  A load through a device
+register (`IR.Func.devRegs`), plain or acquire, is its `mov` and then `lfence` (`loadIns`;
+`Scc.Lower.Device`): the thread waits for the value before its next instruction.
 
 This emitter is not verified; the certificates re-parse its output.
 -/
@@ -97,14 +99,16 @@ def emitKabi : E Unit := do
   lbl Tcb.kabiEndSym
 
 /-- **`--host raw`: the trampolines precede every block entry.** Every label of `its` before
-`Tcb.kabiEndSym` is `scc_text_start`, `Tcb.kabiStartSym` or a trampoline's symbol: no
+`Tcb.kabiEndSym` is `scc_text_start`, `Tcb.kabiStartSym` or a trampoline's symbol (of a slot
+of `Tcb.kabiSlotsX64`): no
 function or block label (no block entry of the tables) lies before the end of the
 trampolines, which the tables reader's rule for them relies on (no block entry at or below
 their addresses). Fails without `Tcb.kabiEndSym`. -/
 def kabiFirst (its : List Item) : Except String Unit := do
   let ls := its.filterMap fun | .d (.label l) => some l | _ => none
   unless ls.contains Tcb.kabiEndSym do throw s!"--host raw: no {Tcb.kabiEndSym}"
-  let ok := [StackMap.textStartSym, Tcb.kabiStartSym] ++ Tcb.kabiSlots.map (·.1)
+  -- the device-memory trampolines too (`Tcb.kabiSlotsX64`, `Scc.Lower.X64.KabiUnit`)
+  let ok := [StackMap.textStartSym, Tcb.kabiStartSym] ++ Tcb.kabiSlotsX64.map (·.1)
   match (ls.takeWhile (· != Tcb.kabiEndSym)).find? (!ok.contains ·) with
   | some l => throw s!"--host raw: label {l} precedes {Tcb.kabiEndSym}"
   | none => pure ()

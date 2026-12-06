@@ -1,0 +1,8 @@
+WeakMem.Ts : Type
+WeakMem.VState : Type
+WeakMem.VState.fwd : WeakMem.VState → List (WeakMem.Ts × WeakMem.Ts)
+WeakMem.VState.mine : WeakMem.VState → List WeakMem.Ts
+WeakMem.ownFwd : WeakMem.VState → WeakMem.Ts → Option WeakMem.Ts
+  := fun vs t =>
+  if vs.mine.contains t = true then Option.map (fun p => min t p.snd) (List.find? (fun p => p.fst == t) vs.fwd)
+  else none

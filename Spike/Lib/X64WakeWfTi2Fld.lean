@@ -39,6 +39,8 @@ import Spike.Lib.X64WakeWcSp3Seg
 import Spike.Lib.X64WakePlacedLy
 import Spike.Lib.Rt.X64RtTi
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.WakePh.Ti2Fld
 
 open CoreLang CoreTerm
@@ -56,11 +58,11 @@ open Spike.Lib.X64.WakeHMid (QB)
 /-- **`hti_W`'s `hpl`**: main's source at the box placed, `o` at main's
 slot `-16` (the cell `b`), `me` at `-8` (main's id), `l` fresh at the
 start (`hl`). -/
-theorem hti_placedX {Λ : Scc.Sem.Layout} {l : WeakMem.AllocLabel} {b : Nat} {R : Region} (hl : L0T Λ l = none) :
-    ∀ c0, (∃ l' A', QB l b l' A' c0) → ∀ s : State,
+theorem hti_placedX {Λ : Scc.Sem.Layout} {l : WeakMem.AllocLabel} {b : Nat} {R : Region} (hl : L0T lbs Λ l = none) :
+    ∀ c0, (∃ l' A', QB lbs l b l' A' c0) → ∀ s : State,
       placeVal (machine (kernel 1)) s (.slot (R.addr (-16)).toNat) = some b →
       placeVal (machine (kernel 1)) s (.slot (R.addr (-8)).toNat) = some (tcb0 Λ) →
-      Spike.Lib.X64ConsumerS.PlacedSE Λ (Spike.Lib.X64ConsumerA.upd (L0T Λ) l b) s c0 [] := by
+      Spike.Lib.X64ConsumerS.PlacedSE Λ (Spike.Lib.X64ConsumerA.upd (L0T lbs Λ) l b) s c0 [] := by
   rintro c0 ⟨l', A', rfl, rfl, ht, -, ho, hme⟩ s h16 h8
   exact Spike.Lib.X64.WakePh.PlacedLy.placedSE_boxAt _ _ ht ho hme
     ⟨_, h16, Spike.Lib.X64.WakePh.PlacedLy.lbl_l _ _ _⟩
@@ -79,7 +81,7 @@ local notation "Ly" => Spike.Lib.X64.Rt.RuntimeLayout.ofPlaceWX hp i
 
 set_option hygiene false in
 /-- `h1`'s memory side at no frames. -/
-local notation "ms1" => WakeH1Inv.ms1W asm hp i E cT ls0 l b n []
+local notation "ms1" => WakeH1Inv.ms1W lbs asm hp i E cT ls0 l b n []
 
 /-- **`hti_W`'s `hoffL`**: `scc_rt_stack_lock` is off wake's arena. -/
 theorem hoffL_W :
@@ -182,8 +184,8 @@ is no static label (`hstat`). -/
 theorem rt_dp (hstat : (Ly).Λ.static = fun _ => none)
     (hland : AllocLand (WakeOD.arW hp i).heap (WakeOD.arW hp i).cells b n) {x : Nat}
     (hx : (Ly).Λ.data.contains x ∨ (Ly).Λ.pinned.contains x) : (ms1).rt x := by
-  show ¬ ∃ l' b', Spike.Lib.X64ConsumerA.upd (L0T (Ly).Λ) l b l' = some b' ∧
-    (lrange (Spike.Lib.X64ConsumerA.updN (ls0T ls0) l n) l' b').contains x
+  show ¬ ∃ l' b', Spike.Lib.X64ConsumerA.upd (L0T lbs (Ly).Λ) l b l' = some b' ∧
+    (lrange (Spike.Lib.X64ConsumerA.updN (ls0T lbs ls0) l n) l' b').contains x
   rintro ⟨l', b', hl, hc⟩
   simp only [lrange, Scc.Sem.Range.contains] at hc
   by_cases h : l' = l
@@ -202,7 +204,7 @@ theorem rt_dp (hstat : (Ly).Λ.static = fun _ => none)
     simp only [Scc.Sem.Range.contains, Scc.Sem.Range.Disjoint] at hx hdh' hph'
     omega
   · simp only [Spike.Lib.X64ConsumerA.upd, Spike.Lib.X64ConsumerA.updN, h, ↓reduceIte] at hl hc
-    obtain ⟨rfl, rfl⟩ := Spike.Lib.X64WakeLoadT.l0T_some hstat hl
+    obtain ⟨hlT0, rfl⟩ := Spike.Lib.X64WakeLoadT.l0T_some hstat hl; rw [hlT0] at *
     simp only [ls0T, Spike.Lib.X64ConsumerA.updN, ↓reduceIte] at hc
     omega
 

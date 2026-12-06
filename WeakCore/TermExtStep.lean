@@ -37,9 +37,9 @@ inductive Ext (p : Prog) (k : Promises.Knobs) (arch : Arch) : Cfg → Cfg → Pr
       Certified p k arch (extCfg c i th x n e ws rs) i →
       Ext p k arch c (wake (extCfg c i th x n e ws rs) i (relView th.vs) n ws)
 
-/-- Runs of machine steps, spawns (capacity `cap`) and extern steps. -/
-abbrev StepsE (p : Prog) (k : Promises.Knobs) (arch : Arch) (cap : Nat) : Cfg → Cfg → Prop :=
-  StepsG p k arch (fun c c' => Spawn p k arch cap c c' ∨ Ext p k arch c c')
+/-- Runs of machine steps, spawns (no thread maximum) and extern steps. -/
+abbrev StepsE (p : Prog) (k : Promises.Knobs) (arch : Arch) : Cfg → Cfg → Prop :=
+  StepsG p k arch (fun c c' => TrustedStep p k arch c c' ∨ Ext p k arch c c')
 
 /-- Elimination form of `Ext`. -/
 theorem Ext.elim {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} (h : Ext p k arch c c') :
@@ -89,7 +89,8 @@ theorem atEmit_extSteps {c : Cfg} {i : Nat} {th : TTh} (hth : c.ths[i]? = some t
 theorem cert_emit {p : Prog} {k : Promises.Knobs} {arch : Arch} {c : Cfg} {i : Nat} {th : TTh}
     (hth : c.ths[i]? = some th) (hs : AtEmit th) (hc : Certified p k arch c i) : th.promises = [] :=
   cert_stuck (Q := AtEmit) (fun _ _ h => h) (fun _ h _ _ hth => atEmit_threadSteps hth h)
-    (fun _ h _ _ hth => atEmit_extSteps hth h) hth hs hc
+    (fun _ h _ _ hth => atEmit_extSteps hth h)
+    (fun _ h => by obtain ⟨x, a, e, he⟩ := h; rw [he]; exact id) hth hs hc
 
 /-- A permit changes no thread's term or promises. -/
 theorem setPermit_termProm (c : Cfg) (j : Nat) (v : Ts) (l : Nat) :
@@ -133,33 +134,37 @@ theorem emitNoProm_step {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cf
       by_cases hj : j = i
       · subst hj; exact cert_emit hth hs hcert
       · rw [promise_ths_ne a v w hj] at hth; exact h0 j th hth hs
+  | havoc i _ hh hcert =>
+      by_cases hj : j = i
+      · subst hj; exact cert_emit hth hs hcert
+      · obtain ⟨-, -, -, -, -, -, hne, -⟩ := hh.st
+        rw [hne j hj] at hth; exact h0 j th hth hs
 
-theorem emitNoProm_spawn {p : Prog} {k : Promises.Knobs} {arch : Arch} {cap : Nat} {c c' : Cfg}
-    (h : Spawn p k arch cap c c') (h0 : EmitNoProm c) : EmitNoProm c' := by
+theorem emitNoProm_spawn {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg}
+    (h : TrustedStep p k arch c c') (h0 : EmitNoProm c) : EmitNoProm c' := by
   intro j th' hth hs
-  cases h with
-  | mk i x f a T ts e th rt ws h1 _ h3 _ _ =>
-      have hi : i < c.ths.size := by
-        rcases Nat.lt_or_ge i c.ths.size with h | h
-        · exact h
-        · simp [Array.getElem?_eq_none h] at h1
-      simp only [spawnCfg, spawnT, Array.getElem?_push, Array.set!, Array.getElem?_setIfInBounds] at hth
-      split at hth
-      · cases hth; rfl
-      · split at hth
-        · cases hth; simpa [spawnPar, spawnS, withS, fenceS, stOf] using h3
-        · exact h0 j th' (by simpa using hth) hs
-  | mkI i x f is a T ts e th d rt ws h1 _ h3 _ _ _ =>
-      have hi : i < c.ths.size := by
-        rcases Nat.lt_or_ge i c.ths.size with h | h
-        · exact h
-        · simp [Array.getElem?_eq_none h] at h1
-      simp only [spawnT, Array.getElem?_push, Array.set!, Array.getElem?_setIfInBounds] at hth
-      split at hth
-      · cases hth; rfl
-      · split at hth
-        · cases hth; simpa [spawnPar, spawnS, withS, fenceS, stOf] using h3
-        · exact h0 j th' (by simpa using hth) hs
+  rcases TrustedStep.elim h with ⟨i, x, f, a, T, ts, e, th, rt, ws, h1, _, h3, _, rfl⟩ |
+      ⟨i, x, f, is, a, T, ts, e, th, d, rt, ws, h1, _, h3, _, _, rfl⟩
+  · have hi : i < c.ths.size := by
+      rcases Nat.lt_or_ge i c.ths.size with h | h
+      · exact h
+      · simp [Array.getElem?_eq_none h] at h1
+    simp only [spawnCfg, spawnT, Array.getElem?_push, Array.set!, Array.getElem?_setIfInBounds] at hth
+    split at hth
+    · cases hth; rfl
+    · split at hth
+      · cases hth; simpa [spawnPar, spawnS, withS, fenceS, stOf] using h3
+      · exact h0 j th' (by simpa using hth) hs
+  · have hi : i < c.ths.size := by
+      rcases Nat.lt_or_ge i c.ths.size with h | h
+      · exact h
+      · simp [Array.getElem?_eq_none h] at h1
+    simp only [spawnT, Array.getElem?_push, Array.set!, Array.getElem?_setIfInBounds] at hth
+    split at hth
+    · cases hth; rfl
+    · split at hth
+      · cases hth; simpa [spawnPar, spawnS, withS, fenceS, stOf] using h3
+      · exact h0 j th' (by simpa using hth) hs
 
 theorem emitNoProm_ext {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg}
     (h : Ext p k arch c c') (h0 : EmitNoProm c) : EmitNoProm c' := by
@@ -186,8 +191,8 @@ theorem emitNoProm_ext {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg
 has no extern move (`extSteps` stops at `ExtNeedsNoProm`) and no thread move (`evalOp (.ext ..)` = []),
 so it can only add promises: it discharges none, and the set was already empty. Other threads' steps and
 spawns never touch thread `i`'s promises, and a spawned thread starts with none. -/
-theorem emit_promFree {p : Prog} {k : Promises.Knobs} {arch : Arch} {cap : Nat} {c0 c : Cfg}
-    (h0 : ∀ (i : Nat) (th : TTh), c0.ths[i]? = some th → th.promises = []) (hr : StepsE p k arch cap c0 c) :
+theorem emit_promFree {p : Prog} {k : Promises.Knobs} {arch : Arch} {c0 c : Cfg}
+    (h0 : ∀ (i : Nat) (th : TTh), c0.ths[i]? = some th → th.promises = []) (hr : StepsE p k arch c0 c) :
     ∀ (i : Nat) (th : TTh) (x : String) (a : At) (e : Expr), c.ths[i]? = some th →
       th.term = .let_ x (.ext .emit a) e → th.promises = [] := by
   intro i th x a e hth he
@@ -204,9 +209,6 @@ theorem extCfg_mem (c : Cfg) (i : Nat) (th : TTh) (x : String) (n : ExtName) (e 
 theorem extCfg_pairs (c : Cfg) (i : Nat) (th : TTh) (x : String) (n : ExtName) (e : Expr) (ws rs : List Word) :
     (extCfg c i th x n e ws rs).pairs = c.pairs := by unfold extCfg curCfg; split <;> (try split) <;> rfl
 
-theorem extCfg_cap (c : Cfg) (i : Nat) (th : TTh) (x : String) (n : ExtName) (e : Expr) (ws rs : List Word) :
-    (extCfg c i th x n e ws rs).cap = c.cap := by unfold extCfg curCfg; split <;> (try split) <;> rfl
-
 theorem extCfg_lbase (c : Cfg) (i : Nat) (th : TTh) (x : String) (n : ExtName) (e : Expr) (ws rs : List Word) :
     (extCfg c i th x n e ws rs).lbase = c.lbase := by unfold extCfg curCfg; split <;> (try split) <;> rfl
 
@@ -216,7 +218,7 @@ theorem extCfg_size (c : Cfg) (i : Nat) (th : TTh) (x : String) (n : ExtName) (e
 
 theorem extCfg_n (c : Cfg) (i : Nat) (th : TTh) (x : String) (n : ExtName) (e : Expr) (ws rs : List Word) :
     (extCfg c i th x n e ws rs).n = c.n := by
-  simp [Cfg.n, extCfg_cap, extCfg_size]
+  rfl
 
 /-- The trace only grows: by `n.events ws rs`. -/
 theorem extCfg_trace (c : Cfg) (i : Nat) (th : TTh) (x : String) (n : ExtName) (e : Expr) (ws rs : List Word) :
@@ -269,9 +271,6 @@ theorem wake_mem (c : Cfg) (i : Nat) (v : Ts) (n : ExtName) (ws : List Word) : (
 theorem wake_pairs (c : Cfg) (i : Nat) (v : Ts) (n : ExtName) (ws : List Word) : (wake c i v n ws).pairs = c.pairs := by
   rcases wake_eq c i v n ws with h | ⟨_, _, _, _, h⟩ <;> rw [h]
 
-theorem wake_cap (c : Cfg) (i : Nat) (v : Ts) (n : ExtName) (ws : List Word) : (wake c i v n ws).cap = c.cap := by
-  rcases wake_eq c i v n ws with h | ⟨_, _, _, _, h⟩ <;> rw [h]
-
 theorem wake_lbase (c : Cfg) (i : Nat) (v : Ts) (n : ExtName) (ws : List Word) : (wake c i v n ws).lbase = c.lbase := by
   rcases wake_eq c i v n ws with h | ⟨_, _, _, _, h⟩ <;> rw [h]
 
@@ -285,7 +284,7 @@ theorem wake_size (c : Cfg) (i : Nat) (v : Ts) (n : ExtName) (ws : List Word) : 
   rcases wake_eq c i v n ws with h | ⟨_, _, _, _, h⟩ <;> rw [h]; simp
 
 theorem wake_n (c : Cfg) (i : Nat) (v : Ts) (n : ExtName) (ws : List Word) : (wake c i v n ws).n = c.n := by
-  simp [Cfg.n, wake_cap, wake_size]
+  rfl
 
 /-- Each thread after the wake: unchanged, or the same thread with its permit set (to some view). -/
 theorem wake_get (c : Cfg) (i : Nat) (v : Ts) (n : ExtName) (ws : List Word) (j : Nat) :
@@ -309,13 +308,13 @@ theorem wake_of_ne (c : Cfg) (i : Nat) (v : Ts) {n : ExtName} (ws : List Word) (
   · exact absurd rfl hn
   · rfl
 
-/-- An `Ext` step keeps memory, pairs, `cap`, `lbase` and the thread count, and extends the trace. -/
+/-- An `Ext` step keeps memory, pairs, `lbase` and the thread count, and extends the trace. -/
 theorem Ext.frame {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg} (h : Ext p k arch c c') :
-    c'.mem = c.mem ∧ c'.pairs = c.pairs ∧ c'.cap = c.cap ∧ c'.lbase = c.lbase ∧ c'.ths.size = c.ths.size ∧
+    c'.mem = c.mem ∧ c'.pairs = c.pairs ∧ c'.lbase = c.lbase ∧ c'.ths.size = c.ths.size ∧
       c.trace <+: c'.trace := by
   obtain ⟨i, x, n, a, e, th, rt, ws, rs, -, -, -, -, -, -, rfl⟩ := h.elim
-  simp only [wake_mem, wake_pairs, wake_cap, wake_lbase, wake_size, wake_trace]
-  exact ⟨extCfg_mem .., extCfg_pairs .., extCfg_cap .., extCfg_lbase .., extCfg_size ..,
+  simp only [wake_mem, wake_pairs, wake_lbase, wake_size, wake_trace]
+  exact ⟨extCfg_mem .., extCfg_pairs .., extCfg_lbase .., extCfg_size ..,
     by rw [extCfg_trace]; exact List.prefix_append _ _⟩
 
 /-! ## An extern site has no thread step -/
@@ -335,8 +334,8 @@ def ExtSite (th : TTh) : Prop := ∃ x n a e, th.term = .let_ x (.ext n a) e
 /-! ## Runs -/
 
 /-- Every `StepsX` run is a `StepsE` run. -/
-theorem StepsE.ofStepsX {p : Prog} {k : Promises.Knobs} {arch : Arch} {cap : Nat} {c c' : Cfg}
-    (h : StepsX p k arch cap c c') : StepsE p k arch cap c c' :=
+theorem StepsE.ofStepsX {p : Prog} {k : Promises.Knobs} {arch : Arch} {c c' : Cfg}
+    (h : StepsX p k arch c c') : StepsE p k arch c c' :=
   StepsG.mono (fun _ _ h => .inl h) h
 
 end TermExtStep
@@ -347,7 +346,6 @@ end TermExtStep
 #print axioms TermExtStep.emit_promFree
 #print axioms TermExtStep.extCfg_mem
 #print axioms TermExtStep.extCfg_pairs
-#print axioms TermExtStep.extCfg_cap
 #print axioms TermExtStep.extCfg_lbase
 #print axioms TermExtStep.extCfg_size
 #print axioms TermExtStep.extCfg_n

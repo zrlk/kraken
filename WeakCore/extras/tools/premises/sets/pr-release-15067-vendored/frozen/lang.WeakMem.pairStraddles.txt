@@ -1,0 +1,12 @@
+WeakMem.Address : Type
+WeakMem.Address.next : WeakMem.Address → WeakMem.Address
+WeakMem.Memory : Type
+WeakMem.Msg : Type
+WeakMem.Msg.loc : WeakMem.Msg → WeakMem.Address
+WeakMem.Ts : Type
+WeakMem.instDecidableEqAddress : DecidableEq WeakMem.Address
+WeakMem.pairStraddles : WeakMem.Memory → List WeakMem.Ts → WeakMem.Address → WeakMem.Ts → WeakMem.Ts → Bool
+  := fun mem pairs a0 t0 t1 =>
+  pairs.any fun p =>
+    ((mem[p]?.elim false fun m => decide (m.loc = a0)) && mem[p + 1]?.elim false fun m => decide (m.loc = a0.next)) &&
+      decide (p ≤ t0) != decide (p + 1 ≤ t1)

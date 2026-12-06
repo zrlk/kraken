@@ -87,7 +87,7 @@ theorem WriteSnap.get?_old {tid : Nat} {c c' : Config isa} {l : Loc} {v : Val} {
   TreiberCommon.WriteSnap.get?_old h hw
 
 theorem WriteSnap.get?_new {tid : Nat} {c c' : Config isa} {l : Loc} {v : Val} {tw : Time}
-    (h : WriteSnap tid c c' l v tw) : c'.mem.get? tw = some ⟨l, v, tid⟩ :=
+    (h : WriteSnap tid c c' l v tw) : c'.mem.get? tw = some ⟨l, v, tid, Option.none⟩ :=
   TreiberCommon.WriteSnap.get?_new h
 
 theorem WriteSnap.init {tid : Nat} {c c' : Config isa} {l : Loc} {v : Val} {tw : Time}
@@ -129,7 +129,7 @@ holds the token whole. -/
 theorem other_absurd {P : Params} {rF : Nat → Res} {g : Ghost} {T : Nat → Prop} {c : Config isa} {r : Res}
     (E : Erase (setRes rF 1 r) g T c) (hn : 1 < c.threads.size) (hW : GW P g) (hacq : 1 ≤ r.acq P.top 0)
     {tr tw : Time} {w : Msg} {new : Val} (hne : tr ≠ tw) (hw : c.mem.get? tr = some w) (hl : w.loc = P.top)
-    (ht : w.tid ≠ 0) (hw' : c.mem.get? tw = some ⟨P.top, new, 1⟩) : False :=
+    (ht : w.tid ≠ 0) (hw' : c.mem.get? tw = some ⟨P.top, new, 1, Option.none⟩) : False :=
   TreiberCommon.other_absurd E hn hW hacq hne hw hl ht hw'
 
 /-! ## The popper -/

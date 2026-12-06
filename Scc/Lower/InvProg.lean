@@ -192,7 +192,7 @@ def mainDs (entry : Frontend.Entry) (sw : Nat) : List Reg :=
 /-- The arguments the main-thread runtime function passes `main`. -/
 def mainArgs (entry : Frontend.Entry) (sw : Nat) : List Operand :=
   match entry.arg with
-  | .unit => []
+  | .unit | .board => []
   | .tid => [.reg "tcb"]
   | .setupTid => (mainDs entry sw).map .reg ++ [.reg "tcb"]
 
@@ -233,6 +233,7 @@ theorem mainThreadF_eq (entry : Frontend.Entry) (sw : Nat) (mask : List Bool := 
   have e1 : (Frontend.EntryArg.unit == .setupTid) = false := rfl
   have e2 : (Frontend.EntryArg.tid == .setupTid) = false := rfl
   have e3 : (Frontend.EntryArg.setupTid == .setupTid) = true := rfl
+  have e4 : (Frontend.EntryArg.board == .setupTid) = false := rfl
   unfold Runtime.mainThreadF buildFunc buildFuncMarks
   cases arg <;> cases ret <;>
   · simp only [StateT.run, ite_true, ite_false, pure_bind, Bool.false_eq_true]
@@ -243,6 +244,6 @@ theorem mainThreadF_eq (entry : Frontend.Entry) (sw : Nat) (mask : List Bool := 
       <;> try dsimp only
     simp only [Nat.zero_add, List.length_range]
     simp [mainThread0, mainInsts, mainSetup, mainDs, mainArgs, Functor.map, Except.map, e1, e2, e3,
-      maskRegs_nil]
+      e4, maskRegs_nil]
 
 end Scc.Lower.Inv

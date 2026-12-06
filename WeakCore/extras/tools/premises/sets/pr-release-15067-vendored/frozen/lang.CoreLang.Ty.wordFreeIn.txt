@@ -1,0 +1,21 @@
+CoreLang.ECounter : Type
+CoreLang.Idx : Type
+CoreLang.KEnv : Type
+CoreLang.KEnv.ask : CoreLang.KEnv → Nat → Bool → (CoreLang.Kind → Bool) → Bool
+CoreLang.Kind : Type
+CoreLang.Kind.copy : CoreLang.Kind → Bool
+CoreLang.Kind.noWord : CoreLang.Kind → Bool
+CoreLang.Pred : Type
+CoreLang.Proto : Type
+CoreLang.Proto2 : Type
+CoreLang.Ty : Type
+CoreLang.Ty.wordFreeIn : CoreLang.KEnv → CoreLang.Ty → Bool
+  eq_def ∀ (ke : CoreLang.KEnv) (x : CoreLang.Ty),
+  CoreLang.Ty.wordFreeIn ke x =
+    match x with
+    | CoreLang.Ty.word r P => false
+    | CoreLang.Ty.word2 r P => false
+    | CoreLang.Ty.epair r P => false
+    | t.refine ψ => CoreLang.Ty.wordFreeIn ke t
+    | CoreLang.Ty.tvar k => ke.ask k true fun κ => κ.noWord || κ.copy
+    | x => true

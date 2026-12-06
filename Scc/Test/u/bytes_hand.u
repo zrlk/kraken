@@ -1,0 +1,39 @@
+-- bytes.u with its literals expanded by hand, as the documentation of
+-- `Scc.UBytes` describes: the same core text (but for the header line) and
+-- the same assembly.
+def main(me : ThreadId) : Int =
+  let lit_7_11_n = nameI 4
+  let lit_7_11_0 = newBuf[U8] lit_7_11_n
+  let b = lit_7_11_0_main(lit_7_11_0)
+  let lit_8_11_n = nameI 5
+  let lit_8_11_0 = newBuf[U8] lit_8_11_n
+  let s = lit_8_11_0_main(lit_8_11_0)
+  let n = nameI 2
+  let lit_10_16_0 = newBuf[U32] n
+  let k = lit_10_16_0_main(lit_10_16_0)
+  let x = load b[1]
+  let y = load s[3]
+  let z = load k[1]
+  let t = fop shr z (cvt U32 28)
+  let xy = (toInt x) + (toInt y)
+  ret (xy + (toInt t))
+
+def lit_7_11_0_main(buf : {Loc own Array[4] U8 | ini >= 4}) : {Loc own Array[4] U8 | ini >= 4} =
+  let lit_x0 = xchg buf[0] (cvt U8 97)
+  let lit_x1 = xchg buf[1] (cvt U8 98)
+  let lit_x2 = xchg buf[2] (cvt U8 99)
+  let lit_x3 = xchg buf[3] (cvt U8 10)
+  ret buf
+
+def lit_8_11_0_main(buf : {Loc own Array[5] U8 | ini >= 5}) : {Loc own Array[5] U8 | ini >= 5} =
+  let lit_x0 = xchg buf[0] (cvt U8 99)
+  let lit_x1 = xchg buf[1] (cvt U8 124)
+  let lit_x2 = xchg buf[2] (cvt U8 119)
+  let lit_x3 = xchg buf[3] (cvt U8 123)
+  let lit_x4 = xchg buf[4] (cvt U8 242)
+  ret buf
+
+def lit_10_16_0_main(buf : {Loc own Array[2] U32 | ini >= 2}) : {Loc own Array[2] U32 | ini >= 2} =
+  let lit_x0 = xchg buf[0] (cvt U32 1732584193)
+  let lit_x1 = xchg buf[1] (cvt U32 4023233417)
+  ret buf

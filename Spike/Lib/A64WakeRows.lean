@@ -110,7 +110,7 @@ def wakeR : List Grp := [
   ⟨".L8_scc_rt_grow.24_done", [(2, parseAArch64("str x9, [x10, #32]")) /- store -/,
     (5, parseAArch64("str x9, [x10, #40]")) /- store -/,
     (12, parseAArch64("str x9, [x10, #8]")) /- store -/]⟩,
-  ⟨".L9_scc_rt_print.2_write", [(0, parseAArch64("dmb ish")) /- fence -/,
+  ⟨".L9_scc_rt_print.2_write", [(0, parseAArch64("dmb sy")) /- fence -/,
     (5, parseAArch64("svc #0")) /- svc -/]⟩,
   ⟨".L10_scc_rt_park.0_entry", [(5, parseAArch64("swpal x9, x11, [x10]")) /- rmw -/]⟩,
   ⟨".L10_scc_rt_park.1_wait", [(11, parseAArch64("svc #0")) /- svc -/,
@@ -146,9 +146,9 @@ def wakeR : List Grp := [
   ⟨".L20_wc_waitLoop.0_entry", [(1, parseAArch64("ldar x9, [x10]")) /- load -/]⟩,
   ⟨".L21_wc_main.stack_check", [(2, parseAArch64("ldr x10, [x10, #8]")) /- load -/]⟩,
   ⟨".L21_wc_main.sp0", [(3, parseAArch64("str x9, [x10]")) /- store -/,
-    (4, parseAArch64("dmb ishst")) /- fence -/]⟩,
+    (4, parseAArch64("dmb st")) /- fence -/]⟩,
   ⟨".L21_wc_main.sp4", [(3, parseAArch64("str x9, [x10, #56]")) /- store -/]⟩,
-  ⟨".L21_wc_main.sp6", [(3, parseAArch64("dmb ish")) /- fence -/,
+  ⟨".L21_wc_main.sp6", [(3, parseAArch64("dmb sy")) /- fence -/,
     (13, parseAArch64("svc #0")) /- svc -/]⟩,
   ⟨"scc_rt_morestack", [(8, parseAArch64("add sp, x29, #0")) /- switch -/]⟩
 ]

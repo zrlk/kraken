@@ -51,11 +51,15 @@ def Arch.krakenTarget : Arch → String × String
 
 /-- The object header (provisional; `Scc/LAYOUT.md` "Header").  Every object
 in the arena and in the pinned region has one header word, laid out from
-bit 0 as `kind | gc | n | m | len` with the widths below (they must sum to
-64).  `n`/`m` are the scalar/trace words of the object's type, or of the
-element type for an array, and `len` is the number of elements (1 for a
-plain object), so the object occupies `1 + len·(n + m)` words.  The exact
-encoding and the placement are open questions of WeakCore's GC design. -/
+bit 0 as `tag | kind | gc | n | m | len` with the widths below (they must sum
+to 64).  The tag bits are all ones, so a header is self-identifying: no trace
+word passes the header test (`Scc.Obj.isHeader`: low bits all ones and at
+least `2^8`); the only trace words with low bits `111` are payload-free niche
+arms, which are below `2^8`.  `n`/`m` are the scalar/trace words of the
+object's type, or of the element type for an array, and `len` is the number
+of elements (1 for a plain object), so the object occupies `1 + len·(n + m)`
+words.  The exact encoding and the placement are open questions of WeakCore's GC
+design. -/
 structure ObjLayout where
   /-- `false` (the default, the chosen placement): the header sits
   between the regions, `[trace][header][scalars]`, at `base − 8`, so a
@@ -66,10 +70,13 @@ structure ObjLayout where
   `[header][trace][scalars]`, at `base − 8·(len·m + 1)`, so a linear walk
   from low addresses would parse the heap from headers alone. -/
   headerBeforeTrace : Bool := false
+  /-- Bits of the header tag, the low bits of the word, all ones in every
+  header (`Scc/LAYOUT.md` §2, "The header test"). -/
+  tagBits : Nat := 3
   /-- Bits of the object kind (`HeaderKind`). -/
-  kindBits : Nat := 3
+  kindBits : Nat := 2
   /-- Bits reserved for the collector (always zero under `gc none`). -/
-  gcBits : Nat := 5
+  gcBits : Nat := 3
   /-- Bits of the scalar word count `n`. -/
   nBits : Nat := 14
   /-- Bits of the trace word count `m`. -/

@@ -26,6 +26,8 @@ import Spike.Lib.X64HelloStartWcS
 import Spike.Lib.X64HelloFrameD
 import Spike.Lib.X64HelloC0S
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.StartH0H1
 
 variable {asm : Scc.Sem.X64.Asm}
@@ -74,26 +76,27 @@ set_option hygiene false in
 local notation "R1" => Spike.Lib.X64.Rt.PreChild.r1Of (Ly).lab
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
 
 set_option hygiene false in
-local notation "JW" => JS (Ly) 0#64 c0S
+local notation "JW" => JS (Ly) 0#64 (c0S lbs)
 
 set_option hygiene false in
 /-- `scc_rt_main`'s region at the new stack's base `v`. -/
 local notation "RM" v => RS helloLsw v
 
 set_option hygiene false in
-local notation "FR" => Spike.Lib.X64HelloRdCf.frH c0S.env
+local notation "FR" => Spike.Lib.X64HelloRdCf.frH (c0S lbs).env
 
 set_option hygiene false in
 /-- Level 0's memory sides at an own map `own`. -/
-local notation "MSUg" => fun own => msUHg (asm := asm) hpw i0 own E rd I ls
+local notation "MSUg" => fun own => msUHg lbs (asm := asm) hpw i0 own E rd I ls
 
 set_option hygiene false in
 /-- main's thread pointer. -/
 local notation "TV" => tpOf (tcbS (Ly))
 
+variable (lbs) in
 /-- **rodata's fresh-label landing at the root's choices at an own map `own`** (`h1`'s `Rd`): at `wc_rodata`'s
 allocator return `Ea` for a call `q` under `ms [FR]` (at `msUHg own`), the frame condition `F'` `wc_rodata`'s call
 context's, the child's stack `r1Of` unmapped, main's thread pointer `tpOf (tcbS Ly)` (`TP`). -/
@@ -118,8 +121,8 @@ theorem hRdU_of_h1Fg {own : Spike.Lib.X64Consumer.Own} (E : Entry) {rd : TermRun
     {W1 : WeakMem.AllocLabel → Nat → Nat → FragS isa} {K : State → State → Prop}
     {ms1 : WeakMem.AllocLabel → Nat → Nat → List TermRun.Frame → MemSide isa}
     (h1 : Spike.Lib.X64HelloPreA.H1StmtHF W1 K (AR) (LB) ms1 (Ly)
-      (RdLandHg (asm := asm) hpw i0 own E rd (I3 (AR) (LB) (ls0T ls) inv0 inv1 inv2) ls J1) inv1 [FR]) :
-    let I := I3 (AR) (LB) (ls0T ls) inv0 inv1 inv2
+      (RdLandHg lbs (asm := asm) hpw i0 own E rd (I3 (AR) (LB) (ls0T lbs ls) inv0 inv1 inv2) ls J1) inv1 [FR]) :
+    let I := I3 (AR) (LB) (ls0T lbs ls) inv0 inv1 inv2
     ∀ v m0 σC, ∀ q : AG ((MSUg) own [FR]) (Ly).lab, ∀ F' : MachineData → Prop,
       (∀ m, F' m → mF (RM v) (FS (Ly) (RS0) helloLsw 0#64 v) m0 σC m) →
       (∀ m, F' m → ∃ mC σ c, Abs (mR (RM v)) ⟨-48, []⟩ mC σ ∧
@@ -129,7 +132,7 @@ theorem hRdU_of_h1Fg {own : Spike.Lib.X64Consumer.Own} (E : Entry) {rd : TermRun
       ∀ l b w s c, (LB) l = none →
         At (Ly).exe (Ly).endPc (aR (mR (RM v))) F' (Ea ((MSUg) own [FR]) q.1 l b w) s c →
         AllocLand (AR).heap (AR).cells b w → U R1 s → TP (TV) s →
-        I (fun l' => if l' = l then some b else (LB) l') (fun l' => if l' = l then w else ls0T ls l') s c [FR] :=
+        I (fun l' => if l' = l then some b else (LB) l') (fun l' => if l' = l then w else ls0T lbs ls l') s c [FR] :=
   fun v m0 σC q F' hF1 hF2 _ _ _ _ _ hl hA hAL hU ht =>
     Spike.Lib.X64HelloPreA.land_I3aHF h1 hl hAL ⟨v, m0, σC, q, F', hF1, hF2, hA, hU, ht⟩
 

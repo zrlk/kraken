@@ -1,0 +1,4 @@
+CoreTerm.Lin : Type
+CoreTerm.Lin.coefs : CoreTerm.Lin → List (Nat × Nat)
+CoreTerm.Lin.mentions : CoreTerm.Lin → Nat → Bool
+  := fun a k => a.coefs.any fun x => x.fst == k

@@ -33,13 +33,13 @@ theorem vr_of_ret {p : Prog} {E : TEnv} {th : TTh} {Tot : Res} {R0 : Ty} {a : At
   rw [hterm] at hT1
   cases hT1 with
   | ret hu _ hsub =>
-      obtain ⟨rt0, ws, R, Rr, hea, -, hl, hvr, hi1, -⟩ := useR hu hi hE.2.2
+      obtain ⟨rt0, ws, R, Rr, hea, -, hl, hvr, hi1, -⟩ := useR hu hi hE.2.2.1
       have hea' : evalAt th.env a = some (rt0, ws) := hea
       rw [hev] at hea'
       simp only [Option.some.injEq, Prod.mk.injEq] at hea'
       obtain ⟨rfl, rfl⟩ := hea'
       obtain ⟨hs, hl'⟩ := Lay_canon hsub hl
-      have hK := hi1.2.1 η (Ext_refl hE.2.1 hE.2.2) res R
+      have hK := hi1.2.1 η (Ext_refl hE.2.1 hE.2.2.1) res R
         (by rw [← hs]; exact VRR_sub hi1.1.1 hsub _ _ _ hvr) hl'
       have hst : (app (f0 R0) th).stack = [f0 R0] := by simp [app, hstk]
       rw [hst] at hK

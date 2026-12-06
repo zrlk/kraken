@@ -1,0 +1,43 @@
+CoreLang.Tier : Type
+CoreLang.Ty : Type
+Promises.TVal.rts : Promises.TVal → WeakMem.Ts
+Promises.TVal.val : Promises.TVal → WeakMem.Val
+Promises.TVal.view : Promises.TVal → WeakMem.Ts
+TermRun.ArmK : Type
+TermRun.ArmK.opt : TermRun.ArmK
+TermRun.Word : Type
+TermRun.armK : CoreLang.Ty → TermRun.ArmK
+TermRun.cst : WeakMem.Val → TermRun.Word
+TermRun.encodeArm : CoreLang.Tier → List CoreLang.Ty → Nat → List TermRun.Word → Option (List TermRun.Word)
+  := fun tr as j p =>
+  match tr with
+  | CoreLang.Tier.niche => do
+    let arm ← as[j]?
+    have slot : Nat := (List.filter TermRun.isPtrish (List.take j as)).length
+    match TermRun.armK arm, p with
+      | TermRun.ArmK.ptr, [w] =>
+        match w.val with
+        | WeakMem.Val.loc a tag => some [{ val := WeakMem.Val.loc a slot, view := w.view, rts := w.rts }]
+        | WeakMem.Val.null =>
+          if (TermRun.armK arm == TermRun.ArmK.opt) = true then some [TermRun.cst (WeakMem.Val.num j)] else none
+        | x => none
+      | TermRun.ArmK.opt, [w] =>
+        match w.val with
+        | WeakMem.Val.loc a tag => some [{ val := WeakMem.Val.loc a slot, view := w.view, rts := w.rts }]
+        | WeakMem.Val.null =>
+          if (TermRun.armK arm == TermRun.ArmK.opt) = true then some [TermRun.cst (WeakMem.Val.num j)] else none
+        | x => none
+      | TermRun.ArmK.nil, [] => some [TermRun.cst (WeakMem.Val.num j)]
+      | x, x_1 => none
+  | CoreLang.Tier.wide =>
+    match p with
+    | [] => some [TermRun.cst (WeakMem.Val.num j), TermRun.cst (WeakMem.Val.num 0)]
+    | [w] => some [TermRun.cst (WeakMem.Val.num j), w]
+    | x => none
+  | CoreLang.Tier.boxed => none
+TermRun.instDecidableEqArmK : DecidableEq TermRun.ArmK
+TermRun.isPtrish : CoreLang.Ty → Bool
+WeakMem.Address : Type
+WeakMem.Val : Type
+WeakMem.Val.loc : WeakMem.Address → Nat → WeakMem.Val
+WeakMem.Val.num : Nat → WeakMem.Val

@@ -79,16 +79,17 @@ theorem ini_le_rini_of_ownHid {E : TEnv} {mem : Memory} {vs : VState} {P : List 
   have : E.rc l ≤ E.rini l := by unfold TEnv.rc; exact Nat.min_le_right _ _
   omega
 
-/-- (fresh-cell bound) A step's fresh cell has no frontier: `EFootB` sets frontiers only at old own
-cells or at non-cell fresh labels. -/
+/-- (fresh-cell bound) A step's fresh cell has no frontier unless seen: `EFootB` sets frontiers only at
+old own cells, at non-cell fresh labels, or (`devNew`) at a fresh cell it marks seen. -/
 theorem fresh_pfr_none {W : Ty → Prop} {g : G} {E E' : TEnv} {s s' : St} {l : AllocLabel} {cl : Cell}
-    (hF : EFootB W g E E' s s') (hE : E.sto l = none) (hp : E.pfr l = none) (hs : E'.sto l = some cl) :
-    E'.pfr l = none := by
+    (hF : EFootB W g E E' s s') (hE : E.sto l = none) (hp : E.pfr l = none) (hs : E'.sto l = some cl)
+    (hnD : ¬ E'.seen l) : E'.pfr l = none := by
   obtain ⟨-, -, -, -, -, hpf, -⟩ := hF
-  rcases hpf l with h | ⟨-, F, -, -, -, ⟨c0, hc0, -⟩, -⟩ | ⟨-, -, hn⟩
+  rcases hpf l with h | ⟨-, F, -, -, -, ⟨c0, hc0, -⟩, -⟩ | ⟨-, -, hn⟩ | ⟨-, -, -, -, -, -, -, -, hse, -⟩
   · rw [h]; exact hp
   · rw [hE] at hc0; cases hc0
   · rw [hn] at hs; cases hs
+  · exact absurd hse hnD
 
 /-- An own cell of the cut (`tid = i`) with no frontier has `Eg.ini ≤ Eg.rini` (`OwnHidP.2` at the cut). -/
 theorem cut_ini_le {Eg : GEnv} {i : Nat} {S : AllocLabel → Prop} {mem : Memory} {vs : VState} {P : List Ts}

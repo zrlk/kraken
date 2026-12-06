@@ -1,0 +1,6 @@
+Promises.acqV : WeakMem.VState → List WeakMem.Ts → WeakMem.Ts → WeakMem.Ts → WeakMem.Ts
+  := fun vs pairs t mv => (WeakMem.ownFwd vs t).getD (max mv (WeakMem.extTs vs pairs t))
+WeakMem.Ts : Type
+WeakMem.VState : Type
+WeakMem.extTs : WeakMem.VState → List WeakMem.Ts → WeakMem.Ts → WeakMem.Ts
+WeakMem.ownFwd : WeakMem.VState → WeakMem.Ts → Option WeakMem.Ts

@@ -14,6 +14,8 @@ to the same literal).
 -/
 import Spike.Lib.WakeSpawnR
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeSpawnRP
 
 open CoreLang CoreTerm
@@ -53,10 +55,10 @@ theorem wake_obligations_REP {Ab Ac : State → Prop} {arch : WeakMem.Arch} {B :
       callOf abi th = some (.clone stack tls) → 0 < r.toNat → r.toNat < pidMax →
       CertAfter abi Arch.armv8 ((target (kernel 2) E).marks SccCertificate.asm (RuntimeLayout.ofPlaceW hp i).Λ)
         tid (afterClone abi d tid th stack tls r) →
-      ∃ s', (wakeS arch).Run s [] s' ∧ (WakeAssemblyR.QR hp i (parsed_outLit hP).1 arch R1 r0 r1).Post
+      ∃ s', (wakeS arch).Run s [] s' ∧ (WakeAssemblyR.QR Spike.Lib.WakeT1.wakeLbs hp i (parsed_outLit hP).1 arch R1 r0 r1).Post
         (RuntimeLayout.ofPlaceW hp i).Λ (afterClone abi d tid th stack tls r) s') :
     WakeObligations arch (RuntimeLayout.ofPlaceW hp i).Λ B SccCertificate.asm
-      (WakeAssemblyR.QR hp i (parsed_outLit hP).1 arch R1 r0 r1) E (TiPre Ab Ac) :=
+      (WakeAssemblyR.QR Spike.Lib.WakeT1.wakeLbs hp i (parsed_outLit hP).1 arch R1 r0 r1) E (TiPre Ab Ac) :=
   wake_obligations_RE hp i (parsed_outLit hP).1 (parsed_outLit hP).2.1 (parsed_outLit hP).2.2 hE O spawn
 
 /-- **`wake_obligations_RS` at the certificate's output** (see the module
@@ -74,12 +76,12 @@ theorem wake_obligations_RSP {Ab Ac : State → Prop} {arch : WeakMem.Arch} {B :
       ⟨Spike.Lib.WakeGOf2.lim2A (RuntimeLayout.ofPlaceW hp i), 8⟩ = 0)
     (hwide : Scc.Cert.WideA64.ExeWide (RuntimeLayout.ofPlaceW hp i).exe)
     /- OPEN -/
-    (hpre : HPre hp i SccCertificate.asm E arch R1 (WakeAssemblyR.μR hp i)
+    (hpre : HPre Spike.Lib.WakeT1.wakeLbs hp i SccCertificate.asm E arch R1 (WakeAssemblyR.μR hp i)
       (WakeAssemblyR.MR hp i (parsed_outLit hP).1) r0 r1)
-    (hMainR : HMainR hp i SccCertificate.asm E arch R1 (WakeAssemblyR.μR hp i)
+    (hMainR : HMainR Spike.Lib.WakeT1.wakeLbs hp i SccCertificate.asm E arch R1 (WakeAssemblyR.μR hp i)
       (WakeAssemblyR.MR hp i (parsed_outLit hP).1) r0 r1) :
     WakeObligations arch (RuntimeLayout.ofPlaceW hp i).Λ B SccCertificate.asm
-      (WakeAssemblyR.QR hp i (parsed_outLit hP).1 arch R1 r0 r1) E (TiPre Ab Ac) :=
+      (WakeAssemblyR.QR Spike.Lib.WakeT1.wakeLbs hp i (parsed_outLit hP).1 arch R1 r0 r1) E (TiPre Ab Ac) :=
   wake_obligations_RS hp i (parsed_outLit hP).1 (parsed_outLit hP).2.1 (parsed_outLit hP).2.2 hE O hlo hpin2
     hinit2 hwide hpre hMainR
 

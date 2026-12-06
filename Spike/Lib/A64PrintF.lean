@@ -1,7 +1,7 @@
 /-
 **`scc_rt_print` of a spawning program on AArch64, with the thread rows**: `hello.w`'s `scc_rt_print` (`scc --arch arm -o -
 Scc/Test/hello.w`) is `hello1.w`'s (`Spike/Lib/A64Print.lean`) with one
-`dmb ish` as the first instruction of `.L9_scc_rt_print.2_write` (and its
+`dmb sy` as the first instruction of `.L9_scc_rt_print.2_write` (and its
 dead halt labels renumbered `sp10`/`halt11`, unused here). The blocks are
 `A64Print`'s; only the nodes' pcs after `.2_write` move by 4 and the fence
 is one more node, `.fence`, at `.2_write` (`dmb_nd`: the row `OutT.fnc`,
@@ -26,7 +26,7 @@ open CoreLang CoreTerm
 open Kraken Kraken.AArch64.Parser Kraken.Promising Kraken.Promising.AArch64 Spike.Lib.A64.Flow
 
 /-- The fence block. -/
-def bF : List Directive := parseAArch64("dmb ish")
+def bF : List Directive := parseAArch64("dmb sy")
 
 example : bF = [.instr ⟨.W64, .DMB .sy⟩] := by decide
 

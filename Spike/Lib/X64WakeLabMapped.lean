@@ -98,7 +98,7 @@ theorem labMapped_flag {Λ : Scc.Sem.Layout} {lbl : WeakMem.AllocLabel → Optio
     LabMapped lbl (K0 Λ) c := by
   intro sa A hp hv wr
   cases hc sa hp
-  obtain ⟨-, x, hx, hAx⟩ := hv
+  obtain ⟨-, x, hx, hAx⟩ := Scc.Sem.RefRep.exact_iff.mp hv
   rw [hA] at hx
   cases hx
   have hA' : A = BitVec.ofNat 64 a := by

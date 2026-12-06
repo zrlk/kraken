@@ -43,7 +43,7 @@ open Spike.Bridge.X64Loop (lprog atL st1 rax Head Exit exec_head exec_cmp exec_j
 def lbl : WeakMem.AllocLabel → Option Nat := fun l => if l = 0 then some F.toNat else none
 
 theorem valRep_fW {n : Nat} (h : ValRep lbl fW.val n) : n = F.toNat := by
-  simpa [fW, TermRun.cst, Promises.TVal.mk0, ValRep, Scc.Sem.wordAddr, lbl, flagA] using h
+  simpa [fW, TermRun.cst, Promises.TVal.mk0, ValRep, Scc.Sem.ValRepT, Scc.Sem.RefRep.exact_iff, Scc.Sem.wordAddr, lbl, flagA] using h
 
 /-! ## The fragments -/
 
@@ -96,7 +96,7 @@ theorem out_head {s : State} {c : Ctl} (h : HeadF s c) : Out progL lbl NumMS Cmp
   obtain ⟨⟨r, fl, rfl, h0⟩, rfl⟩ := h
   refine .load .plain F _ "r" (.var "f") testTerm fTy fW (exec_head r fl h0) rfl rfl ?_
     (fun v w' ⟨n, hn⟩ hval => ?_) ⟨_, rfl⟩
-  · simp [fW, TermRun.cst, Promises.TVal.mk0, ValRep, Scc.Sem.wordAddr, lbl, flagA]
+  · simp [fW, TermRun.cst, Promises.TVal.mk0, ValRep, Scc.Sem.ValRepT, Scc.Sem.RefRep.exact_iff, Scc.Sem.wordAddr, lbl, flagA]
   · rw [hn] at hval
     obtain ⟨-, hv⟩ := hval
     exact ⟨v, w', _, fl, rfl, (set_rdi r _).trans h0, set_rax r _, hn.trans (by rw [hv]), rfl⟩

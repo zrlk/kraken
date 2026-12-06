@@ -1,0 +1,10 @@
+CoreLang.Clause2 : Type
+CoreLang.Proto2 : Type
+CoreLang.Rel2.eq : Int → CoreLang.Rel2
+CoreLang.Rel2.le : Int → CoreLang.Rel2
+CoreTerm.ticketP : CoreLang.Proto2
+  := {
+  clauses :=
+    [{ s0 := 1, o0 := 0, s1 := 1, o1 := 0, rel := CoreLang.Rel2.eq 0, holds := true },
+      { s0 := 1, o0 := 0, s1 := 1, o1 := 0, rel := CoreLang.Rel2.le (-1), holds := false }],
+  trans := [(0, 1, some 1, some 0), (1, 0, some 0, some 1)] }

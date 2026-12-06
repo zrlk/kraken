@@ -1,6 +1,6 @@
 /-
 **`scc_rt_print` with the fenced write on AArch64**: every AArch64 program's
-`scc_rt_print` (`Runtime.printF`) has the barrier `dmb ish` (`Print.bF`) as
+`scc_rt_print` (`Runtime.printF`) has the barrier `dmb sy` (`Print.bF`) as
 the first instruction of `.L9_scc_rt_print.2_write`; its other blocks are
 `Spike/Lib/A64Print.lean`'s, the ones after `.2_write` one instruction on.
 The function is one `Seg` as `Print.seg_print`, with one more node, the

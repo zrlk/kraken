@@ -26,6 +26,8 @@ x86-64 twin of `Spike/Lib/WakeM0Rt.lean` (same names, namespaces with the
 import Spike.Lib.X64WakeM0Instr
 import Spike.Lib.X64WakeW1Rt
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64WakeM0
 
 open CoreLang CoreTerm
@@ -92,16 +94,16 @@ variable {Q : WakeRel} {D : WSide Q.ι} {M : MSide Q.ι} {r0 r1 : Q.ι → Range
 
 /-- **`Post` after a step of main**, the protocol given at the new target
 memory and mirrored promises (`post_frame0'` with `hprot` and `hm` in one). -/
-theorem post_frame0 (hC : WCompat Q D μ Λ arch) (hPT0 : Q.PT0 = PT0 M) (hKR : Q.KR = X64WakeKR.KR r0 r1)
+theorem post_frame0 (hC : WCompat lbs Q D μ Λ arch) (hPT0 : Q.PT0 = PT0 lbs M) (hKR : Q.KR = X64WakeKR.KR r0 r1)
     {s' : TermRun.Cfg} {t0' : Thread isa} {s0' : TermRun.TTh} {mem' : Memory} {tp' : List Nat}
     (hth : t.1.threads = #[t0, t1]) (hs' : s'.ths = #[s0', s1]) (hsm : s'.mem = s.mem)
     (hstr : s'.trace = s.trace)
-    (hpt1 : PT1 D w t.1.mem s.mem t1 s1) (hprot : CProt (Q.SR w) (Q.C w) oc mem' t1 s.mem s1 ts tp' sp)
+    (hpt1 : PT1 lbs D w t.1.mem s.mem t1 s1) (hprot : CProt (Q.SR w) (Q.C w) oc mem' t1 s.mem s1 ts tp' sp)
     (hkr : Q.KR w t s)
     (hcore : Inv2Core Λ (Q.SR w) (Q.P w) (Q.G w)
       (fun i => if i = 0 then Q.own w 0 t0'.st s0'.stack else Q.own w 1 t1.st s1.stack)
       mem' t0' t1 s'.mem s0' s1 ts tp' sp)
-    (hpre : PreC (Q.SR w) (Q.C w).cT mem' t0'.views) (hpt0 : PT0 M w mem' s'.mem t0' s0')
+    (hpre : PreC (Q.SR w) (Q.C w).cT mem' t0'.views) (hpt0 : PT0 lbs M w mem' s'.mem t0' s0')
     (hlive : s0'.term ≠ wlRet) :
     Q.Post Λ (t.1.withThread 0 t0' mem', t.2) s' := by
   have hth' := withThread0 (t0' := t0') (mem := mem') hth
@@ -124,8 +126,8 @@ theorem post_frame0 (hC : WCompat Q D μ Λ arch) (hPT0 : Q.PT0 = PT0 M) (hKR : 
 the protocol and `PreC` at the new target state (main's old source
 thread), main's source after a local run from its control to `c'` with
 `Mi w t0'.st c'`. -/
-theorem post_local0 (hC : WCompat Q D μ Λ arch) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 M)
-    (hKR : Q.KR = X64WakeKR.KR r0 r1) (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
+theorem post_local0 (hC : WCompat lbs Q D μ Λ arch) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 lbs M)
+    (hKR : Q.KR = X64WakeKR.KR r0 r1) (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
     {t0' : Thread isa} {mem' : Memory} {tp' : List Nat} {c' : Ctl}
     (hcore : Inv2Core Λ (Q.SR w) (Q.P w) (Q.G w)
       (fun i => if i = 0 then Q.own w 0 t0'.st s0.stack else Q.own w 1 t1.st s1.stack) mem' t0' t1 s.mem s0 s1
@@ -156,7 +158,7 @@ theorem post_local0 (hC : WCompat Q D μ Λ arch) (hC0 : WCompat0 Q M μ Λ) (hP
   · exact ⟨.inl (hc'eq ▸ hmi), hpt0.2.1, hpt0.2.2.1, hctl'.term, hctl'.env, hpt0.2.2.2.2.2.1, hpt0.2.2.2.2.2.2⟩
 
 /-- main's promises are at most the memory's last timestamp. -/
-theorem _root_.Spike.Lib.X64WakeW1.Parts.prom_le0 (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) : ∀ p ∈ t0.prom, p ≤ t.1.mem.last := by
+theorem _root_.Spike.Lib.X64WakeW1.Parts.prom_le0 (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc) : ∀ p ∈ t0.prom, p ≤ t.1.mem.last := by
   intro p hp
   obtain ⟨-, m, hg, -⟩ := h.core.prom0 p hp
   exact Scc.Sem.Memory.le_last_of_get? hg
@@ -168,13 +170,13 @@ theorem _root_.Spike.Lib.X64WakeW1.Parts.prom_le0 (h : Parts Q D Λ w t s t0 t1 
 outside every label; `V` a 64-bit `G` value) appended, or one of main's
 promises of it fulfilled; the new thread's bound, cover, no-promise fact and
 `PreC` at the new memory; main's source after a local run into `Mi`. -/
-theorem post_rtw0 (hC : WCompat Q D μ Λ arch) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 M)
+theorem post_rtw0 (hC : WCompat lbs Q D μ Λ arch) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 lbs M)
     (hKR : Q.KR = X64WakeKR.KR r0 r1) (hwf : Λ.WF)
-    (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
+    (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
     {t0' : Thread isa} {mem' : Memory} {a : Nat} {V : Val} {c' : Ctl}
     (hmp : (M.ms w).mp (wordLoc a) true) (hfit : V.toNat < 2 ^ 64) (hG : Q.G w (wordLoc a) V)
-    (hcase : (mem' = (t.1.mem.append ⟨wordLoc a, V, 0⟩).1 ∧ t0'.prom = t0.prom) ∨
-      (∃ q ∈ t0.prom, t.1.mem.get? q = some ⟨wordLoc a, V, 0⟩ ∧ mem' = t.1.mem ∧ t0'.prom = t0.prom.erase q))
+    (hcase : (mem' = (t.1.mem.append ⟨wordLoc a, V, 0, none⟩).1 ∧ t0'.prom = t0.prom) ∨
+      (∃ q ∈ t0.prom, t.1.mem.get? q = some ⟨wordLoc a, V, 0, none⟩ ∧ mem' = t.1.mem ∧ t0'.prom = t0.prom.erase q))
     (hb : t0'.Bnd mem'.last) (hcov : CohCoversL t0'.views t0'.prom mem' ((Q.P w).cov 0))
     (hnp : (Q.P w).noProm t0'.st → t0'.prom = [])
     (hpre : PreC (Q.SR w) (Q.C w).cT t.1.mem t0'.views)
@@ -193,7 +195,7 @@ theorem post_rtw0 (hC : WCompat Q D μ Λ arch) (hC0 : WCompat0 Q M μ Λ) (hPT0
     have hpl := h.prom_le0
     have hcore := core0_append h.core
       (own' := fun i => if i = 0 then Q.own w 0 t0'.st s0.stack else Q.own w 1 t1.st s1.stack)
-      (w := ⟨wordLoc a, V, 0⟩) (t0' := t0') (sm' := s.mem) (s0' := s0) (ts' := ts) (tp' := tp) (sp' := sp)
+      (w := ⟨wordLoc a, V, 0, none⟩) (t0' := t0') (sm' := s.mem) (s0' := s0) (ts' := ts) (tp' := tp) (sp' := sp)
       (by simp) rfl hf (.inl rfl) (h.core.mem.runtime_write hout)
       (fun k hk => by rw [hp]; exact h.core.tp_prom k hk)
       (fun k w' hk hg' hin' => by
@@ -235,9 +237,9 @@ theorem post_rtw0 (hC : WCompat Q D μ Λ arch) (hC0 : WCompat0 Q M μ Λ) (hPT0
 
 section Rows
 
-variable (hC : WCompat Q D μ Λ arch) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 M)
+variable (hC : WCompat lbs Q D μ Λ arch) (hC0 : WCompat0 Q M μ Λ) (hPT0 : Q.PT0 = PT0 lbs M)
   (hKR : Q.KR = X64WakeKR.KR r0 r1) (hwf : Λ.WF)
-  (h : Parts Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
+  (h : Parts lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
   {outs : List (Except String (Outcome isa))} {o : Outcome isa}
   (hso : stepOne Arch.tso t0 0 t.1.mem = some outs) (ho : .ok o ∈ outs)
   (hco : CertOkC Arch.tso (certSem abi Arch.tso μ t.2 0) 0 o.thread o.mem)

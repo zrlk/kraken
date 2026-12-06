@@ -18,6 +18,8 @@ the level-1 side is stated at `ownGHXW` here.
 import Spike.Lib.X64HelloLand1
 import Spike.Lib.X64HelloOwnSX
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.Land
 
 variable {asm : Scc.Sem.X64.Asm}
@@ -60,7 +62,7 @@ set_option hygiene false in
 local notation "RS0" => Spike.Lib.X64.Rt.rS0 (Ly)
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
 
 set_option hygiene false in
 local notation "AR" => Spike.Lib.X64.WakeOD.arW hpw IH
@@ -88,8 +90,9 @@ local notation "MS1X" => fun (I : Spike.Lib.X64ConsumerS.InvS) (l : WeakMem.Allo
     ((Scc.Sem.X64.target (Scc.Sem.X64.kernel 2) E).marks asm (Ly).Λ) rd
     (Spike.Lib.X64HelloGOf2H.gWH hpw IH (Spike.Lib.X64WakeHG.cTW hpw IH))
     (fun s _ => (OX) s) (AR) I
-    (Spike.Lib.X64ConsumerA.upd (LB) l b) (Spike.Lib.X64ConsumerA.updN (ls0T ls) l n) fs
+    (Spike.Lib.X64ConsumerA.upd (LB) l b) (Spike.Lib.X64ConsumerA.updN (ls0T lbs ls) l n) fs
 
+variable (lbs) in
 /-- **The level's reference memory side at the root data's owned words** after rodata's allocation of `l` at `b`,
 `n` cells, at the frames `fs` (`ref1H` with the own map `ownGHXW`). -/
 noncomputable abbrev ref1HX (l : WeakMem.AllocLabel) (b n : Nat) (fs : List TermRun.Frame) : MemSide isa :=
@@ -97,10 +100,11 @@ noncomputable abbrev ref1HX (l : WeakMem.AllocLabel) (b n : Nat) (fs : List Term
 
 /-- **`ref1HX` is `ref1H` with the own map `ownGHXW`** (every other field agrees). -/
 theorem ref1HX_eq (l : WeakMem.AllocLabel) (b n : Nat) (fs : List TermRun.Frame) :
-    ref1HX (asm := asm) hpw i0 E rd ls l b n fs =
-      { ref1H (asm := asm) hpw i0 E rd ls l b n fs with own := fun s => (OX) s } :=
+    ref1HX lbs (asm := asm) hpw i0 E rd ls l b n fs =
+      { ref1H lbs (asm := asm) hpw i0 E rd ls l b n fs with own := fun s => (OX) s } :=
   rfl
 
+variable (lbs) in
 /-- **The box store's landings at level 1, at `ref1HX`** (`GsH1` at `ref1HX`). -/
 def GsH1X (l : WeakMem.AllocLabel) (b n : Nat) (Lnd : WeakMem.AllocLabel → Nat → Nat → Frag isa) : Prop :=
   ∃ (v : BitVec 64) (σC : FAS) (m1 : MachineData) (σ1 : FAS),
@@ -108,15 +112,16 @@ def GsH1X (l : WeakMem.AllocLabel) (b n : Nat) (Lnd : WeakMem.AllocLabel → Nat
     Lnd = fun l' A n' s c => n' = 1 ∧
       At (Ly).exe (Ly).endPc ((wcR (RS helloLsw v) helloD).fp (-8))
         (wcF (RS helloLsw v) helloD (FS (Ly) (RS0) helloLsw 0#64 v) m1 σ1)
-        (bXH (ref1HX (asm := asm) hpw i0 E rd ls l b n []) (Ly).lab
-          (wcJ0 (mWC (Ly).lab σC (Jr1LH hpw i0 l b)).J σ1) l' A) s c ∧ TP (TV) s
+        (bXH (ref1HX lbs (asm := asm) hpw i0 E rd ls l b n []) (Ly).lab
+          (wcJ0 (mWC (Ly).lab σC (Jr1LH lbs hpw i0 l b)).J σ1) l' A) s c ∧ TP (TV) s
 
+variable (lbs) in
 /-- **The level-1 context at the root data's owned words** (`CtxR1H` at `ref1HX`): `wc_main`'s counter add
 (`GcM1H`, at no frames) under main's thread pointer, or the box's store at `GsH1X`, both at `ref1HX l b n`. -/
 def CtxR1HX (l : WeakMem.AllocLabel) (b n : Nat) : FragS isa := fun s c fs =>
-  (CtrAtF (ref1HX (asm := asm) hpw i0 E rd ls l b n) (Ly).exe (Ly).endPc (GcM1H hpw i0 l b) s c fs ∧ TP (TV) s) ∨
-    StAt (ref1HX (asm := asm) hpw i0 E rd ls l b n []) helloSrc (Spike.Lib.X64ConsumerA.upd (LB) l b)
-      (GsH1X (asm := asm) hpw i0 E rd ls l b n) s c fs
+  (CtrAtF (ref1HX lbs (asm := asm) hpw i0 E rd ls l b n) (Ly).exe (Ly).endPc (GcM1H lbs hpw i0 l b) s c fs ∧ TP (TV) s) ∨
+    StAt (ref1HX lbs (asm := asm) hpw i0 E rd ls l b n []) helloSrc (Spike.Lib.X64ConsumerA.upd (LB) l b)
+      (GsH1X lbs (asm := asm) hpw i0 E rd ls l b n) s c fs
 
 /-! ## The level's obligations into the context -/
 
@@ -125,7 +130,7 @@ def CtxR1HX (l : WeakMem.AllocLabel) (b n : Nat) : FragS isa := fun s c fs =>
 main's TCB (`hslot`), is `CtxR1HX`'s counter disjunct (the counter word does not read the own map,
 `ctr_none_FS`). -/
 theorem hctx_main1HX (hc : Spike.Lib.X64.Rt.CtrZ o) (l : WeakMem.AllocLabel) (b n : Nat) {ms : MemSide isa}
-    (hms : ms = { ref1HX (asm := asm) hpw i0 E rd ls l b n [] with xa := ms.xa }) (σC : FAS)
+    (hms : ms = { ref1HX lbs (asm := asm) hpw i0 E rd ls l b n [] with xa := ms.xa }) (σC : FAS)
     (hslot : σC.slot (-16) = pinA (Ly).lab + 0#64 + 8#64) (m1 : MachineData) (σ1 : FAS) :
     ∀ q : Call, q.OKB ms (Ly).lab → q.ra = ((Ly).lab ".Lwc_main.x0").toBitVec →
       ∀ s c, At (Ly).exe (Ly).endPc (wARH (wcR (RM) helloD))
@@ -133,10 +138,10 @@ theorem hctx_main1HX (hc : Spike.Lib.X64.Rt.CtrZ o) (l : WeakMem.AllocLabel) (b 
           CallerCells (wcR (RM) helloD) (-144) (-160) 8 m ∧
           WcCtxH ms (Ly).lab (wcR (RM) helloD)
             (wcJ0 (mWC (Ly).lab σC (JrT (JrRL (Spike.Lib.X64ConsumerA.upd (LB) l b)
-              Spike.Lib.X64.HelloPh.C0S.c0S.env l) (TV) (RM))).J σ1)
-            (wcJ0 (mWC (Ly).lab σC (Jr1LH hpw i0 l b)).J σ1) q m)
-        (N (Ly).lab ms q .rmw) s c → TP (TV) s → CtxR1HX (asm := asm) hpw i0 E rd ls l b n s c [] := by
-  obtain ⟨X, rfl⟩ : ∃ X, ms = { ref1HX (asm := asm) hpw i0 E rd ls l b n [] with xa := X } := ⟨_, hms⟩
+              (Spike.Lib.X64.HelloPh.C0S.c0S lbs).env l) (TV) (RM))).J σ1)
+            (wcJ0 (mWC (Ly).lab σC (Jr1LH lbs hpw i0 l b)).J σ1) q m)
+        (N (Ly).lab ms q .rmw) s c → TP (TV) s → CtxR1HX lbs (asm := asm) hpw i0 E rd ls l b n s c [] := by
+  obtain ⟨X, rfl⟩ : ∃ X, ms = { ref1HX lbs (asm := asm) hpw i0 E rd ls l b n [] with xa := X } := ⟨_, hms⟩
   intro q hq hra s c hAt htp
   refine .inl ⟨⟨_, _, _, q, rfl, ⟨rfl, hq, σC, m1, σ1, hslot, rfl, rfl, hra⟩,
     ⟨hq.toS, ?_, fun m hm => ?_⟩, hAt⟩, htp⟩
@@ -145,48 +150,48 @@ theorem hctx_main1HX (hc : Spike.Lib.X64.Rt.CtrZ o) (l : WeakMem.AllocLabel) (b 
       (by show (8 : Int) - helloLsw ≤ -80 - helloD; decide) (by show (0 : Int) ≤ 8; decide) m1 σ1
     exact fstable_wARH hR hF (by show (-helloD : Int) ≤ -304; decide) (by show (8 : Int) ≤ 8; decide)
   · -- the counter word is the arena's, whatever the placement and the own map (`ctr_none_FS`)
-    exact ctr_none_FS (asm := asm) hpw i0 E rd ls hc (fs := []) (X := X) m hm.1.1
+    exact ctr_none_FS (lbs := lbs) (asm := asm) hpw i0 E rd ls hc (fs := []) (X := X) m hm.1.1
 
 /-- **`GcM1H` is inhabited at the level's call at `ref1HX`** (the producer's values, `hctx_main1HX`'s). -/
 example (I : Spike.Lib.X64ConsumerS.InvS) (l : WeakMem.AllocLabel) (b n : Nat) (t : UInt64) (σC : FAS)
     (hslot : σC.slot (-16) = pinA (Ly).lab + 0#64 + 8#64) (m1 : MachineData) (σ1 : FAS) (q : Call)
     (hq : q.OKB (Spike.Lib.X64.KeepTP.tpXa ((MS1X) I l b n []) t) (Ly).lab)
     (hra : q.ra = ((Ly).lab ".Lwc_main.x0").toBitVec) :
-    GcM1H hpw i0 l b [] (Spike.Lib.X64.KeepTP.tpXa ((MS1X) I l b n []) t) (wARH (wcR (RM) helloD))
+    GcM1H lbs hpw i0 l b [] (Spike.Lib.X64.KeepTP.tpXa ((MS1X) I l b n []) t) (wARH (wcR (RM) helloD))
       (fun m => wcF (RM) helloD (FS (Ly) (RS0) helloLsw 0#64 (TOP)) m1 σ1 m ∧
         CallerCells (wcR (RM) helloD) (-144) (-160) 8 m ∧
         WcCtxH (Spike.Lib.X64.KeepTP.tpXa ((MS1X) I l b n []) t) (Ly).lab (wcR (RM) helloD)
           (wcJ0 (mWC (Ly).lab σC (JrT (JrRL (Spike.Lib.X64ConsumerA.upd (LB) l b)
-            Spike.Lib.X64.HelloPh.C0S.c0S.env l) (TV) (RM))).J σ1)
-          (wcJ0 (mWC (Ly).lab σC (Jr1LH hpw i0 l b)).J σ1) q m) q :=
+            (Spike.Lib.X64.HelloPh.C0S.c0S lbs).env l) (TV) (RM))).J σ1)
+          (wcJ0 (mWC (Ly).lab σC (Jr1LH lbs hpw i0 l b)).J σ1) q m) q :=
   ⟨rfl, hq, σC, m1, σ1, hslot, rfl, rfl, hra⟩
 
 /-- **`ref1HX` is inhabited** at any allocation and frames (its labels are `upd LB l b`). -/
 example (l : WeakMem.AllocLabel) (b n : Nat) (fs : List TermRun.Frame) :
-    (ref1HX (asm := asm) hpw i0 E rd ls l b n fs).own = fun s => (OX) s :=
+    (ref1HX lbs (asm := asm) hpw i0 E rd ls l b n fs).own = fun s => (OX) s :=
   rfl
 
 /-- **`GsH1X` is inhabited**: at the landings' own shape, from a caller whose slot `-16` holds main's TCB. -/
 example (l : WeakMem.AllocLabel) (b n : Nat) (v : BitVec 64) (σC : FAS) (m1 : MachineData) (σ1 : FAS)
     (hslot : σC.slot (-16) = pinA (Ly).lab + 0#64 + 8#64) :
-    GsH1X (asm := asm) hpw i0 E rd ls l b n fun l' A n' s c => n' = 1 ∧
+    GsH1X lbs (asm := asm) hpw i0 E rd ls l b n fun l' A n' s c => n' = 1 ∧
       At (Ly).exe (Ly).endPc ((wcR (RS helloLsw v) helloD).fp (-8))
         (wcF (RS helloLsw v) helloD (FS (Ly) (RS0) helloLsw 0#64 v) m1 σ1)
-        (bXH (ref1HX (asm := asm) hpw i0 E rd ls l b n []) (Ly).lab
-          (wcJ0 (mWC (Ly).lab σC (Jr1LH hpw i0 l b)).J σ1) l' A) s c ∧ TP (TV) s :=
+        (bXH (ref1HX lbs (asm := asm) hpw i0 E rd ls l b n []) (Ly).lab
+          (wcJ0 (mWC (Ly).lab σC (Jr1LH lbs hpw i0 l b)).J σ1) l' A) s c ∧ TP (TV) s :=
   ⟨v, σC, m1, σ1, hslot, rfl⟩
 
 /-- **`hctx_st1H` at `CtxR1HX`**: the box's store at `GsH1X` is `CtxR1HX`'s store disjunct. -/
 theorem hctx_st1HX (l : WeakMem.AllocLabel) (b n : Nat) :
-    ∀ s c, StAt (ref1HX (asm := asm) hpw i0 E rd ls l b n []) helloSrc (Spike.Lib.X64ConsumerA.upd (LB) l b)
-      (GsH1X (asm := asm) hpw i0 E rd ls l b n) s c [] → CtxR1HX (asm := asm) hpw i0 E rd ls l b n s c [] :=
+    ∀ s c, StAt (ref1HX lbs (asm := asm) hpw i0 E rd ls l b n []) helloSrc (Spike.Lib.X64ConsumerA.upd (LB) l b)
+      (GsH1X lbs (asm := asm) hpw i0 E rd ls l b n) s c [] → CtxR1HX lbs (asm := asm) hpw i0 E rd ls l b n s c [] :=
   fun _ _ h => .inr h
 
 /-- **`CtxR1HX` is inhabited at a store** (`hctx_st1HX`): any `StAt` at `GsH1X` lands in it. -/
 example (l : WeakMem.AllocLabel) (b n : Nat) (s : State) (c : Spike.Lib.Ctl)
-    (h : StAt (ref1HX (asm := asm) hpw i0 E rd ls l b n []) helloSrc (Spike.Lib.X64ConsumerA.upd (LB) l b)
-      (GsH1X (asm := asm) hpw i0 E rd ls l b n) s c []) :
-    CtxR1HX (asm := asm) hpw i0 E rd ls l b n s c [] :=
+    (h : StAt (ref1HX lbs (asm := asm) hpw i0 E rd ls l b n []) helloSrc (Spike.Lib.X64ConsumerA.upd (LB) l b)
+      (GsH1X lbs (asm := asm) hpw i0 E rd ls l b n) s c []) :
+    CtxR1HX lbs (asm := asm) hpw i0 E rd ls l b n s c [] :=
   hctx_st1HX hpw i0 E rd ls l b n s c h
 
 end Spike.Lib.X64.HelloPh.Land

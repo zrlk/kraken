@@ -1,7 +1,7 @@
 /-
 **`scc_rt_print` against a source that prints byte by byte** (AArch64):
 the function of `Spike/Lib/A64PrintD.lean` (same blocks, same graph, the
-barrier `dmb ish` leading `.2_write`) with
+barrier `dmb sy` leading `.2_write`) with
 invariants that track how far the output has got, for a source whose
 `print` is an emit loop.
 

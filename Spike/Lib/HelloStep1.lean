@@ -30,6 +30,8 @@ import Spike.Lib.HelloAssembly
 import Spike.Lib.HelloKRE
 import Spike.Lib.HelloEmitPh
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloStep1
 
 open CoreLang CoreTerm
@@ -44,11 +46,11 @@ open Spike.Lib.HelloKRE (KRHE)
 
 variable {arch : WeakMem.Arch} {Λ : Scc.Sem.Layout} {Q : WakeRel} {μ : Marks} {D : WSideH Q.ι}
   {M : WakeM0.MSide Q.ι} {AbW : isaLSE2.State → Prop} {hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0}
-  {hem : NoWrite D}
+  {hem : NoWrite lbs D}
 
 /-- **`WCompatX` at `relW`**: `WCompatXH`'s fields (`relW` changes `PT1`
 only). -/
-theorem wcompatX_relW (hx : WCompatXH Q D) : WakeW1.WCompatX (relW Q D hcw hem) (wsideW D hcw hem) :=
+theorem wcompatX_relW (hx : WCompatXH Q D) : WakeW1.WCompatX (relW lbs Q D hcw hem) (wsideW lbs D hcw hem) :=
   ⟨hx.Gc, hx.own1, hx.sp0, hx.pt0p, fun _ _ _ _ _ _ _ h a b c d e =>
     ⟨h.1.permit a b c d e, by rw [a]; exact h.2⟩⟩
 
@@ -59,27 +61,28 @@ theorem krpW_of (hx : WCompatXH Q D) : KrpW Q D :=
 
 /-- **A step of the worker in the store phase keeps `Post`**, by wake's
 `post_step1_of` at `relW`. -/
-theorem post_step1_store (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) (hwf : Λ.WF) {w : Q.ι} {t t' : Cfg}
+theorem post_step1_store (hC : HelloCompat lbs Q D M μ Λ arch AbW hcw hem) (hwf : Λ.WF) {w : Q.ι} {t t' : Cfg}
     {s : TermRun.Cfg} {t0 t1 : Thread isaLSE2} {s0 s1 : TermRun.TTh} {ts : Nat → Option Nat} {tp sp : List Nat}
-    {oc : Option (Nat × Nat)} {es : List Ev} (hP : PartsH Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
-    (hS : StorePh (D.cw w) s1) (hwr : t.2.wr 1 = 0) (hnu : ¬ Q.atUnpk t s) (hnt : ¬ Q.atTexit t s)
+    {oc : Option (Nat × Nat)} {es : List Ev} (hP : PartsH lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc)
+    (hS : StorePh lbs (D.cw w) s1) (hwr : t.2.wr 1 = 0) (hnu : ¬ Q.atUnpk t s) (hnt : ¬ Q.atTexit t s)
     (hs : (machine (kernel 2)).Step μ 1 t es t') :
     ∃ s', (srcS helloSrc arch).Run s (obs es) s' ∧ Q.Post Λ t' s' := by
   obtain ⟨s', hr, hP'⟩ := WakeW1.post_step1_of hC.2.1 (wcompatX_relW hC.2.2.1) hwf
     (post_toW (hcw := hcw) (hem := hem) hP hS hwr) hnu hnt hs
   exact ⟨s', hr, post_ofW hC.1.pt1 (krpW_of hC.2.2.1) hP'⟩
 
+variable (lbs) in
 /-- **No byte of a worker `write` out in the store phase** (the store
 phase's premise of `relW`, design (i′)). -/
 def StoreWr0 (Q : WakeRel) (D : WSideH Q.ι) (Λ : Scc.Sem.Layout) : Prop :=
-  ∀ w t s t0 t1 s0 s1 ts tp sp oc, PartsH Q D Λ w t s t0 t1 s0 s1 ts tp sp oc → StorePh (D.cw w) s1 →
+  ∀ w t s t0 t1 s0 s1 ts tp sp oc, PartsH lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc → StorePh lbs (D.cw w) s1 →
     t.2.wr 1 = 0
 
 /-- **`StoreWr0` at `KRHE`**: mid-`write` the worker is at a `write`
 (`HelloKRE.wr1_zero`), which the store phase has not (`WakeW1.WCompat.sysOk`
 at `relW`, `HelloCompat`'s second part). -/
 theorem storeWr0_of {r0 r1 : Q.ι → Range} (hKR : Q.KR = KRHE D r0 r1)
-    (hC : HelloCompat Q D M μ Λ arch AbW hcw hem) : StoreWr0 Q D Λ := by
+    (hC : HelloCompat lbs Q D M μ Λ arch AbW hcw hem) : StoreWr0 lbs Q D Λ := by
   intro w t s t0 t1 s0 s1 ts tp sp oc h hS
   have hl : HelloKRE.Lk D w t s := by
     have hk := h.kr
@@ -90,7 +93,7 @@ theorem storeWr0_of {r0 r1 : Q.ι → Range} (hKR : Q.KR = KRHE D r0 r1)
   cases ha : abi.atSys t1.st
   · exact .inl rfl
   · refine .inr fun fd buf n hd => ?_
-    have hW : HelloW1Store.WiS D w t1.st (Ctl.of s1) :=
+    have hW : HelloW1Store.WiS lbs D w t1.st (Ctl.of s1) :=
       ⟨by rw [← hS.1]; exact h.pt1.1, rfl, hS.2.1, hS.2.2⟩
     rcases hC.2.1.sysOk w t1.st (Ctl.of s1) _ hW ha hd with he | ⟨hn, -⟩
     · cases he
@@ -109,28 +112,30 @@ theorem privAt_of_runInv {E : Entry} {t : Cfg} (hE : E.clear Λ = true) (hri : W
     PrivAt Λ t :=
   ⟨E, hE, hri.1.dmemPriv⟩
 
+variable (lbs) in
 /-- **The print phase's obligation**: from `Post`'s parts
 with the worker in the print phase, a step of the worker other than its
 unpark and exit rows keeps `Post`. -/
 def PrintStep1 (Q : WakeRel) (D : WSideH Q.ι) (μ : Marks) (Λ : Scc.Sem.Layout) (arch : WeakMem.Arch) : Prop :=
-  ∀ w t s t0 t1 s0 s1 ts tp sp oc es t', PartsH Q D Λ w t s t0 t1 s0 s1 ts tp sp oc → PrivAt Λ t →
-    PrintPh (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1 → ¬ Q.atUnpk t s → ¬ Q.atTexit t s →
+  ∀ w t s t0 t1 s0 s1 ts tp sp oc es t', PartsH lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc → PrivAt Λ t →
+    PrintPh lbs (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1 → ¬ Q.atUnpk t s → ¬ Q.atTexit t s →
     (machine (kernel 2)).Step μ 1 t es t' → ∃ s', (srcS helloSrc arch).Run s (obs es) s' ∧ Q.Post Λ t' s'
 
+variable (lbs) in
 /-- **The worker mid-`write`'s obligation**: from `Post`'s parts
 mid-`write` (`HelloEmitPh.PartsE`) off the worker's invariant, a step of the
 worker keeps `Post` (`HelloEmitW1.emitStep1_of`). -/
 def EmitStep1 (Q : WakeRel) (D : WSideH Q.ι) (μ : Marks) (Λ : Scc.Sem.Layout) (arch : WeakMem.Arch) : Prop :=
-  ∀ w t s t0 t1 s0 s1 ts tp sp oc es t', HelloEmitPh.PartsE Q D Λ w t s t0 t1 s0 s1 ts tp sp oc → PrivAt Λ t →
+  ∀ w t s t0 t1 s0 s1 ts tp sp oc es t', HelloEmitPh.PartsE lbs Q D Λ w t s t0 t1 s0 s1 ts tp sp oc → PrivAt Λ t →
     ¬ D.Wi w t1.st (Ctl.of s1) s1.stack → (machine (kernel 2)).Step μ 1 t es t' →
     ∃ s', (srcS helloSrc arch).Run s (obs es) s' ∧ Q.Post Λ t' s'
 
 /-- **`HelloRows.post_step1`**, given the print phase's `PrintStep1` and the
 worker mid-`write`'s `EmitStep1`: `Post` unpacks at `PT1hE`
 (`HelloEmitPh.post_partsHE`), at `PartsH` by the phase, or at `PartsE`. -/
-theorem post_step1H (hwf : Λ.WF) (hpr : PrintStep1 Q D μ Λ arch) (hpe : EmitStep1 Q D μ Λ arch)
-    (hS0 : StoreWr0 Q D Λ) :
-    HelloCompat Q D M μ Λ arch AbW hcw hem →
+theorem post_step1H (hwf : Λ.WF) (hpr : PrintStep1 lbs Q D μ Λ arch) (hpe : EmitStep1 lbs Q D μ Λ arch)
+    (hS0 : StoreWr0 lbs Q D Λ) :
+    HelloCompat lbs Q D M μ Λ arch AbW hcw hem →
       ∀ t es t' s, Q.Post Λ t s → PrivAt Λ t → ¬ Q.atUnpk t s → ¬ Q.atTexit t s →
         (machine (kernel 2)).Step μ 1 t es t' →
         ∃ s', (srcS helloSrc arch).Run s (obs es) s' ∧ Q.Post Λ t' s' := by

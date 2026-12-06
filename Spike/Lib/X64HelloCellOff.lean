@@ -19,6 +19,8 @@ child's region (`DFrame (childR top lo)`), has no word at `cA`.
 import Spike.Lib.X64HelloChildSt
 import Spike.Lib.X64HelloCloneMem
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloCellOff
 
 open Kraken Kraken.Promising Kraken.Promising.X64 Scc.Sem Scc.Sem.Kernel Spike.Lib.Handover
@@ -72,7 +74,7 @@ variable {ι : Type} {arch : WeakMem.Arch} {R1 : Cfg → TermRun.Cfg → Prop} {
 inside the stack pool and handed at the clone, `c`'s placed word `cA` is unmapped in every memory of the child's
 frame condition. -/
 theorem hdm_preRH
-    (h : PreRH arch R1 SR cT cS pT Pa G passT M D r0 r1 Λ w d th stack s s' s0 s1 lbl lsize ts j own₀ l)
+    (h : PreRH lbs arch R1 SR cT cS pT Pa G passT M D r0 r1 Λ w d th stack s s' s0 s1 lbl lsize ts j own₀ l)
     (hwf : Λ.WF) (hsub : (r1 w).Sub Λ.stackPool)
     (hh : handed d.2 0 ((r1 w).lo + (r1 w).size) = some (0, r1 w)) (htop : (r1 w).lo + (r1 w).size < 2 ^ 64)
     {lo : Int} (hlo : -lo ≤ (r1 w).size) {cA : Nat} (hl : lbl l = some cA) {tls : Nat} :

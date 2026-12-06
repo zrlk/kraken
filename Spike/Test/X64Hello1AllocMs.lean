@@ -68,7 +68,7 @@ theorem hello1_rodata_hu {Λ Λ' : Scc.Sem.Layout} {μ : Scc.Sem.Marks} {p : Pro
     simp [Spike.Lib.LowerShape.unitsOf, Spike.Lib.Form.opdVal, Scc.Lower.imm, hk]
 
 /-- **`rodata`'s allocation header has no trace words**: `LanesU8`'s counts
-are `(1, 0)`, its array header `257`, of trace-word count `0`. -/
+are `(1, 0)`, its array header `271`, of trace-word count `0`. -/
 theorem hello1_rodata_hdr {en em h : Nat}
     (hco : Spike.Lib.LowerShape.countsO SccCertificate.config.layout.obj τ8 = some (en, em))
     (hhd : Scc.Obj.header0 SccCertificate.config.layout.obj .array en em = some h) :
@@ -76,7 +76,7 @@ theorem hello1_rodata_hdr {en em h : Nat}
   have h10 : Spike.Lib.LowerShape.countsO SccCertificate.config.layout.obj τ8 = some (1, 0) := by decide
   rw [h10] at hco
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hco).symm
-  have hv : Scc.Obj.header0 SccCertificate.config.layout.obj .array 1 0 = some 257 := by decide
+  have hv : Scc.Obj.header0 SccCertificate.config.layout.obj .array 1 0 = some 271 := by decide
   rw [hv] at hhd
   cases Option.some.inj hhd
   decide

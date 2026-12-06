@@ -1,0 +1,146 @@
+Promises.TVal : Type
+Promises.Thread : Type
+Promises.Thread.prog : Promises.Thread → List WeakMem.Instr
+Promises.Thread.promises : Promises.Thread → List WeakMem.Ts
+Promises.Thread.regs : Promises.Thread → WeakMem.Reg → Promises.TVal
+Promises.Thread.vs : Promises.Thread → WeakMem.VState
+Promises.acqV : WeakMem.VState → List WeakMem.Ts → WeakMem.Ts → WeakMem.Ts → WeakMem.Ts
+Promises.depBound : (WeakMem.Reg → Promises.TVal) → List WeakMem.Reg → WeakMem.Ts
+Promises.depRts : (WeakMem.Reg → Promises.TVal) → List WeakMem.Reg → WeakMem.Ts
+Promises.depView : (WeakMem.Reg → Promises.TVal) → List WeakMem.Reg → WeakMem.Ts
+Promises.pairTop : List WeakMem.Ts → WeakMem.Ts → WeakMem.Ts
+Promises.rdV : WeakMem.VState → List WeakMem.Ts → WeakMem.Ts → WeakMem.Ts → WeakMem.Ts
+Promises.readBoundOf : WeakMem.Arch → WeakMem.VState → WeakMem.Ts → WeakMem.Address → WeakMem.Ts
+Promises.rmwNewVal : (WeakMem.Reg → Promises.TVal) → WeakMem.Expr → WeakMem.Val
+Promises.stepFence : Promises.Thread → WeakMem.Fence → Promises.Thread
+Promises.stepRmwPairAt : WeakMem.Arch →
+  WeakMem.Memory →
+    List WeakMem.Ts →
+      Promises.Thread →
+        WeakMem.Reg →
+          WeakMem.Reg →
+            WeakMem.Address →
+              WeakMem.Val →
+                WeakMem.Val →
+                  WeakMem.Expr →
+                    WeakMem.Expr →
+                      List WeakMem.Reg → Bool → Bool → List (WeakMem.Memory × List WeakMem.Ts × Promises.Thread)
+  := fun arch mem pairs th dst0 dst1 a cmp0 cmp1 new0 new1 deps acq rel =>
+  have a0 := a;
+  have a1 := a.next;
+  have vs := th.vs;
+  have wdeps := new1.writeDeps (new0.writeDeps deps);
+  have wv0 := Promises.rmwNewVal th.regs new0;
+  have wv1 := Promises.rmwNewVal th.regs new1;
+  have dv := Promises.depView th.regs wdeps;
+  have bnd := fun b => Promises.readBoundOf arch vs (Promises.depBound th.regs deps) b;
+  have lockFence := fun t => if arch = WeakMem.Arch.tso then Promises.stepFence t WeakMem.Fence.sy else t;
+  have c0 := List.filter (fun t => WeakMem.readable mem a0 t (bnd a0)) (List.range (Array.size mem));
+  have c1 := List.filter (fun t => WeakMem.readable mem a1 t (bnd a1)) (List.range (Array.size mem));
+  List.flatMap
+    (fun t0 =>
+      List.flatMap
+        (fun t1 =>
+          if WeakMem.pairStraddles mem pairs a0 t0 t1 = true then []
+          else
+            have m0 := mem[t0]!;
+            have m1 := mem[t1]!;
+            have readVs :=
+              { coh := fun b => if b = a0 then max (vs.coh a0) t0 else if b = a1 then max (vs.coh a1) t1 else vs.coh b,
+                vRd := max vs.vRd (max (Promises.rdV vs pairs t0 m0.view) (Promises.rdV vs pairs t1 m1.view)),
+                vWr := vs.vWr, vCtrl := vs.vCtrl,
+                vPreBase :=
+                  if acq = true then
+                    max vs.vPreBase (max (Promises.acqV vs pairs t0 m0.view) (Promises.acqV vs pairs t1 m1.view))
+                  else vs.vPreBase,
+                vRelSt := vs.vRelSt, mine := vs.mine, fwd := vs.fwd };
+            have readTh :=
+              { prog := th.prog,
+                regs := fun r =>
+                  if r = dst0 then { val := m0.val, view := m0.view, rts := t0 }
+                  else if r = dst1 then { val := m1.val, view := m1.view, rts := t1 } else th.regs r,
+                vs := readVs, promises := th.promises };
+            if (!(decide (m0.val = cmp0) && decide (m1.val = cmp1))) = true then [(mem, pairs, lockFence readTh)]
+            else
+              have rv := max (max (Promises.pairTop pairs t0) m0.view) (max (Promises.pairTop pairs t1) m1.view);
+              have wvs :=
+                { coh := readVs.coh, vRd := readVs.vRd, vWr := readVs.vWr, vCtrl := readVs.vCtrl,
+                  vPreBase := readVs.vPreBase, vRelSt := max readVs.vRelSt rv, mine := readVs.mine, fwd := readVs.fwd };
+              have mview := if rel = true then max (max wvs.vRelSt (max wvs.vRd wvs.vWr)) dv else max wvs.vRelSt dv;
+              have dTs := Promises.depRts th.regs wdeps;
+              have base := max (max readVs.vPreBase dTs) (max readVs.vCtrl (readVs.coh a0));
+              have ob := if arch = WeakMem.Arch.tso then max base (max readVs.vRd readVs.vWr) else base;
+              have commit := fun mem' pairs' tw0 tw1 prom =>
+                (mem', pairs',
+                  lockFence
+                    { prog := readTh.prog, regs := readTh.regs,
+                      vs :=
+                        { coh := fun b => if b = a0 then tw0 else if b = a1 then tw1 else readVs.coh b,
+                          vRd := readVs.vRd, vWr := max readVs.vWr tw1, vCtrl := readVs.vCtrl,
+                          vPreBase := readVs.vPreBase, vRelSt := readVs.vRelSt, mine := (tw1 - 1) :: tw1 :: readVs.mine,
+                          fwd := readVs.fwd },
+                      promises := prom });
+              have appended :=
+                if
+                    (WeakMem.rmwAdjacent mem a0 t0 (Array.size mem) &&
+                        WeakMem.rmwAdjacent mem a1 t1 (Array.size mem + 1)) =
+                      true then
+                  [commit
+                      ((Array.push mem { loc := a0, val := wv0, view := mview }).push
+                        { loc := a1, val := wv1, view := mview })
+                      (pairs ++ [Array.size mem]) (Array.size mem) (Array.size mem + 1) th.promises]
+                else [];
+              have fulfilled :=
+                List.filterMap
+                  (fun tw0 =>
+                    have tw1 := tw0 + 1;
+                    match mem[tw0]?, mem[tw1]? with
+                    | some pm0, some pm1 =>
+                      if
+                          (pairs.contains tw0 && th.promises.contains tw1 && pm0.loc == a0 && pm0.val == wv0 &&
+                                          decide (mview ≤ pm0.view) &&
+                                        pm1.loc == a1 &&
+                                      pm1.val == wv1 &&
+                                    decide (mview ≤ pm1.view) &&
+                                  decide (ob < tw0) &&
+                                WeakMem.rmwAdjacent mem a0 t0 tw0 &&
+                              WeakMem.rmwAdjacent mem a1 t1 tw1) =
+                            true then
+                        some (commit mem pairs tw0 tw1 ((th.promises.erase tw0).erase tw1))
+                      else none
+                    | x, x_1 => none)
+                  th.promises;
+              appended ++ fulfilled)
+        c1)
+    c0
+WeakMem.Address : Type
+WeakMem.Address.next : WeakMem.Address → WeakMem.Address
+WeakMem.Arch : Type
+WeakMem.Arch.tso : WeakMem.Arch
+WeakMem.Expr : Type
+WeakMem.Expr.writeDeps : WeakMem.Expr → List WeakMem.Reg → List WeakMem.Reg
+WeakMem.Fence.sy : WeakMem.Fence
+WeakMem.Memory : Type
+WeakMem.Msg : Type
+WeakMem.Msg.loc : WeakMem.Msg → WeakMem.Address
+WeakMem.Msg.val : WeakMem.Msg → WeakMem.Val
+WeakMem.Msg.view : WeakMem.Msg → WeakMem.Ts
+WeakMem.Reg : Type
+WeakMem.Ts : Type
+WeakMem.VState : Type
+WeakMem.VState.coh : WeakMem.VState → WeakMem.Address → WeakMem.Ts
+WeakMem.VState.fwd : WeakMem.VState → List (WeakMem.Ts × WeakMem.Ts)
+WeakMem.VState.mine : WeakMem.VState → List WeakMem.Ts
+WeakMem.VState.vCtrl : WeakMem.VState → WeakMem.Ts
+WeakMem.VState.vPreBase : WeakMem.VState → WeakMem.Ts
+WeakMem.VState.vRd : WeakMem.VState → WeakMem.Ts
+WeakMem.VState.vRelSt : WeakMem.VState → WeakMem.Ts
+WeakMem.VState.vWr : WeakMem.VState → WeakMem.Ts
+WeakMem.Val : Type
+WeakMem.instDecidableEqAddress : DecidableEq WeakMem.Address
+WeakMem.instDecidableEqArch : DecidableEq WeakMem.Arch
+WeakMem.instDecidableEqVal : DecidableEq WeakMem.Val
+WeakMem.instInhabitedMsg : Inhabited WeakMem.Msg
+WeakMem.pairStraddles : WeakMem.Memory → List WeakMem.Ts → WeakMem.Address → WeakMem.Ts → WeakMem.Ts → Bool
+WeakMem.readable : WeakMem.Memory → WeakMem.Address → WeakMem.Ts → WeakMem.Ts → Bool
+WeakMem.rmwAdjacent : WeakMem.Memory → WeakMem.Address → WeakMem.Ts → WeakMem.Ts → Bool

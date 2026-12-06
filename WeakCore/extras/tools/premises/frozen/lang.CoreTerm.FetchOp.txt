@@ -1,0 +1,7 @@
+CoreLang.Wd : Type
+CoreTerm.FetchOp : Type
+  | CoreTerm.FetchOp.add : CoreTerm.FetchOp
+  | CoreTerm.FetchOp.or : CoreTerm.FetchOp
+  | CoreTerm.FetchOp.and : CoreTerm.FetchOp
+  | CoreTerm.FetchOp.xor : CoreTerm.FetchOp
+  | CoreTerm.FetchOp.addW : CoreLang.Wd → CoreTerm.FetchOp

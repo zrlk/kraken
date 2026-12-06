@@ -76,10 +76,10 @@ variable {s s' : St}
   (hP : ∀ t, t ∈ s.promises → t < s.mem.size)
 include hpre hpr hnew hP
 
-/-- **The credited cover is kept, new items appended** (`overCr_frame` with the overtaking premise
-only at non-visible units, credits compared only at non-word holders, and new items `D` at new
-promises covering the new credited promises). -/
-theorem overCr_frameD {E E' : TEnv} {cr cr' : Ts → Res} {l : AllocLabel} {c : Cell} {D : List Item}
+/-- `overCr_frameD` at any pair of guards: the pre-step cover at guard `Gp`, the post-step cover
+at guard `Gq`, given `Gq → Gp` at every unit. -/
+theorem overCr_frameDG {E E' : TEnv} {cr cr' : Ts → Res} {l : AllocLabel} {c : Cell} {D : List Item}
+    {Gp Gq : Nat → Ts → Prop}
     (hTop : ∀ t, t ∈ s'.promises → t ∉ s.promises → ∀ t' m, t < t' → s'.mem[t']? = some m →
       m.loc.label ≠ l)
     (hsto : E'.sto l = E.sto l) (hV : ∀ S ws R0, ValOfR E S ws R0 → ValOfR E' S ws R0)
@@ -88,7 +88,7 @@ theorem overCr_frameD {E E' : TEnv} {cr cr' : Ts → Res} {l : AllocLabel} {c : 
     (hI : ∀ o, CovU E' c l o → CovU E c l o)
     (hVU : ∀ o, ¬ VisU E' ⟨l, o⟩ → ¬ VisU E ⟨l, o⟩)
     (hPU : ∀ o, PredU E ⟨l, o⟩ → PredU E' ⟨l, o⟩)
-    (hG : ∀ o tw, WinG E' s' l o tw → WinG E s l o tw)
+    (hG : ∀ o tw, Gq o tw → Gp o tw)
     (hO : ∀ o tw, ¬ VisU E' ⟨l, o⟩ → TermPlant.LowOwn s ⟨l, o⟩ tw → TermPlant.OverT E' s' ⟨l, o⟩ tw →
       TermPlant.OverT E s ⟨l, o⟩ tw)
     (hcr0 : ∀ t m, t ∈ s'.promises → s'.mem[t]? = some m → m.loc.label = l → ¬ WordUnit E m.loc →
@@ -98,7 +98,8 @@ theorem overCr_frameD {E E' : TEnv} {cr cr' : Ts → Res} {l : AllocLabel} {c : 
     (hDw : ∀ x ∈ D, ∀ usS i o, accs x.2.2.1 = some usS → x.2.2.2.2.2 i = true → InAcc usS i o →
       ∃ t0, TermPlant.LowOwn s' ⟨l, x.2.1 + o⟩ t0)
     (hDH : HolderLow s' l D)
-    (h : OverCrE E s cr l c) : OverCrE E' s' cr' l c := by
+    (h : ∃ Gs : List Item, OverCrL E s cr l c Gp Gs ∧ HolderLow s l Gs) :
+    ∃ Gs : List Item, OverCrL E' s' cr' l c Gq Gs ∧ HolderLow s' l Gs := by
   obtain ⟨Gs, ⟨hnd, hit, hcov, hwa, hz⟩, hHL⟩ := h
   have hHL' : HolderLow s' l Gs := holderLow_tr (fun t m _ hin hm => by rw [← hpre t (hP t hin)]; exact hm)
     (fun t ht hin x hx => by
@@ -135,6 +136,34 @@ theorem overCr_frameD {E E' : TEnv} {cr cr' : Ts → Res} {l : AllocLabel} {c : 
     rcases hcr0 t m ht hm hl hw0 hnz with ⟨hin, hnz0⟩ | hD
     · exact List.mem_append_left _ (hz t m hin (by rw [← hpre t (hP t hin)]; exact hm) hl hw0 hnz0)
     · exact List.mem_append_right _ hD
+
+#print axioms overCr_frameDG
+
+/-- **The credited cover is kept, new items appended** (`overCr_frame` with the overtaking premise
+only at non-visible units, credits compared only at non-word holders, and new items `D` at new
+promises covering the new credited promises).
+Instance of `overCr_frameDG` at `WinG`. -/
+theorem overCr_frameD {E E' : TEnv} {cr cr' : Ts → Res} {l : AllocLabel} {c : Cell} {D : List Item}
+    (hTop : ∀ t, t ∈ s'.promises → t ∉ s.promises → ∀ t' m, t < t' → s'.mem[t']? = some m →
+      m.loc.label ≠ l)
+    (hsto : E'.sto l = E.sto l) (hV : ∀ S ws R0, ValOfR E S ws R0 → ValOfR E' S ws R0)
+    (hcr : ∀ t m, t ∈ s.promises → s.mem[t]? = some m → m.loc.label = l → ¬ WordUnit E m.loc →
+      cr t ≤ cr' t)
+    (hI : ∀ o, CovU E' c l o → CovU E c l o)
+    (hVU : ∀ o, ¬ VisU E' ⟨l, o⟩ → ¬ VisU E ⟨l, o⟩)
+    (hPU : ∀ o, PredU E ⟨l, o⟩ → PredU E' ⟨l, o⟩)
+    (hG : ∀ o tw, WinG E' s' l o tw → WinG E s l o tw)
+    (hO : ∀ o tw, ¬ VisU E' ⟨l, o⟩ → TermPlant.LowOwn s ⟨l, o⟩ tw → TermPlant.OverT E' s' ⟨l, o⟩ tw →
+      TermPlant.OverT E s ⟨l, o⟩ tw)
+    (hcr0 : ∀ t m, t ∈ s'.promises → s'.mem[t]? = some m → m.loc.label = l → ¬ WordUnit E m.loc →
+      cr' t ≠ .zero → (t ∈ s.promises ∧ cr t ≠ .zero) ∨ t ∈ D.map (·.1))
+    (hDn : (D.map (·.1)).Nodup) (hDo : ∀ x ∈ D, x.1 ∉ s.promises)
+    (hDi : ∀ x ∈ D, CrItemQ E' s' cr' l c x)
+    (hDw : ∀ x ∈ D, ∀ usS i o, accs x.2.2.1 = some usS → x.2.2.2.2.2 i = true → InAcc usS i o →
+      ∃ t0, TermPlant.LowOwn s' ⟨l, x.2.1 + o⟩ t0)
+    (hDH : HolderLow s' l D)
+    (h : OverCrE E s cr l c) : OverCrE E' s' cr' l c :=
+  overCr_frameDG hpre hpr hnew hP hTop hsto hV hcr hI hVU hPU hG hO hcr0 hDn hDo hDi hDw hDH h
 
 #print axioms overCr_frameD
 
@@ -309,20 +338,95 @@ theorem newD_ex {Eg' : GEnv} {j : Nat} {S S2 : AllocLabel → Prop} {s' : St} {l
 
 /-! ## (A) another thread -/
 
+/-! ## The guard along a promise step -/
+
+/-- **What the promise-step covers use of a cover guard**: the guard at a unit transports
+back along a step that keeps the pre-step messages, adds promises only at or above the old memory
+size, does not raise coherence and keeps the old footprint promises (`TermOverCrW.winG_back`'s
+hypotheses). -/
+structure PromGuardOK (G : TermGuardG.Guard) : Prop where
+  back : ∀ {E E' : TEnv} {s s' : St} {l : AllocLabel} {cl : Cell} {o : Nat} {tw : Ts},
+    (∀ t, t < s.mem.size → s'.mem[t]? = s.mem[t]?) →
+    (∀ t, t ∈ s'.promises → t ∉ s.promises → s.mem.size ≤ t) →
+    (∀ a, s'.vs.coh a ≤ s.vs.coh a) →
+    (∀ t, t < s.mem.size → t ∈ FpAt E ⟨l, 0⟩ → t ∈ FpAt E' ⟨l, 0⟩) →
+    G E' s' l cl o tw → G E s l cl o tw
+
+/-- The window is such a guard (`TermOverCrW.winG_back`). -/
+theorem promGuardOK_winG : PromGuardOK TermGuardG.winGg :=
+  ⟨fun hpre hnew hcoh hfp h => TermOverCrW.winG_back hpre hnew hcoh hfp h⟩
+
+/-- Window (A) transports back along such a step (`winG_back`'s first bullet). -/
+theorem winAU_backP {s s' : St} {l : AllocLabel} {o : Nat} {tw : Ts}
+    (hpre : ∀ t, t < s.mem.size → s'.mem[t]? = s.mem[t]?)
+    (hnew : ∀ t, t ∈ s'.promises → t ∉ s.promises → s.mem.size ≤ t)
+    (hcoh : ∀ a, s'.vs.coh a ≤ s.vs.coh a) (h : TermGuardG.WinAU s' l o tw) : TermGuardG.WinAU s l o tw := by
+  intro t m hm hl ht
+  have hsz := TermPiece.lt_size_of_some hm
+  rcases h t m (by rw [hpre t hsz]; exact hm) hl ht with hp | hc
+  · by_cases hin : t ∈ s.promises
+    · exact .inl hin
+    · exact absurd (hnew t hp hin) (Nat.not_le_of_lt hsz)
+  · exact .inr (Nat.le_trans hc (hcoh m.loc))
+
+/-- The guard shape of `TermGuardA.WinGA`: the window, or a cell-static condition `Q` with window (A). -/
+abbrev gaShape (Q : Cell → Nat → Prop) : TermGuardG.Guard :=
+  fun E s l cl o tw => WinG E s l o tw ∨ (Q cl o ∧ TermGuardG.WinAU s l o tw)
+
+/-- Every `gaShape` guard is a promise-step guard: the window part as `winG_back`, `Q` is static,
+(A) as `winG_back`'s first bullet. -/
+theorem promGuardOK_gaShape (Q : Cell → Nat → Prop) : PromGuardOK (gaShape Q) :=
+  ⟨fun hpre hnew hcoh hfp h =>
+    h.imp (TermOverCrW.winG_back hpre hnew hcoh hfp) fun h => ⟨h.1, winAU_backP hpre hnew hcoh h.2⟩⟩
+
+#print axioms promGuardOK_winG
+#print axioms promGuardOK_gaShape
+
+/-- The cover after a promise step of `j`, at guard `G` (at
+`TermGuardG.winGg` this is `TermOverCrBII.OpenOverCrProm`): the pool is unchanged
+(the new promise carries no pool credit), the promiser's credits are its new ones `cr'`
+(`PAcct`, `ThSys` at the planted environment). -/
+def OpenOverCrPromG (p : Prog) (k : Promises.Knobs) (arch : Arch) (Sp : Cfg → Cfg → Prop) (Init : Res) (MintOK : Res → Prop) (c0 : Cfg)
+    (G : TermGuardG.Guard)
+    (plantOf : Cfg → GEnv → Nat → Address → WeakMem.Val → Ts → AllocLabel → Option Ts)
+    (plantN : Cfg → GEnv → Nat → Address → WeakMem.Val → Ts → AllocLabel → Nat) : Prop :=
+  ∀ {c : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res} {cr db : Nat → Ts → Res} {j : Nat} {th : TTh}
+    {a : Address} {v : WeakMem.Val} {w : Ts} (pl : Nat → Ts → Res),
+    PCtxX p k arch Sp Init MintOK c0 c Eg Tot HP HS cr db j th a v w →
+    PlantSpec Eg (plantOf c Eg j a v w) j c.mem.size →
+    TermGuardG.OverCrGG G Eg c (crPl cr pl) → PoolTag Eg c pl →
+    ∀ (HP' HS' : Res) (cr' db' : Ts → Res),
+    PAcct (stOf c.mem c.pairs th) a v w (HP j + HS) (HP' + HS') (cr j) (db j) cr' db' →
+    (∀ t m, t ∈ th.promises → c.mem[t]? = some m → ∀ S : AllocLabel → Prop, ¬ WordUnit (Cut Eg j S) m.loc →
+      cr' t = cr j t) →
+    ThSys p (gOf p k arch c j) (c.mem.push ⟨a, v, w⟩) c.pairs (thP th c.mem.size)
+      (EgP Eg (plantOf c Eg j a v w) (plantN c Eg j a v w) j c.mem.size) (Tot j) HP' HS' cr' db' →
+    TermGuardG.OverCrGG G (EgP Eg (plantOf c Eg j a v w) (plantN c Eg j a v w) j c.mem.size) (promise c j a v w)
+      (crPl (upd cr j cr') pl)
+
+/-- At the window guard, `OpenOverCrPromG` is `TermOverCrBII.OpenOverCrProm` (by unfolding). -/
+theorem openOverCrPromG_winG {p : Prog} {k : Promises.Knobs} {arch : Arch} {Sp : Cfg → Cfg → Prop} {Init : Res}
+    {MintOK : Res → Prop} {c0 : Cfg}
+    {plantOf : Cfg → GEnv → Nat → Address → WeakMem.Val → Ts → AllocLabel → Option Ts}
+    {plantN : Cfg → GEnv → Nat → Address → WeakMem.Val → Ts → AllocLabel → Nat} :
+    OpenOverCrPromG p k arch Sp Init MintOK c0 TermGuardG.winGg plantOf plantN ↔
+      TermOverCrBII.OpenOverCrProm p k arch Sp Init MintOK c0 plantOf plantN := Iff.rfl
+
 section main
 variable {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {MintOK : Res → Prop} {c0 : Cfg}
 variable {Sp : TermRun.Cfg → TermRun.Cfg → Prop}
 
-/-- **(A) Another thread's own frontier cell after a promise step**: frame, no new item. -/
-theorem overCr_prom_other {c : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res}
+/-- **(A) Another thread's own frontier cell after a promise step**, at a promise-step guard `G`:
+frame, no new item. -/
+theorem overCr_prom_otherG {G : TermGuardG.Guard} (hG : PromGuardOK G) {c : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res}
     {cr db : Nat → Ts → Res} {j : Nat} {th : TTh} {a : Address} {v : WeakMem.Val} {w : Ts}
     {P : AllocLabel → Option Ts} {N : AllocLabel → Nat} {cv : Nat → Ts → Res}
     (X : PCtxX p k arch Sp Init MintOK c0 c Eg Tot HP HS cr db j th a v w) (hspec : PlantSpec Eg P j c.mem.size)
-    (hOC : OverCrG Eg c cv)
+    (hOC : TermGuardG.OverCrGG G Eg c cv)
     {i : Nat} {thi : TTh} (hij : i ≠ j) (hthi : c.ths[i]? = some thi) (S : AllocLabel → Prop) {l : AllocLabel}
     {cl : Cell} (hcl : Eg.sto l = some cl) (ho : cl.owner = some i)
     (hpf : (EgP Eg P N j c.mem.size).pfr l ≠ none) :
-    OverCrE (Cut (EgP Eg P N j c.mem.size) i S) (stOf (c.mem.push ⟨a, v, w⟩) c.pairs thi) (cv i) l cl := by
+    TermGuardG.OverCrEG G (Cut (EgP Eg P N j c.mem.size) i S) (stOf (c.mem.push ⟨a, v, w⟩) c.pairs thi) (cv i) l cl := by
   classical
   have e : P l = none := plant_none_of_own hspec hcl ho hij
   have hpf0 : Eg.pfr l ≠ none := by rwa [EgP_pfr_none e] at hpf
@@ -349,11 +453,11 @@ theorem overCr_prom_other {c : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res
   have hnew : ∀ t, t ∈ (stOf (c.mem.push ⟨a, v, w⟩) c.pairs thi).promises →
       t ∉ (stOf c.mem c.pairs thi).promises → (stOf c.mem c.pairs thi).mem.size ≤ t :=
     fun t h1 h2 => absurd h1 h2
-  refine overCr_frameD (D := []) hpre (fun t h => h) hnew (fun t ht => X.inv.plt i thi t hthi ht)
+  refine overCr_frameDG (D := []) hpre (fun t h => h) hnew (fun t ht => X.inv.plt i thi t hthi ht)
     (fun t h1 h2 => absurd h1 h2) hs (fun S ws R0 h => valOfR_EgP hspec h)
     (fun t m _ _ _ _ => Res.le_refl _) (fun o h => ((hU o).1).1 h) (fun o h h' => h (((hU o).2.1).2 h'))
     (fun o h => ((hU o).2.2).2 h)
-    (fun o tw h => TermOverCrW.winG_back hpre hnew (fun _ => Nat.le_refl _) (fun t _ ht => hfp0 0 t ht) h)
+    (fun o tw h => hG.back hpre hnew (fun _ => Nat.le_refl _) (fun t _ ht => hfp0 0 t ht) h)
     (fun o tw hv hl hov => ?_) (fun t m ht _ _ _ hnz => .inl ⟨ht, hnz⟩) (by simp) (by simp) (by simp) (by simp)
     (fun x hx => absurd hx (List.not_mem_nil (a := x))) hold
   obtain ⟨t, m, hlt, hm, hloc, hnp⟩ := hov
@@ -378,25 +482,39 @@ theorem overCr_prom_other {c : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res
     show c.mem.size ∈ fpProm Eg j c.mem.size i
     simp [fpProm, hij]
 
+#print axioms overCr_prom_otherG
+
+/-- **(A) Another thread's own frontier cell after a promise step**: frame, no new item. -/
+theorem overCr_prom_other {c : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res}
+    {cr db : Nat → Ts → Res} {j : Nat} {th : TTh} {a : Address} {v : WeakMem.Val} {w : Ts}
+    {P : AllocLabel → Option Ts} {N : AllocLabel → Nat} {cv : Nat → Ts → Res}
+    (X : PCtxX p k arch Sp Init MintOK c0 c Eg Tot HP HS cr db j th a v w) (hspec : PlantSpec Eg P j c.mem.size)
+    (hOC : OverCrG Eg c cv)
+    {i : Nat} {thi : TTh} (hij : i ≠ j) (hthi : c.ths[i]? = some thi) (S : AllocLabel → Prop) {l : AllocLabel}
+    {cl : Cell} (hcl : Eg.sto l = some cl) (ho : cl.owner = some i)
+    (hpf : (EgP Eg P N j c.mem.size).pfr l ≠ none) :
+    OverCrE (Cut (EgP Eg P N j c.mem.size) i S) (stOf (c.mem.push ⟨a, v, w⟩) c.pairs thi) (cv i) l cl :=
+  overCr_prom_otherG promGuardOK_winG X hspec hOC hij hthi S hcl ho hpf
+
 #print axioms overCr_prom_other
 
 /-! ## (B) the promiser -/
 
 /-- **(B) The promiser's own frontier cell after its promise**: at an old frontier cell the frame
 plus the new promise's item; at a planted cell, from scratch (nothing overtaken, no old credit at a
-non-word unit). -/
-theorem overCr_prom_self {c : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res}
+non-word unit).  At a promise-step guard `G`. -/
+theorem overCr_prom_selfG {G : TermGuardG.Guard} (hG : PromGuardOK G) {c : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res}
     {cr db : Nat → Ts → Res} {j : Nat} {th : TTh} {a : Address} {v : WeakMem.Val} {w : Ts}
     {P : AllocLabel → Option Ts} {N : AllocLabel → Nat} {pl : Nat → Ts → Res} {HP' HS' : Res} {cr' db' : Ts → Res}
     (X : PCtxX p k arch Sp Init MintOK c0 c Eg Tot HP HS cr db j th a v w) (hspec : PlantSpec Eg P j c.mem.size)
-    (hOC : OverCrG Eg c (crPl cr pl)) (hPT : PoolTag Eg c pl)
+    (hOC : TermGuardG.OverCrGG G Eg c (crPl cr pl)) (hPT : PoolTag Eg c pl)
     (hcr : ∀ t m, t ∈ th.promises → c.mem[t]? = some m → ∀ S : AllocLabel → Prop, ¬ WordUnit (Cut Eg j S) m.loc →
       cr' t = cr j t)
     (hS : ThSys p (gOf p k arch c j) (c.mem.push ⟨a, v, w⟩) c.pairs (thP th c.mem.size)
       (EgP Eg P N j c.mem.size) (Tot j) HP' HS' cr' db')
     (S : AllocLabel → Prop) {l : AllocLabel} {cl : Cell} (hcl : Eg.sto l = some cl) (ho : cl.owner = some j)
     (hpf : (EgP Eg P N j c.mem.size).pfr l ≠ none) :
-    OverCrE (Cut (EgP Eg P N j c.mem.size) j S) (stOf (c.mem.push ⟨a, v, w⟩) c.pairs (thP th c.mem.size))
+    TermGuardG.OverCrEG G (Cut (EgP Eg P N j c.mem.size) j S) (stOf (c.mem.push ⟨a, v, w⟩) c.pairs (thP th c.mem.size))
       (fun t => cr' t + pl j t) l cl := by
   classical
   have hplt : ∀ t, t ∈ th.promises → t < c.mem.size := fun t ht => X.inv.plt j th t X.hth ht
@@ -446,11 +564,11 @@ theorem overCr_prom_self {c : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res}
       rcases List.mem_append.1 ht with h | h
       · exact absurd h hin
       · rw [List.mem_singleton.1 h]; exact Nat.le_refl _
-    refine overCr_frameD (D := D) hpre (fun t h => List.mem_append_left _ h) hnew hplt
+    refine overCr_frameDG (D := D) hpre (fun t h => List.mem_append_left _ h) hnew hplt
       (fun t ht hin t' m hlt hm => ?_) hsEq (fun S ws R0 h => valOfR_EgP hspec h)
       (fun t m ht hm hl hw => ?_) (fun o h => ((hU o).1).1 h) (fun o h h' => h (((hU o).2.1).2 h'))
       (fun o h => ((hU o).2.2).2 h)
-      (fun o tw h => TermOverCrW.winG_back hpre hnew (fun _ => Nat.le_refl _)
+      (fun o tw h => hG.back hpre hnew (fun _ => Nat.le_refl _)
         (fun t _ ht => by rw [hfpEq]; exact ht) h)
       (fun o tw hv hl hov => ?_) (fun t m ht hm hl hw hnz => ?_) hDn hDo hDi hDw hDH hold
     · -- hTop: the new promise is the top message
@@ -574,13 +692,33 @@ theorem overCr_prom_self {c : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res}
           rw [hz, hpl]
           exact Res.add_zero _)
 
+#print axioms overCr_prom_selfG
+
+/-- **(B) The promiser's own frontier cell after its promise**: at an old frontier cell the frame
+plus the new promise's item; at a planted cell, from scratch (nothing overtaken, no old credit at a
+non-word unit). -/
+theorem overCr_prom_self {c : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res}
+    {cr db : Nat → Ts → Res} {j : Nat} {th : TTh} {a : Address} {v : WeakMem.Val} {w : Ts}
+    {P : AllocLabel → Option Ts} {N : AllocLabel → Nat} {pl : Nat → Ts → Res} {HP' HS' : Res} {cr' db' : Ts → Res}
+    (X : PCtxX p k arch Sp Init MintOK c0 c Eg Tot HP HS cr db j th a v w) (hspec : PlantSpec Eg P j c.mem.size)
+    (hOC : OverCrG Eg c (crPl cr pl)) (hPT : PoolTag Eg c pl)
+    (hcr : ∀ t m, t ∈ th.promises → c.mem[t]? = some m → ∀ S : AllocLabel → Prop, ¬ WordUnit (Cut Eg j S) m.loc →
+      cr' t = cr j t)
+    (hS : ThSys p (gOf p k arch c j) (c.mem.push ⟨a, v, w⟩) c.pairs (thP th c.mem.size)
+      (EgP Eg P N j c.mem.size) (Tot j) HP' HS' cr' db')
+    (S : AllocLabel → Prop) {l : AllocLabel} {cl : Cell} (hcl : Eg.sto l = some cl) (ho : cl.owner = some j)
+    (hpf : (EgP Eg P N j c.mem.size).pfr l ≠ none) :
+    OverCrE (Cut (EgP Eg P N j c.mem.size) j S) (stOf (c.mem.push ⟨a, v, w⟩) c.pairs (thP th c.mem.size))
+      (fun t => cr' t + pl j t) l cl :=
+  overCr_prom_selfG promGuardOK_winG X hspec hOC hPT hcr hS S hcl ho hpf
+
 #print axioms overCr_prom_self
 
-/-- **M5: `OpenOverCrProm` holds.** -/
-theorem openOverCrProm_holds
+/-- **M5: `OpenOverCrPromG` holds** at every promise-step guard. -/
+theorem openOverCrProm_holdsG {G : TermGuardG.Guard} (hG : PromGuardOK G)
     {plantOf : Cfg → GEnv → Nat → Address → WeakMem.Val → Ts → AllocLabel → Option Ts}
     {plantN : Cfg → GEnv → Nat → Address → WeakMem.Val → Ts → AllocLabel → Nat} :
-    TermOverCrBII.OpenOverCrProm p k arch Sp Init MintOK c0 plantOf plantN := by
+    OpenOverCrPromG p k arch Sp Init MintOK c0 G plantOf plantN := by
   intro c Eg Tot HP HS cr db j th a v w pl X hspec hOC hPT HP' HS' cr' db' _hacct hcr hS i thi S hthi l cl hcl ho hpf
   have hpi := promise_inv (a := a) (v := v) (w := w) X.hth
   have hmem : (promise c j a v w).mem = c.mem.push ⟨a, v, w⟩ := by rw [hpi.1]
@@ -595,12 +733,21 @@ theorem openOverCrProm_holds
     have hcv : crPl (upd cr i cr') pl i = fun t => cr' t + pl i t := by
       funext t; simp [crPl, upd]
     rw [hcv]
-    exact overCr_prom_self X hspec hOC hPT hcr hS S hcl0 ho hpf
+    exact overCr_prom_selfG hG X hspec hOC hPT hcr hS S hcl0 ho hpf
   · have hthi0 : c.ths[i]? = some thi := (TermStep.promise_other hij).symm.trans hthi
     have hcv : crPl (upd cr j cr') pl i = crPl cr pl i := by
       funext t; simp [crPl, upd, hij]
     rw [hcv]
-    exact overCr_prom_other X hspec hOC hij hthi0 S hcl0 ho hpf
+    exact overCr_prom_otherG hG X hspec hOC hij hthi0 S hcl0 ho hpf
+
+#print axioms openOverCrProm_holdsG
+
+/-- **M5: `OpenOverCrProm` holds.** -/
+theorem openOverCrProm_holds
+    {plantOf : Cfg → GEnv → Nat → Address → WeakMem.Val → Ts → AllocLabel → Option Ts}
+    {plantN : Cfg → GEnv → Nat → Address → WeakMem.Val → Ts → AllocLabel → Nat} :
+    TermOverCrBII.OpenOverCrProm p k arch Sp Init MintOK c0 plantOf plantN :=
+  openOverCrProm_holdsG promGuardOK_winG
 
 #print axioms openOverCrProm_holds
 

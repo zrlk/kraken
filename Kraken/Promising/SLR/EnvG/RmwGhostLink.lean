@@ -155,7 +155,7 @@ theorem NodeRel.rmwCAdj' (h : NodeRel tid pl iv rF c t rv₀ g₀ cl₀ σ r g c
     | true =>
       obtain ⟨-, himp, hgl, hob⟩ := hrel hrl
       have hnotown : tw ∉ cx₁.prom := fun htp => himp (hgr ▸ hown htp)
-      obtain ⟨hm', rfl⟩ : cx'.mem = (cx₁.mem.append ⟨l, new, tid⟩).1 ∧ tw = cx₁.mem.last + 1 := by
+      obtain ⟨hm', rfl⟩ : cx'.mem = (cx₁.mem.append ⟨l, new, tid, Option.none⟩).1 ∧ tw = cx₁.mem.last + 1 := by
         rcases hev.cases with ⟨-, htp, -⟩ | h'
         · exact absurd htp hnotown
         · exact h'
@@ -270,7 +270,7 @@ theorem NodeRel.rmwRelCAdj (h : NodeRel tid pl iv rF c t rv₀ g₀ cl₀ σ r g
   by_cases hov : cxe₂.Overtaken
   · exact .inl (hcl2.overtaken hov)
   have hts1 : ts ∈ cx₁.prom := by rw [hp1t]; exact hts
-  have hgts1 : cx₁.mem.get? ts = some ⟨l, v, tid⟩ := by rw [hm1c]; exact hgts
+  have hgts1 : cx₁.mem.get? ts = some ⟨l, v, tid, Option.none⟩ := by rw [hm1c]; exact hgts
   by_cases hnpd : tw ∉ g.pend
   · -- any other outcome overtakes the pending promise
     have hpd := hnpd
@@ -282,7 +282,7 @@ theorem NodeRel.rmwRelCAdj (h : NodeRel tid pl iv rF c t rv₀ g₀ cl₀ σ r g
       omega_t
   -- fulfilling the pending promise
   have hpd : tw ∈ g.pend := Classical.not_not.mp hnpd
-  obtain ⟨hmeq, htp, hget⟩ : cx'.mem = cx₁.mem ∧ tw ∈ cx₁.prom ∧ cx₁.mem.get? tw = some ⟨l, new, tid⟩ := by
+  obtain ⟨hmeq, htp, hget⟩ : cx'.mem = cx₁.mem ∧ tw ∈ cx₁.prom ∧ cx₁.mem.get? tw = some ⟨l, new, tid, Option.none⟩ := by
     rcases hev.cases with h' | ⟨-, rfl⟩
     · exact h'
     · have h1 := h.erase.pend_le hpd; rw [← hm1c] at h1; omega_t
@@ -333,7 +333,7 @@ theorem NodeRel.rmwRelCAdj (h : NodeRel tid pl iv rF c t rv₀ g₀ cl₀ σ r g
         rw [hr]; exact Res.addW_op_claim hqa (pl.after_addW hqa)
       have hno := ErAt.not_outstanding_fulfilled E hn hi1 hev hget
       have E2 := Erase.claimPend (tid := tid) (g := unpend g tw) E1 (by rw [Config.withThread_size]; exact hn) htrw
-        (show cx'.mem.get? tw = some ⟨l, v, tid⟩ by rw [hmeq]; exact hget) rfl hno
+        (show cx'.mem.get? tw = some ⟨l, v, tid, Option.none⟩ by rw [hmeq]; exact hget) rfl hno
         (fun ts w' h1 h2 hw' hl' => atomic_between hat hrd h1 h2 (by rw [← hmeq]; exact hw') hl') hun'
         (by rw [setRes_self]; exact hqr)
       simp only [setRes_setRes, setRes_self] at E2

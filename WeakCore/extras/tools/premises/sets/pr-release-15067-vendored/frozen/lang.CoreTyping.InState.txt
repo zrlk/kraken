@@ -1,0 +1,13 @@
+CoreLang.Clause : Type
+CoreLang.Clause.off : CoreLang.Clause → Nat
+CoreLang.Clause.scale : CoreLang.Clause → Nat
+CoreLang.Idx : Type
+CoreLang.Proto : Type
+CoreLang.Proto.clauses : CoreLang.Proto → List CoreLang.Clause
+CoreTerm.Cx : Type
+CoreTyping.Ent : CoreTerm.Cx → (CoreTyping.Val → Prop) → Prop
+CoreTyping.InState : CoreTerm.Cx → CoreLang.Proto → CoreLang.Idx → Nat → CoreLang.Idx → Prop
+  := fun cx P i c k =>
+  ∃ cl, P.clauses[c]? = some cl ∧ CoreTyping.Ent cx fun ρ => CoreTyping.ev ρ i = cl.scale * CoreTyping.ev ρ k + cl.off
+CoreTyping.Val : Type
+CoreTyping.ev : CoreTyping.Val → CoreLang.Idx → Nat

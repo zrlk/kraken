@@ -20,6 +20,8 @@ import Spike.Lib.A64WakeWcWf
 import Spike.Lib.HelloSrc
 import Spike.Lib.A64HelloLand1
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.HelloPh.HabCtlC0
 
 open CoreLang CoreTerm
@@ -68,8 +70,8 @@ theorem habCtlH_jr1L {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.A64.
     {σC σ1 : Spike.Lib.A64.Flow.AS} (hctr : ms.ctr = ar.ctr) (hcells : ms.cells = ar.cells)
     (hu : ms.units 1 .int = 2)
     (hpl0 : ∀ s, PlacedSE Λ L0 s (c0H (TermRun.cst (.loc ⟨l, 0⟩ 0)) (TermRun.cst (.num 2)) (TermRun.cst (.num 13))
-      Spike.Lib.A64.HelloPh.Land.mwH) []) :
-    HabCtlH ms lab helloSrc Λ L0 ar [] (wcJ0 (mWC lab σC (Spike.Lib.A64.HelloPh.Land.Jr1LH hpw i0 l b)).J σ1) :=
+      (Spike.Lib.A64.HelloPh.Land.mwH lbs)) []) :
+    HabCtlH ms lab helloSrc Λ L0 ar [] (wcJ0 (mWC lab σC (Spike.Lib.A64.HelloPh.Land.Jr1LH lbs hpw i0 l b)).J σ1) :=
   habCtlH_c0H (fun _ _ h => h.1) hctr hcells hu hpl0
 
 end Spike.Lib.A64.HelloPh.HabCtlC0

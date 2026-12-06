@@ -42,7 +42,7 @@ theorem getCoh_strip (vs : Views) (l : Loc) : ({ vs with fwdb := [], xclb := non
 /-- Views without forwarding and exclusive records stay at most `n`. -/
 theorem bnd_strip {vs : Views} {n : Nat} (h : vs.Bnd n) : Views.Bnd { vs with fwdb := [], xclb := none } n := by
   have hle := h.le
-  refine ⟨⟨hle.coh, hle.vrNew, hle.vrOld, hle.vrOldNR, hle.vwNew, hle.vwOld, hle.vCAP, hle.vRel, ?_, hle.vwOldNT⟩,
+  refine ⟨⟨hle.coh, hle.vrNew, hle.vrOld, hle.vrOldNR, hle.vwNew, hle.vwOld, hle.vCAP, hle.vRel, ?_, hle.vwOldNT, hle.pcoh⟩,
     ?_, ?_⟩
   · intro l f hf; simp [Views.getFwd] at hf
   · intro l f hf; simp [Views.getFwd] at hf

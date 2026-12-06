@@ -235,7 +235,7 @@ theorem OwnBelow.le_vwAll {tid : Nat} {t : Thread I} {mem : Memory} (h : OwnBelo
 /-- **An instruction of the thread keeps `OwnBelow`**: its appends are at
 most its new `vwAll` (`stepOne_own`), a promise it fulfils is too
 (`stepOne_fulfil`), and `vwAll` only grows (`stepOne_grow`). -/
-theorem OwnBelow.stepOne_self (A : Arch) {tid : Nat} {t : Thread I} {mem : Memory}
+theorem OwnBelow.stepOne_self (A : Arch) [I.NoDev] {tid : Nat} {t : Thread I} {mem : Memory}
     {outs : List (Except String (Kraken.Promising.Outcome I))} (hstep : stepOne A t tid mem = some outs)
     {o : Kraken.Promising.Outcome I} (ho : .ok o ∈ outs) (hf : t.views.FwdOk) (h : OwnBelow tid t mem) :
     OwnBelow tid o.thread o.mem := by
@@ -257,7 +257,7 @@ theorem OwnBelow.stepOne_self (A : Arch) {tid : Nat} {t : Thread I} {mem : Memor
 
 /-- **An instruction of another thread keeps `OwnBelow`**: it appends only
 messages of its own (`stepOne_own`). -/
-theorem OwnBelow.stepOne_other (A : Arch) {tid j : Nat} (hj : j ≠ tid) {t tj : Thread I} {mem : Memory}
+theorem OwnBelow.stepOne_other (A : Arch) [I.NoDev] {tid j : Nat} (hj : j ≠ tid) {t tj : Thread I} {mem : Memory}
     {outs : List (Except String (Kraken.Promising.Outcome I))} (hstep : stepOne A tj j mem = some outs)
     {o : Kraken.Promising.Outcome I} (ho : .ok o ∈ outs) (h : OwnBelow tid t mem) : OwnBelow tid t o.mem := by
   intro ts w hg hw
@@ -292,7 +292,7 @@ theorem OwnBelow.promise_other {tid : Nat} {t : Thread I} {mem : Memory} {w : Ms
 
 /-- **Every certified step keeps `OwnBelow`** (`StepSemC` of any thread
 `j`; the thread `tid` itself needs its forwarding invariant `FwdOk`). -/
-theorem OwnBelow.stepSemC {A : Arch} {cs : CertSem I} {j tid : Nat}
+theorem OwnBelow.stepSemC [I.NoDev] {A : Arch} {cs : CertSem I} {j tid : Nat}
     {c c' : Config I} (hs : StepSemC A cs j c c') {t : Thread I} (ht : c.threads[tid]? = some t)
     (hf : t.views.FwdOk) (h : OwnBelow tid t c.mem) :
     ∃ t', c'.threads[tid]? = some t' ∧ OwnBelow tid t' c'.mem := by

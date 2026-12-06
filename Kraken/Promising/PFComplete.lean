@@ -162,6 +162,8 @@ def EvTree.Accesses {σ : Type} (l : Loc) : EvTree σ → Prop
   | .store _ _ l' _ ret => l' = l ∨ ∃ b, (ret b).Accesses l
   | .rmw _ _ l' _ ret => l' = l ∨ ∃ v, (ret v).Accesses l
   | .fence _ ret => (ret ()).Accesses l
+  | .devRead _ _ dl _ ret => dl = l ∨ ∃ v, (ret v).Accesses l
+  | .devWrite _ _ dl _ ret => dl = l ∨ (ret ()).Accesses l
 
 /-- Data-race freedom on the `data` locations, over promise-free runs: in
 every configuration reachable promise-free from `c`, a thread whose next

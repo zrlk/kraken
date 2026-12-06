@@ -59,7 +59,7 @@ earlier dequeue `F x0` below `tw`. -/
 def SwD (P : Params2) (y3 y5 : Val) (F : BitVec 64 → Prop) (σ : State isa) : Prop :=
   ComD2 P σ ∧ ∃ a tr0 tw vh w, σ.snap.mem.read? P.head a = some y3 ∧
     σ.snap.mem.read? ⟨BitVec.setWidth 64 y3 + 8, 8⟩ tr0 = some y5 ∧ BitVec.setWidth 64 y5 ≠ 0 ∧
-    tr0 ≤ σ.vs.vrNew ∧ σ.snap.mem.get? tw = some ⟨P.head, vh, w⟩ ∧
+    tr0 ≤ σ.vs.vrNew ∧ σ.snap.mem.get? tw = some ⟨P.head, vh, w, Option.none⟩ ∧
     BitVec.setWidth 64 vh = BitVec.setWidth 64 y5 ∧ tw ≤ σ.vs.vwOld ∧
     ∀ x0, F x0 → ∃ V1 < tw, Deq σ.snap.mem P V1 x0
 
@@ -125,7 +125,7 @@ theorem vc_d_casw (hL : QLocs2 P) (hY : YOk P Y) (σ : State isa) {y3 y5 : Val} 
     rw [e, hW.rel_w hq]
     obtain ⟨rF, E⟩ := hanc.erase
     refine form2_ht hL _ (.inl rfl) (fun _ => ?_) fun hx => absurd hx hL.q1.head_tail
-    obtain ⟨hb, h2'⟩ := read_at_append hanc h2 ⟨P.head, BitVec.setWidth 128 (BitVec.setWidth 64 y5), 1⟩
+    obtain ⟨hb, h2'⟩ := read_at_append hanc h2 ⟨P.head, BitVec.setWidth 128 (BitVec.setWidth 64 y5), 1, Option.none⟩
     exact ⟨by simpa using hnz, tr, old, tr0, y5, htr, read?_mono (prefix_append _ _) hrd.val,
       noMsgIn_of_adj (hW.mono hanc.ghost) E hq hadj _, hb, by rw [ho]; exact h2', by simp⟩
   have hs' := envGCAdj_step_iff.mp hs
@@ -166,7 +166,7 @@ theorem vc_d_ldr_payload (hY : YOk P Y) (σ : State isa) {y3 y5 : Val} {F : BitV
       (le_readBound_vrNew Arch.armv8 σ.vs .plain ⟨BitVec.setWidth 64 y5, 4⟩)), hg, hl⟩
     rw [hrd.window] at this; cases this
   have hdq : Deq σ'.snap.mem P tw (BitVec.setWidth 64 (BitVec.setWidth 32 u)) :=
-    ⟨y3, y5, vh, w, hdone, Memory.get?_of_prefix hpre.2 hg, hvh⟩
+    ⟨y3, y5, vh, w, _, hdone, Memory.get?_of_prefix hpre.2 hg, hvh⟩
   refine ⟨⟨tw, hdq, by rw [hlv.vwOld]; exact hvw⟩, fun x0 hx0 => ?_⟩
   obtain ⟨V1, hV1, hd1⟩ := hF x0 hx0
   exact ⟨V1, tw, hV1, hd1.mono hpre, hdq⟩

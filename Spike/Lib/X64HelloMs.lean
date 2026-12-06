@@ -31,6 +31,8 @@ worker's its own, so the location data owns both and its separation facts need `
 import Spike.Lib.X64HelloCompatI
 import Spike.Lib.X64HelloInstFrz
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloMs
 
 open CoreLang CoreTerm
@@ -167,7 +169,7 @@ every memory-side fact closed; open: main's pointer word `hcw`. -/
 theorem hC0Ms (hpa : Scc.Sem.X64.cellsOf asm = some o.prog)
     (hcw : ∀ w, (cw w).val = .loc (cS w) 0) :
     X64WakeM0.WCompat0
-      (helloQ arch R1 ι SR cT cS pT
+      (helloQ lbs arch R1 ι SR cT cS pT
         (fun w => helloP abi (X64HelloCompatI.μP hp i H E asm)
           (helloLocs (RuntimeLayout.ofPlaceWX hp i) (SR w).lbl (SR w).lsize (cT w) (cS w))) G passT
         (helloM (fun w => (SR w).lbl) (fun w => (SR w).lsize) (msHX (RuntimeLayout.ofPlaceWX hp i) G SR) cw

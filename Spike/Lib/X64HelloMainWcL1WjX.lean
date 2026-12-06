@@ -15,6 +15,8 @@ AArch64 has no counterpart: main owns no TCB word there, so its level is at `own
 import Spike.Lib.X64HelloMainWcL1Wj
 import Spike.Lib.X64HelloMainWcL1WiX
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.HelloPh.MainWcL1Wj
 
 variable {asm : Scc.Sem.X64.Asm}
@@ -60,7 +62,7 @@ set_option hygiene false in
 local notation "RS0" => Spike.Lib.X64.Rt.rS0 (Ly)
 
 set_option hygiene false in
-local notation "LB" => L0T (Ly).Λ
+local notation "LB" => L0T lbs (Ly).Λ
 
 set_option hygiene false in
 local notation "AR" => Spike.Lib.X64.WakeOD.arW hpw IH
@@ -96,23 +98,23 @@ set_option hygiene false in
 local notation "MS" => tpXa (Spike.Lib.X64ConsumerA.msOfA (Ly).Λ (MU) rd
   (Spike.Lib.X64HelloGOf2H.gWH hpw IH (Spike.Lib.X64WakeHG.cTW hpw IH))
   (fun s _ => Spike.Lib.X64.HelloPh.ownGHXW (Ly) (NT) s)
-  (AR) I (Spike.Lib.X64ConsumerA.upd (LB) l b) (Spike.Lib.X64ConsumerA.updN (ls0T ls) l n) []) (TV)
+  (AR) I (Spike.Lib.X64ConsumerA.upd (LB) l b) (Spike.Lib.X64ConsumerA.updN (ls0T lbs ls) l n) []) (TV)
 
 set_option hygiene false in
 /-- The level at the root's context, no frame, at `ownGHXW`. -/
 local notation "WL" => fun s c => Spike.Lib.X64.HelloWf.W1Hg (Spike.Lib.X64.HelloPh.ownGHXW (Ly) (NT)) (Ly) (AR)
   helloSrc DtW
-  (Spike.Lib.X64.HelloPh.ClH (Ly)) (Spike.Lib.X64.HelloPh.Land.CtxR1H (asm := asm) hpw i0 E rd ls) (LB) (ls0T ls)
-  (Spike.Lib.X64HelloRdCf.frH c0S.env) (X0WH (Ly) (AX)) l b n s c []
+  (Spike.Lib.X64.HelloPh.ClH (Ly)) (Spike.Lib.X64.HelloPh.Land.CtxR1H lbs (asm := asm) hpw i0 E rd ls) (LB) (ls0T lbs ls)
+  (Spike.Lib.X64HelloRdCf.frH (c0S lbs).env) (X0WH (Ly) (AX)) l b n s c []
 
 set_option hygiene false in
 /-- `wc_main`'s entry invariant at `Level1I`'s `Jr` (`wc_rodata`'s return on the slice at `l`). -/
-local notation "J0" => wcJ0 (mWC (Ly).lab σC (JrT (JrRL (Spike.Lib.X64ConsumerA.upd (LB) l b) c0S.env l) (TV)
+local notation "J0" => wcJ0 (mWC (Ly).lab σC (JrT (JrRL (Spike.Lib.X64ConsumerA.upd (LB) l b) (c0S lbs).env l) (TV)
   (RS helloLsw (TOP)))).J σ1
 
 set_option hygiene false in
 /-- `wc_main`'s caller's invariant at the box's `new` (`Land.Jr1LH`). -/
-local notation "J1" => wcJ0 (mWC (Ly).lab σC (Spike.Lib.X64.HelloPh.Land.Jr1LH hpw i0 l b)).J σ1
+local notation "J1" => wcJ0 (mWC (Ly).lab σC (Spike.Lib.X64.HelloPh.Land.Jr1LH lbs hpw i0 l b)).J σ1
 
 variable {I : Spike.Lib.X64ConsumerS.InvS} {l : WeakMem.AllocLabel} {b n : Nat} {σC σ1 : FAS} {m1 : MachineData}
 

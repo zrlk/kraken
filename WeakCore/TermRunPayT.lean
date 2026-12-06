@@ -29,7 +29,7 @@ def RunAgreeT2 (p : Prog) (k : Promises.Knobs) (arch : Arch) (Sp : Cfg → Cfg �
     PfrG { gOf p k arch c i with pf := fun l => TermOwnG0Defs.PubAt th l } (CE η) E' →
     ∀ c1 th1 E1, Solo p k arch i c' c1 → Certified p k arch c1 i → c1.ths[i]? = some th1 → Ext E' E1 →
       MemInv (gOf p k arch c1 i) E1 (stOf c1.mem c1.pairs th1) → FrBound E' c'.mem.size r.2.2.vs.vWr E1 →
-      TermTyped.IniLoc (IniZTK Eg Tot HP i th) E' E1 →
+      TermTyped.IniLoc (fun l => IniZTK Eg Tot HP i th l ∨ DevArrT (gOf p k arch c i) th r E' l) E' E1 →
       TermTyped.IniHeld (TermTyped.WitP c'.mem r.2.2.promises) E' E1 th1.vs.vWr →
       TermK5O.PfrProvO p k arch i (TermTyped.WitP c'.mem r.2.2.promises) E' c' c1 E1 →
       TermRunPay.RunAgreeW2 E' E' (fun _ => False) E1

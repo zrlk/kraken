@@ -1,0 +1,10 @@
+CoreLang.Idx : Type
+CoreLang.Mode : Type
+CoreLang.Proto : Type
+CoreLang.Ty : Type
+CoreTerm.wordOf : CoreLang.Ty → Option (CoreLang.Idx × CoreLang.Proto)
+  := fun x =>
+  match x with
+  | CoreLang.Ty.ptr μ (CoreLang.Ty.word r P) => some (r, P)
+  | CoreLang.Ty.loc μ (CoreLang.Ty.word r P) => some (r, P)
+  | x => none

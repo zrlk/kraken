@@ -1,0 +1,387 @@
+-- The station: joins one WPA2-PSK AP and runs the 4-way handshake, one received 802.11 frame per
+-- call.  It wires the supplicant (Supp.u) to the management frames (Mgmt.u), EAPOL in data frames
+-- (Data.u) and the RSN element (Rsn.u).  No device: the caller hands in each frame the radio
+-- received and sends what comes back.
+--
+--   staStart{i, s, t}(ss, il, sp, sl, tx, tl) -> n
+--       start (or restart) a join: send the probe request tx[0..n) and wait for a beacon or probe
+--       response.  n = 0: tx too small or sl < 160; nothing changes.
+--   sta{k, q, s, i, r, o, e, f, t}(c, kv, keys, ql, sp, sl, ss, il, rx, rl, m, rs, ol, er, erl,
+--       et, etl, tx, tl) -> (c, keys, code, n)
+--       rx[0..m) one received frame (m <= rl); n > 0: send tx[0..n).
+--
+-- c, kv, keys, ql   as in Supp.u: the SHA-1 context and the own key buffer (PMK keys[0..32),
+--                   PTK keys[32..80), TK keys[64..80), TPTK keys[80..128); ql >= 128).
+-- ss, il            the SSID (published, il bytes, 1..32).
+-- rs, ol            published U32 scratch, ol >= 8 (rsnParse's fields of the AP's element).
+-- er, erl / et, etl published scratch for the EAPOL frame received and the one to send; erl
+--                   bounds the EAPOL frames accepted, etl >= 121 (message 2).
+-- tx, tl            tl >= 32 + etl.
+-- The caller allocates every buffer once per session: a call allocates nothing except while it
+-- checks message 3 (one AES context, a KEK copy and the unwrapped key data, all zeroed).
+--
+-- The session buffer sp (published, sl >= 160):
+--   sp[0..6)      AA, the AP's address (copied from the chosen beacon's BSSID)
+--   sp[6..12)     SPA, the station's address                           set by the caller
+--   sp[12..44)    ANonce                                               Supp.u
+--   sp[44..76)    SNonce                                               set by the caller, fresh
+--                                                                      before each handshake
+--   sp[76..80)    Supp.u's stage bytes (TPTK waiting, PTK installed, counter stored)
+--   sp[80..88)    the stored replay counter                            Supp.u
+--   sp[88..110)   the station's RSN element (rsnBuild, 22 bytes)       sta
+--   sp[110]       state: 0 idle, 1 scanning, 2 authenticating, 3 associating, 4 handshake,
+--                 5 keys installed
+--   sp[111..113)  the next sequence number (little-endian, mod 4096)
+--   sp[113]       1 when MFP is used (the AP is MFP capable)
+--   sp[114..116)  the association id
+--   sp[116..160)  the AP's RSN element from the chosen beacon or probe response (at most 44
+--                 bytes; a longer one is refused, code 35)
+--
+-- States and frames:
+--   1  a beacon or probe response with SSID ss whose RSN element passes rsnPolicy: copy its BSSID
+--      and element, build the station's element (MFP capable when the AP is), send the
+--      authentication request (open system); 2.
+--   2  the AP's authentication response, status 0: send the association request; 3.
+--   3  the AP's association response, status 0: keep the association id, clear Supp.u's stage
+--      bytes; 4 (the AP sends message 1 next).
+--   4, 5  a data frame from the AP carrying EAPOL: copied into er and handed to supp; its answer
+--      (et) goes out in a data frame to the AP.  Supp's code 2 (PTK installed) moves to 5.
+--      Message 3 (codes 2 and 4) is answered only after its RSN element, in the key data
+--      unwrapped with the KEK, equals the AP's element of state 1 byte for byte (IEEE 802.11
+--      requires it: a forged beacon cannot downgrade the cipher or the AKM).
+--   2-5  a deauthentication or disassociation from the AP: keys[32..128) zeroed, state 0.
+--
+-- code   1-4, 10-17  Supp.u's code for an EAPOL frame (2: install the TK keys[64..80); 2 and 3:
+--                    the caller takes the group keys from er with Gtk.u gtkFrom)
+--       21  AP found, authentication request sent      22  authenticated, association request
+--       23  associated, nothing to send                 sent
+--       24  deauthenticated or disassociated by the AP: keys zeroed, state 0
+--       30  frame ignored (not expected in this state, not from the AP, protected, malformed)
+--       32  authentication refused (status != 0): state 0
+--       33  association refused (status != 0): state 0
+--       34  tx too small (or a frame write refused)     35  the AP's RSN element longer than 44
+--       36  the EAPOL frame longer than er
+--       38  sl < 160, ol < 8 or ql < 128 (checked first; nothing changes), or a session write refused
+--           (Bytes.u checked writes; not reachable once that check passed)
+--       37  message 3's RSN element differs from the AP's (or its key data does not unwrap):
+--           deauthentication sent (reason 17, element differs), keys zeroed, state 0
+--       41, 42  the AP's RSN element malformed (rsnParse codes 1, 2); state stays 1
+--       43-47   rsnPolicy refused it (codes 3-7: group, pairwise, AKM, MFP, group management
+--               cipher); state stays 1
+--       48  the matching beacon has no RSN element; state stays 1
+-- Frames ignored (30) and refusals change nothing unless the code says otherwise.
+
+import Bytes
+import OBytes
+import Sha1
+import Supp
+import KeyWrap
+import Fb
+import Ie
+import Rsn
+import Mgmt
+import Data
+
+def stState{s}(a : {Loc pub Array[s] U8 | ini >= s} * Int[s]) : Int =
+  let (sp, sl) = a
+  tail fByte{s}(sp, sl, 110)
+
+-- Session writes return Bytes.u checked-write statuses (0 written).  sta and staStart check
+-- sl >= 160 first, so they are always 0 there; a nonzero sum still turns into code 38.
+def stSet{s}(a : {Loc pub Array[s] U8 | ini >= s} * Int[s] * Int) : Int =
+  let (sp, sl, v) = a
+  tail fPutc{s}(sp, sl, 110, v)
+
+def stSeq{s}(a : {Loc pub Array[s] U8 | ini >= s} * Int[s]) : Int =
+  let (sp, sl) = a
+  tail fLe16{s}(sp, sl, 111)
+
+-- After a frame of length n went out with sequence number stSeq (n = 0: none did): count it.
+def stNext{s}(a : {Loc pub Array[s] U8 | ini >= s} * Int[s] * Int) : Int =
+  let (sp, sl, n) = a
+  if n = 0 then
+    ret 0
+  else
+    let x = toInt (fop and (cvt U64 ((stSeq{s}(sp, sl)) + 1)) (cvt U64 4095))
+    tail fPutLe16c{s}(sp, sl, 111, x)
+
+-- (code, n) when e = 0, else (38, 0).
+def stOk(a : Int * Int * Int) : Int * Int =
+  let (code, n, e) = a
+  if e = 0 then
+    ret (code, n)
+  else
+    ret (38, 0)
+
+-- Back to idle: Supp.u's stage bytes cleared, keys[32..128) zeroed; (keys, write status).
+def stDrop{q, s}(a : {Loc own Array[q] U8 | ini >= q} * Int[q] * {Loc pub Array[s] U8 | ini >= s} * Int[s]) : {Loc own Array[q] U8 | ini >= q} * Int =
+  let (keys, ql, sp, sl) = a
+  let e0 = fillBc{s}(sp, sl, 76, 88, (cvt U8 0))
+  let e1 = e0 + (stSet{s}(sp, sl, 0))
+  ret ((fillO{q}(keys, ql, 32, 128, (cvt U8 0))), e1)
+
+def staStart{i, s, t}(a : {Loc pub Array[i] U8 | ini >= i} * Int[i] * {Loc pub Array[s] U8 | ini >= s} * Int[s] * {Loc pub Array[t] U8 | ini >= t} * Int[t]) : Int =
+  let (ss, il, sp, sl, tx, tl) = a
+  if (fLe(160, sl)) = 1 then
+    let n = mProbeReq{i, s, t}(ss, il, sp, sl, tx, tl, (stSeq{s}(sp, sl)))
+    if n = 0 then
+      ret 0
+    else
+      let e0 = fillBc{s}(sp, sl, 76, 88, (cvt U8 0))
+      let e1 = e0 + (stSet{s}(sp, sl, 1))
+      let e2 = e1 + (stNext{s}(sp, sl, n))
+      if e2 = 0 then
+        ret n
+      else
+        ret 0
+  else
+    ret 0
+
+-- State 1, the AP's element at rx[p..) accepted (mfp from rsnPolicy).
+def staFound{s, r, t}(a : {Loc pub Array[s] U8 | ini >= s} * Int[s] * {Loc pub Array[r] U8 | ini >= r} * Int[r] * Int * Int * {Loc pub Array[t] U8 | ini >= t} * Int[t]) : Int * Int =
+  let (sp, sl, rx, rl, p, mfp, tx, tl) = a
+  let len = 2 + fByte{r}(rx, rl, (p + 1))
+  if (fLe(len, 44)) = 1 then
+    if (fLe(30, tl)) = 1 then
+      let e1 = mBssid{r, s}(rx, rl, sp, sl)
+      let e2 = e1 + (copyBc{r, s}(rx, rl, p, sp, sl, 116, len))
+      let e3 = e2 + (fPutc{s}(sp, sl, 113, mfp))
+      let e4 = e3 + (tEqI((rsnBuild{s}(sp, sl, 88, mfp)), 0))
+      let n = mAuthReq{s, t}(sp, sl, tx, tl, (stSeq{s}(sp, sl)))
+      let e5 = (e4 + (tEqI(n, 0))) + (stSet{s}(sp, sl, 2))
+      tail stOk(21, n, (e5 + (stNext{s}(sp, sl, n))))
+    else
+      ret (34, 0)
+  else
+    ret (35, 0)
+
+-- State 1: a beacon or probe response.
+def staBeacon{s, i, r, o, t}(a : {Loc pub Array[s] U8 | ini >= s} * Int[s] * {Loc pub Array[i] U8 | ini >= i} * Int[i] * {Loc pub Array[r] U8 | ini >= r} * Int[r] * Int * {Loc pub Array[o] U32 | ini >= o} * Int[o] * {Loc pub Array[t] U8 | ini >= t} * Int[t]) : Int * Int =
+  let (sp, sl, ss, il, rx, rl, m, rs, ol, tx, tl) = a
+  let (c, p, ch) = mBeacon{r, i}(rx, rl, m, ss, il)
+  if c = 0 then
+    let pc = rsnParse{r, o}(rx, rl, p, m, rs, ol)
+    if pc = 0 then
+      let (pol, mfp) = rsnPolicy{o}(rs, ol)
+      if pol = 0 then
+        tail staFound{s, r, t}(sp, sl, rx, rl, p, mfp, tx, tl)
+      else
+        ret ((40 + pol), 0)
+    else
+      ret ((40 + pc), 0)
+  else if c = 7 then
+    ret (48, 0)
+  else
+    ret (30, 0)
+
+-- State 2: the authentication response.
+def staAuth{i, s, r, t}(a : {Loc pub Array[i] U8 | ini >= i} * Int[i] * {Loc pub Array[s] U8 | ini >= s} * Int[s] * {Loc pub Array[r] U8 | ini >= r} * Int[r] * Int * {Loc pub Array[t] U8 | ini >= t} * Int[t]) : Int * Int =
+  let (ss, il, sp, sl, rx, rl, m, tx, tl) = a
+  let (c, status) = mAuthResp{r, s}(rx, rl, m, sp, sl)
+  if c = 0 then
+    if status = 0 then
+      let n = mAssocReq{i, s, t}(ss, il, sp, sl, tx, tl, (stSeq{s}(sp, sl)))
+      if n = 0 then
+        ret (34, 0)
+      else
+        let e = stSet{s}(sp, sl, 3)
+        tail stOk(22, n, (e + (stNext{s}(sp, sl, n))))
+    else
+      tail stOk(32, 0, (stSet{s}(sp, sl, 0)))
+  else
+    ret (30, 0)
+
+-- State 3: the association response.
+def staAssoc{s, r}(a : {Loc pub Array[s] U8 | ini >= s} * Int[s] * {Loc pub Array[r] U8 | ini >= r} * Int[r] * Int) : Int * Int =
+  let (sp, sl, rx, rl, m) = a
+  let (c, status, aid) = mAssocResp{r, s}(rx, rl, m, sp, sl)
+  if c = 0 then
+    if status = 0 then
+      let e0 = fPutLe16c{s}(sp, sl, 114, aid)
+      let e1 = e0 + (fillBc{s}(sp, sl, 76, 88, (cvt U8 0)))
+      tail stOk(23, 0, (e1 + (stSet{s}(sp, sl, 4))))
+    else
+      tail stOk(33, 0, (stSet{s}(sp, sl, 0)))
+  else
+    ret (30, 0)
+
+-- A management frame of subtype sub in state st (not a deauthentication handled by sta).
+def staMgmt{s, i, r, o, t}(a : {Loc pub Array[s] U8 | ini >= s} * Int[s] * {Loc pub Array[i] U8 | ini >= i} * Int[i] * {Loc pub Array[r] U8 | ini >= r} * Int[r] * Int * {Loc pub Array[o] U32 | ini >= o} * Int[o] * {Loc pub Array[t] U8 | ini >= t} * Int[t] * Int * Int) : Int * Int =
+  let (sp, sl, ss, il, rx, rl, m, rs, ol, tx, tl, st, sub) = a
+  if st = 1 then
+    if ((tEqI(sub, 8)) + (tEqI(sub, 5))) = 0 then
+      ret (30, 0)
+    else
+      tail staBeacon{s, i, r, o, t}(sp, sl, ss, il, rx, rl, m, rs, ol, tx, tl)
+  else if st = 2 then
+    if sub = 11 then
+      tail staAuth{i, s, r, t}(ss, il, sp, sl, rx, rl, m, tx, tl)
+    else
+      ret (30, 0)
+  else if st = 3 then
+    if ((tEqI(sub, 1)) + (tEqI(sub, 3))) = 0 then
+      ret (30, 0)
+    else
+      tail staAssoc{s, r}(sp, sl, rx, rl, m)
+  else
+    ret (30, 0)
+
+-- 1 when subtype sub is deauthentication (12) or disassociation (10) and state st is 2..5.
+def staIsDeauth(a : Int * Int) : Int =
+  let (sub, st) = a
+  if ((tEqI(sub, 12)) + (tEqI(sub, 10))) = 0 then
+    ret 0
+  else if (fLe(2, st)) = 1 then
+    ret 1
+  else
+    ret 0
+
+def staDeauth{q, s, r}(a : {Loc own Array[q] U8 | ini >= q} * Int[q] * {Loc pub Array[s] U8 | ini >= s} * Int[s] * {Loc pub Array[r] U8 | ini >= r} * Int[r] * Int) : {Loc own Array[q] U8 | ini >= q} * Int =
+  let (keys, ql, sp, sl, rx, rl, m) = a
+  let (c, reason) = mDeauthRx{r, s}(rx, rl, m, sp, sl)
+  if c = 0 then
+    let (keys1, e) = stDrop{q, s}(keys, ql, sp, sl)
+    let (code, n) = stOk(24, 0, e)
+    ret (keys1, code)
+  else
+    ret (keys, 30)
+
+-- (pt, 0, e') when an RSN element (id 48) starts at pt[e'] among the whole elements of
+-- pt[e..len); (pt, 1, 0) when none does before the end, an overrun or the padding (an element 221
+-- of length 0).
+def staRsnAt{p}(a : {Loc own Array[p] U8 | ini >= p} * Int[p] * Int * Int) : {Loc own Array[p] U8 | ini >= p} * Int * Int =
+  let (pt, pl, e, len) = a
+  if (fLe((e + 2), len)) = 1 then
+    let (pt1, i) = byteO{p}(pt, pl, e)
+    let (pt2, l) = byteO{p}(pt1, pl, (e + 1))
+    if (fLe((e + (2 + l)), len)) = 1 then
+      if i = 48 then
+        ret (pt2, 0, e)
+      else if i = 221 then
+        if l = 0 then
+          ret (pt2, 1, 0)
+        else
+          tail staRsnAt{p}(pt2, pl, (e + (2 + l)), len)
+      else
+        tail staRsnAt{p}(pt2, pl, (e + (2 + l)), len)
+    else
+      ret (pt2, 1, 0)
+  else
+    ret (pt, 1, 0)
+
+-- (pt, 0) when the element at pt[e..) has the AP's element's length and bytes (sp[116..)).
+def staRsnEq{p, s}(a : {Loc own Array[p] U8 | ini >= p} * Int[p] * Int * {Loc pub Array[s] U8 | ini >= s} * Int[s]) : {Loc own Array[p] U8 | ini >= p} * Int =
+  let (pt, pl, e, sp, sl) = a
+  let (pt1, l) = byteO{p}(pt, pl, (e + 1))
+  if (fByte{s}(sp, sl, 117)) = l then
+    tail diffOP{p, s}(pt1, pl, e, sp, sl, 116, (2 + l))
+  else
+    ret (pt1, 1)
+
+-- The RSN element check of message 3 in er (accepted by supp, so its key data fits): 0 when the
+-- key data unwraps under the KEK keys[48..64) and its RSN element equals the AP's, else 1.
+def staM3Rsn{q, s, e}(a : {Loc own Array[q] U8 | ini >= q} * Int[q] * {Loc pub Array[s] U8 | ini >= s} * Int[s] * {Loc pub Array[e] U8 | ini >= e} * Int[e]) : {Loc own Array[q] U8 | ini >= q} * Int =
+  let (keys, ql, sp, sl, er, erl) = a
+  let kdl = fBe16{e}(er, erl, 97)
+  if (fLe(24, kdl)) = 1 then
+    let kl = nameI 16
+    let (keys1, kek) = copyOO{q, kl}(keys, ql, 48, (newBuf[U8] kl), kl, 0, 16)
+    let ptl = nameI (fSub(kdl, 8))
+    let (kek1, pt, uc) = aesUnwrap{kl, e, ptl}(kek, kl, er, erl, 99, kdl, (newBuf[U8] ptl), ptl)
+    let kek2 = fillO{kl}(kek1, kl, 0, 16, (cvt U8 0))
+    if uc = 0 then
+      let (pt1, fc, pos) = staRsnAt{ptl}(pt, ptl, 0, ptl)
+      if fc = 0 then
+        let (pt2, d) = staRsnEq{ptl, s}(pt1, ptl, pos, sp, sl)
+        let pt3 = fillO{ptl}(pt2, ptl, 0, ptl, (cvt U8 0))
+        ret (keys1, d)
+      else
+        let pt4 = fillO{ptl}(pt1, ptl, 0, ptl, (cvt U8 0))
+        ret (keys1, 1)
+    else
+      let pt5 = fillO{ptl}(pt, ptl, 0, ptl, (cvt U8 0))
+      ret (keys1, 1)
+  else
+    ret (keys, 1)
+
+-- Supp's answer et[0..n) (n > 0, code) goes out in a data frame.
+def staSend{k, q, s, f, t}(a : {Loc own Array[k] U32 | ini >= k} * {Loc own Array[q] U8 | ini >= q} * {Loc pub Array[s] U8 | ini >= s} * Int[s] * {Loc pub Array[f] U8 | ini >= f} * Int[f] * Int * {Loc pub Array[t] U8 | ini >= t} * Int[t] * Int) : {Loc own Array[k] U32 | ini >= k} * {Loc own Array[q] U8 | ini >= q} * Int * Int =
+  let (c, keys, sp, sl, et, etl, n, tx, tl, code) = a
+  let w = dEapolWrap{s, f, t}(sp, sl, et, etl, n, tx, tl, (stSeq{s}(sp, sl)))
+  if w = 0 then
+    ret (c, keys, 34, 0)
+  else
+    let e0 = stNext{s}(sp, sl, w)
+    if code = 2 then
+      let (code1, w1) = stOk(code, w, (e0 + (stSet{s}(sp, sl, 5))))
+      ret (c, keys, code1, w1)
+    else
+      let (code2, w2) = stOk(code, w, e0)
+      ret (c, keys, code2, w2)
+
+-- Message 3's RSN element differs: deauthenticate (reason 17) and drop the keys.
+def staDowngrade{k, q, s, t}(a : {Loc own Array[k] U32 | ini >= k} * {Loc own Array[q] U8 | ini >= q} * Int[q] * {Loc pub Array[s] U8 | ini >= s} * Int[s] * {Loc pub Array[t] U8 | ini >= t} * Int[t]) : {Loc own Array[k] U32 | ini >= k} * {Loc own Array[q] U8 | ini >= q} * Int * Int =
+  let (c, keys, ql, sp, sl, tx, tl) = a
+  let n = mDeauth{s, t}(sp, sl, tx, tl, (stSeq{s}(sp, sl)), 17)
+  let e0 = stNext{s}(sp, sl, n)
+  let (keys1, e1) = stDrop{q, s}(keys, ql, sp, sl)
+  let (code, w) = stOk(37, n, (e0 + e1))
+  ret (c, keys1, code, w)
+
+-- Supp answered code with et[0..n), n > 0.
+def staAnswer{k, q, s, e, f, t}(a : {Loc own Array[k] U32 | ini >= k} * {Loc own Array[q] U8 | ini >= q} * Int[q] * {Loc pub Array[s] U8 | ini >= s} * Int[s] * {Loc pub Array[e] U8 | ini >= e} * Int[e] * {Loc pub Array[f] U8 | ini >= f} * Int[f] * Int * {Loc pub Array[t] U8 | ini >= t} * Int[t] * Int) : {Loc own Array[k] U32 | ini >= k} * {Loc own Array[q] U8 | ini >= q} * Int * Int =
+  let (c, keys, ql, sp, sl, er, erl, et, etl, n, tx, tl, code) = a
+  if ((tEqI(code, 2)) + (tEqI(code, 4))) = 0 then
+    tail staSend{k, q, s, f, t}(c, keys, sp, sl, et, etl, n, tx, tl, code)
+  else
+    let (keys1, d) = staM3Rsn{q, s, e}(keys, ql, sp, sl, er, erl)
+    if d = 0 then
+      tail staSend{k, q, s, f, t}(c, keys1, sp, sl, et, etl, n, tx, tl, code)
+    else
+      tail staDowngrade{k, q, s, t}(c, keys1, ql, sp, sl, tx, tl)
+
+-- States 4 and 5: a data frame.
+def staData{k, q, s, r, e, f, t}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * {Loc own Array[q] U8 | ini >= q} * Int[q] * {Loc pub Array[s] U8 | ini >= s} * Int[s] * {Loc pub Array[r] U8 | ini >= r} * Int[r] * Int * {Loc pub Array[e] U8 | ini >= e} * Int[e] * {Loc pub Array[f] U8 | ini >= f} * Int[f] * {Loc pub Array[t] U8 | ini >= t} * Int[t]) : {Loc own Array[k] U32 | ini >= k} * {Loc own Array[q] U8 | ini >= q} * Int * Int =
+  let (c, kv, keys, ql, sp, sl, rx, rl, m, er, erl, et, etl, tx, tl) = a
+  let (dc, off, len) = dEapolFind{r, s}(rx, rl, m, sp, sl)
+  if dc = 0 then
+    if (fLe(len, erl)) = 1 then
+      if (fLe((32 + etl), tl)) = 1 then
+        if (copyBc{r, e}(rx, rl, off, er, erl, 0, len)) = 0 then
+          let (c1, keys1, code, n) = supp{k, q, s, e, f}(c, kv, keys, ql, sp, sl, er, erl, et, etl)
+          if n = 0 then
+            ret (c1, keys1, code, 0)
+          else
+            tail staAnswer{k, q, s, e, f, t}(c1, keys1, ql, sp, sl, er, erl, et, etl, n, tx, tl, code)
+        else
+          ret (c, keys, 36, 0)
+      else
+        ret (c, keys, 34, 0)
+    else
+      ret (c, keys, 36, 0)
+  else
+    ret (c, keys, 30, 0)
+
+def sta{k, q, s, i, r, o, e, f, t}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * {Loc own Array[q] U8 | ini >= q} * Int[q] * {Loc pub Array[s] U8 | ini >= s} * Int[s] * {Loc pub Array[i] U8 | ini >= i} * Int[i] * {Loc pub Array[r] U8 | ini >= r} * Int[r] * Int * {Loc pub Array[o] U32 | ini >= o} * Int[o] * {Loc pub Array[e] U8 | ini >= e} * Int[e] * {Loc pub Array[f] U8 | ini >= f} * Int[f] * {Loc pub Array[t] U8 | ini >= t} * Int[t]) : {Loc own Array[k] U32 | ini >= k} * {Loc own Array[q] U8 | ini >= q} * Int * Int =
+  let (c, kv, keys, ql, sp, sl, ss, il, rx, rl, m, rs, ol, er, erl, et, etl, tx, tl) = a
+  let st = stState{s}(sp, sl)
+  let (kc, sub) = mKind{r}(rx, rl, m)
+  if (((fLe(160, sl)) + (fLe(8, ol))) + (fLe(128, ql))) = 3 then
+    tail staFrame{k, q, s, i, r, o, e, f, t}(c, kv, keys, ql, sp, sl, ss, il, rx, rl, m, rs, ol, er, erl, et, etl, tx, tl, st, kc, sub)
+  else
+    ret (c, keys, 38, 0)
+
+-- sta once the session buffer and rs are known to be large enough.
+def staFrame{k, q, s, i, r, o, e, f, t}(a : {Loc own Array[k] U32 | ini >= k} * Int[k] * {Loc own Array[q] U8 | ini >= q} * Int[q] * {Loc pub Array[s] U8 | ini >= s} * Int[s] * {Loc pub Array[i] U8 | ini >= i} * Int[i] * {Loc pub Array[r] U8 | ini >= r} * Int[r] * Int * {Loc pub Array[o] U32 | ini >= o} * Int[o] * {Loc pub Array[e] U8 | ini >= e} * Int[e] * {Loc pub Array[f] U8 | ini >= f} * Int[f] * {Loc pub Array[t] U8 | ini >= t} * Int[t] * Int * Int * Int) : {Loc own Array[k] U32 | ini >= k} * {Loc own Array[q] U8 | ini >= q} * Int * Int =
+  let (c, kv, keys, ql, sp, sl, ss, il, rx, rl, m, rs, ol, er, erl, et, etl, tx, tl, st, kc, sub) = a
+  if kc = 0 then
+    if (staIsDeauth(sub, st)) = 1 then
+      let (keys1, code) = staDeauth{q, s, r}(keys, ql, sp, sl, rx, rl, m)
+      ret (c, keys1, code, 0)
+    else
+      let (code, n) = staMgmt{s, i, r, o, t}(sp, sl, ss, il, rx, rl, m, rs, ol, tx, tl, st, sub)
+      ret (c, keys, code, n)
+  else if (fLe(4, st)) = 1 then
+    tail staData{k, q, s, r, e, f, t}(c, kv, keys, ql, sp, sl, rx, rl, m, er, erl, et, etl, tx, tl)
+  else
+    ret (c, keys, 30, 0)

@@ -213,6 +213,9 @@ theorem post_xchg2 (cx : Scc.Lower.Ctx) (env : Env) (x : String) (b i v : At) :
   refine Post.bind (post_evalAtV _ _) fun ⟨t, bw⟩ hb => Post.bind' fun ⟨base, off⟩ => ?_
   refine Post.bind (post_evalOneV _ _ _) fun j ⟨tj, hj⟩ => ?_
   refine Post.bind (post_needSome _ _) fun ⟨μ, u⟩ he => ?_
+  dsimp only
+  split
+  · exact Post.bind (P := fun _ => False) Post.throw fun _ h => h.elim
   refine Post.bind (post_slotLoc _ _ _ _) fun ⟨base', off'⟩ ⟨r, hr⟩ => ?_
   refine Post.bind (post_evalAtV _ _) fun ⟨tv, vs⟩ hv => ?_
   refine Post.bind (post_cellAddrs _ _ _ _) fun as ⟨sl, hsl, hl⟩ => Post.bind' fun _ => ?_
@@ -618,7 +621,7 @@ theorem lowerC2_isSome {cx : Scc.Lower.Ctx} (hf : cx.frames = none) {p : Prog} (
         obtain ⟨nu, mu⟩ := r
         have hbe' : bufElem e0.2.1 = some (.own, τ) := by rw [ht0]; rfl
         have hrf : refO e0.2.2 = some (.reg q, .imm o) := by rw [hw1]; rfl
-        have hf1 := lowerOp_xchg cx env x hbv hrf hiv hbe' hr hvv hsl hc1
+        have hf1 := lowerOp_xchg cx env x hbv hrf hiv hbe' (by decide) hr hvv hsl hc1
         rw [hf1] at h1; cases h1
         rw [bind_ok hf1] at h
         obtain ⟨_, _, hmw, -⟩ := bind_ok_inv h

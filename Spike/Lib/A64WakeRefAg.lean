@@ -9,6 +9,8 @@ the callee's region, the return address `raT` being `.L21_wc_main.sp11`.
 -/
 import Spike.Lib.A64WakeRefStub
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeRefStub
 
 open CoreLang CoreTerm
@@ -60,7 +62,7 @@ local notation "Ly" => RuntimeLayout.ofPlaceW hp i
 the take site below `scc_rt_abort`, wake's abort code laid out. -/
 theorem refAg (hpa : textProgram SccCertificate.asm = .ok o.prog)
     (hwp : textProgram SccCertificate.asm = .ok wakeProg) (hlo : Λ0.code.lo = Spike.Lib.A64.WakePh.lo)
-    (l : WeakMem.AllocLabel) (b : Nat) : RefAg hp i l b := by
+    (l : WeakMem.AllocLabel) (b : Nat) : RefAg lbs hp i l b := by
   intro R m0 cP cA mT m1 σC c0 hpre _
   obtain ⟨-, -, -, hR, hal, hlo', hhi, -⟩ := hpre
   obtain ⟨hR', hal', hlo'', hhi'⟩ := callee80 hR hal hlo' hhi

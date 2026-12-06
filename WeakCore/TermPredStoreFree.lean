@@ -342,11 +342,12 @@ theorem mode_ok {t u u' : Ty} {μ μ' : Mode} (ht : t = .ptr μ u ∨ t = .loc �
   rw [mode_eq ht ht']; exact hμ'
 
 theorem mode_of_cell {t u : Ty} {μ : Mode} (hc : cellOf t = some (μ, u))
-    (hns : ∀ r u, cellOf t ≠ some (.rgn r, u)) : μ = .own ∨ μ = .pub := by
+    (hns : ∀ r u, cellOf t ≠ some (.rgn r, u)) : μ = .own ∨ μ = .pub ∨ μ = .dev := by
   cases μ with
   | own => exact .inl rfl
-  | pub => exact .inr rfl
+  | pub => exact .inr (.inl rfl)
   | rgn r => exact absurd hc (hns r u)
+  | dev => exact .inr (.inr rfl)
 
 theorem tgt_TI {ρ : Nat → Nat} {η : TEnv} {σs : List Ty} {cx : Cx} {env : Env} {a : At} {t : Ty}
     {μ : Mode} {u rt : Ty} {pw : Word} {b : Address} {us : List Acc} (hvars : VarsOK ρ η σs cx.vars env)
@@ -369,6 +370,11 @@ theorem tgt_TIG {ρ : Nat → Nat} {η : TEnv} {σs : List Ty} {cx : Cx} {env : 
   | pub => exact ⟨c, U, .pub, hsto, hat, (Fd_accs hFd).trans hacc, hmo, hini, .inr rfl⟩
   | rgn r =>
     have hne : Mode.rgn r ≠ .own := fun h => Mode.noConfusion h
+    rw [ModeOK_eq_pubG hne] at hmo
+    rw [modeIni_eq_pubG hne] at hini
+    exact ⟨c, U, .pub, hsto, hat, (Fd_accs hFd).trans hacc, hmo, hini, .inr rfl⟩
+  | dev =>
+    have hne : Mode.dev ≠ .own := fun h => Mode.noConfusion h
     rw [ModeOK_eq_pubG hne] at hmo
     rw [modeIni_eq_pubG hne] at hini
     exact ⟨c, U, .pub, hsto, hat, (Fd_accs hFd).trans hacc, hmo, hini, .inr rfl⟩
@@ -408,6 +414,10 @@ theorem store_TI {p : Prog} {g : G} {s : St} {ρ : Nat → Nat} {η : TEnv} {σs
         (peek_opaqueOK htv (use_inv (ρ := ρ) (η := η) (σs := σs) (env := env) hu').1))
         hea hcr hb hus
   | storePub hp _ hc _ hu' hsub _ _ =>
+      exact cell_TIG hi hE htv hp hc (sub_opaqueOK hsub
+        (peek_opaqueOK htv (use_inv (ρ := ρ) (η := η) (σs := σs) (env := env) hu').1))
+        hea hcr hb hus
+  | storeDev hp _ hc _ hu' hsub _ _ =>
       exact cell_TIG hi hE htv hp hc (sub_opaqueOK hsub
         (peek_opaqueOK htv (use_inv (ρ := ρ) (η := η) (σs := σs) (env := env) hu').1))
         hea hcr hb hus
@@ -454,7 +464,7 @@ theorem fetch_TI {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh} 
     (hm : MemInv g (CE η) (stOf mem pairs th))
     (hea : evalAt th.env a = some (t, [pw])) (hb : addrOf pw = some loc) : TI η loc [.one] pw := by
   cases hop with
-  | fetchCell hp _ hc =>
+  | fetchCell hp _ hc | fetchFix hp _ hc =>
       rcases hc with hc | ⟨r, hc, -⟩
       · exact tgt_TIG hi.2.1 hp (cell_cases hc) hea hb (by simp [cl, accs])
       · exact tgt_TIG hi.2.1 hp (cell_cases hc) hea hb (by simp [cl, accs])

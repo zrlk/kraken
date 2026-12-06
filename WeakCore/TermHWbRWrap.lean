@@ -2,11 +2,11 @@ import WeakCore.TermPoolSupp
 import WeakCore.TermFreeQWP
 import WeakCore.TermA4P2
 
-/-! # TermHWbRWrap: hWbR under A1 at `wrapTop` cells (A1 checker invariant; pre-wiring)
+/-! # TermHWbRWrap: hWbR under A1 at `wrapTop` cells
 
-Note: `PfrWrapTop` is a lemma hypothesis, never a field, final premise or
-`ObligationsF` entry — universally quantified over `Eg` it is FALSE (WitGap/G1);
-under the A1 checker invariant it is supplied by the `SysInvN` `stoW` clause for the invariant's `Eg`.
+`PfrWrapTop` is a lemma hypothesis, never a field, final premise or
+`ObligationsF` entry — universally quantified over `Eg` it is FALSE;
+it is supplied by the `SysInvN` `stoW` clause for the invariant's `Eg`.
 
 * `hWbRUp_of_wrap`: `HWbRUp` (its `FreeP` disjunct, the `freeP_of_pieceT`) from `Ante` and `PfrWrapTop`.
 * `fgnCov_of_wrap`: the amended `fgnCov` from `PfrWrapTop` alone (via `TermPoolSupp.fgnCov_of_wb`).
@@ -18,7 +18,7 @@ open CoreLang CoreTerm CoreTyping TermRun TermClose TermTv TermSound TermMem Ter
   TermInterf TermStepper TermPool TermOverCrW TermPoolStaging TermPoolFgnCov
 open WeakMem (Msg Memory Address VState Ts Arch AllocLabel)
 
-/-- (target: the `SysInvN` `stoW` clause) Every cell's type is `wrapTop`. -/
+/-- (supplied by the `SysInvN` `stoW` clause) Every cell's type is `wrapTop`. -/
 def PfrWrapTop (Eg : GEnv) : Prop :=
   ∀ l cl, Eg.sto l = some cl → TermA4.wrapTop cl.ty = true
 

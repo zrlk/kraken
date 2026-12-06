@@ -16,6 +16,8 @@ kernel relation only for its slot conjuncts (`KRH`'s are `KR`'s).
 import Spike.Lib.WakeEnv
 import Spike.Lib.HelloAssembly
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloCert
 
 open Kraken.Promising Kraken.Promising.AArch64 Scc.Sem Scc.Sem.A64 Scc.Sem.Kernel
@@ -31,8 +33,8 @@ variable {Q : WakeRel} {D : WSideH Q.ι} {M : WakeM0.MSide Q.ι} {r0 r1 : Q.ι �
 /-- **The step of a running thread from `Post` is neither a `clone` nor a
 range transfer**, and the thread is in its side's invariant (at no
 transfer site). -/
-theorem no_site_of_postH (hC : WCompatH Q D μ Λ arch AbW) (hC0 : WakeM0.WCompat0 Q M μ Λ)
-    (hPT0 : Q.PT0 = WakeM0.PT0 M) (hKR : Q.KR = KRHE D r0 r1) {t : Cfg} {s : TermRun.Cfg}
+theorem no_site_of_postH (hC : WCompatH lbs Q D μ Λ arch AbW) (hC0 : WakeM0.WCompat0 Q M μ Λ)
+    (hPT0 : Q.PT0 = WakeM0.PT0 lbs M) (hKR : Q.KR = KRHE D r0 r1) {t : Cfg} {s : TermRun.Cfg}
     (hP : Q.Post Λ t s) (hx : t.2.exited = none) {tid : Nat} {th : Thread isaLSE2}
     (ht : t.1.threads[tid]? = some th) : siteAt abi μ th.st = none := by
   obtain ⟨w, ⟨t0, t1, s0, s1, ts, tp, sp, hT, hS, -, h0, h1, -⟩, hK⟩ := hP
@@ -55,8 +57,8 @@ theorem no_site_of_postH (hC : WCompatH Q D μ Λ arch AbW) (hC0 : WakeM0.WCompa
 stepping thread by the semantics (`CertOkC`), made append-free at the
 post-state by `hconv`; the other by `henv` (transports of
 `CertOkCNA`). -/
-theorem certAll_step_ofH (hC : WCompatH Q D μ Λ arch AbW) (hC0 : WakeM0.WCompat0 Q M μ Λ)
-    (hPT0 : Q.PT0 = WakeM0.PT0 M) (hKR : Q.KR = KRHE D r0 r1)
+theorem certAll_step_ofH (hC : WCompatH lbs Q D μ Λ arch AbW) (hC0 : WakeM0.WCompat0 Q M μ Λ)
+    (hPT0 : Q.PT0 = WakeM0.PT0 lbs M) (hKR : Q.KR = KRHE D r0 r1)
     (henv : ∀ tid t es t' s i th, Q.Post Λ t s → i ≠ tid → (machine (kernel 2)).Step μ tid t es t' →
       t.2.exited = none → t'.2.exited = none →
       t.1.threads[i]? = some th → t'.1.threads[i]? = some th → t.2.runs i = true → th.prom ≠ [] →
@@ -126,7 +128,7 @@ theorem certAll_step_ofH (hC : WCompatH Q D μ Λ arch AbW) (hC0 : WakeM0.WCompa
 
 
 /-- **At `Post` every thread is bounded by the memory.** -/
-theorem post_bndH (hC : WCompatH Q D μ Λ arch AbW) {t : Cfg} {s : TermRun.Cfg} (hP : Q.Post Λ t s) {i : Nat}
+theorem post_bndH (hC : WCompatH lbs Q D μ Λ arch AbW) {t : Cfg} {s : TermRun.Cfg} (hP : Q.Post Λ t s) {i : Nat}
     {th : Thread isaLSE2} (ht : t.1.threads[i]? = some th) : th.Bnd t.1.mem.last := by
   rcases HelloEmitPh.post_partsHE hC.pt1 hP with ⟨w, t0, t1, s0, s1, ts, tp, sp, oc, h⟩ |
     ⟨w, t0, t1, s0, s1, ts, tp, sp, oc, h, -⟩
@@ -154,8 +156,8 @@ theorem stepOne_prefix {t : Thread isaLSE2} {tid : Nat} {mem : Memory}
 
 /-- **`henv`**: from `Post`, a step of thread `tid` keeps the append-free
 certification of every other thread whose state it keeps. -/
-theorem henv_ofH (hC : WCompatH Q D μ Λ arch AbW) (hC0 : WakeM0.WCompat0 Q M μ Λ)
-    (hPT0 : Q.PT0 = WakeM0.PT0 M) (hKR : Q.KR = KRHE D r0 r1) :
+theorem henv_ofH (hC : WCompatH lbs Q D μ Λ arch AbW) (hC0 : WakeM0.WCompat0 Q M μ Λ)
+    (hPT0 : Q.PT0 = WakeM0.PT0 lbs M) (hKR : Q.KR = KRHE D r0 r1) :
     ∀ tid t es t' s i th, Q.Post Λ t s → i ≠ tid → (machine (kernel 2)).Step μ tid t es t' →
       t.2.exited = none → t'.2.exited = none →
       t.1.threads[i]? = some th → t'.1.threads[i]? = some th → t.2.runs i = true → th.prom ≠ [] →
@@ -200,8 +202,8 @@ open Spike.Lib.HelloAssembly (HelloCompat)
 
 /-- **`HelloRowsW.cert_step`** given `hconv`: `certAll_step_ofH` with
 `henv_ofH`. -/
-theorem cert_stepH {hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0} {hem : NoWrite D}
-    (hPT0 : Q.PT0 = WakeM0.PT0 M) (hKR : Q.KR = KRHE D r0 r1) (hC : HelloCompat Q D M μ Λ arch AbW hcw hem)
+theorem cert_stepH {hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0} {hem : NoWrite lbs D}
+    (hPT0 : Q.PT0 = WakeM0.PT0 lbs M) (hKR : Q.KR = KRHE D r0 r1) (hC : HelloCompat lbs Q D M μ Λ arch AbW hcw hem)
     (hconv : ∀ t s, Q.Post Λ t s → CertConv μ t) :
     ∀ tid t es t' s s', Q.Post Λ t s → CertAll μ t → (machine (kernel 2)).Step μ tid t es t' →
       Q.Post Λ t' s' → CertAll μ t' :=

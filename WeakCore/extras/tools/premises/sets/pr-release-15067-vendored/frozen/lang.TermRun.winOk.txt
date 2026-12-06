@@ -1,0 +1,4 @@
+CoreLang.Wd : Type
+CoreLang.Wd.bits : CoreLang.Wd → Nat
+TermRun.winOk : CoreLang.Wd → Nat → Nat → Bool
+  := fun w A o => decide (o + w.bits / 8 ≤ A) && o % (w.bits / 8) == 0

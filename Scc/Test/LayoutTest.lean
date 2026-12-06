@@ -214,4 +214,29 @@ def traceFillers (o : ObjLayout) (t : Ty) (len : Nat) : Option (List Nat) := do
 
 #guard header0 {} .obj (2 ^ 14) 0 == none
 
+-- The self-identifying header (`Scc/LAYOUT.md` §2): tag `111`, kind at bit 3.  The TCB's header
+-- (pinned, `n = 13`) and `hello1`'s array of one-scalar elements.
+#guard header0 {} .pinned 13 0 == some 3359 && header0 {} .array 1 0 == some 271 &&
+  header0 {} .obj 0 1 == some (7 + 2 ^ 22) && header0 {} .box 1 1 == some (7 + 16 + 2 ^ 8 + 2 ^ 22)
+#guard [HeaderKind.obj, .array, .box, .pinned].all fun k =>
+  (header0 {} k 3 2).all fun h => isHeader {} h && h % 8 == 7 && (decode {} h).1 == k.code
+-- Arrays of zero-width elements are refused; an object of none is not (its length is 1).
+#guard header0 {} .array 0 0 == none && header0 {} .obj 0 0 == some 7 &&
+  isHeader {} (7 + 1 * 2 ^ lenShift {})
+-- Trace words fail the test: 0, 8-aligned addresses, a niche slot of at most 6, an arm index.
+#guard !isHeader {} 0 && !isHeader {} 0x7fff0008 && !isHeader {} (0x7fff0000 + 6) &&
+  !isHeader {} 255 && !isHeader {} 7 && isHeader {} 0x107 && !isHeader {} 0x106
+-- The old encoding's TCB header (kind in the low bits) is not a header under the new one.
+#guard !isHeader {} 3331 && isHeader {} 3359
+
+-- Niche sums: at most `nicheArmsMax` arms (a payload-free arm's word is its index).
+def units : Nat → Ty
+  | 0 => .unit
+  | k + 1 => .sum .unit (units k)
+#guard sumArms (units 254) == 255 && (units 254).tier == .niche && bigNiche (units 254) == none &&
+  (reg (units 254)).isSome
+#guard sumArms (units 255) == 256 && (units 255).tier == .niche &&
+  bigNiche (units 255) == some 256 && reg (units 255) == none &&
+  bigNiche (.prod .int (units 255)) == some 256
+
 end Scc.Test.LayoutTest

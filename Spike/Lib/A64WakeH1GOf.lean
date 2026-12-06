@@ -2,6 +2,8 @@ import Spike.Lib.A64WakeWcW1I
 import Spike.Lib.A64WakeLdFacts
 import Spike.Lib.A64WakePlacedCal
 
+variable {lbs : Nat}
+
 /-
 **`H1G` from its open fields** (AArch64): `h1G_of` builds `WakeH1Root.H1G`
 from the loader's facts, `BoxPure` and the fields that have not landed,
@@ -50,8 +52,9 @@ local notation "Ly" => Spike.Lib.A64.Rt.RuntimeLayout.ofPlaceW hp i
 
 set_option hygiene false in
 /-- `h1`'s memory side at no frames. -/
-local notation "ms1" => WakeH1Inv.ms1W hp i E cT ls0 l b n []
+local notation "ms1" => WakeH1Inv.ms1W lbs hp i E cT ls0 l b n []
 
+variable (lbs) in
 /-- `H1G.ti`'s type. -/
 abbrev TiG (l : WeakMem.AllocLabel) (b n : Nat) (R : Region) (F : MachineData → Prop) (J0 : AS → Ctl → Prop)
     (t : UInt64) : Prop :=
@@ -66,17 +69,18 @@ abbrev TiG (l : WeakMem.AllocLabel) (b n : Nat) (R : Region) (F : MachineData �
     (∀ m', F' m' → ∃ mC σC c, Abs R oW mC σC ∧ (wcNI (Ly).lab c0 (WakeWc.t2 (Ly).lab) cA m fr).J σC c ∧
       (tiN (Ly).lab (WakeWc.tiQ (WakeWc.t2 (Ly).lab) c0 g) .e).J (enter (-80) σC) c ∧
       ∀ k, R.Off k → ¬ R'.Off (k - -80) → Mem.loadInt m'.dmem (R.addr k) 8 = Mem.loadInt mC.dmem (R.addr k) 8) →
-    SegW (NoMsrW (WB hp i E Dt Ctx ls0 l b n) (fun _ _ => False)) (fun _ _ => False) WakeT1.wakeSrc
-      (A64ConsumerA.upd (L0T (Ly).Λ) l b) (tpXa ms1 t)
+    SegW (NoMsrW (WB lbs hp i E Dt Ctx ls0 l b n) (fun _ _ => False)) (fun _ _ => False) WakeT1.wakeSrc
+      (A64ConsumerA.upd (L0T lbs (Ly).Λ) l b) (tpXa ms1 t)
       (At (Ly).exe (WakeSpawnR.endR hp i) R' F' (tiN (Ly).lab (WakeWc.tiQ (WakeWc.t2 (Ly).lab) c0 g) .e))
       (fun s c => ∃ x, At (Ly).exe (WakeSpawnR.endR hp i) R' F'
         (tiX (Ly).lab (WakeWc.tiQ (WakeWc.t2 (Ly).lab) c0 g) x) s c ∧ True)
 
+variable (lbs) in
 /-- `H1G.wcl`'s type. -/
 abbrev WclG (l : WeakMem.AllocLabel) (b n : Nat) (R : Region) (F : MachineData → Prop) : Prop :=
   ∀ s c cA m fr,
   At (Ly).exe (WakeSpawnR.endR hp i) R F (wcNS (Ly).lab c (WakeWc.t2 (Ly).lab) (WakeWc.kOf (Ly).lab) cA m fr) s c →
-  SpawnSrc l c → W1W hp i E Dt Ctx ls0 l b n s c [] ∧ Ret0.StackM (WakeOSide.r1W hp i) s.st.1
+  SpawnSrc lbs l c → W1W lbs hp i E Dt Ctx ls0 l b n s c [] ∧ Ret0.StackM (WakeOSide.r1W hp i) s.st.1
 
 /-- **`H1G.hstT` from `BoxPure`** and the unmapped words `hunP`, `hunH`:
 `Tcb2CallW.tcb2W_ownGK` at the empty stack range, then `CalWf.tcbWG_noK`,
@@ -89,7 +93,7 @@ theorem hstT_of (hpa : Scc.Sem.A64.textProgram SccCertificate.asm = .ok o.prog)
     {J0 : AS → Ctl → Prop} {t : UInt64} (hB : BoxPure (Ly) F0 n R F J0 t)
     (hunP : ∀ m, F m → Mem.loadInt m.dmem (Ly).pnA 8 = none)
     (hunH : ∀ m, F m → Mem.loadInt m.dmem ((Ly).pinA + 128#64) 8 = none) :
-    ∀ c0, (∃ l' A', SB l b l' A' c0) →
+    ∀ c0, (∃ l' A', SB lbs l b l' A' c0) →
     ∀ g : Ret0.AllocTcb.G, g.ra = ((Ly).lab ".L21_wc_main.sp4").toBitVec →
     ∀ nd, TcbWG (fun s _ => A64ConsumerA.SFactsSt2 (Ly).Λ (Spike.Lib.A64.PhRec.μ (Ly))
         (Spike.Lib.A64.WakePh.ownG (Ly) (ntA (Ly).lab)) s) (fun _ _ => False)
@@ -125,7 +129,7 @@ theorem h1G_of (hpa : Scc.Sem.A64.textProgram SccCertificate.asm = .ok o.prog)
     (hA13 : Scc.Cert.Spawn.A64.a13data (Ly).Λ o.prog o.secs = true)
     (hpin2 : (Ly).pinA.toNat + 200 ≤ (Ly).Λ.pinned.lo + (Ly).Λ.pinned.size) (hcz : Spike.Lib.A64.Rt.CtrZ o)
     {l : WeakMem.AllocLabel} {b n : Nat} {F0 : MachineData → Prop} {R : Region} {F : MachineData → Prop}
-    {J0 : AS → Ctl → Prop} {t : UInt64} (hB : BoxPure (Ly) F0 n R F J0 t) (hl : L0T (Ly).Λ l = none)
+    {J0 : AS → Ctl → Prop} {t : UInt64} (hB : BoxPure (Ly) F0 n R F J0 t) (hl : L0T lbs (Ly).Λ l = none)
     (hunN : ∀ m, F m → Mem.loadInt m.dmem (ntA (Ly).lab) 8 = none)
     (hunP : ∀ m, F m → Mem.loadInt m.dmem (Ly).pnA 8 = none)
     (hunH : ∀ m, F m → Mem.loadInt m.dmem ((Ly).pinA + 128#64) 8 = none)
@@ -136,13 +140,13 @@ theorem h1G_of (hpa : Scc.Sem.A64.textProgram SccCertificate.asm = .ok o.prog)
     (tid : (ms1).rt (WakeWc.t2 (Ly).lab + 56#64).toNat ∧ (ms1).mp ⟨WakeWc.t2 (Ly).lab + 56#64, 8⟩ true ∧
       (ms1).G ⟨WakeWc.t2 (Ly).lab + 56#64, 8⟩ ((1#64).setWidth 128) ∧
       ∀ m', F m' → Mem.loadInt m'.dmem (WakeWc.t2 (Ly).lab + 56#64) 8 = none)
-    (ti : TiG hp i E cT Dt Ctx ls0 l b n R F J0 t) (wcl : WclG hp i E Dt Ctx ls0 l b n R F) :
-    H1G hp i E cT Dt Ctx ls0 l b n R F J0 t := by
+    (ti : TiG lbs hp i E cT Dt Ctx ls0 l b n R F J0 t) (wcl : WclG lbs hp i E Dt Ctx ls0 l b n R F) :
+    H1G lbs hp i E cT Dt Ctx ls0 l b n R F J0 t := by
   have hbd := WakeWcW1I.bands_of_box hB
   have hW := WakeWcW1I.wcMainW_wf hp i E cT Dt Ctx ls0 hpa hwp hlo0 hA13 hpin2 hcz (b := b) hB hl hunN hbd.1
     (Spike.Lib.A64.WakePh.LdFacts.hhdr_W hp i hA13) (Spike.Lib.A64.WakePh.LdFacts.hmP_W hp i) (Spike.Lib.A64.WakePh.LdFacts.hmH_W hp i hA13) hunP hunH hbd.2
     ⟨Spike.Lib.A64.WakePh.LdFacts.htid1_W hp i hA13, tid.2.2.2, Spike.Lib.A64.WakePh.LdFacts.htid3_W hp i hA13⟩
-  have hst := hstT_of hp i hpa hwp hlo0 hA13 (l := l) (b := b) hB hunP hunH
+  have hst := hstT_of (lbs := lbs) hp i hpa hwp hlo0 hA13 (l := l) (b := b) hB hunP hunH
   obtain ⟨⟨hR, hal, -, hRlo, hhi, -, -⟩, -, -, ⟨-, hJ0, -⟩, -⟩ := hB
   refine ⟨hW, hunN, fun g _ nd => ?_, hunP, hunH, hst,
     fun _ _ _ _ hM _ _ nd => Spike.Lib.A64.WakePh.PlacedCal.tcbWG_placed hR (by omega) hhi

@@ -1,0 +1,13 @@
+CoreLang.Ty : Type
+CoreTerm.At : Type
+CoreTerm.Op : Type
+CoreTerm.Prog : Type
+CoreTerm.progTgts : CoreTerm.Prog → List CoreLang.Ty
+  := fun p =>
+  CoreTerm.progTgtsP
+    (fun x =>
+      match x with
+      | CoreTerm.Op.isTy a τ => some τ
+      | x => none)
+    p
+CoreTerm.progTgtsP : (CoreTerm.Op → Option CoreLang.Ty) → CoreTerm.Prog → List CoreLang.Ty

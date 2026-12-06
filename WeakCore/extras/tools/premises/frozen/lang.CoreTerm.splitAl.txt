@@ -1,0 +1,9 @@
+CoreLang.Idx : Type
+CoreLang.Idx.closed : CoreLang.Idx → Option Nat
+CoreTerm.splitAl : Nat → CoreLang.Idx → Nat
+  := fun al o =>
+  match o.closed with
+  | some 0 => al
+  | some n => min al (CoreTerm.tzN 64 n)
+  | none => 0
+CoreTerm.tzN : Nat → Nat → Nat

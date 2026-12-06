@@ -110,7 +110,7 @@ theorem wake_start_wc_placeX {E : Scc.Sem.Entry} (hE : E.Ok (Ly).Λ)
       Spike.Lib.X64.Rt.TiWAtP WSXL (Spike.Lib.X64.PhRec.K (Ly) RS0) (Ly).exe (Ly).endPc
         (((entryR E).callee (-8) (-296) 8).callee (-48 - 0) (-248) 8) F' (Spike.Lib.X64.Flow.Ret0.StackM RS0)
         ⟨g, tcbS (Ly), 0#64, c0⟩ Spike.Lib.X64.Rt.Code.Ti.x7L P j)
-    (hq0 : ∃ q : Call, q.OKB MS (Ly).lab ∧ q.c0 = c0 ∧ q.h = 256#64 ∧ q.k = 1#64 ∧ q.u MS = 2#64)
+    (hq0 : ∃ q : Call, q.OKB MS (Ly).lab ∧ q.c0 = c0 ∧ q.h = 263#64 ∧ q.k = 1#64 ∧ q.u MS = 2#64)
     (hH : (Ly).Λ.heap.lo ≤ (MS).heap) (hHi : (MS).heap + 16 * (MS).cells ≤ (Ly).Λ.heap.lo + (Ly).Λ.heap.size)
     (hroom : (MS).heap + 16 * (MS).cells ≤ 2 ^ 64)
     (hctr : WordIn (Ly).Λ.heap (MS).ctr ∨ WordIn (Ly).Λ.data (MS).ctr)

@@ -1,0 +1,8 @@
+CoreLang.RegAcc : Type
+CoreLang.RegAcc.canWrite : CoreLang.RegAcc → Bool
+  := fun x =>
+  match x with
+  | CoreLang.RegAcc.wo => true
+  | CoreLang.RegAcc.rw => true
+  | CoreLang.RegAcc.ro => false
+  | CoreLang.RegAcc.re => false

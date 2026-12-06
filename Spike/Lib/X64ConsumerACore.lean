@@ -104,7 +104,7 @@ theorem core_localA (hP : HookOK P p) {J : InvS} {mem : Memory} {s : TermRun.Cfg
   exact ⟨_, hrun, { th0 with term := c'.term, env := c'.env, stack := fs' }, lbl, lsize, ts, c'.hold, rfl, hσ, hp,
     hJ, holdInvA_frameRun hr hhi, hw, hb, hinv, hown, hsh, hini, hfi, hgm, hgi, hoo,
     by rw [heapUse_one (th' := { th0 with term := c'.term, env := c'.env, stack := fs' }) hs0 rfl rfl]; exact hai,
-    by rw [TermRun.Cfg.n, hs0] at hfr; exact hfr, hco, _, reach_run hre hrun⟩
+    hfr, hco, _, reach_run hre hrun⟩
 
 /-- **A landing over `PendA` in the core**: the pending frame run taken
 (`core_land` with the arena). -/
@@ -172,7 +172,7 @@ theorem core_stepA_of_row (hP : HookOK P p) (hN : NodesA Λ p μ rd G own ar I a
   have hheap1 : heapUse { s with ths := #[thAt th0 c₁ fs₁] } = heapUse s := heapUse_one hs0 rfl rfl
   have hfr1 : AllocInv.FreshInv lbl ({ s with ths := #[thAt th0 c₁ fs₁] } : TermRun.Cfg).lbase
       ({ s with ths := #[thAt th0 c₁ fs₁] } : TermRun.Cfg).n 0 (thAt th0 c₁ fs₁).nalloc :=
-    freshInv_one hs0 rfl rfl rfl rfl hfr
+    freshInv_one hs0 rfl rfl rfl hfr
   rcases out_unpubL hout with ⟨kf, sf, cp, cf, hef, -, hps, hrL, hxf⟩ | hout
   · -- the fence with the source's publication: the source publishes, then runs locally
     obtain ⟨hm, hpr, hst, hinv'⟩ := ExtRows.inv1_fence hinv hef hso ho
@@ -198,7 +198,7 @@ theorem core_stepA_of_row (hP : HookOK P p) (hN : NodesA Λ p μ rd G own ar I a
             ths := (#[thAt th0 c₁ fs₁] : Array TermRun.TTh).set! 0 th' }) (th' := th') (i := 0) rfl rfl rfl hna htl,
           hheap1]
         exact hai2)
-      (freshInv_one hs0 hs2 rfl rfl hna hfr) hco ⟨_, reach_run hreach hrun⟩ (.inl trivial)
+      (freshInv_one hs0 hs2 rfl hna hfr) hco ⟨_, reach_run hreach hrun⟩ (.inl trivial)
       (fun h a => by rw [hte]; exact hnr (hsk.symm.trans h) a) hX.noRet hrL'
     exact core_landA hP hN (run_trans0 hrun hrun3) hpre
   -- no publication: the row is one under the memory side with none
@@ -228,8 +228,8 @@ theorem core_stepA_of_row (hP : HookOK P p) (hN : NodesA Λ p μ rd G own ar I a
       rcases hcw with ⟨q, -, hg, -, hm, hpr⟩ | ⟨hm, hpr⟩
       · rw [hm, hpr]; exact ⟨msgsExcept_erase hsh hg (hmp.2 rfl), msgsExcept_erase hgm hg hGnew⟩
       · rw [hm, hpr]
-        exact ⟨msgsExcept_append hsh (w := ⟨wordLoc ar.ctr, _, 0⟩) (hmp.2 rfl),
-          msgsExcept_append hgm (w := ⟨wordLoc ar.ctr, _, 0⟩) hGnew⟩
+        exact ⟨msgsExcept_append hsh (w := ⟨wordLoc ar.ctr, _, 0, none⟩) (hmp.2 rfl),
+          msgsExcept_append hgm (w := ⟨wordLoc ar.ctr, _, 0, none⟩) hGnew⟩
     have hrun1 := hsrc fun _ => hs.not_ret
     refine core_landA hP hN hrun1 ⟨thAt th0 c₁ fs₁, lbl, lsize, ts, some (ar.ctr, TermRun.cst (.num (heapUse s))),
       rfl, hσ, hp, hX', .inr ⟨_, rfl⟩, hw', hb', hinv', hown', hmg.1, hini', hfi', hmg.2, hgi', hoo', ?_, hfr1, hco,
@@ -243,7 +243,7 @@ theorem core_stepA_of_row (hP : HookOK P p) (hN : NodesA Λ p μ rd G own ar I a
         MsgsExcept (fun m => G m.loc m.val) o.thread.prom o.mem := by
       rcases hwr with ⟨hm, hpr⟩ | ⟨q, -, hg, hm, hpr⟩
       · rw [hm, hpr]
-        exact ⟨msgsExcept_append hsh (w := ⟨L, V, 0⟩) hL, msgsExcept_append hgm (w := ⟨L, V, 0⟩) hG⟩
+        exact ⟨msgsExcept_append hsh (w := ⟨L, V, 0, none⟩) hL, msgsExcept_append hgm (w := ⟨L, V, 0, none⟩) hG⟩
       · rw [hm, hpr]
         exact ⟨msgsExcept_erase hsh hg hL, msgsExcept_erase hgm hg hG⟩
     obtain ⟨s₃, hrun3, hpre⟩ := core_localA (J := I) (own := own) (s := { s with mem := sm, ths := #[th'] })
@@ -304,7 +304,7 @@ theorem core_stepA_of_row (hP : HookOK P p) (hN : NodesA Λ p μ rd G own ar I a
       · subst hLc; exact (hwc ⟨V, hwr⟩).elim
     rcases hwr with ⟨hm, hpr⟩ | ⟨q, -, hg, hm, hpr⟩
     · rw [hm, hpr]
-      exact ⟨msgsExcept_append hsh (w := ⟨L, V, 0⟩) hPm.1, msgsExcept_append hgm (w := ⟨L, V, 0⟩) hPm.2⟩
+      exact ⟨msgsExcept_append hsh (w := ⟨L, V, 0, none⟩) hPm.1, msgsExcept_append hgm (w := ⟨L, V, 0, none⟩) hPm.2⟩
     · rw [hm, hpr]
       exact ⟨msgsExcept_erase hsh hg hPm.1, msgsExcept_erase hgm hg hPm.2⟩
   obtain ⟨hsh', hgm'⟩ := hmg
@@ -343,7 +343,7 @@ theorem core_stepA_of_row (hP : HookOK P p) (hN : NodesA Λ p μ rd G own ar I a
       (hN.cell _ _ _ _ _ hI1 x a e ty w (.inl ht) hev) hjl hm hX'.noRet
     have hrun := run_trans0 hrun1 (run_one hstep)
     refine core_landA hP hN hrun ⟨th', lbl, lsize, ts, none, rfl, hσ'.trans hσ, hp', ?_, .inl trivial, hw', hb',
-      hinv', hown', hsh', hini', hfi', hgm', hgi', ?_, ?_, freshInv_one hs0 rfl rfl rfl hna' hfr, hco, _,
+      hinv', hown', hsh', hini', hfi', hgm', hgi', ?_, ?_, freshInv_one hs0 rfl rfl hna' hfr, hco, _,
       reach_run hreach hrun⟩
     · show PendA p I lbl lsize o.thread.st ⟨th'.term, th'.env, none⟩ th'.stack
       rw [hte, hen, hst', hgv]; exact hX'
@@ -365,7 +365,7 @@ theorem core_stepA_of_row (hP : HookOK P p) (hN : NodesA Λ p μ rd G own ar I a
     obtain ⟨hst'', q, hinv'⟩ := hinv.store (m := ⟨sa, wb.val, mv⟩) _ hex hso ho (wordAddr_of_valRep_loc0 hv) hoff hvb
     have hrun := run_trans0 hrun1 (run_one hstep)
     refine core_landA hP hN hrun ⟨th', lbl, lsize, _, none, rfl, hσ'.trans hσ, hp', ?_, .inl trivial, hw', hb',
-      hinv', hown', hsh', hini', hfi', hgm', hgi', ?_, ?_, freshInv_one hs0 rfl rfl rfl hna' hfr, hco, _,
+      hinv', hown', hsh', hini', hfi', hgm', hgi', ?_, ?_, freshInv_one hs0 rfl rfl hna' hfr, hco, _,
       reach_run hreach hrun⟩
     · show PendA p I lbl lsize o.thread.st ⟨th'.term, th'.env, none⟩ th'.stack
       rw [hte, hen, hst', hst'']; exact hX
@@ -414,7 +414,7 @@ theorem core_stepA_of_row (hP : HookOK P p) (hN : NodesA Λ p μ rd G own ar I a
     obtain ⟨hst'', q, hinv'⟩ := hinv.store (m := ⟨sa, wv.val, mv⟩) _ hex hso ho hwa hoff hvb
     have hrun := run_trans0 hrun1 (run_one hstep)
     refine core_landA hP hN hrun ⟨th', lbl, lsize, _, none, rfl, hσ'.trans hσ, hp', ?_, .inl trivial, hw', hb',
-      hinv', hown', hsh', hini', hfi', hgm', hgi', ?_, ?_, freshInv_one hs0 rfl rfl rfl hna' hfr, hco, _,
+      hinv', hown', hsh', hini', hfi', hgm', hgi', ?_, ?_, freshInv_one hs0 rfl rfl hna' hfr, hco, _,
       reach_run hreach hrun⟩
     · show PendA p I lbl lsize o.thread.st ⟨th'.term, th'.env, none⟩ th'.stack
       rw [hte, hen, hst', hst'']; exact hX
@@ -437,7 +437,7 @@ theorem core_stepA_of_row (hP : HookOK P p) (hN : NodesA Λ p μ rd G own ar I a
     obtain ⟨hoff, -, hoffit⟩ := hok.off k τ us hus hfit
     obtain ⟨hold', th', hstep, hte, hen, hp', hσ', hst', hna', hheap', hinv'', hai'', hfr''⟩ :=
       HeapLand.alloc_rowS (kn := P.k) (arch := P.arch) (p := p) (c' := ⟨e, [], none⟩) hai1' hinv' h1 rfl rfl hσ
-        hfr1 (TermRun.Cfg.lt_n (by simp)) ht hev hk' hh0 hold hcl hus (hok.units k τ us hus hfit)
+        hfr1 (TermRun.Cfg.n_pos _) ht hev hk' hh0 hold hcl hus (hok.units k τ us hus hfit)
         hoff hoffit (hN.zero _ _ _ _ _ hI1 x a τ e ht) rfl (hsafe.box _ _ (reach_run hreach hrun1))
     have hσ0 : (thAt th0 c₁ fs₁).σs = [] := hσ
     rw [hσ0] at hen

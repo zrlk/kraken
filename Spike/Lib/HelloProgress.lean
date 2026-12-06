@@ -34,6 +34,8 @@ import Spike.Lib.WakeProgress
 import Spike.Lib.WakeMapped
 import Spike.Lib.HelloAssembly
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.HelloProgress
 
 open CoreLang CoreTerm
@@ -255,7 +257,7 @@ variable {Q : WakeRel} {D : WSideH Q.ι} {M : WakeM0.MSide Q.ι} {r0 r1 : Q.ι �
 row at the frames reached is `Out.sys` (not `clone`), `Out.emit` (a
 `write`) or `OutT.texit` (`exit`); an `exit_group` is at the abort status
 (`WCompatH.sysOkH`). -/
-theorem worker_callH (hC : WCompatH Q D μ Λ arch AbW) (hK : ∀ w fs, (D.ms w fs).K = some abi) {w : Q.ι}
+theorem worker_callH (hC : WCompatH lbs Q D μ Λ arch AbW) (hK : ∀ w fs, (D.ms w fs).K = some abi) {w : Q.ι}
     {st : isaLSE2.State} {c : Ctl} {fs : List TermRun.Frame} (hwi : D.Wi w st c fs) (hat : abi.atSys st = true) :
     ∃ call, decode abi.nrs (abi.nr st) (abi.arg st) = some call ∧ CallOKH μ st call := by
   have hsx : ∀ t, isaLSE2.exec st = some t → ∃ m, t = .fault m := fun t => hC.sysExec w _ _ _ t hwi hat
@@ -299,7 +301,7 @@ theorem worker_callH (hC : WCompatH Q D μ Λ arch AbW) (hK : ∀ w fs, (D.ms w 
 /-- **`hmapped`** (`WakeMapped.hmapped_of` at `PT1hE` and `KRH`): main's
 invariant (`hM`) and the worker's at any frames (`hW`) touch only locations
 `K0` maps off a system call. -/
-theorem hmapped_ofH (hpt1 : Q.PT1 = HelloEmitPh.PT1hE D) (hPT0 : Q.PT0 = WakeM0.PT0 M) (hKR : Q.KR = KRHE D r0 r1)
+theorem hmapped_ofH (hpt1 : Q.PT1 = HelloEmitPh.PT1hE lbs D) (hPT0 : Q.PT0 = WakeM0.PT0 lbs M) (hKR : Q.KR = KRHE D r0 r1)
     {E : Entry}
     (hM : ∀ w s c, M.Mi w s c → abi.atSys s = false → ∀ e, isaLSE2.exec s = some e →
       ¬ Touches (fun l w => Kernel.mapped (K0 Λ) w l = false) e)
@@ -338,8 +340,8 @@ theorem hmapped_ofH (hpt1 : Q.PT1 = HelloEmitPh.PT1hE D) (hPT0 : Q.PT0 = WakeM0.
 frame-aware rows (`outTS_ok`, `worker_callH`). The named hypotheses are
 wake's (`hca`, `hmapped`, `hoffM`, `hhalt0`, `hhalt1`, the last at frames)
 and `hK`. -/
-theorem post_progress_ofH (hC : WCompatH Q D μ Λ arch AbW) (hC0 : WakeM0.WCompat0 Q M μ Λ)
-    (hPT0 : Q.PT0 = WakeM0.PT0 M) (hKR : Q.KR = KRHE D r0 r1) (hK : ∀ w fs, (D.ms w fs).K = some abi)
+theorem post_progress_ofH (hC : WCompatH lbs Q D μ Λ arch AbW) (hC0 : WakeM0.WCompat0 Q M μ Λ)
+    (hPT0 : Q.PT0 = WakeM0.PT0 lbs M) (hKR : Q.KR = KRHE D r0 r1) (hK : ∀ w fs, (D.ms w fs).K = some abi)
     (hoffM : ∀ w s c, M.Mi w s c → ∀ k a, μ.abortAt k = some a → pcOf s ≠ a)
     (hhalt0 : ∀ w s c, M.Mi w s c → abi.atSys s = true → (isaLSE2.exec s).isSome)
     (hhalt1 : ∀ w s c fs, D.Wi w s c fs → abi.atSys s = true → (isaLSE2.exec s).isSome)
@@ -394,8 +396,8 @@ open Spike.Lib.HelloAssembly (HelloCompat)
 
 /-- **`HelloRowsW.post_progress`** from the named facts: `post_progress_ofH`
 with `hmapped_ofH`. -/
-theorem post_progressH {hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0} {hem : NoWrite D} {E : Entry}
-    (hPT0 : Q.PT0 = WakeM0.PT0 M) (hKR : Q.KR = KRHE D r0 r1) (hC : HelloCompat Q D M μ Λ arch AbW hcw hem)
+theorem post_progressH {hcw : ∀ w, ∃ cS, (D.cw w).val = .loc cS 0} {hem : NoWrite lbs D} {E : Entry}
+    (hPT0 : Q.PT0 = WakeM0.PT0 lbs M) (hKR : Q.KR = KRHE D r0 r1) (hC : HelloCompat lbs Q D M μ Λ arch AbW hcw hem)
     (hK : ∀ w fs, (D.ms w fs).K = some abi)
     (hoffM : ∀ w s c, M.Mi w s c → ∀ k a, μ.abortAt k = some a → pcOf s ≠ a)
     (hhalt0 : ∀ w s c, M.Mi w s c → abi.atSys s = true → (isaLSE2.exec s).isSome)

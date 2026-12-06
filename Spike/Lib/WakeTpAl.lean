@@ -10,6 +10,8 @@ clone; the park/unpark futex word `tp + 16` is then 4-aligned (`htp4`).
 -/
 import Spike.Lib.WakePreA
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeTpAl
 
 open Kraken Kraken.Promising Kraken.Promising.AArch64 Scc.Sem Scc.Sem.A64 Scc.Sem.Kernel
@@ -37,7 +39,7 @@ theorem htp4_pin {p : BitVec 64} (hp : p.toNat % 8 = 0) : (p + 0#64 + 8#64 + 16#
 /-- **`ClonePre`'s thread has `TpAl`** when its runtime facts `X` imply it. -/
 theorem clonePre_tpAl {pfx : String} {Λ : Scc.Sem.Layout} {r0 r1 : Range} {X : State → Prop}
     {lbl : WeakMem.AllocLabel → Option Nat} {t : Spike.Lib.WakeA64.Cfg} {s : TermRun.Cfg}
-    (h : Spike.Lib.WakePreA.ClonePre pfx Λ r0 r1 X lbl t s) (hX : ∀ st, X st → TpAl st) :
+    (h : Spike.Lib.WakePreA.ClonePre lbs pfx Λ r0 r1 X lbl t s) (hX : ∀ st, X st → TpAl st) :
     ∀ th, t.1.threads = #[th] → TpAl th.st := by
   obtain ⟨th, -, -, -, -, -, ht, -, -, -, -, -, -, -, -, -, -, -, -, -, hx, -⟩ := h
   intro th' ht'

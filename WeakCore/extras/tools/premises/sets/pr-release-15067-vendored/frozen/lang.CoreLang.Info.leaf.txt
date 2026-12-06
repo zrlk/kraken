@@ -1,0 +1,5 @@
+CoreLang.Arms.leaf : Option CoreLang.Idx → CoreLang.Arms
+CoreLang.Idx : Type
+CoreLang.Info : Type
+CoreLang.Info.leaf : Option CoreLang.Idx → CoreLang.Info
+  := fun w => { width := w, arms := CoreLang.Arms.leaf w }

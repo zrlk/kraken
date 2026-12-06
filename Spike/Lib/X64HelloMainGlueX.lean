@@ -212,7 +212,7 @@ theorem hello_start_rd_segWS0X (hΛ : L.Λ.abortLbl = Scc.Cert.Link.abortName)
       (ms [fr]) (mRdJ0 (J' v) σC) (J1 σC))
     (hloc : ∀ σC σ c, mRdJ0 (J' (topS L k0)) σC σ c → ∃ c', LocalRun pS c c' ∧ J1 σC σ c')
     (hq : ∀ σC σ c, J1 σC σ c → ∃ q : Call, q.OK (ms [fr]) L.lab ∧ q.c0 = c ∧
-      q.h = 257#64 ∧ q.k = 2#64 ∧ q.u (ms [fr]) = 3#64)
+      q.h = 271#64 ∧ q.k = 2#64 ∧ q.u (ms [fr]) = 3#64)
     (hxa : ∀ v m0 σC, ∀ q : AG (ms [fr]) L.lab, ∀ F' : MachineData → Prop,
       (∀ m, F' m → mF (RS Lsw v) (FS L rS Lsw k0 v) m0 σC m) →
       (∀ m, F' m → ∃ mC σ c, Abs (mR (RS Lsw v)) ⟨-48, []⟩ mC σ ∧

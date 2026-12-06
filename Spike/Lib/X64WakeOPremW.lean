@@ -38,6 +38,8 @@ import Spike.Lib.X64WakeSrcOPrem
 import Spike.Lib.X64WakeWf
 import Spike.Lib.X64WakeX0
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.WakeOPremW
 
 open CoreLang CoreTerm
@@ -51,6 +53,7 @@ open SccCode (wakeCells)
 
 variable {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.X64.Out} {Λ0 : Scc.Sem.Layout}
 
+variable (lbs) in
 /-- **The level before the allocation** at `wakeD`'s choices (`W0`, its
 per-state facts `X0W` at the take pc `X64WakeOSide.aW`), for the assembly
 `asm`. -/
@@ -61,10 +64,11 @@ def W0W (asm : Asm) (hp : PlaceWX pcfg Λ0 o) (i : CoreTerm.Expr → String → 
     (Spike.Lib.X64.WakePh.ownGXW (RuntimeLayout.ofPlaceWX hp i)
       (Spike.Lib.X64.Rt.Reserve.ntA (RuntimeLayout.ofPlaceWX hp i).lab))
     (WakeOD.arW hp i) wakeSrc Dt (WakeOD.AbW hp i) (WakeOD.ClW hp i)
-    (WakeOD.AcW hp i) Ctx (Spike.Lib.X64WakeLoadT.L0T (RuntimeLayout.ofPlaceWX hp i).Λ)
-    (Spike.Lib.X64WakeLoadT.ls0T ls0) frM
+    (WakeOD.AcW hp i) Ctx (Spike.Lib.X64WakeLoadT.L0T lbs (RuntimeLayout.ofPlaceWX hp i).Λ)
+    (Spike.Lib.X64WakeLoadT.ls0T lbs ls0) frM
     (Spike.Lib.X64.WakeWf.X0W (RuntimeLayout.ofPlaceWX hp i) (X64WakeOSide.aW hp i E))
 
+variable (lbs) in
 /-- **The level after the allocation** at `wakeD`'s choices (`W1`), for the
 assembly `asm`. -/
 def W1W (asm : Asm) (hp : PlaceWX pcfg Λ0 o) (i : CoreTerm.Expr → String → Nat → Option Nat) (E : Entry)
@@ -75,8 +79,8 @@ def W1W (asm : Asm) (hp : PlaceWX pcfg Λ0 o) (i : CoreTerm.Expr → String → 
     (Spike.Lib.X64.WakePh.ownGXW (RuntimeLayout.ofPlaceWX hp i)
       (Spike.Lib.X64.Rt.Reserve.ntA (RuntimeLayout.ofPlaceWX hp i).lab))
     (WakeOD.arW hp i) wakeSrc Dt (WakeOD.AbW hp i) (WakeOD.ClW hp i)
-    (WakeOD.AcW hp i) Ctx (Spike.Lib.X64WakeLoadT.L0T (RuntimeLayout.ofPlaceWX hp i).Λ)
-    (Spike.Lib.X64WakeLoadT.ls0T ls0)
+    (WakeOD.AcW hp i) Ctx (Spike.Lib.X64WakeLoadT.L0T lbs (RuntimeLayout.ofPlaceWX hp i).Λ)
+    (Spike.Lib.X64WakeLoadT.ls0T lbs ls0)
 
 section Prem
 
@@ -91,7 +95,7 @@ local notation "Ly" => RuntimeLayout.ofPlaceWX hp i
 set_option hygiene false in
 /-- `wakeD` at the levels. -/
 local notation "D" =>
-  WakeOD.wakeD hp i E cT Dt ls0 (W0W asm hp i E Dt Ctx ls0 frM) inv0 (W1W asm hp i E Dt Ctx ls0) inv1
+  WakeOD.wakeD Spike.Lib.X64WakeT1.wakeLbs hp i E cT Dt ls0 (W0W Spike.Lib.X64WakeT1.wakeLbs asm hp i E Dt Ctx ls0 frM) inv0 (W1W Spike.Lib.X64WakeT1.wakeLbs asm hp i E Dt Ctx ls0) inv1
 
 set_option hygiene false in
 /-- The entry's marks. -/
@@ -158,7 +162,7 @@ theorem oPrem_W (hpa : cellsOf asm = some o.prog)
     hrd := WakeOD.hrd_W hp i E cT Dt ls0 _ inv0 _ inv1 arch
     hwf := X64WakeOSide.hwf_W hp i
     hGpl := X64WakeOG.hGpl_gW hp i cT hpin2
-    hok := WakeOD.hok_W hp i E cT Dt ls0 _ inv0 _ inv1 hc
+    hok := WakeOD.hok_W (lbs := Spike.Lib.X64WakeT1.wakeLbs) hp i E cT Dt ls0 _ inv0 _ inv1 hc
     hB := WakeOD.hB_W hp i E cT Dt ls0 _ inv0 _ inv1 hB
     hdt := hdt
     hinit := hinit

@@ -1,5 +1,6 @@
 import WeakCore.TermBoxT
 import WeakCore.TermSetTh
+import WeakCore.TermMain
 import WeakCore.TermSpawn
 import WeakCore.TermSpawnRun
 /-! # TermBoxG — (E2) `SysInvN` across the ghost box: thread `i` takes its next label `l` as its
@@ -58,10 +59,11 @@ theorem gfresh_box {c c' : Cfg} {t t0 : TTh} {x : AllocLabel} (hm : c'.mem = c.m
   exact ⟨by rw [EgB_sto_ne e]; exact a, b, c1, by rw [EgB_pfr_ne e]; exact d,
     fun u m hu he => by rw [hp]; exact f u m (hm ▸ hu) he⟩
 theorem tgtOK_box {c c' : Cfg} {j : Nat} {x : AllocLabel} (hlb : c'.lbase = c.lbase) (hn : c'.n = c.n)
+    (hdl : c'.devLo = c.devLo) (hnd : c'.nDev = c.nDev)
     (h : TgtOK Eg c j x) : TgtOK (EgB Eg l) c' j x := by
   by_cases e : x = l
   · exact .inl ⟨0, by rw [e]; exact EgB_pfr_self⟩
-  · unfold TgtOK at h ⊢; rw [EgB_pfr_ne e, EgB_sto_ne e, EgB_box, hlb, hn]; exact h
+  · unfold TgtOK Cfg.InDev at h ⊢; rw [EgB_pfr_ne e, EgB_sto_ne e, EgB_box, hlb, hn, hdl, hnd]; exact h
 open Classical in
 theorem pubE_box_sto (hs0 : Eg.sto l = none) : ∀ x c, (PubE Eg).sto x = some c → (PubE (EgB Eg l)).sto x = some c := by
   intro x c h
@@ -126,6 +128,23 @@ theorem overCrE_boxE (hs : E.sto l = none) (hp : E.pfr l = none) {s : St} {cr : 
     hHL⟩
   exact h3 o tw (hc.imp id (predU_boxE_iff (a := ⟨x, o⟩) e).1)
     (fun hv' => hv ((visU_boxE_iff (a := ⟨x, o⟩) e).2 hv')) hlo ((winG_boxE_iff e).1 hg) ((overT_boxE_iff e).1 hov)
+/-- The `WinGA` guard does not see the box at another label. -/
+theorem gA_boxE_iff {s : St} {x : AllocLabel} {cl : Cell} {o : Nat} {tw : Ts} (e : x ≠ l) :
+    TermGuardA.WinGA (boxE E l) s x cl o tw ↔ TermGuardA.WinGA E s x cl o tw := by
+  unfold TermGuardA.WinGA; rw [winG_boxE_iff e]
+/-- A `WinGA` cover survives the box at another (fresh) label. -/
+theorem overCrGA_boxE (hs : E.sto l = none) (hp : E.pfr l = none) {s : St} {cv : Ts → Res} {x : AllocLabel}
+    {cl : Cell} (e : x ≠ l)
+    (h : ∃ Gs : List (Ts × Nat × Ty × List Word × Res × (Nat → Bool)),
+      TermOverCr.OverCrL E s cv x cl (TermGuardA.WinGA E s x cl) Gs ∧ TermOverCr.HolderLow s x Gs) :
+    ∃ Gs : List (Ts × Nat × Ty × List Word × Res × (Nat → Bool)),
+      TermOverCr.OverCrL (boxE E l) s cv x cl (TermGuardA.WinGA (boxE E l) s x cl) Gs ∧ TermOverCr.HolderLow s x Gs := by
+  obtain ⟨Gs, ⟨h1, h2, h3, h4, h5⟩, hHL⟩ := h
+  refine ⟨Gs, ⟨h1, fun it hit => crItemQ_boxE hs hp e (h2 it hit), fun o tw hc hv hlo hg hov => ?_, h4,
+    fun t m ht hm hl hw hnz => h5 t m ht hm hl (fun hw' => hw ((wordUnit_boxE_iff (by rw [hl]; exact e)).2 hw')) hnz⟩,
+    hHL⟩
+  exact h3 o tw (hc.imp id (predU_boxE_iff (a := ⟨x, o⟩) e).1)
+    (fun hv' => hv ((visU_boxE_iff (a := ⟨x, o⟩) e).2 hv')) hlo ((gA_boxE_iff e).1 hg) ((overT_boxE_iff e).1 hov)
 end boxH
 
 section boxG
@@ -170,12 +189,6 @@ theorem sysInvN_box {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {
     (hth : c.ths[i]? = some th) (hnp : th.promises = []) (hl : l = freshLabel c.lbase c.n i th.nalloc)
     (htl : tl = th.tidLbl ∨ tl = some l) :
     SysInvN p k arch Init MintOK (setC c i (thB th tl) c.trace) (EgB Eg l) Tot HP HS cr db := by
-  have hi : i < c.ths.size := by
-    rcases Nat.lt_or_ge i c.ths.size with h1 | h1
-    · exact h1
-    · rw [Array.getElem?_eq_none h1] at hth; cases hth
-  have hsn : c.ths.size ≤ c.n := Nat.le_max_right _ _
-  have hin : i < c.n := Nat.lt_of_lt_of_le hi hsn
   have hG := h.fresh i th hth th.nalloc (Nat.le_refl _)
   rw [← hl] at hG
   obtain ⟨hs0, hb0, hi0, hp0, hm0⟩ := hG
@@ -183,18 +196,40 @@ theorem sysInvN_box {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {
   have hmsg : ∀ (t : Nat) (m : Msg), c.mem[t]? = some m → m.loc.label ≠ l := fun t m ht he => by
     have := hm0 t m ht he; rw [hnp] at this; cases this
   have hf : BoxFresh Eg c.mem l := ⟨hs0, hb0, hp0, hi0, hri0, hmsg⟩
-  have hlab : ∀ j q, j < c.n → freshLabel c.lbase c.n j q = l → j = i ∧ q = th.nalloc := fun j q hj e => by
-    rw [hl] at e; exact TermRun.freshLabel_inj hj hin e
-  have hz := h.ownF i th th.nalloc hth (Nat.le_refl _)
-  rw [← hl] at hz
-  have hne : ∀ x cl, Eg.sto x = some cl → x ≠ l := fun x cl hx e => by subst e; rw [hs0] at hx; cases hx
-  have hg : ∀ j, gOf p k arch (setC c i (thB th tl) c.trace) j = gOf p k arch c j := fun j => TermSetTh.gOf_setC p k arch j hth rfl
+  have hi : i < c.ths.size := by
+    rcases Nat.lt_or_ge i c.ths.size with h1 | h1
+    · exact h1
+    · rw [Array.getElem?_eq_none h1] at hth; cases hth
+  have hlab : ∀ j q, freshLabel c.lbase c.n j q = l → j = i ∧ q = th.nalloc := fun j q e => by
+    rw [hl] at e; exact TermRun.freshLabel_inj2 e
   have hlts : ∀ j t, c.ths[j]? = some t → j < c.ths.size := fun j t h' => by
     rcases Nat.lt_or_ge j c.ths.size with h1 | h1
     · exact h1
     · rw [Array.getElem?_eq_none h1] at h'; cases h'
-  have hlt : ∀ j t, c.ths[j]? = some t → j < c.n := fun j t h' => Nat.lt_of_lt_of_le (hlts j t h') hsn
+  have hz := h.ownF i th th.nalloc hth (Nat.le_refl _)
+  rw [← hl] at hz
+  have hne : ∀ x cl, Eg.sto x = some cl → x ≠ l := fun x cl hx e => by subst e; rw [hs0] at hx; cases hx
+  have hg : ∀ j, gOf p k arch (setC c i (thB th tl) c.trace) j = gOf p k arch c j := fun j => TermSetTh.gOf_setC p k arch j hth rfl
+  have hlD : ¬ (Eg.devLo ≤ l ∧ l < Eg.devLo + Eg.nDev) := by
+    obtain ⟨Sx, -, -, hmx, -⟩ := h.thr i th hth
+    have := FreshLP.notDev hmx.2.2.2.1 th.nalloc
+    rw [hl]; exact this
+  have hlc : Eg.prog.length ≤ l := by
+    obtain ⟨Sx, hREx, -⟩ := h.thr i th hth
+    obtain ⟨ρx, ηx, cxx, Rfx, Rsx, hcex, hEOx, -⟩ := hREx
+    have hpx : (CE ηx).prog = (Cut Eg i Sx).prog := by rw [hcex]; rfl
+    have hEg : Eg.prog = p := hpx.symm.trans hEOx.1
+    rw [hEg, hl]
+    exact Nat.le_trans h.codeFree.1 (Nat.le_trans (Nat.le_add_right _ _) (TermRun.le_freshLabel _ _ _ _))
   constructor
+  case devEq => exact h.devEq
+  case devIn => exact h.devIn
+  case devFree =>
+    intro x hx
+    by_cases e : x = l
+    · subst e; exact absurd hx hlD
+    · have := h.devFree x hx
+      exact ⟨by rw [EgB_sto_ne e]; exact this.1, this.2.1, this.2.2.1, by rw [EgB_pfr_ne e]; exact this.2.2.2⟩
   case thr =>
     intro j t hj
     rw [hg]
@@ -203,9 +238,9 @@ theorem sysInvN_box {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {
         (fun q h1 h2 => by
           have e : q = th.nalloc := by omega
           subst e; exact hl.symm)
-        (fun q hq e => by have := (hlab j q hin e).2; omega)
+        (fun q hq e => by have := (hlab j q e).2; omega) hlD hlc
     · exact thSys_box (n' := t.nalloc) (tl := t.tidLbl) hf (h.thr j t hj') (Nat.le_refl _)
-        (fun q h1 h2 => absurd h2 (by omega)) (fun q hq e => hji (hlab j q (hlt j t hj') e).1)
+        (fun q h1 h2 => absurd h2 (by omega)) (fun q hq e => hji (hlab j q e).1) hlD hlc
   case held =>
     obtain ⟨L, Rl, hnd, hc, hq, hH, he⟩ := h.held
     have hlL : l ∉ L := fun hl' => by obtain ⟨f, hf⟩ := hq l hl'; rw [hp0] at hf; cases hf
@@ -280,9 +315,9 @@ theorem sysInvN_box {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {
     rw [setC_n]
     rcases setC_get hth hj with ⟨rfl, rfl⟩ | ⟨hji, hj'⟩
     · have hq' : th.nalloc + 1 ≤ q := hq
-      have e : freshLabel c.lbase c.n j q ≠ l := fun e => by have := (hlab j q hin e).2; omega
+      have e : freshLabel c.lbase c.n j q ≠ l := fun e => by have := (hlab j q e).2; omega
       exact gfresh_box rfl rfl e (h.fresh j th hth q (by omega))
-    · have e : freshLabel c.lbase c.n j q ≠ l := fun e => hji (hlab j q (hlt j t hj') e).1
+    · have e : freshLabel c.lbase c.n j q ≠ l := fun e => hji (hlab j q e).1
       exact gfresh_box rfl rfl e (h.fresh j t hj' q hq)
   case bal =>
     simpa only [setC_size, setC_n, pSumAt_thB hth] using h.bal
@@ -331,9 +366,10 @@ theorem sysInvN_box {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {
     exact ⟨hh, h1, by rw [hp]; exact h2, fun F hF => h3 F (by rw [EgB_pfr_ne e] at hF; exact hF)⟩
   case bnamed =>
     intro x B hB w hw a g hv
-    rcases h.bnamed x B hB w hw a g hv with ⟨cl, hc⟩ | hb
+    rcases h.bnamed x B hB w hw a g hv with ⟨cl, hc⟩ | hb | hd
     · exact .inl ⟨cl, by rw [EgB_sto_ne (hne _ cl hc)]; exact hc⟩
-    · exact .inr hb
+    · exact .inr (.inl hb)
+    · exact .inr (.inr hd)
   case rid =>
     simpa only [RidOK, setC_size, setC_n, pSumAt_thB hth] using h.rid
   case promIni =>
@@ -476,7 +512,7 @@ theorem sysInvN_box {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {
     intro j t u m hj hu hm a' g hv cm hcm hno
     obtain ⟨t0, h0, hp, -⟩ := thB_get hth hj; rw [hp] at hu
     rw [EgB_sto_ne (hmsg u m hm)] at hcm
-    exact tgtOK_box (c := c) rfl setC_n (h.fgnClos j t0 u m h0 hu hm a' g hv cm hcm hno)
+    exact tgtOK_box (c := c) rfl setC_n rfl rfl (h.fgnClos j t0 u m h0 hu hm a' g hv cm hcm hno)
   case cellOwn =>
     unfold CellOwnerLiveM
     simp only [setC_size, setC_mem]
@@ -492,7 +528,7 @@ theorem sysInvN_box {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {
     obtain ⟨P1, P2, P3, P4⟩ := h.ptrGL hk
     have own_ne : ∀ a cl j, (EgB Eg l).sto a = some cl → cl.owner = some j → a ≠ l := fun a cl j hc ho e => by
       rw [e, EgB_sto_self] at hc; cases hc; cases ho
-    have hE : ∀ env, TermPtrRts.EnvLbl Eg env → TermPtrRts.EnvLbl (EgB Eg l) env := fun env H x rt ws hx w hw a ha =>
+    have hE : ∀ env {D}, TermPtrRts.EnvLbl Eg env D → TermPtrRts.EnvLbl (EgB Eg l) env D := fun env {_} H x rt ws hx w hw a ha =>
       (H x rt ws hx w hw a ha).imp pfr_ne_none_box id
     refine ⟨fun j t a cl f hj hc ho hpf hkey u hu => ?_, fun j t hj => ?_, fun j a cl f hc ho hpf hkey => ?_,
       fun j t a cl f hj hc ho hpf hkey u hu => ?_⟩
@@ -545,7 +581,7 @@ theorem sysInvN_box {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {
     intro hk j t u m hj hu hm a' g hv cm hcm hns hco
     obtain ⟨t0, h0, hp, -⟩ := thB_get hth hj; rw [hp] at hu
     rw [EgB_sto_ne (hmsg u m hm)] at hcm
-    exact tgtOK_box (c := c) rfl setC_n (h.fgnCnt hk j t0 u m h0 hu hm a' g hv cm hcm hns hco)
+    exact tgtOK_box (c := c) rfl setC_n rfl rfl (h.fgnCnt hk j t0 u m h0 hu hm a' g hv cm hcm hns hco)
   case pool =>
     obtain ⟨pl, ⟨T1, T2⟩, O, ⟨M, hM, hB⟩, K, ⟨rc, R⟩⟩ := h.pool
     have hcs : ∀ j S, (Cut Eg j S).sto l = none := fun j S => cutSto_fresh hf
@@ -587,8 +623,8 @@ theorem sysInvN_box {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {
       rw [cut_EgB, boxE_sto_ne e] at hx
       rw [EgB_pfr_ne e] at hpf
       rcases setC_get hth hj with ⟨rfl, rfl⟩ | ⟨-, hj'⟩
-      · exact TermPool.overCr_noPromP (by show th.promises = []; exact hnp)
-      · rw [cut_EgB]; exact overCrE_boxE (hcs j S) hp0 e (O j thj S hj' x cl hx ho hpf)
+      · exact TermSpawn.overCrGA_nilP (by show th.promises = []; exact hnp)
+      · rw [cut_EgB]; exact overCrGA_boxE (hcs j S) hp0 e (O j thj S hj' x cl hx ho hpf)
   case plantIdx =>
     intro hk j t x cl hj hc ho hpf hkey
     have e : x ≠ l := fun e => by rw [e, EgB_sto_self] at hc; cases hc; cases ho
@@ -607,11 +643,30 @@ theorem sysInvN_box {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {
     rcases EgB_sto_cases hx with ⟨rfl, rfl⟩ | ⟨-, hx⟩
     · rfl
     · exact h.stoW x cl hx
+  case cohNPE =>
+    intro j thj S x cl o m hj hx ho hpf hw hep haff hm hloc
+    have e : x ≠ l := fun e => by rw [e, cut_EgB, boxE_sto_self] at hx; cases hx; cases ho
+    rw [cut_EgB, boxE_sto_ne e] at hx
+    rw [EgB_pfr_ne e] at hpf
+    rw [cut_EgB, wordUnit_boxE_iff (a := ⟨x, o⟩) e] at hw
+    have hep' : ¬ TermGuardA.EPairUnitAt (Cut Eg j S) ⟨x, o⟩ := fun h' => hep (by
+      rw [cut_EgB]; obtain ⟨c0, hc0, rest⟩ := h'; exact ⟨c0, (boxE_sto_ne e).trans hc0, rest⟩)
+    obtain ⟨t0, h0, -, hv, -, -⟩ := thB_get hth hj
+    rw [allProms_thB hth, hv]
+    rw [hv] at hm
+    exact h.cohNPE j t0 S x cl o m h0 hx ho hpf hw hep' haff hm hloc
+  case codeFree =>
+    have hge : c.lbase ≤ l := by
+      rw [hl]; exact Nat.le_trans (Nat.le_add_right _ _) (TermRun.le_freshLabel c.lbase c.n i th.nalloc)
+    have hb := h.codeFree.1
+    have hne : ∀ x, x < p.length → x ≠ l := fun x hx e => by
+      subst e; exact absurd (Nat.lt_of_lt_of_le hx (Nat.le_trans hb hge)) (Nat.lt_irrefl _)
+    exact h.codeFree.mono (Nat.le_refl _) (fun x hx => EgB_sto_ne (hne x hx)) (fun _ _ => rfl)
   case freshU =>
-    intro q j hq hqn
-    simp only [setC_size, setC_n, setC_lbase] at hq hqn ⊢
-    obtain ⟨⟨a, b, c1, d, f⟩, o⟩ := h.freshU q j hq hqn
-    have e : freshLabel c.lbase c.n q j ≠ l := fun e => by have := (hlab q j hqn e).1; omega
+    intro q j hq
+    simp only [setC_size, setC_n, setC_lbase] at hq ⊢
+    obtain ⟨⟨a, b, c1, d, f⟩, o⟩ := h.freshU q j hq
+    have e : freshLabel c.lbase c.n q j ≠ l := fun e => by rw [hl] at e; have := (TermRun.freshLabel_inj2 e).1; omega
     refine ⟨⟨by rw [EgB_sto_ne e]; exact a, b, c1, by rw [EgB_pfr_ne e]; exact d, f⟩, ?_⟩
     simpa only [OwnZ, setC_size, setC_lbase, setC_n, pSumAt_thB hth] using o
   case scalIni =>

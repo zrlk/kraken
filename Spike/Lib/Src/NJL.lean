@@ -276,7 +276,7 @@ theorem NJL.asLanes {x : String} {sg : Bool} {w : Wd} {n : Nat} {e : Expr} {s : 
   have hw : WordsRep lbl (opdVal rs sl) [TermRun.cst (.num (n % TermRun.W64))] [.one (.imm (UInt64.ofNat n))] := by
     refine ⟨⟨n, ?_, ?_⟩, trivial⟩
     · rw [Spike.Lib.Form.opdVal_imm]; simp [Nat.mod_eq_of_lt hn]
-    · simp [TermRun.cst, Promises.TVal.mk0, ValRep, TermRun.W64, Nat.mod_eq_of_lt hn, hn]
+    · simp [TermRun.cst, Promises.TVal.mk0, ValRep, Scc.Sem.ValRepT, TermRun.W64, Nat.mod_eq_of_lt hn, hn]
   obtain ⟨hr2, hj2⟩ := hj.step hst hw (fun _ _ _ _ _ _ => rfl)
   refine ⟨_, hr.trans hr2, hj2, hnum.cons rfl (NumL.of_all fun w' hw' => ?_)⟩
   simp only [List.mem_singleton] at hw'

@@ -39,6 +39,11 @@ theorem fetch_cls2 {p : Prog} {g : G} {mem : Memory} {pairs : List Ts} {th : TTh
       all_goals
         obtain ⟨c, hsto, hat⟩ := int_tgt hi.2.1 hp (cell_cases hc0) hea hb
         exact .inr ⟨c, .int, hsto, hat, rfl, solid_int, tb_int, aff_int⟩
+  | fetchFix hp _ hc =>
+      rcases hc with hc0 | ⟨r, hc0, -⟩
+      all_goals
+        obtain ⟨c, hsto, hat⟩ := fix_tgt hi.2.1 hp (cell_cases hc0) hea hb
+        exact .inr ⟨c, _, hsto, hat, fix_rmwK _⟩
   | fetchEpoch hp hw hep =>
       obtain ⟨μ, ht⟩ := wordOf_cases hw
       simp only at ht

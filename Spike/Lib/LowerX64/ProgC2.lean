@@ -92,6 +92,8 @@ structure FnCode2 (exe : _root_.Executable) (cells : List (Directive × Nat)) (e
   ps : List (Reg64 × Int64 × Nat)
   lits : List (String × Scc.Lower.LitV)
   hf : FrameOk fr
+  /-- No device registers (`IR.Func.devRegs`): every load is the plain `mov` of its width. -/
+  hdv : fr.devRegs = []
   h1 : fr.size ≤ 2 ^ 31
   h16 : fr.size % 16 = 0
   hp : Lays exe cells kp

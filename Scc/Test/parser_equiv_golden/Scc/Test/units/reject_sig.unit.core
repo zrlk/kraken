@@ -1,0 +1,6 @@
+-- sce: from Scc/Test/units/reject_sig.unit
+def _4Main_pick(x : Int + Int) : Int =
+  ret 0
+
+def main(u : Unit) : Int =
+  ret 0

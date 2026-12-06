@@ -1,0 +1,3 @@
+CoreTerm.FOp1 : Type
+  | CoreTerm.FOp1.not : CoreTerm.FOp1
+  | CoreTerm.FOp1.neg : CoreTerm.FOp1

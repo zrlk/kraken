@@ -46,11 +46,11 @@ def SB0 (f : BitVec 64) (σ : EStateX) : Prop := 0 < (σ.r.wr ⟨f, 4⟩).q ∧ 
 
 /-- Before the fence: the own message at `tw ≤ vwOld`. -/
 def SB1 (tid : Nat) (f : BitVec 64) (σ : EStateX) : Prop :=
-  ∃ tw, σ.snap.mem.get? tw = some ⟨⟨f, 4⟩, 1#128, tid⟩ ∧ tw ≤ σ.vs.vwOld
+  ∃ tw, σ.snap.mem.get? tw = some ⟨⟨f, 4⟩, 1#128, tid, Option.none⟩ ∧ tw ≤ σ.vs.vwOld
 
 /-- Before the load: the own message at `tw ≤ vrNew`. -/
 def SB2 (tid : Nat) (f : BitVec 64) (σ : EStateX) : Prop :=
-  ∃ tw, σ.snap.mem.get? tw = some ⟨⟨f, 4⟩, 1#128, tid⟩ ∧ tw ≤ σ.vs.vrNew
+  ∃ tw, σ.snap.mem.get? tw = some ⟨⟨f, 4⟩, 1#128, tid, Option.none⟩ ∧ tw ≤ σ.vs.vrNew
 
 theorem SB0.fence {f : BitVec 64} {σ σ' : EStateX} (h : SB0 f σ) (hf : FenceLe σ σ') : SB0 f σ' := by
   unfold SB0; rw [hf.g, hf.r]; exact h

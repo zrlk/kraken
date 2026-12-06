@@ -1,0 +1,46 @@
+CoreLang.Idx : Type
+CoreLang.Mode : Type
+CoreLang.Pred : Type
+CoreLang.Ty : Type
+CoreLang.Ty.sum : CoreLang.Ty → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.tier : CoreLang.Ty → CoreLang.Tier
+CoreLang.Wd : Type
+Promises.TVal.val : Promises.TVal → WeakMem.Val
+TermRun.Word : Type
+TermRun.armsOf : CoreLang.Ty → List CoreLang.Ty
+TermRun.cst : WeakMem.Val → TermRun.Word
+TermRun.encodeArm : CoreLang.Tier → List CoreLang.Ty → Nat → List TermRun.Word → Option (List TermRun.Word)
+TermRun.zeroIdx : CoreLang.Tier → List CoreLang.Ty → Option Nat
+TermRun.zeroWords : CoreLang.Ty → Option (List WeakMem.Val)
+  eq_def ∀ (x : CoreLang.Ty),
+  TermRun.zeroWords x =
+    match x with
+    | CoreLang.Ty.unit => some []
+    | CoreLang.Ty.int => some [WeakMem.Val.num 0]
+    | CoreLang.Ty.intS i => some [WeakMem.Val.num 0]
+    | CoreLang.Ty.fix sg w => some [WeakMem.Val.num 0]
+    | CoreLang.Ty.lanes sg w => some [WeakMem.Val.num 0]
+    | CoreLang.Ty.ptrOpt μ τ => some [WeakMem.Val.null]
+    | CoreLang.Ty.loc μ (CoreLang.Ty.array i τ) => some [WeakMem.Val.null]
+    | a.prod b => do
+      let __do_lift ← TermRun.zeroWords a
+      let __do_lift_1 ← TermRun.zeroWords b
+      pure (__do_lift ++ __do_lift_1)
+    | t.refine ψ => TermRun.zeroWords t
+    | t.iall => TermRun.zeroWords t
+    | t.iex => TermRun.zeroWords t
+    | t.mu => TermRun.zeroWords t
+    | a.sum b =>
+      match hz : TermRun.zeroIdx (a.sum b).tier (TermRun.armsOf (a.sum b)) with
+      | none => none
+      | some j =>
+        match ha : (TermRun.armsOf (a.sum b))[j]? with
+        | none => none
+        | some arm => do
+          let p ← TermRun.zeroWords arm
+          let ws ← TermRun.encodeArm (a.sum b).tier (TermRun.armsOf (a.sum b)) j (List.map TermRun.cst p)
+          pure (List.map (fun x => x.val) ws)
+    | x => none
+WeakMem.Val : Type
+WeakMem.Val.null : WeakMem.Val
+WeakMem.Val.num : Nat → WeakMem.Val

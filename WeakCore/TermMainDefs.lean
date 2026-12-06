@@ -10,6 +10,7 @@ import WeakCore.TermOnce
 import WeakCore.TermUndefZ
 import WeakCore.TermOwnCohZ
 import WeakCore.TermBoxZ
+import WeakCore.TermGuardADefs
 
 /-!
 # TermMainDefs: the vocabulary of the headline-1 skeleton
@@ -103,7 +104,28 @@ def PromClosG (Eg : GEnv) (c : Cfg) : Prop :=
 with a frontier, a cell of `i`, a box, or one of `i`'s labels holding no cell yet. -/
 def TgtOK (Eg : GEnv) (c : Cfg) (i : Nat) (l : AllocLabel) : Prop :=
   (∃ f, Eg.pfr l = some f) ∨ (∃ cl, Eg.sto l = some cl ∧ cl.owner = some i) ∨ (∃ B, Eg.box l = some B) ∨
-    ∃ n, l = freshLabel c.lbase c.n i n ∧ Eg.sto l = none
+    (∃ n, l = freshLabel c.lbase c.n i n ∧ Eg.sto l = none) ∨ Cfg.InDev c l ∨ l < Eg.prog.length
+
+/-- (Dev) With no device labels, `TgtOK` is its pre-device four-way form. -/
+theorem TgtOK_of_nDev {Eg : GEnv} {c : Cfg} {i : Nat} {l : AllocLabel} (h0 : c.nDev = 0) :
+    TgtOK Eg c i l ↔ (∃ f, Eg.pfr l = some f) ∨ (∃ cl, Eg.sto l = some cl ∧ cl.owner = some i) ∨
+      (∃ B, Eg.box l = some B) ∨ (∃ n, l = freshLabel c.lbase c.n i n ∧ Eg.sto l = none) ∨ l < Eg.prog.length := by
+  unfold TgtOK
+  have hn : ¬ Cfg.InDev c l := Cfg.not_inDev_of_nDev h0 l
+  constructor
+  · rintro (h | h | h | h | h | h)
+    · exact .inl h
+    · exact .inr (.inl h)
+    · exact .inr (.inr (.inl h))
+    · exact .inr (.inr (.inr (.inl h)))
+    · exact absurd h hn
+    · exact .inr (.inr (.inr (.inr h)))
+  · rintro (h | h | h | h | h)
+    · exact .inl h
+    · exact .inr (.inl h)
+    · exact .inr (.inr (.inl h))
+    · exact .inr (.inr (.inr (.inl h)))
+    · exact .inr (.inr (.inr (.inr (.inr h))))
 
 /-- **Foreign promise closure**: an outstanding promise of `i` at a cell of a `noOwnIn`
 type whose value is a pointer names a target `TgtOK` (`TermFgnClos.fgnClos_thread` /
@@ -271,7 +293,7 @@ structure SysInvN (p : Prog) (k : Promises.Knobs) (arch : Arch) (Init : Res) (Mi
   fgnCnt : k.storeDepRts = true → FgnPromCntG Eg c
   /-- (pool) **Pool credits** `pl`: tagged (`PoolTag`), with the own-frontier cover, balance, net keys and
   rid freshness at credits plus pool `crPl cr pl` (the body of `TermPoolStaging.PoolInv`). -/
-  pool : ∃ pl : Nat → Ts → Res, TermPool.PoolTag Eg c pl ∧ TermOverCr.OverCrG Eg c (TermPool.crPl cr pl) ∧
+  pool : ∃ pl : Nat → Ts → Res, TermPool.PoolTag Eg c pl ∧ TermGuardA.OverCrGA Eg c (TermPool.crPl cr pl) ∧
     (∃ M, MintOK M ∧ thSum c.ths.size (fun i => Tot i + pSumAt c i (TermPool.crPl cr pl i) + HP i) + HS ≤
       Init + M + thSum c.ths.size (fun i => pSumAt c i (db i))) ∧
     (∀ key, ExclKey key → KeyNet c Tot HP HS (TermPool.crPl cr pl) db key) ∧
@@ -287,7 +309,8 @@ structure SysInvN (p : Prog) (k : Promises.Knobs) (arch : Arch) (Init : Res) (Mi
   /-- (A1 stoW) every cell type is `wrapTop` (`EFoot`: a new cell's type, by
   `CkW_newCell` / `CkW_newBufCell`; `InitOK` at the start). -/
   stoW : ∀ l cl, Eg.sto l = some cl → TermA4.wrapTop cl.ty = true
-  /-- (2b, freshU) unborn stripes are fresh and unowned (`TermFreshU`); vacuous when `n ≤ ths.size`. -/
+  /-- (2b, freshU) unborn stripes are fresh and unowned (`TermFreshU`); vacuous when `n ≤ ths.size`, so always
+  once a thread exists (`n` is the retired constant 1; no bound on threads or labels). -/
   freshU : FreshU c.n Eg c Tot HP HS cr
   /-- (E2) every thread's `ThreadId` box, once allocated, is a published zero-word cell (`TidBox`). -/
   tidBox : ∀ (i : Nat) (th : TTh), c.ths[i]? = some th → TidBox Eg th
@@ -298,6 +321,104 @@ structure SysInvN (p : Prog) (k : Promises.Knobs) (arch : Arch) (Init : Res) (Mi
   scalIni : ∀ l cl f, Eg.sto l = some cl → Eg.pfr l = some f → Eg.rini l < Eg.ini l →
     ∃ N e, cl.ty = .array (.lit N) e
   tysOK : TysOK (TermRun.tysOf c) Eg.sto
+  /-- At an affine non-word, non-epoch-pair unit of an own frontier
+  cell, the owner's coherence message is no outstanding promise (`TermGuardA.OwnCohNoProm`). -/
+  cohNPE : TermGuardA.OwnCohNoProm Eg c
+  /-- no cell or box at a code label. -/
+  codeFree : CodeFree p Eg c
+  /-- (Dev) the type-level device range is the configuration's. -/
+  devEq : Eg.devLo = c.devLo ∧ Eg.nDev = c.nDev
+  /-- (Dev, R1) every register's device lies in the device range. -/
+  devIn : ∀ r v, Eg.devOf r = some v → Eg.devLo ≤ v ∧ v < Eg.devLo + Eg.nDev
+  /-- (Dev) a device label carries nothing: no cell, box, count or frontier. -/
+  devFree : ∀ l, Eg.devLo ≤ l ∧ l < Eg.devLo + Eg.nDev →
+    Eg.sto l = none ∧ Eg.box l = none ∧ Eg.ini l = 0 ∧ Eg.pfr l = none
+
+/-- `SysInvN` with the pool cover at the window guard `WinG` (`OverCrG`) and without the field `cohNPE`
+(the invariant as stated before the pool cover was widened to `TermGuardA.WinGA`).  Its fields are
+`SysInvN`'s, documented there. -/
+structure SysInvNWinG (p : Prog) (k : Promises.Knobs) (arch : Arch) (Init : Res) (MintOK : Res → Prop)
+    (c : Cfg) (Eg : GEnv) (Tot HP : Nat → Res) (HS : Res) (cr db : Nat → Ts → Res) : Prop where
+  thr : ∀ i th, c.ths[i]? = some th →
+    ThSys p (gOf p k arch c i) c.mem c.pairs th Eg (Tot i) (HP i) HS (cr i) (db i)
+  held : MemHeldG Eg c HS
+  clo : GStoClo Eg
+  cmg : GStoMg Eg
+  shty : SharedTyOK Eg
+  proms : PromsOK Eg c
+  fpok : ∀ i th (S : AllocLabel → Prop), c.ths[i]? = some th → FpOK (Cut Eg i S) (stOf c.mem c.pairs th)
+  fresh : ∀ i th, c.ths[i]? = some th → ∀ j, th.nalloc ≤ j →
+    GFreshL Eg c th (freshLabel c.lbase c.n i j)
+  bal : ∃ M, MintOK M ∧
+    thSum c.ths.size (fun i => Tot i + pSumAt c i (cr i) + HP i) + HS ≤
+      Init + M + thSum c.ths.size (fun i => pSumAt c i (db i))
+  knet : ∀ key, ExclKey key → KeyNet c Tot HP HS cr db key
+  bf : c.boxFence = true
+  boxtop : BoxTopG Eg c
+  disj : PromsDisj c
+  fpfree : FpOwnFree Eg c
+  plt : AllPromLt c
+  vwr : VWrLe c
+  frle : FrontierLe Eg c.mem.size
+  rle : ∀ l, Eg.rini l ≤ Eg.ini l
+  zwIni : TermZwIni.ZwIniG Eg
+  predHold : TermPredHold.PredHoldG Eg c
+  bnamed : GBoxNamed Eg
+  rid : ∃ rc, RidOK c Tot HP HS cr db rc
+  promIni : PromIniOK Eg c
+  promTy : PromTyAOK Eg c
+  promNU : PromNotUndef c
+  ownF : OwnFreshZ c Tot HP HS cr
+  promNoTwo : PromNoTwoOK Eg c
+  undefAt : TermUndefZ.UndefAtG Eg c.mem
+  ownKeyOwn : OwnKeyOwnG c Eg Tot
+  ownPub : OwnPubG c Eg Tot HP HS
+  boxPV : TermBoxZ.BoxPV Eg
+  boxFrOwn : TermBoxZ.BoxFrOwn Eg c
+  boxFrLe : TermBoxZ.BoxFrLe Eg c.mem.size
+  vwrLt : ∀ (i : Nat) (th : TTh), c.ths[i]? = some th → th.vs.vWr ≤ c.mem.size - 1
+  boxFrLt : TermBoxZ.BoxFrLe Eg (c.mem.size - 1)
+  frlt : FrontierLe Eg (c.mem.size - 1)
+  payOwn : TermBoxZ.PayOwn Eg
+  boxSto : TermBoxZ.BoxSto Eg
+  ownCoh : ∀ i th (S : AllocLabel → Prop), c.ths[i]? = some th →
+    TermOwnCohZ.OwnCohZ (Cut Eg i S) (stOf c.mem c.pairs th)
+  riniCoh : ∀ i th (S : AllocLabel → Prop), c.ths[i]? = some th →
+    TermTyped.RiniCoh (Cut Eg i S) (stOf c.mem c.pairs th)
+  promInCut : TermPtrStab.PromInCut Eg c
+  promClos : PromClosG Eg c
+  stoNI : StoNI Eg
+  undefLow : TermUndefLow.UndefLowG Eg c.mem
+  promAbove : TermOverCr.PromAboveG c
+  msgWords : MsgWordsG Eg c
+  fgnClos : FgnPromClosG Eg c
+  cellOwn : CellOwnerLiveM Eg c
+  ptrGL : k.storeDepRts = true → TermPtrRts.PtrRtsGL Eg Tot HP c
+  granW : k.storeDepRts = true → c.ths.size = 0 ∨ TermPtrRts.GranuleW Eg.sto c.mem c.pairs
+  stoLay : k.storeDepRts = true → ∀ l cl, Eg.sto l = some cl → LayT cl.ty
+  boxPlantSep : k.storeDepRts = true → TermPtrRts.BoxPlantSep Eg Tot HP c
+  fgnCnt : k.storeDepRts = true → FgnPromCntG Eg c
+  pool : ∃ pl : Nat → Ts → Res, TermPool.PoolTag Eg c pl ∧ TermOverCr.OverCrG Eg c (TermPool.crPl cr pl) ∧
+    (∃ M, MintOK M ∧ thSum c.ths.size (fun i => Tot i + pSumAt c i (TermPool.crPl cr pl i) + HP i) + HS ≤
+      Init + M + thSum c.ths.size (fun i => pSumAt c i (db i))) ∧
+    (∀ key, ExclKey key → KeyNet c Tot HP HS (TermPool.crPl cr pl) db key) ∧
+    (∃ rc, RidOK c Tot HP HS (TermPool.crPl cr pl) db rc)
+  plantIdx : k.storeDepRts = true → TermPlantAtT.PlantIdxG TermPtrRts.tminG Eg Tot HP c
+  cfgCoh : TermLiveProps.CfgCoh c
+  stoW : ∀ l cl, Eg.sto l = some cl → TermA4.wrapTop cl.ty = true
+  freshU : FreshU c.n Eg c Tot HP HS cr
+  tidBox : ∀ (i : Nat) (th : TTh), c.ths[i]? = some th → TidBox Eg th
+  scalIni : ∀ l cl f, Eg.sto l = some cl → Eg.pfr l = some f → Eg.rini l < Eg.ini l →
+    ∃ N e, cl.ty = .array (.lit N) e
+  tysOK : TysOK (TermRun.tysOf c) Eg.sto
+  codeFree : CodeFree p Eg c
+  /-- (Dev) as `SysInvN.devEq`. -/
+  devEq : Eg.devLo = c.devLo ∧ Eg.nDev = c.nDev
+  /-- (Dev, R1) as `SysInvN.devIn`. -/
+  devIn : ∀ r v, Eg.devOf r = some v → Eg.devLo ≤ v ∧ v < Eg.devLo + Eg.nDev
+  /-- (Dev) as `SysInvN.devFree`. -/
+  devFree : ∀ l, Eg.devLo ≤ l ∧ l < Eg.devLo + Eg.nDev →
+    Eg.sto l = none ∧ Eg.box l = none ∧ Eg.ini l = 0 ∧ Eg.pfr l = none
 
 /-- Thread `i`'s exact records are typed at its cut, and none names one of its labels yet to allocate. -/
 theorem SysInvN.tyRec {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {MintOK : Res → Prop} {c : Cfg}
@@ -371,7 +492,7 @@ theorem SysInvN.toW (h : SysInvN p k arch Init MintOK c Eg Tot HP HS cr db) (hn 
   ⟨h.thr, h.held, h.clo, h.cmg, h.shty, h.proms, h.fpok, h.fresh, h.bal,
     fun n => keyNet_gross hn (h.knet (.rg n) trivial), fun n => keyNet_gross hn (h.knet (.wd n) trivial),
     fun l => keyNet_gross hn (h.knet (.own l) trivial), h.bf, h.boxtop, h.disj, h.fpfree, h.plt, h.vwr,
-    h.frle, h.rle, h.bnamed, h.freshU⟩
+    h.frle, h.rle, h.bnamed, h.freshU, h.codeFree, h.devEq, h.devIn, h.devFree⟩
 
 theorem SysInvW.toN (h : SysInvW p k arch Init MintOK c Eg Tot HP HS cr db) (hn : AllNoProm c)
     (hr : ∃ rc, RidOK c Tot HP HS cr db rc) (hof : OwnFreshZ c Tot HP HS cr) (hu : TermUndefZ.UndefAtG Eg c.mem)
@@ -492,6 +613,11 @@ theorem SysInvW.toN (h : SysInvW p k arch Init MintOK c Eg Tot HP HS cr db) (hn 
   cfgCoh := hcc
   stoW := hsw
   freshU := h.freshU
+  cohNPE := fun _ _ _ _ _ _ _ _ _ _ hpf => absurd (hpf0 _) hpf
+  codeFree := h.codeFree
+  devEq := h.devEq
+  devIn := h.devIn
+  devFree := h.devFree
 
 /-- The stepper's fresh labels are blank (`SysInvW.gfresh` for `SysInvN`). -/
 theorem SysInvN.gfresh (h : SysInvN p k arch Init MintOK c Eg Tot HP HS cr db) {i : Nat} {th : TTh}
@@ -633,7 +759,11 @@ def TOut (p : Prog) (g : G) (η : TEnv) (s : St) (th : TTh) (r : Memory × List 
     IniFixZ { g with zf := fun l => (CE η).pfr l ≠ none ∧ (CE η).ini l ≤ (CE η).rini l } (CE η) E' s (stOf r.1 r.2.1 r.2.2) ∧
     (∀ E0, TermTyped.WrLocA2 E0 g (CE η) E' s (stOf r.1 r.2.1 r.2.2)) ∧
     (∀ c t, E'.sto (freshLabel g.lbase g.n g.i th.nalloc) = some c →
-      tysUpd g.tys th r.2.2 (freshLabel g.lbase g.n g.i th.nalloc) = some (t, true) → c.ty = clD t)
+      tysUpd g.tys th r.2.2 (freshLabel g.lbase g.n g.i th.nalloc) = some (t, true) → c.ty = clD t) ∧
+    -- (R4b-A) a label the step allocates and publishes (`devNew`) carries no own key in the new frame
+    -- and private holding (`TermMain` `hKz`, from the step's `SeenOK`)
+    (∀ l cl, FreshIn g th.nalloc r.2.2.nalloc l → E'.sto l = some cl → E'.pfr l ≠ none →
+      Tot' (.own l) = 0 ∧ HP' (.own l) = 0)
 
 /-- (R4 resplit, (A)) **The credit-free part of `TOut`**: `TOut` with its two inequalities dropped
 (replaced by `True`, so conjunct positions are kept).  It does not read `Rf Rs H cr db`; consumers that
@@ -650,7 +780,9 @@ def TOutC (p : Prog) (g : G) (η : TEnv) (s : St) (th : TTh) (r : Memory × List
     IniFixZ { g with zf := fun l => (CE η).pfr l ≠ none ∧ (CE η).ini l ≤ (CE η).rini l } (CE η) E' s (stOf r.1 r.2.1 r.2.2) ∧
     (∀ E0, TermTyped.WrLocA2 E0 g (CE η) E' s (stOf r.1 r.2.1 r.2.2)) ∧
     (∀ c t, E'.sto (freshLabel g.lbase g.n g.i th.nalloc) = some c →
-      tysUpd g.tys th r.2.2 (freshLabel g.lbase g.n g.i th.nalloc) = some (t, true) → c.ty = clD t)
+      tysUpd g.tys th r.2.2 (freshLabel g.lbase g.n g.i th.nalloc) = some (t, true) → c.ty = clD t) ∧
+    (∀ l cl, FreshIn g th.nalloc r.2.2.nalloc l → E'.sto l = some cl → E'.pfr l ≠ none →
+      Tot' (.own l) = 0 ∧ HP' (.own l) = 0)
 
 /-- A `TOut` gives its credit-free part, at any `Rf Rs H cr db`. -/
 theorem TOut.toC {p : Prog} {g : G} {η : TEnv} {s : St} {th : TTh} {r : Memory × List Ts × TTh} {E' : TEnv}
@@ -667,7 +799,7 @@ theorem TOutC.newTy {p : Prog} {g : G} {η : TEnv} {s : St} {th : TTh} {r : Memo
     ∀ c t, E'.sto (freshLabel g.lbase g.n g.i th.nalloc) = some c →
       tysUpd g.tys th r.2.2 (freshLabel g.lbase g.n g.i th.nalloc) = some (t, true) → c.ty = clD t :=
   let ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, h⟩ := Z
-  h
+  h.1
 
 /-- The last conjunct of `TOut` (as `TOutC.newTy`). -/
 theorem TOut.newTy {p : Prog} {g : G} {η : TEnv} {s : St} {th : TTh} {r : Memory × List Ts × TTh} {E' : TEnv}
@@ -676,7 +808,7 @@ theorem TOut.newTy {p : Prog} {g : G} {η : TEnv} {s : St} {th : TTh} {r : Memor
     ∀ c t, E'.sto (freshLabel g.lbase g.n g.i th.nalloc) = some c →
       tysUpd g.tys th r.2.2 (freshLabel g.lbase g.n g.i th.nalloc) = some (t, true) → c.ty = clD t :=
   let ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, h⟩ := Z
-  h
+  h.1
 
 /-- (D1) A `TOut` without transfer: `δ = 0`. -/
 theorem TOut_zero {p : Prog} {g : G} {η : TEnv} {s : St} {th : TTh} {r : Memory × List Ts × TTh} {E' : TEnv}
@@ -691,11 +823,23 @@ theorem TOut_zero {p : Prog} {g : G} {η : TEnv} {s : St} {th : TTh} {r : Memory
     (h10 : IniFixZ { g with zf := fun l => (CE η).pfr l ≠ none ∧ (CE η).ini l ≤ (CE η).rini l } (CE η) E' s (stOf r.1 r.2.1 r.2.2))
     (h11 : ∀ E0, TermTyped.WrLocA2 E0 g (CE η) E' s (stOf r.1 r.2.1 r.2.2))
     (h12 : (∀ cl t, E'.sto (freshLabel g.lbase g.n g.i th.nalloc) = some cl →
-        tysUpd g.tys th r.2.2 (freshLabel g.lbase g.n g.i th.nalloc) = some (t, true) → cl.ty = clD t)) :
+        tysUpd g.tys th r.2.2 (freshLabel g.lbase g.n g.i th.nalloc) = some (t, true) → cl.ty = clD t))
+    (h13 : (∀ l cl, FreshIn g th.nalloc r.2.2.nalloc l → E'.sto l = some cl → E'.pfr l ≠ none →
+        Tot' (.own l) = 0 ∧ HP' (.own l) = 0)) :
     TOut p g η s th r E' Tot' HP' HS' C F cr' db' Rf Rs H cr db (fun _ => .zero) := by
-  refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, CrShift_zero η s, [], fun _ h => absurd rfl h, ?_, h10, h11, h12⟩
+  refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, CrShift_zero η s, [], fun _ h => absurd rfl h, ?_, h10, h11, h12, h13⟩
   rw [List.map_nil, Res.sum_nil, Res.add_zero]
   exact h8
+
+/-- (R4b-A) The last conjunct of `TOutC` (`DevKeyZ`): at a label the step allocates and publishes, the
+new frame and private holding carry no own key. -/
+theorem TOutC.devKeyZ {p : Prog} {g : G} {η : TEnv} {s : St} {th : TTh} {r : Memory × List Ts × TTh} {E' : TEnv}
+    {Tot' HP' HS' C F : Res} {cr' db' : Ts → Res} {Rf Rs H : Res} {cr db δ : Ts → Res}
+    (Z : TOutC p g η s th r E' Tot' HP' HS' C F cr' db' Rf Rs H cr db δ) :
+    ∀ l cl, FreshIn g th.nalloc r.2.2.nalloc l → E'.sto l = some cl → E'.pfr l ≠ none →
+      Tot' (.own l) = 0 ∧ HP' (.own l) = 0 :=
+  let ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, h⟩ := Z
+  h.2
 
 /-- **`E_g` after a thread step** with S6 witness `E'` (`GEnv.post`, foreign
 promises synchronised, `fpSync`). -/
@@ -761,7 +905,7 @@ theorem plantG_ini_none {Eg : GEnv} {P : AllocLabel → Option Ts} {N : AllocLab
     (h : P l = none) : (plantG Eg P N).ini l = Eg.ini l := by
   simp only [plantG, h]
 
-/-- What a plant may do (s7_design §1): from no frontier, at a cell of the
+/-- What a plant may do: from no frontier, at a cell of the
 promiser, to a frontier within memory, of a `noOR` cell type. -/
 def PlantSpec (Eg : GEnv) (P : AllocLabel → Option Ts) (j : Nat) (n : Nat) : Prop :=
   ∀ l f, P l = some f → Eg.pfr l = none ∧ Eg.OwnAt j l ∧ f ≤ n ∧ ∀ cl, Eg.sto l = some cl → noOR cl.ty = true
@@ -990,6 +1134,7 @@ end TermMain
 #print axioms TermMain.CrShift_zero
 #print axioms TermMain.Res.sum_map_zero'
 #print axioms TermMain.TOut_zero
+#print axioms TermMain.TOutC.devKeyZ
 #print axioms TermMain.CrShiftP_zero
 #print axioms TermMain.updD_self
 #print axioms TermMain.updD_other

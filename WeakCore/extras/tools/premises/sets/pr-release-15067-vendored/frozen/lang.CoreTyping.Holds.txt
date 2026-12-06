@@ -1,0 +1,9 @@
+CoreLang.Clause : Type
+CoreLang.Clause.holds : CoreLang.Clause → Bool
+CoreLang.Idx : Type
+CoreLang.Proto : Type
+CoreLang.Proto.clauses : CoreLang.Proto → List CoreLang.Clause
+CoreTerm.Cx : Type
+CoreTyping.Holds : CoreTerm.Cx → CoreLang.Proto → CoreLang.Idx → Prop
+  := fun cx P s => ∃ c k cl, P.clauses[c]? = some cl ∧ CoreTyping.InState cx P s c k ∧ cl.holds = true
+CoreTyping.InState : CoreTerm.Cx → CoreLang.Proto → CoreLang.Idx → Nat → CoreLang.Idx → Prop

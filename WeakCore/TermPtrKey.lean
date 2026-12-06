@@ -204,7 +204,7 @@ theorem keyHeld_not_seen {c : Cfg} {Eg : GEnv} {i : Nat} {th : TTh} {Tot0 : Res}
   have hns : ¬ (CE η).seen a := fun hsn => by
     obtain ⟨f, hf, -⟩ := hm.2.2.2.2.1 a hsn
     rw [hpfrE, hpn] at hf; cases hf
-  obtain ⟨hT, hH⟩ := hSK a hse hns hown
+  obtain ⟨hT, hH⟩ := hSK a hse hns (.inl hown)
   simp only [Res.add_apply] at hH
   exact ⟨hT, hH⟩
 
@@ -251,11 +251,18 @@ theorem keyHeld_not_newPub
   rw [EgT_pubd] at hl
   rcases hl with hl | ⟨hpn, hpe, hse⟩
   · exact absurd hl hold
-  rcases Z.1.2.2.2.2.2.1 a with e | ⟨-, F', -, -, -, hown, -⟩ | ⟨hf, -, e⟩
+  rcases Z.1.2.2.2.2.2.1 a with e | ⟨-, F', -, -, -, hown, -⟩ | ⟨hf, -, e⟩ | ⟨-, hsn0, -, -, -, hown', -⟩
   · rw [e, hpfrE] at hpe; exact absurd hpn hpe
   · exact keyHeld_not_seen Y hm hSK hown hpn hse
   · rw [EgT_sto_fresh (g := gOf p k arch c i) (n := th.nalloc) (n' := r.2.2.nalloc) hf] at hs
     exact absurd e hs
+  · -- (Dev) a fresh label published at creation: newly seen, so its key is gone
+    have hns : ¬ (CE η).seen a := fun hsn => by
+      obtain ⟨f, hf, -⟩ := hm.2.2.2.2.1 a hsn
+      rw [hpfrE, hpn] at hf; cases hf
+    obtain ⟨hT, hH⟩ := hSK a hse hns (.inr ⟨hsn0, hown'⟩)
+    simp only [Res.add_apply] at hH
+    exact ⟨hT, hH⟩
 
 /-! ### (i), consume route (staged on the footprint output) -/
 
@@ -323,7 +330,7 @@ theorem ownKey_prom_le {c : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res}
 
 /-- **PtrRtsPost at a promise context**: `PtrRtsGL` across the promise of `PCtx`, from
 `SysInvN` (`plt`, `promClos` + `promInCut` ⇒ `NoEdgeUnpl`, `boxSto`, `MemOKP` ⇒ `NonPromLbl`), the
-`FgnPromClosG` shape (`hFP`, the clause to come) and `CellOwnerLive` (staging). -/
+`FgnPromClosG` shape (`hFP`, the clause to come) and `CellOwnerLive`. -/
 theorem ptrRtsGL_promX {P : AllocLabel → Option Ts} {c : Cfg} {Eg : GEnv} {Tot HP : Nat → Res} {HS : Res}
     {cr db : Nat → Ts → Res} {j : Nat} {th : TTh} {a : Address} {v : WeakMem.Val} {w : Ts} {HP' HS' : Res}
     {cr' db' : Ts → Res} {N : AllocLabel → Nat} {n : Nat}
@@ -339,7 +346,9 @@ theorem ptrRtsGL_promX {P : AllocLabel → Option Ts} {c : Cfg} {Eg : GEnv} {Tot
     TermPtrRts.PtrRtsGL (EgP Eg P N j n) Tot (upd HP j HP') (promise c j a v w) :=
   TermPtrStab.ptrRtsGL_prom X.hth hPL X.inv.plt hG (ownKey_prom_le X hA hdb)
     (TermPtrStab.noEdgeUnpl_of X.inv.promClos X.inv.promInCut) hFP
-    (TermPtrStab.nonPromLbl_of X.inv hCO X.hth) X.inv.boxSto hMC
+    (TermPtrStab.nonPromLbl_of X.inv hCO X.hth) X.inv.boxSto
+    (fun l hl => (X.inv.devFree l (by rw [X.inv.devEq.1, X.inv.devEq.2]; exact hl)).1)
+    (fun l hl => (X.inv.codeFree.2 l (by obtain ⟨Sx, hREx, -⟩ := X.inv.thr j th X.hth; obtain ⟨ρx, ηx, cxx, Rfx, Rsx, hcex, hEOx, -⟩ := hREx; have hEg : Eg.prog = p := (show (CE ηx).prog = (Cut Eg j Sx).prog by rw [hcex]; rfl).symm.trans hEOx.1; rw [← hEg]; exact hl)).1) hMC
 
 end
 
@@ -374,7 +383,15 @@ theorem injM_nalloc {g : G} {s : St} {ty : Ty} {j : Nat} {p : List Word} {r : St
 
 theorem evalOp_nalloc {g : G} {env : Env} {σs : List Ty} {s : St} {op : Op}
     {r : St × Ty × List Word} (h : r ∈ evalOp g env σs s op) : s.nalloc ≤ r.1.nalloc := by
-  cases op <;> simp only [evalOp] at h
+  cases op
+  case devNew =>
+    rcases evalOp_devNew h with rfl | ⟨_, _, _, _, -, -, -, hx, rfl⟩ | ⟨_, _, _, -, -, -, rfl | rfl⟩
+    · exact Nat.le_refl _
+    · exact alloc_nalloc hx
+    · exact Nat.le_refl _
+    · show s.nalloc ≤ s.nalloc + 1
+      exact Nat.le_succ _
+  all_goals simp only [evalOp] at h
   all_goals (try simp only [ol, bind, Option.bind, pure, Option.map] at h)
   all_goals (repeat' (first | (split at h) | (dsimp only at h; split at h)))
   all_goals first
@@ -503,13 +520,13 @@ theorem promAlloc_locS {p : Prog} {k : Promises.Knobs} {arch : Arch} {j : Nat} {
   have hx0 := TermNoHold.InvAtXF_ofA (p := p) (k := k) (arch := arch) e3 hE' (by rw [hg, hst]; exact hm')
     (StoClo_EFoot hF.1 hSC) hbo (by rw [hst]; exact hA) hxa
     (TermTyped.tyRun_threadW (g := gOf p k arch c j) hs hth e3 rfl rfl rfl rfl
-      (Nat.lt_of_le_of_lt (Nat.zero_le _) (Cfg.lt_n (TermCert.arr_lt hth))) hr hF.1 hTyE hRcE hnew).1
+      Nat.one_pos hr hF.1 hTyE hRcE hnew).1
     (TermTyped.tyRun_threadW (g := gOf p k arch c j) hs hth e3 rfl rfl rfl rfl
-      (Nat.lt_of_le_of_lt (Nat.zero_le _) (Cfg.lt_n (TermCert.arr_lt hth))) hr hF.1 hTyE hRcE hnew).2
+      Nat.one_pos hr hF.1 hTyE hRcE hnew).2
   have htp : t ∈ TermFul.promsOf c' j := by rw [TermFul.promsOf_some e3]; exact ht
   have hloc := TermNoHold.certified_promLoc (hPS := hPS) (hSub := hSub) (hSig := hSig) hP hscR hvIR hwinR hx0 hTA hc' htp hm1
   have hb := hF.2 _ hF0
-  obtain ⟨j0, -, hj0, hl0⟩ := hF0
+  obtain ⟨j0, hj00, hj0, hl0⟩ := hF0
   have hsL : ∃ cl, E'.sto m.loc.label = some cl := by
     rcases hloc with ⟨cl, hcl⟩ | ⟨jj, hjj, hlj⟩
     · exact ⟨cl, hcl⟩
@@ -518,60 +535,67 @@ theorem promAlloc_locS {p : Prog} {k : Promises.Knobs} {arch : Arch} {j : Nat} {
       have hsz : c'.ths.size = c.ths.size := TermStep.threadSteps_size hs
       have hlb : c'.lbase = c.lbase := (threadSteps_lbase hs).1
       rw [TermStep.threadSteps_n hs, hlb] at hlj
-      have e := freshLabel_inj (base := c.lbase) (Cfg.lt_n hi) (Cfg.lt_n hi) (hlj.symm.trans hl0)
+      have e := freshLabel_inj2 (hlj.symm.trans hl0)
       omega
   obtain ⟨cl, hsl⟩ := hsL
   rcases hF.1.2.2.1 m.loc.label with e | ⟨-, T, hT, -, -, hN⟩
   · rw [e, hb.1] at hsl; cases hsl
-  have hpfr : E'.pfr m.loc.label = none := by
-    rcases hF.1.2.2.2.2.2.1 m.loc.label with e | ⟨-, F, -, -, -, hO, -⟩ | ⟨-, -, e⟩
-    · exact e.trans hb.2.2.2
-    · obtain ⟨cq, hcq, -⟩ := hO; rw [hb.1] at hcq; cases hcq
-    · rw [hT] at e; cases e
   have hX : InvAtX p k arch j E' c'.mem.size r.2.2.vs.vWr c' (Ea := Ea) (Eu := Eu) := by
     obtain ⟨thx, E0, hthx, hx, hTEx, hmx, hSCx, hbox, hfb, hfr, -, -, -, hIH0, hTyP, hRcP⟩ := hx0
     exact ⟨thx, E0, hthx, hx, hTEx, hmx, hSCx, hbox, hfb, hfr, fun _ _ _ h => h.elim, hIH0, hTyP, hRcP⟩
-  obtain ⟨c1, c2, th1, th2, ρ1, η1, cx1, E2, -, -, -, -, -, -, hx1, hE, hTy, htv, hi, hmi, hscope, hpa1, -, -, -, -, -,
-    -, -, hsw, -⟩ := certified_promTypedX (hPS := hPS) (hSub := hSub) (hSig := hSig) hP hscR hvIR hwinR hX hTA hc' htp hm1
+  obtain ⟨c1, c2, th1, th2, ρ1, η1, cx1, E2, -, -, -, -, -, hx1, hE, hTy, htv, hi, hmi, hscope, hpa1, -, -, -, -, -,
+    -, -, hfs, -⟩ := certified_promTypedX (hPS := hPS) (hSub := hSub) (hSig := hSig) hP hscR hvIR hwinR hX hTA hc' htp hm1
+  have hsw := ((TermTyped.FulStep.sw_of_typed hTy hi hfs)).2
   obtain ⟨cl1, o1, U, us, j1, hcl1, h1o, hus, hj, ho⟩ :=
     SWOne_holds p _ _ _ _ ρ1 η1 cx1 _ _ hE hTy htv hi hmi (TermTyped.scopeD_SW hscope hsw) hpa1 hsw
   rw [hx1.2.2.2.2.1 _ _ hT] at hcl1
   cases hcl1
-  have hun : NewU c.mem.size r.1 ⟨m.loc.label, m.loc.offset⟩ := by
-    rcases hN.1 with ⟨Lw, hLw, hall⟩ | ⟨K, e, Lw, hTe, hLw, hall⟩
-    · exact hall _ (by rw [ho]; exact TermPromAlloc.oneAt_lt_acc h1o hLw hus hj)
-    · have h1o' : AtOff (.array (.lit K) e) o1 U := by rw [← hTe]; exact h1o
-      exact hall _ (by rw [ho]; exact TermPromAlloc.oneAt_lt_arr h1o' hLw hus hj)
-  obtain ⟨tu, mu, htu, hmu, hmul⟩ := hun
-  have hnp : tu ∉ r.2.2.promises := fun h5 =>
-    Nat.lt_irrefl _ (Nat.lt_of_le_of_lt htu (hlt0 tu (hsub.subset h5)))
   have hown : (⟨T, some E.tid⟩ : Cell).owner = some E'.tid := by rw [hF.1.2.1]
   obtain ⟨vals, hcv, hlat, -⟩ := hm'.2.1 _ _ hT hown
   have hol := TermPromAlloc.oneAt_lt_cellOK hcv h1o hus hj
-  obtain ⟨-, -, hlater⟩ := hlat (o1 + j1) _ (List.getElem?_eq_getElem hol)
-  have hcoh : tu ≤ r.2.2.vs.coh ⟨m.loc.label, o1 + j1⟩ := Nat.le_of_not_lt fun h5 => by
-    rcases hlater tu mu h5 hmu (by rw [hmul, ho]) with h6 | ⟨h6, -⟩
-    · exact hnp h6
-    · exact h6 hpfr
+  -- coherence there is a non-promise message; an old one would be at the fresh label, hence an
+  -- outstanding promise (`FreshLP`) kept by the allocating step (`tstep_noFulAP`): so it is new
+  -- (covers `devNew`, whose fresh cell has a frontier)
+  obtain ⟨⟨m5, hm5, hml5, -⟩, hns, -⟩ := hlat (o1 + j1) _ (List.getElem?_eq_getElem hol)
+  obtain ⟨-, u2, -, -, -⟩ := TermCert.tstep_appUp hr
+  have hcoh : c.mem.size ≤ r.2.2.vs.coh ⟨m.loc.label, o1 + j1⟩ := Nat.le_of_not_lt fun h5 => by
+    obtain ⟨m0, hm0⟩ : ∃ m0, c.mem[r.2.2.vs.coh ⟨m.loc.label, o1 + j1⟩]? = some m0 :=
+      ⟨_, Array.getElem?_eq_getElem h5⟩
+    have h6 : r.1[r.2.2.vs.coh ⟨m.loc.label, o1 + j1⟩]? = some m0 := u2 _ _ hm0
+    have h7 : some m0 = some m5 := h6.symm.trans hm5
+    have e5 : c.mem[r.2.2.vs.coh ⟨m.loc.label, o1 + j1⟩]? = some m5 := by rw [hm0, h7]
+    have hT5 := (hm.2.2.2.1.1 j0 hj00).2.1 _ m5 e5 (by rw [hml5]; exact hl0)
+    exact hns (TermPromAlloc.tstep_noFulAP hr (by show th.nalloc < r.2.2.nalloc; omega) _ hT5 h5)
   have hmloc : m.loc = ⟨m.loc.label, o1 + j1⟩ := by rw [← ho]
   rw [hmloc] at hpa
-  exact Nat.lt_irrefl _ (Nat.lt_of_le_of_lt (Nat.le_trans htu hcoh) (Nat.lt_trans hpa hlt))
+  exact Nat.lt_irrefl _ (Nat.lt_of_le_of_lt hcoh (Nat.lt_trans hpa hlt))
 
 /-- ((1)) The bridge's `ThLbl`: `ThLbl` reads only `pfr`/`box`, which a cut
 (`CE η = Cut Eg j S`) shares with `E_g`. -/
-theorem thLbl_pb {Eg : GEnv} {E : TEnv} {th : TTh} (hp : E.pfr = Eg.pfr) (hb : E.box = Eg.box)
-    (h : TermPtrRts.ThLbl Eg th) : TermPtrRts.ThLbl { pfr := E.pfr, box := E.box } th := by
-  have hc : ∀ env, TermPtrRts.EnvLbl Eg env → TermPtrRts.EnvLbl { pfr := E.pfr, box := E.box } env :=
+theorem thLbl_pb {Eg : GEnv} {E : TEnv} {th : TTh} {D : AllocLabel → Prop} (hp : E.pfr = Eg.pfr)
+    (hb : E.box = Eg.box) (h : TermPtrRts.ThLbl Eg th D) :
+    TermPtrRts.ThLbl { pfr := E.pfr, box := E.box } th D := by
+  have hc : ∀ env, TermPtrRts.EnvLbl Eg env D → TermPtrRts.EnvLbl { pfr := E.pfr, box := E.box } env D :=
     fun env he x rt ws hm w hw l hn => by
-      change E.pfr l ≠ none ∨ E.box l ≠ none
+      change E.pfr l ≠ none ∨ E.box l ≠ none ∨ D l
       rw [hp, hb]; exact he x rt ws hm w hw l hn
   exact ⟨hc _ h.1, fun f hf => hc _ (h.2 f hf)⟩
 
 /-- `ThLbl` at a cut from `LblSto`. -/
 theorem thLbl_cut {Eg : GEnv} {c : Cfg} {j : Nat} {th : TTh} {S : AllocLabel → Prop}
     (hL : TermPtrRts.LblSto Eg c) (hth : c.ths[j]? = some th) :
-    TermPtrRts.ThLbl { pfr := (Cut Eg j S).pfr, box := (Cut Eg j S).box } th :=
+    TermPtrRts.ThLbl { pfr := (Cut Eg j S).pfr, box := (Cut Eg j S).box } th
+      (fun l => TermPtrRts.DevR c l ∨ l < Eg.prog.length) :=
   thLbl_pb rfl rfl (hL j th hth)
+
+/-- `ThLbl` at a cut from `LblSto`, with the device range read off the cut (`devEq`). -/
+theorem thLbl_cutDev {Eg : GEnv} {c : Cfg} {j : Nat} {th : TTh} {S : AllocLabel → Prop}
+    (hL : TermPtrRts.LblSto Eg c) (he : Eg.devLo = c.devLo ∧ Eg.nDev = c.nDev) (hth : c.ths[j]? = some th) :
+    TermPtrRts.ThLbl { pfr := (Cut Eg j S).pfr, box := (Cut Eg j S).box } th
+      (fun l => (Cut Eg j S).DevL l ∨ l < (Cut Eg j S).prog.length) := by
+  have hD : (Cut Eg j S).DevL = TermPtrRts.DevR c := by
+    funext l; simp only [TEnv.DevL, TermPtrRts.DevR, Cut, he.1, he.2]
+  rw [hD]; exact thLbl_cut hL hth
 
 /-- The start's fresh labels are outside `E_g` (`SysInvN.fresh`), at `sto = Eg.sto`. -/
 theorem fresh_sto_none {p : Prog} {k : Promises.Knobs} {arch : Arch} {Init : Res} {MintOK : Res → Prop}

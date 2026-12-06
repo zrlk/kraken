@@ -1,0 +1,11 @@
+CoreTerm.FOp : Type
+  | CoreTerm.FOp.add : CoreTerm.FOp
+  | CoreTerm.FOp.sub : CoreTerm.FOp
+  | CoreTerm.FOp.mul : CoreTerm.FOp
+  | CoreTerm.FOp.div : CoreTerm.FOp
+  | CoreTerm.FOp.rem : CoreTerm.FOp
+  | CoreTerm.FOp.and : CoreTerm.FOp
+  | CoreTerm.FOp.or : CoreTerm.FOp
+  | CoreTerm.FOp.xor : CoreTerm.FOp
+  | CoreTerm.FOp.shl : CoreTerm.FOp
+  | CoreTerm.FOp.shr : CoreTerm.FOp

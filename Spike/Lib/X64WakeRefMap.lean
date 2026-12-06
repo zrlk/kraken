@@ -27,6 +27,8 @@ import Spike.Lib.X64WakeAWSite
 import Spike.Lib.X64WakeAbOffW
 import Spike.Lib.X64OwnCongr
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.WakeRefStub
 
 open CoreLang CoreTerm
@@ -88,7 +90,7 @@ record's by `marks_target`, the write tail widened by `hDt`), `X1W` and no
 between them). -/
 theorem refMap (hpa : cellsOf asm = some o.prog) (hwp : cellsOf asm = some wakeCells)
     (hlo : Λ0.code.lo = Spike.Lib.X64.WakePh.lo) (hDt : ∀ s, Spike.Lib.X64.WakeWf.DtW s → Dt s)
-    (l : WeakMem.AllocLabel) (b n : Nat) : RefMap asm hp i E Dt Ctx ls0 l b n := by
+    (l : WeakMem.AllocLabel) (b n : Nat) : RefMap lbs asm hp i E Dt Ctx ls0 l b n := by
   intro R' s c hac hag habs hnw habw hlft
   have hpW := Spike.Lib.X64.WakeSrcCtl.prog_W hp i hpa hwp
   have hpL : cellsOf asm = some (Ly).prog := by rw [hpW]; exact hwp

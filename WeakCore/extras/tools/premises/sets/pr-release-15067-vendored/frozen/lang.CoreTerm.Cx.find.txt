@@ -1,0 +1,9 @@
+CoreLang.Ty : Type
+CoreTerm.Cx : Type
+CoreTerm.Cx.find : CoreTerm.Cx → String → CoreTerm.M (CoreLang.Ty × Bool)
+  := fun cx x =>
+  match List.find? (fun x_1 => x_1.fst == x) cx.vars with
+  | some (fst, t, b) => pure (t, b)
+  | none => throw (toString "unbound variable " ++ toString x)
+CoreTerm.Cx.vars : CoreTerm.Cx → List (String × CoreLang.Ty × Bool)
+CoreTerm.M : Type u_1 → Type u_1

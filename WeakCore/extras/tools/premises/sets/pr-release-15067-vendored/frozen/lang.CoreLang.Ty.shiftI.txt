@@ -1,0 +1,71 @@
+CoreLang.Cap : Type
+CoreLang.CodeKind : Type
+CoreLang.ECounter : Type
+CoreLang.Idx : Type
+CoreLang.Idx.shift : Nat → CoreLang.Idx → CoreLang.Idx
+CoreLang.Kind : Type
+CoreLang.Mode : Type
+CoreLang.Mode.shift : Nat → CoreLang.Mode → CoreLang.Mode
+CoreLang.Opq : Type
+CoreLang.Opq.mapI : (CoreLang.Idx → CoreLang.Idx) → CoreLang.Opq → CoreLang.Opq
+CoreLang.Pred : Type
+CoreLang.Pred.shift : Nat → CoreLang.Pred → CoreLang.Pred
+CoreLang.Proto : Type
+CoreLang.Proto2 : Type
+CoreLang.Ty : Type
+CoreLang.Ty.array : CoreLang.Idx → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.cap : CoreLang.Cap → CoreLang.Idx → CoreLang.Ty
+CoreLang.Ty.code : CoreLang.Ty → CoreLang.Ty → CoreLang.CodeKind → CoreLang.Ty
+CoreLang.Ty.epair : CoreLang.Idx → CoreLang.ECounter → CoreLang.Ty
+CoreLang.Ty.iall : CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.iex : CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.intS : CoreLang.Idx → CoreLang.Ty
+CoreLang.Ty.loc : CoreLang.Mode → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.mu : CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.opq : CoreLang.Opq → CoreLang.Ty
+CoreLang.Ty.prod : CoreLang.Ty → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.ptr : CoreLang.Mode → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.ptrOpt : CoreLang.Mode → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.refine : CoreLang.Ty → CoreLang.Pred → CoreLang.Ty
+CoreLang.Ty.share : CoreLang.Idx → CoreLang.Ty
+CoreLang.Ty.shiftI : Nat → CoreLang.Ty → CoreLang.Ty
+  eq_def ∀ (c : Nat) (x : CoreLang.Ty),
+  CoreLang.Ty.shiftI c x =
+    match x with
+    | CoreLang.Ty.intS i => CoreLang.Ty.intS (CoreLang.Idx.shift c i)
+    | a.prod b => (CoreLang.Ty.shiftI c a).prod (CoreLang.Ty.shiftI c b)
+    | a.sum b => (CoreLang.Ty.shiftI c a).sum (CoreLang.Ty.shiftI c b)
+    | a.code b k => (CoreLang.Ty.shiftI c a).code (CoreLang.Ty.shiftI c b) k
+    | CoreLang.Ty.array i t => CoreLang.Ty.array (CoreLang.Idx.shift c i) (CoreLang.Ty.shiftI c t)
+    | CoreLang.Ty.ptr μ t => CoreLang.Ty.ptr (CoreLang.Mode.shift c μ) (CoreLang.Ty.shiftI c t)
+    | CoreLang.Ty.ptrOpt μ t => CoreLang.Ty.ptrOpt (CoreLang.Mode.shift c μ) (CoreLang.Ty.shiftI c t)
+    | CoreLang.Ty.loc μ t => CoreLang.Ty.loc (CoreLang.Mode.shift c μ) (CoreLang.Ty.shiftI c t)
+    | CoreLang.Ty.word r P => CoreLang.Ty.word (CoreLang.Idx.shift c r) P
+    | CoreLang.Ty.tok r st =>
+      CoreLang.Ty.tok (CoreLang.Idx.shift c r)
+        (Option.map
+          (fun x =>
+            match x with
+            | (P, i) => (P, CoreLang.Idx.shift c i))
+          st)
+    | CoreLang.Ty.word2 r P => CoreLang.Ty.word2 (CoreLang.Idx.shift c r) P
+    | CoreLang.Ty.tok2 r P i j =>
+      CoreLang.Ty.tok2 (CoreLang.Idx.shift c r) P (CoreLang.Idx.shift c i) (CoreLang.Idx.shift c j)
+    | CoreLang.Ty.epair r P => CoreLang.Ty.epair (CoreLang.Idx.shift c r) P
+    | CoreLang.Ty.tokE r P e => CoreLang.Ty.tokE (CoreLang.Idx.shift c r) P (CoreLang.Idx.shift c e)
+    | CoreLang.Ty.share r => CoreLang.Ty.share (CoreLang.Idx.shift c r)
+    | CoreLang.Ty.cap s r => CoreLang.Ty.cap s (CoreLang.Idx.shift c r)
+    | CoreLang.Ty.opq o => CoreLang.Ty.opq (CoreLang.Opq.mapI (fun x => CoreLang.Idx.shift c x) o)
+    | t.mu => (CoreLang.Ty.shiftI c t).mu
+    | CoreLang.Ty.tex κ t => CoreLang.Ty.tex κ (CoreLang.Ty.shiftI c t)
+    | t.iall => (CoreLang.Ty.shiftI (c + 1) t).iall
+    | t.iex => (CoreLang.Ty.shiftI (c + 1) t).iex
+    | t.refine ψ => (CoreLang.Ty.shiftI c t).refine (CoreLang.Pred.shift c ψ)
+    | t => t
+CoreLang.Ty.sum : CoreLang.Ty → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.tex : CoreLang.Kind → CoreLang.Ty → CoreLang.Ty
+CoreLang.Ty.tok : CoreLang.Idx → Option (CoreLang.Proto × CoreLang.Idx) → CoreLang.Ty
+CoreLang.Ty.tok2 : CoreLang.Idx → CoreLang.Proto2 → CoreLang.Idx → CoreLang.Idx → CoreLang.Ty
+CoreLang.Ty.tokE : CoreLang.Idx → CoreLang.ECounter → CoreLang.Idx → CoreLang.Ty
+CoreLang.Ty.word : CoreLang.Idx → CoreLang.Proto → CoreLang.Ty
+CoreLang.Ty.word2 : CoreLang.Idx → CoreLang.Proto2 → CoreLang.Ty

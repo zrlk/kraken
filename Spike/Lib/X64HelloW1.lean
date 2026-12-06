@@ -50,6 +50,8 @@ import Spike.Lib.X64HelloPrintSrcPub
 import Spike.Lib.X64WakeW1Keep
 import Spike.Lib.PrintSvcRun
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloW1
 
 open CoreLang CoreTerm
@@ -104,21 +106,24 @@ def PAnchor (pw wn : TermRun.Word) (l : WeakMem.AllocLabel) (n m : Nat) (a : Ctl
     (∃ k mw b, k < printN n m ∧ a = emitCP pw wn m k (elemW pw l (k / 8)) mw b) ∨
     (a.term = .ret .unit ∧ a.hold = none)) ∧ ∀ a₁, ¬ LocalStepS helloSrc a a₁
 
+variable (lbs) in
 /-- **The print phase** on the slice of label `l`, `n` bytes, `m` words:
 on the packet's words `w0 w1 w2` (the slice: the buffer word at the start
 of `l`, `m ≠ 0`, `n`), `cw` (`c`) and `w4` (`j`, main's thread id): before
 `print`'s call, on an empty stack, a local run to the call; or inside
 `print`, on the stack of its call's frame, a local run to an anchor. -/
 def PrintPh (l : WeakMem.AllocLabel) (n m : Nat) (cw : TermRun.Word) (s1 : TermRun.TTh) : Prop :=
-  ∃ w0 w1 w2 w4 : TermRun.Word, w4.val = mainTidW ∧
+  ∃ w0 w1 w2 w4 : TermRun.Word, w4.val = mainTidW lbs ∧
     w0.val = .loc ⟨l, 0⟩ 0 ∧ w1.val = .num m ∧ m ≠ 0 ∧ w2.val = .num n ∧
     ((s1.stack = [] ∧ LocalRunS helloSrc (Ctl.of s1) (wcP w0 w1 w2 cw w4)) ∨
       (s1.stack = [uFrame w0 w1 w2 cw w4] ∧ ∃ a, LocalRunS helloSrc (Ctl.of s1) a ∧ PAnchor w0 w2 l n m a))
 
+variable (lbs) in
 /-- **The store phase**: `X64WakeW1.PT1`'s part past the split. -/
 def StorePh (cw : TermRun.Word) (s1 : TermRun.TTh) : Prop :=
-  s1.stack = [] ∧ (s1.term = wkStore ∨ s1.term = wkUnpark ∨ s1.term = .ret .unit) ∧ EnvCJ cw s1.env
+  s1.stack = [] ∧ (s1.term = wkStore ∨ s1.term = wkUnpark ∨ s1.term = .ret .unit) ∧ EnvCJ lbs cw s1.env
 
+variable (lbs) in
 /-- **No `emit` ahead**: a frame run (local steps, calls, returns; no load,
 no `emit`) from the source worker's control and frames to `print`'s
 `ret ()` on the stack of its call's frame (`uFrame`, `c` bound to `cw`, `j`
@@ -128,7 +133,7 @@ In the print phase past the last byte's `emit` (or before the call of a
 (`X64HelloW1Cert.certified_printPh`): under WeakCore 621ec97a an extern step
 needs no promise, so no promise is held across an `emit`. -/
 def NoEmit (cw : TermRun.Word) (s1 : TermRun.TTh) : Prop :=
-  ∃ w0 w1 w2 w4 : TermRun.Word, ∃ env : TermRun.Env, w4.val = mainTidW ∧
+  ∃ w0 w1 w2 w4 : TermRun.Word, ∃ env : TermRun.Env, w4.val = mainTidW lbs ∧
     FrameRun helloSrc (Ctl.of s1, s1.stack) (⟨.ret .unit, env, none⟩, [uFrame w0 w1 w2 cw w4])
 
 /-- **The published buffer in the source memory** (the print phase's
@@ -168,6 +173,7 @@ admits any term with a local run to an anchor; this pins the terms of
 allocation, an `unpark`) are not at a print-phase control. -/
 def PTermH (s1 : TermRun.TTh) : Prop := PTermT s1.term
 
+variable (lbs) in
 /-- **The worker's per-thread relation** (`WakeRel.PT1` at hello): its state,
 the source worker's control and frames in the invariant, no type
 variables, a phase (in the print phase with the buffer's `BufV` and the
@@ -178,9 +184,9 @@ at b8aeca71 (WeakCore 621ec97a: no promise spans an emit). -/
 def PT1h (D : WSideH ι) (w : ι) (_tm : Memory) (sm : WeakMem.Memory) (t1 : Thread isa)
     (s1 : TermRun.TTh) : Prop :=
   D.Wi w t1.st (Ctl.of s1) s1.stack ∧ s1.σs = [] ∧
-    ((PrintPh (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1 ∧ BufV (D.bufL w) (D.mB w) (D.S w) (D.cw w) sm ∧
-        PTermH s1 ∧ (s1.promises = [] ∨ NoEmit (D.cw w) s1)) ∨
-      StorePh (D.cw w) s1) ∧
+    ((PrintPh lbs (D.bufL w) (D.nB w) (D.mB w) (D.cw w) s1 ∧ BufV (D.bufL w) (D.mB w) (D.S w) (D.cw w) sm ∧
+        PTermH s1 ∧ (s1.promises = [] ∨ NoEmit lbs (D.cw w) s1)) ∨
+      StorePh lbs (D.cw w) s1) ∧
     s1.promises.length ≤ 1 ∧
     (∀ k ∈ s1.promises, D.S w ≤ k ∧ ∃ m : WeakMem.Msg, sm[k]? = some m ∧ (D.cw w).val = .loc m.loc 0) ∧
     t1.prom.Nodup
@@ -263,8 +269,8 @@ theorem retAnchor {pw wn : TermRun.Word} {l : WeakMem.AllocLabel} {n m : Nat} {a
 /-- **The print phase is closed under a local step** of the source worker
 (the stack and `σs` kept). -/
 theorem printPh_step {l : WeakMem.AllocLabel} {n m : Nat} {cw : TermRun.Word} {s1 : TermRun.TTh} {c₁ : Ctl}
-    (h : PrintPh l n m cw s1) (hs : LocalStepS helloSrc (Ctl.of s1) c₁) :
-    PrintPh l n m cw { s1 with term := c₁.term, env := c₁.env } := by
+    (h : PrintPh lbs l n m cw s1) (hs : LocalStepS helloSrc (Ctl.of s1) c₁) :
+    PrintPh lbs l n m cw { s1 with term := c₁.term, env := c₁.env } := by
   have hc₁ : Ctl.of { s1 with term := c₁.term, env := c₁.env } = c₁ := by
     obtain ⟨t, e, o⟩ := c₁
     have : o = none := hs.1
@@ -287,8 +293,8 @@ theorem printPh_step {l : WeakMem.AllocLabel} {n m : Nat} {cw : TermRun.Word} {s
 /-- **The print phase is closed under a local run** (to a control with no
 hold). -/
 theorem printPh_run {l : WeakMem.AllocLabel} {n m : Nat} {cw : TermRun.Word} {c' : Ctl} (hh : c'.hold = none) :
-    ∀ {c : Ctl}, LocalRunS helloSrc c c' → ∀ {s1 : TermRun.TTh}, Ctl.of s1 = c → PrintPh l n m cw s1 →
-      PrintPh l n m cw { s1 with term := c'.term, env := c'.env } := by
+    ∀ {c : Ctl}, LocalRunS helloSrc c c' → ∀ {s1 : TermRun.TTh}, Ctl.of s1 = c → PrintPh lbs l n m cw s1 →
+      PrintPh lbs l n m cw { s1 with term := c'.term, env := c'.env } := by
   intro c hr
   induction hr with
   | refl c =>
@@ -310,8 +316,8 @@ theorem printPh_run {l : WeakMem.AllocLabel} {n m : Nat} {cw : TermRun.Word} {c'
 
 /-- **The return out of `print` lands in the store phase**: popping the
 call's frame `uFrame` with no result words, at `wcR` (`X64HelloSplit.wcR_pop`). -/
-theorem storePh_pop {cw w0 w1 w2 w4 : TermRun.Word} (hj : w4.val = mainTidW) (th : TermRun.TTh) :
-    StorePh cw (SrcCalls.popTh th (uFrame w0 w1 w2 cw w4) [] []) := by
+theorem storePh_pop {cw w0 w1 w2 w4 : TermRun.Word} (hj : w4.val = mainTidW lbs) (th : TermRun.TTh) :
+    StorePh lbs cw (SrcCalls.popTh th (uFrame w0 w1 w2 cw w4) [] []) := by
   refine ⟨rfl, .inl rfl, ⟨.ptr .pub .int, .pub, .int, ?_, rfl, rfl⟩, .tid, w4, ?_, hj⟩
   · simp [SrcCalls.popTh, uFrame, envP, TermRun.evalAt, TermRun.lookupE]
   · simp [SrcCalls.popTh, uFrame, envP, TermRun.evalAt, TermRun.lookupE]
@@ -319,9 +325,9 @@ theorem storePh_pop {cw w0 w1 w2 w4 : TermRun.Word} (hj : w4.val = mainTidW) (th
 /-- **The spawned child is in the print phase**: at `tail worker [] a []`
 on the packet's five words, on an empty stack (`X64HelloSplit.kid_splitH`). -/
 theorem printPh_spawn {cw w0 w1 w2 w4 : TermRun.Word} {l : WeakMem.AllocLabel} {n m : Nat} {T : Ty}
-    {s1 : TermRun.TTh} (hj : w4.val = mainTidW) (h0 : w0.val = .loc ⟨l, 0⟩ 0) (h1 : w1.val = .num m) (hm : m ≠ 0)
+    {s1 : TermRun.TTh} (hj : w4.val = mainTidW lbs) (h0 : w0.val = .loc ⟨l, 0⟩ 0) (h1 : w1.val = .num m) (hm : m ≠ 0)
     (h2 : w2.val = .num n) (hst : s1.stack = []) (ht : s1.term = .tail "worker" [] (.var "a") [])
-    (he : s1.env = [("a", T, [w0, w1, w2, cw, w4])]) : PrintPh l n m cw s1 := by
+    (he : s1.env = [("a", T, [w0, w1, w2, cw, w4])]) : PrintPh lbs l n m cw s1 := by
   refine ⟨w0, w1, w2, w4, hj, h0, h1, hm, h2, .inl ⟨hst, ?_⟩⟩
   have : Ctl.of s1 = ⟨.tail "worker" [] (.var "a") [], [("a", T, [w0, w1, w2, cw, w4])], none⟩ := by
     simp [Ctl.of, ht, he]
@@ -407,6 +413,7 @@ theorem pTermH_spawn {s1 : TermRun.TTh} (ht : s1.term = .tail "worker" [] (.var 
 
 /-! ## `Post`, unpacked -/
 
+variable (lbs) in
 /-- **`Post` unpacked at `PT1h`** (the twin of `X64WakeW1.Parts`). -/
 structure PartsH (Q : WakeRel) (D : WSideH Q.ι) (Λ : Scc.Sem.Layout) (w : Q.ι) (t : Cfg) (s : TermRun.Cfg)
     (t0 t1 : Thread isa) (s0 s1 : TermRun.TTh) (ts : Nat → Option Nat) (tp sp : List Nat)
@@ -418,7 +425,7 @@ structure PartsH (Q : WakeRel) (D : WSideH Q.ι) (Λ : Scc.Sem.Layout) (w : Q.ι
     tp sp
   preC : PreC (Q.SR w) (Q.C w).cT t.1.mem t0.views
   pt0 : Q.PT0 w t.1.mem s.mem t0 s0
-  pt1 : PT1h D w t.1.mem s.mem t1 s1
+  pt1 : PT1h lbs D w t.1.mem s.mem t1 s1
   prot : CProt (Q.SR w) (Q.C w) oc t.1.mem t1 s.mem s1 ts tp sp
   kr : Q.KR w t s
 

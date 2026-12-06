@@ -43,6 +43,8 @@ import Spike.Lib.X64WakeRootP
 import Spike.Lib.X64GfpS
 import Spike.Lib.X64WakeOwnImp
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64.WakePh.Land5
 
 open CoreLang CoreTerm
@@ -134,6 +136,7 @@ set_option hygiene false in
 /-- The layout of `ofPlaceWX`. -/
 local notation "Ly" => RuntimeLayout.ofPlaceWX hp i
 
+variable (lbs) in
 /-- **The level before the allocation at the start's marks** (`PhRec.μ`):
 `W0` at the root's choices and `ownGXW`, the heap abort's fragment
 (`StartH0C.wake_hab_closed`); `WSX` at the frames `[]` by definition,
@@ -141,9 +144,10 @@ local notation "Ly" => RuntimeLayout.ofPlaceWX hp i
 abbrev W0S (E : Entry) : FragS isa :=
   W0 (Ly).Λ (Spike.Lib.X64.PhRec.μ (Ly)) (Spike.Lib.X64.WakePh.ownGXW (Ly) (ntA (Ly).lab))
     (Spike.Lib.X64.WakeOD.arW hp i) wakeSrc DtW (Spike.Lib.X64.WriteAb.Ab (Ly).lab) (Spike.Lib.X64.WakeOD.ClW hp i)
-    (Spike.Lib.X64.ThreadsAb.Ac (Ly).lab pfxM) (Ctx E) (L0T (Ly).Λ) (ls0T (ls0 E)) (frM E)
+    (Spike.Lib.X64.ThreadsAb.Ac (Ly).lab pfxM) (Ctx E) (L0T lbs (Ly).Λ) (ls0T lbs (ls0 E)) (frM E)
     (X0W (Ly) (Spike.Lib.X64WakeOSide.aW hp i E))
 
+variable (lbs) in
 /-- **`wake_start_wc_h0X`'s exit at the root's memory side** (without its
 `U r1Of` conjunct): `wc_main`'s heap abort call (`wX .abort`) in
 `wc_main`'s region below the start control `c0`'s entry, main's thread
@@ -151,14 +155,14 @@ pointer kept. -/
 def QabX (c0 : Ctl) (E : Entry) : Frag isa := fun s c => ∃ v m0 σC,
   At (Ly).exe (Ly).endPc (wR (RS wcLsw v) wcD)
     (wF (RS wcLsw v) wcD (FS (Ly) (Spike.Lib.X64.Rt.rS0 (Ly)) wcLsw 0#64 v) m0 σC)
-    (wX (msBotX hp i cT ls0 Ctx frM E []) (Ly).lab (wR (RS wcLsw v) wcD)
+    (wX (msBotX lbs hp i cT ls0 Ctx frM E []) (Ly).lab (wR (RS wcLsw v) wcD)
       (wJ0 (wNC (Ly).lab (JS (Ly) 0#64 c0)).J σC) .abort) s c ∧
   TP (tpOf (tcbS (Ly))) s
 
 set_option hygiene false in
 /-- The start's level at `ownGXW` at entry `E`. -/
 local notation "WSE" => Spike.Lib.X64.WakePh.WSX (Ly) (ntA (Ly).lab) (Spike.Lib.X64.WakeOD.arW hp i) wakeSrc DtW
-  (Spike.Lib.X64.WakeOD.ClW hp i) (Ctx E) (L0T (Ly).Λ) (ls0T (ls0 E)) (frM E)
+  (Spike.Lib.X64.WakeOD.ClW hp i) (Ctx E) (L0T lbs (Ly).Λ) (ls0T lbs (ls0 E)) (frM E)
   (X0W (Ly) (Spike.Lib.X64WakeOSide.aW hp i E))
 
 /-- **A segment to the heap abort gives `inv0G` at `[]`**: from `P` inside
@@ -168,28 +172,28 @@ theorem inv0_of_habW (E : Entry) {c0 : Ctl} (hpa : cellsOf certAsm = some outLit
     (hlo : Λ0.code.lo = Spike.Lib.X64.WakePh.lo)
     /- the start control's box shape, facts and placement -/
     (hbx : C0Box c0) (hc0 : (∀ a, c0.term ≠ .ret a) ∧ RunWf wakeSrc c0 [])
-    (hpl0 : ∀ s, PlacedSE (Ly).Λ (L0T (Ly).Λ) s c0 [])
+    (hpl0 : ∀ s, PlacedSE (Ly).Λ (L0T lbs (Ly).Λ) s c0 [])
     /- the heap abort path's `ownG` → `ownGXW` lift -/
     (hlft : Spike.Lib.X64.WakePh.StartH0C.HabLft (Ly))
     {P : Frag isa}
-    (h : SegW (WSE) (Spike.Lib.X64.PhRec.K (Ly) (Spike.Lib.X64.Rt.rS0 (Ly))) wakeSrc (L0T (Ly).Λ)
-      (msBotX hp i cT ls0 Ctx frM E []) P (QabX hp i cT ls0 Ctx frM c0 E)) :
-    ∀ s c, P s c → inv0G hp i cT ls0 Ctx frM E s c [] := by
+    (h : SegW (WSE) (Spike.Lib.X64.PhRec.K (Ly) (Spike.Lib.X64.Rt.rS0 (Ly))) wakeSrc (L0T lbs (Ly).Λ)
+      (msBotX lbs hp i cT ls0 Ctx frM E []) P (QabX lbs hp i cT ls0 Ctx frM c0 E)) :
+    ∀ s c, P s c → inv0G lbs hp i cT ls0 Ctx frM E s c [] := by
   have hax : (Spike.Lib.X64WakeOSide.aW hp i E).toBitVec.toNat =
       ((Ly).lab Spike.Lib.X64.Flow.Ret0.StackTake.siteL).toBitVec.toNat := by
     rw [Spike.Lib.X64WakeOSide.aW_site hp i hpa E]
   have hC := Spike.Lib.X64.WakePh.StartH0C.wake_hab_closed hp i (E := E) (asm := certAsm)
     (rd := fun _ => True) (G := Spike.Lib.X64WakeOG.gW hp i (cT E))
     (own := fun s _ => Spike.Lib.X64.WakePh.ownGXW (Ly) (ntA (Ly).lab) s)
-    (I := Spike.Lib.X64ConsumerA.I2 (Spike.Lib.X64.WakeOD.arW hp i) (L0T (Ly).Λ) (ls0T (ls0 E))
-      (fun _ _ _ => False) (Spike.Lib.X64.WakeH1Inv.inv1W certAsm hp i E (cT E) DtW (Ctx E) (ls0 E)))
-    (p := wakeSrc) (L0 := L0T (Ly).Λ) (ls := ls0T (ls0 E)) (Ctx := Ctx E) (ls0 := ls0T (ls0 E)) (frM := frM E)
+    (I := Spike.Lib.X64ConsumerA.I2 (Spike.Lib.X64.WakeOD.arW hp i) (L0T lbs (Ly).Λ) (ls0T lbs (ls0 E))
+      (fun _ _ _ => False) (Spike.Lib.X64.WakeH1Inv.inv1W lbs certAsm hp i E (cT E) DtW (Ctx E) (ls0 E)))
+    (p := wakeSrc) (L0 := L0T lbs (Ly).Λ) (ls := ls0T lbs (ls0 E)) (Ctx := Ctx E) (ls0 := ls0T lbs (ls0 E)) (frM := frM E)
     hpa Spike.Lib.X64WakeParse.outLit_prog hlo hax hbx hc0 hpl0 hlft
-  have hS : SegWS (Spike.Lib.X64.WakeOPremW.W0W certAsm hp i E DtW (Ctx E) (ls0 E) (frM E))
-      (TakeCKS (Spike.Lib.X64WakeOSide.aW hp i E) (Spike.Lib.X64.WakeOD.ClW hp i)) wakeSrc (L0T (Ly).Λ)
-      (msBotX hp i cT ls0 Ctx frM E) (Frag.at P []) (fun _ _ _ => False) :=
-    segWS_mono_W (segWS_mono_K (((Spike.Lib.SegWS.liftS (ms := msBotX hp i cT ls0 Ctx frM E)
-      (W := W0S hp i ls0 Ctx frM E) [] h fun _ _ h => h).seq hC))
+  have hS : SegWS (Spike.Lib.X64.WakeOPremW.W0W lbs certAsm hp i E DtW (Ctx E) (ls0 E) (frM E))
+      (TakeCKS (Spike.Lib.X64WakeOSide.aW hp i E) (Spike.Lib.X64.WakeOD.ClW hp i)) wakeSrc (L0T lbs (Ly).Λ)
+      (msBotX lbs hp i cT ls0 Ctx frM E) (Frag.at P []) (fun _ _ _ => False) :=
+    segWS_mono_W (segWS_mono_K (((Spike.Lib.SegWS.liftS (ms := msBotX lbs hp i cT ls0 Ctx frM E)
+      (W := W0S lbs hp i ls0 Ctx frM E) [] h fun _ _ h => h).seq hC))
       fun s c fs hW s' => takeCKS_iff hp i hpa E hW.2.1) fun s c fs h => by
         unfold Spike.Lib.X64.WakeOPremW.W0W Spike.Lib.X64.WakeOD.AbW Spike.Lib.X64.WakeOD.AcW
         rw [Spike.Lib.X64.Flow.Worker.Wake.AbOffW.marks_target (Ly) hpa]; exact h

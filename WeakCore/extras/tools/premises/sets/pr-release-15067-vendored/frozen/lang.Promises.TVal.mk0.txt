@@ -1,0 +1,5 @@
+Promises.TVal : Type
+Promises.TVal.mk0 : WeakMem.Val → Promises.TVal
+  := fun v => { val := v, view := 0, rts := 0 }
+WeakMem.Ts : Type
+WeakMem.Val : Type

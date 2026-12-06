@@ -1,0 +1,1 @@
+reject_devnew_handle.w:2:1: error: type error in 'mk': devNew needs a device handle

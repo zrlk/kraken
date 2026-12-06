@@ -1,0 +1,11 @@
+Promises.TVal.val : Promises.TVal → WeakMem.Val
+TermRun.Word : Type
+TermRun.numOf : List TermRun.Word → Option Nat
+  := fun ws =>
+  match ws with
+  | [w] =>
+    match w.val with
+    | WeakMem.Val.num n => some n
+    | x => none
+  | x => none
+WeakMem.Val : Type

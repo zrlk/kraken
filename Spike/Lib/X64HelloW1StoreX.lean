@@ -32,6 +32,8 @@ import Spike.Lib.X64HelloW1StoreZ
 import Spike.Lib.X64HelloMsW
 import Spike.Lib.X64OwnWNodes
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64HelloW1Store
 
 open CoreLang CoreTerm
@@ -64,9 +66,10 @@ noncomputable abbrev helloDH : WSideH ι :=
   X64HelloWorkerRR.helloDR exe endPc SR (fun w => (SR w).lbl) (fun w _ => msWHX L G SR w) P Z X (fun _ _ => rfl) hseg
     cw bufL nB mB
 
+variable (lbs) in
 /-- `QIR` at `helloDH` and `helloP`'s location data. -/
 noncomputable abbrev QIH : WakeRel :=
-  X64HelloWorkerRR.QIR exe endPc SR (fun w => (SR w).lbl) (fun w _ => msWHX L G SR w) P Z X (fun _ _ => rfl) hseg
+  X64HelloWorkerRR.QIR lbs exe endPc SR (fun w => (SR w).lbl) (fun w _ => msWHX L G SR w) P Z X (fun _ _ => rfl) hseg
     cw bufL nB mB arch R1 cT cS pT (fun w => helloP abi μ (helloLocs L (SR w).lbl (SR w).lsize (cT w) (cS w)))
     G passT M r0 r1
 
@@ -85,10 +88,10 @@ theorem wstoreX_IR (hcw : ∀ w, ∃ cS, (cw w).val = .loc cS 0) (hZ : ZStoreOk 
     (hSpos : ∀ w, 0 < (SR w).S)
     (hfootLab : ∀ w Lc, (helloP abi μ (helloLocs L (SR w).lbl (SR w).lsize (cT w) (cS w))).foot 1 Lc →
       InLabel (SR w).lbl (SR w).lsize Lc → Lc = cT w)
-    (hmainLive : ∀ t s, (QIH exe endPc L G SR P Z X hseg cw bufL nB mB cT cS (arch := arch) (R1 := R1) (μ := μ)
+    (hmainLive : ∀ t s, (QIH lbs exe endPc L G SR P Z X hseg cw bufL nB mB cT cS (arch := arch) (R1 := R1) (μ := μ)
       (pT := pT) (passT := passT) (M := M) (r0 := r0) (r1 := r1)).Post L.Λ t s → t.2.exited = none →
       SrcSem.mainExit s = []) :
-    WStoreX (QIH exe endPc L G SR P Z X hseg cw bufL nB mB cT cS (arch := arch) (R1 := R1) (μ := μ)
+    WStoreX lbs (QIH lbs exe endPc L G SR P Z X hseg cw bufL nB mB cT cS (arch := arch) (R1 := R1) (μ := μ)
         (pT := pT) (passT := passT) (M := M) (r0 := r0) (r1 := r1))
       (helloDH exe endPc L G SR P Z X hseg cw bufL nB mB) μ L.Λ (AbW exe) where
   atUnpk := rfl
@@ -129,7 +132,7 @@ theorem wcompat_relW_IR [Kraken.Executable.ValidLayout exe] {kp : Nat}
     (hμ : μ.site .take = some ((_root_.Executable.labels exe).label Scc.Lower.Names.takeSite).toBitVec.toNat ∧
       μ.site .release = some ((_root_.Executable.labels exe).label Scc.Lower.Names.releaseSite).toBitVec.toNat)
     (cwv : ∀ w, (cw w).val = .loc (cS w) 0)
-    (pass : X64HelloW1.PassH (helloDH exe endPc L G SR P Z X hseg cw bufL nB mB) passT)
+    (pass : X64HelloW1.PassH lbs (helloDH exe endPc L G SR P Z X hseg cw bufL nB mB) passT)
     (hZ : ZStoreOk exe Z)
     (hZW : ∀ w s c, Z w s c [] → c.hold = none → StoreT c.term →
       Spike.Lib.X64.Flow.Worker.Wake.OwnW.OwnW (X64HelloOwnLift.tcbWH L) s c)
@@ -143,15 +146,15 @@ theorem wcompat_relW_IR [Kraken.Executable.ValidLayout exe] {kp : Nat}
     (hSpos : ∀ w, 0 < (SR w).S)
     (hfootLab : ∀ w Lc, (helloP abi μ (helloLocs L (SR w).lbl (SR w).lsize (cT w) (cS w))).foot 1 Lc →
       InLabel (SR w).lbl (SR w).lsize Lc → Lc = cT w)
-    (hmainLive : ∀ t s, (QIH exe endPc L G SR P Z X hseg cw bufL nB mB cT cS (arch := arch) (R1 := R1) (μ := μ)
+    (hmainLive : ∀ t s, (QIH lbs exe endPc L G SR P Z X hseg cw bufL nB mB cT cS (arch := arch) (R1 := R1) (μ := μ)
         (pT := pT) (passT := passT) (M := M) (r0 := r0) (r1 := r1)).Post L.Λ t s → t.2.exited = none →
       SrcSem.mainExit s = []) :
-    X64WakeW1.WCompat (relW (QIH exe endPc L G SR P Z X hseg cw bufL nB mB cT cS (arch := arch) (R1 := R1) (μ := μ)
+    X64WakeW1.WCompat lbs (relW lbs (QIH lbs exe endPc L G SR P Z X hseg cw bufL nB mB cT cS (arch := arch) (R1 := R1) (μ := μ)
         (pT := pT) (passT := passT) (M := M) (r0 := r0) (r1 := r1))
         (helloDH exe endPc L G SR P Z X hseg cw bufL nB mB) (fun w => ⟨cS w, cwv w⟩)
         (noWrite_IR exe endPc SR (fun w => (SR w).lbl) (fun w _ => msWHX L G SR w) P Z X (fun _ _ => rfl) hseg
           cw bufL nB mB (fun w => ⟨cS w, cwv w⟩) hZ))
-      (wsideW (helloDH exe endPc L G SR P Z X hseg cw bufL nB mB) (fun w => ⟨cS w, cwv w⟩)
+      (wsideW lbs (helloDH exe endPc L G SR P Z X hseg cw bufL nB mB) (fun w => ⟨cS w, cwv w⟩)
         (noWrite_IR exe endPc SR (fun w => (SR w).lbl) (fun w _ => msWHX L G SR w) P Z X (fun _ _ => rfl) hseg
           cw bufL nB mB (fun w => ⟨cS w, cwv w⟩) hZ)) μ L.Λ arch :=
   wcompat_relW

@@ -2,7 +2,7 @@
 **Source typing across extern steps that are machine steps.**
 `Scc/Sem/SrcStart.lean`'s `srcTyped_of_init` covers `SrcHooks.none` only.
 WeakCore's token theorem (`machine_tokens_main_spawn`) is about
-`StepsG … (Spawn p k arch cap)` runs: machine steps and spawns. An extern
+`StepsG … (TrustedStep p k arch)` runs: machine steps and spawns. An extern
 step outside those is outside the theorem (`SrcHooks.ext` is an arbitrary
 relation; DESIGN §8). An extern step that *is* a machine step of the same
 thread, only labelled with events (`ExtIsStep`: `ext i c c'` implies
@@ -12,7 +12,7 @@ thread, only labelled with events (`ExtIsStep`: `ext i c c'` implies
 - `ExtIsStep P p`: every extern step of `P.hooks` is a machine step
   (`StepBy`) of its thread; `extIsStep_none` for `SrcHooks.none`.
 - `source_run_spawn_of`: under `ExtIsStep`, a run of `source P p` is a
-  `StepsG … (Spawn p k arch cap)` run.
+  `StepsG … (TrustedStep p k arch)` run.
 - `srcTyped_of_init_ext`: `srcTyped_of_init` for every hook with
   `ExtIsStep`.
 
@@ -38,13 +38,13 @@ theorem extIsStep_none {P : SrcSem.SrcParams} {p : Prog} (hP : P.hooks = SrcSem.
   fun _ _ _ h => by rw [hP] at h; exact h.elim
 
 /-- **With extern steps that are machine steps, the runs of `source P p` are
-runs with spawns** at capacity `P.cap`. -/
+runs with spawns** (`TrustedStep`; scc's thread bound `P.cap` is forgotten). -/
 theorem source_run_spawn_of {P : SrcSem.SrcParams} {p : Prog} (hx : ExtIsStep P p)
     {c c' : Cfg} {tr : List Ev} (h : (SrcSem.source P p).Run c tr c') :
-    StepsG p P.k P.arch (Spawn p P.k P.arch P.cap) c c' := by
+    StepsG p P.k P.arch (TrustedStep p P.k P.arch) c c' := by
   have key : ∀ {c c' : Cfg},
       StepsG p P.k P.arch (fun c c' => ∃ i, SrcSem.SpawnBy P.cap i c c' ∨ P.hooks.ext i c c') c c' →
-      StepsG p P.k P.arch (Spawn p P.k P.arch P.cap) c c' := by
+      StepsG p P.k P.arch (TrustedStep p P.k P.arch) c c' := by
     intro c c' h
     induction h with
     | refl => exact .refl _
@@ -57,10 +57,10 @@ theorem source_run_spawn_of {P : SrcSem.SrcParams} {p : Prog} (hx : ExtIsStep P 
   exact key (SrcSem.source_run_stepsG h)
 
 /-- **Every configuration the source reaches is typed**, for a program
-passing `SrcChecks`, with the source's default knobs, the `main` start and an
-extern hook whose steps are machine steps. -/
+passing `SrcChecks`, with the source's default knobs, the `main` start at `p`'s label base
+and an extern hook whose steps are machine steps. -/
 theorem srcTyped_of_init_ext {p : Prog} {r : Ty} (hp : SrcChecks p r) {P : SrcSem.SrcParams}
-    (hk : P.k = Promises.Knobs.all) (hi : P.init = SrcSem.mainInit P.cap) (hx : ExtIsStep P p) :
+    (hk : P.k = Promises.Knobs.all) (hi : P.init = SrcSem.mainInit (SrcSem.labelBase p)) (hx : ExtIsStep P p) :
     ∀ tr s, (SrcSem.source P p).Reach tr s → SrcTyped p s := by
   rintro tr s ⟨s0, h0, hr⟩
   change P.init s0 at h0
@@ -68,7 +68,7 @@ theorem srcTyped_of_init_ext {p : Prog} {r : Ty} (hp : SrcChecks p r) {P : SrcSe
   subst h0
   have hks : P.k.storeDepRts = true := by rw [hk]; rfl
   exact srcTyped_spawn_of_noPublish (Init := .zero) hp.checked hp.scope runScope_main hp.noPub runPF_main hks
-    (startOKX_main hp.entry) (source_run_spawn_of hx hr)
+    (startOKX_main hp.entry (Nat.le_refl _)) (source_run_spawn_of hx hr)
 
 /-! ## Test -/
 

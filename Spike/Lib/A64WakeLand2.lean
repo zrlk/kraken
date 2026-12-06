@@ -12,6 +12,8 @@ three open fields of `WakeRoot.RootOpen` at `i := IW`, `Ctx := CtxR`:
 import Spike.Lib.A64WakeLand
 import Spike.Lib.A64WakeStartH0R
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.A64.WakePh.Land
 
 open CoreLang CoreTerm
@@ -46,15 +48,15 @@ set_option hygiene false in
 local notation "RSW" => Spike.Lib.A64.Rt.rS0 (LyW)
 
 set_option hygiene false in
-local notation "MSW" => Spike.Lib.WakeRoot.msBot hp IW ls0 (CtxR hp IW ls0) E []
+local notation "MSW" => Spike.Lib.WakeRoot.msBot lbs hp IW ls0 (CtxR lbs hp IW ls0) E []
 
 set_option hygiene false in
 local notation "WSW" => WS (LyW) (Spike.Lib.A64.Rt.Reserve.ntA (LyW).lab) (Spike.Lib.WakeOD.arW hp IW) wakeSrc DtW
-  (Spike.Lib.WakeOD.ClW hp IW) (CtxR hp IW ls0 E) (L0T (LyW).Λ) (ls0T (ls0 E)) (frM E)
+  (Spike.Lib.WakeOD.ClW hp IW) (CtxR lbs hp IW ls0 E) (L0T lbs (LyW).Λ) (ls0T lbs (ls0 E)) (frM E)
   (X0W (LyW) (Spike.Lib.WakeOSide.aW hp IW E))
 
 set_option hygiene false in
-local notation "JWW" => fun σC => wJ0 (wNC (LyW).lab (JS (LyW) 0#64 c0W)).J σC
+local notation "JWW" => fun σC => wJ0 (wNC (LyW).lab (JS (LyW) 0#64 (c0W lbs))).J σC
 
 set_option hygiene false in
 local notation "TPWW" => TP (UInt64.ofBitVec (pinA (LyW).lab + 0#64 + 8#64))
@@ -81,17 +83,17 @@ theorem rootOpen_R (E : Entry) (hE : E.Ok (LyW).Λ)
       (wF (swR v (-384) 0) 336 (FS (LyW) RSW 384 0#64 v) m0 σC)
       (tpXa MSW (UInt64.ofBitVec (pinA (LyW).lab + 0#64 + 8#64))) ((JWW) σC))
     {F0 : MachineData → Prop}
-    (h1 : Spike.Lib.WakeRoot.H1R hp IW ls0 (CtxR hp IW ls0) MSW F0 E)
+    (h1 : Spike.Lib.WakeRoot.H1R lbs hp IW ls0 (CtxR lbs hp IW ls0) MSW F0 E)
     (hF0 : ∀ v m0 σC m, wF (swR v (-384) 0) 336 (FS (LyW) RSW 384 0#64 v) m0 σC m → F0 m)
-    (hUn1 : ∀ v m0 σC l A s c, L0T (LyW).Λ l = none →
+    (hUn1 : ∀ v m0 σC l A s c, L0T lbs (LyW).Λ l = none →
       At (LyW).exe (LyW).endPc (wR (swR v (-384) 0) 336) (wF (swR v (-384) 0) 336 (FS (LyW) RSW 384 0#64 v) m0 σC)
-        (bX (refW hp IW ls0 E) (LyW).lab ((JWW) σC) l A) s c → TPWW s →
+        (bX (refW lbs hp IW ls0 E) (LyW).lab ((JWW) σC) l A) s c → TPWW s →
       Spike.Lib.A64.KeepUn.U (Spike.Lib.A64.Rt.PreChild.r1Of (LyW).lab) s)
-    (hland : HLand hp IW ls0 frM E) :
-    Spike.Lib.WakeRoot.RootOpen hp IW ls0 (CtxR hp IW ls0) frM E where
-  hst0 := Spike.Lib.A64.WakePh.StartH0R.hst0_ofW hp ls0 (CtxR hp IW ls0) frM E hE hpa hwp hlo0 hstat hA13
+    (hland : HLand lbs hp IW ls0 frM E) :
+    Spike.Lib.WakeRoot.RootOpen lbs hp IW ls0 (CtxR lbs hp IW ls0) frM E where
+  hst0 := Spike.Lib.A64.WakePh.StartH0R.hst0_ofW hp ls0 (CtxR lbs hp IW ls0) frM E hE hpa hwp hlo0 hstat hA13
     hpin2 hctrD hc hWp hWs
-    (Hxa.hxa_R hp ls0 (CtxR hp IW ls0) E hA13 h1 hF0
+    (Hxa.hxa_R hp ls0 (CtxR lbs hp IW ls0) E hA13 h1 hF0
       (fun v m0 σC l A s c hl hA htp => hUn1 v m0 σC l A s c hl (at_bX_xa rfl hA) htp))
   hctr0 := hctr0_R hp IW ls0 frM hpa hwp hc E hland
   hnew0 := fun s c fs h0 hC => Spike.Lib.A64.WakeCtr.hnew0_of (hcode_R hp IW hpa hwp)

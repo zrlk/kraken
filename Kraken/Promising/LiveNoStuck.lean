@@ -245,7 +245,7 @@ def DeadProm (t : Thread I) (mem : Memory) : Prop :=
   ∃ ts w, ts ∈ t.prom ∧ mem.get? ts = some w ∧ ts ≤ t.views.getCoh w.loc
 
 /-- A thread with a dead promise is not certifiable, at any fuel. -/
-theorem not_certOkN_of_deadProm {A : Arch} {tid n : Nat} {t : Thread I} {mem : Memory}
+theorem not_certOkN_of_deadProm [I.NoDev] {A : Arch} {tid n : Nat} {t : Thread I} {mem : Memory}
     (hd : DeadProm t mem) : ¬ CertOkN A tid t mem n := by
   rintro hc
   obtain ⟨ts, w, hts, hw, hle⟩ := hd
@@ -258,7 +258,7 @@ theorem DeadProm.mono {t : Thread I} {mem mem' : Memory} (hd : DeadProm t mem) (
   exact ⟨ts, w, hts, by rw [hp.get? (mem.last_le_of_get?_eq_some hw)]; exact hw, hle⟩
 
 /-- A dead promise survives an instruction of its thread. -/
-theorem DeadProm.step {A : Arch} {tid : Nat} {t : Thread I} {mem : Memory}
+theorem DeadProm.step [I.NoDev] {A : Arch} {tid : Nat} {t : Thread I} {mem : Memory}
     {outs : List (Except String (Outcome I))} {o : Outcome I} (hd : DeadProm t mem)
     (hs : stepOne A t tid mem = some outs) (ho : .ok o ∈ outs) : DeadProm o.thread o.mem := by
   obtain ⟨-, hcoh, hpre, hful⟩ := stepOne_dord A hs ho
@@ -269,7 +269,7 @@ theorem DeadProm.step {A : Arch} {tid : Nat} {t : Thread I} {mem : Memory}
     Nat.le_trans hle (hcoh _)⟩
 
 /-- A dead promise survives every solo run. -/
-theorem deadProm_threadNPn {A : Arch} {tid n : Nat} {p q : Thread I × Memory}
+theorem deadProm_threadNPn [I.NoDev] {A : Arch} {tid n : Nat} {p q : Thread I × Memory}
     (h : ThreadNPn A tid n p q) (hd : DeadProm p.1 p.2) : DeadProm q.1 q.2 := by
   induction h with
   | refl => exact hd
@@ -278,7 +278,7 @@ theorem deadProm_threadNPn {A : Arch} {tid n : Nat} {p q : Thread I × Memory}
     exact ih (hd.step hs ho)
 
 /-- A thread with a dead promise is not enabled. -/
-theorem not_enabledSem_of_deadProm {A : Arch} {fuel tid : Nat} {c : Config I} {t : Thread I}
+theorem not_enabledSem_of_deadProm [I.NoDev] {A : Arch} {fuel tid : Nat} {c : Config I} {t : Thread I}
     (ht : c.threads[tid]? = some t) (hd : DeadProm t c.mem) : ¬ EnabledSem A fuel tid c := by
   rintro ⟨c', ⟨t1, outs, o, ht1, hs, ho, hc, -⟩ | ⟨t1, w, ht1, -, hc, -⟩⟩
   · rw [ht] at ht1; cases ht1
@@ -290,7 +290,7 @@ theorem not_enabledSem_of_deadProm {A : Arch} {fuel tid : Nat} {c : Config I} {t
 
 /-- **A dead promise is dead forever**: along every semantic run, the thread
 does not change and keeps its dead promise. -/
-theorem deadProm_reachableSem {A : Arch} {fuel tid : Nat} {c c' : Config I} {t : Thread I}
+theorem deadProm_reachableSem [I.NoDev] {A : Arch} {fuel tid : Nat} {c c' : Config I} {t : Thread I}
     (hr : ReachableSem A fuel c c') (ht : c.threads[tid]? = some t) (hd : DeadProm t c.mem) :
     c'.threads[tid]? = some t ∧ DeadProm t c'.mem := by
   induction hr with

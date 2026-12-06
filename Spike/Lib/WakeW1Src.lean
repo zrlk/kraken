@@ -21,6 +21,8 @@ two take local steps; the store writes memory, `unpark` is an extern and
 import Spike.Lib.WakeW1
 import Spike.Lib.SegS
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.WakeW1
 
 open CoreLang CoreTerm TermRun
@@ -53,19 +55,20 @@ theorem wakeSrc_find_worker :
   ⟨_, rfl, rfl, rfl, rfl⟩
 
 /-- `EnvBody` at the worker's entry environment. -/
-theorem envBody_entry {cw jw : Word} (hj : jw.val = mainTidW) : EnvBody cw [("a", wkArgTy, [cw, jw])] :=
+theorem envBody_entry {cw jw : Word} (hj : jw.val = mainTidW lbs) : EnvBody lbs cw [("a", wkArgTy, [cw, jw])] :=
   ⟨.ptr .pub .int, .tid, [.one], jw, by simp [evalAt, lookupE, wkArgTy], rfl, rfl, ⟨.pub, .int, rfl, rfl⟩, hj⟩
 
 /-! ## The control invariant -/
 
+variable (lbs) in
 /-- **The worker's control invariant**: no hold, a worker term, `c`'s and
 `j`'s words in the environment (`EnvBody` before the split, `EnvCJ`
 after). -/
 structure WCtl (cw : Word) (c : Ctl) : Prop where
   hold : c.hold = none
   term : WTerm c.term
-  body : PreSplit c.term → EnvBody cw c.env
-  cj : ¬ PreSplit c.term → EnvCJ cw c.env
+  body : PreSplit c.term → EnvBody lbs cw c.env
+  cj : ¬ PreSplit c.term → EnvCJ lbs cw c.env
 
 /-- The global context of the inversions below (any would do). -/
 private def gW (p : Prog) : G := { p := p, k := Promises.Knobs.all, arch := .arm, n := 2, i := 1, lbase := 0 }
@@ -89,7 +92,7 @@ private theorem localStep_nil {p : Prog} {c c' : Ctl} (h : LocalStep p c c')
 
 /-- **No local step at the worker's store**: the store pushes a message. -/
 theorem localStep_wkStore_false {p : Prog} {cw : Word} {cS : WeakMem.Address} {c c' : Ctl} (h : LocalStep p c c')
-    (ht : c.term = wkStore) (hc : EnvCJ cw c.env) (hcw : cw.val = .loc cS 0) : False := by
+    (ht : c.term = wkStore) (hc : EnvCJ lbs cw c.env) (hcw : cw.val = .loc cS 0) : False := by
   obtain ⟨⟨t, μ, u, hev, hcell, hu⟩, -⟩ := hc
   let th : TTh := { term := c.term, env := c.env }
   have hA : AtStore cw cS th := ⟨ht, rfl, rfl, ⟨t, μ, u, hev, hcell, hu⟩, hcw⟩
@@ -107,7 +110,7 @@ theorem localStep_wkUnpark_false {p : Prog} {c c' : Ctl} (h : LocalStep p c c') 
 
 /-- **A local step at the worker's spawn** enters `worker`'s body. -/
 theorem localStep_wkTail {p : Prog} {cw : Word} {c c' : Ctl} (h : LocalStep p c c') (ht : c.term = wkTail)
-    (hb : EnvBody cw c.env) (hwk : WkDecl p) : ∃ jw, jw.val = mainTidW ∧ c'.term = wkBody ∧ c'.env = [("a", wkArgTy, [cw, jw])] := by
+    (hb : EnvBody lbs cw c.env) (hwk : WkDecl p) : ∃ jw, jw.val = mainTidW lbs ∧ c'.term = wkBody ∧ c'.env = [("a", wkArgTy, [cw, jw])] := by
   obtain ⟨u, v, us, jw, hev, -, -, -, hj⟩ := hb
   obtain ⟨d, hd, ha, hty, hbd⟩ := wakeSrc_find_worker
   have e := tstep_tail (g := gW p) (mem := #[]) (pairs := []) (th := { term := c.term, env := c.env })
@@ -118,7 +121,7 @@ theorem localStep_wkTail {p : Prog} {cw : Word} {c c' : Ctl} (h : LocalStep p c 
 
 /-- **A local step at the worker's body** splits `a` into `c` and `j`. -/
 theorem localStep_wkBody {p : Prog} {cw : Word} {c c' : Ctl} (h : LocalStep p c c') (ht : c.term = wkBody)
-    (hb : EnvBody cw c.env) : c'.term = wkStore ∧ EnvCJ cw c'.env := by
+    (hb : EnvBody lbs cw c.env) : c'.term = wkStore ∧ EnvCJ lbs cw c'.env := by
   obtain ⟨u, v, us, jw, hev, hu, hn, ⟨μ, u', hcell, hu'⟩, hj⟩ := hb
   have hs := (localStepS_split (p := p) (x := "c") (y := "j") (e := wkStore) (by rw [ht]; rfl) hev hu).2
     (gW p) #[] [] { term := c.term, env := c.env } rfl rfl rfl rfl
@@ -133,7 +136,7 @@ theorem localStep_wkBody {p : Prog} {cw : Word} {c c' : Ctl} (h : LocalStep p c 
 /-- **A local step keeps the worker's control invariant**: from the spawn
 to the body, from the body to the store; none elsewhere. -/
 theorem localStep_wCtl {p : Prog} {cw : Word} {cS : WeakMem.Address} (hcw : cw.val = .loc cS 0) {c c' : Ctl}
-    (h : LocalStep p c c') (hc : WCtl cw c) (hwk : PreSplit c.term → WkDecl p) : WCtl cw c' := by
+    (h : LocalStep p c c') (hc : WCtl lbs cw c) (hwk : PreSplit c.term → WkDecl p) : WCtl lbs cw c' := by
   rcases hc.term with ht | ht | ht | ht | ht
   · obtain ⟨jw, hj, e1, e2⟩ := localStep_wkTail h ht (hc.body (.inl ht)) (hwk (.inl ht))
     exact ⟨h.1, by rw [e1]; exact .inr (.inl rfl), fun _ => by rw [e2]; exact envBody_entry hj,
@@ -151,7 +154,7 @@ theorem localStep_wCtl {p : Prog} {cw : Word} {cS : WeakMem.Address} (hcw : cw.v
 /-- **A local step of the worker starts before its split** (none at the store,
 `unpark` or `ret`). -/
 theorem localStep_preSplit {p : Prog} {cw : Word} {cS : WeakMem.Address} (hcw : cw.val = .loc cS 0) {c c' : Ctl}
-    (h : LocalStep p c c') (hc : WCtl cw c) : PreSplit c.term := by
+    (h : LocalStep p c c') (hc : WCtl lbs cw c) : PreSplit c.term := by
   rcases hc.term with ht | ht | ht | ht | ht
   · exact .inl ht
   · exact .inr ht
@@ -163,14 +166,14 @@ theorem localStep_preSplit {p : Prog} {cw : Word} {cS : WeakMem.Address} (hcw : 
 
 /-- **A local run of the worker ending before its split starts before it.** -/
 theorem localRun_preSplit {p : Prog} {cw : Word} {cS : WeakMem.Address} (hcw : cw.val = .loc cS 0) {c c' : Ctl}
-    (h : LocalRun p c c') (hc : WCtl cw c) (hp : PreSplit c'.term) : PreSplit c.term := by
+    (h : LocalRun p c c') (hc : WCtl lbs cw c) (hp : PreSplit c'.term) : PreSplit c.term := by
   cases h with
   | refl => exact hp
   | step hs _ => exact localStep_preSplit hcw hs hc
 
 /-- **A local run keeps the worker's control invariant.** -/
 theorem localRun_wCtl {p : Prog} {cw : Word} {cS : WeakMem.Address} (hcw : cw.val = .loc cS 0) {c c' : Ctl}
-    (h : LocalRun p c c') (hc : WCtl cw c) (hwk : PreSplit c.term → WkDecl p) : WCtl cw c' := by
+    (h : LocalRun p c c') (hc : WCtl lbs cw c) (hwk : PreSplit c.term → WkDecl p) : WCtl lbs cw c' := by
   induction h with
   | refl => exact hc
   | step hs _ ih =>
@@ -181,11 +184,11 @@ theorem localRun_wCtl {p : Prog} {cw : Word} {cS : WeakMem.Address} (hcw : cw.va
 /-- **Before its store the worker runs locally to its store**: from a
 control in `WCtl` before the store point, a local run (at any depth) to a
 control at `wkStore` whose environment gives `c`'s word. -/
-theorem localRunS_store {p : Prog} {cw : Word} {c : Ctl} (hc : WCtl cw c)
+theorem localRunS_store {p : Prog} {cw : Word} {c : Ctl} (hc : WCtl lbs cw c)
     (hpre : c.term ≠ wkUnpark ∧ c.term ≠ .ret .unit) (hwk : PreSplit c.term → WkDecl p) :
-    ∃ env, LocalRunS p c ⟨wkStore, env, none⟩ ∧ EnvCJ cw env := by
-  have hbody : ∀ c0 : Ctl, c0.term = wkBody → EnvBody cw c0.env →
-      ∃ env, LocalRunS p c0 ⟨wkStore, env, none⟩ ∧ EnvCJ cw env := by
+    ∃ env, LocalRunS p c ⟨wkStore, env, none⟩ ∧ EnvCJ lbs cw env := by
+  have hbody : ∀ c0 : Ctl, c0.term = wkBody → EnvBody lbs cw c0.env →
+      ∃ env, LocalRunS p c0 ⟨wkStore, env, none⟩ ∧ EnvCJ lbs cw env := by
     intro c0 ht hb
     obtain ⟨u, v, us, jw, hev, hu, hn, ⟨μ, u', hcell, hu'⟩, hj⟩ := hb
     refine ⟨_, .single (localStepS_split (x := "c") (y := "j") (e := wkStore) (by rw [ht]; rfl) hev hu), ?_⟩
@@ -216,7 +219,7 @@ store point, one frame, no type variables, its one promise `t` a message of
 `c`'s `1` at a view covering the store's and above its ordering bound (the
 local run to the store keeps the views), is certified. -/
 theorem certified_pre {p : Prog} {k : Promises.Knobs} {arch : WeakMem.Arch} {s : TermRun.Cfg} {th : TTh} {cw : Word}
-    {cS : WeakMem.Address} {t w : Nat} (hi : s.ths[1]? = some th) (hc : WCtl cw (Ctl.of th))
+    {cS : WeakMem.Address} {t w : Nat} (hi : s.ths[1]? = some th) (hc : WCtl lbs cw (Ctl.of th))
     (hpre : th.term ≠ wkUnpark ∧ th.term ≠ .ret .unit) (hst : th.stack = []) (hσ : th.σs = [])
     (hcw : cw.val = .loc cS 0) (hp : th.promises = [t]) (hm : s.mem[t]? = some ⟨cS, .num 1, w⟩)
     (hmv : Promises.storeMview (wTh th.vs cw) (dataE 1 one) [0] true ≤ w)

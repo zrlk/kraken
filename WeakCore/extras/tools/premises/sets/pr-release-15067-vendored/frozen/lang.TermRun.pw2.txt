@@ -1,0 +1,4 @@
+CoreLang.Wd : Type
+CoreLang.Wd.bits : CoreLang.Wd → Nat
+TermRun.pw2 : CoreLang.Wd → Nat
+  := fun w => 2 ^ w.bits

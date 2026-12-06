@@ -68,10 +68,12 @@ theorem granuleW_thread (hK : PtrRtsThreadGL p) (hk : k.storeDepRts = true)
     (hLay : ∀ l cl, Eg.sto l = some cl → LayT cl.ty) (hsc : TermTyped.ScopeOK p th)
     (hdrf : TermScope.ThScopeI th) (hps : TermScope.ProgScopeOK p = true) (hPT : ProgT p)
     (hFBP : TermFootBP0.FootBP { gOf p k arch c i with pf := fun l => TermOwnG0Defs.PubAt th l } E' th r)
-    (hRP : RetPw th.σs th.stack cx.ret) (hDy : DyFr p annNew (progTgts p) η th.σs th.term) (hBP : BoxPlantSep Eg Tot HP c) :
+    (hRP : RetPw th.σs th.stack cx.ret) (hDy : DyFr p annNew (progTgts p) η th.σs th.term) (hBP : BoxPlantSep Eg Tot HP c)
+    (hKz : ∀ l cl, FreshIn (gOf p k arch c i) th.nalloc r.2.2.nalloc l → E'.sto l = some cl → E'.pfr l ≠ none →
+      cl.owner = some i ∧ Tot' (.own l) = 0 ∧ HP' (.own l) = 0) :
     GranuleW (EgT Eg (gOf p k arch c i) th.nalloc r.2.2.nalloc E' c').sto c'.mem c'.pairs :=
   granuleW_T (S := S) (ρ := ρ) (cx := cx) (F := F)
-    ⟨hK, hk, hb1, hA, X, Y, Z, hS, hKS, hm, hPC, hPfrP, hNCE, hG, hGW, hLay, hsc, hdrf, hps, hPT, hFBP, hRP, hDy, hBP⟩
+    ⟨hK, hk, hb1, hA, X, Y, Z, hS, hKS, hm, hPC, hPfrP, hNCE, hG, hGW, hLay, hsc, hdrf, hps, hPT, hFBP, hRP, hDy, hBP, hKz⟩
 
 /-- **`ptrGL` across a promise step** at a `PCtx`, at the plant map `P` (`hPL`, the `Obligations`
 field `plantL`). -/
@@ -88,6 +90,8 @@ theorem ptrGL_promW {P : AllocLabel → Option Ts} {c : Cfg} {Eg : GEnv} {Tot HP
   TermPtrStab.ptrRtsGL_prom X.hth hPL X.inv.plt hG (TermPtrKey.ownKey_prom_le X hA hdb)
     (TermPtrStab.noEdgeUnpl_of X.inv.promClos X.inv.promInCut) X.inv.fgnClos
     (TermCellOwn.nonPromLbl_ofM X.inv X.inv.cellOwn X.hth) X.inv.boxSto
+    (fun l hl => (X.inv.devFree l (by rw [X.inv.devEq.1, X.inv.devEq.2]; exact hl)).1)
+    (fun l hl => (X.inv.codeFree.2 l (by obtain ⟨Sx, hREx, -⟩ := X.inv.thr j th X.hth; obtain ⟨ρx, ηx, cxx, Rfx, Rsx, hcex, hEOx, -⟩ := hREx; have hEg : Eg.prog = p := (show (CE ηx).prog = (Cut Eg j Sx).prog by rw [hcex]; rfl).symm.trans hEOx.1; rw [← hEg]; exact hl)).1)
     (TermMemRtsProm.memRtsCG_promX X hPL hA hdb hG hFC)
 
 end

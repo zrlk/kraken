@@ -42,6 +42,8 @@ import Spike.Lib.X64WakeInst
 import Spike.Lib.X64WakeMsOfFields
 import Spike.Lib.X64WakeAbOffW
 
+variable {lbs : Nat}
+
 namespace Spike.Lib.X64WakeInstFields
 
 open CoreLang CoreTerm
@@ -80,7 +82,7 @@ variable {pcfg : Scc.Cert.PlaceOK.Config} {o : Scc.Cert.PlaceOK.X64.Out} {Λ : S
   {D : X64WakeW1.WSide {g : Gh // ok g}} {r0 r1 : {g : Gh // ok g} → Range} {passT : State → Prop}
 
 local notation "MI" => wakeM hp i T W ok lab μT hoff
-local notation "QI" => wakeQI hp i T W ok arch R1 μT M D r0 r1 passT
+local notation "QI" => wakeQI lbs hp i T W ok arch R1 μT M D r0 r1 passT
 
 /-- `WCompatX.Gc`. -/
 theorem Gc_I : ∀ w, (QI).G w ((QI).C w).cT 1 := fun _ => WakeG.wakeG_cT _

@@ -1,0 +1,4 @@
+CoreTerm.At : Type
+CoreTerm.At.var : String → CoreTerm.At
+CoreTerm.v : String → CoreTerm.At
+  := fun x => CoreTerm.At.var x

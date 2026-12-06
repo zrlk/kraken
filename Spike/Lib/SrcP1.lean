@@ -1,8 +1,10 @@
 /-
 **The single-thread source parameters** of the compiler theorems
 (`Spike/Lib/LowerA64/Correct.lean`, `Spike/Lib/LowerX64/Correct.lean`):
-`srcP1 arch`, the memory model `arch`, one thread (`cap := 1`), the start at
-`main` (`init := mainInit 1`), no extern step (`hooks = none`).
+`srcP1 arch b`, the memory model `arch`, one thread (`cap := 1`), the start at
+`main` at label base `b` (`init := mainInit b`), no extern step (`hooks = none`).
+A certificate states them at its program's label base, `srcP1 arch (labelBase p)`;
+the compiler theorems hold at every base.
 
 They restrict the source semantics to one thread running `main` from its
 start, with no spawn and no extern call: the programs `Accepted0` admits.
@@ -16,16 +18,17 @@ namespace Spike.Lib
 open Scc.Sem
 
 /-- **The single-thread source parameters**: the memory model `arch`, one
-thread, the `main` start, no extern step. -/
-def srcP1 (arch : WeakMem.Arch) : SrcSem.SrcParams where
+thread, the `main` start at label base `b`, no extern step. -/
+def srcP1 (arch : WeakMem.Arch) (b : Nat) : SrcSem.SrcParams where
   arch := arch
   cap := 1
-  init := SrcSem.mainInit 1
+  init := SrcSem.mainInit b
 
-theorem srcP1_hooks (arch : WeakMem.Arch) : (srcP1 arch).hooks = SrcSem.SrcHooks.none := rfl
+theorem srcP1_hooks (arch : WeakMem.Arch) (b : Nat) : (srcP1 arch b).hooks = SrcSem.SrcHooks.none := rfl
 
-theorem srcP1_init (arch : WeakMem.Arch) :
-    (srcP1 arch).init { SrcSem.mainStart with cap := (srcP1 arch).cap } :=
+/-- The start of `srcP1 arch b` is `main`'s at label base `b` (`A64Consumer.s0 b`). -/
+theorem srcP1_init (arch : WeakMem.Arch) (b : Nat) :
+    (srcP1 arch b).init { SrcSem.mainStart with lbase := b } :=
   rfl
 
 /-- `ret0.w`'s source parameters are the single-thread ones. -/
