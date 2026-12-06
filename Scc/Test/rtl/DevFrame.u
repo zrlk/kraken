@@ -1,0 +1,175 @@
+-- DevFrame: replies built in place in a device TX buffer (untrusted test code, `scc --host
+-- raw` only), for the RTL8168 unit rtl_d2.u.  The buffer is a device byte array
+-- `{Loc dev Array[m] U8 | ini >= m}` with its length; a frame starts at byte base of it.
+--
+-- Write-only: each byte of the reply is stored exactly once, by one plain store, and the
+-- buffer is never read (a CPU read of a device cell may give any value).  Every field is
+-- written from a value taken from the parsed received frame (an ordinary Frm, Frame.u) or
+-- from the unit's own address; the checksums are computed from those values: the IPv4
+-- header checksum from the header fields, the ICMP checksum from the ICMP header fields
+-- and the payload bytes as they are copied from the Frm (reads of ordinary memory only).
+-- A checksum field is written once, when its value is known; the order of the stores does
+-- not matter, since the descriptor's OWN store (a release) comes after all of them.
+--
+--   echoCheck(g, ip)                       0 for an ICMP echo request to ip with correct
+--                                          checksums, else a verdict (below)
+--   devArp{m}(b, mv, base, g, mac, ip)     the ARP reply to the ARP request g
+--   devEcho{m}(b, mv, base, g, mac, ip)    the echo reply to the echo request g
+-- devArp and devEcho give (g, status, length): status 0, 46 (a byte falls outside the
+-- buffer), or 50 (a field of g could not be read).
+--
+-- echoCheck's verdicts: ipCheck's (Frame.u, protocol 1), 35 not to ip, 30 an IPv4 total
+-- length below 28, 32 a wrong ICMP checksum, 31 not an echo request, 50 a field of g could
+-- not be read.
+
+import Frame
+
+-- The RFC 1071 sum s folded to 16 bits (Frame.u's own fold is private).
+def dFold(s : Int) : Int =
+  let hi = bits shr s 16
+  if hi = 0 then
+    ret s
+  else
+    tail dFold((bits and s 65535) + hi)
+
+-- The checksum field for the sum s: the complement of its fold.
+def dSum(s : Int) : Int =
+  ret (bits xor (dFold(s)) 65535)
+
+-- The sum of the four 16-bit words of the 64-bit value w.
+def dWords4(w : Int) : Int =
+  let a = (bits and (bits shr w 48) 65535) + (bits and (bits shr w 32) 65535)
+  let b = (bits and (bits shr w 16) 65535) + (bits and w 65535)
+  ret (a + b)
+
+-- The sum of the two 16-bit words of the 32-bit value v.
+def dWords2(v : Int) : Int =
+  ret ((bits shr v 16) + (bits and v 65535))
+
+-- Buffer bytes o .. o + n - 1 := the n low bytes of v, big-endian, one store each (the
+-- last byte first); ok accumulated (0 when a byte falls outside the buffer).
+def dWBE{m}(a : {Loc dev Array[m] U8 | ini >= m} * Int[m] * Int * Int * Int * Int) : Int =
+  let (b, mv, o, n, v, ok) = a
+  if n = 0 then
+    ret ok
+  else
+    let j = bits wsub n 1
+    let kn = nameI (o + j)
+    iflt kn < mv as i then
+      let p = b[i]
+      let _ = store p (cvt U8 (bits and v 255))
+      tail dWBE{m}(b, mv, o, j, bits shr v 8, ok)
+    else
+      ret 0
+
+-- Frame bytes k .. e-1 to buffer bytes base + k ..; ok accumulated, and sum the RFC 1071
+-- sum of the bytes copied, paired by the parity of k (a byte at an even offset is a word's
+-- high byte: the ICMP message starts at the even offset 34).
+def dCopy{m}(a : {Loc dev Array[m] U8 | ini >= m} * Int[m] * Frm * Int * Int * Int * Int * Int) : Frm * Int * Int =
+  let (b, mv, f, ok, k, e, base, sum) = a
+  if below(k, e) = 1 then
+    let (f1, r, x) = rd8(f, k)
+    let kn = nameI (base + k)
+    iflt kn < mv as i then
+      let p = b[i]
+      let _ = store p (cvt U8 (bits and x 255))
+      let w = bits shl x (bits shl (bits xor (bits and k 1) 1) 3)
+      tail dCopy{m}(b, mv, f1, bits and ok r, k + 1, e, base, sum + w)
+    else
+      ret (f1, 0, sum)
+  else
+    ret (f, ok, sum)
+
+-- The status for the write result ok and the read result r: 0, 46 or 50.
+def dStatus(a : Int * Int) : Int =
+  let (ok, r) = a
+  if r = 0 then
+    ret 50
+  else
+    if ok = 0 then
+      ret 46
+    else
+      ret 0
+
+-- 0 for an ICMP echo request to ip with correct checksums, else a verdict (header).
+def echoCheck(a : Frm * Int) : Frm * Int =
+  let (g, ip) = a
+  let (g1, vi) = ipCheck(g, 1)
+  if vi = 0 then
+    let (g2, k2, di) = rdBE(g1, 30, 4)
+    let (g3, k3, tot) = rdBE(g2, 16, 2)
+    if (bits and k2 k3) = 0 then
+      ret (g3, 50)
+    else
+      if di = ip then
+        if below(tot, 28) = 1 then
+          ret (g3, 30)
+        else
+          tail echoSum(g3, tot + 14)
+      else
+        ret (g3, 35)
+  else
+    ret (g1, vi)
+
+-- echoCheck, second half: the ICMP checksum over bytes 34 .. e-1, then the type and code.
+def echoSum(a : Frm * Int) : Frm * Int =
+  let (g, e) = a
+  let (g1, k1, c) = csumR(g, 34, e)
+  let (g2, k2, tc) = rdBE(g1, 34, 2)
+  if (bits and k1 k2) = 0 then
+    ret (g2, 50)
+  else
+    if c = 0 then
+      if tc = 2048 then
+        ret (g2, 0)
+      else
+        ret (g2, 31)
+    else
+      ret (g2, 32)
+
+-- The ARP reply (42 bytes; the chip pads it) to the ARP request g, at base: to the
+-- requester's MAC and address, from mac and ip.
+def devArp{m}(a : {Loc dev Array[m] U8 | ini >= m} * Int[m] * Int * Frm * Int * Int) : Frm * Int * Int =
+  let (b, mv, base, g, mac, ip) = a
+  let (g1, k1, sha) = rdBE(g, 22, 6)
+  let (g2, k2, spa) = rdBE(g1, 28, 4)
+  let o1 = dWBE{m}(b, mv, base, 6, sha, 1)
+  let o2 = dWBE{m}(b, mv, base + 6, 6, mac, o1)
+  let o3 = dWBE{m}(b, mv, base + 12, 2, 2054, o2)
+  let o4 = dWBE{m}(b, mv, base + 14, 8, 290271170658306, o3)
+  let o5 = dWBE{m}(b, mv, base + 22, 6, mac, o4)
+  let o6 = dWBE{m}(b, mv, base + 28, 4, ip, o5)
+  let o7 = dWBE{m}(b, mv, base + 32, 6, sha, o6)
+  let o8 = dWBE{m}(b, mv, base + 38, 4, spa, o7)
+  ret (g2, dStatus(o8, bits and k1 k2), 42)
+
+-- The echo reply to the echo request g (echoCheck 0), at base: Ethernet and IPv4 headers
+-- (devIp), then the ICMP message (devIcmp); its length is the request's.
+def devEcho{m}(a : {Loc dev Array[m] U8 | ini >= m} * Int[m] * Int * Frm * Int * Int) : Frm * Int * Int =
+  let (b, mv, base, g, mac, ip) = a
+  let (g1, k1, tot) = rdBE(g, 16, 2)
+  let (g2, o, r) = devIp{m}(b, mv, base, g1, mac, ip)
+  let e = tot + 14
+  let (g3, o3, s) = dCopy{m}(b, mv, g2, o, 38, e, base, 0)
+  let o4 = dWBE{m}(b, mv, base + 34, 2, 0, o3)
+  let o5 = dWBE{m}(b, mv, base + 36, 2, dSum(s), o4)
+  ret (g3, dStatus(o5, bits and k1 r), e)
+
+-- Bytes 0 .. 33 of the echo reply: to the requester's MAC from mac; IPv4 bytes 14 .. 21 as
+-- the request's (version, length, TOS, total length, id, flags), TTL 64, protocol 1, the
+-- header checksum, from ip to the requester's address.  (g, ok, read result).
+def devIp{m}(a : {Loc dev Array[m] U8 | ini >= m} * Int[m] * Int * Frm * Int * Int) : Frm * Int * Int =
+  let (b, mv, base, g, mac, ip) = a
+  let (g1, k1, sm) = rdBE(g, 6, 6)
+  let (g2, k2, w14) = rdBE(g1, 14, 8)
+  let (g3, k3, si) = rdBE(g2, 26, 4)
+  let hs = ((dWords4(w14) + 16385) + dWords2(ip)) + dWords2(si)
+  let o1 = dWBE{m}(b, mv, base, 6, sm, 1)
+  let o2 = dWBE{m}(b, mv, base + 6, 6, mac, o1)
+  let o3 = dWBE{m}(b, mv, base + 12, 2, 2048, o2)
+  let o4 = dWBE{m}(b, mv, base + 14, 8, w14, o3)
+  let o5 = dWBE{m}(b, mv, base + 22, 2, 16385, o4)
+  let o6 = dWBE{m}(b, mv, base + 24, 2, dSum(hs), o5)
+  let o7 = dWBE{m}(b, mv, base + 26, 4, ip, o6)
+  let o8 = dWBE{m}(b, mv, base + 30, 4, si, o7)
+  ret (g3, o8, bits and (bits and k1 k2) k3)

@@ -2,8 +2,11 @@
 # reset, MAC, PHY, link), stage R-b (rtl_b.u: R-a, then one ARP request sent by DMA, polled)
 # stage R-c (rtl_c.u: R-b's send ten times, the tally counters dumped before and after)
 # and stage R-d (rtl_d.u: R-c with the start state printed, numbered frames, counted waits
-# and optional PHY/chip resets; four images rtl_d0, rtl_d, rtl_ds and rtl_dw from the one
-# file, rtl_dw with the link wait that waits for auto-negotiation to complete).
+# and optional PHY/chip resets; five images rtl_d0, rtl_d, rtl_ds, rtl_dw and rtl_dws from
+# the one file, rtl_dw and rtl_dws with the link wait that waits for auto-negotiation to
+# complete), and stage R-p (rtl_p.u: R-d's start with its PHY reset, then ARP and ICMP echo
+# replies for a ping from a host on the cable, served for a counted time; with RxSlice.u,
+# the receive side, and DevFrame.u, the replies written in place).
 #
 #   make -C Scc/Test/rtl board        builds .lake/efi/x64/esp.img (and stub.efi) at the
 #                                     repository root: the runtime with $(UNIT).u as its
@@ -16,11 +19,24 @@
 #   make -C Scc/Test/rtl sums         SHA-256 of the unit and the two image files.
 #
 # Variables:
-#   UNIT          rtl_a (default), rtl_b, rtl_c, rtl_d0, rtl_d, rtl_ds or rtl_dw:
-#                 `make -C Scc/Test/rtl board UNIT=rtl_d`. rtl_d0, rtl_ds and rtl_dw are
-#                 rtl_d.u with startReset()/endReset()/linkWaitAn() replaced (0/0/0, 1/0/0
-#                 and 0/0/1; rtl_d.u is 0/1/0), committed as board/rtl_d0_x64.s,
-#                 board/rtl_ds_x64.s and board/rtl_dw_x64.s.
+#   UNIT          rtl_a (default), rtl_b, rtl_c, rtl_d0, rtl_d, rtl_ds, rtl_dw, rtl_dws, rtl_p
+#                 or rtl_ps: `make -C Scc/Test/rtl board UNIT=rtl_d`. rtl_d0, rtl_ds, rtl_dw
+#                 and rtl_dws are rtl_d.u with startReset()/endReset()/linkWaitAn() replaced
+#                 (0/0/0, 1/0/0, 0/0/1 and 1/0/1; rtl_d.u is 0/1/0), committed as
+#                 board/<image>_x64.s. rtl_p and rtl_ps are rtl_p.u with startReset()/
+#                 linkWaitAn() replaced (1/1, as rtl_dws, and 1/0, as rtl_ds), committed as
+#                 board/rtl_p_x64.s and board/rtl_ps_x64.s with the default addresses.
+#   MY_IP, PEER_IP  rtl_p, rtl_ps: the unit's IPv4 address and the peer it sends its ARP
+#                 request to, dotted quads, four fields 0..255 (default 10.0.2.15 and
+#                 10.0.2.2, as in the committed texts). Without SCC, setaddr.py rewrites
+#                 the committed text: the two constant lines and the granule filler they
+#                 move, checked against the assembled text (its header); it stops with a
+#                 message when it cannot derive the text. With SCC the unit is compiled with
+#                 the addresses and setaddr.py's text is compared with it.
+#   SERVE_POLLS, MAX_REPLIES, WAIT_POLLS  rtl_p, rtl_ps, only with SCC: serve's bound in
+#                 rounds (default 32000000, about 60 s on the board), the replies after which
+#                 serve ends (1..65535, default 1000) and the wait after link up in IntrStatus
+#                 reads (default 1600000, about 3 s). Without SCC setting one stops.
 #   RTL_FUNCTION  the NIC's bus:device.function (default 02:00.0, the board's port with the
 #                 cable; the PCI walk would take 01:00.0 first). Empty: the first 10ec:8168.
 #   SCC           a compiler with --start (optional). Unset: the committed text
@@ -61,13 +77,62 @@ unit: $(UNIT_ELF)
 	  board/raw.ld > $(OUT)/rawcheck.txt
 	@echo "rawcheck: ok ($(OUT)/rawcheck.txt)"
 
-# The source of a unit: rtl_d0, rtl_ds and rtl_dw are rtl_d.u with its two reset constants
-# and its link wait constant set.
+# The source of a unit: rtl_d0, rtl_ds, rtl_dw and rtl_dws are rtl_d.u with its two reset
+# constants and its link wait constant set.
 RESETS_rtl_d0 := 0 0 0
 RESETS_rtl_ds := 1 0 0
 RESETS_rtl_dw := 0 0 1
-SRC := $(if $(RESETS_$(UNIT)),$(OUT)/$(UNIT).u,$(UNIT).u)
+RESETS_rtl_dws := 1 0 1
+# The rtl_p images: rtl_p.u with startReset() and linkWaitAn() set, and its addresses and
+# counts.
+PING_rtl_p := 1 1
+PING_rtl_ps := 1 0
+MY_IP ?= 10.0.2.15
+PEER_IP ?= 10.0.2.2
+SERVE_POLLS ?= 32000000
+MAX_REPLIES ?= 1000
+WAIT_POLLS ?= 1600000
+# Those of the counts set on the command line or in the environment (they need SCC).
+COUNTS_SET := $(if $(PING_$(UNIT)),$(strip $(foreach v,SERVE_POLLS MAX_REPLIES WAIT_POLLS,$(if $(filter-out undefined file default,$(origin $(v))),$(v)))))
+# A dotted quad as a number, or status 1 when it is not four fields 0..255.
+IPNUM = awk -v v='$(1)' 'BEGIN { n = split(v, f, "."); x = 0; if (n != 4) exit 1; \
+	  for (i = 1; i <= 4; i++) { if (f[i] !~ /^[0-9]+$$/ || f[i] + 0 > 255) exit 1; \
+	  x = x * 256 + f[i] }; printf "%.0f\n", x }'
+# A decimal count in lo..hi, or status 1.
+COUNT = awk -v v='$(1)' 'BEGIN { if (v !~ /^[0-9]+$$/ || v + 0 < $(2) || v + 0 > $(3)) exit 1; \
+	  printf "%.0f\n", v }'
+SRC := $(if $(RESETS_$(UNIT))$(PING_$(UNIT)),$(OUT)/$(UNIT).u,$(UNIT).u)
 
+ifneq ($(PING_$(UNIT)),)
+$(OUT)/$(UNIT).u: rtl_p.u FORCE
+	mkdir -p $(OUT)
+	my=$$($(call IPNUM,$(MY_IP))) || { echo "MY_IP: not a dotted quad: $(MY_IP)" >&2; exit 2; }; \
+	peer=$$($(call IPNUM,$(PEER_IP))) || { echo "PEER_IP: not a dotted quad: $(PEER_IP)" >&2; exit 2; }; \
+	sp=$$($(call COUNT,$(SERVE_POLLS),1,4294967295)) || { echo "SERVE_POLLS: not a count 1..4294967295: $(SERVE_POLLS)" >&2; exit 2; }; \
+	mr=$$($(call COUNT,$(MAX_REPLIES),1,65535)) || { echo "MAX_REPLIES: not a count 1..65535: $(MAX_REPLIES)" >&2; exit 2; }; \
+	wp=$$($(call COUNT,$(WAIT_POLLS),0,4294967295)) || { echo "WAIT_POLLS: not a count 0..4294967295: $(WAIT_POLLS)" >&2; exit 2; }; \
+	set -- $(PING_$(UNIT)); awk -v S=$$1 -v W=$$2 -v M=$$my -v P=$$peer -v SP=$$sp -v R=$$mr -v WP=$$wp \
+	  '/^def (startReset|linkWaitAn|myIp|peerIp|servePolls|maxReplies|waitPolls)\(/ { \
+	     x = $$2; sub(/\(.*/, "", x); v["startReset"] = S; v["linkWaitAn"] = W; v["myIp"] = M; \
+	     v["peerIp"] = P; v["servePolls"] = SP; v["maxReplies"] = R; v["waitPolls"] = WP; \
+	     print; getline; if ($$0 !~ /^  ret [0-9]+$$/) exit 3; print "  ret " v[x]; c[x]++; next } \
+	   { print } END { if (length(c) != 7) exit 3; for (x in c) if (c[x] != 1) exit 3 }' \
+	  rtl_p.u > $@ || { echo "rtl_p.u: a constant's definition is not as expected" >&2; rm -f $@; exit 2; }
+
+# Without SCC: the committed text with the addresses set by setaddr.py.  With SCC: compiled;
+# with no count set, setaddr.py's text must equal it (a difference is reported).
+$(OUT)/$(UNIT).s: board/$(UNIT)_x64.s setaddr.py FORCE
+	mkdir -p $(OUT)
+	if [ -n "$(SCC)" ]; then \
+	  $(MAKE) --no-print-directory $(SRC) && \
+	  $(SCC) --host raw --start rtl8168 --arch x64 -I ../ping -I . -o $@ $(SRC) && \
+	  { [ -n "$(COUNTS_SET)" ] || { python3 setaddr.py board/$(UNIT)_x64.s $@.sa $(MY_IP) $(PEER_IP) && \
+	      cmp -s $@ $@.sa; } || echo "note: setaddr.py gives a text other than $(SCC)'s; using $(SCC)'s"; }; \
+	elif [ -n "$(COUNTS_SET)" ]; then \
+	  echo "$(COUNTS_SET): set without SCC (the committed text board/$(UNIT)_x64.s has the defaults)" >&2; \
+	  exit 2; \
+	else python3 setaddr.py board/$(UNIT)_x64.s $@ '$(MY_IP)' '$(PEER_IP)'; fi
+else
 $(OUT)/$(UNIT).u: rtl_d.u FORCE
 	mkdir -p $(OUT)
 	set -- $(RESETS_$(UNIT)); awk -v S=$$1 -v E=$$2 -v W=$$3 \
@@ -82,6 +147,7 @@ $(OUT)/$(UNIT).s: board/$(UNIT)_x64.s FORCE
 	  $(SCC) --host raw --start rtl8168 --arch x64 -I ../ping -I . -o $@ $(SRC) && \
 	  { cmp -s $@ board/$(UNIT)_x64.s || echo "note: $(SCC) gives a text other than board/$(UNIT)_x64.s; using it"; }; \
 	else cp board/$(UNIT)_x64.s $@; fi
+endif
 
 $(UNIT_ELF): $(OUT)/$(UNIT).s
 	as -o $(OUT)/$(UNIT).o $<
