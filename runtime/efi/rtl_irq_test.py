@@ -3,7 +3,7 @@
 function's MSI on, and each interrupt tools/rtldev sends must reach the BSP
 and be counted.
 
-Usage: rtl_irq_test.py RTLDEV EFI_DIR WORK [CASE...]
+Usage: [RTL_IRQ=msix] rtl_irq_test.py RTLDEV EFI_DIR WORK [CASE...]
 
 RTLDEV is a built tools/rtldev (build/rtldev; that tool is not in this
 tree); EFI_DIR is .lake/efi with x64/esp.img built with RAW_UNIT_START=rtl8168
@@ -18,13 +18,19 @@ changes again). Cases (default: all):
   msi      rtldev --strict --verbose. Needs the stub's MSI line (capability on,
            INTx off, address 0xFEE00000 | the BSP's APIC id << 12, data = the
            vector), its interrupt-remapping status line, the unit's exit with
-           status 0, rtldev's "interrupt" lines, at least one and none "not
-           sent", and the stub's count at the unit's end equal to them.
+           status 0, MSI as the interrupt QEMU set up for rtldev last,
+           rtldev's "interrupt" lines, at least one and none "not sent", and
+           the stub's count at the unit's end equal to them.
   msi-edge as msi, with --irq-unmask-edge on.
   intx     the negative control: rtldev --intx-only, a function without MSI.
            The stub must refuse it ("no MSI capability") and not run the
            unit, rtldev must send nothing, and the msi check must FAIL on the
            run (the check has teeth).
+With RTL_IRQ=msix (an image built with build.sh's RTL_IRQ=msix) the same
+cases check MSI-X instead: the table's BAR outside the unit's windows, the
+capability on and the function unmasked, entry 0's address and data for the
+BSP and the vector and its Mask Bit clear, every other entry masked, MSI
+off; intx must then be refused for its missing MSI-X capability.
 Exit status 0 when every case passes.
 """
 
@@ -50,8 +56,19 @@ MSI_LINE = re.compile(
     r"MSI-X (?:off|was on: turned off)$", re.M)
 IR_LINE = re.compile(r"^dmar: GSTS [0-9a-f]{8}: interrupt remapping \(IRES\) (on|off), "
                      r"compatibility-format interrupts \(CFIS\) (?:allowed|not allowed)$", re.M)
-COUNT_LINE = re.compile(r"^irq: rtl8168 MSI, vector ([0-9a-f]+): interrupts taken ([0-9a-f]+)$",
-                        re.M)
+MSIX_TABLE_LINE = re.compile(
+    r"^rtl8168: MSI-X table in BAR ([0-4]) at [0-9a-f]+ size [0-9a-f]+: outside the unit's windows "
+    r"\(registers [0-9a-f]+ - [0-9a-f]+, device memory [0-9a-f]+ - [0-9a-f]+\)$", re.M)
+MSIX_LINE = re.compile(
+    r"^rtl8168: MSI-X capability at ([0-9a-f]+): control ([0-9a-f]{4}) \(on, function unmasked, "
+    r"([0-9a-f]+) entries\), table BAR [0-4] \+ [0-9a-f]+, PBA BAR [0-4] \+ [0-9a-f]+\n"
+    r"rtl8168: MSI-X entry 0: address ([0-9a-f]{16}), data ([0-9a-f]{8}) \(vector ([0-9a-f]+), "
+    r"fixed, edge, to APIC id ([0-9a-f]+)\), vector control [0-9a-f]{8} \(unmasked\); "
+    r"other entries masked ([0-9a-f]+) of ([0-9a-f]+); command [0-9a-f]{4} \(INTx off\), "
+    r"MSI (?:off|was on: turned off)$", re.M)
+MSIX = os.environ.get("RTL_IRQ", "msi") == "msix"
+COUNT_LINE = re.compile(r"^irq: rtl8168 %s, vector ([0-9a-f]+): interrupts taken ([0-9a-f]+)$"
+                        % ("MSI-X" if MSIX else "MSI"), re.M)
 EXIT_LINE = re.compile(r"^scc_rt_exit_process: status ([0-9a-f]+)$", re.M)
 
 
@@ -138,15 +155,33 @@ def boot(rtldev, qdir, efi, d, opts, wait):
 def msi_check(text, out, rlog, status):
     """The msi case's check: (list of failures, lines to show)."""
     bad, show = [], []
-    m = MSI_LINE.search(text)
-    show.append(m.group(0) if m else "MSI line MISSING")
-    if m is None:
-        bad.append("no MSI line, or MSI not on with INTx off")
+    vector = None
+    if MSIX:
+        tm = MSIX_TABLE_LINE.search(text)
+        show.append(tm.group(0) if tm else "MSI-X table line MISSING")
+        if tm is None:
+            bad.append("no MSI-X table line, or its BAR not outside the unit's windows")
+        m = MSIX_LINE.search(text)
+        show += m.group(0).split("\n") if m else ["MSI-X lines MISSING"]
+        if m is None:
+            bad.append("no MSI-X lines, or MSI-X not on, the function or entry 0 masked, INTx on")
+        else:
+            address, data = int(m.group(4), 16), int(m.group(5), 16)
+            vector, apic = int(m.group(6), 16), int(m.group(7), 16)
+            if address != 0xFEE00000 | (apic << 12) or data != vector or not 0x40 <= vector <= 0xFE:
+                bad.append("entry 0's address or data is not the one for the BSP and the vector")
+            if m.group(8) != m.group(9) or int(m.group(3), 16) != int(m.group(9), 16) + 1:
+                bad.append("not every other entry is masked")
     else:
-        address, data = int(m.group(3), 16), int(m.group(4), 16)
-        vector, apic = int(m.group(5), 16), int(m.group(6), 16)
-        if address != 0xFEE00000 | (apic << 12) or data != vector or not 0x40 <= vector <= 0xFE:
-            bad.append("the MSI address or data is not the one for the BSP and the vector")
+        m = MSI_LINE.search(text)
+        show.append(m.group(0) if m else "MSI line MISSING")
+        if m is None:
+            bad.append("no MSI line, or MSI not on with INTx off")
+        else:
+            address, data = int(m.group(3), 16), int(m.group(4), 16)
+            vector, apic = int(m.group(5), 16), int(m.group(6), 16)
+            if address != 0xFEE00000 | (apic << 12) or data != vector or not 0x40 <= vector <= 0xFE:
+                bad.append("the MSI address or data is not the one for the BSP and the vector")
     ir = IR_LINE.search(text)
     show.append(ir.group(0) if ir else "interrupt-remapping line MISSING")
     if ir is None:
@@ -160,6 +195,12 @@ def msi_check(text, out, rlog, status):
     show.append("unit: " + (out.strip().splitlines() or ["(no output)"])[-1])
     if not out.endswith("link up 1000 full\n"):
         bad.append("the unit's output does not end with the link up")
+    # Which interrupt QEMU set up for rtldev last (libvfio-user's log line).
+    kinds = re.findall(r"setting IRQ (MSI-X|MSI|INTx) flags", rlog)
+    want = "MSI-X" if MSIX else "MSI"
+    show.append("rtldev: interrupt set up last: %s" % (kinds[-1] if kinds else "none"))
+    if not kinds or kinds[-1] != want:
+        bad.append("QEMU did not set up %s for rtldev last" % want)
     sent = len(re.findall(r"^rtldev\[[0-9.]+\]: interrupt$", rlog, re.M))
     lost = len(re.findall(r"interrupt not sent", rlog))
     show.append("rtldev: interrupts sent %d, not sent %d" % (sent, lost))
@@ -167,7 +208,8 @@ def msi_check(text, out, rlog, status):
         bad.append("rtldev sent no interrupt, or could not send one")
     c = COUNT_LINE.search(text)
     show.append(c.group(0) if c else "count line MISSING")
-    if c is None or int(c.group(2), 16) != sent or (m and int(c.group(1), 16) != int(m.group(5), 16)):
+    if c is None or int(c.group(2), 16) != sent or (vector is not None and
+                                                     int(c.group(1), 16) != vector):
         bad.append("the stub's count is not rtldev's, or for another vector")
     if status == 3 or "REFUSED" in rlog or "strict violation" in rlog:
         bad.append("rtldev refused an access (exit status %d)" % status)
@@ -191,7 +233,8 @@ def main():
                                        wait)
         bad, show = msi_check(text, out, rlog, status)
         if case == "intx":
-            refused = re.search(r"^rtl8168: function refused: no MSI capability$", text, re.M)
+            refused = re.search(r"^rtl8168: function refused: %s$" % (
+                r"no MSI-X capability \(RTL_IRQ=msix\)" if MSIX else "no MSI capability"), text, re.M)
             show = [refused.group(0) if refused else "refusal MISSING"] + show
             neg = []
             if refused is None or "RawUnit not run" not in text:
@@ -203,7 +246,8 @@ def main():
             show.append("msi check on this run: FAIL as it must (%s)" % "; ".join(bad)
                         if bad else "msi check on this run: PASSED")
             bad = neg
-        print("=== %s: rtldev --strict --verbose %s" % (case, " ".join(CASES[case])))
+        print("=== %s%s: rtldev --strict --verbose %s" % (case, " (MSI-X)" if MSIX else "",
+                                                       " ".join(CASES[case])))
         for l in show:
             print("  " + l)
         print("%s: %s%s" % (case, "PASS" if not bad else "FAIL",

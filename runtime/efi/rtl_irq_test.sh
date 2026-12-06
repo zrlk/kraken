@@ -6,7 +6,11 @@
 # binary). Builds .lake/efi/x64/ with the unit in it: rebuild without
 # RAW_UNIT for the other tests.
 #
-# Usage: RTLDEV=<rtldev binary> KRAKEN_QEMU_DIR=<dir> runtime/efi/rtl_irq_test.sh [CASE...]
+# RTL_IRQ=msix builds the image with MSI-X (build.sh) and checks that
+# instead; the default is msi.
+#
+# Usage: RTLDEV=<rtldev binary> KRAKEN_QEMU_DIR=<dir> [RTL_IRQ=msix] \
+#          runtime/efi/rtl_irq_test.sh [CASE...]
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
