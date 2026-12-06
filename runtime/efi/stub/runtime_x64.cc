@@ -5,6 +5,7 @@
 #include "devmem_x64.h"  // SccRtDevmemCreate, SccRtDevmemMap, SccRtDevmemUnmap
 #include "dmar_x64.h"  // PollDmarFaults
 #include "irq_x64.h"  // IrqPrintCounts
+#include "line_x64.h"  // SccRtRebind
 #include "stack_x64.h"  // the stack pool, SccRtStackTake, SccRtStackRelease
 #include "start.h"  // SccStartBlock, and its layout checks
 #include "x64.h"
@@ -277,9 +278,8 @@ KRAKEN_SCC_ABI void SccRtUnpark(SccTcb* t) {
 
 [[noreturn]] KRAKEN_SCC_ABI void SccRtSpawn() { NotProvided(kSccRtSpawn); }
 
-// Slots 17-23: numbered now, provided later (17: line slots; 18-23:
-// lendable buffers).
-[[noreturn]] KRAKEN_SCC_ABI void SccRtRebind() { NotProvided(kSccRtRebind); }
+// Slot 17, scc_rt_rebind: line_x64.cc (SccRtRebind). Slots 18-23:
+// numbered now, provided later (lendable buffers).
 [[noreturn]] KRAKEN_SCC_ABI void SccRtLnTry() { NotProvided(kSccRtLnTry); }
 [[noreturn]] KRAKEN_SCC_ABI void SccRtLnNew() { NotProvided(kSccRtLnNew); }
 [[noreturn]] KRAKEN_SCC_ABI void SccRtLend() { NotProvided(kSccRtLend); }

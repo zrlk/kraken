@@ -299,6 +299,71 @@ IrqCallHandler:
   pop rdi
   ret
 
+; LineEntry(rdi: slot, rsi: vector), System V: an interrupt line's handler
+; in the vector registry (line_x64.h), called by IrqDispatch through
+; IrqCallHandler, which with isr_standard_stub has saved rax, rcx, rdx,
+; rsi, rdi, r8-r11 and xmm0-xmm15. The bound handler is unit code that may
+; change any register, so LineEntry saves the rest of the general
+; registers (rbx, rbp, r12-r15) and the whole extended state (XSAVE of
+; every component XCR0 enables: x87, MXCSR, the ymm upper halves, ...) in
+; gLineXsave, one area: handlers do not nest (IF = 0 throughout) and lines
+; are taken by one CPU. Then one aligned 16-byte load of the slot's
+; closure (code, env), and code(env) if code is not 0, with rdi = env, rsp
+; 16-byte aligned at the call and DF clear; its rsp is kept in
+; gLineSavedRsp, since the handler may change rbp as well.
+        global LineEntry
+LineEntry:
+  push rbx
+  push rbp
+  push r12
+  push r13
+  push r14
+  push r15
+  mov r12, rdi
+  mov rbx, [gLineXsave]
+  mov eax, -1
+  mov edx, -1
+  xsave64 [rbx]
+  movdqa xmm0, [r12 + 16]  ; the closure, one 16-byte access
+  movq rax, xmm0           ; code
+  punpckhqdq xmm0, xmm0
+  movq rdi, xmm0           ; env
+  test rax, rax
+  jz .restore
+  inc qword [r12 + 56]     ; LineSlot::runs
+  mov [gLineSavedRsp], rsp
+  and rsp, -16
+  cld
+  call rax
+  mov rsp, [gLineSavedRsp]
+.restore:
+  mov rbx, [gLineXsave]
+  mov eax, -1
+  mov edx, -1
+  xrstor64 [rbx]
+  pop r15
+  pop r14
+  pop r13
+  pop r12
+  pop rbp
+  pop rbx
+  ret
+
+; LineSwapClosure(rdi: closure, rsi: code, rdx: env, rcx: old), System V:
+; old[0..1] := closure[0..1] with one aligned 16-byte load, then
+; closure[0..1] := (code, env) with one aligned 16-byte store (atomic on
+; processors with AVX, SDM Vol. 3A 11.1.1; rebind calls it with
+; interrupts masked on the only CPU that takes the line either way).
+        global LineSwapClosure
+LineSwapClosure:
+  movdqa xmm0, [rdi]
+  movq xmm1, rsi
+  movq xmm2, rdx
+  punpcklqdq xmm1, xmm2
+  movdqa [rdi], xmm1
+  movdqu [rcx], xmm0
+  ret
+
 %macro ISR_STANDARD 1
   global InitIsr%1
   InitIsr%1:
@@ -373,3 +438,17 @@ IrqCallHandler:
   ISR_STANDARD intnum
 %assign intnum intnum + 1
 %endrep
+
+; LineEntry's state: the XSAVE area (line_x64.cc zeroes it and sets
+; gLineXsave on the first LineCreate; XsaveAreaBytes must fit) and the
+; handler's saved rsp.
+        section .data
+        global gLineXsave
+        global gLineSavedRsp
+        global gLineXsaveAreaBytes
+gLineXsave: dq 0
+gLineSavedRsp: dq 0
+gLineXsaveAreaBytes: dq 16384
+        section .bss align=64
+        global gLineXsaveArea
+gLineXsaveArea: resb 16384
