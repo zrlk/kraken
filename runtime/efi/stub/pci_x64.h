@@ -117,7 +117,7 @@ struct Rtl8168Fn {
 // decoding and bus mastering off (StartBusMastering turns that on later),
 // relaxed ordering and no snoop off. Writes no device register. Says on the
 // display which function it chose, and refuses it (returns false) if it is
-// not a 10ec:8168 or its BAR 2 is not usable. Same rules for calling it as
+// not a 10ec:8168, has no MSI capability, or its BAR 2 is not usable. Same rules for calling it as
 // FindVirtioNet; call one of the two, once.
 bool FindRtl8168(const PciFunctionId* select, Rtl8168Fn* out);
 

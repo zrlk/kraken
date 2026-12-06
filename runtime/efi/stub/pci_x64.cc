@@ -512,8 +512,13 @@ const PciFunctionId* RtlFunctionSelector() { return KRAKEN_RTL_FUNCTION ? &kRtlF
 // returns false, with its command register as the firmware left it. No
 // register of the chip is read or written: the unit resets and initialises
 // it.
+static uint8_t FindCapability(ConfigSpace c, uint8_t id);
+
 static bool SetupRtl8168(ConfigSpace c, Rtl8168Fn* out) {
   if ((c.r8(kCfgHeaderType) & 0x7F) != 0) return Refuse("rtl8168", "not a type 0 header");
+  // Its interrupts come as MSI (EnableMsi); INTx would need the I/O APIC
+  // and the ACPI routing tables, which the stub does not read.
+  if (FindCapability(c, kPCICapabilityMSI) == 0) return Refuse("rtl8168", "no MSI capability");
   uint64_t bar, size;
   if (!SizeMemoryBar(c, kRtl8168Bar, "rtl8168", &bar, &size)) return false;
   // Port I/O decoding off as well: the unit uses BAR 2 only.

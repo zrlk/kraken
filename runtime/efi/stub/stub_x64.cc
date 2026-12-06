@@ -740,6 +740,46 @@ static bool HandOutFunction(bool have, const PciFunctionId& id, const char* name
   return true;
 }
 
+// The RTL8168's MSI handler (StartRtl8168Msi). IrqDispatch counts its
+// runs; it does nothing else yet: the unit polls the chip's IntrStatus.
+KRAKEN_SCC_ABI static void Rtl8168Interrupt(uint64_t, uint64_t) {}
+
+// Turns the RTL8168's MSI on, once its bus mastering is (an MSI is a memory
+// write): a device vector for it (Rtl8168Interrupt), compatibility-format
+// interrupts let through its remapping unit
+// (DmarAllowCompatibilityInterrupts), and its MSI pointed at the BSP
+// (EnableMsi), which takes every interrupt of the function. Says what the
+// capability reads afterwards.
+static void StartRtl8168Msi(const PciFunctionId& id) {
+  uint32_t vector = IrqAllocate(&Rtl8168Interrupt, 0, "rtl8168 MSI");
+  if (vector == 0) PANIC("rtl8168: no device vector left for its MSI");
+  DmarAllowCompatibilityInterrupts();
+  uint32_t eax, ebx, ecx, edx;
+  __cpuid(1, eax, ebx, ecx, edx);
+  uint8_t bsp_apic_id = ebx >> 24;  // initial APIC ID: EBX bits 31:24
+  MsiState s = EnableMsi(id, bsp_apic_id, vector);
+  if (s.cap == 0) PANIC("rtl8168: its MSI capability is gone");  // checked by FindRtl8168
+  DisplayString("rtl8168: MSI capability at ");
+  DisplayUint64(s.cap);
+  DisplayString(": control ");
+  DisplayHex(s.control, 4);
+  DisplayString((s.control & kPCIMSIEnable) ? " (on" : " (OFF");
+  DisplayString((s.control & kPCIMSI64BitCapable) ? ", 64-bit" : ", 32-bit");
+  DisplayString((s.control & kPCIMSIPerVectorMasking) ? ", maskable)" : ", not maskable)");
+  DisplayString(", address ");
+  DisplayHex(s.address, 16);
+  DisplayString(", data ");
+  DisplayHex(s.data, 4);
+  DisplayString(" (vector ");
+  DisplayUint64(vector);
+  DisplayString(", fixed, edge, to APIC id ");
+  DisplayUint64(bsp_apic_id);
+  DisplayString("), command ");
+  DisplayHex(s.command, 4);
+  DisplayString((s.command & kPCICommandInterruptDisable) ? " (INTx off)" : " (INTx ON)");
+  DisplayString(s.msix_was_on ? ", MSI-X was on: turned off\n" : ", MSI-X off\n");
+}
+
 // Finds and sets up the PCI functions raw units may use, before the APs
 // start, as MapRuntimeStartImage: the RTL8168 for a unit that takes one,
 // else the virtio-net function (also for a unit without a start argument:
@@ -756,6 +796,7 @@ static void SetupPciFunctions() {
     PciFunctionId id = {fn.segment, fn.bus, fn.dev, fn.fn};
     gHaveRtl8168 = HandOutFunction(gHaveRtl8168, id, "rtl8168", &domain);
     if (!gHaveRtl8168) return;
+    StartRtl8168Msi(id);
     BuildRtl8168Pkg();
     DevMemAddDevice(reinterpret_cast<uint64_t>(&gRtl8168Object), domain);
     return;
