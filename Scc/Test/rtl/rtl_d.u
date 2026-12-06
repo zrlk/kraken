@@ -58,8 +58,27 @@
 -- not do either.  At start, Linux's rtl_hw_init_8168g (:6297) clears MCU NOW_IS_OOB and
 -- waits for the shared FIFO (MAC OCP 0xe8de); rtl_d does neither.
 --
--- Three board images come from this file, differing only in the two constants (the
--- Makefile's UNIT): rtl_d0 none, rtl_d endReset() = 1, rtl_ds startReset() = 1.
+-- Four board images come from this file, differing only in three constants (the
+-- Makefile's UNIT): rtl_d0 none, rtl_d endReset() = 1, rtl_ds startReset() = 1, rtl_dw
+-- linkWaitAn() = 1.
+--
+-- linkWaitAn() = 1 changes the link wait and nothing else.  On the board, without the PHY
+-- reset at the start (rtl_d0, rtl_d), the first five frames were lost on every boot
+-- although the chip counted all twenty sent; at "link0" BMSR had the link bit and
+-- auto-negotiation complete clear and the link partner's ability read 0, after the unit
+-- had printed "link up".  With the PHY reset at the start (rtl_ds) all twenty arrived.  The
+-- likely cause: the link wait read BMSR at once after the BMCR write that restarts
+-- auto-negotiation, before the PHY had dropped the link it kept on standby power, saw the
+-- link bit set and went on, and the PHY then negotiated again for some seconds.  With
+-- linkWaitAn() = 1 the wait follows Linux's genphy_update_link
+-- (drivers/net/phy/phy_device.c): BMSR is first read one poll interval (255 reads of
+-- IntrStatus) after the BMCR write, not at once; it is read twice, since its link bit
+-- latches low (Linux reads it a second time when the first read shows no link; here the
+-- second read always decides); and the link counts as up only when that read has both the
+-- link (bit 2) and auto-negotiation complete (bit 5), as Linux treats the link as down
+-- while auto-negotiation is enabled and not complete.  The bound (linkPolls()), the timeout
+-- status 16 and linkUp's PHYstatus check stay.  It prints "wait <first BMSR><second BMSR>
+-- <polls used>" before "link up", so the time the link took shows.
 --
 -- The waits are counts of IntrStatus reads, not times: the unit has no time source (the
 -- package's ticks_per_second cannot be used without a counter read).  They are sized from
@@ -75,12 +94,13 @@
 --
 -- Every loop is bounded by a count, and each bound that runs out prints its own line.
 --
--- Output lines: R-c's "xid", "misc", "cpcmd", "rxcfg", "txcfg", "mac", "eri", "phy",
--- "link up <speed> <duplex>"; "link0 <BMSR 4 hex> <ANLPAR 4 hex>"; "tally0 <TxOk> <TxErr>
--- <TxAbort> <TxUnderrun>"; "polls <waitPolls 8 hex> <gapPolls 8 hex>"; "link1 <BMSR>
--- <ANLPAR>"; twenty "tx <i 2 hex> <opts1>"; "intr <4>", "txcfg <8>", "cmd <2>"; "tx ok
--- <length>"; "tally1 ..."; "reset <BMCR> <ChipCmd>" (rtl_d).  Failures: "timeout link", "timeout txok", "timeout tally";
--- "err <hex byte>" for the status.
+-- Output lines: R-c's "xid", "misc", "cpcmd", "rxcfg", "txcfg", "mac", "eri", "phy", "wait
+-- <8 hex> <8 hex>" (rtl_dw), "link up <speed> <duplex>"; "link0 <BMSR 4 hex> <ANLPAR 4
+-- hex>"; "tally0 <TxOk> <TxErr> <TxAbort> <TxUnderrun>"; "polls <waitPolls 8 hex>
+-- <gapPolls 8 hex>"; "link1 <BMSR> <ANLPAR>"; twenty "tx <i 2 hex> <opts1>"; "intr <4>",
+-- "txcfg <8>", "cmd <2>"; "tx ok <length>"; "tally1 ..."; "reset <BMCR> <ChipCmd>"
+-- (rtl_d).  Failures: "timeout link", "timeout txok", "timeout tally"; "err <hex byte>" for
+-- the status.
 --
 -- Result (the exit status): R-c's (0, 1-18, 32-55); 7 also when a PHY read for "link0" or
 -- "link1" fails (the values then print as 0 and the run goes on); 56 the PHY soft reset
@@ -401,7 +421,10 @@ def phyUp2{d}(a : Dev[d] * Reg[d, 8, rw] * Reg[d, 16, rw] * Reg[d, 16, rw] * Reg
       tail sFail{d}(dv, 9)
     else
       let im1 = mmioWriteD[d, 16, rw, rel] (dv, (im, cvt U16 32))
-      tail loop{d}(dv, tp, is, g2, cmd, txc, cal, cah, st, linkPolls(()), 0)
+      if linkWaitAn(()) = 1 then
+        tail loop{d}(dv, tp, is, g2, cmd, txc, cal, cah, st, linkPolls(()), 255)
+      else
+        tail loop{d}(dv, tp, is, g2, cmd, txc, cal, cah, st, linkPolls(()), 0)
 
 -- The PHY id (0xa404, 0xa406), printed and checked, then phyUp.
 def phyId{d}(a : Dev[d] * Reg[d, 8, rw] * Reg[d, 16, rw] * Reg[d, 16, rw] * Reg[d, 32, rw] * Reg[d, 8, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Net) : CB * Unit =
@@ -694,13 +717,20 @@ def gapPolls(u : Unit) : Int =
 -- 1: the take-back from the standby firmware and a PHY soft reset at the start (image
 -- rtl_ds; the header).  The Makefile and
 -- run_qemu.sh build the other images by replacing the line after "def" (keep the value
--- there): rtl_d0 0 and 0, rtl_d (this file as it is) 0 and 1, rtl_ds 1 and 0.
+-- there): rtl_d0 0 and 0, rtl_d (this file as it is) 0 and 1, rtl_ds 1 and 0, rtl_dw
+-- 0 and 0 (with linkWaitAn() = 1).
 def startReset(u : Unit) : Int =
   ret 0
 
 -- 1: a PHY soft reset and a chip reset at the end (image rtl_d).  As startReset().
 def endReset(u : Unit) : Int =
   ret 1
+
+-- 1: the link wait of image rtl_dw (the header): the first BMSR read one poll interval
+-- after the BMCR write, BMSR read twice, the link up only with bits 2 and 5 set.  0 in the
+-- other images.  The Makefile replaces the line after "def", as for startReset().
+def linkWaitAn(u : Unit) : Int =
+  ret 0
 
 -- The take-back's waits, counts of IntrStatus reads (at most 1.88 us each, the header): about
 -- 1 ms after TE and RE are cleared, about 10 ms after each MAC OCP 0xe8de write.
@@ -1078,21 +1108,49 @@ def loop{d}(a : Dev[d] * Reg[d, 8, rw] * Reg[d, 16, rw] * Reg[d, 32, rw] * Reg[d
       let is2 = mmioWriteD[d, 16, rw, rel] (dv, (is1, cvt U16 32))
       tail bmsr{d}(dv, tp, is2, g, cmd, txc, cal, cah, st, n)
 
--- BMSR: the link is up (bit 2), or back to polling.
+-- BMSR: the link is up (bit 2), or back to polling.  With linkWaitAn() = 1, bmsrAn.
 def bmsr{d}(a : Dev[d] * Reg[d, 8, rw] * Reg[d, 16, rw] * Reg[d, 32, rw] * Reg[d, 8, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Net * Int) : CB * Unit =
   let (dv, tp, is, g, cmd, txc, cal, cah, st, n) = a
-  let (g1, b, ok) = phyRead{d}(dv, g, 41986)
-  if ok = 0 then
+  if linkWaitAn(()) = 1 then
+    tail bmsrAn{d}(dv, tp, is, g, cmd, txc, cal, cah, st, n)
+  else
+    let (g1, b, ok) = phyRead{d}(dv, g, 41986)
+    if ok = 0 then
+      tail sFail{d}(dv, 7)
+    else
+      if (bits and b 4) = 0 then
+        if n = 0 then
+          let _ = pText(2338623227815618932, 1802398060, 0)
+          tail sFail{d}(dv, 16)
+        else
+          tail loop{d}(dv, tp, is, g1, cmd, txc, cal, cah, st, bits wsub n 1, 255)
+      else
+        tail linkUp{d}(dv, tp, is, g1, cmd, txc, cal, cah, st)
+
+-- With linkWaitAn() = 1 (the header): BMSR read twice (its link bit latches low, so the
+-- second read is the present state); the link is up when the second read has the link
+-- (bit 2) and auto-negotiation complete (bit 5): "wait <first read><second read> <polls
+-- used>", then linkUp; else back to polling, as bmsr.
+def bmsrAn{d}(a : Dev[d] * Reg[d, 8, rw] * Reg[d, 16, rw] * Reg[d, 32, rw] * Reg[d, 8, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Net * Int) : CB * Unit =
+  let (dv, tp, is, g, cmd, txc, cal, cah, st, n) = a
+  let (g1, b1, ok1) = phyRead{d}(dv, g, 41986)
+  let (g2, b2, ok2) = phyRead{d}(dv, g1, 41986)
+  if ok1 = 0 then
     tail sFail{d}(dv, 7)
   else
-    if (bits and b 4) = 0 then
-      if n = 0 then
-        let _ = pText(2338623227815618932, 1802398060, 0)
-        tail sFail{d}(dv, 16)
-      else
-        tail loop{d}(dv, tp, is, g1, cmd, txc, cal, cah, st, bits wsub n 1, 255)
+    if ok2 = 0 then
+      tail sFail{d}(dv, 7)
     else
-      tail linkUp{d}(dv, tp, is, g1, cmd, txc, cal, cah, st)
+      if (bits and b2 36) = 36 then
+        let lp = linkPolls(())
+        let _ = pLine(1953063287, bits or (bits shl b1 16) b2, 8, bits wsub lp n, 8)
+        tail linkUp{d}(dv, tp, is, g2, cmd, txc, cal, cah, st)
+      else
+        if n = 0 then
+          let _ = pText(2338623227815618932, 1802398060, 0)
+          tail sFail{d}(dv, 16)
+        else
+          tail loop{d}(dv, tp, is, g2, cmd, txc, cal, cah, st, bits wsub n 1, 255)
 
 -- ---------------------------------------------------------------- main
 
