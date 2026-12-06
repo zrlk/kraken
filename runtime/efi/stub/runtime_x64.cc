@@ -4,6 +4,7 @@
 #include "runtime_x64.h"
 #include "devmem_x64.h"  // SccRtDevmemCreate, SccRtDevmemMap, SccRtDevmemUnmap
 #include "dmar_x64.h"  // PollDmarFaults
+#include "irq_x64.h"  // IrqPrintCounts
 #include "stack_x64.h"  // the stack pool, SccRtStackTake, SccRtStackRelease
 #include "start.h"  // SccStartBlock, and its layout checks
 #include "x64.h"
@@ -247,6 +248,7 @@ KRAKEN_SCC_ABI void SccRtUnpark(SccTcb* t) {
 [[noreturn]] KRAKEN_SCC_ABI static void ExitOnKernelStack(uint64_t status, uint64_t, uint64_t) {
   disable_interrupts();
   StackReport();
+  IrqPrintCounts();
   if (gParkCalls != 0) {
     DisplayString("park: calls ");
     DisplayUint64(gParkCalls);

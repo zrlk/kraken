@@ -14,12 +14,13 @@ extern "C" void IrqCallHandler(IrqHandler handler, uint64_t env, uint64_t vector
 // The next vector IrqAllocate hands out.
 static uint32_t gIrqNextVector = kIrqFirstDeviceVector;
 
-uint32_t IrqAllocate(IrqHandler handler, uint64_t env) {
+uint32_t IrqAllocate(IrqHandler handler, uint64_t env, const char* name) {
   uint32_t vector = __atomic_fetch_add(&gIrqNextVector, 1, __ATOMIC_RELAXED);
   if (vector > kIrqLastDeviceVector) return 0;
   IrqVector& v = gIrqVectors[vector];
   v.env = env;
   v.count = 0;
+  v.name = name;
   // Published last: IrqDispatch reads env only after it sees the handler.
   __atomic_store_n(&v.handler, handler, __ATOMIC_RELEASE);
   return vector;
@@ -32,6 +33,20 @@ bool IrqDispatch(uint64_t vector) {
   __atomic_fetch_add(&v.count, 1, __ATOMIC_RELAXED);
   IrqCallHandler(handler, v.env, vector);
   return true;
+}
+
+void IrqPrintCounts() {
+  for (uint32_t vector = kIrqFirstDeviceVector; vector <= kIrqLastDeviceVector; ++vector) {
+    const IrqVector& v = gIrqVectors[vector];
+    if (__atomic_load_n(&v.handler, __ATOMIC_ACQUIRE) == nullptr || v.name == nullptr) continue;
+    DisplayString("irq: ");
+    DisplayString(v.name);
+    DisplayString(", vector ");
+    DisplayUint64(vector);
+    DisplayString(": interrupts taken ");
+    DisplayUint64(__atomic_load_n(&v.count, __ATOMIC_RELAXED));
+    DisplayString("\n");
+  }
 }
 
 void IrqPrintCpuFeatures() {

@@ -33,6 +33,7 @@ struct IrqVector {
   IrqHandler handler;  // null: not registered
   uint64_t env;
   uint64_t count;      // the handler's runs
+  const char* name;    // for IrqPrintCounts; null: not printed
 };
 
 /* The first and the last vector IrqAllocate hands out (0xFF is the
@@ -44,8 +45,13 @@ constexpr uint32_t kIrqLastDeviceVector = 0xFE;
 extern IrqVector gIrqVectors[256];
 
 /* Registers `handler` with `env` on the next free device vector and
-   returns the vector, or 0 when none is left. Any CPU, any time. */
-uint32_t IrqAllocate(IrqHandler handler, uint64_t env);
+   returns the vector, or 0 when none is left. Any CPU, any time. A vector
+   with a `name` is counted in IrqPrintCounts. */
+uint32_t IrqAllocate(IrqHandler handler, uint64_t env, const char* name = nullptr);
+
+/* Prints one line per device vector registered with a name: "irq: NAME,
+   vector V: interrupts taken N" (V and N in hex). At the unit's end. */
+void IrqPrintCounts();
 
 /* InterruptStub's part: runs the handler registered on `vector` and counts
    the run; false (and nothing run) if there is none. The caller sends the
