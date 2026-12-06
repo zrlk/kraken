@@ -27,10 +27,19 @@ struct Mapping {
 };
 
 // One creation: [base, base + bytes), whole pages. Never removed.
+// A lendable buffer (scc_rt_ln_try / scc_rt_ln_new) is a record too: its
+// cells start a page into it, at `cells` (page-aligned), so that the word
+// below them, scc's array header, lies on a page the device is never given;
+// only the cells' pages [cells, base + bytes) are ever mapped.
 struct Record {
   uint64_t base, bytes;
   uint64_t created_for;  // the device handle create was given
   Mapping map[kDevMemMapsPerAlloc];
+  bool lendable;     // made by ln_try; then the fields below
+  bool reserved;     // ln_try reserved it; ln_new has not handed it out yet
+  uint64_t cells;    // the cells' address (ln_new's result, the token, the bus word)
+  uint64_t k;        // its cells (8 bytes each)
+  uint64_t lent_to;  // the device it is lent to (lend), 0 while it is the unit's
 };
 
 // Every device may map an allocation at once: the "mapped for 4 devices"
@@ -91,12 +100,62 @@ DmarDomain* DomainOf(uint64_t h) {
   return nullptr;
 }
 
-// The creation that starts exactly at base, or null.
+// The creation (not a lendable buffer) that starts exactly at base, or null.
 Record* FindRecord(uint64_t base) {
   for (uint64_t i = 0; i < gRecordCount; ++i) {
-    if (gRecords[i].base == base) return &gRecords[i];
+    if (gRecords[i].base == base && !gRecords[i].lendable) return &gRecords[i];
   }
   return nullptr;
+}
+
+// The lendable buffer ln_new handed out whose cells start exactly at q, or
+// null.
+Record* FindLendable(uint64_t q) {
+  for (uint64_t i = 0; i < gRecordCount; ++i) {
+    Record& r = gRecords[i];
+    if (r.lendable && !r.reserved && r.cells == q) return &r;
+  }
+  return nullptr;
+}
+
+// r's live mapping for the device dev, or null.
+Mapping* LiveMapping(Record* r, uint64_t dev) {
+  for (Mapping& m : r->map) {
+    if (m.live && m.dev == dev) return &m;
+  }
+  return nullptr;
+}
+
+// Takes [base, base + size) from the pool at alignment a (a power of two of
+// at least a page) for a new record, and charges it to the heap budget as
+// 16-byte cells. Returns the record, zeroed and recorded, or null (saying
+// why as `what`'s refusal) with nothing taken or charged.
+Record* NewRecord(const char* what, uint64_t size, uint64_t a, uint64_t dev) {
+  uint64_t base = (gPoolNext + a - 1) & ~(a - 1);
+  if (base > gPoolHi || size > gPoolHi - base) {
+    Say(what, "the pool is exhausted");
+    return nullptr;
+  }
+  if (gRecordCount == gRecordLimit) {
+    Say(what, "the record table is full");
+    return nullptr;
+  }
+  // Charged last, when nothing else can refuse, so a refused creation
+  // charges nothing (R6.8): the allocation's bytes as 16-byte cells.
+  if (!HeapCharge(size / 16)) {
+    Say(what, "the heap budget would be crossed");
+    return nullptr;
+  }
+  // The pool was zeroed when it was reserved and nothing reuses it; zero
+  // again so that the guarantee does not rest on that.
+  memset(reinterpret_cast<void*>(base), 0, size);
+  gPoolNext = base + size;
+  Record& r = gRecords[gRecordCount++];
+  r = {};
+  r.base = base;
+  r.bytes = size;
+  r.created_for = dev;
+  return &r;
 }
 
 }  // namespace
@@ -156,32 +215,8 @@ KRAKEN_SCC_ABI uint64_t SccRtDevmemCreate(uint64_t dev, uint64_t bytes, uint64_t
     return 0;
   }
   uint64_t size = (bytes + kPage - 1) & ~(kPage - 1);
-  uint64_t a = align < kPage ? kPage : align;
-  uint64_t base = (gPoolNext + a - 1) & ~(a - 1);
-  if (base > gPoolHi || size > gPoolHi - base) {
-    Say("create", "the pool is exhausted");
-    return 0;
-  }
-  if (gRecordCount == gRecordLimit) {
-    Say("create", "the record table is full");
-    return 0;
-  }
-  // Charged last, when nothing else can refuse, so a refused creation
-  // charges nothing (R6.8): the allocation's bytes as 16-byte cells.
-  if (!HeapCharge(size / 16)) {
-    Say("create", "the heap budget would be crossed");
-    return 0;
-  }
-  // The pool was zeroed when it was reserved and nothing reuses it; zero
-  // again so that the guarantee does not rest on that.
-  memset(reinterpret_cast<void*>(base), 0, size);
-  gPoolNext = base + size;
-  Record& r = gRecords[gRecordCount++];
-  r = {};
-  r.base = base;
-  r.bytes = size;
-  r.created_for = dev;
-  return base;
+  Record* r = NewRecord("create", size, align < kPage ? kPage : align, dev);
+  return r != nullptr ? r->base : 0;
 }
 
 uint64_t DevMemMapFor(uint64_t dev, uint64_t base, bool writable) {
@@ -233,19 +268,19 @@ KRAKEN_SCC_ABI void SccRtDevmemUnmap(uint64_t dev, uint64_t bus) {
   Locked lock;
   const Device* d = FindDevice(dev);
   Record* r = d == nullptr ? nullptr : FindRecord(bus);
-  Mapping* live = nullptr;
-  if (r != nullptr) {
-    for (Mapping& m : r->map) {
-      if (m.live && m.dev == dev) live = &m;
-    }
-  }
+  // A lendable buffer's read-only mapping (devmap_o) ends here too, but not
+  // a lend: that ends with take_back.
+  Record* lendable = d == nullptr || r != nullptr ? nullptr : FindLendable(bus);
+  if (lendable != nullptr && lendable->lent_to == 0) r = lendable;
+  Mapping* live = r == nullptr ? nullptr : LiveMapping(r, dev);
   if (live == nullptr) {
     ++gRefusedUnmaps;
     Say("unmap", d == nullptr ? "not a device handle; nothing changed"
                               : "no live mapping of that word for the device; nothing changed");
     return;
   }
-  DmarUnmap(d->domain, r->base, r->base + r->bytes);
+  uint64_t lo = r->lendable ? r->cells : r->base;
+  DmarUnmap(d->domain, lo, r->base + r->bytes);
   live->live = false;
 }
 
@@ -263,4 +298,138 @@ uint64_t DevMemRecordCount() {
 uint64_t DevMemRefusedUnmaps() {
   Locked lock;
   return gRefusedUnmaps;
+}
+
+/* ----------------------------------------------------------------------
+ * Lendable buffers, slots 18-23 (devmem_x64.h)
+ * -------------------------------------------------------------------- */
+
+namespace {
+
+// The largest buffer, in cells: the pool's size bounds it anyway; this
+// keeps 8 * k from wrapping.
+constexpr uint64_t kLendMaxCells = uint64_t{1} << 40;
+
+// The pool taken by a buffer of k cells: a page for the header word, then
+// the cells' pages.
+uint64_t LendBytes(uint64_t k) { return kPage + ((8 * k + kPage - 1) & ~(kPage - 1)); }
+
+// A broken contract of a lend routine (slot n): a fault frame, the unit
+// ends.
+[[noreturn]] void LendFault(uint64_t slot, const char* why) {
+  UnitFault(slot, UnitReturnAddress(), why);
+}
+
+}  // namespace
+
+KRAKEN_SCC_ABI uint64_t SccRtLnTry(uint64_t dev, uint64_t k) {
+  Locked lock;
+  const Device* d = FindDevice(dev);
+  if (d == nullptr || d->domain == nullptr) {
+    Say("ln_try", "not a device handle with a translation domain");
+    return 0;
+  }
+  if (k == 0 || k > kLendMaxCells || LendBytes(k) > gPoolHi - gPoolLo) {
+    Say("ln_try", "0 cells, or more than the pool holds");
+    return 0;
+  }
+  // The reservation is the buffer itself, made and charged now, so that
+  // ln_new cannot fail.
+  Record* r = NewRecord("ln_try", LendBytes(k), kPage, dev);
+  if (r == nullptr) return 0;
+  r->lendable = true;
+  r->reserved = true;
+  r->cells = r->base + kPage;
+  r->k = k;
+  return 1;
+}
+
+KRAKEN_SCC_ABI uint64_t SccRtLnNew(uint64_t dev, uint64_t k) {
+  Locked lock;
+  for (uint64_t i = 0; i < gRecordCount; ++i) {
+    Record& r = gRecords[i];
+    if (r.lendable && r.reserved && r.created_for == dev && r.k == k) {
+      r.reserved = false;
+      return r.cells;
+    }
+  }
+  LendFault(kSccRtLnNew, "no reservation by ln_try for this device and cell count");
+}
+
+KRAKEN_SCC_ABI uint64_t SccRtLendTry(uint64_t dev, uint64_t k) {
+  Locked lock;
+  const Device* d = FindDevice(dev);
+  // A lend maps a buffer the tables are prepared for (the pool's range):
+  // with a domain it cannot fail.
+  if (d == nullptr || d->domain == nullptr || k == 0 || k > kLendMaxCells) {
+    Say("lend_try", "not a device handle with a translation domain, or 0 cells");
+    return 0;
+  }
+  return 1;
+}
+
+KRAKEN_SCC_ABI uint64_t SccRtLend(uint64_t dev, uint64_t q) {
+  Locked lock;
+  const Device* d = FindDevice(dev);
+  if (d == nullptr || d->domain == nullptr) {
+    LendFault(kSccRtLend, "not a device handle with a translation domain");
+  }
+  Record* r = FindLendable(q);
+  if (r == nullptr) LendFault(kSccRtLend, "not the cells of a buffer ln_new made");
+  if (r->lent_to != 0) LendFault(kSccRtLend, "the buffer is lent already");
+  // A read-only mapping (devmap_o) for this device becomes the lend's
+  // writable one; one for another device would outlive the lend.
+  Mapping* m = LiveMapping(r, dev);
+  for (const Mapping& o : r->map) {
+    if (o.live && o.dev != dev) LendFault(kSccRtLend, "mapped read-only for another device");
+  }
+  if (m == nullptr) {
+    for (Mapping& f : r->map) {
+      if (!f.live && m == nullptr) m = &f;
+    }
+  }
+  if (!DmarMapIdentity(d->domain, r->cells, r->base + r->bytes, true)) {
+    LendFault(kSccRtLend, "the buffer is outside the device's prepared range");
+  }
+  *m = {dev, true, true};
+  r->lent_to = dev;
+  return r->cells;
+}
+
+KRAKEN_SCC_ABI uint64_t SccRtTakeBack(uint64_t token, uint64_t k) {
+  Locked lock;
+  Record* r = FindLendable(token);
+  if (r == nullptr || r->lent_to == 0) LendFault(kSccRtTakeBack, "not a lent buffer's token");
+  if (r->k != k) LendFault(kSccRtTakeBack, "not the buffer's cell count");
+  Mapping* m = LiveMapping(r, r->lent_to);
+  DmarUnmap(DomainOf(r->lent_to), r->cells, r->base + r->bytes);
+  m->live = false;
+  r->lent_to = 0;
+  // The same cells, with what the device wrote: nothing charged (the
+  // buffer was charged once, at ln_try).
+  return r->cells;
+}
+
+KRAKEN_SCC_ABI uint64_t SccRtDevmapO(uint64_t dev, uint64_t q) {
+  Locked lock;
+  const Device* d = FindDevice(dev);
+  Record* r = FindLendable(q);
+  if (d == nullptr || d->domain == nullptr || r == nullptr || r->lent_to != 0) {
+    Say("devmap_o", "not a device handle, or not the cells of a buffer of the unit's");
+    return 0;
+  }
+  Mapping* free_slot = nullptr;
+  for (Mapping& m : r->map) {
+    if (m.live && (m.dev == dev || DomainOf(m.dev) == d->domain)) {
+      Say("devmap_o", "mapped for this device (or its domain) already");
+      return 0;
+    }
+    if (!m.live && free_slot == nullptr) free_slot = &m;
+  }
+  if (free_slot == nullptr || !DmarMapIdentity(d->domain, r->cells, r->base + r->bytes, false)) {
+    Say("devmap_o", "no mapping left, or outside the device's prepared range");
+    return 0;
+  }
+  *free_slot = {dev, true, false};
+  return r->cells;
 }

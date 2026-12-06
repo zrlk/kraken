@@ -278,14 +278,8 @@ KRAKEN_SCC_ABI void SccRtUnpark(SccTcb* t) {
 
 [[noreturn]] KRAKEN_SCC_ABI void SccRtSpawn() { NotProvided(kSccRtSpawn); }
 
-// Slot 17, scc_rt_rebind: line_x64.cc (SccRtRebind). Slots 18-23:
-// numbered now, provided later (lendable buffers).
-[[noreturn]] KRAKEN_SCC_ABI void SccRtLnTry() { NotProvided(kSccRtLnTry); }
-[[noreturn]] KRAKEN_SCC_ABI void SccRtLnNew() { NotProvided(kSccRtLnNew); }
-[[noreturn]] KRAKEN_SCC_ABI void SccRtLend() { NotProvided(kSccRtLend); }
-[[noreturn]] KRAKEN_SCC_ABI void SccRtLendTry() { NotProvided(kSccRtLendTry); }
-[[noreturn]] KRAKEN_SCC_ABI void SccRtTakeBack() { NotProvided(kSccRtTakeBack); }
-[[noreturn]] KRAKEN_SCC_ABI void SccRtDevmapO() { NotProvided(kSccRtDevmapO); }
+// Slot 17, scc_rt_rebind: line_x64.cc (SccRtRebind). Slots 18-23, the
+// lendable buffers: devmem_x64.cc.
 
 #define KABI(f) reinterpret_cast<const void*>(&f)
 

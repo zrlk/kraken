@@ -3,7 +3,7 @@
  * a device it holds and hands to that device by DMA, and the mapping that
  * lets a device reach it through the IOMMU. Implementation in
  * devmem_x64.cc; the three routines are kernel routine slots 14-16
- * (runtime_x64.h).
+ * (runtime_x64.h), and the six of the lendable buffers slots 18-23.
  *
  * Where device memory comes from: one pool, physically contiguous, reserved
  * at boot (DevMemReservePool) from the block AllocatePages takes pages from,
@@ -102,8 +102,45 @@ uint64_t DevMemMapFor(uint64_t dev, uint64_t base, bool writable);
    for); its mappings for other devices stay. If (dev, bus) names no live
    mapping (a word map did not hand out for dev, an unmap repeated, a handle
    that is not a device's), it changes nothing: it says so in one line and
-   counts it (DevMemRefusedUnmaps). */
+   counts it (DevMemRefusedUnmaps). It also ends a lendable buffer's
+   read-only mapping (devmap_o), but not a lend (take_back ends that). */
 KRAKEN_SCC_ABI void SccRtDevmemUnmap(uint64_t dev, uint64_t bus);
+
+/* Lendable buffers (WeakCore's lend routines), slots 18-23. k is a count
+   of 8-byte cells. A buffer is device memory from the pool: a page whose
+   last word is left for scc's array header, then the cells, page-aligned
+   and zeroed; only the cells' pages are ever mapped for a device. Its bus
+   word, and the token of a lend, is the cells' address.
+   - scc_rt_ln_try (18): 1, having reserved a buffer of k cells for dev
+     (the pool taken and the heap budget charged now, so ln_new cannot
+     fail), or 0, reserving nothing: dev is not a device handle with a
+     translation domain, k is 0 or too large, or the pool, the record
+     table or the budget cannot take it.
+   - scc_rt_ln_new (19): the cells of a buffer ln_try reserved for (dev, k);
+     without one the unit ends with a fault frame (WeakCore: a program
+     reaches lnNew only after lnTry said nonzero).
+   - scc_rt_lend_try (21): 1 if a lend of k cells to dev can be made (dev
+     has a translation domain, k is not 0), else 0.
+   - scc_rt_lend (20): maps the buffer whose cells start at q writable for
+     dev and returns its bus word; a read-only mapping of it for dev
+     (devmap_o) becomes this one. The unit ends with a fault frame unless q
+     starts a buffer ln_new made, not lent, with no mapping for another
+     device (WeakCore's lend never fails).
+   - scc_rt_take_back (22): ends the lend whose token is `token` (the device
+     can no longer reach the cells on return, as unmap) and returns the
+     same cells, with what the device wrote. Not charged to the heap budget
+     (DEC3 a). The unit ends with a fault frame unless token is a lent
+     buffer's and k its cell count.
+   - scc_rt_devmap_o (23): maps the buffer at q read-only for dev and
+     returns its bus word, or 0 (nothing mapped) unless q starts a buffer
+     ln_new made that is not lent (a taken-back one included) and not
+     mapped for dev or its domain. Unmap is slot 16's. */
+KRAKEN_SCC_ABI uint64_t SccRtLnTry(uint64_t dev, uint64_t k);
+KRAKEN_SCC_ABI uint64_t SccRtLnNew(uint64_t dev, uint64_t k);
+KRAKEN_SCC_ABI uint64_t SccRtLend(uint64_t dev, uint64_t q);
+KRAKEN_SCC_ABI uint64_t SccRtLendTry(uint64_t dev, uint64_t k);
+KRAKEN_SCC_ABI uint64_t SccRtTakeBack(uint64_t token, uint64_t k);
+KRAKEN_SCC_ABI uint64_t SccRtDevmapO(uint64_t dev, uint64_t q);
 
 // For the self-test: makes the record table hold only n records (at least
 // the records made, at most kDevMemRecords), so that it can be filled
