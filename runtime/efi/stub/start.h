@@ -124,6 +124,10 @@ constexpr uint64_t kSccStartMagic = 0x3154525453434353ull;  // "SCCSTRT1"
 constexpr uint64_t kSccStartVersion = 1;            // windows: SccFnPkg
 constexpr uint64_t kSccStartVersionVirtioNet = 2;  // carved: SccVirtioNetPkg
 constexpr uint64_t kSccStartVersionRtl8168 = 3;    // carved: SccRtl8168Pkg
+// SccRtl8168Pkg's words, then the lines: L, then per line its slot (the
+// address of the runtime's slot record, line_x64.h, which the unit only
+// passes on) and its line word. n_words = kSccRtl8168PkgWords + 1 + 2L.
+constexpr uint64_t kSccStartVersionRtl8168Lines = 4;
 constexpr uint64_t kSccStartHeaderBytes = 64;
 
 struct SccStartBlock {

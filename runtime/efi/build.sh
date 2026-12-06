@@ -58,6 +58,10 @@
 #         RAW_UNIT_START=rtl8168 hands out signals its interrupts: one MSI
 #         message, or MSI-X table entry 0 (its table's BAR must lie outside
 #         the unit's windows). msix only with RAW_UNIT_START=rtl8168.
+# RAW_UNIT_LINES=1 (x64; default 0) makes the RTL8168's interrupt a line
+#         (stub/line_x64.h) and hands the unit a version 4 start block: the
+#         package, then 1, then the line's slot and line word. Only with
+#         RAW_UNIT_START=rtl8168; until units say so themselves.
 # GC_DUMP=1 makes the x64 image print a safe-point dump (stub/gctab_x64.h,
 #         SccDumpSafePoint) each time the unit calls scc_rt_alloc or
 #         scc_rt_print, and one synthetic dump at the unit's entry; the
@@ -207,6 +211,15 @@ if [ "$RTL_MSIX" = 1 ] && [ "$RAW_UNIT_START" != rtl8168 ]; then
   echo "RTL_IRQ=msix: only with RAW_UNIT_START=rtl8168" >&2
   exit 2
 fi
+RAW_UNIT_LINES=${RAW_UNIT_LINES:-0}
+case "$RAW_UNIT_LINES" in
+  0|1) ;;
+  *) echo "RAW_UNIT_LINES: 0 or 1, not $RAW_UNIT_LINES" >&2; exit 2 ;;
+esac
+if [ "$RAW_UNIT_LINES" = 1 ] && [ "$RAW_UNIT_START" != rtl8168 ]; then
+  echo "RAW_UNIT_LINES=1: only with RAW_UNIT_START=rtl8168" >&2
+  exit 2
+fi
 RTL_FUNCTION=${RTL_FUNCTION:-}
 RTL_FUNCTION_FLAGS=(-DKRAKEN_RTL_FUNCTION=0 -DKRAKEN_RTL_FUNCTION_BUS=0
                     -DKRAKEN_RTL_FUNCTION_DEV=0 -DKRAKEN_RTL_FUNCTION_FN=0)
@@ -308,7 +321,7 @@ isa_config() {
     # stub_x64.cc embeds the raw unit (RawUnit).
     cflags+=("-DKRAKEN_RAW_UNIT=\"$RAW_UNIT\"")
     cflags+=("-DKRAKEN_RAW_UNIT_START=$RAW_UNIT_START_KIND" "${RTL_FUNCTION_FLAGS[@]}")
-    cflags+=("-DKRAKEN_RTL_MSIX=$RTL_MSIX")
+    cflags+=("-DKRAKEN_RTL_MSIX=$RTL_MSIX" "-DKRAKEN_RAW_UNIT_LINES=$RAW_UNIT_LINES")
     cflags+=("-DKRAKEN_GC_DUMP=$GC_DUMP")
     cflags+=("-DKRAKEN_RAW_UNIT_RELOAD_TEST=$RAW_UNIT_RELOAD_TEST")
     cflags+=("-DKRAKEN_GC_VERIFY=$GC_VERIFY")

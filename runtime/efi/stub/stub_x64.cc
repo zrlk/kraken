@@ -19,6 +19,7 @@
 #include "windows_x64.h"  // AllocateTcbWindow
 #include "gctab_x64.h"
 #include "irq_x64.h"
+#include "line_x64.h"
 #include "start.h"
 #include "debug.h"
 
@@ -744,6 +745,23 @@ static bool HandOutFunction(bool have, const PciFunctionId& id, const char* name
 // runs; it does nothing else yet: the unit polls the chip's IntrStatus.
 KRAKEN_SCC_ABI static void Rtl8168Interrupt(uint64_t, uint64_t) {}
 
+#if !defined(KRAKEN_RAW_UNIT_LINES)
+#error "build with runtime/efi/build.sh: it says whether the unit takes lines (RAW_UNIT_LINES)"
+#endif
+
+// With RAW_UNIT_LINES=1 (build.sh): the RTL8168's interrupt as a line
+// (line_x64.h), handed to the unit in a version 4 start block.
+static LineSlot* gRtl8168Line = nullptr;
+
+// The RTL8168's device vector, taken by the CPU with APIC id `apic`: a
+// line's vector with RAW_UNIT_LINES=1, else Rtl8168Interrupt's. 0 if none
+// is left.
+static uint32_t Rtl8168Vector(const char* name, uint8_t apic) {
+  if (!KRAKEN_RAW_UNIT_LINES) return IrqAllocate(&Rtl8168Interrupt, 0, name);
+  gRtl8168Line = LineCreate(name, apic);
+  return gRtl8168Line != nullptr ? static_cast<uint32_t>(gRtl8168Line->vector) : 0;
+}
+
 #if !defined(KRAKEN_RTL_MSIX)
 #error "build with runtime/efi/build.sh: it says how the RTL8168 interrupts (RTL_IRQ)"
 #endif
@@ -801,12 +819,12 @@ static bool CheckRtl8168MsixTable(const PciFunctionId& id, const Rtl8168Fn& fn) 
 // RTL_IRQ=msix: the MSI-X counterpart of StartRtl8168Msi, through table
 // entry 0 (EnableMsix); the other entries stay masked.
 static void StartRtl8168Msix(const PciFunctionId& id) {
-  uint32_t vector = IrqAllocate(&Rtl8168Interrupt, 0, "rtl8168 MSI-X");
-  if (vector == 0) PANIC("rtl8168: no device vector left for its MSI-X");
-  DmarAllowCompatibilityInterrupts();
   uint32_t eax, ebx, ecx, edx;
   __cpuid(1, eax, ebx, ecx, edx);
   uint8_t bsp_apic_id = ebx >> 24;  // initial APIC ID: EBX bits 31:24
+  uint32_t vector = Rtl8168Vector("rtl8168 MSI-X", bsp_apic_id);
+  if (vector == 0) PANIC("rtl8168: no device vector left for its MSI-X");
+  DmarAllowCompatibilityInterrupts();
   const MsixTable& t = gRtl8168Msix;
   MsixState s = EnableMsix(id, t, bsp_apic_id, vector);
   DisplayString("rtl8168: MSI-X capability at ");
@@ -853,12 +871,12 @@ static void StartRtl8168Msix(const PciFunctionId& id) {
 // (EnableMsi), which takes every interrupt of the function. Says what the
 // capability reads afterwards.
 static void StartRtl8168Msi(const PciFunctionId& id) {
-  uint32_t vector = IrqAllocate(&Rtl8168Interrupt, 0, "rtl8168 MSI");
-  if (vector == 0) PANIC("rtl8168: no device vector left for its MSI");
-  DmarAllowCompatibilityInterrupts();
   uint32_t eax, ebx, ecx, edx;
   __cpuid(1, eax, ebx, ecx, edx);
   uint8_t bsp_apic_id = ebx >> 24;  // initial APIC ID: EBX bits 31:24
+  uint32_t vector = Rtl8168Vector("rtl8168 MSI", bsp_apic_id);
+  if (vector == 0) PANIC("rtl8168: no device vector left for its MSI");
+  DmarAllowCompatibilityInterrupts();
   MsiState s = EnableMsi(id, bsp_apic_id, vector);
   if (s.cap == 0) PANIC("rtl8168: its MSI capability is gone");  // checked by FindRtl8168
   DisplayString("rtl8168: MSI capability at ");
@@ -973,6 +991,23 @@ static void BuildStartBlock() {
       block->devobj_lo = reinterpret_cast<uint64_t>(&gRtl8168Object);
       block->devobj_hi = reinterpret_cast<uint64_t>(&gRtl8168Object + 1);
       memcpy(block->words, &gRtl8168Pkg, sizeof(gRtl8168Pkg));
+      if (KRAKEN_RAW_UNIT_LINES) {
+        // Version 4: the package, then L, then (slot, line) per line.
+        if (gRtl8168Line == nullptr) {
+          DisplayString("raw unit not started: it takes the RTL8168's line, and none was made\n");
+          return;
+        }
+        block->version = kSccStartVersionRtl8168Lines;
+        block->n_words = kSccRtl8168PkgWords + 1 + 2;
+        block->words[kSccRtl8168PkgWords] = 1;
+        block->words[kSccRtl8168PkgWords + 1] = reinterpret_cast<uint64_t>(gRtl8168Line);
+        block->words[kSccRtl8168PkgWords + 2] = gRtl8168Line->line;
+        DisplayString("start block: lines 1: slot ");
+        DisplayUint64(block->words[kSccRtl8168PkgWords + 1]);
+        DisplayString(", line ");
+        DisplayUint64(block->words[kSccRtl8168PkgWords + 2]);
+        DisplayString("\n");
+      }
       break;
   }
   DisplayString("start block at ");

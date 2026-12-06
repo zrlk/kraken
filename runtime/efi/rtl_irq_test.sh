@@ -7,7 +7,8 @@
 # RAW_UNIT for the other tests.
 #
 # RTL_IRQ=msix builds the image with MSI-X (build.sh) and checks that
-# instead; the default is msi.
+# instead; the default is msi. RAW_UNIT_LINES=1 builds it with the
+# RTL8168's interrupt as a line and runs the lines case only.
 #
 # Usage: RTLDEV=<rtldev binary> KRAKEN_QEMU_DIR=<dir> [RTL_IRQ=msix] \
 #          runtime/efi/rtl_irq_test.sh [CASE...]

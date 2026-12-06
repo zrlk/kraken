@@ -31,6 +31,11 @@ cases check MSI-X instead: the table's BAR outside the unit's windows, the
 capability on and the function unmasked, entry 0's address and data for the
 BSP and the vector and its Mask Bit clear, every other entry masked, MSI
 off; intx must then be refused for its missing MSI-X capability.
+With RAW_UNIT_LINES=1 (an image built with build.sh's RAW_UNIT_LINES=1) the
+only case is lines: the RTL8168's vector must be a line (its slot printed),
+the start block version 4 with 0x15 words (the package, 1, the slot, the
+line word = the vector), and the stage R-a unit, compiled for version 3,
+must refuse it: abort code 6.
 Exit status 0 when every case passes.
 """
 
@@ -48,6 +53,7 @@ CASES = {
     "msi": ["--mac", MAC],
     "msi-edge": ["--mac", MAC, "--irq-unmask-edge", "on"],
     "intx": ["--mac", MAC, "--intx-only"],
+    "lines": ["--mac", MAC],
 }
 MSI_LINE = re.compile(
     r"^rtl8168: MSI capability at ([0-9a-f]+): control ([0-9a-f]{4}) \(on, (?:64|32)-bit, "
@@ -67,6 +73,11 @@ MSIX_LINE = re.compile(
     r"other entries masked ([0-9a-f]+) of ([0-9a-f]+); command [0-9a-f]{4} \(INTx off\), "
     r"MSI (?:off|was on: turned off)$", re.M)
 MSIX = os.environ.get("RTL_IRQ", "msi") == "msix"
+LINES = os.environ.get("RAW_UNIT_LINES", "0") == "1"
+LINE_LINE = re.compile(r"^line: rtl8168 MSI(?:-X)?, vector ([0-9a-f]+), slot ([0-9a-f]+), CPU "
+                       r"[0-9a-f]+$", re.M)
+START4 = re.compile(r"^start block: lines 1: slot ([0-9a-f]+), line ([0-9a-f]+)\n"
+                    r"start block at [0-9a-f]+: version 4, 15 words$", re.M)
 COUNT_LINE = re.compile(r"^irq: rtl8168 %s, vector ([0-9a-f]+): interrupts taken ([0-9a-f]+)$"
                         % ("MSI-X" if MSIX else "MSI"), re.M)
 EXIT_LINE = re.compile(r"^scc_rt_exit_process: status ([0-9a-f]+)$", re.M)
@@ -130,6 +141,7 @@ def boot(rtldev, qdir, efi, d, opts, wait):
         if os.path.exists(serial):
             raw = open(serial, "rb").read()
             if (b"scc_rt_exit_process: status" in raw or b"RawUnit not run" in raw or
+                    b"scc_rt_abort: code" in raw or b"scc_rt_fault: slot" in raw or
                     b"*** PANIC ***" in raw):
                 time.sleep(2)
                 break
@@ -216,12 +228,30 @@ def msi_check(text, out, rlog, status):
     return bad, show
 
 
+def lines_check(text):
+    """The lines case: (failures, lines to show)."""
+    bad, show = [], []
+    ln = LINE_LINE.search(text)
+    sb = START4.search(text)
+    ab = re.search(r"^scc_rt_abort: code 6: [^\n]*$", text, re.M)
+    show += [ln.group(0) if ln else "line line MISSING",
+             sb.group(0).replace("\n", " / ") if sb else "version 4 start block lines MISSING",
+             ab.group(0) if ab else "abort 6 MISSING"]
+    if ln is None or sb is None:
+        bad.append("no line, or no version 4 start block with it")
+    elif sb.group(1) != ln.group(2) or sb.group(2) != ln.group(1):
+        bad.append("the start block's slot or line word is not the line's")
+    if ab is None:
+        bad.append("the version 3 unit did not refuse the version 4 block (abort 6)")
+    return bad, show
+
+
 def main():
     if len(sys.argv) < 4:
         print(__doc__)
         return 2
     rtldev, efi, work = sys.argv[1:4]
-    cases = sys.argv[4:] or list(CASES)
+    cases = sys.argv[4:] or (["lines"] if LINES else [c for c in CASES if c != "lines"])
     qdir = os.environ.get("KRAKEN_QEMU_DIR")
     if not qdir:
         print("rtl_irq_test: set KRAKEN_QEMU_DIR")
@@ -232,7 +262,9 @@ def main():
         text, out, rlog, status = boot(rtldev, qdir, efi, os.path.join(work, case), CASES[case],
                                        wait)
         bad, show = msi_check(text, out, rlog, status)
-        if case == "intx":
+        if case == "lines":
+            bad, show = lines_check(text)
+        elif case == "intx":
             refused = re.search(r"^rtl8168: function refused: %s$" % (
                 r"no MSI-X capability \(RTL_IRQ=msix\)" if MSIX else "no MSI capability"), text, re.M)
             show = [refused.group(0) if refused else "refusal MISSING"] + show
