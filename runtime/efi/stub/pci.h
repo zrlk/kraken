@@ -36,8 +36,18 @@ constexpr uint16_t kPCIMSI64BitCapable = 0x80;
 constexpr uint16_t kPCIMSIEnable = 1;
 constexpr uint16_t kPCIMSIMultipleMessageEnable = 0x70;
 constexpr uint16_t kPCIMSIPerVectorMasking = 0x100;
-/// MSI-X Message Control (7.7.2.2): MSI-X Enable (bit 15).
+/// MSI-X Message Control (7.7.2.2): MSI-X Enable (bit 15), Function Mask
+/// (bit 14), Table Size - 1 (bits 10:0). Table Offset/Table BIR (7.7.2.3)
+/// and PBA Offset/PBA BIR (7.7.2.4) follow at 4 and 8: the BAR index in
+/// bits 2:0, the offset in the rest. A table entry (7.7.2.5-7.7.2.8) is 16
+/// bytes: Message Address, Message Upper Address, Message Data, Vector
+/// Control (bit 0: Mask Bit).
 constexpr uint16_t kPCIMSIXEnable = 0x8000;
+constexpr uint16_t kPCIMSIXFunctionMask = 0x4000;
+constexpr uint16_t kPCIMSIXTableSizeMask = 0x7FF;
+constexpr uint32_t kPCIMSIXBirMask = 7;
+constexpr uint32_t kPCIMSIXEntryBytes = 16;
+constexpr uint32_t kPCIMSIXVectorMasked = 1;
 
 struct PCICapabilityHeader {
   uint8_t cap_id;

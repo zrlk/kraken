@@ -503,6 +503,10 @@ constexpr uint32_t kRtl8168Bar = 2;  // its registers (BAR 0: port I/O, BAR 4: M
     !defined(KRAKEN_RTL_FUNCTION_DEV) || !defined(KRAKEN_RTL_FUNCTION_FN)
 #error "build with runtime/efi/build.sh: it says which function is the RTL8168 (RTL_FUNCTION)"
 #endif
+#if !defined(KRAKEN_RTL_MSIX)
+#error "build with runtime/efi/build.sh: it says how the RTL8168 interrupts (RTL_IRQ)"
+#endif
+
 constexpr PciFunctionId kRtlFunction = {0, KRAKEN_RTL_FUNCTION_BUS, KRAKEN_RTL_FUNCTION_DEV,
                                         KRAKEN_RTL_FUNCTION_FN};
 
@@ -516,9 +520,16 @@ static uint8_t FindCapability(ConfigSpace c, uint8_t id);
 
 static bool SetupRtl8168(ConfigSpace c, Rtl8168Fn* out) {
   if ((c.r8(kCfgHeaderType) & 0x7F) != 0) return Refuse("rtl8168", "not a type 0 header");
-  // Its interrupts come as MSI (EnableMsi); INTx would need the I/O APIC
-  // and the ACPI routing tables, which the stub does not read.
-  if (FindCapability(c, kPCICapabilityMSI) == 0) return Refuse("rtl8168", "no MSI capability");
+  // Its interrupts come as MSI (EnableMsi), or with RTL_IRQ=msix as MSI-X
+  // (EnableMsix); INTx would need the I/O APIC and the ACPI routing
+  // tables, which the stub does not read.
+  if (KRAKEN_RTL_MSIX) {
+    if (FindCapability(c, kPCICapabilityMSIX) == 0) {
+      return Refuse("rtl8168", "no MSI-X capability (RTL_IRQ=msix)");
+    }
+  } else if (FindCapability(c, kPCICapabilityMSI) == 0) {
+    return Refuse("rtl8168", "no MSI capability");
+  }
   uint64_t bar, size;
   if (!SizeMemoryBar(c, kRtl8168Bar, "rtl8168", &bar, &size)) return false;
   // Port I/O decoding off as well: the unit uses BAR 2 only.
@@ -670,6 +681,62 @@ MsiState EnableMsi(const PciFunctionId& f, uint8_t apic_id, uint8_t vector) {
   s.control = c.r16(s.cap + 2);
   s.address = c.r32(s.cap + 4) | (wide ? uint64_t{c.r32(s.cap + 8)} << 32 : 0);
   s.data = c.r16(data_at);
+  s.command = c.r16(kCfgCommand);  // completes the writes (7.2.2)
+  return s;
+}
+
+bool FindMsixTable(const PciFunctionId& f, const char* name, MsixTable* t) {
+  ConfigSpace c = {EcamFunction(f.segment, f.bus, f.dev, f.fn)};
+  *t = {};
+  t->cap = FindCapability(c, kPCICapabilityMSIX);
+  if (t->cap == 0) return Refuse(name, "no MSI-X capability");
+  t->entries = (c.r16(t->cap + 2) & kPCIMSIXTableSizeMask) + 1;
+  uint32_t table = c.r32(t->cap + 4), pba = c.r32(t->cap + 8);
+  t->bir = table & kPCIMSIXBirMask;
+  t->offset = table & ~kPCIMSIXBirMask;
+  t->pba_bir = pba & kPCIMSIXBirMask;
+  t->pba_offset = pba & ~kPCIMSIXBirMask;
+  if (t->bir > 4) return Refuse(name, "the MSI-X table's BAR index is not 0-4");
+  if (!SizeMemoryBar(c, t->bir, name, &t->bar, &t->bar_size)) return false;
+  if (uint64_t{t->offset} + uint64_t{t->entries} * kPCIMSIXEntryBytes > t->bar_size) {
+    return Refuse(name, "the MSI-X table does not fit in its BAR");
+  }
+  MapDeviceRegisters(t->bar, t->bar + t->bar_size);
+  return true;
+}
+
+MsixState EnableMsix(const PciFunctionId& f, const MsixTable& t, uint8_t apic_id,
+                     uint8_t vector) {
+  ConfigSpace c = {EcamFunction(f.segment, f.bus, f.dev, f.fn)};
+  MsixState s = {};
+  auto entry = [&](uint32_t i, uint32_t word) {
+    return reinterpret_cast<volatile uint32_t*>(t.bar + t.offset + i * kPCIMSIXEntryBytes +
+                                                4 * word);
+  };
+  uint8_t msi = FindCapability(c, kPCICapabilityMSI);
+  if (msi != 0) {
+    uint16_t mc = c.r16(msi + 2);
+    if (mc & kPCIMSIEnable) {
+      c.w16(msi + 2, mc & ~kPCIMSIEnable);
+      s.msi_was_on = true;
+    }
+  }
+  c.w16(kCfgCommand, c.r16(kCfgCommand) | kPCICommandInterruptDisable);
+  // MSI-X on with every vector masked while the table is written; the
+  // table is reachable through the BAR whatever MSI-X Enable says.
+  uint16_t control = c.r16(t.cap + 2);
+  c.w16(t.cap + 2, control | kPCIMSIXEnable | kPCIMSIXFunctionMask);
+  for (uint32_t i = 0; i < t.entries; ++i) *entry(i, 3) |= kPCIMSIXVectorMasked;
+  *entry(0, 0) = 0xFEE00000u | (uint32_t{apic_id} << 12);
+  *entry(0, 1) = 0;
+  *entry(0, 2) = vector;
+  *entry(0, 3) &= ~kPCIMSIXVectorMasked;
+  c.w16(t.cap + 2, (c.r16(t.cap + 2) | kPCIMSIXEnable) & ~kPCIMSIXFunctionMask);
+  s.control = c.r16(t.cap + 2);
+  s.address = *entry(0, 0) | (uint64_t{*entry(0, 1)} << 32);
+  s.data = *entry(0, 2);
+  s.vector_control = *entry(0, 3);
+  for (uint32_t i = 1; i < t.entries; ++i) s.masked += *entry(i, 3) & kPCIMSIXVectorMasked;
   s.command = c.r16(kCfgCommand);  // completes the writes (7.2.2)
   return s;
 }

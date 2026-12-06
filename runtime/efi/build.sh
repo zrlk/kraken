@@ -54,6 +54,10 @@
 #         not the one asked for there is refused. The default (empty) is the
 #         first 10ec:8168 (BOARD_IOMMU_DEVICE) found. Only with one of the
 #         two.
+# RTL_IRQ=msi|msix (x64; default msi) says how the RTL8168 that
+#         RAW_UNIT_START=rtl8168 hands out signals its interrupts: one MSI
+#         message, or MSI-X table entry 0 (its table's BAR must lie outside
+#         the unit's windows). msix only with RAW_UNIT_START=rtl8168.
 # GC_DUMP=1 makes the x64 image print a safe-point dump (stub/gctab_x64.h,
 #         SccDumpSafePoint) each time the unit calls scc_rt_alloc or
 #         scc_rt_print, and one synthetic dump at the unit's entry; the
@@ -193,6 +197,16 @@ case "$RAW_UNIT_START" in
   rtl8168) RAW_UNIT_START_KIND=2 ;;
   *) echo "RAW_UNIT_START: none, virtio-net or rtl8168, not $RAW_UNIT_START" >&2; exit 2 ;;
 esac
+RTL_IRQ=${RTL_IRQ:-msi}
+case "$RTL_IRQ" in
+  msi) RTL_MSIX=0 ;;
+  msix) RTL_MSIX=1 ;;
+  *) echo "RTL_IRQ: msi or msix, not $RTL_IRQ" >&2; exit 2 ;;
+esac
+if [ "$RTL_MSIX" = 1 ] && [ "$RAW_UNIT_START" != rtl8168 ]; then
+  echo "RTL_IRQ=msix: only with RAW_UNIT_START=rtl8168" >&2
+  exit 2
+fi
 RTL_FUNCTION=${RTL_FUNCTION:-}
 RTL_FUNCTION_FLAGS=(-DKRAKEN_RTL_FUNCTION=0 -DKRAKEN_RTL_FUNCTION_BUS=0
                     -DKRAKEN_RTL_FUNCTION_DEV=0 -DKRAKEN_RTL_FUNCTION_FN=0)
@@ -294,6 +308,7 @@ isa_config() {
     # stub_x64.cc embeds the raw unit (RawUnit).
     cflags+=("-DKRAKEN_RAW_UNIT=\"$RAW_UNIT\"")
     cflags+=("-DKRAKEN_RAW_UNIT_START=$RAW_UNIT_START_KIND" "${RTL_FUNCTION_FLAGS[@]}")
+    cflags+=("-DKRAKEN_RTL_MSIX=$RTL_MSIX")
     cflags+=("-DKRAKEN_GC_DUMP=$GC_DUMP")
     cflags+=("-DKRAKEN_RAW_UNIT_RELOAD_TEST=$RAW_UNIT_RELOAD_TEST")
     cflags+=("-DKRAKEN_GC_VERIFY=$GC_VERIFY")

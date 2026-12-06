@@ -117,7 +117,8 @@ struct Rtl8168Fn {
 // decoding and bus mastering off (StartBusMastering turns that on later),
 // relaxed ordering and no snoop off. Writes no device register. Says on the
 // display which function it chose, and refuses it (returns false) if it is
-// not a 10ec:8168, has no MSI capability, or its BAR 2 is not usable. Same rules for calling it as
+// not a 10ec:8168, has no MSI capability (with RTL_IRQ=msix: no MSI-X
+// capability), or its BAR 2 is not usable. Same rules for calling it as
 // FindVirtioNet; call one of the two, once.
 bool FindRtl8168(const PciFunctionId* select, Rtl8168Fn* out);
 
@@ -160,6 +161,44 @@ struct MsiState {
 // after reset: unmasked). Call it once f's bus mastering is on (an MSI is
 // a memory write). Returns what it read back.
 MsiState EnableMsi(const PciFunctionId& f, uint8_t apic_id, uint8_t vector);
+
+// Where f's MSI-X table lies (FindMsixTable).
+struct MsixTable {
+  uint8_t cap;            // the MSI-X capability's offset
+  uint32_t entries;       // Table Size + 1
+  uint8_t bir;            // the table's BAR
+  uint32_t offset;        // the table's offset in it
+  uint8_t pba_bir;        // the Pending Bit Array's BAR and offset
+  uint32_t pba_offset;
+  uint64_t bar, bar_size;  // that BAR, mapped uncached at its own address
+};
+
+// Finds f's MSI-X capability and its table: the table's BAR must be a
+// 64-bit memory BAR the firmware assigned (sized as FindRtl8168 sizes BAR
+// 2, with memory decoding off for the moment) and hold the whole table.
+// Maps that BAR uncached at its own address. Returns false, after saying
+// why, if any of that fails. Call it before f's bus mastering is on, as
+// FindRtl8168.
+bool FindMsixTable(const PciFunctionId& f, const char* name, MsixTable* t);
+
+// f's MSI-X as EnableMsix left it (PCI Express 6.0, 7.7.2).
+struct MsixState {
+  uint16_t control;                  // Message Control afterwards
+  uint64_t address;                  // entry 0's Message Address (both halves)
+  uint32_t data, vector_control;     // entry 0's Message Data and Vector Control
+  uint32_t masked;                   // of the other entries, how many read masked
+  uint16_t command;                  // f's command register afterwards
+  bool msi_was_on;                   // MSI was enabled, and was turned off
+};
+
+// Makes f signal its interrupts through MSI-X table entry 0: a write of
+// `vector` (fixed, edge) to the local APIC `apic_id` (physical destination
+// mode), as EnableMsi does for MSI. In order: MSI off (6.1.4.3), INTx off,
+// MSI-X on with Function Mask set (every vector masked, 6.1.4.5), every
+// other entry's Mask Bit set, entry 0 written and then unmasked, Function
+// Mask cleared. Call it once f's bus mastering is on.
+MsixState EnableMsix(const PciFunctionId& f, const MsixTable& t, uint8_t apic_id,
+                     uint8_t vector);
 
 // Maps device registers [lo, hi) uncached at their own addresses, as
 // FindVirtioNet maps a BAR, and flushes the TLBs and caches.
