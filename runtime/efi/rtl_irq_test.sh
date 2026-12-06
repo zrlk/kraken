@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# The RTL8168's message interrupts under QEMU (x64): links the stage R-a unit
+# (Scc/Test/rtl/board/rtl_a_x64.s, the committed scc text) as Scc/Test/elf.sh
+# links hello1rawx64, builds the image with it and RAW_UNIT_START=rtl8168,
+# and runs rtl_irq_test.py with tools/rtldev (not in this tree: give its
+# binary). Builds .lake/efi/x64/ with the unit in it: rebuild without
+# RAW_UNIT for the other tests.
+#
+# Usage: RTLDEV=<rtldev binary> KRAKEN_QEMU_DIR=<dir> runtime/efi/rtl_irq_test.sh [CASE...]
+set -euo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
+ROOT=$(cd "$HERE/../.." && pwd)
+: "${RTLDEV:?set RTLDEV to a built tools/rtldev (build/rtldev)}"
+OUT=$ROOT/.lake/rtl-irq
+mkdir -p "$OUT"
+as -o "$OUT/rtl_a.o" "$ROOT/Scc/Test/rtl/board/rtl_a_x64.s"
+ld -static -T "$ROOT/Scc/Test/elf/raw.ld" -z max-page-size=65536 -z noexecstack \
+  -o "$OUT/rtl_a" "$OUT/rtl_a.o"
+RAW_UNIT=$OUT/rtl_a RAW_UNIT_START=rtl8168 bash "$ROOT/runtime/efi/build.sh" x64
+python3 "$HERE/rtl_irq_test.py" "$RTLDEV" "$ROOT/.lake/efi" "$OUT/runs" "$@"

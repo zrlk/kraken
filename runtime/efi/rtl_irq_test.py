@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""The RTL8168's message interrupts under QEMU (x64): the stub must turn the
+function's MSI on, and each interrupt tools/rtldev sends must reach the BSP
+and be counted.
+
+Usage: rtl_irq_test.py RTLDEV EFI_DIR WORK [CASE...]
+
+RTLDEV is a built tools/rtldev (build/rtldev; that tool is not in this
+tree); EFI_DIR is .lake/efi with x64/esp.img built with RAW_UNIT_START=rtl8168
+and the stage R-a unit (Scc/Test/rtl/board/rtl_a_x64.s) as RAW_UNIT, and
+fw/edk2-*.fd; QEMU is $KRAKEN_QEMU_DIR's (11.0.5, with vfio-user-pci). WORK
+receives one directory per case with serial.txt and rtldev.log.
+runtime/efi/rtl_irq_test.sh builds the unit and the image and runs this.
+
+The unit sets IntrMask := LinkChg and polls IntrStatus until the link is up,
+so rtldev sends one message when its link comes up (more if the link
+changes again). Cases (default: all):
+  msi      rtldev --strict --verbose. Needs the stub's MSI line (capability on,
+           INTx off, address 0xFEE00000 | the BSP's APIC id << 12, data = the
+           vector), its interrupt-remapping status line, the unit's exit with
+           status 0, rtldev's "interrupt" lines, at least one and none "not
+           sent", and the stub's count at the unit's end equal to them.
+  msi-edge as msi, with --irq-unmask-edge on.
+  intx     the negative control: rtldev --intx-only, a function without MSI.
+           The stub must refuse it ("no MSI capability") and not run the
+           unit, rtldev must send nothing, and the msi check must FAIL on the
+           run (the check has teeth).
+Exit status 0 when every case passes.
+"""
+
+import importlib.util
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import time
+
+MAC = "02:00:00:81:68:00"
+CASES = {
+    "msi": ["--mac", MAC],
+    "msi-edge": ["--mac", MAC, "--irq-unmask-edge", "on"],
+    "intx": ["--mac", MAC, "--intx-only"],
+}
+MSI_LINE = re.compile(
+    r"^rtl8168: MSI capability at ([0-9a-f]+): control ([0-9a-f]{4}) \(on, (?:64|32)-bit, "
+    r"(?:not )?maskable\), address ([0-9a-f]{16}), data ([0-9a-f]{4}) \(vector ([0-9a-f]+), "
+    r"fixed, edge, to APIC id ([0-9a-f]+)\), command ([0-9a-f]{4}) \(INTx off\), "
+    r"MSI-X (?:off|was on: turned off)$", re.M)
+IR_LINE = re.compile(r"^dmar: GSTS [0-9a-f]{8}: interrupt remapping \(IRES\) (on|off), "
+                     r"compatibility-format interrupts \(CFIS\) (?:allowed|not allowed)$", re.M)
+COUNT_LINE = re.compile(r"^irq: rtl8168 MSI, vector ([0-9a-f]+): interrupts taken ([0-9a-f]+)$",
+                        re.M)
+EXIT_LINE = re.compile(r"^scc_rt_exit_process: status ([0-9a-f]+)$", re.M)
+
+
+def quit_qemu(mon):
+    s = socket.socket(socket.AF_UNIX)
+    s.settimeout(5)
+    try:
+        s.connect(mon)
+        s.sendall(b"quit\n")
+        s.recv(4096)
+    except OSError:
+        pass
+    finally:
+        s.close()
+
+
+def load_smoke():
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "qemu_smoke.py")
+    spec = importlib.util.spec_from_file_location("qemu_smoke", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+SMOKE = load_smoke()
+
+
+def boot(rtldev, qdir, efi, d, opts, wait):
+    """Runs QEMU under rtldev; returns (the stub's text, the unit's output,
+    rtldev's log, rtldev's exit status)."""
+    shutil.rmtree(d, ignore_errors=True)
+    os.makedirs(d)
+    vars_copy = os.path.join(d, "vars.fd")
+    shutil.copy(os.path.join(efi, "fw", "edk2-i386-vars.fd"), vars_copy)
+    sock, mon, serial = (os.path.join(d, n) for n in ("s.sock", "mon.sock", "serial.txt"))
+    dev = ('{"driver":"vfio-user-pci","bus":"rp1","socket":{"type":"unix","path":"%s"}}'
+           % sock)
+    argv = (["unshare", "-rn", rtldev, "--strict", "--verbose", "--socket", sock] + opts +
+            ["--", os.path.join(qdir, "qemu-system-x86_64"), "-M", "q35,memory-backend=m0",
+             # As qemu_smoke.py: EnterRuntime needs XSAVE, and the stub starts 4 CPUs.
+             "-cpu", "max", "-smp", "4",
+             "-object", "memory-backend-memfd,id=m0,size=256M,share=on",
+             "-device", "intel-iommu,caching-mode=on", "-device", "VGA",
+             "-drive", "if=pflash,format=raw,readonly=on,file=" +
+             os.path.join(efi, "fw", "edk2-x86_64-code.fd"),
+             "-drive", "if=pflash,format=raw,file=" + vars_copy,
+             "-L", os.path.join(qdir, "fw"), "-nodefaults", "-nic", "none", "-accel", "tcg",
+             "-display", "none", "-serial", "file:" + serial, "-m", "256M",
+             "-no-user-config", "-monitor", "unix:%s,server,nowait" % mon,
+             "-drive", "if=none,id=esp,format=raw,snapshot=on,file=" +
+             os.path.join(efi, "x64", "esp.img"),
+             "-device", "virtio-blk-pci,drive=esp",
+             "-device", "pcie-root-port,id=rp1,chassis=1,slot=1", "-device", dev])
+    log = open(os.path.join(d, "rtldev.log"), "w")
+    p = subprocess.Popen(argv, stdout=log, stderr=subprocess.STDOUT)
+    t0 = time.time()
+    while time.time() - t0 < wait and p.poll() is None:
+        time.sleep(1)
+        if os.path.exists(serial):
+            raw = open(serial, "rb").read()
+            if (b"scc_rt_exit_process: status" in raw or b"RawUnit not run" in raw or
+                    b"*** PANIC ***" in raw):
+                time.sleep(2)
+                break
+    if p.poll() is None:
+        quit_qemu(mon)
+        for _ in range(20):
+            if p.poll() is not None:
+                break
+            time.sleep(0.5)
+    if p.poll() is None:
+        p.kill()
+    status = p.wait()
+    log.close()
+    data = open(serial, "rb").read() if os.path.exists(serial) else b""
+    # The unit's output comes in binary frames (debug.h, "Serial frames")
+    # between the stub's lines; qemu_smoke.py's reader separates them.
+    text, frames, _ = SMOKE.parse_frames(data)
+    out = b"".join(p for k, p in frames if k == "out").decode("ascii", "replace")
+    text = text.replace("\r\n", "\n")
+    return text, out, open(os.path.join(d, "rtldev.log"), errors="replace").read(), status
+
+
+def msi_check(text, out, rlog, status):
+    """The msi case's check: (list of failures, lines to show)."""
+    bad, show = [], []
+    m = MSI_LINE.search(text)
+    show.append(m.group(0) if m else "MSI line MISSING")
+    if m is None:
+        bad.append("no MSI line, or MSI not on with INTx off")
+    else:
+        address, data = int(m.group(3), 16), int(m.group(4), 16)
+        vector, apic = int(m.group(5), 16), int(m.group(6), 16)
+        if address != 0xFEE00000 | (apic << 12) or data != vector or not 0x40 <= vector <= 0xFE:
+            bad.append("the MSI address or data is not the one for the BSP and the vector")
+    ir = IR_LINE.search(text)
+    show.append(ir.group(0) if ir else "interrupt-remapping line MISSING")
+    if ir is None:
+        bad.append("no interrupt-remapping status line")
+    elif ir.group(1) == "on" and "interrupt remapping was on at hand-over: turned off" not in text:
+        bad.append("interrupt remapping on and not turned off")
+    e = EXIT_LINE.search(text)
+    show.append(e.group(0) if e else "exit line MISSING")
+    if e is None or int(e.group(1), 16) != 0:
+        bad.append("the unit did not exit with status 0")
+    show.append("unit: " + (out.strip().splitlines() or ["(no output)"])[-1])
+    if not out.endswith("link up 1000 full\n"):
+        bad.append("the unit's output does not end with the link up")
+    sent = len(re.findall(r"^rtldev\[[0-9.]+\]: interrupt$", rlog, re.M))
+    lost = len(re.findall(r"interrupt not sent", rlog))
+    show.append("rtldev: interrupts sent %d, not sent %d" % (sent, lost))
+    if sent == 0 or lost != 0:
+        bad.append("rtldev sent no interrupt, or could not send one")
+    c = COUNT_LINE.search(text)
+    show.append(c.group(0) if c else "count line MISSING")
+    if c is None or int(c.group(2), 16) != sent or (m and int(c.group(1), 16) != int(m.group(5), 16)):
+        bad.append("the stub's count is not rtldev's, or for another vector")
+    if status == 3 or "REFUSED" in rlog or "strict violation" in rlog:
+        bad.append("rtldev refused an access (exit status %d)" % status)
+    return bad, show
+
+
+def main():
+    if len(sys.argv) < 4:
+        print(__doc__)
+        return 2
+    rtldev, efi, work = sys.argv[1:4]
+    cases = sys.argv[4:] or list(CASES)
+    qdir = os.environ.get("KRAKEN_QEMU_DIR")
+    if not qdir:
+        print("rtl_irq_test: set KRAKEN_QEMU_DIR")
+        return 2
+    wait = int(os.environ.get("WAIT", "180"))
+    ok = True
+    for case in cases:
+        text, out, rlog, status = boot(rtldev, qdir, efi, os.path.join(work, case), CASES[case],
+                                       wait)
+        bad, show = msi_check(text, out, rlog, status)
+        if case == "intx":
+            refused = re.search(r"^rtl8168: function refused: no MSI capability$", text, re.M)
+            show = [refused.group(0) if refused else "refusal MISSING"] + show
+            neg = []
+            if refused is None or "RawUnit not run" not in text:
+                neg.append("the function without MSI was not refused, or the unit ran")
+            if re.search(r"^rtldev\[[0-9.]+\]: interrupt", rlog, re.M):
+                neg.append("rtldev sent or tried to send an interrupt")
+            if not bad:
+                neg.append("the msi check passed on it (no teeth)")
+            show.append("msi check on this run: FAIL as it must (%s)" % "; ".join(bad)
+                        if bad else "msi check on this run: PASSED")
+            bad = neg
+        print("=== %s: rtldev --strict --verbose %s" % (case, " ".join(CASES[case])))
+        for l in show:
+            print("  " + l)
+        print("%s: %s%s" % (case, "PASS" if not bad else "FAIL",
+                            "" if not bad else " (" + "; ".join(bad) + ")"))
+        ok = ok and not bad
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
