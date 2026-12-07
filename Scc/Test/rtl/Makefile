@@ -24,7 +24,9 @@
 # the IR's, in order and of their widths. --be-noinline keeps
 # myIp() and peerIp() out of line, so each address is one `movq $N, %rax` in the body of
 # wc_myIp or wc_peerIp, of the shape setaddr.py rewrites (the back end copies no constant
-# across a call). The other committed texts (rtl_a ... rtl_ps) are scc's. SCC (below)
+# across a call). board/rtl_p_tsc_x64.s and board/rtl_pp_tsc_x64.s are the same with
+# --be-tsc wc_rxOne (the timing build, TSC below). The other committed texts (rtl_a ...
+# rtl_ps) are scc's. SCC (below)
 # compiles with the given compiler instead.
 #
 #   make -C Scc/Test/rtl board        builds .lake/efi/x64/esp.img (and stub.efi) at the
@@ -42,14 +44,17 @@
 #                                     screen shows one row per routine (least and median
 #                                     cycles, a check value (min + median) mod 97), a table
 #                                     check (the sum of every number mod 9973) and PASS.
-#   make -C Scc/Test/rtl board SCC=... TSC=wc_rxOne
-#                                     a timing build (untrusted): the unit compiled by an
-#                                     scc-be-x64 with --be-tsc wc_rxOne (cycle probes around
-#                                     every call of wc_rxOne and an empty probe pair, data
-#                                     symbol scc_tsc_data) and the runtime's TSC=1 build,
-#                                     .lake/efi/x64-tsc/esp.img (and stub.efi), which prints
-#                                     both records (calls, least, mean, largest, median
-#                                     bucket) when the unit exits. Without TSC nothing changes.
+#   make -C Scc/Test/rtl board UNIT=rtl_p TSC=wc_rxOne
+#                                     a timing build (untrusted), rtl_p or rtl_pp: the unit
+#                                     with cycle probes around every call of wc_rxOne and an
+#                                     empty probe pair (data symbol scc_tsc_data), and the
+#                                     runtime's TSC=1 build, .lake/efi/x64-tsc/esp.img (and
+#                                     stub.efi), which prints both records (calls, least,
+#                                     mean, largest, median bucket) when the unit exits.
+#                                     Without SCC the unit is board/<unit>_tsc_x64.s with the
+#                                     addresses set by setaddr.py; with SCC (an scc-be-x64)
+#                                     it is compiled with --be-tsc $(TSC). Without TSC
+#                                     nothing changes.
 #
 # Variables:
 #   UNIT          rtl_a (default), rtl_b, rtl_c, rtl_d0, rtl_d, rtl_ds, rtl_dw, rtl_dws, rtl_p,
@@ -98,8 +103,10 @@ RTL_FUNCTION ?= 02:00.0
 SCC ?=
 UNIT ?= rtl_a
 UNIT_ELF := $(OUT)/$(UNIT)
-# TSC: a function name (wc_rxOne): the timing build (above); it needs SCC, an scc-be-x64.
+# TSC: a function name: the timing build (above). Without SCC only wc_rxOne, the function
+# of the committed texts board/rtl_p_tsc_x64.s and board/rtl_pp_tsc_x64.s.
 TSC ?=
+TSC_COMMITTED := wc_rxOne
 EFI := $(ROOT)/.lake/efi/x64$(if $(TSC),-tsc)
 TSCFLAG := $(if $(TSC),--be-tsc $(TSC))
 
@@ -166,19 +173,24 @@ $(OUT)/$(UNIT).u: $(PSRC) FORCE
 
 # Without SCC: the committed text with the addresses set by setaddr.py.  With SCC: compiled;
 # with no count set, setaddr.py's text must equal it (a difference is reported).
-$(OUT)/$(UNIT).s: board/$(UNIT)_x64.s setaddr.py FORCE
+# TSC: the probed text, board/<unit>_tsc_x64.s (TSC=wc_rxOne), the same way.
+BOARD_S := board/$(UNIT)$(if $(TSC),_tsc)_x64.s
+SA_OK := $(if $(TSC),$(filter $(TSC_COMMITTED),$(TSC)),y)
+$(OUT)/$(UNIT).s: $(if $(SA_OK),$(BOARD_S)) setaddr.py FORCE
 	mkdir -p $(OUT)
 	if [ -n "$(SCC)" ]; then \
 	  $(MAKE) --no-print-directory $(SRC) && \
 	  $(SCC) $(TSCFLAG) --host raw --start rtl8168 --arch x64 -I ../ping -I . -o $@ $(SRC) && \
-	  { [ -n "$(COUNTS_SET)$(TSC)" ] || { python3 setaddr.py board/$(UNIT)_x64.s $@.sa $(MY_IP) $(PEER_IP) && \
-	      cmp -s $@ $@.sa; } || echo "note: setaddr.py gives a text other than $(SCC)'s; using $(SCC)'s"; }; \
-	elif [ -n "$(TSC)" ]; then \
-	  echo "TSC: set without SCC (the probes need scc-be-x64 --be-tsc)" >&2; exit 2; \
-	elif [ -n "$(COUNTS_SET)" ]; then \
-	  echo "$(COUNTS_SET): set without SCC (the committed text board/$(UNIT)_x64.s has the defaults)" >&2; \
+	  { [ -n "$(COUNTS_SET)" ] || [ -z "$(SA_OK)" ] || \
+	    { python3 setaddr.py $(BOARD_S) $@.sa $(MY_IP) $(PEER_IP) && cmp -s $@ $@.sa; } || \
+	    echo "note: setaddr.py gives a text other than $(SCC)'s; using $(SCC)'s"; }; \
+	elif [ -z "$(SA_OK)" ]; then \
+	  echo "TSC=$(TSC): set without SCC (the committed probed texts are for $(TSC_COMMITTED))" >&2; \
 	  exit 2; \
-	else python3 setaddr.py board/$(UNIT)_x64.s $@ '$(MY_IP)' '$(PEER_IP)'; fi
+	elif [ -n "$(COUNTS_SET)" ]; then \
+	  echo "$(COUNTS_SET): set without SCC (the committed text $(BOARD_S) has the defaults)" >&2; \
+	  exit 2; \
+	else python3 setaddr.py $(BOARD_S) $@ '$(MY_IP)' '$(PEER_IP)'; fi
 else
 $(OUT)/$(UNIT).u: rtl_d.u FORCE
 	mkdir -p $(OUT)
