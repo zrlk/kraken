@@ -5,7 +5,8 @@
  * rev. 4.1 ("VT-d"). Legacy-mode translation only (3.4.2: root table,
  * context tables, second-stage tables). Invalidation through the queue
  * (6.5.2) where the unit has one (ECAP.QI), else through the registers
- * (6.5.1). No interrupt remapping, no scalable mode.
+ * (6.5.1). Interrupt remapping (chapter 5) for the function handed out,
+ * xAPIC destinations only. No scalable mode, no posted interrupts.
  */
 #include "dmar_x64.h"
 
@@ -34,6 +35,7 @@ constexpr uint64_t kIqhReg = 0x80;     // 11.4.9.1
 constexpr uint64_t kIqtReg = 0x88;     // 11.4.9.2
 constexpr uint64_t kIqaReg = 0x90;     // 11.4.9.3
 constexpr uint64_t kIqercdReg = 0xB0;  // 11.4.9.9
+constexpr uint64_t kIrtaReg = 0xB8;    // 11.4.10
 
 // Global Command and Status bits (11.4.4.1, 11.4.4.2): the command bit and
 // the status bit that reports it are at the same position.
@@ -42,6 +44,7 @@ constexpr uint32_t kSetRootTable = 1u << 30;      // SRTP / RTPS
 constexpr uint32_t kQueuedInvalidation = 1u << 26;  // QIE / QIES
 constexpr uint32_t kInterruptRemapping = 1u << 25;  // IRE / IRES
 constexpr uint32_t kWriteBufferFlush = 1u << 27;    // WBF / WBFS
+constexpr uint32_t kSetIrtp = 1u << 24;             // SIRTP / IRTPS
 // Compatibility Format Interrupt Status (CFIS, 11.4.4.2): with interrupt
 // remapping on, compatibility-format interrupts pass only if it is set.
 constexpr uint32_t kCompatibilityFormat = 1u << 23;
@@ -67,6 +70,7 @@ uint64_t CapNfr(uint64_t cap) { return ((cap >> 40) & 0xFF) + 1; }
 // Extended capability fields (11.4.3).
 constexpr uint64_t kEcapCoherent = 1;  // C: page walks snoop the caches
 constexpr uint64_t kEcapQi = 1ull << 1;  // QI: queued invalidation
+constexpr uint64_t kEcapIr = 1ull << 3;  // IR: interrupt remapping
 uint64_t EcapIro(uint64_t ecap) { return (ecap >> 8) & 0x3FF; }
 
 // The context-cache and IOTLB invalidation commands, global (11.4.6.1:
@@ -97,12 +101,31 @@ uint64_t IotlbIaig(uint64_t r) { return (r >> 57) & 3; }
 // address mask AM in 5:0 (IH, bit 6, 0). Invalidation wait (6.5.2.8): type
 // 5, SW (bit 5: write the status data, bits 63:32, to the status address in
 // the high quadword) and FN (bit 6: what follows waits for it).
-constexpr uint64_t kQiContext = 1, kQiIotlb = 2, kQiWait = 5;
+// Interrupt entry cache invalidate (6.5.2.7): type 4, G (bit 4) 0 global,
+// 1 index-selective with the index in bits 47:32 and the index mask IM in
+// 31:27 (0: one entry).
+constexpr uint64_t kQiContext = 1, kQiIotlb = 2, kQiIec = 4, kQiWait = 5;
+constexpr uint64_t kQiIecIndex = 1ull << 4;
 constexpr uint64_t kQiGlobal = 1ull << 4, kQiDomain = 2ull << 4, kQiPage = 3ull << 4;
 constexpr uint64_t kQiDrainWrites = 1ull << 6, kQiDrainReads = 1ull << 7;
 constexpr uint64_t kQiWaitStatus = 1ull << 5, kQiWaitFence = 1ull << 6;
 // The queue: one page of 128-bit descriptors (IQA.QS = 0, DW = 0, 11.4.9.3).
 constexpr uint64_t kIqEntries = 4096 / 16;
+
+// The interrupt remapping table: one page of 128-bit entries, 2^(S+1) of
+// them with IRTA.S = 7 (11.4.10); EIME 0 (xAPIC). An entry for a remapped
+// interrupt (9.9), low quadword: P (bit 0), FPD (1) 0: faults recorded, DM
+// (2) 0: physical, RH (3) 0, TM (4) 0: edge, DLM (7:5) 000b: fixed, IM (15)
+// 0: remapped, the vector in 23:16, the destination APIC id in 47:40
+// (xAPIC). High quadword: SID (15:0), SQ (17:16) and SVT (19:18), 01b:
+// the request's requester id must equal SID in all 16 bits.
+constexpr uint64_t kIrteEntries = 256, kIrtaSize = 7;
+constexpr uint64_t kIrtePresent = 1;
+constexpr uint64_t kIrteSvtExact = 1ull << 18;
+// Interrupt-remapping fault reasons (Table 13, 5.1.4.1): 20h-28h. For them
+// the fault record's FI field holds the interrupt index in bits 63:48 of
+// its low quadword (11.4.7.6), undefined for 25h (compatibility format).
+constexpr uint64_t kFaultIrFirst = 0x20, kFaultIrLast = 0x28, kFaultIrCompat = 0x25;
 
 // Second-stage paging entries (9.8, legacy mode): read and write
 // permission. A non-leaf entry needs both for the pages below it to be
@@ -144,6 +167,10 @@ InvalidationQueue gQueue;
 
 struct Unit {
   uint64_t base = 0;  // the registers, mapped uncached at their address
+  // Its interrupt remapping table once remapping is on, else null; the
+  // next free entry.
+  uint64_t* irt = nullptr;
+  uint64_t irt_next = 0;
   // Its invalidation queue once on (EnableQueue), else null: register-based
   // invalidation.
   InvalidationQueue* iq = nullptr;
@@ -426,6 +453,46 @@ bool AnyScopeNames(const DMARRecordHeader* r, uint64_t first, uint16_t segment,
   return false;
 }
 
+// Why interrupt remapping cannot be turned on in u for f, or null if it
+// can (dmar_x64.h).
+const char* IrqRemapRefusal(const Unit& u, const PciFunctionId& f) {
+  if ((gDmar->flags & kDMARFlagINTR_REMAP) == 0) return "the DMAR table's INTR_REMAP flag is clear";
+  if ((u.ecap & kEcapIr) == 0) return "the unit has no interrupt remapping, ECAP.IR 0";
+  if (u.iq == nullptr) return "the unit has no queued invalidation, ECAP.QI 0";
+  // IA32_APIC_BASE (MSR 1Bh) bit 10, EXTD: x2APIC mode (SDM Vol. 3A
+  // 12.12.1). Its 32-bit destinations need IRTA.EIME 1, which this code
+  // does not set.
+  if (rdmsr(0x1B) & (1u << 10)) return "x2APIC is on at hand-over";
+  if (BehindConventionalBridge(f)) {
+    return "the function is behind a conventional or PCI Express-to-PCI bridge";
+  }
+  return nullptr;
+}
+
+// Turns interrupt remapping on in u, with an empty table (6.7, 5.1.4): any
+// firmware remapping off first; IRTA (table, S, EIME 0), SIRTP and its
+// status; a global interrupt entry cache invalidation (6.7: needed when
+// ECAP.ESIRTPS is 0, done always); compatibility format blocked (CFI 0);
+// then IRE, which the unit acknowledges in IRES once earlier interrupt
+// requests are drained (6.5.5).
+void EnableInterruptRemapping(Unit& u) {
+  if (Read32(u, kGstsReg) & kInterruptRemapping) {
+    Command(u, kInterruptRemapping, false, "the firmware's interrupt remapping off");
+  }
+  u.irt = reinterpret_cast<uint64_t*>(AllocatePages(1));
+  Publish(u, reinterpret_cast<uint64_t>(u.irt));
+  Write64(u, kIrtaReg, reinterpret_cast<uint64_t>(u.irt) | kIrtaSize);
+  Command(u, kSetIrtp, true, "set interrupt remap table pointer");
+  const uint64_t d[1][2] = {{kQiIec, 0}};
+  Submit(u, d, 1, "global interrupt entry cache invalidation");
+  Command(u, kCompatibilityFormat, false, "compatibility-format interrupts blocked");
+  Command(u, kInterruptRemapping, true, "interrupt remapping on");
+  DisplayString("irq remap: on: table at ");
+  DisplayUint64(reinterpret_cast<uint64_t>(u.irt));
+  DisplayString(", 256 entries, none present; compatibility format blocked (CFIS 0); "
+                "xAPIC destinations (EIME 0)\n");
+}
+
 // Gives f a context entry in unit u (a domain whose second-stage table
 // maps nothing), installs the root table, invalidates and turns
 // translation on. Says why and returns false if it cannot.
@@ -482,9 +549,16 @@ bool EnableUnit(Unit& u, const PciFunctionId& f) {
   } else {
     DisplayString(", invalidation: register-based (ECAP.QI 0)\n");
   }
+  const char* off = IrqRemapRefusal(u, f);
+  if (off != nullptr) {
+    DisplayString("irq remap: OFF (");
+    DisplayString(off);
+    DisplayString("): interrupts NOT confined\n");
+  } else {
+    EnableInterruptRemapping(u);
+  }
   if (status & kInterruptRemapping) {
-    DisplayString("dmar: interrupt remapping is on (left as found here; see "
-                  "DmarAllowCompatibilityInterrupts)\n");
+    DisplayString("dmar: interrupt remapping was on at hand-over (the firmware's)\n");
   }
 
   // The root table, f's bus's context table and f's second-stage table:
@@ -624,6 +698,7 @@ bool SetupDMAR(const PciFunctionId* f, const PciFunctionId* keep_off) {
   rep.gsts = Read32(u, kGstsReg);
   if (!enabled) return false;
   rep.installed = true;
+  rep.irq_remap = u.irt != nullptr;
   gUnit = u;
   gDomains[0] = {&gUnit, kDomain, *f, reinterpret_cast<uint64_t*>(u.first_sl), u.aw + 2};
   PollDmarFaults("translation on");
@@ -698,9 +773,17 @@ uint64_t PollDmarFaults(const char* where) {
       DisplayString(".");
       DisplayUint64(hi & 7);
       DisplayString(" reason ");
-      DisplayUint64((hi >> 32) & 0xFF);
-      DisplayString(((hi >> 62) & 1) ? " read " : " write ");
-      DisplayUint64(lo & ~0xFFFull);
+      uint64_t reason = (hi >> 32) & 0xFF;
+      DisplayUint64(reason);
+      if (reason == kFaultIrCompat) {
+        DisplayString(" interrupt in compatibility format");
+      } else if (reason >= kFaultIrFirst && reason <= kFaultIrLast) {
+        DisplayString(" interrupt index ");
+        DisplayUint64(lo >> 48);
+      } else {
+        DisplayString(((hi >> 62) & 1) ? " read " : " write ");
+        DisplayUint64(lo & ~0xFFFull);
+      }
       DisplayString("\n");
       Write64(u, r + 8, kFrcdFault);
     }
@@ -811,24 +894,65 @@ void DmarUnmap(DmarDomain* d, uint64_t lo, uint64_t hi) {
   InvalidateIotlb(u, d->did, lo, hi);
 }
 
-bool DmarAllowCompatibilityInterrupts() {
-  if (gUnit.base == 0) {
-    DisplayString("dmar: no remapping unit set up: interrupt remapping not read\n");
-    return false;
+DmarMsiMessage DmarRemapInterrupt(const PciFunctionId& f, uint8_t vector, uint8_t apic_id) {
+  Unit& u = gUnit;
+  if (u.base == 0) {
+    DisplayString("dmar: no remapping unit set up: no interrupt can be given\n");
+    halt_forever();
   }
-  uint32_t status = Read32(gUnit, kGstsReg);
+  uint32_t status = Read32(u, kGstsReg);
   DisplayString("dmar: GSTS ");
   DisplayHex(status, 8);
   DisplayString(": interrupt remapping (IRES) ");
   DisplayString((status & kInterruptRemapping) ? "on" : "off");
   DisplayString(", compatibility-format interrupts (CFIS) ");
   DisplayString((status & kCompatibilityFormat) ? "allowed\n" : "not allowed\n");
-  if (status & kInterruptRemapping) {
-    Command(gUnit, kInterruptRemapping, false, "interrupt remapping off");
-    DisplayString("dmar: interrupt remapping was on at hand-over: turned off for MSI "
-                  "(bring-up exception), GSTS now ");
-    DisplayHex(Read32(gUnit, kGstsReg), 8);
-    DisplayString("\n");
+  if (u.irt == nullptr) {
+    if (status & kInterruptRemapping) {
+      Command(u, kInterruptRemapping, false, "interrupt remapping off");
+      DisplayString("dmar: interrupt remapping was on at hand-over: turned off for MSI, GSTS now ");
+      DisplayHex(Read32(u, kGstsReg), 8);
+      DisplayString("\n");
+    }
+    // Compatibility format (5.1.2.1; SDM Vol. 3A 13.11.1): 0xFEE in bits
+    // 31:20, the destination APIC id in 19:12, RH = DM = 0; data: the
+    // vector, fixed, edge.
+    return {0xFEE00000u | (uint32_t{apic_id} << 12), vector, false, 0};
   }
-  return true;
+  if (u.irt_next == kIrteEntries) {
+    DisplayString("dmar: the interrupt remapping table is full\n");
+    halt_forever();
+  }
+  uint32_t handle = static_cast<uint32_t>(u.irt_next++);
+  uint64_t sid = uint64_t{f.bus} << 8 | uint64_t{f.dev} << 3 | f.fn;
+  volatile uint64_t* e = u.irt + 2 * handle;
+  // The entry is not present yet: the high quadword first, then the low
+  // one with P, in one 8-byte store each (the unit reads an entry in one
+  // access, 5.1.4); then out of the caches if the unit does not snoop, and
+  // the interrupt entry cache's copy of it (with caching mode, a
+  // not-present entry may be cached, 6.4) invalidated and waited for.
+  e[1] = sid | kIrteSvtExact;
+  e[0] = kIrtePresent | uint64_t{vector} << 16 | uint64_t{apic_id} << 40;
+  FlushEntry(u, e);
+  Fence(u);
+  const uint64_t d[1][2] = {{kQiIec | kQiIecIndex | uint64_t{handle} << 32, 0}};
+  Submit(u, d, 1, "interrupt entry cache invalidation");
+  DisplayString("dmar: IRTE ");
+  DisplayUint64(handle);
+  DisplayString(": vector ");
+  DisplayUint64(vector);
+  DisplayString(", fixed, edge, physical, to APIC id ");
+  DisplayUint64(apic_id);
+  DisplayString(", source ");
+  DisplayHex(f.bus, 2);
+  DisplayString(":");
+  DisplayHex(f.dev, 2);
+  DisplayString(".");
+  DisplayHex(f.fn, 1);
+  DisplayString(" verified (SVT 01b, SQ 00b)\n");
+  // Remappable format (5.1.5.2): 0xFEE in 31:20, handle[14:0] in 19:5, IF
+  // (bit 4), SHV (bit 3), handle[15] in bit 2; data 0, the subhandle, so
+  // the interrupt index is the handle (5.1.3).
+  uint32_t address = 0xFEE00000u | (handle & 0x7FFF) << 5 | 1u << 4 | 1u << 3 | (handle >> 15) << 2;
+  return {address, 0, true, handle};
 }

@@ -56,21 +56,31 @@ CASES = {
     "intx": ["--mac", MAC, "--intx-only"],
     "lines": ["--mac", MAC],
 }
+# A message's meaning as the stub prints it: remappable with its interrupt
+# remapping entry's handle, or (remapping off) the compatibility-format
+# vector and APIC id.
+KIND = r"\((?:remappable, handle ([0-9a-f]+)|vector ([0-9a-f]+), fixed, edge, to APIC id ([0-9a-f]+))\)"
 MSI_LINE = re.compile(
     r"^rtl8168: MSI capability at ([0-9a-f]+): control ([0-9a-f]{4}) \(on, (?:64|32)-bit, "
-    r"(?:not )?maskable\), address ([0-9a-f]{16}), data ([0-9a-f]{4}) \(vector ([0-9a-f]+), "
-    r"fixed, edge, to APIC id ([0-9a-f]+)\), command ([0-9a-f]{4}) \(INTx off\), "
-    r"MSI-X (?:off|was on: turned off)$", re.M)
+    r"(?:not )?maskable\), address ([0-9a-f]{16}), data ([0-9a-f]{4}) " + KIND +
+    r", command ([0-9a-f]{4}) \(INTx off\), MSI-X (?:off|was on: turned off)$", re.M)
+# The interrupt remapping entry (stub/dmar_x64.cc, DmarRemapInterrupt).
+IRTE_LINE = re.compile(
+    r"^dmar: IRTE ([0-9a-f]+): vector ([0-9a-f]+), fixed, edge, physical, to APIC id ([0-9a-f]+), "
+    r"source ([0-9a-f]{2}:[0-9a-f]{2}\.[0-7]) verified \(SVT 01b, SQ 00b\)$", re.M)
+REMAP_LINE = re.compile(r"^irq remap: (on: [^\n]*|OFF \([^()\n]+\): interrupts NOT confined)$", re.M)
 IR_LINE = re.compile(r"^dmar: GSTS [0-9a-f]{8}: interrupt remapping \(IRES\) (on|off), "
-                     r"compatibility-format interrupts \(CFIS\) (?:allowed|not allowed)$", re.M)
+                     r"compatibility-format interrupts \(CFIS\) (allowed|not allowed)$", re.M)
+# QEMU is given intremap=on: the msi cases need interrupt remapping on.
+REMAPPED = True
 MSIX_TABLE_LINE = re.compile(
     r"^rtl8168: MSI-X table in BAR ([0-4]) at [0-9a-f]+ size [0-9a-f]+: outside the unit's windows "
     r"\(registers [0-9a-f]+ - [0-9a-f]+, device memory [0-9a-f]+ - [0-9a-f]+\)$", re.M)
 MSIX_LINE = re.compile(
     r"^rtl8168: MSI-X capability at ([0-9a-f]+): control ([0-9a-f]{4}) \(on, function unmasked, "
     r"([0-9a-f]+) entries\), table BAR [0-4] \+ [0-9a-f]+, PBA BAR [0-4] \+ [0-9a-f]+\n"
-    r"rtl8168: MSI-X entry 0: address ([0-9a-f]{16}), data ([0-9a-f]{8}) \(vector ([0-9a-f]+), "
-    r"fixed, edge, to APIC id ([0-9a-f]+)\), vector control [0-9a-f]{8} \(unmasked\); "
+    r"rtl8168: MSI-X entry 0: address ([0-9a-f]{16}), data ([0-9a-f]{8}) " + KIND +
+    r", vector control [0-9a-f]{8} \(unmasked\); "
     r"other entries masked ([0-9a-f]+) of ([0-9a-f]+); command [0-9a-f]{4} \(INTx off\), "
     r"MSI (?:off|was on: turned off)$", re.M)
 MSIX = os.environ.get("RTL_IRQ", "msi") == "msix"
@@ -123,7 +133,7 @@ def boot(rtldev, qdir, efi, d, opts, wait):
              # As qemu_smoke.py: EnterRuntime needs XSAVE, and the stub starts 4 CPUs.
              "-cpu", "max", "-smp", "4",
              "-object", "memory-backend-memfd,id=m0,size=256M,share=on",
-             "-device", "intel-iommu,caching-mode=on", "-device", "VGA",
+             "-device", "intel-iommu,caching-mode=on,intremap=on,eim=off", "-device", "VGA",
              "-drive", "if=pflash,format=raw,readonly=on,file=" +
              os.path.join(efi, "fw", "edk2-x86_64-code.fd"),
              "-drive", "if=pflash,format=raw,file=" + vars_copy,
@@ -165,6 +175,40 @@ def boot(rtldev, qdir, efi, d, opts, wait):
     return text, out, open(os.path.join(d, "rtldev.log"), errors="replace").read(), status
 
 
+def message_check(text, show, bad, address, data, handle, vector, apic):
+    """The message the stub programmed: remappable, through an entry for the
+    function itself, the BSP and a device vector (with interrupt remapping
+    on, as REMAPPED requires); or, with it off, compatibility format for the
+    BSP and the vector. Appends to show and bad; returns the vector."""
+    remap = REMAP_LINE.search(text)
+    show.append(remap.group(0) if remap else "irq remap line MISSING")
+    if remap is None:
+        bad.append("no irq remap line (on, or OFF with its reason)")
+    if handle is None:
+        if REMAPPED or remap is None or not remap.group(1).startswith("OFF"):
+            bad.append("the message is in compatibility format, and remapping is not reported OFF")
+        vector, apic = int(vector, 16), int(apic, 16)
+        if address != 0xFEE00000 | (apic << 12) or data != vector or not 0x40 <= vector <= 0xFE:
+            bad.append("the message's address or data is not the one for the BSP and the vector")
+        return vector
+    h = int(handle, 16)
+    e = IRTE_LINE.search(text)
+    show.append(e.group(0) if e else "IRTE line MISSING")
+    fn = re.search(r"^pci: bus mastering on for ([0-9a-f]{2}:[0-9a-f]{2}\.[0-7]) ", text, re.M)
+    want = 0xFEE00000 | (h & 0x7FFF) << 5 | 1 << 4 | 1 << 3 | (h >> 15) << 2
+    if remap is None or not remap.group(1).startswith("on"):
+        bad.append("a remappable message, and remapping is not reported on")
+    if address != want or data != 0:
+        bad.append("the message is not the remappable one for its handle (5.1.5.2)")
+    if e is None or int(e.group(1), 16) != h:
+        bad.append("no interrupt remapping entry line for the message's handle")
+        return None
+    v = int(e.group(2), 16)
+    if not 0x40 <= v <= 0xFE or fn is None or e.group(4) != fn.group(1):
+        bad.append("the entry's vector is not a device vector, or its source is not the function")
+    return v
+
+
 def msi_check(text, out, rlog, status):
     """The msi case's check: (list of failures, lines to show)."""
     bad, show = [], []
@@ -179,11 +223,9 @@ def msi_check(text, out, rlog, status):
         if m is None:
             bad.append("no MSI-X lines, or MSI-X not on, the function or entry 0 masked, INTx on")
         else:
-            address, data = int(m.group(4), 16), int(m.group(5), 16)
-            vector, apic = int(m.group(6), 16), int(m.group(7), 16)
-            if address != 0xFEE00000 | (apic << 12) or data != vector or not 0x40 <= vector <= 0xFE:
-                bad.append("entry 0's address or data is not the one for the BSP and the vector")
-            if m.group(8) != m.group(9) or int(m.group(3), 16) != int(m.group(9), 16) + 1:
+            vector = message_check(text, show, bad, int(m.group(4), 16), int(m.group(5), 16),
+                                   m.group(6), m.group(7), m.group(8))
+            if m.group(9) != m.group(10) or int(m.group(3), 16) != int(m.group(10), 16) + 1:
                 bad.append("not every other entry is masked")
     else:
         m = MSI_LINE.search(text)
@@ -191,15 +233,16 @@ def msi_check(text, out, rlog, status):
         if m is None:
             bad.append("no MSI line, or MSI not on with INTx off")
         else:
-            address, data = int(m.group(3), 16), int(m.group(4), 16)
-            vector, apic = int(m.group(5), 16), int(m.group(6), 16)
-            if address != 0xFEE00000 | (apic << 12) or data != vector or not 0x40 <= vector <= 0xFE:
-                bad.append("the MSI address or data is not the one for the BSP and the vector")
+            vector = message_check(text, show, bad, int(m.group(3), 16), int(m.group(4), 16),
+                                   m.group(5), m.group(6), m.group(7))
     ir = IR_LINE.search(text)
     show.append(ir.group(0) if ir else "interrupt-remapping line MISSING")
     if ir is None:
         bad.append("no interrupt-remapping status line")
-    elif ir.group(1) == "on" and "interrupt remapping was on at hand-over: turned off" not in text:
+    elif REMAPPED and (ir.group(1) != "on" or ir.group(2) != "not allowed"):
+        bad.append("interrupt remapping on, but IRES off or compatibility format allowed")
+    elif (not REMAPPED and ir.group(1) == "on" and
+          "interrupt remapping was on at hand-over: turned off" not in text):
         bad.append("interrupt remapping on and not turned off")
     e = EXIT_LINE.search(text)
     show.append(e.group(0) if e else "exit line MISSING")

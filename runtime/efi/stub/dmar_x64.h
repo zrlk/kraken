@@ -37,6 +37,7 @@ struct DmarReport {
   bool rmrr_names_target;
   uint64_t cap, ecap;        // of the unit set up
   bool installed;            // root table and f's context entry installed
+  bool irq_remap;            // interrupt remapping on in that unit
   uint32_t gsts;             // its global status afterwards
   uint32_t fsts;             // its fault status at the last poll
   uint64_t faults;           // faults recorded, all polls
@@ -110,15 +111,45 @@ bool DmarMapIdentity(DmarDomain* d, uint64_t lo, uint64_t hi, bool writable);
 // unit does not invalidate.
 void DmarUnmap(DmarDomain* d, uint64_t lo, uint64_t hi);
 
-// Before the function SetupDMAR set up sends message interrupts: reads its
-// remapping unit's global status and says whether interrupt remapping is
-// on (IRES) and whether compatibility-format interrupts are allowed (CFIS)
-// (VT-d 11.4.4.2). If remapping is on, turns it off and says so: with it
-// off, interrupt requests are not remapped (VT-d 5.1.4, p. 5-5), so the
-// function's MSI, a compatibility-format request, reaches the local APIC.
-// A bring-up exception: interrupt remapping proper comes later. Returns
-// false, reading nothing, if no unit was set up.
-bool DmarAllowCompatibilityInterrupts();
+// Interrupt remapping (VT-d chapter 5). SetupDMAR turns it on in the unit
+// it sets up, and says so in one line, "irq remap: on: ..." (an interrupt
+// remapping table of 256 entries, none present; compatibility-format
+// interrupts blocked, GSTS.CFIS 0; xAPIC destinations, IRTA.EIME 0), or
+// "irq remap: OFF (<reason>): interrupts NOT confined" when it cannot: the
+// DMAR table's INTR_REMAP flag clear, the unit without interrupt remapping
+// or queued invalidation (ECAP.IR, ECAP.QI), x2APIC on at hand-over, or the
+// function behind a conventional or PCI Express-to-PCI bridge (its
+// requester id is not its own, 5.1.1). With it on, the function can raise
+// only the interrupts DmarRemapInterrupt gave it entries for, as itself:
+// any other message from it, or one in compatibility format, is blocked
+// and recorded as a fault (5.1.4.1). It stays on to the end, after the
+// unit's end clears the function's bus mastering, so that a late message
+// still faults.
+
+// The message f is to send for one interrupt (EnableMsi, EnableMsix).
+struct DmarMsiMessage {
+  uint32_t address;  // in the lower 4 GiB: the upper half is 0
+  uint32_t data;
+  bool remapped;     // remappable format, through entry `handle`
+  uint32_t handle;
+};
+
+// Before f sends message interrupts (f is the function SetupDMAR set up):
+// with interrupt remapping on, gives f's interrupt `vector`, fixed and
+// edge, for the local APIC `apic_id` in physical destination mode, the next
+// free interrupt remapping table entry (9.9), present, with source-id
+// verification of f's own requester id (SVT 01b, SQ 00b); invalidates the
+// interrupt entry cache for it and waits; returns the remappable-format
+// message for it (5.1.5.2: address 0xFEE00000 with the handle, IF and SHV,
+// data 0). Says so: "dmar: IRTE <handle>: vector <v>, fixed, edge,
+// physical, to APIC id <a>, source <bb:dd.f> verified (SVT 01b, SQ 00b)".
+// With it off, returns the compatibility-format message (the vector, fixed,
+// edge, to apic_id), and if the firmware left remapping on, turns it off
+// (interrupt requests are then not remapped, 5.1.4) and says so. Either
+// way first prints the unit's global status: interrupt remapping (IRES)
+// and compatibility-format interrupts (CFIS) (11.4.4.2). Stops the stub if
+// no unit was set up or the table is full.
+DmarMsiMessage DmarRemapInterrupt(const PciFunctionId& f, uint8_t vector, uint8_t apic_id);
 
 // Prints the faults the unit SetupDMAR set up has recorded since the last
 // call, with `where` (a short phrase: when the check is made), and clears

@@ -428,7 +428,10 @@ def cmdline(isa, tmp, mon, nic=None, cm=None):
         return [os.path.join(QDIR, "qemu-system-x86_64"), "-M", machine, "-cpu", "max",
                 "-smp", str(X64_CPUS),
                 # Before the other PCI devices, as QEMU wants.
-                "-device", "intel-iommu" + ("" if cm is None else ",caching-mode=" + cm),
+                # Interrupt remapping on explicitly (QEMU's default depends on
+                # the accelerator), extended interrupt mode off (xAPIC).
+                "-device", "intel-iommu,intremap=on,eim=off" +
+                ("" if cm is None else ",caching-mode=" + cm),
                 "-device", "VGA",
                 "-drive", "if=pflash,format=raw,readonly=on,file=" +
                 os.path.join(FW_X64, "edk2-x86_64-code.fd"),
@@ -500,7 +503,7 @@ def image_range(serial, nic=None):
 def nic_check(serial, nic, cm):
     """The stub's virtio-net and IOMMU lines (pci_x64.cc, dmar_x64.cc) for
     --nic, --nic-root-port or --nic-page-per-vq: returns (ok, lines)."""
-    lines = re.findall(r"^(?:virtio-net|pci|pcie|dmar): .*$", serial, re.M)
+    lines = re.findall(r"^(?:virtio-net|pci|pcie|dmar|irq remap|ioapic): .*$", serial, re.M)
     text = "\n".join(lines)
     caps = re.findall(r"^virtio-net: cap (common|notify|isr|device) bar 4 offset [0-9a-f]+ "
                       r"length [0-9a-f]+", text, re.M)
@@ -522,11 +525,20 @@ def nic_check(serial, nic, cm):
     return ok, lines
 
 
+# The stub's one line on interrupt remapping (dmar_x64.h): on, or OFF with
+# the reason, saying that interrupts are not confined. Group 1 is set when
+# it is on.
+IRQ_REMAP_LINE = (r"^irq remap: (?:(on): table at [0-9a-f]+, 256 entries, none present; "
+                  r"compatibility format blocked \(CFIS 0\); xAPIC destinations \(EIME 0\)|"
+                  r"OFF \([^()\n]+\): interrupts NOT confined)$")
+
+
 def iommu_ok(text, nic, cm):
     """The IOMMU lines for the function handed out: bus mastering off
     everywhere, then the function's context entry with translation on, the
     unit's caching mode as QEMU was told, its version line with queued
-    invalidation (QEMU's intel-iommu has ECAP.QI), bus mastering on for the function
+    invalidation (QEMU's intel-iommu has ECAP.QI), interrupt remapping on
+    (QEMU is given intremap=on), bus mastering on for the function
     and the bridges above it (one behind the root port, none on the root
     bus), three fault polls with no fault, and the PCI Express device
     control line (behind the root port) or its absence."""
@@ -536,6 +548,7 @@ def iommu_ok(text, nic, cm):
     unit = re.search(r"^dmar: setting up the unit at [0-9a-f]+: cap [0-9a-f]+ ecap [0-9a-f]+"
                      r"( \(caching mode\))?$", text, re.M)
     queued = re.search(r"^dmar: version \d+\.\d+, invalidation: queued \(ECAP\.QI 1\)$", text, re.M)
+    remap = re.search(IRQ_REMAP_LINE, text, re.M)
     bridges = "1" if nic == "root-port" else "0"
     on = re.search(r"^pci: bus mastering on for ([0-9a-f]{2}:[0-9a-f]{2}\.[0-7]) \(command "
                    r"[0-9a-f]{4}\) and %s bridges above it$" % bridges, text, re.M)
@@ -550,6 +563,9 @@ def iommu_ok(text, nic, cm):
             (int(f.group(1), 16) != 0) == (nic == "root-port") and
             unit is not None and (unit.group(1) is not None) == (cm == "on") and
             queued is not None and
+            # QEMU is given intremap=on: remapping must be on here; the OFF
+            # line is the accepted form only where the hardware refuses it.
+            remap is not None and remap.group(1) is not None and
             on is not None and on.group(1) == "%s:%s.%s" % f.groups() and
             sorted(p for p, _ in polls) == ["before the unit runs", "bus mastering on",
                                             "translation on"] and

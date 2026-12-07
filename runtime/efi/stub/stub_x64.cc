@@ -819,6 +819,22 @@ static bool CheckRtl8168MsixTable(const PciFunctionId& id, const Rtl8168Fn& fn) 
   return true;
 }
 
+// What an MSI or MSI-X message StartRtl8168Msi(x) programmed means:
+// " (remappable, handle h)" (its entry's line came from DmarRemapInterrupt)
+// or, with interrupt remapping off, " (vector v, fixed, edge, to APIC id a)".
+static void DisplayMessageKind(const DmarMsiMessage& m, uint32_t vector, uint8_t apic) {
+  if (m.remapped) {
+    DisplayString(" (remappable, handle ");
+    DisplayUint64(m.handle);
+  } else {
+    DisplayString(" (vector ");
+    DisplayUint64(vector);
+    DisplayString(", fixed, edge, to APIC id ");
+    DisplayUint64(apic);
+  }
+  DisplayString(")");
+}
+
 // RTL_IRQ=msix: the MSI-X counterpart of StartRtl8168Msi, through table
 // entry 0 (EnableMsix); the other entries stay masked.
 static void StartRtl8168Msix(const PciFunctionId& id) {
@@ -827,9 +843,9 @@ static void StartRtl8168Msix(const PciFunctionId& id) {
   uint8_t bsp_apic_id = ebx >> 24;  // initial APIC ID: EBX bits 31:24
   uint32_t vector = Rtl8168Vector("rtl8168 MSI-X", bsp_apic_id);
   if (vector == 0) PANIC("rtl8168: no device vector left for its MSI-X");
-  DmarAllowCompatibilityInterrupts();
+  DmarMsiMessage m = DmarRemapInterrupt(id, vector, bsp_apic_id);
   const MsixTable& t = gRtl8168Msix;
-  MsixState s = EnableMsix(id, t, bsp_apic_id, vector);
+  MsixState s = EnableMsix(id, t, m.address, m.data);
   DisplayString("rtl8168: MSI-X capability at ");
   DisplayUint64(t.cap);
   DisplayString(": control ");
@@ -850,11 +866,8 @@ static void StartRtl8168Msix(const PciFunctionId& id) {
   DisplayHex(s.address, 16);
   DisplayString(", data ");
   DisplayHex(s.data, 8);
-  DisplayString(" (vector ");
-  DisplayUint64(vector);
-  DisplayString(", fixed, edge, to APIC id ");
-  DisplayUint64(bsp_apic_id);
-  DisplayString("), vector control ");
+  DisplayMessageKind(m, vector, bsp_apic_id);
+  DisplayString(", vector control ");
   DisplayHex(s.vector_control, 8);
   DisplayString((s.vector_control & kPCIMSIXVectorMasked) ? " (MASKED)" : " (unmasked)");
   DisplayString("; other entries masked ");
@@ -868,9 +881,9 @@ static void StartRtl8168Msix(const PciFunctionId& id) {
 }
 
 // Turns the RTL8168's MSI on, once its bus mastering is (an MSI is a memory
-// write): a device vector for it (Rtl8168Interrupt), compatibility-format
-// interrupts let through its remapping unit
-// (DmarAllowCompatibilityInterrupts), and its MSI pointed at the BSP
+// write): a device vector for it (Rtl8168Interrupt), an interrupt
+// remapping entry for it, or the compatibility-format message when
+// remapping is off (DmarRemapInterrupt), and its MSI pointed at the BSP
 // (EnableMsi), which takes every interrupt of the function. Says what the
 // capability reads afterwards.
 static void StartRtl8168Msi(const PciFunctionId& id) {
@@ -879,8 +892,8 @@ static void StartRtl8168Msi(const PciFunctionId& id) {
   uint8_t bsp_apic_id = ebx >> 24;  // initial APIC ID: EBX bits 31:24
   uint32_t vector = Rtl8168Vector("rtl8168 MSI", bsp_apic_id);
   if (vector == 0) PANIC("rtl8168: no device vector left for its MSI");
-  DmarAllowCompatibilityInterrupts();
-  MsiState s = EnableMsi(id, bsp_apic_id, vector);
+  DmarMsiMessage m = DmarRemapInterrupt(id, vector, bsp_apic_id);
+  MsiState s = EnableMsi(id, m.address, static_cast<uint16_t>(m.data));
   if (s.cap == 0) PANIC("rtl8168: its MSI capability is gone");  // checked by FindRtl8168
   DisplayString("rtl8168: MSI capability at ");
   DisplayUint64(s.cap);
@@ -893,11 +906,8 @@ static void StartRtl8168Msi(const PciFunctionId& id) {
   DisplayHex(s.address, 16);
   DisplayString(", data ");
   DisplayHex(s.data, 4);
-  DisplayString(" (vector ");
-  DisplayUint64(vector);
-  DisplayString(", fixed, edge, to APIC id ");
-  DisplayUint64(bsp_apic_id);
-  DisplayString("), command ");
+  DisplayMessageKind(m, vector, bsp_apic_id);
+  DisplayString(", command ");
   DisplayHex(s.command, 4);
   DisplayString((s.command & kPCICommandInterruptDisable) ? " (INTx off)" : " (INTx ON)");
   DisplayString(s.msix_was_on ? ", MSI-X was on: turned off\n" : ", MSI-X off\n");
@@ -909,6 +919,49 @@ static void StartRtl8168Msi(const PciFunctionId& id) {
 // The lend mode of the function handed to the unit (build.sh, LEND_MODE).
 constexpr LendMode kLendMode = KRAKEN_LEND_MODE ? LendMode::kVouched : LendMode::kEnforced;
 
+// Masks every redirection entry of every I/O APIC the MADT lists (MADT
+// record type 1: id, reserved, address, GSI base): the stub takes no
+// interrupt through them, and with interrupt remapping on a
+// compatibility-format interrupt from one would be blocked and recorded as
+// a fault. Registers (82093AA datasheet, 3.0): IOREGSEL at +0, IOWIN at
+// +10h; register 1 holds the highest entry's number in bits 23:16; entry n
+// is registers 10h + 2n (low half: mask in bit 16) and 11h + 2n. Says how
+// many entries were unmasked.
+static void MaskIoApics() {
+  const uint8_t* end = reinterpret_cast<const uint8_t*>(gMadt) + gMadt->header.length;
+  for (const uint8_t* p = reinterpret_cast<const uint8_t*>(gMadt) + sizeof(MADT); p + 2 <= end;) {
+    uint8_t type = p[0], length = p[1];
+    if (length < 2 || p + length > end) break;
+    if (type == 1 && length >= 12) {
+      uint32_t base;
+      memcpy(&base, p + 4, sizeof base);
+      MapDeviceRegisters(base, base + 4096);
+      auto* sel = reinterpret_cast<volatile uint32_t*>(uint64_t{base});
+      auto* win = reinterpret_cast<volatile uint32_t*>(uint64_t{base} + 0x10);
+      *sel = 1;
+      uint32_t last = (*win >> 16) & 0xFF, unmasked = 0;
+      for (uint32_t n = 0; n <= last; ++n) {
+        *sel = 0x10 + 2 * n;
+        uint32_t low = *win;
+        if ((low & (1u << 16)) == 0) {
+          ++unmasked;
+          *win = low | (1u << 16);
+        }
+      }
+      DisplayString("ioapic: id ");
+      DisplayUint64(p[2]);
+      DisplayString(" at ");
+      DisplayUint64(base);
+      DisplayString(": ");
+      DisplayUint64(last + 1);
+      DisplayString(" entries masked (");
+      DisplayUint64(unmasked);
+      DisplayString(" were unmasked)\n");
+    }
+    p += length;
+  }
+}
+
 // Finds and sets up the PCI functions raw units may use, before the APs
 // start, as MapRuntimeStartImage: the RTL8168 for a unit that takes one,
 // else the virtio-net function (also for a unit without a start argument:
@@ -917,6 +970,7 @@ constexpr LendMode kLendMode = KRAKEN_LEND_MODE ? LendMode::kVouched : LendMode:
 // is reserved first.
 static void SetupPciFunctions() {
   if (kBoardIommuCheck) BoardIommuCheck();
+  MaskIoApics();
   DevMemReservePool(KRAKEN_DEVMEM_POOL_MB << 20);
   DmarDomain* domain = nullptr;
   if (kRawUnitStart == RawUnitStart::kRtl8168) {
