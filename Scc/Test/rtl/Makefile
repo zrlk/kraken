@@ -17,6 +17,12 @@
 #                                     script and checker of the compiler of the next release
 #                                     (17 routine slots on x86-64, GC tables version 2).
 #   make -C Scc/Test/rtl sums         SHA-256 of the unit and the two image files.
+#   make -C Scc/Test/rtl timing       builds .lake/efi/x64-timing-vouched/esp.img (and
+#                                     stub.efi): the lend routines' timing screen on the
+#                                     board's RTL8168 (vouched mode); no unit runs. The
+#                                     screen shows one row per routine (least and median
+#                                     cycles, a check value (min + median) mod 97), a table
+#                                     check (the sum of every number mod 9973) and PASS.
 #
 # Variables:
 #   UNIT          rtl_a (default), rtl_b, rtl_c, rtl_d0, rtl_d, rtl_ds, rtl_dw, rtl_dws, rtl_p
@@ -65,7 +71,7 @@ UNIT ?= rtl_a
 UNIT_ELF := $(OUT)/$(UNIT)
 EFI := $(ROOT)/.lake/efi/x64
 
-.PHONY: board unit sums clean FORCE
+.PHONY: board unit sums timing clean FORCE
 
 board: unit
 	RAW_UNIT=$(UNIT_ELF) RAW_UNIT_START=rtl8168 RTL_FUNCTION=$(RTL_FUNCTION) \
@@ -153,6 +159,11 @@ $(UNIT_ELF): $(OUT)/$(UNIT).s
 	as -o $(OUT)/$(UNIT).o $<
 	ld -static -T board/raw.ld -z max-page-size=65536 -z noexecstack \
 	  -o $@ $(OUT)/$(UNIT).o
+
+timing:
+	DEVMEM_TIMING=1 LEND_MODE=vouched RAW_UNIT_START=rtl8168 RTL_FUNCTION=$(RTL_FUNCTION) \
+	  bash $(ROOT)/runtime/efi/build.sh x64
+	@cd $(ROOT) && sha256sum .lake/efi/x64-timing-vouched/stub.efi .lake/efi/x64-timing-vouched/esp.img
 
 sums:
 	@cd $(ROOT) && sha256sum .lake/board-rtl/$(UNIT) $(if $(wildcard $(EFI)/stub.efi),.lake/efi/x64/stub.efi .lake/efi/x64/esp.img)
