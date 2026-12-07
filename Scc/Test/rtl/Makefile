@@ -55,6 +55,13 @@
 #                                     addresses set by setaddr.py; with SCC (an scc-be-x64)
 #                                     it is compiled with --be-tsc $(TSC). Without TSC
 #                                     nothing changes.
+#   make -C Scc/Test/rtl board UNIT=rtl_p TSC=wc_rxOne TSC_BASE=1
+#                                     the same timing build of board/rtl_p_tsc_base_x64.s,
+#                                     the timing text from the compiler before functions
+#                                     with device or cell registers were allocated (they
+#                                     fall back to spill-all), into .lake/efi/x64-tsc-base/
+#                                     (so both timing images can coexist). Only with
+#                                     UNIT=rtl_p, TSC=wc_rxOne and no SCC.
 #
 # Variables:
 #   UNIT          rtl_a (default), rtl_b, rtl_c, rtl_d0, rtl_d, rtl_ds, rtl_dw, rtl_dws, rtl_p,
@@ -107,14 +114,27 @@ UNIT_ELF := $(OUT)/$(UNIT)
 # of the committed texts board/rtl_p_tsc_x64.s and board/rtl_pp_tsc_x64.s.
 TSC ?=
 TSC_COMMITTED := wc_rxOne
-EFI := $(ROOT)/.lake/efi/x64$(if $(TSC),-tsc)
+# TSC_BASE=1: the timing text before functions with device or cell registers were allocated.
+TSC_BASE ?=
+ifneq ($(TSC_BASE),)
+ifneq ($(TSC_BASE)|$(UNIT)|$(TSC)|$(SCC),1|rtl_p|wc_rxOne|)
+$(error TSC_BASE=1 needs UNIT=rtl_p TSC=wc_rxOne and no SCC (got TSC_BASE=$(TSC_BASE) UNIT=$(UNIT) TSC=$(TSC) SCC=$(SCC)))
+endif
+endif
+EFI := $(ROOT)/.lake/efi/x64$(if $(TSC),-tsc)$(if $(TSC_BASE),-base)
 TSCFLAG := $(if $(TSC),--be-tsc $(TSC))
 
 .PHONY: board unit sums timing clean FORCE
 
+# TSC_BASE: build.sh writes .lake/efi/x64-tsc; that image is set aside meanwhile and the new
+# one renamed to .lake/efi/x64-tsc-base.
 board: unit
+	$(if $(TSC_BASE),t=$(ROOT)/.lake/efi/x64-tsc; rm -rf $$t.keep $(EFI); \
+	  if [ -d $$t ]; then mv $$t $$t.keep; fi;) \
 	RAW_UNIT=$(UNIT_ELF) RAW_UNIT_START=rtl8168 RTL_FUNCTION=$(RTL_FUNCTION) \
-	  TSC=$(if $(TSC),1,0) bash $(ROOT)/runtime/efi/build.sh x64
+	  TSC=$(if $(TSC),1,0) bash $(ROOT)/runtime/efi/build.sh x64 \
+	$(if $(TSC_BASE),; r=$$?; if [ $$r = 0 ]; then mv $$t $(EFI); else rm -rf $$t; fi; \
+	  if [ -d $$t.keep ]; then mv $$t.keep $$t; fi; exit $$r)
 	@$(MAKE) --no-print-directory sums
 
 unit: $(UNIT_ELF)
@@ -174,7 +194,7 @@ $(OUT)/$(UNIT).u: $(PSRC) FORCE
 # Without SCC: the committed text with the addresses set by setaddr.py.  With SCC: compiled;
 # with no count set, setaddr.py's text must equal it (a difference is reported).
 # TSC: the probed text, board/<unit>_tsc_x64.s (TSC=wc_rxOne), the same way.
-BOARD_S := board/$(UNIT)$(if $(TSC),_tsc)_x64.s
+BOARD_S := board/$(UNIT)$(if $(TSC),_tsc$(if $(TSC_BASE),_base))_x64.s
 SA_OK := $(if $(TSC),$(filter $(TSC_COMMITTED),$(TSC)),y)
 $(OUT)/$(UNIT).s: $(if $(SA_OK),$(BOARD_S)) setaddr.py FORCE
 	mkdir -p $(OUT)
