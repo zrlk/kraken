@@ -1748,6 +1748,22 @@ static void CheckTsc() {
   while (__atomic_load_n(&gTscApsReady, __ATOMIC_ACQUIRE) < aps && rdtsc() - w0 <= timeout) {
     cpu_relax();
   }
+  // A timeout here is not a failure by itself: the rounds below then probe
+  // the late AP anyway, and an AP that does not answer within a round's
+  // timeout fails the check (rate 0, no rtl8168 start), so the outcome is
+  // safe and the BSP never hangs (done is set after the loop in every case).
+  // A late AP that arrives during a later AP's rounds may answer a request
+  // it sees as new with a stale target match and overwrite t1; that can only
+  // happen after its own round has already failed, so the result is still 0.
+  // The line says which case it was, since "no answer" alone does not.
+  const uint32_t ready = __atomic_load_n(&gTscApsReady, __ATOMIC_ACQUIRE);
+  if (ready < aps) {
+    DisplayString("tsc: AP-ready wait timed out: ");
+    DisplayDecimal(ready);
+    DisplayString(" of ");
+    DisplayDecimal(aps);
+    DisplayString(" APs reached the probe\n");
+  }
   for (unsigned id = 0; id < 256; ++id) {
     if (gCpus[id].lapic == nullptr || gCpus[id].is_bsp) continue;
     uint64_t tightest = ~0ULL;
