@@ -17083,66 +17083,73 @@ wc_answer:
 	pushq %rbp
 	movq %rsp, %rbp
 .Lwc_answer.chk:
-	leaq -304(%rsp), %rax
+	leaq -336(%rsp), %rax
 	movq %fs:8, %r11
 	cmpq %r11, %rax
 	jb .Lwc_answer.stk
-	subq $304, %rsp
+	subq $336, %rsp
 	movq %rbx, -16(%rbp)
 	movq %r12, -24(%rbp)
 	movq %r13, -32(%rbp)
-	movq %rdi, %rbx
-	movq %rsi, %rdi
-	movq %rdx, %r8
-	movq %rcx, %rsi
+	movq %r14, -40(%rbp)
+	movq %r15, -48(%rbp)
+	movq %rdi, %r12
+	movq %rsi, %r13
+	movq %rdx, %r14
+	movq %rcx, %rbx
 .Lwc_answer.entry:
 	# scc-be-x64: cleaned up
 	# scc-be-x64: inlined wc_flen
 	# scc-be-x64: inlined wc_below
 	movq $2048, %rax
-	cmpq %rsi, %rax
-	setb %r9b
-	movzbl %r9b, %r9d
-	cmpq $1, %r9
+	cmpq %rbx, %rax
+	setb %sil
+	movzbl %sil, %esi
+	cmpq $1, %rsi
 	je .Lwc_answer.then6
 	jmp .Lwc_answer.else7
 .Lwc_answer.then6:
-	movq %rbx, %rax
-	movq %rdi, %rdx
-	movq %r8, %rcx
+	movq %r12, %rax
+	movq %r13, %rdx
+	movq %r14, %rcx
+	movq %rbx, %rsi
 	movq $36, %rdi
 	movq -16(%rbp), %rbx
 	movq -24(%rbp), %r12
 	movq -32(%rbp), %r13
+	movq -40(%rbp), %r14
+	movq -48(%rbp), %r15
 	movq %rbp, %rsp
 	popq %rbp
 .Lwc_answer.x0:
 	ret
 .Lwc_answer.else7:
-	# scc-be-x64: inlined wc_myIp
-	movq %r8, %rdx
-	movq %rsi, %rcx
-	movq %rdi, %rsi
-	movq %rbx, %rdi
-	movq $167772687, %r8
-	call wc_arpCheck
+	call wc_myIp
 .Lwc_answer.x1:
+	movq %rax, %r8
+	movq %r12, %rdi
+	movq %r13, %rsi
+	movq %r14, %rdx
+	movq %rbx, %rcx
+	call wc_arpCheck
+.Lwc_answer.x2:
 	movq %rax, %r12
-	movq %rsi, %r8
-	movq %rdx, %rsi
+	movq %rdx, %r13
+	movq %rcx, %r14
+	movq %rsi, %r15
 	movq %rdi, %rbx
-	movq %rcx, %rdi
 	cmpq $1, %rbx
 	je .Lwc_answer.then14
 	jmp .Lwc_answer.else15
 .Lwc_answer.then14:
-	movq %rdi, %rdx
 	movq %r12, %rdi
-	movq %r8, %rcx
+	movq %r13, %rsi
+	movq %r14, %rdx
+	movq %r15, %rcx
 	movq $22, %r8
 	movq $6, %r9
 	call wc_rdBE
-.Lwc_answer.x2:
+.Lwc_answer.x3:
 	movq %rax, %rbx
 	movq %rdi, %r9
 	movq %rcx, %rdi
@@ -17163,9 +17170,11 @@ wc_answer:
 	movq -16(%rbp), %rbx
 	movq -24(%rbp), %r12
 	movq -32(%rbp), %r13
+	movq -40(%rbp), %r14
+	movq -48(%rbp), %r15
 	movq %rbp, %rsp
 	popq %rbp
-.Lwc_answer.x3:
+.Lwc_answer.x4:
 	ret
 .Lwc_answer.else23:
 	movq %rbx, %rax
@@ -17176,34 +17185,39 @@ wc_answer:
 	movq -16(%rbp), %rbx
 	movq -24(%rbp), %r12
 	movq -32(%rbp), %r13
+	movq -40(%rbp), %r14
+	movq -48(%rbp), %r15
 	movq %rbp, %rsp
 	popq %rbp
-.Lwc_answer.x4:
+.Lwc_answer.x5:
 	ret
 .Lwc_answer.else15:
-	# scc-be-x64: inlined wc_myIp
-	movq %rdi, %rdx
+	call wc_myIp
+.Lwc_answer.x6:
+	movq %rax, %r8
 	movq %r12, %rdi
-	movq %r8, %rcx
-	movq $167772687, %r8
+	movq %r13, %rsi
+	movq %r14, %rdx
+	movq %r15, %rcx
 	call wc_echoCheck
-.Lwc_answer.x5:
+.Lwc_answer.x7:
+	movq %rsi, -184(%rbp)
 	movq %rax, %r12
-	movq %rsi, %r8
-	movq %rdx, %rsi
+	movq %rdx, %r14
+	movq %rcx, %r15
 	movq %rdi, %r13
-	movq %rcx, %rdi
 	cmpq $0, %r13
 	je .Lwc_answer.then31
 	jmp .Lwc_answer.else32
 .Lwc_answer.then31:
-	movq %rdi, %rdx
 	movq %r12, %rdi
-	movq %r8, %rcx
+	movq %r14, %rsi
+	movq %r15, %rdx
+	movq -184(%rbp), %rcx
 	movq $40, %r8
 	movq $2, %r9
 	call wc_rdBE
-.Lwc_answer.x6:
+.Lwc_answer.x8:
 	movq %rax, %rbx
 	movq %rdi, %r9
 	movq %rcx, %rdi
@@ -17224,9 +17238,11 @@ wc_answer:
 	movq -16(%rbp), %rbx
 	movq -24(%rbp), %r12
 	movq -32(%rbp), %r13
+	movq -40(%rbp), %r14
+	movq -48(%rbp), %r15
 	movq %rbp, %rsp
 	popq %rbp
-.Lwc_answer.x7:
+.Lwc_answer.x9:
 	ret
 .Lwc_answer.else40:
 	movq %rbx, %rax
@@ -17237,18 +17253,22 @@ wc_answer:
 	movq -16(%rbp), %rbx
 	movq -24(%rbp), %r12
 	movq -32(%rbp), %r13
+	movq -40(%rbp), %r14
+	movq -48(%rbp), %r15
 	movq %rbp, %rsp
 	popq %rbp
-.Lwc_answer.x8:
+.Lwc_answer.x10:
 	ret
 .Lwc_answer.else32:
-	# scc-be-x64: inlined wc_myIp
-	movq %rdi, %rdx
+	call wc_myIp
+.Lwc_answer.x11:
+	movq %rax, %r8
 	movq %r12, %rdi
-	movq %r8, %rcx
-	movq $167772687, %r8
+	movq %r14, %rsi
+	movq %r15, %rdx
+	movq -184(%rbp), %rcx
 	call wc_arpSender
-.Lwc_answer.x9:
+.Lwc_answer.x12:
 	movq %rax, %r12
 	movq %rdi, %r9
 	movq %rcx, %rdi
@@ -17269,9 +17289,11 @@ wc_answer:
 	movq -16(%rbp), %rbx
 	movq -24(%rbp), %r12
 	movq -32(%rbp), %r13
+	movq -40(%rbp), %r14
+	movq -48(%rbp), %r15
 	movq %rbp, %rsp
 	popq %rbp
-.Lwc_answer.x10:
+.Lwc_answer.x13:
 	ret
 .Lwc_answer.else50:
 	cmpq $11, %rbx
@@ -17286,9 +17308,11 @@ wc_answer:
 	movq -16(%rbp), %rbx
 	movq -24(%rbp), %r12
 	movq -32(%rbp), %r13
+	movq -40(%rbp), %r14
+	movq -48(%rbp), %r15
 	movq %rbp, %rsp
 	popq %rbp
-.Lwc_answer.x11:
+.Lwc_answer.x14:
 	ret
 .Lwc_answer.else53:
 	movq %r12, %rax
@@ -17299,9 +17323,11 @@ wc_answer:
 	movq -16(%rbp), %rbx
 	movq -24(%rbp), %r12
 	movq -32(%rbp), %r13
+	movq -40(%rbp), %r14
+	movq -48(%rbp), %r15
 	movq %rbp, %rsp
 	popq %rbp
-.Lwc_answer.x12:
+.Lwc_answer.x15:
 	ret
 .Lwc_answer.stk:
 	pushq %rdi
@@ -17310,9 +17336,9 @@ wc_answer:
 	pushq %rcx
 	pushq %r8
 	pushq %r9
-	movl $304, %edi
+	movl $336, %edi
 	call scc_rt_morestack
-.Lwc_answer.x13:
+.Lwc_answer.x16:
 	popq %r9
 	popq %r8
 	popq %rcx
@@ -17328,61 +17354,80 @@ wc_devReply:
 	pushq %rbp
 	movq %rsp, %rbp
 .Lwc_devReply.chk:
-	leaq -80(%rsp), %rax
+	leaq -96(%rsp), %rax
 	movq %fs:8, %r11
 	cmpq %r11, %rax
 	jb .Lwc_devReply.stk
-	subq $80, %rsp
+	subq $96, %rsp
 	movq %rbx, -16(%rbp)
 	movq %r12, -24(%rbp)
 	movq %r13, -32(%rbp)
-	movq %r14, -48(%rbp)
+	movq %r14, -80(%rbp)
+	movq %r15, -88(%rbp)
+	movq %r9, -48(%rbp)
+	movq 16(%rbp), %rax
+	movq %rax, -56(%rbp)
+	movq 24(%rbp), %rax
+	movq %rax, -64(%rbp)
+	movq 32(%rbp), %rax
+	movq %rax, -72(%rbp)
 	movq %rdi, %rbx
-	movq %rdx, %rdi
-	movq %r8, %r12
-	movq %rcx, %r8
-	movq 16(%rbp), %r10
-	movq 24(%rbp), %r11
-	movq 32(%rbp), %r13
-	movq 40(%rbp), %r14
+	movq %rsi, %r12
+	movq %rdx, %r13
+	movq %rcx, %r14
+	movq %r8, %r15
+	movq 40(%rbp), %rsi
 .Lwc_devReply.entry:
-	# scc-be-x64: cleaned up
-	cmpq $1, %r14
+	cmpq $1, %rsi
 	je .Lwc_devReply.then0
 	jmp .Lwc_devReply.else1
 .Lwc_devReply.then0:
-	# scc-be-x64: inlined wc_myIp
-	movq %r10, 16(%rbp)
-	movq %r11, 24(%rbp)
-	movq %r13, 32(%rbp)
-	movq $167772687, %rax
-	movq %rax, 40(%rbp)
-	movq %rdi, %rdx
+	call wc_myIp
+.Lwc_devReply.x0:
+	movq %rax, %rsi
+	movq -56(%rbp), %rax
+	movq %rax, 16(%rbp)
+	movq -64(%rbp), %rax
+	movq %rax, 24(%rbp)
+	movq -72(%rbp), %rax
+	movq %rax, 32(%rbp)
+	movq %rsi, 40(%rbp)
 	movq %rbx, %rdi
-	movq %r8, %rcx
-	movq %r12, %r8
+	movq %r12, %rsi
+	movq %r13, %rdx
+	movq %r14, %rcx
+	movq %r15, %r8
+	movq -48(%rbp), %r9
 	movq -16(%rbp), %rbx
 	movq -24(%rbp), %r12
 	movq -32(%rbp), %r13
-	movq -48(%rbp), %r14
+	movq -80(%rbp), %r14
+	movq -88(%rbp), %r15
 	movq %rbp, %rsp
 	popq %rbp
 	jmp wc_devArp
 .Lwc_devReply.else1:
-	# scc-be-x64: inlined wc_myIp
-	movq %r10, 16(%rbp)
-	movq %r11, 24(%rbp)
-	movq %r13, 32(%rbp)
-	movq $167772687, %rax
-	movq %rax, 40(%rbp)
-	movq %rdi, %rdx
+	call wc_myIp
+.Lwc_devReply.x1:
+	movq %rax, %rsi
+	movq -56(%rbp), %rax
+	movq %rax, 16(%rbp)
+	movq -64(%rbp), %rax
+	movq %rax, 24(%rbp)
+	movq -72(%rbp), %rax
+	movq %rax, 32(%rbp)
+	movq %rsi, 40(%rbp)
 	movq %rbx, %rdi
-	movq %r8, %rcx
-	movq %r12, %r8
+	movq %r12, %rsi
+	movq %r13, %rdx
+	movq %r14, %rcx
+	movq %r15, %r8
+	movq -48(%rbp), %r9
 	movq -16(%rbp), %rbx
 	movq -24(%rbp), %r12
 	movq -32(%rbp), %r13
-	movq -48(%rbp), %r14
+	movq -80(%rbp), %r14
+	movq -88(%rbp), %r15
 	movq %rbp, %rsp
 	popq %rbp
 	jmp wc_devEcho
@@ -17393,9 +17438,9 @@ wc_devReply:
 	pushq %rcx
 	pushq %r8
 	pushq %r9
-	movl $80, %edi
+	movl $96, %edi
 	call scc_rt_morestack
-.Lwc_devReply.x0:
+.Lwc_devReply.x2:
 	popq %r9
 	popq %r8
 	popq %rcx
@@ -19368,11 +19413,11 @@ wc_diag:
 	pushq %rbp
 	movq %rsp, %rbp
 .Lwc_diag.chk:
-	leaq -624(%rsp), %rax
+	leaq -640(%rsp), %rax
 	movq %fs:8, %r11
 	cmpq %r11, %rax
 	jb .Lwc_diag.stk
-	subq $624, %rsp
+	subq $640, %rsp
 	movq %rbx, -8(%rbp)
 	movq %r12, -32(%rbp)
 	movq %r13, -40(%rbp)
@@ -19425,25 +19470,29 @@ wc_diag:
 	movq 200(%rbp), %rax
 	movq %rax, -240(%rbp)
 	movq %rdi, %rbx
-	movq %rcx, %r12
+	movq %rcx, %r13
 	movq 32(%rbp), %r14
 	movq 104(%rbp), %r15
 .Lwc_diag.entry:
 	# scc-be-x64: cleaned up
-	# scc-be-x64: inlined wc_myIp
-	# scc-be-x64: inlined wc_peerIp
+	call wc_myIp
+.Lwc_diag.x0:
+	movq %rax, %r12
+	call wc_peerIp
+.Lwc_diag.x1:
+	movq %rax, %rsi
+	movq %rsi, %rcx
+	movq %r12, %rsi
 	movq $28777, %rdi
-	movq $167772687, %rsi
 	movq $8, %rdx
-	movq $167772674, %rcx
 	movq $8, %r8
 	call wc_pLine
-.Lwc_diag.x0:
+.Lwc_diag.x2:
 	movq %rbx, %rdi
-	movq %r12, %rsi
+	movq %r13, %rsi
 	movabsq $207960828268, %rdx
 	call wc_linkAb
-.Lwc_diag.x1:
+.Lwc_diag.x3:
 	movq %rax, %r13
 	movq %rdx, %r12
 	movq -168(%rbp), %rax
@@ -19459,22 +19508,22 @@ wc_diag:
 	movq -152(%rbp), %r8
 	movq -160(%rbp), %r9
 	call wc_dump
-.Lwc_diag.x2:
-	movq %rax, -264(%rbp)
-	movq %rdx, -272(%rbp)
-	movq %rcx, -280(%rbp)
+.Lwc_diag.x4:
+	movq %rax, -280(%rbp)
+	movq %rdx, -288(%rbp)
+	movq %rcx, -296(%rbp)
 	# scc-be-x64: inlined wc_waitPolls
 	movq %rbx, %rdi
 	movq -24(%rbp), %rsi
 	movq $1600000, %rdx
 	call wc_gap
-.Lwc_diag.x3:
-	movq %rax, -288(%rbp)
+.Lwc_diag.x5:
+	movq %rax, -304(%rbp)
 	movq %rbx, %rdi
 	movq %r13, %rsi
 	movabsq $212255795564, %rdx
 	call wc_linkAb
-.Lwc_diag.x4:
+.Lwc_diag.x6:
 	movq %rax, %rsi
 	movq %rdx, %r13
 	movq -104(%rbp), %rax
@@ -19519,8 +19568,8 @@ wc_diag:
 	movq -88(%rbp), %r8
 	movq -96(%rbp), %r9
 	call wc_arpReq
-.Lwc_diag.x5:
-	movq %rdx, -320(%rbp)
+.Lwc_diag.x7:
+	movq %rdx, -336(%rbp)
 	movq %rax, %rsi
 	movq -96(%rbp), %rax
 	movq %rax, (%rsp)
@@ -19561,11 +19610,11 @@ wc_diag:
 	movq %rax, 144(%rsp)
 	movq %rbx, %rdi
 	movq %r14, %rcx
-	movq -288(%rbp), %rdx
+	movq -304(%rbp), %rdx
 	movq -80(%rbp), %r8
 	movq -88(%rbp), %r9
 	call wc_serveAll
-.Lwc_diag.x6:
+.Lwc_diag.x8:
 	movq %rax, %rdi
 	movq %rdx, %r8
 	movq %rcx, %r14
@@ -19589,7 +19638,7 @@ wc_diag:
 	movq $4, %rdx
 	movq $4, %r8
 	call wc_pLine4
-.Lwc_diag.x7:
+.Lwc_diag.x9:
 	movq -168(%rbp), %rax
 	movq %rax, (%rsp)
 	movabsq $54397579846004, %rax
@@ -19598,32 +19647,52 @@ wc_diag:
 	movq %rax, 16(%rsp)
 	movq %rbx, %rdi
 	movq %r15, %rcx
-	movq -264(%rbp), %rsi
-	movq -272(%rbp), %rdx
+	movq -280(%rbp), %rsi
+	movq -288(%rbp), %rdx
 	movq -152(%rbp), %r8
 	movq -160(%rbp), %r9
 	call wc_dump
-.Lwc_diag.x8:
+.Lwc_diag.x10:
 	movq %rax, %rsi
 	movq %rdx, %r8
 	movq %rcx, %rdi
 	# scc-be-x64: inlined wc_first
 	cmpq $0, %r12
+	je .Lwc_diag.il1.then0
+	jmp .Lwc_diag.il1.else1
+.Lwc_diag.il1.then0:
+	movq -296(%rbp), %rsi
+	jmp .Lwc_diag.il1.k
+.Lwc_diag.il1.else1:
+	movq %r12, %rsi
+	jmp .Lwc_diag.il1.k
+.Lwc_diag.il1.k:
+	# scc-be-x64: inlined wc_first
+	cmpq $0, %r13
+	je .Lwc_diag.il2.then0
+	jmp .Lwc_diag.il2.else1
+.Lwc_diag.il2.then0:
+	movq -336(%rbp), %r13
+	jmp .Lwc_diag.il2.k
+.Lwc_diag.il2.else1:
+	jmp .Lwc_diag.il2.k
+.Lwc_diag.il2.k:
+	# scc-be-x64: inlined wc_first
+	cmpq $0, %rsi
 	je .Lwc_diag.il3.then0
 	jmp .Lwc_diag.il3.else1
 .Lwc_diag.il3.then0:
-	movq -280(%rbp), %rsi
+	movq %r13, %rsi
 	jmp .Lwc_diag.il3.k
 .Lwc_diag.il3.else1:
-	movq %r12, %rsi
 	jmp .Lwc_diag.il3.k
 .Lwc_diag.il3.k:
 	# scc-be-x64: inlined wc_first
-	cmpq $0, %r13
+	cmpq $0, %r14
 	je .Lwc_diag.il4.then0
 	jmp .Lwc_diag.il4.else1
 .Lwc_diag.il4.then0:
-	movq -320(%rbp), %r13
+	movq %rdi, %r14
 	jmp .Lwc_diag.il4.k
 .Lwc_diag.il4.else1:
 	jmp .Lwc_diag.il4.k
@@ -19633,31 +19702,11 @@ wc_diag:
 	je .Lwc_diag.il5.then0
 	jmp .Lwc_diag.il5.else1
 .Lwc_diag.il5.then0:
-	movq %r13, %rsi
+	movq %r14, %rsi
 	jmp .Lwc_diag.il5.k
 .Lwc_diag.il5.else1:
 	jmp .Lwc_diag.il5.k
 .Lwc_diag.il5.k:
-	# scc-be-x64: inlined wc_first
-	cmpq $0, %r14
-	je .Lwc_diag.il6.then0
-	jmp .Lwc_diag.il6.else1
-.Lwc_diag.il6.then0:
-	movq %rdi, %r14
-	jmp .Lwc_diag.il6.k
-.Lwc_diag.il6.else1:
-	jmp .Lwc_diag.il6.k
-.Lwc_diag.il6.k:
-	# scc-be-x64: inlined wc_first
-	cmpq $0, %rsi
-	je .Lwc_diag.il7.then0
-	jmp .Lwc_diag.il7.else1
-.Lwc_diag.il7.then0:
-	movq %r14, %rsi
-	jmp .Lwc_diag.il7.k
-.Lwc_diag.il7.else1:
-	jmp .Lwc_diag.il7.k
-.Lwc_diag.il7.k:
 	movq %rbx, %rdi
 	movq -8(%rbp), %rbx
 	movq -32(%rbp), %r12
@@ -19674,9 +19723,9 @@ wc_diag:
 	pushq %rcx
 	pushq %r8
 	pushq %r9
-	movl $624, %edi
+	movl $640, %edi
 	call scc_rt_morestack
-.Lwc_diag.x9:
+.Lwc_diag.x11:
 	popq %r9
 	popq %r8
 	popq %rcx
@@ -20174,7 +20223,7 @@ wc_loop:
 	movq %rbp, %rsp
 	popq %rbp
 	jmp wc_sFail
-	.zero 319
+	.zero 138
 .Lgw0:
 	.quad scc_gc_desc - .
 .Lwc_loop.else10:
@@ -20907,7 +20956,7 @@ scc_kabi_16:
 	.section .rodata
 	.balign 8
 scc_stackmap:
-	.quad 507
+	.quad 514
 	.quad .Lscc_rt_main.x0 - scc_text_start, 0, 0, 0
 	.quad .Lscc_rt_main.x1 - scc_text_start, 0, 0, 0
 	.quad .Lscc_rt_main.x2 - scc_text_start, 0, 0, 0
@@ -21344,11 +21393,16 @@ scc_stackmap:
 	.quad .Lwc_txOwn.x0 - scc_text_start, 0, 2, 304
 	.quad .Lwc_answer.x1 - scc_text_start, 0, 0, 306
 	.quad .Lwc_answer.x2 - scc_text_start, 0, 0, 306
-	.quad .Lwc_answer.x5 - scc_text_start, 0, 0, 306
+	.quad .Lwc_answer.x3 - scc_text_start, 0, 0, 306
 	.quad .Lwc_answer.x6 - scc_text_start, 0, 0, 306
-	.quad .Lwc_answer.x9 - scc_text_start, 0, 0, 306
-	.quad .Lwc_answer.x13 - scc_text_start, 0, 1, 306
-	.quad .Lwc_devReply.x0 - scc_text_start, 0, 2, 307
+	.quad .Lwc_answer.x7 - scc_text_start, 0, 0, 306
+	.quad .Lwc_answer.x8 - scc_text_start, 0, 0, 306
+	.quad .Lwc_answer.x11 - scc_text_start, 0, 0, 306
+	.quad .Lwc_answer.x12 - scc_text_start, 0, 0, 306
+	.quad .Lwc_answer.x16 - scc_text_start, 0, 1, 306
+	.quad .Lwc_devReply.x0 - scc_text_start, 0, 0, 307
+	.quad .Lwc_devReply.x1 - scc_text_start, 0, 0, 307
+	.quad .Lwc_devReply.x2 - scc_text_start, 0, 2, 307
 	.quad .Lwc_txSend.x0 - scc_text_start, 0, 2, 309
 	.quad .Lwc_txSend.x1 - scc_text_start, 0, 1, 311
 	.quad .Lwc_txSend.x3 - scc_text_start, 0, 0, 312
@@ -21398,23 +21452,25 @@ scc_stackmap:
 	.quad .Lwc_diag.x3 - scc_text_start, 0, 4, 414
 	.quad .Lwc_diag.x4 - scc_text_start, 0, 4, 418
 	.quad .Lwc_diag.x5 - scc_text_start, 0, 4, 422
-	.quad .Lwc_diag.x6 - scc_text_start, 0, 0, 426
-	.quad .Lwc_diag.x7 - scc_text_start, 0, 0, 426
-	.quad .Lwc_diag.x8 - scc_text_start, 0, 0, 426
-	.quad .Lwc_diag.x9 - scc_text_start, 0, 6, 426
-	.quad .Lwc_linkPolls.x1 - scc_text_start, 0, 0, 432
-	.quad .Lwc_linkUp.x0 - scc_text_start, 0, 6, 432
-	.quad .Lwc_linkUp.x1 - scc_text_start, 0, 6, 438
-	.quad .Lwc_linkUp.x2 - scc_text_start, 0, 6, 444
-	.quad .Lwc_loop.x0 - scc_text_start, 0, 0, 450
-	.quad .Lwc_loop.x1 - scc_text_start, 0, 6, 450
-	.quad .Lwc_bmsr.x0 - scc_text_start, 0, 6, 456
-	.quad .Lwc_bmsrAn.x0 - scc_text_start, 0, 6, 462
-	.quad .Lwc_bmsrAn.x1 - scc_text_start, 0, 6, 468
-	.quad .Lwc_bmsrAn.x2 - scc_text_start, 0, 6, 474
-	.quad .Lwc_bmsrAn.x3 - scc_text_start, 0, 0, 480
-	.quad .Lwc_bmsrAn.x4 - scc_text_start, 0, 6, 480
-	.quad .Lwc_main.x1 - scc_text_start, 0, 1, 486
+	.quad .Lwc_diag.x6 - scc_text_start, 0, 4, 426
+	.quad .Lwc_diag.x7 - scc_text_start, 0, 4, 430
+	.quad .Lwc_diag.x8 - scc_text_start, 0, 0, 434
+	.quad .Lwc_diag.x9 - scc_text_start, 0, 0, 434
+	.quad .Lwc_diag.x10 - scc_text_start, 0, 0, 434
+	.quad .Lwc_diag.x11 - scc_text_start, 0, 6, 434
+	.quad .Lwc_linkPolls.x1 - scc_text_start, 0, 0, 440
+	.quad .Lwc_linkUp.x0 - scc_text_start, 0, 6, 440
+	.quad .Lwc_linkUp.x1 - scc_text_start, 0, 6, 446
+	.quad .Lwc_linkUp.x2 - scc_text_start, 0, 6, 452
+	.quad .Lwc_loop.x0 - scc_text_start, 0, 0, 458
+	.quad .Lwc_loop.x1 - scc_text_start, 0, 6, 458
+	.quad .Lwc_bmsr.x0 - scc_text_start, 0, 6, 464
+	.quad .Lwc_bmsrAn.x0 - scc_text_start, 0, 6, 470
+	.quad .Lwc_bmsrAn.x1 - scc_text_start, 0, 6, 476
+	.quad .Lwc_bmsrAn.x2 - scc_text_start, 0, 6, 482
+	.quad .Lwc_bmsrAn.x3 - scc_text_start, 0, 0, 488
+	.quad .Lwc_bmsrAn.x4 - scc_text_start, 0, 6, 488
+	.quad .Lwc_main.x1 - scc_text_start, 0, 1, 494
 	.quad -8
 	.quad -8
 	.quad -8
@@ -21841,6 +21897,14 @@ scc_stackmap:
 	.quad -176
 	.quad -192
 	.quad -216
+	.quad -104
+	.quad -176
+	.quad -192
+	.quad -216
+	.quad -104
+	.quad -176
+	.quad -192
+	.quad -216
 	.quad 32
 	.quad 64
 	.quad 104
@@ -21908,8 +21972,8 @@ scc_stackmap:
 	.balign 8
 scc_gc_maps:
 	.quad 2
-	.quad 2378
-	.quad 7430
+	.quad 2392
+	.quad 7591
 	.quad scc_rt_main - scc_text_start
 	.quad 256
 	.quad 1
@@ -34095,2081 +34159,2165 @@ scc_gc_maps:
 	.quad 1
 	.quad 5728
 	.quad 0
-	.quad 3
+	.quad 5
 	.quad .Lwc_answer.then6 - scc_text_start
 	.quad 0
 	.quad 1
-	.quad 5732
+	.quad 5734
 	.quad 0
-	.quad 3
+	.quad 5
 	.quad .Lwc_answer.x0 - scc_text_start
 	.quad 258
 	.quad 1
-	.quad 5736
+	.quad 5740
 	.quad 0
 	.quad 0
 	.quad .Lwc_answer.else7 - scc_text_start
 	.quad 0
 	.quad 1
-	.quad 5737
-	.quad 0
-	.quad 3
-	.quad .Lwc_answer.x1 - scc_text_start
-	.quad 1
-	.quad 1
 	.quad 5741
 	.quad 0
-	.quad 3
+	.quad 5
+	.quad .Lwc_answer.x1 - scc_text_start
+	.quad 1
+	.quad 1
+	.quad 5747
+	.quad 0
+	.quad 5
 	.quad .Lwc_answer.x1 - scc_text_start
 	.quad 0
-	.quad 1
-	.quad 5745
-	.quad 0
-	.quad 3
-	.quad .Lwc_answer.then14 - scc_text_start
-	.quad 0
-	.quad 1
-	.quad 5749
-	.quad 0
-	.quad 3
-	.quad .Lwc_answer.x2 - scc_text_start
-	.quad 1
 	.quad 1
 	.quad 5753
 	.quad 0
-	.quad 3
+	.quad 5
+	.quad .Lwc_answer.x2 - scc_text_start
+	.quad 1
+	.quad 1
+	.quad 5759
+	.quad 0
+	.quad 5
 	.quad .Lwc_answer.x2 - scc_text_start
 	.quad 0
 	.quad 1
-	.quad 5757
+	.quad 5765
 	.quad 0
-	.quad 3
+	.quad 5
+	.quad .Lwc_answer.then14 - scc_text_start
+	.quad 0
+	.quad 1
+	.quad 5771
+	.quad 0
+	.quad 5
+	.quad .Lwc_answer.x3 - scc_text_start
+	.quad 1
+	.quad 1
+	.quad 5777
+	.quad 0
+	.quad 5
+	.quad .Lwc_answer.x3 - scc_text_start
+	.quad 0
+	.quad 1
+	.quad 5783
+	.quad 0
+	.quad 5
 	.quad .Lwc_answer.then22 - scc_text_start
 	.quad 0
 	.quad 1
-	.quad 5761
+	.quad 5789
 	.quad 0
-	.quad 3
-	.quad .Lwc_answer.x3 - scc_text_start
+	.quad 5
+	.quad .Lwc_answer.x4 - scc_text_start
 	.quad 258
 	.quad 1
-	.quad 5765
+	.quad 5795
 	.quad 0
 	.quad 0
 	.quad .Lwc_answer.else23 - scc_text_start
 	.quad 0
 	.quad 1
-	.quad 5766
+	.quad 5796
 	.quad 0
-	.quad 3
-	.quad .Lwc_answer.x4 - scc_text_start
+	.quad 5
+	.quad .Lwc_answer.x5 - scc_text_start
 	.quad 258
 	.quad 1
-	.quad 5770
+	.quad 5802
 	.quad 0
 	.quad 0
 	.quad .Lwc_answer.else15 - scc_text_start
 	.quad 0
 	.quad 1
-	.quad 5771
+	.quad 5803
 	.quad 0
-	.quad 3
-	.quad .Lwc_answer.x5 - scc_text_start
+	.quad 5
+	.quad .Lwc_answer.x6 - scc_text_start
 	.quad 1
 	.quad 1
-	.quad 5775
+	.quad 5809
 	.quad 0
-	.quad 3
-	.quad .Lwc_answer.x5 - scc_text_start
+	.quad 5
+	.quad .Lwc_answer.x6 - scc_text_start
 	.quad 0
 	.quad 1
-	.quad 5779
+	.quad 5815
 	.quad 0
-	.quad 3
+	.quad 5
+	.quad .Lwc_answer.x7 - scc_text_start
+	.quad 1
+	.quad 1
+	.quad 5821
+	.quad 0
+	.quad 5
+	.quad .Lwc_answer.x7 - scc_text_start
+	.quad 0
+	.quad 1
+	.quad 5827
+	.quad 0
+	.quad 5
 	.quad .Lwc_answer.then31 - scc_text_start
 	.quad 0
 	.quad 1
-	.quad 5783
+	.quad 5833
 	.quad 0
-	.quad 3
-	.quad .Lwc_answer.x6 - scc_text_start
+	.quad 5
+	.quad .Lwc_answer.x8 - scc_text_start
 	.quad 1
 	.quad 1
-	.quad 5787
+	.quad 5839
 	.quad 0
-	.quad 3
-	.quad .Lwc_answer.x6 - scc_text_start
+	.quad 5
+	.quad .Lwc_answer.x8 - scc_text_start
 	.quad 0
 	.quad 1
-	.quad 5791
+	.quad 5845
 	.quad 0
-	.quad 3
+	.quad 5
 	.quad .Lwc_answer.then39 - scc_text_start
 	.quad 0
 	.quad 1
-	.quad 5795
+	.quad 5851
 	.quad 0
-	.quad 3
-	.quad .Lwc_answer.x7 - scc_text_start
+	.quad 5
+	.quad .Lwc_answer.x9 - scc_text_start
 	.quad 258
 	.quad 1
-	.quad 5799
+	.quad 5857
 	.quad 0
 	.quad 0
 	.quad .Lwc_answer.else40 - scc_text_start
 	.quad 0
 	.quad 1
-	.quad 5800
+	.quad 5858
 	.quad 0
-	.quad 3
-	.quad .Lwc_answer.x8 - scc_text_start
+	.quad 5
+	.quad .Lwc_answer.x10 - scc_text_start
 	.quad 258
 	.quad 1
-	.quad 5804
+	.quad 5864
 	.quad 0
 	.quad 0
 	.quad .Lwc_answer.else32 - scc_text_start
 	.quad 0
 	.quad 1
-	.quad 5805
+	.quad 5865
 	.quad 0
-	.quad 3
-	.quad .Lwc_answer.x9 - scc_text_start
+	.quad 5
+	.quad .Lwc_answer.x11 - scc_text_start
 	.quad 1
 	.quad 1
-	.quad 5809
+	.quad 5871
 	.quad 0
-	.quad 3
-	.quad .Lwc_answer.x9 - scc_text_start
+	.quad 5
+	.quad .Lwc_answer.x11 - scc_text_start
 	.quad 0
 	.quad 1
-	.quad 5813
+	.quad 5877
 	.quad 0
-	.quad 3
+	.quad 5
+	.quad .Lwc_answer.x12 - scc_text_start
+	.quad 1
+	.quad 1
+	.quad 5883
+	.quad 0
+	.quad 5
+	.quad .Lwc_answer.x12 - scc_text_start
+	.quad 0
+	.quad 1
+	.quad 5889
+	.quad 0
+	.quad 5
 	.quad .Lwc_answer.then49 - scc_text_start
 	.quad 0
 	.quad 1
-	.quad 5817
+	.quad 5895
 	.quad 0
-	.quad 3
-	.quad .Lwc_answer.x10 - scc_text_start
+	.quad 5
+	.quad .Lwc_answer.x13 - scc_text_start
 	.quad 258
 	.quad 1
-	.quad 5821
+	.quad 5901
 	.quad 0
 	.quad 0
 	.quad .Lwc_answer.else50 - scc_text_start
 	.quad 0
 	.quad 1
-	.quad 5822
+	.quad 5902
 	.quad 0
-	.quad 3
+	.quad 5
 	.quad .Lwc_answer.then52 - scc_text_start
 	.quad 0
 	.quad 1
-	.quad 5826
+	.quad 5908
 	.quad 0
-	.quad 3
-	.quad .Lwc_answer.x11 - scc_text_start
+	.quad 5
+	.quad .Lwc_answer.x14 - scc_text_start
 	.quad 258
 	.quad 1
-	.quad 5830
+	.quad 5914
 	.quad 0
 	.quad 0
 	.quad .Lwc_answer.else53 - scc_text_start
 	.quad 0
 	.quad 1
-	.quad 5831
+	.quad 5915
 	.quad 0
-	.quad 3
-	.quad .Lwc_answer.x12 - scc_text_start
+	.quad 5
+	.quad .Lwc_answer.x15 - scc_text_start
 	.quad 258
 	.quad 1
-	.quad 5835
+	.quad 5921
 	.quad 0
 	.quad 0
-	.quad .Lwc_answer.x13 - scc_text_start
+	.quad .Lwc_answer.x16 - scc_text_start
 	.quad 1
 	.quad 1
-	.quad 5836
+	.quad 5922
 	.quad 0
 	.quad 0
 	.quad wc_devReply - scc_text_start
 	.quad 256
 	.quad 2
-	.quad 5837
+	.quad 5923
 	.quad 0
 	.quad 0
 	.quad .Lwc_devReply.chk - scc_text_start
 	.quad 0
 	.quad 2
-	.quad 5839
+	.quad 5925
 	.quad 0
 	.quad 0
 	.quad .Lwc_devReply.entry - scc_text_start
 	.quad 0
 	.quad 2
-	.quad 5841
+	.quad 5927
 	.quad 0
-	.quad 4
+	.quad 5
 	.quad .Lwc_devReply.then0 - scc_text_start
 	.quad 0
 	.quad 2
-	.quad 5847
+	.quad 5934
 	.quad 0
-	.quad 4
-	.quad .Lwc_devReply.else1 - scc_text_start
-	.quad 0
-	.quad 2
-	.quad 5853
-	.quad 0
-	.quad 4
+	.quad 5
 	.quad .Lwc_devReply.x0 - scc_text_start
 	.quad 1
 	.quad 2
-	.quad 5859
+	.quad 5941
+	.quad 0
+	.quad 5
+	.quad .Lwc_devReply.x0 - scc_text_start
+	.quad 0
+	.quad 2
+	.quad 5948
+	.quad 0
+	.quad 5
+	.quad .Lwc_devReply.else1 - scc_text_start
+	.quad 0
+	.quad 2
+	.quad 5955
+	.quad 0
+	.quad 5
+	.quad .Lwc_devReply.x1 - scc_text_start
+	.quad 1
+	.quad 2
+	.quad 5962
+	.quad 0
+	.quad 5
+	.quad .Lwc_devReply.x1 - scc_text_start
+	.quad 0
+	.quad 2
+	.quad 5969
+	.quad 0
+	.quad 5
+	.quad .Lwc_devReply.x2 - scc_text_start
+	.quad 1
+	.quad 2
+	.quad 5976
 	.quad 0
 	.quad 0
 	.quad wc_txSend - scc_text_start
 	.quad 256
 	.quad 3
-	.quad 5861
+	.quad 5978
 	.quad 0
 	.quad 0
 	.quad .Lwc_txSend.chk - scc_text_start
 	.quad 0
 	.quad 3
-	.quad 5864
+	.quad 5981
 	.quad 0
 	.quad 0
 	.quad .Lwc_txSend.entry - scc_text_start
 	.quad 0
 	.quad 3
-	.quad 5867
+	.quad 5984
 	.quad 0
 	.quad 5
 	.quad .Lwc_txSend.x0 - scc_text_start
 	.quad 1
 	.quad 3
-	.quad 5875
+	.quad 5992
 	.quad 0
 	.quad 5
 	.quad .Lwc_txSend.x0 - scc_text_start
 	.quad 0
 	.quad 3
-	.quad 5883
+	.quad 6000
 	.quad 0
 	.quad 5
 	.quad .Lwc_txSend.then1 - scc_text_start
 	.quad 0
 	.quad 3
-	.quad 5891
+	.quad 6008
 	.quad 0
 	.quad 5
 	.quad .Lwc_txSend.x1 - scc_text_start
 	.quad 1
 	.quad 2
-	.quad 5899
+	.quad 6016
 	.quad 0
 	.quad 5
 	.quad .Lwc_txSend.x1 - scc_text_start
 	.quad 0
 	.quad 2
-	.quad 5906
+	.quad 6023
 	.quad 0
 	.quad 5
 	.quad .Lwc_txSend.then10 - scc_text_start
 	.quad 0
 	.quad 2
-	.quad 5913
+	.quad 6030
 	.quad 0
 	.quad 5
 	.quad .Lwc_txSend.x2 - scc_text_start
 	.quad 0
 	.quad 2
-	.quad 5920
+	.quad 6037
 	.quad 0
 	.quad 5
 	.quad .Lwc_txSend.x3 - scc_text_start
 	.quad 1
 	.quad 1
-	.quad 5927
+	.quad 6044
 	.quad 0
 	.quad 5
 	.quad .Lwc_txSend.x3 - scc_text_start
 	.quad 0
 	.quad 1
-	.quad 5933
+	.quad 6050
 	.quad 0
 	.quad 5
 	.quad .Lwc_txSend.x4 - scc_text_start
 	.quad 258
 	.quad 1
-	.quad 5939
+	.quad 6056
 	.quad 0
 	.quad 0
 	.quad .Lwc_txSend.else11 - scc_text_start
 	.quad 0
 	.quad 1
-	.quad 5940
+	.quad 6057
 	.quad 0
 	.quad 5
 	.quad .Lwc_txSend.x5 - scc_text_start
 	.quad 258
 	.quad 1
-	.quad 5946
+	.quad 6063
 	.quad 0
 	.quad 0
 	.quad .Lwc_txSend.else2 - scc_text_start
 	.quad 0
 	.quad 1
-	.quad 5947
+	.quad 6064
 	.quad 0
 	.quad 5
 	.quad .Lwc_txSend.x6 - scc_text_start
 	.quad 258
 	.quad 1
-	.quad 5953
+	.quad 6070
 	.quad 0
 	.quad 0
 	.quad .Lwc_txSend.x7 - scc_text_start
 	.quad 1
 	.quad 3
-	.quad 5954
+	.quad 6071
 	.quad 0
 	.quad 0
 	.quad wc_kindLine - scc_text_start
 	.quad 256
 	.quad 0
-	.quad 5957
+	.quad 6074
 	.quad 0
 	.quad 0
 	.quad .Lwc_kindLine.chk - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 5957
+	.quad 6074
 	.quad 0
 	.quad 0
 	.quad .Lwc_kindLine.entry - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 5957
+	.quad 6074
 	.quad 0
 	.quad 0
 	.quad .Lwc_kindLine.then0 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 5957
+	.quad 6074
 	.quad 0
 	.quad 0
 	.quad .Lwc_kindLine.else1 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 5957
+	.quad 6074
 	.quad 0
 	.quad 0
 	.quad .Lwc_kindLine.then2 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 5957
+	.quad 6074
 	.quad 0
 	.quad 0
 	.quad .Lwc_kindLine.else3 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 5957
+	.quad 6074
 	.quad 0
 	.quad 0
 	.quad .Lwc_kindLine.x0 - scc_text_start
 	.quad 1
 	.quad 0
-	.quad 5957
+	.quad 6074
 	.quad 0
 	.quad 0
 	.quad wc_cTake - scc_text_start
 	.quad 256
 	.quad 0
-	.quad 5957
+	.quad 6074
 	.quad 0
 	.quad 0
 	.quad .Lwc_cTake.chk - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 5957
+	.quad 6074
 	.quad 0
 	.quad 0
 	.quad .Lwc_cTake.entry - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 5957
+	.quad 6074
 	.quad 0
 	.quad 0
 	.quad .Lwc_cTake.x0 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 5957
+	.quad 6074
 	.quad 0
 	.quad 0
 	.quad .Lwc_cTake.x1 - scc_text_start
 	.quad 258
 	.quad 0
-	.quad 5957
+	.quad 6074
 	.quad 0
 	.quad 0
 	.quad .Lwc_cTake.x2 - scc_text_start
 	.quad 1
 	.quad 0
-	.quad 5957
+	.quad 6074
 	.quad 0
 	.quad 0
 	.quad wc_cKind - scc_text_start
 	.quad 256
 	.quad 0
-	.quad 5957
+	.quad 6074
 	.quad 0
 	.quad 0
 	.quad .Lwc_cKind.chk - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 5957
+	.quad 6074
 	.quad 0
 	.quad 0
 	.quad .Lwc_cKind.entry - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 5957
+	.quad 6074
 	.quad 0
 	.quad 0
 	.quad .Lwc_cKind.then0 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 5957
+	.quad 6074
 	.quad 0
 	.quad 0
 	.quad .Lwc_cKind.x0 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 5957
+	.quad 6074
 	.quad 0
 	.quad 0
 	.quad .Lwc_cKind.x1 - scc_text_start
 	.quad 258
 	.quad 0
-	.quad 5957
+	.quad 6074
 	.quad 0
 	.quad 0
 	.quad .Lwc_cKind.else1 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 5957
+	.quad 6074
 	.quad 0
 	.quad 0
 	.quad .Lwc_cKind.then3 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 5957
+	.quad 6074
 	.quad 0
 	.quad 0
 	.quad .Lwc_cKind.x2 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 5957
+	.quad 6074
 	.quad 0
 	.quad 0
 	.quad .Lwc_cKind.x3 - scc_text_start
 	.quad 258
 	.quad 0
-	.quad 5957
+	.quad 6074
 	.quad 0
 	.quad 0
 	.quad .Lwc_cKind.else4 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 5957
+	.quad 6074
 	.quad 0
 	.quad 0
 	.quad .Lwc_cKind.x4 - scc_text_start
 	.quad 258
 	.quad 0
-	.quad 5957
+	.quad 6074
 	.quad 0
 	.quad 0
 	.quad .Lwc_cKind.x5 - scc_text_start
 	.quad 1
 	.quad 0
-	.quad 5957
+	.quad 6074
 	.quad 0
 	.quad 0
 	.quad wc_cDrop - scc_text_start
 	.quad 256
 	.quad 0
-	.quad 5957
+	.quad 6074
 	.quad 0
 	.quad 0
 	.quad .Lwc_cDrop.chk - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 5957
+	.quad 6074
 	.quad 0
 	.quad 0
 	.quad .Lwc_cDrop.entry - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 5957
+	.quad 6074
 	.quad 0
 	.quad 0
 	.quad .Lwc_cDrop.x0 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 5957
+	.quad 6074
 	.quad 0
 	.quad 0
 	.quad .Lwc_cDrop.x1 - scc_text_start
 	.quad 258
 	.quad 0
-	.quad 5957
+	.quad 6074
 	.quad 0
 	.quad 0
 	.quad .Lwc_cDrop.x2 - scc_text_start
 	.quad 1
 	.quad 0
-	.quad 5957
+	.quad 6074
 	.quad 0
 	.quad 0
 	.quad wc_serve - scc_text_start
 	.quad 256
 	.quad 4
-	.quad 5957
+	.quad 6074
 	.quad 0
 	.quad 0
 	.quad .Lwc_serve.chk - scc_text_start
 	.quad 0
 	.quad 4
-	.quad 5961
+	.quad 6078
 	.quad 0
 	.quad 0
 	.quad .Lwc_serve.entry - scc_text_start
 	.quad 0
 	.quad 4
-	.quad 5965
+	.quad 6082
 	.quad 0
 	.quad 0
 	.quad .Lwc_serve.then2 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 5969
+	.quad 6086
 	.quad 0
 	.quad 0
 	.quad .Lwc_serve.x0 - scc_text_start
 	.quad 258
 	.quad 0
-	.quad 5969
+	.quad 6086
 	.quad 0
 	.quad 0
 	.quad .Lwc_serve.else3 - scc_text_start
 	.quad 0
 	.quad 4
-	.quad 5969
+	.quad 6086
 	.quad 0
 	.quad 0
 	.quad .Lwc_serve.x1 - scc_text_start
 	.quad 1
 	.quad 4
-	.quad 5973
+	.quad 6090
 	.quad 0
 	.quad 0
 	.quad .Lwc_serve.x1 - scc_text_start
 	.quad 0
 	.quad 4
-	.quad 5977
+	.quad 6094
 	.quad 0
 	.quad 0
 	.quad .Lwc_serve.then6 - scc_text_start
 	.quad 0
 	.quad 4
-	.quad 5981
+	.quad 6098
 	.quad 0
 	.quad 0
 	.quad .Lwc_serve.else7 - scc_text_start
 	.quad 0
 	.quad 4
-	.quad 5985
+	.quad 6102
 	.quad 0
 	.quad 0
 	.quad .Lwc_serve.then10 - scc_text_start
 	.quad 0
 	.quad 4
-	.quad 5989
+	.quad 6106
 	.quad 0
 	.quad 0
 	.quad .Lwc_serve.else11 - scc_text_start
 	.quad 0
 	.quad 4
-	.quad 5993
+	.quad 6110
 	.quad 0
 	.quad 0
 	.quad .Lwc_serve.x2 - scc_text_start
 	.quad 1
 	.quad 4
-	.quad 5997
+	.quad 6114
 	.quad 0
 	.quad 0
 	.quad wc_serve2 - scc_text_start
 	.quad 256
 	.quad 4
-	.quad 6001
+	.quad 6118
 	.quad 0
 	.quad 0
 	.quad .Lwc_serve2.chk - scc_text_start
 	.quad 0
 	.quad 4
-	.quad 6005
+	.quad 6122
 	.quad 0
 	.quad 0
 	.quad .Lwc_serve2.entry - scc_text_start
 	.quad 0
 	.quad 4
-	.quad 6009
+	.quad 6126
 	.quad 0
 	.quad 5
 	.quad .Lwc_serve2.then1 - scc_text_start
 	.quad 0
 	.quad 4
-	.quad 6018
+	.quad 6135
 	.quad 0
 	.quad 5
 	.quad .Lwc_serve2.then3 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 6027
+	.quad 6144
 	.quad 0
 	.quad 5
 	.quad .Lwc_serve2.x0 - scc_text_start
 	.quad 1
 	.quad 0
-	.quad 6032
+	.quad 6149
 	.quad 0
 	.quad 5
 	.quad .Lwc_serve2.x0 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 6037
+	.quad 6154
 	.quad 0
 	.quad 5
 	.quad .Lwc_serve2.x1 - scc_text_start
 	.quad 258
 	.quad 0
-	.quad 6042
+	.quad 6159
 	.quad 0
 	.quad 0
 	.quad .Lwc_serve2.else4 - scc_text_start
 	.quad 0
 	.quad 4
-	.quad 6042
+	.quad 6159
 	.quad 0
 	.quad 5
 	.quad .Lwc_serve2.else2 - scc_text_start
 	.quad 0
 	.quad 4
-	.quad 6051
-	.quad 0
-	.quad 5
-	.quad .Lwc_serve2.x2 - scc_text_start
-	.quad 1
-	.quad 4
-	.quad 6060
-	.quad 0
-	.quad 5
-	.quad .Lwc_serve2.x2 - scc_text_start
-	.quad 0
-	.quad 4
-	.quad 6069
-	.quad 0
-	.quad 5
-	.quad .Lwc_serve2.then6 - scc_text_start
-	.quad 0
-	.quad 4
-	.quad 6078
-	.quad 0
-	.quad 5
-	.quad .Lwc_serve2.else7 - scc_text_start
-	.quad 0
-	.quad 4
-	.quad 6087
-	.quad 0
-	.quad 5
-	.quad .Lwc_serve2.x3 - scc_text_start
-	.quad 1
-	.quad 4
-	.quad 6096
-	.quad 0
-	.quad 5
-	.quad .Lwc_serve2.x3 - scc_text_start
-	.quad 0
-	.quad 4
-	.quad 6105
-	.quad 0
-	.quad 5
-	.quad .Lwc_serve2.then14 - scc_text_start
-	.quad 0
-	.quad 4
-	.quad 6114
-	.quad 0
-	.quad 5
-	.quad .Lwc_serve2.x4 - scc_text_start
-	.quad 1
-	.quad 4
-	.quad 6123
-	.quad 0
-	.quad 5
-	.quad .Lwc_serve2.x4 - scc_text_start
-	.quad 0
-	.quad 4
-	.quad 6132
-	.quad 0
-	.quad 5
-	.quad .Lwc_serve2.then23 - scc_text_start
-	.quad 0
-	.quad 4
-	.quad 6141
-	.quad 0
-	.quad 5
-	.quad .Lwc_serve2.x5 - scc_text_start
-	.quad 1
-	.quad 4
-	.quad 6150
-	.quad 0
-	.quad 5
-	.quad .Lwc_serve2.x5 - scc_text_start
-	.quad 0
-	.quad 4
-	.quad 6159
-	.quad 0
-	.quad 5
-	.quad .Lwc_serve2.x6 - scc_text_start
-	.quad 0
-	.quad 4
 	.quad 6168
 	.quad 0
 	.quad 5
-	.quad .Lwc_serve2.x7 - scc_text_start
-	.quad 0
+	.quad .Lwc_serve2.x2 - scc_text_start
+	.quad 1
 	.quad 4
 	.quad 6177
 	.quad 0
 	.quad 5
-	.quad .Lwc_serve2.else24 - scc_text_start
+	.quad .Lwc_serve2.x2 - scc_text_start
 	.quad 0
 	.quad 4
 	.quad 6186
 	.quad 0
 	.quad 5
-	.quad .Lwc_serve2.then27 - scc_text_start
+	.quad .Lwc_serve2.then6 - scc_text_start
 	.quad 0
 	.quad 4
 	.quad 6195
 	.quad 0
 	.quad 5
-	.quad .Lwc_serve2.x8 - scc_text_start
-	.quad 1
+	.quad .Lwc_serve2.else7 - scc_text_start
+	.quad 0
 	.quad 4
 	.quad 6204
 	.quad 0
 	.quad 5
-	.quad .Lwc_serve2.x8 - scc_text_start
-	.quad 0
+	.quad .Lwc_serve2.x3 - scc_text_start
+	.quad 1
 	.quad 4
 	.quad 6213
 	.quad 0
 	.quad 5
-	.quad .Lwc_serve2.x9 - scc_text_start
+	.quad .Lwc_serve2.x3 - scc_text_start
 	.quad 0
 	.quad 4
 	.quad 6222
 	.quad 0
 	.quad 5
-	.quad .Lwc_serve2.else28 - scc_text_start
+	.quad .Lwc_serve2.then14 - scc_text_start
 	.quad 0
 	.quad 4
 	.quad 6231
 	.quad 0
 	.quad 5
-	.quad .Lwc_serve2.x10 - scc_text_start
-	.quad 0
+	.quad .Lwc_serve2.x4 - scc_text_start
+	.quad 1
 	.quad 4
 	.quad 6240
 	.quad 0
 	.quad 5
-	.quad .Lwc_serve2.else15 - scc_text_start
+	.quad .Lwc_serve2.x4 - scc_text_start
 	.quad 0
 	.quad 4
 	.quad 6249
 	.quad 0
 	.quad 5
-	.quad .Lwc_serve2.then31 - scc_text_start
+	.quad .Lwc_serve2.then23 - scc_text_start
 	.quad 0
 	.quad 4
 	.quad 6258
 	.quad 0
 	.quad 5
-	.quad .Lwc_serve2.else32 - scc_text_start
-	.quad 0
+	.quad .Lwc_serve2.x5 - scc_text_start
+	.quad 1
 	.quad 4
 	.quad 6267
 	.quad 0
 	.quad 5
-	.quad .Lwc_serve2.then34 - scc_text_start
+	.quad .Lwc_serve2.x5 - scc_text_start
 	.quad 0
 	.quad 4
 	.quad 6276
 	.quad 0
 	.quad 5
-	.quad .Lwc_serve2.x11 - scc_text_start
-	.quad 1
+	.quad .Lwc_serve2.x6 - scc_text_start
+	.quad 0
 	.quad 4
 	.quad 6285
 	.quad 0
 	.quad 5
-	.quad .Lwc_serve2.x11 - scc_text_start
+	.quad .Lwc_serve2.x7 - scc_text_start
 	.quad 0
 	.quad 4
 	.quad 6294
 	.quad 0
 	.quad 5
-	.quad .Lwc_serve2.x12 - scc_text_start
+	.quad .Lwc_serve2.else24 - scc_text_start
 	.quad 0
 	.quad 4
 	.quad 6303
 	.quad 0
 	.quad 5
-	.quad .Lwc_serve2.x13 - scc_text_start
+	.quad .Lwc_serve2.then27 - scc_text_start
 	.quad 0
 	.quad 4
 	.quad 6312
 	.quad 0
 	.quad 5
+	.quad .Lwc_serve2.x8 - scc_text_start
+	.quad 1
+	.quad 4
+	.quad 6321
+	.quad 0
+	.quad 5
+	.quad .Lwc_serve2.x8 - scc_text_start
+	.quad 0
+	.quad 4
+	.quad 6330
+	.quad 0
+	.quad 5
+	.quad .Lwc_serve2.x9 - scc_text_start
+	.quad 0
+	.quad 4
+	.quad 6339
+	.quad 0
+	.quad 5
+	.quad .Lwc_serve2.else28 - scc_text_start
+	.quad 0
+	.quad 4
+	.quad 6348
+	.quad 0
+	.quad 5
+	.quad .Lwc_serve2.x10 - scc_text_start
+	.quad 0
+	.quad 4
+	.quad 6357
+	.quad 0
+	.quad 5
+	.quad .Lwc_serve2.else15 - scc_text_start
+	.quad 0
+	.quad 4
+	.quad 6366
+	.quad 0
+	.quad 5
+	.quad .Lwc_serve2.then31 - scc_text_start
+	.quad 0
+	.quad 4
+	.quad 6375
+	.quad 0
+	.quad 5
+	.quad .Lwc_serve2.else32 - scc_text_start
+	.quad 0
+	.quad 4
+	.quad 6384
+	.quad 0
+	.quad 5
+	.quad .Lwc_serve2.then34 - scc_text_start
+	.quad 0
+	.quad 4
+	.quad 6393
+	.quad 0
+	.quad 5
+	.quad .Lwc_serve2.x11 - scc_text_start
+	.quad 1
+	.quad 4
+	.quad 6402
+	.quad 0
+	.quad 5
+	.quad .Lwc_serve2.x11 - scc_text_start
+	.quad 0
+	.quad 4
+	.quad 6411
+	.quad 0
+	.quad 5
+	.quad .Lwc_serve2.x12 - scc_text_start
+	.quad 0
+	.quad 4
+	.quad 6420
+	.quad 0
+	.quad 5
+	.quad .Lwc_serve2.x13 - scc_text_start
+	.quad 0
+	.quad 4
+	.quad 6429
+	.quad 0
+	.quad 5
 	.quad .Lwc_serve2.else35 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 6321
+	.quad 6438
 	.quad 0
 	.quad 5
 	.quad .Lwc_serve2.x14 - scc_text_start
 	.quad 258
 	.quad 0
-	.quad 6326
+	.quad 6443
 	.quad 0
 	.quad 0
 	.quad .Lwc_serve2.x15 - scc_text_start
 	.quad 1
 	.quad 4
-	.quad 6326
+	.quad 6443
 	.quad 0
 	.quad 0
 	.quad wc_serveTx - scc_text_start
 	.quad 256
 	.quad 4
-	.quad 6330
+	.quad 6447
 	.quad 0
 	.quad 0
 	.quad .Lwc_serveTx.chk - scc_text_start
 	.quad 0
 	.quad 4
-	.quad 6334
+	.quad 6451
 	.quad 0
 	.quad 0
 	.quad .Lwc_serveTx.entry - scc_text_start
 	.quad 0
 	.quad 4
-	.quad 6338
+	.quad 6455
 	.quad 0
 	.quad 0
 	.quad .Lwc_serveTx.x0 - scc_text_start
 	.quad 1
 	.quad 4
-	.quad 6342
+	.quad 6459
 	.quad 0
 	.quad 0
 	.quad .Lwc_serveTx.x0 - scc_text_start
 	.quad 0
 	.quad 4
-	.quad 6346
+	.quad 6463
 	.quad 0
 	.quad 0
 	.quad .Lwc_serveTx.then5 - scc_text_start
 	.quad 0
 	.quad 4
-	.quad 6350
+	.quad 6467
 	.quad 0
 	.quad 0
 	.quad .Lwc_serveTx.x1 - scc_text_start
-	.quad 1
-	.quad 4
-	.quad 6354
-	.quad 0
-	.quad 0
-	.quad .Lwc_serveTx.x1 - scc_text_start
-	.quad 0
-	.quad 4
-	.quad 6358
-	.quad 0
-	.quad 0
-	.quad .Lwc_serveTx.x2 - scc_text_start
-	.quad 1
-	.quad 4
-	.quad 6362
-	.quad 0
-	.quad 0
-	.quad .Lwc_serveTx.x2 - scc_text_start
-	.quad 0
-	.quad 4
-	.quad 6366
-	.quad 0
-	.quad 0
-	.quad .Lwc_serveTx.then10 - scc_text_start
-	.quad 0
-	.quad 4
-	.quad 6370
-	.quad 0
-	.quad 0
-	.quad .Lwc_serveTx.x3 - scc_text_start
-	.quad 0
-	.quad 4
-	.quad 6374
-	.quad 0
-	.quad 0
-	.quad .Lwc_serveTx.x4 - scc_text_start
-	.quad 1
-	.quad 4
-	.quad 6378
-	.quad 0
-	.quad 0
-	.quad .Lwc_serveTx.x4 - scc_text_start
-	.quad 0
-	.quad 4
-	.quad 6382
-	.quad 0
-	.quad 0
-	.quad .Lwc_serveTx.else11 - scc_text_start
-	.quad 0
-	.quad 4
-	.quad 6386
-	.quad 0
-	.quad 0
-	.quad .Lwc_serveTx.x5 - scc_text_start
-	.quad 0
-	.quad 4
-	.quad 6390
-	.quad 0
-	.quad 0
-	.quad .Lwc_serveTx.x6 - scc_text_start
-	.quad 0
-	.quad 4
-	.quad 6394
-	.quad 0
-	.quad 0
-	.quad .Lwc_serveTx.x7 - scc_text_start
-	.quad 1
-	.quad 4
-	.quad 6398
-	.quad 0
-	.quad 0
-	.quad .Lwc_serveTx.x7 - scc_text_start
-	.quad 0
-	.quad 4
-	.quad 6402
-	.quad 0
-	.quad 0
-	.quad .Lwc_serveTx.else6 - scc_text_start
-	.quad 0
-	.quad 0
-	.quad 6406
-	.quad 0
-	.quad 0
-	.quad .Lwc_serveTx.then17 - scc_text_start
-	.quad 0
-	.quad 0
-	.quad 6406
-	.quad 0
-	.quad 0
-	.quad .Lwc_serveTx.x8 - scc_text_start
-	.quad 1
-	.quad 0
-	.quad 6406
-	.quad 0
-	.quad 0
-	.quad .Lwc_serveTx.x8 - scc_text_start
-	.quad 0
-	.quad 0
-	.quad 6406
-	.quad 0
-	.quad 0
-	.quad .Lwc_serveTx.x9 - scc_text_start
-	.quad 258
-	.quad 0
-	.quad 6406
-	.quad 0
-	.quad 0
-	.quad .Lwc_serveTx.else18 - scc_text_start
-	.quad 0
-	.quad 0
-	.quad 6406
-	.quad 0
-	.quad 0
-	.quad .Lwc_serveTx.x10 - scc_text_start
-	.quad 258
-	.quad 0
-	.quad 6406
-	.quad 0
-	.quad 0
-	.quad .Lwc_serveTx.x11 - scc_text_start
-	.quad 1
-	.quad 4
-	.quad 6406
-	.quad 0
-	.quad 0
-	.quad wc_serveNext - scc_text_start
-	.quad 256
-	.quad 4
-	.quad 6410
-	.quad 0
-	.quad 0
-	.quad .Lwc_serveNext.chk - scc_text_start
-	.quad 0
-	.quad 4
-	.quad 6414
-	.quad 0
-	.quad 0
-	.quad .Lwc_serveNext.entry - scc_text_start
-	.quad 0
-	.quad 4
-	.quad 6418
-	.quad 0
-	.quad 5
-	.quad .Lwc_serveNext.then0 - scc_text_start
-	.quad 0
-	.quad 0
-	.quad 6427
-	.quad 0
-	.quad 5
-	.quad .Lwc_serveNext.then2 - scc_text_start
-	.quad 0
-	.quad 0
-	.quad 6432
-	.quad 0
-	.quad 5
-	.quad .Lwc_serveNext.x0 - scc_text_start
-	.quad 1
-	.quad 0
-	.quad 6437
-	.quad 0
-	.quad 5
-	.quad .Lwc_serveNext.x0 - scc_text_start
-	.quad 0
-	.quad 0
-	.quad 6442
-	.quad 0
-	.quad 5
-	.quad .Lwc_serveNext.x1 - scc_text_start
-	.quad 258
-	.quad 0
-	.quad 6447
-	.quad 0
-	.quad 0
-	.quad .Lwc_serveNext.else3 - scc_text_start
-	.quad 0
-	.quad 0
-	.quad 6447
-	.quad 0
-	.quad 5
-	.quad .Lwc_serveNext.x2 - scc_text_start
-	.quad 1
-	.quad 0
-	.quad 6452
-	.quad 0
-	.quad 5
-	.quad .Lwc_serveNext.x2 - scc_text_start
-	.quad 0
-	.quad 0
-	.quad 6457
-	.quad 0
-	.quad 5
-	.quad .Lwc_serveNext.x3 - scc_text_start
-	.quad 258
-	.quad 0
-	.quad 6462
-	.quad 0
-	.quad 0
-	.quad .Lwc_serveNext.else1 - scc_text_start
-	.quad 0
-	.quad 4
-	.quad 6462
-	.quad 0
-	.quad 5
-	.quad .Lwc_serveNext.x4 - scc_text_start
 	.quad 1
 	.quad 4
 	.quad 6471
 	.quad 0
 	.quad 0
+	.quad .Lwc_serveTx.x1 - scc_text_start
+	.quad 0
+	.quad 4
+	.quad 6475
+	.quad 0
+	.quad 0
+	.quad .Lwc_serveTx.x2 - scc_text_start
+	.quad 1
+	.quad 4
+	.quad 6479
+	.quad 0
+	.quad 0
+	.quad .Lwc_serveTx.x2 - scc_text_start
+	.quad 0
+	.quad 4
+	.quad 6483
+	.quad 0
+	.quad 0
+	.quad .Lwc_serveTx.then10 - scc_text_start
+	.quad 0
+	.quad 4
+	.quad 6487
+	.quad 0
+	.quad 0
+	.quad .Lwc_serveTx.x3 - scc_text_start
+	.quad 0
+	.quad 4
+	.quad 6491
+	.quad 0
+	.quad 0
+	.quad .Lwc_serveTx.x4 - scc_text_start
+	.quad 1
+	.quad 4
+	.quad 6495
+	.quad 0
+	.quad 0
+	.quad .Lwc_serveTx.x4 - scc_text_start
+	.quad 0
+	.quad 4
+	.quad 6499
+	.quad 0
+	.quad 0
+	.quad .Lwc_serveTx.else11 - scc_text_start
+	.quad 0
+	.quad 4
+	.quad 6503
+	.quad 0
+	.quad 0
+	.quad .Lwc_serveTx.x5 - scc_text_start
+	.quad 0
+	.quad 4
+	.quad 6507
+	.quad 0
+	.quad 0
+	.quad .Lwc_serveTx.x6 - scc_text_start
+	.quad 0
+	.quad 4
+	.quad 6511
+	.quad 0
+	.quad 0
+	.quad .Lwc_serveTx.x7 - scc_text_start
+	.quad 1
+	.quad 4
+	.quad 6515
+	.quad 0
+	.quad 0
+	.quad .Lwc_serveTx.x7 - scc_text_start
+	.quad 0
+	.quad 4
+	.quad 6519
+	.quad 0
+	.quad 0
+	.quad .Lwc_serveTx.else6 - scc_text_start
+	.quad 0
+	.quad 0
+	.quad 6523
+	.quad 0
+	.quad 0
+	.quad .Lwc_serveTx.then17 - scc_text_start
+	.quad 0
+	.quad 0
+	.quad 6523
+	.quad 0
+	.quad 0
+	.quad .Lwc_serveTx.x8 - scc_text_start
+	.quad 1
+	.quad 0
+	.quad 6523
+	.quad 0
+	.quad 0
+	.quad .Lwc_serveTx.x8 - scc_text_start
+	.quad 0
+	.quad 0
+	.quad 6523
+	.quad 0
+	.quad 0
+	.quad .Lwc_serveTx.x9 - scc_text_start
+	.quad 258
+	.quad 0
+	.quad 6523
+	.quad 0
+	.quad 0
+	.quad .Lwc_serveTx.else18 - scc_text_start
+	.quad 0
+	.quad 0
+	.quad 6523
+	.quad 0
+	.quad 0
+	.quad .Lwc_serveTx.x10 - scc_text_start
+	.quad 258
+	.quad 0
+	.quad 6523
+	.quad 0
+	.quad 0
+	.quad .Lwc_serveTx.x11 - scc_text_start
+	.quad 1
+	.quad 4
+	.quad 6523
+	.quad 0
+	.quad 0
+	.quad wc_serveNext - scc_text_start
+	.quad 256
+	.quad 4
+	.quad 6527
+	.quad 0
+	.quad 0
+	.quad .Lwc_serveNext.chk - scc_text_start
+	.quad 0
+	.quad 4
+	.quad 6531
+	.quad 0
+	.quad 0
+	.quad .Lwc_serveNext.entry - scc_text_start
+	.quad 0
+	.quad 4
+	.quad 6535
+	.quad 0
+	.quad 5
+	.quad .Lwc_serveNext.then0 - scc_text_start
+	.quad 0
+	.quad 0
+	.quad 6544
+	.quad 0
+	.quad 5
+	.quad .Lwc_serveNext.then2 - scc_text_start
+	.quad 0
+	.quad 0
+	.quad 6549
+	.quad 0
+	.quad 5
+	.quad .Lwc_serveNext.x0 - scc_text_start
+	.quad 1
+	.quad 0
+	.quad 6554
+	.quad 0
+	.quad 5
+	.quad .Lwc_serveNext.x0 - scc_text_start
+	.quad 0
+	.quad 0
+	.quad 6559
+	.quad 0
+	.quad 5
+	.quad .Lwc_serveNext.x1 - scc_text_start
+	.quad 258
+	.quad 0
+	.quad 6564
+	.quad 0
+	.quad 0
+	.quad .Lwc_serveNext.else3 - scc_text_start
+	.quad 0
+	.quad 0
+	.quad 6564
+	.quad 0
+	.quad 5
+	.quad .Lwc_serveNext.x2 - scc_text_start
+	.quad 1
+	.quad 0
+	.quad 6569
+	.quad 0
+	.quad 5
+	.quad .Lwc_serveNext.x2 - scc_text_start
+	.quad 0
+	.quad 0
+	.quad 6574
+	.quad 0
+	.quad 5
+	.quad .Lwc_serveNext.x3 - scc_text_start
+	.quad 258
+	.quad 0
+	.quad 6579
+	.quad 0
+	.quad 0
+	.quad .Lwc_serveNext.else1 - scc_text_start
+	.quad 0
+	.quad 4
+	.quad 6579
+	.quad 0
+	.quad 5
+	.quad .Lwc_serveNext.x4 - scc_text_start
+	.quad 1
+	.quad 4
+	.quad 6588
+	.quad 0
+	.quad 0
 	.quad wc_arpReq - scc_text_start
 	.quad 256
 	.quad 6
-	.quad 6475
+	.quad 6592
 	.quad 0
 	.quad 0
 	.quad .Lwc_arpReq.chk - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 6481
+	.quad 6598
 	.quad 0
 	.quad 0
 	.quad .Lwc_arpReq.entry - scc_text_start
 	.quad 0
 	.quad 2
-	.quad 6487
+	.quad 6604
 	.quad 0
 	.quad 0
 	.quad .Lwc_arpReq.x0 - scc_text_start
 	.quad 1
 	.quad 2
-	.quad 6489
+	.quad 6606
 	.quad 0
 	.quad 0
 	.quad .Lwc_arpReq.x0 - scc_text_start
 	.quad 0
 	.quad 2
-	.quad 6491
+	.quad 6608
 	.quad 0
 	.quad 0
 	.quad .Lwc_arpReq.x1 - scc_text_start
 	.quad 1
 	.quad 3
-	.quad 6493
+	.quad 6610
 	.quad 0
 	.quad 0
 	.quad .Lwc_arpReq.x1 - scc_text_start
 	.quad 0
 	.quad 3
-	.quad 6496
+	.quad 6613
 	.quad 0
 	.quad 0
 	.quad .Lwc_arpReq.x2 - scc_text_start
 	.quad 1
 	.quad 3
-	.quad 6499
+	.quad 6616
 	.quad 0
 	.quad 0
 	.quad .Lwc_arpReq.x2 - scc_text_start
 	.quad 0
 	.quad 3
-	.quad 6502
+	.quad 6619
 	.quad 0
 	.quad 0
 	.quad .Lwc_arpReq.x3 - scc_text_start
 	.quad 1
 	.quad 3
-	.quad 6505
+	.quad 6622
 	.quad 0
 	.quad 0
 	.quad .Lwc_arpReq.x3 - scc_text_start
 	.quad 0
 	.quad 3
-	.quad 6508
+	.quad 6625
 	.quad 0
 	.quad 0
 	.quad .Lwc_arpReq.x4 - scc_text_start
 	.quad 1
 	.quad 3
-	.quad 6511
+	.quad 6628
 	.quad 0
 	.quad 0
 	.quad .Lwc_arpReq.x4 - scc_text_start
 	.quad 0
 	.quad 3
-	.quad 6514
+	.quad 6631
 	.quad 0
 	.quad 0
 	.quad .Lwc_arpReq.then12 - scc_text_start
 	.quad 0
 	.quad 3
-	.quad 6517
+	.quad 6634
 	.quad 0
 	.quad 0
 	.quad .Lwc_arpReq.x5 - scc_text_start
 	.quad 1
 	.quad 3
-	.quad 6520
+	.quad 6637
 	.quad 0
 	.quad 0
 	.quad .Lwc_arpReq.x5 - scc_text_start
 	.quad 0
 	.quad 3
-	.quad 6523
+	.quad 6640
 	.quad 0
 	.quad 0
 	.quad .Lwc_arpReq.x6 - scc_text_start
 	.quad 1
 	.quad 2
-	.quad 6526
+	.quad 6643
 	.quad 0
 	.quad 0
 	.quad .Lwc_arpReq.x6 - scc_text_start
 	.quad 0
 	.quad 2
-	.quad 6528
+	.quad 6645
 	.quad 0
 	.quad 0
 	.quad .Lwc_arpReq.then24 - scc_text_start
 	.quad 0
 	.quad 1
-	.quad 6530
+	.quad 6647
 	.quad 0
 	.quad 0
 	.quad .Lwc_arpReq.x7 - scc_text_start
 	.quad 1
 	.quad 1
-	.quad 6531
+	.quad 6648
 	.quad 0
 	.quad 0
 	.quad .Lwc_arpReq.x7 - scc_text_start
 	.quad 0
 	.quad 1
-	.quad 6532
+	.quad 6649
 	.quad 0
 	.quad 0
 	.quad .Lwc_arpReq.then27 - scc_text_start
 	.quad 0
 	.quad 1
-	.quad 6533
+	.quad 6650
 	.quad 0
 	.quad 0
 	.quad .Lwc_arpReq.x8 - scc_text_start
 	.quad 1
 	.quad 1
-	.quad 6534
+	.quad 6651
 	.quad 0
 	.quad 0
 	.quad .Lwc_arpReq.x8 - scc_text_start
 	.quad 0
 	.quad 1
-	.quad 6535
+	.quad 6652
 	.quad 0
 	.quad 0
 	.quad .Lwc_arpReq.x9 - scc_text_start
 	.quad 1
 	.quad 0
-	.quad 6536
+	.quad 6653
 	.quad 0
 	.quad 0
 	.quad .Lwc_arpReq.x9 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 6536
+	.quad 6653
 	.quad 0
 	.quad 0
 	.quad .Lwc_arpReq.x10 - scc_text_start
 	.quad 1
 	.quad 0
-	.quad 6536
+	.quad 6653
 	.quad 0
 	.quad 0
 	.quad .Lwc_arpReq.x10 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 6536
+	.quad 6653
 	.quad 0
 	.quad 0
 	.quad .Lwc_arpReq.x11 - scc_text_start
 	.quad 258
 	.quad 0
-	.quad 6536
+	.quad 6653
 	.quad 0
 	.quad 0
 	.quad .Lwc_arpReq.else28 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 6536
+	.quad 6653
 	.quad 0
 	.quad 0
 	.quad .Lwc_arpReq.x12 - scc_text_start
 	.quad 258
 	.quad 0
-	.quad 6536
+	.quad 6653
 	.quad 0
 	.quad 0
 	.quad .Lwc_arpReq.else25 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 6536
+	.quad 6653
 	.quad 0
 	.quad 0
 	.quad .Lwc_arpReq.x13 - scc_text_start
 	.quad 258
 	.quad 0
-	.quad 6536
+	.quad 6653
 	.quad 0
 	.quad 0
 	.quad .Lwc_arpReq.else13 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 6536
+	.quad 6653
 	.quad 0
 	.quad 0
 	.quad .Lwc_arpReq.x14 - scc_text_start
 	.quad 258
 	.quad 0
-	.quad 6536
+	.quad 6653
 	.quad 0
 	.quad 0
 	.quad .Lwc_arpReq.x15 - scc_text_start
 	.quad 1
 	.quad 6
-	.quad 6536
+	.quad 6653
 	.quad 0
 	.quad 0
 	.quad wc_serveAll - scc_text_start
 	.quad 256
 	.quad 6
-	.quad 6542
+	.quad 6659
 	.quad 0
 	.quad 0
 	.quad .Lwc_serveAll.chk - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 6548
+	.quad 6665
 	.quad 0
 	.quad 0
 	.quad .Lwc_serveAll.entry - scc_text_start
 	.quad 0
 	.quad 5
-	.quad 6554
+	.quad 6671
 	.quad 0
 	.quad 5
 	.quad .Lwc_serveAll.x0 - scc_text_start
 	.quad 1
 	.quad 3
-	.quad 6564
+	.quad 6681
 	.quad 0
 	.quad 5
 	.quad .Lwc_serveAll.x0 - scc_text_start
 	.quad 0
 	.quad 3
-	.quad 6572
+	.quad 6689
 	.quad 0
 	.quad 5
 	.quad .Lwc_serveAll.x1 - scc_text_start
 	.quad 1
 	.quad 4
-	.quad 6580
+	.quad 6697
 	.quad 0
 	.quad 5
 	.quad .Lwc_serveAll.x1 - scc_text_start
 	.quad 0
 	.quad 4
-	.quad 6589
+	.quad 6706
 	.quad 0
 	.quad 5
 	.quad .Lwc_serveAll.x2 - scc_text_start
 	.quad 1
 	.quad 6
-	.quad 6598
+	.quad 6715
 	.quad 0
 	.quad 0
 	.quad wc_diag - scc_text_start
 	.quad 256
 	.quad 6
-	.quad 6604
+	.quad 6721
 	.quad 0
 	.quad 0
 	.quad .Lwc_diag.chk - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 6610
+	.quad 6727
 	.quad 0
 	.quad 0
 	.quad .Lwc_diag.entry - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 6616
+	.quad 6733
 	.quad 0
 	.quad 5
 	.quad .Lwc_diag.x0 - scc_text_start
 	.quad 1
 	.quad 6
-	.quad 6627
+	.quad 6744
 	.quad 0
 	.quad 5
 	.quad .Lwc_diag.x0 - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 6638
+	.quad 6755
 	.quad 0
 	.quad 5
 	.quad .Lwc_diag.x1 - scc_text_start
 	.quad 1
 	.quad 6
-	.quad 6649
+	.quad 6766
 	.quad 0
 	.quad 5
 	.quad .Lwc_diag.x1 - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 6660
-	.quad 0
-	.quad 5
-	.quad .Lwc_diag.x2 - scc_text_start
-	.quad 1
-	.quad 6
-	.quad 6671
-	.quad 0
-	.quad 5
-	.quad .Lwc_diag.x2 - scc_text_start
-	.quad 0
-	.quad 6
-	.quad 6682
-	.quad 0
-	.quad 5
-	.quad .Lwc_diag.x3 - scc_text_start
-	.quad 1
-	.quad 6
-	.quad 6693
-	.quad 0
-	.quad 5
-	.quad .Lwc_diag.x3 - scc_text_start
-	.quad 0
-	.quad 6
-	.quad 6704
-	.quad 0
-	.quad 5
-	.quad .Lwc_diag.x4 - scc_text_start
-	.quad 1
-	.quad 6
-	.quad 6715
-	.quad 0
-	.quad 5
-	.quad .Lwc_diag.x4 - scc_text_start
-	.quad 0
-	.quad 6
-	.quad 6726
-	.quad 0
-	.quad 5
-	.quad .Lwc_diag.x5 - scc_text_start
-	.quad 1
-	.quad 6
-	.quad 6737
-	.quad 0
-	.quad 5
-	.quad .Lwc_diag.x5 - scc_text_start
-	.quad 0
-	.quad 6
-	.quad 6748
-	.quad 0
-	.quad 5
-	.quad .Lwc_diag.x6 - scc_text_start
-	.quad 1
-	.quad 1
-	.quad 6759
-	.quad 0
-	.quad 5
-	.quad .Lwc_diag.x6 - scc_text_start
-	.quad 0
-	.quad 1
-	.quad 6765
-	.quad 0
-	.quad 5
-	.quad .Lwc_diag.x7 - scc_text_start
-	.quad 1
-	.quad 1
-	.quad 6771
-	.quad 0
-	.quad 5
-	.quad .Lwc_diag.x7 - scc_text_start
-	.quad 0
-	.quad 1
 	.quad 6777
 	.quad 0
 	.quad 5
+	.quad .Lwc_diag.x2 - scc_text_start
+	.quad 1
+	.quad 6
+	.quad 6788
+	.quad 0
+	.quad 5
+	.quad .Lwc_diag.x2 - scc_text_start
+	.quad 0
+	.quad 6
+	.quad 6799
+	.quad 0
+	.quad 5
+	.quad .Lwc_diag.x3 - scc_text_start
+	.quad 1
+	.quad 6
+	.quad 6810
+	.quad 0
+	.quad 5
+	.quad .Lwc_diag.x3 - scc_text_start
+	.quad 0
+	.quad 6
+	.quad 6821
+	.quad 0
+	.quad 5
+	.quad .Lwc_diag.x4 - scc_text_start
+	.quad 1
+	.quad 6
+	.quad 6832
+	.quad 0
+	.quad 5
+	.quad .Lwc_diag.x4 - scc_text_start
+	.quad 0
+	.quad 6
+	.quad 6843
+	.quad 0
+	.quad 5
+	.quad .Lwc_diag.x5 - scc_text_start
+	.quad 1
+	.quad 6
+	.quad 6854
+	.quad 0
+	.quad 5
+	.quad .Lwc_diag.x5 - scc_text_start
+	.quad 0
+	.quad 6
+	.quad 6865
+	.quad 0
+	.quad 5
+	.quad .Lwc_diag.x6 - scc_text_start
+	.quad 1
+	.quad 6
+	.quad 6876
+	.quad 0
+	.quad 5
+	.quad .Lwc_diag.x6 - scc_text_start
+	.quad 0
+	.quad 6
+	.quad 6887
+	.quad 0
+	.quad 5
+	.quad .Lwc_diag.x7 - scc_text_start
+	.quad 1
+	.quad 6
+	.quad 6898
+	.quad 0
+	.quad 5
+	.quad .Lwc_diag.x7 - scc_text_start
+	.quad 0
+	.quad 6
+	.quad 6909
+	.quad 0
+	.quad 5
 	.quad .Lwc_diag.x8 - scc_text_start
 	.quad 1
-	.quad 0
-	.quad 6783
+	.quad 1
+	.quad 6920
 	.quad 0
 	.quad 5
 	.quad .Lwc_diag.x8 - scc_text_start
 	.quad 0
+	.quad 1
+	.quad 6926
 	.quad 0
-	.quad 6788
+	.quad 5
+	.quad .Lwc_diag.x9 - scc_text_start
+	.quad 1
+	.quad 1
+	.quad 6932
+	.quad 0
+	.quad 5
+	.quad .Lwc_diag.x9 - scc_text_start
+	.quad 0
+	.quad 1
+	.quad 6938
+	.quad 0
+	.quad 5
+	.quad .Lwc_diag.x10 - scc_text_start
+	.quad 1
+	.quad 0
+	.quad 6944
+	.quad 0
+	.quad 5
+	.quad .Lwc_diag.x10 - scc_text_start
+	.quad 0
+	.quad 0
+	.quad 6949
+	.quad 0
+	.quad 5
+	.quad .Lwc_diag.il1.then0 - scc_text_start
+	.quad 0
+	.quad 0
+	.quad 6954
+	.quad 0
+	.quad 5
+	.quad .Lwc_diag.il1.else1 - scc_text_start
+	.quad 0
+	.quad 0
+	.quad 6959
+	.quad 0
+	.quad 5
+	.quad .Lwc_diag.il1.k - scc_text_start
+	.quad 0
+	.quad 0
+	.quad 6964
+	.quad 0
+	.quad 5
+	.quad .Lwc_diag.il2.then0 - scc_text_start
+	.quad 0
+	.quad 0
+	.quad 6969
+	.quad 0
+	.quad 5
+	.quad .Lwc_diag.il2.else1 - scc_text_start
+	.quad 0
+	.quad 0
+	.quad 6974
+	.quad 0
+	.quad 5
+	.quad .Lwc_diag.il2.k - scc_text_start
+	.quad 0
+	.quad 0
+	.quad 6979
 	.quad 0
 	.quad 5
 	.quad .Lwc_diag.il3.then0 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 6793
+	.quad 6984
 	.quad 0
 	.quad 5
 	.quad .Lwc_diag.il3.else1 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 6798
+	.quad 6989
 	.quad 0
 	.quad 5
 	.quad .Lwc_diag.il3.k - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 6803
+	.quad 6994
 	.quad 0
 	.quad 5
 	.quad .Lwc_diag.il4.then0 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 6808
+	.quad 6999
 	.quad 0
 	.quad 5
 	.quad .Lwc_diag.il4.else1 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 6813
+	.quad 7004
 	.quad 0
 	.quad 5
 	.quad .Lwc_diag.il4.k - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 6818
+	.quad 7009
 	.quad 0
 	.quad 5
 	.quad .Lwc_diag.il5.then0 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 6823
+	.quad 7014
 	.quad 0
 	.quad 5
 	.quad .Lwc_diag.il5.else1 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 6828
+	.quad 7019
 	.quad 0
 	.quad 5
 	.quad .Lwc_diag.il5.k - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 6833
+	.quad 7024
 	.quad 0
 	.quad 5
-	.quad .Lwc_diag.il6.then0 - scc_text_start
-	.quad 0
-	.quad 0
-	.quad 6838
-	.quad 0
-	.quad 5
-	.quad .Lwc_diag.il6.else1 - scc_text_start
-	.quad 0
-	.quad 0
-	.quad 6843
-	.quad 0
-	.quad 5
-	.quad .Lwc_diag.il6.k - scc_text_start
-	.quad 0
-	.quad 0
-	.quad 6848
-	.quad 0
-	.quad 5
-	.quad .Lwc_diag.il7.then0 - scc_text_start
-	.quad 0
-	.quad 0
-	.quad 6853
-	.quad 0
-	.quad 5
-	.quad .Lwc_diag.il7.else1 - scc_text_start
-	.quad 0
-	.quad 0
-	.quad 6858
-	.quad 0
-	.quad 5
-	.quad .Lwc_diag.il7.k - scc_text_start
-	.quad 0
-	.quad 0
-	.quad 6863
-	.quad 0
-	.quad 5
-	.quad .Lwc_diag.x9 - scc_text_start
+	.quad .Lwc_diag.x11 - scc_text_start
 	.quad 1
 	.quad 6
-	.quad 6868
+	.quad 7029
 	.quad 0
 	.quad 0
 	.quad wc_linkPolls - scc_text_start
 	.quad 256
 	.quad 0
-	.quad 6874
+	.quad 7035
 	.quad 0
 	.quad 0
 	.quad .Lwc_linkPolls.chk - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 6874
+	.quad 7035
 	.quad 0
 	.quad 0
 	.quad .Lwc_linkPolls.entry - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 6874
+	.quad 7035
 	.quad 0
 	.quad 0
 	.quad .Lwc_linkPolls.x0 - scc_text_start
 	.quad 258
 	.quad 0
-	.quad 6874
+	.quad 7035
 	.quad 0
 	.quad 0
 	.quad .Lwc_linkPolls.x1 - scc_text_start
 	.quad 1
 	.quad 0
-	.quad 6874
+	.quad 7035
 	.quad 0
 	.quad 0
 	.quad wc_linkUp - scc_text_start
 	.quad 256
 	.quad 6
-	.quad 6874
+	.quad 7035
 	.quad 0
 	.quad 0
 	.quad .Lwc_linkUp.chk - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 6880
+	.quad 7041
 	.quad 0
 	.quad 0
 	.quad .Lwc_linkUp.entry - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 6886
+	.quad 7047
 	.quad 0
 	.quad 5
 	.quad .Lwc_linkUp.x0 - scc_text_start
 	.quad 1
 	.quad 6
-	.quad 6897
+	.quad 7058
 	.quad 0
 	.quad 5
 	.quad .Lwc_linkUp.x0 - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 6908
+	.quad 7069
 	.quad 0
 	.quad 5
 	.quad .Lwc_linkUp.then3 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 6919
+	.quad 7080
 	.quad 0
 	.quad 5
 	.quad .Lwc_linkUp.else4 - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 6924
+	.quad 7085
 	.quad 0
 	.quad 5
 	.quad .Lwc_linkUp.il0.then2 - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 6935
+	.quad 7096
 	.quad 0
 	.quad 5
 	.quad .Lwc_linkUp.il0.else3 - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 6946
+	.quad 7107
 	.quad 0
 	.quad 5
 	.quad .Lwc_linkUp.il0.then4 - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 6957
+	.quad 7118
 	.quad 0
 	.quad 5
 	.quad .Lwc_linkUp.il0.else5 - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 6968
+	.quad 7129
 	.quad 0
 	.quad 5
 	.quad .Lwc_linkUp.il0.then6 - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 6979
+	.quad 7140
 	.quad 0
 	.quad 5
 	.quad .Lwc_linkUp.il0.else7 - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 6990
+	.quad 7151
 	.quad 0
 	.quad 5
 	.quad .Lwc_linkUp.il0.k - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 7001
+	.quad 7162
 	.quad 0
 	.quad 5
 	.quad .Lwc_linkUp.then7 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 7012
+	.quad 7173
 	.quad 0
 	.quad 5
 	.quad .Lwc_linkUp.else8 - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 7017
+	.quad 7178
 	.quad 0
 	.quad 5
 	.quad .Lwc_linkUp.then9 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 7028
+	.quad 7189
 	.quad 0
 	.quad 5
 	.quad .Lwc_linkUp.else10 - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 7033
+	.quad 7194
 	.quad 0
 	.quad 5
 	.quad .Lwc_linkUp.il1.then0 - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 7044
+	.quad 7205
 	.quad 0
 	.quad 5
 	.quad .Lwc_linkUp.il1.else1 - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 7055
+	.quad 7216
 	.quad 0
 	.quad 5
 	.quad .Lwc_linkUp.il1.then2 - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 7066
+	.quad 7227
 	.quad 0
 	.quad 5
 	.quad .Lwc_linkUp.il1.else3 - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 7077
+	.quad 7238
 	.quad 0
 	.quad 5
 	.quad .Lwc_linkUp.il1.k - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 7088
+	.quad 7249
 	.quad 0
 	.quad 5
 	.quad .Lwc_linkUp.il2.then1 - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 7099
+	.quad 7260
 	.quad 0
 	.quad 5
 	.quad .Lwc_linkUp.il2.else2 - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 7110
+	.quad 7271
 	.quad 0
 	.quad 5
 	.quad .Lwc_linkUp.il2.k - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 7121
+	.quad 7282
 	.quad 0
 	.quad 5
 	.quad .Lwc_linkUp.x1 - scc_text_start
 	.quad 1
 	.quad 6
-	.quad 7132
+	.quad 7293
 	.quad 0
 	.quad 5
 	.quad .Lwc_linkUp.x1 - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 7143
+	.quad 7304
 	.quad 0
 	.quad 5
 	.quad .Lwc_linkUp.x2 - scc_text_start
 	.quad 1
 	.quad 6
-	.quad 7154
+	.quad 7315
 	.quad 0
 	.quad 0
 	.quad wc_loop - scc_text_start
 	.quad 256
 	.quad 6
-	.quad 7160
+	.quad 7321
 	.quad 0
 	.quad 0
 	.quad .Lwc_loop.chk - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 7166
+	.quad 7327
 	.quad 0
 	.quad 0
 	.quad .Lwc_loop.entry - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 7172
+	.quad 7333
 	.quad 0
 	.quad 0
 	.quad .Lwc_loop.then2 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 7178
+	.quad 7339
 	.quad 0
 	.quad 0
 	.quad .Lwc_loop.else3 - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 7178
+	.quad 7339
 	.quad 0
 	.quad 0
 	.quad .Lwc_loop.then5 - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 7184
+	.quad 7345
 	.quad 0
 	.quad 0
 	.quad .Lwc_loop.then7 - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 7190
+	.quad 7351
 	.quad 0
 	.quad 0
 	.quad .Lwc_loop.else8 - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 7196
+	.quad 7357
 	.quad 0
 	.quad 0
 	.quad .Lwc_loop.then9 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 7202
+	.quad 7363
 	.quad 0
 	.quad 0
 	.quad .Lwc_loop.x0 - scc_text_start
 	.quad 1
 	.quad 0
-	.quad 7202
+	.quad 7363
 	.quad 0
 	.quad 0
 	.quad .Lwc_loop.x0 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 7202
+	.quad 7363
 	.quad 0
 	.quad 0
 	.quad .Lwc_loop.else10 - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 7202
+	.quad 7363
 	.quad 0
 	.quad 0
 	.quad .Lwc_loop.else6 - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 7208
+	.quad 7369
 	.quad 0
 	.quad 0
 	.quad .Lwc_loop.x1 - scc_text_start
 	.quad 1
 	.quad 6
-	.quad 7214
+	.quad 7375
 	.quad 0
 	.quad 0
 	.quad wc_bmsr - scc_text_start
 	.quad 256
 	.quad 6
-	.quad 7220
+	.quad 7381
 	.quad 0
 	.quad 0
 	.quad .Lwc_bmsr.chk - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 7226
+	.quad 7387
 	.quad 0
 	.quad 0
 	.quad .Lwc_bmsr.entry - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 7232
+	.quad 7393
 	.quad 0
 	.quad 5
 	.quad .Lwc_bmsr.x0 - scc_text_start
 	.quad 1
 	.quad 6
-	.quad 7243
+	.quad 7404
 	.quad 0
 	.quad 0
 	.quad wc_bmsrAn - scc_text_start
 	.quad 256
 	.quad 6
-	.quad 7249
+	.quad 7410
 	.quad 0
 	.quad 0
 	.quad .Lwc_bmsrAn.chk - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 7255
+	.quad 7416
 	.quad 0
 	.quad 0
 	.quad .Lwc_bmsrAn.entry - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 7261
+	.quad 7422
 	.quad 0
 	.quad 5
 	.quad .Lwc_bmsrAn.x0 - scc_text_start
 	.quad 1
 	.quad 6
-	.quad 7272
+	.quad 7433
 	.quad 0
 	.quad 5
 	.quad .Lwc_bmsrAn.x0 - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 7283
+	.quad 7444
 	.quad 0
 	.quad 5
 	.quad .Lwc_bmsrAn.x1 - scc_text_start
 	.quad 1
 	.quad 6
-	.quad 7294
+	.quad 7455
 	.quad 0
 	.quad 5
 	.quad .Lwc_bmsrAn.x1 - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 7305
+	.quad 7466
 	.quad 0
 	.quad 5
 	.quad .Lwc_bmsrAn.then6 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 7316
+	.quad 7477
 	.quad 0
 	.quad 5
 	.quad .Lwc_bmsrAn.else7 - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 7321
+	.quad 7482
 	.quad 0
 	.quad 5
 	.quad .Lwc_bmsrAn.then8 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 7332
+	.quad 7493
 	.quad 0
 	.quad 5
 	.quad .Lwc_bmsrAn.else9 - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 7337
+	.quad 7498
 	.quad 0
 	.quad 5
 	.quad .Lwc_bmsrAn.then11 - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 7348
+	.quad 7509
 	.quad 0
 	.quad 5
 	.quad .Lwc_bmsrAn.x2 - scc_text_start
 	.quad 1
 	.quad 6
-	.quad 7359
+	.quad 7520
 	.quad 0
 	.quad 5
 	.quad .Lwc_bmsrAn.x2 - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 7370
+	.quad 7531
 	.quad 0
 	.quad 5
 	.quad .Lwc_bmsrAn.else12 - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 7381
+	.quad 7542
 	.quad 0
 	.quad 5
 	.quad .Lwc_bmsrAn.then17 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 7392
+	.quad 7553
 	.quad 0
 	.quad 5
 	.quad .Lwc_bmsrAn.x3 - scc_text_start
 	.quad 1
 	.quad 0
-	.quad 7397
+	.quad 7558
 	.quad 0
 	.quad 5
 	.quad .Lwc_bmsrAn.x3 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 7402
+	.quad 7563
 	.quad 0
 	.quad 5
 	.quad .Lwc_bmsrAn.else18 - scc_text_start
 	.quad 0
 	.quad 6
-	.quad 7407
+	.quad 7568
 	.quad 0
 	.quad 5
 	.quad .Lwc_bmsrAn.x4 - scc_text_start
 	.quad 1
 	.quad 6
-	.quad 7418
+	.quad 7579
 	.quad 0
 	.quad 0
 	.quad wc_main - scc_text_start
 	.quad 256
 	.quad 1
-	.quad 7424
+	.quad 7585
 	.quad 0
 	.quad 0
 	.quad .Lwc_main.chk - scc_text_start
 	.quad 0
 	.quad 1
-	.quad 7425
+	.quad 7586
 	.quad 0
 	.quad 0
 	.quad .Lwc_main.entry - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 7426
+	.quad 7587
 	.quad 0
 	.quad 1
 	.quad .Lwc_main.then0 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 7427
+	.quad 7588
 	.quad 0
 	.quad 1
 	.quad .Lwc_main.x0 - scc_text_start
 	.quad 258
 	.quad 0
-	.quad 7428
+	.quad 7589
 	.quad 0
 	.quad 0
 	.quad .Lwc_main.else1 - scc_text_start
 	.quad 0
 	.quad 0
-	.quad 7428
+	.quad 7589
 	.quad 0
 	.quad 1
 	.quad .Lwc_main.x1 - scc_text_start
 	.quad 1
 	.quad 1
-	.quad 7429
+	.quad 7590
 	.quad 0
 	.quad 0
 	.quad .Lscc_rt_morestack.ret - scc_text_start
@@ -41906,113 +42054,199 @@ scc_gc_maps:
 	.quad -158
 	.quad 28
 	.quad 28
+	.quad 48
+	.quad -1021
+	.quad -1524
+	.quad -2035
+	.quad -2546
+	.quad -3057
+	.quad 48
+	.quad -1021
+	.quad -1524
+	.quad -2035
+	.quad -2546
+	.quad -3057
+	.quad 0
+	.quad 48
+	.quad -1021
+	.quad -1524
+	.quad -2035
+	.quad -2546
+	.quad -3057
+	.quad 48
+	.quad -1021
+	.quad -1524
+	.quad -2035
+	.quad -2546
+	.quad -3057
+	.quad 48
+	.quad -1021
+	.quad -1524
+	.quad -2035
+	.quad -2546
+	.quad -3057
+	.quad 0
+	.quad -1021
+	.quad -1524
+	.quad -2035
+	.quad -2546
+	.quad -3057
+	.quad 0
+	.quad -1021
+	.quad -1524
+	.quad -2035
+	.quad -2546
+	.quad -3057
+	.quad 48
+	.quad -1021
+	.quad -1524
+	.quad -2035
+	.quad -2546
+	.quad -3057
+	.quad 0
+	.quad -1021
+	.quad -1524
+	.quad -2035
+	.quad -2546
+	.quad -3057
+	.quad 0
+	.quad -1021
+	.quad -1524
+	.quad -2035
+	.quad -2546
+	.quad -3057
 	.quad 12
 	.quad -1021
 	.quad -1524
 	.quad -2035
-	.quad 12
-	.quad -1021
-	.quad -1524
-	.quad -2035
+	.quad -2546
+	.quad -3057
 	.quad 0
 	.quad 12
 	.quad -1021
 	.quad -1524
 	.quad -2035
+	.quad -2546
+	.quad -3057
 	.quad 0
-	.quad -1021
-	.quad -1524
-	.quad -2035
-	.quad 0
-	.quad -1021
-	.quad -1524
-	.quad -2035
 	.quad 48
 	.quad -1021
 	.quad -1524
 	.quad -2035
+	.quad -2546
+	.quad -3057
+	.quad 48
+	.quad -1021
+	.quad -1524
+	.quad -2035
+	.quad -2546
+	.quad -3057
+	.quad 48
+	.quad -1021
+	.quad -1524
+	.quad -2035
+	.quad -2546
+	.quad -3057
 	.quad 0
 	.quad -1021
 	.quad -1524
 	.quad -2035
+	.quad -2546
+	.quad -3057
 	.quad 0
 	.quad -1021
 	.quad -1524
 	.quad -2035
+	.quad -2546
+	.quad -3057
+	.quad 48
+	.quad -1021
+	.quad -1524
+	.quad -2035
+	.quad -2546
+	.quad -3057
+	.quad 0
+	.quad -1021
+	.quad -1524
+	.quad -2035
+	.quad -2546
+	.quad -3057
+	.quad 0
+	.quad -1021
+	.quad -1524
+	.quad -2035
+	.quad -2546
+	.quad -3057
 	.quad 12
 	.quad -1021
 	.quad -1524
 	.quad -2035
+	.quad -2546
+	.quad -3057
 	.quad 0
 	.quad 12
 	.quad -1021
 	.quad -1524
 	.quad -2035
+	.quad -2546
+	.quad -3057
 	.quad 0
 	.quad 48
 	.quad -1021
 	.quad -1524
 	.quad -2035
-	.quad 0
-	.quad -1021
-	.quad -1524
-	.quad -2035
-	.quad 0
-	.quad -1021
-	.quad -1524
-	.quad -2035
+	.quad -2546
+	.quad -3057
 	.quad 48
 	.quad -1021
 	.quad -1524
 	.quad -2035
-	.quad 0
-	.quad -1021
-	.quad -1524
-	.quad -2035
-	.quad 0
-	.quad -1021
-	.quad -1524
-	.quad -2035
-	.quad 12
-	.quad -1021
-	.quad -1524
-	.quad -2035
-	.quad 0
-	.quad 12
-	.quad -1021
-	.quad -1524
-	.quad -2035
-	.quad 0
+	.quad -2546
+	.quad -3057
 	.quad 48
 	.quad -1021
 	.quad -1524
 	.quad -2035
+	.quad -2546
+	.quad -3057
 	.quad 0
 	.quad -1021
 	.quad -1524
 	.quad -2035
+	.quad -2546
+	.quad -3057
 	.quad 0
 	.quad -1021
 	.quad -1524
 	.quad -2035
+	.quad -2546
+	.quad -3057
 	.quad 48
 	.quad -1021
 	.quad -1524
 	.quad -2035
+	.quad -2546
+	.quad -3057
 	.quad 0
 	.quad 48
 	.quad -1021
 	.quad -1524
 	.quad -2035
+	.quad -2546
+	.quad -3057
 	.quad 48
 	.quad -1021
 	.quad -1524
 	.quad -2035
+	.quad -2546
+	.quad -3057
 	.quad 0
 	.quad 48
 	.quad -1021
 	.quad -1524
 	.quad -2035
+	.quad -2546
+	.quad -3057
 	.quad 0
 	.quad -30
 	.quad 28
@@ -42020,23 +42254,54 @@ scc_gc_maps:
 	.quad 28
 	.quad 32
 	.quad 12
-	.quad 48
+	.quad 60
 	.quad -1021
 	.quad -1524
 	.quad -2035
-	.quad -3058
+	.quad -5106
+	.quad -5617
 	.quad 12
-	.quad 48
+	.quad 60
 	.quad -1021
 	.quad -1524
 	.quad -2035
-	.quad -3058
+	.quad -5106
+	.quad -5617
 	.quad 12
-	.quad 48
+	.quad 60
 	.quad -1021
 	.quad -1524
 	.quad -2035
-	.quad -3058
+	.quad -5106
+	.quad -5617
+	.quad 12
+	.quad 60
+	.quad -1021
+	.quad -1524
+	.quad -2035
+	.quad -5106
+	.quad -5617
+	.quad 12
+	.quad 60
+	.quad -1021
+	.quad -1524
+	.quad -2035
+	.quad -5106
+	.quad -5617
+	.quad 12
+	.quad 60
+	.quad -1021
+	.quad -1524
+	.quad -2035
+	.quad -5106
+	.quad -5617
+	.quad 12
+	.quad 60
+	.quad -1021
+	.quad -1524
+	.quad -2035
+	.quad -5106
+	.quad -5617
 	.quad -30
 	.quad -158
 	.quad 28
@@ -42937,6 +43202,50 @@ scc_gc_maps:
 	.quad -2547
 	.quad -3058
 	.quad -15857
+	.quad -414
+	.quad -702
+	.quad -766
+	.quad -862
+	.quad 56
+	.quad 60
+	.quad -509
+	.quad -2036
+	.quad -2547
+	.quad -3058
+	.quad -15857
+	.quad -414
+	.quad -702
+	.quad -766
+	.quad -862
+	.quad 56
+	.quad 60
+	.quad -509
+	.quad -2036
+	.quad -2547
+	.quad -3058
+	.quad -15857
+	.quad -414
+	.quad -702
+	.quad -766
+	.quad -862
+	.quad 56
+	.quad 60
+	.quad -509
+	.quad -2036
+	.quad -2547
+	.quad -3058
+	.quad -15857
+	.quad -414
+	.quad -702
+	.quad -766
+	.quad -862
+	.quad 56
+	.quad 60
+	.quad -509
+	.quad -2036
+	.quad -2547
+	.quad -3058
+	.quad -15857
 	.quad 60
 	.quad -509
 	.quad -2036
@@ -43609,8 +43918,8 @@ scc_gc_maps:
 	.quad -509
 	.quad -94
 scc_gc_succs:
-	.quad 1769
-	.quad 2229
+	.quad 1776
+	.quad 2236
 	.quad scc_rt_main - scc_text_start
 	.quad 1
 	.quad 0
@@ -48133,791 +48442,812 @@ scc_gc_succs:
 	.quad 1
 	.quad 1892
 	.quad .Lwc_answer.x1 - scc_text_start
-	.quad 2
-	.quad 1893
-	.quad .Lwc_answer.then14 - scc_text_start
 	.quad 1
-	.quad 1895
+	.quad 1893
 	.quad .Lwc_answer.x2 - scc_text_start
 	.quad 2
+	.quad 1894
+	.quad .Lwc_answer.then14 - scc_text_start
+	.quad 1
 	.quad 1896
+	.quad .Lwc_answer.x3 - scc_text_start
+	.quad 2
+	.quad 1897
 	.quad .Lwc_answer.then22 - scc_text_start
 	.quad 1
-	.quad 1898
+	.quad 1899
 	.quad .Lwc_answer.else23 - scc_text_start
 	.quad 1
-	.quad 1899
+	.quad 1900
 	.quad .Lwc_answer.else15 - scc_text_start
 	.quad 1
-	.quad 1900
-	.quad .Lwc_answer.x5 - scc_text_start
-	.quad 2
 	.quad 1901
+	.quad .Lwc_answer.x6 - scc_text_start
+	.quad 1
+	.quad 1902
+	.quad .Lwc_answer.x7 - scc_text_start
+	.quad 2
+	.quad 1903
 	.quad .Lwc_answer.then31 - scc_text_start
 	.quad 1
-	.quad 1903
-	.quad .Lwc_answer.x6 - scc_text_start
+	.quad 1905
+	.quad .Lwc_answer.x8 - scc_text_start
 	.quad 2
-	.quad 1904
+	.quad 1906
 	.quad .Lwc_answer.then39 - scc_text_start
 	.quad 1
-	.quad 1906
+	.quad 1908
 	.quad .Lwc_answer.else40 - scc_text_start
 	.quad 1
-	.quad 1907
+	.quad 1909
 	.quad .Lwc_answer.else32 - scc_text_start
 	.quad 1
-	.quad 1908
-	.quad .Lwc_answer.x9 - scc_text_start
-	.quad 2
-	.quad 1909
-	.quad .Lwc_answer.then49 - scc_text_start
+	.quad 1910
+	.quad .Lwc_answer.x11 - scc_text_start
 	.quad 1
 	.quad 1911
-	.quad .Lwc_answer.else50 - scc_text_start
+	.quad .Lwc_answer.x12 - scc_text_start
 	.quad 2
 	.quad 1912
-	.quad .Lwc_answer.then52 - scc_text_start
+	.quad .Lwc_answer.then49 - scc_text_start
 	.quad 1
 	.quad 1914
-	.quad .Lwc_answer.else53 - scc_text_start
-	.quad 1
+	.quad .Lwc_answer.else50 - scc_text_start
+	.quad 2
 	.quad 1915
-	.quad .Lwc_answer.x13 - scc_text_start
-	.quad 1
-	.quad 1916
-	.quad wc_devReply - scc_text_start
+	.quad .Lwc_answer.then52 - scc_text_start
 	.quad 1
 	.quad 1917
+	.quad .Lwc_answer.else53 - scc_text_start
+	.quad 1
+	.quad 1918
+	.quad .Lwc_answer.x16 - scc_text_start
+	.quad 1
+	.quad 1919
+	.quad wc_devReply - scc_text_start
+	.quad 1
+	.quad 1920
 	.quad .Lwc_devReply.chk - scc_text_start
 	.quad 2
-	.quad 1918
+	.quad 1921
 	.quad .Lwc_devReply.entry - scc_text_start
 	.quad 2
-	.quad 1920
+	.quad 1923
 	.quad .Lwc_devReply.then0 - scc_text_start
 	.quad 1
-	.quad 1922
-	.quad .Lwc_devReply.else1 - scc_text_start
-	.quad 1
-	.quad 1923
+	.quad 1925
 	.quad .Lwc_devReply.x0 - scc_text_start
 	.quad 1
-	.quad 1924
-	.quad wc_txSend - scc_text_start
-	.quad 1
-	.quad 1925
-	.quad .Lwc_txSend.chk - scc_text_start
-	.quad 2
 	.quad 1926
-	.quad .Lwc_txSend.entry - scc_text_start
+	.quad .Lwc_devReply.else1 - scc_text_start
+	.quad 1
+	.quad 1927
+	.quad .Lwc_devReply.x1 - scc_text_start
 	.quad 1
 	.quad 1928
+	.quad .Lwc_devReply.x2 - scc_text_start
+	.quad 1
+	.quad 1929
+	.quad wc_txSend - scc_text_start
+	.quad 1
+	.quad 1930
+	.quad .Lwc_txSend.chk - scc_text_start
+	.quad 2
+	.quad 1931
+	.quad .Lwc_txSend.entry - scc_text_start
+	.quad 1
+	.quad 1933
 	.quad .Lwc_txSend.x0 - scc_text_start
 	.quad 2
-	.quad 1929
+	.quad 1934
 	.quad .Lwc_txSend.then1 - scc_text_start
 	.quad 1
-	.quad 1931
+	.quad 1936
 	.quad .Lwc_txSend.x1 - scc_text_start
 	.quad 2
-	.quad 1932
+	.quad 1937
 	.quad .Lwc_txSend.then10 - scc_text_start
 	.quad 1
-	.quad 1934
+	.quad 1939
 	.quad .Lwc_txSend.x2 - scc_text_start
 	.quad 1
-	.quad 1935
+	.quad 1940
 	.quad .Lwc_txSend.x3 - scc_text_start
 	.quad 1
-	.quad 1936
+	.quad 1941
 	.quad .Lwc_txSend.else11 - scc_text_start
 	.quad 1
-	.quad 1937
+	.quad 1942
 	.quad .Lwc_txSend.else2 - scc_text_start
 	.quad 1
-	.quad 1938
+	.quad 1943
 	.quad .Lwc_txSend.x7 - scc_text_start
 	.quad 1
-	.quad 1939
+	.quad 1944
 	.quad wc_kindLine - scc_text_start
 	.quad 1
-	.quad 1940
+	.quad 1945
 	.quad .Lwc_kindLine.chk - scc_text_start
 	.quad 2
-	.quad 1941
+	.quad 1946
 	.quad .Lwc_kindLine.entry - scc_text_start
 	.quad 2
-	.quad 1943
+	.quad 1948
 	.quad .Lwc_kindLine.then0 - scc_text_start
 	.quad 1
-	.quad 1945
+	.quad 1950
 	.quad .Lwc_kindLine.else1 - scc_text_start
 	.quad 2
-	.quad 1946
+	.quad 1951
 	.quad .Lwc_kindLine.then2 - scc_text_start
 	.quad 1
-	.quad 1948
+	.quad 1953
 	.quad .Lwc_kindLine.else3 - scc_text_start
 	.quad 1
-	.quad 1949
+	.quad 1954
 	.quad .Lwc_kindLine.x0 - scc_text_start
 	.quad 1
-	.quad 1950
+	.quad 1955
 	.quad wc_cTake - scc_text_start
 	.quad 1
-	.quad 1951
+	.quad 1956
 	.quad .Lwc_cTake.chk - scc_text_start
 	.quad 2
-	.quad 1952
+	.quad 1957
 	.quad .Lwc_cTake.entry - scc_text_start
 	.quad 1
-	.quad 1954
+	.quad 1959
 	.quad .Lwc_cTake.x0 - scc_text_start
 	.quad 1
-	.quad 1955
+	.quad 1960
 	.quad .Lwc_cTake.x2 - scc_text_start
 	.quad 1
-	.quad 1956
+	.quad 1961
 	.quad wc_cKind - scc_text_start
 	.quad 1
-	.quad 1957
+	.quad 1962
 	.quad .Lwc_cKind.chk - scc_text_start
 	.quad 2
-	.quad 1958
+	.quad 1963
 	.quad .Lwc_cKind.entry - scc_text_start
 	.quad 2
-	.quad 1960
+	.quad 1965
 	.quad .Lwc_cKind.then0 - scc_text_start
 	.quad 1
-	.quad 1962
+	.quad 1967
 	.quad .Lwc_cKind.x0 - scc_text_start
 	.quad 1
-	.quad 1963
+	.quad 1968
 	.quad .Lwc_cKind.else1 - scc_text_start
 	.quad 2
-	.quad 1964
+	.quad 1969
 	.quad .Lwc_cKind.then3 - scc_text_start
 	.quad 1
-	.quad 1966
+	.quad 1971
 	.quad .Lwc_cKind.x2 - scc_text_start
 	.quad 1
-	.quad 1967
+	.quad 1972
 	.quad .Lwc_cKind.else4 - scc_text_start
 	.quad 1
-	.quad 1968
+	.quad 1973
 	.quad .Lwc_cKind.x5 - scc_text_start
 	.quad 1
-	.quad 1969
+	.quad 1974
 	.quad wc_cDrop - scc_text_start
 	.quad 1
-	.quad 1970
+	.quad 1975
 	.quad .Lwc_cDrop.chk - scc_text_start
 	.quad 2
-	.quad 1971
+	.quad 1976
 	.quad .Lwc_cDrop.entry - scc_text_start
 	.quad 1
-	.quad 1973
+	.quad 1978
 	.quad .Lwc_cDrop.x0 - scc_text_start
 	.quad 1
-	.quad 1974
+	.quad 1979
 	.quad .Lwc_cDrop.x2 - scc_text_start
 	.quad 1
-	.quad 1975
+	.quad 1980
 	.quad wc_serve - scc_text_start
 	.quad 1
-	.quad 1976
+	.quad 1981
 	.quad .Lwc_serve.chk - scc_text_start
 	.quad 2
-	.quad 1977
+	.quad 1982
 	.quad .Lwc_serve.entry - scc_text_start
 	.quad 2
-	.quad 1979
+	.quad 1984
 	.quad .Lwc_serve.then2 - scc_text_start
 	.quad 1
-	.quad 1981
+	.quad 1986
 	.quad .Lwc_serve.else3 - scc_text_start
 	.quad 1
-	.quad 1982
+	.quad 1987
 	.quad .Lwc_serve.x1 - scc_text_start
 	.quad 2
-	.quad 1983
+	.quad 1988
 	.quad .Lwc_serve.then6 - scc_text_start
 	.quad 1
-	.quad 1985
+	.quad 1990
 	.quad .Lwc_serve.else7 - scc_text_start
 	.quad 2
-	.quad 1986
+	.quad 1991
 	.quad .Lwc_serve.then10 - scc_text_start
 	.quad 1
-	.quad 1988
+	.quad 1993
 	.quad .Lwc_serve.else11 - scc_text_start
 	.quad 1
-	.quad 1989
+	.quad 1994
 	.quad .Lwc_serve.x2 - scc_text_start
 	.quad 1
-	.quad 1990
+	.quad 1995
 	.quad wc_serve2 - scc_text_start
 	.quad 1
-	.quad 1991
+	.quad 1996
 	.quad .Lwc_serve2.chk - scc_text_start
 	.quad 2
-	.quad 1992
+	.quad 1997
 	.quad .Lwc_serve2.entry - scc_text_start
 	.quad 2
-	.quad 1994
+	.quad 1999
 	.quad .Lwc_serve2.then1 - scc_text_start
 	.quad 2
-	.quad 1996
+	.quad 2001
 	.quad .Lwc_serve2.then3 - scc_text_start
 	.quad 1
-	.quad 1998
+	.quad 2003
 	.quad .Lwc_serve2.x0 - scc_text_start
 	.quad 1
-	.quad 1999
+	.quad 2004
 	.quad .Lwc_serve2.else4 - scc_text_start
 	.quad 1
-	.quad 2000
+	.quad 2005
 	.quad .Lwc_serve2.else2 - scc_text_start
 	.quad 1
-	.quad 2001
+	.quad 2006
 	.quad .Lwc_serve2.x2 - scc_text_start
 	.quad 2
-	.quad 2002
+	.quad 2007
 	.quad .Lwc_serve2.then6 - scc_text_start
 	.quad 1
-	.quad 2004
+	.quad 2009
 	.quad .Lwc_serve2.else7 - scc_text_start
 	.quad 1
-	.quad 2005
+	.quad 2010
 	.quad .Lwc_serve2.x3 - scc_text_start
 	.quad 2
-	.quad 2006
+	.quad 2011
 	.quad .Lwc_serve2.then14 - scc_text_start
 	.quad 1
-	.quad 2008
+	.quad 2013
 	.quad .Lwc_serve2.x4 - scc_text_start
 	.quad 2
-	.quad 2009
+	.quad 2014
 	.quad .Lwc_serve2.then23 - scc_text_start
 	.quad 1
-	.quad 2011
+	.quad 2016
 	.quad .Lwc_serve2.x5 - scc_text_start
 	.quad 1
-	.quad 2012
+	.quad 2017
 	.quad .Lwc_serve2.x6 - scc_text_start
 	.quad 1
-	.quad 2013
+	.quad 2018
 	.quad .Lwc_serve2.x7 - scc_text_start
 	.quad 1
-	.quad 2014
+	.quad 2019
 	.quad .Lwc_serve2.else24 - scc_text_start
 	.quad 2
-	.quad 2015
+	.quad 2020
 	.quad .Lwc_serve2.then27 - scc_text_start
 	.quad 1
-	.quad 2017
+	.quad 2022
 	.quad .Lwc_serve2.x8 - scc_text_start
 	.quad 1
-	.quad 2018
+	.quad 2023
 	.quad .Lwc_serve2.x9 - scc_text_start
 	.quad 1
-	.quad 2019
+	.quad 2024
 	.quad .Lwc_serve2.else28 - scc_text_start
 	.quad 1
-	.quad 2020
+	.quad 2025
 	.quad .Lwc_serve2.x10 - scc_text_start
 	.quad 1
-	.quad 2021
+	.quad 2026
 	.quad .Lwc_serve2.else15 - scc_text_start
 	.quad 2
-	.quad 2022
+	.quad 2027
 	.quad .Lwc_serve2.then31 - scc_text_start
 	.quad 1
-	.quad 2024
+	.quad 2029
 	.quad .Lwc_serve2.else32 - scc_text_start
 	.quad 2
-	.quad 2025
+	.quad 2030
 	.quad .Lwc_serve2.then34 - scc_text_start
 	.quad 1
-	.quad 2027
+	.quad 2032
 	.quad .Lwc_serve2.x11 - scc_text_start
 	.quad 1
-	.quad 2028
+	.quad 2033
 	.quad .Lwc_serve2.x12 - scc_text_start
 	.quad 1
-	.quad 2029
+	.quad 2034
 	.quad .Lwc_serve2.x13 - scc_text_start
 	.quad 1
-	.quad 2030
+	.quad 2035
 	.quad .Lwc_serve2.else35 - scc_text_start
 	.quad 1
-	.quad 2031
+	.quad 2036
 	.quad .Lwc_serve2.x15 - scc_text_start
 	.quad 1
-	.quad 2032
+	.quad 2037
 	.quad wc_serveTx - scc_text_start
 	.quad 1
-	.quad 2033
+	.quad 2038
 	.quad .Lwc_serveTx.chk - scc_text_start
 	.quad 2
-	.quad 2034
+	.quad 2039
 	.quad .Lwc_serveTx.entry - scc_text_start
 	.quad 1
-	.quad 2036
+	.quad 2041
 	.quad .Lwc_serveTx.x0 - scc_text_start
 	.quad 2
-	.quad 2037
+	.quad 2042
 	.quad .Lwc_serveTx.then5 - scc_text_start
 	.quad 1
-	.quad 2039
+	.quad 2044
 	.quad .Lwc_serveTx.x1 - scc_text_start
 	.quad 1
-	.quad 2040
+	.quad 2045
 	.quad .Lwc_serveTx.x2 - scc_text_start
 	.quad 2
-	.quad 2041
+	.quad 2046
 	.quad .Lwc_serveTx.then10 - scc_text_start
 	.quad 1
-	.quad 2043
+	.quad 2048
 	.quad .Lwc_serveTx.x3 - scc_text_start
 	.quad 1
-	.quad 2044
+	.quad 2049
 	.quad .Lwc_serveTx.x4 - scc_text_start
 	.quad 1
-	.quad 2045
+	.quad 2050
 	.quad .Lwc_serveTx.else11 - scc_text_start
 	.quad 1
-	.quad 2046
+	.quad 2051
 	.quad .Lwc_serveTx.x5 - scc_text_start
 	.quad 1
-	.quad 2047
+	.quad 2052
 	.quad .Lwc_serveTx.x6 - scc_text_start
 	.quad 1
-	.quad 2048
+	.quad 2053
 	.quad .Lwc_serveTx.x7 - scc_text_start
 	.quad 1
-	.quad 2049
+	.quad 2054
 	.quad .Lwc_serveTx.else6 - scc_text_start
 	.quad 2
-	.quad 2050
+	.quad 2055
 	.quad .Lwc_serveTx.then17 - scc_text_start
 	.quad 1
-	.quad 2052
+	.quad 2057
 	.quad .Lwc_serveTx.x8 - scc_text_start
 	.quad 1
-	.quad 2053
+	.quad 2058
 	.quad .Lwc_serveTx.else18 - scc_text_start
 	.quad 1
-	.quad 2054
+	.quad 2059
 	.quad .Lwc_serveTx.x11 - scc_text_start
 	.quad 1
-	.quad 2055
+	.quad 2060
 	.quad wc_serveNext - scc_text_start
 	.quad 1
-	.quad 2056
+	.quad 2061
 	.quad .Lwc_serveNext.chk - scc_text_start
 	.quad 2
-	.quad 2057
+	.quad 2062
 	.quad .Lwc_serveNext.entry - scc_text_start
 	.quad 2
-	.quad 2059
+	.quad 2064
 	.quad .Lwc_serveNext.then0 - scc_text_start
 	.quad 2
-	.quad 2061
+	.quad 2066
 	.quad .Lwc_serveNext.then2 - scc_text_start
 	.quad 1
-	.quad 2063
+	.quad 2068
 	.quad .Lwc_serveNext.x0 - scc_text_start
 	.quad 1
-	.quad 2064
+	.quad 2069
 	.quad .Lwc_serveNext.else3 - scc_text_start
 	.quad 1
-	.quad 2065
+	.quad 2070
 	.quad .Lwc_serveNext.x2 - scc_text_start
 	.quad 1
-	.quad 2066
+	.quad 2071
 	.quad .Lwc_serveNext.else1 - scc_text_start
 	.quad 1
-	.quad 2067
+	.quad 2072
 	.quad .Lwc_serveNext.x4 - scc_text_start
 	.quad 1
-	.quad 2068
+	.quad 2073
 	.quad wc_arpReq - scc_text_start
 	.quad 1
-	.quad 2069
+	.quad 2074
 	.quad .Lwc_arpReq.chk - scc_text_start
 	.quad 2
-	.quad 2070
+	.quad 2075
 	.quad .Lwc_arpReq.entry - scc_text_start
 	.quad 1
-	.quad 2072
+	.quad 2077
 	.quad .Lwc_arpReq.x0 - scc_text_start
 	.quad 1
-	.quad 2073
+	.quad 2078
 	.quad .Lwc_arpReq.x1 - scc_text_start
 	.quad 1
-	.quad 2074
+	.quad 2079
 	.quad .Lwc_arpReq.x2 - scc_text_start
 	.quad 1
-	.quad 2075
+	.quad 2080
 	.quad .Lwc_arpReq.x3 - scc_text_start
 	.quad 1
-	.quad 2076
+	.quad 2081
 	.quad .Lwc_arpReq.x4 - scc_text_start
 	.quad 2
-	.quad 2077
+	.quad 2082
 	.quad .Lwc_arpReq.then12 - scc_text_start
 	.quad 1
-	.quad 2079
+	.quad 2084
 	.quad .Lwc_arpReq.x5 - scc_text_start
 	.quad 1
-	.quad 2080
+	.quad 2085
 	.quad .Lwc_arpReq.x6 - scc_text_start
 	.quad 2
-	.quad 2081
+	.quad 2086
 	.quad .Lwc_arpReq.then24 - scc_text_start
 	.quad 1
-	.quad 2083
+	.quad 2088
 	.quad .Lwc_arpReq.x7 - scc_text_start
 	.quad 2
-	.quad 2084
+	.quad 2089
 	.quad .Lwc_arpReq.then27 - scc_text_start
 	.quad 1
-	.quad 2086
+	.quad 2091
 	.quad .Lwc_arpReq.x8 - scc_text_start
 	.quad 1
-	.quad 2087
+	.quad 2092
 	.quad .Lwc_arpReq.x9 - scc_text_start
 	.quad 1
-	.quad 2088
+	.quad 2093
 	.quad .Lwc_arpReq.x10 - scc_text_start
 	.quad 1
-	.quad 2089
+	.quad 2094
 	.quad .Lwc_arpReq.else28 - scc_text_start
 	.quad 1
-	.quad 2090
+	.quad 2095
 	.quad .Lwc_arpReq.else25 - scc_text_start
 	.quad 1
-	.quad 2091
+	.quad 2096
 	.quad .Lwc_arpReq.else13 - scc_text_start
 	.quad 1
-	.quad 2092
+	.quad 2097
 	.quad .Lwc_arpReq.x15 - scc_text_start
 	.quad 1
-	.quad 2093
+	.quad 2098
 	.quad wc_serveAll - scc_text_start
 	.quad 1
-	.quad 2094
+	.quad 2099
 	.quad .Lwc_serveAll.chk - scc_text_start
 	.quad 2
-	.quad 2095
+	.quad 2100
 	.quad .Lwc_serveAll.entry - scc_text_start
 	.quad 1
-	.quad 2097
+	.quad 2102
 	.quad .Lwc_serveAll.x0 - scc_text_start
 	.quad 1
-	.quad 2098
+	.quad 2103
 	.quad .Lwc_serveAll.x1 - scc_text_start
 	.quad 1
-	.quad 2099
+	.quad 2104
 	.quad .Lwc_serveAll.x2 - scc_text_start
 	.quad 1
-	.quad 2100
+	.quad 2105
 	.quad wc_diag - scc_text_start
 	.quad 1
-	.quad 2101
+	.quad 2106
 	.quad .Lwc_diag.chk - scc_text_start
 	.quad 2
-	.quad 2102
+	.quad 2107
 	.quad .Lwc_diag.entry - scc_text_start
 	.quad 1
-	.quad 2104
+	.quad 2109
 	.quad .Lwc_diag.x0 - scc_text_start
 	.quad 1
-	.quad 2105
+	.quad 2110
 	.quad .Lwc_diag.x1 - scc_text_start
 	.quad 1
-	.quad 2106
+	.quad 2111
 	.quad .Lwc_diag.x2 - scc_text_start
 	.quad 1
-	.quad 2107
+	.quad 2112
 	.quad .Lwc_diag.x3 - scc_text_start
 	.quad 1
-	.quad 2108
+	.quad 2113
 	.quad .Lwc_diag.x4 - scc_text_start
 	.quad 1
-	.quad 2109
+	.quad 2114
 	.quad .Lwc_diag.x5 - scc_text_start
 	.quad 1
-	.quad 2110
+	.quad 2115
 	.quad .Lwc_diag.x6 - scc_text_start
 	.quad 1
-	.quad 2111
+	.quad 2116
 	.quad .Lwc_diag.x7 - scc_text_start
 	.quad 1
-	.quad 2112
-	.quad .Lwc_diag.x8 - scc_text_start
-	.quad 2
-	.quad 2113
-	.quad .Lwc_diag.il3.then0 - scc_text_start
-	.quad 1
-	.quad 2115
-	.quad .Lwc_diag.il3.else1 - scc_text_start
-	.quad 1
-	.quad 2116
-	.quad .Lwc_diag.il3.k - scc_text_start
-	.quad 2
 	.quad 2117
-	.quad .Lwc_diag.il4.then0 - scc_text_start
+	.quad .Lwc_diag.x8 - scc_text_start
 	.quad 1
-	.quad 2119
-	.quad .Lwc_diag.il4.else1 - scc_text_start
-	.quad 1
-	.quad 2120
-	.quad .Lwc_diag.il4.k - scc_text_start
-	.quad 2
-	.quad 2121
-	.quad .Lwc_diag.il5.then0 - scc_text_start
-	.quad 1
-	.quad 2123
-	.quad .Lwc_diag.il5.else1 - scc_text_start
-	.quad 1
-	.quad 2124
-	.quad .Lwc_diag.il5.k - scc_text_start
-	.quad 2
-	.quad 2125
-	.quad .Lwc_diag.il6.then0 - scc_text_start
-	.quad 1
-	.quad 2127
-	.quad .Lwc_diag.il6.else1 - scc_text_start
-	.quad 1
-	.quad 2128
-	.quad .Lwc_diag.il6.k - scc_text_start
-	.quad 2
-	.quad 2129
-	.quad .Lwc_diag.il7.then0 - scc_text_start
-	.quad 1
-	.quad 2131
-	.quad .Lwc_diag.il7.else1 - scc_text_start
-	.quad 1
-	.quad 2132
-	.quad .Lwc_diag.il7.k - scc_text_start
-	.quad 1
-	.quad 2133
+	.quad 2118
 	.quad .Lwc_diag.x9 - scc_text_start
 	.quad 1
+	.quad 2119
+	.quad .Lwc_diag.x10 - scc_text_start
+	.quad 2
+	.quad 2120
+	.quad .Lwc_diag.il1.then0 - scc_text_start
+	.quad 1
+	.quad 2122
+	.quad .Lwc_diag.il1.else1 - scc_text_start
+	.quad 1
+	.quad 2123
+	.quad .Lwc_diag.il1.k - scc_text_start
+	.quad 2
+	.quad 2124
+	.quad .Lwc_diag.il2.then0 - scc_text_start
+	.quad 1
+	.quad 2126
+	.quad .Lwc_diag.il2.else1 - scc_text_start
+	.quad 1
+	.quad 2127
+	.quad .Lwc_diag.il2.k - scc_text_start
+	.quad 2
+	.quad 2128
+	.quad .Lwc_diag.il3.then0 - scc_text_start
+	.quad 1
+	.quad 2130
+	.quad .Lwc_diag.il3.else1 - scc_text_start
+	.quad 1
+	.quad 2131
+	.quad .Lwc_diag.il3.k - scc_text_start
+	.quad 2
+	.quad 2132
+	.quad .Lwc_diag.il4.then0 - scc_text_start
+	.quad 1
 	.quad 2134
-	.quad wc_linkPolls - scc_text_start
+	.quad .Lwc_diag.il4.else1 - scc_text_start
 	.quad 1
 	.quad 2135
-	.quad .Lwc_linkPolls.chk - scc_text_start
+	.quad .Lwc_diag.il4.k - scc_text_start
 	.quad 2
 	.quad 2136
-	.quad .Lwc_linkPolls.entry - scc_text_start
+	.quad .Lwc_diag.il5.then0 - scc_text_start
 	.quad 1
 	.quad 2138
-	.quad .Lwc_linkPolls.x1 - scc_text_start
+	.quad .Lwc_diag.il5.else1 - scc_text_start
 	.quad 1
 	.quad 2139
-	.quad wc_linkUp - scc_text_start
+	.quad .Lwc_diag.il5.k - scc_text_start
 	.quad 1
 	.quad 2140
-	.quad .Lwc_linkUp.chk - scc_text_start
-	.quad 2
-	.quad 2141
-	.quad .Lwc_linkUp.entry - scc_text_start
+	.quad .Lwc_diag.x11 - scc_text_start
 	.quad 1
-	.quad 2143
-	.quad .Lwc_linkUp.x0 - scc_text_start
+	.quad 2141
+	.quad wc_linkPolls - scc_text_start
+	.quad 1
+	.quad 2142
+	.quad .Lwc_linkPolls.chk - scc_text_start
 	.quad 2
-	.quad 2144
-	.quad .Lwc_linkUp.then3 - scc_text_start
+	.quad 2143
+	.quad .Lwc_linkPolls.entry - scc_text_start
+	.quad 1
+	.quad 2145
+	.quad .Lwc_linkPolls.x1 - scc_text_start
 	.quad 1
 	.quad 2146
+	.quad wc_linkUp - scc_text_start
+	.quad 1
+	.quad 2147
+	.quad .Lwc_linkUp.chk - scc_text_start
+	.quad 2
+	.quad 2148
+	.quad .Lwc_linkUp.entry - scc_text_start
+	.quad 1
+	.quad 2150
+	.quad .Lwc_linkUp.x0 - scc_text_start
+	.quad 2
+	.quad 2151
+	.quad .Lwc_linkUp.then3 - scc_text_start
+	.quad 1
+	.quad 2153
 	.quad .Lwc_linkUp.else4 - scc_text_start
 	.quad 2
-	.quad 2147
+	.quad 2154
 	.quad .Lwc_linkUp.il0.then2 - scc_text_start
 	.quad 1
-	.quad 2149
+	.quad 2156
 	.quad .Lwc_linkUp.il0.else3 - scc_text_start
 	.quad 2
-	.quad 2150
+	.quad 2157
 	.quad .Lwc_linkUp.il0.then4 - scc_text_start
 	.quad 1
-	.quad 2152
+	.quad 2159
 	.quad .Lwc_linkUp.il0.else5 - scc_text_start
 	.quad 2
-	.quad 2153
+	.quad 2160
 	.quad .Lwc_linkUp.il0.then6 - scc_text_start
 	.quad 1
-	.quad 2155
+	.quad 2162
 	.quad .Lwc_linkUp.il0.else7 - scc_text_start
 	.quad 1
-	.quad 2156
+	.quad 2163
 	.quad .Lwc_linkUp.il0.k - scc_text_start
 	.quad 2
-	.quad 2157
+	.quad 2164
 	.quad .Lwc_linkUp.then7 - scc_text_start
 	.quad 1
-	.quad 2159
+	.quad 2166
 	.quad .Lwc_linkUp.else8 - scc_text_start
 	.quad 2
-	.quad 2160
+	.quad 2167
 	.quad .Lwc_linkUp.then9 - scc_text_start
 	.quad 1
-	.quad 2162
+	.quad 2169
 	.quad .Lwc_linkUp.else10 - scc_text_start
 	.quad 2
-	.quad 2163
+	.quad 2170
 	.quad .Lwc_linkUp.il1.then0 - scc_text_start
 	.quad 1
-	.quad 2165
+	.quad 2172
 	.quad .Lwc_linkUp.il1.else1 - scc_text_start
 	.quad 2
-	.quad 2166
+	.quad 2173
 	.quad .Lwc_linkUp.il1.then2 - scc_text_start
 	.quad 1
-	.quad 2168
+	.quad 2175
 	.quad .Lwc_linkUp.il1.else3 - scc_text_start
 	.quad 1
-	.quad 2169
+	.quad 2176
 	.quad .Lwc_linkUp.il1.k - scc_text_start
 	.quad 2
-	.quad 2170
+	.quad 2177
 	.quad .Lwc_linkUp.il2.then1 - scc_text_start
 	.quad 1
-	.quad 2172
+	.quad 2179
 	.quad .Lwc_linkUp.il2.else2 - scc_text_start
 	.quad 1
-	.quad 2173
+	.quad 2180
 	.quad .Lwc_linkUp.il2.k - scc_text_start
 	.quad 1
-	.quad 2174
+	.quad 2181
 	.quad .Lwc_linkUp.x1 - scc_text_start
 	.quad 1
-	.quad 2175
+	.quad 2182
 	.quad .Lwc_linkUp.x2 - scc_text_start
 	.quad 1
-	.quad 2176
+	.quad 2183
 	.quad wc_loop - scc_text_start
 	.quad 1
-	.quad 2177
+	.quad 2184
 	.quad .Lwc_loop.chk - scc_text_start
 	.quad 2
-	.quad 2178
+	.quad 2185
 	.quad .Lwc_loop.entry - scc_text_start
 	.quad 2
-	.quad 2180
+	.quad 2187
 	.quad .Lwc_loop.then2 - scc_text_start
 	.quad 1
-	.quad 2182
+	.quad 2189
 	.quad .Lwc_loop.else3 - scc_text_start
 	.quad 2
-	.quad 2183
+	.quad 2190
 	.quad .Lwc_loop.then5 - scc_text_start
 	.quad 2
-	.quad 2185
+	.quad 2192
 	.quad .Lwc_loop.then7 - scc_text_start
 	.quad 1
-	.quad 2187
+	.quad 2194
 	.quad .Lwc_loop.else8 - scc_text_start
 	.quad 2
-	.quad 2188
+	.quad 2195
 	.quad .Lwc_loop.then9 - scc_text_start
 	.quad 1
-	.quad 2190
+	.quad 2197
 	.quad .Lwc_loop.x0 - scc_text_start
 	.quad 1
-	.quad 2191
+	.quad 2198
 	.quad .Lwc_loop.else10 - scc_text_start
 	.quad 1
-	.quad 2192
+	.quad 2199
 	.quad .Lwc_loop.else6 - scc_text_start
 	.quad 1
-	.quad 2193
+	.quad 2200
 	.quad .Lwc_loop.x1 - scc_text_start
 	.quad 1
-	.quad 2194
+	.quad 2201
 	.quad wc_bmsr - scc_text_start
 	.quad 1
-	.quad 2195
+	.quad 2202
 	.quad .Lwc_bmsr.chk - scc_text_start
 	.quad 2
-	.quad 2196
+	.quad 2203
 	.quad .Lwc_bmsr.entry - scc_text_start
 	.quad 1
-	.quad 2198
+	.quad 2205
 	.quad .Lwc_bmsr.x0 - scc_text_start
 	.quad 1
-	.quad 2199
+	.quad 2206
 	.quad wc_bmsrAn - scc_text_start
 	.quad 1
-	.quad 2200
+	.quad 2207
 	.quad .Lwc_bmsrAn.chk - scc_text_start
 	.quad 2
-	.quad 2201
+	.quad 2208
 	.quad .Lwc_bmsrAn.entry - scc_text_start
 	.quad 1
-	.quad 2203
+	.quad 2210
 	.quad .Lwc_bmsrAn.x0 - scc_text_start
 	.quad 1
-	.quad 2204
+	.quad 2211
 	.quad .Lwc_bmsrAn.x1 - scc_text_start
 	.quad 2
-	.quad 2205
+	.quad 2212
 	.quad .Lwc_bmsrAn.then6 - scc_text_start
 	.quad 1
-	.quad 2207
+	.quad 2214
 	.quad .Lwc_bmsrAn.else7 - scc_text_start
 	.quad 2
-	.quad 2208
+	.quad 2215
 	.quad .Lwc_bmsrAn.then8 - scc_text_start
 	.quad 1
-	.quad 2210
+	.quad 2217
 	.quad .Lwc_bmsrAn.else9 - scc_text_start
 	.quad 2
-	.quad 2211
+	.quad 2218
 	.quad .Lwc_bmsrAn.then11 - scc_text_start
 	.quad 1
-	.quad 2213
+	.quad 2220
 	.quad .Lwc_bmsrAn.x2 - scc_text_start
 	.quad 1
-	.quad 2214
+	.quad 2221
 	.quad .Lwc_bmsrAn.else12 - scc_text_start
 	.quad 2
-	.quad 2215
+	.quad 2222
 	.quad .Lwc_bmsrAn.then17 - scc_text_start
 	.quad 1
-	.quad 2217
+	.quad 2224
 	.quad .Lwc_bmsrAn.x3 - scc_text_start
 	.quad 1
-	.quad 2218
+	.quad 2225
 	.quad .Lwc_bmsrAn.else18 - scc_text_start
 	.quad 1
-	.quad 2219
+	.quad 2226
 	.quad .Lwc_bmsrAn.x4 - scc_text_start
 	.quad 1
-	.quad 2220
+	.quad 2227
 	.quad wc_main - scc_text_start
 	.quad 1
-	.quad 2221
+	.quad 2228
 	.quad .Lwc_main.chk - scc_text_start
 	.quad 2
-	.quad 2222
+	.quad 2229
 	.quad .Lwc_main.entry - scc_text_start
 	.quad 2
-	.quad 2224
+	.quad 2231
 	.quad .Lwc_main.then0 - scc_text_start
 	.quad 1
-	.quad 2226
+	.quad 2233
 	.quad .Lwc_main.else1 - scc_text_start
 	.quad 1
-	.quad 2227
+	.quad 2234
 	.quad .Lwc_main.x1 - scc_text_start
 	.quad 1
-	.quad 2228
+	.quad 2235
 	.quad .Lscc_rt_main.chk - scc_text_start
 	.quad .Lscc_rt_main.x4 - scc_text_start
 	.quad .Lscc_rt_main.entry - scc_text_start
@@ -50805,42 +51135,47 @@ scc_gc_succs:
 	.quad wc_ownAt - scc_text_start
 	.quad .Lwc_txOwn.chk - scc_text_start
 	.quad .Lwc_answer.chk - scc_text_start
-	.quad .Lwc_answer.x13 - scc_text_start
+	.quad .Lwc_answer.x16 - scc_text_start
 	.quad .Lwc_answer.entry - scc_text_start
 	.quad .Lwc_answer.then6 - scc_text_start
 	.quad .Lwc_answer.else7 - scc_text_start
 	.quad .Lwc_answer.x0 - scc_text_start
 	.quad .Lwc_answer.x1 - scc_text_start
+	.quad .Lwc_answer.x2 - scc_text_start
 	.quad .Lwc_answer.then14 - scc_text_start
 	.quad .Lwc_answer.else15 - scc_text_start
-	.quad .Lwc_answer.x2 - scc_text_start
+	.quad .Lwc_answer.x3 - scc_text_start
 	.quad .Lwc_answer.then22 - scc_text_start
 	.quad .Lwc_answer.else23 - scc_text_start
-	.quad .Lwc_answer.x3 - scc_text_start
 	.quad .Lwc_answer.x4 - scc_text_start
 	.quad .Lwc_answer.x5 - scc_text_start
+	.quad .Lwc_answer.x6 - scc_text_start
+	.quad .Lwc_answer.x7 - scc_text_start
 	.quad .Lwc_answer.then31 - scc_text_start
 	.quad .Lwc_answer.else32 - scc_text_start
-	.quad .Lwc_answer.x6 - scc_text_start
+	.quad .Lwc_answer.x8 - scc_text_start
 	.quad .Lwc_answer.then39 - scc_text_start
 	.quad .Lwc_answer.else40 - scc_text_start
-	.quad .Lwc_answer.x7 - scc_text_start
-	.quad .Lwc_answer.x8 - scc_text_start
 	.quad .Lwc_answer.x9 - scc_text_start
-	.quad .Lwc_answer.then49 - scc_text_start
-	.quad .Lwc_answer.else50 - scc_text_start
 	.quad .Lwc_answer.x10 - scc_text_start
-	.quad .Lwc_answer.then52 - scc_text_start
-	.quad .Lwc_answer.else53 - scc_text_start
 	.quad .Lwc_answer.x11 - scc_text_start
 	.quad .Lwc_answer.x12 - scc_text_start
+	.quad .Lwc_answer.then49 - scc_text_start
+	.quad .Lwc_answer.else50 - scc_text_start
+	.quad .Lwc_answer.x13 - scc_text_start
+	.quad .Lwc_answer.then52 - scc_text_start
+	.quad .Lwc_answer.else53 - scc_text_start
+	.quad .Lwc_answer.x14 - scc_text_start
+	.quad .Lwc_answer.x15 - scc_text_start
 	.quad .Lwc_answer.chk - scc_text_start
 	.quad .Lwc_devReply.chk - scc_text_start
-	.quad .Lwc_devReply.x0 - scc_text_start
+	.quad .Lwc_devReply.x2 - scc_text_start
 	.quad .Lwc_devReply.entry - scc_text_start
 	.quad .Lwc_devReply.then0 - scc_text_start
 	.quad .Lwc_devReply.else1 - scc_text_start
+	.quad .Lwc_devReply.x0 - scc_text_start
 	.quad wc_devArp - scc_text_start
+	.quad .Lwc_devReply.x1 - scc_text_start
 	.quad wc_devEcho - scc_text_start
 	.quad .Lwc_devReply.chk - scc_text_start
 	.quad .Lwc_txSend.chk - scc_text_start
@@ -51020,7 +51355,7 @@ scc_gc_succs:
 	.quad wc_serve - scc_text_start
 	.quad .Lwc_serveAll.chk - scc_text_start
 	.quad .Lwc_diag.chk - scc_text_start
-	.quad .Lwc_diag.x9 - scc_text_start
+	.quad .Lwc_diag.x11 - scc_text_start
 	.quad .Lwc_diag.entry - scc_text_start
 	.quad .Lwc_diag.x0 - scc_text_start
 	.quad .Lwc_diag.x1 - scc_text_start
@@ -51031,6 +51366,16 @@ scc_gc_succs:
 	.quad .Lwc_diag.x6 - scc_text_start
 	.quad .Lwc_diag.x7 - scc_text_start
 	.quad .Lwc_diag.x8 - scc_text_start
+	.quad .Lwc_diag.x9 - scc_text_start
+	.quad .Lwc_diag.x10 - scc_text_start
+	.quad .Lwc_diag.il1.then0 - scc_text_start
+	.quad .Lwc_diag.il1.else1 - scc_text_start
+	.quad .Lwc_diag.il1.k - scc_text_start
+	.quad .Lwc_diag.il1.k - scc_text_start
+	.quad .Lwc_diag.il2.then0 - scc_text_start
+	.quad .Lwc_diag.il2.else1 - scc_text_start
+	.quad .Lwc_diag.il2.k - scc_text_start
+	.quad .Lwc_diag.il2.k - scc_text_start
 	.quad .Lwc_diag.il3.then0 - scc_text_start
 	.quad .Lwc_diag.il3.else1 - scc_text_start
 	.quad .Lwc_diag.il3.k - scc_text_start
@@ -51043,14 +51388,6 @@ scc_gc_succs:
 	.quad .Lwc_diag.il5.else1 - scc_text_start
 	.quad .Lwc_diag.il5.k - scc_text_start
 	.quad .Lwc_diag.il5.k - scc_text_start
-	.quad .Lwc_diag.il6.then0 - scc_text_start
-	.quad .Lwc_diag.il6.else1 - scc_text_start
-	.quad .Lwc_diag.il6.k - scc_text_start
-	.quad .Lwc_diag.il6.k - scc_text_start
-	.quad .Lwc_diag.il7.then0 - scc_text_start
-	.quad .Lwc_diag.il7.else1 - scc_text_start
-	.quad .Lwc_diag.il7.k - scc_text_start
-	.quad .Lwc_diag.il7.k - scc_text_start
 	.quad wc_sFail - scc_text_start
 	.quad .Lwc_diag.chk - scc_text_start
 	.quad .Lwc_linkPolls.chk - scc_text_start

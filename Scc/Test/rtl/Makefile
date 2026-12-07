@@ -12,18 +12,17 @@
 # OPTIMISED TEXTS. board/rtl_p_x64.s and board/rtl_pp_x64.s are NOT the texts of scc: they
 # are the untrusted quality back end's, uncertified and optimised (references in callee-saved
 # registers, GC tables version 2 with register roots), generated on branch r13-beboard, commit
-# beff942fe118 (its emitted text is the same as at 9ad8b1dce661), by scc-be-x64 (md5
-# 36ee6a412f383caba585b41822f42139) with
-#   scc-be-x64 --be-level 5 --host raw --start rtl8168 --arch x64 -I ../ping -I .
-#     -o board/<unit>_x64.s <unit>.u
-# (no --be-check; rtl_p.u with the Makefile's default constants, rtl_pp.u as it is). That
-# back end emits a function it does not allocate with scc's spill-all code and warns:
-# 35 functions of rtl_p and 34 of rtl_pp fell back to spill-all, every one because it
-# accesses the device (device registers) or a cell (cell registers); the others are
-# allocated. The other committed texts (rtl_a ... rtl_ps) are scc's. SCC (below) compiles
-# with the given compiler instead. setaddr.py does not apply to the optimised rtl_p text
-# (myIp() and peerIp() are inlined there): without SCC, rtl_p takes only the default
-# addresses (MY_IP 10.0.2.15, PEER_IP 10.0.2.2), and other addresses stop with a message.
+# 7c52cc80b7ea, by scc-be-x64 (md5 5721cf616e41e3eab4238731e1a85325) with
+#   scc-be-x64 --be-level 5 --be-noinline wc_myIp,wc_peerIp --host raw --start rtl8168
+#     --arch x64 -I ../ping -I . -o board/<unit>_x64.s <unit>.u
+# (no --be-check; <unit>.u with the Makefile's default constants). That back end emits a
+# function it does not allocate with scc's spill-all code and warns: 35 functions of rtl_p
+# and 34 of rtl_pp fell back to spill-all, every one because it accesses the device (device
+# registers) or a cell (cell registers); the others are allocated. --be-noinline keeps
+# myIp() and peerIp() out of line, so each address is one `movq $N, %rax` in the body of
+# wc_myIp or wc_peerIp, of the shape setaddr.py rewrites (the back end copies no constant
+# across a call). The other committed texts (rtl_a ... rtl_ps) are scc's. SCC (below)
+# compiles with the given compiler instead.
 #
 #   make -C Scc/Test/rtl board        builds .lake/efi/x64/esp.img (and stub.efi) at the
 #                                     repository root: the runtime with $(UNIT).u as its
@@ -51,14 +50,14 @@
 #                 board/<image>_x64.s. rtl_p and rtl_ps are rtl_p.u with startReset()/
 #                 linkWaitAn() replaced (1/1, as rtl_dws, and 1/0, as rtl_ds), committed as
 #                 board/rtl_p_x64.s and board/rtl_ps_x64.s with the default addresses.
-#   MY_IP, PEER_IP  rtl_p, rtl_ps: the unit's IPv4 address and the peer it sends its ARP
+#   MY_IP, PEER_IP  rtl_p, rtl_ps, rtl_pp: the unit's IPv4 address and the peer it sends its ARP
 #                 request to, dotted quads, four fields 0..255 (default 10.0.2.15 and
 #                 10.0.2.2, as in the committed texts). Without SCC, setaddr.py rewrites
 #                 the committed text: the two constant lines and the granule filler they
 #                 move, checked against the assembled text (its header); it stops with a
 #                 message when it cannot derive the text. With SCC the unit is compiled with
 #                 the addresses and setaddr.py's text is compared with it.
-#   SERVE_POLLS, MAX_REPLIES, WAIT_POLLS  rtl_p, rtl_ps, only with SCC: serve's bound in
+#   SERVE_POLLS, MAX_REPLIES, WAIT_POLLS  rtl_p, rtl_ps, rtl_pp, only with SCC: serve's bound in
 #                 rounds (default 32000000, about 60 s on the board), the replies after which
 #                 serve ends (1..65535, default 1000) and the wait after link up in IntrStatus
 #                 reads (default 1600000, about 3 s). Without SCC setting one stops.
@@ -112,6 +111,11 @@ RESETS_rtl_dws := 1 0 1
 # counts.
 PING_rtl_p := 1 1
 PING_rtl_ps := 1 0
+PING_rtl_pp := 1 1
+# rtl_pp is rtl_pp.u, which has an eighth constant, rxKeep() (0: rtl_pp.u as it is).
+KEEP_rtl_pp := 0
+PSRC := $(if $(KEEP_$(UNIT)),rtl_pp.u,rtl_p.u)
+PCONSTS := $(if $(KEEP_$(UNIT)),8,7)
 MY_IP ?= 10.0.2.15
 PEER_IP ?= 10.0.2.2
 SERVE_POLLS ?= 32000000
@@ -129,7 +133,7 @@ COUNT = awk -v v='$(1)' 'BEGIN { if (v !~ /^[0-9]+$$/ || v + 0 < $(2) || v + 0 >
 SRC := $(if $(RESETS_$(UNIT))$(PING_$(UNIT)),$(OUT)/$(UNIT).u,$(UNIT).u)
 
 ifneq ($(PING_$(UNIT)),)
-$(OUT)/$(UNIT).u: rtl_p.u FORCE
+$(OUT)/$(UNIT).u: $(PSRC) FORCE
 	mkdir -p $(OUT)
 	my=$$($(call IPNUM,$(MY_IP))) || { echo "MY_IP: not a dotted quad: $(MY_IP)" >&2; exit 2; }; \
 	peer=$$($(call IPNUM,$(PEER_IP))) || { echo "PEER_IP: not a dotted quad: $(PEER_IP)" >&2; exit 2; }; \
@@ -137,12 +141,14 @@ $(OUT)/$(UNIT).u: rtl_p.u FORCE
 	mr=$$($(call COUNT,$(MAX_REPLIES),1,65535)) || { echo "MAX_REPLIES: not a count 1..65535: $(MAX_REPLIES)" >&2; exit 2; }; \
 	wp=$$($(call COUNT,$(WAIT_POLLS),0,4294967295)) || { echo "WAIT_POLLS: not a count 0..4294967295: $(WAIT_POLLS)" >&2; exit 2; }; \
 	set -- $(PING_$(UNIT)); awk -v S=$$1 -v W=$$2 -v M=$$my -v P=$$peer -v SP=$$sp -v R=$$mr -v WP=$$wp \
-	  '/^def (startReset|linkWaitAn|myIp|peerIp|servePolls|maxReplies|waitPolls)\(/ { \
+	  -v K=$(KEEP_$(UNIT)) -v NC=$(PCONSTS) \
+	  '/^def (startReset|linkWaitAn|myIp|peerIp|servePolls|maxReplies|waitPolls|rxKeep)\(/ { \
 	     x = $$2; sub(/\(.*/, "", x); v["startReset"] = S; v["linkWaitAn"] = W; v["myIp"] = M; \
 	     v["peerIp"] = P; v["servePolls"] = SP; v["maxReplies"] = R; v["waitPolls"] = WP; \
+	     v["rxKeep"] = K; \
 	     print; getline; if ($$0 !~ /^  ret [0-9]+$$/) exit 3; print "  ret " v[x]; c[x]++; next } \
-	   { print } END { if (length(c) != 7) exit 3; for (x in c) if (c[x] != 1) exit 3 }' \
-	  rtl_p.u > $@ || { echo "rtl_p.u: a constant's definition is not as expected" >&2; rm -f $@; exit 2; }
+	   { print } END { if (length(c) != NC) exit 3; for (x in c) if (c[x] != 1) exit 3 }' \
+	  $(PSRC) > $@ || { echo "$(PSRC): a constant's definition is not as expected" >&2; rm -f $@; exit 2; }
 
 # Without SCC: the committed text with the addresses set by setaddr.py.  With SCC: compiled;
 # with no count set, setaddr.py's text must equal it (a difference is reported).
@@ -156,11 +162,6 @@ $(OUT)/$(UNIT).s: board/$(UNIT)_x64.s setaddr.py FORCE
 	elif [ -n "$(COUNTS_SET)" ]; then \
 	  echo "$(COUNTS_SET): set without SCC (the committed text board/$(UNIT)_x64.s has the defaults)" >&2; \
 	  exit 2; \
-	elif [ "$(UNIT)" = rtl_p ]; then \
-	  if [ '$(MY_IP)' != 10.0.2.15 ] || [ '$(PEER_IP)' != 10.0.2.2 ]; then \
-	    echo "MY_IP, PEER_IP: board/rtl_p_x64.s is an optimised text that setaddr.py cannot rewrite (the header); only the defaults without SCC" >&2; \
-	    exit 2; fi; \
-	  cp board/$(UNIT)_x64.s $@; \
 	else python3 setaddr.py board/$(UNIT)_x64.s $@ '$(MY_IP)' '$(PEER_IP)'; fi
 else
 $(OUT)/$(UNIT).u: rtl_d.u FORCE
