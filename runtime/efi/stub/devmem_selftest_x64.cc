@@ -170,7 +170,7 @@ using LendFn = uint64_t(KRAKEN_SCC_ABI*)(uint64_t, uint64_t);
 // the refusals that return 0, a lend that the device sends from (frame 5),
 // the take-back (enforced: it ends the device's access, frame 6 faults;
 // vouched: the buffer stays mapped, frame 6 is sent), the taken-back
-// buffer handed out read-only and sent from (frame 7, DEC4 c), a lend over
+// buffer handed out read-only and sent from (frame 7: the reply is built in a taken-back buffer and sent from it), a lend over
 // that, and slot 16 ending the read-only use. Then the IOMMU work of 100
 // lend and take-back pairs and a devmap_o and unmap (vouched: none), and
 // that the unit cannot change the mode. The refusals that end the unit (a
@@ -257,7 +257,7 @@ void LendSelfTest(Nic& nic, uint64_t dev, uint64_t buf, uint64_t source, uint64_
   Send(nic, 7);
   sent = WaitFor([&] { return nic.used->idx == static_cast<uint16_t>(used_before + 1); }, 2000);
   Check(sent && PollDmarFaults("devmem selftest: frame 7, read-only") == 0,
-        "frame 7: sent from the taken-back buffer mapped read-only (DEC4 c), no DMA fault");
+        "frame 7: sent from the taken-back buffer mapped read-only, no DMA fault");
   Check(lend(dev, q) == q, "lend over the read-only mapping: writable, the same bus word");
   Check(take_back(q, kK) == q, "take_back of that lend");
   Check(devmap_o(dev, q) == q, "devmap_o again");

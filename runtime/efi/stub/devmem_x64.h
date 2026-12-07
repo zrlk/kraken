@@ -153,7 +153,7 @@ KRAKEN_SCC_ABI void SccRtDevmemUnmap(uint64_t dev, uint64_t bus);
    - scc_rt_take_back (22): ends the lend whose token is `token` (the device
      can no longer reach the cells on return, as unmap) and returns the
      same cells, with what the device wrote. Not charged to the heap budget
-     (DEC3 a). The unit ends with a fault frame unless token is a lent
+     (the buffer was charged once, at ln_try). The unit ends with a fault frame unless token is a lent
      buffer's and k its cell count. Vouched: no unmap; the device keeps its
      mapping (it may no longer write by contract).
    - scc_rt_devmap_o (23): maps the buffer at q read-only for dev and
