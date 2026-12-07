@@ -10,6 +10,11 @@
 # instead; the default is msi. RAW_UNIT_LINES=1 builds it with the
 # RTL8168's interrupt as a line and runs the lines case only.
 #
+# The image is built with TSC_CHECK_TEST=1 (build.sh): QEMU's TCG does not
+# offer the invariant TSC flag, and without it the stub hands the RTL8168
+# unit no TSC rate and does not start it. A test image only; the board
+# images (Scc/Test/rtl/Makefile) never set it.
+#
 # Usage: RTLDEV=<rtldev binary> KRAKEN_QEMU_DIR=<dir> [RTL_IRQ=msix] \
 #          runtime/efi/rtl_irq_test.sh [CASE...]
 set -euo pipefail
@@ -21,5 +26,5 @@ mkdir -p "$OUT"
 as -o "$OUT/rtl_a.o" "$ROOT/Scc/Test/rtl/board/rtl_a_x64.s"
 ld -static -T "$ROOT/Scc/Test/elf/raw.ld" -z max-page-size=65536 -z noexecstack \
   -o "$OUT/rtl_a" "$OUT/rtl_a.o"
-RAW_UNIT=$OUT/rtl_a RAW_UNIT_START=rtl8168 bash "$ROOT/runtime/efi/build.sh" x64
+TSC_CHECK_TEST=1 RAW_UNIT=$OUT/rtl_a RAW_UNIT_START=rtl8168 bash "$ROOT/runtime/efi/build.sh" x64
 python3 "$HERE/rtl_irq_test.py" "$RTLDEV" "$ROOT/.lake/efi" "$OUT/runs" "$@"
