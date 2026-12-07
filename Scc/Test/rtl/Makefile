@@ -6,7 +6,24 @@
 # the one file, rtl_dw and rtl_dws with the link wait that waits for auto-negotiation to
 # complete), and stage R-p (rtl_p.u: R-d's start with its PHY reset, then ARP and ICMP echo
 # replies for a ping from a host on the cable, served for a counted time; with RxSlice.u,
-# the receive side, and DevFrame.u, the replies written in place).
+# the receive side, and DevFrame.u, the replies written in place), and stage MZ0
+# (rtl_pp.u: rtl_p.u with the receive pool of RxPool.u).
+#
+# OPTIMISED TEXTS. board/rtl_p_x64.s and board/rtl_pp_x64.s are NOT the texts of scc: they
+# are the untrusted quality back end's, uncertified and optimised (references in callee-saved
+# registers, GC tables version 2 with register roots), generated on branch r13-beboard, commit
+# beff942fe118 (its emitted text is the same as at 9ad8b1dce661), by scc-be-x64 (md5
+# 36ee6a412f383caba585b41822f42139) with
+#   scc-be-x64 --be-level 5 --host raw --start rtl8168 --arch x64 -I ../ping -I .
+#     -o board/<unit>_x64.s <unit>.u
+# (no --be-check; rtl_p.u with the Makefile's default constants, rtl_pp.u as it is). That
+# back end emits a function it does not allocate with scc's spill-all code and warns:
+# 35 functions of rtl_p and 34 of rtl_pp fell back to spill-all, every one because it
+# accesses the device (device registers) or a cell (cell registers); the others are
+# allocated. The other committed texts (rtl_a ... rtl_ps) are scc's. SCC (below) compiles
+# with the given compiler instead. setaddr.py does not apply to the optimised rtl_p text
+# (myIp() and peerIp() are inlined there): without SCC, rtl_p takes only the default
+# addresses (MY_IP 10.0.2.15, PEER_IP 10.0.2.2), and other addresses stop with a message.
 #
 #   make -C Scc/Test/rtl board        builds .lake/efi/x64/esp.img (and stub.efi) at the
 #                                     repository root: the runtime with $(UNIT).u as its
@@ -25,8 +42,10 @@
 #                                     check (the sum of every number mod 9973) and PASS.
 #
 # Variables:
-#   UNIT          rtl_a (default), rtl_b, rtl_c, rtl_d0, rtl_d, rtl_ds, rtl_dw, rtl_dws, rtl_p
-#                 or rtl_ps: `make -C Scc/Test/rtl board UNIT=rtl_d`. rtl_d0, rtl_ds, rtl_dw
+#   UNIT          rtl_a (default), rtl_b, rtl_c, rtl_d0, rtl_d, rtl_ds, rtl_dw, rtl_dws, rtl_p,
+#                 rtl_ps or rtl_pp: `make -C Scc/Test/rtl board UNIT=rtl_d`. rtl_pp is rtl_pp.u
+#                 as it is (rtl_p's constants and addresses; every receive buffer back in the
+#                 pool once its frame is copied), committed as board/rtl_pp_x64.s. rtl_d0, rtl_ds, rtl_dw
 #                 and rtl_dws are rtl_d.u with startReset()/endReset()/linkWaitAn() replaced
 #                 (0/0/0, 1/0/0, 0/0/1 and 1/0/1; rtl_d.u is 0/1/0), committed as
 #                 board/<image>_x64.s. rtl_p and rtl_ps are rtl_p.u with startReset()/
@@ -137,6 +156,11 @@ $(OUT)/$(UNIT).s: board/$(UNIT)_x64.s setaddr.py FORCE
 	elif [ -n "$(COUNTS_SET)" ]; then \
 	  echo "$(COUNTS_SET): set without SCC (the committed text board/$(UNIT)_x64.s has the defaults)" >&2; \
 	  exit 2; \
+	elif [ "$(UNIT)" = rtl_p ]; then \
+	  if [ '$(MY_IP)' != 10.0.2.15 ] || [ '$(PEER_IP)' != 10.0.2.2 ]; then \
+	    echo "MY_IP, PEER_IP: board/rtl_p_x64.s is an optimised text that setaddr.py cannot rewrite (the header); only the defaults without SCC" >&2; \
+	    exit 2; fi; \
+	  cp board/$(UNIT)_x64.s $@; \
 	else python3 setaddr.py board/$(UNIT)_x64.s $@ '$(MY_IP)' '$(PEER_IP)'; fi
 else
 $(OUT)/$(UNIT).u: rtl_d.u FORCE

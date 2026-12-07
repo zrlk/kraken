@@ -1,0 +1,549 @@
+-- RxPool: the receive side of the RTL8168 with a pool of receive buffers, stage MZ0
+-- (untrusted test code, `scc --host raw` only).  RxSlice.u's interface and its single
+-- fetch, with the buffers taken from a pool instead of one area: received frames are still
+-- copied out of device memory, once, into an ordinary frame (Frm, Frame.u).
+--
+-- Interface (RxSlice.u's, with the pool's arguments and one query):
+--   rxNew{d}(h, n, s, keep)  the RX ring of n + 1 descriptors and a pool of n + 1 + s
+--                   buffers (2048 bytes each), created, mapped and armed; (handle, 0, the
+--                   ring's bus address), or (null, status, 0).  keep = 1: the buffer of
+--                   every frame taken is kept (never back in the pool), as by a consumer
+--                   that holds what it was given, so the pool runs dry after n + 1 + s
+--                   frames (the pool-exhaustion test); keep = 0: it goes back at once
+--   rxOpen(s), rxBuf(r), rxTake(r, f), rxDrop(r, f)   as RxSlice.u's
+--   rxPool(s)       (free buffers, slots without a buffer) of a state s (RxS)
+--
+-- The pool.  Each buffer is its own creation: one devNew of 256 U64 cells (2048 bytes),
+-- mapped once, its bus address kept in the pool's record of addresses.  The free buffers
+-- sit in a FIFO (indices into the pool).  The slot record says which buffer each RX slot
+-- holds (rxNone() for none).  The counters, the slot record, the bus addresses and the
+-- FIFO are regions of one ordinary Int array (the state is passed in few words: scc's
+-- blocks take at most 32), every access checked against the array's length.  Arming slot e with buffer b: the slot record := b, the
+-- address words := b's bus address (written at EVERY arm: a slot never relies on still
+-- naming a buffer), opts2 := 0, then opts1 := OWN | 2048 (| RingEnd for the last
+-- descriptor) by a release store.
+--
+-- Taking a frame at slot e (buffer b): opts1 read once and checked as in RxSlice.u; for a
+-- whole frame b's cells are read once each into f; then a free buffer is taken from the
+-- FIFO's head and slot e is armed with it, and b goes to the FIFO's tail (unless kept).
+-- The new buffer is taken before b is given back, so slot e is never armed again with the
+-- address of the frame it just held (rtldev --rx-slot-check, M1), and a buffer is at one
+-- slot at most (M6).  A dropped frame's buffer goes back to the pool (it held nothing the
+-- consumer has).  When the FIFO is empty, slot e is left without a buffer (driver's: OWN
+-- clear) and the walk goes on; the chip stops at it.  When the walk comes back to a slot
+-- without a buffer it arms it from the FIFO, or, with the FIFO still empty, stays there:
+-- rxTake gives 65 once (the ring has stalled: "the pool is empty") and 1 after that.
+--
+-- rxTake's v: RxSlice.u's 0, 1, 60, 61, 62, 63, 64; 65 the pool is empty and the ring has
+-- stalled at a slot without a buffer (once per stall); 66 a buffer index out of range or a
+-- buffer that was never created.
+-- rxNew's status: RxSlice.u's 1, 2, 3, 6; 4 a buffer's creation returned null, 5 its map
+-- returned 0, 7 the pool is smaller than the ring.
+
+import Frame
+
+-- The ring's cells, its descriptor count and its bus address.
+type RxRing = exists a. {Loc dev Array[4*a+4] U32 | ini >= 4*a+4} * Int[a+1] * Int
+
+-- The pool's records: the Int array (below) and the buffers (cells 0 .. P - 1 used), both
+-- of its length.
+--   cells 0 .. 15     the counters: 0 the walk's next slot, 1 the FIFO's head, 2 the
+--                     FIFO's length, 3 1 while a stall has been reported, 4 keep, 5 the
+--                     slots without a buffer, 6 P (the buffer count), 7 the slot record's
+--                     first cell, 8 the bus addresses', 9 the FIFO's
+--   the slot record   a buffer index per RX slot (rxNone(): none)
+--   the bus addresses one per buffer
+--   the FIFO          P cells, buffer indices, from the head on (modulo P)
+type RxPl = exists c. {Loc pub Array[c] Int | ini >= c} * {Loc pub Array[c] Ptr? dev Array[256] U64 | ini >= c} * Int[c]
+
+type RxS = RxRing * RxPl
+
+type Rx = Ptr own RxS
+
+-- The slot record's value for a slot without a buffer.
+def rxNone(u : Unit) : Int =
+  ret 65535
+
+def rxOut(a : Ptr? own RxS * Int * Int) : Ptr? own RxS * Int * Int =
+  ret a
+
+def rxFail(st : Int) : Ptr? own RxS * Int * Int =
+  let z = null : Ptr? own RxS
+  tail rxOut(z, st, 0)
+
+-- opts1 of an armed descriptor: OWN | 2048, with RingEnd when it is the last.
+def rxOpts(last : Int) : Int =
+  if last = 1 then
+    ret 3221227520
+  else
+    ret 2147485696
+
+-- Cell k of the Int array: (value, 1), or (0, 0) when k is out of range.
+def plGetK(a : RxPl * Int) : Int * Int =
+  let (pl, k0) = a
+  let <c, r> = unpack pl
+  let (ci, cb, cv) = r
+  let k = nameI k0
+  iflt k < cv as i then
+    let p = ci[i]
+    ret (load p, 1)
+  else
+    ret (0, 0)
+
+-- Cell k of the Int array, or 0 when k is out of range.
+def plGet(a : RxPl * Int) : Int =
+  let (pl, k) = a
+  let (v, ok) = plGetK(pl, k)
+  ret v
+
+-- Cell k of the Int array := v: 1, or 0 when k is out of range.
+def plSet(a : RxPl * Int * Int) : Int =
+  let (pl, k0, v) = a
+  let <c, r> = unpack pl
+  let (ci, cb, cv) = r
+  let k = nameI k0
+  iflt k < cv as i then
+    let p = ci[i]
+    let _ = store p v
+    ret 1
+  else
+    ret 0
+
+-- t modulo p, for t below 2p.
+def rxWrap(a : Int * Int) : Int =
+  let (t, p) = a
+  if below(t, p) = 1 then
+    ret t
+  else
+    ret (bits wsub t p)
+
+-- The FIFO's head taken: (buffer index, 1), or (0, 0) when the FIFO is empty.
+def fifoPop(pl : RxPl) : Int * Int =
+  let n = plGet(pl, 2)
+  if n = 0 then
+    ret (0, 0)
+  else
+    let h = plGet(pl, 1)
+    let (b, ok) = plGetK(pl, plGet(pl, 9) + h)
+    if ok = 1 then
+      let _ = plSet(pl, 2, bits wsub n 1)
+      let _ = plSet(pl, 1, rxWrap(h + 1, plGet(pl, 6)))
+      ret (b, 1)
+    else
+      ret (0, 0)
+
+-- Buffer b put at the FIFO's tail: 1, or 0 when the FIFO is full.
+def fifoPush(a : RxPl * Int) : Int =
+  let (pl, b) = a
+  let n = plGet(pl, 2)
+  let p = plGet(pl, 6)
+  if below(n, p) = 1 then
+    let t = rxWrap(plGet(pl, 1) + n, p)
+    let ok = plSet(pl, plGet(pl, 9) + t, b)
+    if ok = 1 then
+      let _ = plSet(pl, 2, n + 1)
+      ret 1
+    else
+      ret 0
+  else
+    ret 0
+
+-- Slot k armed with the buffer at bus address ad: the address words, opts2 := 0, then
+-- opts1 by a release store.  0, or 64.
+def rxArm{n}(a : {Loc dev Array[4*n+4] U32 | ini >= 4*n+4} * Int[n+1] * Int * Int) : Int =
+  let (d, sv, k0, ad) = a
+  let k = nameI k0
+  iflt k < sv as e then
+    let e2 = e + e
+    let e4 = e2 + e2
+    let j2 = e4 + 2
+    let p2 = d[j2]
+    let _ = store p2 (cvt U32 (bits and ad 4294967295))
+    let j3 = e4 + 3
+    let p3 = d[j3]
+    let _ = store p3 (cvt U32 (bits shr ad 32))
+    let j1 = e4 + 1
+    let p1 = d[j1]
+    let _ = store p1 (cvt U32 0)
+    let p0 = d[e4]
+    if (k0 + 1) = sv then
+      let _ = store rel p0 (cvt U32 (rxOpts(1)))
+      ret 0
+    else
+      let _ = store rel p0 (cvt U32 (rxOpts(0)))
+      ret 0
+  else
+    ret 64
+
+-- Slot k armed with the FIFO's head, its slot record := the buffer first: 0; 1 the FIFO
+-- is empty (the slot record := rxNone(), the descriptor left as it is, the driver's); 64
+-- or 66 (a record cell out of range).
+def rxFill{n}(a : {Loc dev Array[4*n+4] U32 | ini >= 4*n+4} * Int[n+1] * RxPl * Int) : Int =
+  let (d, sv, pl, k0) = a
+  let (b, ok) = fifoPop(pl)
+  if ok = 1 then
+    let (ad, okb) = plGetK(pl, plGet(pl, 8) + b)
+    let oks = plSet(pl, plGet(pl, 7) + k0, b)
+    if (bits and okb oks) = 1 then
+      tail rxArm{n}(d, sv, k0, ad)
+    else
+      ret 66
+  else
+    let oks = plSet(pl, plGet(pl, 7) + k0, rxNone(()))
+    if oks = 1 then
+      ret 1
+    else
+      ret 66
+
+-- The bus address of the buffer q (mapped for device h): the address, 1 when q is null
+-- (an odd address the map never gives), or 0 when the map failed.
+def bufMap{d}(a : Dev[d] * Ptr? dev Array[256] U64) : Int =
+  let (h, q) = a
+  ifnull q then
+    ret 1
+  else ar =>
+    ret (toInt (devMap[d, U64, 256] (h, ar)))
+
+-- Cell k of the buffers := q: 1, or 0 when k is out of range.
+def plPutB{c}(a : {Loc pub Array[c] Ptr? dev Array[256] U64 | ini >= c} * Int[c] * Int * Ptr? dev Array[256] U64) : Int =
+  let (cb, cv, k0, q) = a
+  let k = nameI k0
+  iflt k < cv as i then
+    let pb = cb[i]
+    let _ = store pb q
+    ret 1
+  else
+    ret 0
+
+-- Cell k of the Int array := v: 1, or 0 when k is out of range.
+def plPutI{c}(a : {Loc pub Array[c] Int | ini >= c} * Int[c] * Int * Int) : Int =
+  let (ci, cv, k0, v) = a
+  let k = nameI k0
+  iflt k < cv as i then
+    let pu = ci[i]
+    let _ = store pu v
+    ret 1
+  else
+    ret 0
+
+-- Buffers k .. p - 1 created and mapped: each into the buffers' cell k and its bus
+-- address into the Int array at ab + k.  0, 4 (a creation returned null, or a cell out
+-- of range) or 5 (a map returned 0).
+def plMake{d, c}(a : Dev[d] * {Loc pub Array[c] Int | ini >= c} * {Loc pub Array[c] Ptr? dev Array[256] U64 | ini >= c} * Int[c] * Int * Int * Int) : Int =
+  let (h, ci, cb, cv, k0, p, ab) = a
+  if k0 = p then
+    ret 0
+  else
+    let nc = nameI 256
+    let qa = devNew[U64] h nc
+    let bus = bufMap{d}(h, qa)
+    let o1 = plPutB{c}(cb, cv, k0, qa)
+    let o2 = plPutI{c}(ci, cv, ab + k0, bus)
+    if (bits and o1 o2) = 0 then
+      ret 4
+    else
+      if bus = 1 then
+        ret 4
+      else
+        if bus = 0 then
+          ret 5
+        else
+          tail plMake{d, c}(h, ci, cb, cv, k0 + 1, p, ab)
+
+-- Slots k .. n armed from the FIFO; 0, 7 (the pool is smaller than the ring), 64 or 66.
+def rxArmAll{n}(a : {Loc dev Array[4*n+4] U32 | ini >= 4*n+4} * Int[n+1] * RxPl * Int) : Int =
+  let (d, sv, pl, k0) = a
+  if k0 = sv then
+    ret 0
+  else
+    let st = rxFill{n}(d, sv, pl, k0)
+    if st = 0 then
+      tail rxArmAll{n}(d, sv, pl, k0 + 1)
+    else
+      if st = 1 then
+        ret 7
+      else
+        ret st
+
+-- Buffers k .. p - 1 into the FIFO, in order.
+def plFree(a : RxPl * Int * Int) : Int =
+  let (pl, k, p) = a
+  if k = p then
+    ret 0
+  else
+    let _ = fifoPush(pl, k)
+    tail plFree(pl, k + 1, p)
+
+-- The pool of p buffers for device h, created and mapped, all in the FIFO; the ring's
+-- slots armed from it; the state.
+def rxPoolNew{d}(a : Dev[d] * RxRing * Int * Int) : Ptr? own RxS * Int * Int =
+  let (h, rg, p, keep) = a
+  let <n, rt> = unpack rg
+  let (dd, sv, rb) = rt
+  let ar = 16 + sv
+  let af = ar + p
+  let c0 = af + p
+  let cn = nameI c0
+  let ci0 = newBuf[Int] cn
+  let ci = publish ci0
+  let cb0 = newBuf[Ptr? dev Array[256] U64] cn
+  let cb = publish cb0
+  let st = plMake{d, cn}(h, ci, cb, cn, 0, p, ar)
+  if st = 0 then
+    let pl = pack (ci, cb, cn) at cn : RxPl
+    let _ = plSet(pl, 4, keep)
+    let _ = plSet(pl, 6, p)
+    let _ = plSet(pl, 7, 16)
+    let _ = plSet(pl, 8, ar)
+    let _ = plSet(pl, 9, af)
+    let _ = plFree(pl, 0, p)
+    let sa = rxArmAll{n}(dd, sv, pl, 0)
+    if sa = 0 then
+      let c = new[RxS] (pack (dd, sv, rb) at n : RxRing, pl)
+      tail rxOut(c, 0, rb)
+    else
+      tail rxFail(sa)
+  else
+    tail rxFail(st)
+
+-- The ring of n + 1 descriptors for device h (n below 1024), created and mapped, its bus
+-- address checked; then the pool of n + 1 + s buffers (s below 1024).
+def rxNew{d}(a : Dev[d] * Int * Int * Int) : Ptr? own RxS * Int * Int =
+  let (h, m, s, keep) = a
+  let n = nameI m
+  let sv = n + 1
+  let s2 = sv + sv
+  let s4 = s2 + s2
+  let qd = devNew[U32] h s4
+  ifnull qd then
+    tail rxFail(1)
+  else dd =>
+    let rb = toInt (devMap[d, U32, 4*n+4] (h, dd))
+    if rb = 0 then
+      tail rxFail(2)
+    else
+      if (bits and rb 255) = 0 then
+        tail rxPoolNew{d}(h, pack (dd, sv, rb) at n : RxRing, (m + 1) + s, keep)
+      else
+        tail rxFail(3)
+
+-- The handle of a receive side whose state s the caller keeps (the state holds no owned
+-- memory, so it can be copied; the handle is the one word rxTake passes on).  One
+-- allocation per call: call it once.
+def rxOpen(s : RxS) : Rx =
+  let c = new[RxS] s
+  ret c
+
+-- A frame the caller may hand to rxTake.
+def rxBuf(c : Rx) : Rx * Frm =
+  ret (c, newFrm(2048))
+
+-- f handed back without taking a frame.
+def rxDrop(a : Rx * Frm) : Rx =
+  let (c, f) = a
+  ret c
+
+-- The free buffers and the slots without a buffer, of the state s (its counters are
+-- shared with every copy of s).
+def rxPool(s : RxS) : Int * Int =
+  let (rg, pl) = s
+  ret (plGet(pl, 2), plGet(pl, 5))
+
+-- f's word count.
+def rxWords(f : Frm) : Frm * Int =
+  let <n, s> = unpack f
+  let ((b, nv), len) = s
+  ret (pack ((b, nv), len) at n : Frm, nv)
+
+-- f with byte length len.
+def rxSetLen(a : Frm * Int) : Frm =
+  let (f, l) = a
+  let <n, s> = unpack f
+  let ((b, nv), len) = s
+  ret (pack ((b, nv), l) at n : Frm)
+
+-- Word i of f := the eight byte lanes of x: (f, 1), or (f, 0) when i is out of range.
+def rxPutW(a : Frm * Int * Int) : Frm * Int =
+  let (f, i0, x) = a
+  let <n, s> = unpack f
+  let ((b, nv), len) = s
+  let i1 = nameI i0
+  iflt i1 < nv as i then
+    let _ = xchg b[i] (asLanes U8 x)
+    ret (pack ((b, nv), len) at n : Frm, 1)
+  else
+    ret (pack ((b, nv), len) at n : Frm, 0)
+
+-- k cells of a buffer from cell j on into f's words from i on, each cell read once; ok
+-- accumulated (0 when an index is out of range).
+def rxCopy{m}(a : {Loc dev Array[m] U64 | ini >= m} * Int[m] * Frm * Int * Int * Int * Int) : Frm * Int =
+  let (bf, mv, f, ok, j0, i, k) = a
+  if k = 0 then
+    ret (f, ok)
+  else
+    let j = nameI j0
+    iflt j < mv as q then
+      let pc = bf[q]
+      let x = toInt (load pc)
+      let (f1, o) = rxPutW(f, i, x)
+      tail rxCopy{m}(bf, mv, f1, bits and ok o, j0 + 1, i + 1, bits wsub k 1)
+    else
+      ret (f, 0)
+
+-- Buffer b's first k cells copied into f: (f, ok), ok 0 when b is out of range, was never
+-- created or an index is out of range.
+def plCopy(a : RxPl * Int * Frm * Int) : Frm * Int =
+  let (pl, b0, f, k) = a
+  let <c, r> = unpack pl
+  let (ci, cb, cv) = r
+  let j = nameI b0
+  iflt j < cv as i then
+    let pb = cb[i]
+    let qb = load pb
+    ifnull qb then
+      ret (f, 0)
+    else bf =>
+      let nc = nameI 256
+      tail rxCopy{nc}(bf, nc, f, 1, 0, 0, k)
+  else
+    ret (f, 0)
+
+-- The checks of opts1's value v (read once): 0 a whole frame of a good length, else 60,
+-- 61 or 62.
+def rxCheck(v : Int) : Int =
+  if (bits and v 805306368) = 805306368 then
+    if (bits and v 2097152) = 0 then
+      let len = bits and v 16383
+      if below(len, 18) = 1 then
+        ret 62
+      else
+        if below(2048, len) = 1 then
+          ret 62
+        else
+          ret 0
+    else
+      ret 61
+  else
+    ret 60
+
+-- The walk's next slot := k + 1 (0 after the last).
+def rxNext(a : RxPl * Int * Int) : Int =
+  let (pl, k0, sv) = a
+  if (k0 + 1) = sv then
+    tail plSet(pl, 0, 0)
+  else
+    tail plSet(pl, 0, k0 + 1)
+
+-- Buffer b back in the FIFO unless kp = 1.
+def rxGive(a : RxPl * Int * Int) : Int =
+  let (pl, b, kp) = a
+  if kp = 1 then
+    ret 1
+  else
+    tail fifoPush(pl, b)
+
+-- Slot k, whose buffer b is done with (its frame taken, or dropped), armed with a fresh
+-- buffer, then b back in the FIFO unless kept (kp = 1), the walk advanced.  0, or 64 /
+-- 66.  When the FIFO is empty slot k is left without a buffer (counter 5 counts it).
+def rxSwap{n}(a : {Loc dev Array[4*n+4] U32 | ini >= 4*n+4} * Int[n+1] * RxPl * Int * Int * Int) : Int =
+  let (d, sv, pl, k0, b, kp) = a
+  let st = rxFill{n}(d, sv, pl, k0)
+  if st = 0 then
+    let _ = rxGive(pl, b, kp)
+    let _ = rxNext(pl, k0, sv)
+    ret 0
+  else
+    if st = 1 then
+      let _ = rxGive(pl, b, kp)
+      let _ = plSet(pl, 5, plGet(pl, 5) + 1)
+      let _ = rxNext(pl, k0, sv)
+      ret 0
+    else
+      ret st
+
+-- The frame in slot k's buffer b (opts1 value v, checked) copied into f, the slot armed
+-- again: (f with L, 0), or (f, 66 / 64) when the copy or the arm failed.
+def rxGet{n}(a : {Loc dev Array[4*n+4] U32 | ini >= 4*n+4} * Int[n+1] * RxPl * Frm * Int * Int * Int) : Frm * Int =
+  let (d, sv, pl, f, k0, b, v) = a
+  let len = bits and v 16383
+  let l = bits wsub len 4
+  let (f1, ok) = plCopy(pl, b, f, bits shr (l + 7) 3)
+  if ok = 1 then
+    let r = rxSwap{n}(d, sv, pl, k0, b, plGet(pl, 4))
+    if r = 0 then
+      ret (rxSetLen(f1, l), 0)
+    else
+      ret (f1, r)
+  else
+    ret (f1, 66)
+
+-- A slot without a buffer at the walk: armed from the FIFO (1, nothing received yet), or,
+-- the FIFO still empty, 65 once per stall and 1 after that.
+def rxEmpty{n}(a : {Loc dev Array[4*n+4] U32 | ini >= 4*n+4} * Int[n+1] * RxPl * Frm * Int) : Frm * Int =
+  let (d, sv, pl, f, k0) = a
+  let st = rxFill{n}(d, sv, pl, k0)
+  if st = 0 then
+    let _ = plSet(pl, 3, 0)
+    let _ = plSet(pl, 5, bits wsub (plGet(pl, 5)) 1)
+    ret (f, 1)
+  else
+    if st = 1 then
+      if plGet(pl, 3) = 0 then
+        let _ = plSet(pl, 3, 1)
+        ret (f, 65)
+      else
+        ret (f, 1)
+    else
+      ret (f, st)
+
+-- One slot: the walk's next slot; its buffer from the slot record; its opts1, read once,
+-- decides.
+def rxOne{n}(a : {Loc dev Array[4*n+4] U32 | ini >= 4*n+4} * Int[n+1] * RxPl * Frm) : Frm * Int =
+  let (d, sv, pl, f) = a
+  let k0 = plGet(pl, 0)
+  let (b, okb) = plGetK(pl, plGet(pl, 7) + k0)
+  if okb = 0 then
+    ret (f, 66)
+  else
+    if b = rxNone(()) then
+      tail rxEmpty{n}(d, sv, pl, f, k0)
+    else
+      tail rxOne2{n}(d, sv, pl, f, k0, b)
+
+-- rxOne for slot k holding buffer b.
+def rxOne2{n}(a : {Loc dev Array[4*n+4] U32 | ini >= 4*n+4} * Int[n+1] * RxPl * Frm * Int * Int) : Frm * Int =
+  let (d, sv, pl, f, k0, b) = a
+  let k = nameI k0
+  iflt k < sv as e then
+    let e2 = e + e
+    let e4 = e2 + e2
+    let p0 = d[e4]
+    let v = toInt (load acq p0)
+    if (bits and v 2147483648) = 0 then
+      let ck = rxCheck(v)
+      if ck = 0 then
+        tail rxGet{n}(d, sv, pl, f, k0, b, v)
+      else
+        let r = rxSwap{n}(d, sv, pl, k0, b, 0)
+        if r = 0 then
+          ret (f, ck)
+        else
+          ret (f, r)
+    else
+      ret (f, 1)
+  else
+    ret (f, 64)
+
+-- f handed back; the next received frame in it, or the reason there is none.
+def rxTake(a : Rx * Frm) : Rx * Frm * Int =
+  let (c, f) = a
+  let (f1, w) = rxWords(f)
+  if below(w, 256) = 1 then
+    ret (c, f1, 63)
+  else
+    let s = load c
+    let (rg, pl) = s
+    let <n, rt> = unpack rg
+    let (d, sv, rb) = rt
+    let (f2, v) = rxOne{n}(d, sv, pl, f1)
+    ret (c, f2, v)
