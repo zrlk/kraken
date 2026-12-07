@@ -42,6 +42,11 @@
 #         IRQ_SELFTEST=2, into .lake/efi/x64-irqpf/, ends that self-test
 #         with a page fault in an interrupt handler, for qemu_smoke.py
 #         --irq-test-pf.
+# DMAR_AWAIT_TEST=1 (x64 only) builds the IOMMU-timeout test image, into
+#         .lake/efi/x64-awaittest/: KRAKEN_DMAR_AWAIT_TEST, which makes every
+#         remapping-unit wait (dmar_x64.cc, Await) see a unit that never
+#         completes, so the stub prints the elapsed TSC time and halts after
+#         about 1 s at its first wait. Never in a default or board build.
 # LINE_SELFTEST=1..4 (x64 only) builds a line self-test image, into
 #         .lake/efi/x64-line<N>/: KRAKEN_LINE_SELFTEST, which runs the
 #         line self-test (stub/line_selftest_x64.h) as the unit's thread
@@ -213,6 +218,8 @@ esac
 DEVMEM_SELFTEST=${DEVMEM_SELFTEST:-0}
 case "$DEVMEM_SELFTEST" in 0|1) ;; *) echo "DEVMEM_SELFTEST: 0 or 1, not $DEVMEM_SELFTEST" >&2; exit 2 ;; esac
 IRQ_SELFTEST=${IRQ_SELFTEST:-0}
+DMAR_AWAIT_TEST=${DMAR_AWAIT_TEST:-0}
+case "$DMAR_AWAIT_TEST" in 0|1) ;; *) echo "DMAR_AWAIT_TEST: 0 or 1, not $DMAR_AWAIT_TEST" >&2; exit 2 ;; esac
 LINE_SELFTEST=${LINE_SELFTEST:-0}
 if ! [[ "$LINE_SELFTEST" =~ ^[0-4]$ ]]; then
   echo "LINE_SELFTEST: 0 to 4, not $LINE_SELFTEST" >&2; exit 2
@@ -387,6 +394,10 @@ isa_config() {
       d=$d-irqpf
     fi
     cflags+=("-DKRAKEN_IRQ_SELFTEST=$IRQ_SELFTEST")
+    if [ "$DMAR_AWAIT_TEST" = 1 ]; then
+      d=$d-awaittest
+    fi
+    cflags+=("-DKRAKEN_DMAR_AWAIT_TEST=$DMAR_AWAIT_TEST")
     if [ "$LINE_SELFTEST" != 0 ]; then
       d=$d-line$LINE_SELFTEST
       srcs+=(line_selftest_x64)
@@ -492,6 +503,10 @@ if [ "$DEVMEM_SELFTEST" = 1 ] && [ "${1:-all}" != x64 ]; then
 fi
 if [ "$DEVMEM_TIMING" = 1 ] && [ "${1:-all}" != x64 ]; then
   echo "DEVMEM_TIMING=1: x64 only (build.sh x64)" >&2
+  exit 2
+fi
+if [ "$DMAR_AWAIT_TEST" != 0 ] && [ "${1:-all}" != x64 ]; then
+  echo "DMAR_AWAIT_TEST=$DMAR_AWAIT_TEST: x64 only (build.sh x64)" >&2
   exit 2
 fi
 if [ "$IRQ_SELFTEST" != 0 ] && [ "${1:-all}" != x64 ]; then

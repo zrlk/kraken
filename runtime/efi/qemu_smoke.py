@@ -9,6 +9,7 @@ Usage: runtime/efi/qemu_smoke.py [x64|a64|all] [--wait SECONDS]
                                  [--park-calls N]
                                  [--gc-verify | --gc-verify-strict | --gc-verify-neg]
                                  [--tsc-expect REGEX]
+       runtime/efi/qemu_smoke.py x64 --dmar-await-test [--wait SECONDS]
        runtime/efi/qemu_smoke.py --self-test
 
 Boots .lake/efi/<isa>/esp.img (built by build.sh) as a virtio-blk disk with
@@ -108,6 +109,13 @@ unhandled vector; the lines are printed. hello1 must still run.
 which then reads the unmapped page under the interrupt stack from a
 handler: instead of hello1's run, the trap frame of that page fault (vector
 14, CR2 the address the self-test printed) must end it.
+
+x64 only, --dmar-await-test: for the image DMAR_AWAIT_TEST=1 build.sh x64
+builds (.lake/efi/x64-awaittest/), whose remapping-unit waits never see the
+unit complete. With a virtio-net function (as --nic), PASS needs the stub's
+line "dmar await test: gave up after 0xN ms of TSC time" with N from 900 to
+3000, its usual "dmar: the unit never completed" message, no unit output,
+and the CPU at one pc (halted). No other check runs.
 
 x64 only, --board-check: for an image built with BOARD_IOMMU_CHECK=1,
 BOARD_IOMMU_DEVICE=1af4:1041 and BOARD_COUNTDOWN_S=2 (build.sh), whose
@@ -418,7 +426,57 @@ def image_dir(isa, nic):
     return os.path.join(EFI, isa + ("-devmem" if nic == "devmem" else "") +
                         ("-vouched" if LEND_MODE == "vouched" else "") +
                         {None: "", "plain": "-irqtest", "pf": "-irqpf"}[IRQ_TEST] +
-                        ("-line%d" % LINE_TEST if LINE_TEST else ""))
+                        ("-line%d" % LINE_TEST if LINE_TEST else "") +
+                        ("-awaittest" if AWAIT_TEST else ""))
+
+
+# --dmar-await-test: the image DMAR_AWAIT_TEST=1 build.sh x64 builds.
+AWAIT_TEST = False
+AWAIT_LINE = rb"dmar await test: gave up after 0x([0-9a-fA-F]+) ms of TSC time"
+AWAIT_HALT = b"dmar: the unit never completed: "
+
+
+def await_test(wait):
+    """Boots the DMAR_AWAIT_TEST image with a virtio-net function (so the stub
+    hands it out and programs the remapping unit) and checks that the first
+    wait gives up after about one second of TSC time (900 to 3000 ms: TCG's
+    TSC follows host time loosely), prints the stub's usual message, and that
+    the CPU then stays at one pc (halted). The unit must not run."""
+    tmp = tempfile.mkdtemp(prefix="kraken-efi-")
+    mon = os.path.join(tmp, "mon.sock")
+    argv = ([] if MACOS else ["unshare", "-rn"]) + cmdline("x64", tmp, mon, "plain", None)
+    p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    try:
+        for _ in range(100):
+            if os.path.exists(mon) or p.poll() is not None:
+                break
+            time.sleep(0.1)
+        time.sleep(wait)
+        if p.poll() is not None:
+            print("x64 await test: FAIL (QEMU exited with %d)" % p.returncode)
+            return False
+        pcs = []
+        for _ in range(4):
+            pcs.append(pc_of(monitor(mon, ["info registers"])[0], "x64"))
+            time.sleep(0.3)
+        raw = open(os.path.join(tmp, "serial.txt"), "rb").read()
+    finally:
+        if p.poll() is None:
+            p.kill()
+        p.wait()
+    m = re.search(AWAIT_LINE, raw)
+    ms = int(m.group(1), 16) if m else None
+    halted = AWAIT_HALT in raw
+    i = raw.find(AWAIT_HALT)
+    what = raw[i + len(AWAIT_HALT):].split(b"\n")[0].decode(errors="replace") if halted else ""
+    unit_ran = b"scc_rt_exit_process" in raw
+    stable = None not in pcs and len(set(pcs)) == 1
+    ok = ms is not None and 900 <= ms <= 3000 and halted and not unit_ran and stable
+    print("x64 await test: %s (gave up after %s ms; halt message %s%s; unit ran %s; pc samples %s)" %
+          ("PASS" if ok else "FAIL", ms, "seen" if halted else "MISSING",
+           (" (" + what + ")") if what else "", "yes" if unit_ran else "no",
+           ",".join("0x%x" % x if x is not None else "?" for x in pcs)))
+    return ok
 
 
 def cmdline(isa, tmp, mon, nic=None, cm=None):
@@ -1046,6 +1104,18 @@ def main():
         sys.exit("qemu_smoke: set KRAKEN_QEMU_DIR to the directory holding "
                  "qemu-system-x86_64, qemu-system-aarch64 and fw/edk2-aarch64-code.fd")
     args = sys.argv[1:]
+    if "--dmar-await-test" in args:
+        global AWAIT_TEST
+        AWAIT_TEST = True
+        args.remove("--dmar-await-test")
+        wait = 20.0
+        if "--wait" in args:
+            k = args.index("--wait")
+            wait = float(args[k + 1])
+            del args[k:k + 2]
+        if args and args != ["x64"]:
+            sys.exit("qemu_smoke: --dmar-await-test is x64 only and takes only --wait")
+        sys.exit(0 if await_test(wait) else 1)
     if "--unit-out" in args:
         k = args.index("--unit-out")
         UNIT["out"] = codecs.escape_decode(args[k + 1].encode())[0]

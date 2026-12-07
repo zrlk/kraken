@@ -151,8 +151,17 @@ constexpr uint64_t kAwaitSeconds = 1;
 // that does not is broken, and the stub stops. done() is tested once more
 // after the deadline, so a wait that was itself delayed past it (an SMI, a
 // slow emulator) still succeeds if the unit has finished.
+#ifndef KRAKEN_DMAR_AWAIT_TEST
+#define KRAKEN_DMAR_AWAIT_TEST 0
+#endif
+
 template <typename F>
-void Await(F done, const char* what) {
+void Await(F done_real, const char* what) {
+  // DMAR_AWAIT_TEST=1 (build.sh; a test image only): every wait sees a unit
+  // that never completes, to show the timeout path (qemu_smoke.py
+  // --dmar-await-test). The real condition is still evaluated, so the unit
+  // sees the same register reads.
+  auto done = [&] { return done_real() && !KRAKEN_DMAR_AWAIT_TEST; };
   const uint64_t limit = kAwaitSeconds * gTicksPerSecond;
   const uint64_t start = rdtsc();
   for (uint64_t i = 0;; ++i) {
@@ -161,6 +170,11 @@ void Await(F done, const char* what) {
     cpu_relax();
   }
   if (done()) return;
+#if KRAKEN_DMAR_AWAIT_TEST
+  DisplayString("dmar await test: gave up after 0x");  // DisplayUint64 prints hex
+  DisplayUint64(gTicksPerSecond ? (rdtsc() - start) * 1000 / gTicksPerSecond : 0);
+  DisplayString(" ms of TSC time\n");
+#endif
   DisplayString("dmar: the unit never completed: ");
   DisplayString(what);
   DisplayString("\n");
