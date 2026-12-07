@@ -12,7 +12,9 @@ or written to a USB stick (most firmware accepts a partitionless FAT
 
 `mkfs.fat` formats the image; this script then writes the two directories and
 the file directly (mtools is not needed). Only what is required for one file
-is implemented: 8.3 upper-case names, contiguous clusters.
+is implemented: 8.3 upper-case names, contiguous clusters. The image depends
+only on its inputs: mkfs.fat runs with --invariant (dosfstools 4.2 or later),
+and the entries written here carry a fixed date.
 """
 import os
 import struct
@@ -45,7 +47,9 @@ def main():
         os.remove(out)
     with open(out, "wb") as f:
         f.truncate(mib << 20)
-    subprocess.run(["mkfs.fat", "-F", "16", "-s", "1", "-n", "KRAKENEFI", out],
+    # --invariant: a fixed volume ID and fixed timestamps instead of random
+    # and time-based ones, so that the same file gives the same image.
+    subprocess.run(["mkfs.fat", "--invariant", "-F", "16", "-s", "1", "-n", "KRAKENEFI", out],
                    check=True, stdout=subprocess.DEVNULL)
     img = bytearray(open(out, "rb").read())
     bps, spc, rsvd, nfats, nroot = struct.unpack_from("<HBHBH", img, 11)

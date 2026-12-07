@@ -13,7 +13,10 @@
 # Usage: runtime/efi/build.sh [x64|a64|all|compdb]   (default all)
 # Output: .lake/efi/<isa>/stub.efi, and .lake/efi/<isa>/esp.img: a raw FAT16
 #         image with /EFI/BOOT/BOOT{X64,AA64}.EFI (runtime/efi/mkesp.py) to
-#         attach to QEMU or write to a USB stick.
+#         attach to QEMU or write to a USB stick. Both depend only on the
+#         sources and settings: two builds of the same tree give the same
+#         bytes, in any directory (nasm --reproducible, lld-link /Brepro,
+#         clang -ffile-prefix-map, mkfs.fat --invariant).
 # FB_SELFTEST=1 builds the framebuffer self-test images, into
 #         .lake/efi/<isa>-fbtest/ (<isa>-debug-fbtest/ with DEBUG=1):
 #         KRAKEN_FB_SELFTEST, which makes the stub draw a test pattern once
@@ -304,6 +307,10 @@ fi
 
 CFLAGS_COMMON=(
   -std=c++20 -O2 -Wall -Wextra -Werror
+  # The checkout's path out of __FILE__ (PANIC's messages) and the debug info:
+  # source names relative to the tree, so that a build in another directory
+  # gives the same bytes.
+  "-ffile-prefix-map=$ROOT/="
   # Helpers that only one ISA uses are not errors on the other.
   -Wno-unused-function
   -fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-use-cxa-atexit
@@ -477,15 +484,15 @@ build_isa() {
   if [ "$isa" = x64 ]; then ldflags+=(/align:16384); fi
   mkdir -p "$d"
   if [ "$isa" = x64 ]; then
-    "$NASM" -f win64 -o "$d/entry.obj" "$ROOT/runtime/efi/stub/entry.asm"
+    "$NASM" --reproducible -f win64 -o "$d/entry.obj" "$ROOT/runtime/efi/stub/entry.asm"
     objs+=("$d/entry.obj")
-    "$NASM" -f win64 -o "$d/runtime.obj" "$ROOT/runtime/efi/stub/runtime.asm"
+    "$NASM" --reproducible -f win64 -o "$d/runtime.obj" "$ROOT/runtime/efi/stub/runtime.asm"
     objs+=("$d/runtime.obj")
     if [ "$LINE_SELFTEST" != 0 ]; then
-      "$NASM" -f win64 -o "$d/line_selftest.obj" "$ROOT/runtime/efi/stub/line_selftest.asm"
+      "$NASM" --reproducible -f win64 -o "$d/line_selftest.obj" "$ROOT/runtime/efi/stub/line_selftest.asm"
       objs+=("$d/line_selftest.obj")
     fi
-    "$NASM" -f bin -o "$d/ap_entry.bin" "$ROOT/runtime/efi/stub/ap_entry.asm"
+    "$NASM" --reproducible -f bin -o "$d/ap_entry.bin" "$ROOT/runtime/efi/stub/ap_entry.asm"
   fi
   for src in "${srcs[@]}"; do
     compile_cmd "$src"
@@ -498,8 +505,11 @@ build_isa() {
   # 256 MB, the firmware tries there first; with its relocations kept
   # (/dynamicbase), it can still load the image elsewhere, which
   # CheckLoadedBelow4G (stub_x64.cc) catches if that is above 4 GB.
+  # /Brepro: the PE header's timestamp is a hash of the image, not the time
+  # of the link (nasm --reproducible above does the same for its objects), so
+  # that the same sources give the same stub.efi and esp.img (mkesp.py).
   "$LLDLINK" /nologo /subsystem:efi_application /entry:efi_main /nodefaultlib \
-    /dynamicbase /base:0x10000000 ${ldflags[@]+"${ldflags[@]}"} /out:"$d/stub.efi" "${objs[@]}"
+    /Brepro /dynamicbase /base:0x10000000 ${ldflags[@]+"${ldflags[@]}"} /out:"$d/stub.efi" "${objs[@]}"
   python3 "$ROOT/runtime/efi/mkesp.py" "$d/esp.img" "$boot" "$d/stub.efi"
   echo "built $d/stub.efi ($(wc -c <"$d/stub.efi" | tr -d ' ') bytes; sha256 $(sha256sum "$d/stub.efi" | cut -c1-16))"
 }
