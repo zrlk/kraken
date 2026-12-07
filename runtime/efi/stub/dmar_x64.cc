@@ -3,8 +3,9 @@
  * raw unit (see dmar_x64.h). Section numbers are those of the Intel
  * Virtualization Technology for Directed I/O Architecture Specification,
  * rev. 4.1 ("VT-d"). Legacy-mode translation only (3.4.2: root table,
- * context tables, second-stage tables), with register-based invalidation
- * (6.5.1); no queued invalidation, no interrupt remapping, no scalable mode.
+ * context tables, second-stage tables). Invalidation through the queue
+ * (6.5.2) where the unit has one (ECAP.QI), else through the registers
+ * (6.5.1). No interrupt remapping, no scalable mode.
  */
 #include "dmar_x64.h"
 
@@ -21,6 +22,7 @@ extern DMAR* gDmar;  // stub_x64.cc (GetACPITables)
 namespace {
 
 // Registers (11.4), as offsets from the unit's base address.
+constexpr uint64_t kVerReg = 0x00;     // 11.4.1
 constexpr uint64_t kCapReg = 0x08;     // 11.4.2
 constexpr uint64_t kEcapReg = 0x10;    // 11.4.3
 constexpr uint64_t kGcmdReg = 0x18;    // 11.4.4.1
@@ -30,6 +32,8 @@ constexpr uint64_t kCcmdReg = 0x28;    // 11.4.6.1
 constexpr uint64_t kFstsReg = 0x34;    // 11.4.7.1
 constexpr uint64_t kIqhReg = 0x80;     // 11.4.9.1
 constexpr uint64_t kIqtReg = 0x88;     // 11.4.9.2
+constexpr uint64_t kIqaReg = 0x90;     // 11.4.9.3
+constexpr uint64_t kIqercdReg = 0xB0;  // 11.4.9.9
 
 // Global Command and Status bits (11.4.4.1, 11.4.4.2): the command bit and
 // the status bit that reports it are at the same position.
@@ -62,6 +66,7 @@ uint64_t CapFro(uint64_t cap) { return (cap >> 24) & 0x3FF; }
 uint64_t CapNfr(uint64_t cap) { return ((cap >> 40) & 0xFF) + 1; }
 // Extended capability fields (11.4.3).
 constexpr uint64_t kEcapCoherent = 1;  // C: page walks snoop the caches
+constexpr uint64_t kEcapQi = 1ull << 1;  // QI: queued invalidation
 uint64_t EcapIro(uint64_t ecap) { return (ecap >> 8) & 0x3FF; }
 
 // The context-cache and IOTLB invalidation commands, global (11.4.6.1:
@@ -83,6 +88,22 @@ constexpr uint64_t kIotlbDrainReads = 1ull << 49;
 constexpr uint64_t kIotlbDrainWrites = 1ull << 48;
 uint64_t IotlbIaig(uint64_t r) { return (r >> 57) & 3; }
 
+// Queued invalidation descriptors, 128-bit (6.5.2; legacy mode takes types
+// 1-5, Table 23 in 6.5.2.10). Low quadword: the type in bits 3:0, the
+// granularity G in 5:4 (01b global, 10b domain, 11b page, as CIRG and IIRG).
+// Context-cache invalidate (6.5.2.1): type 1. IOTLB invalidate (6.5.2.3):
+// type 2, DW and DR in bits 6 and 7, the domain id in 31:16; for a
+// page-selective one the high quadword holds the address in 63:12 and the
+// address mask AM in 5:0 (IH, bit 6, 0). Invalidation wait (6.5.2.8): type
+// 5, SW (bit 5: write the status data, bits 63:32, to the status address in
+// the high quadword) and FN (bit 6: what follows waits for it).
+constexpr uint64_t kQiContext = 1, kQiIotlb = 2, kQiWait = 5;
+constexpr uint64_t kQiGlobal = 1ull << 4, kQiDomain = 2ull << 4, kQiPage = 3ull << 4;
+constexpr uint64_t kQiDrainWrites = 1ull << 6, kQiDrainReads = 1ull << 7;
+constexpr uint64_t kQiWaitStatus = 1ull << 5, kQiWaitFence = 1ull << 6;
+// The queue: one page of 128-bit descriptors (IQA.QS = 0, DW = 0, 11.4.9.3).
+constexpr uint64_t kIqEntries = 4096 / 16;
+
 // Second-stage paging entries (9.8, legacy mode): read and write
 // permission. A non-leaf entry needs both for the pages below it to be
 // readable and writable; a leaf with R alone maps a read-only page
@@ -98,6 +119,10 @@ constexpr uint64_t kSlAddress = 0x000FFFFFFFFFF000ull;
 constexpr uint32_t kFstsPfo = 1u << 0;
 constexpr uint32_t kFstsPpf = 1u << 1;
 constexpr uint32_t kFstsClear = 0x71;
+// Invalidation queue error and invalidation time-out error (11.4.7.1): the
+// unit fetches no descriptor while either is set (6.5.2.10).
+constexpr uint32_t kFstsIqe = 1u << 4;
+constexpr uint32_t kFstsIte = 1u << 6;
 // The fault bit of a fault recording register's upper quadword (11.4.7.6).
 constexpr uint64_t kFrcdFault = 1ull << 63;
 
@@ -105,8 +130,23 @@ constexpr uint64_t kFrcdFault = 1ull << 63;
 // mode set, domain 0 is reserved (11.4.2, CM).
 constexpr uint64_t kDomain = 1;
 
+// A unit's invalidation queue (6.5.2): the ring, the next slot software
+// writes (the tail, in descriptors), and the word each wait descriptor's
+// status write sets to its sequence number.
+struct InvalidationQueue {
+  uint64_t* ring = nullptr;
+  uint64_t tail = 0;
+  volatile uint32_t* status = nullptr;
+  uint32_t seq = 0;
+};
+// The queue of the unit SetupDMAR set up.
+InvalidationQueue gQueue;
+
 struct Unit {
   uint64_t base = 0;  // the registers, mapped uncached at their address
+  // Its invalidation queue once on (EnableQueue), else null: register-based
+  // invalidation.
+  InvalidationQueue* iq = nullptr;
   uint64_t cap = 0, ecap = 0;
   uint64_t* root = nullptr;  // the root table
   uint64_t aw = 0;           // the address width of its domains (9.3)
@@ -161,9 +201,66 @@ void Command(const Unit& u, uint32_t bit, bool on, const char* what) {
   Await([&] { return ((Read32(u, kGstsReg) & bit) != 0) == on; }, what);
 }
 
+// Writes n descriptors and an invalidation wait (status write and fence)
+// behind them into u's queue, moves the tail and waits for the wait's
+// status write (6.5.2.8): the unit then has completed the n before it,
+// draining included (6.5.2.3, DR and DW; 6.5.4). The callers hold the
+// IOMMU's lock (gDmarLock, devmem_x64.cc) or run alone at boot, and each
+// call waits until the queue is empty again, so n + 1 < kIqEntries is all
+// the room needed. A queue error stops the stub (6.5.2.10).
+void Submit(const Unit& u, const uint64_t (*d)[2], uint64_t n, const char* what) {
+  InvalidationQueue& q = *u.iq;
+  uint32_t seq = ++q.seq;
+  for (uint64_t i = 0; i <= n; ++i) {
+    uint64_t* e = q.ring + 2 * q.tail;
+    e[0] = i < n ? d[i][0] : kQiWait | kQiWaitStatus | kQiWaitFence | uint64_t{seq} << 32;
+    e[1] = i < n ? d[i][1] : reinterpret_cast<uint64_t>(q.status);
+    q.tail = (q.tail + 1) % kIqEntries;
+  }
+  // The descriptors are in write-back memory, which the unit's queue reads
+  // snoop (11.4.3, C); x86 keeps these stores before the tail's.
+  __asm__ volatile("" ::: "memory");
+  Write64(u, kIqtReg, q.tail << 4);  // 11.4.9.2: QT in bits 18:4
+  Await([&] {
+    uint32_t fsts = Read32(u, kFstsReg);
+    if (fsts & (kFstsIqe | kFstsIte)) {
+      DisplayString("dmar: invalidation queue error: FSTS ");
+      DisplayHex(fsts, 8);
+      DisplayString(", IQERCD ");
+      DisplayHex(Read64(u, kIqercdReg), 16);
+      DisplayString(", during ");
+      DisplayString(what);
+      DisplayString("\n");
+      halt_forever();
+    }
+    return *q.status == seq;
+  }, what);
+}
+
+// Turns queued invalidation on for u (6.5.2): no register-based
+// invalidation is pending (each was waited for), the tail is 0, the queue's
+// address with QS = 0 (one page) and DW = 0 (128-bit descriptors), then
+// QIE. From then on every invalidation goes through the queue: with it on,
+// the registers must not be used (6.5.2).
+void EnableQueue(Unit& u) {
+  gQueue.ring = reinterpret_cast<uint64_t*>(AllocatePages(1));
+  gQueue.status = reinterpret_cast<volatile uint32_t*>(AllocatePages(1));
+  Write64(u, kIqtReg, 0);
+  Write64(u, kIqaReg, reinterpret_cast<uint64_t>(gQueue.ring));
+  Command(u, kQueuedInvalidation, true, "queued invalidation on");
+  u.iq = &gQueue;
+}
+
 // Global invalidation of the context cache, then of the IOTLB, each waited
-// for (6.5.1.1, 6.5.1.2; the order 6.6 asks for after SRTP).
+// for (6.5.1.1, 6.5.1.2, or the queue's 6.5.2.1, 6.5.2.3; the order 6.6 asks
+// for after SRTP).
 void InvalidateAll(const Unit& u) {
+  if (u.iq != nullptr) {
+    const uint64_t d[2][2] = {{kQiContext | kQiGlobal, 0},
+                              {kQiIotlb | kQiGlobal | kQiDrainReads | kQiDrainWrites, 0}};
+    Submit(u, d, 2, "global context-cache and IOTLB invalidation");
+    return;
+  }
   Write64(u, kCcmdReg, kCcmdGlobal);
   Await([&] { return (Read64(u, kCcmdReg) >> 63) == 0; }, "context-cache invalidation");
   uint64_t iotlb = 16 * EcapIro(u.ecap) + 8;  // 11.4.6.2
@@ -221,13 +318,25 @@ uint64_t AddressMask(uint64_t lo, uint64_t hi) {
 // paging-structure entries for the block too, although only leaf entries
 // change here. The unit may invalidate more than asked (IAIG). A unit that
 // reports it did not invalidate stops the stub: a device might still reach
-// memory that was unmapped.
+// memory that was unmapped. Through the queue (6.5.2.3) the same request is
+// made, but the unit reports no granularity: the report counts what was
+// asked for.
 void InvalidateIotlb(const Unit& u, uint64_t did, uint64_t lo, uint64_t hi) {
+  uint64_t am = AddressMask(lo, hi);
+  bool page = (u.cap & kCapPsi) != 0 && am <= CapMamv(u.cap);
+  if (u.iq != nullptr) {
+    uint64_t lo_word = kQiIotlb | (page ? kQiPage : kQiDomain) | did << 16;
+    if (u.cap & kCapDrd) lo_word |= kQiDrainReads;
+    if (u.cap & kCapDwd) lo_word |= kQiDrainWrites;
+    const uint64_t d[1][2] = {{lo_word, page ? ((lo >> (12 + am)) << (12 + am)) | am : 0}};
+    Submit(u, d, 1, "IOTLB invalidation");
+    ++(page ? gReport.iotlb_page_selective : gReport.iotlb_coarser);
+    return;
+  }
   uint64_t iva = 16 * EcapIro(u.ecap);  // 11.4.6.2
   uint64_t iotlb = iva + 8;
-  uint64_t am = AddressMask(lo, hi);
   uint64_t cmd = kIotlbIvt | kIotlbDomain | did << 32;
-  if ((u.cap & kCapPsi) != 0 && am <= CapMamv(u.cap)) {
+  if (page) {
     cmd = kIotlbIvt | kIotlbPage | did << 32;
     // Written only here, under the caller's lock and with no invalidation
     // pending (the last one was waited for), as 11.4.6.3 asks.
@@ -358,6 +467,20 @@ bool EnableUnit(Unit& u, const PciFunctionId& f) {
   if (status & kQueuedInvalidation) {
     Await([&] { return Read64(u, kIqhReg) == Read64(u, kIqtReg); }, "invalidation queue drain");
     Command(u, kQueuedInvalidation, false, "queued invalidation off");
+  }
+  // VER_REG (11.4.1): major in bits 7:4, minor in 3:0. Register-based
+  // invalidation works only up to major version 5 (6.5); the queue, where
+  // the unit has one, is used either way.
+  uint32_t version = Read32(u, kVerReg);
+  DisplayString("dmar: version ");
+  DisplayUint64((version >> 4) & 0xF);
+  DisplayString(".");
+  DisplayUint64(version & 0xF);
+  if (u.ecap & kEcapQi) {
+    EnableQueue(u);
+    DisplayString(", invalidation: queued (ECAP.QI 1)\n");
+  } else {
+    DisplayString(", invalidation: register-based (ECAP.QI 0)\n");
   }
   if (status & kInterruptRemapping) {
     DisplayString("dmar: interrupt remapping is on (left as found here; see "

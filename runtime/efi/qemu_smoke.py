@@ -525,7 +525,8 @@ def nic_check(serial, nic, cm):
 def iommu_ok(text, nic, cm):
     """The IOMMU lines for the function handed out: bus mastering off
     everywhere, then the function's context entry with translation on, the
-    unit's caching mode as QEMU was told, bus mastering on for the function
+    unit's caching mode as QEMU was told, its version line with queued
+    invalidation (QEMU's intel-iommu has ECAP.QI), bus mastering on for the function
     and the bridges above it (one behind the root port, none on the root
     bus), three fault polls with no fault, and the PCI Express device
     control line (behind the root port) or its absence."""
@@ -534,6 +535,7 @@ def iommu_ok(text, nic, cm):
                   r"in domain 1, nothing mapped$", text, re.M)
     unit = re.search(r"^dmar: setting up the unit at [0-9a-f]+: cap [0-9a-f]+ ecap [0-9a-f]+"
                      r"( \(caching mode\))?$", text, re.M)
+    queued = re.search(r"^dmar: version \d+\.\d+, invalidation: queued \(ECAP\.QI 1\)$", text, re.M)
     bridges = "1" if nic == "root-port" else "0"
     on = re.search(r"^pci: bus mastering on for ([0-9a-f]{2}:[0-9a-f]{2}\.[0-7]) \(command "
                    r"[0-9a-f]{4}\) and %s bridges above it$" % bridges, text, re.M)
@@ -547,6 +549,7 @@ def iommu_ok(text, nic, cm):
             [int(x, 16) for x in f.groups()] == [int(x, 16) for x in c.groups()] and
             (int(f.group(1), 16) != 0) == (nic == "root-port") and
             unit is not None and (unit.group(1) is not None) == (cm == "on") and
+            queued is not None and
             on is not None and on.group(1) == "%s:%s.%s" % f.groups() and
             sorted(p for p, _ in polls) == ["before the unit runs", "bus mastering on",
                                             "translation on"] and

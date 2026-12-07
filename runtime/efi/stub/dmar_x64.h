@@ -42,8 +42,10 @@ struct DmarReport {
   uint64_t faults;           // faults recorded, all polls
   uint64_t first_fault_hi, first_fault_lo;  // the first fault record
   uint64_t records[8][2];  // the first 8 fault records (hi, lo), all polls
-  // IOTLB invalidations by DmarMapIdentity and DmarUnmap, by the granularity
-  // the unit reports it used: page-selective, or coarser (domain or global).
+  // IOTLB invalidations by DmarMapIdentity and DmarUnmap, by granularity:
+  // page-selective, or coarser (domain or global). Through the registers,
+  // the one the unit reports it used; through the queue, which reports none,
+  // the one asked for.
   uint64_t iotlb_page_selective, iotlb_coarser;
   // Second-stage table changes: calls of DmarMapIdentity and DmarUnmap.
   uint64_t table_writes;
