@@ -295,7 +295,9 @@ KRAKEN_SCC_ABI void SccRtUnpark(SccTcb* t);
    (gs:0) may be in use (the thread may be parked inside scc_rt_park on that
    stack), so a routine must neither store to the TCB nor switch to the
    kernel stack. Slot 4 (unpark) has an entry that does neither; slot 5
-   (abort) ends the unit and never returns, so it may. Every other slot's
+   (abort) ends the unit and never returns, so it may. The leaf entries of
+   slots 16, 20, 22 and 23 (devmem_x64.cc) do neither either, but handlers
+   may not lend or take back yet, so they keep the guard. Every other slot's
    entry starts with KRAKEN_KABI_GUARD(n): in handler context it ends the
    unit with a fault frame naming slot n (SccKabiFromHandler), before any
    store and before any stack switch. It uses only r11 (no argument
@@ -306,6 +308,20 @@ extern "C" const uint64_t gIsrStackBytes;  // stub_x64.cc: IST 1's size
   "  subq gIsrStackBytes(%rip), %r11\n  cmpq %r11, %rsp\n  jb 1f\n"     \
   "  movl $" #n ", %edi\n  movq (%rsp), %rsi\n  jmp SccKabiFromHandler\n" \
   "1:\n"
+/* A slot's full entry (runtime_x64.cc, SccKabiEntry), as assembler text:
+   the symbol `name`, slot n's guard, the unit's callee-saved registers and
+   rsp into the TCB, the kernel stack, `callq target`, and back. */
+#define KRAKEN_KABI_ENTRY_CALL(name, n, target)                               \
+  ".globl " name "\n" name ":\n"                                              \
+  KRAKEN_KABI_GUARD(n)                                                        \
+  "  movq %rbx, %fs:184\n  movq %rbp, %fs:208\n  movq %r12, %fs:256\n"        \
+  "  movq %r13, %fs:264\n  movq %r14, %fs:272\n  movq %r15, %fs:280\n"        \
+  "  movq %rsp, %fs:216\n  movq %gs:0, %rsp\n"                                \
+  "  callq " target "\n"                                                      \
+  "  movq %fs:216, %rsp\n"                                                    \
+  "  movq %fs:184, %rbx\n  movq %fs:208, %rbp\n  movq %fs:256, %r12\n"        \
+  "  movq %fs:264, %r13\n  movq %fs:272, %r14\n  movq %fs:280, %r15\n"        \
+  "  ret\n"
 /* The guard's fault: slot n was called from handler context, at the
    unit's return address ret. Never returns. */
 extern "C" [[noreturn]] KRAKEN_SCC_ABI void SccKabiFromHandler(uint64_t slot, uint64_t ret);

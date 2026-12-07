@@ -7,7 +7,7 @@
 #include "pci_x64.h"
 #include "dmar_x64.h"
 #include "devmem_x64.h"
-#if KRAKEN_DEVMEM_SELFTEST
+#if KRAKEN_DEVMEM_SELFTEST || KRAKEN_DEVMEM_TIMING
 #include "devmem_selftest_x64.h"
 #endif
 #include "board_check_x64.h"
@@ -948,7 +948,7 @@ static void SetupPciFunctions() {
 #if !defined(KRAKEN_DEVMEM_POOL_MB)
 #error "build with runtime/efi/build.sh: it says how large the device-memory pool is"
 #endif
-static_assert(KRAKEN_DEVMEM_POOL_MB >= 1 && KRAKEN_DEVMEM_POOL_MB <= 64);
+static_assert(KRAKEN_DEVMEM_POOL_MB >= 1 && KRAKEN_DEVMEM_POOL_MB <= 1024);
 
 // The raw unit's start block (start.h), alone in a zeroed page, or nullptr
 // if the unit needs a function the stub did not accept: then it is not run.
@@ -1682,6 +1682,14 @@ void Handoff() {
   SetupBootstrap();
   MapRuntimeStartImage();
   SetupPciFunctions();
+#if KRAKEN_DEVMEM_TIMING
+  // DEVMEM_TIMING=1 (build.sh): the lend routines' cost on the function
+  // handed out (the RTL8168 or the virtio-net function), one screen of
+  // results, then halt; no unit runs.
+  DevMemTimingScreen(gHaveRtl8168      ? reinterpret_cast<uint64_t>(&gRtl8168Object)
+                     : gHaveVirtioNet ? reinterpret_cast<uint64_t>(&gVirtioNetObject)
+                                      : 0);
+#endif
 #if KRAKEN_DEVMEM_SELFTEST
   // DEVMEM_SELFTEST=1 (build.sh): the device-memory self-test, on the
   // virtio-net function; the unit then runs as usual.

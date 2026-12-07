@@ -17,7 +17,8 @@
  * physically contiguous, aligned to at least 4096 bytes, zeroed, never moved,
  * never freed and never reused, also after an unmap. Its bookkeeping lives
  * out of line, in a fixed table here: nothing is stored in the memory itself.
- * Creation can fail (null); it never aborts.
+ * Creation can fail (null); it never aborts. (A lendable buffer, slots
+ * 18-23, keeps its bookkeeping on its own header page instead; below.)
  *
  * What a bus word is: the address of the memory it maps (bus address =
  * virtual address = physical address), so a device's second-stage table maps
@@ -44,7 +45,8 @@ constexpr uint64_t kDeviceObjectMagic = 0x424f564544434353ull;
 
 // The largest alignment a creation may ask for (a power of two).
 constexpr uint64_t kDevMemMaxAlign = uint64_t{1} << 21;
-// Creations the out-of-line table records; one more fails.
+// Creations (slot 14) the out-of-line table records; one more fails.
+// Lendable buffers are not in it: they have no limit but the pool's.
 constexpr uint64_t kDevMemRecords = 256;
 // Devices one allocation may be mapped for at a time.
 constexpr uint64_t kDevMemMapsPerAlloc = 4;
@@ -91,6 +93,10 @@ void DevMemSeal();
 // The lend mode of the accepted handle h (enforced if h is none).
 LendMode DevMemLendMode(uint64_t h);
 
+// The translation domain DevMemAddDevice was given for the accepted handle
+// h, or null.
+DmarDomain* DevMemDeviceDomain(uint64_t h);
+
 /* scc_rt_devmem_create (slot 14): `bytes` of zeroed device memory, aligned
    to `align`, created for the device `dev`. Returns the memory's address, or
    0, creating nothing, if dev is not a device handle, bytes is 0, align is
@@ -136,8 +142,8 @@ KRAKEN_SCC_ABI void SccRtDevmemUnmap(uint64_t dev, uint64_t bus);
    - scc_rt_ln_try (18): 1, having reserved a buffer of k cells for dev
      (the pool taken and the heap budget charged now, so ln_new cannot
      fail), or 0, reserving nothing: dev is not a device handle with a
-     translation domain, k is 0 or too large, or the pool, the record
-     table or the budget cannot take it.
+     translation domain, k is 0 or too large, or the pool or the budget
+     cannot take it (a buffer takes no entry in the creations' table).
    - scc_rt_ln_new (19): the cells of a buffer ln_try reserved for (dev, k);
      without one the unit ends with a fault frame (WeakCore: a program
      reaches lnNew only after lnTry said nonzero). Vouched: maps the cells
@@ -162,6 +168,47 @@ KRAKEN_SCC_ABI void SccRtDevmemUnmap(uint64_t dev, uint64_t bus);
      mapped for dev or its domain. Unmap is slot 16's. Vouched: the bus word
      of the existing mapping, for the device the buffer was made for only;
      slot 16 then ends the read-only use as bookkeeping. */
+/* A lendable buffer's header page (the page below its cells, which no
+   device is ever given) holds its whole record, so that finding it from the
+   cells' address q takes no search: the kernel's part from q - 4096 on, and
+   the words right below the cells, in the cells' last cache line below:
+     q - 8   scc's array header (the unit's; the kernel never writes it)
+     q - 16  the state word (below)
+     q - 24  the owner: the device handle ln_try made the buffer for
+     q - 32  k, the buffer's cell count
+     q - 40  the collector's word: 0 until a collector exists; neither the
+             unit nor the lend routines ever write it, so the collector's
+             marks can live here and never in the state word
+     q - 48  the next buffer (its cells' address) the owner made, or 0
+   The kernel's checks first find q - 4096 among the header pages it made
+   (a bitmap over the pool's pages), so that no other memory is read as a
+   record.
+   The state word: bits 0-1 the state (kLendReserved: ln_try made it, ln_new
+   has not handed it out; kLendFree: the unit's; kLendLent; kLendHandedOut:
+   devmap_o handed out its bus word), bit 2 set if the owner's lend mode is
+   vouched, bits 3-5 the owner's index in the kernel's device table, bits
+   8-15 kLendTag, bits 32-63 the number of the last collector cycle in which
+   the buffer was created, lent, taken back or mapped (gLendCycle's).
+   The routines of slots 16, 20, 22 and 23 change a vouched buffer's state
+   in a leaf entry with no TCB access and no stack switch (runtime_x64.cc):
+   one load of the state word decides; an enforced buffer's word never
+   matches what the leaf looks for, so it goes on to the full entry, as do
+   every refusal and every broken contract. */
+constexpr uint64_t kLendStateMask = 3;
+constexpr uint64_t kLendReserved = 0, kLendFree = 1, kLendLent = 2, kLendHandedOut = 3;
+constexpr uint64_t kLendVouched = 4;
+constexpr uint64_t kLendDeviceShift = 3, kLendDeviceMask = uint64_t{7} << kLendDeviceShift;
+constexpr uint64_t kLendTag = uint64_t{0xB5} << 8;
+constexpr uint64_t kLendCycleShift = 32;
+// Byte offsets below the cells.
+constexpr uint64_t kLendStateBelow = 16, kLendOwnerBelow = 24, kLendCellsBelow = 32,
+                   kLendCollectorBelow = 40, kLendNextBelow = 48;
+
+// The current collector cycle's number, shifted by kLendCycleShift: what
+// each change of a lendable buffer's state writes into its state word's
+// high half. 0 while there is no collector.
+extern "C" uint64_t gLendCycle;
+
 KRAKEN_SCC_ABI uint64_t SccRtLnTry(uint64_t dev, uint64_t k);
 KRAKEN_SCC_ABI uint64_t SccRtLnNew(uint64_t dev, uint64_t k);
 KRAKEN_SCC_ABI uint64_t SccRtLend(uint64_t dev, uint64_t q);

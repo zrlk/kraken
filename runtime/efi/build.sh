@@ -24,6 +24,13 @@
 #         drive the virtio-net function through device memory it creates
 #         and maps with kernel routines 14-16, before the unit runs
 #         (stub/devmem_selftest_x64.h), for qemu_smoke.py --devmem to check.
+# DEVMEM_TIMING=1 (x64 only) builds the lend routines' timing image, into
+#         .lake/efi/x64-timing/ (with LEND_MODE=vouched, -timing-vouched):
+#         KRAKEN_DEVMEM_TIMING, which makes the stub time the lend routines
+#         on the function it hands out (stub/devmem_selftest_x64.h,
+#         DevMemTimingScreen), show one screen of results and halt; the
+#         unit does not run. For the board: RAW_UNIT_START=rtl8168. The pool
+#         defaults to 80 MiB here (the capacity row makes 8192 buffers).
 # IRQ_SELFTEST=1 (x64 only) builds the interrupt self-test image, into
 #         .lake/efi/x64-irqtest/: KRAKEN_IRQ_SELFTEST, which makes the stub
 #         send itself interrupts before the unit runs (stub_x64.cc,
@@ -95,7 +102,7 @@
 #         or decimal text offsets of the unit, with GC_VERIFY) also plants a
 #         one-shot breakpoint at each and collects there for the thread
 #         running at that pc (stub/gcmark_x64.h).
-# DEVMEM_POOL_MB=N (1 to 64, default 4) sets the size of the x64 image's
+# DEVMEM_POOL_MB=N (1 to 1024, default 4) sets the size of the x64 image's
 #         device-memory pool (stub/devmem_x64.h), reserved at boot, from
 #         which units create the memory they hand to devices.
 # HEAP_MB=N (1 to 4095, default 64, scc's default heapBytes) sets the x64
@@ -176,7 +183,13 @@ BOARD_IOMMU_DEVICE=${BOARD_IOMMU_DEVICE:-10ec:8168}
 BOARD_READOUTS=${BOARD_READOUTS:-1}
 case "$BOARD_READOUTS" in 0|1) ;; *) echo "BOARD_READOUTS: 0 or 1, not $BOARD_READOUTS" >&2; exit 2 ;; esac
 BOARD_DMA_TEST=${BOARD_DMA_TEST:-1}
-DEVMEM_POOL_MB=${DEVMEM_POOL_MB:-4}
+DEVMEM_TIMING=${DEVMEM_TIMING:-0}
+case "$DEVMEM_TIMING" in 0|1) ;; *) echo "DEVMEM_TIMING: 0 or 1, not $DEVMEM_TIMING" >&2; exit 2 ;; esac
+if [ "$DEVMEM_TIMING" = 1 ]; then
+  DEVMEM_POOL_MB=${DEVMEM_POOL_MB:-80}
+else
+  DEVMEM_POOL_MB=${DEVMEM_POOL_MB:-4}
+fi
 HEAP_MB=${HEAP_MB:-64}
 case "$HEAP_MB" in
   [1-9]|[1-9][0-9]|[1-9][0-9][0-9]|[1-3][0-9][0-9][0-9]|40[0-8][0-9]|409[0-5]) ;;
@@ -195,8 +208,8 @@ if ! [[ "$PARK_TEST_TICKS" =~ ^[0-9]{1,6}$ ]]; then
 fi
 case "$IRQ_SELFTEST" in 0|1|2) ;; *) echo "IRQ_SELFTEST: 0, 1 or 2, not $IRQ_SELFTEST" >&2; exit 2 ;; esac
 case "$DEVMEM_POOL_MB" in
-  [1-9]|[1-5][0-9]|6[0-4]) ;;
-  *) echo "DEVMEM_POOL_MB: 1 to 64, not $DEVMEM_POOL_MB" >&2; exit 2 ;;
+  [1-9]|[1-9][0-9]|[1-9][0-9][0-9]|10[01][0-9]|102[0-4]) ;;
+  *) echo "DEVMEM_POOL_MB: 1 to 1024, not $DEVMEM_POOL_MB" >&2; exit 2 ;;
 esac
 case "$BOARD_DMA_TEST" in 0|1) ;; *) echo "BOARD_DMA_TEST: 0 or 1, not $BOARD_DMA_TEST" >&2; exit 2 ;; esac
 BOARD_COUNTDOWN_S=${BOARD_COUNTDOWN_S:-60}
@@ -322,14 +335,21 @@ isa_config() {
     if [ "$GC_VERIFY" != 0 ]; then
       srcs+=(gcmark_x64)
     fi
+    if [ "$DEVMEM_SELFTEST" = 1 ] && [ "$DEVMEM_TIMING" = 1 ]; then
+      echo "DEVMEM_SELFTEST=1 and DEVMEM_TIMING=1: one or the other" >&2
+      exit 2
+    fi
     if [ "$DEVMEM_SELFTEST" = 1 ]; then
       d=$d-devmem
+      srcs+=(devmem_selftest_x64)
+    elif [ "$DEVMEM_TIMING" = 1 ]; then
+      d=$d-timing
       srcs+=(devmem_selftest_x64)
     fi
     if [ "$LEND_MODE" = vouched ]; then
       d=$d-vouched
     fi
-    cflags+=("-DKRAKEN_DEVMEM_SELFTEST=$DEVMEM_SELFTEST")
+    cflags+=("-DKRAKEN_DEVMEM_SELFTEST=$DEVMEM_SELFTEST" "-DKRAKEN_DEVMEM_TIMING=$DEVMEM_TIMING")
     if [ "$IRQ_SELFTEST" = 1 ]; then
       d=$d-irqtest
     elif [ "$IRQ_SELFTEST" = 2 ]; then
@@ -435,6 +455,10 @@ build_isa() {
 
 if [ "$DEVMEM_SELFTEST" = 1 ] && [ "${1:-all}" != x64 ]; then
   echo "DEVMEM_SELFTEST=1: x64 only (build.sh x64)" >&2
+  exit 2
+fi
+if [ "$DEVMEM_TIMING" = 1 ] && [ "${1:-all}" != x64 ]; then
+  echo "DEVMEM_TIMING=1: x64 only (build.sh x64)" >&2
   exit 2
 fi
 if [ "$IRQ_SELFTEST" != 0 ] && [ "${1:-all}" != x64 ]; then

@@ -428,18 +428,13 @@ const void* const gSccKabiTarget[kSccKabiSlotCount] = {
      what they point at), keeping the results in rax and rdx.
    A routine with stack arguments (spawn's words past the sixth) must read
    them from the unit's stack, tcb->gprs.rsp + 8 on. Slot 10 (scc_rt_grow)
-   has its own entry (runtime.asm, SccRtGrow), which does the same. */
-#define KRAKEN_KABI_ENTRY(n)                                                  \
-  ".globl SccKabiEntry" #n "\nSccKabiEntry" #n ":\n"                          \
-  KRAKEN_KABI_GUARD(n)                                                        \
-  "  movq %rbx, %fs:184\n  movq %rbp, %fs:208\n  movq %r12, %fs:256\n"        \
-  "  movq %r13, %fs:264\n  movq %r14, %fs:272\n  movq %r15, %fs:280\n"        \
-  "  movq %rsp, %fs:216\n  movq %gs:0, %rsp\n"                                \
-  "  callq *gSccKabiTarget+8*" #n "(%rip)\n"                                  \
-  "  movq %fs:216, %rsp\n"                                                    \
-  "  movq %fs:184, %rbx\n  movq %fs:208, %rbp\n  movq %fs:256, %r12\n"        \
-  "  movq %fs:264, %r13\n  movq %fs:272, %r14\n  movq %fs:280, %r15\n"        \
-  "  ret\n"
+   has its own entry (runtime.asm, SccRtGrow), which does the same. Slots
+   16, 20, 22 and 23 have leaf entries (devmem_x64.cc, SccKabiLeaf<n>) that
+   go on to these, named SccKabiFull<n> there, for all but a vouched
+   buffer's usual case. */
+#define KRAKEN_KABI_ENTRY(n) KRAKEN_KABI_ENTRY_NAMED("SccKabiEntry" #n, n)
+#define KRAKEN_KABI_ENTRY_NAMED(name, n) \
+  KRAKEN_KABI_ENTRY_CALL(name, n, "*gSccKabiTarget+8*" #n "(%rip)")
 // Slot 5 (abort) keeps the standard entry without the guard: it never
 // returns, so its stores to the TCB and its use of the kernel stack harm
 // nothing even in handler context. Slot 4 (unpark) has its own entry below.
@@ -454,10 +449,12 @@ __asm__(".text\n" KRAKEN_KABI_ENTRY(0) KRAKEN_KABI_ENTRY(1) KRAKEN_KABI_ENTRY(2)
         KRAKEN_KABI_ENTRY(3) KRAKEN_KABI_ENTRY_UNGUARDED(5) KRAKEN_KABI_ENTRY(6)
         KRAKEN_KABI_ENTRY(7) KRAKEN_KABI_ENTRY(8) KRAKEN_KABI_ENTRY(9) KRAKEN_KABI_ENTRY(11)
         KRAKEN_KABI_ENTRY(12) KRAKEN_KABI_ENTRY(13) KRAKEN_KABI_ENTRY(14)
-        KRAKEN_KABI_ENTRY(15) KRAKEN_KABI_ENTRY(16) KRAKEN_KABI_ENTRY(17)
-        KRAKEN_KABI_ENTRY(18) KRAKEN_KABI_ENTRY(19) KRAKEN_KABI_ENTRY(20)
-        KRAKEN_KABI_ENTRY(21) KRAKEN_KABI_ENTRY(22) KRAKEN_KABI_ENTRY(23));
+        KRAKEN_KABI_ENTRY(15) KRAKEN_KABI_ENTRY_NAMED("SccKabiFull16", 16)
+        KRAKEN_KABI_ENTRY(17) KRAKEN_KABI_ENTRY(18) KRAKEN_KABI_ENTRY(19)
+        KRAKEN_KABI_ENTRY_NAMED("SccKabiFull20", 20) KRAKEN_KABI_ENTRY(21)
+        KRAKEN_KABI_ENTRY_NAMED("SccKabiFull22", 22) KRAKEN_KABI_ENTRY_NAMED("SccKabiFull23", 23));
 #undef KRAKEN_KABI_ENTRY
+#undef KRAKEN_KABI_ENTRY_NAMED
 #undef KRAKEN_KABI_ENTRY_UNGUARDED
 static_assert(offsetof(Cpu, stack_top) == 0, "the slot entries read it at gs:0");
 static_assert(offsetof(Cpu, isr_stack_top) == 16, "KRAKEN_KABI_GUARD reads it at gs:16");
@@ -485,9 +482,9 @@ extern "C" [[noreturn]] KRAKEN_SCC_ABI void SccKabiFromHandler(uint64_t slot, ui
 }
 extern "C" void SccKabiEntry0(), SccKabiEntry1(), SccKabiEntry2(), SccKabiEntry3(), SccKabiEntry4(), SccKabiEntry5(),
     SccKabiEntry6(), SccKabiEntry7(), SccKabiEntry8(), SccKabiEntry9(), SccKabiEntry11(),
-    SccKabiEntry12(), SccKabiEntry13(), SccKabiEntry14(), SccKabiEntry15(), SccKabiEntry16(),
-    SccKabiEntry17(), SccKabiEntry18(), SccKabiEntry19(), SccKabiEntry20(), SccKabiEntry21(),
-    SccKabiEntry22(), SccKabiEntry23();
+    SccKabiEntry12(), SccKabiEntry13(), SccKabiEntry14(), SccKabiEntry15(), SccKabiLeaf16(),
+    SccKabiEntry17(), SccKabiEntry18(), SccKabiEntry19(), SccKabiLeaf20(), SccKabiEntry21(),
+    SccKabiLeaf22(), SccKabiLeaf23();
 
 const void* KabiRoutine(uint64_t n) { return gSccKabiTarget[n]; }
 
@@ -505,9 +502,9 @@ const SccKabi gKabi = {{
     KABI(SccKabiEntry6),     KABI(SccKabiEntry7),     KABI(SccKabiEntry8),
     KABI(SccKabiEntry9),     KABI_GROW,               KABI(SccKabiEntry11),
     KABI(SccKabiEntry12),    KABI(SccKabiEntry13),    KABI(SccKabiEntry14),
-    KABI(SccKabiEntry15),    KABI(SccKabiEntry16),    KABI(SccKabiEntry17),
-    KABI(SccKabiEntry18),    KABI(SccKabiEntry19),    KABI(SccKabiEntry20),
-    KABI(SccKabiEntry21),    KABI(SccKabiEntry22),    KABI(SccKabiEntry23),
+    KABI(SccKabiEntry15),    KABI(SccKabiLeaf16),     KABI(SccKabiEntry17),
+    KABI(SccKabiEntry18),    KABI(SccKabiEntry19),    KABI(SccKabiLeaf20),
+    KABI(SccKabiEntry21),    KABI(SccKabiLeaf22),     KABI(SccKabiLeaf23),
 }};
 #undef KABI
 #undef KABI_ALLOC

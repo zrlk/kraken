@@ -84,7 +84,11 @@ sent from the taken-back buffer mapped read-only; and in the capture frames
 1, 2, 4, 5 and 7 with their markers (the device read the buffer's bytes) and
 no frame 3 or 6 (QEMU completes the blocked request with other bytes, so a
 frame without the marker may appear, as may frames the firmware sent during
-boot). --lend-mode vouched, for the image of DEVMEM_SELFTEST=1
+boot). The self-test also prints the rows of the lend routines' timing
+(DEVMEM_TIMING_ROWS, "devmem timing: ..."), each with its least and median
+cycles, and "devmem timing: done, failures 0": PASS needs every row, none
+failed; the numbers are not checked (under QEMU they are no measurement).
+--lend-mode vouched, for the image of DEVMEM_SELFTEST=1
 LEND_MODE=vouched (.lake/efi/x64-devmem-vouched/): the function's device
 line must say "lend mode vouched", frame 6 is sent (the taken-back buffer
 stays mapped) and the vouched lend, take-back and devmap_o do no IOMMU work. Run with caching-mode=on
@@ -227,7 +231,11 @@ NIC_DEVICE = ("virtio-net-pci,disable-legacy=on,iommu_platform=on,romfile=,mac="
 # (--lend-mode; build.sh LEND_MODE), and the marked frames the capture must
 # hold: frame 6 goes out only in vouched mode (the taken-back buffer stays
 # mapped), frame 3 never.
-DEVMEM_CHECKS = {"enforced": 77, "vouched": 78}
+DEVMEM_CHECKS = {"enforced": 78, "vouched": 79}
+# The rows of the lend routines' timing (DevMemTiming) the self-test
+# prints, each "devmem timing: <row> ...: min M, median N cycles per ...":
+# a functional check only (QEMU's cycles are not the hardware's).
+DEVMEM_TIMING_ROWS = ["E0", "E1", "E2", "V1", "N1", "V2", "N2", "V3", "I1", "I2"]
 DEVMEM_FRAMES = {"enforced": [b"1", b"2", b"4", b"5", b"7"],
                  "vouched": [b"1", b"2", b"4", b"5", b"6", b"7"]}
 # Set by --lend-mode (default enforced): the image's LEND_MODE.
@@ -659,6 +667,9 @@ def devmem_check(serial, pcap):
     (ok, lines)."""
     lines = re.findall(r"^devmem selftest: .*$", serial, re.M)
     oks = [l for l in lines if l.endswith(": ok")]
+    timing = re.findall(r"^devmem timing: .*$", serial, re.M)
+    rows = [m.group(1) for m in (re.match(r"^devmem timing: (\w\d) .*: min \d+, median \d+ "
+                                          r"cycles per \w+$", l) for l in timing) if m]
     marked = [f[f.find(DEVMEM_MARKER) + len(DEVMEM_MARKER):][:1] for f in pcap_frames(pcap)
               if DEVMEM_MARKER in f]
     # The function's device line, the first the stub prints, gives its mode.
@@ -667,8 +678,10 @@ def devmem_check(serial, pcap):
     ok = (len(oks) == DEVMEM_CHECKS[LEND_MODE] and
           not any(l.endswith("FAILED") for l in lines) and
           "devmem selftest: done, failures 0" in lines and
+          rows == DEVMEM_TIMING_ROWS and "devmem timing: done, failures 0" in timing and
           marked == DEVMEM_FRAMES[LEND_MODE] and mode is not None and mode.group(1) == LEND_MODE)
     frames = pcap_frames(pcap)
+    lines += timing
     return ok, lines + ["capture: %d frames, %d with the marker, numbered %s" % (
         len(frames), len(marked), ",".join(m.decode(errors="replace") for m in marked)),
         "capture: (length, source, EtherType): " + ", ".join(

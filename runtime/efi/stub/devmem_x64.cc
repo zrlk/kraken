@@ -26,31 +26,42 @@ struct Mapping {
                   // not read yet
 };
 
-// One creation: [base, base + bytes), whole pages. Never removed.
-// A lendable buffer (scc_rt_ln_try / scc_rt_ln_new) is a record too: its
-// cells start a page into it, at `cells` (page-aligned), so that the word
-// below them, scc's array header, lies on a page the device is never given;
-// only the cells' pages [cells, base + bytes) are ever mapped.
+// One creation (slot 14): [base, base + bytes), whole pages. Never removed.
 struct Record {
   uint64_t base, bytes;
   uint64_t created_for;  // the device handle create was given
   Mapping map[kDevMemMapsPerAlloc];
-  bool lendable;     // made by ln_try; then the fields below
-  bool reserved;     // ln_try reserved it; ln_new has not handed it out yet
-  uint64_t cells;    // the cells' address (ln_new's result, the token, the bus word)
-  uint64_t k;        // its cells (8 bytes each)
-  uint64_t lent_to;  // the device it is lent to (lend), 0 while it is the unit's
-  bool peeked;       // vouched: devmap_o handed out its bus word (slot 16 ends it)
 };
+
+// A lendable buffer (scc_rt_ln_try / scc_rt_ln_new): [base, base + bytes),
+// its cells a page into it, at q = base + 4096 (page-aligned), so that the
+// words below them, scc's array header and the buffer's own words
+// (devmem_x64.h), lie on a page the device is never given; only the cells'
+// pages [q, base + bytes) are ever mapped. This part of its record is at
+// base, the start of that header page.
+struct LendRecord {
+  uint64_t base, bytes;
+  uint64_t lent_to;        // the device it is lent to (lend), 0 while it is the unit's
+  uint64_t reserved_next;  // the owner's next reservation ln_new has not handed out
+  Mapping map[kDevMemMapsPerAlloc];  // enforced: its live mappings
+};
+static_assert(sizeof(LendRecord) <= 4096 - kLendNextBelow);
 
 // Every device may map an allocation at once: the "mapped for 4 devices"
 // refusal in map is a guard that a larger kDevMemDevices would reach.
 static_assert(kDevMemDevices <= kDevMemMapsPerAlloc);
+// The state word has 3 bits for the owner's index.
+static_assert(kDevMemDevices <= 8);
 
 struct Device {
   uint64_t handle;
   DmarDomain* domain;
   LendMode mode;  // set at DevMemAddDevice only; no routine a unit calls changes it
+  uint32_t lock;  // over the records of the lendable buffers made for it
+  uint64_t buffers;   // the last buffer made for it (its cells), the list
+                      // going on through each buffer's q - 48 word, or 0
+  uint64_t reserved;  // its last reservation ln_new has not handed out, the
+                      // list going on through LendRecord::reserved_next, or 0
 };
 
 uint64_t gPoolLo = 0, gPoolHi = 0;  // the pool, [lo, hi)
@@ -60,37 +71,56 @@ uint64_t gRecordCount = 0;
 uint64_t gRecordLimit = kDevMemRecords;  // lowered only by the self-test
 Device gDevices[kDevMemDevices];
 uint64_t gDeviceCount = 0;
-uint64_t gRefusedUnmaps = 0;
+uint64_t gRefusedUnmaps = 0;  // atomic: counted under different locks
 bool gSealed = false;  // DevMemSeal: the device table is fixed
 
 // What devmem_unmap, take_back and the collector must leave alone, in
-// both modes: a lent buffer (lent_to != 0) and a buffer with a live
-// mapping are roots for the collector, never reclaimed while lent.
-// Reclaim by reachability (not built): DevMemReclaimLendable(cells), called
-// from the collector's sweep of device-pool memory when a lendable
-// buffer's cells are unreachable and it is not lent, before its pages go
-// back on any free list (the pool is a bump allocator today): in vouched
-// mode it must first DmarUnmap the cells for the device they were made for
-// (leaf entries cleared, IOTLB invalidated with draining, waited for), in
-// enforced mode only a live devmap_o mapping; then the record is freed. A
-// lent buffer whose token is unreachable cannot be reclaimed until its
-// device is quiesced.
+// both modes: a lent buffer (state lent) and a buffer with a live mapping
+// or handed out read-only are roots for the collector, never reclaimed
+// while lent. Reclaim by reachability (not built): the collector's sweep
+// walks each device's list of buffers (Device::buffers) and may reclaim a
+// buffer only if its state is free, the collector did not mark it, and
+// its state word's cycle is older than the cycle being swept (a take-back
+// after marking ended writes the current one). A reclaimed vouched buffer
+// stays mapped for its device and goes on that device's own free list,
+// from which ln_try takes first (zeroing the cells again); it is unmapped
+// only if it leaves that device. An enforced buffer the sweep may reclaim
+// has no mapping. Reclaiming credits the buffer's charge back to the heap
+// budget, and an ln_try the pool or the budget refuses will start a cycle
+// and return 0 at once, without waiting for it. A lent buffer whose token
+// is unreachable cannot be reclaimed until its device is quiesced.
 
-// One lock over the pool, the records and the IOMMU changes map and unmap
-// make (the invalidation registers are the unit's, shared by all callers).
-// Threads on any CPU may call the routines; interrupt handlers never do.
-// Note for the threads work: a vouched lend, take_back or devmap_o does no
-// IOMMU work, but takes this lock, so on another CPU it can wait as long as
-// an enforced map or unmap holds it through its IOTLB invalidation wait.
-// With one unit thread nothing waits. A vouched path that needs a bound
-// then wants per-record state taken with cas, or a lock per domain.
+// The locks. gLock is over the pool, the creations' records, the device
+// table and the header-page bitmap; each device's lock (Device::lock) is
+// over the records of its lendable buffers; gDmarLock is over the IOMMU
+// changes (the invalidation registers are the unit's, shared by every
+// domain). Order: a device's lock, then gLock, then gDmarLock. Threads on
+// any CPU may call the routines; interrupt handlers never do. A vouched
+// lend, take_back, devmap_o and the end of a devmap_o take no lock at all
+// (the leaf entries); their slow paths take the owner's lock, which no
+// IOMMU wait of another device ever holds.
 uint32_t gLock = 0;
-struct Locked {
-  Locked() {
-    while (__atomic_exchange_n(&gLock, 1, __ATOMIC_ACQUIRE) != 0) cpu_relax();
+uint32_t gDmarLock = 0;
+struct Hold {
+  explicit Hold(uint32_t* l) : l_(l) {
+    while (__atomic_exchange_n(l_, 1, __ATOMIC_ACQUIRE) != 0) cpu_relax();
   }
-  ~Locked() { __atomic_store_n(&gLock, 0, __ATOMIC_RELEASE); }
+  ~Hold() { __atomic_store_n(l_, 0, __ATOMIC_RELEASE); }
+  uint32_t* l_;
 };
+struct Locked : Hold {
+  Locked() : Hold(&gLock) {}
+};
+
+bool MapRange(DmarDomain* d, uint64_t lo, uint64_t hi, bool writable) {
+  Hold dmar(&gDmarLock);
+  return DmarMapIdentity(d, lo, hi, writable);
+}
+
+void UnmapRange(DmarDomain* d, uint64_t lo, uint64_t hi) {
+  Hold dmar(&gDmarLock);
+  DmarUnmap(d, lo, hi);
+}
 
 void Say(const char* what, const char* why) {
   DisplayString("devmem: ");
@@ -103,7 +133,7 @@ void Say(const char* what, const char* why) {
 // The device whose handle is h, after checking its object's magic, or null.
 // h is compared with the handles DevMemAddDevice accepted before anything is
 // read through it.
-const Device* FindDevice(uint64_t h) {
+Device* FindDevice(uint64_t h) {
   for (uint64_t i = 0; i < gDeviceCount; ++i) {
     if (gDevices[i].handle == h) {
       return *reinterpret_cast<const uint64_t*>(h) == kDeviceObjectMagic ? &gDevices[i] : nullptr;
@@ -129,56 +159,56 @@ LendMode ModeOf(uint64_t h) {
   return LendMode::kEnforced;
 }
 
-// The creation (not a lendable buffer) that starts exactly at base, or null.
+// The creation that starts exactly at base, or null.
 Record* FindRecord(uint64_t base) {
   for (uint64_t i = 0; i < gRecordCount; ++i) {
-    if (gRecords[i].base == base && !gRecords[i].lendable) return &gRecords[i];
+    if (gRecords[i].base == base) return &gRecords[i];
   }
   return nullptr;
 }
 
-// The lendable buffer ln_new handed out whose cells start exactly at q, or
-// null.
-Record* FindLendable(uint64_t q) {
-  for (uint64_t i = 0; i < gRecordCount; ++i) {
-    Record& r = gRecords[i];
-    if (r.lendable && !r.reserved && r.cells == q) return &r;
-  }
-  return nullptr;
-}
-
-// r's live mapping for the device dev, or null.
-Mapping* LiveMapping(Record* r, uint64_t dev) {
-  for (Mapping& m : r->map) {
-    if (m.live && m.dev == dev) return &m;
+// The live mapping for the device dev among map[0 .. kDevMemMapsPerAlloc),
+// or null.
+Mapping* LiveMapping(Mapping* map, uint64_t dev) {
+  for (uint64_t i = 0; i < kDevMemMapsPerAlloc; ++i) {
+    if (map[i].live && map[i].dev == dev) return &map[i];
   }
   return nullptr;
 }
 
 // Takes [base, base + size) from the pool at alignment a (a power of two of
-// at least a page) for a new record, and charges it to the heap budget as
-// 16-byte cells. Returns the record, zeroed and recorded, or null (saying
-// why as `what`'s refusal) with nothing taken or charged.
-Record* NewRecord(const char* what, uint64_t size, uint64_t a, uint64_t dev) {
+// at least a page), zeroed, and charges it to the heap budget as 16-byte
+// cells; with `record`, only if the creations' table has room. Returns
+// base, or 0 (saying why as `what`'s refusal) with nothing taken or
+// charged. Under gLock.
+uint64_t PoolTake(const char* what, uint64_t size, uint64_t a, bool record) {
   uint64_t base = (gPoolNext + a - 1) & ~(a - 1);
   if (base > gPoolHi || size > gPoolHi - base) {
     Say(what, "the pool is exhausted");
-    return nullptr;
+    return 0;
   }
-  if (gRecordCount == gRecordLimit) {
+  if (record && gRecordCount == gRecordLimit) {
     Say(what, "the record table is full");
-    return nullptr;
+    return 0;
   }
   // Charged last, when nothing else can refuse, so a refused creation
   // charges nothing (R6.8): the allocation's bytes as 16-byte cells.
   if (!HeapCharge(size / 16)) {
     Say(what, "the heap budget would be crossed");
-    return nullptr;
+    return 0;
   }
   // The pool was zeroed when it was reserved and nothing reuses it; zero
   // again so that the guarantee does not rest on that.
   memset(reinterpret_cast<void*>(base), 0, size);
   gPoolNext = base + size;
+  return base;
+}
+
+// A new creation of size bytes at alignment a for dev, recorded (PoolTake),
+// or null.
+Record* NewRecord(const char* what, uint64_t size, uint64_t a, uint64_t dev) {
+  uint64_t base = PoolTake(what, size, a, true);
+  if (base == 0) return nullptr;
   Record& r = gRecords[gRecordCount++];
   r = {};
   r.base = base;
@@ -188,6 +218,16 @@ Record* NewRecord(const char* what, uint64_t size, uint64_t a, uint64_t dev) {
 }
 
 }  // namespace
+
+// For the leaf entries (below) and the lend routines: the pool's start and
+// size, and a bitmap over its pages, bit i set once page i is the header
+// page of a lendable buffer (set by ln_try, never cleared, never written by
+// a unit).
+extern "C" {
+uint64_t gLendCycle = 0;
+uint64_t gLendPoolLo = 0, gLendPoolBytes = 0;
+uint64_t* gLendHeads = nullptr;
+}
 
 void DevMemReservePool(uint64_t bytes) {
   bytes = (bytes + kPage - 1) & ~(kPage - 1);
@@ -206,8 +246,14 @@ void DevMemReservePool(uint64_t bytes) {
     Say("pool", why);
     return;
   }
+  // One bit per page, in whole pages.
+  uint64_t map_bytes = ((bytes / kPage + 63) / 64 * 8 + kPage - 1) & ~(kPage - 1);
+  gLendHeads = reinterpret_cast<uint64_t*>(AllocatePages(map_bytes / kPage));
+  memset(gLendHeads, 0, map_bytes);
   gPoolLo = gPoolNext = lo;
   gPoolHi = hi;
+  gLendPoolLo = lo;
+  gLendPoolBytes = bytes;
   DisplayString("devmem: pool ");
   DisplayUint64(lo);
   DisplayString(" - ");
@@ -230,7 +276,11 @@ bool DevMemAddDevice(uint64_t handle, DmarDomain* domain, LendMode mode) {
   if (handle == 0 || *reinterpret_cast<const uint64_t*>(handle) != kDeviceObjectMagic) {
     PANIC("DevMemAddDevice: not a device object");
   }
-  gDevices[gDeviceCount++] = {handle, domain, mode};
+  Device& d = gDevices[gDeviceCount++];
+  d = {};
+  d.handle = handle;
+  d.domain = domain;
+  d.mode = mode;
   DisplayString("devmem: device ");
   DisplayUint64(handle);
   DisplayString(mode == LendMode::kVouched ? ": lend mode vouched\n" : ": lend mode enforced\n");
@@ -245,6 +295,11 @@ void DevMemSeal() {
 LendMode DevMemLendMode(uint64_t h) {
   Locked lock;
   return ModeOf(h);
+}
+
+DmarDomain* DevMemDeviceDomain(uint64_t h) {
+  Locked lock;
+  return DomainOf(h);
 }
 
 KRAKEN_SCC_ABI uint64_t SccRtDevmemCreate(uint64_t dev, uint64_t bytes, uint64_t align) {
@@ -300,7 +355,7 @@ uint64_t DevMemMapFor(uint64_t dev, uint64_t base, bool writable) {
       return 0;
     }
   }
-  if (d->domain == nullptr || !DmarMapIdentity(d->domain, r->base, r->base + r->bytes, writable)) {
+  if (d->domain == nullptr || !MapRange(d->domain, r->base, r->base + r->bytes, writable)) {
     Say("map", "the device has no translation domain for device memory");
     return 0;
   }
@@ -312,33 +367,28 @@ KRAKEN_SCC_ABI uint64_t SccRtDevmemMap(uint64_t dev, uint64_t base) {
   return DevMemMapFor(dev, base, true);
 }
 
+namespace {
+bool UnmapLendable(Device* d, uint64_t q);
+}  // namespace
+
 KRAKEN_SCC_ABI void SccRtDevmemUnmap(uint64_t dev, uint64_t bus) {
-  Locked lock;
-  const Device* d = FindDevice(dev);
-  Record* r = d == nullptr ? nullptr : FindRecord(bus);
-  // A lendable buffer's read-only mapping (devmap_o) ends here too, but not
-  // a lend: that ends with take_back.
-  Record* lendable = d == nullptr || r != nullptr ? nullptr : FindLendable(bus);
-  if (lendable != nullptr && lendable->lent_to == 0 &&
-      ModeOf(lendable->created_for) == LendMode::kVouched) {
-    // Vouched: the buffer stays mapped; this ends devmap_o's read-only use.
-    if (lendable->peeked && lendable->created_for == dev) {
-      lendable->peeked = false;
+  Device* d = FindDevice(dev);
+  if (d != nullptr) {
+    // A lendable buffer's read-only use (devmap_o) ends here too, but not a
+    // lend: that ends with take_back.
+    if (UnmapLendable(d, bus)) return;
+    Locked lock;
+    Record* r = FindRecord(bus);
+    Mapping* live = r == nullptr ? nullptr : LiveMapping(r->map, dev);
+    if (live != nullptr) {
+      UnmapRange(d->domain, r->base, r->base + r->bytes);
+      live->live = false;
       return;
     }
-    lendable = nullptr;
   }
-  if (lendable != nullptr && lendable->lent_to == 0) r = lendable;
-  Mapping* live = r == nullptr ? nullptr : LiveMapping(r, dev);
-  if (live == nullptr) {
-    ++gRefusedUnmaps;
-    Say("unmap", d == nullptr ? "not a device handle; nothing changed"
-                              : "no live mapping of that word for the device; nothing changed");
-    return;
-  }
-  uint64_t lo = r->lendable ? r->cells : r->base;
-  DmarUnmap(d->domain, lo, r->base + r->bytes);
-  live->live = false;
+  __atomic_fetch_add(&gRefusedUnmaps, 1, __ATOMIC_RELAXED);
+  Say("unmap", d == nullptr ? "not a device handle; nothing changed"
+                            : "no live mapping of that word for the device; nothing changed");
 }
 
 void DevMemSetRecordLimit(uint64_t n) {
@@ -352,10 +402,7 @@ uint64_t DevMemRecordCount() {
   return gRecordCount;
 }
 
-uint64_t DevMemRefusedUnmaps() {
-  Locked lock;
-  return gRefusedUnmaps;
-}
+uint64_t DevMemRefusedUnmaps() { return __atomic_load_n(&gRefusedUnmaps, __ATOMIC_RELAXED); }
 
 /* ----------------------------------------------------------------------
  * Lendable buffers, slots 18-23 (devmem_x64.h)
@@ -377,11 +424,67 @@ uint64_t LendBytes(uint64_t k) { return kPage + ((8 * k + kPage - 1) & ~(kPage -
   UnitFault(slot, UnitReturnAddress(), why);
 }
 
+uint64_t* Below(uint64_t q, uint64_t bytes) { return reinterpret_cast<uint64_t*>(q - bytes); }
+LendRecord* RecordAt(uint64_t q) { return reinterpret_cast<LendRecord*>(q - kPage); }
+uint64_t StateWord(uint64_t q) {
+  return __atomic_load_n(Below(q, kLendStateBelow), __ATOMIC_RELAXED);
+}
+
+// The record of the buffer whose cells start exactly at q (one ln_try
+// made, whatever its state), or null. Reads nothing at q unless its header
+// page is in the bitmap.
+LendRecord* FindLendable(uint64_t q) {
+  if (q % kPage != 0 || q <= gLendPoolLo || q - gLendPoolLo >= gLendPoolBytes) return nullptr;
+  uint64_t i = (q - gLendPoolLo) / kPage - 1;
+  return (__atomic_load_n(&gLendHeads[i / 64], __ATOMIC_ACQUIRE) >> (i % 64) & 1) != 0
+             ? RecordAt(q)
+             : nullptr;
+}
+
+// The device q's buffer was made for (its owner), by the index ln_try
+// wrote into the state word (the table never loses a device, and no store
+// of the unit's reaches the index: the leaves keep it).
+Device* OwnerOf(uint64_t q) {
+  return &gDevices[(StateWord(q) & kLendDeviceMask) >> kLendDeviceShift];
+}
+
+// Changes q's state from what the word `was` says to `state`, writing the
+// current cycle: with a compare-and-swap, under the owner's lock. The
+// leaf entries store with no lock, but only for the thread that holds the
+// buffer, so the swap fails only if two threads used one buffer at once.
+bool SetState(uint64_t q, uint64_t was, uint64_t state) {
+  uint64_t now = (was & 0xFFFFFFFF & ~kLendStateMask) | state |
+                 __atomic_load_n(&gLendCycle, __ATOMIC_RELAXED);
+  return __atomic_compare_exchange_n(Below(q, kLendStateBelow), &was, now, false,
+                                     __ATOMIC_ACQ_REL, __ATOMIC_RELAXED);
+}
+constexpr const char* kTwoThreads = "the buffer's state changed during the call (used by two "
+                                    "threads at once)";
+
+// Slot 16 for a lendable buffer (SccRtDevmemUnmap): ends the read-only use
+// devmap_o gave d (vouched: bookkeeping only; enforced: unmaps it). False,
+// changing nothing, if q is not the cells of a buffer handed out to d.
+bool UnmapLendable(Device* d, uint64_t q) {
+  LendRecord* r = FindLendable(q);
+  if (r == nullptr) return false;
+  Device* o = OwnerOf(q);
+  Hold hold(&o->lock);
+  uint64_t was = StateWord(q);
+  if ((was & kLendStateMask) != kLendHandedOut) return false;
+  if ((was & kLendVouched) != 0) return o == d && SetState(q, was, kLendFree);
+  Mapping* live = LiveMapping(r->map, d->handle);
+  if (live == nullptr) return false;
+  UnmapRange(d->domain, q, r->base + r->bytes);
+  live->live = false;
+  bool more = false;
+  for (const Mapping& m : r->map) more = more || m.live;
+  return more || SetState(q, was, kLendFree);
+}
+
 }  // namespace
 
 KRAKEN_SCC_ABI uint64_t SccRtLnTry(uint64_t dev, uint64_t k) {
-  Locked lock;
-  const Device* d = FindDevice(dev);
+  Device* d = FindDevice(dev);
   if (d == nullptr || d->domain == nullptr) {
     Say("ln_try", "not a device handle with a translation domain");
     return 0;
@@ -392,34 +495,62 @@ KRAKEN_SCC_ABI uint64_t SccRtLnTry(uint64_t dev, uint64_t k) {
   }
   // The reservation is the buffer itself, made and charged now, so that
   // ln_new cannot fail.
-  Record* r = NewRecord("ln_try", LendBytes(k), kPage, dev);
-  if (r == nullptr) return 0;
-  r->lendable = true;
-  r->reserved = true;
-  r->cells = r->base + kPage;
-  r->k = k;
+  uint64_t base;
+  {
+    Locked lock;
+    base = PoolTake("ln_try", LendBytes(k), kPage, false);
+  }
+  if (base == 0) return 0;
+  uint64_t q = base + kPage;
+  LendRecord* r = RecordAt(q);
+  r->base = base;
+  r->bytes = LendBytes(k);
+  *Below(q, kLendOwnerBelow) = dev;
+  *Below(q, kLendCellsBelow) = k;
+  *Below(q, kLendStateBelow) = kLendTag | kLendReserved |
+                               static_cast<uint64_t>(d - gDevices) << kLendDeviceShift |
+                               (d->mode == LendMode::kVouched ? kLendVouched : 0) |
+                               __atomic_load_n(&gLendCycle, __ATOMIC_RELAXED);
+  // Its header page is a record from here on (FindLendable).
+  uint64_t i = (q - gLendPoolLo) / kPage - 1;
+  __atomic_fetch_or(&gLendHeads[i / 64], uint64_t{1} << (i % 64), __ATOMIC_RELEASE);
+  Hold hold(&d->lock);
+  *Below(q, kLendNextBelow) = d->buffers;
+  d->buffers = q;
+  r->reserved_next = d->reserved;
+  d->reserved = q;
   return 1;
 }
 
 KRAKEN_SCC_ABI uint64_t SccRtLnNew(uint64_t dev, uint64_t k) {
-  Locked lock;
-  for (uint64_t i = 0; i < gRecordCount; ++i) {
-    Record& r = gRecords[i];
-    if (r.lendable && r.reserved && r.created_for == dev && r.k == k) {
-      const Device* d = FindDevice(dev);
-      if (d != nullptr && d->mode == LendMode::kVouched) {
+  Device* d = FindDevice(dev);
+  const char* why = "no reservation by ln_try for this device and cell count";
+  uint64_t q = 0;
+  if (d != nullptr) {
+    Hold hold(&d->lock);
+    for (uint64_t* link = &d->reserved; *link != 0; link = &RecordAt(*link)->reserved_next) {
+      if (*Below(*link, kLendCellsBelow) != k) continue;
+      q = *link;
+      LendRecord* r = RecordAt(q);
+      *link = r->reserved_next;
+      r->reserved_next = 0;
+      uint64_t was = StateWord(q);
+      why = nullptr;
+      if (d->mode == LendMode::kVouched) {
         // Mapped writable once, for good: device-writable from here on, lent
         // or not (the device's contract keeps it to what it is lent).
-        if (!DmarMapIdentity(d->domain, r.cells, r.base + r.bytes, true)) {
-          LendFault(kSccRtLnNew, "the buffer is outside the device's prepared range");
+        if (!MapRange(d->domain, q, r->base + r->bytes, true)) {
+          why = "the buffer is outside the device's prepared range";
+          break;
         }
-        r.map[0] = {dev, true, true};
+        r->map[0] = {dev, true, true};
       }
-      r.reserved = false;
-      return r.cells;
+      if (!SetState(q, was, kLendFree)) why = kTwoThreads;
+      break;
     }
   }
-  LendFault(kSccRtLnNew, "no reservation by ln_try for this device and cell count");
+  if (why != nullptr) LendFault(kSccRtLnNew, why);
+  return q;
 }
 
 KRAKEN_SCC_ABI uint64_t SccRtLendTry(uint64_t dev, uint64_t k) {
@@ -435,89 +566,187 @@ KRAKEN_SCC_ABI uint64_t SccRtLendTry(uint64_t dev, uint64_t k) {
 }
 
 KRAKEN_SCC_ABI uint64_t SccRtLend(uint64_t dev, uint64_t q) {
-  Locked lock;
-  const Device* d = FindDevice(dev);
+  Device* d = FindDevice(dev);
   if (d == nullptr || d->domain == nullptr) {
     LendFault(kSccRtLend, "not a device handle with a translation domain");
   }
-  Record* r = FindLendable(q);
-  if (r == nullptr) LendFault(kSccRtLend, "not the cells of a buffer ln_new made");
-  if (r->lent_to != 0) LendFault(kSccRtLend, "the buffer is lent already");
-  // A vouched buffer (its maker's mode decides) is mapped since ln_new, for
-  // its maker alone: state only.
-  if (ModeOf(r->created_for) == LendMode::kVouched) {
-    if (r->created_for != dev) LendFault(kSccRtLend, "vouched: not the device the buffer was made for");
-    r->peeked = false;
-    r->lent_to = dev;
-    return r->cells;
+  LendRecord* r = FindLendable(q);
+  if (r == nullptr || (StateWord(q) & kLendStateMask) == kLendReserved) {
+    LendFault(kSccRtLend, "not the cells of a buffer ln_new made");
   }
-  // A read-only mapping (devmap_o) for this device becomes the lend's
-  // writable one; one for another device would outlive the lend.
-  Mapping* m = LiveMapping(r, dev);
-  for (const Mapping& o : r->map) {
-    if (o.live && o.dev != dev) LendFault(kSccRtLend, "mapped read-only for another device");
-  }
-  if (m == nullptr) {
-    for (Mapping& f : r->map) {
-      if (!f.live && m == nullptr) m = &f;
+  Device* o = OwnerOf(q);
+  const char* why = nullptr;
+  {
+    Hold hold(&o->lock);
+    uint64_t was = StateWord(q);
+    if ((was & kLendStateMask) == kLendLent) {
+      why = "the buffer is lent already";
+    } else if ((was & kLendVouched) != 0) {
+      // A vouched buffer (its maker's mode decides) is mapped since ln_new,
+      // for its maker alone: state only.
+      if (o != d) {
+        why = "vouched: not the device the buffer was made for";
+      } else {
+        r->lent_to = dev;
+        if (!SetState(q, was, kLendLent)) why = kTwoThreads;
+      }
+    } else {
+      // A read-only mapping (devmap_o) for this device becomes the lend's
+      // writable one; one for another device would outlive the lend.
+      Mapping* m = LiveMapping(r->map, dev);
+      for (const Mapping& other : r->map) {
+        if (other.live && other.dev != dev) why = "mapped read-only for another device";
+      }
+      if (m == nullptr) {
+        for (Mapping& f : r->map) {
+          if (!f.live && m == nullptr) m = &f;
+        }
+      }
+      if (why == nullptr && !MapRange(d->domain, q, r->base + r->bytes, true)) {
+        why = "the buffer is outside the device's prepared range";
+      }
+      if (why == nullptr) {
+        *m = {dev, true, true};
+        r->lent_to = dev;
+        if (!SetState(q, was, kLendLent)) why = kTwoThreads;
+      }
     }
   }
-  if (!DmarMapIdentity(d->domain, r->cells, r->base + r->bytes, true)) {
-    LendFault(kSccRtLend, "the buffer is outside the device's prepared range");
-  }
-  *m = {dev, true, true};
-  r->lent_to = dev;
-  return r->cells;
+  if (why != nullptr) LendFault(kSccRtLend, why);
+  return q;
 }
 
 KRAKEN_SCC_ABI uint64_t SccRtTakeBack(uint64_t token, uint64_t k) {
-  Locked lock;
-  Record* r = FindLendable(token);
-  if (r == nullptr || r->lent_to == 0) LendFault(kSccRtTakeBack, "not a lent buffer's token");
-  if (r->k != k) LendFault(kSccRtTakeBack, "not the buffer's cell count");
-  if (ModeOf(r->lent_to) == LendMode::kVouched) {
-    // The mapping stays: state only, nothing charged.
-    r->lent_to = 0;
-    return r->cells;
+  LendRecord* r = FindLendable(token);
+  if (r == nullptr) LendFault(kSccRtTakeBack, "not a lent buffer's token");
+  Device* o = OwnerOf(token);
+  const char* why = nullptr;
+  {
+    Hold hold(&o->lock);
+    uint64_t was = StateWord(token);
+    if ((was & kLendStateMask) != kLendLent) {
+      why = "not a lent buffer's token";
+    } else if (*Below(token, kLendCellsBelow) != k) {
+      why = "not the buffer's cell count";
+    } else if ((was & kLendVouched) != 0) {
+      // The mapping stays: state only, nothing charged.
+      r->lent_to = 0;
+      if (!SetState(token, was, kLendFree)) why = kTwoThreads;
+    } else {
+      Mapping* m = LiveMapping(r->map, r->lent_to);
+      UnmapRange(DomainOf(r->lent_to), token, r->base + r->bytes);
+      m->live = false;
+      r->lent_to = 0;
+      if (!SetState(token, was, kLendFree)) why = kTwoThreads;
+    }
   }
-  Mapping* m = LiveMapping(r, r->lent_to);
-  DmarUnmap(DomainOf(r->lent_to), r->cells, r->base + r->bytes);
-  m->live = false;
-  r->lent_to = 0;
+  if (why != nullptr) LendFault(kSccRtTakeBack, why);
   // The same cells, with what the device wrote: nothing charged (the
   // buffer was charged once, at ln_try).
-  return r->cells;
+  return token;
 }
 
 KRAKEN_SCC_ABI uint64_t SccRtDevmapO(uint64_t dev, uint64_t q) {
-  Locked lock;
-  const Device* d = FindDevice(dev);
-  Record* r = FindLendable(q);
-  if (d == nullptr || d->domain == nullptr || r == nullptr || r->lent_to != 0) {
-    Say("devmap_o", "not a device handle, or not the cells of a buffer of the unit's");
+  Device* d = FindDevice(dev);
+  LendRecord* r = d == nullptr ? nullptr : FindLendable(q);
+  const char* why = nullptr;
+  if (d == nullptr || d->domain == nullptr || r == nullptr) {
+    why = "not a device handle, or not the cells of a buffer of the unit's";
+  } else {
+    Device* o = OwnerOf(q);
+    Hold hold(&o->lock);
+    uint64_t was = StateWord(q);
+    uint64_t state = was & kLendStateMask;
+    if (state == kLendReserved || state == kLendLent) {
+      why = "not a device handle, or not the cells of a buffer of the unit's";
+    } else if ((was & kLendVouched) != 0) {
+      // The existing (writable) mapping's bus word, for its maker: state only.
+      if (o != d || state == kLendHandedOut) {
+        why = "vouched: another device than the buffer's, or handed out already";
+      } else if (!SetState(q, was, kLendHandedOut)) {
+        why = kTwoThreads;
+      }
+    } else {
+      Mapping* free_slot = nullptr;
+      for (Mapping& m : r->map) {
+        if (m.live && (m.dev == dev || DomainOf(m.dev) == d->domain)) {
+          why = "mapped for this device (or its domain) already";
+        }
+        if (!m.live && free_slot == nullptr) free_slot = &m;
+      }
+      if (why == nullptr &&
+          (free_slot == nullptr || !MapRange(d->domain, q, r->base + r->bytes, false))) {
+        why = "no mapping left, or outside the device's prepared range";
+      }
+      if (why == nullptr) {
+        *free_slot = {dev, true, false};
+        if (!SetState(q, was, kLendHandedOut)) why = kTwoThreads;
+      }
+    }
+  }
+  if (why != nullptr) {
+    Say("devmap_o", why);
     return 0;
   }
-  if (ModeOf(r->created_for) == LendMode::kVouched) {
-    // The existing (writable) mapping's bus word, for its maker: state only.
-    if (r->created_for != dev || r->peeked) {
-      Say("devmap_o", "vouched: another device than the buffer's, or handed out already");
-      return 0;
-    }
-    r->peeked = true;
-    return r->cells;
-  }
-  Mapping* free_slot = nullptr;
-  for (Mapping& m : r->map) {
-    if (m.live && (m.dev == dev || DomainOf(m.dev) == d->domain)) {
-      Say("devmap_o", "mapped for this device (or its domain) already");
-      return 0;
-    }
-    if (!m.live && free_slot == nullptr) free_slot = &m;
-  }
-  if (free_slot == nullptr || !DmarMapIdentity(d->domain, r->cells, r->base + r->bytes, false)) {
-    Say("devmap_o", "no mapping left, or outside the device's prepared range");
-    return 0;
-  }
-  *free_slot = {dev, true, false};
-  return r->cells;
+  return q;
 }
+
+/* The leaf entries of slots 16, 20, 22 and 23 (the routine table's words
+   for them, runtime_x64.cc): for a vouched buffer in the state the call
+   expects, the whole call, with nothing stored but the buffer's state word
+   (a plain store: only the thread that holds the buffer changes it), no
+   access to %fs, no stack switch and nothing on any stack but the
+   caller's return address; for anything else (an enforced buffer, a
+   refusal, a broken contract, memory that is not a buffer's cells) a tail
+   jump, with the argument registers as they were, to the slot's full
+   entry, which calls the routine above. Handlers may not lend or take back
+   yet, so the leaves keep the handler check of the full entries
+   (KRAKEN_KABI_GUARD). They use only rax, rcx and r11.
+   LEND_CHECK(r, full): the word in register r is page-aligned, lies in the
+   pool past its first page, and its header page is one ln_try made
+   (gLendHeads). LEND_SWAP(r, from, to): r's state word, its owner's index
+   aside, is `from`; the caller compares its own words, then LEND_STORE
+   writes `to` with the owner's index kept and the current cycle. */
+static_assert((kLendTag | kLendVouched | kLendFree) == 0xB505 &&
+              (kLendTag | kLendVouched | kLendLent) == 0xB506 &&
+              (kLendTag | kLendVouched | kLendHandedOut) == 0xB507 &&
+              kLendDeviceMask == 56 && kLendStateBelow == 16 && kLendOwnerBelow == 24 &&
+              kLendCellsBelow == 32,
+              "the leaf entries' constants");
+#define LEND_CHECK(r, full)                                                \
+  "  testl $4095, %e" r "\n  jnz " full "\n"                               \
+  "  movq %r" r ", %rax\n  subq gLendPoolLo(%rip), %rax\n  jbe " full "\n" \
+  "  cmpq gLendPoolBytes(%rip), %rax\n  jae " full "\n"                    \
+  "  shrq $12, %rax\n  decq %rax\n  movq %rax, %rcx\n  shrq $6, %rax\n"    \
+  "  movq gLendHeads(%rip), %r11\n  movq (%r11,%rax,8), %rax\n"            \
+  "  btq %rcx, %rax\n  jnc " full "\n"
+#define LEND_SWAP(r, from, full)                                           \
+  "  movq -16(%r" r "), %rax\n  movl %eax, %ecx\n  andl $-57, %ecx\n"      \
+  "  cmpl $" from ", %ecx\n  jne " full "\n"
+#define LEND_STORE(r, to)                                                  \
+  "  andl $56, %eax\n  orl $" to ", %eax\n  orq gLendCycle(%rip), %rax\n"  \
+  "  movq %rax, -16(%r" r ")\n"
+__asm__(".text\n"
+        // lend(dev = rdi, q = rsi): free and made for dev -> lent; q.
+        ".globl SccKabiLeaf20\nSccKabiLeaf20:\n" KRAKEN_KABI_GUARD(20)
+        LEND_CHECK("si", "SccKabiFull20") LEND_SWAP("si", "0xB505", "SccKabiFull20")
+        "  cmpq -24(%rsi), %rdi\n  jne SccKabiFull20\n" LEND_STORE("si", "0xB506")
+        "  movq %rsi, %rax\n  ret\n"
+        // take_back(token = rdi, k = rsi): lent, k cells -> free; token.
+        ".globl SccKabiLeaf22\nSccKabiLeaf22:\n" KRAKEN_KABI_GUARD(22)
+        LEND_CHECK("di", "SccKabiFull22") LEND_SWAP("di", "0xB506", "SccKabiFull22")
+        "  cmpq -32(%rdi), %rsi\n  jne SccKabiFull22\n" LEND_STORE("di", "0xB505")
+        "  movq %rdi, %rax\n  ret\n"
+        // devmap_o(dev = rdi, q = rsi): free and made for dev -> handed out; q.
+        ".globl SccKabiLeaf23\nSccKabiLeaf23:\n" KRAKEN_KABI_GUARD(23)
+        LEND_CHECK("si", "SccKabiFull23") LEND_SWAP("si", "0xB505", "SccKabiFull23")
+        "  cmpq -24(%rsi), %rdi\n  jne SccKabiFull23\n" LEND_STORE("si", "0xB507")
+        "  movq %rsi, %rax\n  ret\n"
+        // devmem_unmap(dev = rdi, bus = rsi): handed out, made for dev -> free.
+        ".globl SccKabiLeaf16\nSccKabiLeaf16:\n" KRAKEN_KABI_GUARD(16)
+        LEND_CHECK("si", "SccKabiFull16") LEND_SWAP("si", "0xB507", "SccKabiFull16")
+        "  cmpq -24(%rsi), %rdi\n  jne SccKabiFull16\n" LEND_STORE("si", "0xB505")
+        "  ret\n");
+#undef LEND_CHECK
+#undef LEND_SWAP
+#undef LEND_STORE

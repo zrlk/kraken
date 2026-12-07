@@ -319,6 +319,288 @@ void LendSelfTest(Nic& nic, uint64_t dev, uint64_t buf, uint64_t source, uint64_
 
 }  // namespace
 
+/* ----------------------------------------------------------------------
+ * The cost of the lend routines (DevMemTiming, DevMemTimingScreen)
+ * -------------------------------------------------------------------- */
+
+namespace {
+
+// A routine that does nothing, behind a leaf entry and behind a full entry
+// (as KRAKEN_KABI_ENTRY_CALL builds the slots'), so that the entries' own
+// cost can be told apart from the routines'.
+extern "C" KRAKEN_SCC_ABI uint64_t DevMemTimingNothing(uint64_t, uint64_t) { return 0; }
+extern "C" KRAKEN_SCC_ABI uint64_t DevMemTimingLeaf(uint64_t, uint64_t);
+extern "C" KRAKEN_SCC_ABI uint64_t DevMemTimingFull(uint64_t, uint64_t);
+__asm__(".text\n.globl DevMemTimingLeaf\nDevMemTimingLeaf:\n" KRAKEN_KABI_GUARD(21)
+        "  xorl %eax, %eax\n  ret\n"
+        KRAKEN_KABI_ENTRY_CALL("DevMemTimingFull", 21, "DevMemTimingNothing"));
+// The full entries of lend and take_back (runtime_x64.cc).
+extern "C" KRAKEN_SCC_ABI uint64_t SccKabiFull20(uint64_t, uint64_t);
+extern "C" KRAKEN_SCC_ABI uint64_t SccKabiFull22(uint64_t, uint64_t);
+
+constexpr uint64_t kTimingRuns = 5;
+uint64_t gTimingIters = 0;  // per run (DevMemTiming's iters)
+constexpr uint64_t kTimingCells = 256;      // a 2 KiB buffer: a small frame's
+constexpr uint64_t kTimingBuffers = 8192;  // row C1
+
+struct TimingRow {
+  const char* label;
+  uint64_t min, median;  // cycles per iteration (one call, or one pair)
+  bool ok;
+};
+TimingRow gRows[12];
+uint64_t gRowCount = 0;
+
+uint64_t Tsc() {
+  uint32_t lo, hi;
+  __asm__ volatile("lfence\n  rdtsc\n  lfence" : "=a"(lo), "=d"(hi)::"memory");
+  return lo | uint64_t{hi} << 32;
+}
+
+void Decimal(uint64_t v, int width) {
+  char b[24];
+  int n = 0;
+  do {
+    b[n++] = static_cast<char>('0' + v % 10);
+    v /= 10;
+  } while (v != 0);
+  for (int i = n; i < width; ++i) DisplayString(" ");
+  char out[24];
+  for (int i = 0; i < n; ++i) out[i] = b[n - 1 - i];
+  DisplayChars(out, static_cast<uint64_t>(n));
+}
+
+// Runs body gTimingIters times, kTimingRuns times over, and records the
+// row: the least and the median cycles per iteration, and whether every
+// call returned what it should.
+template <typename F>
+void Row(const char* label, const char* what, const char* per, F body) {
+  uint64_t t[kTimingRuns];
+  bool ok = true;
+  for (uint64_t run = 0; run < kTimingRuns; ++run) {
+    uint64_t bad = 0;
+    uint64_t t0 = Tsc();
+    for (uint64_t i = 0; i < gTimingIters; ++i) bad += body() ? 0 : 1;
+    t[run] = Tsc() - t0;
+    ok = ok && bad == 0;
+  }
+  for (uint64_t i = 1; i < kTimingRuns; ++i) {
+    for (uint64_t j = i; j > 0 && t[j] < t[j - 1]; --j) {
+      uint64_t x = t[j];
+      t[j] = t[j - 1];
+      t[j - 1] = x;
+    }
+  }
+  TimingRow& r = gRows[gRowCount++];
+  r = {label, (t[0] + gTimingIters / 2) / gTimingIters,
+       (t[kTimingRuns / 2] + gTimingIters / 2) / gTimingIters, ok};
+  DisplayString("devmem timing: ");
+  DisplayString(label);
+  DisplayString(" ");
+  DisplayString(what);
+  DisplayString(": min ");
+  Decimal(r.min, 0);
+  DisplayString(", median ");
+  Decimal(r.median, 0);
+  DisplayString(" cycles per ");
+  DisplayString(per);
+  DisplayString(ok ? "\n" : ", FAILED\n");
+}
+
+// A second handle for the device, given its domain, in the other lend
+// mode: both modes in one boot.
+alignas(64) uint64_t gTimingObject[8] = {kDeviceObjectMagic};
+
+}  // namespace
+
+uint64_t DevMemTiming(uint64_t dev, uint64_t iters, bool capacity) {
+  gRowCount = 0;
+  gTimingIters = iters;
+  auto routine = [](SccKabiSlot n) {
+    return reinterpret_cast<uint64_t(KRAKEN_SCC_ABI*)(uint64_t, uint64_t)>(
+        const_cast<void*>(KabiRoutine(n)));
+  };
+  // What a unit calls: the routine table's words (leaf or full entries).
+  auto entry = [](SccKabiSlot n) {
+    return reinterpret_cast<uint64_t(KRAKEN_SCC_ABI*)(uint64_t, uint64_t)>(
+        const_cast<void*>(gKabi.routine[n]));
+  };
+  using Fn = uint64_t(KRAKEN_SCC_ABI*)(uint64_t, uint64_t);
+  Fn ln_try = routine(kSccRtLnTry), ln_new = routine(kSccRtLnNew);
+  Fn lend = entry(kSccRtLend), take_back = entry(kSccRtTakeBack);
+  Fn devmap_o = entry(kSccRtDevmapO), unmap = entry(kSccRtDevmemUnmap);
+  Fn leaf = &DevMemTimingLeaf, full = &DevMemTimingFull;
+  Fn lend_full = &SccKabiFull20, take_back_full = &SccKabiFull22;
+  uint64_t failures = 0;
+  auto check = [&](bool ok, const char* what) {
+    if (ok) return;
+    DisplayString("devmem timing: ");
+    DisplayString(what);
+    DisplayString(": FAILED\n");
+    ++failures;
+  };
+  DmarDomain* domain = DevMemDeviceDomain(dev);
+  bool vouched = DevMemLendMode(dev) == LendMode::kVouched;
+  uint64_t other = reinterpret_cast<uint64_t>(gTimingObject);
+  check(domain != nullptr &&
+            DevMemAddDevice(other, domain, vouched ? LendMode::kEnforced : LendMode::kVouched),
+        "a second handle for the device, in the other lend mode");
+  if (failures != 0) return failures;
+  uint64_t vdev = vouched ? dev : other, edev = vouched ? other : dev;
+  check(ln_try(vdev, kTimingCells) == 1 && ln_try(edev, kTimingCells) == 1,
+        "a buffer of 256 cells reserved for each");
+  if (failures != 0) return failures;
+  uint64_t vq = ln_new(vdev, kTimingCells), eq = ln_new(edev, kTimingCells);
+  const uint64_t k = kTimingCells;
+
+  // The entries and the routines need a TCB (%fs) and a kernel stack
+  // (gs:0, Cpu::stack_top); there is no unit thread yet, so both are this
+  // test's own for the timing, interrupts off, and put back after.
+  auto* tcb = reinterpret_cast<uint64_t*>(AllocatePages(1));
+  memset(tcb, 0, 4096);
+  tcb[0] = reinterpret_cast<uint64_t>(tcb);  // SccTcb::self
+  alignas(64) static uint64_t cpu[8];
+  constexpr uint64_t kStackPages = 8;
+  cpu[0] = AllocatePages(kStackPages) + kStackPages * 4096;  // Cpu::stack_top
+  cpu[2] = uint64_t{1} << 63;  // Cpu::isr_stack_top: far above any stack here
+  uint64_t rflags;
+  __asm__ volatile("pushfq\n  popq %0\n  cli" : "=r"(rflags)::"memory");
+  uint64_t saved_fs = rdmsr(kFsBaseMSR), saved_gs = rdmsr(kGsBaseMSR);
+  wrmsr(kFsBaseMSR, reinterpret_cast<uint64_t>(tcb));
+  wrmsr(kGsBaseMSR, reinterpret_cast<uint64_t>(cpu));
+
+  Row("E0", "empty loop", "iteration", [] {
+    __asm__ volatile("" ::: "memory");
+    return true;
+  });
+  Row("E1", "empty call through a leaf entry", "call", [&] { return leaf(0, 0) == 0; });
+  Row("E2", "empty call through a full entry", "call", [&] { return full(0, 0) == 0; });
+  Row("V1", "lend + take_back, vouched (leaf entries)", "pair",
+      [&] { return lend(vdev, vq) == vq && take_back(vq, k) == vq; });
+  Row("N1", "lend + take_back, enforced (full entries, IOMMU work)", "pair",
+      [&] { return lend(edev, eq) == eq && take_back(eq, k) == eq; });
+  Row("V2", "devmap_o + unmap, vouched (leaf entries)", "pair", [&] {
+    bool ok = devmap_o(vdev, vq) == vq;
+    unmap(vdev, vq);
+    return ok;
+  });
+  Row("N2", "devmap_o + unmap, enforced (full entries, IOMMU work)", "pair", [&] {
+    bool ok = devmap_o(edev, eq) == eq;
+    unmap(edev, eq);
+    return ok;
+  });
+  Row("V3", "lend + take_back, vouched, through the full entries", "pair",
+      [&] { return lend_full(vdev, vq) == vq && take_back_full(vq, k) == vq; });
+  // The candidate inline sequences: what compiled code would do instead of
+  // a call (devmem_x64.h, the state word), with a plain store and with
+  // lock cmpxchg.
+  Row("I1", "lend + take_back inline, plain stores", "pair", [&] {
+    uint64_t bad = 0;
+    __asm__ volatile(
+        "movq -16(%[q]), %%rax\n  movl %%eax, %%ecx\n  andl $-57, %%ecx\n"
+        "  cmpl $0xB505, %%ecx\n  jne 1f\n  cmpq -24(%[q]), %[dev]\n  jne 1f\n"
+        "  andl $56, %%eax\n  orl $0xB506, %%eax\n  orq gLendCycle(%%rip), %%rax\n"
+        "  movq %%rax, -16(%[q])\n"
+        "  movq -16(%[q]), %%rax\n  movl %%eax, %%ecx\n  andl $-57, %%ecx\n"
+        "  cmpl $0xB506, %%ecx\n  jne 1f\n  cmpq -32(%[q]), %[k]\n  jne 1f\n"
+        "  andl $56, %%eax\n  orl $0xB505, %%eax\n  orq gLendCycle(%%rip), %%rax\n"
+        "  movq %%rax, -16(%[q])\n  jmp 2f\n1:\n  incq %[bad]\n2:\n"
+        : [bad] "+r"(bad)
+        : [q] "r"(vq), [dev] "r"(vdev), [k] "r"(k)
+        : "rax", "rcx", "memory", "cc");
+    return bad == 0;
+  });
+  Row("I2", "lend + take_back inline, lock cmpxchg", "pair", [&] {
+    uint64_t bad = 0;
+    __asm__ volatile(
+        "movq -16(%[q]), %%rax\n  movl %%eax, %%ecx\n  andl $-57, %%ecx\n"
+        "  cmpl $0xB505, %%ecx\n  jne 1f\n  cmpq -24(%[q]), %[dev]\n  jne 1f\n"
+        "  movl %%eax, %%ecx\n  andl $56, %%ecx\n  orl $0xB506, %%ecx\n"
+        "  orq gLendCycle(%%rip), %%rcx\n  lock cmpxchgq %%rcx, -16(%[q])\n  jne 1f\n"
+        "  movq -16(%[q]), %%rax\n  movl %%eax, %%ecx\n  andl $-57, %%ecx\n"
+        "  cmpl $0xB506, %%ecx\n  jne 1f\n  cmpq -32(%[q]), %[k]\n  jne 1f\n"
+        "  movl %%eax, %%ecx\n  andl $56, %%ecx\n  orl $0xB505, %%ecx\n"
+        "  orq gLendCycle(%%rip), %%rcx\n  lock cmpxchgq %%rcx, -16(%[q])\n  jne 1f\n"
+        "  jmp 2f\n1:\n  incq %[bad]\n2:\n"
+        : [bad] "+r"(bad)
+        : [q] "r"(vq), [dev] "r"(vdev), [k] "r"(k)
+        : "rax", "rcx", "memory", "cc");
+    return bad == 0;
+  });
+  // Capacity: 8192 buffers of 256 cells for one device; then the pair on
+  // the last one made costs what it costs on the first (no search).
+  if (capacity) {
+    // The heap budget raised for the 64 MiB the 8192 buffers take (two
+    // pages each), and put back after: the image's HEAP_MB is the unit's.
+    uint64_t budget = HeapBudget();
+    HeapSetBudget(budget + kTimingBuffers * 2 * 4096 / 16);
+    uint64_t made = 0, last = 0;
+    for (uint64_t i = 0; i < kTimingBuffers; ++i) {
+      if (ln_try(vdev, kTimingCells) != 1) break;
+      last = ln_new(vdev, kTimingCells);
+      ++made;
+    }
+    DisplayString("devmem timing: C1 buffers made for one device: ");
+    Decimal(made, 0);
+    DisplayString("\n");
+    check(made == kTimingBuffers, "C1: 8192 buffers of 256 cells for one device");
+    if (made == kTimingBuffers) {
+      Row("C1", "lend + take_back, vouched, on the 8192nd buffer", "pair",
+          [&] { return lend(vdev, last) == last && take_back(last, k) == last; });
+    }
+    HeapSetBudget(budget);
+  }
+
+  wrmsr(kGsBaseMSR, saved_gs);
+  wrmsr(kFsBaseMSR, saved_fs);
+  if (rflags & 0x200) __asm__ volatile("sti" ::: "memory");
+  for (uint64_t i = 0; i < gRowCount; ++i) check(gRows[i].ok, gRows[i].label);
+  DisplayString("devmem timing: done, failures ");
+  Decimal(failures, 0);
+  DisplayString("\n");
+  return failures;
+}
+
+void DevMemTimingScreen(uint64_t dev) {
+  uint64_t failures = dev != 0 ? DevMemTiming(dev, 100000, true) : 1;
+  if (dev == 0) DisplayString("devmem timing: no device handed out\n");
+  // One static screen: the whole framebuffer cleared to black first (the
+  // firmware's logo and the boot text gone, so nothing old shows through a
+  // short line), then the table from the top left, white on black, at twice
+  // the usual size where 16 lines fit; decimal numbers in fixed columns; a
+  // check value per row ((min + median) mod 97) and for the table (the sum
+  // of every number mod 9973), so that a transcription from a photograph
+  // or a video frame can be checked. Nothing is drawn after it.
+  DisplayClear(DisplayRows(2) >= 16 ? 2 : 1);
+  DisplayString("devmem timing, cycles\n");
+  DisplayString("row     min  median  chk\n");
+  uint64_t sum = 0;
+  const char* first_bad = nullptr;
+  for (uint64_t i = 0; i < gRowCount; ++i) {
+    const TimingRow& r = gRows[i];
+    DisplayString(r.label);
+    Decimal(r.min, 8);
+    Decimal(r.median, 8);
+    DisplayString("   ");
+    Decimal((r.min + r.median) % 97 / 10, 1);
+    Decimal((r.min + r.median) % 97 % 10, 1);
+    DisplayString("\n");
+    sum += r.min + r.median;
+    if (!r.ok && first_bad == nullptr) first_bad = r.label;
+  }
+  DisplayString("table check ");
+  Decimal(sum % 9973, 4);
+  DisplayString("\n");
+  if (failures == 0) {
+    DisplayString("PASS\n");
+  } else {
+    DisplayString("FAIL ");
+    DisplayString(first_bad != nullptr ? first_bad : "setup");
+    DisplayString("\n");
+  }
+  for (;;) __asm__ volatile("cli\n  hlt" ::: "memory");
+}
+
 void DevMemSelfTest(const VirtioNetFn& fn, uint64_t dev) {
   DisplayString("devmem selftest: start\n");
   // The routines as a unit gets them: a routine table of 17 slots (a unit
@@ -571,7 +853,21 @@ void DevMemSelfTest(const VirtioNetFn& fn, uint64_t dev) {
     uint64_t next = Create(dev, 4096, 4096);
     Check(all && next == p[2] + 4096, "record table: the limit restored, the next creation "
           "right after the last (the refusal took no pool)");
+    // Lendable buffers keep their records on their own header pages: a
+    // full table does not refuse them.
+    DevMemSetRecordLimit(made + 4);
+    LendFn ln_try = reinterpret_cast<LendFn>(const_cast<void*>(KabiRoutine(kSccRtLnTry)));
+    LendFn ln_new = reinterpret_cast<LendFn>(const_cast<void*>(KabiRoutine(kSccRtLnNew)));
+    Check(ln_try(dev, 1) == 1 && ln_new(dev, 1) != 0 && DevMemRecordCount() == made + 4,
+          "record table: filled again, a lendable buffer is still made (it needs no record there)");
+    DevMemSetRecordLimit(kDevMemRecords);
   }
+
+  // The lend routines' rows (DevMemTiming), before the lendable buffers'
+  // own checks, which seal the device table: a functional check only
+  // (QEMU's cycles are not the hardware's), with 1000 iterations per run so
+  // that the enforced rows' IOMMU work stays short under emulation.
+  gFailures += DevMemTiming(dev, 1000, false);
 
   // Before exhaustion, which needs the pool; after the checks that count
   // refused unmaps from `refused` (this test refuses one more).
