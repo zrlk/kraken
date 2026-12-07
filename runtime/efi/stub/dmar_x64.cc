@@ -21,7 +21,8 @@
 extern DMAR* gDmar;  // stub_x64.cc (GetACPITables)
 extern uint64_t gTicksPerSecond;  // stub_x64.cc (CalibrateTicks)
 
-#if !defined(KRAKEN_DMAR_ALL_UNITS) || !defined(KRAKEN_DMAR_RMRR_WRITABLE)
+#if !defined(KRAKEN_DMAR_ALL_UNITS) || !defined(KRAKEN_DMAR_RMRR_WRITABLE) || \
+    !defined(KRAKEN_DMAR_RMRR_PROBE) || !defined(KRAKEN_DMAR_PROBE_RESET)
 #error "build with runtime/efi/build.sh: it says whether every unit blocks (DMAR_ALL_UNITS)"
 #endif
 
@@ -712,9 +713,9 @@ DmarDomain ReservedDomain(Unit& u, const PciFunctionId& f) {
 }
 
 // Maps the memory of reserved memory structure m (8.4) one to one, read
-// and, with DMAR_RMRR_WRITABLE=1, write, for t (in u, before translation
-// is on: nothing to invalidate), and says so; or says why not.
-void MapReservedRange(Unit& u, const DMARRecordRMRR* m, const PciFunctionId& t) {
+// and, if writable, write, for t (in u; the caller invalidates if
+// translation is on), and says so; or says why not.
+void MapReservedRange(Unit& u, const DMARRecordRMRR* m, const PciFunctionId& t, bool writable) {
   DisplayString("dmar: reserved memory [");
   DisplayUint64(m->base_address);
   DisplayString(", ");
@@ -734,7 +735,7 @@ void MapReservedRange(Unit& u, const DMARRecordRMRR* m, const PciFunctionId& t) 
     DisplayString("; its DMA there faults\n");
     return;
   }
-  const uint64_t access = kSlRead | (KRAKEN_DMAR_RMRR_WRITABLE ? kSlWrite : 0);
+  const uint64_t access = kSlRead | (writable ? kSlWrite : 0);
   uint64_t start = rdtsc();
   for (uint64_t a = lo; a < hi; a += 4096) {
     volatile uint64_t* e = LeafEntry(d, a, true);
@@ -747,7 +748,7 @@ void MapReservedRange(Unit& u, const DMARRecordRMRR* m, const PciFunctionId& t) 
   u.rmrr_maps = u.rmrr_maps + 1;
   DisplayString("identity-mapped for ");
   DisplayFunction(t);
-  DisplayString(KRAKEN_DMAR_RMRR_WRITABLE ? " (writable), domain " : " (read-only), domain ");
+  DisplayString(writable ? " (writable), domain " : " (read-only), domain ");
   DisplayUint64(d.did);
   DisplayString("\n");
   if (gTrace) {
@@ -764,9 +765,10 @@ void MapReservedRange(Unit& u, const DMARRecordRMRR* m, const PciFunctionId& t) 
 
 // For each reserved memory structure (8.4): maps its memory, as
 // MapReservedRange, for each function its Device Scope names as an
-// endpoint that unit d (u) covers. A function under a bridge it names gets
-// nothing, and that is said.
-void MapReservedMemory(Unit& u, const DMARRecordDRHD* d) {
+// endpoint that unit d (u) covers, writable as DMAR_RMRR_WRITABLE says
+// unless `writable`. A function under a bridge it names gets nothing, and
+// that is said.
+void MapReservedMemory(Unit& u, const DMARRecordDRHD* d, bool writable = KRAKEN_DMAR_RMRR_WRITABLE) {
   const auto* table = reinterpret_cast<const uint8_t*>(gDmar);
   for (uint64_t at = sizeof(DMAR); at + sizeof(DMARRecordHeader) <= gDmar->header.length;) {
     const auto* r = reinterpret_cast<const DMARRecordHeader*>(table + at);
@@ -782,7 +784,7 @@ void MapReservedMemory(Unit& u, const DMARRecordDRHD* d) {
       PciFunctionId t;
       if (!ScopeTarget(m->segment, sc, &t) || CoveringUnit(t) != d) continue;
       if (sc->type == kDRHDDeviceScopeTypePCIEndpoint) {
-        MapReservedRange(u, m, t);
+        MapReservedRange(u, m, t, writable);
       } else {
         DisplayString("dmar: reserved memory names the bridge ");
         DisplayFunction(t);
@@ -840,6 +842,9 @@ bool EnableUnit(Unit& u, const PciFunctionId& f, const DMARRecordDRHD* d) {
   return true;
 }
 
+void ProbeReservedWrites(Unit& u, const DMARRecordDRHD* d);
+void ProbeReset();  // after PollUnitFaults, as ProbeReservedWrites
+
 // With DMAR_ALL_UNITS=1: takes over unit d, which covers no function
 // handed out, as EnableUnit does but with no function's context entry:
 // interrupt remapping, identity maps for the functions reserved memory
@@ -865,6 +870,7 @@ void BlockUnit(const DMARRecordDRHD* d) {
   Publish(u, reinterpret_cast<uint64_t>(u.root));
   MapReservedMemory(u, d);
   InstallRootTable(u);
+  if (KRAKEN_DMAR_RMRR_PROBE && u.rmrr_maps != 0) ProbeReservedWrites(u, d);
   DisplayString("dmar: unit at ");
   DisplayUint64(u.base);
   DisplayString(" blocks every function it does not list\n");
@@ -990,6 +996,7 @@ bool SetupDMAR(const PciFunctionId* f, const PciFunctionId* keep_off) {
   gDomains[0] = {&gUnit, kDomain, *f, reinterpret_cast<uint64_t*>(u.first_sl), u.aw + 2};
   if (KRAKEN_DMAR_ALL_UNITS) BlockOtherUnits(cover);
   PollDmarFaults("translation on");
+  if (KRAKEN_DMAR_PROBE_RESET) ProbeReset();
   return true;
 }
 
@@ -1113,6 +1120,58 @@ uint64_t PollUnitFaults(const Unit& u, uint64_t n0, uint32_t* fsts) {
     Write32(u, kFstsReg, status & kFstsClear);
   }
   return n - n0;
+}
+
+// With DMAR_RMRR_PROBE=1 (a diagnostic), right after translation went on
+// in u with read-only identity maps of reserved memory: draws a line,
+// waits 10 ms, reads u's fault records (PollUnitFaults; what it draws may
+// be lost), makes the maps writable and invalidates globally (the leaf
+// entries only gain W: no root table change, 6.6 does not apply), then
+// says what it read. If the display's writes go through u into reserved
+// memory, the line and the fault lines are lost and the summary shows
+// them: a write fault from the display in the reserved region.
+void ProbeReservedWrites(Unit& u, const DMARRecordDRHD* d) {
+  DisplayString("dmar: probe: this line is drawn with the reserved memory map read-only\n");
+  uint64_t start = rdtsc();
+  while (rdtsc() - start < gTicksPerSecond / 100) cpu_relax();
+  uint64_t rmrr0 = gReport.rmrr_faults;
+  uint32_t fsts = 0;
+  uint64_t n = PollUnitFaults(u, 0, &fsts);
+  gReport.faults += n;
+  MapReservedMemory(u, d, true);
+  InvalidateAll(u);
+  DisplayString("dmar: probe: ");
+  DisplayUint64(u.base);
+  DisplayString(" while read-only: faults ");
+  DisplayUint64(n);
+  DisplayString(", in reserved memory ");
+  DisplayUint64(gReport.rmrr_faults - rmrr0);
+  DisplayString(", FSTS ");
+  DisplayUint64(fsts);
+  DisplayString((fsts & kFstsPfo) ? " (overflow: more lost)\n" : "\n");
+  if (n != 0) {
+    DisplayString("dmar: probe: first record hi ");
+    DisplayUint64(gReport.last[0][0]);
+    DisplayString(" lo ");
+    DisplayUint64(gReport.last[0][1]);
+    DisplayString("\n");
+  }
+  if (gReport.rmrr_faults != rmrr0 && rmrr0 == 0) {
+    DisplayRmrrFault(gReport.rmrr_fault[0], gReport.rmrr_fault[2], gReport.rmrr_fault[3]);
+  }
+  DisplayString("dmar: probe: reserved memory maps now writable\n");
+}
+
+// With DMAR_PROBE_RESET=1 (a diagnostic): says so, waits 20 s, then
+// resets the machine (06h to I/O CF9h, RST_CNT: host reset without power
+// cycle), so that a reboot shows the CPU got here even if the screen
+// stopped showing what it draws.
+void ProbeReset() {
+  DisplayString("dmar: probe: host reset (CF9h = 06h) in 20 s\n");
+  uint64_t start = rdtsc();
+  while (rdtsc() - start < 20 * gTicksPerSecond) cpu_relax();
+  outb(0xCF9, 0x06);
+  halt_forever();
 }
 
 }  // namespace

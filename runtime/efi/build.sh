@@ -56,6 +56,16 @@
 #         maps of that memory, and its protected memory regions are turned
 #         off (stub/dmar_x64.h). With DMAR_RMRR_WRITABLE=1 those identity
 #         maps are writable; by default they are read-only.
+# DMAR_RMRR_PROBE=1 (with DMAR_ALL_UNITS=1 and DMAR_RMRR_WRITABLE=0, a
+#         diagnostic) adds -rmrrprobe: on each unit taken over with a
+#         read-only identity map, once translation is on, a line is drawn,
+#         the unit's fault records are read without being shown, the maps
+#         are made writable and invalidated, and then what was read is
+#         said (KRAKEN_DMAR_RMRR_PROBE, stub/dmar_x64.cc).
+# DMAR_PROBE_RESET=1 (with DMAR_RMRR_PROBE=1) adds -reset: 20 s after
+#         every unit is set up the stub resets the machine (06h to I/O
+#         CF9h, host reset), so that a reboot shows the CPU ran on even if
+#         the screen did not (KRAKEN_DMAR_PROBE_RESET).
 # LINE_SELFTEST=1..4 (x64 only) builds a line self-test image, into
 #         .lake/efi/x64-line<N>/: KRAKEN_LINE_SELFTEST, which runs the
 #         line self-test (stub/line_selftest_x64.h) as the unit's thread
@@ -227,6 +237,16 @@ esac
 DMAR_RMRR_WRITABLE=${DMAR_RMRR_WRITABLE:-0}
 case "$DMAR_RMRR_WRITABLE" in
   0|1) ;; *) echo "DMAR_RMRR_WRITABLE: 0 or 1, not $DMAR_RMRR_WRITABLE" >&2; exit 2 ;;
+esac
+DMAR_RMRR_PROBE=${DMAR_RMRR_PROBE:-0}
+case "$DMAR_RMRR_PROBE$DMAR_ALL_UNITS$DMAR_RMRR_WRITABLE" in
+  0??|110) ;;
+  *) echo "DMAR_RMRR_PROBE: 0, or 1 with DMAR_ALL_UNITS=1 DMAR_RMRR_WRITABLE=0" >&2; exit 2 ;;
+esac
+DMAR_PROBE_RESET=${DMAR_PROBE_RESET:-0}
+case "$DMAR_PROBE_RESET$DMAR_RMRR_PROBE" in
+  0?|11) ;;
+  *) echo "DMAR_PROBE_RESET: 0, or 1 with DMAR_RMRR_PROBE=1" >&2; exit 2 ;;
 esac
 LINE_SELFTEST=${LINE_SELFTEST:-0}
 if ! [[ "$LINE_SELFTEST" =~ ^[0-4]$ ]]; then
@@ -404,6 +424,14 @@ isa_config() {
     if [ "$DMAR_RMRR_WRITABLE" = 1 ]; then
       d=$d-rmrrw
     fi
+    if [ "$DMAR_RMRR_PROBE" = 1 ]; then
+      d=$d-rmrrprobe
+    fi
+    if [ "$DMAR_PROBE_RESET" = 1 ]; then
+      d=$d-reset
+    fi
+    cflags+=("-DKRAKEN_DMAR_RMRR_PROBE=$DMAR_RMRR_PROBE")
+    cflags+=("-DKRAKEN_DMAR_PROBE_RESET=$DMAR_PROBE_RESET")
     cflags+=("-DKRAKEN_DMAR_ALL_UNITS=$DMAR_ALL_UNITS")
     cflags+=("-DKRAKEN_DMAR_RMRR_WRITABLE=$DMAR_RMRR_WRITABLE")
     if [ "$LINE_SELFTEST" != 0 ]; then
