@@ -17,6 +17,7 @@
 #include "x64_mmu.h"
 
 extern DMAR* gDmar;  // stub_x64.cc (GetACPITables)
+extern uint64_t gTicksPerSecond;  // stub_x64.cc (CalibrateTicks)
 
 namespace {
 
@@ -139,14 +140,27 @@ uint64_t Read64(const Unit& u, uint64_t r) { return *reinterpret_cast<volatile u
 void Write32(const Unit& u, uint64_t r, uint32_t v) { *reinterpret_cast<volatile uint32_t*>(u.base + r) = v; }
 void Write64(const Unit& u, uint64_t r, uint64_t v) { *reinterpret_cast<volatile uint64_t*>(u.base + r) = v; }
 
-// Waits until done() holds. The unit completes every command it accepts;
-// a unit that does not is broken, and the stub stops.
+// How long Await waits for the unit, in seconds of TSC time. Typical
+// completions take microseconds; this bound only stops the stub on a broken
+// unit. It does not make a waiting routine meet K-6 (a scheduling point within
+// 20 us): that needs the invalidation's issue split from its poll, separately.
+constexpr uint64_t kAwaitSeconds = 1;
+
+// Waits until done() holds, for at most kAwaitSeconds (2^32 polls if the TSC
+// is not calibrated yet). The unit completes every command it accepts; a unit
+// that does not is broken, and the stub stops. done() is tested once more
+// after the deadline, so a wait that was itself delayed past it (an SMI, a
+// slow emulator) still succeeds if the unit has finished.
 template <typename F>
 void Await(F done, const char* what) {
-  for (uint64_t i = 0; i < (1ull << 32); ++i) {
+  const uint64_t limit = kAwaitSeconds * gTicksPerSecond;
+  const uint64_t start = rdtsc();
+  for (uint64_t i = 0;; ++i) {
     if (done()) return;
+    if (limit != 0 ? rdtsc() - start > limit : i >= (1ull << 32)) break;
     cpu_relax();
   }
+  if (done()) return;
   DisplayString("dmar: the unit never completed: ");
   DisplayString(what);
   DisplayString("\n");
