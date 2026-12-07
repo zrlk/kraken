@@ -755,11 +755,15 @@ MsixState EnableMsix(const PciFunctionId& f, const MsixTable& t, uint8_t apic_id
   // table is reachable through the BAR whatever MSI-X Enable says.
   uint16_t control = c.r16(t.cap + 2);
   c.w16(t.cap + 2, control | kPCIMSIXEnable | kPCIMSIXFunctionMask);
-  for (uint32_t i = 0; i < t.entries; ++i) *entry(i, 3) |= kPCIMSIXVectorMasked;
+  for (uint32_t i = 0; i < t.entries; ++i) {
+    uint32_t vc = *entry(i, 3);
+    *entry(i, 3) = vc | kPCIMSIXVectorMasked;
+  }
   *entry(0, 0) = 0xFEE00000u | (uint32_t{apic_id} << 12);
   *entry(0, 1) = 0;
   *entry(0, 2) = vector;
-  *entry(0, 3) &= ~kPCIMSIXVectorMasked;
+  uint32_t vc0 = *entry(0, 3);
+  *entry(0, 3) = vc0 & ~kPCIMSIXVectorMasked;
   c.w16(t.cap + 2, (c.r16(t.cap + 2) | kPCIMSIXEnable) & ~kPCIMSIXFunctionMask);
   s.control = c.r16(t.cap + 2);
   s.address = *entry(0, 0) | (uint64_t{*entry(0, 1)} << 32);
