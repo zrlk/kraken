@@ -68,6 +68,9 @@ uint64_t gPoolLo = 0, gPoolHi = 0;  // the pool, [lo, hi)
 uint64_t gPoolNext = 0;             // its first page not handed out
 Record gRecords[kDevMemRecords];
 uint64_t gRecordCount = 0;
+// Creations taken from the pool and being zeroed outside gLock, not yet in
+// gRecords: they hold a place in the table (PoolTake's room check).
+uint64_t gRecordPending = 0;
 uint64_t gRecordLimit = kDevMemRecords;  // lowered only by the self-test
 Device gDevices[kDevMemDevices];
 uint64_t gDeviceCount = 0;
@@ -177,17 +180,20 @@ Mapping* LiveMapping(Mapping* map, uint64_t dev) {
 }
 
 // Takes [base, base + size) from the pool at alignment a (a power of two of
-// at least a page), zeroed, and charges it to the heap budget as 16-byte
-// cells; with `record`, only if the creations' table has room. Returns
-// base, or 0 (saying why as `what`'s refusal) with nothing taken or
-// charged. Under gLock.
+// at least a page) and charges it to the heap budget as 16-byte cells; with
+// `record`, only if the creations' table has room, and then holds a place
+// in it (gRecordPending) until PublishRecord. Returns base, or 0 (saying
+// why as `what`'s refusal) with nothing taken or charged. Under gLock. The
+// range is not zeroed here: the caller zeroes it with ZeroTaken after
+// releasing gLock and before anything else can see it (K-6: the lock is
+// not held for O(size) work).
 uint64_t PoolTake(const char* what, uint64_t size, uint64_t a, bool record) {
   uint64_t base = (gPoolNext + a - 1) & ~(a - 1);
   if (base > gPoolHi || size > gPoolHi - base) {
     Say(what, "the pool is exhausted");
     return 0;
   }
-  if (record && gRecordCount == gRecordLimit) {
+  if (record && gRecordCount + gRecordPending == gRecordLimit) {
     Say(what, "the record table is full");
     return 0;
   }
@@ -197,24 +203,28 @@ uint64_t PoolTake(const char* what, uint64_t size, uint64_t a, bool record) {
     Say(what, "the heap budget would be crossed");
     return 0;
   }
-  // The pool was zeroed when it was reserved and nothing reuses it; zero
-  // again so that the guarantee does not rest on that.
-  memset(reinterpret_cast<void*>(base), 0, size);
+  if (record) ++gRecordPending;
   gPoolNext = base + size;
   return base;
 }
 
-// A new creation of size bytes at alignment a for dev, recorded (PoolTake),
-// or null.
-Record* NewRecord(const char* what, uint64_t size, uint64_t a, uint64_t dev) {
-  uint64_t base = PoolTake(what, size, a, true);
-  if (base == 0) return nullptr;
+// Zeroes a range PoolTake handed out, without gLock: the range is the
+// caller's alone until it publishes it. The pool was zeroed when it was
+// reserved and nothing reuses it; zero again so that the guarantee does not
+// rest on that.
+void ZeroTaken(uint64_t base, uint64_t size) {
+  memset(reinterpret_cast<void*>(base), 0, size);
+}
+
+// Enters a zeroed creation that PoolTake took with `record` into the table,
+// in the place it held. Under gLock.
+void PublishRecord(uint64_t base, uint64_t size, uint64_t dev) {
+  --gRecordPending;
   Record& r = gRecords[gRecordCount++];
   r = {};
   r.base = base;
   r.bytes = size;
   r.created_for = dev;
-  return &r;
 }
 
 }  // namespace
@@ -302,8 +312,9 @@ DmarDomain* DevMemDeviceDomain(uint64_t h) {
   return DomainOf(h);
 }
 
-KRAKEN_SCC_ABI uint64_t SccRtDevmemCreate(uint64_t dev, uint64_t bytes, uint64_t align) {
-  Locked lock;
+// Takes a creation of `bytes` at `align` for dev from the pool (PoolTake,
+// holding a place in the table), or 0 with a refusal said. Under gLock.
+uint64_t TakeCreation(uint64_t dev, uint64_t bytes, uint64_t align, uint64_t* size) {
   if (FindDevice(dev) == nullptr) {
     Say("create", "not a device handle");
     return 0;
@@ -317,9 +328,24 @@ KRAKEN_SCC_ABI uint64_t SccRtDevmemCreate(uint64_t dev, uint64_t bytes, uint64_t
     Say("create", "larger than the pool");
     return 0;
   }
-  uint64_t size = (bytes + kPage - 1) & ~(kPage - 1);
-  Record* r = NewRecord("create", size, align < kPage ? kPage : align, dev);
-  return r != nullptr ? r->base : 0;
+  *size = (bytes + kPage - 1) & ~(kPage - 1);
+  return PoolTake("create", *size, align < kPage ? kPage : align, true);
+}
+
+// Take under gLock, zero without it, then publish the record under gLock:
+// until then no other routine can find the creation (FindRecord), and the
+// unit gets its base only on return.
+KRAKEN_SCC_ABI uint64_t SccRtDevmemCreate(uint64_t dev, uint64_t bytes, uint64_t align) {
+  uint64_t size = 0, base;
+  {
+    Locked lock;
+    base = TakeCreation(dev, bytes, align, &size);
+  }
+  if (base == 0) return 0;
+  ZeroTaken(base, size);
+  Locked lock;
+  PublishRecord(base, size, dev);
+  return base;
 }
 
 uint64_t DevMemMapFor(uint64_t dev, uint64_t base, bool writable) {
@@ -393,7 +419,7 @@ KRAKEN_SCC_ABI void SccRtDevmemUnmap(uint64_t dev, uint64_t bus) {
 
 void DevMemSetRecordLimit(uint64_t n) {
   Locked lock;
-  if (n < gRecordCount || n > kDevMemRecords) PANIC("DevMemSetRecordLimit: out of range");
+  if (n < gRecordCount + gRecordPending || n > kDevMemRecords) PANIC("DevMemSetRecordLimit: out of range");
   gRecordLimit = n;
 }
 
@@ -501,6 +527,9 @@ KRAKEN_SCC_ABI uint64_t SccRtLnTry(uint64_t dev, uint64_t k) {
     base = PoolTake("ln_try", LendBytes(k), kPage, false);
   }
   if (base == 0) return 0;
+  // Without gLock: the buffer is unknown to everyone else until its header
+  // page's bit is set below.
+  ZeroTaken(base, LendBytes(k));
   uint64_t q = base + kPage;
   LendRecord* r = RecordAt(q);
   r->base = base;
