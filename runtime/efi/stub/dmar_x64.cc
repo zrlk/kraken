@@ -19,6 +19,7 @@
 #include "x64_mmu.h"
 
 extern DMAR* gDmar;  // stub_x64.cc (GetACPITables)
+extern uint64_t gTicksPerSecond;  // stub_x64.cc (CalibrateTicks)
 
 #if !defined(KRAKEN_DMAR_ALL_UNITS) || !defined(KRAKEN_DMAR_RMRR_WRITABLE)
 #error "build with runtime/efi/build.sh: it says whether every unit blocks (DMAR_ALL_UNITS)"
@@ -228,23 +229,44 @@ uint64_t Read64(const Unit& u, uint64_t r) { return *reinterpret_cast<volatile u
 void Write32(const Unit& u, uint64_t r, uint32_t v) { *reinterpret_cast<volatile uint32_t*>(u.base + r) = v; }
 void Write64(const Unit& u, uint64_t r, uint64_t v) { *reinterpret_cast<volatile uint64_t*>(u.base + r) = v; }
 
-// Waits until done() holds. The unit completes every command it accepts;
-// a unit that does not is broken, and the stub stops.
-template <typename F>
-void Await(F done, const char* what) {
-  for (uint64_t i = 0; i < (1ull << 32); ++i) {
-    if (done()) return;
-    cpu_relax();
-  }
-  DisplayString("dmar: the unit never completed: ");
+// With DMAR_ALL_UNITS=1, while SetupDMAR runs: each command, invalidation
+// and wait on a unit is said (Step) before it starts, so that a unit that
+// stops the stub shows where.
+bool gTrace = false;
+
+void Step(const Unit& u, const char* what) {
+  if (!gTrace) return;
+  DisplayString("dmar: ");
+  DisplayUint64(u.base);
+  DisplayString(": ");
   DisplayString(what);
   DisplayString("\n");
-  halt_forever();
+}
+
+// Waits until done() holds, for about a second of the time-stamp counter
+// (gTicksPerSecond, which SetupDMAR checks is calibrated). The unit
+// completes every command it accepts, in far less (the specification
+// gives no bound); a unit that has not by then is taken as broken, and the
+// stub stops.
+template <typename F>
+void Await(F done, const char* what) {
+  uint64_t start = rdtsc(), limit = gTicksPerSecond;
+  while (!done()) {
+    if (rdtsc() - start > limit) {
+      if (done()) return;
+      DisplayString("dmar: the unit never completed (1 s): ");
+      DisplayString(what);
+      DisplayString("\n");
+      halt_forever();
+    }
+    cpu_relax();
+  }
 }
 
 // Sets or clears one persistent command bit, or issues SRTP, and waits for
 // the status bit (11.4.4.1, its five steps).
 void Command(const Unit& u, uint32_t bit, bool on, const char* what) {
+  Step(u, what);
   uint32_t status = Read32(u, kGstsReg) & kGstsPersistent;
   Write32(u, kGcmdReg, on ? status | bit : status & ~bit);
   Await([&] { return ((Read32(u, kGstsReg) & bit) != 0) == on; }, what);
@@ -258,6 +280,7 @@ void Command(const Unit& u, uint32_t bit, bool on, const char* what) {
 // call waits until the queue is empty again, so n + 1 < kIqEntries is all
 // the room needed. A queue error stops the stub (6.5.2.10).
 void Submit(const Unit& u, const uint64_t (*d)[2], uint64_t n, const char* what) {
+  Step(u, what);
   InvalidationQueue& q = *u.iq;
   uint32_t seq = ++q.seq;
   for (uint64_t i = 0; i <= n; ++i) {
@@ -312,9 +335,11 @@ void InvalidateAll(const Unit& u) {
     Submit(u, d, 2, "global context-cache and IOTLB invalidation");
     return;
   }
+  Step(u, "global context-cache invalidation");
   Write64(u, kCcmdReg, kCcmdGlobal);
   Await([&] { return (Read64(u, kCcmdReg) >> 63) == 0; }, "context-cache invalidation");
   uint64_t iotlb = 16 * EcapIro(u.ecap) + 8;  // 11.4.6.2
+  Step(u, "global IOTLB invalidation");
   Write64(u, iotlb, kIotlbGlobal);
   Await([&] { return (Read64(u, iotlb) >> 63) == 0; }, "IOTLB invalidation");
 }
@@ -346,6 +371,7 @@ void Fence(const Unit& u) {
 // after a change to the tables, before anything relies on it.
 void FlushWriteBuffers(const Unit& u) {
   if ((u.cap & kCapRwbf) == 0) return;
+  Step(u, "write buffer flush");
   uint32_t status = Read32(u, kGstsReg) & kGstsPersistent;
   Write32(u, kGcmdReg, status | kWriteBufferFlush);
   Await([&] { return (Read32(u, kGstsReg) & kWriteBufferFlush) == 0; }, "write buffer flush");
@@ -576,8 +602,16 @@ uint32_t QuiesceUnit(Unit& u) {
   // with its queue drained, so that the registers can invalidate (6.5.1,
   // 6.5.2). The firmware may have left either on.
   uint32_t status = Read32(u, kGstsReg);
+  if (gTrace) {
+    DisplayString("dmar: ");
+    DisplayUint64(u.base);
+    DisplayString(": global status at hand-over ");
+    DisplayUint64(status);
+    DisplayString("\n");
+  }
   if (status & kTranslation) Command(u, kTranslation, false, "translation off");
   if (status & kQueuedInvalidation) {
+    Step(u, "the firmware's invalidation queue drain");
     Await([&] { return Read64(u, kIqhReg) == Read64(u, kIqtReg); }, "invalidation queue drain");
     Command(u, kQueuedInvalidation, false, "queued invalidation off");
   }
@@ -591,8 +625,8 @@ uint32_t QuiesceUnit(Unit& u) {
   DisplayString(".");
   DisplayUint64(version & 0xF);
   if (u.ecap & kEcapQi) {
-    EnableQueue(u);
     DisplayString(", invalidation: queued (ECAP.QI 1)\n");
+    EnableQueue(u);  // after the line: its step (Step) is a line of its own
   } else {
     DisplayString(", invalidation: register-based (ECAP.QI 0)\n");
   }
@@ -701,12 +735,14 @@ void MapReservedRange(Unit& u, const DMARRecordRMRR* m, const PciFunctionId& t) 
     return;
   }
   const uint64_t access = kSlRead | (KRAKEN_DMAR_RMRR_WRITABLE ? kSlWrite : 0);
+  uint64_t start = rdtsc();
   for (uint64_t a = lo; a < hi; a += 4096) {
     volatile uint64_t* e = LeafEntry(d, a, true);
     *e = a | access;
     FlushEntry(u, e);
   }
   Fence(u);
+  uint64_t ticks = rdtsc() - start;
   FlushWriteBuffers(u);
   u.rmrr_maps = u.rmrr_maps + 1;
   DisplayString("identity-mapped for ");
@@ -714,6 +750,16 @@ void MapReservedRange(Unit& u, const DMARRecordRMRR* m, const PciFunctionId& t) 
   DisplayString(KRAKEN_DMAR_RMRR_WRITABLE ? " (writable), domain " : " (read-only), domain ");
   DisplayUint64(d.did);
   DisplayString("\n");
+  if (gTrace) {
+    uint64_t per_us = gTicksPerSecond / 1000000;
+    DisplayString("dmar: ");
+    DisplayUint64(u.base);
+    DisplayString(": ");
+    DisplayUint64((hi - lo) >> 12);
+    DisplayString(" pages of reserved memory mapped in ");
+    DisplayUint64(per_us != 0 ? ticks / per_us : ticks);
+    DisplayString(per_us != 0 ? " us (hex)\n" : " ticks (hex)\n");
+  }
 }
 
 // For each reserved memory structure (8.4): maps its memory, as
@@ -758,6 +804,7 @@ void DisableProtectedMemory(const Unit& u) {
     DisplayString("dmar: protected memory regions were off (PMEN.PRS 0)\n");
     return;
   }
+  Step(u, "protected memory off");
   Write32(u, kPmenReg, Read32(u, kPmenReg) & ~kPmenEpm);
   Await([&] { return (Read32(u, kPmenReg) & kPmenPrs) == 0; }, "protected memory off");
   DisplayString("dmar: protected memory regions turned off (PMEN.EPM 0)\n");
@@ -849,6 +896,17 @@ const DmarReport& DmarResults() { return gReport; }
 
 bool SetupDMAR(const PciFunctionId* f, const PciFunctionId* keep_off) {
   DmarReport& rep = gReport;
+  // InitPlatform calibrates the TSC (CalibrateTicks) before anything sets
+  // up the IOMMU; uncalibrated, Await would not wait at all.
+  if (gTicksPerSecond == 0) {
+    DisplayString("dmar: TSC not calibrated\n");
+    halt_forever();
+  }
+  // Steps said (Step) only here, at boot, not on the lending path.
+  struct TraceScope {
+    TraceScope() { gTrace = KRAKEN_DMAR_ALL_UNITS != 0; }
+    ~TraceScope() { gTrace = false; }
+  } trace;
   // GetACPITables requires the DMAR. Its structures follow its header
   // (8.1); each starts with its type and length (8.2).
   const auto* table = reinterpret_cast<const uint8_t*>(gDmar);

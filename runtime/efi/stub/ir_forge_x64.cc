@@ -287,7 +287,8 @@ void IrForgeRun() {
     DisplayString("\n");
   }
   // Each case with its faults: how many, and the first one's reason,
-  // source and interrupt index (hex).
+  // source and interrupt index (hex); no index for 25h, whose fault info
+  // is undefined (11.4.7.6, FI).
   for (uint64_t i = 0; i < gLineCount; ++i) {
     const CaseLine& l = gLines[i];
     DisplayString(l.ok ? "ok  " : "BAD ");
@@ -303,8 +304,10 @@ void IrForgeRun() {
       DisplayHex((l.hi >> 3) & 0x1F, 2);
       DisplayString(".");
       DisplayHex(l.hi & 7, 1);
-      DisplayString(" index ");
-      DisplayUint64(l.lo >> 48);
+      if (((l.hi >> 32) & 0xFF) != kReasonCompat) {
+        DisplayString(" index ");
+        DisplayUint64(l.lo >> 48);
+      }
     }
     DisplayString("\n");
   }
