@@ -10,6 +10,9 @@
 #if KRAKEN_DEVMEM_SELFTEST || KRAKEN_DEVMEM_TIMING
 #include "devmem_selftest_x64.h"
 #endif
+#if KRAKEN_IR_SELFTEST
+#include "ir_selftest_x64.h"
+#endif
 #include "board_check_x64.h"
 #include "stub.h"
 #include "x64_mmu.h"
@@ -993,6 +996,9 @@ static void SetupPciFunctions() {
   const VirtioNetFn& fn = gVirtioNet;
   PciFunctionId id = {fn.segment, fn.bus, fn.dev, fn.fn};
   gHaveVirtioNet = HandOutFunction(gHaveVirtioNet, id, "virtio-net", &domain);
+#if KRAKEN_IR_SELFTEST
+  IrRemapSelfTestSetup(gHaveVirtioNet, id);
+#endif
   if (!gHaveVirtioNet) return;
   BuildVirtioNetPkg();
   DevMemAddDevice(reinterpret_cast<uint64_t>(&gVirtioNetObject), domain, kLendMode);
@@ -1963,6 +1969,9 @@ extern "C" void CpuEntryPoint(Cpu* self) {
     DevMemSeal();
 #if KRAKEN_PARK_TEST_TICKS
     gParkTestThread = tcb;
+#endif
+#if KRAKEN_IR_SELFTEST
+    IrRemapSelfTestRun();
 #endif
 #if KRAKEN_IRQ_SELFTEST
     // After the thread's line, so that IRQ_SELFTEST=2's trap ends the run

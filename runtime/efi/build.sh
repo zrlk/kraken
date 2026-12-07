@@ -38,6 +38,10 @@
 #         IRQ_SELFTEST=2, into .lake/efi/x64-irqpf/, ends that self-test
 #         with a page fault in an interrupt handler, for qemu_smoke.py
 #         --irq-test-pf.
+# IR_SELFTEST=1 (x64 only) builds the interrupt remapping self-test image,
+#         into .lake/efi/x64-irremap/: KRAKEN_IR_SELFTEST, which makes the
+#         stub forge interrupts from a QEMU edu device before the unit runs
+#         (stub/ir_selftest_x64.h), for qemu_smoke.py --ir-test to check.
 # LINE_SELFTEST=1..4 (x64 only) builds a line self-test image, into
 #         .lake/efi/x64-line<N>/: KRAKEN_LINE_SELFTEST, which runs the
 #         line self-test (stub/line_selftest_x64.h) as the unit's thread
@@ -198,6 +202,8 @@ esac
 DEVMEM_SELFTEST=${DEVMEM_SELFTEST:-0}
 case "$DEVMEM_SELFTEST" in 0|1) ;; *) echo "DEVMEM_SELFTEST: 0 or 1, not $DEVMEM_SELFTEST" >&2; exit 2 ;; esac
 IRQ_SELFTEST=${IRQ_SELFTEST:-0}
+IR_SELFTEST=${IR_SELFTEST:-0}
+case "$IR_SELFTEST" in 0|1) ;; *) echo "IR_SELFTEST: 0 or 1, not $IR_SELFTEST" >&2; exit 2 ;; esac
 LINE_SELFTEST=${LINE_SELFTEST:-0}
 if ! [[ "$LINE_SELFTEST" =~ ^[0-4]$ ]]; then
   echo "LINE_SELFTEST: 0 to 4, not $LINE_SELFTEST" >&2; exit 2
@@ -356,6 +362,11 @@ isa_config() {
       d=$d-irqpf
     fi
     cflags+=("-DKRAKEN_IRQ_SELFTEST=$IRQ_SELFTEST")
+    if [ "$IR_SELFTEST" = 1 ]; then
+      d=$d-irremap
+      srcs+=(ir_selftest_x64)
+    fi
+    cflags+=("-DKRAKEN_IR_SELFTEST=$IR_SELFTEST")
     if [ "$LINE_SELFTEST" != 0 ]; then
       d=$d-line$LINE_SELFTEST
       srcs+=(line_selftest_x64)
@@ -459,6 +470,10 @@ if [ "$DEVMEM_SELFTEST" = 1 ] && [ "${1:-all}" != x64 ]; then
 fi
 if [ "$DEVMEM_TIMING" = 1 ] && [ "${1:-all}" != x64 ]; then
   echo "DEVMEM_TIMING=1: x64 only (build.sh x64)" >&2
+  exit 2
+fi
+if [ "$IR_SELFTEST" = 1 ] && [ "${1:-all}" != x64 ]; then
+  echo "IR_SELFTEST=1: x64 only (build.sh x64)" >&2
   exit 2
 fi
 if [ "$IRQ_SELFTEST" != 0 ] && [ "${1:-all}" != x64 ]; then

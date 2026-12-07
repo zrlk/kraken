@@ -108,6 +108,17 @@ which then reads the unmapped page under the interrupt stack from a
 handler: instead of hello1's run, the trap frame of that page fault (vector
 14, CR2 the address the self-test printed) must end it.
 
+x64 only, --ir-test: for the image IR_SELFTEST=1 build.sh x64 builds
+(.lake/efi/x64-irremap/), with the virtio-net function (as --nic) and a
+QEMU edu device on the root bus, in both caching modes. The stub forges
+interrupts from edu (stub/ir_selftest_x64.h); PASS needs every line of
+the self-test ok and its last line "failures 0": edu's own entry
+delivered, each forged message blocked with its fault (26h through the
+virtio-net function's entry, 22h through a not-present entry, 21h beyond
+the table, 20h for a reserved data bit), edu's entry delivered again; the
+fault lines with those reasons and indexes; the --nic lines; and hello1's
+run as usual.
+
 x64 only, --board-check: for an image built with BOARD_IOMMU_CHECK=1,
 BOARD_IOMMU_DEVICE=1af4:1041 and BOARD_COUNTDOWN_S=2 (build.sh), whose
 read-outs screen (A1-A18) must come first, with its countdown, and whose
@@ -407,6 +418,7 @@ def image_dir(isa, nic):
     return os.path.join(EFI, isa + ("-devmem" if nic == "devmem" else "") +
                         ("-vouched" if LEND_MODE == "vouched" else "") +
                         {None: "", "plain": "-irqtest", "pf": "-irqpf"}[IRQ_TEST] +
+                        ("-irremap" if IR_TEST else "") +
                         ("-line%d" % LINE_TEST if LINE_TEST else ""))
 
 
@@ -455,7 +467,9 @@ def cmdline(isa, tmp, mon, nic=None, cm=None):
                      os.path.join(tmp, "tx.pcap"),
                      "-device", NIC_DEVICE + ",netdev=h0", "-device", "qemu-xhci"]
                     if nic == "devmem" else
-                    ["-device", NIC_DEVICE + (",page-per-vq=on" if nic == "page-per-vq" else "")])
+                    ["-device", NIC_DEVICE + (",page-per-vq=on" if nic == "page-per-vq" else "")] +
+                    # --ir-test: the forger; its DMA reaches 64-bit addresses.
+                    (["-device", "edu,dma_mask=0xffffffffffffffff"] if IR_TEST else []))
     return [os.path.join(QDIR, "qemu-system-aarch64"), "-M", "virt", "-cpu", "max",
             "-bios", os.path.join(FW_A64, "edk2-aarch64-code.fd"), "-device", "ramfb"] + common
 
@@ -503,6 +517,11 @@ def image_range(serial, nic=None):
 def nic_check(serial, nic, cm):
     """The stub's virtio-net and IOMMU lines (pci_x64.cc, dmar_x64.cc) for
     --nic, --nic-root-port or --nic-page-per-vq: returns (ok, lines)."""
+    if IR_TEST:
+        # The faults the interrupt remapping self-test provokes, between its
+        # start and done lines, are ir_test_check's; none may come elsewhere.
+        serial = re.sub(r"^irq remap selftest: start$.*?^irq remap selftest: done, [^\n]*$", "",
+                        serial, flags=re.M | re.S)
     lines = re.findall(r"^(?:virtio-net|pci|pcie|dmar|irq remap|ioapic): .*$", serial, re.M)
     text = "\n".join(lines)
     caps = re.findall(r"^virtio-net: cap (common|notify|isr|device) bar 4 offset [0-9a-f]+ "
@@ -782,6 +801,42 @@ def irq_test_check(serial):
     return ok, lines
 
 
+# Set by --ir-test: the IR_SELFTEST=1 image (build.sh).
+IR_TEST = False
+# The interrupt remapping self-test's checks (stub/ir_selftest_x64.cc), in
+# order, and the faults it provokes: (reason, interrupt index).
+IR_TEST_CHECKS = [
+    "edu through entry 1: delivered, no fault",
+    "edu through entry 0 (another function's): blocked, fault 26h",
+    "edu through entry 255 (not present): blocked, fault 22h",
+    "edu through entry 256 (beyond the table): blocked, fault 21h",
+    "edu's DMA transfers completed",
+    "edu writes entry 0's address with data bit 16 set (reserved): blocked, fault 20h",
+    "edu through entry 1 again: delivered, no fault",
+]
+IR_TEST_FAULTS = [(0x26, 0), (0x22, 0xFF), (0x21, 0x100), (0x20, 0)]
+
+
+def ir_test_check(serial):
+    """The IR_SELFTEST image's lines: (ok, the lines)."""
+    lines = re.findall(r"^(?:irq remap selftest: [^\n]*|dmar: fault: [^\n]*|"
+                       r"dmar: IRTE [^\n]*)$", serial, re.M)
+    tests = [l[len("irq remap selftest: "):] for l in lines
+             if l.startswith("irq remap selftest: ") and l.endswith((": ok", ": BAD"))]
+    # DisplayUint64 prints hex.
+    faults = [(int(r, 16), int(x, 16)) for r, x in re.findall(
+        r"^dmar: fault: source [0-9a-f]+:[0-9a-f]+\.[0-7] reason ([0-9a-f]+) interrupt index "
+        r"([0-9a-f]+)$", serial, re.M)]
+    irtes = re.findall(r"^dmar: IRTE ([01]): vector [0-9a-f]+, fixed, edge, physical, to APIC id "
+                       r"[0-9a-f]+, source [0-9a-f]{2}:[0-9a-f]{2}\.[0-7] verified "
+                       r"\(SVT 01b, SQ 00b\)$", serial, re.M)
+    ok = (tests == [c + ": ok" for c in IR_TEST_CHECKS] and
+          "irq remap selftest: done, failures 0" in lines and
+          faults == IR_TEST_FAULTS and irtes == ["0", "1"] and
+          len(re.findall(r"^dmar: fault: ", serial, re.M)) == len(IR_TEST_FAULTS))
+    return ok, lines
+
+
 # Set by --line-test N (1-4): the LINE_SELFTEST=N image (build.sh).
 LINE_TEST = None
 # How each line self-test image ends (stub/line_selftest_x64.h).
@@ -866,6 +921,10 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
         after = "\n".join(l for l in after.splitlines() if not l.startswith("gcverify: "))
     if IRQ_TEST:
         after = "\n".join(l for l in after.splitlines() if not l.startswith("irq"))
+    if IR_TEST:
+        # The self-test runs between the thread's line and the unit.
+        after = "\n".join(l for l in after.splitlines() if not l.startswith(
+            ("irq remap selftest: ", "dmar: fault: ", "dmar: faults irq remap selftest: ")))
     if LINE_TEST:
         after = "\n".join(l for l in after.splitlines()
                           if not l.startswith(("line", "irq: line selftest")))
@@ -991,6 +1050,9 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
     if IRQ_TEST:
         irq_ok, irq_lines = irq_test_check(serial)
         ok = ok and irq_ok
+    if IR_TEST:
+        ir_ok, ir_lines = ir_test_check(serial)
+        ok = ok and ir_ok
     if LINE_TEST:
         line_ok, line_lines = line_test_check(serial)
         ok = ok and line_ok
@@ -1027,6 +1089,9 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
     if IRQ_TEST:
         print("--- interrupt self-test (%s) ---\n" % ("ok" if irq_ok else "FAILED") +
               "\n".join(irq_lines))
+    if IR_TEST:
+        print("--- interrupt remapping self-test (%s) ---\n" % ("ok" if ir_ok else "FAILED") +
+              "\n".join(ir_lines))
     if LINE_TEST:
         print("--- line self-test %d (%s) ---\n" % (LINE_TEST, "ok" if line_ok else "FAILED") +
               "\n".join(line_lines))
@@ -1094,7 +1159,14 @@ def main():
             sys.exit("qemu_smoke: --devmem brings its own devices; no --nic*, --gc-dump or "
                      "--board-check")
         nic = "devmem"
-    global IRQ_TEST, PARK_CALLS, LINE_TEST, LEND_MODE
+    global IRQ_TEST, PARK_CALLS, LINE_TEST, LEND_MODE, IR_TEST
+    if "--ir-test" in args:
+        args.remove("--ir-test")
+        if nic is not None or gc_dump or board:
+            sys.exit("qemu_smoke: --ir-test brings its own devices; no --nic*, --devmem, "
+                     "--gc-dump or --board-check")
+        IR_TEST = True
+        nic = "plain"
     if "--lend-mode" in args:
         k = args.index("--lend-mode")
         LEND_MODE = args[k + 1]
