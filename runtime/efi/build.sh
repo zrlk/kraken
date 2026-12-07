@@ -24,6 +24,10 @@
 #         drive the virtio-net function through device memory it creates
 #         and maps with kernel routines 14-16, before the unit runs
 #         (stub/devmem_selftest_x64.h), for qemu_smoke.py --devmem to check.
+# TSC=1 (x64 only) builds the cycle probes' report into .lake/efi/x64-tsc/
+#         (stub/tsc_x64.h): at the unit's exit the stub prints the records of
+#         a unit compiled with `scc-be-x64 --be-tsc F` (Scc/Be/Tsc.lean). A
+#         timing build; the unit is the one RAW_UNIT names.
 # DEVMEM_TIMING=1 (x64 only) builds the lend routines' timing image, into
 #         .lake/efi/x64-timing/ (with LEND_MODE=vouched, -timing-vouched):
 #         KRAKEN_DEVMEM_TIMING, which makes the stub time the lend routines
@@ -184,6 +188,8 @@ BOARD_READOUTS=${BOARD_READOUTS:-1}
 case "$BOARD_READOUTS" in 0|1) ;; *) echo "BOARD_READOUTS: 0 or 1, not $BOARD_READOUTS" >&2; exit 2 ;; esac
 BOARD_DMA_TEST=${BOARD_DMA_TEST:-1}
 DEVMEM_TIMING=${DEVMEM_TIMING:-0}
+TSC=${TSC:-0}
+case "$TSC" in 0|1) ;; *) echo "TSC: 0 or 1, not $TSC" >&2; exit 2 ;; esac
 case "$DEVMEM_TIMING" in 0|1) ;; *) echo "DEVMEM_TIMING: 0 or 1, not $DEVMEM_TIMING" >&2; exit 2 ;; esac
 if [ "$DEVMEM_TIMING" = 1 ]; then
   DEVMEM_POOL_MB=${DEVMEM_POOL_MB:-80}
@@ -350,6 +356,16 @@ isa_config() {
       d=$d-vouched
     fi
     cflags+=("-DKRAKEN_DEVMEM_SELFTEST=$DEVMEM_SELFTEST" "-DKRAKEN_DEVMEM_TIMING=$DEVMEM_TIMING")
+    # The two TSC hooks (stub_x64.cc, runtime_x64.cc) are KRAKEN_TSC_HOOK(...)
+    # on lines that exist without them: empty without TSC=1, so the objects'
+    # code and their __LINE__ strings are those of a runtime without the hooks.
+    if [ "$TSC" = 1 ]; then
+      d=$d-tsc
+      srcs+=(tsc_x64)
+      cflags+=(-include "$ROOT/runtime/efi/stub/tsc_x64.h" "-DKRAKEN_TSC_HOOK(x)=x")
+    else
+      cflags+=("-DKRAKEN_TSC_HOOK(x)=")
+    fi
     if [ "$IRQ_SELFTEST" = 1 ]; then
       d=$d-irqtest
     elif [ "$IRQ_SELFTEST" = 2 ]; then

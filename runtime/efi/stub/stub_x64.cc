@@ -278,7 +278,7 @@ static const uint8_t* LoadRawUnit(const uint8_t* b, uint64_t size) {
   }
   gRawUnitCode = {code_lo, code_hi, desc, base + entry};
   FillUnitKabi(reinterpret_cast<SccUnitKabi*>(base + kabi_vaddr));
-  Set4kPageReadOnly(base + kabi_vaddr);
+  Set4kPageReadOnly(base + kabi_vaddr); KRAKEN_TSC_HOOK(TscNoteUnit(b, base));  // TSC=1
   return reinterpret_cast<const uint8_t*>(base + entry);
 }
 

@@ -252,7 +252,7 @@ KRAKEN_SCC_ABI void SccRtUnpark(SccTcb* t) {
 [[noreturn]] KRAKEN_SCC_ABI static void ExitOnKernelStack(uint64_t status, uint64_t, uint64_t) {
   disable_interrupts();
   StackReport();
-  IrqPrintCounts();
+  IrqPrintCounts(); KRAKEN_TSC_HOOK(TscReport());  // TSC=1: tsc_x64.h
   if (gParkCalls != 0) {
     DisplayString("park: calls ");
     DisplayUint64(gParkCalls);
