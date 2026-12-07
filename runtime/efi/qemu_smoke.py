@@ -883,7 +883,15 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
         # after the terminal line: no fault.
         end_poll = (r"\s+dmar: faults at the unit's end: 0" if re.search(
             r"^dmar: faults before the unit runs: ", serial, re.M) else "")
-        expected = AFTER_BANNER[isa] + TERMINAL_LINE[kind](value) + end_poll + "$"
+        # Each function bus mastering was turned on for has it turned off
+        # again at the unit's end, right after the terminal line
+        # (pci_x64.h, StopHandedOutBusMastering): the command register read
+        # back with Bus Master Enable (bit 2) clear.
+        bm_off = "".join(
+            r"\s+pci: bus mastering off for %s at the unit's end \(command "
+            r"[0-9a-f]{3}[0-389ab]\)" % re.escape(f) for f in re.findall(
+                r"^pci: bus mastering on for ([0-9a-f]{2}:[0-9a-f]{2}\.[0-7]) ", serial, re.M))
+        expected = AFTER_BANNER[isa] + TERMINAL_LINE[kind](value) + bm_off + end_poll + "$"
         unit_ok, unit_lines = unit_check(frames, frame_errors, UNIT)
     else:
         expected = AFTER_BANNER[isa]

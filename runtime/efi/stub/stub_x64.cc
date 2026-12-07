@@ -1109,7 +1109,8 @@ uint64_t trips = 0;
 /* A CPU exception (vectors 0-31; entry.asm, isr_stub), on any CPU, in the
    unit or in the kernel: a trap frame with the vector, the error code (0
    for a vector without one), the faulting rip and CR2 (debug.h, "Serial
-   frames"), the same in text, and this CPU halts with interrupts masked.
+   frames"), the same in text, bus mastering off for the functions handed
+   out (StopHandedOutBusMastering), and this CPU halts with interrupts masked.
    Before, the CPU spun at a `jmp $` and said nothing. */
 extern "C" [[noreturn]] void TrapStub(uint64_t vector, uint64_t error, uint64_t rip,
                                       uint64_t cr2) {
@@ -1125,6 +1126,7 @@ extern "C" [[noreturn]] void TrapStub(uint64_t vector, uint64_t error, uint64_t 
   DisplayString(" cr2 ");
   DisplayUint64(cr2);
   DisplayString("\n");
+  StopHandedOutBusMastering();
   halt_forever();
 }
 

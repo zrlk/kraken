@@ -6,6 +6,7 @@
 #include "dmar_x64.h"  // PollDmarFaults
 #include "irq_x64.h"  // IrqPrintCounts
 #include "line_x64.h"  // SccRtRebind
+#include "pci_x64.h"  // StopHandedOutBusMastering
 #include "stack_x64.h"  // the stack pool, SccRtStackTake, SccRtStackRelease
 #include "start.h"  // SccStartBlock, and its layout checks
 #include "x64.h"
@@ -61,13 +62,15 @@ extern "C" [[noreturn]] KRAKEN_SCC_ABI void RuntimeOnKernelStack(uint64_t a0, ui
                                                                  uint64_t a2, KernelStackFn fn);
 static_assert(offsetof(Cpu, stack_top) == 0, "runtime.asm reads it at gs:0");
 
-/* The end of the unit, after its terminal frame: interrupts masked, the
+/* The end of the unit, after its terminal frame: interrupts masked, bus
+   mastering off for the functions handed out (StopHandedOutBusMastering), the
    faults the IOMMU recorded during the unit's run printed (there is no
    fault interrupt, dmar_x64.h; a device write the unit's read-only
    mappings blocked shows only there), the CPU's status mark idle, halted
    for good. Every ending (exit, abort, fault) comes here. */
 [[noreturn]] static void HaltUnit() {
   disable_interrupts();
+  StopHandedOutBusMastering();
   PollDmarFaults("at the unit's end");
   DebugSetIdleStatus();
   halt_forever();

@@ -137,6 +137,19 @@ struct BusMastering {
 };
 BusMastering StartBusMastering(uint16_t segment, uint8_t bus, uint8_t dev, uint8_t fn);
 
+// At the unit's end (every ending: exit, abort, fault, trap): clears Bus
+// Master Enable on every function StartBusMastering turned it on for, reads
+// the command register back (which completes the write, 7.2.2) and prints
+// "pci: bus mastering off for BB:DD.F at the unit's end (command XXXX)".
+// With the bit clear the function issues no new memory request: no DMA into
+// lent or mapped buffers, and no MSI (an MSI is a memory write). Requests it
+// issued before may still complete (PCIe gives no completion guarantee for
+// them), so a path that reuses its buffers must still wait for its pending
+// transactions (Transactions Pending, Device Status) as well as unmap them
+// with invalidation. The bridges above it are left as they are. Prints
+// nothing when no function was handed out.
+void StopHandedOutBusMastering();
+
 // The offset of the capability `id` in f's capability list, or 0 if f has
 // none. Valid after WalkPci.
 uint8_t FindCapability(const PciFunctionId& f, uint8_t id);

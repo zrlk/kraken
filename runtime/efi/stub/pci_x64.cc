@@ -576,6 +576,12 @@ bool FindRtl8168(const PciFunctionId* select, Rtl8168Fn* out) {
   return SetupRtl8168(c, out);
 }
 
+// The functions StartBusMastering turned bus mastering on for, for
+// StopHandedOutBusMastering. A unit gets at most one network function; the
+// room for more costs nothing.
+static PciFunctionId gMastering[4];
+static uint64_t gMasteringCount = 0;
+
 BusMastering StartBusMastering(uint16_t segment, uint8_t bus, uint8_t dev, uint8_t fn) {
   // From the function's bus up: the bridge (type 1 header) whose secondary
   // bus that is, then the one above that bridge's own bus, until a bus no
@@ -630,6 +636,14 @@ BusMastering StartBusMastering(uint16_t segment, uint8_t bus, uint8_t dev, uint8
   ConfigSpace c = {EcamFunction(segment, bus, dev, fn)};
   c.w16(kCfgCommand, c.r16(kCfgCommand) | kPCICommandBusMasterEnable);
   uint16_t command = c.r16(kCfgCommand);  // completes the write (7.2.2)
+  bool known = false;
+  for (uint64_t i = 0; i < gMasteringCount; ++i) {
+    const PciFunctionId& m = gMastering[i];
+    known = known || (m.segment == segment && m.bus == bus && m.dev == dev && m.fn == fn);
+  }
+  if (!known && gMasteringCount < sizeof gMastering / sizeof gMastering[0]) {
+    gMastering[gMasteringCount++] = {segment, bus, dev, fn};
+  }
   DisplayString("pci: bus mastering on for ");
   DisplayBdf(bus, dev, fn);
   DisplayString(" (command ");
@@ -638,6 +652,21 @@ BusMastering StartBusMastering(uint16_t segment, uint8_t bus, uint8_t dev, uint8
   DisplayUint64(bridges);
   DisplayString(" bridges above it\n");
   return {command, bridges};
+}
+
+void StopHandedOutBusMastering() {
+  for (uint64_t i = 0; i < gMasteringCount; ++i) {
+    const PciFunctionId& m = gMastering[i];
+    ConfigSpace c = {EcamFunction(m.segment, m.bus, m.dev, m.fn)};
+    if (c.base == 0) continue;
+    c.w16(kCfgCommand, c.r16(kCfgCommand) & ~kPCICommandBusMasterEnable);
+    uint16_t command = c.r16(kCfgCommand);  // completes the write (7.2.2)
+    DisplayString("pci: bus mastering off for ");
+    DisplayBdf(m.bus, m.dev, m.fn);
+    DisplayString(" at the unit's end (command ");
+    DisplayHex(command, 4);
+    DisplayString(")\n");
+  }
 }
 
 static uint8_t FindCapability(ConfigSpace c, uint8_t id) {

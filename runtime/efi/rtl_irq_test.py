@@ -19,8 +19,9 @@ changes again). Cases (default: all):
            INTx off, address 0xFEE00000 | the BSP's APIC id << 12, data = the
            vector), its interrupt-remapping status line, the unit's exit with
            status 0, MSI as the interrupt QEMU set up for rtldev last,
-           rtldev's "interrupt" lines, at least one and none "not sent", and
-           the stub's count at the unit's end equal to them.
+           rtldev's "interrupt" lines, at least one and none "not sent",
+           the stub's count at the unit's end equal to them, and bus
+           mastering off again for the function at the unit's end.
   msi-edge as msi, with --irq-unmask-edge on.
   intx     the negative control: rtldev --intx-only, a function without MSI.
            The stub must refuse it ("no MSI capability") and not run the
@@ -204,6 +205,15 @@ def msi_check(text, out, rlog, status):
     show.append(e.group(0) if e else "exit line MISSING")
     if e is None or int(e.group(1), 16) != 0:
         bad.append("the unit did not exit with status 0")
+    # Bus mastering turned off again for the function at the unit's end
+    # (stub/pci_x64.h, StopHandedOutBusMastering): Bus Master Enable (bit 2)
+    # read back clear.
+    on = re.search(r"^pci: bus mastering on for ([0-9a-f]{2}:[0-9a-f]{2}\.[0-7]) ", text, re.M)
+    off = on and re.search(r"^pci: bus mastering off for %s at the unit's end \(command "
+                           r"([0-9a-f]{4})\)$" % re.escape(on.group(1)), text, re.M)
+    show.append(off.group(0) if off else "bus-mastering-off line MISSING")
+    if not off or int(off.group(1), 16) & 4:
+        bad.append("bus mastering not off for the function at the unit's end")
     show.append("unit: " + (out.strip().splitlines() or ["(no output)"])[-1])
     if not out.endswith("link up 1000 full\n"):
         bad.append("the unit's output does not end with the link up")
