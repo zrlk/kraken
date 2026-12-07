@@ -42,6 +42,14 @@
 #         into .lake/efi/x64-irremap/: KRAKEN_IR_SELFTEST, which makes the
 #         stub forge interrupts from a QEMU edu device before the unit runs
 #         (stub/ir_selftest_x64.h), for qemu_smoke.py --ir-test to check.
+# DMAR_ALL_UNITS=1 (x64 only) builds into .lake/efi/x64-allunits/ (the
+#         suffix follows the others): KRAKEN_DMAR_ALL_UNITS, which makes the
+#         stub take over every remapping unit, not just the one covering the
+#         handed-out function: each blocks DMA from every function but the
+#         ones a reserved memory (RMRR) structure names, which get identity
+#         maps of that memory, and its protected memory regions are turned
+#         off (stub/dmar_x64.h). With DMAR_RMRR_WRITABLE=1 those identity
+#         maps are writable; by default they are read-only.
 # LINE_SELFTEST=1..4 (x64 only) builds a line self-test image, into
 #         .lake/efi/x64-line<N>/: KRAKEN_LINE_SELFTEST, which runs the
 #         line self-test (stub/line_selftest_x64.h) as the unit's thread
@@ -204,6 +212,14 @@ case "$DEVMEM_SELFTEST" in 0|1) ;; *) echo "DEVMEM_SELFTEST: 0 or 1, not $DEVMEM
 IRQ_SELFTEST=${IRQ_SELFTEST:-0}
 IR_SELFTEST=${IR_SELFTEST:-0}
 case "$IR_SELFTEST" in 0|1) ;; *) echo "IR_SELFTEST: 0 or 1, not $IR_SELFTEST" >&2; exit 2 ;; esac
+DMAR_ALL_UNITS=${DMAR_ALL_UNITS:-0}
+case "$DMAR_ALL_UNITS" in
+  0|1) ;; *) echo "DMAR_ALL_UNITS: 0 or 1, not $DMAR_ALL_UNITS" >&2; exit 2 ;;
+esac
+DMAR_RMRR_WRITABLE=${DMAR_RMRR_WRITABLE:-0}
+case "$DMAR_RMRR_WRITABLE" in
+  0|1) ;; *) echo "DMAR_RMRR_WRITABLE: 0 or 1, not $DMAR_RMRR_WRITABLE" >&2; exit 2 ;;
+esac
 LINE_SELFTEST=${LINE_SELFTEST:-0}
 if ! [[ "$LINE_SELFTEST" =~ ^[0-4]$ ]]; then
   echo "LINE_SELFTEST: 0 to 4, not $LINE_SELFTEST" >&2; exit 2
@@ -367,6 +383,14 @@ isa_config() {
       srcs+=(ir_selftest_x64)
     fi
     cflags+=("-DKRAKEN_IR_SELFTEST=$IR_SELFTEST")
+    if [ "$DMAR_ALL_UNITS" = 1 ]; then
+      d=$d-allunits
+    fi
+    if [ "$DMAR_RMRR_WRITABLE" = 1 ]; then
+      d=$d-rmrrw
+    fi
+    cflags+=("-DKRAKEN_DMAR_ALL_UNITS=$DMAR_ALL_UNITS")
+    cflags+=("-DKRAKEN_DMAR_RMRR_WRITABLE=$DMAR_RMRR_WRITABLE")
     if [ "$LINE_SELFTEST" != 0 ]; then
       d=$d-line$LINE_SELFTEST
       srcs+=(line_selftest_x64)
@@ -474,6 +498,10 @@ if [ "$DEVMEM_TIMING" = 1 ] && [ "${1:-all}" != x64 ]; then
 fi
 if [ "$IR_SELFTEST" = 1 ] && [ "${1:-all}" != x64 ]; then
   echo "IR_SELFTEST=1: x64 only (build.sh x64)" >&2
+  exit 2
+fi
+if [ "$DMAR_ALL_UNITS$DMAR_RMRR_WRITABLE" != 00 ] && [ "${1:-all}" != x64 ]; then
+  echo "DMAR_ALL_UNITS/DMAR_RMRR_WRITABLE: x64 only (build.sh x64)" >&2
   exit 2
 fi
 if [ "$IRQ_SELFTEST" != 0 ] && [ "${1:-all}" != x64 ]; then

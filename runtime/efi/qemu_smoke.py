@@ -119,6 +119,14 @@ the table, 20h for a reserved data bit), edu's entry delivered again; the
 fault lines with those reasons and indexes; the --nic lines; and hello1's
 run as usual.
 
+x64 only, --all-units with --nic, --nic-root-port or --nic-page-per-vq:
+for the image DMAR_ALL_UNITS=1 build.sh x64 builds
+(.lake/efi/x64-allunits/), the same checks plus the line saying every
+unit is taken over (with the DMAR table's flags) and each unit's
+protected memory line; with --nic-page-per-vq (no function handed out)
+the unit blocks every function, with interrupt remapping on and no
+fault, instead of being left as found.
+
 x64 only, --board-check: for an image built with BOARD_IOMMU_CHECK=1,
 BOARD_IOMMU_DEVICE=1af4:1041 and BOARD_COUNTDOWN_S=2 (build.sh), whose
 read-outs screen (A1-A18) must come first, with its countdown, and whose
@@ -419,6 +427,7 @@ def image_dir(isa, nic):
                         ("-vouched" if LEND_MODE == "vouched" else "") +
                         {None: "", "plain": "-irqtest", "pf": "-irqpf"}[IRQ_TEST] +
                         ("-irremap" if IR_TEST else "") +
+                        ("-allunits" if ALL_UNITS else "") +
                         ("-line%d" % LINE_TEST if LINE_TEST else ""))
 
 
@@ -533,15 +542,45 @@ def nic_check(serial, nic, cm):
         ok = ok and re.search(r"^virtio-net: function refused: notify_off_multiplier 1000 is not "
                               r"the notify stride 4$", text, re.M) is not None
         ok = ok and "virtio-net: mac" not in text and "virtio-net: package" not in text
-        ok = ok and re.search(r"^dmar: no function handed out; every unit left as found$",
-                              text, re.M) is not None
+        if ALL_UNITS:
+            ok = ok and re.search(r"^dmar: no function handed out$", text, re.M) is not None
+            ok = ok and re.search(r"^dmar: unit at [0-9a-f]+ blocks every function it does not "
+                                  r"list$", text, re.M) is not None
+            remap = re.search(IRQ_REMAP_LINE, text, re.M)
+            ok = ok and remap is not None and remap.group(1) is not None
+            ok = ok and re.search(r"^dmar: faults translation on: 0$", text, re.M) is not None
+        else:
+            ok = ok and re.search(r"^dmar: no function handed out; every unit left as found$",
+                                  text, re.M) is not None
     else:
         ok = ok and sorted(caps) == ["common", "device", "isr", "notify"]
         ok = ok and re.search(r"^virtio-net: mac %s$" % NIC_MAC, text, re.M) is not None
         ok = ok and "refused" not in text
         ok = ok and package_ok(text)
         ok = ok and iommu_ok(text, nic, cm)
+    if ALL_UNITS:
+        ok = ok and all_units_ok(text)
     return ok, lines
+
+
+# Set by --all-units: the DMAR_ALL_UNITS=1 image (build.sh).
+ALL_UNITS = False
+
+
+def all_units_ok(text):
+    """--all-units: the line saying every unit is taken over, with the DMAR
+    table's flags, and for each unit set up its protected memory line
+    (QEMU's units have none). QEMU's DMAR table has one unit and no
+    reserved memory, so there is no other unit to block beside the one
+    covering a function handed out, and no identity map."""
+    units = len(re.findall(r"^dmar: setting up the unit at ", text, re.M))
+    pmen = len(re.findall(r"^dmar: (?:no protected memory regions \(CAP\.PLMR 0, CAP\.PHMR 0\)|"
+                          r"protected memory regions (?:were off \(PMEN\.PRS 0\)|turned off "
+                          r"\(PMEN\.EPM 0\)))$", text, re.M))
+    return (re.search(r"^dmar: every unit taken over \(DMAR_ALL_UNITS=1\); DMAR flags [0-9a-f]+ "
+                      r"\(DMA_CTRL_PLATFORM_OPT_IN [01]\)$", text, re.M) is not None and
+            units >= 1 and pmen == units and "left as found" not in text and
+            "identity-mapped" not in text and "dmar: fault in RMRR" not in text)
 
 
 # The stub's one line on interrupt remapping (dmar_x64.h): on, or OFF with
@@ -1159,7 +1198,13 @@ def main():
             sys.exit("qemu_smoke: --devmem brings its own devices; no --nic*, --gc-dump or "
                      "--board-check")
         nic = "devmem"
-    global IRQ_TEST, PARK_CALLS, LINE_TEST, LEND_MODE, IR_TEST
+    global IRQ_TEST, PARK_CALLS, LINE_TEST, LEND_MODE, IR_TEST, ALL_UNITS
+    if "--all-units" in args:
+        args.remove("--all-units")
+        if nic is None or nic == "devmem" or board:
+            sys.exit("qemu_smoke: --all-units goes with --nic, --nic-root-port or "
+                     "--nic-page-per-vq")
+        ALL_UNITS = True
     if "--ir-test" in args:
         args.remove("--ir-test")
         if nic is not None or gc_dump or board:
