@@ -712,6 +712,26 @@ DmarDomain ReservedDomain(Unit& u, const PciFunctionId& f) {
           reinterpret_cast<uint64_t*>(context[2 * devfn] & ~0xFFFull), u.aw + 2};
 }
 
+// Whether unit d serves display functions only: not INCLUDE_PCI_ALL, and
+// every Device Scope entry (8.3.1) a PCI endpoint whose base class (PCI
+// configuration offset 0Bh) is 03h, display controller; at least one. As
+// Linux's gfx_dedicated (drivers/iommu/intel/iommu.c).
+bool DisplayOnlyUnit(const DMARRecordDRHD* d) {
+  if (d->flags & kDRHDFlagINCLUDE_PCI_ALL) return false;
+  const uint8_t* p = reinterpret_cast<const uint8_t*>(d);
+  uint64_t n = 0;
+  for (uint64_t at = sizeof(DMARRecordDRHD); at + sizeof(DeviceScope) <= d->header.length;) {
+    const auto* s = reinterpret_cast<const DeviceScope*>(p + at);
+    if (s->length < sizeof(DeviceScope)) return false;
+    at += s->length;
+    PciFunctionId f;
+    if (s->type != kDRHDDeviceScopeTypePCIEndpoint || !ScopeTarget(d->segment, s, &f)) return false;
+    if (Config8(f.segment, f.bus, f.dev, f.fn, 0x0B) != 0x03) return false;
+    ++n;
+  }
+  return n != 0;
+}
+
 // Maps the memory of reserved memory structure m (8.4) one to one, read
 // and, if writable, write, for t (in u; the caller invalidates if
 // translation is on), and says so; or says why not.
@@ -764,11 +784,56 @@ void MapReservedRange(Unit& u, const DMARRecordRMRR* m, const PciFunctionId& t, 
 }
 
 // For each reserved memory structure (8.4): maps its memory, as
+// Whether reserved memory structure m's identity map in unit d is
+// writable, saying why if it is or why it is not though it would be:
+// with DMAR_RMRR_WRITABLE=1 (or `force`) always; else only if d serves
+// display functions only (DisplayOnlyUnit: the display writes its stolen
+// memory, which the firmware's GOP framebuffer lies in, through the unit)
+// and no page of m is memory the stub may hand out or occupies
+// (MemoryMapMayHandOut), which would then be open to the display's writes.
+// With DMAR_RMRR_PROBE=1 the display rule is off: the probe needs the
+// read-only map.
+bool ReservedWritable(const DMARRecordDRHD* d, const DMARRecordRMRR* m, bool force) {
+  if (force || KRAKEN_DMAR_RMRR_WRITABLE) {
+    DisplayString(force ? "dmar: reserved memory writable: the probe\n"
+                        : "dmar: reserved memory writable: DMAR_RMRR_WRITABLE=1\n");
+    return true;
+  }
+  if (KRAKEN_DMAR_RMRR_PROBE || !DisplayOnlyUnit(d)) return false;
+  uint64_t lo = m->base_address & ~0xFFFull, hi = (m->limit_address | 0xFFF) + 1;
+  uint32_t type;
+  uint64_t at;
+  // What the firmware's map calls the region: the type at its first and
+  // last page (none: not in the map).
+  uint32_t first = MemoryMapTypeOf(lo), last = MemoryMapTypeOf(hi - 4096);
+  DisplayString("dmar: reserved memory [");
+  DisplayUint64(m->base_address);
+  DisplayString(", ");
+  DisplayUint64(m->limit_address);
+  DisplayString("]: EFI memory type at its first page ");
+  if (first == 0xFFFFFFFF) DisplayString("none"); else DisplayUint64(first);
+  DisplayString(", at its last page ");
+  if (last == 0xFFFFFFFF) DisplayString("none"); else DisplayUint64(last);
+  DisplayString("\n");
+  if (MemoryMapMayHandOut(lo, hi, &type, &at)) {
+    DisplayString("dmar: reserved memory NOT writable though its unit serves display functions "
+                  "only: page ");
+    DisplayUint64(at);
+    DisplayString(" is EFI memory type ");
+    DisplayUint64(type);
+    DisplayString(", which the stub may hand out or occupies; mapped read-only\n");
+    return false;
+  }
+  DisplayString("dmar: reserved memory writable: its unit serves display functions only, and "
+                "no page of it is memory the stub may hand out\n");
+  return true;
+}
+
 // MapReservedRange, for each function its Device Scope names as an
-// endpoint that unit d (u) covers, writable as DMAR_RMRR_WRITABLE says
-// unless `writable`. A function under a bridge it names gets nothing, and
+// endpoint that unit d (u) covers, writable as ReservedWritable says
+// (`force`: always). A function under a bridge it names gets nothing, and
 // that is said.
-void MapReservedMemory(Unit& u, const DMARRecordDRHD* d, bool writable = KRAKEN_DMAR_RMRR_WRITABLE) {
+void MapReservedMemory(Unit& u, const DMARRecordDRHD* d, bool force = false) {
   const auto* table = reinterpret_cast<const uint8_t*>(gDmar);
   for (uint64_t at = sizeof(DMAR); at + sizeof(DMARRecordHeader) <= gDmar->header.length;) {
     const auto* r = reinterpret_cast<const DMARRecordHeader*>(table + at);
@@ -784,7 +849,7 @@ void MapReservedMemory(Unit& u, const DMARRecordDRHD* d, bool writable = KRAKEN_
       PciFunctionId t;
       if (!ScopeTarget(m->segment, sc, &t) || CoveringUnit(t) != d) continue;
       if (sc->type == kDRHDDeviceScopeTypePCIEndpoint) {
-        MapReservedRange(u, m, t, writable);
+        MapReservedRange(u, m, t, ReservedWritable(d, m, force));
       } else {
         DisplayString("dmar: reserved memory names the bridge ");
         DisplayFunction(t);
@@ -1037,8 +1102,8 @@ const DMARRecordRMRR* ReservedRegionOf(uint64_t a) {
   return nullptr;
 }
 
-// "dmar: fault in RMRR <base>-<limit> of bb:dd.f: write blocked
-// (DMAR_RMRR_WRITABLE=0)" for the fault record whose high half is hi.
+// "dmar: fault in RMRR <base>-<limit> of bb:dd.f: write blocked (its map
+// read-only)" for the fault record whose high half is hi.
 void DisplayRmrrFault(uint64_t hi, uint64_t base, uint64_t limit) {
   DisplayString("dmar: fault in RMRR ");
   DisplayUint64(base);
@@ -1051,8 +1116,7 @@ void DisplayRmrrFault(uint64_t hi, uint64_t base, uint64_t limit) {
   DisplayString(".");
   DisplayUint64(hi & 7);
   DisplayString(((hi >> 62) & 1) ? ": read blocked" : ": write blocked");
-  DisplayString(KRAKEN_DMAR_RMRR_WRITABLE ? " (DMAR_RMRR_WRITABLE=1)\n"
-                                          : " (DMAR_RMRR_WRITABLE=0)\n");
+  DisplayString(" (its map read-only)\n");
 }
 
 // Prints and frees u's fault records (PollDmarFaults); returns how many,

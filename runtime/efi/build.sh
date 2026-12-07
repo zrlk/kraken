@@ -54,8 +54,10 @@
 #         handed-out function: each blocks DMA from every function but the
 #         ones a reserved memory (RMRR) structure names, which get identity
 #         maps of that memory, and its protected memory regions are turned
-#         off (stub/dmar_x64.h). With DMAR_RMRR_WRITABLE=1 those identity
-#         maps are writable; by default they are read-only.
+#         off (stub/dmar_x64.h). By default those identity maps are
+#         read-only, except on a unit that serves display functions only,
+#         where they are writable unless a page is memory the stub may hand
+#         out; with DMAR_RMRR_WRITABLE=1 they are all writable.
 # DMAR_RMRR_PROBE=1 (with DMAR_ALL_UNITS=1 and DMAR_RMRR_WRITABLE=0, a
 #         diagnostic) adds -rmrrprobe: on each unit taken over with a
 #         read-only identity map, once translation is on, a line is drawn,

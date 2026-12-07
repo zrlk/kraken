@@ -156,15 +156,22 @@ root table and translation on, so that every function it does not list is
 blocked, and its protected memory regions are then turned off (PMEN), with
 a line for each unit: `dmar: unit at <base> blocks every function it does
 not list`. A function a reserved memory region (RMRR) names as an endpoint
-gets its own domain with an identity map of exactly that region, read-only
-unless built with `DMAR_RMRR_WRITABLE=1`, each logged as `dmar: reserved
-memory [<base>, <limit>] identity-mapped for <bus>:<dev>.<fn> (read-only),
-domain <n>`; one named as a bridge gets nothing, which is said. On a board
-the graphics function's region keeps its scanout working. A DMA fault in a
+gets its own domain with an identity map of exactly that region, each
+logged as `dmar: reserved memory [<base>, <limit>] identity-mapped for
+<bus>:<dev>.<fn> (read-only|writable), domain <n>`; one named as a bridge
+gets nothing, which is said. The map is read-only, except on a unit whose
+Device Scope lists display functions only (as Linux's `gfx_dedicated`):
+there it is writable, with a line saying so, unless a page of the region
+is conventional, boot-services or loader memory in the EFI memory map
+(memory the stub may hand out or occupies), which is said and leaves it
+read-only. On the board the graphics function writes its stolen memory
+through the unit, the firmware's framebuffer among it: with a read-only
+map the screen stops showing what the stub draws once translation is on.
+`DMAR_RMRR_WRITABLE=1` makes every such map writable. A DMA fault in a
 reserved region is printed with the region and the function, `dmar: fault
-in RMRR <base>-<limit> of <bus>:<dev>.<fn>: write blocked
-(DMAR_RMRR_WRITABLE=0)`, which tells firmware DMA there (such as legacy USB
-emulation) apart from a function's DMA escaping. The boot log also prints
+in RMRR <base>-<limit> of <bus>:<dev>.<fn>: write blocked (its map
+read-only)`, which tells firmware DMA there (such as legacy USB emulation)
+apart from a function's DMA escaping. The boot log also prints
 the DMAR table's flags, DMA_CTRL_PLATFORM_OPT_IN among them. QEMU's DMAR
 table has one unit and no reserved region, so the identity maps and the
 blocking of a second unit are checked on hardware only.
