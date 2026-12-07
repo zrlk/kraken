@@ -192,6 +192,11 @@ struct Unit {
   uint64_t aw = 0;           // the address width of its domains (9.3)
   uint64_t first_sl = 0;     // the second-stage table of domain kDomain
   uint64_t next_did = 3;     // the next domain id for a reserved region's function
+  // For DmarSummary: VER_REG, why interrupt remapping is off (null: on),
+  // and the reserved memory identity maps made in it.
+  uint32_t version = 0;
+  const char* irq_off = nullptr;
+  uint64_t rmrr_maps = 0;
 };
 // The unit SetupDMAR set up for the function handed out, if any.
 Unit gUnit;
@@ -580,6 +585,7 @@ uint32_t QuiesceUnit(Unit& u) {
   // invalidation works only up to major version 5 (6.5); the queue, where
   // the unit has one, is used either way.
   uint32_t version = Read32(u, kVerReg);
+  u.version = version;
   DisplayString("dmar: version ");
   DisplayUint64((version >> 4) & 0xF);
   DisplayString(".");
@@ -597,6 +603,7 @@ uint32_t QuiesceUnit(Unit& u) {
 // handed out under u, if any).
 void RemapInterrupts(Unit& u, const PciFunctionId* f, uint32_t firmware_status) {
   const char* off = IrqRemapRefusal(u, f);
+  u.irq_off = off;
   if (off != nullptr) {
     DisplayString("irq remap: OFF (");
     DisplayString(off);
@@ -701,6 +708,7 @@ void MapReservedRange(Unit& u, const DMARRecordRMRR* m, const PciFunctionId& t) 
   }
   Fence(u);
   FlushWriteBuffers(u);
+  u.rmrr_maps = u.rmrr_maps + 1;
   DisplayString("identity-mapped for ");
   DisplayFunction(t);
   DisplayString(KRAKEN_DMAR_RMRR_WRITABLE ? " (writable), domain " : " (read-only), domain ");
@@ -964,6 +972,24 @@ const DMARRecordRMRR* ReservedRegionOf(uint64_t a) {
   return nullptr;
 }
 
+// "dmar: fault in RMRR <base>-<limit> of bb:dd.f: write blocked
+// (DMAR_RMRR_WRITABLE=0)" for the fault record whose high half is hi.
+void DisplayRmrrFault(uint64_t hi, uint64_t base, uint64_t limit) {
+  DisplayString("dmar: fault in RMRR ");
+  DisplayUint64(base);
+  DisplayString("-");
+  DisplayUint64(limit);
+  DisplayString(" of ");
+  DisplayUint64((hi >> 8) & 0xFF);
+  DisplayString(":");
+  DisplayUint64((hi >> 3) & 0x1F);
+  DisplayString(".");
+  DisplayUint64(hi & 7);
+  DisplayString(((hi >> 62) & 1) ? ": read blocked" : ": write blocked");
+  DisplayString(KRAKEN_DMAR_RMRR_WRITABLE ? " (DMAR_RMRR_WRITABLE=1)\n"
+                                          : " (DMAR_RMRR_WRITABLE=0)\n");
+}
+
 // Prints and frees u's fault records (PollDmarFaults); returns how many,
 // counting from gReport.faults + n0, and ORs u's fault status into *fsts.
 uint64_t PollUnitFaults(const Unit& u, uint64_t n0, uint32_t* fsts) {
@@ -985,6 +1011,10 @@ uint64_t PollUnitFaults(const Unit& u, uint64_t n0, uint32_t* fsts) {
       if (gReport.faults + n < 8) {
         gReport.records[gReport.faults + n][0] = hi;
         gReport.records[gReport.faults + n][1] = lo;
+      }
+      if (n < 8) {
+        gReport.last[n][0] = hi;
+        gReport.last[n][1] = lo;
       }
       ++n;
       DisplayString("dmar: fault: source ");
@@ -1011,19 +1041,14 @@ uint64_t PollUnitFaults(const Unit& u, uint64_t n0, uint32_t* fsts) {
       // (DMAR_RMRR_WRITABLE=0) or a missing one blocks, not an escape.
       const DMARRecordRMRR* m = reason < kFaultIrFirst ? ReservedRegionOf(lo & ~0xFFFull) : nullptr;
       if (m != nullptr) {
-        DisplayString("dmar: fault in RMRR ");
-        DisplayUint64(m->base_address);
-        DisplayString("-");
-        DisplayUint64(m->limit_address);
-        DisplayString(" of ");
-        DisplayUint64((hi >> 8) & 0xFF);
-        DisplayString(":");
-        DisplayUint64((hi >> 3) & 0x1F);
-        DisplayString(".");
-        DisplayUint64(hi & 7);
-        DisplayString(((hi >> 62) & 1) ? ": read blocked" : ": write blocked");
-        DisplayString(KRAKEN_DMAR_RMRR_WRITABLE ? " (DMAR_RMRR_WRITABLE=1)\n"
-                                                : " (DMAR_RMRR_WRITABLE=0)\n");
+        if (gReport.rmrr_faults == 0) {
+          gReport.rmrr_fault[0] = hi;
+          gReport.rmrr_fault[1] = lo;
+          gReport.rmrr_fault[2] = m->base_address;
+          gReport.rmrr_fault[3] = m->limit_address;
+        }
+        gReport.rmrr_faults = gReport.rmrr_faults + 1;
+        DisplayRmrrFault(hi, m->base_address, m->limit_address);
       }
       Write64(u, r + 8, kFrcdFault);
     }
@@ -1050,6 +1075,43 @@ uint64_t PollDmarFaults(const char* where) {
   DisplayUint64(n);
   DisplayString((status & kFstsPfo) ? " (and more lost: overflow)\n" : "\n");
   return n;
+}
+
+uint64_t DmarCoveringUnitBase(const PciFunctionId& f) {
+  const DMARRecordDRHD* d = CoveringUnit(f);
+  return d != nullptr ? d->base_address : 0;
+}
+
+void DmarSummary() {
+  const Unit* units[kMaxUnits] = {&gUnit};
+  uint64_t count = gUnit.base != 0 ? 1 : 0;
+  for (uint64_t i = 0; i < gOtherUnitCount; ++i) units[count++] = &gOtherUnits[i];
+  if (count == 0) DisplayString("dmar: no unit set up\n");
+  for (uint64_t i = 0; i < count; ++i) {
+    const Unit& u = *units[i];
+    DisplayString("dmar: unit at ");
+    DisplayUint64(u.base);
+    DisplayString(", version ");
+    DisplayUint64((u.version >> 4) & 0xF);
+    DisplayString(".");
+    DisplayUint64(u.version & 0xF);
+    DisplayString(", reserved memory identity maps ");
+    DisplayUint64(u.rmrr_maps);
+    DisplayString("\n");
+    if (u.irq_off != nullptr) {
+      DisplayString("irq remap: OFF (");
+      DisplayString(u.irq_off);
+      DisplayString("): interrupts NOT confined\n");
+    } else {
+      DisplayString("irq remap: on\n");
+    }
+  }
+  if (gReport.rmrr_faults != 0) {
+    DisplayString("dmar: DMA faults in reserved memory ");
+    DisplayUint64(gReport.rmrr_faults);
+    DisplayString(", the first:\n");
+    DisplayRmrrFault(gReport.rmrr_fault[0], gReport.rmrr_fault[2], gReport.rmrr_fault[3]);
+  }
 }
 
 DmarDomain* DmarDomainOf(const PciFunctionId& f) {

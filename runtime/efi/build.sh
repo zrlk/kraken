@@ -42,6 +42,12 @@
 #         into .lake/efi/x64-irremap/: KRAKEN_IR_SELFTEST, which makes the
 #         stub forge interrupts from a QEMU edu device before the unit runs
 #         (stub/ir_selftest_x64.h), for qemu_smoke.py --ir-test to check.
+#         IR_SELFTEST=2, only with RAW_UNIT_START=rtl8168, into
+#         .lake/efi/x64-irforge/, makes another function under the same
+#         unit (a second RTL8168, or QEMU's edu) forge the handed-out
+#         RTL8168's message and a compatibility-format one before the unit
+#         runs, then shows a summary screen (stub/ir_forge_x64.h);
+#         rtl_irq_test.sh's forge case checks it under QEMU.
 # DMAR_ALL_UNITS=1 (x64 only) builds into .lake/efi/x64-allunits/ (the
 #         suffix follows the others): KRAKEN_DMAR_ALL_UNITS, which makes the
 #         stub take over every remapping unit, not just the one covering the
@@ -211,7 +217,9 @@ DEVMEM_SELFTEST=${DEVMEM_SELFTEST:-0}
 case "$DEVMEM_SELFTEST" in 0|1) ;; *) echo "DEVMEM_SELFTEST: 0 or 1, not $DEVMEM_SELFTEST" >&2; exit 2 ;; esac
 IRQ_SELFTEST=${IRQ_SELFTEST:-0}
 IR_SELFTEST=${IR_SELFTEST:-0}
-case "$IR_SELFTEST" in 0|1) ;; *) echo "IR_SELFTEST: 0 or 1, not $IR_SELFTEST" >&2; exit 2 ;; esac
+case "$IR_SELFTEST" in
+  0|1|2) ;; *) echo "IR_SELFTEST: 0, 1 or 2, not $IR_SELFTEST" >&2; exit 2 ;;
+esac
 DMAR_ALL_UNITS=${DMAR_ALL_UNITS:-0}
 case "$DMAR_ALL_UNITS" in
   0|1) ;; *) echo "DMAR_ALL_UNITS: 0 or 1, not $DMAR_ALL_UNITS" >&2; exit 2 ;;
@@ -381,6 +389,13 @@ isa_config() {
     if [ "$IR_SELFTEST" = 1 ]; then
       d=$d-irremap
       srcs+=(ir_selftest_x64)
+    elif [ "$IR_SELFTEST" = 2 ]; then
+      if [ "$RAW_UNIT_START" != rtl8168 ]; then
+        echo "IR_SELFTEST=2: only with RAW_UNIT_START=rtl8168" >&2
+        exit 2
+      fi
+      d=$d-irforge
+      srcs+=(ir_forge_x64)
     fi
     cflags+=("-DKRAKEN_IR_SELFTEST=$IR_SELFTEST")
     if [ "$DMAR_ALL_UNITS" = 1 ]; then
@@ -496,8 +511,8 @@ if [ "$DEVMEM_TIMING" = 1 ] && [ "${1:-all}" != x64 ]; then
   echo "DEVMEM_TIMING=1: x64 only (build.sh x64)" >&2
   exit 2
 fi
-if [ "$IR_SELFTEST" = 1 ] && [ "${1:-all}" != x64 ]; then
-  echo "IR_SELFTEST=1: x64 only (build.sh x64)" >&2
+if [ "$IR_SELFTEST" != 0 ] && [ "${1:-all}" != x64 ]; then
+  echo "IR_SELFTEST=$IR_SELFTEST: x64 only (build.sh x64)" >&2
   exit 2
 fi
 if [ "$DMAR_ALL_UNITS$DMAR_RMRR_WRITABLE" != 00 ] && [ "${1:-all}" != x64 ]; then

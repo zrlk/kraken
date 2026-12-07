@@ -9,6 +9,8 @@
 # RTL_IRQ=msix builds the image with MSI-X (build.sh) and checks that
 # instead; the default is msi. RAW_UNIT_LINES=1 builds it with the
 # RTL8168's interrupt as a line and runs the lines case only.
+# IR_SELFTEST=2 builds the forge image (.lake/efi/x64-irforge/) and runs
+# the forge case only.
 #
 # Usage: RTLDEV=<rtldev binary> KRAKEN_QEMU_DIR=<dir> [RTL_IRQ=msix] \
 #          runtime/efi/rtl_irq_test.sh [CASE...]

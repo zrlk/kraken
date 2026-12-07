@@ -37,6 +37,13 @@ only case is lines: the RTL8168's vector must be a line (its slot printed),
 the start block version 4 with 0x15 words (the package, 1, the slot, the
 line word = the vector), and the stage R-a unit, compiled for version 3,
 must refuse it: abort code 6.
+With IR_SELFTEST=2 (build.sh's forge image, .lake/efi/x64-irforge/) the
+only case is forge: QEMU also gets an edu device, which the stub makes
+forge interrupts (stub/ir_forge_x64.h). Needs the msi checks, the forge's
+lines in order (its own entry delivered, the victim's handle blocked with
+fault 26h, its own entry again delivered; the compatibility-format one BAD,
+as QEMU does not model CFIS, so "failures 1"), exactly that one fault, and
+the summary screen's lines.
 Exit status 0 when every case passes.
 """
 
@@ -55,6 +62,7 @@ CASES = {
     "msi-edge": ["--mac", MAC, "--irq-unmask-edge", "on"],
     "intx": ["--mac", MAC, "--intx-only"],
     "lines": ["--mac", MAC],
+    "forge": ["--mac", MAC],
 }
 # A message's meaning as the stub prints it: remappable with its interrupt
 # remapping entry's handle, or (remapping off) the compatibility-format
@@ -85,6 +93,20 @@ MSIX_LINE = re.compile(
     r"MSI (?:off|was on: turned off)$", re.M)
 MSIX = os.environ.get("RTL_IRQ", "msi") == "msix"
 LINES = os.environ.get("RAW_UNIT_LINES", "0") == "1"
+# IR_SELFTEST=2 (build.sh): the forge image, .lake/efi/x64-irforge/.
+FORGE = os.environ.get("IR_SELFTEST", "0") == "2"
+# The image's directory, as build.sh names it (DMAR_ALL_UNITS=1: -allunits).
+IMAGE_DIR = ("x64" + ("-irforge" if FORGE else "") +
+             ("-allunits" if os.environ.get("DMAR_ALL_UNITS", "0") == "1" else ""))
+# The forge's case lines (stub/ir_forge_x64.cc), in order, and whether each
+# must be ok under QEMU: its intel-iommu does not model CFIS, so the
+# compatibility-format message is delivered there, not blocked.
+FORGE_LINES = [
+    ("control: forger through its own entry: delivered, no fault", True),
+    ("forger with the victim's handle: blocked, fault 26h", True),
+    ("forger in compatibility format: blocked, fault 25h", False),
+    ("control again: delivered, no fault", True),
+]
 LINE_LINE = re.compile(r"^line: rtl8168 MSI(?:-X)?, vector ([0-9a-f]+), slot ([0-9a-f]+), CPU "
                        r"[0-9a-f]+$", re.M)
 START4 = re.compile(r"^start block: lines 1: slot ([0-9a-f]+), line ([0-9a-f]+)\n"
@@ -141,8 +163,10 @@ def boot(rtldev, qdir, efi, d, opts, wait):
              "-display", "none", "-serial", "file:" + serial, "-m", "256M",
              "-no-user-config", "-monitor", "unix:%s,server,nowait" % mon,
              "-drive", "if=none,id=esp,format=raw,snapshot=on,file=" +
-             os.path.join(efi, "x64", "esp.img"),
-             "-device", "virtio-blk-pci,drive=esp",
+             os.path.join(efi, IMAGE_DIR, "esp.img"),
+             "-device", "virtio-blk-pci,drive=esp"] +
+            # The forge case's forger, on the root bus, under the same unit.
+            (["-device", "edu"] if FORGE else []) + [
              "-device", "pcie-root-port,id=rp1,chassis=1,slot=1", "-device", dev])
     log = open(os.path.join(d, "rtldev.log"), "w")
     p = subprocess.Popen(argv, stdout=log, stderr=subprocess.STDOUT)
@@ -299,12 +323,48 @@ def lines_check(text):
     return bad, show
 
 
+def forge_check(text):
+    """The forge case: (failures, lines to show)."""
+    bad, show = [], []
+    got = re.findall(r"^irq forge: (.*): (ok|BAD)$", text, re.M)
+    show += ["irq forge: %s: %s" % g for g in got]
+    if [w for w, _ in got] != [w for w, _ in FORGE_LINES]:
+        bad.append("the forge's case lines are not the expected ones, in order")
+    elif [o == "ok" for _, o in got] != [ok for _, ok in FORGE_LINES]:
+        bad.append("a forge case other than QEMU's unmodelled 25h one is BAD, or 25h is ok")
+    want_fail = sum(1 for _, ok in FORGE_LINES if not ok)
+    done = re.search(r"^irq forge: done, failures ([0-9a-f]+)$", text, re.M)
+    show.append(done.group(0) if done else "forge done line MISSING")
+    if done is None or int(done.group(1), 16) != want_fail:
+        bad.append("the forge's failure count is not %d" % want_fail)
+    forger = re.search(r"^irq forge: forger edu 00:[0-9a-f]{2}\.0, registers at [0-9a-f]+; "
+                       r"victim ([0-9a-f]{2}:[0-9a-f]{2}\.[0-7]) handle 0 vector [0-9a-f]+$",
+                       text, re.M)
+    show.append(forger.group(0) if forger else "forger line MISSING")
+    if forger is None:
+        bad.append("no forger line (edu, the victim with handle 0)")
+    f26 = re.findall(r"^dmar: fault: source 0:[0-9a-f]+\.0 reason 26 interrupt index 0$", text,
+                     re.M)
+    if len(f26) != 1 or len(re.findall(r"^dmar: fault: ", text, re.M)) != 1:
+        bad.append("not exactly one fault, the 26h one with the victim's index")
+    for l in ("KRAKEN IRQ REMAP FORGE", "FORGE FAIL"):
+        if not re.search(r"^%s$" % l, text, re.M):
+            bad.append("the summary screen's %r line is missing" % l)
+    units = re.findall(r"^dmar: unit at [0-9a-f]+, version \d+\.\d+, reserved memory identity "
+                       r"maps 0\nirq remap: on$", text, re.M)
+    show.append("summary units with remapping on: %d" % len(units))
+    if len(units) != 1:
+        bad.append("the summary does not show the one unit with remapping on")
+    return bad, show
+
+
 def main():
     if len(sys.argv) < 4:
         print(__doc__)
         return 2
     rtldev, efi, work = sys.argv[1:4]
-    cases = sys.argv[4:] or (["lines"] if LINES else [c for c in CASES if c != "lines"])
+    cases = sys.argv[4:] or (["lines"] if LINES else ["forge"] if FORGE else
+                             [c for c in CASES if c not in ("lines", "forge")])
     qdir = os.environ.get("KRAKEN_QEMU_DIR")
     if not qdir:
         print("rtl_irq_test: set KRAKEN_QEMU_DIR")
@@ -317,6 +377,9 @@ def main():
         bad, show = msi_check(text, out, rlog, status)
         if case == "lines":
             bad, show = lines_check(text)
+        elif case == "forge":
+            fbad, fshow = forge_check(text)
+            bad, show = fbad + bad, fshow + show
         elif case == "intx":
             refused = re.search(r"^rtl8168: function refused: %s$" % (
                 r"no MSI-X capability \(RTL_IRQ=msix\)" if MSIX else "no MSI capability"), text, re.M)

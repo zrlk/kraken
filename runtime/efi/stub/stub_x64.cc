@@ -10,8 +10,10 @@
 #if KRAKEN_DEVMEM_SELFTEST || KRAKEN_DEVMEM_TIMING
 #include "devmem_selftest_x64.h"
 #endif
-#if KRAKEN_IR_SELFTEST
+#if KRAKEN_IR_SELFTEST == 1
 #include "ir_selftest_x64.h"
+#elif KRAKEN_IR_SELFTEST == 2
+#include "ir_forge_x64.h"
 #endif
 #include "board_check_x64.h"
 #include "stub.h"
@@ -838,6 +840,10 @@ static void DisplayMessageKind(const DmarMsiMessage& m, uint32_t vector, uint8_t
   DisplayString(")");
 }
 
+// The RTL8168's message as StartRtl8168Msi(x) made it, and its vector.
+static DmarMsiMessage gRtl8168Message;
+static uint32_t gRtl8168Vector = 0;
+
 // RTL_IRQ=msix: the MSI-X counterpart of StartRtl8168Msi, through table
 // entry 0 (EnableMsix); the other entries stay masked.
 static void StartRtl8168Msix(const PciFunctionId& id) {
@@ -847,6 +853,8 @@ static void StartRtl8168Msix(const PciFunctionId& id) {
   uint32_t vector = Rtl8168Vector("rtl8168 MSI-X", bsp_apic_id);
   if (vector == 0) PANIC("rtl8168: no device vector left for its MSI-X");
   DmarMsiMessage m = DmarRemapInterrupt(id, vector, bsp_apic_id);
+  gRtl8168Message = m;
+  gRtl8168Vector = vector;
   const MsixTable& t = gRtl8168Msix;
   MsixState s = EnableMsix(id, t, m.address, m.data);
   DisplayString("rtl8168: MSI-X capability at ");
@@ -896,6 +904,8 @@ static void StartRtl8168Msi(const PciFunctionId& id) {
   uint32_t vector = Rtl8168Vector("rtl8168 MSI", bsp_apic_id);
   if (vector == 0) PANIC("rtl8168: no device vector left for its MSI");
   DmarMsiMessage m = DmarRemapInterrupt(id, vector, bsp_apic_id);
+  gRtl8168Message = m;
+  gRtl8168Vector = vector;
   MsiState s = EnableMsi(id, m.address, static_cast<uint16_t>(m.data));
   if (s.cap == 0) PANIC("rtl8168: its MSI capability is gone");  // checked by FindRtl8168
   DisplayString("rtl8168: MSI capability at ");
@@ -988,6 +998,9 @@ static void SetupPciFunctions() {
     } else {
       StartRtl8168Msi(id);
     }
+#if KRAKEN_IR_SELFTEST == 2
+    IrForgeSetup(id, gRtl8168Message, gRtl8168Vector);
+#endif
     BuildRtl8168Pkg();
     DevMemAddDevice(reinterpret_cast<uint64_t>(&gRtl8168Object), domain, kLendMode);
     return;
@@ -996,7 +1009,7 @@ static void SetupPciFunctions() {
   const VirtioNetFn& fn = gVirtioNet;
   PciFunctionId id = {fn.segment, fn.bus, fn.dev, fn.fn};
   gHaveVirtioNet = HandOutFunction(gHaveVirtioNet, id, "virtio-net", &domain);
-#if KRAKEN_IR_SELFTEST
+#if KRAKEN_IR_SELFTEST == 1
   IrRemapSelfTestSetup(gHaveVirtioNet, id);
 #endif
   if (!gHaveVirtioNet) return;
@@ -1970,8 +1983,10 @@ extern "C" void CpuEntryPoint(Cpu* self) {
 #if KRAKEN_PARK_TEST_TICKS
     gParkTestThread = tcb;
 #endif
-#if KRAKEN_IR_SELFTEST
+#if KRAKEN_IR_SELFTEST == 1
     IrRemapSelfTestRun();
+#elif KRAKEN_IR_SELFTEST == 2
+    IrForgeRun();
 #endif
 #if KRAKEN_IRQ_SELFTEST
     // After the thread's line, so that IRQ_SELFTEST=2's trap ends the run

@@ -43,6 +43,9 @@ struct DmarReport {
   uint64_t faults;           // faults recorded, all polls
   uint64_t first_fault_hi, first_fault_lo;  // the first fault record
   uint64_t records[8][2];  // the first 8 fault records (hi, lo), all polls
+  uint64_t last[8][2];     // the first 8 of the last poll's (PollDmarFaults' n)
+  uint64_t rmrr_faults;    // DMA faults inside a reserved memory region, all polls
+  uint64_t rmrr_fault[4];  // the first: its record (hi, lo), the region's base, limit
   // IOTLB invalidations by DmarMapIdentity and DmarUnmap, by granularity:
   // page-selective, or coarser (domain or global). Through the registers,
   // the one the unit reports it used; through the queue, which reports none,
@@ -156,5 +159,17 @@ DmarMsiMessage DmarRemapInterrupt(const PciFunctionId& f, uint8_t vector, uint8_
 // them. There is no fault interrupt: this is called at fixed points.
 // Returns the number of faults; 0 if no unit was set up.
 uint64_t PollDmarFaults(const char* where);
+
+// For a summary screen: two lines per unit set up, the one covering the
+// function handed out first: "dmar: unit at B, version M.m, reserved
+// memory identity maps N" and its interrupt remapping line, "irq remap: on"
+// or "irq remap: OFF (<reason>): interrupts NOT confined"; then, if a DMA
+// fault fell inside a reserved memory region, how many did and the first
+// one's "dmar: fault in RMRR ..." line again.
+void DmarSummary();
+
+// The base address of the unit that covers f (DMAR Device Scope, else the
+// INCLUDE_PCI_ALL unit of its segment), or 0 if none does.
+uint64_t DmarCoveringUnitBase(const PciFunctionId& f);
 
 #endif  // KRAKEN_EFI_DMAR_X64_H_
