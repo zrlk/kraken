@@ -11,14 +11,17 @@
 #
 # OPTIMISED TEXTS. board/rtl_p_x64.s and board/rtl_pp_x64.s are NOT the texts of scc: they
 # are the untrusted quality back end's, uncertified and optimised (references in callee-saved
-# registers, GC tables version 2 with register roots), generated on branch r13-beboard, commit
-# 7c52cc80b7ea, by scc-be-x64 (md5 5721cf616e41e3eab4238731e1a85325) with
+# registers, GC tables version 2 with register roots), generated on branch r13-bedev, commit
+# ad684d47, by scc-be-x64 (md5 ce3d12ba59c8202266110342caf2fb78) with
 #   scc-be-x64 --be-level 5 --be-noinline wc_myIp,wc_peerIp --host raw --start rtl8168
 #     --arch x64 -I ../ping -I . -o board/<unit>_x64.s <unit>.u
-# (no --be-check; <unit>.u with the Makefile's default constants). That back end emits a
-# function it does not allocate with scc's spill-all code and warns: 35 functions of rtl_p
-# and 34 of rtl_pp fell back to spill-all, every one because it accesses the device (device
-# registers) or a cell (cell registers); the others are allocated. --be-noinline keeps
+# (no --be-check; <unit>.u with the Makefile's default constants). Every function is
+# allocated (no function falls back to spill-all): the 35 functions of rtl_p and 34 of
+# rtl_pp that access the device (device registers) or a cell (cell registers) are allocated
+# too, with their device and cell register bases kept in frame slots, emitted from the
+# lowering's IR (no IR pass rewrites them), and checked after emission: each function's
+# lfences are exactly its device loads, and its loads through device and cell registers are
+# the IR's, in order and of their widths. --be-noinline keeps
 # myIp() and peerIp() out of line, so each address is one `movq $N, %rax` in the body of
 # wc_myIp or wc_peerIp, of the shape setaddr.py rewrites (the back end copies no constant
 # across a call). The other committed texts (rtl_a ... rtl_ps) are scc's. SCC (below)
@@ -39,6 +42,14 @@
 #                                     screen shows one row per routine (least and median
 #                                     cycles, a check value (min + median) mod 97), a table
 #                                     check (the sum of every number mod 9973) and PASS.
+#   make -C Scc/Test/rtl board SCC=... TSC=wc_rxOne
+#                                     a timing build (untrusted): the unit compiled by an
+#                                     scc-be-x64 with --be-tsc wc_rxOne (cycle probes around
+#                                     every call of wc_rxOne and an empty probe pair, data
+#                                     symbol scc_tsc_data) and the runtime's TSC=1 build,
+#                                     .lake/efi/x64-tsc/esp.img (and stub.efi), which prints
+#                                     both records (calls, least, mean, largest, median
+#                                     bucket) when the unit exits. Without TSC nothing changes.
 #
 # Variables:
 #   UNIT          rtl_a (default), rtl_b, rtl_c, rtl_d0, rtl_d, rtl_ds, rtl_dw, rtl_dws, rtl_p,
@@ -87,13 +98,16 @@ RTL_FUNCTION ?= 02:00.0
 SCC ?=
 UNIT ?= rtl_a
 UNIT_ELF := $(OUT)/$(UNIT)
-EFI := $(ROOT)/.lake/efi/x64
+# TSC: a function name (wc_rxOne): the timing build (above); it needs SCC, an scc-be-x64.
+TSC ?=
+EFI := $(ROOT)/.lake/efi/x64$(if $(TSC),-tsc)
+TSCFLAG := $(if $(TSC),--be-tsc $(TSC))
 
 .PHONY: board unit sums timing clean FORCE
 
 board: unit
 	RAW_UNIT=$(UNIT_ELF) RAW_UNIT_START=rtl8168 RTL_FUNCTION=$(RTL_FUNCTION) \
-	  bash $(ROOT)/runtime/efi/build.sh x64
+	  TSC=$(if $(TSC),1,0) bash $(ROOT)/runtime/efi/build.sh x64
 	@$(MAKE) --no-print-directory sums
 
 unit: $(UNIT_ELF)
@@ -156,9 +170,11 @@ $(OUT)/$(UNIT).s: board/$(UNIT)_x64.s setaddr.py FORCE
 	mkdir -p $(OUT)
 	if [ -n "$(SCC)" ]; then \
 	  $(MAKE) --no-print-directory $(SRC) && \
-	  $(SCC) --host raw --start rtl8168 --arch x64 -I ../ping -I . -o $@ $(SRC) && \
-	  { [ -n "$(COUNTS_SET)" ] || { python3 setaddr.py board/$(UNIT)_x64.s $@.sa $(MY_IP) $(PEER_IP) && \
+	  $(SCC) $(TSCFLAG) --host raw --start rtl8168 --arch x64 -I ../ping -I . -o $@ $(SRC) && \
+	  { [ -n "$(COUNTS_SET)$(TSC)" ] || { python3 setaddr.py board/$(UNIT)_x64.s $@.sa $(MY_IP) $(PEER_IP) && \
 	      cmp -s $@ $@.sa; } || echo "note: setaddr.py gives a text other than $(SCC)'s; using $(SCC)'s"; }; \
+	elif [ -n "$(TSC)" ]; then \
+	  echo "TSC: set without SCC (the probes need scc-be-x64 --be-tsc)" >&2; exit 2; \
 	elif [ -n "$(COUNTS_SET)" ]; then \
 	  echo "$(COUNTS_SET): set without SCC (the committed text board/$(UNIT)_x64.s has the defaults)" >&2; \
 	  exit 2; \
@@ -175,8 +191,10 @@ $(OUT)/$(UNIT).s: board/$(UNIT)_x64.s FORCE
 	mkdir -p $(OUT)
 	if [ -n "$(SCC)" ]; then \
 	  $(MAKE) --no-print-directory $(SRC) && \
-	  $(SCC) --host raw --start rtl8168 --arch x64 -I ../ping -I . -o $@ $(SRC) && \
+	  $(SCC) $(TSCFLAG) --host raw --start rtl8168 --arch x64 -I ../ping -I . -o $@ $(SRC) && \
 	  { cmp -s $@ board/$(UNIT)_x64.s || echo "note: $(SCC) gives a text other than board/$(UNIT)_x64.s; using it"; }; \
+	elif [ -n "$(TSC)" ]; then \
+	  echo "TSC: set without SCC (the probes need scc-be-x64 --be-tsc)" >&2; exit 2; \
 	else cp board/$(UNIT)_x64.s $@; fi
 endif
 
@@ -187,11 +205,11 @@ $(UNIT_ELF): $(OUT)/$(UNIT).s
 
 timing:
 	DEVMEM_TIMING=1 LEND_MODE=vouched RAW_UNIT_START=rtl8168 RTL_FUNCTION=$(RTL_FUNCTION) \
-	  bash $(ROOT)/runtime/efi/build.sh x64
+	  TSC=0 bash $(ROOT)/runtime/efi/build.sh x64
 	@cd $(ROOT) && sha256sum .lake/efi/x64-timing-vouched/stub.efi .lake/efi/x64-timing-vouched/esp.img
 
 sums:
-	@cd $(ROOT) && sha256sum .lake/board-rtl/$(UNIT) $(if $(wildcard $(EFI)/stub.efi),.lake/efi/x64/stub.efi .lake/efi/x64/esp.img)
+	@cd $(ROOT) && sha256sum .lake/board-rtl/$(UNIT) $(if $(wildcard $(EFI)/stub.efi),$(EFI:$(ROOT)/%=%)/stub.efi $(EFI:$(ROOT)/%=%)/esp.img)
 
 clean:
 	rm -rf $(OUT)
