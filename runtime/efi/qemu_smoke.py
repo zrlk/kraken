@@ -8,6 +8,7 @@ Usage: runtime/efi/qemu_smoke.py [x64|a64|all] [--wait SECONDS]
                                  [--reload-test] [--irq-test | --irq-test-pf]
                                  [--park-calls N]
                                  [--gc-verify | --gc-verify-strict | --gc-verify-neg]
+                                 [--tsc-expect REGEX]
        runtime/efi/qemu_smoke.py --self-test
 
 Boots .lake/efi/<isa>/esp.img (built by build.sh) as a virtio-blk disk with
@@ -145,6 +146,11 @@ gives (exit:N, abort:K, fault:SLOT or trap:VECTOR; default exit:0). The
 kernel's line after it says the same; it is matched but never trusted for
 the verdict. The unit's frames are printed.
 `--self-test` checks the frame reader on made-up captures, without QEMU.
+x64, every mode: the counter check's line (stub_x64.cc, CheckTsc, `tsc: rate
+...`) between "total CPUs online" and EnterRuntime, printed; with
+--tsc-expect REGEX, PASS also needs that line (with the line on the check's
+first failure before it, if any) to match REGEX (re.search, re.M),
+for the images TSC_CHECK_TEST and TSC_CHECK_SKEW (build.sh) build.
 
 x64, every mode: PASS also needs the summary of the stub's self-check of
 the unit's GC tables (stub/gctab_x64.h, SccGcSelfCheck, the "gc tables: "
@@ -257,11 +263,16 @@ STACK_POOL_LINES = (r"^stack pool: [0-9a-f]+ - [0-9a-f]+, tier-1 classes 16 to 1
 MIRROR_LINES = (r"^lower half: highest physical address in the memory map [0-9a-f]+\n"
                 r"lower half: mirrored with period 2\^44 [^\n]*$(.|\n)*"
                 r"^lower-half mirror self-test: [^\n]*failures 0$")
+# The counter check's boot line (stub_x64.cc, CheckTsc), after a line on its
+# first failure if it fails. --tsc-expect narrows it (TSC_EXPECT).
+TSC_EXPECT = None
+TSC_LINE = r"(?:tsc: AP [^\n]*\n)?tsc: rate \d+ Hz, invariant (?:yes|no|test), cross-cpu (?:ok|FAIL) \(bound \d+ ticks\)"
 # The kernel's text (frames taken out) from the APs' startup to the unit's
 # start; then the unit's terminal line (TERMINAL_LINE) must end it.
-AFTER_BANNER = {"x64": r"\b%d total CPUs online\s+EnterRuntime\(\) on BSP\s*BSP entry point\s+"
+AFTER_BANNER = {"x64": r"\b%d total CPUs online\s+" % X64_CPUS + TSC_LINE +
+                r"\s+EnterRuntime\(\) on BSP\s*BSP entry point\s+"
                 r"thread: TCB [0-9a-f]+, stack [0-9a-f]+ - [0-9a-f]+\s+"
-                r"(?:stack(?: grow(?: \(tier 2\))?)?: [^\n]*\s+)*(?:park: [^\n]*\s+)?" % X64_CPUS,
+                r"(?:stack(?: grow(?: \(tier 2\))?)?: [^\n]*\s+)*(?:park: [^\n]*\s+)?",
                 "a64": r"^$"}
 # The windows of thread-private memory (stub/windows_x64.h): the unit's
 # thread's TCB in the TCB window, its stack and the stack pool in the stack
@@ -907,7 +918,12 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
         nic_ok, nic_lines = nic_check(serial, nic, cm)
         ok = ok and nic_ok
     gc_line = None
+    tsc_line = None
     if isa == "x64":
+        tm = re.search(r"^(?:tsc: AP [^\n]*\n)?tsc: rate [^\n]*$", serial, re.M)
+        tsc_line = tm.group(0) if tm else "tsc line MISSING"
+        if TSC_EXPECT is not None:
+            ok = ok and tm is not None and re.search(TSC_EXPECT, tsc_line, re.M) is not None
         m = re.search(GC_LINE, serial, re.M)
         gc_line = m.group(0) if m else "gc tables self-check line MISSING or failures != 0"
         ok = ok and m is not None
@@ -990,6 +1006,8 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
         grow = re.findall(r"^stack(?: grow(?: \(tier 2\))?)?: [^\n]*$", serial, re.M)
         print("--- the unit (%s) ---\n" % ("ok" if unit_ok else "WRONG") +
               "\n".join(unit_lines + grow + re.findall(r"^scc_rt_fault: [^\n]*$", serial, re.M)))
+    if tsc_line:
+        print("--- counter check ---\n" + tsc_line)
     if gc_line:
         print("--- gc tables ---\n" + gc_line)
         print("--- cpu features ---\n" + cpu_line)
@@ -1043,6 +1061,11 @@ def main():
     if "--wait" in args:
         k = args.index("--wait")
         wait = float(args[k + 1])
+        del args[k:k + 2]
+    global TSC_EXPECT
+    if "--tsc-expect" in args:
+        k = args.index("--tsc-expect")
+        TSC_EXPECT = args[k + 1]
         del args[k:k + 2]
     nic = None
     for flag, kind in (("--nic", "plain"), ("--nic-page-per-vq", "page-per-vq"),

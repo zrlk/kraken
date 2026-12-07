@@ -127,6 +127,15 @@
 #         its countdown, a DMA test: the xHCI controller, given a context
 #         entry that maps nothing, is made to read memory, and the unit
 #         must record a fault from it; BOARD_DMA_TEST=0 leaves it out.
+# TSC_CHECK_TEST=1 (x64; default 0) builds the x64 image with the counter
+#         check's test mode (stub_x64.cc, CheckTsc): it does not require the
+#         invariant TSC flag, which QEMU's TCG does not offer; the cross-CPU
+#         check still runs, and the boot line says "invariant test". A test
+#         image: the rate it hands out promises nothing. The output path
+#         stays the same.
+# TSC_CHECK_SKEW=N (x64; a signed number, default 0) makes each AP add N
+#         to the counter value it reports to the cross-CPU check, to show
+#         that the check fails. Test images only.
 # The stub is freestanding C++ (stub/stub.cc, ISA-independent, and
 # stub/stub_x64.cc or stub/stub_a64.cc, sharing stub/stub.h): no
 # exceptions, no RTTI, no C++ runtime library linked. The targets are the -windows-gnu (MinGW) ones:
@@ -224,6 +233,12 @@ if ! [[ "$BOARD_COUNTDOWN_S" =~ ^[0-9]{1,2}$ ]]; then
 fi
 if ! [[ "$BOARD_IOMMU_DEVICE" =~ ^[0-9a-fA-F]{4}:[0-9a-fA-F]{4}$ ]]; then
   echo "BOARD_IOMMU_DEVICE: vendor:device in hex (as 10ec:8168), not $BOARD_IOMMU_DEVICE" >&2; exit 2
+fi
+TSC_CHECK_TEST=${TSC_CHECK_TEST:-0}
+case "$TSC_CHECK_TEST" in 0|1) ;; *) echo "TSC_CHECK_TEST: 0 or 1, not $TSC_CHECK_TEST" >&2; exit 2 ;; esac
+TSC_CHECK_SKEW=${TSC_CHECK_SKEW:-0}
+if ! [[ "$TSC_CHECK_SKEW" =~ ^-?[0-9]{1,18}$ ]]; then
+  echo "TSC_CHECK_SKEW: a signed decimal number, not $TSC_CHECK_SKEW" >&2; exit 2
 fi
 case "$RAW_UNIT_START" in
   none) RAW_UNIT_START_KIND=0 ;;
@@ -399,6 +414,8 @@ isa_config() {
     cflags+=("-DKRAKEN_BOARD_READOUTS=$BOARD_READOUTS")
     cflags+=("-DKRAKEN_BOARD_COUNTDOWN_S=$BOARD_COUNTDOWN_S")
     cflags+=("-DKRAKEN_BOARD_DMA_TEST=$BOARD_DMA_TEST")
+    cflags+=("-DKRAKEN_TSC_CHECK_TEST=$TSC_CHECK_TEST")
+    cflags+=("-DKRAKEN_TSC_CHECK_SKEW=${TSC_CHECK_SKEW}LL")
   fi
 }
 

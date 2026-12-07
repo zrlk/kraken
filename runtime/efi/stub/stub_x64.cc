@@ -1632,6 +1632,196 @@ void ProgramPat() {
   if (rdmsr(kPatMsr) != kKrakenPat) PANIC("IA32_PAT did not take the value");
 }
 
+// The counter check at boot: whether a unit may be handed the TSC's rate.
+// A thread may move to another CPU between two of its reads, so a rate is
+// only meaningful if every CPU's TSC counts the same time. Two checks, after
+// WakeupAPs and before the unit runs:
+// - the invariant TSC flag, CPUID.80000007H:EDX[8] (SDM vol. 3 20.17.1): the
+//   TSC runs at a constant rate in every ACPI P-, C- and T-state;
+// - a direct cross-CPU check: for each AP, in kTscRounds rounds, the BSP
+//   reads its TSC (t0) and asks the AP; the AP reads its TSC (t1) and
+//   publishes it; the BSP sees it and reads again (t2). Every round must give
+//   t0 <= t1 <= t2: the AP's read happened between the BSP's two, so the two
+//   counters cannot differ by more than the round's t2 - t0. The boot line's
+//   bound is the largest, over the APs, of the tightest answered round's
+//   t2 - t0 (the BSP's window; with a failure it bounds nothing).
+// gTscRateForUnits is gTicksPerSecond if both pass, else 0; the boot line
+// (`tsc: rate ...`, numbers in decimal) says so. TSC_CHECK_TEST=1
+// (build.sh) skips only the flag (QEMU's TCG does not offer it); the line
+// then says "invariant test", whatever the flag is.
+// Not covered: this is a one-time check at boot. It assumes the counters do
+// not drift apart afterwards, which holds for an invariant TSC on a single
+// package (SDM vol. 3 20.17.1, 20.17.4); it reads neither IA32_TSC_ADJUST
+// nor writes the TSC. In test mode under TCG nothing is promised.
+#ifndef KRAKEN_TSC_CHECK_TEST
+#define KRAKEN_TSC_CHECK_TEST 0
+#endif
+// TSC_CHECK_SKEW=N (build.sh, a test switch, default 0): each AP adds N
+// (signed) to the t1 it publishes, to show that the check fails.
+#ifndef KRAKEN_TSC_CHECK_SKEW
+#define KRAKEN_TSC_CHECK_SKEW 0
+#endif
+
+uint64_t gTscRateForUnits = 0;
+
+constexpr int kTscRounds = 8;
+
+// The BSP's request and the AP's answer. The BSP writes target (the asked
+// AP's lapic_id + 1) and then seq (a new request number); the AP that is the
+// target answers with t1 and then ack = seq. done ends the check.
+struct TscProbe {
+  uint32_t target;
+  uint32_t seq;
+  uint32_t ack;
+  uint32_t done;
+  uint64_t t1;
+};
+TscProbe gTscProbe;
+// The APs that have reached TscProbeAnswer. WakeupAPs returns once every AP
+// has counted itself awake (ap_entry.asm), which is before it reaches
+// CpuEntryPoint, so CheckTsc first waits for this count (with the same
+// timeout as a round) rather than taking a late AP for one that does not
+// answer.
+uint32_t gTscApsReady;
+
+// One TSC read, ordered against the memory accesses around it (SDM vol. 2,
+// RDTSC): MFENCE;LFENCE immediately before RDTSC makes it execute only after
+// all previous instructions have executed and all previous loads and stores
+// are globally visible (so after the request or answer this CPU has seen,
+// and after the stores it made before); LFENCE immediately after RDTSC makes
+// it execute before any subsequent instruction, memory accesses included (so
+// the store that publishes a request or an answer is made after the read).
+static inline uint64_t FencedRdtsc() {
+  uint32_t lo, hi;
+  __asm__ volatile("mfence\n\tlfence\n\trdtsc\n\tlfence" : "=a"(lo), "=d"(hi) : : "memory");
+  return (static_cast<uint64_t>(hi) << 32) | lo;
+}
+
+// v in decimal (DisplayUint64 writes hex): the boot line's numbers.
+static void DisplayDecimal(uint64_t v) {
+  char st[21];
+  char* p = &st[20];
+  *p = 0;
+  do {
+    *--p = static_cast<char>('0' + v % 10);
+    v /= 10;
+  } while (v != 0);
+  DisplayString(p);
+}
+
+// An AP's side, in CpuEntryPoint with interrupts off: answers the requests
+// for it until the BSP is done. The acquire load of seq orders the read of
+// target (written before seq) after it; the release store of ack orders it
+// after t1's store.
+static void TscProbeAnswer(const Cpu* self) {
+  const uint32_t me = self->lapic_id + 1;
+  uint32_t last = 0;
+  __atomic_fetch_add(&gTscApsReady, 1, __ATOMIC_RELEASE);
+  while (__atomic_load_n(&gTscProbe.done, __ATOMIC_ACQUIRE) == 0) {
+    uint32_t s = __atomic_load_n(&gTscProbe.seq, __ATOMIC_ACQUIRE);
+    if (s != last && __atomic_load_n(&gTscProbe.target, __ATOMIC_RELAXED) == me) {
+      uint64_t t1 = FencedRdtsc() + static_cast<uint64_t>(static_cast<int64_t>(KRAKEN_TSC_CHECK_SKEW));
+      __atomic_store_n(&gTscProbe.t1, t1, __ATOMIC_RELAXED);
+      __atomic_store_n(&gTscProbe.ack, s, __ATOMIC_RELEASE);
+      last = s;
+    }
+    cpu_relax();
+  }
+}
+
+// The BSP's side, after WakeupAPs (every AP waits in TscProbeAnswer). An AP
+// that does not answer within a second fails the check.
+static void CheckTsc() {
+  uint32_t eax, ebx, ecx, edx;
+  bool invariant = false;
+  __cpuid(0x80000000, eax, ebx, ecx, edx);
+  if (eax >= 0x80000007) {
+    __cpuid(0x80000007, eax, ebx, ecx, edx);
+    invariant = (edx >> 8) & 1;
+  }
+  const uint64_t timeout = gTicksPerSecond > kMinTicksPerSecond ? gTicksPerSecond : kMinTicksPerSecond;
+  bool cross_ok = true;
+  uint64_t bound = 0;
+  uint32_t seq = 0;
+  const uint32_t aps = static_cast<uint32_t>(gAwakeCpus) - 1;
+  const uint64_t w0 = rdtsc();
+  while (__atomic_load_n(&gTscApsReady, __ATOMIC_ACQUIRE) < aps && rdtsc() - w0 <= timeout) {
+    cpu_relax();
+  }
+  for (unsigned id = 0; id < 256; ++id) {
+    if (gCpus[id].lapic == nullptr || gCpus[id].is_bsp) continue;
+    uint64_t tightest = ~0ULL;
+    for (int r = 0; r < kTscRounds; ++r) {
+      ++seq;
+      __atomic_store_n(&gTscProbe.target, id + 1, __ATOMIC_RELAXED);
+      uint64_t t0 = FencedRdtsc();
+      __atomic_store_n(&gTscProbe.seq, seq, __ATOMIC_RELEASE);
+      bool answered = true;
+      while (__atomic_load_n(&gTscProbe.ack, __ATOMIC_ACQUIRE) != seq) {
+        if (rdtsc() - t0 > timeout) {
+          answered = false;
+          break;
+        }
+        cpu_relax();
+      }
+      uint64_t t2 = FencedRdtsc();
+      uint64_t t1 = __atomic_load_n(&gTscProbe.t1, __ATOMIC_RELAXED);
+      if (answered && t2 - t0 < tightest) tightest = t2 - t0;
+      if (!answered || t1 < t0 || t2 < t1) {
+        if (cross_ok) {  // the first failure
+          DisplayString("tsc: AP ");
+          DisplayDecimal(id);
+          DisplayString(" round ");
+          DisplayDecimal(r);
+          if (!answered) {
+            DisplayString(": no answer\n");
+          } else {
+            DisplayString(": t0 ");
+            DisplayDecimal(t0);
+            DisplayString(" t1 ");
+            DisplayDecimal(t1);
+            DisplayString(" t2 ");
+            DisplayDecimal(t2);
+            DisplayString("\n");
+          }
+        }
+        cross_ok = false;
+        if (!answered) break;
+      }
+    }
+    if (tightest != ~0ULL && tightest > bound) bound = tightest;
+  }
+  __atomic_store_n(&gTscProbe.done, 1, __ATOMIC_RELEASE);
+  bool flag_ok = invariant || KRAKEN_TSC_CHECK_TEST;
+  gTscRateForUnits = flag_ok && cross_ok ? gTicksPerSecond : 0;
+  DisplayString("tsc: rate ");
+  DisplayDecimal(gTscRateForUnits);
+  DisplayString(" Hz, invariant ");
+  DisplayString(KRAKEN_TSC_CHECK_TEST ? "test" : invariant ? "yes" : "no");
+  DisplayString(", cross-cpu ");
+  DisplayString(cross_ok ? "ok" : "FAIL");
+  DisplayString(" (bound ");
+  DisplayDecimal(bound);
+  DisplayString(" ticks)\n");
+}
+
+// After CheckTsc: the RTL8168 package's ticks_per_second (start.h) promises
+// a TSC rate that holds on every CPU, so the start block gets the checked
+// rate, gTscRateForUnits, not the calibrated one BuildStartBlock copied in
+// (it runs before the APs are awake). With rate 0 the unit is not started.
+// The package is the start of the block's words in versions 3 and 4 alike.
+static void SealTscRate() {
+  if (kRawUnitStart != RawUnitStart::kRtl8168 || gStartBlock == nullptr) return;
+  static_assert(offsetof(SccRtl8168Pkg, ticks_per_second) % 8 == 0);
+  auto* block = const_cast<SccStartBlock*>(gStartBlock);
+  block->words[offsetof(SccRtl8168Pkg, ticks_per_second) / 8] = gTscRateForUnits;
+  if (gTscRateForUnits == 0) {
+    DisplayString("raw unit not started: the TSC is not known to count the same time on every "
+                  "CPU (tsc line above)\n");
+    gStartBlock = nullptr;
+  }
+}
+
 #ifdef KRAKEN_FB_SELFTEST
 // The framebuffer self-test on every CPU: once the BSP sets
 // gFbSelfTestCpus (the number of CPUs), each CPU takes a ticket k and draws
@@ -1713,6 +1903,8 @@ void Handoff() {
   PollDmarFaults("before the unit runs");
   IrqPrintCpuFeatures();
   WakeupAPs(bsp_id);
+  CheckTsc();
+  SealTscRate();
   DisplayString("EnterRuntime() on BSP\n");
 #ifdef KRAKEN_FB_SELFTEST
   BeginSelfTest();
@@ -1863,6 +2055,9 @@ extern "C" void CpuEntryPoint(Cpu* self) {
   if (!self->is_bsp && rdmsr(kPatMsr) != kKrakenPat) {
     PANIC("an AP's IA32_PAT differs");
   }
+  // Before the framebuffer self-test, which waits for the BSP: the BSP runs
+  // the counter check (CheckTsc) first.
+  if (!self->is_bsp) TscProbeAnswer(self);
 #ifdef KRAKEN_FB_SELFTEST
   // First, before this CPU draws anything else.
   FbSelfTestOnThisCpu(self->is_bsp);
