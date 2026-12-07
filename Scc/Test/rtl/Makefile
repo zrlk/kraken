@@ -25,7 +25,10 @@
 # myIp() and peerIp() out of line, so each address is one `movq $N, %rax` in the body of
 # wc_myIp or wc_peerIp, of the shape setaddr.py rewrites (the back end copies no constant
 # across a call). board/rtl_p_tsc_x64.s and board/rtl_pp_tsc_x64.s are the same with
-# --be-tsc wc_rxOne (the timing build, TSC below). The other committed texts (rtl_a ...
+# --be-tsc wc_rxOne (the timing build, TSC below). board/rtl_p_tsc_altreg_x64.s is
+# rtl_p's timing text from the back end of branch r13-bedev-altreg, commit f2616aeb (copy
+# propagation carries only register copies across labels, so every function passes
+# --be-check), generated the same way (TSC_ALT below). The other committed texts (rtl_a ...
 # rtl_ps) are scc's. SCC (below)
 # compiles with the given compiler instead.
 #
@@ -62,6 +65,12 @@
 #                                     fall back to spill-all), into .lake/efi/x64-tsc-base/
 #                                     (so both timing images can coexist). Only with
 #                                     UNIT=rtl_p, TSC=wc_rxOne and no SCC.
+#   make -C Scc/Test/rtl board UNIT=rtl_p TSC=wc_rxOne TSC_ALT=1
+#                                     the same timing build of board/rtl_p_tsc_altreg_x64.s
+#                                     (OPTIMISED TEXTS above), into .lake/efi/x64-tsc-alt/
+#                                     (so it can coexist with the other timing images).
+#                                     Only with UNIT=rtl_p, TSC=wc_rxOne, no TSC_BASE and
+#                                     no SCC.
 #
 # Variables:
 #   UNIT          rtl_a (default), rtl_b, rtl_c, rtl_d0, rtl_d, rtl_ds, rtl_dw, rtl_dws, rtl_p,
@@ -121,19 +130,28 @@ ifneq ($(TSC_BASE)|$(UNIT)|$(TSC)|$(SCC),1|rtl_p|wc_rxOne|)
 $(error TSC_BASE=1 needs UNIT=rtl_p TSC=wc_rxOne and no SCC (got TSC_BASE=$(TSC_BASE) UNIT=$(UNIT) TSC=$(TSC) SCC=$(SCC)))
 endif
 endif
-EFI := $(ROOT)/.lake/efi/x64$(if $(TSC),-tsc)$(if $(TSC_BASE),-base)
+# TSC_ALT=1: the timing text of the back end that carries only register copies across labels.
+TSC_ALT ?=
+ifneq ($(TSC_ALT),)
+ifneq ($(TSC_ALT)|$(TSC_BASE)|$(UNIT)|$(TSC)|$(SCC),1||rtl_p|wc_rxOne|)
+$(error TSC_ALT=1 needs UNIT=rtl_p TSC=wc_rxOne, no TSC_BASE and no SCC (got TSC_ALT=$(TSC_ALT) TSC_BASE=$(TSC_BASE) UNIT=$(UNIT) TSC=$(TSC) SCC=$(SCC)))
+endif
+endif
+# TSC_SIDE: set when the timing image goes to a directory of its own (TSC_BASE or TSC_ALT).
+TSC_SIDE := $(TSC_BASE)$(TSC_ALT)
+EFI := $(ROOT)/.lake/efi/x64$(if $(TSC),-tsc)$(if $(TSC_BASE),-base)$(if $(TSC_ALT),-alt)
 TSCFLAG := $(if $(TSC),--be-tsc $(TSC))
 
 .PHONY: board unit sums timing clean FORCE
 
-# TSC_BASE: build.sh writes .lake/efi/x64-tsc; that image is set aside meanwhile and the new
-# one renamed to .lake/efi/x64-tsc-base.
+# TSC_BASE, TSC_ALT: build.sh writes .lake/efi/x64-tsc; that image is set aside meanwhile and
+# the new one renamed to .lake/efi/x64-tsc-base or .lake/efi/x64-tsc-alt.
 board: unit
-	$(if $(TSC_BASE),t=$(ROOT)/.lake/efi/x64-tsc; rm -rf $$t.keep $(EFI); \
+	$(if $(TSC_SIDE),t=$(ROOT)/.lake/efi/x64-tsc; rm -rf $$t.keep $(EFI); \
 	  if [ -d $$t ]; then mv $$t $$t.keep; fi;) \
 	RAW_UNIT=$(UNIT_ELF) RAW_UNIT_START=rtl8168 RTL_FUNCTION=$(RTL_FUNCTION) \
 	  TSC=$(if $(TSC),1,0) bash $(ROOT)/runtime/efi/build.sh x64 \
-	$(if $(TSC_BASE),; r=$$?; if [ $$r = 0 ]; then mv $$t $(EFI); else rm -rf $$t; fi; \
+	$(if $(TSC_SIDE),; r=$$?; if [ $$r = 0 ]; then mv $$t $(EFI); else rm -rf $$t; fi; \
 	  if [ -d $$t.keep ]; then mv $$t.keep $$t; fi; exit $$r)
 	@$(MAKE) --no-print-directory sums
 
@@ -194,7 +212,7 @@ $(OUT)/$(UNIT).u: $(PSRC) FORCE
 # Without SCC: the committed text with the addresses set by setaddr.py.  With SCC: compiled;
 # with no count set, setaddr.py's text must equal it (a difference is reported).
 # TSC: the probed text, board/<unit>_tsc_x64.s (TSC=wc_rxOne), the same way.
-BOARD_S := board/$(UNIT)$(if $(TSC),_tsc$(if $(TSC_BASE),_base))_x64.s
+BOARD_S := board/$(UNIT)$(if $(TSC),_tsc$(if $(TSC_BASE),_base)$(if $(TSC_ALT),_altreg))_x64.s
 SA_OK := $(if $(TSC),$(filter $(TSC_COMMITTED),$(TSC)),y)
 $(OUT)/$(UNIT).s: $(if $(SA_OK),$(BOARD_S)) setaddr.py FORCE
 	mkdir -p $(OUT)
