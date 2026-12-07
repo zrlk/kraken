@@ -63,6 +63,8 @@ uint64_t CapFro(uint64_t cap) { return (cap >> 24) & 0x3FF; }
 uint64_t CapNfr(uint64_t cap) { return ((cap >> 40) & 0xFF) + 1; }
 // Extended capability fields (11.4.3).
 constexpr uint64_t kEcapCoherent = 1;  // C: page walks snoop the caches
+// SC: the unit honours SNP in second-stage leaf entries (11.4.3, p. 11-17).
+constexpr uint64_t kEcapSnoopControl = 1ull << 7;
 uint64_t EcapIro(uint64_t ecap) { return (ecap >> 8) & 0x3FF; }
 
 // The context-cache and IOTLB invalidation commands, global (11.4.6.1:
@@ -87,11 +89,18 @@ uint64_t IotlbIaig(uint64_t r) { return (r >> 57) & 3; }
 // Second-stage paging entries (9.8, legacy mode): read and write
 // permission. A non-leaf entry needs both for the pages below it to be
 // readable and writable; a leaf with R alone maps a read-only page
-// (DmarMapIdentity). The other bits stay 0: no superpages, memory type
-// from the unit (no EMT), snoop behaviour as the request asks (SNP 0;
-// No Snoop is off on the functions handed out, pci_x64.cc).
+// (DmarMapIdentity). No superpages, memory type from the unit (no EMT).
+// Snoop: on a unit with Snoop Control (ECAP.SC = 1) every leaf the runtime
+// maps sets SNP (bit 11, 9.8 Table 43, p. 9-28), so the device's accesses
+// to that page snoop the CPU caches whatever No Snoop the request carries
+// (3.10, p. 3-20, and Table 6): case (i) of the device memory rule
+// (requirements R6.14). Without SC the bit is reserved in a present leaf
+// (3.7, p. 3-15) and stays 0; the function's Enable No Snoop is then
+// cleared and read back (pci_x64.cc), case (ii). Non-leaf entries never set
+// it (reserved there, 3.7).
 constexpr uint64_t kSlRead = 1ull << 0;
 constexpr uint64_t kSlWrite = 1ull << 1;
+constexpr uint64_t kSlSnoop = 1ull << 11;
 constexpr uint64_t kSlAddress = 0x000FFFFFFFFFF000ull;
 
 // Fault Status bits (11.4.7.1): primary fault overflow, primary pending
@@ -358,6 +367,11 @@ bool EnableUnit(Unit& u, const PciFunctionId& f) {
   DisplayString(" ecap ");
   DisplayUint64(u.ecap);
   DisplayString((u.cap & kCapCachingMode) ? " (caching mode)\n" : "\n");
+  DisplayString((u.ecap & kEcapSnoopControl)
+                    ? "dmar: snoop control (ECAP.SC 1): device-memory leaf entries set SNP, "
+                      "so the function's accesses to them snoop (R6.14 case i)\n"
+                    : "dmar: no snoop control (ECAP.SC 0): SNP stays 0 (reserved); the "
+                      "function's Enable No Snoop is cleared instead (R6.14 case ii)\n");
   if (u.cap & kCapPsi) {
     DisplayString("dmar: IOTLB invalidation after a change: page-selective (CAP.PSI 1) "
                   "over blocks of up to 2^MAMV pages, MAMV ");
@@ -675,6 +689,7 @@ bool DmarMapIdentity(DmarDomain* d, uint64_t lo, uint64_t hi, bool writable) {
   }
   const Unit& u = *d->unit;
   ++gReport.table_writes;
+  const uint64_t snoop = (u.ecap & kEcapSnoopControl) != 0 ? kSlSnoop : 0;
   const uint64_t access = kSlRead | (writable ? kSlWrite : 0);
   bool changed = false;  // a present entry's permissions changed
   for (uint64_t a = lo; a < hi; a += 4096) {
@@ -683,7 +698,7 @@ bool DmarMapIdentity(DmarDomain* d, uint64_t lo, uint64_t hi, bool writable) {
     if ((old & (kSlRead | kSlWrite)) != 0 && (old & (kSlRead | kSlWrite)) != access) {
       changed = true;
     }
-    *e = a | access;
+    *e = a | access | snoop;
     FlushEntry(u, e);
   }
   Fence(u);

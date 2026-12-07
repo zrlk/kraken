@@ -10,6 +10,7 @@ Usage: runtime/efi/qemu_smoke.py [x64|a64|all] [--wait SECONDS]
                                  [--gc-verify | --gc-verify-strict | --gc-verify-neg]
                                  [--tsc-expect REGEX]
        runtime/efi/qemu_smoke.py x64 --dmar-await-test [--wait SECONDS]
+       (x64, any run: [--snoop-control])
        runtime/efi/qemu_smoke.py --self-test
 
 Boots .lake/efi/<isa>/esp.img (built by build.sh) as a virtio-blk disk with
@@ -109,6 +110,13 @@ unhandled vector; the lines are printed. hello1 must still run.
 which then reads the unmapped page under the interrupt stack from a
 handler: instead of hello1's run, the trap frame of that page fault (vector
 14, CR2 the address the self-test printed) must end it.
+
+x64 only, --snoop-control: intel-iommu with snoop-control=on, so the unit
+reports ECAP.SC 1 and the stub sets SNP in every device-memory leaf entry
+(QEMU treats SNP as reserved without it, so a wrong SNP faults); PASS also
+needs the stub's "snoop control (ECAP.SC 1)" line for each unit it sets up
+(none without a function handed out: use it with --nic or --devmem).
+Without the flag, a unit it sets up must print "no snoop control (ECAP.SC 0)".
 
 x64 only, --dmar-await-test: for the image DMAR_AWAIT_TEST=1 build.sh x64
 builds (.lake/efi/x64-awaittest/), whose remapping-unit waits never see the
@@ -430,6 +438,13 @@ def image_dir(isa, nic):
                         ("-awaittest" if AWAIT_TEST else ""))
 
 
+# --snoop-control: intel-iommu reports Snoop Control (ECAP.SC), so the stub sets
+# SNP in its device-memory leaf entries; PASS also needs its line saying so.
+SNOOP_CONTROL = False
+SNOOP_LINE = {True: "dmar: snoop control (ECAP.SC 1): device-memory leaf entries set SNP",
+              False: "dmar: no snoop control (ECAP.SC 0): SNP stays 0"}
+
+
 # --dmar-await-test: the image DMAR_AWAIT_TEST=1 build.sh x64 builds.
 AWAIT_TEST = False
 AWAIT_LINE = rb"dmar await test: gave up after 0x([0-9a-fA-F]+) ms of TSC time"
@@ -497,7 +512,8 @@ def cmdline(isa, tmp, mon, nic=None, cm=None):
         return [os.path.join(QDIR, "qemu-system-x86_64"), "-M", machine, "-cpu", "max",
                 "-smp", str(X64_CPUS),
                 # Before the other PCI devices, as QEMU wants.
-                "-device", "intel-iommu" + ("" if cm is None else ",caching-mode=" + cm),
+                "-device", "intel-iommu" + ("" if cm is None else ",caching-mode=" + cm) +
+                (",snoop-control=on" if SNOOP_CONTROL else ""),
                 "-device", "VGA",
                 "-drive", "if=pflash,format=raw,readonly=on,file=" +
                 os.path.join(FW_X64, "edk2-x86_64-code.fd"),
@@ -1049,6 +1065,12 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
     if LINE_TEST:
         line_ok, line_lines = line_test_check(serial)
         ok = ok and line_ok
+    # Every unit the stub sets up says whether it sets SNP (dmar_x64.cc EnableUnit), as QEMU was
+    # told (--snoop-control); with none set up (no function handed out) there is nothing to check.
+    units_up = len(re.findall(r"^dmar: setting up the unit at ", serial, re.M))
+    snoop_lines = len(re.findall("^" + re.escape(SNOOP_LINE[SNOOP_CONTROL]), serial, re.M))
+    snoop_ok = snoop_lines == units_up
+    ok = ok and snoop_ok
     park_line = None
     if PARK_CALLS is not None:
         pk = re.search(r"^park: calls ([0-9a-f]+), spurious wakes [0-9a-f]+$", serial, re.M)
@@ -1060,6 +1082,9 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
         isa, " " + nic if board else "", "" if cm is None else " caching-mode=" + cm,
         "PASS" if ok else "FAIL", "seen" if i >= 0 else "MISSING", after[-60:],
         ",".join("?" if p is None else hex(p) for p in pcs), state))
+    if units_up or SNOOP_CONTROL:
+        print("snoop control: %d of %d units set up say %r%s" % (
+            snoop_lines, units_up, SNOOP_LINE[SNOOP_CONTROL], "" if snoop_ok else " (WRONG)"))
     if unit_lines:
         grow = re.findall(r"^stack(?: grow(?: \(tier 2\))?)?: [^\n]*$", serial, re.M)
         print("--- the unit (%s) ---\n" % ("ok" if unit_ok else "WRONG") +
@@ -1116,6 +1141,10 @@ def main():
         if args and args != ["x64"]:
             sys.exit("qemu_smoke: --dmar-await-test is x64 only and takes only --wait")
         sys.exit(0 if await_test(wait) else 1)
+    if "--snoop-control" in args:
+        global SNOOP_CONTROL
+        SNOOP_CONTROL = True
+        args.remove("--snoop-control")
     if "--unit-out" in args:
         k = args.index("--unit-out")
         UNIT["out"] = codecs.escape_decode(args[k + 1].encode())[0]
