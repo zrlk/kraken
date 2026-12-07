@@ -40,6 +40,7 @@ struct Record {
   uint64_t cells;    // the cells' address (ln_new's result, the token, the bus word)
   uint64_t k;        // its cells (8 bytes each)
   uint64_t lent_to;  // the device it is lent to (lend), 0 while it is the unit's
+  bool peeked;       // vouched: devmap_o handed out its bus word (slot 16 ends it)
 };
 
 // Every device may map an allocation at once: the "mapped for 4 devices"
@@ -49,6 +50,7 @@ static_assert(kDevMemDevices <= kDevMemMapsPerAlloc);
 struct Device {
   uint64_t handle;
   DmarDomain* domain;
+  LendMode mode;  // set at DevMemAddDevice only; no routine a unit calls changes it
 };
 
 uint64_t gPoolLo = 0, gPoolHi = 0;  // the pool, [lo, hi)
@@ -59,10 +61,29 @@ uint64_t gRecordLimit = kDevMemRecords;  // lowered only by the self-test
 Device gDevices[kDevMemDevices];
 uint64_t gDeviceCount = 0;
 uint64_t gRefusedUnmaps = 0;
+bool gSealed = false;  // DevMemSeal: the device table is fixed
+
+// What devmem_unmap, take_back and the collector must leave alone, in
+// both modes: a lent buffer (lent_to != 0) and a buffer with a live
+// mapping are roots for the collector, never reclaimed while lent.
+// Reclaim by reachability (not built): DevMemReclaimLendable(cells), called
+// from the collector's sweep of device-pool memory when a lendable
+// buffer's cells are unreachable and it is not lent, before its pages go
+// back on any free list (the pool is a bump allocator today): in vouched
+// mode it must first DmarUnmap the cells for the device they were made for
+// (leaf entries cleared, IOTLB invalidated with draining, waited for), in
+// enforced mode only a live devmap_o mapping; then the record is freed. A
+// lent buffer whose token is unreachable cannot be reclaimed until its
+// device is quiesced.
 
 // One lock over the pool, the records and the IOMMU changes map and unmap
 // make (the invalidation registers are the unit's, shared by all callers).
 // Threads on any CPU may call the routines; interrupt handlers never do.
+// Note for the threads work: a vouched lend, take_back or devmap_o does no
+// IOMMU work, but takes this lock, so on another CPU it can wait as long as
+// an enforced map or unmap holds it through its IOTLB invalidation wait.
+// With one unit thread nothing waits. A vouched path that needs a bound
+// then wants per-record state taken with cas, or a lock per domain.
 uint32_t gLock = 0;
 struct Locked {
   Locked() {
@@ -98,6 +119,14 @@ DmarDomain* DomainOf(uint64_t h) {
     if (gDevices[i].handle == h) return gDevices[i].domain;
   }
   return nullptr;
+}
+
+// The lend mode of the accepted handle h, enforced if h is none.
+LendMode ModeOf(uint64_t h) {
+  for (uint64_t i = 0; i < gDeviceCount; ++i) {
+    if (gDevices[i].handle == h) return gDevices[i].mode;
+  }
+  return LendMode::kEnforced;
 }
 
 // The creation (not a lendable buffer) that starts exactly at base, or null.
@@ -191,12 +220,31 @@ void DevMemPoolRange(uint64_t* lo, uint64_t* hi) {
   *hi = gPoolHi;
 }
 
-void DevMemAddDevice(uint64_t handle, DmarDomain* domain) {
+bool DevMemAddDevice(uint64_t handle, DmarDomain* domain, LendMode mode) {
+  Locked lock;
+  if (gSealed) {
+    Say("add device", "the device table is sealed (the unit runs)");
+    return false;
+  }
   if (gDeviceCount == kDevMemDevices) PANIC("DevMemAddDevice: too many devices");
   if (handle == 0 || *reinterpret_cast<const uint64_t*>(handle) != kDeviceObjectMagic) {
     PANIC("DevMemAddDevice: not a device object");
   }
-  gDevices[gDeviceCount++] = {handle, domain};
+  gDevices[gDeviceCount++] = {handle, domain, mode};
+  DisplayString("devmem: device ");
+  DisplayUint64(handle);
+  DisplayString(mode == LendMode::kVouched ? ": lend mode vouched\n" : ": lend mode enforced\n");
+  return true;
+}
+
+void DevMemSeal() {
+  Locked lock;
+  gSealed = true;
+}
+
+LendMode DevMemLendMode(uint64_t h) {
+  Locked lock;
+  return ModeOf(h);
 }
 
 KRAKEN_SCC_ABI uint64_t SccRtDevmemCreate(uint64_t dev, uint64_t bytes, uint64_t align) {
@@ -271,6 +319,15 @@ KRAKEN_SCC_ABI void SccRtDevmemUnmap(uint64_t dev, uint64_t bus) {
   // A lendable buffer's read-only mapping (devmap_o) ends here too, but not
   // a lend: that ends with take_back.
   Record* lendable = d == nullptr || r != nullptr ? nullptr : FindLendable(bus);
+  if (lendable != nullptr && lendable->lent_to == 0 &&
+      ModeOf(lendable->created_for) == LendMode::kVouched) {
+    // Vouched: the buffer stays mapped; this ends devmap_o's read-only use.
+    if (lendable->peeked && lendable->created_for == dev) {
+      lendable->peeked = false;
+      return;
+    }
+    lendable = nullptr;
+  }
   if (lendable != nullptr && lendable->lent_to == 0) r = lendable;
   Mapping* live = r == nullptr ? nullptr : LiveMapping(r, dev);
   if (live == nullptr) {
@@ -349,6 +406,15 @@ KRAKEN_SCC_ABI uint64_t SccRtLnNew(uint64_t dev, uint64_t k) {
   for (uint64_t i = 0; i < gRecordCount; ++i) {
     Record& r = gRecords[i];
     if (r.lendable && r.reserved && r.created_for == dev && r.k == k) {
+      const Device* d = FindDevice(dev);
+      if (d != nullptr && d->mode == LendMode::kVouched) {
+        // Mapped writable once, for good: device-writable from here on, lent
+        // or not (the device's contract keeps it to what it is lent).
+        if (!DmarMapIdentity(d->domain, r.cells, r.base + r.bytes, true)) {
+          LendFault(kSccRtLnNew, "the buffer is outside the device's prepared range");
+        }
+        r.map[0] = {dev, true, true};
+      }
       r.reserved = false;
       return r.cells;
     }
@@ -377,6 +443,14 @@ KRAKEN_SCC_ABI uint64_t SccRtLend(uint64_t dev, uint64_t q) {
   Record* r = FindLendable(q);
   if (r == nullptr) LendFault(kSccRtLend, "not the cells of a buffer ln_new made");
   if (r->lent_to != 0) LendFault(kSccRtLend, "the buffer is lent already");
+  // A vouched buffer (its maker's mode decides) is mapped since ln_new, for
+  // its maker alone: state only.
+  if (ModeOf(r->created_for) == LendMode::kVouched) {
+    if (r->created_for != dev) LendFault(kSccRtLend, "vouched: not the device the buffer was made for");
+    r->peeked = false;
+    r->lent_to = dev;
+    return r->cells;
+  }
   // A read-only mapping (devmap_o) for this device becomes the lend's
   // writable one; one for another device would outlive the lend.
   Mapping* m = LiveMapping(r, dev);
@@ -401,6 +475,11 @@ KRAKEN_SCC_ABI uint64_t SccRtTakeBack(uint64_t token, uint64_t k) {
   Record* r = FindLendable(token);
   if (r == nullptr || r->lent_to == 0) LendFault(kSccRtTakeBack, "not a lent buffer's token");
   if (r->k != k) LendFault(kSccRtTakeBack, "not the buffer's cell count");
+  if (ModeOf(r->lent_to) == LendMode::kVouched) {
+    // The mapping stays: state only, nothing charged.
+    r->lent_to = 0;
+    return r->cells;
+  }
   Mapping* m = LiveMapping(r, r->lent_to);
   DmarUnmap(DomainOf(r->lent_to), r->cells, r->base + r->bytes);
   m->live = false;
@@ -417,6 +496,15 @@ KRAKEN_SCC_ABI uint64_t SccRtDevmapO(uint64_t dev, uint64_t q) {
   if (d == nullptr || d->domain == nullptr || r == nullptr || r->lent_to != 0) {
     Say("devmap_o", "not a device handle, or not the cells of a buffer of the unit's");
     return 0;
+  }
+  if (ModeOf(r->created_for) == LendMode::kVouched) {
+    // The existing (writable) mapping's bus word, for its maker: state only.
+    if (r->created_for != dev || r->peeked) {
+      Say("devmap_o", "vouched: another device than the buffer's, or handed out already");
+      return 0;
+    }
+    r->peeked = true;
+    return r->cells;
   }
   Mapping* free_slot = nullptr;
   for (Mapping& m : r->map) {

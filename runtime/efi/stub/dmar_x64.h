@@ -45,6 +45,8 @@ struct DmarReport {
   // IOTLB invalidations by DmarMapIdentity and DmarUnmap, by the granularity
   // the unit reports it used: page-selective, or coarser (domain or global).
   uint64_t iotlb_page_selective, iotlb_coarser;
+  // Second-stage table changes: calls of DmarMapIdentity and DmarUnmap.
+  uint64_t table_writes;
 };
 const DmarReport& DmarResults();
 

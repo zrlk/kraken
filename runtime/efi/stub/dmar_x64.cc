@@ -646,6 +646,7 @@ bool DmarMapIdentity(DmarDomain* d, uint64_t lo, uint64_t hi, bool writable) {
     return false;
   }
   const Unit& u = *d->unit;
+  ++gReport.table_writes;
   const uint64_t access = kSlRead | (writable ? kSlWrite : 0);
   bool changed = false;  // a present entry's permissions changed
   for (uint64_t a = lo; a < hi; a += 4096) {
@@ -674,6 +675,7 @@ void DmarUnmap(DmarDomain* d, uint64_t lo, uint64_t hi) {
     PANIC("DmarUnmap: outside the domain's prepared range");
   }
   const Unit& u = *d->unit;
+  ++gReport.table_writes;
   for (uint64_t a = lo; a < hi; a += 4096) {
     volatile uint64_t* e = LeafEntry(*d, a, false);
     *e = 0;

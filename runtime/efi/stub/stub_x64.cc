@@ -903,6 +903,12 @@ static void StartRtl8168Msi(const PciFunctionId& id) {
   DisplayString(s.msix_was_on ? ", MSI-X was on: turned off\n" : ", MSI-X off\n");
 }
 
+#if !defined(KRAKEN_LEND_MODE)
+#error "build with runtime/efi/build.sh: it says the handed-out function's lend mode (LEND_MODE)"
+#endif
+// The lend mode of the function handed to the unit (build.sh, LEND_MODE).
+constexpr LendMode kLendMode = KRAKEN_LEND_MODE ? LendMode::kVouched : LendMode::kEnforced;
+
 // Finds and sets up the PCI functions raw units may use, before the APs
 // start, as MapRuntimeStartImage: the RTL8168 for a unit that takes one,
 // else the virtio-net function (also for a unit without a start argument:
@@ -926,7 +932,7 @@ static void SetupPciFunctions() {
       StartRtl8168Msi(id);
     }
     BuildRtl8168Pkg();
-    DevMemAddDevice(reinterpret_cast<uint64_t>(&gRtl8168Object), domain);
+    DevMemAddDevice(reinterpret_cast<uint64_t>(&gRtl8168Object), domain, kLendMode);
     return;
   }
   gHaveVirtioNet = FindVirtioNet(&gVirtioNet);
@@ -935,7 +941,7 @@ static void SetupPciFunctions() {
   gHaveVirtioNet = HandOutFunction(gHaveVirtioNet, id, "virtio-net", &domain);
   if (!gHaveVirtioNet) return;
   BuildVirtioNetPkg();
-  DevMemAddDevice(reinterpret_cast<uint64_t>(&gVirtioNetObject), domain);
+  DevMemAddDevice(reinterpret_cast<uint64_t>(&gVirtioNetObject), domain, kLendMode);
 }
 
 /* The size of the device-memory pool in MiB (build.sh, DEVMEM_POOL_MB). */
@@ -1888,6 +1894,9 @@ extern "C" void CpuEntryPoint(Cpu* self) {
 #else
     auto* tcb = AllocThread(gRawUnitEntry, gStartBlock);
 #endif
+    // The device table and its lend modes are fixed before the unit's
+    // first instruction (devmem_x64.h).
+    DevMemSeal();
 #if KRAKEN_PARK_TEST_TICKS
     gParkTestThread = tcb;
 #endif

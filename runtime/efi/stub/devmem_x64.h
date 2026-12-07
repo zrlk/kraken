@@ -62,12 +62,34 @@ void DevMemReservePool(uint64_t bytes);
 // The pool's range [*lo, *hi); *lo == *hi if there is none.
 void DevMemPoolRange(uint64_t* lo, uint64_t* hi);
 
+// How the lend routines (slots 18-23) treat a device's lendable buffers.
+// Enforced: lend maps the cells for the device, take_back unmaps them and
+// waits for the IOTLB, devmap_o maps them read-only. Vouched: each buffer
+// is mapped writable for the device it was made for once, at ln_new, and
+// stays mapped while the unit runs, lent or not; lend, take_back and
+// devmap_o only check and record state, with no IOMMU work. That the
+// device writes only buffers lent to it, and only reads one devmap_o
+// handed it, is then the device's contract, not the IOMMU's. In vouched
+// mode a buffer serves only the device it was made for (lend to another
+// device ends the unit, devmap_o for another returns 0).
+enum class LendMode : uint8_t { kEnforced, kVouched };
+
 // Accepts `handle`, the address of a device object whose first word is
-// kDeviceObjectMagic, as a device handle for the routines. `domain` is the
+// kDeviceObjectMagic, as a device handle for the routines, with lend mode
+// `mode`, and says so ("devmem: device H: lend mode M"). `domain` is the
 // device's translation domain, with the pool's range prepared
-// (DmarPrepareRange), or null if it has none: then map fails for it. Call it
-// at boot, before the unit runs.
-void DevMemAddDevice(uint64_t handle, DmarDomain* domain);
+// (DmarPrepareRange), or null if it has none: then map fails for it. The
+// mode is kept in the kernel's own table, never in the device object (a
+// unit holds the handle). Call it at boot, before the unit runs: after
+// DevMemSeal it refuses, changing nothing, and returns false.
+bool DevMemAddDevice(uint64_t handle, DmarDomain* domain, LendMode mode = LendMode::kEnforced);
+
+// Fixes the device table and every device's lend mode: called by the stub
+// before the unit's first instruction. Idempotent.
+void DevMemSeal();
+
+// The lend mode of the accepted handle h (enforced if h is none).
+LendMode DevMemLendMode(uint64_t h);
 
 /* scc_rt_devmem_create (slot 14): `bytes` of zeroed device memory, aligned
    to `align`, created for the device `dev`. Returns the memory's address, or
@@ -118,23 +140,28 @@ KRAKEN_SCC_ABI void SccRtDevmemUnmap(uint64_t dev, uint64_t bus);
      table or the budget cannot take it.
    - scc_rt_ln_new (19): the cells of a buffer ln_try reserved for (dev, k);
      without one the unit ends with a fault frame (WeakCore: a program
-     reaches lnNew only after lnTry said nonzero).
+     reaches lnNew only after lnTry said nonzero). Vouched: maps the cells
+     writable for dev, once.
    - scc_rt_lend_try (21): 1 if a lend of k cells to dev can be made (dev
      has a translation domain, k is not 0), else 0.
    - scc_rt_lend (20): maps the buffer whose cells start at q writable for
      dev and returns its bus word; a read-only mapping of it for dev
      (devmap_o) becomes this one. The unit ends with a fault frame unless q
      starts a buffer ln_new made, not lent, with no mapping for another
-     device (WeakCore's lend never fails).
+     device (WeakCore's lend never fails). Vouched: no mapping; the unit ends
+     with a fault frame unless dev is the device the buffer was made for.
    - scc_rt_take_back (22): ends the lend whose token is `token` (the device
      can no longer reach the cells on return, as unmap) and returns the
      same cells, with what the device wrote. Not charged to the heap budget
      (DEC3 a). The unit ends with a fault frame unless token is a lent
-     buffer's and k its cell count.
+     buffer's and k its cell count. Vouched: no unmap; the device keeps its
+     mapping (it may no longer write by contract).
    - scc_rt_devmap_o (23): maps the buffer at q read-only for dev and
      returns its bus word, or 0 (nothing mapped) unless q starts a buffer
      ln_new made that is not lent (a taken-back one included) and not
-     mapped for dev or its domain. Unmap is slot 16's. */
+     mapped for dev or its domain. Unmap is slot 16's. Vouched: the bus word
+     of the existing mapping, for the device the buffer was made for only;
+     slot 16 then ends the read-only use as bookkeeping. */
 KRAKEN_SCC_ABI uint64_t SccRtLnTry(uint64_t dev, uint64_t k);
 KRAKEN_SCC_ABI uint64_t SccRtLnNew(uint64_t dev, uint64_t k);
 KRAKEN_SCC_ABI uint64_t SccRtLend(uint64_t dev, uint64_t q);

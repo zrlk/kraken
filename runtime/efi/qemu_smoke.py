@@ -84,7 +84,10 @@ sent from the taken-back buffer mapped read-only; and in the capture frames
 1, 2, 4, 5 and 7 with their markers (the device read the buffer's bytes) and
 no frame 3 or 6 (QEMU completes the blocked request with other bytes, so a
 frame without the marker may appear, as may frames the firmware sent during
-boot). Run with caching-mode=on
+boot). --lend-mode vouched, for the image of DEVMEM_SELFTEST=1
+LEND_MODE=vouched (.lake/efi/x64-devmem-vouched/): the function's device
+line must say "lend mode vouched", frame 6 is sent (the taken-back buffer
+stays mapped) and the vouched lend, take-back and devmap_o do no IOMMU work. Run with caching-mode=on
 and caching-mode=off; hello1 must still run.
 
 x64 only, --irq-test: for the image IRQ_SELFTEST=1 build.sh x64 builds
@@ -220,7 +223,15 @@ NIC_MAC = "52:54:00:12:34:56"
 NIC_DEVICE = ("virtio-net-pci,disable-legacy=on,iommu_platform=on,romfile=,mac=" + NIC_MAC)
 # The device-memory self-test (--devmem): the ok lines it prints when
 # nothing fails, and the marker its frames carry, then a digit.
-DEVMEM_CHECKS = 70
+# The device-memory self-test's checks, by the function's lend mode
+# (--lend-mode; build.sh LEND_MODE), and the marked frames the capture must
+# hold: frame 6 goes out only in vouched mode (the taken-back buffer stays
+# mapped), frame 3 never.
+DEVMEM_CHECKS = {"enforced": 77, "vouched": 78}
+DEVMEM_FRAMES = {"enforced": [b"1", b"2", b"4", b"5", b"7"],
+                 "vouched": [b"1", b"2", b"4", b"5", b"6", b"7"]}
+# Set by --lend-mode (default enforced): the image's LEND_MODE.
+LEND_MODE = "enforced"
 DEVMEM_MARKER = b"kraken devmem selftest frame "
 GC_LINE = r"^gc tables: text \[[^\n]*(\ngc tables: [^\n]*)*self-check failures 0$"
 # The device-memory pool (stub/devmem_x64.h, DevMemReservePool), reserved on
@@ -386,6 +397,7 @@ def self_test():
 def image_dir(isa, nic):
     """The directory of the image a run boots: --devmem's own, else the ISA's."""
     return os.path.join(EFI, isa + ("-devmem" if nic == "devmem" else "") +
+                        ("-vouched" if LEND_MODE == "vouched" else "") +
                         {None: "", "plain": "-irqtest", "pf": "-irqpf"}[IRQ_TEST] +
                         ("-line%d" % LINE_TEST if LINE_TEST else ""))
 
@@ -649,9 +661,13 @@ def devmem_check(serial, pcap):
     oks = [l for l in lines if l.endswith(": ok")]
     marked = [f[f.find(DEVMEM_MARKER) + len(DEVMEM_MARKER):][:1] for f in pcap_frames(pcap)
               if DEVMEM_MARKER in f]
-    ok = (len(oks) == DEVMEM_CHECKS and not any(l.endswith("FAILED") for l in lines) and
+    # The function's device line, the first the stub prints, gives its mode.
+    mode = re.search(r"^devmem: device [0-9a-f]+: lend mode (\w+)$", serial, re.M)
+    lines.append(mode.group(0) if mode else "lend mode line MISSING")
+    ok = (len(oks) == DEVMEM_CHECKS[LEND_MODE] and
+          not any(l.endswith("FAILED") for l in lines) and
           "devmem selftest: done, failures 0" in lines and
-          marked == [b"1", b"2", b"4", b"5", b"7"])
+          marked == DEVMEM_FRAMES[LEND_MODE] and mode is not None and mode.group(1) == LEND_MODE)
     frames = pcap_frames(pcap)
     return ok, lines + ["capture: %d frames, %d with the marker, numbered %s" % (
         len(frames), len(marked), ",".join(m.decode(errors="replace") for m in marked)),
@@ -1038,7 +1054,13 @@ def main():
             sys.exit("qemu_smoke: --devmem brings its own devices; no --nic*, --gc-dump or "
                      "--board-check")
         nic = "devmem"
-    global IRQ_TEST, PARK_CALLS, LINE_TEST
+    global IRQ_TEST, PARK_CALLS, LINE_TEST, LEND_MODE
+    if "--lend-mode" in args:
+        k = args.index("--lend-mode")
+        LEND_MODE = args[k + 1]
+        if LEND_MODE not in DEVMEM_CHECKS:
+            sys.exit("qemu_smoke: --lend-mode enforced or vouched")
+        del args[k:k + 2]
     if "--line-test" in args:
         k = args.index("--line-test")
         LINE_TEST = int(args[k + 1], 0)

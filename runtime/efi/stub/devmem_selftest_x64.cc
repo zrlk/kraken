@@ -165,14 +165,17 @@ alignas(64) uint64_t gThirdObject[8] = {kDeviceObjectMagic};
 
 using LendFn = uint64_t(KRAKEN_SCC_ABI*)(uint64_t, uint64_t);
 
-// The lendable buffers, through slots 18-23 (devmem_x64.h): reservation
-// and creation, the refusals that return 0, a lend that the device sends
-// from (frame 5), the take-back that ends the device's access (frame 6
-// faults), the taken-back buffer mapped read-only and sent from (frame 7,
-// DEC4 c), a lend over that read-only mapping, and slot 16 ending a
-// read-only mapping. The refusals that end the unit (a lend of memory
-// ln_new did not make, a take-back with the wrong count, ln_new without a
-// reservation) are not run here.
+// The lendable buffers, through slots 18-23 (devmem_x64.h), in the lend
+// mode the image gave the function (LEND_MODE): reservation and creation,
+// the refusals that return 0, a lend that the device sends from (frame 5),
+// the take-back (enforced: it ends the device's access, frame 6 faults;
+// vouched: the buffer stays mapped, frame 6 is sent), the taken-back
+// buffer handed out read-only and sent from (frame 7, DEC4 c), a lend over
+// that, and slot 16 ending the read-only use. Then the IOMMU work of 100
+// lend and take-back pairs and a devmap_o and unmap (vouched: none), and
+// that the unit cannot change the mode. The refusals that end the unit (a
+// lend of memory ln_new did not make, a take-back with the wrong count,
+// ln_new without a reservation) are not run here.
 void LendSelfTest(Nic& nic, uint64_t dev, uint64_t buf, uint64_t source, uint64_t xdev) {
   auto slot = [](SccKabiSlot n) -> LendFn {
     return reinterpret_cast<LendFn>(const_cast<void*>(KabiRoutine(n)));
@@ -181,6 +184,12 @@ void LendSelfTest(Nic& nic, uint64_t dev, uint64_t buf, uint64_t source, uint64_
   LendFn lend_try = slot(kSccRtLendTry), take_back = slot(kSccRtTakeBack);
   LendFn devmap_o = slot(kSccRtDevmapO);
   constexpr uint64_t kNotAHandle = 0x1000, kK = 512;  // 512 cells: one page
+  const bool vouched = DevMemLendMode(dev) == LendMode::kVouched;
+  // Second-stage table writes and IOTLB invalidations so far.
+  auto iommu_work = [] {
+    const DmarReport& r = DmarResults();
+    return r.table_writes + r.iotlb_page_selective + r.iotlb_coarser;
+  };
   uint64_t pool_lo, pool_hi;
   DevMemPoolRange(&pool_lo, &pool_hi);
   uint64_t use = HeapUse();
@@ -189,7 +198,11 @@ void LendSelfTest(Nic& nic, uint64_t dev, uint64_t buf, uint64_t source, uint64_
         "ln_try: not a handle, 0 cells, the whole pool: 0, nothing charged");
   Check(ln_try(dev, kK) == 1 && HeapUse() == use + 2 * 4096 / 16,
         "ln_try of 512 cells: 1, two pages charged (the header's and the cells')");
+  uint64_t work = iommu_work();
   uint64_t q = ln_new(dev, kK);
+  Check(vouched ? iommu_work() > work : iommu_work() == work,
+        vouched ? "ln_new (vouched): the cells mapped for the device, once"
+                : "ln_new (enforced): nothing mapped");
   bool zero = q != 0;
   for (uint64_t i = 0; zero && i < 8 * kK; ++i) zero = reinterpret_cast<volatile uint8_t*>(q)[i] == 0;
   Check(q % 4096 == 0 && pool_lo + 4096 <= q && q + 8 * kK <= pool_hi && zero &&
@@ -201,8 +214,11 @@ void LendSelfTest(Nic& nic, uint64_t dev, uint64_t buf, uint64_t source, uint64_
   Check(Map(dev, q) == 0 && Map(dev, q - 4096) == 0, "slot 15 maps no lendable buffer: 0");
   Check(lend_try(dev, kK) == 1 && lend_try(kNotAHandle, kK) == 0 && lend_try(dev, 0) == 0,
         "lend_try: 1 for the device, 0 without a handle or for 0 cells");
+  work = iommu_work();
   uint64_t bus = lend(dev, q);
   Check(bus == q, "lend: the bus word is the cells' address");
+  Check(vouched ? iommu_work() == work : iommu_work() > work,
+        vouched ? "lend (vouched): no IOMMU work" : "lend (enforced): the cells mapped");
   Check(devmap_o(dev, q) == 0 && devmap_o(xdev, q) == 0, "devmap_o of a lent buffer: 0");
   uint64_t refused = DevMemRefusedUnmaps();
   Unmap(dev, q);
@@ -217,15 +233,24 @@ void LendSelfTest(Nic& nic, uint64_t dev, uint64_t buf, uint64_t source, uint64_
   Check(sent && PollDmarFaults("devmem selftest: frame 5, lent buffer") == 0,
         "frame 5: sent from the lent buffer, no DMA fault");
   use = HeapUse();
+  work = iommu_work();
   Check(take_back(q, kK) == q && HeapUse() == use, "take_back: the same cells, nothing charged");
+  Check(vouched ? iommu_work() == work : iommu_work() > work,
+        vouched ? "take_back (vouched): no IOMMU work" : "take_back (enforced): unmapped");
   Check(nic.buf[kNetHdr + 12] == 0x88 && nic.buf[kNetHdr + 13] == 0xB5,
         "the taken-back cells keep their contents");
   uint64_t before = DmarResults().faults;
+  used_before = nic.used->idx;
   Send(nic, 6);
   WaitMsec(500);
   uint64_t n = PollDmarFaults("devmem selftest: frame 6, buffer taken back");
-  Check(n >= 1 && FaultAt(before, source, q), "frame 6: after take_back the device's read "
-        "faulted at the cells");
+  if (vouched) {
+    Check(n == 0 && nic.used->idx == static_cast<uint16_t>(used_before + 1),
+          "frame 6 (vouched): after take_back the buffer is still mapped: sent, no DMA fault");
+  } else {
+    Check(n >= 1 && FaultAt(before, source, q), "frame 6: after take_back the device's read "
+          "faulted at the cells");
+  }
   Check(devmap_o(dev, q) == q, "devmap_o of the taken-back buffer: its bus word");
   Check(devmap_o(dev, q) == 0, "devmap_o of it again for the device: 0");
   used_before = nic.used->idx;
@@ -243,6 +268,53 @@ void LendSelfTest(Nic& nic, uint64_t dev, uint64_t buf, uint64_t source, uint64_
   Unmap(dev, q);
   nic.buf = saved_buf;
   nic.buf_bus = saved_bus;
+
+  // The IOMMU work of the per-packet path: 100 lend and take_back pairs, a
+  // devmap_o and its unmap. Vouched: none; enforced (the control): some.
+  work = iommu_work();
+  bool same = true;
+  for (int i = 0; i < 100; ++i) {
+    same = same && lend(dev, q) == q && take_back(q, kK) == q;
+  }
+  same = same && devmap_o(dev, q) == q;
+  Unmap(dev, q);
+  Check(same && (vouched ? iommu_work() == work : iommu_work() > work),
+        vouched ? "100 lend/take_back pairs, devmap_o and unmap (vouched): no table write, "
+                  "no invalidation"
+                : "100 lend/take_back pairs, devmap_o and unmap (enforced): table writes and "
+                  "invalidations");
+  if (vouched) Check(devmap_o(xdev, q) == 0, "devmap_o (vouched) for another device: 0");
+
+  // The unit cannot change the mode. (a) No slot takes one: the routines
+  // called with other words in every argument register leave it.
+  using Six = uint64_t(KRAKEN_SCC_ABI*)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t,
+                                        uint64_t);
+  LendMode mode = DevMemLendMode(dev);
+  auto lend_try6 = reinterpret_cast<Six>(const_cast<void*>(KabiRoutine(kSccRtLendTry)));
+  auto ln_try6 = reinterpret_cast<Six>(const_cast<void*>(KabiRoutine(kSccRtLnTry)));
+  bool a = lend_try6(dev, kK, 0, 1, 2, ~uint64_t{0}) == 1 &&
+           ln_try6(dev, 0, 1, 1, 1, 1) == 0 && DevMemLendMode(dev) == mode;
+  // (b) The device object the handle points to (what a unit could reach)
+  // overwritten after its magic: the mode is the kernel table's.
+  auto* obj = reinterpret_cast<uint64_t*>(dev);
+  uint64_t saved[4];
+  for (int i = 0; i < 4; ++i) {
+    saved[i] = obj[1 + i];
+    obj[1 + i] = ~uint64_t{0};
+  }
+  work = iommu_work();
+  bool b = DevMemLendMode(dev) == mode && lend(dev, q) == q && take_back(q, kK) == q &&
+           (vouched ? iommu_work() == work : iommu_work() > work);
+  for (int i = 0; i < 4; ++i) obj[1 + i] = saved[i];
+  // (c) Sealed (as the stub seals before the unit runs), the table refuses
+  // the handle again with the other mode.
+  DevMemSeal();
+  LendMode other = vouched ? LendMode::kEnforced : LendMode::kVouched;
+  bool c = !DevMemAddDevice(dev, nullptr, other) &&
+           DevMemLendMode(dev) == mode;
+  Check(a, "the mode: the lend routines with other argument words leave it");
+  Check(b, "the mode: the device object overwritten after its magic leaves it");
+  Check(c, "the mode: after the seal, adding the handle with the other mode is refused");
 }
 
 }  // namespace

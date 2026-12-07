@@ -62,6 +62,9 @@
 #         RAW_UNIT_START=rtl8168 hands out signals its interrupts: one MSI
 #         message, or MSI-X table entry 0 (its table's BAR must lie outside
 #         the unit's windows). msix only with RAW_UNIT_START=rtl8168.
+# LEND_MODE=enforced|vouched (x64; default enforced): the lend mode of
+#         the function handed to the unit (stub/devmem_x64.h, LendMode).
+#         vouched builds into .lake/efi/x64[-devmem]-vouched/.
 # RAW_UNIT_LINES=1 (x64; default 0) makes the RTL8168's interrupt a line
 #         (stub/line_x64.h) and hands the unit a version 4 start block: the
 #         package, then 1, then the line's slot and line word. Only with
@@ -219,6 +222,12 @@ if [ "$RTL_MSIX" = 1 ] && [ "$RAW_UNIT_START" != rtl8168 ]; then
   echo "RTL_IRQ=msix: only with RAW_UNIT_START=rtl8168" >&2
   exit 2
 fi
+LEND_MODE=${LEND_MODE:-enforced}
+case "$LEND_MODE" in
+  enforced) LEND_MODE_KIND=0 ;;
+  vouched) LEND_MODE_KIND=1 ;;
+  *) echo "LEND_MODE: enforced or vouched, not $LEND_MODE" >&2; exit 2 ;;
+esac
 RAW_UNIT_LINES=${RAW_UNIT_LINES:-0}
 case "$RAW_UNIT_LINES" in
   0|1) ;;
@@ -317,6 +326,9 @@ isa_config() {
       d=$d-devmem
       srcs+=(devmem_selftest_x64)
     fi
+    if [ "$LEND_MODE" = vouched ]; then
+      d=$d-vouched
+    fi
     cflags+=("-DKRAKEN_DEVMEM_SELFTEST=$DEVMEM_SELFTEST")
     if [ "$IRQ_SELFTEST" = 1 ]; then
       d=$d-irqtest
@@ -335,6 +347,7 @@ isa_config() {
     cflags+=("-DKRAKEN_RAW_UNIT=\"$RAW_UNIT\"")
     cflags+=("-DKRAKEN_RAW_UNIT_START=$RAW_UNIT_START_KIND" "${RTL_FUNCTION_FLAGS[@]}")
     cflags+=("-DKRAKEN_RTL_MSIX=$RTL_MSIX" "-DKRAKEN_RAW_UNIT_LINES=$RAW_UNIT_LINES")
+    cflags+=("-DKRAKEN_LEND_MODE=$LEND_MODE_KIND")
     cflags+=("-DKRAKEN_GC_DUMP=$GC_DUMP")
     cflags+=("-DKRAKEN_RAW_UNIT_RELOAD_TEST=$RAW_UNIT_RELOAD_TEST")
     cflags+=("-DKRAKEN_GC_VERIFY=$GC_VERIFY")
