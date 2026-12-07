@@ -97,6 +97,14 @@ struct SccThreadStack {
   uint64_t reserve_lo, reserve_hi;
   uint64_t committed_lo;
   uint64_t commits;  // pages committed on touch
+  // Growth statistics, printed by StackReport rather than at each move (a
+  // line on the serial console costs about 87 us per character, which no
+  // routine may spend under K-6): the moves that went to tier 2, the most
+  // live bytes, frames and TSC ticks of one move, and the total unlisted
+  // slots (frame words no map covers).
+  uint64_t tier2_moves;
+  uint64_t max_live, max_frames, max_cycles;
+  uint64_t unlisted;
 };
 /* Bytes from a TCB's address to its SccThreadStack (AllocThread reserves
    them in the TCB's slot): sizeof(SccTcb) and the XSAVE area, rounded up
@@ -128,8 +136,9 @@ extern "C" KRAKEN_SCC_ABI void GrowOnKernelStack(uint64_t fp, uint64_t need, uin
 extern "C" bool StackPageFault(uint64_t cr2, uint64_t error, uint64_t rip, uint64_t rsp);
 
 /* Prints the running thread's stack summary, if it ever moved: moves,
-   pages committed on touch, the reservation (stack_x64.cc). For the paths
-   that end the unit. */
+   the growth statistics, pages committed on touch, the reservation
+   (stack_x64.cc). For the paths that end the unit. GROW_REPORT=1 (build.sh)
+   also prints one line per move from scc_rt_grow itself, as before K-6. */
 void StackReport();
 
 #endif  // KRAKEN_EFI_STACK_X64_H_

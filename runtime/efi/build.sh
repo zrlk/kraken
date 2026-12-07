@@ -42,6 +42,11 @@
 #         IRQ_SELFTEST=2, into .lake/efi/x64-irqpf/, ends that self-test
 #         with a page fault in an interrupt handler, for qemu_smoke.py
 #         --irq-test-pf.
+# GROW_REPORT=1 (x64; default 0) prints a line per stack move from
+#         scc_rt_grow itself ("stack grow: ..."), as before K-6; by default
+#         the move's statistics go to the thread's stack summary (StackReport)
+#         at the unit's end, since the routine may not spend milliseconds on
+#         the serial console. Same image directory.
 # DMAR_AWAIT_TEST=1 (x64 only) builds the IOMMU-timeout test image, into
 #         .lake/efi/x64-awaittest/: KRAKEN_DMAR_AWAIT_TEST, which makes every
 #         remapping-unit wait (dmar_x64.cc, Await) see a unit that never
@@ -219,6 +224,8 @@ DEVMEM_SELFTEST=${DEVMEM_SELFTEST:-0}
 case "$DEVMEM_SELFTEST" in 0|1) ;; *) echo "DEVMEM_SELFTEST: 0 or 1, not $DEVMEM_SELFTEST" >&2; exit 2 ;; esac
 IRQ_SELFTEST=${IRQ_SELFTEST:-0}
 DMAR_AWAIT_TEST=${DMAR_AWAIT_TEST:-0}
+GROW_REPORT=${GROW_REPORT:-0}
+case "$GROW_REPORT" in 0|1) ;; *) echo "GROW_REPORT: 0 or 1, not $GROW_REPORT" >&2; exit 2 ;; esac
 case "$DMAR_AWAIT_TEST" in 0|1) ;; *) echo "DMAR_AWAIT_TEST: 0 or 1, not $DMAR_AWAIT_TEST" >&2; exit 2 ;; esac
 LINE_SELFTEST=${LINE_SELFTEST:-0}
 if ! [[ "$LINE_SELFTEST" =~ ^[0-4]$ ]]; then
@@ -397,7 +404,7 @@ isa_config() {
     if [ "$DMAR_AWAIT_TEST" = 1 ]; then
       d=$d-awaittest
     fi
-    cflags+=("-DKRAKEN_DMAR_AWAIT_TEST=$DMAR_AWAIT_TEST")
+    cflags+=("-DKRAKEN_DMAR_AWAIT_TEST=$DMAR_AWAIT_TEST" "-DKRAKEN_GROW_REPORT=$GROW_REPORT")
     if [ "$LINE_SELFTEST" != 0 ]; then
       d=$d-line$LINE_SELFTEST
       srcs+=(line_selftest_x64)

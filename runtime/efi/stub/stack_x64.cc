@@ -9,6 +9,10 @@
 #include "windows_x64.h"  // AllocateStackWindow
 #include "x64_mmu.h"
 
+#ifndef KRAKEN_GROW_REPORT
+#define KRAKEN_GROW_REPORT 0
+#endif
+
 extern uint64_t gTicksPerUsec;  // stub_x64.cc
 
 namespace {
@@ -332,6 +336,13 @@ extern "C" KRAKEN_SCC_ABI void GrowOnKernelStack(uint64_t fp, uint64_t need, uin
   out[1] = base;
   out[2] = size;
   uint64_t cycles = rdtsc() - t0;
+  if (tier2) ++ts->tier2_moves;
+  if (top - fp > ts->max_live) ts->max_live = top - fp;
+  if (frames > ts->max_frames) ts->max_frames = frames;
+  if (cycles > ts->max_cycles) ts->max_cycles = cycles;
+  ts->unlisted += unknown;
+  (void)rewritten;  // printed only with GROW_REPORT
+#if KRAKEN_GROW_REPORT
   DisplayString(tier2 ? "stack grow (tier 2): " : "stack grow: ");
   DisplayUint64(size);
   DisplayString(" -> ");
@@ -351,6 +362,7 @@ extern "C" KRAKEN_SCC_ABI void GrowOnKernelStack(uint64_t fp, uint64_t need, uin
     DisplayUint64(cycles / gTicksPerUsec);
   }
   DisplayString("\n");
+#endif
 }
 
 extern "C" bool StackPageFault(uint64_t cr2, uint64_t error, uint64_t rip, uint64_t rsp) {
@@ -380,6 +392,20 @@ void StackReport() {
   if (ts->moves == 0) return;
   DisplayString("stack: moves ");
   DisplayUint64(ts->moves);
+  DisplayString(" (tier 2 ");
+  DisplayUint64(ts->tier2_moves);
+  DisplayString("), most live ");
+  DisplayUint64(ts->max_live);
+  DisplayString(" bytes, frames ");
+  DisplayUint64(ts->max_frames);
+  DisplayString(", unlisted ");
+  DisplayUint64(ts->unlisted);
+  DisplayString(", slowest move tsc ");
+  DisplayUint64(ts->max_cycles);
+  if (gTicksPerUsec != 0) {
+    DisplayString(", us ");
+    DisplayUint64(ts->max_cycles / gTicksPerUsec);
+  }
   DisplayString(", pages committed on touch ");
   DisplayUint64(ts->commits);
   if (ts->reserve_lo != 0) {
