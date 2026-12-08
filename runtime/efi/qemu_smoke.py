@@ -508,6 +508,7 @@ def await_test(wait):
 # order (stub/db_selftest_x64.cc, DbSelfTest).
 DB_TEST = False
 DB_TEST_ROWS = ["trap N=0", "trap N=16", "trap N=256", "trap mem256", "cold N=0", "cold N=256",
+                "cold rnd", "cold min", "warm lk", "dram 1", "dram chase20",
                 "irq-arm N=16", "irq-arm N=256", "dr7 write", "int rt", "ipi rt"]
 DB_TEST_DONE = "dbt: done, failures 0, "
 

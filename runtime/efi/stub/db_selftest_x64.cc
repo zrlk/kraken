@@ -267,10 +267,27 @@ enum class Shape {
   kRt,    // T0 entry T2 ret T3
 };
 
+// The cold rows' step before the trap round: flush, then one timed lookup
+// (its ticks, the "lk" part); kNoPre for the other rows.
+struct NoPre {
+  uint64_t operator()(bool* ok) const {
+    (void)ok;
+    return 0;
+  }
+};
+constexpr NoPre kNoPre{};
+
+template <typename P, typename F>
+void RowP(const char* label, Shape shape, uint64_t traps, P pre, F round);
+
+template <typename F>
+void Row(const char* label, Shape shape, uint64_t traps, F round);
+
 // Runs `round` kWarmup + kRounds times (the first kWarmup not counted),
 // prints one line and checks the #DBs taken: `traps` per round.
-template <typename F>
-void Row(const char* label, Shape shape, uint64_t traps, F round) {
+// `pre` runs before each round; its result is the "lk" part.
+template <typename P, typename F>
+void RowP(const char* label, Shape shape, uint64_t traps, P pre, F round) {
   for (auto& h : gHist) h.Clear();
   uint64_t traps0 = gDbTraps, fails0 = gDbFailures;
   uint32_t smi0 = 0;
@@ -279,14 +296,7 @@ void Row(const char* label, Shape shape, uint64_t traps, F round) {
   for (uint64_t i = 0; i < kWarmup + kRounds; ++i) {
     uint64_t t[4] = {};
     uint64_t look = 0;
-    if (shape == Shape::kCold) {
-      FlushTables();
-      uint64_t out[2];
-      uint64_t a = FencedTsc();
-      int r = SccNextSafePoints(gLookupPc, out, 2);
-      look = FencedTsc() - a;
-      if (r < 0) checks_ok = false;
-    }
+    look = pre(&checks_ok);
     round(t);
     if ((ReadDr7() & 0xff) != 0) checks_ok = false;
     if (i < kWarmup) continue;
@@ -353,6 +363,148 @@ void Row(const char* label, Shape shape, uint64_t traps, F round) {
   }
   Emit();
   if (!ok) ++gFailures;
+}
+
+// One timed lookup at pc (the "lk" part); a refusal fails the row.
+uint64_t TimedLookup(uint64_t pc, bool* ok) {
+  uint64_t out[2];
+  uint64_t a = FencedTsc();
+  int r = SccNextSafePoints(pc, out, 2);
+  uint64_t lk = FencedTsc() - a;
+  if (r < 0) *ok = false;
+  return lk;
+}
+
+// The cold rows of v2: every line of the tables flushed, then the lookup at
+// the fixed pc. The path through both binary searches is the same in every
+// round, so the branch predictor learns it and the probes' loads overlap.
+template <typename F>
+void Row(const char* label, Shape shape, uint64_t traps, F round) {
+  if (shape == Shape::kCold) {
+    RowP(label, shape, traps, [](bool* ok) {
+      FlushTables();
+      return TimedLookup(gLookupPc, ok);
+    }, round);
+  } else {
+    RowP(label, shape, traps, kNoPre, round);
+  }
+}
+
+// A xorshift64 sequence (fixed seed: the same rounds on every boot).
+uint64_t gRand = 0x9e3779b97f4a7c15ull;
+uint64_t Rand() {
+  gRand ^= gRand << 13;
+  gRand ^= gRand >> 7;
+  gRand ^= gRand << 17;
+  return gRand;
+}
+
+// A pc one byte into a block chosen at random: a different search path in
+// most rounds, as the threads a drive meets would give.
+uint64_t RandomPc() {
+  const SccGcSuccs* s = gUnit.succs;
+  return gUnit.text_start + s->entries[Rand() % s->n_entries].blk + 1;
+}
+
+// The lines one lookup at pc reads from the tables, found by doing its two
+// binary searches again here (gctab_x64.cc: Lookup, Choose, EntryOk, Drive):
+// the descriptor, both headers, every probed entry, the chosen map entries
+// with their words, the block's successor entry and words.
+constexpr int kMaxLines = 64;
+uint64_t gLines[kMaxLines];
+int gNLines = 0;
+
+void AddLine(const void* p, uint64_t bytes) {
+  uint64_t a = reinterpret_cast<uint64_t>(p) & ~uint64_t{63};
+  uint64_t end = reinterpret_cast<uint64_t>(p) + bytes;
+  for (; a < end && gNLines < kMaxLines; a += 64) {
+    bool seen = false;
+    for (int i = 0; i < gNLines; ++i) seen = seen || gLines[i] == a;
+    if (!seen) gLines[gNLines++] = a;
+  }
+}
+
+void CollectLines(uint64_t pc) {
+  gNLines = 0;
+  AddLine(gUnit.desc, sizeof(SccGcDesc));
+  const SccGcMaps* m = gUnit.maps;
+  AddLine(m, sizeof(SccGcMaps));
+  uint64_t off = pc - gUnit.text_start;
+  uint64_t a = 0, b = m->n_entries;
+  while (a < b) {
+    uint64_t mid = a + (b - a) / 2;
+    AddLine(&m->entries[mid], sizeof(SccGcMapEntry));
+    if (m->entries[mid].pt < off) a = mid + 1; else b = mid;
+  }
+  const uint64_t* roots = reinterpret_cast<const uint64_t*>(&m->entries[m->n_entries]);
+  for (uint64_t i = a; i < m->n_entries && i < a + 2 && m->entries[i].pt == off; ++i) {
+    const SccGcMapEntry& x = m->entries[i];
+    AddLine(&x, sizeof x);
+    AddLine(roots + x.first_root, 8 * (x.n_roots + 2 * x.n_derived + x.n_saves));
+  }
+  const SccGcSuccs* s = gUnit.succs;
+  AddLine(s, sizeof(SccGcSuccs));
+  a = 0;
+  b = s->n_entries;
+  while (a < b) {
+    uint64_t mid = a + (b - a) / 2;
+    AddLine(&s->entries[mid], sizeof(SccGcSuccsEntry));
+    if (s->entries[mid].blk <= off) a = mid + 1; else b = mid;
+  }
+  if (a > 0) {
+    const SccGcSuccsEntry& x = s->entries[a - 1];
+    const uint64_t* next = reinterpret_cast<const uint64_t*>(&s->entries[s->n_entries]);
+    AddLine(next + x.first_next, 8 * x.n_next);
+  }
+}
+
+void FlushLines() {
+  for (int i = 0; i < gNLines; ++i) __asm__ volatile("clflush (%0)" ::"r"(gLines[i]) : "memory");
+  __asm__ volatile("mfence" ::: "memory");
+}
+
+// Spins for `ticks` counter ticks.
+void Spin(uint64_t ticks) {
+  uint64_t t0 = FencedTsc();
+  while (FencedTsc() - t0 < ticks) __asm__ volatile("pause");
+}
+
+// The DRAM control rows' buffer: kProbeLines lines at least a page apart.
+constexpr uint64_t kProbePages = 512;  // 2 MiB
+uint8_t* gProbe = nullptr;
+
+uint8_t* ProbeLine() {
+  uint64_t page = Rand() % kProbePages, line = Rand() % 64;
+  return gProbe + page * 4096 + line * 64;
+}
+
+// "dram 1": one line flushed, then one load of it timed (T0, T1).
+void DramOne(uint64_t* t) {
+  volatile uint64_t* p = reinterpret_cast<volatile uint64_t*>(ProbeLine());
+  __asm__ volatile("clflush (%0)\n\tmfence" ::"r"(p) : "memory");
+  t[0] = FencedTsc();
+  (void)*p;
+  t[1] = FencedTsc();
+  t[3] = t[1];
+}
+
+// "dram chase20": 20 lines at random places, each holding the next one's
+// address, flushed, then the chain followed: 20 misses in series, the cost
+// of a lookup whose path the branch predictor cannot guess.
+constexpr int kChase = 20;
+void DramChase(uint64_t* t) {
+  uint64_t* line[kChase];
+  for (int i = 0; i < kChase; ++i) line[i] = reinterpret_cast<uint64_t*>(ProbeLine());
+  for (int i = 0; i < kChase; ++i) {
+    *line[i] = i + 1 < kChase ? reinterpret_cast<uint64_t>(line[i + 1]) : 0;
+  }
+  for (int i = 0; i < kChase; ++i) __asm__ volatile("clflush (%0)" ::"r"(line[i]) : "memory");
+  __asm__ volatile("mfence" ::: "memory");
+  t[0] = FencedTsc();
+  uint64_t q = reinterpret_cast<uint64_t>(line[0]);
+  while (q != 0) q = *reinterpret_cast<volatile uint64_t*>(q);
+  t[1] = FencedTsc();
+  t[3] = t[1];
 }
 
 void HeaderLines() {
@@ -443,6 +595,29 @@ void DbSelfTest(volatile uint32_t* lapic) {
   if (gHaveUnit) {
     Row("cold N=0", Shape::kCold, 1, [](uint64_t* t) { DbRound0(t); });
     Row("cold N=256", Shape::kCold, 1, [](uint64_t* t) { DbRound256(t); });
+    // (a) a random pc per round: the path is not predicted.
+    RowP("cold rnd", Shape::kCold, 1, [](bool* ok) {
+      FlushTables();
+      return TimedLookup(RandomPc(), ok);
+    }, [](uint64_t* t) { DbRound0(t); });
+    // (b) only the lookup's own lines flushed, then 50 us for the flushes'
+    // aftermath to drain: if the tail of the cold rows goes, it was the
+    // flush of the whole tables.
+    CollectLines(gLookupPc);
+    RowP("cold min", Shape::kCold, 1, [](bool* ok) {
+      FlushLines();
+      Spin(gTicksPerSecond / 20000);
+      return TimedLookup(gLookupPc, ok);
+    }, [](uint64_t* t) { DbRound0(t); });
+    // (d) the lookup with its tables in the caches (its result was checked
+    // by the cold rows at the same pc).
+    RowP("warm lk", Shape::kDr7, 0, kNoPre, [](uint64_t* t) {
+      bool ok = true;
+      t[0] = FencedTsc();
+      TimedLookup(gLookupPc, &ok);
+      t[1] = FencedTsc();
+      t[3] = t[1];
+    });
   } else if (gRawUnitCode.desc == nullptr) {
     // find is kSccGcNotInUnit here.
     Fail("cold rows: no unit loaded (RAW_UNIT must be scc --host raw output)");
@@ -455,6 +630,12 @@ void DbSelfTest(volatile uint32_t* lapic) {
     Emit();
     ++gFailures;
   }
+  // (c) the platform's DRAM alone, no tables: one miss, and 20 in series.
+  // If "dram 1" shows the cold rows' tail, the tail is the memory's, not
+  // the lookup's or the flushes'.
+  gProbe = reinterpret_cast<uint8_t*>(AllocatePages(kProbePages));
+  Row("dram 1", Shape::kDr7, 0, [](uint64_t* t) { DramOne(t); });
+  Row("dram chase20", Shape::kDr7, 0, [](uint64_t* t) { DramChase(t); });
   Row("irq-arm N=16", Shape::kArm, 1, [lapic](uint64_t* t) { DbRoundArm16(t, lapic); });
   Row("irq-arm N=256", Shape::kArm, 1, [lapic](uint64_t* t) { DbRoundArm256(t, lapic); });
   Row("dr7 write", Shape::kDr7, 0, [](uint64_t* t) { DbRoundDr7(t); });
