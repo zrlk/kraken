@@ -10,6 +10,7 @@ Usage: runtime/efi/qemu_smoke.py [x64|a64|all] [--wait SECONDS]
                                  [--gc-verify | --gc-verify-strict | --gc-verify-neg]
                                  [--tsc-expect REGEX]
        runtime/efi/qemu_smoke.py x64 --dmar-await-test [--wait SECONDS]
+       runtime/efi/qemu_smoke.py x64 --db-test [--wait SECONDS]
        (x64, any run: [--snoop-control])
        runtime/efi/qemu_smoke.py --self-test
 
@@ -124,6 +125,14 @@ unit complete. With a virtio-net function (as --nic), PASS needs the stub's
 line "dmar await test: gave up after 0xN ms of TSC time" with N from 900 to
 3000, its usual "dmar: the unit never completed" message, no unit output,
 and the CPU at one pc (halted). No other check runs.
+
+x64 only, --db-test: for the image DB_SELFTEST=1 build.sh x64 builds
+(.lake/efi/x64-dbtest/), whose stub times debug-register breakpoints and
+halts before the unit runs (stub/db_selftest_x64.h). Function only: under
+TCG the times mean nothing. PASS needs every row line (DB_TEST_ROWS), none
+FAILED, "db selftest: done, failures 0" within --wait seconds (default 600;
+build with a small DB_SELFTEST_ROUNDS, as 10000), no trap frame, no unit
+output, and the CPU at one pc (halted). No other check runs.
 
 x64 only, --board-check: for an image built with BOARD_IOMMU_CHECK=1,
 BOARD_IOMMU_DEVICE=1af4:1041 and BOARD_COUNTDOWN_S=2 (build.sh), whose
@@ -435,7 +444,8 @@ def image_dir(isa, nic):
                         ("-vouched" if LEND_MODE == "vouched" else "") +
                         {None: "", "plain": "-irqtest", "pf": "-irqpf"}[IRQ_TEST] +
                         ("-line%d" % LINE_TEST if LINE_TEST else "") +
-                        ("-awaittest" if AWAIT_TEST else ""))
+                        ("-awaittest" if AWAIT_TEST else "") +
+                        ("-dbtest" if DB_TEST else ""))
 
 
 # --snoop-control: intel-iommu reports Snoop Control (ECAP.SC), so the stub sets
@@ -490,6 +500,67 @@ def await_test(wait):
     print("x64 await test: %s (gave up after %s ms; halt message %s%s; unit ran %s; pc samples %s)" %
           ("PASS" if ok else "FAIL", ms, "seen" if halted else "MISSING",
            (" (" + what + ")") if what else "", "yes" if unit_ran else "no",
+           ",".join("0x%x" % x if x is not None else "?" for x in pcs)))
+    return ok
+
+
+# --db-test: the image DB_SELFTEST=1 build.sh x64 builds; its row labels, in
+# order (stub/db_selftest_x64.cc, DbSelfTest).
+DB_TEST = False
+DB_TEST_ROWS = ["trap N=0", "trap N=16", "trap N=256", "trap mem256", "cold N=0", "cold N=256",
+                "irq-arm N=16", "irq-arm N=256", "dr7 write", "int rt", "ipi rt"]
+DB_TEST_DONE = "db selftest: done, failures "
+
+
+def db_test(wait):
+    """Boots the DB_SELFTEST image (no devices handed out) and waits up to
+    `wait` seconds for its last line; then checks every row (present, in
+    order, not FAILED), "failures 0", no trap frame, no unit output and the
+    CPU at one pc (halted). The times are printed, not checked."""
+    tmp = tempfile.mkdtemp(prefix="kraken-efi-")
+    mon = os.path.join(tmp, "mon.sock")
+    argv = ([] if MACOS else ["unshare", "-rn"]) + cmdline("x64", tmp, mon, None, None)
+    p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    serial_path = os.path.join(tmp, "serial.txt")
+    raw = b""
+    try:
+        deadline = time.time() + wait
+        while time.time() < deadline and p.poll() is None:
+            time.sleep(1.0)
+            if os.path.exists(serial_path):
+                raw = open(serial_path, "rb").read()
+                if DB_TEST_DONE.encode() in raw:
+                    time.sleep(1.0)
+                    break
+        if p.poll() is not None:
+            print("x64 db test: FAIL (QEMU exited with %d)" % p.returncode)
+            return False
+        pcs = []
+        for _ in range(4):
+            pcs.append(pc_of(monitor(mon, ["info registers"])[0], "x64"))
+            time.sleep(0.3)
+        raw = open(serial_path, "rb").read()
+    finally:
+        if p.poll() is None:
+            p.kill()
+        p.wait()
+    serial = re.sub(r"\r\n?", "\n", raw.decode(errors="replace"))
+    lines = re.findall(r"^db selftest: [^\n]*$", serial, re.M)
+    for l in lines:
+        print(l)
+    rows = [l[len("db selftest: "):] for l in lines]
+    got = [r for r in rows if any(r.startswith(n + " ") for n in DB_TEST_ROWS)]
+    order_ok = [next(n for n in DB_TEST_ROWS if r.startswith(n + " ")) for r in got] == DB_TEST_ROWS
+    none_failed = all("FAILED" not in l for l in lines)
+    done = any(l == DB_TEST_DONE + "0" for l in lines)
+    trap = re.search(r"^cpu exception: [^\n]*$", serial, re.M)
+    unit_ran = "scc_rt_exit_process" in serial
+    stable = None not in pcs and len(set(pcs)) == 1
+    ok = order_ok and none_failed and done and trap is None and not unit_ran and stable
+    print("x64 db test: %s (rows %d of %d%s; done %s; trap %s; unit ran %s; pc samples %s)" %
+          ("PASS" if ok else "FAIL", len(got), len(DB_TEST_ROWS), "" if order_ok else ", WRONG",
+           "yes" if done else "NO", trap.group(0) if trap else "none",
+           "yes" if unit_ran else "no",
            ",".join("0x%x" % x if x is not None else "?" for x in pcs)))
     return ok
 
@@ -1141,6 +1212,18 @@ def main():
         if args and args != ["x64"]:
             sys.exit("qemu_smoke: --dmar-await-test is x64 only and takes only --wait")
         sys.exit(0 if await_test(wait) else 1)
+    if "--db-test" in args:
+        global DB_TEST
+        DB_TEST = True
+        args.remove("--db-test")
+        wait = 600.0
+        if "--wait" in args:
+            k = args.index("--wait")
+            wait = float(args[k + 1])
+            del args[k:k + 2]
+        if args and args != ["x64"]:
+            sys.exit("qemu_smoke: --db-test is x64 only and takes only --wait")
+        sys.exit(0 if db_test(wait) else 1)
     if "--snoop-control" in args:
         global SNOOP_CONTROL
         SNOOP_CONTROL = True

@@ -23,6 +23,9 @@
 #if KRAKEN_LINE_SELFTEST
 #include "line_selftest_x64.h"
 #endif
+#if KRAKEN_DB_SELFTEST
+#include "db_selftest_x64.h"
+#endif
 #include "start.h"
 #include "debug.h"
 
@@ -2129,6 +2132,11 @@ extern "C" void CpuEntryPoint(Cpu* self) {
 #if KRAKEN_GC_VERIFY
     void SccGcBpInstall();  // gcmark_x64.h (C linkage, as here): GC_VERIFY_BP
     SccGcBpInstall();
+#endif
+#if KRAKEN_DB_SELFTEST
+    // DB_SELFTEST=1 (build.sh): the debug-trap timing, one screen, then
+    // halt; the unit's thread does not run.
+    DbSelfTest(self->lapic);
 #endif
     EnterThread(tcb);
   }

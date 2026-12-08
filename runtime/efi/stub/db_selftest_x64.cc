@@ -1,0 +1,346 @@
+// Kraken EFI stub, x86-64: the debug-trap timing self-test (db_selftest_x64.h;
+// the rounds and handlers are in db_selftest.asm).
+
+#include "db_selftest_x64.h"
+
+#include "debug.h"
+#include "gctab_x64.h"
+#include "stub.h"  // halt_forever, memset
+#include "x64.h"
+#include "x64_mmu.h"  // AllocatePages
+
+#ifndef KRAKEN_DB_SELFTEST_ROUNDS
+#define KRAKEN_DB_SELFTEST_ROUNDS 1000000
+#endif
+
+extern uint64_t gTicksPerSecond;          // stub_x64.cc
+extern InterruptDescriptor64* gLongModeIDT;  // stub_x64.cc
+
+extern "C" {
+// db_selftest.asm
+extern volatile uint64_t gDbT2, gDbTraps, gDbFailures;
+extern volatile uint64_t gDbEoi;
+void DbRound0(uint64_t* t);
+void DbRound16(uint64_t* t);
+void DbRound256(uint64_t* t);
+void DbRoundMem256(uint64_t* t, uint8_t* buffer);
+void DbRoundArm16(uint64_t* t, volatile uint32_t* lapic);
+void DbRoundArm256(uint64_t* t, volatile uint32_t* lapic);
+void DbRoundDr7(uint64_t* t);
+void DbRoundInt(uint64_t* t);
+void DbRoundIpi(uint64_t* t, volatile uint32_t* lapic);
+void DbTrapEntry();
+void DbIntEntry();
+void DbIpiEntry();
+void DbArmEntry();
+}
+
+namespace {
+
+constexpr uint64_t kRounds = KRAKEN_DB_SELFTEST_ROUNDS;
+constexpr uint64_t kWarmup = 1000;
+constexpr uint32_t kArmVector = 0x3d, kRtVector = 0x3e;  // db_selftest.asm
+constexpr uint32_t kLvtMasked = 1u << 16;  // the LVT timer entry's mask bit (x64.h kLapicLvtTimer)
+
+// One part's distribution: a histogram of one-tick buckets below kBuckets,
+// with the count above it, the least, the greatest and the sum, so that the
+// least, mean, 99.9th percentile and worst need neither the samples nor a
+// sort.
+constexpr uint64_t kBuckets = 65536;
+struct Hist {
+  uint32_t* b;
+  uint64_t n, sum, least, worst, over;
+  void Clear() {
+    memset(b, 0, kBuckets * sizeof(uint32_t));
+    n = sum = worst = over = 0;
+    least = ~uint64_t{0};
+  }
+  void Add(uint64_t v) {
+    ++n;
+    sum += v;
+    if (v < least) least = v;
+    if (v > worst) worst = v;
+    if (v < kBuckets) {
+      ++b[v];
+    } else {
+      ++over;
+    }
+  }
+  // The least v with at least 99.9 % of the samples <= v; ~0 if that lies
+  // above the buckets.
+  uint64_t P999() const {
+    uint64_t want = n - n / 1000, seen = 0;
+    for (uint64_t v = 0; v < kBuckets; ++v) {
+      seen += b[v];
+      if (seen >= want) return v;
+    }
+    return ~uint64_t{0};
+  }
+};
+
+constexpr int kParts = 5;
+Hist gHist[kParts];
+
+void Dec(uint64_t v) {
+  char st[21];
+  char* p = &st[20];
+  *p = 0;
+  do {
+    *--p = static_cast<char>('0' + v % 10);
+    v /= 10;
+  } while (v != 0);
+  DisplayString(p);
+}
+
+uint64_t Ns(uint64_t ticks) {
+  return gTicksPerSecond == 0 ? 0 : ticks * 1000000000ull / gTicksPerSecond;
+}
+
+void P999Out(const Hist& h) {
+  uint64_t p = h.P999();
+  if (p == ~uint64_t{0}) {
+    DisplayString(">");
+    Dec(kBuckets - 1);
+  } else {
+    Dec(p);
+  }
+}
+
+// "least/mean/p99.9/worst" of the total, with p99.9 in ns.
+void TotalOut(const Hist& h) {
+  Dec(h.least);
+  DisplayString("/");
+  Dec(h.n == 0 ? 0 : h.sum / h.n);
+  DisplayString("/");
+  P999Out(h);
+  DisplayString("/");
+  Dec(h.worst);
+  uint64_t p = h.P999();
+  DisplayString(" [p99.9 ");
+  if (p == ~uint64_t{0}) DisplayString(">");
+  Dec(Ns(p == ~uint64_t{0} ? kBuckets - 1 : p));
+  DisplayString(" ns]");
+}
+
+// " name least/p99.9" of a part.
+void PartOut(const char* name, const Hist& h) {
+  DisplayString(" ");
+  DisplayString(name);
+  DisplayString(" ");
+  Dec(h.least);
+  DisplayString("/");
+  P999Out(h);
+}
+
+void SetGate(uint32_t vector, void (*handler)()) {
+  uint64_t h = reinterpret_cast<uint64_t>(handler);
+  InterruptDescriptor64& d = gLongModeIDT[vector];
+  d.offset_1 = h & 0xffff;
+  d.offset_2 = (h >> 16) & 0xffff;
+  d.offset_3 = static_cast<uint32_t>(h >> 32);
+}
+
+uint64_t ReadDr7() {
+  uint64_t v;
+  __asm__ volatile("mov %%dr7, %0" : "=r"(v));
+  return v;
+}
+
+uint64_t FencedTsc() {
+  uint32_t lo, hi;
+  __asm__ volatile("lfence\n\trdtsc" : "=a"(lo), "=d"(hi)::"memory");
+  return (static_cast<uint64_t>(hi) << 32) | lo;
+}
+
+uint64_t gFailures = 0;
+
+void Fail(const char* what) {
+  DisplayString("db selftest: ");
+  DisplayString(what);
+  DisplayString(": FAILED\n");
+  ++gFailures;
+}
+
+// The unit's GC tables, for the rows with a cache-cold lookup: their lines
+// are flushed before each lookup.
+SccGcUnit gUnit;
+bool gHaveUnit = false;
+uint64_t gLookupPc = 0;
+
+void FlushRange(const void* p, uint64_t bytes) {
+  uint64_t a = reinterpret_cast<uint64_t>(p) & ~uint64_t{63};
+  uint64_t end = reinterpret_cast<uint64_t>(p) + bytes;
+  for (; a < end; a += 64) __asm__ volatile("clflush (%0)" ::"r"(a) : "memory");
+}
+
+void FlushTables() {
+  FlushRange(gUnit.desc, sizeof(SccGcDesc));
+  FlushRange(gUnit.maps, sizeof(SccGcMaps) + gUnit.maps->n_entries * sizeof(SccGcMapEntry) +
+                             gUnit.maps->n_roots * sizeof(uint64_t));
+  FlushRange(gUnit.succs, sizeof(SccGcSuccs) + gUnit.succs->n_entries * sizeof(SccGcSuccsEntry) +
+                              gUnit.succs->n_next * sizeof(uint64_t));
+  __asm__ volatile("mfence" ::: "memory");
+}
+
+enum class Shape {
+  kTrap,  // T0 arm T1 run+entry T2 ret T3
+  kArm,   // T0 IPI+arm (in the handler) T1 run+entry T2 ret T3
+  kCold,  // a cold lookup, then kTrap
+  kDr7,   // T0 the write T1
+  kRt,    // T0 entry T2 ret T3
+};
+
+// Runs `round` kWarmup + kRounds times (the first kWarmup not counted),
+// prints one line and checks the #DBs taken: `traps` per round.
+template <typename F>
+void Row(const char* label, Shape shape, uint64_t traps, F round) {
+  for (auto& h : gHist) h.Clear();
+  uint64_t traps0 = gDbTraps, fails0 = gDbFailures;
+  bool checks_ok = true;  // DR7 back to nothing enabled, every lookup answered
+  for (uint64_t i = 0; i < kWarmup + kRounds; ++i) {
+    uint64_t t[4] = {};
+    uint64_t look = 0;
+    if (shape == Shape::kCold) {
+      FlushTables();
+      uint64_t out[2];
+      uint64_t a = FencedTsc();
+      int r = SccNextSafePoints(gLookupPc, out, 2);
+      look = FencedTsc() - a;
+      if (r < 0) checks_ok = false;
+    }
+    round(t);
+    if ((ReadDr7() & 0xff) != 0) checks_ok = false;
+    if (i < kWarmup) continue;
+    uint64_t t2 = gDbT2;
+    switch (shape) {
+      case Shape::kTrap:
+      case Shape::kArm:
+      case Shape::kCold:
+        gHist[0].Add(t[3] - t[0] + look);
+        gHist[1].Add(t[1] - t[0]);
+        gHist[2].Add(t2 - t[1]);
+        gHist[3].Add(t[3] - t2);
+        gHist[4].Add(look);
+        break;
+      case Shape::kDr7:
+        gHist[0].Add(t[1] - t[0]);
+        break;
+      case Shape::kRt:
+        gHist[0].Add(t[3] - t[0]);
+        gHist[2].Add(t2 - t[0]);
+        gHist[3].Add(t[3] - t2);
+        break;
+    }
+  }
+  bool ok = gDbTraps - traps0 == traps * (kWarmup + kRounds) && gDbFailures == fails0 && checks_ok;
+  DisplayString("db selftest: ");
+  DisplayString(label);
+  DisplayString(" ");
+  TotalOut(gHist[0]);
+  switch (shape) {
+    case Shape::kTrap:
+      PartOut("arm", gHist[1]);
+      PartOut("run+entry", gHist[2]);
+      PartOut("ret", gHist[3]);
+      break;
+    case Shape::kArm:
+      PartOut("ipi+arm", gHist[1]);
+      PartOut("run+entry", gHist[2]);
+      PartOut("ret", gHist[3]);
+      break;
+    case Shape::kCold:
+      PartOut("lookup", gHist[4]);
+      PartOut("arm", gHist[1]);
+      PartOut("run+entry", gHist[2]);
+      PartOut("ret", gHist[3]);
+      break;
+    case Shape::kDr7:
+      break;
+    case Shape::kRt:
+      PartOut("entry", gHist[2]);
+      PartOut("ret", gHist[3]);
+      break;
+  }
+  DisplayString(ok ? "\n" : " FAILED\n");
+  if (!ok) ++gFailures;
+}
+
+void CpuLine() {
+  uint32_t a, b, c, d;
+  __cpuid(1, a, b, c, d);
+  bool hypervisor = (c >> 31) & 1;
+  uint32_t family = ((a >> 8) & 0xf) + ((a >> 20) & 0xff);
+  uint32_t model = ((a >> 4) & 0xf) | ((a >> 12) & 0xf0);
+  char brand[49] = {};
+  __cpuid(0x80000000, a, b, c, d);
+  if (a >= 0x80000004) {
+    for (uint32_t k = 0; k < 3; ++k) {
+      __cpuid(0x80000002 + k, a, b, c, d);
+      uint32_t w[4] = {a, b, c, d};
+      for (int j = 0; j < 16; ++j) brand[16 * k + j] = static_cast<char>(w[j / 4] >> (8 * (j % 4)));
+    }
+  }
+  const char* s = brand;
+  while (*s == ' ') ++s;
+  DisplayString("db selftest: cpu ");
+  DisplayString(*s ? s : "(no brand string)");
+  DisplayString(", family ");
+  Dec(family);
+  DisplayString(" model ");
+  Dec(model);
+  DisplayString("\n");
+  DisplayString("db selftest: tsc ");
+  Dec(gTicksPerSecond);
+  DisplayString(" Hz (ns use it), rounds ");
+  Dec(kRounds);
+  DisplayString(" (+");
+  Dec(kWarmup);
+  DisplayString(" warm-up), interrupts off, lapic timer masked; ticks least/mean/p99.9/worst\n");
+  if (hypervisor) DisplayString("db selftest: under a hypervisor: the times are not measurements\n");
+}
+
+}  // namespace
+
+void DbSelfTest(volatile uint32_t* lapic) {
+  __asm__ volatile("cli" ::: "memory");
+  lapic[kLapicLvtTimer] |= kLvtMasked;
+  gDbEoi = reinterpret_cast<uint64_t>(&lapic[kLapicEndOfInterrupt]);
+  uint32_t* buckets = reinterpret_cast<uint32_t*>(
+      AllocatePages(kParts * kBuckets * sizeof(uint32_t) / 4096));
+  for (int k = 0; k < kParts; ++k) gHist[k].b = buckets + k * kBuckets;
+  uint8_t* buffer = reinterpret_cast<uint8_t*>(AllocatePages(1));
+  SetGate(1, &DbTrapEntry);
+  SetGate(kArmVector, &DbArmEntry);
+  __asm__ volatile("mov %0, %%dr7" ::"r"(uint64_t{0x400}));
+  CpuLine();
+
+  gHaveUnit = SccGcFindUnit(gRawUnitCode.code_lo, &gUnit) == 0 && gUnit.succs->n_entries > 0;
+  if (gHaveUnit) {
+    // A pc one byte into the middle block: the lookup's binary search and
+    // block successors, as a drive does.
+    gLookupPc = gUnit.text_start + gUnit.succs->entries[gUnit.succs->n_entries / 2].blk + 1;
+  }
+
+  Row("trap N=0", Shape::kTrap, 1, [](uint64_t* t) { DbRound0(t); });
+  Row("trap N=16", Shape::kTrap, 1, [](uint64_t* t) { DbRound16(t); });
+  Row("trap N=256", Shape::kTrap, 1, [](uint64_t* t) { DbRound256(t); });
+  Row("trap mem256", Shape::kTrap, 1, [buffer](uint64_t* t) { DbRoundMem256(t, buffer); });
+  if (gHaveUnit) {
+    Row("cold N=0", Shape::kCold, 1, [](uint64_t* t) { DbRound0(t); });
+    Row("cold N=256", Shape::kCold, 1, [](uint64_t* t) { DbRound256(t); });
+  } else {
+    Fail("cold rows: the unit's tables are refused");
+  }
+  Row("irq-arm N=16", Shape::kArm, 1, [lapic](uint64_t* t) { DbRoundArm16(t, lapic); });
+  Row("irq-arm N=256", Shape::kArm, 1, [lapic](uint64_t* t) { DbRoundArm256(t, lapic); });
+  Row("dr7 write", Shape::kDr7, 0, [](uint64_t* t) { DbRoundDr7(t); });
+  SetGate(kRtVector, &DbIntEntry);
+  Row("int rt", Shape::kRt, 0, [](uint64_t* t) { DbRoundInt(t); });
+  SetGate(kRtVector, &DbIpiEntry);
+  Row("ipi rt", Shape::kRt, 0, [lapic](uint64_t* t) { DbRoundIpi(t, lapic); });
+
+  DisplayString("db selftest: done, failures ");
+  Dec(gFailures);
+  DisplayString("\n");
+  halt_forever();
+}

@@ -105,6 +105,9 @@ IRQ_SELFTEST=1 runtime/efi/build.sh x64 &&
   runtime/efi/qemu_smoke.py x64 --irq-test  # self-sent interrupts, .lake/efi/x64-irqtest/
 IRQ_SELFTEST=2 runtime/efi/build.sh x64 &&
   runtime/efi/qemu_smoke.py x64 --irq-test-pf  # the same, then a page fault in a handler
+DB_SELFTEST=1 DB_SELFTEST_ROUNDS=10000 runtime/efi/build.sh x64 &&
+  runtime/efi/qemu_smoke.py x64 --db-test  # debug-trap timing: its checks only, .lake/efi/x64-dbtest/
+DB_SELFTEST=1 runtime/efi/build.sh x64  # the same for the board: one screen of times, then halt
 runtime/efi/park/run.sh              # park5.w parks, the timer unparks it (needs as, ld)
 TSC_CHECK_TEST=1 runtime/efi/build.sh x64 &&
   runtime/efi/qemu_smoke.py x64 --tsc-expect 'rate [1-9][0-9]* Hz, invariant test, cross-cpu ok'

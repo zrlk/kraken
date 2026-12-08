@@ -45,6 +45,15 @@
 #         IRQ_SELFTEST=2, into .lake/efi/x64-irqpf/, ends that self-test
 #         with a page fault in an interrupt handler, for qemu_smoke.py
 #         --irq-test-pf.
+# DB_SELFTEST=1 (x64 only) builds the debug-trap timing image, into
+#         .lake/efi/x64-dbtest/: KRAKEN_DB_SELFTEST, which makes the stub
+#         time an instruction breakpoint (DR0/DR7, taken as #DB) by part,
+#         with the costs it is compared with, on the boot CPU before the
+#         unit runs, show one screen of results and halt; the unit does not
+#         run (stub/db_selftest_x64.h). For the board; under QEMU only its
+#         checks mean anything (qemu_smoke.py --db-test).
+#         DB_SELFTEST_ROUNDS=N (1 to 99999999, default 1000000) rounds per
+#         row.
 # GROW_REPORT=1 (x64; default 0) prints a line per stack move from
 #         scc_rt_grow itself ("stack grow: ..."), as before K-6; by default
 #         the move's statistics go to the thread's stack summary (StackReport)
@@ -230,6 +239,12 @@ DMAR_AWAIT_TEST=${DMAR_AWAIT_TEST:-0}
 GROW_REPORT=${GROW_REPORT:-0}
 case "$GROW_REPORT" in 0|1) ;; *) echo "GROW_REPORT: 0 or 1, not $GROW_REPORT" >&2; exit 2 ;; esac
 case "$DMAR_AWAIT_TEST" in 0|1) ;; *) echo "DMAR_AWAIT_TEST: 0 or 1, not $DMAR_AWAIT_TEST" >&2; exit 2 ;; esac
+DB_SELFTEST=${DB_SELFTEST:-0}
+case "$DB_SELFTEST" in 0|1) ;; *) echo "DB_SELFTEST: 0 or 1, not $DB_SELFTEST" >&2; exit 2 ;; esac
+DB_SELFTEST_ROUNDS=${DB_SELFTEST_ROUNDS:-1000000}
+if ! [[ "$DB_SELFTEST_ROUNDS" =~ ^[1-9][0-9]{0,7}$ ]]; then
+  echo "DB_SELFTEST_ROUNDS: 1 to 99999999, not $DB_SELFTEST_ROUNDS" >&2; exit 2
+fi
 LINE_SELFTEST=${LINE_SELFTEST:-0}
 if ! [[ "$LINE_SELFTEST" =~ ^[0-4]$ ]]; then
   echo "LINE_SELFTEST: 0 to 4, not $LINE_SELFTEST" >&2; exit 2
@@ -417,6 +432,12 @@ isa_config() {
       srcs+=(line_selftest_x64)
     fi
     cflags+=("-DKRAKEN_LINE_SELFTEST=$LINE_SELFTEST")
+    if [ "$DB_SELFTEST" = 1 ]; then
+      d=$d-dbtest
+      srcs+=(db_selftest_x64)
+      cflags+=("-DKRAKEN_DB_SELFTEST_ROUNDS=$((10#$DB_SELFTEST_ROUNDS))")
+    fi
+    cflags+=("-DKRAKEN_DB_SELFTEST=$DB_SELFTEST")
     cflags+=("-DKRAKEN_PARK_TEST_TICKS=$((10#$PARK_TEST_TICKS))")
     cflags+=("-DKRAKEN_AP_ENTRY=\"$d/ap_entry.bin\"")
     # stub_x64.cc embeds the raw unit (RawUnit).
@@ -492,6 +513,10 @@ build_isa() {
       "$NASM" --reproducible -f win64 -o "$d/line_selftest.obj" "$ROOT/runtime/efi/stub/line_selftest.asm"
       objs+=("$d/line_selftest.obj")
     fi
+    if [ "$DB_SELFTEST" = 1 ]; then
+      "$NASM" --reproducible -f win64 -o "$d/db_selftest.obj" "$ROOT/runtime/efi/stub/db_selftest.asm"
+      objs+=("$d/db_selftest.obj")
+    fi
     "$NASM" --reproducible -f bin -o "$d/ap_entry.bin" "$ROOT/runtime/efi/stub/ap_entry.asm"
   fi
   for src in "${srcs[@]}"; do
@@ -525,6 +550,20 @@ fi
 if [ "$DMAR_AWAIT_TEST" != 0 ] && [ "${1:-all}" != x64 ]; then
   echo "DMAR_AWAIT_TEST=$DMAR_AWAIT_TEST: x64 only (build.sh x64)" >&2
   exit 2
+fi
+if [ "$DB_SELFTEST" = 1 ]; then
+  if [ "${1:-all}" != x64 ]; then
+    echo "DB_SELFTEST=1: x64 only (build.sh x64)" >&2
+    exit 2
+  fi
+  # A debugger may own the debug registers; the other self-tests take the
+  # boot CPU or the unit's place too.
+  if [ "$DEBUG" = 1 ] || [ "$IRQ_SELFTEST" != 0 ] || [ "$LINE_SELFTEST" != 0 ] ||
+     [ "$DEVMEM_SELFTEST" = 1 ] || [ "$DEVMEM_TIMING" = 1 ] || [ "$BOARD_IOMMU_CHECK" = 1 ] ||
+     [ "$DMAR_AWAIT_TEST" = 1 ]; then
+    echo "DB_SELFTEST=1: not with DEBUG, IRQ_SELFTEST, LINE_SELFTEST, DEVMEM_SELFTEST, DEVMEM_TIMING, BOARD_IOMMU_CHECK or DMAR_AWAIT_TEST" >&2
+    exit 2
+  fi
 fi
 if [ "$IRQ_SELFTEST" != 0 ] && [ "${1:-all}" != x64 ]; then
   echo "IRQ_SELFTEST=$IRQ_SELFTEST: x64 only (build.sh x64)" >&2
