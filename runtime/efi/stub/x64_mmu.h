@@ -106,13 +106,22 @@ static inline pt4e* GetRootPageTable() {
   return (pt4e*)(cr3 & ~0x7FFULL);
 }
 
+// CR0.WP off for a page-table write, with interrupts masked meanwhile: units
+// run at CPL 0, so a handler taken while WP is clear could write a read-only
+// page (the unit's routine table). Both are put back as they were.
 struct DisableWriteProtection {
   DisableWriteProtection() {
+    rflags = readrflags();
+    __asm__ volatile("cli" ::: "memory");
     cr0 = readcr0();
     writecr0(cr0 & ~kCr0Wp);
   }
-  ~DisableWriteProtection() { writecr0(cr0); }
+  ~DisableWriteProtection() {
+    writecr0(cr0);
+    if (rflags & kRflagsIf) __asm__ volatile("sti" ::: "memory");
+  }
   uint64_t cr0;
+  uint64_t rflags;
 };
 
 extern uint64_t gApBootstrapAddress;
