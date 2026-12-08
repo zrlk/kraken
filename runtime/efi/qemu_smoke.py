@@ -529,7 +529,7 @@ def db_test(wait):
             time.sleep(1.0)
             if os.path.exists(serial_path):
                 raw = open(serial_path, "rb").read()
-                if DB_TEST_DONE.encode() in raw:
+                if b"dbt: done, failures " in raw:  # pass or fail, the test is over
                     time.sleep(1.0)
                     break
         if p.poll() is not None:

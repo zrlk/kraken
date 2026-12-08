@@ -425,7 +425,11 @@ void DbSelfTest(volatile uint32_t* lapic) {
   DisplayClear(1);
   HeaderLines();
 
-  gHaveUnit = SccGcFindUnit(gRawUnitCode.code_lo, &gUnit) == 0 && gUnit.succs->n_entries > 0;
+  // The cold rows need the loaded unit's tables. LoadRawUnit refuses a unit
+  // that is not scc --host raw output in granule form (its reason is on the
+  // screen before DisplayClear wiped it), and then no unit is loaded.
+  int find = SccGcFindUnit(gRawUnitCode.code_lo, &gUnit);
+  gHaveUnit = find == 0 && gUnit.succs->n_entries > 0;
   if (gHaveUnit) {
     // A pc one byte into the middle block: the lookup's binary search and
     // block successors, as a drive does.
@@ -439,8 +443,17 @@ void DbSelfTest(volatile uint32_t* lapic) {
   if (gHaveUnit) {
     Row("cold N=0", Shape::kCold, 1, [](uint64_t* t) { DbRound0(t); });
     Row("cold N=256", Shape::kCold, 1, [](uint64_t* t) { DbRound256(t); });
+  } else if (gRawUnitCode.desc == nullptr) {
+    // find is kSccGcNotInUnit here.
+    Fail("cold rows: no unit loaded (RAW_UNIT must be scc --host raw output)");
   } else {
-    Fail("cold rows: the unit's tables are refused");
+    Put("cold rows: the unit's tables are refused, find code ");
+    if (find < 0) Put("-");
+    PutDec(static_cast<uint64_t>(find < 0 ? -find : find));
+    if (find == 0) Put(" (no blocks)");
+    Put(": FAILED");
+    Emit();
+    ++gFailures;
   }
   Row("irq-arm N=16", Shape::kArm, 1, [lapic](uint64_t* t) { DbRoundArm16(t, lapic); });
   Row("irq-arm N=256", Shape::kArm, 1, [lapic](uint64_t* t) { DbRoundArm256(t, lapic); });

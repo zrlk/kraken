@@ -53,7 +53,10 @@
 #         run (stub/db_selftest_x64.h). For the board; under QEMU only its
 #         checks mean anything (qemu_smoke.py --db-test).
 #         DB_SELFTEST_ROUNDS=N (1 to 99999999, default 1000000) rounds per
-#         row.
+#         row. Needs a RAW_UNIT in granule form (the cold rows read its GC
+#         tables; the default hello1 is not), as RAW_UNIT=.lake/board-rtl/rtl_a
+#         after `make -C Scc/Test/rtl unit UNIT=rtl_a`; build.sh refuses
+#         another.
 # GROW_REPORT=1 (x64; default 0) prints a line per stack move from
 #         scc_rt_grow itself ("stack grow: ..."), as before K-6; by default
 #         the move's statistics go to the thread's stack summary (StackReport)
@@ -562,6 +565,26 @@ if [ "$DB_SELFTEST" = 1 ]; then
      [ "$DEVMEM_SELFTEST" = 1 ] || [ "$DEVMEM_TIMING" = 1 ] || [ "$BOARD_IOMMU_CHECK" = 1 ] ||
      [ "$DMAR_AWAIT_TEST" = 1 ]; then
     echo "DB_SELFTEST=1: not with DEBUG, IRQ_SELFTEST, LINE_SELFTEST, DEVMEM_SELFTEST, DEVMEM_TIMING, BOARD_IOMMU_CHECK or DMAR_AWAIT_TEST" >&2
+    exit 2
+  fi
+  # Its cold rows read the loaded unit's GC tables, and the stub loads only
+  # scc --host raw output whose executable segment is whole 64 KiB granules
+  # (stub_x64.cc, LoadRawUnit). The default RAW_UNIT is not in that form.
+  if ! python3 - "$RAW_UNIT" <<'PY'
+import struct, sys
+d = open(sys.argv[1], "rb").read()
+ok = d[:5] == b"\x7fELF\x02"
+if ok:
+    phoff, = struct.unpack_from("<Q", d, 0x20)
+    n, = struct.unpack_from("<H", d, 0x38)
+    x = [struct.unpack_from("<IIQQQQ", d, phoff + 56 * i) for i in range(n)]
+    x = [(v, sz) for t, fl, off, v, pa, sz in x if t == 1 and fl & 1]
+    ok = len(x) == 1 and x[0][0] % 0x10000 == 0 and x[0][1] % 0x10000 == 0 and x[0][1] > 0
+sys.exit(0 if ok else 1)
+PY
+  then
+    echo "DB_SELFTEST=1: RAW_UNIT ($RAW_UNIT) is not scc --host raw output in 64 KiB granules;" \
+      "give one, as RAW_UNIT=\$PWD/.lake/board-rtl/rtl_a (make -C Scc/Test/rtl unit UNIT=rtl_a)" >&2
     exit 2
   fi
 fi
