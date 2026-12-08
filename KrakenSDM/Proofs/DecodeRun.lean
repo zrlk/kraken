@@ -1972,6 +1972,7 @@ theorem rows_ok32 (i : Instr) (val : Val) (hi : i.addr64 = false) (hl : i.legacy
     case pblendw dst src c => exact rows32_ok _ _ (rows_ok64_avx w (.pblendw dst src c) val rfl)
     case pshufd dst src c => exact rows32_ok _ _ (rows_ok64_avx w (.pshufd dst src c) val rfl)
     case vpaddd | vpternlogd | vprord => simp [Instr.legacy, AvxOperation.vex] at hl
+    case vpshufb | vshufps | vpermi2q | vpermi2d | vinserti64x4 => simp [Instr.legacy, AvxOperation.vex] at hl
     case vmovIn | vmovOut => simp [Instr.legacy, AvxOperation.vex] at hl
     all_goals intro r hr; cases hr
   all_goals intro r hr; cases hr
