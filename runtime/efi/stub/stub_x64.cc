@@ -1880,9 +1880,26 @@ static void CheckPagingMode() {
   if (cr4 & kCr4Pcide) PANIC("PCIDs (CR4.PCIDE) are not supported");
 }
 
+// Sets CR0.WP on the boot CPU, so that a read-only page stops supervisor
+// writes too (SDM Vol. 3A 2.5): units run at CPL 0, and the pages the stub
+// makes read-only for them (the unit's routine table, Set4kPageReadOnly)
+// are read-only only with WP set. The firmware usually leaves it set, but
+// nothing promised it; the other CPUs set it at start-up (ap_entry.asm).
+// DisableWriteProtection clears it around page-table writes and puts the
+// saved value back. Refuses to boot if it does not read back as set.
+static void SetWriteProtect() {
+  uint64_t cr0 = readcr0();
+  if ((cr0 & kCr0Wp) == 0) {
+    writecr0(cr0 | kCr0Wp);
+    DisplayString("CR0.WP was clear: set\n");
+  }
+  if ((readcr0() & kCr0Wp) == 0) PANIC("CR0.WP does not stay set");
+}
+
 void Handoff() {
   memset(&gCpus, 0, sizeof(Cpu) * 256);
   CheckPagingMode();
+  SetWriteProtect();
   CheckMtrrs();
   // Before anything is mapped (x64_mmu.h).
   MirrorLowerHalf();

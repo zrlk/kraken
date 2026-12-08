@@ -109,7 +109,7 @@ static inline pt4e* GetRootPageTable() {
 struct DisableWriteProtection {
   DisableWriteProtection() {
     cr0 = readcr0();
-    writecr0(cr0 & (~(1ULL << 16)));
+    writecr0(cr0 & ~kCr0Wp);
   }
   ~DisableWriteProtection() { writecr0(cr0); }
   uint64_t cr0;
@@ -177,7 +177,9 @@ void MapWriteCombining(uint64_t address, uint64_t size);
    under kKrakenPat), in the live page tables. */
 bool IdentityMappedWriteBack(uint64_t lo, uint64_t hi);
 /* Clears the writable bit of a page Map4kPage mapped. Supervisor writes
-   fault on it only while CR0.WP is set, as the firmware leaves it. */
+   fault on it only while CR0.WP is set, which the boot CPU sets at hand-off
+   (SetWriteProtect, stub_x64.cc) and the other CPUs at start-up
+   (ap_entry.asm). */
 void Set4kPageReadOnly(uint64_t virtual_address);
 
 /* The mirrored lower half (x64_mmu.cc): makes PML4 entry i + 32c equal to
