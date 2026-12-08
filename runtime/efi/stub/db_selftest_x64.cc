@@ -412,7 +412,8 @@ void HeaderLines() {
 
 void DbSelfTest(volatile uint32_t* lapic) {
   __asm__ volatile("cli" ::: "memory");
-  lapic[kLapicLvtTimer] |= kLvtMasked;
+  uint32_t lvt = lapic[kLapicLvtTimer];
+  lapic[kLapicLvtTimer] = lvt | kLvtMasked;
   gDbEoi = reinterpret_cast<uint64_t>(&lapic[kLapicEndOfInterrupt]);
   uint32_t* buckets = reinterpret_cast<uint32_t*>(
       AllocatePages(kParts * kBuckets * sizeof(uint32_t) / 4096));
