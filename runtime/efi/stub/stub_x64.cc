@@ -733,7 +733,16 @@ static void BuildRtl8168Pkg() {
 // with nothing mapped, before its bus mastering is turned on.
 static bool HandOutFunction(bool have, const PciFunctionId& id, const char* name,
                             DmarDomain** domain) {
-  if (!SetupDMAR(have ? &id : nullptr) || !have) return false;
+  const bool dmar_ok = SetupDMAR(have ? &id : nullptr);
+#if KRAKEN_IR_SELFTEST == 2 && KRAKEN_DMAR_ALL_UNITS
+  // The board's forge image: SetupDMAR's lines (each unit's hand-over
+  // status, the reserved memory lines) scroll past before the forge's
+  // summary clears the screen, so hold them for a photograph.
+  void WaitMsec(uint64_t msecs);  // below
+  DisplayString("dmar: holding 25 s for a photograph\n");
+  WaitMsec(25000);
+#endif
+  if (!dmar_ok || !have) return false;
   *domain = DmarDomainOf(id);
   uint64_t pool_lo, pool_hi;
   DevMemPoolRange(&pool_lo, &pool_hi);

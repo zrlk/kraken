@@ -195,10 +195,12 @@ struct Unit {
   uint64_t first_sl = 0;     // the second-stage table of domain kDomain
   uint64_t next_did = 3;     // the next domain id for a reserved region's function
   // For DmarSummary: VER_REG, why interrupt remapping is off (null: on),
-  // and the reserved memory identity maps made in it.
+  // the reserved memory identity maps made in it, and the global status
+  // the firmware left.
   uint32_t version = 0;
   const char* irq_off = nullptr;
   uint64_t rmrr_maps = 0;
+  uint32_t fw_status = 0;  // the global status the firmware left (QuiesceUnit)
 };
 // The unit SetupDMAR set up for the function handed out, if any.
 Unit gUnit;
@@ -603,6 +605,7 @@ uint32_t QuiesceUnit(Unit& u) {
   // with its queue drained, so that the registers can invalidate (6.5.1,
   // 6.5.2). The firmware may have left either on.
   uint32_t status = Read32(u, kGstsReg);
+  u.fw_status = status;
   if (gTrace) {
     DisplayString("dmar: ");
     DisplayUint64(u.base);
@@ -1278,6 +1281,8 @@ void DmarSummary() {
     DisplayUint64(u.version & 0xF);
     DisplayString(", reserved memory identity maps ");
     DisplayUint64(u.rmrr_maps);
+    DisplayString(", hand-over status ");
+    DisplayUint64(u.fw_status);
     DisplayString("\n");
     if (u.irq_off != nullptr) {
       DisplayString("irq remap: OFF (");

@@ -351,7 +351,7 @@ def forge_check(text):
         if not re.search(r"^%s$" % l, text, re.M):
             bad.append("the summary screen's %r line is missing" % l)
     units = re.findall(r"^dmar: unit at [0-9a-f]+, version \d+\.\d+, reserved memory identity "
-                       r"maps 0\nirq remap: on$", text, re.M)
+                       r"maps 0, hand-over status [0-9a-f]+\nirq remap: on$", text, re.M)
     show.append("summary units with remapping on: %d" % len(units))
     if len(units) != 1:
         bad.append("the summary does not show the one unit with remapping on")
