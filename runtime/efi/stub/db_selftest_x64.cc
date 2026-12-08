@@ -410,22 +410,30 @@ uint64_t RandomPc() {
 // binary searches again here (gctab_x64.cc: Lookup, Choose, EntryOk, Drive):
 // the descriptor, both headers, every probed entry, the chosen map entries
 // with their words, the block's successor entry and words.
+// More lines than kMaxLines fail the row (gLinesOverflow).
 constexpr int kMaxLines = 64;
 uint64_t gLines[kMaxLines];
 int gNLines = 0;
+bool gLinesOverflow = false;
 
 void AddLine(const void* p, uint64_t bytes) {
   uint64_t a = reinterpret_cast<uint64_t>(p) & ~uint64_t{63};
   uint64_t end = reinterpret_cast<uint64_t>(p) + bytes;
-  for (; a < end && gNLines < kMaxLines; a += 64) {
+  for (; a < end; a += 64) {
     bool seen = false;
     for (int i = 0; i < gNLines; ++i) seen = seen || gLines[i] == a;
-    if (!seen) gLines[gNLines++] = a;
+    if (seen) continue;
+    if (gNLines == kMaxLines) {
+      gLinesOverflow = true;
+      return;
+    }
+    gLines[gNLines++] = a;
   }
 }
 
 void CollectLines(uint64_t pc) {
   gNLines = 0;
+  gLinesOverflow = false;
   AddLine(gUnit.desc, sizeof(SccGcDesc));
   const SccGcMaps* m = gUnit.maps;
   AddLine(m, sizeof(SccGcMaps));
@@ -469,7 +477,8 @@ void Spin(uint64_t ticks) {
   while (FencedTsc() - t0 < ticks) __asm__ volatile("pause");
 }
 
-// The DRAM control rows' buffer: kProbeLines lines at least a page apart.
+// The DRAM control rows' buffer: each probe is a random line of a random
+// page in it.
 constexpr uint64_t kProbePages = 512;  // 2 MiB
 uint8_t* gProbe = nullptr;
 
@@ -596,15 +605,18 @@ void DbSelfTest(volatile uint32_t* lapic) {
     Row("cold N=0", Shape::kCold, 1, [](uint64_t* t) { DbRound0(t); });
     Row("cold N=256", Shape::kCold, 1, [](uint64_t* t) { DbRound256(t); });
     // (a) a random pc per round: the path is not predicted.
+    // The pc is picked before the flush: picking it reads the tables.
     RowP("cold rnd", Shape::kCold, 1, [](bool* ok) {
+      uint64_t pc = RandomPc();
       FlushTables();
-      return TimedLookup(RandomPc(), ok);
+      return TimedLookup(pc, ok);
     }, [](uint64_t* t) { DbRound0(t); });
     // (b) only the lookup's own lines flushed, then 50 us for the flushes'
     // aftermath to drain: if the tail of the cold rows goes, it was the
     // flush of the whole tables.
     CollectLines(gLookupPc);
     RowP("cold min", Shape::kCold, 1, [](bool* ok) {
+      if (gLinesOverflow) *ok = false;
       FlushLines();
       Spin(gTicksPerSecond / 20000);
       return TimedLookup(gLookupPc, ok);
