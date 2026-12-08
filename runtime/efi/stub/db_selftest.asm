@@ -253,3 +253,33 @@ DbArmEntry:
   pop rdx
   pop rax
   iretq
+
+; The SMI counter's probe (db_selftest_x64.cc, SmiCount): MSR_SMI_COUNT
+; (34H, bits 31:0, SDM Vol. 4 chapter 2) is model-specific, so its read
+; runs with vector 13 (#GP) pointed at DbGpEntry, which skips the 2-byte
+; rdmsr and sets gDbGpHit instead of halting the CPU.
+        section .data
+        global gDbGpHit
+gDbGpHit: dq 0
+        section .text
+        global DbSafeRdmsr
+        global DbGpEntry
+
+; DbSafeRdmsr(rcx: the MSR) -> rax: its value, or 0 with gDbGpHit = 1 if the
+; read faulted.
+DbSafeRdmsr:
+  mov qword [rel gDbGpHit], 0
+  xor eax, eax
+  xor edx, edx
+  rdmsr
+  shl rdx, 32
+  or rax, rdx
+  ret
+
+; Vector 13 during DbSafeRdmsr: [rsp] the error code, then rip. Skips the
+; rdmsr (0F 32) and returns with eax = edx = 0 as DbSafeRdmsr set them.
+DbGpEntry:
+  add rsp, 8
+  add qword [rsp], 2
+  mov qword [rel gDbGpHit], 1
+  iretq

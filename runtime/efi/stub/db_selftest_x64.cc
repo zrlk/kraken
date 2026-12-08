@@ -33,7 +33,11 @@ void DbTrapEntry();
 void DbIntEntry();
 void DbIpiEntry();
 void DbArmEntry();
+extern volatile uint64_t gDbGpHit;
+uint64_t DbSafeRdmsr(uint32_t msr);
+void DbGpEntry();
 }
+extern uint64_t gTscRateForUnits;  // stub_x64.cc, CheckTsc: 0 if the check refused
 
 namespace {
 
@@ -81,7 +85,22 @@ struct Hist {
 constexpr int kParts = 5;
 Hist gHist[kParts];
 
-void Dec(uint64_t v) {
+// One screen line, built in a buffer so that its check value can be
+// appended: the sum of every run of decimal digits in the line after the
+// prefix, mod 9973 (m0_parse.py recomputes it from the typed line). Lines
+// stay within 100 columns so that nothing wraps on the screen.
+constexpr uint64_t kCheckMod = 9973;
+constexpr const char* kPrefix = "dbt: ";
+char gLine[192];
+int gLen = 0;
+uint64_t gCheckSum = 0;  // the sum of the check values printed so far
+
+void Put(const char* t) {
+  while (*t && gLen < static_cast<int>(sizeof gLine) - 1) gLine[gLen++] = *t++;
+  gLine[gLen] = 0;
+}
+
+void PutDec(uint64_t v) {
   char st[21];
   char* p = &st[20];
   *p = 0;
@@ -89,47 +108,85 @@ void Dec(uint64_t v) {
     *--p = static_cast<char>('0' + v % 10);
     v /= 10;
   } while (v != 0);
-  DisplayString(p);
+  Put(p);
+}
+
+// Ends the line: appends " ck=N", shows it and adds N to gCheckSum.
+void Emit() {
+  uint64_t sum = 0, run = 0;
+  bool in = false;
+  for (int i = 0; i < gLen; ++i) {
+    char c = gLine[i];
+    if (c >= '0' && c <= '9') {
+      run = run * 10 + static_cast<uint64_t>(c - '0');
+      in = true;
+    } else if (in) {
+      sum += run;
+      run = 0;
+      in = false;
+    }
+  }
+  if (in) sum += run;
+  uint64_t ck = sum % kCheckMod;
+  Put(" ck=");
+  PutDec(ck);
+  Put("\n");
+  DisplayString(kPrefix);
+  DisplayString(gLine);
+  gCheckSum += ck;
+  gLen = 0;
+  gLine[0] = 0;
 }
 
 uint64_t Ns(uint64_t ticks) {
   return gTicksPerSecond == 0 ? 0 : ticks * 1000000000ull / gTicksPerSecond;
 }
 
-void P999Out(const Hist& h) {
+// A tick value of a histogram: ">65535" beyond the buckets.
+void PutP999(const Hist& h) {
   uint64_t p = h.P999();
   if (p == ~uint64_t{0}) {
-    DisplayString(">");
-    Dec(kBuckets - 1);
+    Put(">");
+    PutDec(kBuckets - 1);
   } else {
-    Dec(p);
+    PutDec(p);
   }
 }
 
-// "least/mean/p99.9/worst" of the total, with p99.9 in ns.
-void TotalOut(const Hist& h) {
-  Dec(h.least);
-  DisplayString("/");
-  Dec(h.n == 0 ? 0 : h.sum / h.n);
-  DisplayString("/");
-  P999Out(h);
-  DisplayString("/");
-  Dec(h.worst);
-  uint64_t p = h.P999();
-  DisplayString(" [p99.9 ");
-  if (p == ~uint64_t{0}) DisplayString(">");
-  Dec(Ns(p == ~uint64_t{0} ? kBuckets - 1 : p));
-  DisplayString(" ns]");
+// " tot least mean p999 worst" of the total.
+void PutTotal(const Hist& h) {
+  Put(" tot ");
+  PutDec(h.least);
+  Put(" ");
+  PutDec(h.n == 0 ? 0 : h.sum / h.n);
+  Put(" ");
+  PutP999(h);
+  Put(" ");
+  PutDec(h.worst);
 }
 
-// " name least/p99.9" of a part.
-void PartOut(const char* name, const Hist& h) {
-  DisplayString(" ");
-  DisplayString(name);
-  DisplayString(" ");
-  Dec(h.least);
-  DisplayString("/");
-  P999Out(h);
+// " ns p999 worst" of the total, in ns.
+void PutTotalNs(const Hist& h) {
+  uint64_t p = h.P999();
+  Put(" ns ");
+  if (p == ~uint64_t{0}) {
+    Put(">");
+    PutDec(Ns(kBuckets - 1));
+  } else {
+    PutDec(Ns(p));
+  }
+  Put(" ");
+  PutDec(Ns(h.worst));
+}
+
+// " name least p999" of a part.
+void PutPart(const char* name, const Hist& h) {
+  Put(" ");
+  Put(name);
+  Put(" ");
+  PutDec(h.least);
+  Put(" ");
+  PutP999(h);
 }
 
 void SetGate(uint32_t vector, void (*handler)()) {
@@ -155,10 +212,30 @@ uint64_t FencedTsc() {
 uint64_t gFailures = 0;
 
 void Fail(const char* what) {
-  DisplayString("db selftest: ");
-  DisplayString(what);
-  DisplayString(": FAILED\n");
+  Put(what);
+  Put(": FAILED");
+  Emit();
   ++gFailures;
+}
+
+// The SMI counter (MSR_SMI_COUNT, 34H, bits 31:0; SDM Vol. 4 chapter 2,
+// model-specific): read on an Intel family 6 CPU with #GP caught
+// (DbSafeRdmsr), so that a CPU or an emulator without it cannot halt the
+// test; gSmi is false when it is absent or faulted.
+bool gSmi = false;
+
+bool SmiRead(uint32_t* v) {
+  if (!gSmi) return false;
+  InterruptDescriptor64 saved = gLongModeIDT[13];
+  SetGate(13, &DbGpEntry);
+  uint64_t x = DbSafeRdmsr(0x34);
+  gLongModeIDT[13] = saved;
+  if (gDbGpHit != 0) {
+    gSmi = false;
+    return false;
+  }
+  *v = static_cast<uint32_t>(x);
+  return true;
 }
 
 // The unit's GC tables, for the rows with a cache-cold lookup: their lines
@@ -196,6 +273,8 @@ template <typename F>
 void Row(const char* label, Shape shape, uint64_t traps, F round) {
   for (auto& h : gHist) h.Clear();
   uint64_t traps0 = gDbTraps, fails0 = gDbFailures;
+  uint32_t smi0 = 0;
+  bool smi_ok0 = SmiRead(&smi0);
   bool checks_ok = true;  // DR7 back to nothing enabled, every lookup answered
   for (uint64_t i = 0; i < kWarmup + kRounds; ++i) {
     uint64_t t[4] = {};
@@ -233,40 +312,53 @@ void Row(const char* label, Shape shape, uint64_t traps, F round) {
     }
   }
   bool ok = gDbTraps - traps0 == traps * (kWarmup + kRounds) && gDbFailures == fails0 && checks_ok;
-  DisplayString("db selftest: ");
-  DisplayString(label);
-  DisplayString(" ");
-  TotalOut(gHist[0]);
+  uint32_t smi1 = 0;
+  bool smi_ok = smi_ok0 && SmiRead(&smi1);
+  Put(label);
+  PutTotal(gHist[0]);
+  Put(" smi=");
+  if (smi_ok) {
+    PutDec(static_cast<uint32_t>(smi1 - smi0));
+  } else {
+    Put("?");
+  }
+  if (!ok) Put(" FAILED");
+  Emit();
+  // The second line: the total in ns and the parts.
+  Put(" ");
+  PutTotalNs(gHist[0]);
   switch (shape) {
     case Shape::kTrap:
-      PartOut("arm", gHist[1]);
-      PartOut("run+entry", gHist[2]);
-      PartOut("ret", gHist[3]);
+      PutPart("arm", gHist[1]);
+      PutPart("run", gHist[2]);
+      PutPart("ret", gHist[3]);
       break;
     case Shape::kArm:
-      PartOut("ipi+arm", gHist[1]);
-      PartOut("run+entry", gHist[2]);
-      PartOut("ret", gHist[3]);
+      PutPart("ipi+arm", gHist[1]);
+      PutPart("run", gHist[2]);
+      PutPart("ret", gHist[3]);
       break;
     case Shape::kCold:
-      PartOut("lookup", gHist[4]);
-      PartOut("arm", gHist[1]);
-      PartOut("run+entry", gHist[2]);
-      PartOut("ret", gHist[3]);
+      PutPart("lk", gHist[4]);
+      PutPart("arm", gHist[1]);
+      PutPart("run", gHist[2]);
+      PutPart("ret", gHist[3]);
       break;
     case Shape::kDr7:
       break;
     case Shape::kRt:
-      PartOut("entry", gHist[2]);
-      PartOut("ret", gHist[3]);
+      PutPart("entry", gHist[2]);
+      PutPart("ret", gHist[3]);
       break;
   }
-  DisplayString(ok ? "\n" : " FAILED\n");
+  Emit();
   if (!ok) ++gFailures;
 }
 
-void CpuLine() {
+void HeaderLines() {
   uint32_t a, b, c, d;
+  __cpuid(0, a, b, c, d);
+  bool intel = b == 0x756e6547 && d == 0x49656e69 && c == 0x6c65746e;  // "GenuineIntel"
   __cpuid(1, a, b, c, d);
   bool hypervisor = (c >> 31) & 1;
   uint32_t family = ((a >> 8) & 0xf) + ((a >> 20) & 0xff);
@@ -280,23 +372,40 @@ void CpuLine() {
       for (int j = 0; j < 16; ++j) brand[16 * k + j] = static_cast<char>(w[j / 4] >> (8 * (j % 4)));
     }
   }
-  const char* s = brand;
+  char* s = brand;
   while (*s == ' ') ++s;
-  DisplayString("db selftest: cpu ");
-  DisplayString(*s ? s : "(no brand string)");
-  DisplayString(", family ");
-  Dec(family);
-  DisplayString(" model ");
-  Dec(model);
-  DisplayString("\n");
-  DisplayString("db selftest: tsc ");
-  Dec(gTicksPerSecond);
-  DisplayString(" Hz (ns use it), rounds ");
-  Dec(kRounds);
-  DisplayString(" (+");
-  Dec(kWarmup);
-  DisplayString(" warm-up), interrupts off, lapic timer masked; ticks least/mean/p99.9/worst\n");
-  if (hypervisor) DisplayString("db selftest: under a hypervisor: the times are not measurements\n");
+  if (s[0] != 0 && s + 40 < brand + 48) s[40] = 0;  // keep the line within 100 columns
+  gSmi = intel && family == 6;
+  uint32_t probe;
+  SmiRead(&probe);  // clears gSmi if the counter is absent
+  Put("cpu ");
+  Put(*s ? s : "(no brand string)");
+  Put(", family ");
+  PutDec(family);
+  Put(" model ");
+  PutDec(model);
+  Put(gSmi ? ", smi counter yes" : ", smi counter no");
+  Emit();
+  Put("tsc ");
+  PutDec(gTicksPerSecond);
+  Put(" Hz (ns use it); boot tsc check ");
+  Put(gTscRateForUnits != 0 ? "accepted" : "REFUSED");
+  Put(" (rate ");
+  PutDec(gTscRateForUnits);
+  Put(")");
+  Emit();
+  Put("rounds ");
+  PutDec(kRounds);
+  Put(" + ");
+  PutDec(kWarmup);
+  Put(" warm-up; interrupts off, lapic timer masked; all numbers decimal");
+  Emit();
+  Put("row: label tot least mean p999 worst (ticks) smi; next: ns p999 worst, parts least p999");
+  Emit();
+  if (hypervisor) {
+    Put("under a hypervisor: the times are not measurements");
+    Emit();
+  }
 }
 
 }  // namespace
@@ -312,7 +421,8 @@ void DbSelfTest(volatile uint32_t* lapic) {
   SetGate(1, &DbTrapEntry);
   SetGate(kArmVector, &DbArmEntry);
   __asm__ volatile("mov %0, %%dr7" ::"r"(uint64_t{0x400}));
-  CpuLine();
+  DisplayClear(1);
+  HeaderLines();
 
   gHaveUnit = SccGcFindUnit(gRawUnitCode.code_lo, &gUnit) == 0 && gUnit.succs->n_entries > 0;
   if (gHaveUnit) {
@@ -339,8 +449,11 @@ void DbSelfTest(volatile uint32_t* lapic) {
   SetGate(kRtVector, &DbIpiEntry);
   Row("ipi rt", Shape::kRt, 0, [lapic](uint64_t* t) { DbRoundIpi(t, lapic); });
 
-  DisplayString("db selftest: done, failures ");
-  Dec(gFailures);
-  DisplayString("\n");
+  uint64_t sum = gCheckSum;
+  Put("done, failures ");
+  PutDec(gFailures);
+  Put(", ck sum ");
+  PutDec(sum);
+  Emit();
   halt_forever();
 }

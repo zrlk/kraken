@@ -2105,6 +2105,13 @@ extern "C" void CpuEntryPoint(Cpu* self) {
   }
   DebugSetActiveStatus();
   if (self->is_bsp) {
+#if KRAKEN_DB_SELFTEST
+    // DB_SELFTEST=1 (build.sh): the debug-trap timing, one screen, then
+    // halt; the unit's thread does not run. Before the start checks, so
+    // that it runs whether or not the unit could start (a refused TSC
+    // check included; its header line gives the check's verdict).
+    DbSelfTest(self->lapic);
+#endif
     if (gRawUnitEntry == nullptr || gStartBlock == nullptr) {
       // The loader or BuildStartBlock said why; go idle without running it.
       DisplayString("RawUnit not run\n");
@@ -2132,11 +2139,6 @@ extern "C" void CpuEntryPoint(Cpu* self) {
 #if KRAKEN_GC_VERIFY
     void SccGcBpInstall();  // gcmark_x64.h (C linkage, as here): GC_VERIFY_BP
     SccGcBpInstall();
-#endif
-#if KRAKEN_DB_SELFTEST
-    // DB_SELFTEST=1 (build.sh): the debug-trap timing, one screen, then
-    // halt; the unit's thread does not run.
-    DbSelfTest(self->lapic);
 #endif
     EnterThread(tcb);
   }

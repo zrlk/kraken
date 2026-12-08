@@ -130,7 +130,7 @@ x64 only, --db-test: for the image DB_SELFTEST=1 build.sh x64 builds
 (.lake/efi/x64-dbtest/), whose stub times debug-register breakpoints and
 halts before the unit runs (stub/db_selftest_x64.h). Function only: under
 TCG the times mean nothing. PASS needs every row line (DB_TEST_ROWS), none
-FAILED, "db selftest: done, failures 0" within --wait seconds (default 600;
+FAILED, "dbt: done, failures 0, ..." within --wait seconds (default 600;
 build with a small DB_SELFTEST_ROUNDS, as 10000), no trap frame, no unit
 output, and the CPU at one pc (halted). No other check runs.
 
@@ -509,7 +509,7 @@ def await_test(wait):
 DB_TEST = False
 DB_TEST_ROWS = ["trap N=0", "trap N=16", "trap N=256", "trap mem256", "cold N=0", "cold N=256",
                 "irq-arm N=16", "irq-arm N=256", "dr7 write", "int rt", "ipi rt"]
-DB_TEST_DONE = "db selftest: done, failures "
+DB_TEST_DONE = "dbt: done, failures 0, "
 
 
 def db_test(wait):
@@ -545,21 +545,37 @@ def db_test(wait):
             p.kill()
         p.wait()
     serial = re.sub(r"\r\n?", "\n", raw.decode(errors="replace"))
-    lines = re.findall(r"^db selftest: [^\n]*$", serial, re.M)
+    lines = re.findall(r"^dbt: [^\n]*$", serial, re.M)
     for l in lines:
         print(l)
-    rows = [l[len("db selftest: "):] for l in lines]
+    rows = [l[len("dbt: "):] for l in lines]
     got = [r for r in rows if any(r.startswith(n + " ") for n in DB_TEST_ROWS)]
     order_ok = [next(n for n in DB_TEST_ROWS if r.startswith(n + " ")) for r in got] == DB_TEST_ROWS
     none_failed = all("FAILED" not in l for l in lines)
-    done = any(l == DB_TEST_DONE + "0" for l in lines)
+    done = any(l.startswith(DB_TEST_DONE) for l in lines)
     trap = re.search(r"^cpu exception: [^\n]*$", serial, re.M)
     unit_ran = "scc_rt_exit_process" in serial
     stable = None not in pcs and len(set(pcs)) == 1
-    ok = order_ok and none_failed and done and trap is None and not unit_ran and stable
-    print("x64 db test: %s (rows %d of %d%s; done %s; trap %s; unit ran %s; pc samples %s)" %
+    # Each line ends " ck=N": the sum of its digit runs before that, mod 9973;
+    # the last line's "ck sum S" is the sum of the other lines' N. Within 100
+    # columns, so that the screen does not wrap.
+    def ck_of(l):
+        body, _, ck = l.rpartition(" ck=")
+        return body, int(ck) if ck.isdigit() else None
+    cks = [ck_of(l) for l in lines]
+    ck_ok = bool(lines) and all(
+        c is not None and sum(int(x) for x in re.findall(r"\d+", b[len("dbt: "):])) % 9973 == c
+        for b, c in cks)
+    m = re.search(r", ck sum (\d+)$", cks[-1][0]) if lines else None
+    ck_ok = ck_ok and m is not None and int(m.group(1)) == sum(c for _, c in cks[:-1])
+    width_ok = all(len(l) <= 100 for l in lines)
+    ok = (order_ok and none_failed and done and trap is None and not unit_ran and stable and
+          ck_ok and width_ok)
+    print("x64 db test: %s (rows %d of %d%s; done %s; check values %s; width %s; trap %s; "
+          "unit ran %s; pc samples %s)" %
           ("PASS" if ok else "FAIL", len(got), len(DB_TEST_ROWS), "" if order_ok else ", WRONG",
-           "yes" if done else "NO", trap.group(0) if trap else "none",
+           "yes" if done else "NO", "ok" if ck_ok else "WRONG",
+           "ok" if width_ok else "OVER 100", trap.group(0) if trap else "none",
            "yes" if unit_ran else "no",
            ",".join("0x%x" % x if x is not None else "?" for x in pcs)))
     return ok
