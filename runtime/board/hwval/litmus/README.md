@@ -26,7 +26,10 @@ Other directories:
   the kit scripts (`kit/`) and the kit READMEs (`readme/`). See `REGEN.md`.
 - `home/`: for the comparison at home: `compare.py`, Kraken's final states per
   test (`kraken_states.json`, from Kraken's `litmus_tests.py` at the inputs'
-  revision; `kraken_states_split.json` for `../litmus-extra/`'s split tests).
+  revision, except the entries that name their binary: the probes and
+  `corpus/aarch64-views/MP+dmb.st+wb.litmus`, from Kraken 147dae44, which is that
+  revision with the write-back dependency fix; `kraken_states_split.json` for
+  `../litmus-extra/`'s split tests).
 
     python3 home/compare.py RESULTS.tar.gz      # (1) findings, (2) allowed-unseen counts, (3) not run
     python3 home/compare.py --selftest

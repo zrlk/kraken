@@ -64,13 +64,16 @@ static_assert(offsetof(Cpu, stack_top) == 0, "runtime.asm reads it at gs:0");
 
 /* The end of the unit, after its terminal frame: interrupts masked, bus
    mastering off for the functions handed out (StopHandedOutBusMastering), the
-   faults the IOMMU recorded during the unit's run printed (there is no
+   unit's lendable buffers counted by state (DevMemReportAtEnd: a buffer
+   still lent is one the unit did not take back), the faults the IOMMU
+   recorded during the unit's run printed (there is no
    fault interrupt, dmar_x64.h; a device write the unit's read-only
    mappings blocked shows only there), the CPU's status mark idle, halted
    for good. Every ending (exit, abort, fault) comes here. */
 [[noreturn]] static void HaltUnit() {
   disable_interrupts();
   StopHandedOutBusMastering();
+  DevMemReportAtEnd();
   PollDmarFaults("at the unit's end");
   DebugSetIdleStatus();
   halt_forever();
@@ -194,8 +197,8 @@ KRAKEN_SCC_ABI uint64_t SccRtAlloc(uint64_t h, uint64_t k, uint64_t u) {
    port (debug.h, "Serial frames"), and drawn on the screen. On Linux, scc's
    write loop; there is no error to report here. */
 KRAKEN_SCC_ABI void SccRtPrint(const uint8_t* p, uint64_t n) {
-  SerialFrame(kSerialFrameOut, p, n);
-  ScreenChars(reinterpret_cast<const char*>(p), n);
+  KRAKEN_GAPREC_HOOK(uint64_t gap_t0 = GapRecNow();) SerialFrame(kSerialFrameOut, p, n);
+  ScreenChars(reinterpret_cast<const char*>(p), n); KRAKEN_GAPREC_HOOK(GapRecPrint(gap_t0);)
 }
 
 /* scc_rt_park() and scc_rt_unpark(t), for threads on one CPU: the TCB's
@@ -209,8 +212,10 @@ KRAKEN_SCC_ABI void SccRtPrint(const uint8_t* p, uint64_t n) {
    unpark made by an interrupt handler between them: that interrupt ends
    the HLT. unpark is a release store of 1 into t's permit, so it may run
    in an interrupt handler (irq_x64.h). A wake that finds no permit is a
-   spurious wake (the timer interrupts often); they are counted.
-   An unpark from another CPU is seen at this CPU's next interrupt. */
+   spurious wake (an interrupt whose handler unparked nothing; the timer is
+   not armed but in the test builds that need a tick, stub_x64.cc); they are
+   counted. An unpark from another CPU is seen at this CPU's next interrupt:
+   with no timer it would need an IPI (no caller does that yet). */
 uint64_t gParkCalls = 0;
 uint64_t gParkSpuriousWakes = 0;
 
@@ -219,12 +224,12 @@ KRAKEN_SCC_ABI void SccRtPark() {
   __asm__ volatile("movq %%fs:0, %0" : "=r"(self));  // SccTcb::self
   uint64_t rflags;
   __asm__ volatile("pushfq; popq %0; cli" : "=r"(rflags)::"memory");
-  ++gParkCalls;
+  ++gParkCalls; KRAKEN_GAPREC_HOOK(GapRecParkEntry();)
   while (__atomic_exchange_n(&self->permit, 0, __ATOMIC_ACQUIRE) == 0) {
     __asm__ volatile("sti; hlt; cli" ::: "memory");
     if (__atomic_load_n(&self->permit, __ATOMIC_RELAXED) == 0) ++gParkSpuriousWakes;
   }
-  if (rflags & 0x200) __asm__ volatile("sti" ::: "memory");
+  KRAKEN_GAPREC_HOOK(GapRecWake();) if (rflags & 0x200) __asm__ volatile("sti" ::: "memory");
 }
 
 KRAKEN_SCC_ABI void SccRtUnpark(SccTcb* t) {
@@ -232,7 +237,7 @@ KRAKEN_SCC_ABI void SccRtUnpark(SccTcb* t) {
   if (a < kTcbWindowBase || a >= kTcbWindowLimit || a % 8 != 0) {
     UnitFault(kSccRtUnpark, UnitReturnAddress(), "the thread is not a TCB");
   }
-  __atomic_store_n(&t->permit, 1, __ATOMIC_RELEASE);
+  __atomic_store_n(&t->permit, 1, __ATOMIC_RELEASE); KRAKEN_GAPREC_HOOK(GapRecUnpark();)
 }
 
 /* scc_rt_abort(k): the abort outcome, with scc's abort code k (on Linux,
@@ -251,8 +256,9 @@ KRAKEN_SCC_ABI void SccRtUnpark(SccTcb* t) {
    masked. On the kernel stack, as scc_rt_abort. */
 [[noreturn]] KRAKEN_SCC_ABI static void ExitOnKernelStack(uint64_t status, uint64_t, uint64_t) {
   disable_interrupts();
+  QuiesceHandedOutInterrupts();  // irq_x64.h: the last messages taken, then masked again
   StackReport();
-  IrqPrintCounts(); KRAKEN_TSC_HOOK(TscReport());  // TSC=1: tsc_x64.h
+  IrqPrintCounts(); KRAKEN_TSC_HOOK(TscReport()); KRAKEN_GAPREC_HOOK(GapRecReport());  // TSC=1: tsc_x64.h; GAP_REC=1: gaprec_x64.h
   if (gParkCalls != 0) {
     DisplayString("park: calls ");
     DisplayUint64(gParkCalls);
@@ -477,7 +483,7 @@ __asm__(".text\n.globl SccKabiEntry4\nSccKabiEntry4:\n"
         "  cmpq gTcbWindowBounds(%rip), %rdi\n  jb 1f\n"
         "  cmpq gTcbWindowBounds+8(%rip), %rdi\n  jae 1f\n"
         "  testq $7, %rdi\n  jnz 1f\n"
-        "  movq $1, 16(%rdi)\n  ret\n"
+        KRAKEN_GAPREC_ASM_4 "  movq $1, 16(%rdi)\n  ret\n"
         "1:\n  movq (%rsp), %rsi\n  jmp SccRtUnparkRefused\n");
 
 extern "C" [[noreturn]] KRAKEN_SCC_ABI void SccKabiFromHandler(uint64_t slot, uint64_t ret) {

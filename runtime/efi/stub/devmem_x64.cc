@@ -509,6 +509,37 @@ bool UnmapLendable(Device* d, uint64_t q) {
 
 }  // namespace
 
+void DevMemReportAtEnd() {
+  if (gLendHeads == nullptr) return;
+  uint64_t pages = gLendPoolBytes / kPage, made = 0, lent = 0, vouched = 0, out = 0, free = 0;
+  for (uint64_t i = 0; i < pages; ++i) {
+    if ((__atomic_load_n(&gLendHeads[i / 64], __ATOMIC_ACQUIRE) >> (i % 64) & 1) == 0) continue;
+    uint64_t was = StateWord(gLendPoolLo + (i + 1) * kPage);
+    ++made;
+    switch (was & kLendStateMask) {
+      case kLendLent:
+        ++lent;
+        if ((was & kLendVouched) != 0) ++vouched;
+        break;
+      case kLendHandedOut: ++out; break;
+      case kLendFree: ++free; break;
+      default: break;  // reserved: ln_new has not handed it out
+    }
+  }
+  if (made == 0) return;
+  DisplayString("devmem: lendable buffers at the unit's end: ");
+  DisplayUint64(made);
+  DisplayString(", lent ");
+  DisplayUint64(lent);
+  DisplayString(" (vouched ");
+  DisplayUint64(vouched);
+  DisplayString("), handed out ");
+  DisplayUint64(out);
+  DisplayString(", free ");
+  DisplayUint64(free);
+  DisplayString("\n");
+}
+
 KRAKEN_SCC_ABI uint64_t SccRtLnTry(uint64_t dev, uint64_t k) {
   Device* d = FindDevice(dev);
   if (d == nullptr || d->domain == nullptr) {
@@ -642,7 +673,7 @@ KRAKEN_SCC_ABI uint64_t SccRtLend(uint64_t dev, uint64_t q) {
     }
   }
   if (why != nullptr) LendFault(kSccRtLend, why);
-  return q;
+  KRAKEN_GAPREC_HOOK(GapRecLend(q);) return q;
 }
 
 KRAKEN_SCC_ABI uint64_t SccRtTakeBack(uint64_t token, uint64_t k) {
@@ -672,7 +703,7 @@ KRAKEN_SCC_ABI uint64_t SccRtTakeBack(uint64_t token, uint64_t k) {
   if (why != nullptr) LendFault(kSccRtTakeBack, why);
   // The same cells, with what the device wrote: nothing charged (the
   // buffer was charged once, at ln_try).
-  return token;
+  KRAKEN_GAPREC_HOOK(GapRecTakeBack(token);) return token;
 }
 
 KRAKEN_SCC_ABI uint64_t SccRtDevmapO(uint64_t dev, uint64_t q) {
@@ -717,7 +748,7 @@ KRAKEN_SCC_ABI uint64_t SccRtDevmapO(uint64_t dev, uint64_t q) {
     Say("devmap_o", why);
     return 0;
   }
-  return q;
+  KRAKEN_GAPREC_HOOK(GapRecDevmapO(q);) return q;
 }
 
 /* The leaf entries of slots 16, 20, 22 and 23 (the routine table's words
@@ -730,7 +761,7 @@ KRAKEN_SCC_ABI uint64_t SccRtDevmapO(uint64_t dev, uint64_t q) {
    jump, with the argument registers as they were, to the slot's full
    entry, which calls the routine above. Handlers may not lend or take back
    yet, so the leaves keep the handler check of the full entries
-   (KRAKEN_KABI_GUARD). They use only rax, rcx and r11.
+   (KRAKEN_KABI_GUARD). They use only rax, rcx and r11 (and rdx with GAP_REC=1).
    LEND_CHECK(r, full): the word in register r is page-aligned, lies in the
    pool past its first page, and its header page is one ln_try made
    (gLendHeads). LEND_SWAP(r, from, to): r's state word, its owner's index
@@ -759,17 +790,17 @@ __asm__(".text\n"
         // lend(dev = rdi, q = rsi): free and made for dev -> lent; q.
         ".globl SccKabiLeaf20\nSccKabiLeaf20:\n" KRAKEN_KABI_GUARD(20)
         LEND_CHECK("si", "SccKabiFull20") LEND_SWAP("si", "0xB505", "SccKabiFull20")
-        "  cmpq -24(%rsi), %rdi\n  jne SccKabiFull20\n" LEND_STORE("si", "0xB506")
+        "  cmpq -24(%rsi), %rdi\n  jne SccKabiFull20\n" LEND_STORE("si", "0xB506") KRAKEN_GAPREC_ASM_20
         "  movq %rsi, %rax\n  ret\n"
         // take_back(token = rdi, k = rsi): lent, k cells -> free; token.
         ".globl SccKabiLeaf22\nSccKabiLeaf22:\n" KRAKEN_KABI_GUARD(22)
         LEND_CHECK("di", "SccKabiFull22") LEND_SWAP("di", "0xB506", "SccKabiFull22")
-        "  cmpq -32(%rdi), %rsi\n  jne SccKabiFull22\n" LEND_STORE("di", "0xB505")
+        "  cmpq -32(%rdi), %rsi\n  jne SccKabiFull22\n" LEND_STORE("di", "0xB505") KRAKEN_GAPREC_ASM_22
         "  movq %rdi, %rax\n  ret\n"
         // devmap_o(dev = rdi, q = rsi): free and made for dev -> handed out; q.
         ".globl SccKabiLeaf23\nSccKabiLeaf23:\n" KRAKEN_KABI_GUARD(23)
         LEND_CHECK("si", "SccKabiFull23") LEND_SWAP("si", "0xB505", "SccKabiFull23")
-        "  cmpq -24(%rsi), %rdi\n  jne SccKabiFull23\n" LEND_STORE("si", "0xB507")
+        "  cmpq -24(%rsi), %rdi\n  jne SccKabiFull23\n" LEND_STORE("si", "0xB507") KRAKEN_GAPREC_ASM_23
         "  movq %rsi, %rax\n  ret\n"
         // devmem_unmap(dev = rdi, bus = rsi): handed out, made for dev -> free.
         ".globl SccKabiLeaf16\nSccKabiLeaf16:\n" KRAKEN_KABI_GUARD(16)

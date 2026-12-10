@@ -10,6 +10,11 @@
 #if KRAKEN_DEVMEM_SELFTEST || KRAKEN_DEVMEM_TIMING
 #include "devmem_selftest_x64.h"
 #endif
+#if KRAKEN_IR_SELFTEST == 1
+#include "ir_selftest_x64.h"
+#elif KRAKEN_IR_SELFTEST == 2
+#include "ir_forge_x64.h"
+#endif
 #include "board_check_x64.h"
 #include "stub.h"
 #include "x64_mmu.h"
@@ -22,6 +27,9 @@
 #include "line_x64.h"
 #if KRAKEN_LINE_SELFTEST
 #include "line_selftest_x64.h"
+#endif
+#if KRAKEN_DB_SELFTEST
+#include "db_selftest_x64.h"
 #endif
 #include "start.h"
 #include "debug.h"
@@ -819,6 +827,26 @@ static bool CheckRtl8168MsixTable(const PciFunctionId& id, const Rtl8168Fn& fn) 
   return true;
 }
 
+// What an MSI or MSI-X message StartRtl8168Msi(x) programmed means:
+// " (remappable, handle h)" (its entry's line came from DmarRemapInterrupt)
+// or, with interrupt remapping off, " (vector v, fixed, edge, to APIC id a)".
+static void DisplayMessageKind(const DmarMsiMessage& m, uint32_t vector, uint8_t apic) {
+  if (m.remapped) {
+    DisplayString(" (remappable, handle ");
+    DisplayUint64(m.handle);
+  } else {
+    DisplayString(" (vector ");
+    DisplayUint64(vector);
+    DisplayString(", fixed, edge, to APIC id ");
+    DisplayUint64(apic);
+  }
+  DisplayString(")");
+}
+
+// The RTL8168's message as StartRtl8168Msi(x) made it, and its vector.
+static DmarMsiMessage gRtl8168Message;
+static uint32_t gRtl8168Vector = 0;
+
 // RTL_IRQ=msix: the MSI-X counterpart of StartRtl8168Msi, through table
 // entry 0 (EnableMsix); the other entries stay masked.
 static void StartRtl8168Msix(const PciFunctionId& id) {
@@ -827,9 +855,11 @@ static void StartRtl8168Msix(const PciFunctionId& id) {
   uint8_t bsp_apic_id = ebx >> 24;  // initial APIC ID: EBX bits 31:24
   uint32_t vector = Rtl8168Vector("rtl8168 MSI-X", bsp_apic_id);
   if (vector == 0) PANIC("rtl8168: no device vector left for its MSI-X");
-  DmarAllowCompatibilityInterrupts();
+  DmarMsiMessage m = DmarRemapInterrupt(id, vector, bsp_apic_id);
+  gRtl8168Message = m;
+  gRtl8168Vector = vector;
   const MsixTable& t = gRtl8168Msix;
-  MsixState s = EnableMsix(id, t, bsp_apic_id, vector);
+  MsixState s = EnableMsix(id, t, m.address, m.data);
   DisplayString("rtl8168: MSI-X capability at ");
   DisplayUint64(t.cap);
   DisplayString(": control ");
@@ -850,11 +880,8 @@ static void StartRtl8168Msix(const PciFunctionId& id) {
   DisplayHex(s.address, 16);
   DisplayString(", data ");
   DisplayHex(s.data, 8);
-  DisplayString(" (vector ");
-  DisplayUint64(vector);
-  DisplayString(", fixed, edge, to APIC id ");
-  DisplayUint64(bsp_apic_id);
-  DisplayString("), vector control ");
+  DisplayMessageKind(m, vector, bsp_apic_id);
+  DisplayString(", vector control ");
   DisplayHex(s.vector_control, 8);
   DisplayString((s.vector_control & kPCIMSIXVectorMasked) ? " (MASKED)" : " (unmasked)");
   DisplayString("; other entries masked ");
@@ -868,9 +895,9 @@ static void StartRtl8168Msix(const PciFunctionId& id) {
 }
 
 // Turns the RTL8168's MSI on, once its bus mastering is (an MSI is a memory
-// write): a device vector for it (Rtl8168Interrupt), compatibility-format
-// interrupts let through its remapping unit
-// (DmarAllowCompatibilityInterrupts), and its MSI pointed at the BSP
+// write): a device vector for it (Rtl8168Interrupt), an interrupt
+// remapping entry for it, or the compatibility-format message when
+// remapping is off (DmarRemapInterrupt), and its MSI pointed at the BSP
 // (EnableMsi), which takes every interrupt of the function. Says what the
 // capability reads afterwards.
 static void StartRtl8168Msi(const PciFunctionId& id) {
@@ -879,8 +906,10 @@ static void StartRtl8168Msi(const PciFunctionId& id) {
   uint8_t bsp_apic_id = ebx >> 24;  // initial APIC ID: EBX bits 31:24
   uint32_t vector = Rtl8168Vector("rtl8168 MSI", bsp_apic_id);
   if (vector == 0) PANIC("rtl8168: no device vector left for its MSI");
-  DmarAllowCompatibilityInterrupts();
-  MsiState s = EnableMsi(id, bsp_apic_id, vector);
+  DmarMsiMessage m = DmarRemapInterrupt(id, vector, bsp_apic_id);
+  gRtl8168Message = m;
+  gRtl8168Vector = vector;
+  MsiState s = EnableMsi(id, m.address, static_cast<uint16_t>(m.data));
   if (s.cap == 0) PANIC("rtl8168: its MSI capability is gone");  // checked by FindRtl8168
   DisplayString("rtl8168: MSI capability at ");
   DisplayUint64(s.cap);
@@ -893,14 +922,56 @@ static void StartRtl8168Msi(const PciFunctionId& id) {
   DisplayHex(s.address, 16);
   DisplayString(", data ");
   DisplayHex(s.data, 4);
-  DisplayString(" (vector ");
-  DisplayUint64(vector);
-  DisplayString(", fixed, edge, to APIC id ");
-  DisplayUint64(bsp_apic_id);
-  DisplayString("), command ");
+  DisplayMessageKind(m, vector, bsp_apic_id);
+  DisplayString(", command ");
   DisplayHex(s.command, 4);
   DisplayString((s.command & kPCICommandInterruptDisable) ? " (INTx off)" : " (INTx ON)");
   DisplayString(s.msix_was_on ? ", MSI-X was on: turned off\n" : ", MSI-X off\n");
+}
+
+// How long QuiesceHandedOutInterrupts keeps interrupts unmasked after the
+// RTL8168's sources are off, in milliseconds of TSC time.
+constexpr uint64_t kExitDrainMs = 50;
+
+void QuiesceHandedOutInterrupts() {
+  if (kRawUnitStart != RawUnitStart::kRtl8168 || !gHaveRtl8168) return;
+  // Called with interrupts masked. The unit's handler, if it bound one to
+  // the line, must not run after the unit's end: the line runs nothing
+  // from here on (LineEntry skips a closure with code 0), and IrqDispatch
+  // still counts its vector.
+  if (gRtl8168Line != nullptr) __atomic_store_n(&gRtl8168Line->closure[0], 0, __ATOMIC_RELAXED);
+  // IntrMask := 0: no status bit raises a message any more. The read back
+  // is a non-posted request to the function; its completion may not pass
+  // the function's earlier posted writes (PCIe 6.0 2.4.1, D2a), and an MSI
+  // or MSI-X message is such a write (2.2.7.1). So when the read returns,
+  // every message the function sent before the write has reached the root
+  // complex.
+  // The BAR is mapped uncached: the write and the read go to the device in
+  // program order (SDM Vol. 3A 14.3, UC), and LFENCE does not execute
+  // before the read has completed locally (Vol. 2A, LFENCE), so the sti
+  // below comes after the read's completion.
+  auto intr_mask = reinterpret_cast<volatile uint16_t*>(gRtl8168Object.bar + kRtl8168RegIntr);
+  *intr_mask = 0;
+  (void)*intr_mask;
+  __asm__ volatile("lfence" ::: "memory");
+  // Then the messages that reached the local APIC are taken: interrupts
+  // unmasked for kExitDrainMs on this CPU, which the vector targets (the
+  // BSP). The window also covers a delivery path that keeps no PCIe
+  // ordering with the read (an emulator's interrupt injection). What can
+  // run in it: the RTL8168's vector (counted; Rtl8168Interrupt does nothing, a line runs
+  // nothing now), the self-test and forge vectors (counted, empty), and a
+  // stray vector (counted once, EOI); none enters the unit or writes its
+  // memory. The timer is not armed (tickless); the builds that arm it get no
+  // window: PARK_TEST_TICKS's tick unparks a unit thread (a TCB store), and
+  // LINE_SELFTEST's tick sends its own line, whose closure is not cleared
+  // here.
+  if (KRAKEN_PARK_TEST_TICKS != 0 || KRAKEN_LINE_SELFTEST != 0) return;
+  if (readgsqword(offsetof(Cpu, lapic_id)) != gCpus[0].lapic_id || gTicksPerSecond == 0) return;
+  const uint64_t limit = gTicksPerSecond / 1000 * kExitDrainMs;
+  const uint64_t start = rdtsc();
+  __asm__ volatile("sti" ::: "memory");
+  while (rdtsc() - start < limit) cpu_relax();
+  disable_interrupts();
 }
 
 #if !defined(KRAKEN_LEND_MODE)
@@ -908,6 +979,49 @@ static void StartRtl8168Msi(const PciFunctionId& id) {
 #endif
 // The lend mode of the function handed to the unit (build.sh, LEND_MODE).
 constexpr LendMode kLendMode = KRAKEN_LEND_MODE ? LendMode::kVouched : LendMode::kEnforced;
+
+// Masks every redirection entry of every I/O APIC the MADT lists (MADT
+// record type 1: id, reserved, address, GSI base): the stub takes no
+// interrupt through them, and with interrupt remapping on a
+// compatibility-format interrupt from one would be blocked and recorded as
+// a fault. Registers (82093AA datasheet, 3.0): IOREGSEL at +0, IOWIN at
+// +10h; register 1 holds the highest entry's number in bits 23:16; entry n
+// is registers 10h + 2n (low half: mask in bit 16) and 11h + 2n. Says how
+// many entries were unmasked.
+static void MaskIoApics() {
+  const uint8_t* end = reinterpret_cast<const uint8_t*>(gMadt) + gMadt->header.length;
+  for (const uint8_t* p = reinterpret_cast<const uint8_t*>(gMadt) + sizeof(MADT); p + 2 <= end;) {
+    uint8_t type = p[0], length = p[1];
+    if (length < 2 || p + length > end) break;
+    if (type == 1 && length >= 12) {
+      uint32_t base;
+      memcpy(&base, p + 4, sizeof base);
+      MapDeviceRegisters(base, base + 4096);
+      auto* sel = reinterpret_cast<volatile uint32_t*>(uint64_t{base});
+      auto* win = reinterpret_cast<volatile uint32_t*>(uint64_t{base} + 0x10);
+      *sel = 1;
+      uint32_t last = (*win >> 16) & 0xFF, unmasked = 0;
+      for (uint32_t n = 0; n <= last; ++n) {
+        *sel = 0x10 + 2 * n;
+        uint32_t low = *win;
+        if ((low & (1u << 16)) == 0) {
+          ++unmasked;
+          *win = low | (1u << 16);
+        }
+      }
+      DisplayString("ioapic: id ");
+      DisplayUint64(p[2]);
+      DisplayString(" at ");
+      DisplayUint64(base);
+      DisplayString(": ");
+      DisplayUint64(last + 1);
+      DisplayString(" entries masked (");
+      DisplayUint64(unmasked);
+      DisplayString(" were unmasked)\n");
+    }
+    p += length;
+  }
+}
 
 // Finds and sets up the PCI functions raw units may use, before the APs
 // start, as MapRuntimeStartImage: the RTL8168 for a unit that takes one,
@@ -917,6 +1031,7 @@ constexpr LendMode kLendMode = KRAKEN_LEND_MODE ? LendMode::kVouched : LendMode:
 // is reserved first.
 static void SetupPciFunctions() {
   if (kBoardIommuCheck) BoardIommuCheck();
+  MaskIoApics();
   DevMemReservePool(KRAKEN_DEVMEM_POOL_MB << 20);
   DmarDomain* domain = nullptr;
   if (kRawUnitStart == RawUnitStart::kRtl8168) {
@@ -931,6 +1046,9 @@ static void SetupPciFunctions() {
     } else {
       StartRtl8168Msi(id);
     }
+#if KRAKEN_IR_SELFTEST == 2
+    IrForgeSetup(id, gRtl8168Message, gRtl8168Vector);
+#endif
     BuildRtl8168Pkg();
     DevMemAddDevice(reinterpret_cast<uint64_t>(&gRtl8168Object), domain, kLendMode);
     return;
@@ -939,6 +1057,9 @@ static void SetupPciFunctions() {
   const VirtioNetFn& fn = gVirtioNet;
   PciFunctionId id = {fn.segment, fn.bus, fn.dev, fn.fn};
   gHaveVirtioNet = HandOutFunction(gHaveVirtioNet, id, "virtio-net", &domain);
+#if KRAKEN_IR_SELFTEST == 1
+  IrRemapSelfTestSetup(gHaveVirtioNet, id);
+#endif
   if (!gHaveVirtioNet) return;
   BuildVirtioNetPkg();
   DevMemAddDevice(reinterpret_cast<uint64_t>(&gVirtioNetObject), domain, kLendMode);
@@ -1188,6 +1309,56 @@ static __attribute__((noinline)) uint64_t DeepFrame(uint64_t floor) {
 }
 #endif
 
+// The timer is tickless: no CPU arms it, so with one runnable thread nothing
+// interrupts the unit and a parked or idle CPU stays halted until a device
+// interrupt or an IPI. Only the builds whose test needs a tick
+// (PARK_TEST_TICKS, LINE_SELFTEST) arm the BSP's timer: one-shot, one
+// period ahead, re-armed by its interrupt. The period is a real time,
+// kTickHz from the TSC rate. TSC-deadline mode when CPUID.1:ECX[24] says
+// the CPU has it (LVT timer mode 10b, IA32_TSC_DEADLINE; SDM Vol. 3A
+// 13.5.4.1); otherwise the LAPIC one-shot, with the count for one period
+// measured against the TSC once.
+constexpr bool kTickHook = KRAKEN_PARK_TEST_TICKS != 0 || KRAKEN_LINE_SELFTEST != 0;
+constexpr uint64_t kTickHz = 10000;
+constexpr uint32_t kTimerVector = 32;
+constexpr uint32_t kLapicTimerCurrentCount = 0x390 >> 2;
+constexpr uint32_t kLvtTimerTscDeadline = 2u << 17;
+constexpr uint32_t kTscDeadlineMsr = 0x6E0;
+static bool gTickTscDeadline = false;
+static uint32_t gTickCount = 0;  // LAPIC one-shot: the count for one period
+
+// One period ahead on this CPU.
+static void ArmTick(volatile uint32_t* lapic) {
+  if (gTickTscDeadline) {
+    wrmsr(kTscDeadlineMsr, rdtsc() + gTicksPerSecond / kTickHz);
+  } else {
+    lapic[kLapicTimerInitialCount] = gTickCount;
+  }
+}
+
+// The test builds' tick, on the BSP: the mode, then the first period.
+static void StartTick(volatile uint32_t* lapic) {
+  if (gTicksPerSecond / kTickHz == 0) PANIC("tick: no TSC rate");
+  uint32_t eax, ebx, ecx, edx;
+  __cpuid(1, eax, ebx, ecx, edx);
+  gTickTscDeadline = (ecx >> 24) & 1;
+  if (gTickTscDeadline) {
+    lapic[kLapicLvtTimer] = kTimerVector | kLvtTimerTscDeadline;
+    // The xAPIC write before the MSR write (SDM Vol. 3A 13.5.4.1).
+    __asm__ volatile("mfence" ::: "memory");
+  } else {
+    lapic[kLapicLvtTimer] = kTimerVector | kLapicDisable;
+    lapic[kLapicTimerInitialCount] = 0xFFFFFFFF;
+    const uint64_t start = rdtsc();
+    while (rdtsc() - start < gTicksPerSecond / kTickHz) cpu_relax();
+    gTickCount = 0xFFFFFFFF - lapic[kLapicTimerCurrentCount];
+    if (gTickCount == 0) gTickCount = 1;
+    lapic[kLapicTimerInitialCount] = 0;
+    lapic[kLapicLvtTimer] = kTimerVector;
+  }
+  ArmTick(lapic);
+}
+
 #if KRAKEN_PARK_TEST_TICKS
 // PARK_TEST_TICKS=k (build.sh): the BSP's timer interrupt unparks the unit's
 // main thread every k ticks, as a device's handler would (scc_rt_unpark,
@@ -1220,8 +1391,8 @@ extern "C" void InterruptStub(uint64_t vector) {
     // (SDM Vol. 3A 13.9, p. 13-33).
     return;
   }
-  if (vector == 32) {
-    // lapic timer vector
+  if (vector == kTimerVector) {
+    // lapic timer vector: only the test builds' tick (kTickHook) arms it.
     auto lapic_id = readgsqword(offsetof(Cpu, lapic_id));
     auto lapic = (uint32_t* volatile)readgsqword(offsetof(Cpu, lapic));
     // ever_tripped |= (1ULL << lapic_id);
@@ -1245,7 +1416,7 @@ extern "C" void InterruptStub(uint64_t vector) {
       SccRtUnpark(gParkTestThread);
     }
 #endif
-    lapic[kLapicTimerInitialCount] = 1;
+    if (kTickHook && lapic_id == gCpus[0].lapic_id) ArmTick(lapic);
     lapic[kLapicEndOfInterrupt] = 0;
   } else if (vector > 32 && IrqDispatch(vector)) {
     // A registered vector (irq_x64.h): the EOI after its handler.
@@ -1877,9 +2048,26 @@ static void CheckPagingMode() {
   if (cr4 & kCr4Pcide) PANIC("PCIDs (CR4.PCIDE) are not supported");
 }
 
+// Sets CR0.WP on the boot CPU, so that a read-only page stops supervisor
+// writes too (SDM Vol. 3A 2.5): units run at CPL 0, and the pages the stub
+// makes read-only for them (the unit's routine table, Set4kPageReadOnly)
+// are read-only only with WP set. The firmware usually leaves it set, but
+// nothing promised it; the other CPUs set it at start-up (ap_entry.asm).
+// DisableWriteProtection clears it around page-table writes and puts the
+// saved value back. Refuses to boot if it does not read back as set.
+static void SetWriteProtect() {
+  uint64_t cr0 = readcr0();
+  if ((cr0 & kCr0Wp) == 0) {
+    writecr0(cr0 | kCr0Wp);
+    DisplayString("CR0.WP was clear: set\n");
+  }
+  if ((readcr0() & kCr0Wp) == 0) PANIC("CR0.WP does not stay set");
+}
+
 void Handoff() {
   memset(&gCpus, 0, sizeof(Cpu) * 256);
   CheckPagingMode();
+  SetWriteProtect();
   CheckMtrrs();
   // Before anything is mapped (x64_mmu.h).
   MirrorLowerHalf();
@@ -2091,17 +2279,23 @@ extern "C" void CpuEntryPoint(Cpu* self) {
     self->lapic = (uint32_t* volatile)Map4kPage(
         (uint64_t)self->lapic, lapic_base_phy, PageType::kUncacheable,
         /*remap_ok=*/true, /*no_alloc=*/true);
-    ResetApic(self);
-    self->lapic[kLapicTimerInitialCount] = 1;  // arm timer
+    ResetApic(self);  // the timer stays unarmed (tickless)
   } else {
     //SV(&self);
     //bfi::DisplayString(">>>>>>>> bsp entry point <<<<<<<<<");
     DisplayString("BSP entry point\n");
     ResetApic(self);
-    self->lapic[kLapicTimerInitialCount] = 1;  // arm timer
+    if (kTickHook) StartTick(self->lapic);  // else unarmed (tickless)
   }
   DebugSetActiveStatus();
   if (self->is_bsp) {
+#if KRAKEN_DB_SELFTEST
+    // DB_SELFTEST=1 (build.sh): the debug-trap timing, one screen, then
+    // halt; the unit's thread does not run. Before the start checks, so
+    // that it runs whether or not the unit could start (a refused TSC
+    // check included; its header line gives the check's verdict).
+    DbSelfTest(self->lapic);
+#endif
     if (gRawUnitEntry == nullptr || gStartBlock == nullptr) {
       // The loader or BuildStartBlock said why; go idle without running it.
       DisplayString("RawUnit not run\n");
@@ -2120,6 +2314,11 @@ extern "C" void CpuEntryPoint(Cpu* self) {
     DevMemSeal();
 #if KRAKEN_PARK_TEST_TICKS
     gParkTestThread = tcb;
+#endif
+#if KRAKEN_IR_SELFTEST == 1
+    IrRemapSelfTestRun();
+#elif KRAKEN_IR_SELFTEST == 2
+    IrForgeRun();
 #endif
 #if KRAKEN_IRQ_SELFTEST
     // After the thread's line, so that IRQ_SELFTEST=2's trap ends the run

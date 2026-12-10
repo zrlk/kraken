@@ -748,7 +748,7 @@
   }
  },
  "kit": "arm64-deps",
- "kraken_rev": "f676c1f2",
+ "kraken_rev": "147dae44",
  "litmus7_version": "7.58",
  "title": "AArch64 dependency edges (Linux user mode)"
 }

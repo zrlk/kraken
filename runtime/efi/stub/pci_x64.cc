@@ -582,17 +582,14 @@ bool FindRtl8168(const PciFunctionId* select, Rtl8168Fn* out) {
 static PciFunctionId gMastering[4];
 static uint64_t gMasteringCount = 0;
 
-BusMastering StartBusMastering(uint16_t segment, uint8_t bus, uint8_t dev, uint8_t fn) {
-  // From the function's bus up: the bridge (type 1 header) whose secondary
-  // bus that is, then the one above that bridge's own bus, until a bus no
-  // bridge leads to (the root bus of a host bridge, which need not be the
-  // first bus of the ECAM range: QEMU's pxb-pcie, for one, adds host
-  // bridges with their own root buses). A bridge forwards its secondary
-  // side's memory requests upstream only while its own Bus Master Enable is
-  // set (PCI Express Base Specification 6.0, 7.5.1.1.3), so each bridge on
-  // the path needs it as well. QEMU's bridges do (hw/pci/pci.c,
-  // pci_set_master: a bridge's bus-master address space, which its
-  // devices' DMA goes through, is enabled only with the bit).
+// The bridges between the function on `bus` of `segment` and the root of
+// its ECAM range, nearest first: the bridge (type 1 header) whose secondary
+// bus `bus` is, then the one above that bridge's own bus, until a bus no
+// bridge leads to (the root bus of a host bridge, which need not be the
+// first bus of the ECAM range: QEMU's pxb-pcie, for one, adds host bridges
+// with their own root buses). Calls visit(c) for each; returns how many.
+template <typename F>
+static uint64_t ForEachBridgeAbove(uint16_t segment, uint8_t bus, F visit) {
   uint64_t records = (gMcfg->header.length - sizeof(MCFG)) / sizeof(MCFGRecord);
   const auto* record = reinterpret_cast<const MCFGRecord*>(gMcfg + 1);
   // The bridge whose secondary bus is b, or a zero ConfigSpace.
@@ -620,7 +617,7 @@ BusMastering StartBusMastering(uint16_t segment, uint8_t bus, uint8_t dev, uint8
   for (uint64_t b = bus; b != 0;) {
     ConfigSpace c = bridge_to(b);
     if (c.base == 0) break;
-    c.w16(kCfgCommand, c.r16(kCfgCommand) | kPCICommandBusMasterEnable);
+    visit(c);
     ++bridges;
     // The bridge's own bus, from its ECAM address.
     b = 0x100;
@@ -633,6 +630,34 @@ BusMastering StartBusMastering(uint16_t segment, uint8_t bus, uint8_t dev, uint8
     }
     if (b == 0x100) break;
   }
+  return bridges;
+}
+
+bool BehindConventionalBridge(const PciFunctionId& f) {
+  bool conventional = false;
+  ForEachBridgeAbove(f.segment, f.bus, [&](ConfigSpace c) {
+    // A bridge without a PCI Express capability is a PCI-to-PCI bridge, and
+    // one whose Device/Port Type (PCI Express capability, bits 7:4 of the
+    // capabilities register at +2) is 7 is a PCI Express-to-PCI/PCI-X
+    // bridge (PCI Express Base Specification 6.0, 7.5.3.2): either may
+    // replace the requester id of what is behind it with its own (VT-d
+    // 5.1.1, 3.12.1, 3.12.2).
+    uint8_t x = FindCapability(c, kPCICapabilityExpress);
+    if (x == 0 || ((c.r16(x + 2) >> 4) & 0xF) == 7) conventional = true;
+  });
+  return conventional;
+}
+
+BusMastering StartBusMastering(uint16_t segment, uint8_t bus, uint8_t dev, uint8_t fn) {
+  // A bridge forwards its secondary side's memory requests upstream only
+  // while its own Bus Master Enable is set (PCI Express Base Specification
+  // 6.0, 7.5.1.1.3), so each bridge on the path needs it as well. QEMU's
+  // bridges do (hw/pci/pci.c, pci_set_master: a bridge's bus-master address
+  // space, which its devices' DMA goes through, is enabled only with the
+  // bit).
+  uint64_t bridges = ForEachBridgeAbove(segment, bus, [](ConfigSpace c) {
+    c.w16(kCfgCommand, c.r16(kCfgCommand) | kPCICommandBusMasterEnable);
+  });
   ConfigSpace c = {EcamFunction(segment, bus, dev, fn)};
   c.w16(kCfgCommand, c.r16(kCfgCommand) | kPCICommandBusMasterEnable);
   uint16_t command = c.r16(kCfgCommand);  // completes the write (7.2.2)
@@ -682,7 +707,7 @@ uint8_t FindCapability(const PciFunctionId& f, uint8_t id) {
   return FindCapability(ConfigSpace{EcamFunction(f.segment, f.bus, f.dev, f.fn)}, id);
 }
 
-MsiState EnableMsi(const PciFunctionId& f, uint8_t apic_id, uint8_t vector) {
+MsiState EnableMsi(const PciFunctionId& f, uint32_t address, uint16_t data) {
   ConfigSpace c = {EcamFunction(f.segment, f.bus, f.dev, f.fn)};
   MsiState s = {};
   s.cap = FindCapability(c, kPCICapabilityMSI);
@@ -698,14 +723,13 @@ MsiState EnableMsi(const PciFunctionId& f, uint8_t apic_id, uint8_t vector) {
   c.w16(kCfgCommand, c.r16(kCfgCommand) | kPCICommandInterruptDisable);
   uint16_t control = c.r16(s.cap + 2);
   c.w16(s.cap + 2, control & ~kPCIMSIEnable);
-  // Message Address: 0xFEE in bits 31:20, the destination APIC ID in bits
-  // 19:12, RH = 0 and DM = 0 (bits 3 and 2). Message Data: the vector in
-  // bits 7:0, delivery mode 000b (fixed), trigger mode 0 (edge).
+  // The message as DmarRemapInterrupt made it (remappable or compatibility
+  // format), in the lower 4 GiB: the upper address half, if any, is 0.
   const bool wide = (control & kPCIMSI64BitCapable) != 0;
   const uint32_t data_at = s.cap + (wide ? 0xC : 0x8);
-  c.w32(s.cap + 4, 0xFEE00000u | (uint32_t{apic_id} << 12));
+  c.w32(s.cap + 4, address);
   if (wide) c.w32(s.cap + 8, 0);
-  c.w16(data_at, vector);
+  c.w16(data_at, data);
   c.w16(s.cap + 2, (control & ~kPCIMSIMultipleMessageEnable) | kPCIMSIEnable);
   s.control = c.r16(s.cap + 2);
   s.address = c.r32(s.cap + 4) | (wide ? uint64_t{c.r32(s.cap + 8)} << 32 : 0);
@@ -734,8 +758,8 @@ bool FindMsixTable(const PciFunctionId& f, const char* name, MsixTable* t) {
   return true;
 }
 
-MsixState EnableMsix(const PciFunctionId& f, const MsixTable& t, uint8_t apic_id,
-                     uint8_t vector) {
+MsixState EnableMsix(const PciFunctionId& f, const MsixTable& t, uint32_t address,
+                     uint32_t data) {
   ConfigSpace c = {EcamFunction(f.segment, f.bus, f.dev, f.fn)};
   MsixState s = {};
   auto entry = [&](uint32_t i, uint32_t word) {
@@ -759,9 +783,9 @@ MsixState EnableMsix(const PciFunctionId& f, const MsixTable& t, uint8_t apic_id
     uint32_t vc = *entry(i, 3);
     *entry(i, 3) = vc | kPCIMSIXVectorMasked;
   }
-  *entry(0, 0) = 0xFEE00000u | (uint32_t{apic_id} << 12);
+  *entry(0, 0) = address;
   *entry(0, 1) = 0;
-  *entry(0, 2) = vector;
+  *entry(0, 2) = data;
   uint32_t vc0 = *entry(0, 3);
   *entry(0, 3) = vc0 & ~kPCIMSIXVectorMasked;
   c.w16(t.cap + 2, (c.r16(t.cap + 2) | kPCIMSIXEnable) & ~kPCIMSIXFunctionMask);

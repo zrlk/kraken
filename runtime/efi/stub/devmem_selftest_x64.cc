@@ -747,8 +747,9 @@ void DevMemSelfTest(const VirtioNetFn& fn, uint64_t dev) {
   uint64_t coarser = DmarResults().iotlb_coarser;
   Unmap(dev, buf);
   Check(DevMemRefusedUnmaps() == refused + 3, "unmap of the buffer");
-  // The unit reports the granularity it used (VT-d 11.4.6.3, IAIG): with
-  // CAP.PSI (bit 39) the buffer's pages alone, else the whole domain.
+  // The granularity (the unit's report, VT-d 11.4.6.3 IAIG, through the
+  // registers; the request, through the queue): with CAP.PSI (bit 39) the
+  // buffer's pages alone, else the whole domain.
   if ((DmarResults().cap >> 39) & 1) {
     Check(DmarResults().iotlb_page_selective == psi + 1 && DmarResults().iotlb_coarser == coarser,
           "the unmap's IOTLB invalidation was page-selective (CAP.PSI 1)");

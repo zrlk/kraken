@@ -449,6 +449,39 @@ static bool OverlapsUsedMemory(uint64_t base, uint64_t end) {
   return base < lapic + 4096 && lapic < end;
 }
 
+bool MemoryMapMayHandOut(uint64_t lo, uint64_t hi, uint32_t* type, uint64_t* at) {
+  if (gMemoryMap == nullptr) {
+    *type = 0;
+    *at = lo;
+    return true;
+  }
+  char* p = reinterpret_cast<char*>(gMemoryMap);
+  for (char* limit = p + gMemoryMapSize; p < limit; p += gDescriptorSize) {
+    auto* md = reinterpret_cast<EFI_MEMORY_DESCRIPTOR*>(p);
+    if (md->Type != EfiConventionalMemory && md->Type != EfiBootServicesCode &&
+        md->Type != EfiBootServicesData && md->Type != EfiLoaderCode &&
+        md->Type != EfiLoaderData) {
+      continue;
+    }
+    uint64_t s = md->PhysicalStart, e = s + md->NumberOfPages * 4096;
+    if (lo < e && s < hi) {
+      *type = md->Type;
+      *at = s > lo ? s : lo;
+      return true;
+    }
+  }
+  return false;
+}
+
+uint32_t MemoryMapTypeOf(uint64_t a) {
+  char* p = reinterpret_cast<char*>(gMemoryMap);
+  for (char* limit = p + gMemoryMapSize; p != nullptr && p < limit; p += gDescriptorSize) {
+    auto* md = reinterpret_cast<EFI_MEMORY_DESCRIPTOR*>(p);
+    if (md->PhysicalStart <= a && a < md->PhysicalStart + md->NumberOfPages * 4096) return md->Type;
+  }
+  return 0xFFFFFFFF;
+}
+
 static void RefuseWcRange(uint64_t base, uint64_t end) {
   if (!OverlapsUsedMemory(base, end)) return;
   DisplayString("write-combining MTRR range ");

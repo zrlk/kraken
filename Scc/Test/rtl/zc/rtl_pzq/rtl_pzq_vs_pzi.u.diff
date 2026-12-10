@@ -1,0 +1,51 @@
+--- zc/rtl_pzi/rtl_pzi.u
++++ zc/rtl_pzq/rtl_pzq.u
+@@ -1,5 +1,8 @@
+ -- Produced from rtl_p.u by scripted edits (generation steps outside the build); together with the
+ -- committed .w (the checked program) it is the readable source of record.
++-- rtl_pzq: rtl_pzi made quiet, for the per-packet cost measurement: RtlZcCore.u's quiet() gates
++-- the line each reply prints, and maxReplies() is 65535; nothing else differs from rtl_pzi (see
++-- rtl_pzq_vs_pzi.u.diff).
+ -- rtl_pzi: the zero-copy Realtek RTL8168 ping driven by interrupts (untrusted test program,
+ -- `scc --host raw` only; fixed start, R5 exception (bring-up)).  Compiled with `--start rtl8168
+ -- -I Scc/Test/rtl/wait/park -I Scc/Test/ping -I Scc/Test/rtl` and the MSI-X line (RAW_UNIT_LINES=1).
+--- zc/rtl_pzi/RtlZcCore.u
++++ zc/rtl_pzq/RtlZcCore.u
+@@ -153,7 +153,12 @@
+ -- serve ends after this many replies (the Makefile's MAX_REPLIES=); below 65536, as the
+ -- reply counts printed by "count".
+ def maxReplies(u : Unit) : Int =
+-  ret 1000
++  ret 65535
++
++-- 1: no line for each reply sent ("tx arp", "tx echo": kindLineQ), so that a reply's cost
++-- holds no print (rtl_pzq, for the per-packet cost measurement); every other line stays.
++def quiet(u : Unit) : Int =
++  ret 1
+ 
+ -- serve's bound in rounds, one IntrStatus read each (the Makefile's SERVE_POLLS=): about
+ -- 60 s on the board at 1.88 us a read, more when frames arrive (a printed line takes longer
+@@ -1032,6 +1037,14 @@
+     else
+       tail pLine(32199633692293234, val, 12, 0, 0)
+ 
++-- kindLine unless quiet().
++def kindLineQ(a : Int * Int) : Unit =
++  let (kind, val) = a
++  if quiet(()) = 1 then
++    ret ()
++  else
++    tail kindLine(kind, val)
++
+ -- The counters, one word: frames taken (bits 15:0), ARP replies (31:16), echo replies
+ -- (47:32), dropped or skipped (63:48).
+ def cTake(c : Int) : Int =
+@@ -1439,7 +1452,7 @@
+     let sa = txArmAt{m}(td, tsv, j, toInt w2, len)
+     if sa = 0 then
+       let tp1 = mmioWriteD[d, 8, rw, rel] (dv, (tp, cvt U8 64))
+-      let _ = kindLine(kind, val)
++      let _ = kindLineQ(kind, val)
+       tail zPend{d}(dv, tp1, is, zc, k, j, cnt + 1, n, cKind(c, kind), a0, pack ((b2, nx), len) at x : Frm, t1, t2, t3)
+     else
+       tail zBack{d}(dv, tp, is, zc, k, j, cnt, n, c, a0, pack ((b2, nx), len) at x : Frm, t1, t2, t3)

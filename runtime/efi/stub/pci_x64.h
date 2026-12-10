@@ -150,6 +150,12 @@ BusMastering StartBusMastering(uint16_t segment, uint8_t bus, uint8_t dev, uint8
 // nothing when no function was handed out.
 void StopHandedOutBusMastering();
 
+// Whether a bridge between f and the root of its ECAM range is a
+// conventional PCI-to-PCI bridge or a PCI Express-to-PCI/PCI-X bridge:
+// then f's requests may carry the bridge's requester id instead of f's
+// (VT-d 5.1.1), so an interrupt-remapping entry cannot check f's own.
+bool BehindConventionalBridge(const PciFunctionId& f);
+
 // The offset of the capability `id` in f's capability list, or 0 if f has
 // none. Valid after WalkPci.
 uint8_t FindCapability(const PciFunctionId& f, uint8_t id);
@@ -164,16 +170,18 @@ struct MsiState {
   bool msix_was_on;  // MSI-X was enabled, and was turned off
 };
 
-// Makes f signal its interrupts as one MSI message: a write of `vector`
-// (fixed delivery, edge) to the local APIC whose ID is `apic_id`, in
-// physical destination mode (SDM Vol. 3A 13.11.1-13.11.2, p. 13-35). In
+// Makes f signal its interrupts as one MSI message: a write of `data` to
+// `address`, as DmarRemapInterrupt (dmar_x64.h) made them: in remappable
+// format (VT-d 5.1.5.2), or in compatibility format (the vector, fixed
+// delivery, edge, to one local APIC in physical destination mode; SDM Vol.
+// 3A 13.11.1-13.11.2, p. 13-35) when interrupt remapping is off. In
 // order: MSI-X off (a function must not have both on, 6.1.4.3), INTx off
 // (Interrupt Disable, 7.5.1.1.3), MSI off while its address and data are
 // written, then MSI on with one message (Multiple Message Enable 0). A
 // function with per-vector masking keeps its mask bits as they are (0
 // after reset: unmasked). Call it once f's bus mastering is on (an MSI is
 // a memory write). Returns what it read back.
-MsiState EnableMsi(const PciFunctionId& f, uint8_t apic_id, uint8_t vector);
+MsiState EnableMsi(const PciFunctionId& f, uint32_t address, uint16_t data);
 
 // Where f's MSI-X table lies (FindMsixTable).
 struct MsixTable {
@@ -205,13 +213,12 @@ struct MsixState {
 };
 
 // Makes f signal its interrupts through MSI-X table entry 0: a write of
-// `vector` (fixed, edge) to the local APIC `apic_id` (physical destination
-// mode), as EnableMsi does for MSI. In order: MSI off (6.1.4.3), INTx off,
+// `data` to `address`, as EnableMsi does for MSI. In order: MSI off (6.1.4.3), INTx off,
 // MSI-X on with Function Mask set (every vector masked, 6.1.4.5), every
 // other entry's Mask Bit set, entry 0 written and then unmasked, Function
 // Mask cleared. Call it once f's bus mastering is on.
-MsixState EnableMsix(const PciFunctionId& f, const MsixTable& t, uint8_t apic_id,
-                     uint8_t vector);
+MsixState EnableMsix(const PciFunctionId& f, const MsixTable& t, uint32_t address,
+                     uint32_t data);
 
 // Maps device registers [lo, hi) uncached at their own addresses, as
 // FindVirtioNet maps a BAR, and flushes the TLBs and caches.
