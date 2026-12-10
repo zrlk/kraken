@@ -6990,7 +6990,7 @@ wc_rxWaitMask:
 	jb .Lwc_rxWaitMask.stk
 	subq $0, %rsp
 .Lwc_rxWaitMask.entry:
-	movq $63, %rax
+	movq $47, %rax
 	movq %rbp, %rsp
 	popq %rbp
 .Lwc_rxWaitMask.x0:

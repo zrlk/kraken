@@ -1580,7 +1580,7 @@ def duplexText(s : Int) : Int =
     ret 465676101152
 
 def rxWaitMask(u : Unit) : Int =
-  ret 63
+  ret 47
 
 def rxWait{d}(a : Dev[d] * Reg[d, 16, rw] * Int) : Reg[d, 16, rw] * Int * Int =
   let (dv, «%0») = a

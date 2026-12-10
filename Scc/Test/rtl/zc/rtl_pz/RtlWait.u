@@ -2,8 +2,10 @@
 -- (untrusted test code, `scc --host raw` only).  The park version (wait/park/RtlWait.u, for rtl_pzi)
 -- has the same two blocks; the build picks one with -I.
 --
--- rxWaitMask(): IntrMask = 63 = RxOK | RxErr | TxOK | TxErr | RxDescUnavail | LinkChg, as the park
--- version (the status bits are latched whether or not an interrupt is delivered).
+-- rxWaitMask(): IntrMask = 47 = RxOK | RxErr | TxOK | TxErr | LinkChg, as the park version.
+-- RxDescUnavail (16) is left out, as in Linux: on the board it re-latched after every ack while
+-- RE was on with no RX descriptor owned by the NIC, a storm of interrupts.  The status bits latch
+-- whether or not an interrupt is delivered, so rxWait still tests and acknowledges all 63.
 -- rxWait(dv, IntrStatus, n): the core calls it whenever a scan (RX ring and TX completions) made
 -- no progress.  Reads IntrStatus until any of the 63 bits is set or n reads are used; then
 -- acknowledges the WHOLE mask (writes 63, not the value read) and returns (IntrStatus, reads left,
@@ -12,7 +14,7 @@
 -- (IntrStatus, n, 44): IntrStatus read all ones.  This version polls; rtl_pzi uses the park one.
 
 def rxWaitMask(u : Unit) : Int =
-  ret 63
+  ret 47
 
 def rxWait{d}(a : Dev[d] * Reg[d, 16, rw] * Int) : Reg[d, 16, rw] * Int * Int =
   let (dv, is, n) = a
