@@ -1612,6 +1612,19 @@ def xaddRows (cmpxchg : Bool) (w : Width) (dst : Dst w) (src : Reg w) : List Row
     | true, false, false => .CMPXCHG_GPRv_GPRv | true, false, true => .CMPXCHG_MEMv_GPRv
   [row w form [.ofReg src, .ofRm dst]]
 
+/-- The row for `movnti m, src` (`0F C3 /r`, memory only), at 32 and 64 bits (`REX.W`). -/
+def movntiRows (w : Width) (m : AddrExpr) (src : Reg w) : List Row :=
+  match w with
+  | .W32 => [row w .MOVNTI_MEMd_GPR32_1 [.ofReg src, .ofRm (.mem m : Dst w)]]
+  | .W64 => [row w .MOVNTI_MEMq_GPR64 [.ofReg src, .ofRm (.mem m : Dst w)]]
+  | _ => []
+
+/-- The row for `cmpxchg16b m` (`REX.W 0F C7 /1`, memory only), without `lock`. Kraken elaborates
+it at width 64, but neither its semantics nor its printed form depend on the width, so every width
+has this row. -/
+def cmpxchg16bRows (m : AddrExpr) : List Row :=
+  [row .W64 .CMPXCHG16B_MEMdq [.ofRm (.mem m : Dst .W64)]]
+
 /-- The accumulator `al`, `ax`, `eax` or `rax`. -/
 def _root_.Reg.isAcc {w} : Reg w → Bool
   | .low .rax _ => true
@@ -2227,6 +2240,8 @@ def rows (i : Instr) (val : Val) : List Row :=
   | .regular .W64 w (.xchg dst src) => xchgRows w dst src
   | .regular .W64 w (.xadd dst src) => xaddRows false w dst src
   | .regular .W64 w (.cmpxchg dst src) => xaddRows true w dst src
+  | .regular .W64 w (.movnti m src) => movntiRows w m src
+  | .regular .W64 w (.cmpxchg16b m) => cmpxchg16bRows m
   | .regular .W64 _ .cld => [row0 .CLD []]
   | .regular .W64 _ .std => [row0 .STD []]
   | .regular .W64 w (.shld dst src count) => shldRows val w dst src count
@@ -2298,6 +2313,8 @@ def rows (i : Instr) (val : Val) : List Row :=
   | .regular .W32 w (.btc dst src) => rows32 (memOf? dst src) (btcRows val w dst src)
   | .regular .W32 w (.xadd dst src) => rows32 dst.mem? (xaddRows false w dst src)
   | .regular .W32 w (.cmpxchg dst src) => rows32 dst.mem? (xaddRows true w dst src)
+  | .regular .W32 w (.movnti m src) => rows32 (some m) (movntiRows w m src)
+  | .regular .W32 w (.cmpxchg16b m) => rows32 (some m) (cmpxchg16bRows m)
   | .avx .W32 aw (.vmovdqu dst src) => rows32 (avxMem? dst src) (vmovdquRows aw dst src)
   | .regular .W32 w (.mulx hi lo src) => rows32 src.mem? (mulxRows w hi lo src)
   | .regular .W32 w (.shlx d src cnt) => rows32 src.mem? (shiftxRows .shlx w d src cnt)

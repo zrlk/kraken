@@ -652,12 +652,13 @@ where
     | _ =>
       let d : Nat ← rnd 8
       pure (if (← rndBool) then 143 + (d : Int) else -144 - (d : Int))
-  /-- `tzcnt`, `lzcnt`, `popcnt`, `bsf`, `bsr`, `btc`, `xchg`, `xadd` and `cmpxchg`; widths an
-  assembler rejects are generated too. `btc`'s register bit offset into memory is chosen by
-  `placeBitOffset`, and `cmpxchg`'s accumulator often by `placeCompare`. -/
+  /-- `tzcnt`, `lzcnt`, `popcnt`, `bsf`, `bsr`, `btc`, `xchg`, `xadd`, `cmpxchg`, `movnti` and
+  `cmpxchg16b`; widths an assembler rejects are generated too. `btc`'s register bit offset into
+  memory is chosen by `placeBitOffset`, and the accumulator of `cmpxchg` and `cmpxchg16b` often by
+  `placeCompare`. -/
   rndBits : StateT Slots R Instr := do
     let w ← rndWidth
-    match ← (rnd 8 : R Nat) with
+    match ← (rnd 10 : R Nat) with
     | 0 | 1 =>
       let src ← rndRm w
       let d ← rndReg w
@@ -684,6 +685,14 @@ where
       let dst ← rndRm w
       let src ← rndReg w
       return .regular (← rndAw dst) w (if (← rndBool) then .xadd dst src else .cmpxchg dst src)
+    | 8 =>
+      let m ← rndAddr
+      return .regular (← rndAwOf (some m)) w (.movnti m (← rndReg w))
+    | 9 =>
+      let m ← rndAddr
+      -- Kraken elaborates `cmpxchg16b` at width 64; the others print and encode the same.
+      let w ← if (← (rnd 4 : R Nat)) == 0 then pure w else pure .W64
+      return .regular (← rndAwOf (some m)) w (.cmpxchg16b m)
     | _ =>
       -- The accumulator often, on either side or both, for the `90+r` forms.
       let acc : Reg w := .low .rax w
@@ -896,6 +905,7 @@ def AddrExpr.ofInstr : Instr → Option AddrExpr
   | .regular _ _ (.tzcnt _ (.mem m)) | .regular _ _ (.lzcnt _ (.mem m)) | .regular _ _ (.popcnt _ (.mem m))
   | .regular _ _ (.bsf _ (.mem m)) | .regular _ _ (.bsr _ (.mem m)) | .regular _ _ (.btc (.mem m) _) | .regular _ _ (.xchg (.mem m) _) => some m
   | .regular _ _ (.xadd (.mem m) _) | .regular _ _ (.cmpxchg (.mem m) _) => some m
+  | .regular _ _ (.movnti m _) | .regular _ _ (.cmpxchg16b m) => some m
   | .regular _ _ (.push (.regOrMem (.mem m))) | .regular _ _ (.pop (.mem m))
   | .regular _ _ (.jmp (.mem m)) | .regular _ _ (.call (.mem m)) => some m
   | .regular _ _ op => match aluParts op with
@@ -909,13 +919,16 @@ def _root_.Instr.addrWidth : Instr → Width
 
 /-- Point a memory operand into the data memory, most of the time: choose the base register's
 value (or, without a base, the index register's) so that the address lands at a random offset,
-aligned to 16 half of the time. An absolute address is aimed when drawn (`rndAbs`). At a 32-bit
+aligned to 16 half of the time (seven times in eight for `cmpxchg16b`, which faults otherwise). An absolute address is aimed when drawn (`rndAbs`). At a 32-bit
 address size only the low halves count, so the register set gets random upper bits. -/
 def placeMemory (i : Instr) (val : Val) (s : MachineData) : R MachineData := do
   let some ⟨base, idx, disp⟩ := AddrExpr.ofInstr i | return s
   let d := val disp
   if (← rnd 8) == 0 then return s
-  let off ← if (← rndBool) then pure (16 * (← rnd (memSize / 16 - 1))) else rnd (memSize - 16)
+  let aligned ← match i with
+    | .regular _ _ (.cmpxchg16b _) => pure ((← rnd 8) != 0)
+    | _ => rndBool
+  let off ← if aligned then pure (16 * (← rnd (memSize / 16 - 1))) else rnd (memSize - 16)
   let target := memBase + BitVec.ofNat 64 off - d.toBitVec
   let upper ← if i.addrWidth == .W32 then pure (BitVec.ofNat 64 ((← rnd (2 ^ 32)) * 2 ^ 32)) else pure 0
   match base, idx with
@@ -1122,6 +1135,7 @@ comparison succeeds. The destination is read from the state (its register or the
 `placeMemory` aimed at); when it is a high-byte register or its address uses `rax`, the state is
 left alone. -/
 def placeCompare (i : Instr) (val : Val) (upper : BitVec 64) (s : MachineData) : R MachineData := do
+  if let .regular aw _ (.cmpxchg16b m) := i then return ← placeCompare16 aw m
   let ⟨aw, w, dst⟩ ← match i with
     | .regular aw w (.cmpxchg dst _) => pure (⟨aw, w, dst⟩ : (_ : Width) × (w : Width) × RegOrMem w)
     | _ => return s
@@ -1138,6 +1152,18 @@ def placeCompare (i : Instr) (val : Val) (upper : BitVec 64) (s : MachineData) :
         some (bs.foldr (fun b acc => acc * 256 + b.toNat) 0)
   let some d := raw | return s
   return setLow s .rax n d
+where
+  /-- For `cmpxchg16b`: `rdx:rax` set to the 16 bytes at the operand, unless its address uses
+  `rax` or `rdx`. -/
+  placeCompare16 (aw : Width) (m : AddrExpr) : R MachineData := do
+    if (← rnd 3) == 0 then return s
+    let uses (r : Reg64) := m.base.any (fun b => match b with | .reg q => q == r | _ => false) ||
+      m.idx.any (·.reg == r)
+    if uses .rax || uses .rdx then return s
+    let some a := eaOf aw val s upper m | return s
+    let some bs := s.dmem.loadBytes a 16 | return s
+    let v := bs.foldr (fun b acc => acc * 256 + b.toNat) 0
+    return { s with regs := (s.regs.set64 .rax (BitVec.ofNat 64 v)).set64 .rdx (BitVec.ofNat 64 (v / 2 ^ 64)) }
 
 /-- A random starting state for `i` placed at `pc` with `len` bytes. -/
 def rndStateFor (i : Instr) (val : Val) (pc : BitVec 64) (len : Nat) : R MachineData := do
@@ -1443,6 +1469,8 @@ def withSymbols (sl : Slots) (i : Instr) : Instr :=
   | .regular aw w (.xchg d s) => .regular aw w (.xchg (rm d) s)
   | .regular aw w (.xadd d s) => .regular aw w (.xadd (rm d) s)
   | .regular aw w (.cmpxchg d s) => .regular aw w (.cmpxchg (rm d) s)
+  | .regular aw w (.movnti a s) => .regular aw w (.movnti (addr a) s)
+  | .regular aw w (.cmpxchg16b a) => .regular aw w (.cmpxchg16b (addr a))
   | .regular aw w (.setcc cc d) => .regular aw w (.setcc cc (rm d))
   | .regular aw w (.push s) =>
     .regular aw w (.push (match s with | .imm c => .imm (f c) | .regOrMem r => .regOrMem (rm r)))

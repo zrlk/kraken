@@ -1786,6 +1786,14 @@ theorem xadd_rows_ok (cmpxchg : Bool) (w : Width) (dst : Dst w) (src : Reg w) :
   simp only [xaddRows, List.mem_singleton] at hr; subst hr
   cases cmpxchg <;> cases w <;> rcases dst with d | m <;> rowOk
 
+theorem movnti_rows_ok (w : Width) (m : AddrExpr) (src : Reg w) : ∀ r ∈ movntiRows w m src, r.Ok := by
+  intro r hr
+  cases w <;> simp only [movntiRows, List.mem_singleton, List.not_mem_nil] at hr <;> subst hr <;> rowOk
+
+theorem cmpxchg16b_rows_ok (m : AddrExpr) : ∀ r ∈ cmpxchg16bRows m, r.Ok := by
+  intro r hr
+  simp only [cmpxchg16bRows, List.mem_singleton] at hr; subst hr; rowOk
+
 /-- Legacy prefixes added to a row keep it `Ok`, given a second `66` only with the first. -/
 theorem Row.Ok.withPre {r : Row} (h : r.Ok) (osz2 : Bool) (seg : Option SegPrefix)
     (h2 : osz2 = true → r.base.osz = true) : (r.withPre osz2 seg).Ok :=
@@ -1929,6 +1937,8 @@ theorem rows_ok64_regular (w : Width) (op : Operation w) (val : Val) (hi : op.ve
   case xchg => exact xchg_rows_ok _ _ _
   case xadd => exact xadd_rows_ok false _ _ _
   case cmpxchg => exact xadd_rows_ok true _ _ _
+  case movnti => exact movnti_rows_ok _ _ _
+  case cmpxchg16b => exact cmpxchg16b_rows_ok _
   -- Not yet encoded (kraken#309): no rows.
   all_goals intro r hr; cases hr
 
@@ -2046,6 +2056,8 @@ theorem rows_ok32 (i : Instr) (val : Val) (hi : i.addr64 = false) (hl : i.legacy
     case btc dst src => exact rows32_ok _ _ (rows_ok64_regular w (.btc dst src) val rfl)
     case xadd dst src => exact rows32_ok _ _ (rows_ok64_regular w (.xadd dst src) val rfl)
     case cmpxchg dst src => exact rows32_ok _ _ (rows_ok64_regular w (.cmpxchg dst src) val rfl)
+    case movnti m src => exact rows32_ok _ _ (rows_ok64_regular w (.movnti m src) val rfl)
+    case cmpxchg16b m => exact rows32_ok _ _ (rows_ok64_regular w (.cmpxchg16b m) val rfl)
     case mulx | rorx | shlx | shrx | sarx => simp [Instr.legacy, Operation.vex] at hl
     all_goals intro r hr; cases hr
   case avx.W32 =>

@@ -2837,6 +2837,36 @@ theorem xadd_encodable (cmpxchg : Bool) (w : Width) (dst : Dst w) (src : Reg w) 
   rw [encodings_isEmpty, hrows, hscope, henc]
   simp only [xaddRows, List.any_cons, List.any_nil, Bool.or_false, rr_rows_encodable, Bool.and_assoc]
 
+theorem rows_movnti (w : Width) (m : AddrExpr) (src : Reg w) (val : Val) :
+    rows (.regular .W64 w (.movnti m src)) val = movntiRows w m src := rfl
+
+theorem rows_cmpxchg16b (w : Width) (m : AddrExpr) (val : Val) :
+    rows (.regular .W64 w (.cmpxchg16b m)) val = cmpxchg16bRows m := rfl
+
+theorem movnti_encodable (w : Width) (m : AddrExpr) (src : Reg w) (val : Val) :
+    (encodings (.regular .W64 w (.movnti m src)) val).isEmpty =
+      !((Instr.regular .W64 w (.movnti m src)).inScope && (Instr.regular .W64 w (.movnti m src)).isEncodable val) := by
+  have hb : ∀ a b : Width, (a == b) = decide (a = b) := by intro a b; cases a <;> cases b <;> rfl
+  rw [encodings_isEmpty, rows_movnti]
+  show _ = !(m.inScope && ((w == .W32 || w == .W64) && m.ok val && rexOk w (src.needsRex || m.needsRex) false))
+  cases w
+  · simp [movntiRows, hb]
+  · simp [movntiRows, hb]
+  all_goals
+    simp only [movntiRows, List.any_cons, List.any_nil, Bool.or_false, rr_rows_encodable]
+    cases src
+    all_goals simp [RegOrMem.inScope, RegOrMem.ok, RegOrMem.needsRex, RegOrMem.isHigh, Reg.isHigh, hb, Bool.or_assoc]
+
+theorem cmpxchg16b_encodable (w : Width) (m : AddrExpr) (val : Val) :
+    (encodings (.regular .W64 w (.cmpxchg16b m)) val).isEmpty =
+      !((Instr.regular .W64 w (.cmpxchg16b m)).inScope && (Instr.regular .W64 w (.cmpxchg16b m)).isEncodable val) := by
+  rw [encodings_isEmpty, rows_cmpxchg16b]
+  show _ = !(m.inScope && m.ok val)
+  simp only [cmpxchg16bRows, List.any_cons, List.any_nil, Bool.or_false]
+  rw [row_encode_isSome _ _ _ _ (by simp [Place.disjoint, Place.usesR, Place.usesB]), rexInfo_ofRm]
+  simp only [rexOk, RegOrMem.inScope, RegOrMem.ok, RegOrMem.needsRex, RegOrMem.isHigh]
+  by_cases h1 : m.inScope = true <;> by_cases h2 : m.ok val = true <;> simp [h1, h2]
+
 theorem rows_xchg (w : Width) (dst : Dst w) (src : Reg w) (val : Val) :
     rows (.regular .W64 w (.xchg dst src)) val = xchgRows w dst src := rfl
 
@@ -3086,6 +3116,12 @@ theorem encodings_isEmpty_iff (i : Instr) (val : Val) :
       case cmpxchg dst src =>
         exact encodings32_isEmpty _ (.regular .W64 w (.cmpxchg dst src)) dst.mem? val rfl rfl rfl
           (inScope_of_memInScope32 dst) (xadd_encodable true _ _ _ _ _ (fun _ => rfl) rfl rfl)
+      case movnti m src =>
+        exact encodings32_isEmpty _ (.regular .W64 w (.movnti m src)) (some m) val rfl rfl rfl
+          (inScope_of_memInScope32 (.mem (w := w) m)) (movnti_encodable _ _ _ _)
+      case cmpxchg16b m =>
+        exact encodings32_isEmpty _ (.regular .W64 w (.cmpxchg16b m)) (some m) val rfl rfl rfl
+          (inScope_of_memInScope32 (.mem (w := w) m)) (cmpxchg16b_encodable _ _ _)
       case rorx d src c =>
         exact encodings32_isEmpty _ (.regular .W64 w (.rorx d src c)) src.mem? val rfl rfl rfl
           (inScope_of_memInScope32 src) (rorx_encodable _ _ _ _ _)
@@ -3153,6 +3189,8 @@ theorem encodings_isEmpty_iff (i : Instr) (val : Val) :
     case xchg => exact xchg_encodable _ _ _ _
     case xadd => exact xadd_encodable false _ _ _ _ _ (fun _ => rfl) rfl rfl
     case cmpxchg => exact xadd_encodable true _ _ _ _ _ (fun _ => rfl) rfl rfl
+    case movnti => exact movnti_encodable _ _ _ _
+    case cmpxchg16b => exact cmpxchg16b_encodable _ _ _
     case push => exact push_encodable _ _ _
     case pop => exact pop_encodable _ _ _
     case jmp => exact branch_encodable _ false _ _ _ rfl rfl rfl

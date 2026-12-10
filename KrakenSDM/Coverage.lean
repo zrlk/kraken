@@ -89,8 +89,8 @@ def opCoverage : List (Name × Coverage) :=
    (`btc, .proved), (`xchg, .proved),
    -- `xadd`, `cmpxchg` without `lock`.
    (`xadd, .proved), (`cmpxchg, .proved),
-   -- `movnti`, `cmpxchg16b` without `lock`: not yet mapped.
-   (`movnti, .unmapped), (`cmpxchg16b, .unmapped), (`rorx, .proved), (`shlx, .proved),
+   -- `movnti`, `cmpxchg16b` without `lock`.
+   (`movnti, .tested), (`cmpxchg16b, .tested), (`rorx, .proved), (`shlx, .proved),
    (`shrx, .proved), (`sarx, .proved), (`cld, .proved),
    (`std, .proved), (`jcc, .proved),
    -- `jrcxz` (kraken#255): `JRCXZ_RELBRb` (`E3 cb`) and, at a 32-bit address size,
