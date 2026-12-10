@@ -958,13 +958,13 @@ void QuiesceHandedOutInterrupts() {
   // unmasked for kExitDrainMs on this CPU, which the vector targets (the
   // BSP). The window also covers a delivery path that keeps no PCIe
   // ordering with the read (an emulator's interrupt injection). What can
-  // run in it: the timer (vector 32: reloads the count, EOI), the
-  // RTL8168's vector (counted; Rtl8168Interrupt does nothing, a line runs
+  // run in it: the RTL8168's vector (counted; Rtl8168Interrupt does nothing, a line runs
   // nothing now), the self-test and forge vectors (counted, empty), and a
   // stray vector (counted once, EOI); none enters the unit or writes its
-  // memory. PARK_TEST_TICKS's timer unparks a unit thread (a TCB store),
-  // and LINE_SELFTEST's tick sends its own line, whose closure is not
-  // cleared here, so a test image built with either gets no window.
+  // memory. The timer is not armed (tickless); the builds that arm it get no
+  // window: PARK_TEST_TICKS's tick unparks a unit thread (a TCB store), and
+  // LINE_SELFTEST's tick sends its own line, whose closure is not cleared
+  // here.
   if (KRAKEN_PARK_TEST_TICKS != 0 || KRAKEN_LINE_SELFTEST != 0) return;
   if (readgsqword(offsetof(Cpu, lapic_id)) != gCpus[0].lapic_id || gTicksPerSecond == 0) return;
   const uint64_t limit = gTicksPerSecond / 1000 * kExitDrainMs;
@@ -1309,6 +1309,56 @@ static __attribute__((noinline)) uint64_t DeepFrame(uint64_t floor) {
 }
 #endif
 
+// The timer is tickless: no CPU arms it, so with one runnable thread nothing
+// interrupts the unit and a parked or idle CPU stays halted until a device
+// interrupt or an IPI. Only the builds whose test needs a tick
+// (PARK_TEST_TICKS, LINE_SELFTEST) arm the BSP's timer: one-shot, one
+// period ahead, re-armed by its interrupt. The period is a real time,
+// kTickHz from the TSC rate. TSC-deadline mode when CPUID.1:ECX[24] says
+// the CPU has it (LVT timer mode 10b, IA32_TSC_DEADLINE; SDM Vol. 3A
+// 13.5.4.1); otherwise the LAPIC one-shot, with the count for one period
+// measured against the TSC once.
+constexpr bool kTickHook = KRAKEN_PARK_TEST_TICKS != 0 || KRAKEN_LINE_SELFTEST != 0;
+constexpr uint64_t kTickHz = 10000;
+constexpr uint32_t kTimerVector = 32;
+constexpr uint32_t kLapicTimerCurrentCount = 0x390 >> 2;
+constexpr uint32_t kLvtTimerTscDeadline = 2u << 17;
+constexpr uint32_t kTscDeadlineMsr = 0x6E0;
+static bool gTickTscDeadline = false;
+static uint32_t gTickCount = 0;  // LAPIC one-shot: the count for one period
+
+// One period ahead on this CPU.
+static void ArmTick(volatile uint32_t* lapic) {
+  if (gTickTscDeadline) {
+    wrmsr(kTscDeadlineMsr, rdtsc() + gTicksPerSecond / kTickHz);
+  } else {
+    lapic[kLapicTimerInitialCount] = gTickCount;
+  }
+}
+
+// The test builds' tick, on the BSP: the mode, then the first period.
+static void StartTick(volatile uint32_t* lapic) {
+  if (gTicksPerSecond / kTickHz == 0) PANIC("tick: no TSC rate");
+  uint32_t eax, ebx, ecx, edx;
+  __cpuid(1, eax, ebx, ecx, edx);
+  gTickTscDeadline = (ecx >> 24) & 1;
+  if (gTickTscDeadline) {
+    lapic[kLapicLvtTimer] = kTimerVector | kLvtTimerTscDeadline;
+    // The xAPIC write before the MSR write (SDM Vol. 3A 13.5.4.1).
+    __asm__ volatile("mfence" ::: "memory");
+  } else {
+    lapic[kLapicLvtTimer] = kTimerVector | kLapicDisable;
+    lapic[kLapicTimerInitialCount] = 0xFFFFFFFF;
+    const uint64_t start = rdtsc();
+    while (rdtsc() - start < gTicksPerSecond / kTickHz) cpu_relax();
+    gTickCount = 0xFFFFFFFF - lapic[kLapicTimerCurrentCount];
+    if (gTickCount == 0) gTickCount = 1;
+    lapic[kLapicTimerInitialCount] = 0;
+    lapic[kLapicLvtTimer] = kTimerVector;
+  }
+  ArmTick(lapic);
+}
+
 #if KRAKEN_PARK_TEST_TICKS
 // PARK_TEST_TICKS=k (build.sh): the BSP's timer interrupt unparks the unit's
 // main thread every k ticks, as a device's handler would (scc_rt_unpark,
@@ -1341,8 +1391,8 @@ extern "C" void InterruptStub(uint64_t vector) {
     // (SDM Vol. 3A 13.9, p. 13-33).
     return;
   }
-  if (vector == 32) {
-    // lapic timer vector
+  if (vector == kTimerVector) {
+    // lapic timer vector: only the test builds' tick (kTickHook) arms it.
     auto lapic_id = readgsqword(offsetof(Cpu, lapic_id));
     auto lapic = (uint32_t* volatile)readgsqword(offsetof(Cpu, lapic));
     // ever_tripped |= (1ULL << lapic_id);
@@ -1366,7 +1416,7 @@ extern "C" void InterruptStub(uint64_t vector) {
       SccRtUnpark(gParkTestThread);
     }
 #endif
-    lapic[kLapicTimerInitialCount] = 1;
+    if (kTickHook && lapic_id == gCpus[0].lapic_id) ArmTick(lapic);
     lapic[kLapicEndOfInterrupt] = 0;
   } else if (vector > 32 && IrqDispatch(vector)) {
     // A registered vector (irq_x64.h): the EOI after its handler.
@@ -2229,14 +2279,13 @@ extern "C" void CpuEntryPoint(Cpu* self) {
     self->lapic = (uint32_t* volatile)Map4kPage(
         (uint64_t)self->lapic, lapic_base_phy, PageType::kUncacheable,
         /*remap_ok=*/true, /*no_alloc=*/true);
-    ResetApic(self);
-    self->lapic[kLapicTimerInitialCount] = 1;  // arm timer
+    ResetApic(self);  // the timer stays unarmed (tickless)
   } else {
     //SV(&self);
     //bfi::DisplayString(">>>>>>>> bsp entry point <<<<<<<<<");
     DisplayString("BSP entry point\n");
     ResetApic(self);
-    self->lapic[kLapicTimerInitialCount] = 1;  // arm timer
+    if (kTickHook) StartTick(self->lapic);  // else unarmed (tickless)
   }
   DebugSetActiveStatus();
   if (self->is_bsp) {
