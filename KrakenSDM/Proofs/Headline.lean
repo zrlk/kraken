@@ -232,7 +232,7 @@ theorem proved_of_encodable (i : Instr) (val : Val) (hx : i.excluded = false)
       case tzcnt _ src | lzcnt _ src | popcnt _ src | bsr _ src | bsf _ src => exact scope_of h
       case btc => exact scope_of h
       case xadd | cmpxchg => exact scope_of h
-      case movnti | cmpxchg16b => exact absurd hx.symm Bool.false_ne_true
+      case movnti | cmpxchg16b => exact scope_of h
       case rorx | shlx | shrx | sarx => exact scope_of h
       case jrcxz => rfl
       all_goals exact absurd h Bool.false_ne_true
@@ -295,7 +295,7 @@ theorem proved_of_encodable (i : Instr) (val : Val) (hx : i.excluded = false)
       · rfl
       · exact absurd h Bool.false_ne_true
     case xadd | cmpxchg => exact scope_of h
-    case movnti | cmpxchg16b => exact absurd hx.symm Bool.false_ne_true
+    case movnti | cmpxchg16b => exact scope_of h
     all_goals exact absurd h Bool.false_ne_true
   · cases aw
     case W32 =>

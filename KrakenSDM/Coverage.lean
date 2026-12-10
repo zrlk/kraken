@@ -90,7 +90,7 @@ def opCoverage : List (Name × Coverage) :=
    -- `xadd`, `cmpxchg` without `lock`.
    (`xadd, .proved), (`cmpxchg, .proved),
    -- `movnti`, `cmpxchg16b` without `lock`.
-   (`movnti, .tested), (`cmpxchg16b, .tested), (`rorx, .proved), (`shlx, .proved),
+   (`movnti, .proved), (`cmpxchg16b, .proved), (`rorx, .proved), (`shlx, .proved),
    (`shrx, .proved), (`sarx, .proved), (`cld, .proved),
    (`std, .proved), (`jcc, .proved),
    -- `jrcxz` (kraken#255): `JRCXZ_RELBRb` (`E3 cb`) and, at a 32-bit address size,
@@ -214,6 +214,7 @@ def opProved : (w : Width) → Operation w → Bool
   | _, .xchg (.reg _) _ => true
   -- Without `lock`.
   | _, .xadd dst _ | _, .cmpxchg dst _ => dst.inScope
+  | _, .movnti m _ | _, .cmpxchg16b m => m.inScope
   | _, .nop _ => true
   | _, .mov dst src => aluShape dst src
   | w, .movsx (.reg _) src | w, .movzx (.reg _) src => w != .W8 && src.inScope
@@ -430,6 +431,10 @@ none (an absolute address, or an index alone), with or without an index, or `rip
 - `xadd` and `cmpxchg` without `lock` at every width, into a register or a memory operand in
   scope; into memory also at a 32-bit address size (`67`), every operand `AddrExpr.inScope32`
   admits;
+- `movnti` at 32 and 64 bits into a memory operand in scope (the non-temporal hint changes nothing
+  observable); also at a 32-bit address size (`67`), every operand `AddrExpr.inScope32` admits;
+- `cmpxchg16b` without `lock` on a memory operand in scope, faulting on both sides unless it is
+  16-byte aligned; also at a 32-bit address size (`67`), every operand `AddrExpr.inScope32` admits;
 - `nop` of any length (one instruction of 1 to 11 bytes; no other length has an encoding), against
   the interim spec `interim/NOP.xml`;
 - `mov` at every width, in the shapes `aluShape` admits, with any constant as the immediate, and
@@ -561,6 +566,7 @@ def _root_.Instr.proved : Instr → Bool
   | .regular .W32 _ (.bsf _ src) | .regular .W32 _ (.bsr _ src) => memInScope32 src.mem?
   | .regular .W32 _ (.btc dst src) => memInScope32 (memOf? dst src)
   | .regular .W32 _ (.xadd dst _) | .regular .W32 _ (.cmpxchg dst _) => memInScope32 dst.mem?
+  | .regular .W32 _ (.movnti m _) | .regular .W32 _ (.cmpxchg16b m) => memInScope32 (some m)
   | .regular .W32 _ (.rorx _ src _) | .regular .W32 _ (.shlx _ src _) | .regular .W32 _ (.shrx _ src _)
   | .regular .W32 _ (.sarx _ src _) => memInScope32 src.mem?
   | .avx .W32 _ (.vmovaps dst src) | .avx .W32 _ (.vmovdqa dst src) => memInScope32 (avxMem? dst src)
