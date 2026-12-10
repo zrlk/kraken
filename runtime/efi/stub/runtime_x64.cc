@@ -12,7 +12,10 @@
 #include "x64.h"
 #include "debug.h"
 #include "stub.h"  // halt_forever
-#include "windows_x64.h"  // kTcbWindowBase, kTcbWindowLimit
+#include "thread_x64.h"  // the thread routines, ThreadsAddMain, ThreadReport
+#include "page_alloc_x64.h"  // PageAlloc, PageAllocForUnit, PagesAvailableForUnit
+#include "windows_x64.h"  // kSlotWindowBase, kSlotWindowBytes, kSlotStride, kTcbPrefix, kColourMask
+#include "x64_mmu.h"  // Map4kPage
 #if KRAKEN_GC_DUMP
 #include "gctab_x64.h"
 #endif
@@ -64,13 +67,16 @@ static_assert(offsetof(Cpu, stack_top) == 0, "runtime.asm reads it at gs:0");
 
 /* The end of the unit, after its terminal frame: interrupts masked, bus
    mastering off for the functions handed out (StopHandedOutBusMastering), the
-   faults the IOMMU recorded during the unit's run printed (there is no
+   unit's lendable buffers counted by state (DevMemReportAtEnd: a buffer
+   still lent is one the unit did not take back), the faults the IOMMU
+   recorded during the unit's run printed (there is no
    fault interrupt, dmar_x64.h; a device write the unit's read-only
    mappings blocked shows only there), the CPU's status mark idle, halted
    for good. Every ending (exit, abort, fault) comes here. */
 [[noreturn]] static void HaltUnit() {
   disable_interrupts();
   StopHandedOutBusMastering();
+  DevMemReportAtEnd();
   PollDmarFaults("at the unit's end");
   DebugSetIdleStatus();
   halt_forever();
@@ -181,14 +187,7 @@ KRAKEN_SCC_ABI uint64_t SccRtAlloc(uint64_t h, uint64_t k, uint64_t u) {
   return slab + trace_bytes + 8;
 }
 
-/* The routines this kernel does not provide yet (threads): a call is a fault (UnitFault: a fault frame with the slot and the
-   unit's return address), not a PANIC, so that it is an outcome a harness
-   reads and the unit's end is the same as for any other fault. */
-#define NotProvided(slot) \
-  UnitFault(slot, UnitReturnAddress(), \
-            "this kernel does not provide the routine")
-
-[[noreturn]] KRAKEN_SCC_ABI void SccRtAllocTcb() { NotProvided(kSccRtAllocTcb); }
+// Slot 1, scc_rt_alloc_tcb: thread_x64.cc.
 
 /* scc_rt_print(p, n): the n bytes from p, as one out frame on the serial
    port (debug.h, "Serial frames"), and drawn on the screen. On Linux, scc's
@@ -198,41 +197,40 @@ KRAKEN_SCC_ABI void SccRtPrint(const uint8_t* p, uint64_t n) {
   ScreenChars(reinterpret_cast<const char*>(p), n);
 }
 
-/* scc_rt_park() and scc_rt_unpark(t), for threads on one CPU: the TCB's
-   permit word (SccTcb::permit, 0 or 1) is the whole state, as on Linux,
-   where it is also the futex word (scc's parkF and unparkF,
-   Scc/Lower/Runtime.lean). park takes the permit if it is set (exchange
-   with 0) and returns; else this CPU halts with interrupts enabled until
-   an interrupt, and tries again. The test and the halt run with interrupts
-   masked, and STI holds off interrupts until after the instruction that
-   follows it (SDM Vol. 2B STI, p. 4-674), so `sti; hlt` cannot lose an
-   unpark made by an interrupt handler between them: that interrupt ends
-   the HLT. unpark is a release store of 1 into t's permit, so it may run
-   in an interrupt handler (irq_x64.h). A wake that finds no permit is a
-   spurious wake (the timer interrupts often); they are counted.
-   An unpark from another CPU is seen at this CPU's next interrupt. */
-uint64_t gParkCalls = 0;
-uint64_t gParkSpuriousWakes = 0;
+/* scc_rt_park (slot 3): thread_x64.cc. Its counts, per CPU (Cpu::
+   park_calls, park_spurious), printed when the unit ends: park calls, and
+   wakes from the idle wait that found no thread to run (an interrupt whose
+   handler unparked nothing; the timer is not armed but in the test builds
+   that need a tick, stub_x64.cc). */
 
-KRAKEN_SCC_ABI void SccRtPark() {
-  SccTcb* self;
-  __asm__ volatile("movq %%fs:0, %0" : "=r"(self));  // SccTcb::self
-  uint64_t rflags;
-  __asm__ volatile("pushfq; popq %0; cli" : "=r"(rflags)::"memory");
-  ++gParkCalls;
-  while (__atomic_exchange_n(&self->permit, 0, __ATOMIC_ACQUIRE) == 0) {
-    __asm__ volatile("sti; hlt; cli" ::: "memory");
-    if (__atomic_load_n(&self->permit, __ATOMIC_RELAXED) == 0) ++gParkSpuriousWakes;
-  }
-  if (rflags & 0x200) __asm__ volatile("sti" ::: "memory");
+/* scc_rt_unpark(t) (slot 4) sets t's permit and, if t is blocked, puts it
+   on this CPU's wake list (ThreadUnparkTcb), lock-free, so it may run in an
+   interrupt handler (irq_x64.h); t runs at the next scheduling point
+   (thread_x64.h). A wake from another CPU would need an IPI (T3; no caller
+   does that yet). */
+/* The slot window's start and its high-water mark: the end of the last
+   slot AllocSlot has handed out (so [0], [1] bound every TCB). AllocSlot
+   raises the mark, with a release store, only once the slot's pages are
+   mapped and its TCB set up, and slots are handed out in order under one
+   lock, so every slot below the mark is mapped and set up.
+   SccKabiEntry4 reads both. Telling live threads apart (an exited thread's
+   slot passes too) is the slot's live bit, with the thread table (TD8). */
+extern "C" uint64_t gSlotWindowBounds[2];
+uint64_t gSlotWindowBounds[2] = {kSlotWindowBase, kSlotWindowBase};
+
+// Whether a, a ThreadId with its colour stripped, is the TCB of a slot
+// AllocSlot has handed out: kTcbPrefix bytes into a slot below the mark.
+bool IsSlotTcb(uint64_t a) {
+  return a >= gSlotWindowBounds[0] && a < __atomic_load_n(&gSlotWindowBounds[1], __ATOMIC_ACQUIRE) &&
+         (a - kSlotWindowBase) % kSlotStride == kTcbPrefix;
 }
 
+extern "C" KRAKEN_SCC_ABI void ThreadUnparkTcb(SccTcb* t);  // below
+
 KRAKEN_SCC_ABI void SccRtUnpark(SccTcb* t) {
-  uint64_t a = reinterpret_cast<uint64_t>(t);
-  if (a < kTcbWindowBase || a >= kTcbWindowLimit || a % 8 != 0) {
-    UnitFault(kSccRtUnpark, UnitReturnAddress(), "the thread is not a TCB");
-  }
-  __atomic_store_n(&t->permit, 1, __ATOMIC_RELEASE);
+  uint64_t a = reinterpret_cast<uint64_t>(t) & ~kColourMask;  // any colour (start.h)
+  if (!IsSlotTcb(a)) UnitFault(kSccRtUnpark, UnitReturnAddress(), "the thread is not a TCB");
+  ThreadUnparkTcb(reinterpret_cast<SccTcb*>(a));
 }
 
 /* scc_rt_abort(k): the abort outcome, with scc's abort code k (on Linux,
@@ -242,7 +240,7 @@ KRAKEN_SCC_ABI void SccRtUnpark(SccTcb* t) {
   UnitAbort(k, UnitReturnAddress());
 }
 
-[[noreturn]] KRAKEN_SCC_ABI void SccRtExitThread() { NotProvided(kSccRtExitThread); }
+// Slot 6, scc_rt_exit_thread: thread_x64.cc.
 
 /* scc_rt_exit_process(status): main's result (on Linux, exit_group, which
    keeps status mod 256). There is no process to return to: send the status
@@ -251,13 +249,15 @@ KRAKEN_SCC_ABI void SccRtUnpark(SccTcb* t) {
    masked. On the kernel stack, as scc_rt_abort. */
 [[noreturn]] KRAKEN_SCC_ABI static void ExitOnKernelStack(uint64_t status, uint64_t, uint64_t) {
   disable_interrupts();
+  QuiesceHandedOutInterrupts();  // irq_x64.h: the last messages taken, then masked again
   StackReport();
   IrqPrintCounts(); KRAKEN_TSC_HOOK(TscReport());  // TSC=1: tsc_x64.h
-  if (gParkCalls != 0) {
+  ThreadReport();
+  if (readgsqword(offsetof(Cpu, park_calls)) != 0) {
     DisplayString("park: calls ");
-    DisplayUint64(gParkCalls);
+    DisplayUint64(readgsqword(offsetof(Cpu, park_calls)));
     DisplayString(", spurious wakes ");
-    DisplayUint64(gParkSpuriousWakes);
+    DisplayUint64(readgsqword(offsetof(Cpu, park_spurious)));
     DisplayString("\n");
   }
   SerialFrame(kSerialFrameExit, &status, sizeof status);
@@ -275,11 +275,8 @@ KRAKEN_SCC_ABI void SccRtUnpark(SccTcb* t) {
 // scc_rt_grow: stack_x64.cc (and runtime.asm for scc_rt_grow's entry).
 
 
-[[noreturn]] KRAKEN_SCC_ABI void SccRtThreadReserve() { NotProvided(kSccRtThreadReserve); }
-
-[[noreturn]] KRAKEN_SCC_ABI void SccRtThreadInit() { NotProvided(kSccRtThreadInit); }
-
-[[noreturn]] KRAKEN_SCC_ABI void SccRtSpawn() { NotProvided(kSccRtSpawn); }
+// Slots 11, 12 and 13, scc_rt_thread_reserve, scc_rt_thread_init and
+// scc_rt_spawn: thread_x64.cc.
 
 // Slot 17, scc_rt_rebind: line_x64.cc (SccRtRebind). Slots 18-23, the
 // lendable buffers: devmem_x64.cc.
@@ -464,21 +461,151 @@ static_assert(offsetof(Cpu, isr_stack_top) == 16, "KRAKEN_KABI_GUARD reads it at
 
 /* Slot 4's entry (scc_rt_unpark), for thread and handler context alike: no
    access to %fs, no stack switch, nothing on any stack but the caller's
-   return address. It checks that t (rdi) is an 8-aligned address in the TCB
-   window, as SccRtUnpark does, and stores 1 into t's permit (a plain store
-   is a release store on x86-64); else SccRtUnparkRefused ends the unit. */
-extern "C" const uint64_t gTcbWindowBounds[2];
-const uint64_t gTcbWindowBounds[2] = {kTcbWindowBase, kTcbWindowLimit};
-extern "C" [[noreturn]] KRAKEN_SCC_ABI void SccRtUnparkRefused(uint64_t, uint64_t ret) {
+   return address. As SccRtUnpark does, it strips t's colour (rdi) and checks
+   that it is the TCB of a slot below the high-water mark
+   (gSlotWindowBounds): kTcbPrefix bytes into a slot, that is, as the
+   window's base is a multiple of kSlotStride, its low 14 bits equal
+   kTcbPrefix. Then it stores 1 into t's permit (a plain store is a
+   release store on x86-64); else SccRtUnparkRefused ends
+   the unit. It uses %r11 as scratch: caller-saved under the routines'
+   convention (start.h, KRAKEN_SCC_ABI: sysv), and scc's trampoline has just
+   used it for the routine table's address. */
+static_assert(~kColourMask == 0xFFFF8FFFFFFFFFFFULL, "SccKabiEntry4's mask");
+static_assert(kSlotStride == 0x4000 && kTcbPrefix == 0x100 && kSlotWindowBase % kSlotStride == 0,
+              "SccKabiEntry4's test");
+#if KRAKEN_UNPARK_SELFTEST
+// While set, a refusal is counted and returns to the entry's caller
+// (UnparkSelfTest), so that one image can try every refused address.
+static bool gUnparkProbe = false;
+static uint64_t gUnparkRefusals = 0;
+#define KRAKEN_UNPARK_REFUSED_NORETURN
+#else
+#define KRAKEN_UNPARK_REFUSED_NORETURN [[noreturn]]
+#endif
+extern "C" KRAKEN_UNPARK_REFUSED_NORETURN KRAKEN_SCC_ABI void SccRtUnparkRefused(uint64_t,
+                                                                               uint64_t ret) {
+#if KRAKEN_UNPARK_SELFTEST
+  if (gUnparkProbe) {
+    ++gUnparkRefusals;
+    return;  // to the caller of SccKabiEntry4, which jumped here
+  }
+#endif
   UnitFault(kSccRtUnpark, ret, "the thread is not a TCB");
 }
 static_assert(offsetof(SccTcb, permit) == 16, "SccKabiEntry4 stores at 16(%rdi)");
 __asm__(".text\n.globl SccKabiEntry4\nSccKabiEntry4:\n"
-        "  cmpq gTcbWindowBounds(%rip), %rdi\n  jb 1f\n"
-        "  cmpq gTcbWindowBounds+8(%rip), %rdi\n  jae 1f\n"
-        "  testq $7, %rdi\n  jnz 1f\n"
-        "  movq $1, 16(%rdi)\n  ret\n"
+        "  movabsq $0xFFFF8FFFFFFFFFFF, %r11\n  andq %r11, %rdi\n"
+        "  cmpq gSlotWindowBounds(%rip), %rdi\n  jb 1f\n"
+        "  cmpq gSlotWindowBounds+8(%rip), %rdi\n  jae 1f\n"
+        "  movl %edi, %r11d\n  andl $0x3FFF, %r11d\n  cmpl $0x100, %r11d\n  jne 1f\n"
+        "  jmp ThreadUnparkTcb\n"
         "1:\n  movq (%rsp), %rsi\n  jmp SccRtUnparkRefused\n");
+
+/* ThreadUnparkTcb(t), System V, t a TCB (colour-free, checked): the permit
+   and the wake. Lock-free and with nothing on any stack but the return
+   address, so it serves slot 4's entry in thread and handler context alike
+   (and SccRtUnpark): the permit exchanged with 1 (a full barrier); if it
+   was 0 and t is blocked (kThreadBlocked), the unparker that sets t's
+   wake_pending from 0 to 1 (compare and swap) pushes t onto this CPU's wake
+   list (Cpu::wake_head, a compare-and-swap loop: a handler that interrupts
+   it pushes and returns before it goes on), counts the push and sets the
+   reschedule flag. The scheduler drains the list (thread_x64.cc). Uses
+   rax, rcx and r11, caller-saved under System V. In T1 every thread and
+   every waker is on the boot CPU, so "this CPU's" list is the thread's;
+   a wake from another CPU (an IPI) is T3's. */
+static_assert(offsetof(SccTcb, state) == 304 && kThreadBlocked == 5 &&
+                  offsetof(SccTcb, wake_next) == 384 && offsetof(SccTcb, wake_pending) == 392,
+              "ThreadUnparkTcb's offsets");
+static_assert(offsetof(Cpu, wake_head) == 96 && offsetof(Cpu, resched) == 104 &&
+                  offsetof(Cpu, wake_pushes) == 128,
+              "ThreadUnparkTcb's and the slot entries' %gs offsets");
+__asm__(".text\n.globl ThreadUnparkTcb\nThreadUnparkTcb:\n"
+        "  movl $1, %eax\n  xchgq %rax, 16(%rdi)\n  testq %rax, %rax\n  jnz 2f\n"
+        "  cmpq $5, 304(%rdi)\n  jne 2f\n"
+        "  xorl %eax, %eax\n  movl $1, %ecx\n  lock cmpxchgq %rcx, 392(%rdi)\n  jne 2f\n"
+        "  movq %gs:96, %rax\n"
+        "3:\n  movq %rax, 384(%rdi)\n  lock cmpxchgq %rdi, %gs:96\n  jne 3b\n"
+        "  incq %gs:128\n  movq $1, %gs:104\n"
+        "2:\n  ret\n");
+
+#if KRAKEN_UNPARK_SELFTEST || KRAKEN_THREAD_SELFTEST == 1
+// Slot 4's entry (above), called as the unit calls it: rdi the ThreadId.
+using Entry4Fn = KRAKEN_SCC_ABI void (*)(uint64_t);
+extern "C" void SccKabiEntry4();
+static void CallEntry4(uint64_t id) {
+  reinterpret_cast<Entry4Fn>(reinterpret_cast<uintptr_t>(&SccKabiEntry4))(id);
+}
+#endif
+
+#if KRAKEN_UNPARK_SELFTEST
+/* UNPARK_SELFTEST=1 or 2 (build.sh), before t's thread runs: unparks t
+   through slot 4's entry and through SccRtUnpark with its ThreadId in each
+   of the 8 colours (each must set t's permit), checks the slot test on
+   addresses it must take and refuse, prints a line for each and the
+   failures, then unparks a heap address (1) or t's TCB address + 8
+   (inside its slot) in colour 5 (2), which must end the unit with slot
+   4's fault. The slot test runs each refused address through IsSlotTcb
+   and through slot 4's entry, whose refusals return here while
+   gUnparkProbe is set. */
+[[noreturn]] void UnparkSelfTest(SccTcb* t) {
+  uint64_t a = reinterpret_cast<uint64_t>(t), fails = 0;
+  // The birth stamp: t's ThreadId (main's rdi) has t's good colour, 0 with
+  // no collector; each two-colour bad mask gives the third colour.
+  constexpr uint64_t kC = uint64_t{1} << kColourShift;
+  bool stamp = t->gprs.rdi == (a | GoodColourOf(t->bad_mask)) && GoodColourOf(0) == 0 &&
+               GoodColourOf(2 * kC | 4 * kC) == kC && GoodColourOf(kC | 4 * kC) == 2 * kC &&
+               GoodColourOf(kC | 2 * kC) == 4 * kC;
+  fails += !stamp;
+  DisplayString(stamp ? "unpark selftest: birth colour: ok\n" : "unpark selftest: birth colour: BAD\n");
+  for (uint64_t c = 0; c < kColours; ++c) {
+    uint64_t id = a | c << kColourShift;
+    t->permit = 0;
+    CallEntry4(id);
+    bool entry = __atomic_load_n(&t->permit, __ATOMIC_ACQUIRE) == 1;
+    t->permit = 0;
+    SccRtUnpark(reinterpret_cast<SccTcb*>(id));
+    bool routine = __atomic_load_n(&t->permit, __ATOMIC_ACQUIRE) == 1;
+    // t's self (its %fs:0 once it runs) stays the colour-free address.
+    bool self = t->self == a;
+    fails += !entry + !routine + !self;
+    DisplayString("unpark selftest: colour ");
+    DisplayUint64(c);
+    DisplayString(entry && routine && self ? ": ok\n" : ": BAD\n");
+  }
+  t->permit = 0;
+  uint64_t heap = readgsqword(offsetof(Cpu, small_alloc_slab));
+  // t's slot's start, its second word and its object header (a - 8), and
+  // a + 8, all in t's slot; a + kSlotStride: the next slot's TCB, past the
+  // high-water mark (not handed out).
+  const uint64_t slot = a - kTcbPrefix;
+  const uint64_t refused[] = {heap, slot, slot + 8, a - 8, a + 8, a + kSlotStride / 2,
+                              kSlotWindowBase - kSlotStride + kTcbPrefix,
+                              kSlotWindowBase + kSlotWindowBytes + kTcbPrefix, 0,
+                              0xFFFF810000000000ULL, a + kSlotStride};
+  uint64_t taken = 0;
+  for (uint64_t r : refused) taken += IsSlotTcb(r & ~kColourMask) ? 1 : 0;
+  taken += IsSlotTcb(a) ? 0 : 1;  // t's own TCB is taken
+  // The same addresses through slot 4's entry, in colour 5: each refused,
+  // and t's permit untouched.
+  gUnparkProbe = true;
+  for (uint64_t r : refused) {
+    uint64_t before = gUnparkRefusals;
+    t->permit = 0;
+    CallEntry4(r | uint64_t{5} << kColourShift);
+    taken += gUnparkRefusals == before + 1 && t->permit == 0 ? 0 : 1;
+  }
+  gUnparkProbe = false;
+  fails += taken;
+  DisplayString(taken == 0 ? "unpark selftest: slot test: ok\n" : "unpark selftest: slot test: BAD\n");
+  DisplayString("unpark selftest: done, failures ");
+  DisplayUint64(fails);
+  DisplayString(KRAKEN_UNPARK_SELFTEST == 1 ? "\nunpark selftest: unpark a heap address\n"
+                                            : "\nunpark selftest: unpark an address inside a slot\n");
+  CallEntry4(KRAKEN_UNPARK_SELFTEST == 1 ? heap : (a + 8) | uint64_t{5} << kColourShift);
+  DisplayString("unpark selftest: the refused unpark returned\n");
+  halt_forever();
+}
+#endif
 
 extern "C" [[noreturn]] KRAKEN_SCC_ABI void SccKabiFromHandler(uint64_t slot, uint64_t ret) {
   UnitFault(slot, ret, "called from an interrupt handler (only unpark and abort may be)");
@@ -562,43 +689,136 @@ uint64_t XsaveAreaBytes() {
    reset value 0x1F80 there (all SSE exceptions masked; zero would unmask
    them). The rest of the area, the header's reserved bytes included, must be
    zero, or XRSTOR faults (Intel SDM vol. 1, 13.8). */
-constexpr uint32_t kXsaveMxcsrDefault = 0x1F80;  // MXCSR's reset value
-constexpr uint64_t kXsaveMxcsrOffset = 24;       // in the legacy (FXSAVE) area
-constexpr uint64_t kXsaveLegacyAndHeaderBytes = 512 + 64;
-
-static void InitXsave(uint8_t* area, uint64_t bytes) {
+void InitXsave(uint8_t* area, uint64_t bytes) {
   // TODO: this should not be necessary if the thread slab is zeroed
   for (uint64_t i = 0; i < bytes; ++i) area[i] = 0;
   *reinterpret_cast<uint32_t*>(area + kXsaveMxcsrOffset) = kXsaveMxcsrDefault;
 }
 
+/* The colour every ThreadId the kernel hands a unit carries (bits 46:44,
+   start.h): the good colour of the thread that receives it, so that the new
+   ThreadId passes that thread's load barrier like any healed reference and
+   compares equal to the ids it has healed. It comes from that thread's bad
+   mask (SccTcb::bad_mask, %fs:48), never from a global phase: in the window
+   in which the threads flip one by one, a thread not yet flipped still holds
+   ids healed under its old mask. A bad mask is two of the three colour bits
+   and the good colour the third; a bad mask of 0 (no collector, as now)
+   makes every colour pass, and the good colour is then 0. A spawn's ThreadId
+   (SccRtAllocTcb, once provided) takes the spawning thread's mask, %fs:48.
+   The TCB's own address (self, %fs:0) never carries a colour. */
+uint64_t GoodColourOf(uint64_t bad_mask) {
+  return bad_mask == 0 ? 0 : ~bad_mask & kColourMask;
+}
+
+// The ThreadId of the thread whose TCB is at t (colour-free), for a thread
+// whose bad mask is bad_mask: t with that thread's good colour.
+uint64_t ThreadIdOf(const SccTcb* t, uint64_t bad_mask) {
+  return reinterpret_cast<uint64_t>(t) | GoodColourOf(bad_mask);
+}
+
+/* scc's header (length 0) for an object of kind `kind` with n scalar and m
+   trace words (Scc/Lower/Obj.lean, header0). */
+constexpr uint64_t kHeaderKindPinned = 3;  // HeaderKind.pinned: a runtime block (a TCB)
+constexpr uint64_t SccHeader(uint64_t kind, uint64_t n, uint64_t m) {
+  return kind | n << kHeaderNShift | m << kHeaderMShift;
+}
+/* The header of main's TCB object, with length 1, as scc_rt_alloc_tcb
+   receives it for a thread with no argument words (Scc/Lower/Term.lean,
+   tcbLayout: Tcb.size / 8 scalar words, no trace words) and stores it (k =
+   1). */
+constexpr uint64_t kMainTcbHeader =
+    SccHeader(kHeaderKindPinned, kSccTcbFieldBytes / 8, 0) | uint64_t{1} << kHeaderLenShift;
+
+namespace {
+// Slots handed out: slot i is at kSlotWindowBase + i * kSlotStride. Taken in
+// order under gSlotLock, with interrupts masked on the CPU that holds it.
+uint64_t gSlotsHandedOut = 0;
+uint32_t gSlotLock = 0;
+constexpr uint64_t kSlotCount = kSlotWindowBytes / kSlotStride;
+// Page-table pages one slot's mapping may need at most (a PDPT, a page
+// directory and a page table, from AllocatePages: the bump, counted among
+// the free pages the reserve is measured against).
+constexpr uint64_t kSlotTablePages = 3;
+
+struct SlotLock {
+  SlotLock() {
+    __asm__ volatile("pushfq; popq %0; cli" : "=r"(rflags)::"memory");
+    while (__atomic_exchange_n(&gSlotLock, 1, __ATOMIC_ACQUIRE) != 0) {
+      while (__atomic_load_n(&gSlotLock, __ATOMIC_RELAXED) != 0) __builtin_ia32_pause();
+    }
+  }
+  ~SlotLock() {
+    __atomic_store_n(&gSlotLock, 0, __ATOMIC_RELEASE);
+    if (rflags & 0x200) __asm__ volatile("sti" ::: "memory");
+  }
+  uint64_t rflags;
+};
+}  // namespace
+
+uint64_t SlotPages() {
+  return (kTcbPrefix + ThreadStackOffset() + sizeof(SccThreadStack) + 4095) / 4096;
+}
+
+SccTcb* AllocSlot(uint64_t header, bool unit) {
+  // The TCB, its XSAVE area and the kernel's stack state (stack_x64.h)
+  // after the prefix.
+  uint64_t pages = SlotPages();
+  if (pages * 4096 > kSlotStride) PANIC("a TCB with its XSAVE area does not fit a slot");
+  SlotLock lock;
+  uint64_t i = gSlotsHandedOut;
+  if (i >= kSlotCount) {
+    if (unit) return nullptr;
+    PANIC("AllocSlot: the slot window is full");
+  }
+  // C-3: a unit request asks for all its pages before it changes anything.
+  if (unit && !PagesAvailableForUnit(pages + kSlotTablePages)) return nullptr;
+  uint64_t slot = kSlotWindowBase + i * kSlotStride;
+  uint64_t pa[kSlotStride / 4096];
+  for (uint64_t k = 0; k < pages; ++k) {
+    pa[k] = unit ? PageAllocForUnit() : PageAlloc();
+    if (pa[k] == 0) {
+      // Only a unit request (PageAlloc PANICs instead): another CPU's
+      // cache took pages since the check (page_alloc_x64.h): give back what
+      // this took, and refuse.
+      if (!unit) PANIC("AllocSlot: no page");
+      for (uint64_t j = 0; j < k; ++j) PageFree(pa[j]);
+      return nullptr;
+    }
+  }
+  // Mapped in the slot window, in every colour alias (the lower half is
+  // mirrored), so every CPU sees them; the pages came zeroed. A slot page
+  // is never freed (slots are not reused), so its identity mapping is
+  // never handed out again.
+  for (uint64_t k = 0; k < pages; ++k) Map4kPage(slot + 4096 * k, pa[k], PageType::kWriteBack);
+  auto* t = reinterpret_cast<SccTcb*>(slot + kTcbPrefix);
+  reinterpret_cast<uint64_t*>(t)[-1] = header;
+  t->self = reinterpret_cast<uint64_t>(t);
+  t->state = kThreadAllocated;
+  t->saved = kSavedNone;
+  t->run_next = nullptr;
+  t->run_prev = nullptr;
+  gSlotsHandedOut = i + 1;
+  // Only now may unpark take it (IsSlotTcb, SccKabiEntry4).
+  __atomic_store_n(&gSlotWindowBounds[1], slot + kSlotStride, __ATOMIC_RELEASE);
+  return t;
+}
+
 SccTcb* AllocThread(const void* entry, const SccStartBlock* start) {
-  // Each thread's TCB (with its XSAVE area) takes whole pages of the CPU's
-  // thread slab, in the TCB window, and its first stack is a range of class
-  // 0 from the stack pool, in the stack window (stack_x64.h), as scc's
+  // Each thread's TCB (with its XSAVE area) is in a slot of the slot window
+  // (lower half; AllocSlot), and its first stack is a range of class 0 from
+  // the stack pool, in the stack window (upper half, stack_x64.h), as scc's
   // thread_init takes one (spec 3.4: the boot thread's stack comes from
-  // stackTake). Both windows are in the upper half (windows_x64.h; start.h,
-  // "Placement"), so the TCB and every stack address are above 2^47.
+  // stackTake). windows_x64.h; start.h, "Placement".
   uint64_t xsave_bytes = XsaveAreaBytes();
   if (xsave_bytes < kXsaveLegacyAndHeaderBytes) {
     PANIC("XSAVE area smaller than its legacy area and header");
   }
-  // The TCB, its XSAVE area and the kernel's stack state (stack_x64.h).
-  uint64_t tcb_bytes = ThreadStackOffset() + sizeof(SccThreadStack);
-  uint64_t slot_bytes = (tcb_bytes + 4095) & ~uint64_t{4095};
-  uint64_t thread_base = readgsqword(offsetof(Cpu, thread_slab));
-  uint64_t thread_limit = readgsqword(offsetof(Cpu, thread_slab_limit));
-  if (thread_base + slot_bytes > thread_limit) {
-    PANIC("not enough room to alloc thread");
-  }
-  SccTcb* new_thread = (SccTcb*)thread_base;
-  if (thread_base % alignof(SccTcb) != 0) {
+  SccTcb* new_thread = AllocSlot(kMainTcbHeader, false);
+  if (reinterpret_cast<uint64_t>(new_thread) % alignof(SccTcb) != 0) {
     PANIC("would allocate a TCB that is not 64-byte aligned");
   }
   uint64_t stack = StackPoolTake(kSccStackBytes);
   if (stack == 0) PANIC("no stack range left for a new thread");
-  writegsqword(offsetof(Cpu, thread_slab), thread_base + slot_bytes);
-  new_thread->self = reinterpret_cast<uint64_t>(new_thread);
   // scc's stack fields (Scc/IR/Core.lean, Tcb; scc's thread_init): the
   // range is [stack_base, stack_top), and stack_limit leaves kSccTcbHeadroom
   // bytes above stack_base for the paths that run without a stack check.
@@ -609,16 +829,25 @@ SccTcb* AllocThread(const void* entry, const SccStartBlock* start) {
   // address word, 0, which nothing returns to.
   new_thread->gprs.rsp = new_thread->stack_top - 8;
   *reinterpret_cast<uint64_t*>(new_thread->stack_top - 8) = 0;
+  // No collector yet: every colour passes. Once there is one, this must
+  // be the current phase's bad mask, set before the stamp below reads it,
+  // or main's ThreadId carries a stale colour.
+  new_thread->bad_mask = 0;
   new_thread->index = 0;
   new_thread->kabi = nullptr;  // reserved (SccUnitKabi)
   new_thread->rip = reinterpret_cast<uint64_t>(entry);
   // scc_rt_main's arguments (start.h, Entry).
-  new_thread->gprs.rdi = reinterpret_cast<uint64_t>(new_thread);
+  // main's ThreadId; main receives it, so its own mask gives the colour.
+  new_thread->gprs.rdi = ThreadIdOf(new_thread, new_thread->bad_mask);
   new_thread->gprs.rsi = reinterpret_cast<uint64_t>(start);
   InitXsave(new_thread->xsave, xsave_bytes);
   *ThreadStackOf(new_thread) = {};
+  // Every register is in the TCB: RuntimeEnterThread starts it (EnterThread).
+  new_thread->state = kThreadRunnable;
+  new_thread->saved = kSavedFull;
+  ThreadsAddMain(new_thread);
   DisplayString("thread: TCB ");
-  DisplayUint64(thread_base);
+  DisplayUint64(reinterpret_cast<uint64_t>(new_thread));
   DisplayString(", stack ");
   DisplayUint64(new_thread->stack_base);
   DisplayString(" - ");
@@ -630,5 +859,129 @@ SccTcb* AllocThread(const void* entry, const SccStartBlock* start) {
 void EnterThread(SccTcb* tcb) {
   wrmsr(kFsBaseMSR, (uint64_t)tcb);
   tcb->rflags = 0x202;
+  tcb->state = kThreadRunning;
+  tcb->saved = kSavedNone;
   RuntimeEnterThread();
 }
+
+#if KRAKEN_THREAD_SELFTEST == 1
+/* THREAD_SELFTEST=1 (build.sh), after main's slot and before its thread
+   runs: main's TCB is at kTcbPrefix into its slot with main's header; then
+   10 000 kernel slots (AllocSlot), each with a different header: each TCB
+   at kTcbPrefix into the slot after the previous one (so they are disjoint
+   and in order), its header at tcb - 8 and its kernel record set up; the
+   high-water mark refuses the next TCB before AllocSlot and takes it after,
+   and refuses the slot's start, its second word, tcb + 8 and the next
+   slot's TCB; each mapped page of a slot is a page of the page allocator's
+   block (a word written through the slot reads back through the page's
+   identity address), and the last mapped word came zeroed; every 97th TCB
+   is unparked through slot 4's entry and through SccRtUnpark in colour
+   i mod 8. Then the page allocator's count grew by exactly the slots'
+   pages, and one unit slot (PageAllocForUnit) is handed out with the
+   reserve untouched. A line per check, then "threads: slot self-test ok"
+   (or FAILED); returns, and the unit runs. */
+void ThreadSlotSelfTest(SccTcb* main) {
+  constexpr uint64_t kN = 10000;
+  constexpr uint64_t kC = uint64_t{1} << kColourShift;
+  const uint64_t pages = SlotPages();
+  uint64_t lo = 0, hi = 0;
+  PageBlockBounds(&lo, &hi);
+  const PageAllocCounts c0 = PageAllocGetCounts();
+  DisplayString("threads: slot pages ");
+  DisplayUint64(pages);
+  DisplayString(", TCB at slot + 0x");
+  DisplayUint64(kTcbPrefix);
+  DisplayString(", free pages ");
+  DisplayUint64(c0.free_pages);
+  DisplayString(", reserve ");
+  DisplayUint64(c0.reserve_pages);
+  DisplayString("\n");
+  auto say = [](const char* what, uint64_t bad) {
+    DisplayString("threads: ");
+    DisplayString(what);
+    DisplayString(bad == 0 ? ": ok\n" : ": FAILED\n");
+    return bad;
+  };
+  auto header_of = [](const SccTcb* t) { return reinterpret_cast<const uint64_t*>(t)[-1]; };
+  uint64_t fails = 0;
+  const uint64_t m = reinterpret_cast<uint64_t>(main);
+  fails += say("main's TCB at slot + 256 with its header, runnable",
+               !((m - kSlotWindowBase) % kSlotStride == kTcbPrefix && IsSlotTcb(m) &&
+                 header_of(main) == kMainTcbHeader && main->self == m &&
+                 main->state == kThreadRunnable && main->saved == kSavedFull));
+  uint64_t bad_layout = 0, bad_header = 0, bad_mark = 0, bad_pages = 0, bad_unpark = 0;
+  uint64_t prev = m;
+  for (uint64_t i = 0; i < kN; ++i) {
+    const uint64_t next = __atomic_load_n(&gSlotWindowBounds[1], __ATOMIC_ACQUIRE) + kTcbPrefix;
+    bad_mark += IsSlotTcb(next) ? 1 : 0;  // not handed out yet
+    const uint64_t h = SccHeader(kHeaderKindPinned, kSccTcbFieldBytes / 8 + i % 7, i % 31) |
+                       uint64_t{1} << kHeaderLenShift;
+    SccTcb* t = AllocSlot(h, false);
+    const uint64_t a = reinterpret_cast<uint64_t>(t);
+    const uint64_t slot = a - kTcbPrefix;
+    bad_layout += a == next && a == prev + kSlotStride && slot % kSlotStride == 0 && t->self == a &&
+                          t->state == kThreadAllocated && t->saved == kSavedNone &&
+                          t->run_next == nullptr && t->run_prev == nullptr
+                      ? 0
+                      : 1;
+    bad_header += header_of(t) == h ? 0 : 1;
+    bad_mark += __atomic_load_n(&gSlotWindowBounds[1], __ATOMIC_ACQUIRE) == slot + kSlotStride &&
+                        IsSlotTcb(a) && !IsSlotTcb(slot) && !IsSlotTcb(slot + 8) &&
+                        !IsSlotTcb(a + 8) && !IsSlotTcb(a + kSlotStride)
+                    ? 0
+                    : 1;
+    bad_pages += *reinterpret_cast<volatile uint64_t*>(slot + pages * 4096 - 8) == 0 ? 0 : 1;
+    for (uint64_t k = 0; k < pages; ++k) {
+      const uint64_t va = slot + 4096 * k;
+      const uint64_t pa = PhysicalAddressForVirtualAddress(va);
+      // The page's last word (never the header), put back as it was.
+      volatile uint64_t* w = reinterpret_cast<volatile uint64_t*>(va + 4096 - 8);
+      const uint64_t old = *w;
+      *w = va ^ 0x5A5A5A5A;
+      const bool same = pa >= lo && pa < hi && pa % 4096 == 0 &&
+                        *reinterpret_cast<volatile uint64_t*>(pa + 4096 - 8) == (va ^ 0x5A5A5A5A);
+      *w = old;
+      bad_pages += same ? 0 : 1;
+    }
+    if (i % 97 == 0) {
+      const uint64_t id = a | (i % 8) * kC;
+      t->permit = 0;
+      CallEntry4(id);
+      const bool entry = __atomic_load_n(&t->permit, __ATOMIC_ACQUIRE) == 1;
+      t->permit = 0;
+      SccRtUnpark(reinterpret_cast<SccTcb*>(id));
+      const bool routine = __atomic_load_n(&t->permit, __ATOMIC_ACQUIRE) == 1;
+      t->permit = 0;
+      bad_unpark += entry && routine ? 0 : 1;
+    }
+    prev = a;
+  }
+  fails += say("10000 slots: each TCB at slot + 256, after the previous slot, set up", bad_layout);
+  fails += say("10000 slots: each header at tcb - 8", bad_header);
+  fails += say("10000 slots: the mark takes a TCB only once handed out, refuses its slot's start, "
+               "slot + 8, tcb + 8 and the next TCB",
+               bad_mark);
+  fails += say("10000 slots: mapped pages of the page allocator's block, zeroed", bad_pages);
+  fails += say("10000 slots: unpark through slot 4's entry and the routine, every colour",
+               bad_unpark);
+  const PageAllocCounts c1 = PageAllocGetCounts();
+  fails += say("page allocator: allocs grew by the slots' pages exactly",
+               c1.allocs - c0.allocs == kN * pages && c1.frees == c0.frees ? 0 : 1);
+  SccTcb* u = AllocSlot(kMainTcbHeader, true);
+  const PageAllocCounts c2 = PageAllocGetCounts();
+  fails += say("a unit slot: handed out from unit pages, after the others",
+               u != nullptr && reinterpret_cast<uint64_t>(u) == prev + kSlotStride &&
+                       header_of(u) == kMainTcbHeader && IsSlotTcb(reinterpret_cast<uint64_t>(u)) &&
+                       c2.unit_refused == c1.unit_refused && c2.allocs - c1.allocs == pages
+                   ? 0
+                   : 1);
+  DisplayString("threads: slots handed out ");
+  DisplayUint64(gSlotsHandedOut);
+  DisplayString(", mark ");
+  DisplayUint64(gSlotWindowBounds[1]);
+  DisplayString(", free pages ");
+  DisplayUint64(c2.free_pages);
+  DisplayString("\n");
+  DisplayString(fails == 0 ? "threads: slot self-test ok\n" : "threads: slot self-test FAILED\n");
+}
+#endif

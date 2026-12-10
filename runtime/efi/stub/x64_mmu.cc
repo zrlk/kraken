@@ -7,13 +7,13 @@
 
 #include "debug.h"
 #include "stub.h"  // memset
-#include "windows_x64.h"  // AllocateTcbWindow, AllocateStackWindow
+#include "windows_x64.h"  // AllocateStackWindow
 
 namespace {
 uint64_t gFreeVirtualAddress = 0;
-// Where AllocateVirtualAddress starts (InitMMU).
-constexpr uint64_t kLowerBumpStart = 0xB0000000000ULL;
 uint64_t gAllocBase = 0;
+// The first byte of that block (InitMMU): gAllocBase only grows from it.
+uint64_t gAllocStart = 0;
 // One past the last byte of the block AllocatePages takes pages from.
 uint64_t gAllocLimit = 0;
 // One past the highest physical address in the EFI memory map (InitMMU).
@@ -115,6 +115,7 @@ EFI_STATUS InitMMU(EFI_MEMORY_DESCRIPTOR* map, UINTN memory_map_size, UINTN desc
   DisplayString("\n");
 
   gAllocBase = largest_block_start;
+  gAllocStart = largest_block_start;
   gAllocLimit = largest_block_start + largest_block_size * 4096;
   gFreeVirtualAddress = kLowerBumpStart;
   // The firmware identity-maps physical memory, so the unit window
@@ -135,17 +136,49 @@ struct MmuBusyScope {
 };
 }  // anonymous namespace
 
+void PageBlockBounds(uint64_t* lo, uint64_t* hi) {
+  *lo = gAllocStart;
+  *hi = gAllocLimit;
+}
+
+uint64_t BumpPagesLeft() {
+  return (gAllocLimit - __atomic_load_n(&gAllocBase, __ATOMIC_RELAXED)) / 0x1000;
+}
+
+uint64_t RamBytes() {
+  uint64_t pages = 0;
+  for (UINTN off = 0; gMemoryMap != nullptr && off + gDescriptorSize <= gMemoryMapSize;
+       off += gDescriptorSize) {
+    auto* md = reinterpret_cast<EFI_MEMORY_DESCRIPTOR*>(reinterpret_cast<uint8_t*>(gMemoryMap) + off);
+    switch (md->Type) {
+      case EfiLoaderCode: case EfiLoaderData: case EfiBootServicesCode: case EfiBootServicesData:
+      case EfiRuntimeServicesCode: case EfiRuntimeServicesData: case EfiConventionalMemory:
+      case EfiACPIReclaimMemory: case EfiACPIMemoryNVS:
+        pages += md->NumberOfPages;
+        break;
+      default:
+        break;
+    }
+  }
+  return pages * 0x1000;
+}
+
 bool PageAllocatorBusy() { return __atomic_load_n(&gMmuBusy, __ATOMIC_ACQUIRE) != 0; }
 
 uint64_t AllocatePages(uint64_t pages) {
   MmuBusyScope busy;
   // The block InitMMU chose is all there is: past it lies memory the
   // firmware or someone else owns.
-  if (pages > (gAllocLimit - gAllocBase) / 0x1000) {
-    PANIC("AllocatePages: the block of free memory is exhausted");
-  }
-  auto allocated_base = gAllocBase;
-  gAllocBase += pages * 0x1000;
+  // The cursor moves by compare-and-swap: PageAlloc (page_alloc_x64.cc)
+  // calls this outside any lock, on any CPU.
+  uint64_t allocated_base = __atomic_load_n(&gAllocBase, __ATOMIC_RELAXED);
+  do {
+    if (pages > (gAllocLimit - allocated_base) / 0x1000) {
+      PANIC("AllocatePages: the block of free memory is exhausted");
+    }
+  } while (!__atomic_compare_exchange_n(&gAllocBase, &allocated_base,
+                                        allocated_base + pages * 0x1000, true,
+                                        __ATOMIC_RELAXED, __ATOMIC_RELAXED));
   char* bp = (char*)allocated_base;
   memset(bp, 0, pages * 0x1000);
   // LOAD_BEARING_PRINT(SV(allocated_base));
@@ -181,23 +214,14 @@ uint64_t AllocateUpperVirtualAddress(uint64_t pages) {
 }
 
 namespace {
-uint64_t gFreeTcbWindow = kTcbWindowBase;
 // The lower-half bump allocator only grows up from here, so it never hands
 // out an address of the unit window.
 static_assert(kUnitWindowBase + kUnitWindowBytes <= kLowerBumpStart);
 uint64_t gFreeStackWindow = kStackWindowBase;
 // The upper-half bump allocator's range (PML4 entry 256) must not reach
 // the windows.
-static_assert(kUpperHalfStart + (1ULL << 39) <= kTcbWindowBase);
-static_assert(kTcbWindowLimit <= kStackWindowBase);
+static_assert(kUpperHalfStart + (1ULL << 39) <= kStackWindowBase);
 }  // anonymous namespace
-
-uint64_t AllocateTcbWindow(uint64_t pages) {
-  uint64_t base = gFreeTcbWindow;
-  if (pages > (kTcbWindowLimit - base) / 0x1000) PANIC("AllocateTcbWindow: the TCB window is full");
-  gFreeTcbWindow += pages * 0x1000;
-  return base;
-}
 
 uint64_t AllocateStackWindow(uint64_t pages) {
   uint64_t base = gFreeStackWindow;
@@ -269,8 +293,6 @@ constexpr uint64_t kAddressMask = 0x000FFFFFFFFFF000ULL;
  * 0 to 1) needs no invalidation: no TLB or paging-structure cache entry
  * is created from an entry whose P flag is 0 (5.10.4.3).
  * -------------------------------------------------------------------- */
-constexpr uint64_t kColourShift = 44;
-constexpr uint64_t kColours = 8;
 constexpr uint64_t kMirrorPeriod = 32;       // PML4 entries per 2^44 bytes
 constexpr uint64_t kLowerPml4Entries = 256;  // bit 47 clear
 constexpr uint64_t kPresentBit = 1;
@@ -331,7 +353,7 @@ static void FlushPage(uint64_t virtual_address) {
     invlpg(reinterpret_cast<void*>(virtual_address));
     return;
   }
-  uint64_t a = virtual_address & ~((kColours - 1) << kColourShift);
+  uint64_t a = virtual_address & ~kColourMask;
   for (uint64_t c = 0; c < kColours; ++c) {
     invlpg(reinterpret_cast<void*>(a | (c << kColourShift)));
   }
@@ -447,6 +469,39 @@ static bool OverlapsUsedMemory(uint64_t base, uint64_t end) {
   }
   uint64_t lapic = rdmsr(kApicBaseMsr) & kAddressMask;
   return base < lapic + 4096 && lapic < end;
+}
+
+bool MemoryMapMayHandOut(uint64_t lo, uint64_t hi, uint32_t* type, uint64_t* at) {
+  if (gMemoryMap == nullptr) {
+    *type = 0;
+    *at = lo;
+    return true;
+  }
+  char* p = reinterpret_cast<char*>(gMemoryMap);
+  for (char* limit = p + gMemoryMapSize; p < limit; p += gDescriptorSize) {
+    auto* md = reinterpret_cast<EFI_MEMORY_DESCRIPTOR*>(p);
+    if (md->Type != EfiConventionalMemory && md->Type != EfiBootServicesCode &&
+        md->Type != EfiBootServicesData && md->Type != EfiLoaderCode &&
+        md->Type != EfiLoaderData) {
+      continue;
+    }
+    uint64_t s = md->PhysicalStart, e = s + md->NumberOfPages * 4096;
+    if (lo < e && s < hi) {
+      *type = md->Type;
+      *at = s > lo ? s : lo;
+      return true;
+    }
+  }
+  return false;
+}
+
+uint32_t MemoryMapTypeOf(uint64_t a) {
+  char* p = reinterpret_cast<char*>(gMemoryMap);
+  for (char* limit = p + gMemoryMapSize; p != nullptr && p < limit; p += gDescriptorSize) {
+    auto* md = reinterpret_cast<EFI_MEMORY_DESCRIPTOR*>(p);
+    if (md->PhysicalStart <= a && a < md->PhysicalStart + md->NumberOfPages * 4096) return md->Type;
+  }
+  return 0xFFFFFFFF;
 }
 
 static void RefuseWcRange(uint64_t base, uint64_t end) {

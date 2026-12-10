@@ -9,7 +9,7 @@
 #include "gcroots_x64.h"
 #include "runtime_x64.h"  // SccTcb, KRAKEN_SCC_ABI
 #include "start.h"        // SccStartBlock
-#include "windows_x64.h"  // kTcbWindowBase, kTcbWindowLimit
+#include "windows_x64.h"  // kSlotWindowBase, kSlotWindowBytes, kSlotStride, kTcbPrefix, kColourMask
 #include "x64.h"          // Cpu, readgsqword
 #include "x64_mmu.h"      // AllocatePages
 
@@ -195,10 +195,16 @@ static void Fail(Collection* c, const SccGcRootLoc* l, const char* what,
    legitimately: memory the runtime owns and never moves or frees, which a
    collector does not trace (pinned). Returns its name, or nullptr. */
 static const char* RuntimeBlock(const SccTcb* tcb, uint64_t v) {
-  // A TCB, a pinned runtime block (Scc/LAYOUT.md section 7; ThreadId is
-  // its address): TCBs live in their own window (windows_x64.h).
+  // A TCB, a pinned runtime block (Scc/LAYOUT.md section 7; a ThreadId is
+  // its address with a colour): kTcbPrefix bytes into a slot of the slot
+  // window (windows_x64.h), whatever the colour. Counted only (no marking
+  // yet).
   (void)tcb;
-  if (v >= kTcbWindowBase && v < kTcbWindowLimit) return "a TCB";
+  uint64_t a = (v >> 47) == 0 ? v & ~kColourMask : v;
+  if (a >= kSlotWindowBase && a < kSlotWindowBase + kSlotWindowBytes &&
+      (a - kSlotWindowBase) % kSlotStride == kTcbPrefix) {
+    return "a TCB";
+  }
   // The start block and the kernel's device objects (start.h).
   const SccStartBlock* sb = SccGcStartBlock();
   uint64_t s = reinterpret_cast<uint64_t>(sb);

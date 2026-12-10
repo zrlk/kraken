@@ -106,19 +106,37 @@ static inline pt4e* GetRootPageTable() {
   return (pt4e*)(cr3 & ~0x7FFULL);
 }
 
+// CR0.WP off for a page-table write, with interrupts masked meanwhile: units
+// run at CPL 0, so a handler taken while WP is clear could write a read-only
+// page (the unit's routine table). Both are put back as they were.
 struct DisableWriteProtection {
   DisableWriteProtection() {
+    rflags = readrflags();
+    __asm__ volatile("cli" ::: "memory");
     cr0 = readcr0();
-    writecr0(cr0 & (~(1ULL << 16)));
+    writecr0(cr0 & ~kCr0Wp);
   }
-  ~DisableWriteProtection() { writecr0(cr0); }
+  ~DisableWriteProtection() {
+    writecr0(cr0);
+    if (rflags & kRflagsIf) __asm__ volatile("sti" ::: "memory");
+  }
   uint64_t cr0;
+  uint64_t rflags;
 };
 
 extern uint64_t gApBootstrapAddress;
 
 // Expensive and cheerful memory management.
 uint64_t AllocatePages(uint64_t pages);
+/* The block AllocatePages takes pages from: [*lo, *hi), fixed by InitMMU. */
+void PageBlockBounds(uint64_t* lo, uint64_t* hi);
+/* Pages AllocatePages can still hand out from its block. Any CPU. */
+uint64_t BumpPagesLeft();
+/* The RAM the memory map InitMMU saw describes, in bytes: the types the
+   firmware or the stub uses as memory (loader, boot- and runtime-services
+   code and data, conventional, ACPI reclaim and NVS), whether or not the
+   stub may allocate it. The base of the page allocator's reserve. */
+uint64_t RamBytes();
 /* Whether AllocatePages or Map4kPage is running (on any CPU): the stack
    page-fault handler refuses to commit a page then. */
 bool PageAllocatorBusy();
@@ -157,6 +175,19 @@ void* Map4kPage(uint64_t virtual_address, uint64_t physical_address,
    14-7). The framebuffer needs no check: PAT WC is WC under every MTRR
    type. */
 void CheckMtrrs();
+
+/* Whether a page of [lo, hi) lies in a range of the memory map InitMMU saw
+   (the one ExitBootServices accepted) that the stub may allocate or itself
+   occupies: conventional memory, boot-services code or data, loader code or
+   data (UEFI 2.10, 7.2, EFI_MEMORY_TYPE 1-4 and 7). If so, *type and *at
+   are the first such range's type and the first such page. True also if
+   InitMMU saw no map. */
+bool MemoryMapMayHandOut(uint64_t lo, uint64_t hi, uint32_t* type, uint64_t* at);
+
+/* The type of the range of that memory map holding the page at a, or
+   0xFFFFFFFF if none does. Reserved (0) and the other types not counted
+   above are no reason to refuse. */
+uint32_t MemoryMapTypeOf(uint64_t a);
 /* Finds a present leaf entry (a 4 KB, 2 MB or 1 GB page) in the live page
    tables that selects one of the PAT entries in index_mask (bit i: entry
    i; SDM 14.12.3); on success sets the page's address, the entry and the
@@ -177,7 +208,9 @@ void MapWriteCombining(uint64_t address, uint64_t size);
    under kKrakenPat), in the live page tables. */
 bool IdentityMappedWriteBack(uint64_t lo, uint64_t hi);
 /* Clears the writable bit of a page Map4kPage mapped. Supervisor writes
-   fault on it only while CR0.WP is set, as the firmware leaves it. */
+   fault on it only while CR0.WP is set, which the boot CPU sets at hand-off
+   (SetWriteProtect, stub_x64.cc) and the other CPUs at start-up
+   (ap_entry.asm). */
 void Set4kPageReadOnly(uint64_t virtual_address);
 
 /* The mirrored lower half (x64_mmu.cc): makes PML4 entry i + 32c equal to

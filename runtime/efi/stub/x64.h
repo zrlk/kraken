@@ -73,6 +73,7 @@ static inline void writecr4(uint64_t v) {
   __asm__ volatile("mov %0, %%cr4" : : "r"(v) : "memory");
 }
 
+constexpr uint64_t kCr0Wp = 1ULL << 16;  // supervisor writes obey read-only pages
 constexpr uint64_t kCr0Nw = 1ULL << 29;  // not write-through
 constexpr uint64_t kCr0Cd = 1ULL << 30;  // cache disable
 constexpr uint64_t kCr4Pge = 1ULL << 7;     // global pages
@@ -218,6 +219,9 @@ constexpr uint32_t kLapicLogicalDestination = ((0xd0) >> 2);
 constexpr uint32_t kLapicDestinationFormat = ((0xe0) >> 2);
 /// @brief End of interrupt register.
 constexpr uint32_t kLapicEndOfInterrupt = ((0xB0) >> 2);
+/// @brief Interrupt request register, bits 0-31 (vector v: word
+/// kLapicIrr0 + 4 * (v / 32), bit v % 32; the eight words are 16 bytes apart).
+constexpr uint32_t kLapicIrr0 = ((0x200) >> 2);
 /// @brief Timer initial count.
 constexpr uint32_t kLapicTimerInitialCount = ((0x380) >> 2);
 
@@ -249,14 +253,31 @@ struct Cpu {
   uint8_t* small_alloc_slab;
   /// One past the end of the small alloc slab.
   uint8_t* small_alloc_slab_limit;
-  /// The current thread slab pointer. (TODO: this needs to be in a different virtual address range etc; this is a temporary hack.)
-  uint8_t* thread_slab;
-  /// One past the end of the thread slab.
-  uint8_t* thread_slab_limit;
   /// The first byte of the small alloc slab: what the allocator has handed
   /// out is [small_alloc_slab_start, small_alloc_slab) (the GC dump's heap
   /// range, gctab_x64.cc).
   uint8_t* small_alloc_slab_start;
+  /// The scheduler's per-CPU state (thread_x64.h). Touched with interrupts
+  /// masked on this CPU, but for wake_head, resched and wake_pushes, which
+  /// unpark changes from thread or handler context (runtime_x64.cc,
+  /// SccKabiEntry4); their offsets are fixed (static_asserts there).
+  /// The thread running on this CPU, or null.
+  struct SccTcb* current;
+  /// The run queue (FIFO), linked through SccTcb::run_next and run_prev.
+  struct SccTcb* run_head;
+  struct SccTcb* run_tail;
+  /// Threads unparked while blocked: a lock-free stack (LIFO), linked
+  /// through SccTcb::wake_next, which unpark pushes onto and the scheduler
+  /// takes whole.
+  struct SccTcb* wake_head;
+  /// Nonzero once a thread is on the wake list: the next scheduling point
+  /// (a routine's return, park, exit, the idle loop) drains it.
+  uint64_t resched;
+  /// Counts: park calls, wakes from the idle wait that found nothing to
+  /// run, pushes onto the wake list.
+  uint64_t park_calls;
+  uint64_t park_spurious;
+  uint64_t wake_pushes;
 };
 
 #endif  // KRAKEN_EFI_X64_H_

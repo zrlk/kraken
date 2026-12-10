@@ -509,6 +509,37 @@ bool UnmapLendable(Device* d, uint64_t q) {
 
 }  // namespace
 
+void DevMemReportAtEnd() {
+  if (gLendHeads == nullptr) return;
+  uint64_t pages = gLendPoolBytes / kPage, made = 0, lent = 0, vouched = 0, out = 0, free = 0;
+  for (uint64_t i = 0; i < pages; ++i) {
+    if ((__atomic_load_n(&gLendHeads[i / 64], __ATOMIC_ACQUIRE) >> (i % 64) & 1) == 0) continue;
+    uint64_t was = StateWord(gLendPoolLo + (i + 1) * kPage);
+    ++made;
+    switch (was & kLendStateMask) {
+      case kLendLent:
+        ++lent;
+        if ((was & kLendVouched) != 0) ++vouched;
+        break;
+      case kLendHandedOut: ++out; break;
+      case kLendFree: ++free; break;
+      default: break;  // reserved: ln_new has not handed it out
+    }
+  }
+  if (made == 0) return;
+  DisplayString("devmem: lendable buffers at the unit's end: ");
+  DisplayUint64(made);
+  DisplayString(", lent ");
+  DisplayUint64(lent);
+  DisplayString(" (vouched ");
+  DisplayUint64(vouched);
+  DisplayString("), handed out ");
+  DisplayUint64(out);
+  DisplayString(", free ");
+  DisplayUint64(free);
+  DisplayString("\n");
+}
+
 KRAKEN_SCC_ABI uint64_t SccRtLnTry(uint64_t dev, uint64_t k) {
   Device* d = FindDevice(dev);
   if (d == nullptr || d->domain == nullptr) {

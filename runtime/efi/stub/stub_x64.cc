@@ -10,18 +10,30 @@
 #if KRAKEN_DEVMEM_SELFTEST || KRAKEN_DEVMEM_TIMING
 #include "devmem_selftest_x64.h"
 #endif
+#if KRAKEN_IR_SELFTEST == 1
+#include "ir_selftest_x64.h"
+#elif KRAKEN_IR_SELFTEST == 2
+#include "ir_forge_x64.h"
+#endif
 #include "board_check_x64.h"
 #include "stub.h"
 #include "x64_mmu.h"
 #include "x64.h"
 #include "runtime_x64.h"
 #include "stack_x64.h"  // StackPoolInit
-#include "windows_x64.h"  // AllocateTcbWindow
+#include "windows_x64.h"  // kUnitWindowBase, kUnitWindowBytes
 #include "gctab_x64.h"
 #include "irq_x64.h"
 #include "line_x64.h"
+#include "page_alloc_x64.h"
 #if KRAKEN_LINE_SELFTEST
 #include "line_selftest_x64.h"
+#endif
+#if KRAKEN_THREAD_SELFTEST >= 2 || KRAKEN_THREAD_COMPUTE
+#include "thread_selftest_x64.h"
+#endif
+#if KRAKEN_DB_SELFTEST
+#include "db_selftest_x64.h"
 #endif
 #include "start.h"
 #include "debug.h"
@@ -582,14 +594,14 @@ void MapRuntimeStartImage() {
 }
 
 /* What the raw unit takes as its start argument (build.sh, RAW_UNIT_START):
-   nothing (0), the carved virtio-net package (1) or the carved RTL8168
-   package (2). */
+   nothing (0), the carved virtio-net package (1), the carved RTL8168
+   package (2) or a window package for one function (3; start version 5). */
 #if !defined(KRAKEN_RAW_UNIT_START)
 #error "build with runtime/efi/build.sh: it says what the raw unit's start argument is"
 #endif
-enum class RawUnitStart { kNone = 0, kVirtioNet = 1, kRtl8168 = 2 };
+enum class RawUnitStart { kNone = 0, kVirtioNet = 1, kRtl8168 = 2, kFnPkg = 3 };
 constexpr RawUnitStart kRawUnitStart = static_cast<RawUnitStart>(KRAKEN_RAW_UNIT_START);
-static_assert(KRAKEN_RAW_UNIT_START >= 0 && KRAKEN_RAW_UNIT_START <= 2);
+static_assert(KRAKEN_RAW_UNIT_START >= 0 && KRAKEN_RAW_UNIT_START <= 3);
 
 // The virtio-net function a raw unit may drive (FindVirtioNet), if one was
 // found and accepted.
@@ -600,6 +612,11 @@ static bool gHaveVirtioNet = false;
 // one and it was found and accepted.
 static Rtl8168Fn gRtl8168;
 static bool gHaveRtl8168 = false;
+
+// The function a raw unit takes as a window package (FindFnPkgFunction), if
+// the unit takes one and it was found and accepted.
+static FnPkgFn gFnPkgFn;
+static bool gHaveFnPkg = false;
 
 // The kernel's device object for a function handed to the unit (gVirtioNet
 // or gRtl8168): the carved package's device handle is its address
@@ -614,6 +631,7 @@ struct DeviceObject {
 };
 static DeviceObject gVirtioNetObject;
 static DeviceObject gRtl8168Object;
+static DeviceObject gFnPkgObject;  // bar, bar_size, unit_bar: its first usable BAR
 static_assert(offsetof(DeviceObject, magic) == 0);
 
 // gVirtioNet as the carved virtio-net package (start.h, SccVirtioNetPkg).
@@ -621,6 +639,9 @@ static SccVirtioNetPkg gVirtioNetPkg;
 
 // gRtl8168 as the carved RTL8168 package (start.h, SccRtl8168Pkg).
 static SccRtl8168Pkg gRtl8168Pkg;
+
+// gFnPkgFn as a window package (start.h, SccFnPkg).
+static SccFnPkg gFnPkg;
 
 // Maps the BAR's pages a second time, uncached as FindVirtioNet and
 // FindRtl8168 mapped them at their own addresses, in the upper half (start.h, "Placement"),
@@ -717,6 +738,106 @@ static void BuildRtl8168Pkg() {
     DisplayUint64(words[i]);
     DisplayString("\n");
   }
+}
+
+// Fills gFnPkgObject and gFnPkg from gFnPkgFn (start.h, "A function
+// package"), and shows the package's non-empty words. Each usable memory
+// BAR gets a fresh upper-half alias, uncached, of its pages outside the
+// MSI-X table's and PBA's pages; its pieces are the BAR's bytes outside the
+// table and PBA by exact ranges (CutBar), at most three. A page shared by a
+// piece and the table or PBA is left unmapped: the PCI Express rule that no
+// other register shares a naturally aligned 4 KiB range with an MSI-X
+// structure (6.0, 7.7.2) means no register is lost. cfg is a read-only
+// uncached alias of the function's ECAM page (read-only binds at CPL 0
+// because hand-off sets CR0.WP). Empty pieces stay {0, 0, 0}.
+static void BuildFnPkg() {
+  const FnPkgFn& fn = gFnPkgFn;
+  SccFnPkg& pkg = gFnPkg;
+  pkg = {};
+  constexpr uint64_t kPage = 4096;
+  bool have_object = false;
+  for (uint64_t i = 0; i < kSccPciBars; ++i) {
+    const FnPkgBar& b = fn.bars[i];
+    if (b.size == 0) continue;
+    uint64_t hole_lo[2], hole_hi[2], holes = 0;
+    if (fn.have_msix && fn.table_bir == i) {
+      hole_lo[holes] = fn.table_lo;
+      hole_hi[holes++] = fn.table_hi;
+    }
+    if (fn.have_msix && fn.pba_bir == i) {
+      hole_lo[holes] = fn.pba_lo;
+      hole_hi[holes++] = fn.pba_hi;
+    }
+    auto in_hole_page = [&](uint64_t off) {
+      for (uint64_t h = 0; h < holes; ++h) {
+        uint64_t lo = hole_lo[h] & ~(kPage - 1);
+        uint64_t hi = (hole_hi[h] + kPage - 1) & ~(kPage - 1);
+        if (lo <= off && off < hi) return true;
+      }
+      return false;
+    };
+    // BARs are page-aligned (SizeFnPkgBar: size >= a page, aligned to it).
+    uint64_t va = AllocateUpperVirtualAddress(b.size / kPage);
+    uint64_t pages = 0;
+    for (uint64_t off = 0; off < b.size; off += kPage) {
+      if (in_hole_page(off)) continue;
+      Map4kPage(va + off, b.bar + off, PageType::kUncacheable);
+      ++pages;
+    }
+    BarPieces cut = CutBar(b.size, holes, hole_lo, hole_hi);
+    for (uint64_t j = 0; j < cut.n; ++j) {
+      pkg.bar[i][j] = {{va + cut.lo[j], cut.hi[j] - cut.lo[j]}, cut.lo[j]};
+    }
+    DisplayString("fnpkg: BAR ");
+    DisplayUint64(i);
+    DisplayString(" mapped for the unit at ");
+    DisplayUint64(va);
+    DisplayString(" (");
+    DisplayUint64(pages);
+    DisplayString(" of ");
+    DisplayUint64(b.size / kPage);
+    DisplayString(" pages), ");
+    DisplayUint64(cut.n);
+    DisplayString(cut.n == 1 ? " piece\n" : " pieces\n");
+    if (!have_object) {
+      gFnPkgObject = {kDeviceObjectMagic, fn.cfg, b.bar, b.size, va, fn.bus, fn.dev, fn.fn};
+      have_object = true;
+    }
+  }
+  uint64_t cfg_va = AllocateUpperVirtualAddress(1);
+  Map4kPage(cfg_va, fn.cfg, PageType::kUncacheable);
+  Set4kPageReadOnly(cfg_va);
+  pkg.cfg = {cfg_va, kSccCfgWindowBytes};
+  pkg.dev = reinterpret_cast<uint64_t>(&gFnPkgObject);
+  DisplayString("fnpkg: package word 0 dev ");
+  DisplayUint64(pkg.dev);
+  DisplayString("\n");
+  for (uint64_t i = 0; i < kSccPciBars; ++i) {
+    for (uint64_t j = 0; j < kSccPiecesPerBar; ++j) {
+      const SccBarPiece& q = pkg.bar[i][j];
+      if (q.w.len == 0) continue;
+      DisplayString("fnpkg: package words ");
+      DisplayUint64(1 + 3 * (kSccPiecesPerBar * i + j));
+      DisplayString("-");
+      DisplayUint64(3 + 3 * (kSccPiecesPerBar * i + j));
+      DisplayString(" BAR ");
+      DisplayUint64(i);
+      DisplayString(" piece ");
+      DisplayUint64(j);
+      DisplayString(": base ");
+      DisplayUint64(q.w.base);
+      DisplayString(" len ");
+      DisplayUint64(q.w.len);
+      DisplayString(" bar_off ");
+      DisplayUint64(q.bar_off);
+      DisplayString("\n");
+    }
+  }
+  DisplayString("fnpkg: package words 55-56 cfg: base ");
+  DisplayUint64(pkg.cfg.base);
+  DisplayString(" len ");
+  DisplayUint64(pkg.cfg.len);
+  DisplayString(" (read-only)\n");
 }
 
 // Sets up the IOMMU for the function `name` at id, if `have` (FindVirtioNet
@@ -819,6 +940,26 @@ static bool CheckRtl8168MsixTable(const PciFunctionId& id, const Rtl8168Fn& fn) 
   return true;
 }
 
+// What an MSI or MSI-X message StartRtl8168Msi(x) programmed means:
+// " (remappable, handle h)" (its entry's line came from DmarRemapInterrupt)
+// or, with interrupt remapping off, " (vector v, fixed, edge, to APIC id a)".
+static void DisplayMessageKind(const DmarMsiMessage& m, uint32_t vector, uint8_t apic) {
+  if (m.remapped) {
+    DisplayString(" (remappable, handle ");
+    DisplayUint64(m.handle);
+  } else {
+    DisplayString(" (vector ");
+    DisplayUint64(vector);
+    DisplayString(", fixed, edge, to APIC id ");
+    DisplayUint64(apic);
+  }
+  DisplayString(")");
+}
+
+// The RTL8168's message as StartRtl8168Msi(x) made it, and its vector.
+static DmarMsiMessage gRtl8168Message;
+static uint32_t gRtl8168Vector = 0;
+
 // RTL_IRQ=msix: the MSI-X counterpart of StartRtl8168Msi, through table
 // entry 0 (EnableMsix); the other entries stay masked.
 static void StartRtl8168Msix(const PciFunctionId& id) {
@@ -827,9 +968,11 @@ static void StartRtl8168Msix(const PciFunctionId& id) {
   uint8_t bsp_apic_id = ebx >> 24;  // initial APIC ID: EBX bits 31:24
   uint32_t vector = Rtl8168Vector("rtl8168 MSI-X", bsp_apic_id);
   if (vector == 0) PANIC("rtl8168: no device vector left for its MSI-X");
-  DmarAllowCompatibilityInterrupts();
+  DmarMsiMessage m = DmarRemapInterrupt(id, vector, bsp_apic_id);
+  gRtl8168Message = m;
+  gRtl8168Vector = vector;
   const MsixTable& t = gRtl8168Msix;
-  MsixState s = EnableMsix(id, t, bsp_apic_id, vector);
+  MsixState s = EnableMsix(id, t, m.address, m.data);
   DisplayString("rtl8168: MSI-X capability at ");
   DisplayUint64(t.cap);
   DisplayString(": control ");
@@ -850,11 +993,8 @@ static void StartRtl8168Msix(const PciFunctionId& id) {
   DisplayHex(s.address, 16);
   DisplayString(", data ");
   DisplayHex(s.data, 8);
-  DisplayString(" (vector ");
-  DisplayUint64(vector);
-  DisplayString(", fixed, edge, to APIC id ");
-  DisplayUint64(bsp_apic_id);
-  DisplayString("), vector control ");
+  DisplayMessageKind(m, vector, bsp_apic_id);
+  DisplayString(", vector control ");
   DisplayHex(s.vector_control, 8);
   DisplayString((s.vector_control & kPCIMSIXVectorMasked) ? " (MASKED)" : " (unmasked)");
   DisplayString("; other entries masked ");
@@ -868,9 +1008,9 @@ static void StartRtl8168Msix(const PciFunctionId& id) {
 }
 
 // Turns the RTL8168's MSI on, once its bus mastering is (an MSI is a memory
-// write): a device vector for it (Rtl8168Interrupt), compatibility-format
-// interrupts let through its remapping unit
-// (DmarAllowCompatibilityInterrupts), and its MSI pointed at the BSP
+// write): a device vector for it (Rtl8168Interrupt), an interrupt
+// remapping entry for it, or the compatibility-format message when
+// remapping is off (DmarRemapInterrupt), and its MSI pointed at the BSP
 // (EnableMsi), which takes every interrupt of the function. Says what the
 // capability reads afterwards.
 static void StartRtl8168Msi(const PciFunctionId& id) {
@@ -879,8 +1019,10 @@ static void StartRtl8168Msi(const PciFunctionId& id) {
   uint8_t bsp_apic_id = ebx >> 24;  // initial APIC ID: EBX bits 31:24
   uint32_t vector = Rtl8168Vector("rtl8168 MSI", bsp_apic_id);
   if (vector == 0) PANIC("rtl8168: no device vector left for its MSI");
-  DmarAllowCompatibilityInterrupts();
-  MsiState s = EnableMsi(id, bsp_apic_id, vector);
+  DmarMsiMessage m = DmarRemapInterrupt(id, vector, bsp_apic_id);
+  gRtl8168Message = m;
+  gRtl8168Vector = vector;
+  MsiState s = EnableMsi(id, m.address, static_cast<uint16_t>(m.data));
   if (s.cap == 0) PANIC("rtl8168: its MSI capability is gone");  // checked by FindRtl8168
   DisplayString("rtl8168: MSI capability at ");
   DisplayUint64(s.cap);
@@ -893,14 +1035,97 @@ static void StartRtl8168Msi(const PciFunctionId& id) {
   DisplayHex(s.address, 16);
   DisplayString(", data ");
   DisplayHex(s.data, 4);
-  DisplayString(" (vector ");
-  DisplayUint64(vector);
-  DisplayString(", fixed, edge, to APIC id ");
-  DisplayUint64(bsp_apic_id);
-  DisplayString("), command ");
+  DisplayMessageKind(m, vector, bsp_apic_id);
+  DisplayString(", command ");
   DisplayHex(s.command, 4);
   DisplayString((s.command & kPCICommandInterruptDisable) ? " (INTx off)" : " (INTx ON)");
   DisplayString(s.msix_was_on ? ", MSI-X was on: turned off\n" : ", MSI-X off\n");
+}
+
+// How long QuiesceHandedOutInterrupts keeps interrupts unmasked after the
+// RTL8168's sources are off, in milliseconds of TSC time.
+constexpr uint64_t kExitDrainMs = 50;
+
+// The Realtek function's interrupt mask register, which
+// QuiesceHandedOutInterrupts clears: its BAR (the registers' BAR, BAR 2 on
+// both chips: BAR 0 is port I/O, BAR 4 the MSI-X table), its offset and its
+// width. RTL8168: IntrMask 0x3c, 16 bits. RTL8125 (RTL_CHIP=8125):
+// IntrMask_8125 0x38, 32 bits (Linux drivers/net/ethernet/realtek/
+// r8169_main.c, rtl_irq_disable); there 0x3c is IntrStatus_8125 and the
+// package's intr word (kRtl8168RegIntr, 0x90) is TxPoll_8125, so neither
+// may be written for the mask.
+constexpr uint64_t kRtlRegisterBar = 2;
+#if defined(KRAKEN_RTL_CHIP) && KRAKEN_RTL_CHIP == 0x8125
+using RtlIntrMask = uint32_t;
+constexpr uint64_t kRtlRegIntrMask = 0x38;
+#else
+using RtlIntrMask = uint16_t;
+constexpr uint64_t kRtlRegIntrMask = 0x3c;
+#endif
+
+void QuiesceHandedOutInterrupts() {
+  // The register BAR of the function handed out, as the kernel maps it
+  // (uncached, at its own address), for either start that hands out the
+  // Realtek function on its interrupt line: the RTL8168 package or the
+  // window package (whose BAR slots are the function's own).
+  uint64_t regs, regs_size;
+  if (kRawUnitStart == RawUnitStart::kRtl8168 && gHaveRtl8168) {
+    regs = gRtl8168Object.bar;
+    regs_size = gRtl8168Object.bar_size;
+  } else if (kRawUnitStart == RawUnitStart::kFnPkg && gHaveFnPkg) {
+    regs = gFnPkgFn.bars[kRtlRegisterBar].bar;
+    regs_size = gFnPkgFn.bars[kRtlRegisterBar].size;
+  } else {
+    return;
+  }
+  // Called with interrupts masked. The unit's handler, if it bound one to
+  // the line, must not run after the unit's end: the line runs nothing
+  // from here on (LineEntry skips a closure with code 0), and IrqDispatch
+  // still counts its vector.
+  if (gRtl8168Line != nullptr) __atomic_store_n(&gRtl8168Line->closure[0], 0, __ATOMIC_RELAXED);
+  // IntrMask := 0: no status bit raises a message any more. The read back
+  // is a non-posted request to the function; its completion may not pass
+  // the function's earlier posted writes (PCIe 6.0 2.4.1, D2a), and an MSI
+  // or MSI-X message is such a write (2.2.7.1). So when the read returns,
+  // every message the function sent before the write has reached the root
+  // complex.
+  // The BAR is mapped uncached: the write and the read go to the device in
+  // program order (SDM Vol. 3A 14.3, UC), and LFENCE does not execute
+  // before the read has completed locally (Vol. 2A, LFENCE), so the sti
+  // below comes after the read's completion.
+  // A window package's BAR 2 can be an empty slot (FindFnPkgFunction says
+  // why); then no mask is written, and the line says so.
+  DisplayString("quiesce: IntrMask at BAR ");
+  DisplayUint64(kRtlRegisterBar);
+  DisplayString(" + ");
+  DisplayUint64(kRtlRegIntrMask);
+  if (regs_size >= kRtlRegIntrMask + sizeof(RtlIntrMask)) {
+    auto intr_mask = reinterpret_cast<volatile RtlIntrMask*>(regs + kRtlRegIntrMask);
+    *intr_mask = 0;
+    (void)*intr_mask;
+    __asm__ volatile("lfence" ::: "memory");
+    DisplayString(sizeof(RtlIntrMask) == 4 ? " (32 bits): masked\n" : " (16 bits): masked\n");
+  } else {
+    DisplayString(": not written, the BAR is an empty slot\n");
+  }
+  // Then the messages that reached the local APIC are taken: interrupts
+  // unmasked for kExitDrainMs on this CPU, which the vector targets (the
+  // BSP). The window also covers a delivery path that keeps no PCIe
+  // ordering with the read (an emulator's interrupt injection). What can
+  // run in it: the RTL8168's vector (counted; Rtl8168Interrupt does nothing, a line runs
+  // nothing now), the self-test and forge vectors (counted, empty), and a
+  // stray vector (counted once, EOI); none enters the unit or writes its
+  // memory. The timer is not armed (tickless); the builds that arm it get no
+  // window: PARK_TEST_TICKS's tick unparks a unit thread (a TCB store), and
+  // LINE_SELFTEST's tick sends its own line, whose closure is not cleared
+  // here.
+  if (KRAKEN_PARK_TEST_TICKS != 0 || KRAKEN_LINE_SELFTEST != 0) return;
+  if (readgsqword(offsetof(Cpu, lapic_id)) != gCpus[0].lapic_id || gTicksPerSecond == 0) return;
+  const uint64_t limit = gTicksPerSecond / 1000 * kExitDrainMs;
+  const uint64_t start = rdtsc();
+  __asm__ volatile("sti" ::: "memory");
+  while (rdtsc() - start < limit) cpu_relax();
+  disable_interrupts();
 }
 
 #if !defined(KRAKEN_LEND_MODE)
@@ -908,6 +1133,49 @@ static void StartRtl8168Msi(const PciFunctionId& id) {
 #endif
 // The lend mode of the function handed to the unit (build.sh, LEND_MODE).
 constexpr LendMode kLendMode = KRAKEN_LEND_MODE ? LendMode::kVouched : LendMode::kEnforced;
+
+// Masks every redirection entry of every I/O APIC the MADT lists (MADT
+// record type 1: id, reserved, address, GSI base): the stub takes no
+// interrupt through them, and with interrupt remapping on a
+// compatibility-format interrupt from one would be blocked and recorded as
+// a fault. Registers (82093AA datasheet, 3.0): IOREGSEL at +0, IOWIN at
+// +10h; register 1 holds the highest entry's number in bits 23:16; entry n
+// is registers 10h + 2n (low half: mask in bit 16) and 11h + 2n. Says how
+// many entries were unmasked.
+static void MaskIoApics() {
+  const uint8_t* end = reinterpret_cast<const uint8_t*>(gMadt) + gMadt->header.length;
+  for (const uint8_t* p = reinterpret_cast<const uint8_t*>(gMadt) + sizeof(MADT); p + 2 <= end;) {
+    uint8_t type = p[0], length = p[1];
+    if (length < 2 || p + length > end) break;
+    if (type == 1 && length >= 12) {
+      uint32_t base;
+      memcpy(&base, p + 4, sizeof base);
+      MapDeviceRegisters(base, base + 4096);
+      auto* sel = reinterpret_cast<volatile uint32_t*>(uint64_t{base});
+      auto* win = reinterpret_cast<volatile uint32_t*>(uint64_t{base} + 0x10);
+      *sel = 1;
+      uint32_t last = (*win >> 16) & 0xFF, unmasked = 0;
+      for (uint32_t n = 0; n <= last; ++n) {
+        *sel = 0x10 + 2 * n;
+        uint32_t low = *win;
+        if ((low & (1u << 16)) == 0) {
+          ++unmasked;
+          *win = low | (1u << 16);
+        }
+      }
+      DisplayString("ioapic: id ");
+      DisplayUint64(p[2]);
+      DisplayString(" at ");
+      DisplayUint64(base);
+      DisplayString(": ");
+      DisplayUint64(last + 1);
+      DisplayString(" entries masked (");
+      DisplayUint64(unmasked);
+      DisplayString(" were unmasked)\n");
+    }
+    p += length;
+  }
+}
 
 // Finds and sets up the PCI functions raw units may use, before the APs
 // start, as MapRuntimeStartImage: the RTL8168 for a unit that takes one,
@@ -917,8 +1185,27 @@ constexpr LendMode kLendMode = KRAKEN_LEND_MODE ? LendMode::kVouched : LendMode:
 // is reserved first.
 static void SetupPciFunctions() {
   if (kBoardIommuCheck) BoardIommuCheck();
+  MaskIoApics();
   DevMemReservePool(KRAKEN_DEVMEM_POOL_MB << 20);
   DmarDomain* domain = nullptr;
+  if (kRawUnitStart == RawUnitStart::kFnPkg) {
+    gHaveFnPkg = FindFnPkgFunction(RtlFunctionSelector(), &gFnPkgFn);
+    const FnPkgFn& fn = gFnPkgFn;
+    PciFunctionId id = {fn.segment, fn.bus, fn.dev, fn.fn};
+    // RTL_IRQ=msix: the table for EnableMsix. No CheckRtl8168MsixTable: the
+    // unit's pieces leave the table and PBA out (BuildFnPkg).
+    if (KRAKEN_RTL_MSIX && gHaveFnPkg) gHaveFnPkg = FindMsixTable(id, "fnpkg", &gRtl8168Msix);
+    gHaveFnPkg = HandOutFunction(gHaveFnPkg, id, "fnpkg", &domain);
+    if (!gHaveFnPkg) return;
+    if (KRAKEN_RTL_MSIX) {
+      StartRtl8168Msix(id);
+    } else {
+      StartRtl8168Msi(id);
+    }
+    BuildFnPkg();
+    DevMemAddDevice(reinterpret_cast<uint64_t>(&gFnPkgObject), domain, kLendMode);
+    return;
+  }
   if (kRawUnitStart == RawUnitStart::kRtl8168) {
     gHaveRtl8168 = FindRtl8168(RtlFunctionSelector(), &gRtl8168);
     const Rtl8168Fn& fn = gRtl8168;
@@ -931,6 +1218,9 @@ static void SetupPciFunctions() {
     } else {
       StartRtl8168Msi(id);
     }
+#if KRAKEN_IR_SELFTEST == 2
+    IrForgeSetup(id, gRtl8168Message, gRtl8168Vector);
+#endif
     BuildRtl8168Pkg();
     DevMemAddDevice(reinterpret_cast<uint64_t>(&gRtl8168Object), domain, kLendMode);
     return;
@@ -939,6 +1229,9 @@ static void SetupPciFunctions() {
   const VirtioNetFn& fn = gVirtioNet;
   PciFunctionId id = {fn.segment, fn.bus, fn.dev, fn.fn};
   gHaveVirtioNet = HandOutFunction(gHaveVirtioNet, id, "virtio-net", &domain);
+#if KRAKEN_IR_SELFTEST == 1
+  IrRemapSelfTestSetup(gHaveVirtioNet, id);
+#endif
   if (!gHaveVirtioNet) return;
   BuildVirtioNetPkg();
   DevMemAddDevice(reinterpret_cast<uint64_t>(&gVirtioNetObject), domain, kLendMode);
@@ -1018,6 +1311,41 @@ static void BuildStartBlock() {
         DisplayString("\n");
       }
       break;
+    case RawUnitStart::kFnPkg: {
+      if (!gHaveFnPkg) {
+        DisplayString(
+            "raw unit not started: it takes a window package, and no function was accepted\n");
+        return;
+      }
+      // Version 5 (start.h): the package, then L and (slot, line) per line;
+      // L = 0 without RAW_UNIT_LINES. No rate word.
+      uint64_t lines = KRAKEN_RAW_UNIT_LINES ? 1 : 0;
+      if (lines != 0 && gRtl8168Line == nullptr) {
+        DisplayString("raw unit not started: it takes the function's line, and none was made\n");
+        return;
+      }
+      block->version = kSccStartVersionFnPkgLines;
+      block->n_words = kSccFnPkgWords + 1 + 2 * lines;
+      block->devobj_lo = reinterpret_cast<uint64_t>(&gFnPkgObject);
+      block->devobj_hi = reinterpret_cast<uint64_t>(&gFnPkgObject + 1);
+      memcpy(block->words, &gFnPkg, sizeof(gFnPkg));
+      uint64_t* tail = block->words + kSccFnPkgWords;
+      tail[0] = lines;
+      if (lines != 0) {
+        tail[1] = reinterpret_cast<uint64_t>(gRtl8168Line);
+        tail[2] = gRtl8168Line->line;
+      }
+      DisplayString("start block: lines ");
+      DisplayUint64(lines);
+      if (lines != 0) {
+        DisplayString(": slot ");
+        DisplayUint64(tail[1]);
+        DisplayString(", line ");
+        DisplayUint64(tail[2]);
+      }
+      DisplayString("\n");
+      break;
+    }
   }
   DisplayString("start block at ");
   DisplayUint64(reinterpret_cast<uint64_t>(block));
@@ -1188,6 +1516,56 @@ static __attribute__((noinline)) uint64_t DeepFrame(uint64_t floor) {
 }
 #endif
 
+// The timer is tickless: no CPU arms it, so with one runnable thread nothing
+// interrupts the unit and a parked or idle CPU stays halted until a device
+// interrupt or an IPI. Only the builds whose test needs a tick
+// (PARK_TEST_TICKS, LINE_SELFTEST) arm the BSP's timer: one-shot, one
+// period ahead, re-armed by its interrupt. The period is a real time,
+// kTickHz from the TSC rate. TSC-deadline mode when CPUID.1:ECX[24] says
+// the CPU has it (LVT timer mode 10b, IA32_TSC_DEADLINE; SDM Vol. 3A
+// 13.5.4.1); otherwise the LAPIC one-shot, with the count for one period
+// measured against the TSC once.
+constexpr bool kTickHook = KRAKEN_PARK_TEST_TICKS != 0 || KRAKEN_LINE_SELFTEST != 0;
+constexpr uint64_t kTickHz = 10000;
+constexpr uint32_t kTimerVector = 32;
+constexpr uint32_t kLapicTimerCurrentCount = 0x390 >> 2;
+constexpr uint32_t kLvtTimerTscDeadline = 2u << 17;
+constexpr uint32_t kTscDeadlineMsr = 0x6E0;
+static bool gTickTscDeadline = false;
+static uint32_t gTickCount = 0;  // LAPIC one-shot: the count for one period
+
+// One period ahead on this CPU.
+static void ArmTick(volatile uint32_t* lapic) {
+  if (gTickTscDeadline) {
+    wrmsr(kTscDeadlineMsr, rdtsc() + gTicksPerSecond / kTickHz);
+  } else {
+    lapic[kLapicTimerInitialCount] = gTickCount;
+  }
+}
+
+// The test builds' tick, on the BSP: the mode, then the first period.
+static void StartTick(volatile uint32_t* lapic) {
+  if (gTicksPerSecond / kTickHz == 0) PANIC("tick: no TSC rate");
+  uint32_t eax, ebx, ecx, edx;
+  __cpuid(1, eax, ebx, ecx, edx);
+  gTickTscDeadline = (ecx >> 24) & 1;
+  if (gTickTscDeadline) {
+    lapic[kLapicLvtTimer] = kTimerVector | kLvtTimerTscDeadline;
+    // The xAPIC write before the MSR write (SDM Vol. 3A 13.5.4.1).
+    __asm__ volatile("mfence" ::: "memory");
+  } else {
+    lapic[kLapicLvtTimer] = kTimerVector | kLapicDisable;
+    lapic[kLapicTimerInitialCount] = 0xFFFFFFFF;
+    const uint64_t start = rdtsc();
+    while (rdtsc() - start < gTicksPerSecond / kTickHz) cpu_relax();
+    gTickCount = 0xFFFFFFFF - lapic[kLapicTimerCurrentCount];
+    if (gTickCount == 0) gTickCount = 1;
+    lapic[kLapicTimerInitialCount] = 0;
+    lapic[kLapicLvtTimer] = kTimerVector;
+  }
+  ArmTick(lapic);
+}
+
 #if KRAKEN_PARK_TEST_TICKS
 // PARK_TEST_TICKS=k (build.sh): the BSP's timer interrupt unparks the unit's
 // main thread every k ticks, as a device's handler would (scc_rt_unpark,
@@ -1220,8 +1598,8 @@ extern "C" void InterruptStub(uint64_t vector) {
     // (SDM Vol. 3A 13.9, p. 13-33).
     return;
   }
-  if (vector == 32) {
-    // lapic timer vector
+  if (vector == kTimerVector) {
+    // lapic timer vector: only the test builds' tick (kTickHook) arms it.
     auto lapic_id = readgsqword(offsetof(Cpu, lapic_id));
     auto lapic = (uint32_t* volatile)readgsqword(offsetof(Cpu, lapic));
     // ever_tripped |= (1ULL << lapic_id);
@@ -1245,7 +1623,7 @@ extern "C" void InterruptStub(uint64_t vector) {
       SccRtUnpark(gParkTestThread);
     }
 #endif
-    lapic[kLapicTimerInitialCount] = 1;
+    if (kTickHook && lapic_id == gCpus[0].lapic_id) ArmTick(lapic);
     lapic[kLapicEndOfInterrupt] = 0;
   } else if (vector > 32 && IrqDispatch(vector)) {
     // A registered vector (irq_x64.h): the EOI after its handler.
@@ -1313,17 +1691,11 @@ void SetupCommonTables() {
   gLongModeIDT = idt_base;
 }
 
-// Where AllocEarlySlab takes its addresses.
-enum class SlabWindow { kLower, kTcb };
-
-// lower: the lower half (shared memory); tcb: the TCB window
-// (windows_x64.h). Takes at least 16 pages of addresses and memory, of which
-// `pages` are mapped.
-void AllocEarlySlab(size_t pages, uint8_t** slab, uint8_t** slab_limit,
-                    SlabWindow window) {
+// Lower half (shared memory): takes at least 16 pages of addresses and
+// memory, of which `pages` are mapped.
+void AllocEarlySlab(size_t pages, uint8_t** slab, uint8_t** slab_limit) {
   size_t taken = pages < 16 ? 16 : pages;
-  auto small_alloc_page =
-      window == SlabWindow::kTcb ? AllocateTcbWindow(taken) : AllocateVirtualAddress(taken);
+  auto small_alloc_page = AllocateVirtualAddress(taken);
   auto small_alloc_phy = AllocatePages(taken);
   for (size_t s = 0; s < pages; ++s) {
     Map4kPage(small_alloc_page + s * 4096, small_alloc_phy + s * 4096,
@@ -1392,8 +1764,9 @@ void SetupStacksAndTables(Cpu& cpu) {
   gCurrentGDTSize += 2;
 
   // The heap (scc_rt_alloc) is shared memory: lower half, mirrored, so that
-  // coloured references to it work. The thread slab holds TCBs
-  // (AllocThread), which are thread-private: the TCB window, upper half.
+  // coloured references to it work. TCBs are not here: each is in a slot of
+  // the slot window, mapped when it is handed out (runtime_x64.cc,
+  // AllocSlot).
   // The BSP runs the unit, so its heap slab is the whole heap budget
   // (HEAP_MB): scc_rt_alloc charges every object to the budget with at least
   // one cell (16 bytes) per 16 bytes it takes, so the budget's heap abort
@@ -1401,9 +1774,8 @@ void SetupStacksAndTables(Cpu& cpu) {
   // slabs stay small.
   constexpr size_t kHeapPages = (size_t{KRAKEN_HEAP_MB} << 20) / 4096;
   AllocEarlySlab(cpu.is_bsp ? kHeapPages : 10, &cpu.small_alloc_slab,
-                 &cpu.small_alloc_slab_limit, SlabWindow::kLower);
+                 &cpu.small_alloc_slab_limit);
   cpu.small_alloc_slab_start = cpu.small_alloc_slab;
-  AllocEarlySlab(10, &cpu.thread_slab, &cpu.thread_slab_limit, SlabWindow::kTcb);
 }
 
 void SetupApLapics() {
@@ -1877,9 +2249,26 @@ static void CheckPagingMode() {
   if (cr4 & kCr4Pcide) PANIC("PCIDs (CR4.PCIDE) are not supported");
 }
 
+// Sets CR0.WP on the boot CPU, so that a read-only page stops supervisor
+// writes too (SDM Vol. 3A 2.5): units run at CPL 0, and the pages the stub
+// makes read-only for them (the unit's routine table, Set4kPageReadOnly)
+// are read-only only with WP set. The firmware usually leaves it set, but
+// nothing promised it; the other CPUs set it at start-up (ap_entry.asm).
+// DisableWriteProtection clears it around page-table writes and puts the
+// saved value back. Refuses to boot if it does not read back as set.
+static void SetWriteProtect() {
+  uint64_t cr0 = readcr0();
+  if ((cr0 & kCr0Wp) == 0) {
+    writecr0(cr0 | kCr0Wp);
+    DisplayString("CR0.WP was clear: set\n");
+  }
+  if ((readcr0() & kCr0Wp) == 0) PANIC("CR0.WP does not stay set");
+}
+
 void Handoff() {
   memset(&gCpus, 0, sizeof(Cpu) * 256);
   CheckPagingMode();
+  SetWriteProtect();
   CheckMtrrs();
   // Before anything is mapped (x64_mmu.h).
   MirrorLowerHalf();
@@ -2091,17 +2480,28 @@ extern "C" void CpuEntryPoint(Cpu* self) {
     self->lapic = (uint32_t* volatile)Map4kPage(
         (uint64_t)self->lapic, lapic_base_phy, PageType::kUncacheable,
         /*remap_ok=*/true, /*no_alloc=*/true);
-    ResetApic(self);
-    self->lapic[kLapicTimerInitialCount] = 1;  // arm timer
+    ResetApic(self);  // the timer stays unarmed (tickless)
+#if KRAKEN_PAGE_SELFTEST
+    PageSelfTestAp();  // the page self-test's multi-CPU step
+#endif
   } else {
     //SV(&self);
     //bfi::DisplayString(">>>>>>>> bsp entry point <<<<<<<<<");
     DisplayString("BSP entry point\n");
     ResetApic(self);
-    self->lapic[kLapicTimerInitialCount] = 1;  // arm timer
+    if (kTickHook) StartTick(self->lapic);  // else unarmed (tickless)
   }
   DebugSetActiveStatus();
   if (self->is_bsp) {
+    // Before anything can take a page from it (page_alloc_x64.h).
+    PageAllocInit();
+#if KRAKEN_DB_SELFTEST
+    // DB_SELFTEST=1 (build.sh): the debug-trap timing, one screen, then
+    // halt; the unit's thread does not run. Before the start checks, so
+    // that it runs whether or not the unit could start (a refused TSC
+    // check included; its header line gives the check's verdict).
+    DbSelfTest(self->lapic);
+#endif
     if (gRawUnitEntry == nullptr || gStartBlock == nullptr) {
       // The loader or BuildStartBlock said why; go idle without running it.
       DisplayString("RawUnit not run\n");
@@ -2112,6 +2512,12 @@ extern "C" void CpuEntryPoint(Cpu* self) {
     // the raw unit's (which is loaded all the same).
     LineSelfTestSetup(static_cast<uint32_t>(self->lapic_id));
     auto* tcb = AllocThread(reinterpret_cast<const void*>(&LineSelfTestMain), gStartBlock);
+#elif KRAKEN_THREAD_SELFTEST == 2
+    // THREAD_SELFTEST=2 (build.sh): the thread self-test's main thread.
+    auto* tcb = AllocThread(reinterpret_cast<const void*>(&ThreadSelfTestMain), gStartBlock);
+#elif KRAKEN_THREAD_SELFTEST == 3
+    // THREAD_SELFTEST=3 (build.sh): main and a compute thread, woken by the tick.
+    auto* tcb = AllocThread(reinterpret_cast<const void*>(&ThreadSelfTest3Main), gStartBlock);
 #else
     auto* tcb = AllocThread(gRawUnitEntry, gStartBlock);
 #endif
@@ -2120,6 +2526,23 @@ extern "C" void CpuEntryPoint(Cpu* self) {
     DevMemSeal();
 #if KRAKEN_PARK_TEST_TICKS
     gParkTestThread = tcb;
+#endif
+#if KRAKEN_IR_SELFTEST == 1
+    IrRemapSelfTestRun();
+#elif KRAKEN_IR_SELFTEST == 2
+    IrForgeRun();
+#endif
+#if KRAKEN_THREAD_SELFTEST == 1
+    ThreadSlotSelfTest(tcb);
+#endif
+#if KRAKEN_THREAD_COMPUTE
+    StartComputeThread();  // THREAD_COMPUTE=1 (build.sh): runnable beside the unit
+#endif
+#if KRAKEN_UNPARK_SELFTEST
+    UnparkSelfTest(tcb);
+#endif
+#if KRAKEN_PAGE_SELFTEST
+    PageSelfTest(static_cast<uint32_t>(gAwakeCpus) - 1);
 #endif
 #if KRAKEN_IRQ_SELFTEST
     // After the thread's line, so that IRQ_SELFTEST=2's trap ends the run

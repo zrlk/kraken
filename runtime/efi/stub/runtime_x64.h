@@ -157,6 +157,11 @@ constexpr uint64_t kAbortStack = 3;
    `slot`, called from the unit's return address ret: a fault frame, a line
    saying why, and the unit ends (on the kernel stack). */
 [[noreturn]] void UnitFault(uint64_t slot, uint64_t ret, const char* why);
+#if KRAKEN_UNPARK_SELFTEST
+/* UNPARK_SELFTEST (build.sh): the unpark self-test on t, before its thread
+   runs; ends the unit (runtime_x64.cc). */
+[[noreturn]] void UnparkSelfTest(struct SccTcb* t);
+#endif
 
 /* The unit's return address of the routine call in progress: every
    routine is entered through its slot's entry (runtime_x64.cc,
@@ -204,10 +209,36 @@ constexpr uint64_t kSccTcbFieldBytes = 104;
 constexpr uint64_t kSccMaxSpawnArgs = 6;
 constexpr uint64_t kSccTcbCompilerBytes = kSccTcbFieldBytes + 8 * kSccMaxSpawnArgs;
 
+/* A thread's state in the kernel (the AArch64 twin's ThreadState,
+   thread_a64.h). */
+enum ThreadState : uint64_t {
+  kThreadAllocated = 1,  // its slot is handed out (AllocSlot)
+  kThreadInit = 2,       // its stack is taken
+  kThreadRunnable = 3,   // on a run queue
+  kThreadRunning = 4,
+  kThreadBlocked = 5,    // parked without a permit
+  kThreadExited = 6,
+};
+
+/* How a thread that is not running was left, so how it resumes. */
+enum SavedContext : uint64_t {
+  kSavedNone = 0,       // running, or never run and not yet set up
+  kSavedAtCall = 1,     // inside a routine call: the slot entry saved its
+                        // callee-saved registers and rsp; it resumes at
+                        // the routine's return
+  kSavedFull = 2,       // every register in the TCB (preempted, or a new
+                        // thread): RuntimeEnterThread resumes it
+  kSavedAtYield = 3,    // as kSavedAtCall, but the routine had returned
+                        // (a yield at its return, thread_x64.h): its
+                        // results (rax, rdx, rcx) are in the TCB too
+};
+
 /* A thread's TCB (scc: Tcb). The %fs base holds its address; a raw unit's
-   ThreadId is that address. Its first part is scc's (the fields, then the
-   argument words); the rest is this kernel's: the saved registers and, last,
-   the XSAVE area, whose size depends on the CPU and XCR0 (XsaveAreaBytes), so
+   ThreadId is that address. It lies kTcbPrefix bytes into its slot
+   (windows_x64.h), below it its object header (tcb - 8). Its first part is
+   scc's (the fields, then the argument words); the rest is this kernel's:
+   the saved registers, the kernel's record of the thread and, last, the
+   XSAVE area, whose size depends on the CPU and XCR0 (XsaveAreaBytes), so
    a TCB takes sizeof(SccTcb) + XsaveAreaBytes() bytes. The offsets here are
    repeated in runtime.asm (thread_*); keep the two in step. */
 struct SccTcb {
@@ -234,6 +265,18 @@ struct SccTcb {
   };
   uint64_t rip;
   uint64_t rflags;
+  // The kernel's record of the thread; compiled code never touches it.
+  ThreadState state;
+  SavedContext saved;               // how it resumes (when not running)
+  SccTcb* run_next;                 // run-queue links (null when on none)
+  SccTcb* run_prev;
+  uint64_t eevdf[6];                // reserved for the fair scheduler's
+                                    // words; 0
+  SccTcb* wake_next;                // its CPU's wake list (Cpu::wake_head)
+  uint64_t wake_pending;            // 1 while on a wake list: set by the
+                                    // unpark that pushes it (compare and
+                                    // swap), cleared by the scheduler
+  uint64_t kernel_spare[6];         // free for the kernel; 0
   alignas(64) uint8_t xsave[];      // XSAVE area (standard format),
                                     // XsaveAreaBytes() long
 };
@@ -265,22 +308,63 @@ static_assert(offsetof(SccTcb, gprs.rbx) == 184 && offsetof(SccTcb, gprs.rbp) ==
               offsetof(SccTcb, gprs.r15) == 280);
 static_assert(offsetof(SccTcb, rip) == 288);
 static_assert(offsetof(SccTcb, rflags) == 296);
-static_assert(offsetof(SccTcb, xsave) == 320);
+static_assert(offsetof(SccTcb, state) == 304 && offsetof(SccTcb, saved) == 312 &&
+              offsetof(SccTcb, run_next) == 320 && offsetof(SccTcb, run_prev) == 328 &&
+              offsetof(SccTcb, eevdf) == 336 && offsetof(SccTcb, wake_next) == 384 &&
+              offsetof(SccTcb, wake_pending) == 392);
+static_assert(offsetof(SccTcb, xsave) == 448);
 // XSAVE/XRSTOR fault on an area that is not 64-byte aligned, so a TCB must
-// be too (AllocThread).
+// be too (AllocSlot: kTcbPrefix is a multiple of 64, a slot of 4096).
 static_assert(offsetof(SccTcb, xsave) % 64 == 0);
 static_assert(alignof(SccTcb) == 64);
-static_assert(sizeof(SccTcb) == 320);
+static_assert(sizeof(SccTcb) == 448);
 
 /* Bytes of the XSAVE area for the components enabled in XCR0 (CPUID leaf
    0xD, subleaf 0, EBX). */
 uint64_t XsaveAreaBytes();
+/* The XSAVE area's legacy part: MXCSR at offset 24 (and the x87 control
+   word at 0), MXCSR's reset value, and the legacy part with the header. */
+constexpr uint32_t kXsaveMxcsrDefault = 0x1F80;  // MXCSR's reset value
+constexpr uint64_t kXsaveMxcsrOffset = 24;       // in the legacy (FXSAVE) area
+constexpr uint64_t kXsaveLegacyAndHeaderBytes = 512 + 64;
+/* A new thread's XSAVE image, `bytes` long (runtime_x64.cc). */
+void InitXsave(uint8_t* area, uint64_t bytes);
+/* The colour of the ThreadIds a thread whose bad mask is bad_mask receives,
+   and the ThreadId of the thread whose TCB is t for it (runtime_x64.cc). */
+uint64_t GoodColourOf(uint64_t bad_mask);
+uint64_t ThreadIdOf(const SccTcb* t, uint64_t bad_mask);
 
 struct SccStartBlock;  // start.h
 
+/* The next slot of the slot window (windows_x64.h), set up: the pages that
+   hold its prefix and TCB taken from the page allocator, zeroed, and mapped
+   (every CPU sees them), the object header `header` at tcb - 8, the
+   kernel's record (state kThreadAllocated, saved kSavedNone, no links) and
+   self; only then does the high-water mark (gSlotWindowBounds) pass it, so
+   unpark takes the TCB only once it is set up. Returns the TCB. A unit
+   request (`unit`: the pages come from PageAllocForUnit, all checked for
+   first) returns nullptr, with nothing changed, when its pages would enter
+   the reserve or the window is full; a kernel request PANICs then. Any
+   CPU; not from an interrupt handler. */
+SccTcb* AllocSlot(uint64_t header, bool unit);
+/* Whether a, a ThreadId with its colour stripped, is the TCB of a slot
+   AllocSlot has handed out (runtime_x64.cc). */
+bool IsSlotTcb(uint64_t a);
+/* Pages a slot has mapped: the prefix and the TCB with its XSAVE area and
+   the kernel's stack state, rounded up. */
+uint64_t SlotPages();
+
 /* A new thread on this CPU that starts at entry (a unit's scc_rt_main) with
-   %rdi = its TCB and %rsi = start, the start block (start.h, Entry). */
+   %rdi = its TCB and %rsi = start, the start block (start.h, Entry): a
+   kernel slot (AllocSlot) whose header is that of the TCB object scc's
+   spawn makes for a thread with no argument words. */
 SccTcb* AllocThread(const void* entry, const SccStartBlock* start);
+#if KRAKEN_THREAD_SELFTEST == 1
+/* THREAD_SELFTEST=1 (build.sh): after main's slot (main is its TCB), hands
+   out 10 000 kernel slots and one unit slot and checks their layout, prints
+   a line per check, and returns (runtime_x64.cc). */
+void ThreadSlotSelfTest(SccTcb* main);
+#endif
 void EnterThread(SccTcb* tcb);
 
 /* scc_rt_unpark(t) (slot 4, runtime_x64.cc): sets t's park permit with a
@@ -308,9 +392,19 @@ extern "C" const uint64_t gIsrStackBytes;  // stub_x64.cc: IST 1's size
   "  subq gIsrStackBytes(%rip), %r11\n  cmpq %r11, %rsp\n  jb 1f\n"     \
   "  movl $" #n ", %edi\n  movq (%rsp), %rsi\n  jmp SccKabiFromHandler\n" \
   "1:\n"
+/* The rule for every routine that can block (thread_x64.h): it blocks only
+   at its entry, before it changes anything, since a thread that blocks
+   keeps no kernel frame (one kernel stack per CPU) and resumes at its
+   routine's return; what is left to do then (park: take the permit) is
+   the scheduler's. */
 /* A slot's full entry (runtime_x64.cc, SccKabiEntry), as assembler text:
    the symbol `name`, slot n's guard, the unit's callee-saved registers and
-   rsp into the TCB, the kernel stack, `callq target`, and back. */
+   rsp into the TCB, the kernel stack, `callq target`, and back. If this
+   CPU's reschedule flag is set when the routine returns (Cpu::resched, at
+   gs:104: a blocked thread was unparked, thread_x64.h), the results (rax,
+   rdx, rcx) go into the TCB's register block and ThreadYieldAtReturn may
+   run another thread first; this thread then resumes with them there. */
+extern "C" void ThreadYieldAtReturn();
 #define KRAKEN_KABI_ENTRY_CALL(name, n, target)                               \
   ".globl " name "\n" name ":\n"                                              \
   KRAKEN_KABI_GUARD(n)                                                        \
@@ -318,10 +412,15 @@ extern "C" const uint64_t gIsrStackBytes;  // stub_x64.cc: IST 1's size
   "  movq %r13, %fs:264\n  movq %r14, %fs:272\n  movq %r15, %fs:280\n"        \
   "  movq %rsp, %fs:216\n  movq %gs:0, %rsp\n"                                \
   "  callq " target "\n"                                                      \
-  "  movq %fs:216, %rsp\n"                                                    \
+  "  cmpq $0, %gs:104\n  jne 2f\n"                                           \
+  "3:\n  movq %fs:216, %rsp\n"                                               \
   "  movq %fs:184, %rbx\n  movq %fs:208, %rbp\n  movq %fs:256, %r12\n"        \
   "  movq %fs:264, %r13\n  movq %fs:272, %r14\n  movq %fs:280, %r15\n"        \
-  "  ret\n"
+  "  ret\n"                                                                   \
+  "2:\n  movq %rax, %fs:160\n  movq %rdx, %fs:168\n  movq %rcx, %fs:176\n"     \
+  "  callq ThreadYieldAtReturn\n"                                             \
+  "  movq %fs:160, %rax\n  movq %fs:168, %rdx\n  movq %fs:176, %rcx\n"        \
+  "  jmp 3b\n"
 /* The guard's fault: slot n was called from handler context, at the
    unit's return address ret. Never returns. */
 extern "C" [[noreturn]] KRAKEN_SCC_ABI void SccKabiFromHandler(uint64_t slot, uint64_t ret);

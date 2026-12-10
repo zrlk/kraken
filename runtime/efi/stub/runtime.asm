@@ -19,6 +19,8 @@
 
         section .text
         global RuntimeEnterThread
+        global ThreadResumeAtCall
+        global ThreadResumeAtCallSkipR12
         global RuntimeOnKernelStack
         global SccRtGrow
         extern GrowOnKernelStack
@@ -45,7 +47,7 @@ thread_r14 equ thread_gpr_block + 8 * 14
 thread_r15 equ thread_gpr_block + 8 * 15
 thread_rip equ 288
 thread_rflags equ 296
-thread_xsave equ 320
+thread_xsave equ 448
 
 ; fs should contain the thread record
 ; the stack is 8 bytes out of 16 byte alignment because of saved rip
@@ -79,6 +81,47 @@ RuntimeEnterThread:
   push qword 0x08  ; CS
   push qword fs:[thread_rip]
   iretq
+
+; ThreadResumeAtCall(), never returns: resumes the thread whose TCB the FS
+; base holds at the return of the routine call it blocked or yielded in
+; (thread_x64.h, kSavedAtCall, kSavedAtYield): its MXCSR and x87 control
+; word from its XSAVE area's legacy part (thread_x64.cc, SaveControl), its
+; callee-saved registers and rsp from the TCB, where its slot entry stored
+; them, the routine's results rax, rdx and rcx from the TCB (park leaves 0
+; there), and interrupts on (the unit runs with them on; STI's shadow
+; covers the `ret`). The kernel stack's frames are dropped.
+ThreadResumeAtCall:
+  ldmxcsr fs:[thread_xsave + 24]
+  fldcw fs:[thread_xsave]
+  mov rsp, fs:[thread_rsp]
+  mov rbx, fs:[thread_rbx]
+  mov rbp, fs:[thread_rbp]
+  mov r12, fs:[thread_r12]
+  mov r13, fs:[thread_r13]
+  mov r14, fs:[thread_r14]
+  mov r15, fs:[thread_r15]
+  mov rax, fs:[thread_rax]
+  mov rdx, fs:[thread_rdx]
+  mov rcx, fs:[thread_rcx]
+  sti
+  ret
+
+; The same without r12: the negative control of the thread self-test
+; (THREAD_NEG=skip_r12, build.sh; thread_x64.cc), which must catch it.
+ThreadResumeAtCallSkipR12:
+  ldmxcsr fs:[thread_xsave + 24]
+  fldcw fs:[thread_xsave]
+  mov rsp, fs:[thread_rsp]
+  mov rbx, fs:[thread_rbx]
+  mov rbp, fs:[thread_rbp]
+  mov r13, fs:[thread_r13]
+  mov r14, fs:[thread_r14]
+  mov r15, fs:[thread_r15]
+  mov rax, fs:[thread_rax]
+  mov rdx, fs:[thread_rdx]
+  mov rcx, fs:[thread_rcx]
+  sti
+  ret
 
 ; RuntimeOnKernelStack(a0: rdi, a1: rsi, a2: rdx, fn: rcx), System V, never
 ; returns: calls fn(a0, a1, a2) on this CPU's kernel stack (Cpu.stack_top,
