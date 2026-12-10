@@ -209,8 +209,10 @@ KRAKEN_SCC_ABI void SccRtPrint(const uint8_t* p, uint64_t n) {
    unpark made by an interrupt handler between them: that interrupt ends
    the HLT. unpark is a release store of 1 into t's permit, so it may run
    in an interrupt handler (irq_x64.h). A wake that finds no permit is a
-   spurious wake (the timer interrupts often); they are counted.
-   An unpark from another CPU is seen at this CPU's next interrupt. */
+   spurious wake (an interrupt whose handler unparked nothing; the timer is
+   not armed but in the test builds that need a tick, stub_x64.cc); they are
+   counted. An unpark from another CPU is seen at this CPU's next interrupt:
+   with no timer it would need an IPI (no caller does that yet). */
 uint64_t gParkCalls = 0;
 uint64_t gParkSpuriousWakes = 0;
 
