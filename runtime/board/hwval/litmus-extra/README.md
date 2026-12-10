@@ -99,7 +99,8 @@ completed untorn, and says "no tear on any pair" where none tore.
 Kraken's table claims, or claims is absent: `Operation.deps`
 (`Kraken/AArch64/Deps.lean`), refined per state by `deps`/`depsLSE2`
 (`Kraken/Promising/AArch64.lean`) and turned into views by
-`instrViews`/`finishInstr` (`Kraken/Promising/Machine.lean`), at f676c1f2. An MP
+`instrViews`/`finishInstr` (`Kraken/Promising/Machine.lean`), at 147dae44 (f676c1f2
+with the write-back dependency fix). An MP
 test (P0: write x, DMB ST, write y; P1: read y, edge, read x) checks an edge that
 should order two reads; an LB test (P0: read x, edge, write y; P1: read y, DMB SY,
 write x) checks an edge that should order a read before a write. The edge is the
@@ -112,7 +113,7 @@ order the accesses by themselves are left out (`EDGES.json`, "excluded").
 | `addr` | 98 | address of a read: every load form and addressing mode (register offset, LSL, SXTW, UXTW, pre/post-index), LDP/LDPSW, LDAR/LDAPR/LDXR/LDXP, the read of SWP/LD<op>/CAS/CASP |
 | `src` | 38 | the register a load form writes: W/B/H/signed loads, LDUR, LDP/LDXP destination 1 and 2, SWP/LD<op> Rt, CAS Rs on a failed compare, CASP Rs pair |
 | `alu` | 85 | one ALU or flag operation between the read and an address (ADD/SUB/logical/shift/extract/multiply/divide, BFI/MOVK reading their destination, flags through CMP/TST/CCMP into ADC/SBC) |
-| `wb` | 25 | the written-back base of a pre/post-indexed access (store data -> base: the hardware-found case; base address -> base); 5 of them are negative: STP data -> base (per-store data) |
+| `wb` | 25 | the written-back base of a pre/post-indexed access: base address -> base (8); 17 of them are negative: STR/STRB/STRH data -> base (12, the hardware-found case: a store's written-back base depends on the base only) and STP data -> base (5, per-store data) |
 | `data` | 60 | data of a write: STR/STRB/STRH/STUR all modes, each STP slot, SWP/LD<op> Rs, CAS Rt, CASP data pair |
 | `addr-st` | 44 | address of a write, all store forms and modes, LDXR/STXR, SWP/LD<op>/CAS/CASP |
 | `ctrl` | 25 | CBZ/CBNZ/TBZ/TBNZ, CMP/CMN/TST/SUBS/ADDS/ANDS + B.cond, CCMP/CCMN chains -> write; control + ISB -> read |
@@ -121,12 +122,12 @@ order the accesses by themselves are left out (`EDGES.json`, "excluded").
 | `none` | 50 | negative controls, where the table claims no edge: STXR/STXP data, unselected CSEL source, CSEL condition -> read, control -> read without ISB, the loaded value -> a load's written-back base, CAS Rs after the CAS, MOVZ/MOVN, killed registers and flags, the STP slot that does not depend |
 
 `../litmus/home/kraken_states_deps.json` holds, per test, the table's verdict,
-Kraken's states (krakenlitmus_aarch64 at f676c1f2, fuel 64, and with `-lse2`),
-the states of a second Kraken binary when given (`alt`; recorded: the build with
-the store write-back fix) and the pinned herd's (7.58+1 9574394f, Arm ARM M.d,
-`-variant mixed`). Kraken agrees with the table on 448 of 450 tests. Kraken and
-herd differ on 8: herd allows the pre-indexed `STR` data -> written-back base
-tests (6; it forbids only the post-indexed ones), and Kraken allows a failed
+Kraken's states (krakenlitmus_aarch64 at 147dae44, fuel 64, and with `-lse2`),
+the states of a second Kraken binary when given (`alt`; none recorded) and the
+pinned herd's (7.58+1 9574394f, Arm ARM M.d, `-variant mixed`). Kraken agrees
+with the table on 448 of 450 tests. Kraken and herd differ on 8: herd forbids
+the post-indexed `STR` data -> written-back base tests, which Kraken allows
+(6; herd allows the pre-indexed ones, as Kraken does), and Kraken allows a failed
 CASP's Rs pair as an address source where herd and the table forbid it (2).
 litmus7 7.58 and herd refuse the same 55 tests (forms their AArch64 parser lacks:
 ADC/SBC, CCMP/CCMN, CMN, CLZ/CLS, SBFX/UBFX/BFXIL/BFI, SXTB/UXTB..., SDIV/UDIV,

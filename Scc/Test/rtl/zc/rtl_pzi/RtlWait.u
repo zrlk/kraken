@@ -1,0 +1,33 @@
+-- RtlWait v2 (park version, for rtl_pzi): how the RTL8168 driver core waits for received frames
+-- (untrusted test code, `scc --host raw` only).  Same two blocks as wait/poll/RtlWait.u; the build
+-- picks one with -I.  The unit's main binds a handler that unparks the driver thread (rtl_pzi.u).
+--
+-- rxWaitMask(): IntrMask = 63 = RxOK | RxErr | TxOK | TxErr | RxDescUnavail | LinkChg.  SYSErr is
+-- left out; rtldev refuses SWInt.
+-- rxWait(dv, IntrStatus, n): the core calls it whenever a scan (RX ring and TX completions) made
+-- no progress.  Parks (one permit: an unpark that came before, e.g. between the core's scan and
+-- this call, makes park return at once, so no wake is lost); then reads IntrStatus, acknowledges
+-- the WHOLE mask (writes 63, not the value read: an event that lands between the read and the
+-- write is cleared either way, and the scan that follows finds its effect; an ack of "value read"
+-- would leave it set and, with the unmask edge off, no further MSI-X would come) and returns
+-- (IntrStatus, wakes left, 0): the core scans next.  Rule: ack, then scan.  (IntrStatus, 0, 1): n
+-- wakes are used up.  (IntrStatus, n, 44): IntrStatus read all ones.  A wake with nothing new (the
+-- rebind self-IPI, a LinkChg) costs one unit of n.  No polling: the only wait is park.
+
+def rxWaitMask(u : Unit) : Int =
+  ret 63
+
+def rxWait{d}(a : Dev[d] * Reg[d, 16, rw] * Int) : Reg[d, 16, rw] * Int * Int =
+  let (dv, is, n) = a
+  if n = 0 then
+    ret (is, 0, 1)
+  else
+    let p = park ()
+    let rr = mmioReadD[d, 16, rw, acq] (dv, is)
+    let (is1, x) = rr
+    let v = toInt x
+    if v = 65535 then
+      ret (is1, n, 44)
+    else
+      let is2 = mmioWriteD[d, 16, rw, rel] (dv, (is1, cvt U16 63))
+      ret (is2, bits wsub n 1, 0)

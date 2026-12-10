@@ -153,6 +153,18 @@ static bool EntryOk(const SccGcUnit* u, const SccGcMapEntry* x) {
       }
     }
   }
+  // Every register a root or a derived pair's word names is one the reader
+  // knows (RegOk: a general register, or a 64-bit lane of a vector register),
+  // at every kind. And VR1 (reader spec 3.2): no vector state is live across
+  // a routine call, so a call or ret entry names no vector lane (register
+  // number kVregBase and up). Lane roots are allowed only in block-entry
+  // entries (a thread stopped at its own pc).
+  for (uint64_t i = 0; i < x->n_roots + 2 * x->n_derived; ++i) {
+    if (RootIsSlot(w[i])) continue;
+    int64_t n = RootReg(w[i]);
+    if (!RegOk(n)) return false;
+    if ((k == kSccGcCall || k == kSccGcRet) && n >= kVregBase) return false;
+  }
   for (uint64_t i = 0; i < x->n_derived; ++i) {
     int64_t d = w[x->n_roots + 2 * i], b = w[x->n_roots + 2 * i + 1];
     if (RootTag(d) != 0 || RootTag(b) != 0) return false;
@@ -568,6 +580,54 @@ int SccDumpSafePoint(const SccTcb* tcb, const SccGcThreadRegs* r) {
 /* ---------------------------------------------------------------------- */
 /* The self-check. */
 
+/* VR1's rule and the register check in EntryOk on synthetic entries (no
+   unit emits a lane root today, so a real unit cannot show the refusal):
+   one entry with the given roots and derived pairs at each kind, against
+   the answer EntryOk must give. Returns the number of wrong answers. */
+static uint64_t Vr1EntryRuleFails() {
+  // The maps image of section 3.1: the header (version, N = 1, R), one
+  // entry (pt, kind, n_roots, first_root = 0, n_derived, n_saves = 0), then
+  // the root words (the roots, then each derived pair: derived, base).
+  static_assert(sizeof(SccGcMaps) == 3 * 8 && sizeof(SccGcMapEntry) == 6 * 8);
+  alignas(8) static uint64_t img[3 + 6 + 3];
+  struct Case {
+    uint64_t n_roots, n_derived;
+    int64_t words[3];
+    bool ok[3];  // block entry, call, ret
+  };
+  constexpr int64_t kLane0 = kVregBase, kTop = kVregBase + kVlanes * 32 - 1;
+  const Case cases[] = {
+      {1, 0, {4 * kLane0}, {true, false, false}},          // lane 0 of v0, a heap reference
+      {1, 0, {4 * 3}, {true, true, true}},                 // rbx
+      {1, 0, {4 * kTop}, {true, false, false}},            // the last lane of v31
+      {1, 0, {4 * (kTop + 1)}, {false, false, false}},     // past the last lane
+      {1, 0, {4 * 40}, {false, false, false}},             // between the general registers and the lanes
+      {1, 0, {4 * kLane0 + 1}, {true, false, false}},      // a lane holding a stack address (tag 1)
+      {1, 1, {4 * 3, 4 * kLane0, 4 * 3}, {true, false, false}},  // derived word in a lane, base rbx
+  };
+  SccGcUnit fu = {};
+  fu.maps = reinterpret_cast<const SccGcMaps*>(img);
+  uint64_t fails = 0;
+  const uint64_t kinds[] = {kSccGcBlockEntry, kSccGcCall, kSccGcRet};
+  for (const Case& c : cases) {
+    uint64_t n_words = c.n_roots + 2 * c.n_derived;
+    for (uint64_t ki = 0; ki < 3; ++ki) {
+      img[0] = 2;
+      img[1] = 1;
+      img[2] = n_words;
+      img[3] = 0;
+      img[4] = kinds[ki];
+      img[5] = c.n_roots;
+      img[6] = 0;
+      img[7] = c.n_derived;
+      img[8] = 0;
+      for (uint64_t i = 0; i < 3; ++i) img[9 + i] = i < n_words ? static_cast<uint64_t>(c.words[i]) : 0;
+      if (EntryOk(&fu, Entry(&fu, 0)) != c.ok[ki]) ++fails;
+    }
+  }
+  return fails;
+}
+
 bool SccGcSelfCheck() {
   if (gRawUnitCode.desc == nullptr) {
     DisplayString("gc tables: no unit loaded, nothing checked\n");
@@ -662,7 +722,12 @@ bool SccGcSelfCheck() {
   Dec(returned);
   DisplayString(" safe points returned, ");
   Dec(distinct);
-  DisplayString(" distinct map keys,\ngc tables: self-check failures ");
+  uint64_t vr1 = Vr1EntryRuleFails();
+  fails += vr1;
+  DisplayString(" distinct map keys,\ngc tables: VR1 (no lane root at a call or ret entry) and "
+                "known registers, on 21 synthetic entries: ");
+  DisplayString(vr1 == 0 ? "ok" : "WRONG");
+  DisplayString("\ngc tables: self-check failures ");
   Dec(fails);
   DisplayString("\n");
   return fails == 0;

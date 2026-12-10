@@ -219,6 +219,9 @@ constexpr uint32_t kLapicLogicalDestination = ((0xd0) >> 2);
 constexpr uint32_t kLapicDestinationFormat = ((0xe0) >> 2);
 /// @brief End of interrupt register.
 constexpr uint32_t kLapicEndOfInterrupt = ((0xB0) >> 2);
+/// @brief Interrupt request register, bits 0-31 (vector v: word
+/// kLapicIrr0 + 4 * (v / 32), bit v % 32; the eight words are 16 bytes apart).
+constexpr uint32_t kLapicIrr0 = ((0x200) >> 2);
 /// @brief Timer initial count.
 constexpr uint32_t kLapicTimerInitialCount = ((0x380) >> 2);
 

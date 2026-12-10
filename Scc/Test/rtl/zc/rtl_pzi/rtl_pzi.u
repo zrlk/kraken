@@ -1,0 +1,64 @@
+-- Produced from rtl_p.u by scripted edits (generation steps outside the build); together with the
+-- committed .w (the checked program) it is the readable source of record.
+-- rtl_pzi: the zero-copy Realtek RTL8168 ping driven by interrupts (untrusted test program,
+-- `scc --host raw` only; fixed start, R5 exception (bring-up)).  Compiled with `--start rtl8168
+-- -I Scc/Test/rtl/wait/park -I Scc/Test/ping -I Scc/Test/rtl` and the MSI-X line (RAW_UNIT_LINES=1).
+-- RtlZcCore.u is the driver; its only wait is RtlWait.rxWait, the park version: no polling
+-- once the device is up.  main binds the restricted handler wakeH (unpark this thread) to the line
+-- with rebind before anything else, then runs the core.  Only setup/main name the start package.
+-- Generated through a rebind stand-in: WeakCore's .u elaboration does not know the binding start's
+-- routines (gap reported); the committed .w is the checked program.
+-- Expected kernel count: interrupts taken = the device's interrupts + 1 (rebind's self-IPI).
+
+import RtlZcCore
+
+device def nic(x : Int * ThreadId) : Unit =
+  ret ()
+
+-- ---------------------------------------------------------------- main
+
+-- The handler bound to the line: unpark the driver thread named in its environment.
+restricted[fuel 8, stack 4] def wakeH(e : Ptr pub ThreadId) : Unit =
+  let t = load acq e
+  let w = unpark t
+  ret ()
+
+-- A stand-in for the binding start's `rebind` with its exact type, so that the module elaborates
+-- (the .u elaborator does not know the binding start's routines).  The build replaces it: the
+-- elaborated core text (scc --emit-w) has this block removed and every `rebindU{` renamed
+-- `rebind{`, and is compiled as a .w (gen/gen_bind.py; see zc/README.md).  It must never be compiled as is.
+def rebindU{r, l}(a : (Ptr pub (Word[r, <0!, 1 ; 0->1, 1->0>] * (Ptr[r] (exists (E : {share, noOwn}). Code(Ptr pub E, Unit; restricted 8 4) * Ptr pub E) * (Ptr pub ThreadId * Line[l]))) * Line[l]) * (exists (E : {share, noOwn}). Code(Ptr pub E, Unit; restricted 8 4) * Ptr pub E)) : Line[l] * (exists (E : {share, noOwn}). Code(Ptr pub E, Unit; restricted 8 4) * Ptr pub E) =
+  let (mg, h) = a
+  let (m, g) = mg
+  ret (g, h)
+
+-- setup: the start package, unchanged (the device chain runs in main, after the bind).
+def setup(a : (exists d. Dev[d] * Blk[d, 6, 32, rw] * Blk[d, 2, 32, rw] * Blk[d, 2, 8, rw] * Blk[d, 2, 16, rw] * Blk[d, 2, 32, rw] * Reg[d, 8, rw] * Reg[d, 8, ro] * Blk[d, 2, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 16, rw] * Blk[d, 2, 16, rw] * Blk[d, 2, 32, rw] * Reg[d, 8, rw] * Reg[d, 32, rw] * Int)) : (exists d. Dev[d] * Blk[d, 6, 32, rw] * Blk[d, 2, 32, rw] * Blk[d, 2, 8, rw] * Blk[d, 2, 16, rw] * Blk[d, 2, 32, rw] * Reg[d, 8, rw] * Reg[d, 8, ro] * Blk[d, 2, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 16, rw] * Blk[d, 2, 16, rw] * Blk[d, 2, 32, rw] * Reg[d, 8, rw] * Reg[d, 32, rw] * Int) * Int =
+  let z = 0
+  ret (a, z)
+
+-- main: the handler bound to the line (its environment: this thread's id, `current ()`; the
+-- start's device thread id is not used: there is no device thread), then the device
+-- chain (RtlZcCore's runZc), then its status: 0, or "err <status>" and the status.
+def main(m : (exists d. Dev[d] * Blk[d, 6, 32, rw] * Blk[d, 2, 32, rw] * Blk[d, 2, 8, rw] * Blk[d, 2, 16, rw] * Blk[d, 2, 32, rw] * Reg[d, 8, rw] * Reg[d, 8, ro] * Blk[d, 2, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 16, rw] * Blk[d, 2, 16, rw] * Blk[d, 2, 32, rw] * Reg[d, 8, rw] * Reg[d, 32, rw] * Int) * (ThreadId * (exists l. (exists r. Ptr pub (Word[r, <0!, 1 ; 0->1, 1->0>] * (Ptr[r] (exists (E : {share, noOwn}). Code(Ptr pub E, Unit; restricted 8 4) * Ptr pub E) * (Ptr pub ThreadId * Line[l])))) * Line[l]))) : Int =
+  let (pk0, dl) = m
+  let (dz, lp) = dl
+  let t = current ()
+  let <l, g> = unpack lp
+  let (sp, ln) = g
+  let <r, s> = unpack sp
+  let c0 = new[ThreadId] t
+  let e = publish c0
+  let f = fnptr wakeH
+  let c = (f, e)
+  let hp = pack c at [ThreadId] : exists (E : {share, noOwn}). Code(Ptr pub E, Unit; restricted 8 4) * Ptr pub E
+  let sg = (s, ln)
+  let a2 = (sg, hp)
+  let res = rebindU{r, l}(a2)
+  let (cb, u) = runZc(pk0)
+  let <e2, p> = unpack cb
+  let (dv, st) = p
+  if st = 0 then
+    ret 0
+  else
+    tail fail(st)

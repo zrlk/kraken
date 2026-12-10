@@ -24,7 +24,7 @@ Checks, each printed as `ok`, `FAIL` or `skip`:
 * routine table (`Scc.Emit.Kabi`), required: a `.scc_kabi` section, the
   first section of the first writable `PT_LOAD`, 4 KiB aligned and 4 KiB
   long; `scc_kabi` at its start holds the magic `"SCCKABI1"`, the slot count
-  (`len(SLOTS)`: 17 with `SLOTS_DEV` on x86-64, 14 on AArch64) and one zero
+  (`len(SLOTS)`: 24 with `SLOTS_DEV` on x86-64, 14 on AArch64) and one zero
   word per slot; slot `n`'s word is labelled `scc_kabi_<n>` =
   `scc_kabi + 16 + 8n`; and trampoline `n` is the pc-relative jump through it
   (x86-64 `jmp *scc_kabi_<n>(%rip)`; AArch64 `adrp`/`add`/`ldr`/`br x16`);
@@ -83,9 +83,11 @@ SLOTS = ["scc_rt_alloc", "scc_rt_alloc_tcb", "scc_rt_print", "scc_rt_park",
          "scc_rt_exit_process", "scc_rt_stack_take", "scc_rt_stack_release",
          "scc_rt_grow", "scc_rt_thread_reserve", "scc_rt_thread_init",
          "scc_rt_spawn"]
-# The device-memory slots (14-16) after them: a copy of `Tcb.kabiSlotsDev`. Every x86-64 unit
+# The device slots (14-23) after them: a copy of `Tcb.kabiSlotsDev`. Every x86-64 unit
 # has them (`Tcb.kabiSlotsX64`); AArch64 units do not.
-SLOTS_DEV = ["scc_rt_devmem_create", "scc_rt_devmem_map", "scc_rt_devmem_unmap"]
+SLOTS_DEV = ["scc_rt_devmem_create", "scc_rt_devmem_map", "scc_rt_devmem_unmap",
+             "scc_rt_rebind", "scc_rt_ln_try", "scc_rt_ln_new", "scc_rt_lend",
+             "scc_rt_lend_try", "scc_rt_take_back", "scc_rt_devmap_o"]
 GRANULE = 65536
 MAGIC = 0x3153444347434353
 DESC_VERSION = 2  # `Scc.Cert.Maps.descVersion`

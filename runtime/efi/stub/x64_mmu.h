@@ -166,6 +166,19 @@ void* Map4kPage(uint64_t virtual_address, uint64_t physical_address,
    14-7). The framebuffer needs no check: PAT WC is WC under every MTRR
    type. */
 void CheckMtrrs();
+
+/* Whether a page of [lo, hi) lies in a range of the memory map InitMMU saw
+   (the one ExitBootServices accepted) that the stub may allocate or itself
+   occupies: conventional memory, boot-services code or data, loader code or
+   data (UEFI 2.10, 7.2, EFI_MEMORY_TYPE 1-4 and 7). If so, *type and *at
+   are the first such range's type and the first such page. True also if
+   InitMMU saw no map. */
+bool MemoryMapMayHandOut(uint64_t lo, uint64_t hi, uint32_t* type, uint64_t* at);
+
+/* The type of the range of that memory map holding the page at a, or
+   0xFFFFFFFF if none does. Reserved (0) and the other types not counted
+   above are no reason to refuse. */
+uint32_t MemoryMapTypeOf(uint64_t a);
 /* Finds a present leaf entry (a 4 KB, 2 MB or 1 GB page) in the live page
    tables that selects one of the PAT entries in index_mask (bit i: entry
    i; SDM 14.12.3); on success sets the page's address, the entry and the

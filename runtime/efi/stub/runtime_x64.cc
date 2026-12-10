@@ -64,13 +64,16 @@ static_assert(offsetof(Cpu, stack_top) == 0, "runtime.asm reads it at gs:0");
 
 /* The end of the unit, after its terminal frame: interrupts masked, bus
    mastering off for the functions handed out (StopHandedOutBusMastering), the
-   faults the IOMMU recorded during the unit's run printed (there is no
+   unit's lendable buffers counted by state (DevMemReportAtEnd: a buffer
+   still lent is one the unit did not take back), the faults the IOMMU
+   recorded during the unit's run printed (there is no
    fault interrupt, dmar_x64.h; a device write the unit's read-only
    mappings blocked shows only there), the CPU's status mark idle, halted
    for good. Every ending (exit, abort, fault) comes here. */
 [[noreturn]] static void HaltUnit() {
   disable_interrupts();
   StopHandedOutBusMastering();
+  DevMemReportAtEnd();
   PollDmarFaults("at the unit's end");
   DebugSetIdleStatus();
   halt_forever();
@@ -251,6 +254,7 @@ KRAKEN_SCC_ABI void SccRtUnpark(SccTcb* t) {
    masked. On the kernel stack, as scc_rt_abort. */
 [[noreturn]] KRAKEN_SCC_ABI static void ExitOnKernelStack(uint64_t status, uint64_t, uint64_t) {
   disable_interrupts();
+  QuiesceHandedOutInterrupts();  // irq_x64.h: the last messages taken, then masked again
   StackReport();
   IrqPrintCounts(); KRAKEN_TSC_HOOK(TscReport());  // TSC=1: tsc_x64.h
   if (gParkCalls != 0) {

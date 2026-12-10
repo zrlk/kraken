@@ -322,7 +322,7 @@ def macOcpWrite{d}(a : Dev[d] * Reg[d, 32, rw] * Int * Int) : Reg[d, 32, rw] =
   ret o1
 
 -- With startReset() = 1, the take-back (the header): MISC, ChipCmd, OCPDR, IntrStatus.
-def takeBack{d}(a : Dev[d] * Reg[d, 32, rw] * Reg[d, 8, rw] * Reg[d, 32, rw] * Reg[d, 16, rw]) : Reg[d, 32, rw] * Reg[d, 8, rw] * Reg[d, 32, rw] * Reg[d, 16, rw] =
+def «takeBack»{d}(a : Dev[d] * Reg[d, 32, rw] * Reg[d, 8, rw] * Reg[d, 32, rw] * Reg[d, 16, rw]) : Reg[d, 32, rw] * Reg[d, 8, rw] * Reg[d, 32, rw] * Reg[d, 16, rw] =
   let (dv, misc, cmd, o, is) = a
   if startReset(()) = 1 then
     let rr40 = mmioReadD[d, 32, rw, acq] (dv, misc)
@@ -653,7 +653,7 @@ def setup(a : exists d. Dev[d] * Blk[d, 6, 32, rw] * Blk[d, 2, 32, rw] * Blk[d, 
   let rr29 = regAtD[0 of Blk[d, 2, 16, rw]] cpc
   let (cpcmd, pb1) = rr29
   let (gs, cmds, phs1) = startState{d}(dv, g, cmd, phs)
-  let (miscT, cmdT, ocpT, isT) = takeBack{d}(dv, misc, cmds, ocp, is)
+  let (miscT, cmdT, ocpT, isT) = «takeBack»{d}(dv, misc, cmds, ocp, is)
   tail chip{d}(dv, tp, im, isT, gs, cmdT, cfg, tlo, thi, txc, mtx, m0, m4, dr, ar, cal, cah, rxc, rlo, rhi, miscT, cpcmd, rxm)
 
 device def nic(x : Unit) : Unit =

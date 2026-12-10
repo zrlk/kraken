@@ -67,6 +67,44 @@
 #         remapping-unit wait (dmar_x64.cc, Await) see a unit that never
 #         completes, so the stub prints the elapsed TSC time and halts after
 #         about 1 s at its first wait. Never in a default or board build.
+# IR_SELFTEST=1 (x64 only) builds the interrupt remapping self-test image,
+#         into .lake/efi/x64-irremap/: KRAKEN_IR_SELFTEST, which makes the
+#         stub forge interrupts from a QEMU edu device before the unit runs
+#         (stub/ir_selftest_x64.h), for qemu_smoke.py --ir-test to check.
+#         IR_SELFTEST=2, only with RAW_UNIT_START=rtl8168, into
+#         .lake/efi/x64-irforge/, makes another function under the same
+#         unit (a second RTL8168, or QEMU's edu) forge the handed-out
+#         RTL8168's message and a compatibility-format one before the unit
+#         runs, then shows a summary screen (stub/ir_forge_x64.h);
+#         rtl_irq_test.sh's forge case checks it under QEMU.
+# DMAR_ALL_UNITS=1 (x64 only) builds into .lake/efi/x64-allunits/ (the
+#         suffix follows the others): KRAKEN_DMAR_ALL_UNITS, which makes the
+#         stub take over every remapping unit, not just the one covering the
+#         handed-out function: each blocks DMA from every function but the
+#         ones a reserved memory (RMRR) structure names, which get identity
+#         maps of that memory, and its protected memory regions are turned
+#         off (stub/dmar_x64.h). By default those identity maps are
+#         read-only, except on a unit that serves display functions only,
+#         where they are writable unless a page is memory the stub may hand
+#         out; with DMAR_RMRR_WRITABLE=1 they are all writable.
+# DMAR_RMRR_PROBE=1 (with DMAR_ALL_UNITS=1 and DMAR_RMRR_WRITABLE=0, a
+#         diagnostic) adds -rmrrprobe: on each unit taken over with a
+#         read-only identity map, once translation is on, a line is drawn,
+#         the unit's fault records are read and printed (lines the screen
+#         may not show while the maps are read-only), the maps are made
+#         writable and invalidated, and then a summary of what was read is
+#         printed (KRAKEN_DMAR_RMRR_PROBE, stub/dmar_x64.cc).
+# DMAR_PROBE_RESET=1 (with DMAR_RMRR_PROBE=1) adds -reset: 20 s after
+#         every unit is set up the stub resets the machine (06h to I/O
+#         CF9h, host reset), so that a reboot shows the CPU ran on even if
+#         the screen did not (KRAKEN_DMAR_PROBE_RESET).
+# DMAR_FORCE_REGISTER_INVAL=1 (x64 only; a test build, never for a board)
+#         adds -reginval: the stub does not turn on a unit's invalidation
+#         queue even if it has one (ECAP.QI 1), so that the register-based
+#         invalidation path (VT-d 6.5.1) runs under QEMU, whose units all
+#         have one. Interrupt remapping is then refused (it needs the
+#         queue), so it does not go with IR_SELFTEST, and the board target
+#         (Scc/Test/rtl/Makefile) refuses it (KRAKEN_DMAR_FORCE_REGISTER_INVAL).
 # LINE_SELFTEST=1..4 (x64 only) builds a line self-test image, into
 #         .lake/efi/x64-line<N>/: KRAKEN_LINE_SELFTEST, which runs the
 #         line self-test (stub/line_selftest_x64.h) as the unit's thread
@@ -248,6 +286,33 @@ DB_SELFTEST_ROUNDS=${DB_SELFTEST_ROUNDS:-1000000}
 if ! [[ "$DB_SELFTEST_ROUNDS" =~ ^[1-9][0-9]{0,7}$ ]]; then
   echo "DB_SELFTEST_ROUNDS: 1 to 99999999, not $DB_SELFTEST_ROUNDS" >&2; exit 2
 fi
+IR_SELFTEST=${IR_SELFTEST:-0}
+case "$IR_SELFTEST" in
+  0|1|2) ;; *) echo "IR_SELFTEST: 0, 1 or 2, not $IR_SELFTEST" >&2; exit 2 ;;
+esac
+DMAR_ALL_UNITS=${DMAR_ALL_UNITS:-0}
+case "$DMAR_ALL_UNITS" in
+  0|1) ;; *) echo "DMAR_ALL_UNITS: 0 or 1, not $DMAR_ALL_UNITS" >&2; exit 2 ;;
+esac
+DMAR_RMRR_WRITABLE=${DMAR_RMRR_WRITABLE:-0}
+case "$DMAR_RMRR_WRITABLE" in
+  0|1) ;; *) echo "DMAR_RMRR_WRITABLE: 0 or 1, not $DMAR_RMRR_WRITABLE" >&2; exit 2 ;;
+esac
+DMAR_RMRR_PROBE=${DMAR_RMRR_PROBE:-0}
+case "$DMAR_RMRR_PROBE$DMAR_ALL_UNITS$DMAR_RMRR_WRITABLE" in
+  0??|110) ;;
+  *) echo "DMAR_RMRR_PROBE: 0, or 1 with DMAR_ALL_UNITS=1 DMAR_RMRR_WRITABLE=0" >&2; exit 2 ;;
+esac
+DMAR_FORCE_REGISTER_INVAL=${DMAR_FORCE_REGISTER_INVAL:-0}
+case "$DMAR_FORCE_REGISTER_INVAL$IR_SELFTEST" in
+  0?|10) ;;
+  *) echo "DMAR_FORCE_REGISTER_INVAL: 0, or 1 without IR_SELFTEST (a test build)" >&2; exit 2 ;;
+esac
+DMAR_PROBE_RESET=${DMAR_PROBE_RESET:-0}
+case "$DMAR_PROBE_RESET$DMAR_RMRR_PROBE" in
+  0?|11) ;;
+  *) echo "DMAR_PROBE_RESET: 0, or 1 with DMAR_RMRR_PROBE=1" >&2; exit 2 ;;
+esac
 LINE_SELFTEST=${LINE_SELFTEST:-0}
 if ! [[ "$LINE_SELFTEST" =~ ^[0-4]$ ]]; then
   echo "LINE_SELFTEST: 0 to 4, not $LINE_SELFTEST" >&2; exit 2
@@ -426,10 +491,42 @@ isa_config() {
       d=$d-irqpf
     fi
     cflags+=("-DKRAKEN_IRQ_SELFTEST=$IRQ_SELFTEST")
+    if [ "$IR_SELFTEST" = 1 ]; then
+      d=$d-irremap
+      srcs+=(ir_selftest_x64)
+    elif [ "$IR_SELFTEST" = 2 ]; then
+      if [ "$RAW_UNIT_START" != rtl8168 ]; then
+        echo "IR_SELFTEST=2: only with RAW_UNIT_START=rtl8168" >&2
+        exit 2
+      fi
+      d=$d-irforge
+      srcs+=(ir_forge_x64)
+    fi
+    cflags+=("-DKRAKEN_IR_SELFTEST=$IR_SELFTEST")
     if [ "$DMAR_AWAIT_TEST" = 1 ]; then
       d=$d-awaittest
     fi
     cflags+=("-DKRAKEN_DMAR_AWAIT_TEST=$DMAR_AWAIT_TEST" "-DKRAKEN_GROW_REPORT=$GROW_REPORT")
+    if [ "$DMAR_ALL_UNITS" = 1 ]; then
+      d=$d-allunits
+    fi
+    if [ "$DMAR_RMRR_WRITABLE" = 1 ]; then
+      d=$d-rmrrw
+    fi
+    if [ "$DMAR_RMRR_PROBE" = 1 ]; then
+      d=$d-rmrrprobe
+    fi
+    if [ "$DMAR_PROBE_RESET" = 1 ]; then
+      d=$d-reset
+    fi
+    if [ "$DMAR_FORCE_REGISTER_INVAL" = 1 ]; then
+      d=$d-reginval
+    fi
+    cflags+=("-DKRAKEN_DMAR_FORCE_REGISTER_INVAL=$DMAR_FORCE_REGISTER_INVAL")
+    cflags+=("-DKRAKEN_DMAR_RMRR_PROBE=$DMAR_RMRR_PROBE")
+    cflags+=("-DKRAKEN_DMAR_PROBE_RESET=$DMAR_PROBE_RESET")
+    cflags+=("-DKRAKEN_DMAR_ALL_UNITS=$DMAR_ALL_UNITS")
+    cflags+=("-DKRAKEN_DMAR_RMRR_WRITABLE=$DMAR_RMRR_WRITABLE")
     if [ "$LINE_SELFTEST" != 0 ]; then
       d=$d-line$LINE_SELFTEST
       srcs+=(line_selftest_x64)
@@ -563,8 +660,8 @@ if [ "$DB_SELFTEST" = 1 ]; then
   # boot CPU or the unit's place too.
   if [ "$DEBUG" = 1 ] || [ "$IRQ_SELFTEST" != 0 ] || [ "$LINE_SELFTEST" != 0 ] ||
      [ "$DEVMEM_SELFTEST" = 1 ] || [ "$DEVMEM_TIMING" = 1 ] || [ "$BOARD_IOMMU_CHECK" = 1 ] ||
-     [ "$DMAR_AWAIT_TEST" = 1 ]; then
-    echo "DB_SELFTEST=1: not with DEBUG, IRQ_SELFTEST, LINE_SELFTEST, DEVMEM_SELFTEST, DEVMEM_TIMING, BOARD_IOMMU_CHECK or DMAR_AWAIT_TEST" >&2
+     [ "$DMAR_AWAIT_TEST" = 1 ] || [ "$IR_SELFTEST" != 0 ]; then
+    echo "DB_SELFTEST=1: not with DEBUG, IRQ_SELFTEST, LINE_SELFTEST, DEVMEM_SELFTEST, DEVMEM_TIMING, BOARD_IOMMU_CHECK, DMAR_AWAIT_TEST or IR_SELFTEST" >&2
     exit 2
   fi
   # Its cold rows read the loaded unit's GC tables, and the stub loads only
@@ -587,6 +684,18 @@ PY
       "give one, as RAW_UNIT=\$PWD/.lake/board-rtl/rtl_a (make -C Scc/Test/rtl unit UNIT=rtl_a)" >&2
     exit 2
   fi
+fi
+if [ "$IR_SELFTEST" != 0 ] && [ "${1:-all}" != x64 ]; then
+  echo "IR_SELFTEST=$IR_SELFTEST: x64 only (build.sh x64)" >&2
+  exit 2
+fi
+if [ "$DMAR_FORCE_REGISTER_INVAL" != 0 ] && [ "${1:-all}" != x64 ]; then
+  echo "DMAR_FORCE_REGISTER_INVAL=1: x64 only (build.sh x64)" >&2
+  exit 2
+fi
+if [ "$DMAR_ALL_UNITS$DMAR_RMRR_WRITABLE" != 00 ] && [ "${1:-all}" != x64 ]; then
+  echo "DMAR_ALL_UNITS/DMAR_RMRR_WRITABLE: x64 only (build.sh x64)" >&2
+  exit 2
 fi
 if [ "$IRQ_SELFTEST" != 0 ] && [ "${1:-all}" != x64 ]; then
   echo "IRQ_SELFTEST=$IRQ_SELFTEST: x64 only (build.sh x64)" >&2

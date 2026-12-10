@@ -36,6 +36,7 @@ bool IrqDispatch(uint64_t vector) {
 }
 
 void IrqPrintCounts() {
+  auto lapic = reinterpret_cast<volatile uint32_t*>(readgsqword(offsetof(Cpu, lapic)));
   for (uint32_t vector = kIrqFirstDeviceVector; vector <= kIrqLastDeviceVector; ++vector) {
     const IrqVector& v = gIrqVectors[vector];
     if (__atomic_load_n(&v.handler, __ATOMIC_ACQUIRE) == nullptr || v.name == nullptr) continue;
@@ -45,6 +46,12 @@ void IrqPrintCounts() {
     DisplayUint64(vector);
     DisplayString(": interrupts taken ");
     DisplayUint64(__atomic_load_n(&v.count, __ATOMIC_RELAXED));
+    // The vector's bit in this CPU's IRR: accepted by the local APIC and not
+    // yet dispatched (SDM Vol. 3A 13.8.4, p. 13-31). With IF clear at the
+    // unit's end such an interrupt is held, not lost (7.8.1, p. 7-7), and
+    // never counted. Only read.
+    DisplayString(", pending at exit ");
+    DisplayUint64((lapic[kLapicIrr0 + 4 * (vector / 32)] >> (vector % 32)) & 1);
     DisplayString("\n");
   }
 }
