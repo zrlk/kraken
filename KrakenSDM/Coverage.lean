@@ -88,7 +88,7 @@ def opCoverage : List (Name × Coverage) :=
    (`tzcnt, .proved), (`lzcnt, .proved), (`bsf, .proved), (`bsr, .proved), (`popcnt, .proved),
    (`btc, .proved), (`xchg, .proved),
    -- `xadd`, `cmpxchg` without `lock`.
-   (`xadd, .tested), (`cmpxchg, .tested), (`rorx, .proved), (`shlx, .proved),
+   (`xadd, .proved), (`cmpxchg, .proved), (`rorx, .proved), (`shlx, .proved),
    (`shrx, .proved), (`sarx, .proved), (`cld, .proved),
    (`std, .proved), (`jcc, .proved),
    -- `jrcxz` (kraken#255): `JRCXZ_RELBRb` (`E3 cb`) and, at a 32-bit address size,
@@ -210,6 +210,8 @@ def opProved : (w : Width) → Operation w → Bool
   | w, .btc dst (.regOrMem (.reg _)) | w, .btc dst (.imm _) => w != .W8 && dst.inScope
   -- A memory destination is out of scope: the exchange locks implicitly (GAP-3).
   | _, .xchg (.reg _) _ => true
+  -- Without `lock`.
+  | _, .xadd dst _ | _, .cmpxchg dst _ => dst.inScope
   | _, .nop _ => true
   | _, .mov dst src => aluShape dst src
   | w, .movsx (.reg _) src | w, .movzx (.reg _) src => w != .W8 && src.inScope
@@ -423,6 +425,9 @@ none (an absolute address, or an index alone), with or without an index, or `rip
   constant the assembler takes (-128 to 255) as the bit offset; of memory also at a 32-bit address
   size (`67`), every operand `AddrExpr.inScope32` admits;
 - `xchg` between two registers at every width (a memory operand is out of scope: it locks, GAP-3);
+- `xadd` and `cmpxchg` without `lock` at every width, into a register or a memory operand in
+  scope; into memory also at a 32-bit address size (`67`), every operand `AddrExpr.inScope32`
+  admits;
 - `nop` of any length (one instruction of 1 to 11 bytes; no other length has an encoding), against
   the interim spec `interim/NOP.xml`;
 - `mov` at every width, in the shapes `aluShape` admits, with any constant as the immediate, and
@@ -553,6 +558,7 @@ def _root_.Instr.proved : Instr → Bool
   | .regular .W32 _ (.tzcnt _ src) | .regular .W32 _ (.lzcnt _ src) | .regular .W32 _ (.popcnt _ src)
   | .regular .W32 _ (.bsf _ src) | .regular .W32 _ (.bsr _ src) => memInScope32 src.mem?
   | .regular .W32 _ (.btc dst src) => memInScope32 (memOf? dst src)
+  | .regular .W32 _ (.xadd dst _) | .regular .W32 _ (.cmpxchg dst _) => memInScope32 dst.mem?
   | .regular .W32 _ (.rorx _ src _) | .regular .W32 _ (.shlx _ src _) | .regular .W32 _ (.shrx _ src _)
   | .regular .W32 _ (.sarx _ src _) => memInScope32 src.mem?
   | .avx .W32 _ (.vmovaps dst src) | .avx .W32 _ (.vmovdqa dst src) => memInScope32 (avxMem? dst src)

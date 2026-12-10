@@ -34,6 +34,7 @@ public import KrakenSDM.Proofs.Vpaddd
 public import KrakenSDM.Proofs.Vpsrld
 public import KrakenSDM.Proofs.Vzeroupper
 public import KrakenSDM.Proofs.Xchg
+public import KrakenSDM.Proofs.Xadd
 public import KrakenSDM.Proofs.Shuffle
 public import KrakenSDM.Proofs.Sha
 public import KrakenSDM.Proofs.Nop
@@ -1363,6 +1364,8 @@ theorem proved_matches (i : Instr) (h : i.proved) : MatchesSDM i ∧ Placeable i
       case bsr d src => exact cnt32_proved .bsr _ d src
       case bsf d src => exact cnt32_proved .bsf _ d src
       case btc => exact btc32_proved _ _ _
+      case xadd => exact xadd32_proved _ _ _
+      case cmpxchg => exact cmpxchg32_proved _ _ _
       case rorx => exact rorx32_proved _ _ _ _
       case shlx => exact shiftx32_proved .shlx _ _ _ _
       case shrx => exact shiftx32_proved .shrx _ _ _ _
@@ -1438,6 +1441,8 @@ theorem proved_matches (i : Instr) (h : i.proved) : MatchesSDM i ∧ Placeable i
       rcases dst with d | m
       · exact ⟨xchg_matches _ d src, xchg_placeable _ d src⟩
       · exact absurd h Bool.false_ne_true
+    case xadd => exact xadd_proved _ _ _
+    case cmpxchg => exact cmpxchg_proved _ _ _
     case setcc => exact setcc_proved _ _ _ h
     case cmovcc cc d src =>
       have h : (w != .W8 && src.inScope) = true := h
