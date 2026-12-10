@@ -157,6 +157,9 @@ void* Map4kPage(uint64_t virtual_address, uint64_t physical_address,
    14-7). The framebuffer needs no check: PAT WC is WC under every MTRR
    type. */
 void CheckMtrrs();
+/* The memory map InitMMU last saw (the one ExitBootServices accepted):
+   its descriptors, their total size and the size of one descriptor. */
+void MemoryMapView(const char** map, UINTN* size, UINTN* descriptor_size);
 /* Finds a present leaf entry (a 4 KB, 2 MB or 1 GB page) in the live page
    tables that selects one of the PAT entries in index_mask (bit i: entry
    i; SDM 14.12.3); on success sets the page's address, the entry and the

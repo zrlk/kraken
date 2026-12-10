@@ -10,6 +10,9 @@
 #if KRAKEN_DEVMEM_SELFTEST || KRAKEN_DEVMEM_TIMING
 #include "devmem_selftest_x64.h"
 #endif
+#if KRAKEN_MEMMAP_DIAG
+#include "memmap_diag_x64.h"
+#endif
 #include "board_check_x64.h"
 #include "stub.h"
 #include "x64_mmu.h"
@@ -1880,6 +1883,11 @@ static void CheckPagingMode() {
 void Handoff() {
   memset(&gCpus, 0, sizeof(Cpu) * 256);
   CheckPagingMode();
+#if KRAKEN_MEMMAP_DIAG
+  // MEMMAP_DIAG=1 (build.sh): the memory map, MTRRs and PAT as the firmware
+  // left them, on one screen, then halt; no unit runs.
+  MemMapDiagScreen();
+#endif
   CheckMtrrs();
   // Before anything is mapped (x64_mmu.h).
   MirrorLowerHalf();

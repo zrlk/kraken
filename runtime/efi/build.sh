@@ -63,6 +63,11 @@
 #         unpark the unit's main thread every K ticks, for a unit that parks
 #         (scc_rt_park); with RAW_UNIT, the image's output path stays the
 #         same.
+# MEMMAP_DIAG=1 (x64 only) builds the memory map diagnostic image, into
+#         .lake/efi/x64-memmap/: KRAKEN_MEMMAP_DIAG, which makes the stub
+#         print one screen (stub/memmap_diag_x64.h: the firmware's memory
+#         map, the MTRRs, IA32_PAT, and whether all usable RAM at or above
+#         4 GiB is WB) at the start of Handoff, then halt; no unit runs.
 # DEBUG=1 builds the debug images instead, into .lake/efi/<isa>-debug/: -O0,
 #         DWARF kept in the PE (lld-link /debug:dwarf; gdb reads it, a PDB
 #         would not do), and KRAKEN_DEBUG, which makes the stub wait for a
@@ -224,6 +229,8 @@ case "$HEAP_MB" in
   *) echo "HEAP_MB: 1 to 4095, not $HEAP_MB" >&2; exit 2 ;;
 esac
 DEVMEM_SELFTEST=${DEVMEM_SELFTEST:-0}
+MEMMAP_DIAG=${MEMMAP_DIAG:-0}
+case "$MEMMAP_DIAG" in 0|1) ;; *) echo "MEMMAP_DIAG: 0 or 1, not $MEMMAP_DIAG" >&2; exit 2 ;; esac
 case "$DEVMEM_SELFTEST" in 0|1) ;; *) echo "DEVMEM_SELFTEST: 0 or 1, not $DEVMEM_SELFTEST" >&2; exit 2 ;; esac
 IRQ_SELFTEST=${IRQ_SELFTEST:-0}
 DMAR_AWAIT_TEST=${DMAR_AWAIT_TEST:-0}
@@ -391,6 +398,11 @@ isa_config() {
     if [ "$LEND_MODE" = vouched ]; then
       d=$d-vouched
     fi
+    if [ "$MEMMAP_DIAG" = 1 ]; then
+      d=$d-memmap
+      srcs+=(memmap_diag_x64)
+    fi
+    cflags+=("-DKRAKEN_MEMMAP_DIAG=$MEMMAP_DIAG")
     cflags+=("-DKRAKEN_DEVMEM_SELFTEST=$DEVMEM_SELFTEST" "-DKRAKEN_DEVMEM_TIMING=$DEVMEM_TIMING")
     # The two TSC hooks (stub_x64.cc, runtime_x64.cc) are KRAKEN_TSC_HOOK(...)
     # on lines that exist without them: empty without TSC=1, so the objects'

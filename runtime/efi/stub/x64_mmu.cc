@@ -459,6 +459,12 @@ static void RefuseWcRange(uint64_t base, uint64_t end) {
   PANIC("a WC MTRR covers memory the stub uses as WB or UC");
 }
 
+void MemoryMapView(const char** map, UINTN* size, UINTN* descriptor_size) {
+  *map = reinterpret_cast<const char*>(gMemoryMap);
+  *size = gMemoryMapSize;
+  *descriptor_size = gDescriptorSize;
+}
+
 void CheckMtrrs() {
   uint32_t eax, ebx, ecx, edx;
   __cpuid(1, eax, ebx, ecx, edx);
