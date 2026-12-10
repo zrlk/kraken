@@ -652,11 +652,12 @@ where
     | _ =>
       let d : Nat ← rnd 8
       pure (if (← rndBool) then 143 + (d : Int) else -144 - (d : Int))
-  /-- `tzcnt`, `lzcnt`, `popcnt`, `bsf`, `bsr`, `btc` and `xchg`; widths an assembler rejects are generated
-  too. `btc`'s register bit offset into memory is chosen by `placeBitOffset`. -/
+  /-- `tzcnt`, `lzcnt`, `popcnt`, `bsf`, `bsr`, `btc`, `xchg`, `xadd` and `cmpxchg`; widths an
+  assembler rejects are generated too. `btc`'s register bit offset into memory is chosen by
+  `placeBitOffset`, and `cmpxchg`'s accumulator often by `placeCompare`. -/
   rndBits : StateT Slots R Instr := do
     let w ← rndWidth
-    match ← (rnd 6 : R Nat) with
+    match ← (rnd 8 : R Nat) with
     | 0 | 1 =>
       let src ← rndRm w
       let d ← rndReg w
@@ -679,6 +680,10 @@ where
           | _ => pure (← rnd 70 : Nat)
         pure (.imm (← rndConst (Int64.ofInt n)))
       return .regular (← rndAwOf (memOf? dst src)) w (.btc dst src)
+    | 6 | 7 =>
+      let dst ← rndRm w
+      let src ← rndReg w
+      return .regular (← rndAw dst) w (if (← rndBool) then .xadd dst src else .cmpxchg dst src)
     | _ =>
       -- The accumulator often, on either side or both, for the `90+r` forms.
       let acc : Reg w := .low .rax w
@@ -890,6 +895,7 @@ def AddrExpr.ofInstr : Instr → Option AddrExpr
   | .regular _ _ (.cmovcc _ _ (.mem m)) | .regular _ _ (.setcc _ (.mem m)) => some m
   | .regular _ _ (.tzcnt _ (.mem m)) | .regular _ _ (.lzcnt _ (.mem m)) | .regular _ _ (.popcnt _ (.mem m))
   | .regular _ _ (.bsf _ (.mem m)) | .regular _ _ (.bsr _ (.mem m)) | .regular _ _ (.btc (.mem m) _) | .regular _ _ (.xchg (.mem m) _) => some m
+  | .regular _ _ (.xadd (.mem m) _) | .regular _ _ (.cmpxchg (.mem m) _) => some m
   | .regular _ _ (.push (.regOrMem (.mem m))) | .regular _ _ (.pop (.mem m))
   | .regular _ _ (.jmp (.mem m)) | .regular _ _ (.call (.mem m)) => some m
   | .regular _ _ op => match aluParts op with
@@ -1111,6 +1117,28 @@ def placeShiftCount (i : Instr) (val : Val) (upper : BitVec 64) (s : MachineData
     | some a => return store8 (store8 s a lo) (a + 8) hi
     | none => return s
 
+/-- For `cmpxchg`, most of the time: the accumulator set to the destination's value, so that the
+comparison succeeds. The destination is read from the state (its register or the memory
+`placeMemory` aimed at); when it is a high-byte register or its address uses `rax`, the state is
+left alone. -/
+def placeCompare (i : Instr) (val : Val) (upper : BitVec 64) (s : MachineData) : R MachineData := do
+  let ⟨aw, w, dst⟩ ← match i with
+    | .regular aw w (.cmpxchg dst _) => pure (⟨aw, w, dst⟩ : (_ : Width) × (w : Width) × RegOrMem w)
+    | _ => return s
+  if (← rnd 3) == 0 then return s
+  let n := w.bits
+  let raw : Option Nat := match dst with
+    | .reg (.low r _) => some ((s.regs.get64 r).toNat % 2 ^ n)
+    | .reg _ => none
+    | .mem m =>
+      if m.base.any (fun b => match b with | .reg r => r == .rax | _ => false) || m.idx.any (·.reg == .rax)
+      then none else do
+        let a ← eaOf aw val s upper m
+        let bs ← s.dmem.loadBytes a (n / 8)
+        some (bs.foldr (fun b acc => acc * 256 + b.toNat) 0)
+  let some d := raw | return s
+  return setLow s .rax n d
+
 /-- A random starting state for `i` placed at `pc` with `len` bytes. -/
 def rndStateFor (i : Instr) (val : Val) (pc : BitVec 64) (len : Nat) : R MachineData := do
   let s ← placeJrcxz i (← placeString i (← placeStack i (← rndState)))
@@ -1118,6 +1146,7 @@ def rndStateFor (i : Instr) (val : Val) (pc : BitVec 64) (len : Nat) : R Machine
   let s ← placeShiftCount i val (pc + BitVec.ofNat 64 len) s
   let s ← placeBitOffset i val (pc + BitVec.ofNat 64 len) s
   let s ← placeDivide i val (pc + BitVec.ofNat 64 len) s
+  let s ← placeCompare i val (pc + BitVec.ofNat 64 len) s
   placeTarget i val (pc + BitVec.ofNat 64 len) s
 
 /-- Where Kraken's run (with unspecified values zero) leaves the program counter, if it completes. -/
@@ -1412,6 +1441,8 @@ def withSymbols (sl : Slots) (i : Instr) : Instr :=
   | .regular aw w (.btc d s) =>
     .regular aw w (.btc (rm d) (match s with | .imm c => .imm (f c) | .regOrMem r => .regOrMem (rm r)))
   | .regular aw w (.xchg d s) => .regular aw w (.xchg (rm d) s)
+  | .regular aw w (.xadd d s) => .regular aw w (.xadd (rm d) s)
+  | .regular aw w (.cmpxchg d s) => .regular aw w (.cmpxchg (rm d) s)
   | .regular aw w (.setcc cc d) => .regular aw w (.setcc cc (rm d))
   | .regular aw w (.push s) =>
     .regular aw w (.push (match s with | .imm c => .imm (f c) | .regOrMem r => .regOrMem (rm r)))

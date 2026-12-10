@@ -127,6 +127,7 @@ def _root_.Instr.inScope : Instr → Bool
   -- `xchg` with a memory operand locks implicitly (`acquire_lock` in the spec's form), and the
   -- environment does not model locked accesses (GAP-3): register destinations only, for now.
   | .regular .W64 _ (.xchg dst _) => !isMem dst
+  | .regular .W64 _ (.xadd dst _) | .regular .W64 _ (.cmpxchg dst _) => dst.inScope
   | .regular .W64 _ (.push src) => match src with | .regOrMem s => s.inScope | .imm _ => true
   | .regular .W64 _ (.pop dst) => dst.inScope
   | .regular .W64 _ (.jmp t) | .regular .W64 _ (.call t) => t.inScope
@@ -207,6 +208,7 @@ def _root_.Instr.inScope : Instr → Bool
   | .regular .W32 _ (.tzcnt _ src) | .regular .W32 _ (.lzcnt _ src) | .regular .W32 _ (.popcnt _ src)
   | .regular .W32 _ (.bsf _ src) | .regular .W32 _ (.bsr _ src) => memInScope32 src.mem?
   | .regular .W32 _ (.btc dst src) => memInScope32 (memOf? dst src)
+  | .regular .W32 _ (.xadd dst _) | .regular .W32 _ (.cmpxchg dst _) => memInScope32 dst.mem?
   | .regular .W32 _ (.rorx _ src _) | .regular .W32 _ (.shlx _ src _) | .regular .W32 _ (.shrx _ src _)
   | .regular .W32 _ (.sarx _ src _) => memInScope32 src.mem?
   | .avx .W32 _ (.vmovdqu dst src) | .avx .W32 _ (.vmovups dst src) | .avx .W32 _ (.vmovdqu32 dst src)
@@ -443,6 +445,9 @@ def _root_.Instr.isEncodable (i : Instr) (val : Val) : Bool :=
     w != .W8 && dst.ok val && rexOk w dst.needsRex dst.isHigh && imm8Ok val c
   -- `xchg` (`xchgRows`) at every width, with a register or memory destination.
   | .regular .W64 w (.xchg dst src) => dst.ok val && rexOk w (src.needsRex || dst.needsRex) (src.isHigh || dst.isHigh)
+  -- `xadd`, `cmpxchg` (`xaddRows`) at every width, with a register or memory destination.
+  | .regular .W64 w (.xadd dst src) | .regular .W64 w (.cmpxchg dst src) =>
+    dst.ok val && rexOk w (src.needsRex || dst.needsRex) (src.isHigh || dst.isHigh)
   | .regular .W64 _ .cld | .regular .W64 _ .std => true
   | .regular .W64 w (.push (.regOrMem src)) | .regular .W64 w (.pop src) => (w == .W64 || w == .W16) && src.ok val
   | .regular .W64 w (.push (.imm c)) => (w == .W64 || w == .W16) && immOk w (val c)
@@ -480,6 +485,8 @@ def _root_.Instr.isEncodable (i : Instr) (val : Val) : Bool :=
   | .regular .W32 w (.btc dst (.imm c)) =>
     w != .W8 && dst.ok val && rexOk w dst.needsRex dst.isHigh && imm8Ok val c
   | .regular .W32 w (.xchg dst src) => dst.ok val && rexOk w (src.needsRex || dst.needsRex) (src.isHigh || dst.isHigh)
+  | .regular .W32 w (.xadd dst src) | .regular .W32 w (.cmpxchg dst src) =>
+    dst.ok val && rexOk w (src.needsRex || dst.needsRex) (src.isHigh || dst.isHigh)
   | .regular .W32 w (.mul src) => src.ok val && rexOk w src.needsRex src.isHigh
   | .regular .W32 w (.imul1 src) => src.ok val && rexOk w src.needsRex src.isHigh
   | .regular .W32 w (.div src) | .regular .W32 w (.idiv src) => src.ok val && rexOk w src.needsRex src.isHigh

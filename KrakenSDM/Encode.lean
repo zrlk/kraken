@@ -1602,6 +1602,16 @@ def btcRows (val : Val) (w : Width) (dst : Dst w) (src : Operand w) : List Row :
       [row w (if mem then .BTC_MEMv_IMMb else .BTC_GPRv_IMMb) [.ofRm dst, .imm (leBytes 1 (v.toInt % 256).toNat)]]
     else []
 
+/-- The row for `xadd dst, src` (`0F C0 /r`, `0F C1 /r`) or `cmpxchg dst, src` (`0F B0 /r`,
+`0F B1 /r`), without `lock`, with `src` in `ModRM.reg` and `dst` in `ModRM.r/m`. -/
+def xaddRows (cmpxchg : Bool) (w : Width) (dst : Dst w) (src : Reg w) : List Row :=
+  let form : FormName := match cmpxchg, w == .W8, isMem dst with
+    | false, true, false => .XADD_GPR8_GPR8 | false, true, true => .XADD_MEMb_GPR8
+    | false, false, false => .XADD_GPRv_GPRv | false, false, true => .XADD_MEMv_GPRv
+    | true, true, false => .CMPXCHG_GPR8_GPR8 | true, true, true => .CMPXCHG_MEMb_GPR8
+    | true, false, false => .CMPXCHG_GPRv_GPRv | true, false, true => .CMPXCHG_MEMv_GPRv
+  [row w form [.ofReg src, .ofRm dst]]
+
 /-- The accumulator `al`, `ax`, `eax` or `rax`. -/
 def _root_.Reg.isAcc {w} : Reg w → Bool
   | .low .rax _ => true
@@ -2215,6 +2225,8 @@ def rows (i : Instr) (val : Val) : List Row :=
   | .regular .W64 w (.bsr d src) => cntRows .bsr w d src
   | .regular .W64 w (.btc dst src) => btcRows val w dst src
   | .regular .W64 w (.xchg dst src) => xchgRows w dst src
+  | .regular .W64 w (.xadd dst src) => xaddRows false w dst src
+  | .regular .W64 w (.cmpxchg dst src) => xaddRows true w dst src
   | .regular .W64 _ .cld => [row0 .CLD []]
   | .regular .W64 _ .std => [row0 .STD []]
   | .regular .W64 w (.shld dst src count) => shldRows val w dst src count
@@ -2284,6 +2296,8 @@ def rows (i : Instr) (val : Val) : List Row :=
   | .regular .W32 w (.bsf d src) => rows32 src.mem? (cntRows .bsf w d src)
   | .regular .W32 w (.bsr d src) => rows32 src.mem? (cntRows .bsr w d src)
   | .regular .W32 w (.btc dst src) => rows32 (memOf? dst src) (btcRows val w dst src)
+  | .regular .W32 w (.xadd dst src) => rows32 dst.mem? (xaddRows false w dst src)
+  | .regular .W32 w (.cmpxchg dst src) => rows32 dst.mem? (xaddRows true w dst src)
   | .avx .W32 aw (.vmovdqu dst src) => rows32 (avxMem? dst src) (vmovdquRows aw dst src)
   | .regular .W32 w (.mulx hi lo src) => rows32 src.mem? (mulxRows w hi lo src)
   | .regular .W32 w (.shlx d src cnt) => rows32 src.mem? (shiftxRows .shlx w d src cnt)

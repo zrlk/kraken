@@ -1780,6 +1780,12 @@ theorem xchg_rows_ok (w : Width) (dst : Dst w) (src : Reg w) : ∀ r ∈ xchgRow
         · split at hr <;> simp only [List.mem_singleton] at hr <;> subst hr <;> rowOk
   · simp [xchgRows] at hr
 
+theorem xadd_rows_ok (cmpxchg : Bool) (w : Width) (dst : Dst w) (src : Reg w) :
+    ∀ r ∈ xaddRows cmpxchg w dst src, r.Ok := by
+  intro r hr
+  simp only [xaddRows, List.mem_singleton] at hr; subst hr
+  cases cmpxchg <;> cases w <;> rcases dst with d | m <;> rowOk
+
 /-- Legacy prefixes added to a row keep it `Ok`, given a second `66` only with the first. -/
 theorem Row.Ok.withPre {r : Row} (h : r.Ok) (osz2 : Bool) (seg : Option SegPrefix)
     (h2 : osz2 = true → r.base.osz = true) : (r.withPre osz2 seg).Ok :=
@@ -1921,6 +1927,8 @@ theorem rows_ok64_regular (w : Width) (op : Operation w) (val : Val) (hi : op.ve
   case bsf => exact cnt_rows_ok .bsf (.inr (.inr (.inr (.inr rfl)))) _ _ _
   case btc => exact btc_rows_ok _ _ _ _
   case xchg => exact xchg_rows_ok _ _ _
+  case xadd => exact xadd_rows_ok false _ _ _
+  case cmpxchg => exact xadd_rows_ok true _ _ _
   -- Not yet encoded (kraken#309): no rows.
   all_goals intro r hr; cases hr
 
@@ -2036,6 +2044,8 @@ theorem rows_ok32 (i : Instr) (val : Val) (hi : i.addr64 = false) (hl : i.legacy
     case bsr d src => exact rows32_ok _ _ (rows_ok64_regular w (.bsr d src) val rfl)
     case bsf d src => exact rows32_ok _ _ (rows_ok64_regular w (.bsf d src) val rfl)
     case btc dst src => exact rows32_ok _ _ (rows_ok64_regular w (.btc dst src) val rfl)
+    case xadd dst src => exact rows32_ok _ _ (rows_ok64_regular w (.xadd dst src) val rfl)
+    case cmpxchg dst src => exact rows32_ok _ _ (rows_ok64_regular w (.cmpxchg dst src) val rfl)
     case mulx | rorx | shlx | shrx | sarx => simp [Instr.legacy, Operation.vex] at hl
     all_goals intro r hr; cases hr
   case avx.W32 =>

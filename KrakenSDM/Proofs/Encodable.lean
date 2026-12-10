@@ -2826,6 +2826,17 @@ theorem btc_encodable (w : Width) (dst : Dst w) (src : Operand w) (val : Val) :
           Bool.and_true, Bool.and_assoc]
       · simp only [hv, ite_false, decide_false, List.any_nil, Bool.and_false]
 
+theorem xadd_encodable (cmpxchg : Bool) (w : Width) (dst : Dst w) (src : Reg w) (val : Val)
+    (mk : Dst w → Reg w → Operation w)
+    (hrows : ∀ v, rows (.regular .W64 w (mk dst src)) v = xaddRows cmpxchg w dst src)
+    (hscope : (Instr.regular .W64 w (mk dst src)).inScope = dst.inScope)
+    (henc : (Instr.regular .W64 w (mk dst src)).isEncodable val =
+      (dst.ok val && rexOk w (src.needsRex || dst.needsRex) (src.isHigh || dst.isHigh))) :
+    (encodings (.regular .W64 w (mk dst src)) val).isEmpty =
+      !((Instr.regular .W64 w (mk dst src)).inScope && (Instr.regular .W64 w (mk dst src)).isEncodable val) := by
+  rw [encodings_isEmpty, hrows, hscope, henc]
+  simp only [xaddRows, List.any_cons, List.any_nil, Bool.or_false, rr_rows_encodable, Bool.and_assoc]
+
 theorem rows_xchg (w : Width) (dst : Dst w) (src : Reg w) (val : Val) :
     rows (.regular .W64 w (.xchg dst src)) val = xchgRows w dst src := rfl
 
@@ -3069,6 +3080,12 @@ theorem encodings_isEmpty_iff (i : Instr) (val : Val) :
       case btc dst src =>
         exact encodings32_isEmpty _ (.regular .W64 w (.btc dst src)) (memOf? dst src) val rfl rfl
           (by rcases src with (s | m) | c <;> rfl) (inScope_of_memOf32 dst src) (btc_encodable _ _ _ _)
+      case xadd dst src =>
+        exact encodings32_isEmpty _ (.regular .W64 w (.xadd dst src)) dst.mem? val rfl rfl rfl
+          (inScope_of_memInScope32 dst) (xadd_encodable false _ _ _ _ _ (fun _ => rfl) rfl rfl)
+      case cmpxchg dst src =>
+        exact encodings32_isEmpty _ (.regular .W64 w (.cmpxchg dst src)) dst.mem? val rfl rfl rfl
+          (inScope_of_memInScope32 dst) (xadd_encodable true _ _ _ _ _ (fun _ => rfl) rfl rfl)
       case rorx d src c =>
         exact encodings32_isEmpty _ (.regular .W64 w (.rorx d src c)) src.mem? val rfl rfl rfl
           (inScope_of_memInScope32 src) (rorx_encodable _ _ _ _ _)
@@ -3134,6 +3151,8 @@ theorem encodings_isEmpty_iff (i : Instr) (val : Val) :
     case bsf => exact cnt_encodable .bsf _ _ _ _ _ (fun _ => rfl) rfl rfl
     case btc => exact btc_encodable _ _ _ _
     case xchg => exact xchg_encodable _ _ _ _
+    case xadd => exact xadd_encodable false _ _ _ _ _ (fun _ => rfl) rfl rfl
+    case cmpxchg => exact xadd_encodable true _ _ _ _ _ (fun _ => rfl) rfl rfl
     case push => exact push_encodable _ _ _
     case pop => exact pop_encodable _ _ _
     case jmp => exact branch_encodable _ false _ _ _ rfl rfl rfl

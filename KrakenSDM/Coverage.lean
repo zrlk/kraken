@@ -86,7 +86,9 @@ def opCoverage : List (Name × Coverage) :=
    (`shr, .proved), (`sar, .proved), (`shld, .proved), (`shrd, .proved), (`rol, .proved),
    (`ror, .proved), (`rcl, .proved), (`rcr, .proved), (`bswap, .proved),
    (`tzcnt, .proved), (`lzcnt, .proved), (`bsf, .proved), (`bsr, .proved), (`popcnt, .proved),
-   (`btc, .proved), (`xchg, .proved), (`rorx, .proved), (`shlx, .proved),
+   (`btc, .proved), (`xchg, .proved),
+   -- `xadd`, `cmpxchg` without `lock`.
+   (`xadd, .tested), (`cmpxchg, .tested), (`rorx, .proved), (`shlx, .proved),
    (`shrx, .proved), (`sarx, .proved), (`cld, .proved),
    (`std, .proved), (`jcc, .proved),
    -- `jrcxz` (kraken#255): `JRCXZ_RELBRb` (`E3 cb`) and, at a 32-bit address size,

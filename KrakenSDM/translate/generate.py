@@ -37,6 +37,7 @@ SPIKE_FILES = ("ADD.xml", "SUB.xml", "SHLD.xml", "MUL.xml", "MULX.xml", "IMUL.xm
                "SHUFPS.xml", "VPERMI2W-D-Q-PS-PD.xml",
                "VINSERTI128-VINSERTI32x4-VINSERTI64x2-VINSERTI32x8-VINSERTI64x4.xml",
                "TZCNT.xml", "LZCNT.xml", "POPCNT.xml", "BSR.xml", "BSF.xml", "BTC.xml", "XCHG.xml",
+               "XADD.xml", "CMPXCHG.xml",
                "PAND.xml", "PANDN.xml", "POR.xml", "PXOR.xml",
                "PUNPCKLBW-PUNPCKLWD-PUNPCKLDQ-PUNPCKLQDQ.xml", "PUNPCKHBW-PUNPCKHWD-PUNPCKHDQ-PUNPCKHQDQ.xml",
                "VPERM2I128.xml", "VPERMI2B.xml")
