@@ -37,13 +37,20 @@ struct DmarReport {
   bool rmrr_names_target;
   uint64_t cap, ecap;        // of the unit set up
   bool installed;            // root table and f's context entry installed
+  bool irq_remap;            // interrupt remapping on in that unit
   uint32_t gsts;             // its global status afterwards
   uint32_t fsts;             // its fault status at the last poll
   uint64_t faults;           // faults recorded, all polls
+  uint64_t ir_faults;        // of them, interrupt remapping faults (reasons 20h-28h)
   uint64_t first_fault_hi, first_fault_lo;  // the first fault record
   uint64_t records[8][2];  // the first 8 fault records (hi, lo), all polls
-  // IOTLB invalidations by DmarMapIdentity and DmarUnmap, by the granularity
-  // the unit reports it used: page-selective, or coarser (domain or global).
+  uint64_t last[8][2];     // the first 8 of the last poll's (PollDmarFaults' n)
+  uint64_t rmrr_faults;    // DMA faults inside a reserved memory region, all polls
+  uint64_t rmrr_fault[4];  // the first: its record (hi, lo), the region's base, limit
+  // IOTLB invalidations by DmarMapIdentity and DmarUnmap, by granularity:
+  // page-selective, or coarser (domain or global). Through the registers,
+  // the one the unit reports it used; through the queue, which reports none,
+  // the one asked for.
   uint64_t iotlb_page_selective, iotlb_coarser;
   // Second-stage table changes: calls of DmarMapIdentity and DmarUnmap.
   uint64_t table_writes;
@@ -108,20 +115,70 @@ bool DmarMapIdentity(DmarDomain* d, uint64_t lo, uint64_t hi, bool writable);
 // unit does not invalidate.
 void DmarUnmap(DmarDomain* d, uint64_t lo, uint64_t hi);
 
-// Before the function SetupDMAR set up sends message interrupts: reads its
-// remapping unit's global status and says whether interrupt remapping is
-// on (IRES) and whether compatibility-format interrupts are allowed (CFIS)
-// (VT-d 11.4.4.2). If remapping is on, turns it off and says so: with it
-// off, interrupt requests are not remapped (VT-d 5.1.4, p. 5-5), so the
-// function's MSI, a compatibility-format request, reaches the local APIC.
-// A bring-up exception: interrupt remapping proper comes later. Returns
-// false, reading nothing, if no unit was set up.
-bool DmarAllowCompatibilityInterrupts();
+// Interrupt remapping (VT-d chapter 5). SetupDMAR turns it on in the unit
+// it sets up, and says so in one line, "irq remap: on: ..." (an interrupt
+// remapping table of 256 entries, none present; compatibility-format
+// interrupts blocked, GSTS.CFIS 0; xAPIC destinations, IRTA.EIME 0), or
+// "irq remap: OFF (<reason>): interrupts NOT confined" when it cannot: the
+// DMAR table's INTR_REMAP flag clear, the unit without interrupt remapping
+// or queued invalidation (ECAP.IR, ECAP.QI), x2APIC on at hand-over, or the
+// function behind a conventional or PCI Express-to-PCI bridge (its
+// requester id is not its own, 5.1.1). With it on, the function can raise
+// only the interrupts DmarRemapInterrupt gave it entries for, as itself:
+// any other message from it, or one in compatibility format, is blocked
+// and recorded as a fault (5.1.4.1). It stays on to the end, after the
+// unit's end clears the function's bus mastering, so that a late message
+// still faults.
+
+// The message f is to send for one interrupt (EnableMsi, EnableMsix).
+struct DmarMsiMessage {
+  uint32_t address;  // in the lower 4 GiB: the upper half is 0
+  uint32_t data;
+  bool remapped;     // remappable format, through entry `handle`
+  uint32_t handle;
+};
+
+// Before f sends message interrupts (f is the function SetupDMAR set up):
+// with interrupt remapping on, gives f's interrupt `vector`, fixed and
+// edge, for the local APIC `apic_id` in physical destination mode, the next
+// free interrupt remapping table entry (9.9), present, with source-id
+// verification of f's own requester id (SVT 01b, SQ 00b); invalidates the
+// interrupt entry cache for it and waits; returns the remappable-format
+// message for it (5.1.5.2: address 0xFEE00000 with the handle, IF and SHV,
+// data 0). Says so: "dmar: IRTE <handle>: vector <v>, fixed, edge,
+// physical, to APIC id <a>, source <bb:dd.f> verified (SVT 01b, SQ 00b)".
+// With it off, returns the compatibility-format message (the vector, fixed,
+// edge, to apic_id), and if the firmware left remapping on, turns it off
+// (interrupt requests are then not remapped, 5.1.4) and says so. Either
+// way first prints the unit's global status: interrupt remapping (IRES)
+// and compatibility-format interrupts (CFIS) (11.4.4.2). Stops the stub if
+// no unit was set up or the table is full.
+DmarMsiMessage DmarRemapInterrupt(const PciFunctionId& f, uint8_t vector, uint8_t apic_id);
 
 // Prints the faults the unit SetupDMAR set up has recorded since the last
 // call, with `where` (a short phrase: when the check is made), and clears
 // them. There is no fault interrupt: this is called at fixed points.
 // Returns the number of faults; 0 if no unit was set up.
 uint64_t PollDmarFaults(const char* where);
+
+// At the unit's end, after its last PollDmarFaults (HaltUnit), if a unit
+// was set up: "dmar: faults since boot N, interrupt remapping M" (hex), all
+// polls' fault records and how many of them had an interrupt remapping
+// reason (20h-28h, Table 13) (R-5's remapping faults). Faults past an
+// overflow are lost and not counted.
+void DmarPrintFaultTotals();
+
+// For a summary screen: two lines per unit set up, the one covering the
+// function handed out first: "dmar: unit at B, version M.m, reserved
+// memory identity maps N, hand-over status S" (S: the global status the
+// firmware left) and its interrupt remapping line, "irq remap: on"
+// or "irq remap: OFF (<reason>): interrupts NOT confined"; then, if a DMA
+// fault fell inside a reserved memory region, how many did and the first
+// one's "dmar: fault in RMRR ..." line again.
+void DmarSummary();
+
+// The base address of the unit that covers f (DMAR Device Scope, else the
+// INCLUDE_PCI_ALL unit of its segment), or 0 if none does.
+uint64_t DmarCoveringUnitBase(const PciFunctionId& f);
 
 #endif  // KRAKEN_EFI_DMAR_X64_H_

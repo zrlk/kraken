@@ -34,7 +34,7 @@
    "why": "observing one half of a 16-byte location is a mixed-size access, which Kraken refuses; the STP tests here write two 8-byte (or 4-byte) locations, where depsLSE2 keeps the split (corpus/aarch64-pairs/lse2 covers the 16-byte case)"
   }
  ],
- "kraken_rev": "f676c1f2",
+ "kraken_rev": "147dae44",
  "tests": {
   "deps-a64/LB+addr-CAS.litmus": {
    "class": "addr-st",
@@ -1158,35 +1158,35 @@
   },
   "deps-a64/LB+wb-data-STRBW-post.litmus": {
    "class": "wb",
-   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base); Machine.lean finishInstr: defs get the join of address AND data views",
+   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base), dataRegsPer = [src] with write-back; Machine.lean instrViews: the data feeds the store only, the written-back base gets the address views",
    "form": "STRB W post: data -> written-back base -> write address",
-   "note": "the pending write-back dependency fix (a store's written-back base depends on the base only) drops this edge",
+   "note": "no edge: the STR (immediate) pseudocode computes the written-back base from the base and the offset, never from Rt (Arm ARM B2.3.2); herd makes it depend on the data",
    "shape": "LB",
-   "table": "forbid"
+   "table": "allow"
   },
   "deps-a64/LB+wb-data-STRBW-pre.litmus": {
    "class": "wb",
-   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base); Machine.lean finishInstr: defs get the join of address AND data views",
+   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base), dataRegsPer = [src] with write-back; Machine.lean instrViews: the data feeds the store only, the written-back base gets the address views",
    "form": "STRB W pre: data -> written-back base -> write address",
-   "note": "the pending write-back dependency fix (a store's written-back base depends on the base only) drops this edge",
+   "note": "no edge: the STR (immediate) pseudocode computes the written-back base from the base and the offset, never from Rt (Arm ARM B2.3.2); herd makes it depend on the data",
    "shape": "LB",
-   "table": "forbid"
+   "table": "allow"
   },
   "deps-a64/LB+wb-data-STRX-post.litmus": {
    "class": "wb",
-   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base); Machine.lean finishInstr: defs get the join of address AND data views",
+   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base), dataRegsPer = [src] with write-back; Machine.lean instrViews: the data feeds the store only, the written-back base gets the address views",
    "form": "STR X post: data -> written-back base -> write address",
-   "note": "the pending write-back dependency fix (a store's written-back base depends on the base only) drops this edge",
+   "note": "no edge: the STR (immediate) pseudocode computes the written-back base from the base and the offset, never from Rt (Arm ARM B2.3.2); herd makes it depend on the data",
    "shape": "LB",
-   "table": "forbid"
+   "table": "allow"
   },
   "deps-a64/LB+wb-data-STRX-pre.litmus": {
    "class": "wb",
-   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base); Machine.lean finishInstr: defs get the join of address AND data views",
+   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base), dataRegsPer = [src] with write-back; Machine.lean instrViews: the data feeds the store only, the written-back base gets the address views",
    "form": "STR X pre: data -> written-back base -> write address",
-   "note": "the pending write-back dependency fix (a store's written-back base depends on the base only) drops this edge",
+   "note": "no edge: the STR (immediate) pseudocode computes the written-back base from the base and the offset, never from Rt (Arm ARM B2.3.2); herd makes it depend on the data",
    "shape": "LB",
-   "table": "forbid"
+   "table": "allow"
   },
   "deps-a64/MP+addr-CASAX.litmus": {
    "class": "addr",
@@ -3046,28 +3046,28 @@
   },
   "deps-a64/MP+wb-addr-STP-post.litmus": {
    "class": "wb",
-   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base); Machine.lean finishInstr: defs get the join of address AND data views",
+   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base), dataRegsPer = [src] with write-back; Machine.lean instrViews: the data feeds the store only, the written-back base gets the address views",
    "form": "STP post: base address -> written-back base",
    "shape": "MP",
    "table": "forbid"
   },
   "deps-a64/MP+wb-addr-STP-pre.litmus": {
    "class": "wb",
-   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base); Machine.lean finishInstr: defs get the join of address AND data views",
+   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base), dataRegsPer = [src] with write-back; Machine.lean instrViews: the data feeds the store only, the written-back base gets the address views",
    "form": "STP pre: base address -> written-back base",
    "shape": "MP",
    "table": "forbid"
   },
   "deps-a64/MP+wb-addr-STR-post.litmus": {
    "class": "wb",
-   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base); Machine.lean finishInstr: defs get the join of address AND data views",
+   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base), dataRegsPer = [src] with write-back; Machine.lean instrViews: the data feeds the store only, the written-back base gets the address views",
    "form": "STR post: base address -> written-back base",
    "shape": "MP",
    "table": "forbid"
   },
   "deps-a64/MP+wb-addr-STR-pre.litmus": {
    "class": "wb",
-   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base); Machine.lean finishInstr: defs get the join of address AND data views",
+   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base), dataRegsPer = [src] with write-back; Machine.lean instrViews: the data feeds the store only, the written-back base gets the address views",
    "form": "STR pre: base address -> written-back base",
    "shape": "MP",
    "table": "forbid"
@@ -3102,67 +3102,67 @@
   },
   "deps-a64/MP+wb-data-STRBW-post.litmus": {
    "class": "wb",
-   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base); Machine.lean finishInstr: defs get the join of address AND data views",
+   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base), dataRegsPer = [src] with write-back; Machine.lean instrViews: the data feeds the store only, the written-back base gets the address views",
    "form": "STRB W post: data -> written-back base",
-   "note": "the pending write-back dependency fix (a store's written-back base depends on the base only) drops this edge",
+   "note": "no edge: the STR (immediate) pseudocode computes the written-back base from the base and the offset, never from Rt (Arm ARM B2.3.2); herd makes it depend on the data",
    "shape": "MP",
-   "table": "forbid"
+   "table": "allow"
   },
   "deps-a64/MP+wb-data-STRBW-pre.litmus": {
    "class": "wb",
-   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base); Machine.lean finishInstr: defs get the join of address AND data views",
+   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base), dataRegsPer = [src] with write-back; Machine.lean instrViews: the data feeds the store only, the written-back base gets the address views",
    "form": "STRB W pre: data -> written-back base",
-   "note": "the pending write-back dependency fix (a store's written-back base depends on the base only) drops this edge",
+   "note": "no edge: the STR (immediate) pseudocode computes the written-back base from the base and the offset, never from Rt (Arm ARM B2.3.2); herd makes it depend on the data",
    "shape": "MP",
-   "table": "forbid"
+   "table": "allow"
   },
   "deps-a64/MP+wb-data-STRHW-post.litmus": {
    "class": "wb",
-   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base); Machine.lean finishInstr: defs get the join of address AND data views",
+   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base), dataRegsPer = [src] with write-back; Machine.lean instrViews: the data feeds the store only, the written-back base gets the address views",
    "form": "STRH W post: data -> written-back base",
-   "note": "the pending write-back dependency fix (a store's written-back base depends on the base only) drops this edge",
+   "note": "no edge: the STR (immediate) pseudocode computes the written-back base from the base and the offset, never from Rt (Arm ARM B2.3.2); herd makes it depend on the data",
    "shape": "MP",
-   "table": "forbid"
+   "table": "allow"
   },
   "deps-a64/MP+wb-data-STRHW-pre.litmus": {
    "class": "wb",
-   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base); Machine.lean finishInstr: defs get the join of address AND data views",
+   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base), dataRegsPer = [src] with write-back; Machine.lean instrViews: the data feeds the store only, the written-back base gets the address views",
    "form": "STRH W pre: data -> written-back base",
-   "note": "the pending write-back dependency fix (a store's written-back base depends on the base only) drops this edge",
+   "note": "no edge: the STR (immediate) pseudocode computes the written-back base from the base and the offset, never from Rt (Arm ARM B2.3.2); herd makes it depend on the data",
    "shape": "MP",
-   "table": "forbid"
+   "table": "allow"
   },
   "deps-a64/MP+wb-data-STRW-post.litmus": {
    "class": "wb",
-   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base); Machine.lean finishInstr: defs get the join of address AND data views",
+   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base), dataRegsPer = [src] with write-back; Machine.lean instrViews: the data feeds the store only, the written-back base gets the address views",
    "form": "STR W post: data -> written-back base",
-   "note": "the pending write-back dependency fix (a store's written-back base depends on the base only) drops this edge",
+   "note": "no edge: the STR (immediate) pseudocode computes the written-back base from the base and the offset, never from Rt (Arm ARM B2.3.2); herd makes it depend on the data",
    "shape": "MP",
-   "table": "forbid"
+   "table": "allow"
   },
   "deps-a64/MP+wb-data-STRW-pre.litmus": {
    "class": "wb",
-   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base); Machine.lean finishInstr: defs get the join of address AND data views",
+   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base), dataRegsPer = [src] with write-back; Machine.lean instrViews: the data feeds the store only, the written-back base gets the address views",
    "form": "STR W pre: data -> written-back base",
-   "note": "the pending write-back dependency fix (a store's written-back base depends on the base only) drops this edge",
+   "note": "no edge: the STR (immediate) pseudocode computes the written-back base from the base and the offset, never from Rt (Arm ARM B2.3.2); herd makes it depend on the data",
    "shape": "MP",
-   "table": "forbid"
+   "table": "allow"
   },
   "deps-a64/MP+wb-data-STRX-post.litmus": {
    "class": "wb",
-   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base); Machine.lean finishInstr: defs get the join of address AND data views",
+   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base), dataRegsPer = [src] with write-back; Machine.lean instrViews: the data feeds the store only, the written-back base gets the address views",
    "form": "STR X post: data -> written-back base",
-   "note": "the pending write-back dependency fix (a store's written-back base depends on the base only) drops this edge",
+   "note": "no edge: the STR (immediate) pseudocode computes the written-back base from the base and the offset, never from Rt (Arm ARM B2.3.2); herd makes it depend on the data",
    "shape": "MP",
-   "table": "forbid"
+   "table": "allow"
   },
   "deps-a64/MP+wb-data-STRX-pre.litmus": {
    "class": "wb",
-   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base); Machine.lean finishInstr: defs get the join of address AND data views",
+   "clause": "Deps.lean store: defs = AddrExpr.wbDefs (written-back base), dataRegsPer = [src] with write-back; Machine.lean instrViews: the data feeds the store only, the written-back base gets the address views",
    "form": "STR X pre: data -> written-back base",
-   "note": "the pending write-back dependency fix (a store's written-back base depends on the base only) drops this edge",
+   "note": "no edge: the STR (immediate) pseudocode computes the written-back base from the base and the offset, never from Rt (Arm ARM B2.3.2); herd makes it depend on the data",
    "shape": "MP",
-   "table": "forbid"
+   "table": "allow"
   },
   "deps-a64/MP+wb-ldval-LDPX-post.litmus": {
    "class": "none",

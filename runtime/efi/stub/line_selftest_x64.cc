@@ -6,7 +6,7 @@
 #include "x64.h"
 
 #if !defined(KRAKEN_LINE_SELFTEST)
-#error "build with runtime/efi/build.sh LINE_SELFTEST=1..4"
+#error "build with runtime/efi/build.sh LINE_SELFTEST=1..5"
 #endif
 
 // line_selftest.asm.
@@ -47,6 +47,29 @@ void LineSelfTestTick(volatile uint32_t* lapic) {
 }
 
 static uint64_t gFailures = 0;
+
+// IST 1's high-water mark, for LINE_SELFTEST=1: Paint fills all of IST 1
+// with a pattern, with interrupts masked, from thread context (nothing is
+// on IST 1 then: NMI, #DF and #MC have their own stacks); HighWater says how
+// many bytes below its top the deepest interrupt since then wrote.
+constexpr uint64_t kIstPaint = 0x1575a1575a1575a1ull;
+
+static void PaintIst() {
+  uint64_t top = readgsqword(offsetof(Cpu, isr_stack_top));
+  uint64_t rflags;
+  __asm__ volatile("pushfq; popq %0; cli" : "=r"(rflags)::"memory");
+  for (uint64_t a = top - gIsrStackBytes; a < top; a += 8) {
+    *reinterpret_cast<volatile uint64_t*>(a) = kIstPaint;
+  }
+  if (rflags & 0x200) __asm__ volatile("sti" ::: "memory");
+}
+
+static uint64_t HighWater() {
+  uint64_t top = readgsqword(offsetof(Cpu, isr_stack_top));
+  uint64_t a = top - gIsrStackBytes;
+  while (a < top && *reinterpret_cast<volatile uint64_t*>(a) == kIstPaint) a += 8;
+  return top - a;
+}
 
 static void Check(bool ok, const char* what) {
   DisplayString("line selftest: ");
@@ -93,6 +116,11 @@ KRAKEN_SCC_ABI void LineSelfTestMain(SccTcb* self, const SccStartBlock*) {
     DisplayString("line selftest: rebind with a wrong line word\n");
     rebind(slot, s->line + 1, code, reinterpret_cast<uint64_t>(&env1));
   }
+  if (KRAKEN_LINE_SELFTEST == 5) {
+    DisplayString("line selftest: rebind with the interrupt stack one byte short\n");
+    rebind(slot, s->line, code, reinterpret_cast<uint64_t>(&env1));
+  }
+  if (KRAKEN_LINE_SELFTEST == 1) PaintIst();
 
   // The first bind: the old closure is {0, 0}; the handler runs once
   // before rebind returns (the self-IPI), and unparks this thread.
@@ -129,6 +157,16 @@ KRAKEN_SCC_ABI void LineSelfTestMain(SccTcb* self, const SccStartBlock*) {
         "rebind 2 returns the closure rebind 1 bound");
   Check(env2.runs == 1 && env1.runs == 3, "rebind 2 ran the new closure once");
   park();
+
+  if (KRAKEN_LINE_SELFTEST == 1) {
+    uint64_t used = HighWater();
+    DisplayString("line selftest: interrupt stack high water ");
+    DisplayUint64(used);
+    DisplayString(" bytes, reserve ");
+    DisplayUint64(kLineEntryReserve);
+    DisplayString("\n");
+    Check(2 * used <= kLineEntryReserve, "the interrupt stack's high water is at most half the reserve");
+  }
 
   DisplayString("line selftest: done, failures ");
   DisplayUint64(gFailures);

@@ -1,0 +1,24 @@
+--- zc/rtl_pzi/rtl_pzi_elab.w
++++ zc/rtl_pzi.w
+@@ -5364,12 +5364,6 @@
+   let w = unpark t
+   ret ()
+ 
+-def rebindU{r, l}(a : (Ptr pub (Word[r, Mutex] * Ptr[r] (exists (α : {share, noOwn}). Code(Ptr pub α, Unit; restricted 8 4) * Ptr pub α) * Ptr pub ThreadId * Line[l]) * Line[l]) * (exists (α : {share, noOwn}). Code(Ptr pub α, Unit; restricted 8 4) * Ptr pub α)) : Line[l] * (exists (α : {share, noOwn}). Code(Ptr pub α, Unit; restricted 8 4) * Ptr pub α) =
+-  let (mg, h) = a
+-  let (m, g) = mg
+-  let «%0» = (g, h)
+-  ret «%0»
+-
+ def setup(a : exists a. Dev[a] * Blk[a, 6, 32, rw, stride 4] * Blk[a, 2, 32, rw, stride 4] * Blk[a, 2, 8, rw, stride 1] * Blk[a, 2, 16, rw, stride 2] * Blk[a, 2, 32, rw, stride 4] * Reg[a, 8, rw] * Reg[a, 8, ro] * Blk[a, 2, 32, rw, stride 4] * Reg[a, 32, rw] * Reg[a, 32, rw] * Reg[a, 32, rw] * Reg[a, 16, rw] * Blk[a, 2, 16, rw, stride 2] * Blk[a, 2, 32, rw, stride 4] * Reg[a, 8, rw] * Reg[a, 32, rw] * Int) : (exists a. Dev[a] * Blk[a, 6, 32, rw, stride 4] * Blk[a, 2, 32, rw, stride 4] * Blk[a, 2, 8, rw, stride 1] * Blk[a, 2, 16, rw, stride 2] * Blk[a, 2, 32, rw, stride 4] * Reg[a, 8, rw] * Reg[a, 8, ro] * Blk[a, 2, 32, rw, stride 4] * Reg[a, 32, rw] * Reg[a, 32, rw] * Reg[a, 32, rw] * Reg[a, 16, rw] * Blk[a, 2, 16, rw, stride 2] * Blk[a, 2, 32, rw, stride 4] * Reg[a, 8, rw] * Reg[a, 32, rw] * Int) * Int =
+   let z = 0
+   let «%0» = (a, z)
+@@ -5389,7 +5383,7 @@
+   let hp = pack c at [ThreadId] : exists (α : {share, noOwn}). Code(Ptr pub α, Unit; restricted 8 4) * Ptr pub α
+   let sg = (s, ln)
+   let a2 = (sg, hp)
+-  let res = rebindU{r, l}(a2)
++  let res = rebind{r, l}(a2)
+   let «%0» = runZc(pk0)
+   let (cb, u) = «%0»
+   let <e2, p> = unpack cb

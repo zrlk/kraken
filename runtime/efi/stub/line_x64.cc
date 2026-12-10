@@ -19,8 +19,22 @@ extern "C" uint8_t gLineXsaveArea[];
 extern "C" const uint64_t gLineXsaveAreaBytes;
 uint64_t XsaveAreaBytes();  // runtime_x64.cc
 
+#if !defined(KRAKEN_LINE_SELFTEST)
+#error "build with runtime/efi/build.sh: it says which line self-test runs (LINE_SELFTEST)"
+#endif
+
+// The IST 1 bytes rebind may promise a handler run: IST 1's size. With
+// LINE_SELFTEST=5, a test build only, one byte less than the reserve and
+// the handler's budget take, so that rebind must refuse (the negative case).
+static uint64_t LineIstBytes() {
+  if (KRAKEN_LINE_SELFTEST == 5) return kLineEntryReserve + kLineHandlerStackBytes - 1;
+  return gIsrStackBytes;
+}
+
 static LineSlot gLineSlots[kLines];
 static uint64_t gLineCount = 0;
+// Rebinds that returned (LineReportAtEnd).
+static uint64_t gLineRebinds = 0;
 static uint64_t gLineCodeLo = 0, gLineCodeHi = 0;
 
 LineSlot* LineCreate(const char* name, uint32_t owner) {
@@ -79,6 +93,9 @@ KRAKEN_SCC_ABI LineClosure SccRtRebind(uint64_t slot, uint64_t line, uint64_t co
   bool in_unit = code >= gRawUnitCode.code_lo && code < gRawUnitCode.code_hi;
   bool allowed = code >= gLineCodeLo && code < gLineCodeHi;
   if (code != 0 && !in_unit && !allowed) refuse("the code is not in the unit's text");
+  if (code != 0 && kLineEntryReserve + kLineHandlerStackBytes > LineIstBytes()) {
+    refuse("the handler's stack need exceeds the interrupt stack");
+  }
   uint64_t rflags;
   __asm__ volatile("pushfq; popq %0; cli" : "=r"(rflags)::"memory");
   uint64_t free = 0;
@@ -90,6 +107,7 @@ KRAKEN_SCC_ABI LineClosure SccRtRebind(uint64_t slot, uint64_t line, uint64_t co
   LineClosure old;
   LineSwapClosure(s->closure, code, env, &old.code);
   __atomic_store_n(&s->lock, 0, __ATOMIC_RELEASE);
+  __atomic_fetch_add(&gLineRebinds, 1, __ATOMIC_RELAXED);
   // The wake: a self-IPI on the line's vector (fixed, edge, shorthand
   // self; SDM Vol. 3A 13.6.1). It is taken once interrupts are unmasked:
   // below, before rebind returns, if they were unmasked at the call. The
@@ -101,4 +119,11 @@ KRAKEN_SCC_ABI LineClosure SccRtRebind(uint64_t slot, uint64_t line, uint64_t co
   lapic[kLapicInterruptCommand0] = static_cast<uint32_t>(s->vector) | (1u << 14) | (1u << 18);
   if (rflags & 0x200) __asm__ volatile("sti" ::: "memory");
   return old;
+}
+
+void LineReportAtEnd() {
+  if (gLineCount == 0) return;
+  DisplayString("line: rebinds ");
+  DisplayUint64(__atomic_load_n(&gLineRebinds, __ATOMIC_RELAXED));
+  DisplayString("\n");
 }

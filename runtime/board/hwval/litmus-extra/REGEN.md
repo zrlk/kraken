@@ -33,5 +33,6 @@ Dependency-edge tests (`gen/deps_gen.py`; litmus7 7.58, the pinned herd for the 
                                                # ../litmus/home/kraken_states_deps.json
     python3 deps_gen.py kit                    # arm64-deps/ (reuses ../litmus/gen/gen_kits.py)
 
-The committed states: krakenlitmus_aarch64 at Kraken f676c1f2 (base and `-lse2`),
-`alt` "wb-fix" (the same Kraken with the store write-back fix), herd 7.58+1 9574394f.
+The committed states: krakenlitmus_aarch64 at Kraken 147dae44 (f676c1f2 with the
+write-back dependency fix; base and `-lse2`), no `alt`, herd 7.58+1 9574394f (herd's
+column is the one recorded at f676c1f2: the same tests and the same pinned herd).

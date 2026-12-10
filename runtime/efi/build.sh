@@ -17,6 +17,15 @@
 #         sources and settings: two builds of the same tree give the same
 #         bytes, in any directory (nasm --reproducible, lld-link /Brepro,
 #         clang -ffile-prefix-map, mkfs.fat --invariant).
+# ATOMIC16_SELFTEST=1 (both ISAs) builds the 16-byte atomicity self-test
+#         images, into .lake/efi/<isa>-atomic16/: before exiting boot
+#         services the stub runs stub/atomic16_selftest.h on every CPU
+#         (one writer, the others readers, one aligned 16-byte store or load
+#         each), prints its line and halts, for qemu_smoke.py --atomic16 to
+#         check. ATOMIC16_SELFTEST=cas (<isa>-atomic16cas/): two writers
+#         with 16-byte compare-and-swap; =split (<isa>-atomic16split/): the
+#         negative control, stores split in two 8-byte halves, which must
+#         report torn loads.
 # FB_SELFTEST=1 builds the framebuffer self-test images, into
 #         .lake/efi/<isa>-fbtest/ (<isa>-debug-fbtest/ with DEBUG=1):
 #         KRAKEN_FB_SELFTEST, which makes the stub draw a test pattern once
@@ -45,6 +54,18 @@
 #         IRQ_SELFTEST=2, into .lake/efi/x64-irqpf/, ends that self-test
 #         with a page fault in an interrupt handler, for qemu_smoke.py
 #         --irq-test-pf.
+# DB_SELFTEST=1 (x64 only) builds the debug-trap timing image, into
+#         .lake/efi/x64-dbtest/: KRAKEN_DB_SELFTEST, which makes the stub
+#         time an instruction breakpoint (DR0/DR7, taken as #DB) by part,
+#         with the costs it is compared with, on the boot CPU before the
+#         unit runs, show one screen of results and halt; the unit does not
+#         run (stub/db_selftest_x64.h). For the board; under QEMU only its
+#         checks mean anything (qemu_smoke.py --db-test).
+#         DB_SELFTEST_ROUNDS=N (1 to 99999999, default 1000000) rounds per
+#         row. Needs a RAW_UNIT in granule form (the cold rows read its GC
+#         tables; the default hello1 is not), as RAW_UNIT=.lake/board-rtl/rtl_a
+#         after `make -C Scc/Test/rtl unit UNIT=rtl_a`; build.sh refuses
+#         another.
 # GROW_REPORT=1 (x64; default 0) prints a line per stack move from
 #         scc_rt_grow itself ("stack grow: ..."), as before K-6; by default
 #         the move's statistics go to the thread's stack summary (StackReport)
@@ -55,7 +76,45 @@
 #         remapping-unit wait (dmar_x64.cc, Await) see a unit that never
 #         completes, so the stub prints the elapsed TSC time and halts after
 #         about 1 s at its first wait. Never in a default or board build.
-# LINE_SELFTEST=1..4 (x64 only) builds a line self-test image, into
+# IR_SELFTEST=1 (x64 only) builds the interrupt remapping self-test image,
+#         into .lake/efi/x64-irremap/: KRAKEN_IR_SELFTEST, which makes the
+#         stub forge interrupts from a QEMU edu device before the unit runs
+#         (stub/ir_selftest_x64.h), for qemu_smoke.py --ir-test to check.
+#         IR_SELFTEST=2, only with RAW_UNIT_START=rtl8168, into
+#         .lake/efi/x64-irforge/, makes another function under the same
+#         unit (a second RTL8168, or QEMU's edu) forge the handed-out
+#         RTL8168's message and a compatibility-format one before the unit
+#         runs, then shows a summary screen (stub/ir_forge_x64.h);
+#         rtl_irq_test.sh's forge case checks it under QEMU.
+# DMAR_ALL_UNITS=1 (x64 only) builds into .lake/efi/x64-allunits/ (the
+#         suffix follows the others): KRAKEN_DMAR_ALL_UNITS, which makes the
+#         stub take over every remapping unit, not just the one covering the
+#         handed-out function: each blocks DMA from every function but the
+#         ones a reserved memory (RMRR) structure names, which get identity
+#         maps of that memory, and its protected memory regions are turned
+#         off (stub/dmar_x64.h). By default those identity maps are
+#         read-only, except on a unit that serves display functions only,
+#         where they are writable unless a page is memory the stub may hand
+#         out; with DMAR_RMRR_WRITABLE=1 they are all writable.
+# DMAR_RMRR_PROBE=1 (with DMAR_ALL_UNITS=1 and DMAR_RMRR_WRITABLE=0, a
+#         diagnostic) adds -rmrrprobe: on each unit taken over with a
+#         read-only identity map, once translation is on, a line is drawn,
+#         the unit's fault records are read and printed (lines the screen
+#         may not show while the maps are read-only), the maps are made
+#         writable and invalidated, and then a summary of what was read is
+#         printed (KRAKEN_DMAR_RMRR_PROBE, stub/dmar_x64.cc).
+# DMAR_PROBE_RESET=1 (with DMAR_RMRR_PROBE=1) adds -reset: 20 s after
+#         every unit is set up the stub resets the machine (06h to I/O
+#         CF9h, host reset), so that a reboot shows the CPU ran on even if
+#         the screen did not (KRAKEN_DMAR_PROBE_RESET).
+# DMAR_FORCE_REGISTER_INVAL=1 (x64 only; a test build, never for a board)
+#         adds -reginval: the stub does not turn on a unit's invalidation
+#         queue even if it has one (ECAP.QI 1), so that the register-based
+#         invalidation path (VT-d 6.5.1) runs under QEMU, whose units all
+#         have one. Interrupt remapping is then refused (it needs the
+#         queue), so it does not go with IR_SELFTEST, and the board target
+#         (Scc/Test/rtl/Makefile) refuses it (KRAKEN_DMAR_FORCE_REGISTER_INVAL).
+# LINE_SELFTEST=1..5 (x64 only) builds a line self-test image, into
 #         .lake/efi/x64-line<N>/: KRAKEN_LINE_SELFTEST, which runs the
 #         line self-test (stub/line_selftest_x64.h) as the unit's thread
 #         instead of the raw unit, for qemu_smoke.py --line-test N to check.
@@ -75,13 +134,24 @@
 #         carved virtio-net package, which the stub fills in from the
 #         virtio-net function it found, or (x64 only) the carved RTL8168
 #         package, filled in from a Realtek 10ec:8168 function; without the
-#         function it does not start the unit.
+#         function it does not start the unit. fnpkg (x64 only) hands it a
+#         window package instead (stub/start.h, SccFnPkg, start version 5:
+#         the package, the line count and lines; no rate word) for the same
+#         Realtek function (RTL_CHIP, RTL_FUNCTION): every memory BAR as
+#         uncached windows outside the MSI-X table and PBA, and its
+#         configuration space read-only. The RTL_* and RAW_UNIT_LINES options
+#         below that say "only with RAW_UNIT_START=rtl8168" take fnpkg too.
 # RTL_FUNCTION=BB:DD.F (hex bus, device and function numbers, as 02:00.0)
 #         names the 10ec:8168 function that RAW_UNIT_START=rtl8168 and the
 #         board IOMMU check (BOARD_IOMMU_CHECK=1) take; a function that is
 #         not the one asked for there is refused. The default (empty) is the
 #         first 10ec:8168 (BOARD_IOMMU_DEVICE) found. Only with one of the
 #         two.
+# RTL_CHIP=8168|8125 (x64; default 8168) says which Realtek chip
+#         RAW_UNIT_START=rtl8168 takes: 10ec:8168, or 10ec:8125 (RTL8125)
+#         with the package's blocks placed for it (stub/start.h; its unit
+#         is Scc/Test/rtl's rtl_p8125). 8125 builds into
+#         .lake/efi/x64[...]-rtl8125/. Only with RAW_UNIT_START=rtl8168.
 # RTL_IRQ=msi|msix (x64; default msi) says how the RTL8168 that
 #         RAW_UNIT_START=rtl8168 hands out signals its interrupts: one MSI
 #         message, or MSI-X table entry 0 (its table's BAR must lie outside
@@ -177,6 +247,8 @@ NASM=${NASM:-nasm}
 HOSTCXX=${HOSTCXX:-clang++}
 DEBUG=${DEBUG:-0}
 FB_SELFTEST=${FB_SELFTEST:-0}
+ATOMIC16_SELFTEST=${ATOMIC16_SELFTEST:-0}
+case "$ATOMIC16_SELFTEST" in 0|1|cas|split) ;; *) echo "ATOMIC16_SELFTEST: 0, 1, cas or split, not $ATOMIC16_SELFTEST" >&2; exit 2 ;; esac
 FONT=$ROOT/runtime/efi/stub/unifont_all-17.0.05.hex.gz
 RAW_UNIT=${RAW_UNIT:-$ROOT/Scc/Test/elf/hello1rawx64/hello1}
 # .incbin takes the path as written; make it absolute and check it here.
@@ -230,9 +302,42 @@ DMAR_AWAIT_TEST=${DMAR_AWAIT_TEST:-0}
 GROW_REPORT=${GROW_REPORT:-0}
 case "$GROW_REPORT" in 0|1) ;; *) echo "GROW_REPORT: 0 or 1, not $GROW_REPORT" >&2; exit 2 ;; esac
 case "$DMAR_AWAIT_TEST" in 0|1) ;; *) echo "DMAR_AWAIT_TEST: 0 or 1, not $DMAR_AWAIT_TEST" >&2; exit 2 ;; esac
+DB_SELFTEST=${DB_SELFTEST:-0}
+case "$DB_SELFTEST" in 0|1) ;; *) echo "DB_SELFTEST: 0 or 1, not $DB_SELFTEST" >&2; exit 2 ;; esac
+DB_SELFTEST_ROUNDS=${DB_SELFTEST_ROUNDS:-1000000}
+if ! [[ "$DB_SELFTEST_ROUNDS" =~ ^[1-9][0-9]{0,7}$ ]]; then
+  echo "DB_SELFTEST_ROUNDS: 1 to 99999999, not $DB_SELFTEST_ROUNDS" >&2; exit 2
+fi
+IR_SELFTEST=${IR_SELFTEST:-0}
+case "$IR_SELFTEST" in
+  0|1|2) ;; *) echo "IR_SELFTEST: 0, 1 or 2, not $IR_SELFTEST" >&2; exit 2 ;;
+esac
+DMAR_ALL_UNITS=${DMAR_ALL_UNITS:-0}
+case "$DMAR_ALL_UNITS" in
+  0|1) ;; *) echo "DMAR_ALL_UNITS: 0 or 1, not $DMAR_ALL_UNITS" >&2; exit 2 ;;
+esac
+DMAR_RMRR_WRITABLE=${DMAR_RMRR_WRITABLE:-0}
+case "$DMAR_RMRR_WRITABLE" in
+  0|1) ;; *) echo "DMAR_RMRR_WRITABLE: 0 or 1, not $DMAR_RMRR_WRITABLE" >&2; exit 2 ;;
+esac
+DMAR_RMRR_PROBE=${DMAR_RMRR_PROBE:-0}
+case "$DMAR_RMRR_PROBE$DMAR_ALL_UNITS$DMAR_RMRR_WRITABLE" in
+  0??|110) ;;
+  *) echo "DMAR_RMRR_PROBE: 0, or 1 with DMAR_ALL_UNITS=1 DMAR_RMRR_WRITABLE=0" >&2; exit 2 ;;
+esac
+DMAR_FORCE_REGISTER_INVAL=${DMAR_FORCE_REGISTER_INVAL:-0}
+case "$DMAR_FORCE_REGISTER_INVAL$IR_SELFTEST" in
+  0?|10) ;;
+  *) echo "DMAR_FORCE_REGISTER_INVAL: 0, or 1 without IR_SELFTEST (a test build)" >&2; exit 2 ;;
+esac
+DMAR_PROBE_RESET=${DMAR_PROBE_RESET:-0}
+case "$DMAR_PROBE_RESET$DMAR_RMRR_PROBE" in
+  0?|11) ;;
+  *) echo "DMAR_PROBE_RESET: 0, or 1 with DMAR_RMRR_PROBE=1" >&2; exit 2 ;;
+esac
 LINE_SELFTEST=${LINE_SELFTEST:-0}
-if ! [[ "$LINE_SELFTEST" =~ ^[0-4]$ ]]; then
-  echo "LINE_SELFTEST: 0 to 4, not $LINE_SELFTEST" >&2; exit 2
+if ! [[ "$LINE_SELFTEST" =~ ^[0-5]$ ]]; then
+  echo "LINE_SELFTEST: 0 to 5, not $LINE_SELFTEST" >&2; exit 2
 fi
 PARK_TEST_TICKS=${PARK_TEST_TICKS:-0}
 if ! [[ "$PARK_TEST_TICKS" =~ ^[0-9]{1,6}$ ]]; then
@@ -261,16 +366,29 @@ case "$RAW_UNIT_START" in
   none) RAW_UNIT_START_KIND=0 ;;
   virtio-net) RAW_UNIT_START_KIND=1 ;;
   rtl8168) RAW_UNIT_START_KIND=2 ;;
-  *) echo "RAW_UNIT_START: none, virtio-net or rtl8168, not $RAW_UNIT_START" >&2; exit 2 ;;
+  fnpkg) RAW_UNIT_START_KIND=3 ;;
+  *) echo "RAW_UNIT_START: none, virtio-net, rtl8168 or fnpkg, not $RAW_UNIT_START" >&2; exit 2 ;;
 esac
+# The starts that take the Realtek function (FindRtl8168, FindFnPkgFunction).
+RTL_START=0
+case "$RAW_UNIT_START" in rtl8168|fnpkg) RTL_START=1 ;; esac
+RTL_CHIP=${RTL_CHIP:-8168}
+case "$RTL_CHIP" in
+  8168|8125) ;;
+  *) echo "RTL_CHIP: 8168 or 8125, not $RTL_CHIP" >&2; exit 2 ;;
+esac
+if [ "$RTL_CHIP" = 8125 ] && [ "$RTL_START" != 1 ]; then
+  echo "RTL_CHIP=8125: only with RAW_UNIT_START=rtl8168 or fnpkg" >&2
+  exit 2
+fi
 RTL_IRQ=${RTL_IRQ:-msi}
 case "$RTL_IRQ" in
   msi) RTL_MSIX=0 ;;
   msix) RTL_MSIX=1 ;;
   *) echo "RTL_IRQ: msi or msix, not $RTL_IRQ" >&2; exit 2 ;;
 esac
-if [ "$RTL_MSIX" = 1 ] && [ "$RAW_UNIT_START" != rtl8168 ]; then
-  echo "RTL_IRQ=msix: only with RAW_UNIT_START=rtl8168" >&2
+if [ "$RTL_MSIX" = 1 ] && [ "$RTL_START" != 1 ]; then
+  echo "RTL_IRQ=msix: only with RAW_UNIT_START=rtl8168 or fnpkg" >&2
   exit 2
 fi
 LEND_MODE=${LEND_MODE:-enforced}
@@ -284,8 +402,8 @@ case "$RAW_UNIT_LINES" in
   0|1) ;;
   *) echo "RAW_UNIT_LINES: 0 or 1, not $RAW_UNIT_LINES" >&2; exit 2 ;;
 esac
-if [ "$RAW_UNIT_LINES" = 1 ] && [ "$RAW_UNIT_START" != rtl8168 ]; then
-  echo "RAW_UNIT_LINES=1: only with RAW_UNIT_START=rtl8168" >&2
+if [ "$RAW_UNIT_LINES" = 1 ] && [ "$RTL_START" != 1 ]; then
+  echo "RAW_UNIT_LINES=1: only with RAW_UNIT_START=rtl8168 or fnpkg" >&2
   exit 2
 fi
 RTL_FUNCTION=${RTL_FUNCTION:-}
@@ -296,8 +414,8 @@ if [ -n "$RTL_FUNCTION" ]; then
     echo "RTL_FUNCTION: bus:device.function in hex (as 02:00.0; device at most 1f), not $RTL_FUNCTION" >&2
     exit 2
   fi
-  if [ "$RAW_UNIT_START" != rtl8168 ] && [ "$BOARD_IOMMU_CHECK" != 1 ]; then
-    echo "RTL_FUNCTION: only with RAW_UNIT_START=rtl8168 or BOARD_IOMMU_CHECK=1" >&2
+  if [ "$RTL_START" != 1 ] && [ "$BOARD_IOMMU_CHECK" != 1 ]; then
+    echo "RTL_FUNCTION: only with RAW_UNIT_START=rtl8168, fnpkg or BOARD_IOMMU_CHECK=1" >&2
     exit 2
   fi
   RTL_FUNCTION_FLAGS=(-DKRAKEN_RTL_FUNCTION=1 "-DKRAKEN_RTL_FUNCTION_BUS=0x${BASH_REMATCH[1]}"
@@ -372,6 +490,13 @@ isa_config() {
   # stub.cc and debug.cc are ISA-independent; stub_<isa>.cc holds the rest,
   # with x64_mmu.cc, runtime_x64.cc and pci_x64.cc on x64.
   srcs=(stub debug "stub_$1")
+  case "$ATOMIC16_SELFTEST" in
+    0) cflags+=(-DKRAKEN_ATOMIC16_SELFTEST=0) ;;
+    1) d=$d-atomic16; cflags+=(-DKRAKEN_ATOMIC16_SELFTEST=1 -DKRAKEN_ATOMIC16_MODE=0) ;;
+    cas) d=$d-atomic16cas; cflags+=(-DKRAKEN_ATOMIC16_SELFTEST=1 -DKRAKEN_ATOMIC16_MODE=1) ;;
+    split) d=$d-atomic16split; cflags+=(-DKRAKEN_ATOMIC16_SELFTEST=1 -DKRAKEN_ATOMIC16_MODE=2) ;;
+  esac
+  [ "$ATOMIC16_SELFTEST" = 0 ] || srcs+=(atomic16_selftest)
   if [ "$1" = x64 ]; then
     srcs+=(x64_mmu runtime_x64 stack_x64 pci_x64 dmar_x64 devmem_x64 board_check_x64 gctab_x64 gcroots_x64 irq_x64 line_x64)
     if [ "$GC_VERIFY" != 0 ]; then
@@ -408,21 +533,63 @@ isa_config() {
       d=$d-irqpf
     fi
     cflags+=("-DKRAKEN_IRQ_SELFTEST=$IRQ_SELFTEST")
+    if [ "$IR_SELFTEST" = 1 ]; then
+      d=$d-irremap
+      srcs+=(ir_selftest_x64)
+    elif [ "$IR_SELFTEST" = 2 ]; then
+      if [ "$RAW_UNIT_START" != rtl8168 ]; then
+        echo "IR_SELFTEST=2: only with RAW_UNIT_START=rtl8168" >&2
+        exit 2
+      fi
+      d=$d-irforge
+      srcs+=(ir_forge_x64)
+    fi
+    cflags+=("-DKRAKEN_IR_SELFTEST=$IR_SELFTEST")
     if [ "$DMAR_AWAIT_TEST" = 1 ]; then
       d=$d-awaittest
     fi
     cflags+=("-DKRAKEN_DMAR_AWAIT_TEST=$DMAR_AWAIT_TEST" "-DKRAKEN_GROW_REPORT=$GROW_REPORT")
+    if [ "$DMAR_ALL_UNITS" = 1 ]; then
+      d=$d-allunits
+    fi
+    if [ "$DMAR_RMRR_WRITABLE" = 1 ]; then
+      d=$d-rmrrw
+    fi
+    if [ "$DMAR_RMRR_PROBE" = 1 ]; then
+      d=$d-rmrrprobe
+    fi
+    if [ "$DMAR_PROBE_RESET" = 1 ]; then
+      d=$d-reset
+    fi
+    if [ "$DMAR_FORCE_REGISTER_INVAL" = 1 ]; then
+      d=$d-reginval
+    fi
+    cflags+=("-DKRAKEN_DMAR_FORCE_REGISTER_INVAL=$DMAR_FORCE_REGISTER_INVAL")
+    cflags+=("-DKRAKEN_DMAR_RMRR_PROBE=$DMAR_RMRR_PROBE")
+    cflags+=("-DKRAKEN_DMAR_PROBE_RESET=$DMAR_PROBE_RESET")
+    cflags+=("-DKRAKEN_DMAR_ALL_UNITS=$DMAR_ALL_UNITS")
+    cflags+=("-DKRAKEN_DMAR_RMRR_WRITABLE=$DMAR_RMRR_WRITABLE")
     if [ "$LINE_SELFTEST" != 0 ]; then
       d=$d-line$LINE_SELFTEST
       srcs+=(line_selftest_x64)
     fi
     cflags+=("-DKRAKEN_LINE_SELFTEST=$LINE_SELFTEST")
+    if [ "$DB_SELFTEST" = 1 ]; then
+      d=$d-dbtest
+      srcs+=(db_selftest_x64)
+      cflags+=("-DKRAKEN_DB_SELFTEST_ROUNDS=$((10#$DB_SELFTEST_ROUNDS))")
+    fi
+    cflags+=("-DKRAKEN_DB_SELFTEST=$DB_SELFTEST")
+    if [ "$RTL_CHIP" = 8125 ]; then
+      d=$d-rtl8125
+    fi
     cflags+=("-DKRAKEN_PARK_TEST_TICKS=$((10#$PARK_TEST_TICKS))")
     cflags+=("-DKRAKEN_AP_ENTRY=\"$d/ap_entry.bin\"")
     # stub_x64.cc embeds the raw unit (RawUnit).
     cflags+=("-DKRAKEN_RAW_UNIT=\"$RAW_UNIT\"")
     cflags+=("-DKRAKEN_RAW_UNIT_START=$RAW_UNIT_START_KIND" "${RTL_FUNCTION_FLAGS[@]}")
     cflags+=("-DKRAKEN_RTL_MSIX=$RTL_MSIX" "-DKRAKEN_RAW_UNIT_LINES=$RAW_UNIT_LINES")
+    cflags+=("-DKRAKEN_RTL_CHIP=0x$RTL_CHIP")
     cflags+=("-DKRAKEN_LEND_MODE=$LEND_MODE_KIND")
     cflags+=("-DKRAKEN_GC_DUMP=$GC_DUMP")
     cflags+=("-DKRAKEN_RAW_UNIT_RELOAD_TEST=$RAW_UNIT_RELOAD_TEST")
@@ -492,6 +659,10 @@ build_isa() {
       "$NASM" --reproducible -f win64 -o "$d/line_selftest.obj" "$ROOT/runtime/efi/stub/line_selftest.asm"
       objs+=("$d/line_selftest.obj")
     fi
+    if [ "$DB_SELFTEST" = 1 ]; then
+      "$NASM" --reproducible -f win64 -o "$d/db_selftest.obj" "$ROOT/runtime/efi/stub/db_selftest.asm"
+      objs+=("$d/db_selftest.obj")
+    fi
     "$NASM" --reproducible -f bin -o "$d/ap_entry.bin" "$ROOT/runtime/efi/stub/ap_entry.asm"
   fi
   for src in "${srcs[@]}"; do
@@ -526,12 +697,58 @@ if [ "$DMAR_AWAIT_TEST" != 0 ] && [ "${1:-all}" != x64 ]; then
   echo "DMAR_AWAIT_TEST=$DMAR_AWAIT_TEST: x64 only (build.sh x64)" >&2
   exit 2
 fi
+if [ "$DB_SELFTEST" = 1 ]; then
+  if [ "${1:-all}" != x64 ]; then
+    echo "DB_SELFTEST=1: x64 only (build.sh x64)" >&2
+    exit 2
+  fi
+  # A debugger may own the debug registers; the other self-tests take the
+  # boot CPU or the unit's place too.
+  if [ "$DEBUG" = 1 ] || [ "$IRQ_SELFTEST" != 0 ] || [ "$LINE_SELFTEST" != 0 ] ||
+     [ "$DEVMEM_SELFTEST" = 1 ] || [ "$DEVMEM_TIMING" = 1 ] || [ "$BOARD_IOMMU_CHECK" = 1 ] ||
+     [ "$DMAR_AWAIT_TEST" = 1 ] || [ "$IR_SELFTEST" != 0 ]; then
+    echo "DB_SELFTEST=1: not with DEBUG, IRQ_SELFTEST, LINE_SELFTEST, DEVMEM_SELFTEST, DEVMEM_TIMING, BOARD_IOMMU_CHECK, DMAR_AWAIT_TEST or IR_SELFTEST" >&2
+    exit 2
+  fi
+  # Its cold rows read the loaded unit's GC tables, and the stub loads only
+  # scc --host raw output whose executable segment is whole 64 KiB granules
+  # (stub_x64.cc, LoadRawUnit). The default RAW_UNIT is not in that form.
+  if ! python3 - "$RAW_UNIT" <<'PY'
+import struct, sys
+d = open(sys.argv[1], "rb").read()
+ok = d[:5] == b"\x7fELF\x02"
+if ok:
+    phoff, = struct.unpack_from("<Q", d, 0x20)
+    n, = struct.unpack_from("<H", d, 0x38)
+    x = [struct.unpack_from("<IIQQQQ", d, phoff + 56 * i) for i in range(n)]
+    x = [(v, sz) for t, fl, off, v, pa, sz in x if t == 1 and fl & 1]
+    ok = len(x) == 1 and x[0][0] % 0x10000 == 0 and x[0][1] % 0x10000 == 0 and x[0][1] > 0
+sys.exit(0 if ok else 1)
+PY
+  then
+    echo "DB_SELFTEST=1: RAW_UNIT ($RAW_UNIT) is not scc --host raw output in 64 KiB granules;" \
+      "give one, as RAW_UNIT=\$PWD/.lake/board-rtl/rtl_a (make -C Scc/Test/rtl unit UNIT=rtl_a)" >&2
+    exit 2
+  fi
+fi
+if [ "$IR_SELFTEST" != 0 ] && [ "${1:-all}" != x64 ]; then
+  echo "IR_SELFTEST=$IR_SELFTEST: x64 only (build.sh x64)" >&2
+  exit 2
+fi
+if [ "$DMAR_FORCE_REGISTER_INVAL" != 0 ] && [ "${1:-all}" != x64 ]; then
+  echo "DMAR_FORCE_REGISTER_INVAL=1: x64 only (build.sh x64)" >&2
+  exit 2
+fi
+if [ "$DMAR_ALL_UNITS$DMAR_RMRR_WRITABLE" != 00 ] && [ "${1:-all}" != x64 ]; then
+  echo "DMAR_ALL_UNITS/DMAR_RMRR_WRITABLE: x64 only (build.sh x64)" >&2
+  exit 2
+fi
 if [ "$IRQ_SELFTEST" != 0 ] && [ "${1:-all}" != x64 ]; then
   echo "IRQ_SELFTEST=$IRQ_SELFTEST: x64 only (build.sh x64)" >&2
   exit 2
 fi
-if [ "$RAW_UNIT_START" = rtl8168 ] && [ "${1:-all}" != x64 ]; then
-  echo "RAW_UNIT_START=rtl8168: x64 only (build.sh x64)" >&2
+if [ "$RTL_START" = 1 ] && [ "${1:-all}" != x64 ]; then
+  echo "RAW_UNIT_START=$RAW_UNIT_START: x64 only (build.sh x64)" >&2
   exit 2
 fi
 write_compdb

@@ -73,6 +73,7 @@ static inline void writecr4(uint64_t v) {
   __asm__ volatile("mov %0, %%cr4" : : "r"(v) : "memory");
 }
 
+constexpr uint64_t kCr0Wp = 1ULL << 16;  // supervisor writes obey read-only pages
 constexpr uint64_t kCr0Nw = 1ULL << 29;  // not write-through
 constexpr uint64_t kCr0Cd = 1ULL << 30;  // cache disable
 constexpr uint64_t kCr4Pge = 1ULL << 7;     // global pages
@@ -218,6 +219,9 @@ constexpr uint32_t kLapicLogicalDestination = ((0xd0) >> 2);
 constexpr uint32_t kLapicDestinationFormat = ((0xe0) >> 2);
 /// @brief End of interrupt register.
 constexpr uint32_t kLapicEndOfInterrupt = ((0xB0) >> 2);
+/// @brief Interrupt request register, bits 0-31 (vector v: word
+/// kLapicIrr0 + 4 * (v / 32), bit v % 32; the eight words are 16 bytes apart).
+constexpr uint32_t kLapicIrr0 = ((0x200) >> 2);
 /// @brief Timer initial count.
 constexpr uint32_t kLapicTimerInitialCount = ((0x380) >> 2);
 

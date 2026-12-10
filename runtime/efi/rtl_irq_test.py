@@ -20,7 +20,9 @@ changes again). Cases (default: all):
            vector), its interrupt-remapping status line, the unit's exit with
            status 0, MSI as the interrupt QEMU set up for rtldev last,
            rtldev's "interrupt" lines, at least one and none "not sent",
-           the stub's count at the unit's end equal to them, and bus
+           the stub's count at the unit's end plus its pending bit (an
+           interrupt accepted after the unit's end, held in the IRR) equal
+           to them, with at least one taken, and bus
            mastering off again for the function at the unit's end.
   msi-edge as msi, with --irq-unmask-edge on.
   intx     the negative control: rtldev --intx-only, a function without MSI.
@@ -37,6 +39,13 @@ only case is lines: the RTL8168's vector must be a line (its slot printed),
 the start block version 4 with 0x15 words (the package, 1, the slot, the
 line word = the vector), and the stage R-a unit, compiled for version 3,
 must refuse it: abort code 6.
+With IR_SELFTEST=2 (build.sh's forge image, .lake/efi/x64-irforge/) the
+only case is forge: QEMU also gets an edu device, which the stub makes
+forge interrupts (stub/ir_forge_x64.h). Needs the msi checks, the forge's
+lines in order (its own entry delivered, the victim's handle blocked with
+fault 26h, its own entry again delivered; the compatibility-format one BAD,
+as QEMU does not model CFIS, so "failures 1"), exactly that one fault, and
+the summary screen's lines.
 Exit status 0 when every case passes.
 """
 
@@ -55,32 +64,57 @@ CASES = {
     "msi-edge": ["--mac", MAC, "--irq-unmask-edge", "on"],
     "intx": ["--mac", MAC, "--intx-only"],
     "lines": ["--mac", MAC],
+    "forge": ["--mac", MAC],
 }
+# A message's meaning as the stub prints it: remappable with its interrupt
+# remapping entry's handle, or (remapping off) the compatibility-format
+# vector and APIC id.
+KIND = r"\((?:remappable, handle ([0-9a-f]+)|vector ([0-9a-f]+), fixed, edge, to APIC id ([0-9a-f]+))\)"
 MSI_LINE = re.compile(
     r"^rtl8168: MSI capability at ([0-9a-f]+): control ([0-9a-f]{4}) \(on, (?:64|32)-bit, "
-    r"(?:not )?maskable\), address ([0-9a-f]{16}), data ([0-9a-f]{4}) \(vector ([0-9a-f]+), "
-    r"fixed, edge, to APIC id ([0-9a-f]+)\), command ([0-9a-f]{4}) \(INTx off\), "
-    r"MSI-X (?:off|was on: turned off)$", re.M)
+    r"(?:not )?maskable\), address ([0-9a-f]{16}), data ([0-9a-f]{4}) " + KIND +
+    r", command ([0-9a-f]{4}) \(INTx off\), MSI-X (?:off|was on: turned off)$", re.M)
+# The interrupt remapping entry (stub/dmar_x64.cc, DmarRemapInterrupt).
+IRTE_LINE = re.compile(
+    r"^dmar: IRTE ([0-9a-f]+): vector ([0-9a-f]+), fixed, edge, physical, to APIC id ([0-9a-f]+), "
+    r"source ([0-9a-f]{2}:[0-9a-f]{2}\.[0-7]) verified \(SVT 01b, SQ 00b\)$", re.M)
+REMAP_LINE = re.compile(r"^irq remap: (on: [^\n]*|OFF \([^()\n]+\): interrupts NOT confined)$", re.M)
 IR_LINE = re.compile(r"^dmar: GSTS [0-9a-f]{8}: interrupt remapping \(IRES\) (on|off), "
-                     r"compatibility-format interrupts \(CFIS\) (?:allowed|not allowed)$", re.M)
+                     r"compatibility-format interrupts \(CFIS\) (allowed|not allowed)$", re.M)
+# QEMU is given intremap=on: the msi cases need interrupt remapping on.
+REMAPPED = True
 MSIX_TABLE_LINE = re.compile(
     r"^rtl8168: MSI-X table in BAR ([0-4]) at [0-9a-f]+ size [0-9a-f]+: outside the unit's windows "
     r"\(registers [0-9a-f]+ - [0-9a-f]+, device memory [0-9a-f]+ - [0-9a-f]+\)$", re.M)
 MSIX_LINE = re.compile(
     r"^rtl8168: MSI-X capability at ([0-9a-f]+): control ([0-9a-f]{4}) \(on, function unmasked, "
     r"([0-9a-f]+) entries\), table BAR [0-4] \+ [0-9a-f]+, PBA BAR [0-4] \+ [0-9a-f]+\n"
-    r"rtl8168: MSI-X entry 0: address ([0-9a-f]{16}), data ([0-9a-f]{8}) \(vector ([0-9a-f]+), "
-    r"fixed, edge, to APIC id ([0-9a-f]+)\), vector control [0-9a-f]{8} \(unmasked\); "
+    r"rtl8168: MSI-X entry 0: address ([0-9a-f]{16}), data ([0-9a-f]{8}) " + KIND +
+    r", vector control [0-9a-f]{8} \(unmasked\); "
     r"other entries masked ([0-9a-f]+) of ([0-9a-f]+); command [0-9a-f]{4} \(INTx off\), "
     r"MSI (?:off|was on: turned off)$", re.M)
 MSIX = os.environ.get("RTL_IRQ", "msi") == "msix"
 LINES = os.environ.get("RAW_UNIT_LINES", "0") == "1"
+# IR_SELFTEST=2 (build.sh): the forge image, .lake/efi/x64-irforge/.
+FORGE = os.environ.get("IR_SELFTEST", "0") == "2"
+# The image's directory, as build.sh names it (DMAR_ALL_UNITS=1: -allunits).
+IMAGE_DIR = ("x64" + ("-irforge" if FORGE else "") +
+             ("-allunits" if os.environ.get("DMAR_ALL_UNITS", "0") == "1" else ""))
+# The forge's case lines (stub/ir_forge_x64.cc), in order, and whether each
+# must be ok under QEMU: its intel-iommu does not model CFIS, so the
+# compatibility-format message is delivered there, not blocked.
+FORGE_LINES = [
+    ("control: forger through its own entry: delivered, no fault", True),
+    ("forger with the victim's handle: blocked, fault 26h", True),
+    ("forger in compatibility format: blocked, fault 25h", False),
+    ("control again: delivered, no fault", True),
+]
 LINE_LINE = re.compile(r"^line: rtl8168 MSI(?:-X)?, vector ([0-9a-f]+), slot ([0-9a-f]+), CPU "
                        r"[0-9a-f]+$", re.M)
 START4 = re.compile(r"^start block: lines 1: slot ([0-9a-f]+), line ([0-9a-f]+)\n"
                     r"start block at [0-9a-f]+: version 4, 15 words$", re.M)
-COUNT_LINE = re.compile(r"^irq: rtl8168 %s, vector ([0-9a-f]+): interrupts taken ([0-9a-f]+)$"
-                        % ("MSI-X" if MSIX else "MSI"), re.M)
+COUNT_LINE = re.compile(r"^irq: rtl8168 %s, vector ([0-9a-f]+): interrupts taken ([0-9a-f]+), "
+                        r"pending at exit ([01])$" % ("MSI-X" if MSIX else "MSI"), re.M)
 EXIT_LINE = re.compile(r"^scc_rt_exit_process: status ([0-9a-f]+)$", re.M)
 
 
@@ -123,7 +157,7 @@ def boot(rtldev, qdir, efi, d, opts, wait):
              # As qemu_smoke.py: EnterRuntime needs XSAVE, and the stub starts 4 CPUs.
              "-cpu", "max", "-smp", "4",
              "-object", "memory-backend-memfd,id=m0,size=256M,share=on",
-             "-device", "intel-iommu,caching-mode=on", "-device", "VGA",
+             "-device", "intel-iommu,caching-mode=on,intremap=on,eim=off", "-device", "VGA",
              "-drive", "if=pflash,format=raw,readonly=on,file=" +
              os.path.join(efi, "fw", "edk2-x86_64-code.fd"),
              "-drive", "if=pflash,format=raw,file=" + vars_copy,
@@ -131,8 +165,10 @@ def boot(rtldev, qdir, efi, d, opts, wait):
              "-display", "none", "-serial", "file:" + serial, "-m", "256M",
              "-no-user-config", "-monitor", "unix:%s,server,nowait" % mon,
              "-drive", "if=none,id=esp,format=raw,snapshot=on,file=" +
-             os.path.join(efi, "x64", "esp.img"),
-             "-device", "virtio-blk-pci,drive=esp",
+             os.path.join(efi, IMAGE_DIR, "esp.img"),
+             "-device", "virtio-blk-pci,drive=esp"] +
+            # The forge case's forger, on the root bus, under the same unit.
+            (["-device", "edu"] if FORGE else []) + [
              "-device", "pcie-root-port,id=rp1,chassis=1,slot=1", "-device", dev])
     log = open(os.path.join(d, "rtldev.log"), "w")
     p = subprocess.Popen(argv, stdout=log, stderr=subprocess.STDOUT)
@@ -165,6 +201,40 @@ def boot(rtldev, qdir, efi, d, opts, wait):
     return text, out, open(os.path.join(d, "rtldev.log"), errors="replace").read(), status
 
 
+def message_check(text, show, bad, address, data, handle, vector, apic):
+    """The message the stub programmed: remappable, through an entry for the
+    function itself, the BSP and a device vector (with interrupt remapping
+    on, as REMAPPED requires); or, with it off, compatibility format for the
+    BSP and the vector. Appends to show and bad; returns the vector."""
+    remap = REMAP_LINE.search(text)
+    show.append(remap.group(0) if remap else "irq remap line MISSING")
+    if remap is None:
+        bad.append("no irq remap line (on, or OFF with its reason)")
+    if handle is None:
+        if REMAPPED or remap is None or not remap.group(1).startswith("OFF"):
+            bad.append("the message is in compatibility format, and remapping is not reported OFF")
+        vector, apic = int(vector, 16), int(apic, 16)
+        if address != 0xFEE00000 | (apic << 12) or data != vector or not 0x40 <= vector <= 0xFE:
+            bad.append("the message's address or data is not the one for the BSP and the vector")
+        return vector
+    h = int(handle, 16)
+    e = IRTE_LINE.search(text)
+    show.append(e.group(0) if e else "IRTE line MISSING")
+    fn = re.search(r"^pci: bus mastering on for ([0-9a-f]{2}:[0-9a-f]{2}\.[0-7]) ", text, re.M)
+    want = 0xFEE00000 | (h & 0x7FFF) << 5 | 1 << 4 | 1 << 3 | (h >> 15) << 2
+    if remap is None or not remap.group(1).startswith("on"):
+        bad.append("a remappable message, and remapping is not reported on")
+    if address != want or data != 0:
+        bad.append("the message is not the remappable one for its handle (5.1.5.2)")
+    if e is None or int(e.group(1), 16) != h:
+        bad.append("no interrupt remapping entry line for the message's handle")
+        return None
+    v = int(e.group(2), 16)
+    if not 0x40 <= v <= 0xFE or fn is None or e.group(4) != fn.group(1):
+        bad.append("the entry's vector is not a device vector, or its source is not the function")
+    return v
+
+
 def msi_check(text, out, rlog, status):
     """The msi case's check: (list of failures, lines to show)."""
     bad, show = [], []
@@ -179,11 +249,9 @@ def msi_check(text, out, rlog, status):
         if m is None:
             bad.append("no MSI-X lines, or MSI-X not on, the function or entry 0 masked, INTx on")
         else:
-            address, data = int(m.group(4), 16), int(m.group(5), 16)
-            vector, apic = int(m.group(6), 16), int(m.group(7), 16)
-            if address != 0xFEE00000 | (apic << 12) or data != vector or not 0x40 <= vector <= 0xFE:
-                bad.append("entry 0's address or data is not the one for the BSP and the vector")
-            if m.group(8) != m.group(9) or int(m.group(3), 16) != int(m.group(9), 16) + 1:
+            vector = message_check(text, show, bad, int(m.group(4), 16), int(m.group(5), 16),
+                                   m.group(6), m.group(7), m.group(8))
+            if m.group(9) != m.group(10) or int(m.group(3), 16) != int(m.group(10), 16) + 1:
                 bad.append("not every other entry is masked")
     else:
         m = MSI_LINE.search(text)
@@ -191,15 +259,16 @@ def msi_check(text, out, rlog, status):
         if m is None:
             bad.append("no MSI line, or MSI not on with INTx off")
         else:
-            address, data = int(m.group(3), 16), int(m.group(4), 16)
-            vector, apic = int(m.group(5), 16), int(m.group(6), 16)
-            if address != 0xFEE00000 | (apic << 12) or data != vector or not 0x40 <= vector <= 0xFE:
-                bad.append("the MSI address or data is not the one for the BSP and the vector")
+            vector = message_check(text, show, bad, int(m.group(3), 16), int(m.group(4), 16),
+                                   m.group(5), m.group(6), m.group(7))
     ir = IR_LINE.search(text)
     show.append(ir.group(0) if ir else "interrupt-remapping line MISSING")
     if ir is None:
         bad.append("no interrupt-remapping status line")
-    elif ir.group(1) == "on" and "interrupt remapping was on at hand-over: turned off" not in text:
+    elif REMAPPED and (ir.group(1) != "on" or ir.group(2) != "not allowed"):
+        bad.append("interrupt remapping on, but IRES off or compatibility format allowed")
+    elif (not REMAPPED and ir.group(1) == "on" and
+          "interrupt remapping was on at hand-over: turned off" not in text):
         bad.append("interrupt remapping on and not turned off")
     e = EXIT_LINE.search(text)
     show.append(e.group(0) if e else "exit line MISSING")
@@ -230,9 +299,25 @@ def msi_check(text, out, rlog, status):
         bad.append("rtldev sent no interrupt, or could not send one")
     c = COUNT_LINE.search(text)
     show.append(c.group(0) if c else "count line MISSING")
-    if c is None or int(c.group(2), 16) != sent or (vector is not None and
-                                                     int(c.group(1), 16) != vector):
-        bad.append("the stub's count is not rtldev's, or for another vector")
+    if c is None or (vector is not None and int(c.group(1), 16) != vector):
+        bad.append("no count line, or one for another vector")
+    else:
+        # The stub counts what the BSP dispatched before the unit's end and
+        # then masks interrupts; one the local APIC accepted after that is
+        # held in its IRR (pending at exit 1), not lost. rtldev counts what
+        # it handed to QEMU, so a message sent just before the unit's end
+        # can be pending there: taken + pending must be rtldev's count, with
+        # at least one taken. Anything else fails, a message still on its
+        # way (not yet in the IRR) included: it cannot be told from a lost one.
+        taken, pending = int(c.group(2), 16), int(c.group(3))
+        if pending:
+            show.append("in flight at the unit's end: 1, pending in the IRR (accepted, not taken)")
+        if taken == 0 or taken + pending != sent:
+            why = "the stub's count is not rtldev's: taken %d, pending %d, sent %d" % (
+                taken, pending, sent)
+            if sent - taken - pending == 1:
+                why += " (one short: lost, or not at the local APIC by the unit's end)"
+            bad.append(why)
     if status == 3 or "REFUSED" in rlog or "strict violation" in rlog:
         bad.append("rtldev refused an access (exit status %d)" % status)
     return bad, show
@@ -256,12 +341,48 @@ def lines_check(text):
     return bad, show
 
 
+def forge_check(text):
+    """The forge case: (failures, lines to show)."""
+    bad, show = [], []
+    got = re.findall(r"^irq forge: (.*): (ok|BAD)$", text, re.M)
+    show += ["irq forge: %s: %s" % g for g in got]
+    if [w for w, _ in got] != [w for w, _ in FORGE_LINES]:
+        bad.append("the forge's case lines are not the expected ones, in order")
+    elif [o == "ok" for _, o in got] != [ok for _, ok in FORGE_LINES]:
+        bad.append("a forge case other than QEMU's unmodelled 25h one is BAD, or 25h is ok")
+    want_fail = sum(1 for _, ok in FORGE_LINES if not ok)
+    done = re.search(r"^irq forge: done, failures ([0-9a-f]+)$", text, re.M)
+    show.append(done.group(0) if done else "forge done line MISSING")
+    if done is None or int(done.group(1), 16) != want_fail:
+        bad.append("the forge's failure count is not %d" % want_fail)
+    forger = re.search(r"^irq forge: forger edu 00:[0-9a-f]{2}\.0, registers at [0-9a-f]+; "
+                       r"victim ([0-9a-f]{2}:[0-9a-f]{2}\.[0-7]) handle 0 vector [0-9a-f]+$",
+                       text, re.M)
+    show.append(forger.group(0) if forger else "forger line MISSING")
+    if forger is None:
+        bad.append("no forger line (edu, the victim with handle 0)")
+    f26 = re.findall(r"^dmar: fault: source 0:[0-9a-f]+\.0 reason 26 interrupt index 0$", text,
+                     re.M)
+    if len(f26) != 1 or len(re.findall(r"^dmar: fault: ", text, re.M)) != 1:
+        bad.append("not exactly one fault, the 26h one with the victim's index")
+    for l in ("KRAKEN IRQ REMAP FORGE", "FORGE FAIL"):
+        if not re.search(r"^%s$" % l, text, re.M):
+            bad.append("the summary screen's %r line is missing" % l)
+    units = re.findall(r"^dmar: unit at [0-9a-f]+, version \d+\.\d+, reserved memory identity "
+                       r"maps 0, hand-over status [0-9a-f]+\nirq remap: on$", text, re.M)
+    show.append("summary units with remapping on: %d" % len(units))
+    if len(units) != 1:
+        bad.append("the summary does not show the one unit with remapping on")
+    return bad, show
+
+
 def main():
     if len(sys.argv) < 4:
         print(__doc__)
         return 2
     rtldev, efi, work = sys.argv[1:4]
-    cases = sys.argv[4:] or (["lines"] if LINES else [c for c in CASES if c != "lines"])
+    cases = sys.argv[4:] or (["lines"] if LINES else ["forge"] if FORGE else
+                             [c for c in CASES if c not in ("lines", "forge")])
     qdir = os.environ.get("KRAKEN_QEMU_DIR")
     if not qdir:
         print("rtl_irq_test: set KRAKEN_QEMU_DIR")
@@ -274,6 +395,9 @@ def main():
         bad, show = msi_check(text, out, rlog, status)
         if case == "lines":
             bad, show = lines_check(text)
+        elif case == "forge":
+            fbad, fshow = forge_check(text)
+            bad, show = fbad + bad, fshow + show
         elif case == "intx":
             refused = re.search(r"^rtl8168: function refused: %s$" % (
                 r"no MSI-X capability \(RTL_IRQ=msix\)" if MSIX else "no MSI capability"), text, re.M)

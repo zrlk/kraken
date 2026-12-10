@@ -61,6 +61,31 @@ constexpr uint64_t kLines = 4;
 // the slot, or null when no slot or vector is left. At boot, on the BSP.
 LineSlot* LineCreate(const char* name, uint32_t owner);
 
+// The stack a bound handler may use, on IST 1 (stub_x64.cc, kIsrStackPages).
+// The binding start the stub provides gives each line the handler budgets
+// `restricted 8 4` (fuel 8, stack 4 cells): the handler package's type
+// carries them, and scc refuses a binding start whose line budgets differ
+// from the package's (Scc/Test/FrontendTest.lean, the binding start tests).
+// scc compiles restricted code with no stack check and refuses, at compile
+// time, a restricted function whose stack need exceeds its budget at
+// kBytesPerStackCell bytes per cell (Scc/Lower/Restricted.lean, "The byte
+// check", bytesPerCell, provisional there: a change in scc must change it
+// here too). Runtime routines a handler calls (unpark; abort never returns
+// on IST 1) are not counted by scc.
+constexpr uint64_t kLineHandlerFuel = 8;
+constexpr uint64_t kLineHandlerStackCells = 4;
+constexpr uint64_t kBytesPerStackCell = 64;
+constexpr uint64_t kLineHandlerStackBytes = kBytesPerStackCell * kLineHandlerStackCells;
+// The IST 1 bytes a handler run needs besides its own frames: the interrupt
+// frame and the dispatch above the handler's entry rsp (InterruptStub,
+// IrqDispatch, LineEntry; the XSAVE area is gLineXsave, not on the stack),
+// and the frames of slot 4's entry and SccRtUnpark below it.
+// LINE_SELFTEST=1 measures IST 1's high-water mark (line_selftest_x64.h)
+// and checks that it is at most half of this: under QEMU it was 0x278
+// (632) bytes. Handlers
+// do not nest (IF = 0 throughout), so one run is the most IST 1 holds.
+constexpr uint64_t kLineEntryReserve = 4096;
+
 // The result of scc_rt_rebind: the old closure, in rax:rdx.
 struct LineClosure {
   uint64_t code, env;
@@ -70,11 +95,19 @@ struct LineClosure {
    `slot` and returns the closure it replaces. Ends the unit with a fault
    frame naming slot 17 unless slot is a slot LineCreate made, line is its
    line word, the calling CPU is its owner, and code is 0 or lies in the
-   unit's executable segment (or a range LineAllowCode added). */
+   unit's executable segment (or a range LineAllowCode added); and, for
+   code other than 0, unless IST 1 holds kLineEntryReserve plus the
+   handler's budget, kLineHandlerStackBytes. A hand-written unit's handler
+   gets no compile-time check: its stack is its author's contract, and the
+   page under IST 1 turns an overrun into the end of the unit. */
 KRAKEN_SCC_ABI LineClosure SccRtRebind(uint64_t slot, uint64_t line, uint64_t code,
                                        uint64_t env);
 
 // For the line self-test: code in [lo, hi) may be bound too.
 void LineAllowCode(uint64_t lo, uint64_t hi);
+
+// At the unit's end (HaltUnit), if a line was made: "line: rebinds N"
+// (hex), the rebinds that bound or unbound a handler (R-5's rebind count).
+void LineReportAtEnd();
 
 #endif  // KRAKEN_EFI_LINE_X64_H_

@@ -1,5 +1,5 @@
 /*
- * Kraken EFI stub, x86-64: the line self-test (LINE_SELFTEST=1-4, build.sh),
+ * Kraken EFI stub, x86-64: the line self-test (LINE_SELFTEST=1-5, build.sh),
  * in place of the raw unit: a thread on the boot CPU that binds a handler
  * written in the unit's convention (line_selftest.asm) to a test line
  * through slot 17 and calls the routines through their slot entries, as a
@@ -8,14 +8,18 @@
  *      thread code (every general register, rsp and a ymm upper half
  *      kept); the handler unparking the thread while it is parked in
  *      scc_rt_park (rbx, rbp, r12-r15, rsp and a ymm upper half kept);
- *      the second rebind returning the first closure. Exit status: the
- *      failures (0).
+ *      the second rebind returning the first closure; IST 1's high-water
+ *      mark over all of it (painted first), at most half of
+ *      kLineEntryReserve (line_x64.h). Exit status: the failures (0).
  *   2: the handler calls print (slot 2): the unit ends with a fault frame
  *      naming slot 2.
  *   3: the handler loads from the page under IST 1: the unit ends with a
  *      trap frame (vector 14).
  *   4: rebind with a wrong line word: the unit ends with a fault frame
  *      naming slot 17.
+ *   5: rebind with rebind's IST 1 size set one byte short of
+ *      kLineEntryReserve + kLineHandlerStackBytes (line_x64.cc, a test
+ *      build only): the unit ends with a fault frame naming slot 17.
  */
 #ifndef KRAKEN_EFI_LINE_SELFTEST_X64_H_
 #define KRAKEN_EFI_LINE_SELFTEST_X64_H_

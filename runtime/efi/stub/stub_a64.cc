@@ -27,9 +27,24 @@ EFI_STATUS InitMMU([[maybe_unused]] EFI_MEMORY_DESCRIPTOR* map,
   return EFI_SUCCESS;
 }
 
+/* The platform requirement for 16-byte atomic accesses: FEAT_LSE2,
+   ID_AA64MMFR2_EL1.AT (bits 35:32) nonzero, under which a 16-byte aligned
+   LDP/STP is single-copy atomic. Refused before ExitBootServices, while the
+   firmware console still prints. */
+static EFI_STATUS CheckAtomic16(EFI_SYSTEM_TABLE* st) {
+  if (((READ_SYSREG(id_aa64mmfr2_el1) >> 32) & 0xF) == 0) {
+    EFIConOut(st, u"CPU refused: no FEAT_LSE2 (16-byte atomic accesses are required)\r\n");
+    return EFI_UNSUPPORTED;
+  }
+  return EFI_SUCCESS;
+}
+
 EFI_STATUS InitPlatform(EFI_SYSTEM_TABLE* st, uint64_t* bootstrap_length) {
-  (void)st;
   *bootstrap_length = 0;
+  auto s16 = CheckAtomic16(st);
+  if (EFI_ERROR(s16)) {
+    return s16;
+  }
 #ifdef KRAKEN_FB_SELFTEST
   /* After ExitBootServices this image has no serial output: what
      runtime/efi/qemu_fbtest.py needs to find and check the mapping. */

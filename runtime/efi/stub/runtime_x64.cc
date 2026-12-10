@@ -3,9 +3,9 @@
  */
 #include "runtime_x64.h"
 #include "devmem_x64.h"  // SccRtDevmemCreate, SccRtDevmemMap, SccRtDevmemUnmap
-#include "dmar_x64.h"  // PollDmarFaults
+#include "dmar_x64.h"  // PollDmarFaults, DmarPrintFaultTotals
 #include "irq_x64.h"  // IrqPrintCounts
-#include "line_x64.h"  // SccRtRebind
+#include "line_x64.h"  // SccRtRebind, LineReportAtEnd
 #include "pci_x64.h"  // StopHandedOutBusMastering
 #include "stack_x64.h"  // the stack pool, SccRtStackTake, SccRtStackRelease
 #include "start.h"  // SccStartBlock, and its layout checks
@@ -64,14 +64,22 @@ static_assert(offsetof(Cpu, stack_top) == 0, "runtime.asm reads it at gs:0");
 
 /* The end of the unit, after its terminal frame: interrupts masked, bus
    mastering off for the functions handed out (StopHandedOutBusMastering), the
-   faults the IOMMU recorded during the unit's run printed (there is no
+   unit's lendable buffers counted by state (DevMemReportAtEnd: a buffer
+   still lent is one the unit did not take back), the faults the IOMMU
+   recorded during the unit's run printed (there is no
    fault interrupt, dmar_x64.h; a device write the unit's read-only
-   mappings blocked shows only there), the CPU's status mark idle, halted
-   for good. Every ending (exit, abort, fault) comes here. */
+   mappings blocked shows only there), with the fault totals since boot and
+   the line rebinds (R-5's counters; the handler times are with the
+   interrupt counts, IrqPrintCounts, and take_back's with the lendable
+   buffers), the CPU's status mark idle, halted for good. Every ending
+   (exit, abort, fault) comes here. */
 [[noreturn]] static void HaltUnit() {
   disable_interrupts();
   StopHandedOutBusMastering();
+  DevMemReportAtEnd();
   PollDmarFaults("at the unit's end");
+  DmarPrintFaultTotals();
+  LineReportAtEnd();
   DebugSetIdleStatus();
   halt_forever();
 }
@@ -209,8 +217,10 @@ KRAKEN_SCC_ABI void SccRtPrint(const uint8_t* p, uint64_t n) {
    unpark made by an interrupt handler between them: that interrupt ends
    the HLT. unpark is a release store of 1 into t's permit, so it may run
    in an interrupt handler (irq_x64.h). A wake that finds no permit is a
-   spurious wake (the timer interrupts often); they are counted.
-   An unpark from another CPU is seen at this CPU's next interrupt. */
+   spurious wake (an interrupt whose handler unparked nothing; the timer is
+   not armed but in the test builds that need a tick, stub_x64.cc); they are
+   counted. An unpark from another CPU is seen at this CPU's next interrupt:
+   with no timer it would need an IPI (no caller does that yet). */
 uint64_t gParkCalls = 0;
 uint64_t gParkSpuriousWakes = 0;
 
@@ -251,6 +261,7 @@ KRAKEN_SCC_ABI void SccRtUnpark(SccTcb* t) {
    masked. On the kernel stack, as scc_rt_abort. */
 [[noreturn]] KRAKEN_SCC_ABI static void ExitOnKernelStack(uint64_t status, uint64_t, uint64_t) {
   disable_interrupts();
+  QuiesceHandedOutInterrupts();  // irq_x64.h: the last messages taken, then masked again
   StackReport();
   IrqPrintCounts(); KRAKEN_TSC_HOOK(TscReport());  // TSC=1: tsc_x64.h
   if (gParkCalls != 0) {

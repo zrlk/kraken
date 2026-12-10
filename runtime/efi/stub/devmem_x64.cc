@@ -509,6 +509,59 @@ bool UnmapLendable(Device* d, uint64_t q) {
 
 }  // namespace
 
+// lfence; rdtsc: the read is not done before the instructions ahead of it
+// (SDM Vol. 2B RDTSC).
+static inline uint64_t FencedTsc() {
+  uint32_t lo, hi;
+  __asm__ volatile("lfence\n\trdtsc" : "=a"(lo), "=d"(hi)::"memory");
+  return (uint64_t{hi} << 32) | lo;
+}
+
+// take_back's runs that returned, and their time in TSC cycles (the
+// longest and the sum), for DevMemReportAtEnd.
+static uint64_t gTakeBacks = 0, gTakeBackCyclesMax = 0, gTakeBackCyclesSum = 0;
+
+void DevMemReportAtEnd() {
+  const uint64_t takes = __atomic_load_n(&gTakeBacks, __ATOMIC_RELAXED);
+  if (takes != 0) {
+    DisplayString("devmem: take-backs ");
+    DisplayUint64(takes);
+    DisplayString(", max ");
+    DisplayUint64(__atomic_load_n(&gTakeBackCyclesMax, __ATOMIC_RELAXED));
+    DisplayString(" cycles, total ");
+    DisplayUint64(__atomic_load_n(&gTakeBackCyclesSum, __ATOMIC_RELAXED));
+    DisplayString(" cycles\n");
+  }
+  if (gLendHeads == nullptr) return;
+  uint64_t pages = gLendPoolBytes / kPage, made = 0, lent = 0, vouched = 0, out = 0, free = 0;
+  for (uint64_t i = 0; i < pages; ++i) {
+    if ((__atomic_load_n(&gLendHeads[i / 64], __ATOMIC_ACQUIRE) >> (i % 64) & 1) == 0) continue;
+    uint64_t was = StateWord(gLendPoolLo + (i + 1) * kPage);
+    ++made;
+    switch (was & kLendStateMask) {
+      case kLendLent:
+        ++lent;
+        if ((was & kLendVouched) != 0) ++vouched;
+        break;
+      case kLendHandedOut: ++out; break;
+      case kLendFree: ++free; break;
+      default: break;  // reserved: ln_new has not handed it out
+    }
+  }
+  if (made == 0) return;
+  DisplayString("devmem: lendable buffers at the unit's end: ");
+  DisplayUint64(made);
+  DisplayString(", lent ");
+  DisplayUint64(lent);
+  DisplayString(" (vouched ");
+  DisplayUint64(vouched);
+  DisplayString("), handed out ");
+  DisplayUint64(out);
+  DisplayString(", free ");
+  DisplayUint64(free);
+  DisplayString("\n");
+}
+
 KRAKEN_SCC_ABI uint64_t SccRtLnTry(uint64_t dev, uint64_t k) {
   Device* d = FindDevice(dev);
   if (d == nullptr || d->domain == nullptr) {
@@ -646,6 +699,7 @@ KRAKEN_SCC_ABI uint64_t SccRtLend(uint64_t dev, uint64_t q) {
 }
 
 KRAKEN_SCC_ABI uint64_t SccRtTakeBack(uint64_t token, uint64_t k) {
+  const uint64_t t0 = FencedTsc();
   LendRecord* r = FindLendable(token);
   if (r == nullptr) LendFault(kSccRtTakeBack, "not a lent buffer's token");
   Device* o = OwnerOf(token);
@@ -670,6 +724,13 @@ KRAKEN_SCC_ABI uint64_t SccRtTakeBack(uint64_t token, uint64_t k) {
     }
   }
   if (why != nullptr) LendFault(kSccRtTakeBack, why);
+  const uint64_t t = FencedTsc() - t0;
+  __atomic_fetch_add(&gTakeBacks, 1, __ATOMIC_RELAXED);
+  __atomic_fetch_add(&gTakeBackCyclesSum, t, __ATOMIC_RELAXED);
+  uint64_t m = __atomic_load_n(&gTakeBackCyclesMax, __ATOMIC_RELAXED);
+  while (t > m && !__atomic_compare_exchange_n(&gTakeBackCyclesMax, &m, t, true,
+                                               __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
+  }
   // The same cells, with what the device wrote: nothing charged (the
   // buffer was charged once, at ln_try).
   return token;

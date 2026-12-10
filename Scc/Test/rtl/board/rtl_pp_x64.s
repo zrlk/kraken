@@ -71,6 +71,34 @@ scc_rt_devmem_map:
 scc_rt_devmem_unmap:
 	jmp *scc_kabi_16(%rip)
 	.size scc_rt_devmem_unmap, .-scc_rt_devmem_unmap
+	.type scc_rt_rebind, @function
+scc_rt_rebind:
+	jmp *scc_kabi_17(%rip)
+	.size scc_rt_rebind, .-scc_rt_rebind
+	.type scc_rt_ln_try, @function
+scc_rt_ln_try:
+	jmp *scc_kabi_18(%rip)
+	.size scc_rt_ln_try, .-scc_rt_ln_try
+	.type scc_rt_ln_new, @function
+scc_rt_ln_new:
+	jmp *scc_kabi_19(%rip)
+	.size scc_rt_ln_new, .-scc_rt_ln_new
+	.type scc_rt_lend, @function
+scc_rt_lend:
+	jmp *scc_kabi_20(%rip)
+	.size scc_rt_lend, .-scc_rt_lend
+	.type scc_rt_lend_try, @function
+scc_rt_lend_try:
+	jmp *scc_kabi_21(%rip)
+	.size scc_rt_lend_try, .-scc_rt_lend_try
+	.type scc_rt_take_back, @function
+scc_rt_take_back:
+	jmp *scc_kabi_22(%rip)
+	.size scc_rt_take_back, .-scc_rt_take_back
+	.type scc_rt_devmap_o, @function
+scc_rt_devmap_o:
+	jmp *scc_kabi_23(%rip)
+	.size scc_rt_devmap_o, .-scc_rt_devmap_o
 	.globl scc_kabi_end
 scc_kabi_end:
 
@@ -21906,7 +21934,7 @@ wc_serve2:
 	movq %rbp, %rsp
 	popq %rbp
 	jmp wc_serveNext
-	.zero 95
+	.zero 53
 .Lgw0:
 	.quad scc_gc_desc - .
 .Lwc_serve2.else28:
@@ -24573,7 +24601,7 @@ scc_text_end:
 	.globl scc_kabi
 scc_kabi:
 	.quad 3551442629361353555
-	.quad 17
+	.quad 24
 scc_kabi_0:
 	.quad 0
 scc_kabi_1:
@@ -24607,6 +24635,20 @@ scc_kabi_14:
 scc_kabi_15:
 	.quad 0
 scc_kabi_16:
+	.quad 0
+scc_kabi_17:
+	.quad 0
+scc_kabi_18:
+	.quad 0
+scc_kabi_19:
+	.quad 0
+scc_kabi_20:
+	.quad 0
+scc_kabi_21:
+	.quad 0
+scc_kabi_22:
+	.quad 0
+scc_kabi_23:
 	.quad 0
 	.balign 4096
 

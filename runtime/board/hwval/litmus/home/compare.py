@@ -535,9 +535,17 @@ def selftest(states_json):
     # both the CASPAL and the CASAL succeed: Kraken (and herd) forbid it
     victim2 = "corpus/lowering/aarch64/lse2/CAS+caspal-arr+casal.litmus"
     dropped = "corpus/x86_64/MP.litmus"
-    # probes with a second Kraken build ("kraken_alt"): it allows the first state, forbids the second
-    victim5 = "probe/wb/MP+dmb.st+wb.litmus"
+    # probes with a second Kraken build ("kraken_alt", given here to two probes Kraken forbids
+    # the state of): it allows the first state, forbids the second
+    victim5 = "probe/wb/MP+dmb.st+addr.litmus"
     victim6 = "probe/dsbst/SB+dsb.sts.litmus"
+    alt_label = "a second Kraken build (selftest)"
+    states_json = dict(states_json, tests=dict(states_json["tests"]))
+    kraken = states_json["tests"]
+    for t, extra in ((victim5, [["1:X0=1", "1:X4=0"]]), (victim6, [])):
+        if t in kraken:
+            kraken[t] = dict(kraken[t], kraken_alt={"label": alt_label, "states": kraken[t]["states"] + extra,
+                                                     "verdict": "Sometimes" if extra else kraken[t]["verdict"]})
     assert all(t in tests for t in (victim, victim2, dropped, victim5, victim6)), "self-test needs its tests in the states file"
     lines = []
     for t in tests:
@@ -564,7 +572,7 @@ def selftest(states_json):
         if t == victim4:
             lines.append("4     *>" + "; ".join(e.split("=")[0] + "=77" for e in sts[0]) + ";")
         if t == victim5:
-            lines.append("6     *>1:X0=1; 1:X5=0;")
+            lines.append("6     *>1:X0=1; 1:X4=0;")
         if t == victim6:
             lines.append("2     *>0:X3=0; 1:X3=0;")
         lines += ["Ok", "", f"Observation {r.get('name') or pathlib.Path(t).stem} Sometimes 1 1", ""]
@@ -583,8 +591,8 @@ def selftest(states_json):
     want2 = f"FINDING {victim2}: 0:X0=0; 1:X5=0; t={{1,2}}; observed 3 times"
     want3 = f"FINDING {victim3}: 0:X2=2; 0:X3=0; observed 5 times; Kraken allows; aarch64-pair forbids"
     want4 = f"FINDING {victim4}: "
-    alt = kraken[victim5]["kraken_alt"]["label"]
-    want5 = f"FINDING {victim5}: 1:X0=1; 1:X5=0; observed 6 times; Kraken allows 3 states (verdict Never) [allowed by {alt}]"
+    alt = alt_label
+    want5 = f"FINDING {victim5}: 1:X0=1; 1:X4=0; observed 6 times; Kraken allows 3 states (verdict Never) [allowed by {alt}]"
     want6 = f"FINDING {victim6}: 0:X3=0; 1:X3=0; observed 2 times; Kraken allows 3 states (verdict Never) [also forbidden by {alt}]"
     ok = (n == 6 and want in text and want2 in text and want3 in text and want4 in text and want5 in text and want6 in text
           and "Kraken no prediction" in text
