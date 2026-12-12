@@ -111,6 +111,9 @@ transcription notes.
   greatest multiple of `alignment` not above `x`, as the language reference defines it; checked mode
   rejects `alignment < 1`. `VPERMI2*` (`Instr_PERMI2`) also calls `Log2` on its element counts, the
   powers of two 2 to 64.
+- `Isa.Is_Even` (`Std::Integer::Is_Even`, used by the unpacks `PUNPCKL*`/`PUNPCKH*` to take even
+  lanes from the first source): whether the integer is even, as the definition's prose and examples
+  say (`4` and `-4` are, `5` and `-5` are not).
 - `Isa.Shift_Left_Logical`, `Isa.Shift_Right_Logical`, `Isa.Shift_Right_Arithmetic`,
   `Isa.Rotate_Left`, `Isa.Rotate_Right`: the language reference's `Std::Bits::Shift_Left` (which
   the spec's code calls `Shift_Left_Logical`), `Shift_Right_Logical`, `Shift_Right_Arithmetic`,
@@ -345,7 +348,7 @@ an 8-bit displacement is scaled by the form's `FormEncoding.disp8n`. EVEX rows e
 instructions Kraken can only encode with EVEX (`vmovdqu32`, `vmovdqa32`, `vpternlogd`, `vprord`, `vprorq`,
 `vpermi2b`, `vpermi2w`, `vpermi2d`, `vpermi2q`, `vinserti64x4`; the spec's VEX forms of `vpermi2*` are AVX10's,
 which assemblers do not emit) and, for `vmovdqu`, `vmovups`, `vmovaps`, `vmovdqa`, `vmovd`, `vmovq`, `vpaddd`,
-`vpsrld`, `vpsll`, `vpsrl`, `vpshufb` and `vshufps`, only for the shapes VEX does not reach (zmm, a register from 16
+`vpsrld`, `vpsll`, `vpsrl`, `vpshufb`, `vpunpckl`, `vpunpckh` and `vshufps`, only for the shapes VEX does not reach (zmm, a register from 16
 to 31, or a shift's memory source: `vmovupsRows`, `vmovapsRows`, `vmovdqaRows`, `vmovInRows`,
 `vmovOutRows`, `vmovqRows`, `vpadddRows`, `vpsrldRows`, `vshiftRows`, `avx3Rows`), so every VEX-encodable shape
 keeps its single VEX encoding, the one assemblers emit.
@@ -388,7 +391,7 @@ What the check does not show:
   its number instead, and counts the case.
 - GNU as checks an immediate's range when it parses the instruction only if the value is known
   then. For the count of `shl`, `shr`, `sar`, `rcl` and `rcr` at 16 bits and wider, `shld`,
-  `shrd`, the packed shifts (`vpsll`, `vpsrl`) and `palignr` it then takes 0 to 255 only: it rejects a negative literal
+  `shrd`, the packed shifts (`psll`, `psrl`, `vpsll`, `vpsrl`) and `palignr` it then takes 0 to 255 only: it rejects a negative literal
   (`shrq $-1, %rax`, "operand type mismatch"), and a symbol defined before the instruction with a
   negative value. A symbol defined after it, as for any constant derived from a later label, it
   accepts with any value and truncates to the low byte without a warning (`shrq $C, %rax` with
