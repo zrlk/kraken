@@ -79,7 +79,9 @@ bool IrqDispatch(uint64_t vector);
    16-byte loads and stores of SSE/AVX registers are single-copy atomic on
    both vendors (SDM Vol. 3A 11.1.1, p. 11-2; AMD64 APM vol. 2, 7.3.2,
    p. 197), which later work relies on (W16; the boot refuses a machine
-   without it, stub_x64.cc CheckW16). It only prints. */
+   without it, stub_x64.cc CheckW16); then whether it has NX (gHaveNx): with
+   it pages are mapped execute-disable where they must not run, without it
+   only their read-only bits are enforced. It only prints. */
 void IrqPrintCpuFeatures();
 
 #endif  // KRAKEN_EFI_IRQ_X64_H_

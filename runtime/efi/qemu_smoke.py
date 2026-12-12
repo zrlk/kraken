@@ -8,10 +8,10 @@ Usage: runtime/efi/qemu_smoke.py [x64|a64|all] [--wait SECONDS]
                                  [--reload-test] [--irq-test | --irq-test-pf]
                                  [--park-calls N] [--reg-inval]
                                  [--gc-verify | --gc-verify-strict | --gc-verify-neg]
-                                 [--tsc-expect REGEX]
+                                 [--tsc-expect REGEX] [--no-nx]
        runtime/efi/qemu_smoke.py x64 --dmar-await-test [--wait SECONDS]
        runtime/efi/qemu_smoke.py x64 --db-test [--wait SECONDS]
-       runtime/efi/qemu_smoke.py x64 --w16-neg [nx] [--wait SECONDS]
+       runtime/efi/qemu_smoke.py x64 --w16-neg [--wait SECONDS]
        (x64, any run: [--snoop-control])
        runtime/efi/qemu_smoke.py --self-test
 
@@ -35,8 +35,11 @@ did is what it must do (below), and the CPU is where the stub leaves it:
   (entry.asm isr_stub, stub_x64.cc TrapStub), which FAILs unless
   --unit-end expects it; a return to the firmware leaves the image and
   FAILs.
-x64 also needs the stub's line saying whether the CPU has AVX (irq_x64.h),
-which it prints. --park-calls N (x64), for an image built with
+x64 also needs the stub's lines saying whether the CPU has AVX and whether
+it has NX (irq_x64.h), which it prints; the NX line must say yes, or no with
+--no-nx, which runs x64 on -cpu max without NX: NX is optional (CheckW16
+records it, and execute-disable is used only with it), so that boot must be
+the normal one. --park-calls N (x64), for an image built with
 PARK_TEST_TICKS and a unit that parks: the stub's line at the unit's exit
 must say the unit called scc_rt_park N times; it is printed, with the
 spurious wakes.
@@ -295,6 +298,10 @@ if "--smp" in sys.argv:
     if X64_CPUS not in (1, 2, 3, 4):
         sys.exit("qemu_smoke: --smp 1 to 4")
     del sys.argv[_k:_k + 2]
+# --no-nx: x64 on a CPU without NX (see the docstring).
+NO_NX = "--no-nx" in sys.argv
+if NO_NX:
+    sys.argv.remove("--no-nx")
 # --mem SIZE: QEMU's -m for x64 and a64 (default 256M). The frame allocator
 # needs RAM above 4 GiB for its "frame above 4 GiB" check: --mem 6G (QEMU's
 # PCI hole then splits RAM into a block below 4 GiB and one above).
@@ -663,23 +670,18 @@ def await_test(wait):
     return ok
 
 
-# The x64 CPU model; --w16-neg swaps in one without AVX.
-X64_CPU = "max"
+# The x64 CPU model; --w16-neg swaps in one without AVX, --no-nx one without NX.
+X64_CPU = "max,-nx" if NO_NX else "max"
 
 # --w16-neg: the default x64 image on a CPU without AVX or XSAVE (Westmere).
 # W16 (stub_x64.cc, CheckW16) must refuse the machine with its one line
 # before boot services are exited, and the stub then halts (InitPlatform
 # failed, kraken_stub_state 3): no banner, no unit, the CPU at one pc.
-# --w16-neg nx: the same on -cpu max without NX (CheckW16's last test), whose
-# line must be the NX one.
-W16_NEG = {"avx": ("Westmere", b"W16: machine refused (no AVX)"),
-           "nx": ("max,-nx", b"W16: machine refused (no NX)")}
-W16_NEG_CPU, W16_REFUSED = W16_NEG["avx"]
+W16_NEG_CPU, W16_REFUSED = "Westmere", b"W16: machine refused (no AVX)"
 
 
-def w16_neg_test(wait, which="avx"):
-    global X64_CPU, W16_NEG_CPU, W16_REFUSED
-    W16_NEG_CPU, W16_REFUSED = W16_NEG[which]
+def w16_neg_test(wait):
+    global X64_CPU
     X64_CPU = W16_NEG_CPU
     tmp = tempfile.mkdtemp(prefix="kraken-efi-")
     mon = os.path.join(tmp, "mon.sock")
@@ -1864,8 +1866,10 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
         # The CPU feature line (irq_x64.h, IrqPrintCpuFeatures); the board
         # check halts before it.
         am = re.search(r"^cpu: AVX (?:yes|no): [^\n]*$", serial, re.M)
-        cpu_line = am.group(0) if am else "cpu: AVX line MISSING"
-        ok = ok and (am is not None or board)
+        nm = re.search(r"^cpu: NX %s: [^\n]*$" % ("no" if NO_NX else "yes"), serial, re.M)
+        cpu_line = ((am.group(0) if am else "cpu: AVX line MISSING") + "\n" +
+                    (nm.group(0) if nm else "cpu: NX %s line MISSING" % ("no" if NO_NX else "yes")))
+        ok = ok and ((am is not None and nm is not None) or board)
         mm = re.search(MIRROR_LINES, serial, re.M)
         mirror_lines = ("\n".join(l for l in mm.group(0).splitlines() if l.startswith("lower"))
                         if mm else "mirrored lower half lines MISSING or failures != 0")
@@ -2052,7 +2056,6 @@ def main():
     if "--w16-neg" in args:
         k = args.index("--w16-neg")
         args.pop(k)
-        which = args.pop(k) if k < len(args) and args[k] in W16_NEG else "avx"
         wait = 30.0
         if "--wait" in args:
             k = args.index("--wait")
@@ -2060,7 +2063,7 @@ def main():
             del args[k:k + 2]
         if args and args != ["x64"]:
             sys.exit("qemu_smoke: --w16-neg is x64 only and takes only --wait")
-        sys.exit(0 if w16_neg_test(wait, which) else 1)
+        sys.exit(0 if w16_neg_test(wait) else 1)
     if "--db-test" in args:
         global DB_TEST
         DB_TEST = True
