@@ -83,7 +83,8 @@
  * And at breakpoints: GC_VERIFY_BP="off ..." (build.sh) names text offsets
  * of the unit (a function's symbol, its stack check). SccGcBpInstall plants
  * an int3 at each before the unit runs; when the unit reaches one, vector 3
- * (SccGcBpEntry, on IST 1) collects for the thread running at that pc, from
+ * (SccGcBpEntry, on IST 1, which SccGcBpInstall sets for vector 3 in place
+ * of the exceptions' IST 5) collects for the thread running at that pc, from
  * the trap frame's registers (spec 3.3 case 1, so the frameless entry at a
  * symbol is walked as the reader walks it), then restores the byte and
  * resumes there. Each site fires once.

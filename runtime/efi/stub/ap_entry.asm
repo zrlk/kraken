@@ -71,7 +71,7 @@ Bootstrap32:
   mov cr3, edx
   mov ecx, 0xC0000080  ; efer
   rdmsr
-  or eax, 0x100  ; write LME
+  or eax, 0x900  ; write LME (8) and NXE (11): as the BSP (SetNoExecuteEnable)
   wrmsr
   lock add dword [BootstrapDebugCounter], 0x10000
   ; CD and NW are whatever INIT left (on QEMU both set): clear them, so

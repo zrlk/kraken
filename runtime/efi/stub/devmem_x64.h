@@ -225,4 +225,17 @@ uint64_t DevMemRecordCount();
 // The unmaps that changed nothing so far.
 uint64_t DevMemRefusedUnmaps();
 
+// At the unit's end (runtime_x64.cc, HaltUnit; interrupts masked, bus
+// mastering already off): if the unit made any lendable buffer, prints one
+// line with how many are lent to a device, handed out read-only (devmap_o)
+// and back with the unit (free), and how many of the lent ones are vouched
+// (still mapped for their device by design). The rest of the N, if any,
+// are reserved (made by ln_try, not yet handed out by ln_new). All numbers
+// are hex. A buffer still lent at the end is one the unit never took back
+// (a leak, or an end in the middle of a send). Reads only the buffers'
+// state words, with no lock: interrupts are masked on this CPU, and the
+// unit's threads all run on this CPU (the stub runs units on the boot CPU
+// only), so nothing changes a state word meanwhile.
+void DevMemReportAtEnd();
+
 #endif  // KRAKEN_EFI_DEVMEM_X64_H_

@@ -50,8 +50,25 @@ extern IrqVector gIrqVectors[256];
 uint32_t IrqAllocate(IrqHandler handler, uint64_t env, const char* name = nullptr);
 
 /* Prints one line per device vector registered with a name: "irq: NAME,
-   vector V: interrupts taken N" (V and N in hex). At the unit's end. */
+   vector V: interrupts taken N, pending at exit P" (V and N in hex; P is
+   the vector's bit in the calling CPU's IRR, 1 for an interrupt the local
+   APIC accepted that was not dispatched). At the unit's end, with
+   interrupts masked. P is only meaningful for a vector that targets the
+   calling CPU: the unit's end runs on the BSP, and the device vectors
+   printed (the RTL8168's, a line's) are routed to the BSP; another CPU's
+   IRR is not read. */
 void IrqPrintCounts();
+
+/* At the unit's end, before the device vectors' counts (ExitOnKernelStack;
+   stub_x64.cc): with the Realtek function handed out (as the RTL8168
+   package or as a window package), turns its interrupt sources off (its
+   IntrMask := 0, read back, at the chip's offset and width; one line says
+   which BAR and offset), stops the unit's line handler, and keeps
+   interrupts unmasked for a bounded window on the BSP, so that a message
+   the function sent before its sources went off is taken and counted
+   rather than left in the IRR. Called and returns with interrupts masked;
+   does nothing for other units. */
+void QuiesceHandedOutInterrupts();
 
 /* InterruptStub's part: runs the handler registered on `vector` and counts
    the run; false (and nothing run) if there is none. The caller sends the
@@ -61,7 +78,8 @@ bool IrqDispatch(uint64_t vector);
 /* Prints whether the CPU has AVX (CPUID.01H:ECX[28]): with it, aligned
    16-byte loads and stores of SSE/AVX registers are single-copy atomic on
    both vendors (SDM Vol. 3A 11.1.1, p. 11-2; AMD64 APM vol. 2, 7.3.2,
-   p. 197), which later work relies on. It only prints. */
+   p. 197), which later work relies on (W16; the boot refuses a machine
+   without it, stub_x64.cc CheckW16). It only prints. */
 void IrqPrintCpuFeatures();
 
 #endif  // KRAKEN_EFI_IRQ_X64_H_

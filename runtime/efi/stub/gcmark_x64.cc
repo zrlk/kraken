@@ -9,7 +9,7 @@
 #include "gcroots_x64.h"
 #include "runtime_x64.h"  // SccTcb, KRAKEN_SCC_ABI
 #include "start.h"        // SccStartBlock
-#include "windows_x64.h"  // kTcbWindowBase, kTcbWindowLimit
+#include "windows_x64.h"  // kSlotWindowBase, kSlotWindowBytes, kSlotStride, kTcbPrefix, kColourMask
 #include "x64.h"          // Cpu, readgsqword
 #include "x64_mmu.h"      // AllocatePages
 
@@ -195,10 +195,16 @@ static void Fail(Collection* c, const SccGcRootLoc* l, const char* what,
    legitimately: memory the runtime owns and never moves or frees, which a
    collector does not trace (pinned). Returns its name, or nullptr. */
 static const char* RuntimeBlock(const SccTcb* tcb, uint64_t v) {
-  // A TCB, a pinned runtime block (Scc/LAYOUT.md section 7; ThreadId is
-  // its address): TCBs live in their own window (windows_x64.h).
+  // A TCB, a pinned runtime block (Scc/LAYOUT.md section 7; a ThreadId is
+  // its address with a colour): kTcbPrefix bytes into a slot of the slot
+  // window (windows_x64.h), whatever the colour. Counted only (no marking
+  // yet).
   (void)tcb;
-  if (v >= kTcbWindowBase && v < kTcbWindowLimit) return "a TCB";
+  uint64_t a = (v >> 47) == 0 ? v & ~kColourMask : v;
+  if (a >= kSlotWindowBase && a < kSlotWindowBase + kSlotWindowBytes &&
+      (a - kSlotWindowBase) % kSlotStride == kTcbPrefix) {
+    return "a TCB";
+  }
   // The start block and the kernel's device objects (start.h).
   const SccStartBlock* sb = SccGcStartBlock();
   uint64_t s = reinterpret_cast<uint64_t>(sb);
@@ -831,8 +837,8 @@ extern "C" KRAKEN_SCC_ABI void SccGcVerifyGrow(uint64_t fp) {
    LoadRawUnit) and points the IDT's vector 3 at SccGcBpEntry. A hit
    collects for the thread running at the site's pc (spec 3.3 case 1: not
    blocked, the trap frame's registers, sp and pc), on the interrupt stack
-   (IST 1), then puts the byte back and resumes at the site: each site fires
-   once. */
+   (IST 1: SccGcBpInstall moves vector 3 there from the exceptions' IST 5),
+   then puts the byte back and resumes at the site: each site fires once. */
 #ifndef KRAKEN_GC_BP_SITES
 #define KRAKEN_GC_BP_SITES
 #endif
@@ -865,6 +871,11 @@ extern "C" void SccGcBpInstall() {
   d.offset_1 = h & 0xffff;
   d.offset_2 = (h >> 16) & 0xffff;
   d.offset_3 = static_cast<uint32_t>(h >> 32);
+  // A collection needs the 128 KiB IST 1, not the exceptions' 16 KiB IST 5
+  // (stub_x64.cc, kExceptionIst). Interrupts are off on entry (an interrupt
+  // gate) and the breakpoint is reached only in unit code, never inside an
+  // interrupt handler, so nothing on IST 1 is overwritten.
+  d.ist = 1;
 }
 
 /* A breakpoint hit (SccGcBpEntry): g holds the 16 general registers in
@@ -906,7 +917,7 @@ extern "C" KRAKEN_SCC_ABI void SccGcBpHit(uint64_t* g, uint64_t* frame) {
   }
 }
 
-/* Vector 3 under GC_VERIFY_BP, on IST 1 (interrupts off): the general
+/* Vector 3 under GC_VERIFY_BP, on IST 1 (SccGcBpInstall; interrupts off): the general
    registers pushed in reverse numbering so that rsp points at g[0], then
    SccGcBpHit(g, frame) on a 16-aligned stack, and back with iretq. */
 __asm__(".text\n"

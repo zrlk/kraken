@@ -1,0 +1,153 @@
+/*
+ * Kraken EFI stub, x86-64: memory domains: the allocation
+ * counters and the brake. Built only
+ * with KRAKEN_DOMAINS=1; without it every hook below expands to exactly
+ * the tokens its line held before, so no object changes.
+ *
+ * Admission is lazy charge-ahead, per CPU (dom_alloc_x64.cc): each CPU
+ * keeps the charge record (the running thread's ACTING domain, else its
+ * HOME), the bump pointer at the last refill (base), the soft end, the
+ * allowance and the parity the allowance was charged to.
+ * 1. Switch-in (the dispatch, DomAllocSwitch) sets an EMPTY allowance
+ *    (soft end = bump); switch-out refunds (allowance - used) to the saved
+ *    parity: one atomic, none when nothing was charged ahead.
+ * 2. A bump past the soft end is the refill (irqs masked): ONE atomic on
+ *    alloc[e], + (used - old allowance + new allowance), with the room test
+ *    on the new value. Allowance = min(slab left, max(4 KiB, room / nc),
+ *    room), room = budget - brake sum - reserved read fresh, nc = the CPUs
+ *    up. An object larger than that takes exactly its size if the room
+ *    holds it; an object of kDomLargeBytes or more skips the allowance
+ *    and is a check-and-add of its size.
+ * 3. Room short: the brake. The record's request-cycle bit (hdr bit 9) is
+ *    set and the refill returns SHORT_BUDGET from its one return point;
+ *    SccRtAlloc then ends the unit with the heap abort, as when the global
+ *    budget is crossed. That abort is interim, until cycles and the
+ *    build-exit decision give the slow path its wait; the "SHORT_BUDGET
+ *    since" word is neither written nor read here.
+ * 4. Check-and-add (devmem's charge, thread slots and stacks): one atomic
+ *    on alloc[e], fence, re-test against the brake sum. A new thread's
+ *    slot and first stack are charged to its HOME (today the spawner's
+ *    HOME; a chosen spawn target later); stack growth (stack_take, grow,
+ *    a tier-2 commit) to the growing thread's HOME, inside a build too. Each
+ *    charge is recorded with the charged parity, per slot (TCB word 504),
+ *    per tier-1 pool range (a table by granule) and per tier-2 reservation
+ *    (TCB word 496), and refunded to that record when the range goes back.
+ *    Slots are never reused, so a slot's charge stays until then.
+ * 5. A refill, or a thread charge, of a thread whose HOME is not ALIVE is
+ *    the kill path (DomParkKilled); a refused spawn charges nothing
+ *    (the spawn guard runs first).
+ * alloc[e] and reserved are two words: each admission stores, fences and
+ * re-tests the sum (and carving's Reserve does the same), so a refill and a
+ * carve racing cannot both pass on the other's old value.
+ * AArch64 obligation (the a64 twin): the refill and refund atomics
+ * are LDADD / CAS (LSE), and the store-fence-retest pairs need DMB ISH
+ * between the store and the re-read.
+ */
+#ifndef KRAKEN_EFI_DOM_ALLOC_X64_H_
+#define KRAKEN_EFI_DOM_ALLOC_X64_H_
+
+#include <stdint.h>  // clang's own header
+
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+struct SccTcb;
+struct Cpu;
+constexpr uint64_t kDomLargeBytes = 64 * 1024;   // and up: check-and-add, no allowance
+constexpr uint64_t kDomAllowanceFloor = 4096;    // f
+/* The kernel's TCB words (SccTcb::kernel_spare2[i], TCB 464 + 8 i; the
+   offsets are asserted in dom_alloc_x64.cc): the deferred-free link and
+   its in-kill flag, the group word, a chosen spawn target, and the stack
+   and slot charge records (a domain name word | the parity charged). */
+constexpr unsigned kDomDeferWord = 0;        // 464
+constexpr unsigned kDomInKillWord = 1;       // 472
+constexpr unsigned kDomGroupWord = 2;        // 480
+constexpr unsigned kDomSpawnTargetWord = 3;  // 488
+constexpr unsigned kDomStackWord = 4;        // 496: a tier-2 stack's charge record
+constexpr unsigned kDomSlotWord = 5;         // 504: the TCB slot's charge record
+enum DomAdmit : uint32_t {
+  kDomAdmitOk = 0,
+  kDomAdmitShortBudget = 1,  // the room test failed: the brake (rc set)
+  kDomAdmitDying = 2,        // the charged thread is a victim: the kill path
+};
+/* SccRtAlloc's charge: the domain's admission first, then the global
+   cells (HeapCharge(u)); false: the heap abort, with no cells charged when
+   the domain refused. */
+bool DomAllocCharge(uint64_t h, uint64_t k, uint64_t u);
+/* devmem's charge (PoolTake, under its lock): a check-and-add of bytes to
+   the running thread's charge record, then HeapCharge(cells); false with
+   nothing charged. A victim is refused here and parks at its next
+   dispatch (no park under the pool's lock). */
+bool DomHeapCharge(uint64_t cells, uint64_t bytes);
+/* The dispatch of t on this CPU (nullptr: idle), irqs masked: refunds the
+   allowance, then the charge record := t's ACTING, else HOME. */
+void DomAllocSwitch(Cpu& c, SccTcb* t);
+/* The same for the running thread after its ACTING changed (a build
+   entry and exit; the self-test). */
+void DomAllocRepoint();
+/* A check-and-add of bytes for a thread slot or stack, to the charge
+   domain; *rec := the record to refund to (0: nothing charged). */
+uint32_t DomThreadCharge(uint64_t bytes, uint64_t* rec);  // a new thread's: its HOME
+uint32_t DomGrowCharge(uint64_t bytes, uint64_t* rec);    // growth: the thread's HOME
+/* Refused: the kill path (DomParkKilled) for a victim, else the unit's
+   abort of that kind (interim, as the heap's). */
+[[noreturn]] void DomChargeRefused(uint32_t why, uint64_t abort_kind, uint64_t ret);
+void DomSlotTaken(SccTcb* t, uint64_t rec);                  // t nullptr: the charge back
+void DomSegTaken(uint64_t base, uint64_t size, uint64_t rec);  // base 0: the charge back
+void DomSegRefund(uint64_t base, uint64_t size);  // a pool range's release (under the pool's lock)
+/* A tier-2 commit for want bytes below top (Tier2Commit's sizes): the new
+   pages charged to the reservation's record; refused: DomChargeRefused. */
+void DomT2Grow(SccTcb* t, uint64_t top, uint64_t committed_lo, uint64_t want, uint64_t ret);
+void DomT2Refund(SccTcb* t, uint64_t bytes);  // to the reservation's record
+void DomT2Undo(SccTcb* t);  // the commit failed: DomT2Grow's charge back
+uint64_t DomStackPoolBase();                  // stack_x64.cc
+void DomSpawnGuard(SccTcb* self);
+void DomAllocReport();
+#define KRAKEN_DOM_ALLOC_CHARGE(h, k, u) DomAllocCharge(h, k, u)
+#define KRAKEN_DOM_HEAP_CHARGE(cells, bytes) DomHeapCharge(cells, bytes)
+/* The hooks below go at the ends of existing lines; each charge
+   declares dom_rec_, which the TAKEN hook after the take reads. */
+#define KRAKEN_DOM_SPAWN_SLOT(ret)                                 \
+  DomSpawnGuard(CurrentTcb());                                     \
+  uint64_t dom_rec_ = 0;                                           \
+  if (uint32_t dom_why_ = DomThreadCharge(kSlotStride, &dom_rec_)) \
+    DomChargeRefused(dom_why_, kAbortThreads, ret);
+#define KRAKEN_DOM_SLOT_TAKEN(t) DomSlotTaken(t, dom_rec_);
+#define KRAKEN_DOM_SPAWN_STACK(ret)                                   \
+  DomSpawnGuard(CurrentTcb());                                        \
+  uint64_t dom_rec_ = 0;                                              \
+  if (uint32_t dom_why_ = DomThreadCharge(kSccStackBytes, &dom_rec_)) \
+    DomChargeRefused(dom_why_, kAbortStack, ret);
+#define KRAKEN_DOM_GROW_CHARGE(size, ret)                 \
+  uint64_t dom_rec_ = 0;                                  \
+  if (uint32_t dom_why_ = DomGrowCharge(size, &dom_rec_)) \
+    DomChargeRefused(dom_why_, kAbortStack, ret);
+#define KRAKEN_DOM_SEG_TAKEN(base, size) DomSegTaken(base, size, dom_rec_);
+#define KRAKEN_DOM_SEG_REFUND(base, size) DomSegRefund(base, size);
+#define KRAKEN_DOM_T2_CHARGE(tcb, ts, c, res, ret)            \
+  {                                                           \
+    uint64_t dom_rec_ = 0;                                    \
+    if (uint32_t dom_why_ = DomGrowCharge(c, &dom_rec_)) {    \
+      (ts)->committed_lo = 0;                                 \
+      GiveBackReservation(res);                               \
+      DomChargeRefused(dom_why_, kAbortStack, ret);           \
+    }                                                         \
+    (tcb)->kernel_spare2[kDomStackWord] = dom_rec_;           \
+  }
+#define KRAKEN_DOM_T2_GROW(tcb, ts, top, want, ret) DomT2Grow(tcb, top, (ts)->committed_lo, want, ret);
+#define KRAKEN_DOM_T2_REFUND(t, bytes) DomT2Refund(t, bytes);
+#define KRAKEN_DOM_T2_UNDO(tcb) DomT2Undo(tcb),
+#else
+#define KRAKEN_DOM_ALLOC_CHARGE(h, k, u) HeapCharge(u)
+#define KRAKEN_DOM_HEAP_CHARGE(cells, bytes) HeapCharge(cells)
+#define KRAKEN_DOM_SPAWN_SLOT(ret) KRAKEN_DOM_SPAWN_GUARD()
+#define KRAKEN_DOM_SLOT_TAKEN(t)
+#define KRAKEN_DOM_SPAWN_STACK(ret) KRAKEN_DOM_SPAWN_GUARD()
+#define KRAKEN_DOM_GROW_CHARGE(size, ret)
+#define KRAKEN_DOM_SEG_TAKEN(base, size)
+#define KRAKEN_DOM_SEG_REFUND(base, size)
+#define KRAKEN_DOM_T2_CHARGE(tcb, ts, c, res, ret)
+#define KRAKEN_DOM_T2_GROW(tcb, ts, top, want, ret)
+#define KRAKEN_DOM_T2_REFUND(t, bytes)
+#define KRAKEN_DOM_T2_UNDO(tcb)
+#endif
+
+#endif  // KRAKEN_EFI_DOM_ALLOC_X64_H_
