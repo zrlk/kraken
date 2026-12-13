@@ -603,27 +603,25 @@ void DevMemTimingScreen(uint64_t dev) {
 
 void DevMemSelfTest(const VirtioNetFn& fn, uint64_t dev) {
   DisplayString("devmem selftest: start\n");
-  // The routines as a unit gets them: a routine table of 17 slots (a unit
-  // from before slots 17-23) and one of all 24, each checked and filled by
-  // the loader's own functions. The table's words are the slot entries
-  // (runtime_x64.cc, SccKabiEntry), which need a unit thread; with none
-  // yet, the test calls the routine each slot's entry calls (KabiRoutine),
-  // after checking the tables hold the entries.
-  bool table_ok = true;
-  const uint64_t counts[] = {kSccKabiSlotCountDevmem, kSccKabiSlotCount};
-  for (uint64_t count : counts) {
-    auto* table = reinterpret_cast<SccUnitKabi*>(AllocatePages(1));
-    table->magic = kSccUnitKabiMagic;
-    table->slot_count = count;
-    bool ok = CheckUnitKabi(table);
-    if (ok) FillUnitKabi(table);
-    bool filled = ok;
-    for (uint64_t n = 0; filled && n < count; ++n) filled = table->routine[n] == gKabi.routine[n];
-    Check(filled, count == kSccKabiSlotCount
-                      ? "a routine table of 24 slots is accepted and filled"
-                      : "a routine table of 17 slots is accepted and filled");
-    table_ok = table_ok && ok;
-  }
+  // The routines as a unit gets them: a routine table of all 24 slots,
+  // checked and filled by the loader's own functions, and one of 17 slots
+  // (a unit from before slots 17-23), which the loader refuses. The table's
+  // words are the slot entries (runtime_x64.cc, SccKabiEntry), which need a
+  // unit thread; with none yet, the test calls the routine each slot's
+  // entry calls (KabiRoutine), after checking the table holds the entries.
+  auto* old_table = reinterpret_cast<SccUnitKabi*>(AllocatePages(1));
+  old_table->magic = kSccUnitKabiMagic;
+  old_table->slot_count = 17;
+  Check(!CheckUnitKabi(old_table), "a routine table of 17 slots is refused");
+  auto* table = reinterpret_cast<SccUnitKabi*>(AllocatePages(1));
+  table->magic = kSccUnitKabiMagic;
+  table->slot_count = kSccKabiSlotCount;
+  bool table_ok = CheckUnitKabi(table);
+  if (table_ok) FillUnitKabi(table);
+  bool filled = table_ok;
+  for (uint64_t n = 0; filled && n < kSccKabiSlotCount; ++n)
+    filled = table->routine[n] == gKabi.routine[n];
+  Check(filled, "a routine table of 24 slots is accepted and filled");
   if (!table_ok) return;
   auto slot = [&](SccKabiSlot n) { return reinterpret_cast<uint64_t>(KabiRoutine(n)); };
   Create = reinterpret_cast<CreateFn>(slot(kSccRtDevmemCreate));
@@ -747,8 +745,9 @@ void DevMemSelfTest(const VirtioNetFn& fn, uint64_t dev) {
   uint64_t coarser = DmarResults().iotlb_coarser;
   Unmap(dev, buf);
   Check(DevMemRefusedUnmaps() == refused + 3, "unmap of the buffer");
-  // The unit reports the granularity it used (VT-d 11.4.6.3, IAIG): with
-  // CAP.PSI (bit 39) the buffer's pages alone, else the whole domain.
+  // The granularity (the unit's report, VT-d 11.4.6.3 IAIG, through the
+  // registers; the request, through the queue): with CAP.PSI (bit 39) the
+  // buffer's pages alone, else the whole domain.
   if ((DmarResults().cap >> 39) & 1) {
     Check(DmarResults().iotlb_page_selective == psi + 1 && DmarResults().iotlb_coarser == coarser,
           "the unmap's IOTLB invalidation was page-selective (CAP.PSI 1)");
@@ -795,7 +794,7 @@ void DevMemSelfTest(const VirtioNetFn& fn, uint64_t dev) {
   if (own != nullptr) Unmap(third, buf);
   Check(DevMemRefusedUnmaps() == refused + 3, "and unmaps it");
 
-  // The heap budget (R6.8): lowered to the use plus two pages' worth of
+  // The heap budget: lowered to the use plus two pages' worth of
   // cells. A page then a page fit; two pages after the first, or a page
   // after both, would cross it and are refused, charging nothing and taking
   // no pool. The first page's contents survive the refusals.

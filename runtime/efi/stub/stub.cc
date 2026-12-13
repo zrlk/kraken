@@ -30,6 +30,9 @@
 
 #include "stub.h"
 #include "debug.h"
+#if KRAKEN_ATOMIC16_SELFTEST
+#include "atomic16_selftest.h"
+#endif
 
 /* Byte loops: -ffreestanding keeps clang from turning them back into calls
    to memset and memcpy. */
@@ -83,6 +86,13 @@ extern "C" EFI_STATUS EFIAPI efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE* st) {
     return s;
   }
 
+#if KRAKEN_ATOMIC16_SELFTEST
+  // ATOMIC16_SELFTEST (build.sh): the test on the firmware's CPUs, then
+  // halt; boot services are never exited.
+  Atomic16SelfTest(st);
+  kraken_stub_state = 4;
+  halt_forever();
+#endif
   EFIConOut(st, u"kraken efi stub: exiting boot services\r\n");
 
   UINTN size = 0, key = 0, dsize = 0;

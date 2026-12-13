@@ -24,7 +24,9 @@ Checks, each printed as `ok`, `FAIL` or `skip`:
 * routine table (`Scc.Emit.Kabi`), required: a `.scc_kabi` section, the
   first section of the first writable `PT_LOAD`, 4 KiB aligned and 4 KiB
   long; `scc_kabi` at its start holds the magic `"SCCKABI1"`, the slot count
-  (`len(SLOTS)`: 17 with `SLOTS_DEV` on x86-64, 14 on AArch64) and one zero
+  (`len(SLOTS)`: scc's `kabiSlotsX64` on x86-64, `kabiSlots` on AArch64, read
+  by runtime/efi/scc_abi.py: runtime/efi/scc_abi.txt, checked against the scc
+  of runtime/efi/scc_rev, SCC_SRC or SCC_REV when readable) and one zero
   word per slot; slot `n`'s word is labelled `scc_kabi_<n>` =
   `scc_kabi + 16 + 8n`; and trampoline `n` is the pc-relative jump through it
   (x86-64 `jmp *scc_kabi_<n>(%rip)`; AArch64 `adrp`/`add`/`ldr`/`br x16`);
@@ -76,16 +78,22 @@ import subprocess
 import sys
 import tempfile
 
-# The kernel routine slots scc uses, in slot order: a copy of `Tcb.kabiSlots`
-# (Scc/IR/Core.lean); Scc/Test/kabislots.py checks it against scc and the runtime.
-SLOTS = ["scc_rt_alloc", "scc_rt_alloc_tcb", "scc_rt_print", "scc_rt_park",
-         "scc_rt_unpark", "scc_rt_abort", "scc_rt_exit_thread",
-         "scc_rt_exit_process", "scc_rt_stack_take", "scc_rt_stack_release",
-         "scc_rt_grow", "scc_rt_thread_reserve", "scc_rt_thread_init",
-         "scc_rt_spawn"]
-# The device-memory slots (14-16) after them: a copy of `Tcb.kabiSlotsDev`. Every x86-64 unit
-# has them (`Tcb.kabiSlotsX64`); AArch64 units do not.
-SLOTS_DEV = ["scc_rt_devmem_create", "scc_rt_devmem_map", "scc_rt_devmem_unmap"]
+# The kernel routine slots of the ISA's units, in slot order (set in main): read from the scc
+# whose units these are, `Tcb.kabiSlots` and on x86-64 `Tcb.kabiSlotsDev` after them
+# (`Tcb.kabiSlotsX64`), by runtime/efi/scc_abi.py (runtime/efi/scc_abi.txt, checked against
+# SCC_SRC, SCC_REV or runtime/efi/scc_rev when readable).
+SLOTS = []
+SCC_ABI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..",
+                       "runtime", "efi", "scc_abi.py")
+
+
+def scc_slots(arch):
+    """The routine slots of scc's `arch` units (scc_abi.py slots), or exit 2."""
+    r = subprocess.run([sys.executable, SCC_ABI, "slots", arch], capture_output=True, text=True)
+    if r.returncode != 0 or not r.stdout.split():
+        sys.stderr.write(r.stderr or "rawcheck: scc_abi.py gave no slots\n")
+        sys.exit(2)
+    return r.stdout.split()
 GRANULE = 65536
 MAGIC = 0x3153444347434353
 DESC_VERSION = 2  # `Scc.Cert.Maps.descVersion`
@@ -270,9 +278,6 @@ def tramp_target(raw, arch, lo, hi):
     return (lo & ~0xfff) + (imm << 12) + ((add >> 10) & 0xfff)
 
 
-SLOT_COUNT = 14
-
-
 def tramp_tcb(raw, arch, lo, hi):
     """Whether a trampoline [lo, hi) is in the TCB form: x86-64 `movq %fs:96, %r11` first
     (`64 4c 8b 1c 25 60 00 00 00`); AArch64 `mrs x16, tpidr_el0` first."""
@@ -287,7 +292,7 @@ def tramp_tcb(raw, arch, lo, hi):
 def kabi_table(raw, arch, tr, check):
     """The routine table (`Scc.Emit.Kabi`), required: the `.scc_kabi` section is first in the
     writable segment, 4 KiB aligned and 4 KiB long, holds the magic "SCCKABI1", the slot count
-    14 and one zero word per slot at `scc_kabi_<n>` = `scc_kabi + 16 + 8n`, and trampoline `n`
+    `len(SLOTS)` and one zero word per slot at `scc_kabi_<n>` = `scc_kabi + 16 + 8n`, and trampoline `n`
     jumps through `scc_kabi_<n>` (no trampoline reads the TCB)."""
     sec = raw.sections.get(KABI_SECTION)
     if None in tr:
@@ -310,9 +315,9 @@ def kabi_table(raw, arch, tr, check):
     body = raw.read(addr, size)
     n = len(SLOTS)
     words = struct.unpack_from(f"<{2 + n}Q", body) if body and len(body) >= 16 + 8 * n else None
-    check(f'routine table: magic "SCCKABI1" and slot count {SLOT_COUNT}',
+    check(f'routine table: magic "SCCKABI1" and slot count {n}',
           words is not None and words[0].to_bytes(8, "little") == b"SCCKABI1" and
-          words[1] == SLOT_COUNT == n,
+          words[1] == n,
           f"words {[hex(w) for w in words[:2]] if words else None}")
     ok = words is not None and words[0] == KABI_MAGIC and words[1] == n and \
         all(w == 0 for w in words[2:]) and all(b == 0 for b in body[16 + 8 * n:]) and \
@@ -389,11 +394,9 @@ def main(argv):
     raw = Elf(rawp)
     lin = None if linp == "-" else Elf(linp)
     results = []
-    # every x86-64 unit has the device-memory slots too (`Tcb.kabiSlotsX64`): per ISA
-    global SLOTS, SLOT_COUNT
-    if arch == "x64":
-        SLOTS = SLOTS + SLOTS_DEV
-        SLOT_COUNT = len(SLOTS)
+    # every x86-64 unit has the device slots too (`Tcb.kabiSlotsX64`): per ISA
+    global SLOTS
+    SLOTS = scc_slots(arch)
 
     def check(name, ok, detail=""):
         results.append(ok)

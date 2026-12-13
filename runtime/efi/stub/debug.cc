@@ -2,6 +2,7 @@
  * Kraken EFI stub: debugging aids (see debug.h).
  */
 #include "debug.h"
+#include "image_id.h"  // PrintImageIdentity
 
 #if defined(__x86_64__)
 #include "x64.h"
@@ -466,6 +467,7 @@ void Panic(const char* msg) {
   disable_interrupts();
   DisplayString("*** *** *** PANIC *** *** *** ");
   DisplayString(msg);
+  PrintImageIdentity();
   for(;;) cpu_relax();
 }
 

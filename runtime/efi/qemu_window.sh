@@ -4,7 +4,8 @@
 # through Windows interop; on macOS, the native one. qemu_smoke.py is the
 # headless check; this only launches.
 #
-# Usage: runtime/efi/qemu_window.sh [--gdb] [x64|a64]   (default x64)
+# Usage: [RAW_UNIT=FILE] runtime/efi/qemu_window.sh [--gdb] [x64|a64]   (default x64;
+#        x64 needs RAW_UNIT, the raw unit build.sh embeds)
 # QEMU and firmware, from WSL: $KRAKEN_WIN_QEMU_DIR (default /mnt/c/Program
 # Files/qemu), with the edk2 images QEMU's Windows installer puts in its share/.
 # On macOS: qemu-system-* from the PATH (brew install qemu), with the edk2
@@ -50,9 +51,15 @@ isa=${1:-x64}
 case "$isa" in x64|a64) ;; *) echo "unknown isa $isa (x64, a64)" >&2; exit 2 ;; esac
 if [ $gdb = 1 ]; then img=$ROOT/.lake/efi/$isa-debug/esp.img; else img=$ROOT/.lake/efi/$isa/esp.img; fi
 # Rebuild the image when it is missing or older than any input of build.sh.
+# An x64 image embeds a raw unit, which build.sh requires (RAW_UNIT, passed
+# through from the environment); a64 embeds none.
 E=$ROOT/runtime/efi
+if [ "$isa" = x64 ] && [ -z "${RAW_UNIT:-}" ]; then
+  echo "qemu_window: x64 needs RAW_UNIT=<an scc --host raw executable> (build.sh)" >&2
+  exit 2
+fi
 if [ ! -f "$img" ] || [ -n "$(find "$E/stub" "$E/build.sh" "$E/mkesp.py" "$E/generate_font.cc" \
-     "$ROOT/third_party/gnu-efi/inc" "${RAW_UNIT:-$ROOT/Scc/Test/elf/hello1rawx64/hello1}" -newer "$img" -print -quit)" ]; then
+     "$ROOT/third_party/gnu-efi/inc" ${RAW_UNIT:+"$RAW_UNIT"} -newer "$img" -print -quit)" ]; then
   DEBUG=$gdb "$E/build.sh" "$isa" >&2
 fi
 
