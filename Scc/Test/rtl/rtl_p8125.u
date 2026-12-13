@@ -907,6 +907,19 @@ def linkAb{d}(a : Dev[d] * Reg[d, 32, rw] * Int) : Reg[d, 32, rw] * Int =
   else
     ret (g2, 7)
 
+-- Descriptor k's opts1 (an acquire load), or 0 when k is out of range.
+def opts1At{n}(a : {Loc dev Array[4*n+4] U32 | ini >= 4*n+4} * Int[n+1] * Int) : Int =
+  let (d, sv, k0) = a
+  let k = nameI k0
+  iflt k < sv as e then
+    let e2 = e + e
+    let e4 = e2 + e2
+    let p0 = d[e4]
+    let v = toInt (load acq p0)
+    ret v
+  else
+    ret 0
+
 -- Descriptor k's OWN bit (one acquire load of opts1): 1 while the chip's, 0 when the
 -- driver's; 1 for an index outside the ring.
 def ownAt{n}(a : {Loc dev Array[4*n+4] U32 | ini >= 4*n+4} * Int[n+1] * Int) : Int =
@@ -1160,8 +1173,11 @@ def serveNext{d}(a : Dev[d] * Reg[d, 16, rw] * Reg[d, 32, rw] * Srv * Rx * Frm *
     tail serve{d}(dv, tp, is, st, r, f, k, cnt, bits wsub n 1, c)
 
 -- The ARP request for peerIp() from myIp() (broadcast, padded to frameLen() bytes) into
--- TX buffer 0, descriptor 0 armed, TxPoll := NPQ, polled back ("tx 00 <opts1>").
-def arpReq{d}(a : Dev[d] * Reg[d, 16, rw] * Net) : Reg[d, 16, rw] * Int =
+-- TX buffer 0, descriptor 0 armed, TxPoll := NPQ, polled back ("tx 00 <opts1>").  Also
+-- returns descriptor 0's opts1 as read after txArmAt and before TxPoll (armed: OWN | FS |
+-- LS | length, no EOR, as descriptor 0 is not the ring's last) and as read back by
+-- txWaitC (0 and 0 when it was not sent), which diag repeats at the end.
+def arpReq{d}(a : Dev[d] * Reg[d, 16, rw] * Net) : Reg[d, 16, rw] * Int * Int * Int =
   let (dv, tp, st) = a
   let (tx, bs, mac, tl, rx) = st
   let (f, ea) = arpRequest(newFrm(frameLen(())), mac, myIp(()), peerIp(()))
@@ -1175,16 +1191,41 @@ def arpReq{d}(a : Dev[d] * Reg[d, 16, rw] * Net) : Reg[d, 16, rw] * Int =
       let (d0, sv, bd) = rt
       let sa = txArmAt{n}(d0, sv, 0, bw, len)
       if sa = 0 then
+        let av = opts1At{n}(d0, sv, 0)
         let tp1 = mmioWriteD[d, 16, rw, rel] (dv, (tp, cvt U16 1))
         let (sw, v) = txWaitC{n}(d0, sv, 0, txPolls(()))
         let _ = pLine(30836, 0, 2, v, 8)
-        ret (tp1, sw)
+        ret (tp1, sw, av, v)
       else
-        ret (tp, sa)
+        ret (tp, sa, 0, 0)
     else
-      ret (tp, 38)
+      ret (tp, 38, 0, 0)
   else
-    ret (tp, 37)
+    ret (tp, 37, 0, 0)
+
+-- Which of diag's six statuses is the first non-zero one: 1 link0, 2 the first dump,
+-- 3 link1, 4 the ARP request, 5 serve, 6 the second dump; 0 when all are 0.
+def stepOf(a : Int * Int * Int * Int * Int * Int) : Int =
+  let (a1, a2, a3, a4, a5, a6) = a
+  if a1 = 0 then
+    if a2 = 0 then
+      if a3 = 0 then
+        if a4 = 0 then
+          if a5 = 0 then
+            if a6 = 0 then
+              ret 0
+            else
+              ret 6
+          else
+            ret 5
+        else
+          ret 4
+      else
+        ret 3
+    else
+      ret 2
+  else
+    ret 1
 
 -- serve from descriptor 1 after the ARP request: TxPoll, IntrStatus, the status and the
 -- counters.
@@ -1195,7 +1236,10 @@ def serveAll{d}(a : Dev[d] * Reg[d, 16, rw] * Reg[d, 32, rw] * Net) : Reg[d, 16,
   tail serve{d}(dv, tp, is, (tx, bs, mac), r1, f, 1, 0, servePolls(()), 0)
 
 -- With the link up: "ip", "link0", the first dump, the wait, "link1", the ARP request,
--- serve, "count", the second dump.  Every step runs; the result is the first failing status.
+-- serve, "count", the second dump, then "txarp <armed> <read back> <step> <status>": the
+-- ARP request's opts1 as armed and as read back (its "tx 00" line has scrolled off the
+-- board's screen by the end), and stepOf's step with its status.  Every step runs; the
+-- result is the first failing status.
 def diag{d}(a : Dev[d] * Reg[d, 16, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 8, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Net) : CB * Unit =
   let (dv, tp, is, g, cmd, txc, cal, cah, st) = a
   let (tx, bs, mac, tl, rx) = st
@@ -1204,11 +1248,13 @@ def diag{d}(a : Dev[d] * Reg[d, 16, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[
   let (cal1, cah1, s0) = dump{d}(dv, cal, cah, tl, 53298068218228, 207978002546)
   let is1 = gap{d}(dv, is, waitPolls(()))
   let (g2, sl1) = linkAb{d}(dv, g1, 212255795564)
-  let (tp1, sq) = arpReq{d}(dv, tp, st)
+  let (tp1, sq, av, rv) = arpReq{d}(dv, tp, st)
   let (tp2, is2, ss, c) = serveAll{d}(dv, tp1, is1, st)
   let _ = pLine4(500069396323, bits and c 65535, 4, bits and (bits shr c 16) 65535, 4, bits and (bits shr c 32) 65535, 4, bits shr c 48, 4)
   let (cal2, cah2, s1) = dump{d}(dv, cal1, cah1, tl, 54397579846004, 212272969842)
-  tail sFail{d}(dv, first(first(first(sl0, s0), first(sl1, sq)), first(ss, s1)))
+  let s = first(first(first(sl0, s0), first(sl1, sq)), first(ss, s1))
+  let _ = pLine4(482955327604, av, 8, rv, 8, stepOf(sl0, s0, sl1, sq, ss, s1), 2, s, 2)
+  tail sFail{d}(dv, s)
 -- ---------------------------------------------------------------- link
 
 -- The bound on the link wait's polls of IntrStatus (one uncached read each; BMSR every 256).
