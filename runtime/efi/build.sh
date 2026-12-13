@@ -346,6 +346,18 @@
 #         its countdown, a DMA test: the xHCI controller, given a context
 #         entry that maps nothing, is made to read memory, and the unit
 #         must record a fault from it; BOARD_DMA_TEST=0 leaves it out.
+# BOARD_USB_CENSUS=1 (x64, only with BOARD_IOMMU_CHECK=1; default 0) adds
+#         the board USB census (stub/usb_census_x64.h, B-U1) in front of the
+#         board check, into its own directory (-usbcensus): before
+#         ExitBootServices the boot device's path and the firmware's USB
+#         devices, then per xHCI controller (class 0C0330h) its registers,
+#         the hand-off from the firmware, a live port table (read only) and
+#         a controller reset, each page held BOARD_COUNTDOWN_S seconds.
+#         BOARD_USB_LIVE_S=N (1 to 900, default 60): the live table ends
+#         after N seconds with no port change.
+# BOARD_XHCI=BB:DD.F (x64, only with BOARD_IOMMU_CHECK=1): the xHCI
+#         controller the board check's DMA test (C1-C17) uses, if that
+#         function is one; default the first one found (-xhciBBDDF).
 # TSC_CHECK_TEST=1 (x64; default 0) builds the x64 image with the counter
 #         check's test mode (stub_x64.cc, CheckTsc): it does not require the
 #         invariant TSC flag, which QEMU's TCG does not offer; the cross-CPU
@@ -609,6 +621,19 @@ if ! [[ "$BOARD_COUNTDOWN_S" =~ ^[0-9]{1,2}$ ]]; then
 fi
 if ! [[ "$BOARD_IOMMU_DEVICE" =~ ^[0-9a-fA-F]{4}:[0-9a-fA-F]{4}$ ]]; then
   echo "BOARD_IOMMU_DEVICE: vendor:device in hex (as 10ec:8168), not $BOARD_IOMMU_DEVICE" >&2; exit 2
+fi
+BOARD_USB_CENSUS=${BOARD_USB_CENSUS:-0}
+case "$BOARD_USB_CENSUS" in 0|1) ;; *) echo "BOARD_USB_CENSUS: 0 or 1, not $BOARD_USB_CENSUS" >&2; exit 2 ;; esac
+BOARD_USB_LIVE_S=${BOARD_USB_LIVE_S:-60}
+if ! [[ "$BOARD_USB_LIVE_S" =~ ^[0-9]{1,3}$ ]] || [ "$BOARD_USB_LIVE_S" -lt 1 ] || [ "$BOARD_USB_LIVE_S" -gt 900 ]; then
+  echo "BOARD_USB_LIVE_S: 1 to 900 seconds, not $BOARD_USB_LIVE_S" >&2; exit 2
+fi
+BOARD_XHCI=${BOARD_XHCI:-}
+if [ -n "$BOARD_XHCI" ] && ! [[ "$BOARD_XHCI" =~ ^([0-9a-fA-F]{2}):([01][0-9a-fA-F])\.([0-7])$ ]]; then
+  echo "BOARD_XHCI: bus:device.function in hex (as 00:14.0), not $BOARD_XHCI" >&2; exit 2
+fi
+if { [ "$BOARD_USB_CENSUS" = 1 ] || [ -n "$BOARD_XHCI" ]; } && [ "$BOARD_IOMMU_CHECK" != 1 ]; then
+  echo "BOARD_USB_CENSUS and BOARD_XHCI: only with BOARD_IOMMU_CHECK=1" >&2; exit 2
 fi
 TSC_CHECK_TEST=${TSC_CHECK_TEST:-0}
 case "$TSC_CHECK_TEST" in 0|1) ;; *) echo "TSC_CHECK_TEST: 0 or 1, not $TSC_CHECK_TEST" >&2; exit 2 ;; esac
@@ -981,6 +1006,18 @@ isa_config() {
     cflags+=("-DKRAKEN_BOARD_READOUTS=$BOARD_READOUTS")
     cflags+=("-DKRAKEN_BOARD_COUNTDOWN_S=$BOARD_COUNTDOWN_S")
     cflags+=("-DKRAKEN_BOARD_DMA_TEST=$BOARD_DMA_TEST")
+    # The census and the controller choice add flags, a source and a
+    # directory suffix only when asked for: other images do not change.
+    if [ "$BOARD_USB_CENSUS" = 1 ]; then
+      d=$d-usbcensus
+      srcs+=(usb_census_x64)
+      cflags+=("-DKRAKEN_BOARD_USB_CENSUS=1" "-DKRAKEN_BOARD_USB_LIVE_S=$((10#$BOARD_USB_LIVE_S))")
+    fi
+    if [ -n "$BOARD_XHCI" ]; then
+      d=$d-xhci${BOARD_XHCI//[:.]/}
+      cflags+=("-DKRAKEN_BOARD_XHCI_BUS=0x${BOARD_XHCI:0:2}" "-DKRAKEN_BOARD_XHCI_DEV=0x${BOARD_XHCI:3:2}"
+               "-DKRAKEN_BOARD_XHCI_FN=${BOARD_XHCI:6:1}")
+    fi
     cflags+=("-DKRAKEN_TSC_CHECK_TEST=$TSC_CHECK_TEST")
     cflags+=("-DKRAKEN_TSC_CHECK_SKEW=${TSC_CHECK_SKEW}LL")
   fi

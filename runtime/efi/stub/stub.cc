@@ -30,6 +30,9 @@
 
 #include "stub.h"
 #include "debug.h"
+#if defined(KRAKEN_BOARD_USB_CENSUS) && KRAKEN_BOARD_USB_CENSUS
+#include "usb_census_x64.h"  // BOARD_USB_CENSUS=1 (build.sh): a board test image
+#endif
 
 /* Byte loops: -ffreestanding keeps clang from turning them back into calls
    to memset and memcpy. */
@@ -83,6 +86,10 @@ extern "C" EFI_STATUS EFIAPI efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE* st) {
     return s;
   }
 
+#if defined(KRAKEN_BOARD_USB_CENSUS) && KRAKEN_BOARD_USB_CENSUS
+  // The census's page 0 needs boot services (usb_census_x64.h).
+  UsbCensusBeforeExit(image, st);
+#endif
   EFIConOut(st, u"kraken efi stub: exiting boot services\r\n");
 
   UINTN size = 0, key = 0, dsize = 0;

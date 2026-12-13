@@ -15,6 +15,9 @@
 #include "pci_x64.h"
 #include "stub.h"  // halt_forever
 #include "x64_mmu.h"  // AllocatePages
+#if defined(KRAKEN_BOARD_USB_CENSUS) && KRAKEN_BOARD_USB_CENSUS
+#include "usb_census_x64.h"
+#endif
 
 #if !defined(KRAKEN_BOARD_IOMMU_CHECK) || !defined(KRAKEN_BOARD_IOMMU_VENDOR) || \
     !defined(KRAKEN_BOARD_IOMMU_DEVICE) || !defined(KRAKEN_BOARD_READOUTS) || \
@@ -899,6 +902,22 @@ void BoardIommuCheck() {
   Step("1 PCI walk (bus mastering off everywhere)");
   PciWalk w;
   WalkPci(kVendor, kDevice, &w, RtlFunctionSelector());
+#if defined(KRAKEN_BOARD_XHCI_BUS)
+  // BOARD_XHCI=BB:DD.F (build.sh): the DMA test's controller, if that
+  // function is an xHCI controller (class 0C0330h); else the first one.
+  {
+    PciFunctionId sel = {w.xhci.segment, KRAKEN_BOARD_XHCI_BUS, KRAKEN_BOARD_XHCI_DEV,
+                         KRAKEN_BOARD_XHCI_FN};
+    if (EcamFunction(sel.segment, sel.bus, sel.dev, sel.fn) != 0 && Cfg16(sel, 0) != 0xFFFF &&
+        (Cfg32(sel, 0x08) >> 8) == 0x0C0330) {
+      w.xhci = sel;
+      w.have_xhci = true;
+    }
+  }
+#endif
+#if defined(KRAKEN_BOARD_USB_CENSUS) && KRAKEN_BOARD_USB_CENSUS
+  UsbCensus();  // B-U1: before the read-outs and any VT-d write
+#endif
   if (KRAKEN_BOARD_READOUTS) {
     ReadOuts(w);
     Countdown(KRAKEN_BOARD_COUNTDOWN_S);
