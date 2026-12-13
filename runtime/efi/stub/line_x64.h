@@ -24,12 +24,25 @@
  * What a handler may do: read and write its env's cells and the shared
  * registers it holds, and call unpark (slot 4) and abort (slot 5). Any
  * other kernel routine ends the unit (runtime_x64.h, KRAKEN_KABI_GUARD),
- * and so does any exception in it (README, IST 1). Handlers do not nest:
+ * and so does any exception in it (TrapStub; exceptions run on their own
+ * IST, so the handler's frames on IST 1 stay whole for the report). Handlers do not nest:
  * an interrupt of the same vector during a run is taken after the EOI, and
  * the handler runs again.
  *
  * No collector scans the slots: when a collector runs, line slots must
  * become roots (their env words). None frees memory today.
+ *
+ * The timer line (TIMER_LINE_US=P, build.sh):
+ * a line with no device, made at boot when P != 0, owned by the BSP, and
+ * handed to the unit as the last (slot, line) pair of a version 4 or 5
+ * start block. While it is bound (rebind with code != 0) its entry is in
+ * the owner's deadline queue (thread_x64.h) and each expiry wakes the line
+ * as rebind does, with a self-IPI on its vector, so the handler runs
+ * through LineEntry like any line's, about every P microseconds; a period
+ * that has passed unseen is skipped, never caught up, so P times the runs
+ * never exceeds the time that went by. Rebind with code 0 takes the entry
+ * out: an unbound timer line causes no interrupt. Its runs are a unit's
+ * time source (a runtime property: no proved statement depends on it).
  */
 #ifndef KRAKEN_EFI_LINE_X64_H_
 #define KRAKEN_EFI_LINE_X64_H_
@@ -53,8 +66,14 @@ struct alignas(64) LineSlot {
 static_assert(offsetof(LineSlot, closure) == 16, "LineEntry loads it at 16");
 static_assert(offsetof(LineSlot, runs) == 56, "LineEntry counts at 56");
 
-// Lines the runtime can make.
-constexpr uint64_t kLines = 4;
+#if !defined(KRAKEN_LINE_SLOTS) || !defined(KRAKEN_TIMER_LINE_US)
+#error "build with runtime/efi/build.sh: it says how many lines (LINE_SLOTS) and the timer line's period"
+#endif
+
+// Lines the runtime can make (LINE_SLOTS, build.sh).
+constexpr uint64_t kLines = KRAKEN_LINE_SLOTS;
+// The timer line's period in microseconds (TIMER_LINE_US); 0: no timer line.
+constexpr uint64_t kTimerLineUs = KRAKEN_TIMER_LINE_US;
 
 // Makes a line on a new device vector (IrqAllocate, counted under `name`),
 // taken by the CPU with APIC id `owner`, with the closure {0, 0}. Returns
@@ -76,5 +95,10 @@ KRAKEN_SCC_ABI LineClosure SccRtRebind(uint64_t slot, uint64_t line, uint64_t co
 
 // For the line self-test: code in [lo, hi) may be bound too.
 void LineAllowCode(uint64_t lo, uint64_t hi);
+
+// The timer line: made on the first call when kTimerLineUs != 0, taken by
+// the CPU with APIC id `owner` (the BSP); null when kTimerLineUs is 0 or no
+// line is left. At boot, on the BSP, after the timer's calibration.
+LineSlot* TimerLine(uint32_t owner);
 
 #endif  // KRAKEN_EFI_LINE_X64_H_

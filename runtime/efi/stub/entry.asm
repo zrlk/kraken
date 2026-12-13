@@ -141,28 +141,40 @@ IdleLoopEnd:
   ; RIP           <- Top of stack for iretq.
   ; Error code
   ; Vector number <- RSP
-; A CPU exception (vectors 0-31), on the IST 1 stack: [rsp] the vector,
-; [rsp + 8] the error code (0 for the vectors without one), then the CPU's
-; frame, rip first. TrapStub (stub_x64.cc; Microsoft convention) reports it
-; in a trap frame and halts this CPU; it does not return.
+; A CPU exception (vectors 0-31), on its IST (5; NMI, #DF and #MC on 2-4;
+; stub_x64.cc, kExceptionIst): [rsp] the vector, [rsp + 8] the error code
+; (0 for the vectors without one), then the CPU's frame, rip first, the
+; interrupted rsp at [rsp + 40]. TrapStub (stub_x64.cc; Microsoft
+; convention; its fifth argument, the interrupted rsp, on the stack above
+; the shadow space) reports it in a trap frame and halts this CPU; it does
+; not return.
         extern TrapStub
 isr_stub:
   mov rcx, [rsp]       ; vector
   mov rdx, [rsp + 8]   ; error code
   mov r8, [rsp + 16]   ; rip
   mov r9, cr2
+  mov rax, [rsp + 40]  ; the interrupted rsp
   and rsp, -16
   cld                  ; the convention wants DF clear (isr_standard_stub)
-  sub rsp, 32          ; the callee's shadow space
+  sub rsp, 48          ; the callee's shadow space, its fifth argument, a pad
+  mov [rsp + 32], rax  ; the fifth argument
   call TrapStub
   jmp $
 
 extern InterruptStub
+extern ThreadPreemptCheck
+extern ThreadPreemptTail
 
 ; An interrupt (vectors 32-255), on the IST 1 stack: [rsp] the vector, then
 ; the CPU's frame, rip first. InterruptStub (stub_x64.cc; Microsoft
 ; convention) handles it and returns here; the registers the convention lets
-; it change (rax, rcx, rdx, r8-r11, xmm0-xmm5) are saved around it.
+; it change (rax, rcx, rdx, r8-r11, xmm0-xmm5) are saved around it. Then
+; ThreadPreemptCheck(frame) (thread_x64.cc, Microsoft convention; rcx = the
+; CPU's frame) says whether the interrupted thread is to be preempted
+; (Cpu::preempt_pending, gs:152); if so, once every register is the
+; interrupted code's again, the tail (runtime.asm, ThreadPreemptTail) saves
+; the thread instead of the iretq.
 ; The stack at the call: in 64-bit mode the CPU aligns rsp to 16 bytes before
 ; it pushes its frame of 5 qwords (SDM Vol. 3A 7.14.2, p. 7-21), so rsp = 8
 ; (mod 16) at the entry stub and 0 after its vector push. The 8-byte pad
@@ -181,6 +193,15 @@ isr_standard_stub:
   push r9
   push r10
   push r11 ; stack is now 16B aligned
+%ifdef KRAKEN_DRIVE_POLICY
+  ; No handler runs with a drive's breakpoints armed (a line's
+  ; handler is unit code); the exit below arms them again.
+  cmp qword [gs:DRIVE_ACTIVE], 0
+  je .dr7_off
+  xor r11d, r11d
+  mov dr7, r11
+.dr7_off:
+%endif
   sub rsp, 0x60
   movdqa [rsp], xmm0
   movdqa [rsp + 0x10], xmm1
@@ -191,6 +212,13 @@ isr_standard_stub:
   cld
   sub rsp, 32          ; the callee's shadow space
   call InterruptStub
+  lea rcx, [rsp + 200] ; the CPU's frame: past the shadow space (32), the
+                       ; xmm area (0x60), 7 registers, the pad and the vector
+%ifdef KRAKEN_DRIVE_POLICY
+  mov rdx, rbp         ; the interrupted rbp (callee-saved, so still the
+                       ; thread's: InterruptStub kept it), for the lookup
+%endif
+  call ThreadPreemptCheck
   add rsp, 32
   movdqa xmm0, [rsp]
   movdqa xmm1, [rsp + 0x10]
@@ -199,6 +227,15 @@ isr_standard_stub:
   movdqa xmm4, [rsp + 0x40]
   movdqa xmm5, [rsp + 0x50]
   add rsp, 0x60
+%ifdef KRAKEN_DRIVE_POLICY
+  ; A drive still live (not ended by the check) is armed again for
+  ; the thread the iretq returns to; r11 is restored just below.
+  cmp qword [gs:DRIVE_ACTIVE], 0
+  je .dr7_stays
+  mov r11, [gs:DRIVE_DR7]
+  mov dr7, r11
+.dr7_stays:
+%endif
   pop r11
   pop r10
   pop r9
@@ -207,57 +244,10 @@ isr_standard_stub:
   pop rcx
   pop rax
   add rsp, 0x10 ; pop vector qword
+  cmp qword [gs:152], 0  ; Cpu::preempt_pending
+  jne ThreadPreemptTail
   iretq
 
-; A page fault (vector 14), on the IST 1 stack: [rsp] 14, [rsp + 8] the
-; error code, [rsp + 16] rip. StackPageFault (stack_x64.cc; Microsoft
-; convention) maps the page if it is an uncommitted page of the running
-; thread's tier-2 stack, and then the faulting instruction runs again;
-; anything else goes to isr_stub, a trap frame and a halt. The registers the
-; convention lets StackPageFault change (rax, rcx, rdx, r8-r11, xmm0-xmm5)
-; are saved around it.
-        extern StackPageFault
-isr_page_fault:
-  push rax
-  push rcx
-  push rdx
-  push r8
-  push r9
-  push r10
-  push r11             ; rsp = 0 (mod 16): the CPU's frame, the error code,
-  sub rsp, 0x60        ; the vector and 7 registers
-  movdqa [rsp], xmm0
-  movdqa [rsp + 0x10], xmm1
-  movdqa [rsp + 0x20], xmm2
-  movdqa [rsp + 0x30], xmm3
-  movdqa [rsp + 0x40], xmm4
-  movdqa [rsp + 0x50], xmm5
-  mov rcx, cr2
-  mov rdx, [rsp + 0x60 + 64]  ; the error code
-  mov r8, [rsp + 0x60 + 72]   ; rip
-  mov r9, [rsp + 0x60 + 96]   ; the interrupted rsp
-  cld                  ; the convention wants DF clear; iretq restores RFLAGS
-  sub rsp, 32          ; the callee's shadow space
-  call StackPageFault
-  add rsp, 32
-  movdqa xmm0, [rsp]
-  movdqa xmm1, [rsp + 0x10]
-  movdqa xmm2, [rsp + 0x20]
-  movdqa xmm3, [rsp + 0x30]
-  movdqa xmm4, [rsp + 0x40]
-  movdqa xmm5, [rsp + 0x50]
-  add rsp, 0x60
-  test al, al
-  pop r11
-  pop r10
-  pop r9
-  pop r8
-  pop rdx
-  pop rcx
-  pop rax              ; pop leaves the flags as test set them
-  jz isr_stub          ; not a stack page: [rsp] is the vector, as isr_stub wants
-  add rsp, 16          ; the vector and the error code
-  iretq
 
 ; IrqCallHandler(rcx: handler, rdx: env, r8: vector), Microsoft convention:
 ; calls handler(env, vector) with the System V convention (irq_x64.h). Under
@@ -364,6 +354,71 @@ LineSwapClosure:
   movdqu [rcx], xmm0
   ret
 
+%ifdef KRAKEN_DRIVE_POLICY
+; The drive (thread_x64.cc, "The drive"): Cpu::drive_active and
+; Cpu::drive_dr7 (static_asserts there).
+DRIVE_ACTIVE equ 552
+DRIVE_DR7 equ 560
+        global DriveDbEntry
+        extern DriveStop
+; #DB (vector 1) under DRIVE_POLICY, a drive's stop, on IST 1 (stub_x64.cc,
+; the IDT: KRAKEN_DRIVE_DB_GATE, KRAKEN_DRIVE_DB_IST), so that its tail is the
+; interrupts' (ThreadPreemptTail drops IST 1's frames). That is sound only if
+; no #DB comes while an IST 1 frame is live, since the same IST restarts at
+; its top: the drive's breakpoints are execute breakpoints at unit
+; addresses only, never data breakpoints; every interrupt entry clears DR7
+; before its handler runs (isr_standard_stub), so a handler running
+; unit code cannot hit one; the interrupt gate clears TF; and nothing else
+; sets DR0-DR7 or TF in such an image. DriveStop (thread_x64.cc) stops the
+; system on a #DB that is not a stop in unit code on the thread's stack.
+; DR7 is cleared first; then as isr_standard_stub, with DriveStop(frame) for
+; InterruptStub and the check: it ends the drive and may set
+; Cpu::preempt_pending, and the tail saves the thread at the stop.
+DriveDbEntry:
+  push qword 1         ; the vector, as ISR_STANDARD pushes it
+  sub rsp, 8           ; the pad
+  push rax
+  push rcx
+  push rdx
+  push r8
+  push r9
+  push r10
+  push r11
+  xor r11d, r11d
+  mov dr7, r11
+  sub rsp, 0x60
+  movdqa [rsp], xmm0
+  movdqa [rsp + 0x10], xmm1
+  movdqa [rsp + 0x20], xmm2
+  movdqa [rsp + 0x30], xmm3
+  movdqa [rsp + 0x40], xmm4
+  movdqa [rsp + 0x50], xmm5
+  cld
+  sub rsp, 32
+  lea rcx, [rsp + 200] ; the CPU's frame, as in isr_standard_stub
+  mov rdx, rbp         ; the thread's rbp (nothing above changed it)
+  call DriveStop
+  add rsp, 32
+  movdqa xmm0, [rsp]
+  movdqa xmm1, [rsp + 0x10]
+  movdqa xmm2, [rsp + 0x20]
+  movdqa xmm3, [rsp + 0x30]
+  movdqa xmm4, [rsp + 0x40]
+  movdqa xmm5, [rsp + 0x50]
+  add rsp, 0x60
+  pop r11
+  pop r10
+  pop r9
+  pop r8
+  pop rdx
+  pop rcx
+  pop rax
+  add rsp, 0x10
+  cmp qword [gs:152], 0  ; Cpu::preempt_pending
+  jne ThreadPreemptTail
+  iretq
+%endif
+
 %macro ISR_STANDARD 1
   global InitIsr%1
   InitIsr%1:
@@ -411,11 +466,7 @@ LineSwapClosure:
   ISR_ERR 11       ; #NP Segment not present - Fault
   ISR_ERR 12       ; #SS Stack segment fault - Fault
   ISR_ERR 13       ; #GP General protection fault - Fault
-  ; 14 #PF Page fault - Fault: isr_page_fault (below)
-  global InitIsr14
-  InitIsr14:
-    push qword 14
-    jmp isr_page_fault
+  ISR_ERR 14       ; #PF Page fault - Fault: never resolved, a trap
   ISR_NOERR 15     ;     Mystery
   ISR_NOERR 16     ; #MF Math fault x87 - Fault
   ISR_ERR 17       ; #AC Alignment check - Fault (arr: 0)
