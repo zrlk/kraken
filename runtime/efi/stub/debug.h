@@ -139,7 +139,7 @@ __attribute__((always_inline)) static inline void disable_interrupts() {
    afterwards (x64: SFENCE drains the write-combining buffers, SDM 14.3.1;
    AArch64: DSB ST completes them. DMB ST would only order them before later
    stores and does not ensure their completion, Arm ARM B2.6.2; DSB does,
-   B2.6.9). */
+   Arm ARM B2.6.9). */
 __attribute__((always_inline)) static inline void write_combining_fence() {
 #if defined(__x86_64__)
   __asm__ volatile("sfence" ::: "memory");

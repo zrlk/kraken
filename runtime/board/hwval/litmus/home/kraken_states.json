@@ -25770,6 +25770,7 @@
    "verdict": "Sometimes"
   },
   "corpus/aarch64-views/MP+dmb.st+wb.litmus": {
+   "kraken_binary": "krakenlitmus_aarch64 md5 8c27d95a45ccfa928c4d78d8b047c1ca (Kraken 147dae44)",
    "kraken_cmd": [
     "krakenlitmus_aarch64",
     "-fuel",
@@ -25778,7 +25779,7 @@
    "name": "MP+dmb.st+wb",
    "options": [],
    "row": "corpus/aarch64-views",
-   "secs": 0.05,
+   "secs": 0.06,
    "states": [
     [
      "1:X0=0",
@@ -25790,11 +25791,15 @@
     ],
     [
      "1:X0=1",
+     "1:X5=0"
+    ],
+    [
+     "1:X0=1",
      "1:X5=1"
     ]
    ],
    "status": "match",
-   "verdict": "Never"
+   "verdict": "Sometimes"
   },
   "corpus/aarch64-views/MP+dmb.sts.litmus": {
    "kraken_cmd": [
@@ -56522,26 +56527,7 @@
    "verdict": "Sometimes"
   },
   "probe/dsbst/MP+dmb.st+dsb.ld.litmus": {
-   "kraken_alt": {
-    "binary": "krakenlitmus_aarch64 md5 8c27d95a45ccfa928c4d78d8b047c1ca",
-    "label": "Kraken f676c1f2 with the pending write-back dependency fix (uncommitted)",
-    "states": [
-     [
-      "1:X0=0",
-      "1:X2=0"
-     ],
-     [
-      "1:X0=0",
-      "1:X2=1"
-     ],
-     [
-      "1:X0=1",
-      "1:X2=1"
-     ]
-    ],
-    "verdict": "Never"
-   },
-   "kraken_binary": "krakenlitmus_aarch64 md5 6f52a54dc86a9697e87f923405ef850b (Kraken f676c1f2)",
+   "kraken_binary": "krakenlitmus_aarch64 md5 8c27d95a45ccfa928c4d78d8b047c1ca (Kraken 147dae44)",
    "kraken_cmd": [
     "krakenlitmus_aarch64",
     "-fuel",
@@ -56550,7 +56536,7 @@
    "name": "MP+dmb.st+dsb.ld",
    "options": [],
    "row": "probe/dsbst",
-   "secs": 0.04,
+   "secs": 0.05,
    "states": [
     [
      "1:X0=0",
@@ -56569,30 +56555,7 @@
    "verdict": "Never"
   },
   "probe/dsbst/MP+dmb.st+wb.litmus": {
-   "kraken_alt": {
-    "binary": "krakenlitmus_aarch64 md5 8c27d95a45ccfa928c4d78d8b047c1ca",
-    "label": "Kraken f676c1f2 with the pending write-back dependency fix (uncommitted)",
-    "states": [
-     [
-      "1:X0=0",
-      "1:X5=0"
-     ],
-     [
-      "1:X0=0",
-      "1:X5=1"
-     ],
-     [
-      "1:X0=1",
-      "1:X5=0"
-     ],
-     [
-      "1:X0=1",
-      "1:X5=1"
-     ]
-    ],
-    "verdict": "Sometimes"
-   },
-   "kraken_binary": "krakenlitmus_aarch64 md5 6f52a54dc86a9697e87f923405ef850b (Kraken f676c1f2)",
+   "kraken_binary": "krakenlitmus_aarch64 md5 8c27d95a45ccfa928c4d78d8b047c1ca (Kraken 147dae44)",
    "kraken_cmd": [
     "krakenlitmus_aarch64",
     "-fuel",
@@ -56601,7 +56564,7 @@
    "name": "MP+dmb.st+wb",
    "options": [],
    "row": "probe/dsbst",
-   "secs": 0.07,
+   "secs": 0.05,
    "states": [
     [
      "1:X0=0",
@@ -56613,33 +56576,18 @@
     ],
     [
      "1:X0=1",
+     "1:X5=0"
+    ],
+    [
+     "1:X0=1",
      "1:X5=1"
     ]
    ],
    "status": "kraken only (kit-local probe)",
-   "verdict": "Never"
+   "verdict": "Sometimes"
   },
   "probe/dsbst/R+dmb.st+dsb.st.litmus": {
-   "kraken_alt": {
-    "binary": "krakenlitmus_aarch64 md5 8c27d95a45ccfa928c4d78d8b047c1ca",
-    "label": "Kraken f676c1f2 with the pending write-back dependency fix (uncommitted)",
-    "states": [
-     [
-      "1:X2=0",
-      "[y]=1"
-     ],
-     [
-      "1:X2=1",
-      "[y]=1"
-     ],
-     [
-      "1:X2=1",
-      "[y]=2"
-     ]
-    ],
-    "verdict": "Never"
-   },
-   "kraken_binary": "krakenlitmus_aarch64 md5 6f52a54dc86a9697e87f923405ef850b (Kraken f676c1f2)",
+   "kraken_binary": "krakenlitmus_aarch64 md5 8c27d95a45ccfa928c4d78d8b047c1ca (Kraken 147dae44)",
    "kraken_cmd": [
     "krakenlitmus_aarch64",
     "-fuel",
@@ -56648,7 +56596,7 @@
    "name": "R+dmb.st+dsb.st",
    "options": [],
    "row": "probe/dsbst",
-   "secs": 0.04,
+   "secs": 0.05,
    "states": [
     [
      "1:X2=0",
@@ -56667,26 +56615,7 @@
    "verdict": "Never"
   },
   "probe/dsbst/R+dsb.sts.litmus": {
-   "kraken_alt": {
-    "binary": "krakenlitmus_aarch64 md5 8c27d95a45ccfa928c4d78d8b047c1ca",
-    "label": "Kraken f676c1f2 with the pending write-back dependency fix (uncommitted)",
-    "states": [
-     [
-      "1:X2=0",
-      "[y]=1"
-     ],
-     [
-      "1:X2=1",
-      "[y]=1"
-     ],
-     [
-      "1:X2=1",
-      "[y]=2"
-     ]
-    ],
-    "verdict": "Never"
-   },
-   "kraken_binary": "krakenlitmus_aarch64 md5 6f52a54dc86a9697e87f923405ef850b (Kraken f676c1f2)",
+   "kraken_binary": "krakenlitmus_aarch64 md5 8c27d95a45ccfa928c4d78d8b047c1ca (Kraken 147dae44)",
    "kraken_cmd": [
     "krakenlitmus_aarch64",
     "-fuel",
@@ -56695,7 +56624,7 @@
    "name": "R+dsb.sts",
    "options": [],
    "row": "probe/dsbst",
-   "secs": 0.04,
+   "secs": 0.05,
    "states": [
     [
      "1:X2=0",
@@ -56714,30 +56643,7 @@
    "verdict": "Never"
   },
   "probe/dsbst/SB+dsb.lds.litmus": {
-   "kraken_alt": {
-    "binary": "krakenlitmus_aarch64 md5 8c27d95a45ccfa928c4d78d8b047c1ca",
-    "label": "Kraken f676c1f2 with the pending write-back dependency fix (uncommitted)",
-    "states": [
-     [
-      "0:X3=0",
-      "1:X3=0"
-     ],
-     [
-      "0:X3=0",
-      "1:X3=1"
-     ],
-     [
-      "0:X3=1",
-      "1:X3=0"
-     ],
-     [
-      "0:X3=1",
-      "1:X3=1"
-     ]
-    ],
-    "verdict": "Sometimes"
-   },
-   "kraken_binary": "krakenlitmus_aarch64 md5 6f52a54dc86a9697e87f923405ef850b (Kraken f676c1f2)",
+   "kraken_binary": "krakenlitmus_aarch64 md5 8c27d95a45ccfa928c4d78d8b047c1ca (Kraken 147dae44)",
    "kraken_cmd": [
     "krakenlitmus_aarch64",
     "-fuel",
@@ -56769,26 +56675,7 @@
    "verdict": "Sometimes"
   },
   "probe/dsbst/SB+dsb.st+dsb.sy.litmus": {
-   "kraken_alt": {
-    "binary": "krakenlitmus_aarch64 md5 8c27d95a45ccfa928c4d78d8b047c1ca",
-    "label": "Kraken f676c1f2 with the pending write-back dependency fix (uncommitted)",
-    "states": [
-     [
-      "0:X3=0",
-      "1:X3=1"
-     ],
-     [
-      "0:X3=1",
-      "1:X3=0"
-     ],
-     [
-      "0:X3=1",
-      "1:X3=1"
-     ]
-    ],
-    "verdict": "Never"
-   },
-   "kraken_binary": "krakenlitmus_aarch64 md5 6f52a54dc86a9697e87f923405ef850b (Kraken f676c1f2)",
+   "kraken_binary": "krakenlitmus_aarch64 md5 8c27d95a45ccfa928c4d78d8b047c1ca (Kraken 147dae44)",
    "kraken_cmd": [
     "krakenlitmus_aarch64",
     "-fuel",
@@ -56816,26 +56703,7 @@
    "verdict": "Never"
   },
   "probe/dsbst/SB+dsb.sts.litmus": {
-   "kraken_alt": {
-    "binary": "krakenlitmus_aarch64 md5 8c27d95a45ccfa928c4d78d8b047c1ca",
-    "label": "Kraken f676c1f2 with the pending write-back dependency fix (uncommitted)",
-    "states": [
-     [
-      "0:X3=0",
-      "1:X3=1"
-     ],
-     [
-      "0:X3=1",
-      "1:X3=0"
-     ],
-     [
-      "0:X3=1",
-      "1:X3=1"
-     ]
-    ],
-    "verdict": "Never"
-   },
-   "kraken_binary": "krakenlitmus_aarch64 md5 6f52a54dc86a9697e87f923405ef850b (Kraken f676c1f2)",
+   "kraken_binary": "krakenlitmus_aarch64 md5 8c27d95a45ccfa928c4d78d8b047c1ca (Kraken 147dae44)",
    "kraken_cmd": [
     "krakenlitmus_aarch64",
     "-fuel",
@@ -56863,26 +56731,7 @@
    "verdict": "Never"
   },
   "probe/wb/MP+dmb.st+addr.litmus": {
-   "kraken_alt": {
-    "binary": "krakenlitmus_aarch64 md5 8c27d95a45ccfa928c4d78d8b047c1ca",
-    "label": "Kraken f676c1f2 with the pending write-back dependency fix (uncommitted)",
-    "states": [
-     [
-      "1:X0=0",
-      "1:X4=0"
-     ],
-     [
-      "1:X0=0",
-      "1:X4=1"
-     ],
-     [
-      "1:X0=1",
-      "1:X4=1"
-     ]
-    ],
-    "verdict": "Never"
-   },
-   "kraken_binary": "krakenlitmus_aarch64 md5 6f52a54dc86a9697e87f923405ef850b (Kraken f676c1f2)",
+   "kraken_binary": "krakenlitmus_aarch64 md5 8c27d95a45ccfa928c4d78d8b047c1ca (Kraken 147dae44)",
    "kraken_cmd": [
     "krakenlitmus_aarch64",
     "-fuel",
@@ -56910,36 +56759,45 @@
    "verdict": "Never"
   },
   "probe/wb/MP+dmb.st+ldr-wb.litmus": {
-   "kraken_alt": {
-    "binary": "krakenlitmus_aarch64 md5 8c27d95a45ccfa928c4d78d8b047c1ca",
-    "label": "Kraken f676c1f2 with the pending write-back dependency fix (uncommitted)",
-    "states": [
-     [
-      "1:X0=0",
-      "1:X5=0"
-     ],
-     [
-      "1:X0=0",
-      "1:X5=1"
-     ],
-     [
-      "1:X0=1",
-      "1:X5=0"
-     ],
-     [
-      "1:X0=1",
-      "1:X5=1"
-     ]
-    ],
-    "verdict": "Sometimes"
-   },
-   "kraken_binary": "krakenlitmus_aarch64 md5 6f52a54dc86a9697e87f923405ef850b (Kraken f676c1f2)",
+   "kraken_binary": "krakenlitmus_aarch64 md5 8c27d95a45ccfa928c4d78d8b047c1ca (Kraken 147dae44)",
    "kraken_cmd": [
     "krakenlitmus_aarch64",
     "-fuel",
     "64"
    ],
    "name": "MP+dmb.st+ldr-wb",
+   "options": [],
+   "row": "probe/wb",
+   "secs": 0.04,
+   "states": [
+    [
+     "1:X0=0",
+     "1:X5=0"
+    ],
+    [
+     "1:X0=0",
+     "1:X5=1"
+    ],
+    [
+     "1:X0=1",
+     "1:X5=0"
+    ],
+    [
+     "1:X0=1",
+     "1:X5=1"
+    ]
+   ],
+   "status": "kraken only (kit-local probe)",
+   "verdict": "Sometimes"
+  },
+  "probe/wb/MP+dmb.st+str-po.litmus": {
+   "kraken_binary": "krakenlitmus_aarch64 md5 8c27d95a45ccfa928c4d78d8b047c1ca (Kraken 147dae44)",
+   "kraken_cmd": [
+    "krakenlitmus_aarch64",
+    "-fuel",
+    "64"
+   ],
+   "name": "MP+dmb.st+str-po",
    "options": [],
    "row": "probe/wb",
    "secs": 0.05,
@@ -56964,40 +56822,17 @@
    "status": "kraken only (kit-local probe)",
    "verdict": "Sometimes"
   },
-  "probe/wb/MP+dmb.st+str-po.litmus": {
-   "kraken_alt": {
-    "binary": "krakenlitmus_aarch64 md5 8c27d95a45ccfa928c4d78d8b047c1ca",
-    "label": "Kraken f676c1f2 with the pending write-back dependency fix (uncommitted)",
-    "states": [
-     [
-      "1:X0=0",
-      "1:X5=0"
-     ],
-     [
-      "1:X0=0",
-      "1:X5=1"
-     ],
-     [
-      "1:X0=1",
-      "1:X5=0"
-     ],
-     [
-      "1:X0=1",
-      "1:X5=1"
-     ]
-    ],
-    "verdict": "Sometimes"
-   },
-   "kraken_binary": "krakenlitmus_aarch64 md5 6f52a54dc86a9697e87f923405ef850b (Kraken f676c1f2)",
+  "probe/wb/MP+dmb.st+wb.litmus": {
+   "kraken_binary": "krakenlitmus_aarch64 md5 8c27d95a45ccfa928c4d78d8b047c1ca (Kraken 147dae44)",
    "kraken_cmd": [
     "krakenlitmus_aarch64",
     "-fuel",
     "64"
    ],
-   "name": "MP+dmb.st+str-po",
+   "name": "MP+dmb.st+wb",
    "options": [],
    "row": "probe/wb",
-   "secs": 0.04,
+   "secs": 0.05,
    "states": [
     [
      "1:X0=0",
@@ -57019,82 +56854,8 @@
    "status": "kraken only (kit-local probe)",
    "verdict": "Sometimes"
   },
-  "probe/wb/MP+dmb.st+wb.litmus": {
-   "kraken_alt": {
-    "binary": "krakenlitmus_aarch64 md5 8c27d95a45ccfa928c4d78d8b047c1ca",
-    "label": "Kraken f676c1f2 with the pending write-back dependency fix (uncommitted)",
-    "states": [
-     [
-      "1:X0=0",
-      "1:X5=0"
-     ],
-     [
-      "1:X0=0",
-      "1:X5=1"
-     ],
-     [
-      "1:X0=1",
-      "1:X5=0"
-     ],
-     [
-      "1:X0=1",
-      "1:X5=1"
-     ]
-    ],
-    "verdict": "Sometimes"
-   },
-   "kraken_binary": "krakenlitmus_aarch64 md5 6f52a54dc86a9697e87f923405ef850b (Kraken f676c1f2)",
-   "kraken_cmd": [
-    "krakenlitmus_aarch64",
-    "-fuel",
-    "64"
-   ],
-   "name": "MP+dmb.st+wb",
-   "options": [],
-   "row": "probe/wb",
-   "secs": 0.04,
-   "states": [
-    [
-     "1:X0=0",
-     "1:X5=0"
-    ],
-    [
-     "1:X0=0",
-     "1:X5=1"
-    ],
-    [
-     "1:X0=1",
-     "1:X5=1"
-    ]
-   ],
-   "status": "kraken only (kit-local probe)",
-   "verdict": "Never"
-  },
   "probe/wb/MP+dmb.st+wb8.litmus": {
-   "kraken_alt": {
-    "binary": "krakenlitmus_aarch64 md5 8c27d95a45ccfa928c4d78d8b047c1ca",
-    "label": "Kraken f676c1f2 with the pending write-back dependency fix (uncommitted)",
-    "states": [
-     [
-      "1:X0=0",
-      "1:X5=0"
-     ],
-     [
-      "1:X0=0",
-      "1:X5=1"
-     ],
-     [
-      "1:X0=1",
-      "1:X5=0"
-     ],
-     [
-      "1:X0=1",
-      "1:X5=1"
-     ]
-    ],
-    "verdict": "Sometimes"
-   },
-   "kraken_binary": "krakenlitmus_aarch64 md5 6f52a54dc86a9697e87f923405ef850b (Kraken f676c1f2)",
+   "kraken_binary": "krakenlitmus_aarch64 md5 8c27d95a45ccfa928c4d78d8b047c1ca (Kraken 147dae44)",
    "kraken_cmd": [
     "krakenlitmus_aarch64",
     "-fuel",
@@ -57103,7 +56864,7 @@
    "name": "MP+dmb.st+wb8",
    "options": [],
    "row": "probe/wb",
-   "secs": 0.08,
+   "secs": 0.05,
    "states": [
     [
      "1:X0=0",
@@ -57115,37 +56876,18 @@
     ],
     [
      "1:X0=1",
+     "1:X5=0"
+    ],
+    [
+     "1:X0=1",
      "1:X5=1"
     ]
    ],
    "status": "kraken only (kit-local probe)",
-   "verdict": "Never"
+   "verdict": "Sometimes"
   },
   "probe/wb/MP+dmb.st+wbpre.litmus": {
-   "kraken_alt": {
-    "binary": "krakenlitmus_aarch64 md5 8c27d95a45ccfa928c4d78d8b047c1ca",
-    "label": "Kraken f676c1f2 with the pending write-back dependency fix (uncommitted)",
-    "states": [
-     [
-      "1:X0=0",
-      "1:X5=0"
-     ],
-     [
-      "1:X0=0",
-      "1:X5=1"
-     ],
-     [
-      "1:X0=1",
-      "1:X5=0"
-     ],
-     [
-      "1:X0=1",
-      "1:X5=1"
-     ]
-    ],
-    "verdict": "Sometimes"
-   },
-   "kraken_binary": "krakenlitmus_aarch64 md5 6f52a54dc86a9697e87f923405ef850b (Kraken f676c1f2)",
+   "kraken_binary": "krakenlitmus_aarch64 md5 8c27d95a45ccfa928c4d78d8b047c1ca (Kraken 147dae44)",
    "kraken_cmd": [
     "krakenlitmus_aarch64",
     "-fuel",
@@ -57154,7 +56896,7 @@
    "name": "MP+dmb.st+wbpre",
    "options": [],
    "row": "probe/wb",
-   "secs": 0.04,
+   "secs": 0.07,
    "states": [
     [
      "1:X0=0",
@@ -57166,11 +56908,15 @@
     ],
     [
      "1:X0=1",
+     "1:X5=0"
+    ],
+    [
+     "1:X0=1",
      "1:X5=1"
     ]
    ],
    "status": "kraken only (kit-local probe)",
-   "verdict": "Never"
+   "verdict": "Sometimes"
   },
   "weakcore/aarch64-acq/MP+dmb+rfi-acq.litmus": {
    "cat": {

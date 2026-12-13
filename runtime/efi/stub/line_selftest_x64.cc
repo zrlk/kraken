@@ -25,7 +25,6 @@ struct LineTestEnv {
   uint64_t fault;      // an address that faults
 };
 
-extern uint64_t gParkCalls, gParkSpuriousWakes;  // runtime_x64.cc
 extern "C" const uint64_t gIsrStackBytes;        // stub_x64.cc
 
 static LineSlot* gTestLine = nullptr;
@@ -99,9 +98,9 @@ KRAKEN_SCC_ABI void LineSelfTestMain(SccTcb* self, const SccStartBlock*) {
   LineClosure old = rebind(slot, s->line, code, reinterpret_cast<uint64_t>(&env1));
   Check(old.code == 0 && old.env == 0, "rebind 1 returns the closure {0, 0}");
   Check(env1.runs == 1 && s->runs == 1, "rebind 1 ran the handler once, before returning");
-  uint64_t calls = gParkCalls;
+  uint64_t calls = readgsqword(offsetof(Cpu, park_calls));
   park();  // the handler's unpark left the permit set
-  Check(gParkCalls == calls + 1, "park returned on the permit the bind run's unpark set");
+  Check(readgsqword(offsetof(Cpu, park_calls)) == calls + 1, "park returned on the permit the bind run's unpark set");
 
   // The handler interrupting thread code.
   auto lapic = reinterpret_cast<volatile uint32_t*>(readgsqword(offsetof(Cpu, lapic)));
@@ -116,11 +115,11 @@ KRAKEN_SCC_ABI void LineSelfTestMain(SccTcb* self, const SccStartBlock*) {
   // the timer kicks the line 200 ticks from now (the timer re-arms with a
   // count of 1, so a tick is short), by when park has halted: the check
   // needs a spurious wake, the timer's, before the handler's.
-  uint64_t spurious = gParkSpuriousWakes;
+  uint64_t spurious = readgsqword(offsetof(Cpu, park_spurious));
   __atomic_store_n(&gKickTicks, 200, __ATOMIC_RELAXED);
   mask = LineTestPark(gKabi.routine[kSccRtPark]);
   Mask("parked:", mask);
-  Check(mask == 0 && env1.runs == 3 && gParkSpuriousWakes > spurious,
+  Check(mask == 0 && env1.runs == 3 && readgsqword(offsetof(Cpu, park_spurious)) > spurious,
         "the handler unparked the parked thread; rbx, rbp, r12-r15, rsp and ymm7 kept");
 
   // The second bind returns the first closure, and runs the new one once.

@@ -496,7 +496,17 @@ bool FindVirtioNet(VirtioNetFn* out) {
  * -------------------------------------------------------------------- */
 
 constexpr uint16_t kRealtekVendor = 0x10EC;
-constexpr uint16_t kRtl8168Device = 0x8168;
+#if !defined(KRAKEN_RTL_CHIP) || (KRAKEN_RTL_CHIP != 0x8168 && KRAKEN_RTL_CHIP != 0x8125)
+#error "build with runtime/efi/build.sh: it says which Realtek chip the unit drives (RTL_CHIP)"
+#endif
+// The device ID taken (build.sh, RTL_CHIP): 8168, or 8125 for the RTL8125
+// variant (start.h); the names below stay the RTL8168's.
+constexpr uint16_t kRtl8168Device = KRAKEN_RTL_CHIP;
+#if KRAKEN_RTL_CHIP == 0x8125
+#define KRAKEN_RTL_ID "10ec:8125"
+#else
+#define KRAKEN_RTL_ID "10ec:8168"
+#endif
 constexpr uint32_t kRtl8168Bar = 2;  // its registers (BAR 0: port I/O, BAR 4: MSI-X)
 
 #if !defined(KRAKEN_RTL_FUNCTION) || !defined(KRAKEN_RTL_FUNCTION_BUS) || \
@@ -512,9 +522,60 @@ constexpr PciFunctionId kRtlFunction = {0, KRAKEN_RTL_FUNCTION_BUS, KRAKEN_RTL_F
 
 const PciFunctionId* RtlFunctionSelector() { return KRAKEN_RTL_FUNCTION ? &kRtlFunction : nullptr; }
 
+#if KRAKEN_RTL_CHIP == 0x8125
+// Shows the 6 bytes at `at` in BAR 2 (bar, mapped uncached), in byte order,
+// as "rtl8125: <what> <12 hex digits>"; returns whether they are neither all
+// zeros nor all ones.
+static bool ShowRtl8125Address(uint64_t bar, const char* what, uint64_t at) {
+  bool zeros = true, ones = true;
+  DisplayString("rtl8125: ");
+  DisplayString(what);
+  DisplayString(" ");
+  for (uint64_t i = 0; i < 6; ++i) {
+    uint8_t b = *reinterpret_cast<volatile uint8_t*>(bar + at + i);
+    zeros = zeros && b == 0;
+    ones = ones && b == 0xFF;
+    DisplayHex(b, 2);
+  }
+  DisplayString("\n");
+  return !zeros && !ones;
+}
+
+// The RTL8125's MAC address and MCU register as the firmware left them,
+// shown before the unit runs (byte reads only; nothing is written).
+// MCU (0xd3): Linux clears its bit 7, NOW_IS_OOB, in rtl_hw_init_8125
+// (drivers/net/ethernet/realtek/r8169_main.c); the unit cannot reach it, so
+// a set bit 7 (the chip left to its out-of-band firmware) is shown here.
+// MAC0 (0x00), which the unit reads and checks, and, when that holds all
+// zeros or all ones, MAC0_BKP (0x19e0), where Linux reads the address first
+// on this chip (rtl_read_mac_address). The unit does not read MAC0_BKP:
+// with no address in MAC0 it ends with status 6.
+static void ShowRtl8125Mac(uint64_t bar, uint64_t size) {
+  constexpr uint64_t kMcu = 0xd3;
+  constexpr uint64_t kMac0Bkp = 0x19e0;
+  uint8_t mcu = *reinterpret_cast<volatile uint8_t*>(bar + kMcu);
+  DisplayString("rtl8125: MCU ");
+  DisplayHex(mcu, 2);
+  DisplayString((mcu & 0x80) != 0 && mcu != 0xFF
+                    ? " (NOW_IS_OOB set: the unit does not clear it)\n"
+                    : "\n");
+  if (ShowRtl8125Address(bar, "MAC0", 0)) return;
+  if (size < kMac0Bkp + 6) {
+    DisplayString("rtl8125: no address in MAC0, and BAR 2 does not reach MAC0_BKP: "
+                  "the unit will end with status 6\n");
+    return;
+  }
+  bool bkp = ShowRtl8125Address(bar, "MAC0_BKP", kMac0Bkp);
+  DisplayString(bkp ? "rtl8125: no address in MAC0, one in MAC0_BKP, which the unit does not "
+                      "read: it will end with status 6\n"
+                    : "rtl8125: no address in MAC0 or MAC0_BKP: the unit will end with status 6\n");
+}
+#endif
+
 // Sets up the function at c (FindRtl8168), or refuses it: says why and
 // returns false, with its command register as the firmware left it. No
-// register of the chip is read or written: the unit resets and initialises
+// register of the chip is written, and none is read except, in the RTL8125
+// build, the bytes ShowRtl8125Mac shows: the unit resets and initialises
 // it.
 static uint8_t FindCapability(ConfigSpace c, uint8_t id);
 
@@ -535,6 +596,9 @@ static bool SetupRtl8168(ConfigSpace c, Rtl8168Fn* out) {
   // Port I/O decoding off as well: the unit uses BAR 2 only.
   EnableMemoryDecoding(c, bar, size, c.r16(kCfgCommand),
                        kPCICommandIOEnable | kPCICommandBusMasterEnable, "rtl8168");
+#if KRAKEN_RTL_CHIP == 0x8125
+  ShowRtl8125Mac(bar, size);
+#endif
   KeepRequestsOrderedAndSnooped(c);
   out->cfg = c.base;
   out->bar = bar;
@@ -542,11 +606,15 @@ static bool SetupRtl8168(ConfigSpace c, Rtl8168Fn* out) {
   return true;
 }
 
-bool FindRtl8168(const PciFunctionId* select, Rtl8168Fn* out) {
+// The Realtek function FindRtl8168 and FindFnPkgFunction take: walks PCI as
+// FindRtl8168 says, fills in *out's address and returns whether there is a
+// 10ec:8168 (RTL_CHIP) at it, after saying which function it chose (or why
+// not), with its configuration space in *c.
+static bool WalkToRtl(const PciFunctionId* select, PciFunctionId* out, ConfigSpace* c_out) {
   PciWalk w;
   WalkPci(kRealtekVendor, kRtl8168Device, &w, select);
   if (!w.have_target && select == nullptr) {
-    DisplayString("rtl8168: no function 10ec:8168 found\n");
+    DisplayString("rtl8168: no function " KRAKEN_RTL_ID " found\n");
     return false;
   }
   out->segment = w.target.segment;
@@ -556,6 +624,7 @@ bool FindRtl8168(const PciFunctionId* select, Rtl8168Fn* out) {
   DisplayString("rtl8168: function ");
   DisplayBdf(out->bus, out->dev, out->fn);
   ConfigSpace c = {EcamFunction(out->segment, out->bus, out->dev, out->fn)};
+  *c_out = c;
   if (w.have_target) {
     DisplayString(" (");
     DisplayHex(c.r16(kCfgVendor), 4);
@@ -568,12 +637,214 @@ bool FindRtl8168(const PciFunctionId* select, Rtl8168Fn* out) {
   if (others > 0) {
     DisplayString(", ");
     DisplayUint64(others);
-    DisplayString(" other 10ec:8168 seen and not used");
+    DisplayString(" other " KRAKEN_RTL_ID " seen and not used");
   }
   DisplayString("\n");
   if (!w.have_target) return Refuse("rtl8168", "there is no function at the selected address");
-  if (!w.target_matches) return Refuse("rtl8168", "the selected function is not a 10ec:8168");
+  if (!w.target_matches) return Refuse("rtl8168", "the selected function is not a " KRAKEN_RTL_ID);
+  return true;
+}
+
+bool FindRtl8168(const PciFunctionId* select, Rtl8168Fn* out) {
+  PciFunctionId id;
+  ConfigSpace c;
+  if (!WalkToRtl(select, &id, &c)) return false;
+  out->segment = id.segment;
+  out->bus = id.bus;
+  out->dev = id.dev;
+  out->fn = id.fn;
   return SetupRtl8168(c, out);
+}
+
+/* ----------------------------------------------------------------------
+ * A function handed out as a window package (RAW_UNIT_START=fnpkg)
+ * -------------------------------------------------------------------- */
+
+// Sizes BAR `index` of the function at c for a window package: true with
+// its address and size for a memory BAR (32- or 64-bit; *is64 says which)
+// that the firmware assigned, a power of two from a page to kMaxUnitBar,
+// aligned to its size. Anything else is an empty slot (false), never a
+// refusal: a port I/O BAR, an unimplemented one, one without an address,
+// one smaller than a page (it may share its page with another function's
+// registers), one larger than kMaxUnitBar, or a misaligned one. Says on one
+// line what it found. The BAR and the command register are put back as
+// they were.
+static bool SizeFnPkgBar(ConfigSpace c, uint32_t index, uint64_t* bar_out, uint64_t* size_out,
+                         bool* is64) {
+  const uint32_t bar_lo_at = kCfgBar0 + 4 * index;
+  const uint32_t bar_hi_at = bar_lo_at + 4;
+  uint32_t lo = c.r32(bar_lo_at);
+  *is64 = false;
+  auto empty = [&](const char* why) {
+    DisplayString("fnpkg: BAR ");
+    DisplayUint64(index);
+    DisplayString(": empty (");
+    DisplayString(why);
+    DisplayString(")\n");
+    return false;
+  };
+  if (lo & kPCIBARIsIOspace) return empty("port I/O");
+  uint32_t type = lo & kPCIBARTypeMask;
+  if (type != kPCIBARType64 && type != kPCIBARType32) return empty("reserved memory type");
+  bool wide = type == kPCIBARType64;
+  if (wide && index == kSccPciBars - 1) return empty("a 64-bit BAR in the last slot");
+  uint32_t hi = wide ? c.r32(bar_hi_at) : 0;
+  uint16_t command = c.r16(kCfgCommand);
+  c.w16(kCfgCommand, command & ~(kPCICommandMemoryEnable | kPCICommandIOEnable));
+  c.w32(bar_lo_at, 0xFFFFFFFF);
+  if (wide) c.w32(bar_hi_at, 0xFFFFFFFF);
+  uint64_t mask = (wide ? uint64_t{c.r32(bar_hi_at)} << 32 : 0xFFFFFFFF00000000ull) |
+                  (c.r32(bar_lo_at) & ~0xFu);
+  c.w32(bar_lo_at, lo);
+  if (wide) c.w32(bar_hi_at, hi);
+  c.w16(kCfgCommand, command);
+  *is64 = wide;
+  if ((mask & 0xFFFFFFFFu) == 0) return empty("not implemented");
+  uint64_t bar = (uint64_t{hi} << 32) | (lo & ~0xFu);
+  uint64_t size = ~mask + 1;
+  if ((size & (size - 1)) != 0) return empty("no valid size");
+  DisplayString("fnpkg: BAR ");
+  DisplayUint64(index);
+  DisplayString(wide ? " (64-bit) at " : " (32-bit) at ");
+  DisplayUint64(bar);
+  DisplayString(" size ");
+  DisplayUint64(size);
+  DisplayString("\n");
+  if (bar == 0) return empty("no address: the firmware assigned none");
+  if (size < kPage) return empty("smaller than a page");
+  if (size > kMaxUnitBar) return empty("larger than 16 MiB");
+  if (bar % size != 0) return empty("not aligned to its size");
+  *bar_out = bar;
+  *size_out = size;
+  return true;
+}
+
+BarPieces CutBar(uint64_t size, uint64_t nholes, const uint64_t* hole_lo,
+                 const uint64_t* hole_hi) {
+  // The holes, clipped to [0, size), empty ones dropped, sorted by start
+  // (at most two), then merged where they touch or overlap.
+  uint64_t lo[2], hi[2], n = 0;
+  for (uint64_t i = 0; i < nholes && i < 2; ++i) {
+    uint64_t a = hole_lo[i] < size ? hole_lo[i] : size;
+    uint64_t b = hole_hi[i] < size ? hole_hi[i] : size;
+    if (a < b) {
+      lo[n] = a;
+      hi[n] = b;
+      ++n;
+    }
+  }
+  if (n == 2 && lo[1] < lo[0]) {
+    uint64_t t = lo[0];
+    lo[0] = lo[1];
+    lo[1] = t;
+    t = hi[0];
+    hi[0] = hi[1];
+    hi[1] = t;
+  }
+  if (n == 2 && lo[1] <= hi[0]) {
+    if (hi[1] > hi[0]) hi[0] = hi[1];
+    n = 1;
+  }
+  BarPieces p = {};
+  uint64_t at = 0;
+  for (uint64_t i = 0; i < n; ++i) {
+    if (at < lo[i]) {
+      p.lo[p.n] = at;
+      p.hi[p.n] = lo[i];
+      ++p.n;
+    }
+    at = hi[i];
+  }
+  if (at < size) {
+    p.lo[p.n] = at;
+    p.hi[p.n] = size;
+    ++p.n;
+  }
+  return p;
+}
+
+// Sets up the function at c for a window package (FindFnPkgFunction), or
+// refuses it: says why and returns false.
+static bool SetupFnPkg(ConfigSpace c, FnPkgFn* out) {
+  if ((c.r8(kCfgHeaderType) & 0x7F) != 0) return Refuse("fnpkg", "not a type 0 header");
+  // Its interrupts come as MSI or, with RTL_IRQ=msix, MSI-X, as SetupRtl8168.
+  if (KRAKEN_RTL_MSIX) {
+    if (FindCapability(c, kPCICapabilityMSIX) == 0) {
+      return Refuse("fnpkg", "no MSI-X capability (RTL_IRQ=msix)");
+    }
+  } else if (FindCapability(c, kPCICapabilityMSI) == 0) {
+    return Refuse("fnpkg", "no MSI capability");
+  }
+  uint64_t mapped = 0;
+  for (uint32_t i = 0; i < kSccPciBars; ++i) {
+    out->bars[i] = {};
+    uint64_t bar, size;
+    bool is64;
+    if (SizeFnPkgBar(c, i, &bar, &size, &is64)) {
+      out->bars[i] = {bar, size};
+      MapUncached(bar, bar + size);  // the kernel's own mapping, as EnableMemoryDecoding
+      ++mapped;
+    }
+    if (is64) ++i;  // its upper half's slot stays empty (start.h)
+  }
+  if (mapped == 0) return Refuse("fnpkg", "no usable memory BAR");
+  FlushTlbAndCaches();
+  // The MSI-X table and PBA, by exact byte ranges, which the pieces leave out.
+  out->have_msix = false;
+  uint8_t msix = FindCapability(c, kPCICapabilityMSIX);
+  if (msix != 0) {
+    uint32_t entries = (c.r16(msix + 2) & kPCIMSIXTableSizeMask) + 1;
+    uint32_t table = c.r32(msix + 4), pba = c.r32(msix + 8);
+    out->have_msix = true;
+    out->table_bir = table & kPCIMSIXBirMask;
+    out->table_lo = table & ~kPCIMSIXBirMask;
+    out->table_hi = out->table_lo + uint64_t{entries} * kPCIMSIXEntryBytes;
+    out->pba_bir = pba & kPCIMSIXBirMask;
+    out->pba_lo = pba & ~kPCIMSIXBirMask;
+    out->pba_hi = out->pba_lo + 8 * ((uint64_t{entries} + 63) / 64);
+    DisplayString("fnpkg: MSI-X table BAR ");
+    DisplayUint64(out->table_bir);
+    DisplayString(" [");
+    DisplayUint64(out->table_lo);
+    DisplayString(", ");
+    DisplayUint64(out->table_hi);
+    DisplayString("), PBA BAR ");
+    DisplayUint64(out->pba_bir);
+    DisplayString(" [");
+    DisplayUint64(out->pba_lo);
+    DisplayString(", ");
+    DisplayUint64(out->pba_hi);
+    DisplayString(")\n");
+  }
+  uint16_t command = c.r16(kCfgCommand);
+  uint16_t on = (command | kPCICommandMemoryEnable) &
+                ~(kPCICommandIOEnable | kPCICommandBusMasterEnable);
+  c.w16(kCfgCommand, on);
+  on = c.r16(kCfgCommand);  // completes the write (7.2.2)
+  DisplayString("fnpkg: command ");
+  DisplayHex(on, 4);
+  DisplayString(" (was ");
+  DisplayHex(command, 4);
+  DisplayString("): memory decoding on, I/O decoding off, bus mastering off\n");
+#if KRAKEN_RTL_CHIP == 0x8125
+  if (out->bars[kRtl8168Bar].size != 0) {
+    ShowRtl8125Mac(out->bars[kRtl8168Bar].bar, out->bars[kRtl8168Bar].size);
+  }
+#endif
+  KeepRequestsOrderedAndSnooped(c);
+  out->cfg = c.base;
+  return true;
+}
+
+bool FindFnPkgFunction(const PciFunctionId* select, FnPkgFn* out) {
+  PciFunctionId id;
+  ConfigSpace c;
+  if (!WalkToRtl(select, &id, &c)) return false;
+  out->segment = id.segment;
+  out->bus = id.bus;
+  out->dev = id.dev;
+  out->fn = id.fn;
+  return SetupFnPkg(c, out);
 }
 
 // The functions StartBusMastering turned bus mastering on for, for
@@ -582,17 +853,14 @@ bool FindRtl8168(const PciFunctionId* select, Rtl8168Fn* out) {
 static PciFunctionId gMastering[4];
 static uint64_t gMasteringCount = 0;
 
-BusMastering StartBusMastering(uint16_t segment, uint8_t bus, uint8_t dev, uint8_t fn) {
-  // From the function's bus up: the bridge (type 1 header) whose secondary
-  // bus that is, then the one above that bridge's own bus, until a bus no
-  // bridge leads to (the root bus of a host bridge, which need not be the
-  // first bus of the ECAM range: QEMU's pxb-pcie, for one, adds host
-  // bridges with their own root buses). A bridge forwards its secondary
-  // side's memory requests upstream only while its own Bus Master Enable is
-  // set (PCI Express Base Specification 6.0, 7.5.1.1.3), so each bridge on
-  // the path needs it as well. QEMU's bridges do (hw/pci/pci.c,
-  // pci_set_master: a bridge's bus-master address space, which its
-  // devices' DMA goes through, is enabled only with the bit).
+// The bridges between the function on `bus` of `segment` and the root of
+// its ECAM range, nearest first: the bridge (type 1 header) whose secondary
+// bus `bus` is, then the one above that bridge's own bus, until a bus no
+// bridge leads to (the root bus of a host bridge, which need not be the
+// first bus of the ECAM range: QEMU's pxb-pcie, for one, adds host bridges
+// with their own root buses). Calls visit(c) for each; returns how many.
+template <typename F>
+static uint64_t ForEachBridgeAbove(uint16_t segment, uint8_t bus, F visit) {
   uint64_t records = (gMcfg->header.length - sizeof(MCFG)) / sizeof(MCFGRecord);
   const auto* record = reinterpret_cast<const MCFGRecord*>(gMcfg + 1);
   // The bridge whose secondary bus is b, or a zero ConfigSpace.
@@ -620,7 +888,7 @@ BusMastering StartBusMastering(uint16_t segment, uint8_t bus, uint8_t dev, uint8
   for (uint64_t b = bus; b != 0;) {
     ConfigSpace c = bridge_to(b);
     if (c.base == 0) break;
-    c.w16(kCfgCommand, c.r16(kCfgCommand) | kPCICommandBusMasterEnable);
+    visit(c);
     ++bridges;
     // The bridge's own bus, from its ECAM address.
     b = 0x100;
@@ -633,6 +901,34 @@ BusMastering StartBusMastering(uint16_t segment, uint8_t bus, uint8_t dev, uint8
     }
     if (b == 0x100) break;
   }
+  return bridges;
+}
+
+bool BehindConventionalBridge(const PciFunctionId& f) {
+  bool conventional = false;
+  ForEachBridgeAbove(f.segment, f.bus, [&](ConfigSpace c) {
+    // A bridge without a PCI Express capability is a PCI-to-PCI bridge, and
+    // one whose Device/Port Type (PCI Express capability, bits 7:4 of the
+    // capabilities register at +2) is 7 is a PCI Express-to-PCI/PCI-X
+    // bridge (PCI Express Base Specification 6.0, 7.5.3.2): either may
+    // replace the requester id of what is behind it with its own (VT-d
+    // 5.1.1, 3.12.1, 3.12.2).
+    uint8_t x = FindCapability(c, kPCICapabilityExpress);
+    if (x == 0 || ((c.r16(x + 2) >> 4) & 0xF) == 7) conventional = true;
+  });
+  return conventional;
+}
+
+BusMastering StartBusMastering(uint16_t segment, uint8_t bus, uint8_t dev, uint8_t fn) {
+  // A bridge forwards its secondary side's memory requests upstream only
+  // while its own Bus Master Enable is set (PCI Express Base Specification
+  // 6.0, 7.5.1.1.3), so each bridge on the path needs it as well. QEMU's
+  // bridges do (hw/pci/pci.c, pci_set_master: a bridge's bus-master address
+  // space, which its devices' DMA goes through, is enabled only with the
+  // bit).
+  uint64_t bridges = ForEachBridgeAbove(segment, bus, [](ConfigSpace c) {
+    c.w16(kCfgCommand, c.r16(kCfgCommand) | kPCICommandBusMasterEnable);
+  });
   ConfigSpace c = {EcamFunction(segment, bus, dev, fn)};
   c.w16(kCfgCommand, c.r16(kCfgCommand) | kPCICommandBusMasterEnable);
   uint16_t command = c.r16(kCfgCommand);  // completes the write (7.2.2)
@@ -682,7 +978,7 @@ uint8_t FindCapability(const PciFunctionId& f, uint8_t id) {
   return FindCapability(ConfigSpace{EcamFunction(f.segment, f.bus, f.dev, f.fn)}, id);
 }
 
-MsiState EnableMsi(const PciFunctionId& f, uint8_t apic_id, uint8_t vector) {
+MsiState EnableMsi(const PciFunctionId& f, uint32_t address, uint16_t data) {
   ConfigSpace c = {EcamFunction(f.segment, f.bus, f.dev, f.fn)};
   MsiState s = {};
   s.cap = FindCapability(c, kPCICapabilityMSI);
@@ -698,14 +994,13 @@ MsiState EnableMsi(const PciFunctionId& f, uint8_t apic_id, uint8_t vector) {
   c.w16(kCfgCommand, c.r16(kCfgCommand) | kPCICommandInterruptDisable);
   uint16_t control = c.r16(s.cap + 2);
   c.w16(s.cap + 2, control & ~kPCIMSIEnable);
-  // Message Address: 0xFEE in bits 31:20, the destination APIC ID in bits
-  // 19:12, RH = 0 and DM = 0 (bits 3 and 2). Message Data: the vector in
-  // bits 7:0, delivery mode 000b (fixed), trigger mode 0 (edge).
+  // The message as DmarRemapInterrupt made it (remappable or compatibility
+  // format), in the lower 4 GiB: the upper address half, if any, is 0.
   const bool wide = (control & kPCIMSI64BitCapable) != 0;
   const uint32_t data_at = s.cap + (wide ? 0xC : 0x8);
-  c.w32(s.cap + 4, 0xFEE00000u | (uint32_t{apic_id} << 12));
+  c.w32(s.cap + 4, address);
   if (wide) c.w32(s.cap + 8, 0);
-  c.w16(data_at, vector);
+  c.w16(data_at, data);
   c.w16(s.cap + 2, (control & ~kPCIMSIMultipleMessageEnable) | kPCIMSIEnable);
   s.control = c.r16(s.cap + 2);
   s.address = c.r32(s.cap + 4) | (wide ? uint64_t{c.r32(s.cap + 8)} << 32 : 0);
@@ -734,8 +1029,8 @@ bool FindMsixTable(const PciFunctionId& f, const char* name, MsixTable* t) {
   return true;
 }
 
-MsixState EnableMsix(const PciFunctionId& f, const MsixTable& t, uint8_t apic_id,
-                     uint8_t vector) {
+MsixState EnableMsix(const PciFunctionId& f, const MsixTable& t, uint32_t address,
+                     uint32_t data) {
   ConfigSpace c = {EcamFunction(f.segment, f.bus, f.dev, f.fn)};
   MsixState s = {};
   auto entry = [&](uint32_t i, uint32_t word) {
@@ -759,9 +1054,9 @@ MsixState EnableMsix(const PciFunctionId& f, const MsixTable& t, uint8_t apic_id
     uint32_t vc = *entry(i, 3);
     *entry(i, 3) = vc | kPCIMSIXVectorMasked;
   }
-  *entry(0, 0) = 0xFEE00000u | (uint32_t{apic_id} << 12);
+  *entry(0, 0) = address;
   *entry(0, 1) = 0;
-  *entry(0, 2) = vector;
+  *entry(0, 2) = data;
   uint32_t vc0 = *entry(0, 3);
   *entry(0, 3) = vc0 & ~kPCIMSIXVectorMasked;
   c.w16(t.cap + 2, (c.r16(t.cap + 2) | kPCIMSIXEnable) & ~kPCIMSIXFunctionMask);

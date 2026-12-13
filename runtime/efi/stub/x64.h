@@ -13,6 +13,8 @@
 #include <stdint.h>     // clang's own header
 #include <x86intrin.h>  // clang's own header: _mm_pause, _wbinvd
 
+#include "sched_eevdf.h"  // RqQueue: the run queue
+
 static inline uint8_t inb(uint16_t port) {
   uint8_t v;
   __asm__ volatile("inb %w1, %b0" : "=a"(v) : "Nd"(port));
@@ -73,8 +75,10 @@ static inline void writecr4(uint64_t v) {
   __asm__ volatile("mov %0, %%cr4" : : "r"(v) : "memory");
 }
 
+constexpr uint64_t kCr0Wp = 1ULL << 16;  // supervisor writes obey read-only pages
 constexpr uint64_t kCr0Nw = 1ULL << 29;  // not write-through
 constexpr uint64_t kCr0Cd = 1ULL << 30;  // cache disable
+constexpr uint64_t kCr4Tsd = 1ULL << 2;     // rdtsc faults above CPL 0 (units run at CPL 0)
 constexpr uint64_t kCr4Pge = 1ULL << 7;     // global pages
 constexpr uint64_t kCr4La57 = 1ULL << 12;   // 5-level paging
 constexpr uint64_t kCr4Pcide = 1ULL << 17;  // process-context identifiers
@@ -218,6 +222,9 @@ constexpr uint32_t kLapicLogicalDestination = ((0xd0) >> 2);
 constexpr uint32_t kLapicDestinationFormat = ((0xe0) >> 2);
 /// @brief End of interrupt register.
 constexpr uint32_t kLapicEndOfInterrupt = ((0xB0) >> 2);
+/// @brief Interrupt request register, bits 0-31 (vector v: word
+/// kLapicIrr0 + 4 * (v / 32), bit v % 32; the eight words are 16 bytes apart).
+constexpr uint32_t kLapicIrr0 = ((0x200) >> 2);
 /// @brief Timer initial count.
 constexpr uint32_t kLapicTimerInitialCount = ((0x380) >> 2);
 
@@ -229,6 +236,19 @@ constexpr uint32_t kLapicTimerDivide = ((0x3e0) >> 2);
 constexpr uint32_t kGsBaseMSR = 0xC0000101;
 constexpr uint32_t kKernelGsBaseMSR = 0xC0000102;
 constexpr uint32_t kFsBaseMSR = 0xC0000100;
+
+/* One entry of a CPU's deadline queue (thread_x64.h, "The deadline
+   queue"): a TSC deadline, the queue's link, and what runs when it expires
+   (in the timer interrupt, interrupts masked; null: nothing, as for the
+   slice and its retry, whose work is the preemption check that follows).
+   Owned by its user; queued at most once. */
+struct TimerEntry {
+  uint64_t deadline;
+  TimerEntry* next;
+  void (*fire)(TimerEntry*);
+  uint64_t queued;  // 0, or the head of the queue it is in (timer_queue_x64.h)
+  uint64_t arg;
+};
 
 struct Cpu {
   /// The top of this cpu's kernel stack.
@@ -249,14 +269,78 @@ struct Cpu {
   uint8_t* small_alloc_slab;
   /// One past the end of the small alloc slab.
   uint8_t* small_alloc_slab_limit;
-  /// The current thread slab pointer. (TODO: this needs to be in a different virtual address range etc; this is a temporary hack.)
-  uint8_t* thread_slab;
-  /// One past the end of the thread slab.
-  uint8_t* thread_slab_limit;
   /// The first byte of the small alloc slab: what the allocator has handed
   /// out is [small_alloc_slab_start, small_alloc_slab) (the GC dump's heap
   /// range, gctab_x64.cc).
   uint8_t* small_alloc_slab_start;
+  /// The scheduler's per-CPU state (thread_x64.h). Touched with interrupts
+  /// masked on this CPU, but for wake_head, resched and wake_pushes, which
+  /// unpark changes from thread or handler context (runtime_x64.cc,
+  /// SccKabiEntry4); their offsets are fixed (static_asserts there).
+  /// The thread running on this CPU, or null.
+  struct SccTcb* current;
+  /// Free (the FIFO run queue's head and tail were here; the run queue is
+  /// Cpu::rq). Kept so that the %gs offsets after it stay.
+  uint64_t run_reserved[2];
+  /// Threads unparked while blocked: a lock-free stack (LIFO), linked
+  /// through SccTcb::wake_next, which unpark pushes onto and the scheduler
+  /// takes whole.
+  struct SccTcb* wake_head;
+  /// Nonzero once a thread is on the wake list: the next scheduling point
+  /// (a routine's return, park, exit, the idle loop) drains it.
+  uint64_t resched;
+  /// Counts: park calls, wakes from the idle wait that found nothing to
+  /// run, pushes onto the wake list.
+  uint64_t park_calls;
+  uint64_t park_spurious;
+  uint64_t wake_pushes;
+  /// Preemption (thread_x64.h, "Preemption"), with interrupts masked on
+  /// this CPU. The running thread's slice ends at this TSC value (set when
+  /// it starts to run with another runnable); the one-shot timer is armed
+  /// for it (nonzero) or not (0).
+  uint64_t slice_end;
+  uint64_t timer_armed;
+  /// Set by ThreadPreemptCheck at an interrupt's end when the interrupted
+  /// thread is to be preempted, with the save area it takes; read and
+  /// cleared by the interrupt stub's tail (entry.asm), which saves the
+  /// thread there. Offsets fixed (static_asserts in thread_x64.cc).
+  uint64_t preempt_pending;
+  uint8_t* preempt_area;
+  /// The save-area pool: free areas, linked through the word 64 bytes
+  /// below each (thread_x64.cc).
+  uint8_t* save_free;
+  /// Counts: preemptions at a slice's end and for a wake, preemptions
+  /// skipped for want of a save area, save areas made, and those held by
+  /// preempted threads now.
+  uint64_t preempt_slice;
+  uint64_t preempt_wake;
+  uint64_t preempt_no_area;
+  uint64_t save_areas;
+  uint64_t save_held;
+  /// The deadline queue (thread_x64.h), earliest first, equal deadlines in
+  /// insertion order; the one-shot timer is armed for its head (tickless:
+  /// disarmed when it is empty). With interrupts masked on this CPU. The
+  /// slice's end and its retry are two of its entries; dl_fired counts the
+  /// entries that expired.
+  TimerEntry* dl_head;
+  TimerEntry slice_entry;
+  TimerEntry retry_entry;
+  uint64_t dl_fired;
+  /// Bounded parks (PARK_BOUND_US; thread_x64.h): this CPU's parked
+  /// threads in park order, so in deadline order (linked through their
+  /// TCBs' kernel_spare words), the deadline-queue entry for the oldest,
+  /// and the parks a bound ended with no permit.
+  struct SccTcb* bound_head;
+  struct SccTcb* bound_tail;
+  TimerEntry bound_entry;
+  uint64_t bound_returns;
+  /// The run queue (thread_x64.h, "Scheduling"; sched_eevdf.h): its members
+  /// are the runnable threads, the running one and the delayed ones.
+  RqQueue rq;
+  /// Decisions that would switch (RqWouldSwitch) but found the interrupted
+  /// code not preemptable: in a routine or with interrupts masked (the
+  /// reschedule flag set), or kernel code on the thread's stack (retried).
+  uint64_t rq_switch_resched, rq_switch_retry;
 };
 
 #endif  // KRAKEN_EFI_X64_H_
