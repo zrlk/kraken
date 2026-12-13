@@ -21,6 +21,10 @@ while IFS= read -r s; do
   b=${s#"$HERE/s/"}; b=${b%.s}; mkdir -p "$OUT/$(dirname "$b")"
   if $CC -o "$OUT/$b" "$s" 2>/dev/null; then n=$((n+1)); else bad=$((bad+1)); echo "build failed: $b" >&2; fi
 done < <(find "$HERE/s" -name '*.s' | sort)
+# The dispatch bench's frame part (bench/bench_fence.c, trusted test code, not scc's; bench_run.sh).
+mkdir -p "$OUT/bench"
+if $CC -O2 -ffreestanding -fno-stack-protector -fno-builtin -o "$OUT/bench/bench_fence" "$HERE/bench/bench_fence.c" 2>/dev/null; then
+  n=$((n+1)); else bad=$((bad+1)); echo "build failed: bench/bench_fence" >&2; fi
 cp "$HERE/MANIFEST.sha256" "$OUT/MANIFEST.sha256"
 echo "built $n binaries, $bad failed, into $OUT"
 [ "$bad" = 0 ] || { echo "RESULT: BUILD FAILED (send this output)"; exit 1; }

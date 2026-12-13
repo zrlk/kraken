@@ -22,3 +22,16 @@ each one in the line above it. If RESULT ends with "(CHECKS-NOT-FIRING n)", then
 deliberately broken programs (the mutants, which must fail) did not fail on this machine.
 That means some checks did not work here, so a CLEAN result is not reliable: please send
 the log either way.
+
+Optional, after frame_run.sh (about 5 minutes): ./bench_run.sh
+It times the dispatch-path fence options (one CPU per core type, 5 interleaved runs of rows 0-4):
+  row 0 floor  str;ldr             row 1 (i)   str; dmb sy; ldar      row 2 (ii) str; dmb ish; ldar
+  row 3 (iii)  swpal; ldar         row 4 (iv)  stlr; ldar
+Each figure is per thousand store/load pairs on one hot line, so it is the best case (no contention)
+and an upper bound on what the fence adds to a dispatch. The loads are LDAR, never LDAPR (the
+store-to-load ordering argument needs LDAR). Cycles come from the perf cycle counter; if the
+kernel refuses it, the log says src=ns and gives nanoseconds instead. src=cyc needs
+perf_event_paranoid at 2 or lower (cat /proc/sys/kernel/perf_event_paranoid; the log records it):
+please note whether your sum: lines say src=cyc or src=ns. Each timed run is 20000000 loop trips
+(160 million pairs); the two counter reads and two clock reads around it cost well under 0.1 %.
+Send back the bench_fence_<host>_<time>.log file too; its last line is its checksum.
