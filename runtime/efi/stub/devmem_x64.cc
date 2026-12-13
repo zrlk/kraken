@@ -185,7 +185,7 @@ Mapping* LiveMapping(Mapping* map, uint64_t dev) {
 // in it (gRecordPending) until PublishRecord. Returns base, or 0 (saying
 // why as `what`'s refusal) with nothing taken or charged. Under gLock. The
 // range is not zeroed here: the caller zeroes it with ZeroTaken after
-// releasing gLock and before anything else can see it (K-6: the lock is
+// releasing gLock and before anything else can see it (so the lock is
 // not held for O(size) work).
 uint64_t PoolTake(const char* what, uint64_t size, uint64_t a, bool record) {
   uint64_t base = (gPoolNext + a - 1) & ~(a - 1);
@@ -198,7 +198,7 @@ uint64_t PoolTake(const char* what, uint64_t size, uint64_t a, bool record) {
     return 0;
   }
   // Charged last, when nothing else can refuse, so a refused creation
-  // charges nothing (R6.8): the allocation's bytes as 16-byte cells.
+  // charges nothing: the allocation's bytes as 16-byte cells.
   if (!HeapCharge(size / 16)) {
     Say(what, "the heap budget would be crossed");
     return 0;
@@ -508,6 +508,37 @@ bool UnmapLendable(Device* d, uint64_t q) {
 }
 
 }  // namespace
+
+void DevMemReportAtEnd() {
+  if (gLendHeads == nullptr) return;
+  uint64_t pages = gLendPoolBytes / kPage, made = 0, lent = 0, vouched = 0, out = 0, free = 0;
+  for (uint64_t i = 0; i < pages; ++i) {
+    if ((__atomic_load_n(&gLendHeads[i / 64], __ATOMIC_ACQUIRE) >> (i % 64) & 1) == 0) continue;
+    uint64_t was = StateWord(gLendPoolLo + (i + 1) * kPage);
+    ++made;
+    switch (was & kLendStateMask) {
+      case kLendLent:
+        ++lent;
+        if ((was & kLendVouched) != 0) ++vouched;
+        break;
+      case kLendHandedOut: ++out; break;
+      case kLendFree: ++free; break;
+      default: break;  // reserved: ln_new has not handed it out
+    }
+  }
+  if (made == 0) return;
+  DisplayString("devmem: lendable buffers at the unit's end: ");
+  DisplayUint64(made);
+  DisplayString(", lent ");
+  DisplayUint64(lent);
+  DisplayString(" (vouched ");
+  DisplayUint64(vouched);
+  DisplayString("), handed out ");
+  DisplayUint64(out);
+  DisplayString(", free ");
+  DisplayUint64(free);
+  DisplayString("\n");
+}
 
 KRAKEN_SCC_ABI uint64_t SccRtLnTry(uint64_t dev, uint64_t k) {
   Device* d = FindDevice(dev);

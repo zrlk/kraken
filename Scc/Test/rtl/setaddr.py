@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Sets the two addresses of a committed rtl_p/rtl_ps/rtl_pp text without a compiler (untrusted).
+"""Sets the two addresses of a committed rtl_p/rtl_ps/rtl_pp/rtl_p8125 text without a compiler (untrusted).
 
 Usage: setaddr.py IN OUT MY_IP PEER_IP
 
-IN is board/rtl_p_x64.s, board/rtl_ps_x64.s or board/rtl_pp_x64.s, the text the compiler
-of its header gives for the unit with the default addresses (myIp() 10.0.2.15, peerIp()
-10.0.2.2): scc --start for rtl_ps, the quality back end at level 5 with --be-noinline
-wc_myIp,wc_peerIp for rtl_p and rtl_pp (myIp() and peerIp() stay functions; their entry
+IN is board/rtl_p_x64.s, board/rtl_ps_x64.s, board/rtl_pp_x64.s or board/rtl_p8125_x64.s,
+the text the compiler of its header gives for the unit with the default addresses (myIp()
+10.0.2.15, peerIp() 10.0.2.2): scc --start for rtl_ps and rtl_p8125, the quality back end
+at level 5 with --be-noinline wc_myIp,wc_peerIp for rtl_p and rtl_pp (myIp() and peerIp() stay functions; their entry
 blocks are scc's), or board/rtl_p_tsc_x64.s or board/rtl_pp_tsc_x64.s, the same with
 --be-tsc wc_rxOne (the probes are placed around the calls of wc_rxOne only, with the size
 of their placeholders, so the reasoning below holds for them unchanged). OUT receives the text that compiler gives with myIp() and peerIp() set

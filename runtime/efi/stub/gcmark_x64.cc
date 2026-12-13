@@ -9,7 +9,7 @@
 #include "gcroots_x64.h"
 #include "runtime_x64.h"  // SccTcb, KRAKEN_SCC_ABI
 #include "start.h"        // SccStartBlock
-#include "windows_x64.h"  // kTcbWindowBase, kTcbWindowLimit
+#include "windows_x64.h"  // kSlotWindowBase, kSlotWindowBytes, kSlotStride, kTcbPrefix, kColourMask
 #include "x64.h"          // Cpu, readgsqword
 #include "x64_mmu.h"      // AllocatePages
 
@@ -38,7 +38,7 @@ constexpr uint64_t kHeaderField28 = (uint64_t{1} << 28) - 1;
 
 /* The header test (Scc/LAYOUT.md section 2, Scc.Obj.isHeader): a word is a
    header iff its low 3 bits are 111 and it is at least 2^8. No trace word
-   passes it (section 8): references and pinned addresses are 8-aligned or
+   passes it (Scc/LAYOUT.md section 8): references and pinned addresses are 8-aligned or
    0, a niche slot is at most 6, a niche arm's index is below 256. O(1); it
    checks the word at base - 8 before the masks below read it. */
 constexpr uint64_t kHeaderTag = 7, kHeaderFloor = uint64_t{1} << kHeaderNShift;
@@ -195,10 +195,16 @@ static void Fail(Collection* c, const SccGcRootLoc* l, const char* what,
    legitimately: memory the runtime owns and never moves or frees, which a
    collector does not trace (pinned). Returns its name, or nullptr. */
 static const char* RuntimeBlock(const SccTcb* tcb, uint64_t v) {
-  // A TCB, a pinned runtime block (Scc/LAYOUT.md section 7; ThreadId is
-  // its address): TCBs live in their own window (windows_x64.h).
+  // A TCB, a pinned runtime block (Scc/LAYOUT.md section 7; a ThreadId is
+  // its address with a colour): kTcbPrefix bytes into a slot of the slot
+  // window (windows_x64.h), whatever the colour. Counted only (no marking
+  // yet).
   (void)tcb;
-  if (v >= kTcbWindowBase && v < kTcbWindowLimit) return "a TCB";
+  uint64_t a = (v >> 47) == 0 ? v & ~kColourMask : v;
+  if (a >= kSlotWindowBase && a < kSlotWindowBase + kSlotWindowBytes &&
+      (a - kSlotWindowBase) % kSlotStride == kTcbPrefix) {
+    return "a TCB";
+  }
   // The start block and the kernel's device objects (start.h).
   const SccStartBlock* sb = SccGcStartBlock();
   uint64_t s = reinterpret_cast<uint64_t>(sb);
@@ -311,7 +317,7 @@ static SccGcRootIter gIter, gPieceIter;
    innermost frame i with a < fp_i + 16 (its slots are below its saved fp
    and return address), its pc and fp; -1 above the outermost frame or if
    the chain leaves the stack. Frame 0 is at regs->pc with the thread's fp
-   (the thread is blocked in a routine, spec 3.3 case 2); frame i + 1 is at
+   (the thread is blocked in a routine); frame i + 1 is at
    [fp_i + 8] with fp [fp_i]. The chain rises, so it ends. */
 static int64_t FrameOf(const SccTcb* tcb, const SccGcThreadRegs* regs, uint64_t a,
                        uint64_t* pc, uint64_t* fp) {
@@ -793,8 +799,8 @@ KRAKEN_SCC_ABI void SccGcVerifyPrint(const uint8_t* p, uint64_t n) {
    pointer and the return address into the stub (scc_rt_morestack: pushq
    %rbp; movq %rsp, %rbp; ...; call scc_rt_grow). The thread counts as
    blocked in a routine called from the stub: the walk's first frame is the
-   stub's call entry at that return address, with the stub's fp (spec 3.3
-   case 2, 7). Morestack itself has no root. Called by SccGcVerifyGrowEntry
+   stub's call entry at that return address, with the stub's fp, as for
+   any routine. Morestack itself has no root. Called by SccGcVerifyGrowEntry
    on the kernel stack, with the unit's callee-saved registers in tcb->gprs. */
 extern "C" KRAKEN_SCC_ABI void SccGcVerifyGrow(uint64_t fp) {
   HeapInit();
@@ -829,10 +835,10 @@ extern "C" KRAKEN_SCC_ABI void SccGcVerifyGrow(uint64_t fp) {
    offsets of the unit, KRAKEN_GC_BP_SITES. SccGcBpInstall puts an int3 at
    each before the unit runs (its text is mapped writable, stub_x64.cc,
    LoadRawUnit) and points the IDT's vector 3 at SccGcBpEntry. A hit
-   collects for the thread running at the site's pc (spec 3.3 case 1: not
+   collects for the thread running at the site's pc (not
    blocked, the trap frame's registers, sp and pc), on the interrupt stack
-   (IST 1), then puts the byte back and resumes at the site: each site fires
-   once. */
+   (IST 1: SccGcBpInstall moves vector 3 there from the exceptions' IST 5),
+   then puts the byte back and resumes at the site: each site fires once. */
 #ifndef KRAKEN_GC_BP_SITES
 #define KRAKEN_GC_BP_SITES
 #endif
@@ -865,6 +871,11 @@ extern "C" void SccGcBpInstall() {
   d.offset_1 = h & 0xffff;
   d.offset_2 = (h >> 16) & 0xffff;
   d.offset_3 = static_cast<uint32_t>(h >> 32);
+  // A collection needs the 128 KiB IST 1, not the exceptions' 16 KiB IST 5
+  // (stub_x64.cc, kExceptionIst). Interrupts are off on entry (an interrupt
+  // gate) and the breakpoint is reached only in unit code, never inside an
+  // interrupt handler, so nothing on IST 1 is overwritten.
+  d.ist = 1;
 }
 
 /* A breakpoint hit (SccGcBpEntry): g holds the 16 general registers in
@@ -906,7 +917,7 @@ extern "C" KRAKEN_SCC_ABI void SccGcBpHit(uint64_t* g, uint64_t* frame) {
   }
 }
 
-/* Vector 3 under GC_VERIFY_BP, on IST 1 (interrupts off): the general
+/* Vector 3 under GC_VERIFY_BP, on IST 1 (SccGcBpInstall; interrupts off): the general
    registers pushed in reverse numbering so that rsp points at g[0], then
    SccGcBpHit(g, frame) on a 16-aligned stack, and back with iretq. */
 __asm__(".text\n"

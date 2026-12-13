@@ -141,28 +141,40 @@ IdleLoopEnd:
   ; RIP           <- Top of stack for iretq.
   ; Error code
   ; Vector number <- RSP
-; A CPU exception (vectors 0-31), on the IST 1 stack: [rsp] the vector,
-; [rsp + 8] the error code (0 for the vectors without one), then the CPU's
-; frame, rip first. TrapStub (stub_x64.cc; Microsoft convention) reports it
-; in a trap frame and halts this CPU; it does not return.
+; A CPU exception (vectors 0-31), on its IST (5; NMI, #DF and #MC on 2-4;
+; stub_x64.cc, kExceptionIst): [rsp] the vector, [rsp + 8] the error code
+; (0 for the vectors without one), then the CPU's frame, rip first, the
+; interrupted rsp at [rsp + 40]. TrapStub (stub_x64.cc; Microsoft
+; convention; its fifth argument, the interrupted rsp, on the stack above
+; the shadow space) reports it in a trap frame and halts this CPU; it does
+; not return.
         extern TrapStub
 isr_stub:
   mov rcx, [rsp]       ; vector
   mov rdx, [rsp + 8]   ; error code
   mov r8, [rsp + 16]   ; rip
   mov r9, cr2
+  mov rax, [rsp + 40]  ; the interrupted rsp
   and rsp, -16
   cld                  ; the convention wants DF clear (isr_standard_stub)
-  sub rsp, 32          ; the callee's shadow space
+  sub rsp, 48          ; the callee's shadow space, its fifth argument, a pad
+  mov [rsp + 32], rax  ; the fifth argument
   call TrapStub
   jmp $
 
 extern InterruptStub
+extern ThreadPreemptCheck
+extern ThreadPreemptTail
 
 ; An interrupt (vectors 32-255), on the IST 1 stack: [rsp] the vector, then
 ; the CPU's frame, rip first. InterruptStub (stub_x64.cc; Microsoft
 ; convention) handles it and returns here; the registers the convention lets
-; it change (rax, rcx, rdx, r8-r11, xmm0-xmm5) are saved around it.
+; it change (rax, rcx, rdx, r8-r11, xmm0-xmm5) are saved around it. Then
+; ThreadPreemptCheck(frame) (thread_x64.cc, Microsoft convention; rcx = the
+; CPU's frame) says whether the interrupted thread is to be preempted
+; (Cpu::preempt_pending, gs:152); if so, once every register is the
+; interrupted code's again, the tail (runtime.asm, ThreadPreemptTail) saves
+; the thread instead of the iretq.
 ; The stack at the call: in 64-bit mode the CPU aligns rsp to 16 bytes before
 ; it pushes its frame of 5 qwords (SDM Vol. 3A 7.14.2, p. 7-21), so rsp = 8
 ; (mod 16) at the entry stub and 0 after its vector push. The 8-byte pad
@@ -191,6 +203,9 @@ isr_standard_stub:
   cld
   sub rsp, 32          ; the callee's shadow space
   call InterruptStub
+  lea rcx, [rsp + 200] ; the CPU's frame: past the shadow space (32), the
+                       ; xmm area (0x60), 7 registers, the pad and the vector
+  call ThreadPreemptCheck
   add rsp, 32
   movdqa xmm0, [rsp]
   movdqa xmm1, [rsp + 0x10]
@@ -207,57 +222,10 @@ isr_standard_stub:
   pop rcx
   pop rax
   add rsp, 0x10 ; pop vector qword
+  cmp qword [gs:152], 0  ; Cpu::preempt_pending
+  jne ThreadPreemptTail
   iretq
 
-; A page fault (vector 14), on the IST 1 stack: [rsp] 14, [rsp + 8] the
-; error code, [rsp + 16] rip. StackPageFault (stack_x64.cc; Microsoft
-; convention) maps the page if it is an uncommitted page of the running
-; thread's tier-2 stack, and then the faulting instruction runs again;
-; anything else goes to isr_stub, a trap frame and a halt. The registers the
-; convention lets StackPageFault change (rax, rcx, rdx, r8-r11, xmm0-xmm5)
-; are saved around it.
-        extern StackPageFault
-isr_page_fault:
-  push rax
-  push rcx
-  push rdx
-  push r8
-  push r9
-  push r10
-  push r11             ; rsp = 0 (mod 16): the CPU's frame, the error code,
-  sub rsp, 0x60        ; the vector and 7 registers
-  movdqa [rsp], xmm0
-  movdqa [rsp + 0x10], xmm1
-  movdqa [rsp + 0x20], xmm2
-  movdqa [rsp + 0x30], xmm3
-  movdqa [rsp + 0x40], xmm4
-  movdqa [rsp + 0x50], xmm5
-  mov rcx, cr2
-  mov rdx, [rsp + 0x60 + 64]  ; the error code
-  mov r8, [rsp + 0x60 + 72]   ; rip
-  mov r9, [rsp + 0x60 + 96]   ; the interrupted rsp
-  cld                  ; the convention wants DF clear; iretq restores RFLAGS
-  sub rsp, 32          ; the callee's shadow space
-  call StackPageFault
-  add rsp, 32
-  movdqa xmm0, [rsp]
-  movdqa xmm1, [rsp + 0x10]
-  movdqa xmm2, [rsp + 0x20]
-  movdqa xmm3, [rsp + 0x30]
-  movdqa xmm4, [rsp + 0x40]
-  movdqa xmm5, [rsp + 0x50]
-  add rsp, 0x60
-  test al, al
-  pop r11
-  pop r10
-  pop r9
-  pop r8
-  pop rdx
-  pop rcx
-  pop rax              ; pop leaves the flags as test set them
-  jz isr_stub          ; not a stack page: [rsp] is the vector, as isr_stub wants
-  add rsp, 16          ; the vector and the error code
-  iretq
 
 ; IrqCallHandler(rcx: handler, rdx: env, r8: vector), Microsoft convention:
 ; calls handler(env, vector) with the System V convention (irq_x64.h). Under
@@ -411,11 +379,7 @@ LineSwapClosure:
   ISR_ERR 11       ; #NP Segment not present - Fault
   ISR_ERR 12       ; #SS Stack segment fault - Fault
   ISR_ERR 13       ; #GP General protection fault - Fault
-  ; 14 #PF Page fault - Fault: isr_page_fault (below)
-  global InitIsr14
-  InitIsr14:
-    push qword 14
-    jmp isr_page_fault
+  ISR_ERR 14       ; #PF Page fault - Fault: never resolved, a trap
   ISR_NOERR 15     ;     Mystery
   ISR_NOERR 16     ; #MF Math fault x87 - Fault
   ISR_ERR 17       ; #AC Alignment check - Fault (arr: 0)

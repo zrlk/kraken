@@ -122,6 +122,51 @@ struct Rtl8168Fn {
 // FindVirtioNet; call one of the two, once.
 bool FindRtl8168(const PciFunctionId* select, Rtl8168Fn* out);
 
+// A memory BAR of a function handed out as a window package: its address
+// and size, or {0, 0} for an empty slot.
+struct FnPkgBar {
+  uint64_t bar;
+  uint64_t size;
+};
+
+// A function as FindFnPkgFunction found and set it up for a window package
+// (start.h, SccFnPkg; build.sh, RAW_UNIT_START=fnpkg): every usable memory
+// BAR, mapped uncached at its own address (the kernel's mapping; the unit
+// gets upper-half aliases), and where its MSI-X table and PBA lie, by exact
+// byte ranges within their BARs, which the unit's pieces leave out.
+struct FnPkgFn {
+  uint16_t segment;  // its PCI segment group
+  uint8_t bus, dev, fn;
+  uint64_t cfg;  // its configuration space (its ECAM page), uncached
+  FnPkgBar bars[kSccPciBars];  // a 64-bit BAR in its lower slot; the upper one empty
+  bool have_msix;              // it has an MSI-X capability (whatever RTL_IRQ says)
+  uint8_t table_bir, pba_bir;
+  uint64_t table_lo, table_hi;  // [lo, hi) within BAR table_bir
+  uint64_t pba_lo, pba_hi;      // [lo, hi) within BAR pba_bir
+};
+
+// Walks PCI as FindRtl8168 does, for the same function (RTL_CHIP,
+// RTL_FUNCTION), and sets it up for a window package: every BAR sized
+// (port I/O, unassigned, smaller than a page, larger than 16 MiB or
+// misaligned BARs are empty slots, each said on one line), the memory BARs
+// mapped uncached, memory decoding on, I/O decoding and bus mastering off,
+// relaxed ordering and no snoop off, its MSI-X table and PBA located.
+// Writes no device register. Refuses it (false, after saying why) if it is
+// not a type 0 header, lacks the MSI (RTL_IRQ=msix: MSI-X) capability, or
+// has no usable memory BAR. Same rules for calling it as FindRtl8168; call
+// one of FindVirtioNet, FindRtl8168 and FindFnPkgFunction, once.
+bool FindFnPkgFunction(const PciFunctionId* select, FnPkgFn* out);
+
+// The pieces of a BAR of `size` bytes outside up to two holes [lo, hi)
+// (the MSI-X table and PBA; empty or out-of-range holes are ignored): at
+// most three, in address order, each [lo[i], hi[i]) non-empty.
+struct BarPieces {
+  uint64_t n;
+  uint64_t lo[kSccPiecesPerBar], hi[kSccPiecesPerBar];
+};
+BarPieces CutBar(uint64_t size, uint64_t nholes, const uint64_t* hole_lo,
+                 const uint64_t* hole_hi);
+
 // The configuration space (ECAM page) of the function at segment, bus,
 // device and function, as FindVirtioNet mapped it, or 0 if no MCFG range
 // covers it. Valid after WalkPci (FindVirtioNet, FindRtl8168).
@@ -150,6 +195,12 @@ BusMastering StartBusMastering(uint16_t segment, uint8_t bus, uint8_t dev, uint8
 // nothing when no function was handed out.
 void StopHandedOutBusMastering();
 
+// Whether a bridge between f and the root of its ECAM range is a
+// conventional PCI-to-PCI bridge or a PCI Express-to-PCI/PCI-X bridge:
+// then f's requests may carry the bridge's requester id instead of f's
+// (VT-d 5.1.1), so an interrupt-remapping entry cannot check f's own.
+bool BehindConventionalBridge(const PciFunctionId& f);
+
 // The offset of the capability `id` in f's capability list, or 0 if f has
 // none. Valid after WalkPci.
 uint8_t FindCapability(const PciFunctionId& f, uint8_t id);
@@ -164,16 +215,18 @@ struct MsiState {
   bool msix_was_on;  // MSI-X was enabled, and was turned off
 };
 
-// Makes f signal its interrupts as one MSI message: a write of `vector`
-// (fixed delivery, edge) to the local APIC whose ID is `apic_id`, in
-// physical destination mode (SDM Vol. 3A 13.11.1-13.11.2, p. 13-35). In
+// Makes f signal its interrupts as one MSI message: a write of `data` to
+// `address`, as DmarRemapInterrupt (dmar_x64.h) made them: in remappable
+// format (VT-d 5.1.5.2), or in compatibility format (the vector, fixed
+// delivery, edge, to one local APIC in physical destination mode; SDM Vol.
+// 3A 13.11.1-13.11.2, p. 13-35) when interrupt remapping is off. In
 // order: MSI-X off (a function must not have both on, 6.1.4.3), INTx off
 // (Interrupt Disable, 7.5.1.1.3), MSI off while its address and data are
 // written, then MSI on with one message (Multiple Message Enable 0). A
 // function with per-vector masking keeps its mask bits as they are (0
 // after reset: unmasked). Call it once f's bus mastering is on (an MSI is
 // a memory write). Returns what it read back.
-MsiState EnableMsi(const PciFunctionId& f, uint8_t apic_id, uint8_t vector);
+MsiState EnableMsi(const PciFunctionId& f, uint32_t address, uint16_t data);
 
 // Where f's MSI-X table lies (FindMsixTable).
 struct MsixTable {
@@ -205,13 +258,12 @@ struct MsixState {
 };
 
 // Makes f signal its interrupts through MSI-X table entry 0: a write of
-// `vector` (fixed, edge) to the local APIC `apic_id` (physical destination
-// mode), as EnableMsi does for MSI. In order: MSI off (6.1.4.3), INTx off,
+// `data` to `address`, as EnableMsi does for MSI. In order: MSI off (6.1.4.3), INTx off,
 // MSI-X on with Function Mask set (every vector masked, 6.1.4.5), every
 // other entry's Mask Bit set, entry 0 written and then unmasked, Function
 // Mask cleared. Call it once f's bus mastering is on.
-MsixState EnableMsix(const PciFunctionId& f, const MsixTable& t, uint8_t apic_id,
-                     uint8_t vector);
+MsixState EnableMsix(const PciFunctionId& f, const MsixTable& t, uint32_t address,
+                     uint32_t data);
 
 // Maps device registers [lo, hi) uncached at their own addresses, as
 // FindVirtioNet maps a BAR, and flushes the TLBs and caches.

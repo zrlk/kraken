@@ -47,7 +47,7 @@ CORPUS = "deps-a64"
 OUT = INPUTS / CORPUS
 KIT_DIR = EXTRA / "arm64-deps"
 STATES = EXTRA.parent / "litmus" / "home" / "kraken_states_deps.json"
-KRAKEN_REV = "f676c1f2"
+KRAKEN_REV = "147dae44"
 
 # --------------------------------------------------------------------------
 # test model
@@ -214,7 +214,7 @@ C_ADDR = "Deps.lean load/loadA/loadU/LDP/LDAR/LDXP/CAS/SWP/LDOP/CASP: addrRegs =
 C_LOADDEFS = "Deps.lean: loads put their destinations in loadDefs (LDP/LDXP/CASP: both; CAS: Rs; SWP/LDOP: Rt); Machine.lean finishInstr: fromLoads"
 C_ALU = "Deps.lean alu: dataRegs = sources, defs = destination (BFM, MOVK: the destination is a source; ADC/SBC: nzcv is a source; MOVZ/MOVN: no source)"
 C_FLAGS = "Deps.lean alu ... true: flag-setting ops define nzcv; ADC/SBC read nzcv as data; CCMP/CCMN: dataRegs = sources, condRegs = nzcv, defs = nzcv"
-C_WB_ST = "Deps.lean store: defs = AddrExpr.wbDefs (written-back base); Machine.lean finishInstr: defs get the join of address AND data views"
+C_WB_ST = "Deps.lean store: defs = AddrExpr.wbDefs (written-back base), dataRegsPer = [src] with write-back; Machine.lean instrViews: the data feeds the store only, the written-back base gets the address views"
 C_WB_STP = "Deps.lean STP: dataRegsPer = [src1, src2]; Machine.lean instrViews: per-store data feeds the stores only, not the written-back base"
 C_WB_LD = "Deps.lean load: defs = wbDefs; the written-back base gets the address views only (the loaded value is in loadDefs)"
 C_DATA = "Deps.lean store/storeU/STP/STLR/SWP/LDOP/CAS/CASP: dataRegs = data register(s) (STP: dataRegsPer per store)"
@@ -383,7 +383,8 @@ def gen_alu():
     return out
 
 
-WB_FIX = "the pending write-back dependency fix (a store's written-back base depends on the base only) drops this edge"
+WB_DATA = ("no edge: the STR (immediate) pseudocode computes the written-back base from the base and the offset, "
+           "never from Rt (Arm ARM B2.3.2); herd makes it depend on the data")
 
 
 def gen_wb():
@@ -392,7 +393,7 @@ def gen_wb():
     for mn, rt in [("STR", "X0"), ("STR", "W0"), ("STRB", "W0"), ("STRH", "W0")]:
         for mode, a in (("post", "[X3],#0"), ("pre", "[X3,#0]!")):
             out.append(mp(f"MP+wb-data-{mn}{rt[0]}-{mode}", "wb", f"{mn} {rt[0]} {mode}: data -> written-back base",
-                          True, C_WB_ST, ["LDR X0,[X2]", f"{mn} {rt},{a}", "SUB X7,X3,X3", "LDR X5,[X6,X7]"], note=WB_FIX,
+                          False, C_WB_ST, ["LDR X0,[X2]", f"{mn} {rt},{a}", "SUB X7,X3,X3", "LDR X5,[X6,X7]"], note=WB_DATA,
                           wz=width(mn, rt)))
     for r in ("X", "W"):
         for mode, a in (("post", "[X3],#0"), ("pre", "[X3,#0]!")):
@@ -417,8 +418,8 @@ def gen_wb():
     for mn, rt in [("STR", "X0"), ("STRB", "W0")]:
         for mode, a in (("post", "[X3],#0"), ("pre", "[X3,#0]!")):
             out.append(lb(f"LB+wb-data-{mn}{rt[0]}-{mode}", "wb", f"{mn} {rt[0]} {mode}: data -> written-back base -> write address",
-                          True, C_WB_ST, ["LDR X0,[X1]", f"{mn} {rt},{a}", "SUB X7,X3,X3", "MOV X9,#1", "STR X9,[X2,X7]"],
-                          note=WB_FIX, wz=width(mn, rt)))
+                          False, C_WB_ST, ["LDR X0,[X1]", f"{mn} {rt},{a}", "SUB X7,X3,X3", "MOV X9,#1", "STR X9,[X2,X7]"],
+                          note=WB_DATA, wz=width(mn, rt)))
     out.append(lb("LB+wb-data-STPX-post", "wb", "STP X post: data -> written-back base -> write address", False, C_WB_STP,
                   ["LDR X0,[X1]", "STP X0,X0,[X3],#0", "SUB X7,X3,X3", "MOV X9,#1", "STR X9,[X2,X7]"]))
     return out

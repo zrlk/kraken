@@ -19,8 +19,12 @@
 
         section .text
         global RuntimeEnterThread
+        global ThreadResumeAtCall
+        global ThreadResumeAtCallSkipR12
         global RuntimeOnKernelStack
         global SccRtGrow
+        global ThreadPreemptTail
+        extern ThreadPreempted
         extern GrowOnKernelStack
         extern gIsrStackBytes
         extern SccKabiFromHandler
@@ -45,16 +49,28 @@ thread_r14 equ thread_gpr_block + 8 * 14
 thread_r15 equ thread_gpr_block + 8 * 15
 thread_rip equ 288
 thread_rflags equ 296
-thread_xsave equ 320
+thread_xstate equ 400
+thread_mxcsr equ 408
+thread_fcw equ 412
 
-; fs should contain the thread record
-; the stack is 8 bytes out of 16 byte alignment because of saved rip
+; RuntimeEnterThread(), never returns: starts or resumes the thread whose
+; TCB the FS base holds with every register from the TCB (thread_x64.h:
+; kSavedFull, a new thread; kSavedPreempted): the extended state from the
+; XSAVE image at thread_xstate (the initial image, or the preempted
+; thread's save area, which its CPU's pool already has back: nothing takes
+; it before the iretq, with interrupts masked on this CPU), then MXCSR and
+; the x87 control word from the TCB, the general registers, and an iretq to
+; thread_rip with thread_rflags (IF set) and thread_rsp.
+; The stack is 8 bytes out of 16 byte alignment because of saved rip.
 RuntimeEnterThread:
   call DebugSetActiveStatus
   ; All components enabled in xcr0
+  mov rbx, fs:[thread_xstate]
   mov eax, -1
   mov edx, -1
-  xrstor64 fs:[thread_xsave]
+  xrstor64 [rbx]
+  ldmxcsr fs:[thread_mxcsr]
+  fldcw fs:[thread_fcw]
   mov rax, fs:[thread_rax]
   mov rdx, fs:[thread_rdx]
   mov rcx, fs:[thread_rcx]
@@ -79,6 +95,97 @@ RuntimeEnterThread:
   push qword 0x08  ; CS
   push qword fs:[thread_rip]
   iretq
+
+; ThreadResumeAtCall(), never returns: resumes the thread whose TCB the FS
+; base holds at the return of the routine call it blocked or yielded in
+; (thread_x64.h, kSavedAtCall, kSavedAtYield): its MXCSR and x87 control
+; word from the TCB (thread_x64.cc, SaveControl), its
+; callee-saved registers and rsp from the TCB, where its slot entry stored
+; them, the routine's results rax, rdx and rcx from the TCB (park leaves 0
+; there), and interrupts on (the unit runs with them on; STI's shadow
+; covers the `ret`). The kernel stack's frames are dropped.
+ThreadResumeAtCall:
+  ldmxcsr fs:[thread_mxcsr]
+  fldcw fs:[thread_fcw]
+  mov rsp, fs:[thread_rsp]
+  mov rbx, fs:[thread_rbx]
+  mov rbp, fs:[thread_rbp]
+  mov r12, fs:[thread_r12]
+  mov r13, fs:[thread_r13]
+  mov r14, fs:[thread_r14]
+  mov r15, fs:[thread_r15]
+  mov rax, fs:[thread_rax]
+  mov rdx, fs:[thread_rdx]
+  mov rcx, fs:[thread_rcx]
+  sti
+  ret
+
+; The same without r12: the negative control of the thread self-test
+; (THREAD_NEG=skip_r12, build.sh; thread_x64.cc), which must catch it.
+ThreadResumeAtCallSkipR12:
+  ldmxcsr fs:[thread_mxcsr]
+  fldcw fs:[thread_fcw]
+  mov rsp, fs:[thread_rsp]
+  mov rbx, fs:[thread_rbx]
+  mov rbp, fs:[thread_rbp]
+  mov r13, fs:[thread_r13]
+  mov r14, fs:[thread_r14]
+  mov r15, fs:[thread_r15]
+  mov rax, fs:[thread_rax]
+  mov rdx, fs:[thread_rdx]
+  mov rcx, fs:[thread_rcx]
+  sti
+  ret
+
+; ThreadPreemptTail, jumped to from the interrupt stub (entry.asm,
+; isr_standard_stub) in place of its iretq when ThreadPreemptCheck set
+; Cpu::preempt_pending: on IST 1 with interrupts masked, [rsp] the CPU's
+; frame (rip, cs, rflags, rsp, ss) and every register the interrupted
+; thread's, whose TCB the FS base holds. It stores the 16 general
+; registers, rip, rflags and rsp in the TCB, MXCSR and the x87 control word
+; there too, and the extended state (XSAVE of every XCR0 component) in the
+; save area ThreadPreemptCheck took (Cpu::preempt_area, gs:160), whose
+; address goes to thread_xstate; then, on the kernel stack (free: thread
+; code was interrupted, and a thread keeps no kernel frame), it calls
+; ThreadPreempted (thread_x64.cc, Microsoft convention), which runs another
+; thread and never returns. The IST 1 frames are dropped: the next
+; interrupt starts at its top.
+ThreadPreemptTail:
+  mov qword [gs:152], 0
+  mov fs:[thread_rax], rax
+  mov fs:[thread_rdx], rdx
+  mov fs:[thread_rcx], rcx
+  mov fs:[thread_rbx], rbx
+  mov fs:[thread_rsi], rsi
+  mov fs:[thread_rdi], rdi
+  mov fs:[thread_rbp], rbp
+  mov fs:[thread_r8], r8
+  mov fs:[thread_r9], r9
+  mov fs:[thread_r10], r10
+  mov fs:[thread_r11], r11
+  mov fs:[thread_r12], r12
+  mov fs:[thread_r13], r13
+  mov fs:[thread_r14], r14
+  mov fs:[thread_r15], r15
+  mov rax, [rsp]        ; rip
+  mov fs:[thread_rip], rax
+  mov rax, [rsp + 16]   ; rflags
+  mov fs:[thread_rflags], rax
+  mov rax, [rsp + 24]   ; rsp
+  mov fs:[thread_rsp], rax
+  stmxcsr fs:[thread_mxcsr]
+  fnstcw fs:[thread_fcw]
+  mov rbx, [gs:160]     ; Cpu::preempt_area
+  mov fs:[thread_xstate], rbx
+  mov eax, -1
+  mov edx, -1
+  xsave64 [rbx]
+  mov rsp, [gs:0]       ; the kernel stack's top, page aligned
+  xor ebp, ebp
+  cld
+  sub rsp, 32           ; the callee's shadow space; rsp = 0 (mod 16)
+  call ThreadPreempted
+  ud2
 
 ; RuntimeOnKernelStack(a0: rdi, a1: rsi, a2: rdx, fn: rcx), System V, never
 ; returns: calls fn(a0, a1, a2) on this CPU's kernel stack (Cpu.stack_top,
