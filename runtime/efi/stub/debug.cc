@@ -257,7 +257,7 @@ EFI_STATUS InitVideo(EFI_SYSTEM_TABLE* system_table) {
   native_mode = gop->Mode->Mode;
   (void)native_mode;
   num_modes = gop->Mode->MaxMode;
-  (void)num_modes;
+  (void)num_modes; GFXRO_RECORD_GOP(gop, num_modes, native_mode);
   if (gop->Mode->Info->PixelFormat != PixelRedGreenBlueReserved8BitPerColor &&
       gop->Mode->Info->PixelFormat != PixelBlueGreenRedReserved8BitPerColor) {
     system_table->ConOut->OutputString(system_table->ConOut,

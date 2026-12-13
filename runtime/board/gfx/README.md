@@ -15,6 +15,8 @@ Files:
 | `run_all.sh` | runs both, and the read-only NIC facts of `../nic/facts.sh` (see `../nic/README.md`), in a safe order and writes `gfx-board-<date>.tar.gz` |
 | `Makefile` | builds `gtcoh` (dynamic or static) |
 | `hg17.sh` | HG-17: stock IGT render-engine tests, GuC versus execlists; writes `hg17-<mode>-<date>.tar.gz` |
+| `gbl.py` | GB-L: read-only Linux read-out of the display watermarks, DBUF, stolen memory and the GuC blob hash, as `GB-L <name> = <value> chk NN` lines on two photo pages; writes `gbl-<tag>-<date>.txt` and prints its sha256 |
+| `test_gbl.sh` | host test of `gbl.py` against a fake device, debugfs and firmware tree |
 
 ## What each experiment shows
 

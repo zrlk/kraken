@@ -1254,7 +1254,7 @@ static void MaskIoApics() {
 // the IOMMU translating its DMA (HandOutFunction). The device-memory pool
 // is reserved first.
 static void SetupPciFunctions() {
-  if (kBoardIommuCheck) BoardIommuCheck();
+  if (kBoardIommuCheck) BoardIommuCheck(); GFXRO_HOOK();
   MaskIoApics();
   DevMemReservePool(KRAKEN_DEVMEM_POOL_MB << 20);
   DmarDomain* domain = nullptr;

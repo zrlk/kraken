@@ -332,6 +332,14 @@
 #         image's heap budget (stub/runtime_x64.h, the heap counter): what
 #         scc_rt_alloc and device-memory creation may take together. Give
 #         the unit's heapBytes (scc's --layout) in MiB.
+# BOARD_GFX_READOUT=1 builds the x64 image for the GFX read-out
+#         (stub/gfx_readout_x64.h), in its own directory (-gfxro): instead
+#         of setting up any PCI function, it reads 00:02.0's display, GT
+#         and remapping-unit state as the firmware left it, with loads only,
+#         shows it on three pages held GFXRO_HOLD_S seconds each (default
+#         30), GFXRO_CYCLES times (default 2), then one last read of the
+#         plane (the plane compare) and halts. Not with BOARD_IOMMU_CHECK, DB_SELFTEST,
+#         IR_SELFTEST, DOMAINS or a unit start.
 # BOARD_IOMMU_CHECK=1 builds the x64 image for the board IOMMU check
 #         (stub/board_check_x64.h): instead of handing out a virtio-net
 #         function and running the unit, it sets up the IOMMU for the
@@ -415,6 +423,19 @@ BOARD_IOMMU_DEVICE=${BOARD_IOMMU_DEVICE:-10ec:8168}
 BOARD_READOUTS=${BOARD_READOUTS:-1}
 case "$BOARD_READOUTS" in 0|1) ;; *) echo "BOARD_READOUTS: 0 or 1, not $BOARD_READOUTS" >&2; exit 2 ;; esac
 BOARD_DMA_TEST=${BOARD_DMA_TEST:-1}
+BOARD_GFX_READOUT=${BOARD_GFX_READOUT:-0}
+case "$BOARD_GFX_READOUT" in 0|1) ;; *) echo "BOARD_GFX_READOUT: 0 or 1, not $BOARD_GFX_READOUT" >&2; exit 2 ;; esac
+GFXRO_HOLD_S=${GFXRO_HOLD_S:-30}
+case "$GFXRO_HOLD_S" in [1-9]|[1-9][0-9]) ;; *) echo "GFXRO_HOLD_S: 1 to 99, not $GFXRO_HOLD_S" >&2; exit 2 ;; esac
+GFXRO_CYCLES=${GFXRO_CYCLES:-2}
+case "$GFXRO_CYCLES" in [1-9]) ;; *) echo "GFXRO_CYCLES: 1 to 9, not $GFXRO_CYCLES" >&2; exit 2 ;; esac
+if [ "$BOARD_GFX_READOUT" = 1 ]; then
+  if [ "$BOARD_IOMMU_CHECK" = 1 ] || [ "${DB_SELFTEST:-0}" != 0 ] || [ "${IR_SELFTEST:-0}" != 0 ] ||
+     [ "${DOMAINS:-0}" != 0 ] || [ "${RAW_UNIT_START:-none}" != none ]; then
+    echo "BOARD_GFX_READOUT=1: not with BOARD_IOMMU_CHECK, DB_SELFTEST, IR_SELFTEST, DOMAINS or RAW_UNIT_START" >&2
+    exit 2
+  fi
+fi
 DEVMEM_TIMING=${DEVMEM_TIMING:-0}
 TSC=${TSC:-0}
 case "$TSC" in 0|1) ;; *) echo "TSC: 0 or 1, not $TSC" >&2; exit 2 ;; esac
@@ -784,6 +805,11 @@ isa_config() {
     fi
     if [ "$GC_VERIFY" != 0 ]; then
       srcs+=(gcmark_x64)
+    fi
+    if [ "$BOARD_GFX_READOUT" = 1 ]; then
+      d=$d-gfxro
+      srcs+=(gfx_readout_x64)
+      cflags+=(-DKRAKEN_BOARD_GFX_READOUT=1 "-DKRAKEN_GFXRO_HOLD_S=$GFXRO_HOLD_S" "-DKRAKEN_GFXRO_CYCLES=$GFXRO_CYCLES")
     fi
     if [ "$DEVMEM_SELFTEST" = 1 ] && [ "$DEVMEM_TIMING" = 1 ]; then
       echo "DEVMEM_SELFTEST=1 and DEVMEM_TIMING=1: one or the other" >&2
