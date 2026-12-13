@@ -155,4 +155,32 @@ __attribute__((always_inline)) static inline void write_combining_fence() {
 void debug_wait();
 #endif
 
+// BOARD_GFX_READOUT=1 (build.sh; stub/gfx_readout_x64.h): its two hooks,
+// each written on an existing line (so that no line number, which PANIC
+// prints, moves in an image built without it): the GOP mode list recorded
+// in InitVideo (debug.cc) and the read-out, first in SetupPciFunctions
+// (stub_x64.cc). Without the knob both are empty.
+#if defined(KRAKEN_BOARD_GFX_READOUT) && KRAKEN_BOARD_GFX_READOUT
+#include "gfx_readout_x64.h"
+#define GFXRO_HOOK() BoardGfxReadout()
+#define GFXRO_RECORD_GOP(gop, n, cur)                                                         \
+  do {                                                                                        \
+    gGfxGop.max_mode = static_cast<uint32_t>(n);                                              \
+    gGfxGop.current = static_cast<uint32_t>(cur);                                             \
+    gGfxGop.fb_base = (gop)->Mode->FrameBufferBase;                                           \
+    gGfxGop.fb_size = (gop)->Mode->FrameBufferSize;                                           \
+    for (UINTN m_ = 0; m_ < (n) && gGfxGop.count < gfxro::kGopModes; ++m_) {                  \
+      EFI_GRAPHICS_OUTPUT_MODE_INFORMATION* mi_;                                              \
+      UINTN sz_;                                                                              \
+      if ((gop)->QueryMode((gop), static_cast<UINT32>(m_), &sz_, &mi_) != EFI_SUCCESS) continue; \
+      gGfxGop.modes[gGfxGop.count++] = {mi_->HorizontalResolution, mi_->VerticalResolution,   \
+                                        mi_->PixelsPerScanLine,                               \
+                                        static_cast<uint32_t>(mi_->PixelFormat)};             \
+    }                                                                                         \
+  } while (0)
+#else
+#define GFXRO_HOOK() ((void)0)
+#define GFXRO_RECORD_GOP(gop, n, cur) ((void)0)
+#endif
+
 #endif  // KRAKEN_EFI_DEBUG_H_
