@@ -5767,8 +5767,8 @@ b5307574b146ef37c57b5c30f218316b  Scc/Test/elf/hello1a64/hello1.s
 e66794427cccd03ca671d9f5a3c06475  Scc/Test/elf/hello1a64g/hello1.s
 b3053d697cab65eabc9dcd8e5885fd40  Scc/Test/elf/hello1rawa64/hello1
 d22396cbfd5478ecad6e96c1dde85e69  Scc/Test/elf/hello1rawa64/hello1.s
-f771868e6953ab3b562d63ac236c2a9b  Scc/Test/elf/hello1rawx64/hello1
-d77e835da242bb7c8e6e50066e712ed6  Scc/Test/elf/hello1rawx64/hello1.s
+26a5c0e48eaed2ef8170760c17840efd  Scc/Test/elf/hello1rawx64/hello1
+33743e888d034f0af9d2d058198cdb07  Scc/Test/elf/hello1rawx64/hello1.s
 5cfce2f78afe241b5c8e7694d6a32f7f  Scc/Test/elf/hello1x64/hello1
 1fd15ef477b5fb69a9e793907aafbd9e  Scc/Test/elf/hello1x64/hello1.s
 db6cf300f7a3f987a36ff7bd4fa61beb  Scc/Test/elf/hello1x64g/hello1
@@ -5824,3 +5824,4 @@ c517fd2850efe5c59e16a452c4605440  Spike/Test/MapsRtX64Test.lean
 f8cd2d9a05432f1c15936c43f7e9c9a6  Spike/Test/MapsSerX64Test.lean
 e41480ba8d23aece484b08e2c58a74f1  Spike/Test/MapsX64Test.lean
 0369bc8c8b5987dc6e54a9e7a8815574  WeakCore/SceCli.lean
+8d462da1ea5c52de7583592e03f507f7  runtime/efi/park/run.sh

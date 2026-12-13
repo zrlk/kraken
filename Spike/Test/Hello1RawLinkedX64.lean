@@ -47,7 +47,7 @@ def rawText : Except String String := do
 #eval do IO.println (some (← IO.FS.readFile "Scc/Test/elf/hello1rawx64/hello1.s") == rawText.toOption)
 
 -- The file read is the executable linked (evaluation, not a proof).
-/-- info: 04271835b4aa0a38b7ba3b9497215022e7e9bb95779cb1d6ff9393b10a5d3cf7 -/
+/-- info: 34081a71e64fd9dc78c8eb1b9ac247e449065b63f9218ae7c53dae15b08bfb5f -/
 #guard_msgs in
 #eval do IO.println (Scc.Cert.Sha256.ofBytes (← IO.FS.readBinFile path))
 
@@ -76,7 +76,7 @@ def facts (b : ByteArray) (names : List String) :
 
 -- The layout reader refuses the file (its `_start` rule), as documented above;
 -- expected to change when the reader learns raw units.
-/-- info: the entry point 181 is not the start of .text (0) -/
+/-- info: the entry point 102 is not the start of .text (0) -/
 #guard_msgs in
 #eval Scc.Test.Elf.verdict path pure
 

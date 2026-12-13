@@ -467,9 +467,10 @@ void Churn(uint64_t tag) {
 
 // (d) the reserve edge: every CPU takes FrameAllocForUnit until refused and
 // records the lowest free count it saw after a take; the BSP frees them all.
-constexpr uint32_t kEdgeMax = 4096;
-uint64_t gEdge[kEdgeMax];
-uint32_t gEdgeN = 0;
+// The taken frames form a list through their own first word, pushed with a
+// compare-and-swap, so any number of them is recorded (a board with 16 GiB
+// has thousands of frames above the reserve).
+uint64_t gEdgeHead = 0;
 void Edge() {
   for (;;) {
     uint64_t f = FrameAllocForUnit();
@@ -479,8 +480,11 @@ void Edge() {
     while (n < m && !__atomic_compare_exchange_n(&gEdgeMinFree, &m, n, true, __ATOMIC_RELAXED,
                                                  __ATOMIC_RELAXED)) {
     }
-    uint32_t i = __atomic_fetch_add(&gEdgeN, 1, __ATOMIC_RELAXED);
-    if (i < kEdgeMax) gEdge[i] = f;
+    auto* w = reinterpret_cast<volatile uint64_t*>(f);
+    uint64_t h = __atomic_load_n(&gEdgeHead, __ATOMIC_RELAXED);
+    do {
+      w[0] = h;
+    } while (!__atomic_compare_exchange_n(&gEdgeHead, &h, f, true, __ATOMIC_RELEASE, __ATOMIC_RELAXED));
     __atomic_fetch_add(&gEdgeTaken, 1, __ATOMIC_RELAXED);
   }
 }
@@ -543,8 +547,13 @@ void StepEdge(uint32_t aps) {
   DisplayUint64(gEdgeMinFree);
   DisplayString(", reserve ");
   DisplayUint64(c1.reserve_frames);
-  uint64_t highest = 0;
-  for (uint32_t i = 0; i < taken && i < kEdgeMax; ++i) highest = gEdge[i] > highest ? gEdge[i] : highest;
+  // The list, walked at most taken + 1 steps (a damaged link cannot loop).
+  uint64_t highest = 0, listed = 0;
+  for (uint64_t f = __atomic_load_n(&gEdgeHead, __ATOMIC_ACQUIRE); f != 0 && listed <= taken;
+       f = *reinterpret_cast<volatile uint64_t*>(f)) {
+    highest = f > highest ? f : highest;
+    ++listed;
+  }
 #if KRAKEN_FRAME_SCREEN
   gScrHighest = highest;
 #endif
@@ -552,13 +561,19 @@ void StepEdge(uint32_t aps) {
   DisplayUint64(highest);
   DisplayString("\n");
   Line("reserve edge: unit takes stop exactly at the reserve",
-       taken <= kEdgeMax && c1.free_frames == c1.reserve_frames &&
+       listed == taken && c1.free_frames == c1.reserve_frames &&
            (taken == 0 || gEdgeMinFree >= c1.reserve_frames) && taken == c0.free_frames - c0.reserve_frames);
   uint64_t k = FrameAlloc();
   Line("reserve edge: the kernel may enter the reserve", c1.reserve_frames == 0 || k != 0);
   if (k != 0) FrameFreeChecked(k);
   bool freed = true;
-  for (uint32_t i = 0; i < taken && i < kEdgeMax; ++i) freed = FrameFreeChecked(gEdge[i]) && freed;
+  uint64_t f = __atomic_load_n(&gEdgeHead, __ATOMIC_ACQUIRE);
+  for (uint64_t i = 0; f != 0 && i < listed; ++i) {
+    uint64_t next = *reinterpret_cast<volatile uint64_t*>(f);  // before the frame is free
+    freed = FrameFreeChecked(f) && freed;
+    f = next;
+  }
+  __atomic_store_n(&gEdgeHead, 0, __ATOMIC_RELAXED);
   Line("reserve edge: every frame back", freed && FramesFree() == c0.free_frames);
 }
 
