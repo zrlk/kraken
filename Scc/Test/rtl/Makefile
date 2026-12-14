@@ -84,7 +84,9 @@
 #                 board/rtl_p_x64.s and board/rtl_ps_x64.s with the default addresses.
 #                 rtl_p8125 is rtl_p8125.u (rtl_p.u changed for the RTL8125, its header;
 #                 startReset()/linkWaitAn() 1/1), committed as board/rtl_p8125_x64.s, scc's
-#                 text with the default addresses; its runtime is built with RTL_CHIP=8125
+#                 text with the default addresses, and as board/rtl_p8125_lan_x64.s, scc's text
+#                 with two private-range addresses of class C (used when both are 128.x.x.x or
+#                 above; one high and one low address needs SCC); its runtime is built with RTL_CHIP=8125
 #                 (the stub takes a 10ec:8125 and places the package's blocks for it), into
 #                 .lake/efi/x64-rtl8125/. No TSC.
 #   MY_IP, PEER_IP  rtl_p, rtl_ps, rtl_pp, rtl_p8125: the unit's IPv4 address and the peer it sends its ARP
@@ -239,7 +241,13 @@ $(OUT)/$(UNIT).u: $(PSRC) FORCE
 # Without SCC: the committed text with the addresses set by setaddr.py.  With SCC: compiled;
 # with no count set, setaddr.py's text must equal it (a difference is reported).
 # TSC: the probed text, board/<unit>_tsc_x64.s (TSC=wc_rxOne), the same way.
-BOARD_S := board/$(UNIT)$(if $(TSC),_tsc$(if $(TSC_BASE),_base)$(if $(TSC_ALT),_altreg))_x64.s
+# rtl_p8125 with both addresses at or above 2^31 (first field 128 or more, as on a LAN):
+# board/rtl_p8125_lan_x64.s, the same unit compiled with such addresses, whose constant lines
+# are already movabsq, so setaddr.py only rewrites the immediates. (The default text's
+# granule has no filler left for the longer lines.)
+HIGH_IP = $(shell awk -v v='$(1)' 'BEGIN { split(v, f, "."); if (f[1] + 0 >= 128) print "y" }')
+LAN_S := $(if $(filter rtl_p8125,$(UNIT)),$(if $(call HIGH_IP,$(MY_IP)),$(if $(call HIGH_IP,$(PEER_IP)),_lan)))
+BOARD_S := board/$(UNIT)$(LAN_S)$(if $(TSC),_tsc$(if $(TSC_BASE),_base)$(if $(TSC_ALT),_altreg))_x64.s
 SA_OK := $(if $(TSC),$(filter $(TSC_COMMITTED),$(TSC)),y)
 $(OUT)/$(UNIT).s: $(if $(SA_OK),$(BOARD_S)) setaddr.py FORCE
 	mkdir -p $(OUT)
