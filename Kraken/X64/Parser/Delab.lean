@@ -724,6 +724,11 @@ private def delabOperation (aw : Width) (w? : Option Width) : X64DelabM (TSyntax
     delabExtMov true aw w? wSrcExpr dstExpr srcExpr
   | Operation.movzx _ wSrcExpr dstExpr srcExpr =>
     delabExtMov false aw w? wSrcExpr dstExpr srcExpr
+  | Operation.movnti _ _ _ =>
+    let op := mkSuffixed `x64_movnti_op "movnti" sfx
+    let dst ← withNaryArg 1 (delabMem aw)
+    let src ← withNaryArg 2 delabReg
+    `(x64_instr| $op:x64_movnti_op $src:x64_reg, $dst:x64_mem)
   -- Load effective address
   | Operation.lea _ _ _ =>
     let op := mkSuffixed `x64_lea_op "lea" ""

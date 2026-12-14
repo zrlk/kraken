@@ -446,6 +446,8 @@ set_option maxHeartbeats 1000000
   | .mov dst src => src.interp s p (fun val s => s.set dst val p next)
   | .movsx dst src => src.interp s p (fun val s => s.set dst (val.signExtend _) p next)
   | .movzx dst src => src.interp s p (fun val s => s.set dst (val.zeroExtend _) p next)
+  -- The non-temporal hint does not change what a single thread observes.
+  | .movnti dst src => s.store ((dst.interp s.regs p).zeroExtend _) (s.regs.get src) next
   | .push src =>
     src.interp s p (fun v s =>
     let rsp := s.regs.get64 .rsp - w.bytesv

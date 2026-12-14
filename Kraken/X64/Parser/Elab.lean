@@ -855,6 +855,12 @@ def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
       let dst ← mkAppWidth (mkConst ``RegOrMem.reg) #[← elabReg dst]
       let (src, wSrc) ← withOperandWidthUnderCurrent do mkAppWidth (mkConst ``RegOrMem.reg) #[← elabReg src]
       mkAppWidth mk #[wSrc, dst, src]
+  | `(x64_instr| $op:x64_movnti_op $src:x64_reg, $dst:x64_mem) =>
+    let width? ← evalSuffixWidth? op
+    mkRegularInstr (width? := width?) do
+      let src ← elabReg src
+      let dst ← elabMem dst
+      mkAppWidth (mkConst ``Operation.movnti) #[dst, src]
   | `(x64_instr| $op:x64_ext_mov_op $src:x64_operand, $dst:x64_reg) =>
     let (stem, sfx) ← splitSuffixed op
     let (wSrc, wDst) ← withRef op <| evalExtWidthSuffix sfx

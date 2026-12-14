@@ -80,6 +80,7 @@ def operation {w} (aw : Width) (op : Operation w) : String :=
   | .movzx (w' := w') d x@(.mem _) => s!"movz{suffix w'}{s} {rm aw x}, {rm aw d}"
   | .movsx d x => s!"movsx {rm aw x}, {rm aw d}"
   | .movzx d x => s!"movzx {rm aw x}, {rm aw d}"
+  | .movnti a x => two "movnti" (reg x) (addr aw a)
   | .push x => one "push" (operand aw x)
   | .pop d => one "pop" (rm aw d)
   | .movs rep => s!"{stringPrefix aw rep}movs{s}"

@@ -174,6 +174,18 @@ info: ⸨prog|
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| movzbl (%rax), %ebx ⸩
 
+-- Test: movnti, with and without a suffix
+/--
+info: ⸨prog|
+  movntiq %rax, (%rsp)
+  movntil %ebx, 8(%rsp)⸩ : List _root_.Directive
+-/
+#guard_msgs (whitespace := lax) in
+#check ⸨prog|
+  movnti %rax, (%rsp)
+  movntil %ebx, 8(%rsp)
+⸩
+
 -- Test: Labeled instruction
 /--
 info: ⸨prog|

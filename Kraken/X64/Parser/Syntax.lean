@@ -345,6 +345,11 @@ syntax_affixed (suffixes := ext_s) "movs" : x64_ext_mov_op
 /-- Move with zero extension. -/
 syntax_affixed (suffixes := ext_z) "movz" : x64_ext_mov_op
 
+/-- Non-temporal store (`movnti*`) mnemonics. -/
+declare_syntax_cat x64_movnti_op (behavior := both)
+/-- Store with a non-temporal hint. -/
+syntax_affixed (suffixes := lq) "movnti" : x64_movnti_op
+
 /-- Load effective address (`lea*`) mnemonics. -/
 declare_syntax_cat x64_lea_op (behavior := both)
 /-- Load effective address (`dst ← addr(src)`). -/
@@ -569,6 +574,7 @@ syntax withPosition(x64_mulx_op ppSpace lineEq x64_operand ", " lineEq x64_reg "
 syntax withPosition(&"movsx" ppSpace lineEq x64_reg ", " lineEq x64_reg) : x64_instr
 syntax withPosition(&"movzx" ppSpace lineEq x64_reg ", " lineEq x64_reg) : x64_instr
 syntax withPosition(x64_ext_mov_op ppSpace lineEq x64_operand ", " lineEq x64_reg) : x64_instr
+syntax withPosition(x64_movnti_op ppSpace lineEq x64_reg ", " lineEq x64_mem) : x64_instr
 syntax withPosition(x64_lea_op ppSpace lineEq x64_mem ", " lineEq x64_reg) : x64_instr
 syntax withPosition(x64_avx_op ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
 syntax withPosition(&"sha256rnds2" ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
