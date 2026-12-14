@@ -89,7 +89,8 @@
 #                 .lake/efi/x64-rtl8125/. No TSC.
 #   MY_IP, PEER_IP  rtl_p, rtl_ps, rtl_pp, rtl_p8125: the unit's IPv4 address and the peer it sends its ARP
 #                 request to, dotted quads, four fields 0..255 (default 10.0.2.15 and
-#                 10.0.2.2, as in the committed texts). Without SCC, setaddr.py rewrites
+#                 10.0.2.2, as in the committed texts; `board` with UNIT=rtl_p8125 takes
+#                 no default and stops unless both are given on the command line). Without SCC, setaddr.py rewrites
 #                 the committed text: the two constant lines and the granule filler they
 #                 move, checked against the assembled text (its header); it stops with a
 #                 message when it cannot derive the text. With SCC the unit is compiled with
@@ -169,6 +170,16 @@ board: unit
 	$(if $(TSC_SIDE),; r=$$?; if [ $$r = 0 ]; then mv $$t $(EFI); else rm -rf $$t; fi; \
 	  if [ -d $$t.keep ]; then mv $$t.keep $$t; fi; exit $$r)
 	@$(MAKE) --no-print-directory sums
+
+# The board image for rtl_p8125 takes its addresses from the command line only, so that a
+# forgotten one cannot put the QEMU default into it.
+ifneq ($(filter board,$(or $(MAKECMDGOALS),$(.DEFAULT_GOAL))),)
+ifeq ($(UNIT),rtl_p8125)
+ifneq ($(origin MY_IP)|$(origin PEER_IP),command line|command line)
+$(error board UNIT=rtl_p8125: give MY_IP= and PEER_IP= on the command line (the 10.0.2.x defaults are for QEMU))
+endif
+endif
+endif
 
 unit: $(UNIT_ELF)
 	python3 board/rawcheck.py x64 $(UNIT_ELF) - $(OUT)/$(UNIT).s \

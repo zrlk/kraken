@@ -25,7 +25,7 @@
 --   0x641, 0x688, 0x689; any other is status 3);
 -- * after the reset, the MAC OCP part of rtl_hw_start_8125_common and rtl_enable_exit_l1's
 --   0xc0ac ("ocp2 <1 when the 0xe00e wait ended>"), and MAC OCP 0xea84 bits 1:0 cleared
---   (the extended tally counter off: the tally buffer is 64 bytes);
+--   (the extended tally counter off; the tally buffer still holds the extended dump);
 -- * IntrMask and IntrStatus are 32 bits, TxPoll is written as 16 bits (value 1, NPQ);
 -- * RxConfig before the accept bits is rtl_init_rxcfg's for the RTL8125 (0x40000700 on the
 --   RTL8125A, 0x40000f00 on the later chips), not 0xcf00; no MaxTxPacketSize write;
@@ -317,9 +317,10 @@ def e00eWait{d}(a : Dev[d] * Reg[d, 32, rw] * Int) : Reg[d, 32, rw] * Int =
 -- The MAC OCP part of Linux rtl_hw_start_8125_common, in its order, for the chips xid8125
 -- takes (b = 1: the RTL8125B, RTL_GIGA_MAC_VER_63; its 0xe614 and 0xe63e values), then
 -- rtl_enable_exit_l1's 0xc0ac; then MAC OCP 0xea84 bits 1:0 cleared, the opposite of
--- rtl_hw_start_8125's (which enables the extended tally counter, a dump of more than the
--- 64 bytes of the unit's tally buffer: cleared so that a value left by the firmware or an
--- earlier driver cannot make the dump write past the buffer).  The plain register writes of
+-- rtl_hw_start_8125's (which enables the extended tally counter, a dump of 192 bytes
+-- instead of 64: cleared so that the dump is the legacy one, whose fields the unit reads;
+-- the buffer holds the 192 bytes in case a value left by the firmware or an earlier
+-- driver is not cleared).  The plain register writes of
 -- rtl_hw_start_8125_common and rtl_hw_start_8125 (0x382, RSS_CTRL_8125, Q_NUM_CTRL_8125,
 -- Config1, 0x1880, INT_CFG0_8125, the coalescing block, the EEE idle timer) are outside the
 -- package and not made.  OCPDR and the 0xe00e wait's result.
@@ -350,7 +351,7 @@ def hwStart8125{d}(a : Dev[d] * Reg[d, 32, rw] * Int) : Reg[d, 32, rw] * Int =
   let o23 = macOcpWrite{d}(dv, o22, 57496, 49922)
   let (o24, ok) = e00eWait{d}(dv, o23, 100000)
   let o25 = macOcpMod{d}(dv, o24, 49324, 0, 8064)
-  let o26 = macOcpMod{d}(dv, o25, 59972, 3, 0)
+  let o26 = macOcpMod{d}(dv, o25, 60036, 3, 0)
   ret (o26, ok)
 
 -- With startReset() = 1, the take-back (the header), as Linux rtl_hw_init_8125: MISC's RXDV
@@ -585,10 +586,11 @@ def txInit{d}(a : Dev[d] * Reg[d, 16, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Re
         let _ = pLine(113723913173108, bd, 16, 0, 0)
         tail sFail{d}(dv, 34)
 
--- The tally buffer: 8 U64 cells (64 bytes), 64-byte aligned; then txInit.
+-- The tally buffer: 24 U64 cells (192 bytes, Linux's struct rtl8169_counters with the
+-- fields new since the RTL8125, the extended dump), 64-byte aligned; then txInit.
 def tlInit{d}(a : Dev[d] * Reg[d, 16, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 8, rw] * Reg[d, 8, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 8, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Ptr own RxS) : CB * Unit =
   let (dv, tp, im, is, g, cmd, cfg, tlo, thi, txc, mtx, m0, m4, o, cal, cah, rxc, rq) = a
-  let nt = nameI 8
+  let nt = nameI 24
   let qt = devNew[U64] dv nt
   ifnull qt then
     tail sFail{d}(dv, 46)
@@ -975,6 +977,23 @@ def txBusy(st : Srv) : Int =
   let (d, sv, bd) = r
   tail anyOwn{n}(d, sv, txRing(()), 0)
 
+-- After serve's status s: s when it is not 0; else waits, at most n more reads, until no
+-- TX descriptor is the chip's: 0, or "timeout tx own" and 41 (a reply serve counted that
+-- the chip has not sent yet would otherwise show as a TxOk shortfall in txDelta).
+def txIdle(a : Srv * Int * Int) : Int =
+  let (st, n, s) = a
+  if s = 0 then
+    if txBusy(st) = 0 then
+      ret 0
+    else
+      if n = 0 then
+        let _ = pText(2338623227815618932, 121459244562548, 0)
+        ret 41
+      else
+        tail txIdle(st, bits wsub n 1, 0)
+  else
+    ret s
+
 -- Descriptor k's OWN bit.
 def txOwn(a : Srv * Int) : Int =
   let (st, k) = a
@@ -1202,7 +1221,7 @@ def arpReq{d}(a : Dev[d] * Reg[d, 16, rw] * Net) : Reg[d, 16, rw] * Int * Int * 
     ret (tp, 37, 0, 0)
 
 -- Which of diag's seven statuses is the first non-zero one: 1 link0, 2 the first dump,
--- 3 link1, 4 the ARP request, 5 serve, 6 the second dump, 7 the TX deltas; 0 when all
+-- 3 link1, 4 the ARP request, 5 serve (and the wait for the TX descriptors after it), 6 the second dump, 7 the TX deltas; 0 when all
 -- are 0.
 def stepOf(a : Int * Int * Int * Int * Int * Int * Int) : Int =
   let (a1, a2, a3, a4, a5, a6, a7) = a
@@ -1230,9 +1249,11 @@ def stepOf(a : Int * Int * Int * Int * Int * Int * Int) : Int =
     ret 1
 
 -- The TX deltas between the two dumps, when both returned 0 (s0, s1): "txd <TxOk> <TxErr>
--- <TxAbort> <TxUnderrun>" (masked as tlPrint masks), and 0, or 43 when an error count
--- moved or TxOk did not move by 1 + the ARP replies + the echo replies of count c (the
--- ARP request and every reply serve sent). Otherwise "txd ----" and 0: a dump that did
+-- <TxAbort> <TxUnderrun>" (masked as tlPrint masks), and 0 when TxOk moved by 1 + the
+-- ARP replies + the echo replies of count c (the ARP request and every reply serve sent)
+-- and no error count moved; 43 when an error count moved or TxOk moved by less; 55 when
+-- no error count moved and TxOk moved by more (frames the unit did not send, e.g. PAUSE,
+-- if the chip counts them: not a loss). Otherwise "txd ----" and 0: a dump that did
 -- not finish leaves the cells stale, and its own status is diag's result already.
 def txDelta(a : Tl * Int * Int * Int * Int * Int * Int) : Int =
   let (tl, s0, s1, ok0, er0, c70, c) = a
@@ -1252,7 +1273,10 @@ def txDelta(a : Tl * Int * Int * Int * Int * Int * Int) : Int =
       if dok = want then
         ret 0
       else
-        ret 43
+        if below(want, dok) = 1 then
+          ret 55
+        else
+          ret 43
     else
       ret 43
   else
@@ -1268,7 +1292,8 @@ def serveAll{d}(a : Dev[d] * Reg[d, 16, rw] * Reg[d, 32, rw] * Net) : Reg[d, 16,
   tail serve{d}(dv, tp, is, (tx, bs, mac), r1, f, 1, 0, servePolls(()), 0)
 
 -- With the link up: "ip", "link0", the first dump, the wait, "link1", the ARP request,
--- serve, "count", the second dump, "txd" (txDelta), then "txarp <armed> <read back> <step> <status>": the
+-- serve, "count", the wait until the chip owns no TX descriptor (txIdle), the second
+-- dump, "txd" (txDelta), then "txarp <armed> <read back> <step> <status>": the
 -- ARP request's opts1 as armed and as read back (its "tx 00" line has scrolled off the
 -- board's screen by the end), and stepOf's step with its status.  Every step runs; the
 -- result is the first failing status.
@@ -1286,10 +1311,11 @@ def diag{d}(a : Dev[d] * Reg[d, 16, rw] * Reg[d, 32, rw] * Reg[d, 32, rw] * Reg[
   let (tp1, sq, av, rv) = arpReq{d}(dv, tp, st)
   let (tp2, is2, ss, c) = serveAll{d}(dv, tp1, is1, st)
   let _ = pLine4(500069396323, bits and c 65535, 4, bits and (bits shr c 16) 65535, 4, bits and (bits shr c 32) 65535, 4, bits shr c 48, 4)
+  let si = txIdle((tx, bs, mac), txPolls(()), ss)
   let (cal2, cah2, s1) = dump{d}(dv, cal1, cah1, tl, 54397579846004, 212272969842)
   let sd = txDelta(tl, s0, s1, ok0, er0, c70, c)
-  let s = first(first(first(sl0, s0), first(sl1, sq)), first(first(ss, s1), sd))
-  let _ = pLine4(482955327604, av, 8, rv, 8, stepOf(sl0, s0, sl1, sq, ss, s1, sd), 2, s, 2)
+  let s = first(first(first(sl0, s0), first(sl1, sq)), first(first(si, s1), sd))
+  let _ = pLine4(482955327604, av, 8, rv, 8, stepOf(sl0, s0, sl1, sq, si, s1, sd), 2, s, 2)
   tail sFail{d}(dv, s)
 -- ---------------------------------------------------------------- link
 
