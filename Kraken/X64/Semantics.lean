@@ -777,27 +777,6 @@ set_option maxHeartbeats 1000000
     let v := a.cpop
     let zf := a == 0
     next { (s.setReg dst v) with status := { cf := false, pf := false, af := false, zf, sf := false, of := false } })
-  | .btc dst src =>
-    src.interp s p (fun b s =>
-    let toggle (a : w.type) (bitIdx : Nat) (setDst : w.type → (MachineData → Effects) → Effects) :=
-      let cf := a.getLsbD bitIdx
-      let v := a ^^^ (BitVec.ofNat w.bits 1 <<< bitIdx)
-      undefined (fun (status : StatusFlags) =>
-      setDst v (fun s => next { s with status := { status with cf, zf := s.status.zf } }))
-    match dst, src with
-    | .mem a, .regOrMem (.reg _) =>
-      let wordOff := b.toInt.fdiv w.bits * w.bytes
-      let effAddr := (a.interp s.regs p + BitVec.ofInt address_size.address_size.bits wordOff).zeroExtend 64
-      s.load effAddr w (fun val s =>
-        toggle val (b.toInt.fmod w.bits).toNat (fun v ret => s.store effAddr v ret))
-    | _, _ =>
-      dst.interp s p (fun a s =>
-        toggle a (b.toNat % w.bits) (fun v ret => s.set dst v p ret)))
-  | .xchg dst src =>
-    dst.interp s p (fun a s =>
-    let b := s.regs.get src
-    s.set dst b p (fun s =>
-    next (s.setReg src a)))
   -- Without `lock`: a load, then a store; not atomic.
   | .xadd dst src =>
     dst.interp s p (fun a s =>
@@ -827,6 +806,27 @@ set_option maxHeartbeats 1000000
     else match dst with
       | .reg _ => next (s.setReg (.low .rax w) a)
       | .mem _ => s.set dst a p (fun s => next (s.setReg (.low .rax w) a)))
+  | .btc dst src =>
+    src.interp s p (fun b s =>
+    let toggle (a : w.type) (bitIdx : Nat) (setDst : w.type → (MachineData → Effects) → Effects) :=
+      let cf := a.getLsbD bitIdx
+      let v := a ^^^ (BitVec.ofNat w.bits 1 <<< bitIdx)
+      undefined (fun (status : StatusFlags) =>
+      setDst v (fun s => next { s with status := { status with cf, zf := s.status.zf } }))
+    match dst, src with
+    | .mem a, .regOrMem (.reg _) =>
+      let wordOff := b.toInt.fdiv w.bits * w.bytes
+      let effAddr := (a.interp s.regs p + BitVec.ofInt address_size.address_size.bits wordOff).zeroExtend 64
+      s.load effAddr w (fun val s =>
+        toggle val (b.toInt.fmod w.bits).toNat (fun v ret => s.store effAddr v ret))
+    | _, _ =>
+      dst.interp s p (fun a s =>
+        toggle a (b.toNat % w.bits) (fun v ret => s.set dst v p ret)))
+  | .xchg dst src =>
+    dst.interp s p (fun a s =>
+    let b := s.regs.get src
+    s.set dst b p (fun s =>
+    next (s.setReg src a)))
   | .rorx dst src imm =>
     src.interp s p (fun a s =>
     let count := ((imm.interp! p).toBitVec.take 8).toNat &&& (match w with | .W64 => 0x3f | _ => 0x1f)
