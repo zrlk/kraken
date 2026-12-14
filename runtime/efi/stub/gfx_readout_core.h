@@ -426,28 +426,37 @@ void Page3(Io& io, Record* r) {
   r->plane_line = o.Index();
 }
 
-// PlaneCompare: 16 dwords of the plane through BAR2 at PLANE_SURF and through the
-// physical address the plane's first PTE names. Fills the reserved line.
+// PlaneCompare: 16 dwords of the plane through the GGTT aperture (BAR2 at PLANE_SURF)
+// and through the GOP framebuffer address. Fills the reserved line.
+//
+// It never reads the stolen memory (DSM) at the physical address the plane's PTE names.
+// An earlier version did, and the board reset during that read; the aperture reads are
+// of memory the stub draws into all along. Linux likewise reaches stolen memory only
+// through the aperture, except on Meteor Lake (i915_utils.c Wa_22018444074,
+// i915_gem_stolen.c). On the board the two addresses are the same, which the line says.
 template <class Io>
-void PlaneCompare(Io& io, Record* r) {
+void PlaneCompare(Io& io, const GopInfo& g, Record* r) {
   if (r->plane_line < 0) return;
+  Out o(r, 2);
   uint64_t pte = Pte(io, r, r->plane_surf >> 12);
-  uint64_t phys = PteAddr(pte);
-  if (!(pte & 1) || phys == 0) {  // GEN8_PAGE_PRESENT (intel_gtt.h:152)
-    Out o(r, 2);
+  if (!(pte & 1) || PteAddr(pte) == 0) {  // GEN8_PAGE_PRESENT (intel_gtt.h:152)
     o.Reuse(r->plane_line).S("plane pte ").H(pte, 16).S(" not present: compare skipped");
     return;
   }
+  if (g.fb_base == 0) {
+    o.Reuse(r->plane_line).S("no GOP framebuffer recorded: compare skipped");
+    return;
+  }
+  uint64_t ap = r->bar2 + r->plane_surf;
   uint32_t a[16], b[16];
   int diff = -1;
   for (int i = 0; i < 16; ++i) {
-    a[i] = io.Mmio32(r->bar2 + r->plane_surf + 4 * i);
-    b[i] = io.Mmio32(phys + 4 * i);
+    a[i] = io.Mmio32(ap + 4 * i);
+    b[i] = io.Mmio32(g.fb_base + 4 * i);
     if (diff < 0 && a[i] != b[i]) diff = i;
   }
-  Out o(r, 2);
-  o.Reuse(r->plane_line).S("plane bar2 ").H(a[0], 8).S(" ").H(a[1], 8).S(" phys ").H(phys, 10).S(" ").H(b[0], 8).S(" ")
-      .H(b[1], 8);
+  o.Reuse(r->plane_line).S("plane bar2+surf ").H(ap, 10).S(ap == g.fb_base ? " = gop fb " : " gop fb ")
+      .H(g.fb_base, 10).S(" ").H(a[0], 8).S(" ").H(b[0], 8);
   if (diff < 0) o.S(" equal16");
   else o.S(" DIFFER at ").D(diff);
 }

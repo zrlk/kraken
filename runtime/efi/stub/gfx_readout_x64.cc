@@ -129,11 +129,11 @@ void BoardGfxReadout() {
       Hold(KRAKEN_GFXRO_HOLD_S, c, KRAKEN_GFXRO_CYCLES);
     }
   }
-  // The plane compare last: the DSM page its PTE names is mapped uncached for this
-  // read only; a fault or a hang here is the result, the pages above are
-  // already photographed.
-  ShowPage(2, scale, "plane compare: reading the plane through BAR2 and its physical address ...");
-  gfxro::PlaneCompare(io, &gRecord);
+  // The plane compare last, through the aperture and the GOP framebuffer only: the
+  // direct read of stolen memory at the PTE's address is gone, as the board reset
+  // during it (gfx_readout_core.h, PlaneCompare).
+  ShowPage(2, scale, "plane compare: reading the plane through BAR2 and the GOP framebuffer ...");
+  gfxro::PlaneCompare(io, gGfxGop, &gRecord);
   ShowPage(2, scale, "final page (digest includes the plane compare): stays up; nothing else runs; power off");
   halt_forever();
 }
