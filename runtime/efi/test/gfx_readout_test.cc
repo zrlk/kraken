@@ -35,7 +35,9 @@ struct FakeIo {
   std::map<uint64_t, uint32_t> mmio;
   std::map<uint64_t, uint64_t> mem;
   std::set<uint64_t> allowed;  // every place the core may read
-  int bad = 0, reads = 0;
+  int bad = 0, reads = 0, fb_reads = 0;
+  uint64_t fb = kBar2, fb_size = 1920 * 1080 * 4;  // the GOP framebuffer Fb32 reads
+  bool bar2_mmio = false;  // whether Mmio32 may read the BAR2 plane (only when fb != BAR2)
   uint64_t t = 0;
 
   uint32_t Cfg32(uint32_t off) {
@@ -51,6 +53,13 @@ struct FakeIo {
       printf("  unexpected read %llx\n", (unsigned long long)phys);
     }
     auto it = mmio.find(phys);
+    return it == mmio.end() ? 0 : it->second;
+  }
+  uint32_t Fb32(uint64_t off) {
+    ++reads;
+    ++fb_reads;
+    if (off % 4 || off + 4 > fb_size) ++bad;
+    auto it = mmio.find(fb + off);
     return it == mmio.end() ? 0 : it->second;
   }
   uint64_t Mem64(uint64_t phys) {
@@ -72,8 +81,7 @@ struct FakeIo {
   bool Allowed(uint64_t p) const {
     if (allowed.count(p)) return true;
     if (p >= kBar0 + gfxro::kGttOffset && p < kBar0 + gfxro::kGttOffset + (8ull << 20)) return true;  // GGTT
-    if (p >= kBar2 && p < kBar2 + (256ull << 20)) return true;  // plane compare via BAR2
-    if (p >= kOtherFb && p < kOtherFb + 4096) return true;      // plane compare via another GOP fb
+    if (bar2_mmio && p >= kBar2 && p < kBar2 + (256ull << 20)) return true;  // aperture, fb elsewhere
     return false;
   }
 };
@@ -154,7 +162,8 @@ void BoardCase() {
   gfxro::BuildRecord(io, Gop(), kDmar, &r);
   gfxro::PlaneCompare(io, Gop(), &r);
   printf("%s", All(r).c_str());
-  Expect(io.bad == 0, "every access a read of a declared place (none in DSM)");
+  Expect(io.bad == 0, "every access a read of a declared place (none in DSM, no BAR2 via Mmio32)");
+  Expect(io.fb_reads == 32, "plane compare: both sides through Fb32 when the addresses are the same");
   for (int p = 0; p < gfxro::kPages; ++p) Expect(r.count[p] > 0 && r.count[p] < gfxro::kMaxLines, "page fits");
   Expect(Has(r, "00:02.0 id 8086:46d0 cmd 0007 mse BME-ON"), "G1 id/cmd");
   Expect(Has(r, "ggc fec1 bsm5c 00000000 bsm c0 7c800001 c4 00000000"), "G1 ggc and DSM base");
@@ -183,6 +192,8 @@ void BoardCase() {
   // The plane compare sees a difference (a GOP framebuffer away from BAR2), and reads
   // no stolen memory.
   FakeIo io2 = Board();
+  io2.fb = kOtherFb;
+  io2.bar2_mmio = true;
   io2.mmio[kOtherFb + 8] ^= 1;
   gfxro::GopInfo g2 = Gop();
   g2.fb_base = kOtherFb;
@@ -190,6 +201,7 @@ void BoardCase() {
   gfxro::BuildRecord(io2, g2, kDmar, &r2);
   gfxro::PlaneCompare(io2, g2, &r2);
   Expect(io2.bad == 0, "plane compare reads only BAR2 and the GOP framebuffer");
+  Expect(io2.fb_reads == 16, "plane compare: the framebuffer side through Fb32");
   Expect(Has(r2, "plane bar2+surf 4000000000 gop fb 0050000000"), "plane compare: two addresses");
   Expect(Has(r2, "DIFFER at 2"), "plane compare differ");
   // No GOP framebuffer recorded: no read.
@@ -200,6 +212,7 @@ void BoardCase() {
   gfxro::BuildRecord(io4, g4, kDmar, &r4);
   gfxro::PlaneCompare(io4, g4, &r4);
   Expect(Has(r4, "no GOP framebuffer recorded: compare skipped"), "plane compare skipped without a GOP fb");
+  Expect(io4.fb_reads == 0 && io4.bad == 0, "no framebuffer read without a GOP fb");
   // A plane PTE that is not present: no read through it.
   FakeIo io3 = Board();
   io3.mmio[kBar0 + gfxro::kGttOffset] = 0;

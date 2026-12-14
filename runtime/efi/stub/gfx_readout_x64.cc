@@ -58,6 +58,12 @@ class BoardIo {
     Map(page, page + 4096);
     return *reinterpret_cast<volatile const uint64_t*>(phys);
   }
+  // The GOP framebuffer at byte offset off, through the write-combining mapping the
+  // stub draws with (Handoff's MapWriteCombining): no Map, no flush. 0 past its end.
+  uint32_t Fb32(uint64_t off) {
+    if (video_base == nullptr || off + 4 > video_size) return 0;
+    return *reinterpret_cast<volatile const uint32_t*>(reinterpret_cast<uint64_t>(video_base) + off);
+  }
   uint64_t Ticks() { return rdtsc(); }
   uint64_t TicksPerSecond() { return gTicksPerSecond; }
   void WaitMs(uint32_t ms) { WaitMsec(ms); }
@@ -129,9 +135,9 @@ void BoardGfxReadout() {
       Hold(KRAKEN_GFXRO_HOLD_S, c, KRAKEN_GFXRO_CYCLES);
     }
   }
-  // The plane compare last, through the aperture and the GOP framebuffer only: the
-  // direct read of stolen memory at the PTE's address is gone, as the board reset
-  // during it (gfx_readout_core.h, PlaneCompare).
+  // The plane compare last, through the aperture and the GOP framebuffer only, with no
+  // page remapped: the direct read of stolen memory at the PTE's address is gone, as
+  // the board reset during it (gfx_readout_core.h, PlaneCompare).
   ShowPage(2, scale, "plane compare: reading the plane through BAR2 and the GOP framebuffer ...");
   gfxro::PlaneCompare(io, gGfxGop, &gRecord);
   ShowPage(2, scale, "final page (digest includes the plane compare): stays up; nothing else runs; power off");

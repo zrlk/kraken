@@ -427,13 +427,19 @@ void Page3(Io& io, Record* r) {
 }
 
 // PlaneCompare: 16 dwords of the plane through the GGTT aperture (BAR2 at PLANE_SURF)
-// and through the GOP framebuffer address. Fills the reserved line.
+// and through the GOP framebuffer. Fills the reserved line.
 //
 // It never reads the stolen memory (DSM) at the physical address the plane's PTE names.
-// An earlier version did, and the board reset during that read; the aperture reads are
-// of memory the stub draws into all along. Linux likewise reaches stolen memory only
-// through the aperture, except on Meteor Lake (i915_utils.c Wa_22018444074,
-// i915_gem_stolen.c). On the board the two addresses are the same, which the line says.
+// An earlier version did, and the board reset during that compare. Linux likewise
+// reaches stolen memory only through the aperture, except on Meteor Lake (i915_utils.c
+// Wa_22018444074, i915_gem_stolen.c).
+//
+// The framebuffer side is read with io.Fb32, through the mapping the stub already draws
+// with: no page is remapped and nothing is flushed. When the aperture address is the
+// framebuffer's (as on the board), the aperture side is read that way too, so the
+// compare changes no page table; the earlier version also remapped that live page
+// uncached and flushed the caches before its first read, the other change it made just
+// before the reset. With one address "equal16" shows only that the aperture is readable.
 template <class Io>
 void PlaneCompare(Io& io, const GopInfo& g, Record* r) {
   if (r->plane_line < 0) return;
@@ -443,19 +449,20 @@ void PlaneCompare(Io& io, const GopInfo& g, Record* r) {
     o.Reuse(r->plane_line).S("plane pte ").H(pte, 16).S(" not present: compare skipped");
     return;
   }
-  if (g.fb_base == 0) {
+  if (g.fb_base == 0 || g.fb_size < 64) {
     o.Reuse(r->plane_line).S("no GOP framebuffer recorded: compare skipped");
     return;
   }
   uint64_t ap = r->bar2 + r->plane_surf;
+  bool same = ap == g.fb_base;
   uint32_t a[16], b[16];
   int diff = -1;
   for (int i = 0; i < 16; ++i) {
-    a[i] = io.Mmio32(ap + 4 * i);
-    b[i] = io.Mmio32(g.fb_base + 4 * i);
+    a[i] = same ? io.Fb32(4 * i) : io.Mmio32(ap + 4 * i);
+    b[i] = io.Fb32(4 * i);
     if (diff < 0 && a[i] != b[i]) diff = i;
   }
-  o.Reuse(r->plane_line).S("plane bar2+surf ").H(ap, 10).S(ap == g.fb_base ? " = gop fb " : " gop fb ")
+  o.Reuse(r->plane_line).S("plane bar2+surf ").H(ap, 10).S(same ? " = gop fb " : " gop fb ")
       .H(g.fb_base, 10).S(" ").H(a[0], 8).S(" ").H(b[0], 8);
   if (diff < 0) o.S(" equal16");
   else o.S(" DIFFER at ").D(diff);
