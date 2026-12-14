@@ -73,7 +73,8 @@ inductive Coverage
 
 /-- Each constructor of Kraken's `Operation`, in declaration order, with its coverage. -/
 def opCoverage : List (Name × Coverage) :=
-  [(`mov, .proved), (`movsx, .proved), (`movzx, .proved), (`push, .proved), (`pop, .proved),
+  [(`mov, .proved), (`movsx, .proved), (`movzx, .proved), (`movnti, .proved), (`push, .proved),
+   (`pop, .proved),
    -- `movs`, `stos`: proved at a 64-bit address size, with and without `rep`, and without `rep` at a
    -- 32-bit one (`addr32`); `rep` at a 32-bit one is tested only: a zero count there is unsound until
    -- kraken#252 (GAPS.md, GAP-14).
@@ -89,8 +90,7 @@ def opCoverage : List (Name × Coverage) :=
    (`btc, .proved), (`xchg, .proved),
    -- `xadd`, `cmpxchg` without `lock`.
    (`xadd, .proved), (`cmpxchg, .proved),
-   -- `movnti`, `cmpxchg16b` without `lock`.
-   (`movnti, .proved), (`cmpxchg16b, .proved), (`rorx, .proved), (`shlx, .proved),
+   (`rorx, .proved), (`shlx, .proved),
    (`shrx, .proved), (`sarx, .proved), (`cld, .proved),
    (`std, .proved), (`jcc, .proved),
    -- `jrcxz` (kraken#255): `JRCXZ_RELBRb` (`E3 cb`) and, at a 32-bit address size,
@@ -104,7 +104,9 @@ def opCoverage : List (Name × Coverage) :=
    -- assembler, so it is a directive (GAP-13, kraken#300; GAP-15, kraken#303).
    (`nop, .proved), (`nopalign, .directive),
    -- `prefetch` (kraken#336): the spec's `PREFETCHh` forms are not translated yet.
-   (`prefetch, .unmapped)]
+   (`prefetch, .unmapped),
+   -- `cmpxchg16b` without `lock`.
+   (`cmpxchg16b, .proved)]
 
 /-- Each constructor of Kraken's `AvxOperation`, in declaration order, with its coverage. -/
 def avxCoverage : List (Name × Coverage) :=
