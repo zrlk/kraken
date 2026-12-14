@@ -840,6 +840,18 @@ set_option maxHeartbeats 1000000
   | .std => next { s with df := true }
   | nop _ | nopalign _ _ => next s
   | .prefetch _ _ => next s
+  -- Without `lock`: a load, then a store; not atomic. Memory is written even
+  -- when the comparison fails, with its old value. Only ZF changes.
+  | .cmpxchg16b dst =>
+    let addr : BitVec 64 := (dst.interp s.regs p).zeroExtend _
+    let acc : BitVec 128 := s.regs.get64 .rdx ++ s.regs.get64 .rax
+    s.loadAvx addr .W128 (checkAlign := true) (fun old s =>
+    let eq := old == acc
+    let new := if eq then s.regs.get64 .rcx ++ s.regs.get64 .rbx else old
+    s.storeAvx addr (w := .W128) new (fun s =>
+    let s := if eq then s else
+      { s with regs := (s.regs.set64 .rax (old.extractLsb' 0 64)).set64 .rdx (old.extractLsb' 64 64) }
+    next { s with status := { s.status with zf := eq } }))
 
 -- AVX Operations Interpreter
 def AvxOperation.interp [Labels] [address_size : AddressSize]

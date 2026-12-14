@@ -1063,6 +1063,10 @@ def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
     mkRegularInstr (width? := some .W64) do
       let src ← elabMem m
       mkAppWidth (mkConst ``Operation.prefetch) #[toExpr hint, src]
+  | `(x64_instr| cmpxchg16b $m:x64_mem) =>
+    mkRegularInstr (width? := some .W64) do
+      let dst ← elabMem m
+      mkAppWidth (mkConst ``Operation.cmpxchg16b) #[dst]
   | `(x64_instr| jrcxz $lbl:x64_ident) => elabJrcxz .W64 lbl
   | `(x64_instr| jecxz $lbl:x64_ident) => elabJrcxz .W32 lbl
   | `(x64_instr| jcxz $lbl:x64_ident) => elabJrcxz .W16 lbl

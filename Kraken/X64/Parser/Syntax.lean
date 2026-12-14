@@ -610,6 +610,7 @@ syntax withPosition(&"jmpq"  ppSpace lineEq x64_operand) : x64_instr
 syntax &"nop" : x64_instr
 syntax withPosition(&"nop" ppSpace lineEq num) : x64_instr
 syntax withPosition(x64_prefetch_op ppSpace lineEq x64_mem) : x64_instr
+syntax withPosition(&"cmpxchg16b" ppSpace lineEq x64_mem) : x64_instr
 syntax withPosition(&"jrcxz" ppSpace lineEq x64_ident) : x64_instr
 syntax withPosition(&"jecxz" ppSpace lineEq x64_ident) : x64_instr
 syntax withPosition(&"jcxz"  ppSpace lineEq x64_ident) : x64_instr

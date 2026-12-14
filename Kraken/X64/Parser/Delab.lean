@@ -841,6 +841,10 @@ private def delabOperation (aw : Width) (w? : Option Width) : X64DelabM (TSyntax
       | _                 => failure
     let src ← withNaryArg 2 (delabMem aw)
     `(x64_instr| $op:x64_prefetch_op $src:x64_mem)
+  | Operation.cmpxchg16b _ _ =>
+    unless w? == some .W64 do failure
+    let dst ← withNaryArg 1 (delabMem aw)
+    `(x64_instr| cmpxchg16b $dst:x64_mem)
   | _ => failure
 
 private def avxOperandDeterminesWidth (stx : TSyntax `x64_avx_operand) : Bool :=

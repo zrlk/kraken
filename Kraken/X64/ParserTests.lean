@@ -1219,6 +1219,14 @@ run_meta do
 
 end prefetch_instructions
 
+-- Test: cmpxchg16b
+/--
+info: ⸨prog|
+  cmpxchg16b 16(%rsp)⸩ : List _root_.Directive
+-/
+#guard_msgs (whitespace := lax) in
+#check ⸨prog| cmpxchg16b 16(%rsp) ⸩
+
 #guard ⸨instr| divq %rcx ⸩ = Instr.regular .W64 .W64 (.div (.reg (.low .rcx .W64)))
 #guard ⸨instr| idivb 8(%rsp) ⸩ = Instr.regular .W64 .W8 (.idiv (.mem { base := some (.reg .rsp), idx := none, disp := .int64 8 }))
 #guard ⸨instr| idiv %r9w ⸩ = Instr.regular .W64 .W16 (.idiv (.reg (.low .r9 .W16)))

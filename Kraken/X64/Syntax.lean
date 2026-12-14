@@ -257,6 +257,8 @@ inductive Operation (w : Width)
   -- syntax
   | nopalign (alignment : Nat) (pad : Option Nat)
   | prefetch (hint : PrefetchLevel) (src : AddrExpr)
+  -- Compares `rdx:rax` with the 16 bytes at `dst`; the operation size is unused.
+  | cmpxchg16b (dst : AddrExpr)
   deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 
 -- The non-v* variants take SSE registers only.

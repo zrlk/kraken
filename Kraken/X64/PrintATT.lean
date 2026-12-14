@@ -142,6 +142,7 @@ def operation {w} (aw : Width) (op : Operation w) : String :=
   | .nopalign a none => s!".align {a}"
   | .nopalign a (some p) => s!".align {a}, {p}"
   | .prefetch h a => s!"prefetch{h} {addr aw a}"
+  | .cmpxchg16b a => s!"cmpxchg16b {addr aw a}"
 
 def avxOperation {w} (aw : Width) (op : AvxOperation w) : String :=
   let two (mn : String) {w} (d x : AvxRegOrMem w) := s!"{mn} {avxRm aw x}, {avxRm aw d}"
