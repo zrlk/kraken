@@ -174,6 +174,18 @@ info: ⸨prog|
 #guard_msgs (whitespace := lax) in
 #check ⸨prog| movzbl (%rax), %ebx ⸩
 
+-- Test: movnti, with and without a suffix
+/--
+info: ⸨prog|
+  movntiq %rax, (%rsp)
+  movntil %ebx, 8(%rsp)⸩ : List _root_.Directive
+-/
+#guard_msgs (whitespace := lax) in
+#check ⸨prog|
+  movnti %rax, (%rsp)
+  movntil %ebx, 8(%rsp)
+⸩
+
 -- Test: Labeled instruction
 /--
 info: ⸨prog|
@@ -626,6 +638,10 @@ info: ⸨prog|
   btcq $3, %rax
   xchgq %rax, (%rsp)
   xchgq %rax, (%rsp)
+  xaddq %rax, (%rsp)
+  xaddb %al, %bl
+  cmpxchgl %eax, (%rsp)
+  cmpxchgq %rbx, %rcx
   rorx $7, %rax, %rbx
   shlx %rcx, (%rsp), %rax
   shrx %ecx, %eax, %edx
@@ -645,6 +661,10 @@ info: ⸨prog|
   btcq $3, %rax
   xchgq %rax, (%rsp)
   xchgq (%rsp), %rax
+  xaddq %rax, (%rsp)
+  xaddb %al, %bl
+  cmpxchgl %eax, (%rsp)
+  cmpxchg %rbx, %rcx
   rorx $7, %rax, %rbx
   shlx %rcx, (%rsp), %rax
   shrx %ecx, %eax, %edx
@@ -1218,6 +1238,14 @@ run_meta do
   assert! printed == "⸨prog|\n  prefetcht0 (%rax)\n  prefetcht1 64(%rsi, %rcx, 4)\n  prefetcht2 (%eax)\n  prefetchnta sym(%rip)\n  prefetcht0 16(, %rdx, 8)\n  prefetchnta 4096⸩"
 
 end prefetch_instructions
+
+-- Test: cmpxchg16b
+/--
+info: ⸨prog|
+  cmpxchg16b 16(%rsp)⸩ : List _root_.Directive
+-/
+#guard_msgs (whitespace := lax) in
+#check ⸨prog| cmpxchg16b 16(%rsp) ⸩
 
 #guard ⸨instr| divq %rcx ⸩ = Instr.regular .W64 .W64 (.div (.reg (.low .rcx .W64)))
 #guard ⸨instr| idivb 8(%rsp) ⸩ = Instr.regular .W64 .W8 (.idiv (.mem { base := some (.reg .rsp), idx := none, disp := .int64 8 }))

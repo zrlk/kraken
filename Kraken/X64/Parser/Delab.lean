@@ -642,6 +642,14 @@ private def delabBmi2ShiftOp (stem : String) (aw : Width) : X64DelabM (TSyntax `
   let cnt ← withNaryArg 3 delabReg
   `(x64_instr| $op:x64_bmi2_shift_op $cnt:x64_reg, $src:x64_operand, $dst:x64_reg)
 
+/-- Delaborate `xadd` or `cmpxchg`. -/
+private def delabXaddOp (stem : String) (aw : Width) (sfx : String) :
+    X64DelabM (TSyntax `x64_instr) := do
+  let op := mkSuffixed `x64_xadd_op stem sfx
+  let dst ← withNaryArg 1 (delabRegOrMemOperand aw)
+  let src ← withNaryArg 2 delabReg
+  `(x64_instr| $op:x64_xadd_op $src:x64_reg, $dst:x64_operand)
+
 /-- Delaborate an `Operation w` inside `Instr.regular aw w op` into an `x64_instr`. -/
 private def delabOperation (aw : Width) (w? : Option Width) : X64DelabM (TSyntax `x64_instr) := do
   let sfx := widthSuffix w?
@@ -724,6 +732,11 @@ private def delabOperation (aw : Width) (w? : Option Width) : X64DelabM (TSyntax
     delabExtMov true aw w? wSrcExpr dstExpr srcExpr
   | Operation.movzx _ wSrcExpr dstExpr srcExpr =>
     delabExtMov false aw w? wSrcExpr dstExpr srcExpr
+  | Operation.movnti _ _ _ =>
+    let op := mkSuffixed `x64_movnti_op "movnti" sfx
+    let dst ← withNaryArg 1 (delabMem aw)
+    let src ← withNaryArg 2 delabReg
+    `(x64_instr| $op:x64_movnti_op $src:x64_reg, $dst:x64_mem)
   -- Load effective address
   | Operation.lea _ _ _ =>
     let op := mkSuffixed `x64_lea_op "lea" ""
@@ -751,6 +764,8 @@ private def delabOperation (aw : Width) (w? : Option Width) : X64DelabM (TSyntax
     let src : TSyntax `x64_reg_or_mem ← `(x64_reg_or_mem| $src:x64_reg)
     let src : TSyntax `x64_operand ← `(x64_operand| $src:x64_reg_or_mem)
     `(x64_instr| $op:x64_xchg_op $src:x64_operand, $dst:x64_operand)
+  | Operation.xadd _ _ _ => delabXaddOp "xadd" aw sfx
+  | Operation.cmpxchg _ _ _ => delabXaddOp "cmpxchg" aw sfx
   | Operation.rorx _ _ _ _ =>
     let op := mkSuffixed `x64_rorx_op "rorx" ""
     let dst ← withNaryArg 1 delabReg
@@ -841,6 +856,10 @@ private def delabOperation (aw : Width) (w? : Option Width) : X64DelabM (TSyntax
       | _                 => failure
     let src ← withNaryArg 2 (delabMem aw)
     `(x64_instr| $op:x64_prefetch_op $src:x64_mem)
+  | Operation.cmpxchg16b _ _ =>
+    unless w? == some .W64 do failure
+    let dst ← withNaryArg 1 (delabMem aw)
+    `(x64_instr| cmpxchg16b $dst:x64_mem)
   | _ => failure
 
 private def avxOperandDeterminesWidth (stx : TSyntax `x64_avx_operand) : Bool :=

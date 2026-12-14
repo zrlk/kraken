@@ -855,6 +855,12 @@ def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
       let dst ← mkAppWidth (mkConst ``RegOrMem.reg) #[← elabReg dst]
       let (src, wSrc) ← withOperandWidthUnderCurrent do mkAppWidth (mkConst ``RegOrMem.reg) #[← elabReg src]
       mkAppWidth mk #[wSrc, dst, src]
+  | `(x64_instr| $op:x64_movnti_op $src:x64_reg, $dst:x64_mem) =>
+    let width? ← evalSuffixWidth? op
+    mkRegularInstr (width? := width?) do
+      let src ← elabReg src
+      let dst ← elabMem dst
+      mkAppWidth (mkConst ``Operation.movnti) #[dst, src]
   | `(x64_instr| $op:x64_ext_mov_op $src:x64_operand, $dst:x64_reg) =>
     let (stem, sfx) ← splitSuffixed op
     let (wSrc, wDst) ← withRef op <| evalExtWidthSuffix sfx
@@ -980,6 +986,16 @@ def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
         mkAppWidth mk #[dst, src]
       else
         throwError "expected at least one register operand for xchg"
+  | `(x64_instr| $op:x64_xadd_op $src:x64_reg, $dst:x64_operand) =>
+    let (stem, width?) ← splitWidthSuffixed op
+    mkRegularInstr (width? := width?) do
+      let mk ← match stem with
+        | "xadd" => pure (mkConst ``Operation.xadd)
+        | "cmpxchg" => pure (mkConst ``Operation.cmpxchg)
+        | stem => throwError "invalid mnemonic '{stem}'"
+      let src ← elabReg src
+      let dst ← elabRegOrMemOperand dst
+      mkAppWidth mk #[dst, src]
   | `(x64_instr| $op:x64_rorx_op $imm:x64_operand, $src:x64_operand, $dst:x64_reg) =>
     let width? ← evalSuffixWidth? op
     mkRegularInstr (width? := width?) do
@@ -1063,6 +1079,10 @@ def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
     mkRegularInstr (width? := some .W64) do
       let src ← elabMem m
       mkAppWidth (mkConst ``Operation.prefetch) #[toExpr hint, src]
+  | `(x64_instr| cmpxchg16b $m:x64_mem) =>
+    mkRegularInstr (width? := some .W64) do
+      let dst ← elabMem m
+      mkAppWidth (mkConst ``Operation.cmpxchg16b) #[dst]
   | `(x64_instr| jrcxz $lbl:x64_ident) => elabJrcxz .W64 lbl
   | `(x64_instr| jecxz $lbl:x64_ident) => elabJrcxz .W32 lbl
   | `(x64_instr| jcxz $lbl:x64_ident) => elabJrcxz .W16 lbl

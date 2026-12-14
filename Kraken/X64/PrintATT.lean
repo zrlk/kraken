@@ -80,6 +80,7 @@ def operation {w} (aw : Width) (op : Operation w) : String :=
   | .movzx (w' := w') d x@(.mem _) => s!"movz{suffix w'}{s} {rm aw x}, {rm aw d}"
   | .movsx d x => s!"movsx {rm aw x}, {rm aw d}"
   | .movzx d x => s!"movzx {rm aw x}, {rm aw d}"
+  | .movnti a x => two "movnti" (reg x) (addr aw a)
   | .push x => one "push" (operand aw x)
   | .pop d => one "pop" (rm aw d)
   | .movs rep => s!"{stringPrefix aw rep}movs{s}"
@@ -126,6 +127,8 @@ def operation {w} (aw : Width) (op : Operation w) : String :=
   | .popcnt d x => s!"popcnt {rm aw x}, {reg d}"
   | .btc d x => two "btc" (operand aw x) (rm aw d)
   | .xchg d x => two "xchg" (reg x) (rm aw d)
+  | .xadd d x => two "xadd" (reg x) (rm aw d)
+  | .cmpxchg d x => two "cmpxchg" (reg x) (rm aw d)
   | .rorx d x imm => s!"rorx ${const imm}, {rm aw x}, {reg d}"
   | .shlx d x c => s!"shlx {reg c}, {rm aw x}, {reg d}"
   | .shrx d x c => s!"shrx {reg c}, {rm aw x}, {reg d}"
@@ -142,6 +145,7 @@ def operation {w} (aw : Width) (op : Operation w) : String :=
   | .nopalign a none => s!".align {a}"
   | .nopalign a (some p) => s!".align {a}, {p}"
   | .prefetch h a => s!"prefetch{h} {addr aw a}"
+  | .cmpxchg16b a => s!"cmpxchg16b {addr aw a}"
 
 def avxOperation {w} (aw : Width) (op : AvxOperation w) : String :=
   let two (mn : String) {w} (d x : AvxRegOrMem w) := s!"{mn} {avxRm aw x}, {avxRm aw d}"

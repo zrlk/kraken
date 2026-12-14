@@ -345,6 +345,11 @@ syntax_affixed (suffixes := ext_s) "movs" : x64_ext_mov_op
 /-- Move with zero extension. -/
 syntax_affixed (suffixes := ext_z) "movz" : x64_ext_mov_op
 
+/-- Non-temporal store (`movnti*`) mnemonics. -/
+declare_syntax_cat x64_movnti_op (behavior := both)
+/-- Store with a non-temporal hint. -/
+syntax_affixed (suffixes := lq) "movnti" : x64_movnti_op
+
 /-- Load effective address (`lea*`) mnemonics. -/
 declare_syntax_cat x64_lea_op (behavior := both)
 /-- Load effective address (`dst ← addr(src)`). -/
@@ -471,6 +476,13 @@ declare_syntax_cat x64_xchg_op (behavior := both)
 /-- Exchange register/memory with register. -/
 syntax_affixed (suffixes := bwlq) "xchg" : x64_xchg_op
 
+/-- Exchange and add, compare and exchange (`xadd*`, `cmpxchg*`) mnemonics. -/
+declare_syntax_cat x64_xadd_op (behavior := both)
+/-- Exchange and add. -/
+syntax_affixed (suffixes := bwlq) "xadd" : x64_xadd_op
+/-- Compare and exchange. -/
+syntax_affixed (suffixes := bwlq) "cmpxchg" : x64_xadd_op
+
 /-- BMI2 rotate right logical without affecting flags (`rorx*`) mnemonics. -/
 declare_syntax_cat x64_rorx_op (behavior := both)
 /-- Rotate right logical without affecting flags. -/
@@ -569,6 +581,7 @@ syntax withPosition(x64_mulx_op ppSpace lineEq x64_operand ", " lineEq x64_reg "
 syntax withPosition(&"movsx" ppSpace lineEq x64_reg ", " lineEq x64_reg) : x64_instr
 syntax withPosition(&"movzx" ppSpace lineEq x64_reg ", " lineEq x64_reg) : x64_instr
 syntax withPosition(x64_ext_mov_op ppSpace lineEq x64_operand ", " lineEq x64_reg) : x64_instr
+syntax withPosition(x64_movnti_op ppSpace lineEq x64_reg ", " lineEq x64_mem) : x64_instr
 syntax withPosition(x64_lea_op ppSpace lineEq x64_mem ", " lineEq x64_reg) : x64_instr
 syntax withPosition(x64_avx_op ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
 syntax withPosition(&"sha256rnds2" ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_operand) : x64_instr
@@ -586,6 +599,7 @@ syntax withPosition(x64_vmov_gp_op ppSpace lineEq x64_avx_reg ", " lineEq x64_op
 syntax withPosition(x64_vmov_gp_op ppSpace lineEq x64_operand ", " lineEq x64_avx_reg) : x64_instr
 syntax &"vzeroupper" : x64_instr
 syntax withPosition(x64_xchg_op ppSpace lineEq x64_operand ", " lineEq x64_operand) : x64_instr
+syntax withPosition(x64_xadd_op ppSpace lineEq x64_reg ", " lineEq x64_operand) : x64_instr
 syntax withPosition(x64_rorx_op ppSpace lineEq x64_operand ", " lineEq x64_operand ", " lineEq x64_reg) : x64_instr
 syntax withPosition(x64_bmi2_shift_op ppSpace lineEq x64_reg ", " lineEq x64_operand ", " lineEq x64_reg) : x64_instr
 syntax withPosition(x64_shift_op ppSpace lineEq x64_operand) : x64_instr
@@ -610,6 +624,7 @@ syntax withPosition(&"jmpq"  ppSpace lineEq x64_operand) : x64_instr
 syntax &"nop" : x64_instr
 syntax withPosition(&"nop" ppSpace lineEq num) : x64_instr
 syntax withPosition(x64_prefetch_op ppSpace lineEq x64_mem) : x64_instr
+syntax withPosition(&"cmpxchg16b" ppSpace lineEq x64_mem) : x64_instr
 syntax withPosition(&"jrcxz" ppSpace lineEq x64_ident) : x64_instr
 syntax withPosition(&"jecxz" ppSpace lineEq x64_ident) : x64_instr
 syntax withPosition(&"jcxz"  ppSpace lineEq x64_ident) : x64_instr

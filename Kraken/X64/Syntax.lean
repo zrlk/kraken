@@ -189,6 +189,7 @@ inductive Operation (w : Width)
   | mov (_ : Dst w) (src : Operand w)
   | movsx {w'} (_ : Dst w) (src : RegOrMem w') -- {_ : w'.bits < w.bits ∧ w'.bits < 32}
   | movzx {w'} (_ : Dst w) (src : RegOrMem w') -- {_ : w'.bits < w.bits ∧ w'.bits < 32}
+  | movnti (dst : AddrExpr) (src : Reg w) -- {_ : 32 <= w.bits}
   | push (src : Operand w)
   | pop  (_ : Dst w)
   | setcc (_ : CondCode) (_ : Dst w) -- {_ : w = .W8}
@@ -239,6 +240,8 @@ inductive Operation (w : Width)
   | popcnt (_ : Reg w) (src : RegOrMem w)
   | btc (_ : Dst w) (src : Operand w)
   | xchg (_ : Dst w) (src : Reg w)
+  | xadd (_ : Dst w) (src : Reg w)
+  | cmpxchg (_ : Dst w) (src : Reg w)
   | rorx (_ : Reg w) (src : RegOrMem w) (imm : ConstExpr)
   | shlx (_ : Reg w) (src : RegOrMem w) (cnt : Reg w)
   | shrx (_ : Reg w) (src : RegOrMem w) (cnt : Reg w)
@@ -257,6 +260,8 @@ inductive Operation (w : Width)
   -- syntax
   | nopalign (alignment : Nat) (pad : Option Nat)
   | prefetch (hint : PrefetchLevel) (src : AddrExpr)
+  -- Compares `rdx:rax` with the 16 bytes at `dst`; the operation size is unused.
+  | cmpxchg16b (dst : AddrExpr)
   deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 
 -- The non-v* variants take SSE registers only.

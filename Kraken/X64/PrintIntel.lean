@@ -147,6 +147,7 @@ def Operation.toStr {w} (op : Operation w) (addr_w : Width := .W64) : String := 
     let m := if w == .W64 && w' == .W32 then "movsxd" else "movsx"
     s!"{m} {dst.toStr addr_w}, {src.toStr addr_w}"
   | .movzx dst src => s!"movzx {dst.toStr addr_w}, {src.toStr addr_w}"
+  | .movnti dst src => s!"movnti {dst.toStr addr_w}, {src}"
   | .push src => s!"push {src.toStr addr_w}"
   | .pop dst => s!"pop {dst.toStr addr_w}"
   | .movs rep => s!"{stringPrefix addr_w rep}movs{stringSuffix w}"
@@ -193,6 +194,8 @@ def Operation.toStr {w} (op : Operation w) (addr_w : Width := .W64) : String := 
   | .popcnt dst src => s!"popcnt {dst}, {src.toStr addr_w}"
   | .btc dst src => s!"btc {dst.toStr addr_w}, {src.toStr addr_w}"
   | .xchg dst src => s!"xchg {dst.toStr addr_w}, {src}"
+  | .xadd dst src => s!"xadd {dst.toStr addr_w}, {src}"
+  | .cmpxchg dst src => s!"cmpxchg {dst.toStr addr_w}, {src}"
   | .rorx dst src imm => s!"rorx {dst}, {src.toStr addr_w}, {imm}"
   | .shlx dst src cnt => s!"shlx {dst}, {src.toStr addr_w}, {cnt}"
   | .shrx dst src cnt => s!"shrx {dst}, {src.toStr addr_w}, {cnt}"
@@ -208,6 +211,7 @@ def Operation.toStr {w} (op : Operation w) (addr_w : Width := .W64) : String := 
   | .nopalign a none => s!".align {a}"
   | .nopalign a (some p) => s!".align {a}, {p}"
   | .prefetch h src => s!"prefetch{h} BYTE PTR {src.toStr addr_w}"
+  | .cmpxchg16b dst => s!"cmpxchg16b XMMWORD PTR {dst.toStr addr_w}"
 instance {w} : ToString (Operation w) where toString op := op.toStr
 
 /-- The mnemonic of a move between a vector register and 32 or 64 bits elsewhere. -/
