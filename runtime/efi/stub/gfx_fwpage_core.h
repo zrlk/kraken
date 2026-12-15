@@ -53,6 +53,75 @@ constexpr uint32_t kRcControl = 0xA090;    // GEN6_RC_CONTROL (:835); 18 RC6 ena
 constexpr uint32_t kRcState = 0xA094;      // GEN6_RC_STATE (:836)
 constexpr uint32_t kBlitCctl = 0x22204;    // BLIT_CCTL(BLT_RING_BASE 0x22000) (i915_reg.h:262; gt/intel_engine_regs.h:136)
 
+// BOARD_GFX_READOUT=3: page 2 is read in the same window after the reads
+// above (WOPCM unlocked only), page 3 after the release; loads only. The
+// copy engine and SOFT_SCRATCH are GT ranges, HUC_STATUS2 needs none
+// (intel_uncore.c:1418, :1399, :1400). Linux reads each in a dump (cited)
+// except CSB_PTR [I: a pointer; CSB_STATUS 0x3a4, which moves it, is not read].
+struct Reg { const char* name; uint32_t off; };
+constexpr Reg kBcs[] = {  // gt/intel_engine_regs.h:12-20, :65, :73, :179-180, :209; intel_engine_cs.c:2085-2118
+    {"bcs_tail", 0x22030}, {"bcs_head", 0x22034}, {"bcs_start", 0x22038}, {"bcs_ctl", 0x2203C},
+    {"bcs_acthd", 0x22074}, {"bcs_mi_mode", 0x2209C}, {"bcs_el_lo", 0x22234}, {"bcs_el_hi", 0x22238},
+    {"bcs_csb_ptr", 0x223A0}};
+constexpr uint32_t kSoftScratch = 0xC180;  // SOFT_SCRATCH(0-15) (gt/uc/intel_guc_reg.h:35-36); intel_guc.c:946
+constexpr uint32_t kHucStatus2 = 0xD3B0;   // :64, bit 7 HUC_FW_VERIFIED (:65); intel_huc.c:304
+
+template <class Io>
+void ReadMore(Io& io, uint64_t bar0, Record* r) {
+  Out o(r, 1);
+  for (int i = 0; i < 9; ++i) {
+    if (i % 4 == 0) o.Start();
+    o.S(i % 4 ? " " : "").S(kBcs[i].name).S(" ").H(io.Mmio32(bar0 + kBcs[i].off), 8);
+  }
+  for (int i = 0; i < 16; ++i) {
+    if (i % 8 == 0) o.Start().S("scratch").D(i / 10).D(i % 10);
+    o.S(" ").H(io.Mmio32(bar0 + kSoftScratch + 4 * i), 8);
+  }
+  uint32_t h = io.Mmio32(bar0 + kHucStatus2);
+  o.Start().S("huc_status2 ").H(h, 8).S(((h >> 7) & 1) ? " verified" : " not-verified");
+}
+
+// Page 3, after the release, with no forcewake (as GB-1): every GGTT entry (the high dword only
+// if present), the first runs of present entries, and the DSM pages (the first 2^16) none names.
+constexpr uint64_t kDsmTrack = 1 << 16;
+template <class Io>
+void WalkGgtt(Io& io, Record* r) {
+  static uint8_t seen[kDsmTrack / 8];
+  Out o(r, 2);
+  uint32_t ggc = io.Cfg32(0x50) & 0xFFFF;
+  uint64_t dsm = gfxro::DsmBase(io), np = gfxro::DsmBytes(ggc) >> 12, n = gfxro::GsmBytes(ggc) / 8;
+  uint64_t tp = np < kDsmTrack ? np : kDsmTrack, a = r->bar0 + gfxro::kGttOffset, pres = 0, ind = 0, runs = 0;
+  for (uint8_t& b : seen) b = 0;
+  o.Start().S("present runs:");
+  for (uint64_t i = 0, start = 0; i <= n; ++i) {
+    uint32_t lo = i < n ? io.Mmio32(a + 8 * i) : 0;
+    bool prev = i > 0 && start != ~0ull;
+    if (lo & 1) {
+      uint64_t pg = (gfxro::PteAddr(lo | (uint64_t{io.Mmio32(a + 8 * i + 4)} << 32)) - dsm) >> 12;
+      ++pres, ind += pg < np;
+      if (pg < tp) seen[pg / 8] |= static_cast<uint8_t>(1 << (pg % 8));
+      if (!prev) start = i;
+    } else if (prev && runs++ < 5) {
+      o.S(" ").D(start).S("-").D(i - 1);
+    }
+    if (!(lo & 1)) start = ~0ull;
+  }
+  o.S(" (").D(runs).S(" runs)");
+  o.Start().S("walk ").D(n).S(" entries: present ").D(pres).S(" in-dsm ").D(ind).S(" other ").D(pres - ind);
+  uint64_t named = 0, ext = 0, best = 0, at = 0, fs = 0;
+  o.Start().S("dsm free extents (page+count):");
+  for (uint64_t p = 0; p <= tp; ++p) {
+    bool used = p < tp && ((seen[p / 8] >> (p % 8)) & 1);
+    bool fprev = p > 0 && !((seen[(p - 1) / 8] >> ((p - 1) % 8)) & 1);
+    named += used;
+    if (p < tp && !used && !fprev) fs = p;
+    if ((p == tp || used) && fprev && ext++ < 4) o.S(" ").H(fs, 5).S("+").D(p - fs);
+    if ((p == tp || used) && fprev && p - fs > best) best = p - fs, at = fs;
+  }
+  o.Start().S("dsm ").H(dsm, 8).S(" pages ").D(np).S(" tracked ").D(tp).S(" named ").D(named).S(" free ").D(tp - named)
+      .S(" extents ").D(ext).S(" largest ").H(at, 5).S("+").D(best);
+}
+
 // ADL-N device ids (include/drm/intel/pciids.h:690-695).
 inline bool AdlN(uint32_t device) { return device >= 0x46D0 && device <= 0x46D4; }
 
@@ -116,6 +185,7 @@ void ReadAwake(Io& io, uint64_t bar0, Record* r) {
   // BLIT_CCTL fields: dst MOCS 14:8, src MOCS 6:0 (gt/intel_engine_regs.h:137-138).
   uint32_t bc = io.Mmio32(bar0 + kBlitCctl);
   o.Start().S("blit_cctl ").H(bc, 8).S(" dst ").D((bc >> 8) & 0x7F).S(" src ").D(bc & 0x7F);
+  if (io.More()) ReadMore(io, bar0, r);  // BOARD_GFX_READOUT=3
 }
 
 template <class Io>

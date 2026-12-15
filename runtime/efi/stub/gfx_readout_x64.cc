@@ -1,14 +1,17 @@
 /*
  * Kraken EFI stub, x86-64: the GFX read-out image (gfx_readout_x64.h).
  * The board Io below is the only code here that touches the machine: it
- * maps pages uncached and loads from them. It has no store to a device:
- * runtime/efi/test/check_gfx_ro.sh checks this file for one.
+ * maps pages uncached and loads from them, each load a routine of
+ * gfx_mmio_x64.asm (one MOV). It has no store to a device:
+ * runtime/efi/test/check_gfx_ro.sh checks this file for one, and for any
+ * device access outside those routines.
  */
 #include "gfx_readout_x64.h"
 
 #include "acpi.h"
 #include "debug.h"
 #include "dmar_x64.h"
+#include "gfx_mmio_x64.h"
 #include "pci_x64.h"
 #include "stub.h"  // halt_forever
 #include "x64.h"   // rdtsc
@@ -46,17 +49,17 @@ class BoardIo {
   }
   uint32_t Cfg32(uint32_t off) {
     if (ecam_ == 0 || off > 0xFC) return 0xFFFFFFFF;
-    return *reinterpret_cast<volatile const uint32_t*>(ecam_ + off);
+    return GfxRoLoad32(ecam_ + off);
   }
   uint32_t Mmio32(uint64_t phys) {
     uint64_t page = phys & ~0xFFFull;
     Map(page, page + 4096);
-    return *reinterpret_cast<volatile const uint32_t*>(phys);
+    return GfxRoLoad32(phys);
   }
   uint64_t Mem64(uint64_t phys) {
     uint64_t page = phys & ~0xFFFull;
     Map(page, page + 4096);
-    return *reinterpret_cast<volatile const uint64_t*>(phys);
+    return GfxRoLoad64(phys);
   }
   uint64_t Ticks() { return rdtsc(); }
   uint64_t TicksPerSecond() { return gTicksPerSecond; }

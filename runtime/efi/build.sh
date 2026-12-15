@@ -343,6 +343,8 @@
 #         forcewake-page read-out instead (stub/gfx_fwpage_core.h; directory
 #         -gfxfw): one GT forcewake request and its release, the GT-domain
 #         registers read in between, one page held the same way.
+#         BOARD_GFX_READOUT=3 (-gfxfw3) adds two pages: more GT registers
+#         read in that window, and every GGTT entry read after the release.
 # BOARD_IOMMU_CHECK=1 builds the x64 image for the board IOMMU check
 #         (stub/board_check_x64.h): instead of handing out a virtio-net
 #         function and running the unit, it sets up the IOMMU for the
@@ -427,7 +429,7 @@ BOARD_READOUTS=${BOARD_READOUTS:-1}
 case "$BOARD_READOUTS" in 0|1) ;; *) echo "BOARD_READOUTS: 0 or 1, not $BOARD_READOUTS" >&2; exit 2 ;; esac
 BOARD_DMA_TEST=${BOARD_DMA_TEST:-1}
 BOARD_GFX_READOUT=${BOARD_GFX_READOUT:-0}
-case "$BOARD_GFX_READOUT" in 0|1|2) ;; *) echo "BOARD_GFX_READOUT: 0, 1 or 2, not $BOARD_GFX_READOUT" >&2; exit 2 ;; esac
+case "$BOARD_GFX_READOUT" in 0|1|2|3) ;; *) echo "BOARD_GFX_READOUT: 0 to 3, not $BOARD_GFX_READOUT" >&2; exit 2 ;; esac
 GFXRO_HOLD_S=${GFXRO_HOLD_S:-30}
 case "$GFXRO_HOLD_S" in [1-9]|[1-9][0-9]) ;; *) echo "GFXRO_HOLD_S: 1 to 99, not $GFXRO_HOLD_S" >&2; exit 2 ;; esac
 GFXRO_CYCLES=${GFXRO_CYCLES:-2}
@@ -813,10 +815,10 @@ isa_config() {
       d=$d-gfxro
       srcs+=(gfx_readout_x64)
       cflags+=(-DKRAKEN_BOARD_GFX_READOUT=1 "-DKRAKEN_GFXRO_HOLD_S=$GFXRO_HOLD_S" "-DKRAKEN_GFXRO_CYCLES=$GFXRO_CYCLES")
-    elif [ "$BOARD_GFX_READOUT" = 2 ]; then
-      d=$d-gfxfw
+    elif [ "$BOARD_GFX_READOUT" = 2 ] || [ "$BOARD_GFX_READOUT" = 3 ]; then
+      d=$d-gfxfw${BOARD_GFX_READOUT#2}  # -gfxfw, -gfxfw3
       srcs+=(gfx_fwpage_x64)
-      cflags+=(-DKRAKEN_BOARD_GFX_READOUT=2 "-DKRAKEN_GFXRO_HOLD_S=$GFXRO_HOLD_S" "-DKRAKEN_GFXRO_CYCLES=$GFXRO_CYCLES")
+      cflags+=("-DKRAKEN_BOARD_GFX_READOUT=$BOARD_GFX_READOUT" "-DKRAKEN_GFXRO_HOLD_S=$GFXRO_HOLD_S" "-DKRAKEN_GFXRO_CYCLES=$GFXRO_CYCLES")
     fi
     if [ "$DEVMEM_SELFTEST" = 1 ] && [ "$DEVMEM_TIMING" = 1 ]; then
       echo "DEVMEM_SELFTEST=1 and DEVMEM_TIMING=1: one or the other" >&2
@@ -1063,6 +1065,11 @@ build_isa() {
     objs+=("$d/entry.obj")
     "$NASM" --reproducible -f win64 -o "$d/runtime.obj" "$ROOT/runtime/efi/stub/runtime.asm"
     objs+=("$d/runtime.obj")
+    # The GFX read-outs' device accesses (stub/gfx_mmio_x64.asm): BOARD_GFX_READOUT images only.
+    if [ "$BOARD_GFX_READOUT" != 0 ]; then
+      "$NASM" --reproducible -f win64 -o "$d/gfx_mmio_x64.obj" "$ROOT/runtime/efi/stub/gfx_mmio_x64.asm"
+      objs+=("$d/gfx_mmio_x64.obj")
+    fi
     if [ "$LINE_SELFTEST" != 0 ]; then
       "$NASM" --reproducible -f win64 -o "$d/line_selftest.obj" "$ROOT/runtime/efi/stub/line_selftest.asm"
       objs+=("$d/line_selftest.obj")
