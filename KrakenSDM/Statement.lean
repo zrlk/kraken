@@ -109,11 +109,21 @@ structure Inv (σ : St) (F : Features := {}) : Prop where
   bmi1 : F.bmi1 → σ.cpuidBmi1 = true
   /-- With LZCNT, the processor has `lzcnt`, which the spec's `lzcnt` forms check (`CPUID_LZCNT`). -/
   lzcnt : F.lzcnt → σ.cpuidLzcnt = true
+  /-- For an instruction with a locked access, the spec's checks on it pass: UC-lock disable and
+  split-lock detection are off (`MSR_MEMORY_CTRL` bits 28 and 29), and so is bus-lock detection
+  (`IA32_DEBUGCTL` bit 2). With split-lock detection on, a locked access that crosses a cache line
+  raises #AC, which Kraken does not model (GAP-17). -/
+  noLockChecks : F.locks →
+    ¬σ.memoryControl.getLsbD 28 ∧ ¬σ.memoryControl.getLsbD 29 ∧ ¬σ.debugctl.getLsbD 2
+  /-- For an instruction with a locked access, the cache-line size is in the range the spec
+  declares for it (`Config::Cache_Line_Size : {1 .. 2048}`): the lock checks divide by it whatever
+  the control bits say. -/
+  cacheLine : F.locks → 1 ≤ σ.cacheLineSize ∧ σ.cacheLineSize ≤ 2048
 
 /-- What no instruction in scope changes: the code, so that the next instruction is still `Placed`,
 and the state the feature clauses of `Inv` read, so that a step keeps them. -/
 def Spec.St.fixed (σ : St) := (σ.code, σ.cr4, σ.xcr0, σ.cpuidSha, σ.cpuidAdx, σ.cpuidBmi2, σ.cpuidBmi1,
-  σ.cpuidLzcnt)
+  σ.cpuidLzcnt, σ.memoryControl, σ.debugctl, σ.cacheLineSize)
 
 /-- The `MXCSR` Kraken's SSE semantics assume of state `s`: the default `0x1F80` (round to nearest
 even, no flushing of denormals, every exception masked), since Kraken has no `MXCSR` (GAP-12). -/

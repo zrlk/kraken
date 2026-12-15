@@ -76,7 +76,8 @@ theorem witness_ok (s : MachineData) (e : Enc) (p : Std.Rco Int64)
   have hinv : Inv (witness st e.bytes) .all :=
     { longMode := h1, paging := h2, cs64 := h3, user := rfl, dataSegs := ⟨rfl, rfl, rfl⟩,
       noAlignmentCheck := hnac, sse := h4, noBreakpoints := BitVec.zero_and, noCet := h6,
-      avx512 := fun _ => h5, sha := fun _ => rfl, adx := fun _ => rfl, bmi2 := fun _ => rfl, bmi1 := fun _ => rfl, lzcnt := fun _ => rfl }
+      avx512 := fun _ => h5, sha := fun _ => rfl, adx := fun _ => rfl, bmi2 := fun _ => rfl, bmi1 := fun _ => rfl, lzcnt := fun _ => rfl,
+      noLockChecks := fun _ => by simp [witness], cacheLine := fun _ => by simp [witness] }
   refine ⟨hinv, ⟨?_, ?_, hf, hdf, rfl, rfl, hmem, rfl⟩, ⟨hlen, ?_, hlow⟩⟩
   · intro r; cases r <;> rfl
   · intro r; cases r <;> rfl

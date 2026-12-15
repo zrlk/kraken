@@ -10,7 +10,8 @@ it up: SHA instructions need a processor with the SHA extensions, and VEX and EV
 the AVX-512 register state enabled in `CR4` and `XCR0`. Kraken's semantics do not say which
 processor they assume (GAP-4). `Instr.features` says it for each instruction, on our side, and
 `Inv σ F` (`Statement.lean`) assumes of the processor exactly the features in `F`, so that the
-theorem about an instruction assumes only what that instruction needs.
+theorem about an instruction assumes only what that instruction needs. One entry, `locks`, is a
+setting of the operating system rather than of the processor (GAP-17).
 -/
 
 @[expose] public section
@@ -32,13 +33,19 @@ structure Features where
   bmi1 : Bool := false
   /-- `lzcnt` (`CPUID.(EAX=80000001H):ECX.LZCNT`). -/
   lzcnt : Bool := false
+  /-- Locked accesses complete: the operating system has left split-lock detection, UC-lock disable
+  and bus-lock detection off (`MSR_MEMORY_CTRL` bits 28 and 29, `IA32_DEBUGCTL` bit 2), so the
+  spec's checks on a locked access pass (GAP-17). Not a processor feature, but an assumption that
+  only an instruction with a locked access needs. -/
+  locks : Bool := false
 
 /-- `F ≤ G`: every feature of `F` is in `G`. -/
 instance : LE Features := ⟨fun F G => (F.avx512 → G.avx512) ∧ (F.sha → G.sha) ∧ (F.adx → G.adx) ∧ (F.bmi2 → G.bmi2) ∧
-  (F.bmi1 → G.bmi1) ∧ (F.lzcnt → G.lzcnt)⟩
+  (F.bmi1 → G.bmi1) ∧ (F.lzcnt → G.lzcnt) ∧ (F.locks → G.locks)⟩
 
 /-- Every feature. -/
-def Features.all : Features := { avx512 := true, sha := true, adx := true, bmi2 := true, bmi1 := true, lzcnt := true }
+def Features.all : Features :=
+  { avx512 := true, sha := true, adx := true, bmi2 := true, bmi1 := true, lzcnt := true, locks := true }
 
 /-- The features a vector instruction needs. Legacy SSE needs none (`Inv` already assumes SSE).
 Every VEX or EVEX instruction needs AVX-512, VEX ones included: Kraken clears a register's bits up

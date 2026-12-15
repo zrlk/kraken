@@ -207,7 +207,9 @@ class Resolver:
             self.todo.append(key)
 
     def need_type(self, name: str, loc: Loc) -> None:
-        if name in ("Integer", "Boolean", "Bit", "Bits") or name in self.types:
+        # The spec writes `integer` for `Integer` in two published signatures (`Check_Split_Lock`,
+        # `Check_Bus_Lock_Trap`); it is the same type.
+        if name in ("Integer", "integer", "Boolean", "Bit", "Bits") or name in self.types:
             return
         if name in HAND_WRITTEN_TYPES or name in manifest.PARAMETERISED_TYPES:
             return
@@ -760,7 +762,7 @@ def type_lean(t: Type) -> str:
         return "(" + " × ".join(type_lean(x) for x in t.items) + ")"
     if isinstance(t, TArray):
         raise TranslateError(None, "array types are not supported")
-    return {"Integer": "Int", "Boolean": "Bool", "Bit": "Bits"}.get(t.name, lean_ident(t.name))
+    return {"Integer": "Int", "integer": "Int", "Boolean": "Bool", "Bit": "Bits"}.get(t.name, lean_ident(t.name))
 
 
 def const_fold(e: Expr) -> Expr:

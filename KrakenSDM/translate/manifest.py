@@ -15,6 +15,10 @@ STATE = frozenset(
     + ["CS", "DS", "SS", "ES", "FS", "GS", "Next_IP", "Branch_Taken", "Default_Error_Code", "SSP"]
     + ["Repeat_String_Operation"]
     + ["Config::Feature_4G_Limit_Treated_As_Flat_Segment", "Config::Feature_LAM_Moffs_Displacement", "CPUID_LA57", "CPUID_LAM", "CPUID_APX_F", "CPUID_LASS", "CPUID_SHA", "CPUID_ADX", "CPUID_BMI2", "CPUID_BMI1", "CPUID_LZCNT"]
+    # What the spec's lock checks read and write (`Check_UC_Lock`, `Check_Split_Lock`,
+    # `Check_Bus_Lock_Trap`, `Is_Cache_Split_Access`); `Inv.noLockChecks` makes the checks pass.
+    + ["MEMORY_CONTROL", "IA32_DEBUGCTL", "CPUID_UC_LOCK_DISABLE", "CPUID_BUS_LOCK_DETECT",
+       "Config::Cache_Line_Size", "Debug_Bus_Lock_Trap_Detected"]
 )
 
 # Register files: read as `(← X i)`, written as `X_write i v`.
@@ -89,10 +93,6 @@ OVERRIDES = {
     "Check_Data_Read_Breakpoint": "Check_Data_Read_Breakpoint",
     "Check_Data_Write_Breakpoint": "Check_Data_Write_Breakpoint",
     "Unimplemented_Feature": "Unimplemented_Feature",
-    # Locked accesses (GAP-3) are not modelled; these fail.
-    "Check_UC_Lock": "Check_UC_Lock",
-    "Check_Split_Lock": "Check_Split_Lock",
-    "Check_Bus_Lock_Trap": "Check_Bus_Lock_Trap",
     "Mem_Fetch": "Mem_Fetch",
     "Unreachable": "Isa.unreachable",
     # CET (shadow stacks, indirect-branch tracking), reached only when `CR4.CET` is set: the

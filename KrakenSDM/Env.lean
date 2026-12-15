@@ -81,6 +81,23 @@ structure St where
   mxcsr : BitVec 32
   /-- `Repeat_String_Operation`: a `rep` string instruction has iterations left. -/
   repeatString : Bool := false
+  /-- `MSR_MEMORY_CTRL` (MSR 33H): bit 28 `UC_LOCK_DISABLE`, bit 29 `SPLIT_LOCK_DISABLE` (SDM
+  Volume 4). Read only by the lock checks (`Check_UC_Lock`, `Check_Split_Lock`); `Inv.noLockChecks`
+  keeps both bits clear for an instruction with a locked access. -/
+  memoryControl : BitVec 64 := 0
+  /-- `IA32_DEBUGCTL` (MSR 1D9H): bit 2 `BUS_LOCK_DETECT`. Read only by `Check_Bus_Lock_Trap`;
+  `Inv.noLockChecks` keeps it clear for an instruction with a locked access. -/
+  debugctl : BitVec 64 := 0
+  /-- `CPUID_UC_LOCK_DISABLE`: whether `UC_LOCK_DISABLE` raises #AC rather than #GP. Read only when
+  that bit is set; unconstrained. -/
+  cpuidUcLockDisable : Bool := false
+  /-- `CPUID.(EAX=07H,ECX=0):ECX.BUS_LOCK_DETECT[bit 24]`. Unconstrained: bus-lock detection is off
+  (`Inv.noLockChecks`) whether or not the processor has it. -/
+  cpuidBusLockDetect : Bool := false
+  /-- `Config::Cache_Line_Size`, in bytes. Read only to decide whether a locked access is split
+  across cache lines, which matters only with split-lock or bus-lock detection on. `Inv.cacheLine`
+  keeps it in the spec's declared range, 1 to 2048, since the checks divide by it. -/
+  cacheLineSize : Int := 64
 
 abbrev M := StateT St Outcome
 
@@ -227,6 +244,8 @@ abbrev RFLAGS_Type := Bits
 abbrev CR0_Type := Bits
 abbrev CR3_Type := Bits
 abbrev CR4_Type := Bits
+abbrev MEMORY_CONTROL_Type := Bits
+abbrev IA32_DEBUGCTL_Type := Bits
 abbrev IA32_EFER_Type := Bits
 abbrev XCR0_Type := Bits
 abbrev IA32_U_CET_Type := Bits
@@ -269,6 +288,11 @@ def XCR0_Type.AVX (x : XCR0_Type) : Bits := Sliceable.slice x 2 1
 def XCR0_Type.ZMM_Hi256 (x : XCR0_Type) : Bits := Sliceable.slice x 6 1
 def XCR0_Type.Hi16_ZMM (x : XCR0_Type) : Bits := Sliceable.slice x 7 1
 def XCR0_Type.APX_F (x : XCR0_Type) : Bits := Sliceable.slice x 19 1
+/-! `MSR_MEMORY_CTRL` and `IA32_DEBUGCTL` (SDM Volume 4, MSRs 33H and 1D9H): only the bits the lock
+checks read. -/
+def MEMORY_CONTROL_Type.UC_LOCK_DISABLE (x : MEMORY_CONTROL_Type) : Bits := Sliceable.slice x 28 1
+def MEMORY_CONTROL_Type.SPLIT_LOCK_DISABLE (x : MEMORY_CONTROL_Type) : Bits := Sliceable.slice x 29 1
+def IA32_DEBUGCTL_Type.BUS_LOCK_DETECT (x : IA32_DEBUGCTL_Type) : Bits := Sliceable.slice x 2 1
 /-! `MXCSR` (SDM Volume 1, section 10.2.3, Figure 10-3). `DAZ16` and `FTZ16`, which the spec reads
 for 16-bit floating point only, have no accessor: their positions are not published at the pin
 (GAP-12). -/
@@ -338,6 +362,16 @@ def CPUID_BMI1 : M Bool := do return (← get).cpuidBmi1
 def CPUID_LZCNT : M Bool := do return (← get).cpuidLzcnt
 def Config.Feature_4G_Limit_Treated_As_Flat_Segment : M Bool := do return (← get).flat4G
 def Config.Feature_LAM_Moffs_Displacement : M Bool := do return (← get).lamMoffs
+def MEMORY_CONTROL : M MEMORY_CONTROL_Type := do return ⟨64, (← get).memoryControl⟩
+def IA32_DEBUGCTL : M IA32_DEBUGCTL_Type := do return ⟨64, (← get).debugctl⟩
+def CPUID_UC_LOCK_DISABLE : M Bool := do return (← get).cpuidUcLockDisable
+def CPUID_BUS_LOCK_DETECT : M Bool := do return (← get).cpuidBusLockDetect
+def Config.Cache_Line_Size : M Int := do return (← get).cacheLineSize
+/-- `Check_Bus_Lock_Trap` sets `Debug_Bus_Lock_Trap_Detected` when bus-lock detection is on, and the
+processor then delivers a debug trap after the instruction. Debug traps are not modelled, so
+setting it fails; `Inv.noLockChecks` rules that out. -/
+def Debug_Bus_Lock_Trap_Detected_write (v : Bool) : M Unit :=
+  if v then Isa.fail "bus-lock debug traps are not modelled" else pure ()
 
 /-! CET (shadow stacks and indirect-branch tracking) is not modelled. The spec reaches its state
 only when `CR4.CET` is set (`CET::Is_Shadow_Stack_Enabled`, `Is_End_Branch_Enabled_And_Not_Suppressed`,
@@ -356,7 +390,9 @@ def cet_Set_Tracker_Status (_ : Int) : M Unit := Isa.fail "CET is not modelled"
 `Push_Stack` are translated: segmentation, canonicality (with linear-address masking), alignment
 checking and LASS are Intel's code. What follows replaces what lies below them: paging is the
 identity on present bytes (`St.mem`: a missing byte is a non-present page, #PF), and data
-breakpoints and locked accesses, which are not modelled, fail. -/
+breakpoints, which are not modelled, fail. The checks on a locked access (`Check_UC_Lock`,
+`Check_Split_Lock`, `Check_Bus_Lock_Trap`) are Intel's code, translated; for an instruction with a
+locked access, `Inv.noLockChecks` makes them pass. -/
 
 /-- Whether `CS` is a 64-bit code segment with long mode active: the spec's
 `Is_64Bit_Code_Segment(CS)`, restated because the environment precedes the generated code. -/
@@ -406,14 +442,19 @@ def Check_Data_Read_Breakpoint (_ : Bits) (_ : Int) : M Unit := do
 def Check_Data_Write_Breakpoint (_ : Bits) (_ : Int) : M Unit := do
   if ← breakpointsEnabled then Isa.fail "data breakpoints are not modelled"
 
-def Check_UC_Lock (_ : Memory_Type) : M Unit := Isa.fail "locked accesses are not modelled"
-def Check_Split_Lock (_ : Bits) (_ : Int) : M Unit := Isa.fail "locked accesses are not modelled"
-def Check_Bus_Lock_Trap (_ : Bits) (_ : Int) (_ : Memory_Type) : M Unit :=
-  Isa.fail "locked accesses are not modelled"
+/-- The markers the spec puts on a locked access (`Logical_Mem_Read` with `acquire_lock`,
+`Logical_Mem_Write` with `release_lock`, and a locked read that is not aligned): the spec does not
+model the lock itself, that is, atomicity (`TRUST.md`). -/
+def lockFeatures : List String :=
+  ["LockedMemRead", "Logical_Mem_Read(acquire_lock=>True)", "Logical_Mem_Write(release_lock=>True)"]
 
 set_option linter.unusedVariables false in
+/-- What the spec marks as not specified: it continues, as the spec's `continue_with_step` says, for
+exactly the lock markers, and fails for anything else. -/
 def Unimplemented_Feature (name : String) (continue_with_step : Bool := false) (fuzz_result : Bool := true) :
-    M Unit := Isa.fail s!"unimplemented in the spec: {name}"
+    M Unit :=
+  if continue_with_step && name ∈ lockFeatures then pure ()
+  else Isa.fail s!"unimplemented in the spec: {name}"
 
 /-- Instruction fetch: the 15-byte limit, canonicality, and the bytes from `St.code`. -/
 def Mem_Fetch (rip : Bits) (size : Int) : M Bits := do

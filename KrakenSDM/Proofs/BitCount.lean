@@ -737,7 +737,7 @@ theorem cnt_feature (c : Cnt) {aw : Width} (w : Width) (d : Reg w) (src : RegOrM
   intro F hF σ h
   cases c
   · exact h.bmi1 (hF.2.2.2.2.1 rfl)
-  · exact h.lzcnt (hF.2.2.2.2.2 rfl)
+  · exact h.lzcnt (hF.2.2.2.2.2.1 rfl)
   · trivial
   · trivial
   · trivial

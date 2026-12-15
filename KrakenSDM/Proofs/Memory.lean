@@ -172,7 +172,7 @@ def resetStep (σ : St) : St := { σ with branchTaken := false, defaultErrorCode
 
 /-- The fields of the state that `Inv` reads, except `RFLAGS`, of which it reads only AC (bit 18). -/
 def St.invFields (σ : St) := (σ.efer, σ.cr0, σ.cr4, σ.cs, σ.cpl, σ.ds, σ.ss, σ.dr7, σ.xcr0, σ.cpuidSha, σ.cpuidAdx, σ.cpuidBmi2,
-  σ.cpuidBmi1, σ.cpuidLzcnt)
+  σ.cpuidBmi1, σ.cpuidLzcnt, σ.memoryControl, σ.debugctl, σ.cacheLineSize)
 
 /-- `Inv` depends only on `St.invFields` and `RFLAGS.AC`. This is the only proof that lists `Inv`'s
 fields: prove `Inv τ` from `Inv σ` with `h.congr rfl rfl` when `τ` changes neither (registers,
@@ -180,26 +180,27 @@ memory, `RIP`, ...), and `h.congr rfl hac` when `τ` changes `RFLAGS`. -/
 theorem _root_.KrakenSDM.Inv.congr {F : Features} {σ τ : St} (h : Inv σ F) (hf : τ.invFields = σ.invFields)
     (hac : τ.rflags.getLsbD 18 = σ.rflags.getLsbD 18) : Inv τ F := by
   simp only [St.invFields, Prod.mk.injEq] at hf
-  obtain ⟨he, h0, h4, hcs, hcpl, hds, hss, hdr, hx, hsha, hadx, hbmi, hbmi1, hlz⟩ := hf
+  obtain ⟨he, h0, h4, hcs, hcpl, hds, hss, hdr, hx, hsha, hadx, hbmi, hbmi1, hlz, hmc, hdc, hcl⟩ := hf
   exact ⟨he ▸ h.longMode, h0 ▸ h4 ▸ h.paging, hcs ▸ h.cs64, hcpl ▸ h.user, hds ▸ hss ▸ h.dataSegs,
     hac ▸ h.noAlignmentCheck, h0 ▸ h4 ▸ h.sse, hdr ▸ h.noBreakpoints, h4 ▸ h.noCet, h4 ▸ hx ▸ h.avx512, hsha ▸ h.sha, hadx ▸ h.adx, hbmi ▸ h.bmi2,
-    hbmi1 ▸ h.bmi1, hlz ▸ h.lzcnt⟩
+    hbmi1 ▸ h.bmi1, hlz ▸ h.lzcnt, hmc ▸ hdc ▸ h.noLockChecks, hcl ▸ h.cacheLine⟩
 
 /-- `Inv` without the feature clauses. -/
 theorem _root_.KrakenSDM.Inv.base {F : Features} {σ : St} (h : Inv σ F) : Inv σ :=
   { h with
     avx512 := (nomatch ·), sha := (nomatch ·), adx := (nomatch ·), bmi2 := (nomatch ·)
-    bmi1 := (nomatch ·), lzcnt := (nomatch ·) }
+    bmi1 := (nomatch ·), lzcnt := (nomatch ·), noLockChecks := (nomatch ·), cacheLine := (nomatch ·) }
 
 /-- A state that satisfies `Inv` and agrees with `σ` on `St.fixed` satisfies `Inv` with `σ`'s
 features. -/
 theorem _root_.KrakenSDM.Inv.lift {F : Features} {σ τ : St} (h : Inv σ F) (ht : Inv τ) (hf : τ.fixed = σ.fixed) :
     Inv τ F := by
   simp only [St.fixed, Prod.mk.injEq] at hf
-  obtain ⟨_, h4, hx, hsha, hadx, hbmi, hbmi1, hlz⟩ := hf
+  obtain ⟨_, h4, hx, hsha, hadx, hbmi, hbmi1, hlz, hmc, hdc, hcl⟩ := hf
   exact { ht with
     avx512 := h4 ▸ hx ▸ h.avx512, sha := hsha ▸ h.sha, adx := hadx ▸ h.adx, bmi2 := hbmi ▸ h.bmi2
-    bmi1 := hbmi1 ▸ h.bmi1, lzcnt := hlz ▸ h.lzcnt }
+    bmi1 := hbmi1 ▸ h.bmi1, lzcnt := hlz ▸ h.lzcnt
+    noLockChecks := hmc ▸ hdc ▸ h.noLockChecks, cacheLine := hcl ▸ h.cacheLine }
 
 theorem Inv_resetStep (σ : St) (h : Inv σ) : Inv (resetStep σ) := h.congr rfl rfl
 
