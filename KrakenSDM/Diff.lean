@@ -126,6 +126,7 @@ partial def runEffects (h : UInt64) : Effects → Except String MachineState
   | .gp_unaligned a _ => .error s!"#GP unaligned {hex a}"
   | .nonmem_load _ a _ _ => .error s!"load outside memory {hex a}"
   | .nonmem_store _ a _ _ => .error s!"store outside memory {hex a}"
+  | .nonmem_rmw _ a _ _ _ => .error s!"read-modify-write outside memory {hex a}"
   | .divide_error => .error "#DE"
   | .unaligned_sp sp => .error s!"unaligned sp {hex sp}"
 
