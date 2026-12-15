@@ -30,7 +30,13 @@ bool IrqDispatch(uint64_t vector) {
   IrqVector& v = gIrqVectors[vector & 0xFF];
   IrqHandler handler = __atomic_load_n(&v.handler, __ATOMIC_ACQUIRE);
   if (handler == nullptr) return false;
-  __atomic_fetch_add(&v.count, 1, __ATOMIC_RELAXED);
+  // A statistic, bumped with a plain add: a vector is delivered to one CPU
+  // (its MSI or IRTE target) and IF is clear here, so one CPU counts it at
+  // a time. While a line moves to another CPU both may count it once, and
+  // a count lost then is harmless: only IrqPrintCounts and the self-tests
+  // read it.
+  __atomic_store_n(&v.count, __atomic_load_n(&v.count, __ATOMIC_RELAXED) + 1, __ATOMIC_RELAXED);
+  KRAKEN_LINE_STORM_COUNT(vector)
   IrqCallHandler(handler, v.env, vector);
   return true;
 }
@@ -51,7 +57,7 @@ void IrqPrintCounts() {
     // unit's end such an interrupt is held, not lost (7.8.1, p. 7-7), and
     // never counted. Only read.
     DisplayString(", pending at exit ");
-    DisplayUint64((lapic[kLapicIrr0 + 4 * (vector / 32)] >> (vector % 32)) & 1);
+    DisplayUint64((ApicRead(lapic, kLapicIrr0 + 4 * (vector / 32)) >> (vector % 32)) & 1);
     DisplayString("\n");
   }
 }
@@ -61,6 +67,4 @@ void IrqPrintCpuFeatures() {
   __cpuid(1, a, b, c, d);
   DisplayString((c >> 28) & 1 ? "cpu: AVX yes: aligned 16-byte loads and stores are atomic\n"
                               : "cpu: AVX no: W16 violated (CheckW16 should have refused the boot)\n");
-  DisplayString(gHaveNx ? "cpu: NX yes: execute-disable used\n"
-                        : "cpu: NX no: execute-disable not used (data pages are executable)\n");
 }

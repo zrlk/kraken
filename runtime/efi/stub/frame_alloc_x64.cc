@@ -7,6 +7,8 @@
 #include "debug.h"
 #include "page_alloc_x64.h"  // ReserveBytes, kPageBytes
 #include "x64_mmu.h"  // AllocatePages, PageBlockBounds, MemoryMapEntry, IdentityMappedWriteBack
+#include "stat_x64.h"
+
 
 namespace {
 
@@ -24,8 +26,21 @@ uint64_t* gSplit = nullptr;   // bit f: PageAlloc split frame f (commit 3)
 uint64_t gWords = 0;
 uint64_t gFree = 0;  // atomic, see the header's contract
 
-FrameAllocCounts gCounts = {};
-void Count(uint64_t& c) { __atomic_fetch_add(&c, 1, __ATOMIC_RELAXED); }
+// The op counts, one block per CPU by dense index (stat_x64.h), summed by
+// FrameAllocGetCounts. The header lets an interrupt handler call
+// FrameAlloc/FrameFreeChecked too, so the bump runs with interrupts off:
+// then its CPU is the block's one writer even if a handler on that CPU
+// counts in between (and a routine is not preempted).
+struct alignas(64) FrameStat {
+  uint64_t allocs, frees, refused, unit_refused, rescans;
+};
+FrameStat gStat[kMaxCpus];
+void Count(uint64_t FrameStat::*f) {
+  const uint64_t flags = readrflags();
+  __asm__ volatile("cli" ::: "memory");
+  StatAdd(&(gStat[StatCpu()].*f), 1);
+  if (flags & kRflagsIf) __asm__ volatile("sti" ::: "memory");
+}
 
 uint64_t Down2M(uint64_t a) { return a & ~(kFrameBytes - 1); }
 uint64_t Up2M(uint64_t a) { return (a + kFrameBytes - 1) & ~(kFrameBytes - 1); }
@@ -166,7 +181,7 @@ uint64_t Claim() {
         clear &= ~(uint64_t{1} << b);
       }
     }
-    Count(gCounts.rescans);
+    Count(&FrameStat::rescans);
 #if defined(KRAKEN_FRAME_SELFTEST) && KRAKEN_FRAME_SELFTEST
     if (++scans == (uint64_t{1} << 16)) PANIC("FrameAlloc: the free count promised a frame no scan finds");
 #endif
@@ -176,14 +191,14 @@ uint64_t Claim() {
 uint64_t Take(uint64_t floor, bool unit) {
   if (gHanded == nullptr) PANIC("FrameAlloc: before FrameAllocInit");
   if (!ReserveOne(floor)) {
-    Count(unit ? gCounts.unit_refused : gCounts.refused);
+    Count(unit ? &FrameStat::unit_refused : &FrameStat::refused);
     return 0;
   }
   uint64_t f = Claim();
   if (__atomic_load_n(&gSplit[f / 64], __ATOMIC_RELAXED) & (uint64_t{1} << (f % 64))) {
     PANIC("FrameAlloc: a free frame is marked split");
   }
-  Count(gCounts.allocs);
+  Count(&FrameStat::allocs);
   return AddressOf(f);
 }
 
@@ -274,7 +289,7 @@ bool FrameFreeChecked(uint64_t pa) {
   if (f == ~uint64_t{0} ||
       (__atomic_load_n(&gSplit[f / 64], __ATOMIC_ACQUIRE) & (uint64_t{1} << (f % 64))) ||
       !TestAndSet(gHanded, f, false)) {
-    Count(gCounts.refused);
+    Count(&FrameStat::refused);
     return false;
   }
 #if KRAKEN_FRAME_SELFTEST == 2
@@ -284,7 +299,7 @@ bool FrameFreeChecked(uint64_t pa) {
 #else
   __atomic_fetch_add(&gFree, 1, __ATOMIC_RELEASE);
 #endif
-  Count(gCounts.frees);
+  Count(&FrameStat::frees);
   return true;
 }
 
@@ -322,11 +337,16 @@ FrameAllocCounts FrameAllocGetCounts() {
   r.dropped_max = gDroppedMax;
   r.dropped_not_wb = gDroppedNotWb;
   r.short_ranges = gShort;
-  r.allocs = __atomic_load_n(&gCounts.allocs, __ATOMIC_RELAXED);
-  r.frees = __atomic_load_n(&gCounts.frees, __ATOMIC_RELAXED);
-  r.refused = __atomic_load_n(&gCounts.refused, __ATOMIC_RELAXED);
-  r.unit_refused = __atomic_load_n(&gCounts.unit_refused, __ATOMIC_RELAXED);
-  r.rescans = __atomic_load_n(&gCounts.rescans, __ATOMIC_RELAXED);
+  // The sum over every CPU's block, relaxed (a count may be one behind
+  // while another CPU bumps it, as before).
+  for (uint32_t i = 0; i < kStatCpus; ++i) {
+    const FrameStat& b = gStat[i];
+    r.allocs += __atomic_load_n(&b.allocs, __ATOMIC_RELAXED);
+    r.frees += __atomic_load_n(&b.frees, __ATOMIC_RELAXED);
+    r.refused += __atomic_load_n(&b.refused, __ATOMIC_RELAXED);
+    r.unit_refused += __atomic_load_n(&b.unit_refused, __ATOMIC_RELAXED);
+    r.rescans += __atomic_load_n(&b.rescans, __ATOMIC_RELAXED);
+  }
   r.lowest = gBlockCount ? gBlocks[0].lo : 0;
   r.highest_end = gBlockCount ? gBlocks[gBlockCount - 1].hi : 0;
   return r;
@@ -618,7 +638,7 @@ void FrameSelfTestAp() {
   uint32_t go;
   while ((go = __atomic_load_n(&gGo, __ATOMIC_ACQUIRE)) == 0) __asm__ volatile("pause");
   if (go == 2) return;
-  uint64_t tag = 0xF4A30000 + readgsqword(offsetof(Cpu, lapic_id));
+  uint64_t tag = 0xF4A30000 + ThisCpuIndex();
   for (uint32_t i = 0; i < gRaceN; ++i) {
     if (FrameFreeChecked(gRace[i])) __atomic_fetch_add(&gAccepted, 1, __ATOMIC_RELAXED);
   }

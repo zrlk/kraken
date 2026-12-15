@@ -1,7 +1,7 @@
 /*
  * Kraken EFI stub, x86-64: the timer self-tests (TIMER_SELFTEST=1..3,
  * build.sh), in place of the raw unit (which is loaded all the same);
- * the per-CPU deadline queue's tests. For qemu_smoke.py --timer-test N.
+ * the deadline queue and parking with a timeout. For qemu_smoke.py --timer-test N.
  *
  * 1: the per-CPU deadline queue that replaced the single slice deadline
  * (thread_x64.h), and the runtime-only SccKabiLeaf24 (runtime_x64.h). The
@@ -220,7 +220,7 @@ volatile uint64_t gLineRuns = 0;
 KRAKEN_SCC_ABI void TimerLineHandler(volatile uint64_t* runs) { *runs = *runs + 1; }
 
 void LineTest() {
-  LineSlot* line = TimerLine(static_cast<uint32_t>(readgsqword(offsetof(Cpu, lapic_id))));
+  LineSlot* line = TimerLine(ThisCpuIndex());
   Check(line != nullptr && TimerIdle(), "the timer line made; unbound, nothing queued, the timer disarmed");
   if (line == nullptr) return;
   auto code = reinterpret_cast<uint64_t>(&TimerLineHandler);

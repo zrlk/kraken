@@ -5,6 +5,7 @@
 
 #if defined(__x86_64__)
 #include "x64.h"
+#include "ord_x64.h"  // CasTry32, OrdLoad32, SpinRelease32, IrqSaveCli, IrqRestore: the serial lock
 #endif
 
 #if defined(__x86_64__)
@@ -20,29 +21,24 @@ static void SerialPutByte(uint8_t b) {
    exist). Held for a frame and for each DisplayChars call's bytes, with
    interrupts masked, so that a frame is never split. A CPU that already
    owns it (a fault or PANIC while it sends) goes on without waiting. */
-static volatile uint32_t gSerialOwner = 0;
+static uint32_t gSerialOwner = 0;
 struct SerialHold {
   bool taken;
   bool interrupts_were_on;
 };
+// The instructions are ord_x64.asm's: CLI; LOCK CMPXCHG 0 -> token; MOV 0.
 static SerialHold SerialAcquire() {
-  bool on = (readrflags() & 0x200) != 0;
-  disable_interrupts();
+  bool on = (IrqSaveCli() & 0x200) != 0;
   uint32_t a, b, c, d;
   __cpuid(1, a, b, c, d);
   uint32_t me = (b >> 24) + 1;
-  if (__atomic_load_n(&gSerialOwner, __ATOMIC_RELAXED) == me) return {false, on};
-  uint32_t free = 0;
-  while (!__atomic_compare_exchange_n(&gSerialOwner, &free, me, false, __ATOMIC_ACQUIRE,
-                                      __ATOMIC_RELAXED)) {
-    free = 0;
-    cpu_relax();
-  }
+  if (OrdLoad32(&gSerialOwner) == me) return {false, on};
+  while (CasTry32(&gSerialOwner, me) != 0) cpu_relax();
   return {true, on};
 }
 static void SerialRelease(SerialHold h) {
-  if (h.taken) __atomic_store_n(&gSerialOwner, 0, __ATOMIC_RELEASE);
-  if (h.interrupts_were_on) __asm__ volatile("sti" ::: "memory");
+  if (h.taken) SpinRelease32(&gSerialOwner);
+  IrqRestore(h.interrupts_were_on ? 0x200 : 0);
 }
 #endif
 
@@ -476,16 +472,18 @@ extern uint32_t video_hres;  // sneaky
 
 extern "C" void DebugSetIdleStatus() {
 #if defined(__x86_64__)
-  auto lapic_id = readgsqword(offsetof(Cpu, lapic_id));
-  PlotCharacter(video_hres - 16 - 16 * lapic_id, 0, 0x1F63C,
-                     kProcColors[lapic_id % 8], 0);
+  uint32_t index = ThisCpuIndex();  // clipped to the screen
+  if (16 * (index + 2) > video_hres) return;
+  PlotCharacter(video_hres - 16 - 16 * index, 0, 0x1F63C,
+                     kProcColors[index % 8], 0);
 #endif
 }
 
 extern "C" void DebugSetActiveStatus() {
 #if defined(__x86_64__)
-  auto lapic_id = readgsqword(offsetof(Cpu, lapic_id));
-  PlotCharacter(video_hres - 16 - 16 * lapic_id, 0, 0x1F63C,
-                     0xFFFFFFFF, kProcColors[lapic_id % 8]);
+  uint32_t index = ThisCpuIndex();  // clipped to the screen
+  if (16 * (index + 2) > video_hres) return;
+  PlotCharacter(video_hres - 16 - 16 * index, 0, 0x1F63C,
+                     0xFFFFFFFF, kProcColors[index % 8]);
 #endif
 }

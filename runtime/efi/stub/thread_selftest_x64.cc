@@ -24,10 +24,10 @@
  *
  * THREAD_SELFTEST=4, in place of the raw unit: the stacks (stack_x64.h).
  * A thread spawned on a tier-2 reservation with its top 32 KiB committed
- * checks the margin (stack_limit = the committed low end + kRawStackMargin; the
+ * checks the limit (stack_limit = the committed low end + kRawStackMargin; the
  * margin's lowest byte is there, the page below is not; a frame ending
  * exactly at stack_limit passes the prologue check and runs, one 16 bytes
- * deeper fails it), grow (scc_rt_grow commits at least twice the committed
+ * deeper fails it), the commit (scc_rt_grow commits at least twice the committed
  * bytes, moves nothing, lowers the limit, and the deeper frame then runs)
  * and that the page below the new committed pages is still not there (no
  * fault commits it). Then main spawns 1000 threads one after another,
@@ -65,7 +65,7 @@
  * all). (c) A driver's wake-to-run: a thread marked a driver
  * (ThreadMarkDriver) beside 8 CPU-bound threads, woken 200 times from the
  * timer interrupt, 1 ms apart; every wake served, the latencies printed,
- * the median within the driver bound r/f + q (100 us at a half share, plus a
+ * the median within the lag bound r/f + q (100 us at a half share, plus a
  * 1 ms quantum), and at least half of them preempting at the interrupt's
  * end (its deadline is the earliest). (c2) The same wakes for a thread of
  * ordinary weight with a 50 us request beside one CPU-bound thread: at
@@ -246,6 +246,12 @@ uint64_t gComputeDone = 0;     // the compute thread's last act before its exit 
 
 [[noreturn]] KRAKEN_SCC_ABI void Compute(uint64_t forever) {
   SetMxcsr(kComputeMxcsr);
+#if defined(KRAKEN_SMP_NEG) && KRAKEN_SMP_NEG == 4
+  // The negative control: a counted spin lock held across a yield at a
+  // routine's return must PANIC (thread_x64.h, KRAKEN_SMP_SWITCH_CHECK).
+  DisplayString("smp selftest: negative control: a switch holding a spin lock\n");
+  KRAKEN_SMP_LOCK_DEPTH(1)
+#endif
   while (forever != 0 || __atomic_load_n(&gStop, __ATOMIC_ACQUIRE) == 0) {
     uint64_t r12 = ThreadTestYieldR12(kComputeSentinel, Routine(kSccRtStackTake),
                                       Routine(kSccRtStackRelease));
@@ -332,7 +338,7 @@ namespace {
 using GrowFn = KRAKEN_SCC_ABI uint64_t (*)(uint64_t, uint64_t);
 constexpr uint64_t kCycles = 1000;
 constexpr uint64_t kPage4 = 4096;
-// The first thread's results.
+// The first thread's results (limit, commit).
 bool gT2Spawned = false, gC1Limit = false, gC1Frame = false, gC5 = false, gC1After = false;
 uint64_t gT2Committed[2] = {0, 0};  // committed bytes before and after the commit
 uint64_t gCycleCommits = 0;         // the cycles' tier-2 commits that grew
@@ -364,19 +370,19 @@ bool GrowFor(uint64_t at) {
   return delta == 0 && self->stack_base == base && self->stack_top == top;
 }
 
-/* The first thread, on a reservation with 32 KiB committed. */
+/* The first thread, on a reservation with 32 KiB committed (limit, commit). */
 [[noreturn]] KRAKEN_SCC_ABI void Tier2Probe(uint64_t) {
   SccTcb* self = Self();
   SccThreadStack* ts = ThreadStackOf(self);
   uint64_t top = self->stack_top, lo = ts->committed_lo, limit = self->stack_limit;
   gT2Spawned = ts->reserve_lo != 0 && top == ts->reserve_hi && top - lo == 2 * kSccStackBytes;
   gT2Committed[0] = top - lo;
-  // Margin: the limit, the margin's lowest byte there, the page below not.
+  // The limit: the margin's lowest byte there, the page below not.
   gC1Limit = limit == lo + kRawStackMargin && StackPageMapped(lo) && !StackPageMapped(lo - kPage4);
   *reinterpret_cast<volatile uint64_t*>(lo) = 1;  // the margin's lowest word: no fault
   // A frame ending exactly at the limit runs; 16 bytes deeper fails the check.
   gC1Frame = ThreadTestFrameAt(limit) == 1 && ThreadTestFrameAt(limit - 16) == 0;
-  // Grow for that frame commits, moves nothing, and lowers the limit.
+  // The commit: grow for that frame commits, moves nothing, and lowers the limit.
   bool kept = GrowFor(limit - 16);
   uint64_t lo2 = ts->committed_lo;
   gT2Committed[1] = top - lo2;

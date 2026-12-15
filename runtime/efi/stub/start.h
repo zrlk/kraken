@@ -135,6 +135,15 @@ constexpr uint64_t kSccStartVersionRtl8168Lines = 4;
 // lines as in version 4: L, then (slot, line) per line, with the count word
 // even when L = 0. n_words = kSccFnPkgWords + 1 + 2L.
 constexpr uint64_t kSccStartVersionFnPkgLines = 5;
+// PROVISIONAL (no compiler reads it yet): a window start
+// of TWO functions (x64 stub, RAW_UNIT_START=fnpkg2): SccFnPkg of the first
+// function, SccFnPkg of the second, then the lines as in version 5: L, then
+// (slot, line) per line: the first function's line, the second's (with
+// RAW_UNIT_LINES=1), then the timer line. n_words = 2 * kSccFnPkgWords + 1 +
+// 2L. devobj_lo/devobj_hi span both device objects (adjacent). The layout
+// may change before the language side (a WeakCore window start of two
+// packages) exists.
+constexpr uint64_t kSccStartVersionFnPkg2Lines = 6;
 constexpr uint64_t kSccStartHeaderBytes = 64;
 
 struct SccStartBlock {

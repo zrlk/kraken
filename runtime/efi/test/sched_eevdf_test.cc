@@ -2,7 +2,7 @@
 // by sched_eevdf_test.sh with the host's clang++: random joins, leaves,
 // wakes, charges, preemptions and yields on a pool of nodes, every step
 // checked against the tree's invariants, the sums recomputed, a
-// brute-force pick, Theorem 1's lag bound, E-1's leave
+// brute-force pick, Theorem 1's lag bound (the EEVDF lag theorem), E-1's leave
 // rule, E-2's clamp count and "a delayed node never runs". Exit status 0
 // when every check holds; the mutants (KRAKEN_RQ_MUTANT) must fail.
 #include "../stub/sched_eevdf.cc"

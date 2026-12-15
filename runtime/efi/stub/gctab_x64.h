@@ -348,4 +348,20 @@ struct SccGcRootWord {
 };
 void SccGcDecodeRoot(int64_t w, SccGcRootWord* out);
 
+#if KRAKEN_SCHED_DRIVE
+/* SCHED_DRIVE (thread_x64.cc, "The drive's TF single-step"): the safe points a
+   thread stopped at the safe point pc (with %rsp sp) reaches next without
+   passing another, so that the drive goes on from a stop. A block entry:
+   its block's successors (section 4), as SccNextSafePoints gives for a pc
+   inside the block. A ret entry: the return address at [sp] when it lies in
+   the unit's code and is a safe point for a thread at it; when it is not
+   (a return entry listed only for the frame walk, e.g. morestack's caller
+   in the grow stub), SccNextSafePoints' answer for a thread at it; none
+   when it is outside the unit's code (a thread's first frame returns to
+   0).
+   Returns the count (at most 2), 0 for none, or a negative code
+   (kSccGcRefused also when pc is not a safe point for a thread at pc). */
+int SccBlockSuccessors(uint64_t pc, uint64_t sp, uint64_t* out, int cap);
+#endif
+
 #endif  // KRAKEN_EFI_GCTAB_X64_H_

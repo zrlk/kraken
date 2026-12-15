@@ -78,7 +78,6 @@ static inline void writecr4(uint64_t v) {
 constexpr uint64_t kCr0Wp = 1ULL << 16;  // supervisor writes obey read-only pages
 constexpr uint32_t kMsrEfer = 0xC0000080;  // IA32_EFER
 constexpr uint64_t kEferNxe = 1ULL << 11;  // execute-disable (bit 63 of an entry) enabled
-extern bool gHaveNx;  // the CPU has NX (CheckW16): NXE is set and entries may have bit 63
 constexpr uint64_t kCr0Nw = 1ULL << 29;  // not write-through
 constexpr uint64_t kCr0Cd = 1ULL << 30;  // cache disable
 constexpr uint64_t kCr4Tsd = 1ULL << 2;     // rdtsc faults above CPL 0 (units run at CPL 0)
@@ -130,6 +129,18 @@ static inline void writegsqword(uint32_t offset, uint64_t value) {
                    :
                    : "r"(static_cast<uint64_t>(offset)), "r"(value)
                    : "memory");
+}
+
+// The 32-bit value `offset` bytes from the GS base (a uint32_t field of the
+// current CPU's record): as readgsqword, which would also read the next 4
+// bytes.
+static inline uint32_t readgsdword(uint32_t offset) {
+  uint32_t v;
+  __asm__ volatile("movl %%gs:(%1), %0"
+                   : "=r"(v)
+                   : "r"(static_cast<uint64_t>(offset))
+                   : "memory");
+  return v;
 }
 
 constexpr int kApicBaseMsr = 0x1B;
@@ -253,6 +264,19 @@ struct TimerEntry {
   uint64_t arg;
 };
 
+// The local APIC's registers, through one accessor, so that every access
+// has one place to change when the APIC is driven in another mode. reg is
+// the register's xAPIC MMIO offset divided by 4 (the kLapic* constants);
+// lapic is the CPU's mapping of its xAPIC page (Cpu::lapic). xAPIC only.
+static inline uint32_t ApicRead(volatile uint32_t* lapic, uint32_t reg) { return lapic[reg]; }
+static inline void ApicWrite(volatile uint32_t* lapic, uint32_t reg, uint32_t value) {
+  lapic[reg] = value;
+}
+
+/// The most CPUs: gCpus and every per-CPU table have this many entries,
+/// by dense index (Cpu::index).
+constexpr uint32_t kMaxCpus = 256;
+
 struct Cpu {
   /// The top of this cpu's kernel stack.
   uint64_t stack_top;
@@ -264,9 +288,14 @@ struct Cpu {
   volatile uint32_t* lapic;
   /// Whether this cpu is the BSP.
   bool is_bsp;
-  /// This cpu's lapic processor ID.
-  uint32_t cpu_id;
-  /// This cpu's lapic ID. Acts as the index into the gCpus table.
+  /// This cpu's dense index, 0 for the BSP, then the
+  /// MADT's order: the index into gCpus and every per-CPU table, and the
+  /// CPU a line or a run queue names. (Was cpu_id, the MADT processor id,
+  /// which nothing read; the field keeps its offset, 36, so the test
+  /// records devmem_selftest_x64.cc makes still cover it.)
+  uint32_t index;
+  /// This cpu's (initial xAPIC) APIC id: for interrupt destinations only,
+  /// never an index.
   uint32_t lapic_id;
   /// The current small alloc slab pointer.
   uint8_t* small_alloc_slab;
@@ -366,7 +395,7 @@ struct Cpu {
   uint64_t drive_starts, drive_stops, drive_redrives, drive_redrive_at_sp, drive_at_sp;
   uint64_t drive_none, drive_tramp, drive_refused, drive_no_area;
   uint64_t drive_switch_end;  // drives a switch out ended (DriveEndAtSwitchOut)
-  /// drive_sp_pending: the preemption under way leaves the thread
+  /// in-cycle. drive_sp_pending: the preemption under way leaves the thread
   /// at a listed safe point (ThreadPreempted copies it to at_safe_point).
   /// drive_mid: the live drive began at a mid-block dispatch (Resume).
   /// drive_cycle_armed: in-cycle's "inside a cycle", turned on and off by
@@ -379,7 +408,80 @@ struct Cpu {
   /// queued again from kernel code.
   uint64_t drive_mid_starts, drive_mid_stops, drive_sp_saves, drive_sp_bad;
   uint64_t drive_off_cycle, drive_cycle_windows, drive_relinks;
+#if KRAKEN_DRIVE_C3
+  /// DRIVE_STEP (thread_x64.cc, the TF single-step). drive_step: a
+  /// TF single-step is live on this CPU (the thread's RFLAGS.TF is set, in
+  /// the #DB or interrupt frame or, before its dispatch, in its TCB);
+  /// drive_step_n: its steps so far (bounded by DRIVE_STEP_MAX);
+  /// drive_step_stop: the preemption under way is a step's stop (it
+  /// must leave at_safe_point clear; checked at the save).
+  uint64_t drive_step, drive_step_n, drive_step_stop;
+  /// Counts: steps begun (at a drive's start, at a mid-block dispatch),
+  /// single-step #DBs, steps ended at a listed safe point, handed to the
+  /// breakpoints, ended at DRIVE_STEP_MAX, ended by a refused lookup;
+  /// refusals on a driver's CPU; kernel instructions stepped (the
+  /// first after a trampoline's jmp); steps a switch out ended; step
+  /// stops saved with at_safe_point set (want 0).
+  uint64_t drive_step_starts, drive_step_mid, drive_steps, drive_step_stops, drive_step_handoffs;
+  uint64_t drive_step_max, drive_step_lookup_refused, drive_step_refuse, drive_step_kernel;
+  uint64_t drive_step_switch_end, drive_step_sp_set;
+  /// #DB causes (DR6): single-step (BS), an enabled breakpoint (DR6.Bn
+  /// with the drive's DR7 bit), both in one #DB, and DR6.Bn bits of
+  /// breakpoints not enabled (SDM Vol. 3B 19.2.3: they may be set).
+  uint64_t drive_db_bs, drive_db_bp, drive_db_both, drive_db_stale;
+  /// Spawned children checked at their entry (a listed safe
+  /// point, at_safe_point set) and those that were not; drive stops at
+  /// morestack's ret label (ms_ret); resumptions at an armed address given
+  /// RF (SDM Vol. 3B 19.3.1.1).
+  uint64_t drive_child_ok, drive_child_bad, drive_ms_ret_stops, drive_rf;
+#if KRAKEN_SCHED_DRIVE
+  /// SCHED_DRIVE: the blocks left in the running thread's slice, the slice
+  /// lengths' generator (xorshift64, from SCHED_DRIVE_SEED), the watchdog
+  /// (a deadline-queue entry every 100 ms: no stop and no switch since its
+  /// last fire while a drive is live sets sched_wd_fired, and the next
+  /// interrupt end prints the pc and stops the system) and its last
+  /// progress count.
+  uint64_t sched_left, sched_rng, sched_wd_fired, sched_wd_seen;
+  TimerEntry sched_wd;
+  /// Counts: slices ended at a stop, stops the drive went on from (blocks),
+  /// drives started at an interrupt end, dispatches and routine returns
+  /// armed, places with no stop to arm (a block with no successor, a
+  /// thread's last ret, a trampoline), watchdog checks.
+  uint64_t sched_slices, sched_blocks, sched_starts, sched_dispatch_arms, sched_return_arms;
+  uint64_t sched_unarmed, sched_wd_checks;
+#endif
+#endif
+#endif
+#if defined(KRAKEN_THREADS_SMP) && KRAKEN_THREADS_SMP
+  /// THREADS_SMP (smp_x64.cc). Per vector (0 the wake, 1 the call): the
+  /// pending word senders set and this CPU's handler clears, and counts:
+  /// sent from here, not sent from here (found pending), taken here.
+  uint64_t ipi_pending[2], ipi_sent[2], ipi_suppressed[2], ipi_taken[2];
+  /// The calls waiting for this CPU's handler (a lock-free stack).
+  struct SmpCall* call_head;
+  /// The last round this CPU ran; nonzero once it is in the scheduler;
+  /// the spin locks it holds that were taken with interrupts enabled.
+  uint64_t round_seen, smp_joined;
+  int64_t lock_depth;
 #endif
 };
+static_assert(offsetof(Cpu, index) == 36 && offsetof(Cpu, lapic_id) == 40, "the fields keep their offsets");
+
+// The current CPU's dense index (Cpu::index).
+static inline uint32_t ThisCpuIndex() { return readgsdword(offsetof(Cpu, index)); }
+
+// One aligned 16-byte load of the pair at a (movdqa: single-copy atomic on
+// every CPU the stub runs on, which boot checks), its words into *lo (a)
+// and *hi (a + 8). a must be 16-byte aligned. Clobbers xmm0, which no
+// kernel C code keeps a value in (-mgeneral-regs-only).
+static inline void Load16(uint64_t a, uint64_t* lo, uint64_t* hi) {
+  uint64_t l, h;
+  __asm__ volatile("movdqa (%2), %%xmm0\n\tmovq %%xmm0, %0\n\tpunpckhqdq %%xmm0, %%xmm0\n\tmovq %%xmm0, %1"
+                   : "=r"(l), "=r"(h)
+                   : "r"(a)
+                   : "xmm0", "memory");
+  *lo = l;
+  *hi = h;
+}
 
 #endif  // KRAKEN_EFI_X64_H_

@@ -183,4 +183,16 @@ void debug_wait();
 #define GFXRO_RECORD_GOP(gop, n, cur) ((void)0)
 #endif
 
+// BOARD_GFX_FLIP=1 (build.sh; stub/gfx_flip_x64.h): its two hooks, written
+// on existing lines of stub_x64.cc as GFXRO_HOOK is. Without the knob both
+// are empty.
+#if defined(KRAKEN_BOARD_GFX_FLIP) && KRAKEN_BOARD_GFX_FLIP
+#include "gfx_flip_x64.h"
+#define GFXFLIP_SETUP() GfxFlipSetup()
+#define GFXFLIP_RUN() GfxFlipRun()
+#else
+#define GFXFLIP_SETUP() ((void)0)
+#define GFXFLIP_RUN() ((void)0)
+#endif
+
 #endif  // KRAKEN_EFI_DEBUG_H_

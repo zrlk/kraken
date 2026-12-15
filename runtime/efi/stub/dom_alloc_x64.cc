@@ -1,13 +1,14 @@
 /*
- * Kraken EFI stub, x86-64: memory domains: the allocation
- * counters and the brake (dom_alloc_x64.h). Built only with
- * KRAKEN_DOMAINS=1.
+ * Kraken EFI stub, x86-64: memory domains, step K4: the allocation
+ * counters and the brake (dom_alloc_x64.h; the budget section of the
+ * domain specification). Built only with KRAKEN_DOMAINS=1.
  */
 #include "dom_alloc_x64.h"
 
 #include <stddef.h>  // clang's own header: offsetof
 
 #include "debug.h"
+#include "dom_k10_x64.h"  // DomNewThreadHome
 #include "domain_x64.h"
 #include "runtime_x64.h"  // SccTcb, HeapCharge, UnitAbort
 #include "stack_x64.h"    // kSccStackBytes, kSccStackPoolBytes, kSccStackCapBytes
@@ -17,10 +18,10 @@
 
 extern volatile uint64_t gAwakeCpus;  // stub_x64.cc: the CPUs up, the BSP included
 
-// The kernel's TCB words (dom_alloc_x64.h): kill, group, spawn target, charges.
+// The kernel's TCB words (dom_alloc_x64.h): K5, groups, K10, K4.
 static_assert(offsetof(SccTcb, kernel_spare2) + 8 * kDomDeferWord == 464, "K5 deferred-free link at TCB 464");
-static_assert(offsetof(SccTcb, kernel_spare2) + 8 * kDomInKillWord == 472, "K5 in-kill flag at TCB 472");
-static_assert(offsetof(SccTcb, kernel_spare2) + 8 * kDomGroupWord == 480, "K9 group word at TCB 480");
+static_assert(offsetof(SccTcb, kernel_spare2) + 8 * kDomFlagsWord == 472, "the kernel flags word (K5 in-kill) at TCB 472");
+static_assert(offsetof(SccTcb, kernel_spare2) + 8 * kDomGroupWord == 480, "the group word at TCB 480");
 static_assert(offsetof(SccTcb, kernel_spare2) + 8 * kDomSpawnTargetWord == 488, "K10 spawn target at TCB 488");
 static_assert(offsetof(SccTcb, kernel_spare2) + 8 * kDomStackWord == 496, "K4 tier-2 stack record at TCB 496");
 static_assert(offsetof(SccTcb, kernel_spare2) + 8 * kDomSlotWord == 504, "K4 slot record at TCB 504");
@@ -33,11 +34,10 @@ void (*gDomBrakeHook)(uint32_t why) = nullptr;
 #endif
 
 namespace {
-constexpr uint64_t kRcBit = uint64_t{1} << 9;  // hdr: request-cycle
 constexpr unsigned kRetries = 4;               // store-fence-retest rounds lost to a racing admission
 
-/* A CPU's allocation words, one 64-byte line per CPU, indexed by LAPIC id
-   (the xAPIC limit, as the kill's running[]); touched by this CPU only, with
+/* A CPU's allocation words, two 64-byte lines per CPU, indexed by LAPIC id
+   (the xAPIC limit, as K5's running[]); touched by this CPU only, with
    interrupts masked (the refill, the dispatch) or inside a routine (never
    preempted). The allowance is [bump, soft_end): charged ahead to
    rec's alloc[parity] and not yet bumped. */
@@ -47,13 +47,15 @@ struct alignas(64) DomCpu {
   uint64_t parity;    // the parity the allowance was charged to
   uint64_t refills, refunds, brakes, large;
   uint64_t t2_pending;  // DomT2Grow's charge, until the commit is done
+  uint64_t retries_out;  // admissions that lost every retry to racing admissions (not brakes)
+  uint32_t ep, aep;      // the allowance's charge record: R's pub_ep and alloc_ep at the charge
+  uint64_t spare[6];
 };
-static_assert(sizeof(DomCpu) == 64, "one line per CPU");
-DomCpu gDomCpu[256];
+static_assert(sizeof(DomCpu) == 128, "two lines per CPU");
+DomCpu gDomCpu[kMaxCpus];  // by dense index (Cpu::index)
 uint64_t gThreadCharges = 0, gThreadBytes = 0, gThreadRefunds = 0, gThreadBrakes = 0;
-uint64_t gHeapCharges = 0, gHeapBrakes = 0;
 
-DomCpu& Here() { return gDomCpu[readgsqword(offsetof(Cpu, lapic_id)) & 0xFF]; }
+DomCpu& Here() { return gDomCpu[ThisCpuIndex()]; }
 SccTcb* Self() {
   SccTcb* t;
   __asm__ volatile("movq %%fs:0, %0" : "=r"(t));  // SccTcb::self
@@ -81,16 +83,20 @@ DomRecord* ChargeRecOf(const SccTcb* t) {
   return a != 0 ? Rec(a) : nullptr;
 }
 /* The ONE charge domain of a new thread's slot and first stack: the new
-   thread's HOME. At a spawn that is the spawner's HOME (the new thread
-   inherits it). TODO: a spawn into a named domain (DomNewThreadHome). */
+   thread's HOME. At a spawn that is the spawner's HOME (K3: the new thread
+   inherits it); K10's spawn target, or the chain top inside a build:
+   DomNewThreadHome (K10 builds). */
 DomRecord* HomeRec(const SccTcb* t) {
   uint64_t h = Ld(&t->home);
   return h != 0 ? Rec(h) : nullptr;
 }
-DomRecord* ThreadChargeDomain(const SccTcb* spawner) { return HomeRec(spawner); }
+DomRecord* ThreadChargeDomain(const SccTcb* spawner) {
+  uint64_t h = DomNewThreadHome(spawner);
+  return h != 0 ? Rec(h) : nullptr;
+}
 /* The ONE charge domain of the running thread's own allocations (refills,
    stack growth): ACTING, else HOME; an ACTING not ALIVE while HOME is (a
-   build of a dying domain) is HOME's, through HOME's own budget. The
+   build of a dying domain, K10) is HOME's, through HOME's own budget. The
    build-exit decision's branches go here. */
 DomRecord* ChargeDomain(const SccTcb* t) {
   DomRecord* r = ChargeRecOf(t);
@@ -98,12 +104,12 @@ DomRecord* ChargeDomain(const SccTcb* t) {
   return r;
 }
 
-/* Cycle seams: the allocation parity e (flips at each cycle start) and
-   alloc[e]@end (saved at the cycle end, after the allowance refunds). No cycle runs
-   before collection, so e = 0 and alloc_end = 0. */
+/* Collector seams: the allocation parity e (flips at each cycle start) and
+   alloc[e]@end (saved at the cycle end, after the exit refunds). No cycle runs
+   before a collector exists, so e = 0 and alloc_end = 0. */
 uint64_t Parity() { return 0; }
 uint64_t AllocEnd(const DomRecord*) { return 0; }
-/* Group seams (the group credit of a LAX member): no-ops until groups exist. */
+/* Group seams (the group credit of a LAX member): no-ops; groups are not implemented here. */
 uint32_t GroupDebit(DomRecord*, uint64_t) { return kDomAdmitOk; }
 void GroupRefund(DomRecord*, uint64_t) {}
 
@@ -125,7 +131,7 @@ uint64_t Slack(const DomRecord* r) {
   uint64_t b = Ld(&r->budget), s = DomBrakeSum(r), res = Ld(&r->reserved);
   return s <= b && res <= b - s ? b - s - res : 0;
 }
-void Brake(DomRecord* r) { __atomic_fetch_or(&r->hdr, kRcBit, __ATOMIC_ACQ_REL); }
+void Brake(DomRecord* r) { __atomic_store_n(&r->rc, 1, __ATOMIC_RELEASE); }
 void Refund(DomRecord* r, uint64_t parity, uint64_t n) {
   if (r == nullptr || n == 0) return;
   __atomic_fetch_sub(DomAllocWord(r, parity), n, __ATOMIC_ACQ_REL);
@@ -142,7 +148,7 @@ void Drop(DomCpu& d, uint64_t slab) {
 
 /* alloc[e] += add - out, admitted only if brake sum + reserved <= budget
    after it: one atomic, a full fence, the re-test (reserved is another
-   word: carving's Reserve does the same, so of a refill and a carve racing at
+   word: K2's Reserve does the same, so of a refill and a carve racing at
    least one sees the other's store and backs out). out is bytes of r's
    alloc[e] this CPU gives back in the same atomic (its allowance left). */
 bool Admit(DomRecord* r, uint64_t e, uint64_t out, uint64_t add) {
@@ -170,12 +176,13 @@ bool CheckAndAdd(DomRecord* r, uint64_t e, uint64_t n) {
       return true;
     }
   }
+  __atomic_fetch_add(&Here().retries_out, 1, __ATOMIC_RELAXED);  // every round lost to a race
   return false;
 }
 
 /* The refill, interrupts masked; ONE return point, which
    is the brake's SHORT_BUDGET (rc set) or OK. A victim's refill is the kill
-   path (DomParkKilled, never returns). */
+   path (K5: DomParkKilled, never returns). */
 uint32_t Refill(uint64_t bytes) {
   uint32_t res = kDomAdmitOk;
   uint64_t fl = IrqSave();
@@ -187,12 +194,14 @@ uint32_t Refill(uint64_t bytes) {
   // No record (no thread or no domain yet), or a slab too short for the
   // object (SccRtAlloc's PANIC follows): nothing to admit.
   if (d.rec != nullptr && bytes <= limit - slab) {
+#if KRAKEN_DOM_NEG != 7  // DOM_NEG=build_brake_home: the refill stays on the dying D (t7b must FAIL)
     if (!Alive(d.rec)) {
-      // ACTING not ALIVE while HOME is (a build of a dying D): the
-      // refill is HOME's, through HOME's own budget (D [BUILD-EXIT] (b)).
+      // ACTING not ALIVE while HOME is (K10's build of a dying D): the
+      // refill is HOME's, through HOME's own budget.
       Drop(d, slab);
       d.rec = ChargeDomain(self);
     }
+#endif
     DomRecord* r = d.rec;
     uint64_t e = Parity();
     uint64_t out = d.soft_end > slab ? d.soft_end - slab : 0;
@@ -201,7 +210,8 @@ uint32_t Refill(uint64_t bytes) {
       out = 0;
     }
     res = kDomAdmitShortBudget;
-    for (unsigned i = 0; r != nullptr && i < kRetries; ++i) {
+    unsigned i = 0;
+    for (; r != nullptr && i < kRetries; ++i) {
       uint64_t room = Slack(r) + out;  // this CPU's allowance left is inside the brake sum
       uint64_t a = bytes;              // kDomLargeBytes and up: exactly the object
       if (bytes < kDomLargeBytes) {
@@ -228,12 +238,15 @@ uint32_t Refill(uint64_t bytes) {
 #endif
       d.soft_end = slab + a;
       d.parity = e;
+      d.ep = static_cast<uint32_t>(Ld(&r->pub_ep));  // 0: nothing publishes it in this tree
+      d.aep = 0;
       ++d.refills;
       if (bytes >= kDomLargeBytes) ++d.large;
       res = kDomAdmitOk;
       break;
     }
     if (res != kDomAdmitOk && r != nullptr) {
+      if (i == kRetries) ++d.retries_out;  // every round lost to a racing admission
       Brake(r);
       ++d.brakes;
     }
@@ -260,34 +273,19 @@ bool DomAllocCharge(uint64_t h, uint64_t k, uint64_t u) {
     if (bytes >= kDomLargeBytes || slab + bytes > Here().soft_end) {
       uint32_t why = Refill(bytes);
       if (why != kDomAdmitOk) {
+        DomBuildBrake(Self());  // counted inside a build
 #if KRAKEN_DOM_SELFTEST == 4
         if (gDomBrakeHook != nullptr) gDomBrakeHook(why);
 #endif
-        return false;  // the heap abort (interim, until cycles and the build-exit decision)
+        return false;  // the heap abort (the slow path has no wait in this tree)
       }
     }
   }
   return HeapCharge(u);
 }
 
-bool DomHeapCharge(uint64_t cells, uint64_t bytes) {
-  DomRecord* r = Here().rec;
-  uint64_t e = Parity();
-  if (r != nullptr && !CheckAndAdd(r, e, bytes)) {
-    Brake(r);
-    __atomic_fetch_add(&gHeapBrakes, 1, __ATOMIC_RELAXED);
-    return false;
-  }
-  if (!HeapCharge(cells)) {
-    Refund(r, e, bytes);
-    return false;
-  }
-  if (r != nullptr) __atomic_fetch_add(&gHeapCharges, 1, __ATOMIC_RELAXED);
-  return true;
-}
-
 void DomAllocSwitch(Cpu& c, SccTcb* t) {
-  DomCpu& d = gDomCpu[c.lapic_id & 0xFF];
+  DomCpu& d = gDomCpu[c.index];
   Drop(d, reinterpret_cast<uint64_t>(c.small_alloc_slab));
   d.rec = ChargeRecOf(t);
 }
@@ -329,6 +327,12 @@ uint32_t ChargeTo(DomRecord* r, uint64_t bytes, uint64_t* rec) {
    under the pool's lock. */
 constexpr uint64_t kSegGranules = kSccStackPoolBytes / kSccStackBytes;
 uint64_t gDomSeg[kSegGranules];
+struct DomSegEp {
+  uint32_t ep, aep;  // the charged record's pub_ep and alloc_ep at the take
+};
+DomSegEp gDomSegEp[kSegGranules];
+// pub_ep of the record a charge record word names (0: nothing publishes it in this tree).
+uint32_t PubEp(uint64_t rec) { return rec != 0 ? static_cast<uint32_t>(Ld(&Rec(rec)->pub_ep)) : 0; }
 uint64_t* SegOf(uint64_t base) {
   uint64_t pb = DomStackPoolBase();
   if (pb == 0 || base < pb || base - pb >= kSccStackPoolBytes || (base - pb) % kSccStackBytes != 0) return nullptr;
@@ -344,7 +348,7 @@ uint32_t DomThreadCharge(uint64_t bytes, uint64_t* rec) {
 }
 
 /* Stack growth (stack_take, grow, a tier-2 reservation) is the thread's
-   HOME's, inside a build too: a stack is charged to HOME, never ACTING. */
+   HOME's, inside a build too: the trace charges a stack to HOME. */
 uint32_t DomGrowCharge(uint64_t bytes, uint64_t* rec) {
   SccTcb* self = Self();
   *rec = 0;
@@ -358,6 +362,7 @@ void DomSlotTaken(SccTcb* t, uint64_t rec) {
     return;
   }
   t->kernel_spare2[kDomSlotWord] = rec;  // slots are not reused: it stays
+  ThreadStackOf(t)->slot_charge = DomChargeRec{PubEp(rec), 0, rec != 0 ? kSlotStride : 0};
 }
 
 void DomSegTaken(uint64_t base, uint64_t size, uint64_t rec) {
@@ -366,6 +371,7 @@ void DomSegTaken(uint64_t base, uint64_t size, uint64_t rec) {
     DomRecordRefund(rec, size);  // no range: the charge back
     return;
   }
+  gDomSegEp[w - gDomSeg] = DomSegEp{PubEp(rec), 0};
   __atomic_store_n(w, rec, __ATOMIC_RELEASE);
 }
 
@@ -387,16 +393,23 @@ void DomT2Grow(SccTcb* t, uint64_t top, uint64_t committed_lo, uint64_t want, ui
                                       : DomRecordCharge(t->kernel_spare2[kDomStackWord], nc - c);
   if (why != kDomAdmitOk) DomChargeRefused(why, kAbortStack, ret);
   Here().t2_pending = nc - c;  // a routine: no preemption until the commit's end
+  ThreadStackOf(t)->t2_charge.cur += nc - c;
+}
+
+void DomT2Charged(SccTcb* t, uint64_t rec, uint64_t bytes) {
+  ThreadStackOf(t)->t2_charge = DomChargeRec{PubEp(rec), 0, rec != 0 ? bytes : 0};
 }
 
 void DomT2Undo(SccTcb* t) {
   DomCpu& d = Here();
   DomRecordRefund(t->kernel_spare2[kDomStackWord], d.t2_pending);
+  ThreadStackOf(t)->t2_charge.cur -= d.t2_pending;
   d.t2_pending = 0;
 }
 
 void DomT2Refund(SccTcb* t, uint64_t bytes) {
   uint64_t rec = __atomic_exchange_n(&t->kernel_spare2[kDomStackWord], 0, __ATOMIC_ACQ_REL);
+  ThreadStackOf(t)->t2_charge = DomChargeRec{};
   DomRecordRefund(rec, bytes);
 }
 
@@ -425,12 +438,13 @@ void DomChargeRefused(uint32_t why, uint64_t abort_kind, uint64_t ret) {
 }
 
 void DomAllocReport() {
-  uint64_t refills = 0, refunds = 0, brakes = 0, large = 0;
+  uint64_t refills = 0, refunds = 0, brakes = 0, large = 0, retries_out = 0;
   for (const DomCpu& d : gDomCpu) {
     refills += d.refills;
     refunds += d.refunds;
     brakes += d.brakes;
     large += d.large;
+    retries_out += d.retries_out;
   }
   DisplayString("domains: K4 alloc: refills ");
   DisplayUint64(refills);
@@ -448,12 +462,18 @@ void DomAllocReport() {
   DisplayUint64(gThreadRefunds);
   DisplayString(", brakes ");
   DisplayUint64(gThreadBrakes);
-  DisplayString("; heap charges ");
-  DisplayUint64(gHeapCharges);
-  DisplayString(", brakes ");
-  DisplayUint64(gHeapBrakes);
+  DisplayString(", retries out ");
+  DisplayUint64(retries_out);
   DisplayString("\n");
 }
+
+#if KRAKEN_K4_NEG == 2
+bool DomNegPoolCharge(uint64_t cells, uint64_t bytes) {
+  DomRecord* r = Here().rec;
+  if (r != nullptr && !CheckAndAdd(r, Parity(), bytes)) return false;
+  return HeapCharge(cells);
+}
+#endif
 
 #if KRAKEN_DOM_SELFTEST == 4
 DomRecord* DomTestChargeRec() { return Here().rec; }

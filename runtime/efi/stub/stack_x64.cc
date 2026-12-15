@@ -7,9 +7,11 @@
 #include "stub.h"  // memset
 #include "gctab_x64.h"  // gRawUnitCode, SccGcDesc: the unit's scc_stackmap
 #include "x64.h"
+#include "stat_x64.h"  // the zeroing counts, per CPU
 #include "page_alloc_x64.h"  // PageAllocForUnit, PagesAvailableForUnit, PageFree
 #include "windows_x64.h"  // AllocateStackWindow, kStackWindowBase
 #include "x64_mmu.h"
+#include "ord_x64.h"  // SpinAcquireIrq32, SpinReleaseIrq32: the pool lock
 
 #ifndef KRAKEN_GROW_REPORT
 #define KRAKEN_GROW_REPORT 0
@@ -71,7 +73,25 @@ uint64_t gPoolLockThreadStackIf = 0;
 uint64_t gMoves = 0, gTier2Moves = 0, gCommits = 0, gCommitPages = 0, gResPages = 0;
 // Ranges zeroed when handed out again (StackPoolTake), their bytes, the TSC
 // ticks the zeroing took in all and at most once (atomic, relaxed).
-uint64_t gZeroRanges = 0, gZeroBytes = 0, gZeroTicks = 0, gZeroMaxTicks = 0;
+// Per CPU (stat_x64.h): StackPoolTake zeroes after Unlock, in a routine, so
+// its CPU is the block's one writer.
+struct alignas(64) ZeroStat {
+  uint64_t ranges, bytes, ticks, max_ticks;
+};
+ZeroStat gZero[kMaxCpus];
+uint64_t ZeroSum(uint64_t ZeroStat::*f) {
+  uint64_t n = 0;
+  for (uint32_t i = 0; i < kStatCpus; ++i) n += StatLoad(&(gZero[i].*f));
+  return n;
+}
+uint64_t ZeroMax() {
+  uint64_t m = 0;
+  for (uint32_t i = 0; i < kStatCpus; ++i) {
+    uint64_t v = StatLoad(&gZero[i].max_ticks);
+    if (v > m) m = v;
+  }
+  return m;
+}
 
 // The class of a tier-1 size, or -1.
 int ClassOf(uint64_t size) {
@@ -93,14 +113,13 @@ bool OnThreadStack() {
 #endif
 
 void Lock() {
-  uint64_t flags = readrflags();
-  __asm__ volatile("cli" ::: "memory");
+  // Interrupts masked, then the lock, in one routine (ord_x64.asm).
+  uint64_t flags = SpinAcquireIrq32(&gPoolLock);
 #if KRAKEN_THREAD_SELFTEST != 0
   if ((flags & kRflagsIf) != 0 && OnThreadStack()) {
     __atomic_fetch_add(&gPoolLockThreadStackIf, 1, __ATOMIC_RELAXED);
   }
 #endif
-  while (__atomic_exchange_n(&gPoolLock, 1, __ATOMIC_ACQUIRE) != 0) cpu_relax();
   gPoolLockIf = flags & kRflagsIf;
 }
 void Unlock() {
@@ -109,8 +128,7 @@ void Unlock() {
   // The invariant: nothing in the critical section turned interrupts on.
   if ((readrflags() & kRflagsIf) != 0) PANIC("the stack pool's lock is held with interrupts on");
 #endif
-  __atomic_store_n(&gPoolLock, 0, __ATOMIC_RELEASE);
-  if (restore != 0) __asm__ volatile("sti" ::: "memory");
+  SpinReleaseIrq32(&gPoolLock, restore);
 }
 
 uint64_t& Next(uint64_t range) { return *reinterpret_cast<uint64_t*>(range); }
@@ -198,13 +216,11 @@ uint64_t StackPoolTake(uint64_t size) {
     uint64_t t0 = rdtsc();
     memset(reinterpret_cast<void*>(base), 0, size);
     uint64_t t = rdtsc() - t0;
-    __atomic_fetch_add(&gZeroRanges, 1, __ATOMIC_RELAXED);
-    __atomic_fetch_add(&gZeroBytes, size, __ATOMIC_RELAXED);
-    __atomic_fetch_add(&gZeroTicks, t, __ATOMIC_RELAXED);
-    uint64_t m = __atomic_load_n(&gZeroMaxTicks, __ATOMIC_RELAXED);
-    while (t > m && !__atomic_compare_exchange_n(&gZeroMaxTicks, &m, t, true, __ATOMIC_RELAXED,
-                                                 __ATOMIC_RELAXED)) {
-    }
+    ZeroStat& z = gZero[StatCpu()];
+    StatAdd(&z.ranges, 1);
+    StatAdd(&z.bytes, size);
+    StatAdd(&z.ticks, t);
+    StatMax(&z.max_ticks, t);
   }
   return base;
 }
@@ -266,7 +282,7 @@ bool StackPoolSelfTest() {
   Unlock();
   check(gLiveRanges == 0 && gFreeCount[0] == 0 && gFreeCount[1] == 0);
   // The test's own zeroing is not the units' (StackReport).
-  gZeroRanges = gZeroBytes = gZeroTicks = gZeroMaxTicks = 0;
+  for (ZeroStat& z : gZero) z = ZeroStat{};
   DisplayString("stack pool self-test: reused range zeroed ");
   DisplayString(zeroed ? "yes" : "NO");
   DisplayString(", failures ");
@@ -380,7 +396,7 @@ uint64_t Load(uint64_t a) { return *reinterpret_cast<const uint64_t*>(a); }
 void Store(uint64_t a, uint64_t v) { *reinterpret_cast<uint64_t*>(a) = v; }
 
 /* Commits [lo, committed_lo) of ts's reservation (unit pages, all or none,
-   first) and lowers tcb's stack_limit to lo + kRawStackMargin. False,
+   before any is mapped) and lowers tcb's stack_limit to lo + kRawStackMargin. False,
    with nothing changed, when the pages are not there outside the
    reserve. With map false (only the negative control's) the limit moves
    and no page is mapped. */
@@ -679,16 +695,16 @@ void StackReport() {
     DisplayUint64(n.reservations_made);
     DisplayString("\n");
   }
-  uint64_t zr = __atomic_load_n(&gZeroRanges, __ATOMIC_RELAXED);
+  uint64_t zr = ZeroSum(&ZeroStat::ranges);
   if (zr != 0) {
     DisplayString("stack: reused ranges zeroed ");
     DisplayUint64(zr);
     DisplayString(", bytes ");
-    DisplayUint64(__atomic_load_n(&gZeroBytes, __ATOMIC_RELAXED));
+    DisplayUint64(ZeroSum(&ZeroStat::bytes));
     DisplayString(", tsc ");
-    DisplayUint64(__atomic_load_n(&gZeroTicks, __ATOMIC_RELAXED));
+    DisplayUint64(ZeroSum(&ZeroStat::ticks));
     DisplayString(", most ");
-    DisplayUint64(__atomic_load_n(&gZeroMaxTicks, __ATOMIC_RELAXED));
+    DisplayUint64(ZeroMax());
     DisplayString("\n");
   }
   SccTcb* tcb = CurrentTcb();
@@ -727,6 +743,6 @@ void StackReport() {
 }
 
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
-// Domain allocation (dom_alloc_x64.h): the pool's base, for the ranges' charge records.
+// DOMAINS K4 (dom_alloc_x64.h): the pool's base, for the ranges' charge records.
 uint64_t DomStackPoolBase() { return gPoolBase; }
 #endif

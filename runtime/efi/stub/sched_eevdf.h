@@ -1,6 +1,6 @@
 /*
- * Kraken EFI stub: one CPU's EEVDF run queue (the EEVDF
- * design). ISA-neutral C with no kernel dependency, so the
+ * Kraken EFI stub: one CPU's EEVDF run queue (the threads EEVDF scheduler;
+ * see the comments below). ISA-neutral C with no kernel dependency, so the
  * same file serves AArch64 later and a host-side unit test now
  * (runtime/efi/test/sched_eevdf_test.cc).
  *
@@ -48,7 +48,7 @@ static_assert(sizeof(RqNode) == 64, "the TCB reserves eight words");
 // RqNode::meta's flags.
 constexpr uint64_t kRqInSums = 1ULL << 8;   // a member: counted in V
 constexpr uint64_t kRqOnTree = 1ULL << 9;   // in the tree (curr is not)
-constexpr uint64_t kRqDelayed = 1ULL << 10; // left with negative lag
+constexpr uint64_t kRqDelayed = 1ULL << 10; // left with negative lag (E-1)
 constexpr uint64_t kRqDriver = 1ULL << 11;  // marked a driver
 
 struct RqQueue {
@@ -89,7 +89,7 @@ bool RqCharge(RqQueue* q, uint64_t now);
 void RqWake(RqQueue* q, RqNode* n, uint64_t now);
 // n, no member, joins at zero lag and runs at once (the first thread).
 void RqStartCurr(RqQueue* q, RqNode* n, uint64_t now);
-// curr leaves (it parks or exits): at once, or delayed. curr = null.
+// curr leaves (it parks or exits): at once, or delayed (E-1). curr = null.
 void RqLeaveCurr(RqQueue* q);
 // curr goes back on the tree, still a member (a preemption or a yield).
 void RqPutCurr(RqQueue* q);
@@ -105,7 +105,7 @@ uint64_t RqTicksLeft(const RqQueue* q);
 uint64_t RqCount(const RqQueue* q);
 
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
-/* The domain kill (thread_x64.cc, RunnableOrReap): the running node, a killed
+/* DOMAINS K5 (thread_x64.cc, RunnableOrReap): the running node, a killed
    thread's, leaves for good: dropped, its lag forgotten, never delayed. */
 void RqDropCurr(RqQueue* q);
 /* n, a node on the tree, becomes the running node (a pick of n itself:

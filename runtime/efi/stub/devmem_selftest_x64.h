@@ -42,5 +42,22 @@ uint64_t DevMemTiming(uint64_t dev, uint64_t iters, bool capacity);
 // screen of the rows (decimal, large, with check values) ending in PASS or
 // the first failing row, and halts. dev 0 (no function handed out) fails.
 [[noreturn]] void DevMemTimingScreen(uint64_t dev);
+#if defined(KRAKEN_DOMAINS_K6) && KRAKEN_DOMAINS_K6
+// The DOMAINS K6a self-test (build.sh DOMAINS_K6=1 DEVMEM_SELFTEST=1), on the
+// virtio-net function, after DomainInit and DevMemStartOwners; each check
+// prints 'devmem k6: <check>: ok' or ': FAILED', then 'devmem k6: done,
+// failures N'; a K6_END build then runs its one boot-ending step.
+void DevMemK6SelfTest(const VirtioNetFn& fn, uint64_t dev);
+#endif
+
+/* PASS_SWEEP_RACE (build.sh, with DOMAINS_OPASS=1 and DEVMEM_SELFTEST=1):
+   the boot CPU's part of the pass sweep's race test, in the K6 self-test on
+   its Free buffer q (devmem_selftest_x64.cc; the AP part is in devmem_x64.h). */
+#if defined(KRAKEN_PASS_SWEEP_RACE) && KRAKEN_PASS_SWEEP_RACE
+void DevMemSweepRaceTest(uint64_t dev, uint64_t q, uint64_t nb);
+#define KRAKEN_PASS_SWEEP_RACE_TEST(dev, q, nb) DevMemSweepRaceTest(dev, q, nb);
+#else
+#define KRAKEN_PASS_SWEEP_RACE_TEST(dev, q, nb)
+#endif
 
 #endif  // KRAKEN_EFI_DEVMEM_SELFTEST_X64_H_

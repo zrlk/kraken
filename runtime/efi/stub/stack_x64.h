@@ -13,7 +13,7 @@
  *   list per class and a bump cursor, as scc's pool has. Nothing is
  *   committed at boot: a range the bump cursor hands out is
  *   committed when it is taken, with unit pages (PageAllocForUnit, all
- *   asked for first: none left outside the reserve is scc's stack
+ *   asked for first, all or none: none left outside the reserve is scc's stack
  *   abort), never by a fault. A released range stays committed and goes on
  *   its class's free list, linked through the range's first word; per
  *   granule, gLive records the class of the live range that starts there,
@@ -40,7 +40,7 @@
  *   a line saying what the address is: StackFaultWhere). exit_thread gives
  *   the reservation's pages back to the page allocator and the
  *   reservation's addresses to a free list for the next tier-2 thread
- *   (reused, never leaked).
+ *   (reused).
  *
  * - Growth (scc_rt_grow): a tier-1 thread whose prologue check fails moves
  *   to a range at least twice as large (tier 1) or to its reservation (tier
@@ -48,10 +48,10 @@
  *   Past the cap, scc's stack abort; an exhausted pool or no unit pages
  *   left is also the stack abort, as an exhausted pool is on Linux.
  *
- * The page tables of the stack window are changed only on the BSP, where
- * every thread runs until threads run on several CPUs; a page unmapped at exit is invalidated in
- * this CPU's TLB only (INVLPG), which is enough while no other CPU runs a
- * thread (several CPUs would need a shootdown here).
+ * Pool stacks keep their pages mapped. An unmapped reservation page is
+ * invalidated in this CPU's TLB only (INVLPG); a reservation range given
+ * back may be taken again with new pages, which is safe only with
+ * THREADS_SMP=0 (with THREADS_SMP=1 not handled).
  *
  * The sizes are scc's defaults (Scc/Config.lean, Layout): a raw unit does
  * not carry them, so a unit compiled with other values is not detected yet.
@@ -89,7 +89,7 @@ constexpr uint64_t kSccGrowSlack = 256;
    return address and frame pointer, 64; the constant is the larger
    AArch64 one). */
 constexpr uint64_t kSccGrowExtra = 96;
-/* The margin, defined once: the bytes kept committed below stack_limit at tier 2,
+/* Defined once: the bytes kept committed below stack_limit at tier 2,
    for the unit's code that runs below the limit without a check. Every
    checked frame ends at or above the limit, and below a checked rsp the
    unit stores at most: a call's return address and the callee's saved
@@ -139,6 +139,30 @@ struct StackMove {
   uint64_t new_base, new_top;
   uint64_t delta;  // new_top - old_top, mod 2^64
 };
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+/* DOMAINS K10 (domain_x64.h): the thread's
+   kernel-held build chain. depth entries of name are the domains of the
+   open builds, innermost last; flags bit 0 is NO-BUILD (set
+   on the thread itself or inherited at spawn, never cleared). Kernel memory
+   in the TCB's slot, zeroed with the rest of SccThreadStack at alloc and
+   thread_init; no unit writes it. */
+constexpr uint32_t kDomBuildMax = 16;
+constexpr uint32_t kDomBuildNoBuild = 1;
+struct DomBuildChain {
+  uint32_t depth;
+  uint32_t flags;
+  uint64_t name[kDomBuildMax];
+};
+static_assert(sizeof(DomBuildChain) == 136, "DomBuildChain: depth, flags, 16 names");
+/* A thread charge's record (K8's drop-or-undo rule reads it): the charged
+   record's pub_ep and alloc_ep at the charge, and the bytes charged. */
+struct DomChargeRec {
+  uint32_t ep;
+  uint32_t aep;
+  uint64_t cur;
+};
+static_assert(sizeof(DomChargeRec) == 16, "DomChargeRec: ep, aep, cur");
+#endif
 struct SccThreadStack {
   StackMove move;
   uint64_t moves;  // how many times the stack has moved
@@ -158,6 +182,11 @@ struct SccThreadStack {
   uint64_t tier2_moves;
   uint64_t max_live, max_frames, max_cycles;
   uint64_t unlisted;
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+  DomBuildChain build;  // K10 builds; appended, so no offset above moves
+  DomChargeRec slot_charge;  // the TCB slot's charge (the record word stays TCB 504)
+  DomChargeRec t2_charge;    // the tier-2 stack's charge (the record word stays TCB 496)
+#endif
 };
 /* Bytes from a TCB's address to its SccThreadStack (AllocThread reserves
    them in the TCB's slot): sizeof(SccTcb), rounded up to 64. */

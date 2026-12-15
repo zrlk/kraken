@@ -60,14 +60,18 @@ uint32_t IrqAllocate(IrqHandler handler, uint64_t env, const char* name = nullpt
 void IrqPrintCounts();
 
 /* At the unit's end, before the device vectors' counts (ExitOnKernelStack;
-   stub_x64.cc): with the Realtek function handed out (as the RTL8168
-   package or as a window package), turns its interrupt sources off (its
-   IntrMask := 0, read back, at the chip's offset and width; one line says
-   which BAR and offset), stops the unit's line handler, and keeps
-   interrupts unmasked for a bounded window on the BSP, so that a message
-   the function sent before its sources went off is taken and counted
-   rather than left in the IRR. Called and returns with interrupts masked;
-   does nothing for other units. */
+   stub_x64.cc): stops the unit's line handlers, masks the messages of every
+   function handed out as a bus master in its configuration space (MSI-X
+   Function Mask, else MSI Enable := 0, verified; pci_x64.h,
+   MaskHandedOutMessages; one line per function), and keeps interrupts
+   unmasked for a bounded window on the BSP, so that a message a function
+   sent before its mask is taken and counted rather than left in the IRR
+   (no window when no function's messages were masked). Then every
+   handed-out function's MSI and MSI-X off and its interrupt remapping
+   entries cleared (StopHandedOutInterrupts, pci_x64.h; one line each); its
+   bus mastering goes off after this (StopHandedOutBusMastering, HaltUnit).
+   No device register is written. Called and returns with interrupts
+   masked. */
 void QuiesceHandedOutInterrupts();
 
 /* InterruptStub's part: runs the handler registered on `vector` and counts
@@ -79,9 +83,17 @@ bool IrqDispatch(uint64_t vector);
    16-byte loads and stores of SSE/AVX registers are single-copy atomic on
    both vendors (SDM Vol. 3A 11.1.1, p. 11-2; AMD64 APM vol. 2, 7.3.2,
    p. 197), which later work relies on (W16; the boot refuses a machine
-   without it, stub_x64.cc CheckW16); then whether it has NX (gHaveNx): with
-   it pages are mapped execute-disable where they must not run, without it
-   only their read-only bits are enforced. It only prints. */
+   without it, stub_x64.cc CheckW16). It only prints. */
 void IrqPrintCpuFeatures();
+
+/* K-MSI storm bound (build.sh LINE_STORM_LIMIT=N, N != 0; line_x64.h):
+   IrqDispatch counts each delivery on a line's vector, before the handler
+   runs (LineStormCount, line_storm_x64.cc). Without it the hook is empty. */
+#if defined(KRAKEN_LINE_STORM_LIMIT) && KRAKEN_LINE_STORM_LIMIT
+void LineStormCount(uint64_t vector);
+#define KRAKEN_LINE_STORM_COUNT(vector) LineStormCount(vector);
+#else
+#define KRAKEN_LINE_STORM_COUNT(vector)
+#endif
 
 #endif  // KRAKEN_EFI_IRQ_X64_H_

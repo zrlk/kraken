@@ -30,8 +30,8 @@ extern "C" const uint64_t gIsrStackBytes;        // stub_x64.cc
 static LineSlot* gTestLine = nullptr;
 static uint64_t gKickTicks = 0;  // ticks until the kick; 0: none due (atomic)
 
-void LineSelfTestSetup(uint32_t bsp_apic_id) {
-  gTestLine = LineCreate("line selftest", bsp_apic_id);
+void LineSelfTestSetup(uint32_t bsp_index) {
+  gTestLine = LineCreate("line selftest", bsp_index);
   if (gTestLine == nullptr) PANIC("line selftest: no line");
   LineAllowCode(reinterpret_cast<uint64_t>(LineTestCode),
                 reinterpret_cast<uint64_t>(LineTestCodeEnd));
@@ -40,8 +40,8 @@ void LineSelfTestSetup(uint32_t bsp_apic_id) {
 void LineSelfTestTick(volatile uint32_t* lapic) {
   uint64_t left = __atomic_load_n(&gKickTicks, __ATOMIC_RELAXED);
   if (left != 0 && __atomic_sub_fetch(&gKickTicks, 1, __ATOMIC_RELAXED) == 0) {
-    lapic[kLapicInterruptCommand0] =
-        static_cast<uint32_t>(gTestLine->vector) | (1u << 14) | (1u << 18);
+    ApicWrite(lapic, kLapicInterruptCommand0,
+              static_cast<uint32_t>(gTestLine->vector) | (1u << 14) | (1u << 18));
   }
 }
 

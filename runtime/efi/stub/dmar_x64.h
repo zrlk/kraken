@@ -57,10 +57,41 @@ struct DmarReport {
 const DmarReport& DmarResults();
 
 // For the board check's DMA test: gives g a context entry too, in the unit
-// SetupDMAR set up, in a domain of its own whose second-stage table maps
-// nothing, then invalidates the context cache and the IOTLB. False, after
-// saying why, if no unit was set up or g is not covered by that unit.
+// set up that covers it, in a domain of its own whose second-stage table
+// maps nothing, then invalidates the context cache and the IOTLB. False,
+// after saying why, if no unit covers g or the one that does is not set up.
 bool AddDmarFunction(const PciFunctionId& g);
+
+// With KRAKEN_D2=1 (RAW_UNIT_START=fnpkg2 or D2_SELFTEST=1): up to kDmarDomains
+// translation domains per unit, ids 1..kDmarDomains (each unit's own) in order of
+// creation. DmarAddDomain gives g a context entry in the next free domain of the
+// unit set up that covers it (empty second-stage table, then the global
+// invalidations) and returns it; null, after saying why, if no unit covers g,
+// the one that does is not set up, g already has a domain, or all domains are
+// taken. Without KRAKEN_D2 there are two domains (SetupDMAR's, id 1, and
+// AddDmarFunction's, id 2) and nothing here is compiled.
+#ifndef KRAKEN_D2
+#define KRAKEN_D2 0
+#endif
+#if KRAKEN_D2
+constexpr int kDmarDomains = 4;
+struct DmarDomain;
+DmarDomain* DmarAddDomain(const PciFunctionId& g);
+// The domain id of d (1..kDmarDomains, in its unit), and how many domains
+// exist, in every unit.
+uint64_t DmarDomainId(const DmarDomain* d);
+int DmarDomainCount();
+// Prints d's id (0 for none). Ids are per unit, so when more than one unit
+// covers a function handed out, " of the unit at <base>" follows.
+void DmarDisplayDomain(const DmarDomain* d);
+// Under KRAKEN_D2, AddDmarFunction (the board check, the devmem self-test's
+// xHCI, the IR self-test) takes the next free domain too, so that it never
+// overwrites a domain DmarAddDomain made.
+#define KRAKEN_D2_ADD_HOOK(g) return DmarAddDomain(g) != nullptr;
+#else
+constexpr int kDmarDomains = 2;
+#define KRAKEN_D2_ADD_HOOK(g)
+#endif
 
 // A translation domain SetupDMAR or AddDmarFunction made: its unit, its
 // domain id and its second-stage table (dmar_x64.cc).
@@ -113,6 +144,49 @@ bool DmarMapIdentity(DmarDomain* d, uint64_t lo, uint64_t hi, bool writable);
 // return the device can no longer reach the range. Halts the stub if the
 // unit does not invalidate.
 void DmarUnmap(DmarDomain* d, uint64_t lo, uint64_t hi);
+#if defined(KRAKEN_DOMAINS_K6) && KRAKEN_DOMAINS_K6
+// DOMAINS K6a teardown: invalidates the IOTLB over d's whole prepared range
+// and waits for it (InvalidateIotlb waits, or PANICs); nothing if d has no
+// unit or no range yet. Under the caller's gDmarLock (devmem_x64.cc).
+void DmarFlushDomain(DmarDomain* d);
+/* ATC refusal: stage 1 never grants translation to a device. Whether the
+   DMAR table t marks f ATC_REQUIRED (a DRHD Device Scope naming f with flag
+   bit 4) or lists f in a SATC record: such a function is refused a context
+   entry (admission). DmarAtcRefused(f) asks it of the firmware's table. */
+struct DMAR;
+bool DmarAtcRefusedIn(const DMAR* t, const PciFunctionId& f);
+bool DmarAtcRefused(const PciFunctionId& f);
+/* The translation type (bits 3:2) of f's present context entry, or 4 if it
+   has none. */
+uint64_t DmarContextTT(const PciFunctionId& f);
+/* Whether IRTE `handle` of f's unit is present (false without remapping there). */
+bool DmarIrtePresent(const PciFunctionId& f, uint32_t handle);
+#define KRAKEN_K6_TT_ASSERT(lo) \
+  (((lo) >> 2 & 3) != 0 ? PANIC("dmar: a context entry with translation type != 00b (F1)") : (void)0)
+#define KRAKEN_K6_ATC_REFUSED(f) DmarAtcRefused(f)
+#else
+#define KRAKEN_K6_TT_ASSERT(lo) ((void)0)
+#define KRAKEN_K6_ATC_REFUSED(f) false
+#endif
+/* Once f can no longer send a message (its bus mastering off at a device's
+   teardown, or its MSI and MSI-X off at the unit's end): every present IRTE
+   whose source id is f's is made not present (the low quadword, P, first),
+   flushed, and its interrupt entry cache entry invalidated and waited for.
+   Returns how many it cleared: 0 without interrupt remapping in f's unit,
+   and 0, saying nothing, if no unit set up covers f (one left as found).
+   Under the caller's gDmarLock (devmem_x64.cc); DmarClearIrtesAtEnd takes
+   it. */
+uint64_t DmarClearIrtes(const PciFunctionId& f);
+/* At the unit's end, interrupts masked: DmarClearIrtes(f) under gDmarLock
+   (devmem_x64.cc, beside the lock), its count in *cleared, and true. The
+   caller holds no lock (gDmarLock is the innermost). A hold by another CPU
+   is waited for. A hold by this CPU is not: an ending at interrupt time (a
+   line handler's abort, a routine it may not call, a fault) can interrupt
+   a thread inside a gDmarLock section on the same CPU, and that hold is
+   never released while this CPU waits masked. Then nothing is cleared and
+   the result is false. gDmarLock's word is its holder's CPU, set by the
+   acquire itself, so there is no window where it is held unnamed. */
+bool DmarClearIrtesAtEnd(const PciFunctionId& f, uint64_t* cleared);
 
 // Interrupt remapping (VT-d chapter 5). SetupDMAR turns it on in the unit
 // it sets up, and says so in one line, "irq remap: on: ..." (an interrupt
@@ -137,7 +211,7 @@ struct DmarMsiMessage {
   uint32_t handle;
 };
 
-// Before f sends message interrupts (f is the function SetupDMAR set up):
+// Before f sends message interrupts (f a function handed out, in its unit):
 // with interrupt remapping on, gives f's interrupt `vector`, fixed and
 // edge, for the local APIC `apic_id` in physical destination mode, the next
 // free interrupt remapping table entry (9.9), present, with source-id
@@ -146,12 +220,15 @@ struct DmarMsiMessage {
 // message for it (5.1.5.2: address 0xFEE00000 with the handle, IF and SHV,
 // data 0). Says so: "dmar: IRTE <handle>: vector <v>, fixed, edge,
 // physical, to APIC id <a>, source <bb:dd.f> verified (SVT 01b, SQ 00b)".
-// With it off, returns the compatibility-format message (the vector, fixed,
+// With it off in the first unit while no other unit covers a function
+// handed out, returns the compatibility-format message (the vector, fixed,
 // edge, to apic_id), and if the firmware left remapping on, turns it off
 // (interrupt requests are then not remapped, 5.1.4) and says so. Either
 // way first prints the unit's global status: interrupt remapping (IRES)
 // and compatibility-format interrupts (CFIS) (11.4.4.2). Stops the stub if
-// no unit was set up or the table is full.
+// no unit set up covers f, the table is full, or remapping is off in f's
+// unit when that unit is not the first or is one of several handed units
+// ("dmar: refused: interrupt remapping is off in the unit covering ...").
 DmarMsiMessage DmarRemapInterrupt(const PciFunctionId& f, uint8_t vector, uint8_t apic_id);
 
 // Prints the faults the unit SetupDMAR set up has recorded since the last
@@ -171,5 +248,35 @@ void DmarSummary();
 // The base address of the unit that covers f (DMAR Device Scope, else the
 // INCLUDE_PCI_ALL unit of its segment), or 0 if none does.
 uint64_t DmarCoveringUnitBase(const PciFunctionId& f);
+
+#if defined(KRAKEN_BOARD_GFX_FLIP) && KRAKEN_BOARD_GFX_FLIP
+// BOARD_GFX_FLIP=1 only (a test image, gfx_flip_x64.cc): maps the page at
+// physical address `page` one to one, read and write, in f's context entry
+// in the unit covering f (made if f has none), then invalidates that page
+// in the unit's IOTLB. False, after saying why, if no unit set up covers f.
+bool DmarTestMapPage(const PciFunctionId& f, uint64_t page);
+#endif
+
+/* K6_NEG=tt_nonzero (K6b, n1): the context entry write sets TT = 01b, so
+   KRAKEN_K6_TT_ASSERT must PANIC at the first one. */
+#if defined(KRAKEN_K6_NEG_TT_NONZERO) && KRAKEN_K6_NEG_TT_NONZERO
+#define KRAKEN_K6_TT_BITS 4
+#else
+#define KRAKEN_K6_TT_BITS 0
+#endif
+
+// DMAR_FW_QI_TEST (build.sh, a test build): dmar_x64.cc's QuiesceUnit first
+// turns the unit's queue on as a firmware would and leaves one wait in it
+// (FwQiTestSetup); 2, the negative control, also turns it off again the old
+// way (head = tail only), so the drain under test never runs; 3 puts the
+// queue in memory the drain must not write, 4 is 3 without that check. Here, not in
+// dmar_x64.cc, so that a build without it keeps that file's line numbers.
+#if defined(KRAKEN_DMAR_FW_QI_TEST) && KRAKEN_DMAR_FW_QI_TEST
+#define KRAKEN_DMAR_FW_QI_DECL void FwQiTestSetup(Unit& u);
+#define KRAKEN_DMAR_FW_QI_SETUP(u) FwQiTestSetup(u);
+#else
+#define KRAKEN_DMAR_FW_QI_DECL
+#define KRAKEN_DMAR_FW_QI_SETUP(u)
+#endif
 
 #endif  // KRAKEN_EFI_DMAR_X64_H_
