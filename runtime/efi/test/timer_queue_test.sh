@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Host test of stub/timer_queue_x64.h. Builds the test and its
+# Host test of stub/timer_queue_x64.h (the queue owner check). Builds the test and its
 # mutant (the unlink before the fix), runs both: the test must pass and the
 # mutant must fail. Needs clang++ (or CXX).
 set -u

@@ -833,12 +833,12 @@ extern "C" KRAKEN_SCC_ABI void SccGcVerifyGrow(uint64_t fp) {
 
 /* Breakpoint collections (gcmark_x64.h): GC_VERIFY_BP (build.sh) lists text
    offsets of the unit, KRAKEN_GC_BP_SITES. SccGcBpInstall puts an int3 at
-   each before the unit runs (its text is mapped writable, stub_x64.cc,
-   LoadRawUnit) and points the IDT's vector 3 at SccGcBpEntry. A hit
+   each before the unit runs (text is read-only, so under DisableWriteProtection,
+   KRAKEN_UNIT_TEXT_WRITE) and points the IDT's vector 3 at SccGcBpEntry. A hit
    collects for the thread running at the site's pc (spec 3.3 case 1: not
    blocked, the trap frame's registers, sp and pc), on the interrupt stack
    (IST 1: SccGcBpInstall moves vector 3 there from the exceptions' IST 5),
-   then puts the byte back and resumes at the site: each site fires once. */
+   then puts the byte back (read back: "restored") and resumes there: each site fires once. */
 #ifndef KRAKEN_GC_BP_SITES
 #define KRAKEN_GC_BP_SITES
 #endif
@@ -861,7 +861,7 @@ extern "C" void SccGcBpInstall() {
     uint8_t* a = reinterpret_cast<uint8_t*>(u.text_start + kBpSites[i]);
     gBpAddr[i] = reinterpret_cast<uint64_t>(a);
     gBpByte[i] = *a;
-    *reinterpret_cast<volatile uint8_t*>(a) = 0xcc;  // int3
+    { KRAKEN_UNIT_TEXT_WRITE *reinterpret_cast<volatile uint8_t*>(a) = 0xcc; }  // int3 (UNIT_PERMS: text is read-only)
     DisplayString("gcverify: breakpoint planted at text+");
     Hex(kBpSites[i]);
     DisplayString("\n");
@@ -882,6 +882,18 @@ extern "C" void SccGcBpInstall() {
    their numbering (g[4] unused), frame the CPU's frame (rip after the int3,
    cs, rflags, rsp, ss). Collects at the site, puts its byte back and moves
    rip back onto it. An int3 at no site halts. */
+static void BpRestored(uint64_t pc, int i) {  // the byte read back after the restore
+  if (*reinterpret_cast<volatile uint8_t*>(pc) != gBpByte[i]) {
+    DisplayString("gcverify: breakpoint NOT restored at text+");
+    Hex(kBpSites[i]);
+    DisplayString("\n");
+    for (;;) __asm__ volatile("cli; hlt");
+  }
+  DisplayString("gcverify: breakpoint restored at text+");
+  Hex(kBpSites[i]);
+  DisplayString("\n");
+}
+
 extern "C" KRAKEN_SCC_ABI void SccGcBpHit(uint64_t* g, uint64_t* frame) {
   uint64_t pc = frame[0] - 1;
   int i = 0;
@@ -892,7 +904,7 @@ extern "C" KRAKEN_SCC_ABI void SccGcBpHit(uint64_t* g, uint64_t* frame) {
     DisplayString("\n");
     for (;;) __asm__ volatile("cli; hlt");
   }
-  *reinterpret_cast<volatile uint8_t*>(pc) = gBpByte[i];
+  { KRAKEN_UNIT_TEXT_WRITE *reinterpret_cast<volatile uint8_t*>(pc) = gBpByte[i]; } BpRestored(pc, i);
   frame[0] = pc;
   HeapInit();
   uint64_t self;

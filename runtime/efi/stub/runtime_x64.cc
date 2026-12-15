@@ -17,6 +17,7 @@
 #include "page_alloc_x64.h"  // PageAlloc, PageAllocForUnit, PagesAvailableForUnit
 #include "windows_x64.h"  // kSlotWindowBase, kSlotWindowBytes, kSlotStride, kTcbPrefix, kColourMask
 #include "x64_mmu.h"  // Map4kPage
+#include "ord_x64.h"  // SpinAcquireIrq32, SpinReleaseIrq32: the slot lock
 #if KRAKEN_GC_DUMP
 #include "gctab_x64.h"
 #endif
@@ -79,8 +80,10 @@ static TeardownStep gTeardown = TeardownStep::kRunning;
   }
 }
 
-/* The end of the unit, after its terminal frame: interrupts masked, bus
-   mastering off for the functions handed out (StopHandedOutBusMastering), the
+/* The end of the unit, after its terminal frame: interrupts masked, the
+   handed-out functions' MSI, MSI-X and remapping entries off
+   (StopHandedOutInterrupts), bus mastering off for them
+   (StopHandedOutBusMastering), the
    unit's lendable buffers counted by state (DevMemReportAtEnd: a buffer
    still lent is one the unit did not take back), the faults the IOMMU
    recorded during the unit's run printed (there is no
@@ -89,6 +92,9 @@ static TeardownStep gTeardown = TeardownStep::kRunning;
    for good. Every ending (exit, abort, fault) comes here. */
 [[noreturn]] static void HaltUnit() {
   disable_interrupts();
+  // Every ending stops the handed-out functions' interrupts (pci_x64.h); at
+  // an exit QuiesceHandedOutInterrupts did it already and this does nothing.
+  StopHandedOutInterrupts();
   StopHandedOutBusMastering();
   // Step 1 of the teardown order. A second end (a fault in the end) finds
   // it done already, which is not an error here.
@@ -267,7 +273,7 @@ KRAKEN_SCC_ABI void SccRtUnpark(SccTcb* t) {
    masked. On the kernel stack, as scc_rt_abort. */
 [[noreturn]] KRAKEN_SCC_ABI static void ExitOnKernelStack(uint64_t status, uint64_t, uint64_t) {
   disable_interrupts();
-  QuiesceHandedOutInterrupts();  // irq_x64.h: the last messages taken, then masked again
+  QuiesceHandedOutInterrupts(); ReportHeldMessages(); StopHandedOutInterrupts();  // irq_x64.h; pci_x64.h: masked, taken, held, then off
   StackReport();
   IrqPrintCounts(); KRAKEN_TSC_HOOK(TscReport());  // TSC=1: tsc_x64.h
   ThreadReport(); KRAKEN_DRIVE_REPORT(); KRAKEN_DOM_THREAD_REPORT();
@@ -286,7 +292,10 @@ KRAKEN_SCC_ABI void SccRtUnpark(SccTcb* t) {
 }
 
 [[noreturn]] KRAKEN_SCC_ABI void SccRtExitProcess(uint64_t status) {
-  RuntimeOnKernelStack(status, 0, 0, &ExitOnKernelStack);
+#if defined(KRAKEN_END_HOLD_TEST) && KRAKEN_END_HOLD_TEST
+  DevMemEndHoldTest();  // devmem_x64.h: the unit ends in an abort at interrupt time instead
+#endif
+  KRAKEN_LINE_STOP_TEST_EXIT() RuntimeOnKernelStack(status, 0, 0, &ExitOnKernelStack);
 }
 
 // Slots 8, 9 and 10, scc_rt_stack_take, scc_rt_stack_release and
@@ -427,7 +436,21 @@ const void* const gSccKabiTarget[kSccKabiSlotCount] = {
     KABI(SccRtDevmemMap),    KABI(SccRtDevmemUnmap),  KABI(SccRtRebind),
     KABI(SccRtLnTry),        KABI(SccRtLnNew),        KABI(SccRtLend),
     KABI(SccRtLendTry),      KABI(SccRtTakeBack),     KABI(SccRtDevmapO),
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+    KABI(SccRtCounter),      KABI(SccRtDevmemMapRead), KABI(SccRtDomNew),
+    KABI(SccRtDomNewHere),   KABI(SccRtDomKill),      KABI(SccRtDomGrow),
+    KABI(SccRtDomGive),      KABI(SccRtDomIsdead),    KABI(SccRtDomIsdeadp),
+    KABI(SccRtDomMine),      KABI(SccRtDomSpawn),     KABI(SccRtDomBuildEnter),
+    KABI(SccRtDomBuildExit), KABI(SccRtDomRefillTry), KABI(SccRtDomHealBarrier),
+#if defined(KRAKEN_DOMAINS_OPASS) && KRAKEN_DOMAINS_OPASS
+    KABI(SccRtDomPassN),     KABI(SccRtDomAcceptVol), KABI(SccRtDomUnpass),
+    KABI(SccRtDomRelease),   KABI(SccRtDomKdecl),     KABI(SccRtDomAcceptOwn),
+    KABI(SccRtDomHandback),  KABI(SccRtDomReclaim),   KABI(SccRtLnNewV),
+    KABI(SccRtTakeBackV),
+#endif
+#endif
 };
+#line 330
 
 /* The slot entries: what the unit's routine table holds. A routine runs on
    this CPU's kernel stack (Cpu.stack_top, gs:0; free while the unit runs,
@@ -541,7 +564,7 @@ __asm__(".text\n.globl SccKabiLeaf24\nSccKabiLeaf24:\n"
    r11, caller-saved under System V, and in thread context 8 bytes of the
    caller's stack below its return address (ThreadWakeKick's pushfq). Today every thread and
    every waker is on the boot CPU, so "this CPU's" list is the thread's;
-   a wake from another CPU (an IPI) is future work. */
+   a wake from another CPU (an IPI) is not done yet. */
 static_assert(offsetof(SccTcb, state) == 304 && kThreadBlocked == 5 &&
                   offsetof(SccTcb, wake_next) == 384 && offsetof(SccTcb, wake_pending) == 392,
               "ThreadUnparkTcb's offsets");
@@ -663,8 +686,22 @@ const SccKabi gKabi = {{
     KABI(SccKabiEntry12),    KABI(SccKabiEntry13),    KABI(SccKabiEntry14),
     KABI(SccKabiEntry15),    KABI(SccKabiLeaf16),     KABI(SccKabiEntry17),
     KABI(SccKabiEntry18),    KABI(SccKabiEntry19),    KABI(SccKabiLeaf20),
-    KABI(SccKabiEntry21),    KABI(SccKabiLeaf22),     KABI(SccKabiLeaf23),
+    KABI(SccKabiEntry21),    KABI(KRAKEN_KABI_SLOT22), KABI(SccKabiLeaf23),
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+    KABI(SccKabiEntry24),    KABI(SccKabiEntry25),    KABI(SccKabiEntry26),
+    KABI(SccKabiEntry27),    KABI(SccKabiEntry28),    KABI(SccKabiEntry29),
+    KABI(SccKabiEntry30),    KABI(SccKabiEntry31),    KABI(SccKabiEntry32),
+    KABI(SccKabiEntry33),    KABI(SccKabiEntry34),    KABI(SccKabiEntry35),
+    KABI(SccKabiEntry36),    KABI(SccKabiEntry37),    KABI(SccKabiEntry38),
+#if defined(KRAKEN_DOMAINS_OPASS) && KRAKEN_DOMAINS_OPASS
+    KABI(SccKabiEntry39),    KABI(SccKabiEntry40),    KABI(SccKabiEntry41),
+    KABI(SccKabiEntry42),    KABI(SccKabiEntry43),    KABI(SccKabiEntry44),
+    KABI(SccKabiEntry45),    KABI(SccKabiEntry46),    KABI(SccKabiEntry47),
+    KABI(SccKabiLeaf48),
+#endif
+#endif
 }};
+#line 567
 #undef KABI
 #undef KABI_ALLOC
 #undef KABI_PRINT
@@ -675,7 +712,7 @@ bool CheckUnitKabi(const SccUnitKabi* table) {
                   "start of its writable segment\n");
     return false;
   }
-  if (table->slot_count != kSccKabiSlotCount && table->slot_count != kSccKabiSlotCountDevmem) {
+  if (table->slot_count != kSccKabiSlotCount && table->slot_count != kSccKabiSlotCountDevmem KRAKEN_KABI_ACCEPT_X64(table->slot_count)) {
     DisplayString("raw unit refused: its routine table uses 0x");
     DisplayUint64(table->slot_count);
     DisplayString(" slots; this kernel needs 0x");
@@ -790,16 +827,8 @@ constexpr uint64_t kSlotCount = kSlotWindowBytes / kSlotStride;
 constexpr uint64_t kSlotTablePages = 3;
 
 struct SlotLock {
-  SlotLock() {
-    __asm__ volatile("pushfq; popq %0; cli" : "=r"(rflags)::"memory");
-    while (__atomic_exchange_n(&gSlotLock, 1, __ATOMIC_ACQUIRE) != 0) {
-      while (__atomic_load_n(&gSlotLock, __ATOMIC_RELAXED) != 0) __builtin_ia32_pause();
-    }
-  }
-  ~SlotLock() {
-    __atomic_store_n(&gSlotLock, 0, __ATOMIC_RELEASE);
-    if (rflags & 0x200) __asm__ volatile("sti" ::: "memory");
-  }
+  SlotLock() : rflags(SpinAcquireIrq32(&gSlotLock)) {}
+  ~SlotLock() { SpinReleaseIrq32(&gSlotLock, rflags); }
   uint64_t rflags;
 };
 }  // namespace
@@ -854,7 +883,7 @@ SccTcb* AllocThread(const void* entry, const SccStartBlock* start) {
   // Each thread's TCB is in a slot of the slot window
   // (lower half; AllocSlot), and its first stack is a range of class 0 from
   // the stack pool, in the stack window (upper half, stack_x64.h), as scc's
-  // thread_init takes one (as in scc: the boot thread's stack comes from
+  // thread_init takes one (the boot thread's stack comes from
   // stackTake). windows_x64.h; start.h, "Placement".
   SccTcb* new_thread = AllocSlot(kMainTcbHeader, false);
   if (reinterpret_cast<uint64_t>(new_thread) % alignof(SccTcb) != 0) {

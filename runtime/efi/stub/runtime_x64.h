@@ -67,7 +67,50 @@ enum SccKabiSlot : uint32_t {
   kSccRtTakeBack = 22,       // (token, k) -> the cells' address
   kSccRtDevmapO = 23,        // (device handle, cells' address) -> read-only
                              // bus word, or 0
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+  // DOMAINS: the x86-64
+  // domain units' slots 24-38 (scc: Tcb.kabiSlotsDomExtra). 24, 25, 37 and
+  // 38 are slots this kernel does not provide yet: their routines end the
+  // unit with a fault frame naming the slot (dom_k10_x64.cc). The others
+  // are the K10 handle routines (dom_k10_x64.h) in scc's raw ABI.
+  kSccRtCounter = 24,        // not provided: fault
+  kSccRtDevmemMapRead = 25,  // not provided: fault
+  kSccRtDomNew = 26,         // (h, strict, bytes) -> {1, handle} | {0, why}
+  kSccRtDomNewHere = 27,     // (strict, bytes) -> {1, handle} | {0, why}
+  kSccRtDomKill = 28,        // (h) -> rax ignored
+  kSccRtDomGrow = 29,        // (h, n) -> 0 ok, 1 else
+  kSccRtDomGive = 30,        // (h_M, h_B) -> 0 ok, 1 else
+  kSccRtDomIsdead = 31,      // (h) -> 1 DEAD, 0 not
+  kSccRtDomIsdeadp = 32,     // (name, target) -> 1 DEAD, 0 not
+  kSccRtDomMine = 33,        // (p) -> {ACTING's name, p}
+  kSccRtDomSpawn = 34,       // (h, entry, w0, w1, w2) -> 0 started, 1 else
+  kSccRtDomBuildEnter = 35,  // (h, n) -> 0 ok, 1 else
+  kSccRtDomBuildExit = 36,   // (h, p) -> {D's name | 0, p}
+  kSccRtDomRefillTry = 37,   // not provided: fault
+  kSccRtDomHealBarrier = 38, // not provided (S5b-2): fault
+#if defined(KRAKEN_DOMAINS_OPASS) && KRAKEN_DOMAINS_OPASS
+  // The pass routines (build.sh DOMAINS_OPASS=1; devmem_x64.h, the pass
+  // states): a lendable buffer passed from its owner's driver to a consumer
+  // domain and back (devmem_x64.cc). 47 and 48 are ln_new and take_back
+  // for vouched devices and buffers; 19 and 22 then serve enforced ones only
+  // (devmem_x64.h, the lend-mode split).
+  kSccRtDomPassN = 39,       // dom_pass_n
+  kSccRtDomAcceptVol = 40,   // dom_accept_vol
+  kSccRtDomUnpass = 41,      // dom_unpass
+  kSccRtDomRelease = 42,     // dom_release
+  kSccRtDomKdecl = 43,       // dom_kdecl
+  kSccRtDomAcceptOwn = 44,   // dom_accept_own
+  kSccRtDomHandback = 45,    // dom_handback
+  kSccRtDomReclaim = 46,     // dom_reclaim
+  kSccRtLnNewV = 47,         // ln_new_v
+  kSccRtTakeBackV = 48,      // take_back_v
+  kSccKabiSlotCount = 49,
+#else
+  kSccKabiSlotCount = 39,
+#endif
+#else
   kSccKabiSlotCount = 24,
+#endif
 };
 
 /* The slot count of the units made before slots 17-23 (14-16 the last):
@@ -75,6 +118,65 @@ enum SccKabiSlot : uint32_t {
    cannot reach the later routines. Numbering is append-only: a slot's
    meaning never changes. */
 constexpr uint64_t kSccKabiSlotCountDevmem = 17;
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+/* DOMAINS: the x86-64 units without domain slots (24) are accepted too
+   (CheckUnitKabi, KRAKEN_KABI_ACCEPT_X64). Which units may use 39 is the
+   loader's .scc_dom test (K7b 7a), in the same paired event. */
+constexpr uint64_t kSccKabiSlotCountX64 = 24;
+/* The domain units' count without the pass slots (24-38 the last). */
+constexpr uint64_t kSccKabiSlotCountDom = 39;
+#if defined(KRAKEN_DOMAINS_OPASS) && KRAKEN_DOMAINS_OPASS
+/* DOMAINS_OPASS: a domain unit of 39 slots is accepted too, and filled
+   only up to its count, so it cannot reach slots 39-48. */
+#define KRAKEN_KABI_ACCEPT_X64(c) && (c) != kSccKabiSlotCountX64 && (c) != kSccKabiSlotCountDom
+#else
+static_assert(kSccKabiSlotCount == kSccKabiSlotCountDom);
+#define KRAKEN_KABI_ACCEPT_X64(c) && (c) != kSccKabiSlotCountX64
+#endif
+/* The domain slots' routines (dom_k10_x64.cc) and slot entries (the same
+   file, KRAKEN_KABI_ENTRY_CALL through gSccKabiTarget). A pair result is
+   {rax, rdx}. */
+struct SccRtPair {
+  uint64_t a;
+  uint64_t b;
+};
+extern "C" {
+[[noreturn]] KRAKEN_SCC_ABI void SccRtCounter();
+[[noreturn]] KRAKEN_SCC_ABI void SccRtDevmemMapRead();
+KRAKEN_SCC_ABI SccRtPair SccRtDomNew(uint64_t h, uint64_t strict, uint64_t bytes);
+KRAKEN_SCC_ABI SccRtPair SccRtDomNewHere(uint64_t strict, uint64_t bytes);
+KRAKEN_SCC_ABI uint64_t SccRtDomKill(uint64_t h);
+KRAKEN_SCC_ABI uint64_t SccRtDomGrow(uint64_t h, uint64_t n);
+KRAKEN_SCC_ABI uint64_t SccRtDomGive(uint64_t h_m, uint64_t h_b);
+KRAKEN_SCC_ABI uint64_t SccRtDomIsdead(uint64_t h);
+KRAKEN_SCC_ABI uint64_t SccRtDomIsdeadp(uint64_t name, uint64_t target);
+KRAKEN_SCC_ABI SccRtPair SccRtDomMine(uint64_t p);
+KRAKEN_SCC_ABI uint64_t SccRtDomSpawn(uint64_t h, uint64_t entry, uint64_t w0, uint64_t w1, uint64_t w2);
+KRAKEN_SCC_ABI uint64_t SccRtDomBuildEnter(uint64_t h, uint64_t n);
+KRAKEN_SCC_ABI SccRtPair SccRtDomBuildExit(uint64_t h, uint64_t p);
+[[noreturn]] KRAKEN_SCC_ABI void SccRtDomRefillTry();
+[[noreturn]] KRAKEN_SCC_ABI void SccRtDomHealBarrier();
+void SccKabiEntry24(), SccKabiEntry25(), SccKabiEntry26(), SccKabiEntry27(), SccKabiEntry28(),
+    SccKabiEntry29(), SccKabiEntry30(), SccKabiEntry31(), SccKabiEntry32(), SccKabiEntry33(),
+    SccKabiEntry34(), SccKabiEntry35(), SccKabiEntry36(), SccKabiEntry37(), SccKabiEntry38();
+#if defined(KRAKEN_DOMAINS_OPASS) && KRAKEN_DOMAINS_OPASS
+KRAKEN_SCC_ABI uint64_t SccRtDomPassN(uint64_t h, uint64_t q, uint64_t nbytes);  // q, or 0
+KRAKEN_SCC_ABI uint64_t SccRtDomAcceptVol(uint64_t w, uint64_t nbytes);           // w, or 0
+KRAKEN_SCC_ABI uint64_t SccRtDomUnpass(uint64_t w, uint64_t nbytes);              // 0 ok, 1 else
+KRAKEN_SCC_ABI uint64_t SccRtDomRelease(uint64_t q);                              // 0; faults
+KRAKEN_SCC_ABI uint64_t SccRtDomKdecl(uint64_t dev, uint64_t h, uint64_t cap);    // 0 ok, 1 else
+KRAKEN_SCC_ABI uint64_t SccRtDomAcceptOwn(uint64_t w, uint64_t nbytes);           // w, or 0
+KRAKEN_SCC_ABI uint64_t SccRtDomHandback(uint64_t q);                             // 0; faults
+KRAKEN_SCC_ABI uint64_t SccRtDomReclaim(uint64_t q, uint64_t nbytes);             // q, or 0
+KRAKEN_SCC_ABI uint64_t SccRtLnNewV(uint64_t dev, uint64_t k);         // the cells; faults
+KRAKEN_SCC_ABI uint64_t SccRtTakeBackV(uint64_t token, uint64_t k);    // the cells; faults
+void SccKabiEntry39(), SccKabiEntry40(), SccKabiEntry41(), SccKabiEntry42(), SccKabiEntry43(),
+    SccKabiEntry44(), SccKabiEntry45(), SccKabiEntry46(), SccKabiEntry47();
+#endif
+}
+#else
+#define KRAKEN_KABI_ACCEPT_X64(c)
+#endif
 
 /* The kernel's routines in slot order (scc: `struct scc_kabi`): one
    KRAKEN_SCC_ABI routine per slot, which the loader copies into each unit's
@@ -206,7 +308,7 @@ struct GprBlock {
    TCB's first kSccTcbFieldBytes bytes and, in a spawned thread, up to
    kSccMaxSpawnArgs scalar argument words right after them (Term.tcbLayout;
    pointer argument words go below the object header, at negative offsets).
-   Right after them is ACTING (DOMAINS: the
+   Right after them is ACTING (the
    domain a thread acts as; scc's own/mine/new read it, Tcb.acting), the
    last word of the compiler-visible prefix (TCB v2: 152 -> 160 bytes, one
    word; no earlier offset moves). Nothing in compiled code touches the TCB
@@ -224,7 +326,7 @@ enum ThreadState : uint64_t {
   kThreadRunnable = 3,   // on a run queue
   kThreadRunning = 4,
   kThreadBlocked = 5,    // parked without a permit
-  kThreadExited = 6, kThreadKilled = 7,  // 7: the domain kill, reaped (thread_x64.cc)
+  kThreadExited = 6, kThreadKilled = 7,  // 7: DOMAINS K5, reaped (thread_x64.cc)
 };
 
 /* How a thread that is not running was left, so how it resumes. */
@@ -275,7 +377,7 @@ struct alignas(64) SccTcb {
                                     // words (%fs:104 + 8*i)
   uint64_t acting;                  // ACTING: 0 = acting as HOME;
                                     // else the name word of the domain a
-                                    // build runs as (later work); only
+                                    // build runs as (DOMAINS K10); only
                                     // the kernel writes it
   union {                           // saved general-purpose registers
     uint64_t gpr[16];
@@ -305,13 +407,13 @@ struct alignas(64) SccTcb {
                                     // thread), so it may be preempted
                                     // there (thread_x64.h)
   uint64_t kernel_spare[4];         // free for the kernel; 0
-  // TCB v2: appended, so no offset above moves.
+  // TCB v2 (X24): appended, so no offset above moves.
   uint64_t home;                    // HOME: the name word of the thread's
                                     // domain (DOMAINS images; 0 otherwise)
   uint64_t drive_flags;             // bit 0: at_safe_point (DRIVE_POLICY,
                                     // thread_x64.cc, "The drive"); moved
                                     // out of the compiler-visible prefix
-                                    // (kernel-only)
+                                    // (it is kernel state)
   uint64_t kernel_spare2[6];        // free for the kernel; 0
 };
 static_assert(offsetof(SccTcb, self) == 0);
@@ -435,12 +537,12 @@ KRAKEN_SCC_ABI void SccRtUnpark(SccTcb* t);
    store and before any stack switch. It uses only r11 (no argument
    register, and free at a call under System V). */
 extern "C" const uint64_t gIsrStackBytes;  // stub_x64.cc: IST 1's size
-/* SccKabiLeaf24 (runtime_x64.cc): the body planned for `counter` (slot 24,
-   the slot table migration), a leaf like slot 4's entry:
+/* SccKabiLeaf24 (runtime_x64.cc): a body for `counter` (slot 24, which
+   units cannot call: see below), a leaf like slot 4's entry:
    rdtsc into rax as one 64-bit value; writes no memory, no %fs, switches no
    stack, uses only rax and rdx (both caller-saved under System V), so it is
-   handler-safe with no guard. RUNTIME ONLY until the 26-slot migration
-   lands with the cw3 regeneration: it is in no unit's table
+   handler-safe with no guard. RUNTIME ONLY until the table grows to 26
+   slots (with the compiler's table): it is in no unit's table
    (kSccKabiSlotCount stays 24), so no unit can reach it; kernel threads and
    the timer self-test (TIMER_SELFTEST, build.sh) call it directly. */
 extern "C" KRAKEN_SCC_ABI uint64_t SccKabiLeaf24();
@@ -476,6 +578,14 @@ extern "C" void ThreadYieldAtReturn();
 #if KRAKEN_DRIVE_POLICY && KRAKEN_THREAD_NEG == 6
 #define KRAKEN_DRIVE_END_AT_ENTRY                                             \
   "  cmpq $0, %gs:552\n  je 4f\n  movq $1, %gs:104\n4:\n"
+#elif KRAKEN_SCHED_DRIVE
+/* SCHED_DRIVE: the reschedule flag at EVERY full routine entry, so
+   that every return goes through ThreadYieldAtReturn, which arms the next
+   stops when it returns into unit code (DriveYieldStays3). */
+#define KRAKEN_DRIVE_END_AT_ENTRY                                             \
+  "  movq $1, %gs:104\n  cmpq $0, %gs:552\n  je 4f\n  pushfq\n  cli\n"         \
+  "  movq $0, %gs:552\n  xorl %r11d, %r11d\n  movq %r11, %dr7\n"              \
+  "  incq %gs:568\n  popfq\n4:\n"
 #elif KRAKEN_DRIVE_POLICY
 #define KRAKEN_DRIVE_END_AT_ENTRY                                             \
   "  cmpq $0, %gs:552\n  je 4f\n  pushfq\n  cli\n  movq $0, %gs:552\n"          \
@@ -505,6 +615,6 @@ extern "C" void ThreadYieldAtReturn();
    unit's return address ret. Never returns. */
 extern "C" [[noreturn]] KRAKEN_SCC_ABI void SccKabiFromHandler(uint64_t slot, uint64_t ret);
 
-#include "dom_alloc_x64.h"  // domain allocation: the allocation hooks (none without DOMAINS)
+#include "dom_alloc_x64.h"  // DOMAINS K4: the allocation hooks (none without DOMAINS)
 
 #endif  // KRAKEN_EFI_RUNTIME_X64_H_

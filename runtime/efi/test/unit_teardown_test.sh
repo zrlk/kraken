@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Host test of stub/unit_teardown_x64.h. Builds the test and
+# Host test of stub/unit_teardown_x64.h (the order). Builds the test and
 # its mutant (reuse allowed after bus mastering off alone), runs both: the
 # test must pass and the mutant must fail. Needs clang++ (or CXX).
 set -u

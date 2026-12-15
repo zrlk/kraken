@@ -26,7 +26,7 @@
 #include "runtime_x64.h"
 
 // Makes the test line (at boot, on the BSP, before the thread starts).
-void LineSelfTestSetup(uint32_t bsp_apic_id);
+void LineSelfTestSetup(uint32_t bsp_index);
 
 // The test thread's entry (a unit's scc_rt_main: TCB, start block).
 KRAKEN_SCC_ABI void LineSelfTestMain(SccTcb* self, const SccStartBlock* start);

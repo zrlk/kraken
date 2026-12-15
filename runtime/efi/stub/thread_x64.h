@@ -79,7 +79,7 @@
  * Every thread that becomes runnable (a spawn, an unpark from a thread or
  * a handler, a bounded park's expiry, all through DrainWakes) joins at
  * zero lag; a thread that parks or exits with negative lag stays, delayed,
- * until a pick takes it out or a wake clears the flag. The running
+ * until a pick takes it out or a wake clears the flag (E-1). The running
  * thread is charged its service at every scheduling point and at every
  * interrupt's end; its slice ends where its request does. The decision at
  * an interrupt's end, a routine's return (the yield) and a slice's end is
@@ -125,7 +125,7 @@ uint64_t ThreadSaveAreasHeld();
    (PARK_TEST_TICKS, LINE_SELFTEST), whose every tick ends with the check. */
 void ThreadTimerArm(uint64_t deadline);
 void ThreadTimerDisarm();
-/* The deadline queue (one per CPU): one
+/* The deadline queue (timer_queue_x64.h): one
    per CPU (Cpu::dl_head), replacing the single slice deadline. The slice's
    end and its retry are entries; so are a test's (TIMER_SELFTEST), and
    later the timer line's and the bounded parks'. The one-shot timer is
@@ -196,8 +196,60 @@ void DriveReport();
 void DriveResumeMid(Cpu& c, SccTcb* t);
 void DriveSavedPreempted(Cpu& c, SccTcb* t);
 extern "C" uint64_t DriveDbEntry;  // entry.asm: #DB, a drive's stop
+// at_safe_point's word (bit 0). Every read and write of the bit goes through
+// KRAKEN_AT_SP_WORD, so that moving it into another TCB word changes
+// KRAKEN_AT_SP_FIELD alone. The word is drive_flags, the TCB's kernel-only
+// drive word (runtime_x64.h, offset 456, past the compiler prefix).
+#define KRAKEN_AT_SP_FIELD drive_flags
+#define KRAKEN_AT_SP_WORD(t) ((t)->KRAKEN_AT_SP_FIELD)
 // ThreadPreemptCheck's second argument: the interrupted rbp (entry.asm).
 #define KRAKEN_DRIVE_RBP_PARAM , uint64_t rbp
+#if KRAKEN_DRIVE_C3
+/* The TF single-step (DRIVE_STEP, build.sh; thread_x64.cc, at the
+   file's end): the TF single-step, the #DB that tells a step from a stop,
+   the spawn child's safe point, and the TF checks at every switch. Its
+   hooks replace the in-cycle ones (which each calls first). */
+void DriveContinue3(Cpu& c, SccTcb* t, const uint64_t* frame, uint64_t rbp);
+bool DriveStart3(Cpu& c, SccTcb* t, const uint64_t* frame, uint64_t rbp);
+void DriveAssertIdle3(Cpu& c, const char* where);
+void DriveEndAtSwitchOut3(Cpu& c);
+void DriveReport3();
+void DriveResumeMid3(Cpu& c, SccTcb* t);
+void DriveSavedPreempted3(Cpu& c, SccTcb* t);
+void DriveChild3(SccTcb* t);
+void DriveStopDiag3(const SccTcb* t, uint64_t rip, uint64_t rbp, uint64_t rsp);
+#if KRAKEN_SCHED_DRIVE
+/* SCHED_DRIVE (build.sh; thread_x64.cc, "SCHED_DRIVE=1"): every
+   interrupt end in a unit thread drives it (no preemption by the timer),
+   every dispatch and every full routine's return into unit code arms the
+   next stops. */
+bool DriveSchedCheck3(Cpu& c, SccTcb* t, const uint64_t* frame, uint64_t rbp);
+void DriveDispatch3(Cpu& c, SccTcb* t, int how);
+void DriveYieldStays3(Cpu& c);
+#define KRAKEN_DRIVE_CONTINUE(c, t, frame) \
+  if (DriveSchedCheck3(c, t, frame, rbp)) return;
+#define KRAKEN_DRIVE_DISPATCH(c, t, how) DriveDispatch3(c, t, how)
+#define KRAKEN_DRIVE_YIELD_STAYS(c) DriveYieldStays3(c)
+#else
+// A live drive or step: the decision is taken, the drive runs on to its stop.
+#define KRAKEN_DRIVE_CONTINUE(c, t, frame)     \
+  if ((c).drive_active | (c).drive_step) {     \
+    DriveContinue3(c, t, frame, rbp);          \
+    return;                                    \
+  }
+#define KRAKEN_DRIVE_DISPATCH(c, t, how)
+#define KRAKEN_DRIVE_YIELD_STAYS(c)
+#endif
+#define KRAKEN_DRIVE_START(c, t, frame) \
+  if (DriveStart3(c, t, frame, rbp)) return;
+#define KRAKEN_DRIVE_IDLE(c, where) DriveAssertIdle3(c, where)
+#define KRAKEN_DRIVE_SWITCH_OUT(c) DriveEndAtSwitchOut3(c)
+#define KRAKEN_DRIVE_REPORT() DriveReport3()
+#define KRAKEN_DRIVE_RESUME_MID(c, t) DriveResumeMid3(c, t)
+#define KRAKEN_DRIVE_SAVED_PREEMPTED(c, t) DriveSavedPreempted3(c, t)
+#define KRAKEN_DRIVE_CHILD(t) DriveChild3(t)
+#define KRAKEN_DRIVE_STOP_DIAG(t, rip, rbp, rsp) DriveStopDiag3(t, rip, rbp, rsp)
+#else
 // A live drive: the decision is taken, the drive runs on to its stop.
 #define KRAKEN_DRIVE_CONTINUE(c, t, frame) \
   if ((c).drive_active) {                  \
@@ -209,10 +261,15 @@ extern "C" uint64_t DriveDbEntry;  // entry.asm: #DB, a drive's stop
 #define KRAKEN_DRIVE_IDLE(c, where) DriveAssertIdle(c, where)
 #define KRAKEN_DRIVE_SWITCH_OUT(c) DriveEndAtSwitchOut(c)
 #define KRAKEN_DRIVE_REPORT() DriveReport()
-// at_safe_point (thread_x64.cc, "The drive"; bit 0 of drive_flags).
 #define KRAKEN_DRIVE_RESUME_MID(c, t) DriveResumeMid(c, t)
 #define KRAKEN_DRIVE_SAVED_PREEMPTED(c, t) DriveSavedPreempted(c, t)
-#define KRAKEN_DRIVE_SAVED_AT_CALL(t) ((t)->drive_flags |= 1)
+#define KRAKEN_DRIVE_CHILD(t)
+#define KRAKEN_DRIVE_STOP_DIAG(t, rip, rbp, rsp)
+#define KRAKEN_DRIVE_DISPATCH(c, t, how)
+#define KRAKEN_DRIVE_YIELD_STAYS(c)
+#endif
+// at_safe_point (thread_x64.cc, "The drive"; bit 0 of KRAKEN_AT_SP_WORD).
+#define KRAKEN_DRIVE_SAVED_AT_CALL(t) (KRAKEN_AT_SP_WORD(t) |= 1)
 // #DB to DriveDbEntry on IST 1 (stub_x64.cc, the IDT; the argument why that
 // is sound is at DriveDbEntry, entry.asm).
 #define KRAKEN_DRIVE_DB_GATE(isrs) (isrs)[1] = &DriveDbEntry
@@ -228,15 +285,18 @@ extern "C" uint64_t DriveDbEntry;  // entry.asm: #DB, a drive's stop
 #define KRAKEN_DRIVE_RESUME_MID(c, t)
 #define KRAKEN_DRIVE_SAVED_PREEMPTED(c, t)
 #define KRAKEN_DRIVE_SAVED_AT_CALL(t)
+#define KRAKEN_DRIVE_CHILD(t)
+#define KRAKEN_DRIVE_DISPATCH(c, t, how)
+#define KRAKEN_DRIVE_YIELD_STAYS(c)
 #define KRAKEN_DRIVE_DB_GATE(isrs)
 #define KRAKEN_DRIVE_DB_IST(desc, i)
 #endif
 
-/* DOMAINS HOME/ACTING (build.sh DOMAINS=1; domain_x64.h, "TCB words"): a thread's HOME
+/* DOMAINS K3 (build.sh DOMAINS=1; domain_x64.h, "K3"): a thread's HOME
    word (SccTcb::home, TCB v2) is set where its TCB is made: the root's name
    for the main thread and kernel-made threads (AllocThread, KernelSpawn),
    the spawner's HOME for a unit spawn (SccRtSpawn; a spawn
-   inside a build of D makes a D thread is a later step's). Here, at the end, and
+   inside a build of D makes a D thread is K10's). Here, at the end, and
    called on existing lines, so that a build without DOMAINS keeps every
    object byte for byte. */
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
@@ -252,12 +312,12 @@ void DomThreadReport();
 #define KRAKEN_DOM_THREAD_REPORT()
 #endif
 
-/* The domain kill (domain_x64.h, "kill"; thread_x64.cc, at its end): the kill's
+/* DOMAINS K5 (domain_x64.h, "K5"; thread_x64.cc, at its end): the kill's
    thread side, through macros on existing lines of thread_x64.cc and
    stub_x64.cc, so that without DOMAINS every object stays byte for byte
    (the PANIC lines included). With DOMAINS: each dispatch publishes
    running[cpu], fences and re-checks (DomDispatch); the dispatch and queue
-   sites call RunnableOrReap: PickNext (DomPickNext, at most kDeadPerPick
+   sites call RunnableOrReap (lazy reaping): PickNext (DomPickNext, at most kDeadPerPick
    dead picks per call), DrainWakes and BoundExpire; a killed thread leaves
    the queue for good (DomLeaveCurr); the spawn guard runs at alloc_tcb and
    thread_init (DomSpawnGuard). */
@@ -295,6 +355,8 @@ void DomSpawnGuard(SccTcb* self);
 #define KRAKEN_DOM_PICK_OR_SELF(c, self) DomPickOrSelf(c, self)
 #define KRAKEN_DOM_RUNNING(c, t) DomRunning(c, t);
 #define KRAKEN_DOM_SPAWN_GUARD() DomSpawnGuard(CurrentTcb());
+void DomBuildThreadExit(SccTcb* t);
+#define KRAKEN_DOM_BUILD_EXIT(t) DomBuildThreadExit(t);  // K10 builds: an unbalanced build reset
 #else
 #define KRAKEN_DOM_PICK_PARAMS
 #define KRAKEN_DOM_PICK(c)
@@ -308,8 +370,9 @@ void DomSpawnGuard(SccTcb* self);
 #define KRAKEN_DOM_PICK_OR_SELF(c, self) PickNext(c)
 #define KRAKEN_DOM_RUNNING(c, t)
 #define KRAKEN_DOM_SPAWN_GUARD()
+#define KRAKEN_DOM_BUILD_EXIT(t)
 #endif
-/* DOM_SELFTEST=3 (build.sh): the kill self-test's main thread in place
+/* DOM_SELFTEST=3 (build.sh): the K5 kill self-test's main thread in place
    of the unit's, and its AP side (dom_kill_selftest_x64.h). */
 #if defined(KRAKEN_DOM_SELFTEST) && KRAKEN_DOM_SELFTEST == 3
 KRAKEN_SCC_ABI void DomKillSelfTestMain(SccTcb* me, const SccStartBlock* start);
@@ -317,14 +380,62 @@ void DomKillSelfTestAp();
 #define KRAKEN_DOM_MAIN_ENTRY(e) reinterpret_cast<const void*>(&DomKillSelfTestMain)
 #define KRAKEN_DOM_AP_HOOK() DomKillSelfTestAp()
 #elif defined(KRAKEN_DOM_SELFTEST) && KRAKEN_DOM_SELFTEST == 4
-/* DOM_SELFTEST=4: the allocation self-test's main thread in place of
+/* DOM_SELFTEST=4: the K4 allocation self-test's main thread in place of
    the unit's (dom_alloc_selftest_x64.h). */
 KRAKEN_SCC_ABI void DomAllocSelfTestMain(SccTcb* me, const SccStartBlock* start);
 #define KRAKEN_DOM_MAIN_ENTRY(e) reinterpret_cast<const void*>(&DomAllocSelfTestMain)
 #define KRAKEN_DOM_AP_HOOK() ((void)0)
+#elif defined(KRAKEN_DOM_SELFTEST) && KRAKEN_DOM_SELFTEST == 5
+/* DOM_SELFTEST=5: the K10a handle-routine self-test's main thread
+   (dom_k10_selftest_x64.cc). */
+KRAKEN_SCC_ABI void DomK10SelfTestMain(SccTcb* me, const SccStartBlock* start);
+#define KRAKEN_DOM_MAIN_ENTRY(e) reinterpret_cast<const void*>(&DomK10SelfTestMain)
+#define KRAKEN_DOM_AP_HOOK() ((void)0)
 #else
 #define KRAKEN_DOM_MAIN_ENTRY(e) (e)
 #define KRAKEN_DOM_AP_HOOK() ((void)0)
+#endif
+/* THREADS_SMP=1 (build.sh): the APs in the scheduler, the IPIs, CpuCall and
+   CpuRound (smp_x64.cc). The hooks are empty without it. */
+#if defined(KRAKEN_THREADS_SMP) && KRAKEN_THREADS_SMP
+using SmpFn = void (*)(void*);
+// Sends CPU cpu the wake (which 0) or the call (1) interrupt, unless one is
+// pending there; returns whether it sent. Any context.
+bool SendIpi(uint32_t cpu, uint32_t which);
+// InterruptStub: the IPI vectors' handler (no EOI); false for other vectors.
+bool SmpVector(uint64_t vector);
+// fn(arg) on CPU cpu, in its handler, interrupts masked; returns once it
+// ran. On this CPU it runs at once. Interrupts enabled, no spin lock held.
+void CpuCall(uint32_t cpu, SmpFn fn, void* arg);
+// fn(arg) once on every CPU in the scheduler, this one included; returns
+// once all ran. As CpuCall. fn takes no lock, allocates nothing, never waits.
+void CpuRound(SmpFn fn, void* arg);
+void SmpLockDepth(int64_t delta);
+[[noreturn]] void SmpApJoin(struct Cpu* self);
+void SmpBspBarrier();
+void SmpApTimer(volatile uint32_t* lapic);  // stub_x64.cc
+void ThreadsApInit();                       // thread_x64.cc
+[[noreturn]] void ThreadsApIdle();          // thread_x64.cc
+#define KRAKEN_SMP_AP_JOIN(self) SmpApJoin(self);
+#define KRAKEN_SMP_BARRIER() SmpBspBarrier();
+#define KRAKEN_SMP_VECTOR_OR(v) SmpVector(v) ||
+// In a spin lock that a thread may take with interrupts enabled: +1 once
+// taken, -1 once released (SmpLockDepth; CpuCall and CpuRound PANIC while
+// it is nonzero). The count is the CPU's, so a holder never leaves its CPU:
+// preemption waits while it is nonzero (KRAKEN_SMP_LOCKS_HELD, the retry of
+// ThreadPreemptCheck), and a switch with it nonzero (a holder that blocks)
+// PANICs (KRAKEN_SMP_SWITCH_CHECK, in Resume).
+#define KRAKEN_SMP_LOCK_DEPTH(d) SmpLockDepth(d);
+#define KRAKEN_SMP_LOCKS_HELD(c) ((c).lock_depth != 0)
+#define KRAKEN_SMP_SWITCH_CHECK(c) \
+  if ((c).lock_depth != 0) PANIC("thread: a switch holding a counted spin lock");
+#else
+#define KRAKEN_SMP_AP_JOIN(self)
+#define KRAKEN_SMP_BARRIER()
+#define KRAKEN_SMP_VECTOR_OR(v)
+#define KRAKEN_SMP_LOCK_DEPTH(d)
+#define KRAKEN_SMP_LOCKS_HELD(c) false
+#define KRAKEN_SMP_SWITCH_CHECK(c)
 #endif
 
 #endif  // KRAKEN_EFI_THREAD_X64_H_

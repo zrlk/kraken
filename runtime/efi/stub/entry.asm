@@ -32,6 +32,8 @@ kraken_halt:
         extern gLongModeGDTP
         extern gLongModeIDTP
         extern DebugSetIdleStatus
+        extern gApicIds
+        extern gCpuCount
 
 ; EnterRuntime(rcx: gCpus, rdx: CpuRecordSize)
         global EnterRuntime
@@ -82,6 +84,24 @@ EnterRuntime:
   mov rcx, rsi    ; Restore rcx.
   mov rdx, rdi    ; Restore rdx.
   shr ebx, 24     ; Find (the actual) CPU id.
+
+  ; The record is gCpus[index], index this APIC id's place
+  ; in gApicIds[0..gCpuCount) (filled before the APs start; the BSP's is 0).
+  lea r8, [gApicIds]
+  mov r9d, [gCpuCount]
+  xor eax, eax
+.find_index:
+  cmp eax, r9d
+  jae .no_index
+  cmp [r8 + rax*4], ebx
+  je .found_index
+  inc eax
+  jmp .find_index
+.no_index:        ; not in the table: never started, so not reached
+  hlt
+  jmp .no_index
+.found_index:
+  mov ebx, eax
 
   mov rax, rdx
   xor rdx, rdx
@@ -361,6 +381,9 @@ DRIVE_ACTIVE equ 552
 DRIVE_DR7 equ 560
         global DriveDbEntry
         extern DriveStop
+%ifdef KRAKEN_DRIVE_C3
+        extern DriveDb
+%endif
 ; #DB (vector 1) under DRIVE_POLICY, a drive's stop, on IST 1 (stub_x64.cc,
 ; the IDT: KRAKEN_DRIVE_DB_GATE, KRAKEN_DRIVE_DB_IST), so that its tail is the
 ; interrupts' (ThreadPreemptTail drops IST 1's frames). That is sound only if
@@ -397,7 +420,11 @@ DriveDbEntry:
   sub rsp, 32
   lea rcx, [rsp + 200] ; the CPU's frame, as in isr_standard_stub
   mov rdx, rbp         ; the thread's rbp (nothing above changed it)
+%ifdef KRAKEN_DRIVE_C3
+  call DriveDb         ; a step or a stop (DR6), thread_x64.cc
+%else
   call DriveStop
+%endif
   add rsp, 32
   movdqa xmm0, [rsp]
   movdqa xmm1, [rsp + 0x10]
@@ -489,6 +516,209 @@ DriveDbEntry:
   ISR_STANDARD intnum
 %assign intnum intnum + 1
 %endrep
+
+; DmarQiPost(rdi: const QiPost*), System V (dmar_x64.cc, SubmitEntry): one
+; submission to a VT-d invalidation queue, as these instructions in this
+; order. QP_* are QiPost's offsets (static_asserts in dmar_x64.cc).
+;  1. If QP_IRTE is not 0: the interrupt remapping entry (QP_LO, QP_HI) with
+;     one MOVDQA, a 16-byte store that is single-copy atomic on a processor
+;     with AVX when aligned (SDM Vol. 3A 11.1.1; boot refuses a machine
+;     without AVX); the table is one page of 16-byte entries, so the address
+;     is aligned. The unit reads an entry in one access and software may
+;     change it atomically (VT-d 5.1.4), so the unit sees the old entry or
+;     the new one. Then, if QP_FLUSH (the unit does not snoop, ECAP.C = 0),
+;     CLFLUSH of its line, which writes it back to memory (Vol. 2A CLFLUSH);
+;     no write is reordered with a CLFLUSH (Vol. 3A 11.2.2).
+;  2. The status word := 0, and the QP_N descriptors (QP_ESZ bytes each,
+;     from QP_DESC) into the ring at QP_OFF, wrapping at QP_RBYTES, all as
+;     general-register stores, right for any memory type of the ring (UC
+;     needs general-register accesses, Vol. 3A 14.3 note). The unit's reads
+;     of the queue and of the status word always snoop (VT-d 11.4.3, C).
+;  3. MFENCE: every load and store before it, of any memory type, is
+;     globally visible before any after it (Vol. 2B MFENCE), and no
+;     CLFLUSH passes an earlier MFENCE nor a later one an earlier CLFLUSH
+;     (Vol. 3A 11.2.2; Vol. 2A CLFLUSH): the entry, its write-back, the
+;     status reset and the descriptors before the tail.
+;  4. The tail: one 8-byte general-register store to the register at
+;     QP_IQT. The unit fetches descriptors only up to the tail (VT-d 6.5.2).
+QP_IRTE   equ 0
+QP_LO     equ 8
+QP_HI     equ 16
+QP_FLUSH  equ 24
+QP_STATUS equ 32
+QP_RING   equ 40
+QP_OFF    equ 48
+QP_ESZ    equ 56
+QP_RBYTES equ 64
+QP_N      equ 72
+QP_DESC   equ 80
+QP_IQT    equ 88
+QP_QT     equ 96
+        global DmarQiPost
+DmarQiPost:
+  mov rax, [rdi + QP_IRTE]
+  test rax, rax
+  jz .ring
+  movq xmm0, [rdi + QP_LO]
+  movq xmm1, [rdi + QP_HI]
+  punpcklqdq xmm0, xmm1
+  movdqa [rax], xmm0
+  cmp qword [rdi + QP_FLUSH], 0
+  je .ring
+  clflush [rax]
+.ring:
+  mov rax, [rdi + QP_STATUS]
+  mov dword [rax], 0
+  mov r8, [rdi + QP_RING]
+  mov r9, [rdi + QP_OFF]
+  mov r10, [rdi + QP_DESC]
+  mov rcx, [rdi + QP_N]
+  mov r11, [rdi + QP_RBYTES]
+  dec r11
+.next:
+  mov rsi, [rdi + QP_ESZ]
+.word:
+  mov rdx, [r10]
+  mov [r8 + r9], rdx
+  add r10, 8
+  add r9, 8
+  sub rsi, 8
+  jnz .word
+  and r9, r11
+  dec rcx
+  jnz .next
+  mfence
+  mov rax, [rdi + QP_QT]
+  mov rdx, [rdi + QP_IQT]
+  mov [rdx], rax
+  ret
+
+; DmarQiSeen(rdi: status word, esi: value), System V: eax := 1 if the word
+; (written by the unit's invalidation wait, VT-d 6.5.2.8, reported only after
+; the descriptors ahead of it completed, 6.5.2.11) holds the value, else 0.
+; On 1, MFENCE before returning: no load or store after it, of any memory
+; type, is globally visible before the read that saw the value (Vol. 2B
+; MFENCE), so whatever the caller does next follows the completion.
+        global DmarQiSeen
+DmarQiSeen:
+  mov eax, [rdi]
+  cmp eax, esi
+  jne .no
+  mfence
+  mov eax, 1
+  ret
+.no:
+  xor eax, eax
+  ret
+
+; DMA remapping table and register accesses (dmar_x64.cc), System V, each
+; one instruction of the kind its argument needs (DMA remapping design:
+; no C++ access stands for any of them):
+;  DmarStore8(rdi: entry, rsi: value, edx: flush): one aligned 8-byte
+;    general-register store (single-copy atomic, SDM Vol. 3A 11.1.1), then,
+;    if flush (the unit does not snoop, ECAP.C = 0), CLFLUSH of its line.
+;  DmarStore16(rdi: entry, rsi: low, rdx: high, ecx: flush): the 16 bytes in
+;    one aligned MOVDQA (atomic on a processor with AVX, 11.1.1; boot
+;    requires AVX), then CLFLUSH if flush. The unit reads 64- and 128-bit
+;    entries in one access (VT-d 9), so it sees the old entry or the new one.
+;  DmarZeroFlushPage(rdi: page, esi: flush): for each of the page's 64
+;    lines, eight 8-byte general-register stores of 0, then, if flush,
+;    CLFLUSH of the line: every fresh table page is zeroed here, whatever
+;    the unit snoops, its stores ordered before the CLFLUSH in this routine
+;    (no string operation: those are an exception to the write-order rule,
+;    11.2.2).
+;  DmarRegW32/DmarRegW64(rdi: register, esi/rsi: value): one
+;    general-register store (uncached registers need general-register
+;    accesses, Vol. 3A 14.3 note).
+;  DmarRegHandW32/DmarRegHandW64(rdi: register, esi/rsi: value, edx:
+;    flush): the same store, preceded by MFENCE if flush: a register write
+;    that hands a unit which does not snoop (ECAP.C = 0) tables just
+;    flushed (SRTP, SIRTP, TE on, IRE on, WBF, a context-cache or IOTLB
+;    invalidation). The ordering rules below are stated for software on the
+;    processor (Vol. 3A 11.2.2: CLFLUSH's execution is ordered with later
+;    writes); nothing there says a flushed line has reached memory before a
+;    later uncached write reaches a device that does not snoop, while MFENCE
+;    makes every earlier load, store and CLFLUSH globally visible first
+;    (Vol. 2B MFENCE). One per hand-over, on a unit with C = 0 only.
+;  DmarRegR32/DmarRegR64(rdi: register): one general-register load.
+; Otherwise no fence: writes are carried out in program order whatever the memory
+; type (Vol. 3A 14.10; 11.2.2), a CLFLUSH is ordered with later writes
+; (Vol. 2A CLFLUSH; 11.2.2), later reads and writes are not reordered with
+; an older read (11.2.2), and each CLFLUSH here follows a store that follows
+; every older read. Table pages are write-back (or UC, WT or WP: boot refuses
+; a write-combining MTRR over them, CheckMtrrs); registers are UC.
+        global DmarStore8
+DmarStore8:
+  mov [rdi], rsi
+  test edx, edx
+  jz .done
+  clflush [rdi]
+.done:
+  ret
+        global DmarStore16
+DmarStore16:
+  movq xmm0, rsi
+  movq xmm1, rdx
+  punpcklqdq xmm0, xmm1
+  movdqa [rdi], xmm0
+  test ecx, ecx
+  jz .done
+  clflush [rdi]
+.done:
+  ret
+        global DmarZeroFlushPage
+DmarZeroFlushPage:
+  lea rax, [rdi + 4096]
+  xor edx, edx
+.line:
+  mov [rdi], rdx
+  mov [rdi + 8], rdx
+  mov [rdi + 16], rdx
+  mov [rdi + 24], rdx
+  mov [rdi + 32], rdx
+  mov [rdi + 40], rdx
+  mov [rdi + 48], rdx
+  mov [rdi + 56], rdx
+  test esi, esi
+  jz .next
+  clflush [rdi]
+.next:
+  add rdi, 64
+  cmp rdi, rax
+  jb .line
+  ret
+        global DmarRegW32
+DmarRegW32:
+  mov [rdi], esi
+  ret
+        global DmarRegW64
+DmarRegW64:
+  mov [rdi], rsi
+  ret
+        global DmarRegHandW32
+DmarRegHandW32:
+  test edx, edx
+  jz .store
+  mfence
+.store:
+  mov [rdi], esi
+  ret
+        global DmarRegHandW64
+DmarRegHandW64:
+  test edx, edx
+  jz .store
+  mfence
+.store:
+  mov [rdi], rsi
+  ret
+        global DmarRegR32
+DmarRegR32:
+  mov eax, [rdi]
+  ret
+        global DmarRegR64
+DmarRegR64:
+  mov rax, [rdi]
+  ret
 
 ; LineEntry's state: the XSAVE area (line_x64.cc zeroes it and sets
 ; gLineXsave on the first LineCreate; XsaveAreaBytes must fit) and the

@@ -13,7 +13,7 @@ Checks, each printed as `ok`, `FAIL` or `skip`:
   `.rel*`/`.rela*`, `.got`, `.plt` section; no undefined symbol;
 * text: `.text` starts at `scc_text_start`, granule-aligned (64 KiB);
 * no system call instruction (`syscall`, `svc`) in the text;
-* VR1 (no vector state across a routine call), in its strong
+* VR1 (no vector state across a routine call; reader spec 3.2), in its strong
   form, which holds today: no instruction of the text names a vector, x87 or
   mask register or touches MXCSR, FPCR/FPSR or the x87 control word
   (`vr1_text`; `rawcheck.py --vr1-self-test` checks the patterns);

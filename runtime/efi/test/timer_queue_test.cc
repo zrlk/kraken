@@ -87,7 +87,7 @@ int main() {
         "expiry takes the expired head only");
   Check(Unlink(&a, &e[1]) && a == nullptr, "the queue empty");
 
-  // 2. Cross-CPU: inserted on A, removed on B, then inserted again on A.
+  // 2. Owner: inserted on A, removed on B, then inserted again on A.
   Check(Insert(&a, &e[0], 100) && Insert(&a, &e[1], 200), "two entries on A");
   bool removed_on_b = Unlink(&b, &e[0]);
   Check(!removed_on_b, "a remove through B's queue reports that B does not hold the entry");

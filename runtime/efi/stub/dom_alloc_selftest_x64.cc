@@ -1,19 +1,20 @@
 /*
- * Kraken EFI stub, x86-64: the domain allocation self-test (build.sh DOMAINS=1
+ * Kraken EFI stub, x86-64: the DOMAINS K4 self-test (build.sh DOMAINS=1
  * DOM_SELFTEST=4; qemu_smoke.py --dom-test 4), in place of the raw unit's
- * main thread, after the boot self-test has run. The allocation
+ * main thread, after the boot self-test (K1-K3) has run. The allocation
  * counters and the brake (dom_alloc_x64.h), checked on kernel-code threads
  * (preemptible) in three domains at once, two of them yielding at every
  * object, so that domains interleave on one CPU; then exact admission of a
  * large object and of one larger than the allowance, the brake at budget
- * (rc set, SHORT_BUDGET, the global heap untouched), devmem's check-and-
- * add, a carve refused by the brake sum, a stack range charged to HOME and
+ * (rc set, SHORT_BUDGET, the global heap untouched), device-pool memory
+ * charging no domain, a carve refused by the brake sum, a stack range charged to HOME and
  * refunded, a refused thread charge that charges nothing, a refill of a
  * dying domain's thread going to the kill path, and the spawn guard
  * charging nothing. One line per check, "domains: K4: <check>: ok" or
  * ": FAILED", then "domains: K4 self-test ok" or "... FAILED (n)", and the
  * exit status (the failures). K4_NEG=no_room_test (KRAKEN_K4_NEG=1) skips
- * the room tests: the storm and brake checks must FAIL.
+ * the room tests: the storm and brake checks must FAIL; K4_NEG=pool_charge
+ * (2) charges pool takes to the domain: the pool check must FAIL.
  */
 #include "dom_alloc_selftest_x64.h"
 
@@ -33,11 +34,11 @@ extern void (*gDomBrakeHook)(uint32_t why);
 DomRecord* DomTestChargeRec();
 void DomTestAllocCounts(uint64_t out[4]);
 uint64_t DomTestSegRecords();
+uint64_t DomTestPoolTake(uint64_t size);  // devmem_x64.cc (test 4)
 
 namespace {
 constexpr unsigned kHeaderNShift = 8;
 constexpr uint64_t kHeader = 3 | (kSccTcbFieldBytes / 8 + 1) << kHeaderNShift;
-constexpr uint64_t kRcBit = uint64_t{1} << 9;
 using ParkFn = KRAKEN_SCC_ABI void (*)();
 using UnparkFn = KRAKEN_SCC_ABI void (*)(uint64_t);
 using ReserveFn = KRAKEN_SCC_ABI uint64_t (*)();
@@ -251,7 +252,7 @@ KRAKEN_SCC_ABI void DomAllocSelfTestMain(SccTcb* me, const SccStartBlock*) {
     // At the last brake no more than one object (2 KiB) of room was left.
     refused = refused && used + 2 * kSlotStride + kSccStackBytes + 2048 + 16 > kStormBudget;
     exact = exact && a == used + 2 * kSlotStride;  // the stacks refunded at exit, the slots stay
-    rc = rc && (Load(&sd[j]->hdr) & kRcBit) != 0;
+    rc = rc && Load(&sd[j]->rc) != 0;
   }
   Info("storm objects (threads 0, 5)", gObjs[0], gObjs[5]);
   Info("refills, brakes", c1[0] - c0[0], c1[2] - c0[2]);
@@ -308,20 +309,21 @@ KRAKEN_SCC_ABI void DomAllocSelfTestMain(SccTcb* me, const SccStartBlock*) {
   Info("brake: objects, alloc", n, br ? Alloc0(f) : 0);
   // Two refusals: the loop's 17th object and the one after it.
   Check("brake: 4 KiB objects stop at the budget (16 of 64 KiB), rc set, SHORT_BUDGET, the brake counted",
-        br && n == 16 && used == (64 << 10) && !again && (Load(&f->hdr) & kRcBit) != 0 &&
+        br && n == 16 && used == (64 << 10) && !again && Load(&f->rc) != 0 &&
             gHookCalls == hooks0 + 2 && gHookWhy == kDomAdmitShortBudget && b1[2] == b0[2] + 2);
-  Check("brake: the refused object charged no global heap cells, alloc = the bytes used",
+  Check("brake: the refused object charged no global heap cells (n1), alloc = the bytes used",
         br && heap1 == heap0 && Alloc0(f) == used);
   Check("brake: a 64 KiB+ object refused at budget", br && !TestAlloc(kDomLargeBytes / 8));
 
-  // 4. devmem's check-and-add, and a carve against the brake sum.
+  // 4. Device-pool memory charges no domain (pools count against their own
+  // capacity), at budget or with room; then a carve against the brake sum.
   uint64_t h0 = HeapUse(), af = br ? Alloc0(f) : 0;
-  bool dv_full = br && !DomHeapCharge(4096 / 16, 4096) && HeapUse() == h0 && Alloc0(f) == af;
+  bool dv_full = br && DomTestPoolTake(4096) != 0 && HeapUse() == h0 + 256 && Alloc0(f) == af;
   Wear(e);
   uint64_t ae = Alloc0(e);
-  bool dv_room = m2 && DomHeapCharge(4096 / 16, 4096) && Alloc0(e) == ae + 4096 && HeapUse() == h0 + 256;
-  Check("devmem: check-and-add refused at budget (nothing charged), admitted with room (bytes to alloc, cells "
-        "to the heap)",
+  bool dv_room = m2 && DomTestPoolTake(8192) != 0 && Alloc0(e) == ae && HeapUse() == h0 + 768;
+  Check("devmem: a pool take (create, ln_try) charges the global cells only, never ACTING's domain (at budget "
+        "or with room)",
         dv_full && dv_room);
   DomRecord* carve = nullptr;
   uint64_t fres = br ? Load(&f->reserved) : 0;
@@ -377,7 +379,7 @@ KRAKEN_SCC_ABI void DomAllocSelfTestMain(SccTcb* me, const SccStartBlock*) {
   uint64_t kc1[6];
   DomK5ThreadCounts(kc1);
   Info("dying refill: alloc before, after", k0, dk ? Alloc0(k) : 0);
-  // The parked thread's stack may be refunded by then (the kill's deferred free): alloc never grows.
+  // The parked thread's stack may be refunded by then (K5's deferred free): alloc never grows.
   Check("a refill by a thread whose HOME is DYING goes to the kill path (parked killed by itself, nothing "
         "admitted)",
         dt != nullptr && killed && Load(&gDyingProg) == 1 && Alloc0(k) <= k0 && kc1[5] == kc0[5] + 1);

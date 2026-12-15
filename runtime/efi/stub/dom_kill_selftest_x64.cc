@@ -1,13 +1,13 @@
 /*
- * Kraken EFI stub, x86-64: the domain kill self-test (build.sh DOMAINS=1
+ * Kraken EFI stub, x86-64: the DOMAINS K5 self-test (build.sh DOMAINS=1
  * DOM_SELFTEST=3; qemu_smoke.py --dom-test 3), in place of the raw unit's
- * main thread, after the boot self-test has run. Kill (
- * domain_x64.h "kill"), checked on threads that are spinning (preempted mid-
+ * main thread, after the boot self-test (K1-K3) has run. Kill (see
+ * domain_x64.h "K5"), checked on threads that are spinning (preempted mid-
  * instruction), parked inside scc_rt_park (in a routine), yielding at a
  * routine's return, spawning, and in a nested domain, beside a survivor in
  * a sibling domain; then the spawn guard (alloc_tcb and thread_init in a
  * dying domain), a self-kill and a killer inside the subtree, and two CPUs
- * killing D and its descendant C at once (needs an AP:
+ * killing D and its descendant C at once (k1; needs an AP:
  * qemu --smp 2 or more). One line per check, "domains: K5: <check>: ok" or
  * ": FAILED", then "domains: K5 self-test ok" or "... FAILED (n)", and the
  * exit status (the failures). K5_NEG=no_reap_pick (KRAKEN_K5_NEG=1) must
@@ -84,8 +84,8 @@ SccTcb* gChild[kChildren];
 uint64_t gChildN = 0, gChildProg = 0;
 
 // Starts f(arg) as a thread whose HOME is d (spawn makes the new thread's
-// HOME the spawner's, so the spawner wears d's for the spawn: a stand-in
-// for a spawn into a named domain). Returns its TCB (nullptr on failure).
+// HOME the spawner's, K3, so the spawner wears d's for the spawn: a stand-in
+// for K10's spawn h_D). Returns its TCB (nullptr on failure).
 SccTcb* SpawnIn(DomRecord* d, KRAKEN_SCC_ABI void (*f)(uint64_t), uint64_t arg) {
   SccTcb* me = Self();
   uint64_t old = __atomic_load_n(&me->home, __ATOMIC_ACQUIRE);
@@ -132,7 +132,7 @@ SccTcb* SpawnIn(DomRecord* d, KRAKEN_SCC_ABI void (*f)(uint64_t), uint64_t arg) 
 [[noreturn]] KRAKEN_SCC_ABI void Child(uint64_t) {
   for (;;) __atomic_fetch_add(&gChildProg, 1, __ATOMIC_RELAXED);
 }
-// Spawns children (HOME = its own) until kChildren, then spins.
+// Spawns children (HOME = its own, K3) until kChildren, then spins.
 [[noreturn]] KRAKEN_SCC_ABI void Spawner(uint64_t i) {
   for (;;) {
     uint64_t n = Load(&gChildN);
@@ -146,7 +146,7 @@ SccTcb* SpawnIn(DomRecord* d, KRAKEN_SCC_ABI void (*f)(uint64_t), uint64_t arg) 
 }
 
 // The spawn guard's threads: the thread stamps its own domain DYING (step 1
-// as a killer on another CPU would, while this thread still runs: the multi-CPU
+// as a killer on another CPU would, while this thread still runs: the SMP
 // race the guard is for), then calls alloc_tcb (6) or thread_init (7).
 DomRecord* gGuardDom[2];
 uint64_t gGuardTcb = 0;
@@ -190,7 +190,7 @@ DomResult gKillRes[2] = {kDomRefused, kDomRefused};
   }
 }
 
-// Concurrent kill: the AP's kills, round by round.
+// k1: the AP's kills, round by round.
 uint64_t gApRound = 0, gApDone = 0, gApReady = 0;
 DomRecord* gApTarget = nullptr;
 uint64_t gHookCalls = 0, gHookBad = 0;
@@ -235,7 +235,7 @@ void DomKillSelfTestAp() {
       done = r;
       continue;
     }
-    DomKill(gApTarget, gApTarget, nullptr);
+    KRAKEN_K6_AP_JOB(DomKill(gApTarget, gApTarget, nullptr));
     __atomic_store_n(&gApDone, r, __ATOMIC_RELEASE);
     done = r;
   }
@@ -279,7 +279,7 @@ KRAKEN_SCC_ABI void DomKillSelfTestMain(SccTcb* me, const SccStartBlock*) {
   Info("saved/state at kill: spinner", all ? gTcb[0]->saved : 0, all ? gTcb[0]->state : 0);
   Info("saved/state at kill: parker", all ? gTcb[1]->saved : 0, all ? gTcb[1]->state : 0);
   Info("saved/state at kill: yielder", all ? gTcb[2]->saved : 0, all ? gTcb[2]->state : 0);
-  Check("at the kill: the spinner preempted mid-instruction, the parker blocked inside scc_rt_park",
+  Check("at the kill: the spinner preempted mid-instruction, the parker blocked inside scc_rt_park (k4)",
         all && gTcb[0]->saved == kSavedPreempted && gTcb[1]->state == kThreadBlocked &&
             gTcb[1]->saved == kSavedAtCall);
   // 2. Kill V (auth: V, as a holder of h_V).
@@ -330,11 +330,11 @@ KRAKEN_SCC_ABI void DomKillSelfTestMain(SccTcb* me, const SccStartBlock*) {
     if (k[2] == k[1]) break;
     BusyMs(5);
   }
-  Check("deferred free: every reaped thread's stack freed at a later dispatch after an ack round",
+  Check("deferred free (Z1): every reaped thread's stack freed at a later dispatch after an ack round",
         k[0] == 5 + kChildren && k[1] == k[0] && k[2] == k[1] && k[3] >= 1);
   __atomic_store_n(&gStop, 1, __ATOMIC_RELEASE);
   BusyMs(50);
-  // 5. The spawn guard.
+  // 5. The spawn guard (k3).
   uint64_t mark0 = __atomic_load_n(&gSlotWindowBounds[1], __ATOMIC_ACQUIRE);
   bool g = DomNew(t, true, 1 << 20, &gGuardDom[0]) == kDomOk && DomNew(t, true, 1 << 20, &gGuardDom[1]) == kDomOk;
   SccTcb* ga = g ? SpawnIn(gGuardDom[0], &GuardAlloc, 6) : nullptr;
@@ -354,7 +354,7 @@ KRAKEN_SCC_ABI void DomKillSelfTestMain(SccTcb* me, const SccStartBlock*) {
   // Steps 3-4 for the two domains (step 1 is idempotent).
   gok = gok && DomKill(gGuardDom[0], gGuardDom[0], me) == kDomOk && DomKill(gGuardDom[1], gGuardDom[1], me) == kDomOk &&
         (gGuardDom[0]->hdr & 0xFF) == kDomDead && (gGuardDom[1]->hdr & 0xFF) == kDomDead;
-  Check("spawn guard: alloc_tcb and thread_init for a dying new-thread domain park the caller as killed; "
+  Check("spawn guard (k3): alloc_tcb and thread_init for a dying new-thread domain park the caller as killed; "
         "no slot (alloc) and no stack (init) taken",
         gok);
   // 6. Self-kill, and a killer inside the subtree it kills.
@@ -375,7 +375,7 @@ KRAKEN_SCC_ABI void DomKillSelfTestMain(SccTcb* me, const SccStartBlock*) {
             Load(&gProg[8]) == 1 && Load(&gProg[9]) == 1 && gKillRes[0] == kDomNoSpace &&
             gKillRes[1] == kDomNoSpace && (gKillDom[0]->hdr & 0xFF) == kDomDead &&
             (gKillDom[1]->hdr & 0xFF) == kDomDead && (x2c->hdr & 0xFF) == kDomDead);
-  // 7. Concurrent kill: D and its descendant C killed at once by this CPU and an AP.
+  // 7. k1: D and its descendant C killed at once by this CPU and an AP.
   bool ap = gAwakeCpus >= 2;
   end = rdtsc() + Ms(2000);
   while (ap && Load(&gApReady) == 0 && rdtsc() < end) __asm__ volatile("pause");
@@ -406,10 +406,10 @@ KRAKEN_SCC_ABI void DomKillSelfTestMain(SccTcb* me, const SccStartBlock*) {
               (m->hdr & 0xFF) == kDomDead && (q->hdr & 0xFF) == kDomAlive;
     ++rounds;
   }
-  __atomic_store_n(&gApRound, ~uint64_t{0}, __ATOMIC_RELEASE);
+  KRAKEN_K6_SMP_TESTS(me, t) __atomic_store_n(&gApRound, ~uint64_t{0}, __ATOMIC_RELEASE);
   gDomKillPreStep3Hook = nullptr;
   Info("k1 rounds, pre-step-3 hook calls", rounds, Load(&gHookCalls));
-  Check("concurrent kill: two CPUs kill D and its descendant C at once (16 rounds, chain 48 with fans and a give-link): every "
+  Check("k1: two CPUs kill D and its descendant C at once (16 rounds, chain 48 with fans and a give-link): every "
         "descendant DYING before either step 3; all DEAD after, the given M with them",
         k1 && alldead && rounds == kRounds && Load(&gHookCalls) == 2 * kRounds && Load(&gHookBad) == 0);
   if (!ap) DisplayString("domains: K5 info: no AP (run with --smp 2 or more)\n");
@@ -422,3 +422,244 @@ KRAKEN_SCC_ABI void DomKillSelfTestMain(SccTcb* me, const SccStartBlock*) {
   }
   reinterpret_cast<ExitFn>(const_cast<void*>(Routine(kSccRtExitProcess)))(gFailed);
 }
+
+#if defined(KRAKEN_DOMAINS_K6) && KRAKEN_DOMAINS_K6 && defined(KRAKEN_DEVMEM_SELFTEST) && KRAKEN_DEVMEM_SELFTEST
+/* ---- K6b: the SMP device tests (dom_kill_selftest_x64.h) ----
+ * At the file's end, so that no line above moves. Threads run on the BSP
+ * only until SMP scheduling lands (domain_x64.h), so every test puts the kill (or the
+ * observer) on the AP and the thread on the BSP. One line per check,
+ * "domains: K6 smp: <check>: ok" or ": FAILED" (counted in gFailed). */
+#include "devmem_x64.h"
+
+void (*gK6ApJob)() = nullptr;
+
+namespace {
+using LendFn6 = uint64_t(KRAKEN_SCC_ABI*)(uint64_t, uint64_t);
+LendFn6 Lend6(uint64_t n) { return reinterpret_cast<LendFn6>(const_cast<void*>(Routine(n))); }
+
+void K6Check(const char* what, bool ok) {
+  DisplayString("domains: K6 smp: ");
+  DisplayString(what);
+  DisplayString(ok ? ": ok\n" : ": FAILED\n");
+  if (!ok) ++gFailed;
+}
+void K6Info(const char* what, uint64_t a, uint64_t b) {
+  DisplayString("domains: K6 smp info: ");
+  DisplayString(what);
+  DisplayString(" ");
+  DisplayUint64(a);
+  DisplayString(" ");
+  DisplayUint64(b);
+  DisplayString("\n");
+}
+
+uint64_t gK6Dev = 0;
+DomRecord *gK6Kill = nullptr, *gK6P = nullptr;
+uint64_t gK6Seq = 0, gEvFlag = 0, gEvPark = 0, gEvRet = 0;
+uint64_t gPkArm = 0, gPkReady = 0, gPkGo = 0, gPkReturned = 0, gPkTornAtFlag = 0;
+uint64_t gProbeApDone = 0, gApDelay = 0;
+uint64_t gObsOld = 0, gObsNew = 0, gObsGen = 0, gObsQ = 0, gObsSeenOld = 0, gObsSeenNew = 0, gObsBad = 0,
+         gObsStarted = 0, gObsStop = 0;
+uint64_t Seq() { return __atomic_add_fetch(&gK6Seq, 1, __ATOMIC_ACQ_REL); }
+uint64_t NameOf(DomRecord* d) { return DomNameOf(d); }
+
+// Runs job on the AP as the next round; waits for it (ms) when wait != 0.
+bool ApRun(void (*job)(), uint64_t wait_ms) {
+  uint64_t r = Load(&gApRound) + 1;
+  gK6ApJob = job;
+  __atomic_store_n(&gApRound, r, __ATOMIC_RELEASE);
+  if (wait_ms == 0) return true;
+  uint64_t end = rdtsc() + Ms(wait_ms);
+  while (Load(&gApDone) != r && rdtsc() < end) __asm__ volatile("pause");
+  return Load(&gApDone) == r;
+}
+bool ApWait(uint64_t wait_ms) {
+  uint64_t r = Load(&gApRound), end = rdtsc() + Ms(wait_ms);
+  while (Load(&gApDone) != r && rdtsc() < end) BusyMs(1);
+  return Load(&gApDone) == r;
+}
+
+// pk1: the victim (HOME C) holds the BSP with interrupts masked until the
+// kill's pre-step-3 hook (TORN done) lets it call ln_try on its device; the
+// owner gate's first action parks it. With K6_NEG=no_park the TORN
+// unit fault ends the unit instead.
+[[noreturn]] KRAKEN_SCC_ABI void PkVictim(uint64_t dev) {
+  // First the spawner's arm: until SpawnIn returns the main thread wears C's
+  // HOME, and a kill of C then would reap it too (it is preempted here).
+  uint64_t arm = rdtsc() + Ms(3000);
+  while (Load(&gPkArm) == 0 && rdtsc() < arm) __asm__ volatile("pause");
+  __asm__ volatile("cli" ::: "memory");
+  __atomic_store_n(&gPkReady, 1, __ATOMIC_RELEASE);
+  uint64_t end = rdtsc() + Ms(3000);
+  while (Load(&gPkGo) == 0 && rdtsc() < end) __asm__ volatile("pause");
+  uint64_t r = Lend6(kSccRtLnTry)(dev, 1);
+  __atomic_store_n(&gPkReturned, 1 + r, __ATOMIC_RELEASE);  // not parked: FAILED below
+  __asm__ volatile("sti" ::: "memory");
+  ExitSelf();
+}
+void PkHook(DomRecord* d) {
+  if (d != gK6Kill) return;
+  __atomic_store_n(&gPkTornAtFlag, DevMemIsTorn(gK6Dev) ? 1 : 0, __ATOMIC_RELEASE);
+  gEvFlag = Seq();
+  __atomic_store_n(&gPkGo, 1, __ATOMIC_RELEASE);
+}
+void PkPark() { gEvPark = Seq(); }
+void PkJob() {
+  uint64_t end = rdtsc() + Ms(3000);
+  while (Load(&gPkReady) == 0 && rdtsc() < end) __asm__ volatile("pause");
+  DomKill(gK6Kill, gK6Kill, nullptr);
+  gEvRet = Seq();
+}
+
+// The overlap test: the AP kills P (C2's parent).
+void KillPJob() { DomKill(gK6P, gK6P, nullptr); }
+void KillPDelayedJob() {
+  for (uint64_t i = 0; i < Load(&gApDelay); ++i) __asm__ volatile("pause");
+  DomKill(gK6P, gK6P, nullptr);
+}
+// The forced window: from C2's kill's return probe (before its lock), the
+// AP kills P to its end.
+void ForcedProbe(DomRecord* d) {
+  if (d != gK6Kill) return;
+  __atomic_store_n(&gProbeApDone, ApRun(&KillPJob, 2000) ? 1 : 0, __ATOMIC_RELEASE);
+}
+
+// The observer test: the publish-last observer on the AP (owner FIRST, then the
+// generation and q's state, all acquire: the reverse of the publish order).
+void ObserveJob() {
+  __atomic_store_n(&gObsStarted, 1, __ATOMIC_RELEASE);
+  uint64_t end = rdtsc() + Ms(2000);
+  while (Load(&gObsStop) == 0 && rdtsc() < end) {
+    uint64_t o = DevMemOwner(gK6Dev);
+    uint64_t g = DevMemGen(gK6Dev);
+    uint64_t st = DevMemLendState(gObsQ);
+    if (o == gObsNew) {
+      ++gObsSeenNew;
+      if (g != ((gObsGen + 1) & 0xFFFF) || st != kLendFree) ++gObsBad;
+    } else if (o == gObsOld) {
+      ++gObsSeenOld;
+    }
+  }
+}
+// After step 1 of the return, a 1 ms pause: with the owner published LAST
+// the observer still sees the old owner; with K6_NEG=owner_first it sees
+// the new owner beside the old generation and a lent q.
+void ObsReturnProbe(int step, uint64_t) {
+  if (step != 1) return;
+  uint64_t end = rdtsc() + Ms(1);
+  while (rdtsc() < end) __asm__ volatile("pause");
+}
+}  // namespace
+
+void DomK6SmpTests(SccTcb* me, DomRecord* t) {
+  uint64_t dev = DevMemK6TestDevice();
+  bool ap = Load(&gApReady) != 0;
+  if (!ap || dev == 0) {
+    K6Check("setup: an AP and a device with a function", false);
+    return;
+  }
+  gK6Dev = dev;
+  uint64_t root = NameOf(DomRoot()), tn = NameOf(t);
+  void (*saved_hook)(DomRecord*) = gDomKillPreStep3Hook;
+
+  // pk1: park-if-doomed at the TORN gate.
+  DomRecord* c = nullptr;
+  bool mk = DomNew(t, true, 1 << 20, &c) == kDomOk;
+  if (mk) DevMemSetOwner(dev, NameOf(c));
+  gK6Kill = c;
+  gDomKillPreStep3Hook = &PkHook;
+  gDevMemParkProbe = &PkPark;
+  ApRun(&PkJob, 0);
+  SccTcb* v = mk ? SpawnIn(c, &PkVictim, dev) : nullptr;
+  __atomic_store_n(&gPkArm, 1, __ATOMIC_RELEASE);  // the main thread's HOME is the root again
+  bool done = ApWait(5000);
+  gDevMemParkProbe = nullptr;
+  gDomKillPreStep3Hook = nullptr;  // k1's PreStep3 counts only k1's kills; restored at the end
+  K6Info("pk1 events (flag, park, step 3 returned)", gEvFlag * 0x10000 + gEvPark, gEvRet);
+  K6Check("pk1: a victim (HOME C) on the BSP calls ln_try on C's device after the AP's kill tore it down "
+          "(TORN, then the flag, then the park, then the kill's step 3 returned): parked as killed at the "
+          "owner gate, the device returned to C's nearest ALIVE ancestor",
+          mk && v != nullptr && done && Load(&gPkTornAtFlag) == 1 && gEvFlag != 0 && gEvFlag < gEvPark &&
+              gEvPark < gEvRet && v->state == kThreadKilled && Load(&gPkReturned) == 0 &&
+              (c->hdr & 0xFF) == kDomDead && DevMemOwner(dev) == tn && !DevMemIsTorn(dev));
+
+  // The overlap test: C2's kill (BSP, HOME root) with P's kill on the AP, forced
+  // into C2's teardown-to-return window, then free-running.
+  gK6ApJob = nullptr;
+  uint32_t forced_ok = 0, free_ok = 0, twice = 0;
+  constexpr uint32_t kForced = 8, kFree = 24;
+  for (uint32_t r = 0; r < kForced + kFree; ++r) {
+    DomRecord *p = nullptr, *c2 = nullptr;
+    if (DomNew(t, true, 1 << 20, &p) != kDomOk || DomNew(p, true, 64 << 10, &c2) != kDomOk) break;
+    DevMemSetOwner(dev, NameOf(c2));
+    uint64_t gen0 = DevMemGen(dev);
+    gK6P = p;
+    gK6Kill = c2;
+    bool forced = r < kForced;
+    DomResult rc;
+    if (forced) {
+      __atomic_store_n(&gProbeApDone, 0, __ATOMIC_RELEASE);
+      gDevMemKillProbe = &ForcedProbe;
+      rc = DomKill(c2, c2, me);
+      gDevMemKillProbe = nullptr;
+    } else {
+      __atomic_store_n(&gApDelay, (r % 7) * 300, __ATOMIC_RELEASE);
+      ApRun(&KillPDelayedJob, 0);
+      for (uint32_t i = 0; i < (r % 5) * 300; ++i) __asm__ volatile("pause");
+      rc = DomKill(c2, c2, me);
+    }
+    bool apdone = forced ? Load(&gProbeApDone) == 1 : ApWait(2000);
+    uint64_t dg = (DevMemGen(dev) - gen0) & 0xFFFF;
+    bool ok = rc == kDomOk && apdone && (p->hdr & 0xFF) == kDomDead && (c2->hdr & 0xFF) == kDomDead &&
+              DevMemOwner(dev) == tn && !DevMemIsTorn(dev) && (forced ? dg == 1 : (dg == 1 || dg == 2));
+    if (dg == 2) ++twice;
+    if (ok) ++(forced ? forced_ok : free_ok);
+  }
+  K6Info("P2 rounds ok (forced, free)", forced_ok, free_ok);
+  K6Info("P2 free rounds returned twice (published to P, then P's kill tore it down)", twice, 0);
+  K6Check("P2 forced: P killed on the AP inside C2's kill, between its teardown and its return: the device "
+          "returned once, to the nearest ALIVE ancestor T (M1)",
+          forced_ok == kForced);
+  K6Check("P2 free: C2's kill (BSP) and P's kill (AP) racing: the device ends OWNED by T, returned once or "
+          "(published to P before P's stamp) twice, never TORN, never a dead owner (M1, M2)",
+          free_ok == kFree);
+
+  // The observer test: the publish-last observer during C2's return (owner T = C2's parent).
+  DomRecord* c3 = nullptr;
+  bool m3 = DomNew(t, true, 1 << 20, &c3) == kDomOk;
+  uint64_t q = 0;
+  if (m3) {
+    DevMemSetOwner(dev, NameOf(c3));
+    __atomic_store_n(&me->home, NameOf(c3), __ATOMIC_RELEASE);  // lend as C3
+    m3 = Lend6(kSccRtLnTry)(dev, 1) == 1;
+    q = m3 ? Lend6(KRAKEN_BY_LEND_MODE(dev, kSccRtLnNew, kSccRtLnNewV))(dev, 1) : 0;
+    m3 = q != 0 && Lend6(kSccRtLend)(dev, q) == q && DevMemLendState(q) == kLendLent;
+    __atomic_store_n(&me->home, root, __ATOMIC_RELEASE);
+  }
+  gObsOld = m3 ? NameOf(c3) : 0;
+  gObsNew = tn;
+  gObsGen = DevMemGen(dev);
+  gObsQ = q;
+  gObsSeenOld = gObsSeenNew = gObsBad = gObsStarted = gObsStop = 0;
+  bool obs = m3 && ApRun(&ObserveJob, 0);
+  uint64_t end = rdtsc() + Ms(1000);
+  while (obs && Load(&gObsStarted) == 0 && rdtsc() < end) __asm__ volatile("pause");
+  gDevMemReturnProbe = &ObsReturnProbe;
+  DomResult r3 = m3 ? DomKill(c3, c3, me) : kDomRefused;
+  gDevMemReturnProbe = nullptr;
+  end = rdtsc() + Ms(5);
+  while (rdtsc() < end) __asm__ volatile("pause");
+  __atomic_store_n(&gObsStop, 1, __ATOMIC_RELEASE);
+  bool od = obs && ApWait(3000);
+  K6Info("P3 observations (old owner, new owner)", gObsSeenOld, gObsSeenNew);
+  K6Check("P3: an AP observing owner, then generation and q's state, during C3's kill's return: whenever it "
+          "sees the new owner the generation is bumped and q reclaimed (the owner published LAST)",
+          m3 && od && r3 == kDomOk && gObsSeenOld > 0 && gObsSeenNew > 0 && gObsBad == 0 &&
+              DevMemOwner(dev) == tn);
+  K6Info("P3 violations", gObsBad, 0);
+
+  gK6ApJob = nullptr;
+  DevMemSetOwner(dev, root);
+  gDomKillPreStep3Hook = saved_hook;
+}
+#endif

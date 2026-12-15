@@ -31,6 +31,10 @@ struct PciWalk {
   PciFunctionId display;  // the first display controller (class 03h)
   bool have_xhci;
   PciFunctionId xhci;  // the first xHCI USB controller (class 0C0330h)
+#if KRAKEN_D2
+  bool have_second;      // a second function with the vendor and device asked for
+  PciFunctionId second;  // (D2_SELFTEST: the second virtio-net)
+#endif
 };
 
 // Maps the ECAM ranges of the MCFG table uncached, then walks every
@@ -157,6 +161,45 @@ struct FnPkgFn {
 // one of FindVirtioNet, FindRtl8168 and FindFnPkgFunction, once.
 bool FindFnPkgFunction(const PciFunctionId* select, FnPkgFn* out);
 
+#ifndef KRAKEN_D2
+#define KRAKEN_D2 0
+#endif
+#if KRAKEN_D2
+// Two functions (RAW_UNIT_START=fnpkg2): the second function handed out
+// as a window package, RTL_FUNCTION2 (required, build.sh). Walks PCI again
+// (idempotent: the ECAM maps, and bus mastering is still off everywhere)
+// and sets the function up as FindFnPkgFunction does; refuses it, after
+// saying why, if it is `first` ("refused: same function") or fails there.
+const PciFunctionId* RtlFunction2Selector();
+bool FindFnPkgFunction2(const FnPkgFn& first, FnPkgFn* out);
+// D2_SELFTEST=1: the SECOND modern virtio-net function in walk order, set up
+// as FindVirtioNet sets up the first; false, after saying why, if there is
+// none or it is unusable.
+bool FindVirtioNetSecond(VirtioNetFn* out);
+// PANICs, after saying which, if a function StartBusMastering granted has lost Bus Master
+// Enable (a later WalkPci clears it on every function); else says all are still on.
+void AssertGrantedBusMastering(const char* where);
+#endif
+
+// Clears Bus Master Enable on f alone (no bridge) and returns the command
+// register read back, which completes the write (7.2.2); 0xFFFF if f has no
+// configuration space. BusMasteringOn (K6) reads it. Prints "pci: bus
+// mastering to be turned off for BB:DD.F" before the write and "pci: bus
+// mastering off for BB:DD.F (command XXXX)" after it.
+uint16_t StopBusMastering(const PciFunctionId& f);
+#if defined(KRAKEN_DOMAINS_K6) && KRAKEN_DOMAINS_K6
+bool BusMasteringOn(const PciFunctionId& f);
+// Teardown: f's MSI-X Function Mask set (Message Control, config space)
+// and, with t (FindMsixTable's, or null), every table entry's Mask Bit set.
+// Returns whether all of them read back masked; true if f has no MSI-X.
+// With MSI-X, prints "quiesce: masking messages for BB:DD.F" before the
+// Function Mask write and "quiesce: messages masked for BB:DD.F at teardown
+// (control XXXX)" after it.
+struct MsixTable;
+bool MaskMsix(const PciFunctionId& f, const MsixTable* t);
+bool MsixMasked(const PciFunctionId& f, const MsixTable* t);
+#endif
+
 // The pieces of a BAR of `size` bytes outside up to two holes [lo, hi)
 // (the MSI-X table and PBA; empty or out-of-range holes are ignored): at
 // most three, in address order, each [lo[i], hi[i]) non-empty.
@@ -194,6 +237,58 @@ BusMastering StartBusMastering(uint16_t segment, uint8_t bus, uint8_t dev, uint8
 // with invalidation. The bridges above it are left as they are. Prints
 // nothing when no function was handed out.
 void StopHandedOutBusMastering();
+
+// At the unit's end, before the counts (QuiesceHandedOutInterrupts): for
+// every function StartBusMastering turned Bus Master Enable on for (the
+// functions that can send a message: an MSI is a memory write, PCI Express
+// 6.0, Command register, Bus Master Enable), masks its messages through
+// configuration space: the MSI-X Function Mask if MSI-X is on, else MSI
+// Enable := 0. Reads the register back (which completes the write, 7.2.2)
+// and prints "quiesce: messages masked for BB:DD.F (MSI-X function mask|
+// MSI off, control XXXX)". No device register is touched. Returns whether
+// it masked any.
+bool MaskHandedOutMessages();
+
+// At the unit's end, after QuiesceHandedOutInterrupts' window (interrupts
+// masked): for every function StartBusMastering turned Bus Master Enable on
+// for whose MSI-X is on with its Function Mask set, the messages the mask
+// holds: the vectors' Pending bits (PCI Express 6.0, 6.1.4.5: a masked
+// vector's message is not sent, its Pending bit is set instead). Prints
+// "quiesce: messages held for BB:DD.F: N of E pending (entries i ...)", or
+// "quiesce: messages held for BB:DD.F: not read (...)" when the Pending Bit
+// Array is not in the table's mapped BAR (nothing is mapped). A report only:
+// the exit counts (IrqPrintCounts) omit these messages, which are never
+// delivered. MSI has no such bits once its Enable is clear: a message
+// raised then is dropped by the function, and not reported.
+void ReportHeldMessages();
+// f's MSI Enable and MSI-X Enable cleared (Message Control, through the
+// capabilities) and read back: each capability's offset (0 if f has none)
+// and its Message Control afterwards.
+struct MsiControls {
+  uint8_t msi_cap, msix_cap;
+  uint16_t msi_control, msix_control;
+};
+MsiControls DisableMsiAndMsix(const PciFunctionId& f);
+
+// At the unit's end, with interrupts masked: for every function
+// StartBusMastering turned bus mastering on for, in this order, its MSI
+// and MSI-X off (DisableMsiAndMsix, verified) and its interrupt remapping
+// table entries cleared (DmarClearIrtesAtEnd); every caller then turns bus
+// mastering off (StopHandedOutBusMastering). Two lines each: "stop:
+// turning messages off for BB:DD.F" before the waits, then "stop: BB:DD.F
+// MSI off, MSI-X off, IRTEs cleared N", with "no MSI" / "no MSI-X" for a
+// missing capability. Device registers are not touched. Prints nothing
+// when no function was handed out.
+// Every ending runs it: the exit path first (QuiesceHandedOutInterrupts),
+// then HaltUnit for exit, abort and fault, where only the first call acts.
+// TrapStub calls it with clear_irtes false: an exception can come while the
+// trapping CPU holds the IOMMU's lock or is inside its invalidation queue,
+// so a trap takes only the configuration-space steps and the line says
+// "IRTEs not cleared (trap)"; with MSI, MSI-X and bus mastering off the
+// function sends nothing that would use the entries. An ending whose own
+// CPU holds the IOMMU's lock (dmar_x64.h, DmarClearIrtesAtEnd) takes the
+// same steps and says "IRTEs not cleared (IOMMU lock held here)".
+void StopHandedOutInterrupts(bool clear_irtes = true);
 
 // Whether a bridge between f and the root of its ECAM range is a
 // conventional PCI-to-PCI bridge or a PCI Express-to-PCI/PCI-X bridge:
@@ -268,5 +363,74 @@ MsixState EnableMsix(const PciFunctionId& f, const MsixTable& t, uint32_t addres
 // Maps device registers [lo, hi) uncached at their own addresses, as
 // FindVirtioNet maps a BAR, and flushes the TLBs and caches.
 void MapDeviceRegisters(uint64_t lo, uint64_t hi);
+
+// K-MSI (build.sh FNPKG_FUNCTION=BB:DD.F): the window package's function
+// chosen by its address alone. A test-image address knob: the runtime
+// compares no vendor or device ID and reads no device register; production
+// selection comes from the hand-out description, not from this knob.
+// Without the knob the window package is chosen as before
+// (FindFnPkgFunction, RtlFunctionSelector) and nothing here is built.
+#if defined(KRAKEN_FNPKG_FUNCTION) && KRAKEN_FNPKG_FUNCTION
+// The function at `select`, whatever its IDs, set up as FindFnPkgFunction
+// sets up its own (a type 0 header, an MSI capability, memory BARs; the
+// MSI-X table and PBA left out), or refused: says why and returns false.
+bool FindFnPkgFunctionAt(const PciFunctionId* select, FnPkgFn* out);
+// The build's address (FNPKG_FUNCTION).
+const PciFunctionId* FnPkgFunctionSelector();
+#define KRAKEN_FNPKG_FIND(out) FindFnPkgFunctionAt(FnPkgFunctionSelector(), (out))
+// stub_x64.cc: the function's MSI, as for the Realtek function, under the
+// device-neutral name "fn MSI".
+void StartFnMsi(const PciFunctionId& id);
+#define KRAKEN_FN_START_MSI(id) StartFnMsi(id)
+#else
+#define KRAKEN_FNPKG_FIND(out) FindFnPkgFunction(RtlFunctionSelector(), (out))
+#define KRAKEN_FN_START_MSI(id) StartRtl8168Msi(id)
+#endif
+
+// K-MSI storm bound (build.sh LINE_STORM_LIMIT=N, N != 0; line_x64.h).
+#if defined(KRAKEN_LINE_STORM_LIMIT) && KRAKEN_LINE_STORM_LIMIT
+// Masks (on = false) or unmasks (on = true) the one MSI message of f, whose
+// MSI capability is at cap, through configuration space only, and reads it
+// back: with Per-vector Masking Capable (Message Control bit 8), the Mask
+// Bits register's bit 0 (cap + 0x10 for a 64-bit capability, cap + 0x0C
+// else); without it, MSI Enable. *by_mask_bit says which. Returns whether
+// the read-back shows the state asked for. PCI Express Base Specification
+// 6.0, 7.7.1.2 and 7.7.1.7.
+bool MsiGate(const PciFunctionId& f, uint8_t cap, bool on, bool* by_mask_bit);
+// A 16-bit configuration-space read of f at `at` (0xFFFF without ECAM).
+uint16_t PciRead16(const PciFunctionId& f, uint32_t at);
+// The undo of a re-arm that read TORN (line_storm_x64.cc, LineAfterSwap):
+// MSI Enable of f's MSI capability at cap cleared and read back, then its
+// vector's mask bit cleared and read back (msi_mask_x64.h,
+// MsiOffAndUnmasked), so that the function ends as teardown's step 2b
+// leaves it whichever of the two runs last. Returns whether both read 0.
+bool MsiOffUnmasked(const PciFunctionId& f, uint8_t cap);
+#endif
+
+#if defined(KRAKEN_DOMAINS_K6) && KRAKEN_DOMAINS_K6
+// Teardown (devmem_x64.cc, steps 2a and 2b), after DisableMsiAndMsix: bit 0
+// of the Mask Bits of f's MSI capability at cap cleared and read back, so
+// that a storm mask (MsiGate) does not pass to the next owner. `control`
+// is the Message Control DisableMsiAndMsix read back. True when f has no
+// per-vector masking or the bit reads back 0; false while MSI Enable reads
+// 1 (msi_mask_x64.h, MsiVectorUnmasked).
+bool UnmaskMsiVector(const PciFunctionId& f, uint8_t cap, uint16_t control);
+#endif
+
+// fnpkg2's second function by its address (build.sh FNPKG_FUNCTION2=BB:DD.F,
+// with RAW_UNIT_START=fnpkg2 and FNPKG_FUNCTION): FindFnPkgFunction2 without
+// the Realtek walk. A test-image address knob, as FNPKG_FUNCTION: the runtime
+// compares no vendor or device ID. Without the knob the second function is
+// chosen as before (FindFnPkgFunction2, RTL_FUNCTION2).
+#if defined(KRAKEN_FNPKG_FUNCTION2) && KRAKEN_FNPKG_FUNCTION2
+// The function at the build's FNPKG_FUNCTION2, whatever its IDs, set up as
+// FindFnPkgFunctionAt sets up its own; refused, after saying why, if it is
+// `first` ("refused: same function"), if there is no function there or if
+// it fails there.
+bool FindFnPkgFunction2At(const FnPkgFn& first, FnPkgFn* out);
+#define KRAKEN_FNPKG2_FIND(first, out) FindFnPkgFunction2At((first), (out))
+#else
+#define KRAKEN_FNPKG2_FIND(first, out) FindFnPkgFunction2((first), (out))
+#endif
 
 #endif  // KRAKEN_EFI_PCI_X64_H_

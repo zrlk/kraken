@@ -3,12 +3,15 @@
  * and the virtio-net and RTL8168 functions raw units drive (see pci_x64.h).
  */
 #include "pci_x64.h"
+#include "ord_x64.h"  // OnceTry32: the stop's once-flag
 
 #include "acpi.h"
 #include "debug.h"
+#include "ord_x64.h"
 #include "pci.h"
 #include "x64.h"
 #include "x64_mmu.h"
+#include "dmar_x64.h"  // DmarClearIrtesAtEnd
 
 extern MCFG* gMcfg;  // stub_x64.cc (GetACPITables)
 
@@ -38,13 +41,26 @@ static void FlushTlbAndCaches() {
  * program order, whatever the MTRRs say for the range.
  * -------------------------------------------------------------------- */
 
+// Each access is one ord_x64.asm routine, completed before it returns (the
+// ECAM completion premise in ord_x64.asm): a write is read back, then
+// LFENCE. So the function sees the accesses in the order of the calls.
 struct ConfigSpace {
   uint64_t base;  // the function's ECAM page
-  uint8_t r8(uint32_t o) const { return *reinterpret_cast<volatile uint8_t*>(base + o); }
-  uint16_t r16(uint32_t o) const { return *reinterpret_cast<volatile uint16_t*>(base + o); }
-  uint32_t r32(uint32_t o) const { return *reinterpret_cast<volatile uint32_t*>(base + o); }
-  void w16(uint32_t o, uint16_t v) const { *reinterpret_cast<volatile uint16_t*>(base + o) = v; }
-  void w32(uint32_t o, uint32_t v) const { *reinterpret_cast<volatile uint32_t*>(base + o) = v; }
+  uint8_t r8(uint32_t o) const { return CfgRead8(reinterpret_cast<volatile uint8_t*>(base + o)); }
+  uint16_t r16(uint32_t o) const { return CfgRead16(reinterpret_cast<volatile uint16_t*>(base + o)); }
+  uint32_t r32(uint32_t o) const { return CfgRead32(reinterpret_cast<volatile uint32_t*>(base + o)); }
+  void w16(uint32_t o, uint16_t v) const { CfgWrite16Readback(reinterpret_cast<volatile uint16_t*>(base + o), v); }
+  void w32(uint32_t o, uint32_t v) const { CfgWrite32Readback(reinterpret_cast<volatile uint32_t*>(base + o), v); }
+  // The writes an interrupt or DMA argument rests on (Bus Master Enable,
+  // MSI address, data and Enable, MSI-X Enable and Function Mask): verified,
+  // the bits under mask read back as written (ord_x64.asm,
+  // CfgWrite16Verify).
+  uint16_t w16v(uint32_t o, uint16_t v, uint16_t mask) const {
+    return CfgWrite16Verify(reinterpret_cast<volatile uint16_t*>(base + o), v, mask);
+  }
+  uint32_t w32v(uint32_t o, uint32_t v, uint32_t mask) const {
+    return CfgWrite32Verify(reinterpret_cast<volatile uint32_t*>(base + o), v, mask);
+  }
 };
 
 constexpr uint32_t kCfgVendor = offsetof(PCIConfig, vendor_id);
@@ -89,7 +105,7 @@ static void MapUncached(uint64_t lo, uint64_t hi) {
 static bool StopBusMastering(ConfigSpace c) {
   uint16_t command = c.r16(kCfgCommand);
   if ((command & kPCICommandBusMasterEnable) == 0) return false;
-  c.w16(kCfgCommand, command & ~kPCICommandBusMasterEnable);
+  c.w16v(kCfgCommand, command & ~kPCICommandBusMasterEnable, kPCICommandBusMasterEnable);
   return true;
 }
 
@@ -118,6 +134,20 @@ uint64_t EcamFunction(uint16_t segment, uint8_t bus, uint8_t dev, uint8_t fn) {
 // Larger BARs are refused rather than mapped page by page.
 constexpr uint64_t kMaxUnitBar = 16ull << 20;
 
+static void DisplayBdf(uint8_t bus, uint8_t dev, uint8_t fn);
+// The lines said before a verified write that waits for good if the
+// function is gone (ord_x64.asm, CfgWrite16Verify), so that such a wait
+// shows where it is; each is followed by the write's own line once it ends.
+static void SayBusMasteringOff(const PciFunctionId& f) {
+  DisplayString("pci: bus mastering to be turned off for ");
+  DisplayBdf(f.bus, f.dev, f.fn);
+  DisplayString("\n");
+}
+static void SayMasking(const PciFunctionId& f) {
+  DisplayString("quiesce: masking messages for ");
+  DisplayBdf(f.bus, f.dev, f.fn);
+  DisplayString("\n");
+}
 static void DisplayBdf(uint8_t bus, uint8_t dev, uint8_t fn) {
   DisplayHex(bus, 2);
   DisplayString(":");
@@ -365,8 +395,9 @@ static bool SetupVirtioNet(ConfigSpace c, VirtioNetFn* out) {
   // bits, no reset; the unit's driver does that.
   auto* common = reinterpret_cast<volatile uint8_t*>(bar + region[kCapCommon].offset);
   auto* device = reinterpret_cast<volatile uint8_t*>(bar + region[kCapDevice].offset);
-  *reinterpret_cast<volatile uint32_t*>(common + kCommonDeviceFeatureSelect) = 0;
-  uint32_t features = *reinterpret_cast<volatile uint32_t*>(common + kCommonDeviceFeature);
+  // The select write, then the window read, in one routine.
+  uint32_t features = MmioSelectRead32(reinterpret_cast<volatile uint32_t*>(common + kCommonDeviceFeatureSelect),
+                                       reinterpret_cast<volatile uint32_t*>(common + kCommonDeviceFeature), 0);
   if ((features & (1u << kVirtioNetFMac)) == 0) {
     c.w16(kCfgCommand, command);
     return Refuse("virtio-net", "the device offers no MAC address (VIRTIO_NET_F_MAC)");
@@ -378,9 +409,11 @@ static bool SetupVirtioNet(ConfigSpace c, VirtioNetFn* out) {
       c.w16(kCfgCommand, command);
       return Refuse("virtio-net", "its config_generation keeps changing");
     }
-    generation = common[kCommonConfigGeneration];
-    for (int k = 0; k < 6; ++k) out->mac[k] = device[k];
-  } while (common[kCommonConfigGeneration] != generation);
+    // Each read completed before the next (MmioRead8Drain): reads may
+    // otherwise pass one another on the fabric.
+    generation = MmioRead8Drain(common + kCommonConfigGeneration);
+    for (int k = 0; k < 6; ++k) out->mac[k] = MmioRead8Drain(device + k);
+  } while (MmioRead8Drain(common + kCommonConfigGeneration) != generation);
   DisplayString("virtio-net: mac ");
   for (int k = 0; k < 6; ++k) {
     if (k != 0) DisplayString(":");
@@ -435,6 +468,13 @@ void WalkPci(uint16_t vendor, uint16_t device, PciWalk* w, const PciFunctionId* 
                               static_cast<uint8_t>(dev), static_cast<uint8_t>(fn)};
           bool match = c.r16(kCfgVendor) == vendor && c.r16(kCfgDevice) == device;
           if (match) ++w->found;
+#if KRAKEN_D2
+          if (match && w->found == 2) {
+            w->have_second = true;
+            w->second = {record[i].pci_segment_group, static_cast<uint8_t>(bus),
+                         static_cast<uint8_t>(dev), static_cast<uint8_t>(fn)};
+          }
+#endif
           if (select == nullptr ? match && w->found == 1
                                 : id.segment == select->segment && id.bus == select->bus &&
                                       id.dev == select->dev && id.fn == select->fn) {
@@ -847,6 +887,46 @@ bool FindFnPkgFunction(const PciFunctionId* select, FnPkgFn* out) {
   return SetupFnPkg(c, out);
 }
 
+#if KRAKEN_D2 && KRAKEN_RAW_UNIT_START == 4 && !(defined(KRAKEN_FNPKG_FUNCTION2) && KRAKEN_FNPKG_FUNCTION2)
+#if !defined(KRAKEN_RTL_FUNCTION2_BUS) || !defined(KRAKEN_RTL_FUNCTION2_DEV) || \
+    !defined(KRAKEN_RTL_FUNCTION2_FN)
+#error "build with runtime/efi/build.sh: RAW_UNIT_START=fnpkg2 needs RTL_FUNCTION2"
+#endif
+constexpr PciFunctionId kRtlFunction2 = {0, KRAKEN_RTL_FUNCTION2_BUS, KRAKEN_RTL_FUNCTION2_DEV,
+                                         KRAKEN_RTL_FUNCTION2_FN};
+
+const PciFunctionId* RtlFunction2Selector() { return &kRtlFunction2; }
+
+bool FindFnPkgFunction2(const FnPkgFn& first, FnPkgFn* out) {
+  if (first.segment == kRtlFunction2.segment && first.bus == kRtlFunction2.bus &&
+      first.dev == kRtlFunction2.dev && first.fn == kRtlFunction2.fn) {
+    return Refuse("fnpkg", "refused: same function (RTL_FUNCTION2 is the first function)");
+  }
+  DisplayString("fnpkg: second function (RTL_FUNCTION2)\n");
+  return FindFnPkgFunction(&kRtlFunction2, out);
+}
+#endif  // KRAKEN_D2
+
+#if KRAKEN_D2
+bool FindVirtioNetSecond(VirtioNetFn* out) {
+  PciWalk w;
+  WalkPci(kVirtioVendor, kVirtioNetModern, &w);
+  if (!w.have_second) {
+    DisplayString("virtio-net: no second function 1af4:1041 found\n");
+    return false;
+  }
+  out->segment = w.second.segment;
+  out->bus = w.second.bus;
+  out->dev = w.second.dev;
+  out->fn = w.second.fn;
+  DisplayString("virtio-net: second function ");
+  DisplayBdf(out->bus, out->dev, out->fn);
+  DisplayString(" (1af4:1041, D2)\n");
+  ConfigSpace c = {EcamFunction(out->segment, out->bus, out->dev, out->fn)};
+  return SetupVirtioNet(c, out);
+}
+#endif
+
 // The functions StartBusMastering turned bus mastering on for, for
 // StopHandedOutBusMastering. A unit gets at most one network function; the
 // room for more costs nothing.
@@ -920,6 +1000,11 @@ bool BehindConventionalBridge(const PciFunctionId& f) {
 }
 
 BusMastering StartBusMastering(uint16_t segment, uint8_t bus, uint8_t dev, uint8_t fn) {
+  // Said before the verified writes, which wait for good on a bit that
+  // never reads back set (ord_x64.asm, CfgWrite16Verify).
+  DisplayString("pci: bus mastering to be turned on for ");
+  DisplayBdf(bus, dev, fn);
+  DisplayString(" and the bridges above it\n");
   // A bridge forwards its secondary side's memory requests upstream only
   // while its own Bus Master Enable is set (PCI Express Base Specification
   // 6.0, 7.5.1.1.3), so each bridge on the path needs it as well. QEMU's
@@ -927,10 +1012,10 @@ BusMastering StartBusMastering(uint16_t segment, uint8_t bus, uint8_t dev, uint8
   // space, which its devices' DMA goes through, is enabled only with the
   // bit).
   uint64_t bridges = ForEachBridgeAbove(segment, bus, [](ConfigSpace c) {
-    c.w16(kCfgCommand, c.r16(kCfgCommand) | kPCICommandBusMasterEnable);
+    c.w16v(kCfgCommand, c.r16(kCfgCommand) | kPCICommandBusMasterEnable, kPCICommandBusMasterEnable);
   });
   ConfigSpace c = {EcamFunction(segment, bus, dev, fn)};
-  c.w16(kCfgCommand, c.r16(kCfgCommand) | kPCICommandBusMasterEnable);
+  c.w16v(kCfgCommand, c.r16(kCfgCommand) | kPCICommandBusMasterEnable, kPCICommandBusMasterEnable);
   uint16_t command = c.r16(kCfgCommand);  // completes the write (7.2.2)
   bool known = false;
   for (uint64_t i = 0; i < gMasteringCount; ++i) {
@@ -955,8 +1040,9 @@ void StopHandedOutBusMastering() {
     const PciFunctionId& m = gMastering[i];
     ConfigSpace c = {EcamFunction(m.segment, m.bus, m.dev, m.fn)};
     if (c.base == 0) continue;
-    c.w16(kCfgCommand, c.r16(kCfgCommand) & ~kPCICommandBusMasterEnable);
-    uint16_t command = c.r16(kCfgCommand);  // completes the write (7.2.2)
+    SayBusMasteringOff(m);  // before the wait, which a function gone never ends
+    c.w16v(kCfgCommand, c.r16(kCfgCommand) & ~kPCICommandBusMasterEnable, kPCICommandBusMasterEnable);
+    uint16_t command = c.r16(kCfgCommand);
     DisplayString("pci: bus mastering off for ");
     DisplayBdf(m.bus, m.dev, m.fn);
     DisplayString(" at the unit's end (command ");
@@ -964,6 +1050,65 @@ void StopHandedOutBusMastering() {
     DisplayString(")\n");
   }
 }
+
+bool MaskHandedOutMessages() {
+  bool any = false;
+  for (uint64_t i = 0; i < gMasteringCount; ++i) {
+    const PciFunctionId& m = gMastering[i];
+    ConfigSpace c = {EcamFunction(m.segment, m.bus, m.dev, m.fn)};
+    if (c.base == 0) continue;
+    // MSI-X on: its Function Mask (a message raised now sets a Pending bit
+    // and is not sent). Else MSI on: MSI Enable := 0 (MSI without
+    // per-vector masking). INTx is off already (Interrupt Disable, set with
+    // either). The write, the reads back until the bit reads as written
+    // and the LFENCE that holds the caller's STI behind the last are one
+    // routine (CfgWrite16Verify).
+    const char* how = nullptr;
+    uint8_t cap = FindCapability(c, kPCICapabilityMSIX);
+    uint16_t control = 0;
+    if (cap != 0 && (c.r16(cap + 2) & kPCIMSIXEnable) != 0) {
+      SayMasking(m);  // before the wait, which a function gone never ends
+      control = c.w16v(cap + 2, c.r16(cap + 2) | kPCIMSIXFunctionMask, kPCIMSIXFunctionMask);
+      how = "MSI-X function mask";
+    } else if ((cap = FindCapability(c, kPCICapabilityMSI)) != 0 && (c.r16(cap + 2) & kPCIMSIEnable) != 0) {
+      SayMasking(m);
+      control = c.w16v(cap + 2, static_cast<uint16_t>(c.r16(cap + 2) & ~kPCIMSIEnable), kPCIMSIEnable);
+      how = "MSI off";
+    }
+    if (how == nullptr) continue;
+    any = true;
+    DisplayString("quiesce: messages masked for ");
+    DisplayBdf(m.bus, m.dev, m.fn);
+    DisplayString(" (");
+    DisplayString(how);
+    DisplayString(", control ");
+    DisplayHex(control, 4);
+    DisplayString(")\n");
+  }
+  return any;
+}
+
+uint16_t StopBusMastering(const PciFunctionId& f) {
+  ConfigSpace c = {EcamFunction(f.segment, f.bus, f.dev, f.fn)};
+  if (c.base == 0) return 0xFFFF;  // no configuration space: read as still on
+  SayBusMasteringOff(f);  // before the wait, which a function gone never ends
+  c.w16v(kCfgCommand, c.r16(kCfgCommand) & ~kPCICommandBusMasterEnable, kPCICommandBusMasterEnable);
+  uint16_t command = c.r16(kCfgCommand);
+  DisplayString("pci: bus mastering off for ");
+  DisplayBdf(f.bus, f.dev, f.fn);
+  DisplayString(" (command ");
+  DisplayHex(command, 4);
+  DisplayString(")\n");
+  return command;
+}
+
+#if defined(KRAKEN_DOMAINS_K6) && KRAKEN_DOMAINS_K6
+bool BusMasteringOn(const PciFunctionId& f) {
+  ConfigSpace c = {EcamFunction(f.segment, f.bus, f.dev, f.fn)};
+  if (c.base == 0) return true;  // no configuration space: read as still on
+  return (c.r16(kCfgCommand) & kPCICommandBusMasterEnable) != 0;
+}
+#endif
 
 static uint8_t FindCapability(ConfigSpace c, uint8_t id) {
   if ((c.r16(kCfgStatus) & kPCIStatusCapabilitiesList) == 0) return 0;
@@ -978,6 +1123,69 @@ uint8_t FindCapability(const PciFunctionId& f, uint8_t id) {
   return FindCapability(ConfigSpace{EcamFunction(f.segment, f.bus, f.dev, f.fn)}, id);
 }
 
+MsiControls DisableMsiAndMsix(const PciFunctionId& f) {
+  ConfigSpace c = {EcamFunction(f.segment, f.bus, f.dev, f.fn)};
+  MsiControls s = {};
+  if (c.base == 0) return s;
+  s.msi_cap = FindCapability(c, kPCICapabilityMSI);
+  s.msix_cap = FindCapability(c, kPCICapabilityMSIX);
+#if !(defined(KRAKEN_STOP_NEG_NO_MSI_OFF) && KRAKEN_STOP_NEG_NO_MSI_OFF)
+  // Verified writes (CfgWrite16Verify): the caller prints its start line first.
+  if (s.msi_cap != 0) c.w16v(s.msi_cap + 2, static_cast<uint16_t>(c.r16(s.msi_cap + 2) & ~kPCIMSIEnable), kPCIMSIEnable);
+  if (s.msix_cap != 0) c.w16v(s.msix_cap + 2, static_cast<uint16_t>(c.r16(s.msix_cap + 2) & ~kPCIMSIXEnable), kPCIMSIXEnable);
+#endif
+  // Read back: each read completes after the writes before it (7.2.2).
+  if (s.msi_cap != 0) s.msi_control = c.r16(s.msi_cap + 2);
+  if (s.msix_cap != 0) s.msix_control = c.r16(s.msix_cap + 2);
+  return s;
+}
+
+// Set by the first StopHandedOutInterrupts: the exit path runs it before its
+// reports and HaltUnit runs it again for every ending; only the first acts.
+static uint32_t gInterruptsStopped = 0;
+
+void StopHandedOutInterrupts(bool clear_irtes) {
+  if (OnceTry32(&gInterruptsStopped) == 0) return;
+  for (uint64_t i = 0; i < gMasteringCount; ++i) {
+    const PciFunctionId& m = gMastering[i];
+    if (EcamFunction(m.segment, m.bus, m.dev, m.fn) == 0) continue;
+    // 1. MSI and MSI-X off (Message Control), read back. INTx stays off:
+    // EnableMsi and EnableMsix set Interrupt Disable. The read's completion
+    // may not pass a posted write the function issued before it (PCI
+    // Express Base Specification 6.0, 2.4.1; Relaxed Ordering is off,
+    // KeepRequestsOrderedAndSnooped), and a message is a posted memory
+    // write: when the read returns, every message the function sent has
+    // reached the root complex, and it sends no more.
+    DisplayString("stop: turning messages off for ");  // before the waits, which a function gone never ends
+    DisplayBdf(m.bus, m.dev, m.fn);
+    DisplayString("\n");
+    MsiControls s = DisableMsiAndMsix(m);
+    // 2. Its IRTEs not present, each one's interrupt entry cache entry
+    // invalidated and the invalidation waited for (VT-d 6.5.2.7): a message
+    // already at the remapping unit is remapped or blocked before the wait
+    // returns (6.5.5, interrupt draining). A message later than that would
+    // find a not-present entry: a remapping fault, which the unit records
+    // and the fault poll at the unit's end prints, not an interrupt.
+    // A hold of the IOMMU's lock by this CPU leaves them (dmar_x64.h).
+    uint64_t cleared = 0;
+    const bool held_here = clear_irtes && !DmarClearIrtesAtEnd(m, &cleared);
+    // Bus mastering goes off next, at every caller (StopHandedOutBusMastering).
+    DisplayString("stop: ");
+    DisplayBdf(m.bus, m.dev, m.fn);
+    DisplayString(s.msi_cap == 0 ? " no MSI" : (s.msi_control & kPCIMSIEnable) ? " MSI on" : " MSI off");
+    DisplayString(s.msix_cap == 0 ? ", no MSI-X" : (s.msix_control & kPCIMSIXEnable) ? ", MSI-X on" : ", MSI-X off");
+    if (!clear_irtes) {
+      DisplayString(", IRTEs not cleared (trap)");
+    } else if (held_here) {
+      DisplayString(", IRTEs not cleared (IOMMU lock held here)");
+    } else {
+      DisplayString(", IRTEs cleared ");
+      DisplayUint64(cleared);
+    }
+    DisplayString("\n");
+  }
+}
+
 MsiState EnableMsi(const PciFunctionId& f, uint32_t address, uint16_t data) {
   ConfigSpace c = {EcamFunction(f.segment, f.bus, f.dev, f.fn)};
   MsiState s = {};
@@ -987,21 +1195,21 @@ MsiState EnableMsi(const PciFunctionId& f, uint32_t address, uint16_t data) {
   if (msix != 0) {
     uint16_t mc = c.r16(msix + 2);
     if (mc & kPCIMSIXEnable) {
-      c.w16(msix + 2, mc & ~kPCIMSIXEnable);
+      c.w16v(msix + 2, mc & ~kPCIMSIXEnable, kPCIMSIXEnable);
       s.msix_was_on = true;
     }
   }
   c.w16(kCfgCommand, c.r16(kCfgCommand) | kPCICommandInterruptDisable);
   uint16_t control = c.r16(s.cap + 2);
-  c.w16(s.cap + 2, control & ~kPCIMSIEnable);
+  c.w16v(s.cap + 2, control & ~kPCIMSIEnable, kPCIMSIEnable);
   // The message as DmarRemapInterrupt made it (remappable or compatibility
   // format), in the lower 4 GiB: the upper address half, if any, is 0.
   const bool wide = (control & kPCIMSI64BitCapable) != 0;
   const uint32_t data_at = s.cap + (wide ? 0xC : 0x8);
-  c.w32(s.cap + 4, address);
-  if (wide) c.w32(s.cap + 8, 0);
-  c.w16(data_at, data);
-  c.w16(s.cap + 2, (control & ~kPCIMSIMultipleMessageEnable) | kPCIMSIEnable);
+  c.w32v(s.cap + 4, address, ~3u);  // bits 1:0 reserved
+  if (wide) c.w32v(s.cap + 8, 0, ~0u);
+  c.w16v(data_at, data, 0xFFFF);
+  c.w16v(s.cap + 2, (control & ~kPCIMSIMultipleMessageEnable) | kPCIMSIEnable, kPCIMSIEnable);
   s.control = c.r16(s.cap + 2);
   s.address = c.r32(s.cap + 4) | (wide ? uint64_t{c.r32(s.cap + 8)} << 32 : 0);
   s.data = c.r16(data_at);
@@ -1041,7 +1249,7 @@ MsixState EnableMsix(const PciFunctionId& f, const MsixTable& t, uint32_t addres
   if (msi != 0) {
     uint16_t mc = c.r16(msi + 2);
     if (mc & kPCIMSIEnable) {
-      c.w16(msi + 2, mc & ~kPCIMSIEnable);
+      c.w16v(msi + 2, mc & ~kPCIMSIEnable, kPCIMSIEnable);
       s.msi_was_on = true;
     }
   }
@@ -1049,22 +1257,292 @@ MsixState EnableMsix(const PciFunctionId& f, const MsixTable& t, uint32_t addres
   // MSI-X on with every vector masked while the table is written; the
   // table is reachable through the BAR whatever MSI-X Enable says.
   uint16_t control = c.r16(t.cap + 2);
-  c.w16(t.cap + 2, control | kPCIMSIXEnable | kPCIMSIXFunctionMask);
-  for (uint32_t i = 0; i < t.entries; ++i) {
-    uint32_t vc = *entry(i, 3);
-    *entry(i, 3) = vc | kPCIMSIXVectorMasked;
-  }
-  *entry(0, 0) = address;
-  *entry(0, 1) = 0;
-  *entry(0, 2) = data;
-  uint32_t vc0 = *entry(0, 3);
-  *entry(0, 3) = vc0 & ~kPCIMSIXVectorMasked;
-  c.w16(t.cap + 2, (c.r16(t.cap + 2) | kPCIMSIXEnable) & ~kPCIMSIXFunctionMask);
+  c.w16v(t.cap + 2, control | kPCIMSIXEnable | kPCIMSIXFunctionMask, kPCIMSIXEnable | kPCIMSIXFunctionMask);
+  // Every vector masked (posted writes, in order), drained on the BAR path
+  // before entry 0 is programmed (MsixEntryProgram drains its own writes)
+  // and the Function Mask is cleared through configuration space.
+  for (uint32_t i = 0; i < t.entries; ++i) MmioWrite32(entry(i, 3), MmioRead32(entry(i, 3)) | kPCIMSIXVectorMasked);
+  MmioRead32Drain(entry(t.entries - 1, 3));
+  MsixEntryProgram(entry(0, 0), address, 0, data);
+  c.w16v(t.cap + 2, (c.r16(t.cap + 2) | kPCIMSIXEnable) & ~kPCIMSIXFunctionMask, kPCIMSIXEnable | kPCIMSIXFunctionMask);
   s.control = c.r16(t.cap + 2);
-  s.address = *entry(0, 0) | (uint64_t{*entry(0, 1)} << 32);
-  s.data = *entry(0, 2);
-  s.vector_control = *entry(0, 3);
-  for (uint32_t i = 1; i < t.entries; ++i) s.masked += *entry(i, 3) & kPCIMSIXVectorMasked;
+  s.address = MmioRead32(entry(0, 0)) | (uint64_t{MmioRead32(entry(0, 1))} << 32);
+  s.data = MmioRead32(entry(0, 2));
+  s.vector_control = MmioRead32(entry(0, 3));
+  for (uint32_t i = 1; i < t.entries; ++i) s.masked += MmioRead32(entry(i, 3)) & kPCIMSIXVectorMasked;
   s.command = c.r16(kCfgCommand);  // completes the writes (7.2.2)
   return s;
 }
+
+#if KRAKEN_D2
+// Two functions: every function StartBusMastering granted still has Bus Master Enable
+// set. WalkPci clears it on EVERY function, so a second walk after a grant silently cuts the
+// first function's DMA and MSI (found twice: the two-function self-test and fnpkg2). One-function builds
+// walk once, before any grant, and do not compile this.
+void AssertGrantedBusMastering(const char* where) {
+  for (uint64_t i = 0; i < gMasteringCount; ++i) {
+    const PciFunctionId& m = gMastering[i];
+    ConfigSpace c = {EcamFunction(m.segment, m.bus, m.dev, m.fn)};
+    if (c.base != 0 && (c.r16(kCfgCommand) & kPCICommandBusMasterEnable) != 0) continue;
+    DisplayString("pci: bus mastering LOST for ");
+    DisplayBdf(m.bus, m.dev, m.fn);
+    DisplayString(" after ");
+    DisplayString(where);
+    DisplayString("\n");
+    PANIC("pci: a granted function lost bus mastering (a later PCI walk cleared it)");
+  }
+  DisplayString("pci: bus mastering still on for all ");
+  DisplayUint64(gMasteringCount);
+  DisplayString(" granted functions (");
+  DisplayString(where);
+  DisplayString(")\n");
+}
+#endif
+
+
+#if defined(KRAKEN_DOMAINS_K6) && KRAKEN_DOMAINS_K6
+// DOMAINS K6a teardown (pci_x64.h); at the file's end so that no line moves.
+bool MsixMasked(const PciFunctionId& f, const MsixTable* t) {
+  ConfigSpace c = {EcamFunction(f.segment, f.bus, f.dev, f.fn)};
+  if (c.base == 0) return false;
+  uint8_t cap = FindCapability(c, kPCICapabilityMSIX);
+  if (cap == 0) return true;
+  if ((c.r16(cap + 2) & kPCIMSIXFunctionMask) == 0) return false;
+  if (t == nullptr) return true;
+  for (uint32_t i = 0; i < t->entries; ++i) {
+    auto* vc = reinterpret_cast<volatile uint32_t*>(t->bar + t->offset + i * kPCIMSIXEntryBytes + 12);
+    if ((MmioRead32(vc) & kPCIMSIXVectorMasked) == 0) return false;
+  }
+  return true;
+}
+
+bool MaskMsix(const PciFunctionId& f, const MsixTable* t) {
+  ConfigSpace c = {EcamFunction(f.segment, f.bus, f.dev, f.fn)};
+  if (c.base == 0) return false;
+  uint8_t cap = FindCapability(c, kPCICapabilityMSIX);
+  if (cap == 0) return true;
+  SayMasking(f);  // before the wait, which a function gone never ends
+  uint16_t control = c.w16v(cap + 2, c.r16(cap + 2) | kPCIMSIXFunctionMask, kPCIMSIXFunctionMask);
+  DisplayString("quiesce: messages masked for ");
+  DisplayBdf(f.bus, f.dev, f.fn);
+  DisplayString(" at teardown (control ");
+  DisplayHex(control, 4);
+  DisplayString(")\n");
+  if (t != nullptr) {
+    volatile uint32_t* vc = nullptr;
+    for (uint32_t i = 0; i < t->entries; ++i) {
+      vc = reinterpret_cast<volatile uint32_t*>(t->bar + t->offset + i * kPCIMSIXEntryBytes + 12);
+      MmioWrite32(vc, MmioRead32(vc) | kPCIMSIXVectorMasked);
+    }
+    if (vc != nullptr) MmioRead32Drain(vc);  // the masks landed before MsixMasked's reads
+  }
+  return MsixMasked(f, t);
+}
+#endif
+
+// The messages the unit-end mask holds (pci_x64.h). Reads only: the MSI-X
+// capability through configuration space, the BAR register, then the
+// Pending Bit Array (read-only, reads have no side effect; PCI Express 6.0,
+// 7.7.2.5) in the table's BAR, which FindMsixTable mapped uncached at its
+// own address. Value-only: nothing branches on what it reads.
+void ReportHeldMessages() {
+  for (uint64_t i = 0; i < gMasteringCount; ++i) {
+    const PciFunctionId& m = gMastering[i];
+    ConfigSpace c = {EcamFunction(m.segment, m.bus, m.dev, m.fn)};
+    if (c.base == 0) continue;
+    uint8_t cap = FindCapability(c, kPCICapabilityMSIX);
+    if (cap == 0) continue;
+    uint16_t control = c.r16(cap + 2);
+    if ((control & kPCIMSIXEnable) == 0 || (control & kPCIMSIXFunctionMask) == 0) continue;
+    uint32_t entries = (control & kPCIMSIXTableSizeMask) + 1u;
+    uint32_t table = c.r32(cap + 4), pba = c.r32(cap + 8);
+    uint32_t bir = pba & kPCIMSIXBirMask;
+    DisplayString("quiesce: messages held for ");
+    DisplayBdf(m.bus, m.dev, m.fn);
+    const char* why = nullptr;
+    uint64_t base = 0;
+    if (bir != (table & kPCIMSIXBirMask) || bir > 5) {
+      why = "the Pending Bit Array is not in the table's BAR";
+    } else {
+      uint32_t lo = c.r32(0x10 + 4 * bir);
+      if ((lo & 1) != 0) {
+        why = "an I/O BAR";
+      } else {
+        base = lo & ~0xFull;
+        if ((lo & 6) == 4 && bir < 5) base |= uint64_t{c.r32(0x10 + 4 * bir + 4)} << 32;
+        uint64_t first = base + (pba & ~kPCIMSIXBirMask), last = first + ((entries + 31) / 32) * 4 - 1;
+        if (base == 0 || !IsMapped4k(first & ~0xFFFull) || !IsMapped4k(last & ~0xFFFull)) why = "its BAR is not mapped";
+      }
+    }
+    if (why != nullptr) {
+      DisplayString(": not read (");
+      DisplayString(why);
+      DisplayString(")\n");
+      continue;
+    }
+    auto words = reinterpret_cast<volatile uint32_t*>(base + (pba & ~kPCIMSIXBirMask));
+    uint32_t pending = 0;
+    uint32_t bits[(kPCIMSIXTableSizeMask + 1) / 32];
+    for (uint32_t w = 0; w < (entries + 31) / 32; ++w) {
+      bits[w] = MmioRead32(words + w);
+      if (w == (entries - 1) / 32 && entries % 32 != 0) bits[w] &= (1u << (entries % 32)) - 1;
+      pending += static_cast<uint32_t>(__builtin_popcount(bits[w]));
+    }
+    DisplayString(": ");
+    DisplayUint64(pending);
+    DisplayString(" of ");
+    DisplayUint64(entries);
+    DisplayString(" pending (entries");
+    for (uint32_t e = 0; e < entries; ++e) {
+      if ((bits[e / 32] >> (e % 32)) & 1) {
+        DisplayString(" ");
+        DisplayUint64(e);
+      }
+    }
+    DisplayString(")\n");
+  }
+}
+#if defined(KRAKEN_FNPKG_FUNCTION) && KRAKEN_FNPKG_FUNCTION
+// K-MSI (pci_x64.h): at the file's end, so that no line moves.
+#if !defined(KRAKEN_FNPKG_FUNCTION_BUS) || !defined(KRAKEN_FNPKG_FUNCTION_DEV) || \
+    !defined(KRAKEN_FNPKG_FUNCTION_FN)
+#error "build with runtime/efi/build.sh: FNPKG_FUNCTION=BB:DD.F"
+#endif
+constexpr PciFunctionId kFnPkgFunction = {0, KRAKEN_FNPKG_FUNCTION_BUS, KRAKEN_FNPKG_FUNCTION_DEV,
+                                          KRAKEN_FNPKG_FUNCTION_FN};
+
+const PciFunctionId* FnPkgFunctionSelector() { return &kFnPkgFunction; }
+
+bool FindFnPkgFunctionAt(const PciFunctionId* select, FnPkgFn* out) {
+#if defined(KRAKEN_KMSI_NEG_VENDOR_WALK) && KRAKEN_KMSI_NEG_VENDOR_WALK
+  // The negative control: the Realtek walk, which takes the selected
+  // function only if its IDs are the Realtek chip's.
+  return FindFnPkgFunction(select, out);
+#else
+  // No IDs are asked for: a vendor of 0xFFFF reads only where there is no
+  // function, so nothing matches and the address alone picks the target.
+  // The walk still turns every function's bus mastering off.
+  PciWalk w;
+  WalkPci(0xFFFF, 0xFFFF, &w, select);
+  DisplayString("fnpkg: function ");
+  DisplayBdf(select->bus, select->dev, select->fn);
+  if (!w.have_target) {
+    DisplayString("\n");
+    return Refuse("fnpkg", "there is no function at the selected address (FNPKG_FUNCTION)");
+  }
+  ConfigSpace c = {EcamFunction(select->segment, select->bus, select->dev, select->fn)};
+  DisplayString(" (");
+  DisplayHex(c.r16(kCfgVendor), 4);
+  DisplayString(":");
+  DisplayHex(c.r16(kCfgDevice), 4);
+  DisplayString("), selected by its address (FNPKG_FUNCTION)\n");
+  out->segment = select->segment;
+  out->bus = select->bus;
+  out->dev = select->dev;
+  out->fn = select->fn;
+  return SetupFnPkg(c, out);
+#endif
+}
+#endif
+
+#if (defined(KRAKEN_LINE_STORM_LIMIT) && KRAKEN_LINE_STORM_LIMIT) || \
+    (defined(KRAKEN_DOMAINS_K6) && KRAKEN_DOMAINS_K6)
+#include "msi_mask_x64.h"  // MsiMaskBitsAt, MsiVectorUnmasked
+#endif
+
+#if defined(KRAKEN_LINE_STORM_LIMIT) && KRAKEN_LINE_STORM_LIMIT
+// K-MSI storm bound (pci_x64.h).
+bool MsiGate(const PciFunctionId& f, uint8_t cap, bool on, bool* by_mask_bit) {
+  ConfigSpace c = {EcamFunction(f.segment, f.bus, f.dev, f.fn)};
+  *by_mask_bit = false;
+  if (c.base == 0 || cap == 0) return false;
+  const uint16_t control = c.r16(cap + 2);
+#if !(defined(KRAKEN_KMSI_NEG_MASKBIT_ONLY) && KRAKEN_KMSI_NEG_MASKBIT_ONLY)
+  if ((control & kPCIMSIPerVectorMasking) == 0) {
+    // No pending bit: a message the function would send while MSI Enable
+    // is 0 is not sent at all (the unit polls for it on re-arm).
+    c.w16(cap + 2, on ? (control | kPCIMSIEnable) : (control & ~kPCIMSIEnable));
+    return ((c.r16(cap + 2) & kPCIMSIEnable) != 0) == on;  // the read completes the write (7.2.2)
+  }
+#endif
+  // The negative control MASKBIT_ONLY comes here for every function.
+  *by_mask_bit = true;
+  const uint32_t at = MsiMaskBitsAt(cap, control);
+  const uint32_t bits = c.r32(at);
+  c.w32(at, on ? (bits & ~1u) : (bits | 1u));
+  return ((c.r32(at) & 1u) == 0) == on;
+}
+
+uint16_t PciRead16(const PciFunctionId& f, uint32_t at) {
+  ConfigSpace c = {EcamFunction(f.segment, f.bus, f.dev, f.fn)};
+  return c.base == 0 ? 0xFFFF : c.r16(at);
+}
+
+bool MsiOffUnmasked(const PciFunctionId& f, uint8_t cap) {
+  ConfigSpace c = {EcamFunction(f.segment, f.bus, f.dev, f.fn)};
+  return c.base == 0 || MsiOffAndUnmasked(c, cap);
+}
+#endif
+
+#if defined(KRAKEN_DOMAINS_K6) && KRAKEN_DOMAINS_K6
+// Teardown's MSI vector unmask (pci_x64.h).
+bool UnmaskMsiVector(const PciFunctionId& f, uint8_t cap, uint16_t control) {
+  ConfigSpace c = {EcamFunction(f.segment, f.bus, f.dev, f.fn)};
+  return c.base == 0 || MsiVectorUnmasked(c, cap, control);
+}
+#endif
+
+#if defined(KRAKEN_FNPKG_FUNCTION2) && KRAKEN_FNPKG_FUNCTION2
+// fnpkg2's second function by its address (pci_x64.h): at the file's end, so
+// that no line moves; FindFnPkgFunctionAt's steps, naming FNPKG_FUNCTION2.
+#if !KRAKEN_D2 || KRAKEN_RAW_UNIT_START != 4 || !defined(KRAKEN_FNPKG_FUNCTION) || \
+    !KRAKEN_FNPKG_FUNCTION || !defined(KRAKEN_FNPKG_FUNCTION2_BUS) || \
+    !defined(KRAKEN_FNPKG_FUNCTION2_DEV) || !defined(KRAKEN_FNPKG_FUNCTION2_FN)
+#error "build with runtime/efi/build.sh: RAW_UNIT_START=fnpkg2 FNPKG_FUNCTION=BB:DD.F FNPKG_FUNCTION2=BB:DD.F"
+#endif
+constexpr PciFunctionId kFnPkgFunction2 = {0, KRAKEN_FNPKG_FUNCTION2_BUS, KRAKEN_FNPKG_FUNCTION2_DEV,
+                                           KRAKEN_FNPKG_FUNCTION2_FN};
+
+bool FindFnPkgFunction2At(const FnPkgFn& first, FnPkgFn* out) {
+#if defined(KRAKEN_FNPKG2_NEG_FIRST) && KRAKEN_FNPKG2_NEG_FIRST
+  // The negative control: the first function's address in place of the
+  // build's; the same-function refusal below must stop it.
+  (void)kFnPkgFunction2;
+  const PciFunctionId select = {first.segment, first.bus, first.dev, first.fn};
+#else
+  const PciFunctionId select = kFnPkgFunction2;
+#endif
+  if (first.segment == select.segment && first.bus == select.bus && first.dev == select.dev &&
+      first.fn == select.fn) {
+    return Refuse("fnpkg", "refused: same function (FNPKG_FUNCTION2 is the first function)");
+  }
+  DisplayString("fnpkg: second function (FNPKG_FUNCTION2)\n");
+#if defined(KRAKEN_KMSI_NEG_VENDOR_WALK) && KRAKEN_KMSI_NEG_VENDOR_WALK
+  // FindFnPkgFunctionAt's negative control: the Realtek walk.
+  return FindFnPkgFunction(&select, out);
+#else
+  // No IDs are asked for: a vendor of 0xFFFF reads only where there is no
+  // function, so nothing matches and the address alone picks the target.
+  // The walk still turns every function's bus mastering off.
+  PciWalk w;
+  WalkPci(0xFFFF, 0xFFFF, &w, &select);
+  DisplayString("fnpkg: function ");
+  DisplayBdf(select.bus, select.dev, select.fn);
+  if (!w.have_target) {
+    DisplayString("\n");
+    return Refuse("fnpkg", "there is no function at the selected address (FNPKG_FUNCTION2)");
+  }
+  ConfigSpace c = {EcamFunction(select.segment, select.bus, select.dev, select.fn)};
+  DisplayString(" (");
+  DisplayHex(c.r16(kCfgVendor), 4);
+  DisplayString(":");
+  DisplayHex(c.r16(kCfgDevice), 4);
+  DisplayString("), selected by its address (FNPKG_FUNCTION2)\n");
+  out->segment = select.segment;
+  out->bus = select.bus;
+  out->dev = select.dev;
+  out->fn = select.fn;
+  return SetupFnPkg(c, out);
+#endif
+}
+#endif

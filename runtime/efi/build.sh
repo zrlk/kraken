@@ -77,6 +77,15 @@
 #         into .lake/efi/x64-irremap/: KRAKEN_IR_SELFTEST, which makes the
 #         stub forge interrupts from a QEMU edu device before the unit runs
 #         (stub/ir_selftest_x64.h), for qemu_smoke.py --ir-test to check.
+#         DMAR_NEG=ir_other|other_unit (with IR_SELFTEST=1 or 3; a negative
+#         control, -dmarneg-<name>): the stub sees the unit as one of several
+#         with interrupt remapping off (ir_other) or as not set up
+#         (other_unit), and must refuse: qemu_smoke.py --dmar-neg <name>.
+#         IR_SELFTEST=3, only with DMAR_ALL_UNITS=1, into
+#         .lake/efi/x64-irblock-allunits/: the same self-test with no
+#         function handed out, edu under a blocking unit (no context
+#         entry, its own remapping entry), for qemu_smoke.py
+#         --ir-test-blocking to check.
 #         IR_SELFTEST=2, only with RAW_UNIT_START=rtl8168, into
 #         .lake/efi/x64-irforge/, makes another function under the same
 #         unit (a second RTL8168, or QEMU's edu) forge the handed-out
@@ -111,6 +120,18 @@
 #         have one. Interrupt remapping is then refused (it needs the
 #         queue), so it does not go with IR_SELFTEST, and the board target
 #         (Scc/Test/rtl/Makefile) refuses it (KRAKEN_DMAR_FORCE_REGISTER_INVAL).
+# DMAR_FW_QI_TEST=1 or 2 (x64 only; a test build, never for a board) adds
+#         -fwqi<N>: before the stub quiesces a unit it turns the unit's
+#         invalidation queue on as a firmware would and leaves one
+#         invalidation wait in it, so that the drain of a queue the firmware
+#         left on (VT-d 6.5.2: empty, and a wait completed last) runs under
+#         QEMU, whose firmware leaves the queue off. 2, the negative control,
+#         turns it off again the old way first, so the drain never runs and
+#         qemu_smoke.py --fw-qi-test 2 must FAIL (KRAKEN_DMAR_FW_QI_TEST).
+#         1 and 2 put the queue in a boot-services data page, as a firmware
+#         would; 3 in a page the stub allocated, which the drain must refuse
+#         to write (one line, then the queue off without a last wait); 4, the
+#         negative control of 3, without that check, so --fw-qi-test 4 FAILs.
 # LINE_SELFTEST=1..4 (x64 only) builds a line self-test image, into
 #         .lake/efi/x64-line<N>/: KRAKEN_LINE_SELFTEST, which runs the
 #         line self-test (stub/line_selftest_x64.h) as the unit's thread
@@ -123,6 +144,32 @@
 #         which must end the unit with a fault frame for slot 4
 #         (KRAKEN_UNPARK_SELFTEST, runtime_x64.cc), for qemu_smoke.py
 #         --unpark-test N.
+# LINE_STOP_TEST=1 or 2 (x64 only, a test build; with RAW_UNIT_LINES=1) adds
+#         -linestop<N>: when the unit exits, CPU 1 (an AP, outside the
+#         scheduler) takes the function line's bind lock as a rebind does,
+#         holds it for half a second, swaps in a closure of its own and
+#         releases it. The end's stop (LineUnbind) must wait for the release,
+#         so the closure after both is {0, 0}: "line stop test: closure after
+#         the stop and CPU 1's swap: 0, 0: ok". 2, a negative control, stops
+#         the line with a bare swap that does not take the lock: CPU 1's
+#         later swap survives and the line says BAD. For kmsi_test.sh
+#         (linestop, neg-linestop_bare).
+# END_HOLD_TEST=1 or 2 (x64 only, a test build) adds -endhold<N>: when the
+#         unit exits, the stub takes the IOMMU's lock in the unit's thread
+#         and sends this CPU a vector whose handler aborts (code 1), so the
+#         unit ends at interrupt time with its own CPU holding the lock
+#         (KRAKEN_END_HOLD_TEST, devmem_x64.cc DevMemEndHoldTest). 1: the
+#         end's stop says "IRTEs not cleared (IOMMU lock held here)" for each
+#         handed-out function; 2, a negative control, leaves out that check,
+#         so the end waits for the lock forever. For qemu_smoke.py
+#         --end-hold-test N (with --nic, for a handed-out function).
+#         3: when the unit exits, CPU 1 (an AP, outside the scheduler) takes
+#         the lock and holds it across the unit's end; the end must wait for
+#         it, say so ("end hold test: the end found the IOMMU's lock held by
+#         CPU 1 and took it after its release: ok") and take the IOMMU step;
+#         4, a negative control, takes any hold for the end's own CPU's, so
+#         its stop says "IRTEs not cleared (IOMMU lock held here)" and the
+#         run fails. 3 and 4 need 2 CPUs or more, and not THREADS_SMP=1.
 # FRAME_SELFTEST=1 (x64 only, a test build) adds -frametest: the 2 MiB
 #         frame allocator's self-test (frame_alloc_x64.h, KRAKEN_FRAME_SELFTEST:
 #         alloc/free, refusals, a multi-CPU race, the reserve edge, coverage
@@ -142,6 +189,107 @@
 #         none has made yet; PAGE_SELFTEST=3 (-pagetest3) is its negative
 #         control: the page-table lock (x64_mmu.cc) excludes nothing
 #         (qemu_smoke.py --page-test 3 expects the mapping check to fail).
+# R37_NEG=forged_owner (x64, with DOMAINS=1 and DEVMEM_SELFTEST=1; a test
+#         build) adds -r37neg: the lend self-test forges a buffer's owner index
+#         to 255 and lends it through the full routine; the boot must end in
+#         the PANIC "lend record: owner index past the device table".
+# DOMAINS_K6=1 (x64, with DOMAINS=1; DOMAINS K6a) adds -k6: device owner,
+#         grantor, generation and state (devmem_x64.h, KRAKEN_DOMAINS_K6),
+#         the owner == HOME compare in the device routines and their leaves,
+#         the generation compare in take_back, and DevMemTeardown/DevMemReturn
+#         (no caller but the self-test yet). Without it no object changes.
+#         With DEVMEM_SELFTEST=1 the K6 self-test runs after DomainInit.
+# DOMAINS_OPASS=1 (x64, with DOMAINS_K6=1) adds -opass: the pass states of a
+#         lendable buffer (devmem_x64.h: Passed, Held and the returned bit in
+#         a widened state field, the pass record below the cells), refused by
+#         every lend and map path, and routine-table slots 39-48 (count 49;
+#         a 39-slot domain unit is accepted too and filled only to its
+#         count): the pass routines in 39-46, a kill's sweep of the buffers
+#         its subtree held or was passed, and the return's lapses; and the
+#         lend-mode split: ln_new and take_back (19, 22) for enforced devices
+#         and buffers, ln_new_v and take_back_v (47, 48) for vouched ones,
+#         each refusing the other mode with a unit fault (slot 22 is
+#         take_back's full entry, the take_back leaf is 48's). A unit built
+#         for a vouched device's slots 19 and 22 needs moving to 47 and 48
+#         before it runs on such an image. Without it no object changes. With
+#         DEVMEM_SELFTEST=1 the K6 self-test checks both tables, the
+#         refusals, the routines, the kills and the return (qemu_smoke.py
+#         --k6 -k6-opass).
+# DOM_RECLAIM=1 (with DOMAINS_OPASS=1) adds -reclaim after -opass: the record
+#         free of collection as a mechanism (domain_x64.h, DomRecordReclaim:
+#         DEAD and unlinked records only, the generation word kept, a PANIC
+#         if a pass or a device still names the record). No production code
+#         calls it. With DEVMEM_SELFTEST=1 the K6 self-test reclaims the
+#         killed holder of its kill test (qemu_smoke.py --k6 -k6-opass-reclaim).
+# DOM_RECLAIM_END=alive|dying|early|linked|given|device|retired (a test build, with DOM_RECLAIM=1
+#         and DEVMEM_SELFTEST=1) adds -reclaimend-<name>: the reclaim test
+#         ends with one reclaim that must PANIC (an ALIVE record, a DYING one,
+#         an unlinked DEAD one before any cycle began, a DEAD one still on its
+#         creator's list, an unlinked DEAD one a give-link still targets, one
+#         a device's owner word names, a retired one reclaimed again);
+#         "devmem k6: END record reclaim returned: FAIL" if it returns.
+# PASS_SWEEP_RACE=1 (a test build, with DOMAINS_OPASS=1 and DEVMEM_SELFTEST=1;
+#         needs 2 CPUs or more) adds -sweeprace: the K6 self-test's kill
+#         sweep loses its swap on one buffer twice, through the pass probes:
+#         to an owner's unpass and a second pass_n on another CPU (rounds
+#         1-3), or to calls of the killed consumer already running (rounds
+#         4 and 5); "devmem k6: sweep race N: ...: ok" for N = 1 to 5
+#         (qemu_smoke.py --k6 -k6-opass-sweeprace).
+# K6_NEG=no_bump|no_leaf_gen|no_owner_check|owner_first|bme_on|keep_vouched|
+#         atc_allow (a test build, with DOMAINS_K6=1 and DEVMEM_SELFTEST=1) adds
+#         -k6neg-<name>: the negative controls of the K6 self-test (the return
+#         does not bump; the take_back leaf skips the generation; no owner
+#         compare; the return publishes the owner first; teardown leaves bus
+#         mastering on; the return keeps the vouched mappings, t3 with
+#         D2_SELFTEST=1; the ATC-required admission refuses nothing; teardown skips the
+#         IRTE clear, or the MSI-X mask, both with D2_SELFTEST=1), each of which the
+#         self-test (or its K6_END step, or the TORN assert) must catch.
+#         With D2_SELFTEST=1 the K6 self-test also runs t1 and t3 on the
+#         second function B (DMA after teardown and after the return).
+#         K6b: kill step 2 tears down the killed subtree's devices and the
+#         kill returns them after DEAD (domain_x64.h, "K6b"); the self-test's
+#         t7/t8/t10 kill C2 with an overlapping kill of its parent. Negatives:
+#         stale_target (the return's target chosen at teardown: t7 must FAIL)
+#         and tt_nonzero (a context entry written with TT = 01b: the boot must
+#         PANIC "translation type != 00b (F1)"). K6b: no_park (a doomed
+#         caller at the owner gate is not parked: the DOM_SELFTEST=3 pk1 victim
+#         ends the unit at the TORN gate) and forced_tearer (with
+#         DEVMEM_SELFTEST=0: a tearer forced at boot, the kill's return must
+#         PANIC "K6: a production device return before (f)"). K6b:
+#         forced_holder (with DEBUG_ASSERT=1: A's line bind lock left held
+#         before t7's kill: its LineUnbind must PANIC "the bind lock held
+#         for 1 s").
+# K6_PROD_RETURN=0|1 (with DOMAINS_K6=1; default 0) adds -k6prodret with 1:
+#         a production (non-self-test) device return is allowed. 0 until the
+#         fault narrowing lands: the kill's
+#         return PANICs if it ever finds a device to return.
+# K6_END=stale_leaf|stale_full|wrap_stale|foreign_owner (a test build, with
+#         DOMAINS_K6=1 and DEVMEM_SELFTEST=1) adds -k6end-<name>: after the K6
+#         self-test, one step whose expected outcome ends the boot in a unit
+#         fault (a stale token through the take_back leaf or full entry, a
+#         0xFFFF token after the wrap, a lend by a HOME that is not the
+#         device's owner; K6b line_foreign: a rebind of the device's line by
+#         a HOME that is not its owner, slot 17; K6b torn_alive: a call on
+#         a TORN device by its owner's HOME while that HOME is ALIVE, which
+#         stays the TORN unit fault, never a park; K6b commit_ln and
+#         commit_create: the owner changes between the gate and the commit
+#         of ln_try (slot 18) or create (slot 14), which must end the unit
+#         "at the commit"; with DOMAINS_OPASS=1, lend_passed, lend_returned,
+#         tb_held, qd_tb22, qd_ln19 and qd_tbv_enf: lend's leaf on a Passed
+#         buffer (vouched), lend's full entry on a handed-back one
+#         (enforced), take_back on a Held one (enforced), slot 22 on a
+#         vouched lent buffer, slot 19 for a vouched device and slot 48 on
+#         an enforced lent buffer); "k6: END ... returned: FAIL"
+#         if it does not.
+# STAT_NEG=1 (x64 only, a test build) adds -statneg: the page and frame
+#         count readers sum CPU 0's per-CPU block only (KRAKEN_STAT_NEG=1),
+#         the negative control of the per-CPU counts: with PAGE_SELFTEST=1 or
+#         FRAME_SELFTEST=1 on 2 CPUs or more the multi-CPU steps must FAIL.
+# DEBUG_ASSERT=1 (x64 only, a test build; default 0) adds -dbgassert: the
+#         kernel assertions that carry their own machinery (deadlines,
+#         counters, floors) are compiled in (KRAKEN_DEBUG_ASSERT=1); in
+#         production they are plain spins or waits. LineUnbind: the bind lock
+#         held for 1 s (and 2^24 failed attempts) PANICs.
 # STACK_NEG=no_zero (x64 only, a test build) adds -nozero: a stack range
 #         handed out again is not zeroed (KRAKEN_STACK_NO_ZERO=1), the stack
 #         pool self-test's negative control: its canary must survive, the
@@ -163,7 +311,7 @@
 #         parks; the timer handler's unparks must reach main through the
 #         wake list and the compute thread's yields at its routines'
 #         returns, for qemu_smoke.py --thread-test 3. 4: the stacks'
-#         self-test (the margin at a tier-2 thread's stack limit, grow's commits,
+#         self-test (a call at a tier-2 thread's stack limit, the commits,
 #         1000 spawn/exit cycles returning every stack), for qemu_smoke.py
 #         --thread-test 4. 5: preemption's self-test (a spinner and a
 #         parked thread both progress; 2, 4 and 8 CPU-bound threads share
@@ -221,7 +369,7 @@
 #         version 4 or 5 start block, so ANY P != 0 CHANGES THE START LAYOUT:
 #         L grows by one and n_words by two (version 5 with no device line:
 #         L 0 -> 1, 0x3a -> 0x3c words). The recommended value of the open
-#         question of a unit's time is 1000.
+#         question of how much time a unit gets is 1000.
 # LINE_SLOTS=N (x64; default 5) is the number of lines the runtime can make
 #         (kLines): the device lines and the timer line.
 # PARK_BOUND_US=W (x64; default 0, off) bounds every park: a thread parked
@@ -232,6 +380,21 @@
 # TIMER_LAPIC=1 (x64) adds -lapic: the timer uses the LAPIC one-shot even
 #         where the CPU has TSC-deadline mode (KRAKEN_TIMER_LAPIC), the
 #         board's control for the slices' and the tick's timer.
+# THREADS_SMP=1 (x64) adds -smp: the APs join the scheduler (smp_x64.cc,
+#         KRAKEN_THREADS_SMP): the wake and call IPIs (vectors 0x30, 0x31),
+#         CpuCall and CpuRound, and the boot waits for every AP to join
+#         before the first thread ("smp: N CPUs in the scheduler").
+#         SMP_SELFTEST=1 adds -smptest: their self-test, on the BSP before
+#         the first thread ("smp selftest: ..."). SMP_NEG=no_ipi (-smpnoipi;
+#         with SMP_SELFTEST=1): no IPI is sent, so the self-test must report
+#         failures; SMP_NEG=masked_call (-smpmasked): an AP's handler calls
+#         CpuCall, which must PANIC; SMP_NEG=locked_round (-smplocked): a
+#         round with a counted spin lock held, which must PANIC;
+#         SMP_NEG=switch_locked (-smpswitchlocked; with THREAD_COMPUTE=1):
+#         the compute thread counts a spin lock as held and then yields at
+#         a routine's return, which must PANIC. SMP_BOUND_MS=N (default 1000): the bound
+#         on a call's or a round's wait, past which it PANICs (same
+#         directory).
 # DRIVE_POLICY=always|never (x64 only; default unset: no drive code at all,
 #         the objects as before it) builds the drive (thread_x64.cc,
 #         "The drive"; KRAKEN_DRIVE_POLICY 2 or 1), into -drive or
@@ -242,11 +405,11 @@
 #         re-drive period. THREAD_NEG=drive_no_end (with DRIVE_POLICY=always)
 #         adds -noend: a full routine's entry does not end a live drive (it
 #         only asks for the yield at its return), so that switch out must
-#         end it (counted as a "switch end"; the drive's negative control). The default stays unset.
+#         end it (counted as a "switch end"; the drive's negative control). The default stays never until it is decided by measurement.
 #         DRIVE_POLICY=in-cycle (KRAKEN_DRIVE_POLICY 3, -drivecycle) drives
 #         only inside a "cycle"; with no collector yet a test hook turns the
 #         cycle on and off every DRIVE_CYCLE_US / 2 (default 4000, 2 to
-#         1000000). A thread preempted mid-block is dispatched
+#         1000000; a measurement aid). A thread preempted mid-block is dispatched
 #         with the drive armed from its saved registers whenever the policy
 #         drives (the mid-block dispatch), and SccTcb::drive_flags bit 0
 #         (at_safe_point) says whether a switched-out thread was left at a
@@ -254,6 +417,37 @@
 #         (-nomid; in-cycle or always) skips the mid-block dispatch;
 #         THREAD_NEG=drive_sp_lie (-splie; any DRIVE_POLICY) sets
 #         at_safe_point at every preemption, so its check must find bad ones.
+#         DRIVE_STEP=on|all|refuse (with DRIVE_POLICY=always or
+#         in-cycle; KRAKEN_DRIVE_STEP 1-3, KRAKEN_DRIVE_C3; -step, -stepall or
+#         -steprefuse, after the negative controls' suffix): where a drive
+#         finds no successor the thread is TF single-stepped to its next
+#         listed safe point (preempted there without at_safe_point), at most
+#         DRIVE_STEP_MAX steps (default 1024, 1 to 1000000); `all` steps every
+#         drive (coverage); `refuse` counts every CPU as a driver's and
+#         tries a step at every drive, so every step is refused. Also: the #DB tells a step from a stop, a
+#         spawned child's entry is checked as a safe point, ms_ret stops and
+#         RF are counted, and every switch out checks the saved RFLAGS.TF.
+#         Without DRIVE_STEP none of it is built. THREAD_NEG=drive_tf_leak
+#         (-tfleak; with DRIVE_STEP) keeps TF at a step's preempting exits,
+#         so that check must stop the system.
+#         DRIVE_STEP_PROBE=force|both (tests only; KRAKEN_DRIVE_PROBE
+#         1-2; -pforce or -pboth, after the step's suffix): `force` (with
+#         DRIVE_STEP=on) makes every 4th drive that found stops begin a step
+#         instead, so steps hand off to the breakpoints; `both` (with
+#         DRIVE_STEP=all, not SCHED_DRIVE) also arms a step's successors, so
+#         a step landing on an armed stop brings both causes in one #DB. A
+#         fourth line counts them.
+# SCHED_DRIVE=1 (implies DRIVE_POLICY=always, refused
+#         with another policy; -sched, last of the drive's suffixes): the
+#         drive's debug mode. A unit thread is driven from block to block for
+#         its whole run: every dispatch and every full routine's return arms
+#         the next stops, the timer never preempts it, and a slice is 1 to
+#         SCHED_DRIVE_BLOCKS stops (default 8, 1 to 1000000) drawn from
+#         SCHED_DRIVE_SEED (default 1, 1 to 4294967295); a 100 ms watchdog on
+#         the deadline queue stops the system when a live drive makes no
+#         progress. THREAD_NEG=drive_no_redrive (-noredrive; with SCHED_DRIVE)
+#         turns the re-drive off, so a unit thread spinning in a callee must
+#         trip the watchdog (KRAKEN_THREAD_NEG=10).
 # PARK_TEST_TICKS=K (x64; default 0, off) makes the BSP's timer interrupt
 #         unpark the unit's main thread every K ticks, for a unit that parks
 #         (scc_rt_park); with RAW_UNIT, the image's output path stays the
@@ -277,6 +471,19 @@
 #         uncached windows outside the MSI-X table and PBA, and its
 #         configuration space read-only. The RTL_* and RAW_UNIT_LINES options
 #         below that say "only with RAW_UNIT_START=rtl8168" take fnpkg too.
+#         fnpkg2 (x64 only; two device functions) hands out TWO window packages,
+#         RTL_FUNCTION's and RTL_FUNCTION2's, each in its own DMA domain with
+#         its own interrupt entry and line, in a start block of version 6
+#         (start.h; PROVISIONAL: no compiler reads it yet, so a unit stops at
+#         its start-type check). Builds into .lake/efi/x64[...]-d2/.
+# RTL_FUNCTION2=BB:DD.F (fnpkg2 only, required without FNPKG_FUNCTION): the
+#         second function; it must differ from RTL_FUNCTION.
+# DEVMEM_SPLIT_A=N (with fnpkg2 or D2_SELFTEST=1; default 0 = half): the
+#         device-memory pool's first N × 2 MiB are the first function's to
+#         create from, the rest the second's (DevMemSplitPool).
+# D2_SELFTEST=1 (x64; with DEVMEM_SELFTEST=1): the devmem self-test also
+#         hands out a SECOND virtio-net function in its own domain and checks
+#         DMA isolation between the two (devmem_selftest_x64.cc).
 # RTL_FUNCTION=BB:DD.F (hex bus, device and function numbers, as 02:00.0)
 #         names the 10ec:8168 function that RAW_UNIT_START=rtl8168 and the
 #         board IOMMU check (BOARD_IOMMU_CHECK=1) take; a function that is
@@ -299,6 +506,40 @@
 #         (stub/line_x64.h) and hands the unit a version 4 start block: the
 #         package, then 1, then the line's slot and line word. Only with
 #         RAW_UNIT_START=rtl8168; until units say so themselves.
+# FNPKG_FUNCTION=BB:DD.F (x64; K-MSI; with RAW_UNIT_START=fnpkg or fnpkg2 and RTL_IRQ=msi,
+#         not with RTL_FUNCTION) picks the window package's function by its
+#         address alone, whatever its IDs (stub/pci_x64.h,
+#         FindFnPkgFunctionAt), and names its MSI line "fn MSI": a
+#         test-image address knob (-fn). Production selection comes from the
+#         hand-out description, not from this knob. With fnpkg2 it picks the
+#         first function and FNPKG_FUNCTION2 is required.
+# FNPKG_FUNCTION2=BB:DD.F (x64; with RAW_UNIT_START=fnpkg2 and FNPKG_FUNCTION,
+#         not with RTL_FUNCTION2) picks fnpkg2's second function by its
+#         address alone, as FNPKG_FUNCTION picks the first (stub/pci_x64.h,
+#         FindFnPkgFunction2At); it must differ from FNPKG_FUNCTION. Both
+#         functions are picked by address or both by the Realtek walk, never
+#         one of each. A test-image address knob, as FNPKG_FUNCTION.
+# FNPKG2_NEG=first (with FNPKG_FUNCTION2; -f2neg-first): a negative control
+#         that selects the first function's address as the second; the
+#         boot-time same-function refusal must stop it.
+# LINE_STORM_LIMIT=N (x64; K-MSI; default 0: not built) bounds the deliveries
+#         on the window function's line to N per window (stub/line_x64.h,
+#         line_storm_x64.cc; -storm). Needs FNPKG_FUNCTION and
+#         RAW_UNIT_LINES=1. LINE_STORM=report (the default) prints the first
+#         window over the limit; enforce (-enf) masks the line.
+#         LINE_STORM_US=W: the window in microseconds (default TIMER_LINE_US
+#         if set, else 1000).
+# KMSI_SELFTEST=1 (x64; -kmsitest; with FNPKG_FUNCTION, LINE_STORM=enforce and
+#         DOMAINS_K6=1) runs the K-MSI self-test at boot in place of the unit
+#         (stub/kmsi_selftest_x64.cc). KMSI_END=rearm_race|bind_race|
+#         torn_rearm (-kmsiend-<name>) adds its one case that ends in a unit
+#         fault.
+# KMSI_NEG=<name> (x64; -kmsineg-<name>): a K-MSI negative control, which the
+#         case named must fail: no_msi_off and no_step2b (teardown's MSI off,
+#         steps 2a/2b/3b; DOMAINS_K6=1), no_mask, maskbit_only, allow_raise,
+#         count_wake, no_strip, rearm_no_torn and keep_closure (the storm bound
+#         and rebind; LINE_STORM_LIMIT), vendor_walk (the Realtek walk;
+#         FNPKG_FUNCTION).
 # GC_DUMP=1 makes the x64 image print a safe-point dump (stub/gctab_x64.h,
 #         SccDumpSafePoint) each time the unit calls scc_rt_alloc or
 #         scc_rt_print, and one synthetic dump at the unit's entry; the
@@ -376,7 +617,7 @@ set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 GNUEFI=$ROOT/third_party/gnu-efi
-OUT=$ROOT/.lake/efi
+OUT=${KRAKEN_EFI_OUT:-$ROOT/.lake/efi}  # KRAKEN_EFI_OUT: another output root (a test's own)
 CLANG=${CLANG:-clang++}
 LLDLINK=${LLDLINK:-lld-link}
 NASM=${NASM:-nasm}
@@ -394,6 +635,30 @@ RAW_UNIT_RELOAD_TEST=${RAW_UNIT_RELOAD_TEST:-0}
 case "$RAW_UNIT_RELOAD_TEST" in 0|1) ;; *) echo "RAW_UNIT_RELOAD_TEST: 0 or 1, not $RAW_UNIT_RELOAD_TEST" >&2; exit 2 ;; esac
 case "$GC_DUMP" in 0|1) ;; *) echo "GC_DUMP: 0 or 1, not $GC_DUMP" >&2; exit 2 ;; esac
 GC_VERIFY=${GC_VERIFY:-0}
+# Unit page permissions (x64): UNIT_PERMS=1 (the default) maps the raw unit's pages by their
+#         PT_LOAD flags, no page writable and executable (stub/x64_mmu.h,
+#         unit_perms_x64.cc); UNIT_PERMS=0 maps them all writable and
+#         executable, as before page permissions, into .lake/efi/x64-nouperms/ (for
+#         comparisons only). UNIT_PERM_SELFTEST=1|2|3|4 with UNIT_PERMS=1:
+#         the boot CPU stores to the unit's read-only data, calls into it,
+#         stores to its text, or stores to and then calls into its writable
+#         data (a unit whose writable segment is more than one page), and
+#         must page-fault (-upermtest1..4);
+#         UNIT_PERMS_NEG=text_rw (-upneg1: the text stays writable, the boot
+#         check must PANIC) or no_ap_nxe (-upneg2: the APs leave EFER.NXE
+#         clear, their check must PANIC).
+UNIT_PERMS=${UNIT_PERMS:-1}
+case "$UNIT_PERMS" in 0|1) ;; *) echo "UNIT_PERMS: 0 or 1, not $UNIT_PERMS" >&2; exit 2 ;; esac
+UNIT_PERM_SELFTEST=${UNIT_PERM_SELFTEST:-0}
+case "$UNIT_PERM_SELFTEST" in 0|1|2|3|4) ;; *) echo "UNIT_PERM_SELFTEST: 0 to 4, not $UNIT_PERM_SELFTEST" >&2; exit 2 ;; esac
+UNIT_PERMS_NEG=${UNIT_PERMS_NEG:-none}
+case "$UNIT_PERMS_NEG" in
+  none) UNIT_PERMS_NEG_N=0 ;; text_rw) UNIT_PERMS_NEG_N=1 ;; no_ap_nxe) UNIT_PERMS_NEG_N=2 ;;
+  *) echo "UNIT_PERMS_NEG: none, text_rw or no_ap_nxe, not $UNIT_PERMS_NEG" >&2; exit 2 ;;
+esac
+if { [ "$UNIT_PERM_SELFTEST" != 0 ] || [ "$UNIT_PERMS_NEG_N" != 0 ]; } && [ "$UNIT_PERMS" != 1 ]; then
+  echo "UNIT_PERM_SELFTEST and UNIT_PERMS_NEG need UNIT_PERMS=1" >&2; exit 2
+fi
 case "$GC_VERIFY" in 0|1|2|3|4|5) ;; *) echo "GC_VERIFY: 0 to 5, not $GC_VERIFY" >&2; exit 2 ;; esac
 GC_VERIFY_EVERY=${GC_VERIFY_EVERY:-1}
 if ! [[ "$GC_VERIFY_EVERY" =~ ^[1-9][0-9]{0,5}$ ]]; then
@@ -446,12 +711,20 @@ if ! [[ "$DB_SELFTEST_ROUNDS" =~ ^[1-9][0-9]{0,7}$ ]]; then
 fi
 IR_SELFTEST=${IR_SELFTEST:-0}
 case "$IR_SELFTEST" in
-  0|1|2) ;; *) echo "IR_SELFTEST: 0, 1 or 2, not $IR_SELFTEST" >&2; exit 2 ;;
+  0|1|2|3) ;; *) echo "IR_SELFTEST: 0, 1, 2 or 3, not $IR_SELFTEST" >&2; exit 2 ;;
+esac
+DMAR_NEG=${DMAR_NEG:-none}
+case "$DMAR_NEG$IR_SELFTEST" in
+  none?|ir_other[13]|other_unit[13]) ;;
+  *) echo "DMAR_NEG: none, or ir_other or other_unit with IR_SELFTEST=1 or 3" >&2; exit 2 ;;
 esac
 DMAR_ALL_UNITS=${DMAR_ALL_UNITS:-0}
 case "$DMAR_ALL_UNITS" in
   0|1) ;; *) echo "DMAR_ALL_UNITS: 0 or 1, not $DMAR_ALL_UNITS" >&2; exit 2 ;;
 esac
+if [ "$IR_SELFTEST" = 3 ] && [ "$DMAR_ALL_UNITS" != 1 ]; then
+  echo "IR_SELFTEST=3: only with DMAR_ALL_UNITS=1 (the unit must block)" >&2; exit 2
+fi
 DMAR_RMRR_WRITABLE=${DMAR_RMRR_WRITABLE:-0}
 case "$DMAR_RMRR_WRITABLE" in
   0|1) ;; *) echo "DMAR_RMRR_WRITABLE: 0 or 1, not $DMAR_RMRR_WRITABLE" >&2; exit 2 ;;
@@ -466,6 +739,11 @@ case "$DMAR_FORCE_REGISTER_INVAL$IR_SELFTEST" in
   0?|10) ;;
   *) echo "DMAR_FORCE_REGISTER_INVAL: 0, or 1 without IR_SELFTEST (a test build)" >&2; exit 2 ;;
 esac
+DMAR_FW_QI_TEST=${DMAR_FW_QI_TEST:-0}
+case "$DMAR_FW_QI_TEST$DMAR_FORCE_REGISTER_INVAL" in
+  00|10|20|30|40|01) ;;
+  *) echo "DMAR_FW_QI_TEST: 0 to 4, not with DMAR_FORCE_REGISTER_INVAL=1 (a test build)" >&2; exit 2 ;;
+esac
 DMAR_PROBE_RESET=${DMAR_PROBE_RESET:-0}
 case "$DMAR_PROBE_RESET$DMAR_RMRR_PROBE" in
   0?|11) ;;
@@ -477,16 +755,111 @@ if ! [[ "$LINE_SELFTEST" =~ ^[0-4]$ ]]; then
 fi
 UNPARK_SELFTEST=${UNPARK_SELFTEST:-0}
 case "$UNPARK_SELFTEST" in 0|1|2) ;; *) echo "UNPARK_SELFTEST: 0, 1 or 2, not $UNPARK_SELFTEST" >&2; exit 2 ;; esac
+LINE_STOP_TEST=${LINE_STOP_TEST:-0}
+case "$LINE_STOP_TEST" in 0|1|2) ;; *) echo "LINE_STOP_TEST: 0, 1 or 2, not $LINE_STOP_TEST" >&2; exit 2 ;; esac
+END_HOLD_TEST=${END_HOLD_TEST:-0}
+case "$END_HOLD_TEST" in 0|1|2|3|4) ;; *) echo "END_HOLD_TEST: 0 to 4, not $END_HOLD_TEST" >&2; exit 2 ;; esac
 STACK_NEG=${STACK_NEG:-none}
+DEBUG_ASSERT=${DEBUG_ASSERT:-0}
+case "$DEBUG_ASSERT" in 0|1) ;; *) echo "DEBUG_ASSERT: 0 or 1, not $DEBUG_ASSERT" >&2; exit 2 ;; esac
+R37_NEG=${R37_NEG:-none}
+case "$R37_NEG" in none|forged_owner) ;; *) echo "R37_NEG: none or forged_owner, not $R37_NEG" >&2; exit 2 ;; esac
 case "$STACK_NEG" in none|no_zero) ;; *) echo "STACK_NEG: none or no_zero, not $STACK_NEG" >&2; exit 2 ;; esac
 PAGE_SELFTEST=${PAGE_SELFTEST:-0}
+STAT_NEG=${STAT_NEG:-0}
+case "$STAT_NEG" in 0|1) ;; *) echo "STAT_NEG: 0 or 1, not $STAT_NEG" >&2; exit 2 ;; esac
 FRAME_SELFTEST=${FRAME_SELFTEST:-0}
 DOMAINS=${DOMAINS:-0}
 case "$DOMAINS" in 0|1) ;; *) echo "DOMAINS: 0 or 1, not $DOMAINS" >&2; exit 2 ;; esac
+if [ "$R37_NEG" != none ] && { [ "$DOMAINS" != 1 ] || [ "$DEVMEM_SELFTEST" != 1 ]; }; then
+  echo "R37_NEG=forged_owner needs DOMAINS=1 and DEVMEM_SELFTEST=1" >&2; exit 2
+fi
 DOM_SELFTEST=${DOM_SELFTEST:-0}
-case "$DOM_SELFTEST" in 0|1|2|3|4) ;; *) echo "DOM_SELFTEST: 0 to 4, not $DOM_SELFTEST" >&2; exit 2 ;; esac
+case "$DOM_SELFTEST" in 0|1|2|3|4|5|6) ;; *) echo "DOM_SELFTEST: 0 to 6, not $DOM_SELFTEST" >&2; exit 2 ;; esac
+FR_NEG=${FR_NEG:-none}
+case "$FR_NEG" in none|heal_before_dead_test) ;; *) echo "FR_NEG: none or heal_before_dead_test, not $FR_NEG" >&2; exit 2 ;; esac
+if [ "$FR_NEG" != none ] && [ "$DOM_SELFTEST" != 6 ]; then
+  echo "FR_NEG goes with DOM_SELFTEST=6" >&2; exit 2
+fi
+PAIR_NEG=${PAIR_NEG:-none}
+case "$PAIR_NEG" in none|name_unchecked) ;; *) echo "PAIR_NEG: none or name_unchecked, not $PAIR_NEG" >&2; exit 2 ;; esac
+if [ "$PAIR_NEG" != none ] && [ "$DOM_SELFTEST" != 6 ]; then
+  echo "PAIR_NEG goes with DOM_SELFTEST=6" >&2; exit 2
+fi
+K7_NEG=${K7_NEG:-none}
+case "$K7_NEG" in
+  none) K7_NEG_N=0 ;; no_home_edge) K7_NEG_N=1 ;;
+  *) echo "K7_NEG: none or no_home_edge, not $K7_NEG" >&2; exit 2 ;;
+esac
+if [ "$K7_NEG_N" != 0 ] && [ "$DOM_SELFTEST" != 6 ]; then
+  echo "K7_NEG goes with DOM_SELFTEST=6" >&2; exit 2
+fi
 if [ "$DOM_SELFTEST" != 0 ] && [ "$DOMAINS" != 1 ]; then
   echo "DOM_SELFTEST needs DOMAINS=1" >&2; exit 2
+fi
+DOMAINS_K6=${DOMAINS_K6:-0}
+case "$DOMAINS_K6" in 0|1) ;; *) echo "DOMAINS_K6: 0 or 1, not $DOMAINS_K6" >&2; exit 2 ;; esac
+if [ "$DOMAINS_K6" = 1 ] && [ "$DOMAINS" != 1 ]; then
+  echo "DOMAINS_K6=1 needs DOMAINS=1" >&2; exit 2
+fi
+K6_NEG=${K6_NEG:-none}
+case "$K6_NEG" in none|no_bump|no_leaf_gen|no_owner_check|owner_first|bme_on|keep_vouched|atc_allow|no_irte_clear|no_msix_mask|stale_target|tt_nonzero|no_park|forced_tearer|forced_holder) ;;
+  *) echo "K6_NEG: none, no_bump, no_leaf_gen, no_owner_check, owner_first, bme_on, keep_vouched, atc_allow, no_irte_clear, no_msix_mask, stale_target, tt_nonzero, no_park, forced_tearer or forced_holder, not $K6_NEG" >&2; exit 2 ;; esac
+# STOP_NEG=no_msi_off (x64; a test image, suffix -stopneg-no_msi_off): the
+# unit-end stop (pci_x64.h, StopHandedOutInterrupts) leaves MSI and MSI-X
+# Enable as they are, so its line says "on" and rtl_irq_test.py fails.
+STOP_NEG=${STOP_NEG:-none}
+case "$STOP_NEG" in none|no_msi_off) ;;
+  *) echo "STOP_NEG: none or no_msi_off, not $STOP_NEG" >&2; exit 2 ;; esac
+K6_END=${K6_END:-none}
+case "$K6_END" in none|stale_leaf|stale_full|wrap_stale|foreign_owner|line_foreign|torn_alive|commit_ln|commit_create) ;;
+  lend_passed|lend_returned|tb_held|qd_tb22|qd_ln19|qd_tbv_enf) ;;
+  *) echo "K6_END: none, stale_leaf, stale_full, wrap_stale, foreign_owner, line_foreign, torn_alive, commit_ln, commit_create, lend_passed, lend_returned, tb_held, qd_tb22, qd_ln19 or qd_tbv_enf, not $K6_END" >&2; exit 2 ;; esac
+if [ "$K6_NEG" = forced_holder ] && [ "$DEBUG_ASSERT" != 1 ]; then
+  echo "K6_NEG=forced_holder needs DEBUG_ASSERT=1 (the bind lock's 1 s assertion)" >&2; exit 2
+fi
+if [ "$K6_NEG" = forced_tearer ]; then
+  if [ "$DOMAINS_K6" != 1 ] || [ "$DEVMEM_SELFTEST" = 1 ]; then
+    echo "K6_NEG=forced_tearer needs DOMAINS_K6=1 and DEVMEM_SELFTEST=0 (a production image)" >&2; exit 2
+  fi
+elif [ "$K6_NEG" = no_owner_check ] && [ "$K6_END" = none ] && [ "$DOMAINS_K6" = 1 ] && [ "${KMSI_SELFTEST:-0}" = 1 ]; then
+  :  # K-MSI: the gate's negative control against KMSI_END=torn_rearm
+elif { [ "$K6_NEG" != none ] || [ "$K6_END" != none ]; } && { [ "$DOMAINS_K6" != 1 ] || [ "$DEVMEM_SELFTEST" != 1 ]; }; then
+  echo "K6_NEG and K6_END need DOMAINS_K6=1 and DEVMEM_SELFTEST=1" >&2; exit 2
+fi
+K6_PROD_RETURN=${K6_PROD_RETURN:-0}
+case "$K6_PROD_RETURN" in 0|1) ;; *) echo "K6_PROD_RETURN: 0 or 1, not $K6_PROD_RETURN" >&2; exit 2 ;; esac
+if [ "$K6_PROD_RETURN" = 1 ] && [ "$DOMAINS_K6" != 1 ]; then
+  echo "K6_PROD_RETURN=1 needs DOMAINS_K6=1" >&2; exit 2
+fi
+DOMAINS_OPASS=${DOMAINS_OPASS:-0}
+case "$DOMAINS_OPASS" in 0|1) ;; *) echo "DOMAINS_OPASS: 0 or 1, not $DOMAINS_OPASS" >&2; exit 2 ;; esac
+if [ "$DOMAINS_OPASS" = 1 ] && [ "$DOMAINS_K6" != 1 ]; then
+  echo "DOMAINS_OPASS=1 needs DOMAINS_K6=1" >&2; exit 2
+fi
+if [ "$DOMAINS_OPASS" != 1 ]; then
+  case "$K6_END" in lend_passed|lend_returned|tb_held|qd_tb22|qd_ln19|qd_tbv_enf)
+    echo "K6_END=$K6_END needs DOMAINS_OPASS=1" >&2; exit 2 ;; esac
+fi
+DOM_RECLAIM=${DOM_RECLAIM:-0}
+case "$DOM_RECLAIM" in 0|1) ;; *) echo "DOM_RECLAIM: 0 or 1, not $DOM_RECLAIM" >&2; exit 2 ;; esac
+if [ "$DOM_RECLAIM" = 1 ] && [ "$DOMAINS_OPASS" != 1 ]; then
+  echo "DOM_RECLAIM=1 needs DOMAINS_OPASS=1" >&2; exit 2
+fi
+DOM_RECLAIM_END=${DOM_RECLAIM_END:-none}
+case "$DOM_RECLAIM_END" in
+  none) DOM_RECLAIM_END_N=0 ;; alive) DOM_RECLAIM_END_N=1 ;; dying) DOM_RECLAIM_END_N=2 ;;
+  early) DOM_RECLAIM_END_N=3 ;; linked) DOM_RECLAIM_END_N=4 ;; given) DOM_RECLAIM_END_N=5 ;; device) DOM_RECLAIM_END_N=6 ;;
+  retired) DOM_RECLAIM_END_N=7 ;;
+  *) echo "DOM_RECLAIM_END: none, alive, dying, early, linked, given, device or retired, not $DOM_RECLAIM_END" >&2; exit 2 ;;
+esac
+if [ "$DOM_RECLAIM_END_N" != 0 ] && { [ "$DOM_RECLAIM" != 1 ] || [ "$DEVMEM_SELFTEST" != 1 ]; }; then
+  echo "DOM_RECLAIM_END needs DOM_RECLAIM=1 and DEVMEM_SELFTEST=1" >&2; exit 2
+fi
+PASS_SWEEP_RACE=${PASS_SWEEP_RACE:-0}
+case "$PASS_SWEEP_RACE" in 0|1) ;; *) echo "PASS_SWEEP_RACE: 0 or 1, not $PASS_SWEEP_RACE" >&2; exit 2 ;; esac
+if [ "$PASS_SWEEP_RACE" = 1 ] && { [ "$DOMAINS_OPASS" != 1 ] || [ "$DEVMEM_SELFTEST" != 1 ]; }; then
+  echo "PASS_SWEEP_RACE=1 needs DOMAINS_OPASS=1 and DEVMEM_SELFTEST=1" >&2; exit 2
 fi
 K5_NEG=${K5_NEG:-none}
 case "$K5_NEG" in
@@ -498,13 +871,34 @@ if [ "$K5_NEG_N" != 0 ] && [ "$DOM_SELFTEST" != 3 ]; then
 fi
 K4_NEG=${K4_NEG:-none}
 case "$K4_NEG" in
-  none) K4_NEG_N=0 ;; no_room_test) K4_NEG_N=1 ;;
-  *) echo "K4_NEG: none or no_room_test, not $K4_NEG" >&2; exit 2 ;;
+  none) K4_NEG_N=0 ;; no_room_test) K4_NEG_N=1 ;; pool_charge) K4_NEG_N=2 ;;
+  *) echo "K4_NEG: none, no_room_test or pool_charge, not $K4_NEG" >&2; exit 2 ;;
 esac
 if [ "$K4_NEG_N" != 0 ] && [ "$DOM_SELFTEST" != 4 ]; then
   echo "K4_NEG goes with DOM_SELFTEST=4" >&2; exit 2
 fi
-if { [ "$DOM_SELFTEST" = 3 ] || [ "$DOM_SELFTEST" = 4 ]; } &&
+DOM_NEG=${DOM_NEG:-none}
+case "$DOM_NEG" in
+  none) DOM_NEG_N=0 ;; handle_no_bit3) DOM_NEG_N=1 ;; spawn_home_self) DOM_NEG_N=2 ;; guard_no_target) DOM_NEG_N=3 ;;
+  build_no_restore) DOM_NEG_N=4 ;; build_no_retest) DOM_NEG_N=5 ;; build_trust_frame) DOM_NEG_N=6 ;;
+  build_brake_home) DOM_NEG_N=7 ;;
+  *) echo "DOM_NEG: none, handle_no_bit3, spawn_home_self, guard_no_target, build_no_restore, build_no_retest, build_trust_frame or build_brake_home, not $DOM_NEG" >&2; exit 2 ;;
+esac
+if [ "$DOM_NEG_N" != 0 ] && [ "$DOM_SELFTEST" != 5 ]; then
+  echo "DOM_NEG goes with DOM_SELFTEST=5" >&2; exit 2
+fi
+# K10_SLOT_FAULT=n (24, 25, 31, 32, 37 or 38; with DOM_SELFTEST=5): after its
+# checks the K10 self-test calls domain kabi slot n in a way that must end the
+# unit with a fault frame naming n (qemu_smoke.py --unit-end fault:n).
+K10_SLOT_FAULT=${K10_SLOT_FAULT:-}
+case "$K10_SLOT_FAULT" in
+  ''|24|25|31|32|37|38) ;;
+  *) echo "K10_SLOT_FAULT: 24, 25, 31, 32, 37 or 38, not $K10_SLOT_FAULT" >&2; exit 2 ;;
+esac
+if [ -n "$K10_SLOT_FAULT" ] && [ "$DOM_SELFTEST" != 5 ]; then
+  echo "K10_SLOT_FAULT goes with DOM_SELFTEST=5" >&2; exit 2
+fi
+if { [ "$DOM_SELFTEST" = 3 ] || [ "$DOM_SELFTEST" = 4 ] || [ "$DOM_SELFTEST" = 5 ]; } &&
    { [ "${THREAD_SELFTEST:-0}" -ge 2 ] || [ "${LINE_SELFTEST:-0}" != 0 ] || [ "${TIMER_SELFTEST:-0}" != 0 ]; }; then
   echo "DOM_SELFTEST=$DOM_SELFTEST replaces the main thread: not with THREAD_SELFTEST >= 2, LINE_SELFTEST or TIMER_SELFTEST" >&2
   exit 2
@@ -529,8 +923,34 @@ case "$THREAD_NEG" in
   drive_no_end) THREAD_NEG_N=6 ;;
   drive_no_mid) THREAD_NEG_N=7 ;;
   drive_sp_lie) THREAD_NEG_N=8 ;;
-  *) echo "THREAD_NEG: none, skip_r12, no_commit, no_preempt, lag_kept, no_charge, drive_no_end, drive_no_mid or drive_sp_lie, not $THREAD_NEG" >&2; exit 2 ;;
+  drive_tf_leak) THREAD_NEG_N=9 ;;
+  drive_no_redrive) THREAD_NEG_N=10 ;;
+  *) echo "THREAD_NEG: none, skip_r12, no_commit, no_preempt, lag_kept, no_charge, drive_no_end, drive_no_mid, drive_sp_lie, drive_tf_leak or drive_no_redrive, not $THREAD_NEG" >&2; exit 2 ;;
 esac
+SCHED_DRIVE=${SCHED_DRIVE:-0}
+case "$SCHED_DRIVE" in
+  0|1) ;;
+  *) echo "SCHED_DRIVE: 0 or 1, not $SCHED_DRIVE" >&2; exit 2 ;;
+esac
+if [ "$SCHED_DRIVE" = 1 ]; then
+  if [ -n "${DRIVE_POLICY:-}" ] && [ "$DRIVE_POLICY" != always ]; then
+    echo "SCHED_DRIVE=1 implies DRIVE_POLICY=always, not $DRIVE_POLICY" >&2; exit 2
+  fi
+  DRIVE_POLICY=always
+fi
+SCHED_DRIVE_BLOCKS=${SCHED_DRIVE_BLOCKS:-8}
+if ! [[ "$SCHED_DRIVE_BLOCKS" =~ ^[0-9]{1,7}$ ]] || [ "$((10#$SCHED_DRIVE_BLOCKS))" -lt 1 ] ||
+    [ "$((10#$SCHED_DRIVE_BLOCKS))" -gt 1000000 ]; then
+  echo "SCHED_DRIVE_BLOCKS: 1 to 1000000, not $SCHED_DRIVE_BLOCKS" >&2; exit 2
+fi
+SCHED_DRIVE_SEED=${SCHED_DRIVE_SEED:-1}
+if ! [[ "$SCHED_DRIVE_SEED" =~ ^[0-9]{1,10}$ ]] || [ "$((10#$SCHED_DRIVE_SEED))" -lt 1 ] ||
+    [ "$((10#$SCHED_DRIVE_SEED))" -gt 4294967295 ]; then
+  echo "SCHED_DRIVE_SEED: 1 to 4294967295, not $SCHED_DRIVE_SEED" >&2; exit 2
+fi
+if [ "$THREAD_NEG_N" = 10 ] && [ "$SCHED_DRIVE" != 1 ]; then
+  echo "THREAD_NEG=drive_no_redrive goes with SCHED_DRIVE=1" >&2; exit 2
+fi
 DRIVE_POLICY=${DRIVE_POLICY:-}
 case "$DRIVE_POLICY" in
   "") DRIVE_POLICY_N=0 ;;
@@ -548,6 +968,38 @@ DRIVE_CYCLE_US=${DRIVE_CYCLE_US:-4000}
 if ! [[ "$DRIVE_CYCLE_US" =~ ^[0-9]{1,7}$ ]] || [ "$((10#$DRIVE_CYCLE_US))" -lt 2 ] ||
     [ "$((10#$DRIVE_CYCLE_US))" -gt 1000000 ]; then
   echo "DRIVE_CYCLE_US: 2 to 1000000, not $DRIVE_CYCLE_US" >&2; exit 2
+fi
+DRIVE_STEP=${DRIVE_STEP:-}
+case "$DRIVE_STEP" in
+  "") DRIVE_STEP_N=0 ;;
+  on) DRIVE_STEP_N=1 ;;
+  all) DRIVE_STEP_N=2 ;;
+  refuse) DRIVE_STEP_N=3 ;;
+  *) echo "DRIVE_STEP: on, all or refuse (or unset), not $DRIVE_STEP" >&2; exit 2 ;;
+esac
+DRIVE_STEP_MAX=${DRIVE_STEP_MAX:-1024}
+if ! [[ "$DRIVE_STEP_MAX" =~ ^[0-9]{1,7}$ ]] || [ "$((10#$DRIVE_STEP_MAX))" -lt 1 ] ||
+    [ "$((10#$DRIVE_STEP_MAX))" -gt 1000000 ]; then
+  echo "DRIVE_STEP_MAX: 1 to 1000000, not $DRIVE_STEP_MAX" >&2; exit 2
+fi
+if [ "$DRIVE_STEP_N" != 0 ] && [ "$DRIVE_POLICY_N" != 2 ] && [ "$DRIVE_POLICY_N" != 3 ]; then
+  echo "DRIVE_STEP goes with DRIVE_POLICY=always or in-cycle" >&2; exit 2
+fi
+DRIVE_STEP_PROBE=${DRIVE_STEP_PROBE:-}
+case "$DRIVE_STEP_PROBE" in
+  "") DRIVE_STEP_PROBE_N=0 ;;
+  force) DRIVE_STEP_PROBE_N=1 ;;
+  both) DRIVE_STEP_PROBE_N=2 ;;
+  *) echo "DRIVE_STEP_PROBE: force or both (or unset), not $DRIVE_STEP_PROBE" >&2; exit 2 ;;
+esac
+if [ "$DRIVE_STEP_PROBE_N" = 1 ] && [ "$DRIVE_STEP_N" != 1 ]; then
+  echo "DRIVE_STEP_PROBE=force goes with DRIVE_STEP=on" >&2; exit 2
+fi
+if [ "$DRIVE_STEP_PROBE_N" = 2 ] && { [ "$DRIVE_STEP_N" != 2 ] || [ "$SCHED_DRIVE" = 1 ]; }; then
+  echo "DRIVE_STEP_PROBE=both goes with DRIVE_STEP=all, without SCHED_DRIVE" >&2; exit 2
+fi
+if [ "$THREAD_NEG_N" = 9 ] && [ "$DRIVE_STEP_N" = 0 ]; then
+  echo "THREAD_NEG=drive_tf_leak goes with DRIVE_STEP" >&2; exit 2
 fi
 if [ "$THREAD_NEG_N" = 7 ] && [ "$DRIVE_POLICY_N" != 2 ] && [ "$DRIVE_POLICY_N" != 3 ]; then
   echo "THREAD_NEG=drive_no_mid goes with DRIVE_POLICY=in-cycle or always" >&2; exit 2
@@ -593,6 +1045,34 @@ TIMER_LAPIC=${TIMER_LAPIC:-0}
 if [ "$TIMER_LAPIC" != 0 ] && [ "$TIMER_LAPIC" != 1 ]; then
   echo "TIMER_LAPIC: 0 or 1, not $TIMER_LAPIC" >&2; exit 2
 fi
+THREADS_SMP=${THREADS_SMP:-0}
+SMP_SELFTEST=${SMP_SELFTEST:-0}
+SMP_NEG=${SMP_NEG:-none}
+SMP_BOUND_MS=${SMP_BOUND_MS:-1000}
+case "$THREADS_SMP" in 0|1) ;; *) echo "THREADS_SMP: 0 or 1, not $THREADS_SMP" >&2; exit 2 ;; esac
+case "$SMP_SELFTEST" in 0|1) ;; *) echo "SMP_SELFTEST: 0 or 1, not $SMP_SELFTEST" >&2; exit 2 ;; esac
+case "$SMP_NEG" in none|no_ipi|masked_call|locked_round|switch_locked) ;; *) echo "SMP_NEG: none, no_ipi, masked_call, locked_round or switch_locked, not $SMP_NEG" >&2; exit 2 ;; esac
+if [ "$SMP_NEG" = switch_locked ] && [ "${THREAD_COMPUTE:-0}" != 1 ]; then
+  echo "SMP_NEG=switch_locked needs THREAD_COMPUTE=1" >&2; exit 2
+fi
+if ! [[ "$SMP_BOUND_MS" =~ ^[1-9][0-9]{0,5}$ ]]; then
+  echo "SMP_BOUND_MS: 1 to 999999, not $SMP_BOUND_MS" >&2; exit 2
+fi
+if [ "$THREADS_SMP" = 0 ] && { [ "$SMP_SELFTEST" != 0 ] || [ "$SMP_NEG" != none ]; }; then
+  echo "SMP_SELFTEST and SMP_NEG need THREADS_SMP=1" >&2; exit 2
+fi
+if [ "$SMP_NEG" != none ] && [ "$SMP_SELFTEST" = 0 ]; then
+  echo "SMP_NEG needs SMP_SELFTEST=1" >&2; exit 2
+fi
+if [ "$LINE_STOP_TEST" != 0 ] && { [ "$THREADS_SMP" = 1 ] || [ "$END_HOLD_TEST" = 3 ] || [ "$END_HOLD_TEST" = 4 ] || [ "$RAW_UNIT_LINES" != 1 ]; }; then
+  echo "LINE_STOP_TEST: needs RAW_UNIT_LINES=1, not with THREADS_SMP=1 or END_HOLD_TEST=3/4 (CPU 1 is the test's)" >&2; exit 2
+fi
+if [ "$THREADS_SMP" = 1 ] && { [ "$END_HOLD_TEST" = 3 ] || [ "$END_HOLD_TEST" = 4 ]; }; then
+  echo "THREADS_SMP=1: not with END_HOLD_TEST=3 or 4 (CPU 1 holds the lock outside the scheduler)" >&2; exit 2
+fi
+if [ "$THREADS_SMP" = 1 ] && [ "$DOM_SELFTEST" = 3 ]; then
+  echo "THREADS_SMP=1: not with DOM_SELFTEST=3 (its APs stay in the kill test)" >&2; exit 2
+fi
 PARK_TEST_TICKS=${PARK_TEST_TICKS:-0}
 if ! [[ "$PARK_TEST_TICKS" =~ ^[0-9]{1,6}$ ]]; then
   echo "PARK_TEST_TICKS: 0 to 999999, not $PARK_TEST_TICKS" >&2; exit 2
@@ -621,11 +1101,12 @@ case "$RAW_UNIT_START" in
   virtio-net) RAW_UNIT_START_KIND=1 ;;
   rtl8168) RAW_UNIT_START_KIND=2 ;;
   fnpkg) RAW_UNIT_START_KIND=3 ;;
-  *) echo "RAW_UNIT_START: none, virtio-net, rtl8168 or fnpkg, not $RAW_UNIT_START" >&2; exit 2 ;;
+  fnpkg2) RAW_UNIT_START_KIND=4 ;;
+  *) echo "RAW_UNIT_START: none, virtio-net, rtl8168, fnpkg or fnpkg2, not $RAW_UNIT_START" >&2; exit 2 ;;
 esac
 # The starts that take the Realtek function (FindRtl8168, FindFnPkgFunction).
 RTL_START=0
-case "$RAW_UNIT_START" in rtl8168|fnpkg) RTL_START=1 ;; esac
+case "$RAW_UNIT_START" in rtl8168|fnpkg|fnpkg2) RTL_START=1 ;; esac
 RTL_CHIP=${RTL_CHIP:-8168}
 case "$RTL_CHIP" in
   8168|8125) ;;
@@ -675,6 +1156,132 @@ if [ -n "$RTL_FUNCTION" ]; then
   RTL_FUNCTION_FLAGS=(-DKRAKEN_RTL_FUNCTION=1 "-DKRAKEN_RTL_FUNCTION_BUS=0x${BASH_REMATCH[1]}"
                       "-DKRAKEN_RTL_FUNCTION_DEV=0x${BASH_REMATCH[2]}"
                       "-DKRAKEN_RTL_FUNCTION_FN=${BASH_REMATCH[3]}")
+fi
+# K-MSI (FNPKG_FUNCTION, LINE_STORM*, KMSI_*; documented above).
+FNPKG_FUNCTION=${FNPKG_FUNCTION:-}
+KMSI_FLAGS=()
+if [ -n "$FNPKG_FUNCTION" ]; then
+  if ! [[ "$FNPKG_FUNCTION" =~ ^([0-9a-fA-F]{2}):([01][0-9a-fA-F])\.([0-7])$ ]]; then
+    echo "FNPKG_FUNCTION: bus:device.function in hex (as 00:03.0), not $FNPKG_FUNCTION" >&2; exit 2
+  fi
+  if { [ "${RAW_UNIT_START:-}" != fnpkg ] && [ "${RAW_UNIT_START:-}" != fnpkg2 ]; } || [ "$RTL_MSIX" = 1 ] ||
+     [ -n "$RTL_FUNCTION" ]; then
+    echo "FNPKG_FUNCTION: only with RAW_UNIT_START=fnpkg or fnpkg2 and RTL_IRQ=msi, without RTL_FUNCTION" >&2; exit 2
+  fi
+  KMSI_FLAGS+=(-DKRAKEN_FNPKG_FUNCTION=1 "-DKRAKEN_FNPKG_FUNCTION_BUS=0x${BASH_REMATCH[1]}"
+               "-DKRAKEN_FNPKG_FUNCTION_DEV=0x${BASH_REMATCH[2]}" "-DKRAKEN_FNPKG_FUNCTION_FN=${BASH_REMATCH[3]}")
+fi
+LINE_STORM_LIMIT=${LINE_STORM_LIMIT:-0}
+LINE_STORM=${LINE_STORM:-report}
+if ! [[ "$LINE_STORM_LIMIT" =~ ^[0-9]{1,6}$ ]]; then
+  echo "LINE_STORM_LIMIT: a count (0: no storm bound), not $LINE_STORM_LIMIT" >&2; exit 2
+fi
+case "$LINE_STORM" in report|enforce) ;; *) echo "LINE_STORM: report or enforce, not $LINE_STORM" >&2; exit 2 ;; esac
+if [ "$((10#$LINE_STORM_LIMIT))" != 0 ]; then
+  if [ -z "$FNPKG_FUNCTION" ] || [ "$RAW_UNIT_LINES" != 1 ] || [ "$RAW_UNIT_START" = fnpkg2 ]; then
+    echo "LINE_STORM_LIMIT: only with RAW_UNIT_START=fnpkg, FNPKG_FUNCTION and RAW_UNIT_LINES=1" >&2; exit 2
+  fi
+  LINE_STORM_US=${LINE_STORM_US:-$(( 10#${TIMER_LINE_US:-0} != 0 ? 10#${TIMER_LINE_US:-0} : 1000 ))}
+  if ! [[ "$LINE_STORM_US" =~ ^[0-9]{1,7}$ ]] || [ "$((10#$LINE_STORM_US))" = 0 ]; then
+    echo "LINE_STORM_US: a window in microseconds, not $LINE_STORM_US" >&2; exit 2
+  fi
+  KMSI_FLAGS+=("-DKRAKEN_LINE_STORM_LIMIT=$((10#$LINE_STORM_LIMIT))" "-DKRAKEN_LINE_STORM_US=$((10#$LINE_STORM_US))"
+               "-DKRAKEN_LINE_STORM_ENFORCE=$([ "$LINE_STORM" = enforce ] && echo 1 || echo 0)")
+elif [ "$LINE_STORM" != report ] || [ -n "${LINE_STORM_US:-}" ]; then
+  echo "LINE_STORM, LINE_STORM_US: only with LINE_STORM_LIMIT" >&2; exit 2
+fi
+KMSI_SELFTEST=${KMSI_SELFTEST:-0}
+KMSI_END=${KMSI_END:-none}
+KMSI_NEG=${KMSI_NEG:-none}
+case "$KMSI_SELFTEST" in 0|1) ;; *) echo "KMSI_SELFTEST: 0 or 1, not $KMSI_SELFTEST" >&2; exit 2 ;; esac
+case "$KMSI_END" in
+  none) ;; rearm_race) KMSI_FLAGS+=(-DKRAKEN_KMSI_END=1) ;; bind_race) KMSI_FLAGS+=(-DKRAKEN_KMSI_END=2) ;;
+  torn_rearm) KMSI_FLAGS+=(-DKRAKEN_KMSI_END=3) ;;
+  *) echo "KMSI_END: none, rearm_race, bind_race or torn_rearm, not $KMSI_END" >&2; exit 2 ;;
+esac
+if [ "$KMSI_SELFTEST" = 1 ]; then
+  if [ "$LINE_STORM" != enforce ] || [ "$((10#$LINE_STORM_LIMIT))" = 0 ] || [ "${DOMAINS_K6:-0}" != 1 ]; then
+    echo "KMSI_SELFTEST=1: only with FNPKG_FUNCTION, LINE_STORM_LIMIT, LINE_STORM=enforce and DOMAINS_K6=1" >&2; exit 2
+  fi
+  KMSI_FLAGS+=(-DKRAKEN_KMSI_SELFTEST=1)
+elif [ "$KMSI_END" != none ]; then
+  echo "KMSI_END: only with KMSI_SELFTEST=1" >&2; exit 2
+fi
+case "$KMSI_NEG" in
+  none) ;;
+  no_msi_off|no_step2b) [ "${DOMAINS_K6:-0}" = 1 ] || { echo "KMSI_NEG=$KMSI_NEG: only with DOMAINS_K6=1" >&2; exit 2; } ;;
+  no_mask|maskbit_only|allow_raise|count_wake|no_strip|rearm_no_torn|keep_closure)
+    [ "$((10#$LINE_STORM_LIMIT))" != 0 ] || { echo "KMSI_NEG=$KMSI_NEG: only with LINE_STORM_LIMIT" >&2; exit 2; } ;;
+  vendor_walk) [ -n "$FNPKG_FUNCTION" ] || { echo "KMSI_NEG=vendor_walk: only with FNPKG_FUNCTION" >&2; exit 2; } ;;
+  *) echo "KMSI_NEG: none, no_msi_off, no_step2b, no_mask, maskbit_only, allow_raise, count_wake, no_strip, rearm_no_torn, keep_closure or vendor_walk, not $KMSI_NEG" >&2; exit 2 ;;
+esac
+[ "$KMSI_NEG" = none ] || KMSI_FLAGS+=("-DKRAKEN_KMSI_NEG_$(echo "$KMSI_NEG" | tr a-z A-Z)=1")
+# Two functions: fnpkg2's second function, the pool split and their
+# self-test. Nothing of it reaches a build without fnpkg2 or D2_SELFTEST=1.
+D2_SELFTEST=${D2_SELFTEST:-0}
+case "$D2_SELFTEST" in 0|1) ;; *) echo "D2_SELFTEST: 0 or 1, not $D2_SELFTEST" >&2; exit 2 ;; esac
+DEVMEM_SPLIT_A=${DEVMEM_SPLIT_A:-0}
+if ! [[ "$DEVMEM_SPLIT_A" =~ ^[0-9]{1,4}$ ]]; then
+  echo "DEVMEM_SPLIT_A: a count of 2 MiB units (0: half), not $DEVMEM_SPLIT_A" >&2; exit 2
+fi
+RTL_FUNCTION2=${RTL_FUNCTION2:-}
+D2=0
+D2_FLAGS=()
+if [ "$RAW_UNIT_START" = fnpkg2 ] || [ "$D2_SELFTEST" = 1 ]; then
+  D2=1
+  D2_FLAGS=(-DKRAKEN_D2=1 "-DKRAKEN_D2_SELFTEST=$D2_SELFTEST" "-DKRAKEN_DEVMEM_SPLIT_A=$((10#$DEVMEM_SPLIT_A))")
+fi
+# D2_FORGE=1 (fnpkg2 with RTL_IRQ=msix only): the cross-domain interrupt forge before the unit
+# runs (stub_x64.cc D2ForgeRun). Builds into .lake/efi/x64[...]-d2-d2forge/.
+D2_FORGE=${D2_FORGE:-0}
+case "$D2_FORGE" in 0|1) ;; *) echo "D2_FORGE: 0 or 1, not $D2_FORGE" >&2; exit 2 ;; esac
+if [ "$D2_FORGE" = 1 ]; then
+  if [ "$RAW_UNIT_START" != fnpkg2 ] || [ "${RTL_IRQ:-msi}" != msix ]; then
+    echo "D2_FORGE=1: only with RAW_UNIT_START=fnpkg2 and RTL_IRQ=msix" >&2; exit 2
+  fi
+  D2_FLAGS+=(-DKRAKEN_D2_FORGE=1)
+fi
+if [ "$D2_SELFTEST" = 1 ] && [ "${DEVMEM_SELFTEST:-0}" != 1 ]; then
+  echo "D2_SELFTEST=1: only with DEVMEM_SELFTEST=1" >&2; exit 2
+fi
+if [ "$DEVMEM_SPLIT_A" != 0 ] && [ "$D2" != 1 ]; then
+  echo "DEVMEM_SPLIT_A: only with RAW_UNIT_START=fnpkg2 or D2_SELFTEST=1" >&2; exit 2
+fi
+FNPKG_FUNCTION2=${FNPKG_FUNCTION2:-}
+FNPKG2_NEG=${FNPKG2_NEG:-none}
+case "$FNPKG2_NEG" in none|first) ;; *) echo "FNPKG2_NEG: none or first, not $FNPKG2_NEG" >&2; exit 2 ;; esac
+if [ "$RAW_UNIT_START" = fnpkg2 ] && [ -n "$FNPKG_FUNCTION" ]; then
+  # Both functions by address: never one by address and one by the Realtek walk.
+  if [ -n "$RTL_FUNCTION2" ]; then
+    echo "RTL_FUNCTION2: not with FNPKG_FUNCTION (fnpkg2 with FNPKG_FUNCTION takes FNPKG_FUNCTION2)" >&2; exit 2
+  fi
+  if ! [[ "$FNPKG_FUNCTION2" =~ ^([0-9a-fA-F]{2}):([01][0-9a-fA-F])\.([0-7])$ ]]; then
+    echo "FNPKG_FUNCTION2: required with RAW_UNIT_START=fnpkg2 and FNPKG_FUNCTION, bus:device.function in hex (as 00:06.0), not '$FNPKG_FUNCTION2'" >&2
+    exit 2
+  fi
+  D2_FLAGS+=(-DKRAKEN_FNPKG_FUNCTION2=1 "-DKRAKEN_FNPKG_FUNCTION2_BUS=0x${BASH_REMATCH[1]}"
+             "-DKRAKEN_FNPKG_FUNCTION2_DEV=0x${BASH_REMATCH[2]}" "-DKRAKEN_FNPKG_FUNCTION2_FN=${BASH_REMATCH[3]}")
+  if [ "${FNPKG_FUNCTION,,}" = "${FNPKG_FUNCTION2,,}" ]; then
+    echo "FNPKG_FUNCTION2: the same function as FNPKG_FUNCTION ($FNPKG_FUNCTION)" >&2; exit 2
+  fi
+  [ "$FNPKG2_NEG" = first ] && D2_FLAGS+=(-DKRAKEN_FNPKG2_NEG_FIRST=1)
+elif [ -n "$FNPKG_FUNCTION2" ]; then
+  echo "FNPKG_FUNCTION2: only with RAW_UNIT_START=fnpkg2 and FNPKG_FUNCTION" >&2; exit 2
+elif [ "$RAW_UNIT_START" = fnpkg2 ]; then
+  if ! [[ "$RTL_FUNCTION2" =~ ^([0-9a-fA-F]{2}):([01][0-9a-fA-F])\.([0-7])$ ]]; then
+    echo "RTL_FUNCTION2: required with RAW_UNIT_START=fnpkg2, bus:device.function in hex (as 02:00.0), not '$RTL_FUNCTION2'" >&2
+    exit 2
+  fi
+  D2_FLAGS+=("-DKRAKEN_RTL_FUNCTION2_BUS=0x${BASH_REMATCH[1]}" "-DKRAKEN_RTL_FUNCTION2_DEV=0x${BASH_REMATCH[2]}"
+             "-DKRAKEN_RTL_FUNCTION2_FN=${BASH_REMATCH[3]}")
+  if [ "${RTL_FUNCTION,,}" = "${RTL_FUNCTION2,,}" ]; then
+    echo "RTL_FUNCTION2: the same function as RTL_FUNCTION ($RTL_FUNCTION)" >&2; exit 2
+  fi
+elif [ -n "$RTL_FUNCTION2" ]; then
+  echo "RTL_FUNCTION2: only with RAW_UNIT_START=fnpkg2" >&2; exit 2
+fi
+if [ "$FNPKG2_NEG" != none ] && [ -z "$FNPKG_FUNCTION2" ]; then
+  echo "FNPKG2_NEG: only with FNPKG_FUNCTION2" >&2; exit 2
 fi
 
 CFLAGS_COMMON=(
@@ -746,26 +1353,55 @@ isa_config() {
   srcs=(stub debug "stub_$1")
   if [ "$1" = x64 ]; then
     srcs+=(x64_mmu runtime_x64 thread_x64 sched_eevdf stack_x64 pci_x64 dmar_x64 devmem_x64 board_check_x64 gctab_x64 gcroots_x64 irq_x64 line_x64 page_alloc_x64 frame_alloc_x64)
-    # DOMAINS=1 (x64; stub/domain_x64.h): the domain
+    # DOMAINS=1 (x64; DOMAINS stage 1, K1: stub/domain_x64.h): the domain
     # record, the record space and the root domain (-dom). Without it no
     # flag and no source is added, so no object changes.
-    # DOM_SELFTEST=1 (-domtest): the domain self-test (encodings, refusals,
+    # DOM_SELFTEST=1 (-domtest): the K1 self-test (encodings, refusals,
     # per-creator slab pages); 2 (-domtest2): its negative control (the
     # record-base check skipped: the interior-offset refusal must FAIL);
-    # 3 (-domtest3): the boot self-test, then the kill self-test in place
+    # 3 (-domtest3): the boot self-test, then the K5 kill self-test in place
     # of the unit's main thread (stub/dom_kill_selftest_x64.cc; its k1 step
     # needs an AP). K5_NEG=no_reap_pick (-k5neg1) and no_recheck (-k5neg2),
     # with DOM_SELFTEST=3: its negative controls (KRAKEN_K5_NEG).
-    # 4 (-domtest4): the allocation self-test in place of the unit's
+    # 4 (-domtest4): the K4 allocation self-test in place of the unit's
     # main thread (stub/dom_alloc_selftest_x64.cc); K4_NEG=no_room_test
-    # (-k4neg1), with it: its negative control (KRAKEN_K4_NEG).
+    # (-k4neg1) and pool_charge (-k4neg2), with it: its negative controls
+    # (KRAKEN_K4_NEG).
+    # 5 (-domtest5): the boot self-test, then the K10a handle-routine
+    # self-test in place of the unit's main thread
+    # (stub/dom_k10_selftest_x64.cc). DOM_NEG=handle_no_bit3 (-domneg1),
+    # spawn_home_self (-domneg2) and guard_no_target (-domneg3), with
+    # DOM_SELFTEST=5: its negative controls
+    # (KRAKEN_DOM_NEG). The K10 routines (stub/dom_k10_x64.cc) are in every
+    # DOMAINS image.
     if [ "$DOMAINS" = 1 ]; then
       d=$d-dom
-      srcs+=(domain_x64 dom_alloc_x64)
+      srcs+=(domain_x64 dom_alloc_x64 dom_k10_x64 dom_unit_x64)  # dom_unit_x64: K7b, the loader's .scc_dom carrier (trusted)
       cflags+=(-DKRAKEN_DOMAINS=1)
       if [ "$DOM_SELFTEST" != 0 ]; then
-        case "$DOM_SELFTEST" in 2) d=$d-domtest2 ;; 3) d=$d-domtest3 ;; 4) d=$d-domtest4 ;; *) d=$d-domtest ;; esac
+        case "$DOM_SELFTEST" in 2) d=$d-domtest2 ;; 3) d=$d-domtest3 ;; 4) d=$d-domtest4 ;; 5) d=$d-domtest5 ;; 6) d=$d-domtest6 ;; *) d=$d-domtest ;; esac
         cflags+=("-DKRAKEN_DOM_SELFTEST=$DOM_SELFTEST")
+        # 6 (-domtest6): the boot self-test, then the K7a marker-core self-test over C-built
+        # heaps (stub/domgc_x64.cc, stub/dom_gc_selftest_x64.cc); FR_NEG=heal_before_dead_test
+        # (-frneg): its negative control (a dead pair's target followed before the name test).
+        # PAIR_NEG=name_unchecked (-pairneg): the negative control for the pair read (the refusal of
+        # a pair whose name changed between the classifying read and the 16-byte load left out).
+        if [ "$DOM_SELFTEST" = 6 ]; then
+          srcs+=(domgc_x64 dom_gc_selftest_x64)
+          if [ "$PAIR_NEG" != none ]; then
+            d=$d-pairneg
+            cflags+=(-DKRAKEN_PAIR_NEG=1)
+          fi
+          if [ "$FR_NEG" != none ]; then
+            d=$d-frneg
+            cflags+=(-DKRAKEN_FR_NEG=1)
+          fi
+          # K7_NEG=no_home_edge (-k7neg1): a thread root no longer keeps its HOME record alive
+          if [ "$K7_NEG_N" != 0 ]; then
+            d=$d-k7neg$K7_NEG_N
+            cflags+=("-DKRAKEN_K7_NEG=$K7_NEG_N")
+          fi
+        fi
         if [ "$DOM_SELFTEST" = 3 ]; then
           srcs+=(dom_kill_selftest_x64)
           if [ "$K5_NEG_N" != 0 ]; then
@@ -778,6 +1414,17 @@ isa_config() {
           if [ "$K4_NEG_N" != 0 ]; then
             d=$d-k4neg$K4_NEG_N
             cflags+=("-DKRAKEN_K4_NEG=$K4_NEG_N")
+          fi
+        fi
+        if [ "$DOM_SELFTEST" = 5 ]; then
+          srcs+=(dom_k10_selftest_x64)
+          if [ "$DOM_NEG_N" != 0 ]; then
+            d=$d-domneg$DOM_NEG_N
+            cflags+=("-DKRAKEN_DOM_NEG=$DOM_NEG_N")
+          fi
+          if [ -n "$K10_SLOT_FAULT" ]; then
+            d=$d-slotfault$K10_SLOT_FAULT
+            cflags+=("-DKRAKEN_K10_SLOT_FAULT=$K10_SLOT_FAULT")
           fi
         fi
       fi
@@ -816,12 +1463,16 @@ isa_config() {
       d=$d-irqpf
     fi
     cflags+=("-DKRAKEN_IRQ_SELFTEST=$IRQ_SELFTEST")
-    if [ "$IR_SELFTEST" = 1 ]; then
-      d=$d-irremap
+    if [ "$IR_SELFTEST" = 1 ] || [ "$IR_SELFTEST" = 3 ]; then
+      if [ "$IR_SELFTEST" = 1 ]; then d=$d-irremap; else d=$d-irblock; fi
       srcs+=(ir_selftest_x64)
+      case "$DMAR_NEG" in
+        ir_other) d=$d-dmarneg-ir_other; cflags+=("-DKRAKEN_DMAR_NEG=1") ;;
+        other_unit) d=$d-dmarneg-other_unit; cflags+=("-DKRAKEN_DMAR_NEG=2") ;;
+      esac
     elif [ "$IR_SELFTEST" = 2 ]; then
-      if [ "$RAW_UNIT_START" != rtl8168 ]; then
-        echo "IR_SELFTEST=2: only with RAW_UNIT_START=rtl8168" >&2
+      if [ "$RAW_UNIT_START" != rtl8168 ] && { [ -z "$FNPKG_FUNCTION" ] || [ "$RAW_UNIT_START" = fnpkg2 ]; }; then
+        echo "IR_SELFTEST=2: only with RAW_UNIT_START=rtl8168, or fnpkg with FNPKG_FUNCTION" >&2
         exit 2
       fi
       d=$d-irforge
@@ -848,6 +1499,10 @@ isa_config() {
       d=$d-reginval
     fi
     cflags+=("-DKRAKEN_DMAR_FORCE_REGISTER_INVAL=$DMAR_FORCE_REGISTER_INVAL")
+    if [ "$DMAR_FW_QI_TEST" != 0 ]; then
+      d=$d-fwqi$DMAR_FW_QI_TEST
+      cflags+=("-DKRAKEN_DMAR_FW_QI_TEST=$DMAR_FW_QI_TEST")
+    fi
     cflags+=("-DKRAKEN_DMAR_RMRR_PROBE=$DMAR_RMRR_PROBE")
     cflags+=("-DKRAKEN_DMAR_PROBE_RESET=$DMAR_PROBE_RESET")
     cflags+=("-DKRAKEN_DMAR_ALL_UNITS=$DMAR_ALL_UNITS")
@@ -870,6 +1525,14 @@ isa_config() {
       d=$d-unpark$UNPARK_SELFTEST
     fi
     cflags+=("-DKRAKEN_UNPARK_SELFTEST=$UNPARK_SELFTEST")
+    if [ "$LINE_STOP_TEST" != 0 ]; then
+      d=$d-linestop$LINE_STOP_TEST
+      cflags+=("-DKRAKEN_LINE_STOP_TEST=$LINE_STOP_TEST")
+    fi
+    if [ "$END_HOLD_TEST" != 0 ]; then
+      d=$d-endhold$END_HOLD_TEST
+      cflags+=("-DKRAKEN_END_HOLD_TEST=$END_HOLD_TEST")
+    fi
     if [ "$PAGE_SELFTEST" = 1 ]; then
       d=$d-pagetest
     elif [ "$PAGE_SELFTEST" = 2 ]; then
@@ -884,6 +1547,63 @@ isa_config() {
       d=$d-frametest2
     fi
     cflags+=("-DKRAKEN_FRAME_SELFTEST=$FRAME_SELFTEST")
+    if [ "$R37_NEG" = forged_owner ]; then
+      d=$d-r37neg
+      cflags+=(-DKRAKEN_R37_NEG=1)
+    fi
+    if [ "$DOMAINS_K6" = 1 ]; then
+      d=$d-k6
+      cflags+=(-DKRAKEN_DOMAINS_K6=1)
+      if [ "$K6_NEG" != none ]; then
+        d=$d-k6neg-$K6_NEG
+        cflags+=("-DKRAKEN_K6_NEG_$(echo "$K6_NEG" | tr a-z A-Z)=1")
+      fi
+      case "$K6_END" in
+        stale_leaf) cflags+=(-DKRAKEN_K6_END=1) ;;
+        stale_full) cflags+=(-DKRAKEN_K6_END=2) ;;
+        wrap_stale) cflags+=(-DKRAKEN_K6_END=3) ;;
+        foreign_owner) cflags+=(-DKRAKEN_K6_END=4) ;;
+        line_foreign) cflags+=(-DKRAKEN_K6_END=5) ;;
+        torn_alive) cflags+=(-DKRAKEN_K6_END=6) ;;
+        commit_ln) cflags+=(-DKRAKEN_K6_END=7) ;;
+        commit_create) cflags+=(-DKRAKEN_K6_END=8) ;;
+        lend_passed) cflags+=(-DKRAKEN_K6_END=9) ;;
+        lend_returned) cflags+=(-DKRAKEN_K6_END=10) ;;
+        tb_held) cflags+=(-DKRAKEN_K6_END=11) ;;
+        qd_tb22) cflags+=(-DKRAKEN_K6_END=12) ;;
+        qd_ln19) cflags+=(-DKRAKEN_K6_END=13) ;;
+        qd_tbv_enf) cflags+=(-DKRAKEN_K6_END=14) ;;
+      esac
+      if [ "$K6_PROD_RETURN" = 1 ]; then
+        d=$d-k6prodret
+        cflags+=(-DKRAKEN_K6_PROD_RETURN=1)
+      fi
+      [ "$K6_END" != none ] && d=$d-k6end-$K6_END
+      if [ "$DOMAINS_OPASS" = 1 ]; then
+        d=$d-opass
+        cflags+=(-DKRAKEN_DOMAINS_OPASS=1)
+      fi
+      if [ "$DOM_RECLAIM" = 1 ]; then
+        d=$d-reclaim
+        cflags+=(-DKRAKEN_DOM_RECLAIM=1)
+        if [ "$DOM_RECLAIM_END_N" != 0 ]; then
+          d=$d-reclaimend-$DOM_RECLAIM_END
+          cflags+=("-DKRAKEN_DOM_RECLAIM_END=$DOM_RECLAIM_END_N")
+        fi
+      fi
+      if [ "$PASS_SWEEP_RACE" = 1 ]; then
+        d=$d-sweeprace
+        cflags+=(-DKRAKEN_PASS_SWEEP_RACE=1)
+      fi
+    fi
+    if [ "$STAT_NEG" = 1 ]; then
+      d=$d-statneg
+      cflags+=(-DKRAKEN_STAT_NEG=1)
+    fi
+    if [ "$DEBUG_ASSERT" = 1 ]; then
+      d=$d-dbgassert
+      cflags+=(-DKRAKEN_DEBUG_ASSERT=1)
+    fi
     if [ "$STACK_NEG" = no_zero ]; then
       d=$d-nozero
       cflags+=(-DKRAKEN_STACK_NO_ZERO=1)
@@ -922,6 +1642,21 @@ isa_config() {
     if [ "$TIMER_LAPIC" = 1 ]; then
       d=$d-lapic
     fi
+    if [ "$THREADS_SMP" = 1 ]; then
+      d=$d-smp
+      srcs+=(smp_x64)
+      cflags+=("-DKRAKEN_THREADS_SMP=1" "-DKRAKEN_SMP_BOUND_MS=$((10#$SMP_BOUND_MS))")
+      if [ "$SMP_SELFTEST" = 1 ]; then
+        d=$d-smptest
+        cflags+=("-DKRAKEN_SMP_SELFTEST=1")
+      fi
+      case "$SMP_NEG" in
+        no_ipi) d=$d-smpnoipi; cflags+=("-DKRAKEN_SMP_NEG=1") ;;
+        masked_call) d=$d-smpmasked; cflags+=("-DKRAKEN_SMP_NEG=2") ;;
+        locked_round) d=$d-smplocked; cflags+=("-DKRAKEN_SMP_NEG=3") ;;
+        switch_locked) d=$d-smpswitchlocked; cflags+=("-DKRAKEN_SMP_NEG=4") ;;
+      esac
+    fi
     if [ "$((10#$TIMER_LINE_US))" != 0 ]; then
       d=$d-tline
     fi
@@ -941,14 +1676,87 @@ isa_config() {
       d=$d-nomid
     elif [ "$THREAD_NEG_N" = 8 ]; then
       d=$d-splie
+    elif [ "$THREAD_NEG_N" = 9 ]; then
+      d=$d-tfleak
+    elif [ "$THREAD_NEG_N" = 10 ]; then
+      d=$d-noredrive
+    fi
+    if [ "$DRIVE_STEP_N" = 1 ]; then
+      d=$d-step
+    elif [ "$DRIVE_STEP_N" = 2 ]; then
+      d=$d-stepall
+    elif [ "$DRIVE_STEP_N" = 3 ]; then
+      d=$d-steprefuse
+    fi
+    if [ "$DRIVE_STEP_PROBE_N" = 1 ]; then
+      d=$d-pforce
+    elif [ "$DRIVE_STEP_PROBE_N" = 2 ]; then
+      d=$d-pboth
+    fi
+    if [ "$SCHED_DRIVE" = 1 ]; then
+      d=$d-sched
     fi
     if [ "$DRIVE_POLICY_N" != 0 ]; then
       cflags+=("-DKRAKEN_DRIVE_POLICY=$DRIVE_POLICY_N" "-DKRAKEN_DRIVE_REDRIVE_US=$((10#$DRIVE_REDRIVE_US))"
                "-DKRAKEN_DRIVE_CYCLE_US=$((10#$DRIVE_CYCLE_US))")
       entry_nasm_defs=("-dKRAKEN_DRIVE_POLICY=$DRIVE_POLICY_N")
+      if [ "$DRIVE_STEP_N" != 0 ] || [ "$SCHED_DRIVE" = 1 ]; then
+        cflags+=("-DKRAKEN_DRIVE_C3=1" "-DKRAKEN_DRIVE_STEP=$DRIVE_STEP_N"
+                 "-DKRAKEN_DRIVE_STEP_MAX=$((10#$DRIVE_STEP_MAX))")
+        entry_nasm_defs+=("-dKRAKEN_DRIVE_C3=1")
+        if [ "$DRIVE_STEP_PROBE_N" != 0 ]; then
+          cflags+=("-DKRAKEN_DRIVE_PROBE=$DRIVE_STEP_PROBE_N")
+        fi
+      fi
+      if [ "$SCHED_DRIVE" = 1 ]; then
+        cflags+=("-DKRAKEN_SCHED_DRIVE=1" "-DKRAKEN_SCHED_DRIVE_BLOCKS=$((10#$SCHED_DRIVE_BLOCKS))"
+                 "-DKRAKEN_SCHED_DRIVE_SEED=$((10#$SCHED_DRIVE_SEED))ull")
+      fi
     else
       entry_nasm_defs=()
     fi
+    if [ "$D2" = 1 ]; then
+      d=$d-d2
+      [ "$D2_FORGE" = 1 ] && d=$d-d2forge
+      cflags+=("${D2_FLAGS[@]}")
+    fi
+    ap_nasm_defs=()
+    if [ "$UNIT_PERMS" = 0 ]; then
+      d=$d-nouperms
+    else
+      srcs+=(unit_perms_x64)
+      cflags+=(-DKRAKEN_UNIT_PERMS=1)
+      if [ "$UNIT_PERM_SELFTEST" != 0 ]; then
+        d=$d-upermtest$UNIT_PERM_SELFTEST
+        cflags+=("-DKRAKEN_UNIT_PERM_SELFTEST=$UNIT_PERM_SELFTEST")
+      fi
+      if [ "$UNIT_PERMS_NEG_N" != 0 ]; then
+        d=$d-upneg$UNIT_PERMS_NEG_N
+        cflags+=("-DKRAKEN_UNIT_PERMS_NEG=$UNIT_PERMS_NEG_N")
+        if [ "$UNIT_PERMS_NEG_N" = 2 ]; then ap_nasm_defs=(-dKRAKEN_NO_AP_NXE); fi
+      fi
+    fi
+    if [ "$STOP_NEG" != none ]; then
+      d=$d-stopneg-$STOP_NEG
+      cflags+=("-DKRAKEN_STOP_NEG_$(echo "$STOP_NEG" | tr a-z A-Z)=1")
+    fi
+    # K-MSI: before TRAP_IST1's suffix, the last.
+    [ -n "$FNPKG_FUNCTION" ] && d=$d-fn
+    [ "$FNPKG2_NEG" != none ] && d=$d-f2neg-$FNPKG2_NEG
+    if [ "$((10#$LINE_STORM_LIMIT))" != 0 ]; then
+      d=$d-storm
+      [ "$LINE_STORM" = enforce ] && d=$d-enf
+    fi
+    if [ "$((10#$LINE_STORM_LIMIT))" != 0 ] || [ "$DOMAINS_K6" = 1 ]; then
+      srcs+=(line_storm_x64)
+    fi
+    if [ "$KMSI_SELFTEST" = 1 ]; then
+      d=$d-kmsitest
+      srcs+=(kmsi_selftest_x64)
+      [ "$KMSI_END" != none ] && d=$d-kmsiend-$KMSI_END
+    fi
+    [ "$KMSI_NEG" != none ] && d=$d-kmsineg-$KMSI_NEG
+    cflags+=("${KMSI_FLAGS[@]}")
     # Last, after every other suffix (qemu_smoke.py, image_dir).
     if [ "$TRAP_IST1" = 1 ]; then
       d=$d-trapist1
@@ -1030,6 +1838,9 @@ build_isa() {
     objs+=("$d/entry.obj")
     "$NASM" --reproducible -f win64 -o "$d/runtime.obj" "$ROOT/runtime/efi/stub/runtime.asm"
     objs+=("$d/runtime.obj")
+    # The spin locks' instructions (stub/ord_x64.asm, K-ORD 1a): every image.
+    "$NASM" --reproducible -f win64 -o "$d/ord_x64.obj" "$ROOT/runtime/efi/stub/ord_x64.asm"
+    objs+=("$d/ord_x64.obj")
     if [ "$LINE_SELFTEST" != 0 ]; then
       "$NASM" --reproducible -f win64 -o "$d/line_selftest.obj" "$ROOT/runtime/efi/stub/line_selftest.asm"
       objs+=("$d/line_selftest.obj")
@@ -1038,7 +1849,7 @@ build_isa() {
       "$NASM" --reproducible -f win64 -o "$d/db_selftest.obj" "$ROOT/runtime/efi/stub/db_selftest.asm"
       objs+=("$d/db_selftest.obj")
     fi
-    "$NASM" --reproducible -f bin -o "$d/ap_entry.bin" "$ROOT/runtime/efi/stub/ap_entry.asm"
+    "$NASM" --reproducible -f bin "${ap_nasm_defs[@]}" -o "$d/ap_entry.bin" "$ROOT/runtime/efi/stub/ap_entry.asm"
   fi
   for src in "${srcs[@]}"; do
     compile_cmd "$src"
@@ -1057,7 +1868,14 @@ build_isa() {
   "$LLDLINK" /nologo /subsystem:efi_application /entry:efi_main /nodefaultlib \
     /Brepro /dynamicbase /base:0x10000000 ${ldflags[@]+"${ldflags[@]}"} /out:"$d/stub.efi" "${objs[@]}"
   python3 "$ROOT/runtime/efi/mkesp.py" "$d/esp.img" "$boot" "$d/stub.efi"
-  echo "built $d/stub.efi ($(wc -c <"$d/stub.efi" | tr -d ' ') bytes; sha256 $(sha256sum "$d/stub.efi" | cut -c1-16))"
+  # confined (x64): DMAR_ALL_UNITS=1 or DOMAINS=1, the images in which a
+  # unit that cannot remap interrupts or translate stops the boot
+  # (stub/dmar_x64.cc kConfined); the stub prints the same line.
+  local confined=""
+  if [ "$isa" = x64 ]; then
+    if [ "$DMAR_ALL_UNITS" = 1 ] || [ "$DOMAINS" = 1 ]; then confined="; confined: yes"; else confined="; confined: no"; fi
+  fi
+  echo "built $d/stub.efi ($(wc -c <"$d/stub.efi" | tr -d ' ') bytes; sha256 $(sha256sum "$d/stub.efi" | cut -c1-16)$confined)"
 }
 
 if [ "$DOMAINS" = 1 ] && [ "${1:-all}" != x64 ]; then

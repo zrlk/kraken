@@ -8,11 +8,11 @@ Usage: runtime/efi/qemu_smoke.py [x64|a64|all] [--wait SECONDS]
                                  [--reload-test] [--irq-test | --irq-test-pf]
                                  [--park-calls N] [--reg-inval]
                                  [--gc-verify | --gc-verify-strict | --gc-verify-neg]
-                                 [--tsc-expect REGEX] [--no-nx]
+                                 [--tsc-expect REGEX]
        runtime/efi/qemu_smoke.py x64 --dmar-await-test [--wait SECONDS]
        runtime/efi/qemu_smoke.py x64 --db-test [--wait SECONDS]
-       runtime/efi/qemu_smoke.py x64 --w16-neg [--wait SECONDS]
-       (x64, any run: [--snoop-control])
+       runtime/efi/qemu_smoke.py x64 --w16-neg [nx] [--wait SECONDS]
+       (x64, any run: [--snoop-control] [--threads-smp | --smp-test | --smp-neg no_ipi|masked_call|locked_round|switch_locked])
        runtime/efi/qemu_smoke.py --self-test
 
 Boots .lake/efi/<isa>/esp.img (built by build.sh) as a virtio-blk disk with
@@ -35,11 +35,8 @@ did is what it must do (below), and the CPU is where the stub leaves it:
   (entry.asm isr_stub, stub_x64.cc TrapStub), which FAILs unless
   --unit-end expects it; a return to the firmware leaves the image and
   FAILs.
-x64 also needs the stub's lines saying whether the CPU has AVX and whether
-it has NX (irq_x64.h), which it prints; the NX line must say yes, or no with
---no-nx, which runs x64 on -cpu max without NX: NX is optional (CheckW16
-records it, and execute-disable is used only with it), so that boot must be
-the normal one. --park-calls N (x64), for an image built with
+x64 also needs the stub's line saying whether the CPU has AVX (irq_x64.h),
+which it prints. --park-calls N (x64), for an image built with
 PARK_TEST_TICKS and a unit that parks: the stub's line at the unit's exit
 must say the unit called scc_rt_park N times; it is printed, with the
 spurious wakes.
@@ -156,6 +153,18 @@ the table, 20h for a reserved data bit), edu's entry delivered again; the
 fault lines with those reasons and indexes; the --nic lines; and hello1's
 run as usual.
 
+x64 only, --ir-test-blocking: for the image IR_SELFTEST=3 DMAR_ALL_UNITS=1
+build.sh x64 builds (.lake/efi/x64-irblock-allunits/), with QEMU's edu
+device and no virtio-net function, in both caching modes. Nothing is
+handed out, so the unit blocks every function (as --all-units with
+--nic-page-per-vq: interrupt remapping on, no fault when translation goes
+on), and edu, with no context entry, gets an entry in that unit's table.
+PASS needs every line of the self-test ok and "failures 0": edu's entry
+delivered, entry 255 blocked with fault 22h, a DMA write by edu blocked
+(the page unchanged, at least one DMA fault line), edu's entry delivered
+again; entry 0 the only one given; and hello1's run as usual.
+--dmar-neg ir_other or other_unit goes with it as with --ir-test.
+
 x64 only, --reg-inval (with any of the above): for the image
 DMAR_FORCE_REGISTER_INVAL=1 build.sh x64 builds (its directory gains
 -reginval), a test build in which the unit's invalidation queue is left
@@ -169,6 +178,12 @@ unit is taken over (with the DMAR table's flags) and each unit's
 protected memory line; with --nic-page-per-vq (no function handed out)
 the unit blocks every function, with interrupt remapping on and no
 fault, instead of being left as found.
+
+x64 only, --no-intremap (with --nic and --all-units, or --nic alone): QEMU's
+unit without interrupt remapping (intremap=off), a negative control. The
+DMAR_ALL_UNITS=1 image confines interrupts, so it must stop at its unit
+with the refusal line (the run FAILs, as required); the default image
+(confined: no) goes on with the OFF line, which the run reports.
 
 x64 only, --board-check: for an image built with BOARD_IOMMU_CHECK=1,
 BOARD_IOMMU_DEVICE=1af4:1041 and BOARD_COUNTDOWN_S=2 (build.sh), whose
@@ -285,6 +300,8 @@ EFI = os.path.join(ROOT, ".lake", "efi")
 FW_X64 = os.path.join(QDIR, "..", "share", "qemu") if MACOS else os.path.join(EFI, "fw")
 FW_A64 = os.path.join(QDIR, "..", "share", "qemu") if MACOS else os.path.join(QDIR, "fw")
 BANNER = "kraken efi stub: exiting boot services"
+# MaskIoApics's line on QEMU's q35 (one I/O APIC, 18h redirection entries).
+IOAPIC_LINE = r"^ioapic: id [0-9a-f]+ at [0-9a-f]+: 18 entries masked \([0-9a-f]+ were unmasked\)$"
 # What must end the serial output after the banner, by ISA. x64: the APs
 # started, then EnterRuntime (entry.asm) reaches CpuEntryPoint on the BSP,
 # which runs RawUnit (scc's raw hello1) on a thread: it prints its line
@@ -298,10 +315,6 @@ if "--smp" in sys.argv:
     if X64_CPUS not in (1, 2, 3, 4):
         sys.exit("qemu_smoke: --smp 1 to 4")
     del sys.argv[_k:_k + 2]
-# --no-nx: x64 on a CPU without NX (see the docstring).
-NO_NX = "--no-nx" in sys.argv
-if NO_NX:
-    sys.argv.remove("--no-nx")
 # --mem SIZE: QEMU's -m for x64 and a64 (default 256M). The frame allocator
 # needs RAM above 4 GiB for its "frame above 4 GiB" check: --mem 6G (QEMU's
 # PCI hole then splits RAM into a block below 4 GiB and one above).
@@ -325,8 +338,29 @@ DEVMEM_CHECKS = {"enforced": 78, "vouched": 79}
 # prints, each "devmem timing: <row> ...: min M, median N cycles per ...":
 # a functional check only (QEMU's cycles are not the hardware's).
 DEVMEM_TIMING_ROWS = ["E0", "E1", "E2", "V1", "N1", "V2", "N2", "V3", "I1", "I2"]
+# --k6: the owner gate's read rows after them, in "TSC ticks per" lines.
+DEVMEM_TIMING_ROWS_K6 = ["M1", "M2", "M3"]
 DEVMEM_FRAMES = {"enforced": [b"1", b"2", b"4", b"5", b"7"],
                  "vouched": [b"1", b"2", b"4", b"5", b"6", b"7"]}
+# --d2 (with --devmem; image DEVMEM_SELFTEST=1 D2_SELFTEST=1, plan d2_5b v1):
+# a second virtio-net function on its own hub, captured into tx2.pcap. The
+# two-function checks add D2_CHECKS ok lines; A's capture gains frames p and r (q is
+# blocked), B's holds u, w and x (v and y are blocked).
+D2 = False
+D2_CHECKS = 16
+D2_FRAMES_A = [b"p", b"r"]
+D2_FRAMES_B = [b"u", b"w", b"x"]
+# --k6 (DOMAINS_K6 image): the devmem self-test prints DEVMEM_K6_SKIP in place of the
+# exhaustion check (the K6 self-test after it needs the pool), one ok line fewer; with --d2
+# the K6 part sends frames k and o from B (t1, t3) and, without a K6_END step (-k6end-),
+# p and s (t8 control, t7 after the kill), after the --d2 frames on capture B.
+DEVMEM_K6_SKIP = "devmem selftest: exhaustion skipped (DOMAINS_K6: the K6 self-test needs the pool)"
+D2_FRAMES_B_K6 = [b"k", b"o"]
+D2_FRAMES_B_K6_KILL = [b"p", b"s"]
+# The K6 self-test's span of the kernel's text, and its last line.
+K6_SPAN = r"^devmem: K6 device owners: .*?^devmem k6: done, failures \d+\n"
+K6_DONE = "devmem k6: done, failures 0"
+D2_MAC = "52:54:00:12:34:57"
 # Set by --lend-mode (default enforced): the image's LEND_MODE.
 LEND_MODE = "enforced"
 DEVMEM_MARKER = b"kraken devmem selftest frame "
@@ -346,6 +380,9 @@ STACK_POOL_LINES = (r"^stack pool: [0-9a-f]+ - [0-9a-f]+, tier-1 classes 16 to 1
 # Set by --stack-neg: the STACK_NEG=no_zero image (build.sh), whose self-test must find its
 # canary in a range handed out again, and say so, and boot on.
 STACK_NEG = False
+# --k6 SUFFIX (DOMAINS K6a): the image directory's K6 part, as build.sh names it
+# (-k6, then -k6neg-<name> and/or -k6end-<name>).
+K6_SUFFIX = ""
 STACK_NEG_LINES = (r"^stack pool: [0-9a-f]+ - [0-9a-f]+, tier-1 classes 16 to 128 KiB\n"
                    r"stack pool self-test: reused range zeroed NO, failures 1$")
 MIRROR_LINES = (r"^lower half: highest physical address in the memory map [0-9a-f]+\n"
@@ -364,6 +401,24 @@ AFTER_BANNER = {"x64": r"\b%d total CPUs online\s+" % X64_CPUS + TSC_LINE +
                 r"(?:frames: [^\n]*\s+)*"
                 r"(?:stack pool: [^\n]*\s+stack pool self-test: [^\n]*\s+)?"
                 r"thread: TCB [0-9a-f]+, stack [0-9a-f]+ - [0-9a-f]+\s+"
+                # The unit-end quiesce (stub_x64.cc, QuiesceHandedOutInterrupts),
+                # first on the exit path: one line per handed-out function whose
+                # MSI or MSI-X it masked (pci_x64.h, MaskHandedOutMessages), with
+                # the control word read back. Its mask bit must read back set
+                # (MSI-X Function Mask, bit 14) or its enable clear (MSI Enable,
+                # bit 0), as the runtime panics otherwise.
+                # Each may follow its pre-line ("masking messages for", printed
+                # before the write the runtime waits on).
+                r"(?:(?:quiesce: masking messages for [0-9a-f]{2}:[0-9a-f]{2}\.[0-7]\s+)?"
+                r"quiesce: messages masked for [0-9a-f]{2}:[0-9a-f]{2}\.[0-7] "
+                r"\((?:MSI-X function mask, control [4-7c-f][0-9a-f]{3}|"
+                r"MSI off, control [0-9a-f]{3}[02468ace])\)\s+)*"
+                # Then the messages the mask holds (pci_x64.h, ReportHeldMessages):
+                # one line per MSI-X function left with its Function Mask set.
+                r"(?:quiesce: messages held for [0-9a-f]{2}:[0-9a-f]{2}\.[0-7]: "
+                r"(?:[0-9a-f]+ of [0-9a-f]+ pending \(entries(?: [0-9a-f]+)*\)|not read \([^()\n]+\))\s+)*"
+                # Then the stop's lines (pci_x64.h, StopHandedOutInterrupts).
+                r"STOP_ROWS"
                 r"(?:stack(?: grow(?: \(tier 2\))?)?: [^\n]*\s+)*(?:threads: spawns [^\n]*\s+)?DRIVE_ROWS"
                 r"(?:park: [^\n]*\s+)?",
                 "a64": r"^$"}
@@ -415,6 +470,50 @@ TERMINAL_LINE = {"exit": lambda v: r"scc_rt_exit_process: status %x" % v,
 # point: 0, except in --drive-sp-lie (THREAD_NEG=drive_sp_lie, -splie), which
 # must have some. --drive-no-mid: THREAD_NEG=drive_no_mid's image (-nomid),
 # run with the in-cycle checks, which it must fail (no mid-block dispatch).
+# --drive-step on|all|refuse: DRIVE_STEP's image (-step, -stepall,
+# -steprefuse), with two more drive lines: the steps and the #DB causes.
+# Always: no step reaches a switch, no step's stop saved with at_safe_point
+# (a step's stop never sets it; except under --drive-sp-lie), every spawned child's entry a safe point,
+# no RF, every breakpoint #DB a stop and every single-step #DB but those
+# that came with a breakpoint a step. `all`: steps begun and stops reached
+# by steps (at least --drive-min-steps N, default 1; 0 asks for none); with
+# --drive-in-cycle, --drive-min-mid N asks for N mid-block dispatches that
+# began a step (under `all` none begins a drive). `refuse`: no step
+# begun, some refused on the driver's CPU. --drive-tf-leak names
+# THREAD_NEG=drive_tf_leak's image (-tfleak), which must stop the system
+# ("drive: TF leaked"), so the run fails.
+# --drive-probe force|both: DRIVE_STEP_PROBE's image (-pforce with
+# --drive-step on, -pboth with --drive-step all), with a probe line. Floors
+# (each 0 by default, so nothing is asked): --drive-min-handoffs N (steps
+# handed to the breakpoints, and then at least N breakpoint #DBs),
+# --drive-min-both N (#DBs with both causes, each a stop that ended its step),
+# --drive-min-ms-ret N (stops at morestack's ret label).
+# --sched-drive: SCHED_DRIVE=1's image (-sched; with --drive): a fifth drive
+# line, the slices, the blocks the drive went on from (at least
+# --sched-min-blocks N, default 1) and the watchdog's checks; RF may be set
+# there (a block that loops to itself). --sched-no-redrive names
+# THREAD_NEG=drive_no_redrive's image (-noredrive), which must trip the
+# watchdog ("SCHED_DRIVE watchdog"), so the run fails.
+SCHED_DRIVE = False
+SCHED_MIN_BLOCKS = 1
+SCHED_NO_REDRIVE = False
+DRIVE_LINE5 = (r"^drive: sched slices ([0-9a-f]+), blocks ([0-9a-f]+), interrupt-end starts ([0-9a-f]+), "
+               r"dispatch arms ([0-9a-f]+), return arms ([0-9a-f]+), nothing to arm ([0-9a-f]+), watchdog checks ([0-9a-f]+)$")
+DRIVE_STEP = None
+DRIVE_PROBE = None
+DRIVE_MIN_HANDOFFS = 0
+DRIVE_MIN_BOTH = 0
+DRIVE_MIN_MS_RET = 0
+DRIVE_LINE6 = (r"^drive: probe (force|both), drives with stops ([0-9a-f]+), steps forced ([0-9a-f]+), "
+               r"arms under a step ([0-9a-f]+), stops in a both #DB ([0-9a-f]+)$")
+DRIVE_MIN_STEPS = 1
+DRIVE_TF_LEAK = False
+DRIVE_LINE3 = (r"^drive: step (on|all|refuse|none), begun ([0-9a-f]+) \(mid-block ([0-9a-f]+)\), single-steps ([0-9a-f]+), "
+               r"at a safe point ([0-9a-f]+), to breakpoints ([0-9a-f]+), at the bound ([0-9a-f]+), refused lookups ([0-9a-f]+), "
+               r"refused on a driver's CPU ([0-9a-f]+), kernel steps ([0-9a-f]+), switch ends ([0-9a-f]+), "
+               r"stops with at_safe_point ([0-9a-f]+)$")
+DRIVE_LINE4 = (r"^drive: #DB single-step ([0-9a-f]+), breakpoint ([0-9a-f]+), both ([0-9a-f]+), stale bits ([0-9a-f]+); "
+               r"children at a safe point ([0-9a-f]+) \(not ([0-9a-f]+)\), ms_ret stops ([0-9a-f]+), RF ([0-9a-f]+)$")
 DRIVE = None
 DRIVE_MIN_STOPS = 0
 DRIVE_MIN_MID = 0
@@ -439,13 +538,53 @@ def drive_check(serial):
     ok = (stops >= DRIVE_MIN_STOPS and (DRIVE != "never" or starts == 0) and
           (switch_ends > 0 if DRIVE_NO_END else switch_ends == 0) and
           (sp_bad > 0 if DRIVE_SP_LIE else sp_bad == 0) and mid_stops <= mid)
-    if DRIVE == "in-cycle" and DRIVE_MIN_MID > 0:
+    if DRIVE == "in-cycle" and DRIVE_MIN_MID > 0 and DRIVE_STEP != "all":
         # a unit that is never preempted (one thread, f24) starts no cycle: the floor asks for both
         ok = ok and windows > 0 and off_cycle > 0 and mid >= DRIVE_MIN_MID and mid_stops >= DRIVE_MIN_MID
     elif DRIVE == "never":
         ok = ok and mid == 0 and windows == 0
-    return ok, ["drive: %s (stops %d, floor %d)" % (m.group(0)[7:], stops, DRIVE_MIN_STOPS),
-                "drive: %s (mid floor %d)" % (m2.group(0)[7:], DRIVE_MIN_MID)]
+    lines = ["drive: %s (stops %d, floor %d)" % (m.group(0)[7:], stops, DRIVE_MIN_STOPS),
+             "drive: %s (mid floor %d)" % (m2.group(0)[7:], DRIVE_MIN_MID)]
+    if DRIVE_STEP is None and not SCHED_DRIVE:
+        return ok, lines
+    m3 = re.search(DRIVE_LINE3, serial, re.M)
+    m4 = re.search(DRIVE_LINE4, serial, re.M)
+    if m3 is None or m4 is None or m3.group(1) != (DRIVE_STEP or "none"):
+        return False, lines + ["drive: no step lines for step %s" % (DRIVE_STEP or "none")]
+    (begun, step_mid, steps, step_stops, handoffs, at_bound, lookup_refused, driver_refused, kernel_steps,
+     step_switch_ends, step_sp_set) = (int(m3.group(k), 16) for k in range(2, 13))
+    db_bs, db_bp, db_both, db_stale, child_ok, child_bad, ms_ret_stops, rf = (int(m4.group(k), 16) for k in range(1, 9))
+    ok = (ok and step_switch_ends == 0 and (DRIVE_SP_LIE or step_sp_set == 0) and child_bad == 0 and
+          (SCHED_DRIVE or rf == 0) and db_bp == stops and db_bs - db_both == steps)
+    if DRIVE_STEP == "all" and DRIVE == "in-cycle" and DRIVE_MIN_MID > 0:
+        # under all a mid-block dispatch begins a step, not a drive: its floor is on the steps
+        ok = ok and windows > 0 and off_cycle > 0 and step_mid >= DRIVE_MIN_MID
+    if DRIVE_STEP == "all" and DRIVE_MIN_STEPS > 0:  # 0: a unit never preempted (f24)
+        ok = ok and begun > 0 and steps > 0 and step_stops >= DRIVE_MIN_STEPS
+    elif DRIVE_STEP == "refuse":
+        ok = ok and begun == 0 and steps == 0 and driver_refused > 0
+    lines += ["drive: %s (steps' stops floor %d)" % (m3.group(0)[7:], DRIVE_MIN_STEPS), "drive: %s" % m4.group(0)[7:]]
+    # Floors, so a later regression to 0 fails: the hand-off, both causes in one #DB, ms_ret
+    ok = (ok and handoffs >= DRIVE_MIN_HANDOFFS and (DRIVE_MIN_HANDOFFS == 0 or db_bp >= DRIVE_MIN_HANDOFFS) and
+          db_both >= DRIVE_MIN_BOTH and ms_ret_stops >= DRIVE_MIN_MS_RET)
+    lines += ["drive: floors handoffs %d both %d ms_ret %d" % (DRIVE_MIN_HANDOFFS, DRIVE_MIN_BOTH, DRIVE_MIN_MS_RET)]
+    if DRIVE_PROBE is not None:
+        m6 = re.search(DRIVE_LINE6, serial, re.M)
+        if m6 is None or m6.group(1) != DRIVE_PROBE:
+            return False, lines + ["drive: no probe line for %s" % DRIVE_PROBE]
+        forced, both_stops = int(m6.group(3), 16), int(m6.group(5), 16)
+        if DRIVE_PROBE == "force":
+            ok = ok and forced > 0
+        else:
+            ok = ok and both_stops == db_both
+        lines += ["drive: %s" % m6.group(0)[7:]]
+    if not SCHED_DRIVE:
+        return ok, lines
+    m5 = re.search(DRIVE_LINE5, serial, re.M)
+    if m5 is None:
+        return False, lines + ["drive: no sched line"]
+    blocks = int(m5.group(2), 16)
+    return ok and blocks >= SCHED_MIN_BLOCKS, lines + ["drive: %s (blocks floor %d)" % (m5.group(0)[7:], SCHED_MIN_BLOCKS)]
 
 
 # --trap-ist1: the image TRAP_IST1=1 build.sh x64 builds (the exceptions on
@@ -576,6 +715,60 @@ def self_test():
             got, _ = unit_check(frames, errors, UNIT)
         print("self-test: %s: %s" % (name, "ok" if got == want else "WRONG"))
         ok = ok and got == want
+    on = "pci: bus mastering on for 00:04.0 (command 0406)\npci: bus mastering on for 01:00.0 (command 0406)\n"
+    q_msi = "quiesce: messages masked for 00:04.0 (MSI off, control 0080)\n"
+    q_msix = "quiesce: messages masked for 01:00.0 (MSI-X function mask, control c003)\n"
+    quiesce_cases = [
+        ("quiesce: none, none required", on, 0, True),
+        ("quiesce: one required, missing", on, 1, False),
+        ("quiesce: MSI masked", on + q_msi, 1, True),
+        ("quiesce: both, in order", on + q_msi + q_msix + "quiesce: messages held for 01:00.0: 0 of 4 pending (entries)\n", 2, True),
+        ("quiesce: out of order", on + q_msix + q_msi, 0, False),
+        ("quiesce: twice", on + q_msi + q_msi, 0, False),
+        ("quiesce: not mastering", q_msi, 0, False),
+        ("quiesce: MSI Enable reads back set", on + q_msi.replace("0080", "0081"), 0, False),
+        ("quiesce: Function Mask reads back clear", on + q_msix.replace("c003", "8003"), 0, False),
+        ("quiesce: malformed", on + "quiesce: messages masked for 00:04.0 (MSI on)\n", 0, False),
+        ("quiesce: MSI-X held, none", on + q_msix + "quiesce: messages held for 01:00.0: 0 of 4 pending (entries)\n", 1, True),
+        ("quiesce: MSI-X held, entry 0", on + q_msix + "quiesce: messages held for 01:00.0: 1 of 4 pending (entries 0)\n", 1, True),
+        ("quiesce: MSI-X held, not read", on + q_msix + "quiesce: messages held for 01:00.0: not read (its BAR is not mapped)\n", 1, True),
+        ("quiesce: MSI-X held line missing", on + q_msix, 1, False),
+        ("quiesce: held line for an MSI function", on + q_msi + "quiesce: messages held for 00:04.0: 0 of 1 pending (entries)\n", 1, False),
+        ("quiesce: held count disagrees", on + q_msix + "quiesce: messages held for 01:00.0: 2 of 4 pending (entries 0)\n", 1, False),
+        ("quiesce: held entry past E", on + q_msix + "quiesce: messages held for 01:00.0: 1 of 4 pending (entries 4)\n", 1, False),
+        ("quiesce: pre-line then result", on + "quiesce: masking messages for 00:04.0\n" + q_msi, 1, True),
+        ("quiesce: pre-line, no result", on + "quiesce: masking messages for 00:04.0\n", 0, False),
+        ("quiesce: pre-line, another's result", on + "quiesce: masking messages for 01:00.0\n" + q_msi, 0,
+         False),
+        ("quiesce: teardown pre-line then result, then the unit's end", on + "quiesce: masking messages for 01:00.0\n" +
+         "quiesce: messages masked for 01:00.0 at teardown (control c003)\n" + q_msix +
+         "quiesce: messages held for 01:00.0: 0 of 4 pending (entries)\n", 1, True),
+        ("quiesce: teardown pre-line, no result", on + "quiesce: masking messages for 01:00.0\n", 0, False),
+        ("quiesce: teardown Function Mask reads back clear", on + "quiesce: masking messages for 01:00.0\n" +
+         "quiesce: messages masked for 01:00.0 at teardown (control 8003)\n", 0, False),
+    ]
+    for name, serial, required, want in quiesce_cases:
+        got, _ = quiesce_check(serial, required)
+        print("self-test: %s: %s" % (name, "ok" if got == want else "WRONG"))
+        ok = ok and got == want
+    on_pre = "pci: bus mastering to be turned on for 00:04.0 and the bridges above it\n"
+    off_pre = "pci: bus mastering to be turned off for 00:04.0\n"
+    off_end = "pci: bus mastering off for 00:04.0 at the unit's end (command 0402)\n"
+    off_mid = "pci: bus mastering off for 00:04.0 (command 0402)\n"
+    bm_cases = [
+        ("bus mastering: on pre-line, result", on_pre + on, True),
+        ("bus mastering: on pre-line, no result", on_pre, False),
+        ("bus mastering: off pre-line, result at the end", off_pre + off_end, True),
+        ("bus mastering: off pre-line, mid-run result", off_pre + off_mid, True),
+        ("bus mastering: off pre-line, no result", on + off_pre, False),
+        ("bus mastering: off pre-line, on result", off_pre + on, False),
+        ("bus mastering: off pre-line, another's result", off_pre +
+         "pci: bus mastering off for 01:00.0 (command 0402)\n", False),
+    ]
+    for name, serial, want in bm_cases:
+        got, _ = bm_pre_check(serial)
+        print("self-test: %s: %s" % (name, "ok" if got == want else "WRONG"))
+        ok = ok and got == want
     print("self-test: %s" % ("PASS" if ok else "FAIL"))
     return ok
 
@@ -583,21 +776,29 @@ def self_test():
 def image_dir(isa, nic):
     """The directory of the image a run boots: --devmem's own, else the ISA's."""
     return os.path.join(EFI, isa + ("-dom" if DOMAINS_ON else "") +
-                        ({0: "", 1: "-domtest", 2: "-domtest2", 3: "-domtest3", 4: "-domtest4"}[DOM_TEST]) +
+                        ({0: "", 1: "-domtest", 2: "-domtest2", 3: "-domtest3", 4: "-domtest4", 5: "-domtest5", 6: "-domtest6"}[DOM_TEST]) +
+                        ("-pairneg" if PAIR_NEG else "") + ("-frneg" if FR_NEG else "") +
+                        ("-k7neg1" if K7_NEG else "") +
                         ("-k5neg%d" % K5_NEG if K5_NEG else "") +
                         ("-k4neg%d" % K4_NEG if K4_NEG else "") +
+                        ("-domneg%d" % DOM_NEG if DOM_NEG else "") +
+                        ("-slotfault%d" % K10_SLOT_FAULT if K10_SLOT_FAULT else "") +
                         ("-devmem" if nic == "devmem" else "") +
-                        ("-vouched" if LEND_MODE == "vouched" else "") +
+                        ("-vouched" if LEND_MODE == "vouched" else "") + ("-d2" if D2 and not K6_SUFFIX else "") +
                         {None: "", "plain": "-irqtest", "pf": "-irqpf"}[IRQ_TEST] +
-                        ("-irremap" if IR_TEST else "") +
+                        ("-irblock" if IR_BLOCKING else "-irremap" if IR_TEST else "") +
+                        ("-dmarneg-" + DMAR_NEG if DMAR_NEG else "") +
                         ("-allunits" if ALL_UNITS else "") +
                         ("-reginval" if REG_INVAL else "") +
+                        ("-fwqi%d" % FW_QI_TEST if FW_QI_TEST else "") +
                         ("-line%d" % LINE_TEST if LINE_TEST else "") +
                         ("-awaittest" if AWAIT_TEST else "") +
                         ("-dbtest" if DB_TEST else "") +
                         ("-unpark%d" % UNPARK_TEST if UNPARK_TEST else "") +
+                        ("-endhold%d" % END_HOLD_TEST if END_HOLD_TEST else "") +
                         ({0: "", 1: "-pagetest", 2: "-pagetest2", 3: "-pagetest3"}[PAGE_TEST]) +
                         ({0: "", 1: "-frametest", 2: "-frametest2"}[FRAME_TEST]) +
+                        K6_SUFFIX + ("-d2" if D2 and K6_SUFFIX else "") +
                         ("-nozero" if STACK_NEG else "") +
                         {0: "", 1: "-threadtest", 2: "-threadtest2", 3: "-threadtest3",
                          4: "-threadtest4", 5: "-threadtest5", 6: "-threadtest6"}[THREAD_TEST] +
@@ -607,10 +808,20 @@ def image_dir(isa, nic):
                          if THREAD_NEG else "") +
                         {0: "", 1: "-timertest", 2: "-timertest2", 3: "-timertest3"}[TIMER_TEST] +
                         ("-lapic" if TIMER_LAPIC else "") +
+                        ("-smp" if SMP else "") + ("-smptest" if SMP_TEST else "") +
+                        {None: "", "no_ipi": "-smpnoipi", "masked_call": "-smpmasked", "locked_round": "-smplocked",
+                         "switch_locked": "-smpswitchlocked"}[SMP_NEG] +
                         ("-tline" if TIMER_LINE else "") +
                         ("-pbound" if PARK_BOUND else "") +
                         {None: "", "always": "-drive", "never": "-drivenever", "in-cycle": "-drivecycle"}[DRIVE] +
-                        ("-noend" if DRIVE_NO_END else "-nomid" if DRIVE_NO_MID else "-splie" if DRIVE_SP_LIE else "") +
+                        ("-noend" if DRIVE_NO_END else "-nomid" if DRIVE_NO_MID else "-splie" if DRIVE_SP_LIE else
+                         "-tfleak" if DRIVE_TF_LEAK else "-noredrive" if SCHED_NO_REDRIVE else "") +
+                        {None: "", "on": "-step", "all": "-stepall", "refuse": "-steprefuse"}[DRIVE_STEP] +
+                        {None: "", "force": "-pforce", "both": "-pboth"}[DRIVE_PROBE] +
+                        ("-sched" if SCHED_DRIVE else "") +
+                        ("-nouperms" if isa == "x64" and not UNIT_PERMS else "") +
+                        ("-upermtest%d" % UNIT_PERM_TEST if UNIT_PERM_TEST else "") +
+                        ("-upneg%d" % UNIT_PERMS_NEG if UNIT_PERMS_NEG in (1, 2) else "") +  # 3: the default image
                         ("-trapist1" if TRAP_IST1 else ""))  # last, as in build.sh
 
 
@@ -670,18 +881,104 @@ def await_test(wait):
     return ok
 
 
-# The x64 CPU model; --w16-neg swaps in one without AVX, --no-nx one without NX.
-X64_CPU = "max,-nx" if NO_NX else "max"
+# W1 (build.sh UNIT_PERMS=1, the default; stub/unit_perms_x64.cc): every x64 boot needs the boot
+# line with no page writable and executable, no mismatch, the routine table read-only
+# (--unit-perms is accepted and changes nothing; --no-unit-perms boots the UNIT_PERMS=0
+# -nouperms image and checks no line); --unit-perm-test N (1: store to read-only data, 2: call
+# into it, 3: store to text, 4: store to writable data, which must work, "store done", then call
+# into it) needs that line, the test's line and then a page fault (vector e) with error code
+# UNIT_PERM_FAULT[N] and cr2 the address the test named, before any banner of the unit;
+# --unit-perms-neg N (1: text_rw, 2: no_ap_nxe) needs the boot check's (1) or an AP's (2) PANIC;
+# 3 (a unit with a PT_LOAD both PF_W and PF_X) needs LoadRawUnit's refusal and no boot line.
+UNIT_PERMS = True
+UNIT_PERM_TEST = 0
+UNIT_PERMS_NEG = 0
+UNIT_PERMS_LINE = (r"^unit perms: rx ([0-9a-f]+), r ([0-9a-f]+), rw ([0-9a-f]+), kabi ro 1, wx 0, "
+                   r"mismatches 0, alias mismatches 0$")
+UNIT_PERM_FAULT = {1: 0x3, 2: 0x11, 3: 0x3, 4: 0x11}
+UNIT_PERMS_PANIC = {1: "unit perms: a unit page is writable and executable",
+                    2: "unit perms: an AP's EFER.NXE is clear",
+                    3: "raw unit refused: a PT_LOAD segment is writable and executable"}
+
+
+def unit_perms_check(serial):
+    """The -uperms image's lines (ok, the lines)."""
+    m = re.search(UNIT_PERMS_LINE, serial, re.M)
+    if UNIT_PERMS_NEG:
+        want = UNIT_PERMS_PANIC[UNIT_PERMS_NEG]
+        if UNIT_PERMS_NEG == 3:  # a refusal at load, before any mapping: no PANIC, no perms line
+            ok = re.search("^" + re.escape(want) + "$", serial, re.M) is not None and m is None
+            return ok, [l for l in serial.splitlines() if l.startswith(("raw unit", "unit perms"))][:3]
+        ok = ("PANIC *** *** *** " in serial and want in serial and
+              (m is not None) == (UNIT_PERMS_NEG == 2))
+        return ok, [l for l in serial.splitlines() if l.startswith("unit perms") or "PANIC" in l][:3]
+    if m is None:
+        return False, ["unit perms line MISSING or not clean"]
+    lines = [m.group(0)]
+    if not UNIT_PERM_TEST:
+        return int(m.group(1), 16) >= 1, lines
+    t = re.search(r"^unit perms: test %d: [a-z -]+ at ([0-9a-f]+)$" % UNIT_PERM_TEST, serial, re.M)
+    # The handler's raw frame dump precedes the line on the same row, so no ^.
+    trap = re.search(r"cpu exception: vector e error ([0-9a-f]+) rip ([0-9a-f]+) cr2 ([0-9a-f]+)$",
+                     serial, re.M)
+    if t is None or trap is None:
+        return False, lines + ["test or trap line MISSING"]
+    lines += [t.group(0), trap.group(0)]
+    ok = (int(trap.group(1), 16) == UNIT_PERM_FAULT[UNIT_PERM_TEST] and
+          trap.group(3) == t.group(1) and "unit perms: test: NOT refused" not in serial and
+          t.start() < trap.start())
+    if UNIT_PERM_TEST == 4:
+        done = re.search(r"^unit perms: test 4: store done$", serial, re.M)
+        ok = ok and done is not None and t.start() < done.start() < trap.start()
+        lines.append(done.group(0) if done else "store done line MISSING")
+    return ok, lines
+
+
+def unit_perms_fault_test(wait):
+    """A --unit-perm-test or --unit-perms-neg run: boot, wait, read the serial; the stub halts
+    or spins in a PANIC, so there is no banner check."""
+    tmp = tempfile.mkdtemp(prefix="kraken-efi-")
+    mon = os.path.join(tmp, "mon.sock")
+    argv = ([] if MACOS else ["unshare", "-rn"]) + cmdline("x64", tmp, mon, None, None)
+    p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    try:
+        time.sleep(wait)
+        if p.poll() is not None:
+            print("x64 unit perms: FAIL (QEMU exited with %d)" % p.returncode)
+            return False
+        raw = open(os.path.join(tmp, "serial.txt"), "rb").read()
+    finally:
+        if p.poll() is None:
+            p.kill()
+        p.wait()
+    copy = os.environ.get("KRAKEN_SERIAL_COPY")
+    if copy:
+        open(copy, "wb").write(raw)
+    ok, lines = unit_perms_check(raw.decode(errors="replace").replace("\r\n", "\n"))
+    for l in lines:
+        print(l)
+    print("x64 unit perms %s: %s" % ("test %d" % UNIT_PERM_TEST if UNIT_PERM_TEST else
+                                     "neg %d" % UNIT_PERMS_NEG, "PASS" if ok else "FAIL"))
+    return ok
+
+
+# The x64 CPU model; --w16-neg swaps in one without AVX.
+X64_CPU = "max"
 
 # --w16-neg: the default x64 image on a CPU without AVX or XSAVE (Westmere).
 # W16 (stub_x64.cc, CheckW16) must refuse the machine with its one line
 # before boot services are exited, and the stub then halts (InitPlatform
 # failed, kraken_stub_state 3): no banner, no unit, the CPU at one pc.
-W16_NEG_CPU, W16_REFUSED = "Westmere", b"W16: machine refused (no AVX)"
+# --w16-neg nx: the same on -cpu max without NX (CheckW16's last test), whose
+# line must be the NX one.
+W16_NEG = {"avx": ("Westmere", b"W16: machine refused (no AVX)"),
+           "nx": ("max,-nx", b"W16: machine refused (no NX)")}
+W16_NEG_CPU, W16_REFUSED = W16_NEG["avx"]
 
 
-def w16_neg_test(wait):
-    global X64_CPU
+def w16_neg_test(wait, which="avx"):
+    global X64_CPU, W16_NEG_CPU, W16_REFUSED
+    W16_NEG_CPU, W16_REFUSED = W16_NEG[which]
     X64_CPU = W16_NEG_CPU
     tmp = tempfile.mkdtemp(prefix="kraken-efi-")
     mon = os.path.join(tmp, "mon.sock")
@@ -800,7 +1097,7 @@ def db_test(wait):
 
 
 def cmdline(isa, tmp, mon, nic=None, cm=None):
-    """nic: None, "plain", "page-per-vq", "root-port", "devmem", or for
+    """nic: None, "plain", "page-per-vq", "root-port", "devmem", "edu" (no NIC), or for
     --board-check "board-shared" or "board-separate"."""
     img = os.path.join(image_dir(isa, nic), "esp.img")
     # Linux: QEMU's data directory for option ROMs (macOS: QEMU's own default).
@@ -819,7 +1116,7 @@ def cmdline(isa, tmp, mon, nic=None, cm=None):
                 # Before the other PCI devices, as QEMU wants.
                 # Interrupt remapping on explicitly (QEMU's default depends on
                 # the accelerator), extended interrupt mode off (xAPIC).
-                "-device", "intel-iommu,intremap=on,eim=off" +
+                "-device", "intel-iommu,intremap=%s,eim=off" % ("off" if NO_INTREMAP else "on") +
                 ("" if cm is None else ",caching-mode=" + cm) +
                 (",snoop-control=on" if SNOOP_CONTROL else ""),
                 "-device", "VGA",
@@ -843,9 +1140,15 @@ def cmdline(isa, tmp, mon, nic=None, cm=None):
                     ["-netdev", "hubport,id=h0,hubid=0", "-netdev", "hubport,id=h1,hubid=0",
                      "-object", "filter-dump,id=d0,netdev=h0,file=" +
                      os.path.join(tmp, "tx.pcap"),
-                     "-device", NIC_DEVICE + ",netdev=h0", "-device", "qemu-xhci"]
+                     "-device", NIC_DEVICE + ",netdev=h0", "-device", "qemu-xhci"] + (
+                        ["-netdev", "hubport,id=h2,hubid=1", "-netdev", "hubport,id=h3,hubid=1",
+                         "-object", "filter-dump,id=d1,netdev=h2,file=" +
+                         os.path.join(tmp, "tx2.pcap"),
+                         "-device", NIC_DEVICE.replace(NIC_MAC, D2_MAC) + ",netdev=h2"]
+                        if D2 else [])
                     if nic == "devmem" else
-                    ["-device", NIC_DEVICE + (",page-per-vq=on" if nic == "page-per-vq" else "")] +
+                    ([] if nic == "edu" else
+                     ["-device", NIC_DEVICE + (",page-per-vq=on" if nic == "page-per-vq" else "")]) +
                     # --ir-test: the forger; its DMA reaches 64-bit addresses.
                     (["-device", "edu,dma_mask=0xffffffffffffffff"] if IR_TEST else []))
     return [os.path.join(QDIR, "qemu-system-aarch64"), "-M", "virt", "-cpu", "max",
@@ -902,6 +1205,20 @@ def nic_check(serial, nic, cm):
                         serial, flags=re.M | re.S)
     lines = re.findall(r"^(?:virtio-net|pci|pcie|dmar|irq remap|ioapic): .*$", serial, re.M)
     text = "\n".join(lines)
+    if nic == "edu":
+        # --ir-test-blocking: no virtio-net function (its one line says none
+        # was found), nothing handed out, and the unit blocking every
+        # function, with interrupt remapping on.
+        remap = re.search(IRQ_REMAP_LINE, text, re.M)
+        ok = (re.findall(r"^virtio-net: .*$", text, re.M) == ["virtio-net: no function 1af4:1041 found"] and
+              "refused" not in text and
+              re.search(r"^dmar: no function handed out$", text, re.M) is not None and
+              re.search(r"^dmar: unit at [0-9a-f]+ blocks every function it does not list$",
+                        text, re.M) is not None and
+              remap is not None and remap.group(1) is not None and
+              re.search(r"^dmar: faults translation on: 0$", text, re.M) is not None and
+              all_units_ok(text))
+        return ok, lines
     caps = re.findall(r"^virtio-net: cap (common|notify|isr|device) bar 4 offset [0-9a-f]+ "
                       r"length [0-9a-f]+", text, re.M)
     ok = (re.search(r"^virtio-net: function [0-9a-f]{2}:[0-9a-f]{2}\.[0-7] \(1af4:1041\)$",
@@ -934,6 +1251,37 @@ def nic_check(serial, nic, cm):
 
 # Set by --all-units: the DMAR_ALL_UNITS=1 image (build.sh).
 ALL_UNITS = False
+# Set by --no-intremap: QEMU's unit has no interrupt remapping (a negative
+# control; see the usage). CONFINED_STOP is the stub's line (dmar_x64.cc
+# ConfinedStop) in an image that confines interrupts.
+NO_INTREMAP = False
+CONFINED_STOP = (r"^dmar: interrupt remapping is OFF \([^()\n]+\) in the unit at [0-9a-f]+, and this "
+                 r"image confines interrupts: stopped$")
+# Set by --fw-qi-test N: the DMAR_FW_QI_TEST=N image (build.sh). N=1: the
+# stub turns the unit's queue on as a firmware would, with one wait in it,
+# then quiesces it: its line, then the drain's line (empty, and a wait
+# completed last, VT-d 6.5.2) before the version line. N=2, the negative
+# control that turns the queue off the old way first, must FAIL. N=3: the
+# queue is in memory the stub allocated, so the drain must not write it:
+# the test's line, then the refusal line, no drain line. N=4, the negative
+# control of 3 without the check, must FAIL.
+FW_QI_TEST = 0
+FW_QI_REFUSED = (r"^dmar: the firmware's invalidation queue at [0-9a-f]+ is not firmware memory mapped "
+                 r"writable: emptied, turned off without a last wait$")
+FW_QI_LINES = [r"^dmar: firmware queue test: queued invalidation on as a firmware leaves it, one wait submitted$",
+               r"^dmar: the firmware's invalidation queue: empty, and a wait completed last \(6\.5\.2\)$",
+               r"^dmar: version \d+\.\d+, invalidation: queued \(ECAP\.QI 1\)$"]
+
+
+def fw_qi_ok(text):
+    """--fw-qi-test: the test's line, the drain's line and the version line, once each, in that order."""
+    lines = FW_QI_LINES if FW_QI_TEST in (1, 2) else [FW_QI_LINES[0], FW_QI_REFUSED, FW_QI_LINES[2]]
+    at = [[m.start() for m in re.finditer(p, text, re.M)] for p in lines]
+    other = FW_QI_LINES[1] if FW_QI_TEST in (3, 4) else FW_QI_REFUSED
+    return (all(len(a) == 1 for a in at) and at[0][0] < at[1][0] < at[2][0] and
+            re.search(other, text, re.M) is None)
+
+
 # Set by --reg-inval: the DMAR_FORCE_REGISTER_INVAL=1 image (build.sh), a
 # test build in which the unit's queue is left off, so that the registers
 # invalidate (VT-d 6.5.1), and interrupt remapping is refused.
@@ -954,7 +1302,8 @@ def all_units_ok(text):
     pmen = len(re.findall(r"^dmar: (?:no protected memory regions \(CAP\.PLMR 0, CAP\.PHMR 0\)|"
                           r"protected memory regions (?:were off \(PMEN\.PRS 0\)|turned off "
                           r"\(PMEN\.EPM 0\)))$", text, re.M))
-    return (re.search(r"^dmar: every unit taken over \(DMAR_ALL_UNITS=1\); DMAR flags [0-9a-f]+ "
+    return (re.search(r"^dmar: confined: yes$", text, re.M) is not None and
+            re.search(r"^dmar: every unit taken over \(DMAR_ALL_UNITS=1\); DMAR flags [0-9a-f]+ "
                       r"\(DMA_CTRL_PLATFORM_OPT_IN [01]\)$", text, re.M) is not None and
             units >= 1 and pmen == units and "left as found" not in text and
             "identity-mapped" not in text and "dmar: fault in RMRR" not in text)
@@ -1007,7 +1356,8 @@ def iommu_ok(text, nic, cm):
             sorted(p for p, _ in polls) == ["before the unit runs", "bus mastering on",
                                             "translation on"] and
             all(n == "0" for _, n in polls) and "dmar: fault:" not in text and
-            re.search(pcie, text, re.M) is not None)
+            re.search(pcie, text, re.M) is not None and
+            (not FW_QI_TEST or fw_qi_ok(text)))
 
 
 def package_ok(text):
@@ -1118,6 +1468,13 @@ def pcap_frames(path):
     return frames
 
 
+def k6_frames_b():
+    """The marked frames capture B holds after the D2 ones in a --k6 --d2 run."""
+    if not K6_SUFFIX:
+        return []
+    return D2_FRAMES_B_K6 + ([] if "-k6end-" in K6_SUFFIX else D2_FRAMES_B_K6_KILL)
+
+
 def devmem_check(serial, pcap):
     """--devmem: the self-test's lines and the frames captured: returns
     (ok, lines)."""
@@ -1125,18 +1482,33 @@ def devmem_check(serial, pcap):
     oks = [l for l in lines if l.endswith(": ok")]
     timing = re.findall(r"^devmem timing: .*$", serial, re.M)
     rows = [m.group(1) for m in (re.match(r"^devmem timing: (\w\d) .*: min \d+, median \d+ "
-                                          r"cycles per \w+$", l) for l in timing) if m]
+                                          r"(?:cycles|TSC ticks) per \w+$", l) for l in timing) if m]
     marked = [f[f.find(DEVMEM_MARKER) + len(DEVMEM_MARKER):][:1] for f in pcap_frames(pcap)
               if DEVMEM_MARKER in f]
     # The function's device line, the first the stub prints, gives its mode.
     mode = re.search(r"^devmem: device [0-9a-f]+: lend mode (\w+)$", serial, re.M)
     lines.append(mode.group(0) if mode else "lend mode line MISSING")
-    ok = (len(oks) == DEVMEM_CHECKS[LEND_MODE] and
-          not any(l.endswith("FAILED") for l in lines) and
+    want_frames = DEVMEM_FRAMES[LEND_MODE] + (D2_FRAMES_A if D2 else [])
+    k6_lines = re.findall(r"^devmem k6: .*$", serial, re.M)
+    k6_skip = (DEVMEM_K6_SKIP in lines and K6_DONE in k6_lines and
+               not any(l.endswith("FAILED") for l in k6_lines)) if K6_SUFFIX else True
+    ok = (len(oks) == DEVMEM_CHECKS[LEND_MODE] + (D2_CHECKS if D2 else 0) - (1 if K6_SUFFIX else 0) and
+          k6_skip and not any(l.endswith("FAILED") for l in lines) and
           "devmem selftest: done, failures 0" in lines and
-          rows == DEVMEM_TIMING_ROWS and "devmem timing: done, failures 0" in timing and
-          marked == DEVMEM_FRAMES[LEND_MODE] and mode is not None and mode.group(1) == LEND_MODE)
+          rows == DEVMEM_TIMING_ROWS + (DEVMEM_TIMING_ROWS_K6 if K6_SUFFIX else []) and
+          "devmem timing: done, failures 0" in timing and
+          marked == want_frames and mode is not None and mode.group(1) == LEND_MODE)
     frames = pcap_frames(pcap)
+    if D2:
+        pcap2 = os.path.join(os.path.dirname(pcap), "tx2.pcap")
+        marked2 = [f[f.find(DEVMEM_MARKER) + len(DEVMEM_MARKER):][:1] for f in pcap_frames(pcap2)
+                   if DEVMEM_MARKER in f]
+        d2_lines = re.findall(r"^devmem selftest: d2.*$|^dmar: fault: .*\(domain \d+\).*$", serial, re.M)
+        want_b = D2_FRAMES_B + k6_frames_b()
+        ok = ok and marked2 == want_b
+        lines += [l for l in d2_lines if l not in lines] + ["capture B: marked %s (want %s)" % (
+            ",".join(m.decode(errors="replace") for m in marked2),
+            ",".join(m.decode() for m in want_b))]
     lines += timing
     return ok, lines + ["capture: %d frames, %d with the marker, numbered %s" % (
         len(frames), len(marked), ",".join(m.decode(errors="replace") for m in marked)),
@@ -1180,6 +1552,11 @@ def gc_verify_check(serial, mode):
             if l.startswith("gcverify: #")]
     ok = (len(sums) >= 1 and None not in sums and not any(" ERROR " in l for l in lines) and
           int(sums[-1].group(3)) == 0)
+    # GC_VERIFY_BP: every site hit has its byte read back as restored, at a planted site.
+    planted = set(re.findall(r"^gcverify: breakpoint planted at text\+(\S+)$", serial, re.M))
+    hits = re.findall(r"^gcverify: breakpoint at text\+(\S+) sp ", serial, re.M)
+    restored = re.findall(r"^gcverify: breakpoint restored at text\+(\S+)$", serial, re.M)
+    ok = ok and sorted(hits) == sorted(restored) and set(hits) <= planted
     if ok:
         total = int(sums[-1].group(4))
         ok = total == 0 if mode == "strict" else total > 0 if mode == "neg" else True
@@ -1224,6 +1601,16 @@ def irq_test_check(serial):
 
 # Set by --ir-test: the IR_SELFTEST=1 image (build.sh).
 IR_TEST = False
+# --dmar-neg ir_other|other_unit (with --ir-test): DMAR_NEG's image (-dmarneg-<name>), a negative
+# control that must FAIL with the stub's refusal line: interrupt remapping off in one of several
+# units (ir_other), or the covering unit not set up (other_unit).
+DMAR_NEG = None
+DMAR_NEG_LINE = {
+    "ir_other": r"^dmar: refused: interrupt remapping is off in the unit covering [0-9a-f]+:[0-9a-f]+\.[0-7], "
+                r"one of several: no interrupt given$",
+    "other_unit": r"^dmar: refused: the remapping unit at [0-9a-f]+ that covers it is not set up "
+                  r"\(DMAR_ALL_UNITS=0 leaves it as found\)$",
+}
 # The interrupt remapping self-test's checks (stub/ir_selftest_x64.cc), in
 # order, and the faults it provokes: (reason, interrupt index).
 IR_TEST_CHECKS = [
@@ -1236,6 +1623,123 @@ IR_TEST_CHECKS = [
     "edu through entry 1 again: delivered, no fault",
 ]
 IR_TEST_FAULTS = [(0x26, 0), (0x22, 0xFF), (0x21, 0x100), (0x20, 0)]
+# Set by --ir-test-blocking: the IR_SELFTEST=3 image (with DMAR_ALL_UNITS=1).
+IR_BLOCKING = False
+# Its checks, in order, and its interrupt faults; its DMA faults (one or
+# more, QEMU's reason and source) are counted apart.
+IR_BLOCKING_CHECKS = [
+    "edu through its entry under a blocking unit: delivered, no fault",
+    "edu through entry 255 (not present): blocked, fault 22h",
+    "edu's DMA under a blocking unit: blocked, fault (no context entry)",
+    "edu through its entry again: delivered, no fault",
+]
+IR_BLOCKING_FAULTS = [(0x22, 0xFF)]
+
+
+QUIESCE_LINE = (r"^quiesce: messages masked for ([0-9a-f]{2}:[0-9a-f]{2}\.[0-7]) "
+                r"\((MSI-X function mask|MSI off), control ([0-9a-f]{4})\)$")
+HELD_LINE = (r"^quiesce: messages held for ([0-9a-f]{2}:[0-9a-f]{2}\.[0-7]): "
+             r"(?:([0-9a-f]+) of ([0-9a-f]+) pending \(entries((?: [0-9a-f]+)*)\)|not read \([^()\n]+\))$")
+QUIESCE_PRE_LINE = r"^quiesce: masking messages for ([0-9a-f]{2}:[0-9a-f]{2}\.[0-7])$"
+# A K6 teardown's MSI-X Function Mask (pci_x64.cc, MaskMsix), mid-run: its
+# own result form, so that the unit-end mask of the same function later is
+# not read as a second one.
+QUIESCE_TEARDOWN_LINE = (r"^quiesce: messages masked for ([0-9a-f]{2}:[0-9a-f]{2}\.[0-7]) "
+                         r"at teardown \(control ([0-9a-f]{4})\)$")
+# A line printed before a bus mastering write the runtime waits on; its
+# result is a later line naming the function.
+BM_PRE_LINE = (r"^pci: bus mastering to be turned (on|off) for ([0-9a-f]{2}:[0-9a-f]{2}\.[0-7])"
+               r"(?: and the bridges above it)?$")
+
+
+def bm_pre_check(serial):
+    """Every bus mastering pre-line has its result: a later line naming the
+    same function and saying bus mastering is on (after "to be turned on")
+    or off (after "to be turned off": at the unit's end, or a mid-run
+    teardown's "(command ...)"), before the next pre-line for that
+    function. A pre-line without it is where the wait did not end. (ok,
+    the lines that fail)."""
+    text = serial.splitlines()
+    bad = []
+    for k, l in enumerate(text):
+        m = re.match(BM_PRE_LINE, l)
+        if not m:
+            continue
+        way, f = m.group(1), m.group(2)
+        done = False
+        for l2 in text[k + 1:]:
+            if re.match(BM_PRE_LINE, l2) and m.group(2) == re.match(BM_PRE_LINE, l2).group(2):
+                break
+            if re.match(r"^pci: bus mastering %s for %s " % (way, re.escape(f)), l2):
+                done = True
+                break
+        if not done:
+            bad.append("WRONG: %s: bus mastering to be turned %s, no result line (the wait did not "
+                       "end)" % (f, way))
+    return not bad, bad
+
+
+def quiesce_check(serial, required=0):
+    """The unit-end quiesce's lines (stub_x64.cc, QuiesceHandedOutInterrupts;
+    pci_x64.h, MaskHandedOutMessages): (ok, the lines). Each names a
+    function bus mastering was turned on for, at most once, in first
+    turn-on order (the runtime walks its record of them in that order), and
+    its control word reads back masked: the MSI-X Function Mask (bit 14)
+    set, or MSI Enable (bit 0) clear. required: how many functions the
+    image is known to leave sending messages at its end (the IR_SELFTEST
+    image: edu, MSI on), each of which must have a line."""
+    mastering = list(dict.fromkeys(re.findall(
+        r"^pci: bus mastering on for ([0-9a-f]{2}:[0-9a-f]{2}\.[0-7]) ", serial, re.M)))
+    found = re.findall(QUIESCE_LINE, serial, re.M)
+    held = re.findall(HELD_LINE, serial, re.M)
+    raw = re.findall(r"^quiesce: [^\n]*$", serial, re.M)
+    lines, bad = list(raw), []
+    pre = [l for l in raw if re.match(QUIESCE_PRE_LINE, l)]
+    torn = re.findall(QUIESCE_TEARDOWN_LINE, serial, re.M)
+    if len(raw) != len(found) + len(held) + len(pre) + len(torn):
+        bad.append("a quiesce line not in the expected form")
+    # A pre-line is printed before a write the runtime waits on: the next
+    # quiesce line must be that function's result. A pre-line without it is
+    # where the wait did not end.
+    for k, l in enumerate(raw):
+        m = re.match(QUIESCE_PRE_LINE, l)
+        if not m:
+            continue
+        nxt = None
+        if k + 1 < len(raw):
+            nxt = re.match(QUIESCE_LINE, raw[k + 1]) or re.match(QUIESCE_TEARDOWN_LINE, raw[k + 1])
+        if nxt is None or nxt.group(1) != m.group(1):
+            bad.append("%s: masking begun, no result line (the wait did not end)" % m.group(1))
+    # The held lines: one per function masked by its MSI-X Function Mask, in
+    # the same order; a count that is its entries' count and at most E.
+    fm = [f for f, how, _ in found if how == "MSI-X function mask"]
+    if [h[0] for h in held] != fm:
+        bad.append("held lines are not one per Function-Mask-masked function, in order")
+    for f, n, e, ents in held:
+        if n and (int(n, 16) != len(ents.split()) or int(n, 16) > int(e, 16) or
+                  any(int(x, 16) >= int(e, 16) for x in ents.split())):
+            bad.append("%s: the held line's count and entries do not agree" % f)
+    names = [f for f, _, _ in found]
+    if len(set(names)) != len(names):
+        bad.append("a function masked twice")
+    if any(f not in mastering for f in names):
+        bad.append("a function masked that bus mastering was not turned on for")
+    elif [f for f in mastering if f in names] != names:
+        bad.append("functions masked out of first turn-on order")
+    for f, control in torn:
+        if not int(control, 16) & 0x4000:
+            bad.append("%s: the teardown control word read back does not show the mask" % f)
+    for f, how, control in found:
+        c = int(control, 16)
+        if (how == "MSI-X function mask" and not c & 0x4000) or (how == "MSI off" and c & 1):
+            bad.append("%s: the control word read back does not show the mask" % f)
+    if len(found) < required:
+        bad.append("quiesce lines %d, expected at least %d (a function left sending messages "
+                   "was not masked)" % (len(found), required))
+    if not raw:
+        lines.append("no quiesce line")
+    lines += ["WRONG: " + b for b in bad]
+    return not bad, lines
 
 
 def ir_test_check(serial):
@@ -1251,10 +1755,18 @@ def ir_test_check(serial):
     irtes = re.findall(r"^dmar: IRTE ([01]): vector [0-9a-f]+, fixed, edge, physical, to APIC id "
                        r"[0-9a-f]+, source [0-9a-f]{2}:[0-9a-f]{2}\.[0-7] verified "
                        r"\(SVT 01b, SQ 00b\)$", serial, re.M)
-    ok = (tests == [c + ": ok" for c in IR_TEST_CHECKS] and
+    checks, want, entries = ((IR_BLOCKING_CHECKS, IR_BLOCKING_FAULTS, ["0"]) if IR_BLOCKING else
+                             (IR_TEST_CHECKS, IR_TEST_FAULTS, ["0", "1"]))
+    dma = len(re.findall(r"^dmar: fault: source [0-9a-f]+:[0-9a-f]+\.[0-7] reason [0-9a-f]+ "
+                         r"(?:read|write) [0-9a-f]+$", serial, re.M)) if IR_BLOCKING else 0
+    ok = (tests == [c + ": ok" for c in checks] and
           "irq remap selftest: done, failures 0" in lines and
-          faults == IR_TEST_FAULTS and irtes == ["0", "1"] and
-          len(re.findall(r"^dmar: fault: ", serial, re.M)) == len(IR_TEST_FAULTS))
+          faults == want and irtes == entries and (dma >= 1 or not IR_BLOCKING) and
+          len(re.findall(r"^dmar: fault: ", serial, re.M)) == len(want) + dma)
+    if DMAR_NEG:
+        refused = re.findall(DMAR_NEG_LINE[DMAR_NEG], serial, re.M)
+        lines = lines + refused + ["dmar negative control %s: %s" % (
+            DMAR_NEG, "failed as required" if refused and not ok else "NOT as required")]
     return ok, lines
 
 
@@ -1264,6 +1776,36 @@ LINE_TEST = None
 LINE_TEST_END = {1: ("exit", 0), 2: ("fault", 2), 3: ("trap", 14), 4: ("fault", 17)}
 # Set by --unpark-test N: the UNPARK_SELFTEST=N image (build.sh).
 UNPARK_TEST = None
+# Set by --end-hold-test N: the END_HOLD_TEST=N image (build.sh). N=1: the
+# unit's exit takes the IOMMU's lock and sends its CPU a vector whose
+# handler aborts (code 1): the end's stop must say "IRTEs not cleared
+# (IOMMU lock held here)" for each handed-out function (with --nic, one).
+# N=2, the negative control without the check, must FAIL: its end waits
+# forever. N=3: CPU 1 holds the lock across the unit's exit (0): the end
+# must wait for it, say it took the lock after the release, and take the
+# IOMMU step ("IRTEs cleared N"; N is 0 for a function without MSI, as
+# --nic's; with --ir-test, whose self-test leaves entries for the function,
+# some stop must clear at least one). N=4, the negative control that takes
+# any hold for its own CPU's, must FAIL: its stop says "IRTEs not cleared
+# (IOMMU lock held here)".
+END_HOLD_TEST = 0
+
+
+def end_hold_check(serial):
+    """The END_HOLD_TEST image's lines: (ok, the lines)."""
+    lines = re.findall(r"^end hold test: [^\n]*$", serial, re.M)
+    if END_HOLD_TEST in (1, 2):
+        held = re.findall(r"^stop: [^\n]*IRTEs not cleared \(IOMMU lock held here\)[^\n]*$", serial, re.M)
+        ok = (len(lines) == 1 and re.fullmatch(r"end hold test: the IOMMU's lock held, vector [0-9a-f]+ "
+                                               r"sent to this CPU", lines[0]) is not None and len(held) >= 1)
+        return ok, lines + (held or ["no stop line with the lock held here"])
+    cleared = re.findall(r"^stop: [^\n]*IRTEs cleared [0-9]+[^\n]*$", serial, re.M)
+    if IR_TEST:
+        cleared = [l for l in cleared if re.search(r"IRTEs cleared [1-9]", l)]
+    ok = (lines == ["end hold test: the IOMMU's lock held by CPU 1 across the unit's end",
+                    "end hold test: the end found the IOMMU's lock held by CPU 1 and took it after its "
+                    "release: ok"] and len(cleared) >= 1)
+    return ok, lines + (cleared or ["no stop line with the entries cleared"])
 
 
 def unpark_test_check(serial):
@@ -1390,15 +1932,16 @@ def frame_test_check(serial):
     return results[:n] == want and (failed or bool(panic)), lines + panic[:1]
 
 
-# Set by --domains (a DOMAINS=1 image, build.sh) and --dom-test [2|3] (DOM_SELFTEST=1, or 2: the
-# negative control, or 3: the boot self-test, then the kill self-test in place of the unit's
-# main, run with --unit-out '' --unit-end exit:0); --dom-test implies --domains.
+# Set by --domains (a DOMAINS=1 image, build.sh) and --dom-test [2|3|5] (DOM_SELFTEST=1, or 2: the
+# negative control, or 3: the boot self-test, then the K5 kill self-test in place of the unit's
+# main, run with --unit-out '' --unit-end exit:0, or 5: the boot self-test, then the K10a
+# handle-routine self-test, run the same way); --dom-test implies --domains.
 DOMAINS_ON = False
 DOM_TEST = 0
 K4_NEG = 0  # --k4-neg 1: the DOM_SELFTEST=4 image built with K4_NEG=no_room_test (its room tests must FAIL)
 K5_NEG = 0  # --k5-neg 1|2: the DOM_SELFTEST=3 image built with K5_NEG=no_reap_pick|no_recheck (must fail)
-DOM_SPAWNS = 0  # --dom-spawns N: the domains threads line must count N or more unit spawns
-# The domain self-test's checks, in order (stub/domain_x64.cc).
+DOM_SPAWNS = 0  # --dom-spawns N: the K3 threads line must count N or more unit spawns
+# The K1 self-test's checks, in order (stub/domain_x64.cc).
 DOM_TEST_CHECKS = [
     "root: 32-aligned base, record space, its own creator",
     "handle: bit 3 set, accepted, names the root",
@@ -1411,11 +1954,14 @@ DOM_TEST_CHECKS = [
     "refuses the page header (offset < 64)",
     "refuses an interior offset (32-aligned, not a record base)",
     "300 records under the root: distinct, aligned, ALIVE, in the root's pages",
-    "they fill whole pages first: 8 pages for root + 300",
+    "they fill whole pages first: 15 pages for root + 300",
     "a child's children go to the child's own page",
     "a freed slot: its handle is refused, a second free is refused",
     "the freed slot is the next one handed out",
-    # Carving (newDomain/grow/give).
+    "a reused slot: its generation is the old one + 1, every other word zero (hdr ALIVE)",
+    "slot numbers: page x 21 + slot, and back, for the first and last slot of 3 pages",
+    "hdr: bits 9 and 63:32 zero in the root and the 300 records",
+    # K2 (carving, newDomain/grow/give).
     "K2: newDomain T under the root (strict, 8 MiB)",
     "K2: 10^4 random newDomain/grow/give keep the sum invariant, each child visited once",
     "K3 fold: kills mixed into the random ops; ops under a killed domain take else (dying)",
@@ -1430,29 +1976,83 @@ DOM_TEST_CHECKS = [
     "K2 F0: grow refused without the parent's authority, OK with an ancestor's",
     "K2 link slots are refused as handles and names",
     "K2 give vs kill(B): mid-give stamp, kill after, kill before: M's subtree dies with B exactly when moved",
-    "K2 creation bomb: budget 12 KiB -> 3 pages, 126 records, then else",
+    "K2 creation bomb: budget 12 KiB -> 3 pages, 63 records, then else",
     "K2 g2: give M into its own subtree (or to itself) refused",
-    # HOME/ACTING (TCB v2).
+    # K3 (TCB v2, HOME/ACTING).
     "K3: TCB v2: ACTING 152 = scc prefix's last word (160), HOME 448, drive_flags 456, 512 B",
     "K3: HOME root for a kernel thread; ACTING 0 reads as HOME, a set ACTING overrides, HOME unchanged",
 ]
-# The kill self-test's checks (DOM_SELFTEST=3, stub/dom_kill_selftest_x64.cc), in order.
+# The K5 kill self-test's checks (DOM_SELFTEST=3, stub/dom_kill_selftest_x64.cc), in order.
+# The K7a self-test's checks (stub/dom_gc_selftest_x64.cc), in order; with FR_NEG the ones in
+# DOM_K7A_FRNEG_FAILS fail.
+DOM_K7A_CHECKS = [
+    "live pair: the holder graph under HOME, the target graph under the named record (S2 order)",
+    "record edges: the name's slab page charged whole to its creator once per cycle",
+    "touched list: each charged record once (A, B, the root)",
+    "collisions: none",
+    "kill C: kDomOk",
+    "dead_at_start: C dead at the first cycle starting after its kill; A alive",
+    "DOM_RELEASE=0, the read-only oracle: dead pairs' targets unmarked, cells untouched",
+    "dead pair: the target never followed, no packet under the dead record (S3, S6)",
+    "record release (4c): both heap cells nulled by cmpxchg16b ({0, 0})",
+    "a pair whose name changes between the classifying read and the 16-byte load: FAIL, not followed (negative)",
+    "a dead pair whose cell is not 16-byte aligned: FAIL, never skipped (negative)",
+    "a pair's name as the object's last trace word: FAIL (M1', negative)",
+    "mid-build: frames charged to ACTING; with ACTING dead_at_start, to HOME (no packet under it)",
+    "HOME dead_at_start: the thread and an r5 env of its domain are skipped (S1)",
+    "TCB slot and stack class: charged once per cycle; not for a thread spawned this cycle",
+    "ThreadId of a dead domain's thread: the committed slot charged to the holder (E2)",
+    "frame pairs: dead + scoped -> the target under the dead record (S6 exception); dead + "
+    "unscoped -> name only; live -> the target under its record",
+    "100 cycles x 3 domains: |charge(D) - admitted(D)| <= A_cyc(D) = 0 (W = 1, B_pkt = 0, no "
+    "allocation during a cycle)",
+    "lazy reset: a record charged earlier but untouched this cycle reads 0",
+    "collision counter: 1 for an object reached under two records (its positive control)",
+    "liveness: a domain reached only by its thread: its record edge taken, its creator's page "
+    "charged once (X1, audit A1)",
+    "liveness: a child keeps its parent alive (D :265): G -> F -> the root, each page once",
+    "liveness: r4, a line's owner record lives (strong), no heap charge to it",
+    "liveness: a dead_at_start record's edge stops at it (no parent edge)",
+    "edge walk: 100 pairs into the leaf of a depth-48 chain: each record visited once (49)",
+    "device memory: a pool word in each of the 8 colours, heap trace word and root word: counted, "
+    "never followed, no FAIL",
+    "device memory: the word just past the pool is not device memory: FAIL (negative)",
+]
+# With --k7-neg (K7_NEG=no_home_edge) the thread-only check fails.
+DOM_K7A_K7NEG_FAILS = [
+    "liveness: a domain reached only by its thread: its record edge taken, its creator's page "
+    "charged once (X1, audit A1)",
+]
+K7_NEG = False
+DOM_K7A_FRNEG_FAILS = [
+    "DOM_RELEASE=0, the read-only oracle: dead pairs' targets unmarked, cells untouched",
+    "dead pair: the target never followed, no packet under the dead record (S3, S6)",
+    "mid-build: frames charged to ACTING; with ACTING dead_at_start, to HOME (no packet under it)",
+    "frame pairs: dead + scoped -> the target under the dead record (S6 exception); dead + "
+    "unscoped -> name only; live -> the target under its record",
+]
+FR_NEG = False
+# With --pair-name-neg (PAIR_NEG=name_unchecked) the name-changed check fails.
+DOM_K7A_PAIRNEG_FAILS = [
+    "a pair whose name changes between the classifying read and the 16-byte load: FAIL, not followed (negative)",
+]
+PAIR_NEG = False
 DOM_K5_CHECKS = [
     "setup: threads spinning, parked, yielding, spawning (24 children), nested (VC) and a survivor (S) all ran",
-    "at the kill: the spinner preempted mid-instruction, the parker blocked inside scc_rt_park",
+    "at the kill: the spinner preempted mid-instruction, the parker blocked inside scc_rt_park (k4)",
     "kill V: kDomOk; V and VC DEAD with death epochs; T and S ALIVE; the root refused",
     "after DEAD no victim runs (spinning, parked then unparked, yielding, spawning, children, nested); "
     "the survivor runs on",
     "LK: the five victims and every spawned child KILLED by a dispatch or queue site; the survivor not",
     "trace: no dispatch of a victim after its kill (victim dispatches 0)",
-    "deferred free: every reaped thread's stack freed at a later dispatch after an ack round",
-    "spawn guard: alloc_tcb and thread_init for a dying new-thread domain park the caller as killed; "
+    "deferred free (Z1): every reaped thread's stack freed at a later dispatch after an ack round",
+    "spawn guard (k3): alloc_tcb and thread_init for a dying new-thread domain park the caller as killed; "
     "no slot (alloc) and no stack (init) taken",
     "self-kill and a killer inside the killed subtree: steps 1-4 done (DEAD), then the caller parks as killed",
-    "concurrent kill: two CPUs kill D and its descendant C at once (16 rounds, chain 48 with fans and a give-link): every "
+    "k1: two CPUs kill D and its descendant C at once (16 rounds, chain 48 with fans and a give-link): every "
     "descendant DYING before either step 3; all DEAD after, the given M with them",
 ]
-# The allocation self-test's checks (DOM_SELFTEST=4, stub/dom_alloc_selftest_x64.cc), in order.
+# The K4 allocation self-test's checks (DOM_SELFTEST=4, stub/dom_alloc_selftest_x64.cc), in order.
 DOM_K4_CHECKS = [
     "the charge record at main's dispatch is its HOME (the root)",
     "spawn: each thread's slot and stack charged to its HOME (2 x (16 KiB + 16 KiB) per domain), the stacks recorded",
@@ -1463,9 +2063,9 @@ DOM_K4_CHECKS = [
     'M2: an object larger than the allowance admitted as exactly its size',
     "scc_rt_alloc charges ACTING's domain: 10 objects of 64 B, alloc + 640 after the switch's refund",
     'brake: 4 KiB objects stop at the budget (16 of 64 KiB), rc set, SHORT_BUDGET, the brake counted',
-    'brake: the refused object charged no global heap cells, alloc = the bytes used',
+    'brake: the refused object charged no global heap cells (n1), alloc = the bytes used',
     'brake: a 64 KiB+ object refused at budget',
-    'devmem: check-and-add refused at budget (nothing charged), admitted with room (bytes to alloc, cells to the heap)',
+    "devmem: a pool take (create, ln_try) charges the global cells only, never ACTING's domain (at budget or with room)",
     'a carve (DomNew) from a domain whose budget the brake sum fills is refused, reserved unchanged',
     'stack_take charges its class to HOME and records the range; the release refunds the record',
     'stack growth with ACTING another (full) domain charges HOME, not ACTING',
@@ -1473,9 +2073,71 @@ DOM_K4_CHECKS = [
     'a refill by a thread whose HOME is DYING goes to the kill path (parked killed by itself, nothing admitted)',
     'spawn guard: alloc_tcb for a dying new-thread domain parks the caller, with nothing charged',
 ]
-# Its negative control (K4_NEG=no_room_test) must FAIL at least these (the room tests).
-DOM_K4_NEG_FAILS = {DOM_K4_CHECKS[2], DOM_K4_CHECKS[8]}
-# The negative control (DOM_SELFTEST=2) skips the base check and carving's subtree test in give.
+# Its negative controls must FAIL at least these: K4_NEG=no_room_test (1) the room tests;
+# K4_NEG=pool_charge (2) exactly the pool check.
+DOM_K4_NEG_FAILS = {1: {DOM_K4_CHECKS[2], DOM_K4_CHECKS[8]}, 2: {DOM_K4_CHECKS[11]}}
+# The K10a handle-routine self-test's checks (DOM_SELFTEST=5, stub/dom_k10_selftest_x64.cc), in order.
+DOM_K10_CHECKS = [
+    "t1 placement: a holder X of h_P makes newDomain h_P: the child's record is in a slab page of P (creator P, not X), parent P; the bare form makes a child of X (HOME = ACTING); strict with budget 0 refused (D3)",
+    't2 a name word (bit 3 clear) passed as a handle: refused (else) by newDomain, grow (as D and as auth), give, spawn, isDead and kill; nothing changes',
+    't2 an interior address (record + 32, bit 3 set) passed as a handle: refused by every routine',
+    't2 a give-link slot passed as a handle: refused by every routine',
+    't3 give h_M with B as a name word: else, M stays; with h_B: ok, parent(M) = B',
+    "t3b give by a thread of X (HOME not an ancestor of M's parent Q): else; with h_Q passed as auth: ok",
+    "t4 grow C by a thread of X: else; with h_C alone as auth: else; with h_P: ok; by a thread of P (HOME = the parent): ok; C's budget grew by exactly the two oks",
+    "t4b HOME X with ACTING = P (inside build h_P): grow of P's child C is else (authority is HOME); mine wraps {P, p}; the bare newDomain makes a child of P",
+    "t5 spawn h_D by a thread of X: the new thread's HOME = D, ACTING 0; kill h_D: D DEAD, the thread KILLED and stopped; the spawner (HOME X, which conferred it) runs on",
+    't5 p3 spawn h_D on a DEAD D: else (no thread)',
+    "t5b D killed between spawn h_D's ALIVE test and alloc_tcb: the guard does not park the live spawner (HOME X); spawn takes else; D DEAD; no thread_reserve count taken, one slot (never reused) and no stack",
+    'isDead h / isDead r: 0 while ALIVE and while DYING (L7), 1 at DEAD; the name form refuses a handle word',
+    'mine p outside a build: {HOME, p}',
+    "t7 kill h_E by a thread of E's child E2: E and E2 DEAD, the caller parked as killed (kill never returned)",
+]
+# The K10 build checks, appended (stub/dom_k10_selftest_x64.cc, t6).
+DOM_K10_CHECKS += [
+    't6a enter into a DEAD domain: else, nothing changes (depth 0, ACTING 0)',
+    't6b a spawn inside build h_B makes a B thread (HOME = B, ACTING 0); K4 charges its slot to B',
+    't6c nested build h_D inside build h_E: ACTING D, depth 2; exit(D) restores E, exit(E) restores 0',
+    "t6d new inside f is admitted to D: 10 objects of 64 B, alloc(D) + 640 after exit's repoint",
+    't6e mine inside f gives {D, p}',
+    't6f D killed while an allocation-free f runs: f completes, exit gives else {0, 0}, the caller (HOME X) runs on',
+    "t6g the builder's HOME killed during f: the builder is reaped (KILLED), D stays ALIVE",
+    't6h exit at depth 0, and exit with h not the chain top (a forged frame word naming E): else {0, 0}, then ACTING 0 and depth 0, never ACTING = E',
+    't6i thread exit inside f at depth 2: the chain and ACTING reset at exit, counted (unbalanced builds +1)',
+    't6k (B2) f kills D, then a plain spawn: the builder is not parked, the new thread (HOME = D) never runs, exit gives else',
+    't6l builds nest at most kDomBuildMax (16): the 17th enter gives else, the 16 exits restore ACTING 0',
+    't6m enter(h, n) with n = 1 and n = 2^63: else before any side effect; enter(h, 0) then works; exit with p = 0 gives else {0, 0} (E8)',
+    't6n NO-BUILD: refused inside an open build; set on the thread, its builds give else; its child inherits it and its build gives else',
+]
+# The K10 refills refused inside a build (stub/dom_k10_selftest_x64.cc, t7).
+DOM_K10_CHECKS += [
+    "t7a (d) build h_D, D ALIVE with a 64 KiB budget: 4 KiB objects stop at 16, the refusal is a build brake (+1, HOME's 0), rc set on D, HOME's alloc unchanged; exit gives {D, p}",
+    't7b (b) D killed inside build h_D: the next refill (64 KiB + 16) is admitted to HOME (+65552), D gets nothing, no brake counted; exit gives else {0, 0}',
+    "t7c a brake outside any build (HOME's own budget, depth 0) counts no build brake",
+]
+# The domain kabi slots 24-38 through gKabi (stub/dom_k10_selftest_x64.cc, t8; S4b-3 paired ABI event).
+DOM_K10_CHECKS += [
+    "t8a routine tables of 39, 24 and 17 slots are accepted and filled from gKabi; slot 26's entry calls SccRtDomNew, 24 and 38 their fault stubs",
+    't8b slots 26/27/33/31/32: new h_P gives {1, handle} (parent P), a name word {0, refused}; new_here {1, handle} (parent X); mine {HOME, p}; isdead 0 while ALIVE; isdeadp {name, p} 0, the null dptr 1',
+    't8c slots 29/30 (status 0 ok, 1 else; auth HOME): grow C by HOME X 1, grow B8 0 (+4096); give with B a name word 1, with h_B 0 (parent M = B8)',
+    't8d slots 35/36: enter(h, 1) 1; enter(h, 0) 0, mine inside {D, p}; exit {D, p}; ACTING 0 after',
+    't8e slot 34: spawn(h_D, f, w0, w1, w2) 0, the thread gets rdi/rsi/rdx = the words and nothing past them, HOME = D, ACTING 0; on a DEAD D 1',
+    't8f slot 28: kill h_D gives 0, then isdead 1',
+]
+# --dom-neg 1|2|3: the DOM_SELFTEST=5 image built with DOM_NEG=handle_no_bit3|spawn_home_self|
+# guard_no_target; the checks that must FAIL (by their prefix), exactly (1 and 2 include the
+# gKabi wrapper checks t8b/t8c and t8e, which see the same mutant through slots 26-34).
+# 4|5|6 (builds: build_no_restore|build_no_retest|build_trust_frame) and 7 (refills: build_brake_home):
+# at least these must FAIL.
+DOM_NEG = 0
+# --k10-slot-fault N: the DOM_SELFTEST=5 image built with K10_SLOT_FAULT=N (build.sh), run with
+# --unit-end fault:N: every check ok, then the probe's line and slot N's fault.
+K10_SLOT_FAULT = 0
+DOM_K10_NEG_FAILS = {n: {c for c in DOM_K10_CHECKS for p in ps if c.startswith(p)}
+                     for n, ps in {1: ["t2 a name word", "t3 give", "t8b ", "t8c "], 2: ["t5 spawn", "t8e "], 3: ["t5b ", "t6k "],
+                                  4: ["t6c ", "t6l "], 5: ["t6f ", "t6k "], 6: ["t6h "],
+                                  7: ["t7b "]}.items()}
+# The negative control (DOM_SELFTEST=2) skips the K1 base check and K2's subtree test in give.
 DOM_NEG_FAILS = {"refuses an interior offset (32-aligned, not a record base)",
                  "K2 g2: give M into its own subtree (or to itself) refused"}
 
@@ -1489,13 +2151,19 @@ def domains_check(serial):
                   for l in lines)
     if not DOM_TEST:
         return root_ok, lines
-    # The unit's-end threads line "domains: K3 threads: HOME root set R (ok O), spawns S, HOME
+    # K10a skipped (DOM_SELFTEST=5 with a root budget too small for its domain T): never a pass.
+    if DOM_TEST == 5 and any(l.startswith("domains: K10 self-test SKIP (") for l in lines):
+        return False, lines + ["(K10 self-test SKIPPED: the root budget is below what it needs; give the guest "
+                               "more memory, e.g. --mem 1G)"]
+    # K3: the unit's-end line "domains: K3 threads: HOME root set R (ok O), spawns S, HOME
     # inherited H, ACTING 0 at spawn A": R = O >= 1 and A = S always; H = S, except under the
     # negative control (DOM_TEST 2: spawn does not set HOME), where H = 0 when S > 0;
     # --dom-spawns N asks S >= N.
     k3 = [re.match(r"domains: K3 threads: HOME root set ([0-9a-f]+) \(ok ([0-9a-f]+)\), spawns "
                    r"([0-9a-f]+), HOME inherited ([0-9a-f]+), ACTING 0 at spawn ([0-9a-f]+)$", l)
           for l in lines if l.startswith("domains: K3 threads: ")]
+    if K10_SLOT_FAULT and not k3:  # a fault ends the unit without the unit's-end report lines
+        k3 = [re.match(r"(1) (1) (0) (0) (0)", "1 1 0 0 0")]
     if len(k3) != 1 or k3[0] is None:
         return False, lines + ["(K3 threads line missing or malformed)"]
     r, o, sp, hi, a0 = (int(x, 16) for x in k3[0].groups())
@@ -1519,9 +2187,54 @@ def domains_check(serial):
         if K4_NEG:
             got = results[len(base):]
             fails = {l[len("domains: K4: "):-len(": FAILED")] for l in got if l.endswith(": FAILED")}
-            return root_ok and results[:len(base)] == base and DOM_K4_NEG_FAILS <= fails and \
+            exact = K4_NEG != 2 or fails == DOM_K4_NEG_FAILS[2]
+            return root_ok and results[:len(base)] == base and DOM_K4_NEG_FAILS[K4_NEG] <= fails and exact and \
                 any(l.startswith("domains: K4 self-test FAILED (") for l in got), lines
         want = base + ["domains: K4: %s: ok" % c for c in DOM_K4_CHECKS] + ["domains: K4 self-test ok"]
+    elif DOM_TEST == 5:
+        # K10a: the K10 calls line, "...; target spawns S (HOME = target, ACTING 0: O)": S >= 1,
+        # O = S (O = 0 under DOM_NEG 2, spawn_home_self).
+        fails = DOM_K10_NEG_FAILS.get(DOM_NEG, set())
+        if DOM_NEG >= 4:  # the build and refill negatives: the named checks FAIL (others may), the test FAILS
+            base = ["domains: %s: ok" % c for c in DOM_TEST_CHECKS] + ["domains: self-test ok"]
+            got = results[len(base):]
+            failed = {l[len("domains: K10: "):-len(": FAILED")] for l in got if l.endswith(": FAILED")}
+            return root_ok and results[:len(base)] == base and fails <= failed and \
+                any(l.startswith("domains: K10 self-test FAILED (") for l in got), lines
+        want = ["domains: %s: ok" % c for c in DOM_TEST_CHECKS] + ["domains: self-test ok"] + \
+            ["domains: K10: %s: %s" % (c, "FAILED" if c in fails else "ok") for c in DOM_K10_CHECKS] + \
+            (["domains: K10 self-test FAILED (%d)" % len(fails)] if fails else ["domains: K10 self-test ok"])
+        if K10_SLOT_FAULT:  # the unit ends at the probe's fault (--unit-end), before the count lines
+            probe = "domains: K10 slot fault probe: slot %x" % K10_SLOT_FAULT
+            return root_ok and results == want and probe in lines and \
+                "domains: K10 slot fault probe: the slot returned" not in lines, lines
+        k10 = [re.search(r"; target spawns ([0-9a-f]+) \(HOME = target, ACTING 0: ([0-9a-f]+)\)$", l)
+               for l in lines if l.startswith("domains: K10 calls: ")]
+        if len(k10) != 1 or k10[0] is None:
+            return False, lines + ["(K10 calls line missing or malformed)"]
+        ts, tok = (int(x, 16) for x in k10[0].groups())
+        if ts < 1 or tok != (0 if DOM_NEG == 2 else ts):
+            return False, lines + ["(K10 calls line fails its rule)"]
+        # The K10 builds line ends "; build brakes B (HOME's H), build waits 0": t7a's one
+        # build brake, none of HOME's, and no build waits (no build waits exist in this tree).
+        kb = [re.search(r"; build brakes ([0-9a-f]+) \(HOME's ([0-9a-f]+)\), build waits ([0-9a-f]+)$", l)
+              for l in lines if l.startswith("domains: K10 builds: ")]
+        if len(kb) != 1 or kb[0] is None or tuple(int(x, 16) for x in kb[0].groups()) != (1, 0, 0):
+            return False, lines + ["(K10 builds line missing, or its build brakes/waits are not 1 (HOME's 0), 0)"]
+    elif DOM_TEST == 6:
+        # K7a: the boot self-test, then the marker core's checks; under --fr-neg the checks that
+        # see a dead pair's target followed before the name test fail: the trap pattern read as a
+        # header (the two dead-cell checks), a packet opened under the dead C (the mid-build
+        # check's cycle) and the unscoped dead frame pair's target marked.
+        want = ["domains: %s: ok" % c for c in DOM_TEST_CHECKS] + ["domains: self-test ok"] + \
+            ["domains: K7a: %s: %s" % (c, "FAILED" if (FR_NEG and c in DOM_K7A_FRNEG_FAILS) or
+                                       (K7_NEG and c in DOM_K7A_K7NEG_FAILS) or
+                                       (PAIR_NEG and c in DOM_K7A_PAIRNEG_FAILS) else "ok")
+             for c in DOM_K7A_CHECKS] + \
+            (["domains: K7a self-test FAILED (%d)" % len(DOM_K7A_FRNEG_FAILS)] if FR_NEG
+             else ["domains: K7a self-test FAILED (%d)" % len(DOM_K7A_K7NEG_FAILS)] if K7_NEG
+             else ["domains: K7a self-test FAILED (%d)" % len(DOM_K7A_PAIRNEG_FAILS)] if PAIR_NEG
+             else ["domains: K7a self-test ok"])
     elif DOM_TEST == 1:
         want = ["domains: %s: ok" % c for c in DOM_TEST_CHECKS] + ["domains: self-test ok"]
     else:
@@ -1538,6 +2251,51 @@ THREAD_TEST = 0
 THREAD_NEG = False
 # Set by --timer-lapic: the TIMER_LAPIC=1 image (the LAPIC one-shot forced).
 TIMER_LAPIC = False
+# --threads-smp: the THREADS_SMP=1 image (-smp; smp_x64.cc): PASS also needs the line that every CPU
+# joined the scheduler. --smp-test: the SMP_SELFTEST=1 image (-smp-smptest): each of its checks
+# ok, in order, and "failures 0". --smp-neg no_ipi|masked_call|locked_round|switch_locked: SMP_NEG's image
+# (-smpnoipi, -smpmasked, -smplocked, -smpswitchlocked), a negative control that must FAIL: no_ipi
+# with the self-test reporting failures and no PANIC, masked_call with the PANIC of a call from a
+# handler, locked_round with the PANIC of a round holding a spin lock, switch_locked (with
+# --thread-compute) with the PANIC of a switch holding one.
+SMP = False
+SMP_TEST = False
+SMP_NEG = None
+SMP_TEST_CHECKS = [
+    "a call to each AP ran there, interrupts masked, on its interrupt stack",
+    "a call to this CPU ran at once, interrupts masked",
+    "1000 rounds: every CPU ran each round once",
+    "a wake to this CPU while pending was suppressed, and taken once",
+    "a wake to each AP was taken there",
+    "an AP's wake to another AP was taken there",
+]
+
+
+def smp_check(serial):
+    """The -smp image's lines: (ok, the lines). With --smp-neg the positive checks still decide
+    (so the run FAILs), and a last line says whether the control failed the way it must."""
+    lines = re.findall(r"^smp(?: selftest)?: [^\n]*$", serial, re.M)
+    panics = re.findall(r"PANIC \*\*\* \*\*\* \*\*\* [^\n]*", serial)
+    joined = "smp: %x CPUs in the scheduler, vectors 30/31" % X64_CPUS in lines
+    results = [l for l in lines if l.endswith((": ok", ": FAILED"))]
+    done = [l for l in lines if l.startswith("smp selftest: done, failures ")]
+    ok = joined and not panics
+    if SMP_TEST:
+        ok = (ok and results == ["smp selftest: %s: ok" % c for c in SMP_TEST_CHECKS] and
+              done == ["smp selftest: done, failures 0"] and
+              any(l.startswith("smp selftest: round latency max ") for l in lines))
+    if SMP_NEG == "no_ipi":
+        shape = joined and not panics and len(done) == 1 and done[0] != "smp selftest: done, failures 0"
+    elif SMP_NEG == "masked_call":
+        shape = joined and any("smp: cpu_call with interrupts masked" in p for p in panics)
+    elif SMP_NEG == "locked_round":
+        shape = joined and any("smp: cpu_call or round holding a spin lock" in p for p in panics)
+    elif SMP_NEG == "switch_locked":
+        shape = joined and any("thread: a switch holding a counted spin lock" in p for p in panics)
+    if SMP_NEG:
+        lines.append("smp negative control %s: %s" % (SMP_NEG, "failed as required" if shape else
+                                                       "NOT as required"))
+    return ok, lines + panics[:2]
 # Set by --timer-test [N]: the TIMER_SELFTEST=N image (build.sh; N 1, the default, 2 or 3):
 # the deadline queue's, the timer line's or the bounded parks' self-test.
 TIMER_TEST = 0
@@ -1770,10 +2528,22 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
                           if not l.startswith(("line", "irq: line selftest")))
     if UNPARK_TEST:
         after = "\n".join(l for l in after.splitlines() if not l.startswith("unpark selftest"))
+    if END_HOLD_TEST:
+        after = "\n".join(l for l in after.splitlines() if not l.startswith("end hold test: "))
     if PAGE_TEST:
         after = "\n".join(l for l in after.splitlines() if not l.startswith("pages: "))
+    if SMP:
+        after = "\n".join(l for l in after.splitlines() if not l.startswith(("smp: ", "smp selftest: ")))
     if DOMAINS_ON:
-        after = "\n".join(l for l in after.splitlines() if not l.startswith("domains: "))
+        after = "\n".join(l for l in after.splitlines() if not l.startswith(("domains: ", "domgc: ")))
+    if K6_SUFFIX:
+        # The K6 self-test runs between the BSP's entry and the thread's line, from its owners
+        # line to its done line (devmem_check judges it), and its line's count follows the
+        # thread's line. Without the done line nothing is cut, and the text does not match.
+        # The cut also takes the dmar, pci and line lines the self-test prints inside its span;
+        # the "irq: k6 " lines are dropped wherever they are, since only a K6 image prints them.
+        after = re.sub(K6_SPAN, "", after, count=1, flags=re.M | re.S)
+        after = "\n".join(l for l in after.splitlines() if not l.startswith("irq: k6 "))
     if FRAME_TEST:
         after = "\n".join(l for l in after.splitlines()
                           if not l.startswith(("frames: ", "--- frame allocator self-test")))
@@ -1821,27 +2591,65 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
         # Each function bus mastering was turned on for has it turned off
         # again at the unit's end, right after the terminal line
         # (pci_x64.h, StopHandedOutBusMastering): the command register read
-        # back with Bus Master Enable (bit 2) clear.
+        # back with Bus Master Enable (bit 2) clear. The runtime records a
+        # function once, at its first turn-on (StartBusMastering), so a
+        # function turned on again (the K6 self-test, after a teardown) has
+        # one line, in first turn-on order.
+        # Each may follow its pre-line ("to be turned off for", printed before
+        # the write the runtime waits on), right before it.
         bm_off = "".join(
+            r"(?:\s+pci: bus mastering to be turned off for %s)?"
             r"\s+pci: bus mastering off for %s at the unit's end \(command "
-            r"[0-9a-f]{3}[0-389ab]\)" % re.escape(f) for f in re.findall(
-                r"^pci: bus mastering on for ([0-9a-f]{2}:[0-9a-f]{2}\.[0-7]) ", serial, re.M))
+            r"[0-9a-f]{3}[0-389ab]\)" % (re.escape(f), re.escape(f)) for f in dict.fromkeys(re.findall(
+                r"^pci: bus mastering on for ([0-9a-f]{2}:[0-9a-f]{2}\.[0-7]) ", serial, re.M)))
         # A unit that made lendable buffers gets their count by state next
         # (devmem_x64.h, DevMemReportAtEnd); the unit's own checks read it.
+        # Under DOMAINS_OPASS the pass states' counts follow on a line of
+        # their own (devmem_x64.cc, DevMemReportPass).
         lent = r"(?:\s+devmem: lendable buffers at the unit's end: [0-9a-f]+, lent [0-9a-f]+ " \
-               r"\(vouched [0-9a-f]+\), handed out [0-9a-f]+, free [0-9a-f]+)?"
+               r"\(vouched [0-9a-f]+\), handed out [0-9a-f]+, free [0-9a-f]+" \
+               r"(?:\s+devmem: pass states at the unit's end: passed [0-9a-f]+, held [0-9a-f]+, " \
+               r"free and handed back [0-9a-f]+)?)?"
         # The bump's use at the end (runtime_x64.cc, HaltUnit; x64_mmu.h,
         # BumpReport), last.
         bump = r"\s+bump: block [0-9a-f]+-[0-9a-f]+, used [0-9a-f]+ pages, left [0-9a-f]+ pages"
+        if kind == "trap":
+            # TrapStub (stub_x64.cc) is not HaltUnit: after the stop lines
+            # it halts, with no buffer count, fault poll or bump report.
+            lent = end_poll = bump = ""
         drive_rows = r"drive: policy [a-z-]+\s+drive: starts [^\n]*\s+drive: mid-block [^\n]*\s+" if DRIVE else ""
-        expected = (AFTER_BANNER[isa].replace("DRIVE_ROWS", drive_rows) + TERMINAL_LINE[kind](value) + bm_off +
+        if DRIVE_STEP or SCHED_DRIVE:
+            drive_rows += r"drive: step [^\n]*\s+drive: #DB [^\n]*\s+"
+        if DRIVE_PROBE:
+            drive_rows += r"drive: probe [^\n]*\s+"
+        if SCHED_DRIVE:
+            drive_rows += r"drive: sched [^\n]*\s+"
+        # The unit-end stop (pci_x64.h, StopHandedOutInterrupts): one line
+        # per function bus mastering was turned on for, MSI and MSI-X off (or
+        # absent), and Bus Master Enable read back clear. At an exit it comes
+        # before the terminal line (irq_x64.h, QuiesceHandedOutInterrupts);
+        # at an abort or a fault right after it (HaltUnit); at a trap right
+        # after it too, without the IOMMU step; under --end-hold-test the
+        # abort's CPU holds the IOMMU's lock, and the stop leaves that step
+        # (1 and 2; with 3 and 4 another CPU holds it, and the end waits).
+        irtes = (r"IRTEs not cleared \(trap\)" if kind == "trap" else
+                 r"IRTEs not cleared \(IOMMU lock held here\)" if END_HOLD_TEST in (1, 2) else
+                 r"IRTEs cleared [0-9]+")
+        stops = [r"stop: turning messages off for %s\s+stop: %s (?:no MSI|MSI off), (?:no MSI-X|MSI-X off), %s"
+                 % (re.escape(f), re.escape(f), irtes)
+                 for f in dict.fromkeys(re.findall(r"^pci: bus mastering on for ([0-9a-f]{2}:[0-9a-f]{2}\.[0-7]) ",
+                                                   serial, re.M))]  # once per function, as bm_off
+        before = "".join(s + r"\s+" for s in stops) if kind == "exit" else ""
+        after_terminal = "".join(r"\s+" + s for s in stops) if kind != "exit" else ""
+        expected = (AFTER_BANNER[isa].replace("DRIVE_ROWS", drive_rows).replace("STOP_ROWS", before) +
+                    TERMINAL_LINE[kind](value) + after_terminal + bm_off +
                     lent + end_poll + bump + "$")
         unit_ok, unit_lines = unit_check(frames, frame_errors, UNIT)
         if DRIVE:
             drive_ok, drive_lines = drive_check(serial)
             unit_ok, unit_lines = unit_ok and drive_ok, unit_lines + drive_lines
     else:
-        expected = AFTER_BANNER[isa].replace("DRIVE_ROWS", "")
+        expected = AFTER_BANNER[isa].replace("DRIVE_ROWS", "").replace("STOP_ROWS", "")
     ok = i >= 0 and re.search(expected, after) is not None and cpu_ok and unit_ok
     nic_lines = []
     if board:
@@ -1866,10 +2674,15 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
         # The CPU feature line (irq_x64.h, IrqPrintCpuFeatures); the board
         # check halts before it.
         am = re.search(r"^cpu: AVX (?:yes|no): [^\n]*$", serial, re.M)
-        nm = re.search(r"^cpu: NX %s: [^\n]*$" % ("no" if NO_NX else "yes"), serial, re.M)
-        cpu_line = ((am.group(0) if am else "cpu: AVX line MISSING") + "\n" +
-                    (nm.group(0) if nm else "cpu: NX %s line MISSING" % ("no" if NO_NX else "yes")))
-        ok = ok and ((am is not None and nm is not None) or board)
+        cpu_line = am.group(0) if am else "cpu: AVX line MISSING"
+        ok = ok and (am is not None or board)
+        # The I/O APIC line (stub_x64.cc, MaskIoApics), every register read
+        # through IoApicRead: QEMU's q35 has one I/O APIC, with 18h entries,
+        # so a select that never reached the chip shows here as a different
+        # count. The board check halts before it.
+        ioapic_lines = re.findall(r"^ioapic: .*$", serial, re.M)
+        ok = ok and (bool(ioapic_lines) or board)
+        ok = ok and all(re.match(IOAPIC_LINE, l) for l in ioapic_lines)
         mm = re.search(MIRROR_LINES, serial, re.M)
         mirror_lines = ("\n".join(l for l in mm.group(0).splitlines() if l.startswith("lower"))
                         if mm else "mirrored lower half lines MISSING or failures != 0")
@@ -1930,20 +2743,40 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
     if IR_TEST:
         ir_ok, ir_lines = ir_test_check(serial)
         ok = ok and ir_ok
+    # Every image: the quiesce's lines (masked, then held), if any, are well formed; the
+    # IR_SELFTEST image leaves edu's MSI on, so it must have one.
+    quiesce_ok, quiesce_lines = quiesce_check(serial, 1 if IR_TEST else 0)
+    bm_pre_ok, bm_pre_lines = bm_pre_check(serial)
+    quiesce_ok, quiesce_lines = quiesce_ok and bm_pre_ok, quiesce_lines + bm_pre_lines
+    ok = ok and quiesce_ok
     if LINE_TEST:
         line_ok, line_lines = line_test_check(serial)
         ok = ok and line_ok
     if UNPARK_TEST:
         unpark_ok, unpark_lines = unpark_test_check(serial)
         ok = ok and unpark_ok
+    if END_HOLD_TEST:
+        hold_ok, hold_lines = end_hold_check(serial)
+        ok = ok and hold_ok
     if PAGE_TEST:
         page_ok, page_lines = page_test_check(serial)
         ok = ok and page_ok
     if FRAME_TEST:
         frame_ok, frame_lines = frame_test_check(serial)
         ok = ok and frame_ok
+    if UNIT_PERMS and isa == "x64":
+        up_ok, up_lines = unit_perms_check(serial)
+        ok = ok and up_ok
+        for l in up_lines:
+            print(l)
+        print("unit perms check: %s" % ("ok" if up_ok else "FAILED"))
     if DOMAINS_ON:
         dom_ok, dom_lines = domains_check(serial)
+        # A DOMAINS image confines interrupts (dmar_x64.cc kConfined), and
+        # the stub says so once.
+        confined = re.findall(r"^dmar: confined: (?:yes|no)$", serial, re.M)
+        dom_ok = dom_ok and confined == ["dmar: confined: yes"]
+        dom_lines = dom_lines + (confined or ["dmar: confined line MISSING"])
         ok = ok and dom_ok
         for l in dom_lines:
             print(l)
@@ -1954,6 +2787,9 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
     if TIMER_TEST:
         timer_ok, timer_lines = timer_test_check(serial)
         ok = ok and timer_ok
+    if SMP:
+        smp_ok, smp_lines = smp_check(serial)
+        ok = ok and smp_ok
     # Every unit the stub sets up says whether it sets SNP (dmar_x64.cc EnableUnit), as QEMU was
     # told (--snoop-control); with none set up (no function handed out) there is nothing to check.
     units_up = len(re.findall(r"^dmar: setting up the unit at ", serial, re.M))
@@ -2001,12 +2837,32 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
     if IR_TEST:
         print("--- interrupt remapping self-test (%s) ---\n" % ("ok" if ir_ok else "FAILED") +
               "\n".join(ir_lines))
+    print("--- unit-end quiesce (%s) ---\n" % ("ok" if quiesce_ok else "FAILED") +
+          "\n".join(quiesce_lines))
+    if NO_INTREMAP:
+        confined = re.findall(r"^dmar: confined: (?:yes|no)$", serial, re.M)
+        stops = re.findall(CONFINED_STOP, serial, re.M)
+        offs = re.findall(r"^irq remap: OFF \([^()\n]+\): interrupts NOT confined$", serial, re.M)
+        if ALL_UNITS:
+            as_required = (confined == ["dmar: confined: yes"] and len(stops) == 1 and not ok and
+                           not re.search(r"^dmar: translation on", serial, re.M) and
+                           not re.search(r"^pci: bus mastering on", serial, re.M))
+        else:
+            as_required = confined == ["dmar: confined: no"] and not stops and len(offs) >= 1
+        print("--- no interrupt remapping (intremap=off) ---\n" + "\n".join(confined + stops + offs) +
+              "\nno-intremap negative control (%s): %s" % (
+                  "confined" if ALL_UNITS else "not confined",
+                  ("failed as required" if ALL_UNITS else "went on with the OFF line, as required")
+                  if as_required else "NOT as required"))
     if LINE_TEST:
         print("--- line self-test %d (%s) ---\n" % (LINE_TEST, "ok" if line_ok else "FAILED") +
               "\n".join(line_lines))
     if UNPARK_TEST:
         print("--- unpark self-test %d (%s) ---\n" % (UNPARK_TEST, "ok" if unpark_ok else "FAILED") +
               "\n".join(unpark_lines))
+    if END_HOLD_TEST:
+        print("--- end hold test %d (%s) ---\n" % (END_HOLD_TEST, "ok" if hold_ok else "FAILED") +
+              "\n".join(hold_lines))
     if PAGE_TEST:
         print("--- page allocator self-test (%s) ---\n" % ("ok" if page_ok else "FAILED") +
               "\n".join(page_lines))
@@ -2016,6 +2872,9 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
               "\n".join(thread_lines))
     if TIMER_TEST:
         print("--- timer self-test (%s) ---\n" % ("ok" if timer_ok else "FAILED") + "\n".join(timer_lines))
+    if SMP:
+        print("--- smp%s (%s) ---\n" % (" negative control " + SMP_NEG if SMP_NEG else "",
+                                       "ok" if smp_ok else "FAILED") + "\n".join(smp_lines))
     if park_line:
         print("--- park ---\n" + park_line)
     # The thread routines' counts and park's, when the unit spawned (thread_x64.h).
@@ -2026,9 +2885,10 @@ def run(isa, wait, nic=None, gc_dump=False, cm=None, reload_test=False):
         print("--- bytes from pc-4 ---\n" + dis)
     if not ok:
         print("--- serial (tail) ---\n" + serial[-2000:])
-    # KRAKEN_SERIAL_COPY=FILE keeps the whole serial output (for evidence).
+    # KRAKEN_SERIAL_COPY=FILE keeps the whole serial output (for the record).
     if os.environ.get("KRAKEN_SERIAL_COPY"):
-        with open(os.environ["KRAKEN_SERIAL_COPY"], "w", errors="replace") as f:
+        # "{cm}" in FILE (DOMAINS K6a evidence): one file per caching mode.
+        with open(os.environ["KRAKEN_SERIAL_COPY"].replace("{cm}", str(cm)), "w", errors="replace") as f:
             f.write(serial)
     shutil.rmtree(tmp, ignore_errors=True)
     return ok
@@ -2053,9 +2913,38 @@ def main():
         if args and args != ["x64"]:
             sys.exit("qemu_smoke: --dmar-await-test is x64 only and takes only --wait")
         sys.exit(0 if await_test(wait) else 1)
+    global UNIT_PERMS, UNIT_PERM_TEST, UNIT_PERMS_NEG
+    if "--unit-perms" in args:
+        args.remove("--unit-perms")
+    if "--no-unit-perms" in args:
+        args.remove("--no-unit-perms")
+        UNIT_PERMS = False
+    for flag in ("--unit-perm-test", "--unit-perms-neg"):
+        if flag in args:
+            k = args.index(flag)
+            args.pop(k)
+            n = int(args.pop(k))
+            UNIT_PERMS = True
+            if flag == "--unit-perm-test":
+                UNIT_PERM_TEST = n
+            else:
+                UNIT_PERMS_NEG = n
+    if UNIT_PERM_TEST or UNIT_PERMS_NEG:
+        wait = 40.0
+        if "--wait" in args:
+            k = args.index("--wait")
+            wait = float(args[k + 1])
+            del args[k:k + 2]
+        if "--smp" in args:
+            k = args.index("--smp")
+            del args[k:k + 2]
+        if args and args != ["x64"]:
+            sys.exit("qemu_smoke: --unit-perm-test/--unit-perms-neg are x64 only and take only --wait")
+        sys.exit(0 if unit_perms_fault_test(wait) else 1)
     if "--w16-neg" in args:
         k = args.index("--w16-neg")
         args.pop(k)
+        which = args.pop(k) if k < len(args) and args[k] in W16_NEG else "avx"
         wait = 30.0
         if "--wait" in args:
             k = args.index("--wait")
@@ -2063,7 +2952,7 @@ def main():
             del args[k:k + 2]
         if args and args != ["x64"]:
             sys.exit("qemu_smoke: --w16-neg is x64 only and takes only --wait")
-        sys.exit(0 if w16_neg_test(wait) else 1)
+        sys.exit(0 if w16_neg_test(wait, which) else 1)
     if "--db-test" in args:
         global DB_TEST
         DB_TEST = True
@@ -2126,14 +3015,27 @@ def main():
         args.remove("--board-check")
         if nic is not None or gc_dump:
             sys.exit("qemu_smoke: --board-check brings its own devices; no --nic* or --gc-dump")
+    global D2
+    if "--d2" in args:
+        args.remove("--d2")
+        if "--devmem" not in args:
+            sys.exit("qemu_smoke: --d2 only with --devmem")
+        D2 = True
     if "--devmem" in args:
         args.remove("--devmem")
         if nic is not None or gc_dump or board:
             sys.exit("qemu_smoke: --devmem brings its own devices; no --nic*, --gc-dump or "
                      "--board-check")
         nic = "devmem"
-    global IRQ_TEST, PARK_CALLS, LINE_TEST, LEND_MODE, IR_TEST, ALL_UNITS, REG_INVAL, UNPARK_TEST
-    global PAGE_TEST, FRAME_TEST, THREAD_TEST, DOMAINS_ON, DOM_TEST, DOM_SPAWNS, K5_NEG, K4_NEG
+    global K6_SUFFIX
+    global IRQ_TEST, PARK_CALLS, LINE_TEST, LEND_MODE, IR_TEST, DMAR_NEG, ALL_UNITS, REG_INVAL, UNPARK_TEST
+    global NO_INTREMAP
+    global IR_BLOCKING
+    global FW_QI_TEST
+    global END_HOLD_TEST
+    global PAGE_TEST, FRAME_TEST, THREAD_TEST, DOMAINS_ON, DOM_TEST, DOM_SPAWNS, K5_NEG, K4_NEG, FR_NEG, K7_NEG
+    global PAIR_NEG
+    global K10_SLOT_FAULT, DOM_NEG
     global STACK_NEG
     if "--stack-neg" in args:
         args.remove("--stack-neg")
@@ -2150,6 +3052,20 @@ def main():
     if "--timer-lapic" in args:
         args.remove("--timer-lapic")
         TIMER_LAPIC = True
+    global SMP, SMP_TEST, SMP_NEG
+    if "--threads-smp" in args:
+        args.remove("--threads-smp")
+        SMP = True
+    if "--smp-test" in args:
+        args.remove("--smp-test")
+        SMP = SMP_TEST = True
+    if "--smp-neg" in args:
+        k = args.index("--smp-neg")
+        args.pop(k)
+        SMP_NEG = args.pop(k) if k < len(args) else ""
+        if SMP_NEG not in ("no_ipi", "masked_call", "locked_round", "switch_locked"):
+            sys.exit("qemu_smoke: --smp-neg no_ipi, masked_call, locked_round or switch_locked")
+        SMP = SMP_TEST = True
     global TIMER_TEST
     if "--timer-test" in args:
         k = args.index("--timer-test")
@@ -2191,6 +3107,12 @@ def main():
     if "--domains" in args:
         args.remove("--domains")
         DOMAINS_ON = True
+    if "--k6" in args:
+        k = args.index("--k6")
+        K6_SUFFIX = args[k + 1]
+        if not K6_SUFFIX.startswith("-k6"):
+            sys.exit("qemu_smoke: --k6 -k6[-k6neg-NAME][-k6end-NAME]")
+        del args[k:k + 2]
     if "--k5-neg" in args:
         k = args.index("--k5-neg")
         args.pop(k)
@@ -2199,6 +3121,14 @@ def main():
         k = args.index("--k4-neg")
         args.pop(k)
         K4_NEG = int(args.pop(k))
+    if "--dom-neg" in args:
+        k = args.index("--dom-neg")
+        args.pop(k)
+        DOM_NEG = int(args.pop(k))
+    if "--k10-slot-fault" in args:
+        k = args.index("--k10-slot-fault")
+        args.pop(k)
+        K10_SLOT_FAULT = int(args.pop(k))
     if "--dom-spawns" in args:
         k = args.index("--dom-spawns")
         args.pop(k)
@@ -2207,8 +3137,17 @@ def main():
         k = args.index("--dom-test")
         args.pop(k)
         DOMAINS_ON, DOM_TEST = True, 1
-        if k < len(args) and args[k] in ("2", "3", "4"):
+        if k < len(args) and args[k] in ("2", "3", "4", "5", "6"):
             DOM_TEST = int(args.pop(k))
+    if "--k7-neg" in args:  # with --dom-test 6: the K7_NEG=no_home_edge image
+        args.remove("--k7-neg")
+        K7_NEG = True
+    if "--fr-neg" in args:  # with --dom-test 6: the FR_NEG=heal_before_dead_test image
+        args.remove("--fr-neg")
+        FR_NEG = True
+    if "--pair-name-neg" in args:  # with --dom-test 6: the PAIR_NEG=name_unchecked image
+        args.remove("--pair-name-neg")
+        PAIR_NEG = True
     if "--frame-test" in args:
         k = args.index("--frame-test")
         args.pop(k)
@@ -2218,12 +3157,23 @@ def main():
     if "--reg-inval" in args:
         args.remove("--reg-inval")
         REG_INVAL = True
+    if "--fw-qi-test" in args:
+        k = args.index("--fw-qi-test")
+        FW_QI_TEST = int(args[k + 1], 0)
+        if FW_QI_TEST not in (1, 2, 3, 4) or REG_INVAL:
+            sys.exit("qemu_smoke: --fw-qi-test 1 to 4, not with --reg-inval")
+        del args[k:k + 2]
     if "--all-units" in args:
         args.remove("--all-units")
         if nic is None or nic == "devmem" or board:
             sys.exit("qemu_smoke: --all-units goes with --nic, --nic-root-port or "
                      "--nic-page-per-vq")
         ALL_UNITS = True
+    if "--no-intremap" in args:
+        args.remove("--no-intremap")
+        if nic is None or nic == "devmem" or board:
+            sys.exit("qemu_smoke: --no-intremap goes with --nic, --nic-root-port or --nic-page-per-vq")
+        NO_INTREMAP = True
     if "--ir-test" in args:
         args.remove("--ir-test")
         if nic is not None or gc_dump or board:
@@ -2231,6 +3181,20 @@ def main():
                      "--gc-dump or --board-check")
         IR_TEST = True
         nic = "plain"
+    if "--ir-test-blocking" in args:
+        args.remove("--ir-test-blocking")
+        if nic is not None or gc_dump or board or ALL_UNITS:
+            sys.exit("qemu_smoke: --ir-test-blocking brings its own devices and image; no --nic*, "
+                     "--devmem, --gc-dump, --board-check, --ir-test or --all-units")
+        IR_TEST = IR_BLOCKING = ALL_UNITS = True
+        nic = "edu"
+    if "--dmar-neg" in args:
+        k = args.index("--dmar-neg")
+        args.pop(k)
+        DMAR_NEG = args.pop(k) if k < len(args) else ""
+        if DMAR_NEG not in DMAR_NEG_LINE or not IR_TEST:
+            sys.exit("qemu_smoke: --dmar-neg ir_other or other_unit, with --ir-test or "
+                     "--ir-test-blocking")
     if "--unpark-test" in args:
         k = args.index("--unpark-test")
         UNPARK_TEST = int(args[k + 1], 0)
@@ -2238,6 +3202,14 @@ def main():
             sys.exit("qemu_smoke: --unpark-test 1 or 2")
         del args[k:k + 2]
         UNIT["out"], UNIT["end"] = b"", ("fault", 4)
+    if "--end-hold-test" in args:
+        k = args.index("--end-hold-test")
+        END_HOLD_TEST = int(args[k + 1], 0)
+        if END_HOLD_TEST not in (1, 2, 3, 4):
+            sys.exit("qemu_smoke: --end-hold-test 1 to 4")
+        del args[k:k + 2]
+        if END_HOLD_TEST in (1, 2):
+            UNIT["end"] = ("abort", 1)
     if "--lend-mode" in args:
         k = args.index("--lend-mode")
         LEND_MODE = args[k + 1]
@@ -2259,6 +3231,43 @@ def main():
         PARK_CALLS = int(args[k + 1], 0)
         del args[k:k + 2]
     global DRIVE, DRIVE_MIN_STOPS, DRIVE_NO_END, DRIVE_MIN_MID, DRIVE_NO_MID, DRIVE_SP_LIE
+    global DRIVE_STEP, DRIVE_MIN_STEPS, DRIVE_TF_LEAK, SCHED_DRIVE, SCHED_MIN_BLOCKS, SCHED_NO_REDRIVE
+    for flag, name in (("--sched-drive", "SCHED_DRIVE"), ("--sched-no-redrive", "SCHED_NO_REDRIVE")):
+        if flag in args:
+            globals()[name] = True
+            args.remove(flag)
+    if SCHED_NO_REDRIVE and not SCHED_DRIVE:
+        sys.exit("qemu_smoke: --sched-no-redrive needs --sched-drive")
+    if "--sched-min-blocks" in args:
+        k = args.index("--sched-min-blocks")
+        SCHED_MIN_BLOCKS = int(args[k + 1])
+        del args[k:k + 2]
+    if "--drive-step" in args:
+        k = args.index("--drive-step")
+        DRIVE_STEP = args[k + 1]
+        del args[k:k + 2]
+        if DRIVE_STEP not in ("on", "all", "refuse"):
+            sys.exit("qemu_smoke: --drive-step on, all or refuse")
+    if "--drive-min-steps" in args:
+        k = args.index("--drive-min-steps")
+        DRIVE_MIN_STEPS = int(args[k + 1])
+        del args[k:k + 2]
+    global DRIVE_PROBE, DRIVE_MIN_HANDOFFS, DRIVE_MIN_BOTH, DRIVE_MIN_MS_RET
+    if "--drive-probe" in args:
+        k = args.index("--drive-probe")
+        DRIVE_PROBE = args[k + 1]
+        del args[k:k + 2]
+        if (DRIVE_PROBE, DRIVE_STEP) not in (("force", "on"), ("both", "all")):
+            sys.exit("qemu_smoke: --drive-probe force goes with --drive-step on, both with --drive-step all")
+    for flag, name in (("--drive-min-handoffs", "DRIVE_MIN_HANDOFFS"), ("--drive-min-both", "DRIVE_MIN_BOTH"),
+                       ("--drive-min-ms-ret", "DRIVE_MIN_MS_RET")):
+        if flag in args:
+            k = args.index(flag)
+            globals()[name] = int(args[k + 1])
+            del args[k:k + 2]
+    if "--drive-tf-leak" in args:
+        DRIVE_TF_LEAK = True
+        args.remove("--drive-tf-leak")
     for flag, mode in (("--drive", "always"), ("--drive-never", "never"), ("--drive-in-cycle", "in-cycle")):
         if flag in args:
             DRIVE = mode
@@ -2307,7 +3316,7 @@ def main():
         sys.exit("qemu_smoke: --nic, --nic-page-per-vq, --nic-root-port, --gc-dump, --gc-verify*, "
                  "--board-check, --devmem and --irq-test* are for x64 only")
     # A function handed out is run under both of intel-iommu's caching modes.
-    cms = ["on", "off"] if nic in ("plain", "root-port", "devmem") else [None]
+    cms = ["on", "off"] if nic in ("plain", "root-port", "devmem", "edu") else [None]
     runs = [(nic, cm) for cm in cms]
     if board:
         runs = [("board-shared", None), ("board-separate", "on"), ("board-separate", "off")]

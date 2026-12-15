@@ -487,7 +487,7 @@ uint8_t* ProbeLine() {
   return gProbe + page * 4096 + line * 64;
 }
 
-// "dram 1": one line flushed, then one load of it timed.
+// "dram 1": one line flushed, then one load of it timed (T0, T1).
 void DramOne(uint64_t* t) {
   volatile uint64_t* p = reinterpret_cast<volatile uint64_t*>(ProbeLine());
   __asm__ volatile("clflush (%0)\n\tmfence" ::"r"(p) : "memory");

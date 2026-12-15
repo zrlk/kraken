@@ -766,3 +766,53 @@ void SccGcDecodeRoot(int64_t w, SccGcRootWord* out) {
   out->off = out->is_slot ? RootOff(w) : 0;
   out->reg_ok = out->is_slot || RegOk(out->reg);
 }
+
+#if KRAKEN_SCHED_DRIVE
+/* SCHED_DRIVE's successors of a stop (gctab_x64.h). After every other line,
+   so that a build without it keeps this object byte for byte. */
+int SccBlockSuccessors(uint64_t pc, uint64_t sp, uint64_t* out, int cap) {
+  SccGcUnit u;
+  int r = SccGcFindUnit(pc, &u);
+  if (r < 0) return r;
+  const SccGcMapEntry* e;
+  bool slots_only;
+  int c = Choose(&u, pc, Ctx::kOwnPc, &e, &slots_only);
+  if (c < 0) return c;
+  if (c == 0) return kSccGcRefused;
+  const SccGcSuccs* s = u.succs;
+  const uint64_t off = pc - u.text_start;
+  uint64_t a = 0, b = s->n_entries;  // the block entry at off, if any
+  while (a < b) {
+    uint64_t mid = a + (b - a) / 2;
+    if (s->entries[mid].blk < off) a = mid + 1; else b = mid;
+  }
+  if (a < s->n_entries && s->entries[a].blk == off) {
+    const SccGcSuccsEntry* x = &s->entries[a];
+    if (x->n_next > 2 || x->first_next > s->n_next || x->n_next > s->n_next - x->first_next) {
+      return kSccGcRefused;
+    }
+    if (static_cast<uint64_t>(cap) < x->n_next) return kSccGcCapTooSmall;
+    for (uint64_t i = 0; i < x->n_next; i++) out[i] = u.text_start + Nexts(s)[x->first_next + i];
+    return static_cast<int>(x->n_next);
+  }
+  if ((e->kind & kSccGcKindMask) != kSccGcRet) return kSccGcRefused;
+  const uint64_t ra = *reinterpret_cast<const uint64_t*>(sp);
+  if (!SccPcInUnitCode(ra)) return 0;
+  // The return address is the next stop only when it is a safe
+  // point for a thread AT it (Ctx::kOwnPc). Some are listed only for the
+  // frame walk: the grow stub's return from morestack (.xN after `call
+  // scc_rt_morestack`, which a stop at ms_ret returns to) is not one, and
+  // arming it made DriveStop's check fail. For those, the stops a thread at
+  // ra reaches next, as SccNextSafePoints gives (after the ret the thread
+  // is in its caller's frame, inside morestack only if ra is in its body).
+  SccGcUnit v;
+  r = SccGcFindUnit(ra, &v);
+  if (r < 0) return r;
+  c = Choose(&v, ra, Ctx::kOwnPc, &e, &slots_only);
+  if (c < 0) return c;
+  if (c == 0) return Drive(&v, ra, InMsBody(&v, ra), out, cap);
+  if (cap < 1) return kSccGcCapTooSmall;
+  out[0] = ra;
+  return 1;
+}
+#endif

@@ -11,6 +11,7 @@
 #include "debug.h"
 #include "devmem_x64.h"
 #include "dmar_x64.h"
+#include "ord_x64.h"  // CfgRead8/16/32, CfgWrite16Readback
 #include "pci.h"
 #include "pci_x64.h"
 #include "stub.h"  // halt_forever
@@ -105,16 +106,16 @@ void Countdown(uint32_t seconds) {
  * -------------------------------------------------------------------- */
 
 uint32_t Cfg32(const PciFunctionId& f, uint32_t o) {
-  return *reinterpret_cast<volatile uint32_t*>(EcamFunction(f.segment, f.bus, f.dev, f.fn) + o);
+  return CfgRead32(reinterpret_cast<volatile uint32_t*>(EcamFunction(f.segment, f.bus, f.dev, f.fn) + o));
 }
 uint16_t Cfg16(const PciFunctionId& f, uint32_t o) {
-  return *reinterpret_cast<volatile uint16_t*>(EcamFunction(f.segment, f.bus, f.dev, f.fn) + o);
+  return CfgRead16(reinterpret_cast<volatile uint16_t*>(EcamFunction(f.segment, f.bus, f.dev, f.fn) + o));
 }
 uint8_t Cfg8(const PciFunctionId& f, uint32_t o) {
-  return *reinterpret_cast<volatile uint8_t*>(EcamFunction(f.segment, f.bus, f.dev, f.fn) + o);
+  return CfgRead8(reinterpret_cast<volatile uint8_t*>(EcamFunction(f.segment, f.bus, f.dev, f.fn) + o));
 }
 void SetCfg16(const PciFunctionId& f, uint32_t o, uint16_t v) {
-  *reinterpret_cast<volatile uint16_t*>(EcamFunction(f.segment, f.bus, f.dev, f.fn) + o) = v;
+  CfgWrite16Readback(reinterpret_cast<volatile uint16_t*>(EcamFunction(f.segment, f.bus, f.dev, f.fn) + o), v);
 }
 
 // The capability with this ID in f's list, or 0.
@@ -473,8 +474,7 @@ void StartMappedRun(const PciFunctionId& x, const Xhci& h, uint64_t dcbaa, uint6
 // Stops the controller and turns its bus mastering off.
 void StopController(const PciFunctionId& x, const Xhci& h) {
   h.w32(h.op, 0);
-  auto* command = reinterpret_cast<volatile uint16_t*>(EcamFunction(x.segment, x.bus, x.dev, x.fn) + 0x04);
-  *command = *command & ~kPCICommandBusMasterEnable;
+  SetCfg16(x, 0x04, Cfg16(x, 0x04) & ~kPCICommandBusMasterEnable);
 }
 
 // C11-C14: the controller again, its structures now in device memory that
@@ -707,8 +707,7 @@ DmaResult RunDmaTest(const PciWalk& w, bool unit_ready) {
   d.usbsts = h.r32(h.op + 4);
   // Leave it quiet: stopped, and no bus mastering.
   h.w32(h.op, 0);
-  auto* command = reinterpret_cast<volatile uint16_t*>(EcamFunction(x.segment, x.bus, x.dev, x.fn) + 0x04);
-  *command = *command & ~kPCICommandBusMasterEnable;
+  SetCfg16(x, 0x04, Cfg16(x, 0x04) & ~kPCICommandBusMasterEnable);
   PollDmarFaults("DMA test");
   RunMappedTest(x, h, d);
   return d;

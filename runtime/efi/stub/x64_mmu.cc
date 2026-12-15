@@ -8,6 +8,7 @@
 #include "debug.h"
 #include "stub.h"  // memset
 #include "windows_x64.h"  // AllocateStackWindow
+#include "ord_x64.h"  // CasTry64, OrdLoad64, SpinRelease64, IrqSaveCli, IrqRestore: the MMU lock
 
 namespace {
 uint64_t gFreeVirtualAddress = 0;
@@ -114,9 +115,9 @@ EFI_STATUS InitMMU(EFI_MEMORY_DESCRIPTOR* map, UINTN memory_map_size, UINTN desc
 
   DisplayString("\n");
 
-  // With frames (frame_alloc_x64.h), AllocatePages keeps a computed part of the
+  // With the frames (frame_alloc_x64.h): AllocatePages keeps a computed part of the
   // largest LOW (< 4 GiB) conventional block; the rest of RAM is 2 MiB frames.
-  // Before frames it took the largest block overall, whole (a behaviour change,
+  // Before them it took the largest block overall, whole (a behaviour change,
   // printed below). The need: the heap slab (HEAP_MB), the device-memory pool
   // (DEVMEM_POOL_MB; below 2^39, so low memory serves), the collector's two
   // mark bitmaps (HEAP_MB / 32), and kBumpFixedBytes for page tables, stacks,
@@ -208,26 +209,23 @@ constexpr bool kMmuNoLock = false;
 // the firmware's value, so it is nonzero and unique among the CPUs that
 // can be running. Read with RDMSR, not through %gs, which is not set up
 // yet at boot; cheap next to the CR0 writes of every change.
-volatile uint64_t gMmuLock = 0;
+uint64_t gMmuLock = 0;
 uint64_t MmuOwner() { return rdmsr(kGsBaseMSR) + 1; }
 struct MmuLock {
-  MmuLock() : rflags(readrflags()) {
-    __asm__ volatile("cli" ::: "memory");
+  // The instructions are ord_x64.asm's: CLI; LOCK CMPXCHG 0 -> token; MOV 0.
+  MmuLock() : rflags(IrqSaveCli()) {
     if (kMmuNoLock) return;
     const uint64_t me = MmuOwner();
     for (;;) {
-      uint64_t expected = 0;
-      if (__atomic_compare_exchange_n(&gMmuLock, &expected, me, false, __ATOMIC_ACQUIRE,
-                                      __ATOMIC_RELAXED)) {
-        break;
-      }
-      if (expected == me) PANIC("MmuLock: taken again by its holder (not reentrant)");
-      while (__atomic_load_n(&gMmuLock, __ATOMIC_RELAXED) != 0) __builtin_ia32_pause();
+      uint64_t was = CasTry64(&gMmuLock, me);
+      if (was == 0) break;
+      if (was == me) PANIC("MmuLock: taken again by its holder (not reentrant)");
+      while (OrdLoad64(&gMmuLock) != 0) __builtin_ia32_pause();
     }
   }
   ~MmuLock() {
-    if (!kMmuNoLock) __atomic_store_n(&gMmuLock, 0, __ATOMIC_RELEASE);
-    if (rflags & kRflagsIf) __asm__ volatile("sti" ::: "memory");
+    if (!kMmuNoLock) SpinRelease64(&gMmuLock);
+    IrqRestore(rflags);
   }
   MmuLock(const MmuLock&) = delete;
   MmuLock& operator=(const MmuLock&) = delete;
@@ -237,7 +235,7 @@ struct MmuLock {
 // literal, so a macro.)
 #define ASSERT_MMU_LOCKED(who)                                                      \
   do {                                                                              \
-    if (!kMmuNoLock && __atomic_load_n(&gMmuLock, __ATOMIC_RELAXED) != MmuOwner()) { \
+    if (!kMmuNoLock && OrdLoad64(&gMmuLock) != MmuOwner()) {                       \
       PANIC(who);                                                                   \
     }                                                                               \
   } while (0)
@@ -1008,3 +1006,36 @@ void Set4kPageReadOnly(uint64_t virtual_address) {
   // Else a colour alias of the page could stay writable in the TLB.
   FlushPage(virtual_address);
 }
+
+#if defined(KRAKEN_UNIT_PERMS) && KRAKEN_UNIT_PERMS
+// Unit page permissions (x64_mmu.h): a new entry, so no TLB holds it; the flush is for the
+// aliases' paging-structure caches, and costs eight INVLPGs per unit page
+// at load only.
+void* Map4kPageFlags(uint64_t virtual_address, uint64_t physical_address, PageType type,
+                     uint32_t p_flags) {
+  void* r = Map4kPage(virtual_address, physical_address, type);
+#if defined(KRAKEN_UNIT_PERMS_NEG) && KRAKEN_UNIT_PERMS_NEG == 1
+  if (p_flags & 1) p_flags |= 2;  // UNIT_PERMS_NEG=text_rw: the text writable (and executable)
+#endif
+  MmuLock lock;
+  DisableWriteProtection dwp;
+  uint64_t* e = Leaf4kEntry(virtual_address);
+  uint64_t v = *e;
+  if ((p_flags & 2) == 0) v &= ~kPteWritable;
+  if ((p_flags & 1) == 0) v |= kPteXd;
+  *e = v;
+  FlushPage(virtual_address);
+  return r;
+}
+
+uint64_t Leaf4kRaw(uint64_t virtual_address) {
+  auto* t = reinterpret_cast<const uint64_t*>(GetRootPageTable());
+  for (int shift = 39;; shift -= 9) {
+    uint64_t e = t[(virtual_address >> shift) & 0x1FF];
+    if ((e & kPresentBit) == 0) return 0;
+    if (shift == 12) return e;
+    if (e & kPageSizeBit) return 0;
+    t = reinterpret_cast<const uint64_t*>(e & kAddressMask);
+  }
+}
+#endif

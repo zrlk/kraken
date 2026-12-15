@@ -368,7 +368,7 @@ void RqLeaveCurr(RqQueue* q) {
     DropMember(q, n);  // lag >= 0: dropped
     return;
   }
-  // Negative lag: a zero-length request until it is picked.
+  // Negative lag: a zero-length request until it is picked (E-1).
   n->meta |= kRqDelayed;
   n->vd = n->ve;
   TreeInsert(q, n);

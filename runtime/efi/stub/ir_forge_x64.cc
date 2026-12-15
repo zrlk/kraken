@@ -10,6 +10,7 @@
 
 #include "debug.h"
 #include "irq_x64.h"
+#include "ord_x64.h"  // CfgRead16/32, CfgWrite16Readback
 #include "x64.h"
 
 void WaitMsec(uint64_t msecs);  // stub_x64.cc
@@ -154,7 +155,7 @@ bool FindOther(uint32_t id, const PciFunctionId& victim, PciFunctionId* out) {
       for (uint8_t fn = 0; fn < 8; ++fn) {
         uint64_t cfg = EcamFunction(victim.segment, static_cast<uint8_t>(bus), dev, fn);
         if (cfg == 0) continue;
-        uint32_t v = *reinterpret_cast<volatile uint32_t*>(cfg);
+        uint32_t v = CfgRead32(reinterpret_cast<volatile uint32_t*>(cfg));
         if (fn == 0 && (v & 0xFFFF) == 0xFFFF) break;
         if (v != id) continue;
         if (bus == victim.bus && dev == victim.dev && fn == victim.fn) continue;
@@ -196,10 +197,10 @@ void IrForgeSetup(const PciFunctionId& victim, const DmarMsiMessage& message, ui
   uint64_t cfg = EcamFunction(f.segment, f.bus, f.dev, f.fn);
   if (gState.rtl) {
     // BAR 2: 64-bit memory, as the firmware placed it.
-    gState.bar = (*reinterpret_cast<volatile uint32_t*>(cfg + 0x18) & ~0xFull) |
-                 uint64_t{*reinterpret_cast<volatile uint32_t*>(cfg + 0x1C)} << 32;
+    gState.bar = (CfgRead32(reinterpret_cast<volatile uint32_t*>(cfg + 0x18)) & ~0xFull) |
+                 uint64_t{CfgRead32(reinterpret_cast<volatile uint32_t*>(cfg + 0x1C))} << 32;
   } else {
-    gState.bar = *reinterpret_cast<volatile uint32_t*>(cfg + 0x10) & ~0xFull;
+    gState.bar = CfgRead32(reinterpret_cast<volatile uint32_t*>(cfg + 0x10)) & ~0xFull;
   }
   if (gState.bar == 0) {
     DisplayString("irq forge: the forger's registers are not assigned\n");
@@ -207,8 +208,7 @@ void IrForgeSetup(const PciFunctionId& victim, const DmarMsiMessage& message, ui
   }
   MapDeviceRegisters(gState.bar, gState.bar + 4096);
   auto* command = reinterpret_cast<volatile uint16_t*>(cfg + 4);
-  uint16_t c = *command;
-  *command = static_cast<uint16_t>(c | 2);  // memory decoding on
+  CfgWrite16Readback(command, static_cast<uint16_t>(CfgRead16(command) | 2));  // memory decoding on
   if (gState.rtl) {
     // A reset stops whatever DMA the firmware's driver left running (its
     // rings) and clears IntrMask; up to 100 ms.
@@ -263,9 +263,9 @@ void IrForgeRun() {
                                 gState.forger.fn);
     uint8_t cap = FindCapability(gState.forger, 0x05);
     auto* control = reinterpret_cast<volatile uint16_t*>(cfg + cap + 2);
-    *control = static_cast<uint16_t>(*control & ~1u);
+    CfgWrite16Readback(control, static_cast<uint16_t>(CfgRead16(control) & ~1u));
     auto* command = reinterpret_cast<volatile uint16_t*>(cfg + 4);
-    *command = static_cast<uint16_t>(*command & ~4u);
+    CfgWrite16Readback(command, static_cast<uint16_t>(CfgRead16(command) & ~4u));
   }
   DisplayString("irq forge: done, failures ");
   DisplayUint64(gFailures);
