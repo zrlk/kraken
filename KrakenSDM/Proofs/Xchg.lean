@@ -16,8 +16,8 @@ bits `xchg eax, eax` is `87 C0`, which zeroes the upper half of `rax` on both si
 
 Kraken writes the destination first and the source second, the spec the other way round; the two
 orders leave the same registers (`xchg_comm`): the registers differ, are the same, or are the low
-and high bytes of one register. A memory destination is out of scope: the exchange locks
-implicitly, which the environment does not model (GAP-3).
+and high bytes of one register. A memory destination, where the exchange locks implicitly, is
+`Proofs/XchgMem.lean` (GAP-3, GAP-17).
 -/
 
 @[expose] public section

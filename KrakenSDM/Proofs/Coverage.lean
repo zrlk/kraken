@@ -35,6 +35,7 @@ public import KrakenSDM.Proofs.Vpsrld
 public import KrakenSDM.Proofs.Vzeroupper
 public import KrakenSDM.Proofs.Xchg
 public import KrakenSDM.Proofs.Xadd
+public import KrakenSDM.Proofs.XchgMem
 public import KrakenSDM.Proofs.Movnti
 public import KrakenSDM.Proofs.Cmpxchg16b
 public import KrakenSDM.Proofs.Shuffle
@@ -1366,6 +1367,7 @@ theorem proved_matches (i : Instr) (h : i.proved) : MatchesSDM i ∧ Placeable i
       case bsr d src => exact cnt32_proved .bsr _ d src
       case bsf d src => exact cnt32_proved .bsf _ d src
       case btc => exact btc32_proved _ _ _
+      case xchg => exact xchg32_proved _ _ _
       case xadd => exact xadd32_proved _ _ _
       case cmpxchg => exact cmpxchg32_proved _ _ _
       case movnti => exact movnti32_proved _ _ _
@@ -1441,10 +1443,7 @@ theorem proved_matches (i : Instr) (h : i.proved) : MatchesSDM i ∧ Placeable i
       have h8 : (w != .W8) = true := by
         rcases src with (s | s) | c <;> first | exact absurd h Bool.false_ne_true | exact (Bool.and_eq_true_iff.mp h).1
       exact btc_proved _ dst src (fun e => by subst e; exact absurd h8 (by decide))
-    case xchg dst src =>
-      rcases dst with d | m
-      · exact ⟨xchg_matches _ d src, xchg_placeable _ d src⟩
-      · exact absurd h Bool.false_ne_true
+    case xchg => exact xchg_proved _ _ _
     case xadd => exact xadd_proved _ _ _
     case cmpxchg => exact cmpxchg_proved _ _ _
     case movnti => exact movnti_proved _ _ _

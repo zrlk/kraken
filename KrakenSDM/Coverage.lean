@@ -212,8 +212,8 @@ def opProved : (w : Width) → Operation w → Bool
     w != .W8 && src.inScope
   -- A memory bit offset has no encoding.
   | w, .btc dst (.regOrMem (.reg _)) | w, .btc dst (.imm _) => w != .W8 && dst.inScope
-  -- A memory destination is out of scope: the exchange locks implicitly (GAP-3).
-  | _, .xchg (.reg _) _ => true
+  -- With memory, the exchange locks implicitly (the `locks` feature, GAP-17).
+  | _, .xchg dst _ => dst.inScope
   -- Without `lock`.
   | _, .xadd dst _ | _, .cmpxchg dst _ => dst.inScope
   | _, .movnti m _ | _, .cmpxchg16b m => m.inScope
@@ -429,7 +429,10 @@ none (an absolute address, or an index alone), with or without an index, or `rip
 - `btc` at 16, 32 and 64 bits of a register or memory operand in scope, with a register or any
   constant the assembler takes (-128 to 255) as the bit offset; of memory also at a 32-bit address
   size (`67`), every operand `AddrExpr.inScope32` admits;
-- `xchg` between two registers at every width (a memory operand is out of scope: it locks, GAP-3);
+- `xchg` at every width, between two registers or with a memory operand in scope, also at a 32-bit
+  address size (`67`), every operand `AddrExpr.inScope32` admits; with memory the exchange locks
+  implicitly, and the claim holds where the lock checks pass (the `locks` feature, GAP-17), with
+  nothing claimed about atomicity;
 - `xadd` and `cmpxchg` without `lock` at every width, into a register or a memory operand in
   scope; into memory also at a 32-bit address size (`67`), every operand `AddrExpr.inScope32`
   admits;
@@ -567,6 +570,7 @@ def _root_.Instr.proved : Instr → Bool
   | .regular .W32 _ (.tzcnt _ src) | .regular .W32 _ (.lzcnt _ src) | .regular .W32 _ (.popcnt _ src)
   | .regular .W32 _ (.bsf _ src) | .regular .W32 _ (.bsr _ src) => memInScope32 src.mem?
   | .regular .W32 _ (.btc dst src) => memInScope32 (memOf? dst src)
+  | .regular .W32 _ (.xchg dst _) => memInScope32 dst.mem?
   | .regular .W32 _ (.xadd dst _) | .regular .W32 _ (.cmpxchg dst _) => memInScope32 dst.mem?
   | .regular .W32 _ (.movnti m _) | .regular .W32 _ (.cmpxchg16b m) => memInScope32 (some m)
   | .regular .W32 _ (.rorx _ src _) | .regular .W32 _ (.shlx _ src _) | .regular .W32 _ (.shrx _ src _)

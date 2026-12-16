@@ -231,11 +231,7 @@ theorem proved_of_encodable (i : Instr) (val : Val) (hx : i.excluded = false)
       case mulx => exact scope_of h
       case tzcnt _ src | lzcnt _ src | popcnt _ src | bsr _ src | bsf _ src => exact scope_of h
       case btc => exact scope_of h
-      case xchg dst _ =>
-        rcases dst with r | m
-        · exact absurd h Bool.false_ne_true
-        · simp [Instr.excluded] at hx
-      case xadd | cmpxchg => exact scope_of h
+      case xadd | cmpxchg | xchg => exact scope_of h
       case movnti | cmpxchg16b => exact scope_of h
       case rorx | shlx | shrx | sarx => exact scope_of h
       case jrcxz => rfl
@@ -294,11 +290,7 @@ theorem proved_of_encodable (i : Instr) (val : Val) (hx : i.excluded = false)
         have h : ((dst.inScope && true) &&
             (w != .W8 && dst.ok val && rexOk w dst.needsRex dst.isHigh && imm8Ok val c)) = true := h
         simp only [Bool.and_eq_true] at h ⊢; exact ⟨h.2.1.1.1, h.1.1⟩
-    case xchg dst _ =>
-      rcases dst with r | m
-      · rfl
-      · simp [Instr.excluded] at hx
-    case xadd | cmpxchg => exact scope_of h
+    case xadd | cmpxchg | xchg => exact scope_of h
     case movnti | cmpxchg16b => exact scope_of h
     all_goals exact absurd h Bool.false_ne_true
   · cases aw
