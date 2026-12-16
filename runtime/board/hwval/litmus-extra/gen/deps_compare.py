@@ -19,7 +19,19 @@ Then a table per edge class (tests, run, agree, FINDING, information, how many t
 Kraken / herd / the table forbid, and in how many the `exists` outcome was observed),
 and the tests where Kraken, herd and the table disagree with each other. A second
 Kraken binary recorded in the states ("alt") is shown per FINDING: whether it allows
-the state. Exit status 1 if there is a FINDING.
+the state.
+
+Positive controls (compare.py's (5), keyed on the result's KIT file): the kit runs SB, MP, R
+and 2+2W of corpus/aarch64 (src/controls_a64/); every state Kraken allows for each of them
+(read from ../../litmus/home/kraken_states.json, --control-states) must have been observed, or
+the run FAILS: an "agree" means nothing in a run whose threads did not overlap.
+
+LB shape: the LB-shape tests' agreements are counted on a line of their own, never with the
+MP-shape ones. On a core that never shows plain LB in the main AArch64 kit (0xd80: 0 of
+111220000), an LB-shape "agree" is what the hardware gives whether or not the dependency
+orders anything.
+
+Exit status 1 if there is a FINDING or a control gap.
 
 Reading the logs, the state normalisation and the widths are compare.py's
 (../../litmus/home/compare.py), so a state is the same here as there.
@@ -37,6 +49,7 @@ import tempfile
 HERE = pathlib.Path(__file__).resolve().parent
 HOME = HERE.parent.parent / "litmus" / "home"
 DEFAULT_STATES = HOME / "kraken_states_deps.json"
+CONTROL_STATES = HOME / "kraken_states.json"
 _spec = importlib.util.spec_from_file_location("compare", HOME / "compare.py")
 C = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(C)
@@ -150,6 +163,16 @@ def compare(states, logs, expected, refused, failed, out=sys.stdout):
     p(f"Kraken / herd / table disagreements (independent of the hardware): {len(dis)}")
     for d in dis:
         p(d)
+    p()
+    shape = lambda k: pathlib.Path(k).stem.split("+")[0]
+    for sh, why in (("MP", "evidence once the controls pass"),
+                    ("LB", "NOT agreement on a core that never shows plain LB in the main AArch64 kit "
+                           "(0xd80: LB 0 of 111220000); no power on this core")):
+        ks = [k for k in tests if shape(k) == sh]
+        ran = [k for k in ks if logs.get(k) is not None and logs[k]["histogram"]]
+        agree = sum(1 for k in ran if k not in {f for f, _, _ in findings} and k not in {i for i, _, _ in infos})
+        forbid = sum(1 for k in ran if tests[k].get("verdict") == "Never")
+        p(f"{sh}-shape tests: {len(ks)}, run {len(ran)}, Kraken forbids {forbid}, agree {agree}: {why}")
     return len(findings)
 
 
@@ -193,21 +216,73 @@ def selftest(states):
     return 0 if ok else 1
 
 
+def controls(control_states, logs, kits, out=sys.stdout):
+    """compare.py's (5) for this kit: -> the gaps (printed)."""
+    ctl, gaps, na = C.kit_controls(kits)
+    gaps += C.control_gaps(control_states, logs, ctl)
+    if ctl or gaps:
+        C.print_controls(ctl, gaps, out=out)
+    for k in na:
+        print(f"\n(5) POSITIVE CONTROLS: not applicable to kit {k} (no control in that kit yet)", file=out)
+    return gaps
+
+
+def selftest_controls(control_states):
+    """A synthetic arm64-deps result with the four controls (every Kraken state): no gap; the
+    same without SB's weak state: a gap on SB alone; without the controls: a gap on all four;
+    without a KIT file: a KIT gap."""
+    kraken = control_states["tests"]
+    a64 = C.CONTROLS["arm64-deps"]
+    sb = "corpus/aarch64/SB.litmus"
+    weak = next(tuple(st) for st in kraken[sb]["states"] if all(e.endswith("=0") for e in st))
+
+    def run(kit, drop_state=None, none=False):
+        lines = []
+        for t in ([] if none else a64):
+            sts = [st for st in kraken[t]["states"] if (t, tuple(st)) != drop_state]
+            lines += [f"% Results for {t} %", f"Test {pathlib.Path(t).stem} Allowed", f"Histogram ({len(sts)} states)"]
+            for i, st in enumerate(sts):
+                ents = [("[" + e.split("=")[0] + "]=" + e.split("=")[1]) if ":" not in e.split("=")[0]
+                        and not e.startswith("[") else e for e in st]
+                lines.append(f"{1000 + i:<6}:>" + "; ".join(ents) + ";")
+            lines += ["Ok", ""]
+        with tempfile.TemporaryDirectory() as tmp:
+            d = pathlib.Path(tmp) / "r"
+            (d / "logs").mkdir(parents=True)
+            (d / "logs/controls_a64.log").write_text("\n".join(lines) + "\n")
+            (d / "MANIFEST.json").write_text(json.dumps({"corpora": {"controls_a64": {"tests": a64, "refused": {}}}}))
+            if kit:
+                (d / "KIT").write_text(kit + "\n")
+            info = {}
+            logs, _, _, _ = C.load_results([str(d)], tmp, info)
+        return [t for t, _ in controls(control_states, logs, info.get("kits", []), out=io.StringIO())]
+    g = {"full": run("arm64-deps"), "SB no weak": run("arm64-deps", drop_state=(sb, weak)),
+         "none": run("arm64-deps", none=True), "no KIT": run(None)}
+    ok = g["full"] == [] and g["SB no weak"] == [sb] and g["none"] == a64 and g["no KIT"][:1] == ["KIT"]
+    print(f"SELFTEST CONTROLS {'PASS' if ok else 'FAIL'}: " + "; ".join(f"{k} -> {v}" for k, v in g.items()))
+    return ok
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("results", nargs="*")
     ap.add_argument("--states", default=str(DEFAULT_STATES))
+    ap.add_argument("--control-states", default=str(CONTROL_STATES))
     ap.add_argument("--selftest", action="store_true")
     args = ap.parse_args()
     states = json.loads(pathlib.Path(args.states).read_text())
+    control_states = json.loads(pathlib.Path(args.control_states).read_text())
     if args.selftest:
-        return selftest(states)
+        r = selftest(states)
+        return 0 if selftest_controls(control_states) and r == 0 else 1
     if not args.results:
         ap.error("no results given")
     with tempfile.TemporaryDirectory() as tmp:
-        logs, expected, refused, failed = C.load_results(args.results, tmp)
+        info = {}
+        logs, expected, refused, failed = C.load_results(args.results, tmp, info)
         n = compare(states, logs, expected, refused, failed)
-    return 1 if n else 0
+        gaps = controls(control_states, logs, info.get("kits", []))
+    return 1 if n or gaps else 0
 
 
 if __name__ == "__main__":

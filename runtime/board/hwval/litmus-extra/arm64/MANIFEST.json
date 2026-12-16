@@ -1,5 +1,16 @@
 {
  "corpora": {
+  "controls_a64": {
+   "dir": "controls_a64",
+   "refused": {},
+   "tests": [
+    "corpus/aarch64/SB.litmus",
+    "corpus/aarch64/MP.litmus",
+    "corpus/aarch64/R.litmus",
+    "corpus/aarch64/2+2W.litmus"
+   ],
+   "warnings": []
+  },
   "misalign_a64": {
    "dir": "misalign_a64",
    "refused": {},

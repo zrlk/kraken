@@ -20,7 +20,10 @@ to ../../litmus/home/kraken_states_split.json. The kit is written to ../x86_64-l
 
 A second, small kit, ../arm64/, runs the misaligned-access tests of
 ../inputs/misalign-a64/ on AArch64 with the same harness (its AArch64 branch:
-cntvct_el0 deadline); --kraken-a64 recomputes their Kraken states.
+cntvct_el0 deadline); --kraken-a64 recomputes their Kraken states. It also runs
+four positive controls in that harness (CONTROLS_A64: SB, MP, R and 2+2W of
+corpus/aarch64, unchanged; hwval item (3)), so that a run whose threads did not
+overlap cannot read as "never torn".
 """
 import argparse
 import hashlib
@@ -134,6 +137,10 @@ def ruleh_of(f):
 
 CONTROLS = ["corpus/x86_64/SB.litmus", "corpus/x86_64/SB+mfences.litmus", "corpus/x86_64/MP.litmus",
             "corpus/x86_64/R.litmus", "corpus/x86_64/2+2W.litmus"]
+# The arm64 kit's positive controls: the main AArch64 kit's (compare.py CONTROLS["arm64"]), in
+# this harness. LB is left out: allowed, but never observed on 0xd80 (0 of 111220000 in full).
+CONTROLS_A64 = ["corpus/aarch64/SB.litmus", "corpus/aarch64/MP.litmus", "corpus/aarch64/R.litmus",
+                "corpus/aarch64/2+2W.litmus"]
 
 GPR = ["rax", "rbx", "rcx", "rdx", "rsi", "rdi", "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15"]
 ALIAS = {}
@@ -498,7 +505,7 @@ def main():
               corpora, states, "README.kit.md", "-D_GNU_SOURCE -Wall -std=gnu99 -O2 -pthread",
               {"litmus7_version_refusing": version})
     write_kit("arm64", "arm64-extra", "AArch64 Linux: misaligned accesses (plain, acquire/release, atomics, exclusives)",
-              {"misalign_a64": a64_tests, "ruleh_a64": ruleh_a64}, states, "README.kit-a64.md",
+              {"misalign_a64": a64_tests, "ruleh_a64": ruleh_a64, "controls_a64": CONTROLS_A64}, states, "README.kit-a64.md",
               "-D_GNU_SOURCE -Wall -std=gnu99 -O2 -march=armv8.4-a -pthread", {})
 
 

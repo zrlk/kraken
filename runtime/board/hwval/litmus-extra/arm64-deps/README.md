@@ -16,4 +16,8 @@ Bring back `results/<host>-<cpu>-arm64-deps-<mode>-<date>.tar.gz`. At home:
     python3 ../gen/deps_compare.py RESULTS.tar.gz
 
 which says, per test, agree / FINDING / information and prints a table per edge class.
+`src/controls_a64/` holds the kit's positive controls (SB, MP, R and 2+2W of the main AArch64
+kit, built the same way): deps_compare.py fails the run unless every state Kraken allows for
+each of them was observed, since an "agree" means nothing in a run whose threads did not
+overlap. LB-shape tests are reported apart when the core never shows plain LB.
 Test threads are pinned as in the arm64 kit (`machine/topology.txt`).

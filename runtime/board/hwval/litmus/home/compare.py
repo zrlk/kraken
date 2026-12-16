@@ -22,7 +22,20 @@ Prints three lists:
  (2) Kraken allows, never observed: counts only (expected; per corpus).
  (3) Tests that did not run: refused by litmus7, failed to build, crashed,
      timed out, or missing from the logs.
-Exit status: 1 if list (1) has a finding, else 0.
+Exit status: 1 if list (1) has a finding, or if (5) has a gap, else 0.
+ (5) POSITIVE CONTROLS, keyed on the result's KIT file (CONTROLS below): the
+     x86-64 kits (x86_64-linux, x86_64-linux-extra) run SB, SB+mfences, MP, R and 2+2W
+     of corpus/x86_64; the AArch64 kit (arm64) runs SB, MP, R and 2+2W of
+     corpus/aarch64. Every state Kraken allows for each control test (read from the
+     states file) must have been observed: on x86-64 that is SB's and R's TSO-relaxed
+     outcome and the others' TSO states; on AArch64 the weak outcomes too. A KIT with
+     controls whose result is missing a control, a result with no KIT file, a KIT
+     name in neither CONTROLS nor NO_CONTROLS, or no result directory at all (bare log
+     files) is a gap. The extra AArch64 kits (arm64-extra, arm64-deps) run the arm64 kit's
+     four controls too. NO_CONTROLS kits print "not applicable" (none at present). A control state never observed means the run did not show
+     that the harness can see weak or overlapping behaviour, so a "0 findings" result
+     would not mean anything: the run FAILS (the condition under which these kits'
+     own synchronisation is exempt from the runtime's ordering rules).
 
 Rule-H separating tests (the misaligned-access tests of ../../litmus-extra, whose
 entries in kraken_states_split.json carry a "ruleh" record) are labelled "rule-H
@@ -336,8 +349,23 @@ def print_extra(extra, p):
           "(litmus7's 64-bit outcomes), so its states are compared modulo 2^64")
 
 
-def load_results(paths, tmp):
-    """-> (logs {test: result}, expected tests or None, refused {test: reason}, build failures [corpus/test])."""
+X86_CONTROLS = ["corpus/x86_64/SB.litmus", "corpus/x86_64/SB+mfences.litmus", "corpus/x86_64/MP.litmus",
+                "corpus/x86_64/R.litmus", "corpus/x86_64/2+2W.litmus"]
+# (5): the control tests per kit (the KIT file of a result). corpus/aarch64/LB is left out: its
+# load-buffering outcome is allowed but has not been seen on the cores we have (0xd80).
+A64_CONTROLS = ["corpus/aarch64/SB.litmus", "corpus/aarch64/MP.litmus", "corpus/aarch64/R.litmus",
+                "corpus/aarch64/2+2W.litmus"]
+# arm64-extra runs them in its own harness (litmus-extra/gen/gen_extra.py CONTROLS_A64), arm64-deps
+# in litmus7's (litmus-extra/gen/deps_gen.py).
+CONTROLS = {"x86_64-linux": X86_CONTROLS, "x86_64-linux-extra": X86_CONTROLS,
+            "arm64": A64_CONTROLS, "arm64-extra": A64_CONTROLS, "arm64-deps": A64_CONTROLS}
+# Kits with no control: none. (5) would print "not applicable" for one; any other KIT name is a gap.
+NO_CONTROLS = set()
+
+
+def load_results(paths, tmp, info=None):
+    """-> (logs {test: result}, expected tests or None, refused {test: reason}, build failures [corpus/test]).
+    info, when given, is a dict that gets "kits": the KIT file of each result directory (None: no KIT file)."""
     logs = {}
     expected = None
     refused = {}
@@ -364,6 +392,9 @@ def load_results(paths, tmp):
                 if (p / f).exists():
                     failed = [l.split()[0] for l in (p / f).read_text().splitlines() if l.strip()]
                     break
+            if info is not None:
+                kit = p / "KIT"
+                info.setdefault("kits", []).append(kit.read_text().strip() if kit.is_file() else None)
             feats = machine_features(p)
             for f in sorted((p / "logs").glob("*.log") if (p / "logs").is_dir() else p.glob("*.log")):
                 got = parse_log(f.read_text(errors="replace"), str(f.name))
@@ -516,6 +547,122 @@ def compare(states_json, logs, expected, refused, failed, out=sys.stdout):
     return len(findings)
 
 
+def kit_controls(kits):
+    """(5): -> (control tests, gaps, not-applicable kits) for the KIT names of the results: the union
+    of their controls. No result directory at all, a result with no KIT file, or a KIT that is in
+    neither CONTROLS nor NO_CONTROLS is a gap: the gate cannot be skipped by leaving the file out,
+    renaming the kit or giving bare log files."""
+    tests, gaps, na = [], [], []
+    if not kits:
+        gaps.append(("KIT", "no result directory with a KIT file was given, so the controls are unknown"))
+    for k in kits:
+        if k is None:
+            gaps.append(("KIT", "a result directory has no KIT file, so its controls are unknown"))
+        elif k in NO_CONTROLS:
+            na.append(k)
+        elif k not in CONTROLS:
+            gaps.append(("KIT", f"unknown kit {k!r}: neither CONTROLS nor NO_CONTROLS names it"))
+        for t in CONTROLS.get(k, []):
+            if t not in tests:
+                tests.append(t)
+    return tests, gaps, na
+
+
+def control_gaps(states_json, logs, controls):
+    """(5): -> [(test, why)] for each control test that did not run or left a Kraken-allowed state unobserved."""
+    gaps = []
+    for test in controls:
+        k = states_json["tests"].get(test)
+        res = logs.get(test)
+        if not k or not k.get("states"):
+            gaps.append((test, "no Kraken states for the control"))
+            continue
+        if res is None or not res["histogram"]:
+            gaps.append((test, "the control did not run"))
+            continue
+        widths, observed = observed_for(test, res, [k["states"]], {"unmapped": [], "low64": []})
+        unseen = {renorm(norm_state(s), widths) for s in k["states"]} - set(observed)
+        if unseen:
+            gaps.append((test, "allowed but never observed: " + " | ".join(sorted(show(s) for s in unseen))))
+    return gaps
+
+
+def print_controls(controls, gaps, out=sys.stdout):
+    print(f"\n(5) POSITIVE CONTROLS: {len(set(controls) - {t for t, _ in gaps})} of {len(controls)} controls "
+          "showed every allowed state" + ("; RUN FAILS (no evidence the harness can see weak behaviour)" if gaps else ""),
+          file=out)
+    for test, why in gaps:
+        print(f"  CONTROL GAP {test}: {why}", file=out)
+
+
+def selftest_controls(states_json):
+    """(5): synthetic results per kit. Each kit's full control set passes; x86 SB without its relaxed
+    state, x86 R not run, and AArch64 MP without its weak state each fail on exactly that control;
+    a result with no KIT file fails; arm64-extra and arm64-deps pass with their four and fail
+    with SB's weak state missing; a result with none of its controls fails on all four."""
+    kraken = states_json["tests"]
+    if not all(kraken.get(t, {}).get("states") for ts in CONTROLS.values() for t in ts):
+        print("SELFTEST CONTROLS FAIL: a control has no Kraken states")
+        return False
+
+    def gaps_for(kit, drop_state=None, drop_test=None):
+        tests = CONTROLS.get(kit, X86_CONTROLS)
+        lines = []
+        for t in tests:
+            if t == drop_test or drop_test == "*all*":
+                continue
+            sts = [s for s in kraken[t]["states"] if (t, tuple(s)) != drop_state]
+            lines += [f"% Results for {t} %", f"Test {pathlib.Path(t).stem} Allowed", f"Histogram ({len(sts)} states)"]
+            for i, s in enumerate(sts):
+                ents = [("[" + e.split("=")[0] + "]=" + e.split("=")[1])
+                        if ":" not in e.split("=")[0] and not e.startswith("[") else e for e in s]
+                lines.append(f"{1000 + i:<6}:>" + "; ".join(ents) + ";")
+            lines += ["Ok", ""]
+        with tempfile.TemporaryDirectory() as tmp:
+            d = pathlib.Path(tmp) / "r"
+            (d / "logs").mkdir(parents=True)
+            (d / "logs/synthetic.log").write_text("\n".join(lines) + "\n")
+            (d / "MANIFEST.json").write_text(json.dumps({"corpora": {"c": {"tests": tests, "refused": {}}}}))
+            if kit is not None:
+                (d / "KIT").write_text(kit + "\n")
+            info = {}
+            logs, _, _, _ = load_results([str(d)], tmp, info)
+        ctl, gaps, na = kit_controls(info["kits"])
+        return ctl, gaps + control_gaps(states_json, logs, ctl), na
+
+    sb, r_, mp = "corpus/x86_64/SB.litmus", "corpus/x86_64/R.litmus", "corpus/aarch64/MP.litmus"
+    mp_weak = next((tuple(s) for s in kraken[mp]["states"] if s[0].endswith("=1") and s[1].endswith("=0")), None)
+    sb64 = "corpus/aarch64/SB.litmus"
+    sb64_weak = next((tuple(s) for s in kraken[sb64]["states"] if all(e.endswith("=0") for e in s)), None)
+    res = {
+        "x86 full": gaps_for("x86_64-linux-extra"),
+        "x86 main full": gaps_for("x86_64-linux"),
+        "a64 full": gaps_for("arm64"),
+        "x86 SB no relaxed": gaps_for("x86_64-linux", drop_state=(sb, ("0:rax=0", "1:rax=0"))),
+        "x86 R not run": gaps_for("x86_64-linux-extra", drop_test=r_),
+        "a64 MP no weak": gaps_for("arm64", drop_state=(mp, mp_weak)),
+        "no KIT": gaps_for(None),
+        "arm64-extra": gaps_for("arm64-extra"),
+        "arm64-deps": gaps_for("arm64-deps"),
+        "a64x SB no weak": gaps_for("arm64-extra", drop_state=(sb64, sb64_weak)),
+        "a64d SB no weak": gaps_for("arm64-deps", drop_state=(sb64, sb64_weak)),
+        "a64x none run": gaps_for("arm64-extra", drop_test="*all*"),
+        "unknown KIT": gaps_for("x86_64-linux-v2"),
+    }
+    bare = kit_controls([])
+    g = {k: [t for t, _ in v[1]] for k, v in res.items()}
+    ok = (g["x86 full"] == [] and g["x86 main full"] == [] and g["a64 full"] == [] and g["x86 SB no relaxed"] == [sb]
+          and g["x86 R not run"] == [r_] and mp_weak is not None and g["a64 MP no weak"] == [mp]
+          and g["no KIT"] == ["KIT"] and res["arm64-extra"][0] == A64_CONTROLS and g["arm64-extra"] == []
+          and g["arm64-deps"] == [] and res["arm64-extra"][2] == [] and res["arm64-deps"][2] == []
+          and sb64_weak is not None and g["a64x SB no weak"] == [sb64] and g["a64d SB no weak"] == [sb64]
+          and g["a64x none run"] == A64_CONTROLS and g["unknown KIT"] == ["KIT"]
+          and [t for t, _ in bare[1]] == ["KIT"])
+    print(f"SELFTEST CONTROLS {'PASS' if ok else 'FAIL'}: " + "; ".join(f"{k} -> {v}" for k, v in g.items())
+          + f"; not applicable {res['arm64-extra'][2] + res['arm64-deps'][2]}; bare logs (no KIT) -> {[t for t, _ in bare[1]]}")
+    return ok
+
+
 def selftest(states_json):
     """A synthetic result from Kraken's own states for both kits' main corpora and
     WeakCore's suites, one test left out, one forbidden state injected for each ISA,
@@ -601,7 +748,8 @@ def selftest(states_json):
           "suites and the probes included), 6 injected forbidden states (2 Kraken, 1 .cat only, 1 in a test Kraken rejects, "
           "2 in probes with a second Kraken build: one it allows, one it forbids), 1 test left out")
     ok2 = selftest_ruleh(states_json)
-    return 0 if ok and ok2 else 1
+    ok3 = selftest_controls(states_json)
+    return 0 if ok and ok2 and ok3 else 1
 
 
 def selftest_ruleh(states_json):
@@ -708,9 +856,16 @@ def main():
     if not args.results:
         ap.error("no results given")
     with tempfile.TemporaryDirectory() as tmp:
-        logs, expected, refused, failed = load_results(args.results, tmp)
+        info = {}
+        logs, expected, refused, failed = load_results(args.results, tmp, info)
         n = compare(states_json, logs, expected, refused, failed)
-    return 1 if n else 0
+    ctl, gaps, na = kit_controls(info.get("kits", []))
+    gaps += control_gaps(states_json, logs, ctl)
+    if ctl or gaps:
+        print_controls(ctl, gaps)
+    for k in na:
+        print(f"\n(5) POSITIVE CONTROLS: not applicable to kit {k} (no control in that kit yet)")
+    return 1 if n or gaps else 0
 
 
 if __name__ == "__main__":

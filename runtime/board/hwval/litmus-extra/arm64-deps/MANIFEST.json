@@ -1,6 +1,17 @@
 {
  "cfg": "# litmus7 configuration for an AArch64 Linux machine with FEAT_LSE2.\n# Compiled-in defaults; run.sh overrides -s/-r at run time (QUICK/FULL).\nsize_of_test = 5000\nnumber_of_run = 200\n# 0: use every online core, detected at run time\navail = 0\nlimit = true\nmemory = direct\nstride = 1\naffinity = incr1\nsmt = 1\n# litmus7 7.58 has no timebase barrier for AArch64 (it falls back to the\n# polling barrier); userfence is the polling barrier with fences, as in\n# herdtools7's own AArch64 configurations (aarch64.cfg, armv8.1.cfg)\nbarrier = userfence\ncarch = AArch64\n# LSE (CAS, SWP, LD<op>), RCpc (LDAPR), RCpc2 (LDAPUR) and the LSE2 era; litmus7\n# assigns addresses to some uint64_t register variables (its \"Register xN has\n# different types\" warnings), an error by default since gcc 14: keep it a warning\nccopts = -O2 -march=armv8.4-a -Wno-error=int-conversion -Wno-error=incompatible-pointer-types\n",
  "corpora": {
+  "controls_a64": {
+   "dir": "controls_a64",
+   "refused": {},
+   "tests": [
+    "corpus/aarch64/2+2W.litmus",
+    "corpus/aarch64/MP.litmus",
+    "corpus/aarch64/R.litmus",
+    "corpus/aarch64/SB.litmus"
+   ],
+   "warnings": []
+  },
   "deps-a64": {
    "casp_or_mvn_fix": [
     "LB+addr-CASP.c",

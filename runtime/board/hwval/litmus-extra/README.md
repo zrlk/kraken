@@ -3,8 +3,8 @@
 | Directory | Machine | Tests |
 |---|---|---|
 | `x86_64-linux/` | any x86-64 Linux (Intel N200, older Intel, AMD) | 51 |
-| `arm64/` | AArch64 Linux user mode | 27 |
-| `arm64-deps/` | AArch64 Linux user mode (dependency edges, litmus7) | 395 |
+| `arm64/` | AArch64 Linux user mode | 31 |
+| `arm64-deps/` | AArch64 Linux user mode (dependency edges, litmus7) | 395 + 4 controls |
 
 The 25 tests of `corpus/lowering/x64` that litmus7 7.58 refuses (`lock
 cmpxchg`, `cmpxchg16b`, `movdqa`), 5 controls that the litmus7 kit runs too, and
@@ -12,7 +12,11 @@ cmpxchg`, `cmpxchg16b`, `movdqa`), 5 controls that the litmus7 kit runs too, and
 Kraken makes every access atomic, so a torn value is a finding). `arm64/`: the
 same kind of tests for plain unaligned AArch64 accesses (8). Both kits also run
 the rule-H separating tests (x86 7, AArch64 19; below). A small generated
-harness runs them in the litmus7 style; see each kit's README.
+harness runs them in the litmus7 style; see each kit's README. Both AArch64 kits
+also run the main AArch64 kit's four positive controls (SB, MP, R and 2+2W of
+`corpus/aarch64`, in `src/controls_a64/`): `arm64/` in its own harness, `arm64-deps/`
+in litmus7's. At home a run fails unless every state Kraken allows for each control
+was observed (`compare.py` (5); `deps_compare.py` calls the same check).
 
 - `gen/`: `gen_extra.py` (the generator), `harness.h` (the runtime copied into
   every corpus; x86-64 and AArch64), `README.kit.md` and `README.kit-a64.md`

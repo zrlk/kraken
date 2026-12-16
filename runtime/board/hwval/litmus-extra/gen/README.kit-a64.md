@@ -17,13 +17,22 @@ Linux user mode, so the tests run without root.
 
     cd runtime/board/hwval/litmus-extra/arm64     # or: tar xzf hwval-litmus-extra.tar.gz && cd litmus-extra/arm64
     ./preflight.sh             # checks the tools and gcc -march=armv8.4-a
-    ./build.sh                 # compiles the 27 tests (seconds)
+    ./build.sh                 # compiles the 31 tests (seconds)
     ./run_kit.sh quick         # under a minute
     ./run_kit.sh full          # about 30 min (calibrated; TARGET_MIN=<minutes> to change)
 
 Bring back the tarball printed at the end:
 `results/<host>-<cpu model>-arm64-extra-<mode>-<date>.tar.gz` (logs in litmus7's
 format, machine record with `topology.txt`, run_info, calibration).
+
+## Positive controls (`src/controls_a64/`)
+
+SB, MP, R and 2+2W of `corpus/aarch64/` (the main AArch64 kit's controls, unchanged),
+run in this kit's harness. Each has a weak outcome that Kraken allows and that needs
+the two threads to overlap; at home, `compare.py` fails the run unless every state
+Kraken allows for each control was observed. A run in which they never show their
+weak outcome says nothing about tearing either. LB is not a control: allowed, but
+never observed on 0xd80.
 
 ## Tests (`src/misalign_a64/`, inputs in `../inputs/misalign-a64/`)
 
