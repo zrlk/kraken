@@ -2871,7 +2871,7 @@ theorem rows_xchg (w : Width) (dst : Dst w) (src : Reg w) (val : Val) :
     rows (.regular .W64 w (.xchg dst src)) val = xchgRows w dst src := rfl
 
 theorem inScope_xchg (w : Width) (dst : Dst w) (src : Reg w) :
-    (Instr.regular .W64 w (.xchg dst src)).inScope = !isMem dst := rfl
+    (Instr.regular .W64 w (.xchg dst src)).inScope = dst.inScope := rfl
 
 theorem isEncodable_xchg (w : Width) (dst : Dst w) (src : Reg w) (val : Val) :
     (Instr.regular .W64 w (.xchg dst src)).isEncodable val =
@@ -2915,7 +2915,7 @@ theorem xchg_encodable (w : Width) (dst : Dst w) (src : Reg w) (val : Val) :
         · split
           · simp [hop]
           · simp [hrr]
-  · rfl
+  · simp only [xchgRows, List.any_cons, List.any_nil, Bool.or_false, rr_rows_encodable, Bool.and_assoc]
 
 /-- `rows32` of no rows: an instruction at a 32-bit address size whose rows at 64 bits are none. -/
 theorem rows32_nil (m : Option AddrExpr) : rows32 m [] = [] := by
@@ -3110,6 +3110,9 @@ theorem encodings_isEmpty_iff (i : Instr) (val : Val) :
       case btc dst src =>
         exact encodings32_isEmpty _ (.regular .W64 w (.btc dst src)) (memOf? dst src) val rfl rfl
           (by rcases src with (s | m) | c <;> rfl) (inScope_of_memOf32 dst src) (btc_encodable _ _ _ _)
+      case xchg dst src =>
+        exact encodings32_isEmpty _ (.regular .W64 w (.xchg dst src)) dst.mem? val rfl rfl rfl
+          (inScope_of_memInScope32 dst) (xchg_encodable _ _ _ _)
       case xadd dst src =>
         exact encodings32_isEmpty _ (.regular .W64 w (.xadd dst src)) dst.mem? val rfl rfl rfl
           (inScope_of_memInScope32 dst) (xadd_encodable false _ _ _ _ _ (fun _ => rfl) rfl rfl)

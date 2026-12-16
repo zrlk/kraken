@@ -697,10 +697,13 @@ where
     | _ =>
       -- The accumulator often, on either side or both, for the `90+r` forms.
       let acc : Reg w := .low .rax w
-      -- Register destinations only: with memory the exchange locks, which is out of scope (GAP-3).
-      let dst ← if (← (rnd 3 : R Nat)) == 0 then pure (RegOrMem.reg acc) else pure (.reg (← rndReg w))
+      -- A memory destination a third of the time (the exchange locks implicitly, GAP-17).
+      let dst ← match ← (rnd 3 : R Nat) with
+        | 0 => pure (RegOrMem.reg acc)
+        | 1 => pure (.mem (← rndAddr))
+        | _ => pure (.reg (← rndReg w))
       let src ← if (← (rnd 3 : R Nat)) == 0 then pure acc else rndReg w
-      return .regular .W64 w (.xchg dst src)
+      return .regular (← rndAw dst) w (.xchg dst src)
   /-- An AVX-512 instruction, or `vmovups`, with any of the 32 vector registers at any vector
   length (EVEX where VEX does not reach). -/
   rndEvex : StateT Slots R Instr := do

@@ -124,9 +124,9 @@ def _root_.Instr.inScope : Instr → Bool
   | .regular .W64 _ (.tzcnt _ src) | .regular .W64 _ (.lzcnt _ src) | .regular .W64 _ (.popcnt _ src)
   | .regular .W64 _ (.bsf _ src) | .regular .W64 _ (.bsr _ src) => src.inScope
   | .regular .W64 _ (.btc dst src) => dst.inScope && (match src with | .regOrMem s => s.inScope | .imm _ => true)
-  -- `xchg` with a memory operand locks implicitly (`acquire_lock` in the spec's form), and the
-  -- environment does not model locked accesses (GAP-3): register destinations only, for now.
-  | .regular .W64 _ (.xchg dst _) => !isMem dst
+  -- `xchg` with a memory operand locks implicitly (`acquire_lock` in the spec's form); the claim
+  -- holds on processors without the lock checks enabled (the `locks` feature, GAP-17).
+  | .regular .W64 _ (.xchg dst _) => dst.inScope
   | .regular .W64 _ (.xadd dst _) | .regular .W64 _ (.cmpxchg dst _) => dst.inScope
   | .regular .W64 _ (.movnti m _) | .regular .W64 _ (.cmpxchg16b m) => m.inScope
   | .regular .W64 _ (.push src) => match src with | .regOrMem s => s.inScope | .imm _ => true
@@ -209,6 +209,7 @@ def _root_.Instr.inScope : Instr → Bool
   | .regular .W32 _ (.tzcnt _ src) | .regular .W32 _ (.lzcnt _ src) | .regular .W32 _ (.popcnt _ src)
   | .regular .W32 _ (.bsf _ src) | .regular .W32 _ (.bsr _ src) => memInScope32 src.mem?
   | .regular .W32 _ (.btc dst src) => memInScope32 (memOf? dst src)
+  | .regular .W32 _ (.xchg dst _) => memInScope32 dst.mem?
   | .regular .W32 _ (.xadd dst _) | .regular .W32 _ (.cmpxchg dst _) => memInScope32 dst.mem?
   | .regular .W32 _ (.movnti m _) | .regular .W32 _ (.cmpxchg16b m) => memInScope32 (some m)
   | .regular .W32 _ (.rorx _ src _) | .regular .W32 _ (.shlx _ src _) | .regular .W32 _ (.shrx _ src _)

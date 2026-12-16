@@ -1636,14 +1636,12 @@ in `ModRM.r/m`; at 16 bits or more, `90+r` when one register is the accumulator 
 not, with the other in the opcode. With the accumulator on both sides, `87 C0` at 32 bits (`90`
 would be a `nop`, which does not zero-extend `rax`), and at 16 and 64 bits `66 90` and `90`, which
 leave the register unchanged as the exchange does: those are the `NOP_90` form (the interim spec,
-`interim/NOP.xml`), as the processor decodes them. A memory destination (`87 /r`, `86 /r`) is out of
-scope: the exchange locks implicitly (the spec's `acquire_lock`), which the environment does not model
-(GAP-3). -/
+`interim/NOP.xml`), as the processor decodes them. A memory destination is `87 /r` (`86 /r` at 8
+bits), without a `lock` prefix: the exchange locks implicitly (the spec's `acquire_lock`), which the
+claim covers on processors without the lock checks enabled (the `locks` feature, GAP-17). -/
 def xchgRows (w : Width) (dst : Dst w) (src : Reg w) : List Row :=
   match dst with
-  -- Out of scope (`Instr.inScope`): the exchange with memory locks, which the environment does not
-  -- model (GAP-3).
-  | .mem _ => []
+  | .mem _ => [row w (if w == .W8 then .XCHG_MEMb_GPR8_1 else .XCHG_MEMv_GPRv_1) [.ofReg src, .ofRm dst]]
   | .reg d =>
     if w == .W8 then [row w .XCHG_GPR8_GPR8 [.ofReg src, .ofRm dst]] else
     if d.isAcc && src.isAcc then
@@ -2311,6 +2309,7 @@ def rows (i : Instr) (val : Val) : List Row :=
   | .regular .W32 w (.bsf d src) => rows32 src.mem? (cntRows .bsf w d src)
   | .regular .W32 w (.bsr d src) => rows32 src.mem? (cntRows .bsr w d src)
   | .regular .W32 w (.btc dst src) => rows32 (memOf? dst src) (btcRows val w dst src)
+  | .regular .W32 w (.xchg dst src) => rows32 dst.mem? (xchgRows w dst src)
   | .regular .W32 w (.xadd dst src) => rows32 dst.mem? (xaddRows false w dst src)
   | .regular .W32 w (.cmpxchg dst src) => rows32 dst.mem? (xaddRows true w dst src)
   | .regular .W32 w (.movnti m src) => rows32 (some m) (movntiRows w m src)

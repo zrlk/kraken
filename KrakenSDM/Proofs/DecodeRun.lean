@@ -1778,7 +1778,8 @@ theorem xchg_rows_ok (w : Width) (dst : Dst w) (src : Reg w) : ∀ r ∈ xchgRow
       · split at hr
         · simp only [List.mem_singleton] at hr; subst hr; rowOk
         · split at hr <;> simp only [List.mem_singleton] at hr <;> subst hr <;> rowOk
-  · simp [xchgRows] at hr
+  · simp only [xchgRows, List.mem_singleton] at hr; subst hr
+    cases w <;> rowOk
 
 theorem xadd_rows_ok (cmpxchg : Bool) (w : Width) (dst : Dst w) (src : Reg w) :
     ∀ r ∈ xaddRows cmpxchg w dst src, r.Ok := by
@@ -2054,6 +2055,7 @@ theorem rows_ok32 (i : Instr) (val : Val) (hi : i.addr64 = false) (hl : i.legacy
     case bsr d src => exact rows32_ok _ _ (rows_ok64_regular w (.bsr d src) val rfl)
     case bsf d src => exact rows32_ok _ _ (rows_ok64_regular w (.bsf d src) val rfl)
     case btc dst src => exact rows32_ok _ _ (rows_ok64_regular w (.btc dst src) val rfl)
+    case xchg dst src => exact rows32_ok _ _ (rows_ok64_regular w (.xchg dst src) val rfl)
     case xadd dst src => exact rows32_ok _ _ (rows_ok64_regular w (.xadd dst src) val rfl)
     case cmpxchg dst src => exact rows32_ok _ _ (rows_ok64_regular w (.cmpxchg dst src) val rfl)
     case movnti m src => exact rows32_ok _ _ (rows_ok64_regular w (.movnti m src) val rfl)

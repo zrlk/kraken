@@ -167,18 +167,6 @@ def apx(code: bytes) -> bool:
     return i < len(code) and code[i] in (0x62, 0xD5)
 
 
-def locked_xchg(code: bytes) -> bool:
-    """Whether `code` is an `xchg` with a memory operand (`86`/`87` with ModRM.mod not 3), after
-    legacy and REX prefixes. The processor locks it whether or not it has a `lock` prefix, and the
-    spec's forms say so (`acquire_lock`); locked accesses are not modelled (GAPS.md, GAP-3), so the
-    encoder leaves it out by design, and it is counted apart."""
-    i = 0
-    while i < len(code) and (code[i] in (0x66, 0x67, 0xF2, 0xF3, 0xF0, 0x2E, 0x3E, 0x26, 0x36, 0x64, 0x65)
-                             or 0x40 <= code[i] <= 0x4F):
-        i += 1
-    return i + 1 < len(code) and code[i] in (0x86, 0x87) and code[i + 1] >> 6 != 3
-
-
 def moffs(code: bytes) -> bool:
     """Whether `code` is a `mov` between the accumulator and a 64-bit absolute address (`A0`-`A3`
     with an 8-byte `moffs`, objdump's `movabs`), after legacy and REX prefixes. The assembler emits
@@ -285,7 +273,7 @@ def main(argv: list[str]) -> int:
     failures: list[str] = []
     gaps: list[str] = []
     checked = unencoded_ok = numbers_only = apx_only = moffs_only = truncated = 0
-    wrapped = locked = 0
+    wrapped = 0
     literal_only = 0
     # One line per (instruction, length): the definitions that give an instruction of that length
     # the chosen constant values, and the encoder's encodings of that length under them.
@@ -314,8 +302,6 @@ def main(argv: list[str]) -> int:
                     apx_only += 1
                 elif moffs(ref):
                     moffs_only += 1
-                elif locked_xchg(ref):
-                    locked += 1
                 elif wrapped_disp(text, nums):
                     wrapped += 1
                 elif truncated_imm(text, nums, ref):
@@ -374,7 +360,6 @@ def main(argv: list[str]) -> int:
           f"{moffs_only} unencodable and assemblable only as a 64-bit-address `movabs`; "
           f"{truncated} unencodable and assemblable only with the immediate truncated; "
           f"{wrapped} unencodable and assemblable only with the displacement wrapped to 32 bits; "
-          f"{locked} unencodable by design as an implicitly locked `xchg` with memory (GAP-3); "
           f"{len(gaps)} assemblable but not covered by the encoder; "
           f"{numbers_only} matched in length only with the symbols defined as numbers; "
           + (f"{literal_only} rejected by the assembler only with the immediate as a literal; " if literal else "") +

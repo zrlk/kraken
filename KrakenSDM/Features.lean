@@ -72,6 +72,7 @@ def _root_.Instr.features : Instr → Features
   | .regular _ _ (.sarx ..) => { bmi2 := true }
   | .regular _ _ (.tzcnt ..) => { bmi1 := true }
   | .regular _ _ (.lzcnt ..) => { lzcnt := true }
+  | .regular _ _ (.xchg (.mem _) _) => { locks := true }
   | .regular .. => {}
   | .avx _ _ op => op.features
 
