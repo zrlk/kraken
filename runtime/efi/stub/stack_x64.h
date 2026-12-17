@@ -212,11 +212,11 @@ struct SccThreadStack {
   // SccRtSpawnFlags; OrdStore64), read by SccRtAlarmRearm (OrdLoad64); no
   // other code writes it. Slot pages are fresh, so it starts 0.
   uint64_t alarm_may;
-  // Nonzero once spawn_flags pinned the thread to its spawner's core
-  // (kSpawnCore; thread_x64.cc, SccRtSpawnFlags), read by SpawnTarget at
-  // the spawn. Both run on the spawning thread, before the spawn returns
-  // the thread's id, and threads do not migrate; plain accesses. Slot pages
-  // are fresh, so it starts 0.
+  // The core spawn_flags pinned the thread to, plus 1, 0 if none
+  // (kSpawnCore, spawn_on; thread_x64.cc, SccRtSpawnFlags), read by
+  // SpawnTarget at the spawn. Both run on the spawning thread, before the
+  // spawn returns the thread's id; plain accesses. Slot pages are fresh, so
+  // it starts 0.
   uint64_t spawn_pin;
   // The thread's alarm clock (SccRtAlarmRearm): alarm_t0, the TSC at its
   // first rearm (0 until then), and alarm_s, the microseconds its rearms

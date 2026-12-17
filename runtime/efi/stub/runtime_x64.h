@@ -201,8 +201,8 @@ void SccKabiEntry39(), SccKabiEntry40(), SccKabiEntry41(), SccKabiEntry42(), Scc
    home_core(): the caller's home core (Cpu::index). spawn_flags(tcb,
    flags, core): on a TCB still in kThreadInit, before its spawn:
    kSpawnMayArm grants may-arm (its own word), kSpawnCore asks for home core
-   `core` (refused unless it is the caller's core; a child so pinned stays
-   on it, which spawn placement then leaves alone); -1 if refused. With DOMAINS only the timer domain's threads may
+   `core` (spawn_on: refused unless a CPU in the scheduler; the
+   spawn places a child so pinned there, with no placement scan); -1 if refused. With DOMAINS only the timer domain's threads may
    give either flag, on TCBs their domain made (alarm_register's word).
    alarm_rearm(d_us) (slot 54), on the caller's home with interrupts
    masked, one step: -1, changing nothing, unless the thread holds may-arm

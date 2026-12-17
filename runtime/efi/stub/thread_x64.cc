@@ -624,22 +624,22 @@ KRAKEN_SCC_ABI int64_t SccRtAlarmRearm(uint64_t d_us) {
 // K2: the home core, a hint.
 KRAKEN_SCC_ABI uint64_t SccRtHomeCore() { return CurrentTcb()->cpu_home; }
 
-/* spawn_flags (slot 53) on t before its spawn, by the thread that made it:
-   the spawn reads nothing new. The grant is t's may-arm word, which no
-   other code writes: a racing spawn_flags (after t was spawned by another
-   thread) changes only that word, never a word the kernel's lists use.
-   The explicit core is refused unless it is this CPU; the child's spawn
-   pin (SccThreadStack::spawn_pin) then keeps it there: SpawnTarget leaves
-   a pinned child on the spawning CPU (K3's placement on another core is
-   later). */
+/* spawn_flags (slot 53) on t before its spawn, by its maker; the grant is t's may-arm word, which no other code writes (a racing
+   call after t's spawn changes only it). spawn_on: core in the scheduler; t's spawn_pin := core + 1 (SpawnTarget sends t there). */
+// spawn_on's bound: a core the scheduler runs (every x64 image is SMP; gCpuCount
+// counts the CPUs started, at most kMaxCpus). A core at or past it would reach
+// SpawnHandOver with no CPU behind it (SendIpi PANICs: the core_bound NEG).
+// gCpuCount is fixed once the APs have started, before any unit runs.
+extern "C" uint32_t gCpuCount;  // stub_x64.cc: the CPUs started
+#define KRAKEN_SPAWN_CORE_OK(core) ((core) < gCpuCount)
 KRAKEN_SCC_ABI int64_t SccRtSpawnFlags(uint64_t tcb, uint64_t flags, uint64_t core) {
   uint64_t a = tcb & ~kColourMask;
   auto* t = reinterpret_cast<SccTcb*>(a);
   if (!IsSlotTcb(a) || t->state != kThreadInit || (flags & ~(kSpawnMayArm | kSpawnCore)) != 0) return -1;
   if (!KRAKEN_DOM_TIMER_FLAGS_OK(CurrentTcb(), t)) return -1;
-  if ((flags & kSpawnCore) != 0 && core != ThisCpuIndex()) return -1;
+  if ((flags & kSpawnCore) != 0 && !KRAKEN_SPAWN_CORE_OK(core)) return -1;
   if ((flags & kSpawnMayArm) != 0) OrdStore64(ThreadAlarmMayOf(t), 1);
-  if ((flags & kSpawnCore) != 0) *ThreadSpawnPinOf(t) = 1;  // read by this thread's SccRtSpawn only
+  if ((flags & kSpawnCore) != 0) *ThreadSpawnPinOf(t) = core + 1;  // read by this thread's SccRtSpawn only
   return 0;
 }
 
@@ -2989,12 +2989,24 @@ uint64_t gSpawnLocalTest = 0;
 #endif
 
 /* With KRAKEN_ALARM_SLOTS (KRAKEN_SPAWN_PIN_PARAM), t is the child: one
-   spawn_flags pinned to this core (its spawn pin) is left here. The pin is
-   read only on the way to a claim, so a spawn that finds no idle CPU reads
-   nothing more, and a pinned child claims none (no CPU's idle word is taken
-   for a child not sent). */
+   spawn_flags pinned (spawn_on, its spawn pin the core plus 1) goes to that
+   core, this one or another, with no scan, so a pinned child claims no
+   CPU's idle word (a claim is placement only; a later spawn may take that
+   word, as when a CPU leaves its wait on its own). */
 uint32_t SpawnTarget(Cpu& c KRAKEN_SPAWN_PIN_PARAM) {
   if (c.lock_depth != 0) PANIC("thread: a spawn placed holding a counted spin lock");  // kernel assertion
+#if defined(KRAKEN_ALARM_SLOTS) && KRAKEN_ALARM_SLOTS && KRAKEN_ALARM_NEG != 6
+  // Another core: the caller hands t over as for a scan's placement
+  // (SpawnHandOver: SpawnPublish, smp_ord_x64.asm, stores t's words, then
+  // its home, then pushes it onto that core's hand-over list, locked, one
+  // routine; then the wake IPI, which takes the core out of its idle wait).
+  // No other publication of t: a pinned child crosses CPUs only that way,
+  // under the same order argument (SpawnPublish's comment).
+  // This core: the spawn goes on here, as for no other CPU.
+  if (const uint64_t pin = *ThreadSpawnPinOf(t); pin != 0) return static_cast<uint32_t>(pin - 1);
+#elif defined(KRAKEN_ALARM_SLOTS) && KRAKEN_ALARM_SLOTS
+  (void)t;  // ALARM_NEG=pin_ignored: the spawn pin not read (k3-place and k3-on must FAIL)
+#endif
 #if (defined(KRAKEN_THREAD_SELFTEST) && KRAKEN_THREAD_SELFTEST == 5) || (defined(KRAKEN_DOM_SELFTEST) && KRAKEN_DOM_SELFTEST == 3)
   if (OrdLoad64(&gSpawnLocalTest) != 0) return c.index;
 #endif
@@ -3004,18 +3016,7 @@ uint32_t SpawnTarget(Cpu& c KRAKEN_SPAWN_PIN_PARAM) {
   uint32_t j = c.spawn_scan;
   for (uint32_t k = 0; k < scan; ++k) {
     j = NextOther(j, c.index, n);
-#if defined(KRAKEN_ALARM_SLOTS) && KRAKEN_ALARM_SLOTS && KRAKEN_ALARM_NEG != 6
-    if (OrdLoad32(&gCpus[j].idle) == 1 && (*ThreadSpawnPinOf(t) != 0 || SpawnClaim(&gCpus[j].idle)))
-#else
-#if defined(KRAKEN_ALARM_SLOTS) && KRAKEN_ALARM_SLOTS
-    (void)t;  // ALARM_NEG=pin_ignored: the spawn pin not read (k3-place must FAIL)
-#endif
-    if (OrdLoad32(&gCpus[j].idle) == 1 && SpawnClaim(&gCpus[j].idle))
-#endif
-    {  // one brace for both arms
-#if defined(KRAKEN_ALARM_SLOTS) && KRAKEN_ALARM_SLOTS && KRAKEN_ALARM_NEG != 6
-      if (*ThreadSpawnPinOf(t) != 0) break;  // pinned: stays on c
-#endif
+    if (OrdLoad32(&gCpus[j].idle) == 1 && SpawnClaim(&gCpus[j].idle)) {
       c.spawn_scan = j;
       return j;
     }

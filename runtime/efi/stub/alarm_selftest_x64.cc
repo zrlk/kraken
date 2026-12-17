@@ -12,7 +12,8 @@
  * K5 self-test's stand-in for spawn h_D). Each AP runs
  * k1, K2 and k6 for its own core on a test thread homed there, its k1
  * threads pinned to that core (kSpawnCore), and main checks that spawn
- * placement leaves pinned children on the spawner's core (k3-place).
+ * placement leaves pinned children on the spawner's core (k3-place) and
+ * that spawn_on(c) homes a child on each core c (k3-on).
  * k1 runs its 1000 arms per core on 100 threads of 10 arms each, so that
  * the waits overlap (sequential arms of up to 300 ms would take minutes).
  * One line per check, "alarm: selftest: <check>: ok" or ": FAILED", then
@@ -140,6 +141,9 @@ void StT(uint64_t* p, SccTcb* t) { OrdStore64(p, reinterpret_cast<uint64_t>(t));
 uint64_t gWear = 0;
 constexpr uint64_t kNoFlags = ~uint64_t{0};
 constexpr uint64_t kHeader = 3 | (kSccTcbFieldBytes / 8 + 1) << 8;
+
+// k7': a core spawn_flags must refuse (none such in the scheduler).
+#define KRAKEN_K7_NO_CORE gCpuCount
 
 // A thread at f(arg); spawn_flags(flags, core) between init and spawn
 // unless flags is kNoFlags (its result in *flags_rc). nullptr: no thread.
@@ -365,8 +369,23 @@ void Skip1Cpu(const char* what) {
 // run there with home_core main's core, unpinned ones must leave it. ----
 uint64_t gK3Stop = 0, gK3Done = 0, gK3PinBad = 0, gK3Left = 0;
 uint64_t gK3Main = 0;  // its TCB
+// k3-on: spawn_on(c) from main for every core c, with every AP idle: each
+// child runs on c with home_core c (K3Kid, its pinned arm).
 SccTcb* k3t[2 * 2 * kMaxCpus + 1];  // the spinner, then the children
 [[noreturn]] KRAKEN_SCC_ABI void K3Spinner(uint64_t) {
+  while (OrdLoad64(&gK3Stop) == 0) __asm__ volatile("pause" ::: "memory");
+  Xadd64(&gK3Done, 1);
+  Unpark(LdT(&gK3Main));
+  ExitSelf();
+}
+// k3-busy: a spinner spawn_on'd to the last core says it runs (gK3BusyUp),
+// then spins until gK3Stop; a child spawn_on'd to that busy core must run
+// there too (the hand-over, then the scheduler's slices), not be placed on
+// an idle core by the scan.
+uint64_t gK3BusyUp = 0;
+[[noreturn]] KRAKEN_SCC_ABI void K3BusySpinner(uint64_t) {
+  OrdStore64(&gK3BusyUp, 1);
+  Unpark(LdT(&gK3Main));
   while (OrdLoad64(&gK3Stop) == 0) __asm__ volatile("pause" ::: "memory");
   Xadd64(&gK3Done, 1);
   Unpark(LdT(&gK3Main));
@@ -755,10 +774,10 @@ KRAKEN_SCC_ABI void AlarmSelfTestMain(SccTcb* me, const SccStartBlock*) {
         "k7': no flag and the core flag alone are refused at arm; may_arm arms");
   int64_t f_bad = 0, f_core = 0, f_live = 0;
   Spawn(&Idle, 0, 4, 0, &f_bad, OrdLoad64(&gWear));
-  Spawn(&Idle, 0, kSpawnCore, ThisCpuIndex() + 1, &f_core, OrdLoad64(&gWear));
+  Spawn(&Idle, 0, kSpawnCore, KRAKEN_K7_NO_CORE, &f_core, OrdLoad64(&gWear));
   f_live = ta != nullptr ? Routine<FlagsFn>(kSccRtSpawnFlags)(reinterpret_cast<uint64_t>(ta), kSpawnMayArm, 0) : 0;
   Check(f_bad == -1 && f_core == -1 && f_live == -1 && Rearm(1000) == -1,
-        "k7': spawn_flags refuses an unknown flag, another core, a spawned thread; main cannot arm");
+        "k7': spawn_flags refuses an unknown flag, a core not in the scheduler, a spawned thread; main cannot arm");
   Check(Rearm(kAlarmNone) == -1 && Rearm(1000) == -1, "k7': main cannot rearm, NONE included");
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
   // k7: a thread of N (not the timer domain) gets no flag.
@@ -815,6 +834,48 @@ KRAKEN_SCC_ABI void AlarmSelfTestMain(SccTcb* me, const SccStartBlock*) {
     // No other core to leave to: only the pinned half is a check.
     Check(k3ok && OrdLoad64(&gK3PinBad) == 0, "k3-place: pinned children stay on the spawner's core");
     Skip1Cpu("k3-place leave");
+  }
+
+  // k3-on, after k3-place: its children exited, so every AP is idle again.
+  OrdStore64(&gK3PinBad, 0);
+  OrdStore64(&gK3Done, 0);
+  bool onok = true;
+  uint64_t idle_at = 0;  // APs in their idle wait just before their child's spawn: the hand-over's IPI wakes them
+  for (uint32_t c = 0; c < gCpuCount; ++c) {
+    int64_t fk = -1;
+    if (c != here && OrdLoad32(&gCpus[c].idle) == 1) ++idle_at;
+    k3t[c] = Spawn(&K3Kid, uint64_t{c} << 1 | 1, kSpawnCore, c, &fk, OrdLoad64(&gWear));
+    onok = fk == 0 && onok;
+  }
+  onok = WaitFor(&gK3Done, gCpuCount, 5000) && onok;
+  for (uint32_t c = 0; c < gCpuCount; ++c) onok = k3t[c] != nullptr && WaitState(k3t[c], kThreadExited, 2000) && onok;
+  Show("k3-on: children off their core", OrdLoad64(&gK3PinBad));
+  Show("k3-on: targets idle at the spawn", idle_at);
+  Check(onok && OrdLoad64(&gK3PinBad) == 0, "k3-on: spawn_on(c) for every core c: the child runs on c, home_core c");
+
+  // k3-busy, after k3-on: the last core runs a spinner; spawn_on to it.
+  if (gCpuCount > 1) {
+    const uint32_t b = gCpuCount - 1;
+    OrdStore64(&gK3Stop, 0);
+    OrdStore64(&gK3Done, 0);
+    OrdStore64(&gK3PinBad, 0);
+    OrdStore64(&gK3BusyUp, 0);
+    int64_t fb = -1, fk = -1;
+    SccTcb* sp = Spawn(&K3BusySpinner, 0, kSpawnCore, b, &fb, OrdLoad64(&gWear));
+    bool bok = sp != nullptr && fb == 0;
+    bok = bok && WaitFor(&gK3BusyUp, 1, 2000) && OrdLoad32(&gCpus[b].idle) == 0;
+    SccTcb* kid = bok ? Spawn(&K3Kid, uint64_t{b} << 1 | 1, kSpawnCore, b, &fk, OrdLoad64(&gWear)) : nullptr;
+    bok = kid != nullptr && fk == 0 && WaitFor(&gK3Done, 1, 5000) && bok;
+    OrdStore64(&gK3Stop, 1);
+    // Each thread that was spawned unparks main once when it is done: wait for exactly those.
+    bok = WaitFor(&gK3Done, uint64_t{sp != nullptr} + uint64_t{kid != nullptr}, 5000) && bok;
+    bok = sp != nullptr && WaitState(sp, kThreadExited, 2000) && bok;
+    bok = kid != nullptr && WaitState(kid, kThreadExited, 2000) && bok;
+    Show("k3-busy: children off their core", OrdLoad64(&gK3PinBad));
+    Check(bok && OrdLoad64(&gK3PinBad) == 0,
+          "k3-busy: spawn_on onto a core running a spinner: the child runs there, home_core that core");
+  } else {
+    Skip1Cpu("k3-busy");
   }
 
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS

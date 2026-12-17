@@ -3217,7 +3217,7 @@ ALARM_CHECKS_HEAD = [
 ALARM_CHECKS_CAP = ["k10: after 50 ms, rearm returns the cap until caught up; the sum within 1 us"]
 ALARM_CHECKS_K7 = [
     "k7': no flag and the core flag alone are refused at arm; may_arm arms",
-    "k7': spawn_flags refuses an unknown flag, another core, a spawned thread; main cannot arm",
+    "k7': spawn_flags refuses an unknown flag, a core not in the scheduler, a spawned thread; main cannot arm",
     "k7': main cannot rearm, NONE included",
 ]
 ALARM_CHECKS_DOM_MID = ["k7: another domain's spawn_flags (may_arm, core) is refused"]
@@ -3226,11 +3226,14 @@ ALARM_CHECKS_SMP = [
     "k1, K2: 1000 arms on each AP, none early, home_core its index",
     "k6: each AP idle: no expiry for 50 ms, the timer disarmed",
     "k3-place: pinned children stay on the spawner's core with every AP idle; unpinned ones leave it",
+    "k3-on: spawn_on(c) for every core c: the child runs on c, home_core c",
+    "k3-busy: spawn_on onto a core running a spinner: the child runs there, home_core that core",
 ]
 # --smp 1: the checks that need a second CPU are printed as skipped instead
 # ("<name>: skipped (1 CPU)", each required), and k3-place checks only its pinned half.
-ALARM_CHECKS_SMP_1CPU = ["k3-place: pinned children stay on the spawner's core"]
-ALARM_SKIPS_SMP_1CPU = ["k1, K2 on each AP", "k6 on each AP", "k3-place leave"]
+ALARM_CHECKS_SMP_1CPU = ["k3-place: pinned children stay on the spawner's core",
+                         "k3-on: spawn_on(c) for every core c: the child runs on c, home_core c"]
+ALARM_SKIPS_SMP_1CPU = ["k1, K2 on each AP", "k6 on each AP", "k3-place leave", "k3-busy"]
 ALARM_CHECKS_DOM_KILL = ["k5: a kill's reap takes the armed alarm out; no unpark reaches it after"]
 # With --alarm-cap: k1's catch-ups each within their core's budget (a slow host fails here, named).
 ALARM_CHECKS_CAP_K1 = ["k1: every catch-up under the cap within its core's 8000 ms budget",
