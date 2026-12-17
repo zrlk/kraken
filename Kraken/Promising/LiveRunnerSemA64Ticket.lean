@@ -20,7 +20,7 @@ promise-free form (`LiveRunnerA64Ticket`: `STk`, `stepOK_tk`, `TkStartD`,
   `tkWorkerD0`, declarations `tkDeclsD` included, its initial memory; only the
   existing theorem's own `N + 1 < 2 ^ 32` left).
 
-Memory fairness `MemFair` is an assumption about the platform: Arm ARM B2.7.1
+Memory fairness `MemFair` is an assumption about the platform: Arm ARM (DDI 0487 M.d) B2.10.1, p. B2-319
 supports it, but it can fail on a Cortex-A720 with erratum 2659723 ("A continuous
 flow of snoops and other instructions might prevent a store from becoming visible
 in finite time"); the theorems apply to a machine only if its runs meet `MemFair`

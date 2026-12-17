@@ -18,10 +18,12 @@ AArch64 FlatMapPair2
    and every old pair a failed CASPAL returns is {0,0}, {1,11} or {2,22};
    and the final table is {1:11, 2:22} in slots matching the inserters'
    results.
-   Hardware (Arm ARM DDI 0487G.a §B2.2.1; §B2.2.1.1 for FEAT_LSE2): CASP's
-   reads and writes are single-copy atomic at 128 bits, and an aligned
-   LDP of two X registers is single-copy atomic on FEAT_LSE2: Never torn,
-   so the property holds on hardware.
+   Hardware (Arm ARM DDI 0487 M.d B2.2.1, p. B2-251, Atomic instructions,
+   with CASP an Atomic instruction per C3.2.17, p. C3-398; B2.2.1.1,
+   p. B2-251, for FEAT_LSE2): CASP's reads and writes are single-copy
+   atomic at 128 bits, and an aligned LDP of two X registers is
+   single-copy atomic on FEAT_LSE2: Never torn, so the property holds on
+   hardware.
    Kraken: Sometimes, a "Kraken weaker than hardware" result, from two
    model facts (`Kraken/Litmus/KNOWN_GAPS.md`, CASP paragraph):
    (1) CASP is two per-half `rmw` events (herd's model): a reader can see

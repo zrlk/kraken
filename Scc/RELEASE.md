@@ -22,7 +22,8 @@ are these:
   the model and switched off). An access that is not one event is a fault,
   and Kraken makes no claim about the execution after it. The previous
   model treated every access as one event, which tearing observed on x86-64
-  and AArch64 hardware contradicts (see the commit message).
+  and AArch64 hardware contradicts (see the message of commit 0cdb45a9,
+  "Rule H: single-copy atomicity per ISA; misaligned shared accesses fault").
 - **What rule H costs the statements.** For certified scc output it adds
   no premise: `Correct`'s progress clause forbids every reachable fault, and
   under rule H a misaligned shared access is a fault, so every shared access
@@ -37,6 +38,15 @@ are these:
   Treiber popper's per-thread no-fault statements that relied on the old
   rule are removed (`Kraken/Litmus/KNOWN_GAPS.md`, "Per-thread no-fault
   statements under rule H (x86-64)").
+- **Arm architecture citations re-pointed to the Arm ARM, DDI 0487 M.d.**
+  Comments and documents that cited section numbers or sentences of older
+  issues (C.a, G.a) of the Arm ARM now cite the same rules in issue M.d:
+  `MemFair`'s platform basis is Arm ARM B2.10.1, p. B2-319 (was B2.7.1);
+  CASP's 128-bit single-copy atomicity is Arm ARM B2.2.1, p. B2-251 (Atomic
+  instructions) with C3.2.17, p. C3-398; the FEAT_LSE2 pair rule is Arm ARM
+  B2.2.1.1, p. B2-251; and atomic-instruction alignment is Arm ARM
+  B2.8.2.1.2, p. B2-313. No definition, statement, proof or code changed,
+  and no conclusion drawn from these citations changed.
 - **The target semantics' unmapped-store examples.** `Scc/Sem/TargetA64.lean`
   and `Scc/Sem/TargetX64.lean` check a store just past the heap at an
   aligned address; an 8-byte store straddling the heap's end is now an
@@ -69,10 +79,11 @@ are these:
   `a64_scc_correctE_text_closed3_final`; untrusted proofs).
 - **Trusted definitions that changed.** `tools/trusted_check.sh 7ca5791a`
   against this release's `tools/trusted_paths.md5` lists 8 files added,
-  none removed and 380 changed. 354 of the changes are under
+  none removed and 385 changed. 355 of the changes are under
   `Kraken/Promising/` (rule H and its proofs); the others are the target
   semantics' examples above, `Scc/Lower/Spec1.lean` and
-  `Scc/Lower/Spec2.lean` (above), `Scc/Sem/PubFree.lean` and
+  `Scc/Lower/Spec2.lean` (above), the re-pointed citation comments
+  (above), `Scc/Sem/PubFree.lean` and
   `Scc/Sem/SrcExt.lean` (WeakCore's allocation step), the runtime
   certificates' alignment facts (`Scc/Cert/Rt/Dom*.lean`,
   `Scc/Cert/Rt/Wide*.lean`), the trusted drivers and fixtures
@@ -127,7 +138,8 @@ the meaning of the statements of WeakCore's final theorems, as in the
 previous release. It ships 712 frozen texts in each set (682 in the
 windows release; the lending release changes 57 and adds 30, 9 of them
 language definitions), and its signature-only census runs, with its tool
-and an allowed list of 58 names. On this release's build, with this
+and an allowed list of 58 names. On 0cdb45a9's build (not re-run, as the
+citation re-pointing changes no code or statement), with this
 repository's toolchain and the set `sets/pr-release-15067-vendored`, the
 guard reports the meaning of all 712 finals and premises unchanged.
 
@@ -1820,7 +1832,7 @@ quantifier) and its notes on AArch64 alignment.
     statements' premises, and the MapsFast equalities are proved for all
     inputs; the trusted files that changed are listed by
     `tools/trusted_check.sh` (against the previous release, 7ca5791a:
-    8 added, 0 removed, 380 changed).
+    8 added, 0 removed, 385 changed).
 
 ## 4. Reproducing
 
@@ -1996,7 +2008,7 @@ under 1 GB in our build. No other module it builds needs more than 3.2 GiB (meas
 
 **Certifying a fresh build** (`Accepted0`/`Accepted1` programs,
 `hello1.w`, and `wake.w` and `hello.w` on both ISAs at their checked-in executables). The last line is the verdict, followed by time and peak RssAnon
-of the checking Lean process (from this release's `Scc/Test/certify_test.sh` run; the two `frame0.w` rows were measured for the previous release, not re-measured for this one):
+of the checking Lean process (from a `Scc/Test/certify_test.sh` run (measured on 0cdb45a9's code; not re-measured, as the citation re-pointing changes no code); the two `frame0.w` rows were measured for the previous release, not re-measured for this one):
 
 | Command | Verdict |
 |---|---|
@@ -2034,7 +2046,7 @@ times in the table are with it built.
 - Every `#print axioms` of a §1 final: `propext`, `Classical.choice` and
   `Quot.sound` (previous release; not re-measured) (88 names in 35 modules; of the other names this note lists, `hlo`, `ret0_codeEnd` and `wakeSrc_eq` depend on no axiom, `hnz` and `hz_H` on `propext` only, and the definitions `codeEnd` and `Λe` on none);
   `#print axioms` (previous release; not re-measured) over every theorem of the 12 certificate modules `Spike/Test/Cert/*.lean` (4112 names) and over the 600 Kraken theorems that `Kraken/Examples/LockFree/THEOREMS.md` names reports no other axiom, except that the 13 Stage 1 instances of `Theorems{AArch64,X64}.lean` also depend on the compiled explorer through `native_decide`, as that file states.
-- `Scc/Test/run.sh`, each ISA (x86-64 and AArch64 alike): 190 checks,
+- `Scc/Test/run.sh` (measured on 0cdb45a9's code; not re-measured, as the citation re-pointing changes no code), each ISA (x86-64 and AArch64 alike): 190 checks,
   182 passed, 0 failed, 8 not certifiable; certificates: 33 with
   placement and lowerability checked and no correctness theorem, 8 outside
   (`deeprec`, `growmany`, `spill`, `stackcap`, `stackdepth` and
@@ -2045,11 +2057,12 @@ times in the table are with it built.
   gives the programs correct by theorem.
   The checks include a `--granule` run of each of the 41 programs; `run.sh` checks no
   granule certificate.
-- `Scc/Test/blocks.sh --check`: 82 passed; `Spike/Gen/drift.sh`: clean;
+- `Scc/Test/blocks.sh --check` (measured on 0cdb45a9's code; not re-measured, as the citation re-pointing changes no code): 82 passed; `Spike/Gen/drift.sh`: clean;
   `Scc/Test/elf.sh`: ok; `Scc/Test/elf.sh --relink-check`: ok
   (including the eight `*g/` executables); `Scc/Test/elf.sh --raw-check`:
-  ok; `Scc/Test/textalign.sh`: ok (41 programs).
-- `Scc/Test/certify_test.sh`: 175 ok, 0 failed, 0 skipped; on each ISA 8 programs correct by theorem (verdict 0 at `run.sh`'s link, `--instantiate`: `call1`, `chain5`, `hello`, `hello1`, `hello1L`, `ifsub1`, `ret0`, `wake`), with `lake env`
+  ok; `Scc/Test/textalign.sh`: ok (41 programs); all
+  measured on 0cdb45a9's code, not re-measured.
+- `Scc/Test/certify_test.sh` (measured on 0cdb45a9's code; not re-measured, as the citation re-pointing changes no code): 175 ok, 0 failed, 0 skipped; on each ISA 8 programs correct by theorem (verdict 0 at `run.sh`'s link, `--instantiate`: `call1`, `chain5`, `hello`, `hello1`, `hello1L`, `ifsub1`, `ret0`, `wake`), with `lake env`
   processes allowed 6 GiB (`KRAKEN_ENV_MAX=6G`, as in `tools/quick_gate.sh`),
   without
   `CERTIFY_TEST_SKIP_MISSING` (including the `--granule` cases: `ret0` on

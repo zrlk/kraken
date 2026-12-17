@@ -131,8 +131,9 @@ threads, `STP`/`LDP`) takes minutes and is listed in
   orders what follows it. Every kind has an order-sensitive pair of tests
   (`hand/MP+dmb.sy+casp*-rd01/10`, `hand/MP+casp*+dmb.sy-wr01/10`). The union
   over orders is argued, not proven, to be complete with respect to herd.
-  **Hardware is stronger than herd here** (`corpus/lowering/aarch64/lse2/open/`): Arm ARM DDI 0487G.a §B2.2.1 makes
-  the reads and writes of `CASP` single-copy atomic at the size of the pair,
+  **Hardware is stronger than herd here** (`corpus/lowering/aarch64/lse2/open/`): Arm ARM DDI 0487 M.d B2.2.1 (p. B2-251) makes
+  the read and write of an Atomic instruction, `CASP` included (C3.2.17, p. C3-398), single-copy atomic at the overall
+  size of the access, i.e. the pair,
   unconditionally (the sentence is in the base list of single-copy-atomic
   accesses, not under the Armv8.4 FEAT_LSE2 changes). Kraken (like herd)
   shows torn reads for `CASPAL` on a `uint64_t[2]` cell (4 states vs 2 on
@@ -1227,7 +1228,7 @@ Ticket-lock liveness (Stage 3, `Promising/LiveTicket.lean`):
   fall-through address wrap back to the `LDAR`, so the thread never reaches
   the critical section whatever `owner` holds. `TicketLivePF` quantifies over all layouts, so it is
   proved here only under the hypothesis (option (a)).
-- **`MemFair` is an assumption about the platform:** the architecture text supports it: Arm ARM (DDI 0487) B2.7.1 "Normal memory": "A write to a memory location with the Normal attribute completes in finite time" (verbatim in issues C.a and G.a; C.a adds that it "is globally observed for the shareability domain … in finite time", a sentence removed in later issues with the axiomatic memory model). It can fail on a real core: Cortex-A720 erratum 2659723, "A continuous flow of snoops and other instructions might prevent a store from becoming visible in finite time" (present in r0p0, r0p1 and r0p2, Open, no workaround from Arm). The liveness theorems apply to a machine only if its runs meet `MemFair` (see the `MemFair` docstring in `Promising/LiveTrace.lean`). (Verified
+- **`MemFair` is an assumption about the platform:** the architecture text supports it: Arm ARM (DDI 0487 M.d) B2.10.1 "Normal memory", p. B2-319: "An Explicit Memory Write Effect to a memory location with the Normal attribute completes in finite time." (Issues C.a and G.a number this B2.7.1 and word it "A write to a memory location with the Normal attribute completes in finite time"; C.a adds that it "is globally observed for the shareability domain … in finite time", a sentence removed in later issues with the axiomatic memory model.) It can fail on a real core: Cortex-A720 erratum 2659723, "A continuous flow of snoops and other instructions might prevent a store from becoming visible in finite time" (present in r0p0, r0p1 and r0p2, Open, no workaround from Arm). The liveness theorems apply to a machine only if its runs meet `MemFair` (see the `MemFair` docstring in `Promising/LiveTrace.lean`). (Verified
   against both PDFs. An earlier version of this entry attached an unverified
   "Arm ARM B2" citation to the invalid-layout sentence by mistake.) x86: no SDM sentence guarantees eventual visibility (checked: Intel SDM Vol. 3A, order no. 253668-090US, Feb 2026); `MemFair` is a modelling assumption (store buffers drain in finite time, as in x86-TSO). See also "Platform errata (x86)" in `Litmus/KNOWN_GAPS.md`. Qualitative support, same revision: §14.10 "Store Buffer" (§11.10 in older revisions): processors "temporarily store each write (store) to memory in a store buffer" and "the existence of the store buffer is transparent to software, even in systems that use multiple processors"; it lists only the events that always drain the buffer (exceptions/interrupts, serializing and I/O instructions, LOCK, BINIT, SFENCE, MFENCE), not a finite-time bound. §11.2.3.5: a store is "temporarily held in a processor's store buffer".
 - **Weak fairness alone is not enough:** `Live.TicketCexG.ticketLiveWF_false`

@@ -8,7 +8,7 @@ combined with the table's other orderings (`stlr`/`ldar`/`ldapr`,
 `../../../aarch64-pairs/lse2/` (same argument style), `--lse2` passes `-lse2`
 to `krakenlitmus_aarch64` and compares with `<test>.litmus.lse2`. herd7 does
 not model FEAT_LSE2: its `LDP`/`STP` are always two accesses. So these
-oracles are argued by hand from the Arm ARM (DDI 0487G.a), not produced by
+oracles are argued by hand from the Arm ARM (DDI 0487 M.d), not produced by
 herd. Without `-lse2` every `__int128` test here is unsupported (an 8-byte
 half of a 16-byte location is mixed-size).
 
@@ -18,7 +18,8 @@ the acquire pair load), as in `../`. Seven tests here spelt `DMB ISH`,
 gives those options the same behavior as `SY`/`ST`/`LD`, so the oracles are
 unchanged.
 
-The base rule (B2.2.1, "Changes to single-copy atomicity in Armv8.4") says:
+The base rule (Arm ARM DDI 0487 M.d B2.2.1.1, p. B2-251, "Changes to single-copy
+atomicity in Armv8.4") says:
 "If FEAT_LSE2 is implemented, LDP, LDNP, and STP instructions that load or
 store two 64-bit registers are single-copy atomic when … the overall memory
 access is aligned to 16 bytes" (to Normal WB memory). Each test's 16-byte
