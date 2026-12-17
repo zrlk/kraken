@@ -2254,3 +2254,17 @@ bool DmarRetargetInterrupt(const PciFunctionId& f, uint32_t handle, uint32_t api
   SubmitEntry(u, e, (lo & 0xFFFFFFFFull) | dst, hi, d, "interrupt entry cache invalidation (re-target)");
   return true;
 }
+
+// BOARD_GFX_FLIP=1 only (a test image): at the end of the file, so that no
+// line number above it, which PANIC prints, moves in an image built without it.
+#if defined(KRAKEN_BOARD_GFX_FLIP) && KRAKEN_BOARD_GFX_FLIP
+bool DmarTestMapPage(const PciFunctionId& f, uint64_t page) {
+  Unit* u = UnitFor(f);
+  if (u == nullptr) return false;
+  DmarDomain d = ReservedDomain(*u, f);
+  DmarStore8(LeafEntry(d, page, true), page | kSlRead | kSlWrite, FlushOf(*u));
+  FlushWriteBuffers(*u);
+  InvalidateIotlb(*u, d.did, page, page + 4096);
+  return true;
+}
+#endif

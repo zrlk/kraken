@@ -1242,7 +1242,7 @@ static void MaskIoApics() {
 // the IOMMU translating its DMA (HandOutFunction). The device-memory pool
 // is reserved first.
 static void SetupPciFunctions() {
-  if (kBoardIommuCheck) BoardIommuCheck();
+  if (kBoardIommuCheck) BoardIommuCheck(); GFXRO_HOOK();
   MaskIoApics();
   DevMemReservePool(KRAKEN_DEVMEM_POOL_MB << 20);
   DmarDomain* domain = nullptr;
@@ -1290,7 +1290,7 @@ static void SetupPciFunctions() {
 #if KRAKEN_IR_SELFTEST == 1 || KRAKEN_IR_SELFTEST == 3
   IrRemapSelfTestSetup(gHaveVirtioNet, id);  // 3: with no function handed out
 #endif
-  if (!gHaveVirtioNet) return;
+  GFXFLIP_SETUP(); if (!gHaveVirtioNet) return;
   BuildVirtioNetPkg();
   DevMemAddDevice(reinterpret_cast<uint64_t>(&gVirtioNetObject), domain, kLendMode); KRAKEN_K6_REGISTER(&gVirtioNetObject, id, nullptr, static_cast<LineSlot*>(nullptr))  // no MSI-X table (teardown: Function Mask only) and no line: DevMemSetLine skipped, so no line names this device (rebind's gate passes)
 }
@@ -3012,7 +3012,7 @@ extern "C" void CpuEntryPoint(Cpu* self) {
 #endif
     // The device table and its lend modes are fixed before the unit's
     // first instruction (devmem_x64.h).
-    DevMemSeal(); D2ForgeRun(); KRAKEN_ALLOC_SELFTEST_RUN(); KRAKEN_PHASE_START()  // phase_x64.h: PHASE_SELFTEST's flipper
+    DevMemSeal(); D2ForgeRun(); KRAKEN_ALLOC_SELFTEST_RUN(); GFXFLIP_RUN(); KRAKEN_PHASE_START()  // phase_x64.h: PHASE_SELFTEST's flipper
 #if KRAKEN_PARK_TEST_TICKS
     gParkTestThread = tcb; KRAKEN_DT_LINE_SETUP(self->index, tcb)
 #endif
