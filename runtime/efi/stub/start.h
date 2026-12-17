@@ -135,6 +135,15 @@ constexpr uint64_t kSccStartVersionRtl8168Lines = 4;
 // lines as in version 4: L, then (slot, line) per line, with the count word
 // even when L = 0. n_words = kSccFnPkgWords + 1 + 2L.
 constexpr uint64_t kSccStartVersionFnPkgLines = 5;
+// PROVISIONAL (no compiler reads it yet): a window start
+// of TWO functions (x64 stub, RAW_UNIT_START=fnpkg2): SccFnPkg of the first
+// function, SccFnPkg of the second, then the lines as in version 5: L, then
+// (slot, line) per line: the first function's line, the second's (with
+// RAW_UNIT_LINES=1), then the timer line. n_words = 2 * kSccFnPkgWords + 1 +
+// 2L. devobj_lo/devobj_hi span both device objects (adjacent). The layout
+// may change before the language side (a WeakCore window start of two
+// packages) exists.
+constexpr uint64_t kSccStartVersionFnPkg2Lines = 6;
 constexpr uint64_t kSccStartHeaderBytes = 64;
 
 struct SccStartBlock {
@@ -300,7 +309,7 @@ constexpr uint64_t kVirtioCommonQueueAddr = 0x20;
  * The carved RTL8168 package: one Realtek RTL8168 function (10ec:8168) as
  * 17 register handles and the time-stamp counter's rate (start version 3)
  *
- * PROVISIONAL, as the virtio-net package (W3), and also until the windows
+ * PROVISIONAL, as the virtio-net package is, and also until the windows
  * layout replaces both; the layout or its version may change.
  *
  * The start type, in the language's notation, with the words in order

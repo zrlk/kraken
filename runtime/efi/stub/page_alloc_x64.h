@@ -21,7 +21,7 @@
  * in one step, so of two frees of one page exactly one is accepted), the
  * counts are atomic, and AllocatePages moves its cursor by compare-and-swap.
  * Every operation runs with interrupts off on its CPU, and none takes longer
- * than zeroing one page.
+ * than zeroing one page (a bounded step).
  *
  * AllocatePages (x64_mmu.h) stays for multi-page and early boot users; a
  * page it hands out is never given to PageFree.
@@ -37,7 +37,7 @@
  * may use the reserve and PANIC only when no page is left. Free pages = the
  * bump's rest + the global list + every cache. PagesAvailableForUnit is a
  * check, not a reservation: a caller that needs several pages checks for
- * all of them first and then takes them, and another CPU's cache hit
+ * all of them first and then takes them (check before change), and another CPU's cache hit
  * may take a page in between, so the reserve can be entered by at most a
  * few pages per CPU. A thread's slot is a unit request when a unit asks
  * for it (runtime_x64.h, AllocSlot). The twin of the AArch64 allocator's
@@ -104,15 +104,15 @@ bool PagesAvailableForUnit(uint64_t n);
 bool PageFreeChecked(uint64_t pa);
 
 /* Whether pa is a page this allocator may hand out: a page of a frame it
-   split (before frames: a page of the bump's block). O(log blocks). */
+   split (not a page of the bump's block). O(log blocks). */
 bool PageAllocOwns(uint64_t pa);
 
 /* PageFreeChecked, with a PANIC on refusal. */
 void PageFree(uint64_t pa);
 
 struct PageAllocCounts {
-  // from_bump: pages taken fresh from a split frame (the name predates frames,
-  // when they came from the bump).
+  // from_bump: pages taken fresh from a split frame (the name is older:
+  // they once came from the bump).
   uint64_t allocs, frees, refused, from_bump, cache_hits, global_takes, global_gives;
   uint64_t global_free;  // pages on the global list now
   uint64_t unit_refused;  // PageAllocForUnit refusals (the reserve)

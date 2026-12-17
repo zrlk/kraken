@@ -10,6 +10,7 @@
 #include <stdint.h>  // clang's own header
 
 #include "debug.h"
+#include "ord_cpu_x64.h"  // WpOffIrq, WpRestoreIrq
 #include "x64.h"  // readcr0, writecr0, readcr3
 
 /// the first three levels in the amd64 page table look identical to one
@@ -109,19 +110,24 @@ static inline pt4e* GetRootPageTable() {
 // CR0.WP off for a page-table write, with interrupts masked meanwhile: units
 // run at CPL 0, so a handler taken while WP is clear could write a read-only
 // page (the unit's routine table). Both are put back as they were.
+// StoreAndRestore(entry, value) ends the scope early: the entry written
+// whole, then WP and IF put back, in one routine (PteStoreWpRestoreIrq,
+// ord_x64.asm), so a scope's last table write costs no call of its own
+// (Map4kPage, Map2MPage, Unmap4kPage, Set4kPageReadOnly, Map4kPageFlags).
+// After it no table may be written in the scope (WP is set again), and the
+// destructor does nothing.
 struct DisableWriteProtection {
-  DisableWriteProtection() {
-    rflags = readrflags();
-    __asm__ volatile("cli" ::: "memory");
-    cr0 = readcr0();
-    writecr0(cr0 & ~kCr0Wp);
-  }
+  DisableWriteProtection() { rflags = WpOffIrq(&cr0); }
   ~DisableWriteProtection() {
-    writecr0(cr0);
-    if (rflags & kRflagsIf) __asm__ volatile("sti" ::: "memory");
+    if (!restored) WpRestoreIrq(cr0, rflags);
+  }
+  void StoreAndRestore(uint64_t* entry, uint64_t value) {
+    PteStoreWpRestoreIrq(entry, value, cr0, rflags);
+    restored = true;
   }
   uint64_t cr0;
   uint64_t rflags;
+  bool restored = false;
 };
 
 extern uint64_t gApBootstrapAddress;
@@ -179,7 +185,7 @@ bool IsMapped4k(uint64_t virtual_address);
    virtual_address and invalidates it in this CPU's TLB; returns the
    physical page it mapped, or 0 if none was present. Other CPUs' TLBs are
    not shot down: the caller makes sure no other CPU uses the page (until
-   threads use several CPUs, they run on the BSP only). */
+   threads run on APs, they run on the BSP only). */
 uint64_t Unmap4kPage(uint64_t virtual_address);
 /* Reads the MTRRs (SDM 14.11) and refuses (panics) if a write-combining
    range overlaps the memory map InitMMU saw or the local APIC's page: MTRR
@@ -241,5 +247,52 @@ void MirrorLowerHalf();
    that the PML4 is periodic; prints one summary line and restores the
    word. True if nothing failed. */
 bool MirrorSelfTest(uint64_t heap_page);
+
+/* UNIT_PERMS=1 (build.sh): the raw unit's pages are mapped by their
+   PT_LOAD flags, so that no unit page is writable and executable: the
+   executable segment read-only and executable, a read-only segment
+   read-only and execute-disable, a writable segment writable and
+   execute-disable (its routine-table page then read-only, as always); a
+   segment both writable and executable is refused at load. Execute-disable
+   needs EFER.NXE, which every CPU sets (CheckW16 refuses a machine without
+   NX). Read-only binds the unit (CPL 0) through CR0.WP; the kernel's few
+   writes into unit text (GC_VERIFY_BP's int3s) clear WP around the store
+   (DisableWriteProtection, per CPU, nesting). The colour aliases of the
+   unit window share its leaf tables (MirrorLowerHalf), so one leaf write
+   covers all eight; UnitPermsCheck reads every unit page's leaf through all
+   eight aliases and refuses to boot (PANIC) on any page writable and
+   executable, a leaf that disagrees with its segment, or aliases that
+   differ. Without the knob the hooks are empty and the unit maps as before
+   (every page writable and executable). */
+constexpr uint64_t kPteWritable = uint64_t{1} << 1;
+constexpr uint64_t kPteXd = uint64_t{1} << 63;
+/* The 4 KB leaf entry that maps virtual_address in the live tables, or 0
+   when none does (a walk that never allocates, splits or faults). */
+uint64_t Leaf4kRaw(uint64_t virtual_address);
+#if defined(KRAKEN_UNIT_PERMS) && KRAKEN_UNIT_PERMS
+/* Map4kPage, then the leaf's R/W := PF_W (bit 1 of p_flags) and XD := not
+   PF_X (bit 0). */
+void* Map4kPageFlags(uint64_t virtual_address, uint64_t physical_address, PageType type,
+                     uint32_t p_flags);
+void UnitPermsCheck(const uint8_t* elf, uint64_t base);  // unit_perms_x64.cc
+void UnitPermsApCheck();                                 // unit_perms_x64.cc
+void UnitPermsTest();                                    // unit_perms_x64.cc (UNIT_PERM_SELFTEST)
+#define KRAKEN_UNIT_MAP(va, pa, p_flags) Map4kPageFlags(va, pa, PageType::kWriteBack, p_flags)
+#define KRAKEN_UNIT_WX_REFUSE(p_flags)                     \
+  if (((p_flags) & (kPfW | kPfX)) == (kPfW | kPfX)) {    \
+    return RefuseRawUnit("a PT_LOAD segment is writable and executable"); \
+  }
+#define KRAKEN_UNIT_PERMS_HOOK(elf, base) UnitPermsCheck(elf, base)
+#define KRAKEN_UNIT_PERMS_AP() UnitPermsApCheck()
+#define KRAKEN_UNIT_PERMS_TEST() UnitPermsTest()
+#define KRAKEN_UNIT_TEXT_WRITE DisableWriteProtection unit_text_dwp;
+#else
+#define KRAKEN_UNIT_MAP(va, pa, p_flags) Map4kPage(va, pa, PageType::kWriteBack)
+#define KRAKEN_UNIT_WX_REFUSE(p_flags)
+#define KRAKEN_UNIT_PERMS_HOOK(elf, base)
+#define KRAKEN_UNIT_PERMS_AP()
+#define KRAKEN_UNIT_PERMS_TEST()
+#define KRAKEN_UNIT_TEXT_WRITE
+#endif
 
 #endif  // KRAKEN_EFI_X64_MMU_H_

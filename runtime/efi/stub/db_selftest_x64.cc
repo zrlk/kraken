@@ -5,6 +5,7 @@
 
 #include "debug.h"
 #include "gctab_x64.h"
+#include "smp_ord_x64.h"  // LfenceRdtsc
 #include "stub.h"  // halt_forever, memset
 #include "x64.h"
 #include "x64_mmu.h"  // AllocatePages
@@ -36,6 +37,10 @@ void DbArmEntry();
 extern volatile uint64_t gDbGpHit;
 uint64_t DbSafeRdmsr(uint32_t msr);
 void DbGpEntry();
+// ranges: n (start, bytes) pairs; every line of each, then MFENCE.
+void DbFlushRangesFenced(const uint64_t* ranges, uint64_t n);
+// lines: n addresses; the line of each, then MFENCE.
+void DbFlushLinesFenced(const uint64_t* lines, uint64_t n);
 }
 extern uint64_t gTscRateForUnits;  // stub_x64.cc, CheckTsc: 0 if the check refused
 
@@ -203,11 +208,8 @@ uint64_t ReadDr7() {
   return v;
 }
 
-uint64_t FencedTsc() {
-  uint32_t lo, hi;
-  __asm__ volatile("lfence\n\trdtsc" : "=a"(lo), "=d"(hi)::"memory");
-  return (static_cast<uint64_t>(hi) << 32) | lo;
-}
+// LFENCE, then the TSC (smp_ord_x64.asm).
+uint64_t FencedTsc() { return LfenceRdtsc(); }
 
 uint64_t gFailures = 0;
 
@@ -244,19 +246,16 @@ SccGcUnit gUnit;
 bool gHaveUnit = false;
 uint64_t gLookupPc = 0;
 
-void FlushRange(const void* p, uint64_t bytes) {
-  uint64_t a = reinterpret_cast<uint64_t>(p) & ~uint64_t{63};
-  uint64_t end = reinterpret_cast<uint64_t>(p) + bytes;
-  for (; a < end; a += 64) __asm__ volatile("clflush (%0)" ::"r"(a) : "memory");
-}
-
 void FlushTables() {
-  FlushRange(gUnit.desc, sizeof(SccGcDesc));
-  FlushRange(gUnit.maps, sizeof(SccGcMaps) + gUnit.maps->n_entries * sizeof(SccGcMapEntry) +
-                             gUnit.maps->n_roots * sizeof(uint64_t));
-  FlushRange(gUnit.succs, sizeof(SccGcSuccs) + gUnit.succs->n_entries * sizeof(SccGcSuccsEntry) +
-                              gUnit.succs->n_next * sizeof(uint64_t));
-  __asm__ volatile("mfence" ::: "memory");
+  const uint64_t ranges[6] = {
+      reinterpret_cast<uint64_t>(gUnit.desc), sizeof(SccGcDesc),
+      reinterpret_cast<uint64_t>(gUnit.maps),
+      sizeof(SccGcMaps) + gUnit.maps->n_entries * sizeof(SccGcMapEntry) +
+          gUnit.maps->n_roots * sizeof(uint64_t),
+      reinterpret_cast<uint64_t>(gUnit.succs),
+      sizeof(SccGcSuccs) + gUnit.succs->n_entries * sizeof(SccGcSuccsEntry) +
+          gUnit.succs->n_next * sizeof(uint64_t)};
+  DbFlushRangesFenced(ranges, 3);
 }
 
 enum class Shape {
@@ -466,10 +465,7 @@ void CollectLines(uint64_t pc) {
   }
 }
 
-void FlushLines() {
-  for (int i = 0; i < gNLines; ++i) __asm__ volatile("clflush (%0)" ::"r"(gLines[i]) : "memory");
-  __asm__ volatile("mfence" ::: "memory");
-}
+void FlushLines() { DbFlushLinesFenced(gLines, static_cast<uint64_t>(gNLines)); }
 
 // Spins for `ticks` counter ticks.
 void Spin(uint64_t ticks) {
@@ -487,10 +483,11 @@ uint8_t* ProbeLine() {
   return gProbe + page * 4096 + line * 64;
 }
 
-// "dram 1": one line flushed, then one load of it timed.
+// "dram 1": one line flushed, then one load of it timed (T0, T1).
 void DramOne(uint64_t* t) {
   volatile uint64_t* p = reinterpret_cast<volatile uint64_t*>(ProbeLine());
-  __asm__ volatile("clflush (%0)\n\tmfence" ::"r"(p) : "memory");
+  const uint64_t a = reinterpret_cast<uint64_t>(p);
+  DbFlushLinesFenced(&a, 1);
   t[0] = FencedTsc();
   (void)*p;
   t[1] = FencedTsc();
@@ -507,8 +504,9 @@ void DramChase(uint64_t* t) {
   for (int i = 0; i < kChase; ++i) {
     *line[i] = i + 1 < kChase ? reinterpret_cast<uint64_t>(line[i + 1]) : 0;
   }
-  for (int i = 0; i < kChase; ++i) __asm__ volatile("clflush (%0)" ::"r"(line[i]) : "memory");
-  __asm__ volatile("mfence" ::: "memory");
+  uint64_t a[kChase];
+  for (int i = 0; i < kChase; ++i) a[i] = reinterpret_cast<uint64_t>(line[i]);
+  DbFlushLinesFenced(a, kChase);
   t[0] = FencedTsc();
   uint64_t q = reinterpret_cast<uint64_t>(line[0]);
   while (q != 0) q = *reinterpret_cast<volatile uint64_t*>(q);
@@ -573,8 +571,10 @@ void HeaderLines() {
 
 void DbSelfTest(volatile uint32_t* lapic) {
   __asm__ volatile("cli" ::: "memory");
-  uint32_t lvt = lapic[kLapicLvtTimer];
-  lapic[kLapicLvtTimer] = lvt | kLvtMasked;
+  // Its self-IPIs and EOIs are stores to the xAPIC page (db_selftest.asm).
+  if (gX2apic) PANIC("db selftest: xAPIC only");
+  uint32_t lvt = ApicRead(lapic, kLapicLvtTimer);
+  ApicWrite(lapic, kLapicLvtTimer, lvt | kLvtMasked);
   gDbEoi = reinterpret_cast<uint64_t>(&lapic[kLapicEndOfInterrupt]);
   uint32_t* buckets = reinterpret_cast<uint32_t*>(
       AllocatePages(kParts * kBuckets * sizeof(uint32_t) / 4096));

@@ -22,8 +22,13 @@ changes again). Cases (default: all):
            rtldev's "interrupt" lines, at least one and none "not sent",
            the stub's count at the unit's end plus its pending bit (an
            interrupt accepted after the unit's end, held in the IRR) equal
-           to them, with at least one taken, and bus
-           mastering off again for the function at the unit's end.
+           to them, with at least one taken, the unit-end quiesce's mask
+           (MSI off, or the MSI-X Function Mask) on the function and read
+           back, rtldev's raises after it logged as masked (the tools/rtldev
+           that logs them: "irq-masked-raise (...)"), none before it, at
+           most one of them counted by the stub (the boundary: QEMU applies
+           the mask after rtldev stored it), and bus mastering off again
+           for the function at the unit's end.
   msi-edge as msi, with --irq-unmask-edge on.
   intx     the negative control: rtldev --intx-only, a function without MSI.
            The stub must refuse it ("no MSI capability") and not run the
@@ -46,6 +51,13 @@ lines in order (its own entry delivered, the victim's handle blocked with
 fault 26h, its own entry again delivered; the compatibility-format one BAD,
 as QEMU does not model CFIS, so "failures 1"), exactly that one fault, and
 the summary screen's lines.
+With RTL_IRQ=msix the stub's "quiesce: messages held for BB:DD.F: N of E
+pending (entries ...)" line (the Pending Bit Array after the unit-end
+window) is read: entry 0 (the vector's entry) pending counts as one message
+held, so the count rule is sent <= taken + pending + held; held must be 1
+when rtldev logged a raise after the mask (QEMU holds it), and nothing may
+be pending when no raise was masked and the counts already agree. A "not
+read" line makes held unknown: the run is inconclusive (exit status 4).
 Exit status 0 when every case passes.
 """
 
@@ -103,7 +115,9 @@ FORGE = os.environ.get("IR_SELFTEST", "0") == "2"
 TIMER_LINE = os.environ.get("TIMER_LINE_US", "0").lstrip("0") != ""
 IMAGE_DIR = ("x64" + ("-irforge" if FORGE else "") +
              ("-allunits" if os.environ.get("DMAR_ALL_UNITS", "0") == "1" else "") +
-             ("-tline" if TIMER_LINE else ""))
+             ("-tline" if TIMER_LINE else "") +
+             ("-stopneg-" + os.environ["STOP_NEG"]
+              if os.environ.get("STOP_NEG", "none") != "none" else ""))
 TIMER_LINE_LINE = re.compile(r"^line: timer, vector ([0-9a-f]+), slot ([0-9a-f]+), CPU [0-9a-f]+$",
                              re.M)
 # The forge's case lines (stub/ir_forge_x64.cc), in order, and whether each
@@ -123,6 +137,8 @@ START4 = re.compile(r"^start block: lines %d: slot ([0-9a-f]+), line ([0-9a-f]+)
                        (1, "", 0x15)), re.M)
 COUNT_LINE = re.compile(r"^irq: rtl8168 %s, vector ([0-9a-f]+): interrupts taken ([0-9a-f]+), "
                         r"pending at exit ([01])$" % ("MSI-X" if MSIX else "MSI"), re.M)
+HELD_LINE = re.compile(r"^quiesce: messages held for ([0-9a-f]{2}:[0-9a-f]{2}\.[0-7]): "
+                       r"(?:([0-9a-f]+) of ([0-9a-f]+) pending \(entries([ 0-9a-f]*)\)|not read \(([^()\n]+)\))$", re.M)
 EXIT_LINE = re.compile(r"^scc_rt_exit_process: status ([0-9a-f]+)$", re.M)
 
 
@@ -291,20 +307,80 @@ def msi_check(text, out, rlog, status):
     show.append(off.group(0) if off else "bus-mastering-off line MISSING")
     if not off or int(off.group(1), 16) & 4:
         bad.append("bus mastering not off for the function at the unit's end")
+    # The unit-end stop before it (stub/pci_x64.h, StopHandedOutInterrupts):
+    # MSI and MSI-X off and the function's remapping entries cleared (at
+    # least the one its message used).
+    # (Bus Master Enable: the "at the unit's end" line above, the one write.)
+    stop = on and re.search(r"^stop: %s (no MSI|MSI off|MSI on), (no MSI-X|MSI-X off|MSI-X on), "
+                            r"IRTEs cleared (\d+)$" % re.escape(on.group(1)), text, re.M)
+    show.append(stop.group(0) if stop else "stop line MISSING")
+    used = stop and (stop.group(2) if MSIX else stop.group(1))
+    if (not stop or used != ("MSI-X off" if MSIX else "MSI off") or "on" in stop.group(1) or
+            "on" in stop.group(2)):
+        bad.append("the unit-end stop did not turn MSI and MSI-X off")
+    elif REMAPPED and int(stop.group(3)) < 1:
+        bad.append("the unit-end stop cleared no remapping entry")
     show.append("unit: " + (out.strip().splitlines() or ["(no output)"])[-1])
     if not out.endswith("link up 1000 full\n"):
         bad.append("the unit's output does not end with the link up")
-    # Which interrupt QEMU set up for rtldev last (libvfio-user's log line).
-    kinds = re.findall(r"setting IRQ (MSI-X|MSI|INTx) flags", rlog)
+    # The unit-end quiesce (QuiesceHandedOutInterrupts) masks the function's
+    # messages in configuration space (MSI-X Function Mask, or MSI Enable :=
+    # 0) and says so; rtldev logs that write (CFG W, --verbose). QEMU applies
+    # the mask on its side of vfio-user, so rtldev still raises what its
+    # link does after it and logs it as "irq-masked-raise (...)": those are
+    # counted apart, and the rest of the check reads rtldev's log up to the
+    # mask write (MSI off also makes QEMU set up INTx after it).
+    q = on and re.search(r"^quiesce: messages masked for %s \((MSI-X function mask|MSI off), "
+                         r"control ([0-9a-f]{4})\)$" % re.escape(on.group(1)), text, re.M)
+    show.append(q.group(0) if q else "quiesce line MISSING")
+    want_how = "MSI-X function mask" if MSIX else "MSI off"
+    if not q or q.group(1) != want_how:
+        bad.append("the quiesce did not mask the function's messages (%s)" % want_how)
+    elif (int(q.group(2), 16) & 0x4000) == 0 if MSIX else (int(q.group(2), 16) & 1) != 0:
+        bad.append("the quiesce's read back does not show the mask")
+    # The quiesce's mask write: the first write that leaves the messages
+    # masked after the last one that unmasks them. Masking: MSI-X control
+    # (0xb2, Enable and Function Mask set; or its high byte at 0xb3), or MSI
+    # control (0x52, Enable clear). Unmasking: MSI-X Enable set with Function
+    # Mask clear, or MSI Enable set. Setup's own masked writes come before
+    # its enable; the unit-end stop's verified MSI Enable clear
+    # (DisableMsiAndMsix) comes after the quiesce and writes the same value
+    # again, after QEMU has already set up INTx for the first one.
+    cut = None
+    for w in re.finditer(r"^rtldev\[[0-9.]+\]: CFG W off=0x([0-9a-f]{3}) size=[0-9]+ "
+                         r"val=0x([0-9a-f]+)$", rlog, re.M):
+        off, val = int(w.group(1), 16), int(w.group(2), 16)
+        if MSIX:
+            masks = (off == 0xb2 and val & 0xc000 == 0xc000) or (off == 0xb3 and val & 0xc0 == 0xc0)
+            unmasks = (off == 0xb2 and val & 0xc000 == 0x8000) or (off == 0xb3 and val & 0xc0 == 0x80)
+        else:
+            masks = off == 0x52 and val & 1 == 0
+            unmasks = off == 0x52 and val & 1 == 1
+        if unmasks:
+            cut = None
+        elif masks and cut is None:
+            cut = w.end()
+    if cut is None:
+        bad.append("rtldev logged no write that masks the messages")
+        cut = len(rlog)
+    before, after = rlog[:cut], rlog[cut:]
+    # Which interrupt QEMU set up for rtldev last before the mask
+    # (libvfio-user's log line).
+    kinds = re.findall(r"setting IRQ (MSI-X|MSI|INTx) flags", before)
     want = "MSI-X" if MSIX else "MSI"
-    show.append("rtldev: interrupt set up last: %s" % (kinds[-1] if kinds else "none"))
+    show.append("rtldev: interrupt set up last before the mask: %s" % (kinds[-1] if kinds else "none"))
     if not kinds or kinds[-1] != want:
         bad.append("QEMU did not set up %s for rtldev last" % want)
     sent = len(re.findall(r"^rtldev\[[0-9.]+\]: interrupt$", rlog, re.M))
     lost = len(re.findall(r"interrupt not sent", rlog))
-    show.append("rtldev: interrupts sent %d, not sent %d" % (sent, lost))
+    masked = len(re.findall(r"^rtldev\[[0-9.]+\]: irq-masked-raise \(", rlog, re.M))
+    early = len(re.findall(r"^rtldev\[[0-9.]+\]: irq-masked-raise \(", before, re.M))
+    late = len(re.findall(r"^rtldev\[[0-9.]+\]: interrupt$", after, re.M))
+    show.append("rtldev: interrupts sent %d, not sent %d, masked by the quiesce %d" % (sent, lost, masked))
     if sent == 0 or lost != 0:
         bad.append("rtldev sent no interrupt, or could not send one")
+    if early != 0 or late != 0:
+        bad.append("rtldev's log has a masked raise before the mask write, or an unmasked one after it")
     c = COUNT_LINE.search(text)
     show.append(c.group(0) if c else "count line MISSING")
     if c is None or (vector is not None and int(c.group(1), 16) != vector):
@@ -313,17 +389,43 @@ def msi_check(text, out, rlog, status):
         # The stub counts what the BSP dispatched before the unit's end and
         # then masks interrupts; one the local APIC accepted after that is
         # held in its IRR (pending at exit 1), not lost. rtldev counts what
-        # it handed to QEMU, so a message sent just before the unit's end
-        # can be pending there: taken + pending must be rtldev's count, with
-        # at least one taken. Anything else fails, a message still on its
-        # way (not yet in the IRR) included: it cannot be told from a lost one.
+        # it handed to QEMU unmasked, so a message sent just before the
+        # unit's end can be pending there. Its masked raises (after the
+        # quiesce's mask write) are not messages, except at the boundary:
+        # rtldev stores the mask when QEMU forwards the write, and QEMU
+        # applies it after that write returns, so the first masked raise
+        # can still reach the stub. Rule: sent <= taken + pending + held <=
+        # sent + min(masked, 1) (one function per run; held: MSI-X entry 0
+        # pending after the window, a message the mask holds), with at
+        # least one taken or held.
+        # Anything else fails, a message still on its way (not yet in the
+        # IRR) included: it cannot be told from a lost one.
         taken, pending = int(c.group(2), 16), int(c.group(3))
         if pending:
             show.append("in flight at the unit's end: 1, pending in the IRR (accepted, not taken)")
-        if taken == 0 or taken + pending != sent:
-            why = "the stub's count is not rtldev's: taken %d, pending %d, sent %d" % (
-                taken, pending, sent)
-            if sent - taken - pending == 1:
+        held = 0
+        if MSIX:
+            h = on and HELD_LINE.search(text)
+            show.append(h.group(0) if h else "held line MISSING")
+            if not h:
+                bad.append("no held line for the function (MSI-X)")
+            elif h.group(5) is not None:
+                bad.append("oracle INCONCLUSIVE (held not read: %s)" % h.group(5))
+            else:
+                ents = [int(x, 16) for x in h.group(4).split()]
+                if len(ents) != int(h.group(2), 16):
+                    bad.append("the held line's count is not its entries")
+                held = 1 if 0 in ents else 0
+                if [e for e in ents if e != 0]:
+                    bad.append("an entry other than 0 (all masked, never raised) is pending: %s" % ents)
+                if masked and not held:
+                    bad.append("rtldev raised %d after the mask, and entry 0 is not pending" % masked)
+                if not masked and taken + pending == sent and held:
+                    bad.append("entry 0 pending, with no raise after the mask and the counts already equal")
+        if taken == 0 and held == 0 or not sent <= taken + pending + held <= sent + min(masked, 1):
+            why = "the stub's count is not rtldev's: taken %d, pending %d, held %d, sent %d, masked %d" % (
+                taken, pending, held, sent, masked)
+            if sent - taken - pending - held == 1:
                 why += " (one short: lost, or not at the local APIC by the unit's end)"
             bad.append(why)
     if status == 3 or "REFUSED" in rlog or "strict violation" in rlog:
@@ -389,19 +491,40 @@ def forge_check(text):
     return bad, show
 
 
+def socket_paths(work, cases):
+    """The sockets boot makes for each case: rtldev's (s.sock) and QEMU's monitor (mon.sock)."""
+    return [os.path.join(work, c, n) for c in cases for n in ("s.sock", "mon.sock")]
+
+
+def default_cases():
+    return (["lines"] if LINES else ["forge"] if FORGE else
+            [c for c in CASES if c not in ("lines", "forge")])
+
+
 def main():
+    # --socket-check WORK [CASE...]: only the socket paths' check, before anything is built.
+    if sys.argv[1:2] == ["--socket-check"] and len(sys.argv) >= 3:
+        refusal = SMOKE.socket_path_refusal(socket_paths(sys.argv[2], sys.argv[3:] or default_cases()))
+        if refusal:
+            print("rtl_irq_test: " + refusal)
+            return 2
+        return 0
     if len(sys.argv) < 4:
         print(__doc__)
         return 2
     rtldev, efi, work = sys.argv[1:4]
-    cases = sys.argv[4:] or (["lines"] if LINES else ["forge"] if FORGE else
-                             [c for c in CASES if c not in ("lines", "forge")])
+    cases = sys.argv[4:] or default_cases()
+    refusal = SMOKE.socket_path_refusal(socket_paths(work, cases))
+    if refusal:
+        print("rtl_irq_test: " + refusal)
+        return 2
     qdir = os.environ.get("KRAKEN_QEMU_DIR")
     if not qdir:
         print("rtl_irq_test: set KRAKEN_QEMU_DIR")
         return 2
     wait = int(os.environ.get("WAIT", "180"))
     ok = True
+    only_inc = True
     for case in cases:
         text, out, rlog, status = boot(rtldev, qdir, efi, os.path.join(work, case), CASES[case],
                                        wait)
@@ -432,7 +555,8 @@ def main():
         print("%s: %s%s" % (case, "PASS" if not bad else "FAIL",
                             "" if not bad else " (" + "; ".join(bad) + ")"))
         ok = ok and not bad
-    return 0 if ok else 1
+        only_inc = only_inc and all(b.startswith("oracle INCONCLUSIVE") for b in bad)
+    return 0 if ok else 4 if only_inc else 1
 
 
 if __name__ == "__main__":

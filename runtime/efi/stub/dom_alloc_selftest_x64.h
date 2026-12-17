@@ -1,5 +1,5 @@
 /*
- * Kraken EFI stub, x86-64: the domain allocation self-test (DOM_SELFTEST=4,
+ * Kraken EFI stub, x86-64: the DOMAINS K4 self-test (DOM_SELFTEST=4,
  * build.sh); dom_alloc_selftest_x64.cc.
  */
 #ifndef KRAKEN_EFI_DOM_ALLOC_SELFTEST_X64_H_

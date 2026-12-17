@@ -1,7 +1,7 @@
 /*
  * Kraken EFI stub, x86-64: the timer self-tests (TIMER_SELFTEST=1..3,
  * build.sh), in place of the raw unit (which is loaded all the same);
- * the per-CPU deadline queue's tests. For qemu_smoke.py --timer-test N.
+ * see thread_x64.h, "deadline queue". For qemu_smoke.py --timer-test N.
  *
  * 1: the per-CPU deadline queue that replaced the single slice deadline
  * (thread_x64.h), and the runtime-only SccKabiLeaf24 (runtime_x64.h). The
@@ -17,6 +17,9 @@
 #include "line_x64.h"    // TimerLine, SccRtRebind, LineAllowCode
 #include "thread_x64.h"  // TimerInsert, TimerRemove, TimerQueued, ThreadBoundReturns
 #include "x64.h"
+#if KRAKEN_TIMER_SELFTEST == 4
+KRAKEN_SCC_ABI void TlSelfTest(SccTcb* me);  // timer_lib_selftest_x64.cc
+#endif
 
 #if !defined(KRAKEN_TIMER_SELFTEST)
 #error "build with runtime/efi/build.sh TIMER_SELFTEST=1"
@@ -220,7 +223,7 @@ volatile uint64_t gLineRuns = 0;
 KRAKEN_SCC_ABI void TimerLineHandler(volatile uint64_t* runs) { *runs = *runs + 1; }
 
 void LineTest() {
-  LineSlot* line = TimerLine(static_cast<uint32_t>(readgsqword(offsetof(Cpu, lapic_id))));
+  LineSlot* line = TimerLine(ThisCpuIndex());
   Check(line != nullptr && TimerIdle(), "the timer line made; unbound, nothing queued, the timer disarmed");
   if (line == nullptr) return;
   auto code = reinterpret_cast<uint64_t>(&TimerLineHandler);
@@ -281,17 +284,17 @@ uint64_t TimedPark() {
 }
 
 void NoteSleep(uint64_t ticks) {
-  __atomic_fetch_add(&gSleeps, 1, __ATOMIC_RELAXED);
-  uint64_t old = __atomic_load_n(&gShortest, __ATOMIC_RELAXED);
-  while (ticks < old && !__atomic_compare_exchange_n(&gShortest, &old, ticks, false,
-                                                     __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
-  }
+  Xadd64(const_cast<uint64_t*>(&gSleeps), 1);
+  uint64_t old = OrdLoad64(const_cast<uint64_t*>(&gShortest));
+  while (ticks < old) {  // lower gShortest to ticks unless another sleeper lowered it further
+    uint64_t seen = Cas64(const_cast<uint64_t*>(&gShortest), old, ticks);
+    if (seen == old) break; old = seen; }
 }
 
 // A sleeper: parks kSleeps times (nobody unparks it), then exits.
 [[noreturn]] KRAKEN_SCC_ABI void Sleeper(uint64_t) {
   for (uint64_t i = 0; i < kSleeps; ++i) NoteSleep(TimedPark());
-  __atomic_fetch_add(&gSleepersDone, 1, __ATOMIC_RELEASE);
+  Xadd64(const_cast<uint64_t*>(&gSleepersDone), 1);
   Routine<KRAKEN_SCC_ABI void (*)()>(kSccRtExitThread)();
   __builtin_unreachable();
 }
@@ -334,7 +337,7 @@ void BoundTest(SccTcb* me) {
   r0 = ThreadBoundReturns();
   bool spawned = SpawnSleepers();
   uint64_t main_parks = 0;
-  while (__atomic_load_n(&gSleepersDone, __ATOMIC_ACQUIRE) < kSleepers) {
+  while (OrdLoad64(const_cast<uint64_t*>(&gSleepersDone)) < kSleepers) {
     TimedPark();
     ++main_parks;
   }
@@ -361,7 +364,7 @@ void BoundTest(SccTcb* me) {
     TimerInsert(&race, rdtsc() + w / 2 + w / 20 * (i % 21));
     TimedPark();
     while (gRaceUnparks < i + 1) __asm__ volatile("pause" ::: "memory");
-    if (__atomic_load_n(&me->permit, __ATOMIC_SEQ_CST) != 0) {
+    if (OrdLoad64(&me->permit) != 0) {
       ++left;
       ok = TimedPark() < w / 2 && ok;
     } else {
@@ -385,6 +388,8 @@ KRAKEN_SCC_ABI void TimerSelfTestMain([[maybe_unused]] SccTcb* me, const SccStar
   LineTest();
 #elif KRAKEN_TIMER_SELFTEST == 3
   BoundTest(me);
+#elif KRAKEN_TIMER_SELFTEST == 4
+  TlSelfTest(me);  // exits
 #endif
   Finish();
 }

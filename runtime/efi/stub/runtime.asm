@@ -23,6 +23,14 @@
         global ThreadResumeAtCallSkipR12
         global RuntimeOnKernelStack
         global SccRtGrow
+        global HeapCharge
+        global SccRtAllocFast
+        extern SccRtAlloc
+%ifdef KRAKEN_ALLOC_SELFTEST
+        extern AllocSelfTestSlow  ; alloc_selftest_x64.cc
+%endif
+        extern gHeapUse
+        extern gHeapCells
         global ThreadPreemptTail
         extern ThreadPreempted
         extern GrowOnKernelStack
@@ -246,3 +254,106 @@ SccRtGrow:
   mov r14, fs:[thread_r14]
   mov r15, fs:[thread_r15]
   ret
+
+; HeapCharge(rcx: cells) -> al, Microsoft x64 (runtime_x64.h; C++ calls it,
+; with DOMAINS through DomAllocCharge, and device memory's creation): 1 and
+; gHeapUse += cells if gHeapUse + cells stays within gHeapCells; else 0 and
+; nothing charged. The budget is read once (a plain aligned qword load,
+; atomic, 11.1.1). The charge is LOCK CMPXCHG: locked, one total order with
+; every locked instruction (11.2.2), so of two CPUs charging the same old
+; value one fails, and a failed CMPXCHG loads the current use into rax, from
+; which the test is made again. Changes only rax, rdx, r8, r9 (volatile).
+HeapCharge:
+  mov r8, [rel gHeapCells]
+  mov rax, [rel gHeapUse]
+.again:
+  mov rdx, r8
+  sub rdx, rax            ; budget - use; borrow: use > budget
+  jb .refuse
+  cmp rcx, rdx            ; cells > budget - use
+  ja .refuse
+  lea r9, [rax + rcx]
+  lock cmpxchg [rel gHeapUse], r9
+  jne .again
+  mov eax, 1
+  ret
+.refuse:
+  xor eax, eax
+  ret
+
+; SccRtAllocFast(h: rdi, k: rsi, u: rdx) -> rax, System V: scc_rt_alloc
+; (slot 0) in images without DOMAINS (runtime_x64.h). The same object as the
+; C++ SccRtAlloc (runtime_x64.cc), in its usual case, with no call: k below
+; 2^kHeaderLenBits, u below 2^59 (so 16u fits; no budget reaches it), bytes
+; = (8 (1 + k (n + m)) + 15) & ~15 at most 16u, and bytes within this CPU's
+; slab (Cpu.small_alloc_slab, _limit at gs:30h, gs:38h); then u charged to
+; gHeapUse as HeapCharge does; then the slab bumped by bytes, the bytes
+; zeroed, and the header h | k << kHeaderLenShift stored after the k m trace
+; words; the result is the word after the header. The offsets and fields
+; are pinned by static_asserts in runtime_x64.cc.
+; Every other case (and a charge the budget refuses) jumps to SccRtAlloc
+; with rdi, rsi, rdx as they came, BEFORE anything is charged or written:
+; SccRtAlloc then makes every test again and ends the unit as it does
+; (UnitAbort, UnitFault, PANIC). Once the LOCK CMPXCHG has charged u
+; nothing branches there any more, so no allocation is charged twice.
+; The slab is this CPU's alone, as in SccRtAlloc. Changes only rax, rcx,
+; rdi, rsi, r8-r11 (caller-saved).
+SccRtAllocFast:
+  cmp rsi, 10000000h        ; k >= 2^28 (kHeaderLenBits)
+  jae .slow
+  mov rax, rdx
+  shr rax, 59               ; u >= 2^59
+  jnz .slow
+  mov r8, rdi
+  shr r8, 8                 ; n: kHeaderNShift, 14 bits
+  and r8d, 3FFFh
+  mov r9, rdi
+  shr r9, 22                ; m: kHeaderMShift, 14 bits
+  and r9d, 3FFFh
+  lea rax, [r8 + r9]
+  imul rax, rsi             ; k (n + m) < 2^43: no overflow
+  lea rax, [rax*8 + 8 + 15]
+  and rax, -16              ; bytes
+  mov rcx, rdx
+  shl rcx, 4                ; 16u
+  cmp rax, rcx
+  ja .slow
+  mov r10, [gs:30h]         ; slab
+  mov r11, [gs:38h]         ; limit
+  sub r11, r10
+  cmp rax, r11
+  ja .slow
+  mov r11, rax              ; bytes
+  mov r8, [rel gHeapCells]  ; the charge, as HeapCharge: refused -> .slow, nothing charged
+  mov rax, [rel gHeapUse]
+.again:
+  mov rcx, r8
+  sub rcx, rax
+  jb .slow
+  cmp rdx, rcx
+  ja .slow
+  lea rcx, [rax + rdx]
+  lock cmpxchg [rel gHeapUse], rcx
+  jne .again
+  lea rax, [r10 + r11]      ; charged: from here on no branch to .slow
+  mov [gs:30h], rax
+  xor ecx, ecx
+.zero:                      ; bytes is a nonzero multiple of 16
+  mov qword [r10 + rcx], 0
+  mov qword [r10 + rcx + 8], 0
+  add rcx, 16
+  cmp rcx, r11
+  jb .zero
+  imul r9, rsi              ; k m trace words
+  shl r9, 3
+  shl rsi, 36               ; k << kHeaderLenShift
+  or rsi, rdi
+  mov [r10 + r9], rsi
+  lea rax, [r10 + r9 + 8]
+  ret
+.slow:
+%ifdef KRAKEN_ALLOC_SELFTEST
+  jmp AllocSelfTestSlow     ; the self-test's record, then SccRtAlloc
+%else
+  jmp SccRtAlloc
+%endif

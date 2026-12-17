@@ -16,8 +16,6 @@ BootstrapCpuRecordBase:
   dq 0
 BootstrapCpuRecordSize:
   dq 0
-ApEferOr:
-  dq 0                        ;  the EFER bits below (SetupBootstrap: 0x900, or 0x100 without NX)
 ALIGN 16
 StartupGDT:
   dd 0
@@ -73,7 +71,11 @@ Bootstrap32:
   mov cr3, edx
   mov ecx, 0xC0000080  ; efer
   rdmsr
-  or eax, [ApEferOr]  ; LME (8), and NXE (11) only with NX: as the BSP (SetNoExecuteEnable)
+%ifdef KRAKEN_NO_AP_NXE
+  or eax, 0x100  ; UNIT_PERMS_NEG=no_ap_nxe: LME only, so the AP check must PANIC
+%else
+  or eax, 0x900  ; write LME (8) and NXE (11): as the BSP (SetNoExecuteEnable)
+%endif
   wrmsr
   lock add dword [BootstrapDebugCounter], 0x10000
   ; CD and NW are whatever INIT left (on QEMU both set): clear them, so

@@ -86,7 +86,7 @@ uint64_t FramesFree();
 bool FrameIndexOf(uint64_t pa, uint64_t* f);
 /* Marks a handed-out frame (FrameAlloc's result) as split into pages: from
    then on FrameFreeChecked refuses it and it is never handed out again
-   (a split frame stays split). PANIC if it is not handed out. */
+   (a split frame stays split for good). PANIC if it is not handed out. */
 void FrameSetSplit(uint64_t pa);
 /* Whether frame f is split. */
 bool FrameIsSplit(uint64_t f);
@@ -115,7 +115,7 @@ void FrameSelfTestAp();
 
 /* DOMAINS (build.sh DOMAINS=1; domain_x64.h): the record space's frames come
    from this allocator, so the boot hook that sets it up sits here, at the
-   end, where it moves no line of the files that include it (without
+   end, where it moves no line of the files that include it (byte-equal: without
    KRAKEN_DOMAINS the hook is an empty statement and no object changes). */
 #if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
 void DomainInit();  // domain_x64.h

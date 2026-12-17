@@ -8,6 +8,8 @@
 #include "debug.h"
 #include "stub.h"  // memset
 #include "windows_x64.h"  // AllocateStackWindow
+#include "ord_x64.h"  // CasTry64, OrdLoad64, SpinRelease64, IrqSaveCli, IrqRestore: the MMU lock; PteStore, ZeroPages, PteFillLink
+#include "smp_ord_x64.h"  // Cas64, Xadd64: the bump cursor and the busy count
 
 namespace {
 uint64_t gFreeVirtualAddress = 0;
@@ -114,7 +116,7 @@ EFI_STATUS InitMMU(EFI_MEMORY_DESCRIPTOR* map, UINTN memory_map_size, UINTN desc
 
   DisplayString("\n");
 
-  // With frames (frame_alloc_x64.h), AllocatePages keeps a computed part of the
+  // With frames (frame_alloc_x64.h): AllocatePages keeps a computed part of the
   // largest LOW (< 4 GiB) conventional block; the rest of RAM is 2 MiB frames.
   // Before frames it took the largest block overall, whole (a behaviour change,
   // printed below). The need: the heap slab (HEAP_MB), the device-memory pool
@@ -174,10 +176,10 @@ namespace {
 // none is reentrant (PageAllocatorBusy; no fault handler maps pages since
 // stacks are committed by the check, stack_x64.h). A count, not a lock: the
 // mutual exclusion of page-table changes is gMmuLock (below).
-volatile uint32_t gMmuBusy = 0;
+uint64_t gMmuBusy = 0;
 struct MmuBusyScope {
-  MmuBusyScope() { __atomic_add_fetch(&gMmuBusy, 1, __ATOMIC_ACQUIRE); }
-  ~MmuBusyScope() { __atomic_sub_fetch(&gMmuBusy, 1, __ATOMIC_RELEASE); }
+  MmuBusyScope() { Xadd64(&gMmuBusy, 1); }
+  ~MmuBusyScope() { Xadd64(&gMmuBusy, ~uint64_t{0}); }
 };
 
 // The page-table lock. Every change to the page tables (a new table at
@@ -208,26 +210,23 @@ constexpr bool kMmuNoLock = false;
 // the firmware's value, so it is nonzero and unique among the CPUs that
 // can be running. Read with RDMSR, not through %gs, which is not set up
 // yet at boot; cheap next to the CR0 writes of every change.
-volatile uint64_t gMmuLock = 0;
+uint64_t gMmuLock = 0;
 uint64_t MmuOwner() { return rdmsr(kGsBaseMSR) + 1; }
 struct MmuLock {
-  MmuLock() : rflags(readrflags()) {
-    __asm__ volatile("cli" ::: "memory");
+  // The instructions are ord_x64.asm's: CLI; LOCK CMPXCHG 0 -> token; MOV 0.
+  MmuLock() : rflags(IrqSaveCli()) {
     if (kMmuNoLock) return;
     const uint64_t me = MmuOwner();
     for (;;) {
-      uint64_t expected = 0;
-      if (__atomic_compare_exchange_n(&gMmuLock, &expected, me, false, __ATOMIC_ACQUIRE,
-                                      __ATOMIC_RELAXED)) {
-        break;
-      }
-      if (expected == me) PANIC("MmuLock: taken again by its holder (not reentrant)");
-      while (__atomic_load_n(&gMmuLock, __ATOMIC_RELAXED) != 0) __builtin_ia32_pause();
+      uint64_t was = CasTry64(&gMmuLock, me);
+      if (was == 0) break;
+      if (was == me) PANIC("MmuLock: taken again by its holder (not reentrant)");
+      while (OrdLoad64(&gMmuLock) != 0) __builtin_ia32_pause();
     }
   }
   ~MmuLock() {
-    if (!kMmuNoLock) __atomic_store_n(&gMmuLock, 0, __ATOMIC_RELEASE);
-    if (rflags & kRflagsIf) __asm__ volatile("sti" ::: "memory");
+    if (!kMmuNoLock) SpinRelease64(&gMmuLock);
+    IrqRestore(rflags);
   }
   MmuLock(const MmuLock&) = delete;
   MmuLock& operator=(const MmuLock&) = delete;
@@ -237,7 +236,7 @@ struct MmuLock {
 // literal, so a macro.)
 #define ASSERT_MMU_LOCKED(who)                                                      \
   do {                                                                              \
-    if (!kMmuNoLock && __atomic_load_n(&gMmuLock, __ATOMIC_RELAXED) != MmuOwner()) { \
+    if (!kMmuNoLock && OrdLoad64(&gMmuLock) != MmuOwner()) {                       \
       PANIC(who);                                                                   \
     }                                                                               \
   } while (0)
@@ -249,11 +248,11 @@ void PageBlockBounds(uint64_t* lo, uint64_t* hi) {
 }
 
 uint64_t BumpPagesLeft() {
-  return (gAllocLimit - __atomic_load_n(&gAllocBase, __ATOMIC_RELAXED)) / 0x1000;
+  return (gAllocLimit - OrdLoad64(&gAllocBase)) / 0x1000;
 }
 
 void BumpReport() {
-  uint64_t base = __atomic_load_n(&gAllocBase, __ATOMIC_RELAXED);
+  uint64_t base = OrdLoad64(&gAllocBase);
   DisplayString("bump: block ");
   DisplayUint64(gAllocStart);
   DisplayString("-");
@@ -283,7 +282,7 @@ uint64_t RamBytes() {
   return pages * 0x1000;
 }
 
-bool PageAllocatorBusy() { return __atomic_load_n(&gMmuBusy, __ATOMIC_ACQUIRE) != 0; }
+bool PageAllocatorBusy() { return OrdLoad64(&gMmuBusy) != 0; }
 
 uint64_t AllocatePages(uint64_t pages) {
   MmuBusyScope busy;
@@ -291,16 +290,17 @@ uint64_t AllocatePages(uint64_t pages) {
   // firmware or someone else owns.
   // The cursor moves by compare-and-swap: PageAlloc (page_alloc_x64.cc)
   // calls this outside any lock, on any CPU.
-  uint64_t allocated_base = __atomic_load_n(&gAllocBase, __ATOMIC_RELAXED);
-  do {
+  uint64_t allocated_base = OrdLoad64(&gAllocBase);
+  for (;;) {
     if (pages > (gAllocLimit - allocated_base) / 0x1000) {
       PANIC("AllocatePages: the block of free memory is exhausted");
     }
-  } while (!__atomic_compare_exchange_n(&gAllocBase, &allocated_base,
-                                        allocated_base + pages * 0x1000, true,
-                                        __ATOMIC_RELAXED, __ATOMIC_RELAXED));
+    uint64_t seen = Cas64(&gAllocBase, allocated_base, allocated_base + pages * 0x1000);
+    if (seen == allocated_base) break;
+    allocated_base = seen;
+  }
   char* bp = (char*)allocated_base;
-  memset(bp, 0, pages * 0x1000);
+  ZeroPages(bp, pages);  // plain stores (ord_x64.asm), before any entry names it
   // LOAD_BEARING_PRINT(SV(allocated_base));
   return allocated_base;
 }
@@ -439,7 +439,7 @@ static bool IsLowerHalf(uint64_t virtual_address) {
 // by all 8 aliases and are written once.
 static void SetLowerPml4e(pt4e* pt4, uint64_t i, uint64_t e) {
   if (i >= kMirrorPeriod) PANIC("SetLowerPml4e: not an entry below 2^44");
-  for (uint64_t c = 0; c < kColours; ++c) pt4[i + kMirrorPeriod * c].raw = e;
+  for (uint64_t c = 0; c < kColours; ++c) PteStore(&pt4[i + kMirrorPeriod * c].raw, e);
 }
 
 // The PDPT that maps virtual_address, from its PML4 entry; a missing one
@@ -461,7 +461,7 @@ static pt3e* Pdpt(pt4e* pt4, uint64_t virtual_address, bool no_alloc) {
     if (i < kMirrorPeriod) {
       SetLowerPml4e(pt4, i, e);
     } else {
-      pt4[i].raw = e;
+      PteStore(&pt4[i].raw, e);
     }
   }
   return (pt3e*)(pt4[i].ptr_shr_12 << 12);
@@ -498,6 +498,28 @@ void MirrorLowerHalf() {
       DisplayString(" is neither zero nor equal to entry ");
       DisplayUint64(i % kMirrorPeriod);
       DisplayString("\n");
+      halt_forever();
+    }
+  }
+  // The unit, slot and stack windows (windows_x64.h) get every table below
+  // their PML4 entries from Map4kPage, some after the other CPUs have
+  // started; a firmware translation there would be split and then refused
+  // by Map4kPage with those CPUs running. So the firmware must leave the
+  // windows' PML4 entries empty: then no large page and no stale entry for
+  // a window can exist on any CPU.
+  static_assert(kUnitWindowBase >> 39 == (kUnitWindowBase + kUnitWindowBytes - 1) >> 39);
+  static_assert(kSlotWindowBase >> 39 == (kSlotWindowBase + kSlotWindowBytes - 1) >> 39);
+  static_assert(kStackWindowBase >> 39 == (kStackWindowLimit - 1) >> 39);
+  const uint64_t windows[] = {kUnitWindowBase, kSlotWindowBase, kStackWindowBase};
+  for (uint64_t w : windows) {
+    uint64_t e = pt4[Pml4Index(w)].raw;
+#if defined(KRAKEN_WINDOW_NEG) && KRAKEN_WINDOW_NEG
+    if (w == kSlotWindowBase) e = 1;  // WINDOW_NEG=1: read as if the firmware mapped it
+#endif
+    if (e != 0) {
+      DisplayString("runtime windows: the firmware's PML4 entry ");
+      DisplayUint64(Pml4Index(w));
+      DisplayString(" is not zero\n");
       halt_forever();
     }
   }
@@ -564,10 +586,11 @@ static void SplitLargePage(uint64_t* entry, bool one_gb,
     if (pat) flags |= kPageSizeBit;
   }
   auto* table = reinterpret_cast<uint64_t*>(AllocatePages(1));
-  for (uint64_t i = 0; i < 512; ++i) table[i] = flags | (base + i * child_size);
-  // The table's own entry: present and writable, user if the page was; the
-  // pages below keep their own permissions.
-  *entry = reinterpret_cast<uint64_t>(table) | 3 | (e & 4);
+  // The 512 entries, then the table's own entry (present and writable, user
+  // if the page was; the pages below keep their own permissions), in one
+  // NASM routine that stores every entry before the link.
+  PteFillLink(table, flags | base, child_size, entry,
+              reinterpret_cast<uint64_t>(table) | 3 | (e & 4));
   // Same translations at a new page size: drop the large page from the TLB
   // in every alias (INVLPG also clears the paging-structure caches).
   FlushPage(virtual_address);
@@ -819,7 +842,7 @@ void* Map2MPage(uint64_t virtual_address, uint64_t physical_address,
       // PrintString("would allocate");
       for (;;);
     }
-    pt3[pt3_ofs].raw = AllocatePages(1) | 3;
+    PteStore(&pt3[pt3_ofs].raw, AllocatePages(1) | 3);
   }
   if (pt3[pt3_ofs].raw & kPageSizeBit) {  // a 1 GB page: split it
     SplitLargePage(&pt3[pt3_ofs].raw, true, virtual_address);
@@ -839,11 +862,11 @@ void* Map2MPage(uint64_t virtual_address, uint64_t physical_address,
   // would land in this entry's PAT bit and reserved bits. That table, if
   // any, is dropped (not freed).
   bool was_present = (pt2_2mb[pt2_ofs].raw & kPresentBit) != 0;
-  pt2_2mb[pt2_ofs].raw = physical_address | kPageSizeBit | 3;
-  // PAT entry 0 or 3: PCD and PWT both clear or both set (PageType).
-  const unsigned uc = type == PageType::kUncacheable ? 1 : 0;
-  pt2_2mb[pt2_ofs].page_level_cache_disable = uc;
-  pt2_2mb[pt2_ofs].page_level_writethrough = uc;
+  // PAT entry 0 or 3: PCD and PWT both clear or both set (PageType). One
+  // whole-entry store, then WP back (StoreAndRestore: the scope's last table
+  // write): a CPU sees the final cache type, never the entry without PCD/PWT.
+  const uint64_t uc = type == PageType::kUncacheable ? (1ULL << 4 | 1ULL << 3) : 0;  // PCD | PWT
+  dwp.StoreAndRestore(&pt2_2mb[pt2_ofs].raw, physical_address | kPageSizeBit | 3 | uc);
 
   // LOAD_BEARING_PRINT(PrintString("mapped 2M page "));
   // LOAD_BEARING_PRINT(PrintUint64(virtual_address));
@@ -867,7 +890,7 @@ void* Map4kPage(uint64_t virtual_address, uint64_t physical_address,
     if (no_alloc) {
       PANIC("would allocate");
     }
-    pt3[pt3_ofs].raw = AllocatePages(1) | 3;
+    PteStore(&pt3[pt3_ofs].raw, AllocatePages(1) | 3);
   }
   if (pt3[pt3_ofs].raw & kPageSizeBit) {  // a 1 GB page: split it
     SplitLargePage(&pt3[pt3_ofs].raw, true, virtual_address);
@@ -880,7 +903,7 @@ void* Map4kPage(uint64_t virtual_address, uint64_t physical_address,
     if (no_alloc) {
       PANIC("would allocate");
     }
-    pt2[pt2_ofs].raw = AllocatePages(1) | 3;
+    PteStore(&pt2[pt2_ofs].raw, AllocatePages(1) | 3);
   } else if (pt2[pt2_ofs].is_2mb_pt2e) {  // a 2 MB page: split it
     SplitLargePage(&pt2[pt2_ofs].raw, false, virtual_address);
   }
@@ -893,11 +916,11 @@ void* Map4kPage(uint64_t virtual_address, uint64_t physical_address,
     // }
   }
   bool was_present = (pt1[pt1_ofs].raw & kPresentBit) != 0;
-  pt1[pt1_ofs].raw = physical_address | 3;
-  // PAT entry 0 or 3: PCD and PWT both clear or both set (PageType).
-  const unsigned uc = type == PageType::kUncacheable ? 1 : 0;
-  pt1[pt1_ofs].page_level_cache_disable = uc;
-  pt1[pt1_ofs].page_level_writethrough = uc;
+  // PAT entry 0 or 3: PCD and PWT both clear or both set (PageType). One
+  // whole-entry store, then WP back (StoreAndRestore: the scope's last table
+  // write): a CPU sees the final cache type, never the entry without PCD/PWT.
+  const uint64_t uc = type == PageType::kUncacheable ? (1ULL << 4 | 1ULL << 3) : 0;  // PCD | PWT
+  dwp.StoreAndRestore(&pt1[pt1_ofs].raw, physical_address | 3 | uc);
   // LOAD_BEARING_PRINT(PrintString("mapped "));
   // LOAD_BEARING_PRINT(PrintUint64(virtual_address));
   // LOAD_BEARING_PRINT(PrintString(" to "));
@@ -933,7 +956,7 @@ uint64_t Unmap4kPage(uint64_t virtual_address) {
   uint64_t pa = *e & kAddressMask;
   {
     DisableWriteProtection dwp;
-    *e = 0;
+    dwp.StoreAndRestore(e, 0);  // the scope's only table write
   }
   FlushPage(virtual_address);
   return pa;
@@ -973,13 +996,16 @@ void MapWriteCombining(uint64_t address, uint64_t size) {
     if ((*Leaf4kEntry(p) & kPresent) == 0) PANIC("framebuffer page not mapped");
   }
   // 1. The old mappings, not present.
-  for (uint64_t p = first; p < end; p += 4096) *Leaf4kEntry(p) &= ~kPresent;
+  for (uint64_t p = first; p < end; p += 4096) {
+    uint64_t* e = Leaf4kEntry(p);
+    PteStore(e, *e & ~kPresent);
+  }
   // 2. Out of the TLB (this CPU is the only one running).
   for (uint64_t p = first; p < end; p += 4096) invlpg(reinterpret_cast<void*>(p));
   // 3. The same translations, PAT entry kPatWcIndex: PAT=1, PCD=0, PWT=1.
   for (uint64_t p = first; p < end; p += 4096) {
     uint64_t* e = Leaf4kEntry(p);
-    *e = (*e & ~kPcd) | kPat4k | kPwt | kPresent;
+    PteStore(e, (*e & ~kPcd) | kPat4k | kPwt | kPresent);
   }
   // 4. No line of the old mappings left in the caches.
   _wbinvd();
@@ -1004,7 +1030,41 @@ void Set4kPageReadOnly(uint64_t virtual_address) {
   auto pt1 = (pt1e*)(pt2[pt2_ofs].ptr_shr_12 << 12);
   auto pt1_ofs = (virtual_address >> (12 + 9 * 0)) & 0x1FFULL;
   if (!pt1[pt1_ofs].present) PANIC("Set4kPageReadOnly: not mapped");
-  pt1[pt1_ofs].read_write = 0;
+  dwp.StoreAndRestore(&pt1[pt1_ofs].raw, pt1[pt1_ofs].raw & ~kPteWritable);  // W off, WP back
   // Else a colour alias of the page could stay writable in the TLB.
   FlushPage(virtual_address);
+}
+
+#if defined(KRAKEN_UNIT_PERMS) && KRAKEN_UNIT_PERMS
+// UNIT_PERMS (x64_mmu.h): a new entry, so no TLB holds it; the flush is for the
+// aliases' paging-structure caches, and costs eight INVLPGs per unit page
+// at load only.
+void* Map4kPageFlags(uint64_t virtual_address, uint64_t physical_address, PageType type,
+                     uint32_t p_flags) {
+  void* r = Map4kPage(virtual_address, physical_address, type);
+#if defined(KRAKEN_UNIT_PERMS_NEG) && KRAKEN_UNIT_PERMS_NEG == 1
+  if (p_flags & 1) p_flags |= 2;  // UNIT_PERMS_NEG=text_rw: the text writable (and executable)
+#endif
+  MmuLock lock;
+  DisableWriteProtection dwp;
+  uint64_t* e = Leaf4kEntry(virtual_address);
+  uint64_t v = *e;
+  if ((p_flags & 2) == 0) v &= ~kPteWritable;
+  if ((p_flags & 1) == 0) v |= kPteXd;
+  dwp.StoreAndRestore(e, v);  // the leaf whole, then WP back
+  FlushPage(virtual_address);
+  return r;
+}
+
+#endif
+
+uint64_t Leaf4kRaw(uint64_t virtual_address) {
+  auto* t = reinterpret_cast<const uint64_t*>(GetRootPageTable());
+  for (int shift = 39;; shift -= 9) {
+    uint64_t e = t[(virtual_address >> shift) & 0x1FF];
+    if ((e & kPresentBit) == 0) return 0;
+    if (shift == 12) return e;
+    if (e & kPageSizeBit) return 0;
+    t = reinterpret_cast<const uint64_t*>(e & kAddressMask);
+  }
 }

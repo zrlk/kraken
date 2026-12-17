@@ -1,19 +1,20 @@
 /*
- * Kraken EFI stub, x86-64: the domain allocation self-test (build.sh DOMAINS=1
+ * Kraken EFI stub, x86-64: the DOMAINS K4 self-test (build.sh DOMAINS=1
  * DOM_SELFTEST=4; qemu_smoke.py --dom-test 4), in place of the raw unit's
- * main thread, after the boot self-test has run. The allocation
+ * main thread, after the boot self-test (K1-K3) has run. The allocation
  * counters and the brake (dom_alloc_x64.h), checked on kernel-code threads
  * (preemptible) in three domains at once, two of them yielding at every
  * object, so that domains interleave on one CPU; then exact admission of a
  * large object and of one larger than the allowance, the brake at budget
- * (rc set, SHORT_BUDGET, the global heap untouched), devmem's check-and-
- * add, a carve refused by the brake sum, a stack range charged to HOME and
+ * (rc set, SHORT_BUDGET, the global heap untouched), device-pool memory
+ * charging no domain, a carve refused by the brake sum, a stack range charged to HOME and
  * refunded, a refused thread charge that charges nothing, a refill of a
  * dying domain's thread going to the kill path, and the spawn guard
  * charging nothing. One line per check, "domains: K4: <check>: ok" or
  * ": FAILED", then "domains: K4 self-test ok" or "... FAILED (n)", and the
  * exit status (the failures). K4_NEG=no_room_test (KRAKEN_K4_NEG=1) skips
- * the room tests: the storm and brake checks must FAIL.
+ * the room tests: the storm and brake checks must FAIL; K4_NEG=pool_charge
+ * (2) charges pool takes to the domain: the pool check must FAIL.
  */
 #include "dom_alloc_selftest_x64.h"
 
@@ -33,11 +34,11 @@ extern void (*gDomBrakeHook)(uint32_t why);
 DomRecord* DomTestChargeRec();
 void DomTestAllocCounts(uint64_t out[4]);
 uint64_t DomTestSegRecords();
+uint64_t DomTestPoolTake(uint64_t size);  // devmem_x64.cc (test 4)
 
 namespace {
 constexpr unsigned kHeaderNShift = 8;
 constexpr uint64_t kHeader = 3 | (kSccTcbFieldBytes / 8 + 1) << kHeaderNShift;
-constexpr uint64_t kRcBit = uint64_t{1} << 9;
 using ParkFn = KRAKEN_SCC_ABI void (*)();
 using UnparkFn = KRAKEN_SCC_ABI void (*)(uint64_t);
 using ReserveFn = KRAKEN_SCC_ABI uint64_t (*)();
@@ -80,7 +81,7 @@ SccTcb* Self() {
   __asm__ volatile("movq %%fs:0, %0" : "=r"(t));
   return t;
 }
-uint64_t Load(const uint64_t* p) { return __atomic_load_n(p, __ATOMIC_ACQUIRE); }
+uint64_t Load(const uint64_t* p) { return OrdLoad64(p); }
 uint64_t Alloc0(const DomRecord* r) { return Load(&r->alloc[0]) + Load(&r->alloc[1]); }
 uint64_t Bytes(uint64_t words) { return (8 * (1 + words) + 15) & ~uint64_t{15}; }
 
@@ -102,23 +103,23 @@ bool TestAlloc(uint64_t words, uint64_t k = 1) {
 }
 // Main's charge record := d (its ACTING; nullptr: back to HOME), the allowance dropped.
 void Wear(DomRecord* d) {
-  __atomic_store_n(&Self()->acting, d != nullptr ? DomNameOf(d) : 0, __ATOMIC_RELEASE);
+  OrdStore64(&Self()->acting, d != nullptr ? DomNameOf(d) : 0);
   DomAllocRepoint();
 }
 
 SccTcb* SpawnIn(DomRecord* d, KRAKEN_SCC_ABI void (*f)(uint64_t), uint64_t arg) {
   SccTcb* me = Self();
   uint64_t old = Load(&me->home);
-  if (d != nullptr) __atomic_store_n(&me->home, DomNameOf(d), __ATOMIC_RELEASE);
+  if (d != nullptr) OrdStore64(&me->home, DomNameOf(d));
   Routine<ReserveFn>(kSccRtThreadReserve)();
   uint64_t tcb = Routine<AllocTcbFn>(kSccRtAllocTcb)(kHeader, 1);
   uint64_t top = Routine<InitFn>(kSccRtThreadInit)(tcb);
   int64_t r = Routine<SpawnFn>(kSccRtSpawn)(tcb, top, reinterpret_cast<uint64_t>(f), arg, 0, 0);
-  __atomic_store_n(&me->home, old, __ATOMIC_RELEASE);
+  OrdStore64(&me->home, old);
   return r > 0 ? reinterpret_cast<SccTcb*>(tcb & ~kColourMask) : nullptr;
 }
 [[noreturn]] void ExitSelf() {
-  __atomic_store_n(&Self()->exited, 1, __ATOMIC_RELEASE);
+  OrdStore64(&Self()->exited, 1);
   Routine<ExitThreadFn>(kSccRtExitThread)();
   for (;;) {
   }
@@ -153,7 +154,7 @@ SccTcb* gStormTcb[kStorm];
     ++gObjs[i];
     if (i / 2 == 2) Yield();
   }
-  __atomic_store_n(&gStopped[i], 1, __ATOMIC_RELEASE);
+  OrdStore64(&gStopped[i], 1);
   ExitSelf();
 }
 
@@ -165,12 +166,12 @@ DomRecord* gDyingDom = nullptr;
 // first, then refills.
 [[noreturn]] KRAKEN_SCC_ABI void DyingAlloc(uint64_t) {
   TestAlloc(8);  // while ALIVE
-  __atomic_store_n(&gDyingProg, 1, __ATOMIC_RELEASE);
+  OrdStore64(&gDyingProg, 1);
   while (Load(&gGo) != 2) __asm__ volatile("pause");
   __asm__ volatile("cli" ::: "memory");
   DomTestStep1(gDyingDom);
   TestAlloc(kDomLargeBytes / 8);  // a refill: parks as killed
-  __atomic_store_n(&gDyingProg, 2, __ATOMIC_RELEASE);  // never
+  OrdStore64(&gDyingProg, 2);  // never
   for (;;) {
   }
 }
@@ -178,12 +179,12 @@ DomRecord* gDyingDom = nullptr;
 uint64_t gGuardProg = 0;
 DomRecord* gGuardDom = nullptr;
 [[noreturn]] KRAKEN_SCC_ABI void GuardAlloc(uint64_t) {
-  __atomic_store_n(&gGuardProg, 1, __ATOMIC_RELEASE);
+  OrdStore64(&gGuardProg, 1);
   while (Load(&gGo) != 3) __asm__ volatile("pause");
   __asm__ volatile("cli" ::: "memory");
   DomTestStep1(gGuardDom);
   Routine<AllocTcbFn>(kSccRtAllocTcb)(kHeader, 1);  // parks as killed
-  __atomic_store_n(&gGuardProg, 2, __ATOMIC_RELEASE);  // never
+  OrdStore64(&gGuardProg, 2);  // never
   for (;;) {
   }
 }
@@ -227,7 +228,7 @@ KRAKEN_SCC_ABI void DomAllocSelfTestMain(SccTcb* me, const SccStartBlock*) {
             spawned[2] == spawned[0] && segs1 - segs0 == kStorm);
   uint64_t c0[4];
   DomTestAllocCounts(c0);
-  __atomic_store_n(&gGo, 1, __ATOMIC_RELEASE);
+  OrdStore64(&gGo, 1);
   uint64_t end = rdtsc() + Ms(20000);
   bool stopped = false;
   while (all && !stopped && rdtsc() < end) {
@@ -250,8 +251,8 @@ KRAKEN_SCC_ABI void DomAllocSelfTestMain(SccTcb* me, const SccStartBlock*) {
     refused = refused && gRefused[2 * j] && gRefused[2 * j + 1];
     // At the last brake no more than one object (2 KiB) of room was left.
     refused = refused && used + 2 * kSlotStride + kSccStackBytes + 2048 + 16 > kStormBudget;
-    exact = exact && a == used + 2 * kSlotStride;  // the stacks refunded at exit, the slots stay
-    rc = rc && (Load(&sd[j]->hdr) & kRcBit) != 0;
+    exact = exact && a == used + 2 * kSlotStride;  // the stacks refunded at exit, the slots stay (never reused)
+    rc = rc && Load(&sd[j]->rc) != 0;
   }
   Info("storm objects (threads 0, 5)", gObjs[0], gObjs[5]);
   Info("refills, brakes", c1[0] - c0[0], c1[2] - c0[2]);
@@ -308,20 +309,21 @@ KRAKEN_SCC_ABI void DomAllocSelfTestMain(SccTcb* me, const SccStartBlock*) {
   Info("brake: objects, alloc", n, br ? Alloc0(f) : 0);
   // Two refusals: the loop's 17th object and the one after it.
   Check("brake: 4 KiB objects stop at the budget (16 of 64 KiB), rc set, SHORT_BUDGET, the brake counted",
-        br && n == 16 && used == (64 << 10) && !again && (Load(&f->hdr) & kRcBit) != 0 &&
+        br && n == 16 && used == (64 << 10) && !again && Load(&f->rc) != 0 &&
             gHookCalls == hooks0 + 2 && gHookWhy == kDomAdmitShortBudget && b1[2] == b0[2] + 2);
-  Check("brake: the refused object charged no global heap cells, alloc = the bytes used",
+  Check("brake: the refused object charged no global heap cells (n1), alloc = the bytes used",
         br && heap1 == heap0 && Alloc0(f) == used);
   Check("brake: a 64 KiB+ object refused at budget", br && !TestAlloc(kDomLargeBytes / 8));
 
-  // 4. devmem's check-and-add, and a carve against the brake sum.
+  // 4. Device-pool memory charges no domain (pools count against their own
+  // capacity), at budget or with room; then a carve against the brake sum.
   uint64_t h0 = HeapUse(), af = br ? Alloc0(f) : 0;
-  bool dv_full = br && !DomHeapCharge(4096 / 16, 4096) && HeapUse() == h0 && Alloc0(f) == af;
+  bool dv_full = br && DomTestPoolTake(4096) != 0 && HeapUse() == h0 + 256 && Alloc0(f) == af;
   Wear(e);
   uint64_t ae = Alloc0(e);
-  bool dv_room = m2 && DomHeapCharge(4096 / 16, 4096) && Alloc0(e) == ae + 4096 && HeapUse() == h0 + 256;
-  Check("devmem: check-and-add refused at budget (nothing charged), admitted with room (bytes to alloc, cells "
-        "to the heap)",
+  bool dv_room = m2 && DomTestPoolTake(8192) != 0 && Alloc0(e) == ae && HeapUse() == h0 + 768;
+  Check("devmem: a pool take (create, ln_try) charges the global cells only, never ACTING's domain (at budget "
+        "or with room)",
         dv_full && dv_room);
   DomRecord* carve = nullptr;
   uint64_t fres = br ? Load(&f->reserved) : 0;
@@ -330,35 +332,35 @@ KRAKEN_SCC_ABI void DomAllocSelfTestMain(SccTcb* me, const SccStartBlock*) {
 
   // 5. A stack range charged to HOME, refunded at its release.
   uint64_t oldh = Load(&me->home);
-  __atomic_store_n(&me->home, DomNameOf(e), __ATOMIC_RELEASE);
+  OrdStore64(&me->home, DomNameOf(e));
   Wear(nullptr);
   uint64_t s0 = Alloc0(e), sg0 = DomTestSegRecords();
   uint64_t base = Routine<StackTakeFn>(kSccRtStackTake)(2 * kSccStackBytes);
   uint64_t s1 = Alloc0(e), sg1 = DomTestSegRecords();
   Routine<StackReleaseFn>(kSccRtStackRelease)(base, 2 * kSccStackBytes);
   uint64_t s2 = Alloc0(e);
-  __atomic_store_n(&me->home, oldh, __ATOMIC_RELEASE);
+  OrdStore64(&me->home, oldh);
   Check("stack_take charges its class to HOME and records the range; the release refunds the record",
         base != 0 && s1 - s0 == 2 * kSccStackBytes && sg1 == sg0 + 1 && s2 == s0 && DomTestSegRecords() == sg0);
   // A stack range charged to HOME inside a build (ACTING = F, full): HOME's still.
-  __atomic_store_n(&me->home, DomNameOf(e), __ATOMIC_RELEASE);
+  OrdStore64(&me->home, DomNameOf(e));
   Wear(f);
   uint64_t s3 = Alloc0(e), f3 = br ? Alloc0(f) : 0;
   base = Routine<StackTakeFn>(kSccRtStackTake)(kSccStackBytes);
   uint64_t s4 = Alloc0(e), f4 = br ? Alloc0(f) : 0;
   Routine<StackReleaseFn>(kSccRtStackRelease)(base, kSccStackBytes);
   Wear(nullptr);
-  __atomic_store_n(&me->home, oldh, __ATOMIC_RELEASE);
+  OrdStore64(&me->home, oldh);
   Check("stack growth with ACTING another (full) domain charges HOME, not ACTING",
         base != 0 && s4 - s3 == kSccStackBytes && f4 == f3 && Alloc0(e) == s3);
 
   // 6. A refused thread charge charges nothing (the brake side).
   DomRecord* g = nullptr;
   bool tc = DomNew(root, true, 8 << 10, &g) == kDomOk;
-  __atomic_store_n(&me->home, tc ? DomNameOf(g) : oldh, __ATOMIC_RELEASE);
+  OrdStore64(&me->home, tc ? DomNameOf(g) : oldh);
   uint64_t rec = 1, g0 = tc ? Alloc0(g) : 0, gr0 = tc ? Load(&g->reserved) : 0;
   uint32_t why = tc ? DomThreadCharge(kSlotStride, &rec) : kDomAdmitOk;
-  __atomic_store_n(&me->home, oldh, __ATOMIC_RELEASE);
+  OrdStore64(&me->home, oldh);
   Check("a thread slot past the budget: SHORT_BUDGET, no record, alloc and reserved unchanged",
         tc && why == kDomAdmitShortBudget && rec == 0 && Alloc0(g) == g0 && Load(&g->reserved) == gr0);
 
@@ -366,18 +368,18 @@ KRAKEN_SCC_ABI void DomAllocSelfTestMain(SccTcb* me, const SccStartBlock*) {
   DomRecord* k = nullptr;
   bool dk = DomNew(root, true, 1 << 20, &k) == kDomOk;
   gDyingDom = k;
-  __atomic_store_n(&gGo, 0, __ATOMIC_RELEASE);
+  OrdStore64(&gGo, 0);
   SccTcb* dt = dk ? SpawnIn(k, &DyingAlloc, 0) : nullptr;
   end = rdtsc() + Ms(1000);
   while (dt != nullptr && Load(&gDyingProg) == 0 && rdtsc() < end) BusyMs(2);
   uint64_t k0 = dk ? Alloc0(k) : 0, kc0[6];
   DomK5ThreadCounts(kc0);
-  __atomic_store_n(&gGo, 2, __ATOMIC_RELEASE);
+  OrdStore64(&gGo, 2);
   bool killed = WaitState(dt, kThreadKilled, 1000);
   uint64_t kc1[6];
   DomK5ThreadCounts(kc1);
   Info("dying refill: alloc before, after", k0, dk ? Alloc0(k) : 0);
-  // The parked thread's stack may be refunded by then (the kill's deferred free): alloc never grows.
+  // The parked thread's stack may be refunded by then (K5's deferred free): alloc never grows.
   Check("a refill by a thread whose HOME is DYING goes to the kill path (parked killed by itself, nothing "
         "admitted)",
         dt != nullptr && killed && Load(&gDyingProg) == 1 && Alloc0(k) <= k0 && kc1[5] == kc0[5] + 1);
@@ -391,7 +393,7 @@ KRAKEN_SCC_ABI void DomAllocSelfTestMain(SccTcb* me, const SccStartBlock*) {
   end = rdtsc() + Ms(1000);
   while (gt != nullptr && Load(&gGuardProg) == 0 && rdtsc() < end) BusyMs(2);
   uint64_t q0 = sgd ? Alloc0(q) : 0, qr0 = sgd ? Load(&q->reserved) : 0;
-  __atomic_store_n(&gGo, 3, __ATOMIC_RELEASE);
+  OrdStore64(&gGo, 3);
   bool gk = WaitState(gt, kThreadKilled, 1000);
   Info("spawn guard: alloc before, after", q0, sgd ? Alloc0(q) : 0);
   Check("spawn guard: alloc_tcb for a dying new-thread domain parks the caller, with nothing charged",

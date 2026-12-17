@@ -1,12 +1,16 @@
 // Kraken EFI stub, x86-64: the 2 MiB frame allocator (frame_alloc_x64.h).
 
 #include "frame_alloc_x64.h"
+#include "ord_x64.h"  // IrqSaveCli, IrqRestore
+#include "smp_ord_x64.h"  // Cas64, Xadd64, OrdStore64
 
 #include <efi.h>
 
 #include "debug.h"
 #include "page_alloc_x64.h"  // ReserveBytes, kPageBytes
 #include "x64_mmu.h"  // AllocatePages, PageBlockBounds, MemoryMapEntry, IdentityMappedWriteBack
+#include "stat_x64.h"
+
 
 namespace {
 
@@ -24,8 +28,20 @@ uint64_t* gSplit = nullptr;   // bit f: PageAlloc split frame f (commit 3)
 uint64_t gWords = 0;
 uint64_t gFree = 0;  // atomic, see the header's contract
 
-FrameAllocCounts gCounts = {};
-void Count(uint64_t& c) { __atomic_fetch_add(&c, 1, __ATOMIC_RELAXED); }
+// The op counts, one block per CPU by dense index (stat_x64.h), summed by
+// FrameAllocGetCounts. The header lets an interrupt handler call
+// FrameAlloc/FrameFreeChecked too, so the bump runs with interrupts off:
+// then its CPU is the block's one writer even if a handler on that CPU
+// counts in between (and a routine is not preempted).
+struct alignas(64) FrameStat {
+  uint64_t allocs, frees, refused, unit_refused, rescans;
+};
+FrameStat gStat[kMaxCpus];
+void Count(uint64_t FrameStat::*f) {
+  const uint64_t flags = IrqSaveCli();
+  StatAdd(&(gStat[StatCpu()].*f), 1);
+  IrqRestore(flags);
+}
 
 uint64_t Down2M(uint64_t a) { return a & ~(kFrameBytes - 1); }
 uint64_t Up2M(uint64_t a) { return (a + kFrameBytes - 1) & ~(kFrameBytes - 1); }
@@ -122,8 +138,8 @@ bool TestAndSet(uint64_t* map, uint64_t f, bool on) {
   for (int i = 0; i < 256; ++i) __asm__ volatile("pause");
   *reinterpret_cast<volatile uint64_t*>(w) = on ? (old | m) : (old & ~m);
 #else
-  uint64_t old = on ? __atomic_fetch_or(w, m, __ATOMIC_ACQ_REL)
-                    : __atomic_fetch_and(w, ~m, __ATOMIC_ACQ_REL);
+  uint64_t old = on ? OrdFetchOr64(w, m)
+                    : OrdFetchAnd64(w, ~m);
 #endif
   return (old & m) != 0;
 }
@@ -138,12 +154,13 @@ bool ReserveOne(uint64_t floor) {
   *reinterpret_cast<volatile uint64_t*>(&gFree) = n - 1;
   return true;
 #else
-  uint64_t n = __atomic_load_n(&gFree, __ATOMIC_RELAXED);
-  do {
+  uint64_t n = OrdLoad64(&gFree);
+  for (;;) {
     if (n < floor + 1) return false;
-  } while (!__atomic_compare_exchange_n(&gFree, &n, n - 1, true, __ATOMIC_ACQUIRE,
-                                        __ATOMIC_RELAXED));
-  return true;
+    uint64_t seen = Cas64(&gFree, n, n - 1);
+    if (seen == n) return true;
+    n = seen;
+  }
 #endif
 }
 
@@ -158,7 +175,7 @@ uint64_t Claim() {
     for (uint64_t wi = gWords; wi-- > 0;) {
       uint64_t valid = ~uint64_t{0};
       if (wi == gWords - 1 && gFrames % 64 != 0) valid = (uint64_t{1} << (gFrames % 64)) - 1;
-      uint64_t clear = ~__atomic_load_n(&gHanded[wi], __ATOMIC_RELAXED) & valid;
+      uint64_t clear = ~OrdLoad64(&gHanded[wi]) & valid;
       while (clear != 0) {
         unsigned b = 63 - static_cast<unsigned>(__builtin_clzll(clear));
         uint64_t f = wi * 64 + b;
@@ -166,7 +183,7 @@ uint64_t Claim() {
         clear &= ~(uint64_t{1} << b);
       }
     }
-    Count(gCounts.rescans);
+    Count(&FrameStat::rescans);
 #if defined(KRAKEN_FRAME_SELFTEST) && KRAKEN_FRAME_SELFTEST
     if (++scans == (uint64_t{1} << 16)) PANIC("FrameAlloc: the free count promised a frame no scan finds");
 #endif
@@ -176,14 +193,14 @@ uint64_t Claim() {
 uint64_t Take(uint64_t floor, bool unit) {
   if (gHanded == nullptr) PANIC("FrameAlloc: before FrameAllocInit");
   if (!ReserveOne(floor)) {
-    Count(unit ? gCounts.unit_refused : gCounts.refused);
+    Count(unit ? &FrameStat::unit_refused : &FrameStat::refused);
     return 0;
   }
   uint64_t f = Claim();
-  if (__atomic_load_n(&gSplit[f / 64], __ATOMIC_RELAXED) & (uint64_t{1} << (f % 64))) {
+  if (OrdLoad64(&gSplit[f / 64]) & (uint64_t{1} << (f % 64))) {
     PANIC("FrameAlloc: a free frame is marked split");
   }
-  Count(gCounts.allocs);
+  Count(&FrameStat::allocs);
   return AddressOf(f);
 }
 
@@ -232,10 +249,9 @@ void FrameAllocInit() {
   if (map_pages == 0) map_pages = 1;
   gSplit = reinterpret_cast<uint64_t*>(AllocatePages(map_pages));  // zeroed
   gReserve = ReserveBytes(gFrames * kFrameBytes) / kFrameBytes;
-  __atomic_store_n(&gFree, gFrames, __ATOMIC_RELAXED);
+  OrdStore64(&gFree, gFrames);
   // Last: gHanded != nullptr is "initialised".
-  __atomic_store_n(&gHanded, reinterpret_cast<uint64_t*>(AllocatePages(map_pages)),
-                   __ATOMIC_RELEASE);
+  OrdStore64(reinterpret_cast<uint64_t*>(&gHanded), AllocatePages(map_pages));
   DisplayString("frames: blocks ");
   DisplayUint64(gBlockCount);
   DisplayString(", frames ");
@@ -272,9 +288,9 @@ bool FrameFreeChecked(uint64_t pa) {
   if (gHanded == nullptr) PANIC("FrameFree: before FrameAllocInit");
   uint64_t f = (pa % kFrameBytes == 0) ? FrameOf(pa) : ~uint64_t{0};
   if (f == ~uint64_t{0} ||
-      (__atomic_load_n(&gSplit[f / 64], __ATOMIC_ACQUIRE) & (uint64_t{1} << (f % 64))) ||
+      (OrdLoad64(&gSplit[f / 64]) & (uint64_t{1} << (f % 64))) ||
       !TestAndSet(gHanded, f, false)) {
-    Count(gCounts.refused);
+    Count(&FrameStat::refused);
     return false;
   }
 #if KRAKEN_FRAME_SELFTEST == 2
@@ -282,15 +298,15 @@ bool FrameFreeChecked(uint64_t pa) {
   for (int i = 0; i < 256; ++i) __asm__ volatile("pause");
   *reinterpret_cast<volatile uint64_t*>(&gFree) = n + 1;
 #else
-  __atomic_fetch_add(&gFree, 1, __ATOMIC_RELEASE);
+  Xadd64(&gFree, 1);
 #endif
-  Count(gCounts.frees);
+  Count(&FrameStat::frees);
   return true;
 }
 
 uint64_t FrameCount() { return gFrames; }
 
-uint64_t FramesFree() { return __atomic_load_n(&gFree, __ATOMIC_RELAXED); }
+uint64_t FramesFree() { return OrdLoad64(&gFree); }
 
 bool FrameIndexOf(uint64_t pa, uint64_t* f) {
   if (gHanded == nullptr) return false;
@@ -299,16 +315,16 @@ bool FrameIndexOf(uint64_t pa, uint64_t* f) {
 }
 
 bool FrameIsSplit(uint64_t f) {
-  return (__atomic_load_n(&gSplit[f / 64], __ATOMIC_ACQUIRE) >> (f % 64)) & 1;
+  return FrameBitLoad(f, gSplit);  // one MOV load of gSplit[f / 64] (smp_ord_x64.asm), a tail jump
 }
 
 void FrameSetSplit(uint64_t pa) {
   uint64_t f = 0;
   if (pa % kFrameBytes != 0 || !FrameIndexOf(pa, &f) ||
-      !((__atomic_load_n(&gHanded[f / 64], __ATOMIC_ACQUIRE) >> (f % 64)) & 1)) {
+      !((OrdLoad64(&gHanded[f / 64]) >> (f % 64)) & 1)) {
     PANIC("FrameSetSplit: not a frame FrameAlloc handed out");
   }
-  __atomic_fetch_or(&gSplit[f / 64], uint64_t{1} << (f % 64), __ATOMIC_RELEASE);
+  OrdFetchOr64(&gSplit[f / 64], uint64_t{1} << (f % 64));
 }
 
 bool InFrameBlock(uint64_t pa) { return gHanded != nullptr && FrameOf(pa) != ~uint64_t{0}; }
@@ -318,15 +334,20 @@ FrameAllocCounts FrameAllocGetCounts() {
   r.blocks = gBlockCount;
   r.frames = gFrames;
   r.reserve_frames = gReserve;
-  r.free_frames = __atomic_load_n(&gFree, __ATOMIC_RELAXED);
+  r.free_frames = OrdLoad64(&gFree);
   r.dropped_max = gDroppedMax;
   r.dropped_not_wb = gDroppedNotWb;
   r.short_ranges = gShort;
-  r.allocs = __atomic_load_n(&gCounts.allocs, __ATOMIC_RELAXED);
-  r.frees = __atomic_load_n(&gCounts.frees, __ATOMIC_RELAXED);
-  r.refused = __atomic_load_n(&gCounts.refused, __ATOMIC_RELAXED);
-  r.unit_refused = __atomic_load_n(&gCounts.unit_refused, __ATOMIC_RELAXED);
-  r.rescans = __atomic_load_n(&gCounts.rescans, __ATOMIC_RELAXED);
+  // The sum over every CPU's block, relaxed (a count may be one behind
+  // while another CPU bumps it, as before).
+  for (uint32_t i = 0; i < kStatCpus; ++i) {
+    const FrameStat& b = gStat[i];
+    r.allocs += OrdLoad64(&b.allocs);
+    r.frees += OrdLoad64(&b.frees);
+    r.refused += OrdLoad64(&b.refused);
+    r.unit_refused += OrdLoad64(&b.unit_refused);
+    r.rescans += OrdLoad64(&b.rescans);
+  }
   r.lowest = gBlockCount ? gBlocks[0].lo : 0;
   r.highest_end = gBlockCount ? gBlocks[gBlockCount - 1].hi : 0;
   return r;
@@ -433,7 +454,7 @@ uint32_t gRaceAps = 0;
 constexpr uint32_t kChurn = 400;
 uint64_t gRace[kRaceFrames];
 uint32_t gGo = 0;  // 1: run (c); 2: skipped; 3: run (d); 4: (d) skipped
-uint32_t gDone = 0, gDone2 = 0, gRaceFreed = 0;  // gRaceFreed: APs past their race frees
+uint64_t gDone = 0, gDone2 = 0, gRaceFreed = 0;  // gRaceFreed: APs past their race frees
 uint64_t gAccepted = 0, gChurnBad = 0, gChurnTaken = 0;
 uint64_t gEdgeTaken = 0, gEdgeMinFree = ~uint64_t{0};
 
@@ -441,12 +462,12 @@ void Churn(uint64_t tag) {
   for (uint32_t i = 0; i < kChurn; ++i) {
     uint64_t f = FrameAlloc();
     if (f == 0) continue;
-    __atomic_fetch_add(&gChurnTaken, 1, __ATOMIC_RELAXED);
+    Xadd64(&gChurnTaken, 1);
     auto* w = reinterpret_cast<volatile uint64_t*>(f);
     w[1] = tag;
     for (int k = 0; k < 64; ++k) __asm__ volatile("pause");
-    if (w[1] != tag) __atomic_fetch_add(&gChurnBad, 1, __ATOMIC_RELAXED);
-    if (!FrameFreeChecked(f)) __atomic_fetch_add(&gChurnBad, 1, __ATOMIC_RELAXED);
+    if (w[1] != tag) Xadd64(&gChurnBad, 1);
+    if (!FrameFreeChecked(f)) Xadd64(&gChurnBad, 1);
   }
 }
 
@@ -454,25 +475,27 @@ void Churn(uint64_t tag) {
 // records the lowest free count it saw after a take; the BSP frees them all.
 constexpr uint32_t kEdgeMax = 4096;
 uint64_t gEdge[kEdgeMax];
-uint32_t gEdgeN = 0;
+uint64_t gEdgeN = 0;
 void Edge() {
   for (;;) {
     uint64_t f = FrameAllocForUnit();
     if (f == 0) break;
     uint64_t n = FramesFree();
-    uint64_t m = __atomic_load_n(&gEdgeMinFree, __ATOMIC_RELAXED);
-    while (n < m && !__atomic_compare_exchange_n(&gEdgeMinFree, &m, n, true, __ATOMIC_RELAXED,
-                                                 __ATOMIC_RELAXED)) {
+    uint64_t m = OrdLoad64(&gEdgeMinFree);
+    while (n < m) {
+      uint64_t seen = Cas64(&gEdgeMinFree, m, n);
+      if (seen == m) break;
+      m = seen;
     }
-    uint32_t i = __atomic_fetch_add(&gEdgeN, 1, __ATOMIC_RELAXED);
+    uint64_t i = Xadd64(&gEdgeN, 1);
     if (i < kEdgeMax) gEdge[i] = f;
-    __atomic_fetch_add(&gEdgeTaken, 1, __ATOMIC_RELAXED);
+    Xadd64(&gEdgeTaken, 1);
   }
 }
 
-void WaitAps(uint32_t* done, uint32_t aps) {
+void WaitAps(uint64_t* done, uint32_t aps) {
   uint64_t t0 = rdtsc();
-  while (__atomic_load_n(done, __ATOMIC_ACQUIRE) < aps && rdtsc() - t0 < (uint64_t{1} << 37)) {
+  while (OrdLoad64(done) < aps && rdtsc() - t0 < (uint64_t{1} << 37)) {
     __asm__ volatile("pause");
   }
 }
@@ -480,7 +503,7 @@ void WaitAps(uint32_t* done, uint32_t aps) {
 void StepRace(uint32_t aps) {
   if (aps < 2) {
     DisplayString("frames: multi-CPU steps skipped (fewer than 2 APs)\n");
-    __atomic_store_n(&gGo, 2, __ATOMIC_RELEASE);
+    OrdStore32(&gGo, 2);
     return;
   }
   FrameAllocCounts c0 = FrameAllocGetCounts();
@@ -488,11 +511,11 @@ void StepRace(uint32_t aps) {
   uint64_t half = FramesFree() / 2;
   gRaceN = half < kRaceFrames ? static_cast<uint32_t>(half) : kRaceFrames;
   for (uint32_t i = 0; i < gRaceN; ++i) gRace[i] = FrameAlloc();
-  __atomic_store_n(&gGo, 1, __ATOMIC_RELEASE);
+  OrdStore32(&gGo, 1);
   WaitAps(&gDone, aps);
-  uint32_t done = __atomic_load_n(&gDone, __ATOMIC_ACQUIRE);
+  uint64_t done = OrdLoad64(&gDone);
   FrameAllocCounts c1 = FrameAllocGetCounts();
-  uint64_t acc = __atomic_load_n(&gAccepted, __ATOMIC_RELAXED);
+  uint64_t acc = OrdLoad64(&gAccepted);
   DisplayString("frames: multi-CPU: APs ");
   DisplayUint64(aps);
   DisplayString(", done ");
@@ -515,11 +538,11 @@ void StepRace(uint32_t aps) {
 
 void StepEdge(uint32_t aps) {
   FrameAllocCounts c0 = FrameAllocGetCounts();
-  if (aps >= 2) __atomic_store_n(&gGo, 3, __ATOMIC_RELEASE);
+  if (aps >= 2) OrdStore32(&gGo, 3);
   Edge();
   if (aps >= 2) WaitAps(&gDone2, aps);
   FrameAllocCounts c1 = FrameAllocGetCounts();
-  uint64_t taken = __atomic_load_n(&gEdgeTaken, __ATOMIC_RELAXED);
+  uint64_t taken = OrdLoad64(&gEdgeTaken);
   DisplayString("frames: reserve edge: taken ");
   DisplayUint64(taken);
   DisplayString(", free at the edge ");
@@ -616,22 +639,22 @@ void StepCoverage() {
 
 void FrameSelfTestAp() {
   uint32_t go;
-  while ((go = __atomic_load_n(&gGo, __ATOMIC_ACQUIRE)) == 0) __asm__ volatile("pause");
+  while ((go = OrdLoad32(&gGo)) == 0) __asm__ volatile("pause");
   if (go == 2) return;
-  uint64_t tag = 0xF4A30000 + readgsqword(offsetof(Cpu, lapic_id));
+  uint64_t tag = 0xF4A30000 + ThisCpuIndex();
   for (uint32_t i = 0; i < gRaceN; ++i) {
-    if (FrameFreeChecked(gRace[i])) __atomic_fetch_add(&gAccepted, 1, __ATOMIC_RELAXED);
+    if (FrameFreeChecked(gRace[i])) Xadd64(&gAccepted, 1);
   }
   // Every AP is past its race frees before any churns: otherwise a churn
   // could take a raced frame that a slower AP then frees under it.
-  __atomic_fetch_add(&gRaceFreed, 1, __ATOMIC_ACQ_REL);
-  while (__atomic_load_n(&gRaceFreed, __ATOMIC_ACQUIRE) < gRaceAps) __asm__ volatile("pause");
+  Xadd64(&gRaceFreed, 1);
+  while (OrdLoad64(&gRaceFreed) < gRaceAps) __asm__ volatile("pause");
   Churn(tag);
-  __atomic_fetch_add(&gDone, 1, __ATOMIC_RELEASE);
-  while ((go = __atomic_load_n(&gGo, __ATOMIC_ACQUIRE)) < 3) __asm__ volatile("pause");
+  Xadd64(&gDone, 1);
+  while ((go = OrdLoad32(&gGo)) < 3) __asm__ volatile("pause");
   if (go == 4) return;
   Edge();
-  __atomic_fetch_add(&gDone2, 1, __ATOMIC_RELEASE);
+  Xadd64(&gDone2, 1);
 }
 
 void FrameSelfTest(uint32_t aps) {
@@ -645,7 +668,7 @@ void FrameSelfTest(uint32_t aps) {
   } else {
     // A failed race leaves the bitmap or the count wrong (FRAME_SELFTEST=2
     // makes it so): the later steps would not end. The APs are released.
-    __atomic_store_n(&gGo, 4, __ATOMIC_RELEASE);
+    OrdStore32(&gGo, 4);
     DisplayString("frames: remaining steps skipped (the allocator's state is not trusted)\n");
   }
   if (gTestFailures == 0) {

@@ -1,5 +1,7 @@
 // Converts a GNU Unifont .hex font (on standard input) into the stub's font
-// tables, with the standard library only.
+// tables, with the C library only: no C++ standard library header and no
+// libstdc++ at link (build.sh passes -nostdlib++), so the tool builds with
+// any host clang++ whose C headers work, whatever C++ library is installed.
 //
 // Usage: generate_font OFFSETS_OUT BITS_OUT < unifont_all-17.0.05.hex
 //   (runtime/efi/build.sh pipes in the gunzipped
@@ -20,21 +22,58 @@
 // change of width; this also starts one after each gap in the code points
 // (the file skips unassigned ranges), where that arithmetic would otherwise
 // land on the wrong glyph. The format is the same.
-#include <charconv>
-#include <cstdint>
-#include <cstdio>
-#include <iostream>
-#include <string>
-#include <string_view>
-#include <utility>
-#include <vector>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 namespace {
 
-bool ParseHex(std::string_view s, uint32_t* out) {
-  if (s.empty()) return false;
-  auto [end, ec] = std::from_chars(s.data(), s.data() + s.size(), *out, 16);
-  return ec == std::errc() && end == s.data() + s.size();
+// A growable byte buffer (realloc); the tool exits on allocation failure.
+struct Buf {
+  unsigned char* data = nullptr;
+  size_t size = 0;
+  size_t cap = 0;
+};
+
+void Put(Buf* b, unsigned char c) {
+  if (b->size == b->cap) {
+    size_t cap = b->cap != 0 ? 2 * b->cap : 4096;
+    unsigned char* data = static_cast<unsigned char*>(realloc(b->data, cap));
+    if (data == nullptr) {
+      fprintf(stderr, "out of memory\n");
+      exit(1);
+    }
+    b->data = data;
+    b->cap = cap;
+  }
+  b->data[b->size++] = c;
+}
+
+// Little-endian, the low n bytes of v.
+void PutLe(Buf* b, uint64_t v, int n) {
+  for (int i = 0; i < n; i++) Put(b, static_cast<unsigned char>(v >> (8 * i)));
+}
+
+int HexDigit(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+  return -1;
+}
+
+// s[0, n) as hex digits only, no sign or prefix, value below 2^32.
+bool ParseHex(const char* s, size_t n, uint32_t* out) {
+  if (n == 0) return false;
+  uint64_t v = 0;
+  for (size_t i = 0; i < n; i++) {
+    int d = HexDigit(s[i]);
+    if (d < 0) return false;
+    v = v * 16 + static_cast<uint64_t>(d);
+    if (v > 0xFFFFFFFFu) return false;
+  }
+  *out = static_cast<uint32_t>(v);
+  return true;
 }
 
 bool WriteFile(const char* path, const void* data, size_t size) {
@@ -58,21 +97,25 @@ int main(int argc, char** argv) {
   }
   int narrow = 0;
   int wide = 0;
-  std::vector<std::pair<uint32_t, uint32_t>> offsets;
-  std::vector<unsigned char> bits;
+  Buf runs;  // per run: uint32 first code point, uint32 offset (little-endian)
+  size_t n_runs = 0;
+  Buf bits;
   size_t last_size = 0;
   uint64_t max_char = 0;
   bool first = true;
-  std::string line;
-  for (int line_no = 1; std::getline(std::cin, line); line_no++) {
-    std::string_view next_line = line;
-    if (!next_line.empty() && next_line.back() == '\r')
-      next_line.remove_suffix(1);
-    if (next_line.empty()) continue;
-    auto delim = next_line.find(':');
+  char* line = nullptr;
+  size_t line_cap = 0;
+  ssize_t got;
+  for (int line_no = 1; (got = getline(&line, &line_cap, stdin)) >= 0;
+       line_no++) {
+    size_t len = static_cast<size_t>(got);
+    if (len != 0 && line[len - 1] == '\n') len--;
+    if (len != 0 && line[len - 1] == '\r') len--;
+    if (len == 0) continue;
+    const char* colon = static_cast<const char*>(memchr(line, ':', len));
     uint32_t char_val;
-    if (delim == std::string_view::npos ||
-        !ParseHex(next_line.substr(0, delim), &char_val)) {
+    if (colon == nullptr ||
+        !ParseHex(line, static_cast<size_t>(colon - line), &char_val)) {
       fprintf(stderr, "line %d: bad char code\n", line_no);
       return 1;
     }
@@ -81,58 +124,55 @@ int main(int argc, char** argv) {
               char_val);
       return 1;
     }
-    next_line.remove_prefix(delim + 1);
-    if (next_line.size() == 32) {
+    const char* glyph = colon + 1;
+    size_t glyph_len = len - static_cast<size_t>(glyph - line);
+    if (glyph_len == 32) {
       narrow++;
-    } else if (next_line.size() == 64) {
+    } else if (glyph_len == 64) {
       wide++;
     } else {
-      fprintf(stderr, "line %d: weird length: %zu\n", line_no,
-              next_line.size());
+      fprintf(stderr, "line %d: weird length: %zu\n", line_no, glyph_len);
       return 1;
     }
-    if (first || next_line.size() != last_size || char_val != max_char + 1) {
-      offsets.push_back(
-          {char_val,
-           static_cast<uint32_t>((next_line.size() == 64 ? 0x80000000 : 0) |
-                                 bits.size())});
+    if (first || glyph_len != last_size || char_val != max_char + 1) {
+      PutLe(&runs, char_val, 4);
+      PutLe(&runs, (glyph_len == 64 ? 0x80000000u : 0) | bits.size, 4);
+      n_runs++;
     }
     first = false;
-    last_size = next_line.size();
+    last_size = glyph_len;
     max_char = char_val;
-    for (size_t b = 0; b < next_line.size(); b += 2) {
+    for (size_t b = 0; b < glyph_len; b += 2) {
       uint32_t out;
-      if (!ParseHex(next_line.substr(b, 2), &out)) {
+      if (!ParseHex(glyph + b, 2, &out)) {
         fprintf(stderr, "line %d: weird character data\n", line_no);
         return 1;
       }
-      bits.push_back(static_cast<unsigned char>(out));
+      Put(&bits, static_cast<unsigned char>(out));
     }
+  }
+  free(line);
+  if (ferror(stdin)) {
+    perror("standard input");
+    return 1;
   }
   if (first) {
     fprintf(stderr, "no glyphs on standard input\n");
     return 1;
   }
-  if (bits.size() >= 0x80000000) {
-    fprintf(stderr, "font too large: %zu bytes of bitmaps\n", bits.size());
+  if (bits.size >= 0x80000000) {
+    fprintf(stderr, "font too large: %zu bytes of bitmaps\n", bits.size);
     return 1;
   }
   fprintf(stderr, "%d single-width, %d chonks, %zu runs, %zu bytes\n", narrow,
-          wide, offsets.size(), bits.size());
+          wide, n_runs, bits.size);
 
-  std::vector<unsigned char> table;
-  auto put = [&table](uint64_t v, int n) {
-    for (int i = 0; i < n; i++)
-      table.push_back(static_cast<unsigned char>(v >> (8 * i)));
-  };
-  put(offsets.size(), 8);
-  put(max_char, 8);
-  for (const auto& [code, offset] : offsets) {
-    put(code, 4);
-    put(offset, 4);
-  }
-  return WriteFile(argv[1], table.data(), table.size()) &&
-                 WriteFile(argv[2], bits.data(), bits.size())
+  Buf table;
+  PutLe(&table, n_runs, 8);
+  PutLe(&table, max_char, 8);
+  for (size_t i = 0; i < runs.size; i++) Put(&table, runs.data[i]);
+  return WriteFile(argv[1], table.data, table.size) &&
+                 WriteFile(argv[2], bits.data, bits.size)
              ? 0
              : 1;
 }

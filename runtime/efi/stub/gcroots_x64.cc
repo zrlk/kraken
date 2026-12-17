@@ -37,7 +37,7 @@ static void Enter(SccGcRootIter* it, uint64_t pc, uint64_t fp,
   it->next_pair = 0;
 }
 
-/* The caller of the frame whose record is at fp (spec 3.4): up_fp = [fp],
+/* The caller of the frame whose record is at fp: up_fp = [fp],
    and up_ra = [fp + 8] unless up_fp is 0 (the outermost frame, whose
    record may be just below the stack's top word: AllocThread starts a
    thread at rsp = stack_top - 8, at a return address word of 0). */
@@ -72,10 +72,10 @@ int SccGcRootsBegin(SccGcRootIter* it, const SccTcb* tcb,
     return Refuse(it, f == kSccGcNotInUnit ? "pc is not in the loaded unit's code"
                       : f == kSccGcOldTables
                           ? "tables from an older compiler: recompile the unit"
-                          : "the unit's tables (spec 1, 3.5)");
+                          : "the unit's tables (granule word or entries)");
   }
   if (regs->blocked) {
-    // Spec 3.3 case 2: the first frame is the caller's, at return address
+    // Blocked in a routine: the first frame is the caller's, at return address
     // pc, with the thread's own fp (SccGcRootsNext); then the routine's
     // reference arguments come first.
     it->up_fp = fp;
@@ -85,26 +85,26 @@ int SccGcRootsBegin(SccGcRootIter* it, const SccTcb* tcb,
                        ((1u << regs->routine_args) - 1);
     return 0;
   }
-  // Spec 3.3 case 1: a thread running at its own pc.
+  // Not blocked: a thread running at its own pc.
   const SccGcUnit* u = &it->unit;
   int in_ms = SccGcInMorestack(u, pc, fp, sp);
-  if (in_ms < 0) return Refuse(it, "the tables (spec 3.5)");
+  if (in_ms < 0) return Refuse(it, "the tables (malformed)");
   if (in_ms != 0 && pc != u->ms_ret) {
-    return Refuse(it, "inside morestack's dynamic extent; drive it to ms_ret first (spec 7)");
+    return Refuse(it, "inside morestack's dynamic extent; drive it to ms_ret first");
   }
   const SccGcMapEntry* e;
   bool slots_only = false;
   int c = SccGcChooseEntry(u, pc, kSccGcAtOwnPc, &e, &slots_only);
-  if (c < 0) return Refuse(it, "the tables (spec 3.5)");
+  if (c < 0) return Refuse(it, "the tables (malformed)");
   if (c == 0) {
-    return Refuse(it, "pc is not a safe point for a running thread; drive it (spec 4.2)");
+    return Refuse(it, "pc is not a safe point for a running thread; drive it");
   }
   // A frameless entry's slots are relative to the record the prologue will
   // build at sp - 8 (SccGcFrame::base).
   bool frameless = (e->kind & kSccGcFramelessBit) != 0;
   Enter(it, pc, fp, e, slots_only, true, frameless ? sp - 8 : fp);
   if (frameless) {
-    // Spec 3.4 step 1: the return address at [sp], fp unchanged. Read
+    // A frameless entry: the return address at [sp], fp unchanged. Read
     // only if there is a caller frame.
     it->up_fp = fp;
     if (fp != 0) {
@@ -137,8 +137,8 @@ int SccGcRootsBeginAt(SccGcRootIter* it, const SccTcb* tcb,
   if (f < 0) {
     return Refuse(it, "a resume point whose return address is not in the unit's code");
   }
-  // SccGcRootsNext goes on to the caller frame at (fp, ra) (spec 3.4 step
-  // 2), as after the frame below it.
+  // SccGcRootsNext goes on to the caller frame at (fp, ra) (the frame
+  // record's step), as after the frame below it.
   it->up_fp = at->fp;
   it->up_ra = at->ra;
   return 0;
@@ -164,10 +164,10 @@ static int Resolve(SccGcRootIter* it, int64_t w, uint64_t** where,
   const SccGcFrame& fr = it->cur;
   if (r->is_slot) {
     if ((fr.entry->kind & kSccGcKindMask) == kSccGcRet) {
-      return Refuse(it, "a slot root at a ret entry (spec 3.5)");
+      return Refuse(it, "a slot root at a ret entry");
     }
     if ((fr.entry->kind & kSccGcFramelessBit) != 0 && r->off < 16) {
-      return Refuse(it, "a slot root below 16 at a frameless entry (spec 3.5)");
+      return Refuse(it, "a slot root below 16 at a frameless entry");
     }
     uint64_t a = fr.base + static_cast<uint64_t>(r->off);
     if (!InStack(it->tcb, a, 8)) return Refuse(it, "a slot outside this thread's stack");
@@ -175,9 +175,9 @@ static int Resolve(SccGcRootIter* it, int64_t w, uint64_t** where,
     *where = reinterpret_cast<uint64_t*>(a);
     return 1;
   }
-  if (!r->reg_ok) return Refuse(it, "a register number the spec does not define (3.5)");
+  if (!r->reg_ok) return Refuse(it, "a register number the format does not define");
   if (it->slots_only) {
-    // A call entry (spec 3.3): the callee-saved registers, where the walk
+    // A call entry: the callee-saved registers, where the walk
     // says they are.
     if (!SccGcCalleeSaved(r->reg)) return 0;
     *kind = kSccGcRootReg;
@@ -271,7 +271,7 @@ int SccGcRootsNext(SccGcRootIter* it, SccGcRootLoc* loc) {
       }
       it->entry = nullptr;
     }
-    // On to the caller (spec 3.4 step 2): a call entry.
+    // On to the caller (through the frame record): a call entry.
     if (it->up_fp == 0) {
       it->done = true;
       return 0;
@@ -307,8 +307,8 @@ int SccGcRootsNext(SccGcRootIter* it, SccGcRootLoc* loc) {
         it->cache_slots_only = slots_only;
       }
     }
-    if (c < 0) return Refuse(it, "a return address: the tables (spec 3.5)");
-    if (c == 0) return Refuse(it, "a return address with no call entry (spec 3.4 step 2)");
+    if (c < 0) return Refuse(it, "a return address: the tables (malformed)");
+    if (c == 0) return Refuse(it, "a return address with no call entry");
     Enter(it, ra, fp, ce, slots_only, false, fp);
     if (Up(it, fp) < 0) return kSccGcWalkRefused;
   }

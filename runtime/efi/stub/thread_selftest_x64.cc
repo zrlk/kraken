@@ -32,20 +32,46 @@
  * and that the page below the new committed pages is still not there (no
  * fault commits it). Then main spawns 1000 threads one after another,
  * every 10th on a reservation that it grows by a commit, each of which
- * exits at once; every stack must come back: the pool's live ranges and
- * cursor as at the start, no reservation held and none of its pages left,
- * and every reservation's addresses reused (one made). Lines "threads:
+ * exits at once; every stack must come back: the pool's live ranges as at
+ * the start and every range the cursor carved meanwhile on a free list (an
+ * exiting thread preempted before its release lets main carve another, so
+ * how far the cursor moved is printed, with the most ranges live at once,
+ * but not bounded), no reservation held and none of its pages left, and
+ * every reservation made back on the free list (how many are made is
+ * printed, not bounded: the same overlap). Lines "threads:
  * selftest4: ...", exit status 0 when all pass. THREAD_NEG=no_commit
  * (KRAKEN_THREAD_NEG=2) is its negative control: grow lowers the limit
  * without committing, so the first thread's store below its old committed
  * pages must end the unit with a trap line (TrapStub), not hang.
+ * THREAD_NEG=leak_stack (11), lose_range (12) and lose_res (13, stack_x64.h)
+ * are the stack check's: one stack never released, one released range never
+ * back on its free list, or one reservation never given back; the stack
+ * check, and only it, must FAIL. Before the end sample main waits until every
+ * thread's exit is counted past its stack's release (StackSelfTestRelease);
+ * THREAD_NEG=no_end_wait (14) skips that wait and holds the last thread's
+ * stack until the sample is taken, so the stack check, and only it, must FAIL.
+ * THREAD_NEG=slow_exit (15) is the wait's positive control: the last thread
+ * gives its stack back only after the wait has yielded 100 times, and every
+ * check must pass. THREADS_SMP=1 adds the kept-reservation check before the
+ * stack check (stack_x64.h, Translations); THREAD_NEG=keep_no_zero (16),
+ * keep_unmap (17) and keep_miscount (18) are its controls: held pages taken
+ * without zeroing, a released reservation unmapped, a release counted one
+ * page short; that check, and only it, must FAIL.
  *
  * THREAD_SELFTEST=5, in place of the raw unit: preemption (thread_x64.h).
  * (1) A spinner that never calls a routine, a thread that parks, and main,
  * which wakes the parker 20 times and spins until each wake is taken: all
  * progress (without preemption the spinner keeps the CPU from its spawn
  * on). (2) 2, 4 and 8 CPU-bound threads for 200 ms each beside main: each
- * one's loop count within [1/2, 3/2] of their mean. (3) A thread holds a
+ * one's charged service (the TSC ticks the run queue charged it, counted
+ * apart from its virtual time, sched_eevdf.h) within 1/10 of their mean
+ * for 2, within 1/4 for 4, and for 8 none under half of it (only the low
+ * side: a host that deschedules a CPU charges the stolen time to whoever
+ * is current, which inflates one worker, never shrinks one); the loop
+ * counts are printed only. With THREADS_SMP the workers stay on main's
+ * CPU (spawn placement's test-only switch). THREAD_NEG=charge_4x
+ * (KRAKEN_RQ_MUTANT=9) and charge_2x (10) charge worker 0 four and two
+ * times: (2) must fail. (3) A thread holds a
  * pattern in ymm0-15, sentinels in rbx, rbp and r8-r15 and its own MXCSR
  * while another changes them all, until that one has run 1000 rounds (so
  * the holder was preempted); both check theirs. (4) Preemptions at slices'
@@ -65,7 +91,7 @@
  * all). (c) A driver's wake-to-run: a thread marked a driver
  * (ThreadMarkDriver) beside 8 CPU-bound threads, woken 200 times from the
  * timer interrupt, 1 ms apart; every wake served, the latencies printed,
- * the median within the driver bound r/f + q (100 us at a half share, plus a
+ * the median within the latency bound r/f + q (100 us at a half share, plus a
  * 1 ms quantum), and at least half of them preempting at the interrupt's
  * end (its deadline is the earliest). (c2) The same wakes for a thread of
  * ordinary weight with a 50 us request beside one CPU-bound thread: at
@@ -86,6 +112,28 @@
  * that keeps the thread's old virtual time) is its negative control: (b)
  * must fail.
  *
+ * THREAD_SELFTEST=7 (THREADS_SMP=1, 4 CPUs or more): spawn placement
+ * (thread_x64.cc, SpawnTarget). Each round starts with every other CPU in
+ * its idle wait and main the only thread on its CPU. (a) Burst: main
+ * spawns one child per CPU back to back; each records its CPU at its first
+ * statement, counts its run and spins until all have started: the first
+ * stays on main's CPU (its queue was empty), the others each take an idle
+ * CPU of their own, so all are on distinct CPUs. (b) Two spawners: main
+ * and a second spawner (each beside a spinner, so neither queue is empty)
+ * spawn two children each at once: no two children share a CPU other than
+ * the spawners'. In both, every child runs exactly once, parks, is woken by
+ * main (a wake to its home CPU) and exits, and every round ends within a
+ * bound. kRounds rounds of each. (c) The hand-over order on the routines
+ * themselves (OrderBatch): no item pushed while the test pending word was
+ * set is left untaken once the taker is quiet. Then main exits as a thread, so the unit
+ * ends (status 0) only when the live count reaches 0. SPAWN_NEG
+ * (build.sh) arms its negative controls: idle_noclaim must put two
+ * children on one CPU in (b) in some round; glive_plain must lose a count
+ * (no end, or an end before the last line); home_skip must PANIC in the
+ * hand-over drain; hand_as_wake must leave a child that never starts (a
+ * round past its bound); take_order (its window widened) must strand items
+ * in (c). Lines "threads: selftest7: ...".
+ *
  * THREAD_COMPUTE=1, beside a raw unit: a kernel-made compute thread
  * (KernelSpawn) that loops on the same take and release forever, so that a
  * driver unit's interrupts must reach its thread through the wake list
@@ -100,6 +148,13 @@
 #error "build with runtime/efi/build.sh THREAD_SELFTEST=2 or 3, or THREAD_COMPUTE=1"
 #endif
 #include "thread_x64.h"  // ThreadYields, KernelSpawn
+#include "smp_ord_x64.h"  // PreemptHoldEnter: the switch_locked control; OrdStore64, Xadd64
+#include "ord_x64.h"      // OrdLoad64: the end wait's controls
+
+// The tests' words shared between threads (and CPUs) go through the
+// ordering routines; W strips the volatile some of them carry, for the
+// routine's argument.
+static inline uint64_t* W(const volatile uint64_t* p) { return const_cast<uint64_t*>(p); }
 #if KRAKEN_THREAD_SELFTEST == 4
 #include "stack_x64.h"   // StackGetCounts, StackSelfTestTier2, StackPageMapped
 #include "windows_x64.h" // kColourMask
@@ -173,7 +228,7 @@ uint32_t GetMxcsr() {
   unpark(i == 1 ? gTcb[0] : gMain);
   SccTcb* self;
   __asm__ volatile("movq %%fs:0, %0" : "=r"(self));
-  __atomic_store_n(&self->exited, 1, __ATOMIC_RELEASE);
+  OrdStore64(W(&self->exited), 1);
   reinterpret_cast<ExitThreadFn>(const_cast<void*>(Routine(kSccRtExitThread)))();
   for (;;) {
   }
@@ -181,7 +236,8 @@ uint32_t GetMxcsr() {
 
 [[maybe_unused]] uint64_t gFailures = 0;
 [[maybe_unused]] void Check(bool ok, const char* what) {
-  DisplayString(KRAKEN_THREAD_SELFTEST == 6   ? "threads: selftest6: "
+  DisplayString(KRAKEN_THREAD_SELFTEST == 7   ? "threads: selftest7: "
+                : KRAKEN_THREAD_SELFTEST == 6 ? "threads: selftest6: "
                 : KRAKEN_THREAD_SELFTEST == 5 ? "threads: selftest5: "
                 : KRAKEN_THREAD_SELFTEST == 4 ? "threads: selftest4: "
                 : KRAKEN_THREAD_SELFTEST == 3 ? "threads: selftest3: "
@@ -246,18 +302,24 @@ uint64_t gComputeDone = 0;     // the compute thread's last act before its exit 
 
 [[noreturn]] KRAKEN_SCC_ABI void Compute(uint64_t forever) {
   SetMxcsr(kComputeMxcsr);
-  while (forever != 0 || __atomic_load_n(&gStop, __ATOMIC_ACQUIRE) == 0) {
+#if defined(KRAKEN_SMP_NEG) && KRAKEN_SMP_NEG == 4
+  // The negative control: a counted spin lock held across a yield at a
+  // routine's return must PANIC (thread_x64.h, KRAKEN_SMP_SWITCH_CHECK).
+  DisplayString("smp selftest: negative control: a switch holding a spin lock\n");
+  PreemptHoldEnter();
+#endif
+  while (forever != 0 || OrdLoad64(W(&gStop)) == 0) {
     uint64_t r12 = ThreadTestYieldR12(kComputeSentinel, Routine(kSccRtStackTake),
                                       Routine(kSccRtStackRelease));
     gComputeR12Ok = gComputeR12Ok && r12 == kComputeSentinel;
     gComputeMxcsrOk = gComputeMxcsrOk && GetMxcsr() == kComputeMxcsr;
     ++gComputeLoops;
   }
-  __atomic_store_n(&gComputeDone, 1, __ATOMIC_RELEASE);
+  OrdStore64(W(&gComputeDone), 1);
   reinterpret_cast<UnparkFn>(const_cast<void*>(Routine(kSccRtUnpark)))(gMain);
   SccTcb* self;
   __asm__ volatile("movq %%fs:0, %0" : "=r"(self));
-  __atomic_store_n(&self->exited, 1, __ATOMIC_RELEASE);
+  OrdStore64(W(&self->exited), 1);
   reinterpret_cast<ExitThreadFn>(const_cast<void*>(Routine(kSccRtExitThread)))();
   for (;;) {
   }
@@ -286,13 +348,13 @@ KRAKEN_SCC_ABI void ThreadSelfTest3Main(SccTcb* me, const SccStartBlock*) {
   uint64_t loops_at_first = 0;
   for (uint64_t i = 0; i < kWakes; ++i) {
     r12_ok = ThreadTestParkR12(kSentinel[2], Routine(kSccRtPark)) == kSentinel[2] && r12_ok;
-    if (i == 0) loops_at_first = __atomic_load_n(&gComputeLoops, __ATOMIC_RELAXED);
+    if (i == 0) loops_at_first = OrdLoad64(W(&gComputeLoops));
   }
-  uint64_t loops = __atomic_load_n(&gComputeLoops, __ATOMIC_RELAXED);
+  uint64_t loops = OrdLoad64(W(&gComputeLoops));
   uint64_t yields = ThreadYields();
   bool mxcsr_ok = GetMxcsr() == kMxcsr[2];
-  __atomic_store_n(&gStop, 1, __ATOMIC_RELEASE);
-  while (__atomic_load_n(&gComputeDone, __ATOMIC_ACQUIRE) == 0) {
+  OrdStore64(W(&gStop), 1);
+  while (OrdLoad64(W(&gComputeDone)) == 0) {
     ThreadTestParkR12(kSentinel[2], Routine(kSccRtPark));
   }
   Check(loops > loops_at_first, "the compute thread ran between main's wakes");
@@ -332,7 +394,7 @@ namespace {
 using GrowFn = KRAKEN_SCC_ABI uint64_t (*)(uint64_t, uint64_t);
 constexpr uint64_t kCycles = 1000;
 constexpr uint64_t kPage4 = 4096;
-// The first thread's results.
+// The first thread's results (margin, grow).
 bool gT2Spawned = false, gC1Limit = false, gC1Frame = false, gC5 = false, gC1After = false;
 uint64_t gT2Committed[2] = {0, 0};  // committed bytes before and after the commit
 uint64_t gCycleCommits = 0;         // the cycles' tier-2 commits that grew
@@ -343,9 +405,25 @@ SccTcb* Self() {
   return self;
 }
 
-[[noreturn]] void ExitWaking() {
+#if KRAKEN_THREAD_NEG == 14
+uint64_t gEndSampled = 0;  // no_end_wait: main has taken its end sample
+#elif KRAKEN_THREAD_NEG == 15
+uint64_t gEndYields = 0;  // slow_exit: the end wait's yields so far
+#endif
+
+[[noreturn]] void ExitWaking(bool last = false) {
   reinterpret_cast<UnparkFn>(const_cast<void*>(Routine(kSccRtUnpark)))(gMain);
-  __atomic_store_n(&Self()->exited, 1, __ATOMIC_RELEASE);
+#if KRAKEN_THREAD_NEG == 14
+  // no_end_wait: the last cycle's thread keeps its stack until main's end sample is taken.
+  while (last && OrdLoad64(&gEndSampled) == 0) __asm__ volatile("pause");
+#elif KRAKEN_THREAD_NEG == 15
+  // slow_exit: the last cycle's thread gives its stack back only after main's end wait has
+  // yielded 100 times, so the wait itself is what lets the check pass.
+  while (last && OrdLoad64(&gEndYields) < 100) __asm__ volatile("pause");
+#else
+  (void)last;
+#endif
+  OrdStore64(W(&Self()->exited), 1);
   reinterpret_cast<ExitThreadFn>(const_cast<void*>(Routine(kSccRtExitThread)))();
   for (;;) {
   }
@@ -364,19 +442,19 @@ bool GrowFor(uint64_t at) {
   return delta == 0 && self->stack_base == base && self->stack_top == top;
 }
 
-/* The first thread, on a reservation with 32 KiB committed. */
+/* The first thread, on a reservation with 32 KiB committed (margin, grow). */
 [[noreturn]] KRAKEN_SCC_ABI void Tier2Probe(uint64_t) {
   SccTcb* self = Self();
   SccThreadStack* ts = ThreadStackOf(self);
   uint64_t top = self->stack_top, lo = ts->committed_lo, limit = self->stack_limit;
   gT2Spawned = ts->reserve_lo != 0 && top == ts->reserve_hi && top - lo == 2 * kSccStackBytes;
   gT2Committed[0] = top - lo;
-  // Margin: the limit, the margin's lowest byte there, the page below not.
+  // The margin: the limit, the margin's lowest byte there, the page below not.
   gC1Limit = limit == lo + kRawStackMargin && StackPageMapped(lo) && !StackPageMapped(lo - kPage4);
   *reinterpret_cast<volatile uint64_t*>(lo) = 1;  // the margin's lowest word: no fault
   // A frame ending exactly at the limit runs; 16 bytes deeper fails the check.
   gC1Frame = ThreadTestFrameAt(limit) == 1 && ThreadTestFrameAt(limit - 16) == 0;
-  // Grow for that frame commits, moves nothing, and lowers the limit.
+  // Grow: grow for that frame commits, moves nothing, and lowers the limit.
   bool kept = GrowFor(limit - 16);
   uint64_t lo2 = ts->committed_lo;
   gT2Committed[1] = top - lo2;
@@ -391,14 +469,39 @@ bool GrowFor(uint64_t at) {
   ExitWaking();
 }
 
-/* A cycle's thread: exits at once; on a reservation (i % 10 == 0), first
-   grows it by a commit to 128 KiB. */
-[[noreturn]] KRAKEN_SCC_ABI void Cycle(uint64_t tier2) {
-  if (tier2 != 0) {
+#if defined(KRAKEN_THREADS_SMP) && KRAKEN_THREADS_SMP
+// THREADS_SMP=1: the kept-reservation check's evidence (stack_x64.h, Translations). Words of a
+// reservation's committed pages that a cycle's thread found not zero when its commit had just
+// handed them out (Xadd64), and the last tier-2 cycle's reservation top and lowest committed
+// address at its exit (OrdStore64), whose pages must still be mapped after it is released.
+uint64_t gKeepDirty = 0, gKeptHi = 0, gKeptLo = 0;
+constexpr uint64_t kKeepPattern = 0x5a5a5a5a5a5a5a5a;
+#endif
+
+/* A cycle's thread: exits at once; on a reservation (arg bit 0, i % 10 == 0),
+   first grows it by a commit to 128 KiB. Bit 1: the last cycle's thread.
+   THREADS_SMP=1: the lowest word of what each commit hands it must read
+   zero (a reused reservation's pages were the last owner's, and that owner
+   left a pattern there), and it leaves the pattern for the next owner. */
+[[noreturn]] KRAKEN_SCC_ABI void Cycle(uint64_t arg) {
+  if ((arg & 1) != 0) {
     SccTcb* self = Self();
+#if defined(KRAKEN_THREADS_SMP) && KRAKEN_THREADS_SMP
+    SccThreadStack* ts = ThreadStackOf(self);
+    uint64_t lo1 = ts->committed_lo;
+    if (OrdLoad64(reinterpret_cast<const uint64_t*>(lo1)) != 0) Xadd64(&gKeepDirty, 1);
+#endif
     if (GrowFor(self->stack_top - 8 * kSccStackBytes + kRawStackMargin + 64)) ++gCycleCommits;
+#if defined(KRAKEN_THREADS_SMP) && KRAKEN_THREADS_SMP
+    uint64_t lo2 = ts->committed_lo;
+    if (OrdLoad64(reinterpret_cast<const uint64_t*>(lo2)) != 0) Xadd64(&gKeepDirty, 1);
+    OrdStore64(reinterpret_cast<uint64_t*>(lo1), kKeepPattern);
+    OrdStore64(reinterpret_cast<uint64_t*>(lo2), kKeepPattern);
+    OrdStore64(&gKeptHi, ts->reserve_hi);
+    OrdStore64(&gKeptLo, lo2);
+#endif
   }
-  ExitWaking();
+  ExitWaking((arg & 2) != 0);
 }
 }  // namespace
 
@@ -411,7 +514,17 @@ KRAKEN_SCC_ABI void ThreadSelfTest4Main(SccTcb* me, const SccStartBlock*) {
   auto park = reinterpret_cast<ParkFn>(const_cast<void*>(Routine(kSccRtPark)));
   auto exit_process = reinterpret_cast<ExitFn>(const_cast<void*>(Routine(kSccRtExitProcess)));
   constexpr uint64_t kHeader = 3 | (kSccTcbFieldBytes / 8 + 1) << kHeaderNShift;
+#if !defined(KRAKEN_THREADS_SMP) || !KRAKEN_THREADS_SMP
+  // First, before any thread runs and before the start sample (its reservation is given back,
+  // so the counts below are unchanged by it): a wrong unmap fails here, by its own check, and
+  // not later when a release's pages are mapped again.
+  Check(StackSelfTestUnmap(), "unmap: two committed pages unmapped leave no leaf in the live tables");
+#endif
   StackCounts start = StackGetCounts();
+  // The most pool ranges live beyond the start's, sampled at each spawn (the
+  // new thread's included; tier-2 threads hold none). Shown, not judged.
+  uint64_t max_live = 0;
+  uint64_t exits_due = 0;  // threads spawned, each to be counted once its exit gave its stack back
   // One thread: made, initialised, put on a reservation (or not), spawned;
   // main parks until it has woken main (just before its exit).
   auto run = [&](const void* entry, bool tier2, uint64_t arg) {
@@ -420,6 +533,9 @@ KRAKEN_SCC_ABI void ThreadSelfTest4Main(SccTcb* me, const SccStartBlock*) {
     uint64_t top = init(tcb);
     if (tier2) top = StackSelfTestTier2(reinterpret_cast<SccTcb*>(tcb & ~kColourMask));
     bool ok = spawn(tcb, top, reinterpret_cast<uint64_t>(entry), arg, 0, 0) > 0;
+    exits_due += ok ? 1 : 0;
+    uint64_t live = StackGetCounts().live_ranges;
+    if (live > start.live_ranges && live - start.live_ranges > max_live) max_live = live - start.live_ranges;
     park();
     return ok;
   };
@@ -434,13 +550,69 @@ KRAKEN_SCC_ABI void ThreadSelfTest4Main(SccTcb* me, const SccStartBlock*) {
   for (uint64_t i = 0; i < kCycles; ++i) {
     bool t2 = i % 10 == 0;
     tier2s += t2 ? 1 : 0;
-    all = run(reinterpret_cast<const void*>(&Cycle), t2, t2 ? 1 : 0) && all;
+    all = run(reinterpret_cast<const void*>(&Cycle), t2, (t2 ? 1 : 0) | (i + 1 == kCycles ? 2 : 0)) && all;
   }
+  // Every thread wakes main before its exit gives its stack back, and can be preempted in between,
+  // so main waits until each exit is counted past its release (under the pool's lock) before the
+  // end sample. Each step yields: main unparks itself and parks, which takes that permit and
+  // returns through the scheduler, so on one CPU a queued exiting thread runs. Bounded in
+  // yields; an exit still not counted then fails the stack check below. THREAD_NEG=no_end_wait
+  // skips the wait.
+  auto unpark = reinterpret_cast<UnparkFn>(const_cast<void*>(Routine(kSccRtUnpark)));
+  uint64_t end_yields = 0;
+#if KRAKEN_THREAD_NEG != 14
+  constexpr uint64_t kEndWaitYields = 1000000;  // the wait's bound, in yields
+  while (StackGetCounts().exits_released - start.exits_released < exits_due && end_yields < kEndWaitYields) {
+    unpark(gMain);
+    park();
+    ++end_yields;
+#if KRAKEN_THREAD_NEG == 15
+    OrdStore64(&gEndYields, end_yields);
+#endif
+  }
+#else
+  (void)unpark;
+#endif
+#if defined(KRAKEN_THREADS_SMP) && KRAKEN_THREADS_SMP
+  // Every exit is past its release now: the last tier-2 cycle's committed pages are still
+  // mapped, the threads' commits reused held pages, and StackMapKeep's undo keeps what it mapped.
+  uint64_t reused = StackGetCounts().reused_pages - start.reused_pages;
+  bool kept_mapped = OrdLoad64(&gKeptHi) != 0;
+  for (uint64_t va = OrdLoad64(&gKeptLo); va < OrdLoad64(&gKeptHi); va += kPage4) {
+    kept_mapped = kept_mapped && StackPageMapped(va);
+  }
+  bool undo = StackSelfTestKeepUndo();
+#endif
   StackCounts end = StackGetCounts();
+#if KRAKEN_THREAD_NEG == 14
+  OrdStore64(&gEndSampled, 1);
+#endif
   Check(all && gCycleCommits == tier2s, "1000 threads spawned and exited, every 10th on a reservation it grew");
-  Check(end.live_ranges == start.live_ranges && end.pool_cursor <= start.pool_cursor + kSccStackBytes &&
-            end.reservations_live == 0 && end.reservation_pages == 0 && end.reservations_made == 1,
-        "every stack returned: pool ranges and cursor as at the start, no reservation or page left");
+#if defined(KRAKEN_THREADS_SMP) && KRAKEN_THREADS_SMP
+  // Held pages are exactly the free reservations' mapped pages (none is live, and no pool
+  // commit failed), counted once each.
+  uint64_t held_scan = StackSelfTestHeldScan();
+  uint64_t dirty = OrdLoad64(&gKeepDirty);
+  Check(dirty == 0 && reused > 0 && kept_mapped && undo && end.held_pages == held_scan,
+        "kept reservations: released pages stay mapped and are counted held, reused pages read zero, "
+        "a failed commit keeps what it mapped");
+#endif
+  // No stack lost, however the exits overlapped: no pool range live beyond
+  // the start's, and every range the cursor carved during the test is on a
+  // free list (a thread preempted before its exit's release can make main
+  // carve another, so the cursor alone bounds nothing). The same overlap
+  // holds for reservations: an exiting tier-2 thread wakes main before its
+  // reservation is given back, so main's next tier-2 spawn can find the free
+  // list empty and take fresh addresses. How many are made is not bounded;
+  // that none is lost is: none live, none of their pages left, and every one
+  // made back on the free list.
+  int64_t carved = static_cast<int64_t>(end.pool_cursor - start.pool_cursor) / static_cast<int64_t>(kSccStackBytes);
+  int64_t freed = static_cast<int64_t>(end.free_ranges) - static_cast<int64_t>(start.free_ranges);
+  Check(end.live_ranges == start.live_ranges && (end.pool_cursor - start.pool_cursor) % kSccStackBytes == 0 &&
+            carved == freed && end.reservations_live == 0 && end.reservation_pages == 0 &&
+            end.reservations_made >= 1 && end.reservations_free == end.reservations_made &&
+            end.exits_released - start.exits_released == exits_due,
+        "every stack returned: no pool range left live, each one carved on a free list, no reservation or page left");
   DisplayString("threads: selftest4: pool live ");
   DisplayUint64(start.live_ranges);
   DisplayString(" -> ");
@@ -453,12 +625,37 @@ KRAKEN_SCC_ABI void ThreadSelfTest4Main(SccTcb* me, const SccStartBlock*) {
   DisplayUint64(start.pool_cursor);
   DisplayString(" -> ");
   DisplayUint64(end.pool_cursor);
+  DisplayString(", most live beyond the start ");
+  DisplayUint64(max_live);
   DisplayString(", reservations made ");
   DisplayUint64(end.reservations_made);
   DisplayString(", live ");
   DisplayUint64(end.reservations_live);
+  DisplayString(", free ");
+  DisplayUint64(end.reservations_free);
+  DisplayString(", exits counted ");
+  DisplayUint64(end.exits_released - start.exits_released);
+  DisplayString(" of ");
+  DisplayUint64(exits_due);
+  DisplayString(" after ");
+  DisplayUint64(end_yields);
+  DisplayString(" yields");
   DisplayString(", their pages ");
   DisplayUint64(end.reservation_pages);
+#if defined(KRAKEN_THREADS_SMP) && KRAKEN_THREADS_SMP
+  DisplayString(", held ");
+  DisplayUint64(end.held_pages);
+  DisplayString(" (free reservations' mapped pages ");
+  DisplayUint64(held_scan);
+  DisplayString("), reused by the threads ");
+  DisplayUint64(reused);
+  DisplayString(", dirty ");
+  DisplayUint64(dirty);
+  DisplayString(", last released pages mapped ");
+  DisplayString(kept_mapped ? "yes" : "NO");
+  DisplayString(", undo ");
+  DisplayString(undo ? "ok" : "BAD");
+#endif
   DisplayString(", commits ");
   DisplayUint64(end.commits);
   DisplayString(" (");
@@ -551,6 +748,11 @@ __asm__(".text\n.globl ThreadTestYmmDirty\nThreadTestYmmDirty:\n"
 
 extern uint64_t gTicksPerSecond;      // stub_x64.cc
 extern "C" uint32_t gTimerMode;       // stub_x64.cc: the slices' timer
+#if defined(KRAKEN_THREADS_SMP) && KRAKEN_THREADS_SMP
+extern uint64_t gSpawnLocalTest;      // thread_x64.cc: spawns stay on this CPU
+#endif
+#include "sched_eevdf.h"              // gRqTestNode, gRqTestServed (test only)
+#include "stat_x64.h"                  // StatAdd (RqTestServed)
 
 namespace {
 constexpr uint64_t kSpinnerWakes = 20;
@@ -559,6 +761,7 @@ uint64_t gGo5 = 0;                    // the share phase's start (atomic)
 uint64_t gDone5 = 0;                  // threads of the phase that are done (atomic)
 uint64_t gSpinLoops = 0, gParkRuns = 0;
 uint64_t gShare[8] = {};
+[[maybe_unused]] constexpr uint64_t kWorkerRequestUs = 1000;  // an ordinary thread's request (kSliceUs)
 uint64_t gDirtyRounds = 0;
 uint64_t gHoldMask = ~uint64_t{0};
 bool gHoldMxcsrOk = false, gDirtyMxcsrOk = false;
@@ -568,10 +771,10 @@ uint64_t Now() { return rdtsc(); }
 uint64_t Ms(uint64_t ms) { return gTicksPerSecond / 1000 * ms; }
 
 [[noreturn]] void Exit5() {
-  __atomic_add_fetch(&gDone5, 1, __ATOMIC_RELEASE);
+  Xadd64(W(&gDone5), 1);
   SccTcb* self;
   __asm__ volatile("movq %%fs:0, %0" : "=r"(self));
-  __atomic_store_n(&self->exited, 1, __ATOMIC_RELEASE);
+  OrdStore64(W(&self->exited), 1);
   reinterpret_cast<ExitThreadFn>(const_cast<void*>(Routine(kSccRtExitThread)))();
   for (;;) {
   }
@@ -579,8 +782,8 @@ uint64_t Ms(uint64_t ms) { return gTicksPerSecond / 1000 * ms; }
 
 // Spins without a routine call until the phase stops.
 [[noreturn]] KRAKEN_SCC_ABI void Spinner(uint64_t) {
-  while (__atomic_load_n(&gStop5, __ATOMIC_ACQUIRE) == 0) {
-    __atomic_store_n(&gSpinLoops, gSpinLoops + 1, __ATOMIC_RELAXED);
+  while (OrdLoad64(W(&gStop5)) == 0) {
+    OrdStore64(W(&gSpinLoops), gSpinLoops + 1);
   }
   Exit5();
 }
@@ -588,20 +791,32 @@ uint64_t Ms(uint64_t ms) { return gTicksPerSecond / 1000 * ms; }
 // Parks; each wake counts once, until the phase stops.
 [[noreturn]] KRAKEN_SCC_ABI void Parker(uint64_t) {
   auto park = reinterpret_cast<ParkFn>(const_cast<void*>(Routine(kSccRtPark)));
-  while (__atomic_load_n(&gStop5, __ATOMIC_ACQUIRE) == 0) {
+  while (OrdLoad64(W(&gStop5)) == 0) {
     park();
-    __atomic_add_fetch(&gParkRuns, 1, __ATOMIC_RELEASE);
+    Xadd64(W(&gParkRuns), 1);
   }
   Exit5();
 }
 
 // A CPU-bound thread of the share phase: counts loops from go to stop.
 [[noreturn]] KRAKEN_SCC_ABI void Worker(uint64_t i) {
-  while (__atomic_load_n(&gGo5, __ATOMIC_ACQUIRE) == 0) {
+  SccTcb* self;
+  __asm__ volatile("movq %%fs:0, %0" : "=r"(self));
+#if KRAKEN_THREAD_NEG == 19 || KRAKEN_THREAD_NEG == 20
+  // THREAD_NEG=charge_4x / charge_2x: worker 0 is the one the run queue
+  // charges four or two times (KRAKEN_RQ_MUTANT=9 / 10 key on this weight).
+  if (i == 0) ThreadSetSched(self, kRqW0 + 1, kWorkerRequestUs);
+#endif
+  while (OrdLoad64(W(&gGo5)) == 0) {
   }
-  while (__atomic_load_n(&gStop5, __ATOMIC_ACQUIRE) == 0) {
-    __atomic_store_n(&gShare[i], gShare[i] + 1, __ATOMIC_RELAXED);
+  // Its charged service from here on: the run queue adds each charge's TSC
+  // ticks to gRqTestServed[i] once its node is listed (sched_eevdf.h, test
+  // only), the real service, not the virtual time it moves.
+  OrdStore64(reinterpret_cast<uint64_t*>(&gRqTestNode[i]), reinterpret_cast<uint64_t>(&self->rq));
+  while (OrdLoad64(W(&gStop5)) == 0) {
+    OrdStore64(W(&gShare[i]), gShare[i] + 1);
   }
+  OrdStore64(reinterpret_cast<uint64_t*>(&gRqTestNode[i]), 0);
   Exit5();
 }
 
@@ -612,7 +827,7 @@ uint64_t Ms(uint64_t ms) { return gTicksPerSecond / 1000 * ms; }
   gHoldMask = ThreadTestYmmHold(gPattern, &gDirtyRounds, 1000);
   gHoldMxcsrOk = GetMxcsr() == kMxcsr[0];
   SetMxcsr(0x1F80);
-  __atomic_store_n(&gStop5, 1, __ATOMIC_RELEASE);
+  OrdStore64(W(&gStop5), 1);
   Exit5();
 }
 
@@ -627,7 +842,7 @@ uint64_t Ms(uint64_t ms) { return gTicksPerSecond / 1000 * ms; }
 // Spins (no routine call) until *p >= want or ms milliseconds pass.
 bool SpinUntil(const uint64_t* p, uint64_t want, uint64_t ms) {
   uint64_t end = Now() + Ms(ms);
-  while (__atomic_load_n(p, __ATOMIC_ACQUIRE) < want) {
+  while (OrdLoad64(W(p)) < want) {
     if (Now() >= end) return false;
   }
   return true;
@@ -680,8 +895,8 @@ KRAKEN_SCC_ABI void ThreadSelfTest5Main(SccTcb* me, const SccStartBlock*) {
     unpark(p.second);
     woken = SpinUntil(&gParkRuns, i + 1, 500);
   }
-  uint64_t spun = __atomic_load_n(&gSpinLoops, __ATOMIC_ACQUIRE);
-  __atomic_store_n(&gStop5, 1, __ATOMIC_RELEASE);
+  uint64_t spun = OrdLoad64(W(&gSpinLoops));
+  OrdStore64(W(&gStop5), 1);
   unpark(p.second);
   bool done = SpinUntil(&gDone5, 2, 2000);
   uint64_t c1[2] = {spun, gParkRuns};
@@ -690,26 +905,52 @@ KRAKEN_SCC_ABI void ThreadSelfTest5Main(SccTcb* me, const SccStartBlock*) {
         "a spinner and a parked thread both progress beside main");
 
   // 2. n CPU-bound threads, n = 2, 4, 8, for 200 ms beside main: each one's
-  // loop count within [1/2, 3/2] of their mean.
+  // charged service near their mean (the bands below).
   bool shares = true;
+#if defined(KRAKEN_THREADS_SMP) && KRAKEN_THREADS_SMP
+  // The workers stay on main's CPU (spawn placement's test-only switch), so
+  // that this one-CPU predicate is the one checked.
+  OrdStore64(&gSpawnLocalTest, 1);
+#endif
   for (uint64_t n = 2; n <= 8; n *= 2) {
     gStop5 = gDone5 = gGo5 = 0;
-    for (uint64_t i = 0; i < 8; ++i) gShare[i] = 0;
+    for (uint64_t i = 0; i < 8; ++i) {
+      gShare[i] = 0;
+      OrdStore64(&gRqTestServed[i], 0);
+    }
     for (uint64_t i = 0; i < n; ++i) shares = start(&Worker, i).first && shares;
-    __atomic_store_n(&gGo5, 1, __ATOMIC_RELEASE);
+    OrdStore64(W(&gGo5), 1);
     uint64_t end = Now() + Ms(200);
     while (Now() < end) {
     }
-    __atomic_store_n(&gStop5, 1, __ATOMIC_RELEASE);
+    OrdStore64(W(&gStop5), 1);
     uint64_t snap[8], sum = 0;
-    for (uint64_t i = 0; i < n; ++i) sum += snap[i] = __atomic_load_n(&gShare[i], __ATOMIC_RELAXED);
+    for (uint64_t i = 0; i < n; ++i) sum += snap[i] = OrdLoad64(W(&gShare[i]));
     shares = SpinUntil(&gDone5, n, 2000) && shares;
+    // The check: each worker's charged service (the TSC ticks the run queue
+    // charged it, counted apart from the virtual times) within 1/10 of
+    // their mean for 2 and 1/4 for 4; for 8 only that none is under half
+    // the mean (an emulator's host can deschedule a CPU while a thread is
+    // charged: that inflates the current one's charge, and with 8 the
+    // phase is too short to even it out). The loop counts are printed, not
+    // checked: work done per charged tick varies the same way.
+    uint64_t served[8], served_sum = 0;
+    for (uint64_t i = 0; i < n; ++i) served_sum += served[i] = OrdLoad64(&gRqTestServed[i]);
+    const uint64_t served_mean = served_sum / n;
+    for (uint64_t i = 0; i < n; ++i)
+      shares = shares && (n == 2   ? 10 * served[i] >= 9 * served_mean && 10 * served[i] <= 11 * served_mean
+                          : n == 4 ? 4 * served[i] >= 3 * served_mean && 4 * served[i] <= 5 * served_mean
+                                   : 2 * served[i] >= served_mean);
+    shares = shares && served_mean > 0;
+    DisplayCounts(n == 2 ? "charged of 2" : n == 4 ? "charged of 4" : "charged of 8", served, n);
     uint64_t mean = sum / n;
-    for (uint64_t i = 0; i < n; ++i) shares = shares && 2 * snap[i] >= mean && 2 * snap[i] <= 3 * mean;
-    shares = shares && mean > 0;
+    (void)mean;  // the loop counts: printed below, a diagnostic
     DisplayCounts(n == 2 ? "shares of 2" : n == 4 ? "shares of 4" : "shares of 8", snap, n);
   }
-  Check(shares, "2, 4 and 8 CPU-bound threads: each within [1/2, 3/2] of the mean");
+#if defined(KRAKEN_THREADS_SMP) && KRAKEN_THREADS_SMP
+  OrdStore64(&gSpawnLocalTest, 0);
+#endif
+  Check(shares, "2, 4 and 8 CPU-bound threads: each one's charged service within 1/10 (2), 1/4 (4) of the mean, none under 1/2 (8)");
 
   // 3. Registers across preemption: the holder keeps ymm0-15, rbx, rbp and
   // r8-r15 and its MXCSR while the dirtier changes them all, 1000 rounds.
@@ -727,7 +968,7 @@ KRAKEN_SCC_ABI void ThreadSelfTest5Main(SccTcb* me, const SccStartBlock*) {
         "ymm0-15, rbx, rbp, r8-r15 and MXCSR kept across preemptions");
 
   // 4. The counts: preemptions at slices' ends (wakes preempt only when the
-  // woken thread's deadline is the earliest: selftest 6 requires
+  // woken thread's deadline is the earliest; selftest 6 requires
   // those); every save area back (all the others have exited; main runs).
   uint64_t slice = readgsqword(offsetof(Cpu, preempt_slice));
   uint64_t wake = readgsqword(offsetof(Cpu, preempt_wake));
@@ -737,6 +978,18 @@ KRAKEN_SCC_ABI void ThreadSelfTest5Main(SccTcb* me, const SccStartBlock*) {
         "preemptions at slices' ends counted, every save area back in the pool");
   DisplayString(gFailures == 0 ? "threads: selftest5 ok\n" : "threads: selftest5 FAILED\n");
   exit_process(gFailures);
+}
+
+/* The served-count hook (sched_eevdf.h, KRAKEN_RQ_TEST_SERVED): each charge's
+   ticks added to the listed node's count, on the charging CPU with interrupts
+   masked (RqCharge's callers). The share phase's workers and main all stay on
+   main's CPU (gSpawnLocalTest), so only that CPU writes the counts: one ADD
+   each (StatAdd), which no interrupt on it can split; main reads them with
+   OrdLoad64. */
+void RqTestServed(const RqNode* c, uint64_t dt) {
+  for (unsigned i = 0; i < kRqTestNodes; ++i)
+    if (OrdLoad64(reinterpret_cast<const uint64_t*>(&gRqTestNode[i])) == reinterpret_cast<uint64_t>(c))
+      StatAdd(&gRqTestServed[i], dt);
 }
 #endif
 
@@ -764,7 +1017,7 @@ SccTcb* TcbOf(uint64_t id) { return reinterpret_cast<SccTcb*>(id & ~kColourMask)
 void Park() { reinterpret_cast<ParkFn>(const_cast<void*>(Routine(kSccRtPark)))(); }
 
 [[noreturn]] void Exit6() {
-  __atomic_fetch_add(&gDone6, 1, __ATOMIC_RELEASE);
+  Xadd64(W(&gDone6), 1);
   reinterpret_cast<ExitThreadFn>(const_cast<void*>(Routine(kSccRtExitThread)))();
   for (;;) {
   }
@@ -772,14 +1025,14 @@ void Park() { reinterpret_cast<ParkFn>(const_cast<void*>(Routine(kSccRtPark)))()
 
 // Main's wake, from a thread or from the timer interrupt.
 void WakeMain() {
-  __atomic_store_n(&gMainWake6, 1, __ATOMIC_RELEASE);
+  OrdStore64(W(&gMainWake6), 1);
   ThreadUnparkTcb(gMain6);
 }
 void WakeMainFire(TimerEntry*) { WakeMain(); }
 
 // Main parks until WakeMain (a stale permit only makes it look again).
 void MainWait() {
-  while (__atomic_load_n(&gMainWake6, __ATOMIC_ACQUIRE) == 0) Park();
+  while (OrdLoad64(W(&gMainWake6)) == 0) Park();
   gMainWake6 = 0;
 }
 
@@ -793,10 +1046,10 @@ void MainSleep(uint64_t ms) {
 
 // A CPU-bound thread: counts loops from go to stop.
 [[noreturn]] KRAKEN_SCC_ABI void Worker6(uint64_t i) {
-  while (__atomic_load_n(&gGo6, __ATOMIC_ACQUIRE) == 0) {
+  while (OrdLoad64(W(&gGo6)) == 0) {
   }
-  while (__atomic_load_n(&gStop6, __ATOMIC_ACQUIRE) == 0) {
-    __atomic_store_n(&gCount6[i], gCount6[i] + 1, __ATOMIC_RELAXED);
+  while (OrdLoad64(W(&gStop6)) == 0) {
+    OrdStore64(W(&gCount6[i]), gCount6[i] + 1);
   }
   Exit6();
 }
@@ -811,8 +1064,9 @@ void SleeperFire(TimerEntry*) { ThreadUnparkTcb(gSleeper); }
   e.fire = &SleeperFire;
   TimerInsert(&e, rdtsc() + Ms(500));
   Park();
-  uint64_t other0 = gCount6[0], end = rdtsc() + Ms(100), loops = 0;
-  while (rdtsc() < end) __atomic_store_n(&gSleepLoops, ++loops, __ATOMIC_RELAXED);
+  uint64_t other0 = gCount6[0], end = rdtsc() + Ms(100);
+  // The same load and store per loop as Worker6, so the two counts compare.
+  while (rdtsc() < end) OrdStore64(W(&gSleepLoops), OrdLoad64(W(&gSleepLoops)) + 1);
   gSleepOther = gCount6[0] - other0;
   WakeMain();
   Exit6();
@@ -873,9 +1127,9 @@ void Reset6() {
 
 // Stops the workers and waits (spinning) for n threads to have exited.
 bool StopAll(uint64_t n) {
-  __atomic_store_n(&gStop6, 1, __ATOMIC_RELEASE);
+  OrdStore64(W(&gStop6), 1);
   uint64_t end = rdtsc() + Ms(5000);
-  while (__atomic_load_n(&gDone6, __ATOMIC_ACQUIRE) < n) {
+  while (OrdLoad64(W(&gDone6)) < n) {
     if (rdtsc() > end) return false;
   }
   return true;
@@ -913,7 +1167,7 @@ KRAKEN_SCC_ABI void ThreadSelfTest6Main(SccTcb* me, const SccStartBlock*) {
   Reset6();
   bool ok = true;
   for (uint64_t i = 0; i < 3; ++i) ok = Start6(&Worker6, i, kRqW0 << i) != nullptr && ok;
-  __atomic_store_n(&gGo6, 1, __ATOMIC_RELEASE);
+  OrdStore64(W(&gGo6), 1);
   MainSleep(2000);
   uint64_t snap[3], sum = 0;
   for (uint64_t i = 0; i < 3; ++i) sum += snap[i] = gCount6[i];
@@ -930,7 +1184,7 @@ KRAKEN_SCC_ABI void ThreadSelfTest6Main(SccTcb* me, const SccStartBlock*) {
   t_phase[1] = rdtsc();
   Reset6();
   ok = Start6(&Worker6, 0, kRqW0) != nullptr;
-  __atomic_store_n(&gGo6, 1, __ATOMIC_RELEASE);
+  OrdStore64(W(&gGo6), 1);
   gSleeper = Start6(&Sleeper6, 0, kRqW0);
   ok = gSleeper != nullptr && ok;
   MainWait();
@@ -944,7 +1198,7 @@ KRAKEN_SCC_ABI void ThreadSelfTest6Main(SccTcb* me, const SccStartBlock*) {
   Reset6();
   ok = true;
   for (uint64_t i = 0; i < kWorkers; ++i) ok = Start6(&Worker6, i, kRqW0) != nullptr && ok;
-  __atomic_store_n(&gGo6, 1, __ATOMIC_RELEASE);
+  OrdStore64(W(&gGo6), 1);
   uint64_t wake_preempt0 = readgsqword(offsetof(Cpu, preempt_wake));
   gDriver = Start6(&Driver6, 0, kRqW0);
   ok = gDriver != nullptr && ok;
@@ -969,7 +1223,7 @@ KRAKEN_SCC_ABI void ThreadSelfTest6Main(SccTcb* me, const SccStartBlock*) {
   Reset6();
   gFires = 0;
   ok = Start6(&Worker6, 0, kRqW0) != nullptr;
-  __atomic_store_n(&gGo6, 1, __ATOMIC_RELEASE);
+  OrdStore64(W(&gGo6), 1);
   wake_preempt0 = readgsqword(offsetof(Cpu, preempt_wake));
   gDriver = Start6(&Driver6, 1, kRqW0, 50);
   ok = gDriver != nullptr && ok;
@@ -1009,3 +1263,577 @@ KRAKEN_SCC_ABI void ThreadSelfTest6Main(SccTcb* me, const SccStartBlock*) {
   exit_process(gFailures);
 }
 #endif
+
+#if KRAKEN_THREAD_SELFTEST == 7
+extern Cpu gCpus[kMaxCpus];     // stub_x64.cc
+extern "C" uint32_t gCpuCount;  // stub_x64.cc: the CPUs started
+extern uint64_t gTicksPerSecond;  // stub_x64.cc
+
+namespace {
+constexpr uint64_t kRounds = 50;
+constexpr uint64_t kKids = 4;       // children per round
+constexpr uint64_t kBoundMs = 1000;  // a round's bound (test only)
+// A TCB object for a function taking one scalar word (as THREAD_SELFTEST=2).
+constexpr uint64_t kHeader = 3 | (kSccTcbFieldBytes / 8 + 1) << kHeaderNShift;
+
+// The round's words, shared between CPUs through the ordering routines.
+uint64_t gKidCpu[kKids], gKidRuns[kKids], gKidTcb[kKids];
+uint64_t gStarted = 0;     // children that ran their first statements
+uint64_t gDone = 0;        // threads of the round about to exit
+uint64_t gGo = 0;          // (b): both spawners spawn
+uint64_t gReady = 0;       // (b): the second spawner beside its spinner
+uint64_t gSpinStop = 0;    // (b): the spinners stop
+uint64_t gSpawner2Cpu = 0;
+uint64_t gAbort = 0;       // a bound passed: every wait gives up
+
+uint64_t Ms(uint64_t ms) { return gTicksPerSecond / 1000 * ms; }
+
+uint64_t gRound = 0;  // the round under way, for the abort's dump
+
+/* At the first abort: the round and each CPU's placement and scheduler
+   words (values only), and each child's TCB state, home and run count. */
+void AbortDump() {
+  DisplayString("threads: selftest7: abort in round ");
+  DisplayUint64(OrdLoad64(&gRound));
+  DisplayString("\n");
+  for (uint32_t j = 0; j < gCpuCount; ++j) {
+    Cpu& c = gCpus[j];
+    DisplayString("threads: selftest7:   cpu ");
+    DisplayUint64(j);
+    DisplayString(" idle ");
+    DisplayUint64(OrdLoad32(&c.idle));
+    DisplayString(" hand ");
+    DisplayUint64(OrdLoad64(reinterpret_cast<uint64_t*>(&c.hand_remote)));
+    DisplayString(" wake_remote ");
+    DisplayUint64(OrdLoad64(reinterpret_cast<uint64_t*>(&c.wake_remote)));
+    DisplayString(" pending ");
+    DisplayUint64(OrdLoad64(&c.ipi_pending[0]));
+    DisplayString(" current ");
+    DisplayUint64(OrdLoad64(reinterpret_cast<uint64_t*>(&c.current)));
+    DisplayString(" queued ");
+    DisplayUint64(OrdLoad64(reinterpret_cast<uint64_t*>(&c.rq.root)));
+    DisplayString(" taken ");
+    DisplayUint64(OrdLoad64(&c.ipi_taken[0]));
+    DisplayString("\n");
+  }
+  for (uint64_t i = 0; i < 4; ++i) {
+    const uint64_t t = OrdLoad64(&gKidTcb[i]) & ~uint64_t{0x0000700000000000};
+    DisplayString("threads: selftest7:   kid ");
+    DisplayUint64(i);
+    DisplayString(" tcb ");
+    DisplayUint64(t);
+    if (t != 0) {
+      const SccTcb* k = reinterpret_cast<const SccTcb*>(t);
+      DisplayString(" state ");
+      DisplayUint64(OrdLoad32(reinterpret_cast<const uint32_t*>(&k->state)));
+      DisplayString(" home ");
+      DisplayUint64(OrdLoad32(&k->cpu_home));
+    }
+    DisplayString(" runs ");
+    DisplayUint64(OrdLoad64(&gKidRuns[i]));
+    DisplayString(" cpu ");
+    DisplayUint64(OrdLoad64(&gKidCpu[i]));
+    DisplayString("\n");
+  }
+}
+
+// Waits until *w >= v (an OrdLoad64 each try) or the round's bound passes
+// (then the round is aborted); whether it got there.
+bool WaitAtLeast(uint64_t* w, uint64_t v, uint64_t since) {
+  while (OrdLoad64(w) < v) {
+    if (OrdLoad64(&gAbort) != 0) return false;
+    if (rdtsc() - since > Ms(kBoundMs)) {
+      if (Xchg64(&gAbort, 1) == 0) AbortDump();
+      return false;
+    }
+    cpu_relax();
+  }
+  return true;
+}
+
+// Whether every CPU but main's is in its idle wait, within the bound.
+bool OthersIdle(uint64_t since) {
+  for (uint32_t j = 0; j < gCpuCount; ++j) {
+    if (j == ThisCpuIndex()) continue;
+    while (OrdLoad32(&gCpus[j].idle) != 1) {
+      if (rdtsc() - since > Ms(kBoundMs)) return false;
+      cpu_relax();
+    }
+  }
+  return true;
+}
+
+[[noreturn]] void ExitSelf() {
+  Xadd64(&gDone, 1);
+  SccTcb* self;
+  __asm__ volatile("movq %%fs:0, %0" : "=r"(self));
+  OrdStore64(W(&self->exited), 1);
+  reinterpret_cast<ExitThreadFn>(const_cast<void*>(Routine(kSccRtExitThread)))();
+  for (;;) {
+  }
+}
+
+// Spawns entry(arg) as a unit's spawn does, but for the reservation count
+// (the rounds spawn more threads than a unit may make); its ThreadId, 0 if
+// refused.
+uint64_t SpawnOne(const void* entry, uint64_t arg) {
+  uint64_t tcb = reinterpret_cast<AllocTcbFn>(const_cast<void*>(Routine(kSccRtAllocTcb)))(kHeader, 1);
+  uint64_t top = reinterpret_cast<InitFn>(const_cast<void*>(Routine(kSccRtThreadInit)))(tcb);
+  int64_t index = reinterpret_cast<SpawnFn>(const_cast<void*>(Routine(kSccRtSpawn)))(
+      tcb, top, reinterpret_cast<uint64_t>(entry), arg, 0, 0);
+  return index > 0 ? tcb : 0;
+}
+
+/* A child i: its CPU and its run counted at its first statements, then it
+   spins until the round's children have all started, parks (main wakes
+   it) and exits. */
+[[noreturn]] KRAKEN_SCC_ABI void Kid(uint64_t i) {
+  // Its own id first: main wakes the children by these words once all have
+  // started, and a child can start before its spawner stores the id.
+  SccTcb* me;
+  __asm__ volatile("movq %%fs:0, %0" : "=r"(me));
+  OrdStore64(&gKidTcb[i], reinterpret_cast<uint64_t>(me));
+  OrdStore64(&gKidCpu[i], ThisCpuIndex());
+  Xadd64(&gKidRuns[i], 1);
+  Xadd64(&gStarted, 1);
+  WaitAtLeast(&gStarted, kKids, rdtsc());
+  reinterpret_cast<ParkFn>(const_cast<void*>(Routine(kSccRtPark)))();
+  ExitSelf();
+}
+
+// A spinner, so that its spawner's queue is not empty, until main stops it.
+[[noreturn]] KRAKEN_SCC_ABI void Spinner(uint64_t) {
+  while (OrdLoad64(&gSpinStop) == 0 && OrdLoad64(&gAbort) == 0) cpu_relax();
+  ExitSelf();
+}
+
+void SpawnKid(uint64_t i) { SpawnOne(reinterpret_cast<const void*>(&Kid), i); }
+
+/* (b)'s second spawner: a spinner beside it, then, at main's go, children 2
+   and 3. */
+[[noreturn]] KRAKEN_SCC_ABI void Spawner2(uint64_t) {
+  OrdStore64(&gSpawner2Cpu, ThisCpuIndex());
+  SpawnOne(reinterpret_cast<const void*>(&Spinner), 0);
+  Xadd64(&gReady, 1);
+  if (WaitAtLeast(&gGo, 1, rdtsc())) {
+    SpawnKid(2);
+    SpawnKid(3);
+  }
+  ExitSelf();
+}
+
+// Wakes every child, then waits for the round's threads (threads) to exit.
+bool EndRound(uint64_t threads, uint64_t since) {
+  auto unpark = reinterpret_cast<UnparkFn>(const_cast<void*>(Routine(kSccRtUnpark)));
+  bool ok = WaitAtLeast(&gStarted, kKids, since);
+  for (uint64_t i = 0; i < kKids; ++i) {
+    if (uint64_t t = OrdLoad64(&gKidTcb[i]); t != 0) unpark(t);
+  }
+  OrdStore64(&gSpinStop, 1);
+  return WaitAtLeast(&gDone, threads, since) && ok;
+}
+
+void ResetRound() {
+  for (uint64_t i = 0; i < kKids; ++i) {
+    OrdStore64(&gKidCpu[i], ~uint64_t{0});
+    OrdStore64(&gKidRuns[i], 0);
+    OrdStore64(&gKidTcb[i], 0);
+  }
+  OrdStore64(&gStarted, 0);
+  OrdStore64(&gDone, 0);
+  OrdStore64(&gGo, 0);
+  OrdStore64(&gReady, 0);
+  OrdStore64(&gSpinStop, 0);
+  OrdStore64(&gSpawner2Cpu, ~uint64_t{0});
+}
+
+// Whether every child ran exactly once.
+bool RanOnce() {
+  bool ok = true;
+  for (uint64_t i = 0; i < kKids; ++i) ok = ok && OrdLoad64(&gKidRuns[i]) == 1;
+  return ok;
+}
+
+/* (c) The hand-over order, on the routines themselves (test words, not a
+   CPU's): a taker on another CPU and main as the pusher, as a CPU's drain
+   and a spawn are. The pusher pushes item i onto the test list
+   (HandPushRemote), then exchanges the test pending word with 1 (as
+   SendIpi does); if it was 0, it sets the taker's "IPI" flag. The taker,
+   whenever the flag is set, clears it and takes (IpiPendingClearThenTake2:
+   the pending clear, then the takes), and marks each item it took. With the
+   clear before the take, an item whose pusher found pending set is taken
+   by the take that follows that clear; so after each batch, once the
+   taker is quiet, no item is left on the list with no flag: a stranded
+   item is a failure, counted, and recovered by setting the flag. */
+constexpr uint64_t kOrderItems = 64, kOrderBatches = 400;
+alignas(64) SccTcb gOrderItem[kOrderItems];
+SccTcb* gOrderHand = nullptr;
+SccTcb* gOrderWake = nullptr;
+uint64_t gOrderPending = 0, gOrderFlag = 0, gOrderStop = 0, gOrderTaken = 0, gOrderTakes = 0;
+uint64_t gOrderQuiet = 0;  // the taker found the flag clear after its last take
+uint64_t gOrderCpu = ~uint64_t{0};
+
+[[noreturn]] KRAKEN_SCC_ABI void OrderTaker(uint64_t) {
+  OrdStore64(&gOrderCpu, ThisCpuIndex());
+  while (OrdLoad64(&gOrderStop) == 0) {
+    if (OrdLoad64(&gOrderFlag) == 0) {
+      OrdStore64(&gOrderQuiet, 1);
+      cpu_relax();
+      continue;
+    }
+    OrdStore64(&gOrderQuiet, 0);
+    Xchg64(&gOrderFlag, 0);  // locked: the quiet word's 0 is visible before the flag reads 0
+    SccTcb* hand;
+    IpiPendingClearThenTake2(&gOrderPending, &gOrderWake, &gOrderHand, &hand);
+    uint64_t n = 0;
+    for (SccTcb* t = hand; t != nullptr; t = t->wake_next) ++n;
+    Xadd64(&gOrderTaken, n);
+    Xadd64(&gOrderTakes, 1);
+  }
+  ExitSelf();
+}
+
+// One batch: kOrderItems pushes, then a wait until all are taken or the
+// taker is quiet with items left and no flag (stranded). Whether none was.
+bool OrderBatch() {
+  const uint64_t base = OrdLoad64(&gOrderTaken);
+  for (uint64_t i = 0; i < kOrderItems; ++i) {
+    HandPushRemote(&gOrderHand, &gOrderItem[i]);
+    if (Xchg64(&gOrderPending, 1) == 0) OrdStore64(&gOrderFlag, 1);
+    for (uint64_t k = 0; k < (i & 63); ++k) cpu_relax();  // vary the phase
+  }
+  const uint64_t since = rdtsc();
+  while (OrdLoad64(&gOrderTaken) < base + kOrderItems) {
+    // Stranded: the flag is clear, then the taker is quiet (it read the flag
+    // clear after counting its last take), and items are still untaken. The
+    // flag is read first: a quiet word read after a clear flag is not older
+    // than the taker's exchange that cleared it.
+    if (rdtsc() - since > Ms(10) && OrdLoad64(&gOrderFlag) == 0 && OrdLoad64(&gOrderQuiet) == 1 &&
+        OrdLoad64(&gOrderTaken) < base + kOrderItems) {
+      OrdStore64(&gOrderFlag, 1);  // recover the stranded items
+      WaitAtLeast(&gOrderTaken, base + kOrderItems, rdtsc());
+      return false;
+    }
+    cpu_relax();
+  }
+  return true;
+}
+
+// Whether no two children share a CPU, but for the CPUs a and b.
+bool DistinctBut(uint64_t a, uint64_t b) {
+  for (uint64_t i = 0; i < kKids; ++i) {
+    for (uint64_t k = i + 1; k < kKids; ++k) {
+      const uint64_t c = OrdLoad64(&gKidCpu[i]);
+      if (c == OrdLoad64(&gKidCpu[k]) && c != a && c != b) return false;
+    }
+  }
+  return true;
+}
+#if defined(KRAKEN_SPAWN_STORM) && KRAKEN_SPAWN_STORM
+/* SPAWN_STORM=1 (with THREAD_SELFTEST=7; 2 CPUs or more): the storm mode in
+ * place of the rounds. Spawner threads run on every CPU (one placed on each
+ * CPU while the others are idle, kStormHot more on main's, so that most
+ * spawns stay on one home; all start at one go)
+ * and spawn continuously until kStormSpawns storm threads have been made,
+ * with no quiet rounds; each storm thread spawns one more while fewer than
+ * kStormLive are alive. Storm thread i records its run at its first
+ * statements, wakes storm thread i - kStormWindow (most of these wakes go to
+ * another CPU's home), spawns, parks, and exits once woken; main wakes the
+ * last kStormWindow. The oracle is the rounds': every spawn accepted, every
+ * storm thread ran exactly once, every one was woken exactly once (one wake
+ * call each, counted before the unpark) and no park returned before its
+ * wake, every one exited (none lost), and the unit ends only when the live
+ * count reaches 0. A slot is
+ * never reused, so the storm holds kStormSpawns slots' pages to the end (the
+ * line "storm: TCB slots held"). SPAWN_NEG=drop_wake (thread_x64.cc,
+ * ThreadUnparkRemote) drops one remote wake once armed, a quarter of the way
+ * in (inside the runtime, after the wake call was counted): the exit check,
+ * and only it, must FAIL.
+ */
+}  // namespace
+#include "runtime_x64.h"  // SlotPages
+namespace {
+constexpr uint64_t kStormSpawns = 8192;   // storm threads in all (each holds its slot to the end)
+constexpr uint64_t kStormWindow = 16;     // storm thread i wakes storm thread i - kStormWindow
+constexpr uint64_t kStormLive = 64;       // storm threads alive at once, before a spawn (> kStormWindow)
+constexpr uint64_t kStormHot = 4;         // spawners beside main, on main's CPU
+constexpr uint64_t kStormStallMs = 5000;  // a wait that sees no progress this long aborts the storm (test only)
+
+// The storm's words, shared between CPUs through the ordering routines.
+uint64_t gStormTcb[kStormSpawns], gStormRuns[kStormSpawns], gStormWoken[kStormSpawns];
+uint64_t gStormRefusedId[kStormSpawns];  // 1: its spawn was refused, so it never starts
+uint64_t gStormNodesOn[kMaxCpus], gStormSpawnersOn[kMaxCpus];
+uint64_t gStormNext = 0;      // the next storm thread's number
+uint64_t gStormLive = 0;      // storm threads numbered and not yet exited
+uint64_t gStormStarted = 0, gStormExited = 0, gStormSpawned = 0, gStormRefused = 0;
+uint64_t gStormWakes = 0, gStormSpawnersDone = 0, gStormAbort = 0;
+uint64_t gStormGo = 0;        // main: every spawner placed, the storm starts
+uint64_t gStormUnwoken = 0;   // parks that returned before their storm thread's wake
+
+// Waits until *w >= v; gives up (and aborts the storm) when *w has not
+// changed for kStormStallMs. Whether it got there.
+bool StormWait(uint64_t* w, uint64_t v) {
+  uint64_t last = OrdLoad64(w), since = rdtsc();
+  for (;;) {
+    const uint64_t now = OrdLoad64(w);
+    if (now >= v) return true;
+    if (OrdLoad64(&gStormAbort) != 0) return false;
+    if (now != last) {
+      last = now;
+      since = rdtsc();
+    } else if (rdtsc() - since > Ms(kStormStallMs)) {
+      Xchg64(&gStormAbort, 1);
+      return false;
+    }
+    cpu_relax();
+  }
+}
+
+// Takes the next storm thread's number while fewer than kStormLive are
+// alive (a soft bound: takers race); whether it got one.
+bool StormTake(uint64_t* id) {
+  if (OrdLoad64(&gStormLive) >= kStormLive) return false;
+  const uint64_t i = Xadd64(&gStormNext, 1);
+  if (i >= kStormSpawns) return false;
+  Xadd64(&gStormLive, 1);
+  *id = i;
+  return true;
+}
+
+[[noreturn]] KRAKEN_SCC_ABI void StormNode(uint64_t id);
+
+void StormSpawn(uint64_t id) {
+  if (SpawnOne(reinterpret_cast<const void*>(&StormNode), id) != 0) {
+    Xadd64(&gStormSpawned, 1);
+  } else {
+    // Marked, so that its waker gives up on it at once ("every spawn
+    // accepted" fails) instead of waiting out the stall bound.
+    OrdStore64(&gStormRefusedId[id], 1);
+    Xadd64(&gStormRefused, 1);
+    Xadd64(&gStormLive, ~uint64_t{0});
+  }
+}
+
+// Wakes storm thread i once its id is known (it may not have parked yet:
+// its park then returns at once).
+void StormWake(uint64_t i) {
+  // Its id first appears at its first statement; wait for that (a spin:
+  // when i shares this CPU, it runs once a slice's end preempts this kernel-
+  // code test thread). A refused spawn never starts: no wake.
+  const uint64_t since = rdtsc();
+  while (OrdLoad64(&gStormTcb[i]) == 0) {
+    if (OrdLoad64(&gStormAbort) != 0 || OrdLoad64(&gStormRefusedId[i]) != 0) return;
+    if (rdtsc() - since > Ms(kStormStallMs)) {
+      Xchg64(&gStormAbort, 1);
+      return;
+    }
+    cpu_relax();
+  }
+  // Counted before the unpark (a locked add), so a park that returns
+  // because of this wake finds the count already 1.
+  Xadd64(&gStormWoken[i], 1);
+  Xadd64(&gStormWakes, 1);
+  reinterpret_cast<UnparkFn>(const_cast<void*>(Routine(kSccRtUnpark)))(OrdLoad64(&gStormTcb[i]));
+}
+
+[[noreturn]] KRAKEN_SCC_ABI void StormNode(uint64_t id) {
+  SccTcb* me;
+  __asm__ volatile("movq %%fs:0, %0" : "=r"(me));
+  OrdStore64(&gStormTcb[id], reinterpret_cast<uint64_t>(me));
+  Xadd64(&gStormRuns[id], 1);
+  Xadd64(&gStormNodesOn[ThisCpuIndex()], 1);
+  Xadd64(&gStormStarted, 1);
+#if defined(KRAKEN_SPAWN_NEG) && KRAKEN_SPAWN_NEG == 6
+  if (id == kStormSpawns / 4) OrdStore64(&gSpawnNegDropArm, 1);  // the next remote wake is dropped
+#endif
+  if (id >= kStormWindow) StormWake(id - kStormWindow);
+  uint64_t c;
+  if (StormTake(&c)) StormSpawn(c);
+  reinterpret_cast<ParkFn>(const_cast<void*>(Routine(kSccRtPark)))();
+  if (OrdLoad64(&gStormWoken[id]) == 0) Xadd64(&gStormUnwoken, 1);
+  Xadd64(&gStormLive, ~uint64_t{0});
+  Xadd64(&gStormExited, 1);
+  reinterpret_cast<ExitThreadFn>(const_cast<void*>(Routine(kSccRtExitThread)))();
+  for (;;) {
+  }
+}
+
+// A spawner: at main's go, spawns storm threads until all are numbered.
+[[noreturn]] KRAKEN_SCC_ABI void StormSpawner(uint64_t) {
+  Xadd64(&gStormSpawnersOn[ThisCpuIndex()], 1);
+  // Until the go, a spawner only spins: the other CPUs stay idle, so main's
+  // next spawner is placed on one of them.
+  while (OrdLoad64(&gStormGo) == 0) cpu_relax();
+  while (OrdLoad64(&gStormNext) < kStormSpawns && OrdLoad64(&gStormAbort) == 0) {
+    uint64_t c;
+    if (StormTake(&c)) {
+      StormSpawn(c);
+    } else {
+      cpu_relax();
+    }
+  }
+  Xadd64(&gStormSpawnersDone, 1);
+  reinterpret_cast<ExitThreadFn>(const_cast<void*>(Routine(kSccRtExitThread)))();
+  for (;;) {
+  }
+}
+
+[[noreturn]] void StormMain() {
+  const uint64_t n = gCpuCount, self = ThisCpuIndex();
+  const bool idle = OthersIdle(rdtsc());
+  const uint64_t t0 = rdtsc();
+  // One spawner per CPU: the first stays on main's CPU (its queue was
+  // empty), each next one takes an idle CPU (main's queue is not empty);
+  // then kStormHot more, which stay on main's CPU (no CPU is idle). The
+  // spawners spin until the go, so no storm thread takes an idle CPU first.
+  for (uint64_t j = 0; j < n + kStormHot; ++j) SpawnOne(reinterpret_cast<const void*>(&StormSpawner), 0);
+  const uint64_t spawners = n + kStormHot;
+  uint64_t placed = 0;
+  for (uint64_t j = 0; j < n; ++j) placed += OrdLoad64(&gStormSpawnersOn[j]);
+  while (placed < spawners && rdtsc() - t0 < Ms(kStormStallMs)) {
+    placed = 0;
+    for (uint64_t j = 0; j < n; ++j) placed += OrdLoad64(&gStormSpawnersOn[j]);
+    cpu_relax();
+  }
+  OrdStore64(&gStormGo, 1);
+  bool ok = StormWait(&gStormStarted, kStormSpawns);
+  for (uint64_t i = kStormSpawns - kStormWindow; i < kStormSpawns && OrdLoad64(&gStormAbort) == 0; ++i) StormWake(i);
+  ok = StormWait(&gStormExited, kStormSpawns) && ok;
+  ok = StormWait(&gStormSpawnersDone, spawners) && ok;
+  const uint64_t t1 = rdtsc();
+  bool once = true;
+  bool woken_once = true;
+  for (uint64_t i = 0; i < kStormSpawns; ++i) {
+    once = once && OrdLoad64(&gStormRuns[i]) == 1;
+    woken_once = woken_once && OrdLoad64(&gStormWoken[i]) == 1;
+  }
+  uint64_t cpus_spawning = 0, remote = 0;
+  for (uint64_t j = 0; j < n; ++j) {
+    cpus_spawning += OrdLoad64(&gStormSpawnersOn[j]) != 0;
+    remote += OrdLoad64(&gCpus[j].spawns_remote);
+    DisplayString("threads: selftest7: storm: cpu ");
+    DisplayUint64(j);
+    DisplayString(j == self ? " (main's) spawners " : " spawners ");
+    DisplayUint64(OrdLoad64(&gStormSpawnersOn[j]));
+    DisplayString(", storm threads ");
+    DisplayUint64(OrdLoad64(&gStormNodesOn[j]));
+    DisplayString("\n");
+  }
+  DisplayString("threads: selftest7: storm: spawned ");
+  DisplayUint64(OrdLoad64(&gStormSpawned));
+  DisplayString(" of ");
+  DisplayUint64(kStormSpawns);
+  DisplayString(", refused ");
+  DisplayUint64(OrdLoad64(&gStormRefused));
+  DisplayString(", started ");
+  DisplayUint64(OrdLoad64(&gStormStarted));
+  DisplayString(", wakes ");
+  DisplayUint64(OrdLoad64(&gStormWakes));
+  DisplayString(", parks returned unwoken ");
+  DisplayUint64(OrdLoad64(&gStormUnwoken));
+  DisplayString(", exited ");
+  DisplayUint64(OrdLoad64(&gStormExited));
+  DisplayString(", spawns handed to another CPU ");
+  DisplayUint64(remote);
+  DisplayString(", ms ");
+  DisplayUint64((t1 - t0) / Ms(1));
+  DisplayString("\n");
+  DisplayString("threads: selftest7: storm: TCB slots held to the end ");
+  DisplayUint64(OrdLoad64(&gStormSpawned));
+  DisplayString(", pages per slot ");
+  DisplayUint64(SlotPages());
+  DisplayString(", KiB ");
+  DisplayUint64(OrdLoad64(&gStormSpawned) * SlotPages() * 4);
+  DisplayString("\n");
+#if defined(KRAKEN_SPAWN_NEG) && KRAKEN_SPAWN_NEG == 6
+  DisplayString("threads: selftest7: storm: drop_wake: remote wakes dropped ");
+  DisplayUint64(OrdLoad64(&gSpawnNegDropped));
+  DisplayString("\n");
+#endif
+  Check(n >= 2, "storm: 2 CPUs or more in the scheduler");
+  Check(idle, "storm: started with the other CPUs in their idle wait");
+  Check(cpus_spawning == n, "storm: spawner threads on every CPU");
+  Check(OrdLoad64(&gStormSpawned) == kStormSpawns && OrdLoad64(&gStormRefused) == 0,
+        "storm: every spawn accepted");
+  Check(once, "storm: every storm thread ran exactly once");
+  Check(woken_once && OrdLoad64(&gStormWakes) == kStormSpawns && OrdLoad64(&gStormUnwoken) == 0,
+        "storm: every storm thread woken exactly once, no park returned before its wake");
+  Check(ok && OrdLoad64(&gStormExited) == kStormSpawns, "storm: every storm thread exited, none lost");
+  DisplayString(gFailures == 0 ? "threads: selftest7 ok\n" : "threads: selftest7 FAILED\n");
+  if (gFailures != 0) reinterpret_cast<ExitFn>(const_cast<void*>(Routine(kSccRtExitProcess)))(gFailures);
+  // The unit ends when the live count reaches 0: main is the last thread.
+  reinterpret_cast<ExitThreadFn>(const_cast<void*>(Routine(kSccRtExitThread)))();
+  for (;;) {
+  }
+}
+#endif  // KRAKEN_SPAWN_STORM
+}  // namespace
+
+KRAKEN_SCC_ABI void ThreadSelfTest7Main(SccTcb*, const SccStartBlock*) {
+  const uint64_t self = ThisCpuIndex();
+#if defined(KRAKEN_SPAWN_STORM) && KRAKEN_SPAWN_STORM
+  StormMain();
+#endif
+  uint64_t burst_ok = 0, pair_ok = 0, once_ok = 0, ends_ok = 0, idle_ok = 0;
+  for (uint64_t r = 0; r < 2 * kRounds && OrdLoad64(&gAbort) == 0; ++r) {
+    OrdStore64(&gRound, r);
+    ResetRound();
+    const uint64_t since = rdtsc();
+    idle_ok += OthersIdle(since);
+    bool end;
+    if (r % 2 == 0) {
+      // (a) Burst: main's queue is empty, so child 0 stays here.
+      for (uint64_t i = 0; i < kKids; ++i) SpawnKid(i);
+      end = EndRound(kKids, since);
+      burst_ok += DistinctBut(~uint64_t{0}, ~uint64_t{0});
+    } else {
+      // (b) Two spawners, each beside a spinner.
+      SpawnOne(reinterpret_cast<const void*>(&Spinner), 0);
+      SpawnOne(reinterpret_cast<const void*>(&Spawner2), 0);
+      end = WaitAtLeast(&gReady, 1, since);
+      OrdStore64(&gGo, 1);
+      SpawnKid(0);
+      SpawnKid(1);
+      // The children, two spinners and the second spawner.
+      end = EndRound(kKids + 3, since) && end;
+      pair_ok += DistinctBut(self, OrdLoad64(&gSpawner2Cpu));
+    }
+    ends_ok += end;
+    once_ok += RanOnce();
+  }
+  // (c) The hand-over order: a spinner keeps main's queue non-empty, so the
+  // taker is placed on another CPU.
+  ResetRound();
+  SpawnOne(reinterpret_cast<const void*>(&Spinner), 0);
+  SpawnOne(reinterpret_cast<const void*>(&OrderTaker), 0);
+  bool order_on2 = false;
+  uint64_t stranded = 0;
+  {
+    const uint64_t since = rdtsc();
+    while (OrdLoad64(&gOrderCpu) == ~uint64_t{0} && rdtsc() - since < Ms(kBoundMs)) cpu_relax();
+    order_on2 = OrdLoad64(&gOrderCpu) != ~uint64_t{0} && OrdLoad64(&gOrderCpu) != self;
+    for (uint64_t b = 0; b < kOrderBatches && order_on2; ++b) stranded += !OrderBatch();
+    OrdStore64(&gOrderStop, 1);
+    OrdStore64(&gSpinStop, 1);
+    WaitAtLeast(&gDone, 2, rdtsc());
+  }
+  DisplayString("threads: selftest7: hand-over order: batches ");
+  DisplayUint64(kOrderBatches);
+  DisplayString(", takes ");
+  DisplayUint64(OrdLoad64(&gOrderTakes));
+  DisplayString(", stranded ");
+  DisplayUint64(stranded);
+  DisplayString("\n");
+  Check(gCpuCount >= kKids, "4 CPUs or more in the scheduler");
+  Check(idle_ok == 2 * kRounds, "every round started with the other CPUs in their idle wait");
+  Check(ends_ok == 2 * kRounds, "every round's threads started, woke and exited within the bound");
+  Check(once_ok == 2 * kRounds, "every child ran exactly once");
+  Check(burst_ok == kRounds, "burst: one child per CPU, all on distinct CPUs");
+  Check(pair_ok == kRounds, "two spawners: no two children on one CPU but the spawners'");
+  Check(order_on2 && stranded == 0, "hand-over order: no pushed item left untaken with no wake, taker on another CPU");
+  DisplayString(gFailures == 0 ? "threads: selftest7 ok\n" : "threads: selftest7 FAILED\n");
+  if (gFailures != 0) reinterpret_cast<ExitFn>(const_cast<void*>(Routine(kSccRtExitProcess)))(gFailures);
+  // The unit ends when the live count reaches 0: main is the last thread.
+  reinterpret_cast<ExitThreadFn>(const_cast<void*>(Routine(kSccRtExitThread)))();
+}
+#endif  // KRAKEN_THREAD_SELFTEST == 7

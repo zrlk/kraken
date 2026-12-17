@@ -284,3 +284,52 @@ DbGpEntry:
   add qword [rsp], 2
   mov qword [rel gDbGpHit], 1
   iretq
+
+; The flushes before the cold rows and the DRAM rows: CLFLUSH of each line,
+; then MFENCE, in one routine, so the fence comes after every flush (CLFLUSH
+; is ordered by MFENCE; SDM Vol. 2A, CLFLUSH) and the timed loads that follow
+; miss.
+        section .text
+        global DbFlushRangesFenced
+        global DbFlushLinesFenced
+
+; DbFlushRangesFenced(rcx: ranges, rdx: n): ranges is n pairs of qwords
+; (start, bytes); CLFLUSH of every 64-byte line that holds a byte of
+; [start, start + bytes) (one line if bytes is 0 and start is not aligned),
+; for each pair in turn; then MFENCE.
+DbFlushRangesFenced:
+  test rdx, rdx
+  jz .fence
+.range:
+  mov rax, [rcx]
+  mov r8, rax
+  add r8, [rcx + 8]          ; r8 := the end
+  and rax, -64               ; rax := start's line
+  jmp .test
+.line:
+  clflush [rax]
+  add rax, 64
+.test:
+  cmp rax, r8
+  jb .line
+  add rcx, 16
+  dec rdx
+  jnz .range
+.fence:
+  mfence
+  ret
+
+; DbFlushLinesFenced(rcx: lines, rdx: n): CLFLUSH of the line at each of the
+; n qword addresses at lines, in order; then MFENCE.
+DbFlushLinesFenced:
+  test rdx, rdx
+  jz .fence
+.line:
+  mov rax, [rcx]
+  clflush [rax]
+  add rcx, 8
+  dec rdx
+  jnz .line
+.fence:
+  mfence
+  ret

@@ -8,6 +8,8 @@
 #include "devmem_x64.h"  // DevMemPoolRange
 #include "gcroots_x64.h"
 #include "runtime_x64.h"  // SccTcb, KRAKEN_SCC_ABI
+#include "smp_ord_x64.h"  // LfenceRdtsc
+#include "stub.h"         // halt_forever
 #include "start.h"        // SccStartBlock
 #include "windows_x64.h"  // kSlotWindowBase, kSlotWindowBytes, kSlotStride, kTcbPrefix, kColourMask
 #include "x64.h"          // Cpu, readgsqword
@@ -21,7 +23,7 @@
 const SccStartBlock* SccGcStartBlock();
 
 // The routines the wrappers run after verifying (runtime_x64.cc).
-KRAKEN_SCC_ABI uint64_t SccRtAlloc(uint64_t h, uint64_t k, uint64_t u);
+extern "C" KRAKEN_SCC_ABI uint64_t SccRtAlloc(uint64_t h, uint64_t k, uint64_t u);
 KRAKEN_SCC_ABI void SccRtPrint(const uint8_t* p, uint64_t n);
 
 
@@ -38,7 +40,7 @@ constexpr uint64_t kHeaderField28 = (uint64_t{1} << 28) - 1;
 
 /* The header test (Scc/LAYOUT.md section 2, Scc.Obj.isHeader): a word is a
    header iff its low 3 bits are 111 and it is at least 2^8. No trace word
-   passes it (section 8): references and pinned addresses are 8-aligned or
+   passes it (by the trace word encoding): references and pinned addresses are 8-aligned or
    0, a niche slot is at most 6, a niche arm's index is below 256. O(1); it
    checks the word at base - 8 before the masks below read it. */
 constexpr uint64_t kHeaderTag = 7, kHeaderFloor = uint64_t{1} << kHeaderNShift;
@@ -317,7 +319,7 @@ static SccGcRootIter gIter, gPieceIter;
    innermost frame i with a < fp_i + 16 (its slots are below its saved fp
    and return address), its pc and fp; -1 above the outermost frame or if
    the chain leaves the stack. Frame 0 is at regs->pc with the thread's fp
-   (the thread is blocked in a routine, spec 3.3 case 2); frame i + 1 is at
+   (the thread is blocked in a routine: its saved registers); frame i + 1 is at
    [fp_i + 8] with fp [fp_i]. The chain rises, so it ends. */
 static int64_t FrameOf(const SccTcb* tcb, const SccGcThreadRegs* regs, uint64_t a,
                        uint64_t* pc, uint64_t* fp) {
@@ -393,10 +395,7 @@ static void CheckDerived(Collection* c, const SccGcRootLoc& l) {
 /* The time-stamp counter, ordered after earlier instructions (lfence). Under
    QEMU's TCG it counts emulated time, so only ratios and orders of
    magnitude mean anything there. */
-static uint64_t Cycles() {
-  __asm__ volatile("lfence" ::: "memory");
-  return __builtin_ia32_rdtsc();
-}
+static uint64_t Cycles() { return LfenceRdtsc(); }
 
 /* A walk that only visits the roots (it reads each root word), for timing
    the walk alone: its cycles, and the frames it walked in *frames. With
@@ -799,8 +798,8 @@ KRAKEN_SCC_ABI void SccGcVerifyPrint(const uint8_t* p, uint64_t n) {
    pointer and the return address into the stub (scc_rt_morestack: pushq
    %rbp; movq %rsp, %rbp; ...; call scc_rt_grow). The thread counts as
    blocked in a routine called from the stub: the walk's first frame is the
-   stub's call entry at that return address, with the stub's fp (spec 3.3
-   case 2, 7). Morestack itself has no root. Called by SccGcVerifyGrowEntry
+   stub's call entry at that return address, with the stub's fp (the blocked
+   case, at a grow stub's entry). Morestack itself has no root. Called by SccGcVerifyGrowEntry
    on the kernel stack, with the unit's callee-saved registers in tcb->gprs. */
 extern "C" KRAKEN_SCC_ABI void SccGcVerifyGrow(uint64_t fp) {
   HeapInit();
@@ -833,12 +832,12 @@ extern "C" KRAKEN_SCC_ABI void SccGcVerifyGrow(uint64_t fp) {
 
 /* Breakpoint collections (gcmark_x64.h): GC_VERIFY_BP (build.sh) lists text
    offsets of the unit, KRAKEN_GC_BP_SITES. SccGcBpInstall puts an int3 at
-   each before the unit runs (its text is mapped writable, stub_x64.cc,
-   LoadRawUnit) and points the IDT's vector 3 at SccGcBpEntry. A hit
-   collects for the thread running at the site's pc (spec 3.3 case 1: not
+   each before the unit runs (text is read-only, so under DisableWriteProtection,
+   KRAKEN_UNIT_TEXT_WRITE) and points the IDT's vector 3 at SccGcBpEntry. A hit
+   collects for the thread running at the site's pc (the trap case: not
    blocked, the trap frame's registers, sp and pc), on the interrupt stack
    (IST 1: SccGcBpInstall moves vector 3 there from the exceptions' IST 5),
-   then puts the byte back and resumes at the site: each site fires once. */
+   then puts the byte back (read back: "restored") and resumes there: each site fires once. */
 #ifndef KRAKEN_GC_BP_SITES
 #define KRAKEN_GC_BP_SITES
 #endif
@@ -861,7 +860,7 @@ extern "C" void SccGcBpInstall() {
     uint8_t* a = reinterpret_cast<uint8_t*>(u.text_start + kBpSites[i]);
     gBpAddr[i] = reinterpret_cast<uint64_t>(a);
     gBpByte[i] = *a;
-    *reinterpret_cast<volatile uint8_t*>(a) = 0xcc;  // int3
+    { KRAKEN_UNIT_TEXT_WRITE *reinterpret_cast<volatile uint8_t*>(a) = 0xcc; }  // int3 (UNIT_PERMS: text is read-only)
     DisplayString("gcverify: breakpoint planted at text+");
     Hex(kBpSites[i]);
     DisplayString("\n");
@@ -882,6 +881,18 @@ extern "C" void SccGcBpInstall() {
    their numbering (g[4] unused), frame the CPU's frame (rip after the int3,
    cs, rflags, rsp, ss). Collects at the site, puts its byte back and moves
    rip back onto it. An int3 at no site halts. */
+static void BpRestored(uint64_t pc, int i) {  // the byte read back after the restore
+  if (*reinterpret_cast<volatile uint8_t*>(pc) != gBpByte[i]) {
+    DisplayString("gcverify: breakpoint NOT restored at text+");
+    Hex(kBpSites[i]);
+    DisplayString("\n");
+    halt_forever();
+  }
+  DisplayString("gcverify: breakpoint restored at text+");
+  Hex(kBpSites[i]);
+  DisplayString("\n");
+}
+
 extern "C" KRAKEN_SCC_ABI void SccGcBpHit(uint64_t* g, uint64_t* frame) {
   uint64_t pc = frame[0] - 1;
   int i = 0;
@@ -890,9 +901,9 @@ extern "C" KRAKEN_SCC_ABI void SccGcBpHit(uint64_t* g, uint64_t* frame) {
     DisplayString("gcverify: int3 at no breakpoint site: ");
     Hex(pc);
     DisplayString("\n");
-    for (;;) __asm__ volatile("cli; hlt");
+    halt_forever();
   }
-  *reinterpret_cast<volatile uint8_t*>(pc) = gBpByte[i];
+  { KRAKEN_UNIT_TEXT_WRITE *reinterpret_cast<volatile uint8_t*>(pc) = gBpByte[i]; } BpRestored(pc, i);
   frame[0] = pc;
   HeapInit();
   uint64_t self;

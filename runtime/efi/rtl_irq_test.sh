@@ -24,6 +24,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
 : "${RTLDEV:?set RTLDEV to a built tools/rtldev (build/rtldev)}"
 OUT=$ROOT/.lake/rtl-irq
+python3 "$HERE/rtl_irq_test.py" --socket-check "$OUT/runs" "$@"
 mkdir -p "$OUT"
 as -o "$OUT/rtl_a.o" "$ROOT/Scc/Test/rtl/board/rtl_a_x64.s"
 ld -static -T "$ROOT/Scc/Test/elf/raw.ld" -z max-page-size=65536 -z noexecstack \

@@ -12,6 +12,7 @@
 
 #include "acpi.h"
 #include "debug.h"
+#include "ord_x64.h"  // CfgRead8
 #include "pci.h"
 #include "pci_x64.h"
 #include "stub.h"  // halt_forever
@@ -28,6 +29,27 @@ extern uint64_t gTicksPerSecond;  // stub_x64.cc (CalibrateTicks)
 #endif
 #if KRAKEN_DMAR_FORCE_REGISTER_INVAL && (KRAKEN_IR_SELFTEST || KRAKEN_RAW_UNIT_START == 2)
 #error "DMAR_FORCE_REGISTER_INVAL=1 is a QEMU test build: not with IR_SELFTEST or RAW_UNIT_START=rtl8168 (the board)"
+#endif
+// DMAR_NEG (build.sh; test images): 1 (ir_other, IR_SELFTEST=1 or 3):
+// DmarRemapInterrupt sees the function's unit as one of several handed
+// units with interrupt remapping off, and must refuse; 2 (other_unit,
+// IR_SELFTEST=1 or 3): UnitFor sees the covering unit as not set up, and
+// must refuse; 3 (no_eim): IrqRemapRefusal reads ECAP.EIM as 0.
+#ifndef KRAKEN_DMAR_NEG
+#define KRAKEN_DMAR_NEG 0
+#endif
+// A confined image, DMAR_ALL_UNITS=1 or DOMAINS=1 (build.sh says which:
+// "confined: yes"): every function handed out has its interrupts confined,
+// or the boot stops. A unit that cannot remap interrupts, or cannot
+// translate, stops it (EnableUnit, BlockUnit, ConfinedStop): with
+// remapping off, any single-dword write the function makes to the
+// interrupt window 0xFEEx_xxxx is a compatibility-format interrupt, not
+// subject to DMA remapping (VT-d 3.15). There is no one-unit fallback
+// (DmarRemapInterrupt).
+#if KRAKEN_DMAR_ALL_UNITS || (defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS)
+constexpr bool kConfined = true;
+#else
+constexpr bool kConfined = false;
 #endif
 
 namespace {
@@ -88,6 +110,8 @@ constexpr uint64_t kEcapCoherent = 1;  // C: page walks snoop the caches
 constexpr uint64_t kEcapSnoopControl = 1ull << 7;
 constexpr uint64_t kEcapQi = 1ull << 1;  // QI: queued invalidation
 constexpr uint64_t kEcapIr = 1ull << 3;  // IR: interrupt remapping
+// EIM: 32-bit interrupt destinations (x2APIC mode); IR 0 implies EIM 0 (11.4.3).
+constexpr uint64_t kEcapEim = 1ull << 4;
 uint64_t EcapIro(uint64_t ecap) { return (ecap >> 8) & 0x3FF; }
 
 // The context-cache and IOTLB invalidation commands, global (11.4.6.1:
@@ -130,13 +154,14 @@ constexpr uint64_t kQiWaitStatus = 1ull << 5, kQiWaitFence = 1ull << 6;
 constexpr uint64_t kIqEntries = 4096 / 16;
 
 // The interrupt remapping table: one page of 128-bit entries, 2^(S+1) of
-// them with IRTA.S = 7 (11.4.10); EIME 0 (xAPIC). An entry for a remapped
+// them with IRTA.S = 7 (11.4.10); IRTA.EIME (bit 11) 1 in x2APIC mode
+// (gX2apic, x64.h), else 0. An entry for a remapped
 // interrupt (9.9), low quadword: P (bit 0), FPD (1) 0: faults recorded, DM
 // (2) 0: physical, RH (3) 0, TM (4) 0: edge, DLM (7:5) 000b: fixed, IM (15)
 // 0: remapped, the vector in 23:16, the destination APIC id in 47:40
-// (xAPIC). High quadword: SID (15:0), SQ (17:16) and SVT (19:18), 01b:
+// (EIME 0: 8 bits) or 63:32 (EIME 1: 32 bits) (9.9). High quadword: SID (15:0), SQ (17:16) and SVT (19:18), 01b:
 // the request's requester id must equal SID in all 16 bits.
-constexpr uint64_t kIrteEntries = 256, kIrtaSize = 7;
+constexpr uint64_t kIrteEntries = 256, kIrtaSize = 7, kIrtaEime = 1ull << 11;
 constexpr uint64_t kIrtePresent = 1;
 constexpr uint64_t kIrteSvtExact = 1ull << 18;
 // Interrupt-remapping fault reasons (Table 13, 5.1.4.1): 20h-28h. For them
@@ -152,7 +177,7 @@ constexpr uint64_t kFaultIrFirst = 0x20, kFaultIrLast = 0x28, kFaultIrCompat = 0
 // maps sets SNP (bit 11, 9.8 Table 43, p. 9-28), so the device's accesses
 // to that page snoop the CPU caches whatever No Snoop the request carries
 // (3.10, p. 3-20, and Table 6): case (i) of the device memory rule
-// (requirements R6.14). Without SC the bit is reserved in a present leaf
+// for device memory). Without SC the bit is reserved in a present leaf
 // (3.7, p. 3-15) and stays 0; the function's Enable No Snoop is then
 // cleared and read back (pci_x64.cc), case (ii). Non-leaf entries never set
 // it (reserved there, 3.7).
@@ -206,7 +231,7 @@ struct Unit {
   uint64_t* root = nullptr;  // the root table
   uint64_t aw = 0;           // the address width of its domains (9.3)
   uint64_t first_sl = 0;     // the second-stage table of domain kDomain
-  uint64_t next_did = 3;     // the next domain id for a reserved region's function
+  uint64_t next_did = kDmarDomains + 1;    // the next domain id for a reserved region's function
   // For DmarSummary: VER_REG, why interrupt remapping is off (null: on),
   // and the reserved memory identity maps made in it.
   uint32_t version = 0;
@@ -215,18 +240,29 @@ struct Unit {
   // Translation was on at hand-over and is left on (QuiesceUnit): the
   // root table is switched under it (InstallRootTable).
   bool te_kept = false;
+  // Handed: it covers a function handed out (context entries, domains).
+  // Blocking: DMAR_ALL_UNITS=1 took it over for no function (BlockUnit).
+  enum Role : uint8_t { kEmpty, kHanded, kBlocking } role = kEmpty;
 };
-// The unit SetupDMAR set up for the function handed out, if any.
-Unit gUnit;
-// With DMAR_ALL_UNITS=1 (build.sh), the other units it set up to block.
-Unit gOtherUnits[kMaxUnits - 1];
-uint64_t gOtherUnitCount = 0;
+// The units the stub set up, in the order it set them up, filled in place
+// (a DmarDomain points at its unit here): the one covering the first
+// function handed out, if any, first; then, with DMAR_ALL_UNITS=1
+// (build.sh), the others it set up to block.
+Unit gUnits[kMaxUnits];
+uint64_t gUnitCount = 0;
+// The index in gUnits of the unit SetupDMAR set up for the first function
+// handed out; -1 if none.
+int64_t gFirst = -1;
 DmarReport gReport;
+
+// That unit, or null.
+Unit* FirstUnit() { return gFirst < 0 ? nullptr : &gUnits[gFirst]; }
 
 }  // namespace
 
-// A translation domain of gUnit: the one SetupDMAR made for the function
-// handed out (domain id 1) or the one AddDmarFunction made (2).
+// A translation domain of the first unit (FirstUnit): the one SetupDMAR
+// made for the function handed out (domain id 1) or the one
+// AddDmarFunction made (2).
 struct DmarDomain {
   Unit* unit = nullptr;  // null: no such domain
   uint64_t did = 0;
@@ -239,12 +275,46 @@ struct DmarDomain {
 
 namespace {
 
-DmarDomain gDomains[2];
+// Each unit's translation domains (the row of its index in gUnits). A
+// domain id is the unit's own (VT-d 9.3): ids 1..kDmarDomains follow the
+// slots of the unit's row.
+DmarDomain gDomains[kMaxUnits][kDmarDomains];
+DmarDomain* DomainsOf(const Unit& u) { return gDomains[&u - gUnits]; }
 
-uint32_t Read32(const Unit& u, uint64_t r) { return *reinterpret_cast<volatile uint32_t*>(u.base + r); }
-uint64_t Read64(const Unit& u, uint64_t r) { return *reinterpret_cast<volatile uint64_t*>(u.base + r); }
-void Write32(const Unit& u, uint64_t r, uint32_t v) { *reinterpret_cast<volatile uint32_t*>(u.base + r) = v; }
-void Write64(const Unit& u, uint64_t r, uint64_t v) { *reinterpret_cast<volatile uint64_t*>(u.base + r) = v; }
+// The unit's registers and table entries are accessed only through these
+// routines (entry.asm, which gives each instruction and the ordering
+// argument): one general-register load or store per register access, one
+// aligned 8- or 16-byte store per table entry with its line flushed when
+// the unit does not snoop, and fresh table pages zeroed and flushed line by
+// line. No fence: a change that grants access needs none, and a change
+// that removes or narrows access is followed by its invalidation (a
+// register write or DmarQiPost), which the processor keeps after the
+// change's stores and flushes. That holds while a DMA fault only prints
+// (PollDmarFaults): a policy that killed on one would have to exclude
+// faults on entries being granted.
+extern "C" __attribute__((sysv_abi)) void DmarStore8(volatile uint64_t* e, uint64_t v, uint32_t flush);
+extern "C" __attribute__((sysv_abi)) void DmarStore16(volatile uint64_t* e, uint64_t lo, uint64_t hi, uint32_t flush);
+extern "C" __attribute__((sysv_abi)) void DmarZeroFlushPage(uint64_t page, uint32_t flush);
+extern "C" __attribute__((sysv_abi)) void DmarRegW32(uint64_t reg, uint32_t v);
+extern "C" __attribute__((sysv_abi)) void DmarRegW64(uint64_t reg, uint64_t v);
+extern "C" __attribute__((sysv_abi)) void DmarRegHandW32(uint64_t reg, uint32_t v, uint32_t flush);
+extern "C" __attribute__((sysv_abi)) void DmarRegHandW64(uint64_t reg, uint64_t v, uint32_t flush);
+extern "C" __attribute__((sysv_abi)) uint32_t DmarRegR32(uint64_t reg);
+extern "C" __attribute__((sysv_abi)) uint64_t DmarRegR64(uint64_t reg);
+
+uint32_t Read32(const Unit& u, uint64_t r) { return DmarRegR32(u.base + r); }
+uint64_t Read64(const Unit& u, uint64_t r) { return DmarRegR64(u.base + r); }
+void Write32(const Unit& u, uint64_t r, uint32_t v) { DmarRegW32(u.base + r, v); }
+void Write64(const Unit& u, uint64_t r, uint64_t v) { DmarRegW64(u.base + r, v); }
+// A register write that hands the unit tables just written (SRTP, SIRTP,
+// TE or IRE on, WBF, a context-cache or IOTLB invalidation): preceded by
+// MFENCE when the unit does not snoop (entry.asm, DmarRegHandW32).
+void HandWrite32(const Unit& u, uint64_t r, uint32_t v) {
+  DmarRegHandW32(u.base + r, v, (u.ecap & kEcapCoherent) == 0 ? 1 : 0);
+}
+void HandWrite64(const Unit& u, uint64_t r, uint64_t v) {
+  DmarRegHandW64(u.base + r, v, (u.ecap & kEcapCoherent) == 0 ? 1 : 0);
+}
 
 // With DMAR_ALL_UNITS=1, while SetupDMAR runs: each command, invalidation
 // and wait on a unit is said (Step) before it starts, so that a unit that
@@ -262,7 +332,7 @@ void Step(const Unit& u, const char* what) {
 
 // How long Await waits for the unit, in seconds of TSC time. Typical
 // completions take microseconds; this bound only stops the stub on a broken
-// unit. It does not make a waiting routine meet K-6 (a scheduling point within
+// unit. It does not give a waiting routine its bound (a scheduling point within
 // 20 us): that needs the invalidation's issue split from its poll, separately.
 constexpr uint64_t kAwaitSeconds = 1;
 
@@ -274,12 +344,13 @@ constexpr uint64_t kAwaitSeconds = 1;
 //
 // Assumed, not checked: the time-stamp counter runs at the calibrated
 // rate in every power state (an invariant TSC, CPUID 80000007h EDX bit 8,
-// SDM 20.17.1), and, since the lending path (devmem_x64.cc, under
-// gDmarLock) may call this on any CPU and its thread could move between
-// CPUs while it waits, every CPU's counter has the same value (as the
-// firmware leaves them after reset). If not, the wait may be cut short or
-// last longer than a second; a counter that went backwards would make the
-// unsigned difference huge and stop the stub at once.
+// SDM 20.17.1). If not, the wait may be cut short or last longer than a
+// second. The lending path (devmem_x64.cc) waits here under gDmarLock, and
+// a holder of that lock does not leave its CPU (devmem_x64.cc, DmarHold:
+// a unit thread holds it only inside a routine, a kernel-code thread with
+// interrupts masked), so a wait reads one CPU's counter throughout; a
+// counter that went backwards would make the unsigned difference huge and
+// stop the stub at once.
 #ifndef KRAKEN_DMAR_AWAIT_TEST
 #define KRAKEN_DMAR_AWAIT_TEST 0
 #endif
@@ -315,31 +386,87 @@ void Await(F done_real, const char* what) {
 void Command(const Unit& u, uint32_t bit, bool on, const char* what) {
   Step(u, what);
   uint32_t status = Read32(u, kGstsReg) & kGstsPersistent;
-  Write32(u, kGcmdReg, on ? status | bit : status & ~bit);
+  constexpr uint32_t kHands = kSetRootTable | kSetIrtp | kTranslation | kInterruptRemapping;
+  if (on && (bit & kHands) != 0) {
+    HandWrite32(u, kGcmdReg, status | bit);
+  } else {
+    Write32(u, kGcmdReg, on ? status | bit : status & ~bit);
+  }
   Await([&] { return ((Read32(u, kGstsReg) & bit) != 0) == on; }, what);
 }
 
-// Writes n descriptors and an invalidation wait (status write and fence)
-// behind them into u's queue, moves the tail and waits for the wait's
-// status write (6.5.2.8): the unit then has completed the n before it,
-// draining included (6.5.2.3, DR and DW; 6.5.4). The callers hold the
-// IOMMU's lock (gDmarLock, devmem_x64.cc) or run alone at boot, and each
-// call waits until the queue is empty again, so n + 1 < kIqEntries is all
-// the room needed. A queue error stops the stub (6.5.2.10).
-void Submit(const Unit& u, const uint64_t (*d)[2], uint64_t n, const char* what) {
+// One queue submission as instructions (entry.asm, DmarQiPost, which gives
+// the order and its argument): the interrupt remapping entry if any, its
+// write-back when the unit does not snoop, the status word's reset, the
+// descriptors, MFENCE, the tail. Offsets: entry.asm's QP_* constants.
+struct QiPost {
+  uint64_t irte;     // the entry's address, or 0 for none
+  uint64_t irte_lo;  // its bits 63:0
+  uint64_t irte_hi;  // its bits 127:64
+  uint64_t flush;    // 1 if the unit does not snoop (ECAP.C = 0)
+  uint64_t status;   // the wait descriptor's status word's address
+  uint64_t ring;     // the queue's address
+  uint64_t off;      // the first slot's byte offset in the ring
+  uint64_t esz;      // the descriptor width in bytes, 16 or 32
+  uint64_t rbytes;   // the ring's size in bytes, a power of 2
+  uint64_t n;        // the descriptors, the wait included (at least 1)
+  uint64_t desc;     // their words, n * esz bytes
+  uint64_t iqt;      // the tail register's address
+  uint64_t qt;       // the tail register's new value
+};
+static_assert(offsetof(QiPost, irte) == 0 && offsetof(QiPost, irte_lo) == 8 &&
+                  offsetof(QiPost, irte_hi) == 16 && offsetof(QiPost, flush) == 24 &&
+                  offsetof(QiPost, status) == 32 && offsetof(QiPost, ring) == 40 &&
+                  offsetof(QiPost, off) == 48 && offsetof(QiPost, esz) == 56 &&
+                  offsetof(QiPost, rbytes) == 64 && offsetof(QiPost, n) == 72 &&
+                  offsetof(QiPost, desc) == 80 && offsetof(QiPost, iqt) == 88 &&
+                  offsetof(QiPost, qt) == 96,
+              "entry.asm's QP_* offsets");
+extern "C" __attribute__((sysv_abi)) void DmarQiPost(const QiPost* p);
+extern "C" __attribute__((sysv_abi)) uint32_t DmarQiSeen(const volatile uint32_t* status, uint32_t value);
+
+// Writes the N descriptors d and an invalidation wait (status write and
+// fence) behind them into u's queue, after the interrupt remapping entry
+// *irte := (lo, hi) if irte is not null, all by DmarQiPost, and waits for
+// the wait's status write (6.5.2.8) by DmarQiSeen: the unit then has
+// completed the N before it, draining included (6.5.2.3, DR and DW; 6.5.4).
+// The callers hold the IOMMU's lock (gDmarLock, devmem_x64.cc) or run alone
+// at boot, and each call waits until the queue is empty again, so
+// N + 1 < kIqEntries is all the room needed. A queue error stops the stub
+// (6.5.2.10). That stop and Await's deadline are for a unit that never
+// answers (a device fault), not checks of the kernel's own work.
+template <uint64_t N>
+void SubmitEntry(const Unit& u, volatile uint64_t* irte, uint64_t lo, uint64_t hi,
+                 const uint64_t (&d)[N][2], const char* what) {
+  static_assert(N >= 1 && N + 1 < kIqEntries, "room in the queue");
   Step(u, what);
   InvalidationQueue& q = *u.iq;
+  // DmarQiPost resets the status word to 0, so the sequence skips 0.
   uint32_t seq = ++q.seq;
-  for (uint64_t i = 0; i <= n; ++i) {
-    uint64_t* e = q.ring + 2 * q.tail;
-    e[0] = i < n ? d[i][0] : kQiWait | kQiWaitStatus | kQiWaitFence | uint64_t{seq} << 32;
-    e[1] = i < n ? d[i][1] : reinterpret_cast<uint64_t>(q.status);
-    q.tail = (q.tail + 1) % kIqEntries;
+  if (seq == 0) seq = q.seq = 1;
+  uint64_t words[2 * (N + 1)];
+  for (uint64_t i = 0; i < N; ++i) {
+    words[2 * i] = d[i][0];
+    words[2 * i + 1] = d[i][1];
   }
-  // The descriptors are in write-back memory, which the unit's queue reads
-  // snoop (11.4.3, C); x86 keeps these stores before the tail's.
-  __asm__ volatile("" ::: "memory");
-  Write64(u, kIqtReg, q.tail << 4);  // 11.4.9.2: QT in bits 18:4
+  words[2 * N] = kQiWait | kQiWaitStatus | kQiWaitFence | uint64_t{seq} << 32;
+  words[2 * N + 1] = reinterpret_cast<uint64_t>(q.status);
+  QiPost p{};
+  p.irte = reinterpret_cast<uint64_t>(irte);
+  p.irte_lo = lo;
+  p.irte_hi = hi;
+  p.flush = (u.ecap & kEcapCoherent) == 0;
+  p.status = reinterpret_cast<uint64_t>(q.status);
+  p.ring = reinterpret_cast<uint64_t>(q.ring);
+  p.off = q.tail * 16;
+  p.esz = 16;  // DW = 0 (EnableQueue)
+  p.rbytes = kIqEntries * 16;
+  p.n = N + 1;
+  p.desc = reinterpret_cast<uint64_t>(words);
+  p.iqt = u.base + kIqtReg;
+  q.tail = (q.tail + N + 1) % kIqEntries;
+  p.qt = q.tail << 4;  // 11.4.9.2: QT in bits 18:4
+  DmarQiPost(&p);
   Await([&] {
     uint32_t fsts = Read32(u, kFstsReg);
     if (fsts & (kFstsIqe | kFstsIte)) {
@@ -352,8 +479,13 @@ void Submit(const Unit& u, const uint64_t (*d)[2], uint64_t n, const char* what)
       DisplayString("\n");
       halt_forever();
     }
-    return *q.status == seq;
+    return DmarQiSeen(q.status, seq) != 0;
   }, what);
+}
+
+template <uint64_t N>
+void Submit(const Unit& u, const uint64_t (&d)[N][2], const char* what) {
+  SubmitEntry(u, nullptr, 0, 0, d, what);
 }
 
 // Turns queued invalidation on for u (6.5.2): no register-based
@@ -379,40 +511,26 @@ void InvalidateAll(const Unit& u) {
   if (u.iq != nullptr) {
     const uint64_t d[2][2] = {{kQiContext | kQiGlobal, 0},
                               {kQiIotlb | kQiGlobal | kQiDrainReads | kQiDrainWrites, 0}};
-    Submit(u, d, 2, "global context-cache and IOTLB invalidation");
+    Submit(u, d, "global context-cache and IOTLB invalidation");
     return;
   }
   Step(u, "global context-cache invalidation");
-  Write64(u, kCcmdReg, kCcmdGlobal);
+  HandWrite64(u, kCcmdReg, kCcmdGlobal);
   Await([&] { return (Read64(u, kCcmdReg) >> 63) == 0; }, "context-cache invalidation");
   uint64_t iotlb = 16 * EcapIro(u.ecap) + 8;  // 11.4.6.2
   Step(u, "global IOTLB invalidation");
-  Write64(u, iotlb, kIotlbGlobal);
+  HandWrite64(u, iotlb, kIotlbGlobal);
   Await([&] { return (Read64(u, iotlb) >> 63) == 0; }, "IOTLB invalidation");
 }
 
-// Writes a page the unit reads back to memory, if its page walks do not
-// snoop the caches (ECAP.C = 0, 11.4.3): the zeroes AllocatePages wrote and
-// any entry since may still be only in this CPU's caches.
-void Publish(const Unit& u, uint64_t page) {
-  if ((u.ecap & kEcapCoherent) != 0) return;
-  for (uint64_t a = page; a < page + 4096; a += 64) {
-    __asm__ volatile("clflush (%0)" : : "r"(a) : "memory");
-  }
-  __asm__ volatile("mfence" ::: "memory");
-}
+// Whether entries must be flushed after their store: the unit's page walks
+// do not snoop the caches (ECAP.C = 0, 11.4.3).
+uint32_t FlushOf(const Unit& u) { return (u.ecap & kEcapCoherent) == 0 ? 1 : 0; }
 
-// Writes the cache line of one entry the unit reads to memory, if its page
-// walks do not snoop the caches (as Publish does for a page); Fence orders
-// such flushes before what follows.
-void FlushEntry(const Unit& u, const volatile uint64_t* e) {
-  if ((u.ecap & kEcapCoherent) != 0) return;
-  __asm__ volatile("clflush (%0)" : : "r"(e) : "memory");
-}
-void Fence(const Unit& u) {
-  if ((u.ecap & kEcapCoherent) != 0) return;
-  __asm__ volatile("mfence" ::: "memory");
-}
+// A fresh page the unit will read, zeroed by DmarZeroFlushPage's own stores
+// (whatever the unit snoops) and flushed line by line when it does not
+// snoop. Only for pages with no entry in them yet.
+void Publish(const Unit& u, uint64_t page) { DmarZeroFlushPage(page, FlushOf(u)); }
 
 // Flushes the unit's write buffers, if it has any to flush (CAP.RWBF, 6.8):
 // after a change to the tables, before anything relies on it.
@@ -420,7 +538,7 @@ void FlushWriteBuffers(const Unit& u) {
   if ((u.cap & kCapRwbf) == 0) return;
   Step(u, "write buffer flush");
   uint32_t status = Read32(u, kGstsReg) & kGstsPersistent;
-  Write32(u, kGcmdReg, status | kWriteBufferFlush);
+  HandWrite32(u, kGcmdReg, status | kWriteBufferFlush);
   Await([&] { return (Read32(u, kGstsReg) & kWriteBufferFlush) == 0; }, "write buffer flush");
 }
 
@@ -453,7 +571,7 @@ void InvalidateIotlb(const Unit& u, uint64_t did, uint64_t lo, uint64_t hi) {
     if (u.cap & kCapDrd) lo_word |= kQiDrainReads;
     if (u.cap & kCapDwd) lo_word |= kQiDrainWrites;
     const uint64_t d[1][2] = {{lo_word, page ? ((lo >> (12 + am)) << (12 + am)) | am : 0}};
-    Submit(u, d, 1, "IOTLB invalidation");
+    Submit(u, d, "IOTLB invalidation");
     ++(page ? gReport.iotlb_page_selective : gReport.iotlb_coarser);
     return;
   }
@@ -468,7 +586,7 @@ void InvalidateIotlb(const Unit& u, uint64_t did, uint64_t lo, uint64_t hi) {
   }
   if (u.cap & kCapDrd) cmd |= kIotlbDrainReads;
   if (u.cap & kCapDwd) cmd |= kIotlbDrainWrites;
-  Write64(u, iotlb, cmd);
+  HandWrite64(u, iotlb, cmd);
   Await([&] { return (Read64(u, iotlb) & kIotlbIvt) == 0; }, "IOTLB invalidation");
   uint64_t iaig = IotlbIaig(Read64(u, iotlb));
   if (iaig == 0) {
@@ -496,8 +614,7 @@ volatile uint64_t* LeafEntry(const DmarDomain& d, uint64_t iova, bool build) {
       if (!build) PANIC("dmar: no second-stage table on the way to a leaf");
       uint64_t page = AllocatePages(1);
       Publish(u, page);
-      *e = page | kSlRead | kSlWrite;
-      FlushEntry(u, e);
+      DmarStore8(e, page | kSlRead | kSlWrite, FlushOf(u));
     }
     table = reinterpret_cast<uint64_t*>(*e & kSlAddress);
   }
@@ -507,7 +624,7 @@ volatile uint64_t* LeafEntry(const DmarDomain& d, uint64_t iova, bool build) {
 // The function's configuration space through ECAM: one byte.
 uint8_t Config8(uint16_t segment, uint8_t bus, uint8_t dev, uint8_t fn, uint32_t offset) {
   uint64_t page = EcamFunction(segment, bus, dev, fn);
-  return page == 0 ? 0xFF : *reinterpret_cast<volatile uint8_t*>(page + offset);
+  return page == 0 ? 0xFF : CfgRead8(reinterpret_cast<volatile uint8_t*>(page + offset));
 }
 
 // The function the path of Device Scope entry s (8.3.1) of a structure
@@ -574,6 +691,42 @@ const DMARRecordDRHD* CoveringUnit(const PciFunctionId& f) {
   return fallback;
 }
 
+// The unit in gUnits that covers f (CoveringUnit), or null: none covers f,
+// or the one that does is not set up (with DMAR_ALL_UNITS=0, a unit
+// covering no function handed out at boot is left as the firmware left it,
+// and is not taken over later). Says nothing: for the query paths
+// (DmarContextTT, DmarClearIrtes, DmarIrtePresent), which the unit's end
+// reaches for every function it turned bus mastering on for, where a
+// function under a unit left as found simply has nothing to query.
+Unit* UnitForQuiet(const PciFunctionId& f) {
+  const DMARRecordDRHD* d = CoveringUnit(f);
+  if (d == nullptr) return nullptr;
+  for (uint64_t i = 0; i < gUnitCount && KRAKEN_DMAR_NEG != 2; ++i) {
+    if (gUnits[i].base == d->base_address) return &gUnits[i];
+  }
+  return nullptr;
+}
+
+// UnitForQuiet, for the paths that would change a unit: null after saying
+// why (none covers f: said by the caller; not set up: said here).
+Unit* UnitFor(const PciFunctionId& f) {
+  Unit* u = UnitForQuiet(f);
+  if (u != nullptr) return u;
+  const DMARRecordDRHD* d = CoveringUnit(f);
+  if (d == nullptr) return nullptr;
+  DisplayString("dmar: refused: the remapping unit at ");
+  DisplayUint64(d->base_address);
+  DisplayString(" that covers it is not set up (DMAR_ALL_UNITS=0 leaves it as found)\n");
+  return nullptr;
+}
+
+// How many units cover a function handed out.
+uint64_t HandedUnits() {
+  uint64_t n = 0;
+  for (uint64_t i = 0; i < gUnitCount; ++i) n += gUnits[i].role == Unit::kHanded;
+  return n;
+}
+
 // Why interrupt remapping cannot be turned on in u for f, or null if it
 // can (dmar_x64.h).
 const char* IrqRemapRefusal(const Unit& u, const PciFunctionId* f) {
@@ -584,10 +737,13 @@ const char* IrqRemapRefusal(const Unit& u, const PciFunctionId* f) {
                ? "queued invalidation not used, DMAR_FORCE_REGISTER_INVAL=1, a test build"
                : "the unit has no queued invalidation, ECAP.QI 0";
   }
-  // IA32_APIC_BASE (MSR 1Bh) bit 10, EXTD: x2APIC mode (SDM Vol. 3A
-  // 12.12.1). Its 32-bit destinations need IRTA.EIME 1, which this code
-  // does not set.
-  if (rdmsr(0x1B) & (1u << 10)) return "x2APIC is on at hand-over";
+  // x2APIC mode (gX2apic: IA32_APIC_BASE.EXTD at hand-over, x64.h): its
+  // 32-bit destinations need IRTA.EIME 1, which needs ECAP.EIM 1 (11.4.3,
+  // 11.4.10).
+  const uint64_t ecap = KRAKEN_DMAR_NEG == 3 ? u.ecap & ~kEcapEim : u.ecap;
+  if (gX2apic && (ecap & kEcapEim) == 0) {
+    return "x2APIC is on at hand-over and the unit has no extended interrupt mode, ECAP.EIM 0";
+  }
   if (f != nullptr && BehindConventionalBridge(*f)) {
     return "the function is behind a conventional or PCI Express-to-PCI bridge";
   }
@@ -595,7 +751,8 @@ const char* IrqRemapRefusal(const Unit& u, const PciFunctionId* f) {
 }
 
 // Turns interrupt remapping on in u, with an empty table (6.7, 5.1.4): any
-// firmware remapping off first; IRTA (table, S, EIME 0), SIRTP and its
+// firmware remapping off first (EIME must not change while IRES is 1,
+// 11.4.10); IRTA (table, S, EIME = gX2apic), SIRTP and its
 // status; a global interrupt entry cache invalidation (6.7: needed when
 // ECAP.ESIRTPS is 0, done always); compatibility format blocked (CFI 0);
 // then IRE, which the unit acknowledges in IRES once earlier interrupt
@@ -604,18 +761,21 @@ void EnableInterruptRemapping(Unit& u) {
   if (Read32(u, kGstsReg) & kInterruptRemapping) {
     Command(u, kInterruptRemapping, false, "the firmware's interrupt remapping off");
   }
+  // EIME follows gX2apic, which ApicModeInit (stub_x64.cc) must have set
+  // from EXTD before this runs.
+  if (gX2apic != ((rdmsr(kApicBaseMsr) & kApicExtd) != 0)) PANIC("dmar: the APIC mode is not known yet");
   u.irt = reinterpret_cast<uint64_t*>(AllocatePages(1));
   Publish(u, reinterpret_cast<uint64_t>(u.irt));
-  Write64(u, kIrtaReg, reinterpret_cast<uint64_t>(u.irt) | kIrtaSize);
+  Write64(u, kIrtaReg, reinterpret_cast<uint64_t>(u.irt) | (gX2apic ? kIrtaEime : 0) | kIrtaSize);
   Command(u, kSetIrtp, true, "set interrupt remap table pointer");
   const uint64_t d[1][2] = {{kQiIec, 0}};
-  Submit(u, d, 1, "global interrupt entry cache invalidation");
+  Submit(u, d, "global interrupt entry cache invalidation");
   Command(u, kCompatibilityFormat, false, "compatibility-format interrupts blocked");
   Command(u, kInterruptRemapping, true, "interrupt remapping on");
   DisplayString("irq remap: on: table at ");
   DisplayUint64(reinterpret_cast<uint64_t>(u.irt));
-  DisplayString(", 256 entries, none present; compatibility format blocked (CFIS 0); "
-                "xAPIC destinations (EIME 0)\n");
+  DisplayString(", 256 entries, none present; compatibility format blocked (CFIS 0); ");
+  DisplayString(gX2apic ? "x2APIC destinations (EIME 1)\n" : "xAPIC destinations (EIME 0)\n");
 }
 
 // Reads u's capabilities and says what they are, and picks the address
@@ -632,9 +792,9 @@ void DescribeUnit(Unit& u) {
   DisplayString((u.cap & kCapCachingMode) ? " (caching mode)\n" : "\n");
   DisplayString((u.ecap & kEcapSnoopControl)
                     ? "dmar: snoop control (ECAP.SC 1): device-memory leaf entries set SNP, "
-                      "so the function's accesses to them snoop (R6.14 case i)\n"
+                      "so the function's accesses to them snoop (device memory rule, case i)\n"
                     : "dmar: no snoop control (ECAP.SC 0): SNP stays 0 (reserved); the "
-                      "function's Enable No Snoop is cleared instead (R6.14 case ii)\n");
+                      "function's Enable No Snoop is cleared instead (device memory rule, case ii)\n");
   if (u.cap & kCapPsi) {
     DisplayString("dmar: IOTLB invalidation after a change: page-selective (CAP.PSI 1) "
                   "over blocks of up to 2^MAMV pages, MAMV ");
@@ -682,12 +842,12 @@ bool KeepTranslation(const Unit& u, const DMARRecordDRHD* d) {
 // KeepTranslation) and the firmware's queued invalidation off, then the
 // unit's version printed and its own queue on where it has one. Returns
 // the global status the firmware left.
-uint32_t QuiesceUnit(Unit& u, const DMARRecordDRHD* d) {
+void DrainFirmwareQueue(Unit& u); KRAKEN_DMAR_FW_QI_DECL uint32_t QuiesceUnit(Unit& u, const DMARRecordDRHD* d) {
   // Translation off before the root table changes (6.6: else the new
   // tables must translate as the old ones), and queued invalidation off,
   // with its queue drained, so that the registers can invalidate (6.5.1,
   // 6.5.2). The firmware may have left either on.
-  uint32_t status = Read32(u, kGstsReg);
+  KRAKEN_DMAR_FW_QI_SETUP(u) uint32_t status = Read32(u, kGstsReg);
   if (gTrace) {
     DisplayString("dmar: ");
     DisplayUint64(u.base);
@@ -705,8 +865,8 @@ uint32_t QuiesceUnit(Unit& u, const DMARRecordDRHD* d) {
     Command(u, kTranslation, false, "translation off");
   }
   if (status & kQueuedInvalidation) {
-    Step(u, "the firmware's invalidation queue drain");
-    Await([&] { return Read64(u, kIqhReg) == Read64(u, kIqtReg); }, "invalidation queue drain");
+    DrainFirmwareQueue(u);  // empty, and the last descriptor completed a wait (6.5.2)
+    // (above: both conditions VT-d 6.5.2 sets for turning the queue off)
     Command(u, kQueuedInvalidation, false, "queued invalidation off");
   }
   // VER_REG (11.4.1): major in bits 7:4, minor in 3:0. Register-based
@@ -733,8 +893,8 @@ uint32_t QuiesceUnit(Unit& u, const DMARRecordDRHD* d) {
 }
 
 // Turns interrupt remapping on in u, or says why not (f: the function
-// handed out under u, if any).
-void RemapInterrupts(Unit& u, const PciFunctionId* f, uint32_t firmware_status) {
+// handed out under u, if any) and returns the reason.
+const char* RemapInterrupts(Unit& u, const PciFunctionId* f, uint32_t firmware_status) {
   const char* off = IrqRemapRefusal(u, f);
   u.irq_off = off;
   if (off != nullptr) {
@@ -747,7 +907,25 @@ void RemapInterrupts(Unit& u, const PciFunctionId* f, uint32_t firmware_status) 
   if (firmware_status & kInterruptRemapping) {
     DisplayString("dmar: interrupt remapping was on at hand-over (the firmware's)\n");
   }
+  return off;
 }
+
+// In a confined image: the unit at `base` cannot confine what it covers
+// (`what`, `reason`). Says so and stops the boot. Not a refusal that boots
+// on: by then QuiesceUnit may have turned the unit's translation and the
+// firmware's queue off, while a function's bus mastering is whatever the
+// firmware left; stopped, nothing of ours runs after the line.
+[[noreturn]] void ConfinedStop(uint64_t base, const char* what, const char* reason) {
+  DisplayString("dmar: ");
+  DisplayString(what);
+  DisplayString(" (");
+  DisplayString(reason);
+  DisplayString(") in the unit at ");
+  DisplayUint64(base);
+  DisplayString(", and this image confines interrupts: stopped\n");
+  halt_forever();
+}
+constexpr const char* kNoTables = "it supports neither 3- nor 4-level tables";
 
 // The pages second-stage table `table` (at `level`, mapping from va)
 // maps outside every reserved memory region, superpages (PS, bit 7)
@@ -847,8 +1025,7 @@ uint64_t* ContextTable(Unit& u, uint8_t bus) {
   if (u.root[2 * bus] & 1) return reinterpret_cast<uint64_t*>(u.root[2 * bus] & ~0xFFFull);
   auto* context = reinterpret_cast<uint64_t*>(AllocatePages(1));
   Publish(u, reinterpret_cast<uint64_t>(context));
-  u.root[2 * bus] = reinterpret_cast<uint64_t>(context) | 1;
-  Publish(u, reinterpret_cast<uint64_t>(u.root));
+  DmarStore8(&u.root[2 * bus], reinterpret_cast<uint64_t>(context) | 1, FlushOf(u));
   return context;
 }
 
@@ -862,9 +1039,10 @@ uint64_t AddContextEntry(Unit& u, const PciFunctionId& f, uint64_t did) {
   uint64_t devfn = uint64_t{f.dev} << 3 | f.fn;
   uint64_t second_stage = AllocatePages(1);
   Publish(u, second_stage);
-  context[2 * devfn + 1] = u.aw | did << 8;
-  context[2 * devfn] = second_stage | 1;
-  Publish(u, reinterpret_cast<uint64_t>(context));
+  // The whole entry in one 16-byte store (the unit reads it in one access,
+  // VT-d 9): never a present low half with a stale high half.
+  DmarStore16(&context[2 * devfn], second_stage | 1 | KRAKEN_K6_TT_BITS, u.aw | did << 8, FlushOf(u));
+  KRAKEN_K6_TT_ASSERT(context[2 * devfn]);
   return second_stage;
 }
 
@@ -927,11 +1105,8 @@ void MapReservedRange(Unit& u, const DMARRecordRMRR* m, const PciFunctionId& t, 
   const uint64_t access = kSlRead | (writable ? kSlWrite : 0);
   uint64_t start = rdtsc();
   for (uint64_t a = lo; a < hi; a += 4096) {
-    volatile uint64_t* e = LeafEntry(d, a, true);
-    *e = a | access;
-    FlushEntry(u, e);
+    DmarStore8(LeafEntry(d, a, true), a | access, FlushOf(u));
   }
-  Fence(u);
   uint64_t ticks = rdtsc() - start;
   FlushWriteBuffers(u);
   u.rmrr_maps = u.rmrr_maps + 1;
@@ -1062,12 +1237,15 @@ void DisableProtectedMemory(const Unit& u) {
 // reserved memory names get identity maps of it too, and u's protected
 // memory regions are turned off. Says why and returns false if it cannot.
 bool EnableUnit(Unit& u, const PciFunctionId& f, const DMARRecordDRHD* d) {
-  DescribeUnit(u);
+  DescribeUnit(u); KRAKEN_K6_DRAIN_REQUIRED(u); if (KRAKEN_K6_ATC_REFUSED(f) || KRAKEN_K6_ACS_REFUSED(f)) return false;
   if (u.aw == 0) {
+    if (kConfined) ConfinedStop(u.base, "no translation", kNoTables);
     DisplayString("dmar: function refused: its unit supports neither 3- nor 4-level tables\n");
     return false;
   }
-  RemapInterrupts(u, &f, QuiesceUnit(u, d));
+  if (const char* off = RemapInterrupts(u, &f, QuiesceUnit(u, d)); kConfined && off != nullptr) {
+    ConfinedStop(u.base, "interrupt remapping is OFF", off);
+  }
 
   // A fresh zeroed root table and f's context entry, domain kDomain
   // (AddContextEntry). Every other bus and function has no entry, so its
@@ -1095,12 +1273,13 @@ void ProbeReset();  // after PollUnitFaults, as ProbeReservedWrites
 // names, translation on (every other function's DMA blocked), protected
 // memory off. Says what it did, or why it left the unit as found.
 void BlockUnit(const DMARRecordDRHD* d) {
-  if (gOtherUnitCount == kMaxUnits - 1) PANIC("dmar: more remapping units than kMaxUnits");
-  Unit& u = gOtherUnits[gOtherUnitCount];
+  if (gUnitCount == kMaxUnits) PANIC("dmar: more remapping units than kMaxUnits");
+  Unit& u = gUnits[gUnitCount];
   u.base = d->base_address;
   MapDeviceRegisters(u.base, u.base + (4096ull << (d->size & 0xF)));
-  DescribeUnit(u);
+  DescribeUnit(u); KRAKEN_K6_DRAIN_REQUIRED(u);
   if (u.aw == 0) {
+    if (kConfined) ConfinedStop(u.base, "no translation", kNoTables);
     DisplayString("dmar: unit at ");
     DisplayUint64(u.base);
     DisplayString(" left as found (it supports neither 3- nor 4-level tables): "
@@ -1108,8 +1287,13 @@ void BlockUnit(const DMARRecordDRHD* d) {
     u = Unit{};
     return;
   }
-  gOtherUnitCount = gOtherUnitCount + 1;
-  RemapInterrupts(u, nullptr, QuiesceUnit(u, d));
+  u.role = Unit::kBlocking;
+  gUnitCount = gUnitCount + 1;
+  // Remapping off: the interrupts of the functions it lists reach the CPU
+  // unremapped.
+  if (const char* off = RemapInterrupts(u, nullptr, QuiesceUnit(u, d)); kConfined && off != nullptr) {
+    ConfinedStop(u.base, "interrupt remapping is OFF", off);
+  }
   u.root = reinterpret_cast<uint64_t*>(AllocatePages(1));
   Publish(u, reinterpret_cast<uint64_t>(u.root));
   MapReservedMemory(u, d);
@@ -1152,6 +1336,8 @@ bool SetupDMAR(const PciFunctionId* f, const PciFunctionId* keep_off) {
     DisplayString("dmar: TSC not calibrated\n");
     halt_forever();
   }
+  // Which rule this image runs under (kConfined), as build.sh said.
+  DisplayString(kConfined ? "dmar: confined: yes\n" : "dmar: confined: no\n");
   // Steps said (Step) only here, at boot, not on the lending path.
   struct TraceScope {
     TraceScope() { gTrace = KRAKEN_DMAR_ALL_UNITS != 0; }
@@ -1226,38 +1412,46 @@ bool SetupDMAR(const PciFunctionId* f, const PciFunctionId* keep_off) {
   // handed out. I: on the board the graphics unit translates the
   // framebuffer's scanout for the firmware, which with DMAR_ALL_UNITS=1 the
   // identity map of its reserved memory keeps doing.
-  Unit u;
+  // The first entry of gUnits: SetupDMAR runs once, before any BlockUnit.
+  Unit& u = gUnits[gUnitCount];
   u.base = cover->base_address;
   MapDeviceRegisters(u.base, u.base + (4096ull << (cover->size & 0xF)));
   bool enabled = EnableUnit(u, *f, cover);
   rep.cap = u.cap;
   rep.ecap = u.ecap;
   rep.gsts = Read32(u, kGstsReg);
-  if (!enabled) return false;
+  if (!enabled) {
+    u = Unit{};
+    return false;
+  }
   rep.installed = true;
   rep.irq_remap = u.irt != nullptr;
-  gUnit = u;
-  gDomains[0] = {&gUnit, kDomain, *f, reinterpret_cast<uint64_t*>(u.first_sl), u.aw + 2};
+  u.role = Unit::kHanded;
+  gFirst = static_cast<int64_t>(gUnitCount);
+  gUnitCount = gUnitCount + 1;
+  DomainsOf(u)[0] = {&u, kDomain, *f, reinterpret_cast<uint64_t*>(u.first_sl), u.aw + 2};
   if (KRAKEN_DMAR_ALL_UNITS) BlockOtherUnits(cover);
   PollDmarFaults("translation on");
   if (KRAKEN_DMAR_PROBE_RESET) ProbeReset();
   return true;
 }
 
-bool AddDmarFunction(const PciFunctionId& g) {
-  Unit& u = gUnit;
-  const DMARRecordDRHD* cover = CoveringUnit(g);
-  if (u.base == 0 || cover == nullptr || cover->base_address != u.base) {
+bool AddDmarFunction(const PciFunctionId& g) { KRAKEN_D2_ADD_HOOK(g)
+  if (KRAKEN_K6_ATC_REFUSED(g)) return false;
+  Unit* unit = UnitFor(g);
+  if (unit == nullptr) {
     DisplayString("dmar: no context entry for the second function: not under the unit set up\n");
     return false;
   }
+  Unit& u = *unit;
   // Its own domain (2) and an empty second-stage table, as for the first
   // function (AddContextEntry). Then the global invalidations: a new
   // present entry needs none with caching mode clear, and they cover
   // caching mode set (6.1).
   uint64_t second_stage = AddContextEntry(u, g, 2);
   InvalidateAll(u);
-  gDomains[1] = {&gUnit, 2, g, reinterpret_cast<uint64_t*>(second_stage), u.aw + 2};
+  u.role = Unit::kHanded;
+  DomainsOf(u)[1] = {&u, 2, g, reinterpret_cast<uint64_t*>(second_stage), u.aw + 2};
   DisplayString("dmar: context entry for ");
   DisplayFunction(g);
   DisplayString(" in domain 2, nothing mapped\n");
@@ -1298,7 +1492,7 @@ void DisplayRmrrFault(uint64_t hi, uint64_t base, uint64_t limit) {
   DisplayString(" (its map read-only)\n");
 }
 
-// Prints and frees u's fault records (PollDmarFaults); returns how many,
+void D2FaultDomain(uint64_t hi);  // Prints and frees u's fault records (PollDmarFaults); returns how many,
 // counting from gReport.faults + n0, and ORs u's fault status into *fsts.
 uint64_t PollUnitFaults(const Unit& u, uint64_t n0, uint32_t* fsts) {
   // The fault recording registers (11.4.7.6, 16 bytes each, from FRO): a
@@ -1331,7 +1525,7 @@ uint64_t PollUnitFaults(const Unit& u, uint64_t n0, uint32_t* fsts) {
       DisplayUint64((hi >> 3) & 0x1F);
       DisplayString(".");
       DisplayUint64(hi & 7);
-      DisplayString(" reason ");
+      DisplayString(KRAKEN_D2 ? " " : " reason "); if (KRAKEN_D2) { D2FaultDomain(hi); DisplayString("reason "); }
       uint64_t reason = (hi >> 32) & 0xFF;
       DisplayUint64(reason);
       if (reason == kFaultIrCompat) {
@@ -1422,13 +1616,11 @@ void ProbeReset() {
 }  // namespace
 
 uint64_t PollDmarFaults(const char* where) {
-  const Unit* units[kMaxUnits] = {&gUnit};
-  uint64_t count = gUnit.base != 0 ? 1 : 0;
-  for (uint64_t i = 0; i < gOtherUnitCount; ++i) units[count++] = &gOtherUnits[i];
+  const uint64_t count = gUnitCount;
   if (count == 0) return 0;
   uint64_t n = 0;
   uint32_t status = 0;
-  for (uint64_t i = 0; i < count; ++i) n += PollUnitFaults(*units[i], n, &status);
+  for (uint64_t i = 0; i < count; ++i) n += PollUnitFaults(gUnits[i], n, &status);
   gReport.fsts = status;
   gReport.faults += n;
   DisplayString("dmar: faults ");
@@ -1445,12 +1637,10 @@ uint64_t DmarCoveringUnitBase(const PciFunctionId& f) {
 }
 
 void DmarSummary() {
-  const Unit* units[kMaxUnits] = {&gUnit};
-  uint64_t count = gUnit.base != 0 ? 1 : 0;
-  for (uint64_t i = 0; i < gOtherUnitCount; ++i) units[count++] = &gOtherUnits[i];
+  const uint64_t count = gUnitCount;
   if (count == 0) DisplayString("dmar: no unit set up\n");
   for (uint64_t i = 0; i < count; ++i) {
-    const Unit& u = *units[i];
+    const Unit& u = gUnits[i];
     DisplayString("dmar: unit at ");
     DisplayUint64(u.base);
     DisplayString(", version ");
@@ -1477,10 +1667,13 @@ void DmarSummary() {
 }
 
 DmarDomain* DmarDomainOf(const PciFunctionId& f) {
-  for (DmarDomain& d : gDomains) {
-    if (d.unit != nullptr && d.f.segment == f.segment && d.f.bus == f.bus &&
-        d.f.dev == f.dev && d.f.fn == f.fn) {
-      return &d;
+  // A function is under one unit, so at most one row holds it.
+  for (auto& row : gDomains) {
+    for (DmarDomain& d : row) {
+      if (d.unit != nullptr && d.f.segment == f.segment && d.f.bus == f.bus &&
+          d.f.dev == f.dev && d.f.fn == f.fn) {
+        return &d;
+      }
     }
   }
   return nullptr;
@@ -1517,7 +1710,6 @@ bool DmarPrepareRange(DmarDomain* d, uint64_t lo, uint64_t hi) {
     return false;
   }
   for (uint64_t a = lo; a < hi; a += 4096) LeafEntry(*d, a, true);
-  Fence(u);
   FlushWriteBuffers(u);
   d->lo = lo;
   d->hi = hi;
@@ -1540,10 +1732,8 @@ bool DmarMapIdentity(DmarDomain* d, uint64_t lo, uint64_t hi, bool writable) {
     if ((old & (kSlRead | kSlWrite)) != 0 && (old & (kSlRead | kSlWrite)) != access) {
       changed = true;
     }
-    *e = a | access | snoop;
-    FlushEntry(u, e);
+    DmarStore8(e, a | access | snoop, FlushOf(u));
   }
-  Fence(u);
   FlushWriteBuffers(u);
   // Not present to present: a unit without caching mode caches no
   // not-present entry, so nothing to invalidate; with caching mode it may
@@ -1562,23 +1752,28 @@ void DmarUnmap(DmarDomain* d, uint64_t lo, uint64_t hi) {
   const Unit& u = *d->unit;
   ++gReport.table_writes;
   for (uint64_t a = lo; a < hi; a += 4096) {
-    volatile uint64_t* e = LeafEntry(*d, a, false);
-    *e = 0;
-    FlushEntry(u, e);
+    DmarStore8(LeafEntry(*d, a, false), 0, FlushOf(u));
   }
-  Fence(u);
   FlushWriteBuffers(u);
   // The unit may hold the old translations in its IOTLB until told (6.5),
   // with or without caching mode; the invalidation waits for them to go.
   InvalidateIotlb(u, d->did, lo, hi);
 }
 
-DmarMsiMessage DmarRemapInterrupt(const PciFunctionId& f, uint8_t vector, uint8_t apic_id) {
-  Unit& u = gUnit;
-  if (u.base == 0) {
+#if defined(KRAKEN_DOMAINS_K6) && KRAKEN_DOMAINS_K6
+void DmarFlushDomain(DmarDomain* d) {
+  if (d == nullptr || d->unit == nullptr || d->lo >= d->hi) return;
+  InvalidateIotlb(*d->unit, d->did, d->lo, d->hi);
+}
+#endif
+
+DmarMsiMessage DmarRemapInterrupt(const PciFunctionId& f, uint8_t vector, uint32_t apic_id) {
+  Unit* unit = UnitFor(f);
+  if (unit == nullptr) {
     DisplayString("dmar: no remapping unit set up: no interrupt can be given\n");
     halt_forever();
   }
+  Unit& u = *unit;
   uint32_t status = Read32(u, kGstsReg);
   DisplayString("dmar: GSTS ");
   DisplayHex(status, 8);
@@ -1586,7 +1781,32 @@ DmarMsiMessage DmarRemapInterrupt(const PciFunctionId& f, uint8_t vector, uint8_
   DisplayString((status & kInterruptRemapping) ? "on" : "off");
   DisplayString(", compatibility-format interrupts (CFIS) ");
   DisplayString((status & kCompatibilityFormat) ? "allowed\n" : "not allowed\n");
-  if (u.irt == nullptr) {
+  if (u.irt == nullptr || KRAKEN_DMAR_NEG == 1) {
+    // Turning remapping off is a one-unit fallback: with several units
+    // handed out, or in a unit other than the first, the others' interrupts
+    // stay confined only if none is let through unremapped.
+    if (&u != FirstUnit() || HandedUnits() > 1 || KRAKEN_DMAR_NEG == 1) {
+      DisplayString("dmar: refused: interrupt remapping is off in the unit covering ");
+      DisplayFunction(f);
+      DisplayString(", one of several: no interrupt given\n");
+      halt_forever();
+    }
+    if (gX2apic) {
+      // The compatibility format's destination is 8 bits (address 19:12),
+      // and x2APIC mode needs remapping on (SDM Vol. 3A 13.12.6).
+      DisplayString("dmar: refused: interrupt remapping is off in the unit covering ");
+      DisplayFunction(f);
+      DisplayString(", and the local APICs are in x2APIC mode: no interrupt given\n");
+      halt_forever();
+    }
+    if (kConfined) {
+      // Unreachable for a function handed out: EnableUnit stops the boot
+      // first. A one-compare kernel assertion, kept.
+      DisplayString("dmar: refused: interrupt remapping is off in the unit covering ");
+      DisplayFunction(f);
+      DisplayString(", and this image confines interrupts: no interrupt given\n");
+      halt_forever();
+    }
     if (status & kInterruptRemapping) {
       Command(u, kInterruptRemapping, false, "interrupt remapping off");
       DisplayString("dmar: interrupt remapping was on at hand-over: turned off for MSI, GSTS now ");
@@ -1605,17 +1825,18 @@ DmarMsiMessage DmarRemapInterrupt(const PciFunctionId& f, uint8_t vector, uint8_
   uint32_t handle = static_cast<uint32_t>(u.irt_next++);
   uint64_t sid = uint64_t{f.bus} << 8 | uint64_t{f.dev} << 3 | f.fn;
   volatile uint64_t* e = u.irt + 2 * handle;
-  // The entry is not present yet: the high quadword first, then the low
-  // one with P, in one 8-byte store each (the unit reads an entry in one
-  // access, 5.1.4); then out of the caches if the unit does not snoop, and
-  // the interrupt entry cache's copy of it (with caching mode, a
-  // not-present entry may be cached, 6.4) invalidated and waited for.
-  e[1] = sid | kIrteSvtExact;
-  e[0] = kIrtePresent | uint64_t{vector} << 16 | uint64_t{apic_id} << 40;
-  FlushEntry(u, e);
-  Fence(u);
+  // The entry is not present yet. SubmitEntry writes it whole, with P, in
+  // one aligned 16-byte store (the unit reads an entry in one access,
+  // 5.1.4), then out of the caches if the unit does not snoop, and the
+  // interrupt entry cache's copy of it (with caching mode, a not-present
+  // entry may be cached, 6.4) invalidated and waited for.
   const uint64_t d[1][2] = {{kQiIec | kQiIecIndex | uint64_t{handle} << 32, 0}};
-  Submit(u, d, 1, "interrupt entry cache invalidation");
+  // The destination (9.9): EIME 1 (gX2apic), the 32-bit id in 63:32;
+  // EIME 0, the 8-bit id in 47:40.
+  if (!gX2apic && apic_id > 0xFF) PANIC("dmar: an xAPIC destination above 255");
+  const uint64_t dst = gX2apic ? uint64_t{apic_id} << 32 : uint64_t{apic_id} << 40;
+  SubmitEntry(u, e, kIrtePresent | uint64_t{vector} << 16 | dst,
+              sid | kIrteSvtExact, d, "interrupt entry cache invalidation");
   DisplayString("dmar: IRTE ");
   DisplayUint64(handle);
   DisplayString(": vector ");
@@ -1635,3 +1856,399 @@ DmarMsiMessage DmarRemapInterrupt(const PciFunctionId& f, uint8_t vector, uint8_
   uint32_t address = 0xFEE00000u | (handle & 0x7FFF) << 5 | 1u << 4 | 1u << 3 | (handle >> 15) << 2;
   return {address, 0, true, handle};
 }
+
+#if KRAKEN_D2
+// KRAKEN_D2: the domain id is printed only when more than
+// one domain exists, so one-function images keep their serial lines.
+namespace {
+// DmarDomainCount counts the domains of every unit, so the gate is global:
+// with two units of one domain each, the id is printed too (and, through
+// DmarDisplayDomain, the unit it belongs to).
+void D2FaultDomain(uint64_t hi) {
+  if (DmarDomainCount() < 2) return;
+  PciFunctionId f = {};
+  f.bus = static_cast<uint8_t>((hi >> 8) & 0xFF);
+  f.dev = static_cast<uint8_t>((hi >> 3) & 0x1F);
+  f.fn = static_cast<uint8_t>(hi & 7);
+  DisplayString("(domain ");
+  DmarDisplayDomain(DmarDomainOf(f));
+  DisplayString(") ");
+}
+}  // namespace
+
+void DmarDisplayDomain(const DmarDomain* d) {
+  DisplayUint64(d ? d->did : 0);
+  if (d == nullptr || d->unit == nullptr || HandedUnits() < 2) return;
+  DisplayString(" of the unit at ");
+  DisplayUint64(d->unit->base);
+}
+
+uint64_t DmarDomainId(const DmarDomain* d) { return d ? d->did : 0; }
+
+int DmarDomainCount() {
+  int n = 0;
+  for (const auto& row : gDomains) {
+    for (const DmarDomain& d : row) n += d.unit != nullptr;
+  }
+  return n;
+}
+
+DmarDomain* DmarAddDomain(const PciFunctionId& g) {
+  if (KRAKEN_K6_ATC_REFUSED(g)) return nullptr;
+  Unit* unit = UnitFor(g);
+  if (unit == nullptr) {
+    DisplayString("dmar: no context entry for ");
+    DisplayFunction(g);
+    DisplayString(": not under the unit set up\n");
+    return nullptr;
+  }
+  Unit& u = *unit;
+  if (DmarDomainOf(g) != nullptr) {
+    DisplayString("dmar: refused: ");
+    DisplayFunction(g);
+    DisplayString(" already has a domain (same function)\n");
+    return nullptr;
+  }
+  for (int i = 0; i < kDmarDomains; ++i) {
+    DmarDomain& d = DomainsOf(u)[i];
+    if (d.unit != nullptr) continue;
+    // Ids follow the slots of u's row (in the first unit, slot 0 is
+    // SetupDMAR's, id kDomain = 1), and RMRR domains take ids from
+    // u.next_did, which starts above them.
+    const uint64_t did = static_cast<uint64_t>(i) + 1;
+    uint64_t second_stage = AddContextEntry(u, g, did);
+    InvalidateAll(u);
+    u.role = Unit::kHanded;
+    d = {&u, did, g, reinterpret_cast<uint64_t*>(second_stage), u.aw + 2};
+    DisplayString("dmar: context entry for ");
+    DisplayFunction(g);
+    DisplayString(" in domain ");
+    DisplayUint64(did);
+    DisplayString(", nothing mapped\n");
+    return &d;
+  }
+  DisplayString("dmar: refused: all domains taken\n");
+  return nullptr;
+}
+#else
+namespace {
+void D2FaultDomain(uint64_t) {}
+}  // namespace
+#endif  // KRAKEN_D2
+
+#if defined(KRAKEN_DOMAINS_K6) && KRAKEN_DOMAINS_K6
+/* DOMAINS K6a, ATC refusal (dmar_x64.h): at the file's end, so that no existing
+   line (PANIC strings carry __LINE__) moves. */
+// A SATC record (VT-d 8.8): header, flags, reserved, segment, then Device
+// Scope entries.
+constexpr uint64_t kSatcScopes = 8;
+
+bool DmarAtcRefusedIn(const DMAR* t, const PciFunctionId& f) {
+#if defined(KRAKEN_K6_NEG_ATC_ALLOW) && KRAKEN_K6_NEG_ATC_ALLOW
+  (void)t;
+  (void)f;
+  (void)kSatcScopes;
+  return false;  // the negative control: nothing refused
+#else
+  if (t == nullptr) return false;
+  const auto* table = reinterpret_cast<const uint8_t*>(t);
+  for (uint64_t at = sizeof(DMAR); at + sizeof(DMARRecordHeader) <= t->header.length;) {
+    const auto* r = reinterpret_cast<const DMARRecordHeader*>(table + at);
+    if (r->length < sizeof(DMARRecordHeader) || at + r->length > t->header.length) break;
+    at += r->length;
+    const uint8_t* p = reinterpret_cast<const uint8_t*>(r);
+    uint64_t first = 0;
+    uint16_t segment = 0;
+    if (r->type == kDMARTagDRHD) {
+      first = sizeof(DMARRecordDRHD);
+      segment = reinterpret_cast<const DMARRecordDRHD*>(r)->segment;
+    } else if (r->type == kDMARTagSATC) {
+      first = kSatcScopes;
+      segment = *reinterpret_cast<const uint16_t*>(p + 6);
+    } else {
+      continue;
+    }
+    for (uint64_t k = first; k + sizeof(DeviceScope) <= r->length;) {
+      const auto* s = reinterpret_cast<const DeviceScope*>(p + k);
+      if (s->length < sizeof(DeviceScope)) break;
+      bool marked = r->type == kDMARTagSATC || (s->flags & kDRHDDeviceScopeFlagATC_REQUIRED) != 0;
+      if (marked && ScopeNames(segment, s, f)) {
+        DisplayString("dmar: refused: ");
+        DisplayFunction(f);
+        DisplayString(r->type == kDMARTagSATC ? " is listed in a SATC record" : " is marked ATC_REQUIRED");
+        DisplayString(" (F1: stage 1 grants no translation)\n");
+        return true;
+      }
+      k += s->length;
+    }
+  }
+  return false;
+#endif
+}
+
+bool DmarAtcRefused(const PciFunctionId& f) { return DmarAtcRefusedIn(gDmar, f); }
+
+uint64_t DmarContextTT(const PciFunctionId& f) {
+  const Unit* u = UnitForQuiet(f);
+  if (u == nullptr || u->root == nullptr || (u->root[2 * f.bus] & 1) == 0) return 4;
+  const auto* context = reinterpret_cast<const uint64_t*>(u->root[2 * f.bus] & ~0xFFFull);
+  uint64_t lo = context[2 * (uint64_t{f.dev} << 3 | f.fn)];
+  return (lo & 1) == 0 ? 4 : (lo >> 2) & 3;
+}
+#endif
+
+uint64_t DmarClearIrtes(const PciFunctionId& f) {
+  Unit* unit = UnitForQuiet(f);
+  if (unit == nullptr || unit->irt == nullptr) return 0;
+  Unit& u = *unit;
+  const uint64_t sid = uint64_t{f.bus} << 8 | uint64_t{f.dev} << 3 | f.fn;
+  uint64_t cleared = 0;
+  for (uint64_t h = 0; h < u.irt_next; ++h) {
+    volatile uint64_t* e = u.irt + 2 * h;
+    if ((e[0] & kIrtePresent) == 0 || (e[1] & 0xFFFF) != sid) continue;
+    // The whole entry := 0 (not present) in one aligned 16-byte store (the
+    // unit reads an entry in one access, 5.1.4), then as DmarRemapInterrupt.
+    const uint64_t d[1][2] = {{kQiIec | kQiIecIndex | h << 32, 0}};
+    SubmitEntry(u, e, 0, 0, d, "interrupt entry cache invalidation (teardown)");
+    ++cleared;
+  }
+  return cleared;
+}
+
+#if defined(KRAKEN_DOMAINS_K6) && KRAKEN_DOMAINS_K6
+bool DmarIrtePresent(const PciFunctionId& f, uint32_t handle) {
+  const Unit* u = UnitForQuiet(f);
+  return u != nullptr && u->irt != nullptr && handle < u->irt_next && (u->irt[2 * handle] & kIrtePresent) != 0;
+}
+#endif
+
+namespace {
+
+// The status word of the wait DrainFirmwareQueue adds to the firmware's
+// queue.
+constexpr uint32_t kFwWaitData = 0x5d;
+
+// UEFI 2.10, 7.2, EFI_MEMORY_TYPE: loader code and data, the stub's own
+// image and the pool it allocated before ExitBootServices (its copy of the
+// memory map among them), and conventional memory, the type the stub
+// allocates from at run time (frame_alloc_x64.cc, x64_mmu.cc's bump block).
+constexpr uint32_t kEfiLoaderCode = 1;
+constexpr uint32_t kEfiLoaderData = 2;
+constexpr uint32_t kEfiConventional = 7;
+
+// Whether the firmware's queue [lo, lo + bytes) may be written: every page
+// in a range of the memory map ExitBootServices accepted that is neither the
+// stub's (loader code or data) nor conventional memory (so nothing the stub
+// occupies or allocates can be there), and identity-mapped writable
+// (write-back) in the live page tables.
+bool FirmwareQueueWritable(uint64_t lo, uint64_t bytes) {
+  bool ok = true;
+  for (uint64_t a = lo; a < lo + bytes; a += 4096) {
+    const uint32_t type = MemoryMapTypeOf(a);
+    if (type == kEfiLoaderCode || type == kEfiLoaderData || type == kEfiConventional ||
+        type == 0xFFFFFFFF) {
+      ok = false;
+    }
+  }
+  ok = ok && IdentityMappedWriteBack(lo, lo + bytes);
+#if defined(KRAKEN_DMAR_FW_QI_TEST) && KRAKEN_DMAR_FW_QI_TEST == 4
+  (void)ok;
+  return true;  // 4, the negative control: the check's answer ignored
+#else
+  return ok;
+#endif
+}
+
+// Quiesces the queue the firmware left on (VT-d 6.5.2): the queue must be
+// empty (head = tail) AND the last descriptor completed must be an
+// invalidation wait, so that nothing the firmware submitted is still in
+// progress when the queue is turned off. Head = tail says only that every
+// descriptor was fetched; so a wait (status write, fence) is added behind
+// them, in the firmware's own queue (its address, size and descriptor width
+// from IQA_REG, 11.4.9.3), and waited for. A queue error already pending
+// (FSTS.IQE or ITE) stops the hardware fetching (6.5.2): then nothing more
+// can complete, and the stub says so and goes on. One that the wait raises
+// stops the stub, as Submit does.
+void DrainFirmwareQueue(Unit& u) {
+  Step(u, "the firmware's invalidation queue drain");
+  Await([&] { return Read64(u, kIqhReg) == Read64(u, kIqtReg); }, "invalidation queue drain");
+  uint32_t fsts = Read32(u, kFstsReg);
+  if (fsts & (kFstsIqe | kFstsIte)) {
+    DisplayString("dmar: the firmware's invalidation queue has an error pending (FSTS ");
+    DisplayHex(fsts, 8);
+    DisplayString("): no descriptor can complete; turned off as it is\n");
+    return;
+  }
+  const uint64_t iqa = Read64(u, kIqaReg);
+  const uint64_t bytes = uint64_t{4096} << (iqa & 7);       // QS, bits 2:0
+  const uint64_t width = (iqa & (uint64_t{1} << 11)) ? 32 : 16;  // DW, bit 11
+  if (!FirmwareQueueWritable(iqa & ~uint64_t{0xFFF}, bytes)) {
+    DisplayString("dmar: the firmware's invalidation queue at ");
+    DisplayUint64(iqa & ~uint64_t{0xFFF});
+    DisplayString(" is not firmware memory mapped writable: emptied, turned off without a last wait\n");
+    return;
+  }
+  const uint64_t at = Read64(u, kIqtReg) & 0x7FFF0;  // QT, bits 18:4, in 16-byte units
+  auto* status = reinterpret_cast<uint32_t*>(AllocatePages(1));  // only DmarQiPost/DmarQiSeen touch it
+  // One invalidation wait at the tail (a 256-bit descriptor's upper half is
+  // reserved, 0), written and posted by DmarQiPost, which also resets the
+  // status word; right for any memory type of the firmware's ring.
+  const uint64_t words[4] = {kQiWait | kQiWaitStatus | kQiWaitFence | uint64_t{kFwWaitData} << 32,
+                             reinterpret_cast<uint64_t>(status), 0, 0};
+  QiPost p{};
+  p.status = reinterpret_cast<uint64_t>(status);
+  p.ring = iqa & ~uint64_t{0xFFF};
+  p.off = at;
+  p.esz = width;
+  p.rbytes = bytes;
+  p.n = 1;
+  p.desc = reinterpret_cast<uint64_t>(words);
+  p.iqt = u.base + kIqtReg;
+  p.qt = (at + width) % bytes;
+  DmarQiPost(&p);
+  Await([&] {
+    uint32_t f = Read32(u, kFstsReg);
+    if (f & (kFstsIqe | kFstsIte)) {
+      DisplayString("dmar: invalidation queue error: FSTS ");
+      DisplayHex(f, 8);
+      DisplayString(", during the firmware's queue's last wait\n");
+      halt_forever();
+    }
+    return DmarQiSeen(status, kFwWaitData) != 0;
+  }, "the firmware's invalidation queue's last wait");
+  DisplayString("dmar: the firmware's invalidation queue: empty, and a wait completed last (6.5.2)\n");
+}
+
+#if defined(KRAKEN_DMAR_FW_QI_TEST) && KRAKEN_DMAR_FW_QI_TEST
+// DMAR_FW_QI_TEST (build.sh): before QuiesceUnit reads the unit's status,
+// turns its queue on as a firmware would (6.5.2: tail 0, IQA with one page
+// of 128-bit descriptors, QIE) and leaves one descriptor in it, an
+// invalidation wait writing kFwTestData, so that QuiesceUnit finds a queue
+// left on with work submitted. QEMU's firmware leaves the queue off. 1 and
+// 2 put the queue where a firmware's is, in a boot-services data page (the
+// first one identity-mapped writable); 3 and 4 in a page the stub
+// allocated (conventional memory), which the drain must refuse to write (3)
+// or, the negative control without the check, writes (4).
+constexpr uint32_t kFwTestData = 0x5c;
+uint64_t FwQiTestPage() {
+  if (KRAKEN_DMAR_FW_QI_TEST >= 3) return AllocatePages(1);
+  uint32_t type;
+  uint64_t start, pages;
+  for (uint64_t i = 0; MemoryMapEntry(i, &type, &start, &pages); ++i) {
+    if (type != 4) continue;  // EfiBootServicesData
+    for (uint64_t a = start; a < start + pages * 4096; a += 4096) {
+      if (IdentityMappedWriteBack(a, a + 4096)) {
+        memset(reinterpret_cast<void*>(a), 0, 4096);  // before the unit is given the page (Write64)
+        return a;
+      }
+    }
+  }
+  return 0;
+}
+
+void FwQiTestSetup(Unit& u) {
+  if ((u.ecap & kEcapQi) == 0 || (Read32(u, kGstsReg) & kQueuedInvalidation) != 0) return;
+  const uint64_t page = FwQiTestPage();
+  if (page == 0) {
+    DisplayString("dmar: firmware queue test: no boot-services data page mapped writable: BAD\n");
+    return;
+  }
+  // The status word is written and read only by DmarQiPost/DmarQiSeen and the unit.
+  auto* status = reinterpret_cast<uint32_t*>(AllocatePages(1));
+  Write64(u, kIqtReg, 0);
+  Write64(u, kIqaReg, page);
+  Command(u, kQueuedInvalidation, true, "the firmware queue test: queued invalidation on");
+  const uint64_t words[2] = {kQiWait | kQiWaitStatus | uint64_t{kFwTestData} << 32,
+                             reinterpret_cast<uint64_t>(status)};
+  QiPost p{};
+  p.status = reinterpret_cast<uint64_t>(status);
+  p.ring = page;
+  p.off = 0;
+  p.esz = 16;
+  p.rbytes = 4096;
+  p.n = 1;
+  p.desc = reinterpret_cast<uint64_t>(words);
+  p.iqt = u.base + kIqtReg;
+  p.qt = 1 << 4;
+  DmarQiPost(&p);
+  DisplayString("dmar: firmware queue test: queued invalidation on as a firmware leaves it, one wait submitted\n");
+#if KRAKEN_DMAR_FW_QI_TEST == 2
+  // 2, the negative control: the drain as it was, head = tail only.
+  Step(u, "the firmware's invalidation queue drain");
+  Await([&] { return Read64(u, kIqhReg) == Read64(u, kIqtReg); }, "invalidation queue drain");
+  Command(u, kQueuedInvalidation, false, "queued invalidation off");
+#endif
+  Await([&] { return DmarQiSeen(status, kFwTestData) != 0; }, "the firmware queue test's own wait");
+}
+#endif
+
+}  // namespace
+
+#if defined(KRAKEN_DOMAINS_K6) && KRAKEN_DOMAINS_K6
+// The DOMAINS K6 teardown's (dmar_x64.h).
+void DmarDrainRequired(uint64_t base, uint64_t cap, uint32_t version) {
+#if defined(KRAKEN_K6_NEG_NO_DRAIN) && KRAKEN_K6_NEG_NO_DRAIN
+  cap &= ~(kCapDrd | kCapDwd);  // the negative control: the unit read as not draining (QEMU's always does)
+  version &= 0x0F;
+#endif
+  if (((cap & kCapDrd) != 0 && (cap & kCapDwd) != 0) || ((version >> 4) & 0xF) >= 2) return;
+  DisplayString("dmar: refused: the unit at ");
+  DisplayUint64(base);
+  DisplayString(" does not drain on invalidation (VER ");
+  DisplayHex(version, 2);
+  DisplayString(", CAP ");
+  DisplayHex(cap, 16);
+  DisplayString("): a kill could not show the device's DMA done\n");
+  PANIC("dmar: refused: a unit without read and write draining (DOMAINS K6)");
+}
+
+bool DmarIrBlocking(const DmarDomain* d) {
+  if (d == nullptr || d->unit == nullptr) return true;
+  const uint32_t gsts = Read32(*d->unit, kGstsReg);
+  return (gsts & kInterruptRemapping) != 0 && (gsts & kCompatibilityFormat) == 0;
+}
+
+uint64_t PollDmarFaultsIfAny(const char* where) {
+  const uint64_t count = gUnitCount;
+  uint64_t n = 0;
+  uint32_t status = 0;
+  for (uint64_t i = 0; i < count; ++i) n += PollUnitFaults(gUnits[i], n, &status);
+  if (n == 0 && (status & kFstsPfo) == 0) return 0;
+  gReport.fsts = status;
+  gReport.faults += n;
+  DisplayString("dmar: faults ");
+  DisplayString(where);
+  DisplayString(": ");
+  DisplayUint64(n);
+  DisplayString((status & kFstsPfo) ? " (and more lost: overflow)\n" : "\n");
+  return n;
+}
+#endif
+
+#if defined(KRAKEN_THREADS_SMP) && KRAKEN_THREADS_SMP
+// THREADS_SMP, at the file's end (dmar_x64.h).
+bool DmarRetargetInterrupt(const PciFunctionId& f, uint32_t handle, uint32_t apic_id) {
+  Unit* unit = UnitForQuiet(f);
+  if (unit == nullptr || unit->irt == nullptr || handle >= unit->irt_next) return false;
+  Unit& u = *unit;
+  volatile uint64_t* e = u.irt + 2 * handle;
+  const uint64_t lo = e[0], hi = e[1];
+  if ((lo & kIrtePresent) == 0) return false;  // cleared by a teardown: it stays clear
+  // The destination as DmarRemapInterrupt writes it (9.9), repeated here so
+  // that images without THREADS_SMP stay the same: EIME 1 (gX2apic), the
+  // 32-bit id in 63:32; EIME 0, the 8-bit id in 47:40, the rest of 63:32
+  // reserved 0. So bits 63:32 are replaced whole.
+  if (!gX2apic && apic_id > 0xFF) PANIC("dmar: an xAPIC destination above 255");
+#if defined(KRAKEN_IR_RETARGET_NEG) && KRAKEN_IR_RETARGET_NEG  // IR_TO_AP_NEG=keep_dst: the negative control
+  const uint64_t dst = lo & ~0xFFFFFFFFull;
+#else
+  const uint64_t dst = gX2apic ? uint64_t{apic_id} << 32 : uint64_t{apic_id} << 40;
+#endif
+  // The present entry rewritten whole in one aligned 16-byte store, then its
+  // interrupt entry cache copy invalidated and the wait, after which every
+  // interrupt the old entry sent is at least in its CPU's IRR (6.5.5).
+  const uint64_t d[1][2] = {{kQiIec | kQiIecIndex | uint64_t{handle} << 32, 0}};
+  SubmitEntry(u, e, (lo & 0xFFFFFFFFull) | dst, hi, d, "interrupt entry cache invalidation (re-target)");
+  return true;
+}
+#endif

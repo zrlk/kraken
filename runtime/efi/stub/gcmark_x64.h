@@ -2,8 +2,8 @@
  * Kraken EFI stub, x86-64: mark-and-verify (GC_VERIFY=1, build.sh), the
  * first step towards a collector for raw units. It reclaims nothing and
  * writes no object: each time the unit calls scc_rt_alloc (or
- * scc_rt_print), with the thread blocked in that routine (reader spec
- * section 3.3 case 2), it
+ * scc_rt_print), with the thread blocked in that routine (the stack
+ * reader's blocked case), it
  *
  * 1. walks the thread's root locations (gcroots_x64.h) and checks every
  *    root: a heap reference must be null, the base of an object that
@@ -75,7 +75,7 @@
  * jumps to SccRtGrow. The thread is stopped in morestack, called from a
  * function's grow stub: the walk starts at morestack's caller, the stub's
  * call entry (its return address and frame record, from morestack's own
- * record at the fp it passes, spec 7), which lists the save words of the
+ * record at the fp it passes), which lists the save words of the
  * function's parameters. A heap reference the stub saved and that entry
  * does not list is unmarked, and the conservative scan reports it as a
  * candidate in that frame (the stale-root bug of the root-map fix).
@@ -85,7 +85,7 @@
  * an int3 at each before the unit runs; when the unit reaches one, vector 3
  * (SccGcBpEntry, on IST 1, which SccGcBpInstall sets for vector 3 in place
  * of the exceptions' IST 5) collects for the thread running at that pc, from
- * the trap frame's registers (spec 3.3 case 1, so the frameless entry at a
+ * the trap frame's registers (the trap case, so the frameless entry at a
  * symbol is walked as the reader walks it), then restores the byte and
  * resumes there. Each site fires once.
  *

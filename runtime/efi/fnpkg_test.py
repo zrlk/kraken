@@ -151,11 +151,22 @@ def fnpkg_check(text):
 
 
 def main():
+    # --socket-check WORK [CASE...]: only the socket paths' check, before anything is built.
+    if sys.argv[1:2] == ["--socket-check"] and len(sys.argv) >= 3:
+        refusal = RIT.SMOKE.socket_path_refusal(RIT.socket_paths(sys.argv[2], sys.argv[3:] or list(CASES)))
+        if refusal:
+            print("fnpkg_test: " + refusal)
+            return 2
+        return 0
     if len(sys.argv) < 4:
         print(__doc__)
         return 2
     rtldev, efi, work = sys.argv[1:4]
     cases = sys.argv[4:] or list(CASES)
+    refusal = RIT.SMOKE.socket_path_refusal(RIT.socket_paths(work, cases))
+    if refusal:
+        print("fnpkg_test: " + refusal)
+        return 2
     qdir = os.environ.get("KRAKEN_QEMU_DIR")
     if not qdir:
         print("fnpkg_test: set KRAKEN_QEMU_DIR")

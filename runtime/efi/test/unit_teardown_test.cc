@@ -2,7 +2,7 @@
    bus mastering off, then the IOTLB flush, then page reuse; every other order
    is refused. Build and run: runtime/efi/test/unit_teardown_test.sh. With
    -DUNIT_TEARDOWN_MUTANT the reuse check only asks for bus mastering off (the
-   gap this order closes), and the test must fail. */
+   ordering gap), and the test must fail. */
 #include <stdio.h>
 
 #include "../stub/unit_teardown_x64.h"

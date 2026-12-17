@@ -1,25 +1,66 @@
-// Kraken EFI stub, x86-64: memory domains (domain_x64.h).
+// Kraken EFI stub, x86-64: memory domains, step K1 (domain_x64.h).
 
 #include "domain_x64.h"
 
 #include "debug.h"
+#include "dom_k10_x64.h"    // K10: the spawn target word
 #include "runtime_x64.h"    // SccTcb (TCB v2: acting, home)
-#include "thread_x64.h"     // the HOME/ACTING hooks
+#include "thread_x64.h"     // the K3 hooks
 #include "frame_alloc_x64.h"  // FrameAlloc, FrameFreeChecked, kFrameBytes
 #include "stub.h"             // memset
+#include "stat_x64.h"         // the K3 spawn counts, per CPU
 #include "windows_x64.h"      // kColourMask
+#include "ord_x64.h"          // SpinAcquire32, SpinRelease32: the give mutex's instructions
+#include "dom_ord_x64.h"      // the pairs' routines: Reserve, the pushes, give 3b, step 4
+#include "smp_ord_x64.h"      // SpinAcquireCounted32, SpinReleaseCounted32: the give mutex's instructions
+
+// The kill's ordering instructions, the routines of dom_x64.asm (NASM; each
+// one's instructions and their SDM cites are there).
+extern "C" {
+KRAKEN_SCC_ABI uint64_t DomHdrLoad(const uint64_t* p);
+KRAKEN_SCC_ABI uint64_t DomStampCas(uint64_t* p, uint64_t* expected, uint64_t now);
+KRAKEN_SCC_ABI void DomMfence();
+// RecordAt's loads (frames, page header, hdr), Microsoft x64.
+DomRecord* DomRecordAtAsm(uint64_t a, uint64_t k, uint64_t refuse_link);
+// The record frames, read by name in DomRecordAtAsm as well as here.
+uint64_t gDomFrames[kDomMaxFrames];                     // frame bases, [0, gDomFrameCount)
+uint32_t gDomFrameCount = 0;                            // published by CAS (release)
+}  // extern "C"
+static_assert(__builtin_offsetof(SccTcb, home) == 448 && __builtin_offsetof(SccTcb, kernel_spare2) + 8 * kDomFlagsWord == 472 && kDomAlive == 1 && kDomInKill == 1, "dom_x64.asm's TCB_HOME, TCB_FLAGS, DOM_ALIVE, IN_KILL");
+static_assert(kDomDispatchVictim == 1 && kDomDispatchDeferred == 2, "dom_x64.asm's DISPATCH_VICTIM, DISPATCH_DEFERRED");
+static_assert(kFrameBytes == 0x200000 && kDomPageBytes == 4096 && kDomPageMagic == 0x3147415042534D44ull && kDomLink == 4 &&
+                  __builtin_offsetof(DomSlabPage, magic) == 0 && __builtin_offsetof(DomSlabPage, creator) == 8 &&
+                  __builtin_offsetof(DomSlabPage, slots) == 16 && __builtin_offsetof(DomRecord, hdr) == 0 &&
+                  sizeof(gDomFrames[0]) == 8 && sizeof(gDomFrameCount) == 4 && kDomSlots == 21 && kDomRecordBytes == 192,
+              "dom_x64.asm's FRAME_BYTES, PAGE_MASK, PAGE_MAGIC, DOM_LINK, PG_*, the hdr at 0, the frame table's widths");
 
 namespace {
 
-uint64_t gDomFrames[kDomMaxFrames];                     // frame bases, [0, gDomFrameCount)
-uint32_t gDomFrameCount = 0;                            // published by CAS (release)
 uint64_t gDomPageMap[kDomMaxFrames][kDomPagesPerFrame / 64];  // bit: page handed out
 DomRecord* gDomRoot = nullptr;
 constexpr uint64_t kAllSlots = (uint64_t{1} << kDomSlots) - 1;
 
 DomSlabPage* PageOf(uint64_t a) { return reinterpret_cast<DomSlabPage*>(a & ~(kDomPageBytes - 1)); }
 
-uint32_t DomFrameCount() { return __atomic_load_n(&gDomFrameCount, __ATOMIC_ACQUIRE); }
+// Zeroes every word of r but its generation (+56), which survives free and
+// reuse.
+void DomRecordZero(DomRecord* r) {
+  constexpr uint64_t kGen = __builtin_offsetof(DomRecord, gen) / 8, kWords = sizeof(DomRecord) / 8;
+  static_assert(sizeof(DomRecord) % 8 == 0 && __builtin_offsetof(DomRecord, gen) % 8 == 0, "quadword record words");
+  DomZero(r, kGen);
+  DomZero(reinterpret_cast<uint64_t*>(r) + kGen + 1, kWords - kGen - 1);
+}
+
+/* The record space's words are written by routines (dom_ord_x64.asm,
+   dom_x64.asm) and read by routines (OrdLoad32, OrdLoad64, DomHdrLoad: one
+   MOV each; DomDoomedAsm / DomDoomedRunnableAsm: dispatch's loads, and
+   DomRecordAtAsm: decode's, one call each) on every path, the hot decode and dispatch's DomDoomed included:
+   a writer may run on another CPU at the same time, and each
+   load is then one instruction at its place in program order, so x86's
+   load-load order (Intel SDM Vol. 3A (253668-090US) §11.2.2) matches the writers' store order. */
+uint32_t DomFrameCount() { return OrdLoad32(&gDomFrameCount); }
+// Frame i's base (i below DomFrameCount()).
+uint64_t DomFrameBase(uint32_t i) { return OrdLoad64(&gDomFrames[i]); }
 
 // Adds a frame to the record space; false if the list is full or no frame
 // is free. A CPU that loses the publication race gives its frame back.
@@ -29,17 +70,21 @@ bool AddFrame() {
     if (n >= kDomMaxFrames) return false;
     uint64_t f = FrameAlloc();
     if (f == 0) return false;
+    // Record addresses carry no colour: every record frame lies below 2^44
+    // (windows_x64.h). And the slot number (DomSlotNumber) of the frame's
+    // last slot fits in 32 bits.
+    if (f + kFrameBytes > (uint64_t{1} << 44)) PANIC("domains: a record frame at or above 2^44");
+    if ((uint64_t{n} + 1) * kDomPagesPerFrame * kDomSlots - 1 > 0xFFFFFFFFull)
+      PANIC("domains: record space past the 32-bit slot number");
     // The slot gDomFrames[n] is written before the count passes it; a
     // racing CPU writing the same slot loses the CAS below and frees.
     uint64_t expect = 0;
-    if (!__atomic_compare_exchange_n(&gDomFrames[n], &expect, f, false, __ATOMIC_ACQ_REL,
-                                     __ATOMIC_ACQUIRE)) {
+    if (DomCas64(&gDomFrames[n], &expect, f) == 0) {
       if (!FrameFreeChecked(f)) PANIC("domains: a frame taken for the record space would not go back");
       continue;
     }
     uint32_t want = n;
-    if (!__atomic_compare_exchange_n(&gDomFrameCount, &want, n + 1, false, __ATOMIC_RELEASE,
-                                     __ATOMIC_ACQUIRE))
+    if (DomCas32(&gDomFrameCount, &want, n + 1) == 0)
       PANIC("domains: frame count moved under a claimed slot");
     return true;
   }
@@ -53,20 +98,21 @@ DomRecord* NewPage(uint64_t creator) {
     uint32_t n = DomFrameCount();
     for (uint32_t i = 0; i < n; ++i) {
       for (uint64_t w = 0; w < kDomPagesPerFrame / 64; ++w) {
-        uint64_t m = __atomic_load_n(&gDomPageMap[i][w], __ATOMIC_RELAXED);
+        uint64_t m = OrdLoad64(&gDomPageMap[i][w]);
         while (m != ~uint64_t{0}) {
           uint64_t b = static_cast<uint64_t>(__builtin_ctzll(~m));
-          uint64_t old = __atomic_fetch_or(&gDomPageMap[i][w], uint64_t{1} << b, __ATOMIC_ACQ_REL);
+          uint64_t old = DomFetchOr64(&gDomPageMap[i][w], uint64_t{1} << b);
           if ((old >> b & 1) == 0) {
-            uint64_t page = gDomFrames[i] + (w * 64 + b) * kDomPageBytes;
-            memset(reinterpret_cast<void*>(page), 0, kDomPageBytes);  // frames are not zeroed
+            uint64_t page = DomFrameBase(i) + (w * 64 + b) * kDomPageBytes;
+            DomZero(reinterpret_cast<void*>(page), kDomPageBytes / 8);  // frames are not zeroed
             auto* h = reinterpret_cast<DomSlabPage*>(page);
-            h->magic = kDomPageMagic;
-            h->slots = 1;  // slot 0 is ours
+            DomStore64(&h->magic, kDomPageMagic);
+            DomStore64(&h->slots, 1);  // slot 0 is ours
             auto* r = reinterpret_cast<DomRecord*>(page + kDomPageHeaderBytes);
-            r->hdr = kDomAlive;
-            // Last: the creator word makes the page visible to the scans.
-            __atomic_store_n(&h->creator, creator != 0 ? creator : DomNameOf(r), __ATOMIC_RELEASE);
+            DomStore64(&r->hdr, kDomAlive);
+            // Last: the creator word makes the page visible to the scans
+            // (each store a MOV, in this order: stores are not reordered with other stores).
+            DomStore64(&h->creator, creator != 0 ? creator : DomNameOf(r));
             return r;
           }
           m = old | (uint64_t{1} << b);
@@ -79,18 +125,20 @@ DomRecord* NewPage(uint64_t creator) {
 
 // Rule 4 after the bit-3 test: the record at address a (niche bits and
 // colour already cleared), or nullptr.
-// x / 96 for x < 4096 - 64 without a hardware divide:
-// x / 96 = (x >> 5) / 3, and y / 3 = (y * 171) >> 9 for y < 128.
-constexpr uint64_t DomSlotDiv(uint64_t x) { return ((x >> 5) * 171) >> 9; }
+// x / 192 for x < 4096 - 64 without a hardware divide:
+// x / 192 = (x >> 6) / 3, and y / 3 = (y * 171) >> 9 for y < 128.
+constexpr uint64_t DomSlotDiv(uint64_t x) { return ((x >> 6) * 171) >> 9; }
 constexpr bool DomSlotDivExact() {
   for (uint64_t x = 0; x < kDomPageBytes - kDomPageHeaderBytes; ++x)
     if (DomSlotDiv(x) != x / kDomRecordBytes) return false;
   return true;
 }
-static_assert(kDomRecordBytes == 96 && DomSlotDivExact(), "DomSlotDiv must equal x / 96");
+static_assert(kDomRecordBytes == 192 && DomSlotDivExact(), "DomSlotDiv must equal x / 192");
 
-DomRecord* RecordAt(uint64_t a) {
-  if (!DomInRecordSpace(a)) return nullptr;
+// a's record if a is a record's base in record space, its page set up and
+// its slot in use (and, refuse_link != 0, not a give link), else nullptr:
+// the offset arithmetic here (no memory), every load in DomRecordAtAsm.
+DomRecord* RecordAt(uint64_t a, uint64_t refuse_link) {
   uint64_t off = a & (kDomPageBytes - 1);
   if (off < kDomPageHeaderBytes) return nullptr;
   uint64_t k = DomSlotDiv(off - kDomPageHeaderBytes);
@@ -100,11 +148,9 @@ DomRecord* RecordAt(uint64_t a) {
   // (DOM_SELFTEST=2, the negative control: the base check is skipped and an
   // interior address maps to the slot it lies in.)
   if (k >= kDomSlots) return nullptr;
-  DomSlabPage* h = PageOf(a);
-  if (__atomic_load_n(&h->creator, __ATOMIC_ACQUIRE) == 0) return nullptr;  // not set up
-  if (h->magic != kDomPageMagic) return nullptr;
-  if ((__atomic_load_n(&h->slots, __ATOMIC_ACQUIRE) >> k & 1) == 0) return nullptr;  // free slot
-  return reinterpret_cast<DomRecord*>(a);
+  // The frame, then creator first (NewPage stores it last: the page's
+  // publication), magic, the slot's bit, the hdr (dom_x64.asm).
+  return DomRecordAtAsm(a, k, refuse_link);
 }
 
 }  // namespace
@@ -112,26 +158,41 @@ DomRecord* RecordAt(uint64_t a) {
 bool DomInRecordSpace(uint64_t a) {
   uint32_t n = DomFrameCount();
   for (uint32_t i = 0; i < n; ++i)
-    if (a - gDomFrames[i] < kFrameBytes) return true;
+    if (a - DomFrameBase(i) < kFrameBytes) return true;
   return false;
 }
 
-namespace {
-// A give-link slot is not a domain: no handle or name word names it.
-DomRecord* NotALink(DomRecord* r) {
-  if (r != nullptr && (__atomic_load_n(&r->hdr, __ATOMIC_ACQUIRE) & 0xFF) == kDomLink) return nullptr;
-  return r;
+uint32_t DomSlotNumber(const DomRecord* r) {
+  uint64_t a = DomNameOf(r);
+  uint32_t n = DomFrameCount();
+  for (uint32_t i = 0; i < n; ++i) {
+    uint64_t off = a - DomFrameBase(i);
+    if (off >= kFrameBytes) continue;
+    uint64_t page = uint64_t{i} * kDomPagesPerFrame + off / kDomPageBytes;
+    uint64_t k = DomSlotDiv((off & (kDomPageBytes - 1)) - kDomPageHeaderBytes);
+    return static_cast<uint32_t>(page * kDomSlots + k);
+  }
+  PANIC("DomSlotNumber: not in record space");
+  return 0;
 }
-}  // namespace
 
+uint64_t DomSlotAddress(uint32_t num) {
+  uint64_t page = num / kDomSlots, k = num % kDomSlots;
+  uint64_t i = page / kDomPagesPerFrame;
+  if (i >= DomFrameCount()) return 0;
+  return DomFrameBase(static_cast<uint32_t>(i)) + (page % kDomPagesPerFrame) * kDomPageBytes + kDomPageHeaderBytes + k * kDomRecordBytes;
+}
+
+// A give-link slot (K2) is not a domain: no handle or name word names it
+// (RecordAt's refuse_link = 1).
 DomRecord* DomRecordOfHandle(uint64_t w) {
   if ((w & kDomHandleBit) == 0) return nullptr;  // rule 3: bit 3 alone
-  return NotALink(RecordAt(w & ~uint64_t{0xF} & ~kColourMask));
+  return RecordAt(w & ~uint64_t{0xF} & ~kColourMask, 1);
 }
 
 DomRecord* DomRecordOfName(uint64_t w) {
   if ((w & kDomHandleBit) != 0) return nullptr;
-  return NotALink(RecordAt(w & ~kDomNicheMask & ~kColourMask));
+  return RecordAt(w & ~kDomNicheMask & ~kColourMask, 1);
 }
 
 namespace {
@@ -140,18 +201,17 @@ DomRecord* TakeFreeSlot(uint64_t c) {
   uint32_t n = DomFrameCount();
   for (uint32_t i = 0; i < n; ++i) {
     for (uint64_t p = 0; p < kDomPagesPerFrame; ++p) {
-      if ((__atomic_load_n(&gDomPageMap[i][p / 64], __ATOMIC_ACQUIRE) >> (p % 64) & 1) == 0) continue;
-      auto* h = reinterpret_cast<DomSlabPage*>(gDomFrames[i] + p * kDomPageBytes);
-      if (__atomic_load_n(&h->creator, __ATOMIC_ACQUIRE) != c) continue;
-      uint64_t s = __atomic_load_n(&h->slots, __ATOMIC_ACQUIRE);
+      if ((OrdLoad64(&gDomPageMap[i][p / 64]) >> (p % 64) & 1) == 0) continue;
+      auto* h = reinterpret_cast<DomSlabPage*>(DomFrameBase(i) + p * kDomPageBytes);
+      if (OrdLoad64(&h->creator) != c) continue;
+      uint64_t s = OrdLoad64(&h->slots);
       while ((~s & kAllSlots) != 0) {
         uint64_t k = static_cast<uint64_t>(__builtin_ctzll(~s & kAllSlots));
-        if (__atomic_compare_exchange_n(&h->slots, &s, s | uint64_t{1} << k, false,
-                                        __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+        if (DomCas64(&h->slots, &s, s | uint64_t{1} << k) != 0) {
           auto* r = reinterpret_cast<DomRecord*>(reinterpret_cast<uint64_t>(h) +
                                                  kDomPageHeaderBytes + k * kDomRecordBytes);
-          memset(r, 0, sizeof(*r));
-          r->hdr = kDomAlive;
+          DomRecordZero(r);  // the generation word stays
+          DomStore64(&r->hdr, kDomAlive);
           return r;
         }
       }
@@ -176,7 +236,7 @@ void PrintRecordSpace() {
   DisplayUint64(DomFrameCount());
   for (uint32_t i = 0; i < DomFrameCount(); ++i) {
     DisplayString(i == 0 ? " [" : ", ");
-    DisplayUint64(gDomFrames[i]);
+    DisplayUint64(DomFrameBase(i));
   }
   DisplayString("]\n");
 }
@@ -188,7 +248,7 @@ void DomainInit() {
   if (r == nullptr) PANIC("DomainInit: no frame for the record space");
   r->hdr = kDomAlive | (uint64_t{1} << 8);  // ALIVE, strict (the root is strict)
   r->group = DomNameOf(r);
-  // The root's budget (root domain): with θ = 1/2, half of
+  // The root's budget: with θ = 1/2, half of
   // the frames free now; the T-K reserve and exempt reserves are later steps.
   r->budget = FramesFree() * kFrameBytes / 2;
   gDomRoot = r;
@@ -200,7 +260,7 @@ void DomainInit() {
   DisplayUint64(reinterpret_cast<uint64_t>(PageOf(DomNameOf(r))));
   DisplayString(" (creator ");
   DisplayUint64(PageOf(DomNameOf(r))->creator);
-  DisplayString(", slots 42 of 96 B), record space ");
+  DisplayString(", slots 21 of 192 B), record space ");
   DisplayString(DomInRecordSpace(DomNameOf(r)) ? "yes" : "NO");
   DisplayString("\n");
   DisplayString("domains: root budget ");
@@ -208,63 +268,55 @@ void DomainInit() {
   DisplayString(" bytes\n");
   PrintRecordSpace();
 #if defined(KRAKEN_DOM_SELFTEST) && KRAKEN_DOM_SELFTEST
-  DomSelfTest();
+  DomSelfTest(); KRAKEN_DOM_K7A_HOOK();
 #endif
 }
 
-// ---- Carving (domain_x64.h): carving, newDomain, grow, give ----
+// ---- K2 (domain_x64.h): carving, newDomain, grow, give ----
 namespace {
 uint32_t gGiveMutex = 0;
 // A walk's bound: the record capacity (a large creator may
 // have more than 2^20 children), so only a corrupt list or chain reaches it.
 constexpr uint64_t kWalkBound = uint64_t{kDomMaxFrames} * kDomPagesPerFrame * kDomSlots;
 #if KRAKEN_DOM_SELFTEST == 2
-bool gNegNoCycleCheck = false;  // the carving negative control: give's subtree test off
+bool gNegNoCycleCheck = false;  // the K2 negative control: give's subtree test off
 #endif
 
-uint8_t StateOf(const DomRecord* r) { return __atomic_load_n(&r->hdr, __ATOMIC_ACQUIRE) & 0xFF; }
-bool IsStrict(const DomRecord* r) { return (__atomic_load_n(&r->hdr, __ATOMIC_ACQUIRE) & kDomStrictBit) != 0; }
-uint64_t AcctOf(const DomRecord* r) { return __atomic_load_n(&r->group, __ATOMIC_ACQUIRE); }
+uint8_t StateOf(const DomRecord* r) { return OrdLoad64(&r->hdr) & 0xFF; }
+bool IsStrict(const DomRecord* r) { return (OrdLoad64(&r->hdr) & kDomStrictBit) != 0; }
+uint64_t AcctOf(const DomRecord* r) { return OrdLoad64(&r->group); }
 DomRecord* ParentOf(const DomRecord* r) {
-  return reinterpret_cast<DomRecord*>(__atomic_load_n(&r->parent, __ATOMIC_ACQUIRE));
+  return reinterpret_cast<DomRecord*>(OrdLoad64(&r->parent));
 }
 DomRecord* At(uint64_t name) { return reinterpret_cast<DomRecord*>(name); }
 
-// Room(P) for a given reserved(P): budget - brake sum - reserved, or 0.
+// Room(P) for a given reserved(P): budget - brake sum (K4) - reserved, or 0.
 uint64_t Room(const DomRecord* p, uint64_t reserved) {
-  uint64_t b = __atomic_load_n(&p->budget, __ATOMIC_ACQUIRE);
+  uint64_t b = OrdLoad64(&p->budget);
   uint64_t s = DomBrakeSum(p);
   return s <= b && reserved <= b - s ? b - s - reserved : 0;
 }
-void Unreserve(DomRecord* p, uint64_t n) { __atomic_fetch_sub(&p->reserved, n, __ATOMIC_ACQ_REL); }
-/* Room: CAS reserved(P) += n with the room test inline; then a full fence and
-   the re-test against a fresh brake sum (the counters: alloc[e] is another word, and
-   a refill does the same store-fence-retest, so of a refill and a carve
-   racing at least one sees the other's store and backs out). */
+void Unreserve(DomRecord* p, uint64_t n) { DomXadd64(&p->reserved, 0 - n); }
+/* reserved(P) += n by LOCK CMPXCHG with the room test inline, then the
+   re-test against a fresh brake sum, read after the locked write in the
+   same routine (DomReserveCommit; K4: alloc[e] is another word, and a
+   refill does the same locked add then re-test, so of a refill and a carve
+   racing at least one sees the other's write and backs out). */
 bool Reserve(DomRecord* p, uint64_t n) {
-  uint64_t r = __atomic_load_n(&p->reserved, __ATOMIC_ACQUIRE);
+  uint64_t r = OrdLoad64(&p->reserved);
+  uint32_t got;
   do {
     if (n > Room(p, r)) return false;
-  } while (!__atomic_compare_exchange_n(&p->reserved, &r, r + n, false, __ATOMIC_ACQ_REL,
-                                        __ATOMIC_ACQUIRE));
-  __atomic_thread_fence(__ATOMIC_SEQ_CST);
-  uint64_t b = __atomic_load_n(&p->budget, __ATOMIC_ACQUIRE), s = DomBrakeSum(p);
-  uint64_t now = __atomic_load_n(&p->reserved, __ATOMIC_ACQUIRE);
-  if (n != 0 && (s > b || now > b - s)) {
+  } while ((got = DomReserveCommit(p, &r, n)) == 0);
+  if (n != 0 && got == 2) {
     Unreserve(p, n);
     return false;
   }
   return true;
 }
-void BumpGrowEpoch(DomRecord* r) { __atomic_fetch_add(&r->epochs, uint64_t{1} << 32, __ATOMIC_ACQ_REL); }
-// Children list: lock-free push; c's sibling word is written once, here.
-void PushChild(DomRecord* p, DomRecord* c) {
-  uint64_t old = __atomic_load_n(&p->children, __ATOMIC_ACQUIRE);
-  do {
-    __atomic_store_n(&c->sibling, old, __ATOMIC_RELAXED);
-  } while (!__atomic_compare_exchange_n(&p->children, &old, DomNameOf(c), false, __ATOMIC_RELEASE,
-                                        __ATOMIC_ACQUIRE));
-}
+void BumpGrowEpoch(DomRecord* r) { DomXadd64(&r->epochs, uint64_t{1} << 32); }
+// Lock-free push (DomPushChild); c's sibling word is written once, here.
+void PushChild(DomRecord* p, DomRecord* c) { DomPushChild(&p->children, DomNameOf(c), &c->sibling); }
 // x == a, or a is an ancestor of x (parent links).
 bool AncestorOrSelf(const DomRecord* a, const DomRecord* x) {
   for (uint64_t i = 0; x != nullptr; ++i, x = ParentOf(x)) {
@@ -282,23 +334,21 @@ bool ChainNotAlive(const DomRecord* x) {
   return false;
 }
 bool Usable(const DomRecord* r) { return r != nullptr && StateOf(r) != kDomLink; }
-void GiveLock() {
-  while (__atomic_exchange_n(&gGiveMutex, 1, __ATOMIC_ACQUIRE) != 0) cpu_relax();
-}
-void GiveUnlock() { __atomic_store_n(&gGiveMutex, 0, __ATOMIC_RELEASE); }
-uint64_t gK5Stamped = 0;  // step-1 CASes ALIVE -> DYING that won (kill report)
+void GiveLock() { SpinAcquireCounted32(&gGiveMutex); }
+void GiveUnlock() { SpinReleaseCounted32(&gGiveMutex); }
+uint64_t gK5Stamped = 0;  // step-1 CASes ALIVE -> DYING that won (K5 report)
 #if defined(KRAKEN_DOM_SELFTEST) && KRAKEN_DOM_SELFTEST
 void (*gGiveMidHook)(DomRecord* b) = nullptr;  // self-test: runs between the link push and parent(M) := B
 #endif
 uint64_t CreatorOf(const DomRecord* r) {
-  return __atomic_load_n(&PageOf(DomNameOf(r))->creator, __ATOMIC_ACQUIRE);
+  return OrdLoad64(&PageOf(DomNameOf(r))->creator);
 }
 // A slot for a record the creator makes (newDomain, a give-link). A NEW
 // slab page is admitted against the creator's room, 4 KiB into
-// reserved(creator): the stand-in for the brake's admission,
+// reserved(creator): the K2 stand-in for K4's brake admission,
 // so the record space a creator holds is bounded by its budget
-// (the creation-bomb bound: ≤ budget / 4 KiB pages × 42 slots,
-// links included). Pages are not returned before collection.
+// (the creation-bomb bound: ≤ budget / 4 KiB pages × 21 slots,
+// links included). Pages are not returned before K7.
 DomRecord* AllocAdmitted(DomRecord* creator, DomResult* res) {
   DomRecord* r = TakeFreeSlot(DomNameOf(creator));
   if (r != nullptr) return r;
@@ -313,16 +363,16 @@ DomRecord* AllocAdmitted(DomRecord* creator, DomResult* res) {
   }
   return r;
 }
-// The walks of r's subtree (kill steps 1 and 4): fn on r, then on
-// every descendant, in DFS order, ITERATIVE and STACKLESS:
-// the walk keeps only (cur, next) and climbs through parent
+// The walks of r's subtree (K5, kill steps 1 and 4): fn on r, then on
+// every descendant, in DFS order, ITERATIVE and STACKLESS
+// (no recursion): the walk keeps only (cur, next) and climbs through parent
 // links, so it writes nothing but what fn writes (the st CAS, the epoch
 // stamp) and two walks never share a word. The caller holds the give mutex
-// = the one kill mutex: give and grow take it too, so parent links and
+// (also the kill mutex): give and grow take it too, so parent links and
 // links do not move under a walk, and step-1 walks of nested subtrees
 // (kill D and kill C, C inside D) are serialised (the self-test calls it on
 // one CPU at boot). newDomain does not take it: its push is the other half
-// of the kill's Dekker pair (fn stamps, fences, then the walk reads the list).
+// of the kill Dekker pair (fn stamps, fences, then the walk reads the list).
 DomRecord* LinkTarget(const DomRecord* l);
 DomRecord* Visit(uint64_t on, DomRecord* e);
 // From list entry e onward (e included): the first entry the walk of the
@@ -336,23 +386,23 @@ DomRecord* NextVisit(uint64_t pn, uint64_t e, uint64_t* at) {
       *at = e;
       return t;
     }
-    e = __atomic_load_n(&r->sibling, __ATOMIC_ACQUIRE);
+    e = OrdLoad64(&r->sibling);
   }
   return nullptr;
 }
 // The entry of p's list through which the walk of p visits its child c:
 // c itself when c is physically on p's list (p is c's creator), else the
 // link on p's list that targets c (found from the list's head; links on p
-// are at most p's given-in children).
+// are at most p's given-in children, K2).
 uint64_t EntryOf(DomRecord* p, DomRecord* c) {
   uint64_t pn = DomNameOf(p);
   if (CreatorOf(c) == pn) return DomNameOf(c);
-  uint64_t e = __atomic_load_n(&p->children, __ATOMIC_ACQUIRE), at = 0;
+  uint64_t e = OrdLoad64(&p->children), at = 0;
   for (uint64_t i = 0; e != 0; ++i) {
     if (i > kWalkBound) PANIC("domains: a children list does not end");
     if (NextVisit(pn, e, &at) == c) return at;
     if (at == 0) break;
-    e = __atomic_load_n(&At(at)->sibling, __ATOMIC_ACQUIRE);
+    e = OrdLoad64(&At(at)->sibling);
     at = 0;
   }
   PANIC("domains: a walked child is not on its parent's walk");
@@ -362,55 +412,61 @@ void WalkSubtree(DomRecord* top, void (*fn)(DomRecord*)) {
   fn(top);
   uint64_t at = 0;
   DomRecord* cur = top;
-  DomRecord* next = NextVisit(DomNameOf(cur), __atomic_load_n(&cur->children, __ATOMIC_ACQUIRE), &at);
+  DomRecord* next = NextVisit(DomNameOf(cur), OrdLoad64(&cur->children), &at);
   for (uint64_t i = 0;; ++i) {
     if (i > 2 * kWalkBound) PANIC("domains: a subtree walk does not end");
     if (next != nullptr) {  // down
       fn(next);
       cur = next;
-      next = NextVisit(DomNameOf(cur), __atomic_load_n(&cur->children, __ATOMIC_ACQUIRE), &at);
+      next = NextVisit(DomNameOf(cur), OrdLoad64(&cur->children), &at);
       continue;
     }
     if (cur == top) return;  // cur's children are done: up, to the entry after cur's
     DomRecord* p = ParentOf(cur);
     if (p == nullptr) PANIC("domains: a walk climbed past the root");
-    next = NextVisit(DomNameOf(p), __atomic_load_n(&At(EntryOf(p, cur))->sibling, __ATOMIC_ACQUIRE), &at);
+    next = NextVisit(DomNameOf(p), OrdLoad64(&At(EntryOf(p, cur))->sibling), &at);
     cur = p;
   }
 }
-// Step 1's stamp of one record: CAS ALIVE -> DYING (idempotent; strict
-// and the other hdr bits kept), then a full fence before its list is read.
+}  // namespace
+namespace {
+static_assert(__builtin_offsetof(DomRecord, hdr) == 0 && sizeof(DomRecord::hdr) == 8 && alignof(DomRecord) >= 8,
+              "hdr is a record's first word, an aligned quadword (dom_x64.asm)");
+// Step 1's stamp of one record: ALIVE -> DYING by LOCK CMPXCHG
+// (idempotent; strict and the other hdr bits kept), then MFENCE before its
+// list is read. The pass routines' pair rests on this order: pass_n
+// publishes with a locked swap and then reads hdr; the kill stamps, fences,
+// and its sweep then reads the pass state (devmem_x64.cc, pass_n).
 void StampOne(DomRecord* r) {
-  uint64_t h = __atomic_load_n(&r->hdr, __ATOMIC_ACQUIRE);
+  uint64_t h = DomHdrLoad(&r->hdr);
   while ((h & 0xFF) == kDomAlive) {
-    if (__atomic_compare_exchange_n(&r->hdr, &h, (h & ~uint64_t{0xFF}) | kDomDying, false,
-                                    __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
-      __atomic_fetch_add(&gK5Stamped, 1, __ATOMIC_RELAXED);
+    if (DomStampCas(&r->hdr, &h, (h & ~uint64_t{0xFF}) | kDomDying) != 0) {
+      Xadd64(&gK5Stamped, 1);
       break;
     }
   }
-  __atomic_thread_fence(__ATOMIC_SEQ_CST);
+  DomMfence();
 }
-// CAS ALIVE -> DYING on r and on every descendant: step 1's walk.
-// Under the give mutex, or on one CPU (the carving self-test).
+// CAS ALIVE -> DYING on r and on every descendant: step 1's walk (K5).
+// Under the give mutex, or on one CPU (the K2 self-test).
 void StampSubtree(DomRecord* r) { WalkSubtree(r, StampOne); }
-DomRecord* LinkTarget(const DomRecord* l) { return At(__atomic_load_n(&l->children, __ATOMIC_ACQUIRE)); }
+DomRecord* LinkTarget(const DomRecord* l) { return At(OrdLoad64(&l->children)); }
 // Whether a walk of o visits list entry e, and which domain (DomForEachChild):
 // a physical entry when its parent is o; a link when its target's parent is
 // o and the target is NOT physically on o's list (its page's creator is not
 // o), so a domain given back to its creator is visited once (dedupe).
 DomRecord* Visit(uint64_t on, DomRecord* e) {
   if (StateOf(e) != kDomLink)
-    return __atomic_load_n(&e->parent, __ATOMIC_ACQUIRE) == on ? e : nullptr;
+    return OrdLoad64(&e->parent) == on ? e : nullptr;
   DomRecord* t = LinkTarget(e);
-  if (__atomic_load_n(&t->parent, __ATOMIC_ACQUIRE) != on || CreatorOf(t) == on) return nullptr;
+  if (OrdLoad64(&t->parent) != on || CreatorOf(t) == on) return nullptr;
   return t;
 }
 // Under the give mutex: a link on b's list to reuse for m, preferring one
 // that already targets m, else a stale one (Visit refuses it), else nullptr.
 DomRecord* FindLink(DomRecord* b, DomRecord* m) {
   uint64_t bn = DomNameOf(b), stale = 0;
-  uint64_t e = __atomic_load_n(&b->children, __ATOMIC_ACQUIRE);
+  uint64_t e = OrdLoad64(&b->children);
   for (uint64_t i = 0; e != 0; ++i) {
     if (i > kWalkBound) PANIC("domains: a children list does not end");
     DomRecord* r = At(e);
@@ -418,7 +474,7 @@ DomRecord* FindLink(DomRecord* b, DomRecord* m) {
       if (LinkTarget(r) == m) return r;
       if (stale == 0 && Visit(bn, r) == nullptr) stale = e;
     }
-    e = __atomic_load_n(&r->sibling, __ATOMIC_ACQUIRE);
+    e = OrdLoad64(&r->sibling);
   }
   return stale != 0 ? At(stale) : nullptr;
 }
@@ -435,17 +491,18 @@ DomResult DomNew(DomRecord* p, bool strict, uint64_t budget, DomRecord** out) {
     Unreserve(p, budget);
     return res;
   }
-  c->parent = DomNameOf(p);
-  c->group = strict ? DomNameOf(c) : AcctOf(p);  // acct: the nearest strict ancestor
-  c->budget = budget;
-  __atomic_store_n(&c->hdr, kDomAlive | (strict ? kDomStrictBit : 0), __ATOMIC_RELEASE);
-  PushChild(p, c);
-  // The newDomain side of the kill Dekker pair: push, fence, re-read st.
-  __atomic_thread_fence(__ATOMIC_SEQ_CST);
-  if (StateOf(p) != kDomAlive) {
+  DomStore64(&c->parent, DomNameOf(p));
+  DomStore64(&c->group, strict ? DomNameOf(c) : AcctOf(p));  // acct: the nearest strict ancestor
+  DomStore64(&c->budget, budget);
+  DomStore64(&c->hdr, kDomAlive | (strict ? kDomStrictBit : 0));
+  // The newDomain side of the kill Dekker pair: push, then re-read st,
+  // one routine (DomPushChildTest: the read is after the locked push). The
+  // hdr store above is a separate routine called first; it is before the
+  // locked push (x86 keeps stores and locked ops in order) because the calls are made in this order.
+  if ((DomPushChildTest(&p->children, DomNameOf(c), &c->sibling, &p->hdr) & 0xFF) != kDomAlive) {
     // Undo. c never ran and holds nothing: DEAD, its carve returned
-    // (not a zombie); it stays on p's list until collected.
-    __atomic_store_n(&c->hdr, kDomDead | (strict ? kDomStrictBit : 0), __ATOMIC_RELEASE);
+    // (not a zombie); it stays on p's list until collected (K7).
+    DomStore64(&c->hdr, kDomDead | (strict ? kDomStrictBit : 0));
     Unreserve(p, budget);
     return kDomRDying;
   }
@@ -468,8 +525,9 @@ DomResult DomGrow(DomRecord* auth, DomRecord* d, uint64_t n) {
     res = kDomNoRoom;
     goto out;
   }
-  // CAS reserved(parent), then the budget (release), then the epoch.
-  __atomic_fetch_add(&d->budget, n, __ATOMIC_RELEASE);
+  // CAS reserved(parent), then the budget, then the epoch (each a
+  // locked add, in this order).
+  DomXadd64(&d->budget, n);
   BumpGrowEpoch(d);
   res = kDomOk;
 out:
@@ -486,7 +544,7 @@ DomResult DomGive(DomRecord* auth, DomRecord* m, DomRecord* b) {
   DomRecord* l;
   if (p == nullptr) goto out;              // the root has no parent
   if (!AncestorOrSelf(auth, p)) goto out;  // the power to kill P
-  // (1) B = M or B inside M's subtree: the give cycle (the kill walk would loop).
+  // (1) B = M or B inside M's subtree: the K2 STAR (the kill walk would loop).
 #if KRAKEN_DOM_SELFTEST == 2
   if (!gNegNoCycleCheck)
 #endif
@@ -498,7 +556,7 @@ DomResult DomGive(DomRecord* auth, DomRecord* m, DomRecord* b) {
   // A lax M only within its group (acct under B = acct(B)).
   if (!IsStrict(m) && AcctOf(m) != AcctOf(b)) goto out;
   // (2) B's room.
-  carve = __atomic_load_n(&m->budget, __ATOMIC_ACQUIRE);
+  carve = OrdLoad64(&m->budget);
   if (!Reserve(b, carve)) {
     res = kDomNoRoom;
     goto out;
@@ -509,30 +567,33 @@ DomResult DomGive(DomRecord* auth, DomRecord* m, DomRecord* b) {
   if (CreatorOf(m) != DomNameOf(b)) {
     l = FindLink(b, m);
     if (l != nullptr) {
-      __atomic_store_n(&l->children, DomNameOf(m), __ATOMIC_RELEASE);  // retarget (a walker sees old or new)
+      DomStore64(&l->children, DomNameOf(m));  // retarget (a walker sees old or new)
     } else {
       l = AllocAdmitted(b, &res);
       if (l == nullptr) {
         Unreserve(b, carve);
         goto out;
       }
-      l->parent = DomNameOf(b);
-      l->children = DomNameOf(m);  // the target
-      __atomic_store_n(&l->hdr, uint64_t{kDomLink}, __ATOMIC_RELEASE);
+      DomStore64(&l->parent, DomNameOf(b));
+      DomStore64(&l->children, DomNameOf(m));  // the target
+      DomStore64(&l->hdr, uint64_t{kDomLink});
       PushChild(b, l);
     }
   }
 #if defined(KRAKEN_DOM_SELFTEST) && KRAKEN_DOM_SELFTEST
   if (gGiveMidHook != nullptr) gGiveMidHook(b);
 #endif
-  __atomic_store_n(&m->parent, DomNameOf(b), __ATOMIC_RELEASE);
   // (3b) The give side of a Dekker pair with kill's step 1
-  // (kill: stamp DYING, fence, walk): store parent(M), fence, re-read B's
-  // chain. A kill of B (or an ancestor) whose walk read parent(M) before
-  // the store is seen here, and give stamps M's subtree itself; the move
-  // stands (M dies as B's child).
-  __atomic_thread_fence(__ATOMIC_SEQ_CST);
-  if (ChainNotAlive(b)) StampSubtree(m);
+  // (kill: stamp DYING, fence, walk): store parent(M) by XCHG, then re-read
+  // B's chain, one routine (DomGiveRetest). A kill of B (or an ancestor)
+  // whose walk read parent(M) before the store is seen here, and give
+  // stamps M's subtree itself; the move stands (M dies as B's child, as when
+  // the give and the kill race).
+  switch (DomGiveRetest(&m->parent, DomNameOf(b), kWalkBound)) {
+    case 0: break;
+    case 1: StampSubtree(m); break;
+    default: PANIC("domains: a parent chain does not end");
+  }
   // (4) P's reservation LAST (the transient double reservation is conservative).
   Unreserve(p, carve);
   // (5)
@@ -546,45 +607,44 @@ out:
 
 void DomForEachChild(DomRecord* p, void (*fn)(void*, DomRecord*), void* ctx) {
   uint64_t pn = DomNameOf(p);
-  uint64_t e = __atomic_load_n(&p->children, __ATOMIC_ACQUIRE);
+  uint64_t e = OrdLoad64(&p->children);
   for (uint64_t i = 0; e != 0; ++i) {
     if (i > kWalkBound) PANIC("domains: a children list does not end");
     DomRecord* r = At(e);
     if (DomRecord* t = Visit(pn, r)) fn(ctx, t);
-    e = __atomic_load_n(&r->sibling, __ATOMIC_ACQUIRE);  // skip and continue, never stop
+    e = OrdLoad64(&r->sibling);  // skip and continue, never stop
   }
 }
 
-// ---- Kill (domain_x64.h, "kill") ----
+// ---- K5: kill (domain_x64.h, "K5") ----
 namespace {
-uint64_t gDomCycleStarts = 0, gDomCycleEnds = 0;  // the marker will bump them
+uint64_t gDomCycleStarts = 0, gDomCycleEnds = 0;  // K7 wires the marker to them
 uint64_t gK5Kills = 0, gK5Dead = 0, gK5Epochs = 0, gK5SelfKills = 0;
 uint64_t gK5Epoch = 0;  // the count step 4 stamps, under the give mutex
-// Step 4's store of one record: CAS DYING -> DEAD (release; the other hdr
-// bits kept). A record that is not DYING is left: DEAD already (a nested
+// Step 4's store of one record: DYING -> DEAD by LOCK CMPXCHG (the other
+// hdr bits kept). A record that is not DYING is left: DEAD already (a nested
 // kill's step 4, or newDomain's undo), never ALIVE in a stamped subtree.
 void DeadOne(DomRecord* r) {
-  uint64_t h = __atomic_load_n(&r->hdr, __ATOMIC_ACQUIRE);
+  uint64_t h = OrdLoad64(&r->hdr);
   while ((h & 0xFF) == kDomDying) {
-    if (__atomic_compare_exchange_n(&r->hdr, &h, (h & ~uint64_t{0xFF}) | kDomDead, false,
-                                    __ATOMIC_RELEASE, __ATOMIC_ACQUIRE)) {
-      __atomic_fetch_add(&gK5Dead, 1, __ATOMIC_RELAXED);
+    if (DomCas64(&r->hdr, &h, (h & ~uint64_t{0xFF}) | kDomDead) != 0) {
+      Xadd64(&gK5Dead, 1);
       return;
     }
   }
   if ((h & 0xFF) == kDomAlive) PANIC("K5: an ALIVE record inside a subtree step 1 stamped");
 }
 // Step 4's death epoch (epochs bits 31:0) of one DEAD record: the
-// cycle-start count read after the DEAD stores and a full fence, plus 1
+// cycle-start count read after the DEAD stores (locked), plus 1
 // (0 = not stamped yet), set once: a nested kill that comes later keeps
 // the earlier (smaller) epoch. The grow epoch (bits 63:32) is kept.
 void EpochOne(DomRecord* r) {
   if (StateOf(r) != kDomDead) return;
-  uint64_t e = __atomic_load_n(&r->epochs, __ATOMIC_ACQUIRE);
+  uint64_t e = OrdLoad64(&r->epochs);
   while ((e & 0xFFFFFFFFu) == 0) {
     uint64_t want = (e & ~uint64_t{0xFFFFFFFFu}) | ((gK5Epoch + 1) & 0xFFFFFFFFu);
-    if (__atomic_compare_exchange_n(&r->epochs, &e, want, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
-      __atomic_fetch_add(&gK5Epochs, 1, __ATOMIC_RELAXED);
+    if (DomCas64(&r->epochs, &e, want) != 0) {
+      Xadd64(&gK5Epochs, 1);
       return;
     }
   }
@@ -595,56 +655,55 @@ void EpochOne(DomRecord* r) {
 void (*gDomKillPreStep3Hook)(DomRecord* d) = nullptr;
 #endif
 
-uint64_t DomCycleStarts() { return __atomic_load_n(&gDomCycleStarts, __ATOMIC_ACQUIRE); }
-void DomCycleBegin() { __atomic_fetch_add(&gDomCycleStarts, 1, __ATOMIC_ACQ_REL); }
-void DomCycleEnd() { __atomic_fetch_add(&gDomCycleEnds, 1, __ATOMIC_ACQ_REL); }
-bool DomCycleEndedSince(uint64_t starts) {
-  return __atomic_load_n(&gDomCycleEnds, __ATOMIC_ACQUIRE) >= starts;
-}
+uint64_t DomCycleStarts() { return OrdLoad64(&gDomCycleStarts); }
+void DomCycleBegin() { DomCycleBeginStart(&gDomCycleStarts); }
+uint64_t DomCycleBeginRead() { return DomCycleBeginStart(&gDomCycleStarts); }
+/* The cycle-end count and its test (the deferred stack free, thread_x64.cc):
+   a cycle's reads of the stacks come before its LOCK XADD of the count, and
+   the free's writes come after its read of the count (one MOV): reads are
+   not reordered with a later locked instruction, and writes are
+   not reordered with older reads, so a free that sees the count
+   never overtakes the cycle's reads. */
+void DomCycleEnd() { DomXadd64(&gDomCycleEnds, 1); }
+bool DomCycleEndedSince(uint64_t starts) { return OrdLoad64(&gDomCycleEnds) >= starts; }
 
 DomResult DomKill(DomRecord* auth, DomRecord* d, SccTcb* self) {
   if (!Usable(auth) || !Usable(d)) return kDomRefused;
   if (ParentOf(d) == nullptr) return kDomRefused;  // the root is never killed
   if (!AncestorOrSelf(auth, d)) return kDomRefused;  // the power to kill d: d or an ancestor
-  if (self != nullptr) __atomic_fetch_or(&self->kernel_spare2[kDomInKillWord], kDomInKill, __ATOMIC_ACQ_REL);
+  if (self != nullptr && (DomFetchOr64(&self->kernel_spare2[kDomFlagsWord], kDomInKill) & kDomFlagsReserved) != 0) PANIC("DomKill: a reserved kernel flag bit is set");
   // 1. DYING on d and every descendant, finished before step 3 (the kill
-  //    side of the pair: stamp, fence, read the list; give's re-test).
+  //    side of the Dekker pair: stamp, fence, read the list; give's re-test).
   GiveLock();
   StampSubtree(d);
   GiveUnlock();
-  __atomic_thread_fence(__ATOMIC_SEQ_CST);
-  // 2. Devices: later (masks the subtree's lines, BME off, IOTLB wait, unbinds).
+  // MFENCE: the stamps and the give mutex's release before every read of
+  // step 2 and after, the pass sweep's included.
+  DomMfence();
+  KRAKEN_K6_KILL_TEARDOWN(d)  // 2. Devices: K6 (masks the subtree's lines, BME off, IOTLB wait, unbinds).
 #if defined(KRAKEN_DOM_SELFTEST) && KRAKEN_DOM_SELFTEST
   if (gDomKillPreStep3Hook != nullptr) gDomKillPreStep3Hook(d);
 #endif
-  // 3. Stop running victims and see it (thread_x64.cc: running[]).
+  // 3. Stop running victims and see it (thread_x64.cc: running[], K1).
   DomStopVictims(self);
-  // 4. DEAD on the subtree (store-release), a full fence, THEN the
-  //    cycle-start count, stamped as each death epoch.
+  // 4. DEAD on the subtree, THEN the cycle-start count, stamped as each
+  //    death epoch. Every DEAD store is DeadOne's LOCK CMPXCHG,
+  //    and no read is performed before a locked instruction ahead of it
+  //    (DomCycleStarts reads with one MOV after the last of them).
   GiveLock();
   WalkSubtree(d, DeadOne);
-  __atomic_thread_fence(__ATOMIC_SEQ_CST);
   gK5Epoch = DomCycleStarts();
   WalkSubtree(d, EpochOne);
   GiveUnlock();
-  __atomic_fetch_add(&gK5Kills, 1, __ATOMIC_RELAXED);
-  if (self != nullptr) __atomic_fetch_and(&self->kernel_spare2[kDomInKillWord], ~kDomInKill, __ATOMIC_ACQ_REL);
+  Xadd64(&gK5Kills, 1); KRAKEN_K6_KILL_RETURN(d)
+  if (self != nullptr) DomFetchAnd64(&self->kernel_spare2[kDomFlagsWord], ~kDomInKill);
   // 5 is lazy (thread_x64.cc). Self-kill, or a killer inside the
   // subtree: the caller parks as a victim and never returns.
   if (self != nullptr && DomDoomed(self)) {
-    __atomic_fetch_add(&gK5SelfKills, 1, __ATOMIC_RELAXED);
+    Xadd64(&gK5SelfKills, 1);
     DomParkKilled(self);
   }
   return kDomOk;
-}
-
-bool DomDoomed(const SccTcb* t) {
-  uint64_t h = __atomic_load_n(&t->home, __ATOMIC_ACQUIRE);
-  return h != 0 && (__atomic_load_n(&At(h)->hdr, __ATOMIC_ACQUIRE) & 0xFF) != kDomAlive;
-}
-
-bool DomDoomedRunnable(const SccTcb* t) {
-  return DomDoomed(t) && (__atomic_load_n(&t->kernel_spare2[kDomInKillWord], __ATOMIC_ACQUIRE) & kDomInKill) == 0;
 }
 
 #if KRAKEN_DOM_SELFTEST >= 3
@@ -690,15 +749,24 @@ void DomKillReport() {
 #if defined(KRAKEN_DOM_SELFTEST) && KRAKEN_DOM_SELFTEST
 bool DomRecordFree(DomRecord* r) {
   uint64_t a = DomNameOf(r);
-  if (RecordAt(a) == nullptr) return false;
-  uint64_t k = DomSlotDiv((a & (kDomPageBytes - 1)) - kDomPageHeaderBytes);
+  if (RecordAt(a, 0) == nullptr) return false;
+  uint64_t k = DomSlotDiv((a & (kDomPageBytes - 1)) - kDomPageHeaderBytes); KRAKEN_DOM_FREE_NAMED(a)
+  uint64_t g = (r->gen + 1) & kDomGenMask;
   memset(r, 0, sizeof(*r));
-  uint64_t old = __atomic_fetch_and(&PageOf(a)->slots, ~(uint64_t{1} << k), __ATOMIC_ACQ_REL);
+  r->gen = g;  // the next use of the slot is a new generation
+  uint64_t old = DomFetchAnd64(&PageOf(a)->slots, ~(uint64_t{1} << k));
   return (old >> k & 1) != 0;
 }
 
 namespace {
 uint32_t gFailed = 0;
+// Whether hdr bits 9 and 63:32 are zero in r and in n records of v.
+bool DomHdrBitsZero(const DomRecord* r, DomRecord* const* v, uint32_t n) {
+  if ((OrdLoad64(&r->hdr) & kDomHdrZeroBits) != 0) return false;
+  for (uint32_t i = 0; i < n; ++i)
+    if (v[i] != nullptr && (OrdLoad64(&v[i]->hdr) & kDomHdrZeroBits) != 0) return false;
+  return true;
+}
 void Check(const char* what, bool ok) {
   DisplayString("domains: ");
   DisplayString(what);
@@ -708,7 +776,7 @@ void Check(const char* what, bool ok) {
 uint64_t gNotARecord[8];  // a kernel global: outside record space
 DomRecord* gMany[300];
 
-// ---- Carving self-test (random newDomain/grow/give with the Σ
+// ---- K2 self-test (random newDomain/grow/give with the Σ
 // invariant; the give rules g1-g6; give-link cases; negative control: give into
 // the giver's own subtree, DOM_SELFTEST=2) ----
 constexpr uint32_t kK2Max = 480;
@@ -731,8 +799,8 @@ uint64_t PagesOf(const DomRecord* d) {  // slab pages whose creator is d
   uint64_t n = 0, dn = DomNameOf(d);
   for (uint32_t i = 0; i < DomFrameCount(); ++i)
     for (uint64_t p = 0; p < kDomPagesPerFrame; ++p)
-      if ((__atomic_load_n(&gDomPageMap[i][p / 64], __ATOMIC_ACQUIRE) >> (p % 64) & 1) != 0 &&
-          reinterpret_cast<DomSlabPage*>(gDomFrames[i] + p * kDomPageBytes)->creator == dn)
+      if ((OrdLoad64(&gDomPageMap[i][p / 64]) >> (p % 64) & 1) != 0 &&
+          OrdLoad64(&reinterpret_cast<DomSlabPage*>(DomFrameBase(i) + p * kDomPageBytes)->creator) == dn)
         ++n;
   return n;
 }
@@ -814,8 +882,8 @@ void SelfTestK2(DomRecord* root) {
   uint32_t kills = 0;
   bool inv = true;
   for (uint32_t op = 0; op < 10000; ++op) {
-    // Kill fold, kills among the ops: about one op in 250 kills a random test
-    // domain (the stand-in stamp, StampSubtree), so later ops on its
+    // K3 fold: about one op in 250 kills a random test
+    // domain (the K2 stand-in stamp, StampSubtree), so later ops on its
     // subtree must take else (kDomRDying).
     if (gK2N >= 4 && Rand() % 250 == 0) {
       StampSubtree(K2Pick());
@@ -872,7 +940,7 @@ void SelfTestK2(DomRecord* root) {
     Check("K2: fixed-case domains made", false);
     return;
   }
-  // Give-link case: after give M P->B, P's older and younger children stay on P's walk.
+  // After give M P->B, P's older and younger children stay on P's walk.
   uint64_t rp = p->reserved, rb = b->reserved, pb = PagesOf(b);
   DomResult g = DomGive(p, m, b);
   Check("K2 give: M re-parented to B, carve moved, P keeps its other children",
@@ -893,28 +961,28 @@ void SelfTestK2(DomRecord* root) {
   // A stale link of B's is reused for another domain.
   loop = loop && q_ok && DomGive(p, o1, b) == kDomOk && LinksOn(b) == 1 && Seen(b, o1) == 1 && Seen(b, m) == 0;
   Check("K2 give loop: 20 round trips and a second domain reuse B's one link", loop);
-  // g2: the give cycle: B = M, or B inside M's subtree.
+  // g2: the K2 STAR: B = M, or B inside M's subtree.
   DomRecord* mc = nullptr;
   bool g2a = DomNew(m, true, 4 << 10, &mc) == kDomOk;
   // g3: no room in B.
   Check("K2 g3: give with no room in B -> else, nothing moved",
         DomGive(p, o2, q) == kDomOk && DomGive(q, o2, m) == kDomNoRoom && o2->parent == DomNameOf(q));
-  // g1 (carving part): P DYING, or an ancestor of B DYING -> else.
+  // g1 (K2 part): P DYING, or an ancestor of B DYING -> else.
   uint64_t ph = p->hdr;
-  __atomic_store_n(&p->hdr, (ph & ~uint64_t{0xFF}) | kDomDying, __ATOMIC_RELEASE);
+  DomStore64(&p->hdr, (ph & ~uint64_t{0xFF}) | kDomDying);
   bool g1 = DomGive(s, m, b) == kDomRDying && m->parent == DomNameOf(p);
   DomRecord* nd = nullptr;
   g1 = g1 && DomNew(p, true, 0, &nd) == kDomRDying && nd == nullptr && DomGrow(s, m, 1024) == kDomRDying;
-  __atomic_store_n(&p->hdr, ph, __ATOMIC_RELEASE);
+  DomStore64(&p->hdr, ph);
   Check("K2 g1: P DYING -> give, newDomain and grow under P take else", g1);
   // g4: after a give, kill(B)'s walk reaches M (and M's subtree).
   bool g4 = DomGive(p, m, b) == kDomOk && Seen(b, m) == 1 && Seen(m, mc) == 1;
   Check("K2 g4: after a give, B's walk reaches M and M's children", g4);
   // g5: M's creator P dies while M (given to B) lives: M's record stays valid.
-  __atomic_store_n(&p->hdr, (ph & ~uint64_t{0xFF}) | kDomDead, __ATOMIC_RELEASE);
+  DomStore64(&p->hdr, (ph & ~uint64_t{0xFF}) | kDomDead);
   bool g5 = DomRecordOfHandle(DomHandleOf(m)) == m && StateOf(m) == kDomAlive && Seen(b, m) == 1 &&
             Seen(p, o1) == 0 && CreatorOf(m) == DomNameOf(p);
-  __atomic_store_n(&p->hdr, ph, __ATOMIC_RELEASE);
+  DomStore64(&p->hdr, ph);
   Check("K2 g5: the creator dead, a given M stays valid and on B's walk", g5);
   // g6: a lax M only within its group.
   DomRecord *lx = nullptr, *other = nullptr;
@@ -946,7 +1014,7 @@ void SelfTestK2(DomRecord* root) {
               DomNew(p2, true, 8 << 10, &m3) == kDomOk && DomNew(m3, true, 0, &k3) == kDomOk;
     gGiveMidHook = [](DomRecord* bb) {  // the kill's stamp of B only; its walk has already passed
       uint64_t hh = bb->hdr;
-      __atomic_store_n(&bb->hdr, (hh & ~uint64_t{0xFF}) | kDomDying, __ATOMIC_RELEASE);
+      DomStore64(&bb->hdr, (hh & ~uint64_t{0xFF}) | kDomDying);
     };
     DomResult r1 = mk ? DomGive(p2, m2, b2) : kDomRefused;
     gGiveMidHook = nullptr;
@@ -968,7 +1036,7 @@ void SelfTestK2(DomRecord* root) {
     DomRecord* x = nullptr;
     while (made_n < 1000 && DomNew(bomb, false, 0, &x) == kDomOk) ++made_n;
   }
-  Check("K2 creation bomb: budget 12 KiB -> 3 pages, 126 records, then else",
+  Check("K2 creation bomb: budget 12 KiB -> 3 pages, 63 records, then else",
         bomb != nullptr && made_n == 3 * kDomSlots && PagesOf(bomb) == 3 && bomb->reserved == 3 * kDomPageBytes);
   // g2 last (the negative control would leave a cycle; it is undone below).
 #if KRAKEN_DOM_SELFTEST == 2
@@ -976,11 +1044,11 @@ void SelfTestK2(DomRecord* root) {
 #endif
   uint64_t mp = m->parent;
   DomResult g2r = DomGive(b, m, mc), g2s = DomGive(b, m, m);
-  if (m->parent != mp) __atomic_store_n(&m->parent, mp, __ATOMIC_RELEASE);  // undo the cycle
+  if (m->parent != mp) DomStore64(&m->parent, mp);  // undo the cycle
   Check("K2 g2: give M into its own subtree (or to itself) refused",
         g2a && g2r == kDomRefused && g2s == kDomRefused && m->parent == mp);
 }
-// The TCB v2 layout, read back at run time too, and HOME/ACTING's
+// K3: the TCB v2 layout, read back at run time too, and HOME/ACTING's
 // reading rule on a TCB-shaped global (no thread exists yet at DomainInit;
 // the spawn side is the "domains: K3 threads" line at the unit's end).
 void SelfTestK3(DomRecord* root) {
@@ -992,7 +1060,7 @@ void SelfTestK3(DomRecord* root) {
   bool made = DomNew(root, true, 64 << 10, &d) == kDomOk;
   DomTcbHomeRoot(t);
   bool r1 = t->acting == 0 && DomHomeOf(t) == root && DomActingOf(t) == root;
-  t->acting = DomNameOf(d);  // as a build will
+  t->acting = DomNameOf(d);  // as K10's build will
   bool r2 = made && DomActingOf(t) == d && DomHomeOf(t) == root;
   t->acting = 0;
   bool r3 = DomActingOf(t) == root;
@@ -1049,8 +1117,8 @@ void DomSelfTest() {
       if (PageOf(DomNameOf(gMany[j])) == PageOf(DomNameOf(gMany[i]))) first = false;
     if (first) ++pages;
   }
-  // 300 records + the root = 301 = 7 x 42 + 7: 8 pages, one of them the root's first.
-  Check("they fill whole pages first: 8 pages for root + 300", all && pages + (PageOf(DomNameOf(gMany[0])) == PageOf(nm) ? 0 : 1) == 8);
+  // 300 records + the root = 301 = 14 x 21 + 7: 15 pages, one of them the root's first.
+  Check("they fill whole pages first: 15 pages for root + 300", all && pages + (PageOf(DomNameOf(gMany[0])) == PageOf(nm) ? 0 : 1) == 15);
   // (d) a second creator gets pages of its own.
   DomRecord* a = gMany[0];
   DomRecord* ca = all ? DomRecordAlloc(a) : nullptr;
@@ -1058,7 +1126,7 @@ void DomSelfTest() {
   Check("a child's children go to the child's own page",
         ca != nullptr && cb != nullptr && PageOf(DomNameOf(ca)) == PageOf(DomNameOf(cb)) &&
             PageOf(DomNameOf(ca))->creator == DomNameOf(a) && PageOf(DomNameOf(ca)) != PageOf(nm));
-  // (e) free and reuse (self-test only; collection frees).
+  // (e) free and reuse (self-test only; K7 frees by collection).
   DomRecord* v = gMany[5];
   uint64_t vh = DomHandleOf(v);
   bool freed = DomRecordFree(v);
@@ -1066,6 +1134,30 @@ void DomSelfTest() {
         freed && DomRecordOfHandle(vh) == nullptr && !DomRecordFree(v));
   DomRecord* again = DomRecordAlloc(root);
   Check("the freed slot is the next one handed out", again == v && DomRecordOfHandle(vh) == v);
+  {
+    // The generation survives free and reuse: +1, every other word zero.
+    uint64_t g0 = v->gen;
+    bool zero = true;
+    bool fr = DomRecordFree(v);
+    DomRecord* re = fr ? DomRecordAlloc(root) : nullptr;
+    const uint64_t* w = reinterpret_cast<const uint64_t*>(re);
+    for (uint64_t i = 0; re != nullptr && i < kDomRecordBytes / 8; ++i)
+      if (i != 0 && i != __builtin_offsetof(DomRecord, gen) / 8 && w[i] != 0) zero = false;
+    Check("a reused slot: its generation is the old one + 1, every other word zero (hdr ALIVE)",
+          re == v && v->gen == ((g0 + 1) & kDomGenMask) && zero && v->hdr == kDomAlive);
+    // The slot number and its inverse: the first and last slot of the first 3 pages.
+    bool sn = true;
+    for (uint64_t pg = 0; pg < 3 && sn; ++pg) {
+      for (uint64_t k = 0; k < kDomSlots; k += kDomSlots - 1) {
+        uint64_t a = DomFrameBase(0) + pg * kDomPageBytes + kDomPageHeaderBytes + k * kDomRecordBytes;
+        uint32_t num = DomSlotNumber(reinterpret_cast<const DomRecord*>(a));
+        if (num != pg * kDomSlots + k || DomSlotAddress(num) != a) sn = false;
+      }
+    }
+    Check("slot numbers: page x 21 + slot, and back, for the first and last slot of 3 pages", sn);
+    // hdr bits 9 and 63:32 stay zero (rc and the cycle epoch have their own words).
+    Check("hdr: bits 9 and 63:32 zero in the root and the 300 records", DomHdrBitsZero(root, gMany, 300));
+  }
   SelfTestK2(root);
   SelfTestK3(root);
   PrintRecordSpace();
@@ -1079,34 +1171,62 @@ void DomSelfTest() {
 }
 #endif
 
-// ---- HOME/ACTING (domain_x64.h, "TCB words"; thread_x64.h hooks) ----
+// ---- K3: HOME/ACTING (domain_x64.h, "K3"; thread_x64.h hooks) ----
 namespace {
-uint64_t gK3Spawns = 0, gK3HomeInherited = 0, gK3Acting0 = 0, gK3RootSet = 0, gK3RootOk = 0;
+uint64_t gK3RootSet = 0, gK3RootOk = 0;
+// Per spawn, per CPU (stat_x64.h): spawns, HOME inherited, ACTING 0 at spawn.
+struct alignas(64) K3Stat {
+  uint64_t spawns, home_inherited, acting0;
+};
+K3Stat gK3Stat[kMaxCpus];
+uint64_t K3Sum(uint64_t K3Stat::*f) {
+  uint64_t n = 0;
+  for (uint32_t i = 0; i < kStatCpus; ++i) n += StatLoad(&(gK3Stat[i].*f));
+  return n;
+}
 }  // namespace
 
-DomRecord* DomHomeOf(const SccTcb* t) { return DomRecordOfName(__atomic_load_n(&t->home, __ATOMIC_ACQUIRE)); }
+DomRecord* DomHomeOf(const SccTcb* t) { return DomRecordOfName(OrdLoad64(&t->home)); }
 DomRecord* DomActingOf(const SccTcb* t) {
-  uint64_t a = __atomic_load_n(&t->acting, __ATOMIC_ACQUIRE);
+  uint64_t a = OrdLoad64(&t->acting);
   return a != 0 ? DomRecordOfName(a) : DomHomeOf(t);
 }
 
 void DomTcbHomeRoot(SccTcb* t) {
-  __atomic_store_n(&t->home, DomNameOf(gDomRoot), __ATOMIC_RELEASE);
-  __atomic_fetch_add(&gK3RootSet, 1, __ATOMIC_RELAXED);
+  DomStore64(&t->home, DomNameOf(gDomRoot));
+  Xadd64(&gK3RootSet, 1);
   if (t->acting == 0 && DomHomeOf(t) == gDomRoot && DomActingOf(t) == gDomRoot)
-    __atomic_fetch_add(&gK3RootOk, 1, __ATOMIC_RELAXED);
+    Xadd64(&gK3RootOk, 1);
 }
 
 void DomTcbHomeSpawn(SccTcb* t, const SccTcb* spawner) {
-  __atomic_fetch_add(&gK3Spawns, 1, __ATOMIC_RELAXED);
+  // K10b-1: NO-BUILD is inherited (thread_init zeroed t's chain); in-build
+  // spawns are counted apart.
+  DomBuildInherit(t, const_cast<SccTcb*>(spawner));
+  // K10 spawn h_D (DomKSpawn): HOME = the target D, not the spawner's HOME
+  // (K10's rule); counted apart from K3's inherited spawns.
+  if (uint64_t target = DomK10SpawnTarget(spawner); target != 0) {
+#if KRAKEN_DOM_NEG != 2  // DOM_NEG=spawn_home_self: the spawner's HOME (t5 must FAIL)
+    DomStore64(&t->home, target);
+#else
+    DomStore64(&t->home, OrdLoad64(&spawner->home));
+#endif
+    DomK10CountSpawn(OrdLoad64(&t->home) == target &&
+                     OrdLoad64(&t->acting) == 0);
+    return;
+  }
+  StatAdd(&gK3Stat[StatCpu()].spawns, 1);
   // c1: the unit has written its TCB object (at most offsetof(acting) bytes,
   // SccRtAllocTcb); ACTING must still be 0.
-  if (__atomic_load_n(&t->acting, __ATOMIC_ACQUIRE) == 0) __atomic_fetch_add(&gK3Acting0, 1, __ATOMIC_RELAXED);
-#if KRAKEN_DOM_SELFTEST != 2  // the HOME negative control: HOME not inherited
-  __atomic_store_n(&t->home, __atomic_load_n(&spawner->home, __ATOMIC_ACQUIRE), __ATOMIC_RELEASE);
+  if (OrdLoad64(&t->acting) == 0) StatAdd(&gK3Stat[StatCpu()].acting0, 1);
+  // K10b-1: inside build h_D the new thread is a D thread (the chain top,
+  // DomNewThreadHome); else the spawner's HOME (K3).
+  uint64_t nh = DomNewThreadHome(spawner);
+#if KRAKEN_DOM_SELFTEST != 2  // the K3 negative control: HOME not inherited
+  DomStore64(&t->home, nh);
 #endif
-  if (t->home != 0 && t->home == spawner->home && DomHomeOf(t) != nullptr && DomActingOf(t) == DomHomeOf(t))
-    __atomic_fetch_add(&gK3HomeInherited, 1, __ATOMIC_RELAXED);
+  if (t->home != 0 && t->home == nh && DomHomeOf(t) != nullptr && DomActingOf(t) == DomHomeOf(t))
+    StatAdd(&gK3Stat[StatCpu()].home_inherited, 1);
 }
 
 void DomThreadReport() {
@@ -1115,12 +1235,161 @@ void DomThreadReport() {
   DisplayString(" (ok ");
   DisplayUint64(gK3RootOk);
   DisplayString("), spawns ");
-  DisplayUint64(gK3Spawns);
+  DisplayUint64(K3Sum(&K3Stat::spawns));
   DisplayString(", HOME inherited ");
-  DisplayUint64(gK3HomeInherited);
+  DisplayUint64(K3Sum(&K3Stat::home_inherited));
   DisplayString(", ACTING 0 at spawn ");
-  DisplayUint64(gK3Acting0);
+  DisplayUint64(K3Sum(&K3Stat::acting0));
   DisplayString("\n");
-  DomKillReport();  // kill (none when nothing was killed)
-  DomAllocReport();  // allocation counters
+  DomKillReport();  // K5 (none when nothing was killed)
+  DomAllocReport();  // K4
+  DomK10Report();   // K10 (none when no K10 routine ran)
 }
+
+#if defined(KRAKEN_DOMAINS_K6) && KRAKEN_DOMAINS_K6
+/* DOMAINS K6b (domain_x64.h): at the file's end, so that no line moves. */
+void DomK6Lock() { GiveLock(); }
+void DomK6Unlock() { GiveUnlock(); }
+bool DomK6InSubtree(const DomRecord* d, uint64_t name) { return name != 0 && AncestorOrSelf(d, At(name)); }
+bool DomK6Alive(uint64_t name) { return name != 0 && StateOf(At(name)) == kDomAlive; }
+bool DomK6StrictDescendant(uint64_t anc, uint64_t name) {
+  return anc != 0 && name != 0 && anc != name && AncestorOrSelf(At(anc), At(name));
+}
+uint64_t DomK6NearestAlive(const DomRecord* d) {
+  uint64_t i = 0;
+  for (const DomRecord* x = d; x != nullptr; x = ParentOf(x), ++i) {
+    if (i > kWalkBound) PANIC("domains: a parent chain does not end");
+    if (StateOf(x) == kDomAlive) return DomNameOf(x);
+  }
+  PANIC("K6: no living ancestor (the root is never killed)");
+  return 0;
+}
+#endif
+
+#if defined(KRAKEN_DOMAINS_OPASS) && KRAKEN_DOMAINS_OPASS
+static_assert(kDomMaxFrames * kDomPagesPerFrame * kDomSlots <= 0xFFFFFFFF, "a record index fits 32 bits");
+uint64_t DomRecordIndex(uint64_t name) {
+  const uint32_t n = DomFrameCount();
+  for (uint32_t i = 0; i < n; ++i) {
+    const uint64_t off = name - DomFrameBase(i);
+    if (off >= kFrameBytes) continue;
+    const uint64_t in_page = off % kDomPageBytes;
+    if (in_page < kDomPageHeaderBytes || (in_page - kDomPageHeaderBytes) % kDomRecordBytes != 0) break;
+    return (i * kDomPagesPerFrame + off / kDomPageBytes) * kDomSlots +
+           (in_page - kDomPageHeaderBytes) / kDomRecordBytes;
+  }
+  return ~uint64_t{0};
+}
+uint64_t DomRecordName(uint64_t index) {
+  const uint64_t per_frame = kDomPagesPerFrame * kDomSlots, frame = index / per_frame, rest = index % per_frame;
+  if (frame >= DomFrameCount()) return 0;
+  return DomFrameBase(static_cast<uint32_t>(frame)) + rest / kDomSlots * kDomPageBytes + kDomPageHeaderBytes +
+         rest % kDomSlots * kDomRecordBytes;
+}
+#endif
+
+#if defined(KRAKEN_DOM_RECLAIM) && KRAKEN_DOM_RECLAIM
+/* K7-free-a (domain_x64.h, DomRecordReclaim): at the file's end, so that no line moves. */
+// Where the r7 queue's kill and device return of a device-naming record will
+// run; until it exists, reclaiming such a record is a PANIC.
+#ifndef KRAKEN_DOM_RECLAIM_R7
+#define KRAKEN_DOM_RECLAIM_R7(r) PANIC("reclaim: a device still names the record (no r7 queue)")
+#endif
+// Where the handle generation check records a slot's new generation.
+#ifndef KRAKEN_DOM_RECLAIM_GEN
+#define KRAKEN_DOM_RECLAIM_GEN(r, gen) ((void)0)
+#endif
+namespace {
+uint64_t gReclaimed = 0, gRetired = 0;  // under the give mutex
+// Whether name is an entry of p's children list: every entry, visited or not.
+bool OnChain(const DomRecord* p, uint64_t name) {
+  uint64_t e = OrdLoad64(&p->children);
+  for (uint64_t i = 0; e != 0; ++i) {
+    if (i > kWalkBound) PANIC("domains: a children list does not end");
+    if (e == name) return true;
+    e = OrdLoad64(&At(e)->sibling);
+  }
+  return false;
+}
+// Whether a give-link in any taken slot targets name (a link keeps its
+// target in its children word).
+bool LinkTargets(uint64_t name) {
+  const uint32_t n = DomFrameCount();
+  for (uint32_t i = 0; i < n; ++i) {
+    for (uint64_t p = 0; p < kDomPagesPerFrame; ++p) {
+      if ((OrdLoad64(&gDomPageMap[i][p / 64]) >> (p % 64) & 1) == 0) continue;
+      auto* h = reinterpret_cast<DomSlabPage*>(OrdLoad64(&gDomFrames[i]) + p * kDomPageBytes);
+      if (OrdLoad64(&h->creator) == 0) continue;
+      const uint64_t s = OrdLoad64(&h->slots);
+      for (uint64_t k = 0; k < kDomSlots; ++k) {
+        if ((s >> k & 1) == 0) continue;
+        auto* r = reinterpret_cast<const DomRecord*>(reinterpret_cast<uint64_t>(h) + kDomPageHeaderBytes +
+                                                     k * kDomRecordBytes);
+        if (StateOf(r) == kDomLink && OrdLoad64(&r->children) == name) return true;
+      }
+    }
+  }
+  return false;
+}
+}  // namespace
+
+bool DomRecordReclaim(DomRecord* r) {
+  if (r == nullptr) PANIC("reclaim: no record");
+  if (r == gDomRoot) PANIC("reclaim: the root");
+  const uint64_t a = DomNameOf(r);
+  GiveLock();
+  if (RecordAt(a, 0) != r) PANIC("reclaim: not a record in use");
+  if (StateOf(r) != kDomDead) PANIC("reclaim: the record is not DEAD");
+  if (!DomDeadAtStart(r, DomCycleStarts())) PANIC("reclaim: no cycle began after the record's death");
+  if (OrdLoad64(&r->children) != 0) PANIC("reclaim: the record's children list is not empty");
+  if (OnChain(At(CreatorOf(r)), a)) PANIC("reclaim: the record is still on its creator's children list");
+  if (LinkTargets(a)) PANIC("reclaim: a give-link still targets the record");
+  if (DevMemPassNames(DomRecordIndex(a))) PANIC("reclaim: a freed record still named by a pass");
+  if (DevMemNamesDomain(a)) KRAKEN_DOM_RECLAIM_R7(r);
+  const uint64_t k = DomSlotDiv((a & (kDomPageBytes - 1)) - kDomPageHeaderBytes);
+  const uint64_t g = OrdLoad64(&r->gen) & kDomGenMask;
+  if (g == kDomGenMask) {  // the last generation: retire the slot
+    // Every word but hdr (word 0, DEAD) and the generation is zeroed in
+    // place: no name word survives, and hdr never reads as 0.
+    uint64_t* w = reinterpret_cast<uint64_t*>(r);
+    for (uint64_t i = 1; i < sizeof(DomRecord) / 8; ++i)
+      if (i != __builtin_offsetof(DomRecord, gen) / 8) DomStore64(&w[i], 0);
+    ++gRetired;
+    GiveUnlock();
+    return false;
+  }
+  DomRecordZero(r);
+  DomStore64(&r->gen, g + 1);  // the next use of the slot is a new generation
+  KRAKEN_DOM_RECLAIM_GEN(r, g + 1);
+  const uint64_t old = DomFetchAnd64(&PageOf(a)->slots, ~(uint64_t{1} << k));
+  if ((old >> k & 1) == 0) PANIC("reclaim: the slot was free already");
+  ++gReclaimed;
+  GiveUnlock();
+  return true;
+}
+uint64_t DomReclaimCount() { return OrdLoad64(&gReclaimed); }
+uint64_t DomRetireCount() { return OrdLoad64(&gRetired); }
+
+#if defined(KRAKEN_DEVMEM_SELFTEST) && KRAKEN_DEVMEM_SELFTEST
+bool DomTestUnlink(DomRecord* r) {
+  const uint64_t a = DomNameOf(r);
+  if (r == gDomRoot) return false;
+  DomRecord* c = At(CreatorOf(r));
+  GiveLock();
+  const uint64_t next = OrdLoad64(&r->sibling);
+  uint64_t e = a;
+  bool done = DomCas64(&c->children, &e, next) != 0;
+  for (uint64_t i = 0; !done && e != 0; ++i) {
+    if (i > kWalkBound) PANIC("domains: a children list does not end");
+    DomRecord* x = At(e);
+    e = OrdLoad64(&x->sibling);
+    if (e == a) {
+      DomStore64(&x->sibling, next);
+      done = true;
+    }
+  }
+  GiveUnlock();
+  return done;
+}
+#endif
+#endif  // KRAKEN_DOM_RECLAIM

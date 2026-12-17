@@ -9,6 +9,11 @@
 #include "windows_x64.h"  // kUnitWindowBase (the self-test)
 #include "frame_alloc_x64.h"  // FrameAlloc, FrameIndexOf, FrameSetSplit
 #include "x64_mmu.h"  // AllocatePages, RamBytes; Map4kPage (self-test)
+#include "stat_x64.h"
+#include "ord_x64.h"  // SpinAcquire32, SpinRelease32, IrqSaveCli, IrqRestore
+#include "smp_ord_x64.h"  // Cas64, Xadd64, OrdStore64
+
+static_assert(sizeof(PageAllocCounts) % 8 == 0, "PageAllocCounts is words");
 
 namespace {
 
@@ -25,39 +30,44 @@ uint64_t gSplitCur = 0, gSplitNext = kPagesPerFrame;  // none yet
 // The global free list (linked through each page's first word) and its lock.
 uint64_t gGlobalHead = 0;
 uint64_t gGlobalCount = 0;
-volatile uint32_t gGlobalLock = 0;
+uint32_t gGlobalLock = 0;
 // Free pages on the global list and in every cache (atomic).
 uint64_t gFreeListed = 0;
 
-struct PageCache {
+struct alignas(64) PageCache {  // one cache line per CPU: no false sharing
   uint64_t head;  // linked as the global list
   uint32_t count;
 };
-PageCache gCache[256];  // by lapic id, as gCpus
+static_assert(__builtin_offsetof(PageCache, head) == 0 && __builtin_offsetof(PageCache, count) == 8 && sizeof(uint32_t) == 4 &&
+              kPageBytes == 4096, "smp_ord_x64.asm's PC_HEAD, PC_COUNT and PageTakeCommit's 512 quadwords");
+PageCache gCache[kMaxCpus];  // by dense index, as gCpus
 
-PageAllocCounts gCounts = {};
-// The counts are bumped on any CPU, some outside the lock.
-void Count(uint64_t& c) { __atomic_fetch_add(&c, 1, __ATOMIC_RELAXED); }
+// The counts, one block per CPU by dense index (one cache line or more
+// each: no false sharing), summed by PageAllocGetCounts. Each block has one
+// writer, its CPU: every Count runs under IrqOff (PageAlloc,
+// PageAllocForUnit, PageFreeChecked), and a routine is not preempted, so no
+// other code on the CPU bumps the block between the load and the store.
+struct alignas(64) PageStat {
+  PageAllocCounts c;
+};
+PageStat gStat[kMaxCpus];
+void Count(uint64_t PageAllocCounts::*f) {
+  uint64_t& c = gStat[StatCpu()].c.*f;
+  StatAdd(&c, 1);
+}
 
 // Interrupts off on this CPU for an operation; restored as they were.
 struct IrqOff {
-  IrqOff() : flags(readrflags()) { __asm__ volatile("cli" ::: "memory"); }
-  ~IrqOff() {
-    if (flags & kRflagsIf) __asm__ volatile("sti" ::: "memory");
-  }
+  IrqOff() : flags(IrqSaveCli()) {}
+  ~IrqOff() { IrqRestore(flags); }
   uint64_t flags;
 };
 
-void Lock() {
-  while (__atomic_exchange_n(&gGlobalLock, 1, __ATOMIC_ACQUIRE) != 0) {
-    while (__atomic_load_n(&gGlobalLock, __ATOMIC_RELAXED) != 0) __asm__ volatile("pause");
-  }
-}
-void Unlock() { __atomic_store_n(&gGlobalLock, 0, __ATOMIC_RELEASE); }
+void Lock() { SpinAcquire32(&gGlobalLock); }
+void Unlock() { SpinRelease32(&gGlobalLock); }
 
 PageCache& MyCache() {
-  uint32_t id = static_cast<uint32_t>(readgsqword(offsetof(Cpu, lapic_id)));
-  return gCache[id & 0xFF];
+  return gCache[ThisCpuIndex()];
 }
 
 uint64_t& Next(uint64_t page) { return *reinterpret_cast<uint64_t*>(page); }
@@ -73,7 +83,7 @@ uint64_t Bit(uint64_t pa) {
   return f * kPagesPerFrame + (pa % kFrameBytes) / kPageBytes;
 }
 bool Handed(uint64_t pa) {
-  return (__atomic_load_n(&gHanded[Bit(pa) / 64], __ATOMIC_RELAXED) >> (Bit(pa) % 64)) & 1;
+  return (OrdLoad64(&gHanded[Bit(pa) / 64]) >> (Bit(pa) % 64)) & 1;
 }
 // Sets (on) or clears pa's bit and returns whether it was set before. Other
 // CPUs change other bits of the same word without the lock (PageAlloc's
@@ -89,18 +99,32 @@ bool SetHanded(uint64_t pa, bool on) {
   for (int i = 0; i < 64; ++i) __asm__ volatile("pause");  // widen the window
   *reinterpret_cast<volatile uint64_t*>(w) = on ? (old | m) : (old & ~m);
 #else
-  uint64_t old = on ? __atomic_fetch_or(w, m, __ATOMIC_ACQ_REL)
-                    : __atomic_fetch_and(w, ~m, __ATOMIC_ACQ_REL);
+  uint64_t old = on ? OrdFetchOr64(w, m)
+                    : OrdFetchAnd64(w, ~m);
 #endif
   return (old & m) != 0;
 }
 
+// A taken page's commit: `listed` (when not null) -1 (LOCK DEC), then the
+// page's bit set (LOCK BTS: true if it was already set, and then nothing is
+// zeroed), then the page zeroed (REP STOSQ), in one routine (smp_ord_x64.asm,
+// PageTakeCommit). PAGE_SELFTEST=2 keeps SetHanded's plain read-modify-write.
+#if KRAKEN_PAGE_SELFTEST == 2
+#define KRAKEN_PAGE_FREE_COMMIT(pa, c) \
+  (SetHanded((pa), false) && (FreeGive(c), Next(pa) = (c).head, (c).head = (pa), ++(c).count, Xadd64(&gFreeListed, 1), true))
+#define KRAKEN_PAGE_TAKE_COMMIT(p, listed) \
+  (((listed) ? Xadd64((listed), ~uint64_t{0}) : 0), SetHanded((p), true) ? true : (memset(reinterpret_cast<void*>(p), 0, kPageBytes), false))
+#else
+#define KRAKEN_PAGE_FREE_COMMIT(pa, c) (FreeGive(c), PageFreeCommit(&gHanded[Bit(pa) / 64], Bit(pa) % 64, &(c), (pa), &gFreeListed) != 0)
+#define KRAKEN_PAGE_TAKE_COMMIT(p, listed) \
+  (PageTakeCommit((p), &gHanded[Bit(p) / 64], Bit(p) % 64, (listed)) != 0)
+#endif
 // Free pages = unsplit free frames' pages + the current frame's rest + the
 // lists and caches. gSplitNext is read without the lock: a snapshot, as the
 // caches' counts are.
 uint64_t FreePages() {
-  uint64_t rest = kPagesPerFrame - __atomic_load_n(&gSplitNext, __ATOMIC_RELAXED);
-  return FramesFree() * kPagesPerFrame + rest + __atomic_load_n(&gFreeListed, __ATOMIC_RELAXED);
+  uint64_t rest = kPagesPerFrame - OrdLoad64(&gSplitNext);
+  return FramesFree() * kPagesPerFrame + rest + OrdLoad64(&gFreeListed);
 }
 
 // Moves up to n pages from the global list to the cache (lock held by the caller).
@@ -113,7 +137,7 @@ void TakeBatch(PageCache& c, uint32_t n) {
     c.head = p;
     ++c.count;
   }
-  Count(gCounts.global_takes);
+  Count(&PageAllocCounts::global_takes);
 }
 
 // Moves n pages from the cache to the global list (lock held by the caller).
@@ -126,7 +150,15 @@ void GiveBatch(PageCache& c, uint32_t n) {
     gGlobalHead = p;
     ++gGlobalCount;
   }
-  Count(gCounts.global_gives);
+  Count(&PageAllocCounts::global_gives);
+}
+// A free's batch: a full cache gives kPageBatch pages to the global list
+// (under the lock) before the page joins it.
+void FreeGive(PageCache& c) {
+  if (c.count < kPageCacheMax) return;
+  Lock();
+  GiveBatch(c, kPageBatch);
+  Unlock();
 }
 
 }  // namespace
@@ -153,13 +185,13 @@ uint64_t Take(bool locked) {
     TakeBatch(c, kPageBatch);
     if (!locked) Unlock();
   } else {
-    Count(gCounts.cache_hits);
+    Count(&PageAllocCounts::cache_hits);
   }
+  uint64_t* listed = nullptr;  // PageTakeCommit decrements it for a listed page
   if (c.head != 0) {
     p = c.head;
-    c.head = Next(p);
-    --c.count;
-    __atomic_fetch_sub(&gFreeListed, 1, __ATOMIC_RELAXED);
+    c.head = Next(p); --c.count;
+    listed = &gFreeListed;
   } else {
     // The free pages are all handed out: the next page of the frame being
     // split, or a new frame (FrameAlloc may use the frame reserve; a kernel
@@ -170,17 +202,17 @@ uint64_t Take(bool locked) {
       if (f == 0) PANIC("PageAlloc: no frame left to split");
       FrameSetSplit(f);
       gSplitCur = f;
-      __atomic_store_n(&gSplitNext, 0, __ATOMIC_RELAXED);
-      Count(gCounts.frames_split);
+      OrdStore64(&gSplitNext, 0);
+      Count(&PageAllocCounts::frames_split);
     }
     p = gSplitCur + gSplitNext * kPageBytes;
-    __atomic_store_n(&gSplitNext, gSplitNext + 1, __ATOMIC_RELAXED);
+    OrdStore64(&gSplitNext, gSplitNext + 1);
     if (!locked) Unlock();
-    Count(gCounts.from_bump);  // "from the bump": now a fresh page of a split frame
+    Count(&PageAllocCounts::from_bump);  // "from the bump": now a fresh page of a split frame
   }
-  if (SetHanded(p, true)) PANIC("PageAlloc: a free page is marked handed out");
-  memset(reinterpret_cast<void*>(p), 0, kPageBytes);  // frames are not zeroed
-  Count(gCounts.allocs);
+  if (KRAKEN_PAGE_TAKE_COMMIT(p, listed)) PANIC("PageAlloc: a free page is marked handed out");
+  // (PageTakeCommit, smp_ord_x64.asm: the listed count, the bit, the zeroing; frames are not zeroed.)
+  Count(&PageAllocCounts::allocs);
   return p;
 }
 }  // namespace
@@ -202,7 +234,7 @@ uint64_t PageAllocForUnit() {
   IrqOff off;
   Lock();
   if (!PagesAvailableForUnit(1)) {
-    Count(gCounts.unit_refused);
+    Count(&PageAllocCounts::unit_refused);
     Unlock();
     return 0;
   }
@@ -214,23 +246,19 @@ uint64_t PageAllocForUnit() {
 bool PageFreeChecked(uint64_t pa) {
   if (gHanded == nullptr) PANIC("PageFree: before PageAllocInit");
   IrqOff off;
-  // The bit is tested and cleared in one atomic step (SetHanded), so of two
-  // frees of one page on two CPUs exactly one is accepted.
-  if (!InBlock(pa) || !SetHanded(pa, false)) {
-    Count(gCounts.refused);
+  // The bit is tested and cleared in one atomic step (PageFreeCommit's LOCK
+  // BTR), so of two frees of one page on two CPUs exactly one is accepted.
+  PageCache& c = MyCache();
+  if (!InBlock(pa) || !KRAKEN_PAGE_FREE_COMMIT(pa, c)) {
+    Count(&PageAllocCounts::refused);
     return false;
   }
-  PageCache& c = MyCache();
-  if (c.count >= kPageCacheMax) {
-    Lock();
-    GiveBatch(c, kPageBatch);
-    Unlock();
-  }
-  Next(pa) = c.head;
-  c.head = pa;
-  ++c.count;
-  __atomic_fetch_add(&gFreeListed, 1, __ATOMIC_RELAXED);
-  Count(gCounts.frees);
+  // (PageFreeCommit, smp_ord_x64.asm: the bit cleared (LOCK BTR); if it was
+  // set, the page pushed on this CPU's cache, then the listed count +1 (LOCK
+  // INC), the order of the C++ it replaces. A full cache gives a batch to the
+  // global list first, inside the macro, before the bit.)
+
+  Count(&PageAllocCounts::frees);
   return true;
 }
 
@@ -243,7 +271,14 @@ void PageFree(uint64_t pa) {
 PageAllocCounts PageAllocGetCounts() {
   IrqOff off;
   Lock();
-  PageAllocCounts r = gCounts;
+  // The sum over every CPU's block, relaxed: a count read while another CPU
+  // bumps it may be one behind, as before.
+  PageAllocCounts r = {};
+  uint64_t* sum = reinterpret_cast<uint64_t*>(&r);
+  for (uint32_t i = 0; i < kStatCpus; ++i) {
+    const uint64_t* w = reinterpret_cast<const uint64_t*>(&gStat[i].c);
+    for (uint64_t k = 0; k < sizeof(PageAllocCounts) / 8; ++k) sum[k] += OrdLoad64(&w[k]);
+  }
   r.global_free = gGlobalCount;
   r.free_pages = FreePages();
   r.reserve_pages = gReservePages;
@@ -298,7 +333,11 @@ constexpr uint32_t kChurn = 3200;
 uint64_t gRace[kRacePages];
 uint32_t gRaceGo = 0;  // 1: run the step; 2: skipped, return
 uint64_t gRaceAccepted = 0, gChurnBad = 0;
-uint32_t gRaceDone = 0;
+uint64_t gRaceDone = 0;
+// The APs that have made their frees of the raced pages. No AP churns until
+// all have: a churning AP may take a raced page back, and a later race free
+// of that address would then be accepted and its own PageFree refused.
+uint64_t gRaceFreed = 0;
 
 // The mapping part of step (6): every AP maps kMapSteps pages, page k at
 // gMapBase + k * 2 MiB + (its index) * 4 KiB, starting together. Each step
@@ -310,15 +349,16 @@ uint32_t gRaceDone = 0;
 constexpr uint32_t kMapSteps = 1024;
 constexpr uint32_t kMapCpus = 8;
 uint64_t gMapBase = 0;
-uint32_t gMapAps = 0, gMapReady = 0, gMapNext = 0;
+uint32_t gMapAps = 0;
+uint64_t gMapReady = 0, gMapNext = 0;
 uint64_t gMapPa[kMapCpus][kMapSteps];
 
 uint64_t MapTag(uint32_t ap, uint32_t k) { return 0x4D4150000000ull | uint64_t{ap} << 16 | k; }
 
 void MapRace() {
-  uint32_t ap = __atomic_fetch_add(&gMapNext, 1, __ATOMIC_RELAXED);
-  __atomic_fetch_add(&gMapReady, 1, __ATOMIC_ACQ_REL);
-  while (__atomic_load_n(&gMapReady, __ATOMIC_ACQUIRE) < gMapAps) __asm__ volatile("pause");
+  uint32_t ap = static_cast<uint32_t>(Xadd64(&gMapNext, 1));
+  Xadd64(&gMapReady, 1);
+  while (OrdLoad64(&gMapReady) < gMapAps) __asm__ volatile("pause");
   if (ap >= kMapCpus) return;
   for (uint32_t k = 0; k < kMapSteps; ++k) {
     uint64_t pa = PageAlloc();
@@ -337,7 +377,7 @@ void Churn(uint64_t tag) {
     for (uint64_t j = 0; j < kPageBytes / 8; j += 64) w[j] = tag;
     for (int k = 0; k < 16; ++k) __asm__ volatile("pause");
     for (uint64_t j = 0; j < kPageBytes / 8; j += 64) bad = bad || w[j] != tag;
-    if (bad) __atomic_fetch_add(&gChurnBad, 1, __ATOMIC_RELAXED);
+    if (bad) Xadd64(&gChurnBad, 1);
     PageFree(p);
   }
 }
@@ -345,15 +385,17 @@ void Churn(uint64_t tag) {
 
 void PageSelfTestAp() {
   uint32_t go;
-  while ((go = __atomic_load_n(&gRaceGo, __ATOMIC_ACQUIRE)) == 0) __asm__ volatile("pause");
+  while ((go = OrdLoad32(&gRaceGo)) == 0) __asm__ volatile("pause");
   if (go == 2) return;  // the step is skipped (fewer than 2 APs)
-  uint64_t tag = 0xC0DE0000 + readgsqword(offsetof(Cpu, lapic_id));
+  uint64_t tag = 0xC0DE0000 + ThisCpuIndex();
   for (uint32_t i = 0; i < kRacePages; ++i) {
-    if (PageFreeChecked(gRace[i])) __atomic_fetch_add(&gRaceAccepted, 1, __ATOMIC_RELAXED);
+    if (PageFreeChecked(gRace[i])) Xadd64(&gRaceAccepted, 1);
   }
+  Xadd64(&gRaceFreed, 1);
+  while (OrdLoad64(&gRaceFreed) < gMapAps) __asm__ volatile("pause");
   Churn(tag);
   MapRace();
-  __atomic_fetch_add(&gRaceDone, 1, __ATOMIC_RELEASE);
+  Xadd64(&gRaceDone, 1);
 }
 
 namespace {
@@ -361,7 +403,7 @@ namespace {
 void MultiCpuStep(uint32_t aps) {
   if (aps < 2) {
     DisplayString("pages: multi-CPU step skipped (fewer than 2 APs)\n");
-    __atomic_store_n(&gRaceGo, 2, __ATOMIC_RELEASE);  // releases a lone AP
+    OrdStore32(&gRaceGo, 2);  // releases a lone AP
     return;
   }
   PageAllocCounts c0 = PageAllocGetCounts();
@@ -380,15 +422,15 @@ void MultiCpuStep(uint32_t aps) {
     DisplayUint64(gMapBase + span);
     DisplayString("\n");
   }
-  __atomic_store_n(&gRaceGo, 1, __ATOMIC_RELEASE);
+  OrdStore32(&gRaceGo, 1);
   uint64_t t0 = rdtsc();
-  while (__atomic_load_n(&gRaceDone, __ATOMIC_ACQUIRE) < aps && rdtsc() - t0 < (uint64_t{1} << 37)) {
+  while (OrdLoad64(&gRaceDone) < aps && rdtsc() - t0 < (uint64_t{1} << 37)) {
     __asm__ volatile("pause");
   }
-  uint32_t done = __atomic_load_n(&gRaceDone, __ATOMIC_ACQUIRE);
+  uint64_t done = OrdLoad64(&gRaceDone);
   PageAllocCounts c1 = PageAllocGetCounts();
-  uint64_t acc = __atomic_load_n(&gRaceAccepted, __ATOMIC_RELAXED);
-  uint64_t bad = __atomic_load_n(&gChurnBad, __ATOMIC_RELAXED);
+  uint64_t acc = OrdLoad64(&gRaceAccepted);
+  uint64_t bad = OrdLoad64(&gChurnBad);
   DisplayString("pages: multi-CPU: APs ");
   DisplayUint64(aps);
   DisplayString(", done ");
@@ -500,7 +542,7 @@ void PageSelfTest(uint32_t aps) {
   Line("counts: allocs - frees unchanged over the test",
        c4.allocs - c4.frees == c0.allocs - c0.frees && c4.allocs - c0.allocs == 2 * kTestPages);
 
-  // (6) The kernel reserve. Draining the machine to the real reserve would
+  // (6) The unit-page reserve. Draining the machine to the real reserve would
   // leave later boot steps without bump pages, so the test raises the
   // reserve to leave exactly kDrain unit pages, drains them, checks that the
   // next unit request is refused while a kernel request still succeeds,

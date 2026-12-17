@@ -1,5 +1,5 @@
 /*
- * Kraken EFI stub, x86-64: thread stacks for raw units (platform spec §3.4,
+ * Kraken EFI stub, x86-64: thread stacks for raw units (the platform's
  * "Stacks"; scc's Linux runtime in Scc/Lower/Runtime.lean, "The stack pool"
  * and growF, is the reference). The twin of stack_a64.h.
  *
@@ -13,7 +13,7 @@
  *   list per class and a bump cursor, as scc's pool has. Nothing is
  *   committed at boot: a range the bump cursor hands out is
  *   committed when it is taken, with unit pages (PageAllocForUnit, all
- *   asked for first: none left outside the reserve is scc's stack
+ *   asked for first, all or none: none left outside the reserve is scc's stack
  *   abort), never by a fault. A released range stays committed and goes on
  *   its class's free list, linked through the range's first word; per
  *   granule, gLive records the class of the live range that starts there,
@@ -31,7 +31,7 @@
  *   reservation of its own in the stack window: a guard page, never
  *   mapped, then kSccStackCapBytes of addresses. Its range is then the
  *   whole reservation above the guard page; only the top part is
- *   committed, and stack_limit = committed_lo + kRawStackMargin, so a
+ *   committed, and stack_limit = committed_lo + kRawStackMargin (the margin), so a
  *   frame that would reach below the committed pages fails its prologue
  *   check and calls scc_rt_grow, which commits more (at least doubling the
  *   committed bytes, capped at the reservation) and lowers
@@ -40,7 +40,7 @@
  *   a line saying what the address is: StackFaultWhere). exit_thread gives
  *   the reservation's pages back to the page allocator and the
  *   reservation's addresses to a free list for the next tier-2 thread
- *   (reused, never leaked).
+ *   (without THREADS_SMP; under THREADS_SMP=1 the pages stay mapped, below).
  *
  * - Growth (scc_rt_grow): a tier-1 thread whose prologue check fails moves
  *   to a range at least twice as large (tier 1) or to its reservation (tier
@@ -48,10 +48,25 @@
  *   Past the cap, scc's stack abort; an exhausted pool or no unit pages
  *   left is also the stack abort, as an exhausted pool is on Linux.
  *
- * The page tables of the stack window are changed only on the BSP, where
- * every thread runs until threads run on several CPUs; a page unmapped at exit is invalidated in
- * this CPU's TLB only (INVLPG), which is enough while no other CPU runs a
- * thread (several CPUs would need a shootdown here).
+ * Translations. A page of the stack window, once mapped, could be held in
+ * the TLB of any CPU that ran a thread on it; giving that address other
+ * pages while such an entry may remain would send a correct access to the
+ * wrong page. Without THREADS_SMP every thread runs on the BSP, and a page
+ * unmapped at exit is invalidated in this CPU's TLB (INVLPG). Under
+ * THREADS_SMP=1 no stack-window entry ever goes from present to not
+ * present: a released reservation keeps its pages mapped, on the free list
+ * with its addresses, and a commit that fails part way keeps the pages it
+ * mapped (StackMapKeep, StackResKeep). Those pages are held: mapped,
+ * committed by no thread, still charged to the unit's pages (they never go
+ * back to the page allocator), and the next commit over them zeroes and
+ * reuses them in place, so no translation changes and no CPU has anything
+ * to flush. Giving held pages back needs every CPU to have dropped the old
+ * entries first, which is not done here. So on a reused reservation the
+ * pages below committed_lo may be present: held pages that keep the last
+ * thread's data (of any unit or domain) until a commit zeroes them. Only
+ * the prologue's stack_limit check keeps a thread off them; a frame past
+ * the limit does not fault there, as it does below a fresh reservation's
+ * committed pages.
  *
  * The sizes are scc's defaults (Scc/Config.lean, Layout): a raw unit does
  * not carry them, so a unit compiled with other values is not detected yet.
@@ -67,6 +82,9 @@
 #include <stdint.h>  // clang's own header
 
 #include "runtime_x64.h"  // KRAKEN_SCC_ABI, SccTcb
+#if defined(KRAKEN_ALARM_SLOTS) && KRAKEN_ALARM_SLOTS
+#include "x64.h"  // TimerEntry
+#endif
 
 /* scc's Layout.stackBytes: a thread's first range, size class 0. */
 constexpr uint64_t kSccStackBytes = 16 * 1024;
@@ -74,13 +92,13 @@ constexpr uint64_t kSccStackBytes = 16 * 1024;
 constexpr uint64_t kSccStackCapBytes = 64 * 1024 * 1024;
 /* scc's Layout.stackPoolBytes: the pool's addresses (committed on demand). */
 constexpr uint64_t kSccStackPoolBytes = 512 * 1024 * 1024;
-/* The first size that is not tier 1 (spec §3.4's threshold). One constant,
+/* The first size that is not tier 1 (the tier threshold). One constant,
    to be measured again as programs grow. */
 constexpr uint64_t kStackTier2Bytes = 256 * 1024;
 /* The tier-1 classes: kSccStackBytes << k for k below this. */
 constexpr unsigned kStackTier1Classes = 4;
 static_assert((kSccStackBytes << kStackTier1Classes) == kStackTier2Bytes);
-/* scc's growSlack (Scc/Lower/Runtime.lean:380): bytes left free below the
+/* scc's growSlack (Scc/Lower/Runtime.lean): bytes left free below the
    frame that did not fit, on top of the headroom (tier 1). */
 constexpr uint64_t kSccGrowSlack = 256;
 /* scc's growExtra (Scc/Lower/Program.lean): the most bytes the grow stub
@@ -128,7 +146,7 @@ bool StackPoolRelease(uint64_t base, uint64_t size);
    being copied (scc_rt_grow, between taking the new range and the switch
    point), from which old range to which new range, by which delta: for a
    collector that will need to know. Today no collection runs while a
-   thread is in the stack routines (spec v3.6), so nothing reads it yet. */
+   thread is in the stack routines, so nothing reads it yet. */
 enum StackMoveState : uint64_t {
   kStackMoveNone = 0,
   kStackMoveCopying = 1,
@@ -139,6 +157,30 @@ struct StackMove {
   uint64_t new_base, new_top;
   uint64_t delta;  // new_top - old_top, mod 2^64
 };
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+/* DOMAINS K10b-1: the thread's
+   kernel-held build chain. depth entries of name are the domains of the
+   open builds, innermost last; flags bit 0 is NO-BUILD (set
+   on the thread itself or inherited at spawn, never cleared). Kernel memory
+   in the TCB's slot, zeroed with the rest of SccThreadStack at alloc and
+   thread_init; no unit writes it. */
+constexpr uint32_t kDomBuildMax = 16;
+constexpr uint32_t kDomBuildNoBuild = 1;
+struct DomBuildChain {
+  uint32_t depth;
+  uint32_t flags;
+  uint64_t name[kDomBuildMax];
+};
+static_assert(sizeof(DomBuildChain) == 136, "DomBuildChain: depth, flags, 16 names");
+/* A thread charge's record (K8's drop-or-undo rule reads it): the charged
+   record's pub_ep and alloc_ep at the charge, and the bytes charged. */
+struct DomChargeRec {
+  uint32_t ep;
+  uint32_t aep;
+  uint64_t cur;
+};
+static_assert(sizeof(DomChargeRec) == 16, "DomChargeRec: ep, aep, cur");
+#endif
 struct SccThreadStack {
   StackMove move;
   uint64_t moves;  // how many times the stack has moved
@@ -152,17 +194,67 @@ struct SccThreadStack {
   uint64_t commits, commit_pages;  // tier-2 commits by the check, and their pages
   // Growth statistics, printed by StackReport rather than at each move (a
   // line on the serial console costs about 87 us per character, which no
-  // routine may spend under K-6): the moves that went to tier 2, the most
+  // routine may spend under its time bound): the moves that went to tier 2, the most
   // live bytes, frames and TSC ticks of one move, and the total unlisted
   // slots (frame words no map covers).
   uint64_t tier2_moves;
   uint64_t max_live, max_frames, max_cycles;
   uint64_t unlisted;
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+  DomBuildChain build;  // K10b-1; appended, so no offset above moves
+  DomChargeRec slot_charge;  // the TCB slot's charge (the record word stays TCB 504)
+  DomChargeRec t2_charge;    // the tier-2 stack's charge (the record word stays TCB 496)
+#endif
+#if defined(KRAKEN_ALARM_SLOTS) && KRAKEN_ALARM_SLOTS
+  // TIMER K1-K3, with the alarm slots (KRAKEN_ALARM_SLOTS, runtime_x64.cc).
+  // The thread's alarm (TIMER K1, thread_x64.cc, SccRtAlarmRearm): an entry
+  // of its home's deadline queue, queued only while armed; appended, so no
+  // offset above moves. Slot pages are fresh, so it starts unqueued.
+  TimerEntry alarm;
+  // Nonzero once spawn_flags granted may-arm (thread_x64.cc,
+  // SccRtSpawnFlags; OrdStore64), read by SccRtAlarmRearm (OrdLoad64); no
+  // other code writes it. Slot pages are fresh, so it starts 0.
+  uint64_t alarm_may;
+  // Nonzero once spawn_flags pinned the thread to its spawner's core
+  // (kSpawnCore; thread_x64.cc, SccRtSpawnFlags), read by SpawnTarget at
+  // the spawn. Both run on the spawning thread, before the spawn returns
+  // the thread's id, and threads do not migrate; plain accesses. Slot pages
+  // are fresh, so it starts 0.
+  uint64_t spawn_pin;
+  // The thread's alarm clock (SccRtAlarmRearm): alarm_t0, the TSC at its
+  // first rearm (0 until then), and alarm_s, the microseconds its rearms
+  // returned so far. Only SccRtAlarmRearm reads or writes them, on the
+  // thread's home with interrupts masked, run by the thread itself; plain
+  // accesses. Slot pages are fresh, so both start 0.
+  uint64_t alarm_t0;
+  uint64_t alarm_s;
+#endif
 };
+#if defined(KRAKEN_ALARM_SLOTS) && KRAKEN_ALARM_SLOTS
+static_assert(offsetof(SccThreadStack, alarm) % 8 == 0, "SccThreadStack::alarm: word-aligned");
+#endif
 /* Bytes from a TCB's address to its SccThreadStack (AllocThread reserves
    them in the TCB's slot): sizeof(SccTcb), rounded up to 64. */
 uint64_t ThreadStackOffset();
 SccThreadStack* ThreadStackOf(SccTcb* tcb);
+#if defined(KRAKEN_ALARM_SLOTS) && KRAKEN_ALARM_SLOTS
+/* ThreadStackOffset's value as a constant, for the paths that may not call
+   (the reap and the exit test the alarm inline: thread_x64.cc). */
+constexpr uint64_t kThreadStackOffset = (sizeof(SccTcb) + 63) & ~uint64_t{63};
+static_assert(kThreadStackOffset == 512, "SccThreadStack sits at TCB + 512");
+inline TimerEntry* ThreadAlarmOf(SccTcb* tcb) {
+  return &reinterpret_cast<SccThreadStack*>(reinterpret_cast<uint64_t>(tcb) + kThreadStackOffset)->alarm;
+}
+inline uint64_t* ThreadAlarmMayOf(SccTcb* tcb) {
+  return &reinterpret_cast<SccThreadStack*>(reinterpret_cast<uint64_t>(tcb) + kThreadStackOffset)->alarm_may;
+}
+inline uint64_t* ThreadSpawnPinOf(SccTcb* tcb) {
+  return &reinterpret_cast<SccThreadStack*>(reinterpret_cast<uint64_t>(tcb) + kThreadStackOffset)->spawn_pin;
+}
+inline SccThreadStack* ThreadAlarmClockOf(SccTcb* tcb) {
+  return reinterpret_cast<SccThreadStack*>(reinterpret_cast<uint64_t>(tcb) + kThreadStackOffset);
+}
+#endif
 
 /* scc_rt_stack_take(size) (slot 8): a fresh range of a tier-1 class size;
    none left is scc's stack abort (code 3), as on Linux; another size is a
@@ -200,7 +292,15 @@ struct StackCounts {
   uint64_t pool_committed;            // pool bytes committed (only grows)
   uint64_t reservations_live;         // tier-2 reservations held by threads
   uint64_t reservations_made;         // reservations' addresses taken from the window
+#if KRAKEN_THREAD_SELFTEST == 4
+  uint64_t reservations_free;  // reservations given back, for the next tier-2 thread
+  uint64_t exits_released;     // thread exits past their stack's release (StackSelfTestRelease)
+#endif
   uint64_t reservation_pages;         // pages committed in live reservations
+#if defined(KRAKEN_THREADS_SMP) && KRAKEN_THREADS_SMP
+  uint64_t held_pages;    // stack-window pages mapped and committed by nothing (StackMapKeep)
+  uint64_t reused_pages;  // held pages a commit zeroed and took (StackMapKeep)
+#endif
   uint64_t moves, tier2_moves, commits, commit_pages;
   // Self-test builds: Lock entries from a thread's own stack with interrupts
   // on (stack_x64.cc, gPoolLock's invariant); 0 otherwise.
@@ -225,7 +325,76 @@ uint64_t StackSelfTestTier2(SccTcb* t);
    the running thread's summary if its stack ever moved: the growth
    statistics, its reservation and its lowest committed page
    (stack_x64.cc). GROW_REPORT=1 (build.sh) also prints one line per move
-   from scc_rt_grow itself, as it did before. */
+   from scc_rt_grow itself, as earlier builds did. */
 void StackReport();
+
+/* THREAD_NEG=leak_stack (KRAKEN_THREAD_NEG=11) and THREAD_NEG=lose_range (12), build.sh: the
+   negative controls of THREAD_SELFTEST=4's stack check. leak_stack: one exiting thread's stack is
+   never released (scc_rt_exit_thread). lose_range: one released pool range leaves the live count
+   but never reaches its free list (StackPoolRelease). Either way the 500th such call. Without the
+   knob the macros are the plain code. */
+#if KRAKEN_THREAD_NEG == 11 || KRAKEN_THREAD_NEG == 12
+inline bool StackNegOnce() {
+  static uint64_t n = 0;
+  return ++n == 500;
+}
+#endif
+#if KRAKEN_THREAD_SELFTEST == 4
+/* THREAD_SELFTEST=4: scc_rt_exit_thread's release (leak_stack: ReleaseThreadStack skipped once),
+   then one count of an exit past that point, under the pool's lock (StackCounts::exits_released).
+   Each thread wakes main before its exit gives its stack back, so the self-test waits for every
+   thread it spawned to be counted before it takes its end sample. */
+bool StackSelfTestRelease(SccTcb* t);
+extern uint64_t gStackExitsReleased;  // under the pool's lock
+#if !defined(KRAKEN_THREADS_SMP) || !KRAKEN_THREADS_SMP
+bool StackSelfTestUnmap();  // THREAD_SELFTEST=4, no THREADS_SMP: UnmapRange leaves no leaf behind
+#endif
+#define KRAKEN_STACK_NEG_RELEASE(t) StackSelfTestRelease(t)
+#else
+#define KRAKEN_STACK_NEG_RELEASE(t) ReleaseThreadStack(t)
+#endif
+/* THREADS_SMP=1 (stack_x64.cc, end): the stack window's mappings are never removed. MapUnitRange
+   becomes StackMapKeep (pages already mapped there are held: zeroed and taken; the rest mapped
+   fresh; a failure part way keeps what it mapped, as held), and a released reservation's pages
+   are held instead of unmapped (StackResKeep). The held count is updated with Xadd64 (the
+   commit paths run outside the pool's lock). Without THREADS_SMP the macros are the plain code. */
+#if defined(KRAKEN_THREADS_SMP) && KRAKEN_THREADS_SMP
+bool StackMapKeep(uint64_t lo, uint64_t hi);
+void StackResKeep(uint64_t lo, uint64_t hi);
+void StackHeldCounts(StackCounts* c);
+#define KRAKEN_STACK_MAP_KEEP(lo, hi) return StackMapKeep(lo, hi);
+#define KRAKEN_STACK_RES_UNMAP(lo, hi) StackResKeep(lo, hi)
+#define KRAKEN_STACK_HELD_COUNTS(c) StackHeldCounts(&(c));
+#if KRAKEN_THREAD_SELFTEST == 4
+uint64_t StackSelfTestHeldScan();  // THREAD_SELFTEST=4: the free reservations' mapped pages
+bool StackSelfTestKeepUndo();      // THREAD_SELFTEST=4: StackMapKeep's undo keeps what it mapped
+#endif
+#else
+#define KRAKEN_STACK_MAP_KEEP(lo, hi)
+#define KRAKEN_STACK_RES_UNMAP(lo, hi) UnmapRange(lo, hi)
+#define KRAKEN_STACK_HELD_COUNTS(c)
+#endif
+/* THREAD_NEG=lose_res (KRAKEN_THREAD_NEG=13), build.sh: one reservation, the 50th given back,
+   never reaches the free list and stays counted live (GiveBackReservation, under the pool's lock,
+   unlocks and returns). */
+#if KRAKEN_THREAD_NEG == 13
+#define KRAKEN_STACK_NEG_LOSE_RES                 \
+  {                                               \
+    static uint64_t neg_n = 0;                    \
+    if (++neg_n == 50) {                          \
+      Unlock();                                   \
+      return;                                     \
+    }                                             \
+  }
+#else
+#define KRAKEN_STACK_NEG_LOSE_RES
+#endif
+#if KRAKEN_THREAD_NEG == 12
+#define KRAKEN_STACK_NEG_LOSE_BEGIN if (!StackNegOnce()) {
+#define KRAKEN_STACK_NEG_LOSE_END }
+#else
+#define KRAKEN_STACK_NEG_LOSE_BEGIN
+#define KRAKEN_STACK_NEG_LOSE_END
+#endif
 
 #endif  // KRAKEN_EFI_STACK_X64_H_

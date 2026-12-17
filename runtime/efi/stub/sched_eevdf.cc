@@ -9,7 +9,8 @@
 // lets a delayed node that is eligible again keep its (now positive) lag; 6
 // keeps a member's virtual lag across a weight change (its service lag then
 // scales with the weight); 7 never charges curr (its virtual time stands
-// still while it runs: the lag accounting broken); 8 charges curr twice.
+// still while it runs: the lag accounting broken); 8 charges curr twice;
+// 9 / 10 charge curr 4 / 2 times when its weight is kRqW0 + 1 (one marked).
 // KRAKEN_RQ_PORTABLE_DIV takes Div's portable path on x86 too (the host
 // test builds it so, as non-x86 targets do).
 #if !defined(KRAKEN_RQ_MUTANT)
@@ -289,7 +290,7 @@ bool RqCharge(RqQueue* q, uint64_t now) {
   RqNode* c = q->curr;
   uint64_t dt = now > q->now ? now - q->now : 0;
   q->now = now;
-  if (c == nullptr || dt == 0) return false;
+  if (c == nullptr || dt == 0) return false; KRAKEN_RQ_TEST_SERVED(c, dt)
   if (q->root != nullptr && dt > q->max_quantum) {
     q->max_quantum = dt;
     q->max_quantum_end = now;
@@ -297,6 +298,8 @@ bool RqCharge(RqQueue* q, uint64_t now) {
   }
 #if KRAKEN_RQ_MUTANT == 8
   ShiftVe(q, c, 2 * Virt(dt, c->weight));
+#elif KRAKEN_RQ_MUTANT == 9 || KRAKEN_RQ_MUTANT == 10
+  ShiftVe(q, c, (c->weight == kRqW0 + 1 ? (KRAKEN_RQ_MUTANT == 9 ? 4 : 2) : 1) * Virt(dt, c->weight));
 #elif KRAKEN_RQ_MUTANT != 7
   ShiftVe(q, c, Virt(dt, c->weight));
 #endif
@@ -368,7 +371,7 @@ void RqLeaveCurr(RqQueue* q) {
     DropMember(q, n);  // lag >= 0: dropped
     return;
   }
-  // Negative lag: a zero-length request until it is picked.
+  // Negative lag: a zero-length request until it is picked (E-1).
   n->meta |= kRqDelayed;
   n->vd = n->ve;
   TreeInsert(q, n);
@@ -427,4 +430,9 @@ void RqTakeNode(RqQueue* q, RqNode* n, uint64_t now) {
   q->now = now;
   Rebase(q);
 }
+#endif
+
+#if defined(KRAKEN_THREAD_SELFTEST) && KRAKEN_THREAD_SELFTEST == 5
+RqNode* gRqTestNode[kRqTestNodes];
+uint64_t gRqTestServed[kRqTestNodes];
 #endif

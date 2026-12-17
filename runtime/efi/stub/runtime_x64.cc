@@ -17,6 +17,7 @@
 #include "page_alloc_x64.h"  // PageAlloc, PageAllocForUnit, PagesAvailableForUnit
 #include "windows_x64.h"  // kSlotWindowBase, kSlotWindowBytes, kSlotStride, kTcbPrefix, kColourMask
 #include "x64_mmu.h"  // Map4kPage
+#include "ord_x64.h"  // SpinAcquireIrq32, SpinReleaseIrq32: the slot lock
 #if KRAKEN_GC_DUMP
 #include "gctab_x64.h"
 #endif
@@ -40,24 +41,24 @@ constexpr unsigned kHeaderLenBits = 28;
 #endif
 static_assert(KRAKEN_HEAP_MB >= 1 && KRAKEN_HEAP_MB < 4096);
 
-namespace {
+// The heap counter's words, extern "C" so that runtime.asm names them:
+// HeapCharge (runtime_x64.h) is assembler there, with no call inside: one
+// read of the budget, then the LOCK CMPXCHG loop on the use.
+extern "C" uint64_t gHeapUse, gHeapCells;
 uint64_t gHeapUse = 0;  // cells
 uint64_t gHeapCells = (uint64_t{KRAKEN_HEAP_MB} << 20) / 16;
-}  // namespace
+static_assert(sizeof gHeapUse == 8 && sizeof gHeapCells == 8, "runtime.asm's qwords");
+// HeapCharge(rcx: cells) -> al (Microsoft x64, as every C++ call here):
+// true and use += cells if use + cells stays within the budget; else false
+// and nothing charged. Any CPU: the charge is one locked instruction
+// (11.2.2), retried from the value a failed one read.
+static_assert(offsetof(Cpu, small_alloc_slab) == 0x30 && offsetof(Cpu, small_alloc_slab_limit) == 0x38, "SccRtAllocFast's gs offsets");
+static_assert(kHeaderNShift == 8 && kHeaderNBits == 14 && kHeaderMShift == 22 && kHeaderMBits == 14 && kHeaderLenShift == 36 && kHeaderLenBits == 28, "SccRtAllocFast's header fields");
+static_assert(KRAKEN_HEAP_MB < 4096 && uint64_t{4096} << 20 >> 4 < uint64_t{1} << 59, "SccRtAllocFast: u >= 2^59 is never within the budget");
 
-bool HeapCharge(uint64_t cells) {
-  uint64_t budget = __atomic_load_n(&gHeapCells, __ATOMIC_RELAXED);
-  uint64_t old = __atomic_load_n(&gHeapUse, __ATOMIC_RELAXED);
-  do {
-    if (old > budget || cells > budget - old) return false;
-  } while (!__atomic_compare_exchange_n(&gHeapUse, &old, old + cells, true, __ATOMIC_RELAXED,
-                                        __ATOMIC_RELAXED));
-  return true;
-}
-
-uint64_t HeapUse() { return __atomic_load_n(&gHeapUse, __ATOMIC_RELAXED); }
-uint64_t HeapBudget() { return __atomic_load_n(&gHeapCells, __ATOMIC_RELAXED); }
-void HeapSetBudget(uint64_t cells) { __atomic_store_n(&gHeapCells, cells, __ATOMIC_RELAXED); }
+uint64_t HeapUse() { return OrdLoad64(&gHeapUse); }
+uint64_t HeapBudget() { return OrdLoad64(&gHeapCells); }
+void HeapSetBudget(uint64_t cells) { OrdStore64(&gHeapCells, cells); }
 
 /* Calls fn(a0, a1, a2) on this CPU's kernel stack and never returns
    (runtime.asm). */
@@ -79,8 +80,10 @@ static TeardownStep gTeardown = TeardownStep::kRunning;
   }
 }
 
-/* The end of the unit, after its terminal frame: interrupts masked, bus
-   mastering off for the functions handed out (StopHandedOutBusMastering), the
+/* The end of the unit, after its terminal frame: interrupts masked, the
+   handed-out functions' MSI, MSI-X and remapping entries off
+   (StopHandedOutInterrupts), bus mastering off for them
+   (StopHandedOutBusMastering), the
    unit's lendable buffers counted by state (DevMemReportAtEnd: a buffer
    still lent is one the unit did not take back), the faults the IOMMU
    recorded during the unit's run printed (there is no
@@ -88,7 +91,10 @@ static TeardownStep gTeardown = TeardownStep::kRunning;
    mappings blocked shows only there), the CPU's status mark idle, halted
    for good. Every ending (exit, abort, fault) comes here. */
 [[noreturn]] static void HaltUnit() {
-  disable_interrupts();
+  disable_interrupts(); KRAKEN_UNIT_STOP()  // thread_x64.h: the other CPUs stopped first
+  // Every ending stops the handed-out functions' interrupts (pci_x64.h); at
+  // an exit QuiesceHandedOutInterrupts did it already and this does nothing.
+  StopHandedOutInterrupts();
   StopHandedOutBusMastering();
   // Step 1 of the teardown order. A second end (a fault in the end) finds
   // it done already, which is not an error here.
@@ -103,7 +109,7 @@ static TeardownStep gTeardown = TeardownStep::kRunning;
 /* UnitFault's work, on the kernel stack. */
 [[noreturn]] KRAKEN_SCC_ABI static void FaultOnKernelStack(uint64_t slot, uint64_t ret,
                                                            uint64_t why) {
-  disable_interrupts();
+  disable_interrupts(); KRAKEN_UNIT_STOP()
   uint64_t payload[2] = {slot, ret};
   SerialFrame(kSerialFrameFault, payload, sizeof payload);
   DisplayString("scc_rt_fault: slot ");
@@ -147,7 +153,7 @@ static const char* AbortMessage(uint64_t k) {
     FaultOnKernelStack(kSccRtAbort, ret,
                        reinterpret_cast<uint64_t>("the abort code is none of 1 to 6"));
   }
-  disable_interrupts();
+  disable_interrupts(); KRAKEN_UNIT_STOP()
   StackReport();
   SerialFrame(kSerialFrameAbort, &k, sizeof k);
   DisplayString("scc_rt_abort: code ");
@@ -180,7 +186,7 @@ static const char* AbortMessage(uint64_t k) {
    the unit has a slab of the whole budget (SetupStacksAndTables), so the
    slab's limit is never reached first; it stays checked. Per CPU and not
    atomic: nothing else allocates from this CPU's slab. */
-KRAKEN_SCC_ABI uint64_t SccRtAlloc(uint64_t h, uint64_t k, uint64_t u) {
+extern "C" KRAKEN_SCC_ABI uint64_t SccRtAlloc(uint64_t h, uint64_t k, uint64_t u) {
   // TODO: small_alloc_slab is probably not right here.
   uint64_t ret = UnitReturnAddress();
   if (k >= (uint64_t{1} << kHeaderLenBits) || !KRAKEN_DOM_ALLOC_CHARGE(h, k, u)) {
@@ -224,32 +230,28 @@ KRAKEN_SCC_ABI void SccRtPrint(const uint8_t* p, uint64_t n) {
 /* scc_rt_unpark(t) (slot 4) sets t's permit and, if t is blocked, puts it
    on this CPU's wake list (ThreadUnparkTcb), lock-free, so it may run in an
    interrupt handler (irq_x64.h); t runs at the next scheduling point
-   (thread_x64.h). A wake from another CPU would need an IPI (no caller
+   (thread_x64.h). A wake from another CPU would need an IPI (SMP; no caller
    does that yet). */
 /* The slot window's start and its high-water mark: the end of the last
    slot AllocSlot has handed out (so [0], [1] bound every TCB). AllocSlot
-   raises the mark, with a release store, only once the slot's pages are
+   raises the mark, SlotPublish's last store, only once the slot's pages are
    mapped and its TCB set up, and slots are handed out in order under one
    lock, so every slot below the mark is mapped and set up.
-   SccKabiEntry4 reads both. Telling live threads apart (an exited thread's
-   slot passes too) is the slot's live bit, with the thread table. */
+   The readers are NASM: IsSlotTcb (ord_x64.asm), slot 4's entry and
+   SccRtUnpark (smp_ord_x64.asm). Each loads the mark with one MOV and only
+   then the TCB, so the TCB's words are read after the mark (reads are not
+   reordered with other reads, Intel SDM Vol. 3A 11.2.2). [0] is never
+   written. Telling live threads apart (an exited thread's
+   slot passes too) is the slot's live bit, with the thread table (slots are never reused). */
 extern "C" uint64_t gSlotWindowBounds[2];
 uint64_t gSlotWindowBounds[2] = {kSlotWindowBase, kSlotWindowBase};
 
-// Whether a, a ThreadId with its colour stripped, is the TCB of a slot
-// AllocSlot has handed out: kTcbPrefix bytes into a slot below the mark.
-bool IsSlotTcb(uint64_t a) {
-  return a >= gSlotWindowBounds[0] && a < __atomic_load_n(&gSlotWindowBounds[1], __ATOMIC_ACQUIRE) &&
-         (a - kSlotWindowBase) % kSlotStride == kTcbPrefix;
-}
-
-extern "C" KRAKEN_SCC_ABI void ThreadUnparkTcb(SccTcb* t);  // below
-
-KRAKEN_SCC_ABI void SccRtUnpark(SccTcb* t) {
-  uint64_t a = reinterpret_cast<uint64_t>(t) & ~kColourMask;  // any colour (start.h)
-  if (!IsSlotTcb(a)) UnitFault(kSccRtUnpark, UnitReturnAddress(), "the thread is not a TCB");
-  ThreadUnparkTcb(reinterpret_cast<SccTcb*>(a));
-}
+/* IsSlotTcb and SccRtUnpark (runtime_x64.h) are NASM. SccRtUnpark's
+   refusal jumps to SccRtUnparkFault (below), which ends the unit as slot
+   4's refusal does. SccRtUnpark and slot 4's entry share one slot test
+   (smp_ord_x64.asm, SLOT_TEST) and then jump to ThreadUnparkTcb, so the
+   mark load and the TCB's accesses are one NASM chain with no call; the
+   slot test's constants are checked below (static_assert). */
 
 /* scc_rt_abort(k): the abort outcome, with scc's abort code k (on Linux,
    the kind's message on standard error and exit status 101): UnitAbort, on
@@ -266,8 +268,8 @@ KRAKEN_SCC_ABI void SccRtUnpark(SccTcb* t) {
    text for whoever reads the port, and halt this CPU, with interrupts
    masked. On the kernel stack, as scc_rt_abort. */
 [[noreturn]] KRAKEN_SCC_ABI static void ExitOnKernelStack(uint64_t status, uint64_t, uint64_t) {
-  disable_interrupts();
-  QuiesceHandedOutInterrupts();  // irq_x64.h: the last messages taken, then masked again
+  disable_interrupts(); KRAKEN_UNIT_STOP_CLAIM()
+  QuiesceHandedOutInterrupts(); ReportHeldMessages(); StopHandedOutInterrupts(); KRAKEN_UNIT_STOP_ROUND()  // irq_x64.h; pci_x64.h: masked, taken, held, then off
   StackReport();
   IrqPrintCounts(); KRAKEN_TSC_HOOK(TscReport());  // TSC=1: tsc_x64.h
   ThreadReport(); KRAKEN_DRIVE_REPORT(); KRAKEN_DOM_THREAD_REPORT();
@@ -286,7 +288,10 @@ KRAKEN_SCC_ABI void SccRtUnpark(SccTcb* t) {
 }
 
 [[noreturn]] KRAKEN_SCC_ABI void SccRtExitProcess(uint64_t status) {
-  RuntimeOnKernelStack(status, 0, 0, &ExitOnKernelStack);
+#if defined(KRAKEN_END_HOLD_TEST) && KRAKEN_END_HOLD_TEST
+  DevMemEndHoldTest();  // devmem_x64.h: the unit ends in an abort at interrupt time instead
+#endif
+  KRAKEN_LINE_STOP_TEST_EXIT() RuntimeOnKernelStack(status, 0, 0, &ExitOnKernelStack);
 }
 
 // Slots 8, 9 and 10, scc_rt_stack_take, scc_rt_stack_release and
@@ -313,7 +318,7 @@ KRAKEN_SCC_ABI void SccRtUnpark(SccTcb* t) {
    a version-2 map keeps the caller's register roots (gctab_x64.h). At the
    routine's entry %rbp is still the calling scc function's frame pointer,
    and the thread is blocked in a routine at that return address (reader
-   spec section 3.3 case 2). */
+   rule for a thread blocked in a routine). */
 extern "C" KRAKEN_SCC_ABI void SccGcDumpAtRoutine(const uint64_t* saved,
                                                   uint64_t fp, uint64_t which);
 extern "C" void SccGcDumpThunkAlloc();
@@ -354,12 +359,12 @@ extern "C" KRAKEN_SCC_ABI void SccGcDumpAtRoutine(const uint64_t* saved,
   uint64_t self;
   __asm__ volatile("movq %%fs:0, %0" : "=r"(self));  // SccTcb::self
   const SccTcb* tcb = reinterpret_cast<const SccTcb*>(self);
-  static bool entry_done = false;
-  if (!entry_done) {
+  KRAKEN_ENTRY_ONCE_DECL
+  if (KRAKEN_ENTRY_ONCE_TEST) {
     // Once: the state the kernel enters the unit with (AllocThread: rdi =
     // the TCB, rsp = stack_top - 8, rbp = 0), a thread running at the entry's
-    // frameless block entry (spec 3.3 case 1, 3.4 step 1).
-    entry_done = true;
+    // frameless block entry (the reader's frameless-entry case).
+    KRAKEN_ENTRY_ONCE_SET
     SccGcThreadRegs e = {};
     e.gpr[7] = self;
     e.gpr[4] = tcb->stack_top - 8;
@@ -402,32 +407,95 @@ extern "C" KRAKEN_SCC_ABI void SccGcDumpAtRoutine(const uint64_t* saved,
 #if KRAKEN_GC_VERIFY
 /* GC_VERIFY=1 to 5 (build.sh): mark-and-verify at each call of scc_rt_alloc
    and scc_rt_print (gcmark_x64.h). Slots 0 and 2 call the verifier's
-   wrappers, which collect and then call SccRtAlloc and SccRtPrint. The
-   #line below puts the numbering of the rest of the file back as it was
-   without this block, so that the PANIC messages (__LINE__), and with them
-   the default image, do not change. */
+   wrappers, which collect and then call SccRtAlloc and SccRtPrint. */
 #include "gcmark_x64.h"  // SccGcVerifyAlloc, SccGcVerifyPrint, SccGcVerifyGrowEntry
 #define KABI_TARGET_ALLOC KABI(SccGcVerifyAlloc)
 #define KABI_TARGET_PRINT KABI(SccGcVerifyPrint)
 #define KABI_GROW KABI(SccGcVerifyGrowEntry)  // and slot 10 (gcmark_x64.h)
 #else
-#define KABI_TARGET_ALLOC KABI(SccRtAlloc)
+#define KABI_TARGET_ALLOC KABI(KRAKEN_KABI_ALLOC_TARGET)  // dom_alloc_x64.h
 #define KABI_TARGET_PRINT KABI(SccRtPrint)
 #define KABI_GROW KABI(SccRtGrow)
 #endif
-#line 318
+/* TIMER K1-K3: slots 49-54 numbered in every image (runtime_x64.h). An
+   image without the domain slots (24-38) or the pass slots (39-48) fills
+   them with entries whose routine ends the unit with a fault frame naming
+   the slot (SccRtAbsent<n>), so that numbering stays global; so does an
+   image without KRAKEN_ALARM_SLOTS (build.sh: only the test images that
+   call them, until scc emits their callers) for 49-54, and one without
+   DOMAINS for 52. */
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+#define KRAKEN_ABSENT_DOM(X)
+#else
+#define KRAKEN_ABSENT_DOM(X) \
+  X(24) X(25) X(26) X(27) X(28) X(29) X(30) X(31) X(32) X(33) X(34) X(35) X(36) X(37) X(38)
+#endif
+#if defined(KRAKEN_ALARM_SLOTS) && KRAKEN_ALARM_SLOTS && defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+#define KRAKEN_ABSENT_ALARM(X) X(49) X(50)
+#define KABI_ALARM_SLOTS \
+  KABI(SccRtAbsent49), KABI(SccRtAbsent50), KABI(SccRtHomeCore), KABI(SccRtAlarmRegister), KABI(SccRtSpawnFlags), \
+      KABI(SccRtAlarmRearm),
+#elif defined(KRAKEN_ALARM_SLOTS) && KRAKEN_ALARM_SLOTS
+#define KRAKEN_ABSENT_ALARM(X) X(49) X(50) X(52)
+#define KABI_ALARM_SLOTS \
+  KABI(SccRtAbsent49), KABI(SccRtAbsent50), KABI(SccRtHomeCore), KABI(SccRtAbsent52), KABI(SccRtSpawnFlags), \
+      KABI(SccRtAlarmRearm),
+#else
+#define KRAKEN_ABSENT_ALARM(X) X(49) X(50) X(51) X(52) X(53) X(54)
+#define KABI_ALARM_SLOTS \
+  KABI(SccRtAbsent49), KABI(SccRtAbsent50), KABI(SccRtAbsent51), KABI(SccRtAbsent52), KABI(SccRtAbsent53), \
+      KABI(SccRtAbsent54),
+#endif
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS && defined(KRAKEN_DOMAINS_OPASS) && KRAKEN_DOMAINS_OPASS
+#define KRAKEN_ABSENT_PASS(X)
+#else
+#define KRAKEN_ABSENT_PASS(X) X(39) X(40) X(41) X(42) X(43) X(44) X(45) X(46) X(47) X(48)
+#endif
+#define KRAKEN_ABSENT_DECL(n) [[noreturn]] KRAKEN_SCC_ABI void SccRtAbsent##n(); void SccKabiEntry##n();
+#define KRAKEN_ABSENT_TARGET(n) KABI(SccRtAbsent##n),
+#define KRAKEN_ABSENT_SLOT(n) KABI(SccKabiEntry##n),
+#define KRAKEN_ABSENT_ENTRY(n) KRAKEN_KABI_ENTRY_CALL("SccKabiEntry" #n, n, "*gSccKabiTarget+8*" #n "(%rip)")
+extern "C" {
+KRAKEN_ABSENT_DOM(KRAKEN_ABSENT_DECL)
+KRAKEN_ABSENT_PASS(KRAKEN_ABSENT_DECL)
+KRAKEN_ABSENT_ALARM(KRAKEN_ABSENT_DECL)
+void SccKabiEntry49(), SccKabiEntry50(), SccKabiEntry51(), SccKabiEntry52(), SccKabiEntry53(), SccKabiEntry54();
+}
 /* The routines, in SccKabiSlot order, that the slot entries call. */
 extern "C" const void* const gSccKabiTarget[kSccKabiSlotCount];
 const void* const gSccKabiTarget[kSccKabiSlotCount] = {
     KABI_TARGET_ALLOC,       KABI(SccRtAllocTcb),     KABI_TARGET_PRINT,
     KABI(SccRtPark),         KABI(SccRtUnpark),       KABI(SccRtAbort),
-    KABI(SccRtExitThread),   KABI(SccRtExitProcess),  KABI(SccRtStackTake),
+    KABI(SccRtExitThreadEntry), KABI(SccRtExitProcess),  KABI(SccRtStackTake),
     KABI(SccRtStackRelease), KABI(SccRtGrow),         KABI(SccRtThreadReserve),
     KABI(SccRtThreadInit),   KABI(SccRtSpawn),        KABI(SccRtDevmemCreate),
     KABI(SccRtDevmemMap),    KABI(SccRtDevmemUnmap),  KABI(SccRtRebind),
     KABI(SccRtLnTry),        KABI(SccRtLnNew),        KABI(SccRtLend),
     KABI(SccRtLendTry),      KABI(SccRtTakeBack),     KABI(SccRtDevmapO),
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+    KABI(SccRtCounter),      KABI(SccRtDevmemMapRead), KABI(SccRtDomNew),
+    KABI(SccRtDomNewHere),   KABI(SccRtDomKill),      KABI(SccRtDomGrow),
+    KABI(SccRtDomGive),      KABI(SccRtDomIsdead),    KABI(SccRtDomIsdeadp),
+    KABI(SccRtDomMine),      KABI(SccRtDomSpawn),     KABI(SccRtDomBuildEnter),
+    KABI(SccRtDomBuildExit), KABI(SccRtDomRefillTry), KABI(SccRtDomHealBarrier),
+#if defined(KRAKEN_DOMAINS_OPASS) && KRAKEN_DOMAINS_OPASS
+    KABI(SccRtDomPassN),     KABI(SccRtDomAcceptVol), KABI(SccRtDomUnpass),
+    KABI(SccRtDomRelease),   KABI(SccRtDomKdecl),     KABI(SccRtDomAcceptOwn),
+    KABI(SccRtDomHandback),  KABI(SccRtDomReclaim),   KABI(SccRtLnNewV),
+    KABI(SccRtTakeBackV),
+#endif
+#endif
+    KRAKEN_ABSENT_DOM(KRAKEN_ABSENT_TARGET) KRAKEN_ABSENT_PASS(KRAKEN_ABSENT_TARGET)
+    KABI_ALARM_SLOTS
 };
+#define KRAKEN_ABSENT_DEF(n)                                                 \
+  extern "C" [[noreturn]] KRAKEN_SCC_ABI void SccRtAbsent##n() {             \
+    UnitFault(n, UnitReturnAddress(), "slot " #n " is not provided by this kernel"); \
+  }
+KRAKEN_ABSENT_DOM(KRAKEN_ABSENT_DEF)
+KRAKEN_ABSENT_PASS(KRAKEN_ABSENT_DEF)
+KRAKEN_ABSENT_ALARM(KRAKEN_ABSENT_DEF)
+#undef KRAKEN_ABSENT_DEF
 
 /* The slot entries: what the unit's routine table holds. A routine runs on
    this CPU's kernel stack (Cpu.stack_top, gs:0; free while the unit runs,
@@ -490,9 +558,9 @@ static_assert(offsetof(Cpu, isr_stack_top) == 16, "KRAKEN_KABI_GUARD reads it at
    the unit. It uses %r11 as scratch: caller-saved under the routines'
    convention (start.h, KRAKEN_SCC_ABI: sysv), and scc's trampoline has just
    used it for the routine table's address. */
-static_assert(~kColourMask == 0xFFFF8FFFFFFFFFFFULL, "SccKabiEntry4's mask");
+static_assert(~kColourMask == 0xFFFF8FFFFFFFFFFFULL, "smp_ord_x64.asm SLOT_TEST, ord_x64.asm IsSlotTcb: the mask");
 static_assert(kSlotStride == 0x4000 && kTcbPrefix == 0x100 && kSlotWindowBase % kSlotStride == 0,
-              "SccKabiEntry4's test");
+              "smp_ord_x64.asm SLOT_TEST, ord_x64.asm IsSlotTcb: the slot test");
 #if KRAKEN_UNPARK_SELFTEST
 // While set, a refusal is counted and returns to the entry's caller
 // (UnparkSelfTest), so that one image can try every refused address.
@@ -512,50 +580,29 @@ extern "C" KRAKEN_UNPARK_REFUSED_NORETURN KRAKEN_SCC_ABI void SccRtUnparkRefused
 #endif
   UnitFault(kSccRtUnpark, ret, "the thread is not a TCB");
 }
-static_assert(offsetof(SccTcb, permit) == 16, "SccKabiEntry4 stores at 16(%rdi)");
-__asm__(".text\n.globl SccKabiEntry4\nSccKabiEntry4:\n"
-        "  movabsq $0xFFFF8FFFFFFFFFFF, %r11\n  andq %r11, %rdi\n"
-        "  cmpq gSlotWindowBounds(%rip), %rdi\n  jb 1f\n"
-        "  cmpq gSlotWindowBounds+8(%rip), %rdi\n  jae 1f\n"
-        "  movl %edi, %r11d\n  andl $0x3FFF, %r11d\n  cmpl $0x100, %r11d\n  jne 1f\n"
-        "  jmp ThreadUnparkTcb\n"
-        "1:\n  movq (%rsp), %rsi\n  jmp SccRtUnparkRefused\n");
+// SccRtUnpark's refusal (smp_ord_x64.asm jumps here): as before the fold,
+// the unit's fault with the unit's return address.
+extern "C" KRAKEN_UNPARK_REFUSED_NORETURN KRAKEN_SCC_ABI void SccRtUnparkFault() {
+#if KRAKEN_UNPARK_SELFTEST
+  if (gUnparkProbe) {
+    ++gUnparkRefusals;
+    return;  // to SccRtUnpark's caller, as SccRtUnpark jumped here
+  }
+#endif
+  UnitFault(kSccRtUnpark, UnitReturnAddress(), "the thread is not a TCB");
+}
 
 // SccKabiLeaf24 (runtime_x64.h): runtime only, in no unit's table yet.
 __asm__(".text\n.globl SccKabiLeaf24\nSccKabiLeaf24:\n"
         "  rdtsc\n  shlq $32, %rdx\n  orq %rdx, %rax\n  ret\n");
 
-/* ThreadUnparkTcb(t), System V, t a TCB (colour-free, checked): the permit
-   and the wake. Lock-free and with nothing on any stack but the return
-   address (one word more in thread context after a push, below), so it
-   serves slot 4's entry in thread and handler context alike
-   (and SccRtUnpark): the permit exchanged with 1 (a full barrier); if it
-   was 0 and t is blocked (kThreadBlocked), the unparker that sets t's
-   wake_pending from 0 to 1 (compare and swap) pushes t onto this CPU's wake
-   list (Cpu::wake_head, a compare-and-swap loop: a handler that interrupts
-   it pushes and returns before it goes on), counts the push and sets the
-   reschedule flag, and goes on to ThreadWakeKick (stub_x64.cc), which in
-   thread context arms the timer to fire at once if it is not armed, so
-   that the preemption check sees the wake (thread_x64.h, "Preemption").
-   The scheduler drains the list (thread_x64.cc). Uses rax, rcx, rdx and
-   r11, caller-saved under System V, and in thread context 8 bytes of the
-   caller's stack below its return address (ThreadWakeKick's pushfq). Today every thread and
-   every waker is on the boot CPU, so "this CPU's" list is the thread's;
-   a wake from another CPU (an IPI) is future work. */
+// ThreadUnparkTcb (smp_ord_x64.asm): the permit and the wake. Its offsets:
 static_assert(offsetof(SccTcb, state) == 304 && kThreadBlocked == 5 &&
-                  offsetof(SccTcb, wake_next) == 384 && offsetof(SccTcb, wake_pending) == 392,
+                  offsetof(SccTcb, wake_next) == 384 && offsetof(SccTcb, remote_link) == 392,
               "ThreadUnparkTcb's offsets");
 static_assert(offsetof(Cpu, wake_head) == 96 && offsetof(Cpu, resched) == 104 &&
                   offsetof(Cpu, wake_pushes) == 128,
               "ThreadUnparkTcb's and the slot entries' %gs offsets");
-__asm__(".text\n.globl ThreadUnparkTcb\nThreadUnparkTcb:\n"
-        "  movl $1, %eax\n  xchgq %rax, 16(%rdi)\n  testq %rax, %rax\n  jnz 2f\n"
-        "  cmpq $5, 304(%rdi)\n  jne 2f\n"
-        "  xorl %eax, %eax\n  movl $1, %ecx\n  lock cmpxchgq %rcx, 392(%rdi)\n  jne 2f\n"
-        "  movq %gs:96, %rax\n"
-        "3:\n  movq %rax, 384(%rdi)\n  lock cmpxchgq %rdi, %gs:96\n  jne 3b\n"
-        "  incq %gs:128\n  movq $1, %gs:104\n  jmp ThreadWakeKick\n"
-        "2:\n  ret\n");
 
 #if KRAKEN_UNPARK_SELFTEST || KRAKEN_THREAD_SELFTEST == 1
 // Slot 4's entry (above), called as the unit calls it: rdi the ThreadId.
@@ -590,10 +637,10 @@ static void CallEntry4(uint64_t id) {
     uint64_t id = a | c << kColourShift;
     t->permit = 0;
     CallEntry4(id);
-    bool entry = __atomic_load_n(&t->permit, __ATOMIC_ACQUIRE) == 1;
+    bool entry = OrdLoad64(&t->permit) == 1;
     t->permit = 0;
     SccRtUnpark(reinterpret_cast<SccTcb*>(id));
-    bool routine = __atomic_load_n(&t->permit, __ATOMIC_ACQUIRE) == 1;
+    bool routine = OrdLoad64(&t->permit) == 1;
     // t's self (its %fs:0 once it runs) stays the colour-free address.
     bool self = t->self == a;
     fails += !entry + !routine + !self;
@@ -614,14 +661,15 @@ static void CallEntry4(uint64_t id) {
   uint64_t taken = 0;
   for (uint64_t r : refused) taken += IsSlotTcb(r & ~kColourMask) ? 1 : 0;
   taken += IsSlotTcb(a) ? 0 : 1;  // t's own TCB is taken
-  // The same addresses through slot 4's entry, in colour 5: each refused,
-  // and t's permit untouched.
+  // The same addresses through slot 4's entry and through SccRtUnpark, in
+  // colour 5: each refused, and t's permit untouched.
   gUnparkProbe = true;
   for (uint64_t r : refused) {
     uint64_t before = gUnparkRefusals;
     t->permit = 0;
     CallEntry4(r | uint64_t{5} << kColourShift);
-    taken += gUnparkRefusals == before + 1 && t->permit == 0 ? 0 : 1;
+    SccRtUnpark(reinterpret_cast<SccTcb*>(r | uint64_t{5} << kColourShift));
+    taken += gUnparkRefusals == before + 2 && t->permit == 0 ? 0 : 1;
   }
   gUnparkProbe = false;
   fails += taken;
@@ -663,8 +711,38 @@ const SccKabi gKabi = {{
     KABI(SccKabiEntry12),    KABI(SccKabiEntry13),    KABI(SccKabiEntry14),
     KABI(SccKabiEntry15),    KABI(SccKabiLeaf16),     KABI(SccKabiEntry17),
     KABI(SccKabiEntry18),    KABI(SccKabiEntry19),    KABI(SccKabiLeaf20),
-    KABI(SccKabiEntry21),    KABI(SccKabiLeaf22),     KABI(SccKabiLeaf23),
+    KABI(SccKabiEntry21),    KABI(KRAKEN_KABI_SLOT22), KABI(SccKabiLeaf23),
+#if defined(KRAKEN_DOMAINS) && KRAKEN_DOMAINS
+    KABI(SccKabiEntry24),    KABI(SccKabiEntry25),    KABI(SccKabiEntry26),
+    KABI(SccKabiEntry27),    KABI(SccKabiEntry28),    KABI(SccKabiEntry29),
+    KABI(SccKabiEntry30),    KABI(SccKabiEntry31),    KABI(SccKabiEntry32),
+    KABI(SccKabiEntry33),    KABI(SccKabiEntry34),    KABI(SccKabiEntry35),
+    KABI(SccKabiEntry36),    KABI(SccKabiEntry37),    KABI(SccKabiEntry38),
+#if defined(KRAKEN_DOMAINS_OPASS) && KRAKEN_DOMAINS_OPASS
+    KABI(SccKabiEntry39),    KABI(SccKabiEntry40),    KABI(SccKabiEntry41),
+    KABI(SccKabiEntry42),    KABI(SccKabiEntry43),    KABI(SccKabiEntry44),
+    KABI(SccKabiEntry45),    KABI(SccKabiEntry46),    KABI(SccKabiEntry47),
+    KABI(SccKabiLeaf48),
+#endif
+#endif
+    KRAKEN_ABSENT_DOM(KRAKEN_ABSENT_SLOT) KRAKEN_ABSENT_PASS(KRAKEN_ABSENT_SLOT)
+    KABI(SccKabiEntry49),    KABI(SccKabiEntry50),    KABI(SccKabiEntry51),
+    KABI(SccKabiEntry52),    KABI(SccKabiEntry53),    KABI(SccKabiEntry54),
 }};
+static_assert(kSccRtHomeCore == 51 && kSccRtSpawnFlags == 53 && kSccRtAlarmRearm == 54 && kSccKabiSlotCount == 55,
+              "the timer slots are 49-54, the last");
+// The slot entries 49-54 and the absent slots': every one guarded.
+__asm__(".text\n" KRAKEN_ABSENT_DOM(KRAKEN_ABSENT_ENTRY) KRAKEN_ABSENT_PASS(KRAKEN_ABSENT_ENTRY)
+        KRAKEN_KABI_ENTRY_CALL("SccKabiEntry49", 49, "*gSccKabiTarget+8*49(%rip)")
+        KRAKEN_KABI_ENTRY_CALL("SccKabiEntry50", 50, "*gSccKabiTarget+8*50(%rip)")
+        KRAKEN_KABI_ENTRY_CALL("SccKabiEntry51", 51, "*gSccKabiTarget+8*51(%rip)")
+        KRAKEN_KABI_ENTRY_CALL("SccKabiEntry52", 52, "*gSccKabiTarget+8*52(%rip)")
+        KRAKEN_KABI_ENTRY_CALL("SccKabiEntry53", 53, "*gSccKabiTarget+8*53(%rip)")
+        KRAKEN_KABI_ENTRY_CALL("SccKabiEntry54", 54, "*gSccKabiTarget+8*54(%rip)"));
+#undef KRAKEN_ABSENT_DECL
+#undef KRAKEN_ABSENT_TARGET
+#undef KRAKEN_ABSENT_SLOT
+#undef KRAKEN_ABSENT_ENTRY
 #undef KABI
 #undef KABI_ALLOC
 #undef KABI_PRINT
@@ -675,7 +753,7 @@ bool CheckUnitKabi(const SccUnitKabi* table) {
                   "start of its writable segment\n");
     return false;
   }
-  if (table->slot_count != kSccKabiSlotCount && table->slot_count != kSccKabiSlotCountDevmem) {
+  if (table->slot_count != kSccKabiSlotCount && table->slot_count != kSccKabiSlotCountDevmem KRAKEN_KABI_ACCEPT_X64(table->slot_count)) {
     DisplayString("raw unit refused: its routine table uses 0x");
     DisplayUint64(table->slot_count);
     DisplayString(" slots; this kernel needs 0x");
@@ -790,16 +868,8 @@ constexpr uint64_t kSlotCount = kSlotWindowBytes / kSlotStride;
 constexpr uint64_t kSlotTablePages = 3;
 
 struct SlotLock {
-  SlotLock() {
-    __asm__ volatile("pushfq; popq %0; cli" : "=r"(rflags)::"memory");
-    while (__atomic_exchange_n(&gSlotLock, 1, __ATOMIC_ACQUIRE) != 0) {
-      while (__atomic_load_n(&gSlotLock, __ATOMIC_RELAXED) != 0) __builtin_ia32_pause();
-    }
-  }
-  ~SlotLock() {
-    __atomic_store_n(&gSlotLock, 0, __ATOMIC_RELEASE);
-    if (rflags & 0x200) __asm__ volatile("sti" ::: "memory");
-  }
+  SlotLock() : rflags(SpinAcquireIrq32(&gSlotLock)) {}
+  ~SlotLock() { SpinReleaseIrq32(&gSlotLock, rflags); }
   uint64_t rflags;
 };
 }  // namespace
@@ -839,14 +909,14 @@ SccTcb* AllocSlot(uint64_t header, bool unit) {
   // never handed out again.
   for (uint64_t k = 0; k < pages; ++k) Map4kPage(slot + 4096 * k, pa[k], PageType::kWriteBack);
   auto* t = reinterpret_cast<SccTcb*>(slot + kTcbPrefix);
-  reinterpret_cast<uint64_t*>(t)[-1] = header;
-  t->self = reinterpret_cast<uint64_t>(t);
-  t->state = kThreadAllocated;
-  t->saved = kSavedNone;
-  t->rq = RqNode{};
-  gSlotsHandedOut = i + 1;
-  // Only now may unpark take it (IsSlotTcb, SccKabiEntry4).
-  __atomic_store_n(&gSlotWindowBounds[1], slot + kSlotStride, __ATOMIC_RELEASE);
+  gSlotsHandedOut = i + 1;  // read only under gSlotLock
+  // The TCB's words, then the mark: only now may the slot test take it.
+  // SlotPublish (smp_ord_x64.asm) stores the header at t - 8, self,
+  // state = kThreadAllocated, saved = kSavedNone and rq = {}, then the
+  // mark, all plain stores in that order, so a CPU that loads the new mark
+  // and then reads t sees them (the slot test, then ThreadUnparkTcb). Every
+  // other word of the TCB and its stack state is the pages' zero fill.
+  SlotPublish(t, header, slot + kSlotStride);
   return t;
 }
 
@@ -854,7 +924,7 @@ SccTcb* AllocThread(const void* entry, const SccStartBlock* start) {
   // Each thread's TCB is in a slot of the slot window
   // (lower half; AllocSlot), and its first stack is a range of class 0 from
   // the stack pool, in the stack window (upper half, stack_x64.h), as scc's
-  // thread_init takes one (as in scc: the boot thread's stack comes from
+  // thread_init takes one (the boot thread's stack comes from scc's
   // stackTake). windows_x64.h; start.h, "Placement".
   SccTcb* new_thread = AllocSlot(kMainTcbHeader, false);
   if (reinterpret_cast<uint64_t>(new_thread) % alignof(SccTcb) != 0) {
@@ -956,7 +1026,7 @@ void ThreadSlotSelfTest(SccTcb* main) {
   uint64_t bad_layout = 0, bad_header = 0, bad_mark = 0, bad_pages = 0, bad_unpark = 0;
   uint64_t prev = m;
   for (uint64_t i = 0; i < kN; ++i) {
-    const uint64_t next = __atomic_load_n(&gSlotWindowBounds[1], __ATOMIC_ACQUIRE) + kTcbPrefix;
+    const uint64_t next = OrdLoad64(&gSlotWindowBounds[1]) + kTcbPrefix;
     bad_mark += IsSlotTcb(next) ? 1 : 0;  // not handed out yet
     const uint64_t h = SccHeader(kHeaderKindPinned, kSccTcbFieldBytes / 8 + i % 7, i % 31) |
                        uint64_t{1} << kHeaderLenShift;
@@ -969,7 +1039,7 @@ void ThreadSlotSelfTest(SccTcb* main) {
                       ? 0
                       : 1;
     bad_header += header_of(t) == h ? 0 : 1;
-    bad_mark += __atomic_load_n(&gSlotWindowBounds[1], __ATOMIC_ACQUIRE) == slot + kSlotStride &&
+    bad_mark += OrdLoad64(&gSlotWindowBounds[1]) == slot + kSlotStride &&
                         IsSlotTcb(a) && !IsSlotTcb(slot) && !IsSlotTcb(slot + 8) &&
                         !IsSlotTcb(a + 8) && !IsSlotTcb(a + kSlotStride)
                     ? 0
@@ -991,10 +1061,10 @@ void ThreadSlotSelfTest(SccTcb* main) {
       const uint64_t id = a | (i % 8) * kC;
       t->permit = 0;
       CallEntry4(id);
-      const bool entry = __atomic_load_n(&t->permit, __ATOMIC_ACQUIRE) == 1;
+      const bool entry = OrdLoad64(&t->permit) == 1;
       t->permit = 0;
       SccRtUnpark(reinterpret_cast<SccTcb*>(id));
-      const bool routine = __atomic_load_n(&t->permit, __ATOMIC_ACQUIRE) == 1;
+      const bool routine = OrdLoad64(&t->permit) == 1;
       t->permit = 0;
       bad_unpark += entry && routine ? 0 : 1;
     }
